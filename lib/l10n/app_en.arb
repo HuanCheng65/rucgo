@@ -194,6 +194,27 @@
   "bookingOpenInWeb": "Book on the web",
   "bookingRoomsEmpty": "No rooms of this kind yet",
   "bookingTypesEmpty": "This venue has no bookable space types yet",
+  "bookingMine": "My bookings",
+  "bookingMineEmpty": "No bookings yet",
+  "bookingMineWhen": "{date} {range}",
+  "@bookingMineWhen": {
+    "placeholders": {
+      "date": { "type": "DateTime", "format": "Md" },
+      "range": { "type": "String" }
+    }
+  },
+  "bookingCancelTitle": "Cancel this booking?",
+  "bookingCancelBody": "{date} {range}\n{room}\n\nThe time returns to the pool at once and someone else may take it.",
+  "@bookingCancelBody": {
+    "placeholders": {
+      "date": { "type": "DateTime", "format": "yMd" },
+      "range": { "type": "String" },
+      "room": { "type": "String" }
+    }
+  },
+  "bookingCancelKeep": "Keep it",
+  "bookingCancelDo": "Cancel booking",
+  "bookingCancelled": "Cancelled",
   "bookingOtherEntries": "Other booking systems",
   "bookingOtherEntriesHint": "Classroom loan, visitor passes and the like, still on the web",
 

@@ -16,6 +16,10 @@ class BookingRepository {
   static final _base =
       Uri.parse('https://zwlib.ruc.edu.cn/spa/static/api/book/');
 
+  /// 与自己有关的接口在 `/user` 下，不在 `/book` 下。
+  static final _user =
+      Uri.parse('https://zwlib.ruc.edu.cn/spa/static/api/user/');
+
   /// 可预约的场馆。图书馆与藏书馆两处。
   Future<List<Venue>> venues() async {
     final response = await _sessions.get(
@@ -194,6 +198,37 @@ class BookingRepository {
     final body = asJsonObject(response.data);
     if (body['status'] != true) {
       throw FormatException('预约未成功：${body['message']}（code=${body['code']}）');
+    }
+  }
+
+  /// 自己的预约记录，新的在前。
+  ///
+  /// 这个接口在 `/user` 下而不是 `/book` 下，基址不同。
+  Future<List<Reservation>> reservations({
+    int page = 1,
+    int pageSize = 20,
+  }) async {
+    final response = await _sessions.post(
+      bookingSystem,
+      _user.resolve('getUserReservationList'),
+      {'currentPage': page, 'pageSize': pageSize},
+    );
+    return parseBookingPage(asJsonObject(response.data), Reservation.fromJson);
+  }
+
+  /// 取消一条预约。
+  ///
+  /// **是 GET，标识拼在路径里**，不是 POST 带体。这一套接口的动词没有规律，
+  /// 逐个照抄网页的调用。
+  Future<void> cancel(String reservationId) async {
+    final response = await _sessions.get(
+      bookingSystem,
+      _user.resolve('cancelBook/$reservationId'),
+    );
+
+    final body = asJsonObject(response.data);
+    if (body['status'] != true) {
+      throw FormatException('取消未成功：${body['message']}（code=${body['code']}）');
     }
   }
 

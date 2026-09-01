@@ -385,6 +385,27 @@
   "bookingOpenInWeb": "在网页预约",
   "bookingRoomsEmpty": "这个类型下暂时没有房间",
   "bookingTypesEmpty": "这处场馆暂时没有可约的空间类型",
+  "bookingMine": "我的预约",
+  "bookingMineEmpty": "还没有预约",
+  "bookingMineWhen": "{date} {range}",
+  "@bookingMineWhen": {
+    "placeholders": {
+      "date": { "type": "DateTime", "format": "Md" },
+      "range": { "type": "String" }
+    }
+  },
+  "bookingCancelTitle": "取消这条预约？",
+  "bookingCancelBody": "{date} {range}\n{room}\n\n退掉的时段会立刻回到公共池子里，别人可以马上约走。",
+  "@bookingCancelBody": {
+    "placeholders": {
+      "date": { "type": "DateTime", "format": "yMd" },
+      "range": { "type": "String" },
+      "room": { "type": "String" }
+    }
+  },
+  "bookingCancelKeep": "留着",
+  "bookingCancelDo": "取消预约",
+  "bookingCancelled": "已取消",
   "bookingOtherEntries": "其他预约入口",
   "bookingOtherEntriesHint": "教室借用、访客预约等，仍是网页",
 

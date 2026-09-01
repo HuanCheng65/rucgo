@@ -165,6 +165,50 @@ void main() {
     });
   });
 
+  group('我的预约', () {
+    List<Reservation> records() =>
+        parseBookingPage(_fixture('booking_reservations'), Reservation.fromJson);
+
+    test('按真实记录解析', () {
+      final list = records();
+
+      expect(list, hasLength(1));
+      expect(list.first.roomName, '5-02学习室');
+      expect(list.first.date, DateTime(2026, 9, 1));
+      expect(list.first.from, const Duration(hours: 17, minutes: 30));
+      expect(list.first.to, const Duration(hours: 20, minutes: 30));
+    });
+
+    test('起止时间与下单时一样是分钟数', () {
+      // 记录里的 begin/end 是 1050 与 1230。这与 saveReservation 的表示法一致，
+      // 但与房间清单里那套 disableTime 的区间不是一回事，别混用。
+      final record = records().first;
+
+      expect(record.from.inMinutes, 1050);
+      expect(record.to.inMinutes, 1230);
+    });
+
+    test('状态文字照抄服务端，不自己映射', () {
+      // status 只见过 0，其余取值未实测。自己写一张映射表只能靠猜，猜错就是把
+      // 一条记录的状态说反；服务端已经给了现成的话。
+      final record = records().first;
+
+      expect(record.statusText, '已预约');
+      expect(record.signText, '未签到');
+      expect(record.active, isTrue);
+    });
+
+    test('状态码非 0 就不给取消入口', () {
+      final raw = asJsonObject(
+          File('test/fixtures/booking_reservations.json').readAsStringSync());
+      final row = ((raw['data'] as Map)['pageList'] as List).first
+          as Map<String, dynamic>;
+
+      final cancelled = Reservation.fromJson({...row, 'status': 1});
+      expect(cancelled.active, isFalse);
+    });
+  });
+
   group('信封', () {
     test('可约日期只放出三天', () {
       final dates = parseBookingDates(_fixture('booking_open_dates'));

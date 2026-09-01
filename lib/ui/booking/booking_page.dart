@@ -11,6 +11,7 @@ import '../app_context.dart';
 import '../services/capabilities.dart';
 import '../services/service_list_page.dart';
 import '../web_page.dart';
+import 'my_reservations_page.dart';
 import 'room_booking_page.dart';
 import 'room_timeline.dart';
 
@@ -20,8 +21,8 @@ import 'room_timeline.dart';
 /// 什么样的房间，最后挑具体哪一间。场馆放在标题栏而不是页面上，因为它一学期也
 /// 改不了一次，摆在页面上只会占掉每次都要看的位置。
 ///
-/// 页面只读。提交预约仍然去网页——那是有副作用的操作，接口还没验过，做错了会真
-/// 的占掉一间房。「在网页预约」这个按钮把这件事说清楚，而不是假装能约。
+/// 这一页只管找房间。挑时段与下单在 [RoomBookingPage]，看自己约了什么、取消，
+/// 在 [MyReservationsPage]——从标题栏进去。
 class BookingPage extends StatefulWidget {
   const BookingPage({
     super.key,
@@ -117,6 +118,13 @@ class _BookingPageState extends State<BookingPage> {
       appBar: AppBar(
         title: Text(widget.capability.label(l10n)),
         actions: [
+          // 「我的预约」与「约一间房」是同一件能力的两半，挂在这里而不是另开一个
+          // 顶层入口。
+          IconButton(
+            tooltip: l10n.bookingMine,
+            icon: const Icon(Icons.event_note_outlined, size: 20),
+            onPressed: _openMine,
+          ),
           if (_catalog case Ready(value: final catalog))
             if (catalog.venues.length > 1) _venueButton(context, catalog),
         ],
@@ -338,6 +346,16 @@ class _BookingPageState extends State<BookingPage> {
         ),
       ],
     );
+  }
+
+  /// 看自己的预约。回来后重取房间清单——在那边取消掉一条，这边的可约情况就变了。
+  Future<void> _openMine() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => MyReservationsPage(app: widget.app),
+      ),
+    );
+    if (mounted) await _loadRooms();
   }
 
   /// 点一间房直接进预约页。

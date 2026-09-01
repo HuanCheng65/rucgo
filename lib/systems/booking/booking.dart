@@ -59,6 +59,56 @@ class RoomType {
       );
 }
 
+/// 自己的一条预约记录。
+class Reservation {
+  const Reservation({
+    required this.id,
+    required this.roomName,
+    required this.date,
+    required this.from,
+    required this.to,
+    required this.status,
+    required this.statusText,
+    required this.signText,
+  });
+
+  /// 取消时要用的标识。
+  final String id;
+
+  final String roomName;
+  final DateTime date;
+
+  /// 起止时刻，与下单时一样是从零点起算的分钟数。
+  final Duration from;
+  final Duration to;
+
+  /// 服务端的状态码。0 是「已预约」，其余取值未实测。
+  final int status;
+
+  /// 状态文字，直接用服务端给的（`已预约`、`已取消` 等）。
+  ///
+  /// 不自己按 [status] 映射一套说法：除了 0 之外的取值都没见过，映射表只能靠猜，
+  /// 猜错就是把一条记录的状态说反。服务端已经给了现成的话，照抄。
+  final String statusText;
+
+  /// 签到状态文字，同样照抄服务端。
+  final String signText;
+
+  /// 还能不能取消。状态码非 0 的记录一律不给取消入口，由服务端做最终判断。
+  bool get active => status == 0;
+
+  factory Reservation.fromJson(Map<String, dynamic> json) => Reservation(
+        id: readId(json['id']),
+        roomName: (json['roomName'] as String).trim(),
+        date: DateTime.parse(json['onDate'] as String),
+        from: Duration(minutes: json['begin'] as int),
+        to: Duration(minutes: json['end'] as int),
+        status: json['status'] as int,
+        statusText: (json['statusDes'] as String? ?? '').trim(),
+        signText: (json['signDesc'] as String? ?? '').trim(),
+      );
+}
+
 /// 预约的用途。下单时必须带上一个，图书馆给了「学习讨论」等六七种。
 class UseType {
   const UseType({required this.id, required this.name, required this.order});
