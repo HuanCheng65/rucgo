@@ -1,0 +1,246 @@
+/// 一处可预约的场馆。图书馆、藏书馆各算一处。
+class Venue {
+  const Venue({
+    required this.id,
+    required this.name,
+    required this.floors,
+    required this.opensAt,
+    required this.closesAt,
+    required this.order,
+  });
+
+  /// 十九位的雪花号。见 [readId] 里关于类型的说明。
+  final String id;
+
+  final String name;
+
+  /// 楼层数。场馆下面的房间按楼层组织。
+  final int floors;
+
+  /// 开放起止时刻，以「从零点起算的分钟数」表示。
+  ///
+  /// 服务端给的就是 480 与 1320 这样的整数，不是时间串。换算放在这里而不是界面
+  /// 层：这是接口的表示方式，不该渗到界面上去。
+  final Duration opensAt;
+  final Duration closesAt;
+
+  /// 服务端给的展示顺序（字段名是 `num`）。
+  final int order;
+
+  factory Venue.fromJson(Map<String, dynamic> json) => Venue(
+        id: readId(json['id']),
+        name: (json['name'] as String).trim(),
+        floors: json['totalFloor'] as int,
+        opensAt: Duration(minutes: json['open'] as int),
+        closesAt: Duration(minutes: json['close'] as int),
+        order: json['num'] as int,
+      );
+}
+
+/// 一类空间。图书馆下面有小组学习室、个人学习室、视听室、静音舱四类。
+class RoomType {
+  const RoomType({
+    required this.id,
+    required this.venueId,
+    required this.name,
+    required this.order,
+  });
+
+  final String id;
+  final String venueId;
+  final String name;
+  final int order;
+
+  factory RoomType.fromJson(Map<String, dynamic> json) => RoomType(
+        id: readId(json['id']),
+        venueId: readId(json['venue']),
+        name: (json['name'] as String).trim(),
+        order: json['num'] as int,
+      );
+}
+
+/// 一间可预约的房间，连同它在某一天的可约情况。
+class Room {
+  const Room({
+    required this.id,
+    required this.name,
+    required this.address,
+    required this.floor,
+    required this.capacity,
+    required this.policy,
+    required this.availability,
+  });
+
+  final String id;
+  final String name;
+
+  /// 服务端给好的位置描述，形如「图书馆5层」。
+  final String address;
+
+  final String floor;
+
+  /// 容纳人数（字段名是 `galleryful`）。
+  final int capacity;
+
+  final BookPolicy policy;
+
+  /// 所查那一天的时段情况。请求里只给了一天，所以正常只会有一条。
+  final DayAvailability availability;
+
+  factory Room.fromJson(Map<String, dynamic> json) {
+    final slices = json['roomTimeSliceDtoList'] as List;
+    if (slices.length != 1) {
+      // 请求里 selectDate 只传了一天，回来却不是一天，说明这个接口的含义变了。
+      // 静默取第一条会让界面显示另一天的空闲情况，那种错很难被发现。
+      throw FormatException(
+          '房间 ${json['name']} 返回了 ${slices.length} 天的时段，预期一天');
+    }
+
+    return Room(
+      id: readId(json['id']),
+      name: (json['name'] as String).trim(),
+      address: (json['address'] as String).trim(),
+      floor: readId(json['floor']),
+      capacity: json['galleryful'] as int,
+      policy: BookPolicy.fromJson(json['bookPolicy'] as Map<String, dynamic>),
+      availability:
+          DayAvailability.fromJson(slices.single as Map<String, dynamic>),
+    );
+  }
+}
+
+/// 一个房间在某一天的可约情况。
+class DayAvailability {
+  const DayAvailability({
+    required this.date,
+    required this.opensAt,
+    required this.closesAt,
+    required this.slice,
+    required this.blocked,
+  });
+
+  final DateTime date;
+  final Duration opensAt;
+  final Duration closesAt;
+
+  /// 时段粒度，实测为 30 分钟。
+  final Duration slice;
+
+  /// 不可约的时间段。
+  ///
+  /// **服务端把「已过去」和「已被约走」混在一起给**，两者都落在这个列表里，从
+  /// 数据上分不开——13:39 查当天，08:00 到 14:00 全部在列。界面因此不该声称某段
+  /// 是「已被别人约走」，只能说它现在约不了。
+  final List<({Duration from, Duration to})> blocked;
+
+  bool isFree(Duration from, Duration to) =>
+      !blocked.any((b) => from < b.to && b.from < to);
+
+  factory DayAvailability.fromJson(Map<String, dynamic> json) =>
+      DayAvailability(
+        date: DateTime.parse(json['date'] as String),
+        opensAt: Duration(minutes: json['openTime'] as int),
+        closesAt: Duration(minutes: json['closeTime'] as int),
+        slice: Duration(minutes: json['timeSlice'] as int),
+        blocked: [
+          for (final range in json['disableTime'] as List)
+            (
+              from: Duration(minutes: (range as List)[0] as int),
+              to: Duration(minutes: range[1] as int),
+            ),
+        ],
+      );
+}
+
+/// 一个房间的预约规则。
+class BookPolicy {
+  const BookPolicy({
+    required this.minDuration,
+    required this.maxDuration,
+    required this.minUsers,
+    required this.maxUsers,
+    required this.openDays,
+  });
+
+  final Duration minDuration;
+  final Duration maxDuration;
+  final int minUsers;
+  final int maxUsers;
+
+  /// 最多能提前几天约。实测为 3，与 `getOpenDateList` 返回的天数一致。
+  final int openDays;
+
+  factory BookPolicy.fromJson(Map<String, dynamic> json) => BookPolicy(
+        minDuration: Duration(minutes: json['minTime'] as int),
+        maxDuration: Duration(minutes: json['maxTime'] as int),
+        minUsers: json['minUser'] as int,
+        maxUsers: json['maxUser'] as int,
+        openDays: json['openDays'] as int,
+      );
+}
+
+/// 把标识统一读成字符串。
+///
+/// **同一套接口里，标识的 JSON 类型并不一致**：`getVenueList` 给的是数字
+/// （`1931943008868405248`），`getRoomList` 给的是字符串（`"1963794548255035392"`）。
+/// 这些是十九位的雪花号，超出 2^53——服务端显然是为了躲开 JavaScript 的精度问题
+/// 才在一部分接口上改成字符串的，但没有改干净。
+///
+/// 一律按字符串保存，而不是一律转成 int：它们只用来回传给服务端和做相等比较，
+/// 从不参与运算，转成整数只会平白多一次可能出错的转换。
+String readId(Object? raw) => switch (raw) {
+      String value => value,
+      int value => '$value',
+      _ => throw FormatException('标识既不是字符串也不是整数：$raw'),
+    };
+
+/// 解析空间预约接口的信封，取出其中的数组。
+///
+/// 这套系统的失败是响亮的：未鉴权直接 HTTP 401 加 `{"code":401,...}`，不像门户
+/// 那样返回一个装作正常的空结果。所以这里只需按 `status` 判断，不必再去检查某个
+/// 「传错参数时才会变」的字段。
+List<T> parseBookingList<T>(
+  Map<String, dynamic> body,
+  T Function(Map<String, dynamic>) item,
+) =>
+    [
+      for (final row in _asList(_payload(body)))
+        item(row as Map<String, dynamic>),
+    ];
+
+/// 解析分页接口的信封。房间清单是分页的，其余几个不是。
+List<T> parseBookingPage<T>(
+  Map<String, dynamic> body,
+  T Function(Map<String, dynamic>) item,
+) {
+  final data = _payload(body);
+  if (data is! Map<String, dynamic>) {
+    throw FormatException('分页接口的 data 是 ${data.runtimeType}，不是对象');
+  }
+  return [
+    for (final row in _asList(data['pageList']))
+      item(row as Map<String, dynamic>),
+  ];
+}
+
+/// 解析只返回一串日期的接口。
+List<DateTime> parseBookingDates(Map<String, dynamic> body) => [
+      for (final day in _asList(_payload(body))) DateTime.parse(day as String),
+    ];
+
+Object? _payload(Map<String, dynamic> body) {
+  if (body['status'] != true) {
+    throw FormatException(
+        '空间预约接口返回 status=${body['status']}，code=${body['code']}，'
+        'message=${body['message']}');
+  }
+  return body['data'];
+}
+
+/// 断定这一处必须是数组。
+///
+/// 直接写 `as List` 抛出的是类型错误，只说「不是 List」，看不出是哪个接口、哪个
+/// 字段。这几个接口的形状各不相同，出错时最需要知道的恰恰是这一点。
+List<dynamic> _asList(Object? raw) => raw is List
+    ? raw
+    : throw FormatException('预期是数组，实际是 ${raw.runtimeType}');

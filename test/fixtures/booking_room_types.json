@@ -1,0 +1,67 @@
+{
+  "status": true,
+  "code": 200,
+  "message": "操作成功",
+  "data": [
+    {
+      "properties": {},
+      "createdDate": "2025-09-05 10:28:53",
+      "updatedDate": "2025-09-07 10:01:58",
+      "version": "3",
+      "id": "1963791417223876608",
+      "name": "新馆小组学习室（1-3人）",
+      "nameEn": "group study room",
+      "num": 1,
+      "status": 0,
+      "bookSpace": 0,
+      "venue": "1931943008868405248",
+      "maxBook": 999,
+      "remark": ""
+    },
+    {
+      "properties": {},
+      "createdDate": "2025-09-05 10:27:04",
+      "updatedDate": "2025-09-07 10:02:26",
+      "version": "4",
+      "id": "1963790959633698816",
+      "name": "新馆个人学习室（1-2人）",
+      "nameEn": "personal study room",
+      "num": 2,
+      "status": 0,
+      "bookSpace": 0,
+      "venue": "1931943008868405248",
+      "maxBook": 999,
+      "remark": ""
+    },
+    {
+      "properties": {},
+      "createdDate": "2025-09-05 10:29:29",
+      "updatedDate": "2025-09-07 10:02:19",
+      "version": "3",
+      "id": "1963791565979062272",
+      "name": "新馆视听室（4-12人）",
+      "nameEn": "AV room",
+      "num": 3,
+      "status": 0,
+      "bookSpace": 0,
+      "venue": "1931943008868405248",
+      "maxBook": 999,
+      "remark": ""
+    },
+    {
+      "properties": {},
+      "createdDate": "2025-11-11 08:06:48",
+      "updatedDate": "2025-11-24 22:44:01",
+      "version": "5",
+      "id": "1988035644094750720",
+      "name": "图书馆静音舱",
+      "nameEn": "图书馆静音舱",
+      "num": 11,
+      "status": 0,
+      "bookSpace": 0,
+      "venue": "1931943008868405248",
+      "maxBook": 999,
+      "remark": ""
+    }
+  ]
+}

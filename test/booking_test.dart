@@ -1,60 +1,152 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rucgo/systems/booking/venue.dart';
+import 'package:rucgo/systems/booking/booking.dart';
 import 'package:rucgo/systems/json.dart';
 
-/// 真实响应，2026-09-01 在模拟器上握手成功后取到的场馆清单。
-Map<String, dynamic> _fixture() =>
-    asJsonObject(File('test/fixtures/booking_venues.json').readAsStringSync());
+/// 真实响应，2026-09-01 从浏览器里已登录的空间预约系统抓下来的。
+Map<String, dynamic> _fixture(String name) =>
+    asJsonObject(File('test/fixtures/$name.json').readAsStringSync());
 
 void main() {
-  test('按真实响应解析场馆清单', () {
-    final venues = parseBookingList(_fixture(), Venue.fromJson);
+  group('场馆', () {
+    test('按真实响应解析', () {
+      final venues =
+          parseBookingList(_fixture('booking_venues'), Venue.fromJson);
 
-    expect(venues, hasLength(2));
-    expect(venues.map((v) => v.name), ['图书馆', '藏书馆']);
-    expect(venues.first.floors, 5);
+      expect(venues, hasLength(2));
+      expect(venues.map((v) => v.name), ['图书馆', '藏书馆']);
+      expect(venues.first.floors, 5);
+    });
+
+    test('开放时刻是从零点起算的分钟数，不是时间串', () {
+      // 服务端给的是 480 与 1320 这样的整数。换算若留给界面层，每个用到的地方都
+      // 要各写一遍，早晚有一处写错。
+      final library =
+          parseBookingList(_fixture('booking_venues'), Venue.fromJson).first;
+
+      expect(library.opensAt, const Duration(hours: 8));
+      expect(library.closesAt, const Duration(hours: 22));
+    });
   });
 
-  test('开放时刻是从零点起算的分钟数，不是时间串', () {
-    // 服务端给的是 480 与 1320 这样的整数。换算若留给界面层，每个用到的地方都要
-    // 各写一遍，早晚有一处写错。
-    final library = parseBookingList(_fixture(), Venue.fromJson).first;
+  group('标识', () {
+    test('同一套接口里数字与字符串两种写法都要认', () {
+      // getVenueList 给的 id 是数字，getRoomList 给的是字符串。都是十九位的雪花
+      // 号，服务端显然是为躲开 JavaScript 的精度问题才改的，但没改干净。
+      final venue =
+          parseBookingList(_fixture('booking_venues'), Venue.fromJson).first;
+      final type = parseBookingList(
+              _fixture('booking_room_types'), RoomType.fromJson)
+          .first;
 
-    expect(library.opensAt, const Duration(hours: 8));
-    expect(library.closesAt, const Duration(hours: 22));
+      expect(venue.id, '1931943008868405248', reason: '来自数字');
+      expect(type.id, '1963791417223876608', reason: '来自字符串');
+      expect(type.venueId, venue.id, reason: '两种写法要能相等比较');
+    });
+
+    test('既不是数字也不是字符串时抛出', () {
+      expect(() => readId(null), throwsA(isA<FormatException>()));
+    });
   });
 
-  test('十九位的雪花号不能在解析中丢精度', () {
-    // 1931943008868405248 超出 2^53。Dart 原生的 int 是 64 位，装得下；这条测试
-    // 是为了在有人把它改成 double、或把这份代码搬去 Web 时立刻失败。
-    final library = parseBookingList(_fixture(), Venue.fromJson).first;
+  group('房间', () {
+    List<Room> rooms() =>
+        parseBookingPage(_fixture('booking_rooms'), Room.fromJson);
 
-    expect(library.id, 1931943008868405248);
-    expect(library.id.toString(), '1931943008868405248');
+    test('按真实响应解析分页信封', () {
+      final list = rooms();
+
+      expect(list, hasLength(4));
+      expect(list.first.name, '5-01学习室');
+      expect(list.first.address, '图书馆5层');
+      expect(list.first.capacity, 3);
+    });
+
+    test('预约规则以时长表示', () {
+      final policy = rooms().first.policy;
+
+      expect(policy.minDuration, const Duration(minutes: 30));
+      expect(policy.maxDuration, const Duration(hours: 4));
+      expect(policy.minUsers, 1);
+      expect(policy.maxUsers, 3);
+      expect(policy.openDays, 3);
+    });
+
+    test('可约判断按区间相交，不按端点相等', () {
+      // 抓样本时是 13:39，08:00 到 14:00 全在不可约之列。
+      final day = rooms().first.availability;
+
+      expect(day.isFree(const Duration(hours: 9), const Duration(hours: 10)),
+          isFalse);
+      expect(
+          day.isFree(const Duration(hours: 8, minutes: 45),
+              const Duration(hours: 9, minutes: 15)),
+          isFalse,
+          reason: '跨在两个不可约段之间也算不可约');
+      expect(
+          day.isFree(const Duration(hours: 15), const Duration(hours: 16)),
+          isTrue);
+    });
+
+    test('相邻时段首尾相接不算相交', () {
+      // 不可约段是左闭右开的：[480,510) 与 [510,540) 相邻而不重叠。若判成相交，
+      // 整条时间轴会连成一片，所有时段都变成不可约。
+      final day = rooms().first.availability;
+
+      expect(day.isFree(const Duration(hours: 19), const Duration(hours: 19, minutes: 30)),
+          isTrue,
+          reason: '19:30 起才不可约，19:00–19:30 应当可约');
+    });
+
+    test('返回的天数不是一天就抛出，而不是取第一条', () {
+      // 请求里 selectDate 只传一天。静默取第一条会让界面显示另一天的空闲情况，
+      // 那种错很难被发现。
+      final raw = asJsonObject(
+          File('test/fixtures/booking_rooms.json').readAsStringSync());
+      final room = ((raw['data'] as Map)['pageList'] as List).first
+          as Map<String, dynamic>;
+      final twoDays = {
+        ...room,
+        'roomTimeSliceDtoList': [
+          ...room['roomTimeSliceDtoList'] as List,
+          ...room['roomTimeSliceDtoList'] as List,
+        ],
+      };
+
+      expect(() => Room.fromJson(twoDays), throwsA(isA<FormatException>()));
+    });
   });
 
-  test('status 为假时抛出，并带上服务端给的原因', () {
-    // 换令牌失败时实测返回 {"status":false,"code":500,"message":"本地验证token
-    // 失败 原因: 解析异常"}。原因必须带出来，否则排查时只知道「失败了」。
-    expect(
-      () => parseBookingList(
-        {'status': false, 'code': 500, 'message': '本地验证token失败'},
-        Venue.fromJson,
-      ),
-      throwsA(isA<FormatException>()
-          .having((e) => e.message, 'message', contains('本地验证token失败'))),
-    );
-  });
+  group('信封', () {
+    test('可约日期只放出三天', () {
+      final dates = parseBookingDates(_fixture('booking_open_dates'));
 
-  test('data 不是数组时抛出，而不是当作空清单', () {
-    expect(
-      () => parseBookingList(
-        {'status': true, 'code': 200, 'data': <String, dynamic>{}},
-        Venue.fromJson,
-      ),
-      throwsA(isA<FormatException>()),
-    );
+      expect(dates, hasLength(3));
+      expect(dates.first, DateTime(2026, 9, 1));
+    });
+
+    test('status 为假时抛出，并带上服务端给的原因', () {
+      // 换令牌失败时实测返回 {"status":false,"code":500,"message":"本地验证token
+      // 失败 原因: 解析异常"}。原因必须带出来，否则排查时只知道「失败了」。
+      expect(
+        () => parseBookingList(
+          {'status': false, 'code': 500, 'message': '本地验证token失败'},
+          Venue.fromJson,
+        ),
+        throwsA(isA<FormatException>()
+            .having((e) => e.message, 'message', contains('本地验证token失败'))),
+      );
+    });
+
+    test('data 不是数组时抛出，而不是当作空清单', () {
+      expect(
+        () => parseBookingList(
+          {'status': true, 'code': 200, 'data': <String, dynamic>{}},
+          Venue.fromJson,
+        ),
+        throwsA(isA<FormatException>()),
+      );
+    });
   });
 }

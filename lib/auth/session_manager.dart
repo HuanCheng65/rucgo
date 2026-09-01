@@ -40,6 +40,22 @@ class SessionManager {
     }
   }
 
+  /// 同 [get]，但参数放在 JSON 体里。
+  Future<Response<dynamic>> post(
+    RemoteSystem system,
+    Uri url,
+    Object body,
+  ) async {
+    await _seed(system);
+    try {
+      return await http.postJson(url, body, system,
+          headers: await _headersFor(system));
+    } on SessionExpired {
+      _headers.remove(system.id);
+      rethrow;
+    }
+  }
+
   /// 探测该系统的会话是否可用。
   Future<Response<dynamic>> probe(RemoteSystem system, {List<String>? hops}) =>
       get(system, system.probe, hops: hops);

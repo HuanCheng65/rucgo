@@ -115,6 +115,31 @@ class RucHttp {
     }
   }
 
+  /// 请求一个受保护的接口，参数放在 JSON 体里。
+  ///
+  /// 与 [fetch] 的差别不止是动词：这里**不跟随重定向**。空间预约的接口在未鉴权
+  /// 时直接回 401，不跳登录页，没有链条可跟；而 POST 遇上 302 该不该重发本来
+  /// 就没有一致的答案，与其定一个用不上的规矩，不如在需要时再说。
+  ///
+  /// 也不处理模块初始化：那是金智那套系统的毛病，这条路上的系统没有。
+  Future<Response<dynamic>> postJson(
+    Uri url,
+    Object body,
+    RemoteSystem system, {
+    Map<String, String> headers = const {},
+  }) async {
+    final response = await _dio.postUri<dynamic>(
+      url,
+      data: body,
+      options: Options(headers: {'Referer': '${url.origin}/', ...headers}),
+    );
+
+    if (system.isUnauthenticated(url, response)) {
+      throw SessionExpired(system, url, url, response);
+    }
+    return response;
+  }
+
   /// 把一个文件下载到本地路径。
   ///
   /// 必须自己检查状态码与内容类型：本客户端的 `validateStatus` 放行 4xx（3xx 与
