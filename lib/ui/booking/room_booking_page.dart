@@ -155,18 +155,26 @@ class _RoomBookingPageState extends State<RoomBookingPage> {
     final selection = _selection;
     final problem = selection == null ? null : _problemWith(selection, l10n);
 
+    // 上半段是这间房的情况与时段选择，左右留边；下半段是表单，通栏加分隔线。
+    // 两种排版的分野就是「读」与「填」的分野——表单行通栏才像一组可以逐项点开
+    // 的字段，缩在边距里会被当成正文的一部分。
+    Widget padded(Widget child) => Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Gap.l),
+          child: child,
+        );
+
     return Column(
       children: [
         Expanded(
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.l),
+            padding: const EdgeInsets.only(top: Gap.m, bottom: Gap.l),
             children: [
-              Text(
+              padded(Text(
                 l10n.bookingRoomMeta(room.capacity, room.address),
                 style: t.rowMeta,
-              ),
+              )),
               const SizedBox(height: Gap.xs),
-              Text(
+              padded(Text(
                 l10n.bookingRules(
                   room.policy.minDuration.inMinutes,
                   room.policy.maxDuration.inMinutes,
@@ -174,29 +182,28 @@ class _RoomBookingPageState extends State<RoomBookingPage> {
                   room.policy.maxUsers,
                 ),
                 style: t.rowMeta,
-              ),
+              )),
               const SizedBox(height: Gap.xl),
-              Text(l10n.bookingSelectSlot, style: t.cardTitle),
+              padded(Text(l10n.bookingSelectSlot, style: t.cardTitle)),
               const SizedBox(height: Gap.xs),
-              Text(l10n.bookingPickHint, style: t.rowMeta),
+              padded(Text(l10n.bookingPickHint, style: t.rowMeta)),
               const SizedBox(height: Gap.m),
-              RoomTimeline(
+              padded(RoomTimeline(
                 day: room.availability,
                 height: 40,
                 selection: selection,
                 onTapSlice: _tap,
-              ),
+              )),
               const SizedBox(height: Gap.xs),
-              TimelineScale(day: room.availability),
+              padded(TimelineScale(day: room.availability)),
               const SizedBox(height: Gap.m),
-              _selectionLine(context, selection, problem),
-              const SizedBox(height: Gap.s),
-              // 这句话的位置是有讲究的：正要下单的人才最需要知道「约不了」里混着
-              // 什么。摆在清单页的图例旁边，读它的人还没打算约任何一间房。
-              Text(l10n.bookingLegendNote, style: t.rowMeta),
+              padded(_selectionLine(context, selection, problem)),
               const SizedBox(height: Gap.xl),
+              Divider(color: c.border, height: 0.5, thickness: 0.5),
               _useTypeRow(context, form),
+              Divider(color: c.border, height: 0.5, thickness: 0.5, indent: Gap.l),
               _inviteSection(context),
+              Divider(color: c.border, height: 0.5, thickness: 0.5),
             ],
           ),
         ),
@@ -249,9 +256,9 @@ class _RoomBookingPageState extends State<RoomBookingPage> {
 
   Widget _useTypeRow(BuildContext context, _BookingForm form) {
     final l10n = L10n.of(context);
-    return RucListRow(
-      title: l10n.bookingUseType,
-      meta: _useType?.name ?? '',
+    return RucFieldRow(
+      label: l10n.bookingUseType,
+      value: _useType?.name ?? '',
       onTap: form.useTypes.length > 1 ? () => _pickUseType(form) : null,
     );
   }
@@ -273,36 +280,36 @@ class _RoomBookingPageState extends State<RoomBookingPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        RucListRow(
-          title: l10n.bookingInvite,
-          meta: _invited.isEmpty
-              ? l10n.bookingInviteNone
-              : _invited.map((u) => u.fullName).join('、'),
+        RucFieldRow(
+          label: l10n.bookingInvite,
+          value: _invited.map((u) => u.fullName).join('、'),
+          placeholder: l10n.bookingInviteNone,
           onTap: _pickInvitee,
         ),
         if (policy.minUsers > 1)
           Padding(
-            padding: const EdgeInsets.only(top: Gap.xs),
+            padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.m),
             child: Text(
               l10n.bookingNeedsMore(policy.minUsers),
               style: t.rowMeta.copyWith(color: c.warning),
             ),
           ),
-        if (_invited.isNotEmpty) ...[
-          const SizedBox(height: Gap.s),
-          Wrap(
-            spacing: Gap.s,
-            runSpacing: Gap.s,
-            children: [
-              for (final user in _invited)
-                RucChip(
-                  label: '${user.fullName} ×',
-                  selected: true,
-                  onPressed: () => setState(() => _invited.remove(user)),
-                ),
-            ],
+        if (_invited.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.m),
+            child: Wrap(
+              spacing: Gap.s,
+              runSpacing: Gap.s,
+              children: [
+                for (final user in _invited)
+                  RucChip(
+                    label: '${user.fullName} ×',
+                    selected: true,
+                    onPressed: () => setState(() => _invited.remove(user)),
+                  ),
+              ],
+            ),
           ),
-        ],
       ],
     );
   }
@@ -358,7 +365,6 @@ class _RoomBookingPageState extends State<RoomBookingPage> {
             for (final type in form.useTypes)
               RucListRow(
                 title: type.name,
-                meta: '',
                 marked: type.id == _useType?.id,
                 onTap: () => Navigator.of(sheet).pop(type),
               ),

@@ -17,9 +17,8 @@ import 'room_timeline.dart';
 
 /// 预约。
 ///
-/// 三个筛选轴——场馆、日期、空间类型——按用户实际的决策顺序摆：先定哪天，再定要
-/// 什么样的房间，最后挑具体哪一间。场馆放在标题栏而不是页面上，因为它一学期也
-/// 改不了一次，摆在页面上只会占掉每次都要看的位置。
+/// 只有两个筛选控件：要什么样的空间、哪一天。场馆不单独占一个轴——它并进了空间
+/// 选择器，理由见 [_spacePicker]。
 ///
 /// 这一页只管找房间。挑时段与下单在 [RoomBookingPage]，看自己约了什么、取消，
 /// 在 [MyReservationsPage]——从标题栏进去。
@@ -42,14 +41,15 @@ class BookingPage extends StatefulWidget {
 }
 
 class _BookingPageState extends State<BookingPage> {
-  /// 场馆与类型一次取齐：类型依赖场馆，分成两块状态会让界面出现「场馆有了、类型
-  /// 还在转」的中间态，而那一刻用户什么也做不了。
+  /// 场馆与各场馆下的空间类型一次取齐。
+  ///
+  /// 类型清单是按场馆取的，但界面上把两者合成了一个选择器，所以两个场馆的都要
+  /// 拿到。只有两个场馆，多一次请求换来的是一个少一维的界面。
   Loadable<_Catalog> _catalog = const Loading();
 
   /// 房间清单单独一块：换日期或换类型只重取它，不必把整页退回加载中。
   Loadable<List<Room>> _rooms = const Loading();
 
-  Venue? _venue;
   RoomType? _type;
   DateTime? _date;
 
@@ -59,7 +59,7 @@ class _BookingPageState extends State<BookingPage> {
     _loadCatalog();
   }
 
-  Future<void> _loadCatalog({Venue? venue}) async {
+  Future<void> _loadCatalog() async {
     setState(() {
       _catalog = const Loading();
       _rooms = const Loading();
@@ -70,31 +70,64 @@ class _BookingPageState extends State<BookingPage> {
       final venues = await booking.venues();
       if (venues.isEmpty) throw StateError('场馆清单是空的');
 
-      final chosen = venue ?? venues.first;
-      final types = await booking.roomTypes(chosen.id);
-      if (types.isEmpty) return _Catalog(venues: venues, types: const [], dates: const []);
-
-      final dates = await booking.openDates(chosen.id, types.first.id);
-      return _Catalog(venues: venues, types: types, dates: dates);
+      final types = [
+        for (final venue in venues) ...await booking.roomTypes(venue.id),
+      ];
+      return _Catalog(venues: venues, types: types);
     });
 
     if (!mounted) return;
     setState(() {
       _catalog = result;
       if (result case Ready(value: final catalog)) {
-        _venue = venue ?? catalog.venues.first;
-        _type = catalog.types.isEmpty ? null : catalog.types.first;
-        _date = catalog.dates.isEmpty ? null : catalog.dates.first;
+        _type = catalog.types.firstOrNull;
       }
     });
-    if (_type != null && _date != null) await _loadRooms();
+    if (_type != null) await _loadDatesAndRooms();
   }
 
+  /// 取可约日期，再取房间。
+  ///
+  /// 日期是按场馆与类型给的，换了类型就得重新问一遍，不能沿用上一个类型的那三
+  /// 天。已选的那天若仍在新清单里就留着——换个空间类型不该把日期也换掉。
+  Future<void> _loadDatesAndRooms() async {
+    final type = _type;
+    final catalog = switch (_catalog) { Ready(value: final v) => v, _ => null };
+    final venue = catalog?.venueOf(type);
+    if (type == null || venue == null) return;
+
+    setState(() => _rooms = const Loading());
+    final result = await loadInto(
+        () => widget.app.booking.openDates(venue.id, type.id));
+
+    if (!mounted) return;
+    switch (result) {
+      case Ready(value: final days):
+        setState(() {
+          _days = days;
+          _date = days.contains(_date) ? _date : days.firstOrNull;
+        });
+        await _loadRooms();
+      // 取不到日期就取不到房间，把失败摊在房间那一块上显示——它是这一页承载
+      // 失败的地方，另开一处只会让同一件事有两种说法。
+      case Failed(error: final error):
+        setState(() => _rooms = Failed(error));
+      case NeedsLogin(system: final system):
+        setState(() => _rooms = NeedsLogin(system));
+      case Loading():
+        break;
+    }
+  }
+
+  /// 当前类型可约的那几天。
+  List<DateTime> _days = const [];
+
   Future<void> _loadRooms() async {
-    final venue = _venue;
     final type = _type;
     final date = _date;
-    if (venue == null || type == null || date == null) return;
+    final catalog = switch (_catalog) { Ready(value: final v) => v, _ => null };
+    final venue = catalog?.venueOf(type);
+    if (type == null || date == null || venue == null) return;
 
     setState(() => _rooms = const Loading());
     final result = await loadInto(() => widget.app.booking
@@ -106,7 +139,7 @@ class _BookingPageState extends State<BookingPage> {
 
   Future<void> _signIn(RemoteSystem system) async {
     if (await presentLogin(context, widget.app, system) && mounted) {
-      await _loadCatalog(venue: _venue);
+      await _loadCatalog();
     }
   }
 
@@ -125,8 +158,6 @@ class _BookingPageState extends State<BookingPage> {
             icon: const Icon(Icons.event_note_outlined, size: 20),
             onPressed: _openMine,
           ),
-          if (_catalog case Ready(value: final catalog))
-            if (catalog.venues.length > 1) _venueButton(context, catalog),
         ],
       ),
       body: SafeArea(
@@ -151,70 +182,14 @@ class _BookingPageState extends State<BookingPage> {
     );
   }
 
-  /// 场馆切换。放在标题栏右上角，与通知公告页把次要筛选收进标题栏是同一套分工。
-  ///
-  /// 按钮上直接写着当前场馆名，不是一个光秃秃的图标：只画个图标的话，没人看得出
-  /// 它管的是场馆。
-  Widget _venueButton(BuildContext context, _Catalog catalog) {
-    final c = context.colors;
-    return TextButton(
-      onPressed: () => _pickVenue(catalog),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(_venue?.name ?? '', style: context.type.action),
-          Icon(Icons.arrow_drop_down, size: 20, color: c.brand),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _pickVenue(_Catalog catalog) async {
-    final l10n = L10n.of(context);
-    final c = context.colors;
-
-    final chosen = await showModalBottomSheet<Venue>(
-      context: context,
-      backgroundColor: c.surface,
-      showDragHandle: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.card)),
-      ),
-      builder: (sheet) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.s),
-              child: Text(l10n.bookingPickVenue, style: context.type.cardTitle),
-            ),
-            for (final venue in catalog.venues)
-              RucListRow(
-                title: venue.name,
-                meta: '${clockText(venue.opensAt)}–${clockText(venue.closesAt)}',
-                marked: venue.id == _venue?.id,
-                onTap: () => Navigator.of(sheet).pop(venue),
-              ),
-            const SizedBox(height: Gap.s),
-          ],
-        ),
-      ),
-    );
-
-    if (chosen != null && chosen.id != _venue?.id) {
-      await _loadCatalog(venue: chosen);
-    }
-  }
-
   Widget _body(BuildContext context, _Catalog catalog) {
     final l10n = L10n.of(context);
     final c = context.colors;
 
     return Column(
       children: [
-        _dates(context, catalog),
-        _types(context, catalog),
+        _spacePicker(context, catalog),
+        _dates(context),
         Divider(color: c.border, height: 0.5, thickness: 0.5),
         Expanded(
           child: switch (_rooms) {
@@ -228,7 +203,7 @@ class _BookingPageState extends State<BookingPage> {
                 text: l10n.stateFailed,
                 detail: '$error',
                 actionLabel: l10n.actionRetry,
-                onAction: _loadRooms,
+                onAction: _loadDatesAndRooms,
               ),
             Ready(value: final rooms) when rooms.isEmpty =>
               RucMessage(text: l10n.bookingRoomsEmpty),
@@ -239,55 +214,115 @@ class _BookingPageState extends State<BookingPage> {
     );
   }
 
-  /// 日期。接口只放三天，所以摆三个胶囊就够，不需要一本日历。
-  Widget _dates(BuildContext context, _Catalog catalog) => SizedBox(
-        height: 44,
-        child: ListView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, 0),
-          children: [
-            for (final (index, date) in catalog.dates.indexed) ...[
-              if (index > 0) const SizedBox(width: Gap.s),
-              RucChip(
-                label: _dateLabel(context, date, index),
-                selected: date == _date,
-                onPressed: () {
-                  if (date == _date) return;
-                  setState(() => _date = date);
-                  _loadRooms();
-                },
-              ),
-            ],
-          ],
-        ),
-      );
+  /// 空间选择。
+  ///
+  /// 场馆与空间类型合成一个选择器，不是两排胶囊。
+  ///
+  /// 一来类型的名字长（「新馆小组学习室（1-3人）」），四五个并排一定溢出屏幕，
+  /// 而横向滚动的筛选条会把看不见的选项藏起来——挑东西的时候，看不见就等于不
+  /// 存在。二来这两个维度本来就是一件事：类型名里已经带着场馆（新馆的、藏书馆
+  /// 的），学生想的是「我要个小组学习室」，不是先选楼再选屋。
+  Widget _spacePicker(BuildContext context, _Catalog catalog) {
+    final type = _type;
+    final venue = catalog.venueOf(type);
 
-  Widget _types(BuildContext context, _Catalog catalog) => SizedBox(
-        height: 44,
-        child: ListView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, Gap.s),
-          children: [
-            for (final (index, type) in catalog.types.indexed) ...[
-              if (index > 0) const SizedBox(width: Gap.s),
-              RucChip(
-                label: type.name,
-                selected: type.id == _type?.id,
-                onPressed: () {
-                  if (type.id == _type?.id) return;
-                  setState(() => _type = type);
-                  _loadRooms();
-                },
+    return RucFieldRow(
+      label: type?.name ?? '',
+      value: venue?.name ?? '',
+      onTap: () => _pickSpace(catalog),
+    );
+  }
+
+  Future<void> _pickSpace(_Catalog catalog) async {
+    final l10n = L10n.of(context);
+    final c = context.colors;
+
+    final chosen = await showModalBottomSheet<RoomType>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: c.surface,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.card)),
+      ),
+      builder: (sheet) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.7,
+          ),
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.s),
+                child:
+                    Text(l10n.bookingPickSpace, style: context.type.cardTitle),
               ),
+              // 按场馆分组。同一个场馆下的几种空间摆在一起，才看得出「图书馆有
+              // 这几种、藏书馆有那几种」。
+              for (final venue in catalog.venues) ...[
+                Padding(
+                  padding:
+                      const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.xs),
+                  child: Text(venue.name, style: context.type.rowMeta),
+                ),
+                for (final type in catalog.typesIn(venue))
+                  RucListRow(
+                    title: type.name,
+                    // 不标营业时间：同一场馆下六种空间是同一个时段，逐行重复一遍
+                    // 只是噪音。名字里已经带着容纳人数，那才是要比较的东西。
+                    marked: type.id == _type?.id,
+                    onTap: () => Navigator.of(sheet).pop(type),
+                  ),
+              ],
+              const SizedBox(height: Gap.s),
             ],
+          ),
+        ),
+      ),
+    );
+
+    if (chosen != null && chosen.id != _type?.id) {
+      setState(() => _type = chosen);
+      // 可约日期是按场馆与类型给的，换了类型要重新问。
+      await _loadDatesAndRooms();
+    }
+  }
+
+  /// 日期。接口只放三天，铺满一行的分段控件正好，不必是一本日历，也不该滚动。
+  Widget _dates(BuildContext context) {
+    final c = context.colors;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.m),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: c.surfaceMuted,
+          borderRadius: BorderRadius.circular(Radii.card),
+        ),
+        child: Row(
+          children: [
+            for (final (index, date) in _days.indexed)
+              Expanded(
+                child: _DateTab(
+                  label: _dateLabel(context, date, index),
+                  selected: date == _date,
+                  onTap: () {
+                    if (date == _date) return;
+                    setState(() => _date = date);
+                    _loadRooms();
+                  },
+                ),
+              ),
           ],
         ),
-      );
+      ),
+    );
+  }
 
   /// 日期的写法按它离今天多远来定，而不是一律写成日期。
   ///
-  /// 「今天」「明天」是用户脑子里本来就有的词；第三天没有对应的常用说法，写星期
-  /// 最容易对上——「周四」比「9/3」更快让人知道那是哪天。
+  /// 「今天」「明天」是现成的说法；第三天没有，写星期最容易对上——「周四」比
+  /// 「9/3」更快让人知道那是哪天。
   String _dateLabel(BuildContext context, DateTime date, int index) {
     final l10n = L10n.of(context);
     return switch (index) {
@@ -475,15 +510,64 @@ class _Legend extends StatelessWidget {
   }
 }
 
-/// 一次取齐的那几样：场馆、当前场馆下的类型、当前类型可约的日期。
+/// 场馆，以及各场馆下的空间类型。
 class _Catalog {
-  const _Catalog({
-    required this.venues,
-    required this.types,
-    required this.dates,
-  });
+  const _Catalog({required this.venues, required this.types});
 
   final List<Venue> venues;
+
+  /// 所有场馆的类型合在一起。每一项自己记着属于哪个场馆。
   final List<RoomType> types;
-  final List<DateTime> dates;
+
+  List<RoomType> typesIn(Venue venue) =>
+      [for (final type in types) if (type.venueId == venue.id) type];
+
+  Venue? venueOf(RoomType? type) {
+    if (type == null) return null;
+    for (final venue in venues) {
+      if (venue.id == type.venueId) return venue;
+    }
+    return null;
+  }
+}
+
+/// 日期分段控件里的一格。
+class _DateTab extends StatelessWidget {
+  const _DateTab({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Padding(
+      padding: const EdgeInsets.all(3),
+      child: Material(
+        color: selected ? c.surface : Colors.transparent,
+        borderRadius: BorderRadius.circular(Radii.card - 3),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: Gap.s),
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              style: context.type.rowMeta.copyWith(
+                fontSize: 13,
+                color: selected ? c.brand : c.textSecondary,
+                fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

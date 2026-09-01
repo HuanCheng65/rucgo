@@ -104,14 +104,16 @@ class RucListRow extends StatelessWidget {
   const RucListRow({
     super.key,
     required this.title,
-    required this.meta,
+    this.meta,
     this.badge,
     this.marked = false,
     this.onTap,
   });
 
   final String title;
-  final String meta;
+
+  /// 标题下的附注。没有可说的就不给——空着一行只是白占位置。
+  final String? meta;
 
   /// 标题前的角标。
   final String? badge;
@@ -168,11 +170,73 @@ class RucListRow extends StatelessWidget {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  const SizedBox(height: 3),
-                  Text(meta, style: t.rowMeta),
+                  if (meta case final String meta when meta.isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    Text(meta, style: t.rowMeta),
+                  ],
                 ],
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 表单行：左边是字段名，右边是当前取值，点开去改。
+///
+/// 与 [RucListRow] 的区别不只是排版。那个是「一条内容」——标题在上、附注在下，
+/// 读的是内容本身；这个是「一个待填的字段」——名称与取值左右分列，读的是「这一
+/// 项现在是什么」。把表单字段套用列表行的样子，它就会被当成一段静态文字，没人
+/// 想到可以点。
+class RucFieldRow extends StatelessWidget {
+  const RucFieldRow({
+    super.key,
+    required this.label,
+    required this.value,
+    this.placeholder,
+    this.onTap,
+  });
+
+  final String label;
+
+  /// 当前取值。为空时显示 [placeholder]，用弱一级的颜色。
+  final String value;
+  final String? placeholder;
+
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    final empty = value.isEmpty;
+
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+            horizontal: Gap.l, vertical: Gap.m),
+        child: Row(
+          children: [
+            Text(label, style: t.rowTitle),
+            const SizedBox(width: Gap.l),
+            Expanded(
+              child: Text(
+                empty ? (placeholder ?? '') : value,
+                style: t.body.copyWith(
+                  color: empty ? c.textTertiary : c.textSecondary,
+                ),
+                textAlign: TextAlign.right,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (onTap != null) ...[
+              const SizedBox(width: Gap.xs),
+              Icon(Icons.chevron_right, size: 18, color: c.textTertiary),
+            ],
           ],
         ),
       ),

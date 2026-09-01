@@ -58,7 +58,7 @@
   "stateFailed": "Could not load",
   "actionRetry": "Retry",
 
-  "timetableNotReady": "Not wired up yet. The endpoint works, but you have not enrolled in any courses, so the course fields cannot be confirmed.",
+  "timetableNotReady": "No courses enrolled",
   "actionSessionDebug": "Session debug",
 
   "actionMore": "More",
@@ -103,12 +103,12 @@
   "capabilityFinanceHint": "Payments, reimbursement, invoices",
   "capabilityLife": "Campus life",
   "capabilityLifeHint": "Dorm, campus card, network, dining",
-  "capabilityEmpty": "Nothing here you can use yet — try All services.",
+  "capabilityEmpty": "Nothing available here",
 
   "servicesAllEntry": "All services",
-  "servicesAllHint": "{count} entries, opened as the portal's own pages",
+  "servicesAllHint": "{count} entries",
 
-  "bookingPickVenue": "Choose a venue",
+  "bookingPickSpace": "Choose a space",
   "bookingDateToday": "Today {d}",
   "@bookingDateToday": {
     "placeholders": { "d": { "type": "DateTime", "format": "Md" } }
@@ -131,16 +131,16 @@
       "address": { "type": "String" }
     }
   },
-  "bookingFreeFrom": "Free from {time}",
+  "bookingFreeFrom": "Available from {time}",
   "@bookingFreeFrom": {
     "placeholders": { "time": { "type": "String" } }
   },
-  "bookingFullyBooked": "Nothing left this day",
-  "bookingFreeRanges": "Free {ranges}",
+  "bookingFullyBooked": "Fully booked",
+  "bookingFreeRanges": "Available {ranges}",
   "@bookingFreeRanges": {
     "placeholders": { "ranges": { "type": "String" } }
   },
-  "bookingRules": "{min}–{max} min · {minUsers}–{maxUsers} people",
+  "bookingRules": "{min}–{max} min per booking · {minUsers}–{maxUsers} people",
   "@bookingRules": {
     "placeholders": {
       "min": { "type": "int" },
@@ -149,13 +149,12 @@
       "maxUsers": { "type": "int" }
     }
   },
-  "bookingLegendFree": "Free",
+  "bookingLegendFree": "Available",
   "bookingLegendBusy": "Unavailable",
-  "bookingLegendNote": "Unavailable covers both time already past and time taken by others; the server does not tell them apart.",
   "actionCancel": "Cancel",
   "actionClose": "Close",
-  "bookingSelectSlot": "Pick a time",
-  "bookingPickHint": "Tap for the start, tap again for the end",
+  "bookingSelectSlot": "Time",
+  "bookingPickHint": "Tap the timeline to set the start and end",
   "bookingSelected": "{range} ({minutes} min)",
   "@bookingSelected": {
     "placeholders": {
@@ -164,17 +163,17 @@
     }
   },
   "bookingClear": "Clear",
-  "bookingRangeBlocked": "Part of that span is unavailable",
-  "bookingTooShort": "At least {min} minutes",
+  "bookingRangeBlocked": "The selected span includes unavailable time",
+  "bookingTooShort": "No shorter than {min} minutes",
   "@bookingTooShort": { "placeholders": { "min": { "type": "int" } } },
-  "bookingTooLong": "At most {max} minutes at a time",
+  "bookingTooLong": "No longer than {max} minutes",
   "@bookingTooLong": { "placeholders": { "max": { "type": "int" } } },
   "bookingInvite": "Invitees",
-  "bookingInviteNone": "None",
+  "bookingInviteNone": "Add",
   "bookingInviteHint": "Name or account",
-  "bookingInvitePrompt": "Type a name or account and press enter",
-  "bookingInviteEmpty": "No one found",
-  "bookingNeedsMore": "This room needs at least {min} people; booking alone will be refused",
+  "bookingInvitePrompt": "Search by name or account",
+  "bookingInviteEmpty": "No matching person",
+  "bookingNeedsMore": "This space requires {min} people or more",
   "@bookingNeedsMore": { "placeholders": { "min": { "type": "int" } } },
   "bookingUseType": "Purpose",
   "bookingSubmit": "Book",
@@ -189,13 +188,13 @@
     }
   },
   "bookingDone": "Booked",
-  "bookingFailed": "Not booked",
-  "bookingNeedsWeb": "This room needs an extra form this app cannot fill in yet. Please book on the web.",
+  "bookingFailed": "Booking failed",
+  "bookingNeedsWeb": "This space requires additional details. Please book on the web.",
   "bookingOpenInWeb": "Book on the web",
-  "bookingRoomsEmpty": "No rooms of this kind yet",
-  "bookingTypesEmpty": "This venue has no bookable space types yet",
+  "bookingRoomsEmpty": "No bookable spaces",
+  "bookingTypesEmpty": "This venue has no bookable spaces",
   "bookingMine": "My bookings",
-  "bookingMineEmpty": "No bookings yet",
+  "bookingMineEmpty": "No bookings",
   "bookingMineWhen": "{date} {range}",
   "@bookingMineWhen": {
     "placeholders": {
@@ -204,7 +203,7 @@
     }
   },
   "bookingCancelTitle": "Cancel this booking?",
-  "bookingCancelBody": "{date} {range}\n{room}\n\nThe time returns to the pool at once and someone else may take it.",
+  "bookingCancelBody": "{date} {range}\n{room}\n\nThe time is released immediately and may be taken by someone else.",
   "@bookingCancelBody": {
     "placeholders": {
       "date": { "type": "DateTime", "format": "yMd" },
@@ -212,11 +211,11 @@
       "room": { "type": "String" }
     }
   },
-  "bookingCancelKeep": "Keep it",
+  "bookingCancelKeep": "Back",
   "bookingCancelDo": "Cancel booking",
-  "bookingCancelled": "Cancelled",
+  "bookingCancelled": "Booking cancelled",
   "bookingOtherEntries": "Other booking systems",
-  "bookingOtherEntriesHint": "Classroom loan, visitor passes and the like, still on the web",
+  "bookingOtherEntriesHint": "Classroom loans, visitor passes and the like",
 
   "webReload": "Reload",
   "webCopyLink": "Copy link",
