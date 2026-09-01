@@ -1,0 +1,417 @@
+import 'package:flutter/material.dart';
+
+import '../../auth/topology.dart';
+import '../../design/components.dart';
+import '../../design/tokens.dart';
+import '../../l10n/l10n.dart';
+import '../../systems/booking/booking.dart';
+import '../../systems/loadable.dart';
+import '../app_context.dart';
+import '../web_page.dart';
+import 'room_timeline.dart';
+
+/// 约一间房。
+///
+/// 单独一页而不是一张卡片：这里要做的是一件事——挑时段、确认——而不是扫一眼。
+/// 时间轴在这一页从展示物变成控件，直接点它选起止；网页那套「开始时间」「结束
+/// 时间」两个下拉，要人先把图翻译成时刻、再从列表里找回来，多绕一圈。
+class RoomBookingPage extends StatefulWidget {
+  const RoomBookingPage({
+    super.key,
+    required this.app,
+    required this.room,
+    required this.date,
+  });
+
+  final AppContext app;
+  final Room room;
+  final DateTime date;
+
+  @override
+  State<RoomBookingPage> createState() => _RoomBookingPageState();
+}
+
+class _RoomBookingPageState extends State<RoomBookingPage> {
+  /// 用途清单与「这间房还要填什么」一起取：两者都决定这一页能不能用，分开加载
+  /// 会出现按钮已经能按、但用途还没到的空档。
+  Loadable<_BookingForm> _form = const Loading();
+
+  ({Duration from, Duration to})? _selection;
+  UseType? _useType;
+
+  /// 正在提交。挡住重复点击——下单是有副作用的，点两下就是两条记录。
+  bool _submitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _form = const Loading());
+    final result = await loadInto(() async {
+      final booking = widget.app.booking;
+      final extra = await booking.extraFields(widget.room.id);
+      final types = await booking.useTypes();
+      return _BookingForm(useTypes: types, extraFields: extra);
+    });
+
+    if (!mounted) return;
+    setState(() {
+      _form = result;
+      if (result case Ready(value: final form)) {
+        _useType = form.useTypes.firstOrNull;
+      }
+    });
+  }
+
+  /// 点时间轴：第一下定起点，第二下把终点拉到那一格之后。
+  ///
+  /// 再点一次已选区间之内的格子就取消重来。没有做拖拽：半小时一格在手机上只有
+  /// 十几个像素宽，拖拽的落点误差比点击大得多，而这里选错时段的代价是真实的。
+  void _tap(Duration at) {
+    final room = widget.room;
+    final day = room.availability;
+    final step = day.slice;
+    final current = _selection;
+
+    // 起点之后的任何一格都是「拉到这里」，不论它在已选区间之内还是之外——之外
+    // 才是延长的常态，把它归到「重新开始」里，就等于永远延长不了。
+    setState(() => _selection = switch (current) {
+          null => (from: at, to: at + step),
+          _ when at < current.from => (from: at, to: at + step),
+          // 点回起点那一格＝取消。
+          _ when at == current.from => null,
+          _ => (from: current.from, to: at + step),
+        });
+  }
+
+  /// 把已选区间往后拉到 [end]，检查中途没有约不了的格子，也不超过上限。
+  String? _problemWith(({Duration from, Duration to}) range, L10n l10n) {
+    final policy = widget.room.policy;
+    final length = range.to - range.from;
+
+    if (!widget.room.availability.isFree(range.from, range.to)) {
+      return l10n.bookingRangeBlocked;
+    }
+    if (length < policy.minDuration) {
+      return l10n.bookingTooShort(policy.minDuration.inMinutes);
+    }
+    if (length > policy.maxDuration) {
+      return l10n.bookingTooLong(policy.maxDuration.inMinutes);
+    }
+    return null;
+  }
+
+  Future<void> _signIn(RemoteSystem system) async {
+    if (await presentLogin(context, widget.app, system) && mounted) {
+      await _load();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.room.name)),
+      body: SafeArea(
+        child: switch (_form) {
+          Loading() => RucMessage.loading(),
+          NeedsLogin(system: final system) => RucMessage(
+              text: l10n.stateNeedsLogin(system.provider.label(l10n)),
+              actionLabel: l10n.actionLogin,
+              onAction: () => _signIn(system),
+            ),
+          Failed(error: final error) => RucMessage(
+              text: l10n.stateFailed,
+              detail: '$error',
+              actionLabel: l10n.actionRetry,
+              onAction: _load,
+            ),
+          // 这间房需要一张服务端下发的动态表单。本客户端填不了，直接说清楚并指去
+          // 网页，而不是让人选完时段才在提交时撞上一个看不懂的错。
+          Ready(value: final form) when form.extraFields.isNotEmpty =>
+            RucMessage(
+              text: l10n.bookingNeedsWeb,
+              actionLabel: l10n.bookingOpenInWeb,
+              onAction: _openWeb,
+            ),
+          Ready(value: final form) => _body(context, form),
+        },
+      ),
+    );
+  }
+
+  Widget _body(BuildContext context, _BookingForm form) {
+    final l10n = L10n.of(context);
+    final t = context.type;
+    final c = context.colors;
+    final room = widget.room;
+    final selection = _selection;
+    final problem = selection == null ? null : _problemWith(selection, l10n);
+
+    return Column(
+      children: [
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.l),
+            children: [
+              Text(
+                l10n.bookingRoomMeta(room.capacity, room.address),
+                style: t.rowMeta,
+              ),
+              const SizedBox(height: Gap.xs),
+              Text(
+                l10n.bookingRules(
+                  room.policy.minDuration.inMinutes,
+                  room.policy.maxDuration.inMinutes,
+                  room.policy.minUsers,
+                  room.policy.maxUsers,
+                ),
+                style: t.rowMeta,
+              ),
+              const SizedBox(height: Gap.xl),
+              Text(l10n.bookingSelectSlot, style: t.cardTitle),
+              const SizedBox(height: Gap.xs),
+              Text(l10n.bookingPickHint, style: t.rowMeta),
+              const SizedBox(height: Gap.m),
+              RoomTimeline(
+                day: room.availability,
+                height: 40,
+                selection: selection,
+                onTapSlice: _tap,
+              ),
+              const SizedBox(height: Gap.xs),
+              TimelineScale(day: room.availability),
+              const SizedBox(height: Gap.m),
+              _selectionLine(context, selection, problem),
+              const SizedBox(height: Gap.s),
+              // 这句话的位置是有讲究的：正要下单的人才最需要知道「约不了」里混着
+              // 什么。摆在清单页的图例旁边，读它的人还没打算约任何一间房。
+              Text(l10n.bookingLegendNote, style: t.rowMeta),
+              const SizedBox(height: Gap.xl),
+              _useTypeRow(context, form),
+            ],
+          ),
+        ),
+        Divider(color: c.border, height: 0.5, thickness: 0.5),
+        _submitBar(context, selection, problem),
+      ],
+    );
+  }
+
+  Widget _selectionLine(
+    BuildContext context,
+    ({Duration from, Duration to})? selection,
+    String? problem,
+  ) {
+    final l10n = L10n.of(context);
+    final t = context.type;
+    final c = context.colors;
+
+    if (selection == null) {
+      final free = freeIntervals(widget.room.availability);
+      return Text(
+        free.isEmpty
+            ? l10n.bookingFullyBooked
+            : l10n.bookingFreeRanges(intervalsText(free)),
+        style: t.body.copyWith(
+          color: free.isEmpty ? c.textTertiary : c.textSecondary,
+        ),
+      );
+    }
+
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            problem ??
+                l10n.bookingSelected(
+                  '${clockText(selection.from)}–${clockText(selection.to)}',
+                  (selection.to - selection.from).inMinutes,
+                ),
+            style: t.body.copyWith(color: problem == null ? c.brand : c.warning),
+          ),
+        ),
+        RucTextButton(
+          label: l10n.bookingClear,
+          onPressed: () => setState(() => _selection = null),
+        ),
+      ],
+    );
+  }
+
+  Widget _useTypeRow(BuildContext context, _BookingForm form) {
+    final l10n = L10n.of(context);
+    return RucListRow(
+      title: l10n.bookingUseType,
+      meta: _useType?.name ?? '',
+      onTap: form.useTypes.length > 1 ? () => _pickUseType(form) : null,
+    );
+  }
+
+  Future<void> _pickUseType(_BookingForm form) async {
+    final c = context.colors;
+    final chosen = await showModalBottomSheet<UseType>(
+      context: context,
+      backgroundColor: c.surface,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.card)),
+      ),
+      builder: (sheet) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            for (final type in form.useTypes)
+              RucListRow(
+                title: type.name,
+                meta: '',
+                marked: type.id == _useType?.id,
+                onTap: () => Navigator.of(sheet).pop(type),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (chosen != null && mounted) setState(() => _useType = chosen);
+  }
+
+  Widget _submitBar(
+    BuildContext context,
+    ({Duration from, Duration to})? selection,
+    String? problem,
+  ) {
+    final l10n = L10n.of(context);
+    final c = context.colors;
+    final ready = selection != null &&
+        problem == null &&
+        _useType != null &&
+        !_submitting;
+
+    return Padding(
+      padding: const EdgeInsets.all(Gap.l),
+      child: SizedBox(
+        width: double.infinity,
+        height: 46,
+        child: FilledButton(
+          onPressed: ready ? () => _confirm(selection) : null,
+          style: FilledButton.styleFrom(
+            backgroundColor: c.brand,
+            disabledBackgroundColor: c.surfaceMuted,
+            foregroundColor: Colors.white,
+            disabledForegroundColor: c.textTertiary,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(Radii.card),
+            ),
+          ),
+          child: Text(
+            _submitting ? l10n.bookingSubmitting : l10n.bookingSubmit,
+            style: context.type.action.copyWith(
+              color: ready ? Colors.white : c.textTertiary,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 下单前再问一次。
+  ///
+  /// 这是本应用第一个真正改变外部世界的操作，而且改的是一间别人也在抢的房间。
+  /// 网页那边也有这一步，照做。
+  Future<void> _confirm(({Duration from, Duration to}) selection) async {
+    final l10n = L10n.of(context);
+    final range = '${clockText(selection.from)}–${clockText(selection.to)}';
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        backgroundColor: context.colors.surface,
+        title: Text(l10n.bookingConfirmTitle, style: context.type.cardTitle),
+        content: Text(
+          l10n.bookingConfirmBody(widget.date, range, widget.room.name),
+          style: context.type.body,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialog).pop(false),
+            child: Text(l10n.actionCancel),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialog).pop(true),
+            child: Text(l10n.bookingSubmit),
+          ),
+        ],
+      ),
+    );
+
+    if (ok != true || !mounted) return;
+    await _submit(selection);
+  }
+
+  Future<void> _submit(({Duration from, Duration to}) selection) async {
+    setState(() => _submitting = true);
+    final l10n = L10n.of(context);
+
+    final result = await loadInto(() => widget.app.booking.book(
+          room: widget.room,
+          date: widget.date,
+          from: selection.from,
+          to: selection.to,
+          useTypeId: _useType!.id,
+        ));
+
+    if (!mounted) return;
+    setState(() => _submitting = false);
+
+    switch (result) {
+      case Ready():
+        // 退回清单并让它重取：这间房刚被自己占掉一段，留在原地会显示一份已经
+        // 过时的可约情况。
+        Navigator.of(context).pop(true);
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(l10n.bookingDone)));
+      case NeedsLogin(system: final system):
+        await _signIn(system);
+      case Failed(error: final error):
+        // 服务端拒绝的理由要原样给出来：约不上的原因五花八门（有人抢先、超出
+        // 额度、被拉黑），收成一句「预约失败」等于什么也没说。
+        if (!mounted) return;
+        await showDialog<void>(
+          context: context,
+          builder: (dialog) => AlertDialog(
+            backgroundColor: context.colors.surface,
+            title: Text(l10n.bookingFailed, style: context.type.cardTitle),
+            content: Text('$error', style: context.type.body),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialog).pop(),
+                child: Text(l10n.actionClose),
+              ),
+            ],
+          ),
+        );
+      case Loading():
+        break;
+    }
+  }
+
+  void _openWeb() => openInApp(
+        context,
+        widget.app,
+        Uri.parse('https://zwlib.ruc.edu.cn/spa-v'),
+        widget.room.name,
+      );
+}
+
+class _BookingForm {
+  const _BookingForm({required this.useTypes, required this.extraFields});
+
+  final List<UseType> useTypes;
+
+  /// 这间房在标准字段之外还要填的东西。非空则本客户端约不了。
+  final List<dynamic> extraFields;
+}

@@ -77,7 +77,90 @@ class BookingRepository {
     return parseBookingPage(asJsonObject(response.data), Room.fromJson);
   }
 
+  /// 预约的用途清单。下单必须带一个。
+  Future<List<UseType>> useTypes() async {
+    final response = await _sessions.get(
+      bookingSystem,
+      _base.resolve('getAllUseType'),
+    );
+    return parseBookingList(asJsonObject(response.data), UseType.fromJson);
+  }
+
+  /// 这间房在标准字段之外还要填什么。
+  ///
+  /// 实测学习室返回空数组。**非空时本客户端约不了**：那是一张服务端下发的动态
+  /// 表单，字段名与校验规则都在响应里，照搬一套表单引擎不是眼下该做的事。返回
+  /// 原始条目，由界面据此挡住下单并指去网页，而不是把缺字段的请求发出去等服务端
+  /// 报一个看不懂的错。
+  Future<List<dynamic>> extraFields(String roomId) async {
+    final response = await _sessions.get(
+      bookingSystem,
+      _base
+          .resolve('getRequiredOption')
+          .replace(queryParameters: {'roomId': roomId}),
+    );
+    return parseBookingList(
+        asJsonObject(response.data), (row) => row as dynamic);
+  }
+
+  /// 下单。成功即返回，失败抛出并带上服务端给的话。
+  ///
+  /// 字段照抄网页自己发的那一份，一个不多一个不少。几处需要说明：
+  ///
+  /// - `id` 与 `roomId` 是同一个值。网页那边 `id` 取自路由参数、`roomId` 取自组件
+  ///   状态，两者本来就指向同一间房；服务端要哪一个不清楚，都给。
+  /// - `source` 只见过 `WEB` 这一个取值。原生客户端报 `WEB` 并不准确，但这是唯一
+  ///   已知服务端认的值，编一个 `APP` 是拿线上下单去赌。
+  /// - `teamId` 初值是数字 0，不是空串。
+  /// - `extraField` 与 `batchUserDto` 在没有额外字段、没有邀请人时是空的，但不能
+  ///   省：网页每次都发，缺字段的请求没验过。
+  ///
+  /// **不解析返回里的记录标识。**成功响应的形状还没有见过，凭空写一个字段名去取
+  /// 它，取不到时会安静地得到 null。要取消得先把「我的预约」做出来，从那里拿。
+  Future<void> book({
+    required Room room,
+    required DateTime date,
+    required Duration from,
+    required Duration to,
+    required String useTypeId,
+  }) async {
+    final response = await _sessions.post(
+      bookingSystem,
+      _base.resolve('saveReservation'),
+      {
+        'id': room.id,
+        'roomId': room.id,
+        'begin': _clock(from),
+        'end': _clock(to),
+        'onDate': _ymd(date),
+        'useType': useTypeId,
+        'participants': '',
+        'filePath': '',
+        'source': 'WEB',
+        'seatNo': '',
+        'teamId': 0,
+        'extraField': const <String, Object?>{},
+        'batchUserDto': const {
+          'classCodes': '',
+          'depCodes': '',
+          'usernames': '',
+        },
+      },
+    );
+
+    final body = asJsonObject(response.data);
+    if (body['status'] != true) {
+      throw FormatException('预约未成功：${body['message']}（code=${body['code']}）');
+    }
+  }
+
   static String _ymd(DateTime day) => '${day.year.toString().padLeft(4, '0')}-'
       '${day.month.toString().padLeft(2, '0')}-'
       '${day.day.toString().padLeft(2, '0')}';
+
+  /// 服务端的起止时间是 `HH:mm` 的字符串，不是分钟数——与房间清单里的表示法
+  /// 不同，同一套接口里这两种写法并存。
+  static String _clock(Duration at) =>
+      '${(at.inMinutes ~/ 60).toString().padLeft(2, '0')}:'
+      '${(at.inMinutes % 60).toString().padLeft(2, '0')}';
 }

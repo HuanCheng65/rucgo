@@ -343,6 +343,38 @@
   "bookingLegendFree": "可约",
   "bookingLegendBusy": "约不了",
   "bookingLegendNote": "约不了的时段里既有已经过去的，也有被别人约走的，服务端不区分这两者。",
+  "actionCancel": "取消",
+  "actionClose": "关闭",
+  "bookingSelectSlot": "选择时段",
+  "bookingPickHint": "点一下选起点，再点一下选终点",
+  "bookingSelected": "已选 {range}（{minutes} 分钟）",
+  "@bookingSelected": {
+    "placeholders": {
+      "range": { "type": "String" },
+      "minutes": { "type": "int" }
+    }
+  },
+  "bookingClear": "清除",
+  "bookingRangeBlocked": "这段中间有约不了的时候，换一段",
+  "bookingTooShort": "至少要约 {min} 分钟",
+  "@bookingTooShort": { "placeholders": { "min": { "type": "int" } } },
+  "bookingTooLong": "一次最多 {max} 分钟",
+  "@bookingTooLong": { "placeholders": { "max": { "type": "int" } } },
+  "bookingUseType": "预约类型",
+  "bookingSubmit": "预约",
+  "bookingSubmitting": "正在预约",
+  "bookingConfirmTitle": "确认预约",
+  "bookingConfirmBody": "{date} {range}\n{room}",
+  "@bookingConfirmBody": {
+    "placeholders": {
+      "date": { "type": "DateTime", "format": "yMd" },
+      "range": { "type": "String" },
+      "room": { "type": "String" }
+    }
+  },
+  "bookingDone": "已预约",
+  "bookingFailed": "没约上",
+  "bookingNeedsWeb": "这间房还要填一张额外的表单，本应用暂时填不了，请到网页预约。",
   "bookingOpenInWeb": "在网页预约",
   "bookingRoomsEmpty": "这个类型下暂时没有房间",
   "bookingTypesEmpty": "这处场馆暂时没有可约的空间类型",

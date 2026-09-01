@@ -152,6 +152,38 @@
   "bookingLegendFree": "Free",
   "bookingLegendBusy": "Unavailable",
   "bookingLegendNote": "Unavailable covers both time already past and time taken by others; the server does not tell them apart.",
+  "actionCancel": "Cancel",
+  "actionClose": "Close",
+  "bookingSelectSlot": "Pick a time",
+  "bookingPickHint": "Tap for the start, tap again for the end",
+  "bookingSelected": "{range} ({minutes} min)",
+  "@bookingSelected": {
+    "placeholders": {
+      "range": { "type": "String" },
+      "minutes": { "type": "int" }
+    }
+  },
+  "bookingClear": "Clear",
+  "bookingRangeBlocked": "Part of that span is unavailable",
+  "bookingTooShort": "At least {min} minutes",
+  "@bookingTooShort": { "placeholders": { "min": { "type": "int" } } },
+  "bookingTooLong": "At most {max} minutes at a time",
+  "@bookingTooLong": { "placeholders": { "max": { "type": "int" } } },
+  "bookingUseType": "Purpose",
+  "bookingSubmit": "Book",
+  "bookingSubmitting": "Booking",
+  "bookingConfirmTitle": "Confirm booking",
+  "bookingConfirmBody": "{date} {range}\n{room}",
+  "@bookingConfirmBody": {
+    "placeholders": {
+      "date": { "type": "DateTime", "format": "yMd" },
+      "range": { "type": "String" },
+      "room": { "type": "String" }
+    }
+  },
+  "bookingDone": "Booked",
+  "bookingFailed": "Not booked",
+  "bookingNeedsWeb": "This room needs an extra form this app cannot fill in yet. Please book on the web.",
   "bookingOpenInWeb": "Book on the web",
   "bookingRoomsEmpty": "No rooms of this kind yet",
   "bookingTypesEmpty": "This venue has no bookable space types yet",

@@ -13,15 +13,32 @@ import '../../systems/booking/booking.dart';
 /// 这两件事混在同一个 `disableTime` 列表里给，数据上分不开。画成三种颜色就是在
 /// 编造一个我们并不知道的区别。
 class RoomTimeline extends StatelessWidget {
-  const RoomTimeline({super.key, required this.day, this.height = 22});
+  const RoomTimeline({
+    super.key,
+    required this.day,
+    this.height = 22,
+    this.selection,
+    this.onTapSlice,
+  });
 
   final DayAvailability day;
   final double height;
+
+  /// 已选中的时段，会以第三种颜色画出来。
+  final ({Duration from, Duration to})? selection;
+
+  /// 点某一格的回调。给出的是那一格的起始时刻。
+  ///
+  /// 选时段就在这条时间轴上直接点，不另开一组下拉框：网页那套「开始时间」「结束
+  /// 时间」两个下拉，要求人先在脑子里把图翻译成时刻再从列表里找回来。图本来就在
+  /// 眼前，点它是最短的路径。
+  final void Function(Duration at)? onTapSlice;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final slices = _slices;
+    final step = day.slice.inMinutes;
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(4),
@@ -36,16 +53,30 @@ class RoomTimeline extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 1,
           children: [
-            for (final slice in slices)
+            for (final (index, free) in slices.indexed)
               Expanded(
-                child: ColoredBox(
-                  color: slice ? freeColor(c) : c.surfaceMuted,
+                child: _Slice(
+                  color: _colorOf(c, index, free, step),
+                  onTap: free && onTapSlice != null
+                      ? () => onTapSlice!(
+                          day.opensAt + Duration(minutes: index * step))
+                      : null,
                 ),
               ),
           ],
         ),
       ),
     );
+  }
+
+  /// 第 [index] 格该是什么颜色。已选中的压过可约色。
+  Color _colorOf(RucColors c, int index, bool free, int step) {
+    final chosen = selection;
+    if (free && chosen != null) {
+      final at = day.opensAt + Duration(minutes: index * step);
+      if (at >= chosen.from && at < chosen.to) return c.brand;
+    }
+    return free ? freeColor(c) : c.surfaceMuted;
   }
 
   /// 把开放时段按粒度切成一串「这一格能不能约」。
@@ -62,6 +93,30 @@ class RoomTimeline extends StatelessWidget {
           at += Duration(minutes: step))
         day.isFree(at, at + Duration(minutes: step)),
     ];
+  }
+}
+
+/// 时间轴上的一格。
+///
+/// 不可点时不套 [InkWell]：那会在不可约的格子上留下一片可点的水波纹，让人以为
+/// 点了会有反应。
+class _Slice extends StatelessWidget {
+  const _Slice({required this.color, required this.onTap});
+
+  final Color color;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final box = ColoredBox(color: color);
+    if (onTap == null) return box;
+    return GestureDetector(
+      onTap: onTap,
+      // 半小时一格，在手机上只有十来个像素宽。`opaque` 让整格都接得住点击，
+      // 否则只有画到颜色的地方响应，边缘点不中。
+      behavior: HitTestBehavior.opaque,
+      child: box,
+    );
   }
 }
 

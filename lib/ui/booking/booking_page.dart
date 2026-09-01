@@ -11,6 +11,7 @@ import '../app_context.dart';
 import '../services/capabilities.dart';
 import '../services/service_list_page.dart';
 import '../web_page.dart';
+import 'room_booking_page.dart';
 import 'room_timeline.dart';
 
 /// 预约。
@@ -339,79 +340,22 @@ class _BookingPageState extends State<BookingPage> {
     );
   }
 
+  /// 点一间房直接进预约页。
+  ///
+  /// 中间不再夹一张只读的详情面板：那张面板能给的（容量、位置、规则、时间轴、
+  /// 可约区间）预约页上一样不少，多一层只是多一次点击。
   Future<void> _openRoom(Room room) async {
-    final l10n = L10n.of(context);
-    final c = context.colors;
-    final freeRanges = freeIntervals(room.availability);
-
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: c.surface,
-      showDragHandle: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.card)),
-      ),
-      builder: (sheet) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.l),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(room.name, style: context.type.cardTitle),
-              const SizedBox(height: Gap.xs),
-              Text(
-                l10n.bookingRoomMeta(room.capacity, room.address),
-                style: context.type.rowMeta,
-              ),
-              const SizedBox(height: Gap.xs),
-              Text(
-                l10n.bookingRules(
-                  room.policy.minDuration.inMinutes,
-                  room.policy.maxDuration.inMinutes,
-                  room.policy.minUsers,
-                  room.policy.maxUsers,
-                ),
-                style: context.type.rowMeta,
-              ),
-              const SizedBox(height: Gap.l),
-              RoomTimeline(day: room.availability, height: 28),
-              const SizedBox(height: Gap.xs),
-              TimelineScale(day: room.availability),
-              const SizedBox(height: Gap.m),
-              // 图上看得出空闲是整片还是碎的，看不出具体几点。定不定得下来常常
-              // 就差这一句。
-              Text(
-                freeRanges.isEmpty
-                    ? l10n.bookingFullyBooked
-                    : l10n.bookingFreeRanges(intervalsText(freeRanges)),
-                style: context.type.body.copyWith(
-                  color: freeRanges.isEmpty ? c.textTertiary : c.brand,
-                ),
-              ),
-              const SizedBox(height: Gap.s),
-              Text(l10n.bookingLegendNote, style: context.type.rowMeta),
-              const SizedBox(height: Gap.l),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: RucTextButton(
-                  label: l10n.bookingOpenInWeb,
-                  onPressed: () {
-                    Navigator.of(sheet).pop();
-                    openInApp(
-                      context,
-                      widget.app,
-                      Uri.parse('https://zwlib.ruc.edu.cn/spa-v'),
-                      room.name,
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
+    final booked = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => RoomBookingPage(
+          app: widget.app,
+          room: room,
+          date: _date!,
         ),
       ),
     );
+    // 约成了就重取：这间房刚被自己占掉一段，留着旧数据会显示一份过时的可约情况。
+    if (booked == true && mounted) await _loadRooms();
   }
 }
 

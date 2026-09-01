@@ -59,6 +59,21 @@ class RoomType {
       );
 }
 
+/// 预约的用途。下单时必须带上一个，图书馆给了「学习讨论」等六七种。
+class UseType {
+  const UseType({required this.id, required this.name, required this.order});
+
+  final String id;
+  final String name;
+  final int order;
+
+  factory UseType.fromJson(Map<String, dynamic> json) => UseType(
+        id: readId(json['id']),
+        name: (json['name'] as String).trim(),
+        order: json['num'] as int,
+      );
+}
+
 /// 一间可预约的房间，连同它在某一天的可约情况。
 class Room {
   const Room({
