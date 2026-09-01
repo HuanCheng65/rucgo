@@ -119,6 +119,7 @@ enum SystemId {
   bookingCampus,
   serviceHall,
   easybook,
+  sportsVenue,
 }
 
 class RemoteSystem {
@@ -342,61 +343,94 @@ final serviceHallSystem = RemoteSystem(
   ],
 );
 
-/// easybook（公共资源与服务预约一体化平台，浙江创高智联的产品）。
+/// 创高智联「智慧场馆」（chingo）在校内的一份部署。
 ///
-/// **认证方是微人大，不是 CAS。**入口 `/venue-server/loginto` 302 去
-/// `v.ruc.edu.cn/oauth2/authorize?client_id=68b65ad290f4d1021d6a77c8.apps`。此前
-/// 记的「CAS OAuth2、client_id=ids_zyyfuyypt」是错的，2026-09-01 跟链条时纠正。
+/// **同一套产品跑了两份，签名常量一模一样，认证方却不同**——两份包里那个配置模块
+/// 的 `s`／`a` 数组逐字相同，而 easybook 走微人大 OAuth2、cgyy 走 CAS OAuth2。
+/// 能共用的只有签名与握手的形状，认证方必须逐份指定。
 ///
 /// 接口基址是 `/venue-server`，少了这一段是 404。
 ///
 /// **每个请求都要签名，未登录时也要**：不带签名统一回 HTTP 200 加
 /// `{"code":400,"message":"请求参数错误"}`。见 [ChingoSigner]。
-final easybookSystem = RemoteSystem(
-  id: SystemId.easybook,
-  provider: tiupProvider,
-  // 学生角色对权限树无权，它回 `{"code":401,"message":"Unauthorized"}`；而没有
-  // 会话时同一个地址回的是 408。**正是这个差别让它成为一个好探针**：两种回答把
-  // 「没登录」与「登录了但不让看」分得干干净净，响应只有 42 字节，且不含任何个人
-  // 信息。拿一个能读到数据的接口当探针反而要担心响应里带姓名学号。
-  probe: _easybookUrl('/api/right'),
-  credential: OAuthTicketTransport(
-    entry: _easybookUrl('/loginto'),
-    exchange: _easybookUrl('/api/login'),
-    ticketParam: 'oauth_token',
-    ticketHeader: 'oauth-token',
-    headerName: 'cgAuthorization',
-    stalledAtLogin: tiupLoginPage,
-  ),
-  signer: (url, body) =>
-      body == null ? _easybookSigner.get(url) : _easybookSigner.post(url, body),
-  isUnauthenticated: _easybookNeedsLogin,
-  cookiePaths: [
-    Uri.parse('https://easybook.ruc.edu.cn/'),
-    Uri.parse('https://easybook.ruc.edu.cn/venue-server/'),
-  ],
-);
-
-/// 结尾不带斜杠：签名要的 `path` 是把这一段从地址里去掉之后剩下的部分。
-final _easybookBase = Uri.parse('https://easybook.ruc.edu.cn/venue-server');
-
-/// 拼一个 easybook 的接口地址。[path] 以斜杠开头。
 ///
-/// **不要写成 `_easybookBase.resolve('api/right')`。**基址结尾没有斜杠，`resolve`
-/// 会把 `venue-server` 当成一个文件名替换掉，得到 `/api/right`——而那个地址是
-/// 404，也就是整个接口前缀被悄悄丢了。2026-09-01 我这么写过一次，模拟器上的握手
-/// 停在 `easybook.ruc.edu.cn/loginto` 才发现。
-Uri _easybookUrl(String path) => Uri.parse('$_easybookBase$path');
+/// cgyy 前面还有一道 WAF：**不带 `User-Agent` 直接 HTTP 403**。本客户端的 UA 取自
+/// WebView，天然满足；拿 curl 摸接口时忘了加会以为是接口坏了。
+RemoteSystem _chingoVenueSystem({
+  required SystemId id,
+  required String host,
+  required IdentityProvider provider,
+  required bool Function(Uri terminal, dynamic response) stalledAtLogin,
+}) {
+  // 结尾不带斜杠：签名要的 `path` 是把这一段从地址里去掉之后剩下的部分。
+  final base = Uri.parse('https://$host/venue-server');
 
-/// 两个常量藏在前端包 `chingo.<hash>.js` 里，拆成 base64 片段（`s` 直接拼接解码，
-/// `a` 拼接后整体反转再解码）。它们是应用级常量，人人拿到的都是同一份，与账号无关。
-final _easybookSigner = ChingoSigner(
-  base: _easybookBase,
-  salt: 'c640ca392cd45fb3a55b00a63a86c618',
-  appKey: '8fceb735082b5a529312040b58ea780b',
+  // 两个常量藏在前端包 `chingo.<hash>.js` 里，拆成 base64 片段（`s` 直接拼接解码，
+  // `a` 拼接后整体反转再解码）。它们是应用级常量，人人拿到的都是同一份，与账号无关。
+  final signer = ChingoSigner(
+    base: base,
+    salt: 'c640ca392cd45fb3a55b00a63a86c618',
+    appKey: '8fceb735082b5a529312040b58ea780b',
+  );
+
+  // **不要写成 `base.resolve('api/right')`。**基址结尾没有斜杠，`resolve` 会把
+  // `venue-server` 当成一个文件名替换掉，得到 `/api/right`——那个地址是 404，也就是
+  // 整个接口前缀被悄悄丢了。2026-09-01 我这么写过一次，模拟器上的握手停在
+  // `easybook.ruc.edu.cn/loginto` 才发现。
+  Uri url(String path) => Uri.parse('$base$path');
+
+  return RemoteSystem(
+    id: id,
+    provider: provider,
+    // 学生角色对权限树无权，它回 `{"code":401,"message":"Unauthorized"}`；而没有
+    // 会话时同一个地址回的是 408。**正是这个差别让它成为一个好探针**：两种回答把
+    // 「没登录」与「登录了但不让看」分得干干净净，响应只有 42 字节，且不含任何个人
+    // 信息。拿一个能读到数据的接口当探针反而要担心响应里带姓名学号。
+    probe: url('/api/right'),
+    credential: OAuthTicketTransport(
+      entry: url('/loginto'),
+      exchange: url('/api/login'),
+      ticketParam: 'oauth_token',
+      ticketHeader: 'oauth-token',
+      headerName: 'cgAuthorization',
+      stalledAtLogin: stalledAtLogin,
+    ),
+    signer: (target, body) =>
+        body == null ? signer.get(target) : signer.post(target, body),
+    isUnauthenticated: _chingoNeedsLogin,
+    cookiePaths: [
+      Uri.parse('https://$host/'),
+      Uri.parse('https://$host/venue-server/'),
+    ],
+  );
+}
+
+/// easybook：全校预约的导航页。
+///
+/// 它自己的场地目录里只有一条「测试场馆」，首页那些卡片是指向别处的外链——「体育
+/// 场馆」那一条就指向 [sportsVenueSystem]。留着这份部署是因为接口层已经通了，学校
+/// 哪天把场馆填进去就能直接用。
+final easybookSystem = _chingoVenueSystem(
+  id: SystemId.easybook,
+  host: 'easybook.ruc.edu.cn',
+  provider: tiupProvider,
+  stalledAtLogin: tiupLoginPage,
 );
 
-/// easybook 说「请先登录」。
+/// 体育场馆预约。世纪馆、游泳馆、拳道馆等九处场馆共 41 个场地，跨中关村与通州。
+///
+/// **钱不走预约这条路。**41 个场地全部 `isTimePay = 0`、`isFee` 为空，下单流程里
+/// 没有付款这一步。要花钱的只有两种，都在流程之外：六处场地要先买会员卡（健身房、
+/// 普拉提大器械、精品瑜伽课、更衣室、泳池、拳道馆健身房），二十六处标着线下购票、
+/// 在现场售票处付。**买卡不要做进原生**——那是真的付款，带支付密码与卡号。
+final sportsVenueSystem = _chingoVenueSystem(
+  id: SystemId.sportsVenue,
+  host: 'cgyy.ruc.edu.cn',
+  provider: casProvider,
+  stalledAtLogin: casLoginPage,
+);
+
+/// 智慧场馆说「请先登录」。
 ///
 /// **HTTP 状态码永远是 200**，只能看响应体里的 `code`。取值照抄前端的分支
 /// （`HTTP_STATUS` 常量与 `Y` 里的判断）：408 会话过期、406 同样跳登录、401 只有
@@ -404,7 +438,7 @@ final _easybookSigner = ChingoSigner(
 ///
 /// **400 不在此列，这是要紧的一条。**400 是「请求参数错误」，也就是签名算错了。
 /// 把它当成会话失效，用户会被反复请去登录，而真正的毛病在签名那一层，一次也照不到。
-bool _easybookNeedsLogin(Uri _, Response<dynamic> response) {
+bool _chingoNeedsLogin(Uri _, Response<dynamic> response) {
   final body = response.data;
   if (body is! Map) return false;
 
@@ -424,6 +458,7 @@ final systems = [
   campusBookingSystem,
   serviceHallSystem,
   easybookSystem,
+  sportsVenueSystem,
 ];
 
 // ---------------------------------------------------------------------------
@@ -447,5 +482,6 @@ extension SystemLabel on RemoteSystem {
         SystemId.bookingCampus => l10n.systemBookingCampus,
         SystemId.serviceHall => l10n.systemServiceHall,
         SystemId.easybook => l10n.systemEasybook,
+        SystemId.sportsVenue => l10n.systemSportsVenue,
       };
 }

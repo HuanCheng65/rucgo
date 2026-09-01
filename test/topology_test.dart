@@ -108,45 +108,71 @@ void main() {
       }
     });
 
-    test('easybook 走微人大的 OAuth2，不是 CAS', () {
-      // 2026-09-01 跟链条时纠正过一次记错的结论：入口 302 去的是
-      // v.ruc.edu.cn/oauth2/authorize，不是 CAS。
+    test('两份智慧场馆挂在不同的认证方下', () {
+      // 同一套产品、同一份签名常量，认证方却不同：easybook 的入口 302 去
+      // v.ruc.edu.cn/oauth2/authorize，cgyy 去 cas.ruc.edu.cn/cas/oauth2.0/
+      // authorize。参数化时把认证方一起写死过就会全指向同一处。
       expect(easybookSystem.provider, same(tiupProvider));
-      expect(easybookSystem.credential, isA<OAuthTicketTransport>());
-    });
-  });
+      expect(sportsVenueSystem.provider, same(casProvider));
 
-  group('easybook 的地址', () {
-    // 接口前缀 /venue-server 少一段就是 404，而 404 在这套系统里看不出是地址写错
-    // 了——它的失败一律是 HTTP 200 加一个响应体里的 code。用 Uri.resolve 拼地址
-    // 正好会丢掉这一段（基址结尾没有斜杠，resolve 把 venue-server 当文件名替换
-    // 掉），2026-09-01 在模拟器上踩到过。
-    final transport = easybookSystem.credential as OAuthTicketTransport;
-    final urls = {
-      '探针': easybookSystem.probe,
-      '握手入口': transport.entry,
-      '换取令牌': transport.exchange,
-    };
-
-    for (final entry in urls.entries) {
-      test('${entry.key}在 /venue-server 之下', () {
-        expect(entry.value.path, startsWith('/venue-server/'));
-      });
-    }
-
-    test('这些地址都签得出名', () {
-      // 签名器拒绝不在基址之下的地址，拿它当第二道闸：地址写错，这里就抛。
-      final signer = easybookSystem.signer!;
-
-      for (final url in urls.values) {
-        expect(() => signer(url, null), returnsNormally, reason: '$url');
+      for (final system in [easybookSystem, sportsVenueSystem]) {
+        expect(system.credential, isA<OAuthTicketTransport>(),
+            reason: system.id.name);
       }
     });
   });
 
-  group('easybook 的失效判据', () {
-    final needsLogin = easybookSystem.isUnauthenticated;
-    final probe = easybookSystem.probe;
+  group('智慧场馆的地址', () {
+    // 接口前缀 /venue-server 少一段就是 404，而 404 在这套系统里看不出是地址写错
+    // 了——它的失败一律是 HTTP 200 加一个响应体里的 code。用 Uri.resolve 拼地址
+    // 正好会丢掉这一段（基址结尾没有斜杠，resolve 把 venue-server 当文件名替换
+    // 掉），2026-09-01 在模拟器上踩到过。
+    Map<String, Uri> urlsOf(RemoteSystem system) {
+      final transport = system.credential as OAuthTicketTransport;
+      return {
+        '探针': system.probe,
+        '握手入口': transport.entry,
+        '换取令牌': transport.exchange,
+      };
+    }
+
+    for (final system in [easybookSystem, sportsVenueSystem]) {
+      final urls = urlsOf(system);
+
+      test('${system.id.name} 的地址都在 /venue-server 之下', () {
+        for (final entry in urls.entries) {
+          expect(entry.value.path, startsWith('/venue-server/'),
+              reason: entry.key);
+        }
+      });
+
+      test('${system.id.name} 的地址都签得出名', () {
+        // 签名器拒绝不在基址之下的地址，拿它当第二道闸：地址写错，这里就抛。
+        // 参数化之后还多守一件事——两份部署各自的签名器都指向自己的域名。
+        final signer = system.signer!;
+
+        for (final url in urls.values) {
+          expect(() => signer(url, null), returnsNormally, reason: '$url');
+        }
+      });
+
+      test('${system.id.name} 的地址都指向它自己的域名', () {
+        final host = system.probe.host;
+
+        for (final entry in urls.entries) {
+          expect(entry.value.host, host, reason: entry.key);
+        }
+      });
+    }
+
+    test('两份部署的域名不同', () {
+      expect(easybookSystem.probe.host, isNot(sportsVenueSystem.probe.host));
+    });
+  });
+
+  group('智慧场馆的失效判据', () {
+    final needsLogin = sportsVenueSystem.isUnauthenticated;
+    final probe = sportsVenueSystem.probe;
 
     test('408 与 406 都是会话没了', () {
       for (final code in [408, 406]) {
