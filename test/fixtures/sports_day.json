@@ -1,0 +1,62 @@
+{
+ "code": 200,
+ "message": "OK",
+ "data": {
+  "advanceReservationDays": 3,
+  "reservationTotalNum": 1,
+  "isTakeUp": 0,
+  "takeUpExplain": null,
+  "groupInfo": null,
+  "reservationDateList": ["2026-09-03"],
+  "spaceTimeInfo": [
+   {"id": 15113, "beginTime": "09:00", "endTime": "10:00", "limitRoles": null},
+   {"id": 15112, "beginTime": "08:00", "endTime": "09:00", "limitRoles": null}
+  ],
+  "reservationDateSpaceInfo": {
+   "2026-09-03": [
+    {
+     "id": 41,
+     "venueSiteId": 1,
+     "venueSpaceGroupId": 3,
+     "spaceName": "1号",
+     "enSpaceName": "",
+     "15112": {
+      "reservationStatus": 1, "alreadyNum": 0, "takeUp": false,
+      "startDate": "2026-09-03 08:00", "endDate": "2026-09-03 09:00",
+      "useNum": 0, "waitNum": 0, "orderType": 0,
+      "tradeNo": null, "orderId": null, "orderUid": null, "phone": null,
+      "orderFee": null, "payType": null, "feeRuleMap": null,
+      "isBuddyFee": null, "buddyChildPrice": null, "totalFeeType": null
+     },
+     "15113": {
+      "reservationStatus": 1, "alreadyNum": 1, "takeUp": false,
+      "startDate": "2026-09-03 09:00", "endDate": "2026-09-03 10:00",
+      "useNum": 1, "waitNum": 0, "orderType": 1,
+      "tradeNo": null, "orderId": null, "orderUid": null, "phone": null,
+      "orderFee": null, "payType": null, "feeRuleMap": null
+     }
+    },
+    {
+     "id": 42,
+     "venueSiteId": 1,
+     "venueSpaceGroupId": 3,
+     "spaceName": "2号",
+     "enSpaceName": "",
+     "15112": {
+      "reservationStatus": 2, "alreadyNum": 0, "takeUp": true,
+      "startDate": "2026-09-03 08:00", "endDate": "2026-09-03 09:00",
+      "useNum": 0, "waitNum": 0, "orderType": 0,
+      "orderFee": null, "payType": null, "feeRuleMap": null
+     },
+     "99999": {
+      "reservationStatus": 1, "alreadyNum": 0, "takeUp": false,
+      "startDate": "2026-09-03 23:00", "endDate": "2026-09-03 23:30",
+      "useNum": 0, "waitNum": 0, "orderType": 0
+     }
+    }
+   ]
+  },
+  "weekDisplay": true,
+  "token": "3f1a9c6e0b7d4a52"
+ }
+}
