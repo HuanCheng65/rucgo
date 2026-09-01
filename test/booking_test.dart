@@ -309,6 +309,45 @@ void main() {
     });
   });
 
+  group('附加字段', () {
+    List<ExtraField> fields() => parseBookingList(
+        _fixture('booking_required_option'), ExtraField.fromJson);
+
+    test('按真实响应解析静音舱要填的两项', () {
+      final list = fields();
+
+      expect(list.map((f) => f.label), ['主题', '手机号']);
+      expect(list.map((f) => f.field), ['theme', 'phone']);
+      expect(list.every((f) => f.kind == ExtraFieldKind.line), isTrue);
+    });
+
+    test('required 为 0 才是必填', () {
+      // 字段名与含义正好相反：网页那边写的是
+      // `if (0 === t.required) { 加必填校验 }`，其余取值（实测见过 -1）不校验。
+      // 照字面理解会把必填项当成选填放过去，提交时才被服务端拒。
+      final list = fields();
+
+      expect(list.first.required, isTrue, reason: '主题的 required 是 0');
+      expect(list.last.required, isFalse, reason: '手机号的 required 是 -1');
+    });
+
+    test('认不出的类型单独归一类，不当成文本框', () {
+      // 下拉、多选的取值映射另有一套规则。当成文本框渲染，填出来的东西服务端认
+      // 不得，报错还看不出为什么。
+      final select = ExtraField.fromJson({
+        'label': '用途',
+        'field': 'purpose',
+        'required': 0,
+        'type': 'SELECT',
+        'optionList': [
+          {'name': '自习', 'value': '1'}
+        ],
+      });
+
+      expect(select.kind, ExtraFieldKind.unsupported);
+    });
+  });
+
   group('校区', () {
     List<Venue> campusVenues() =>
         _venues('booking_venues_campus', campusSite);

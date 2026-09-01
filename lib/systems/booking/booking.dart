@@ -173,6 +173,59 @@ class UseType {
       );
 }
 
+/// 附加字段的形态。
+enum ExtraFieldKind {
+  /// 一行文字。
+  line,
+
+  /// 多行文字。
+  paragraph,
+
+  /// 本客户端渲染不了的：下拉、多选之类。见 [ExtraField.kind]。
+  unsupported,
+}
+
+/// 下单时除标准字段之外还要填的一项，由服务端按房间下发。
+///
+/// 静音舱要「主题」和「手机号」，学习室一项也不要。
+class ExtraField {
+  const ExtraField({
+    required this.field,
+    required this.label,
+    required this.kind,
+    required this.required,
+  });
+
+  /// 提交时用的键名。
+  final String field;
+
+  /// 界面上的名字。
+  final String label;
+
+  /// 只认文字类。下拉与多选的选项校验、取值映射另有一套规则，照搬要连带一整套
+  /// 表单引擎；遇到就整间房挡住并指去网页，而不是发一个字段对不上的请求。
+  final ExtraFieldKind kind;
+
+  /// 是不是必填。
+  ///
+  /// **`required` 为 0 才是必填。**网页那边写的是
+  /// `if (0 === t.required) { rules[t.field] = [{required: true, ...}] }`——
+  /// 其余取值（实测见过 -1）都不加校验。这个字段名与它的含义正好相反，照字面理解
+  /// 会把必填项当成选填放过去。
+  final bool required;
+
+  factory ExtraField.fromJson(Map<String, dynamic> json) => ExtraField(
+        field: (json['field'] as String).trim(),
+        label: (json['label'] as String).trim(),
+        kind: switch (json['type']) {
+          'INPUT' => ExtraFieldKind.line,
+          'TEXTAREA' => ExtraFieldKind.paragraph,
+          _ => ExtraFieldKind.unsupported,
+        },
+        required: json['required'] == 0,
+      );
+}
+
 /// 一个可以被邀请的人。
 ///
 /// 搜索给的是账号与姓名，但下单时 `participants` 要的是**用户标识**，得再用

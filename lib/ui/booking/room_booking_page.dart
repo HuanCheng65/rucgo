@@ -45,6 +45,9 @@ class _RoomBookingPageState extends State<RoomBookingPage> {
   /// 已邀请的人，都已经换到过标识。
   final _invited = <BookingUser>[];
 
+  /// 附加字段填好的值，按字段名存。见 [ExtraField]。
+  final _extras = <String, String>{};
+
   /// 正在提交。挡住重复点击——下单是有副作用的，点两下就是两条记录。
   bool _submitting = false;
 
@@ -137,9 +140,10 @@ class _RoomBookingPageState extends State<RoomBookingPage> {
               actionLabel: l10n.actionRetry,
               onAction: _load,
             ),
-          // 这间房需要一张服务端下发的动态表单。本客户端填不了，直接说清楚并指去
-          // 网页，而不是让人选完时段才在提交时撞上一个看不懂的错。
-          Ready(value: final form) when form.extraFields.isNotEmpty =>
+          // 这间房要填的东西里有本客户端渲染不了的（下拉、多选之类）。直接说清楚
+          // 并指去网页，而不是让人选完时段才在提交时撞上一个看不懂的错。
+          Ready(value: final form) when form.extraFields
+              .any((f) => f.kind == ExtraFieldKind.unsupported) =>
             RucMessage(
               text: l10n.bookingNeedsWeb,
               actionLabel: l10n.bookingOpenInWeb,
@@ -207,12 +211,19 @@ class _RoomBookingPageState extends State<RoomBookingPage> {
               _useTypeRow(context, form),
               Divider(color: c.border, height: 0.5, thickness: 0.5, indent: Gap.l),
               _participants(context),
+              for (final field in form.extraFields) ...[
+                Divider(
+                    color: c.border, height: 0.5, thickness: 0.5, indent: Gap.l),
+                _extraRow(context, field),
+              ],
               Divider(color: c.border, height: 0.5, thickness: 0.5),
             ],
           ),
         ),
         Divider(color: c.border, height: 0.5, thickness: 0.5),
-        _submitBar(context, selection, problem),
+        // 必填项没填完同样不能提交，但那句话不放在时间轴旁边——它属于下面那一行
+        // 字段，行里的「必填」二字就在原地说明了。
+        _submitBar(context, selection, problem ?? _missingExtra(form, l10n)),
       ],
     );
   }
@@ -256,6 +267,56 @@ class _RoomBookingPageState extends State<RoomBookingPage> {
         ),
       ],
     );
+  }
+
+  /// 一项附加字段。与用途、参与人同样是「点开去填」的一行，排版一致。
+  Widget _extraRow(BuildContext context, ExtraField field) {
+    final l10n = L10n.of(context);
+    return RucFieldRow(
+      label: field.label,
+      value: _extras[field.field] ?? '',
+      // 必填的空着时给一句提示，选填的留白——留白本身就说明它可以不填。
+      placeholder: field.required ? l10n.bookingExtraRequired : null,
+      onTap: () => _editExtra(field),
+    );
+  }
+
+  Future<void> _editExtra(ExtraField field) async {
+    final value = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: context.colors.surface,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.card)),
+      ),
+      builder: (_) => _ExtraFieldSheet(
+        field: field,
+        initial: _extras[field.field] ?? '',
+      ),
+    );
+    if (value == null || !mounted) return;
+
+    setState(() {
+      if (value.isEmpty) {
+        _extras.remove(field.field);
+      } else {
+        _extras[field.field] = value;
+      }
+    });
+  }
+
+  /// 必填项里第一个还空着的。
+  ///
+  /// 与时段的问题走同一条路：都是「现在还不能提交」的理由，摆在同一处，按钮也由
+  /// 同一个判断决定。
+  String? _missingExtra(_BookingForm form, L10n l10n) {
+    for (final field in form.extraFields) {
+      if (field.required && (_extras[field.field] ?? '').isEmpty) {
+        return l10n.bookingExtraMissing(field.label);
+      }
+    }
+    return null;
   }
 
   Widget _useTypeRow(BuildContext context, _BookingForm form) {
@@ -470,6 +531,7 @@ class _RoomBookingPageState extends State<RoomBookingPage> {
           to: selection.to,
           useTypeId: _useType!.id,
           participants: _invited,
+          extras: _extras,
         ));
 
     if (!mounted) return;
@@ -671,6 +733,99 @@ class _BookingForm {
 
   final List<UseType> useTypes;
 
-  /// 这间房在标准字段之外还要填的东西。非空则本客户端约不了。
-  final List<dynamic> extraFields;
+  /// 这间房在标准字段之外还要填的东西。文字类的就地填，其余的约不了。
+  final List<ExtraField> extraFields;
+}
+
+/// 填一项附加字段。
+///
+/// 与选用途、加参与人一样走面板，不在表单里直接嵌输入框：这一页的字段都是「点开
+/// 去填」的，混两种交互会让人不知道哪些能点。
+class _ExtraFieldSheet extends StatefulWidget {
+  const _ExtraFieldSheet({required this.field, required this.initial});
+
+  final ExtraField field;
+  final String initial;
+
+  @override
+  State<_ExtraFieldSheet> createState() => _ExtraFieldSheetState();
+}
+
+class _ExtraFieldSheetState extends State<_ExtraFieldSheet> {
+  late final _text = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _done() => Navigator.of(context).pop(_text.text.trim());
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final field = widget.field;
+    final lines = field.kind == ExtraFieldKind.paragraph ? 4 : 1;
+
+    return Padding(
+      // 键盘弹起时把面板顶上去，否则输入框被挡住。
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.s),
+              child: Text(field.label, style: context.type.cardTitle),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.m),
+              child: TextField(
+                controller: _text,
+                autofocus: true,
+                minLines: lines,
+                maxLines: lines,
+                style: context.type.body,
+                // 单行的回车即确认；多行的回车是换行，靠下面的按钮确认。
+                textInputAction:
+                    lines == 1 ? TextInputAction.done : TextInputAction.newline,
+                onSubmitted: lines == 1 ? (_) => _done() : null,
+                decoration: InputDecoration(
+                  hintText: l10n.bookingExtraHint(field.label),
+                  hintStyle: context.type.body
+                      .copyWith(color: context.colors.textTertiary),
+                  filled: true,
+                  fillColor: context.colors.surfaceMuted,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(Radii.card),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.m),
+              child: SizedBox(
+                width: double.infinity,
+                height: 46,
+                child: FilledButton(
+                  onPressed: _done,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: context.colors.brand,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(Radii.card),
+                    ),
+                  ),
+                  child: Text(l10n.actionDone, style: context.type.action),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

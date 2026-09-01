@@ -1,0 +1,9 @@
+{
+  "status": true,
+  "code": 200,
+  "message": "操作成功",
+  "data": [
+    { "label": "主题", "field": "theme", "required": 0, "type": "INPUT", "optionList": [], "num": 1 },
+    { "label": "手机号", "field": "phone", "required": -1, "type": "INPUT", "optionList": [], "num": 2 }
+  ]
+}

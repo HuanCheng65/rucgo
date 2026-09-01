@@ -92,18 +92,16 @@ class BookingRepository {
 
   /// 这间房在标准字段之外还要填什么。
   ///
-  /// 实测学习室返回空数组。**非空时本客户端约不了**：那是一张服务端下发的动态
-  /// 表单，字段名与校验规则都在响应里，照搬一套表单引擎不是眼下该做的事。返回
-  /// 原始条目，由界面据此挡住下单并指去网页，而不是把缺字段的请求发出去等服务端
-  /// 报一个看不懂的错。
-  Future<List<dynamic>> extraFields(Room room) async {
+  /// 图书馆的学习室返回空数组，jyc 的静音舱要「主题」与「手机号」。文字类的字段
+  /// 界面自己渲染；出现下拉、多选之类就整间房挡住并指去网页，见 [ExtraField.kind]。
+  Future<List<ExtraField>> extraFields(Room room) async {
     final body = await _get(
       room.site,
       room.site.bookBase
           .resolve('getRequiredOption')
           .replace(queryParameters: {'roomId': room.id}),
     );
-    return parseBookingList(body, (row) => row as dynamic);
+    return parseBookingList(body, ExtraField.fromJson);
   }
 
   /// 按学号或工号搜人，用于添加参与人。
@@ -159,6 +157,9 @@ class BookingRepository {
   ///   认的值，编一个 `APP` 是拿线上下单去赌。
   /// - `teamId` 是数字 0；`extraField` 与 `batchUserDto` 即使为空也不能省。
   ///
+  /// [extras] 是 `getRequiredOption` 那几项填好的值，按字段名给。**其中三个键要提
+  /// 到顶层**，见 [_topLevelExtras]。
+  ///
   /// **不解析返回里的记录标识。**成功响应的形状还没有见过，凭空写一个字段名去取
   /// 它，取不到时会安静地得到 null。要取消得先把「我的预约」做出来，从那里拿。
   Future<void> book({
@@ -168,6 +169,7 @@ class BookingRepository {
     required Duration to,
     required String useTypeId,
     List<BookingUser> participants = const [],
+    Map<String, String> extras = const {},
   }) async {
     final ids = [
       for (final user in participants)
@@ -190,7 +192,12 @@ class BookingRepository {
         'source': 'WEB',
         'seatNo': 0,
         'teamId': 0,
-        'extraField': const <String, Object?>{},
+        for (final entry in extras.entries)
+          if (_topLevelExtras.contains(entry.key)) entry.key: entry.value,
+        'extraField': {
+          for (final entry in extras.entries)
+            if (!_topLevelExtras.contains(entry.key)) entry.key: entry.value,
+        },
         'batchUserDto': const {
           'classCodes': '',
           'depCodes': '',
@@ -292,6 +299,14 @@ class BookingRepository {
 
   /// 实测放行间隔约 1.4 秒，留一点余量。
   static const _throttleBackoff = Duration(milliseconds: 1600);
+
+  /// 这三个附加字段不放在 `extraField` 里，而是提到请求的顶层。
+  ///
+  /// 网页那边是明写的：表单收上来之后，
+  /// `["theme","phone","outline"].forEach(k => k in form && (top[k] = form[k], delete form[k]))`，
+  /// 剩下的才是 `extraField`。读取已有记录时也是从记录顶层取 `theme`/`phone`/
+  /// `outline`，两头对得上。全塞进 `extraField` 服务端就收不到主题和手机号。
+  static const _topLevelExtras = {'theme', 'phone', 'outline'};
 
   static String _ymd(DateTime day) => '${day.year.toString().padLeft(4, '0')}-'
       '${day.month.toString().padLeft(2, '0')}-'
