@@ -248,7 +248,7 @@ class Room {
       name: (json['name'] as String).trim(),
       address: (json['address'] as String).trim(),
       floor: readId(json['floor']),
-      capacity: json['galleryful'] as int,
+      capacity: readInt(json['galleryful'], 'galleryful'),
       policy: BookPolicy.fromJson(json['bookPolicy'] as Map<String, dynamic>),
       availability:
           DayAvailability.fromJson(slices.single as Map<String, dynamic>),
@@ -339,6 +339,21 @@ String readId(Object? raw) => switch (raw) {
       String value => value,
       int value => '$value',
       _ => throw FormatException('标识既不是字符串也不是整数：$raw'),
+    };
+
+/// 读一个整数字段，数字与数字串都认。
+///
+/// 与 [readId] 同源的毛病，只是换了个字段：**同一个字段在两份部署里的 JSON 类型
+/// 不一样**。容纳人数 `galleryful` 在图书馆那份是数字 `3`，在校园那份是字符串
+/// `"1"`。直接 `as int` 抛出的类型错误只说「String 不是 int」，读不出是哪个接口、
+/// 哪个字段——2026-09-01 就是这句话占满了整个房间清单。
+///
+/// 只用在实测见过两种写法的字段上。没见过的照旧硬转，让它响亮地失败。
+int readInt(Object? raw, String field) => switch (raw) {
+      int value => value,
+      String value => int.tryParse(value) ??
+          (throw FormatException('$field 是字符串「$value」，但不是数字')),
+      _ => throw FormatException('$field 既不是整数也不是数字串：$raw'),
     };
 
 /// 服务端明确拒绝了这次请求。

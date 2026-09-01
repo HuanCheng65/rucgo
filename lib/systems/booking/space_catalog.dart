@@ -73,8 +73,17 @@ List<CampusGroup> groupByCampus(
     }
   }
 
+  // 先按站点、再按站点自己给的次序排。
+  //
+  // 只按 `order` 排会把两份部署交错开：两边的序号都从 1 起，图书馆（1）与藏书馆
+  // （2）之间会挤进对面所有序号为 1 的场馆，读起来像随机排列。
   for (final venues in byCampus.values) {
-    venues.sort((a, b) => a.order.compareTo(b.order));
+    venues.sort((a, b) {
+      final site = bookingSites
+          .indexOf(a.site)
+          .compareTo(bookingSites.indexOf(b.site));
+      return site != 0 ? site : a.order.compareTo(b.order);
+    });
   }
 
   return [

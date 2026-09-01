@@ -58,6 +58,21 @@ void main() {
     test('既不是数字也不是字符串时抛出', () {
       expect(() => readId(null), throwsA(isA<FormatException>()));
     });
+
+    test('整数字段同样两种写法都要认', () {
+      // 容纳人数在图书馆那份是数字 3，在校园那份是字符串 "1"。硬转抛出的类型错
+      // 只说「String 不是 int」，读不出是哪个字段。
+      expect(readInt(3, 'galleryful'), 3);
+      expect(readInt('1', 'galleryful'), 1);
+    });
+
+    test('整数字段读不出数字时报出字段名', () {
+      expect(
+        () => readInt('三', 'galleryful'),
+        throwsA(isA<FormatException>()
+            .having((e) => e.message, 'message', contains('galleryful'))),
+      );
+    });
   });
 
   group('房间', () {
@@ -336,8 +351,10 @@ void main() {
         mainCampusName: '中关村校区',
       );
 
+      // 同一份部署的场馆要连在一起。两边的序号都从 1 起，只按序号排会把藏书馆
+      // （图书馆那份的第 2 处）挤到对面所有第 1 处的后面去。
       final main = groups.firstWhere((g) => g.name == '中关村校区');
-      expect(main.venues.map((v) => v.name), ['图书馆', '立德楼', '藏书馆']);
+      expect(main.venues.map((v) => v.name), ['图书馆', '藏书馆', '立德楼']);
       expect(groups, hasLength(3), reason: '两份部署的中关村场馆并作一组');
     });
 
