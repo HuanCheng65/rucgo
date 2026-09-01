@@ -366,8 +366,8 @@
     "placeholders": { "count": { "type": "int" }, "min": { "type": "int" }, "max": { "type": "int" } }
   },
   "bookingInvite": "添加参与人",
-  "bookingInviteHint": "输入姓名或账号",
-  "bookingInvitePrompt": "输入姓名或账号进行搜索",
+  "bookingInviteHint": "输入学号或工号",
+  "bookingInvitePrompt": "输入学号或工号进行搜索",
   "bookingInviteEmpty": "未找到相关人员",
   "@bookingNeedsMore": { "placeholders": { "min": { "type": "int" } } },
   "bookingUseType": "预约类型",

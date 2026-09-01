@@ -511,10 +511,11 @@ class _RoomBookingPageState extends State<RoomBookingPage> {
       );
 }
 
-/// 搜人的面板。输入姓名或账号，点一条选中。
+/// 搜人的面板。输入学号或工号，点一条选中。
 ///
-/// 搜索在提交时触发而不是逐字触发：这个接口不快，而且每敲一个字就打一次服务端
-/// 既拖慢输入也没必要——与通知公告的搜索框是同一条规矩。
+/// **只能按学号或工号搜，姓名搜不到。**站点配置里的 `searchFullname` 是 false，
+/// 传完整姓名回来的是空列表——不是「查无此人」，是这个站根本不按姓名检索。实测
+/// 学号支持前缀匹配（两位就有结果，逐位收窄），所以边打边搜是有意义的。
 class _InviteSheet extends StatefulWidget {
   const _InviteSheet({required this.app});
 
@@ -532,14 +533,19 @@ class _InviteSheetState extends State<_InviteSheet> {
 
   /// 防抖：停下打字才发请求。
   ///
-  /// 通知那个搜索框是回车触发的，因为它搜的是标题、接口慢、逐字发没有意义。找人
-  /// 不一样——姓名只有两三个字，边打边出结果才叫找人；而每敲一个字打一次服务端
-  /// 又太吵。停手三百多毫秒再发，两头都顾得上。
+  /// 通知那个搜索框是回车触发的，因为它搜的是标题、接口慢、逐字发没有意义。学号
+  /// 是前缀匹配的，边打边收窄结果才有用；而每敲一个字打一次服务端又太吵。停手三
+  /// 百多毫秒再发，两头都顾得上。
   ///
   /// 节流是「固定间隔最多发一次」，会在打字过程中发出一串半截的关键词；这里要的
   /// 是防抖。
   static const _idle = Duration(milliseconds: 350);
   Timer? _debounce;
+
+  /// 服务端要求关键词至少两个字符，少于两个直接返回
+  /// `code=500 关键词不能为空且不少于2个字符`。这是打字必经的一步，不是用户做错
+  /// 了什么，不能让它变成屏幕上的一条错误。
+  static const _minKeyword = 2;
 
   /// 上一次真正发出去的关键词。控件的监听器在选区变化时也会触发，不比对就会为
   /// 同一个词重复发请求。
@@ -564,8 +570,8 @@ class _InviteSheetState extends State<_InviteSheet> {
     if (key == _sent) return;
 
     _debounce?.cancel();
-    if (key.isEmpty) {
-      // 清空输入就把结果一并收掉，别让上一次的搜索结果留在那儿看着像还有效。
+    if (key.length < _minKeyword) {
+      // 退回还没搜过的样子，别让上一次的搜索结果留在那儿看着像还有效。
       setState(() {
         _sent = '';
         _results = null;
@@ -575,8 +581,9 @@ class _InviteSheetState extends State<_InviteSheet> {
     _debounce = Timer(_idle, () => _search(key));
   }
 
+  /// 回车会绕过防抖直接走到这里，长度门槛因此也要在这一层把住。
   Future<void> _search(String key) async {
-    if (key.isEmpty) return;
+    if (key.length < _minKeyword) return;
     _sent = key;
     setState(() => _results = const Loading());
     final result = await loadInto(() => widget.app.booking.searchUsers(key));

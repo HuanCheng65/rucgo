@@ -175,8 +175,8 @@
     "placeholders": { "count": { "type": "int" }, "min": { "type": "int" }, "max": { "type": "int" } }
   },
   "bookingInvite": "Add people",
-  "bookingInviteHint": "Name or account",
-  "bookingInvitePrompt": "Search by name or account",
+  "bookingInviteHint": "Student or staff ID",
+  "bookingInvitePrompt": "Search by student or staff ID",
   "bookingInviteEmpty": "No matching person",
   "@bookingNeedsMore": { "placeholders": { "min": { "type": "int" } } },
   "bookingUseType": "Purpose",
