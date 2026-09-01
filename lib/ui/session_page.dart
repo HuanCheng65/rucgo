@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -6,6 +8,7 @@ import '../auth/session_store.dart';
 import '../auth/topology.dart';
 import '../l10n/l10n.dart';
 import '../net/http_client.dart';
+import '../systems/json.dart';
 import 'login_page.dart';
 
 /// 一条日志。
@@ -89,6 +92,22 @@ class _SessionPageState extends State<SessionPage> {
         : l10n.logLoginAborted(provider.label(l10n)));
   }
 
+  /// 把响应的**结构**整段打出来——键名、类型、集合长度，没有取值。
+  ///
+  /// 与上面那个 80 字符的上限是配套的，不是绕开它：那条限制拦的是内容，而接一个
+  /// 新接口时真正要看的是字段长什么样。两者分开之后，既不必为了写解析代码去放宽
+  /// 上限，也不用靠 80 个字符猜剩下的。
+  void _writeShape(dynamic body) {
+    final Object? decoded;
+    try {
+      decoded = body is String ? jsonDecode(body) : body;
+    } on FormatException {
+      // 不是 JSON——多半被重定向到了 HTML 页面。上面那行预览已经说明问题了。
+      return;
+    }
+    _write('  结构 ${describeJsonShape(decoded)}');
+  }
+
   Future<void> _probe(RemoteSystem system) async {
     final l10n = L10n.of(context);
     _write(l10n.logProbing(system.probe.toString()));
@@ -101,6 +120,7 @@ class _SessionPageState extends State<SessionPage> {
       _writeHops(hops);
       _write(l10n.logProbeResult(status, body.length, _preview(body, status)),
           full: l10n.logProbeResult(status, body.length, body));
+      _writeShape(response.data);
     } on SessionExpired catch (e) {
       if (!mounted) return;
       _writeHops(hops);
