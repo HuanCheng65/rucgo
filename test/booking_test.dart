@@ -217,17 +217,25 @@ void main() {
       expect(dates.first, DateTime(2026, 9, 1));
     });
 
-    test('status 为假时抛出，并带上服务端给的原因', () {
-      // 换令牌失败时实测返回 {"status":false,"code":500,"message":"本地验证token
-      // 失败 原因: 解析异常"}。原因必须带出来，否则排查时只知道「失败了」。
+    test('服务端拒绝时抛出 BookingRejected，与解析失败分开', () {
+      // 两者的下一步完全不同：解析失败是我们读错了它的话，拒绝是它把话说清楚了。
       expect(
         () => parseBookingList(
-          {'status': false, 'code': 500, 'message': '本地验证token失败'},
+          {'status': false, 'code': 500, 'message': '不允许邀请自己为参与人'},
           Venue.fromJson,
         ),
-        throwsA(isA<FormatException>()
-            .having((e) => e.message, 'message', contains('本地验证token失败'))),
+        throwsA(isA<BookingRejected>()
+            .having((e) => e.message, 'message', '不允许邀请自己为参与人')
+            .having((e) => e.code, 'code', 500)),
       );
+    });
+
+    test('拒绝的文字原样示人，不带类名与信封字段', () {
+      // 这条异常会直接显示给用户。「FormatException: … status=false，code=500」
+      // 对用户没有意义，只有服务端那句话有。
+      const rejected = BookingRejected(message: '该时段已被预约', code: 500);
+
+      expect('$rejected', '该时段已被预约');
     });
 
     test('data 不是数组时抛出，而不是当作空清单', () {

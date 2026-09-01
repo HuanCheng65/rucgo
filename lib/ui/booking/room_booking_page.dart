@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../auth/topology.dart';
@@ -202,7 +204,7 @@ class _RoomBookingPageState extends State<RoomBookingPage> {
               Divider(color: c.border, height: 0.5, thickness: 0.5),
               _useTypeRow(context, form),
               Divider(color: c.border, height: 0.5, thickness: 0.5, indent: Gap.l),
-              _inviteSection(context),
+              _participants(context),
               Divider(color: c.border, height: 0.5, thickness: 0.5),
             ],
           ),
@@ -263,35 +265,40 @@ class _RoomBookingPageState extends State<RoomBookingPage> {
     );
   }
 
-  /// 邀请人。
+  /// 参与人。
   ///
-  /// 研讨室这类房间的 `minUser` 大于一，一个人是约不上的——服务端会拒，但拒之前
-  /// 用户已经把时段挑完了。所以人数要求要在这里就说出来，而不是等提交后才知道。
+  /// **自己算在里面，而且写在第一位。**服务端的 `participants` 只收别人——邀请
+  /// 自己会被它拒（「不允许邀请自己为参与人」）——但界面上只列别人，人数就对不
+  /// 上：房间写着「1-3 人」，字段里却是空的，看的人不知道该添几个。把自己摆在
+  /// 第一位、不可移除，人数与规则就能直接对照。
   ///
-  /// **不做客户端硬拦。**「至少三人」到底算不算上预约人自己，接口没有说明，实测
-  /// 也还没碰到过；照自己的理解去拦，拦错了就是把本来能约的挡在门外。说清楚要求，
-  /// 让服务端判，它拒绝时把原话显示出来。
-  Widget _inviteSection(BuildContext context) {
+  /// **不做客户端硬拦。**「3 人及以上」是否恰好等于「自己＋两位」，接口没有说明；
+  /// 照自己的理解去拦，拦错了就是把本来能约的挡在门外。人数摆出来，由服务端判。
+  Widget _participants(BuildContext context) {
     final l10n = L10n.of(context);
     final t = context.type;
     final c = context.colors;
     final policy = widget.room.policy;
+    final headcount = _invited.length + 1;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         RucFieldRow(
-          label: l10n.bookingInvite,
-          value: _invited.map((u) => u.fullName).join('、'),
-          placeholder: l10n.bookingInviteNone,
+          label: l10n.bookingParticipants,
+          value: [l10n.bookingSelf, for (final u in _invited) u.fullName]
+              .join('、'),
           onTap: _pickInvitee,
         ),
         if (policy.minUsers > 1)
           Padding(
             padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.m),
             child: Text(
-              l10n.bookingNeedsMore(policy.minUsers),
-              style: t.rowMeta.copyWith(color: c.warning),
+              l10n.bookingHeadcount(
+                  headcount, policy.minUsers, policy.maxUsers),
+              style: t.rowMeta.copyWith(
+                color: headcount < policy.minUsers ? c.warning : c.textTertiary,
+              ),
             ),
           ),
         if (_invited.isNotEmpty)
@@ -523,17 +530,61 @@ class _InviteSheetState extends State<_InviteSheet> {
   /// 还没搜过时为 null——那和「搜过但没找到」不是一回事，界面上要分开说。
   Loadable<List<BookingUser>>? _results;
 
+  /// 防抖：停下打字才发请求。
+  ///
+  /// 通知那个搜索框是回车触发的，因为它搜的是标题、接口慢、逐字发没有意义。找人
+  /// 不一样——姓名只有两三个字，边打边出结果才叫找人；而每敲一个字打一次服务端
+  /// 又太吵。停手三百多毫秒再发，两头都顾得上。
+  ///
+  /// 节流是「固定间隔最多发一次」，会在打字过程中发出一串半截的关键词；这里要的
+  /// 是防抖。
+  static const _idle = Duration(milliseconds: 350);
+  Timer? _debounce;
+
+  /// 上一次真正发出去的关键词。控件的监听器在选区变化时也会触发，不比对就会为
+  /// 同一个词重复发请求。
+  String _sent = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _keyword.addListener(_onTyped);
+  }
+
   @override
   void dispose() {
+    _debounce?.cancel();
+    _keyword.removeListener(_onTyped);
     _keyword.dispose();
     super.dispose();
   }
 
+  void _onTyped() {
+    final key = _keyword.text.trim();
+    if (key == _sent) return;
+
+    _debounce?.cancel();
+    if (key.isEmpty) {
+      // 清空输入就把结果一并收掉，别让上一次的搜索结果留在那儿看着像还有效。
+      setState(() {
+        _sent = '';
+        _results = null;
+      });
+      return;
+    }
+    _debounce = Timer(_idle, () => _search(key));
+  }
+
   Future<void> _search(String key) async {
     if (key.isEmpty) return;
+    _sent = key;
     setState(() => _results = const Loading());
     final result = await loadInto(() => widget.app.booking.searchUsers(key));
-    if (mounted) setState(() => _results = result);
+    // 慢的那次请求可能后回来。回来时关键词已经变了就丢掉，否则屏幕上会是上一个
+    // 词的结果。
+    if (mounted && key == _keyword.text.trim()) {
+      setState(() => _results = result);
+    }
   }
 
   @override
@@ -558,7 +609,11 @@ class _InviteSheetState extends State<_InviteSheet> {
               child: RucSearchField(
                 controller: _keyword,
                 hint: l10n.bookingInviteHint,
-                onSubmitted: (value) => _search(value.trim()),
+                // 回车立刻搜，不必再等防抖那几百毫秒。
+                onSubmitted: (value) {
+                  _debounce?.cancel();
+                  _search(value.trim());
+                },
               ),
             ),
             ConstrainedBox(

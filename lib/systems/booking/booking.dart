@@ -285,6 +285,24 @@ String readId(Object? raw) => switch (raw) {
       _ => throw FormatException('标识既不是字符串也不是整数：$raw'),
     };
 
+/// 服务端明确拒绝了这次请求。
+///
+/// 与解析失败分开：解析失败是我们把它的话读错了，这个是它把话说清楚了而我们不
+/// 该做。理由五花八门——有人抢先、超出额度、被拉黑、不允许邀请自己——每一种的
+/// 下一步都不同，收成一句「操作失败」等于把信息全扔了。
+///
+/// [toString] 只给服务端那句话，不带类名与信封字段：它会原样显示给用户，而
+/// 「status=false，code=500」对用户没有意义。想知道更多的看 [code]。
+class BookingRejected implements Exception {
+  const BookingRejected({required this.message, this.code});
+
+  final String message;
+  final int? code;
+
+  @override
+  String toString() => message.isEmpty ? '请求被拒绝（code=$code）' : message;
+}
+
 /// 解析空间预约接口的信封，取出其中的数组。
 ///
 /// 这套系统的失败是响亮的：未鉴权直接 HTTP 401 加 `{"code":401,...}`，不像门户
@@ -327,11 +345,15 @@ String parseBookingText(Map<String, dynamic> body) {
       : throw FormatException('预期是字符串，实际是 ${data.runtimeType}');
 }
 
+/// 只校验信封，不取内容。用在没有返回值的写操作上。
+void parseBookingEnvelope(Map<String, dynamic> body) => _payload(body);
+
 Object? _payload(Map<String, dynamic> body) {
   if (body['status'] != true) {
-    throw FormatException(
-        '空间预约接口返回 status=${body['status']}，code=${body['code']}，'
-        'message=${body['message']}');
+    throw BookingRejected(
+      message: '${body['message'] ?? ''}'.trim(),
+      code: body['code'] is int ? body['code'] as int : null,
+    );
   }
   return body['data'];
 }

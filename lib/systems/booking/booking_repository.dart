@@ -195,10 +195,8 @@ class BookingRepository {
       },
     );
 
-    final body = asJsonObject(response.data);
-    if (body['status'] != true) {
-      throw FormatException('预约未成功：${body['message']}（code=${body['code']}）');
-    }
+    // 信封校验与其他接口共用一套，拒绝的理由由 [BookingRejected] 带出来。
+    parseBookingEnvelope(asJsonObject(response.data));
   }
 
   /// 自己的预约记录，新的在前。
@@ -226,10 +224,7 @@ class BookingRepository {
       _user.resolve('cancelBook/$reservationId'),
     );
 
-    final body = asJsonObject(response.data);
-    if (body['status'] != true) {
-      throw FormatException('取消未成功：${body['message']}（code=${body['code']}）');
-    }
+    parseBookingEnvelope(asJsonObject(response.data));
   }
 
   static String _ymd(DateTime day) => '${day.year.toString().padLeft(4, '0')}-'
