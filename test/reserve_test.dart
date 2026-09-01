@@ -109,6 +109,8 @@ void main() {
         'id': 1,
         'resource_id': 140,
         'resource_name': '马克思主义学院会议室920',
+        'resource_address': '本校区马克思主义学院会议室920',
+        'period_text': '9:00-10:00',
         'status_name': '预约成功',
         'is_cancle': 1,
       });
@@ -116,6 +118,8 @@ void main() {
         'id': 2,
         'resource_id': 140,
         'resource_name': '马克思主义学院会议室920',
+        'resource_address': '本校区马克思主义学院会议室920',
+        'period_text': '9:00-10:00',
         'status_name': '已取消',
         'is_cancle': 0,
       });
@@ -123,6 +127,23 @@ void main() {
       expect(open.cancellable, isTrue);
       expect(closed.cancellable, isFalse);
       expect(open.statusText, '预约成功');
+      expect(open.address, '本校区马克思主义学院会议室920');
+    });
+
+    test('字段名照抄服务端的拼写，不顺手改对', () {
+      // 备注的键是 remake（remark 写错了），能否取消的键是 is_cancle。改成正确
+      // 拼写就一个也取不到。
+      final row = ReserveOrder.fromJson({
+        'id': 3,
+        'resource_id': 140,
+        'resource_name': '面试间',
+        'resource_address': '',
+        'period_text': '',
+        'status_name': '预约成功',
+        'is_cancel': 1,
+      });
+
+      expect(row.cancellable, isTrue, reason: 'is_cancel 与 is_cancle 都见过');
     });
   });
 }

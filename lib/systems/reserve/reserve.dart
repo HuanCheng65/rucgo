@@ -173,6 +173,8 @@ class ReserveOrder {
     required this.id,
     required this.resourceId,
     required this.resourceName,
+    required this.address,
+    required this.periodText,
     required this.statusText,
     required this.cancellable,
   });
@@ -183,18 +185,32 @@ class ReserveOrder {
   final int resourceId;
   final String resourceName;
 
+  /// 详细地点，服务端给好的一句话。
+  final String address;
+
+  /// 约的是哪些时段，服务端拼好的一句话。逐段的结构在 `period_list` 里，那个要按
+  /// 时段取消时才用得上，本客户端不做。
+  final String periodText;
+
   /// 状态文字，照抄服务端。
   final String statusText;
 
   /// 还能不能取消。服务端自己给了这个判断，不要按状态文字反推。
   final bool cancellable;
 
+  /// 字段名照抄网页的表格列定义（2026-09-01 从前端包读出）：`id` 编号、
+  /// `resource_name` 资源、`resource_address` 详细地点、`create_time` 创建时间、
+  /// `pay_money` 费用、`status_name` 状态、`remake` 备注。
+  ///
+  /// **`remake` 是服务端的拼写**（remark 写错了），`is_cancle` 同理。照抄，不要
+  /// 「顺手改对」——改了就取不到值。
   factory ReserveOrder.fromJson(Map<String, dynamic> json) => ReserveOrder(
         id: json['id'] as int,
         resourceId: json['resource_id'] as int,
-        resourceName: '${json['resource_name'] ?? json['name'] ?? ''}'.trim(),
-        statusText: '${json['status_name'] ?? json['status_text'] ?? ''}'.trim(),
-        // `is_cancle` 是服务端的拼写，不是笔误写错的地方。
+        resourceName: '${json['resource_name'] ?? ''}'.trim(),
+        address: '${json['resource_address'] ?? ''}'.trim(),
+        periodText: '${json['period_text'] ?? ''}'.trim(),
+        statusText: '${json['status_name'] ?? ''}'.trim(),
         cancellable: json['is_cancle'] == 1 || json['is_cancel'] == 1,
       );
 }
