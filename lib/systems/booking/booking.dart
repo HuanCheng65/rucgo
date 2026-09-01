@@ -1,13 +1,20 @@
+import 'booking_site.dart';
+
 /// 一处可预约的场馆。图书馆、藏书馆各算一处。
 class Venue {
   const Venue({
+    required this.site,
     required this.id,
     required this.name,
     required this.floors,
     required this.opensAt,
     required this.closesAt,
     required this.order,
+    required this.campusId,
   });
+
+  /// 这处场馆出自哪个站点。往后取空间类型、取房间、下单都要沿着它走。
+  final BookingSite site;
 
   /// 十九位的雪花号。见 [readId] 里关于类型的说明。
   final String id;
@@ -27,12 +34,35 @@ class Venue {
   /// 服务端给的展示顺序（字段名是 `num`）。
   final int order;
 
-  factory Venue.fromJson(Map<String, dynamic> json) => Venue(
+  /// 所属校区的标识，对应 [Campus.id]。
+  ///
+  /// 不分校区的站点给的是字符串 "0"，那不是某个校区的标识，是「没有这一维」。
+  /// 归组的事由界面按 [BookingSite.venuesOnMainCampus] 决定，这里只如实记下。
+  final String campusId;
+
+  factory Venue.fromJson(Map<String, dynamic> json, BookingSite site) => Venue(
+        site: site,
         id: readId(json['id']),
         name: (json['name'] as String).trim(),
         floors: json['totalFloor'] as int,
         opensAt: Duration(minutes: json['open'] as int),
         closesAt: Duration(minutes: json['close'] as int),
+        order: json['num'] as int,
+        campusId: readId(json['school']),
+      );
+}
+
+/// 一个校区。不分校区的站点这份清单是空的。
+class Campus {
+  const Campus({required this.id, required this.name, required this.order});
+
+  final String id;
+  final String name;
+  final int order;
+
+  factory Campus.fromJson(Map<String, dynamic> json) => Campus(
+        id: readId(json['id']),
+        name: (json['name'] as String).trim(),
         order: json['num'] as int,
       );
 }
@@ -40,28 +70,42 @@ class Venue {
 /// 一类空间。图书馆下面有小组学习室、个人学习室、视听室、静音舱四类。
 class RoomType {
   const RoomType({
+    required this.venue,
     required this.id,
-    required this.venueId,
     required this.name,
     required this.order,
   });
 
+  /// 所属场馆。站点、校区都由它带着，不再各存一份。
+  final Venue venue;
+
   final String id;
-  final String venueId;
   final String name;
   final int order;
 
-  factory RoomType.fromJson(Map<String, dynamic> json) => RoomType(
-        id: readId(json['id']),
-        venueId: readId(json['venue']),
-        name: (json['name'] as String).trim(),
-        order: json['num'] as int,
-      );
+  BookingSite get site => venue.site;
+
+  factory RoomType.fromJson(Map<String, dynamic> json, Venue venue) {
+    final venueId = readId(json['venue']);
+    if (venueId != venue.id) {
+      // 请求里指定了场馆，回来的却是别处的类型，说明这个接口的含义变了。放过去
+      // 只会让下一步拿着对不上的两个标识去取房间。
+      throw FormatException('空间类型 ${json['name']} 属于场馆 $venueId，'
+          '不是所查的 ${venue.id}');
+    }
+    return RoomType(
+      venue: venue,
+      id: readId(json['id']),
+      name: (json['name'] as String).trim(),
+      order: json['num'] as int,
+    );
+  }
 }
 
 /// 自己的一条预约记录。
 class Reservation {
   const Reservation({
+    required this.site,
     required this.id,
     required this.roomName,
     required this.date,
@@ -71,6 +115,9 @@ class Reservation {
     required this.statusText,
     required this.signText,
   });
+
+  /// 这条记录出自哪个站点。取消要发回同一个站，标识在别处不认。
+  final BookingSite site;
 
   /// 取消时要用的标识。
   final String id;
@@ -97,7 +144,9 @@ class Reservation {
   /// 还能不能取消。状态码非 0 的记录一律不给取消入口，由服务端做最终判断。
   bool get active => status == 0;
 
-  factory Reservation.fromJson(Map<String, dynamic> json) => Reservation(
+  factory Reservation.fromJson(Map<String, dynamic> json, BookingSite site) =>
+      Reservation(
+        site: site,
         id: readId(json['id']),
         roomName: (json['roomName'] as String).trim(),
         date: DateTime.parse(json['onDate'] as String),
@@ -153,6 +202,7 @@ class BookingUser {
 /// 一间可预约的房间，连同它在某一天的可约情况。
 class Room {
   const Room({
+    required this.type,
     required this.id,
     required this.name,
     required this.address,
@@ -161,6 +211,9 @@ class Room {
     required this.policy,
     required this.availability,
   });
+
+  /// 所属空间类型。场馆与站点由它带着。
+  final RoomType type;
 
   final String id;
   final String name;
@@ -178,7 +231,9 @@ class Room {
   /// 所查那一天的时段情况。请求里只给了一天，所以正常只会有一条。
   final DayAvailability availability;
 
-  factory Room.fromJson(Map<String, dynamic> json) {
+  BookingSite get site => type.site;
+
+  factory Room.fromJson(Map<String, dynamic> json, RoomType type) {
     final slices = json['roomTimeSliceDtoList'] as List;
     if (slices.length != 1) {
       // 请求里 selectDate 只传了一天，回来却不是一天，说明这个接口的含义变了。
@@ -188,6 +243,7 @@ class Room {
     }
 
     return Room(
+      type: type,
       id: readId(json['id']),
       name: (json['name'] as String).trim(),
       address: (json['address'] as String).trim(),
@@ -298,6 +354,13 @@ class BookingRejected implements Exception {
 
   final String message;
   final int? code;
+
+  /// 这次拒绝是不是限流。
+  ///
+  /// **只能认这句话，不能认 [code]。**限流回的是 `code=500`，而 500 同时也是
+  /// 「执行异常 请查看日志或联系管理员」的取值——那是服务端自己崩了，重发一次
+  /// 没有意义。两者在信封里唯一的区别就是这句话。
+  bool get throttled => message.contains('访问过于频繁');
 
   @override
   String toString() => message.isEmpty ? '请求被拒绝（code=$code）' : message;

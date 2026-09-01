@@ -5,6 +5,7 @@ import '../../design/components.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../systems/booking/booking.dart';
+import '../../systems/booking/space_catalog.dart';
 import '../../systems/loadable.dart';
 import '../../systems/portal/service_app.dart';
 import '../app_context.dart';
@@ -14,6 +15,7 @@ import '../web_page.dart';
 import 'my_reservations_page.dart';
 import 'room_booking_page.dart';
 import 'room_timeline.dart';
+import 'space_picker.dart';
 
 /// 预约。
 ///
@@ -41,21 +43,31 @@ class BookingPage extends StatefulWidget {
 }
 
 class _BookingPageState extends State<BookingPage> {
-  /// 场馆与各场馆下的空间类型一次取齐。
-  ///
-  /// 类型清单是按场馆取的，但界面上把两者合成了一个选择器，所以两个场馆的都要
-  /// 拿到。只有两个场馆，多一次请求换来的是一个少一维的界面。
-  Loadable<_Catalog> _catalog = const Loading();
+  /// 全部站点的场馆，按校区归组。
+  Loadable<SpaceCatalog> _catalog = const Loading();
 
   /// 房间清单单独一块：换日期或换类型只重取它，不必把整页退回加载中。
   Loadable<List<Room>> _rooms = const Loading();
 
+  /// 已经取过的空间类型，按场馆缓存。见 [SpacePickerSheet.cache]。
+  final _types = <String, List<RoomType>>{};
+
   RoomType? _type;
   DateTime? _date;
 
+  /// 首帧的取数放在 [didChangeDependencies] 而不是 `initState`。
+  ///
+  /// 归组要用到一个本地化字符串（不分校区的那份部署归入哪个校区），而
+  /// `L10n.of(context)` 在 `initState` 跑完之前读不到——继承下来的本地化资源还没
+  /// 接上，读它会抛 `dependOnInheritedWidgetOfExactType ... was called before
+  /// initState() completed`。
+  bool _started = false;
+
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
     _loadCatalog();
   }
 
@@ -65,25 +77,38 @@ class _BookingPageState extends State<BookingPage> {
       _rooms = const Loading();
     });
 
-    final result = await loadInto(() async {
-      final booking = widget.app.booking;
-      final venues = await booking.venues();
-      if (venues.isEmpty) throw StateError('场馆清单是空的');
-
-      final types = [
-        for (final venue in venues) ...await booking.roomTypes(venue.id),
-      ];
-      return _Catalog(venues: venues, types: types);
-    });
+    final mainCampus = L10n.of(context).campusMain;
+    final result = await loadInto(
+        () => loadSpaceCatalog(widget.app.booking, mainCampusName: mainCampus));
 
     if (!mounted) return;
-    setState(() {
-      _catalog = result;
-      if (result case Ready(value: final catalog)) {
-        _type = catalog.types.firstOrNull;
+    setState(() => _catalog = result);
+
+    // 默认落在第一处场馆的第一种空间。它的类型清单要单独取一次——类型是按场馆
+    // 给的，而全部取回来既慢又会撞上限流，见 [SpacePickerSheet]。
+    if (result case Ready(value: final catalog)) {
+      final venue = catalog.first;
+      if (venue == null) return;
+
+      final types = await loadInto(() async {
+        final list = _types[venue.id] ??
+            (_types[venue.id] = await widget.app.booking.roomTypes(venue));
+        return list;
+      });
+      if (!mounted) return;
+
+      switch (types) {
+        case Ready(value: final list):
+          setState(() => _type = list.firstOrNull);
+          if (_type != null) await _loadDatesAndRooms();
+        case Failed(error: final error):
+          setState(() => _rooms = Failed(error));
+        case NeedsLogin(system: final system):
+          setState(() => _rooms = NeedsLogin(system));
+        case Loading():
+          break;
       }
-    });
-    if (_type != null) await _loadDatesAndRooms();
+    }
   }
 
   /// 取可约日期，再取房间。
@@ -92,13 +117,10 @@ class _BookingPageState extends State<BookingPage> {
   /// 天。已选的那天若仍在新清单里就留着——换个空间类型不该把日期也换掉。
   Future<void> _loadDatesAndRooms() async {
     final type = _type;
-    final catalog = switch (_catalog) { Ready(value: final v) => v, _ => null };
-    final venue = catalog?.venueOf(type);
-    if (type == null || venue == null) return;
+    if (type == null) return;
 
     setState(() => _rooms = const Loading());
-    final result = await loadInto(
-        () => widget.app.booking.openDates(venue.id, type.id));
+    final result = await loadInto(() => widget.app.booking.openDates(type));
 
     if (!mounted) return;
     switch (result) {
@@ -125,13 +147,11 @@ class _BookingPageState extends State<BookingPage> {
   Future<void> _loadRooms() async {
     final type = _type;
     final date = _date;
-    final catalog = switch (_catalog) { Ready(value: final v) => v, _ => null };
-    final venue = catalog?.venueOf(type);
-    if (type == null || date == null || venue == null) return;
+    if (type == null || date == null) return;
 
     setState(() => _rooms = const Loading());
-    final result = await loadInto(() => widget.app.booking
-        .rooms(venueId: venue.id, roomTypeId: type.id, date: date));
+    final result =
+        await loadInto(() => widget.app.booking.rooms(type: type, date: date));
 
     if (!mounted) return;
     setState(() => _rooms = result);
@@ -174,15 +194,15 @@ class _BookingPageState extends State<BookingPage> {
               actionLabel: l10n.actionRetry,
               onAction: _loadCatalog,
             ),
-          Ready(value: final catalog) when catalog.types.isEmpty =>
-            RucMessage(text: l10n.bookingTypesEmpty),
+          Ready(value: final catalog) when catalog.isEmpty =>
+            RucMessage(text: l10n.bookingVenuesEmpty),
           Ready(value: final catalog) => _body(context, catalog),
         },
       ),
     );
   }
 
-  Widget _body(BuildContext context, _Catalog catalog) {
+  Widget _body(BuildContext context, SpaceCatalog catalog) {
     final l10n = L10n.of(context);
     final c = context.colors;
 
@@ -216,25 +236,20 @@ class _BookingPageState extends State<BookingPage> {
 
   /// 空间选择。
   ///
-  /// 场馆与空间类型合成一个选择器，不是两排胶囊。
-  ///
-  /// 一来类型的名字长（「新馆小组学习室（1-3人）」），四五个并排一定溢出屏幕，
-  /// 而横向滚动的筛选条会把看不见的选项藏起来——挑东西的时候，看不见就等于不
-  /// 存在。二来这两个维度本来就是一件事：类型名里已经带着场馆（新馆的、藏书馆
-  /// 的），学生想的是「我要个小组学习室」，不是先选楼再选屋。
-  Widget _spacePicker(BuildContext context, _Catalog catalog) {
+  /// 场馆与空间类型合成一个选择器，不是两排胶囊。类型的名字长
+  /// （「新馆小组学习室（1-3人）」），四五个并排一定溢出屏幕，而横向滚动的筛选
+  /// 条会把看不见的选项藏起来——挑东西的时候，看不见就等于不存在。
+  Widget _spacePicker(BuildContext context, SpaceCatalog catalog) {
     final type = _type;
-    final venue = catalog.venueOf(type);
 
     return RucFieldRow(
       label: type?.name ?? '',
-      value: venue?.name ?? '',
+      value: type?.venue.name ?? '',
       onTap: () => _pickSpace(catalog),
     );
   }
 
-  Future<void> _pickSpace(_Catalog catalog) async {
-    final l10n = L10n.of(context);
+  Future<void> _pickSpace(SpaceCatalog catalog) async {
     final c = context.colors;
 
     final chosen = await showModalBottomSheet<RoomType>(
@@ -245,40 +260,11 @@ class _BookingPageState extends State<BookingPage> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.card)),
       ),
-      builder: (sheet) => SafeArea(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * 0.7,
-          ),
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.s),
-                child:
-                    Text(l10n.bookingPickSpace, style: context.type.cardTitle),
-              ),
-              // 按场馆分组。同一个场馆下的几种空间摆在一起，才看得出「图书馆有
-              // 这几种、藏书馆有那几种」。
-              for (final venue in catalog.venues) ...[
-                Padding(
-                  padding:
-                      const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.xs),
-                  child: Text(venue.name, style: context.type.rowMeta),
-                ),
-                for (final type in catalog.typesIn(venue))
-                  RucListRow(
-                    title: type.name,
-                    // 不标营业时间：同一场馆下六种空间是同一个时段，逐行重复一遍
-                    // 只是噪音。名字里已经带着容纳人数，那才是要比较的东西。
-                    marked: type.id == _type?.id,
-                    onTap: () => Navigator.of(sheet).pop(type),
-                  ),
-              ],
-              const SizedBox(height: Gap.s),
-            ],
-          ),
-        ),
+      builder: (sheet) => SpacePickerSheet(
+        app: widget.app,
+        catalog: catalog,
+        selected: _type,
+        cache: _types,
       ),
     );
 
@@ -507,27 +493,6 @@ class _Legend extends StatelessWidget {
         swatch(c.surfaceMuted, l10n.bookingLegendBusy),
       ],
     );
-  }
-}
-
-/// 场馆，以及各场馆下的空间类型。
-class _Catalog {
-  const _Catalog({required this.venues, required this.types});
-
-  final List<Venue> venues;
-
-  /// 所有场馆的类型合在一起。每一项自己记着属于哪个场馆。
-  final List<RoomType> types;
-
-  List<RoomType> typesIn(Venue venue) =>
-      [for (final type in types) if (type.venueId == venue.id) type];
-
-  Venue? venueOf(RoomType? type) {
-    if (type == null) return null;
-    for (final venue in venues) {
-      if (venue.id == type.venueId) return venue;
-    }
-    return null;
   }
 }
 

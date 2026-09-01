@@ -14,7 +14,8 @@
   "systemGraduate": "Graduate system (yjs2)",
   "systemCampus": "Wei RUC (v)",
   "systemUndergraduate": "Undergraduate academics (jw)",
-  "systemBooking": "Space booking (zwlib)",
+  "systemBookingLibrary": "Space booking · library (zwlib)",
+  "systemBookingCampus": "Space booking · campus (jyc)",
 
   "actionLogin": "Sign in",
   "actionProbe": "Probe",
@@ -109,6 +110,9 @@
   "servicesAllHint": "{count} entries",
 
   "bookingPickSpace": "Choose a space",
+  "campusMain": "Zhongguancun campus",
+  "bookingVenuesEmpty": "No venues available",
+  "bookingVenuesPartial": "Some venues could not be loaded",
   "bookingDateToday": "Today {d}",
   "@bookingDateToday": {
     "placeholders": { "d": { "type": "DateTime", "format": "Md" } }

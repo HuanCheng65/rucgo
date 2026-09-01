@@ -1,57 +1,58 @@
 import '../../auth/session_manager.dart';
-import '../../auth/topology.dart';
 import '../json.dart';
 import 'booking.dart';
+import 'booking_site.dart';
 
 /// 空间预约（`jsq-v`）的数据接口。
 ///
-/// 同一套产品在校内跑了三份：图书馆座位（zwlib）、静音舱（jyc）、研学空间
-/// （yxkj）。接口完全一致，只是域名和数据各自独立，所以基址由 [bookingSystem]
-/// 决定，这一层不重复三遍。
+/// 同一套产品在校内跑了多份，域名与数据各自独立，令牌也各发各的。每个方法都从
+/// 参数里认路——[BookingSite]，或是某个已经带着站点的对象——而不是取一个全局基址：
+/// 标识只在本站内唯一，发错地方的请求两边看着都合法，服务端只回一句读不出原因的
+/// 错。
 class BookingRepository {
   BookingRepository(this._sessions);
 
   final SessionManager _sessions;
 
-  static final _base =
-      Uri.parse('https://zwlib.ruc.edu.cn/spa/static/api/book/');
-
-  /// 与自己有关的接口在 `/user` 下，不在 `/book` 下。
-  static final _user =
-      Uri.parse('https://zwlib.ruc.edu.cn/spa/static/api/user/');
-
-  /// 可预约的场馆。图书馆与藏书馆两处。
-  Future<List<Venue>> venues() async {
-    final response = await _sessions.get(
-      bookingSystem,
-      // `schoolId` 传空，与网页自己的请求一致：这套系统支持多校区部署，本校只有
-      // 一个，空值即全部。
-      _base.resolve('getVenueList').replace(queryParameters: {'schoolId': ''}),
-    );
-    return parseBookingList(asJsonObject(response.data), Venue.fromJson);
+  /// 校区清单。不分校区的站点返回空清单。
+  Future<List<Campus>> campuses(BookingSite site) async {
+    final body = await _get(site, site.bookBase.resolve('getSchoolList'));
+    return parseBookingList(body, Campus.fromJson);
   }
 
-  /// 某个场馆下的空间类型。图书馆有小组学习室、个人学习室、视听室、静音舱四类。
-  Future<List<RoomType>> roomTypes(String venueId) async {
-    final response = await _sessions.get(
-      bookingSystem,
-      _base
-          .resolve('getRoomTypeList')
-          .replace(queryParameters: {'venueId': venueId}),
+  /// 本站的场馆。
+  Future<List<Venue>> venues(BookingSite site) async {
+    final body = await _get(
+      site,
+      // `schoolId` 传空，与网页自己的请求一致：空值即全部校区。
+      site.bookBase
+          .resolve('getVenueList')
+          .replace(queryParameters: {'schoolId': ''}),
     );
-    return parseBookingList(asJsonObject(response.data), RoomType.fromJson);
+    return parseBookingList(body, (json) => Venue.fromJson(json, site));
+  }
+
+  /// 某个场馆下的空间类型。
+  Future<List<RoomType>> roomTypes(Venue venue) async {
+    final body = await _get(
+      venue.site,
+      venue.site.bookBase
+          .resolve('getRoomTypeList')
+          .replace(queryParameters: {'venueId': venue.id}),
+    );
+    return parseBookingList(body, (json) => RoomType.fromJson(json, venue));
   }
 
   /// 可预约的日期。实测只放出三天，含当天。
-  Future<List<DateTime>> openDates(String venueId, String roomTypeId) async {
-    final response = await _sessions.get(
-      bookingSystem,
-      _base.resolve('getOpenDateList').replace(queryParameters: {
-        'venueId': venueId,
-        'roomTypeId': roomTypeId,
+  Future<List<DateTime>> openDates(RoomType type) async {
+    final body = await _get(
+      type.site,
+      type.site.bookBase.resolve('getOpenDateList').replace(queryParameters: {
+        'venueId': type.venue.id,
+        'roomTypeId': type.id,
       }),
     );
-    return parseBookingDates(asJsonObject(response.data));
+    return parseBookingDates(body);
   }
 
   /// 某个空间类型在某一天的房间清单，连同每间房当天的可约时段。
@@ -63,31 +64,30 @@ class BookingRepository {
   /// 分页参数照抄网页：每页八条。这里一次取完，页数由调用方无感——一个空间类型
   /// 下实测只有四间房，不值得为它做分页界面。
   Future<List<Room>> rooms({
-    required String venueId,
-    required String roomTypeId,
+    required RoomType type,
     required DateTime date,
   }) async {
-    final response = await _sessions.post(
-      bookingSystem,
-      _base.resolve('getRoomList'),
+    final body = await _post(
+      type.site,
+      type.site.bookBase.resolve('getRoomList'),
       {
-        'venueId': venueId,
-        'roomTypeId': roomTypeId,
+        'venueId': type.venue.id,
+        'roomTypeId': type.id,
         'pageSize': 100,
         'currentPage': 1,
         'selectDate': _ymd(date),
       },
     );
-    return parseBookingPage(asJsonObject(response.data), Room.fromJson);
+    return parseBookingPage(body, (json) => Room.fromJson(json, type));
   }
 
   /// 预约的用途清单。下单必须带一个。
-  Future<List<UseType>> useTypes() async {
-    final response = await _sessions.get(
-      bookingSystem,
-      _base.resolve('getAllUseType'),
-    );
-    return parseBookingList(asJsonObject(response.data), UseType.fromJson);
+  ///
+  /// **各站的取值不同**（图书馆是学习讨论那一套，jyc 只有面试与自习），所以按站点
+  /// 取，不能取一次到处用。
+  Future<List<UseType>> useTypes(BookingSite site) async {
+    final body = await _get(site, site.bookBase.resolve('getAllUseType'));
+    return parseBookingList(body, UseType.fromJson);
   }
 
   /// 这间房在标准字段之外还要填什么。
@@ -96,26 +96,28 @@ class BookingRepository {
   /// 表单，字段名与校验规则都在响应里，照搬一套表单引擎不是眼下该做的事。返回
   /// 原始条目，由界面据此挡住下单并指去网页，而不是把缺字段的请求发出去等服务端
   /// 报一个看不懂的错。
-  Future<List<dynamic>> extraFields(String roomId) async {
-    final response = await _sessions.get(
-      bookingSystem,
-      _base
+  Future<List<dynamic>> extraFields(Room room) async {
+    final body = await _get(
+      room.site,
+      room.site.bookBase
           .resolve('getRequiredOption')
-          .replace(queryParameters: {'roomId': roomId}),
+          .replace(queryParameters: {'roomId': room.id}),
     );
-    return parseBookingList(
-        asJsonObject(response.data), (row) => row as dynamic);
+    return parseBookingList(body, (row) => row as dynamic);
   }
 
-  /// 按姓名或账号搜人，用于邀请。
-  Future<List<BookingUser>> searchUsers(String key) async {
-    final response = await _sessions.get(
-      bookingSystem,
-      _base
+  /// 按学号或工号搜人，用于添加参与人。
+  ///
+  /// **姓名搜不到。**站点配置里的 `searchFullname` 是 false，传姓名回来的是空
+  /// 列表。关键词还要求至少两个字符，少于两个服务端直接报错，由界面压住。
+  Future<List<BookingUser>> searchUsers(BookingSite site, String key) async {
+    final body = await _get(
+      site,
+      site.bookBase
           .resolve('searchUser')
           .replace(queryParameters: {'searchKey': key}),
     );
-    return parseBookingList(asJsonObject(response.data), BookingUser.fromJson);
+    return parseBookingList(body, BookingUser.fromJson);
   }
 
   /// 把账号换成下单要用的标识。
@@ -123,15 +125,17 @@ class BookingRepository {
   /// 搜索给的是账号与姓名，而 `participants` 要的是用户标识，两者不是一回事。
   /// 这个接口把它们拼成 `姓名/标识` 一个串返回，得自己劈开——劈不出两段就是接口
   /// 变了，不能拿一个残缺的标识去下单。
-  Future<BookingUser> verifyUser(BookingUser user) async {
-    final response = await _sessions.get(
-      bookingSystem,
-      _base
+  ///
+  /// **标识是分站点的**，在图书馆换到的标识不能拿去 jyc 下单。
+  Future<BookingUser> verifyUser(BookingSite site, BookingUser user) async {
+    final body = await _get(
+      site,
+      site.bookBase
           .resolve('verifyUsername')
           .replace(queryParameters: {'username': user.username}),
     );
 
-    final text = parseBookingText(asJsonObject(response.data));
+    final text = parseBookingText(body);
     final parts = text.split('/');
     if (parts.length != 2 || parts[1].isEmpty) {
       throw FormatException('verifyUsername 返回「$text」，不是「姓名/标识」两段');
@@ -168,12 +172,12 @@ class BookingRepository {
     final ids = [
       for (final user in participants)
         user.id ??
-            (throw StateError('邀请人 ${user.username} 还没换到标识，不能下单')),
+            (throw StateError('参与人 ${user.username} 还没换到标识，不能下单')),
     ];
 
-    final response = await _sessions.post(
-      bookingSystem,
-      _base.resolve('saveReservation'),
+    final body = await _post(
+      room.site,
+      room.site.bookBase.resolve('saveReservation'),
       {
         'id': room.id,
         'roomId': room.id,
@@ -193,39 +197,101 @@ class BookingRepository {
           'usernames': '',
         },
       },
+      // 下单不重试，理由见 [_send]。
+      retryWhenThrottled: false,
     );
 
     // 信封校验与其他接口共用一套，拒绝的理由由 [BookingRejected] 带出来。
-    parseBookingEnvelope(asJsonObject(response.data));
+    parseBookingEnvelope(body);
   }
 
-  /// 自己的预约记录，新的在前。
+  /// 本站的预约记录，新的在前。
   ///
   /// 这个接口在 `/user` 下而不是 `/book` 下，基址不同。
-  Future<List<Reservation>> reservations({
+  Future<List<Reservation>> reservations(
+    BookingSite site, {
     int page = 1,
     int pageSize = 20,
   }) async {
-    final response = await _sessions.post(
-      bookingSystem,
-      _user.resolve('getUserReservationList'),
+    final body = await _post(
+      site,
+      site.userBase.resolve('getUserReservationList'),
       {'currentPage': page, 'pageSize': pageSize},
     );
-    return parseBookingPage(asJsonObject(response.data), Reservation.fromJson);
+    return parseBookingPage(
+        body, (json) => Reservation.fromJson(json, site));
   }
 
   /// 取消一条预约。
   ///
   /// **是 GET，标识拼在路径里**，不是 POST 带体。这一套接口的动词没有规律，
   /// 逐个照抄网页的调用。
-  Future<void> cancel(String reservationId) async {
-    final response = await _sessions.get(
-      bookingSystem,
-      _user.resolve('cancelBook/$reservationId'),
+  Future<void> cancel(Reservation reservation) async {
+    final body = await _get(
+      reservation.site,
+      reservation.site.userBase.resolve('cancelBook/${reservation.id}'),
+      // 取消不重试，理由见 [_send]。
+      retryWhenThrottled: false,
     );
-
-    parseBookingEnvelope(asJsonObject(response.data));
+    parseBookingEnvelope(body);
   }
+
+  Future<Map<String, dynamic>> _get(
+    BookingSite site,
+    Uri url, {
+    bool retryWhenThrottled = true,
+  }) =>
+      _send(
+        site,
+        () async => asJsonObject(
+            (await _sessions.get(site.system, url)).data),
+        retryWhenThrottled: retryWhenThrottled,
+      );
+
+  Future<Map<String, dynamic>> _post(
+    BookingSite site,
+    Uri url,
+    Object body, {
+    bool retryWhenThrottled = true,
+  }) =>
+      _send(
+        site,
+        () async => asJsonObject(
+            (await _sessions.post(site.system, url, body)).data),
+        retryWhenThrottled: retryWhenThrottled,
+      );
+
+  /// 发一次请求；撞上限流就等一下再发一次。
+  ///
+  /// 这是本文件里唯一一处重试，而且只针对一个已经量过的失败：jyc 对**每个接口
+  /// 路径**限流，约每 1.4 秒放行一次，超出即回
+  /// `status=false，code=500，message=访问过于频繁 请稍后再试`。它不看参数——连着
+  /// 取两个场馆的空间类型，第二个就会被拦下。zwlib 没有这道限制。
+  ///
+  /// 只按那句话判断，不按 `code`：500 同时也是「执行异常」的取值，认它会把服务端
+  /// 自己崩了的情况也当成限流重发一遍。
+  ///
+  /// **写操作不在此列。**读被拦下重发一次不花什么代价；下单与取消重发一次，是替
+  /// 用户又提交了一回他没按第二次的操作。写请求撞上限流就把服务端那句话给他看，
+  /// 由他决定要不要再按。
+  Future<Map<String, dynamic>> _send(
+    BookingSite site,
+    Future<Map<String, dynamic>> Function() send, {
+    required bool retryWhenThrottled,
+  }) async {
+    if (!site.throttled || !retryWhenThrottled) return send();
+
+    try {
+      return await send();
+    } on BookingRejected catch (error) {
+      if (!error.throttled) rethrow;
+      await Future<void>.delayed(_throttleBackoff);
+      return send();
+    }
+  }
+
+  /// 实测放行间隔约 1.4 秒，留一点余量。
+  static const _throttleBackoff = Duration(milliseconds: 1600);
 
   static String _ymd(DateTime day) => '${day.year.toString().padLeft(4, '0')}-'
       '${day.month.toString().padLeft(2, '0')}-'

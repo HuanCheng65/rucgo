@@ -5,6 +5,7 @@ import '../../design/components.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../systems/booking/booking.dart';
+import '../../systems/booking/booking_site.dart';
 import '../../systems/loadable.dart';
 import '../app_context.dart';
 import '../web_page.dart';
@@ -36,9 +37,25 @@ class _MyReservationsPageState extends State<MyReservationsPage> {
     _load();
   }
 
+  /// 两份部署的记录合成一张清单。
+  ///
+  /// 用户不该在这里也面对「图书馆的预约在这边、教学楼的在那边」——他约了什么就是
+  /// 他约了什么。合并之后按开始时刻排序，近的在前。
+  ///
+  /// 这里不像场馆清单那样按站点兜住失败：少了一半的预约记录而界面看着正常，比整
+  /// 页报错危险得多——那会让人以为自己没约过，从而重复预约或错过签到。
   Future<void> _load() async {
     setState(() => _records = const Loading());
-    final result = await loadInto(() => widget.app.booking.reservations());
+    final result = await loadInto(() async {
+      final perSite = await Future.wait(
+        [for (final site in bookingSites) widget.app.booking.reservations(site)],
+      );
+      return [for (final list in perSite) ...list]
+        ..sort((a, b) {
+          final day = b.date.compareTo(a.date);
+          return day != 0 ? day : b.from.compareTo(a.from);
+        });
+    });
     if (mounted) setState(() => _records = result);
   }
 
@@ -122,7 +139,7 @@ class _MyReservationsPageState extends State<MyReservationsPage> {
     if (ok != true || !mounted) return;
 
     setState(() => _cancelling = record.id);
-    final result = await loadInto(() => widget.app.booking.cancel(record.id));
+    final result = await loadInto(() => widget.app.booking.cancel(record));
     if (!mounted) return;
     setState(() => _cancelling = null);
 

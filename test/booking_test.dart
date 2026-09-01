@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/systems/booking/booking.dart';
+import 'package:rucgo/systems/booking/booking_site.dart';
+import 'package:rucgo/systems/booking/space_catalog.dart';
 import 'package:rucgo/systems/json.dart';
 import 'package:rucgo/ui/booking/room_timeline.dart';
 
@@ -9,11 +11,22 @@ import 'package:rucgo/ui/booking/room_timeline.dart';
 Map<String, dynamic> _fixture(String name) =>
     asJsonObject(File('test/fixtures/$name.json').readAsStringSync());
 
+/// 标识只在站点内唯一，所以每个模型都得带着自己出自哪个站点。样本取自图书馆
+/// 那一份，除非文件名另有说明。
+List<Venue> _venues([String fixture = 'booking_venues', BookingSite? site]) =>
+    parseBookingList(_fixture(fixture),
+        (json) => Venue.fromJson(json, site ?? librarySite));
+
+List<RoomType> _types() => parseBookingList(_fixture('booking_room_types'),
+    (json) => RoomType.fromJson(json, _venues().first));
+
+List<Room> _rooms() => parseBookingPage(
+    _fixture('booking_rooms'), (json) => Room.fromJson(json, _types().first));
+
 void main() {
   group('场馆', () {
     test('按真实响应解析', () {
-      final venues =
-          parseBookingList(_fixture('booking_venues'), Venue.fromJson);
+      final venues = _venues();
 
       expect(venues, hasLength(2));
       expect(venues.map((v) => v.name), ['图书馆', '藏书馆']);
@@ -23,8 +36,7 @@ void main() {
     test('开放时刻是从零点起算的分钟数，不是时间串', () {
       // 服务端给的是 480 与 1320 这样的整数。换算若留给界面层，每个用到的地方都
       // 要各写一遍，早晚有一处写错。
-      final library =
-          parseBookingList(_fixture('booking_venues'), Venue.fromJson).first;
+      final library = _venues().first;
 
       expect(library.opensAt, const Duration(hours: 8));
       expect(library.closesAt, const Duration(hours: 22));
@@ -35,15 +47,12 @@ void main() {
     test('同一套接口里数字与字符串两种写法都要认', () {
       // getVenueList 给的 id 是数字，getRoomList 给的是字符串。都是十九位的雪花
       // 号，服务端显然是为躲开 JavaScript 的精度问题才改的，但没改干净。
-      final venue =
-          parseBookingList(_fixture('booking_venues'), Venue.fromJson).first;
-      final type = parseBookingList(
-              _fixture('booking_room_types'), RoomType.fromJson)
-          .first;
+      final venue = _venues().first;
+      final type = _types().first;
 
       expect(venue.id, '1931943008868405248', reason: '来自数字');
       expect(type.id, '1963791417223876608', reason: '来自字符串');
-      expect(type.venueId, venue.id, reason: '两种写法要能相等比较');
+      expect(type.venue.id, venue.id, reason: '两种写法要能相等比较');
     });
 
     test('既不是数字也不是字符串时抛出', () {
@@ -52,8 +61,7 @@ void main() {
   });
 
   group('房间', () {
-    List<Room> rooms() =>
-        parseBookingPage(_fixture('booking_rooms'), Room.fromJson);
+    List<Room> rooms() => _rooms();
 
     test('按真实响应解析分页信封', () {
       final list = rooms();
@@ -115,15 +123,13 @@ void main() {
         ],
       };
 
-      expect(() => Room.fromJson(twoDays), throwsA(isA<FormatException>()));
+      expect(() => Room.fromJson(twoDays, _types().first),
+          throwsA(isA<FormatException>()));
     });
   });
 
   group('时间轴', () {
-    DayAvailability day() =>
-        parseBookingPage(_fixture('booking_rooms'), Room.fromJson)
-            .first
-            .availability;
+    DayAvailability day() => _rooms().first.availability;
 
     test('把零散的可约格并成连续区间', () {
       // 抓样本时是 13:39，不可约的是 08:00–14:00 与 19:30–22:00，中间连成一段。
@@ -166,8 +172,9 @@ void main() {
   });
 
   group('我的预约', () {
-    List<Reservation> records() =>
-        parseBookingPage(_fixture('booking_reservations'), Reservation.fromJson);
+    List<Reservation> records() => parseBookingPage(
+        _fixture('booking_reservations'),
+        (json) => Reservation.fromJson(json, librarySite));
 
     test('按真实记录解析', () {
       final list = records();
@@ -204,7 +211,8 @@ void main() {
       final row = ((raw['data'] as Map)['pageList'] as List).first
           as Map<String, dynamic>;
 
-      final cancelled = Reservation.fromJson({...row, 'status': 1});
+      final cancelled =
+          Reservation.fromJson({...row, 'status': 1}, librarySite);
       expect(cancelled.active, isFalse);
     });
   });
@@ -222,7 +230,7 @@ void main() {
       expect(
         () => parseBookingList(
           {'status': false, 'code': 500, 'message': '不允许邀请自己为参与人'},
-          Venue.fromJson,
+          (json) => Venue.fromJson(json, librarySite),
         ),
         throwsA(isA<BookingRejected>()
             .having((e) => e.message, 'message', '不允许邀请自己为参与人')
@@ -242,10 +250,112 @@ void main() {
       expect(
         () => parseBookingList(
           {'status': true, 'code': 200, 'data': <String, dynamic>{}},
-          Venue.fromJson,
+          (json) => Venue.fromJson(json, librarySite),
         ),
         throwsA(isA<FormatException>()),
       );
+    });
+  });
+
+  group('站点', () {
+    test('每条记录都记着自己出自哪个站点，取消才发得回去', () {
+      // 两份部署的雪花号都合法，发错地方只会得到一句读不出原因的错。
+      final record = parseBookingPage(_fixture('booking_reservations'),
+          (json) => Reservation.fromJson(json, librarySite)).first;
+
+      expect(record.site, same(librarySite));
+    });
+
+    test('房间的站点由它的空间类型带下来，不另存一份', () {
+      expect(_rooms().first.site, same(librarySite));
+    });
+
+    test('空间类型不属于所查的场馆就抛出', () {
+      // 请求里指定了场馆，回来的却是别处的类型。放过去只会让下一步拿着对不上的
+      // 两个标识去取房间。
+      final other = _venues().last;
+
+      expect(
+        () => parseBookingList(_fixture('booking_room_types'),
+            (json) => RoomType.fromJson(json, other)),
+        throwsA(isA<FormatException>()),
+      );
+    });
+
+    test('限流与服务端自己崩了要分开，两者都是 code 500', () {
+      // 认 code 会把「执行异常」也当成限流重发一遍，那次重发注定同样失败。
+      const throttled =
+          BookingRejected(message: '访问过于频繁 请稍后再试', code: 500);
+      const broken =
+          BookingRejected(message: '执行异常 请查看日志或联系管理员', code: 500);
+
+      expect(throttled.throttled, isTrue);
+      expect(broken.throttled, isFalse);
+    });
+  });
+
+  group('校区', () {
+    List<Venue> campusVenues() =>
+        _venues('booking_venues_campus', campusSite);
+
+    Map<String, String> campusNames() => {
+          for (final c
+              in parseBookingList(_fixture('booking_campuses'), Campus.fromJson))
+            c.id: c.name
+        };
+
+    test('分校区的站点按校区名归组', () {
+      final groups = groupByCampus(
+        [
+          SiteVenues(
+            site: campusSite,
+            venues: campusVenues(),
+            campusNames: campusNames(),
+          ),
+        ],
+        mainCampusName: '中关村校区',
+      );
+
+      expect(groups.map((g) => g.name), ['中关村校区', '苏州校区', '通州校区']);
+      expect(groups.last.venues.map((v) => v.name), ['京东群学楼', '叶澄海楼']);
+    });
+
+    test('不分校区的那份并进中关村，两份部署合成一组', () {
+      // zwlib 没有校区这一维：getSchoolList 返回空数组、场馆的 school 是 "0"。
+      // 图书馆与藏书馆确实都在中关村，与那边的中关村场馆并作一组才是用户认得的
+      // 样子。
+      final groups = groupByCampus(
+        [
+          SiteVenues(site: librarySite, venues: _venues(), campusNames: const {}),
+          SiteVenues(
+            site: campusSite,
+            venues: campusVenues(),
+            campusNames: campusNames(),
+          ),
+        ],
+        mainCampusName: '中关村校区',
+      );
+
+      final main = groups.firstWhere((g) => g.name == '中关村校区');
+      expect(main.venues.map((v) => v.name), ['图书馆', '立德楼', '藏书馆']);
+      expect(groups, hasLength(3), reason: '两份部署的中关村场馆并作一组');
+    });
+
+    test('校区名查不到就自成一组，不并进别处', () {
+      // 并进某个已有的组是在替服务端做主，而这一步错了，人会跑错校区。
+      final groups = groupByCampus(
+        [
+          SiteVenues(
+            site: campusSite,
+            venues: campusVenues(),
+            campusNames: const {},
+          ),
+        ],
+        mainCampusName: '中关村校区',
+      );
+
+      expect(groups.map((g) => g.name),
+          ['立德楼', '苏州校区修远楼', '京东群学楼', '叶澄海楼']);
     });
   });
 }

@@ -32,7 +32,8 @@
   "systemGraduate": "研究生系统（yjs2）",
   "systemCampus": "微人大（v）",
   "systemUndergraduate": "本科教务（jw）",
-  "systemBooking": "空间预约（zwlib）",
+  "systemBookingLibrary": "空间预约·图书馆（zwlib）",
+  "systemBookingCampus": "空间预约·校园（jyc）",
 
   "actionLogin": "登录",
   "actionProbe": "探测",
@@ -298,6 +299,9 @@
   },
 
   "bookingPickSpace": "选择空间",
+  "campusMain": "中关村校区",
+  "bookingVenuesEmpty": "暂无可预约的场馆",
+  "bookingVenuesPartial": "部分场馆暂时无法获取",
   "bookingDateToday": "今天 {d}",
   "@bookingDateToday": {
     "placeholders": { "d": { "type": "DateTime", "format": "Md" } }

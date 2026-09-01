@@ -104,7 +104,14 @@ final providers = [casProvider, tiupProvider];
 // 子系统
 // ---------------------------------------------------------------------------
 
-enum SystemId { portal, graduate, campus, undergraduate, booking }
+enum SystemId {
+  portal,
+  graduate,
+  campus,
+  undergraduate,
+  bookingLibrary,
+  bookingCampus,
+}
 
 class RemoteSystem {
   RemoteSystem({
@@ -238,36 +245,60 @@ final undergraduateSystem = RemoteSystem(
   ],
 );
 
-/// 空间预约系统（`jsq-v`）。
+/// 空间预约系统（`jsq-v`）的一份部署。
 ///
-/// 同一套产品在校内跑了三份，各占一个域名：图书馆座位（zwlib）、静音舱（jyc）、
-/// 研学空间（yxkj）。域名不同、数据不通，但接口完全一致，所以这里只把域名参数
-/// 化，不为每一份各写一个系统。先接图书馆座位——三者里学生用得最多的一份。
+/// 同一套产品在校内跑了三份，各占一个域名，数据互不相通。**它们是同一产品的三个
+/// 版本，不是一份部署的三个域名**——zwlib 与 jyc 的接口路径、字段名、鉴权方案完全
+/// 一致，只有域名与回跳地址不同，所以这里参数化就够；yxkj 的接口基址是 `/jsq` 而
+/// 非 `/spa`，照这个模子套只会得到 404，要接它得单独扒一次包。
 ///
-/// **各站的握手地址不要写死。**公开接口 `getFrontVueConfig` 会给出本站的
-/// `casLoginUrl` 与 `mobileCasServiceUrl`，而三个站的取值各不相同（zwlib 是
-/// `/rem` 配 `/spa-v`，jyc 是 `/rem` 配 `/space`）。这里落下的是 zwlib 实测的值。
+/// 令牌是按站点发的，因此每一份必须各算一个系统：[SessionManager] 的凭据缓存以
+/// [SystemId] 为键，两站共用一个标识就会拿 zwlib 的令牌去请求 jyc。
 ///
-/// 它的失效判据是干净的 HTTP 401：`{"code":401,"message":"认证失败,token为空"}`。
+/// 握手地址在此写定，不向 `getFrontVueConfig` 取。那个公开接口确实会给出本站的
+/// `casLoginUrl` 与 `mobileCasServiceUrl`，但取一次要多一个请求与一层解析，而这
+/// 两个值不随会话变化——写死并注明实测出处更划算。变了会响亮地失败：握手停在一个
+/// 非登录页的地址上，[SessionManager] 直接抛出。
+///
+/// 它们的失效判据是干净的 HTTP 401：`{"code":401,"message":"认证失败,token为空"}`。
 /// 在校内这批系统里少见——不必像门户那样提防「装作正常的空结果」。
-final bookingSystem = RemoteSystem(
-  id: SystemId.booking,
-  provider: casProvider,
-  probe: Uri.parse('https://zwlib.ruc.edu.cn/spa/static/api/book/getVenueList'),
-  credential: HandshakeTokenTransport(
-    entry: Uri.parse('https://zwlib.ruc.edu.cn/rem/static/sso/login'
-        '?redirectUrl=https://zwlib.ruc.edu.cn/spa-v'),
-    exchange: Uri.parse(
-        'https://zwlib.ruc.edu.cn/spa/static/public/api/remoteCasLogin'),
-    ticketParam: 'token',
-    headerName: 'Authorization',
-    stalledAtLogin: casLoginPage,
-  ),
-  isUnauthenticated: statusIs(401),
-  cookiePaths: [
-    Uri.parse('https://zwlib.ruc.edu.cn/'),
-    Uri.parse('https://zwlib.ruc.edu.cn/spa/'),
-  ],
+RemoteSystem _spaceBookingSystem({
+  required SystemId id,
+  required String host,
+  required String servicePath,
+}) =>
+    RemoteSystem(
+      id: id,
+      provider: casProvider,
+      probe: Uri.parse('https://$host/spa/static/api/book/getVenueList'),
+      credential: HandshakeTokenTransport(
+        entry: Uri.parse('https://$host/rem/static/sso/login'
+            '?redirectUrl=https://$host$servicePath'),
+        exchange:
+            Uri.parse('https://$host/spa/static/public/api/remoteCasLogin'),
+        ticketParam: 'token',
+        headerName: 'Authorization',
+        stalledAtLogin: casLoginPage,
+      ),
+      isUnauthenticated: statusIs(401),
+      cookiePaths: [
+        Uri.parse('https://$host/'),
+        Uri.parse('https://$host/spa/'),
+      ],
+    );
+
+/// 图书馆与藏书馆的空间。
+final libraryBookingSystem = _spaceBookingSystem(
+  id: SystemId.bookingLibrary,
+  host: 'zwlib.ruc.edu.cn',
+  servicePath: '/spa-v',
+);
+
+/// 教学楼、食堂、学生社区等处的空间，含苏州与通州校区。
+final campusBookingSystem = _spaceBookingSystem(
+  id: SystemId.bookingCampus,
+  host: 'jyc.ruc.edu.cn',
+  servicePath: '/space',
 );
 
 final systems = [
@@ -275,7 +306,8 @@ final systems = [
   graduateSystem,
   campusSystem,
   undergraduateSystem,
-  bookingSystem,
+  libraryBookingSystem,
+  campusBookingSystem,
 ];
 
 // ---------------------------------------------------------------------------
@@ -295,6 +327,7 @@ extension SystemLabel on RemoteSystem {
         SystemId.graduate => l10n.systemGraduate,
         SystemId.campus => l10n.systemCampus,
         SystemId.undergraduate => l10n.systemUndergraduate,
-        SystemId.booking => l10n.systemBooking,
+        SystemId.bookingLibrary => l10n.systemBookingLibrary,
+        SystemId.bookingCampus => l10n.systemBookingCampus,
       };
 }

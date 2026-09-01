@@ -7,6 +7,7 @@ import '../../design/components.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../systems/booking/booking.dart';
+import '../../systems/booking/booking_site.dart';
 import '../../systems/loadable.dart';
 import '../app_context.dart';
 import '../web_page.dart';
@@ -57,8 +58,9 @@ class _RoomBookingPageState extends State<RoomBookingPage> {
     setState(() => _form = const Loading());
     final result = await loadInto(() async {
       final booking = widget.app.booking;
-      final extra = await booking.extraFields(widget.room.id);
-      final types = await booking.useTypes();
+      final extra = await booking.extraFields(widget.room);
+      // 用途清单各站不同，按这间房所在的站点取。
+      final types = await booking.useTypes(widget.room.site);
       return _BookingForm(useTypes: types, extraFields: extra);
     });
 
@@ -334,13 +336,15 @@ class _RoomBookingPageState extends State<RoomBookingPage> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.card)),
       ),
-      builder: (_) => _InviteSheet(app: widget.app),
+      builder: (_) => _InviteSheet(app: widget.app, site: widget.room.site),
     );
     if (chosen == null || !mounted) return;
 
     if (_invited.any((u) => u.username == chosen.username)) return;
 
-    final result = await loadInto(() => widget.app.booking.verifyUser(chosen));
+    // 标识是分站点发的，必须在这间房所在的站点上换。
+    final result = await loadInto(
+        () => widget.app.booking.verifyUser(widget.room.site, chosen));
     if (!mounted) return;
 
     switch (result) {
@@ -517,9 +521,12 @@ class _RoomBookingPageState extends State<RoomBookingPage> {
 /// 传完整姓名回来的是空列表——不是「查无此人」，是这个站根本不按姓名检索。实测
 /// 学号支持前缀匹配（两位就有结果，逐位收窄），所以边打边搜是有意义的。
 class _InviteSheet extends StatefulWidget {
-  const _InviteSheet({required this.app});
+  const _InviteSheet({required this.app, required this.site});
 
   final AppContext app;
+
+  /// 在哪个站点上搜。人是全校的，但标识只在本站内认。
+  final BookingSite site;
 
   @override
   State<_InviteSheet> createState() => _InviteSheetState();
@@ -586,7 +593,8 @@ class _InviteSheetState extends State<_InviteSheet> {
     if (key.length < _minKeyword) return;
     _sent = key;
     setState(() => _results = const Loading());
-    final result = await loadInto(() => widget.app.booking.searchUsers(key));
+    final result =
+        await loadInto(() => widget.app.booking.searchUsers(widget.site, key));
     // 慢的那次请求可能后回来。回来时关键词已经变了就丢掉，否则屏幕上会是上一个
     // 词的结果。
     if (mounted && key == _keyword.text.trim()) {
