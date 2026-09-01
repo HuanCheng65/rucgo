@@ -39,6 +39,9 @@ class _RoomBookingPageState extends State<RoomBookingPage> {
   ({Duration from, Duration to})? _selection;
   UseType? _useType;
 
+  /// 已邀请的人，都已经换到过标识。
+  final _invited = <BookingUser>[];
+
   /// 正在提交。挡住重复点击——下单是有副作用的，点两下就是两条记录。
   bool _submitting = false;
 
@@ -193,6 +196,7 @@ class _RoomBookingPageState extends State<RoomBookingPage> {
               Text(l10n.bookingLegendNote, style: t.rowMeta),
               const SizedBox(height: Gap.xl),
               _useTypeRow(context, form),
+              _inviteSection(context),
             ],
           ),
         ),
@@ -250,6 +254,92 @@ class _RoomBookingPageState extends State<RoomBookingPage> {
       meta: _useType?.name ?? '',
       onTap: form.useTypes.length > 1 ? () => _pickUseType(form) : null,
     );
+  }
+
+  /// 邀请人。
+  ///
+  /// 研讨室这类房间的 `minUser` 大于一，一个人是约不上的——服务端会拒，但拒之前
+  /// 用户已经把时段挑完了。所以人数要求要在这里就说出来，而不是等提交后才知道。
+  ///
+  /// **不做客户端硬拦。**「至少三人」到底算不算上预约人自己，接口没有说明，实测
+  /// 也还没碰到过；照自己的理解去拦，拦错了就是把本来能约的挡在门外。说清楚要求，
+  /// 让服务端判，它拒绝时把原话显示出来。
+  Widget _inviteSection(BuildContext context) {
+    final l10n = L10n.of(context);
+    final t = context.type;
+    final c = context.colors;
+    final policy = widget.room.policy;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        RucListRow(
+          title: l10n.bookingInvite,
+          meta: _invited.isEmpty
+              ? l10n.bookingInviteNone
+              : _invited.map((u) => u.fullName).join('、'),
+          onTap: _pickInvitee,
+        ),
+        if (policy.minUsers > 1)
+          Padding(
+            padding: const EdgeInsets.only(top: Gap.xs),
+            child: Text(
+              l10n.bookingNeedsMore(policy.minUsers),
+              style: t.rowMeta.copyWith(color: c.warning),
+            ),
+          ),
+        if (_invited.isNotEmpty) ...[
+          const SizedBox(height: Gap.s),
+          Wrap(
+            spacing: Gap.s,
+            runSpacing: Gap.s,
+            children: [
+              for (final user in _invited)
+                RucChip(
+                  label: '${user.fullName} ×',
+                  selected: true,
+                  onPressed: () => setState(() => _invited.remove(user)),
+                ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// 搜人、选一个、换成标识。
+  ///
+  /// 换标识放在选完立刻做，不拖到下单时：`participants` 要的是用户标识而不是
+  /// 账号，而换取是会失败的（查无此人、接口变了）。失败要在这里就说，不能等到
+  /// 按下预约、时段都占好了才冒出来。
+  Future<void> _pickInvitee() async {
+    final chosen = await showModalBottomSheet<BookingUser>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: context.colors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.card)),
+      ),
+      builder: (_) => _InviteSheet(app: widget.app),
+    );
+    if (chosen == null || !mounted) return;
+
+    if (_invited.any((u) => u.username == chosen.username)) return;
+
+    final result = await loadInto(() => widget.app.booking.verifyUser(chosen));
+    if (!mounted) return;
+
+    switch (result) {
+      case Ready(value: final user):
+        setState(() => _invited.add(user));
+      case Failed(error: final error):
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$error')));
+      case NeedsLogin(system: final system):
+        await _signIn(system);
+      case Loading():
+        break;
+    }
   }
 
   Future<void> _pickUseType(_BookingForm form) async {
@@ -362,6 +452,7 @@ class _RoomBookingPageState extends State<RoomBookingPage> {
           from: selection.from,
           to: selection.to,
           useTypeId: _useType!.id,
+          participants: _invited,
         ));
 
     if (!mounted) return;
@@ -405,6 +496,98 @@ class _RoomBookingPageState extends State<RoomBookingPage> {
         Uri.parse('https://zwlib.ruc.edu.cn/spa-v'),
         widget.room.name,
       );
+}
+
+/// 搜人的面板。输入姓名或账号，点一条选中。
+///
+/// 搜索在提交时触发而不是逐字触发：这个接口不快，而且每敲一个字就打一次服务端
+/// 既拖慢输入也没必要——与通知公告的搜索框是同一条规矩。
+class _InviteSheet extends StatefulWidget {
+  const _InviteSheet({required this.app});
+
+  final AppContext app;
+
+  @override
+  State<_InviteSheet> createState() => _InviteSheetState();
+}
+
+class _InviteSheetState extends State<_InviteSheet> {
+  final _keyword = TextEditingController();
+
+  /// 还没搜过时为 null——那和「搜过但没找到」不是一回事，界面上要分开说。
+  Loadable<List<BookingUser>>? _results;
+
+  @override
+  void dispose() {
+    _keyword.dispose();
+    super.dispose();
+  }
+
+  Future<void> _search(String key) async {
+    if (key.isEmpty) return;
+    setState(() => _results = const Loading());
+    final result = await loadInto(() => widget.app.booking.searchUsers(key));
+    if (mounted) setState(() => _results = result);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final results = _results;
+
+    return Padding(
+      // 键盘弹起时把面板顶上去，否则输入框被挡住。
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(Gap.l, Gap.l, Gap.l, Gap.s),
+              child: Text(l10n.bookingInvite, style: context.type.cardTitle),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.s),
+              child: RucSearchField(
+                controller: _keyword,
+                hint: l10n.bookingInviteHint,
+                onSubmitted: (value) => _search(value.trim()),
+              ),
+            ),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 320),
+              child: switch (results) {
+                null => RucMessage(text: l10n.bookingInvitePrompt),
+                Loading() => RucMessage.loading(),
+                NeedsLogin(system: final system) => RucMessage(
+                    text: l10n.stateNeedsLogin(system.provider.label(l10n)),
+                  ),
+                Failed(error: final error) => RucMessage(
+                    text: l10n.stateFailed,
+                    detail: '$error',
+                  ),
+                Ready(value: final users) when users.isEmpty =>
+                  RucMessage(text: l10n.bookingInviteEmpty),
+                Ready(value: final users) => ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (final user in users)
+                        RucListRow(
+                          title: user.fullName,
+                          meta: user.username,
+                          onTap: () => Navigator.of(context).pop(user),
+                        ),
+                    ],
+                  ),
+              },
+            ),
+            const SizedBox(height: Gap.s),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _BookingForm {

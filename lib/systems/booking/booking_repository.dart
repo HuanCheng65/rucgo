@@ -103,17 +103,53 @@ class BookingRepository {
         asJsonObject(response.data), (row) => row as dynamic);
   }
 
+  /// 按姓名或账号搜人，用于邀请。
+  Future<List<BookingUser>> searchUsers(String key) async {
+    final response = await _sessions.get(
+      bookingSystem,
+      _base
+          .resolve('searchUser')
+          .replace(queryParameters: {'searchKey': key}),
+    );
+    return parseBookingList(asJsonObject(response.data), BookingUser.fromJson);
+  }
+
+  /// 把账号换成下单要用的标识。
+  ///
+  /// 搜索给的是账号与姓名，而 `participants` 要的是用户标识，两者不是一回事。
+  /// 这个接口把它们拼成 `姓名/标识` 一个串返回，得自己劈开——劈不出两段就是接口
+  /// 变了，不能拿一个残缺的标识去下单。
+  Future<BookingUser> verifyUser(BookingUser user) async {
+    final response = await _sessions.get(
+      bookingSystem,
+      _base
+          .resolve('verifyUsername')
+          .replace(queryParameters: {'username': user.username}),
+    );
+
+    final text = parseBookingText(asJsonObject(response.data));
+    final parts = text.split('/');
+    if (parts.length != 2 || parts[1].isEmpty) {
+      throw FormatException('verifyUsername 返回「$text」，不是「姓名/标识」两段');
+    }
+    return user.withId(parts[1]);
+  }
+
   /// 下单。成功即返回，失败抛出并带上服务端给的话。
   ///
-  /// 字段照抄网页自己发的那一份，一个不多一个不少。几处需要说明：
+  /// 字段照抄网页组件里 `this.params` 的**真实取值**，不是照着界面上看到的样子。
+  /// 这个区别害我发过一次注定失败的请求：
   ///
-  /// - `id` 与 `roomId` 是同一个值。网页那边 `id` 取自路由参数、`roomId` 取自组件
-  ///   状态，两者本来就指向同一间房；服务端要哪一个不清楚，都给。
-  /// - `source` 只见过 `WEB` 这一个取值。原生客户端报 `WEB` 并不准确，但这是唯一
-  ///   已知服务端认的值，编一个 `APP` 是拿线上下单去赌。
-  /// - `teamId` 初值是数字 0，不是空串。
-  /// - `extraField` 与 `batchUserDto` 在没有额外字段、没有邀请人时是空的，但不能
-  ///   省：网页每次都发，缺字段的请求没验过。
+  /// - **`begin` 与 `end` 是分钟数，不是 `HH:mm`。**下拉框的选项是
+  ///   `{label:"19:00", value:1140}`，发出去的是 `value`。照着 label 传字符串，
+  ///   服务端抛异常返回 `code=500 执行异常`——不是业务拒绝，是它自己崩了，所以
+  ///   报错里也读不出哪里不对。
+  /// - **`seatNo` 是数字 0，不是空串。**空串只出现在
+  ///   `getRoomDtoByRoomIdAndDate` 的请求里，同一个字段名在两个接口里类型不同。
+  /// - `id` 与 `roomId` 是同一个值，网页两处分别取自路由与组件状态，都给。
+  /// - `source` 只见过 `WEB`。原生客户端报 `WEB` 并不准确，但这是唯一已知服务端
+  ///   认的值，编一个 `APP` 是拿线上下单去赌。
+  /// - `teamId` 是数字 0；`extraField` 与 `batchUserDto` 即使为空也不能省。
   ///
   /// **不解析返回里的记录标识。**成功响应的形状还没有见过，凭空写一个字段名去取
   /// 它，取不到时会安静地得到 null。要取消得先把「我的预约」做出来，从那里拿。
@@ -123,21 +159,28 @@ class BookingRepository {
     required Duration from,
     required Duration to,
     required String useTypeId,
+    List<BookingUser> participants = const [],
   }) async {
+    final ids = [
+      for (final user in participants)
+        user.id ??
+            (throw StateError('邀请人 ${user.username} 还没换到标识，不能下单')),
+    ];
+
     final response = await _sessions.post(
       bookingSystem,
       _base.resolve('saveReservation'),
       {
         'id': room.id,
         'roomId': room.id,
-        'begin': _clock(from),
-        'end': _clock(to),
+        'begin': from.inMinutes,
+        'end': to.inMinutes,
         'onDate': _ymd(date),
         'useType': useTypeId,
-        'participants': '',
+        'participants': ids.join(','),
         'filePath': '',
         'source': 'WEB',
-        'seatNo': '',
+        'seatNo': 0,
         'teamId': 0,
         'extraField': const <String, Object?>{},
         'batchUserDto': const {
@@ -157,10 +200,4 @@ class BookingRepository {
   static String _ymd(DateTime day) => '${day.year.toString().padLeft(4, '0')}-'
       '${day.month.toString().padLeft(2, '0')}-'
       '${day.day.toString().padLeft(2, '0')}';
-
-  /// 服务端的起止时间是 `HH:mm` 的字符串，不是分钟数——与房间清单里的表示法
-  /// 不同，同一套接口里这两种写法并存。
-  static String _clock(Duration at) =>
-      '${(at.inMinutes ~/ 60).toString().padLeft(2, '0')}:'
-      '${(at.inMinutes % 60).toString().padLeft(2, '0')}';
 }

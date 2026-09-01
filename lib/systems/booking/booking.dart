@@ -74,6 +74,32 @@ class UseType {
       );
 }
 
+/// 一个可以被邀请的人。
+///
+/// 搜索给的是账号与姓名，但下单时 `participants` 要的是**用户标识**，得再用
+/// `verifyUsername` 换一次——那个接口把姓名与标识拼成 `姓名/标识` 一个串返回。
+class BookingUser {
+  const BookingUser({
+    required this.username,
+    required this.fullName,
+    this.id,
+  });
+
+  final String username;
+  final String fullName;
+
+  /// 换取之后才有。为空表示还没确认过，不能拿去下单。
+  final String? id;
+
+  BookingUser withId(String value) =>
+      BookingUser(username: username, fullName: fullName, id: value);
+
+  factory BookingUser.fromJson(Map<String, dynamic> json) => BookingUser(
+        username: (json['username'] as String? ?? '').trim(),
+        fullName: (json['fullName'] as String? ?? '').trim(),
+      );
+}
+
 /// 一间可预约的房间，连同它在某一天的可约情况。
 class Room {
   const Room({
@@ -242,6 +268,14 @@ List<T> parseBookingPage<T>(
 List<DateTime> parseBookingDates(Map<String, dynamic> body) => [
       for (final day in _asList(_payload(body))) DateTime.parse(day as String),
     ];
+
+/// 解析 `data` 是一个字符串的接口。`verifyUsername` 就把「姓名/标识」拼成一串。
+String parseBookingText(Map<String, dynamic> body) {
+  final data = _payload(body);
+  return data is String
+      ? data
+      : throw FormatException('预期是字符串，实际是 ${data.runtimeType}');
+}
 
 Object? _payload(Map<String, dynamic> body) {
   if (body['status'] != true) {
