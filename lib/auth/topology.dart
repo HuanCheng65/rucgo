@@ -1,0 +1,259 @@
+/// 学校的 IT 系统不是一个整体，而是一堆各自独立的小系统，中间由认证方连起来。
+/// 因此这里分成两层：
+///
+///   认证方（IdentityProvider）—— 用户真正登录的对象。一次登录可覆盖多个系统。
+///   子系统（RemoteSystem）—— 各自持有独立会话、独立过期、独立的失效特征。
+///
+/// 两条容易踩空的实测结论支撑这个划分：
+///
+/// 1. **失效判据必须挂在子系统上，不能挂在认证方上。** 同属 CAS 的门户与研究生
+///    系统未登录时会停在 CAS 登录页，而本科教务未登录时既不重定向也不返回 401，
+///    而是以 HTTP 200 返回一段带错误码的 JSON。判据放在认证方那一层会直接漏掉
+///    第三种。
+///
+/// 2. **一个系统可以同时是多个认证方的客户端。** 本科教务的前端广告的是微人大
+///    的 OAuth2 地址，而它自己的回调入口默认走 CAS 的 OAuth2。
+library;
+
+import 'package:dio/dio.dart';
+
+import '../l10n/l10n.dart';
+import 'credentials.dart';
+
+// ---------------------------------------------------------------------------
+// 失效特征
+// ---------------------------------------------------------------------------
+
+/// 未登录时重定向链的终点停在某个登录页面。CAS 与微人大的网页系统属于这一种。
+///
+/// 判据必须作用于**终点**而非中间跳转：持有有效凭据时访问任何子系统，链条同样
+/// 会经过认证方的登录地址，但会立刻带着票据跳回业务系统。以「是否跳向登录页」
+/// 作判据，会把正常的换票过程误判成会话失效。
+bool Function(Uri, Response<dynamic>) terminatesAt(String host, String path) =>
+    (terminal, _) => terminal.host == host && terminal.path == path;
+
+/// 未登录时不重定向，而是以 HTTP 200 返回带错误码的 JSON。
+///
+/// 本科教务属于这一种：服务端只在响应体里给错误码
+/// （`security.httpstatu.401.1006`），HTTP 状态码始终是 200。
+bool Function(Uri, Response<dynamic>) jsonErrorCode(String prefix) =>
+    (_, response) {
+      final data = response.data;
+      return data is Map && '${data['errorCode']}'.startsWith(prefix);
+    };
+
+/// 按 HTTP 状态码判定。
+bool Function(Uri, Response<dynamic>) statusIs(int status) =>
+    (_, response) => response.statusCode == status;
+
+// ---------------------------------------------------------------------------
+// 认证方
+// ---------------------------------------------------------------------------
+
+enum ProviderId { cas, tiup }
+
+class IdentityProvider {
+  IdentityProvider({
+    required this.id,
+    required this.loginEntry,
+    required this.cookieOrigins,
+  });
+
+  final ProviderId id;
+
+  /// WebView 打开的登录入口。用户在此真人登录，本程序不接触密码。
+  final Uri loginEntry;
+
+  /// 登录完成后需要采集 Cookie 的来源，按路径从浅到深排列。
+  ///
+  /// 只需列出认证方自己的凭据所在之处。各子系统的会话 Cookie 不必采集——原生
+  /// 客户端逐跳跟随重定向时，服务端下发的 Set-Cookie 会经拦截器直接落进 Cookie
+  /// 罐。这是关闭 dio 内建重定向、自己逐跳跟随换来的好处。
+  final List<Uri> cookieOrigins;
+}
+
+final casProvider = IdentityProvider(
+  id: ProviderId.cas,
+  loginEntry: Uri.parse('https://my.ruc.edu.cn/'),
+  cookieOrigins: [
+    // 两个路径都要查：Android 的 CookieManager 按路径匹配，而票据授予票据
+    // CASTGC 挂在 /cas 下，只查根路径取不到它。取不到票据就无法给其他子系统
+    // 换票，会退化成每个系统各登录一次。
+    Uri.parse('https://cas.ruc.edu.cn/'),
+    Uri.parse('https://cas.ruc.edu.cn/cas/'),
+    Uri.parse('https://my.ruc.edu.cn/'),
+  ],
+);
+
+final tiupProvider = IdentityProvider(
+  id: ProviderId.tiup,
+  loginEntry: Uri.parse('https://v.ruc.edu.cn/campus'),
+  cookieOrigins: [Uri.parse('https://v.ruc.edu.cn/')],
+);
+
+final providers = [casProvider, tiupProvider];
+
+// ---------------------------------------------------------------------------
+// 子系统
+// ---------------------------------------------------------------------------
+
+enum SystemId { portal, graduate, campus, undergraduate }
+
+class RemoteSystem {
+  RemoteSystem({
+    required this.id,
+    required this.provider,
+    required this.probe,
+    required this.isUnauthenticated,
+    required this.cookiePaths,
+    this.credential = const CookieTransport(),
+    this.bootstrap,
+    this.needsBootstrap,
+    this.seedCookies = const {},
+  });
+
+  final SystemId id;
+  final IdentityProvider provider;
+
+  /// 判断本系统会话是否可用的接口。
+  final Uri probe;
+
+  /// 凭据随请求发出的方式。默认由 Cookie 罐自动携带。
+  final CredentialTransport credential;
+
+  /// 模块初始化地址。
+  ///
+  /// 金智的系统把「本次会话已授权哪些模块」记在服务端，以会话号为键，取不到也
+  /// 带不走。因此登录之后首次访问某个模块，必须先请求一次该模块自己的页面，它的
+  /// 接口才可用。这是**每个会话一次**的开销，不是每次请求都要。
+  final Uri? bootstrap;
+
+  /// 终点响应是否表示「会话有效，但本模块尚未初始化」。
+  ///
+  /// 与 [isUnauthenticated] 必须分开：前者只需重放一次 [bootstrap]，用户无感；
+  /// 后者要求用户重新登录。研究生系统的 403 属于前者——401 才是未认证，403 是
+  /// 已认证但被拒。混作一件事会把一次静默重试变成一次多余的登录提示。
+  final bool Function(Uri terminal, Response<dynamic> response)? needsBootstrap;
+
+  /// 首次访问前需要预置的 Cookie。
+  ///
+  /// 研究生系统按 `EMAP_LANG` 决定返回中文还是英文名称；浏览器里有这个 Cookie，
+  /// 原生侧没有，取到的学院名就是英文。
+  final Map<String, String> seedCookies;
+
+  /// 终点响应是否表示未登录，需要用户重新登录。
+  final bool Function(Uri terminal, Response<dynamic> response) isUnauthenticated;
+
+  /// 查看会话 Cookie 时要检查的路径。
+  ///
+  /// Cookie 可能被限定在某个子路径下，只查根路径会看不见。研究生系统的会话
+  /// Cookie 就可能挂在 /gsapp 下，本科教务的则可能在 /secService 或 /Njw2017 下。
+  final List<Uri> cookiePaths;
+}
+
+final portalSystem = RemoteSystem(
+  id: SystemId.portal,
+  provider: casProvider,
+  probe: Uri.parse(
+      'https://my.ruc.edu.cn/sopplus/_web/portal/api/user/loginInfo.rst'),
+  isUnauthenticated: terminatesAt('cas.ruc.edu.cn', '/cas/login'),
+  cookiePaths: [
+    Uri.parse('https://my.ruc.edu.cn/'),
+    Uri.parse('https://my.ruc.edu.cn/sopplus/'),
+  ],
+);
+
+/// 研究生教育信息系统。
+///
+/// 2026-09-01 真机实测确认：登录后首次调用课表接口返回 403；先请求一次课表模块
+/// 自己的页面，同一接口随即返回数据。**按模块授权**因此成立——服务端以会话号为
+/// 键记录本次会话已初始化哪些模块，这份状态取不到也带不走，只能触发一次。
+///
+/// 引导地址必须是模块自身的页面，不能用系统首页门户：浏览器在调用模块接口前会
+/// 先请求 `funauthapp/api/getAppConfig/wdkbapp-….do`，走首页门户恰好绕过这一步。
+final graduateSystem = RemoteSystem(
+  id: SystemId.graduate,
+  provider: casProvider,
+  probe: Uri.parse(
+      'https://yjs2.ruc.edu.cn/gsapp/sys/wdkbapp/wdkcb/initXsxx.do'),
+  bootstrap: Uri.parse(
+      'https://yjs2.ruc.edu.cn/gsapp/sys/wdkbapp/*default/index.do'),
+  needsBootstrap: statusIs(403),
+  isUnauthenticated: terminatesAt('cas.ruc.edu.cn', '/cas/login'),
+  seedCookies: const {'EMAP_LANG': 'zh'},
+  cookiePaths: [
+    Uri.parse('https://yjs2.ruc.edu.cn/'),
+    Uri.parse('https://yjs2.ruc.edu.cn/gsapp/'),
+    Uri.parse('https://yjs2.ruc.edu.cn/gsapp/sys/wdkbapp/'),
+  ],
+);
+
+final campusSystem = RemoteSystem(
+  id: SystemId.campus,
+  provider: tiupProvider,
+  probe: Uri.parse('https://v.ruc.edu.cn/campus/Index/todo'),
+  // 注意不是 /Login。/Login 只是链条的第一跳，最终落在 /account/login。
+  isUnauthenticated: terminatesAt('v.ruc.edu.cn', '/account/login'),
+  cookiePaths: [
+    Uri.parse('https://v.ruc.edu.cn/'),
+    Uri.parse('https://v.ruc.edu.cn/campus/'),
+  ],
+);
+
+/// 本科教务（强智科技 Njw2017）。
+///
+/// **凭据不是 Cookie。**实测：名为 `token` 的 Cookie 是空的，真正的凭据是一段
+/// JWT，存在浏览器本地存储的 `qzdatasoft` 键下，以 `token` 请求头发送，且必须同
+/// 时带上 `app: PCWEB`——只带凭据头会返回 `security.RequestHolder.app.isNull`，
+/// 只带 Cookie 会返回 `security.httpstatu.401.1006`。
+///
+/// 也因此**不设引导地址**。曾尝试由原生重放它的 OAuth 回调入口来换票，链条走到
+/// CAS 即失败：`oauth20_callbackUrl is missing from the session`——CAS 把回调地址
+/// 存在自己的服务端会话里，原生重放对不上。而且即便走通也没有意义，凭据本来就
+/// 不在 Cookie 里。唯一的路径是从 WebView 的本地存储把 JWT 取出来。
+final undergraduateSystem = RemoteSystem(
+  id: SystemId.undergraduate,
+  provider: tiupProvider,
+  probe: Uri.parse('https://jw.ruc.edu.cn/secService/assert.json'
+      '?resourceCode=resourceCode'
+      '&apiCode=framework.sign.controller.SignController.asserts'),
+  credential: StorageTokenTransport(
+    origin: Uri.parse('https://jw.ruc.edu.cn/'),
+    storageKey: 'qzdatasoft',
+    headerName: 'token',
+    extraHeaders: {'app': 'PCWEB'},
+  ),
+  isUnauthenticated: jsonErrorCode('security.httpstatu.401'),
+  cookiePaths: [
+    Uri.parse('https://jw.ruc.edu.cn/'),
+    Uri.parse('https://jw.ruc.edu.cn/secService/'),
+    Uri.parse('https://jw.ruc.edu.cn/Njw2017/'),
+  ],
+);
+
+final systems = [
+  portalSystem,
+  graduateSystem,
+  campusSystem,
+  undergraduateSystem,
+];
+
+// ---------------------------------------------------------------------------
+// 显示名不放在模型里。模型只持标识，文案一律来自本地化资源。
+// ---------------------------------------------------------------------------
+
+extension ProviderLabel on IdentityProvider {
+  String label(L10n l10n) => switch (id) {
+        ProviderId.cas => l10n.providerCas,
+        ProviderId.tiup => l10n.providerTiup,
+      };
+}
+
+extension SystemLabel on RemoteSystem {
+  String label(L10n l10n) => switch (id) {
+        SystemId.portal => l10n.systemPortal,
+        SystemId.graduate => l10n.systemGraduate,
+        SystemId.campus => l10n.systemCampus,
+        SystemId.undergraduate => l10n.systemUndergraduate,
+      };
+}

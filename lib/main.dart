@@ -1,0 +1,54 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+
+import 'auth/session_manager.dart';
+import 'auth/session_store.dart';
+import 'design/theme.dart';
+import 'l10n/l10n.dart';
+import 'net/http_client.dart';
+import 'systems/downloads.dart';
+import 'systems/portal/portal_repository.dart';
+import 'ui/app_context.dart';
+import 'ui/app_shell.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  final store = await SessionStore.open();
+
+  // 原生请求沿用 WebView 的 User-Agent。部分校内系统与其前置的防护设备会把
+  // 会话与 UA 松散绑定，登录用一个 UA、取数用另一个 UA 会得到无从解释的
+  // 401。这一行消除该类问题。
+  final userAgent = await InAppWebViewController.getDefaultUserAgent();
+
+  final http = RucHttp(jar: store.jar, userAgent: userAgent);
+  final sessions = SessionManager(store: store, http: http);
+  final downloads = Downloads(http);
+
+  runApp(RucGoApp(
+    app: AppContext(
+      store: store,
+      sessions: sessions,
+      portal: PortalRepository(sessions, downloads),
+      downloads: downloads,
+    ),
+  ));
+}
+
+class RucGoApp extends StatelessWidget {
+  const RucGoApp({super.key, required this.app});
+
+  final AppContext app;
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      onGenerateTitle: (context) => L10n.of(context).appTitle,
+      localizationsDelegates: L10n.localizationsDelegates,
+      supportedLocales: L10n.supportedLocales,
+      theme: rucTheme(Brightness.light),
+      darkTheme: rucTheme(Brightness.dark),
+      home: AppShell(app: app),
+    );
+  }
+}

@@ -1,0 +1,247 @@
+import 'dart:typed_data';
+
+import 'package:cookie_jar/cookie_jar.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/auth/credentials.dart';
+import 'package:rucgo/auth/topology.dart';
+import 'package:rucgo/net/http_client.dart';
+
+/// 会话判据与模块初始化的回归测试。
+///
+/// 用例里的状态码、跳转与响应体取自 2026-09-01 对四个系统的实测，不是构造的样例。
+/// 学校一旦改动这些行为，这里会先失败，而不是等到线上取数拿回一堆登录页 HTML。
+void main() {
+  group('终点判据：停在登录页才算失效', () {
+    final atCasLogin = terminatesAt('cas.ruc.edu.cn', '/cas/login');
+    final atTiupLogin = terminatesAt('v.ruc.edu.cn', '/account/login');
+
+    test('门户与研究生系统未登录时都停在 CAS 登录页', () {
+      expect(
+        atCasLogin(
+          Uri.parse('https://cas.ruc.edu.cn/cas/login?service=https%3A%2F%2F'
+              'yjs2.ruc.edu.cn%2Fgsapp%2Fsys%2Fwdkbapp%2Fwdkcb%2FinitXsxx.do'),
+          _plain(200),
+        ),
+        isTrue,
+      );
+    });
+
+    test('终点是业务系统时不算失效', () {
+      expect(
+        atCasLogin(
+          Uri.parse(
+              'https://yjs2.ruc.edu.cn/gsapp/sys/wdkbapp/wdkcb/initXsxx.do'),
+          _plain(200),
+        ),
+        isFalse,
+      );
+    });
+
+    test('两个认证方的登录页互不误判', () {
+      final tiupLogin = Uri.parse('https://v.ruc.edu.cn/account/login?x=1');
+      final casLogin = Uri.parse('https://cas.ruc.edu.cn/cas/login?service=x');
+      expect(atCasLogin(tiupLogin, _plain(200)), isFalse);
+      expect(atTiupLogin(casLogin, _plain(200)), isFalse);
+      expect(atTiupLogin(tiupLogin, _plain(200)), isTrue);
+    });
+
+    test('微人大的终点是 /account/login，不是链条首跳的 /Login', () {
+      expect(
+        atTiupLogin(
+            Uri.parse('https://v.ruc.edu.cn/Login?url=%2Fcampus'), _plain(200)),
+        isFalse,
+      );
+    });
+  });
+
+  group('JSON 错误码判据：本科教务不重定向也不返回 401', () {
+    final unauth = jsonErrorCode('security.httpstatu.401');
+    final assertJson = Uri.parse('https://jw.ruc.edu.cn/secService/assert.json');
+
+    test('未登录时 HTTP 200 但正文带 401 错误码', () {
+      expect(
+        unauth(
+          assertJson,
+          _plain(200, data: const {
+            'errorCode': 'security.httpstatu.401.1006',
+            'data': {'service': 'https://v.ruc.edu.cn/oauth2/authorize'}
+          }),
+        ),
+        isTrue,
+      );
+    });
+
+    test('正常业务响应不算失效', () {
+      expect(
+        unauth(
+            assertJson,
+            _plain(200, data: const {
+              'data': {
+                'userInfo': {'userName': 'x'}
+              }
+            })),
+        isFalse,
+      );
+    });
+
+    test('非 JSON 正文不算失效', () {
+      expect(unauth(assertJson, _plain(200, data: '<html>')), isFalse);
+    });
+  });
+
+  group('凭据传递方式', () {
+    test('本科教务的凭据来自本地存储，不是 Cookie', () {
+      expect(undergraduateSystem.credential, isA<StorageTokenTransport>());
+      final transport =
+          undergraduateSystem.credential as StorageTokenTransport;
+      expect(transport.storageKey, 'qzdatasoft');
+      expect(transport.headerName, 'token');
+      // 只带凭据头会返回 security.RequestHolder.app.isNull，必须同时带 app。
+      expect(transport.extraHeaders, containsPair('app', 'PCWEB'));
+    });
+
+    test('其余系统由 Cookie 罐自动携带', () {
+      for (final system in [portalSystem, graduateSystem, campusSystem]) {
+        expect(system.credential, isA<CookieTransport>(),
+            reason: system.id.name);
+      }
+    });
+  });
+
+  group('跨跳转与模块初始化', () {
+    const probe = 'https://yjs2.ruc.edu.cn/gsapp/sys/wdkbapp/wdkcb/initXsxx.do';
+    const casLogin = 'https://cas.ruc.edu.cn/cas/login?service=x';
+
+    test('途经 CAS 登录页再跳回业务系统，不算失效', () async {
+      // 这正是持有票据时的换票流程。把判据挂在中间跳转上会在第一跳就抛过期，
+      // 使得除刚登录的那个系统之外全部被误判为未登录。
+      final adapter = _ScriptedAdapter({
+        probe: [_redirect(casLogin)],
+        casLogin: [_redirect('$probe?ticket=ST-123')],
+        '$probe?ticket=ST-123': [_json('{"code":"0"}')],
+      });
+
+      final response =
+          await _client(adapter).fetch(Uri.parse(probe), graduateSystem);
+
+      expect(response.statusCode, 200);
+      expect(adapter.requested, hasLength(3));
+    });
+
+    test('停在 CAS 登录页时抛出 SessionExpired，且不尝试模块初始化', () {
+      final adapter = _ScriptedAdapter({
+        probe: [_redirect(casLogin)],
+        casLogin: [_html('<!DOCTYPE html>')],
+      });
+
+      expect(
+        () => _client(adapter).fetch(Uri.parse(probe), graduateSystem),
+        throwsA(isA<SessionExpired>()
+            .having((e) => e.terminal.toString(), 'terminal', casLogin)),
+      );
+    });
+
+    test('403 表示模块未初始化：重放初始化地址后自行重试，用户无感', () async {
+      // 2026-09-01 真机实测的行为：登录后首次调用返回 403，请求一次模块自身的
+      // 页面之后，同一接口返回数据。
+      final bootstrapUrl = graduateSystem.bootstrap!.toString();
+      final adapter = _ScriptedAdapter({
+        probe: [
+          _withStatus('<html>403</html>', 403),
+          _json('{"data":[{"XH":"0000000000"}]}'),
+        ],
+        bootstrapUrl: [_html('<!DOCTYPE html>')],
+      });
+
+      final response =
+          await _client(adapter).fetch(Uri.parse(probe), graduateSystem);
+
+      expect(response.statusCode, 200);
+      expect(adapter.requested, [probe, bootstrapUrl, probe]);
+    });
+
+    test('初始化之后仍返回 403 则抛出，不反复重试', () {
+      final bootstrapUrl = graduateSystem.bootstrap!.toString();
+      final adapter = _ScriptedAdapter({
+        probe: [_withStatus('<html>403</html>', 403)],
+        bootstrapUrl: [_html('<!DOCTYPE html>')],
+      });
+
+      expect(
+        () => _client(adapter).fetch(Uri.parse(probe), graduateSystem),
+        throwsA(isA<StateError>()),
+      );
+    });
+
+    test('本科教务没有初始化地址：凭据不在 Cookie 里，只能重新登录', () async {
+      // 曾尝试由原生重放它的 OAuth 回调入口换票，链条走到 CAS 即失败
+      // （oauth20_callbackUrl is missing from the session）；且即便走通也无意义。
+      expect(undergraduateSystem.bootstrap, isNull);
+
+      final probeUrl = undergraduateSystem.probe.toString();
+      final adapter = _ScriptedAdapter({
+        probeUrl: [_json('{"errorCode":"security.httpstatu.401.1006"}')],
+      });
+
+      await expectLater(
+        _client(adapter).fetch(undergraduateSystem.probe, undergraduateSystem),
+        throwsA(isA<SessionExpired>()),
+      );
+      expect(adapter.requested, [probeUrl]);
+    });
+  });
+}
+
+RucHttp _client(_ScriptedAdapter adapter) =>
+    RucHttp(jar: CookieJar(), userAgent: 'test', adapter: adapter);
+
+Response<dynamic> _plain(int status, {Object? data}) => Response<dynamic>(
+      requestOptions: RequestOptions(path: '/'),
+      statusCode: status,
+      data: data,
+    );
+
+/// 响应必须每次现造：[ResponseBody] 内部是一条只能消费一次的流，同一实例被请求
+/// 两次会抛「已被监听」。而换票链条里同一个地址被请求多次是常态。
+typedef _Reply = ResponseBody Function();
+
+_Reply _redirect(String location) => () => ResponseBody.fromString('', 302,
+        headers: {
+          'location': [location]
+        });
+
+_Reply _json(String body) => () => ResponseBody.fromString(body, 200, headers: {
+      Headers.contentTypeHeader: [Headers.jsonContentType]
+    });
+
+_Reply _html(String body) => () => _withStatus(body, 200)();
+
+_Reply _withStatus(String body, int status) =>
+    () => ResponseBody.fromString(body, status, headers: {
+          Headers.contentTypeHeader: ['text/html']
+        });
+
+/// 按地址回放预设响应。同一地址可以排多条，按请求顺序依次取用——模块初始化的
+/// 流程需要「同一个接口先失败后成功」。排到最后一条后固定重复它。
+class _ScriptedAdapter implements HttpClientAdapter {
+  _ScriptedAdapter(this.script);
+
+  final Map<String, List<_Reply>> script;
+  final requested = <String>[];
+
+  @override
+  Future<ResponseBody> fetch(RequestOptions options,
+      Stream<Uint8List>? requestStream, Future<void>? cancelFuture) async {
+    final url = options.uri.toString();
+    requested.add(url);
+    final queue = script[url];
+    if (queue == null || queue.isEmpty) {
+      throw StateError('测试脚本未准备该地址的响应：$url');
+    }
+    return (queue.length == 1 ? queue.first : queue.removeAt(0))();
+  }
+
+  @override
+  void close({bool force = false}) {}
+}

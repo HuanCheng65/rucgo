@@ -1,0 +1,114 @@
+{
+  "@@locale": "en",
+
+  "appTitle": "RUCGo",
+  "sessionDebugTitle": "RUCGo session debug",
+
+  "sectionProviders": "Identity providers",
+  "sectionSystems": "System probes",
+
+  "providerCas": "CAS single sign-on",
+  "providerTiup": "Wei RUC account",
+
+  "systemPortal": "Portal (my)",
+  "systemGraduate": "Graduate system (yjs2)",
+  "systemCampus": "Wei RUC (v)",
+  "systemUndergraduate": "Undergraduate academics (jw)",
+
+  "actionLogin": "Sign in",
+  "actionProbe": "Probe",
+  "actionBootstrap": "Bootstrap",
+  "actionViewCookies": "View cookies",
+  "actionClearSessions": "Clear all sessions",
+  "actionCopyAll": "Copy full log",
+  "actionClearLog": "Clear log",
+  "logCopied": "Copied {count} log lines (full, untruncated)",
+
+  "loginWaiting": "Waiting for sign-in",
+  "loginHarvested": "Collected {count} cookies, verifying",
+  "loginNotYet": "Not signed in yet — complete sign-in on this page",
+
+  "logLoginDone": "{provider} signed in",
+  "logLoginAborted": "{provider} sign-in not completed",
+  "logProbing": "Probing {url}",
+  "logBootstrapping": "Bootstrapping {url}",
+  "logTerminal": "Terminal {url}",
+  "logProbeResult": "{status}  {size} bytes  {preview}",
+  "logSessionExpired": "{provider} credentials expired: {url}",
+  "logCookies": "{origin}  {count} cookies: {names}",
+  "logSessionsCleared": "Cleared all cookies on both the native and WebView sides",
+
+  "tabToday": "Today",
+  "tabTimetable": "Timetable",
+  "tabServices": "Services",
+
+  "cardNotices": "Announcements",
+
+  "noticePinned": "Pinned",
+  "noticeMeta": "{org}  {time}",
+  "noticesEmpty": "No announcements",
+
+  "momentToday": "Today {t}",
+  "momentYesterday": "Yesterday {t}",
+  "momentThisYear": "{d}",
+  "momentEarlier": "{d}",
+
+  "stateNeedsLogin": "Sign in to {provider} to see this",
+  "stateFailed": "Could not load",
+  "actionRetry": "Retry",
+
+  "timetableNotReady": "Not wired up yet. The endpoint works, but you have not enrolled in any courses, so the course fields cannot be confirmed.",
+  "actionSessionDebug": "Session debug",
+
+  "actionMore": "More",
+  "noticesAllLoaded": "All {total} shown",
+  "noticeDetailMeta": "{org}  {time}  {count} reads",
+
+  "momentShortToday": "{t}",
+  "momentShortYesterday": "Yesterday",
+  "momentShortThisYear": "{d}",
+  "momentShortEarlier": "{d}",
+
+  "noticeSearchHint": "Search announcement titles",
+  "filterAll": "All",
+  "filterOrg": "Department",
+  "filterOrgTitle": "Choose a department",
+  "filterOrgSearchHint": "Search departments",
+
+  "attachmentSection": "{count} attachments",
+  "attachmentCannotOpen": "No app can open \"{name}\"",
+  "attachmentFailed": "Could not open the attachment: {error}",
+
+  "filterTitle": "Filters",
+  "filterReset": "Reset",
+  "filterApply": "Apply",
+  "filterAny": "Any",
+  "filterFrom": "From",
+  "filterTo": "To",
+  "filterUnreadOnly": "Unread only",
+
+  "servicesSearchHint": "Search services",
+  "servicesFrequent": "Frequent",
+  "servicesMatchCount": "{count} matches",
+  "servicesNoMatch": "Nothing found for \"{keyword}\"",
+
+  "capabilityCourses": "Courses & grades",
+  "capabilityCoursesHint": "Timetable, grades, curriculum, evaluation",
+  "capabilityBooking": "Booking",
+  "capabilityBookingHint": "Study rooms, desks, venues, library seats",
+  "capabilityAffairs": "Requests",
+  "capabilityAffairsHint": "Applications, approvals, certificates",
+  "capabilityFinance": "Finance",
+  "capabilityFinanceHint": "Payments, reimbursement, invoices",
+  "capabilityLife": "Campus life",
+  "capabilityLifeHint": "Dorm, campus card, network, dining",
+  "capabilityEmpty": "Nothing here you can use yet — try All services.",
+
+  "servicesAllEntry": "All services",
+  "servicesAllHint": "{count} entries, opened as the portal's own pages",
+
+  "webReload": "Reload",
+  "webCopyLink": "Copy link",
+  "webLinkCopied": "Link copied",
+  "webDownloading": "Downloading"
+}

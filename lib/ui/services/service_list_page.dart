@@ -1,0 +1,104 @@
+import 'package:flutter/material.dart';
+
+import '../../design/tokens.dart';
+import '../../l10n/l10n.dart';
+import '../../systems/portal/service_app.dart';
+import '../app_context.dart';
+import '../web_page.dart';
+
+/// 「全部服务」：门户完整的服务清单。
+///
+/// 这是兜底的一层，不是第一入口。上一层按能力组织、终点逐步换成原生界面；这里
+/// 保留门户原样的三百多项，直接打开它自己的网页——我们还没做到的东西都能从这里
+/// 找到。
+///
+/// **不建分类树。**学校自己的三十八个分类里，本人可办的三百多项中「其他事项」
+/// 一类就占了近半，照搬只会得到一个装不下东西的抽屉。这里按全校点击量排序，
+/// 找具体某一项靠上一层的搜索。
+class ServiceListPage extends StatelessWidget {
+  const ServiceListPage({super.key, required this.app, required this.services});
+
+  final AppContext app;
+
+  /// 已经筛过 `allowed` 并排好序的清单。
+  final List<ServiceApp> services;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    return Scaffold(
+      appBar: AppBar(title: Text(l10n.servicesAllEntry)),
+      body: SafeArea(
+        child: ListView.builder(
+          padding: const EdgeInsets.only(top: Gap.s, bottom: Gap.xxl),
+          itemCount: services.length,
+          itemBuilder: (context, index) =>
+              ServiceRow(app: app, service: services[index]),
+        ),
+      ),
+    );
+  }
+}
+
+/// 清单里的一行。能力页、搜索结果与「全部服务」共用。
+class ServiceRow extends StatelessWidget {
+  const ServiceRow({super.key, required this.app, required this.service});
+
+  final AppContext app;
+  final ServiceApp service;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return InkWell(
+      onTap: () => openInApp(context, app, service.url, service.name),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s),
+        child: Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Image.network(
+                service.icon.toString(),
+                width: 30,
+                height: 30,
+                // 图标取不到不影响用，留一个同尺寸的空位保持左边缘整齐。
+                errorBuilder: (_, _, _) => SizedBox(
+                  width: 30,
+                  height: 30,
+                  child: DecoratedBox(
+                      decoration: BoxDecoration(color: c.surfaceMuted)),
+                ),
+              ),
+            ),
+            const SizedBox(width: Gap.m),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(service.name,
+                      style: context.type.rowTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis),
+                  if (service.categories.isNotEmpty ||
+                      service.mode.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      [
+                        ...service.categories,
+                        if (service.mode.isNotEmpty) service.mode,
+                      ].join('  '),
+                      style: context.type.rowMeta,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

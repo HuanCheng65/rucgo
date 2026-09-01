@@ -1,0 +1,8 @@
+# 模板取中文：这是面向本校学生的应用，中文是原文而非译文，把它作为模板可以
+# 避免出现「先写英文再译回中文」这种绕路。
+arb-dir: lib/l10n
+template-arb-file: app_zh.arb
+output-localization-file: l10n.dart
+output-class: L10n
+output-dir: lib/l10n
+nullable-getter: false

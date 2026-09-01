@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  放行明文 HTTP。
+
+  校内不少系统只有内网地址、只跑 HTTP：实测点开「财务综合门户」会跳到
+  http://10.21.2.36/FINPortal/casRdLogin，安卓自 API 28 起默认拦截明文流量，
+  WebView 直接报 ERR_CLEARTEXT_NOT_PERMITTED，那一项服务就废了。
+
+  为什么不按域名逐个放行：这些内网地址是一批 10.x 的裸 IP，既没有域名也无法
+  枚举，而网络安全配置只接受具体主机名或 IP，写不了网段。本应用又只与校内系统
+  通信，不访问任何第三方，因此整体放开、并在此写明缘由，比列一份注定漏项的白
+  名单更诚实——漏掉的那些不会报错，只会表现为「这个服务点开是空白页」。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

@@ -1,0 +1,303 @@
+{
+  "@@locale": "zh",
+
+  "appTitle": "RUCGo",
+  "@appTitle": {
+    "description": "应用名称，出现在任务切换器等系统界面上"
+  },
+
+  "sessionDebugTitle": "RUCGo 会话调试",
+
+  "sectionProviders": "认证方",
+  "@sectionProviders": {
+    "description": "用户实际登录的对象，一次登录可覆盖多个子系统"
+  },
+
+  "sectionSystems": "子系统探针",
+  "@sectionSystems": {
+    "description": "各子系统持有独立会话，需要分别探测"
+  },
+
+  "providerCas": "CAS 统一认证",
+  "@providerCas": {
+    "description": "覆盖门户、研究生系统、预约平台、办事大厅"
+  },
+
+  "providerTiup": "微人大账号",
+  "@providerTiup": {
+    "description": "与 CAS 无关的独立账号体系"
+  },
+
+  "systemPortal": "门户（my）",
+  "systemGraduate": "研究生系统（yjs2）",
+  "systemCampus": "微人大（v）",
+  "systemUndergraduate": "本科教务（jw）",
+
+  "actionLogin": "登录",
+  "actionProbe": "探测",
+  "actionBootstrap": "引导",
+  "@actionBootstrap": {
+    "description": "单独走一遍会话引导流程，不做探测"
+  },
+  "actionViewCookies": "查看 Cookie",
+  "actionClearSessions": "清除全部登录态",
+  "actionCopyAll": "复制全部日志",
+  "@actionCopyAll": {
+    "description": "复制的是未截断的完整日志，屏幕上显示的是截短版"
+  },
+  "actionClearLog": "清空日志",
+
+  "logCopied": "已复制 {count} 条日志（完整内容，未截断）",
+  "@logCopied": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+
+  "loginWaiting": "等待登录",
+  "loginHarvested": "已采集 {count} 条 Cookie，正在验证",
+  "@loginHarvested": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+
+  "loginNotYet": "尚未登录，请在页面中完成登录",
+
+  "logLoginDone": "{provider} 登录完成",
+  "@logLoginDone": {
+    "placeholders": {
+      "provider": { "type": "String" }
+    }
+  },
+
+  "logLoginAborted": "{provider} 登录未完成",
+  "@logLoginAborted": {
+    "placeholders": {
+      "provider": { "type": "String" }
+    }
+  },
+
+  "logProbing": "探测 {url}",
+  "@logProbing": {
+    "placeholders": {
+      "url": { "type": "String" }
+    }
+  },
+
+  "logBootstrapping": "引导 {url}",
+  "@logBootstrapping": {
+    "placeholders": {
+      "url": { "type": "String" }
+    }
+  },
+
+  "logTerminal": "终点 {url}",
+  "@logTerminal": {
+    "description": "重定向链实际停下的地址。判断问题出在哪一环全靠它",
+    "placeholders": {
+      "url": { "type": "String" }
+    }
+  },
+
+  "logProbeResult": "{status}  {size} 字节  {preview}",
+  "@logProbeResult": {
+    "description": "探针响应。只显示开头一小段：响应体里有姓名、学号、手机号，截短以免随手截图外泄",
+    "placeholders": {
+      "status": { "type": "int" },
+      "size": { "type": "int" },
+      "preview": { "type": "String" }
+    }
+  },
+
+  "logSessionExpired": "{provider} 凭据已失效：{url}",
+  "@logSessionExpired": {
+    "placeholders": {
+      "provider": { "type": "String" },
+      "url": { "type": "String" }
+    }
+  },
+
+  "logCookies": "{origin}  {count} 条：{names}",
+  "@logCookies": {
+    "placeholders": {
+      "origin": { "type": "String" },
+      "count": { "type": "int" },
+      "names": { "type": "String" }
+    }
+  },
+
+  "logSessionsCleared": "已清除原生与 WebView 两侧的全部 Cookie",
+
+  "tabToday": "今天",
+  "@tabToday": {
+    "description": "标签页：有时间属性的事——今天的课、待办、预约、通知"
+  },
+  "tabTimetable": "课表",
+  "tabServices": "服务",
+  "@tabServices": {
+    "description": "标签页：无时间属性的入口——办事、预约、活动、查询"
+  },
+
+  "cardNotices": "通知公告",
+
+  "noticePinned": "置顶",
+  "noticeMeta": "{org}  {time}",
+  "@noticeMeta": {
+    "description": "通知列表里标题下方的附注：发布部门与发布时间",
+    "placeholders": {
+      "org": { "type": "String" },
+      "time": { "type": "String" }
+    }
+  },
+  "noticesEmpty": "暂时没有通知",
+
+  "momentToday": "今天 {t}",
+  "@momentToday": {
+    "placeholders": {
+      "t": { "type": "DateTime", "format": "Hm" }
+    }
+  },
+  "momentYesterday": "昨天 {t}",
+  "@momentYesterday": {
+    "placeholders": {
+      "t": { "type": "DateTime", "format": "Hm" }
+    }
+  },
+  "momentThisYear": "{d}",
+  "@momentThisYear": {
+    "description": "今年内的日期，不带年份",
+    "placeholders": {
+      "d": { "type": "DateTime", "format": "MMMd" }
+    }
+  },
+  "momentEarlier": "{d}",
+  "@momentEarlier": {
+    "description": "往年的日期，带年份",
+    "placeholders": {
+      "d": { "type": "DateTime", "format": "yMMMd" }
+    }
+  },
+
+  "stateNeedsLogin": "登录{provider}后可见",
+  "@stateNeedsLogin": {
+    "placeholders": {
+      "provider": { "type": "String" }
+    }
+  },
+  "stateFailed": "没能取到数据",
+  "@stateFailed": {
+    "description": "紧跟其后会原样显示服务端返回的错误内容，不做美化"
+  },
+  "actionRetry": "重试",
+
+  "timetableNotReady": "还没有接上。接口已经可用，但你尚未选课，课程行的字段无从确认。",
+  "actionSessionDebug": "会话调试",
+
+  "actionMore": "更多",
+  "noticesAllLoaded": "已显示全部 {total} 条",
+  "@noticesAllLoaded": {
+    "placeholders": {
+      "total": { "type": "int" }
+    }
+  },
+  "noticeDetailMeta": "{org}  {time}  阅读 {count}",
+  "@noticeDetailMeta": {
+    "description": "通知正文页标题下方的一行：发布部门、发布时间、阅读量",
+    "placeholders": {
+      "org": { "type": "String" },
+      "time": { "type": "String" },
+      "count": { "type": "int" }
+    }
+  },
+
+  "momentShortToday": "{t}",
+  "@momentShortToday": {
+    "description": "一行放得下的短时间。今天只给时刻",
+    "placeholders": {
+      "t": { "type": "DateTime", "format": "Hm" }
+    }
+  },
+  "momentShortYesterday": "昨天",
+  "momentShortThisYear": "{d}",
+  "@momentShortThisYear": {
+    "placeholders": {
+      "d": { "type": "DateTime", "format": "MMMd" }
+    }
+  },
+  "momentShortEarlier": "{d}",
+  "@momentShortEarlier": {
+    "placeholders": {
+      "d": { "type": "DateTime", "format": "yMd" }
+    }
+  },
+
+  "noticeSearchHint": "搜索通知标题",
+  "filterAll": "全部",
+  "filterOrg": "部门",
+  "filterOrgTitle": "选择发文部门",
+  "filterOrgSearchHint": "搜索部门",
+
+  "attachmentSection": "附件 {count}",
+  "@attachmentSection": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "attachmentCannotOpen": "系统里没有能打开「{name}」的应用",
+  "@attachmentCannotOpen": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "attachmentFailed": "附件打不开：{error}",
+  "@attachmentFailed": {
+    "description": "原样带上错误内容，不收成一句「失败」",
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
+
+  "filterTitle": "筛选",
+  "filterReset": "重置",
+  "filterApply": "确定",
+  "filterAny": "不限",
+  "filterFrom": "起始日期",
+  "filterTo": "截止日期",
+  "filterUnreadOnly": "只看未读",
+
+  "servicesSearchHint": "搜索服务",
+  "servicesFrequent": "常用",
+  "servicesMatchCount": "{count} 项匹配",
+  "@servicesMatchCount": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "servicesNoMatch": "没有找到与「{keyword}」有关的服务",
+  "@servicesNoMatch": {
+    "placeholders": { "keyword": { "type": "String" } }
+  },
+
+  "capabilityCourses": "课程与成绩",
+  "capabilityCoursesHint": "课表、成绩、培养方案、评教",
+  "capabilityBooking": "预约",
+  "capabilityBookingHint": "研讨室、工位、场地、图书馆座位",
+  "capabilityAffairs": "办事",
+  "capabilityAffairsHint": "申请、审批、证明开具",
+  "capabilityFinance": "财务",
+  "capabilityFinanceHint": "缴费、报销、票据",
+  "capabilityLife": "校园生活",
+  "capabilityLifeHint": "宿舍、校园卡、网络、食堂",
+  "capabilityEmpty": "这个入口下暂时没有你能办的条目，可以到「全部服务」里找。",
+
+  "servicesAllEntry": "全部服务",
+  "servicesAllHint": "{count} 项，直接打开门户自己的网页",
+  "@servicesAllHint": {
+    "description": "兜底的一层：我们还没做成原生界面的东西都能从这里找到",
+    "placeholders": { "count": { "type": "int" } }
+  },
+
+  "webReload": "刷新",
+  "webCopyLink": "复制链接",
+  "webLinkCopied": "链接已复制",
+  "webDownloading": "正在下载"
+}
