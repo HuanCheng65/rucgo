@@ -1,0 +1,39 @@
+{
+  "status": true,
+  "code": 200,
+  "message": "操作成功",
+  "data": [
+    {
+      "properties": {},
+      "createdDate": "2025-06-09 13:14:41",
+      "updatedDate": "2025-06-09 13:16:02",
+      "version": 1,
+      "id": 1931943008868405248,
+      "name": "图书馆",
+      "nameEn": "library",
+      "totalFloor": 5,
+      "open": 480,
+      "close": 1320,
+      "num": 1,
+      "remark": "",
+      "school": 0,
+      "roomTypeList": []
+    },
+    {
+      "properties": {},
+      "createdDate": "2025-09-05 10:21:13",
+      "updatedDate": "2025-09-05 10:22:55",
+      "version": 1,
+      "id": 1963789486812237824,
+      "name": "藏书馆",
+      "nameEn": "bibliotheca",
+      "totalFloor": 4,
+      "open": 480,
+      "close": 1320,
+      "num": 2,
+      "remark": "",
+      "school": 0,
+      "roomTypeList": []
+    }
+  ]
+}
