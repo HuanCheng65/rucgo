@@ -107,6 +107,87 @@ void main() {
             reason: system.id.name);
       }
     });
+
+    test('easybook 走微人大的 OAuth2，不是 CAS', () {
+      // 2026-09-01 跟链条时纠正过一次记错的结论：入口 302 去的是
+      // v.ruc.edu.cn/oauth2/authorize，不是 CAS。
+      expect(easybookSystem.provider, same(tiupProvider));
+      expect(easybookSystem.credential, isA<OAuthTicketTransport>());
+    });
+  });
+
+  group('easybook 的地址', () {
+    // 接口前缀 /venue-server 少一段就是 404，而 404 在这套系统里看不出是地址写错
+    // 了——它的失败一律是 HTTP 200 加一个响应体里的 code。用 Uri.resolve 拼地址
+    // 正好会丢掉这一段（基址结尾没有斜杠，resolve 把 venue-server 当文件名替换
+    // 掉），2026-09-01 在模拟器上踩到过。
+    final transport = easybookSystem.credential as OAuthTicketTransport;
+    final urls = {
+      '探针': easybookSystem.probe,
+      '握手入口': transport.entry,
+      '换取令牌': transport.exchange,
+    };
+
+    for (final entry in urls.entries) {
+      test('${entry.key}在 /venue-server 之下', () {
+        expect(entry.value.path, startsWith('/venue-server/'));
+      });
+    }
+
+    test('这些地址都签得出名', () {
+      // 签名器拒绝不在基址之下的地址，拿它当第二道闸：地址写错，这里就抛。
+      final signer = easybookSystem.signer!;
+
+      for (final url in urls.values) {
+        expect(() => signer(url, null), returnsNormally, reason: '$url');
+      }
+    });
+  });
+
+  group('easybook 的失效判据', () {
+    final needsLogin = easybookSystem.isUnauthenticated;
+    final probe = easybookSystem.probe;
+
+    test('408 与 406 都是会话没了', () {
+      for (final code in [408, 406]) {
+        expect(
+          needsLogin(probe, _plain(200, data: {'code': code, 'm': '请登录后访问'})),
+          isTrue,
+          reason: '$code',
+        );
+      }
+    });
+
+    test('401 只有带 toLogin 才算未登录', () {
+      expect(
+        needsLogin(
+            probe,
+            _plain(200, data: const {
+              'code': 401,
+              'data': {'toLogin': 1}
+            })),
+        isTrue,
+      );
+      // 不带 toLogin 的 401 是「已登录但无权」，请用户再登录一次也解决不了。
+      expect(
+        needsLogin(probe, _plain(200, data: const {'code': 401, 'data': null})),
+        isFalse,
+      );
+    });
+
+    test('400 不算失效——那是签名算错了', () {
+      // 把它当成会话失效，用户会被反复请去登录，而真正的毛病在签名那一层，
+      // 一次也照不到。
+      expect(
+        needsLogin(probe,
+            _plain(200, data: const {'code': 400, 'message': '请求参数错误'})),
+        isFalse,
+      );
+    });
+
+    test('成功不算失效', () {
+      expect(needsLogin(probe, _plain(200, data: const {'code': 200})), isFalse);
+    });
   });
 
   group('跨跳转与模块初始化', () {

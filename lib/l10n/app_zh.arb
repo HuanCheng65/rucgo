@@ -35,6 +35,7 @@
   "systemBookingLibrary": "空间预约·图书馆（zwlib）",
   "systemBookingCampus": "空间预约·校园（jyc）",
   "systemServiceHall": "网上办事大厅（service）",
+  "systemEasybook": "场馆预约（easybook）",
 
   "actionLogin": "登录",
   "actionProbe": "探测",

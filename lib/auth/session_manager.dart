@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 
 import '../net/http_client.dart';
 import 'credentials.dart';
+import 'request_signing.dart';
 import 'session_store.dart';
 import 'topology.dart';
 
@@ -30,11 +31,16 @@ class SessionManager {
     List<String>? hops,
   }) async {
     await _seed(system);
-    return _refreshOnce(
-      system,
-      () async => http.fetch(url, system,
-          headers: await _headersFor(system), hops: hops),
-    );
+    return _refreshOnce(system, () async {
+      final credential = await _headersFor(system);
+      final signed = system.signer?.call(url, null);
+      return http.fetch(
+        signed?.url ?? url,
+        system,
+        headers: {...credential, ...?signed?.headers},
+        hops: hops,
+      );
+    });
   }
 
   /// 同 [get]，但参数放在 JSON 体里。
@@ -44,11 +50,30 @@ class SessionManager {
     Object body,
   ) async {
     await _seed(system);
-    return _refreshOnce(
-      system,
-      () async =>
-          http.postJson(url, body, system, headers: await _headersFor(system)),
-    );
+    return _refreshOnce(system, () async {
+      final credential = await _headersFor(system);
+      final signed = _signBody(system, url, body);
+      return http.postJson(
+        signed?.url ?? url,
+        signed?.body ?? body,
+        system,
+        headers: {...credential, ...?signed?.headers},
+      );
+    });
+  }
+
+  /// 给一个 POST 的请求体签名。
+  ///
+  /// 要签名的系统只能发 Map 形式的请求体：摘要是逐个键值拼出来的，别的形状根本
+  /// 无从签起。与其让它悄悄发一个签不上名、注定被拒的请求，不如在这里就说清楚。
+  SignedRequest? _signBody(RemoteSystem system, Uri url, Object body) {
+    final signer = system.signer;
+    if (signer == null) return null;
+    if (body is! Map<String, Object?>) {
+      throw ArgumentError.value(body, 'body',
+          '${system.id.name} 的请求要签名，请求体必须是 Map，实际是 ${body.runtimeType}');
+    }
+    return signer(url, body);
   }
 
   /// 判定会话失效之前，先把 WebView 里当前的登录态搬过来再试一次。
@@ -112,6 +137,10 @@ class SessionManager {
         final token = await _handshake(system, transport);
         return '握手换得令牌，长度 ${token.length}，'
             '首字符编码 ${token.codeUnitAt(0)}';
+      case OAuthTicketTransport():
+        final token = await _oauthHandshake(system, transport);
+        return 'OAuth 握手换得令牌，长度 ${token.length}，'
+            '首字符编码 ${token.codeUnitAt(0)}';
     }
   }
 
@@ -169,7 +198,63 @@ class SessionManager {
         };
         _headers[system.id] = headers;
         return headers;
+      case OAuthTicketTransport():
+        final headers = {
+          transport.headerName: await _oauthHandshake(system, transport),
+        };
+        _headers[system.id] = headers;
+        return headers;
     }
+  }
+
+  /// 跑一遍 OAuth2 授权码握手，换回会话令牌。
+  ///
+  /// 与 [_handshake] 分开写，不是重复：那边换取是 GET、票据在查询串上；这边是
+  /// POST、票据在请求头里，而且换取请求本身也要签名。合成一个要塞进四个开关，
+  /// 读的人还得先想清楚每个开关对应哪套流程。
+  Future<String> _oauthHandshake(
+    RemoteSystem system,
+    OAuthTicketTransport transport,
+  ) async {
+    final (terminal, response) = await http.trace(transport.entry);
+
+    final ticket = terminal.queryParameters[transport.ticketParam];
+    if (ticket == null || ticket.isEmpty) {
+      if (transport.stalledAtLogin(terminal, response)) {
+        throw SessionExpired(system, transport.entry, terminal, response);
+      }
+      // 带上落地页的开头。停在认证方而不跳转有好几种可能——授权确认页、应用未
+      // 注册、回跳地址对不上——光看地址分不出是哪一种，而三者的下一步完全不同。
+      // 只取开头一小段：错误页与确认页的头部是模板，不含个人信息。
+      final landing = '${response.data}';
+      throw StateError('${system.id.name} 的握手停在 $terminal，'
+          '没有带回 ${transport.ticketParam}——回跳流程可能已经变了。'
+          '落地页 HTTP ${response.statusCode}：'
+          '${landing.length > 200 ? '${landing.substring(0, 200)}…' : landing}');
+    }
+
+    // 换取的请求体是空对象，票据全靠请求头。空归空，签名照签——这个接口一样认
+    // 签名，少了只回一句「请求参数错误」，看不出与票据无关。
+    final signed = _signBody(system, transport.exchange, const <String, Object?>{})!;
+    final exchanged = await http.postJson(
+      signed.url,
+      signed.body,
+      system,
+      headers: {...signed.headers, transport.ticketHeader: ticket},
+    );
+
+    final body = exchanged.data;
+    if (body is! Map || '${body['code']}' != '200') {
+      throw StateError('${system.id.name} 用票据换令牌失败：'
+          'HTTP ${exchanged.statusCode}，${body is Map ? body['message'] : body}');
+    }
+
+    final token = ((body['data'] as Map?)?['token'] as Map?)?['access_token'];
+    if (token is! String || token.isEmpty) {
+      throw StateError(
+          '${system.id.name} 换票成功但 data.token.access_token 是 $token');
+    }
+    return token;
   }
 
   /// 跑一遍握手，换回会话令牌。

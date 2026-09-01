@@ -19,6 +19,7 @@ import 'package:dio/dio.dart';
 
 import '../l10n/l10n.dart';
 import 'credentials.dart';
+import 'request_signing.dart';
 
 // ---------------------------------------------------------------------------
 // 失效特征
@@ -53,6 +54,10 @@ bool Function(Uri, Response<dynamic>) statusIs(int status) =>
 /// 类型与接口调用的不同，判据签名也就不同。
 bool casLoginPage(Uri terminal, dynamic _) =>
     terminal.host == 'cas.ruc.edu.cn' && terminal.path == '/cas/login';
+
+/// 重定向链停在了微人大的登录页。用途同 [casLoginPage]。
+bool tiupLoginPage(Uri terminal, dynamic _) =>
+    terminal.host == 'v.ruc.edu.cn' && terminal.path == '/account/login';
 
 // ---------------------------------------------------------------------------
 // 认证方
@@ -113,6 +118,7 @@ enum SystemId {
   bookingLibrary,
   bookingCampus,
   serviceHall,
+  easybook,
 }
 
 class RemoteSystem {
@@ -126,10 +132,19 @@ class RemoteSystem {
     this.bootstrap,
     this.needsBootstrap,
     this.seedCookies = const {},
+    this.signer,
   });
 
   final SystemId id;
   final IdentityProvider provider;
+
+  /// 每个请求都要现算的签名。
+  ///
+  /// 与 [credential] 是两件事：凭据回答「我是谁」，签名回答「这个请求是本应用发
+  /// 的」。easybook 两样都要，且**没登录也得签**——公开接口不带签名同样被拒。
+  ///
+  /// 传 null 表示这个系统不签名，绝大多数如此。
+  final RequestSigner? signer;
 
   /// 判断本系统会话是否可用的接口。
   final Uri probe;
@@ -327,6 +342,76 @@ final serviceHallSystem = RemoteSystem(
   ],
 );
 
+/// easybook（公共资源与服务预约一体化平台，浙江创高智联的产品）。
+///
+/// **认证方是微人大，不是 CAS。**入口 `/venue-server/loginto` 302 去
+/// `v.ruc.edu.cn/oauth2/authorize?client_id=68b65ad290f4d1021d6a77c8.apps`。此前
+/// 记的「CAS OAuth2、client_id=ids_zyyfuyypt」是错的，2026-09-01 跟链条时纠正。
+///
+/// 接口基址是 `/venue-server`，少了这一段是 404。
+///
+/// **每个请求都要签名，未登录时也要**：不带签名统一回 HTTP 200 加
+/// `{"code":400,"message":"请求参数错误"}`。见 [ChingoSigner]。
+final easybookSystem = RemoteSystem(
+  id: SystemId.easybook,
+  provider: tiupProvider,
+  // 用权限树做探针：它要会话，但只回菜单与角色，不带姓名学号手机号。
+  probe: _easybookUrl('/api/right'),
+  credential: OAuthTicketTransport(
+    entry: _easybookUrl('/loginto'),
+    exchange: _easybookUrl('/api/login'),
+    ticketParam: 'oauth_token',
+    ticketHeader: 'oauth-token',
+    headerName: 'cgAuthorization',
+    stalledAtLogin: tiupLoginPage,
+  ),
+  signer: (url, body) =>
+      body == null ? _easybookSigner.get(url) : _easybookSigner.post(url, body),
+  isUnauthenticated: _easybookNeedsLogin,
+  cookiePaths: [
+    Uri.parse('https://easybook.ruc.edu.cn/'),
+    Uri.parse('https://easybook.ruc.edu.cn/venue-server/'),
+  ],
+);
+
+/// 结尾不带斜杠：签名要的 `path` 是把这一段从地址里去掉之后剩下的部分。
+final _easybookBase = Uri.parse('https://easybook.ruc.edu.cn/venue-server');
+
+/// 拼一个 easybook 的接口地址。[path] 以斜杠开头。
+///
+/// **不要写成 `_easybookBase.resolve('api/right')`。**基址结尾没有斜杠，`resolve`
+/// 会把 `venue-server` 当成一个文件名替换掉，得到 `/api/right`——而那个地址是
+/// 404，也就是整个接口前缀被悄悄丢了。2026-09-01 我这么写过一次，模拟器上的握手
+/// 停在 `easybook.ruc.edu.cn/loginto` 才发现。
+Uri _easybookUrl(String path) => Uri.parse('$_easybookBase$path');
+
+/// 两个常量藏在前端包 `chingo.<hash>.js` 里，拆成 base64 片段（`s` 直接拼接解码，
+/// `a` 拼接后整体反转再解码）。它们是应用级常量，人人拿到的都是同一份，与账号无关。
+final _easybookSigner = ChingoSigner(
+  base: _easybookBase,
+  salt: 'c640ca392cd45fb3a55b00a63a86c618',
+  appKey: '8fceb735082b5a529312040b58ea780b',
+);
+
+/// easybook 说「请先登录」。
+///
+/// **HTTP 状态码永远是 200**，只能看响应体里的 `code`。取值照抄前端的分支
+/// （`HTTP_STATUS` 常量与 `Y` 里的判断）：408 会话过期、406 同样跳登录、401 只有
+/// 在 `data.toLogin === 1` 时才算未登录，否则是「已登录但无权」。
+///
+/// **400 不在此列，这是要紧的一条。**400 是「请求参数错误」，也就是签名算错了。
+/// 把它当成会话失效，用户会被反复请去登录，而真正的毛病在签名那一层，一次也照不到。
+bool _easybookNeedsLogin(Uri _, Response<dynamic> response) {
+  final body = response.data;
+  if (body is! Map) return false;
+
+  final code = '${body['code']}';
+  if (code == '408' || code == '406') return true;
+
+  final data = body['data'];
+  return code == '401' && data is Map && data['toLogin'] == 1;
+}
+
 final systems = [
   portalSystem,
   graduateSystem,
@@ -335,6 +420,7 @@ final systems = [
   libraryBookingSystem,
   campusBookingSystem,
   serviceHallSystem,
+  easybookSystem,
 ];
 
 // ---------------------------------------------------------------------------
@@ -357,5 +443,6 @@ extension SystemLabel on RemoteSystem {
         SystemId.bookingLibrary => l10n.systemBookingLibrary,
         SystemId.bookingCampus => l10n.systemBookingCampus,
         SystemId.serviceHall => l10n.systemServiceHall,
+        SystemId.easybook => l10n.systemEasybook,
       };
 }

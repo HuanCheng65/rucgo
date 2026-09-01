@@ -17,6 +17,7 @@
   "systemBookingLibrary": "Space booking · library (zwlib)",
   "systemBookingCampus": "Space booking · campus (jyc)",
   "systemServiceHall": "Service hall (service)",
+  "systemEasybook": "Venue booking (easybook)",
 
   "actionLogin": "Sign in",
   "actionProbe": "Probe",

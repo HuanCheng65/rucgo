@@ -49,6 +49,9 @@ dependencies:
   # 6.2.0-beta.3 修复（issue #2765）。稳定版发布后应改回 ^。
   flutter_inappwebview: 6.2.0-beta.3
 
+  # easybook 的每个请求都要带一段 MD5 摘要，见 auth/request_signing.dart。
+  crypto: ^3.0.6
+
   dio: ^5.11.0
   dio_cookie_manager: ^3.5.0
   cookie_jar: ^4.0.9

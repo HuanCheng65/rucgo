@@ -4,10 +4,11 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 /// 凭据随请求发出的方式。
 ///
-/// 实测下来学校的系统用了三种，差别足够大，必须在类型上区分：Cookie 由 Cookie
+/// 实测下来学校的系统用了四种，差别足够大，必须在类型上区分：Cookie 由 Cookie
 /// 罐自动携带，什么都不用做；本科教务的凭据是一段 JWT，存在 WebView 的本地存储
-/// 里、以自定义请求头发送，Cookie 罐对它完全无效；空间预约的凭据则要自己跑一段
-/// 握手换来，谁都不会主动给。
+/// 里、以自定义请求头发送，Cookie 罐对它完全无效；空间预约的凭据要自己跑一段
+/// CAS 握手换来，谁都不会主动给；easybook 则是一段 OAuth2 授权码流程，换取那一
+/// 步还得自带签名。
 sealed class CredentialTransport {
   const CredentialTransport();
 }
@@ -78,6 +79,49 @@ class HandshakeTokenTransport extends CredentialTransport {
 
   /// 会话令牌放进哪个请求头。**不带 `Bearer` 前缀**，服务端要的就是裸值。
   final String headerName;
+}
+
+/// 凭据由一段 OAuth2 授权码流程换来。easybook 属于这一种。
+///
+/// 与 [HandshakeTokenTransport] 形状相近但换取那一步完全不同，不能合并：那边是
+/// GET、票据挂在查询串上、认证方是 CAS；这边是 **POST、票据放在请求头里**，认证
+/// 方是微人大，而且**换取请求本身也要签名**——少了签名服务端只回一句「请求参数
+/// 错误」，与票据过期长得一样。
+///
+/// 完整链条（2026-09-01 从前端包读出）：
+/// 1. 请求 [entry]，302 去微人大的 `/oauth2/authorize`，认证完带着授权码跳回
+///    [entry]；服务端拿授权码换到用户，再跳到自家登录页，地址栏上挂着一次性票据
+///    （查询参数 [ticketParam]）。
+/// 2. 把票据以 [ticketHeader] 请求头 POST 给 [exchange]，请求体是空对象，换回
+///    `data.token.access_token`。
+/// 3. 之后每个请求以 [headerName] 头携带该令牌。
+class OAuthTicketTransport extends CredentialTransport {
+  const OAuthTicketTransport({
+    required this.entry,
+    required this.exchange,
+    required this.ticketParam,
+    required this.ticketHeader,
+    required this.headerName,
+    required this.stalledAtLogin,
+  });
+
+  /// 握手起点。请求它会被带去认证方，认证完再跳回来。
+  final Uri entry;
+
+  /// 拿票据换会话令牌的接口。
+  final Uri exchange;
+
+  /// 回跳地址里承载一次性票据的查询参数名。
+  final String ticketParam;
+
+  /// 换取时票据放进哪个请求头。
+  final String ticketHeader;
+
+  /// 会话令牌放进哪个请求头。
+  final String headerName;
+
+  /// 链条是不是停在了认证方的登录页，即用户尚未登录。
+  final bool Function(Uri terminal, dynamic response) stalledAtLogin;
 }
 
 /// 从 WebView 的本地存储里读出一个键值，取不到返回 null。
