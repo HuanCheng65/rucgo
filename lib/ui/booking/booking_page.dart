@@ -100,7 +100,13 @@ class _BookingPageState extends State<BookingPage> {
       switch (types) {
         case Ready(value: final list):
           setState(() => _type = list.firstOrNull);
-          if (_type != null) await _loadDatesAndRooms();
+          if (_type != null) {
+            await _loadDatesAndRooms();
+          } else {
+            // 这处场馆一种空间也没有。房间那一块必须落到一个终态上，否则它会一直
+            // 停在加载中——看起来跟卡死一样。
+            setState(() => _rooms = const Ready([]));
+          }
         case Failed(error: final error):
           setState(() => _rooms = Failed(error));
         case NeedsLogin(system: final system):
