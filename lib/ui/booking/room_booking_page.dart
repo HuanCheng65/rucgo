@@ -819,7 +819,12 @@ class _ExtraFieldSheetState extends State<_ExtraFieldSheet> {
                       borderRadius: BorderRadius.circular(Radii.card),
                     ),
                   ),
-                  child: Text(l10n.actionDone, style: context.type.action),
+                  // 必须换掉颜色：action 这个样式自带品牌色，而按钮底色也是品牌
+                  // 色，照搬就是红字压在红底上，看着像个没有文字的色块。
+                  child: Text(
+                    l10n.actionDone,
+                    style: context.type.action.copyWith(color: Colors.white),
+                  ),
                 ),
               ),
             ),
