@@ -108,6 +108,56 @@
   "servicesAllEntry": "All services",
   "servicesAllHint": "{count} entries, opened as the portal's own pages",
 
+  "bookingPickVenue": "Choose a venue",
+  "bookingDateToday": "Today {d}",
+  "@bookingDateToday": {
+    "placeholders": { "d": { "type": "DateTime", "format": "Md" } }
+  },
+  "bookingDateTomorrow": "Tomorrow {d}",
+  "@bookingDateTomorrow": {
+    "placeholders": { "d": { "type": "DateTime", "format": "Md" } }
+  },
+  "bookingDateOther": "{w} {d}",
+  "@bookingDateOther": {
+    "placeholders": {
+      "w": { "type": "DateTime", "format": "E" },
+      "d": { "type": "DateTime", "format": "Md" }
+    }
+  },
+  "bookingRoomMeta": "Up to {capacity} · {address}",
+  "@bookingRoomMeta": {
+    "placeholders": {
+      "capacity": { "type": "int" },
+      "address": { "type": "String" }
+    }
+  },
+  "bookingFreeFrom": "Free from {time}",
+  "@bookingFreeFrom": {
+    "placeholders": { "time": { "type": "String" } }
+  },
+  "bookingFullyBooked": "Nothing left this day",
+  "bookingFreeRanges": "Free {ranges}",
+  "@bookingFreeRanges": {
+    "placeholders": { "ranges": { "type": "String" } }
+  },
+  "bookingRules": "{min}–{max} min · {minUsers}–{maxUsers} people",
+  "@bookingRules": {
+    "placeholders": {
+      "min": { "type": "int" },
+      "max": { "type": "int" },
+      "minUsers": { "type": "int" },
+      "maxUsers": { "type": "int" }
+    }
+  },
+  "bookingLegendFree": "Free",
+  "bookingLegendBusy": "Unavailable",
+  "bookingLegendNote": "Unavailable covers both time already past and time taken by others; the server does not tell them apart.",
+  "bookingOpenInWeb": "Book on the web",
+  "bookingRoomsEmpty": "No rooms of this kind yet",
+  "bookingTypesEmpty": "This venue has no bookable space types yet",
+  "bookingOtherEntries": "Other booking systems",
+  "bookingOtherEntriesHint": "Classroom loan, visitor passes and the like, still on the web",
+
   "webReload": "Reload",
   "webCopyLink": "Copy link",
   "webLinkCopied": "Link copied",

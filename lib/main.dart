@@ -6,6 +6,7 @@ import 'auth/session_store.dart';
 import 'design/theme.dart';
 import 'l10n/l10n.dart';
 import 'net/http_client.dart';
+import 'systems/booking/booking_repository.dart';
 import 'systems/downloads.dart';
 import 'systems/portal/portal_repository.dart';
 import 'ui/app_context.dart';
@@ -30,6 +31,7 @@ Future<void> main() async {
       store: store,
       sessions: sessions,
       portal: PortalRepository(sessions, downloads),
+      booking: BookingRepository(sessions),
       downloads: downloads,
     ),
   ));

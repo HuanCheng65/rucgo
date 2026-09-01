@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/systems/booking/booking.dart';
 import 'package:rucgo/systems/json.dart';
+import 'package:rucgo/ui/booking/room_timeline.dart';
 
 /// 真实响应，2026-09-01 从浏览器里已登录的空间预约系统抓下来的。
 Map<String, dynamic> _fixture(String name) =>
@@ -115,6 +116,52 @@ void main() {
       };
 
       expect(() => Room.fromJson(twoDays), throwsA(isA<FormatException>()));
+    });
+  });
+
+  group('时间轴', () {
+    DayAvailability day() =>
+        parseBookingPage(_fixture('booking_rooms'), Room.fromJson)
+            .first
+            .availability;
+
+    test('把零散的可约格并成连续区间', () {
+      // 抓样本时是 13:39，不可约的是 08:00–14:00 与 19:30–22:00，中间连成一段。
+      // 并不起来的话界面会写成十一段各半小时，读的人反而看不出有整块时间。
+      expect(intervalsText(freeIntervals(day())), '14:00–19:30');
+    });
+
+    test('最早可约取第一段的起点', () {
+      expect(earliestFree(day()), const Duration(hours: 14));
+    });
+
+    test('全被占满时没有区间，也没有最早可约', () {
+      final full = DayAvailability(
+        date: DateTime(2026, 9, 1),
+        opensAt: const Duration(hours: 8),
+        closesAt: const Duration(hours: 10),
+        slice: const Duration(minutes: 30),
+        blocked: [
+          (from: const Duration(hours: 8), to: const Duration(hours: 10))
+        ],
+      );
+
+      expect(freeIntervals(full), isEmpty);
+      expect(earliestFree(full), isNull);
+    });
+
+    test('中间被挖掉一段就分成两段，不会连成一片', () {
+      final split = DayAvailability(
+        date: DateTime(2026, 9, 1),
+        opensAt: const Duration(hours: 8),
+        closesAt: const Duration(hours: 11),
+        slice: const Duration(minutes: 30),
+        blocked: [
+          (from: const Duration(hours: 9), to: const Duration(hours: 10))
+        ],
+      );
+
+      expect(intervalsText(freeIntervals(split)), '08:00–09:00、10:00–11:00');
     });
   });
 

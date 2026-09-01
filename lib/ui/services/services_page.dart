@@ -7,6 +7,7 @@ import '../../l10n/l10n.dart';
 import '../../systems/loadable.dart';
 import '../../systems/portal/service_app.dart';
 import '../app_context.dart';
+import '../booking/booking_page.dart';
 import '../session_page.dart';
 import '../web_page.dart';
 import 'capabilities.dart';
@@ -139,6 +140,18 @@ class _ServicesPageState extends State<ServicesPage> {
     );
   }
 
+  /// 一个能力点进去是原生界面还是一张门户条目清单。
+  ///
+  /// 这就是「按能力划分」那条线的落点：数据打通一个，这里换一个，服务页本身不用
+  /// 动。没打通的仍走 [CapabilityPage]，它列的是手挑的门户条目。
+  Widget _pageFor(Capability capability, List<ServiceApp> all) =>
+      switch (capability.id) {
+        CapabilityId.booking => BookingPage(
+            app: widget.app, capability: capability, services: all),
+        _ => CapabilityPage(
+            app: widget.app, capability: capability, services: all),
+      };
+
   Widget _hub(
       BuildContext context, List<ServiceApp> all, List<ServiceApp> mine) {
     final l10n = L10n.of(context);
@@ -155,8 +168,7 @@ class _ServicesPageState extends State<ServicesPage> {
             hint: capability.hint(l10n),
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) => CapabilityPage(
-                    app: widget.app, capability: capability, services: all),
+                builder: (_) => _pageFor(capability, all),
               ),
             ),
           ),

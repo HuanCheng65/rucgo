@@ -1,5 +1,6 @@
 import '../auth/session_manager.dart';
 import '../auth/session_store.dart';
+import '../systems/booking/booking_repository.dart';
 import '../systems/downloads.dart';
 import '../systems/portal/portal_repository.dart';
 
@@ -12,11 +13,13 @@ class AppContext {
     required this.store,
     required this.sessions,
     required this.portal,
+    required this.booking,
     required this.downloads,
   });
 
   final SessionStore store;
   final SessionManager sessions;
   final PortalRepository portal;
+  final BookingRepository booking;
   final Downloads downloads;
 }
