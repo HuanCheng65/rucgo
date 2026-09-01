@@ -1,0 +1,33 @@
+{
+  "e": 0,
+  "m": "操作成功",
+  "d": {
+    "223": [
+      {
+        "time_id": 1776, "sub_id": 0, "abscissa": "2026-09-01", "yaxis": "9:00-10:00",
+        "row": { "status": 0, "total": 1, "margin": 1, "info": [], "price": 0, "is_sub": 0, "data": [] },
+        "is_sub": 0, "lock_model": 2, "local_time": "18:58:28", "date": "2026-09-01"
+      },
+      {
+        "time_id": 1777, "sub_id": 0, "abscissa": "2026-09-01", "yaxis": "10:00-11:00",
+        "row": { "status": 0, "total": 1, "margin": 1, "info": [], "price": 0, "is_sub": 0, "data": [] },
+        "is_sub": 0, "lock_model": 2, "local_time": "18:58:28", "date": "2026-09-01"
+      },
+      {
+        "time_id": 1777, "sub_id": 0, "abscissa": "2026-09-02", "yaxis": "10:00-11:00",
+        "row": { "status": 1, "total": 1, "margin": 1, "info": [], "price": 0, "is_sub": 0, "data": [] },
+        "is_sub": 0, "lock_model": 2, "local_time": "18:58:28", "date": "2026-09-02"
+      },
+      {
+        "time_id": 1776, "sub_id": 0, "abscissa": "2026-09-02", "yaxis": "9:00-10:00",
+        "row": { "status": 1, "total": 1, "margin": 1, "info": [], "price": 0, "is_sub": 0, "data": [] },
+        "is_sub": 0, "lock_model": 2, "local_time": "18:58:28", "date": "2026-09-02"
+      },
+      {
+        "time_id": 1776, "sub_id": 0, "abscissa": "2026-09-03", "yaxis": "9:00-10:00",
+        "row": { "status": 5, "time": "2026-09-02", "total": 1, "margin": 1, "info": [], "price": 0, "is_sub": 0, "data": [] },
+        "is_sub": 0, "lock_model": 2, "local_time": "18:58:28", "date": "2026-09-03"
+      }
+    ]
+  }
+}
