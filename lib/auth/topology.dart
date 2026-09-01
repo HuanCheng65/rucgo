@@ -46,6 +46,7 @@ bool Function(Uri, Response<dynamic>) jsonErrorCode(String prefix) =>
 bool Function(Uri, Response<dynamic>) statusIs(int status) =>
     (_, response) => response.statusCode == status;
 
+
 /// 重定向链停在了 CAS 的登录页。
 ///
 /// 与 [terminatesAt] 同义，单独具名是因为它用在换令牌的握手上——那里拿到的响应
@@ -111,6 +112,7 @@ enum SystemId {
   undergraduate,
   bookingLibrary,
   bookingCampus,
+  serviceHall,
 }
 
 class RemoteSystem {
@@ -301,6 +303,30 @@ final campusBookingSystem = _spaceBookingSystem(
   servicePath: '/space',
 );
 
+/// 网上办事大厅。办事流程与另一套空间预约（面试间、学生社区成长空间）都在这里。
+///
+/// 凭据是 Cookie，会话由接口自己的重定向链建立：请求任一接口时若没有 `PHPSESSID`，
+/// 它 302 去 `/site/login/cas-login`，再去 CAS，带着票据回来的那一跳下发
+/// `PHPSESSID`——它的值就是 CAS 的服务票据（`ST-…-casruceducn`）。逐跳跟随即可，
+/// 与门户是同一套路，不需要引导地址。
+///
+/// **未登录时它有两副面孔，取决于请求头。**带 `X-Requested-With: XMLHttpRequest`
+/// 时不跳转，回 HTTP 200 加 `{"e":"10042","m":"该操作需要登录，请登录后重试"}`；
+/// 不带就是上面那条重定向链。本客户端不发那个头，走的是链条这一条，所以失效判据
+/// 是「停在 CAS 登录页」。日后若为某个接口加上那个头，判据要跟着改，否则会把一句
+/// 「请先登录」当成正常返回解析。
+final serviceHallSystem = RemoteSystem(
+  id: SystemId.serviceHall,
+  provider: casProvider,
+  // 用最轻的一个：它只回几个计数，不带任何个人信息。
+  probe: Uri.parse('https://service.ruc.edu.cn/site/my-task/count'),
+  isUnauthenticated: terminatesAt('cas.ruc.edu.cn', '/cas/login'),
+  cookiePaths: [
+    Uri.parse('https://service.ruc.edu.cn/'),
+    Uri.parse('https://service.ruc.edu.cn/site/'),
+  ],
+);
+
 final systems = [
   portalSystem,
   graduateSystem,
@@ -308,6 +334,7 @@ final systems = [
   undergraduateSystem,
   libraryBookingSystem,
   campusBookingSystem,
+  serviceHallSystem,
 ];
 
 // ---------------------------------------------------------------------------
@@ -329,5 +356,6 @@ extension SystemLabel on RemoteSystem {
         SystemId.undergraduate => l10n.systemUndergraduate,
         SystemId.bookingLibrary => l10n.systemBookingLibrary,
         SystemId.bookingCampus => l10n.systemBookingCampus,
+        SystemId.serviceHall => l10n.systemServiceHall,
       };
 }
