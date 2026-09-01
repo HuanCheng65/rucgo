@@ -355,7 +355,10 @@ final serviceHallSystem = RemoteSystem(
 final easybookSystem = RemoteSystem(
   id: SystemId.easybook,
   provider: tiupProvider,
-  // 用权限树做探针：它要会话，但只回菜单与角色，不带姓名学号手机号。
+  // 学生角色对权限树无权，它回 `{"code":401,"message":"Unauthorized"}`；而没有
+  // 会话时同一个地址回的是 408。**正是这个差别让它成为一个好探针**：两种回答把
+  // 「没登录」与「登录了但不让看」分得干干净净，响应只有 42 字节，且不含任何个人
+  // 信息。拿一个能读到数据的接口当探针反而要担心响应里带姓名学号。
   probe: _easybookUrl('/api/right'),
   credential: OAuthTicketTransport(
     entry: _easybookUrl('/loginto'),
