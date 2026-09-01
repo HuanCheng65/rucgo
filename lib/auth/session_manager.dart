@@ -30,14 +30,11 @@ class SessionManager {
     List<String>? hops,
   }) async {
     await _seed(system);
-    try {
-      return await http.fetch(url, system,
-          headers: await _headersFor(system), hops: hops);
-    } on SessionExpired {
-      // 缓存的凭据头可能已经过期，丢掉它，让下次重新从 WebView 取。
-      _headers.remove(system.id);
-      rethrow;
-    }
+    return _refreshOnce(
+      system,
+      () async => http.fetch(url, system,
+          headers: await _headersFor(system), hops: hops),
+    );
   }
 
   /// 同 [get]，但参数放在 JSON 体里。
@@ -47,10 +44,37 @@ class SessionManager {
     Object body,
   ) async {
     await _seed(system);
+    return _refreshOnce(
+      system,
+      () async =>
+          http.postJson(url, body, system, headers: await _headersFor(system)),
+    );
+  }
+
+  /// 判定会话失效之前，先把 WebView 里当前的登录态搬过来再试一次。
+  ///
+  /// **多数「需要重新登录」并不需要用户输密码。**2026-09-01 实测：原生这边说失效，
+  /// 用户点了登录，CAS 连密码都没问就放行了——票据授予 Cookie 一直有效，缺的只是
+  /// 一份没过期的会话 Cookie。那一下「登录」实际做的事就是重新采集一遍。既然如此，
+  /// 就不该为这件事弹出 WebView 惊动用户。
+  ///
+  /// 只重试一次，且第二次失败照原样抛出：那才是真的没登录过，得让用户去登录。
+  Future<T> _refreshOnce<T>(
+    RemoteSystem system,
+    Future<T> Function() send,
+  ) async {
     try {
-      return await http.postJson(url, body, system,
-          headers: await _headersFor(system));
+      return await send();
     } on SessionExpired {
+      // 缓存的凭据头是从旧登录态换来的，一并丢掉，重试时重新握手。
+      _headers.remove(system.id);
+      await store.harvest(system.provider.cookieOrigins);
+    }
+
+    try {
+      return await send();
+    } on SessionExpired {
+      // 重试用的凭据同样作废，不能留在缓存里等下一次请求拿去用。
       _headers.remove(system.id);
       rethrow;
     }

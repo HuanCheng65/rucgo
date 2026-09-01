@@ -12,7 +12,7 @@ import 'package:path_provider/path_provider.dart';
 class SessionStore {
   SessionStore._(this.jar);
 
-  final PersistCookieJar jar;
+  final CookieJar jar;
 
   static Future<SessionStore> open() async {
     final dir = await getApplicationSupportDirectory();
@@ -22,7 +22,7 @@ class SessionStore {
       persistSession: true,
       storage: FileStorage('${dir.path}/cookies/'),
     );
-    return SessionStore._(jar);
+    return SessionStore._(LatestValueJar(jar));
   }
 
   /// 依次从各来源把 WebView 里的 Cookie 复制进原生 Cookie 罐，返回复制的条数。
@@ -48,7 +48,12 @@ class SessionStore {
           .getCookies(url: webview.WebUri(origin.toString()));
       final fresh = [
         for (final c in cookies)
-          if (seen.add(c.name)) io.Cookie(c.name, c.value.toString()),
+          if (seen.add(c.name))
+            // 路径写死在根上。WebView 给的是不含 Path 的裸键值对，若不指定，
+            // Cookie 罐会拿**查询时用的那个地址**的路径去填——那是我们自己的
+            // 查法，不是这条 Cookie 的属性。CAS 的 SESSION 就是这样被存成
+            // `/cas/`，而服务端后来自己下发的同一条存在 `/cas`，两条并存。
+            io.Cookie(c.name, c.value.toString())..path = '/',
       ];
       if (fresh.isEmpty) continue;
 
@@ -66,4 +71,95 @@ class SessionStore {
     await jar.deleteAll();
     await webview.CookieManager.instance().deleteAllCookies();
   }
+}
+
+/// 同一个请求里不会带两个同名 Cookie：新写入的一份会把可能与它一同发出的旧份挤掉。
+///
+/// **这不是洁癖，是修一个会让登录态无声失效的错。**2026-09-01 在模拟器上看到
+/// `cas.ruc.edu.cn` 底下存着两条 `SESSION`：一条在 `/cas/`（登录时从 WebView 采集
+/// 来的），一条在 `/cas`（后来服务端自己下发的）。两条的路径都匹配 `/cas/login`，
+/// 于是请求头里带着两个 `SESSION`；cookie_jar 按路径由长到短排，`/cas/` 排在前面，
+/// 服务端读到的正是那条陈的。CAS 于是把人打回登录页——界面上显示「需要重新登录」，
+/// 可用户一点登录，CAS 连密码都不问就放行了，因为票据授予 Cookie 一直是好的，缺的
+/// 只是一份没过期的会话。
+///
+/// **按名字一刀切是不行的。**同一台主机上同名 Cookie 可以有各自的作用域：
+/// `my.ruc.edu.cn` 的 `/sopplus/` 与 `/cas/` 各有一个 `SESSION`，它们不会出现在同
+/// 一个请求里，本来就该各存各的。所以只清理那些**路径与新来者相互匹配**的，也就是
+/// 真的会被一起发出去的。
+///
+/// 只管主机自己的那批（`hostCookies`）。带 `Domain` 属性的共享 Cookie 存在另一处，
+/// 目前没见过重复，不去动没见过的东西。
+class LatestValueJar implements CookieJar {
+  LatestValueJar(this._inner);
+
+  final PersistCookieJar _inner;
+
+  @override
+  bool get ignoreExpires => _inner.ignoreExpires;
+
+  @override
+  Future<List<io.Cookie>> loadForRequest(Uri uri) => _inner.loadForRequest(uri);
+
+  @override
+  Future<void> saveFromResponse(Uri uri, List<io.Cookie> cookies) async {
+    if (cookies.isEmpty) return;
+
+    // 先读一次，把该主机存在磁盘上的那批载进内存。PersistCookieJar 是懒加载的，
+    // 少了这一步，下面清理的是一张还没填的表，旧值会在写入之后原样回来。
+    await _inner.loadForRequest(uri);
+
+    // **必须先转回 dynamic 再遍历。**从磁盘载入时，这张表是一个
+    // `Map<String, Map<String, dynamic>>` 上的 `cast` 视图，静态类型写着
+    // `SerializableCookie`，实际不是；直接遍历它的 value 会在转换处抛
+    // `_Map<String, dynamic> is not a subtype of Map<String, SerializableCookie>`。
+    // cookie_jar 自己读写这张表时也是先这么转一道。
+    final stored =
+        _inner.hostCookies[uri.host]?.cast<String, Map<String, dynamic>>();
+    if (stored != null) {
+      for (final cookie in cookies) {
+        final incoming = cookie.path ?? _dirOf(uri.path);
+        stored.forEach((path, byName) {
+          if (_overlaps(path, incoming)) byName.remove(cookie.name);
+        });
+      }
+    }
+
+    // 清理只改了内存，落盘由这一步一并完成——它会把整张表重写。
+    await _inner.saveFromResponse(uri, cookies);
+  }
+
+  /// 两个 Cookie 路径会不会同时命中某一个请求。
+  ///
+  /// 判据要双向：新来的可能比存量宽（采集时一律写在根上，要盖掉 `/cas` 那条），
+  /// 也可能比存量窄（服务端下发 `/cas`，要盖掉采集来的 `/cas/`）。
+  static bool _overlaps(String a, String b) =>
+      _covers(a, b) || _covers(b, a);
+
+  /// [cookiePath] 这条 Cookie 会不会随着发往 [urlPath] 的请求一起发出。
+  ///
+  /// 与 RFC 6265 的路径匹配一致：根路径匹配一切；完全相同匹配；否则要求前缀相同，
+  /// 且断点落在分隔符上——`/docs` 不匹配 `/docsets`。
+  static bool _covers(String urlPath, String cookiePath) {
+    if (cookiePath.isEmpty || cookiePath == '/' || urlPath == cookiePath) {
+      return true;
+    }
+    if (!urlPath.startsWith(cookiePath)) return false;
+    return cookiePath.endsWith('/') || urlPath[cookiePath.length] == '/';
+  }
+
+  /// 地址所在的「目录」，即最后一个分隔符之前的部分。
+  ///
+  /// Cookie 没写 `Path` 时，规范就按这个来定它的作用域，cookie_jar 也是这么存的。
+  static String _dirOf(String path) {
+    final cut = path.lastIndexOf('/');
+    return cut <= 0 ? '/' : path.substring(0, cut + 1);
+  }
+
+  @override
+  Future<void> delete(Uri uri, [bool withDomainSharedCookie = false]) =>
+      _inner.delete(uri, withDomainSharedCookie);
+
+  @override
+  Future<void> deleteAll() => _inner.deleteAll();
 }
