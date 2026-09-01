@@ -115,6 +115,13 @@ class _SessionPageState extends State<SessionPage> {
         _write(l10n.logProbeResult(status, body.length, _preview(body, status)),
             full: l10n.logProbeResult(status, body.length, body));
       }
+    } catch (error) {
+      // 调试页是唯一该兜住所有异常的地方：它存在的意义就是把失败摆出来。此前
+      // 这里只捕获 SessionExpired，换令牌抛出的错误落进了没人处理的 Future，
+      // 屏幕上只留下一行「探测中」，看起来像卡死——真正的原因只在 logcat 里。
+      if (!mounted) return;
+      _writeHops(hops);
+      _write('$error');
     }
   }
 

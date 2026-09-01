@@ -32,6 +32,7 @@
   "systemGraduate": "研究生系统（yjs2）",
   "systemCampus": "微人大（v）",
   "systemUndergraduate": "本科教务（jw）",
+  "systemBooking": "空间预约（zwlib）",
 
   "actionLogin": "登录",
   "actionProbe": "探测",

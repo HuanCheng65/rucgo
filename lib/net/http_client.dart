@@ -132,7 +132,11 @@ class RucHttp {
     throw StateError('下载 $url 失败：HTTP $status，Content-Type $type');
   }
 
-  /// 单独走一遍某个地址的重定向链，返回终点地址与响应。调试用。
+  /// 走一遍某个地址的重定向链，返回终点地址与响应。
+  ///
+  /// 与 [fetch] 的区别是不套用任何系统的判据，只把链条走完、把终点交出来。调试
+  /// 页用它逐跳看流程；换令牌的握手也用它——那里要的正是链条终点的地址本身，
+  /// 一次性票据就挂在上面。
   Future<(Uri, Response<dynamic>)> trace(
     Uri url, {
     Map<String, String> headers = const {},

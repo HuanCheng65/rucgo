@@ -59,13 +59,20 @@ class SessionManager {
   /// 从 WebView 取值时连 JSON 的引号一起带回来了，发出去的凭据就是错的。
   Future<String> describeCredential(RemoteSystem system) async {
     final transport = system.credential;
-    if (transport is! StorageTokenTransport) return 'Cookie';
-
-    final raw = await readWebStorage(transport.origin, transport.storageKey);
-    if (raw == null) return '未取到 ${transport.storageKey}';
-    return '${transport.storageKey} 长度 ${raw.length}，'
-        '首字符编码 ${raw.codeUnitAt(0)}，'
-        '形如 JWT ${raw.startsWith('eyJ')}';
+    switch (transport) {
+      case CookieTransport():
+        return 'Cookie';
+      case StorageTokenTransport():
+        final raw = await readWebStorage(transport.origin, transport.storageKey);
+        if (raw == null) return '未取到 ${transport.storageKey}';
+        return '${transport.storageKey} 长度 ${raw.length}，'
+            '首字符编码 ${raw.codeUnitAt(0)}，'
+            '形如 JWT ${raw.startsWith('eyJ')}';
+      case HandshakeTokenTransport():
+        final token = await _handshake(system, transport);
+        return '握手换得令牌，长度 ${token.length}，'
+            '首字符编码 ${token.codeUnitAt(0)}';
+    }
   }
 
   /// 丢弃全部登录态与缓存的凭据。
@@ -116,6 +123,57 @@ class SessionManager {
         };
         _headers[system.id] = headers;
         return headers;
+      case HandshakeTokenTransport():
+        final headers = {
+          transport.headerName: await _handshake(system, transport),
+        };
+        _headers[system.id] = headers;
+        return headers;
     }
+  }
+
+  /// 跑一遍握手，换回会话令牌。
+  ///
+  /// 两步之间的那个一次性票据只在回跳地址的查询串里出现，页面加载完就没了，因此
+  /// 必须逐跳跟随、在链条终点取。取不到票据分两种情况，处理方式完全不同，不能合
+  /// 并：链条停在认证方的登录页说明用户没登录，要唤起登录；停在别处则是这套流程
+  /// 本身变了，直接抛出——那种情况下静默重试只会把原因藏起来。
+  Future<String> _handshake(
+    RemoteSystem system,
+    HandshakeTokenTransport transport,
+  ) async {
+    final (terminal, response) = await http.trace(transport.entry);
+
+    final ticket = terminal.queryParameters[transport.ticketParam];
+    if (ticket == null || ticket.isEmpty) {
+      if (transport.stalledAtLogin(terminal, response)) {
+        throw SessionExpired(system, transport.entry, terminal, response);
+      }
+      throw StateError('${system.id.name} 的握手停在 $terminal，'
+          '没有带回 ${transport.ticketParam}——回跳流程可能已经变了');
+    }
+
+    // 换令牌是 GET，票据挂在查询串上。
+    //
+    // 实测过：同一个地址发 POST——不论 JSON 体、表单体还是把票据放在查询串
+    // ——服务端一律返回一张 FreeMarker 的错误页（模板本身还缺失），dio 那头看到
+    // 的是「接收数据时连接被关闭」，跟鉴权毫无关系。前端包里那个 `fetchPost`
+    // 封装容易让人以为这一步是 POST，它不是。
+    final (_, exchanged) = await http.trace(
+      transport.exchange.replace(queryParameters: {
+        transport.ticketParam: ticket,
+      }),
+    );
+    final body = exchanged.data;
+    if (body is! Map || body['status'] != true) {
+      throw StateError('${system.id.name} 用票据换令牌失败：'
+          'HTTP ${exchanged.statusCode}，${body is Map ? body['message'] : body}');
+    }
+
+    final token = (body['data'] as Map?)?['token'];
+    if (token is! String || token.isEmpty) {
+      throw StateError('${system.id.name} 换票成功但 data.token 是 $token');
+    }
+    return token;
   }
 }

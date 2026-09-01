@@ -46,6 +46,13 @@ bool Function(Uri, Response<dynamic>) jsonErrorCode(String prefix) =>
 bool Function(Uri, Response<dynamic>) statusIs(int status) =>
     (_, response) => response.statusCode == status;
 
+/// 重定向链停在了 CAS 的登录页。
+///
+/// 与 [terminatesAt] 同义，单独具名是因为它用在换令牌的握手上——那里拿到的响应
+/// 类型与接口调用的不同，判据签名也就不同。
+bool casLoginPage(Uri terminal, dynamic _) =>
+    terminal.host == 'cas.ruc.edu.cn' && terminal.path == '/cas/login';
+
 // ---------------------------------------------------------------------------
 // 认证方
 // ---------------------------------------------------------------------------
@@ -97,7 +104,7 @@ final providers = [casProvider, tiupProvider];
 // 子系统
 // ---------------------------------------------------------------------------
 
-enum SystemId { portal, graduate, campus, undergraduate }
+enum SystemId { portal, graduate, campus, undergraduate, booking }
 
 class RemoteSystem {
   RemoteSystem({
@@ -231,11 +238,44 @@ final undergraduateSystem = RemoteSystem(
   ],
 );
 
+/// 空间预约系统（`jsq-v`）。
+///
+/// 同一套产品在校内跑了三份，各占一个域名：图书馆座位（zwlib）、静音舱（jyc）、
+/// 研学空间（yxkj）。域名不同、数据不通，但接口完全一致，所以这里只把域名参数
+/// 化，不为每一份各写一个系统。先接图书馆座位——三者里学生用得最多的一份。
+///
+/// **各站的握手地址不要写死。**公开接口 `getFrontVueConfig` 会给出本站的
+/// `casLoginUrl` 与 `mobileCasServiceUrl`，而三个站的取值各不相同（zwlib 是
+/// `/rem` 配 `/spa-v`，jyc 是 `/rem` 配 `/space`）。这里落下的是 zwlib 实测的值。
+///
+/// 它的失效判据是干净的 HTTP 401：`{"code":401,"message":"认证失败,token为空"}`。
+/// 在校内这批系统里少见——不必像门户那样提防「装作正常的空结果」。
+final bookingSystem = RemoteSystem(
+  id: SystemId.booking,
+  provider: casProvider,
+  probe: Uri.parse('https://zwlib.ruc.edu.cn/spa/static/api/book/getVenueList'),
+  credential: HandshakeTokenTransport(
+    entry: Uri.parse('https://zwlib.ruc.edu.cn/rem/static/sso/login'
+        '?redirectUrl=https://zwlib.ruc.edu.cn/spa-v'),
+    exchange: Uri.parse(
+        'https://zwlib.ruc.edu.cn/spa/static/public/api/remoteCasLogin'),
+    ticketParam: 'token',
+    headerName: 'Authorization',
+    stalledAtLogin: casLoginPage,
+  ),
+  isUnauthenticated: statusIs(401),
+  cookiePaths: [
+    Uri.parse('https://zwlib.ruc.edu.cn/'),
+    Uri.parse('https://zwlib.ruc.edu.cn/spa/'),
+  ],
+);
+
 final systems = [
   portalSystem,
   graduateSystem,
   campusSystem,
   undergraduateSystem,
+  bookingSystem,
 ];
 
 // ---------------------------------------------------------------------------
@@ -255,5 +295,6 @@ extension SystemLabel on RemoteSystem {
         SystemId.graduate => l10n.systemGraduate,
         SystemId.campus => l10n.systemCampus,
         SystemId.undergraduate => l10n.systemUndergraduate,
+        SystemId.booking => l10n.systemBooking,
       };
 }

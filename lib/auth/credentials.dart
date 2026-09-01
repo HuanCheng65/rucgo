@@ -4,9 +4,10 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 /// 凭据随请求发出的方式。
 ///
-/// 实测下来学校的系统用了两种，差别足够大，必须在类型上区分：Cookie 由 Cookie
-/// 罐自动携带，什么都不用做；而本科教务的凭据是一段 JWT，存在 WebView 的本地
-/// 存储里、以自定义请求头发送，Cookie 罐对它完全无效。
+/// 实测下来学校的系统用了三种，差别足够大，必须在类型上区分：Cookie 由 Cookie
+/// 罐自动携带，什么都不用做；本科教务的凭据是一段 JWT，存在 WebView 的本地存储
+/// 里、以自定义请求头发送，Cookie 罐对它完全无效；空间预约的凭据则要自己跑一段
+/// 握手换来，谁都不会主动给。
 sealed class CredentialTransport {
   const CredentialTransport();
 }
@@ -39,6 +40,44 @@ class StorageTokenTransport extends CredentialTransport {
   /// 本科教务实测：只带凭据头返回 `security.RequestHolder.app.isNull`，
   /// 必须同时带上 `app: PCWEB` 才成功。
   final Map<String, String> extraHeaders;
+}
+
+/// 凭据要自己跑一段握手换来。空间预约（`jsq-v`）属于这一种。
+///
+/// 它的登录是两步，不能当成一步：先请求 [entry]，那是一条普通的 CAS 链，走完
+/// 会回跳到站点自己的页面，地址栏里带着一次性票据（查询参数 [ticketParam]）；
+/// 再把票据 POST 给 [exchange]，才换到真正的会话令牌，之后每个请求以
+/// [headerName] 头携带。
+///
+/// 票据只在回跳地址里出现一次，页面加载完就没了，所以必须逐跳跟随重定向、在链条
+/// 终点把它取下来——这正是本客户端不用 dio 内建重定向的另一个理由。
+class HandshakeTokenTransport extends CredentialTransport {
+  const HandshakeTokenTransport({
+    required this.entry,
+    required this.exchange,
+    required this.ticketParam,
+    required this.headerName,
+    required this.stalledAtLogin,
+  });
+
+  /// 握手的起点。请求它会被重定向到认证方，认证完再跳回来。
+  final Uri entry;
+
+  /// 握手的链条是不是停在了认证方的登录页，即用户尚未登录。
+  ///
+  /// **不能复用系统自己的失效判据。**那一条描述的是接口未鉴权时的样子（这里是
+  /// 干净的 HTTP 401），而握手失败时根本没走到接口，链条停在认证方的登录页、状
+  /// 态码是 200。两者是同一件事的两种外观，判据却完全不同。
+  final bool Function(Uri terminal, dynamic response) stalledAtLogin;
+
+  /// 拿票据换会话令牌的接口。
+  final Uri exchange;
+
+  /// 回跳地址里承载一次性票据的查询参数名。
+  final String ticketParam;
+
+  /// 会话令牌放进哪个请求头。**不带 `Bearer` 前缀**，服务端要的就是裸值。
+  final String headerName;
 }
 
 /// 从 WebView 的本地存储里读出一个键值，取不到返回 null。
