@@ -6,6 +6,7 @@ import '../../l10n/l10n.dart';
 import '../../systems/loadable.dart';
 import '../../systems/portal/notice.dart';
 import '../app_context.dart';
+import '../failure.dart';
 import '../format.dart';
 import '../notices/notice_list_page.dart';
 import '../notices/open_notice.dart';
@@ -72,12 +73,8 @@ class _NoticeCardState extends State<NoticeCard> {
             actionLabel: l10n.actionLogin,
             onAction: () => _signIn(system),
           ),
-        Failed(error: final error) => RucMessage(
-            text: l10n.stateFailed,
-            detail: '$error',
-            actionLabel: l10n.actionRetry,
-            onAction: _load,
-          ),
+        Failed(error: final error) =>
+          RucFailure(error: error, onRetry: _load),
         Ready(value: final page) when page.items.isEmpty =>
           RucMessage(text: l10n.noticesEmpty),
         Ready(value: final page) => Column(

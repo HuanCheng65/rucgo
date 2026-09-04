@@ -9,6 +9,7 @@ import '../../systems/booking/space_catalog.dart';
 import '../../systems/loadable.dart';
 import '../../systems/portal/service_app.dart';
 import '../app_context.dart';
+import '../failure.dart';
 import '../services/capabilities.dart';
 import '../services/service_list_page.dart';
 import '../web_page.dart';
@@ -194,12 +195,7 @@ class _BookingPageState extends State<BookingPage> {
               actionLabel: l10n.actionLogin,
               onAction: () => _signIn(system),
             ),
-          Failed(error: final error) => RucMessage(
-              text: l10n.stateFailed,
-              detail: '$error',
-              actionLabel: l10n.actionRetry,
-              onAction: _loadCatalog,
-            ),
+          Failed(error: final error) => RucFailure(error: error, onRetry: _loadCatalog),
           Ready(value: final catalog) when catalog.isEmpty =>
             RucMessage(text: l10n.bookingVenuesEmpty),
           Ready(value: final catalog) => _body(context, catalog),
@@ -225,12 +221,7 @@ class _BookingPageState extends State<BookingPage> {
                 actionLabel: l10n.actionLogin,
                 onAction: () => _signIn(system),
               ),
-            Failed(error: final error) => RucMessage(
-                text: l10n.stateFailed,
-                detail: '$error',
-                actionLabel: l10n.actionRetry,
-                onAction: _loadDatesAndRooms,
-              ),
+            Failed(error: final error) => RucFailure(error: error, onRetry: _loadDatesAndRooms),
             Ready(value: final rooms) when rooms.isEmpty =>
               RucMessage(text: l10n.bookingRoomsEmpty),
             Ready(value: final rooms) => _roomList(context, rooms),

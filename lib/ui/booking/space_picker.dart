@@ -8,6 +8,7 @@ import '../../systems/booking/booking.dart';
 import '../../systems/booking/space_catalog.dart';
 import '../../systems/loadable.dart';
 import '../app_context.dart';
+import '../failure.dart';
 
 /// 选空间的面板：先挑场馆，再挑这处场馆下的空间类型。
 ///
@@ -154,7 +155,7 @@ class _SpacePickerSheetState extends State<SpacePickerSheet> {
       NeedsLogin(system: final system) =>
         RucMessage(text: l10n.stateNeedsLogin(system.provider.label(l10n))),
       Failed(error: final error) =>
-        RucMessage(text: l10n.stateFailed, detail: '$error'),
+        RucFailure(error: error),
       Ready(value: final types) when types.isEmpty =>
         RucMessage(text: l10n.bookingTypesEmpty),
       Ready(value: final types) => ListView(

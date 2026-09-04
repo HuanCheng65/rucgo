@@ -10,6 +10,7 @@ import '../../systems/graduate/graduate_repository.dart';
 import '../../systems/graduate/timetable.dart';
 import '../../systems/loadable.dart';
 import '../app_context.dart';
+import '../failure.dart';
 import '../format.dart';
 import '../web_page.dart';
 
@@ -192,12 +193,7 @@ class _TimetablePageState extends State<TimetablePage> {
             actionLabel: l10n.actionLogin,
             onAction: () => _signIn(system),
           ),
-        Failed(error: final error) => RucMessage(
-            text: l10n.stateFailed,
-            detail: '$error',
-            actionLabel: l10n.actionRetry,
-            onAction: _load,
-          ),
+        Failed(error: final error) => RucFailure(error: error, onRetry: _load),
       };
   }
 
@@ -232,12 +228,11 @@ class _TimetablePageState extends State<TimetablePage> {
             actionLabel: l10n.actionLogin,
             onAction: () => _signIn(system),
           ),
+        // 没网不进这里：标题下的注脚已经说了这份是什么时候取的，右上角也有按钮。
         Failed(error: final error) when isOffline(error) => null,
-        Failed(error: final error) => RucMessage(
-            text: l10n.stateFailed,
-            detail: '$error',
-            actionLabel: l10n.actionRetry,
-            onAction: () => _load(_shown!.timetable.term),
+        Failed(error: final error) => RucFailure(
+            error: error,
+            onRetry: () => _load(_shown!.timetable.term),
           ),
       };
 

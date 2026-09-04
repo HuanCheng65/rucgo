@@ -6,6 +6,7 @@ import '../../l10n/l10n.dart';
 import '../../systems/loadable.dart';
 import '../../systems/portal/schedule.dart';
 import '../app_context.dart';
+import '../failure.dart';
 import '../web_page.dart';
 
 /// 「今天」页的日程卡片。
@@ -69,12 +70,8 @@ class _ScheduleCardState extends State<ScheduleCard> {
             actionLabel: l10n.actionLogin,
             onAction: () => _signIn(system),
           ),
-        Failed(error: final error) => RucMessage(
-            text: l10n.stateFailed,
-            detail: '$error',
-            actionLabel: l10n.actionRetry,
-            onAction: _load,
-          ),
+        Failed(error: final error) =>
+          RucFailure(error: error, onRetry: _load),
         Ready(value: final day) when day.events.isEmpty =>
           RucMessage(text: l10n.scheduleEmpty),
         Ready(value: final day) => Column(

@@ -60,6 +60,9 @@
 
   "stateNeedsLogin": "Sign in to {provider} to see this",
   "stateFailed": "Could not load",
+  "stateOffline": "No network",
+  "actionCopyError": "Copy error",
+  "errorCopied": "Error copied",
   "actionRetry": "Retry",
 
   "actionSessionDebug": "Session debug",

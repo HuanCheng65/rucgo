@@ -8,6 +8,7 @@ import '../../systems/booking/booking.dart';
 import '../../systems/booking/booking_site.dart';
 import '../../systems/loadable.dart';
 import '../app_context.dart';
+import '../failure.dart';
 import '../web_page.dart';
 import 'room_timeline.dart';
 
@@ -79,12 +80,7 @@ class _MyReservationsPageState extends State<MyReservationsPage> {
               actionLabel: l10n.actionLogin,
               onAction: () => _signIn(system),
             ),
-          Failed(error: final error) => RucMessage(
-              text: l10n.stateFailed,
-              detail: '$error',
-              actionLabel: l10n.actionRetry,
-              onAction: _load,
-            ),
+          Failed(error: final error) => RucFailure(error: error, onRetry: _load),
           Ready(value: final records) when records.isEmpty =>
             RucMessage(text: l10n.bookingMineEmpty),
           Ready(value: final records) => ListView(

@@ -7,6 +7,7 @@ import '../../l10n/l10n.dart';
 import '../../systems/loadable.dart';
 import '../../systems/portal/notice.dart';
 import '../app_context.dart';
+import '../failure.dart';
 import '../format.dart';
 import '../web_page.dart';
 import 'notice_filter_sheet.dart';
@@ -146,12 +147,7 @@ class _NoticeListPageState extends State<NoticeListPage> {
                     actionLabel: l10n.actionLogin,
                     onAction: () => _signIn(system),
                   ),
-                Failed(error: final error) => RucMessage(
-                    text: l10n.stateFailed,
-                    detail: '$error',
-                    actionLabel: l10n.actionRetry,
-                    onAction: _loadFirst,
-                  ),
+                Failed(error: final error) => RucFailure(error: error, onRetry: _loadFirst),
                 Ready(value: final first) when first.items.isEmpty =>
                   RucMessage(text: l10n.noticesEmpty),
                 Ready(value: final first) => _list(context, first),
@@ -265,13 +261,9 @@ class _NoticeListPageState extends State<NoticeListPage> {
   Widget _footer(BuildContext context, NoticePage first, int loaded) {
     final l10n = L10n.of(context);
     if (_busy) return RucMessage.loading();
-    if (_moreError != null) {
-      return RucMessage(
-        text: l10n.stateFailed,
-        detail: '$_moreError',
-        actionLabel: l10n.actionRetry,
-        onAction: () => _loadMore(first),
-      );
+    final moreError = _moreError;
+    if (moreError != null) {
+      return RucFailure(error: moreError, onRetry: () => _loadMore(first));
     }
     if (loaded >= first.total) {
       return Padding(

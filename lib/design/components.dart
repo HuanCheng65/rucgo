@@ -436,12 +436,20 @@ class RucMessage extends StatelessWidget {
     this.detail,
     this.actionLabel,
     this.onAction,
+    this.secondaryAction,
   });
 
   final String text;
+
+  /// 正文下面的一行附注。**这里放的是给用户看的话**，不是错误对象——原始报错走
+  /// [RucFailure] 的「复制错误信息」。
   final String? detail;
+
   final String? actionLabel;
   final VoidCallback? onAction;
+
+  /// 主动作右边的次动作，如「复制错误信息」。
+  final Widget? secondaryAction;
 
   /// 加载中的占位，与 [RucMessage] 高度一致，避免内容到达时卡片跳一下。
   static Widget loading() => const SizedBox(
@@ -469,11 +477,17 @@ class RucMessage extends StatelessWidget {
             Text(detail!,
                 style: t.rowMeta, maxLines: 4, overflow: TextOverflow.ellipsis),
           ],
-          if (actionLabel != null && onAction != null) ...[
+          if ((actionLabel != null && onAction != null) ||
+              secondaryAction != null) ...[
             const SizedBox(height: Gap.xs),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: RucTextButton(label: actionLabel!, onPressed: onAction!),
+            Row(
+              children: [
+                if (actionLabel != null && onAction != null) ...[
+                  RucTextButton(label: actionLabel!, onPressed: onAction!),
+                  const SizedBox(width: Gap.l),
+                ],
+                ?secondaryAction,
+              ],
             ),
           ],
         ],

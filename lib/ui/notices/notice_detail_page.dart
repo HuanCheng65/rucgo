@@ -9,6 +9,7 @@ import '../../l10n/l10n.dart';
 import '../../systems/loadable.dart';
 import '../../systems/portal/notice.dart';
 import '../app_context.dart';
+import '../failure.dart';
 import '../format.dart';
 import '../web_page.dart';
 
@@ -71,12 +72,7 @@ class _NoticeDetailPageState extends State<NoticeDetailPage> {
               actionLabel: l10n.actionLogin,
               onAction: () => _signIn(system),
             ),
-          Failed(error: final error) => RucMessage(
-              text: l10n.stateFailed,
-              detail: '$error',
-              actionLabel: l10n.actionRetry,
-              onAction: _load,
-            ),
+          Failed(error: final error) => RucFailure(error: error, onRetry: _load),
           Ready(value: final detail) =>
             _Article(app: widget.app, detail: detail),
         },

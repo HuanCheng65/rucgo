@@ -8,6 +8,7 @@ import '../../systems/loadable.dart';
 import '../../systems/portal/service_app.dart';
 import '../app_context.dart';
 import '../booking/booking_page.dart';
+import '../failure.dart';
 import '../session_page.dart';
 import '../web_page.dart';
 import 'capabilities.dart';
@@ -88,12 +89,7 @@ class _ServicesPageState extends State<ServicesPage> {
                   actionLabel: l10n.actionLogin,
                   onAction: () => _signIn(system),
                 ),
-              Failed(error: final error) => RucMessage(
-                  text: l10n.stateFailed,
-                  detail: '$error',
-                  actionLabel: l10n.actionRetry,
-                  onAction: _load,
-                ),
+              Failed(error: final error) => RucFailure(error: error, onRetry: _load),
               Ready(value: final all) => _body(context, all),
             },
           ),

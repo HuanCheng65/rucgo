@@ -1,3 +1,4 @@
+import '../failure.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -134,12 +135,7 @@ class _RoomBookingPageState extends State<RoomBookingPage> {
               actionLabel: l10n.actionLogin,
               onAction: () => _signIn(system),
             ),
-          Failed(error: final error) => RucMessage(
-              text: l10n.stateFailed,
-              detail: '$error',
-              actionLabel: l10n.actionRetry,
-              onAction: _load,
-            ),
+          Failed(error: final error) => RucFailure(error: error, onRetry: _load),
           // 这间房要填的东西里有本客户端渲染不了的（下拉、多选之类）。直接说清楚
           // 并指去网页，而不是让人选完时段才在提交时撞上一个看不懂的错。
           Ready(value: final form) when form.extraFields
@@ -701,10 +697,7 @@ class _InviteSheetState extends State<_InviteSheet> {
                 NeedsLogin(system: final system) => RucMessage(
                     text: l10n.stateNeedsLogin(system.provider.label(l10n)),
                   ),
-                Failed(error: final error) => RucMessage(
-                    text: l10n.stateFailed,
-                    detail: '$error',
-                  ),
+                Failed(error: final error) => RucFailure(error: error),
                 Ready(value: final users) when users.isEmpty =>
                   RucMessage(text: l10n.bookingInviteEmpty),
                 Ready(value: final users) => ListView(

@@ -194,6 +194,12 @@
   "@stateFailed": {
     "description": "紧跟其后会原样显示服务端返回的错误内容，不做美化"
   },
+  "stateOffline": "网络不可用",
+  "@stateOffline": {
+    "description": "只在连不上（域名解析不了、连接超时）时用；别的失败一律用 stateFailed"
+  },
+  "actionCopyError": "复制错误信息",
+  "errorCopied": "已复制错误信息",
   "actionRetry": "重试",
 
   "actionSessionDebug": "会话调试",

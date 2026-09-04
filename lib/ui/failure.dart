@@ -1,0 +1,44 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../design/components.dart';
+import '../l10n/l10n.dart';
+import '../net/http_client.dart';
+
+/// 取数失败时的提示。所有卡片、所有页面共用这一种。
+///
+/// **原始报错不摆在界面上，但要拿得到。**先前是把错误对象整段打印出来：查问题确实
+/// 方便，可用户每次没网都要读四行 `DioException`，而那四行对他没有任何意义。现在
+/// 正文只说发生了什么，原文收在「复制错误信息」后面——需要时一键拿走，不需要时不
+/// 占地方。
+///
+/// **没网与出错分开说。**没网是日常，说「加载失败」会让人以为是应用坏了；而真出了
+/// 错说成没网，人会去反复检查信号。判据只认连接层的两种错，见 [isOffline]。
+///
+/// 会话失效不走这里——那在 [loadInto] 里就分了出去，对应的是「登录」而不是「重试」。
+class RucFailure extends StatelessWidget {
+  const RucFailure({super.key, required this.error, this.onRetry});
+
+  final Object error;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    return RucMessage(
+      text: isOffline(error) ? l10n.stateOffline : l10n.stateFailed,
+      actionLabel: onRetry == null ? null : l10n.actionRetry,
+      onAction: onRetry,
+      secondaryAction: RucTextButton(
+        label: l10n.actionCopyError,
+        onPressed: () => _copy(context, l10n),
+      ),
+    );
+  }
+
+  Future<void> _copy(BuildContext context, L10n l10n) async {
+    final messenger = ScaffoldMessenger.of(context);
+    await Clipboard.setData(ClipboardData(text: '$error'));
+    messenger.showSnackBar(SnackBar(content: Text(l10n.errorCopied)));
+  }
+}
