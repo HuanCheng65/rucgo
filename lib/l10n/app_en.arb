@@ -258,6 +258,10 @@
   "timetableToThisWeek": "Back to this week",
   "timetableBeforeTerm": "Term has not started",
   "timetableEmpty": "No classes this term",
+  "timetableStale": "Showing the timetable fetched {when}",
+  "@timetableStale": {
+    "placeholders": { "when": { "type": "String" } }
+  },
   "timetableCourses": "Courses this term",
   "timetableUnscheduled": "No scheduled meetings",
   "timetablePeriods": "Periods {from}\u2013{to}",

@@ -7,6 +7,7 @@ import 'design/theme.dart';
 import 'l10n/l10n.dart';
 import 'net/http_client.dart';
 import 'systems/booking/booking_repository.dart';
+import 'systems/cache.dart';
 import 'systems/downloads.dart';
 import 'systems/graduate/graduate_repository.dart';
 import 'systems/portal/portal_repository.dart';
@@ -27,13 +28,16 @@ Future<void> main() async {
   final sessions = SessionManager(store: store, http: http);
   final downloads = Downloads(http);
 
+  // 课表是唯一落盘缓存的数据，理由见 GraduateRepository。
+  final graduateCache = await JsonCache.open('graduate');
+
   runApp(RucGoApp(
     app: AppContext(
       store: store,
       sessions: sessions,
       portal: PortalRepository(sessions, downloads),
       booking: BookingRepository(sessions),
-      graduate: GraduateRepository(sessions),
+      graduate: GraduateRepository(sessions, graduateCache),
       downloads: downloads,
     ),
   ));

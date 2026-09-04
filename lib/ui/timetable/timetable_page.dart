@@ -7,6 +7,7 @@ import '../../l10n/l10n.dart';
 import '../../systems/graduate/timetable.dart';
 import '../../systems/loadable.dart';
 import '../app_context.dart';
+import '../format.dart';
 import '../web_page.dart';
 
 /// 「课表」页。
@@ -26,19 +27,25 @@ class TimetablePage extends StatefulWidget {
   State<TimetablePage> createState() => _TimetablePageState();
 }
 
-/// 一次加载的产物：学期清单与选中那个学期的课表。
-class _Loaded {
-  const _Loaded(this.terms, this.timetable);
+/// 屏幕上正显示的那一份：学期清单、课表，以及它是什么时候取回来的。
+class _Shown {
+  const _Shown(this.terms, this.timetable, this.fetchedAt);
 
   final List<Term> terms;
   final Timetable timetable;
+
+  /// 取回来的时间。缓存顶上来的那一份可能是几天前的，要如实说出来。
+  final DateTime fetchedAt;
 }
 
 class _TimetablePageState extends State<TimetablePage> {
-  Loadable<_Loaded> _state = const Loading();
+  /// 屏幕上那一份。可能来自缓存，也可能是刚取回来的。
+  _Shown? _shown;
 
-  /// 已取到的学期清单。换学期时不必再问一次，它一学期也不会变。
-  List<Term>? _terms;
+  /// 最近一次联网刷新的结果。**与 [_shown] 是两件事**：缓存顶着课表画出来的同时，
+  /// 刷新可能正在进行、也可能已经失败——把两者合成一个状态，就只能在「显示旧课表」
+  /// 与「显示错误」之间二选一，而这两件事该同时说。
+  Loadable<void> _refresh = const Loading();
 
   /// 当前显示第几周。课表到手后落在今天所在的那一周。
   int _week = 1;
@@ -50,25 +57,56 @@ class _TimetablePageState extends State<TimetablePage> {
   }
 
   Future<void> _load([Term? term]) async {
-    setState(() => _state = const Loading());
     final graduate = widget.app.graduate;
+    setState(() => _refresh = const Loading());
 
-    final next = await loadInto(() async {
-      final terms = _terms ?? await graduate.terms();
+    // 第一步：把存着的那份先画出来。没网时这就是全部；有网时它顶到新的回来为止，
+    // 省掉一次空屏。缓存本身读不出来不算「没有缓存」，那是真出了错，照常抛。
+    final cachedTerms = await graduate.cachedTerms();
+    final terms = cachedTerms?.value ?? _shown?.terms;
+    final chosen = term ?? terms?.firstOrNull;
+    if (chosen != null &&
+        terms != null &&
+        _shown?.timetable.term.code != chosen.code) {
+      final cached = await graduate.cachedTimetable(chosen);
+      if (!mounted) return;
+      setState(() {
+        // 换学期时，上一个学期的表必须先撤下来。留着它，万一新学期既没缓存又取不
+        // 到，屏幕上就是一份挂着别的学期名字的课表——那比空白坏得多。
+        _shown = cached == null
+            ? null
+            : _Shown(terms, cached.value, cached.fetchedAt);
+        if (cached != null) {
+          _week = cached.value.weekOf(DateTime.now()) ?? 1;
+        }
+      });
+    }
+
+    // 第二步：联网要新的。
+    final fresh = await loadInto(() async {
+      final terms = await graduate.terms();
       if (terms.isEmpty) {
         throw StateError('研究生系统没有给出任何已开放课表的学期');
       }
       // 当前学期取清单第一条，不自己按日期推——放假与学期交界那几周，「现在是
       // 哪个学期」并没有一个算得出来的答案，学校的网页也是这么取的。
-      return _Loaded(terms, await graduate.timetable(term ?? terms.first));
+      final pick = term ?? terms.first;
+      return _Shown(terms, await graduate.timetable(pick), DateTime.now());
     });
 
     if (!mounted) return;
     setState(() {
-      _state = next;
-      if (next case Ready(value: final loaded)) {
-        _terms = loaded.terms;
-        _week = loaded.timetable.weekOf(DateTime.now()) ?? 1;
+      switch (fresh) {
+        case Ready(value: final shown):
+          _shown = shown;
+          _week = shown.timetable.weekOf(DateTime.now()) ?? 1;
+          _refresh = const Ready(null);
+        case Loading():
+          _refresh = const Loading();
+        case NeedsLogin(system: final system):
+          _refresh = NeedsLogin(system);
+        case Failed(error: final error):
+          _refresh = Failed(error);
       }
     });
   }
@@ -82,44 +120,77 @@ class _TimetablePageState extends State<TimetablePage> {
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
+    final shown = _shown;
+
     return SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, Gap.xxl),
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Gap.xs, Gap.m, 0, Gap.l),
-            child: Text(l10n.tabTimetable, style: context.type.pageTitle),
-          ),
-          switch (_state) {
-            Loading() => RucMessage.loading(),
-            NeedsLogin(system: final system) => RucMessage(
-                text: l10n.stateNeedsLogin(system.provider.label(l10n)),
-                actionLabel: l10n.actionLogin,
-                onAction: () => _signIn(system),
-              ),
-            Failed(error: final error) => RucMessage(
-                text: l10n.stateFailed,
-                detail: '$error',
-                actionLabel: l10n.actionRetry,
-                onAction: _load,
-              ),
-            Ready(value: final loaded) => _body(loaded),
-          },
-        ],
+      child: RefreshIndicator(
+        onRefresh: () => _load(shown?.timetable.term),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, Gap.xxl),
+          // 内容不足一屏时也要能下拉，否则空课表那一页刷不了。
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(Gap.xs, Gap.m, 0, Gap.l),
+              child: Text(l10n.tabTimetable, style: context.type.pageTitle),
+            ),
+            if (shown != null) _body(shown) else _blank(l10n),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _body(_Loaded loaded) {
-    final timetable = loaded.timetable;
+  /// 一份都没有的时候：直接把刷新的状态摆出来。
+  Widget _blank(L10n l10n) => switch (_refresh) {
+        Loading() => RucMessage.loading(),
+        Ready() => RucMessage(text: l10n.timetableEmpty),
+        NeedsLogin(system: final system) => RucMessage(
+            text: l10n.stateNeedsLogin(system.provider.label(l10n)),
+            actionLabel: l10n.actionLogin,
+            onAction: () => _signIn(system),
+          ),
+        Failed(error: final error) => RucMessage(
+            text: l10n.stateFailed,
+            detail: '$error',
+            actionLabel: l10n.actionRetry,
+            onAction: _load,
+          ),
+      };
+
+  /// 有课表在，但刷新没成功时的那一行提示。
+  ///
+  /// **不能不说。**画出来的是一份旧课表，而调过课、换过教室的话它就是错的。这里
+  /// 写清楚它是什么时候取的，并把服务端的原话一并带上——「加载失败」四个字看不出
+  /// 是没网还是接口变了。
+  Widget? _staleNote(L10n l10n) => switch (_refresh) {
+        Loading() || Ready() => null,
+        NeedsLogin(system: final system) => RucMessage(
+            text: l10n.timetableStale(formatMoment(l10n, _shown!.fetchedAt)),
+            detail: l10n.stateNeedsLogin(system.provider.label(l10n)),
+            actionLabel: l10n.actionLogin,
+            onAction: () => _signIn(system),
+          ),
+        Failed(error: final error) => RucMessage(
+            text: l10n.timetableStale(formatMoment(l10n, _shown!.fetchedAt)),
+            detail: '$error',
+            actionLabel: l10n.actionRetry,
+            onAction: () => _load(_shown!.timetable.term),
+          ),
+      };
+
+  Widget _body(_Shown shown) {
+    final timetable = shown.timetable;
+    final stale = _staleNote(L10n.of(context));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _TermBar(
-          terms: loaded.terms,
+          terms: shown.terms,
           current: timetable.term,
           onPick: _load,
         ),
+        ?stale,
         if (timetable.meetings.isEmpty)
           RucMessage(text: L10n.of(context).timetableEmpty)
         else ...[

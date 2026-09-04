@@ -453,6 +453,11 @@
   "timetableToThisWeek": "回到本周",
   "timetableBeforeTerm": "学期尚未开始",
   "timetableEmpty": "本学期没有课表",
+  "timetableStale": "显示的是{when}取得的课表",
+  "@timetableStale": {
+    "description": "缓存顶上来的课表，刷新没成功时说明它是什么时候取的",
+    "placeholders": { "when": { "type": "String" } }
+  },
   "timetableCourses": "本学期课程",
   "timetableUnscheduled": "没有排课",
   "timetablePeriods": "第 {from}–{to} 节",
