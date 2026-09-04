@@ -36,7 +36,7 @@ class _AppShellState extends State<AppShell> {
         index: _index,
         children: [
           TodayPage(app: widget.app),
-          const TimetablePage(),
+          TimetablePage(app: widget.app),
           ServicesPage(app: widget.app),
         ],
       ),

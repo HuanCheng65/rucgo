@@ -8,6 +8,7 @@ import 'l10n/l10n.dart';
 import 'net/http_client.dart';
 import 'systems/booking/booking_repository.dart';
 import 'systems/downloads.dart';
+import 'systems/graduate/graduate_repository.dart';
 import 'systems/portal/portal_repository.dart';
 import 'ui/app_context.dart';
 import 'ui/app_shell.dart';
@@ -32,6 +33,7 @@ Future<void> main() async {
       sessions: sessions,
       portal: PortalRepository(sessions, downloads),
       booking: BookingRepository(sessions),
+      graduate: GraduateRepository(sessions),
       downloads: downloads,
     ),
   ));

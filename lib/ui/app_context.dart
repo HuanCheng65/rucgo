@@ -2,6 +2,7 @@ import '../auth/session_manager.dart';
 import '../auth/session_store.dart';
 import '../systems/booking/booking_repository.dart';
 import '../systems/downloads.dart';
+import '../systems/graduate/graduate_repository.dart';
 import '../systems/portal/portal_repository.dart';
 
 /// 应用级依赖，启动时构造一次，向下逐层传递。
@@ -14,6 +15,7 @@ class AppContext {
     required this.sessions,
     required this.portal,
     required this.booking,
+    required this.graduate,
     required this.downloads,
   });
 
@@ -21,5 +23,6 @@ class AppContext {
   final SessionManager sessions;
   final PortalRepository portal;
   final BookingRepository booking;
+  final GraduateRepository graduate;
   final Downloads downloads;
 }

@@ -62,6 +62,27 @@ class SessionManager {
     });
   }
 
+  /// 同 [get]，但参数以表单编码放在请求体里。
+  ///
+  /// **这条路不签名。**需要签名的系统用的都是 JSON 体，走 [post]。真让一个要签名
+  /// 的系统从这里发出去，请求会被服务端以「参数错误」拒掉，而那个说法看不出根因，
+  /// 不如在这里就说清楚。
+  Future<Response<dynamic>> postForm(
+    RemoteSystem system,
+    Uri url,
+    Map<String, String> fields,
+  ) async {
+    if (system.signer != null) {
+      throw ArgumentError.value('$url', 'url',
+          '${system.id.name} 的请求要签名，表单编码这条路不签名');
+    }
+    await _seed(system);
+    return _refreshOnce(system, () async {
+      final credential = await _headersFor(system);
+      return http.postForm(url, fields, system, headers: credential);
+    });
+  }
+
   /// 给一个 POST 的请求体签名。
   ///
   /// 要签名的系统只能发 Map 形式的请求体：摘要是逐个键值拼出来的，别的形状根本

@@ -62,7 +62,6 @@
   "stateFailed": "Could not load",
   "actionRetry": "Retry",
 
-  "timetableNotReady": "No courses enrolled",
   "actionSessionDebug": "Session debug",
 
   "actionMore": "More",
@@ -231,6 +230,65 @@
   "bookingCancelled": "Booking cancelled",
   "bookingOtherEntries": "Other booking systems",
   "bookingOtherEntriesHint": "Classroom loans, visitor passes and the like",
+
+  "timetableTerm": "Term",
+  "timetableWeek": "Week {week}",
+  "@timetableWeek": {
+    "placeholders": { "week": { "type": "int" } }
+  },
+  "timetableWeekDates": "{from} \u2013 {to}",
+  "@timetableWeekDates": {
+    "placeholders": {
+      "from": { "type": "DateTime", "format": "Md" },
+      "to": { "type": "DateTime", "format": "Md" }
+    }
+  },
+  "timetableThisWeek": "This week",
+  "timetableToThisWeek": "Back to this week",
+  "timetableBeforeTerm": "Term has not started",
+  "timetableEmpty": "No classes this term",
+  "timetableCourses": "Courses this term",
+  "timetableUnscheduled": "No scheduled meetings",
+  "timetablePeriods": "Periods {from}\u2013{to}",
+  "@timetablePeriods": {
+    "placeholders": {
+      "from": { "type": "int" },
+      "to": { "type": "int" }
+    }
+  },
+  "timetableClock": "{from}\u2013{to}",
+  "@timetableClock": {
+    "placeholders": {
+      "from": { "type": "String" },
+      "to": { "type": "String" }
+    }
+  },
+  "timetableFieldTeachers": "Taught by",
+  "timetableFieldRoom": "Room",
+  "timetableFieldWeeks": "Weeks",
+  "timetableFieldTime": "Meets",
+  "timetableFieldClass": "Class",
+  "timetableFieldCourseCode": "Course code",
+  "timetableFieldDepartment": "Offered by",
+  "timetableFieldCampus": "Campus",
+  "timetableFieldMode": "Format",
+  "timetableFieldFirstDay": "First class",
+  "timetableFieldRemark": "Enrolment notes",
+  "timetableFieldDay": "{d}",
+  "@timetableFieldDay": {
+    "placeholders": { "d": { "type": "DateTime", "format": "yMd" } }
+  },
+  "weekdayMon": "Mon",
+  "weekdayTue": "Tue",
+  "weekdayWed": "Wed",
+  "weekdayThu": "Thu",
+  "weekdayFri": "Fri",
+  "weekdaySat": "Sat",
+  "weekdaySun": "Sun",
+  "weekdayDate": "{d}",
+  "@weekdayDate": {
+    "placeholders": { "d": { "type": "DateTime", "format": "Md" } }
+  },
 
   "webReload": "Reload",
   "webCopyLink": "Copy link",

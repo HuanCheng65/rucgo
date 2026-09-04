@@ -73,9 +73,58 @@ class RucHttp {
     RemoteSystem system, {
     Map<String, String> headers = const {},
     List<String>? hops,
+  }) =>
+      _settle(
+        system,
+        url,
+        () => _follow(url, headers: headers, hops: hops),
+        headers: headers,
+        hops: hops,
+      );
+
+  /// 请求一个受保护的接口，参数以表单编码放在请求体里。
+  ///
+  /// 金智那套系统的取数接口全是这个形状。与 [postJson] 的两处差别都不是风格问题：
+  ///
+  /// - **要处理模块初始化**（首次调用回 403，先访问模块页面再重试），与 [fetch]
+  ///   共用同一套。
+  /// - **未登录时它回的是 302 跳认证方**，不是 401。这里不跟随那一跳——POST 遇上
+  ///   302 该不该重发本来就没有一致的答案——但要把 `Location` 解析出来当作链条终
+  ///   点交给判据。不这么做，会话过期会表现为「返回了一段 HTML 却解析不出课表」。
+  Future<Response<dynamic>> postForm(
+    Uri url,
+    Map<String, String> fields,
+    RemoteSystem system, {
+    Map<String, String> headers = const {},
+  }) =>
+      _settle(system, url, () async {
+        final response = await _dio.postUri<dynamic>(
+          url,
+          data: fields,
+          options: Options(
+            contentType: Headers.formUrlEncodedContentType,
+            // 不加 X-Requested-With，理由见 _follow。金智的接口不带它照样返回
+            // 数据，实测与浏览器发的那一份逐字节相同。
+            headers: {'Referer': '${url.origin}/', ...headers},
+          ),
+        );
+        final location = response.headers.value('location');
+        return (location == null ? url : url.resolve(location), response);
+      });
+
+  /// 把一次请求交给系统自己的判据：先判凭据，再判模块要不要初始化。
+  ///
+  /// 两类失败被明确区分：**凭据失效**抛出 [SessionExpired]，需要用户重新登录；
+  /// **模块未初始化**则重放一次引导地址后自行重试，用户无感。若引导之后仍未初始
+  /// 化，说明引导地址已不适用，直接抛出而不是反复重试。
+  Future<Response<dynamic>> _settle(
+    RemoteSystem system,
+    Uri url,
+    Future<(Uri, Response<dynamic>)> Function() send, {
+    Map<String, String> headers = const {},
+    List<String>? hops,
   }) async {
-    final (terminal, response) =
-        await _follow(url, headers: headers, hops: hops);
+    final (terminal, response) = await send();
 
     if (system.isUnauthenticated(terminal, response)) {
       throw SessionExpired(system, url, terminal, response);
@@ -90,8 +139,7 @@ class RucHttp {
     }
 
     await _follow(bootstrap, headers: headers, hops: hops);
-    final (retryTerminal, retryResponse) =
-        await _follow(url, headers: headers, hops: hops);
+    final (retryTerminal, retryResponse) = await send();
 
     if (system.isUnauthenticated(retryTerminal, retryResponse)) {
       throw SessionExpired(system, url, retryTerminal, retryResponse);

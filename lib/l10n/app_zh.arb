@@ -196,7 +196,6 @@
   },
   "actionRetry": "重试",
 
-  "timetableNotReady": "尚未选课，暂无课表",
   "actionSessionDebug": "会话调试",
 
   "actionMore": "更多",
@@ -424,6 +423,68 @@
   "bookingCancelled": "已取消预约",
   "bookingOtherEntries": "其他预约入口",
   "bookingOtherEntriesHint": "教室借用、访客预约等",
+
+  "timetableTerm": "学年学期",
+  "timetableWeek": "第 {week} 周",
+  "@timetableWeek": {
+    "placeholders": { "week": { "type": "int" } }
+  },
+  "timetableWeekDates": "{from} – {to}",
+  "@timetableWeekDates": {
+    "description": "一周的起止日期，写成「9/7 – 9/13」",
+    "placeholders": {
+      "from": { "type": "DateTime", "format": "Md" },
+      "to": { "type": "DateTime", "format": "Md" }
+    }
+  },
+  "timetableThisWeek": "本周",
+  "timetableToThisWeek": "回到本周",
+  "timetableBeforeTerm": "学期尚未开始",
+  "timetableEmpty": "本学期没有课表",
+  "timetableCourses": "本学期课程",
+  "timetableUnscheduled": "没有排课",
+  "timetablePeriods": "第 {from}–{to} 节",
+  "@timetablePeriods": {
+    "placeholders": {
+      "from": { "type": "int" },
+      "to": { "type": "int" }
+    }
+  },
+  "timetableClock": "{from}–{to}",
+  "@timetableClock": {
+    "description": "一块课的起止时刻，写成「14:00–16:45」",
+    "placeholders": {
+      "from": { "type": "String" },
+      "to": { "type": "String" }
+    }
+  },
+  "timetableFieldTeachers": "任课教师",
+  "timetableFieldRoom": "教室",
+  "timetableFieldWeeks": "上课周次",
+  "timetableFieldTime": "上课时间",
+  "timetableFieldClass": "班级",
+  "timetableFieldCourseCode": "课程代码",
+  "timetableFieldDepartment": "开课单位",
+  "timetableFieldCampus": "校区",
+  "timetableFieldMode": "上课方式",
+  "timetableFieldFirstDay": "首次上课",
+  "timetableFieldRemark": "选课备注",
+  "timetableFieldDay": "{d}",
+  "@timetableFieldDay": {
+    "placeholders": { "d": { "type": "DateTime", "format": "yMd" } }
+  },
+  "weekdayMon": "周一",
+  "weekdayTue": "周二",
+  "weekdayWed": "周三",
+  "weekdayThu": "周四",
+  "weekdayFri": "周五",
+  "weekdaySat": "周六",
+  "weekdaySun": "周日",
+  "weekdayDate": "{d}",
+  "@weekdayDate": {
+    "description": "表头星期下面那一行日期，写成「9/7」",
+    "placeholders": { "d": { "type": "DateTime", "format": "Md" } }
+  },
 
   "webReload": "刷新",
   "webCopyLink": "复制链接",
