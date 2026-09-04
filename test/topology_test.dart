@@ -249,6 +249,42 @@ void main() {
       );
     });
 
+    test('表单 POST 撞上跳转时先把会话领回来，再把它重发一次', () async {
+      // 2026-09-05 真机踩到：课表页第一次打开就说「需要重新登录」，而用户一直是
+      // 登录着的。子系统的会话是在那串 302 里被签发的——GET 跟随重定向顺手就领了
+      // 回来，POST 不跟随，于是每次都停在认证方的登录页。只发 POST 的模块因此
+      // 永远建不起自己的会话。
+      const post = 'https://yjs2.ruc.edu.cn/gsapp/sys/wdkbapp/bykb/loadXskbData.do';
+      final adapter = _ScriptedAdapter({
+        post: [_redirect(casLogin), _json('{"code":1}')],
+        casLogin: [_redirect('$probe?ticket=ST-123')],
+        '$probe?ticket=ST-123': [_html('<!DOCTYPE html>')],
+      });
+
+      final response = await _client(adapter)
+          .postForm(Uri.parse(post), const {'XNXQDM': '20261'}, graduateSystem);
+
+      expect(response.statusCode, 200);
+      // 沿链条走的是 GET，不是把表单重发给认证方；走完之后这个 POST 再发一次。
+      expect(adapter.requested,
+          [post, casLogin, '$probe?ticket=ST-123', post]);
+    });
+
+    test('领过一轮仍然停在登录页，才算真的没登录', () async {
+      const post = 'https://yjs2.ruc.edu.cn/gsapp/sys/wdkbapp/bykb/loadXskbData.do';
+      final adapter = _ScriptedAdapter({
+        post: [_redirect(casLogin)],
+        casLogin: [_html('<!DOCTYPE html>')],
+      });
+
+      await expectLater(
+        _client(adapter)
+            .postForm(Uri.parse(post), const <String, String>{}, graduateSystem),
+        throwsA(isA<SessionExpired>()
+            .having((e) => e.terminal.toString(), 'terminal', casLogin)),
+      );
+    });
+
     test('403 表示模块未初始化：重放初始化地址后自行重试，用户无感', () async {
       // 2026-09-01 真机实测的行为：登录后首次调用返回 403，请求一次模块自身的
       // 页面之后，同一接口返回数据。

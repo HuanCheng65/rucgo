@@ -88,9 +88,8 @@ class RucHttp {
   ///
   /// - **要处理模块初始化**（首次调用回 403，先访问模块页面再重试），与 [fetch]
   ///   共用同一套。
-  /// - **未登录时它回的是 302 跳认证方**，不是 401。这里不跟随那一跳——POST 遇上
-  ///   302 该不该重发本来就没有一致的答案——但要把 `Location` 解析出来当作链条终
-  ///   点交给判据。不这么做，会话过期会表现为「返回了一段 HTML 却解析不出课表」。
+  /// - **未登录时它回的是 302 跳认证方**，不是 401。POST 不跟随重定向，但这里不能
+  ///   就此认定会话失效，见 [_postFormOnce]。
   Future<Response<dynamic>> postForm(
     Uri url,
     Map<String, String> fields,
@@ -98,19 +97,50 @@ class RucHttp {
     Map<String, String> headers = const {},
   }) =>
       _settle(system, url, () async {
-        final response = await _dio.postUri<dynamic>(
-          url,
-          data: fields,
-          options: Options(
-            contentType: Headers.formUrlEncodedContentType,
-            // 不加 X-Requested-With，理由见 _follow。金智的接口不带它照样返回
-            // 数据，实测与浏览器发的那一份逐字节相同。
-            headers: {'Referer': '${url.origin}/', ...headers},
-          ),
-        );
-        final location = response.headers.value('location');
-        return (location == null ? url : url.resolve(location), response);
+        final (terminal, response) = await _postFormOnce(url, fields, headers);
+        if (!_redirects(response)) return (terminal, response);
+
+        // **跳转不等于没登录，多半只是这个子系统还没有自己的会话。**持票访问任何
+        // 系统都会途经认证方，而子系统的会话正是在那一串 302 里被签发的：GET 跟随
+        // 重定向，顺手就把会话领了回来；POST 不跟随，于是每次都停在认证方的登录页。
+        //
+        // 少了下面这一步，一个只发 POST 的模块永远建不起自己的会话，界面上显示
+        // 「需要重新登录」，而用户其实一直是登录着的——点一下登录之后能好，靠的是
+        // 登录页那个 GET 探针替它把会话领了回来。2026-09-05 真机踩到。
+        //
+        // 沿着链条走的是 GET，不是把表单重发给认证方；链条走完再把这个 POST 原样
+        // 发一次。真的没登录，第二次仍会停在登录页，由判据在外层认定失效。
+        await _follow(terminal, headers: headers);
+        return _postFormOnce(url, fields, headers);
       });
+
+  static bool _redirects(Response<dynamic> response) {
+    final status = response.statusCode!;
+    return status >= 300 && status < 400;
+  }
+
+  /// 发一次表单 POST，并把 `Location` 解析成链条终点交给判据。
+  ///
+  /// 终点必须算出来：不算的话，会话真的失效时表现为「返回了一段 HTML 却解析不出
+  /// 数据」，看起来像接口变了。
+  Future<(Uri, Response<dynamic>)> _postFormOnce(
+    Uri url,
+    Map<String, String> fields,
+    Map<String, String> headers,
+  ) async {
+    final response = await _dio.postUri<dynamic>(
+      url,
+      data: fields,
+      options: Options(
+        contentType: Headers.formUrlEncodedContentType,
+        // 不加 X-Requested-With，理由见 _follow。金智的接口不带它照样返回数据，
+        // 实测与浏览器发的那一份逐字节相同。
+        headers: {'Referer': '${url.origin}/', ...headers},
+      ),
+    );
+    final location = response.headers.value('location');
+    return (location == null ? url : url.resolve(location), response);
+  }
 
   /// 把一次请求交给系统自己的判据：先判凭据，再判模块要不要初始化。
   ///
