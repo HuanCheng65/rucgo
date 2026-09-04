@@ -4,6 +4,7 @@ import '../../auth/topology.dart';
 import '../../design/components.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../net/http_client.dart';
 import '../../systems/graduate/timetable.dart';
 import '../../systems/loadable.dart';
 import '../app_context.dart';
@@ -132,7 +133,24 @@ class _TimetablePageState extends State<TimetablePage> {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(Gap.xs, Gap.m, 0, Gap.l),
-              child: Text(l10n.tabTimetable, style: context.type.pageTitle),
+              child: Row(
+                children: [
+                  Expanded(
+                    child:
+                        Text(l10n.tabTimetable, style: context.type.pageTitle),
+                  ),
+                  // 只在有东西可刷的时候摆出来。一份都还没有的时候，页面正中本来
+                  // 就有「重试」，再摆一个按钮是两个入口做同一件事。
+                  if (shown != null)
+                    _RefreshButton(
+                      // 刷新没成功，屏幕上这份就是旧的。红点说的是这件事，不是
+                      // 「有新东西」。
+                      marked: _refresh is! Loading && _refresh is! Ready,
+                      spinning: _refresh is Loading,
+                      onPressed: () => _load(shown.timetable.term),
+                    ),
+                ],
+              ),
             ),
             if (shown != null) _body(shown) else _blank(l10n),
           ],
@@ -158,26 +176,36 @@ class _TimetablePageState extends State<TimetablePage> {
           ),
       };
 
-  /// 有课表在，但刷新没成功时的那一行提示。
+  /// 有课表在、但刷新没成功时的那一段提示。
   ///
-  /// **不能不说。**画出来的是一份旧课表，而调过课、换过教室的话它就是错的。这里
-  /// 写清楚它是什么时候取的，并把服务端的原话一并带上——「加载失败」四个字看不出
-  /// 是没网还是接口变了。
-  Widget? _staleNote(L10n l10n) => switch (_refresh) {
-        Loading() || Ready() => null,
-        NeedsLogin(system: final system) => RucMessage(
-            text: l10n.timetableStale(formatMoment(l10n, _shown!.fetchedAt)),
-            detail: l10n.stateNeedsLogin(system.provider.label(l10n)),
-            actionLabel: l10n.actionLogin,
-            onAction: () => _signIn(system),
-          ),
-        Failed(error: final error) => RucMessage(
-            text: l10n.timetableStale(formatMoment(l10n, _shown!.fetchedAt)),
-            detail: '$error',
-            actionLabel: l10n.actionRetry,
-            onAction: () => _load(_shown!.timetable.term),
-          ),
-      };
+  /// **旧课表这件事本身一定要说。**调过课、换过教室的话它就是错的，而一个红点说不
+  /// 出「这份是哪天的」。所以时间那一行任何情况下都在。
+  ///
+  /// **但没网时不摆错误原文。**没网是日常，不是故障；那四行 `Failed host lookup`
+  /// 每周要看好几次，还把课表挤下去半屏。其余的失败照旧原样显示——响应体变了、
+  /// 服务端报错、会话失效，看不到原文就查不出来，那才是错误详情该在的场合。
+  Widget? _staleNote(L10n l10n) {
+    final when = l10n.timetableStale(formatMoment(l10n, _shown!.fetchedAt));
+    return switch (_refresh) {
+      Loading() || Ready() => null,
+      NeedsLogin(system: final system) => RucMessage(
+          text: when,
+          detail: l10n.stateNeedsLogin(system.provider.label(l10n)),
+          actionLabel: l10n.actionLogin,
+          onAction: () => _signIn(system),
+        ),
+      Failed(error: final error) when isOffline(error) => Padding(
+          padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, 0),
+          child: Text(when, style: context.type.rowMeta),
+        ),
+      Failed(error: final error) => RucMessage(
+          text: when,
+          detail: '$error',
+          actionLabel: l10n.actionRetry,
+          onAction: () => _load(_shown!.timetable.term),
+        ),
+    };
+  }
 
   Widget _body(_Shown shown) {
     final timetable = shown.timetable;
@@ -222,6 +250,62 @@ class _TimetablePageState extends State<TimetablePage> {
       backgroundColor: context.colors.surface,
       showDragHandle: true,
       builder: (_) => _CourseSheet(course: course, meeting: meeting),
+    );
+  }
+}
+
+/// 标题右边的刷新按钮。屏幕上是旧数据时，右上角挂一个点。
+class _RefreshButton extends StatelessWidget {
+  const _RefreshButton({
+    required this.marked,
+    required this.spinning,
+    required this.onPressed,
+  });
+
+  /// 屏幕上这份是旧的。
+  final bool marked;
+
+  /// 正在刷新。
+  final bool spinning;
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return IconButton(
+      onPressed: spinning ? null : onPressed,
+      color: c.textSecondary,
+      icon: spinning
+          // 转圈的时候不挂点：正在处理的事不必再提醒一次。尺寸与图标对齐，
+          // 否则按钮会在两种状态之间跳一下。
+          ? SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(
+                  strokeWidth: 2, color: c.textTertiary),
+            )
+          : Stack(
+              clipBehavior: Clip.none,
+              children: [
+                const Icon(Icons.refresh, size: 22),
+                if (marked)
+                  Positioned(
+                    right: -1,
+                    top: -1,
+                    child: Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: c.brand,
+                        shape: BoxShape.circle,
+                        // 描一圈页面底色，红点压在图标笔画上时才分得开。
+                        border: Border.all(color: c.background, width: 1),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
     );
   }
 }
@@ -466,8 +550,9 @@ class TimetableGrid extends StatelessWidget {
               height:
                   (meeting.toPeriod - meeting.fromPeriod + 1) * _rowHeight - 2,
               child: _Block(
-                meeting: meeting,
+                room: meeting.room,
                 course: timetable.courseOf(meeting),
+                tint: _tintFor(context, timetable, meeting),
                 onTap: () => onTap(meeting),
               ),
             ),
@@ -505,6 +590,19 @@ class TimetableGrid extends StatelessWidget {
     return [for (var weekday = 1; weekday <= last; weekday++) weekday];
   }
 
+  /// 这一块该用色板里的哪一档。
+  ///
+  /// 序号由 [Timetable.tintOf] 给出，同一学期内固定；深浅两套主题各自从 [RucColors]
+  /// 里取自己那一份，这里不判断当前是哪套。门数超过色板长度就绕回来重复。
+  static CourseTint _tintFor(
+    BuildContext context,
+    Timetable timetable,
+    Meeting meeting,
+  ) {
+    final palette = context.colors.courses;
+    return palette[timetable.tintOf(meeting.classCode) % palette.length];
+  }
+
   /// 整张表共用的那套节次。
   ///
   /// 「全学期只有一套方案」由 [Timetable] 在装配时查过了，这里取任意一块的即可。
@@ -515,20 +613,24 @@ class TimetableGrid extends StatelessWidget {
 /// 表上的一块课。
 class _Block extends StatelessWidget {
   const _Block({
-    required this.meeting,
+    required this.room,
     required this.course,
+    required this.tint,
     required this.onTap,
   });
 
-  final Meeting meeting;
+  final String room;
   final CourseTask course;
+
+  /// 这门课的颜色。同一门课在整张表上是同一个，见 [Timetable.tintOf]。
+  final CourseTint tint;
+
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
     return Material(
-      color: c.brandMuted,
+      color: tint.surface,
       borderRadius: BorderRadius.circular(Gap.s),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -544,7 +646,7 @@ class _Block extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 11,
                     height: 1.2,
-                    color: c.brandOnMuted,
+                    color: tint.text,
                     fontWeight: FontWeight.w500,
                   ),
                   overflow: TextOverflow.fade,
@@ -552,8 +654,13 @@ class _Block extends StatelessWidget {
               ),
               const SizedBox(height: 2),
               Text(
-                meeting.room,
-                style: TextStyle(fontSize: 10, height: 1.2, color: c.textSecondary),
+                room,
+                // 教室也走这门课的字色，只是淡一档：底色有八种，一律用中性灰会
+                // 在有的块上偏亮、有的块上偏暗。
+                style: TextStyle(
+                    fontSize: 10,
+                    height: 1.2,
+                    color: tint.text.withValues(alpha: 0.72)),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),

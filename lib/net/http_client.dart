@@ -35,6 +35,15 @@ class SessionExpired implements Exception {
       'SessionExpired(${system.id.name} via ${provider.id.name}, $url → $terminal)';
 }
 
+/// 这个错误是不是「就是没网」。
+///
+/// 只认连接这一层的两种：域名解析不了、连不上。**别的一律不算**——响应体变了、
+/// 服务端报错、会话失效，那些看不到原文就查不出来，不该被归进「网络不好」里收走。
+bool isOffline(Object error) =>
+    error is DioException &&
+    (error.type == DioExceptionType.connectionError ||
+        error.type == DioExceptionType.connectionTimeout);
+
 class RucHttp {
   RucHttp({
     required this.jar,

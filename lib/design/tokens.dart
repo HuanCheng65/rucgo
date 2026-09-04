@@ -45,6 +45,7 @@ class RucColors extends ThemeExtension<RucColors> {
     required this.brandMuted,
     required this.brandOnMuted,
     required this.warning,
+    required this.courses,
   });
 
   /// 页面底色。
@@ -74,6 +75,10 @@ class RucColors extends ThemeExtension<RucColors> {
 
   final Color warning;
 
+  /// 课表上给各门课分色的色板，见 [CoursePalette]。放在这里而不是让界面直接取
+  /// [CoursePalette]，是为了让组件照旧「取到的就是当前主题那一套」，不必自己判断。
+  final List<CourseTint> courses;
+
   static const light = RucColors(
     background: Color(0xFFF7F6F4),
     surface: Color(0xFFFFFFFF),
@@ -86,6 +91,7 @@ class RucColors extends ThemeExtension<RucColors> {
     brandMuted: Color(0xFFF6E9E9),
     brandOnMuted: Color(0xFF8C1D24),
     warning: Color(0xFFB4690E),
+    courses: CoursePalette.light,
   );
 
   static const dark = RucColors(
@@ -101,6 +107,7 @@ class RucColors extends ThemeExtension<RucColors> {
     brandMuted: Color(0xFF3A2124),
     brandOnMuted: Color(0xFFE9A3AA),
     warning: Color(0xFFDDA05A),
+    courses: CoursePalette.dark,
   );
 
   @override
@@ -110,6 +117,57 @@ class RucColors extends ThemeExtension<RucColors> {
   @override
   RucColors lerp(ThemeExtension<RucColors>? other, double t) =>
       t < 0.5 ? this : (other as RucColors? ?? this);
+}
+
+// ---------------------------------------------------------------------------
+// 课程色板
+// ---------------------------------------------------------------------------
+
+/// 一门课在表上的底色与字色。
+class CourseTint {
+  const CourseTint({required this.surface, required this.text});
+
+  final Color surface;
+  final Color text;
+}
+
+/// 课表上给各门课分色用的色板。
+///
+/// **两条硬约束，色值就是照着它们算出来的，不是挑出来的：**
+///
+/// 1. **每一格与它所在的底面的明度差必须一致。**否则同一张表上，绿的那门课会淡到
+///    看不出是一块，蓝的那门却像被框了起来——绿色对相对亮度的贡献是蓝色的十倍。
+///    所以八个色相都被调到与人大红那块浅底（`brandMuted`）同样的相对亮度：浅色主题
+///    下每块对页面底色都是 1.09–1.10，深色主题下对卡片底色都是 1.15–1.17。
+/// 2. **字压在自己那块底色上要读得出来。**八对全部在 7.1 以上，远过 WCAG AA 的
+///    4.5——表上的字只有十一像素，标准线在这里不够用。
+///
+/// 色相取八个，等距偏暖，起点是人大红。八个够用：本学期七门课，而超过八门时颜色
+/// 开始重复也不碍事——分色是为了扫一眼认出「这是同一门课」，不是给课编号。
+abstract final class CoursePalette {
+  static const light = [
+    CourseTint(surface: Color(0xFFF8E9EA), text: Color(0xFF7A2329)), // 砖红
+    CourseTint(surface: Color(0xFFF6E9E0), text: Color(0xFF60391C)), // 赭石
+    CourseTint(surface: Color(0xFFF3EBD5), text: Color(0xFF4E4117)), // 琥珀
+    CourseTint(surface: Color(0xFFDEF2D1), text: Color(0xFF2C4B16)), // 苔绿
+    CourseTint(surface: Color(0xFFD4F3E9), text: Color(0xFF164B3B)), // 松绿
+    CourseTint(surface: Color(0xFFE0EEF6), text: Color(0xFF1C475F)), // 湖蓝
+    CourseTint(surface: Color(0xFFEAEAF9), text: Color(0xFF3030A6)), // 靛青
+    CourseTint(surface: Color(0xFFF7E8F8), text: Color(0xFF6D2172)), // 紫藤
+  ];
+
+  static const dark = [
+    CourseTint(surface: Color(0xFF3F1E20), text: Color(0xFFDDA7AA)), // 砖红
+    CourseTint(surface: Color(0xFF342419), text: Color(0xFFD4AD8F)), // 赭石
+    CourseTint(surface: Color(0xFF2E2815), text: Color(0xFFC9B372)), // 琥珀
+    CourseTint(surface: Color(0xFF1E2B14), text: Color(0xFF8DC465)), // 苔绿
+    CourseTint(surface: Color(0xFF152C25), text: Color(0xFF67C5A9)), // 松绿
+    CourseTint(surface: Color(0xFF192A35), text: Color(0xFF8EBAD4)), // 湖蓝
+    CourseTint(surface: Color(0xFF24244B), text: Color(0xFFB1B1E1)), // 靛青
+    CourseTint(surface: Color(0xFF3A1D3D), text: Color(0xFFD8A3DC)), // 紫藤
+  ];
+
+  static const count = 8;
 }
 
 // ---------------------------------------------------------------------------
