@@ -231,6 +231,17 @@
   "bookingOtherEntries": "Other booking systems",
   "bookingOtherEntriesHint": "Classroom loans, visitor passes and the like",
 
+  "cardSchedule": "Agenda",
+  "scheduleEmpty": "Nothing scheduled today",
+  "scheduleAllDay": "All day",
+  "scheduleSpan": "{from}\u2013{to}",
+  "@scheduleSpan": {
+    "placeholders": {
+      "from": { "type": "DateTime", "format": "Hm" },
+      "to": { "type": "DateTime", "format": "Hm" }
+    }
+  },
+
   "timetableTerm": "Term",
   "timetableWeek": "Week {week}",
   "@timetableWeek": {

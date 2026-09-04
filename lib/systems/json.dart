@@ -15,6 +15,20 @@ Map<String, dynamic> asJsonObject(dynamic body) {
   throw FormatException('响应体既不是 JSON 对象也不是字符串：${body.runtimeType}');
 }
 
+/// 同上，但顶层是数组。
+///
+/// 校内接口绝大多数裹着一层信封，顶层是对象；日程中心那个模块直接给数组。归一
+/// 这一步与 [asJsonObject] 是同一件事，只是形状不同。
+List<dynamic> asJsonList(dynamic body) {
+  if (body is List) return body;
+  if (body is String) {
+    final decoded = jsonDecode(body);
+    if (decoded is List) return decoded;
+    throw FormatException('响应体是 JSON，但顶层不是数组：${decoded.runtimeType}');
+  }
+  throw FormatException('响应体既不是 JSON 数组也不是字符串：${body.runtimeType}');
+}
+
 /// 描述一段 JSON 的**结构**：键名、类型、集合长度，不含任何取值。
 ///
 /// 接一个新系统时最费事的一步，是弄清它某个接口回的字段长什么样；而调试页对成功

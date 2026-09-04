@@ -1,0 +1,249 @@
+[
+ {
+  "day": "2026-09-07 00:00:00",
+  "events": [
+   {
+    "beginTime": "2026-09-07 00:00:00",
+    "endTime": "2026-09-07 23:59:00",
+    "schedule": {
+     "assignAlarm": 0,
+     "assignDeleted": false,
+     "assignGroup": "InternalUsers",
+     "assignId": 670,
+     "assignRecursiveOrg": false,
+     "assignSharing": "",
+     "assignToOrgId": 0,
+     "assignToUserId": 0,
+     "assignType": 2,
+     "assignVersion": 0,
+     "cateGory": {
+      "color": "rgb(181, 140, 90)",
+      "defaultAssinment": "",
+      "disabled": false,
+      "extKey": "sys:",
+      "extProperties": {},
+      "id": -5,
+      "name": "校历",
+      "shortName": "校历",
+      "sort": 2
+     },
+     "content": "",
+     "createByLoginName": "admin",
+     "createByName": "系统管理员",
+     "createDate": "2026-06-18 08:45:55",
+     "deleted": false,
+     "effectiveTime": "2026-09-07 00:00:00",
+     "finishTime": "2026-09-07 23:59:00",
+     "id": 1786,
+     "includeHoliday": true,
+     "location": "",
+     "personal": 1,
+     "personalAlarm": 0,
+     "personalSharing": "",
+     "publisher": "1",
+     "showcategory_id": -5,
+     "tag1": "",
+     "tag10": "",
+     "tag2": "",
+     "tag3": "1",
+     "tag4": "",
+     "tag5": "",
+     "tag6": "",
+     "tag7": "",
+     "tag8": "",
+     "tag9": "",
+     "timeTable": "{\"begin\":1788710400000,\"end\":1788796740000,\"repeatType\":0}",
+     "timeUnit": {
+      "begin": "2026-09-07 00:00:00",
+      "end": "2026-09-07 23:59:00",
+      "repeatType": 0
+     },
+     "title": "学期开始",
+     "url": "",
+     "version": 0
+    }
+   },
+   {
+    "beginTime": "2026-09-07 14:00:00",
+    "endTime": "2026-09-07 16:45:00",
+    "schedule": {
+     "assignAlarm": 0,
+     "assignDeleted": false,
+     "assignRecursiveOrg": false,
+     "assignToOrgId": 0,
+     "assignToUserId": 0,
+     "assignType": 0,
+     "assignVersion": 0,
+     "cateGory": {
+      "color": "rgb(93, 141, 3)",
+      "defaultAssinment": "",
+      "disabled": true,
+      "extKey": "sys:",
+      "extProperties": {},
+      "id": -2,
+      "name": "课表",
+      "shortName": "课表",
+      "sort": 1
+     },
+     "content": "课程:计算机网络01;上课时间：星期1 第7～9节;老师:教师己",
+     "deleted": false,
+     "effectiveTime": "2026-09-07 14:00:00",
+     "finishTime": "2026-09-07 16:45:00",
+     "id": 0,
+     "includeHoliday": false,
+     "location": "立德807",
+     "personal": 1,
+     "personalAlarm": 0,
+     "timeTable": "{\"repeatType\":0,\"end\":1788770700000,\"begin\":1788760800000}",
+     "timeUnit": {
+      "begin": "2026-09-07 14:00:00",
+      "end": "2026-09-07 16:45:00",
+      "repeatType": 0
+     },
+     "title": "计算机网络01",
+     "version": 0
+    }
+   },
+   {
+    "beginTime": "2026-09-07 18:00:00",
+    "endTime": "2026-09-07 19:30:00",
+    "schedule": {
+     "assignAlarm": 0,
+     "assignDeleted": false,
+     "assignRecursiveOrg": false,
+     "assignToOrgId": 0,
+     "assignToUserId": 0,
+     "assignType": 0,
+     "assignVersion": 0,
+     "cateGory": {
+      "color": "rgb(93, 141, 3)",
+      "defaultAssinment": "",
+      "disabled": true,
+      "extKey": "sys:",
+      "extProperties": {},
+      "id": -2,
+      "name": "课表",
+      "shortName": "课表",
+      "sort": 1
+     },
+     "content": "课程:学术写作01;上课时间：星期1 第11～12节;老师:教师戊",
+     "deleted": false,
+     "effectiveTime": "2026-09-07 18:00:00",
+     "finishTime": "2026-09-07 19:30:00",
+     "id": 0,
+     "includeHoliday": false,
+     "location": "立德607",
+     "personal": 1,
+     "personalAlarm": 0,
+     "timeTable": "{\"repeatType\":0,\"end\":1788780600000,\"begin\":1788775200000}",
+     "timeUnit": {
+      "begin": "2026-09-07 18:00:00",
+      "end": "2026-09-07 19:30:00",
+      "repeatType": 0
+     },
+     "title": "学术写作01",
+     "version": 0
+    }
+   }
+  ],
+  "holidayName": "",
+  "isHoliday": false,
+  "teachingWeek": 0
+ },
+ {
+  "day": "2026-09-08 00:00:00",
+  "events": [
+   {
+    "beginTime": "2026-09-08 10:00:00",
+    "endTime": "2026-09-08 11:30:00",
+    "schedule": {
+     "assignAlarm": 0,
+     "assignDeleted": false,
+     "assignRecursiveOrg": false,
+     "assignToOrgId": 0,
+     "assignToUserId": 0,
+     "assignType": 0,
+     "assignVersion": 0,
+     "cateGory": {
+      "color": "rgb(93, 141, 3)",
+      "defaultAssinment": "",
+      "disabled": true,
+      "extKey": "sys:",
+      "extProperties": {},
+      "id": -2,
+      "name": "课表",
+      "shortName": "课表",
+      "sort": 1
+     },
+     "content": "课程:科学技术哲学;上课时间：星期2 第3～4节;老师:教师辛",
+     "deleted": false,
+     "effectiveTime": "2026-09-08 10:00:00",
+     "finishTime": "2026-09-08 11:30:00",
+     "id": 0,
+     "includeHoliday": false,
+     "location": "国学楼226",
+     "personal": 1,
+     "personalAlarm": 0,
+     "timeTable": "{\"repeatType\":0,\"end\":1788838200000,\"begin\":1788832800000}",
+     "timeUnit": {
+      "begin": "2026-09-08 10:00:00",
+      "end": "2026-09-08 11:30:00",
+      "repeatType": 0
+     },
+     "title": "科学技术哲学",
+     "version": 0
+    }
+   },
+   {
+    "beginTime": "2026-09-08 18:00:00",
+    "endTime": "2026-09-08 20:25:00",
+    "schedule": {
+     "assignAlarm": 0,
+     "assignDeleted": false,
+     "assignRecursiveOrg": false,
+     "assignToOrgId": 0,
+     "assignToUserId": 0,
+     "assignType": 0,
+     "assignVersion": 0,
+     "cateGory": {
+      "color": "rgb(93, 141, 3)",
+      "defaultAssinment": "",
+      "disabled": true,
+      "extKey": "sys:",
+      "extProperties": {},
+      "id": -2,
+      "name": "课表",
+      "shortName": "课表",
+      "sort": 1
+     },
+     "content": "课程:分布式系统01;上课时间：星期2 第11～13节;老师:教师丁",
+     "deleted": false,
+     "effectiveTime": "2026-09-08 18:00:00",
+     "finishTime": "2026-09-08 20:25:00",
+     "id": 0,
+     "includeHoliday": false,
+     "location": "立德807",
+     "personal": 1,
+     "personalAlarm": 0,
+     "timeTable": "{\"repeatType\":0,\"end\":1788870300000,\"begin\":1788861600000}",
+     "timeUnit": {
+      "begin": "2026-09-08 18:00:00",
+      "end": "2026-09-08 20:25:00",
+      "repeatType": 0
+     },
+     "title": "分布式系统01",
+     "version": 0
+    }
+   }
+  ],
+  "holidayName": "",
+  "isHoliday": false,
+  "teachingWeek": 0
+ },
+ {
+  "day": "2026-09-09 00:00:00",
+  "holidayName": "",
+  "isHoliday": false,
+  "teachingWeek": 0
+ }
+]

@@ -5,6 +5,7 @@ import '../../auth/topology.dart';
 import '../downloads.dart';
 import '../json.dart';
 import 'notice.dart';
+import 'schedule.dart';
 import 'service_app.dart';
 
 /// 门户（my.ruc.edu.cn）的数据接口。
@@ -28,6 +29,9 @@ class PortalRepository {
   /// 传错不会报错，服务端照样回 `result: "1"`，只是把 `data` 换成空数组。这类
   /// 参数一律照抄浏览器里的真实请求，不要跨模块复用。
   static const _serviceSource = 'YXM9MiZwPTEmbT1OJg__';
+
+  /// 日程中心那个模块的调用来源标识。解出来是 `at=1&p=1&m=N&`，与前两个都不同。
+  static const _calendarSource = 'YXQ9MSZwPTEmbT1OJg__';
 
   /// 通知公告所在的栏目。
   static const _noticeFolder = '597';
@@ -105,6 +109,36 @@ class PortalRepository {
           .replace(queryParameters: {'_p': _serviceSource}),
     );
     return parseServiceApps(asJsonObject(response.data));
+  }
+
+  /// 某一段日期区间里的日程，按天分组，含没有事的那些天。
+  ///
+  /// [from] 与 [to] 只取日期部分，两端都含。接口收的是 UTC 时刻，本地那一天的
+  /// 零点到二十三点五十九分换算过去正好是它要的区间。
+  ///
+  /// **`categoryIds` 与 `_p` 这个模块都不看**：实测传单个分类、传错来源标识、
+  /// 整个不传，返回的都是同一份全量。分类筛选因此只能在本地做。仍然照原样带上
+  /// 它们——门户别的模块里传错这两个参数会静默返回空，而带对了不花什么代价。
+  Future<List<ScheduleDay>> schedule({
+    required DateTime from,
+    required DateTime to,
+  }) async {
+    final begin = DateTime(from.year, from.month, from.day);
+    final end = DateTime(to.year, to.month, to.day, 23, 59, 59);
+
+    final response = await _sessions.get(
+      portalSystem,
+      Uri.parse('$_host/calendar/mgr/api/ruc/calendarList.rst')
+          .replace(queryParameters: {
+        '_p': _calendarSource,
+        'queryType': '2',
+        'categoryIds': '0,-2,-5',
+        'fromDate': begin.toUtc().toIso8601String(),
+        'endDate': end.toUtc().toIso8601String(),
+        'type': '0',
+      }),
+    );
+    return parseSchedule(asJsonList(response.data));
   }
 
   /// 把附件下载到本地，返回落盘后的文件。已经下过就直接返回，不重复下载。
