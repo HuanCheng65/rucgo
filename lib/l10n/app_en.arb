@@ -254,11 +254,9 @@
       "to": { "type": "DateTime", "format": "Md" }
     }
   },
-  "timetableThisWeek": "This week",
   "timetableToThisWeek": "Back to this week",
-  "timetableBeforeTerm": "Term has not started",
   "timetableEmpty": "No classes this term",
-  "timetableStale": "Showing the timetable fetched {when}",
+  "timetableStale": "Updated {when}",
   "@timetableStale": {
     "placeholders": { "when": { "type": "String" } }
   },
@@ -269,13 +267,6 @@
     "placeholders": {
       "from": { "type": "int" },
       "to": { "type": "int" }
-    }
-  },
-  "timetableClock": "{from}\u2013{to}",
-  "@timetableClock": {
-    "placeholders": {
-      "from": { "type": "String" },
-      "to": { "type": "String" }
     }
   },
   "timetableFieldTeachers": "Taught by",

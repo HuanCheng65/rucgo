@@ -194,13 +194,15 @@ class _TimetablePageState extends State<TimetablePage> {
   ///
   /// **旧课表这件事一定要说。**调过课、换过教室的话它就是错的，而一个红点说不出
   /// 「这份是哪天的」。刷新成功时不出现——那时它就是新的，不必每次都念一遍。
+  ///
+  /// 用的是短一档的时间写法：这里是注脚，不是正文，「更新于 02:17」够了。
   Widget? _caption(L10n l10n) {
     final shown = _shown;
     if (shown == null || _refresh is Loading || _refresh is Ready) return null;
     return Padding(
       padding: const EdgeInsets.only(top: Gap.xs),
       child: Text(
-        l10n.timetableStale(formatMoment(l10n, shown.fetchedAt)),
+        l10n.timetableStale(formatMomentShort(l10n, shown.fetchedAt)),
         style: context.type.rowMeta,
       ),
     );

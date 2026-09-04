@@ -449,13 +449,11 @@
       "to": { "type": "DateTime", "format": "Md" }
     }
   },
-  "timetableThisWeek": "本周",
   "timetableToThisWeek": "回到本周",
-  "timetableBeforeTerm": "学期尚未开始",
   "timetableEmpty": "本学期没有课表",
-  "timetableStale": "显示的是{when}取得的课表",
+  "timetableStale": "更新于{when}",
   "@timetableStale": {
-    "description": "缓存顶上来的课表，刷新没成功时说明它是什么时候取的",
+    "description": "标题下的注脚，说明屏幕上这份课表取回的时间",
     "placeholders": { "when": { "type": "String" } }
   },
   "timetableCourses": "本学期课程",
@@ -465,14 +463,6 @@
     "placeholders": {
       "from": { "type": "int" },
       "to": { "type": "int" }
-    }
-  },
-  "timetableClock": "{from}–{to}",
-  "@timetableClock": {
-    "description": "一块课的起止时刻，写成「14:00–16:45」",
-    "placeholders": {
-      "from": { "type": "String" },
-      "to": { "type": "String" }
     }
   },
   "timetableFieldTeachers": "任课教师",
