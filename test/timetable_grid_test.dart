@@ -3,7 +3,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/design/theme.dart';
+import 'package:rucgo/design/tokens.dart';
 import 'package:rucgo/l10n/l10n.dart';
+import 'package:rucgo/systems/graduate/course_tints.dart';
 import 'package:rucgo/systems/graduate/timetable.dart';
 import 'package:rucgo/systems/json.dart';
 import 'package:rucgo/ui/timetable/timetable_page.dart';
@@ -49,9 +51,14 @@ Future<void> _pump(WidgetTester tester, int week) async {
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
 
+  final timetable = _timetable();
   await tester.pumpWidget(_host(
     TimetableGrid(
-      timetable: _timetable(),
+      timetable: timetable,
+      tints: const CourseTints.empty().reconcile(
+        [for (final course in timetable.courses) course.classCode],
+        slotCount: CoursePalette.count,
+      ),
       week: week,
       onTap: (_) {},
     ),

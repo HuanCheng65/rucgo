@@ -4,6 +4,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'auth/session_manager.dart';
 import 'auth/session_store.dart';
 import 'design/theme.dart';
+import 'design/tokens.dart';
 import 'l10n/l10n.dart';
 import 'net/http_client.dart';
 import 'systems/booking/booking_repository.dart';
@@ -37,7 +38,8 @@ Future<void> main() async {
       sessions: sessions,
       portal: PortalRepository(sessions, downloads),
       booking: BookingRepository(sessions),
-      graduate: GraduateRepository(sessions, graduateCache),
+      graduate: GraduateRepository(sessions, graduateCache,
+          tintSlots: CoursePalette.count),
       downloads: downloads,
     ),
   ));

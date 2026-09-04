@@ -2,7 +2,19 @@ import '../../auth/session_manager.dart';
 import '../../auth/topology.dart';
 import '../cache.dart';
 import '../json.dart';
+import 'course_tints.dart';
 import 'timetable.dart';
+
+/// 一个学期的课表，连同每门课分到的颜色。
+///
+/// 两者一起交出去，是因为分色要读写磁盘，而 [Timetable] 是一个纯粹由 JSON 装配出来
+/// 的模型，不该碰存储。
+class TermTimetable {
+  const TermTimetable(this.timetable, this.tints);
+
+  final Timetable timetable;
+  final CourseTints tints;
+}
 
 /// 研究生教育信息系统的数据接口。
 ///
@@ -15,15 +27,20 @@ import 'timetable.dart';
 /// 读缓存分成两个方法，由界面决定先画哪个——把「先拿旧的顶上、同时去要新的」这条
 /// 策略藏进仓库，调用方就说不清屏幕上那份是什么时候的了。
 class GraduateRepository {
-  GraduateRepository(this._sessions, this._cache);
+  GraduateRepository(this._sessions, this._cache, {required this.tintSlots});
 
   final SessionManager _sessions;
   final JsonCache _cache;
+
+  /// 色板有多少档。由界面层给出——色板是主题的事，仓库不认识主题，只需要知道
+  /// 「有几个坑」。
+  final int tintSlots;
 
   static final _base = Uri.parse('https://yjs2.ruc.edu.cn/gsapp/sys/wdkbapp/');
 
   static const _termsKey = 'terms';
   static String _timetableKey(Term term) => 'timetable-${term.code}';
+  static String _tintsKey(Term term) => 'tints-${term.code}';
 
   /// 已开放课表的学年学期，新的在前。
   ///
@@ -56,7 +73,7 @@ class GraduateRepository {
   /// 打服务端。
   ///
   /// 没选课的学期返回的是空的 `rwList`／`jgList`，那不是错误，是一份空课表。
-  Future<Timetable> timetable(Term term) async {
+  Future<TermTimetable> timetable(Term term) async {
     final response = await _sessions.postForm(
       graduateSystem,
       _base.resolve('bykb/loadXskbData.do'),
@@ -65,14 +82,36 @@ class GraduateRepository {
 
     final body = timetableBody(asJsonObject(response.data));
     await _cache.write(_timetableKey(term), body);
-    return Timetable.fromJson(body, term);
+    final timetable = Timetable.fromJson(body, term);
+    return TermTimetable(timetable, await _tints(term, timetable));
   }
 
   /// 上次取回来的那个学期的课表。没存过返回 null。
-  Future<Cached<Timetable>?> cachedTimetable(Term term) async {
+  Future<Cached<TermTimetable>?> cachedTimetable(Term term) async {
     final cached = await _cache.read(_timetableKey(term));
-    return cached?.map(
-        (body) => Timetable.fromJson(timetableBody(asJsonObject(body)), term));
+    if (cached == null) return null;
+    final timetable =
+        Timetable.fromJson(timetableBody(asJsonObject(cached.value)), term);
+    return Cached(
+      value: TermTimetable(timetable, await _tints(term, timetable)),
+      fetchedAt: cached.fetchedAt,
+    );
+  }
+
+  /// 这学期每门课分到色板的哪一档，按需补齐并存下来。
+  ///
+  /// **存下来是为了增退课时其余的课不换色**，理由见 [CourseTints]。写回只在真的变了
+  /// 的时候发生，翻周、切页反复读同一份课表不会一直写盘。
+  Future<CourseTints> _tints(Term term, Timetable timetable) async {
+    final stored = CourseTints.fromJson((await _cache.read(_tintsKey(term)))?.value);
+    final tints = stored.reconcile(
+      [for (final course in timetable.courses) course.classCode],
+      slotCount: tintSlots,
+    );
+    if (!tints.sameAs(stored)) {
+      await _cache.write(_tintsKey(term), tints.toJson());
+    }
+    return tints;
   }
 
   static List<Term> _parseTerms(Map<String, dynamic> body) => [

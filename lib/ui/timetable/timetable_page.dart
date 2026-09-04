@@ -5,6 +5,8 @@ import '../../design/components.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
+import '../../systems/graduate/course_tints.dart';
+import '../../systems/graduate/graduate_repository.dart';
 import '../../systems/graduate/timetable.dart';
 import '../../systems/loadable.dart';
 import '../app_context.dart';
@@ -30,10 +32,13 @@ class TimetablePage extends StatefulWidget {
 
 /// 屏幕上正显示的那一份：学期清单、课表，以及它是什么时候取回来的。
 class _Shown {
-  const _Shown(this.terms, this.timetable, this.fetchedAt);
+  const _Shown(this.terms, this.loaded, this.fetchedAt);
 
   final List<Term> terms;
-  final Timetable timetable;
+  final TermTimetable loaded;
+
+  Timetable get timetable => loaded.timetable;
+  CourseTints get tints => loaded.tints;
 
   /// 取回来的时间。缓存顶上来的那一份可能是几天前的，要如实说出来。
   final DateTime fetchedAt;
@@ -78,7 +83,7 @@ class _TimetablePageState extends State<TimetablePage> {
             ? null
             : _Shown(terms, cached.value, cached.fetchedAt);
         if (cached != null) {
-          _week = cached.value.weekOf(DateTime.now()) ?? 1;
+          _week = cached.value.timetable.weekOf(DateTime.now()) ?? 1;
         }
       });
     }
@@ -134,10 +139,19 @@ class _TimetablePageState extends State<TimetablePage> {
             Padding(
               padding: const EdgeInsets.fromLTRB(Gap.xs, Gap.m, 0, Gap.l),
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Expanded(
-                    child:
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
                         Text(l10n.tabTimetable, style: context.type.pageTitle),
+                        // 取得时间跟着标题走。它比副标题轻——只是一句注脚，不该
+                        // 占住正文开头那一行。
+                        ?_caption(l10n),
+                      ],
+                    ),
                   ),
                   // 只在有东西可刷的时候摆出来。一份都还没有的时候，页面正中本来
                   // 就有「重试」，再摆一个按钮是两个入口做同一件事。
@@ -176,40 +190,47 @@ class _TimetablePageState extends State<TimetablePage> {
           ),
       };
 
-  /// 有课表在、但刷新没成功时的那一段提示。
+  /// 标题底下那句注脚：屏幕上这份是什么时候取的。
   ///
-  /// **旧课表这件事本身一定要说。**调过课、换过教室的话它就是错的，而一个红点说不
-  /// 出「这份是哪天的」。所以时间那一行任何情况下都在。
-  ///
-  /// **但没网时不摆错误原文。**没网是日常，不是故障；那四行 `Failed host lookup`
-  /// 每周要看好几次，还把课表挤下去半屏。其余的失败照旧原样显示——响应体变了、
-  /// 服务端报错、会话失效，看不到原文就查不出来，那才是错误详情该在的场合。
-  Widget? _staleNote(L10n l10n) {
-    final when = l10n.timetableStale(formatMoment(l10n, _shown!.fetchedAt));
-    return switch (_refresh) {
-      Loading() || Ready() => null,
-      NeedsLogin(system: final system) => RucMessage(
-          text: when,
-          detail: l10n.stateNeedsLogin(system.provider.label(l10n)),
-          actionLabel: l10n.actionLogin,
-          onAction: () => _signIn(system),
-        ),
-      Failed(error: final error) when isOffline(error) => Padding(
-          padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, 0),
-          child: Text(when, style: context.type.rowMeta),
-        ),
-      Failed(error: final error) => RucMessage(
-          text: when,
-          detail: '$error',
-          actionLabel: l10n.actionRetry,
-          onAction: () => _load(_shown!.timetable.term),
-        ),
-    };
+  /// **旧课表这件事一定要说。**调过课、换过教室的话它就是错的，而一个红点说不出
+  /// 「这份是哪天的」。刷新成功时不出现——那时它就是新的，不必每次都念一遍。
+  Widget? _caption(L10n l10n) {
+    final shown = _shown;
+    if (shown == null || _refresh is Loading || _refresh is Ready) return null;
+    return Padding(
+      padding: const EdgeInsets.only(top: Gap.xs),
+      child: Text(
+        l10n.timetableStale(formatMoment(l10n, shown.fetchedAt)),
+        style: context.type.rowMeta,
+      ),
+    );
   }
+
+  /// 刷新失败时那张要人动手的提示。
+  ///
+  /// **没网不进这里。**没网是日常，不是故障；那四行 `Failed host lookup` 每周要看
+  /// 好几次，还把课表挤下去半屏，而标题下的注脚已经把该说的说了，右上角也有按钮。
+  /// 其余的失败照旧原样显示——响应体变了、服务端报错、会话失效，看不到原文就查不
+  /// 出来，那才是错误详情该在的场合。
+  Widget? _failureNote(L10n l10n) => switch (_refresh) {
+        Loading() || Ready() => null,
+        NeedsLogin(system: final system) => RucMessage(
+            text: l10n.stateNeedsLogin(system.provider.label(l10n)),
+            actionLabel: l10n.actionLogin,
+            onAction: () => _signIn(system),
+          ),
+        Failed(error: final error) when isOffline(error) => null,
+        Failed(error: final error) => RucMessage(
+            text: l10n.stateFailed,
+            detail: '$error',
+            actionLabel: l10n.actionRetry,
+            onAction: () => _load(_shown!.timetable.term),
+          ),
+      };
 
   Widget _body(_Shown shown) {
     final timetable = shown.timetable;
-    final stale = _staleNote(L10n.of(context));
+    final failure = _failureNote(L10n.of(context));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -218,7 +239,7 @@ class _TimetablePageState extends State<TimetablePage> {
           current: timetable.term,
           onPick: _load,
         ),
-        ?stale,
+        ?failure,
         if (timetable.meetings.isEmpty)
           RucMessage(text: L10n.of(context).timetableEmpty)
         else ...[
@@ -231,6 +252,7 @@ class _TimetablePageState extends State<TimetablePage> {
           const SizedBox(height: Gap.m),
           TimetableGrid(
             timetable: timetable,
+            tints: shown.tints,
             week: _week,
             onTap: (meeting) => _showCourse(timetable.courseOf(meeting), meeting),
           ),
@@ -416,11 +438,15 @@ class TimetableGrid extends StatelessWidget {
   const TimetableGrid({
     super.key,
     required this.timetable,
+    required this.tints,
     required this.week,
     required this.onTap,
   });
 
   final Timetable timetable;
+
+  /// 每门课分到色板的哪一档，见 [CourseTints]。
+  final CourseTints tints;
   final int week;
   final void Function(Meeting) onTap;
 
@@ -552,7 +578,7 @@ class TimetableGrid extends StatelessWidget {
               child: _Block(
                 room: meeting.room,
                 course: timetable.courseOf(meeting),
-                tint: _tintFor(context, timetable, meeting),
+                tint: _tintFor(context, meeting),
                 onTap: () => onTap(meeting),
               ),
             ),
@@ -592,15 +618,11 @@ class TimetableGrid extends StatelessWidget {
 
   /// 这一块该用色板里的哪一档。
   ///
-  /// 序号由 [Timetable.tintOf] 给出，同一学期内固定；深浅两套主题各自从 [RucColors]
-  /// 里取自己那一份，这里不判断当前是哪套。门数超过色板长度就绕回来重复。
-  static CourseTint _tintFor(
-    BuildContext context,
-    Timetable timetable,
-    Meeting meeting,
-  ) {
+  /// 档位由 [CourseTints] 给出并存在磁盘上，同一学期内固定；深浅两套主题各自从
+  /// [RucColors] 里取自己那一份，这里不判断当前是哪套。
+  CourseTint _tintFor(BuildContext context, Meeting meeting) {
     final palette = context.colors.courses;
-    return palette[timetable.tintOf(meeting.classCode) % palette.length];
+    return palette[tints.of(meeting.classCode) % palette.length];
   }
 
   /// 整张表共用的那套节次。

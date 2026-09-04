@@ -133,41 +133,68 @@ class CourseTint {
 
 /// 课表上给各门课分色用的色板。
 ///
-/// **两条硬约束，色值就是照着它们算出来的，不是挑出来的：**
+/// **一学期之内绝不重复**是硬要求（本科一学期十几门课很常见），所以留了二十档，
+/// 比任何一学期真会选的门数都多出一截。分到哪一档由 [CourseTints] 决定并存在磁盘上。
 ///
-/// 1. **每一格与它所在的底面的明度差必须一致。**否则同一张表上，绿的那门课会淡到
-///    看不出是一块，蓝的那门却像被框了起来——绿色对相对亮度的贡献是蓝色的十倍。
-///    所以八个色相都被调到与人大红那块浅底（`brandMuted`）同样的相对亮度：浅色主题
-///    下每块对页面底色都是 1.09–1.10，深色主题下对卡片底色都是 1.15–1.17。
-/// 2. **字压在自己那块底色上要读得出来。**八对全部在 7.1 以上，远过 WCAG AA 的
-///    4.5——表上的字只有十一像素，标准线在这里不够用。
+/// 二十个色相等距铺开，**明度与彩度全部相同，只有色相在变**。色值是算出来的，不是
+/// 挑出来的，为的是三条同时成立：
 ///
-/// 色相取八个，等距偏暖，起点是人大红。八个够用：本学期七门课，而超过八门时颜色
-/// 开始重复也不碍事——分色是为了扫一眼认出「这是同一门课」，不是给课编号。
+/// 1. **每一块与页面底色的明度差一致**——浅色主题下每块都是 1.33，深色主题下都是
+///    1.60。差一点都不行：绿色对相对亮度的贡献是蓝色的十倍，凭眼睛挑颜色，同一张表
+///    上绿的那门会淡到看不出是一块，蓝的那门却像被框了起来。
+/// 2. **两两之间都分得开**——任意两档的色差（CIEDE2000）不低于 3.9，而人眼刚能分辨
+///    的阈值约是 2.3。彩度取的是「二十个色相都够得着」的那个值：只要有一个色相被顶
+///    到色域边界，那一档就会比别的艳，一眼看去就不是一套的。
+/// 3. **字压在自己那块底色上不低于 7:1**——表上的字只有十一像素，WCAG AA 的 4.5 在
+///    这个尺寸上不够用。
 abstract final class CoursePalette {
   static const light = [
-    CourseTint(surface: Color(0xFFF8E9EA), text: Color(0xFF7A2329)), // 砖红
-    CourseTint(surface: Color(0xFFF6E9E0), text: Color(0xFF60391C)), // 赭石
-    CourseTint(surface: Color(0xFFF3EBD5), text: Color(0xFF4E4117)), // 琥珀
-    CourseTint(surface: Color(0xFFDEF2D1), text: Color(0xFF2C4B16)), // 苔绿
-    CourseTint(surface: Color(0xFFD4F3E9), text: Color(0xFF164B3B)), // 松绿
-    CourseTint(surface: Color(0xFFE0EEF6), text: Color(0xFF1C475F)), // 湖蓝
-    CourseTint(surface: Color(0xFFEAEAF9), text: Color(0xFF3030A6)), // 靛青
-    CourseTint(surface: Color(0xFFF7E8F8), text: Color(0xFF6D2172)), // 紫藤
+    CourseTint(surface: Color(0xFFFECAD3), text: Color(0xFF6C293A)), // 8°
+    CourseTint(surface: Color(0xFFFFCBC7), text: Color(0xFF6C2B2C)), // 26°
+    CourseTint(surface: Color(0xFFFCCDBE), text: Color(0xFF693221)), // 44°
+    CourseTint(surface: Color(0xFFF5D0B6), text: Color(0xFF5F3614)), // 62°
+    CourseTint(surface: Color(0xFFECD4B2), text: Color(0xFF543C0C)), // 80°
+    CourseTint(surface: Color(0xFFE1D7B2), text: Color(0xFF47410A)), // 98°
+    CourseTint(surface: Color(0xFFD4DBB5), text: Color(0xFF384510)), // 116°
+    CourseTint(surface: Color(0xFFC7DEBB), text: Color(0xFF26481B)), // 134°
+    CourseTint(surface: Color(0xFFBAE0C5), text: Color(0xFF0B4A28)), // 152°
+    CourseTint(surface: Color(0xFFB0E2D0), text: Color(0xFF004938)), // 170°
+    CourseTint(surface: Color(0xFFA8E2DC), text: Color(0xFF014844)), // 188°
+    CourseTint(surface: Color(0xFFA5E2E7), text: Color(0xFF03474C)), // 206°
+    CourseTint(surface: Color(0xFFA7E0F1), text: Color(0xFF044654)), // 224°
+    CourseTint(surface: Color(0xFFAEDEF8), text: Color(0xFF03455C)), // 242°
+    CourseTint(surface: Color(0xFFBADBFC), text: Color(0xFF01466A)), // 260°
+    CourseTint(surface: Color(0xFFC8D7FC), text: Color(0xFF194070)), // 278°
+    CourseTint(surface: Color(0xFFD7D3F9), text: Color(0xFF3B3B6C)), // 296°
+    CourseTint(surface: Color(0xFFE5CFF2), text: Color(0xFF503463)), // 314°
+    CourseTint(surface: Color(0xFFF1CCE9), text: Color(0xFF5F2E57)), // 332°
+    CourseTint(surface: Color(0xFFFACADE), text: Color(0xFF682A49)), // 350°
   ];
 
   static const dark = [
-    CourseTint(surface: Color(0xFF3F1E20), text: Color(0xFFDDA7AA)), // 砖红
-    CourseTint(surface: Color(0xFF342419), text: Color(0xFFD4AD8F)), // 赭石
-    CourseTint(surface: Color(0xFF2E2815), text: Color(0xFFC9B372)), // 琥珀
-    CourseTint(surface: Color(0xFF1E2B14), text: Color(0xFF8DC465)), // 苔绿
-    CourseTint(surface: Color(0xFF152C25), text: Color(0xFF67C5A9)), // 松绿
-    CourseTint(surface: Color(0xFF192A35), text: Color(0xFF8EBAD4)), // 湖蓝
-    CourseTint(surface: Color(0xFF24244B), text: Color(0xFFB1B1E1)), // 靛青
-    CourseTint(surface: Color(0xFF3A1D3D), text: Color(0xFFD8A3DC)), // 紫藤
+    CourseTint(surface: Color(0xFF532E36), text: Color(0xFFFFB6C3)), // 8°
+    CourseTint(surface: Color(0xFF532F2E), text: Color(0xFFFFBBB7)), // 26°
+    CourseTint(surface: Color(0xFF513127), text: Color(0xFFFEBDA8)), // 44°
+    CourseTint(surface: Color(0xFF4C3422), text: Color(0xFFF5C29D)), // 62°
+    CourseTint(surface: Color(0xFF46371E), text: Color(0xFFE8C797)), // 80°
+    CourseTint(surface: Color(0xFF3E391E), text: Color(0xFFD6CA94)), // 98°
+    CourseTint(surface: Color(0xFF363C20), text: Color(0xFFC7D19B)), // 116°
+    CourseTint(surface: Color(0xFF2D3E25), text: Color(0xFFB4D6A4)), // 134°
+    CourseTint(surface: Color(0xFF233F2C), text: Color(0xFFA2D9B2)), // 152°
+    CourseTint(surface: Color(0xFF174034), text: Color(0xFF91DBC2)), // 170°
+    CourseTint(surface: Color(0xFF0B403C), text: Color(0xFF83DBD2)), // 188°
+    CourseTint(surface: Color(0xFF004044), text: Color(0xFF7AD8E0)), // 206°
+    CourseTint(surface: Color(0xFF013F4B), text: Color(0xFF7CD6EE)), // 224°
+    CourseTint(surface: Color(0xFF0D3E51), text: Color(0xFF8BD5FB)), // 242°
+    CourseTint(surface: Color(0xFF1D3C53), text: Color(0xFFA0D1FF)), // 260°
+    CourseTint(surface: Color(0xFF2B3954), text: Color(0xFFB6CCFF)), // 278°
+    CourseTint(surface: Color(0xFF383651), text: Color(0xFFCBC6FC)), // 296°
+    CourseTint(surface: Color(0xFF43334D), text: Color(0xFFE0C1F3)), // 314°
+    CourseTint(surface: Color(0xFF4B3146), text: Color(0xFFF0BCE6)), // 332°
+    CourseTint(surface: Color(0xFF502F3E), text: Color(0xFFFCB9D6)), // 350°
   ];
 
-  static const count = 8;
+  static const count = 20;
 }
 
 // ---------------------------------------------------------------------------
