@@ -48,10 +48,16 @@ class _TimetablePageState extends State<TimetablePage> {
   /// 屏幕上那一份。可能来自缓存，也可能是刚取回来的。
   _Shown? _shown;
 
-  /// 最近一次联网刷新的结果。**与 [_shown] 是两件事**：缓存顶着课表画出来的同时，
-  /// 刷新可能正在进行、也可能已经失败——把两者合成一个状态，就只能在「显示旧课表」
-  /// 与「显示错误」之间二选一，而这两件事该同时说。
-  Loadable<void> _refresh = const Loading();
+  /// 最近一次**跑完**的刷新结果，还没跑完过一次时为 null。
+  ///
+  /// **与 [_shown] 是两件事**：缓存顶着课表画出来的同时，刷新可能已经失败——把两者
+  /// 合成一个状态，就只能在「显示旧课表」与「显示错误」之间二选一，而这两件事该同时
+  /// 说。**正在跑的那一次不算数**：正在刷新不代表屏幕上这份是旧的，否则每次下拉刷新
+  /// 都会闪一下「更新于……」。
+  Loadable<void>? _refresh;
+
+  /// 正在联网刷新。
+  bool _refreshing = false;
 
   /// 当前显示第几周。课表到手后落在今天所在的那一周。
   int _week = 1;
@@ -64,7 +70,7 @@ class _TimetablePageState extends State<TimetablePage> {
 
   Future<void> _load([Term? term]) async {
     final graduate = widget.app.graduate;
-    setState(() => _refresh = const Loading());
+    setState(() => _refreshing = true);
 
     // 第一步：把存着的那份先画出来。没网时这就是全部；有网时它顶到新的回来为止，
     // 省掉一次空屏。缓存本身读不出来不算「没有缓存」，那是真出了错，照常抛。
@@ -102,13 +108,14 @@ class _TimetablePageState extends State<TimetablePage> {
 
     if (!mounted) return;
     setState(() {
+      _refreshing = false;
       switch (fresh) {
         case Ready(value: final shown):
           _shown = shown;
           _week = shown.timetable.weekOf(DateTime.now()) ?? 1;
           _refresh = const Ready(null);
         case Loading():
-          _refresh = const Loading();
+          _refresh = null;
         case NeedsLogin(system: final system):
           _refresh = NeedsLogin(system);
         case Failed(error: final error):
@@ -153,15 +160,12 @@ class _TimetablePageState extends State<TimetablePage> {
                       ],
                     ),
                   ),
-                  // 只在有东西可刷的时候摆出来。一份都还没有的时候，页面正中本来
-                  // 就有「重试」，再摆一个按钮是两个入口做同一件事。
-                  if (shown != null)
+                  // **只在屏幕上这份是旧的时候才出现。**一切正常时下拉即可刷新，
+                  // 常驻一个按钮只是多一件要看的东西。
+                  if (_stale)
                     _RefreshButton(
-                      // 刷新没成功，屏幕上这份就是旧的。红点说的是这件事，不是
-                      // 「有新东西」。
-                      marked: _refresh is! Loading && _refresh is! Ready,
-                      spinning: _refresh is Loading,
-                      onPressed: () => _load(shown.timetable.term),
+                      spinning: _refreshing,
+                      onPressed: () => _load(shown?.timetable.term),
                     ),
                 ],
               ),
@@ -173,8 +177,14 @@ class _TimetablePageState extends State<TimetablePage> {
     );
   }
 
+  /// 屏幕上这份是不是旧的：有课表在，而最近一次跑完的刷新没成功。
+  bool get _stale => _shown != null && _refresh != null && _refresh is! Ready;
+
   /// 一份都没有的时候：直接把刷新的状态摆出来。
-  Widget _blank(L10n l10n) => switch (_refresh) {
+  Widget _blank(L10n l10n) {
+    if (_refreshing) return RucMessage.loading();
+    return switch (_refresh) {
+        null => RucMessage.loading(),
         Loading() => RucMessage.loading(),
         Ready() => RucMessage(text: l10n.timetableEmpty),
         NeedsLogin(system: final system) => RucMessage(
@@ -189,6 +199,7 @@ class _TimetablePageState extends State<TimetablePage> {
             onAction: _load,
           ),
       };
+  }
 
   /// 标题底下那句注脚：屏幕上这份是什么时候取的。
   ///
@@ -198,7 +209,7 @@ class _TimetablePageState extends State<TimetablePage> {
   /// 用的是短一档的时间写法：这里是注脚，不是正文，「更新于 02:17」够了。
   Widget? _caption(L10n l10n) {
     final shown = _shown;
-    if (shown == null || _refresh is Loading || _refresh is Ready) return null;
+    if (!_stale || shown == null) return null;
     return Padding(
       padding: const EdgeInsets.only(top: Gap.xs),
       child: Text(
@@ -215,7 +226,7 @@ class _TimetablePageState extends State<TimetablePage> {
   /// 其余的失败照旧原样显示——响应体变了、服务端报错、会话失效，看不到原文就查不
   /// 出来，那才是错误详情该在的场合。
   Widget? _failureNote(L10n l10n) => switch (_refresh) {
-        Loading() || Ready() => null,
+        null || Loading() || Ready() => null,
         NeedsLogin(system: final system) => RucMessage(
             text: l10n.stateNeedsLogin(system.provider.label(l10n)),
             actionLabel: l10n.actionLogin,
@@ -278,16 +289,12 @@ class _TimetablePageState extends State<TimetablePage> {
   }
 }
 
-/// 标题右边的刷新按钮。屏幕上是旧数据时，右上角挂一个点。
+/// 标题右边的刷新按钮。
+///
+/// **只在屏幕上这份是旧的时候出现**，所以它本身就是那个提示；再挂一个红点是把同一
+/// 件事说两遍。一切正常时它不在，刷新靠下拉。
 class _RefreshButton extends StatelessWidget {
-  const _RefreshButton({
-    required this.marked,
-    required this.spinning,
-    required this.onPressed,
-  });
-
-  /// 屏幕上这份是旧的。
-  final bool marked;
+  const _RefreshButton({required this.spinning, required this.onPressed});
 
   /// 正在刷新。
   final bool spinning;
@@ -300,36 +307,15 @@ class _RefreshButton extends StatelessWidget {
     return IconButton(
       onPressed: spinning ? null : onPressed,
       color: c.textSecondary,
+      // 转圈与图标同宽同高，否则按钮会在两种状态之间跳一下。
       icon: spinning
-          // 转圈的时候不挂点：正在处理的事不必再提醒一次。尺寸与图标对齐，
-          // 否则按钮会在两种状态之间跳一下。
           ? SizedBox(
-              width: 20,
-              height: 20,
+              width: 22,
+              height: 22,
               child: CircularProgressIndicator(
                   strokeWidth: 2, color: c.textTertiary),
             )
-          : Stack(
-              clipBehavior: Clip.none,
-              children: [
-                const Icon(Icons.refresh, size: 22),
-                if (marked)
-                  Positioned(
-                    right: -1,
-                    top: -1,
-                    child: Container(
-                      width: 7,
-                      height: 7,
-                      decoration: BoxDecoration(
-                        color: c.brand,
-                        shape: BoxShape.circle,
-                        // 描一圈页面底色，红点压在图标笔画上时才分得开。
-                        border: Border.all(color: c.background, width: 1),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
+          : const Icon(Icons.refresh, size: 22),
     );
   }
 }
