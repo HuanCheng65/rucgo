@@ -424,19 +424,63 @@ class RucSearchField extends StatelessWidget {
   }
 }
 
+/// 次一级的按钮：描边胶囊，不填色。
+///
+/// 状态块里的动作用它，与表单底部那个填色的提交按钮分开。「重试」「登录」是**从
+/// 一个死胡同里走出去**，不是提交什么东西；用同样的实心大按钮，一张出错的卡片会
+/// 比它旁边正常的卡片还抢眼。
+class RucOutlineButton extends StatelessWidget {
+  const RucOutlineButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+  });
+
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Material(
+      color: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(Radii.pill),
+        side: BorderSide(color: c.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onPressed,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Gap.xl, vertical: Gap.s),
+          child: Text(label, style: context.type.action),
+        ),
+      ),
+    );
+  }
+}
+
 /// 状态提示：加载中、出错、需要登录、没有内容，都用它。
 ///
-/// 出错时把原始错误显示出来而不是收成一句「加载失败」。这个应用面对的是学校那
-/// 一堆各行其是的系统，出错时能看到服务端到底说了什么，比看到一句体面的空话有
-/// 用得多。
+/// **居中成一块，不是左对齐的一段话。**这几种状态的共同点是「这里本该有内容，
+/// 但没有」——它要占住那块空位、给出下一步，而不是像正文一样从左边起排。
+///
+/// [icon] 只给「不对劲」的状态用：出错、没网、要登录。空空态不给——没有内容是常
+/// 态，配个图标反而像出了事。
+///
+/// 动作分两级：[actionLabel] 是走出去的那一步，描边胶囊；[secondaryLabel] 是给
+/// 排查用的旁路（「复制错误信息」），弱到不与主动作争。两个一样红的链接并排，等于
+/// 没有主次。
 class RucMessage extends StatelessWidget {
   const RucMessage({
     super.key,
     required this.text,
     this.detail,
+    this.icon,
     this.actionLabel,
     this.onAction,
-    this.secondaryAction,
+    this.secondaryLabel,
+    this.onSecondary,
   });
 
   final String text;
@@ -445,15 +489,17 @@ class RucMessage extends StatelessWidget {
   /// [RucFailure] 的「复制错误信息」。
   final String? detail;
 
+  final IconData? icon;
+
   final String? actionLabel;
   final VoidCallback? onAction;
 
-  /// 主动作右边的次动作，如「复制错误信息」。
-  final Widget? secondaryAction;
+  final String? secondaryLabel;
+  final VoidCallback? onSecondary;
 
-  /// 加载中的占位，与 [RucMessage] 高度一致，避免内容到达时卡片跳一下。
+  /// 加载中的占位。高度与有图标的状态块接近，内容到达时不会跳一大下。
   static Widget loading() => const SizedBox(
-        height: 96,
+        height: 120,
         child: Center(
           child: SizedBox(
             width: 18,
@@ -465,29 +511,51 @@ class RucMessage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.colors;
     final t = context.type;
+    final hasAction = actionLabel != null && onAction != null;
+    final hasSecondary = secondaryLabel != null && onSecondary != null;
+
     return Padding(
-      padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, Gap.m),
+      padding: const EdgeInsets.fromLTRB(Gap.l, Gap.l, Gap.l, Gap.l),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Text(text, style: t.body),
+          if (icon != null) ...[
+            Container(
+              width: 44,
+              height: 44,
+              decoration:
+                  BoxDecoration(color: c.surfaceMuted, shape: BoxShape.circle),
+              child: Icon(icon, size: 21, color: c.textTertiary),
+            ),
+            const SizedBox(height: Gap.m),
+          ],
+          Text(text, style: t.rowTitle, textAlign: TextAlign.center),
           if (detail != null) ...[
             const SizedBox(height: Gap.xs),
             Text(detail!,
-                style: t.rowMeta, maxLines: 4, overflow: TextOverflow.ellipsis),
+                style: t.rowMeta,
+                textAlign: TextAlign.center,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis),
           ],
-          if ((actionLabel != null && onAction != null) ||
-              secondaryAction != null) ...[
-            const SizedBox(height: Gap.xs),
-            Row(
-              children: [
-                if (actionLabel != null && onAction != null) ...[
-                  RucTextButton(label: actionLabel!, onPressed: onAction!),
-                  const SizedBox(width: Gap.l),
-                ],
-                ?secondaryAction,
-              ],
+          if (hasAction) ...[
+            const SizedBox(height: Gap.l),
+            RucOutlineButton(label: actionLabel!, onPressed: onAction!),
+          ],
+          if (hasSecondary) ...[
+            SizedBox(height: hasAction ? Gap.s : Gap.m),
+            // 旁路做得比附注还轻：需要的人找得到，不需要的人看不见它在那儿。
+            InkWell(
+              onTap: onSecondary,
+              borderRadius: BorderRadius.circular(Radii.pill),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: Gap.m, vertical: Gap.xs),
+                child: Text(secondaryLabel!,
+                    style: t.rowMeta.copyWith(color: c.textTertiary)),
+              ),
             ),
           ],
         ],

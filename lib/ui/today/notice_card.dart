@@ -68,11 +68,7 @@ class _NoticeCardState extends State<NoticeCard> {
           : null,
       child: switch (_state) {
         Loading() => RucMessage.loading(),
-        NeedsLogin(system: final system) => RucMessage(
-            text: l10n.stateNeedsLogin(system.provider.label(l10n)),
-            actionLabel: l10n.actionLogin,
-            onAction: () => _signIn(system),
-          ),
+        NeedsLogin(system: final system) => RucNeedsLogin(system: system, onSignIn: () => _signIn(system)),
         Failed(error: final error) =>
           RucFailure(error: error, onRetry: _load),
         Ready(value: final page) when page.items.isEmpty =>

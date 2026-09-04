@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../auth/topology.dart';
 import '../design/components.dart';
 import '../l10n/l10n.dart';
 import '../net/http_client.dart';
@@ -15,7 +16,7 @@ import '../net/http_client.dart';
 /// **没网与出错分开说。**没网是日常，说「加载失败」会让人以为是应用坏了；而真出了
 /// 错说成没网，人会去反复检查信号。判据只认连接层的两种错，见 [isOffline]。
 ///
-/// 会话失效不走这里——那在 [loadInto] 里就分了出去，对应的是「登录」而不是「重试」。
+/// 会话失效不走这里——那在 `loadInto` 里就分了出去，对应的是 [RucNeedsLogin]。
 class RucFailure extends StatelessWidget {
   const RucFailure({super.key, required this.error, this.onRetry});
 
@@ -25,14 +26,14 @@ class RucFailure extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
+    final offline = isOffline(error);
     return RucMessage(
-      text: isOffline(error) ? l10n.stateOffline : l10n.stateFailed,
+      icon: offline ? Icons.wifi_off_rounded : Icons.error_outline_rounded,
+      text: offline ? l10n.stateOffline : l10n.stateFailed,
       actionLabel: onRetry == null ? null : l10n.actionRetry,
       onAction: onRetry,
-      secondaryAction: RucTextButton(
-        label: l10n.actionCopyError,
-        onPressed: () => _copy(context, l10n),
-      ),
+      secondaryLabel: l10n.actionCopyError,
+      onSecondary: () => _copy(context, l10n),
     );
   }
 
@@ -40,5 +41,28 @@ class RucFailure extends StatelessWidget {
     final messenger = ScaffoldMessenger.of(context);
     await Clipboard.setData(ClipboardData(text: '$error'));
     messenger.showSnackBar(SnackBar(content: Text(l10n.errorCopied)));
+  }
+}
+
+/// 该系统的会话不可用，需要用户登录一次。
+///
+/// 与 [RucFailure] 分开，是因为下一步完全不同：这里点一下就好，那里要看错误内容。
+/// 而且**多数情况下用户并不需要真的输密码**——认证方的票据还在，唤起登录界面只是
+/// 把登录态重新采集一遍。
+class RucNeedsLogin extends StatelessWidget {
+  const RucNeedsLogin({super.key, required this.system, this.onSignIn});
+
+  final RemoteSystem system;
+  final VoidCallback? onSignIn;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    return RucMessage(
+      icon: Icons.lock_outline_rounded,
+      text: l10n.stateNeedsLogin(system.provider.label(l10n)),
+      actionLabel: onSignIn == null ? null : l10n.actionLogin,
+      onAction: onSignIn,
+    );
   }
 }

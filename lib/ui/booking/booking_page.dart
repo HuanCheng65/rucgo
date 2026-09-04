@@ -190,11 +190,7 @@ class _BookingPageState extends State<BookingPage> {
       body: SafeArea(
         child: switch (_catalog) {
           Loading() => RucMessage.loading(),
-          NeedsLogin(system: final system) => RucMessage(
-              text: l10n.stateNeedsLogin(system.provider.label(l10n)),
-              actionLabel: l10n.actionLogin,
-              onAction: () => _signIn(system),
-            ),
+          NeedsLogin(system: final system) => RucNeedsLogin(system: system, onSignIn: () => _signIn(system)),
           Failed(error: final error) => RucFailure(error: error, onRetry: _loadCatalog),
           Ready(value: final catalog) when catalog.isEmpty =>
             RucMessage(text: l10n.bookingVenuesEmpty),
@@ -216,11 +212,7 @@ class _BookingPageState extends State<BookingPage> {
         Expanded(
           child: switch (_rooms) {
             Loading() => RucMessage.loading(),
-            NeedsLogin(system: final system) => RucMessage(
-                text: l10n.stateNeedsLogin(system.provider.label(l10n)),
-                actionLabel: l10n.actionLogin,
-                onAction: () => _signIn(system),
-              ),
+            NeedsLogin(system: final system) => RucNeedsLogin(system: system, onSignIn: () => _signIn(system)),
             Failed(error: final error) => RucFailure(error: error, onRetry: _loadDatesAndRooms),
             Ready(value: final rooms) when rooms.isEmpty =>
               RucMessage(text: l10n.bookingRoomsEmpty),

@@ -188,11 +188,7 @@ class _TimetablePageState extends State<TimetablePage> {
         null => RucMessage.loading(),
         Loading() => RucMessage.loading(),
         Ready() => RucMessage(text: l10n.timetableEmpty),
-        NeedsLogin(system: final system) => RucMessage(
-            text: l10n.stateNeedsLogin(system.provider.label(l10n)),
-            actionLabel: l10n.actionLogin,
-            onAction: () => _signIn(system),
-          ),
+        NeedsLogin(system: final system) => RucNeedsLogin(system: system, onSignIn: () => _signIn(system)),
         Failed(error: final error) => RucFailure(error: error, onRetry: _load),
       };
   }
@@ -223,11 +219,7 @@ class _TimetablePageState extends State<TimetablePage> {
   /// 出来，那才是错误详情该在的场合。
   Widget? _failureNote(L10n l10n) => switch (_refresh) {
         null || Loading() || Ready() => null,
-        NeedsLogin(system: final system) => RucMessage(
-            text: l10n.stateNeedsLogin(system.provider.label(l10n)),
-            actionLabel: l10n.actionLogin,
-            onAction: () => _signIn(system),
-          ),
+        NeedsLogin(system: final system) => RucNeedsLogin(system: system, onSignIn: () => _signIn(system)),
         // 没网不进这里：标题下的注脚已经说了这份是什么时候取的，右上角也有按钮。
         Failed(error: final error) when isOffline(error) => null,
         Failed(error: final error) => RucFailure(

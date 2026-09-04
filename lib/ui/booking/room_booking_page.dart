@@ -130,11 +130,7 @@ class _RoomBookingPageState extends State<RoomBookingPage> {
       body: SafeArea(
         child: switch (_form) {
           Loading() => RucMessage.loading(),
-          NeedsLogin(system: final system) => RucMessage(
-              text: l10n.stateNeedsLogin(system.provider.label(l10n)),
-              actionLabel: l10n.actionLogin,
-              onAction: () => _signIn(system),
-            ),
+          NeedsLogin(system: final system) => RucNeedsLogin(system: system, onSignIn: () => _signIn(system)),
           Failed(error: final error) => RucFailure(error: error, onRetry: _load),
           // 这间房要填的东西里有本客户端渲染不了的（下拉、多选之类）。直接说清楚
           // 并指去网页，而不是让人选完时段才在提交时撞上一个看不懂的错。
@@ -694,9 +690,7 @@ class _InviteSheetState extends State<_InviteSheet> {
               child: switch (results) {
                 null => RucMessage(text: l10n.bookingInvitePrompt),
                 Loading() => RucMessage.loading(),
-                NeedsLogin(system: final system) => RucMessage(
-                    text: l10n.stateNeedsLogin(system.provider.label(l10n)),
-                  ),
+                NeedsLogin(system: final system) => RucNeedsLogin(system: system),
                 Failed(error: final error) => RucFailure(error: error),
                 Ready(value: final users) when users.isEmpty =>
                   RucMessage(text: l10n.bookingInviteEmpty),

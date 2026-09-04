@@ -142,11 +142,7 @@ class _NoticeListPageState extends State<NoticeListPage> {
             Expanded(
               child: switch (_first) {
                 Loading() => RucMessage.loading(),
-                NeedsLogin(system: final system) => RucMessage(
-                    text: l10n.stateNeedsLogin(system.provider.label(l10n)),
-                    actionLabel: l10n.actionLogin,
-                    onAction: () => _signIn(system),
-                  ),
+                NeedsLogin(system: final system) => RucNeedsLogin(system: system, onSignIn: () => _signIn(system)),
                 Failed(error: final error) => RucFailure(error: error, onRetry: _loadFirst),
                 Ready(value: final first) when first.items.isEmpty =>
                   RucMessage(text: l10n.noticesEmpty),

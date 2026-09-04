@@ -58,7 +58,6 @@ class _NoticeDetailPageState extends State<NoticeDetailPage> {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = L10n.of(context);
     return Scaffold(
       // 标题只出现在顶栏。公文的正文里往往自带一遍大标题，页眉再放一次就是重复。
       appBar: AppBar(
@@ -67,11 +66,7 @@ class _NoticeDetailPageState extends State<NoticeDetailPage> {
       body: SafeArea(
         child: switch (_state) {
           Loading() => RucMessage.loading(),
-          NeedsLogin(system: final system) => RucMessage(
-              text: l10n.stateNeedsLogin(system.provider.label(l10n)),
-              actionLabel: l10n.actionLogin,
-              onAction: () => _signIn(system),
-            ),
+          NeedsLogin(system: final system) => RucNeedsLogin(system: system, onSignIn: () => _signIn(system)),
           Failed(error: final error) => RucFailure(error: error, onRetry: _load),
           Ready(value: final detail) =>
             _Article(app: widget.app, detail: detail),

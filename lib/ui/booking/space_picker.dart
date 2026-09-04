@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../auth/topology.dart';
 import '../../design/components.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -152,8 +151,7 @@ class _SpacePickerSheetState extends State<SpacePickerSheet> {
 
     return switch (_types) {
       Loading() => RucMessage.loading(),
-      NeedsLogin(system: final system) =>
-        RucMessage(text: l10n.stateNeedsLogin(system.provider.label(l10n))),
+      NeedsLogin(system: final system) => RucNeedsLogin(system: system),
       Failed(error: final error) =>
         RucFailure(error: error),
       Ready(value: final types) when types.isEmpty =>
