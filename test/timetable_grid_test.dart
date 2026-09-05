@@ -49,7 +49,8 @@ Rect _block(WidgetTester tester, String course) {
 /// 测试默认的画布是 800×600，一列有一百五十像素宽，什么都放得下——而真机上一列
 /// 只有六十几像素，课名放不下的问题只在那个宽度上才露出来。
 Future<void> _pump(WidgetTester tester, int week,
-    {CalendarNotes notes = const CalendarNotes.empty()}) async {
+    {CalendarNotes notes = const CalendarNotes.empty(),
+    void Function(int)? onWeek}) async {
   tester.view.physicalSize = const Size(1080, 2400);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
@@ -64,6 +65,7 @@ Future<void> _pump(WidgetTester tester, int week,
       ),
       notes: notes,
       week: week,
+      onWeek: onWeek ?? (_) {},
       onTap: (_) {},
     ),
   ));
@@ -77,6 +79,10 @@ CalendarNotes _notes() => CalendarNotes.from(parseSchedule(
 ///
 /// **`find.text` 认的是 widget 上的字符串，不是画出来的那些字**：设了省略号的
 /// `Text` 截断时不报错、不抛异常，`find.text` 照样找得到整句。要问渲染层。
+/// 一列有多宽：相邻两个星期名中心之间的距离。
+double _columnWidth(WidgetTester tester) =>
+    tester.getCenter(find.text('周二')).dx - tester.getCenter(find.text('周一')).dx;
+
 /// 同一句话可能出现在好几列上（国庆连着放七天），有一列印不全就算截断。
 bool _clipped(WidgetTester tester, String text) => tester
     .renderObjectList<RenderParagraph>(find.text(text))
@@ -164,6 +170,86 @@ void main() {
     await _pump(tester, 1, notes: _notes());
 
     expect(find.text('周六'), findsNothing);
+  });
+
+  testWidgets('列宽不随这一周有几列变化', (tester) async {
+    // 按列数均分的话，有周末备注的那几周一翻过去整张表就重排一次，同一学期的
+    // 课表每周宽窄不同。
+    await _pump(tester, 1, notes: _notes());
+    final five = _columnWidth(tester);
+
+    await _pump(tester, 5, notes: _notes());
+    final six = _columnWidth(tester);
+
+    expect(find.text('周六'), findsOneWidget, reason: '第 5 周该多出一列');
+    expect(six, closeTo(five, 0.5));
+  });
+
+  testWidgets('周一到周五铺满一屏，多出来的日子挂在右边', (tester) async {
+    await _pump(tester, 5, notes: _notes());
+    final screen = tester.view.physicalSize.width / tester.view.devicePixelRatio;
+
+    expect(tester.getCenter(find.text('周五')).dx, lessThan(screen));
+    expect(tester.getCenter(find.text('周六')).dx, greaterThan(screen),
+        reason: '周六要在屏幕外，滑过去才看得到');
+  });
+
+  testWidgets('横向滑动时节次那一列不跟着走', (tester) async {
+    // 把「第 7 节 14:00」也滑走的话，右边那几列就成了没有刻度的方块。
+    await _pump(tester, 5, notes: _notes());
+    final clock = tester.getTopLeft(find.text('08:00'));
+    final saturday = tester.getCenter(find.text('周六')).dx;
+
+    await tester.drag(find.text('周四'), const Offset(-120, 0));
+    await tester.pumpAndSettle();
+
+    expect(tester.getCenter(find.text('周六')).dx, lessThan(saturday - 50));
+    expect(tester.getTopLeft(find.text('08:00')), clock);
+  });
+
+  testWidgets('先把右边的日子拉进来，余量才算翻页', (tester) async {
+    // 一次拖动落在两段上：先填满横向那一段，剩下的才推下一周。第 5 周只多出一列，
+    // 拉六十几像素就到头，余量不够翻页就弹回去，而拉进来的那一列要留在原地。
+    final asked = <int>[];
+    await _pump(tester, 5, notes: _notes(), onWeek: asked.add);
+    final saturday = tester.getCenter(find.text('周六')).dx;
+
+    await tester.drag(find.text('周四'), const Offset(-80, 0));
+    await tester.pumpAndSettle();
+    expect(asked, isEmpty, reason: '这一下只够把周六拉进来');
+    expect(tester.getCenter(find.text('周六')).dx, lessThan(saturday - 50),
+        reason: '弹回去的只是翻页那一段，拉进来的列不该跟着退回');
+
+    await tester.drag(find.text('周四'), const Offset(-300, 0));
+    await tester.pumpAndSettle();
+    expect(asked, [6]);
+  });
+
+  testWidgets('没有周末列的那一周，一下就翻过去', (tester) async {
+    // 第 6 周样本里没有校历备注，也没有周末课，五列正好铺满，没有可滚的余量。
+    // 手感要与有周末列的那些周一致：拉到头就翻，只是它一开始就在头上。
+    final asked = <int>[];
+    await _pump(tester, 6, notes: _notes(), onWeek: asked.add);
+    expect(find.text('周六'), findsNothing, reason: '这一周该只有五列');
+
+    await tester.drag(find.text('周四'), const Offset(-300, 0));
+    await tester.pumpAndSettle();
+    expect(asked, [7]);
+
+    await tester.drag(find.text('周四'), const Offset(300, 0));
+    await tester.pumpAndSettle();
+    expect(asked, [7, 5]);
+  });
+
+  testWidgets('甩一下也只翻一页', (tester) async {
+    // 一次拖动只落在一页上，甩多快都一样。实机上曾经一划翻掉三周。
+    final asked = <int>[];
+    await _pump(tester, 6, notes: _notes(), onWeek: asked.add);
+
+    await tester.fling(find.text('周四'), const Offset(-400, 0), 1200);
+    await tester.pumpAndSettle();
+
+    expect(asked, [7]);
   });
 
   testWidgets('备注在窄列里也印得完整', (tester) async {

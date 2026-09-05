@@ -383,6 +383,7 @@ class _TimetablePageState extends State<TimetablePage> {
             tints: shown.tints,
             notes: _shownNotes,
             week: _week,
+            onWeek: (week) => setState(() => _week = week),
             onTap: (meeting) => _showCourse(timetable.courseOf(meeting), meeting),
           ),
         ],
@@ -537,6 +538,188 @@ class _WeekBar extends StatelessWidget {
   }
 }
 
+/// 一周一页，手指划到哪画到哪，松手吸附。
+///
+/// **一个手势管两件事，先滚后翻。**周一到周五正好铺满一屏，多出来的日子挂在右边；
+/// 手指先把它们拉进来，到头之后继续拉，下一周就跟着手指推进来。没有多余列的那些
+/// 周一开始就在头上，于是一划就翻——手感一致。
+///
+/// **横向位置与翻页进度是自己算的，不套 [PageView]，也不套横向的 [ScrollView]。**
+/// 同轴嵌套时手势归内层，内层到头也不会把这一次拖动交出去；而外层若是 [PageView]，
+/// 每一页还得先有个定死的高度，可这张表的表头会因为校历备注忽高忽低。两条路都堵死，
+/// 索性把这一个自由度自己管起来：一次拖动落在 [_offset] 与 [_page] 两段上，先填满
+/// 前一段，余量才进后一段。
+class _WeekPager extends StatefulWidget {
+  const _WeekPager({
+    required this.week,
+    required this.weekCount,
+    required this.viewport,
+    required this.stripWidth,
+    required this.onWeek,
+    required this.pageBuilder,
+  });
+
+  final int week;
+  final int weekCount;
+
+  /// 可视区有多宽，也就是一页的宽度。
+  final double viewport;
+
+  /// 某一周整条排开有多宽。比 [viewport] 宽的部分要靠横向拖动才看得到。
+  final double Function(int week) stripWidth;
+
+  final void Function(int week) onWeek;
+  final Widget Function(int week) pageBuilder;
+
+  @override
+  State<_WeekPager> createState() => _WeekPagerState();
+}
+
+class _WeekPagerState extends State<_WeekPager>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _settle = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 220),
+  )..addListener(_follow);
+
+  /// 当前这一周横向拖到哪了，0 是周一贴着左边。
+  double _offset = 0;
+
+  /// 翻页进度，−1 到 1。负数是下一周正从右边推进来。
+  double _page = 0;
+
+  double _settleFrom = 0;
+  double _settleTo = 0;
+
+  /// 松手时翻过这么多就算翻页，否则弹回去。半页太迟钝，四分之一刚好。
+  static const _commit = 0.25;
+
+  /// 甩得够快就翻页，不必划够距离。
+  static const _flingSpeed = 400.0;
+
+  double get _maxOffset =>
+      (widget.stripWidth(widget.week) - widget.viewport).clamp(0, double.infinity);
+
+  /// 翻页要去的那一周，到头了就是 null。
+  int? get _target {
+    if (_page < 0) {
+      return widget.week < widget.weekCount ? widget.week + 1 : null;
+    }
+    if (_page > 0) return widget.week > 1 ? widget.week - 1 : null;
+    return null;
+  }
+
+  @override
+  void didUpdateWidget(_WeekPager old) {
+    super.didUpdateWidget(old);
+    // 周次是从外面换的（点了箭头、或者「回到本周」），横向位置跟着归零。
+    if (old.week != widget.week && !_settle.isAnimating) {
+      _offset = 0;
+      _page = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _settle.dispose();
+    super.dispose();
+  }
+
+  void _follow() {
+    setState(() {
+      _page = _settleFrom + (_settleTo - _settleFrom) * _settle.value;
+    });
+    if (!_settle.isCompleted) return;
+
+    final landed = _settleTo == 0 ? null : _target;
+    _page = 0;
+    // 弹回来的那一次不要动横向位置：人只是把右边那几列拉了进来，没打算翻页，
+    // 归零会把刚拉进来的又推回去。
+    if (landed == null) return;
+    _offset = 0;
+    widget.onWeek(landed);
+  }
+
+  void _onUpdate(DragUpdateDetails details) {
+    if (_settle.isAnimating) return;
+    var delta = -details.primaryDelta!;
+
+    setState(() {
+      // 先填横向那一段：往左拖先把右边的日子拉进来，往右拖先把它们送回去。
+      if (_page == 0) {
+        final moved = (_offset + delta).clamp(0.0, _maxOffset);
+        delta -= moved - _offset;
+        _offset = moved;
+      }
+      if (delta == 0) return;
+
+      // 余量进翻页那一段。到头的方向上按三分之一算，拖得动但明显拉不走。
+      final next = _page - delta / widget.viewport;
+      _page = next.clamp(-1.0, 1.0);
+      if (_target == null) _page = next.clamp(-1.0, 1.0) / 3;
+    });
+  }
+
+  void _onEnd(DragEndDetails details) {
+    if (_settle.isAnimating || _page == 0) return;
+    final speed = -(details.primaryVelocity ?? 0);
+    final flung = speed.abs() > _flingSpeed && speed.sign == -_page.sign;
+    final go = _target != null && (_page.abs() > _commit || flung);
+
+    _settleFrom = _page;
+    _settleTo = go ? _page.sign : 0.0;
+    _settle.forward(from: 0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final width = widget.viewport;
+    final incoming = _page == 0 ? null : _target;
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onHorizontalDragUpdate: _onUpdate,
+      onHorizontalDragEnd: _onEnd,
+      child: ClipRect(
+        child: Stack(
+          // 两页底对齐。表头会因为校历备注一周高一周矮，顶对齐的话拖动过程中格子
+          // 那一片会跟着上下错开，而左边钉着的节次列是按底边对上的。
+          alignment: Alignment.bottomLeft,
+          children: [
+            Transform.translate(
+              offset: Offset(_page * width, 0),
+              child: _viewport(widget.week, _offset),
+            ),
+            if (incoming != null)
+              Transform.translate(
+                // 下一周从右边进来，上一周从左边进来。
+                offset: Offset(_page * width + (_page < 0 ? width : -width), 0),
+                child: _viewport(incoming, 0),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 一页：宽度就是一屏，比一屏宽的那截裁掉，横向位置由 [dx] 决定。
+  ///
+  /// 借 [SingleChildScrollView] 只为了它那层会裁剪的视口——手势自己管，所以不让它
+  /// 滚。直接摆一条比约束还宽的内容会撞上溢出报错，而 `OverflowBox` 要求高度是定
+  /// 死的，这张表的高度恰恰是算出来的。
+  Widget _viewport(int week, double dx) => SizedBox(
+        width: widget.viewport,
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          physics: const NeverScrollableScrollPhysics(),
+          child: Transform.translate(
+            offset: Offset(-dx, 0),
+            child: widget.pageBuilder(week),
+          ),
+        ),
+      );
+}
+
 /// 「星期 × 节次」表。
 class TimetableGrid extends StatelessWidget {
   const TimetableGrid({
@@ -545,6 +728,7 @@ class TimetableGrid extends StatelessWidget {
     required this.tints,
     required this.notes,
     required this.week,
+    required this.onWeek,
     required this.onTap,
   });
 
@@ -557,6 +741,10 @@ class TimetableGrid extends StatelessWidget {
   final CalendarNotes notes;
 
   final int week;
+
+  /// 翻到第几周。表滑到头之后再滑一下就走这里，与周次那行的左右箭头同一个出口。
+  final void Function(int) onWeek;
+
   final void Function(Meeting) onTap;
 
   /// 一节课占的高度。十来节要能一屏扫完，又要放得下课名与教室两行。
@@ -565,55 +753,100 @@ class TimetableGrid extends StatelessWidget {
   /// 左边写节次与时刻那一列的宽度。
   static const _gutter = 40.0;
 
+  /// 一屏铺满几列。
+  ///
+  /// **列宽按这个数定死，不按这一周实际有几列均分。**均分的话，有周末课或周末
+  /// 备注的那几周一翻过去整张表就重排一次，同一学期的课表每周宽窄不同。现在
+  /// 无论哪一周，打开看到的都是周一到周五铺满一屏，多出来的日子挂在右边。
+  static const _visibleColumns = 5;
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
 
     final periods = _periods(timetable);
     final rows = _rowRange(timetable, periods);
-    final weekdays = _weekdays();
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _header(context, weekdays),
-        const SizedBox(height: Gap.s),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              width: _gutter,
-              child: Column(
-                children: [
-                  for (final period in rows)
-                    SizedBox(
-                      height: _rowHeight,
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text('${period.index}',
-                              style: context.type.rowMeta
-                                  .copyWith(color: c.textSecondary)),
-                          Text(_clock(period.from),
-                              style: context.type.rowMeta
-                                  .copyWith(fontSize: 10)),
-                        ],
-                      ),
+    return LayoutBuilder(builder: (context, constraints) {
+      final columnWidth = (constraints.maxWidth - _gutter) / _visibleColumns;
+
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          SizedBox(
+            width: _gutter,
+            // **节次这一列钉在左边，不跟着横向滚。**滑去看周末时把「第 7 节
+            // 14:00」也带走的话，右边那几列就成了一格格没有刻度的方块。
+            //
+            // 底对齐是为了不必去量表头有多高：这一列没有表头，把它压到底，正好与
+            // 格子一行行对上。有校历备注的那几天会把表头顶高一截，量出来的高度每
+            // 周都不同。
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final period in rows)
+                  SizedBox(
+                    height: _rowHeight,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text('${period.index}',
+                            style: context.type.rowMeta
+                                .copyWith(color: c.textSecondary)),
+                        Text(_clock(period.from),
+                            style:
+                                context.type.rowMeta.copyWith(fontSize: 10)),
+                      ],
                     ),
-                ],
-              ),
+                  ),
+              ],
             ),
-            for (final weekday in weekdays)
-              Expanded(
-                child: _column(context, weekday, rows),
-              ),
-          ],
-        ),
-      ],
+          ),
+          Expanded(
+            child: _WeekPager(
+              week: week,
+              weekCount: timetable.weekCount,
+              viewport: constraints.maxWidth - _gutter,
+              stripWidth: (week) => columnWidth * _weekdays(week).length,
+              onWeek: onWeek,
+              pageBuilder: (week) => _page(context, week, rows, columnWidth),
+            ),
+          ),
+        ],
+      );
+    });
+  }
+
+  /// 某一周的那一整条：表头加格子。比一屏宽时右边那截要拖进来。
+  Widget _page(
+      BuildContext context, int week, List<Period> rows, double columnWidth) {
+    final weekdays = _weekdays(week);
+
+    return SizedBox(
+      width: columnWidth * weekdays.length,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _header(context, week, weekdays, columnWidth),
+          const SizedBox(height: Gap.s),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final weekday in weekdays)
+                SizedBox(
+                  width: columnWidth,
+                  child: _column(context, week, weekday, rows),
+                ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
-  Widget _header(BuildContext context, List<int> weekdays) {
+  Widget _header(BuildContext context, int week, List<int> weekdays,
+      double columnWidth) {
     final l10n = L10n.of(context);
     final t = context.type;
     final today = DateTime.now();
@@ -623,9 +856,9 @@ class TimetableGrid extends StatelessWidget {
       // 一排星期名就不在一条线上了。
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SizedBox(width: _gutter),
         for (final weekday in weekdays)
-          Expanded(
+          SizedBox(
+            width: columnWidth,
             child: Builder(builder: (context) {
               final day = timetable.dayOf(week: week, weekday: weekday);
               final isToday = day != null &&
@@ -646,7 +879,7 @@ class TimetableGrid extends StatelessWidget {
                   if (day != null)
                     Text(l10n.weekdayDate(day),
                         style: t.rowMeta.copyWith(fontSize: 10)),
-                  ?_note(context, weekday),
+                  ?_note(context, week, weekday),
                 ],
               );
             }),
@@ -662,8 +895,8 @@ class TimetableGrid extends StatelessWidget {
   ///
   /// 样式与日期那行一致，不用警示色：校历上既有「国庆节放假」，也有「学期开始」
   /// 「校庆」，把它们一律染成橙色是在说一件数据里没有的事。
-  Widget? _note(BuildContext context, int weekday) {
-    final note = _noteOf(weekday);
+  Widget? _note(BuildContext context, int week, int weekday) {
+    final note = _noteOf(week, weekday);
     if (note.isEmpty) return null;
 
     return Padding(
@@ -683,7 +916,8 @@ class TimetableGrid extends StatelessWidget {
     );
   }
 
-  Widget _column(BuildContext context, int weekday, List<Period> rows) {
+  Widget _column(
+      BuildContext context, int week, int weekday, List<Period> rows) {
     final c = context.colors;
     final meetings = timetable.on(week: week, weekday: weekday);
     final first = rows.first.index;
@@ -754,13 +988,13 @@ class TimetableGrid extends StatelessWidget {
   /// 那个星期六，而课表那边那一天一节课都没有。只按有没有课来决定画哪几列，这条
   /// 备注正好落在一列不存在的地方。周六周日因此按周算，不按整学期算：为一条不在
   /// 这一周的备注常年留着一列，每一格都要窄一截。
-  List<int> _weekdays() {
+  List<int> _weekdays(int week) {
     var last = 5;
     for (final meeting in timetable.meetings) {
       if (meeting.weekday > last) last = meeting.weekday;
     }
     for (var weekday = 7; weekday > last; weekday--) {
-      if (_noteOf(weekday).isNotEmpty) {
+      if (_noteOf(week, weekday).isNotEmpty) {
         last = weekday;
         break;
       }
@@ -769,7 +1003,7 @@ class TimetableGrid extends StatelessWidget {
   }
 
   /// 这一周星期 [weekday] 那天的校历备注，接成一行。没有就是空串。
-  String _noteOf(int weekday) {
+  String _noteOf(int week, int weekday) {
     final day = timetable.dayOf(week: week, weekday: weekday);
     if (day == null) return '';
     return notes.on(day).join(' · ');
