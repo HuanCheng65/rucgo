@@ -2,6 +2,7 @@ import 'dart:io';
 
 import '../../auth/session_manager.dart';
 import '../../auth/topology.dart';
+import '../cache.dart';
 import '../downloads.dart';
 import '../json.dart';
 import 'notice.dart';
@@ -13,10 +14,11 @@ import 'service_app.dart';
 /// 仓库只管「这个系统能取到什么」。凭据怎么来、模块要不要先初始化，全在
 /// [SessionManager] 里解决，这一层看不见。
 class PortalRepository {
-  PortalRepository(this._sessions, this._downloads);
+  PortalRepository(this._sessions, this._downloads, this._cache);
 
   final SessionManager _sessions;
   final Downloads _downloads;
+  final JsonCache _cache;
 
   /// `_p` 是门户的调用来源标识，Base64 解出来是 `as=3`。
   ///
@@ -123,23 +125,62 @@ class PortalRepository {
     required DateTime from,
     required DateTime to,
   }) async {
+    final response = await _sessions.get(portalSystem, _calendarUri(from, to));
+    return parseSchedule(asJsonList(response.data));
+  }
+
+  Uri _calendarUri(DateTime from, DateTime to) {
     final begin = DateTime(from.year, from.month, from.day);
     final end = DateTime(to.year, to.month, to.day, 23, 59, 59);
 
-    final response = await _sessions.get(
-      portalSystem,
-      Uri.parse('$_host/calendar/mgr/api/ruc/calendarList.rst')
-          .replace(queryParameters: {
-        '_p': _calendarSource,
-        'queryType': '2',
-        'categoryIds': '0,-2,-5',
-        'fromDate': begin.toUtc().toIso8601String(),
-        'endDate': end.toUtc().toIso8601String(),
-        'type': '0',
-      }),
-    );
-    return parseSchedule(asJsonList(response.data));
+    return Uri.parse('$_host/calendar/mgr/api/ruc/calendarList.rst')
+        .replace(queryParameters: {
+      '_p': _calendarSource,
+      'queryType': '2',
+      'categoryIds': '0,-2,-5',
+      'fromDate': begin.toUtc().toIso8601String(),
+      'endDate': end.toUtc().toIso8601String(),
+      'type': '0',
+    });
   }
+
+  /// 一整个学期的校历备注，落盘存一份。
+  ///
+  /// 与 [schedule] 是同一个接口，区间拉到整学期。整学期一次取完是因为课表页要能
+  /// 随便翻周，翻一周打一次服务端会让每一周都先空着再补上。实测本学期十九周共
+  /// 五十 KB 上下，一次取完不算贵。
+  ///
+  /// **同一个区间里返回哪几类，服务端自己有一套说不清的取舍**：区间拉到半年时，
+  /// 返回里只剩校历，课表那一类整个消失；按周取则两类都有。这里只读校历，而校历
+  /// 在长短两种区间下都是齐的——分周取到的每一条都能在整学期那一份里找到。
+  Future<CalendarNotes> calendarNotes({
+    required DateTime from,
+    required DateTime to,
+  }) async {
+    final response = await _sessions.get(portalSystem, _calendarUri(from, to));
+    final body = asJsonList(response.data);
+    await _cache.write(_calendarKey(from, to), body);
+    return CalendarNotes.from(parseSchedule(body));
+  }
+
+  /// 上次取回来的那一段校历。没存过返回 null。
+  Future<Cached<CalendarNotes>?> cachedCalendarNotes({
+    required DateTime from,
+    required DateTime to,
+  }) async {
+    final cached = await _cache.read(_calendarKey(from, to));
+    return cached?.map(
+        (body) => CalendarNotes.from(parseSchedule(asJsonList(body))));
+  }
+
+  /// 键里带着区间，因为存的就是这一段。学期换了区间跟着换，取到的是另一份，不会
+  /// 把上学期的假期标到这学期的表上。
+  static String _calendarKey(DateTime from, DateTime to) =>
+      'calendar-${_day(from)}-${_day(to)}';
+
+  static String _day(DateTime at) => '${at.year}'
+      '${at.month.toString().padLeft(2, '0')}'
+      '${at.day.toString().padLeft(2, '0')}';
 
   /// 把附件下载到本地，返回落盘后的文件。已经下过就直接返回，不重复下载。
   ///

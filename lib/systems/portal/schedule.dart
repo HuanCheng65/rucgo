@@ -118,6 +118,46 @@ List<ScheduleDay> parseSchedule(List<dynamic> body) {
   ];
 }
 
+/// 校历那一类日程，按天归拢。
+///
+/// 校历上写的是**这一天与别的日子不一样**：放假、调课、考试周、学期开始。课表那边
+/// 的周次位图是排课时定死的，这些都不在里面——十月一日的表上照样排着星期四的课，
+/// 而九月二十日那个星期日的表上什么都没有，校历里却写着「上星期二的课」。
+///
+/// **只标出来，不替用户改课表。**哪一节真的停、调过去的到底是哪几节，两处数据都
+/// 没有说；照着标题去猜是在编造服务端没给的东西。
+class CalendarNotes {
+  const CalendarNotes(this._byDay);
+
+  const CalendarNotes.empty() : _byDay = const {};
+
+  /// 分类 -5 就是校历，见 [ScheduleEvent.categoryId]。
+  static const _category = -5;
+
+  final Map<DateTime, List<String>> _byDay;
+
+  factory CalendarNotes.from(List<ScheduleDay> days) {
+    final byDay = <DateTime, List<String>>{};
+    for (final day in days) {
+      for (final event in day.events) {
+        if (event.categoryId != _category) continue;
+        if (event.title.isEmpty) {
+          // 没有标题的校历条目标不出任何东西。真出现说明这一类的形状变了，要看见。
+          throw FormatException('${day.day} 有一条没有标题的校历');
+        }
+        (byDay[day.day] ??= []).add(event.title);
+      }
+    }
+    return CalendarNotes(byDay);
+  }
+
+  /// [day] 这天的校历备注，没有就是空的。
+  List<String> on(DateTime day) =>
+      _byDay[DateTime(day.year, day.month, day.day)] ?? const [];
+
+  bool get isEmpty => _byDay.isEmpty;
+}
+
 List<Map<String, dynamic>> _list(Object? value, String field) {
   if (value is! List) {
     throw FormatException('$field 是 ${value.runtimeType}，不是数组');

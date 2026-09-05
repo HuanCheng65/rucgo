@@ -462,6 +462,14 @@
     "description": "标题下的注脚，说明屏幕上这份课表取回的时间",
     "placeholders": { "when": { "type": "String" } }
   },
+  "timetableCalendarFailed": "校历未取到，放假与调课未标出",
+  "@timetableCalendarFailed": {
+    "description": "课表页上校历没取到时的一行说明。表上没有备注与「这学期没有需要标的日子」看起来一样，所以要说出来"
+  },
+  "timetableCalendarStale": "校历未更新",
+  "@timetableCalendarStale": {
+    "description": "校历刷新失败，但屏幕上还有一份存着的备注时用这句；一条都没有时用 timetableCalendarFailed"
+  },
   "timetableCourses": "本学期课程",
   "timetableUnscheduled": "没有排课",
   "timetablePeriods": "第 {from}–{to} 节",

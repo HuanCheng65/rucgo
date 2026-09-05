@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../auth/topology.dart';
@@ -9,6 +11,7 @@ import '../../systems/graduate/course_tints.dart';
 import '../../systems/graduate/graduate_repository.dart';
 import '../../systems/graduate/timetable.dart';
 import '../../systems/loadable.dart';
+import '../../systems/portal/schedule.dart';
 import '../app_context.dart';
 import '../failure.dart';
 import '../format.dart';
@@ -63,6 +66,20 @@ class _TimetablePageState extends State<TimetablePage> {
   /// 当前显示第几周。课表到手后落在今天所在的那一周。
   int _week = 1;
 
+  /// 屏幕上那份校历备注，可能来自缓存。取不到就是空的——**空的意思是「这学期没有
+  /// 需要标的日子」，所以取不到时必须另外说一句**，见 [_notesFailure]。
+  CalendarNotes _shownNotes = const CalendarNotes.empty();
+
+  /// 最近一次**跑完**的校历刷新结果，与 [_refresh] 是同一套写法。
+  Loadable<void>? _notesRefresh;
+
+  /// [_shownNotes] 对应的是哪一段日期。
+  (DateTime, DateTime)? _notesRange;
+
+  /// 正在取的是哪一段。课表分两步画（先缓存后联网），两步都会来要校历——没有这个
+  /// 记号，第一次进页面会为同一个学期打两次服务端。
+  (DateTime, DateTime)? _notesLoadingRange;
+
   @override
   void initState() {
     super.initState();
@@ -95,6 +112,11 @@ class _TimetablePageState extends State<TimetablePage> {
       });
     }
 
+    // 缓存顶上来的表也要标。等联网那一步回来再取校历的话，第一屏总是先画一张
+    // 没有备注的表，一秒后再冒出来。
+    final onScreen = _shown;
+    if (onScreen != null) unawaited(_loadNotes(onScreen.timetable));
+
     // 第二步：联网要新的。
     final fresh = await loadInto(() async {
       final terms = await graduate.terms();
@@ -121,6 +143,62 @@ class _TimetablePageState extends State<TimetablePage> {
           _refresh = NeedsLogin(system);
         case Failed(error: final error):
           _refresh = Failed(error);
+      }
+    });
+
+    final loaded = _shown;
+    if (loaded != null) await _loadNotes(loaded.timetable);
+  }
+
+  /// 取这学期的校历备注。
+  ///
+  /// 与课表分开取、分开失败：两边是两个系统，门户下线时课表照样该画出来。
+  Future<void> _loadNotes(Timetable timetable) async {
+    final monday = timetable.firstMonday;
+    // 推不出第一周的日期就无从对应哪一天，那时表头上本来也不写日期。
+    if (monday == null) {
+      setState(() {
+        _shownNotes = const CalendarNotes.empty();
+        _notesRefresh = null;
+        _notesRange = null;
+        _notesLoadingRange = null;
+      });
+      return;
+    }
+
+    final range = (monday, monday.add(Duration(days: timetable.weekCount * 7 - 1)));
+    if (_notesLoadingRange == range) return;
+    _notesLoadingRange = range;
+
+    final portal = widget.app.portal;
+    if (_notesRange != range) {
+      setState(() {
+        // 换了学期，上学期的假期不能留在新学期的表上。
+        _shownNotes = const CalendarNotes.empty();
+        _notesRefresh = null;
+        _notesRange = range;
+      });
+      final cached =
+          await portal.cachedCalendarNotes(from: range.$1, to: range.$2);
+      if (!mounted || _notesRange != range) return;
+      if (cached != null) setState(() => _shownNotes = cached.value);
+    }
+
+    final fresh =
+        await loadInto(() => portal.calendarNotes(from: range.$1, to: range.$2));
+    if (!mounted || _notesRange != range) return;
+    setState(() {
+      _notesLoadingRange = null;
+      switch (fresh) {
+        case Ready(value: final notes):
+          _shownNotes = notes;
+          _notesRefresh = const Ready(null);
+        case Loading():
+          _notesRefresh = null;
+        case NeedsLogin(system: final system):
+          _notesRefresh = NeedsLogin(system);
+        case Failed(error: final error):
+          _notesRefresh = Failed(error);
       }
     });
   }
@@ -228,6 +306,55 @@ class _TimetablePageState extends State<TimetablePage> {
           ),
       };
 
+  /// 校历没取到时，表下那一句。
+  ///
+  /// **必须说。**表上没有备注与「这学期没有需要标的日子」看起来一模一样，而十月
+  /// 一日那一格照旧排着星期四的课。
+  ///
+  /// 只有一行，不用整块的失败状态：旁边那张表好好地画出来了，摆一个居中的「加载
+  /// 失败」会让人以为是课表没取到。原始报错不在这里给——门户断了的话「今天」页的
+  /// 日程卡片会整块失败，复制报错在那里。
+  ///
+  /// 没网不进这里，与 [_failureNote] 同一个理由。
+  Widget? _notesFailure(L10n l10n, Timetable timetable) {
+    final (label, onPressed) = switch (_notesRefresh) {
+      null || Loading() || Ready() => (null, null),
+      Failed(error: final error) when isOffline(error) => (null, null),
+      NeedsLogin(system: final system) => (
+          l10n.actionLogin,
+          () => _signInForNotes(system, timetable)
+        ),
+      Failed() => (l10n.actionRetry, () => _loadNotes(timetable)),
+    };
+    if (label == null) return null;
+
+    return Padding(
+      padding: const EdgeInsets.only(top: Gap.s),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              // 手上还有一份存着的备注时，说的是另一件事：表上标着的东西还在，
+              // 只是没能更新。这时说「未取到」，旁边却明明标着「学期开始」。
+              _shownNotes.isEmpty
+                  ? l10n.timetableCalendarFailed
+                  : l10n.timetableCalendarStale,
+              style: context.type.rowMeta,
+            ),
+          ),
+          RucTextButton(label: label, onPressed: onPressed!),
+        ],
+      ),
+    );
+  }
+
+  /// 登录门户，回来只补校历——课表是另一个系统的，它没出问题。
+  Future<void> _signInForNotes(RemoteSystem system, Timetable timetable) async {
+    if (await presentLogin(context, widget.app, system) && mounted) {
+      await _loadNotes(timetable);
+    }
+  }
+
   Widget _body(_Shown shown) {
     final timetable = shown.timetable;
     final failure = _failureNote(L10n.of(context));
@@ -249,10 +376,12 @@ class _TimetablePageState extends State<TimetablePage> {
             week: _week,
             onChange: (week) => setState(() => _week = week),
           ),
+          ?_notesFailure(L10n.of(context), timetable),
           const SizedBox(height: Gap.m),
           TimetableGrid(
             timetable: timetable,
             tints: shown.tints,
+            notes: _shownNotes,
             week: _week,
             onTap: (meeting) => _showCourse(timetable.courseOf(meeting), meeting),
           ),
@@ -414,6 +543,7 @@ class TimetableGrid extends StatelessWidget {
     super.key,
     required this.timetable,
     required this.tints,
+    required this.notes,
     required this.week,
     required this.onTap,
   });
@@ -422,6 +552,10 @@ class TimetableGrid extends StatelessWidget {
 
   /// 每门课分到色板的哪一档，见 [CourseTints]。
   final CourseTints tints;
+
+  /// 校历上的备注，标在对应那一天的表头下面，见 [CalendarNotes]。
+  final CalendarNotes notes;
+
   final int week;
   final void Function(Meeting) onTap;
 
@@ -437,7 +571,7 @@ class TimetableGrid extends StatelessWidget {
 
     final periods = _periods(timetable);
     final rows = _rowRange(timetable, periods);
-    final weekdays = _weekdays(timetable);
+    final weekdays = _weekdays();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -485,6 +619,9 @@ class TimetableGrid extends StatelessWidget {
     final today = DateTime.now();
 
     return Row(
+      // 顶对齐。有备注的那几列比别的高一截，居中会让没有备注的星期几掉下去半行，
+      // 一排星期名就不在一条线上了。
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const SizedBox(width: _gutter),
         for (final weekday in weekdays)
@@ -509,11 +646,40 @@ class TimetableGrid extends StatelessWidget {
                   if (day != null)
                     Text(l10n.weekdayDate(day),
                         style: t.rowMeta.copyWith(fontSize: 10)),
+                  ?_note(context, weekday),
                 ],
               );
             }),
           ),
       ],
+    );
+  }
+
+  /// 表头里那一行校历备注。
+  ///
+  /// **不替课表下判断。**十月一日那一格照旧排着星期四的课，备注只说这天是国庆节
+  /// 放假；哪几节真的停，两处数据都没有写。
+  ///
+  /// 样式与日期那行一致，不用警示色：校历上既有「国庆节放假」，也有「学期开始」
+  /// 「校庆」，把它们一律染成橙色是在说一件数据里没有的事。
+  Widget? _note(BuildContext context, int weekday) {
+    final note = _noteOf(weekday);
+    if (note.isEmpty) return null;
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 1),
+      child: Text(
+        note,
+        textAlign: TextAlign.center,
+        // 三行是照本学期最长的一条定的：「学位评定委员会会议 · 考试周」十三个字，
+        // 一列放得下五个。截断没有退路——表上没有能点开备注的地方。
+        maxLines: 3,
+        style: context.type.rowMeta.copyWith(
+          fontSize: 10,
+          height: 1.15,
+          color: context.colors.textSecondary,
+        ),
+      ),
     );
   }
 
@@ -583,12 +749,30 @@ class TimetableGrid extends StatelessWidget {
   ///
   /// 周一到周五常驻，周六周日只在真有课时才出现。手机上一列不到七十像素，为两列
   /// 常年空着的格子再挤一次，每个格子都放不下课名。
-  static List<int> _weekdays(Timetable timetable) {
+  ///
+  /// **这一周的校历备注也算数。**调课都落在周末——「上星期三的课」写在十月十日
+  /// 那个星期六，而课表那边那一天一节课都没有。只按有没有课来决定画哪几列，这条
+  /// 备注正好落在一列不存在的地方。周六周日因此按周算，不按整学期算：为一条不在
+  /// 这一周的备注常年留着一列，每一格都要窄一截。
+  List<int> _weekdays() {
     var last = 5;
     for (final meeting in timetable.meetings) {
       if (meeting.weekday > last) last = meeting.weekday;
     }
+    for (var weekday = 7; weekday > last; weekday--) {
+      if (_noteOf(weekday).isNotEmpty) {
+        last = weekday;
+        break;
+      }
+    }
     return [for (var weekday = 1; weekday <= last; weekday++) weekday];
+  }
+
+  /// 这一周星期 [weekday] 那天的校历备注，接成一行。没有就是空串。
+  String _noteOf(int weekday) {
+    final day = timetable.dayOf(week: week, weekday: weekday);
+    if (day == null) return '';
+    return notes.on(day).join(' · ');
   }
 
   /// 这一块该用色板里的哪一档。

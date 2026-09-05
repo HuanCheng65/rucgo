@@ -263,6 +263,8 @@
   "@timetableStale": {
     "placeholders": { "when": { "type": "String" } }
   },
+  "timetableCalendarFailed": "Academic calendar unavailable; holidays and schedule changes are not marked",
+  "timetableCalendarStale": "Academic calendar not updated",
   "timetableCourses": "Courses this term",
   "timetableUnscheduled": "No scheduled meetings",
   "timetablePeriods": "Periods {from}\u2013{to}",

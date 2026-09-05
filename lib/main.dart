@@ -29,14 +29,15 @@ Future<void> main() async {
   final sessions = SessionManager(store: store, http: http);
   final downloads = Downloads(http);
 
-  // 课表是唯一落盘缓存的数据，理由见 GraduateRepository。
+  // 落盘缓存只给课表与校历，门槛见 JsonCache。两个系统各存各的。
   final graduateCache = await JsonCache.open('graduate');
+  final portalCache = await JsonCache.open('portal');
 
   runApp(RucGoApp(
     app: AppContext(
       store: store,
       sessions: sessions,
-      portal: PortalRepository(sessions, downloads),
+      portal: PortalRepository(sessions, downloads, portalCache),
       booking: BookingRepository(sessions),
       graduate: GraduateRepository(sessions, graduateCache,
           tintSlots: CoursePalette.count),

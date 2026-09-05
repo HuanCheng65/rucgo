@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/design/tokens.dart';
@@ -8,6 +9,7 @@ import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/systems/graduate/course_tints.dart';
 import 'package:rucgo/systems/graduate/timetable.dart';
 import 'package:rucgo/systems/json.dart';
+import 'package:rucgo/systems/portal/schedule.dart';
 import 'package:rucgo/ui/timetable/timetable_page.dart';
 
 /// 表的几何是这一页最容易错、又最难一眼看出来的地方：一块课画在第几行、占几行，
@@ -46,7 +48,8 @@ Rect _block(WidgetTester tester, String course) {
 ///
 /// 测试默认的画布是 800×600，一列有一百五十像素宽，什么都放得下——而真机上一列
 /// 只有六十几像素，课名放不下的问题只在那个宽度上才露出来。
-Future<void> _pump(WidgetTester tester, int week) async {
+Future<void> _pump(WidgetTester tester, int week,
+    {CalendarNotes notes = const CalendarNotes.empty()}) async {
   tester.view.physicalSize = const Size(1080, 2400);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
@@ -59,11 +62,25 @@ Future<void> _pump(WidgetTester tester, int week) async {
         [for (final course in timetable.courses) course.classCode],
         slotCount: CoursePalette.count,
       ),
+      notes: notes,
       week: week,
       onTap: (_) {},
     ),
   ));
 }
+
+/// 与课表同一学期的真实校历，见 [calendar_notes_test.dart]。
+CalendarNotes _notes() => CalendarNotes.from(parseSchedule(
+    asJsonList(File('test/fixtures/calendar.json').readAsStringSync())));
+
+/// 这段文字有没有被截掉。
+///
+/// **`find.text` 认的是 widget 上的字符串，不是画出来的那些字**：设了省略号的
+/// `Text` 截断时不报错、不抛异常，`find.text` 照样找得到整句。要问渲染层。
+/// 同一句话可能出现在好几列上（国庆连着放七天），有一列印不全就算截断。
+bool _clipped(WidgetTester tester, String text) => tester
+    .renderObjectList<RenderParagraph>(find.text(text))
+    .any((paragraph) => paragraph.didExceedMaxLines);
 
 void main() {
   testWidgets('第一周该出现的课都出现了', (tester) async {
@@ -130,6 +147,47 @@ void main() {
     expect(find.text('周五'), findsOneWidget);
     expect(find.text('周六'), findsNothing);
     expect(find.text('周日'), findsNothing);
+  });
+
+  testWidgets('有校历备注的那天必须有自己那一列', (tester) async {
+    // 10 月 10 日是星期六，课表那边一节课都没有，校历上写着「上星期三的课」。
+    // 按有没有课来决定画哪几列的话，这一条——整套备注里最要紧的一条——正好落在
+    // 一列不存在的地方。
+    await _pump(tester, 5, notes: _notes());
+
+    expect(find.text('周六'), findsOneWidget);
+    expect(find.text('上星期三的课'), findsOneWidget);
+  });
+
+  testWidgets('没有备注的那周不多出一列', (tester) async {
+    // 列宽是按列数分的。为一条不在这一周的备注常年留着周六，每一格都要窄一截。
+    await _pump(tester, 1, notes: _notes());
+
+    expect(find.text('周六'), findsNothing);
+  });
+
+  testWidgets('备注在窄列里也印得完整', (tester) async {
+    // 一列不到七十像素。放不下就只剩「国庆节放…」，而被截掉的那半句没有别的地方
+    // 可看——表上没有能点开的详情。
+    await _pump(tester, 4, notes: _notes());
+
+    expect(_clipped(tester, '国庆节放假'), isFalse);
+    // 10 月 3 日一天两条，接在一起印。
+    expect(_clipped(tester, '国庆节放假 · 校庆'), isFalse);
+  });
+
+  testWidgets('本学期最长的那条也放得下', (tester) async {
+    // 2027 年 1 月 6 日：学位评定委员会会议撞上考试周，接起来十三个字，是这学期
+    // 校历上最长的一格。样本那四周里没有它，所以在这里补一个。
+    await _pump(
+      tester,
+      1,
+      notes: CalendarNotes({
+        DateTime(2026, 9, 10): const ['学位评定委员会会议', '考试周'],
+      }),
+    );
+
+    expect(_clipped(tester, '学位评定委员会会议 · 考试周'), isFalse);
   });
 
   testWidgets('只画真的排到课的那几节', (tester) async {
