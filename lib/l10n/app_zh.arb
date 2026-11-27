@@ -37,6 +37,7 @@
   "systemServiceHall": "网上办事大厅（service）",
   "systemEasybook": "预约导航（easybook）",
   "systemSportsVenue": "体育场馆（cgyy）",
+  "systemSmartcard": "校园卡（smartcard）",
 
   "actionLogin": "登录",
   "actionProbe": "探测",

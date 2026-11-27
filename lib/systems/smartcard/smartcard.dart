@@ -1,0 +1,389 @@
+import 'dart:typed_data';
+
+/// 校园卡系统里的金额一律换算成**分**，用整数存。
+///
+/// 服务端给的是 `"-1.06"`、`"4.30"` 这样的字符串，换成浮点数再相加会差出几分钱，
+/// 账单汇总对不上流水时根本查不出是谁错。
+int parseYuan(String text) {
+  final match = RegExp(r'^(-?)(\d+)(?:\.(\d{1,2}))?$').firstMatch(text.trim());
+  if (match == null) {
+    throw FormatException('金额不是「元.角分」的形状：$text');
+  }
+  final cents =
+      int.parse(match[2]!) * 100 + int.parse((match[3] ?? '0').padRight(2, '0'));
+  return match[1] == '-' ? -cents : cents;
+}
+
+/// 拆开校园卡接口的信封，返回里面的对象。
+///
+/// 信封是 `{success, message, data | resultData, url}`。`success` 为 false 时一律
+/// 抛出，不当成空数据：网页在这种情况下也是弹错误框，而 `message` 往往就是给人看
+/// 的原因（如「开放平台服务器通讯异常」）。成功时 `message` 可能是 `CORE10008`
+/// 这样的内部码，不是错误。
+Map<String, dynamic> openEnvelope(Map<String, dynamic> body) {
+  if (body['success'] != true) {
+    throw SmartcardRefused('${body['message'] ?? ''}');
+  }
+  return body;
+}
+
+/// 校园卡系统明说「没办成」。
+class SmartcardRefused implements Exception {
+  SmartcardRefused(this.message);
+
+  /// 服务端给的原因，原样保留。
+  final String message;
+
+  @override
+  String toString() => 'SmartcardRefused($message)';
+}
+
+/// 进入校园卡系统后落在哪里。
+///
+/// 登录链的最后一跳把身份写在**地址的片段**里：
+/// `https://smartcard.ruc.edu.cn#/pages/homepage/index/index?openid=…&usertype=8`。
+/// 片段不会发给服务器，所以这两个值只能在这一跳上取下来，之后由本客户端自己带着。
+/// 一部分接口（首页、账单、付款码）不带 `openid` 就不认人，另一部分只看会话。
+class SmartcardLanding {
+  const SmartcardLanding({required this.openid, required this.userType});
+
+  factory SmartcardLanding.fromTerminal(Uri terminal) {
+    final query = Uri.parse(terminal.fragment).queryParameters;
+    final openid = query['openid'];
+    final userType = query['usertype'];
+    if (openid == null || openid.isEmpty || userType == null) {
+      throw StateError('进入校园卡系统后停在 ${terminal.replace(fragment: '')}，'
+          '片段里没有 openid 与 usertype——跳转流程可能已经变了');
+    }
+    return SmartcardLanding(openid: openid, userType: userType);
+  }
+
+  final String openid;
+  final String userType;
+}
+
+/// 一卡通账户。
+class CardAccount {
+  const CardAccount({
+    required this.balance,
+    required this.statusLabel,
+    required this.validUntil,
+    required this.lastTradeAt,
+    required this.serial,
+  });
+
+  factory CardAccount.fromJson(Map<String, dynamic> json) {
+    final card = json['cardinfo'];
+    if (card is! Map<String, dynamic>) {
+      throw FormatException('首页的 cardinfo 是 ${card.runtimeType}，不是对象');
+    }
+    final last = card['lasttxdate'];
+    return CardAccount(
+      balance: parseYuan('${card['cardbal']}'),
+      statusLabel: '${card['accstatusStr']}',
+      validUntil: DateTime.parse('${card['effectdate']}'),
+      lastTradeAt: last is String && last.isNotEmpty ? DateTime.parse(last) : null,
+      serial: '${card['idserial']}',
+    );
+  }
+
+  /// 余额，单位分。
+  final int balance;
+
+  /// 账户状态，服务端给的文字（「正常」「挂失」等），原样显示。
+  final String statusLabel;
+
+  final DateTime validUntil;
+
+  /// 从未消费过的新卡没有这一项。
+  final DateTime? lastTradeAt;
+
+  /// 学工号。不显示，电费绑定房间时要用。
+  final String serial;
+}
+
+/// 流水查询的类型筛选。取值照抄网页的下拉框。
+enum TradeKind {
+  all('-1'),
+  spending('1'),
+  topUp('2'),
+  subsidy('3'),
+  transfer('4');
+
+  const TradeKind(this.code);
+
+  final String code;
+}
+
+/// 一笔流水。
+class Trade {
+  const Trade({
+    required this.merchant,
+    required this.kind,
+    required this.amount,
+    required this.at,
+  });
+
+  factory Trade.fromJson(Map<String, dynamic> json) => Trade(
+        merchant: '${json['mername']}',
+        kind: '${json['txname']}',
+        amount: parseYuan('${json['txamt']}'),
+        at: DateTime.parse('${json['txdate']}'),
+      );
+
+  /// 商户或来源，如「知行1浴室」「微信支付转账充值」。
+  final String merchant;
+
+  /// 交易名称，如「持卡人消费」「虚拟卡主扫支付」。
+  final String kind;
+
+  /// 单位分，支出为负。
+  final int amount;
+
+  final DateTime at;
+}
+
+/// 流水接口不分页，区间内的全给。
+List<Trade> parseTrades(Map<String, dynamic> body) {
+  final rows = (body['data'] as Map?)?['data'];
+  // 区间里一笔都没有时服务端回 null，网页也是把它当空列表。
+  if (rows == null) return const [];
+  if (rows is! List) {
+    throw FormatException('流水的 data.data 是 ${rows.runtimeType}，不是数组');
+  }
+  return [for (final row in rows) Trade.fromJson(row as Map<String, dynamic>)];
+}
+
+/// 账单可查的月份，形如 `2026-11`。
+class BillMonths {
+  const BillMonths({required this.months, required this.current});
+
+  factory BillMonths.fromJson(Map<String, dynamic> body) {
+    final data = body['data'] as Map<String, dynamic>;
+    return BillMonths(
+      months: [for (final m in data['billDateList'] as List) '$m'],
+      current: '${data['currentBillDate']}',
+    );
+  }
+
+  final List<String> months;
+  final String current;
+}
+
+/// 一个月的分类汇总。
+class MonthlyBill {
+  const MonthlyBill({required this.total, required this.items});
+
+  factory MonthlyBill.fromJson(Map<String, dynamic> body) {
+    final data = body['resultData'] as Map<String, dynamic>;
+    return MonthlyBill(
+      total: parseYuan('${data['sumamt']}'),
+      items: [
+        for (final row in data['billList'] as List)
+          BillItem.fromJson(row as Map<String, dynamic>),
+      ],
+    );
+  }
+
+  /// 单位分。
+  final int total;
+  final List<BillItem> items;
+}
+
+class BillItem {
+  const BillItem({required this.category, required this.amount});
+
+  /// **类别名和金额被拼在了同一个字段里**：`"餐饮消费:50.37元"`。金额另有
+  /// `value` 字段，取那一个；类别只取冒号前面。
+  factory BillItem.fromJson(Map<String, dynamic> json) {
+    final name = '${json['name']}';
+    final cut = name.indexOf(':');
+    if (cut <= 0) {
+      throw FormatException('账单分类名不是「类别:金额」的形状：$name');
+    }
+    return BillItem(
+      category: name.substring(0, cut),
+      amount: parseYuan('${json['value']}'),
+    );
+  }
+
+  /// 如「餐饮消费」。
+  final String category;
+
+  /// 单位分。
+  final int amount;
+}
+
+/// 某个月的支出总额。
+class MonthlyTotal {
+  const MonthlyTotal({required this.month, required this.amount});
+
+  final String month;
+
+  /// 单位分。
+  final int amount;
+}
+
+/// 近半年每月支出。
+///
+/// **这个接口给的金额已经是分，而且是数字**（`6555` 即 65.55 元），与其他接口的
+/// 「元」字符串不同；实测与同月 `sumamt` 一致。没有支出的月份不出现，不补零。
+List<MonthlyTotal> parseHalfYear(Map<String, dynamic> body) {
+  final rows = (body['resultData'] as Map<String, dynamic>)['billList'] as List;
+  return [
+    for (final row in rows.cast<Map<String, dynamic>>())
+      MonthlyTotal(month: '${row['txdate']}', amount: row['txamt'] as int),
+  ];
+}
+
+/// 当日的用水码。淋浴与开水机通用。
+class WaterCode {
+  const WaterCode({
+    required this.code,
+    required this.issuedAt,
+    required this.used,
+  });
+
+  /// 六位数字，在设备上按「确认」后输入。
+  final String code;
+  final DateTime issuedAt;
+
+  /// 申请记录里标着「已使用」（`revokestatus == "4"`）。网页照样把它当作今天的码
+  /// 显示；用过之后还能不能再用没有验证，交给界面决定怎么提示。
+  final bool used;
+}
+
+/// 从申请记录里挑出 [day] 当天最新的那一条。当天没申请过返回 null。
+///
+/// 网页直接取第一条，默认服务端按时间倒序。这里按时间挑最新的，不依赖顺序。
+WaterCode? waterCodeOn(Map<String, dynamic> body, DateTime day) {
+  final rows = body['resultData'];
+  if (rows == null) return null;
+  if (rows is! List) {
+    throw FormatException('用水申请记录是 ${rows.runtimeType}，不是数组');
+  }
+
+  WaterCode? latest;
+  for (final row in rows.cast<Map<String, dynamic>>()) {
+    final at = DateTime.parse('${row['orderdatetime']}');
+    if (at.year != day.year || at.month != day.month || at.day != day.day) {
+      continue;
+    }
+    if (latest != null && !at.isAfter(latest.issuedAt)) continue;
+
+    final code = '${row['verificationcode']}';
+    if (!RegExp(r'^\d{6}$').hasMatch(code)) {
+      throw FormatException('用水码不是六位数字：长度 ${code.length}');
+    }
+    latest = WaterCode(code: code, issuedAt: at, used: row['revokestatus'] == '4');
+  }
+  return latest;
+}
+
+/// 付款码。
+class PayCode {
+  const PayCode({required this.payload, required this.text, required this.balance});
+
+  /// 服务端给的码串以 `5638` 开头，是一串十六进制。**二维码里编的是解出来的原始
+  /// 字节，不是这串十六进制文本**——网页在画码前先做 `Str2Bytes`，再按字节模式画。
+  /// 编成文本的码，读卡机认不出来。
+  factory PayCode.fromJson(Map<String, dynamic> body) {
+    final data = body['data'] as Map<String, dynamic>;
+    final text = '${data['code']}';
+    if (!text.startsWith('5638') ||
+        text.length.isOdd ||
+        !RegExp(r'^[0-9a-fA-F]+$').hasMatch(text)) {
+      // 网页对不以 5638 开头的码另有一套「在线码」展示，从没见过。照现在的办法
+      // 画出来多半刷不了，与其让人在窗口前白等，不如说清楚。
+      throw FormatException('付款码不是以 5638 开头的十六进制串（长度 ${text.length}）');
+    }
+    return PayCode(
+      payload: Uint8List.fromList([
+        for (var i = 0; i < text.length; i += 2)
+          int.parse(text.substring(i, i + 2), radix: 16),
+      ]),
+      text: text,
+      balance: parseYuan('${data['cardbal']}'),
+    );
+  }
+
+  /// 画进二维码的字节。
+  final Uint8List payload;
+
+  /// 原始码串。查询是否已被扫时要原样交回去。
+  final String text;
+
+  /// 取码那一刻的余额，单位分。
+  final int balance;
+}
+
+/// 宿舍楼。
+///
+/// **`group` 不是楼的编号。**知行 1 至 5 号楼、立德公寓、红楼都是 `"4"`，楼靠名字
+/// 区分；但查楼层、查电量时又必须把这个分组号连同楼名一起带上。
+class DormBuilding {
+  const DormBuilding({required this.name, required this.group});
+
+  final String name;
+  final String group;
+}
+
+List<DormBuilding> parseBuildings(Map<String, dynamic> body) => [
+      for (final row in ((body['resultData'] as Map)['buildinglist'] as List)
+          .cast<Map<String, dynamic>>())
+        DormBuilding(name: '${row['buildingname']}', group: '${row['buildingid']}'),
+    ];
+
+/// 楼层，形如「5层」。服务端按字符串排序（10层排在 1层前面），这里按层数排。
+List<String> parseFloors(Map<String, dynamic> body) {
+  final floors = [
+    for (final row in ((body['resultData'] as Map)['floorlist'] as List)
+        .cast<Map<String, dynamic>>())
+      '${row['floorid']}',
+  ];
+  int level(String floor) {
+    final match = RegExp(r'^(\d+)').firstMatch(floor);
+    if (match == null) throw FormatException('楼层不以数字开头：$floor');
+    return int.parse(match[1]!);
+  }
+
+  return floors..sort((a, b) => level(a).compareTo(level(b)));
+}
+
+/// 宿舍房间。
+class DormRoom {
+  const DormRoom({required this.id});
+
+  /// 形如「知行1号楼-532」。查电量与绑定都用这个整串。
+  final String id;
+
+  /// 短号，如「532」，界面上用。
+  String get number {
+    final cut = id.lastIndexOf('-');
+    return cut < 0 ? id : id.substring(cut + 1);
+  }
+}
+
+List<DormRoom> parseRooms(Map<String, dynamic> body) => [
+      for (final row in ((body['resultData'] as Map)['roomlist'] as List)
+          .cast<Map<String, dynamic>>())
+        DormRoom(id: '${row['roomname']}'),
+    ];
+
+/// 房间的剩余电量。
+class Electricity {
+  const Electricity({required this.kwh, required this.pricePerKwh});
+
+  factory Electricity.fromJson(Map<String, dynamic> body) {
+    final data = body['resultData'] as Map<String, dynamic>;
+    return Electricity(
+      kwh: double.parse('${data['sydl']}'),
+      pricePerKwh: double.parse('${data['jg']}'),
+    );
+  }
+
+  final double kwh;
+
+  /// 元每千瓦时。
+  final double pricePerKwh;
+}

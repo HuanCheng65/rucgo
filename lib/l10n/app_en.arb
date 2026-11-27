@@ -19,6 +19,7 @@
   "systemServiceHall": "Service hall (service)",
   "systemEasybook": "Booking directory (easybook)",
   "systemSportsVenue": "Sports venues (cgyy)",
+  "systemSmartcard": "Campus card (smartcard)",
 
   "actionLogin": "Sign in",
   "actionProbe": "Probe",

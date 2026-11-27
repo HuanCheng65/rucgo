@@ -52,6 +52,10 @@ dependencies:
   # easybook 的每个请求都要带一段 MD5 摘要，见 auth/request_signing.dart。
   crypto: ^3.0.6
 
+  # 校园卡系统的请求与响应都用 AES-128-ECB 包了一层，见
+  # systems/smartcard/datajson.dart。crypto 只有摘要，没有分组密码。
+  pointycastle: ^3.9.1
+
   dio: ^5.11.0
   dio_cookie_manager: ^3.5.0
   cookie_jar: ^4.0.9

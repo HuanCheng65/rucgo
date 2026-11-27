@@ -126,6 +126,20 @@ class SessionManager {
     }
   }
 
+  /// 走一遍某个系统的入口链，返回链条终点的地址。
+  ///
+  /// 给那种「身份只写在最后一跳地址上」的系统用：校园卡把 `openid` 放在落地地址
+  /// 的片段里，[get] 只交出响应体，地址就丢了。终点停在登录页时照样按系统的判据
+  /// 抛 [SessionExpired]，并享有同一次静默重采。
+  Future<Uri> land(RemoteSystem system, Uri entry) =>
+      _refreshOnce(system, () async {
+        final (terminal, response) = await http.trace(entry);
+        if (system.isUnauthenticated(terminal, response)) {
+          throw SessionExpired(system, entry, terminal, response);
+        }
+        return terminal;
+      });
+
   /// 探测该系统的会话是否可用。
   Future<Response<dynamic>> probe(RemoteSystem system, {List<String>? hops}) =>
       get(system, system.probe, hops: hops);

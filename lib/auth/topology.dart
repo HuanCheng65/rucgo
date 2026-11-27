@@ -120,6 +120,7 @@ enum SystemId {
   serviceHall,
   easybook,
   sportsVenue,
+  smartcard,
 }
 
 class RemoteSystem {
@@ -449,6 +450,43 @@ bool _chingoNeedsLogin(Uri _, Response<dynamic> response) {
   return code == '401' && data is Map && data['toLogin'] == 1;
 }
 
+/// 虚拟校园卡的入口，从学校微信小程序里取下来的。它就是一个普通网页，不限小程序
+/// 环境。
+///
+/// 链条：`m.ruc.edu.cn` 的 OAuth 入口 → CAS（已登录则静默放票）→ 回 `m.ruc.edu.cn`
+/// → 带一次性 `code` 到 `smartcard.ruc.edu.cn/openV8HomePage`，那里签发
+/// `JSESSIONID`，再 302 到首页，身份写在地址片段里，见 [SmartcardLanding]。
+final smartcardEntry = Uri.parse('https://m.ruc.edu.cn/uc/api/oauth/index'
+    '?redirect=https://smartcard.ruc.edu.cn/openV8HomePage'
+    '&appid=200250106093804417&state=miniapp');
+
+/// 虚拟校园卡：余额、付款码、流水、账单、用水码、宿舍电量。
+///
+/// **凭据就是 `JSESSIONID` Cookie。**2026-11-28 实测：网页每个请求都带
+/// `iswechatapp`、`orgid`、`session-type` 三个头，去掉照样返回数据；不带 Cookie
+/// 则是干净的 HTTP 403、空响应体。`openid` 另说，见 [SmartcardLanding]。
+///
+/// 会话只能靠走一遍入口链来建立，接口自己不跳转。所以探针就用入口本身：走得通
+/// 说明 CAS 登录态还在，顺手把会话也建好了。
+///
+/// **「系统不支持当前域名的访问！」**是另一种失败，原生侧碰不上，但要知道：最后
+/// 一跳若带着 `cas.ruc.edu.cn` 的 Origin／Referer（浏览器里在 CAS 登录页提交表单
+/// 后直接跳过去就是这样），`openV8HomePage` 回 HTTP 200 加这句话。本客户端逐跳
+/// 跟随，最后一跳的来源是 `m.ruc.edu.cn`，实测放行。
+final smartcardSystem = RemoteSystem(
+  id: SystemId.smartcard,
+  provider: casProvider,
+  probe: smartcardEntry,
+  isUnauthenticated: (terminal, response) =>
+      casLoginPage(terminal, response) ||
+      response.statusCode == 401 ||
+      response.statusCode == 403,
+  cookiePaths: [
+    Uri.parse('https://smartcard.ruc.edu.cn/'),
+    Uri.parse('https://m.ruc.edu.cn/'),
+  ],
+);
+
 final systems = [
   portalSystem,
   graduateSystem,
@@ -459,6 +497,7 @@ final systems = [
   serviceHallSystem,
   easybookSystem,
   sportsVenueSystem,
+  smartcardSystem,
 ];
 
 // ---------------------------------------------------------------------------
@@ -483,5 +522,6 @@ extension SystemLabel on RemoteSystem {
         SystemId.serviceHall => l10n.systemServiceHall,
         SystemId.easybook => l10n.systemEasybook,
         SystemId.sportsVenue => l10n.systemSportsVenue,
+        SystemId.smartcard => l10n.systemSmartcard,
       };
 }
