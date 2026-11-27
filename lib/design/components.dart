@@ -28,17 +28,17 @@ class RucCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     return Container(
+      // 不描边、不投影：底色比卡片深一档，卡片靠这个色差浮起来。
       decoration: BoxDecoration(
         color: c.surface,
         borderRadius: BorderRadius.circular(Radii.card),
-        border: Border.all(color: c.border, width: 0.5),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.s, Gap.s),
+            padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.l, Gap.s, Gap.xs),
             child: Row(
               children: [
                 Expanded(child: Text(title, style: context.type.cardTitle)),

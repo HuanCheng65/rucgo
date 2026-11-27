@@ -23,9 +23,20 @@ abstract final class Gap {
 }
 
 abstract final class Radii {
-  static const card = 14.0;
+  /// 磁贴与卡片。圆角大是这套样式的一半性格，另一半是粗字。
+  static const card = 28.0;
+
+  /// 磁贴里再套的小块（列表行图标底、筛选格）。
+  static const inner = 12.0;
+
   static const pill = 999.0;
 }
+
+/// 页面左右的留白。磁贴贴着它排，标题比它再往里缩一点（[Gap.xs]），视觉上才齐。
+const pageInset = 20.0;
+
+/// 主按钮的高度。窗口前单手点的东西，比 Material 默认的 40 厚得多。
+const actionHeight = 56.0;
 
 // ---------------------------------------------------------------------------
 // 颜色
@@ -45,6 +56,12 @@ class RucColors extends ThemeExtension<RucColors> {
     required this.brandMuted,
     required this.brandOnMuted,
     required this.warning,
+    required this.positive,
+    required this.cardSurface,
+    required this.onCardSurface,
+    required this.electricity,
+    required this.onElectricity,
+    required this.water,
     required this.courses,
   });
 
@@ -75,38 +92,69 @@ class RucColors extends ThemeExtension<RucColors> {
 
   final Color warning;
 
+  /// 入账金额（充值、补助）。只用在数字上，不做底色。
+  final Color positive;
+
+  /// 一卡通余额那块磁贴的底色。**每屏至多一块**，它标出「这是钱」。
+  ///
+  /// 不能直接用 [brand]：深色主题下 [brand] 提亮成了粉色，压白字读不清；这块磁
+  /// 贴在两套主题里都是深红底白字。
+  final Color cardSurface;
+  final Color onCardSurface;
+
+  /// 宿舍电量那块磁贴。
+  final Color electricity;
+  final Color onElectricity;
+
+  /// 用水码的图标与数字。
+  final Color water;
+
   /// 课表上给各门课分色的色板，见 [CoursePalette]。放在这里而不是让界面直接取
   /// [CoursePalette]，是为了让组件照旧「取到的就是当前主题那一套」，不必自己判断。
   final List<CourseTint> courses;
 
+  /// 底色比磁贴深一档，磁贴靠这一档色差浮起来，不用阴影也不用描边。
   static const light = RucColors(
-    background: Color(0xFFF7F6F4),
+    background: Color(0xFFEEECE8),
     surface: Color(0xFFFFFFFF),
-    surfaceMuted: Color(0xFFF0EEEB),
-    border: Color(0xFFE4E0DB),
-    textPrimary: Color(0xFF1C1917),
-    textSecondary: Color(0xFF6B635C),
-    textTertiary: Color(0xFF9C938B),
+    surfaceMuted: Color(0xFFEEECE8),
+    border: Color(0xFFE2DED9),
+    textPrimary: Color(0xFF161413),
+    textSecondary: Color(0xFF6F6862),
+    // 压在白底上 4.7:1。原先那档更浅，十二三像素的附注读着吃力。
+    textTertiary: Color(0xFF7A736D),
     brand: Color(0xFF8C1D24),
     brandMuted: Color(0xFFF6E9E9),
     brandOnMuted: Color(0xFF8C1D24),
     warning: Color(0xFFB4690E),
+    positive: Color(0xFF2E7A4E),
+    cardSurface: Color(0xFF8C1D24),
+    onCardSurface: Color(0xFFFFFFFF),
+    electricity: Color(0xFFF2DFC2),
+    onElectricity: Color(0xFF3F2C08),
+    water: Color(0xFF1F7C75),
     courses: CoursePalette.light,
   );
 
   static const dark = RucColors(
     background: Color(0xFF141312),
-    surface: Color(0xFF1D1B1A),
-    surfaceMuted: Color(0xFF272423),
-    border: Color(0xFF332F2D),
-    textPrimary: Color(0xFFF0EDEA),
-    textSecondary: Color(0xFFA69D95),
-    textTertiary: Color(0xFF7A716A),
+    surface: Color(0xFF1F1D1C),
+    surfaceMuted: Color(0xFF2A2726),
+    border: Color(0xFF34302E),
+    textPrimary: Color(0xFFF2EFEC),
+    textSecondary: Color(0xFFA9A098),
+    textTertiary: Color(0xFF8C837C),
     // 人大红原色压在深底上读不出来，深色主题下提亮并降饱和。
     brand: Color(0xFFE0808A),
     brandMuted: Color(0xFF3A2124),
     brandOnMuted: Color(0xFFE9A3AA),
     warning: Color(0xFFDDA05A),
+    positive: Color(0xFF7CCB98),
+    cardSurface: Color(0xFF7A1A20),
+    onCardSurface: Color(0xFFFFFFFF),
+    electricity: Color(0xFF4A3A1F),
+    onElectricity: Color(0xFFF2DFC2),
+    water: Color(0xFF7AD8CF),
     courses: CoursePalette.dark,
   );
 
@@ -215,9 +263,23 @@ class RucTypography extends ThemeExtension<RucTypography> {
     required this.body,
     required this.badge,
     required this.action,
+    required this.figureXL,
+    required this.figureL,
+    required this.figureM,
+    required this.unit,
   });
 
   final TextStyle pageTitle;
+
+  /// 金额、电量这类「就是为了看这个数」的数字。等宽、最粗、字距收紧。
+  ///
+  /// 三档分别给：余额卡上的主数字、磁贴上的数字、标题行右侧的合计。
+  final TextStyle figureXL;
+  final TextStyle figureL;
+  final TextStyle figureM;
+
+  /// 跟在数字后面的单位（kWh），比数字小一大截但同样粗，读起来是一个整体。
+  final TextStyle unit;
   final TextStyle cardTitle;
   final TextStyle rowTitle;
   final TextStyle rowMeta;
@@ -226,17 +288,25 @@ class RucTypography extends ThemeExtension<RucTypography> {
   final TextStyle action;
 
   /// 行高比英文界面略松：中文字面方正、无升降部，同样的行距会显得更挤。
+  ///
+  /// 主次靠字重拉开，不靠颜色：页面标题最粗，磁贴标题次之，正文常规。
   static RucTypography of(RucColors c) => RucTypography(
         pageTitle: TextStyle(
-            fontSize: 26,
-            fontWeight: FontWeight.w600,
-            height: 1.25,
+            fontSize: 32,
+            fontWeight: FontWeight.w900,
+            height: 1.2,
+            letterSpacing: -0.5,
             color: c.textPrimary),
         cardTitle: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
             height: 1.3,
             color: c.textPrimary),
+        figureXL: _figure(56, -2, c.textPrimary),
+        figureL: _figure(34, -1, c.textPrimary),
+        figureM: _figure(20, 0, c.textPrimary),
+        unit: TextStyle(
+            fontSize: 16, fontWeight: FontWeight.w700, color: c.textPrimary),
         rowTitle: TextStyle(
             fontSize: 15,
             fontWeight: FontWeight.w400,
@@ -251,6 +321,16 @@ class RucTypography extends ThemeExtension<RucTypography> {
             letterSpacing: 0.2),
         action: TextStyle(
             fontSize: 13.5, fontWeight: FontWeight.w500, color: c.brand),
+      );
+
+  static TextStyle _figure(double size, double tracking, Color color) =>
+      TextStyle(
+        fontSize: size,
+        fontWeight: FontWeight.w800,
+        height: 1,
+        letterSpacing: tracking,
+        color: color,
+        fontFeatures: const [FontFeature.tabularFigures()],
       );
 
   @override

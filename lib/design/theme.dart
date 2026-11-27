@@ -33,23 +33,27 @@ ThemeData rucTheme(Brightness brightness) {
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       height: 62,
-      // 去掉选中项背后的胶囊：本应用用图标与文字的着色表示选中，再加一层色块
-      // 会让底栏变成整个界面里最重的元素。
+      // 去掉选中项背后的胶囊：选中靠实心图标与加粗的文字表示，再加一层色块会让
+      // 底栏变成整个界面里最重的元素。也不用人大红——那个颜色留给钱。
       indicatorColor: Colors.transparent,
       labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
       iconTheme: WidgetStateProperty.resolveWith(
         (states) => IconThemeData(
           size: 23,
-          color:
-              states.contains(WidgetState.selected) ? c.brand : c.textTertiary,
+          color: states.contains(WidgetState.selected)
+              ? c.textPrimary
+              : c.textTertiary,
         ),
       ),
       labelTextStyle: WidgetStateProperty.resolveWith(
-        (states) => t.badge.copyWith(
-          fontSize: 11.5,
-          color:
-              states.contains(WidgetState.selected) ? c.brand : c.textTertiary,
-        ),
+        (states) {
+          final selected = states.contains(WidgetState.selected);
+          return t.badge.copyWith(
+            fontSize: 11.5,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            color: selected ? c.textPrimary : c.textTertiary,
+          );
+        },
       ),
     ),
     // 文本输入沿用 Material 的编辑内核（输入法组合、选区手柄、无障碍），
