@@ -24,7 +24,11 @@ import 'service_list_page.dart';
 /// 上一版一级是五个「能力」，混了原生页与网页链接清单两种东西：点开之前不知道会
 /// 进哪种，新做的原生功能也没有自己的位置。搜索两半一起搜，应用排在前面。
 class ServicesPage extends ConsumerStatefulWidget {
-  const ServicesPage({super.key});
+  const ServicesPage({super.key, this.controller});
+
+  /// 外壳给的滚动控制器：再点一次当前标签时由它滚回顶部。
+  final ScrollController? controller;
+
 
   @override
   ConsumerState<ServicesPage> createState() => _ServicesPageState();
@@ -51,6 +55,7 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
     final l10n = L10n.of(context);
     final apps = ref.watch(serviceAppsProvider);
     return RucPage(
+      controller: widget.controller,
       title: l10n.tabServices,
       // 搜索是这一页的主要动作，吸顶留着。
       pinned: Padding(

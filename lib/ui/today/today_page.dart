@@ -24,10 +24,13 @@ import 'tiles/tile_specs.dart';
 /// 见 [defaultTodayTiles]。长按任一块或点页面底部的「编辑」进入编辑。每块磁贴自己取数、自己失败、自己重试：整页共用一次加载
 /// 会让任意一个系统的故障拖垮其他磁贴，而学校这几个系统的可用性彼此独立。
 class TodayPage extends ConsumerStatefulWidget {
-  const TodayPage({super.key, required this.nav});
+  const TodayPage({super.key, required this.nav, this.controller});
 
   /// 切到「课表」「校园卡」标签。
   final TodayNav nav;
+
+  /// 外壳给的滚动控制器：再点一次当前标签时由它滚回顶部。
+  final ScrollController? controller;
 
   @override
   ConsumerState<TodayPage> createState() => _TodayPageState();
@@ -89,6 +92,7 @@ class _TodayPageState extends ConsumerState<TodayPage> {
         if (!didPop) _setEditing(false);
       },
       child: RucPage(
+        controller: widget.controller,
         title: l10n.todayDate(now),
         header: TodayGlance(nav: widget.nav),
         actions: [

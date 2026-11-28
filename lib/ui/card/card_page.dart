@@ -33,10 +33,13 @@ import 'water_code_sheet.dart';
 /// 三块各取各的：余额、电量、流水分属不同接口，一块失败不该拖着另外两块。数据在
 /// [cardAccountProvider] 等处，与「今天」页共用；进出二级页不重取。
 class CardPage extends ConsumerStatefulWidget {
-  const CardPage({super.key, required this.active});
+  const CardPage({super.key, required this.active, this.controller});
 
   /// 这个标签页当前是否在前台。卡面翻开时，切走就翻回去。
   final bool active;
+
+  /// 外壳给的滚动控制器：再点一次当前标签时由它滚回顶部。
+  final ScrollController? controller;
 
   @override
   ConsumerState<CardPage> createState() => _CardPageState();
@@ -86,12 +89,14 @@ class _CardPageState extends ConsumerState<CardPage> {
       switch (account.error) {
         case final AccessDenied denied:
           return RucPage(
+            controller: widget.controller,
             title: l10n.tabCard,
             actions: actions,
             children: [RucDenied(error: denied)],
           );
         case final SmartcardEntryFailed failed:
           return RucPage(
+            controller: widget.controller,
             title: l10n.tabCard,
             actions: actions,
             children: [
@@ -110,6 +115,7 @@ class _CardPageState extends ConsumerState<CardPage> {
     }
 
     return RucPage(
+      controller: widget.controller,
       title: l10n.tabCard,
       actions: actions,
       onRefresh: _refresh,

@@ -34,13 +34,18 @@ import '../format.dart';
 /// 课表从哪里来按当前身份的培养层次定：研究生取研究生系统，本科（含校友）取本科
 /// 教务。两边交出的是同一种课表，画法一样，见 [TimetableSource]。
 class TimetablePage extends ConsumerWidget {
-  const TimetablePage({super.key});
+  const TimetablePage({super.key, this.controller});
+
+  /// 外壳给的滚动控制器：再点一次当前标签时由它滚回顶部。
+  final ScrollController? controller;
+
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final account = ref.watch(accountProvider);
     if (!account.showsValue) {
       return RucPage(
+        controller: controller,
         title: L10n.of(context).tabTimetable,
         children: [
           RucAsync(
@@ -56,6 +61,7 @@ class TimetablePage extends ConsumerWidget {
     return _TimetableView(
       // 换了来源就是另一张表，状态从头来。
       key: ValueKey(undergraduate),
+      controller: controller,
       source: undergraduate
           ? ref.watch(undergraduateRepositoryProvider)
           : ref.watch(graduateRepositoryProvider),
@@ -66,9 +72,10 @@ class TimetablePage extends ConsumerWidget {
 /// 状态留在这一页里，不进共享的 provider：先画磁盘缓存、再联网替换、失败时旧表与
 /// 失败同时说，这套次序只有这一页用，拆出去只是把同一段逻辑挪个地方。
 class _TimetableView extends ConsumerStatefulWidget {
-  const _TimetableView({super.key, required this.source});
+  const _TimetableView({super.key, required this.source, this.controller});
 
   final TimetableSource source;
+  final ScrollController? controller;
 
   @override
   ConsumerState<_TimetableView> createState() => _TimetablePageState();
@@ -259,6 +266,7 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
 
     final hasWeeks = shown != null && shown.timetable.meetings.isNotEmpty;
     return RucPage(
+      controller: widget.controller,
       title: l10n.tabTimetable,
       header: _caption(l10n),
       actions: [
