@@ -111,6 +111,16 @@ class TodayTilesNotifier extends Notifier<List<TileSlot>> {
     return key;
   }
 
+  /// 把 [member] 放在 [at] 这个位置（从磁贴库直接拖过来），其余磁贴换成 [others]
+  /// 里让开后的位置。返回新这一块的键。
+  Future<String> insert(String member, GridRect at, List<GridRect> others) async {
+    final key = '$member-${DateTime.now().microsecondsSinceEpoch}';
+    final rect = GridRect(key, at.x, at.y, at.w, at.h);
+    final slots = [...state, TileSlot(key: key, members: [member], rect: rect)];
+    await _arranged(slots, compact([...others, rect]));
+    return key;
+  }
+
   /// 去掉一块；它是叠放时去掉其中一层。
   Future<void> remove(String key, String member) async {
     await ref.read(tileConfigProvider.notifier).drop(key, member);

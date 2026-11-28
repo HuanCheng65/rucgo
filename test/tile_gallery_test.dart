@@ -1,0 +1,146 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/design/theme.dart';
+import 'package:rucgo/l10n/l10n.dart';
+import 'package:rucgo/state/dependencies.dart';
+import 'package:rucgo/state/tile_grid.dart';
+import 'package:rucgo/state/today_tiles.dart';
+import 'package:rucgo/ui/today/tiles/tile_board.dart';
+import 'package:rucgo/ui/today/tiles/tile_gallery.dart';
+import 'package:rucgo/ui/today/tiles/tile_preview.dart';
+import 'package:rucgo/ui/today/tiles/tile_specs.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _Prefs implements SharedPreferencesWithCache {
+  final values = <String, Object>{};
+
+  @override
+  String? getString(String key) => values[key] as String?;
+
+  @override
+  List<String>? getStringList(String key) => values[key] as List<String>?;
+
+  @override
+  Future<void> setString(String key, String value) async => values[key] = value;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw StateError('磁贴不该用到 ${invocation.memberName}');
+}
+
+/// 网格上只有成绩一块（一格），下面一个按钮打开磁贴库。选中的交给 [chosen]。
+Future<ProviderContainer> _show(WidgetTester tester, List<TileChoice?> chosen) async {
+  tester.view.physicalSize = const Size(390 * 3, 844 * 3);
+  tester.view.devicePixelRatio = 3;
+  addTearDown(tester.view.reset);
+  final prefs = _Prefs()
+    ..values[todayTilesKey] = jsonEncode([
+      TileSlot(key: 'grades', members: const ['grades'], rect: const GridRect('grades', 0, 0, 1, 1))
+          .toJson(),
+    ]);
+  final container = ProviderContainer(
+    retry: (_, _) => null,
+    overrides: [preferencesProvider.overrideWithValue(prefs)],
+  );
+  addTearDown(container.dispose);
+  final drop = TileDropController();
+  await tester.pumpWidget(UncontrolledProviderScope(
+    container: container,
+    child: MaterialApp(
+      localizationsDelegates: L10n.localizationsDelegates,
+      supportedLocales: L10n.supportedLocales,
+      locale: const Locale('zh'),
+      theme: rucTheme(Brightness.light),
+      home: Scaffold(
+        body: Builder(
+          builder: (context) => ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              TileBoard(
+                nav: TodayNav(openCard: () {}, openTimetable: () {}),
+                editing: true,
+                onEdit: () {},
+                drop: drop,
+              ),
+              const SizedBox(height: 400),
+              TextButton(
+                onPressed: () async =>
+                    chosen.add(await TileGallery.open(context, placed: {'grades'}, drop: drop)),
+                child: const Text('open'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  ));
+  await tester.tap(find.text('open'));
+  await tester.pumpAndSettle();
+  return container;
+}
+
+void main() {
+  testWidgets('推荐用示例数据画满；点进去左右滑换尺寸，点添加', (tester) async {
+    final chosen = <TileChoice?>[];
+    await _show(tester, chosen);
+
+    // 余额、电量是示例数据，不是「加载失败」。
+    expect(find.text('¥86.30'), findsOneWidget);
+    expect(find.text('加载失败'), findsNothing);
+
+    await tester.tap(find.text('一卡通').last);
+    await tester.pumpAndSettle();
+    expect(find.text('2 × 2'), findsOneWidget);
+
+    // 往左滑一页：下一个尺寸。
+    await tester.fling(find.text('2 × 2'), const Offset(-300, 0), 1000);
+    await tester.pumpAndSettle();
+    expect(find.text('4 × 1'), findsOneWidget);
+
+    await tester.tap(find.text('添加'));
+    await tester.pumpAndSettle();
+    expect(chosen.single?.spec.id, 'balance');
+    expect((chosen.single?.w, chosen.single?.h), (4, 1));
+    expect(chosen.single?.key, isNull);
+  });
+
+  testWidgets('搜索；已在页面上的不能再加', (tester) async {
+    await _show(tester, []);
+    await tester.enterText(find.byType(TextField), '成绩');
+    await tester.pumpAndSettle();
+    // 「成绩」与「新成绩」两块。
+    await tester.tap(find.text('成绩').last);
+    await tester.pumpAndSettle();
+    expect(find.text('已在「今天」'), findsOneWidget);
+  });
+
+  testWidgets('按住预览拖到页面上，放在松手的地方', (tester) async {
+    final chosen = <TileChoice?>[];
+    final container = await _show(tester, chosen);
+    await tester.tap(find.text('一卡通').last);
+    await tester.pumpAndSettle();
+
+    final preview = find.descendant(of: find.byType(PageView), matching: find.byType(TilePreview)).first;
+    final gesture = await tester.startGesture(tester.getCenter(preview));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 300));
+    // 网格从 (20, 20) 起，一格连空隙 90：拖到第三列、第一行。
+    for (var i = 0; i < 10; i++) {
+      await gesture.moveTo(Offset.lerp(tester.getCenter(preview), const Offset(20 + 180 + 80, 20 + 80), (i + 1) / 10)!);
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await gesture.up();
+    await tester.pumpAndSettle();
+    // 落位的那一下是定时的，等它走完再看。
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+
+    final key = chosen.single!.key!;
+    final slot = container.read(todayTilesProvider).firstWhere((s) => s.key == key);
+    expect(slot.members, ['balance']);
+    expect((slot.rect.x, slot.rect.y, slot.rect.w, slot.rect.h), (2, 0, 2, 2));
+  });
+}

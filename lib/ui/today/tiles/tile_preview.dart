@@ -19,6 +19,7 @@ class TilePreview extends ConsumerWidget {
     required this.h,
     this.config = TileConfig.none,
     this.scale = 1,
+    this.level,
   });
 
   final TileSpec spec;
@@ -26,6 +27,9 @@ class TilePreview extends ConsumerWidget {
   final int h;
   final TileConfig config;
   final double scale;
+
+  /// 定死的轻重；不给就按此刻的数据算。磁贴库里一律是平常的样子。
+  final TileLevel? level;
 
   /// 网格里一格的边长。
   static double cellOf(BuildContext context) =>
@@ -40,7 +44,7 @@ class TilePreview extends ConsumerWidget {
     final cell = cellOf(context);
     final width = spanOf(context, w);
     final height = spanOf(context, h);
-    final level = spec.level?.call(ref, config) ?? TileLevel.calm;
+    final level = this.level ?? spec.level?.call(ref, config) ?? TileLevel.calm;
     Widget tile = SizedBox(
       width: width,
       height: height,

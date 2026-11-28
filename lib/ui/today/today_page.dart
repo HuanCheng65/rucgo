@@ -7,9 +7,9 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/today_tiles.dart';
 import '../me/me_page.dart';
-import 'tiles/add_tile_sheet.dart';
 import 'today_glance.dart';
 import 'tiles/tile_board.dart';
+import 'tiles/tile_gallery.dart';
 import 'tiles/tile_specs.dart';
 
 /// 「今天」页。
@@ -43,6 +43,9 @@ class _TodayPageState extends ConsumerState<TodayPage> {
   /// 刚加的那一块，网格画出来后滚到它。
   String? _added;
 
+  /// 从磁贴库直接拖到网格上。
+  final _drop = TileDropController();
+
   void _setEditing(bool on) {
     if (on != _editing) setState(() => _editing = on);
   }
@@ -51,10 +54,11 @@ class _TodayPageState extends ConsumerState<TodayPage> {
     final placed = {
       for (final slot in ref.read(todayTilesProvider)) ...slot.members,
     };
-    final spec = await AddTileSheet.open(context, placed);
-    if (spec == null || !mounted) return;
-    final (w, h) = spec.size;
-    final key = await ref.read(todayTilesProvider.notifier).add(spec.id, w: w, h: h);
+    final choice = await TileGallery.open(context, placed: placed, drop: _drop);
+    if (choice == null || !mounted) return;
+    // 直接拖到页面上的已经放好了；点「添加」的放在最下面。
+    final key = choice.key ??
+        await ref.read(todayTilesProvider.notifier).add(choice.spec.id, w: choice.w, h: choice.h);
     if (mounted) setState(() => _added = key);
   }
 
@@ -123,6 +127,7 @@ class _TodayPageState extends ConsumerState<TodayPage> {
             editing: _editing,
             onEdit: () => _setEditing(true),
             reveal: _added,
+            drop: _drop,
           ),
           const SizedBox(height: Gap.xl),
           if (_editing)

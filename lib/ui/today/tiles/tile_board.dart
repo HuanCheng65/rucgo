@@ -36,7 +36,11 @@ class TileBoard extends ConsumerStatefulWidget {
     required this.editing,
     required this.onEdit,
     this.reveal,
+    this.drop,
   });
+
+  /// 从磁贴库里直接拖过来的那一块，经由它告诉网格手指在哪。
+  final TileDropController? drop;
 
   final TodayNav nav;
   final bool editing;
@@ -51,6 +55,33 @@ class TileBoard extends ConsumerStatefulWidget {
   ConsumerState<TileBoard> createState() => _TileBoardState();
 }
 
+/// 从网格之外（磁贴库）拖进来一块新磁贴。
+///
+/// 拖着的样子由拖的那一方自己画（它在面板退下去以后浮在页面上）；网格只管手指
+/// 下面那块落点，以及其余磁贴照常让位。松手时 [commit] 把它放下：加进布局，
+/// 其余磁贴停在让开后的位置。
+class TileDropController {
+  _TileBoardState? _board;
+
+  /// 开始拖一块 [w]×[h] 的。
+  void start(int w, int h) => _board?._incomingStart(w, h);
+
+  /// 手指移到了 [global]，手指在拖着的那块里的位置是 [grab]（按网格里的大小量）。
+  void move(Offset global, Offset grab) => _board?._incomingMove(global, grab);
+
+  /// 落点在屏幕上的位置；还没有落点时为 null。
+  Rect? landing() => _board?._incomingLanding();
+
+  /// 放下：把 [member] 加在落点上，返回新这一块的键；没有在拖就是 null。
+  Future<String?> commit(String member) async => _board?._incomingCommit(member);
+
+  /// 不放了：其余磁贴回到原处。
+  void cancel() => _board?._incomingCancel();
+}
+
+/// 从磁贴库拖进来、还没放下的那一块在布局里的键。
+const _incoming = '#incoming';
+
 /// 正在拖或者正在改大小的那一块。
 class _Gesture {
   _Gesture({required this.key, required this.start, required this.grab, required this.from});
@@ -61,7 +92,8 @@ class _Gesture {
   final List<GridRect> start;
 
   /// 拖动：手指相对磁贴左上角的位置。改大小：按下时手指的全局位置。
-  final Offset grab;
+  /// 从磁贴库拖进来的，拿起后才知道手指在哪，所以可以改。
+  Offset grab;
 
   /// 按下时这块的位置与大小。
   final GridRect from;
@@ -123,6 +155,74 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
   void initState() {
     super.initState();
     _clock;
+    widget.drop?._board = this;
+  }
+
+  @override
+  void didUpdateWidget(TileBoard old) {
+    super.didUpdateWidget(old);
+    if (old.drop != widget.drop) {
+      if (old.drop?._board == this) old.drop!._board = null;
+      widget.drop?._board = this;
+    }
+  }
+
+  // ----- 从磁贴库拖进来 -----
+
+  void _incomingStart(int w, int h) {
+    final rects = [for (final s in ref.read(todayTilesProvider)) s.rect];
+    // 先放在最下面：手指还没到网格上时，就落在那里。
+    final from = GridRect(_incoming, 0, gridHeight(rects), w, h);
+    final start = [...rects, from];
+    setState(() {
+      _drag = _Gesture(key: _incoming, start: start, grab: Offset.zero, from: from)
+        ..preview = start
+        ..lifted = true;
+    });
+    _scroller?.cancel();
+    _scroller = Timer.periodic(const Duration(milliseconds: 16), (_) => _autoScroll());
+  }
+
+  void _incomingMove(Offset global, Offset grab) {
+    final drag = _drag;
+    if (drag == null || drag.key != _incoming) return;
+    drag.grab = grab;
+    _pointer = global;
+    _follow();
+  }
+
+  Rect? _incomingLanding() {
+    final drag = _drag;
+    final r = drag?.preview?.where((r) => r.key == _incoming).firstOrNull;
+    if (drag == null || r == null || !mounted) return null;
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.attached) return null;
+    final topLeft = box.localToGlobal(Offset(r.x * _step, r.y * _step));
+    return topLeft & Size(_span(r.w), _span(r.h));
+  }
+
+  Future<String?> _incomingCommit(String member) async {
+    final drag = _drag;
+    if (drag == null || drag.key != _incoming) return null;
+    _stopIncoming();
+    final preview = drag.preview ?? drag.start;
+    final rect = preview.firstWhere((r) => r.key == _incoming);
+    return ref.read(todayTilesProvider.notifier).insert(
+          member,
+          rect,
+          [for (final r in preview) if (r.key != _incoming) r],
+        );
+  }
+
+  void _incomingCancel() {
+    if (_drag?.key == _incoming) _stopIncoming();
+  }
+
+  void _stopIncoming() {
+    _scroller?.cancel();
+    _scroller = null;
+    _pointer = null;
+    if (mounted) setState(() => _drag = null);
   }
 
   /// 各块磁贴的内容，按「哪块、哪一层、多大」记住。拖动时每挪一下都要重排整个
@@ -137,6 +237,7 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
   void dispose() {
     _clock.cancel();
     _scroller?.cancel();
+    if (widget.drop?._board == this) widget.drop!._board = null;
     _ring.dispose();
     super.dispose();
   }
@@ -184,7 +285,8 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
 
     final me = drag.from;
     final over = drag.start
-        .where((r) => r.key != me.key && r.w == me.w && r.h == me.h && rectOf(r).contains(finger))
+        // 从磁贴库拖进来的不对调、不叠放：它还不在页面上。
+        .where((r) => me.key != _incoming && r.key != me.key && r.w == me.w && r.h == me.h && rectOf(r).contains(finger))
         .firstOrNull;
     if (over != null) {
       final rect = rectOf(over);
