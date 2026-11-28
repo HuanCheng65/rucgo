@@ -95,6 +95,7 @@ class IdentitySwitch {
   Future<void> signOut() async {
     await sessions.clear();
     smartcard.forgetLanding();
+    await smartcard.forgetPhotos();
     await graduate.clearCache();
     await undergraduate.clearCache();
     await portal.clearCache();
@@ -112,6 +113,7 @@ class IdentitySwitch {
     );
     sessions.forgetCredentials();
     smartcard.forgetLanding();
+    await smartcard.forgetPhotos();
     await graduate.clearCache();
     await undergraduate.clearCache();
     await portal.clearCache();

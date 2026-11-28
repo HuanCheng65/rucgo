@@ -1,6 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path_provider/path_provider.dart';
 
 import 'auth/session_manager.dart';
 import 'auth/session_store.dart';
@@ -45,7 +48,11 @@ Future<void> main() async {
   final portal = PortalRepository(sessions, downloads, portalCache, accountCache);
   final graduate = GraduateRepository(sessions, graduateCache,
       tintSlots: CoursePalette.count);
-  final smartcard = SmartcardRepository(sessions, ExchangeLog(smartcardLocal));
+  // 卡面照片单放一个目录，不进 JsonCache：它是图片，而且换身份、退出时要删掉。
+  final photos =
+      Directory('${(await getApplicationSupportDirectory()).path}/card-photo');
+  final smartcard =
+      SmartcardRepository(sessions, ExchangeLog(smartcardLocal), photos);
   final booking = BookingRepository(sessions);
   final undergraduate = UndergraduateRepository(
       sessions, await JsonCache.open('undergraduate'),

@@ -104,6 +104,8 @@ class CardAccount {
     required this.validUntil,
     required this.lastTradeAt,
     required this.serial,
+    required this.holder,
+    required this.kind,
   });
 
   factory CardAccount.fromJson(Map<String, dynamic> json) {
@@ -112,12 +114,23 @@ class CardAccount {
       throw FormatException('首页的 cardinfo 是 ${card.runtimeType}，不是对象');
     }
     final last = card['lasttxdate'];
+    // 姓名与类别只印在卡面上。缺了卡面就是残的，不能拿空字符串顶上。
+    String printed(String key) {
+      final value = card[key];
+      if (value is! String || value.trim().isEmpty) {
+        throw FormatException('首页 cardinfo 的 $key 是「$value」，卡面上要印它');
+      }
+      return value.trim();
+    }
+
     return CardAccount(
       balance: parseYuan('${card['cardbal']}'),
       statusLabel: '${card['accstatusStr']}',
       validUntil: DateTime.parse('${card['effectdate']}'),
       lastTradeAt: last is String && last.isNotEmpty ? DateTime.parse(last) : null,
       serial: '${card['idserial']}',
+      holder: printed('username'),
+      kind: printed('printtype'),
     );
   }
 
@@ -132,8 +145,14 @@ class CardAccount {
   /// 从未消费过的新卡没有这一项。
   final DateTime? lastTradeAt;
 
-  /// 学工号。不显示，电费绑定房间时要用。
+  /// 学工号。印在卡面上的「编号」；电费绑定房间、取照片时也要用。
   final String serial;
+
+  /// 持卡人姓名。
+  final String holder;
+
+  /// 卡面上的「类别」，如「硕士生」（`printtype`）。
+  final String kind;
 }
 
 /// 流水查询的类型筛选。取值照抄网页的下拉框。

@@ -9,9 +9,13 @@ import '../../state/smartcard.dart';
 import '../../systems/smartcard/smartcard.dart';
 import '../../net/http_client.dart';
 import '../async_view.dart';
+import '../../auth/topology.dart';
+import '../web_page.dart';
 import 'bill_page.dart';
+import 'card_face.dart';
 import 'card_format.dart';
 import 'card_more_sheet.dart';
+import 'card_rail.dart';
 import 'electricity_page.dart';
 import 'pay_code_page.dart';
 import 'scan_page.dart';
@@ -26,21 +30,16 @@ import 'water_code_sheet.dart';
 /// 三块各取各的：余额、电量、流水分属不同接口，一块失败不该拖着另外两块。数据在
 /// [cardAccountProvider] 等处，与「今天」页共用；进出二级页不重取。
 class CardPage extends ConsumerStatefulWidget {
-  const CardPage({super.key});
+  const CardPage({super.key, required this.active});
+
+  /// 这个标签页当前是否在前台。卡面翻开时，切走就翻回去。
+  final bool active;
 
   @override
   ConsumerState<CardPage> createState() => _CardPageState();
 }
 
 class _CardPageState extends ConsumerState<CardPage> {
-  final _rail = PageController(viewportFraction: 0.8);
-
-  @override
-  void dispose() {
-    _rail.dispose();
-    super.dispose();
-  }
-
   Future<void> _refresh() => Future.wait([
         ref.refresh(cardAccountProvider.future),
         ref.refresh(dormPowerProvider.future),
@@ -68,10 +67,20 @@ class _CardPageState extends ConsumerState<CardPage> {
     final tradesKey = (thisMonth(), TradeKind.all);
     final trades = ref.watch(monthTradesProvider(tradesKey));
 
+    // 右上角是校园卡的官方网页：保安若只认网页，从这里一步打开。
     final title = Padding(
       padding: const EdgeInsets.fromLTRB(
           pageInset + Gap.xs, Gap.xl, pageInset, Gap.xl),
-      child: Text(l10n.tabCard, style: t.pageTitle),
+      child: Row(
+        children: [
+          Expanded(child: Text(l10n.tabCard, style: t.pageTitle)),
+          RucRoundButton(
+            icon: Icons.open_in_browser_rounded,
+            tooltip: l10n.cardWebVersion,
+            onPressed: () => openInApp(context, smartcardEntry, l10n.tabCard),
+          ),
+        ],
+      ),
     );
 
     // 进不了校园卡系统（被拒，或被送到错误页）时，余额、电量、流水三块是同一个原
@@ -108,24 +117,20 @@ class _CardPageState extends ConsumerState<CardPage> {
           padding: const EdgeInsets.only(bottom: Gap.xxl),
           children: [
             title,
-            SizedBox(
-              height: 160,
-              child: PageView(
-                controller: _rail,
-                padEnds: false,
-                children: [
-                  _railItem(0, _BalanceTile(account: account)),
-                  _railItem(
-                    1,
-                    _PowerTile(
-                      power: ref.watch(dormPowerProvider),
-                      onTap: () => _push(const ElectricityPage()),
-                    ),
-                  ),
-                ],
+            CardRail(
+              active: widget.active,
+              balance: _BalanceTile(account: account),
+              power: _PowerTile(
+                power: ref.watch(dormPowerProvider),
+                onTap: () => _push(const ElectricityPage()),
               ),
+              // 照片在这里就开始取：等到翻面时再取，第一次出示就要干等。
+              face: switch (account.value) {
+                final value? => OfficialCardFace(
+                    account: value, photo: ref.watch(cardPhotoProvider)),
+                null => null,
+              },
             ),
-            _Dots(controller: _rail, count: 2),
             // 付款码与扫一扫是同一件事的两个方向（别人扫我、我扫别人），并排，
             // 都带字。付款码用得多，实心、占得宽一些；扫一扫白底，但同样是一个
             // 完整的按钮——收成一个小图标钮，它就成了附属品，找的人得先认图标。
@@ -231,11 +236,6 @@ class _CardPageState extends ConsumerState<CardPage> {
     );
   }
 
-  Widget _railItem(int index, Widget child) => Padding(
-        padding: EdgeInsets.only(left: index == 0 ? pageInset : Gap.m - 6, right: 6),
-        child: child,
-      );
-
   /// 「11月 ›   −¥65.55」：本月支出合计，点进去看账单。
   ///
   /// 合计由本月流水里的支出相加得来，不另取账单接口——实测两者一致。
@@ -289,13 +289,19 @@ class _BalanceTile extends StatelessWidget {
         children: [
           Row(
             children: [
+              // 「正常」不说；挂失、冻结这类跟在「余额」后面。
               Expanded(
-                child: Text(l10n.cardBalance,
-                    style: t.label.copyWith(color: fg)),
+                child: Text(
+                  switch (account.value) {
+                    final a? when a.statusLabel != '正常' =>
+                      l10n.cardBalanceWithStatus(a.statusLabel),
+                    _ => l10n.cardBalance,
+                  },
+                  style: t.label.copyWith(color: fg),
+                ),
               ),
-              // 「正常」不说；挂失、冻结这类才值得占一个角标。
-              if (account.value case final a? when a.statusLabel != '正常')
-                Text(a.statusLabel, style: t.label.copyWith(color: fg)),
+              // 告诉人这张能翻：没有这个记号，几乎没人会去点余额。
+              if (account.hasValue) _FlipHint(color: fg),
             ],
           ),
           switch (account) {
@@ -375,42 +381,29 @@ class _PowerTile extends StatelessWidget {
   }
 }
 
-/// 横滑卡片下面的页码点，告诉人右边还有一张。
-class _Dots extends StatelessWidget {
-  const _Dots({required this.controller, required this.count});
+/// 余额卡右上角的「卡面」记号。
+class _FlipHint extends StatelessWidget {
+  const _FlipHint({required this.color});
 
-  final PageController controller;
-  final int count;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: Gap.m),
-      child: ListenableBuilder(
-        listenable: controller,
-        builder: (context, _) {
-          final page = controller.hasClients ? (controller.page ?? 0) : 0;
-          return Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              for (var i = 0; i < count; i++)
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  curve: Curves.easeOut,
-                  margin: const EdgeInsets.symmetric(horizontal: 3),
-                  width: page.round() == i ? 18 : 6,
-                  height: 6,
-                  decoration: BoxDecoration(
-                    color: page.round() == i
-                        ? c.textPrimary
-                        : c.textTertiary.withValues(alpha: 0.4),
-                    borderRadius: BorderRadius.circular(3),
-                  ),
-                ),
-            ],
-          );
-        },
+    final l10n = L10n.of(context);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(Gap.s, 4, Gap.m - 2, 4),
+      decoration: ShapeDecoration(
+        color: color.withValues(alpha: 0.16),
+        shape: const StadiumBorder(),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.badge_outlined, size: 16, color: color),
+          const SizedBox(width: 5),
+          Text(l10n.cardFaceShow,
+              style: context.type.badge.copyWith(color: color)),
+        ],
       ),
     );
   }

@@ -39,7 +39,7 @@ class _AppShellState extends State<AppShell> {
         children: [
           TodayPage(onOpenCard: () => setState(() => _index = 2)),
           const TimetablePage(),
-          const CardPage(),
+          CardPage(active: _index == 2),
           const ServicesPage(),
         ],
       ),

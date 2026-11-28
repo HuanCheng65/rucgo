@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:dio/dio.dart';
 
 import '../../auth/session_manager.dart';
@@ -16,11 +18,14 @@ import 'smartcard.dart';
 /// 写操作有申请用水码、绑定宿舍、扫一扫。扫一扫与付款码轮询的回包还没完整见过，
 /// 收发都记进 [ExchangeLog]，等真用过一次再按实际形状收紧。
 class SmartcardRepository {
-  SmartcardRepository(this._sessions, this.log, [Datajson? codec])
+  SmartcardRepository(this._sessions, this.log, this._photos, [Datajson? codec])
       : _codec = codec ?? Datajson();
 
   final SessionManager _sessions;
   final Datajson _codec;
+
+  /// 卡面照片存放的目录。只放这一种文件，换身份、退出时整个清掉。
+  final Directory _photos;
 
   /// 扫一扫与付款码轮询的收发记录。
   final ExchangeLog log;
@@ -119,6 +124,46 @@ class SmartcardRepository {
       if (RegExp(r'^\d{6}$').hasMatch(code)) return code;
     }
     throw FormatException('申请用水码成功但没有六位码：${describeJsonShape(data)}');
+  }
+
+  /// 卡面上的照片，没有登记照片时返回 null。
+  ///
+  /// 照网页的做法：先问 `userImageIsexists` 有没有，有再下载
+  /// `/repair/showImage?filename=<学工号>.jpg`（只认会话）。下过一次就存在本机，
+  /// 之后出示卡面不再联网——门口未必有信号。文件按学工号命名，换了身份不会拿错。
+  Future<File?> photo(String serial) async {
+    final file = File('${_photos.path}/$serial.jpg');
+    if (await file.exists()) return file;
+
+    final body = await _call(
+      (id) => _sessions.get(
+        smartcardSystem,
+        _base.replace(path: '/home/userImageIsexists', queryParameters: {
+          'datajson': _codec.encode({'idserial': serial, 'orgid': '2'}),
+        }),
+      ),
+      // 这个接口的回包没有信封，就是 `{photoIsOrNot: true}`。实测 2026-11-28。
+      envelope: false,
+    );
+    final exists = body['photoIsOrNot'];
+    if (exists is! bool) {
+      throw FormatException('查照片的回包：${describeJsonShape(body)}');
+    }
+    if (!exists) return null;
+
+    await _photos.create(recursive: true);
+    // 先下到临时文件：下载半途失败时，不能留下一个之后会被当成照片的残片。
+    final partial = File('${file.path}.part');
+    await _sessions.http.download(
+        _base.replace(path: '/repair/showImage',
+            queryParameters: {'filename': '$serial.jpg'}),
+        partial.path);
+    return partial.rename(file.path);
+  }
+
+  /// 删掉存下的照片。换身份与退出时用。
+  Future<void> forgetPhotos() async {
+    if (await _photos.exists()) await _photos.delete(recursive: true);
   }
 
   /// 取一张新的付款码。网页每 30 秒取一次。

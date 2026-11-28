@@ -113,6 +113,10 @@ class _FakeCard implements SmartcardRepository {
   @override
   Future<void> bindDorm(MyDorm dorm) async => this.dorm = dorm;
 
+  /// 样本账号没有登记照片。
+  @override
+  Future<File?> photo(String serial) async => null;
+
   @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw StateError('样本里没有 ${invocation.memberName}');
@@ -153,7 +157,7 @@ void main() {
 
   for (final brightness in Brightness.values) {
     testWidgets('校园卡页（${brightness.name}）', (tester) async {
-      await _show(tester, const Scaffold(body: CardPage()),
+      await _show(tester, const Scaffold(body: CardPage(active: true)),
           card: _FakeCard(dorm: _myDorm()), brightness: brightness);
 
       expect(find.text('¥4.30'), findsOneWidget);
@@ -163,8 +167,51 @@ void main() {
     });
   }
 
+  testWidgets('点余额翻到官方卡面，再点翻回来', (tester) async {
+    await _show(tester, const Scaffold(body: CardPage(active: true)),
+        card: _FakeCard(dorm: _myDorm()));
+    expect(find.text('类别 硕士生'), findsNothing);
+
+    await tester.tap(find.text('卡面'));
+    await tester.pumpAndSettle();
+    expect(find.text('类别 硕士生'), findsOneWidget);
+    expect(find.text('账户状态：正常'), findsOneWidget);
+    expect(find.text('有效期：2029-08-10'), findsOneWidget);
+    // 电量那张被推出了屏幕。
+    expect(find.text('宿舍电量').hitTestable(), findsNothing);
+
+    // 卡面放大到满宽：点它最右边也要能翻回来，不能点穿到下面去。
+    final face = tester.getRect(find.text('类别 硕士生'));
+    await tester.tapAt(Offset(390 - 24, face.center.dy));
+    await tester.pumpAndSettle();
+    expect(find.text('类别 硕士生'), findsNothing);
+    expect(find.text('¥4.30'), findsOneWidget);
+  });
+
+  testWidgets('卡面翻开时切走标签页，回来已经翻回余额', (tester) async {
+    final active = ValueNotifier(true);
+    await _show(
+        tester,
+        Scaffold(
+          body: ValueListenableBuilder(
+            valueListenable: active,
+            builder: (_, on, _) => CardPage(active: on),
+          ),
+        ),
+        card: _FakeCard(dorm: _myDorm()));
+    await tester.tap(find.text('卡面'));
+    await tester.pumpAndSettle();
+    expect(find.text('类别 硕士生'), findsOneWidget);
+
+    active.value = false;
+    await tester.pump();
+    active.value = true;
+    await tester.pumpAndSettle();
+    expect(find.text('类别 硕士生'), findsNothing);
+  });
+
   testWidgets('没选过宿舍时电量那张请人去选', (tester) async {
-    await _show(tester, const Scaffold(body: CardPage()));
+    await _show(tester, const Scaffold(body: CardPage(active: true)));
 
     expect(find.text('选择宿舍'), findsOneWidget);
   });
@@ -254,7 +301,7 @@ void main() {
 
   testWidgets('从二级页回来不重取，数据也不闪掉', (tester) async {
     final card = _FakeCard(dorm: _myDorm());
-    await _show(tester, const Scaffold(body: CardPage()), card: card);
+    await _show(tester, const Scaffold(body: CardPage(active: true)), card: card);
     expect(card.accountCalls, 1);
 
     await tester.tap(find.text('账单').first);
@@ -268,7 +315,7 @@ void main() {
 
   testWidgets('登录一次，停在「需要登录」的各处一起恢复', (tester) async {
     final card = _FakeCard(dorm: _myDorm(), expired: true);
-    await _show(tester, const Scaffold(body: CardPage()), card: card);
+    await _show(tester, const Scaffold(body: CardPage(active: true)), card: card);
     expect(find.text('¥4.30'), findsNothing);
 
     // 在别处完成了登录：会话恢复，登录代次加一。

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../systems/smartcard/smartcard.dart';
@@ -20,6 +22,12 @@ final cardAccountProvider = FutureProvider<CardAccount>(
   (ref) => _repo(ref).account(),
   name: 'cardAccount',
 );
+
+/// 卡面上的照片；没有登记照片时是 null。下过一次就存在本机，之后不再联网。
+final cardPhotoProvider = FutureProvider<File?>((ref) async {
+  final account = await ref.watch(cardAccountProvider.future);
+  return _repo(ref).photo(account.serial);
+}, name: 'cardPhoto');
 
 /// 绑定的宿舍与它的电量。没绑定时两项都是 null。
 class DormPower {

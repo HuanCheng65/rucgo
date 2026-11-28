@@ -676,5 +676,20 @@
   "timetableWeeksLabel": "{weeks}周",
   "@timetableWeeksLabel": {"placeholders": {"weeks": {"type": "String"}}},
   "cardEntryRejected": "校园卡系统未接受本次登录",
-  "cardEntryRejectedDetail": "系统未说明原因。校友等身份可能未开通校园卡。"
+  "cardEntryRejectedDetail": "系统未说明原因。校友等身份可能未开通校园卡。",
+  "cardFaceKind": "类别 {value}",
+  "@cardFaceKind": {"placeholders": {"value": {"type": "String"}}},
+  "cardFaceSerial": "编号 {value}",
+  "@cardFaceSerial": {"placeholders": {"value": {"type": "String"}}},
+  "cardFaceBalance": "余额 {value}",
+  "@cardFaceBalance": {"placeholders": {"value": {"type": "String"}}},
+  "cardFaceStatus": "账户状态：{value}",
+  "@cardFaceStatus": {"placeholders": {"value": {"type": "String"}}},
+  "cardFaceValidUntil": "有效期：{value}",
+  "@cardFaceValidUntil": {"placeholders": {"value": {"type": "String"}}},
+  "cardFaceShow": "卡面",
+  "cardFaceFlipToFront": "翻到卡面",
+  "cardFaceFlipBack": "翻回余额",
+  "cardBalanceWithStatus": "余额 · {value}",
+  "@cardBalanceWithStatus": {"placeholders": {"value": {"type": "String"}}}
 }

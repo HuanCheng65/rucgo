@@ -50,6 +50,17 @@ void main() {
     });
   });
 
+  test('卡面上的姓名或类别缺了就抛，不印一张残的卡面', () {
+    Map<String, dynamic> home() => asJsonObject(
+        File('test/fixtures/smartcard_home.json').readAsStringSync())['data'];
+    final account = CardAccount.fromJson(home());
+    expect(account.kind, '硕士生');
+
+    final missing = home();
+    (missing['cardinfo'] as Map)['username'] = '';
+    expect(() => CardAccount.fromJson(missing), throwsFormatException);
+  });
+
   group('落地地址', () {
     test('被送到错误页不说原因，就不能当成「身份无权使用」', () {
       expect(
