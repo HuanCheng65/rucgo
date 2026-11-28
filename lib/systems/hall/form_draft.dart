@@ -55,6 +55,9 @@ class HallDraft {
   final HallEngine _engine;
   late HallEngineState _state;
 
+  /// 打开表单时的须知已经读过、确认了。页面重建或重新挂载时不再弹。
+  bool noticesRead = false;
+
   /// 规则碰到过的替身之外的东西，累积。有就不能原生办。
   final violations = <String>{};
 

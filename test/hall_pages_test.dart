@@ -279,7 +279,15 @@ void main() {
   });
 
   /// 打开第一个表单事项的原生办理页，读完须知。
-  Future<void> openApply(WidgetTester tester, _Hall hall, {bool notices = true, HallEngineSources? sources}) async {
+  /// [remount] 翻转时，办理页外面换一层不同类型的组件，整页被重新挂载（安卓返回
+  /// 手势的过渡动画也会这样）。
+  Future<void> openApply(
+    WidgetTester tester,
+    _Hall hall, {
+    bool notices = true,
+    HallEngineSources? sources,
+    ValueNotifier<bool>? remount,
+  }) async {
     final matter = (await hall.matters()).whereType<HallFormMatter>().first;
     tester.view.physicalSize = const Size(390 * 3, 844 * 3);
     tester.view.devicePixelRatio = 3;
@@ -298,7 +306,14 @@ void main() {
         theme: rucTheme(Brightness.light),
         home: Builder(
           builder: (context) => TextButton(
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => HallApplyPage(matter: matter))),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => ValueListenableBuilder<bool>(
+                valueListenable: remount ?? ValueNotifier(false),
+                builder: (_, wrapped, _) => wrapped
+                    ? Padding(padding: EdgeInsets.zero, child: HallApplyPage(matter: matter))
+                    : HallApplyPage(matter: matter),
+              ),
+            )),
             child: const Text('go'),
           ),
         ),
@@ -466,5 +481,29 @@ void main() {
     );
     expect(find.text('前往网页办理'), findsOneWidget);
     expect(find.text('提交'), findsNothing);
+  });
+
+  testWidgets('读完须知后按返回键：直接离开，不再弹须知', (tester) async {
+    final hall = _Hall();
+    await openApply(tester, hall);
+    await tester.enterText(find.byType(TextField).at(0), '13800000000');
+    await tester.pump();
+    // 按系统返回键：离开办理页，回到上一页，不再弹须知。
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('社区成长空间预约和使用须知'), findsNothing);
+    expect(find.text('go'), findsOneWidget);
+  });
+
+  testWidgets('页面被重新挂载：须知不再弹，已填的还在', (tester) async {
+    final hall = _Hall();
+    final remount = ValueNotifier(false);
+    await openApply(tester, hall, remount: remount);
+    await tester.enterText(find.byType(TextField).at(0), '13800000000');
+    await tester.pump();
+    remount.value = true;
+    await tester.pumpAndSettle();
+    expect(find.text('社区成长空间预约和使用须知'), findsNothing);
+    expect(find.text('13800000000'), findsOneWidget);
   });
 }

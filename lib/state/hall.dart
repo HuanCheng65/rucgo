@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../systems/hall/engine.dart';
 import '../systems/hall/form.dart';
+import '../systems/hall/form_draft.dart';
 import '../systems/hall/hall.dart';
 import '../systems/hall/hall_repository.dart';
 import '../systems/watch.dart';
@@ -86,6 +87,34 @@ class HallLaunchState extends AsyncNotifier<HallLaunch> {
     state = AsyncData(await repo.launch(matter, back: true));
   }
 }
+
+/// 正在填的这一步：草稿（含规则引擎）跟着这次发起（这一步的 [HallLaunch]）走，不跟
+/// 着页面。页面被重建、或安卓返回手势这类情形下被整个重新挂载时，拿到的还是同一份
+/// 草稿：填过的不丢，须知不重弹。页面真正关掉、没人再听时释放引擎。
+///
+/// 引擎起不来（脚本加载失败 [HallEngineError]，或安卓上 QuickJS 动态库载不进的
+/// `ArgumentError`）时给出原因，由页面转网页。
+final hallDraftProvider = Provider.autoDispose.family<({HallDraft? draft, Object? failure}), HallLaunch>(
+  (ref, launch) {
+    final sources = ref.watch(hallEngineSourcesProvider).requireValue;
+    final HallDraft draft;
+    try {
+      draft = HallDraft.start(
+        HallEngine.start(sources),
+        [for (final f in launch.forms) f.form as HallForm],
+        {for (final f in launch.forms) (f.form as HallForm).id: f.prefill},
+        appId: launch.appId,
+      );
+    } on HallEngineError catch (error) {
+      return (draft: null, failure: error);
+    } on ArgumentError catch (error) {
+      return (draft: null, failure: error);
+    }
+    ref.onDispose(draft.dispose);
+    return (draft: draft, failure: null);
+  },
+  name: 'hallDraft',
+);
 
 /// 地区栏的省市区，取一次就留着。
 final hallRegionsProvider = FutureProvider<List<RegionNode>>((ref) => _repo(ref).regions(), name: 'hallRegions');

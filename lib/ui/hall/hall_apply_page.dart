@@ -61,15 +61,15 @@ class HallApplyPage extends ConsumerWidget {
               debugPrint('办事大厅 ${matter.id} 转网页：$blockers');
               return _Unsupported(matter: matter);
             }
-            final engine = sources.value;
-            if (engine == null) return RucMessage.loading();
+            // 草稿（见 hallDraftProvider）要等引擎脚本读好才能建。
+            if (!sources.hasValue) return RucMessage.loading();
             return _Filling(
-              // 换了一步就是另一组表：草稿、引擎、须知都重新来。
-              key: ValueKey((launch.step, [for (final f in launch.forms) (f.form as HallForm).id])),
+              // 换了一步就是另一组表：草稿、引擎、须知都重新来。键要按值相等：列表按
+              // 身份比较，放进键里会让每次重建都当成换了表，须知重弹、已填的丢掉。
+              key: ValueKey('${launch.step}:${[for (final f in launch.forms) (f.form as HallForm).id].join(',')}'),
               matter: matter,
               launch: launch,
               forms: [for (final f in launch.forms) f.form as HallForm],
-              sources: engine,
             );
           },
         ),
@@ -124,12 +124,11 @@ class _Unsupported extends StatelessWidget {
 }
 
 class _Filling extends ConsumerStatefulWidget {
-  const _Filling({super.key, required this.matter, required this.launch, required this.forms, required this.sources});
+  const _Filling({super.key, required this.matter, required this.launch, required this.forms});
 
   final HallFormMatter matter;
   final HallLaunch launch;
   final List<HallForm> forms;
-  final HallEngineSources sources;
 
   @override
   ConsumerState<_Filling> createState() => _FillingState();
@@ -138,8 +137,8 @@ class _Filling extends ConsumerStatefulWidget {
 class _FillingState extends ConsumerState<_Filling> {
   late final HallDraft _draft;
 
-  /// 规则引擎起不来：脚本加载失败（[HallEngineError]），或安卓上 QuickJS 的动态库
-  /// 载不进（`ArgumentError`）。这时原生办不了，整个事项交给网页，并把原因写上。
+  /// 规则引擎起不来（见 [hallDraftProvider]）：原生办不了，整个事项交给网页，并把
+  /// 原因写上。
   Object? _engineFailure;
 
   bool _loggedViolations = false;
@@ -164,35 +163,26 @@ class _FillingState extends ConsumerState<_Filling> {
   @override
   void initState() {
     super.initState();
-    try {
-      _draft = HallDraft.start(
-        HallEngine.start(widget.sources),
-        widget.forms,
-        {for (final f in widget.launch.forms) (f.form as HallForm).id: f.prefill},
-        appId: widget.launch.appId,
-      );
-    } on HallEngineError catch (error) {
-      _engineFailure = error;
-      return;
-    } on ArgumentError catch (error) {
-      _engineFailure = error;
+    // 草稿在状态层，跟着这次发起；这里订着它，页面卸载时订阅自动关掉。
+    final slot = ref.listenManual(hallDraftProvider(widget.launch), (_, _) {}).read();
+    if (slot.failure case final Object failure) {
+      _engineFailure = failure;
       return;
     }
+    _draft = slot.draft!;
     // 须知要先读：页面一出来就弹，不读完不能填。读完再取数据源，取不成的错误
-    // 才不会在须知后面一闪而过。
+    // 才不会在须知后面一闪而过。已经读过的（页面重新挂载）不再弹。
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!await _readNotices()) return;
+      if (!_draft.noticesRead) {
+        if (!await _readNotices()) return;
+        _draft.noticesRead = true;
+      }
       // 规则在加载时弹出的提示，须知读完再给。
       _showMessages();
       await _fetchDataSources();
     });
   }
 
-  @override
-  void dispose() {
-    if (_engineFailure == null) _draft.dispose();
-    super.dispose();
-  }
 
   /// 把规则要的数据源取回来、填回去，一个一个按顺序来；填回去或用户改了栏又引出
   /// 新的，接着取，取到没有为止。同一个数据源排着几次的只取最后一次：参数是最新
