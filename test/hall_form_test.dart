@@ -61,6 +61,12 @@ void main() {
     final changed = {..._definition, 'plugins': jsonEncode(plugins)};
     final result = parseHallForm(changed, readAuth) as HallFormUnsupported;
     expect(result.reasons.single, contains('dMystery'));
+
+    // 这一环节禁用的不认得的控件，网页上也碰不到，不拦；支付控件禁用了也拦。
+    expect(parseHallForm(changed, {...readAuth, 'Input_51': 'forbidden'}), isA<HallForm>());
+    (plugins['plugins'] as Map)['Input_51']['type'] = 'dPaymentOrder';
+    final payment = {..._definition, 'plugins': jsonEncode(plugins)};
+    expect(parseHallForm(payment, {...readAuth, 'Input_51': 'forbidden'}), isA<HallFormUnsupported>());
   });
 
   test('填写值：文字、单选、日期、空图片、重复表里的数字序号', () {

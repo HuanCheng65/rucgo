@@ -695,6 +695,10 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
     final type = p['type'] as String;
     final kind = _kinds[type];
     if (kind == null) {
+      // 这一环节禁用（`forbidden`：不显示、不提交）的控件，网页上用户也碰不到，
+      // 不认得也无妨，跳过。支付控件除外：它禁用时提交照样会转去支付。
+      final given = auth[p['key']] ?? auth['defaultAuth'];
+      if (given == 'forbidden' && !const {'dPaymentOrder', 'dPayment'}.contains(type)) return null;
       reasons.add('控件 $type（${p['pluginname']}）');
       return null;
     }
