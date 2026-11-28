@@ -12,6 +12,7 @@ import 'package:rucgo/state/smartcard.dart';
 import 'package:rucgo/state/tile_grid.dart';
 import 'package:rucgo/state/today_tiles.dart';
 import 'package:rucgo/systems/portal/notice.dart';
+import 'package:rucgo/systems/portal/service_app.dart';
 import 'package:rucgo/systems/smartcard/smartcard.dart';
 import 'package:rucgo/ui/today/tiles/tile_board.dart';
 import 'package:rucgo/ui/today/tiles/tile_specs.dart';
@@ -76,6 +77,20 @@ Future<void> _show(WidgetTester tester,
       preferencesProvider.overrideWithValue(_Prefs({todayTilesKey: layout, ...prefs})),
       cardAccountProvider.overrideWith((ref) async => _account(balance)),
       monthTradesProvider.overrideWith((ref, _) async => const []),
+      serviceAppsProvider.overrideWith((ref) async => [
+            ServiceApp(
+              id: 42,
+              name: '研究生请假',
+              url: Uri.parse('https://example.invalid/leave'),
+              online: true,
+              icon: Uri.parse('https://example.invalid/icon.png'),
+              clicks: 0,
+              favorite: false,
+              categories: const [],
+              mode: '',
+              allowed: true,
+            ),
+          ]),
       noticePreviewProvider.overrideWith(
           (ref) async => NoticePage(items: [_notice(!unread)], total: 1)),
     ],
@@ -150,5 +165,14 @@ void main() {
 
     expect(find.text('¥4.30'), findsNothing);
     expect(find.text('建议'), findsNothing);
+  });
+
+  testWidgets('学校服务固定过来：名字取自服务清单；清单里没有了就说明', (tester) async {
+    await _show(tester, balance: 8630, unread: false, members: ['service:42', 'service:7']);
+
+    expect(find.text('研究生请假'), findsOneWidget);
+    await tester.fling(find.text('研究生请假'), const Offset(-300, 0), 1000);
+    await tester.pumpAndSettle();
+    expect(find.text('这项服务已不在清单里'), findsOneWidget);
   });
 }

@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/l10n.dart';
+import '../../../state/portal.dart';
 import '../../card/pay_code_page.dart';
 import '../../card/scan_page.dart';
 import '../../card/trades_page.dart';
 import '../../services/features.dart';
+import '../../web_page.dart';
 import 'tile_contents.dart';
 import 'tile_levels.dart';
 import 'tile_surface.dart';
@@ -273,8 +275,39 @@ final List<TileSpec> tileSpecs = [
   _featureTile('waterCode', TileKind.action),
 ];
 
+/// 学校服务的快捷方式，名字是「service:编号」。服务有六百多项，不逐一登记，
+/// 按编号去服务清单里找。
+const _servicePrefix = 'service:';
+
+String serviceTileId(int serviceId) => '$_servicePrefix$serviceId';
+
+TileSpec _serviceTile(String id) {
+  final serviceId = int.parse(id.substring(_servicePrefix.length));
+  return TileSpec(
+    id: id,
+    kind: TileKind.feature,
+    icon: Icons.public_rounded,
+    label: (l10n) => l10n.tileService,
+    min: (1, 1),
+    max: (2, 2),
+    size: (1, 1),
+    build: (extent) => ServiceTile(extent: extent, serviceId: serviceId),
+    open: (context, _) async {
+      final apps = await ProviderScope.containerOf(context, listen: false)
+          .read(serviceAppsProvider.future);
+      final app = apps.where((a) => a.id == serviceId).firstOrNull;
+      // 清单里没有了：磁贴上已经写着「已不在清单里」，点了不做事。
+      if (app == null || !context.mounted) return;
+      await openInApp(context, app.url, app.name);
+    },
+  );
+}
+
 /// 按名字找磁贴。存下来的布局里出现了没有的名字，说明存的东西坏了，直接报错。
-TileSpec tileSpec(String id) => tileSpecs.firstWhere(
-      (s) => s.id == id,
-      orElse: () => throw StateError('布局里有一块不认识的磁贴「$id」'),
-    );
+TileSpec tileSpec(String id) {
+  if (id.startsWith(_servicePrefix)) return _serviceTile(id);
+  return tileSpecs.firstWhere(
+    (s) => s.id == id,
+    orElse: () => throw StateError('布局里有一块不认识的磁贴「$id」'),
+  );
+}

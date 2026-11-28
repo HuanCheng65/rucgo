@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../systems/portal/service_app.dart';
+import '../today/tiles/tile_specs.dart';
 import '../web_page.dart';
+import 'pin_menu.dart';
 
 /// 「全部服务」：门户完整的服务清单。
 ///
@@ -44,16 +47,25 @@ class ServiceListPage extends StatelessWidget {
 }
 
 /// 学校服务清单里的一行。分类页、搜索结果、常用与「全部服务」共用。
-class ServiceRow extends StatelessWidget {
+///
+/// 长按：固定到「今天」，成为那里的一块快捷方式。
+class ServiceRow extends ConsumerWidget {
   const ServiceRow({super.key, required this.service});
 
   final ServiceApp service;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
     return InkWell(
       onTap: () => openInApp(context, service.url, service.name),
+      onLongPress: () {
+        final box = context.findRenderObject()! as RenderBox;
+        showPinMenu(context, ref,
+            id: serviceTileId(service.id),
+            name: service.name,
+            at: box.localToGlobal(Offset.zero) & box.size);
+      },
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s),
         child: Row(

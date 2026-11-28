@@ -878,5 +878,7 @@
   "tileClassCount": "{count} 节",
   "@tileClassCount": {"placeholders": {"count": {"type": "int"}}},
   "tileClassUnit": "节课",
-  "tileNoClasses": "没有课"
+  "tileNoClasses": "没有课",
+  "tileService": "学校服务",
+  "tileServiceGone": "这项服务已不在清单里"
 }

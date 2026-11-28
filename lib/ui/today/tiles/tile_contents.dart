@@ -1074,24 +1074,41 @@ class IconTile extends StatelessWidget {
     required this.extent,
     required this.icon,
     required this.label,
+    this.image,
   });
 
   final TileExtent extent;
   final IconData icon;
   final String label;
 
+  /// 网上的图标（学校服务的）。给了就用它代替 [icon]；取不到时退回 [icon]。
+  final Uri? image;
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = context.type;
     final big = extent.h >= 2 && extent.w >= 2;
-    final mark = DecoratedBox(
+    final glyph = DecoratedBox(
       decoration: ShapeDecoration(color: c.surfaceMuted, shape: rucShape(Radii.inner)),
       child: Padding(
         padding: EdgeInsets.all(big ? 10 : 8),
         child: Icon(icon, size: big ? 24 : 20, color: c.textPrimary),
       ),
     );
+    final side = big ? 44.0 : 36.0;
+    final mark = image == null
+        ? glyph
+        : ClipRSuperellipse(
+            borderRadius: BorderRadius.circular(Radii.inner),
+            child: Image.network(
+              image.toString(),
+              width: side,
+              height: side,
+              // 图标取不到不影响用：退回通用图标。
+              errorBuilder: (_, _, _) => glyph,
+            ),
+          );
     if (extent.single || extent.w == 1) {
       return TileSurface(
         padding: const EdgeInsets.all(Gap.xs),
@@ -1639,5 +1656,37 @@ class WeekClassesTile extends ConsumerWidget {
             ),
       ],
     );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 学校服务的快捷方式
+// ---------------------------------------------------------------------------
+
+/// 服务页「学校服务」里固定过来的一项：图标与名字取自服务清单，与快捷方式同样排。
+class ServiceTile extends ConsumerWidget {
+  const ServiceTile({super.key, required this.extent, required this.serviceId});
+
+  final TileExtent extent;
+  final int serviceId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = L10n.of(context);
+    final apps = ref.watch(serviceAppsProvider);
+    if (!apps.showsValue) {
+      return TileState(
+        value: apps,
+        onRetry: () => ref.invalidate(serviceAppsProvider),
+        extent: extent,
+        label: l10n.tileService,
+      );
+    }
+    final app = apps.requireValue.where((a) => a.id == serviceId).firstOrNull;
+    if (app == null) {
+      // 学校把这项撤下了：说清楚，留给人自己移除。
+      return TileFrame(extent: extent, label: l10n.tileService, body: _Note(l10n.tileServiceGone, extent: extent));
+    }
+    return IconTile(extent: extent, icon: Icons.public_rounded, label: app.name, image: app.icon);
   }
 }

@@ -620,5 +620,7 @@
   "tileClassCount": "{count} classes",
   "@tileClassCount": {"placeholders": {"count": {"type": "int"}}},
   "tileClassUnit": "classes",
-  "tileNoClasses": "No classes"
+  "tileNoClasses": "No classes",
+  "tileService": "University service",
+  "tileServiceGone": "This service is no longer listed"
 }

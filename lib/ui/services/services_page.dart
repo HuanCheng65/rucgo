@@ -5,13 +5,12 @@ import '../../design/components.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/portal.dart';
-import '../../state/today_tiles.dart';
 import '../../systems/portal/service_app.dart';
 import '../async_view.dart';
-import '../today/tiles/tile_specs.dart';
 import 'capabilities.dart';
 import 'capability_page.dart';
 import 'features.dart';
+import 'pin_menu.dart';
 import 'service_list_page.dart';
 
 /// 「服务」页。上下两半，性质不同的东西分开放：
@@ -237,7 +236,7 @@ class _FeatureGrid extends ConsumerWidget {
                 icon: feature.icon,
                 label: feature.label(l10n),
                 onTap: () => feature.open(context),
-                onLongPress: (at) => _pinMenu(context, ref, feature, at),
+                onLongPress: (at) => showPinMenu(context, ref, id: feature.id, name: feature.label(l10n), at: at),
               ),
             ),
         ],
@@ -246,32 +245,6 @@ class _FeatureGrid extends ConsumerWidget {
   }
 }
 
-/// 长按一枚功能弹出的菜单，挂在那枚图标底下。已经在「今天」页上的不能再固定。
-Future<void> _pinMenu(
-    BuildContext context, WidgetRef ref, AppFeature feature, Rect at) async {
-  final l10n = L10n.of(context);
-  final placed = ref.read(todayTilesProvider).any((s) => s.members.contains(feature.id));
-  final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
-  final pin = await showMenu<bool>(
-    context: context,
-    color: context.colors.surface,
-    position: RelativeRect.fromRect(at, Offset.zero & overlay.size),
-    items: [
-      PopupMenuItem(
-        value: true,
-        enabled: !placed,
-        child: Text(placed ? l10n.tilePinned : l10n.tilePin),
-      ),
-    ],
-  );
-  if (pin != true || !context.mounted) return;
-  final (w, h) = tileSpec(feature.id).size;
-  await ref.read(todayTilesProvider.notifier).add(feature.id, w: w, h: h);
-  if (!context.mounted) return;
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(l10n.tilePinDone(feature.label(l10n)))));
-}
 
 class _FeatureIcon extends StatelessWidget {
   const _FeatureIcon({
