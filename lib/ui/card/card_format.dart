@@ -79,7 +79,7 @@ class RoundAction extends StatelessWidget {
       excludeSemantics: true,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(Radii.inner),
+        customBorder: rucShape(Radii.inner),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: Gap.xs),
           child: Column(

@@ -40,8 +40,8 @@ class RoomTimeline extends StatelessWidget {
     final slices = _slices;
     final step = day.slice.inMinutes;
 
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(4),
+    return ClipRSuperellipse(
+      borderRadius: BorderRadius.circular(Radii.mark),
       child: SizedBox(
         height: height,
         // 每格之间留一道缝，格子边界才看得出来。缝用背景色而不是描边：描边会让

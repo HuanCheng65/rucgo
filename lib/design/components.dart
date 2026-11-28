@@ -29,9 +29,9 @@ class RucCard extends StatelessWidget {
     final c = context.colors;
     return Container(
       // 不描边、不投影：底色比卡片深一档，卡片靠这个色差浮起来。
-      decoration: BoxDecoration(
+      decoration: ShapeDecoration(
         color: c.surface,
-        borderRadius: BorderRadius.circular(Radii.card),
+        shape: rucShape(Radii.card),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -69,9 +69,8 @@ class RucTextButton extends StatelessWidget {
         minimumSize: const Size(0, 36),
         padding: const EdgeInsets.symmetric(horizontal: Gap.m),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(Radii.pill),
-        ),
+        // 36 高，按「圆角不过高度四分之一」取小块那一档。
+        shape: rucShape(Radii.inner),
       ),
       child: Text(label, style: context.type.action),
     );
@@ -89,9 +88,9 @@ class RucBadge extends StatelessWidget {
     final c = context.colors;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-      decoration: BoxDecoration(
+      decoration: ShapeDecoration(
         color: c.brandMuted,
-        borderRadius: BorderRadius.circular(4),
+        shape: rucShape(Radii.mark),
       ),
       child: Text(label,
           style: context.type.badge.copyWith(color: c.brandOnMuted)),
@@ -390,9 +389,9 @@ class RucSearchField extends StatelessWidget {
     return Container(
       height: 44,
       padding: const EdgeInsets.symmetric(horizontal: Gap.l),
-      decoration: BoxDecoration(
+      decoration: ShapeDecoration(
         color: onPage ? c.surface : c.surfaceMuted,
-        borderRadius: BorderRadius.circular(Radii.pill),
+        shape: rucShape(Radii.control),
       ),
       child: Row(
         children: [
@@ -428,12 +427,12 @@ class RucSearchField extends StatelessWidget {
   }
 }
 
-/// 主按钮：56 高的厚胶囊，图标在字前。
+/// 主按钮：56 高的厚按钮，图标在字前。
 ///
 /// [primary] 为真时是黑底白字，一屏只给一个；其余是白底黑字，压在页面底色上。
 /// 不用人大红填色——红色留给钱。
-class RucPillButton extends StatelessWidget {
-  const RucPillButton({
+class RucButton extends StatelessWidget {
+  const RucButton({
     super.key,
     required this.label,
     required this.onPressed,
@@ -461,7 +460,7 @@ class RucPillButton extends StatelessWidget {
       opacity: onPressed == null ? 0.4 : 1,
       child: Material(
         color: bg,
-        shape: const StadiumBorder(),
+        shape: rucShape(Radii.control),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: enabled ? onPressed : null,
@@ -493,7 +492,7 @@ class RucPillButton extends StatelessWidget {
   }
 }
 
-/// 次一级的按钮：描边胶囊，不填色。
+/// 次一级的按钮：描边，不填色。
 ///
 /// 状态块里的动作用它，与表单底部那个填色的提交按钮分开。「重试」「登录」是**从
 /// 一个死胡同里走出去**，不是提交什么东西；用同样的实心大按钮，一张出错的卡片会
@@ -513,8 +512,9 @@ class RucOutlineButton extends StatelessWidget {
     final c = context.colors;
     return Material(
       color: Colors.transparent,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(Radii.pill),
+      // 36 高，与 [RucTextButton] 同取小块那一档。
+      shape: RoundedSuperellipseBorder(
+        borderRadius: BorderRadius.circular(Radii.inner),
         side: BorderSide(color: c.border),
       ),
       clipBehavior: Clip.antiAlias,
@@ -537,7 +537,7 @@ class RucOutlineButton extends StatelessWidget {
 /// [icon] 只给「不对劲」的状态用：出错、没网、要登录。空空态不给——没有内容是常
 /// 态，配个图标反而像出了事。
 ///
-/// 动作分两级：[actionLabel] 是走出去的那一步，描边胶囊；[secondaryLabel] 是给
+/// 动作分两级：[actionLabel] 是走出去的那一步，描边按钮；[secondaryLabel] 是给
 /// 排查用的旁路（「复制错误信息」），弱到不与主动作争。两个一样红的链接并排，等于
 /// 没有主次。
 class RucMessage extends StatelessWidget {
@@ -618,7 +618,7 @@ class RucMessage extends StatelessWidget {
             // 旁路做得比附注还轻：需要的人找得到，不需要的人看不见它在那儿。
             InkWell(
               onTap: onSecondary,
-              borderRadius: BorderRadius.circular(Radii.pill),
+              customBorder: rucShape(Radii.inner),
               child: Padding(
                 padding: const EdgeInsets.symmetric(
                     horizontal: Gap.m, vertical: Gap.xs),
@@ -656,11 +656,13 @@ class RucGroupedItem extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: pageInset),
       padding: EdgeInsets.only(top: first ? Gap.s : 0, bottom: last ? Gap.s : 0),
-      decoration: BoxDecoration(
+      decoration: ShapeDecoration(
         color: context.colors.surface,
-        borderRadius: BorderRadius.vertical(
-          top: first ? r : Radius.zero,
-          bottom: last ? r : Radius.zero,
+        shape: RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.vertical(
+            top: first ? r : Radius.zero,
+            bottom: last ? r : Radius.zero,
+          ),
         ),
       ),
       clipBehavior: Clip.antiAlias,

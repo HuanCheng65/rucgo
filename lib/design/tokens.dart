@@ -22,15 +22,42 @@ abstract final class Gap {
   static const xxl = 28.0;
 }
 
+/// 圆角只有这几档。
+///
+/// 规则：圆角不超过元素高度的四分之一左右。超过了，矮的元素两头就成了半圆，看上去
+/// 与胶囊无异，同一档圆角在高矮不同的元素上就不再是同一种形状。胶囊（[pill]）只留
+/// 给本来就该是胶囊的小筛选标签；纯图标的圆按钮用正圆。
+///
+/// 套在另一个圆角块里、贴着它边缘的块要同心：内圆角 = 外圆角 − 两者之间的距离
+/// （[concentric]），否则内外两条弧不平行，夹缝一头宽一头窄。
+///
+/// 画法一律用 [rucShape]：连续曲率（G2）的圆角，直边到圆弧之间没有曲率突变。
 abstract final class Radii {
-  /// 磁贴与卡片。圆角大是这套样式的一半性格，另一半是粗字。
-  static const card = 28.0;
+  /// 磁贴、卡片、列表块、底部弹出面板的顶边。
+  static const card = 20.0;
 
-  /// 磁贴里再套的小块（列表行图标底、筛选格）。
-  static const inner = 12.0;
+  /// 按钮、输入框、可选中的格子、单独成块的矮行。
+  static const control = 14.0;
+
+  /// 卡片里再套的小块：图标底、键帽、日期格、课程块。
+  static const inner = 8.0;
+
+  /// 色块图例、角标这类十几像素的小记号。
+  static const mark = 4.0;
 
   static const pill = 999.0;
+
+  /// 套在圆角为 [outer] 的块里、离它边缘 [inset] 的块该用的圆角。
+  static double concentric(double outer, double inset) =>
+      (outer - inset).clamp(mark, outer);
 }
+
+/// 连续曲率（G2）圆角，与 iOS 的 `.continuous` 圆角同一种曲线。
+///
+/// 普通圆角是直线接圆弧，接缝处曲率从零跳到 1/r，看起来边角「折」了一下；这里
+/// 曲率是渐变的，角更柔和，同样的半径看起来也略小一些。
+RoundedSuperellipseBorder rucShape(double radius) =>
+    RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(radius));
 
 /// 页面左右的留白。磁贴贴着它排，标题比它再往里缩一点（[Gap.xs]），视觉上才齐。
 const pageInset = 20.0;

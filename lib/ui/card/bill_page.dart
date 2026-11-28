@@ -108,9 +108,9 @@ class _Tile extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.all(Gap.xl + 2),
-        decoration: BoxDecoration(
+        decoration: ShapeDecoration(
           color: context.colors.surface,
-          borderRadius: BorderRadius.circular(Radii.card),
+          shape: rucShape(Radii.card),
         ),
         child: child,
       );
@@ -206,9 +206,9 @@ class _Breakdown extends StatelessWidget {
                   Container(
                     width: 12,
                     height: 12,
-                    decoration: BoxDecoration(
+                    decoration: ShapeDecoration(
                       color: palette[i % palette.length],
-                      borderRadius: BorderRadius.circular(4),
+                      shape: rucShape(Radii.mark),
                     ),
                   ),
                   const SizedBox(width: Gap.m),
@@ -307,7 +307,7 @@ class _Bar extends StatelessWidget {
       excludeSemantics: true,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(Radii.inner),
+        customBorder: rucShape(Radii.inner),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 5),
           child: Column(

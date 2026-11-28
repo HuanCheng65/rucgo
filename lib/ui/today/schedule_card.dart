@@ -38,9 +38,9 @@ class ScheduleCard extends ConsumerWidget {
   }
 
   Widget _shell(BuildContext context, Widget child) => Container(
-        decoration: BoxDecoration(
+        decoration: ShapeDecoration(
           color: context.colors.surface,
-          borderRadius: BorderRadius.circular(Radii.card),
+          shape: rucShape(Radii.card),
         ),
         child: child,
       );
@@ -132,9 +132,9 @@ class _Next extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.all(Gap.xl + 2),
-      decoration: BoxDecoration(
+      decoration: ShapeDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(Radii.card),
+        shape: rucShape(Radii.card),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,

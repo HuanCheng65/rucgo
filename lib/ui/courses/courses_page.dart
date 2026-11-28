@@ -161,9 +161,9 @@ class _Summary extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: pageInset),
       padding: const EdgeInsets.all(Gap.xl + 2),
-      decoration: BoxDecoration(
+      decoration: ShapeDecoration(
         color: c.textPrimary,
-        borderRadius: BorderRadius.circular(Radii.card),
+        shape: rucShape(Radii.card),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,

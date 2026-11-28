@@ -116,9 +116,9 @@ class _TradesPageState extends ConsumerState<TradesPage> {
                 ),
                 Container(
                   padding: const EdgeInsets.symmetric(vertical: Gap.xs),
-                  decoration: BoxDecoration(
+                  decoration: ShapeDecoration(
                     color: c.surface,
-                    borderRadius: BorderRadius.circular(24),
+                    shape: rucShape(Radii.card),
                   ),
                   child: Column(
                     children: [
@@ -142,7 +142,7 @@ class _TradesPageState extends ConsumerState<TradesPage> {
         children: [
           if (empty) RucMessage(text: l10n.tradesEmptyMonth),
           if (canGoBack)
-            RucPillButton(
+            RucButton(
               label: l10n.tradesEarlier,
               onPressed: () => setState(() => _months++),
             ),

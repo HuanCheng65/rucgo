@@ -228,7 +228,7 @@ class _PayCodePageState extends ConsumerState<PayCodePage>
             Padding(
               padding: const EdgeInsets.fromLTRB(
                   pageInset, 0, pageInset, Gap.xl),
-              child: RucPillButton(
+              child: RucButton(
                 label: _outcome == null ? l10n.payRefresh : l10n.payShowAgain,
                 icon: Icons.refresh_rounded,
                 onPressed: _load,
@@ -301,9 +301,9 @@ class _CodeCard extends StatelessWidget {
       children: [
         Container(
           padding: const EdgeInsets.all(Gap.xl + 6),
-          decoration: BoxDecoration(
+          decoration: ShapeDecoration(
             color: Colors.white,
-            borderRadius: BorderRadius.circular(32),
+            shape: rucShape(Radii.card),
           ),
           child: Column(
             children: [

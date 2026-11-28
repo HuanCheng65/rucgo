@@ -34,7 +34,7 @@ class ElectricityPage extends ConsumerWidget {
                 value: ref.watch(dormPowerProvider),
                 onRetry: () => ref.invalidate(dormPowerProvider),
                 data: (state) => state.dorm == null
-                    ? RucPillButton(
+                    ? RucButton(
                         label: l10n.dormChoose,
                         primary: true,
                         onPressed: () => _choose(context),
@@ -78,9 +78,9 @@ class _Power extends StatelessWidget {
       children: [
         Container(
           padding: const EdgeInsets.all(Gap.xl + 4),
-          decoration: BoxDecoration(
+          decoration: ShapeDecoration(
             color: c.electricity,
-            borderRadius: BorderRadius.circular(Radii.card),
+            shape: rucShape(Radii.card),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -112,9 +112,9 @@ class _Power extends StatelessWidget {
           ),
         ),
         const SizedBox(height: Gap.m - 2),
-        RucPillButton(label: l10n.powerPay, primary: true, onPressed: onPay),
+        RucButton(label: l10n.powerPay, primary: true, onPressed: onPay),
         const SizedBox(height: Gap.m - 2),
-        RucPillButton(label: l10n.dormChange, onPressed: onChange),
+        RucButton(label: l10n.dormChange, onPressed: onChange),
       ],
     );
   }
@@ -284,9 +284,9 @@ class _DormPickerPageState extends ConsumerState<DormPickerPage> {
                     Container(
                       padding: const EdgeInsets.symmetric(
                           horizontal: Gap.xl, vertical: Gap.l),
-                      decoration: BoxDecoration(
+                      decoration: ShapeDecoration(
                         color: c.electricity,
-                        borderRadius: BorderRadius.circular(24),
+                        shape: rucShape(Radii.card),
                       ),
                       child: Row(
                         children: [
@@ -317,7 +317,7 @@ class _DormPickerPageState extends ConsumerState<DormPickerPage> {
                       ),
                     ),
                     const SizedBox(height: Gap.m - 2),
-                    RucPillButton(
+                    RucButton(
                       label: l10n.dormConfirm,
                       primary: true,
                       busy: _saving is AsyncLoading,
@@ -372,7 +372,7 @@ class _Choice extends StatelessWidget {
     return Material(
       color: selected ? c.textPrimary : c.surface,
       shape: square
-          ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.inner))
+          ? rucShape(Radii.control)
           : const StadiumBorder(),
       clipBehavior: Clip.antiAlias,
       child: InkWell(

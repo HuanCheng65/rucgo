@@ -219,7 +219,7 @@ class _MePageState extends ConsumerState<MePage> {
             ]),
             Padding(
               padding: const EdgeInsets.fromLTRB(pageInset, Gap.xl, pageInset, 0),
-              child: RucPillButton(label: l10n.meSignOut, onPressed: _signOut),
+              child: RucButton(label: l10n.meSignOut, onPressed: _signOut),
             ),
           ],
         ),

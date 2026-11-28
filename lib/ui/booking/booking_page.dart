@@ -169,9 +169,6 @@ class _BookingPageState extends ConsumerState<BookingPage> {
       isScrollControlled: true,
       backgroundColor: c.surface,
       showDragHandle: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.card)),
-      ),
       builder: (sheet) => SpacePickerSheet(catalog: catalog, selected: current),
     );
 
@@ -185,9 +182,9 @@ class _BookingPageState extends ConsumerState<BookingPage> {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: pageInset),
       child: DecoratedBox(
-        decoration: BoxDecoration(
+        decoration: ShapeDecoration(
           color: c.surface,
-          borderRadius: BorderRadius.circular(Radii.card),
+          shape: rucShape(Radii.card),
         ),
         child: Row(
           children: [
@@ -366,9 +363,9 @@ class _Legend extends StatelessWidget {
             Container(
               width: 12,
               height: 12,
-              decoration: BoxDecoration(
+              decoration: ShapeDecoration(
                 color: color,
-                borderRadius: BorderRadius.circular(3),
+                shape: rucShape(Radii.mark),
               ),
             ),
             const SizedBox(width: Gap.xs),
@@ -408,7 +405,8 @@ class _DateTab extends StatelessWidget {
       padding: const EdgeInsets.all(4),
       child: Material(
         color: selected ? c.textPrimary : Colors.transparent,
-        borderRadius: BorderRadius.circular(Radii.card - 4),
+        // 选中块离外框 4，与外框同心。
+        shape: rucShape(Radii.concentric(Radii.card, 4)),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,

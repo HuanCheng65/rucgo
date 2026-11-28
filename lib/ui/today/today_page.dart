@@ -111,7 +111,7 @@ class _CardTiles extends ConsumerWidget {
         Expanded(
           child: Material(
             color: bg,
-            borderRadius: BorderRadius.circular(Radii.card),
+            shape: rucShape(Radii.card),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               onTap: onTap,

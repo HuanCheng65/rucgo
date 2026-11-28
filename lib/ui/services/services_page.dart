@@ -213,7 +213,7 @@ class _EntryTile extends StatelessWidget {
     final c = context.colors;
     return Material(
       color: c.surface,
-      borderRadius: BorderRadius.circular(Radii.card),
+      shape: rucShape(Radii.card),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,

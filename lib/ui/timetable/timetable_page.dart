@@ -518,7 +518,7 @@ class _TermBar extends StatelessWidget {
     final c = context.colors;
     return Material(
       color: c.surface,
-      borderRadius: BorderRadius.circular(Radii.card),
+      shape: rucShape(Radii.card),
       clipBehavior: Clip.antiAlias,
       child: RucFieldRow(
         label: l10n.timetableTerm,
@@ -1076,9 +1076,9 @@ class TimetableGrid extends StatelessWidget {
                   Container(
                     margin: const EdgeInsets.symmetric(horizontal: 2),
                     padding: const EdgeInsets.symmetric(vertical: 5),
-                    decoration: BoxDecoration(
+                    decoration: ShapeDecoration(
                       color: isToday ? c.textPrimary : null,
-                      borderRadius: BorderRadius.circular(Radii.inner),
+                      shape: rucShape(Radii.inner),
                     ),
                     child: Column(
                       children: [
@@ -1152,9 +1152,9 @@ class TimetableGrid extends StatelessWidget {
               left: 1,
               right: 1,
               child: DecoratedBox(
-                decoration: BoxDecoration(
+                decoration: ShapeDecoration(
                   color: c.surface.withValues(alpha: 0.5),
-                  borderRadius: BorderRadius.circular(Radii.inner),
+                  shape: rucShape(Radii.inner),
                 ),
               ),
             ),
@@ -1271,7 +1271,7 @@ class _Block extends StatelessWidget {
     final t = context.type;
     return Material(
       color: tint.surface,
-      borderRadius: BorderRadius.circular(10),
+      shape: rucShape(Radii.inner),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
@@ -1387,9 +1387,9 @@ class TimetableDayView extends StatelessWidget {
         if (meetings.isEmpty)
           Container(
             padding: const EdgeInsets.all(Gap.xl + 2),
-            decoration: BoxDecoration(
+            decoration: ShapeDecoration(
               color: c.surface,
-              borderRadius: BorderRadius.circular(Radii.card),
+              shape: rucShape(Radii.card),
             ),
             child: Text(l10n.timetableNoClassesThatDay, style: t.heading),
           )
@@ -1441,7 +1441,7 @@ class _DayChip extends StatelessWidget {
       color: selected
           ? c.textPrimary
           : (today ? c.surface : Colors.transparent),
-      borderRadius: BorderRadius.circular(18),
+      shape: rucShape(Radii.control),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
@@ -1506,7 +1506,7 @@ class _Lesson extends StatelessWidget {
 
     return Material(
       color: tint.surface,
-      borderRadius: BorderRadius.circular(Radii.card),
+      shape: rucShape(Radii.card),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,

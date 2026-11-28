@@ -115,7 +115,7 @@ class _ScanPageState extends ConsumerState<ScanPage> {
             ? Padding(
                 padding: const EdgeInsets.fromLTRB(
                     pageInset, 0, pageInset, pageInset),
-                child: ClipRRect(
+                child: ClipRSuperellipse(
                   borderRadius: BorderRadius.circular(Radii.card),
                   child: MobileScanner(controller: _camera, onDetect: _onDetect),
                 ),
@@ -141,13 +141,13 @@ class _ScanPageState extends ConsumerState<ScanPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          RucPillButton(
+                          RucButton(
                             label: l10n.scanDone,
                             primary: true,
                             onPressed: () => Navigator.of(context).pop(),
                           ),
                           const SizedBox(height: Gap.m - 2),
-                          RucPillButton(
+                          RucButton(
                               label: l10n.scanAgain, onPressed: _again),
                         ],
                       ),

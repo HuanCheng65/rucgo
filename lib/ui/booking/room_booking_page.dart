@@ -166,9 +166,9 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
         );
     Widget block(Widget child) => Container(
           margin: const EdgeInsets.symmetric(horizontal: pageInset),
-          decoration: BoxDecoration(
+          decoration: ShapeDecoration(
             color: c.surface,
-            borderRadius: BorderRadius.circular(Radii.card),
+            shape: rucShape(Radii.card),
           ),
           clipBehavior: Clip.antiAlias,
           child: child,
@@ -302,9 +302,6 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
       isScrollControlled: true,
       backgroundColor: context.colors.surface,
       showDragHandle: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.card)),
-      ),
       builder: (_) => _ExtraFieldSheet(
         field: field,
         initial: _extras[field.field] ?? '',
@@ -409,9 +406,6 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
       context: context,
       isScrollControlled: true,
       backgroundColor: context.colors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.card)),
-      ),
       builder: (_) => _InviteSheet(site: widget.room.site),
     );
     if (chosen == null || !mounted) return;
@@ -443,9 +437,6 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
       context: context,
       backgroundColor: c.surface,
       showDragHandle: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.card)),
-      ),
       builder: (sheet) => SafeArea(
         child: ListView(
           shrinkWrap: true,
@@ -476,7 +467,7 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, Gap.l),
-      child: RucPillButton(
+      child: RucButton(
         label: l10n.bookingSubmit,
         primary: true,
         busy: _submitting,
@@ -785,7 +776,8 @@ class _ExtraFieldSheetState extends State<_ExtraFieldSheet> {
                   filled: true,
                   fillColor: context.colors.surfaceMuted,
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(Radii.card),
+                    // 输入框的边框只能画普通圆角；底色无描边，看不出差别。
+                    borderRadius: BorderRadius.circular(Radii.control),
                     borderSide: BorderSide.none,
                   ),
                 ),
@@ -801,9 +793,7 @@ class _ExtraFieldSheetState extends State<_ExtraFieldSheet> {
                   style: FilledButton.styleFrom(
                     backgroundColor: context.colors.brand,
                     foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(Radii.card),
-                    ),
+                    shape: rucShape(Radii.control),
                   ),
                   // 必须换掉颜色：action 这个样式自带品牌色，而按钮底色也是品牌
                   // 色，照搬就是红字压在红底上，看着像个没有文字的色块。

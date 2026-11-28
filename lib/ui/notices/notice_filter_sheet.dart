@@ -23,9 +23,6 @@ Future<NoticeQuery?> editNoticeFilters(
     context: context,
     isScrollControlled: true,
     backgroundColor: context.colors.surface,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.card)),
-    ),
     builder: (_) => _FilterSheet(filters: filters, query: query),
   );
 }
@@ -140,9 +137,7 @@ class _FilterSheetState extends State<_FilterSheet> {
               style: FilledButton.styleFrom(
                 backgroundColor: c.brand,
                 minimumSize: const Size.fromHeight(46),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(Radii.pill),
-                ),
+                shape: rucShape(Radii.control),
               ),
               child: Text(l10n.filterApply, style: context.type.rowTitle
                   .copyWith(color: c.surface, fontWeight: FontWeight.w500)),

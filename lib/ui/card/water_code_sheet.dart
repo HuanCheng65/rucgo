@@ -92,7 +92,7 @@ class _WaterCodeSheetState extends ConsumerState<WaterCodeSheet> {
                 value: water,
                 onRetry: () => ref.invalidate(waterCodeProvider),
                 data: (code) => code == null
-                    ? RucPillButton(
+                    ? RucButton(
                         label: l10n.waterApply,
                         icon: Icons.water_drop_outlined,
                         primary: true,
@@ -124,9 +124,9 @@ class _Code extends StatelessWidget {
     final t = context.type;
     return Container(
       padding: const EdgeInsets.symmetric(vertical: Gap.xl + 2),
-      decoration: BoxDecoration(
+      decoration: ShapeDecoration(
         color: c.water.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(Radii.card),
+        shape: rucShape(Radii.card),
       ),
       child: Column(
         children: [
@@ -142,9 +142,9 @@ class _Code extends StatelessWidget {
                     height: 60,
                     margin: const EdgeInsets.symmetric(horizontal: 4),
                     alignment: Alignment.center,
-                    decoration: BoxDecoration(
+                    decoration: ShapeDecoration(
                       color: c.surface,
-                      borderRadius: BorderRadius.circular(14),
+                      shape: rucShape(Radii.control),
                     ),
                     child: Text(digit,
                         style: t.figureL.copyWith(color: c.water)),
@@ -175,8 +175,7 @@ class _DeviceSteps extends StatelessWidget {
     final style = context.type.rowMeta.copyWith(color: color);
     Widget key(String label, Color bg) => Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-          decoration: BoxDecoration(
-              color: bg, borderRadius: BorderRadius.circular(9)),
+          decoration: ShapeDecoration(color: bg, shape: rucShape(Radii.inner)),
           child: Text(label,
               style: context.type.button.copyWith(
                   color: Colors.white, fontSize: 13)),

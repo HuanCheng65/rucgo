@@ -106,7 +106,7 @@ class _CardPageState extends ConsumerState<CardPage> {
               child: Row(
                 children: [
                   Expanded(
-                    child: RucPillButton(
+                    child: RucButton(
                       label: l10n.cardPayCode,
                       icon: Icons.qr_code_2_rounded,
                       primary: true,
@@ -167,9 +167,9 @@ class _CardPageState extends ConsumerState<CardPage> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: pageInset),
               child: Container(
-                decoration: BoxDecoration(
+                decoration: ShapeDecoration(
                   color: c.surface,
-                  borderRadius: BorderRadius.circular(Radii.card),
+                  shape: rucShape(Radii.card),
                 ),
                 clipBehavior: Clip.antiAlias,
                 child: RucAsync(
@@ -252,9 +252,9 @@ class _BalanceTile extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.all(Gap.xl + 2),
-      decoration: BoxDecoration(
+      decoration: ShapeDecoration(
         color: c.cardSurface,
-        borderRadius: BorderRadius.circular(Radii.card),
+        shape: rucShape(Radii.card),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -303,7 +303,7 @@ class _PowerTile extends StatelessWidget {
 
     return Material(
       color: c.surface,
-      borderRadius: BorderRadius.circular(Radii.card),
+      shape: rucShape(Radii.card),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,

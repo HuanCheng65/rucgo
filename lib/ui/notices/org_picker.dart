@@ -29,9 +29,6 @@ Future<OrgChoice?> pickOrg(
     context: context,
     isScrollControlled: true,
     backgroundColor: context.colors.surface,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.card)),
-    ),
     builder: (_) => _OrgPicker(orgs: orgs, selected: selected),
   );
 }

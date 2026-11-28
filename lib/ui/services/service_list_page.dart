@@ -58,8 +58,8 @@ class ServiceRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s),
         child: Row(
           children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
+            ClipRSuperellipse(
+              borderRadius: BorderRadius.circular(Radii.inner),
               child: Image.network(
                 service.icon.toString(),
                 width: 30,
