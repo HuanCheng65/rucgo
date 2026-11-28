@@ -87,10 +87,7 @@ class _Hall implements HallRepository {
       );
     }
     final definition = reserveObject(asJsonObject(File('test/fixtures/hall_form_1565.json').readAsStringSync()));
-    // 手机号那栏是「手机号」类型的单行输入，还不能原生填；这里改成普通文字，只测
-    // 填写流程本身。
     final plugins = jsonDecode(definition['plugins'] as String) as Map<String, dynamic>;
-    ((plugins['plugins'] as Map)['Input_51']['attr']['data'] as Map)['value'] = '0';
     // 数据源按预约号取，要从预约进来；这里改成按申请人一栏的值取，单独发起也能
     // 测取数据源与回填。
     ((plugins['plugins'] as Map)['DataSource_83']['attr']['data'] as Map)['conditions'] = [

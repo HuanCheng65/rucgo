@@ -85,7 +85,12 @@ class HallFormField extends FormBlock {
     this.userType,
     this.person,
     this.date,
+    this.phone = false,
   });
+
+  /// 单行输入的「手机号」类型（`value` 为 2）。网页上与文字一样，没有格式校验，
+  /// 只读时点一下拨号；这里填写时给电话键盘。
+  final bool phone;
 
   /// 时间栏怎么选；不是时间栏为 null。
   final DatePick? date;
@@ -118,6 +123,7 @@ class HallFormField extends FormBlock {
         userType: userType,
         person: person,
         date: date,
+        phone: phone,
       );
 
   /// 时间栏默认填当前时间（`defaulttime` 为 `thistime`）。
@@ -371,8 +377,8 @@ List<String> _fieldBlockers(HallFormField field, Map<String, dynamic> p) {
       FieldKind.date => _dateBlocker(data),
       _ => null,
     },
-    // 单行输入的「手机号」「链接」类型各有校验与显示，还没做。
-    if (p['type'] == 'dInput' && '${data['value'] ?? '0'}' != '0') '特殊类型的单行输入',
+    // 单行输入的类型：文字（0）、手机号（2）都按文字填；链接（6）显示成链接，还没做。
+    if (p['type'] == 'dInput' && !const {'0', '2'}.contains('${data['value'] ?? '0'}')) '特殊类型的单行输入',
     if ('${data['disabledOpt'] ?? ''}'.isNotEmpty) '禁用的选项',
     if (data['linkage'] is List && (data['linkage'] as List).isNotEmpty) '选项联动',
     if ('${data['min'] ?? ''}'.isNotEmpty || '${data['max'] ?? ''}'.isNotEmpty) '复选数量限制',
@@ -616,6 +622,7 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
       userType: kind == FieldKind.user ? '${data['userType'] ?? ''}' : null,
       person: kind == FieldKind.person ? _personSearch(data) : null,
       date: kind == FieldKind.date ? _datePick(data) : null,
+      phone: type == 'dInput' && '${data['value']}' == '2',
       options: options,
       dateOnly: kind == FieldKind.date && data['datetype'] == 'date',
       multiple: type == 'dSelectV2' && data['isMultiple'] == true,

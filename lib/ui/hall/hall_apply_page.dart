@@ -719,6 +719,7 @@ class _TextEditorState extends State<_TextEditor> {
         (FieldKind.number, _) => const TextInputType.numberWithOptions(decimal: true),
         (FieldKind.multiline, _) => TextInputType.multiline,
         (FieldKind.user, 'mobile') => TextInputType.phone,
+        (FieldKind.text, _) when widget.field.phone => TextInputType.phone,
         (FieldKind.user, 'email') => TextInputType.emailAddress,
         _ => TextInputType.text,
       },
