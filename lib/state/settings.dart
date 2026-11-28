@@ -5,7 +5,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'dependencies.dart';
 import 'grade_watch.dart' show gradeWatchKeys;
-import 'today_tiles.dart' show todayNoSuggestKey, todayStacksKey, todayTilesKey;
+import 'today_tiles.dart'
+    show todayNoSuggestKey, todayStacksKey, todayTileConfigKey, todayTilesKey;
 
 /// 要先验证身份才能做的几件事。
 enum AuthScope {
@@ -94,6 +95,7 @@ abstract final class SettingKeys {
     todayTilesKey,
     todayStacksKey,
     todayNoSuggestKey,
+    todayTileConfigKey,
     ...gradeWatchKeys,
   };
 }

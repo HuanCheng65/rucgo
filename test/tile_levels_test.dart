@@ -34,6 +34,9 @@ class _Prefs implements SharedPreferencesWithCache {
   Future<void> setString(String key, String value) async => values[key] = value;
 
   @override
+  Future<void> setStringList(String key, List<String> value) async => values[key] = value;
+
+  @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw StateError('磁贴不该用到 ${invocation.memberName}');
 }
@@ -64,7 +67,8 @@ Future<void> _show(WidgetTester tester,
     {required int balance,
     required bool unread,
     List<String> members = const ['notices', 'balance'],
-    Map<String, Object> prefs = const {}}) async {
+    Map<String, Object> prefs = const {},
+    bool editing = false}) async {
   tester.view.physicalSize = const Size(390 * 3, 844 * 3);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
@@ -105,7 +109,7 @@ Future<void> _show(WidgetTester tester,
           children: [
             TileBoard(
               nav: TodayNav(openCard: () {}, openTimetable: () {}),
-              editing: false,
+              editing: editing,
               onEdit: () {},
             ),
           ],
@@ -174,5 +178,38 @@ void main() {
     await tester.fling(find.text('研究生请假'), const Offset(-300, 0), 1000);
     await tester.pumpAndSettle();
     expect(find.text('这项服务已不在清单里'), findsOneWidget);
+  });
+
+  testWidgets('阈值跟着这块的设置：余额 ¥15 默认提醒，关了提醒就是平常', (tester) async {
+    await _show(tester, balance: 1500, unread: false, members: ['balance']);
+    // 默认低于 ¥20 提醒：标签变成人大红。
+    final label = tester.widget<Text>(find.text('一卡通'));
+    expect(label.style?.fontWeight, FontWeight.w700);
+
+    await _show(tester,
+        balance: 1500,
+        unread: false,
+        members: ['balance'],
+        prefs: {todayTileConfigKey: jsonEncode({'pair|balance': {'alertBelow': 'off'}})});
+    expect(tester.widget<Text>(find.text('一卡通')).style?.fontWeight, FontWeight.w500);
+  });
+
+  testWidgets('编辑时点有设置的磁贴：弹出设置，改了马上生效', (tester) async {
+    await _show(tester, balance: 1500, unread: false, members: ['balance'], editing: true);
+
+    await tester.tap(find.text('¥15.00'));
+    await tester.pumpAndSettle();
+    expect(find.text('低于多少提醒'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('不提醒'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('不提醒'));
+    await tester.pumpAndSettle();
+    // 预览与网格里的那块都不再提醒：没有哪个「一卡通」还是提醒时的粗体。
+    // （面板标题也叫「一卡通」，是标题字重，不算。）
+    expect(
+      tester.widgetList<Text>(find.text('一卡通')).map((t) => t.style?.fontWeight),
+      isNot(contains(FontWeight.w700)),
+    );
   });
 }

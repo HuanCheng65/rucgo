@@ -628,5 +628,20 @@
   "tileCourseCount": "{count} courses",
   "@tileCourseCount": {"placeholders": {"count": {"type": "int"}}},
   "tileGradesOut": "Graded",
-  "tileGradesOutUnit": "new"
+  "tileGradesOutUnit": "new",
+  "tileSettings": "Settings",
+  "tileNoUnread": "No unread notices",
+  "tileOptShowScores": "Show scores",
+  "tileOptShowScoresHint": "When off, only course names appear; open Grades to see scores. Others often see the Today page",
+  "tileOptIncludeTopUps": "Include top-ups",
+  "tileOptUnreadOnly": "Unread only",
+  "tileOptAlertBelow": "Alert below",
+  "tileOptAlertHint": "Below this the label turns red; below half of it the whole tile turns dark",
+  "tileOptNoAlert": "No alert",
+  "tileOptKwh": "{kwh} kWh",
+  "@tileOptKwh": {"placeholders": {"kwh": {"type": "String"}}},
+  "tileOptCountdown": "Count down to",
+  "tileOptCountdownNext": "Next milestone",
+  "tileOptCountdownExams": "Exam week",
+  "tileOptCountdownVacation": "Holidays"
 }

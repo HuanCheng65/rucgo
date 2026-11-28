@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/l10n.dart';
 import '../../../state/today_tiles.dart';
+import 'tile_options.dart';
 import 'tile_specs.dart';
 import 'tile_surface.dart';
 
@@ -32,7 +33,7 @@ MissedUrgent missedUrgent(WidgetRef ref, L10n l10n) {
 
   final missed = [
     for (final spec in tileSpecs)
-      if (!placed.contains(spec.id) && spec.level?.call(ref) == TileLevel.urgent)
+      if (!placed.contains(spec.id) && spec.level?.call(ref, TileConfig.none) == TileLevel.urgent)
         if (spec.glance?.call(ref, l10n) case final text?) (spec, text),
   ];
 

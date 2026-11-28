@@ -32,6 +32,7 @@ import '../../card/electricity_page.dart';
 import '../../format.dart';
 import '../../notices/open_notice.dart';
 import '../upcoming_reservations.dart';
+import 'tile_options.dart';
 import 'tile_surface.dart';
 
 /// 网格里相邻两块之间的空隙，也是一块磁贴里两块底之间的空隙。
@@ -954,11 +955,17 @@ class NoticesTile extends ConsumerWidget {
         label: label,
       );
     }
-    final items = state.requireValue.items;
+    final unreadOnly = TileConfigScope.of(context).flag(unreadOnlyOption);
+    final all = state.requireValue.items;
+    final items = unreadOnly ? [for (final n in all) if (!n.read) n] : all;
     if (items.isEmpty) {
-      return TileFrame(extent: extent, label: label, body: _Note(l10n.noticesEmpty, extent: extent));
+      return TileFrame(
+        extent: extent,
+        label: label,
+        body: _Note(unreadOnly ? l10n.tileNoUnread : l10n.noticesEmpty, extent: extent),
+      );
     }
-    final unread = items.where((n) => !n.read).length;
+    final unread = all.where((n) => !n.read).length;
     final meta = unread > 0 ? l10n.tileNoticesUnread(unread) : null;
     if (extent.h == 1) {
       return TileFrame(
@@ -1204,7 +1211,13 @@ class WeekTile extends ConsumerWidget {
         m.kind == MilestoneKind.termStart ? l10n.tileTermStarts : m.name;
     int daysTo(Milestone m) => m.start.difference(today).inDays;
     final upcoming = term.after(today);
-    final next = upcoming.firstOrNull;
+    final next = switch (TileConfigScope.of(context).choice(countdownOption)) {
+      'exams' => upcoming.where((m) => m.kind == MilestoneKind.exams).firstOrNull,
+      'vacation' => upcoming
+          .where((m) => m.kind == MilestoneKind.vacation || m.kind == MilestoneKind.holiday)
+          .firstOrNull,
+      _ => upcoming.firstOrNull,
+    };
     final countdown = next == null ? null : l10n.tileCountdown(nameOf(next), daysTo(next));
 
     // 放假时没有第几周，大字写在放什么假。
@@ -1426,8 +1439,11 @@ class SpendingTile extends ConsumerWidget {
         label: label,
       );
     }
-    final spent = [for (final trade in trades.requireValue) if (trade.amount < 0) trade]
-      ..sort((a, b) => b.at.compareTo(a.at));
+    final topUps = TileConfigScope.of(context).flag(includeTopUpsOption);
+    final spent = [
+      for (final trade in trades.requireValue)
+        if (trade.amount < 0 || topUps) trade,
+    ]..sort((a, b) => b.at.compareTo(a.at));
     if (spent.isEmpty) {
       return TileFrame(extent: extent, label: label, body: _Note(l10n.tileNoSpending, extent: extent));
     }
@@ -1436,7 +1452,8 @@ class SpendingTile extends ConsumerWidget {
     final now = DateTime.now();
     final today = [
       for (final trade in spent)
-        if (trade.at.year == now.year && trade.at.month == now.month && trade.at.day == now.day) trade,
+        if (trade.amount < 0 && trade.at.year == now.year && trade.at.month == now.month && trade.at.day == now.day)
+          trade,
     ];
     final todayMeta = today.isEmpty
         ? null
@@ -1723,8 +1740,9 @@ class NewGradesTile extends ConsumerWidget {
     if (fresh.isEmpty) {
       return TileFrame(extent: extent, label: label, body: _Note(l10n.tileNoNewGrades, extent: extent));
     }
+    final showScores = TileConfigScope.of(context).flag(showScoresOption);
     final count = l10n.tileCourseCount(fresh.length);
-    final names = fresh.map((g) => g.course).join('、');
+    final names = fresh.map((g) => showScores ? '${g.course} ${g.score}' : g.course).join('、');
     if (extent.single) {
       return TileFrame(extent: extent, label: label, body: _Figure(Text(count, style: t.figureS)));
     }
@@ -1765,7 +1783,7 @@ class NewGradesTile extends ConsumerWidget {
       label: label,
       meta: count,
       rows: [
-        for (final g in fresh) _Row(text: g.course, trailing: l10n.tileGradesOut),
+        for (final g in fresh) _Row(text: g.course, trailing: showScores ? g.score : l10n.tileGradesOut),
       ],
     );
   }

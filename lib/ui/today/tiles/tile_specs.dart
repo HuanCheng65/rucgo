@@ -11,6 +11,7 @@ import '../../services/features.dart';
 import '../../web_page.dart';
 import 'tile_contents.dart';
 import 'tile_levels.dart';
+import 'tile_options.dart';
 import 'tile_surface.dart';
 
 /// 磁贴分三种：看信息的、进一个功能的、做一件事的。
@@ -42,6 +43,7 @@ class TileSpec {
     required this.open,
     this.level,
     this.glance,
+    this.options = const [],
   });
 
   /// 存进布局里的名字。与 [AppFeature.id] 相同的就是同一个功能。
@@ -60,10 +62,13 @@ class TileSpec {
 
   /// 这块此刻有多要紧，见 [TileLevel]。没有就一直是平常。数据还没到时也是平常：
   /// 不知道的事不该显得要紧。
-  final TileLevel Function(WidgetRef ref)? level;
+  final TileLevel Function(WidgetRef ref, TileConfig config)? level;
 
   /// 页面上没放这块、它又紧急时，「一览」那一行写什么。不紧急返回 null。
   final String? Function(WidgetRef ref, L10n l10n)? glance;
+
+  /// 这种磁贴能设置什么，见 [TileConfig]。没有就是空的，编辑时点它不弹设置。
+  final List<TileOption> options;
 
 }
 
@@ -118,8 +123,9 @@ TileSpec _infoTile(
   required (int, int) max,
   required (int, int) size,
   required Widget Function(TileExtent) build,
-  TileLevel Function(WidgetRef ref)? level,
+  TileLevel Function(WidgetRef ref, TileConfig config)? level,
   String? Function(WidgetRef ref, L10n l10n)? glance,
+  List<TileOption> options = const [],
 }) {
   final f = _feature(id);
   return TileSpec(
@@ -134,6 +140,7 @@ TileSpec _infoTile(
     open: (context, _) => f.open(context),
     level: level,
     glance: glance,
+    options: options,
   );
 }
 
@@ -161,6 +168,7 @@ final List<TileSpec> tileSpecs = [
     max: (4, 4),
     size: (2, 2),
     build: (extent) => WeekTile(extent: extent),
+    options: [countdownOption],
     open: (_, nav) async => nav.openTimetable(),
   ),
   TileSpec(
@@ -175,6 +183,7 @@ final List<TileSpec> tileSpecs = [
     open: (context, _) => Navigator.of(context)
         .push(MaterialPageRoute<void>(builder: (_) => const GradesPage())),
     level: newGradesLevel,
+    options: [showScoresOption],
   ),
   TileSpec(
     id: 'weekClasses',
@@ -196,6 +205,7 @@ final List<TileSpec> tileSpecs = [
     max: (4, 4),
     size: (2, 2),
     build: (extent) => SpendingTile(extent: extent),
+    options: [includeTopUpsOption],
     open: (context, _) => Navigator.of(context)
         .push(MaterialPageRoute<void>(builder: (_) => const TradesPage())),
   ),
@@ -220,6 +230,7 @@ final List<TileSpec> tileSpecs = [
     open: (_, nav) async => nav.openCard(),
     level: balanceLevel,
     glance: balanceGlance,
+    options: [balanceAlertOption],
   ),
   _infoTile(
     'power',
@@ -229,6 +240,7 @@ final List<TileSpec> tileSpecs = [
     build: (extent) => PowerTile(extent: extent),
     level: powerLevel,
     glance: powerGlance,
+    options: [powerAlertOption],
   ),
   _infoTile(
     'notices',
@@ -237,6 +249,7 @@ final List<TileSpec> tileSpecs = [
     size: (4, 3),
     build: (extent) => NoticesTile(extent: extent),
     level: noticesLevel,
+    options: [unreadOnlyOption],
   ),
   _infoTile(
     'exams',

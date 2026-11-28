@@ -11,6 +11,8 @@ import '../../../state/tile_grid.dart';
 import '../../../state/today_tiles.dart';
 import 'smart_stack.dart';
 import 'stack_sheet.dart';
+import 'tile_options.dart';
+import 'tile_settings_sheet.dart';
 import 'tile_contents.dart';
 import 'tile_specs.dart';
 import 'tile_surface.dart';
@@ -249,12 +251,13 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
         // 叠上去以后翻到刚放上去的那一层，让人看见它在哪。
         // 记下此刻整块最高的轻重：之后出现更要紧的事，照常自动翻过去。
         final slots = ref.read(todayTilesProvider);
+        final configs = ref.read(tileConfigProvider.notifier);
         final members = [
-          ...slots.firstWhere((s) => s.key == onto).members,
-          ...slots.firstWhere((s) => s.key == drag.key).members,
+          for (final key in [onto, drag.key])
+            for (final m in slots.firstWhere((s) => s.key == key).members) (key, m),
         ];
         final highest = members
-            .map((m) => tileSpec(m).level?.call(ref) ?? TileLevel.calm)
+            .map((e) => tileSpec(e.$2).level?.call(ref, configs.of(e.$1, e.$2)) ?? TileLevel.calm)
             .reduce((a, b) => a.index >= b.index ? a : b);
         final moving = slots.firstWhere((s) => s.key == drag.key).members.first;
         _pinned[onto] = (member: moving, level: highest);
@@ -311,6 +314,7 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
   Widget build(BuildContext context) {
     final slots = ref.watch(todayTilesProvider);
     ref.watch(stackOptionsProvider);
+    ref.watch(tileConfigProvider);
     _missed = missedUrgent(ref, L10n.of(context));
     final active = _drag ?? _resize;
     final stored = [for (final s in slots) s.rect];
@@ -410,10 +414,13 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
     });
   }
 
-  Widget _content(String key, TileSpec spec, GridRect r) {
-    final id = '$key|${spec.id}|${r.w}x${r.h}';
-    return _contents[id] ??=
-        _previous[id] ?? RepaintBoundary(child: spec.build(TileExtent(r.w, r.h)));
+  /// 一层的内容，连同它的设置。设置在缓存键里：改了设置要重新画。
+  Widget _content(String key, TileSpec spec, GridRect r, TileConfig config) {
+    final id = '$key|${spec.id}|${r.w}x${r.h}|${config.signature}';
+    return _contents[id] ??= _previous[id] ??
+        RepaintBoundary(
+          child: TileConfigScope(config: config, child: spec.build(TileExtent(r.w, r.h))),
+        );
   }
 
   /// 给一层内容挂上它的轻重；紧急的整块换成反色主题。
@@ -444,11 +451,14 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
   Widget _tile(TileSlot slot, GridRect r, List<GridRect> rects, {bool lifted = false}) {
     // 智能叠放：建议插在最前面，见 [missedUrgent]。
     final suggested = [for (final spec in _missed.byStack[slot.key] ?? const <TileSpec>[]) spec.id];
+    final configs = ref.read(tileConfigProvider.notifier);
     final shown = [...suggested, ...slot.members];
     final stacked = shown.length > 1;
     final levels = [
       for (final m in shown)
-        suggested.contains(m) ? TileLevel.urgent : tileSpec(m).level?.call(ref) ?? TileLevel.calm,
+        suggested.contains(m)
+            ? TileLevel.urgent
+            : tileSpec(m).level?.call(ref, configs.of(slot.key, m)) ?? TileLevel.calm,
     ];
     var top = 0;
     for (var i = 1; i < levels.length; i++) {
@@ -491,18 +501,21 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
                 for (final (i, m) in shown.indexed)
                   TileSuggestion(
                     suggested: suggested.contains(m),
-                    child: _leveled(levels[i], sized(_content(slot.key, tileSpec(m), r))),
+                    child: _leveled(
+                        levels[i], sized(_content(slot.key, tileSpec(m), r, configs.of(slot.key, m)))),
                   ),
               ],
             )
           : TileSuggestion(
               suggested: false,
-              child: _leveled(levels[layer], sized(_content(slot.key, spec, r))),
+              child: _leveled(
+                  levels[layer], sized(_content(slot.key, spec, r, configs.of(slot.key, spec.id)))),
             ),
     );
     final editing = widget.editing;
     final target = _drag?.over == slot.key;
     void openStack() => StackSheet.open(context, slot.key);
+    void openSettings() => TileSettingsSheet.open(context, slot.key, spec.id, r);
 
     void start(LongPressStartDetails d) => _dragStart(slot.key, d.globalPosition, rects);
     void move(LongPressMoveUpdateDetails d) => _dragMove(d.globalPosition);
@@ -525,10 +538,11 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
         // 编辑时按住一小会儿就能拖。不按住直接划是滚动页面：磁贴几乎铺满屏幕，
         // 一碰就拖的话页面就滚不动了。
         // 编辑时点叠放：调层序、移出、移除。
-        if (editing && stacked)
+        // 编辑时点单独一块：它有设置就打开设置。
+        if (editing && (stacked || spec.options.isNotEmpty))
           TapGestureRecognizer: GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
             () => TapGestureRecognizer(debugOwner: this),
-            (r) => r.onTap = openStack,
+            (r) => r.onTap = stacked ? openStack : openSettings,
           ),
         if (editing)
           _QuickPress:

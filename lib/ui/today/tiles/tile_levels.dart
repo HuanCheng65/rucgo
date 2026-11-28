@@ -2,7 +2,8 @@
 ///
 /// 只看已经取到的数据：还在取、取失败时一律是平常——不知道的事不该显得要紧。
 ///
-/// 阈值暂时写死在这里；以后做磁贴自己的设置时，电量、余额的阈值挪进设置。
+/// 电量、余额的阈值是磁贴自己的设置（[powerAlertOption]、[balanceAlertOption]）：
+/// 低于它提醒，低于它的一半算紧急。一览替没放的磁贴说话时用默认值。
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,17 +17,12 @@ import '../../../state/smartcard.dart';
 import '../../booking/room_timeline.dart';
 import '../../card/card_format.dart';
 import '../upcoming_reservations.dart';
+import 'tile_options.dart';
 import 'tile_surface.dart';
 
-/// 电量低于这么多度提醒，低于一半算紧急。
-const powerAttentionKwh = 10.0;
-
-/// 余额低于这么多分提醒；低于 [balanceUrgentCents]（大约一顿饭）算紧急。
-const balanceAttentionCents = 2000;
-const balanceUrgentCents = 1000;
 
 /// 下一节课：一小时内开始提醒，十分钟内算紧急。正在上的课是平常：人已经在教室里了。
-TileLevel scheduleLevel(WidgetRef ref) {
+TileLevel scheduleLevel(WidgetRef ref, TileConfig config) {
   final outlook = ref.watch(scheduleOutlookProvider).value;
   final next = outlook?.remaining.firstOrNull;
   if (next == null) return TileLevel.calm;
@@ -38,7 +34,7 @@ TileLevel scheduleLevel(WidgetRef ref) {
 }
 
 /// 预约：今天的提醒，开始前半小时内（含已经开始、还没结束的）算紧急；明天的平常。
-TileLevel reservationsLevel(WidgetRef ref) {
+TileLevel reservationsLevel(WidgetRef ref, TileConfig config) {
   final records = ref.watch(myReservationsProvider).value;
   if (records == null) return TileLevel.calm;
   final upcoming = upcomingReservations(records);
@@ -50,31 +46,35 @@ TileLevel reservationsLevel(WidgetRef ref) {
   return TileLevel.attention;
 }
 
-TileLevel powerLevel(WidgetRef ref) {
+TileLevel powerLevel(WidgetRef ref, TileConfig config) {
   final kwh = ref.watch(dormPowerProvider).value?.power?.kwh;
-  if (kwh == null) return TileLevel.calm;
-  if (kwh < powerAttentionKwh / 2) return TileLevel.urgent;
-  if (kwh < powerAttentionKwh) return TileLevel.attention;
+  final alert = config.choice(powerAlertOption);
+  if (kwh == null || alert == 'off') return TileLevel.calm;
+  final below = double.parse(alert);
+  if (kwh < below / 2) return TileLevel.urgent;
+  if (kwh < below) return TileLevel.attention;
   return TileLevel.calm;
 }
 
-TileLevel balanceLevel(WidgetRef ref) {
+TileLevel balanceLevel(WidgetRef ref, TileConfig config) {
   final cents = ref.watch(cardAccountProvider).value?.balance;
-  if (cents == null) return TileLevel.calm;
-  if (cents < balanceUrgentCents) return TileLevel.urgent;
-  if (cents < balanceAttentionCents) return TileLevel.attention;
+  final alert = config.choice(balanceAlertOption);
+  if (cents == null || alert == 'off') return TileLevel.calm;
+  final below = int.parse(alert);
+  if (cents < below ~/ 2) return TileLevel.urgent;
+  if (cents < below) return TileLevel.attention;
   return TileLevel.calm;
 }
 
 /// 新成绩：有新出分就提醒，不会紧急。
-TileLevel newGradesLevel(WidgetRef ref) {
+TileLevel newGradesLevel(WidgetRef ref, TileConfig config) {
   final changes = ref.watch(newGradesProvider).value;
   if (changes == null || changes.isEmpty) return TileLevel.calm;
   return TileLevel.attention;
 }
 
 /// 通知：有未读就提醒，不会紧急。
-TileLevel noticesLevel(WidgetRef ref) {
+TileLevel noticesLevel(WidgetRef ref, TileConfig config) {
   final items = ref.watch(noticePreviewProvider).value?.items;
   if (items == null) return TileLevel.calm;
   return items.any((n) => !n.read) ? TileLevel.attention : TileLevel.calm;
@@ -86,7 +86,7 @@ TileLevel noticesLevel(WidgetRef ref) {
 
 /// 「8 分钟后 · 并行计算 · 公教二 2101」。不紧急就是 null。
 String? scheduleGlance(WidgetRef ref, L10n l10n) {
-  if (scheduleLevel(ref) != TileLevel.urgent) return null;
+  if (scheduleLevel(ref, TileConfig.none) != TileLevel.urgent) return null;
   final next = ref.watch(scheduleOutlookProvider).requireValue.remaining.first;
   final name = ref.watch(scheduleCoursesProvider).value?[next.title]?.course ?? next.title;
   final minutes = next.from.difference(DateTime.now()).inMinutes;
@@ -96,7 +96,7 @@ String? scheduleGlance(WidgetRef ref, L10n l10n) {
 
 /// 「25 分钟后 · 图书馆研讨室 A302」，已经开始的写「进行中」。
 String? reservationsGlance(WidgetRef ref, L10n l10n) {
-  if (reservationsLevel(ref) != TileLevel.urgent) return null;
+  if (reservationsLevel(ref, TileConfig.none) != TileLevel.urgent) return null;
   final (first, _) = upcomingReservations(ref.watch(myReservationsProvider).requireValue).first;
   final minutes = first.date.add(first.from).difference(DateTime.now()).inMinutes;
   final when = minutes > 0 ? l10n.glanceInMinutes(minutes) : l10n.glanceOngoing;
@@ -104,12 +104,12 @@ String? reservationsGlance(WidgetRef ref, L10n l10n) {
 }
 
 String? balanceGlance(WidgetRef ref, L10n l10n) {
-  if (balanceLevel(ref) != TileLevel.urgent) return null;
+  if (balanceLevel(ref, TileConfig.none) != TileLevel.urgent) return null;
   return l10n.glanceBalance(yuanSign(ref.watch(cardAccountProvider).requireValue.balance));
 }
 
 String? powerGlance(WidgetRef ref, L10n l10n) {
-  if (powerLevel(ref) != TileLevel.urgent) return null;
+  if (powerLevel(ref, TileConfig.none) != TileLevel.urgent) return null;
   final kwh = ref.watch(dormPowerProvider).requireValue.power!.kwh;
   return l10n.glancePower(NumberFormat('0.#').format(kwh));
 }

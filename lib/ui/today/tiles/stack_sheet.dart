@@ -6,6 +6,7 @@ import '../../../l10n/l10n.dart';
 import '../../../state/today_tiles.dart';
 import '../../settings/settings_widgets.dart';
 import 'smart_stack.dart';
+import 'tile_settings_sheet.dart';
 import 'tile_specs.dart';
 
 /// 编辑时点一块叠放：列出各层，可以上移、移出成单独一块、移除；下面是这块叠放
@@ -89,6 +90,9 @@ class StackSheet extends ConsumerWidget {
                       child: Text(tileSpec(member).label(l10n),
                           maxLines: 1, overflow: TextOverflow.ellipsis, style: t.rowTitle),
                     ),
+                    if (tileSpec(member).options.isNotEmpty)
+                      action(l10n.tileSettings,
+                          () => TileSettingsSheet.open(context, slotKey, member, slot.rect)),
                     if (i > 0) action(l10n.tileStackRaise, () => tiles.raise(slotKey, member)),
                     action(l10n.tileStackTakeOut, () {
                       final (w, h) = tileSpec(member).size;

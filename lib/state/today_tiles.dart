@@ -204,6 +204,9 @@ class StackOptions {
       StackOptions(rotate: rotate ?? this.rotate, suggest: suggest ?? this.suggest);
 }
 
+/// 存磁贴自己的设置的键，见 `tile_options.dart`。
+const todayTileConfigKey = 'todayTileConfig';
+
 /// 存叠放开关与「不再建议」的键。
 const todayStacksKey = 'todayStacks';
 const todayNoSuggestKey = 'todayNoSuggest';

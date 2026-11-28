@@ -886,5 +886,20 @@
   "tileCourseCount": "{count} 门",
   "@tileCourseCount": {"placeholders": {"count": {"type": "int"}}},
   "tileGradesOut": "已出分",
-  "tileGradesOutUnit": "门新出分"
+  "tileGradesOutUnit": "门新出分",
+  "tileSettings": "设置",
+  "tileNoUnread": "没有未读通知",
+  "tileOptShowScores": "显示分数",
+  "tileOptShowScoresHint": "关着时只写课名，点开成绩页才看分数。「今天」页常被旁人看到",
+  "tileOptIncludeTopUps": "含充值",
+  "tileOptUnreadOnly": "只看未读",
+  "tileOptAlertBelow": "低于多少提醒",
+  "tileOptAlertHint": "低于它标签变红；低于它的一半整块变深色",
+  "tileOptNoAlert": "不提醒",
+  "tileOptKwh": "{kwh} 度",
+  "@tileOptKwh": {"placeholders": {"kwh": {"type": "String"}}},
+  "tileOptCountdown": "倒计时到",
+  "tileOptCountdownNext": "下一个节点",
+  "tileOptCountdownExams": "考试周",
+  "tileOptCountdownVacation": "放假"
 }
