@@ -6,6 +6,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import 'motion.dart';
+import 'motion_kit.dart';
 import 'tokens.dart';
 
 /// 顶栏一行的高度，不含状态栏。
@@ -128,6 +130,31 @@ class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
     return false;
   }
 
+  /// 停在大标题收到一半的地方时，就近吸到全展开或全收起。
+  ///
+  /// 不吸的话，页面会停在大标题半透明、小标题也半透明的样子：两个标题都在，又都
+  /// 看不清。只在大标题那一段里吸，往下读正文时停在哪都不动。
+  void _settleTitle(ScrollEndNotification n) {
+    if (!widget.large) return;
+    final h = _largeHeight.value;
+    final m = n.metrics;
+    final y = m.pixels;
+    // 内容不够把大标题整个滚走的页面不吸：吸上去会被弹回来。
+    if (h == 0 || y <= 0 || y >= h || m.maxScrollExtent < h) return;
+    final position = Scrollable.maybeOf(n.context!)?.position;
+    if (position == null) return;
+    final to = y < h / 2 ? 0.0 : h;
+    // 等这一次滚动收尾再接着动，不在通知回调里换掉正在结束的滚动。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !position.hasPixels || position.pixels != y) return;
+      if (Motion.reduced(context)) {
+        position.jumpTo(to);
+      } else {
+        position.animateTo(to, duration: Motion.enter, curve: Motion.enterCurve);
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final inset = MediaQuery.paddingOf(context);
@@ -178,6 +205,15 @@ class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
         if (widget.bottomBar == null)
           SliverToBoxAdapter(child: SizedBox(height: inset.bottom)),
       ],
+    );
+
+    // 停在大标题半截时就近吸附，见 [_settleTitle]。
+    scroll = NotificationListener<ScrollEndNotification>(
+      onNotification: (n) {
+        if (n.depth == 0 && n.metrics.axis == Axis.vertical) _settleTitle(n);
+        return false;
+      },
+      child: scroll,
     );
 
     if (widget.onRefresh case final onRefresh?) {
@@ -338,8 +374,10 @@ class RucBarAction extends StatelessWidget {
           backgroundColor: c.brand,
           smallSize: 7,
           offset: const Offset(-6, 6),
-          child: Opacity(
+          child: AnimatedOpacity(
             opacity: onPressed == null ? 0.4 : 1,
+            duration: Motion.press,
+            curve: Motion.pressCurve,
             child: GlassButton(
               useOwnLayer: true,
               width: 40,
@@ -349,13 +387,23 @@ class RucBarAction extends StatelessWidget {
               label: tooltip,
               enabled: enabled,
               onTap: onPressed ?? () {},
-              icon: busy
-                  ? SizedBox.square(
-                      dimension: 18,
-                      child: CircularProgressIndicator(
-                          strokeWidth: 2, color: c.textTertiary),
-                    )
-                  : Icon(icon),
+              icon: RucSwitcher(
+                fast: true,
+                scale: true,
+                alignment: Alignment.center,
+                child: busy
+                    ? SizedBox.square(
+                        key: const ValueKey('busy'),
+                        dimension: 18,
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2, color: c.textTertiary),
+                      )
+                    // 换了图标（按周、按天）也在原地交替，不硬切。
+                    : Icon(icon,
+                        key: ValueKey(icon),
+                        size: 22,
+                        color: c.textPrimary),
+              ),
             ),
           ),
         ),

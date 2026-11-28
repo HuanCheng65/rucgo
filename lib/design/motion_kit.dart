@@ -1,0 +1,188 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import 'motion.dart';
+
+/// 几种反复出现的状态变化，各做成一个组件，调用处不再自己拼 AnimatedSwitcher、
+/// AnimatedSize 与曲线。时长与曲线都取 [Motion]。
+
+/// 同一块地方换了内容：旧的淡出、新的淡入，叠在一起过渡，不先空一下。
+///
+/// 只在 [child] 的 key 或类型变了时才过渡；同一种内容换了数值（余额从 12.3 变成
+/// 11.8）是原地更新，不闪。要让某次更新也过渡，给 child 换一个 key。
+///
+/// [fast] 用于即时反馈那一档（按钮里的字换成转圈、清除键出现）：用户刚点完，
+/// 等不起一个进出动画。
+class RucSwitcher extends StatelessWidget {
+  const RucSwitcher({
+    super.key,
+    required this.child,
+    this.fast = false,
+    this.scale = false,
+    this.alignment = Alignment.topCenter,
+  });
+
+  final Widget child;
+  final bool fast;
+
+  /// 进来时从 0.92 长到原大：给一个打勾、一枚图标这类小东西，交代「它是新出现
+  /// 的」。整块内容不用，大块东西一缩放就晃眼。
+  final bool scale;
+
+  /// 新旧两块叠放时怎么对齐。列表里的一段内容顶对齐，按钮里的字居中。
+  final Alignment alignment;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduced = Motion.reduced(context);
+    return AnimatedSwitcher(
+      // 减少动态效果时仍然淡入淡出：淡入淡出不是位移，不晕；而硬切会闪一下。
+      duration: fast ? Motion.press : Motion.enter,
+      reverseDuration: fast ? Motion.press : Motion.exit,
+      switchInCurve: fast ? Motion.pressCurve : Motion.enterCurve,
+      switchOutCurve: fast ? Motion.pressCurve : Motion.exitCurve,
+      // 约束原样交给内容：换成默认的放宽约束，原本被撑满的内容会缩回去。
+      layoutBuilder: (current, previous) => Stack(
+        fit: StackFit.passthrough,
+        alignment: alignment,
+        children: [...previous, ?current],
+      ),
+      transitionBuilder: (child, animation) {
+        final faded = FadeTransition(opacity: animation, child: child);
+        if (!scale || reduced) return faded;
+        return ScaleTransition(
+          scale: Tween(begin: 0.92, end: 1.0).animate(animation),
+          child: faded,
+        );
+      },
+      child: child,
+    );
+  }
+}
+
+/// 展开、收起一段内容：高度跟着变，内容同时淡入淡出。
+///
+/// 收起的时候内容留到动画结束才拆掉——先拆再缩，看到的是一个空框往回收。
+/// 内容用 [builder] 给，收着的时候不建。
+class RucExpand extends StatefulWidget {
+  const RucExpand({super.key, required this.open, required this.builder});
+
+  final bool open;
+  final WidgetBuilder builder;
+
+  @override
+  State<RucExpand> createState() => _RucExpandState();
+}
+
+class _RucExpandState extends State<RucExpand>
+    with SingleTickerProviderStateMixin {
+  late final _controller = AnimationController(
+    vsync: this,
+    value: widget.open ? 1 : 0,
+    duration: Motion.enter,
+    reverseDuration: Motion.exit,
+  );
+
+  // 展开、收起都是起步快、落点前慢下来：收起时一点下去立刻有反应。
+  late final _curve = CurvedAnimation(
+    parent: _controller,
+    curve: Motion.enterCurve,
+    reverseCurve: Motion.enterCurve.flipped,
+  );
+
+  @override
+  void didUpdateWidget(RucExpand old) {
+    super.didUpdateWidget(old);
+    if (widget.open == old.open) return;
+    if (Motion.reduced(context)) {
+      _controller.value = widget.open ? 1 : 0;
+    } else if (widget.open) {
+      _controller.forward();
+    } else {
+      _controller.reverse();
+    }
+  }
+
+  @override
+  void dispose() {
+    _curve.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) {
+          if (_controller.isDismissed) {
+            return const SizedBox(width: double.infinity);
+          }
+          return ClipRect(
+            child: Align(
+              alignment: Alignment.topCenter,
+              heightFactor: _curve.value,
+              child: Opacity(
+                // 淡入比长高慢半拍：框先让出地方，字再出来，不会半截字压在框外。
+                opacity: const Interval(0.3, 1).transform(_curve.value),
+                // 展开以后内容自己又变高变矮（加载中换成了结果），也跟着过渡。
+                child: AnimatedSize(
+                  duration: Motion.of(context, Motion.enter),
+                  curve: Motion.enterCurve,
+                  alignment: Alignment.topCenter,
+                  child: widget.builder(context),
+                ),
+              ),
+            ),
+          );
+        },
+      );
+}
+
+/// 加载中的转圈，晚一点才出现。
+///
+/// 大多数请求一两百毫秒就回来了；一上来就转圈，结果是闪一下转圈再闪出内容，比
+/// 直接等那一下更显得慢。过了 [delay] 还没回来才淡入。
+class RucDelayedSpinner extends StatefulWidget {
+  const RucDelayedSpinner({super.key, this.size = 18, this.color});
+
+  final double size;
+  final Color? color;
+
+  static const delay = Duration(milliseconds: 300);
+
+  @override
+  State<RucDelayedSpinner> createState() => _RucDelayedSpinnerState();
+}
+
+class _RucDelayedSpinnerState extends State<RucDelayedSpinner> {
+  bool _shown = false;
+  late final Timer _timer =
+      Timer(RucDelayedSpinner.delay, () => setState(() => _shown = true));
+
+  @override
+  void initState() {
+    super.initState();
+    _timer;
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+        dimension: widget.size,
+        child: AnimatedOpacity(
+          opacity: _shown ? 1 : 0,
+          duration: Motion.enter,
+          curve: Motion.enterCurve,
+          // 没显示出来之前不转：省掉每帧重画一个看不见的转圈。
+          child: _shown
+              ? CircularProgressIndicator(strokeWidth: 2, color: widget.color)
+              : null,
+        ),
+      );
+}

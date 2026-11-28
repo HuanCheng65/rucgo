@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/motion.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -282,11 +284,18 @@ class _BuildingRow extends ConsumerWidget {
                       // 空闲比例一眼可比：几栋楼并排时，长短比数字好认。
                       ClipRSuperellipse(
                         borderRadius: BorderRadius.circular(Radii.mark),
-                        child: LinearProgressIndicator(
+                        // 换了日子、节次，条从原来的长度走到新的长度：一眼看出
+                        // 哪栋楼空出来了、哪栋满了。
+                        child: TweenAnimationBuilder<double>(
+                          tween: Tween(end: share),
+                          duration: Motion.of(context, Motion.enter),
+                          curve: Motion.enterCurve,
+                          builder: (context, share, _) => LinearProgressIndicator(
                           value: share,
                           minHeight: 6,
                           backgroundColor: c.surfaceMuted,
                           color: c.positive,
+                        ),
                         ),
                       ),
                     ],
@@ -304,7 +313,9 @@ class _BuildingRow extends ConsumerWidget {
                 if (onTap != null)
                   AnimatedRotation(
                     turns: open ? 0.5 : 0,
-                    duration: const Duration(milliseconds: 200),
+                    // 与下面那段的展开、收起同一个节奏。
+                    duration: Motion.of(context, open ? Motion.enter : Motion.exit),
+                    curve: Motion.enterCurve,
                     child: Icon(Icons.expand_more_rounded,
                         color: c.textTertiary),
                   )
@@ -314,13 +325,9 @@ class _BuildingRow extends ConsumerWidget {
             ),
           ),
         ),
-        AnimatedSize(
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
-          alignment: Alignment.topCenter,
-          child: open
-              ? _Rooms(query: (day, period, building))
-              : const SizedBox(width: double.infinity),
+        RucExpand(
+          open: open,
+          builder: (context) => _Rooms(query: (day, period, building)),
         ),
       ],
     );

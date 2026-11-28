@@ -3,6 +3,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../design/page.dart';
 import '../design/tokens.dart';
+import '../design/motion.dart';
 import '../l10n/l10n.dart';
 import 'card/card_page.dart';
 import 'services/services_page.dart';
@@ -60,9 +61,12 @@ class _AppShellState extends State<AppShell>
       // 再点一次当前标签：回到顶部，大标题展开。
       final controller = _controllers[index];
       if (controller.hasClients) {
-        controller.animateTo(0,
-            duration: const Duration(milliseconds: 320),
-            curve: Curves.easeOutCubic);
+        if (Motion.reduced(context)) {
+          controller.jumpTo(0);
+        } else {
+          controller.animateTo(0,
+              duration: Motion.page, curve: Motion.pageCurve);
+        }
       }
       return;
     }

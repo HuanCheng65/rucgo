@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../design/motion.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import 'card_face.dart';
@@ -157,10 +158,11 @@ class _CardRailState extends State<CardRail>
     }
   }
 
-  /// 「按下、抬起」对应的缩放：先缩到 0.975，再抬到 1.03。
+  /// 「按下、抬起」对应的缩放：先缩到 0.975，再抬到 1.03。抬起减速落定，不冲过
+  /// 1.03 再弹回来：卡片停在那里等验证，晃一下像是出了什么事。
   static double _prepScale(double p) => p < 0.5
-      ? 1 - 0.025 * Curves.easeOut.transform(p / 0.5)
-      : 0.975 + 0.055 * Curves.easeOutBack.transform((p - 0.5) / 0.5);
+      ? 1 - 0.025 * Motion.pressCurve.transform(p / 0.5)
+      : 0.975 + 0.055 * Motion.enterCurve.transform((p - 0.5) / 0.5);
 
   /// 轻晃的横向位移：来回三下，越晃越小。
   static double _shakeOffset(double s) =>
@@ -507,20 +509,22 @@ class _Dots extends StatelessWidget {
           return Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
+              // 跟着手指走：滑到一半，当前那颗缩回一半、下一颗长出一半，与「今天」
+              // 叠放的小点同一种。先前按四舍五入的页码跳，过了一半才猛地一换。
               for (var i = 0; i < count; i++)
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  curve: Curves.easeOut,
-                  margin: const EdgeInsets.symmetric(horizontal: 3),
-                  width: page.round() == i ? 18 : 6,
-                  height: 6,
-                  decoration: BoxDecoration(
-                    color: page.round() == i
-                        ? c.textPrimary
-                        : c.textTertiary.withValues(alpha: 0.4),
-                    borderRadius: BorderRadius.circular(3),
-                  ),
-                ),
+                Builder(builder: (context) {
+                  final near = (1 - (page - i).abs()).clamp(0.0, 1.0).toDouble();
+                  return Container(
+                    margin: const EdgeInsets.symmetric(horizontal: 3),
+                    width: 6 + 12 * near,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: Color.lerp(c.textTertiary.withValues(alpha: 0.4),
+                          c.textPrimary, near),
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                  );
+                }),
             ],
           );
         },

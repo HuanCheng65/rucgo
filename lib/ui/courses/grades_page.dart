@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -353,13 +354,9 @@ class _CourseRowState extends State<_CourseRow> {
                         color: widget.failed ? c.brand : c.textPrimary)),
               ],
             ),
-            AnimatedSize(
-              duration: const Duration(milliseconds: 200),
-              curve: Curves.easeOutCubic,
-              alignment: Alignment.topCenter,
-              child: !_open
-                  ? const SizedBox(width: double.infinity)
-                  : Padding(
+            RucExpand(
+              open: _open,
+              builder: (context) => Padding(
                       padding: const EdgeInsets.only(top: Gap.m),
                       child: Column(
                         children: [

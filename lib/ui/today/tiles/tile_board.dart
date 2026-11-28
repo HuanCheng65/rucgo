@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../design/motion.dart';
+import '../../../design/motion_kit.dart';
 import '../../../design/tokens.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/tile_grid.dart';
@@ -376,6 +377,7 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
             .reduce((a, b) => a.index >= b.index ? a : b);
         final moving = slots.firstWhere((s) => s.key == drag.key).members.first;
         _pinned[onto] = (member: moving, level: highest);
+        _merged = drag.key;
         tiles.stack(drag.key, onto);
       } else {
         tiles.arrange(swap(drag.start, drag.key, onto));
@@ -423,11 +425,46 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
     ref.read(todayTilesProvider.notifier).arrange(resize.preview!);
   }
 
+  // ----- 进出 -----
+
+  /// 上一次画出来的各块：键、位置，以及画成的样子。块被移除以后，靠它在原处留一个
+  /// 影子缩小淡出，交代它没了；不然它一下子消失，旁边的几块已经挪过来补位，看不出
+  /// 少了哪一块。
+  var _shown = <String, ({GridRect rect, Widget tile})>{};
+
+  /// 正在缩小淡出的影子。
+  final _leaving = <String, ({GridRect rect, Widget tile})>{};
+
+  /// 刚出现的块（加进来的、从叠放里移出来的），长出来一次。
+  final _entering = <String>{};
+
+  /// 拖去叠放的那一块并进了别的块，不算移除，不留影子。
+  String? _merged;
+
+  /// 头一次画：此时所有块都算原本就在，不做进场。
+  bool _first = true;
+
+  void _diff(List<TileSlot> slots) {
+    final now = {for (final s in slots) s.key};
+    if (!_first) {
+      for (final key in now) {
+        if (!_shown.containsKey(key)) _entering.add(key);
+      }
+      for (final MapEntry(:key, :value) in _shown.entries) {
+        if (now.contains(key) || key == _merged) continue;
+        if (!Motion.reduced(context)) _leaving[key] = value;
+      }
+    }
+    _merged = null;
+    _first = false;
+  }
+
   // ----- 画 -----
 
   @override
   Widget build(BuildContext context) {
     final slots = ref.watch(todayTilesProvider);
+    _diff(slots);
     ref.watch(stackOptionsProvider);
     ref.watch(tileConfigProvider);
     _missed = missedUrgent(ref, L10n.of(context));
@@ -437,6 +474,13 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
     _scheduleReveal();
     _previous = _contents;
     _contents = {};
+    // 这一次画完，_next 就是下一次的 _shown。拖着的那块不记：它跟着手指，记下来
+    // 的样子只在原位才对。
+    _next = {
+      for (final MapEntry(:key, :value) in _shown.entries)
+        if (key == (_drag?.key)) key: value,
+    };
+    WidgetsBinding.instance.addPostFrameCallback((_) => _shown = _next);
 
     return LayoutBuilder(builder: (context, box) {
       _cell = (box.maxWidth - tileGap * (gridColumns - 1)) / gridColumns;
@@ -484,6 +528,25 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
               // 拖着的那块与别的用同一种 widget，只是不做动画、跟着手指走。换成
               // 别的类型会让整块重建，连同正在跟踪手指的手势识别器一起丢掉，
               // 磁贴就停在原地不动了。
+              // 被移除的块：在原处缩小淡出，压在别的块底下，不挡补位过来的那几块。
+              for (final MapEntry(:key, :value) in _leaving.entries)
+                Positioned(
+                  key: ValueKey('#leaving:$key'),
+                  left: offset(value.rect.x),
+                  top: offset(value.rect.y),
+                  width: _span(value.rect.w),
+                  height: _span(value.rect.h),
+                  child: IgnorePointer(
+                    child: ExcludeSemantics(
+                      child: _Vanish(
+                        onDone: () {
+                          if (mounted) setState(() => _leaving.remove(key));
+                        },
+                        child: value.tile,
+                      ),
+                    ),
+                  ),
+                ),
               for (final slot in ordered)
                 if (drag != null && drag.lifted && slot.key == drag.key)
                   SpringPositioned(
@@ -493,14 +556,17 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
                     top: drag.floating!.dy,
                     width: _span(drag.from.w),
                     height: _span(drag.from.h),
-                    child: _tile(slot, drag.from, stored, lifted: true),
+                    // 与没拖起来时同一层结构（见 [_remember]），手势才接得上。
+                    child: _Appear(
+                        animate: false,
+                        child: _tile(slot, drag.from, stored, lifted: true)),
                   )
                 else
                   _placed(
                     rects[slot.key]!,
                     offset,
                     key: ValueKey(slot.key),
-                    child: _tile(slot, rects[slot.key]!, stored),
+                    child: _remember(slot, rects[slot.key]!, _tile(slot, rects[slot.key]!, stored)),
                   ),
             ],
           ),
@@ -509,6 +575,15 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
       );
     });
   }
+
+  /// 记下这一块画成的样子，移除时给影子用；刚出现的块包一层长出来的动画。
+  Widget _remember(TileSlot slot, GridRect rect, Widget tile) {
+    _next[slot.key] = (rect: rect, tile: tile);
+    // 每块都包这一层、只有新来的才动：之后层级不变，里面的手势与状态不被重建。
+    return _Appear(animate: _entering.remove(slot.key), child: tile);
+  }
+
+  var _next = <String, ({GridRect rect, Widget tile})>{};
 
   /// 刚加的那一块，滚到它之后就清掉，免得之后每次重排都再滚一次。
   final _revealKey = GlobalKey();
@@ -539,15 +614,24 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
   }
 
   /// 给一层内容挂上它的轻重；紧急的整块换成反色主题。
+  ///
+  /// 变成紧急、紧急解除时两种样子交叉淡入淡出：十分钟后上课那一刻整块反色是这块
+  /// 磁贴最要紧的一次变化，一下子翻过去像是闪了一下屏。
   Widget _leveled(TileLevel level, Widget child) {
     final scoped = TileLevelScope(level: level, child: child);
-    if (level != TileLevel.urgent) return scoped;
-    final theme = Theme.of(context);
-    final inverse = context.colors.inverse;
-    return Theme(
-      data: theme.copyWith(extensions: [inverse, RucTypography.of(inverse)]),
-      child: scoped,
-    );
+    final urgent = level == TileLevel.urgent;
+    final Widget body;
+    if (!urgent) {
+      body = scoped;
+    } else {
+      final theme = Theme.of(context);
+      final inverse = context.colors.inverse;
+      body = Theme(
+        data: theme.copyWith(extensions: [inverse, RucTypography.of(inverse)]),
+        child: scoped,
+      );
+    }
+    return RucSwitcher(child: KeyedSubtree(key: ValueKey(urgent), child: body));
   }
 
   Widget _placed(GridRect r, double Function(int) offset,
@@ -707,22 +791,26 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
       clipBehavior: Clip.none,
       children: [
         Positioned.fill(child: body),
-        if (editing && !lifted)
-          Positioned(
+        // 移除键与拖柄进入编辑时长出来、退出时缩回去。一直在树里，只是看不见、
+        // 点不到：从看切到编辑时结构不变，手势识别器才不会被重建。
+        Positioned(
             left: -6,
             top: -6,
             // 叠放的移除按钮打开叠放面板：一下删掉好几层太突然，要删哪一层在
             // 面板里选。
-            child: _RemoveBadge(
-              onTap: stacked
-                  ? openStack
-                  : () => ref
-                      .read(todayTilesProvider.notifier)
-                      .remove(slot.key, slot.members.first),
+            child: _Badge(
+              shown: editing && !lifted,
+              alignment: Alignment.center,
+              child: _RemoveBadge(
+                onTap: stacked
+                    ? openStack
+                    : () => ref
+                        .read(todayTilesProvider.notifier)
+                        .remove(slot.key, slot.members.first),
+              ),
             ),
           ),
-        if (editing && !lifted)
-          Positioned(
+        Positioned(
             right: 0,
             bottom: 0,
             // 平移要动出两倍触摸阈值才算数，页面滚动只要一倍：不改的话，往上下
@@ -732,12 +820,16 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
                 gestureSettings: DeviceGestureSettings(
                     touchSlop: (media.gestureSettings.touchSlop ?? kTouchSlop) / 2),
               ),
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onPanStart: (d) => _resizeStart(slot.key, d.globalPosition, rects),
-                onPanUpdate: (d) => _resizeMove(d.globalPosition, TileLimits.of(slot.members)),
-                onPanEnd: (_) => _resizeEnd(),
-                child: _ResizeHandle(tile: Size(_span(r.w), _span(r.h))),
+              child: _Badge(
+                shown: editing && !lifted,
+                alignment: Alignment.bottomRight,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onPanStart: (d) => _resizeStart(slot.key, d.globalPosition, rects),
+                  onPanUpdate: (d) => _resizeMove(d.globalPosition, TileLimits.of(slot.members)),
+                  onPanEnd: (_) => _resizeEnd(),
+                  child: _ResizeHandle(tile: Size(_span(r.w), _span(r.h))),
+                ),
               ),
             ),
           ),
@@ -1042,3 +1134,118 @@ class _CornerPainter extends CustomPainter {
 
 /// 编辑时磁贴缩到多大。
 const _editScale = 0.95;
+
+/// 编辑时才有的小控件（移除键、拖柄）：出现时从 0.6 长到原大并淡入，消失时反过来。
+/// 看不见的时候点不到、读屏也不念。
+class _Badge extends StatelessWidget {
+  const _Badge({required this.shown, required this.alignment, required this.child});
+
+  final bool shown;
+  final Alignment alignment;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final duration = Motion.of(context, shown ? Motion.enter : Motion.exit);
+    final curve = shown ? Motion.enterCurve : Motion.exitCurve;
+    return IgnorePointer(
+      ignoring: !shown,
+      child: ExcludeSemantics(
+        excluding: !shown,
+        child: AnimatedOpacity(
+          opacity: shown ? 1 : 0,
+          duration: duration,
+          curve: curve,
+          child: AnimatedScale(
+            scale: shown ? 1 : 0.6,
+            alignment: alignment,
+            duration: duration,
+            curve: curve,
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 新出现的一块：从 0.85 长到原大并淡入，只在挂上树时做一次。
+class _Appear extends StatefulWidget {
+  const _Appear({required this.animate, required this.child});
+
+  /// 挂上树时要不要长出来。之后再改不影响。
+  final bool animate;
+  final Widget child;
+
+  @override
+  State<_Appear> createState() => _AppearState();
+}
+
+class _AppearState extends State<_Appear> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(
+      vsync: this, duration: Motion.page, value: widget.animate ? 0 : 1);
+  late final _t = CurvedAnimation(parent: _c, curve: Motion.pageCurve);
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.animate) _c.forward();
+  }
+
+  @override
+  void dispose() {
+    _t.dispose();
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (Motion.reduced(context) && _c.value < 1) _c.value = 1;
+    return FadeTransition(
+      opacity: _t,
+      child: ScaleTransition(
+        scale: Tween(begin: 0.85, end: 1.0).animate(_t),
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+/// 被移除的那一块留下的影子：缩到 0.85 并淡出，然后报告做完了。
+class _Vanish extends StatefulWidget {
+  const _Vanish({required this.onDone, required this.child});
+
+  final VoidCallback onDone;
+  final Widget child;
+
+  @override
+  State<_Vanish> createState() => _VanishState();
+}
+
+class _VanishState extends State<_Vanish> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(vsync: this, duration: Motion.exit);
+  late final _t = CurvedAnimation(parent: _c, curve: Motion.exitCurve);
+
+  @override
+  void initState() {
+    super.initState();
+    _c.forward().whenComplete(widget.onDone);
+  }
+
+  @override
+  void dispose() {
+    _t.dispose();
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(
+        opacity: ReverseAnimation(_t),
+        child: ScaleTransition(
+          scale: Tween(begin: 1.0, end: 0.85).animate(_t),
+          child: widget.child,
+        ),
+      );
+}

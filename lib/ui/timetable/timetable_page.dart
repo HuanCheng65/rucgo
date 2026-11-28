@@ -2,10 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/topology.dart';
 import '../../design/components.dart';
+import '../../design/motion.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -297,7 +300,12 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
       onRefresh: () => _load(shown?.timetable.term),
       padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.xxl),
       children: [
-        if (shown != null) _body(shown) else _blank(l10n),
+        RucSwitcher(
+          child: KeyedSubtree(
+            key: ValueKey(shown != null),
+            child: shown != null ? _body(shown) : _blank(l10n),
+          ),
+        ),
       ],
     );
   }
@@ -408,8 +416,11 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
           RucMessage(text: l10n.timetableEmpty)
         else ...[
           ?_notesFailure(l10n, timetable),
-          if (_byDay)
-            TimetableDayView(
+          // 按周、按天两种看法在原地淡入淡出：同一份课表换个摆法，不是去了别处。
+          RucSwitcher(
+            child: _byDay
+                ? TimetableDayView(
+              key: const ValueKey('day'),
               timetable: timetable,
               tints: shown.tints,
               notes: _shownNotes,
@@ -419,8 +430,8 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
               onTap: (meeting) =>
                   _showCourse(timetable.courseOf(meeting), meeting),
             )
-          else
-            TimetableGrid(
+                : TimetableGrid(
+              key: const ValueKey('week'),
               timetable: timetable,
               tints: shown.tints,
               notes: _shownNotes,
@@ -430,6 +441,7 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
               onTap: (meeting) =>
                   _showCourse(timetable.courseOf(meeting), meeting),
             ),
+          ),
         ],
         const SizedBox(height: Gap.xl),
         // 学期一学期才换一次，不占页面顶上；但要看得见，所以放在课程清单上面，
@@ -688,12 +700,18 @@ class _WeekPager extends StatefulWidget {
 
 class _WeekPagerState extends State<_WeekPager>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _settle = AnimationController(vsync: this)
-    ..addListener(_follow);
+  /// 松手后的那一段是弹簧：接过手指松开那一刻的速度，落点前慢下来。与「今天」
+  /// 磁贴松手落位同一根弹簧（[Motion.spring]）。先前是定时长的减速曲线，起步速度
+  /// 与手指对不上，甩得快时松手那一下像被拽住。
+  late final AnimationController _settle = AnimationController.unbounded(vsync: this)
+    ..addListener(_follow)
+    ..addStatusListener((status) {
+      if (status == AnimationStatus.completed) _land();
+    });
 
-  /// 松手后的那一段走减速曲线：起步跟着手指的速度，落点前慢下来。匀速滑过去看着
-  /// 像机器在挪东西。
-  static const _settleCurve = Curves.easeOutCubic;
+  /// 从外面换的周（点箭头、「回到本周」）：滑走的是原来那一周。为空时，跟着滑进
+  /// 来的是相邻的那一周。
+  int? _leaving;
 
   /// 每一周画好的那张表，拖动时直接拿来挪位置。
   ///
@@ -712,7 +730,6 @@ class _WeekPagerState extends State<_WeekPager>
   /// 翻页进度，−1 到 1。负数是下一周正从右边推进来。
   double _page = 0;
 
-  double _settleFrom = 0;
   double _settleTo = 0;
 
   /// 松手时翻过这么多就算翻页，否则弹回去。半页太迟钝，四分之一刚好。
@@ -726,6 +743,7 @@ class _WeekPagerState extends State<_WeekPager>
 
   /// 翻页要去的那一周，到头了就是 null。
   int? get _target {
+    if (_leaving case final week?) return week;
     if (_page < 0) {
       return widget.week < widget.weekCount ? widget.week + 1 : null;
     }
@@ -737,12 +755,26 @@ class _WeekPagerState extends State<_WeekPager>
   void didUpdateWidget(_WeekPager old) {
     super.didUpdateWidget(old);
     _pages.clear();
-    // 周次是从外面换的（点了箭头、或者「回到本周」），横向位置跟着归零。
-    if (old.week != widget.week && !_settle.isAnimating) {
-      _offset = 0;
+    if (old.week == widget.week || _landing) return;
+    // 周次是从外面换的（点了箭头、或者「回到本周」）：新的一周从它所在的那一侧推
+    // 进来，原来那一周往另一侧让出去。跳几周也只滑一页的距离，交代方向就够了。
+    _settle.stop();
+    _offset = 0;
+    if (Motion.reduced(context)) {
       _page = 0;
+      _leaving = null;
+      return;
     }
+    _leaving = old.week;
+    // 往后翻，新的一周在右边（_page 为正时当前周画在右边一屏）。
+    _page = widget.week > old.week ? 1.0 : -1.0;
+    _settleTo = 0;
+    _settle.value = _page;
+    _settle.animateWith(SpringSimulation(Motion.spring, _page, 0, 0));
   }
+
+  /// 正在把自己翻到的那一周报出去，这次换周不是从外面来的。
+  bool _landing = false;
 
   @override
   void dispose() {
@@ -750,26 +782,35 @@ class _WeekPagerState extends State<_WeekPager>
     super.dispose();
   }
 
-  void _follow() {
-    setState(() {
-      _page = _settleFrom +
-          (_settleTo - _settleFrom) * _settleCurve.transform(_settle.value);
-    });
-    if (!_settle.isCompleted) return;
+  // 弹簧落定前会越过终点一丝，不让它越过一整页：越过去就露出两页之间的空隙。
+  void _follow() => setState(() => _page = _settle.value.clamp(-1.0, 1.0));
 
+  void _land() {
     final landed = _settleTo == 0 ? null : _target;
-    _page = 0;
+    setState(() {
+      _page = 0;
+      _leaving = null;
+    });
     // 弹回来的那一次不要动横向位置：人只是把右边那几列拉了进来，没打算翻页，
     // 归零会把刚拉进来的又推回去。
     if (landed == null) return;
     _offset = 0;
+    _landing = true;
     widget.onWeek(landed);
+    _landing = false;
   }
 
   /// 回弹还没走完又拖了一下：停在半路，从那里接着拖。先前这一下会被吞掉，连着翻
   /// 两周时第二下没有反应。
   void _onStart(DragStartDetails details) {
     if (_settle.isAnimating) _settle.stop();
+    // 从外面换周的那一下还没滑完就被按住：就当已经到了，从新的那一周接着拖。
+    if (_leaving != null) {
+      setState(() {
+        _leaving = null;
+        _page = 0;
+      });
+    }
   }
 
   void _onUpdate(DragUpdateDetails details) {
@@ -797,13 +838,17 @@ class _WeekPagerState extends State<_WeekPager>
     final flung = speed.abs() > _flingSpeed && speed.sign == -_page.sign;
     final go = _target != null && (_page.abs() > _commit || flung);
 
-    _settleFrom = _page;
     _settleTo = go ? _page.sign : 0.0;
-    // 剩下的路越短走得越快：已经拖过大半页再慢悠悠滑完，像是卡了一下。
-    final remaining = (_settleTo - _settleFrom).abs();
-    _settle.duration =
-        Duration(milliseconds: (140 + 200 * remaining).round());
-    _settle.forward(from: 0);
+    if (Motion.reduced(context)) {
+      _page = _settleTo;
+      _land();
+      return;
+    }
+    // 速度换成「每秒几页」，与 _page 同一个单位。
+    final velocity = (details.primaryVelocity ?? 0) / widget.viewport;
+    _settle.value = _page;
+    _settle.animateWith(
+        SpringSimulation(Motion.spring, _page, _settleTo, velocity));
   }
 
   @override
