@@ -170,6 +170,105 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
+  testWidgets('拖到另一块正中停一会儿，松手就叠上去；点开叠放能移出', (tester) async {
+    final container = await _show(tester, editing: true);
+
+    final gesture = await tester.startGesture(tester.getCenter(find.text('成绩')));
+    await tester.pump(const Duration(milliseconds: 200));
+    final onto = tester.getCenter(find.text('预约空间'));
+    final from = tester.getCenter(find.text('成绩'));
+    await gesture.moveBy((onto - from) / 2);
+    await tester.pump(const Duration(milliseconds: 16));
+    await gesture.moveBy((onto - from) / 2);
+    // 停够半秒才算要叠。
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    final slots = container.read(todayTilesProvider);
+    expect(slots.map((s) => s.key), ['booking', 'scan']);
+    expect(slots.first.members, ['booking', 'grades']);
+    // 叠上去以后翻到刚放上去的那一层。
+    expect(find.text('成绩'), findsOneWidget);
+
+    // 编辑时点叠放打开面板，把成绩移出来，又是单独一块。
+    await tester.tap(find.text('成绩'));
+    await tester.pumpAndSettle();
+    expect(find.text('叠放'), findsOneWidget);
+    await tester.tap(find.text('移出').last);
+    await tester.pumpAndSettle();
+
+    expect(container.read(todayTilesProvider).map((s) => s.members), [
+      ['booking'],
+      ['scan'],
+      ['grades'],
+    ]);
+    expect(find.text('叠放'), findsNothing);
+    // 面板自己关掉，底下的网格还在。
+    expect(find.byType(TileBoard), findsOneWidget);
+  });
+
+  testWidgets('只是路过另一块不会叠上去', (tester) async {
+    final container = await _show(tester, editing: true);
+
+    final gesture = await tester.startGesture(tester.getCenter(find.text('成绩')));
+    await tester.pump(const Duration(milliseconds: 200));
+    await gesture.moveBy(tester.getCenter(find.text('预约空间')) - tester.getCenter(find.text('成绩')));
+    await tester.pump(const Duration(milliseconds: 100));
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    // 落在同样大小的预约空间上：两块对调，没有叠放。
+    expect(container.read(todayTilesProvider).every((s) => s.members.length == 1), isTrue);
+    expect(_rect(container, 'grades'), const GridRect('grades', 1, 0, 1, 1));
+  });
+
+  testWidgets('看的时候左右滑换一层', (tester) async {
+    final prefs = _Prefs()
+      ..values[todayTilesKey] = jsonEncode([
+        TileSlot(key: 'pair', members: const ['grades', 'booking'], rect: const GridRect('pair', 0, 0, 2, 2))
+            .toJson(),
+      ]);
+    tester.view.physicalSize = const Size(390 * 3, 844 * 3);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [preferencesProvider.overrideWithValue(prefs)],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        localizationsDelegates: L10n.localizationsDelegates,
+        supportedLocales: L10n.supportedLocales,
+        locale: const Locale('zh'),
+        theme: rucTheme(Brightness.light),
+        home: Scaffold(
+          body: ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              TileBoard(
+                nav: TodayNav(openCard: () {}, openTimetable: () {}),
+                editing: false,
+                onEdit: () {},
+              ),
+            ],
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('成绩'), findsOneWidget);
+
+    await tester.fling(find.text('成绩'), const Offset(-150, 0), 1000);
+    await tester.pumpAndSettle();
+    expect(find.text('预约空间'), findsOneWidget);
+    expect(find.text('成绩'), findsNothing);
+  });
+
   testWidgets('拖右下角改大小，压到的往下让', (tester) async {
     final container = await _show(tester, editing: true);
     final handles = find.byWidgetPredicate(

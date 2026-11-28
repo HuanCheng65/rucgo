@@ -804,5 +804,10 @@
   "tileResetBody": "「今天」页会换回最初的几块磁贴与排法，现在的布局不保留。",
   "tileKindInfo": "信息",
   "tileKindFeature": "功能",
-  "tileKindAction": "操作"
+  "tileKindAction": "操作",
+  "tileStackTitle": "叠放",
+  "tileStackRaise": "上移",
+  "tileStackTakeOut": "移出",
+  "tileStackDoesNotFit": "「{name}」放不进 {w}×{h}，叠不上",
+  "@tileStackDoesNotFit": {"placeholders": {"name": {"type": "String"}, "w": {"type": "int"}, "h": {"type": "int"}}}
 }

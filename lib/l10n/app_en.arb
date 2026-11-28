@@ -540,5 +540,10 @@
   "tileResetBody": "Today will go back to the original tiles and arrangement. The current layout will not be kept.",
   "tileKindInfo": "Information",
   "tileKindFeature": "Features",
-  "tileKindAction": "Actions"
+  "tileKindAction": "Actions",
+  "tileStackTitle": "Stack",
+  "tileStackRaise": "Move up",
+  "tileStackTakeOut": "Take out",
+  "tileStackDoesNotFit": "\"{name}\" does not fit in {w}×{h}, so it cannot be stacked here",
+  "@tileStackDoesNotFit": {"placeholders": {"name": {"type": "String"}, "w": {"type": "int"}, "h": {"type": "int"}}}
 }

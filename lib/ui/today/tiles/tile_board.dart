@@ -9,6 +9,7 @@ import '../../../design/tokens.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/tile_grid.dart';
 import '../../../state/today_tiles.dart';
+import 'stack_sheet.dart';
 import 'tile_contents.dart';
 import 'tile_specs.dart';
 import 'tile_surface.dart';
@@ -68,7 +69,17 @@ class _Gesture {
 
   /// 手指真的挪动了。按住不动时磁贴留在原处，挪开才浮起来。
   bool lifted = false;
+
+  /// 手指停在哪一块的正中。停够 [_stackDelay]（[hoverTimer] 到点）就叠上去。
+  String? hover;
+  Timer? hoverTimer;
+
+  /// 松手就叠到这一块上。有了它，其余磁贴回到原位，不再让位。
+  String? target;
 }
+
+/// 拖着一块停在另一块正中多久算是要叠上去。短了一路拖过去会误叠，长了要等。
+const _stackDelay = Duration(milliseconds: 480);
 
 class _TileBoardState extends ConsumerState<TileBoard> {
   _Gesture? _drag;
@@ -79,6 +90,9 @@ class _TileBoardState extends ConsumerState<TileBoard> {
   Offset? _pointer;
 
   double _cell = 0;
+
+  /// 叠放的每一块现在翻到第几层。只是看的时候的状态，不存，下次从第一层看起。
+  final _layers = <String, int>{};
 
   /// 各块磁贴的内容，按「哪块、哪一层、多大」记住。拖动时每挪一下都要重排整个
   /// 网格，内容本身没变就交回同一个 widget，Flutter 不会重建它。
@@ -91,6 +105,7 @@ class _TileBoardState extends ConsumerState<TileBoard> {
   @override
   void dispose() {
     _scroller?.cancel();
+    _drag?.hoverTimer?.cancel();
     super.dispose();
   }
 
@@ -127,16 +142,64 @@ class _TileBoardState extends ConsumerState<TileBoard> {
     final drag = _drag;
     final pointer = _pointer;
     if (drag == null || pointer == null) return;
-    final topLeft = _local(pointer) - drag.grab;
+    final finger = _local(pointer);
+    final topLeft = finger - drag.grab;
+
+    // 手指落在哪一块的正中（四边各让出四分之一）。换了一块就重新计时。
+    String? hover;
+    for (final r in drag.start) {
+      if (r.key == drag.key) continue;
+      final rect = Rect.fromLTWH(r.x * _step, r.y * _step, _span(r.w), _span(r.h));
+      if (rect.deflate(rect.shortestSide / 4).contains(finger)) hover = r.key;
+    }
+    if (hover != drag.hover) {
+      drag.hoverTimer?.cancel();
+      drag
+        ..hover = hover
+        ..target = null
+        ..hoverTimer = hover == null ? null : Timer(_stackDelay, _checkStack);
+    }
+
     final x = (topLeft.dx / _step).round().clamp(0, gridColumns - drag.from.w);
     final y = (topLeft.dy / _step).round().clamp(0, 1 << 20);
-    final preview = place(drag.start, drag.key, drag.from.copyWith(x: x, y: y));
+    final preview = drag.target != null
+        ? drag.start
+        : place(drag.start, drag.key, drag.from.copyWith(x: x, y: y));
     if (!drag.lifted) HapticFeedback.selectionClick();
     setState(() {
       drag
         ..lifted = true
         ..floating = topLeft
         ..preview = preview;
+    });
+  }
+
+  /// 停在一块正中够久了：能叠就标出来，叠不上就说为什么。
+  void _checkStack() {
+    final drag = _drag;
+    final hover = drag?.hover;
+    if (!mounted || drag == null || hover == null || drag.target != null) return;
+    final slots = ref.read(todayTilesProvider);
+    final moving = slots.firstWhere((s) => s.key == drag.key);
+    final onto = slots.firstWhere((s) => s.key == hover);
+    final limits = TileLimits.of([...onto.members, ...moving.members]);
+    final r = onto.rect;
+    if (r.w < limits.minW || r.w > limits.maxW || r.h < limits.minH || r.h > limits.maxH) {
+      // 只说一次：手指不离开这一块就不再计时、不再提示。
+      final l10n = L10n.of(context);
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+          content: Text(l10n.tileStackDoesNotFit(
+              tileSpec(moving.members.first).label(l10n), r.w, r.h)),
+        ));
+      return;
+    }
+    HapticFeedback.mediumImpact();
+    setState(() {
+      drag
+        ..target = hover
+        ..preview = drag.start;
     });
   }
 
@@ -167,7 +230,15 @@ class _TileBoardState extends ConsumerState<TileBoard> {
     _pointer = null;
     final drag = _drag;
     if (drag == null) return;
+    drag.hoverTimer?.cancel();
     setState(() => _drag = null);
+    if (drag.target case final onto?) {
+      // 叠上去以后翻到刚放上去的那一层，让人看见它在哪。
+      final below = ref.read(todayTilesProvider).firstWhere((s) => s.key == onto).members.length;
+      _layers[onto] = below;
+      ref.read(todayTilesProvider.notifier).stack(drag.key, onto);
+      return;
+    }
     if (drag.preview case final preview?) {
       ref.read(todayTilesProvider.notifier).arrange(preview);
     }
@@ -329,21 +400,35 @@ class _TileBoardState extends ConsumerState<TileBoard> {
       );
 
   Widget _tile(TileSlot slot, GridRect r, List<GridRect> rects, {bool lifted = false}) {
-    final spec = tileSpec(slot.members.first);
+    final stacked = slot.members.length > 1;
+    final layer = (_layers[slot.key] ?? 0).clamp(0, slot.members.length - 1);
+    final spec = tileSpec(slot.members[layer]);
     // 位置与大小是动画过去的，内容却按最终的大小排：中途按最终大小排好，超出
     // 当前框的部分裁掉，不然变大、变小的那一两百毫秒里内容会挤爆。
+    Widget sized(Widget child) => OverflowBox(
+          alignment: Alignment.topLeft,
+          minWidth: _span(r.w),
+          maxWidth: _span(r.w),
+          minHeight: _span(r.h),
+          maxHeight: _span(r.h),
+          child: child,
+        );
     final content = ClipRSuperellipse(
       borderRadius: BorderRadius.circular(Radii.card),
-      child: OverflowBox(
-        alignment: Alignment.topLeft,
-        minWidth: _span(r.w),
-        maxWidth: _span(r.w),
-        minHeight: _span(r.h),
-        maxHeight: _span(r.h),
-        child: _content(slot.key, spec, r),
-      ),
+      child: stacked
+          ? _Layers(
+              key: ValueKey('${slot.key}#layers'),
+              layer: layer,
+              onLayer: (i) => setState(() => _layers[slot.key] = i),
+              pages: [
+                for (final m in slot.members) sized(_content(slot.key, tileSpec(m), r)),
+              ],
+            )
+          : sized(_content(slot.key, spec, r)),
     );
     final editing = widget.editing;
+    final target = _drag?.target == slot.key;
+    void openStack() => StackSheet.open(context, slot.key);
 
     void start(LongPressStartDetails d) => _dragStart(slot.key, d.globalPosition, rects);
     void move(LongPressMoveUpdateDetails d) => _dragMove(d.globalPosition);
@@ -365,6 +450,12 @@ class _TileBoardState extends ConsumerState<TileBoard> {
         ),
         // 编辑时按住一小会儿就能拖。不按住直接划是滚动页面：磁贴几乎铺满屏幕，
         // 一碰就拖的话页面就滚不动了。
+        // 编辑时点叠放：调层序、移出、移除。
+        if (editing && stacked)
+          TapGestureRecognizer: GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
+            () => TapGestureRecognizer(debugOwner: this),
+            (r) => r.onTap = openStack,
+          ),
         if (editing)
           _QuickPress:
               GestureRecognizerFactoryWithHandlers<_QuickPress>(
@@ -376,10 +467,26 @@ class _TileBoardState extends ConsumerState<TileBoard> {
           ),
       },
       child: AnimatedScale(
-        scale: lifted ? 1.04 : (editing ? _editScale : 1),
+        // 被当作叠放目标时放回原大，像是要把拖着的那块接住。
+        // 拖着的那块认定要叠时缩小，露出底下那块的描边：不缩就把它整个挡住了。
+        scale: lifted
+            ? (_drag?.target != null ? 0.72 : 1.04)
+            : (editing && !target ? _editScale : 1),
         duration: const Duration(milliseconds: 180),
         curve: Curves.easeOutCubic,
         child: DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: ShapeDecoration(
+            shape: rucShape(Radii.card).copyWith(
+              side: target
+                  ? BorderSide(
+                      color: context.colors.textPrimary,
+                      width: 3,
+                      strokeAlign: BorderSide.strokeAlignOutside)
+                  : BorderSide.none,
+            ),
+          ),
+          child: DecoratedBox(
           decoration: ShapeDecoration(
             shape: rucShape(Radii.card),
             shadows: lifted
@@ -390,6 +497,7 @@ class _TileBoardState extends ConsumerState<TileBoard> {
             onTap: editing ? null : () => spec.open(context, widget.nav),
             // 编辑时磁贴里的按钮（通知的一行、重试）都不响应，按下去就是拖。
             child: IgnorePointer(ignoring: editing, child: content),
+          ),
           ),
         ),
       ),
@@ -407,10 +515,14 @@ class _TileBoardState extends ConsumerState<TileBoard> {
           Positioned(
             left: -6,
             top: -6,
+            // 叠放的移除按钮打开叠放面板：一下删掉好几层太突然，要删哪一层在
+            // 面板里选。
             child: _RemoveBadge(
-              onTap: () => ref
-                  .read(todayTilesProvider.notifier)
-                  .remove(slot.key, slot.members.first),
+              onTap: stacked
+                  ? openStack
+                  : () => ref
+                      .read(todayTilesProvider.notifier)
+                      .remove(slot.key, slot.members.first),
             ),
           ),
         if (editing && !lifted)
@@ -433,6 +545,85 @@ class _TileBoardState extends ConsumerState<TileBoard> {
               ),
             ),
           ),
+      ],
+    );
+  }
+}
+
+/// 叠放的几层：左右滑换一层，底下一排小点说明有几层、在第几层。
+///
+/// 左右滑而不是上下滑：上下是页面在滚，叠放夹在中间会抢走滚动。
+class _Layers extends StatefulWidget {
+  const _Layers({
+    super.key,
+    required this.pages,
+    required this.layer,
+    required this.onLayer,
+  });
+
+  final List<Widget> pages;
+  final int layer;
+  final ValueChanged<int> onLayer;
+
+  @override
+  State<_Layers> createState() => _LayersState();
+}
+
+class _LayersState extends State<_Layers> {
+  late final _pages = PageController(initialPage: widget.layer);
+
+  @override
+  void didUpdateWidget(_Layers old) {
+    super.didUpdateWidget(old);
+    // 层数变了（叠上一层、面板里移走一层）时，跳到网格记着的那一层。等这一帧
+    // 建完再跳：跳页会回调 onPageChanged，它要改网格的状态，建的途中改不得。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _pages.hasClients && _pages.page?.round() != widget.layer) {
+        _pages.jumpToPage(widget.layer);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _pages.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Stack(
+      children: [
+        PageView(
+          controller: _pages,
+          onPageChanged: widget.onLayer,
+          children: widget.pages,
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 6,
+          child: IgnorePointer(
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                for (var i = 0; i < widget.pages.length; i++)
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    margin: const EdgeInsets.symmetric(horizontal: 2),
+                    width: i == widget.layer ? 12 : 5,
+                    height: 5,
+                    decoration: BoxDecoration(
+                      // 底色深浅不一（余额是红底），点用半透明的正文色，深浅底上都看得见。
+                      color: c.textPrimary.withValues(alpha: i == widget.layer ? 0.55 : 0.2),
+                      borderRadius: BorderRadius.circular(Radii.mark),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
       ],
     );
   }
