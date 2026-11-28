@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import '../../auth/session_manager.dart';
 import '../../auth/topology.dart';
 import '../cache.dart';
 import '../json.dart';
+import 'course_search.dart';
 import 'course_tints.dart';
 import 'grades.dart';
 import 'timetable_source.dart';
@@ -49,6 +52,38 @@ class GraduateRepository implements TimetableSource {
     );
     return parseGrades(asJsonObject(response.data));
   }
+
+  /// 全校课程查询的学期清单，新的在前，第一条是当前学期。
+  Future<List<Term>> courseTerms() async {
+    final response = await _sessions.get(graduateCoursesSystem, _courses.resolve('kbdy/loadXnxqList.do'));
+    return parseCourseTerms(asJsonList(response.data));
+  }
+
+  /// 搜一个学期的全校课程，[keyword] 同时匹配课程代码、课程名、任课教师、上课教室
+  /// （照网页的关键字框）；为空就是全部。第 [page] 页从 1 起。
+  Future<CoursePage> searchCourses(Term term, String keyword, {int page = 1, int pageSize = 20}) async {
+    final query = [
+      if (keyword.isNotEmpty)
+        [
+          for (final (i, field) in const ['KCDM', 'KCMC', 'RKJS', 'JASMC'].indexed)
+            {'name': field, 'builder': 'include', 'linkOpt': i == 0 ? 'AND' : 'OR', 'value': keyword},
+        ],
+      {'name': 'XNXQDM', 'value': term.code, 'linkOpt': 'AND', 'builder': 'equal'},
+    ];
+    final response = await _sessions.postForm(
+      graduateCoursesSystem,
+      _courses.resolve('modules/zkbck/zkbxxck.do'),
+      {
+        'XNXQDM': term.code,
+        'querySetting': jsonEncode(query),
+        'pageSize': '$pageSize',
+        'pageNumber': '$page',
+      },
+    );
+    return parseCoursePage(asJsonObject(response.data));
+  }
+
+  static final _courses = Uri.parse('https://yjs2.ruc.edu.cn/gsapp/sys/kbcxapp/');
 
   /// 当前学期就是清单第一条，见 [terms]。
   @override

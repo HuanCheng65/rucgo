@@ -3,6 +3,8 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../systems/graduate/course_search.dart';
+import '../systems/graduate/timetable.dart';
 import '../systems/undergraduate/exams.dart';
 import '../systems/undergraduate/free_rooms.dart';
 import 'dependencies.dart';
@@ -83,3 +85,15 @@ final teachingBuildingsProvider = FutureProvider.autoDispose<List<BuildingVacanc
   if (term.slotOf(today) == null) throw StateError('今天不在 ${term.code} 学期里，查不到教学楼');
   return ref.watch(vacanciesProvider((today, 0)).future);
 }, name: 'teachingBuildings');
+
+/// 全校课程查询的学期清单，第一条是当前学期。
+final courseTermsProvider = FutureProvider.autoDispose<List<Term>>((ref) {
+  ref.watch(signInEpochProvider);
+  return ref.watch(graduateRepositoryProvider).courseTerms();
+}, name: 'courseTerms');
+
+/// 某学期、某关键字的第一页课程。往后翻页由界面接着取。
+final courseSearchProvider = FutureProvider.autoDispose.family<CoursePage, (Term, String)>((ref, key) {
+  ref.watch(signInEpochProvider);
+  return ref.watch(graduateRepositoryProvider).searchCourses(key.$1, key.$2);
+}, name: 'courseSearch');
