@@ -808,8 +808,6 @@
   "tileStackTitle": "叠放",
   "tileStackRaise": "上移",
   "tileStackTakeOut": "移出",
-  "tileStackDoesNotFit": "「{name}」放不进 {w}×{h}，叠不上",
-  "@tileStackDoesNotFit": {"placeholders": {"name": {"type": "String"}, "w": {"type": "int"}, "h": {"type": "int"}}},
   "tilePin": "固定到「今天」",
   "tilePinned": "已在「今天」",
   "tilePinDone": "已把「{name}」固定到「今天」",

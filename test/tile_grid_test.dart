@@ -41,17 +41,19 @@ void main() {
     });
   });
 
-  test('落在同样大小的一块上：两块对调，不留空当', () {
-    final swapped = place(start, 'power', power.copyWith(x: 0));
+  test('对调：两块换位置，不留空当', () {
+    final swapped = swap(start, 'power', 'balance');
     expect(at(swapped)['power'], '0,4 2x2');
     expect(at(swapped)['balance'], '2,4 2x2');
     expect(at(swapped)['notices'], '0,6 4x2');
   });
 
-  test('大小不同就不对调，照常往下推', () {
-    final pushed = place(start, 'reserve', reserve.copyWith(y: 4));
-    expect(at(pushed)['reserve'], '0,3 4x1');
-    expect(at(pushed)['balance'], '0,4 2x2');
+  test('找空位：从给定的行起，先填上旁边的洞', () {
+    // 余额走了，电量左边空出两格。
+    final holed = [schedule, reserve, power, notices];
+    expect(firstFit(holed, 'x', 2, 2, fromY: 4), const GridRect('x', 0, 4, 2, 2));
+    // 放不下就往下找，直到最下面。
+    expect(firstFit(holed, 'x', 4, 1, fromY: 4), const GridRect('x', 0, 8, 4, 1));
   });
 
   test('变小：下面的跟着补上来', () {

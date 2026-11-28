@@ -544,8 +544,6 @@
   "tileStackTitle": "Stack",
   "tileStackRaise": "Move up",
   "tileStackTakeOut": "Take out",
-  "tileStackDoesNotFit": "\"{name}\" does not fit in {w}×{h}, so it cannot be stacked here",
-  "@tileStackDoesNotFit": {"placeholders": {"name": {"type": "String"}, "w": {"type": "int"}, "h": {"type": "int"}}},
   "tilePin": "Pin to Today",
   "tilePinned": "Already on Today",
   "tilePinDone": "Pinned \"{name}\" to Today",

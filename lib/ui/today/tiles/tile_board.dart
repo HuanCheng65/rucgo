@@ -70,18 +70,24 @@ class _Gesture {
   /// 手指真的挪动了。按住不动时磁贴留在原处，挪开才浮起来。
   bool lifted = false;
 
-  /// 手指停在哪一块的正中。停够 [_stackDelay]（[hoverTimer] 到点）就叠上去。
-  String? hover;
-  Timer? hoverTimer;
+  /// 手指在哪一块同样大小的磁贴上（按拿起时的布局找）。在它上面时谁也不动：
+  /// 松手是对调，停在正中等描边画满再松手是叠放。
+  String? over;
 
-  /// 松手就叠到这一块上。有了它，其余磁贴回到原位，不再让位。
-  String? target;
+  /// 手指在 [over] 的正中（四边各让出四分之一）。
+  bool center = false;
 }
 
-/// 拖着一块停在另一块正中多久算是要叠上去。短了一路拖过去会误叠，长了要等。
-const _stackDelay = Duration(milliseconds: 480);
+/// 停在同样大小的一块正中，描边画满要多久。画满再松手就是叠放。
+const _stackDelay = Duration(milliseconds: 400);
 
-class _TileBoardState extends ConsumerState<TileBoard> {
+class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProviderStateMixin {
+  /// 叠放目标上那圈描边画到哪了。画满（[AnimationController.isCompleted]）时松手就叠。
+  late final _ring = AnimationController(vsync: this, duration: _stackDelay)
+    ..addStatusListener((status) {
+      if (status == AnimationStatus.completed) HapticFeedback.mediumImpact();
+    });
+
   _Gesture? _drag;
   _Gesture? _resize;
 
@@ -105,7 +111,7 @@ class _TileBoardState extends ConsumerState<TileBoard> {
   @override
   void dispose() {
     _scroller?.cancel();
-    _drag?.hoverTimer?.cancel();
+    _ring.dispose();
     super.dispose();
   }
 
@@ -138,68 +144,53 @@ class _TileBoardState extends ConsumerState<TileBoard> {
   }
 
   /// 按手指当前的位置重新算落点。页面滚动时手指没动，磁贴在网格里的位置也变了。
+  ///
+  /// 目标都按**拿起时的布局**找：按现在画出来的位置找的话，手指还没到，那块已经被
+  /// 推开了，永远够不着。
   void _follow() {
     final drag = _drag;
     final pointer = _pointer;
     if (drag == null || pointer == null) return;
     final finger = _local(pointer);
     final topLeft = finger - drag.grab;
-
-    // 手指落在哪一块的正中（四边各让出四分之一）。换了一块就重新计时。
-    String? hover;
-    for (final r in drag.start) {
-      if (r.key == drag.key) continue;
-      final rect = Rect.fromLTWH(r.x * _step, r.y * _step, _span(r.w), _span(r.h));
-      if (rect.deflate(rect.shortestSide / 4).contains(finger)) hover = r.key;
-    }
-    if (hover != drag.hover) {
-      drag.hoverTimer?.cancel();
-      drag
-        ..hover = hover
-        ..target = null
-        ..hoverTimer = hover == null ? null : Timer(_stackDelay, _checkStack);
-    }
-
-    final x = (topLeft.dx / _step).round().clamp(0, gridColumns - drag.from.w);
-    final y = (topLeft.dy / _step).round().clamp(0, 1 << 20);
-    final preview = drag.target != null
-        ? drag.start
-        : place(drag.start, drag.key, drag.from.copyWith(x: x, y: y));
     if (!drag.lifted) HapticFeedback.selectionClick();
+    Rect rectOf(GridRect r) => Rect.fromLTWH(r.x * _step, r.y * _step, _span(r.w), _span(r.h));
+
+    final me = drag.from;
+    final over = drag.start
+        .where((r) => r.key != me.key && r.w == me.w && r.h == me.h && rectOf(r).contains(finger))
+        .firstOrNull;
+    if (over != null) {
+      final rect = rectOf(over);
+      final center = rect.deflate(rect.shortestSide / 4).contains(finger);
+      if (over.key != drag.over) HapticFeedback.selectionClick();
+      if (over.key != drag.over || center != drag.center) {
+        center ? _ring.forward(from: 0) : _ring.reset();
+      }
+      setState(() {
+        drag
+          ..lifted = true
+          ..floating = topLeft
+          ..over = over.key
+          ..center = center
+          ..preview = drag.start;
+      });
+      return;
+    }
+    if (drag.over != null) _ring.reset();
+
+    // 落点按手指所在的格子：拿起时手指在这块的第几格，落下时就让那一格对着手指。
+    final grabbed = (dx: (drag.grab.dx / _step).floor(), dy: (drag.grab.dy / _step).floor());
+    final x = ((finger.dx / _step).floor() - grabbed.dx).clamp(0, gridColumns - me.w);
+    final y = ((finger.dy / _step).floor() - grabbed.dy).clamp(0, 1 << 20);
+    final preview = place(drag.start, drag.key, me.copyWith(x: x, y: y));
     setState(() {
       drag
         ..lifted = true
         ..floating = topLeft
+        ..over = null
+        ..center = false
         ..preview = preview;
-    });
-  }
-
-  /// 停在一块正中够久了：能叠就标出来，叠不上就说为什么。
-  void _checkStack() {
-    final drag = _drag;
-    final hover = drag?.hover;
-    if (!mounted || drag == null || hover == null || drag.target != null) return;
-    final slots = ref.read(todayTilesProvider);
-    final moving = slots.firstWhere((s) => s.key == drag.key);
-    final onto = slots.firstWhere((s) => s.key == hover);
-    final limits = TileLimits.of([...onto.members, ...moving.members]);
-    final r = onto.rect;
-    if (r.w < limits.minW || r.w > limits.maxW || r.h < limits.minH || r.h > limits.maxH) {
-      // 只说一次：手指不离开这一块就不再计时、不再提示。
-      final l10n = L10n.of(context);
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(
-          content: Text(l10n.tileStackDoesNotFit(
-              tileSpec(moving.members.first).label(l10n), r.w, r.h)),
-        ));
-      return;
-    }
-    HapticFeedback.mediumImpact();
-    setState(() {
-      drag
-        ..target = hover
-        ..preview = drag.start;
     });
   }
 
@@ -230,13 +221,19 @@ class _TileBoardState extends ConsumerState<TileBoard> {
     _pointer = null;
     final drag = _drag;
     if (drag == null) return;
-    drag.hoverTimer?.cancel();
+    final stacking = drag.center && _ring.isCompleted;
+    _ring.reset();
     setState(() => _drag = null);
-    if (drag.target case final onto?) {
-      // 叠上去以后翻到刚放上去的那一层，让人看见它在哪。
-      final below = ref.read(todayTilesProvider).firstWhere((s) => s.key == onto).members.length;
-      _layers[onto] = below;
-      ref.read(todayTilesProvider.notifier).stack(drag.key, onto);
+    if (drag.over case final onto?) {
+      final tiles = ref.read(todayTilesProvider.notifier);
+      if (stacking) {
+        // 叠上去以后翻到刚放上去的那一层，让人看见它在哪。
+        final below = ref.read(todayTilesProvider).firstWhere((s) => s.key == onto).members.length;
+        _layers[onto] = below;
+        tiles.stack(drag.key, onto);
+      } else {
+        tiles.arrange(swap(drag.start, drag.key, onto));
+      }
       return;
     }
     if (drag.preview case final preview?) {
@@ -427,7 +424,7 @@ class _TileBoardState extends ConsumerState<TileBoard> {
           : sized(_content(slot.key, spec, r)),
     );
     final editing = widget.editing;
-    final target = _drag?.target == slot.key;
+    final target = _drag?.over == slot.key;
     void openStack() => StackSheet.open(context, slot.key);
 
     void start(LongPressStartDetails d) => _dragStart(slot.key, d.globalPosition, rects);
@@ -467,25 +464,19 @@ class _TileBoardState extends ConsumerState<TileBoard> {
           ),
       },
       child: AnimatedScale(
-        // 被当作叠放目标时放回原大，像是要把拖着的那块接住。
-        // 拖着的那块认定要叠时缩小，露出底下那块的描边：不缩就把它整个挡住了。
+        // 手指下面那块放回原大，像是要把拖着的那块接住；拖着的那块缩小，露出它的
+        // 描边：不缩就把它整个挡住了。
         scale: lifted
-            ? (_drag?.target != null ? 0.72 : 1.04)
+            ? (_drag?.over != null ? 0.72 : 1.04)
             : (editing && !target ? _editScale : 1),
         duration: const Duration(milliseconds: 180),
         curve: Curves.easeOutCubic,
-        child: DecoratedBox(
-          position: DecorationPosition.foreground,
-          decoration: ShapeDecoration(
-            shape: rucShape(Radii.card).copyWith(
-              side: target
-                  ? BorderSide(
-                      color: context.colors.textPrimary,
-                      width: 3,
-                      strokeAlign: BorderSide.strokeAlignOutside)
-                  : BorderSide.none,
-            ),
-          ),
+        child: CustomPaint(
+          // 手指在这块上：淡淡一圈，松手是对调；停在正中，深色描边一圈圈画满，
+          // 画满再松手是叠放。
+          foregroundPainter: target
+              ? _RingPainter(_ring, context.colors.textPrimary, armed: _drag!.center)
+              : null,
           child: DecoratedBox(
           decoration: ShapeDecoration(
             shape: rucShape(Radii.card),
@@ -627,6 +618,35 @@ class _LayersState extends State<_Layers> {
       ],
     );
   }
+}
+
+/// 对调与叠放的描边，画在磁贴外面一圈。
+class _RingPainter extends CustomPainter {
+  _RingPainter(this.progress, this.color, {required this.armed}) : super(repaint: progress);
+
+  final Animation<double> progress;
+  final Color color;
+
+  /// 手指在正中：画会走的深色描边；否则只画一圈淡的。
+  final bool armed;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = (Offset.zero & size).inflate(5);
+    final path = rucShape(Radii.card + 5).getOuterPath(rect);
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round;
+    canvas.drawPath(path, paint..color = color.withValues(alpha: 0.18));
+    if (!armed) return;
+    for (final metric in path.computeMetrics()) {
+      canvas.drawPath(metric.extractPath(0, metric.length * progress.value), paint..color = color);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_RingPainter old) => old.armed != armed || old.color != color;
 }
 
 /// 编辑时拖动磁贴要按住的那一小会儿。

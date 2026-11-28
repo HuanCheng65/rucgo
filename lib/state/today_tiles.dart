@@ -135,10 +135,18 @@ class TodayTilesNotifier extends Notifier<List<TileSlot>> {
     return _arranged(rest, compact([for (final s in rest) s.rect]));
   }
 
-  /// 把叠放里的一层拿出来，单独放到最下面。
-  Future<void> takeOut(String key, String member, {required int w, required int h}) async {
-    await remove(key, member);
-    await add(member, w: w, h: h);
+  /// 把叠放里的一层拿出来，单独放在叠放旁边或下面最近的空当。
+  Future<void> takeOut(String key, String member, {required int w, required int h}) {
+    final slot = state.firstWhere((s) => s.key == key);
+    if (slot.members.length < 2) throw StateError('「$key」不是叠放，没有层可以移出');
+    final rest = [
+      for (final s in state)
+        s.key == key ? s.copyWith(members: [...s.members]..remove(member)) : s,
+    ];
+    final out = '$member-${DateTime.now().microsecondsSinceEpoch}';
+    final spot = firstFit([for (final s in rest) s.rect], out, w, h, fromY: slot.rect.y);
+    final slots = [...rest, TileSlot(key: out, members: [member], rect: spot)];
+    return _arranged(slots, compact([for (final s in slots) s.rect]));
   }
 
   /// 叠放里一层往前挪一位。
