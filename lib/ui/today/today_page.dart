@@ -7,6 +7,7 @@ import '../../l10n/l10n.dart';
 import '../../state/today_tiles.dart';
 import '../me/me_page.dart';
 import 'tiles/add_tile_sheet.dart';
+import 'today_glance.dart';
 import 'tiles/tile_board.dart';
 import 'tiles/tile_specs.dart';
 
@@ -96,13 +97,11 @@ class _TodayPageState extends ConsumerState<TodayPage> {
               child: Row(
                 children: [
                   Expanded(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.baseline,
-                      textBaseline: TextBaseline.alphabetic,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Text(l10n.todayDate(now), style: t.pageTitle),
-                        const SizedBox(width: Gap.m - 2),
-                        Text(l10n.todayWeekday(now), style: t.label),
+                        TodayGlance(nav: widget.nav),
                       ],
                     ),
                   ),

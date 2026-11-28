@@ -6,10 +6,14 @@
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
+import '../../../l10n/l10n.dart';
 import '../../../state/booking.dart';
 import '../../../state/portal.dart';
 import '../../../state/smartcard.dart';
+import '../../booking/room_timeline.dart';
+import '../../card/card_format.dart';
 import '../upcoming_reservations.dart';
 import 'tile_surface.dart';
 
@@ -66,4 +70,38 @@ TileLevel noticesLevel(WidgetRef ref) {
   final items = ref.watch(noticePreviewProvider).value?.items;
   if (items == null) return TileLevel.calm;
   return items.any((n) => !n.read) ? TileLevel.attention : TileLevel.calm;
+}
+
+// ---------------------------------------------------------------------------
+// 一览：没放磁贴、又到了紧急的事，日期下面那一行说的话
+// ---------------------------------------------------------------------------
+
+/// 「8 分钟后 · 并行计算 · 公教二 2101」。不紧急就是 null。
+String? scheduleGlance(WidgetRef ref, L10n l10n) {
+  if (scheduleLevel(ref) != TileLevel.urgent) return null;
+  final next = ref.watch(scheduleOutlookProvider).requireValue.remaining.first;
+  final name = ref.watch(scheduleCoursesProvider).value?[next.title]?.course ?? next.title;
+  final minutes = next.from.difference(DateTime.now()).inMinutes;
+  return [l10n.glanceInMinutes(minutes), name, if (next.location.isNotEmpty) next.location]
+      .join(' · ');
+}
+
+/// 「25 分钟后 · 图书馆研讨室 A302」，已经开始的写「进行中」。
+String? reservationsGlance(WidgetRef ref, L10n l10n) {
+  if (reservationsLevel(ref) != TileLevel.urgent) return null;
+  final (first, _) = upcomingReservations(ref.watch(myReservationsProvider).requireValue).first;
+  final minutes = first.date.add(first.from).difference(DateTime.now()).inMinutes;
+  final when = minutes > 0 ? l10n.glanceInMinutes(minutes) : l10n.glanceOngoing;
+  return '$when · ${clockText(first.from)} ${first.roomName}';
+}
+
+String? balanceGlance(WidgetRef ref, L10n l10n) {
+  if (balanceLevel(ref) != TileLevel.urgent) return null;
+  return l10n.glanceBalance(yuanSign(ref.watch(cardAccountProvider).requireValue.balance));
+}
+
+String? powerGlance(WidgetRef ref, L10n l10n) {
+  if (powerLevel(ref) != TileLevel.urgent) return null;
+  final kwh = ref.watch(dormPowerProvider).requireValue.power!.kwh;
+  return l10n.glancePower(NumberFormat('0.#').format(kwh));
 }

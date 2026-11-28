@@ -37,6 +37,7 @@ class TileSpec {
     required this.build,
     required this.open,
     this.level,
+    this.glance,
   });
 
   /// 存进布局里的名字。与 [AppFeature.id] 相同的就是同一个功能。
@@ -56,6 +57,9 @@ class TileSpec {
   /// 这块此刻有多要紧，见 [TileLevel]。没有就一直是平常。数据还没到时也是平常：
   /// 不知道的事不该显得要紧。
   final TileLevel Function(WidgetRef ref)? level;
+
+  /// 页面上没放这块、它又紧急时，「一览」那一行写什么。不紧急返回 null。
+  final String? Function(WidgetRef ref, L10n l10n)? glance;
 
 }
 
@@ -111,6 +115,7 @@ TileSpec _infoTile(
   required (int, int) size,
   required Widget Function(TileExtent) build,
   TileLevel Function(WidgetRef ref)? level,
+  String? Function(WidgetRef ref, L10n l10n)? glance,
 }) {
   final f = _feature(id);
   return TileSpec(
@@ -124,6 +129,7 @@ TileSpec _infoTile(
     build: build,
     open: (context, _) => f.open(context),
     level: level,
+    glance: glance,
   );
 }
 
@@ -140,6 +146,7 @@ final List<TileSpec> tileSpecs = [
     build: (extent) => ScheduleTile(extent: extent),
     open: (_, nav) async => nav.openTimetable(),
     level: scheduleLevel,
+    glance: scheduleGlance,
   ),
   _infoTile(
     'reservations',
@@ -148,6 +155,7 @@ final List<TileSpec> tileSpecs = [
     size: (4, 1),
     build: (extent) => ReservationsTile(extent: extent),
     level: reservationsLevel,
+    glance: reservationsGlance,
   ),
   TileSpec(
     id: 'balance',
@@ -160,6 +168,7 @@ final List<TileSpec> tileSpecs = [
     build: (extent) => BalanceTile(extent: extent),
     open: (_, nav) async => nav.openCard(),
     level: balanceLevel,
+    glance: balanceGlance,
   ),
   _infoTile(
     'power',
@@ -168,6 +177,7 @@ final List<TileSpec> tileSpecs = [
     size: (2, 2),
     build: (extent) => PowerTile(extent: extent),
     level: powerLevel,
+    glance: powerGlance,
   ),
   _infoTile(
     'notices',

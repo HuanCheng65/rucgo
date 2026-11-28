@@ -295,7 +295,6 @@
   "webDownloading": "Downloading",
 
   "todayDate": "{day}",
-  "todayWeekday": "{day}",
   "tabCard": "Card",
   "cardBalance": "Campus card",
   "cardElectricity": "Dorm power",
@@ -574,5 +573,16 @@
   "tileExamsCount": "{count} this term",
   "@tileExamsCount": {"placeholders": {"count": {"type": "int"}}},
   "tileNoticesUnread": "{count} unread",
-  "@tileNoticesUnread": {"placeholders": {"count": {"type": "int"}}}
+  "@tileNoticesUnread": {"placeholders": {"count": {"type": "int"}}},
+  "glanceWeek": "{weekday} · Week {week}",
+  "@glanceWeek": {"placeholders": {"weekday": {"type": "String"}, "week": {"type": "int"}}},
+  "glanceDuring": "{weekday} · {name}",
+  "@glanceDuring": {"placeholders": {"weekday": {"type": "String"}, "name": {"type": "String"}}},
+  "glanceInMinutes": "In {minutes} min",
+  "@glanceInMinutes": {"placeholders": {"minutes": {"type": "int"}}},
+  "glanceOngoing": "Now",
+  "glanceBalance": "Low balance · {amount}",
+  "@glanceBalance": {"placeholders": {"amount": {"type": "String"}}},
+  "glancePower": "Low power · {kwh} kWh",
+  "@glancePower": {"placeholders": {"kwh": {"type": "String"}}}
 }

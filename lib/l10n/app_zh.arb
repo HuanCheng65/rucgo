@@ -502,13 +502,6 @@
       "day": { "type": "DateTime", "format": "MMMd" }
     }
   },
-  "todayWeekday": "{day}",
-  "@todayWeekday": {
-    "description": "标题右侧的星期，如「星期一」",
-    "placeholders": {
-      "day": { "type": "DateTime", "format": "EEEE" }
-    }
-  },
 
   "tabCard": "校园卡",
   "@tabCard": {
@@ -838,5 +831,16 @@
   "tileExamsCount": "本学期 {count} 场",
   "@tileExamsCount": {"placeholders": {"count": {"type": "int"}}},
   "tileNoticesUnread": "{count} 条未读",
-  "@tileNoticesUnread": {"placeholders": {"count": {"type": "int"}}}
+  "@tileNoticesUnread": {"placeholders": {"count": {"type": "int"}}},
+  "glanceWeek": "{weekday} · 第 {week} 周",
+  "@glanceWeek": {"placeholders": {"weekday": {"type": "String"}, "week": {"type": "int"}}},
+  "glanceDuring": "{weekday} · {name}",
+  "@glanceDuring": {"placeholders": {"weekday": {"type": "String"}, "name": {"type": "String"}}},
+  "glanceInMinutes": "{minutes} 分钟后",
+  "@glanceInMinutes": {"placeholders": {"minutes": {"type": "int"}}},
+  "glanceOngoing": "进行中",
+  "glanceBalance": "余额不足 · {amount}",
+  "@glanceBalance": {"placeholders": {"amount": {"type": "String"}}},
+  "glancePower": "电量不足 · {kwh} 度",
+  "@glancePower": {"placeholders": {"kwh": {"type": "String"}}}
 }

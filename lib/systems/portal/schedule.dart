@@ -132,7 +132,7 @@ class CalendarNotes {
   const CalendarNotes.empty() : _byDay = const {};
 
   /// 分类 -5 就是校历，见 [ScheduleEvent.categoryId]。
-  static const _category = -5;
+  static const category = -5;
 
   final Map<DateTime, List<String>> _byDay;
 
@@ -140,7 +140,7 @@ class CalendarNotes {
     final byDay = <DateTime, List<String>>{};
     for (final day in days) {
       for (final event in day.events) {
-        if (event.categoryId != _category) continue;
+        if (event.categoryId != category) continue;
         if (event.title.isEmpty) {
           // 没有标题的校历条目标不出任何东西。真出现说明这一类的形状变了，要看见。
           throw FormatException('${day.day} 有一条没有标题的校历');
