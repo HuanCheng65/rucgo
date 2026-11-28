@@ -1,34 +1,121 @@
-/// 正在填的表：每张表的值、规则算出来的显示与必填、提交前的检查、提交数据。
+/// 正在填的表：值、显示与必填、提交前的检查、提交数据，全由规则引擎持有并计算
+/// （见 engine.dart）；这里把引擎的结果整理成界面要的样子，再补上网页控件挂载时
+/// 对值做的规整。
 ///
-/// 与界面无关，界面只管把它画出来、把改动交给 [HallDraft.set]。
+/// 与界面无关，界面只管把它画出来、把改动交给 [HallDraft.set]、替它去取数据源。
 library;
 
+import 'engine.dart';
 import 'form.dart';
-
-import 'rule.dart';
 
 /// 一处要用户改的地方。[key] 为 null 时是整张表的问题（验证规则的提示）。
 class DraftProblem {
-  const DraftProblem({required this.formId, required this.key, required this.message});
+  const DraftProblem({required this.formId, required this.key, required this.message, this.blocking = true});
 
   final int formId;
   final String? key;
   final String message;
+
+  /// 拦不拦提交。只提醒的（验证规则 `errorlevel` 为 1）为假。
+  final bool blocking;
 }
 
 class HallDraft {
-  HallDraft(this.forms, Map<int, Map<String, dynamic>> prefill)
-      : _values = {
-          for (final form in forms)
-            form.id: {
-              for (final MapEntry(:key, :value) in form.initial.entries) key: _copy(value),
-              for (final MapEntry(:key, :value) in (prefill[form.id] ?? const {}).entries)
-                if (form.initial.containsKey(key)) key: _copy(value),
-            },
-        } {
-    for (final form in forms) {
-      _reapply(form);
-    }
+  HallDraft._(this.forms, this._engine);
+
+  /// 把事项 [appId] 的各张表交给引擎，算到稳定，并做挂载时的规整。[env] 是
+  /// 数据源要的 `$EVN.url_*`（预约号等）。
+  factory HallDraft.start(
+    HallEngine engine,
+    List<HallForm> forms,
+    Map<int, Map<String, dynamic>> prefill, {
+    required int appId,
+    Map<String, Object?> env = const {},
+  }) {
+    final draft = HallDraft._(forms, engine);
+    draft._take(engine.load([for (final f in forms) f.engineSpec(appId, prefill[f.id] ?? const {})], env: env));
+    draft._mount();
+    return draft;
+  }
+
+  final List<HallForm> forms;
+  final HallEngine _engine;
+  late HallEngineState _state;
+
+  /// 规则碰到过的替身之外的东西，累积。有就不能原生办。
+  final violations = <String>{};
+
+  /// 规则弹出、还没给用户看的提示。界面取走后清空。
+  final _messages = <String>[];
+
+  /// 要去取的数据源。界面取走后清空。
+  final _pending = <DataSourceRequest>[];
+
+  /// 取当前时刻，测试里换掉。
+  static DateTime Function() now = DateTime.now;
+
+  void _take(HallEngineState state) {
+    _state = state;
+    violations.addAll(state.violations);
+    _messages.addAll([for (final m in state.messages) m.text]);
+    _pending.addAll(state.dataSources);
+  }
+
+  EnginePlugin? _plugin(HallForm form, String key) => _state.forms[form.id]?[key];
+
+  Object? valueOf(HallForm form, String key) => _plugin(form, key)?.data;
+
+  /// 这一栏（或说明）现在显不显示。
+  bool visible(HallForm form, String key) => _plugin(form, key)?.visible ?? false;
+
+  bool required(HallForm form, String key) => _plugin(form, key)?.required ?? false;
+
+  /// 只读：权限给的，或手写函数改的（如「涉及」一类自动选中后锁住）。
+  bool readonly(HallForm form, String key) => _plugin(form, key)?.readonly ?? true;
+
+  /// 规则或数据源改过的选项；没改过为 null，用定义里的。
+  List<FieldOption>? optionsOf(HallForm form, String key) => _plugin(form, key)?.options
+      ?.map((o) => FieldOption('${o['name'] ?? ''}'.trim(), '${o['value'] ?? ''}'.trim()))
+      .toList();
+
+  /// 手写函数改过的输入框提示。
+  String? placeholderOf(HallForm form, String key) => _state.placeholders[form.id]?[key];
+
+  /// 重复表第 [row] 行 [column] 列被规则改过的状态（显示、必填），没改过为 null。
+  ({bool? visible, bool? required})? rowStatus(HallForm form, String table, int row, String column) {
+    final rows = _plugin(form, table)?.rows;
+    if (rows == null || row >= rows.length) return null;
+    final cell = rows[row]?[column];
+    if (cell is! Map) return null;
+    final status = cell['status'];
+    if (status is! Map) return null;
+    return (visible: status['isshow'] as bool?, required: status['required'] as bool?);
+  }
+
+  /// 取走规则弹出的提示。
+  List<String> takeMessages() {
+    final out = [..._messages];
+    _messages.clear();
+    return out;
+  }
+
+  /// 取走要去取的数据源。
+  List<DataSourceRequest> takeDataSources() {
+    final out = [..._pending];
+    _pending.clear();
+    return out;
+  }
+
+  /// 改一栏的值。
+  void set(HallForm form, String key, Object? value) {
+    _take(_engine.set(form.id, key, value));
+    _mount();
+  }
+
+  /// 把取回来的数据源结果填回去。
+  void applyDataSource(DataSourceRequest request, Map<String, Object?> response) {
+    _take(_engine.dataSource(request.formId, request.key, response));
+    _mount();
   }
 
   /// 网页控件挂载时对自己的值做的规整，只对此刻显示着的栏（被规则藏起来的网页不
@@ -42,123 +129,92 @@ class HallDraft {
   /// 2026-11-28 拿「就业协议用印」「户籍材料扫描件」「户籍材料原件预约」三表与
   /// 网页 `getSaveFormData` 逐项对照：键完全一致，值除当前时刻与没选的单选外完全
   /// 一致。
-  void _mount(HallForm form) {
-    final values = _values[form.id]!;
-    for (final field in form.blocks.whereType<HallFormField>()) {
-      if (!visible(form, field.key)) continue;
-      final value = values[field.key];
-      if (field.kind == FieldKind.date && _isEmpty(value)) {
-        // 显示着的空时间栏网页写成空串，藏着的保持 null。
-        values[field.key] = field.defaultNow ? _momentNow(now()) : '';
-      }
-      if (field.kind == FieldKind.radio && field.access == FieldAccess.required && _isEmpty(value)) {
-        if (field.defaultOption case final FieldOption preset) {
-          values[field.key] = {'name': preset.name, 'value': preset.value};
+  void _mount() {
+    // 每改一处都交给引擎重算，可能又显示出新的栏；有上限，免得两边来回改。
+    for (var round = 0; round < 10; round++) {
+      final change = _nextMountChange();
+      if (change == null) return;
+      _take(_engine.set(change.form.id, change.key, change.value));
+    }
+    throw StateError('挂载规整 10 轮仍未稳定');
+  }
+
+  ({HallForm form, String key, Object? value})? _nextMountChange() {
+    for (final form in forms) {
+      for (final field in form.blocks.whereType<HallFormField>()) {
+        if (!visible(form, field.key)) continue;
+        final value = valueOf(form, field.key);
+        if (field.kind == FieldKind.date && value == null) {
+          return (form: form, key: field.key, value: field.defaultNow ? _momentNow(now()) : '');
+        }
+        if (field.kind == FieldKind.date && field.defaultNow && value == '') {
+          return (form: form, key: field.key, value: _momentNow(now()));
+        }
+        if (field.kind == FieldKind.radio && required(form, field.key) && _isEmpty(value)) {
+          if (field.defaultOption case final FieldOption preset) {
+            return (form: form, key: field.key, value: {'name': preset.name, 'value': preset.value});
+          }
         }
       }
     }
+    return null;
   }
 
-  /// 取当前时刻，测试里换掉。
-  static DateTime Function() now = DateTime.now;
-
-  final List<HallForm> forms;
-  final Map<int, Map<String, Object?>> _values;
-  final _effects = <int, Map<String, FieldEffect>>{};
-
-  Object? valueOf(HallForm form, String key) => _values[form.id]![key];
-
-  /// 这一栏（或说明）现在显不显示：权限允许，且规则没有把它藏起来。
-  bool visible(HallForm form, String key) => _effects[form.id]?[key]?.show ?? true;
-
-  /// 这一栏现在是不是必填：规则改过就以规则为准，否则看权限。
-  bool required(HallForm form, HallFormField field) =>
-      _effects[form.id]?[field.key]?.required ?? field.access == FieldAccess.required;
-
-  /// 改一栏的值，并重算规则。
-  void set(HallForm form, String key, Object? value) {
-    _values[form.id]![key] = value;
-    _reapply(form);
-  }
-
-  /// 规则隐藏并要求清空的栏回到初始值，与网页 `setPluginInfo` 的 `isEmpty` 一致。
-  void _reapply(HallForm form) {
-    final values = _values[form.id]!;
-    final effects = evaluateRules(form, values);
-    _effects[form.id] = effects;
-    for (final MapEntry(:key, value: effect) in effects.entries) {
-      if (effect.clear && effect.show == false && form.initial.containsKey(key)) {
-        values[key] = _copy(form.initial[key]);
-      }
-    }
-    _mount(form);
-  }
-
-  /// 提交前要改的地方：显示着又必填却没填的栏，以及成立的验证规则。
-  ///
-  /// 重复表逐行检查必填的列，问题记在重复表上，说明是第几行的哪一栏。
+  /// 提交前要改的地方，照网页的检查（必填、验证规则、字数）。规则在检查时弹出
+  /// 的提示（手写验证函数用 `$message.error` 说原因）也算整张表的问题。
   List<DraftProblem> problems({
     required String Function(String label) missing,
     required String Function(int row, String label) missingInRow,
     required String Function(String label, int count) tooShort,
     required String Function(String label, int count) tooLong,
   }) {
-    final out = <DraftProblem>[];
-    for (final form in forms) {
-      for (final block in form.blocks) {
-        if (!visible(form, switch (block) { HallFormField(:final key) || FormRepeat(:final key) => key, FormNote() => '' })) {
-          continue;
-        }
-        switch (block) {
-          case HallFormField():
-            if (block.access == FieldAccess.readonly) continue;
-            final value = valueOf(form, block.key);
-            final label = block.label ?? block.key;
-            if (_isEmpty(value)) {
-              if (required(form, block)) out.add(DraftProblem(formId: form.id, key: block.key, message: missing(label)));
-              continue;
-            }
-            // 字数只在填了的时候查：没填归必填管。
-            if (value is String) {
-              final length = value.trim().runes.length;
-              if (block.minWords case final int min when length < min) {
-                out.add(DraftProblem(formId: form.id, key: block.key, message: tooShort(label, min)));
-              } else if (block.maxWords case final int max when length > max) {
-                out.add(DraftProblem(formId: form.id, key: block.key, message: tooLong(label, max)));
-              }
-            }
-          case FormRepeat(:final columns, :final access) when access != FieldAccess.readonly:
-            final rows = valueOf(form, block.key);
-            for (final (i, row) in (rows is List ? rows : const []).indexed) {
-              for (final column in columns) {
-                if (column.access != FieldAccess.required) continue;
-                if (_isEmpty((row as Map)[column.key])) {
-                  out.add(DraftProblem(
-                    formId: form.id,
-                    key: block.key,
-                    message: missingInRow(i + 1, column.label ?? column.key),
-                  ));
-                }
-              }
-            }
-          case FormRepeat() || FormNote():
-            continue;
+    final state = _engine.check();
+    _take(state);
+    String labelOf(int formId, String key) {
+      final form = forms.firstWhere((f) => f.id == formId);
+      for (final b in form.blocks) {
+        if (b is HallFormField && b.key == key) return b.label ?? key;
+        if (b is FormRepeat) {
+          if (b.key == key) return b.label ?? key;
+          for (final c in b.columns) {
+            if (c.key == key) return c.label ?? key;
+          }
         }
       }
-      final values = _values[form.id]!;
-      for (final check in form.checks) {
-        if (ruleHolds(check.when, (key) => ruleValueOf(key, values[key]))) {
-          out.add(DraftProblem(formId: form.id, key: null, message: check.message));
-        }
-      }
+      return key;
     }
-    return out;
+
+    final out = <DraftProblem>[
+      for (final p in state.problems)
+        DraftProblem(
+          formId: p.formId,
+          key: p.key,
+          blocking: p.blocking,
+          message: switch (p.kind) {
+            'required' when p.row != null => missingInRow(p.row! + 1, labelOf(p.formId, p.column!)),
+            'required' => missing(labelOf(p.formId, p.key)),
+            'words' when p.minWords != null => tooShort(labelOf(p.formId, p.key), p.minWords!),
+            'words' => tooLong(labelOf(p.formId, p.key), p.maxWords!),
+            _ => p.message ?? '',
+          },
+        ),
+    ];
+    for (final text in takeMessages()) {
+      out.add(DraftProblem(formId: forms.first.id, key: null, message: text));
+    }
+    return [for (final p in out) if (p.message.isNotEmpty || p.key != null) p];
   }
 
-  /// 提交数据：表单号 → 控件键 → 值，键集合是 [HallForm.saved]。
+  /// 提交数据：表单号 → 控件键 → 值，照网页 `getFormData`，只带 `issave` 的。
   Map<int, Map<String, Object?>> payload() => {
-        for (final form in forms) form.id: {for (final key in form.saved) key: _values[form.id]![key]},
+        for (final form in forms)
+          form.id: {
+            for (final MapEntry(:key, :value) in _state.forms[form.id]!.entries)
+              if (value.saves) key: value.data,
+          },
       };
+
+  void dispose() => _engine.dispose();
 }
 
 /// `moment().format()` 的写法：本地时间带时区偏移，到秒。
@@ -175,18 +231,7 @@ bool _isEmpty(Object? v) => switch (v) {
       null => true,
       final String s => s.trim().isEmpty,
       final List l => l.isEmpty,
-      // 单选没选是空对象；人员没选是 uid 为空。
-      final Map m => m.isEmpty ||
-          (m.containsKey('uid') && '${m['uid']}'.isEmpty) ||
-          (m.containsKey('value') && '${m['value']}'.isEmpty) ||
-          // 没选的单选：只有一个空的 name。
-          (!m.containsKey('value') && !m.containsKey('uid') && '${m['name'] ?? ''}'.isEmpty),
+      final Map m => m.isEmpty || (m.containsKey('value') && '${m['value']}'.isEmpty) ||
+          (!m.containsKey('value') && '${m['name'] ?? ''}'.isEmpty),
       _ => false,
-    };
-
-/// 值是 JSON 形状的，深拷贝一份，免得几处共用同一个可变对象。
-Object? _copy(Object? v) => switch (v) {
-      final Map m => {for (final MapEntry(:key, :value) in m.entries) '$key': _copy(value)},
-      final List l => [for (final e in l) _copy(e)],
-      _ => v,
     };

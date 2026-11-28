@@ -1,0 +1,187 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/systems/hall/form.dart';
+import 'package:rucgo/systems/hall/form_draft.dart';
+import 'package:rucgo/systems/json.dart';
+import 'package:rucgo/systems/reserve/reserve.dart';
+
+import 'support/hall_engine.dart';
+
+Map<String, dynamic> _d(String name) =>
+    reserveObject(asJsonObject(File('test/fixtures/$name.json').readAsStringSync()));
+
+String _missing(String label) => '请填写$label';
+String _missingInRow(int row, String label) => '请填写第 $row 行的$label';
+String _short(String label, int n) => '$label至少 $n 字';
+String _long(String label, int n) => '$label最多 $n 字';
+
+List<String> _problems(HallDraft d) =>
+    [for (final p in d.problems(missing: _missing, missingInRow: _missingInRow, tooShort: _short, tooLong: _long)) p.message];
+
+void main() {
+  mountTests();
+
+  test('引擎能跑：moment、拼音（带网页的首字母大写）', () {
+    final engine = startTestEngine();
+    addTearDown(engine.dispose);
+    // 借一张表起引擎，再直接问工具函数。
+    final form = parseHallForm(_d('hall_form_1589'), const {}) as HallForm;
+    final draft = HallDraft.start(engine, [form], const {}, appId: 1);
+    expect(draft.violations, isEmpty);
+  });
+
+  group('调宿申请（1589）：显隐规则交给引擎执行', () {
+    late HallDraft draft;
+    late HallForm form;
+    setUp(() {
+      form = parseHallForm(_d('hall_form_1589'), const {}) as HallForm;
+      draft = HallDraft.start(startTestEngine(), [form], const {}, appId: 1);
+    });
+    tearDown(() => draft.dispose());
+
+    test('选了互调才显示互调人；改成调宿至空床位，互调人藏起并清空', () {
+      expect(draft.visible(form, 'UserSearch_146'), isFalse);
+      draft.set(form, 'Radio_135', {'name': '互调', 'value': '1'});
+      expect(draft.visible(form, 'UserSearch_146'), isTrue);
+      expect(draft.visible(form, 'Radio_153'), isFalse);
+      draft.set(form, 'UserSearch_146', {'uid': '9', 'name': '某同学', 'read_show_name': ''});
+
+      draft.set(form, 'Radio_135', {'name': '调宿至空床位', 'value': '2'});
+      expect(draft.visible(form, 'UserSearch_146'), isFalse);
+      expect(draft.visible(form, 'Radio_153'), isTrue);
+      expect((draft.valueOf(form, 'UserSearch_146') as Map)['uid'], '');
+      expect(draft.violations, isEmpty);
+    });
+
+    test('启动时把要取的数据源算出来（参数取自各栏的值）', () {
+      final requests = draft.takeDataSources();
+      expect(requests.map((r) => r.key), containsAll(['DataSource_176', 'DataSource_177']));
+      final fields = requests.firstWhere((r) => r.key == 'DataSource_177').formFields();
+      expect(fields['id'], '73');
+      expect(fields['component'], 'DataSource_177');
+      expect(fields['params[pluginKey]'], 'DataSource_177');
+      expect(fields.containsKey('params[number]'), isTrue);
+    });
+  });
+
+  group('研讨室预约（1565），发起环节的权限', () {
+    const launch = {
+      'User_30': 'front_readonly', 'User_32': 'front_readonly', 'User_54': 'forbidden', 'User_73': 'front_readonly',
+      'Alert_27': 'writable', 'Input_51': 'require', 'Input_78': 'front_readonly', 'Input_80': 'front_readonly',
+      'Input_82': 'front_readonly', 'Radio_25': 'require', 'Ximage_23': 'writable', 'Calendar_56': 'forbidden',
+      'Validate_84': 'writable', 'DataSource_83': 'writable', 'MultiInput_21': 'require', 'MultiInput_53': 'forbidden',
+      'RepeatTable_65': 'writable', 'Input_69': 'front_readonly', 'Input_70': 'require', 'Input_71': 'require', 'Input_75': 'require',
+    };
+    late HallDraft draft;
+    late HallForm form;
+    setUp(() {
+      form = parseHallForm(_d('hall_form_1565'), launch) as HallForm;
+      draft = HallDraft.start(startTestEngine(), [form], {form.id: {'User_30': '某某', 'User_54': '审批人'}},
+          appId: 1, env: const {'reserve_id': '42'});
+    });
+    tearDown(() => draft.dispose());
+
+    test('数据源按预约号取；取回来的资源名称、地址、时段填进对应各栏', () {
+      final request = draft.takeDataSources().single;
+      expect(request.key, 'DataSource_83');
+      expect(request.formFields()['params[id]'], '42');
+      draft.applyDataSource(request, {
+        'e': 0,
+        'm': '操作成功',
+        'd': {'list': {'name': '团体活动室-某公寓101', 'json_address': '某社区', 'time': '2026-12-01 12:00-13:00'}},
+      });
+      expect(draft.valueOf(form, 'Input_78'), '团体活动室-某公寓101');
+      expect(draft.valueOf(form, 'Input_82'), '2026-12-01 12:00-13:00');
+      // 数据源控件自己的值是整个返回，网页也把它一起提交。
+      expect((draft.payload()[form.id]!['DataSource_83'] as Map)['list'], isNotNull);
+    });
+
+    test('没有预约号：取不成，算违规（这张表要从预约进来）', () {
+      final alone = HallDraft.start(startTestEngine(), [form], const {}, appId: 1);
+      addTearDown(alone.dispose);
+      expect(alone.violations, ['数据源要预约号（须从预约进入）']);
+      expect(alone.takeDataSources(), isEmpty);
+    });
+
+    test('提交的键照 issave：不保存的不带，规则控件带', () {
+      final keys = draft.payload()[form.id]!.keys;
+      expect(keys, containsAll(['Input_51', 'Radio_25', 'Validate_84', 'DataSource_83', 'RepeatTable_65', 'Alert_27']));
+      expect(keys, isNot(contains('User_54')));
+      expect(keys, isNot(contains('Calendar_56')));
+      // 不保存的栏也有值（规则读得到），只是不提交。
+      expect(draft.valueOf(form, 'User_54'), '审批人');
+    });
+
+    test('提交前检查：必填、验证规则、字数，照网页', () {
+      expect(_problems(draft), containsAll(['请填写申请人1手机号', '请填写本人承诺', '资源名称、地址、预约时段不能为空！']));
+      draft
+        ..set(form, 'Input_51', '13800000000')
+        ..set(form, 'Radio_25', {'name': '确认', 'value': '1'})
+        ..set(form, 'MultiInput_21', '社团排练')
+        ..set(form, 'Input_78', '团体活动室')
+        ..set(form, 'Input_80', '某社区')
+        ..set(form, 'Input_82', '2026-12-01 12:00-13:00');
+      // 活动内容至少 10 字（字母按 rulesLength 折算，这里全是汉字）。
+      expect(_problems(draft), ['活动内容（需包括活动主题+主办单位+参与人数）至少 10 字']);
+      draft.set(form, 'MultiInput_21', '某社团 节目排练 共十人参加');
+      expect(_problems(draft), isEmpty);
+
+      draft.set(form, 'RepeatTable_65', [{'Input_69': '', 'Input_70': '同学甲', 'Input_71': '', 'Input_75': '某学院'}]);
+      expect(_problems(draft), ['请填写第 1 行的其他申请人学号']);
+    });
+  });
+}
+
+/// 网页控件挂载时对值的规整，2026-11-28 与网页 getSaveFormData 对照得来。
+void mountTests() {
+  HallForm form(List<Map<String, Object?>> fields) => parseHallForm({
+        'id': 1,
+        'name': '样表',
+        'form_version_id': 1,
+        'table': jsonEncode({'layoutPluginSort': ['Table_1']}),
+        'plugins': jsonEncode({
+          'plugins': {
+            'Table_1': {
+              'key': 'Table_1', 'type': 'dTable', 'mobileshow': true, 'status': {'isshow': true},
+              'attr': {'data': {'tableData': {'trs': [{'tds': [for (final f in fields) {'dataid': f['key']}]}]}}, 'style': {}},
+            },
+            for (final f in fields)
+              f['key']! as String: {
+                'mobileshow': true, 'status': {'isshow': true, 'issave': true, 'required': f['required'] ?? false},
+                'description': f['key'], 'data': f['init'], 'initdata': f['init'], 'lkey': 'Table_1',
+                'attr': {'data': f['data'], 'style': {}},
+                'key': f['key'], 'type': f['type'],
+              },
+          },
+          'rtplugins': [],
+        }),
+      }, const {}) as HallForm;
+
+  test('时间栏：默认当前时间的填上 moment 写法，不带默认的空着写成空串', () {
+    HallDraft.now = () => DateTime(2026, 11, 28, 21, 44, 4);
+    addTearDown(() => HallDraft.now = DateTime.now);
+    final f = form([
+      {'key': 'Calendar_1', 'type': 'dCalendar', 'init': null, 'data': {'datetype': 'date', 'defaulttime': 'thistime'}},
+      {'key': 'Calendar_2', 'type': 'dCalendar', 'init': null, 'data': {'datetype': 'date', 'defaulttime': 'notime'}},
+    ]);
+    final draft = HallDraft.start(startTestEngine(), [f], const {}, appId: 1);
+    addTearDown(draft.dispose);
+    final values = draft.payload()[1]!;
+    expect(values['Calendar_1'], startsWith('2026-11-28T21:44:04+'));
+    expect(values['Calendar_2'], '');
+  });
+
+  test('必填单选有默认项的预先选上；没有默认项的保持原样', () {
+    final f = form([
+      {'key': 'Radio_1', 'type': 'dRadio', 'init': [], 'required': true, 'data': {'options': [{'name': '甲', 'value': '1', 'default': 0}, {'name': '乙', 'value': '2', 'default': 1}]}},
+      {'key': 'Radio_2', 'type': 'dRadio', 'init': [], 'required': true, 'data': {'options': [{'name': '甲', 'value': '1', 'default': 0}]}},
+    ]);
+    final draft = HallDraft.start(startTestEngine(), [f], const {}, appId: 1);
+    addTearDown(draft.dispose);
+    final values = draft.payload()[1]!;
+    expect(values['Radio_1'], {'name': '乙', 'value': '2'});
+    expect(values['Radio_2'], <Object?>[]);
+  });
+}

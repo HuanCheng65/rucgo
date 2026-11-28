@@ -15,7 +15,6 @@ library;
 import 'dart:convert';
 
 import 'guide.dart';
-import 'rule.dart';
 
 /// 一栏在当前环节里怎么对待。来自服务端的权限值，含义抄自网页的
 /// `getStatusByType`：
@@ -88,6 +87,28 @@ class HallFormField extends FormBlock {
 
   /// 用户信息栏取的是哪一项，如 `mobile`、`email`（`userType`）。
   final String? userType;
+
+  /// 换掉引擎在填写时改过的几样：只读（手写函数会把某栏锁住）、选项（数据源、
+  /// 拼音会换选项）、提示文字（手写函数会改）。
+  HallFormField copyWith({FieldAccess? access, List<FieldOption>? options, String? placeholder}) => HallFormField(
+        key: key,
+        kind: kind,
+        label: label,
+        access: access ?? this.access,
+        options: options ?? this.options,
+        dateOnly: dateOnly,
+        multiple: multiple,
+        initial: initial,
+        placeholder: placeholder ?? this.placeholder,
+        listValued: listValued,
+        minWords: minWords,
+        maxWords: maxWords,
+        maxPicks: maxPicks,
+        files: files,
+        defaultNow: defaultNow,
+        defaultOption: defaultOption,
+        userType: userType,
+      );
 
   /// 时间栏默认填当前时间（`defaulttime` 为 `thistime`）。
   final bool defaultNow;
@@ -204,10 +225,10 @@ const _kinds = {
   'dFile': FieldKind.files,
 };
 
-/// 不画在表单上的控件：规则（数据源、转化、验证、运算）、变量、弹窗提示、打印
-/// 分页。它们改变别的栏，自己不占一栏。显隐规则另外处理，见 [ShowHideRule]。
+/// 不画在表单上的控件：规则（显隐、数据源、转化、验证、运算）、变量、弹窗提示、
+/// 打印分页。它们改变别的栏，自己不占一栏；规则由引擎执行，见 hall_engine.dart。
 const _invisible = {
-  'dDataSource', 'dConversion', 'dValidate', 'dCount', 'dVariate', 'dAlert', 'dPageSplit',
+  'dShowHide', 'dDataSource', 'dConversion', 'dValidate', 'dCount', 'dVariate', 'dAlert', 'dPageSplit',
 };
 
 /// 排版用的容器：普通表格，以及「一行一列」。
@@ -229,14 +250,6 @@ class FileLimits {
   final List<String> extensions;
 }
 
-/// 一条提交前的验证。
-class FormCheck {
-  const FormCheck({required this.when, required this.message});
-
-  final RuleExpr when;
-  final String message;
-}
-
 /// 打开表单时弹出的须知。
 class FormNotice {
   const FormNotice({required this.title, required this.content, required this.confirm, required this.countdown});
@@ -250,9 +263,6 @@ class FormNotice {
   /// 要读满几秒才能确认；0 为不限。
   final int countdown;
 }
-
-/// 填写时会改写别的栏的规则控件。
-const _rewriting = {'dDataSource': '数据源', 'dConversion': '动态转化', 'dCount': '运算', 'dVariate': '变量'};
 
 /// 一栏能不能在应用内填。
 List<String> _fieldBlockers(HallFormField field, Map<String, dynamic> p) {
@@ -283,13 +293,15 @@ String? _dateBlocker(Map data) {
   return null;
 }
 
-/// 只给人看、不存值的控件。
-const _display = {'dOneInput', 'dTable', 'dOneColumn', 'dmultiText', 'dImage', 'dLink', 'dPageSplit'};
-
-/// 权限值是否保存，抄自网页 `getStatusByType` 的 `issave`。
-bool _savesUnder(String auth) => switch (auth) {
-      'forbidden' || 'readable' => false,
-      _ => true,
+/// 权限值对应的状态，抄自网页 `getStatusByType`。
+Map<String, Object> _statusUnder(String auth) => switch (auth) {
+      'forbidden' => {'isshow': false, 'readonly': false, 'required': false, 'disappear': false, 'issave': false},
+      'hidden' => {'isshow': false, 'readonly': false, 'required': false, 'disappear': true, 'issave': true},
+      'front_readonly' => {'isshow': true, 'readonly': true, 'required': false, 'disappear': false, 'issave': true},
+      'readable' => {'isshow': true, 'readonly': true, 'required': false, 'disappear': false, 'issave': false},
+      'writable' => {'isshow': true, 'readonly': false, 'required': false, 'disappear': false, 'issave': true},
+      'require' => {'isshow': true, 'readonly': false, 'required': true, 'disappear': false, 'issave': true},
+      _ => throw ArgumentError.value(auth, 'auth', '没见过的权限值'),
     };
 
 /// 解析的结果。
@@ -302,17 +314,40 @@ class HallForm extends HallFormParse {
     required this.id,
     required this.name,
     required this.blocks,
-    this.rules = const [],
-    this.checks = const [],
-    this.saved = const {},
-    this.initial = const {},
+    required this.formVersionId,
+    required this.plugins,
+    required this.repeated,
     this.fillBlockers = const [],
     this.notices = const [],
   });
 
-  /// 每个存值控件的初始值（`initdata`），不论保存与否：规则读得到只读栏的值，
-  /// 规则清空时也回到它。
-  final Map<String, Object?> initial;
+  /// 表单版本，数据源请求要带。
+  final int formVersionId;
+
+  /// 全部控件的定义，状态已按权限套好（网页 `setPluginAuth` 的结果）；[repeated]
+  /// 是重复表里的列。交给引擎用，见 [engineSpec]。
+  final Map<String, dynamic> plugins;
+  final Map<String, dynamic> repeated;
+
+  /// 交给引擎的这张表：控件定义加上初始值。初始值是定义里的 `data`，服务端预填了
+  /// 的换成预填值——与网页 `setPluginAuth` 一样，预填值为假（空串、null）而又
+  /// 不是 0 的不替换。[appId] 是事项号：表单定义里没有，数据源请求要带。
+  Map<String, Object?> engineSpec(int appId, Map<String, dynamic> prefill) {
+    final copy = jsonDecode(jsonEncode(plugins)) as Map<String, dynamic>;
+    for (final MapEntry(:key, :value) in prefill.entries) {
+      final p = copy[key];
+      if (p is! Map || p['pkey'] != null && '${p['pkey']}'.isNotEmpty) continue;
+      if (value == null || value == '' || value == false) continue;
+      p['data'] = value;
+    }
+    return {
+      'id': id,
+      'appId': appId,
+      'formVersionId': formVersionId,
+      'plugins': copy,
+      'rtplugins': jsonDecode(jsonEncode(repeated)),
+    };
+  }
 
   /// 能显示、但还不能在应用内填写提交的原因。空表示能填。
   final List<String> fillBlockers;
@@ -323,20 +358,6 @@ class HallForm extends HallFormParse {
   final int id;
   final String name;
   final List<FormBlock> blocks;
-
-  /// 提交前的验证（`dValidate`）：表达式成立即拦下，提示 [FormCheck.message]。
-  final List<FormCheck> checks;
-
-  /// 提交时要带上的控件。
-  ///
-  /// 照网页 `getSaveFormData` 的结果：顶层控件（重复表里的列不算，它们在重复表
-  /// 的值里），去掉纯展示的（文字、表格、富文本、图片、链接），再去掉权限不保存的
-  /// （`forbidden`、`readable`）。规则控件也在内，值是它们的初始值。
-  final Set<String> saved;
-
-  /// 这一环节要执行的显隐规则，按定义里的顺序。查看已提交的表单时为空：网页在
-  /// 规则控件只读时不执行规则（`countResult` 开头的判断）。
-  final List<ShowHideRule> rules;
 }
 
 class HallFormUnsupported extends HallFormParse {
@@ -456,6 +477,21 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
     );
   }
 
+  /// 一个控件在这一环节的状态：有权限就照 `getStatusByType` 盖在定义自带的状态
+  /// 上，没有就用定义自带的。
+  Map<String, dynamic> statusOf(Map<String, dynamic> p) {
+    final base = Map<String, dynamic>.of((p['status'] as Map?)?.cast<String, dynamic>() ?? const {});
+    final given = auth[p['key']] ?? auth['defaultAuth'];
+    if (given is String) {
+      if (_accessOf(given) == null) {
+        reasons.add('权限值 $given');
+        return base;
+      }
+      base.addAll(_statusUnder(given));
+    }
+    return base;
+  }
+
   /// 按单元格的先后取出一张表里的控件键。合并掉的单元格没有 `dataid`。
   ///
   /// 「一行一列」不是表格，没有 `tableData`：里面的控件以 `lkey` 指向它，按
@@ -475,19 +511,6 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
         for (final td in (tr as Map)['tds'] as List)
           if ('${(td as Map)['dataid'] ?? ''}' case final String key when key.isNotEmpty) key,
     ];
-  }
-
-  final rules = <ShowHideRule>[];
-
-  /// 显隐规则。规则控件只读或不显示时网页不执行它，这里也不收。
-  void rule(Map<String, dynamic> p) {
-    final a = access(p);
-    if (a == FieldAccess.hidden || a == FieldAccess.readonly) return;
-    try {
-      rules.add(ShowHideRule.parse(p['key'] as String, (p['attr'] as Map<String, dynamic>)['data'] as Map<String, dynamic>));
-    } on RuleUnsupported catch (error) {
-      reasons.add('显隐规则：${error.reason}');
-    }
   }
 
   void place(String key) {
@@ -559,8 +582,6 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
       if (href.isEmpty || href.startsWith('?')) return;
       final text = label(p) ?? '${p['data'] ?? ''}'.trim();
       blocks.add(FormNote([GuideParagraph([GuideRun(text, link: _site.resolve(href))])], key: key));
-    } else if (type == 'dShowHide') {
-      rule(p);
     } else if (!_invisible.contains(type)) {
       if (!shown) return;
       final f = field(p);
@@ -575,58 +596,43 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
   for (final MapEntry(:key, value: p) in all.entries) {
     if (placed.contains(key)) continue;
     final type = p['type'] as String;
-    if (type == 'dShowHide') {
-      rule(p);
-    } else if (!_invisible.contains(type) && type != 'dOneInput') {
+    if (!_invisible.contains(type) && type != 'dOneInput') {
       reasons.add('不在布局里的控件 $type');
     }
   }
 
-  final saved = <String>{};
-  final initial = <String, Object?>{};
-  final checks = <FormCheck>[];
   final notices = <FormNotice>[];
   final blockers = <String>{};
   for (final MapEntry(:key, value: p) in (plugins['plugins'] as Map<String, dynamic>).entries) {
     final type = (p as Map)['type'] as String;
-    if (_display.contains(type)) continue;
-    initial[key] = p['initdata'];
-    final given = auth[key] ?? auth['defaultAuth'];
-    // 填写时会改写别的栏的规则：没有求值器，填出来的值与网页不同。规则控件只读或
-    // 不显示时网页不执行它，不拦。
-    if (_rewriting.containsKey(type) && (given is! String || given == 'writable' || given == 'require')) {
-      blockers.add(_rewriting[type]!);
-    }
+    // 流水号由服务端在提交前发，运算控件的写法还没核对。
     if (type == 'dSerial') blockers.add('流水号');
-    if (given is String && !_savesUnder(given)) continue;
-    saved.add(key);
-    if (type == 'dAlert') {
-      final data = (p['attr'] as Map)['data'] as Map;
-      final a = given is String ? _accessOf(given) : null;
-      if (a == FieldAccess.hidden) continue;
-      // 只认最常见的一种：打开即弹、没有触发条件、内容写死在表单里。
-      if ('${data['type']}' != '1' || '${data['condition'] ?? ''}'.trim().isNotEmpty || '${data['defaultOrApi']}' != '2') {
-        reasons.add('提示弹窗的其他用法');
-        continue;
-      }
-      notices.add(FormNotice(
-        title: '${data['alertTitle'] ?? ''}'.trim(),
-        content: '${data['alertContent'] ?? ''}'.trim(),
-        confirm: '${data['affirmContent'] ?? ''}'.trim(),
-        countdown: jsNumber(data['countDown']).isNaN ? 0 : jsNumber(data['countDown']).toInt(),
-      ));
+    if (type == 'dCount') blockers.add('运算');
+    if (type != 'dAlert') continue;
+    final given = auth[key] ?? auth['defaultAuth'];
+    if (given is String && _accessOf(given) == FieldAccess.hidden) continue;
+    final data = (p['attr'] as Map)['data'] as Map;
+    // 只认最常见的一种：打开即弹、没有触发条件、内容写死在表单里。
+    if ('${data['type']}' != '1' || '${data['condition'] ?? ''}'.trim().isNotEmpty || '${data['defaultOrApi']}' != '2') {
+      reasons.add('提示弹窗的其他用法');
+      continue;
     }
-    if (type == 'dValidate') {
-      final data = (p['attr'] as Map)['data'] as Map;
-      final rule = '${data['rule'] ?? ''}'.trim();
-      if (rule.isEmpty) continue;
-      try {
-        checks.add(FormCheck(when: parseRule(rule), message: '${data['alert'] ?? ''}'.trim()));
-      } on RuleUnsupported catch (error) {
-        reasons.add('验证规则：${error.reason}');
-      }
-    }
+    notices.add(FormNotice(
+      title: '${data['alertTitle'] ?? ''}'.trim(),
+      content: '${data['alertContent'] ?? ''}'.trim(),
+      confirm: '${data['affirmContent'] ?? ''}'.trim(),
+      countdown: int.tryParse('${data['countDown'] ?? 0}') ?? 0,
+    ));
   }
+
+  // 交给引擎的定义：每个控件都套好这一环节的状态。
+  Map<String, dynamic> withStatus(Map<String, dynamic> source) => {
+        for (final MapEntry(:key, value: p) in source.entries)
+          key: {...(p as Map<String, dynamic>), 'status': statusOf(p)},
+      };
+  final enginePlugins = withStatus((plugins['plugins'] as Map<String, dynamic>));
+  final engineRepeated = withStatus(repeated);
+
   if (reasons.isNotEmpty) return HallFormUnsupported(id: id, name: name, reasons: reasons.toList());
 
   for (final block in blocks) {
@@ -648,23 +654,12 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
     id: id,
     name: name,
     blocks: blocks,
-    rules: rules,
-    checks: checks,
-    saved: saved,
-    initial: initial,
+    formVersionId: definition['form_version_id'] as int,
+    plugins: enginePlugins,
+    repeated: engineRepeated,
     fillBlockers: blockers.toList(),
     notices: notices,
   );
-}
-
-/// 在当前填写值下，规则对各栏的作用。没被规则提到的栏不在结果里。
-Map<String, FieldEffect> evaluateRules(HallForm form, Map<String, Object?> values) {
-  final effects = <String, FieldEffect>{};
-  Object? scope(String key) => ruleValueOf(key, values[key]);
-  for (final rule in form.rules) {
-    rule.apply(scope, effects);
-  }
-  return effects;
 }
 
 /// 一栏填写值写成给人看的文字；没填为 null。

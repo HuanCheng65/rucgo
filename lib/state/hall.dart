@@ -2,8 +2,10 @@
 /// 状态的变化（「看过的」游标，见 [WatchedSource]）。
 library;
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../systems/hall/engine.dart';
 import '../systems/hall/form.dart';
 import '../systems/hall/hall.dart';
 import '../systems/hall/hall_repository.dart';
@@ -58,6 +60,16 @@ final hallLaunchProvider = FutureProvider.autoDispose.family<HallLaunch, HallFor
   (ref, matter) => _repo(ref).launch(matter),
   name: 'hallLaunch',
 );
+
+/// 规则引擎要加载的脚本，从资源包读一次就留着。
+final hallEngineSourcesProvider = FutureProvider<HallEngineSources>((ref) async {
+  final bundle = rootBundle;
+  return HallEngineSources(
+    moment: await bundle.loadString('assets/hall/moment.min.js'),
+    pinyin: await bundle.loadString('assets/hall/pinyin-pro.js'),
+    engine: await bundle.loadString('assets/hall/form_engine.js'),
+  );
+}, name: 'hallEngineSources');
 
 /// 通知消息，一次一页，往下翻再取。
 class HallMessages extends AsyncNotifier<HallMessagePage> {

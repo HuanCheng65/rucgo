@@ -6,6 +6,7 @@ import '../../auth/session_manager.dart';
 import '../../auth/topology.dart';
 import '../json.dart';
 import '../reserve/reserve.dart';
+import 'engine.dart';
 import 'form.dart';
 import 'hall.dart';
 
@@ -176,7 +177,7 @@ class HallRepository {
   ///
   /// 与网页 `postFormFirstData` 同样的请求：表单编码，`data` 是 JSON 串
   /// `{app_id, node_id, form_data, starter_depart_id}`，发起时 `node_id` 为 0。
-  /// [formData] 是表单号 → 控件键 → 值，键集合见 [HallForm.saved]。
+  /// [formData] 是表单号 → 控件键 → 值，键集合见 [HallDraft.payload]。
   ///
   /// 服务端按栏拒绝（e=10049）时抛 [HallFieldErrors]；别的拒绝抛 ReserveRejected，
   /// 话原样示人。
@@ -197,6 +198,22 @@ class HallRepository {
       throw HallFieldErrors(body['d'], '${body['m'] ?? ''}'.trim());
     }
     parseReserveEnvelope(body);
+  }
+
+  /// 取一个数据源（`/site/data-source/detail`），返回接口的整个返回体 `{e, m, d}`
+  /// ——`e` 为 -1（没有数据）、-2（提示）也是正常结果，由规则引擎照网页处理。
+  ///
+  /// 请求是引擎算好的参数，编成网页那样的嵌套表单字段；另带发起人部门，与网页
+  /// `$appFetch` 合进去的一样。
+  Future<Map<String, Object?>> dataSource(DataSourceRequest request, HallLaunch launch) async {
+    final response = await _sessions.postForm(
+      serviceHallSystem,
+      _base.resolve('site/data-source/detail'),
+      {...request.formFields(), 'agent_uid': '', 'starter_depart_id': '${launch.departId}'},
+    );
+    final body = asJsonObject(response.data);
+    if (body['e'] == null) throw FormatException('数据源返回没有 e：${body.keys}');
+    return body;
   }
 
   /// 上传一个附件，返回附件栏里要存的那一项 `{name, url, id}`。

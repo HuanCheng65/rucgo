@@ -974,5 +974,8 @@
   "hallFileTooLarge": "单个文件不能超过 {mb} MB",
   "@hallFileTooLarge": {"placeholders": {"mb": {"type": "int"}}},
   "hallFileFailed": "上传失败：{reason}",
-  "@hallFileFailed": {"placeholders": {"reason": {"type": "String"}}}
+  "@hallFileFailed": {"placeholders": {"reason": {"type": "String"}}},
+  "hallDataSourceFailed": "有内容未能加载：{reason}",
+  "@hallDataSourceFailed": {"placeholders": {"reason": {"type": "String"}}},
+  "hallDataSourceRetry": "重新加载"
 }

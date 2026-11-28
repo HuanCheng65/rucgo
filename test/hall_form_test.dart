@@ -77,34 +77,14 @@ void main() {
 }
 
 void _rulesTests() {
-  // 调宿申请（1589）：选「互调」才出现「互调人」，选「调宿至空床位」才问「是否有目标床位」。
+  // 调宿申请（1589）：认得全，显隐规则由引擎执行（见 hall_engine_test）。
   final form = parseHallForm(_d('hall_form_1589'), const {}) as HallForm;
 
-  test('调宿申请认得全：显隐规则、下拉、人员搜索', () {
-    expect(form.rules, hasLength(10));
+  test('调宿申请认得全：下拉、人员搜索都认得', () {
     final fields = {for (final f in form.blocks.whereType<HallFormField>()) f.key: f};
     expect(fields['Radio_135']!.options.map((o) => (o.name, o.value)), [('互调', '1'), ('调宿至空床位', '2')]);
     expect(fields['SelectV2_173']!.kind, FieldKind.select);
     expect(fields['UserSearch_146']!.kind, FieldKind.person);
-  });
-
-  test('按所选调宿方式显示对应的栏', () {
-    bool? shown(Map<String, Object?> values, String key) => evaluateRules(form, values)[key]?.show;
-
-    expect(shown({}, 'UserSearch_146'), isFalse);
-    expect(shown({}, 'Radio_153'), isFalse);
-
-    final swap = {'Radio_135': {'name': '互调', 'value': '1'}};
-    expect(shown(swap, 'UserSearch_146'), isTrue);
-    expect(shown(swap, 'Radio_153'), isFalse);
-
-    final empty = {'Radio_135': {'name': '调宿至空床位', 'value': '2'}};
-    expect(shown(empty, 'UserSearch_146'), isFalse);
-    expect(shown(empty, 'Radio_153'), isTrue);
-  });
-
-  test('下拉 V2 空着时与空串宽松相等', () {
-    expect(evaluateRules(form, {'SelectV2_174': <Object?>[]})['Text_163']?.show, isFalse);
   });
 
   test('选择类的填写值写成选项名', () {

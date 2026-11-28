@@ -92,6 +92,11 @@ dependencies:
   # 不同，用社区的标准插件，不自己接。
   file_picker: ^13.4.1
 
+  # 办事大厅表单的规则（显隐、转化、验证，以及表单作者手写的函数）是网页上执行的
+  # JavaScript，原样执行最可靠，见 lib/systems/hall/engine.dart。用它的 QuickJS
+  # 运行时；安卓那一份引擎库随插件打包。
+  flutter_js: ^0.8.7
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -125,6 +130,8 @@ flutter:
   # 的 images/red/cardbg.png 与 images/white-logo.png），原样使用：保安认的就是这张。
   assets:
     - assets/card/
+    # 办事大厅规则引擎：替身脚本与它要的 moment、pinyin-pro，许可证在同目录。
+    - assets/hall/
     # 「关于」页上的应用图标，取自安卓启动图标（mipmap 里的图 Flutter 读不到）。
     - assets/icon/app.png
     # 「开源许可」页要列出 Manrope 的许可证原文。

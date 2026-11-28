@@ -8,6 +8,7 @@ import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/hall.dart';
+import 'package:rucgo/systems/hall/engine.dart';
 import 'package:rucgo/systems/hall/form.dart';
 import 'package:rucgo/systems/hall/hall.dart';
 import 'package:rucgo/systems/hall/hall_repository.dart';
@@ -19,6 +20,8 @@ import 'package:rucgo/ui/hall/hall_matter_page.dart';
 import 'package:rucgo/ui/hall/hall_messages_page.dart';
 import 'package:rucgo/ui/hall/hall_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/hall_engine.dart';
 
 /// 办事大厅几页用脱敏样本走一遍：画得出来、不溢出，看过的游标前移，点消息会
 /// 标已读。
@@ -79,6 +82,11 @@ class _Hall implements HallRepository {
     // 填写流程本身。
     final plugins = jsonDecode(definition['plugins'] as String) as Map<String, dynamic>;
     ((plugins['plugins'] as Map)['Input_51']['attr']['data'] as Map)['value'] = '0';
+    // 数据源按预约号取，要从预约进来；这里改成按申请人一栏的值取，单独发起也能
+    // 测取数据源与回填。
+    ((plugins['plugins'] as Map)['DataSource_83']['attr']['data'] as Map)['conditions'] = [
+      {'key': 'id', 'type': 1, 'value': 'User_30', 'isTrigger': 0},
+    ];
     definition['plugins'] = jsonEncode(plugins);
     const auth = {
       'User_30': 'front_readonly', 'User_32': 'front_readonly', 'User_54': 'forbidden', 'User_73': 'front_readonly',
@@ -102,6 +110,26 @@ class _Hall implements HallRepository {
         ),
       ],
     );
+  }
+
+  /// 研讨室预约表的数据源按预约号取回预约的资源；这里不论参数都给同一条。
+  final dataSourceRequests = <DataSourceRequest>[];
+
+  /// 为真时下一次取数据源失败，模拟网络断开。
+  bool failNextDataSource = false;
+
+  @override
+  Future<Map<String, Object?>> dataSource(DataSourceRequest request, HallLaunch launch) async {
+    dataSourceRequests.add(request);
+    if (failNextDataSource) {
+      failNextDataSource = false;
+      throw const SocketException('网络不通');
+    }
+    return {
+      'e': 0,
+      'm': '操作成功',
+      'd': {'list': {'name': '团体活动室-某公寓101', 'json_address': '某社区', 'time': '2026-12-01 12:00-13:00'}},
+    };
   }
 
   Map<int, Map<String, Object?>>? submitted;
@@ -212,15 +240,19 @@ void main() {
     expect(hallWatchKeys, {'watch.hall.seen', 'watch.hall.notified'});
   });
 
-  testWidgets('原生办理：读须知、必填拦下、填好提交', (tester) async {
-    final hall = _Hall();
+  /// 打开第一个表单事项的原生办理页，读完须知。
+  Future<void> openApply(WidgetTester tester, _Hall hall) async {
     final matter = (await hall.matters()).whereType<HallFormMatter>().first;
     tester.view.physicalSize = const Size(390 * 3, 844 * 3);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(ProviderScope(
       retry: (_, _) => null,
-      overrides: [hallRepositoryProvider.overrideWithValue(hall), preferencesProvider.overrideWithValue(_Prefs())],
+      overrides: [
+        hallRepositoryProvider.overrideWithValue(hall),
+        preferencesProvider.overrideWithValue(_Prefs()),
+        hallEngineSourcesProvider.overrideWith((ref) async => testEngineSources()),
+      ],
       child: MaterialApp(
         localizationsDelegates: L10n.localizationsDelegates,
         supportedLocales: L10n.supportedLocales,
@@ -245,7 +277,13 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('继续填写'));
     await tester.pumpAndSettle();
+  }
 
+  testWidgets('原生办理：读须知、必填拦下、填好提交', (tester) async {
+    final hall = _Hall();
+    await openApply(tester, hall);
+
+    expect(hall.dataSourceRequests.map((r) => r.key), ['DataSource_83']);
     expect(find.text('团体活动室-某公寓101'), findsOneWidget);
     await tester.tap(find.text('正式提交'));
     await tester.pumpAndSettle();
@@ -269,6 +307,22 @@ void main() {
     expect(data['MultiInput_21'], '某社团 节目排练 共十人参加');
     expect(data['Radio_25'], {'name': '确认', 'value': '1'});
     expect(data.containsKey('User_54'), isFalse);
+    // 数据源控件这里是「只读」权限，不保存，所以不提交；它填进的各栏照样提交。
+    expect(data.containsKey('DataSource_83'), isFalse);
+    expect(data['Input_78'], '团体活动室-某公寓101');
     expect(find.text('发起成功'), findsOneWidget);
+  });
+
+  testWidgets('数据源没取成：说明原因，提交换成重新加载，取到后才能提交', (tester) async {
+    final hall = _Hall()..failNextDataSource = true;
+    await openApply(tester, hall);
+    expect(find.textContaining('有内容未能加载'), findsOneWidget);
+    expect(find.text('正式提交'), findsNothing);
+
+    await tester.tap(find.text('重新加载'));
+    await tester.pumpAndSettle();
+    expect(hall.dataSourceRequests, hasLength(2));
+    expect(find.textContaining('有内容未能加载'), findsNothing);
+    expect(find.text('正式提交'), findsOneWidget);
   });
 }

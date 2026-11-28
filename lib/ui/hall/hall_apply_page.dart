@@ -11,6 +11,7 @@ import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
 import '../../state/dependencies.dart';
 import '../../state/hall.dart';
+import '../../systems/hall/engine.dart';
 import '../../systems/hall/form.dart';
 import '../../systems/hall/form_draft.dart';
 import '../../systems/hall/hall.dart';
@@ -34,6 +35,11 @@ class HallApplyPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final provider = hallLaunchProvider(matter);
     final value = ref.watch(provider);
+    final sources = ref.watch(hallEngineSourcesProvider);
+    // 引擎脚本读不出来是打包出了错，不是用户能处理的，照常报错。
+    if (sources.hasError) {
+      return Scaffold(body: SafeArea(child: RucFailure(error: sources.error!)));
+    }
     // 取发起数据失败（不是要登录）：除了重试，还给网页办理的入口——这个事项在
     // 网页上未必办不了（实测「电子签章验伪」的发起数据就是空的）。
     if (value.hasError && !value.isLoading && value.error is! SessionExpired) {
@@ -49,9 +55,13 @@ class HallApplyPage extends ConsumerWidget {
           data: (launch) {
             final blockers = _blockers(launch);
             if (blockers.isNotEmpty) return _Unsupported(matter: matter);
+            final engine = sources.value;
+            if (engine == null) return RucMessage.loading();
             return _Filling(
+              matter: matter,
               launch: launch,
               forms: [for (final f in launch.forms) f.form as HallForm],
+              sources: engine,
             );
           },
         ),
@@ -107,20 +117,32 @@ class _Unsupported extends StatelessWidget {
 }
 
 class _Filling extends ConsumerStatefulWidget {
-  const _Filling({required this.launch, required this.forms});
+  const _Filling({required this.matter, required this.launch, required this.forms, required this.sources});
 
+  final HallFormMatter matter;
   final HallLaunch launch;
   final List<HallForm> forms;
+  final HallEngineSources sources;
 
   @override
   ConsumerState<_Filling> createState() => _FillingState();
 }
 
 class _FillingState extends ConsumerState<_Filling> {
-  late final HallDraft _draft = HallDraft(
+  late final HallDraft _draft = HallDraft.start(
+    HallEngine.start(widget.sources),
     widget.forms,
     {for (final f in widget.launch.forms) (f.form as HallForm).id: f.prefill},
+    appId: widget.launch.appId,
   );
+
+  /// 正在取数据源。取的时候不让提交：回填会改别的栏。
+  bool _fetching = false;
+
+  /// 没取成的数据源与原因。不取到就提交，回填的栏是空的，所以这时提交按钮换成
+  /// 重新加载。
+  final _unfetched = <DataSourceRequest>[];
+  Object? _fetchError;
 
   /// 每栏一个键，提交前把屏幕滚到第一处问题。
   final _anchors = <String, GlobalKey>{};
@@ -134,11 +156,79 @@ class _FillingState extends ConsumerState<_Filling> {
   @override
   void initState() {
     super.initState();
-    // 须知要先读：页面一出来就弹，不读完不能填。
-    WidgetsBinding.instance.addPostFrameCallback((_) => _readNotices());
+    // 须知要先读：页面一出来就弹，不读完不能填。读完再取数据源，取不成的错误
+    // 才不会在须知后面一闪而过。
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!await _readNotices()) return;
+      // 规则在加载时弹出的提示，须知读完再给。
+      _showMessages();
+      await _fetchDataSources();
+    });
   }
 
-  Future<void> _readNotices() async {
+  @override
+  void dispose() {
+    _draft.dispose();
+    super.dispose();
+  }
+
+  /// 把规则要的数据源取回来、填回去，一个一个按顺序来；填回去或用户改了栏又引出
+  /// 新的，接着取，取到没有为止。同一个数据源排着几次的只取最后一次：参数是最新
+  /// 的，旧的结果晚到会把新的盖掉。取不成的留在 [_unfetched]，说明原因后停下。
+  Future<void> _fetchDataSources() async {
+    // 已经在取：新的请求由正在跑的那一轮接着取。
+    if (_fetching) return;
+    final repo = ref.read(hallRepositoryProvider);
+    final queue = <DataSourceRequest>[];
+    void enqueue(Iterable<DataSourceRequest> requests) {
+      for (final r in requests) {
+        queue
+          ..removeWhere((q) => q.formId == r.formId && q.key == r.key)
+          ..add(r);
+      }
+    }
+
+    enqueue(_unfetched);
+    setState(() {
+      _unfetched.clear();
+      _fetchError = null;
+      _fetching = true;
+    });
+    for (enqueue(_draft.takeDataSources()); queue.isNotEmpty; enqueue(_draft.takeDataSources())) {
+      final request = queue.removeAt(0);
+      final result = await AsyncValue.guard(() => repo.dataSource(request, widget.launch));
+      if (!mounted) return;
+      switch (result) {
+        case AsyncData(:final value):
+          setState(() => _draft.applyDataSource(request, value));
+          _showMessages();
+        case AsyncError(:final error):
+          enqueue(_draft.takeDataSources());
+          setState(() {
+            _unfetched.addAll([request, ...queue]);
+            _fetchError = error;
+            _fetching = false;
+          });
+          if (error case SessionExpired(:final system)) await signIn(context, ref, system);
+          return;
+        case AsyncLoading():
+          throw StateError('AsyncValue.guard 不会返回加载中');
+      }
+    }
+    setState(() => _fetching = false);
+  }
+
+  /// 规则弹出的提示（如「访问国家/地区最多选择3个」），与网页一样以提示条给出。
+  void _showMessages() {
+    final messages = _draft.takeMessages();
+    if (messages.isEmpty || !mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(messages.join('\n'))));
+  }
+
+  /// 逐条读须知；有一条不确认就退出本页，返回假。
+  Future<bool> _readNotices() async {
     for (final notice in [for (final f in widget.forms) ...f.notices]) {
       final ok = await showModalBottomSheet<bool>(
         context: context,
@@ -148,12 +238,13 @@ class _FillingState extends ConsumerState<_Filling> {
         backgroundColor: context.colors.surface,
         builder: (_) => _NoticeSheet(notice: notice),
       );
-      if (!mounted) return;
+      if (!mounted) return false;
       if (ok != true) {
         Navigator.of(context).pop();
-        return;
+        return false;
       }
     }
+    return true;
   }
 
   /// 改一栏。用户一开始改，就把「请先完善」的提示条收起：它盖在提交按钮上，问题
@@ -164,6 +255,8 @@ class _FillingState extends ConsumerState<_Filling> {
       _draft.set(form, key, value);
       _fieldProblems.remove(key);
     });
+    _showMessages();
+    _fetchDataSources();
   }
 
   Future<void> _submit() async {
@@ -174,15 +267,18 @@ class _FillingState extends ConsumerState<_Filling> {
       tooShort: l10n.hallTooShort,
       tooLong: l10n.hallTooLong,
     );
+    final blocking = [for (final p in problems) if (p.blocking) p];
+    final warnings = [for (final p in problems) if (!p.blocking && p.message.isNotEmpty) p.message];
     setState(() {
       // 同一栏多处问题（重复表的几行）只标第一处，一次改一处。
       _fieldProblems = {};
-      for (final p in problems) {
+      for (final p in blocking) {
         if (p.key != null) _fieldProblems.putIfAbsent(p.key!, () => p.message);
       }
-      _formProblems = [for (final p in problems) if (p.key == null && p.message.isNotEmpty) p.message];
+      _formProblems = [for (final p in blocking) if (p.key == null && p.message.isNotEmpty) p.message];
     });
-    if (problems.isNotEmpty) {
+    if (blocking.isNotEmpty) {
+      final problems = blocking;
       final first = problems.map((p) => p.key).nonNulls.map((k) => _anchors[k]?.currentContext).nonNulls.firstOrNull;
       if (first != null) {
         await Scrollable.ensureVisible(first, duration: const Duration(milliseconds: 250), alignment: 0.2);
@@ -200,7 +296,8 @@ class _FillingState extends ConsumerState<_Filling> {
       builder: (dialog) => AlertDialog(
         backgroundColor: context.colors.surface,
         title: Text(l10n.hallSubmitConfirmTitle, style: context.type.heading),
-        content: Text(l10n.hallSubmitConfirmBody, style: context.type.body),
+        // 只提醒、不拦的验证（网页的 errorlevel 1）写在确认框里，由用户决定。
+        content: Text([...warnings, l10n.hallSubmitConfirmBody].join('\n\n'), style: context.type.body),
         actions: [
           TextButton(onPressed: () => Navigator.of(dialog).pop(false), child: Text(l10n.hallCancel)),
           TextButton(onPressed: () => Navigator.of(dialog).pop(true), child: Text(l10n.hallSubmit)),
@@ -267,6 +364,8 @@ class _FillingState extends ConsumerState<_Filling> {
     final t = context.type;
     final c = context.colors;
     final submitText = widget.launch.submitText.isEmpty ? l10n.hallSubmit : widget.launch.submitText;
+    // 规则碰到了替身之外的东西：照网页算不出一样的结果，整个事项交给网页。
+    if (_draft.violations.isNotEmpty) return _Unsupported(matter: widget.matter);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -286,9 +385,19 @@ class _FillingState extends ConsumerState<_Filling> {
             ],
           ),
         ),
+        if (_fetchError case final Object error)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.s, pageInset, 0),
+            child: Text(l10n.hallDataSourceFailed('$error'), style: t.body.copyWith(color: c.brand)),
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, Gap.l),
-          child: RucButton(label: submitText, primary: true, busy: _submitting, onPressed: _submit),
+          child: RucButton(
+            label: _unfetched.isEmpty ? submitText : l10n.hallDataSourceRetry,
+            primary: true,
+            busy: _submitting || _fetching,
+            onPressed: _unfetched.isEmpty ? _submit : _fetchDataSources,
+          ),
         ),
       ],
     );
@@ -326,8 +435,12 @@ class _FillingState extends ConsumerState<_Filling> {
           if (!_draft.visible(form, block.key)) continue;
           run.add(_FieldRow(
             key: _anchors.putIfAbsent(block.key, GlobalKey.new),
-            field: block,
-            required: _draft.required(form, block),
+            field: block.copyWith(
+              access: _draft.readonly(form, block.key) ? FieldAccess.readonly : null,
+              options: _draft.optionsOf(form, block.key),
+              placeholder: _draft.placeholderOf(form, block.key),
+            ),
+            required: _draft.required(form, block.key),
             value: _draft.valueOf(form, block.key),
             problem: _fieldProblems[block.key],
             onChanged: (v) => _set(form, block.key, v),

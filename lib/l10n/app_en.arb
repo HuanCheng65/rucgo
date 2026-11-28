@@ -719,5 +719,8 @@
   "hallFileTooLarge": "Each file must be under {mb} MB",
   "@hallFileTooLarge": {"placeholders": {"mb": {"type": "int"}}},
   "hallFileFailed": "Upload failed: {reason}",
-  "@hallFileFailed": {"placeholders": {"reason": {"type": "String"}}}
+  "@hallFileFailed": {"placeholders": {"reason": {"type": "String"}}},
+  "hallDataSourceFailed": "Some content failed to load: {reason}",
+  "@hallDataSourceFailed": {"placeholders": {"reason": {"type": "String"}}},
+  "hallDataSourceRetry": "Load again"
 }
