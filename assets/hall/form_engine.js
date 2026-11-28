@@ -123,6 +123,7 @@ var __window = new Proxy({}, {
     if (typeof name !== 'string') return undefined;
     var vm = __tablevm(name);
     if (vm !== undefined) return vm;
+    if (/^tablevm\d+$/.test(name)) return undefined;
     switch (name) {
       case 'sessionStorage': return __sessionStorage;
       case 'localStorage': return __sessionStorage;
@@ -145,7 +146,10 @@ function __tablevm(name) {
   var m = /^tablevm(\d+)$/.exec(name);
   if (!m) return undefined;
   if (__E.forms[m[1]]) return __E.forms[m[1]];
-  __violate('不存在的表 ' + name);
+  // 网页只有这一环节（这一步）的表才有 tablevm；别的表的不存在。分步骤的表单里
+  // 有作者抄错表号、去读另一步的表的，网页上就是读到 undefined（window.tablevmN）
+  // 或抛 ReferenceError（裸名），再被 getResult 吞掉。照样处理，记下来。
+  __note('不存在的表 ' + name);
   return undefined;
 }
 
@@ -161,6 +165,7 @@ var __sandbox = new Proxy({}, {
     if (name === '_this') return __helperRef.current;
     var vm = __tablevm(name);
     if (vm !== undefined) return vm;
+    if (/^tablevm\d+$/.test(name)) throw new ReferenceError(name + ' is not defined');
     switch (name) {
       case 'window': return __window;
       case 'document': return __document;
