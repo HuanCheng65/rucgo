@@ -133,12 +133,11 @@ class _Filling extends ConsumerStatefulWidget {
 }
 
 class _FillingState extends ConsumerState<_Filling> {
-  late final HallDraft _draft = HallDraft.start(
-    HallEngine.start(widget.sources),
-    widget.forms,
-    {for (final f in widget.launch.forms) (f.form as HallForm).id: f.prefill},
-    appId: widget.launch.appId,
-  );
+  late final HallDraft _draft;
+
+  /// 规则引擎起不来：脚本加载失败（[HallEngineError]），或安卓上 QuickJS 的动态库
+  /// 载不进（`ArgumentError`）。这时原生办不了，整个事项交给网页，并把原因写上。
+  Object? _engineFailure;
 
   /// 正在取数据源。取的时候不让提交：回填会改别的栏。
   bool _fetching = false;
@@ -160,6 +159,20 @@ class _FillingState extends ConsumerState<_Filling> {
   @override
   void initState() {
     super.initState();
+    try {
+      _draft = HallDraft.start(
+        HallEngine.start(widget.sources),
+        widget.forms,
+        {for (final f in widget.launch.forms) (f.form as HallForm).id: f.prefill},
+        appId: widget.launch.appId,
+      );
+    } on HallEngineError catch (error) {
+      _engineFailure = error;
+      return;
+    } on ArgumentError catch (error) {
+      _engineFailure = error;
+      return;
+    }
     // 须知要先读：页面一出来就弹，不读完不能填。读完再取数据源，取不成的错误
     // 才不会在须知后面一闪而过。
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -172,7 +185,7 @@ class _FillingState extends ConsumerState<_Filling> {
 
   @override
   void dispose() {
-    _draft.dispose();
+    if (_engineFailure == null) _draft.dispose();
     super.dispose();
   }
 
@@ -516,6 +529,7 @@ class _FillingState extends ConsumerState<_Filling> {
     final t = context.type;
     final c = context.colors;
     final submitText = widget.launch.submitText.isEmpty ? l10n.hallSubmit : widget.launch.submitText;
+    if (_engineFailure case final Object failure) return _Unsupported(matter: widget.matter, failure: failure);
     // 规则碰到了替身之外的东西：照网页算不出一样的结果，整个事项交给网页。
     if (_draft.violations.isNotEmpty) return _Unsupported(matter: widget.matter);
 

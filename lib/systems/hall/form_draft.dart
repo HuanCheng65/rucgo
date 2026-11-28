@@ -33,8 +33,21 @@ class HallDraft {
     Map<String, Object?> env = const {},
   }) {
     final draft = HallDraft._(forms, engine);
-    draft._take(engine.load([for (final f in forms) f.engineSpec(appId, prefill[f.id] ?? const {})], env: env));
-    draft._mount();
+    try {
+      draft._take(engine.load([for (final f in forms) f.engineSpec(appId, prefill[f.id] ?? const {})], env: env));
+      draft._mount();
+    } on Object {
+      engine.dispose();
+      rethrow;
+    }
+    // 引用的值由服务端预填（网页端不求值）。分步骤第二步的引用还没见过服务端
+    // 真给了值；显示着却是空的，多半是没给，原生显示会是一张空着的证明，转网页。
+    for (final form in forms) {
+      for (final field in form.blocks.whereType<HallFormField>()) {
+        if (field.kind != FieldKind.quote || !draft.visible(form, field.key)) continue;
+        if ('${draft.valueOf(form, field.key) ?? ''}'.trim().isEmpty) draft.violations.add('空着的引用 ${field.key}');
+      }
+    }
     return draft;
   }
 

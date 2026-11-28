@@ -279,7 +279,7 @@ void main() {
   });
 
   /// 打开第一个表单事项的原生办理页，读完须知。
-  Future<void> openApply(WidgetTester tester, _Hall hall, {bool notices = true}) async {
+  Future<void> openApply(WidgetTester tester, _Hall hall, {bool notices = true, HallEngineSources? sources}) async {
     final matter = (await hall.matters()).whereType<HallFormMatter>().first;
     tester.view.physicalSize = const Size(390 * 3, 844 * 3);
     tester.view.devicePixelRatio = 3;
@@ -289,7 +289,7 @@ void main() {
       overrides: [
         hallRepositoryProvider.overrideWithValue(hall),
         preferencesProvider.overrideWithValue(_Prefs()),
-        hallEngineSourcesProvider.overrideWith((ref) async => testEngineSources()),
+        hallEngineSourcesProvider.overrideWith((ref) async => sources ?? testEngineSources()),
       ],
       child: MaterialApp(
         localizationsDelegates: L10n.localizationsDelegates,
@@ -453,5 +453,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(hall.submitted![1]!['Serial_1'], '20261129002');
     expect(hall.submitted![1]!['Input_2'], '寄送材料');
+  });
+
+  testWidgets('规则引擎起不来：说明原因，给网页办理的入口', (tester) async {
+    final good = testEngineSources();
+    final hall = _Hall()..synthetic = syntheticForm([{'key': 'Input_1', 'type': 'dInput', 'init': '', 'data': {'value': '0'}}]);
+    await openApply(
+      tester,
+      hall,
+      notices: false,
+      sources: HallEngineSources(moment: good.moment, pinyin: good.pinyin, engine: 'function ('),
+    );
+    expect(find.text('前往网页办理'), findsOneWidget);
+    expect(find.text('提交'), findsNothing);
   });
 }

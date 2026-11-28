@@ -317,4 +317,17 @@ void mountTests() {
     expect(draft.takeDataSources(), isEmpty);
     expect(draft.violations, isEmpty);
   });
+
+  test('引用由服务端预填：给了就显示；显示着却空着的，转网页', () {
+    final f = parseHallForm(syntheticForm([
+      {'key': 'Quote_1', 'type': 'dQuote', 'label': '姓名', 'init': '', 'data': {'rule': '{form9.User_1}', 'type': 'string'}},
+    ]), const {}) as HallForm;
+    final filled = HallDraft.start(startTestEngine(), [f], {1: {'Quote_1': '某某'}}, appId: 1);
+    addTearDown(filled.dispose);
+    expect(filled.valueOf(f, 'Quote_1'), '某某');
+    expect(filled.violations, isEmpty);
+    final empty = HallDraft.start(startTestEngine(), [f], const {}, appId: 1);
+    addTearDown(empty.dispose);
+    expect(empty.violations, ['空着的引用 Quote_1']);
+  });
 }
