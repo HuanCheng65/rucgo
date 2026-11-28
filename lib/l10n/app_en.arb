@@ -101,19 +101,13 @@
   "servicesNoMatch": "Nothing found for \"{keyword}\"",
 
   "capabilityCourses": "Courses & grades",
-  "capabilityCoursesHint": "Timetable, grades, curriculum, evaluation",
   "capabilityBooking": "Booking",
-  "capabilityBookingHint": "Study rooms, desks, venues, library seats",
   "capabilityAffairs": "Requests",
-  "capabilityAffairsHint": "Applications, approvals, certificates",
   "capabilityFinance": "Finance",
-  "capabilityFinanceHint": "Payments, reimbursement, invoices",
   "capabilityLife": "Campus life",
-  "capabilityLifeHint": "Dorm, campus card, network, dining",
   "capabilityEmpty": "Nothing available here",
 
   "servicesAllEntry": "All services",
-  "servicesAllHint": "{count} entries",
 
   "bookingPickSpace": "Choose a space",
   "campusMain": "Zhongguancun campus",

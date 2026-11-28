@@ -30,16 +30,20 @@ class CapabilityPage extends StatelessWidget {
     final entries = capability.entriesIn(services);
 
     return Scaffold(
-      appBar: AppBar(title: Text(capability.label(l10n))),
       body: SafeArea(
-        child: entries.isEmpty
-            ? RucMessage(text: l10n.capabilityEmpty)
-            : ListView.builder(
-                padding: const EdgeInsets.only(top: Gap.s, bottom: Gap.xxl),
-                itemCount: entries.length,
-                itemBuilder: (context, index) =>
-                    ServiceRow(app: app, service: entries[index]),
-              ),
+        child: ListView.builder(
+          padding: const EdgeInsets.only(bottom: Gap.xxl),
+          itemCount: entries.isEmpty ? 2 : entries.length + 1,
+          itemBuilder: (context, index) {
+            if (index == 0) return RucPageHeader(title: capability.label(l10n));
+            if (entries.isEmpty) return RucMessage(text: l10n.capabilityEmpty);
+            return RucGroupedItem(
+              first: index == 1,
+              last: index == entries.length,
+              child: ServiceRow(app: app, service: entries[index - 1]),
+            );
+          },
+        ),
       ),
     );
   }

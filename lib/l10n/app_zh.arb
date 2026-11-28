@@ -289,23 +289,13 @@
   },
 
   "capabilityCourses": "课程与成绩",
-  "capabilityCoursesHint": "课表、成绩、培养方案、评教",
   "capabilityBooking": "预约",
-  "capabilityBookingHint": "研讨室、工位、场地、图书馆座位",
   "capabilityAffairs": "办事",
-  "capabilityAffairsHint": "申请、审批、证明开具",
   "capabilityFinance": "财务",
-  "capabilityFinanceHint": "缴费、报销、票据",
   "capabilityLife": "校园生活",
-  "capabilityLifeHint": "宿舍、校园卡、网络、食堂",
   "capabilityEmpty": "暂无可用条目",
 
   "servicesAllEntry": "全部服务",
-  "servicesAllHint": "{count} 项",
-  "@servicesAllHint": {
-    "description": "兜底的一层：我们还没做成原生界面的东西都能从这里找到",
-    "placeholders": { "count": { "type": "int" } }
-  },
 
   "bookingPickSpace": "选择空间",
   "campusMain": "中关村校区",

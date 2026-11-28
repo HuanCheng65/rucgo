@@ -77,15 +77,15 @@ class _BillPageState extends State<BillPage> {
       body: SafeArea(
         child: switch (_overview) {
           Loading() => Column(children: [
-              CardPageHeader(title: l10n.cardBill),
+              RucPageHeader(title: l10n.cardBill),
               RucMessage.loading(),
             ]),
           NeedsLogin() && final state => Column(children: [
-              CardPageHeader(title: l10n.cardBill),
+              RucPageHeader(title: l10n.cardBill),
               RucNeedsLogin(system: state.system, onSignIn: () => _signIn(state)),
             ]),
           Failed(error: final error) => Column(children: [
-              CardPageHeader(title: l10n.cardBill),
+              RucPageHeader(title: l10n.cardBill),
               RucFailure(error: error, onRetry: _loadOverview),
             ]),
           Ready(value: final overview) => _body(context, l10n, overview),
@@ -101,7 +101,7 @@ class _BillPageState extends State<BillPage> {
     return ListView(
       padding: const EdgeInsets.only(bottom: Gap.xxl),
       children: [
-        CardPageHeader(
+        RucPageHeader(
           title: l10n.billMonth(DateTime.parse('$month-01')),
           trailing: Row(
             children: [

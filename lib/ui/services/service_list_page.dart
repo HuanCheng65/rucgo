@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../design/components.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../systems/portal/service_app.dart';
@@ -27,13 +28,17 @@ class ServiceListPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.servicesAllEntry)),
       body: SafeArea(
         child: ListView.builder(
-          padding: const EdgeInsets.only(top: Gap.s, bottom: Gap.xxl),
-          itemCount: services.length,
-          itemBuilder: (context, index) =>
-              ServiceRow(app: app, service: services[index]),
+          padding: const EdgeInsets.only(bottom: Gap.xxl),
+          itemCount: services.length + 1,
+          itemBuilder: (context, index) => index == 0
+              ? RucPageHeader(title: l10n.servicesAllEntry)
+              : RucGroupedItem(
+                  first: index == 1,
+                  last: index == services.length,
+                  child: ServiceRow(app: app, service: services[index - 1]),
+                ),
         ),
       ),
     );

@@ -69,16 +69,17 @@ class _ServicesPageState extends State<ServicesPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding:
-                const EdgeInsets.fromLTRB(Gap.l + Gap.xs, Gap.m, Gap.l, Gap.m),
+            padding: const EdgeInsets.fromLTRB(
+                pageInset + Gap.xs, Gap.xl, pageInset, Gap.l),
             child: Text(l10n.tabServices, style: context.type.pageTitle),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.s),
+            padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.m),
             child: RucSearchField(
               controller: _keyword,
               hint: l10n.servicesSearchHint,
               onSubmitted: (_) {},
+              onPage: true,
             ),
           ),
           Expanded(
@@ -122,12 +123,17 @@ class _ServicesPageState extends State<ServicesPage> {
       itemBuilder: (context, index) {
         if (index == 0) {
           return Padding(
-            padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, Gap.s),
+            padding: const EdgeInsets.fromLTRB(
+                pageInset + Gap.xs, Gap.xs, pageInset, Gap.s),
             child: Text(l10n.servicesMatchCount(hits.length),
-                style: context.type.rowMeta),
+                style: context.type.label),
           );
         }
-        return ServiceRow(app: widget.app, service: hits[index - 1]);
+        return RucGroupedItem(
+          first: index == 1,
+          last: index == hits.length,
+          child: ServiceRow(app: widget.app, service: hits[index - 1]),
+        );
       },
     );
   }
@@ -144,61 +150,71 @@ class _ServicesPageState extends State<ServicesPage> {
             app: widget.app, capability: capability, services: all),
       };
 
+  /// 能力入口两列排开，「全部服务」是最后一块；下面是用户自己收藏的服务。
+  ///
+  /// 入口只写名字，不配一行灰色说明：「预约」「财务」说的已经够清楚，说明文字只
+  /// 是把同一件事再念一遍。
   Widget _hub(
       BuildContext context, List<ServiceApp> all, List<ServiceApp> mine) {
     final l10n = L10n.of(context);
-    final c = context.colors;
+    final t = context.type;
     final favorites = [for (final app in mine) if (app.favorite) app];
+
+    void push(Widget page) => Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => page));
 
     return ListView(
       padding: const EdgeInsets.only(bottom: Gap.xxl),
       children: [
-        for (final capability in capabilities)
-          _EntryRow(
-            icon: capability.icon,
-            label: capability.label(l10n),
-            hint: capability.hint(l10n),
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => _pageFor(capability, all),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: pageInset),
+          child: GridView.count(
+            crossAxisCount: 2,
+            mainAxisSpacing: Gap.m - 2,
+            crossAxisSpacing: Gap.m - 2,
+            childAspectRatio: 1.5,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            children: [
+              for (final capability in capabilities)
+                _EntryTile(
+                  icon: Icon(capability.icon, size: 22),
+                  label: capability.label(l10n),
+                  onTap: () => push(_pageFor(capability, all)),
+                ),
+              // 「全部服务」用数字代替图标：可办多少项，正是点进去之前想知道的。
+              _EntryTile(
+                icon: Text('${mine.length}',
+                    style: t.figureS.copyWith(fontSize: 14)),
+                label: l10n.servicesAllEntry,
+                onTap: () =>
+                    push(ServiceListPage(app: widget.app, services: mine)),
               ),
-            ),
-          ),
-        const SizedBox(height: Gap.s),
-        Divider(color: c.border, height: 0.5, thickness: 0.5),
-        _EntryRow(
-          icon: Icons.grid_view_outlined,
-          label: l10n.servicesAllEntry,
-          hint: l10n.servicesAllHint(mine.length),
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => ServiceListPage(app: widget.app, services: mine),
-            ),
+            ],
           ),
         ),
-
         // 收藏是用户自己在门户上挑的，比任何我们猜的排序都准。没收藏过就不显示
         // 这一节——拿全校点击量凑一个「常用」，那不是他的常用。
         if (favorites.isNotEmpty) ...[
           Padding(
-            padding: const EdgeInsets.fromLTRB(Gap.l, Gap.l, Gap.l, Gap.s),
-            child: Text(l10n.servicesFrequent, style: context.type.rowMeta),
+            padding: const EdgeInsets.fromLTRB(
+                pageInset + Gap.xs, Gap.xl, pageInset, Gap.s),
+            child: Text(l10n.servicesFrequent, style: t.label),
           ),
-          for (final app in favorites)
-            ServiceRow(app: widget.app, service: app),
+          for (var i = 0; i < favorites.length; i++)
+            RucGroupedItem(
+              first: i == 0,
+              last: i == favorites.length - 1,
+              child: ServiceRow(app: widget.app, service: favorites[i]),
+            ),
         ],
-
         Padding(
           padding: const EdgeInsets.only(top: Gap.xl),
           child: Center(
             child: RucTextButton(
               label: l10n.actionSessionDebug,
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => SessionPage(
-                      store: widget.app.store, manager: widget.app.sessions),
-                ),
-              ),
+              onPressed: () => push(SessionPage(
+                  store: widget.app.store, manager: widget.app.sessions)),
             ),
           ),
         ),
@@ -207,56 +223,53 @@ class _ServicesPageState extends State<ServicesPage> {
   }
 }
 
-/// hub 上的一个入口：图标、名字、一行说明。
-class _EntryRow extends StatelessWidget {
-  const _EntryRow({
+/// 服务页的一块入口：左上一个圆形图标，左下名字。
+class _EntryTile extends StatelessWidget {
+  const _EntryTile({
     required this.icon,
     required this.label,
-    required this.hint,
     required this.onTap,
   });
 
-  final IconData icon;
+  /// 圆里放的东西。多数是图标，「全部服务」放的是数字。
+  final Widget icon;
   final String label;
-  final String hint;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.m),
-        child: Row(
-          children: [
-            SizedBox(
-              width: 34,
-              height: 34,
-              child: DecoratedBox(
+    return Material(
+      color: c.surface,
+      borderRadius: BorderRadius.circular(Radii.card),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(Gap.l + 2),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: c.brandMuted,
-                  borderRadius: BorderRadius.circular(9),
+                  color: c.surfaceMuted,
+                  shape: BoxShape.circle,
                 ),
-                child: Icon(icon, size: 19, color: c.brandOnMuted),
+                child: IconTheme.merge(
+                  data: IconThemeData(color: c.textPrimary),
+                  child: icon,
+                ),
               ),
-            ),
-            const SizedBox(width: Gap.m),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(label, style: context.type.rowTitle),
-                  const SizedBox(height: 2),
-                  Text(hint,
-                      style: context.type.rowMeta,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis),
-                ],
-              ),
-            ),
-            Icon(Icons.chevron_right, size: 18, color: c.textTertiary),
-          ],
+              Text(label,
+                  style: context.type.button,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis),
+            ],
+          ),
         ),
       ),
     );

@@ -71,7 +71,7 @@ class _ElectricityPageState extends State<ElectricityPage> {
       body: SafeArea(
         child: ListView(
           children: [
-            CardPageHeader(title: l10n.cardElectricityTitle),
+            RucPageHeader(title: l10n.cardElectricityTitle),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: pageInset),
               child: switch (_state) {
@@ -290,7 +290,7 @@ class _DormPickerPageState extends State<DormPickerPage> {
             Expanded(
               child: ListView(
                 children: [
-                  CardPageHeader(title: l10n.dormTitle),
+                  RucPageHeader(title: l10n.dormTitle),
                   section(
                     l10n.dormBuilding,
                     states(_buildings, (buildings) => Wrap(

@@ -372,27 +372,32 @@ class RucSearchField extends StatelessWidget {
     required this.controller,
     required this.hint,
     required this.onSubmitted,
+    this.onPage = false,
   });
 
   final TextEditingController controller;
   final String hint;
   final ValueChanged<String> onSubmitted;
 
+  /// 直接压在页面底色上（服务页、通知页）时用白底；放在白色面板里时用浅灰底，
+  /// 否则白底叠白底，看不出这里能输入。
+  final bool onPage;
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = context.type;
+    // 44 高：这是能点的东西，按触控目标的下限来，不按「看着精致」来。
     return Container(
-      height: 38,
-      padding: const EdgeInsets.symmetric(horizontal: Gap.m),
+      height: 44,
+      padding: const EdgeInsets.symmetric(horizontal: Gap.l),
       decoration: BoxDecoration(
-        color: c.surfaceMuted,
+        color: onPage ? c.surface : c.surfaceMuted,
         borderRadius: BorderRadius.circular(Radii.pill),
-        border: Border.all(color: c.border, width: 0.5),
       ),
       child: Row(
         children: [
-          Icon(Icons.search, size: 17, color: c.textTertiary),
+          Icon(Icons.search, size: 20, color: c.textSecondary),
           const SizedBox(width: Gap.s),
           Expanded(
             child: TextField(
@@ -625,6 +630,75 @@ class RucMessage extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// 白色分组里的一行。连着的几行合成一块圆角白底：只有第一行与最后一行带圆角，
+/// 行与行之间不画线，靠留白分开。
+///
+/// 长清单（「全部服务」三百多项）用它逐项包一层，仍然能交给 `ListView.builder`
+/// 按需建行；整块包在一个容器里就得一次建完。
+class RucGroupedItem extends StatelessWidget {
+  const RucGroupedItem({
+    super.key,
+    required this.first,
+    required this.last,
+    required this.child,
+  });
+
+  final bool first;
+  final bool last;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    const r = Radius.circular(Radii.card);
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: pageInset),
+      padding: EdgeInsets.only(top: first ? Gap.s : 0, bottom: last ? Gap.s : 0),
+      decoration: BoxDecoration(
+        color: context.colors.surface,
+        borderRadius: BorderRadius.vertical(
+          top: first ? r : Radius.zero,
+          bottom: last ? r : Radius.zero,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: child,
+    );
+  }
+}
+
+/// 二级页面的顶部：一个返回按钮，下面是粗体大标题。校园卡与服务的二级页面共用。
+///
+/// 不用 AppBar 的居中小标题：这套样式里页面名就是页面上最大的字。
+class RucPageHeader extends StatelessWidget {
+  const RucPageHeader({super.key, required this.title, this.trailing});
+
+  final String title;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(Gap.s, Gap.s, 0, 0),
+          child: BackButton(color: context.colors.textPrimary),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+              pageInset + Gap.xs, Gap.xs, pageInset, Gap.l),
+          child: Row(
+            children: [
+              Expanded(child: Text(title, style: context.type.pageTitle)),
+              ?trailing,
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

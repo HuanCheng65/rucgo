@@ -172,6 +172,7 @@ class _NoticeListPageState extends State<NoticeListPage> {
             controller: _keyword,
             hint: l10n.noticeSearchHint,
             onSubmitted: (value) => _apply(_query.withKeyword(value.trim())),
+            onPage: true,
           ),
         ),
         // 清单取不到就只剩搜索，不摆一排点不动的空胶囊。

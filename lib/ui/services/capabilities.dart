@@ -34,14 +34,6 @@ class Capability {
         CapabilityId.life => l10n.capabilityLife,
       };
 
-  String hint(L10n l10n) => switch (id) {
-        CapabilityId.courses => l10n.capabilityCoursesHint,
-        CapabilityId.booking => l10n.capabilityBookingHint,
-        CapabilityId.affairs => l10n.capabilityAffairsHint,
-        CapabilityId.finance => l10n.capabilityFinanceHint,
-        CapabilityId.life => l10n.capabilityLifeHint,
-      };
-
   /// 从完整清单里取出这个能力下、当前用户办得了的条目，按名单顺序排。
   List<ServiceApp> entriesIn(List<ServiceApp> all) {
     final byName = {

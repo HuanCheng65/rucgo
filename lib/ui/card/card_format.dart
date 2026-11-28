@@ -127,36 +127,3 @@ class RoundActionBackground extends InheritedWidget {
   @override
   bool updateShouldNotify(RoundActionBackground old) => old.color != color;
 }
-
-/// 二级页面的顶部：一个返回按钮，下面是粗体大标题。
-///
-/// 不用 AppBar 的居中小标题：这套样式里页面名就是页面上最大的字。
-class CardPageHeader extends StatelessWidget {
-  const CardPageHeader({super.key, required this.title, this.trailing});
-
-  final String title;
-  final Widget? trailing;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(Gap.s, Gap.s, 0, 0),
-          child: BackButton(color: context.colors.textPrimary),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-              pageInset + Gap.xs, Gap.xs, pageInset, Gap.l),
-          child: Row(
-            children: [
-              Expanded(child: Text(title, style: context.type.pageTitle)),
-              ?trailing,
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}

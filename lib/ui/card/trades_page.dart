@@ -102,7 +102,7 @@ class _TradesPageState extends State<TradesPage> {
       body: SafeArea(
         child: CustomScrollView(
           slivers: [
-            SliverToBoxAdapter(child: CardPageHeader(title: l10n.tradesTitle)),
+            SliverToBoxAdapter(child: RucPageHeader(title: l10n.tradesTitle)),
             SliverToBoxAdapter(child: _KindFilter(selected: _kind, onPick: _pick)),
             ...switch (_trades) {
               Loading() => [SliverToBoxAdapter(child: RucMessage.loading())],
