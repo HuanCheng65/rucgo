@@ -737,6 +737,9 @@
   "@hallYearLabel": {"placeholders": {"year": {"type": "int", "format": "decimalPattern"}}},
   "hallMonthLabel": "{month, select, 1{Jan} 2{Feb} 3{Mar} 4{Apr} 5{May} 6{Jun} 7{Jul} 8{Aug} 9{Sep} 10{Oct} 11{Nov} other{Dec}}",
   "@hallMonthLabel": {"placeholders": {"month": {"type": "String"}}},
+  "hallRegionDetails": "Street address",
+  "hallCountrySearch": "Search countries or regions",
+  "hallCountryNotFound": "No matching countries or regions",
   "hallNextStep": "Next",
   "hallPrevStep": "Back",
   "hallDataSourceRetry": "Load again"

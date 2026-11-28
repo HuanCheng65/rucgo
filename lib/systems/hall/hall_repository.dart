@@ -252,6 +252,22 @@ class HallRepository {
     };
   }
 
+  /// 地区栏的省市区（网页 `dRegion` 加载时取的 `region`，即
+  /// `/api/dictionary/province`）。
+  Future<List<RegionNode>> regions() async {
+    final data = await _get('api/dictionary/province');
+    if (data is! List) throw FormatException('省市区是 ${data.runtimeType}');
+    return [for (final p in data) RegionNode.fromJson((p as Map).cast<String, dynamic>())];
+  }
+
+  /// 国家栏的国家（网页 `searchCountry`，即 `/api/country/search`），每项 `{id, name}`，
+  /// 选中后原样存进值里。
+  Future<List<Map<String, dynamic>>> countries() async {
+    final data = await _get('api/country/search');
+    if (data is! List) throw FormatException('国家列表是 ${data.runtimeType}');
+    return data.cast<Map<String, dynamic>>();
+  }
+
   /// 取一个数据源（`/site/data-source/detail`），返回接口的整个返回体 `{e, m, d}`
   /// ——`e` 为 -1（没有数据）、-2（提示）也是正常结果，由规则引擎照网页处理。
   ///

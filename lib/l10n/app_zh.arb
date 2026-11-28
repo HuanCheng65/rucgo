@@ -992,6 +992,9 @@
   "@hallYearLabel": {"placeholders": {"year": {"type": "int", "format": "decimalPattern"}}},
   "hallMonthLabel": "{month} 月",
   "@hallMonthLabel": {"placeholders": {"month": {"type": "String"}}},
+  "hallRegionDetails": "详细地址",
+  "hallCountrySearch": "搜索国家或地区",
+  "hallCountryNotFound": "没有找到符合条件的国家或地区",
   "hallNextStep": "下一步",
   "hallPrevStep": "上一步",
   "hallDataSourceRetry": "重新加载"

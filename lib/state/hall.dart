@@ -87,6 +87,13 @@ class HallLaunchState extends AsyncNotifier<HallLaunch> {
   }
 }
 
+/// 地区栏的省市区，取一次就留着。
+final hallRegionsProvider = FutureProvider<List<RegionNode>>((ref) => _repo(ref).regions(), name: 'hallRegions');
+
+/// 国家栏的国家，取一次就留着。
+final hallCountriesProvider =
+    FutureProvider<List<Map<String, dynamic>>>((ref) => _repo(ref).countries(), name: 'hallCountries');
+
 /// 规则引擎要加载的脚本，从资源包读一次就留着。
 final hallEngineSourcesProvider = FutureProvider<HallEngineSources>((ref) async {
   final bundle = rootBundle;

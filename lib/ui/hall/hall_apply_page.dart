@@ -23,6 +23,7 @@ import 'guide_view.dart';
 import 'hall_date_field.dart';
 import 'hall_matter_page.dart';
 import 'hall_person_field.dart';
+import 'hall_place_fields.dart';
 
 /// 原生办理一个表单事项：读须知、填表、提交。
 ///
@@ -660,6 +661,8 @@ class _Editor extends StatelessWidget {
             search: searchPeople ?? (throw StateError('${field.key} 没有搜索方式')),
             onChanged: onChanged,
           ),
+        FieldKind.region => HallRegionEditor(field: field, value: value, onChanged: onChanged),
+        FieldKind.country => HallCountryEditor(field: field, value: value, onChanged: onChanged),
         FieldKind.serial || FieldKind.images =>
           throw StateError('${field.kind} 不该在这里填，见 HallForm.fillBlockers'),
       };

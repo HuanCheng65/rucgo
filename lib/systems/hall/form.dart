@@ -86,7 +86,15 @@ class HallFormField extends FormBlock {
     this.person,
     this.date,
     this.phone = false,
+    this.region,
+    this.country,
   });
+
+  /// 地区栏的设置；不是地区栏为 null。
+  final RegionPick? region;
+
+  /// 国家栏的设置；不是国家栏为 null。
+  final CountryPick? country;
 
   /// 单行输入的「手机号」类型（`value` 为 2）。网页上与文字一样，没有格式校验，
   /// 只读时点一下拨号；这里填写时给电话键盘。
@@ -124,6 +132,8 @@ class HallFormField extends FormBlock {
         person: person,
         date: date,
         phone: phone,
+        region: region,
+        country: country,
       );
 
   /// 时间栏默认填当前时间（`defaulttime` 为 `thistime`）。
@@ -223,6 +233,13 @@ enum FieldKind {
 
   /// 附件（`dFile`）：`[{name, url, id}]`，与网页 `uploadFile` 存的一样。
   files,
+
+  /// 选择地区（`dRegion`）：`{area, city, address, details, province}`，省市区各是
+  /// `{label, value}`，`address` 是选中的各级与详细地址用 `/` 连起来。
+  region,
+
+  /// 国家／地区（`dCountryV2`）：选中国家的数组 `[{id, name}]`，单选也是数组。
+  country,
 }
 
 const _kinds = {
@@ -239,6 +256,8 @@ const _kinds = {
   'dXImage': FieldKind.images,
   'dUserSearch': FieldKind.person,
   'dFile': FieldKind.files,
+  'dRegion': FieldKind.region,
+  'dCountryV2': FieldKind.country,
 };
 
 /// 不画在表单上的控件：规则（显隐、数据源、转化、验证、运算）、变量、弹窗提示、
@@ -298,6 +317,71 @@ class DatePick {
   /// 固定的可选范围（`disableType` 为 `absolute`）。
   final DateTime? from;
   final DateTime? to;
+}
+
+/// 地区栏（`dRegion`）的设置。
+class RegionPick {
+  const RegionPick({required this.levels, required this.requireFull, required this.hidden});
+
+  /// 选到哪一级（`limitval`）：1 省，2 市，3 区县，4 再填详细地址。
+  final int levels;
+
+  /// 要选全（`verifyFull`）：下面还有一级就得选到那一级，到 4 还要填详细地址。
+  final bool requireFull;
+
+  /// 不列出的省份（`hideProvinces`，省份的 `value`）。
+  final Set<String> hidden;
+}
+
+/// 国家栏（`dCountryV2`）的设置。
+class CountryPick {
+  const CountryPick({required this.multiple, required this.hidden});
+
+  final bool multiple;
+
+  /// 不列出的国家（`hideCountry`，国家的 `id`），如中国。
+  final Set<int> hidden;
+}
+
+/// 省市区里的一项。`children` 在接口里有时是数组、有时是以序号为键的对象，
+/// 这里都按原顺序摊成列表。
+class RegionNode {
+  const RegionNode({required this.label, required this.value, required this.children});
+
+  final String label;
+  final String value;
+  final List<RegionNode> children;
+
+  factory RegionNode.fromJson(Map<String, dynamic> json) => RegionNode(
+        label: '${json['label']}'.trim(),
+        value: '${json['value']}',
+        children: switch (json['children']) {
+          null => const [],
+          final List list => [for (final c in list) RegionNode.fromJson((c as Map).cast<String, dynamic>())],
+          final Map map => [for (final c in map.values) RegionNode.fromJson((c as Map).cast<String, dynamic>())],
+          final other => throw FormatException('地区 ${json['label']} 的 children 是 ${other.runtimeType}'),
+        },
+      );
+}
+
+/// 选好的地区存成的值，照网页 `suredata`：从这一栏的初值（[initial]）出发，
+/// 换上各级与详细地址，`address` 是非空的几样用 `/` 连起来。
+Map<String, Object?> regionValue(
+  Object? initial, {
+  required RegionNode? province,
+  required RegionNode? city,
+  required RegionNode? area,
+  required String details,
+}) {
+  Map<String, String> level(RegionNode? n) => {'label': n?.label ?? '', 'value': n?.value ?? ''};
+  return {
+    if (initial is Map) ...initial.cast<String, Object?>(),
+    'province': level(province),
+    'city': level(city),
+    'area': level(area),
+    'details': details,
+    'address': [?province?.label, ?city?.label, ?area?.label, if (details.isNotEmpty) details].join('/'),
+  };
 }
 
 /// 人员搜索栏（`dUserSearch`）的设置。搜谁、在哪个范围里搜由服务端按控件键定，
@@ -374,6 +458,10 @@ List<String> _fieldBlockers(HallFormField field, Map<String, dynamic> p) {
   return [
     ?switch (field.kind) {
       FieldKind.images => '上传图片',
+      // 用定位取地址（`type` 为真）要高德或微信的定位，这里没有。
+      FieldKind.region when '${data['type'] ?? 0}' != '0' => '定位取地址',
+      FieldKind.country when [for (final c in (data['defaultCountry'] as List?) ?? const []) if ('$c'.isNotEmpty) c].isNotEmpty =>
+        '带默认国家的国家栏',
       FieldKind.date => _dateBlocker(data),
       _ => null,
     },
@@ -623,6 +711,19 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
       person: kind == FieldKind.person ? _personSearch(data) : null,
       date: kind == FieldKind.date ? _datePick(data) : null,
       phone: type == 'dInput' && '${data['value']}' == '2',
+      region: kind == FieldKind.region
+          ? RegionPick(
+              levels: int.parse('${data['limitval'] ?? '4'}'),
+              requireFull: data['verifyFull'] == true,
+              hidden: {for (final v in (data['hideProvinces'] as List?) ?? const []) '$v'},
+            )
+          : null,
+      country: kind == FieldKind.country
+          ? CountryPick(
+              multiple: data['multiple'] == true,
+              hidden: {for (final v in (data['hideCountry'] as List?) ?? const []) int.parse('$v')},
+            )
+          : null,
       options: options,
       dateOnly: kind == FieldKind.date && data['datetype'] == 'date',
       multiple: type == 'dSelectV2' && data['isMultiple'] == true,
@@ -801,6 +902,7 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
           if (column.kind == FieldKind.person) blockers.add('重复表里的人员搜索');
           // 重复表里的起止联动按行找另一栏，还没见过。
           if (column.date?.bindKey != null) blockers.add('重复表里的起止时间');
+          if (column.kind == FieldKind.region || column.kind == FieldKind.country) blockers.add('重复表里的地区');
           blockers.addAll(_fieldBlockers(column, all[column.key]!));
         }
       default:
@@ -871,6 +973,14 @@ String? formValueText(HallFormField field, Object? raw) {
         DateMode.date => day,
         DateMode.datetime => '$day ${two(at.hour)}:${two(at.minute)}',
       };
+    case FieldKind.region:
+      if (raw is! Map) throw FormatException('地区 ${field.key} 的值是 ${raw.runtimeType}');
+      final address = '${raw['address'] ?? ''}'.trim();
+      return address.isEmpty ? null : address;
+    case FieldKind.country:
+      if (raw is! List) throw FormatException('国家 ${field.key} 的值是 ${raw.runtimeType}');
+      final names = [for (final c in raw) '${(c as Map)['name'] ?? ''}'.trim()];
+      return names.isEmpty ? null : names.join('、');
     case FieldKind.images:
       if (raw is! List) throw FormatException('图片 ${field.key} 的值是 ${raw.runtimeType}');
       if (raw.isEmpty) return null;
