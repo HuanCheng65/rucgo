@@ -431,16 +431,9 @@
   "bookingOtherEntries": "其他预约入口",
   "bookingOtherEntriesHint": "教室借用、访客预约等",
 
-  "cardSchedule": "今日日程",
-  "scheduleEmpty": "今天没有安排",
-  "scheduleAllDay": "全天",
-  "scheduleSpan": "{from}\u2013{to}",
-  "@scheduleSpan": {
-    "description": "一件事的起止时刻，写成「14:00\u201316:45」",
-    "placeholders": {
-      "from": { "type": "DateTime", "format": "Hm" },
-      "to": { "type": "DateTime", "format": "Hm" }
-    }
+  "scheduleNothingLeft": "今天没有别的安排了",
+  "@scheduleNothingLeft": {
+    "description": "「今天」页日程磁贴：今天还没结束的事一件都没有。早上一件没有、下午课都上完了都是这句"
   },
 
   "timetableTerm": "学年学期",
