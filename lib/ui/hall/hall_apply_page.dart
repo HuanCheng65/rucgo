@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -430,12 +431,14 @@ class _Editor extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => switch (field.kind) {
-        FieldKind.text || FieldKind.number || FieldKind.multiline => _TextEditor(field: field, value: value, onChanged: onChanged),
+        FieldKind.text || FieldKind.number || FieldKind.multiline || FieldKind.user =>
+          _TextEditor(field: field, value: value, onChanged: onChanged),
         FieldKind.radio => _Choices(field: field, picked: _pickedValues(value), multiple: false, onChanged: onChanged),
         FieldKind.checkbox => _Choices(field: field, picked: _pickedValues(value), multiple: true, onChanged: onChanged),
         FieldKind.select => _SelectEditor(field: field, value: value, onChanged: onChanged),
         FieldKind.date => _DateEditor(field: field, value: value, onChanged: onChanged),
-        FieldKind.user || FieldKind.serial || FieldKind.images || FieldKind.person =>
+        FieldKind.files => _FilesEditor(field: field, value: value, onChanged: onChanged),
+        FieldKind.serial || FieldKind.images || FieldKind.person =>
           throw StateError('${field.kind} 不该在这里填，见 HallForm.fillBlockers'),
       };
 }
@@ -490,9 +493,11 @@ class _TextEditorState extends State<_TextEditor> {
       maxLengthEnforcement: MaxLengthEnforcement.enforced,
       buildCounter: (_, {required currentLength, required isFocused, maxLength}) => null,
       maxLines: multiline ? 8 : 1,
-      keyboardType: switch (widget.field.kind) {
-        FieldKind.number => const TextInputType.numberWithOptions(decimal: true),
-        FieldKind.multiline => TextInputType.multiline,
+      keyboardType: switch ((widget.field.kind, widget.field.userType)) {
+        (FieldKind.number, _) => const TextInputType.numberWithOptions(decimal: true),
+        (FieldKind.multiline, _) => TextInputType.multiline,
+        (FieldKind.user, 'mobile') => TextInputType.phone,
+        (FieldKind.user, 'email') => TextInputType.emailAddress,
         _ => TextInputType.text,
       },
       decoration: InputDecoration(
@@ -670,9 +675,9 @@ class _OptionSheetState extends State<_OptionSheet> {
 
 /// 时间：点开选日期，不只到日期的再选时刻。
 ///
-/// 值写成 ISO 8601、带东八区的偏移，与已提交表单里时间栏的写法一致
-/// （`2026-11-11T18:20:32+08:00`）。发起人自己填的时间栏是什么写法还没见过真实
-/// 提交，第一次真机提交时要核对。
+/// 值的写法照网页：日期选择器给的是本地零点的 Date，提交时被序列化成 UTC 的
+/// ISO 写法，如选 12 月 1 日存成 `2026-11-30T16:00:00.000Z`。能在这里填的时间栏
+/// 只有按日期选的一种，见 HallForm.fillBlockers。
 class _DateEditor extends StatelessWidget {
   const _DateEditor({required this.field, required this.value, required this.onChanged});
 
@@ -696,8 +701,7 @@ class _DateEditor extends StatelessWidget {
       if (time == null) return;
       at = DateTime(day.year, day.month, day.day, time.hour, time.minute);
     }
-    String two(int n) => n.toString().padLeft(2, '0');
-    onChanged('${at.year}-${two(at.month)}-${two(at.day)}T${two(at.hour)}:${two(at.minute)}:00+08:00');
+    onChanged(at.toUtc().toIso8601String());
   }
 
   @override
@@ -892,6 +896,110 @@ class _NoticeSheetState extends State<_NoticeSheet> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// 附件：已传的一行一个（文件名、删除），末尾「添加附件」。选好就传，传完才进值。
+class _FilesEditor extends ConsumerStatefulWidget {
+  const _FilesEditor({required this.field, required this.value, required this.onChanged});
+
+  final HallFormField field;
+  final Object? value;
+  final ValueChanged<Object?> onChanged;
+
+  @override
+  ConsumerState<_FilesEditor> createState() => _FilesEditorState();
+}
+
+class _FilesEditorState extends ConsumerState<_FilesEditor> {
+  /// 正在上传的文件名。
+  final _uploading = <String>[];
+
+  List<Map<String, Object?>> get _files => [
+        for (final f in widget.value is List ? widget.value as List : const []) (f as Map).cast<String, Object?>(),
+      ];
+
+  Future<void> _add() async {
+    final l10n = L10n.of(context);
+    final limits = widget.field.files!;
+    final messenger = ScaffoldMessenger.of(context);
+    final file = await FilePicker.pickFile(
+      type: limits.extensions.isEmpty ? FileType.any : FileType.custom,
+      allowedExtensions: limits.extensions.isEmpty ? null : limits.extensions,
+    );
+    final path = file?.path;
+    if (file == null || path == null || !mounted) return;
+    final size = file.lengthSync() ?? await file.length();
+    if (!mounted) return;
+
+    // 先在本地把限制查掉，免得传完了才被服务端拒。
+    final extension = file.name.contains('.') ? file.name.split('.').last.toLowerCase() : '';
+    final String? refusal = switch (file) {
+      _ when limits.maxCount > 0 && _files.length >= limits.maxCount => l10n.hallFileTooMany(limits.maxCount),
+      _ when limits.extensions.isNotEmpty && !limits.extensions.contains(extension) => l10n.hallFileType(extension),
+      // 读不出大小就交给服务端判断，不在这里拦。
+      _ when size != null && size > limits.maxMegabytes * 1024 * 1024 => l10n.hallFileTooLarge(limits.maxMegabytes),
+      _ => null,
+    };
+    if (refusal != null) {
+      messenger.showSnackBar(SnackBar(content: Text(refusal)));
+      return;
+    }
+
+    setState(() => _uploading.add(file.name));
+    final result = await AsyncValue.guard(
+        () => ref.read(hallRepositoryProvider).uploadAttachment(path, file.name));
+    if (!mounted) return;
+    setState(() => _uploading.remove(file.name));
+    switch (result) {
+      case AsyncData(:final value):
+        widget.onChanged([..._files, value]);
+      case AsyncError(error: SessionExpired(:final system)):
+        await signIn(context, ref, system);
+      case AsyncError(:final error):
+        messenger.showSnackBar(SnackBar(content: Text(l10n.hallFileFailed('$error'))));
+      case AsyncLoading():
+        throw StateError('AsyncValue.guard 不会返回加载中');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final t = context.type;
+    final c = context.colors;
+    Widget row(String name, Widget trailing) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: Gap.xs),
+          child: Row(
+            children: [
+              Icon(Icons.description_outlined, size: 18, color: c.textTertiary),
+              const SizedBox(width: Gap.s),
+              Expanded(child: Text(name, style: t.body, maxLines: 1, overflow: TextOverflow.ellipsis)),
+              trailing,
+            ],
+          ),
+        );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (i, f) in _files.indexed)
+          row(
+            '${f['name']}',
+            IconButton(
+              tooltip: l10n.hallFileRemove,
+              visualDensity: VisualDensity.compact,
+              icon: Icon(Icons.close_rounded, size: 18, color: c.textTertiary),
+              onPressed: () => widget.onChanged([..._files]..removeAt(i)),
+            ),
+          ),
+        for (final name in _uploading)
+          row(name, const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: RucTextButton(label: l10n.hallFileAdd, onPressed: _add),
+        ),
+      ],
     );
   }
 }

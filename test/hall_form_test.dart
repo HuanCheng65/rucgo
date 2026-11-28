@@ -57,10 +57,10 @@ void main() {
     expect(parseHallForm(_definition, {...readAuth, 'Input_51': 'mystery'}), isA<HallFormUnsupported>());
 
     final plugins = jsonDecode(_definition['plugins'] as String) as Map<String, dynamic>;
-    (plugins['plugins'] as Map)['Input_51']['type'] = 'dFile';
+    (plugins['plugins'] as Map)['Input_51']['type'] = 'dRegion';
     final changed = {..._definition, 'plugins': jsonEncode(plugins)};
     final result = parseHallForm(changed, readAuth) as HallFormUnsupported;
-    expect(result.reasons.single, contains('dFile'));
+    expect(result.reasons.single, contains('dRegion'));
   });
 
   test('填写值：文字、单选、日期、空图片、重复表里的数字序号', () {

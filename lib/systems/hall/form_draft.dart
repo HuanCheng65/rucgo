@@ -4,6 +4,7 @@
 library;
 
 import 'form.dart';
+
 import 'rule.dart';
 
 /// 一处要用户改的地方。[key] 为 null 时是整张表的问题（验证规则的提示）。
@@ -29,6 +30,37 @@ class HallDraft {
       _reapply(form);
     }
   }
+
+  /// 网页控件挂载时对自己的值做的规整，只对此刻显示着的栏（被规则藏起来的网页不
+  /// 挂载，值保持原样；之后显示出来再挂载）：
+  ///
+  /// - 时间栏默认当前时间的，空着就填上，写法是 `moment().format()`
+  ///   （`2026-11-28T21:44:04+08:00`）；不带默认的空着写成空串；
+  /// - 单选：必填且有默认项的预选默认项（网页 `getSelectData`）。没选的单选网页
+  ///   有时写成 `{"name": ""}`、有时保持初始的 `[]`，都表示没选；这里不规整。
+  ///
+  /// 2026-11-28 拿「就业协议用印」「户籍材料扫描件」「户籍材料原件预约」三表与
+  /// 网页 `getSaveFormData` 逐项对照：键完全一致，值除当前时刻与没选的单选外完全
+  /// 一致。
+  void _mount(HallForm form) {
+    final values = _values[form.id]!;
+    for (final field in form.blocks.whereType<HallFormField>()) {
+      if (!visible(form, field.key)) continue;
+      final value = values[field.key];
+      if (field.kind == FieldKind.date && _isEmpty(value)) {
+        // 显示着的空时间栏网页写成空串，藏着的保持 null。
+        values[field.key] = field.defaultNow ? _momentNow(now()) : '';
+      }
+      if (field.kind == FieldKind.radio && field.access == FieldAccess.required && _isEmpty(value)) {
+        if (field.defaultOption case final FieldOption preset) {
+          values[field.key] = {'name': preset.name, 'value': preset.value};
+        }
+      }
+    }
+  }
+
+  /// 取当前时刻，测试里换掉。
+  static DateTime Function() now = DateTime.now;
 
   final List<HallForm> forms;
   final Map<int, Map<String, Object?>> _values;
@@ -59,6 +91,7 @@ class HallDraft {
         values[key] = _copy(form.initial[key]);
       }
     }
+    _mount(form);
   }
 
   /// 提交前要改的地方：显示着又必填却没填的栏，以及成立的验证规则。
@@ -128,12 +161,26 @@ class HallDraft {
       };
 }
 
+/// `moment().format()` 的写法：本地时间带时区偏移，到秒。
+String _momentNow(DateTime at) {
+  String two(int n) => n.toString().padLeft(2, '0');
+  final offset = at.timeZoneOffset;
+  final sign = offset.isNegative ? '-' : '+';
+  final minutes = offset.inMinutes.abs();
+  return '${at.year}-${two(at.month)}-${two(at.day)}T${two(at.hour)}:${two(at.minute)}:${two(at.second)}'
+      '$sign${two(minutes ~/ 60)}:${two(minutes % 60)}';
+}
+
 bool _isEmpty(Object? v) => switch (v) {
       null => true,
       final String s => s.trim().isEmpty,
       final List l => l.isEmpty,
       // 单选没选是空对象；人员没选是 uid 为空。
-      final Map m => m.isEmpty || (m.containsKey('uid') && '${m['uid']}'.isEmpty) || (m.containsKey('value') && '${m['value']}'.isEmpty),
+      final Map m => m.isEmpty ||
+          (m.containsKey('uid') && '${m['uid']}'.isEmpty) ||
+          (m.containsKey('value') && '${m['value']}'.isEmpty) ||
+          // 没选的单选：只有一个空的 name。
+          (!m.containsKey('value') && !m.containsKey('uid') && '${m['name'] ?? ''}'.isEmpty),
       _ => false,
     };
 

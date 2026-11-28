@@ -83,6 +83,22 @@ class SessionManager {
     });
   }
 
+  /// 上传文件：多部分表单 POST，不签名（理由同 [postForm]）。[body] 每次现造。
+  Future<Response<dynamic>> postMultipart(
+    RemoteSystem system,
+    Uri url,
+    FormData Function() body,
+  ) async {
+    if (system.signer != null) {
+      throw ArgumentError.value('$url', 'url', '${system.id.name} 的请求要签名，上传这条路不签名');
+    }
+    await _seed(system);
+    return _refreshOnce(system, () async {
+      final credential = await _headersFor(system);
+      return http.postMultipart(url, body, system, headers: credential);
+    });
+  }
+
   /// 给一个 POST 的请求体签名。
   ///
   /// 要签名的系统只能发 Map 形式的请求体：摘要是逐个键值拼出来的，别的形状根本

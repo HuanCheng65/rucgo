@@ -140,6 +140,34 @@ class RucHttp {
         return _postFormOnce(url, fields, headers);
       });
 
+  /// 多部分表单 POST（上传文件）。会话与跳转的处理与 [postForm] 相同。
+  ///
+  /// 请求体由 [body] 现造：dio 的 [FormData] 发过一次就不能再发，而跳转之后要
+  /// 原样重发一次。
+  Future<Response<dynamic>> postMultipart(
+    Uri url,
+    FormData Function() body,
+    RemoteSystem system, {
+    Map<String, String> headers = const {},
+  }) =>
+      _settle(system, url, () async {
+        Future<(Uri, Response<dynamic>)> once() async {
+          final response = await _dio.postUri<dynamic>(
+            url,
+            data: body(),
+            options: Options(headers: {'Referer': '${url.origin}/', ...headers}),
+          );
+          final location = response.headers.value('location');
+          return (location == null ? url : url.resolve(location), response);
+        }
+
+        final (terminal, response) = await once();
+        if (!_redirects(response)) return (terminal, response);
+        // 与 [postForm] 同理：先沿 GET 把子系统的会话领回来，再重发。
+        await _follow(terminal, headers: headers);
+        return once();
+      });
+
   static bool _redirects(Response<dynamic> response) {
     final status = response.statusCode!;
     return status >= 300 && status < 400;

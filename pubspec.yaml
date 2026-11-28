@@ -88,6 +88,10 @@ dependencies:
   # （安卓的 BiometricPrompt），不自造密码。官方插件。
   local_auth: ^3.0.2
 
+  # 办事大厅表单的「插入附件」要从手机里选文件上传。系统的文件选择器各平台写法
+  # 不同，用社区的标准插件，不自己接。
+  file_picker: ^13.4.1
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

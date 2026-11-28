@@ -964,5 +964,15 @@
   "hallTooShort": "{label}至少 {count} 字",
   "@hallTooShort": {"placeholders": {"label": {"type": "String"}, "count": {"type": "int"}}},
   "hallTooLong": "{label}最多 {count} 字",
-  "@hallTooLong": {"placeholders": {"label": {"type": "String"}, "count": {"type": "int"}}}
+  "@hallTooLong": {"placeholders": {"label": {"type": "String"}, "count": {"type": "int"}}},
+  "hallFileAdd": "添加附件",
+  "hallFileRemove": "移除",
+  "hallFileTooMany": "最多上传 {count} 个附件",
+  "@hallFileTooMany": {"placeholders": {"count": {"type": "int"}}},
+  "hallFileType": "不支持 {ext} 格式的文件",
+  "@hallFileType": {"placeholders": {"ext": {"type": "String"}}},
+  "hallFileTooLarge": "单个文件不能超过 {mb} MB",
+  "@hallFileTooLarge": {"placeholders": {"mb": {"type": "int"}}},
+  "hallFileFailed": "上传失败：{reason}",
+  "@hallFileFailed": {"placeholders": {"reason": {"type": "String"}}}
 }

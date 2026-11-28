@@ -80,7 +80,23 @@ class HallFormField extends FormBlock {
     this.minWords,
     this.maxWords,
     this.maxPicks,
+    this.files,
+    this.defaultNow = false,
+    this.defaultOption,
+    this.userType,
   });
+
+  /// 用户信息栏取的是哪一项，如 `mobile`、`email`（`userType`）。
+  final String? userType;
+
+  /// 时间栏默认填当前时间（`defaulttime` 为 `thistime`）。
+  final bool defaultNow;
+
+  /// 单选的默认项（选项的 `default` 为 1）。
+  final FieldOption? defaultOption;
+
+  /// 附件的限制；不是附件栏为 null。
+  final FileLimits? files;
 
   /// 值是数组（下拉 V2、复选）而不是单个对象（单选、下拉）。
   final bool listValued;
@@ -167,6 +183,9 @@ enum FieldKind {
 
   /// 人员搜索（`dUserSearch`）：`{uid, name, read_show_name}`，没选时都是空串。
   person,
+
+  /// 附件（`dFile`）：`[{name, url, id}]`，与网页 `uploadFile` 存的一样。
+  files,
 }
 
 const _kinds = {
@@ -182,6 +201,7 @@ const _kinds = {
   'dCalendar': FieldKind.date,
   'dXImage': FieldKind.images,
   'dUserSearch': FieldKind.person,
+  'dFile': FieldKind.files,
 };
 
 /// 不画在表单上的控件：规则（数据源、转化、验证、运算）、变量、弹窗提示、打印
@@ -194,6 +214,20 @@ const _invisible = {
 const _containers = {'dTable', 'dOneColumn'};
 
 final _site = Uri.parse('https://service.ruc.edu.cn/');
+
+/// 附件栏的限制，取自 `dFile` 的设置。
+class FileLimits {
+  const FileLimits({required this.maxCount, required this.maxMegabytes, required this.extensions});
+
+  /// 最多几个；0 为不限（`maxNum`）。
+  final int maxCount;
+
+  /// 单个文件不超过几 MB（`MBlimit`）。
+  final int maxMegabytes;
+
+  /// 允许的扩展名（`limitALL`），小写不带点。
+  final List<String> extensions;
+}
 
 /// 一条提交前的验证。
 class FormCheck {
@@ -227,8 +261,7 @@ List<String> _fieldBlockers(HallFormField field, Map<String, dynamic> p) {
     ?switch (field.kind) {
       FieldKind.images => '上传图片',
       FieldKind.person => '人员搜索',
-      // 发起人自己填的时间存成什么写法，还没见过真实提交。
-      FieldKind.date => '时间',
+      FieldKind.date => _dateBlocker(data),
       _ => null,
     },
     // 单行输入的「手机号」「链接」类型各有校验与显示，还没做。
@@ -237,6 +270,17 @@ List<String> _fieldBlockers(HallFormField field, Map<String, dynamic> p) {
     if (data['linkage'] is List && (data['linkage'] as List).isNotEmpty) '选项联动',
     if ('${data['min'] ?? ''}'.isNotEmpty || '${data['max'] ?? ''}'.isNotEmpty) '复选数量限制',
   ];
+}
+
+/// 时间栏能不能填。只认按日期选、不带默认值、不与别的时间栏联动的那种；值的写法
+/// 已核实（网页把选中的日期存成 Date，提交时序列化成 UTC 的 ISO 写法）。
+String? _dateBlocker(Map data) {
+  if (data['datetype'] != 'date') return '按年或月选的时间';
+  // 默认填当前时间的写法已核实（`moment().format()`），别的默认方式还没有。
+  if (!const {'notime', 'thistime'}.contains('${data['defaulttime'] ?? 'notime'}')) return '带默认值的时间';
+  if (data['isthistimeBind'] == true || '${data['thistimeType'] ?? ''}'.isNotEmpty) return '起止联动的时间';
+  if ('${data['disableType'] ?? ''}'.isNotEmpty) return '限定可选范围的时间';
+  return null;
 }
 
 /// 只给人看、不存值的控件。
@@ -376,16 +420,34 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
       return null;
     }
     final placeholder = '${data['placeholder'] ?? ''}'.trim();
+    // 用户信息由系统按发起人填好；设了「允许修改」的（联系电话、邮箱这类）才能改，
+    // 其余不论权限都只读，与网页一致。
+    final userLocked = kind == FieldKind.user && data['ischange'] != '是';
     int? count(Object? v) => switch ('${v ?? ''}'.trim()) { '' => null, final t => int.tryParse(t) };
     return HallFormField(
       listValued: type == 'dSelectV2' || type == 'dCheckbox',
       minWords: count(data['minWord']),
       maxWords: count(data['maxWord']) ?? (type == 'dInput' ? count(data['wordlimit']) : null),
       maxPicks: type == 'dSelectV2' && data['isMultiple'] == true ? count(data['multipleLimit']) : null,
+      defaultNow: kind == FieldKind.date && data['defaulttime'] == 'thistime',
+      defaultOption: kind == FieldKind.radio
+          ? [
+              for (final o in (data['options'] as List?) ?? const [])
+                if ('${(o as Map)['default']}' == '1') FieldOption('${o['name']}'.trim(), '${o['value']}'.trim()),
+            ].firstOrNull
+          : null,
+      files: kind == FieldKind.files
+          ? FileLimits(
+              maxCount: count(data['maxNum']) ?? 0,
+              maxMegabytes: count(data['MBlimit']) ?? 10,
+              extensions: [for (final e in (data['limitALL'] as List?) ?? const []) '$e'.toLowerCase()],
+            )
+          : null,
       key: p['key'] as String,
       kind: kind,
       label: label(p),
-      access: access(p),
+      access: userLocked && access(p) != FieldAccess.hidden ? FieldAccess.readonly : access(p),
+      userType: kind == FieldKind.user ? '${data['userType'] ?? ''}' : null,
       options: options,
       dateOnly: kind == FieldKind.date && data['datetype'] == 'date',
       multiple: type == 'dSelectV2' && data['isMultiple'] == true,
@@ -463,6 +525,10 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
             minWords: f.minWords,
             maxWords: f.maxWords,
             maxPicks: f.maxPicks,
+            files: f.files,
+            defaultNow: f.defaultNow,
+            defaultOption: f.defaultOption,
+            userType: f.userType,
           ));
         }
       }
@@ -630,6 +696,10 @@ String? formValueText(HallFormField field, Object? raw) {
             null => throw FormatException('${field.key} 的选项是 null'),
           },
       ];
+      return names.isEmpty ? null : names.join('、');
+    case FieldKind.files:
+      if (raw is! List) throw FormatException('附件 ${field.key} 的值是 ${raw.runtimeType}');
+      final names = [for (final f in raw) '${(f as Map)['name'] ?? ''}'.trim()];
       return names.isEmpty ? null : names.join('、');
     case FieldKind.person:
       if (raw is! Map) throw FormatException('人员 ${field.key} 的值是 ${raw.runtimeType}');

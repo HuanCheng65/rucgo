@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:dio/dio.dart';
+
 import '../../auth/session_manager.dart';
 import '../../auth/topology.dart';
 import '../json.dart';
@@ -195,6 +197,29 @@ class HallRepository {
       throw HallFieldErrors(body['d'], '${body['m'] ?? ''}'.trim());
     }
     parseReserveEnvelope(body);
+  }
+
+  /// 上传一个附件，返回附件栏里要存的那一项 `{name, url, id}`。
+  ///
+  /// 与网页 `dFile.uploadFile` 相同：文件放在 `upfile` 字段，发起时 `inst_id` 为 0；
+  /// 成功时 `state` 为 `SUCCESS`，返回体的类型标的是 text/html，内容却是 JSON。
+  /// 2026-11-28 用一个测试文件实测过一次。
+  Future<Map<String, Object>> uploadAttachment(String path, String name) async {
+    final response = await _sessions.postMultipart(
+      serviceHallSystem,
+      _base.resolve('site/attach/auth-upload').replace(queryParameters: {'category': 'all', 'inst_id': '0'}),
+      () => FormData.fromMap({'upfile': MultipartFile.fromFileSync(path, filename: name)}),
+    );
+    final body = asJsonObject(response.data);
+    if (body['state'] != 'SUCCESS') {
+      throw ReserveRejected(message: '${body['state'] ?? ''}'.trim(), code: 'upload');
+    }
+    final id = body['id'] as int;
+    return {
+      'name': '${body['original'] ?? name}',
+      'url': _base.resolve('site/attach/auth-download').replace(queryParameters: {'file_id': '$id'}).toString(),
+      'id': id,
+    };
   }
 
   /// 一页通知消息，新的在前。

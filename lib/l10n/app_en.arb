@@ -709,5 +709,15 @@
   "hallTooShort": "{label} needs at least {count} characters",
   "@hallTooShort": {"placeholders": {"label": {"type": "String"}, "count": {"type": "int"}}},
   "hallTooLong": "{label} allows at most {count} characters",
-  "@hallTooLong": {"placeholders": {"label": {"type": "String"}, "count": {"type": "int"}}}
+  "@hallTooLong": {"placeholders": {"label": {"type": "String"}, "count": {"type": "int"}}},
+  "hallFileAdd": "Add attachment",
+  "hallFileRemove": "Remove",
+  "hallFileTooMany": "Up to {count} attachments",
+  "@hallFileTooMany": {"placeholders": {"count": {"type": "int"}}},
+  "hallFileType": "{ext} files are not accepted",
+  "@hallFileType": {"placeholders": {"ext": {"type": "String"}}},
+  "hallFileTooLarge": "Each file must be under {mb} MB",
+  "@hallFileTooLarge": {"placeholders": {"mb": {"type": "int"}}},
+  "hallFileFailed": "Upload failed: {reason}",
+  "@hallFileFailed": {"placeholders": {"reason": {"type": "String"}}}
 }

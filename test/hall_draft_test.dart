@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +16,8 @@ String _short(String label, int n) => '$label至少 $n 字';
 String _long(String label, int n) => '$label最多 $n 字';
 
 void main() {
+  _mountTests();
+
   group('研讨室预约（1565），发起环节的权限', () {
     final launch = {
       'User_30': 'front_readonly', 'User_32': 'front_readonly', 'User_54': 'forbidden', 'User_73': 'front_readonly',
@@ -84,5 +87,52 @@ void main() {
       expect(draft.visible(form, 'UserSearch_146'), isFalse);
       expect((draft.valueOf(form, 'UserSearch_146') as Map)['uid'], '');
     });
+  });
+}
+
+void _mountTests() {
+  // 网页控件挂载时对值的规整，2026-11-28 与网页 getSaveFormData 对照得来。
+  HallForm form(List<Map<String, Object?>> fields) => parseHallForm({
+        'id': 1,
+        'name': '样表',
+        'table': jsonEncode({'layoutPluginSort': ['Table_1']}),
+        'plugins': jsonEncode({
+          'plugins': {
+            'Table_1': {
+              'key': 'Table_1', 'type': 'dTable', 'mobileshow': true, 'status': {'isshow': true},
+              'attr': {'data': {'tableData': {'trs': [{'tds': [for (final f in fields) {'dataid': f['key']}]}]}}, 'style': {}},
+            },
+            for (final f in fields)
+              f['key']! as String: {
+                'mobileshow': true, 'status': {'isshow': true, 'required': f['required'] ?? false},
+                'description': f['key'], 'initdata': f['init'], 'lkey': 'Table_1',
+                'attr': {'data': f['data'], 'style': {}},
+                ...f,
+              },
+          },
+          'rtplugins': [],
+        }),
+      }, const {}) as HallForm;
+
+  test('时间栏：默认当前时间的填上 moment 写法，不带默认的空着写成空串', () {
+    HallDraft.now = () => DateTime(2026, 11, 28, 21, 44, 4);
+    addTearDown(() => HallDraft.now = DateTime.now);
+    final f = form([
+      {'key': 'Calendar_1', 'type': 'dCalendar', 'init': null, 'data': {'datetype': 'date', 'defaulttime': 'thistime'}},
+      {'key': 'Calendar_2', 'type': 'dCalendar', 'init': null, 'data': {'datetype': 'date', 'defaulttime': 'notime'}},
+    ]);
+    final values = HallDraft([f], const {}).payload()[1]!;
+    expect(values['Calendar_1'], startsWith('2026-11-28T21:44:04+'));
+    expect(values['Calendar_2'], '');
+  });
+
+  test('必填单选有默认项的预先选上；没有默认项的保持原样', () {
+    final f = form([
+      {'key': 'Radio_1', 'type': 'dRadio', 'init': [], 'required': true, 'data': {'options': [{'name': '甲', 'value': '1', 'default': 0}, {'name': '乙', 'value': '2', 'default': 1}]}},
+      {'key': 'Radio_2', 'type': 'dRadio', 'init': [], 'required': true, 'data': {'options': [{'name': '甲', 'value': '1', 'default': 0}]}},
+    ]);
+    final values = HallDraft([f], const {}).payload()[1]!;
+    expect(values['Radio_1'], {'name': '乙', 'value': '2'});
+    expect(values['Radio_2'], <Object?>[]);
   });
 }
