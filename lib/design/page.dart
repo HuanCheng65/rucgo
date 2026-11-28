@@ -5,6 +5,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import 'motion.dart';
+import 'motion_kit.dart';
 import 'tokens.dart';
 
 /// 顶栏一行的高度，不含状态栏。
@@ -105,8 +107,34 @@ class _RucPageState extends State<RucPage> {
   bool _onScroll(ScrollNotification n) {
     if (n.depth == 0 && n.metrics.axis == Axis.vertical) {
       _offset.value = n.metrics.pixels;
+      if (n is ScrollEndNotification) _settleTitle(n);
     }
     return false;
+  }
+
+  /// 停在大标题收到一半的地方时，就近吸到全展开或全收起。
+  ///
+  /// 不吸的话，页面会停在大标题半透明、小标题也半透明的样子：两个标题都在，又都
+  /// 看不清。只在大标题那一段里吸，往下读正文时停在哪都不动。
+  void _settleTitle(ScrollEndNotification n) {
+    if (!widget.large) return;
+    final h = _largeHeight.value;
+    final m = n.metrics;
+    final y = m.pixels;
+    // 内容不够把大标题整个滚走的页面不吸：吸上去会被弹回来。
+    if (h == 0 || y <= 0 || y >= h || m.maxScrollExtent < h) return;
+    final position = Scrollable.maybeOf(n.context!)?.position;
+    if (position == null) return;
+    final to = y < h / 2 ? 0.0 : h;
+    // 等这一次滚动收尾再接着动，不在通知回调里换掉正在结束的滚动。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !position.hasPixels || position.pixels != y) return;
+      if (Motion.reduced(context)) {
+        position.jumpTo(to);
+      } else {
+        position.animateTo(to, duration: Motion.enter, curve: Motion.enterCurve);
+      }
+    });
   }
 
   @override
@@ -214,7 +242,7 @@ class RucFixedPage extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _BarRow(title: title, titleOpacity: 1, actions: actions),
+          _BarRow(title: title, actions: actions),
           ?pinned,
           // 不滚动的正文没有可以钻到手势条底下的内容，底边照旧让开。
           Expanded(child: SafeArea(top: false, child: body)),
@@ -287,8 +315,10 @@ class RucBarAction extends StatelessWidget {
           backgroundColor: c.brand,
           smallSize: 7,
           offset: const Offset(-6, 6),
-          child: Opacity(
+          child: AnimatedOpacity(
             opacity: onPressed == null ? 0.4 : 1,
+            duration: Motion.press,
+            curve: Motion.pressCurve,
             child: GlassButton(
               useOwnLayer: true,
               width: 40,
@@ -298,13 +328,23 @@ class RucBarAction extends StatelessWidget {
               label: tooltip,
               enabled: enabled,
               onTap: onPressed ?? () {},
-              icon: busy
-                  ? SizedBox.square(
-                      dimension: 18,
-                      child: CircularProgressIndicator(
-                          strokeWidth: 2, color: c.textTertiary),
-                    )
-                  : Icon(icon),
+              icon: RucSwitcher(
+                fast: true,
+                scale: true,
+                alignment: Alignment.center,
+                child: busy
+                    ? SizedBox.square(
+                        key: const ValueKey('busy'),
+                        dimension: 18,
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2, color: c.textTertiary),
+                      )
+                    // 换了图标（按周、按天）也在原地交替，不硬切。
+                    : Icon(icon,
+                        key: ValueKey(icon),
+                        size: 22,
+                        color: c.textPrimary),
+              ),
             ),
           ),
         ),
@@ -335,24 +375,29 @@ class _TopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final large = largeHeight;
+    final scroll = Listenable.merge([offset, ?large]);
+    // 滚动的每一帧只重算两个透明度。那一行（返回键、标题、玻璃按钮）只建一次，
+    // 作为 child 传进去：每滚一个像素都把几颗玻璃按钮重建一遍是白做的工。
     return ListenableBuilder(
-      listenable: Listenable.merge([offset, ?large]),
-      builder: (context, _) {
-        final y = offset.value;
-        final titleOpacity = large == null
-            ? 1.0
-            : ((y - large.value * 0.45) / (large.value * 0.2)).clamp(0.0, 1.0);
-        return _Backdrop(
-          // 内容一钻到顶栏下面就铺模糊；还没滚动时顶栏是透明的，与页面连成一片。
-          opacity: (y / Gap.m).clamp(0.0, 1.0),
-          tail: tail,
-          child: _BarRow(
-            title: title,
-            titleOpacity: titleOpacity,
-            actions: actions,
-          ),
-        );
-      },
+      listenable: offset,
+      builder: (context, child) => _Backdrop(
+        // 内容一钻到顶栏下面就铺模糊；还没滚动时顶栏是透明的，与页面连成一片。
+        opacity: (offset.value / Gap.m).clamp(0.0, 1.0),
+        tail: tail,
+        child: child!,
+      ),
+      child: _BarRow(
+        title: title,
+        actions: actions,
+        titleOpacity: large == null
+            ? null
+            : (
+                listenable: scroll,
+                value: () => ((offset.value - large.value * 0.45) /
+                        (large.value * 0.2))
+                    .clamp(0.0, 1.0),
+              ),
+      ),
     );
   }
 }
@@ -361,17 +406,25 @@ class _TopBar extends StatelessWidget {
 class _BarRow extends StatelessWidget {
   const _BarRow({
     required this.title,
-    required this.titleOpacity,
+    this.titleOpacity,
     required this.actions,
   });
 
   final String title;
-  final double titleOpacity;
+
+  /// 小标题此刻的透明度，随滚动变。为空表示一直显示。
+  final ({Listenable listenable, double Function() value})? titleOpacity;
   final List<Widget> actions;
 
   @override
   Widget build(BuildContext context) {
     final canPop = ModalRoute.of(context)?.impliesAppBarDismissal ?? false;
+    final text = Text(
+      title,
+      style: context.type.barTitle,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
     return Padding(
       padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
       child: SizedBox(
@@ -390,18 +443,21 @@ class _BarRow extends StatelessWidget {
             else
               const SizedBox(width: pageInset + Gap.xs),
             Expanded(
-              // 完全淡出时不放进树里：大标题还在的时候，读屏不该把标题念两遍。
-              child: titleOpacity == 0
-                  ? const SizedBox.shrink()
-                  : Opacity(
-                      opacity: titleOpacity,
-                      child: Text(
-                        title,
-                        style: context.type.barTitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
+              child: switch (titleOpacity) {
+                null => text,
+                final fade => ListenableBuilder(
+                    listenable: fade.listenable,
+                    builder: (context, text) {
+                      final o = fade.value();
+                      // 完全淡出时不放进树里：大标题还在的时候，读屏不该把标题
+                      // 念两遍。
+                      return o == 0
+                          ? const SizedBox.shrink()
+                          : Opacity(opacity: o, child: text);
+                    },
+                    child: text,
+                  ),
+              },
             ),
             ...actions,
             const SizedBox(width: Gap.s),

@@ -3,6 +3,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import '../design/motion.dart';
 import '../design/tokens.dart';
 import '../l10n/l10n.dart';
 import 'card/card_page.dart';
@@ -58,9 +59,12 @@ class _AppShellState extends State<AppShell> {
       // 再点一次当前标签：回到顶部，大标题展开。
       final controller = _controllers[index];
       if (controller.hasClients) {
-        controller.animateTo(0,
-            duration: const Duration(milliseconds: 320),
-            curve: Curves.easeOutCubic);
+        if (Motion.reduced(context)) {
+          controller.jumpTo(0);
+        } else {
+          controller.animateTo(0,
+              duration: Motion.page, curve: Motion.pageCurve);
+        }
       }
       return;
     }
@@ -198,6 +202,10 @@ class _FloatingBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final bg = context.colors.background;
     final fade = bottom + _barHeight + Gap.xxl;
+    // 让开与回来是两种变化：让开是退出，快、向外加速；回来是进入，快速减速落定。
+    // 渐隐的底与底栏同一条曲线、同一个时长，一起走，不各走各的。
+    final duration = hidden ? Motion.exit : Motion.enter;
+    final curve = hidden ? Motion.exitCurve : Motion.enterCurve;
     return SizedBox(
       height: fade,
       child: Stack(
@@ -208,7 +216,8 @@ class _FloatingBar extends StatelessWidget {
             child: IgnorePointer(
               child: AnimatedOpacity(
                 opacity: hidden ? 0 : 1,
-                duration: const Duration(milliseconds: 200),
+                duration: duration,
+                curve: curve,
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
@@ -248,9 +257,19 @@ class _FloatingBar extends StatelessWidget {
             child: AnimatedSlide(
               // 连同与底边的距离一起滑出屏幕。
               offset: hidden ? Offset(0, 1 + bottom / _barHeight + 0.2) : Offset.zero,
-              duration: const Duration(milliseconds: 280),
-              curve: Curves.easeOutCubic,
-              child: child,
+              // 减少动态效果时不滑，直接淡出淡入。
+              duration: Motion.of(context, duration),
+              curve: curve,
+              child: Motion.reduced(context)
+                  ? IgnorePointer(
+                      ignoring: hidden,
+                      child: AnimatedOpacity(
+                          opacity: hidden ? 0 : 1,
+                          duration: duration,
+                          curve: curve,
+                          child: child),
+                    )
+                  : child,
             ),
           ),
         ],
