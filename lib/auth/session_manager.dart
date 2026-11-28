@@ -163,8 +163,11 @@ class SessionManager {
       case CookieTransport():
         return 'Cookie';
       case StorageTokenTransport():
-        final raw = await readWebStorage(transport.origin, transport.storageKey);
-        if (raw == null) return '未取到 ${transport.storageKey}';
+        final read = await readWebStorage(
+            transport.origin, transport.storageKey,
+            atLogin: _atLoginPage);
+        final raw = read.value;
+        if (raw == null) return '未取到 ${transport.storageKey}，页面停在 ${read.page}';
         return '${transport.storageKey} 长度 ${raw.length}，'
             '首字符编码 ${raw.codeUnitAt(0)}，'
             '形如 JWT ${raw.startsWith('eyJ')}';
@@ -213,12 +216,14 @@ class SessionManager {
       case CookieTransport():
         return const {};
       case StorageTokenTransport():
-        final token =
-            await readWebStorage(transport.origin, transport.storageKey);
-        if (token == null || token.isEmpty) {
-          // 取不到凭据与凭据过期是同一回事：都要用户重新登录。这里不返回空头
-          // 硬发一个注定失败的请求，那只会把原因藏起来。
-          throw SessionExpired(system, system.probe, transport.origin);
+        final read = await readWebStorage(
+            transport.origin, transport.storageKey,
+            atLogin: _atLoginPage);
+        final token = read.value;
+        if (token == null) {
+          // 页面停在登录页：没登录，要用户登录。这里不返回空头硬发一个注定失败的
+          // 请求，那只会把原因藏起来。
+          throw SessionExpired(system, system.probe, read.page!);
         }
 
         // 凭据与会话是绑定的，必须成对搬运。
@@ -286,9 +291,19 @@ class SessionManager {
     );
 
     final body = exchanged.data;
-    if (body is! Map || '${body['code']}' != '200') {
+    if (body is! Map) {
       throw StateError('${system.id.name} 用票据换令牌失败：'
-          'HTTP ${exchanged.statusCode}，${body is Map ? body['message'] : body}');
+          'HTTP ${exchanged.statusCode}，返回的不是 JSON 对象：$body');
+    }
+    if ('${body['code']}' != '200') {
+      // 服务端好好回了话、说了不给的原因，就是这个账号被拒（实测校友身份：
+      // 「用户(…)已被禁用」）。没说原因的才是没见过的情况。
+      final reason = body['message'];
+      if (reason is String && reason.isNotEmpty) {
+        throw AccessDenied(system, reason);
+      }
+      throw StateError('${system.id.name} 用票据换令牌失败：'
+          'HTTP ${exchanged.statusCode}，code=${body['code']}');
     }
 
     final token = ((body['data'] as Map?)?['token'] as Map?)?['access_token'];
@@ -343,4 +358,9 @@ class SessionManager {
     }
     return token;
   }
+
+  /// 认证方的登录页：CAS 的，或微人大的。无头 WebView 停在这里就是没登录。
+  static bool _atLoginPage(Uri page) =>
+      (page.host == 'cas.ruc.edu.cn' && page.path == '/cas/login') ||
+      (page.host == 'v.ruc.edu.cn' && page.path == '/account/login');
 }

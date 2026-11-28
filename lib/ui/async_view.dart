@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../auth/topology.dart';
 import '../design/components.dart';
+import '../l10n/l10n.dart';
 import '../net/http_client.dart';
 import '../state/dependencies.dart';
 import 'failure.dart';
@@ -54,6 +55,10 @@ class RucAsync<T> extends ConsumerWidget {
       return switch (value.error!) {
         SessionExpired(:final system) => RucNeedsLogin(
             system: system, onSignIn: () => signIn(context, ref, system)),
+        // 系统明说不让用：照原话说，重试与登录都没用，不给按钮。
+        AccessDenied(:final system, :final reason) => RucMessage(
+            icon: Icons.block_rounded,
+            text: '${system.label(L10n.of(context))}：$reason'),
         final error => RucFailure(error: error, onRetry: onRetry),
       };
     }

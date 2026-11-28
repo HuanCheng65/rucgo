@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../design/components.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../net/http_client.dart';
 import '../../state/booking.dart';
 import '../../systems/booking/booking.dart';
 import '../async_view.dart';
@@ -24,6 +25,11 @@ class ReservationsCard extends ConsumerWidget {
     final l10n = L10n.of(context);
     final records = ref.watch(myReservationsProvider);
     if (!records.showsValue && !(records.hasError && !records.isLoading)) {
+      return const SizedBox.shrink();
+    }
+    // 预约系统明说这个身份不能用（切到校友时就是这样）：那就没有可去的预约，
+    // 卡片不出现。原因在预约页里照原话写着。
+    if (records.error is AccessDenied && !records.isLoading) {
       return const SizedBox.shrink();
     }
 

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/net/http_client.dart';
 import 'package:rucgo/systems/json.dart';
 import 'package:rucgo/systems/smartcard/datajson.dart';
 import 'package:rucgo/systems/smartcard/smartcard.dart';
@@ -51,6 +52,14 @@ void main() {
   });
 
   group('落地地址', () {
+    test('被送到错误页是系统不放这个身份进去，不是流程变了', () {
+      expect(
+        () => SmartcardLanding.fromTerminal(
+            Uri.parse('https://smartcard.ruc.edu.cn/?isError=ERROR#')),
+        throwsA(isA<AccessDenied>()),
+      );
+    });
+
     test('身份在片段里', () {
       final landing = SmartcardLanding.fromTerminal(Uri.parse(
           'https://smartcard.ruc.edu.cn#/pages/homepage/index/index'

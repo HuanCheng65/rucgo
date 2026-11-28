@@ -6,6 +6,23 @@ import 'package:dio_cookie_manager/dio_cookie_manager.dart';
 
 import '../auth/topology.dart';
 
+/// 系统明确不让当前身份用，并且说了原因（或者把人送到了它的错误页）。
+///
+/// 与 [SessionExpired] 不同：重新登录没用，账号本身在那个系统里被拒。也不是程序
+/// 出错：服务端好好地回了话。界面照原话显示，不包成「加载失败」。换了身份（比如
+/// 切到校友）之后最常见——研究生在用的系统，校友账号多半被禁用或者没开户。
+class AccessDenied implements Exception {
+  AccessDenied(this.system, this.reason);
+
+  final RemoteSystem system;
+
+  /// 服务端的原话；没给原话时是对发生了什么的如实描述。
+  final String reason;
+
+  @override
+  String toString() => 'AccessDenied(${system.id.name}: $reason)';
+}
+
 /// 某个认证方的凭据已失效，需要用户重新登录。
 ///
 /// 不在拦截器里自动重试：自动重试意味着要围绕一个需要用户操作的 WebView 给并发

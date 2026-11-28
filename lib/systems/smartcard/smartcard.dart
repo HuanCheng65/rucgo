@@ -1,5 +1,8 @@
 import 'dart:typed_data';
 
+import '../../auth/topology.dart';
+import '../../net/http_client.dart';
+
 /// 校园卡系统里的金额一律换算成**分**，用整数存。
 ///
 /// 服务端给的是 `"-1.06"`、`"4.30"` 这样的字符串，换成浮点数再相加会差出几分钱，
@@ -48,6 +51,11 @@ class SmartcardLanding {
   const SmartcardLanding({required this.openid, required this.userType});
 
   factory SmartcardLanding.fromTerminal(Uri terminal) {
+    // 入口链把人送到校园卡自己的错误页：系统不放这个身份进去。实测切到校友身份
+    // （本科学号）时就是这样，片段是空的，没有原因可读。
+    if (terminal.queryParameters['isError'] == 'ERROR') {
+      throw AccessDenied(smartcardSystem, '进入校园卡系统时被送到了它的错误页');
+    }
     final query = Uri.parse(terminal.fragment).queryParameters;
     final openid = query['openid'];
     final userType = query['usertype'];

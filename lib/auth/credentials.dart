@@ -124,7 +124,7 @@ class OAuthTicketTransport extends CredentialTransport {
   final bool Function(Uri terminal, dynamic response) stalledAtLogin;
 }
 
-/// 从 WebView 的本地存储里读出一个键值，取不到返回 null。
+/// 从 WebView 的本地存储里读出一个键值。
 ///
 /// 用无头 WebView：加载页面、执行 JS 取值、销毁，全程不出现任何界面，用户无感。
 /// 之所以必须借道 WebView，是因为本地存储由浏览器内核持有，原生侧没有别的入口。
@@ -133,9 +133,14 @@ class OAuthTicketTransport extends CredentialTransport {
 /// 本科教务的单页应用要先跑 JS、调接口拿到未认证的错误码、跳去认证方换码、再跳
 /// 回来，才把凭据写进本地存储——中间隔着好几次导航。在第一次加载结束时读，读到
 /// 的必然是空。
-Future<String?> readWebStorage(
+///
+/// **等不到时要分清为什么。**页面停在认证方的登录页（[atLogin] 认得出）是没登录，
+/// 返回 [StorageRead.signedOut]，由调用方唤起登录；停在别处就是没见过的情况，抛出
+/// 并写明停在哪里——以前一律当成「没登录」，人点了登录也没用，原因却看不见。
+Future<StorageRead> readWebStorage(
   Uri origin,
   String key, {
+  required bool Function(Uri page) atLogin,
   Duration timeout = const Duration(seconds: 25),
   Duration interval = const Duration(milliseconds: 400),
 }) async {
@@ -146,18 +151,34 @@ Future<String?> readWebStorage(
 
   try {
     final deadline = DateTime.now().add(timeout);
+    Uri? page;
     while (DateTime.now().isBefore(deadline)) {
       final controller = headless.webViewController;
       if (controller != null) {
         final result = await controller.evaluateJavascript(
           source: 'window.localStorage.getItem(${jsonEncode(key)})',
         );
-        if (result is String && result.isNotEmpty) return result;
+        if (result is String && result.isNotEmpty) return StorageRead.found(result);
+        final at = await controller.getUrl();
+        if (at != null) page = Uri.parse(at.toString());
       }
       await Future<void>.delayed(interval);
     }
-    return null;
+    if (page != null && atLogin(page)) return StorageRead.signedOut(page);
+    throw StateError('等了 ${timeout.inSeconds} 秒，$key 还没写进 $origin 的本地存储；'
+        '页面停在 $page');
   } finally {
     await headless.dispose();
   }
+}
+
+/// [readWebStorage] 的结果：取到了，或者页面停在了登录页。
+class StorageRead {
+  const StorageRead.found(String this.value) : page = null;
+  const StorageRead.signedOut(Uri this.page) : value = null;
+
+  final String? value;
+
+  /// 没取到时页面停在哪里。
+  final Uri? page;
 }
