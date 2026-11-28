@@ -5,8 +5,10 @@ import '../../design/components.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/portal.dart';
+import '../../state/today_tiles.dart';
 import '../../systems/portal/service_app.dart';
 import '../async_view.dart';
+import '../today/tiles/tile_specs.dart';
 import 'capabilities.dart';
 import 'capability_page.dart';
 import 'features.dart';
@@ -210,13 +212,15 @@ class _SectionLabel extends StatelessWidget {
 /// 一组应用：白底圆角块里四列图标，图标下是名字。
 ///
 /// 不足四个时空出位置，不拉伸：各组的图标列对得齐，一眼扫下去是一张网格。
-class _FeatureGrid extends StatelessWidget {
+///
+/// 长按一枚：固定到「今天」，成为那里的一块磁贴。
+class _FeatureGrid extends ConsumerWidget {
   const _FeatureGrid({required this.features});
 
   final List<AppFeature> features;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
     final l10n = L10n.of(context);
     return Container(
@@ -233,6 +237,7 @@ class _FeatureGrid extends StatelessWidget {
                 icon: feature.icon,
                 label: feature.label(l10n),
                 onTap: () => feature.open(context),
+                onLongPress: (at) => _pinMenu(context, ref, feature, at),
               ),
             ),
         ],
@@ -241,22 +246,57 @@ class _FeatureGrid extends StatelessWidget {
   }
 }
 
+/// 长按一枚功能弹出的菜单，挂在那枚图标底下。已经在「今天」页上的不能再固定。
+Future<void> _pinMenu(
+    BuildContext context, WidgetRef ref, AppFeature feature, Rect at) async {
+  final l10n = L10n.of(context);
+  final placed = ref.read(todayTilesProvider).any((s) => s.members.contains(feature.id));
+  final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
+  final pin = await showMenu<bool>(
+    context: context,
+    color: context.colors.surface,
+    position: RelativeRect.fromRect(at, Offset.zero & overlay.size),
+    items: [
+      PopupMenuItem(
+        value: true,
+        enabled: !placed,
+        child: Text(placed ? l10n.tilePinned : l10n.tilePin),
+      ),
+    ],
+  );
+  if (pin != true || !context.mounted) return;
+  final (w, h) = tileSpec(feature.id).size;
+  await ref.read(todayTilesProvider.notifier).add(feature.id, w: w, h: h);
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(l10n.tilePinDone(feature.label(l10n)))));
+}
+
 class _FeatureIcon extends StatelessWidget {
   const _FeatureIcon({
     required this.icon,
     required this.label,
     required this.onTap,
+    required this.onLongPress,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
 
+  /// 长按，带上这枚图标在屏幕上的位置。
+  final ValueChanged<Rect> onLongPress;
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     return InkWell(
       onTap: onTap,
+      onLongPress: () {
+        final box = context.findRenderObject()! as RenderBox;
+        onLongPress(box.localToGlobal(Offset.zero) & box.size);
+      },
       customBorder: rucShape(Radii.control),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: Gap.s),
