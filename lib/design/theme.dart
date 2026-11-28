@@ -1,6 +1,6 @@
-import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 
+import 'page_transitions.dart';
 import 'tokens.dart';
 
 /// 把令牌接到 [ThemeData]。
@@ -28,11 +28,12 @@ ThemeData rucTheme(Brightness brightness) {
     splashColor: Colors.transparent,
     highlightColor: c.textPrimary.withValues(alpha: 0.07),
     // 页面一律从右边推进来、退回右边，底下那页往左让出三分之一：东西从哪来、
-    // 回到哪去，一眼就交代了。弹出的全屏页（付款码、扫码）从底下升起。
+    // 回到哪去，一眼就交代了。弹出的全屏页（付款码、扫码）从底下升起。返回手势
+    // 跟手，见 [RucPageTransitionsBuilder]。
     pageTransitionsTheme: const PageTransitionsTheme(
       builders: {
-        TargetPlatform.android: CupertinoPageTransitionsBuilder(),
-        TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.android: RucPageTransitionsBuilder(),
+        TargetPlatform.iOS: RucPageTransitionsBuilder(),
       },
     ),
     appBarTheme: AppBarTheme(

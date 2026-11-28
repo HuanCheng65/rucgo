@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/design/motion.dart';
@@ -185,6 +186,73 @@ void main() {
       final before = controller.offset;
       await dragAndHold(tester, 150);
       expect(controller.offset, closeTo(before + 150, 2));
+    });
+  });
+
+  group('返回手势', () {
+    Future<void> back(WidgetTester tester, String method,
+        [double progress = 0]) async {
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'flutter/backgesture',
+        const StandardMethodCodec().encodeMethodCall(MethodCall(method, {
+          'touchOffset': [5.0, 300.0],
+          'progress': progress,
+          'swipeEdge': 0,
+        })),
+        (_) {},
+      );
+      await tester.pump();
+    }
+
+    Future<void> pushed(WidgetTester tester) async {
+      await tester.pumpWidget(_app(Builder(
+        builder: (context) => TextButton(
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => const Scaffold(body: Center(child: Text('第二页'))))),
+          child: const Text('打开'),
+        ),
+      )));
+      await tester.tap(find.text('打开'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('划到哪页面退到哪；松手且系统说返回就退完', (tester) async {
+      await pushed(tester);
+      final width = tester.view.physicalSize.width / tester.view.devicePixelRatio;
+      final start = tester.getCenter(find.text('第二页')).dx;
+
+      await back(tester, 'startBackGesture');
+      await back(tester, 'updateBackGestureProgress', 0.5);
+      final mid = tester.getCenter(find.text('第二页')).dx;
+      // 线性跟手：进度一半，页面往右让出半屏。
+      expect(mid - start, closeTo(width / 2, 2));
+      // 底下那页露出来了。
+      expect(find.text('打开'), findsOneWidget);
+
+      await back(tester, 'commitBackGesture');
+      // 从停下的地方接着往右退，不先跳回原位。
+      var last = mid;
+      for (var i = 0; i < 30 && find.text('第二页').evaluate().isNotEmpty; i++) {
+        final x = tester.getCenter(find.text('第二页')).dx;
+        expect(x, greaterThanOrEqualTo(last - 0.5));
+        last = x;
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('第二页'), findsNothing);
+      // 手势结束了：之后点按、返回照常。
+      expect(tester.state<NavigatorState>(find.byType(Navigator)).userGestureInProgress, isFalse);
+    });
+
+    testWidgets('系统说取消：页面弹回原位', (tester) async {
+      await pushed(tester);
+      final start = tester.getCenter(find.text('第二页')).dx;
+
+      await back(tester, 'startBackGesture');
+      await back(tester, 'updateBackGestureProgress', 0.3);
+      await back(tester, 'cancelBackGesture');
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(find.text('第二页')).dx, start);
     });
   });
 
