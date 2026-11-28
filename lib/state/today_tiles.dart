@@ -52,14 +52,18 @@ class TileSlot {
   }
 }
 
-/// 第一次打开时的布局：大体是改成磁贴之前「今天」页的样子。预约只占一行：多数
-/// 时候没有预约，那时它是去订的入口，不必占两行。
+/// 第一次打开时的布局：大体是改成磁贴之前「今天」页的样子，加一条智能叠放。
+///
+/// 预约只占一行：多数时候没有预约，那时它是去订的入口，不必占两行。智能叠放平时
+/// 停在「周次」（离考试周、放假还有几天），出分时翻到「新成绩」；它也是建议层默认
+/// 插进来的地方，见 `smart_stack.dart`。
 const defaultTodayTiles = [
   TileSlot(key: 'schedule', members: ['schedule'], rect: GridRect('schedule', 0, 0, 4, 3)),
   TileSlot(key: 'reservations', members: ['reservations'], rect: GridRect('reservations', 0, 3, 4, 1)),
   TileSlot(key: 'balance', members: ['balance'], rect: GridRect('balance', 0, 4, 2, 2)),
   TileSlot(key: 'power', members: ['power'], rect: GridRect('power', 2, 4, 2, 2)),
-  TileSlot(key: 'notices', members: ['notices'], rect: GridRect('notices', 0, 6, 4, 3)),
+  TileSlot(key: 'smart', members: ['week', 'newGrades'], rect: GridRect('smart', 0, 6, 4, 1)),
+  TileSlot(key: 'notices', members: ['notices'], rect: GridRect('notices', 0, 7, 4, 3)),
 ];
 
 /// 存布局的键，与设置项在同一个 [SharedPreferencesWithCache] 里。
@@ -108,7 +112,8 @@ class TodayTilesNotifier extends Notifier<List<TileSlot>> {
   }
 
   /// 去掉一块；它是叠放时去掉其中一层。
-  Future<void> remove(String key, String member) {
+  Future<void> remove(String key, String member) async {
+    await ref.read(tileConfigProvider.notifier).drop(key, member);
     final slot = state.firstWhere((s) => s.key == key);
     if (slot.members.length > 1) {
       return _save([
@@ -123,8 +128,12 @@ class TodayTilesNotifier extends Notifier<List<TileSlot>> {
   }
 
   /// 把 [from] 整块叠到 [onto] 上。大小沿用 [onto] 的；能不能叠由调用方先判断。
-  Future<void> stack(String from, String onto) {
+  Future<void> stack(String from, String onto) async {
     final moving = state.firstWhere((s) => s.key == from);
+    final configs = ref.read(tileConfigProvider.notifier);
+    for (final m in moving.members) {
+      await configs.move(from, onto, m);
+    }
     final rest = [
       for (final s in state)
         if (s.key == onto)
@@ -132,11 +141,11 @@ class TodayTilesNotifier extends Notifier<List<TileSlot>> {
         else if (s.key != from)
           s,
     ];
-    return _arranged(rest, compact([for (final s in rest) s.rect]));
+    await _arranged(rest, compact([for (final s in rest) s.rect]));
   }
 
   /// 把叠放里的一层拿出来，单独放在叠放旁边或下面最近的空当。
-  Future<void> takeOut(String key, String member, {required int w, required int h}) {
+  Future<void> takeOut(String key, String member, {required int w, required int h}) async {
     final slot = state.firstWhere((s) => s.key == key);
     if (slot.members.length < 2) throw StateError('「$key」不是叠放，没有层可以移出');
     final rest = [
@@ -144,9 +153,10 @@ class TodayTilesNotifier extends Notifier<List<TileSlot>> {
         s.key == key ? s.copyWith(members: [...s.members]..remove(member)) : s,
     ];
     final out = '$member-${DateTime.now().microsecondsSinceEpoch}';
+    await ref.read(tileConfigProvider.notifier).move(key, out, member);
     final spot = firstFit([for (final s in rest) s.rect], out, w, h, fromY: slot.rect.y);
     final slots = [...rest, TileSlot(key: out, members: [member], rect: spot)];
-    return _arranged(slots, compact([for (final s in slots) s.rect]));
+    await _arranged(slots, compact([for (final s in slots) s.rect]));
   }
 
   /// 叠放里一层往前挪一位。
@@ -266,4 +276,72 @@ class NoSuggestNotifier extends Notifier<Set<String>> {
 final noSuggestProvider = NotifierProvider<NoSuggestNotifier, Set<String>>(
   NoSuggestNotifier.new,
   name: 'noSuggest',
+);
+
+/// 一块磁贴在设置里的名字：哪一块、哪一层。
+String tileInstance(String slotKey, String member) => '$slotKey|$member';
+
+/// 所有磁贴自己的设置：「哪一块|哪一层」→ 选项 → 值。没设过的不在里面。
+///
+/// 选项有哪些、默认是什么由磁贴声明（见 `tile_options.dart`），这里只管存。层在
+/// 叠放之间搬动时，设置跟着搬，见 [TodayTilesNotifier.stack]、[TodayTilesNotifier.takeOut]。
+class TileConfigNotifier extends Notifier<Map<String, Map<String, Object>>> {
+  SharedPreferencesWithCache get _prefs => ref.read(preferencesProvider);
+
+  @override
+  Map<String, Map<String, Object>> build() {
+    final saved = ref.watch(preferencesProvider).getString(todayTileConfigKey);
+    if (saved == null) return const {};
+    final map = jsonDecode(saved);
+    if (map is! Map<String, dynamic>) throw FormatException('存的磁贴设置不是对象：$saved');
+    return {
+      for (final MapEntry(:key, :value) in map.entries)
+        key: switch (value) {
+          final Map<String, dynamic> m => m.map((k, v) => MapEntry(k, v as Object)),
+          _ => throw FormatException('存的磁贴设置「$key」不是对象：$value'),
+        },
+    };
+  }
+
+  Map<String, Object> valuesOf(String slotKey, String member) =>
+      state[tileInstance(slotKey, member)] ?? const {};
+
+  Future<void> set(String slotKey, String member, String option, Object value) {
+    final key = tileInstance(slotKey, member);
+    return _save({
+      ...state,
+      key: {...?state[key], option: value},
+    });
+  }
+
+  /// 一层搬到别的块（叠上去、移出来）：设置跟过去。
+  Future<void> move(String fromSlot, String toSlot, String member) {
+    final values = state[tileInstance(fromSlot, member)];
+    if (values == null) return Future.value();
+    return _save({
+      for (final MapEntry(:key, :value) in state.entries)
+        if (key != tileInstance(fromSlot, member)) key: value,
+      tileInstance(toSlot, member): values,
+    });
+  }
+
+  /// 一层移除了：它的设置不再留着。
+  Future<void> drop(String slotKey, String member) {
+    if (!state.containsKey(tileInstance(slotKey, member))) return Future.value();
+    return _save({
+      for (final MapEntry(:key, :value) in state.entries)
+        if (key != tileInstance(slotKey, member)) key: value,
+    });
+  }
+
+  Future<void> _save(Map<String, Map<String, Object>> next) async {
+    state = next;
+    await _prefs.setString(todayTileConfigKey, jsonEncode(next));
+  }
+}
+
+final tileConfigProvider =
+    NotifierProvider<TileConfigNotifier, Map<String, Map<String, Object>>>(
+  TileConfigNotifier.new,
+  name: 'tileConfig',
 );

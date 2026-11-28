@@ -6,6 +6,7 @@ import '../../../l10n/l10n.dart';
 import '../../../state/tile_grid.dart';
 import '../../settings/settings_widgets.dart';
 import 'tile_contents.dart';
+import '../../../state/today_tiles.dart';
 import 'tile_options.dart';
 import 'tile_specs.dart';
 import 'tile_surface.dart';
@@ -96,6 +97,11 @@ class TileSettingsSheet extends ConsumerWidget {
                     value: config.flag(option),
                     onChanged: (v) => store.set(slotKey, member, option.id, v),
                   ),
+                TileDynamicChoice() => _DynamicChoice(
+                    option: option,
+                    selected: config.pick(option),
+                    onPick: (value) => store.set(slotKey, member, option.id, value),
+                  ),
                 TileChoice() => Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -120,6 +126,52 @@ class TileSettingsSheet extends ConsumerWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// 现查的单选：先「全部」那一项，再列查到的几项；查的时候与查不到时直说。
+class _DynamicChoice extends ConsumerWidget {
+  const _DynamicChoice({required this.option, required this.selected, required this.onPick});
+
+  final TileDynamicChoice option;
+  final String selected;
+  final ValueChanged<String> onPick;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = L10n.of(context);
+    final t = context.type;
+    final choices = option.choices(ref);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(Gap.xs, Gap.l, Gap.xs, Gap.xs),
+          child: Text(option.label(l10n), style: t.label),
+        ),
+        SettingsChoiceTile(
+          title: option.initialLabel(l10n),
+          selected: selected == option.initial,
+          onTap: () => onPick(option.initial),
+        ),
+        switch (choices) {
+          AsyncValue(value: final list?) => Column(
+              children: [
+                for (final (id, name) in list)
+                  SettingsChoiceTile(title: name, selected: selected == id, onTap: () => onPick(id)),
+              ],
+            ),
+          AsyncValue(hasError: true, isLoading: false) => Padding(
+              padding: const EdgeInsets.all(Gap.s),
+              child: Text(l10n.tileOptChoicesFailed, style: t.rowMeta),
+            ),
+          _ => const Padding(
+              padding: EdgeInsets.all(Gap.m),
+              child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+            ),
+        },
+      ],
     );
   }
 }

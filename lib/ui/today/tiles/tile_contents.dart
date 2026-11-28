@@ -918,6 +918,25 @@ class FreeRoomsTile extends ConsumerWidget {
     }
     String clock(Duration d) =>
         '${d.inHours.toString().padLeft(2, '0')}:${(d.inMinutes % 60).toString().padLeft(2, '0')}';
+    final building = TileConfigScope.of(context).pick(buildingOption);
+    if (building != buildingOption.initial) {
+      // 只看一栋楼：这栋楼此刻空几间。查不到这栋楼（这个时段没开放）就直说，不悄悄
+      // 换成全部楼的数。
+      final b = n.buildings.where((b) => b.id == building).firstOrNull;
+      if (b == null) {
+        return TileFrame(extent: extent, label: label, body: _Note(l10n.tileBuildingMissing, extent: extent));
+      }
+      return _figureTile(
+        context,
+        extent: extent,
+        label: b.name,
+        figure: (style) => Text('${b.free}', style: style),
+        detail: [
+          l10n.tileBuildingTotal(b.total),
+          if (extent.w >= 3) l10n.freeRoomsPeriod(clock(n.period.from), clock(n.period.to)),
+        ].join(' · '),
+      );
+    }
     return _figureTile(
       context,
       extent: extent,

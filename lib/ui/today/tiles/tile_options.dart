@@ -9,11 +9,10 @@ import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../l10n/l10n.dart';
-import '../../../state/dependencies.dart';
-import '../../../state/today_tiles.dart' show todayTileConfigKey;
+import '../../../state/academic.dart';
+import '../../../state/today_tiles.dart';
 import '../../card/card_format.dart';
 
 /// 一个选项：开关，或者几档里选一档。
@@ -50,6 +49,25 @@ class TileChoice extends TileOption {
   final String Function(L10n, String value) describe;
 }
 
+/// 几项里选一项，但有哪几项要现查（如有哪些教学楼）。存的是所选那项的编号。
+class TileDynamicChoice extends TileOption {
+  const TileDynamicChoice({
+    required super.id,
+    required super.label,
+    super.hint,
+    required this.initial,
+    required this.initialLabel,
+    required this.choices,
+  });
+
+  /// 不选具体哪项时存的值，如「全部」。
+  final String initial;
+  final String Function(L10n) initialLabel;
+
+  /// 可选的几项：编号与名字。
+  final AsyncValue<List<(String, String)>> Function(WidgetRef ref) choices;
+}
+
 /// 一块磁贴（叠放里的一层）此刻的设置。没设过的选项取默认值。
 class TileConfig {
   const TileConfig(this.values);
@@ -70,8 +88,20 @@ class TileConfig {
         final v => throw FormatException('磁贴设置 ${option.id} 存的是「$v」，不在可选的几档里'),
       };
 
+  /// 现查的选项存的值。所选的那项现在还在不在，由用它的地方去对。
+  String pick(TileDynamicChoice option) => switch (values[option.id]) {
+        null => option.initial,
+        final String v => v,
+        final v => throw FormatException('磁贴设置 ${option.id} 存的是「$v」，不是一项的编号'),
+      };
+
   /// 当作缓存键的一部分：设置变了，磁贴内容要重新画。
   String get signature => jsonEncode(values);
+}
+
+/// 「哪一块、哪一层」此刻的设置。存储在 [TileConfigNotifier]，这里换成带默认值的样子。
+extension TileConfigOf on TileConfigNotifier {
+  TileConfig of(String slotKey, String member) => TileConfig(valuesOf(slotKey, member));
 }
 
 /// 这一层的设置，由网格给出。
@@ -89,47 +119,6 @@ class TileConfigScope extends InheritedWidget {
   @override
   bool updateShouldNotify(TileConfigScope old) => config.signature != old.config.signature;
 }
-
-/// 一块磁贴在设置里的名字：哪一块、哪一层。
-String tileInstance(String slotKey, String member) => '$slotKey|$member';
-
-/// 所有磁贴的设置：「哪一块|哪一层」→ 选项 → 值。没设过的块不在里面。
-class TileConfigNotifier extends Notifier<Map<String, Map<String, Object>>> {
-  SharedPreferencesWithCache get _prefs => ref.read(preferencesProvider);
-
-  @override
-  Map<String, Map<String, Object>> build() {
-    final saved = ref.watch(preferencesProvider).getString(todayTileConfigKey);
-    if (saved == null) return const {};
-    final map = jsonDecode(saved);
-    if (map is! Map<String, dynamic>) throw FormatException('存的磁贴设置不是对象：$saved');
-    return {
-      for (final MapEntry(:key, :value) in map.entries)
-        key: switch (value) {
-          final Map<String, dynamic> m => m.map((k, v) => MapEntry(k, v as Object)),
-          _ => throw FormatException('存的磁贴设置「$key」不是对象：$value'),
-        },
-    };
-  }
-
-  TileConfig of(String slotKey, String member) =>
-      TileConfig(state[tileInstance(slotKey, member)] ?? const {});
-
-  Future<void> set(String slotKey, String member, String option, Object value) async {
-    final key = tileInstance(slotKey, member);
-    state = {
-      ...state,
-      key: {...?state[key], option: value},
-    };
-    await _prefs.setString(todayTileConfigKey, jsonEncode(state));
-  }
-}
-
-final tileConfigProvider =
-    NotifierProvider<TileConfigNotifier, Map<String, Map<String, Object>>>(
-  TileConfigNotifier.new,
-  name: 'tileConfig',
-);
 
 // ---------------------------------------------------------------------------
 // 各磁贴的选项
@@ -188,4 +177,15 @@ final countdownOption = TileChoice(
     'vacation' => l10n.tileOptCountdownVacation,
     _ => l10n.tileOptCountdownNext,
   },
+);
+
+/// 空闲教室：只看一栋楼。默认看全部。
+final buildingOption = TileDynamicChoice(
+  id: 'building',
+  label: (l10n) => l10n.tileOptBuilding,
+  initial: 'all',
+  initialLabel: (l10n) => l10n.tileOptAllBuildings,
+  choices: (ref) => ref
+      .watch(teachingBuildingsProvider)
+      .whenData((list) => [for (final b in list) (b.id, b.name)]),
 );

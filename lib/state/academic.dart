@@ -42,13 +42,16 @@ final examsProvider =
 ///
 /// 今天不在教学周里、或者今天的大节都过了，就是 null——这时说「此刻」没有意义。
 class FreeRoomsNow {
-  const FreeRoomsNow({required this.period, required this.total, required this.best});
+  const FreeRoomsNow({required this.period, required this.total, required this.best, required this.buildings});
 
   final RoomPeriod period;
   final int total;
 
   /// 空得最多的那栋楼。
   final BuildingVacancy best;
+
+  /// 各楼此刻空几间，给只看一栋楼的磁贴用。
+  final List<BuildingVacancy> buildings;
 }
 
 final freeRoomsNowProvider = FutureProvider.autoDispose<FreeRoomsNow?>((ref) async {
@@ -67,5 +70,16 @@ final freeRoomsNowProvider = FutureProvider.autoDispose<FreeRoomsNow?>((ref) asy
     period: term.periods[index],
     total: buildings.fold(0, (sum, b) => sum + b.free),
     best: buildings.reduce((a, b) => b.free > a.free ? b : a),
+    buildings: buildings,
   );
 }, name: 'freeRoomsNow');
+
+/// 这学期有哪些教学楼：按今天第一个大节查一次。给「看哪栋楼」的选项用，所以不论
+/// 现在几点都要查得到；学期外的日子没有可查的。
+final teachingBuildingsProvider = FutureProvider.autoDispose<List<BuildingVacancy>>((ref) async {
+  final term = await ref.watch(roomTermProvider.future);
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  if (term.slotOf(today) == null) throw StateError('今天不在 ${term.code} 学期里，查不到教学楼');
+  return ref.watch(vacanciesProvider((today, 0)).future);
+}, name: 'teachingBuildings');

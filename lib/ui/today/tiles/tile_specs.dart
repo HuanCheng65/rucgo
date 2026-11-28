@@ -264,6 +264,7 @@ final List<TileSpec> tileSpecs = [
     max: (4, 2),
     size: (2, 2),
     build: (extent) => FreeRoomsTile(extent: extent),
+    options: [buildingOption],
   ),
   _featureTile('grades', TileKind.feature),
   _featureTile('booking', TileKind.feature),

@@ -901,5 +901,11 @@
   "tileOptCountdown": "倒计时到",
   "tileOptCountdownNext": "下一个节点",
   "tileOptCountdownExams": "考试周",
-  "tileOptCountdownVacation": "放假"
+  "tileOptCountdownVacation": "放假",
+  "tileOptBuilding": "看哪栋楼",
+  "tileOptAllBuildings": "全部教学楼",
+  "tileOptChoicesFailed": "没有取到，稍后再试",
+  "tileBuildingMissing": "这栋楼此刻查不到",
+  "tileBuildingTotal": "共 {count} 间",
+  "@tileBuildingTotal": {"placeholders": {"count": {"type": "int"}}}
 }

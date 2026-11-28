@@ -643,5 +643,11 @@
   "tileOptCountdown": "Count down to",
   "tileOptCountdownNext": "Next milestone",
   "tileOptCountdownExams": "Exam week",
-  "tileOptCountdownVacation": "Holidays"
+  "tileOptCountdownVacation": "Holidays",
+  "tileOptBuilding": "Building",
+  "tileOptAllBuildings": "All buildings",
+  "tileOptChoicesFailed": "Couldn't load. Try again later",
+  "tileBuildingMissing": "This building isn't listed right now",
+  "tileBuildingTotal": "{count} rooms",
+  "@tileBuildingTotal": {"placeholders": {"count": {"type": "int"}}}
 }
