@@ -26,6 +26,9 @@ class _Prefs implements SharedPreferencesWithCache {
   String? getString(String key) => values[key] as String?;
 
   @override
+  List<String>? getStringList(String key) => values[key] as List<String>?;
+
+  @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw StateError('一览不该用到 ${invocation.memberName}');
 }

@@ -49,6 +49,19 @@ class TileLevelScope extends InheritedWidget {
   bool updateShouldNotify(TileLevelScope old) => level != old.level;
 }
 
+/// 这一层是智能叠放临时插进来的建议，标签旁标「建议」。
+class TileSuggestion extends InheritedWidget {
+  const TileSuggestion({super.key, required this.suggested, required super.child});
+
+  final bool suggested;
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<TileSuggestion>()?.suggested ?? false;
+
+  @override
+  bool updateShouldNotify(TileSuggestion old) => suggested != old.suggested;
+}
+
 /// 点磁贴做什么。由网格给，磁贴里的 [TileSurface] 拿来接住点按并画出水波纹。
 ///
 /// 编辑时为空：那时按下去是拖动，不是打开。

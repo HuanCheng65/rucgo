@@ -4,9 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../design/tokens.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/today_tiles.dart';
+import '../../settings/settings_widgets.dart';
+import 'smart_stack.dart';
 import 'tile_specs.dart';
 
-/// 编辑时点一块叠放：列出各层，可以上移、移出成单独一块、移除。
+/// 编辑时点一块叠放：列出各层，可以上移、移出成单独一块、移除；下面是这块叠放
+/// 的两个开关（智能轮换、显示建议），有建议插进来时还能留下或不再建议。
 ///
 /// 面板开着时布局照样在变（移走一层），所以按键去取当前那一块，不拿打开时的快照；
 /// 只剩一层时就不再是叠放了，面板自己关掉。
@@ -41,6 +44,9 @@ class StackSheet extends ConsumerWidget {
       return const SizedBox.shrink();
     }
     final tiles = ref.read(todayTilesProvider.notifier);
+    ref.watch(stackOptionsProvider);
+    final options = ref.read(stackOptionsProvider.notifier).of(slotKey);
+    final suggested = missedUrgent(ref, l10n).byStack[slotKey] ?? const [];
 
     Widget action(String label, VoidCallback onTap) => TextButton(
           onPressed: onTap,
@@ -92,6 +98,45 @@ class StackSheet extends ConsumerWidget {
                   ],
                 ),
               ),
+            // 智能叠放此刻插进来的建议：留下，或者以后不再建议它。
+            if (suggested.isNotEmpty) ...[
+              Padding(
+                padding: const EdgeInsets.only(top: Gap.l, bottom: Gap.xs),
+                child: Text(l10n.tileSuggestionsNow, style: t.label),
+              ),
+              for (final spec in suggested)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: Gap.xs),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(spec.label(l10n),
+                            maxLines: 1, overflow: TextOverflow.ellipsis, style: t.rowTitle),
+                      ),
+                      action(l10n.tileSuggestKeep, () => tiles.addMember(slotKey, spec.id)),
+                      action(l10n.tileSuggestNever,
+                          () => ref.read(noSuggestProvider.notifier).add(spec.id)),
+                    ],
+                  ),
+                ),
+            ],
+            const SizedBox(height: Gap.m),
+            SettingsSwitchTile(
+              title: l10n.tileStackRotate,
+              subtitle: l10n.tileStackRotateHint,
+              value: options.rotate,
+              onChanged: (v) => ref
+                  .read(stackOptionsProvider.notifier)
+                  .set(slotKey, options.copyWith(rotate: v)),
+            ),
+            SettingsSwitchTile(
+              title: l10n.tileStackSuggest,
+              subtitle: l10n.tileStackSuggestHint,
+              value: options.suggest,
+              onChanged: (v) => ref
+                  .read(stackOptionsProvider.notifier)
+                  .set(slotKey, options.copyWith(suggest: v)),
+            ),
           ],
         ),
       ),

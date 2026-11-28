@@ -172,6 +172,12 @@ class TodayTilesNotifier extends Notifier<List<TileSlot>> {
     return _save([for (final s in slots) s.copyWith(rect: byKey[s.key]!)]);
   }
 
+  /// 往叠放里加一层（把智能叠放建议的那块留下来）。
+  Future<void> addMember(String key, String member) => _save([
+        for (final s in state)
+          s.key == key ? s.copyWith(members: [member, ...s.members]) : s,
+      ]);
+
   /// 恢复默认布局。
   Future<void> reset() async {
     await _prefs.remove(todayTilesKey);
@@ -182,4 +188,79 @@ class TodayTilesNotifier extends Notifier<List<TileSlot>> {
 final todayTilesProvider = NotifierProvider<TodayTilesNotifier, List<TileSlot>>(
   TodayTilesNotifier.new,
   name: 'todayTiles',
+);
+
+/// 一块叠放的两个开关，见 [StackOptionsNotifier]。
+class StackOptions {
+  const StackOptions({this.rotate = true, this.suggest = true});
+
+  /// 智能轮换：自动翻到最要紧的一层。关掉就一直停在手动翻到的那层（没翻过是第一层）。
+  final bool rotate;
+
+  /// 显示建议：页面上没放、又到了紧急的磁贴，临时插进这块叠放的最前面。
+  final bool suggest;
+
+  StackOptions copyWith({bool? rotate, bool? suggest}) =>
+      StackOptions(rotate: rotate ?? this.rotate, suggest: suggest ?? this.suggest);
+}
+
+/// 存叠放开关与「不再建议」的键。
+const todayStacksKey = 'todayStacks';
+const todayNoSuggestKey = 'todayNoSuggest';
+
+/// 各块叠放的开关，按叠放的键记；没记过的就是默认（两个都开）。
+///
+/// 与布局分开存：开关是叠放的设置，不是它在哪、多大，混进布局会让布局的格式
+/// 跟着开关变。
+class StackOptionsNotifier extends Notifier<Map<String, StackOptions>> {
+  SharedPreferencesWithCache get _prefs => ref.read(preferencesProvider);
+
+  @override
+  Map<String, StackOptions> build() {
+    final saved = ref.watch(preferencesProvider).getString(todayStacksKey);
+    if (saved == null) return const {};
+    final map = jsonDecode(saved);
+    if (map is! Map<String, dynamic>) throw FormatException('存的叠放开关不是对象：$saved');
+    return {
+      for (final MapEntry(:key, :value) in map.entries)
+        key: switch (value) {
+          {'rotate': final bool rotate, 'suggest': final bool suggest} =>
+            StackOptions(rotate: rotate, suggest: suggest),
+          _ => throw FormatException('存的叠放开关「$key」格式不对：$value'),
+        },
+    };
+  }
+
+  StackOptions of(String key) => state[key] ?? const StackOptions();
+
+  Future<void> set(String key, StackOptions options) async {
+    state = {...state, key: options};
+    await _prefs.setString(todayStacksKey, jsonEncode({
+      for (final MapEntry(:key, :value) in state.entries)
+        key: {'rotate': value.rotate, 'suggest': value.suggest},
+    }));
+  }
+}
+
+final stackOptionsProvider =
+    NotifierProvider<StackOptionsNotifier, Map<String, StackOptions>>(
+  StackOptionsNotifier.new,
+  name: 'stackOptions',
+);
+
+/// 点过「不再建议」的磁贴，智能叠放不再把它们插进来。
+class NoSuggestNotifier extends Notifier<Set<String>> {
+  @override
+  Set<String> build() =>
+      {...?ref.watch(preferencesProvider).getStringList(todayNoSuggestKey)};
+
+  Future<void> add(String id) async {
+    state = {...state, id};
+    await ref.read(preferencesProvider).setStringList(todayNoSuggestKey, state.toList());
+  }
+}
+
+final noSuggestProvider = NotifierProvider<NoSuggestNotifier, Set<String>>(
+  NoSuggestNotifier.new,
+  name: 'noSuggest',
 );

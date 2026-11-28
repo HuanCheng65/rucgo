@@ -9,6 +9,7 @@ import '../../../design/tokens.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/tile_grid.dart';
 import '../../../state/today_tiles.dart';
+import 'smart_stack.dart';
 import 'stack_sheet.dart';
 import 'tile_contents.dart';
 import 'tile_specs.dart';
@@ -100,7 +101,12 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
   /// 叠放里手动翻到的那一层，以及翻的时候整块最高的轻重。只是看的时候的状态，
   /// 不存。叠放平时自动停在最要紧的一层；手动翻过的保持住，直到出现比当时更
   /// 要紧的事，免得刚翻过去又被翻回来。
-  final _pinned = <String, ({int layer, TileLevel level})>{};
+  ///
+  /// 按磁贴记，不按第几层：建议层插进来、撤走时，层的次序会变。
+  final _pinned = <String, ({String member, TileLevel level})>{};
+
+  /// 漏掉的紧急磁贴各插进哪块叠放，每次 build 算一次。
+  MissedUrgent _missed = const MissedUrgent(byStack: {}, glance: []);
 
   /// 每分钟重新算一次轻重：「十分钟后上课」这类随时间变，数据本身不变。
   late final Timer _clock =
@@ -241,7 +247,6 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
       final tiles = ref.read(todayTilesProvider.notifier);
       if (stacking) {
         // 叠上去以后翻到刚放上去的那一层，让人看见它在哪。
-        final below = ref.read(todayTilesProvider).firstWhere((s) => s.key == onto).members.length;
         // 记下此刻整块最高的轻重：之后出现更要紧的事，照常自动翻过去。
         final slots = ref.read(todayTilesProvider);
         final members = [
@@ -251,7 +256,8 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
         final highest = members
             .map((m) => tileSpec(m).level?.call(ref) ?? TileLevel.calm)
             .reduce((a, b) => a.index >= b.index ? a : b);
-        _pinned[onto] = (layer: below, level: highest);
+        final moving = slots.firstWhere((s) => s.key == drag.key).members.first;
+        _pinned[onto] = (member: moving, level: highest);
         tiles.stack(drag.key, onto);
       } else {
         tiles.arrange(swap(drag.start, drag.key, onto));
@@ -304,6 +310,8 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
   @override
   Widget build(BuildContext context) {
     final slots = ref.watch(todayTilesProvider);
+    ref.watch(stackOptionsProvider);
+    _missed = missedUrgent(ref, L10n.of(context));
     final active = _drag ?? _resize;
     final stored = [for (final s in slots) s.rect];
     final rects = {for (final r in active?.preview ?? stored) r.key: r};
@@ -434,21 +442,30 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
       );
 
   Widget _tile(TileSlot slot, GridRect r, List<GridRect> rects, {bool lifted = false}) {
-    final stacked = slot.members.length > 1;
+    // 智能叠放：建议插在最前面，见 [missedUrgent]。
+    final suggested = [for (final spec in _missed.byStack[slot.key] ?? const <TileSpec>[]) spec.id];
+    final shown = [...suggested, ...slot.members];
+    final stacked = shown.length > 1;
     final levels = [
-      for (final m in slot.members) tileSpec(m).level?.call(ref) ?? TileLevel.calm,
+      for (final m in shown)
+        suggested.contains(m) ? TileLevel.urgent : tileSpec(m).level?.call(ref) ?? TileLevel.calm,
     ];
     var top = 0;
     for (var i = 1; i < levels.length; i++) {
       if (levels[i].index > levels[top].index) top = i;
     }
+    // 关了智能轮换：不自动翻，停在手动翻到的那层，没翻过就是第一层。
+    final rotate = ref.watch(stackOptionsProvider.notifier).of(slot.key).rotate;
     final pinned = _pinned[slot.key];
     if (pinned != null &&
-        (pinned.layer >= levels.length || levels[top].index > pinned.level.index)) {
+        (!shown.contains(pinned.member) || (rotate && levels[top].index > pinned.level.index))) {
       _pinned.remove(slot.key);
     }
-    final layer = _pinned[slot.key]?.layer ?? top;
-    final spec = tileSpec(slot.members[layer]);
+    final layer = switch (_pinned[slot.key]) {
+      final p? => shown.indexOf(p.member),
+      null => rotate ? top : 0,
+    };
+    final spec = tileSpec(shown[layer]);
     // 位置与大小是动画过去的，内容却按最终的大小排：中途按最终大小排好，超出
     // 当前框的部分裁掉，不然变大、变小的那一两百毫秒里内容会挤爆。
     Widget sized(Widget child) => OverflowBox(
@@ -468,14 +485,20 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
               // 跳到自动选的那一层时也会回调；只有翻到别的层才算手动。
               onLayer: (i) {
                 if (i == layer) return;
-                setState(() => _pinned[slot.key] = (layer: i, level: levels[top]));
+                setState(() => _pinned[slot.key] = (member: shown[i], level: levels[top]));
               },
               pages: [
-                for (final (i, m) in slot.members.indexed)
-                  _leveled(levels[i], sized(_content(slot.key, tileSpec(m), r))),
+                for (final (i, m) in shown.indexed)
+                  TileSuggestion(
+                    suggested: suggested.contains(m),
+                    child: _leveled(levels[i], sized(_content(slot.key, tileSpec(m), r))),
+                  ),
               ],
             )
-          : _leveled(levels[layer], sized(_content(slot.key, spec, r))),
+          : TileSuggestion(
+              suggested: false,
+              child: _leveled(levels[layer], sized(_content(slot.key, spec, r))),
+            ),
     );
     final editing = widget.editing;
     final target = _drag?.over == slot.key;

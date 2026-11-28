@@ -20,6 +20,9 @@ class _Prefs implements SharedPreferencesWithCache {
   String? getString(String key) => values[key] as String?;
 
   @override
+  List<String>? getStringList(String key) => values[key] as List<String>?;
+
+  @override
   Future<void> setString(String key, String value) async => values[key] = value;
 
   @override

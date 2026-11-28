@@ -5,7 +5,7 @@ import 'package:intl/intl.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/term_calendar.dart';
-import '../../state/today_tiles.dart';
+import 'tiles/smart_stack.dart';
 import 'tiles/tile_specs.dart';
 
 /// 日期下面固定的一行「一览」。
@@ -15,7 +15,8 @@ import 'tiles/tile_specs.dart';
 /// 不止一件时左右划着看。
 ///
 /// **高度永远是一行**：有事没事都不挪动下面的网格——位置是人自己排的，挤下去就是
-/// 打断。放了磁贴的不在这里重复：磁贴自己会变成「紧急」的样子。
+/// 打断。放了磁贴的不在这里重复：磁贴自己会变成「紧急」的样子；插进了智能叠放的
+/// 也不重复。
 class TodayGlance extends ConsumerWidget {
   const TodayGlance({super.key, required this.nav});
 
@@ -26,12 +27,8 @@ class TodayGlance extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = L10n.of(context);
-    final placed = {for (final slot in ref.watch(todayTilesProvider)) ...slot.members};
-    final events = [
-      for (final spec in tileSpecs)
-        if (!placed.contains(spec.id))
-          if (spec.glance?.call(ref, l10n) case final text?) (spec, text),
-    ];
+    // 已经插进智能叠放的不在这里重复，见 [missedUrgent]。
+    final events = missedUrgent(ref, l10n).glance;
     return SizedBox(
       height: height,
       child: events.isEmpty

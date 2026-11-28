@@ -27,6 +27,9 @@ class _Prefs implements SharedPreferencesWithCache {
   String? getString(String key) => values[key] as String?;
 
   @override
+  List<String>? getStringList(String key) => values[key] as List<String>?;
+
+  @override
   Future<void> setString(String key, String value) async => values[key] = value;
 
   @override
@@ -56,21 +59,21 @@ Notice _notice(bool read) => Notice(
     );
 
 /// 一块叠放：通知在上、余额在下，四格宽两格高。
-Future<void> _show(WidgetTester tester, {required int balance, required bool unread}) async {
+Future<void> _show(WidgetTester tester,
+    {required int balance,
+    required bool unread,
+    List<String> members = const ['notices', 'balance'],
+    Map<String, Object> prefs = const {}}) async {
   tester.view.physicalSize = const Size(390 * 3, 844 * 3);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
   final layout = jsonEncode([
-    const TileSlot(
-      key: 'pair',
-      members: ['notices', 'balance'],
-      rect: GridRect('pair', 0, 0, 4, 2),
-    ).toJson(),
+    TileSlot(key: 'pair', members: members, rect: const GridRect('pair', 0, 0, 4, 2)).toJson(),
   ]);
   await tester.pumpWidget(ProviderScope(
     retry: (_, _) => null,
     overrides: [
-      preferencesProvider.overrideWithValue(_Prefs({todayTilesKey: layout})),
+      preferencesProvider.overrideWithValue(_Prefs({todayTilesKey: layout, ...prefs})),
       cardAccountProvider.overrideWith((ref) async => _account(balance)),
       monthTradesProvider.overrideWith((ref, _) async => const []),
       noticePreviewProvider.overrideWith(
@@ -129,5 +132,23 @@ void main() {
     await tester.pump(const Duration(minutes: 1));
     await tester.pumpAndSettle();
     expect(find.text('图书馆寒假开放时间调整'), findsOneWidget);
+  });
+
+  testWidgets('没放余额、余额又紧急：作为「建议」插进叠放最前面', (tester) async {
+    await _show(tester, balance: 430, unread: false, members: ['notices', 'grades']);
+
+    expect(find.text('¥4.30'), findsOneWidget);
+    expect(find.text('建议'), findsOneWidget);
+  });
+
+  testWidgets('叠放关了「显示建议」就不插', (tester) async {
+    await _show(tester,
+        balance: 430,
+        unread: false,
+        members: ['notices', 'grades'],
+        prefs: {todayStacksKey: jsonEncode({'pair': {'rotate': true, 'suggest': false}})});
+
+    expect(find.text('¥4.30'), findsNothing);
+    expect(find.text('建议'), findsNothing);
   });
 }

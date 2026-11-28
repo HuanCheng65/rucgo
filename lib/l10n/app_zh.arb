@@ -859,5 +859,13 @@
   "@tileDays": {"placeholders": {"days": {"type": "int"}}},
   "tileFromDate": "{date}起",
   "@tileFromDate": {"placeholders": {"date": {"type": "String"}}},
-  "tileTermStarts": "开学"
+  "tileTermStarts": "开学",
+  "tileSuggested": "建议",
+  "tileSuggestionsNow": "现在的建议",
+  "tileSuggestKeep": "加入叠放",
+  "tileSuggestNever": "不再建议",
+  "tileStackRotate": "智能轮换",
+  "tileStackRotateHint": "自动翻到此刻最要紧的一层",
+  "tileStackSuggest": "显示建议",
+  "tileStackSuggestHint": "页面上没放、又到了要紧时候的磁贴，临时插到最前面"
 }

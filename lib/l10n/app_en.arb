@@ -601,5 +601,13 @@
   "@tileDays": {"placeholders": {"days": {"type": "int"}}},
   "tileFromDate": "From {date}",
   "@tileFromDate": {"placeholders": {"date": {"type": "String"}}},
-  "tileTermStarts": "Term starts"
+  "tileTermStarts": "Term starts",
+  "tileSuggested": "Suggested",
+  "tileSuggestionsNow": "Suggested now",
+  "tileSuggestKeep": "Keep in stack",
+  "tileSuggestNever": "Don't suggest",
+  "tileStackRotate": "Smart rotate",
+  "tileStackRotateHint": "Turn to the layer that matters most right now",
+  "tileStackSuggest": "Show suggestions",
+  "tileStackSuggestHint": "Insert urgent tiles that are not on the page, for as long as they matter"
 }

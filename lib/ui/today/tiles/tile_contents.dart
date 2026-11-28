@@ -104,6 +104,21 @@ class TileFrame extends StatelessWidget {
           flex: 0,
           child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: labelStyle),
         ),
+        // 智能叠放插进来的建议：标出来，免得以为是自己放的。
+        if (TileSuggestion.of(context)) ...[
+          const SizedBox(width: Gap.xs + 2),
+          DecoratedBox(
+            decoration: ShapeDecoration(
+              color: context.colors.textPrimary.withValues(alpha: 0.12),
+              shape: rucShape(Radii.mark),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              child: Text(L10n.of(context).tileSuggested,
+                  style: t.badge.copyWith(color: context.colors.textPrimary)),
+            ),
+          ),
+        ],
         if (meta case final meta?) ...[
           const SizedBox(width: Gap.m - 2),
           Expanded(child: _Meta(meta, style: style)),

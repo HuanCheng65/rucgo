@@ -4,7 +4,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'dependencies.dart';
-import 'today_tiles.dart' show todayTilesKey;
+import 'today_tiles.dart' show todayNoSuggestKey, todayStacksKey, todayTilesKey;
 
 /// 要先验证身份才能做的几件事。
 enum AuthScope {
@@ -91,6 +91,8 @@ abstract final class SettingKeys {
     grace,
     for (final scope in AuthScope.values) guard(scope),
     todayTilesKey,
+    todayStacksKey,
+    todayNoSuggestKey,
   };
 }
 
