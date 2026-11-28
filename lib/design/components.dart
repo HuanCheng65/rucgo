@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'motion.dart';
+import 'motion_kit.dart';
 import 'tokens.dart';
 
 /// 自建的组件层。
@@ -136,12 +138,13 @@ class RucListRow extends StatelessWidget {
         child: Stack(
           clipBehavior: Clip.none,
           children: [
-            if (marked)
-              Positioned(
-                left: -(Gap.l + _dot) / 2,
-                top: (t.rowTitle.fontSize! * t.rowTitle.height!) / 2 - _dot / 2,
-                child: _UnreadDot(color: c.brand),
-              ),
+            // 一直在树里，读过以后淡掉：从详情页退回来时，正好看着它消失，知道
+            // 这条算读过了。
+            Positioned(
+              left: -(Gap.l + _dot) / 2,
+              top: (t.rowTitle.fontSize! * t.rowTitle.height!) / 2 - _dot / 2,
+              child: _UnreadDot(color: c.brand, shown: marked),
+            ),
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -177,15 +180,21 @@ class RucListRow extends StatelessWidget {
 const _dot = 6.0;
 
 class _UnreadDot extends StatelessWidget {
-  const _UnreadDot({required this.color});
+  const _UnreadDot({required this.color, required this.shown});
 
   final Color color;
+  final bool shown;
 
   @override
-  Widget build(BuildContext context) => SizedBox.square(
-        dimension: _dot,
-        child: DecoratedBox(
-            decoration: BoxDecoration(shape: BoxShape.circle, color: color)),
+  Widget build(BuildContext context) => AnimatedOpacity(
+        opacity: shown ? 1 : 0,
+        duration: shown ? Motion.enter : Motion.exit,
+        curve: shown ? Motion.enterCurve : Motion.exitCurve,
+        child: SizedBox.square(
+          dimension: _dot,
+          child: DecoratedBox(
+              decoration: BoxDecoration(shape: BoxShape.circle, color: color)),
+        ),
       );
 }
 
@@ -290,11 +299,10 @@ class RucCompactRow extends StatelessWidget {
           clipBehavior: Clip.none,
           alignment: Alignment.centerLeft,
           children: [
-            if (marked)
-              Positioned(
-                left: -(Gap.xl + _dot) / 2,
-                child: _UnreadDot(color: c.brand),
-              ),
+            Positioned(
+              left: -(Gap.xl + _dot) / 2,
+              child: _UnreadDot(color: c.brand, shown: marked),
+            ),
             Row(
               children: [
                 if (badge != null) ...[
@@ -419,15 +427,22 @@ class RucSearchField extends StatelessWidget {
           ),
           ListenableBuilder(
             listenable: controller,
-            builder: (context, _) => controller.text.isEmpty
-                ? const SizedBox.shrink()
-                : GestureDetector(
-                    onTap: () {
-                      controller.clear();
-                      onSubmitted('');
-                    },
-                    child: Icon(Icons.close, size: 17, color: c.textTertiary),
-                  ),
+            // 有字时清除键长出来，清空时缩回去。
+            builder: (context, _) => RucSwitcher(
+              fast: true,
+              scale: true,
+              alignment: Alignment.center,
+              child: controller.text.isEmpty
+                  ? const SizedBox.shrink(key: ValueKey('empty'))
+                  : GestureDetector(
+                      key: const ValueKey('clear'),
+                      onTap: () {
+                        controller.clear();
+                        onSubmitted('');
+                      },
+                      child: Icon(Icons.close, size: 17, color: c.textTertiary),
+                    ),
+            ),
           ),
         ],
       ),
@@ -464,8 +479,10 @@ class RucButton extends StatelessWidget {
     final fg = primary ? c.surface : c.textPrimary;
     final enabled = onPressed != null && !busy;
 
-    return Opacity(
+    return AnimatedOpacity(
       opacity: onPressed == null ? 0.4 : 1,
+      duration: Motion.press,
+      curve: Motion.pressCurve,
       child: Material(
         color: bg,
         shape: rucShape(Radii.control),
@@ -475,13 +492,19 @@ class RucButton extends StatelessWidget {
           child: SizedBox(
             height: actionHeight,
             child: Center(
-              child: busy
+              // 字与转圈在原地交替淡入淡出，按钮的大小不变。
+              child: RucSwitcher(
+                fast: true,
+                alignment: Alignment.center,
+                child: busy
                   ? SizedBox(
+                      key: const ValueKey('busy'),
                       width: 20,
                       height: 20,
                       child: CircularProgressIndicator(strokeWidth: 2, color: fg),
                     )
                   : Row(
+                      key: const ValueKey('idle'),
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         if (icon != null) ...[
@@ -492,6 +515,7 @@ class RucButton extends StatelessWidget {
                             style: context.type.button.copyWith(color: fg)),
                       ],
                     ),
+              ),
             ),
           ),
         ),
@@ -577,13 +601,7 @@ class RucMessage extends StatelessWidget {
   /// 加载中的占位。高度与有图标的状态块接近，内容到达时不会跳一大下。
   static Widget loading() => const SizedBox(
         height: 120,
-        child: Center(
-          child: SizedBox(
-            width: 18,
-            height: 18,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-        ),
+        child: Center(child: RucDelayedSpinner()),
       );
 
   @override

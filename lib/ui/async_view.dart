@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../auth/topology.dart';
 import '../design/components.dart';
+import '../design/motion_kit.dart';
 import '../design/page.dart';
 import '../l10n/l10n.dart';
 import '../net/http_client.dart';
@@ -51,7 +52,20 @@ class RucAsync<T> extends ConsumerWidget {
   final Widget? loading;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context, WidgetRef ref) =>
+      // 加载中、出错、数据三者之间淡入淡出，不硬切。同是数据、只是数值变了，原地
+      // 更新：key 只分是哪一种状态。
+      RucSwitcher(child: KeyedSubtree(key: ValueKey(_kind), child: _body(context, ref)));
+
+  /// 此刻画的是哪一种。
+  Object get _kind {
+    final value = this.value;
+    if (value.showsValue) return #data;
+    if (value.hasError && !value.isLoading) return value.error.runtimeType;
+    return #loading;
+  }
+
+  Widget _body(BuildContext context, WidgetRef ref) {
     final value = this.value;
     if (value.showsValue) return data(value.requireValue);
     if (value.hasError && !value.isLoading) {
@@ -87,7 +101,14 @@ class RucAsyncPage<T> extends StatelessWidget {
   final Widget Function(T value) data;
 
   @override
-  Widget build(BuildContext context) => value.showsValue
+  Widget build(BuildContext context) => RucSwitcher(
+        child: KeyedSubtree(
+          key: ValueKey(value.showsValue),
+          child: _page(),
+        ),
+      );
+
+  Widget _page() => value.showsValue
       ? data(value.requireValue)
       : RucPage(
           title: title,
