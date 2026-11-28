@@ -6,6 +6,7 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/smartcard.dart';
 import '../../systems/smartcard/smartcard.dart';
+import '../../net/http_client.dart';
 import '../async_view.dart';
 import 'bill_page.dart';
 import 'card_format.dart';
@@ -59,17 +60,27 @@ class _CardPageState extends ConsumerState<CardPage> {
     final tradesKey = (thisMonth(), TradeKind.all);
     final trades = ref.watch(monthTradesProvider(tradesKey));
 
+    final title = Padding(
+      padding: const EdgeInsets.fromLTRB(
+          pageInset + Gap.xs, Gap.xl, pageInset, Gap.xl),
+      child: Text(l10n.tabCard, style: t.pageTitle),
+    );
+
+    // 当前身份用不了校园卡（切到校友时就是这样）：整页只说这一件事，不让余额、
+    // 电量、流水三块各报一遍。
+    if (account.error case final AccessDenied denied when !account.isLoading) {
+      return SafeArea(
+        child: ListView(children: [title, RucDenied(error: denied)]),
+      );
+    }
+
     return SafeArea(
       child: RefreshIndicator(
         onRefresh: _refresh,
         child: ListView(
           padding: const EdgeInsets.only(bottom: Gap.xxl),
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                  pageInset + Gap.xs, Gap.xl, pageInset, Gap.xl),
-              child: Text(l10n.tabCard, style: t.pageTitle),
-            ),
+            title,
             SizedBox(
               height: 160,
               child: PageView(

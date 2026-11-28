@@ -347,9 +347,19 @@ class SessionManager {
       }),
     );
     final body = exchanged.data;
-    if (body is! Map || body['status'] != true) {
+    if (body is! Map) {
       throw StateError('${system.id.name} 用票据换令牌失败：'
-          'HTTP ${exchanged.statusCode}，${body is Map ? body['message'] : body}');
+          'HTTP ${exchanged.statusCode}，返回的不是 JSON 对象：$body');
+    }
+    if (body['status'] != true) {
+      // 与 [_oauthHandshake] 同理：说了原因就是这个账号被拒。图书馆预约对校友身份
+      // 回的就是这里（实测「用户(…)已被禁用」）。
+      final reason = body['message'];
+      if (reason is String && reason.isNotEmpty) {
+        throw AccessDenied(system, reason);
+      }
+      throw StateError('${system.id.name} 用票据换令牌失败：'
+          'HTTP ${exchanged.statusCode}，status=${body['status']}');
     }
 
     final token = (body['data'] as Map?)?['token'];

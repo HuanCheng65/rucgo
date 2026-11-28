@@ -6,6 +6,7 @@ import '../../l10n/l10n.dart';
 import '../../state/smartcard.dart';
 import '../card/card_format.dart';
 import '../card/electricity_page.dart';
+import '../../net/http_client.dart';
 import '../async_view.dart';
 import '../me/me_page.dart';
 import 'notice_card.dart';
@@ -91,6 +92,10 @@ class _CardTiles extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final account = ref.watch(cardAccountProvider);
     final power = ref.watch(dormPowerProvider);
+    // 当前身份用不了校园卡：两块都不出现，原因在校园卡页里。
+    if (account.error is AccessDenied && !account.isLoading) {
+      return const SizedBox.shrink();
+    }
 
     final l10n = L10n.of(context);
     final c = context.colors;

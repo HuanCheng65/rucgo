@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../auth/topology.dart';
@@ -7,6 +8,7 @@ import '../l10n/l10n.dart';
 import '../net/http_client.dart';
 import '../state/dependencies.dart';
 import 'failure.dart';
+import 'me/me_page.dart';
 import 'web_page.dart';
 
 /// 唤起 [system] 的登录；登录成功后让全应用的数据一起重取。
@@ -55,13 +57,37 @@ class RucAsync<T> extends ConsumerWidget {
       return switch (value.error!) {
         SessionExpired(:final system) => RucNeedsLogin(
             system: system, onSignIn: () => signIn(context, ref, system)),
-        // 系统明说不让用：照原话说，重试与登录都没用，不给按钮。
-        AccessDenied(:final system, :final reason) => RucMessage(
-            icon: Icons.block_rounded,
-            text: '${system.label(L10n.of(context))}：$reason'),
+        // 系统明说当前身份不让用：重试与登录都没用，能做的是换身份。服务端的原话
+        // 收在「复制错误信息」里，不摆在正文——那是给排查看的，不是给人读的。
+        AccessDenied() && final denied => RucDenied(error: denied),
         final error => RucFailure(error: error, onRetry: onRetry),
       };
     }
     return loading ?? RucMessage.loading();
+  }
+}
+
+/// 当前身份用不了某个系统。所有页面共用这一种：一句话、一个「切换身份」。
+class RucDenied extends StatelessWidget {
+  const RucDenied({super.key, required this.error});
+
+  final AccessDenied error;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    return RucMessage(
+      icon: Icons.block_rounded,
+      text: l10n.accessDenied,
+      actionLabel: l10n.actionSwitchIdentity,
+      onAction: () => Navigator.of(context)
+          .push(MaterialPageRoute<void>(builder: (_) => const MePage())),
+      secondaryLabel: l10n.actionCopyError,
+      onSecondary: () async {
+        final messenger = ScaffoldMessenger.of(context);
+        await Clipboard.setData(ClipboardData(text: '$error'));
+        messenger.showSnackBar(SnackBar(content: Text(l10n.errorCopied)));
+      },
+    );
   }
 }

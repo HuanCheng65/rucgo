@@ -663,5 +663,7 @@
   "gradesOpenJw": "去教务系统",
   "gradesLevelUnknown": "「{level}」层次的成绩还查不了",
   "@gradesLevelUnknown": {"placeholders": {"level": {"type": "String"}}},
-  "timetableUndergrad": "本科课表在教务系统里查看"
+  "timetableUndergrad": "本科课表在教务系统里查看",
+  "accessDenied": "当前身份用不了这项服务",
+  "actionSwitchIdentity": "切换身份"
 }
