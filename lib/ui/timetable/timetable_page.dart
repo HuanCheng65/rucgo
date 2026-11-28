@@ -13,10 +13,13 @@ import '../../systems/graduate/course_tints.dart';
 import '../../systems/graduate/graduate_repository.dart';
 import '../../systems/graduate/timetable.dart';
 import '../../state/dependencies.dart';
+import '../../state/identity.dart';
+import '../../systems/portal/identity.dart';
 import '../../systems/portal/schedule.dart';
 import '../async_view.dart';
 import '../failure.dart';
 import '../format.dart';
+import '../web_page.dart';
 
 /// 「课表」页。
 ///
@@ -217,6 +220,29 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     final shown = _shown;
+
+    // 课表取自研究生系统。本科（含校友）身份在那里没有课表，接口一律 403；与其
+    // 显示一个看不懂的失败，不如直说去哪里看。
+    if (ref.watch(accountProvider).value?.current.level ==
+        StudyLevel.undergraduate) {
+      return SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, Gap.xxl),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(Gap.xs, Gap.m, 0, Gap.l),
+              child: Text(l10n.tabTimetable, style: context.type.pageTitle),
+            ),
+            RucMessage(
+              text: l10n.timetableUndergrad,
+              actionLabel: l10n.gradesOpenJw,
+              onAction: () => openInApp(context,
+                  Uri.parse('https://jw.ruc.edu.cn/'), l10n.gradesOpenJw),
+            ),
+          ],
+        ),
+      );
+    }
 
     return SafeArea(
       child: RefreshIndicator(

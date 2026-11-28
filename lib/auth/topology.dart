@@ -136,10 +136,17 @@ class RemoteSystem {
     this.needsBootstrap,
     this.seedCookies = const {},
     this.signer,
+    this.loginEntry,
   });
 
   final SystemId id;
   final IdentityProvider provider;
+
+  /// 登录时在 WebView 里打开的地址。不给就用认证方自己的登录入口。
+  ///
+  /// 本科教务要它：凭据在教务页面自己的本地存储里，只有在 WebView 里打开教务、让它
+  /// 走完一遍 CAS 才会写进去；停在门户首页什么也拿不到。
+  final Uri? loginEntry;
 
   /// 每个请求都要现算的签名。
   ///
@@ -267,9 +274,15 @@ final campusSystem = RemoteSystem(
 /// CAS 即失败：`oauth20_callbackUrl is missing from the session`——CAS 把回调地址
 /// 存在自己的服务端会话里，原生重放对不上。而且即便走通也没有意义，凭据本来就
 /// 不在 Cookie 里。唯一的路径是从 WebView 的本地存储把 JWT 取出来。
+///
+/// **认证方是 CAS，不是微人大。**它的登录链经过 `v.ruc.edu.cn/oauth2`，但 2026-11-28
+/// 实测：浏览器里只登着 CAS、微人大没登，打开教务照样直接进去；切换 CAS 身份后清掉
+/// 本地存储里的旧凭据，重进就是新身份。挂在微人大名下的话，「需要登录」会打开微人大
+/// 的密码页，而那是另一套账号。
 final undergraduateSystem = RemoteSystem(
   id: SystemId.undergraduate,
-  provider: tiupProvider,
+  provider: casProvider,
+  loginEntry: Uri.parse('https://jw.ruc.edu.cn/'),
   probe: Uri.parse('https://jw.ruc.edu.cn/secService/assert.json'
       '?resourceCode=resourceCode'
       '&apiCode=framework.sign.controller.SignController.asserts'),
@@ -277,7 +290,13 @@ final undergraduateSystem = RemoteSystem(
     origin: Uri.parse('https://jw.ruc.edu.cn/'),
     storageKey: 'qzdatasoft',
     headerName: 'token',
-    extraHeaders: {'app': 'PCWEB'},
+    // `Accept` 不带的话，同一个接口回的是 XML（2026-11-28 实测）。`userrolecode`
+    // 照抄网页。
+    extraHeaders: {
+      'app': 'PCWEB',
+      'Accept': 'application/json, text/plain, */*',
+      'userrolecode': 'student',
+    },
   ),
   isUnauthenticated: jsonErrorCode('security.httpstatu.401'),
   cookiePaths: [

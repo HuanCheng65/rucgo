@@ -43,6 +43,10 @@ class GraduateRepository {
   static String _timetableKey(Term term) => 'timetable-${term.code}';
   static String _tintsKey(Term term) => 'tints-${term.code}';
 
+  /// 丢掉本机存的课表、学期清单与配色。换身份时用：上一个身份的课表留着，会被
+  /// 当成「旧的」先画出来。
+  Future<void> clearCache() => _cache.clear();
+
   /// 全部成绩，按学期分组，新学期在前。
   ///
   /// 在成绩模块（`wdcjapp`）下，不在课表模块：模块各自授权，见

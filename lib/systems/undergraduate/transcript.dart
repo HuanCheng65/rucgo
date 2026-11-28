@@ -1,0 +1,146 @@
+/// 本科教务（强智 Njw2017）的成绩，来自「成绩查询」页用的 `findKccjList`。
+///
+/// 返回是一张平铺的表，两种行交替出现：有 `kcname` 的是一门课；没有的是**学期汇
+/// 总**，排在该学期最后一门课后面，带这学期已取得的学分与平均学分绩点。网页就是
+/// 照这个次序一行行画出来的。
+class UndergradCourse {
+  const UndergradCourse({
+    required this.name,
+    required this.category,
+    required this.nature,
+    required this.credits,
+    required this.score,
+    required this.gradePoint,
+  });
+
+  final String name;
+
+  /// 「大学体育」「专业必修」这类，`kclbname`。
+  final String category;
+
+  /// 「必修」「选修」，`kcxzname`。
+  final String nature;
+
+  final num credits;
+
+  /// 网页「最终成绩」一列（`zcjname1`）：分数，或「A」「P」这样的等级。
+  final String score;
+
+  /// 学分绩点，`jd`。
+  final num? gradePoint;
+}
+
+class UndergradTerm {
+  const UndergradTerm({
+    required this.name,
+    required this.earnedCredits,
+    required this.gpa,
+    required this.gradedCredits,
+    required this.gradedPoints,
+    required this.courses,
+  });
+
+  /// 形如「2022-2023学年秋季学期」。
+  final String name;
+
+  /// 已取得学分（`zxf`）。
+  final num earnedCredits;
+
+  /// 这学期的平均学分绩点，服务端算好给的（`pjxfjd`，字符串）。
+  final String gpa;
+
+  /// 计入绩点的学分与学分绩点和（`sumxf`、`sumxfjd`）。全部学期的平均绩点由它们
+  /// 合起来算，见 [UndergradTranscript.gpa]。
+  final num gradedCredits;
+  final num gradedPoints;
+
+  final List<UndergradCourse> courses;
+}
+
+class UndergradTranscript {
+  const UndergradTranscript(this.terms);
+
+  /// 新学期在前。
+  final List<UndergradTerm> terms;
+
+  /// 已取得的总学分：各学期 `zxf` 之和，与网页「各学期汇总」那一行一致。
+  num get earnedCredits =>
+      terms.fold<num>(0, (sum, t) => sum + t.earnedCredits);
+
+  /// 全部学期的平均学分绩点。没有计绩点的课时为 null。
+  ///
+  /// **照抄网页的算法**，不自己定规则：Σ`sumxfjd` ÷ Σ`sumxf`，取三位有效数字。
+  /// 网页是 `(x * 1000).toPrecision(3) / 1000`，对 1–10 之间的绩点就是保留两位
+  /// 小数。服务端只给每学期的，这个总数是网页前端自己算的。
+  double? get gpa {
+    final credits = terms.fold<num>(0, (sum, t) => sum + t.gradedCredits);
+    if (credits <= 0) return null;
+    final points = terms.fold<num>(0, (sum, t) => sum + t.gradedPoints);
+    return double.parse((points / credits * 1000).toStringAsPrecision(3)) / 1000;
+  }
+}
+
+/// 还没评教，看不了成绩（`pjxtCheck` 回的 `sfckcjcode` 不是 `"1"`）。
+///
+/// 不当成「没有成绩」：空着一页会让人以为成绩没出。
+class EvaluationRequired implements Exception {
+  const EvaluationRequired();
+
+  @override
+  String toString() => 'EvaluationRequired';
+}
+
+/// 解析 `findKccjList` 的返回。
+UndergradTranscript parseTranscript(Map<String, dynamic> body) {
+  if (body['errorCode'] != 'success') {
+    throw FormatException('成绩查询返回 errorCode=${body['errorCode']}');
+  }
+  final rows = body['data'];
+  if (rows is! List) {
+    throw FormatException('成绩查询的 data 是 ${rows.runtimeType}，不是数组');
+  }
+
+  num number(Object? value, String field) {
+    if (value is num) return value;
+    final parsed = num.tryParse('$value');
+    if (parsed == null) throw FormatException('$field 的「$value」不是数');
+    return parsed;
+  }
+
+  final terms = <UndergradTerm>[];
+  var pending = <UndergradCourse>[];
+  String? pendingTerm;
+  for (final row in rows.cast<Map<String, dynamic>>()) {
+    final term = '${row['xnxq'] ?? ''}';
+    if (pendingTerm != null && term != pendingTerm) {
+      throw FormatException('学期「$pendingTerm」的课后面没有汇总行就到了「$term」');
+    }
+    final name = row['kcname'];
+    if (name != null && '$name'.isNotEmpty) {
+      pendingTerm = term;
+      pending.add(UndergradCourse(
+        name: '$name',
+        category: '${row['kclbname'] ?? ''}',
+        nature: '${row['kcxzname'] ?? ''}',
+        credits: number(row['xf'], '学分 xf'),
+        score: '${row['zcjname1'] ?? ''}',
+        gradePoint: row['jd'] == null ? null : number(row['jd'], '绩点 jd'),
+      ));
+      continue;
+    }
+    terms.add(UndergradTerm(
+      name: term,
+      earnedCredits: number(row['zxf'], '已取得学分 zxf'),
+      gpa: '${row['pjxfjd'] ?? ''}',
+      gradedCredits: number(row['sumxf'] ?? 0, 'sumxf'),
+      gradedPoints: number(row['sumxfjd'] ?? 0, 'sumxfjd'),
+      courses: pending,
+    ));
+    pending = [];
+    pendingTerm = null;
+  }
+  if (pending.isNotEmpty) {
+    throw FormatException('最后一个学期「$pendingTerm」没有汇总行');
+  }
+  return UndergradTranscript(terms.reversed.toList());
+}

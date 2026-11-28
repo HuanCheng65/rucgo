@@ -65,11 +65,37 @@ class SessionStore {
 
   Future<List<io.Cookie>> cookiesFor(Uri origin) => jar.loadForRequest(origin);
 
+  /// 换身份时清掉旧身份留下的东西：原生 Cookie 罐整个清空，WebView 里除了
+  /// [keepHosts] 之外各系统的 Cookie 删掉，[storageOrigins] 的本地存储也删掉
+  /// （本科教务的凭据在那里）。
+  ///
+  /// 留下的是 CAS 与门户：它们已经在 WebView 里换成了新身份，接着由 [harvest]
+  /// 搬进原生罐。
+  Future<void> forgetSites({
+    required List<Uri> origins,
+    required Set<String> keepHosts,
+    required List<Uri> storageOrigins,
+  }) async {
+    await jar.deleteAll();
+    final cookies = webview.CookieManager.instance();
+    for (final origin in origins) {
+      if (keepHosts.contains(origin.host)) continue;
+      await cookies.deleteCookies(
+          url: webview.WebUri(origin.toString()), path: origin.path);
+    }
+    for (final origin in storageOrigins) {
+      await webview.WebStorageManager.instance()
+          .deleteOrigin(origin: '${origin.scheme}://${origin.host}');
+    }
+  }
+
   /// 清空原生与 WebView 两侧的登录态。两侧都要清，否则重新登录时 WebView
   /// 会拿旧 Cookie 直接跳过登录页，看起来像是清除失败。
   Future<void> clear() async {
     await jar.deleteAll();
     await webview.CookieManager.instance().deleteAllCookies();
+    // 本科教务的凭据不在 Cookie 里，在它页面的本地存储里，一并删掉。
+    await webview.WebStorageManager.instance().deleteAllData();
   }
 }
 

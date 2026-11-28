@@ -4,13 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../design/components.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
-import '../../state/dependencies.dart';
 import '../../state/portal.dart';
 import '../../systems/portal/service_app.dart';
 import '../async_view.dart';
 import '../booking/booking_page.dart';
 import '../courses/courses_page.dart';
-import '../session_page.dart';
 import 'capabilities.dart';
 import 'capability_page.dart';
 import 'service_list_page.dart';
@@ -192,17 +190,6 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
               child: ServiceRow(service: favorites[i]),
             ),
         ],
-        Padding(
-          padding: const EdgeInsets.only(top: Gap.xl),
-          child: Center(
-            child: RucTextButton(
-              label: l10n.actionSessionDebug,
-              onPressed: () => push(SessionPage(
-                  store: ref.read(sessionStoreProvider),
-                  manager: ref.read(sessionManagerProvider))),
-            ),
-          ),
-        ),
       ],
     );
   }

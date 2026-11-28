@@ -307,6 +307,9 @@ class SmartcardRepository {
     }
   }
 
+  /// 丢掉进入系统时记下的身份。换身份时用：`openid` 是上一个身份的。
+  void forgetLanding() => _landing = null;
+
   Future<SmartcardLanding> _enter() => _landing ??= () async {
         try {
           return SmartcardLanding.fromTerminal(

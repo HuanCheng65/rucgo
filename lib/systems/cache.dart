@@ -72,4 +72,13 @@ class JsonCache {
     await temp.writeAsString(envelope, flush: true);
     await temp.rename(_file(key).path);
   }
+
+  /// 删掉这个目录下存的全部内容。换了身份时用：上一个身份的课表、校历留在
+  /// 磁盘上，新身份打开时会先被当成「旧的」画出来。
+  Future<void> clear() async {
+    if (!await _dir.exists()) return;
+    await for (final entry in _dir.list()) {
+      await entry.delete(recursive: true);
+    }
+  }
 }

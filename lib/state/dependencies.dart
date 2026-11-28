@@ -7,6 +7,7 @@ import '../systems/downloads.dart';
 import '../systems/graduate/graduate_repository.dart';
 import '../systems/portal/portal_repository.dart';
 import '../systems/smartcard/smartcard_repository.dart';
+import '../systems/undergraduate/undergraduate_repository.dart';
 
 /// 应用级依赖。都要异步打开（Cookie 罐、缓存目录），所以在 `main` 里构造好，
 /// 用 `ProviderScope.overrides` 填进来；没填就用到了是装配错误，直接抛。
@@ -24,6 +25,8 @@ final portalRepositoryProvider = _injected<PortalRepository>('portal');
 final bookingRepositoryProvider = _injected<BookingRepository>('booking');
 final graduateRepositoryProvider = _injected<GraduateRepository>('graduate');
 final smartcardRepositoryProvider = _injected<SmartcardRepository>('smartcard');
+final undergraduateRepositoryProvider =
+    _injected<UndergraduateRepository>('undergraduate');
 
 /// 第几次登录。每完成一次登录加一。
 ///

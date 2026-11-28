@@ -179,6 +179,13 @@ class SessionManager {
     }
   }
 
+  /// 丢掉缓存的凭据请求头与预置记录，Cookie 不动。换身份时用：凭据是从上一个身份
+  /// 的登录态换来的，留着就会拿旧身份去请求。
+  void forgetCredentials() {
+    _headers.clear();
+    _seeded.clear();
+  }
+
   /// 丢弃全部登录态与缓存的凭据。
   Future<void> clear() async {
     _headers.clear();

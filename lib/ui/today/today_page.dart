@@ -7,6 +7,7 @@ import '../../state/smartcard.dart';
 import '../card/card_format.dart';
 import '../card/electricity_page.dart';
 import '../async_view.dart';
+import '../me/me_page.dart';
 import 'notice_card.dart';
 import 'reservations_card.dart';
 import 'schedule_card.dart';
@@ -39,11 +40,28 @@ class TodayPage extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(Gap.xs, Gap.m, Gap.xs, Gap.xl),
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
               children: [
-                Expanded(child: Text(l10n.todayDate(now), style: t.pageTitle)),
-                Text(l10n.todayWeekday(now), style: t.label),
+                Expanded(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Text(l10n.todayDate(now), style: t.pageTitle),
+                      const SizedBox(width: Gap.m - 2),
+                      Text(l10n.todayWeekday(now), style: t.label),
+                    ],
+                  ),
+                ),
+                // 「我」：身份、登录状态、退出。原型里一开始就在这个位置。
+                Tooltip(
+                  message: l10n.meEntry,
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(builder: (_) => const MePage())),
+                    child: const ProfileAvatar(),
+                  ),
+                ),
               ],
             ),
           ),

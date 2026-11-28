@@ -19,9 +19,13 @@ class LoginPage extends StatefulWidget {
     required this.verifyWith,
     required this.store,
     required this.manager,
+    this.entry,
   });
 
   final IdentityProvider provider;
+
+  /// 打开哪个地址。不给就是认证方的登录入口，见 [RemoteSystem.loginEntry]。
+  final Uri? entry;
 
   /// 用哪个子系统的探针确认登录已完成。取该认证方登录后必然可用的那一个。
   final RemoteSystem verifyWith;
@@ -105,7 +109,7 @@ class _LoginPageState extends State<LoginPage> {
       ),
       body: InAppWebView(
         initialUrlRequest: URLRequest(
-          url: WebUri(widget.provider.loginEntry.toString()),
+          url: WebUri((widget.entry ?? widget.provider.loginEntry).toString()),
         ),
         onLoadStop: (controller, url) => _checkAfterLoad(),
       ),

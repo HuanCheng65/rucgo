@@ -10,6 +10,10 @@ import 'package:rucgo/systems/graduate/graduate_repository.dart';
 import 'package:rucgo/systems/graduate/grades.dart';
 import 'package:rucgo/systems/graduate/timetable.dart';
 import 'package:rucgo/systems/json.dart';
+import 'package:rucgo/systems/portal/identity.dart';
+import 'package:rucgo/systems/portal/portal_repository.dart';
+import 'package:rucgo/systems/undergraduate/transcript.dart';
+import 'package:rucgo/systems/undergraduate/undergraduate_repository.dart';
 import 'package:rucgo/ui/courses/courses_page.dart';
 import 'package:rucgo/ui/services/capabilities.dart';
 
@@ -17,6 +21,39 @@ import 'package:rucgo/ui/services/capabilities.dart';
 /// 一门百分制、一门没及格的，守住分制与及格的读法。
 Map<String, dynamic> _fixture() => asJsonObject(
     File('test/fixtures/graduate_grades.json').readAsStringSync());
+
+Map<String, dynamic> _undergrad() => asJsonObject(
+    File('test/fixtures/undergraduate_grades.json').readAsStringSync());
+
+/// 账号记录里只有一个身份，层次由测试给。
+class _Portal implements PortalRepository {
+  _Portal(this.level);
+
+  final String level;
+
+  @override
+  Future<Account> account() async => Account(
+        identities: [
+          Identity(
+            code: '0000000000', name: '某某', category: '学生', alumni: false,
+            orgCode: '101700', orgName: '信息学院', levelText: level),
+        ],
+        currentCode: '0000000000',
+      );
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw StateError('成绩页不该用到 ${invocation.memberName}');
+}
+
+class _Undergraduate implements UndergraduateRepository {
+  @override
+  Future<UndergradTranscript> transcript() async => parseTranscript(_undergrad());
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw StateError('成绩页不该用到 ${invocation.memberName}');
+}
 
 class _Graduate implements GraduateRepository {
   @override
@@ -53,7 +90,61 @@ void main() {
     });
   });
 
-  testWidgets('成绩页：学期、学分、分数都摆出来', (tester) async {
+  group('本科成绩', () {
+    test('课接在学期汇总前面，按学期收拢，新学期在前', () {
+      final transcript = parseTranscript(_undergrad());
+
+      expect(transcript.terms.map((t) => t.name),
+          ['2022-2023学年春季学期', '2022-2023学年秋季学期']);
+      expect(transcript.terms.last.courses.first.name, '太极拳');
+      expect(transcript.terms.last.courses.first.score, 'P');
+    });
+
+    test('总绩点照网页的算法：各学期合起来除，三位有效数字', () {
+      final transcript = parseTranscript(_undergrad());
+      final credits = transcript.terms.fold<num>(0, (s, t) => s + t.gradedCredits);
+      final points = transcript.terms.fold<num>(0, (s, t) => s + t.gradedPoints);
+
+      expect(transcript.gpa,
+          double.parse((points / credits * 1000).toStringAsPrecision(3)) / 1000);
+    });
+
+    test('最后一学期没有汇总行就抛', () {
+      final body = _undergrad();
+      (body['data'] as List).removeLast();
+
+      expect(() => parseTranscript(body), throwsFormatException);
+    });
+  });
+
+  group('身份', () {
+    test('当前身份与主属组织', () {
+      final (list, current) = parseIdentities({
+        'multiAccounts': [
+          {'code': '2026000000', 'name': '某某', 'onLine': true, 'category': '学生', 'isAlumni': false,
+            'org': [{'code': '101700', 'name': '信息学院', 'isMain': true}]},
+          {'code': '2022000000', 'name': '某某', 'onLine': false, 'category': '校友', 'isAlumni': true,
+            'org': [{'code': '101700', 'name': '信息学院', 'isMain': false}]},
+        ],
+      });
+
+      expect(current, '2026000000');
+      expect(list.map((i) => (i.category, i.orgCode)),
+          [('学生', '101700'), ('校友', '101700')]);
+    });
+
+    test('培养层次只认见过的写法，还不知道的是 null', () {
+      const base = Identity(code: '0', name: '', category: '学生', alumni: false,
+          orgCode: '', orgName: '');
+
+      expect(base.withLevel('本科').level, StudyLevel.undergraduate);
+      expect(base.withLevel('硕士').level, StudyLevel.graduate);
+      expect(base.withLevel('专科').level, StudyLevel.other);
+      expect(base.level, isNull);
+    });
+  });
+
+  Future<void> show(WidgetTester tester, String level) async {
     tester.view.physicalSize = const Size(390 * 3, 844 * 3);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
@@ -61,7 +152,11 @@ void main() {
         capabilities.firstWhere((c) => c.id == CapabilityId.courses);
     await tester.pumpWidget(ProviderScope(
       retry: (_, _) => null,
-      overrides: [graduateRepositoryProvider.overrideWithValue(_Graduate())],
+      overrides: [
+        portalRepositoryProvider.overrideWithValue(_Portal(level)),
+        graduateRepositoryProvider.overrideWithValue(_Graduate()),
+        undergraduateRepositoryProvider.overrideWithValue(_Undergraduate()),
+      ],
       child: MaterialApp(
         localizationsDelegates: L10n.localizationsDelegates,
         supportedLocales: L10n.supportedLocales,
@@ -71,11 +166,24 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
+  }
+
+  testWidgets('研究生身份：研究生系统的成绩，学期、学分、分数', (tester) async {
+    await show(tester, '硕士');
 
     expect(find.text('2026-2027学年 第一学期'), findsOneWidget);
     expect(find.text('P'), findsOneWidget);
     expect(find.text('92'), findsOneWidget);
     // 没及格的那门不算进学期学分。
     expect(find.text('2 学分'), findsOneWidget);
+  });
+
+  testWidgets('本科身份：本科教务的成绩，顶上是总绩点', (tester) async {
+    await show(tester, '本科');
+    final transcript = parseTranscript(_undergrad());
+
+    expect(find.text('平均学分绩点'), findsOneWidget);
+    expect(find.text(transcript.gpa!.toStringAsFixed(2)), findsOneWidget);
+    expect(find.text('2022-2023学年秋季学期'), findsOneWidget);
   });
 }

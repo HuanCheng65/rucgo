@@ -5,6 +5,7 @@ import '../../auth/topology.dart';
 import '../cache.dart';
 import '../downloads.dart';
 import '../json.dart';
+import 'identity.dart';
 import 'notice.dart';
 import 'schedule.dart';
 import 'service_app.dart';
@@ -14,11 +15,15 @@ import 'service_app.dart';
 /// 仓库只管「这个系统能取到什么」。凭据怎么来、模块要不要先初始化，全在
 /// [SessionManager] 里解决，这一层看不见。
 class PortalRepository {
-  PortalRepository(this._sessions, this._downloads, this._cache);
+  PortalRepository(this._sessions, this._downloads, this._cache, this._accounts);
 
   final SessionManager _sessions;
   final Downloads _downloads;
   final JsonCache _cache;
+
+  /// 账号记录单独一个目录：换身份时 [clearCache] 清的是上一个身份的校历，账号记录
+  /// 要留着——别的身份已经查到的培养层次还用得上。
+  final JsonCache _accounts;
 
   /// `_p` 是门户的调用来源标识，Base64 解出来是 `as=3`。
   ///
@@ -43,6 +48,89 @@ class PortalRepository {
       Uri.parse('$_host/mnews/_web/apps/notice/view/api/notices.rst');
   static final _baseinfo =
       Uri.parse('$_host/mnews/_web/apps/notice/base/api/baseinfo.rst');
+
+  static const _accountKey = 'account';
+
+  /// 这个人名下的全部身份、各自的培养层次、现在登录的是哪一个。
+  ///
+  /// **登录后取一次存在本机，之后只读本机。**身份与层次不会自己变：换身份时
+  /// [refreshAccount] 重取，退出时 [forgetAccount] 清掉。这样冷启动不用等网络，
+  /// 没网时成绩页与课表页也知道该按哪种身份显示。
+  Future<Account> account() async {
+    final cached = await _accounts.read(_accountKey);
+    if (cached != null) return Account.fromJson(asJsonObject(cached.value));
+    return refreshAccount();
+  }
+
+  /// 向门户重取身份列表与当前身份的培养层次，存下来。
+  ///
+  /// 门户只告诉你**当前**身份是什么层次；别的身份的层次沿用以前当过当前身份时
+  /// 记下的，所以切来切去之后每个身份都会标上。
+  Future<Account> refreshAccount() async {
+    // 身份列表只认 POST（GET 回 551 Method Not Allowed）。
+    final listed = await _sessions.post(
+        portalSystem, Uri.parse('$_host/cuc/v4/human/multi/get'), const {});
+    final (identities, current) = parseIdentities(asJsonObject(listed.data));
+
+    final mine = await _sessions.get(portalSystem,
+        Uri.parse('$_host/lapp/_web/_customizes/ruc/userdata/view/api/mydata.rst'));
+    final level = parseStudyLevel(asJsonObject(mine.data));
+
+    final before = await _accounts.read(_accountKey);
+    final known = {
+      if (before != null)
+        for (final i in Account.fromJson(asJsonObject(before.value)).identities)
+          i.code: i.levelText,
+    };
+    final account = Account(
+      identities: [
+        for (final i in identities)
+          i.withLevel(i.code == current ? level : known[i.code]),
+      ],
+      currentCode: current,
+    );
+    await _accounts.write(_accountKey, account.toJson());
+    return account;
+  }
+
+  /// 退出时清掉账号记录：下一个登录的未必是同一个人。
+  Future<void> forgetAccount() => _accounts.clear();
+
+  /// 把 [identity] 设为主身份。**这一步只改门户那边的记录**，CAS 的登录还是原来
+  /// 的身份；要接着在 WebView 里走一遍 [casSwitchUrl] 才真正换过去。
+  Future<void> setMainIdentity(Identity identity) async {
+    final response = await _sessions.post(
+      portalSystem,
+      Uri.parse('$_host/cuc/v4/human/multi/setMain'),
+      {'humCode': identity.code, 'orgCode': identity.orgCode},
+    );
+    final body = asJsonObject(response.data);
+    if (body['resultCode'] != 0) {
+      throw StateError('设置主身份失败：${body['errorMsg'] ?? body['resultCode']}');
+    }
+  }
+
+  /// 让 CAS 换成 [identity] 的地址。网页在 `setMain` 成功后整页跳到这里，CAS 校验
+  /// 完再回到门户首页。
+  static Uri casSwitchUrl(Identity identity) => Uri.parse(
+      'https://cas.ruc.edu.cn/cas/account/check').replace(queryParameters: {
+        'target': identity.code,
+        'service': '$_host/?_userid=${identity.code}',
+      });
+
+  /// 门户认为现在登录的是谁（学工号）。切换身份后拿它核对，不信「应该已经换了」。
+  Future<String> currentCode() async {
+    final response = await _sessions.get(portalSystem,
+        Uri.parse('$_host/sopplus/_web/portal/api/user/loginInfo.rst'));
+    final data = asJsonObject(response.data)['data'];
+    if (data is! Map || data['loginName'] == null) {
+      throw const FormatException('登录信息里没有 loginName');
+    }
+    return '${data['loginName']}';
+  }
+
+  /// 丢掉本机存的校历。换身份、退出时用。
+  Future<void> clearCache() => _cache.clear();
 
   Future<NoticePage> notices({
     int page = 1,

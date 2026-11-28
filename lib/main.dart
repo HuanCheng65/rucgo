@@ -16,6 +16,8 @@ import 'systems/graduate/graduate_repository.dart';
 import 'systems/portal/portal_repository.dart';
 import 'systems/smartcard/exchange_log.dart';
 import 'systems/smartcard/smartcard_repository.dart';
+import 'systems/undergraduate/undergraduate_repository.dart';
+import 'ui/app_restart.dart';
 import 'ui/app_shell.dart';
 
 Future<void> main() async {
@@ -38,24 +40,35 @@ Future<void> main() async {
   // 校园卡这一份不存接口返回，只存扫一扫与付款码轮询的收发记录。
   final smartcardLocal = await JsonCache.open('smartcard');
 
-  runApp(ProviderScope(
-    // 不自动重试失败的 provider（Riverpod 3 默认会）。失败要显示出来、由人决定
-    // 重试；静默地反复重发，会话失效时还会一遍遍去敲认证方。
-    retry: (_, _) => null,
-    overrides: [
-      sessionStoreProvider.overrideWithValue(store),
-      sessionManagerProvider.overrideWithValue(sessions),
-      downloadsProvider.overrideWithValue(downloads),
-      portalRepositoryProvider.overrideWithValue(
-          PortalRepository(sessions, downloads, portalCache)),
-      bookingRepositoryProvider.overrideWithValue(BookingRepository(sessions)),
-      graduateRepositoryProvider.overrideWithValue(GraduateRepository(
-          sessions, graduateCache,
-          tintSlots: CoursePalette.count)),
-      smartcardRepositoryProvider.overrideWithValue(
-          SmartcardRepository(sessions, ExchangeLog(smartcardLocal))),
-    ],
-    child: const RucGoApp(),
+  // 账号记录（有哪些身份、各是什么层次）单独一个目录，换身份时不跟着校历一起清。
+  final accountCache = await JsonCache.open('account');
+  final portal = PortalRepository(sessions, downloads, portalCache, accountCache);
+  final graduate = GraduateRepository(sessions, graduateCache,
+      tintSlots: CoursePalette.count);
+  final smartcard = SmartcardRepository(sessions, ExchangeLog(smartcardLocal));
+  final booking = BookingRepository(sessions);
+  final undergraduate = UndergraduateRepository(sessions);
+
+  // 仓库在外面只造一份：换身份时重建的是界面与 provider 的状态，仓库里该丢的东西
+  // 由换身份那一步自己清掉（见 IdentitySwitch）。
+  runApp(AppRestart(
+    builder: (key) => ProviderScope(
+      key: key,
+      // 不自动重试失败的 provider（Riverpod 3 默认会）。失败要显示出来、由人决定
+      // 重试；静默地反复重发，会话失效时还会一遍遍去敲认证方。
+      retry: (_, _) => null,
+      overrides: [
+        sessionStoreProvider.overrideWithValue(store),
+        sessionManagerProvider.overrideWithValue(sessions),
+        downloadsProvider.overrideWithValue(downloads),
+        portalRepositoryProvider.overrideWithValue(portal),
+        bookingRepositoryProvider.overrideWithValue(booking),
+        graduateRepositoryProvider.overrideWithValue(graduate),
+        smartcardRepositoryProvider.overrideWithValue(smartcard),
+        undergraduateRepositoryProvider.overrideWithValue(undergraduate),
+      ],
+      child: const RucGoApp(),
+    ),
   ));
 }
 

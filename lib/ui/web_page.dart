@@ -31,6 +31,7 @@ Future<bool> presentLogin(
     MaterialPageRoute(
       builder: (_) => LoginPage(
         provider: system.provider,
+        entry: system.loginEntry,
         // 用这个系统自己的探针确认：同一认证方下各系统的会话是分别签发的，
         // 拿别的系统去验，验过了也不代表这个系统能用。
         verifyWith: system,
