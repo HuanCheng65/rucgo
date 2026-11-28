@@ -81,6 +81,21 @@ final scheduleOutlookProvider = FutureProvider<ScheduleOutlook>((ref) async {
   );
 }, name: 'scheduleOutlook');
 
+/// 这一周（周一到周日）每天的日程，给「本周课表」磁贴。
+///
+/// 同样按周取：一周的区间里课与校历都在。用的是门户日程而不是课表缓存——调课只在
+/// 日程里看得见，而且本科生、研究生都有。
+final weekScheduleProvider = FutureProvider<List<ScheduleDay>>((ref) async {
+  final now = DateTime.now();
+  final monday = DateTime(now.year, now.month, now.day - (now.weekday - 1));
+  final days = await _repo(ref).schedule(from: monday, to: monday.add(const Duration(days: 6)));
+  if (days.length != DateTime.daysPerWeek) {
+    // 问一周，每天都该在返回里，哪怕那天没事。少了说明接口的形状变了。
+    throw StateError('问 $monday 起的一周，日程接口回了 ${days.length} 天');
+  }
+  return days..sort((a, b) => a.day.compareTo(b.day));
+}, name: 'weekSchedule');
+
 /// 日程里课的颜色：班级名（如「网络与通信01」）→ 课程名与色板序号。
 ///
 /// 只读本机缓存的课表，不为配色多打一次研究生系统；没开过课表页就是空表。缓存读

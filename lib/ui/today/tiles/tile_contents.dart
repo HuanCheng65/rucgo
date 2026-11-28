@@ -265,7 +265,14 @@ class _Line extends StatelessWidget {
 
 /// 清单里的一行：左边时刻或日期，中间一句话，右边一点补充。
 class _Row extends StatelessWidget {
-  const _Row({this.lead, required this.text, this.trailing, this.marked = false, this.onTap});
+  const _Row({
+    this.lead,
+    required this.text,
+    this.trailing,
+    this.marked = false,
+    this.dim = false,
+    this.onTap,
+  });
 
   final String? lead;
   final String text;
@@ -273,6 +280,9 @@ class _Row extends StatelessWidget {
 
   /// 未读：字加粗，左边空白里挂一个点，与通知列表一样。
   final bool marked;
+
+  /// 已经过去的：整行淡一些。
+  final bool dim;
   final VoidCallback? onTap;
 
   static const height = 32.0;
@@ -281,7 +291,9 @@ class _Row extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.type;
     final c = context.colors;
-    final row = SizedBox(
+    final row = Opacity(
+      opacity: dim ? 0.45 : 1,
+      child: SizedBox(
       height: height,
       child: Row(
         children: [
@@ -298,6 +310,7 @@ class _Row extends StatelessWidget {
             Text(trailing, style: t.rowMeta),
           ],
         ],
+      ),
       ),
     );
     final marker = marked
@@ -1469,6 +1482,161 @@ class SpendingTile extends ConsumerWidget {
             text: trade.merchant,
             trailing: yuanSign(trade.amount),
           ),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 本周课表
+// ---------------------------------------------------------------------------
+
+/// 这一周每天有几节、哪天最满。数据见 [weekScheduleProvider]。
+///
+/// 只数有时刻的日程（课和自己加的事），整天的校历条目不算。
+class WeekClassesTile extends ConsumerWidget {
+  const WeekClassesTile({super.key, required this.extent});
+
+  final TileExtent extent;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = L10n.of(context);
+    final t = context.type;
+    final c = context.colors;
+    final label = extent.single || extent.w == 1 ? l10n.tileWeekShort : l10n.tileWeekClasses;
+    final week = ref.watch(weekScheduleProvider);
+    if (!week.showsValue) {
+      return TileState(
+        value: week,
+        onRetry: () => ref.invalidate(weekScheduleProvider),
+        extent: extent,
+        label: label,
+      );
+    }
+    final locale = Localizations.localeOf(context).toString();
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final days = [
+      for (final d in week.requireValue)
+        (day: d.day, events: [for (final e in d.events) if (!e.allDay) e]),
+    ];
+    final total = days.fold(0, (sum, d) => sum + d.events.length);
+    final meta = l10n.tileClassCount(total);
+    final most = days.fold(0, (m, d) => d.events.length > m ? d.events.length : m);
+
+    if (extent.single) {
+      return TileFrame(extent: extent, label: label, body: _Figure(Text(meta, style: t.figureS)));
+    }
+
+    // 七根条：高低是那天有几节，今天深色，过去的天淡。
+    Widget bars({required bool letters, required bool counts}) => Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            for (final (i, d) in days.indexed) ...[
+              if (i > 0) const SizedBox(width: 4),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (counts)
+                      Text(d.events.isEmpty ? '' : '${d.events.length}',
+                          style: t.rowMeta.copyWith(
+                              color: d.day == today ? c.textPrimary : null,
+                              fontWeight: d.day == today ? FontWeight.w700 : null)),
+                    Container(
+                      // 最满的那天顶满，没课的留一道细线，表示这天在。
+                      height: most == 0
+                          ? 3
+                          : 3 + ((extent.h >= 2 ? 40.0 : 22.0) - 3) * d.events.length / most,
+                      decoration: ShapeDecoration(
+                        shape: rucShape(Radii.mark / 2),
+                        color: d.day == today
+                            ? c.textPrimary
+                            : d.day.isBefore(today)
+                                ? c.textTertiary.withValues(alpha: 0.35)
+                                : c.textTertiary.withValues(alpha: 0.7),
+                      ),
+                    ),
+                    if (letters) ...[
+                      const SizedBox(height: 4),
+                      Text(DateFormat('EEEEE', locale).format(d.day),
+                          style: t.rowMeta.copyWith(
+                              color: d.day == today ? c.textPrimary : null,
+                              fontWeight: d.day == today ? FontWeight.w700 : null)),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ],
+        );
+
+    if (extent.w == 1) {
+      // 窄条：一天一行，「一 2」，今天加粗。
+      return TileFrame(
+        extent: extent,
+        label: label,
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (extent.h >= 3)
+              for (final d in days)
+                Row(
+                  children: [
+                    Text(DateFormat('EEEEE', locale).format(d.day),
+                        style: t.rowMeta.copyWith(fontWeight: d.day == today ? FontWeight.w700 : null,
+                            color: d.day == today ? c.textPrimary : null)),
+                    const Spacer(),
+                    Text(d.events.isEmpty ? '–' : '${d.events.length}',
+                        style: t.rowMeta.copyWith(fontWeight: d.day == today ? FontWeight.w700 : null,
+                            color: d.day == today ? c.textPrimary : null)),
+                  ],
+                )
+            else ...[
+              _Figure(Text('$total', style: t.figureL)),
+              Text(l10n.tileClassUnit, style: t.rowMeta),
+            ],
+          ],
+        ),
+      );
+    }
+    if (extent.h == 1) {
+      return TileFrame(
+        extent: extent,
+        label: label,
+        meta: meta,
+        body: SizedBox(height: 22, child: bars(letters: false, counts: false)),
+      );
+    }
+    if (extent.h == 2) {
+      return TileFrame(
+        extent: extent,
+        label: label,
+        meta: meta,
+        body: bars(letters: true, counts: extent.w >= 3),
+      );
+    }
+    // 高块：一天一行，写这天有哪些课。只列有课的天和今天，过去的淡下去：
+    // 只列今天以后的话，到了周末就只剩两行「没有课」。
+    final courses = ref.watch(scheduleCoursesProvider).value ?? const {};
+    return TileFrame(
+      extent: extent,
+      label: label,
+      meta: meta,
+      rows: [
+        for (final d in days)
+          if (d.events.isNotEmpty || d.day == today)
+            _Row(
+              lead: DateFormat.E(locale).format(d.day),
+              text: d.events.isEmpty
+                  ? l10n.tileNoClasses
+                  : d.events.map((e) => courses[e.title]?.course ?? e.title).join('、'),
+              // 两格宽放不下节数，让给课名。
+              trailing: d.events.isEmpty || extent.w < 3 ? null : l10n.tileClassCount(d.events.length),
+              dim: d.day.isBefore(today),
+            ),
       ],
     );
   }

@@ -614,5 +614,11 @@
   "tileSpendingShort": "Recent",
   "tileNoSpending": "No spending this month",
   "tileSpendingToday": "{count} today · {amount}",
-  "@tileSpendingToday": {"placeholders": {"count": {"type": "int"}, "amount": {"type": "String"}}}
+  "@tileSpendingToday": {"placeholders": {"count": {"type": "int"}, "amount": {"type": "String"}}},
+  "tileWeekClasses": "This week",
+  "tileWeekShort": "Week",
+  "tileClassCount": "{count} classes",
+  "@tileClassCount": {"placeholders": {"count": {"type": "int"}}},
+  "tileClassUnit": "classes",
+  "tileNoClasses": "No classes"
 }

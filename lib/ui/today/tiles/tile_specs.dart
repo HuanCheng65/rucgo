@@ -161,6 +161,17 @@ final List<TileSpec> tileSpecs = [
     open: (_, nav) async => nav.openTimetable(),
   ),
   TileSpec(
+    id: 'weekClasses',
+    kind: TileKind.info,
+    icon: Icons.view_week_outlined,
+    label: (l10n) => l10n.tileWeekClasses,
+    min: (1, 1),
+    max: (4, 4),
+    size: (4, 2),
+    build: (extent) => WeekClassesTile(extent: extent),
+    open: (_, nav) async => nav.openTimetable(),
+  ),
+  TileSpec(
     id: 'spending',
     kind: TileKind.info,
     icon: Icons.receipt_long_outlined,

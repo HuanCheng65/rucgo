@@ -872,5 +872,11 @@
   "tileSpendingShort": "最近",
   "tileNoSpending": "本月还没有消费",
   "tileSpendingToday": "今天 {count} 笔 · {amount}",
-  "@tileSpendingToday": {"placeholders": {"count": {"type": "int"}, "amount": {"type": "String"}}}
+  "@tileSpendingToday": {"placeholders": {"count": {"type": "int"}, "amount": {"type": "String"}}},
+  "tileWeekClasses": "本周课表",
+  "tileWeekShort": "本周",
+  "tileClassCount": "{count} 节",
+  "@tileClassCount": {"placeholders": {"count": {"type": "int"}}},
+  "tileClassUnit": "节课",
+  "tileNoClasses": "没有课"
 }
