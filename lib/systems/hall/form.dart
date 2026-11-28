@@ -210,7 +210,9 @@ enum FieldKind {
   /// 用户信息（`dUser`），由系统按发起人、审批人填好：字符串。
   user,
 
-  /// 流水号（`dSerial`），提交后由系统生成：字符串。
+  /// 流水号（`dSerial`）：服务端取发起数据时按当天的下一个号预填，如
+  /// `20261129001`，不预占；提交时号已被别人用了会被拒，见 [HallFieldErrors.serialUsed]。
+  /// 字符串。
   serial,
 
   /// 单选（`dRadio`）：`{name, value}`，没选是空对象或 null。
@@ -685,8 +687,9 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
     }
     final placeholder = '${data['placeholder'] ?? ''}'.trim();
     // 用户信息由系统按发起人填好；设了「允许修改」的（联系电话、邮箱这类）才能改，
-    // 其余不论权限都只读，与网页一致。引用也由服务端填好，只读。
-    final userLocked = kind == FieldKind.quote || kind == FieldKind.user && data['ischange'] != '是';
+    // 其余不论权限都只读，与网页一致。引用、流水号也由服务端填好，只读。
+    final userLocked =
+        kind == FieldKind.quote || kind == FieldKind.serial || kind == FieldKind.user && data['ischange'] != '是';
     int? count(Object? v) => switch ('${v ?? ''}'.trim()) { '' => null, final t => int.tryParse(t) };
     return HallFormField(
       listValued: type == 'dSelectV2' || type == 'dCheckbox',
@@ -865,7 +868,6 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
   for (final MapEntry(:key, value: p) in (plugins['plugins'] as Map<String, dynamic>).entries) {
     final type = (p as Map)['type'] as String;
     // 流水号由服务端在提交前发，运算控件的写法还没核对。
-    if (type == 'dSerial') blockers.add('流水号');
     if (type == 'dCount') blockers.add('运算');
     if (type != 'dAlert') continue;
     final given = auth[key] ?? auth['defaultAuth'];

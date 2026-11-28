@@ -295,6 +295,42 @@ class _FillingState extends ConsumerState<_Filling> {
     return (value: value, other: null, message: null);
   }
 
+  /// 流水号被别人先用了：重取发起数据，只把各张表的流水号换成新的，已填的不动，
+  /// 请用户再提交一次。网页是先存草稿再整张重取，结果一样。
+  Future<void> _renewSerials() async {
+    final l10n = L10n.of(context);
+    final result = await AsyncValue.guard(() => ref.read(hallRepositoryProvider).launch(widget.matter));
+    if (!mounted) return;
+    switch (result) {
+      case AsyncData(value: final fresh):
+        setState(() {
+          for (final form in widget.forms) {
+            final prefill = fresh.forms.where((f) => (f.form as HallForm).id == form.id).single.prefill;
+            for (final field in form.blocks.whereType<HallFormField>()) {
+              if (field.kind == FieldKind.serial) _draft.set(form, field.key, prefill[field.key]);
+            }
+          }
+        });
+        // 已换了新号，表上其余的都检查过：问一声就直接再发。
+        final again = await showDialog<bool>(
+          context: context,
+          builder: (dialog) => AlertDialog(
+            backgroundColor: context.colors.surface,
+            content: Text(l10n.hallSerialRenewed, style: context.type.body),
+            actions: [
+              TextButton(onPressed: () => Navigator.of(dialog).pop(false), child: Text(l10n.hallCancel)),
+              TextButton(onPressed: () => Navigator.of(dialog).pop(true), child: Text(l10n.hallSubmit)),
+            ],
+          ),
+        );
+        if (again == true && mounted) await _send();
+      case AsyncError(:final error):
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
+      case AsyncLoading():
+        throw StateError('AsyncValue.guard 不会返回加载中');
+    }
+  }
+
   /// 退回上一步。这一步填的照网页先存一下，不检查。
   Future<void> _back() async {
     setState(() => _submitting = true);
@@ -365,7 +401,12 @@ class _FillingState extends ConsumerState<_Filling> {
       ),
     ) == true;
     if (!confirmed || !mounted) return;
+    await _send();
+  }
 
+  /// 把检查过、确认过的这一步发出去，按结果收尾。
+  Future<void> _send() async {
+    final l10n = L10n.of(context);
     setState(() => _submitting = true);
     final result = await AsyncValue.guard(
         () => ref.read(hallLaunchProvider(widget.matter).notifier).submit(_draft.payload()));
@@ -394,6 +435,8 @@ class _FillingState extends ConsumerState<_Filling> {
         if (mounted) Navigator.of(context).pop();
       case AsyncError(error: SessionExpired(:final system)):
         await signIn(context, ref, system);
+      case AsyncError(error: final HallFieldErrors errors) when errors.serialUsed:
+        await _renewSerials();
       case AsyncError(error: final HallFieldErrors errors):
         setState(() => _formProblems = errors.texts.isEmpty ? [errors.message] : errors.texts);
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(errors.toString())));

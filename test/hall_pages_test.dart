@@ -83,7 +83,7 @@ class _Hall implements HallRepository {
     if (synthetic case final Map<String, dynamic> definition) {
       return HallLaunch(
         entry: matter.entry, appId: matter.id, name: matter.name, submitText: '提交', successText: '', departId: 1,
-        forms: [HallLaunchForm(form: parseHallForm(definition, const {}), prefill: const {})],
+        forms: [HallLaunchForm(form: parseHallForm(definition, const {}), prefill: syntheticPrefill())],
       );
     }
     final definition = reserveObject(asJsonObject(File('test/fixtures/hall_form_1565.json').readAsStringSync()));
@@ -142,6 +142,12 @@ class _Hall implements HallRepository {
   /// 设了就发起这张合成的表（权限用定义自带的状态），不用研讨室那张。
   Map<String, dynamic>? synthetic;
 
+  /// 合成那张表每次发起时的预填。
+  Map<String, dynamic> Function() syntheticPrefill = () => const {};
+
+  /// 设了，下一次提交按栏拒绝，错误是这个（服务端 10049 的 `d`）。
+  Object? rejectNextSubmit;
+
   /// 设了就是分步骤的事项，[step] 是服务端记着的当前步。
   List<String> steps = const [];
   int step = 0;
@@ -156,6 +162,10 @@ class _Hall implements HallRepository {
     if (back) {
       backSubmitted = true;
       return HallSubmitOutcome.nextStep;
+    }
+    if (rejectNextSubmit case final Object details) {
+      rejectNextSubmit = null;
+      throw HallFieldErrors(details, '');
     }
     if (launch.step < steps.length - 1) {
       step++;
@@ -413,5 +423,35 @@ void main() {
     await tester.pumpAndSettle();
     // 开始晚于结束：结束改成开始那天。
     expect(find.text(day(20)), findsNWidgets(2));
+  });
+
+  testWidgets('流水号被别人先用了：换成新号，已填的不动，再提交就带新号', (tester) async {
+    var serial = 20261129001;
+    final hall = _Hall()
+      ..synthetic = syntheticForm([
+        {'key': 'Serial_1', 'type': 'dSerial', 'label': '流水号', 'init': '', 'data': {'formater': '{date.Y}{date.m}{date.d}{No}'}},
+        {'key': 'Input_2', 'type': 'dInput', 'label': '事由', 'init': '', 'data': {'value': '0'}},
+      ])
+      ..syntheticPrefill = (() => {'Serial_1': '${serial++}'})
+      ..rejectNextSubmit = {
+        '1': [
+          {'type': 'serial', 'key': 'Serial_1'},
+        ],
+      };
+    await openApply(tester, hall, notices: false);
+    expect(find.text('20261129001'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '寄送材料');
+    await tester.tap(find.text('提交').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('提交').last);
+    await tester.pumpAndSettle();
+    expect(find.text('流水号刚被别的申请用了，已换成新的流水号。是否重新提交？'), findsOneWidget);
+    expect(find.text('20261129002'), findsOneWidget);
+    expect(find.text('寄送材料'), findsOneWidget);
+
+    await tester.tap(find.text('提交').last);
+    await tester.pumpAndSettle();
+    expect(hall.submitted![1]!['Serial_1'], '20261129002');
+    expect(hall.submitted![1]!['Input_2'], '寄送材料');
   });
 }

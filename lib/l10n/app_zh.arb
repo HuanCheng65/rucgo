@@ -995,6 +995,7 @@
   "hallRegionDetails": "详细地址",
   "hallCountrySearch": "搜索国家或地区",
   "hallCountryNotFound": "没有找到符合条件的国家或地区",
+  "hallSerialRenewed": "流水号刚被别的申请用了，已换成新的流水号。是否重新提交？",
   "hallNextStep": "下一步",
   "hallPrevStep": "上一步",
   "hallDataSourceRetry": "重新加载"

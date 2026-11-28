@@ -465,6 +465,13 @@ class HallFieldErrors implements Exception {
   final Object? details;
   final String message;
 
+  /// 被拒是因为流水号已被别人用了（网页 `serialIsUsed`：某张表的错误里有
+  /// `type` 为 `serial` 的一项）。重取发起数据就有新的号。
+  bool get serialUsed => switch (details) {
+        final Map m => m.values.any((errors) => errors is List && errors.any((e) => e is Map && e['type'] == 'serial')),
+        _ => false,
+      };
+
   /// 错误里所有的文字。
   List<String> get texts {
     final out = <String>[];
