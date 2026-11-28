@@ -1,0 +1,163 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../design/components.dart';
+import '../../design/tokens.dart';
+import '../../l10n/l10n.dart';
+import '../../net/http_client.dart';
+import '../../state/hall.dart';
+import '../../systems/hall/hall.dart';
+import '../async_view.dart';
+import '../format.dart';
+import '../web_page.dart';
+import 'hall_applications_page.dart';
+
+/// 办事大厅的通知消息：审批结果、预约通过、评价邀请这类。
+///
+/// 点一条：标为已读，再去它说的地方——说的是自己的某条申请就进原生的申请详情，
+/// 否则打开消息里给的网页。
+class HallMessagesPage extends ConsumerStatefulWidget {
+  const HallMessagesPage({super.key});
+
+  @override
+  ConsumerState<HallMessagesPage> createState() => _HallMessagesPageState();
+}
+
+class _HallMessagesPageState extends ConsumerState<HallMessagesPage> {
+  bool _loadingMore = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    return Scaffold(
+      body: SafeArea(
+        child: RefreshIndicator(
+          onRefresh: () {
+            ref.invalidate(hallCountsProvider);
+            return ref.refresh(hallMessagesProvider.future);
+          },
+          child: ListView(
+          padding: const EdgeInsets.only(bottom: Gap.xxl),
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: [
+            RucPageHeader(title: l10n.hallMessages),
+            RucAsync(
+              value: ref.watch(hallMessagesProvider),
+              onRetry: () => ref.invalidate(hallMessagesProvider),
+              data: (page) {
+                if (page.messages.isEmpty) return RucMessage(text: l10n.hallMessagesEmpty);
+                final messages = page.messages;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final (i, m) in messages.indexed)
+                      RucGroupedItem(
+                        first: i == 0,
+                        last: i == messages.length - 1,
+                        child: _MessageRow(message: m, onTap: () => _open(m)),
+                      ),
+                    if (messages.length < page.total)
+                      Padding(
+                        padding: const EdgeInsets.only(top: Gap.m),
+                        child: _loadingMore
+                            ? RucMessage.loading()
+                            : RucTextButton(label: l10n.hallLoadMore, onPressed: _more),
+                      ),
+                  ],
+                );
+              },
+            ),
+          ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _more() async {
+    setState(() => _loadingMore = true);
+    final result = await AsyncValue.guard(() => ref.read(hallMessagesProvider.notifier).more());
+    if (!mounted) return;
+    setState(() => _loadingMore = false);
+    if (result case AsyncError(:final error)) _report(error);
+  }
+
+  Future<void> _open(HallMessage message) async {
+    if (!message.read) {
+      final result =
+          await AsyncValue.guard(() => ref.read(hallMessagesProvider.notifier).markRead(message));
+      if (!mounted) return;
+      // 标已读失败不拦着去看内容：读到内容才是用户要的，圆点留着下次再标。
+      if (result case AsyncError(:final error)) _report(error);
+    }
+
+    final instId = message.instId;
+    if (instId != null) {
+      final result = await AsyncValue.guard(() => ref.read(hallApplicationsProvider.future));
+      if (!mounted) return;
+      // 取不到申请清单就说出来，不退而打开网页：网页那边多半也一样打不开。
+      if (result case AsyncError(:final error)) return _report(error);
+      final application = result.requireValue.where((a) => a.instId == instId).firstOrNull;
+      if (application != null && !application.thirdParty) {
+        await Navigator.of(context).push(MaterialPageRoute<void>(
+            builder: (_) => HallApplicationPage(application: application)));
+        return;
+      }
+    }
+    final link = message.link;
+    if (link != null) await openInApp(context, link, L10n.of(context).hallMessages);
+  }
+
+  void _report(Object error) {
+    if (error is SessionExpired) {
+      signIn(context, ref, error.system);
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
+  }
+}
+
+/// 一条消息：类型、全文、时间，未读带圆点。
+///
+/// 不用 [RucListRow]：那个把标题截在两行，而消息点开后去的是申请详情或网页，
+/// 那里不再有这段话，截掉的部分就再也看不到了。消息本身都不长，全文照排。
+class _MessageRow extends StatelessWidget {
+  const _MessageRow({required this.message, required this.onTap});
+
+  final HallMessage message;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final c = context.colors;
+    final t = context.type;
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s + 2),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                RucBadge(label: message.kind),
+                const SizedBox(width: Gap.s),
+                Expanded(child: Text(formatMoment(l10n, message.at), style: t.rowMeta)),
+                if (!message.read)
+                  Container(
+                    width: 6,
+                    height: 6,
+                    decoration: BoxDecoration(shape: BoxShape.circle, color: c.brand),
+                  ),
+              ],
+            ),
+            const SizedBox(height: Gap.xs),
+            Text(message.text,
+                style: t.rowTitle.copyWith(fontWeight: message.read ? null : FontWeight.w600)),
+          ],
+        ),
+      ),
+    );
+  }
+}

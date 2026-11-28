@@ -20,6 +20,7 @@ import 'systems/booking/booking_repository.dart';
 import 'systems/cache.dart';
 import 'systems/downloads.dart';
 import 'systems/graduate/graduate_repository.dart';
+import 'systems/hall/hall_repository.dart';
 import 'systems/local_data.dart';
 import 'systems/portal/portal_repository.dart';
 import 'systems/smartcard/exchange_log.dart';
@@ -71,6 +72,7 @@ Future<void> main() async {
   final smartcard =
       SmartcardRepository(sessions, ExchangeLog(smartcardLocal), photos);
   final booking = BookingRepository(sessions);
+  final hall = HallRepository(sessions);
   final undergraduate = UndergraduateRepository(
       sessions, await JsonCache.open('undergraduate'),
       tintSlots: CoursePalette.count);
@@ -93,6 +95,7 @@ Future<void> main() async {
         portalRepositoryProvider.overrideWithValue(portal),
         bookingRepositoryProvider.overrideWithValue(booking),
         graduateRepositoryProvider.overrideWithValue(graduate),
+        hallRepositoryProvider.overrideWithValue(hall),
         smartcardRepositoryProvider.overrideWithValue(smartcard),
         undergraduateRepositoryProvider.overrideWithValue(undergraduate),
       ],

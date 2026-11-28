@@ -1,0 +1,384 @@
+/// 网上办事大厅（service.ruc.edu.cn）的办事流程：事项目录、我的申请、处理记录、
+/// 通知消息。
+///
+/// 与同一站点上的预约模块（`site/reservation/*`，见 systems/reserve）共用信封
+/// `{e, m, d}` 与会话，别的都不相干。
+library;
+
+import '../watch.dart';
+
+/// 事项目录里的一项。
+///
+/// 目录里混着三种东西，打开的方式各不相同，所以分成三个变体，不用一堆可空字段
+/// 拼一个大类：
+///
+/// - [HallFormMatter]：在办事大厅里填表办理（`type` 1、2）；
+/// - [HallLinkMatter]：指向别的系统（`type` 4：v.ruc 的表单、workflux、离校平台……）；
+/// - [HallReserveMatter]：预约大厅（行上没有 `type`、带 `source_type`）。它的 `id`
+///   是**预约大厅的标识**，与事项标识是两套编号，可能撞号，不能混在一起认。
+sealed class HallMatter {
+  const HallMatter({
+    required this.id,
+    required this.name,
+    required this.departments,
+    required this.views,
+    required this.logo,
+    required this.guide,
+  });
+
+  final int id;
+  final String name;
+
+  /// 主管部门。服务端给的是「;」隔开的一串，有的事项归两个部门。
+  final List<String> departments;
+
+  /// 全校累计访问量，目录按它排。
+  final int views;
+
+  /// 图标地址；服务端没给时为 null。
+  final Uri? logo;
+
+  /// 办事指南，一段 HTML，见 parseGuide；没有写指南的是空串。
+  final String guide;
+
+  /// 在网页里办理它的地址。没有线上入口（只在指南里放了小程序码）的为 null。
+  Uri? get entry;
+
+  static final _site = Uri.parse('https://service.ruc.edu.cn/');
+
+  /// 解析目录里的一行。
+  ///
+  /// 认不出的 `type` 直接报错：目录里每一项都要知道怎么打开，猜一个打开方式等于
+  /// 给用户一个点了没反应或进错页的入口。
+  factory HallMatter.fromJson(Map<String, dynamic> json) {
+    final id = json['id'] as int;
+    final name = (json['name'] as String).trim();
+    final departments = [
+      for (final part in '${json['departName'] ?? ''}'.split(';'))
+        if (part.trim().isNotEmpty) part.trim(),
+    ];
+    final views = json['views'] as int;
+    final logoPath = '${json['logo'] ?? ''}'.trim();
+    final logo = logoPath.isEmpty ? null : _site.resolve(logoPath);
+    final guide = '${json['explain'] ?? ''}';
+
+    if (json['source_type'] != null) {
+      return HallReserveMatter(
+        id: id,
+        name: name,
+        departments: departments,
+        views: views,
+        logo: logo,
+        guide: guide,
+        sourceType: json['source_type'] as int,
+      );
+    }
+
+    return switch (json['type']) {
+      1 || 2 => HallFormMatter(
+          id: id,
+          name: name,
+          departments: departments,
+          views: views,
+          logo: logo,
+          guide: guide,
+          pcOnly: json['mobile_limit'] == 1,
+        ),
+      4 => HallLinkMatter(
+          id: id,
+          name: name,
+          departments: departments,
+          views: views,
+          logo: logo,
+          guide: guide,
+          url: _linkOf(json),
+        ),
+      final type => throw FormatException('事项 $id（$name）的 type 是 $type，不认识'),
+    };
+  }
+
+  /// 外链事项的地址：网页手机端的跳转顺序是 `url_mobile`、`url`、`url_pc`。
+  ///
+  /// 三个都空的（实测「人大深圳场地预约系统」）是只在说明里放了小程序码的事项，
+  /// 返回 null，由界面只给办事指南。
+  static Uri? _linkOf(Map<String, dynamic> json) {
+    for (final key in ['url_mobile', 'url', 'url_pc']) {
+      final text = '${json[key] ?? ''}'.trim();
+      if (text.isNotEmpty) return Uri.parse(text);
+    }
+    return null;
+  }
+}
+
+/// 在办事大厅里填表办理的事项。
+class HallFormMatter extends HallMatter {
+  const HallFormMatter({
+    required super.id,
+    required super.name,
+    required super.departments,
+    required super.views,
+    required super.logo,
+    required super.guide,
+    required this.pcOnly,
+  });
+
+  /// 只能在电脑上发起（`mobile_limit` 为 1；网页手机端此时提示「请前往pc端发起」）。
+  /// 为 2 的是只能在手机上发起，对本应用没有限制。
+  final bool pcOnly;
+
+  /// 网页手机端的发起页。
+  ///
+  /// 网页对首节点分步骤的事项走 `m_startStep`，那要先多问一次流程信息才知道。这
+  /// 一页只是表单原生化之前的过渡，分步骤的事项到表单原生化时一并处理。
+  @override
+  Uri get entry =>
+      Uri.parse('https://service.ruc.edu.cn/v2/matter/m_start?id=$id');
+}
+
+/// 指向别的系统的事项。
+class HallLinkMatter extends HallMatter {
+  const HallLinkMatter({
+    required super.id,
+    required super.name,
+    required super.departments,
+    required super.views,
+    required super.logo,
+    required super.guide,
+    required this.url,
+  });
+
+  /// 打开它的地址；没有可打开的地址时为 null。
+  final Uri? url;
+
+  @override
+  Uri? get entry => url;
+}
+
+/// 预约大厅。
+class HallReserveMatter extends HallMatter {
+  const HallReserveMatter({
+    required super.id,
+    required super.name,
+    required super.departments,
+    required super.views,
+    required super.logo,
+    required super.guide,
+    required this.sourceType,
+  });
+
+  /// 网页的跳转规则：1 是预约大厅，其余是单项预约。
+  final int sourceType;
+
+  @override
+  Uri get entry => sourceType == 1
+      ? Uri.parse('https://service.ruc.edu.cn/v2/reserve/m_hallView?id=$id')
+      : Uri.parse('https://service.ruc.edu.cn/v2/reserve/m_reserveDetail?id=$id');
+}
+
+/// 我的一条申请。
+///
+/// 清单里混着两种行：办事大厅自己的流程，与「新服务」平台转过来的第三方事项
+/// （`thirdparty_id` 不为 0）。后者没有流程标识、没有当前节点，名字在
+/// `thirdparty_name` 里，处理记录接口也不认它（回「流程实例不存在」），只能打开
+/// 它自己的网页查看。
+class HallApplication implements Watched {
+  const HallApplication({
+    required this.instId,
+    required this.appId,
+    required this.name,
+    required this.status,
+    required this.statusText,
+    required this.node,
+    required this.created,
+    required this.finished,
+    required this.viewPage,
+    required this.thirdParty,
+  });
+
+  /// 流程实例标识，各接口都用它认一条申请。
+  final int instId;
+
+  final int appId;
+  final String name;
+
+  /// 服务端的状态码。实测网页各标签页对应的码：进行中 0、7，已完成 2，已驳回 4，
+  /// 已撤销 1。**界面只显示 [statusText]**，码只用来判断是否还在办。
+  final int status;
+
+  /// 服务端给的状态文字，如「已完成」。
+  final String statusText;
+
+  /// 当前（或最后）所在的节点，如「审批人」；第三方事项没有。
+  final String? node;
+
+  final DateTime created;
+
+  /// 办结时间；还在办时为 null。
+  final DateTime? finished;
+
+  /// 网页上查看这条申请（含表单内容）的地址。
+  final Uri viewPage;
+
+  final bool thirdParty;
+
+  bool get ongoing => status == 0 || status == 7;
+
+  @override
+  String get watchKey => '$instId';
+
+  /// 状态与当前节点：审批走到下一步、办结、被驳回，都会改变其中之一。
+  @override
+  String get watchContent => '$status|${node ?? ''}';
+
+  factory HallApplication.fromJson(Map<String, dynamic> json) {
+    final instId = json['inst_id'] as int;
+    final appId = json['app_id'] as int;
+    final thirdParty = (json['thirdparty_id'] as int) != 0;
+    final name = thirdParty
+        ? (json['thirdparty_name'] as String).trim()
+        : (json['app_name'] as String).trim();
+    final node = thirdParty ? null : (json['task_node_name'] as String).trim();
+    final finished = '${json['finished'] ?? ''}'.trim();
+    return HallApplication(
+      instId: instId,
+      appId: appId,
+      name: name,
+      status: json['status'] as int,
+      statusText: (json['inst_status'] as String).trim(),
+      node: node == null || node.isEmpty ? null : node,
+      created: hallTime(json['created'] as String),
+      finished: finished.isEmpty ? null : hallTime(finished),
+      viewPage: thirdParty
+          ? Uri.parse(json['thirdparty_form_mobile_url_view'] as String)
+          : Uri.parse('https://service.ruc.edu.cn/v2/matter/m_examine'
+              '?type=launch&inst_id=$instId&app_id=$appId'),
+      thirdParty: thirdParty,
+    );
+  }
+}
+
+/// 处理记录里的一步：谁、在哪个节点、做了什么、留了什么意见。
+class HallLogEntry {
+  const HallLogEntry({
+    required this.node,
+    required this.action,
+    required this.person,
+    required this.department,
+    required this.comment,
+    required this.at,
+  });
+
+  /// 节点名，如「发起者」「审批」「已完成」。
+  final String node;
+
+  /// 操作，如「提交」「同意」「已完成」。
+  final String action;
+
+  /// 经办人；「已完成」这类系统步骤没有人，为 null。
+  final String? person;
+  final String? department;
+
+  /// 审批意见；没写为 null。
+  final String? comment;
+
+  final DateTime at;
+
+  factory HallLogEntry.fromJson(Map<String, dynamic> json) {
+    String? text(String key) {
+      final value = '${json[key] ?? ''}'.trim();
+      return value.isEmpty ? null : value;
+    }
+
+    return HallLogEntry(
+      node: (json['nodeName'] as String).trim(),
+      action: (json['operation_desc'] as String).trim(),
+      person: text('userName'),
+      department: text('userDepartment'),
+      comment: text('comment'),
+      at: hallTime(json['created'] as String),
+    );
+  }
+}
+
+/// 一条通知消息。
+class HallMessage {
+  const HallMessage({
+    required this.id,
+    required this.read,
+    required this.kind,
+    required this.text,
+    required this.at,
+    required this.link,
+    required this.instId,
+  });
+
+  /// 标记已读时用的标识。**不会是 0**：`id=0` 在服务端表示「全部标为已读」。
+  final int id;
+
+  final bool read;
+
+  /// 服务端给的类型名，如「申请」「明文消息」「服务通知」。
+  final String kind;
+
+  final String text;
+  final DateTime at;
+
+  /// 消息指向的页面；手机端地址优先。没有为 null。
+  final Uri? link;
+
+  /// 消息说的是哪一条申请（`dataid`）；与申请无关的消息（评价邀请、第三方事项的
+  /// 通知）为 null。
+  final int? instId;
+
+  HallMessage markedRead() =>
+      HallMessage(id: id, read: true, kind: kind, text: text, at: at, link: link, instId: instId);
+
+  factory HallMessage.fromJson(Map<String, dynamic> json) {
+    final id = json['id'] as int;
+    if (id == 0) throw const FormatException('消息的 id 是 0，那是「全部」的意思');
+    final content = json['content'] as Map<String, dynamic>;
+    final args = content['args'];
+    Uri? link;
+    if (args is Map) {
+      for (final key in ['addr_m', 'addr']) {
+        final text = '${args[key] ?? ''}'.trim();
+        if (text.isNotEmpty) {
+          link = Uri.parse(text);
+          break;
+        }
+      }
+    }
+    return HallMessage(
+      id: id,
+      read: json['isread'] != 0,
+      kind: (json['typeName'] as String).trim(),
+      text: (content['content'] as String).trim(),
+      at: hallTime(json['created'] as String),
+      link: link,
+      instId: switch (json['dataid'] as int) { 0 => null, final id => id },
+    );
+  }
+}
+
+/// 一页消息与总条数。
+class HallMessagePage {
+  const HallMessagePage({required this.messages, required this.total});
+
+  final List<HallMessage> messages;
+  final int total;
+}
+
+/// 两个计数：未读消息、待办。
+class HallCounts {
+  const HallCounts({required this.unreadMessages, required this.todo});
+
+  final int unreadMessages;
+  final int todo;
+}
+
+/// 服务端的时间写法「2026-11-11 17:49:01」，按本地时间理解。
+DateTime hallTime(String text) {
+  final value = DateTime.tryParse(text.trim());
+  if (value == null) throw FormatException('时间写法不认识：$text');
+  return value;
+}

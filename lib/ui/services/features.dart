@@ -8,6 +8,8 @@ import '../card/water_code_sheet.dart';
 import '../courses/exams_page.dart';
 import '../courses/free_rooms_page.dart';
 import '../courses/grades_page.dart';
+import '../hall/hall_applications_page.dart';
+import '../hall/hall_page.dart';
 import '../notices/notice_list_page.dart';
 
 /// 本应用自己做成原生的功能，一项一枚图标。
@@ -19,7 +21,7 @@ import '../notices/notice_list_page.dart';
 /// 已在别处有入口的（电费、用水码在校园卡页，通知在「今天」页）这里也列：搜索时
 /// 找得到、点了直接进，与支付宝「全部应用」的做法一样。各标签页本身（课表、校园卡）
 /// 不列，底栏已经是它们的入口。
-enum FeatureGroup { study, spaces, life }
+enum FeatureGroup { study, affairs, spaces, life }
 
 class AppFeature {
   const AppFeature({
@@ -67,6 +69,20 @@ final features = <AppFeature>[
     open: (context) => _push(context, const FreeRoomsPage()),
   ),
   AppFeature(
+    id: 'hall',
+    group: FeatureGroup.affairs,
+    icon: Icons.account_balance_outlined,
+    label: (l10n) => l10n.featureHall,
+    open: (context) => _push(context, const HallPage()),
+  ),
+  AppFeature(
+    id: 'applications',
+    group: FeatureGroup.affairs,
+    icon: Icons.assignment_outlined,
+    label: (l10n) => l10n.hallApplications,
+    open: (context) => _push(context, const HallApplicationsPage()),
+  ),
+  AppFeature(
     id: 'booking',
     group: FeatureGroup.spaces,
     icon: Icons.event_seat_outlined,
@@ -105,6 +121,7 @@ final features = <AppFeature>[
 
 String featureGroupLabel(L10n l10n, FeatureGroup group) => switch (group) {
       FeatureGroup.study => l10n.featureGroupStudy,
+      FeatureGroup.affairs => l10n.featureGroupAffairs,
       FeatureGroup.spaces => l10n.featureGroupSpaces,
       FeatureGroup.life => l10n.featureGroupLife,
     };

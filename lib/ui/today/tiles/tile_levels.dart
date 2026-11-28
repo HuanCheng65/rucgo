@@ -12,6 +12,7 @@ import 'package:intl/intl.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/booking.dart';
 import '../../../state/grade_watch.dart';
+import '../../../state/hall.dart';
 import '../../../state/portal.dart';
 import '../../../state/smartcard.dart';
 import '../../booking/room_timeline.dart';
@@ -70,6 +71,13 @@ TileLevel balanceLevel(WidgetRef ref, TileConfig config) {
 TileLevel newGradesLevel(WidgetRef ref, TileConfig config) {
   final changes = ref.watch(newGradesProvider).value;
   if (changes == null || changes.isEmpty) return TileLevel.calm;
+  return TileLevel.attention;
+}
+
+/// 我的申请：上次看过以来有了结果就提醒，不会紧急。
+TileLevel applicationsLevel(WidgetRef ref, TileConfig config) {
+  final updates = ref.watch(hallUpdatesProvider).value;
+  if (updates == null || updates.isEmpty) return TileLevel.calm;
   return TileLevel.attention;
 }
 

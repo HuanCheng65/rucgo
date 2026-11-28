@@ -266,7 +266,16 @@ final List<TileSpec> tileSpecs = [
     build: (extent) => FreeRoomsTile(extent: extent),
     options: [buildingOption],
   ),
+  _infoTile(
+    'applications',
+    min: (1, 1),
+    max: (4, 3),
+    size: (2, 2),
+    build: (extent) => ApplicationsTile(extent: extent),
+    level: applicationsLevel,
+  ),
   _featureTile('grades', TileKind.feature),
+  _featureTile('hall', TileKind.feature),
   _featureTile('booking', TileKind.feature),
   TileSpec(
     id: 'payCode',

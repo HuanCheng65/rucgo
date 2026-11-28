@@ -1,0 +1,139 @@
+import '../../auth/session_manager.dart';
+import '../../auth/topology.dart';
+import '../json.dart';
+import '../reserve/reserve.dart';
+import 'hall.dart';
+
+/// 网上办事大厅办事流程的数据接口。
+///
+/// 地址都是 2026-11-28 照网页自己的请求记下的。各接口的分页参数与返回形状**互不
+/// 相同**（`page_size` 对 `pagesize`，`d.list` 对 `d.data`），逐个写，不共用。
+class HallRepository {
+  HallRepository(this._sessions);
+
+  final SessionManager _sessions;
+
+  static final _base = Uri.parse('https://service.ruc.edu.cn/');
+
+  Future<Object?> _get(String path, [Map<String, String>? query]) async {
+    final response = await _sessions.get(
+      serviceHallSystem,
+      _base.resolve(path).replace(queryParameters: query),
+    );
+    return parseReserveEnvelope(asJsonObject(response.data));
+  }
+
+  Map<String, dynamic> _object(Object? data, String what) =>
+      data is Map<String, dynamic>
+          ? data
+          : throw FormatException('$what 的 d 是 ${data.runtimeType}，不是对象');
+
+  List<dynamic> _list(Map<String, dynamic> data, String key, String what) {
+    final rows = data[key];
+    return rows is List
+        ? rows
+        : throw FormatException('$what 的 $key 是 ${rows.runtimeType}，不是数组');
+  }
+
+  /// 未读消息与待办的条数。
+  Future<HallCounts> counts() async {
+    final data = _object(await _get('site/user/get-unread-data'), '计数');
+    // 键名 `messagge` 是服务端的拼写，照抄。
+    return HallCounts(
+      unreadMessages: data['messagge'] as int,
+      todo: data['my_todo'] as int,
+    );
+  }
+
+  /// 当前身份能办的事项。
+  ///
+  /// **先确认会话再取目录。**目录接口在 `/api/` 下，未登录时不跳转、不报错，照样
+  /// 回 `e=0` 和一份五项的公共目录（登录后是八十三项）。直接取它，会话过期时就会
+  /// 静默地给出一份残缺的目录。所以先问一个 `/site/` 下的接口：会话失效时它走
+  /// CAS 重定向链，由 [SessionManager] 抛出 SessionExpired；没有会话时它顺带把
+  /// 会话建起来。
+  Future<List<HallMatter>> matters() async {
+    await counts();
+    final data = _object(await _get('api/apps/list'), '事项目录');
+    return [
+      for (final row in _list(data, 'list', '事项目录'))
+        HallMatter.fromJson(row as Map<String, dynamic>),
+    ];
+  }
+
+  /// 我的申请，全部状态，新的在前。
+  ///
+  /// `status` 参数是网页上的标签页序号，不是行上的状态码：0 是「全部」。
+  Future<List<HallApplication>> applications({int page = 1, int pageSize = 20}) async {
+    final data = _object(
+      await _get('site/process/inst-list', {
+        'p': '$page',
+        'page_size': '$pageSize',
+        'status': '0',
+      }),
+      '我的申请',
+    );
+    return [
+      for (final row in _list(data, 'list', '我的申请'))
+        HallApplication.fromJson(row as Map<String, dynamic>),
+    ];
+  }
+
+  /// 一条申请的处理记录，按时间先后。
+  ///
+  /// 第三方事项没有处理记录，问了服务端回「流程实例不存在」；调用方不该问。
+  Future<List<HallLogEntry>> log(HallApplication application) async {
+    if (application.thirdParty) {
+      throw ArgumentError.value(application.instId, 'application', '第三方事项没有处理记录');
+    }
+    final data = _object(
+      await _get('site/process/log', {'inst_id': '${application.instId}'}),
+      '处理记录',
+    );
+    return [
+      for (final row in _list(data, 'lists', '处理记录'))
+        HallLogEntry.fromJson(row as Map<String, dynamic>),
+    ];
+  }
+
+  /// 一页通知消息，新的在前。
+  ///
+  /// 只要未读时带 `isread=0`；要全部时**不带这个参数**——带一个空的 `isread=`，
+  /// 服务端回 HTTP 500。
+  Future<HallMessagePage> messages({
+    int page = 1,
+    int pageSize = 20,
+    bool unreadOnly = false,
+  }) async {
+    final data = _object(
+      await _get('site/message/lists', {
+        'p': '$page',
+        'pagesize': '$pageSize',
+        if (unreadOnly) 'isread': '0',
+      }),
+      '通知消息',
+    );
+    return HallMessagePage(
+      messages: [
+        for (final row in _list(data, 'data', '通知消息'))
+          HallMessage.fromJson(row as Map<String, dynamic>),
+      ],
+      total: data['count'] as int,
+    );
+  }
+
+  /// 把一条消息标为已读。
+  ///
+  /// 网页发的是表单编码的 `id=…`。服务端把 `id=0` 理解为「全部标为已读」，
+  /// [HallMessage] 解析时已拒绝 0，这里再守一道：标错一条无所谓，一下清空全部
+  /// 未读就找不回来了。
+  Future<void> markRead(HallMessage message) async {
+    if (message.id == 0) throw ArgumentError.value(0, 'message.id', '0 会把全部消息标为已读');
+    final response = await _sessions.postForm(
+      serviceHallSystem,
+      _base.resolve('site/message/read'),
+      {'id': '${message.id}'},
+    );
+    parseReserveEnvelope(asJsonObject(response.data));
+  }
+}

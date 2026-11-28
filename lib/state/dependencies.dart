@@ -6,6 +6,7 @@ import '../auth/session_store.dart';
 import '../systems/booking/booking_repository.dart';
 import '../systems/downloads.dart';
 import '../systems/graduate/graduate_repository.dart';
+import '../systems/hall/hall_repository.dart';
 import '../systems/local_data.dart';
 import '../systems/portal/portal_repository.dart';
 import '../systems/smartcard/smartcard_repository.dart';
@@ -26,6 +27,7 @@ final downloadsProvider = _injected<Downloads>('downloads');
 final portalRepositoryProvider = _injected<PortalRepository>('portal');
 final bookingRepositoryProvider = _injected<BookingRepository>('booking');
 final graduateRepositoryProvider = _injected<GraduateRepository>('graduate');
+final hallRepositoryProvider = _injected<HallRepository>('hall');
 final smartcardRepositoryProvider = _injected<SmartcardRepository>('smartcard');
 final undergraduateRepositoryProvider =
     _injected<UndergraduateRepository>('undergraduate');

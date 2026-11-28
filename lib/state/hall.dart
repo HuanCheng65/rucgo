@@ -1,0 +1,118 @@
+/// 网上办事大厅的数据：计数、事项目录、我的申请、处理记录、通知消息，以及申请
+/// 状态的变化（「看过的」游标，见 [WatchedSource]）。
+library;
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../systems/hall/hall.dart';
+import '../systems/hall/hall_repository.dart';
+import '../systems/watch.dart';
+import 'dependencies.dart';
+import 'grade_watch.dart';
+
+HallRepository _repo(Ref ref) {
+  ref.watch(signInEpochProvider);
+  return ref.watch(hallRepositoryProvider);
+}
+
+/// 未读消息与待办的条数。标已读之后作废。
+final hallCountsProvider = FutureProvider<HallCounts>(
+  (ref) => _repo(ref).counts(),
+  name: 'hallCounts',
+);
+
+/// 当前身份能办的事项，访问量高的在前。
+final hallMattersProvider = FutureProvider<List<HallMatter>>((ref) async {
+  final matters = await _repo(ref).matters();
+  return matters..sort((a, b) => b.views.compareTo(a.views));
+}, name: 'hallMatters');
+
+/// 我的申请取多少条。
+///
+/// 一次取够，不做翻页：申请是一个人自己发起的，一学期也就几条；还在办的总是最新
+/// 的几条，监视状态变化只看这一页就够。取满了说明可能还有更早的，界面据此给出
+/// 「在网页中查看全部」。
+const hallApplicationsPageSize = 50;
+
+final hallApplicationsProvider = FutureProvider<List<HallApplication>>(
+  (ref) => _repo(ref).applications(pageSize: hallApplicationsPageSize),
+  name: 'hallApplications',
+);
+
+/// 一条申请的处理记录。
+final hallLogProvider = FutureProvider.autoDispose.family<List<HallLogEntry>, HallApplication>(
+  (ref, application) => _repo(ref).log(application),
+  name: 'hallLog',
+);
+
+/// 通知消息，一次一页，往下翻再取。
+class HallMessages extends AsyncNotifier<HallMessagePage> {
+  static const pageSize = 20;
+
+  @override
+  Future<HallMessagePage> build() => _repo(ref).messages(pageSize: pageSize);
+
+  /// 再取一页，接在后面。已经取完时不做事。
+  ///
+  /// 取失败就抛给调用方，已有的那些照旧留着：翻页失败不该把已经看到的消息也
+  /// 换成一张报错卡片。
+  Future<void> more() async {
+    final current = state.requireValue;
+    if (current.messages.length >= current.total) return;
+    final next = current.messages.length ~/ pageSize + 1;
+    final page = await ref.read(hallRepositoryProvider).messages(page: next, pageSize: pageSize);
+    state = AsyncData(HallMessagePage(messages: [...current.messages, ...page.messages], total: page.total));
+  }
+
+  /// 标为已读，就地改这一条，并让未读计数重取。
+  Future<void> markRead(HallMessage message) async {
+    await ref.read(hallRepositoryProvider).markRead(message);
+    final current = state.value;
+    if (current != null) {
+      state = AsyncData(HallMessagePage(
+        messages: [
+          for (final m in current.messages)
+            m.id == message.id ? m.markedRead() : m,
+        ],
+        total: current.total,
+      ));
+    }
+    ref.invalidate(hallCountsProvider);
+  }
+}
+
+final hallMessagesProvider =
+    AsyncNotifierProvider<HallMessages, HallMessagePage>(HallMessages.new, name: 'hallMessages');
+
+/// 申请的「看过的」游标：打开「我的申请」时前移。以后的进度推送用 `notified`。
+const hallSeenCursor = 'seen';
+const hallNotifiedCursor = 'notified';
+final hallWatchKeys = {
+  PrefsWatchStore.key('hall', hallSeenCursor),
+  PrefsWatchStore.key('hall', hallNotifiedCursor),
+};
+
+final _hallSourceProvider = Provider<WatchedSource<HallApplication>>(
+  (ref) => WatchedSource('hall', PrefsWatchStore(ref.watch(preferencesProvider))),
+);
+
+/// 上次看「我的申请」以来新出现的、状态或节点变了的申请。
+final hallChangesProvider = FutureProvider<Changes<HallApplication>>((ref) async {
+  final applications = await ref.watch(hallApplicationsProvider.future);
+  return ref.watch(_hallSourceProvider).changes(applications, hallSeenCursor);
+}, name: 'hallChanges');
+
+/// 有了结果、值得提醒的申请：状态或环节变了的，以及新出现时已经办结的（例如
+/// 在网页上提交、很快就批了的）。**自己刚提交、还在办的新申请不算**：那是自己
+/// 刚做的事，不是消息。
+final hallUpdatesProvider = FutureProvider<List<HallApplication>>((ref) async {
+  final changes = await ref.watch(hallChangesProvider.future);
+  return [...changes.changed, for (final a in changes.added) if (!a.ongoing) a];
+}, name: 'hallUpdates');
+
+/// 看过我的申请了：把「看过的」前移到现在的样子。
+Future<void> markHallSeen(WidgetRef ref) async {
+  final applications = await ref.read(hallApplicationsProvider.future);
+  await ref.read(_hallSourceProvider).advance(applications, hallSeenCursor);
+  ref.invalidate(hallChangesProvider);
+}

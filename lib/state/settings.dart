@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'dependencies.dart';
 import 'grade_watch.dart' show gradeWatchKeys;
+import 'hall.dart' show hallWatchKeys;
 import 'today_tiles.dart'
     show todayNoSuggestKey, todayStacksKey, todayTileConfigKey, todayTilesKey;
 
@@ -97,6 +98,7 @@ abstract final class SettingKeys {
     todayNoSuggestKey,
     todayTileConfigKey,
     ...gradeWatchKeys,
+    ...hallWatchKeys,
   };
 }
 

@@ -49,11 +49,12 @@ void main() {
     final apps = await _Portal().serviceApps();
     final allowed = apps.where((app) => app.allowed).length;
 
-    for (final name in ['学业', '空间', '成绩', '空闲教室', '预约空间', '我的预约',
-        '宿舍电费', '用水码', '通知公告', '学校服务', '课程', '预约', '办事', '财务']) {
+    for (final name in ['学业', '空间', '成绩', '空闲教室', '办事大厅', '我的申请', '预约空间',
+        '我的预约', '宿舍电费', '用水码', '通知公告', '学校服务', '课程', '预约', '财务']) {
       expect(find.text(name), findsOneWidget, reason: name);
     }
-    // 「生活」既是应用的组名，也是学校服务的分类。
+    // 「办事」「生活」既是应用的组名，也是学校服务的分类。
+    expect(find.text('办事'), findsNWidgets(2));
     expect(find.text('生活'), findsNWidgets(2));
     expect(find.text('全部 $allowed'), findsOneWidget);
   });

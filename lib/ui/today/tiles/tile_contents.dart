@@ -18,10 +18,12 @@ import '../../../net/http_client.dart';
 import '../../../state/academic.dart';
 import '../../../state/booking.dart';
 import '../../../state/grade_watch.dart';
+import '../../../state/hall.dart';
 import '../../../state/portal.dart';
 import '../../../state/smartcard.dart';
 import '../../../state/term_calendar.dart';
 import '../../../systems/booking/booking.dart';
+import '../../../systems/hall/hall.dart';
 import '../../../systems/portal/schedule.dart';
 import '../../../systems/smartcard/smartcard.dart';
 import '../../async_view.dart';
@@ -1803,6 +1805,83 @@ class NewGradesTile extends ConsumerWidget {
       meta: count,
       rows: [
         for (final g in fresh) _Row(text: g.course, trailing: showScores ? g.score : l10n.tileGradesOut),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 我的申请
+// ---------------------------------------------------------------------------
+
+/// 办理中的申请，与上次看过以来有了结果的申请，见 [hallUpdatesProvider]。
+///
+/// 有了结果（通过、驳回、走到下一环节）的排在前面并标出来，磁贴进入「注意」；
+/// 平时只列办理中的。全办完、也没有新结果时只写一句「暂无」。
+class ApplicationsTile extends ConsumerWidget {
+  const ApplicationsTile({super.key, required this.extent});
+
+  final TileExtent extent;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = L10n.of(context);
+    final t = context.type;
+    final label = l10n.hallApplications;
+    final updates = ref.watch(hallUpdatesProvider);
+    if (!updates.showsValue) {
+      return TileState(
+        value: updates,
+        onRetry: () => ref.invalidate(hallApplicationsProvider),
+        extent: extent,
+        label: label,
+      );
+    }
+    final updated = updates.requireValue;
+    final updatedKeys = {for (final a in updated) a.watchKey};
+    final items = [
+      ...updated,
+      for (final a in ref.watch(hallApplicationsProvider).requireValue)
+        if (a.ongoing && !updatedKeys.contains(a.watchKey)) a,
+    ];
+    if (items.isEmpty) {
+      return TileFrame(extent: extent, label: label, body: _Note(l10n.tileHallNoOngoing, extent: extent));
+    }
+    String state(HallApplication a) => a.ongoing ? (a.node ?? a.statusText) : a.statusText;
+    final count = l10n.hallCount(items.length);
+    if (extent.single) {
+      return TileFrame(extent: extent, label: label, body: _Figure(Text(count, style: t.figureS)));
+    }
+    if (extent.w == 1) {
+      return TileFrame(
+        extent: extent,
+        label: label,
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _Figure(Text('${items.length}', style: t.figureL)),
+            Text(state(items.first), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.rowMeta),
+          ],
+        ),
+      );
+    }
+    if (extent.h == 1) {
+      return TileFrame(
+        extent: extent,
+        label: label,
+        body: items.length == 1
+            ? _Line(text: items.first.name, trailing: Text(state(items.first), style: t.rowMeta))
+            : _Line(lead: count, text: items.map((a) => a.name).join('、')),
+      );
+    }
+    return TileFrame(
+      extent: extent,
+      label: label,
+      meta: count,
+      rows: [
+        for (final a in items)
+          _Row(text: a.name, trailing: state(a), marked: updatedKeys.contains(a.watchKey)),
       ],
     );
   }
