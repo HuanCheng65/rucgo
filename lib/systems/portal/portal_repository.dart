@@ -181,13 +181,17 @@ class PortalRepository {
   ///
   /// 照门户网页打开详情时的两步：POST `_visitcountdisplay` 只是给阅读数加一，
   /// **真正标已读的是随后那个 GET `_visitcount`**。2026-11-28 在浏览器里逐个请求
-  /// 发过去对照：只发 POST，列表里的 `read` 一直是 0；发完 GET 才变成 1。此前
-  /// 只发了 POST，所以已读标记一直消不掉。
+  /// 发过去对照：只发 POST，列表里的 `read` 一直是 0；发完 GET 才变成 1。
+  ///
+  /// **还必须带 `Referer`。**同一个 GET，不带它照样回 200，但不记已读；带上门户
+  /// 首页作来源才记（同日在浏览器里分别用 `no-referrer` 与带来源各发一次对照）。
+  /// 服务端回什么都看不出差别，只能照网页把来源带全。
   Future<void> markNoticeRead(int articleId) async {
     Uri visit(String path) => Uri.parse('$_host/mnews/$path').replace(
         queryParameters: {'siteId': '3', 'type': '3', 'articleId': '$articleId'});
-    await _sessions.http.post(visit('_visitcountdisplay'));
-    await _sessions.http.ping(visit('_visitcount'));
+    const fromPortal = {'Referer': '$_host/'};
+    await _sessions.http.post(visit('_visitcountdisplay'), headers: fromPortal);
+    await _sessions.http.ping(visit('_visitcount'), headers: fromPortal);
   }
 
   /// 当前身份的头像。下过一次就存在本机，之后只读本机；[refresh] 为真时重下。

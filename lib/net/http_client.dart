@@ -211,8 +211,9 @@ class RucHttp {
   ///
   /// 非 2xx 直接抛出：这个方法只用在有副作用的调用上（如标记已读），失败了必须
   /// 让调用方知道，不能当作没发生。
-  Future<void> post(Uri url) async {
-    final response = await _dio.postUri<dynamic>(url);
+  Future<void> post(Uri url, {Map<String, String> headers = const {}}) async {
+    final response =
+        await _dio.postUri<dynamic>(url, options: Options(headers: headers));
     final status = response.statusCode!;
     if (status < 200 || status >= 300) {
       throw StateError('POST $url 返回 $status');
@@ -220,8 +221,9 @@ class RucHttp {
   }
 
   /// 同 [post]，但是 GET。也只用在有副作用的调用上。
-  Future<void> ping(Uri url) async {
-    final response = await _dio.getUri<dynamic>(url);
+  Future<void> ping(Uri url, {Map<String, String> headers = const {}}) async {
+    final response =
+        await _dio.getUri<dynamic>(url, options: Options(headers: headers));
     final status = response.statusCode!;
     if (status < 200 || status >= 300) {
       throw StateError('GET $url 返回 $status');
