@@ -152,6 +152,15 @@ class HallLinkMatter extends HallMatter {
 
   @override
   Uri? get entry => url;
+
+  /// 只能在校园网里打开：微人大（v.ruc.edu.cn，已改为仅限校内访问）与内网地址。
+  /// 微人大上的表单多已迁到数智人大的表单中心，但迁移后常改了名，按名字对不上，
+  /// 不自动替换。
+  bool get campusOnly {
+    final host = url?.host;
+    if (host == null) return false;
+    return host == 'v.ruc.edu.cn' || RegExp(r'^10\.\d+\.\d+\.\d+$').hasMatch(host);
+  }
 }
 
 /// 预约大厅。

@@ -27,6 +27,7 @@ class HallMatterPage extends StatelessWidget {
     final matter = this.matter;
     final entry = matter.entry;
     final pcOnly = matter is HallFormMatter && matter.pcOnly;
+    final campusOnly = matter is HallLinkMatter && matter.campusOnly;
 
     // 解析失败只影响指南这一块：入口照样能用，指南处说清楚出了什么错。
     Widget guide;
@@ -70,11 +71,23 @@ class HallMatterPage extends StatelessWidget {
                     style: t.rowMeta.copyWith(color: c.textSecondary), textAlign: TextAlign.center),
                 (null, _) => Text(l10n.hallNoEntry,
                     style: t.rowMeta.copyWith(color: c.textSecondary), textAlign: TextAlign.center),
-                (final Uri url, _) => RucButton(
-                    label: l10n.hallApply,
-                    icon: Icons.north_east_rounded,
-                    primary: true,
-                    onPressed: () => openInApp(context, url, matter.name),
+                (final Uri url, _) => Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (campusOnly)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: Gap.s),
+                          child: Text(l10n.hallCampusOnly,
+                              style: t.rowMeta.copyWith(color: c.textSecondary), textAlign: TextAlign.center),
+                        ),
+                      RucButton(
+                        label: l10n.hallApply,
+                        icon: Icons.north_east_rounded,
+                        primary: true,
+                        onPressed: () => openInApp(context, url, matter.name),
+                      ),
+                    ],
                   ),
               },
             ),

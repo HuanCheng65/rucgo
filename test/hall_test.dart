@@ -32,6 +32,10 @@ void main() {
       expect(byId<HallLinkMatter>(629).url,
           Uri.parse('https://service.ruc.edu.cn/v2/reserve/special_info?id=6'));
       expect(byId<HallLinkMatter>(653).url, isNull);
+      expect(byId<HallLinkMatter>(555).campusOnly, isFalse);
+      final weiRenDa = HallMatter.fromJson({..._rows('hall_apps', 'list').firstWhere((r) => r['id'] == 555),
+        'url_mobile': 'https://v.ruc.edu.cn/servcenter/front/form/draw/1'}) as HallLinkMatter;
+      expect(weiRenDa.campusOnly, isTrue);
     });
 
     test('表单事项带指南，主管部门按分号拆开', () {

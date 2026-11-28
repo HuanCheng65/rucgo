@@ -678,5 +678,6 @@
   "hallFinished": "Completed",
   "hallLog": "History",
   "hallViewForm": "View application",
-  "tileHallNoOngoing": "No applications in progress"
+  "tileHallNoOngoing": "No applications in progress",
+  "hallCampusOnly": "Campus network only"
 }

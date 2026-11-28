@@ -933,5 +933,6 @@
   "hallFinished": "办结时间",
   "hallLog": "处理记录",
   "hallViewForm": "查看申请内容",
-  "tileHallNoOngoing": "暂无办理中的申请"
+  "tileHallNoOngoing": "暂无办理中的申请",
+  "hallCampusOnly": "仅限校内网络访问"
 }
