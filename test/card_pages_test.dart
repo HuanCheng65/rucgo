@@ -193,7 +193,7 @@ void main() {
 
     expect(find.text('扫码支付'), findsOneWidget);
     expect(find.text('¥12.50'), findsOneWidget);
-    expect(find.text('再出示一次'), findsOneWidget);
+    expect(find.text('重新出示'), findsOneWidget);
   });
 
   testWidgets('用水码：没申请过就给一个按钮，申请后亮出码', (tester) async {
