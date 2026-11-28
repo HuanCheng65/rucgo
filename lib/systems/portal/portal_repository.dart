@@ -167,23 +167,21 @@ class PortalRepository {
           .replace(queryParameters: {'_p': _source, 'domainId': '1'}),
     );
     final detail = parseNoticeDetail(asJsonObject(response.data));
-
-    // 标记已读。
-    //
-    // 顺序不能换，也不能省掉上面那步：实测单独发这个 POST，`read` 纹丝不动；
-    // 先取一次详情再发，才变成已读。服务端应当是按会话记住「这篇打开过」，这个
-    // POST 只负责落库。这也是门户网页自己的顺序。
-    //
-    // 它用的是 `articleId`，不是详情地址里的 `siteArticleId`。
-    await _sessions.http.post(
-      Uri.parse('$_host/mnews/_visitcountdisplay').replace(queryParameters: {
-        'siteId': '3',
-        'type': '3',
-        'articleId': '${detail.articleId}',
-      }),
-    );
-
+    await markNoticeRead(detail.articleId);
     return detail;
+  }
+
+  /// 把一条通知标成已读。用的是 `articleId`，不是详情地址里的 `siteArticleId`。
+  ///
+  /// 照门户网页打开详情时的两步：POST `_visitcountdisplay` 只是给阅读数加一，
+  /// **真正标已读的是随后那个 GET `_visitcount`**。2026-11-28 在浏览器里逐个请求
+  /// 发过去对照：只发 POST，列表里的 `read` 一直是 0；发完 GET 才变成 1。此前
+  /// 只发了 POST，所以已读标记一直消不掉。
+  Future<void> markNoticeRead(int articleId) async {
+    Uri visit(String path) => Uri.parse('$_host/mnews/$path').replace(
+        queryParameters: {'siteId': '3', 'type': '3', 'articleId': '$articleId'});
+    await _sessions.http.post(visit('_visitcountdisplay'));
+    await _sessions.http.ping(visit('_visitcount'));
   }
 
   /// 办事大厅的全量清单，一次取完。

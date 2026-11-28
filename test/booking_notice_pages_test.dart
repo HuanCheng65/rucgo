@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/state/dependencies.dart';
+import 'package:rucgo/state/portal.dart';
 import 'package:rucgo/systems/booking/booking.dart';
 import 'package:rucgo/systems/booking/booking_repository.dart';
 import 'package:rucgo/systems/booking/booking_site.dart';
@@ -73,6 +74,34 @@ class _Portal implements PortalRepository {
       throw StateError('样本里没有 ${invocation.memberName}');
 }
 
+/// 记着哪几条被看过的门户：打开详情就把那条标成已读，列表照实返回。
+class _ReadTracking implements PortalRepository {
+  final opened = <int>{};
+
+  @override
+  Future<NoticePage> notices({
+    int page = 1,
+    int rows = 20,
+    NoticeQuery query = const NoticeQuery(),
+  }) async {
+    final body = _fixture('notices');
+    for (final row in body['result']['data'] as List) {
+      if (opened.contains(row['siteArticleId'])) row['read'] = 1;
+    }
+    return parseNotices(body);
+  }
+
+  @override
+  Future<NoticeDetail> noticeDetail(int id) async {
+    opened.add(id);
+    return parseNoticeDetail(_fixture('notice_detail'));
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw StateError('样本里没有 ${invocation.memberName}');
+}
+
 /// [settle] 为假时只推进固定时长：通知列表底部「还有下一页」的转圈一直在动，
 /// 等不到静止。
 Future<void> _show(WidgetTester tester, Widget page, {bool settle = true}) async {
@@ -102,6 +131,8 @@ Future<void> _show(WidgetTester tester, Widget page, {bool settle = true}) async
 }
 
 void main() {
+  _readTrackingTests();
+
   testWidgets('预约页：场馆、类型、日期、房间一环接一环到齐', (tester) async {
     final booking =
         capabilities.firstWhere((c) => c.id == CapabilityId.booking);
@@ -119,6 +150,29 @@ void main() {
     final first = parseNotices(_fixture('notices')).items.first;
     expect(find.textContaining(first.title, findRichText: true), findsOneWidget);
     expect(find.byIcon(Icons.tune), findsOneWidget);
+  });
+}
+
+void _readTrackingTests() {
+  test('打开过的通知，回到首页卡片时已不再标未读', () async {
+    final portal = _ReadTracking();
+    final container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [portalRepositoryProvider.overrideWithValue(portal)],
+    );
+    addTearDown(container.dispose);
+    // 首页一直开着：卡片的 provider 一直有人看。
+    final preview = container.listen(noticePreviewProvider, (_, _) {});
+    final first = (await container.read(noticePreviewProvider.future)).items.first;
+    expect(first.read, isFalse);
+
+    final detail = container.listen(noticeDetailProvider(first.id), (_, _) {});
+    await container.read(noticeDetailProvider(first.id).future);
+    detail.close();
+
+    final again = await container.read(noticePreviewProvider.future);
+    expect(again.items.first.read, isTrue);
+    preview.close();
   });
 }
 

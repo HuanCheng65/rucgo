@@ -219,6 +219,15 @@ class RucHttp {
     }
   }
 
+  /// 同 [post]，但是 GET。也只用在有副作用的调用上。
+  Future<void> ping(Uri url) async {
+    final response = await _dio.getUri<dynamic>(url);
+    final status = response.statusCode!;
+    if (status < 200 || status >= 300) {
+      throw StateError('GET $url 返回 $status');
+    }
+  }
+
   /// 请求一个受保护的接口，参数放在 JSON 体里。
   ///
   /// 与 [fetch] 的差别不止是动词：这里**不跟随重定向**。空间预约的接口在未鉴权

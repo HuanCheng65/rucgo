@@ -691,5 +691,6 @@
   "cardFaceFlipToFront": "翻到卡面",
   "cardFaceFlipBack": "翻回余额",
   "cardBalanceWithStatus": "余额 · {value}",
-  "@cardBalanceWithStatus": {"placeholders": {"value": {"type": "String"}}}
+  "@cardBalanceWithStatus": {"placeholders": {"value": {"type": "String"}}},
+  "noticeMarkReadFailed": "未能标记为已读"
 }

@@ -6,6 +6,7 @@
 class Notice {
   const Notice({
     required this.id,
+    required this.articleId,
     required this.title,
     required this.org,
     required this.publishedAt,
@@ -17,6 +18,9 @@ class Notice {
   /// 用 `siteArticleId` 而非 `articleId`：详情接口与详情页认的都是前者。两者都
   /// 在返回里，取错了会得到打不开的链接。
   final int id;
+
+  /// 标记已读要用的那个 id。站外的通知不取详情，只能从列表里拿它。
+  final int articleId;
 
   final String title;
 
@@ -39,6 +43,7 @@ class Notice {
 
     return Notice(
       id: json['siteArticleId'] as int,
+      articleId: json['articleId'] as int,
       // 实测有的标题带前导空格，直接显示会让列表左边缘参差不齐。
       title: (json['title'] as String).trim(),
       org: json['createOrgName'] as String,

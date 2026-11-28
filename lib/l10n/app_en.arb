@@ -424,5 +424,6 @@
   "cardFaceFlipToFront": "Show the card face",
   "cardFaceFlipBack": "Back to balance",
   "cardBalanceWithStatus": "Balance · {value}",
-  "@cardBalanceWithStatus": {"placeholders": {"value": {"type": "String"}}}
+  "@cardBalanceWithStatus": {"placeholders": {"value": {"type": "String"}}},
+  "noticeMarkReadFailed": "Could not mark as read"
 }

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderOrFamily;
 
 import '../systems/graduate/timetable_source.dart';
 import '../systems/portal/identity.dart';
@@ -83,10 +84,22 @@ final noticeFiltersProvider = FutureProvider<NoticeFilters>(
   name: 'noticeFilters',
 );
 
+/// 一条通知的详情。取的同时就在门户里标成已读了，所以取到之后让列表重取，未读
+/// 标记跟着消掉。
 final noticeDetailProvider = FutureProvider.autoDispose.family<NoticeDetail, int>(
-  (ref, id) => _repo(ref).noticeDetail(id),
+  (ref, id) async {
+    final detail = await _repo(ref).noticeDetail(id);
+    invalidateNoticeLists(ref.invalidate);
+    return detail;
+  },
   name: 'noticeDetail',
 );
+
+/// 让「今天」页的通知卡片与通知列表重取。标过已读之后用。
+void invalidateNoticeLists(void Function(ProviderOrFamily) invalidate) {
+  invalidate(noticePreviewProvider);
+  invalidate(noticePageProvider);
+}
 
 final serviceAppsProvider = FutureProvider<List<ServiceApp>>(
   (ref) => _repo(ref).serviceApps(),
