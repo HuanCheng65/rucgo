@@ -14,8 +14,7 @@ import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/systems/portal/portal_repository.dart';
 import 'package:rucgo/systems/undergraduate/transcript.dart';
 import 'package:rucgo/systems/undergraduate/undergraduate_repository.dart';
-import 'package:rucgo/ui/courses/courses_page.dart';
-import 'package:rucgo/ui/services/capabilities.dart';
+import 'package:rucgo/ui/courses/grades_page.dart';
 
 /// 样本第一行是 2026-11-28 取下的真实返回（已脱敏，通过制）；后两行照它的字段编了
 /// 一门百分制、一门没及格的，守住分制与及格的读法。
@@ -149,8 +148,6 @@ void main() {
     tester.view.physicalSize = const Size(390 * 3, 844 * 3);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
-    final courses =
-        capabilities.firstWhere((c) => c.id == CapabilityId.courses);
     await tester.pumpWidget(ProviderScope(
       retry: (_, _) => null,
       overrides: [
@@ -163,7 +160,7 @@ void main() {
         supportedLocales: L10n.supportedLocales,
         locale: const Locale('zh'),
         theme: rucTheme(Brightness.light),
-        home: CoursesPage(capability: courses, services: const []),
+        home: const GradesPage(),
       ),
     ));
     await tester.pumpAndSettle();

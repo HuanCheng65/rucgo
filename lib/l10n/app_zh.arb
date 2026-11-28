@@ -277,22 +277,18 @@
   "filterTo": "截止日期",
   "filterUnreadOnly": "只看未读",
 
-  "servicesSearchHint": "搜索服务",
+  "servicesSearchHint": "搜索功能与学校服务",
   "servicesFrequent": "常用",
-  "servicesMatchCount": "{count} 项匹配",
-  "@servicesMatchCount": {
-    "placeholders": { "count": { "type": "int" } }
-  },
   "servicesNoMatch": "没有找到与「{keyword}」有关的服务",
   "@servicesNoMatch": {
     "placeholders": { "keyword": { "type": "String" } }
   },
 
-  "capabilityCourses": "课程与成绩",
+  "capabilityCourses": "课程",
   "capabilityBooking": "预约",
   "capabilityAffairs": "办事",
   "capabilityFinance": "财务",
-  "capabilityLife": "校园生活",
+  "capabilityLife": "生活",
   "capabilityEmpty": "暂无可用条目",
 
   "servicesAllEntry": "全部服务",
@@ -418,8 +414,6 @@
   "bookingCancelKeep": "返回",
   "bookingCancelDo": "取消预约",
   "bookingCancelled": "已取消预约",
-  "bookingOtherEntries": "其他预约入口",
-  "bookingOtherEntriesHint": "教室借用、访客预约等",
 
   "scheduleNothingLeft": "今天没有别的安排了",
   "@scheduleNothingLeft": {
@@ -641,7 +635,6 @@
   "@gradesTermCredits": {"placeholders": {"credits": {"type": "String"}}},
   "gradesRowMeta": "{category} · {credits} 学分",
   "@gradesRowMeta": {"placeholders": {"category": {"type": "String"}, "credits": {"type": "String"}}},
-  "gradesOtherEntries": "课表、培养方案等",
   "todayReservationToday": "今天 {time}",
   "@todayReservationToday": {"placeholders": {"time": {"type": "String"}}},
   "todayReservationTomorrow": "明天 {time}",
@@ -772,5 +765,16 @@
   "freeRoomsCount": "空闲 {free}/{total}",
   "@freeRoomsCount": {"placeholders": {"free": {"type": "int"}, "total": {"type": "int"}}},
   "freeRoomsNone": "这个时段没有空闲教室",
-  "freeRoomsOutOfTerm": "当前不在教学周内"
+  "freeRoomsOutOfTerm": "当前不在教学周内",
+  "featureBooking": "预约空间",
+  "featureElectricity": "宿舍电费",
+  "featureGroupStudy": "学业",
+  "featureGroupSpaces": "空间",
+  "featureGroupLife": "生活",
+  "servicesApps": "应用",
+  "servicesSchool": "学校服务",
+  "servicesAllCount": "全部 {count}",
+  "@servicesAllCount": {"placeholders": {"count": {"type": "int"}}},
+  "servicesSchoolMatchCount": "学校服务 · {count} 项",
+  "@servicesSchoolMatchCount": {"placeholders": {"count": {"type": "int"}}}
 }

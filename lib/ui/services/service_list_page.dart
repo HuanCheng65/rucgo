@@ -43,7 +43,7 @@ class ServiceListPage extends StatelessWidget {
   }
 }
 
-/// 清单里的一行。能力页、搜索结果与「全部服务」共用。
+/// 学校服务清单里的一行。分类页、搜索结果、常用与「全部服务」共用。
 class ServiceRow extends StatelessWidget {
   const ServiceRow({super.key, required this.service});
 
@@ -98,6 +98,9 @@ class ServiceRow extends StatelessWidget {
                 ],
               ),
             ),
+            // 学校服务点了是打开网页，与「应用」点了进原生页区分开。
+            const SizedBox(width: Gap.s),
+            Icon(Icons.north_east_rounded, size: 16, color: c.textTertiary),
           ],
         ),
       ),

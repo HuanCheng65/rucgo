@@ -44,15 +44,28 @@ Future<void> _show(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('能力入口与「全部服务」都在，后者写着可办几项', (tester) async {
+  testWidgets('上半按组列原生功能，下半是学校服务的分类与全部', (tester) async {
     await _show(tester);
     final apps = await _Portal().serviceApps();
     final allowed = apps.where((app) => app.allowed).length;
 
-    for (final name in ['课程与成绩', '预约', '办事', '财务', '校园生活', '全部服务']) {
+    for (final name in ['学业', '空间', '成绩', '空闲教室', '预约空间', '我的预约',
+        '宿舍电费', '用水码', '通知公告', '学校服务', '课程', '预约', '办事', '财务']) {
       expect(find.text(name), findsOneWidget, reason: name);
     }
-    expect(find.text('$allowed'), findsOneWidget);
+    // 「生活」既是应用的组名，也是学校服务的分类。
+    expect(find.text('生活'), findsNWidgets(2));
+    expect(find.text('全部 $allowed'), findsOneWidget);
+  });
+
+  testWidgets('搜索先列名字对得上的应用', (tester) async {
+    await _show(tester);
+
+    await tester.enterText(find.byType(TextField), '电费');
+    await tester.pump();
+
+    expect(find.text('应用'), findsOneWidget);
+    expect(find.text('宿舍电费'), findsOneWidget);
   });
 
   testWidgets('搜索把清单筛下来', (tester) async {

@@ -7,10 +7,7 @@ import '../../l10n/l10n.dart';
 import '../../state/booking.dart';
 import '../../systems/booking/booking.dart';
 import '../../systems/booking/space_catalog.dart';
-import '../../systems/portal/service_app.dart';
 import '../async_view.dart';
-import '../services/capabilities.dart';
-import '../services/service_list_page.dart';
 import 'my_reservations_page.dart';
 import 'room_booking_page.dart';
 import 'room_timeline.dart';
@@ -24,16 +21,7 @@ import 'space_picker.dart';
 /// 这一页只管找房间。挑时段与下单在 [RoomBookingPage]，看自己约了什么、取消，
 /// 在 [MyReservationsPage]——从标题栏进去。
 class BookingPage extends ConsumerStatefulWidget {
-  const BookingPage({
-    super.key,
-    required this.capability,
-    required this.services,
-  });
-
-  final Capability capability;
-
-  /// 门户里手挑的那几条预约入口。原生做不了的（教室借用、访客预约）仍从这里走。
-  final List<ServiceApp> services;
+  const BookingPage({super.key});
 
   @override
   ConsumerState<BookingPage> createState() => _BookingPageState();
@@ -58,7 +46,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             RucPageHeader(
-              title: widget.capability.label(l10n),
+              title: l10n.featureBooking,
               // 「我的预约」与「约一间房」是同一件能力的两半，挂在这里而不是另开
               // 一个顶层入口。
               trailing: RucRoundButton(
@@ -216,7 +204,6 @@ class _BookingPageState extends ConsumerState<BookingPage> {
   }
 
   Widget _roomList(BuildContext context, List<Room> rooms, DateTime date) {
-    final l10n = L10n.of(context);
     final shared = sharedWindow(rooms);
 
     return ListView(
@@ -251,24 +238,6 @@ class _BookingPageState extends ConsumerState<BookingPage> {
               onTap: () => _openRoom(room, date),
             ),
           ),
-        const SizedBox(height: Gap.xl),
-        // 原生覆盖不到的预约入口从这里走。与「全部服务」是同一个安排：做不到的
-        // 那部分不藏起来，但也不占第一入口。
-        RucGroupedItem(
-          first: true,
-          last: true,
-          child: RucListRow(
-            title: l10n.bookingOtherEntries,
-            meta: l10n.bookingOtherEntriesHint,
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => ServiceListPage(
-                  services: widget.capability.entriesIn(widget.services),
-                ),
-              ),
-            ),
-          ),
-        ),
       ],
     );
   }

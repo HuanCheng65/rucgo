@@ -1,0 +1,91 @@
+import 'package:flutter/material.dart';
+
+import '../../l10n/l10n.dart';
+import '../booking/booking_page.dart';
+import '../booking/my_reservations_page.dart';
+import '../card/electricity_page.dart';
+import '../card/water_code_sheet.dart';
+import '../courses/free_rooms_page.dart';
+import '../courses/grades_page.dart';
+import '../notices/notice_list_page.dart';
+
+/// 本应用自己做成原生的功能，一项一枚图标。
+///
+/// **这是功能的唯一登记处。**服务页上半「应用」按它排；以后「今天」页做磁贴，
+/// 可选的磁贴也从这里挑——服务页是全集，今天页是挑出来常看的几个。新做好一个
+/// 原生功能，在这里加一行，不用再找地方塞。
+///
+/// 已在别处有入口的（电费、用水码在校园卡页，通知在「今天」页）这里也列：搜索时
+/// 找得到、点了直接进，与支付宝「全部应用」的做法一样。各标签页本身（课表、校园卡）
+/// 不列，底栏已经是它们的入口。
+enum FeatureGroup { study, spaces, life }
+
+class AppFeature {
+  const AppFeature({
+    required this.group,
+    required this.icon,
+    required this.label,
+    required this.open,
+  });
+
+  final FeatureGroup group;
+  final IconData icon;
+  final String Function(L10n) label;
+
+  /// 打开它。多数是推一页，用水码是一张底部面板。
+  final Future<void> Function(BuildContext) open;
+}
+
+Future<void> _push(BuildContext context, Widget page) => Navigator.of(context)
+    .push(MaterialPageRoute<void>(builder: (_) => page));
+
+final features = <AppFeature>[
+  AppFeature(
+    group: FeatureGroup.study,
+    icon: Icons.grading_rounded,
+    label: (l10n) => l10n.gradesTitle,
+    open: (context) => _push(context, const GradesPage()),
+  ),
+  AppFeature(
+    group: FeatureGroup.study,
+    icon: Icons.meeting_room_outlined,
+    label: (l10n) => l10n.freeRoomsTitle,
+    open: (context) => _push(context, const FreeRoomsPage()),
+  ),
+  AppFeature(
+    group: FeatureGroup.spaces,
+    icon: Icons.event_seat_outlined,
+    label: (l10n) => l10n.featureBooking,
+    open: (context) => _push(context, const BookingPage()),
+  ),
+  AppFeature(
+    group: FeatureGroup.spaces,
+    icon: Icons.event_note_outlined,
+    label: (l10n) => l10n.bookingMine,
+    open: (context) => _push(context, const MyReservationsPage()),
+  ),
+  AppFeature(
+    group: FeatureGroup.life,
+    icon: Icons.bolt_rounded,
+    label: (l10n) => l10n.featureElectricity,
+    open: (context) => _push(context, const ElectricityPage()),
+  ),
+  AppFeature(
+    group: FeatureGroup.life,
+    icon: Icons.water_drop_outlined,
+    label: (l10n) => l10n.cardWaterCode,
+    open: WaterCodeSheet.open,
+  ),
+  AppFeature(
+    group: FeatureGroup.life,
+    icon: Icons.campaign_outlined,
+    label: (l10n) => l10n.cardNotices,
+    open: (context) => _push(context, const NoticeListPage()),
+  ),
+];
+
+String featureGroupLabel(L10n l10n, FeatureGroup group) => switch (group) {
+      FeatureGroup.study => l10n.featureGroupStudy,
+      FeatureGroup.spaces => l10n.featureGroupSpaces,
+      FeatureGroup.life => l10n.featureGroupLife,
+    };

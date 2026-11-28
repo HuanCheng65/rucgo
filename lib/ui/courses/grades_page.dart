@@ -9,36 +9,21 @@ import '../../state/identity.dart';
 import '../../systems/graduate/grades.dart';
 import '../../systems/graduate/timetable.dart';
 import '../../systems/portal/identity.dart';
-import '../../systems/portal/service_app.dart';
 import '../../systems/undergraduate/transcript.dart';
 import '../async_view.dart';
-import '../services/capabilities.dart';
-import '../services/service_list_page.dart';
 import '../web_page.dart';
-import 'free_rooms_page.dart';
 
-/// 「课程与成绩」：成绩按学期排，新的在上；课表、培养方案这些仍走网页，收在底下
-/// 一行里。
+/// 「成绩」：按学期排，新的在上。从服务页「应用」里的「成绩」进来。
 ///
-/// 成绩做成原生，是因为研究生系统那一页在手机上没法看：横向撑到 1152 像素，还禁止
-/// 缩放。课表已经是单独的标签页，这里不再重复。
-class CoursesPage extends ConsumerWidget {
-  const CoursesPage({
-    super.key,
-    required this.capability,
-    required this.services,
-  });
-
-  final Capability capability;
-
-  /// 门户里手挑的那几条入口。原生没做的从这里走。
-  final List<ServiceApp> services;
+/// 做成原生，是因为研究生系统那一页在手机上没法看：横向撑到 1152 像素，还禁止
+/// 缩放。课表、培养方案这些仍是网页，在服务页「学校服务」的「课程」里。
+class GradesPage extends ConsumerWidget {
+  const GradesPage({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = L10n.of(context);
     final account = ref.watch(accountProvider);
-    final entries = capability.entriesIn(services);
 
     // 成绩去哪查由当前身份的培养层次决定：本科在本科教务，研究生在研究生系统。
     // 层次跟着身份存在本机，见 [Account]。
@@ -68,35 +53,8 @@ class CoursesPage extends ConsumerWidget {
             padding: const EdgeInsets.only(bottom: Gap.xxl),
             physics: const AlwaysScrollableScrollPhysics(),
             children: [
-              RucPageHeader(title: capability.label(l10n)),
-              // 空闲教室不分身份、不看成绩，放在最上面一行，一点就到。
-              RucGroupedItem(
-                first: true,
-                last: true,
-                child: RucListRow(
-                  title: l10n.freeRoomsTitle,
-                  onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                          builder: (_) => const FreeRoomsPage())),
-                ),
-              ),
-              const SizedBox(height: Gap.l),
+              RucPageHeader(title: l10n.gradesTitle),
               grades,
-              if (entries.isNotEmpty) ...[
-                const SizedBox(height: Gap.xl),
-                RucGroupedItem(
-                  first: true,
-                  last: true,
-                  child: RucListRow(
-                    title: l10n.gradesOtherEntries,
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => ServiceListPage(services: entries),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
             ],
           ),
         ),

@@ -95,16 +95,15 @@
   "filterTo": "To",
   "filterUnreadOnly": "Unread only",
 
-  "servicesSearchHint": "Search services",
+  "servicesSearchHint": "Search features and services",
   "servicesFrequent": "Frequent",
-  "servicesMatchCount": "{count} matches",
   "servicesNoMatch": "Nothing found for \"{keyword}\"",
 
-  "capabilityCourses": "Courses & grades",
+  "capabilityCourses": "Courses",
   "capabilityBooking": "Booking",
   "capabilityAffairs": "Requests",
   "capabilityFinance": "Finance",
-  "capabilityLife": "Campus life",
+  "capabilityLife": "Life",
   "capabilityEmpty": "Nothing available here",
 
   "servicesAllEntry": "All services",
@@ -226,8 +225,6 @@
   "bookingCancelKeep": "Back",
   "bookingCancelDo": "Cancel booking",
   "bookingCancelled": "Booking cancelled",
-  "bookingOtherEntries": "Other booking systems",
-  "bookingOtherEntriesHint": "Classroom loans, visitor passes and the like",
 
   "scheduleNothingLeft": "Nothing else today",
 
@@ -374,7 +371,6 @@
   "@gradesTermCredits": {"placeholders": {"credits": {"type": "String"}}},
   "gradesRowMeta": "{category} · {credits} credits",
   "@gradesRowMeta": {"placeholders": {"category": {"type": "String"}, "credits": {"type": "String"}}},
-  "gradesOtherEntries": "Timetables, programme plans and more",
   "todayReservationToday": "Today {time}",
   "@todayReservationToday": {"placeholders": {"time": {"type": "String"}}},
   "todayReservationTomorrow": "Tomorrow {time}",
@@ -505,5 +501,16 @@
   "freeRoomsCount": "{free}/{total} free",
   "@freeRoomsCount": {"placeholders": {"free": {"type": "int"}, "total": {"type": "int"}}},
   "freeRoomsNone": "No free classrooms in this period",
-  "freeRoomsOutOfTerm": "Not within a teaching week"
+  "freeRoomsOutOfTerm": "Not within a teaching week",
+  "featureBooking": "Book a space",
+  "featureElectricity": "Dorm electricity",
+  "featureGroupStudy": "Study",
+  "featureGroupSpaces": "Spaces",
+  "featureGroupLife": "Campus life",
+  "servicesApps": "Features",
+  "servicesSchool": "University services",
+  "servicesAllCount": "All {count}",
+  "@servicesAllCount": {"placeholders": {"count": {"type": "int"}}},
+  "servicesSchoolMatchCount": "University services · {count}",
+  "@servicesSchoolMatchCount": {"placeholders": {"count": {"type": "int"}}}
 }

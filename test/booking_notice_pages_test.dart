@@ -15,7 +15,6 @@ import 'package:rucgo/systems/portal/notice.dart';
 import 'package:rucgo/systems/portal/portal_repository.dart';
 import 'package:rucgo/ui/booking/booking_page.dart';
 import 'package:rucgo/ui/notices/notice_list_page.dart';
-import 'package:rucgo/ui/services/capabilities.dart';
 
 /// 预约页与通知列表用样本数据走一遍：数据一环接一环到齐、画得出来、不溢出。
 ///
@@ -134,9 +133,7 @@ void main() {
   _readTrackingTests();
 
   testWidgets('预约页：场馆、类型、日期、房间一环接一环到齐', (tester) async {
-    final booking =
-        capabilities.firstWhere((c) => c.id == CapabilityId.booking);
-    await _show(tester, BookingPage(capability: booking, services: const []));
+    await _show(tester, const BookingPage());
 
     final room = parseBookingPage(_fixture('booking_rooms'),
             (json) => Room.fromJson(json, _anyType()))
