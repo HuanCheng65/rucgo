@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
 import '../../design/page.dart';
+import '../../design/motion.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
@@ -438,7 +439,8 @@ class _FillingState extends ConsumerState<_Filling> {
       final problems = blocking;
       final first = problems.map((p) => p.key).nonNulls.map((k) => _anchors[k]?.currentContext).nonNulls.firstOrNull;
       if (first != null) {
-        await Scrollable.ensureVisible(first, duration: const Duration(milliseconds: 250), alignment: 0.2);
+        await Scrollable.ensureVisible(first,
+            duration: Motion.of(context, Motion.page), curve: Motion.pageCurve, alignment: 0.2);
       }
       if (!mounted) return;
       HapticFeedback.lightImpact();

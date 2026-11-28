@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/page.dart';
+import '../../design/motion.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/settings.dart';
@@ -111,7 +112,8 @@ class _ThemeChoice extends StatelessWidget {
           child: Column(
             children: [
               AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
+                duration: Motion.press,
+                curve: Motion.pressCurve,
                 width: 96,
                 height: 172,
                 padding: const EdgeInsets.fromLTRB(9, 12, 9, 9),

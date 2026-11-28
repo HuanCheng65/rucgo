@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../design/components.dart';
+import '../../design/motion.dart';
 import '../../design/tokens.dart';
 
 /// 设置页的分组：可选的组名、几行、可选的组下说明。
@@ -171,7 +172,8 @@ class SettingsChoiceTile extends StatelessWidget {
           enabled: onTap != null,
           trailing: AnimatedOpacity(
             opacity: selected ? 1 : 0,
-            duration: const Duration(milliseconds: 150),
+            duration: selected ? Motion.press : Motion.exit,
+            curve: selected ? Motion.pressCurve : Motion.exitCurve,
             child: Icon(Icons.check_rounded,
                 size: 22, color: context.colors.textPrimary),
           ),
