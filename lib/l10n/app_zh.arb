@@ -797,7 +797,15 @@
   "tileKindAction": "操作",
   "tileStackTitle": "叠放",
   "tileStackRaise": "上移",
-  "tileStackTakeOut": "移出",
+  "tileStackTakeOut": "移出叠放",
+  "tileStackReorder": "拖动调整顺序",
+  "tileAdded": "已添加",
+  "tileStackLayers": "{count} 层",
+  "@tileStackLayers": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
   "tilePin": "固定到「今天」",
   "tilePinned": "已固定",
   "tilePinDone": "已将「{name}」固定到「今天」",

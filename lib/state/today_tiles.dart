@@ -159,18 +159,14 @@ class TodayTilesNotifier extends Notifier<List<TileSlot>> {
     await _arranged(slots, compact([for (final s in slots) s.rect]));
   }
 
-  /// 叠放里一层往前挪一位。
-  Future<void> raise(String key, String member) => _save([
+  /// 叠放里第 [from] 层挪到第 [to] 层（[to] 是挪完以后它在第几层）。
+  Future<void> reorder(String key, int from, int to) => _save([
         for (final s in state)
           if (s.key == key)
             s.copyWith(members: () {
               final m = [...s.members];
-              final i = m.indexOf(member);
-              if (i > 0) {
-                m
-                  ..removeAt(i)
-                  ..insert(i - 1, member);
-              }
+              final member = m.removeAt(from);
+              m.insert(to, member);
               return m;
             }())
           else

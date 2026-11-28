@@ -57,6 +57,18 @@ void main() {
     expect(configs.valuesOf('b', 'power'), isEmpty);
   });
 
+  test('叠放里拖动调整顺序', () async {
+    await tiles.stack('a', 'b');
+    await tiles.addMember('b', 'grades');
+    List<String> members() => container.read(todayTilesProvider).single.members;
+    expect(members(), ['grades', 'balance', 'power']);
+
+    await tiles.reorder('b', 0, 2);
+    expect(members(), ['balance', 'power', 'grades']);
+    await tiles.reorder('b', 1, 0);
+    expect(members(), ['power', 'balance', 'grades']);
+  });
+
   test('移除了，设置不再留着', () async {
     await configs.set('a', 'power', 'alertBelow', '5');
 
