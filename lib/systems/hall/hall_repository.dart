@@ -277,7 +277,7 @@ class HallRepository {
     final response = await _sessions.postForm(
       serviceHallSystem,
       _base.resolve('site/data-source/detail'),
-      {...request.formFields(), 'agent_uid': '', 'starter_depart_id': '${launch.departId}'},
+      {...request.formFields(), 'starter_depart_id': '${launch.departId}'},
     );
     final body = asJsonObject(response.data);
     if (body['e'] == null) throw FormatException('数据源返回没有 e：${body.keys}');

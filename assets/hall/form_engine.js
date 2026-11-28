@@ -716,6 +716,12 @@ function __applyDataSource(formId, key, response, params) {
   if (response.e == -2) { vm.$message.warning(response.m); return; }
   if (response.e != 0) { __violate('数据源出错 ' + key + '：' + response.m); return; }
   var list = response.d ? response.d.list : undefined;
+  // 网页 setPluginData 只排除 undefined：list 为 null 时它在 setplugin 里读 null 的
+  // 属性抛错，这次回填连同数据源自己的值都没写。效果照样：什么都不写。
+  if (list === null && data.resultKey && data.resultKey !== 'autoplugin') {
+    __note('数据源 ' + key + ' 回了空的 list');
+    return;
+  }
   if (list !== undefined && data.resultKey) {
     if (data.resultKey === 'setplugin') {
       for (var target in (data.mapConfig || {})) {
