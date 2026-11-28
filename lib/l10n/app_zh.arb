@@ -1068,6 +1068,8 @@
   "@hallImageN": {"placeholders": {"n": {"type": "int"}}},
   "hallNextStep": "下一步",
   "hallPrevStep": "上一步",
+  "hallOngoingUnit": "项办理中",
+  "hallUnreadUnit": "条未读",
   "hallDataSourceRetry": "重新加载",
   "featureCommunitySpace": "社区空间",
   "hallTopics": "专题服务",

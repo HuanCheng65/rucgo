@@ -45,7 +45,7 @@ sealed class HallMatter {
   /// 在网页里办理它的地址。没有线上入口（只在指南里放了小程序码）的为 null。
   Uri? get entry;
 
-  static final _site = Uri.parse('https://service.ruc.edu.cn/');
+  static final _images = Uri.parse('https://imgservice.ruc.edu.cn/');
 
   /// 解析目录里的一行。
   ///
@@ -60,7 +60,9 @@ sealed class HallMatter {
     ];
     final views = json['views'] as int;
     final logoPath = '${json['logo'] ?? ''}'.trim();
-    final logo = logoPath.isEmpty ? null : _site.resolve(logoPath);
+    // 目录里的图标多是相对路径（`/image/18/…png`），网页用 `$getImgUrl` 拼到图床
+    // `imgservice.ruc.edu.cn` 上；拼到办事大厅自己的域名是 404。
+    final logo = logoPath.isEmpty ? null : _images.resolve(logoPath);
     final guide = '${json['explain'] ?? ''}';
 
     if (json['source_type'] != null) {

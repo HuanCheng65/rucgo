@@ -56,32 +56,7 @@ class _HallPageState extends ConsumerState<HallPage> {
     final ongoing = ref.watch(hallApplicationsProvider).value?.where((a) => a.ongoing).length;
     final updated = ref.watch(hallUpdatesProvider).value?.isNotEmpty ?? false;
 
-    final mine = [
-      _Entry(
-        title: l10n.hallApplications,
-        trailing: ongoing == null || ongoing == 0 ? null : l10n.hallOngoingCount(ongoing),
-        marked: updated,
-        onTap: () => _push(const HallApplicationsPage()),
-      ),
-      _Entry(
-        title: l10n.hallMessages,
-        trailing: counts == null || counts.unreadMessages == 0
-            ? null
-            : l10n.hallUnreadCount(counts.unreadMessages),
-        marked: (counts?.unreadMessages ?? 0) > 0,
-        onTap: () => _push(const HallMessagesPage()),
-      ),
-      // 待办的行没有见过样本，先不做原生清单，有待办时打开网页的待办页。
-      if (counts != null && counts.todo > 0)
-        _Entry(
-          title: l10n.hallTodo,
-          trailing: l10n.hallCount(counts.todo),
-          marked: true,
-          external: true,
-          onTap: () => openInApp(context, Uri.parse('https://service.ruc.edu.cn/v2/matter/todo'), l10n.hallTodo),
-        ),
-    ];
-
+    final todo = counts != null && counts.todo > 0;
     return Scaffold(
       body: RucPage(
         title: l10n.featureHall,
@@ -95,8 +70,50 @@ class _HallPageState extends ConsumerState<HallPage> {
         },
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
-          for (final (i, entry) in mine.indexed)
-            RucGroupedItem(first: i == 0, last: i == mine.length - 1, child: entry),
+          // 主角：与自己有关的进度，两块数字磁贴。
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: pageInset),
+            child: Row(
+              spacing: Gap.m,
+              children: [
+                Expanded(
+                  child: _CountTile(
+                    label: l10n.hallApplications,
+                    figure: ongoing,
+                    unit: l10n.hallOngoingUnit,
+                    marked: updated,
+                    inverse: true,
+                    onTap: () => _push(const HallApplicationsPage()),
+                  ),
+                ),
+                Expanded(
+                  child: _CountTile(
+                    label: l10n.hallMessages,
+                    figure: counts?.unreadMessages,
+                    unit: l10n.hallUnreadUnit,
+                    marked: (counts?.unreadMessages ?? 0) > 0,
+                    onTap: () => _push(const HallMessagesPage()),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          // 待办的行没有见过样本，先不做原生清单，有待办时打开网页的待办页。
+          if (todo)
+            Padding(
+              padding: const EdgeInsets.only(top: Gap.s),
+              child: RucGroupedItem(
+                first: true,
+                last: true,
+                child: _Entry(
+                  title: l10n.hallTodo,
+                  trailing: l10n.hallCount(counts.todo),
+                  marked: true,
+                  external: true,
+                  onTap: () => openInApp(context, Uri.parse('https://service.ruc.edu.cn/v2/matter/todo'), l10n.hallTodo),
+                ),
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(pageInset, Gap.xl, pageInset, Gap.m),
             child: RucSearchField(
@@ -113,6 +130,12 @@ class _HallPageState extends ConsumerState<HallPage> {
               data: (matters) => _search(context, matters),
             )
           else ...[
+            RucAsync(
+              value: ref.watch(hallHomeProvider),
+              onRetry: () => ref.invalidate(hallHomeProvider),
+              data: (home) => _home(context, home),
+            ),
+            const SizedBox(height: Gap.s),
             RucGroupedItem(
               first: true,
               last: true,
@@ -125,11 +148,6 @@ class _HallPageState extends ConsumerState<HallPage> {
                 marked: false,
                 onTap: () => _push(const HallAllMattersPage()),
               ),
-            ),
-            RucAsync(
-              value: ref.watch(hallHomeProvider),
-              onRetry: () => ref.invalidate(hallHomeProvider),
-              data: (home) => _home(context, home),
             ),
           ],
         ],
@@ -157,10 +175,10 @@ class _HallPageState extends ConsumerState<HallPage> {
       children: [
         if (home.topics.isNotEmpty) ...[
           Padding(
-            padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.xl, pageInset, Gap.s),
+            padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.l, pageInset, Gap.s),
             child: Text(l10n.hallTopics, style: t.label),
           ),
-          HallMatterGroup(matters: home.topics),
+          _TopicGrid(topics: home.topics),
         ],
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
@@ -173,8 +191,129 @@ class _HallPageState extends ConsumerState<HallPage> {
             ],
           ),
         ),
-        if (crowd.isEmpty) RucMessage(text: l10n.hallNoMatters) else HallMatterGroup(matters: crowd),
+        if (crowd.isEmpty)
+          RucMessage(text: l10n.hallNoMatters)
+        else
+          HallMatterGroup(matters: crowd),
       ],
+    );
+  }
+}
+
+/// 一块数字磁贴：名字在上，大号数字加单位在下。[inverse] 的整块反色，一屏只给一块。
+class _CountTile extends StatelessWidget {
+  const _CountTile({
+    required this.label,
+    required this.figure,
+    required this.unit,
+    required this.marked,
+    required this.onTap,
+    this.inverse = false,
+  });
+
+  final String label;
+  final int? figure;
+  final String unit;
+
+  /// 有新东西：名字旁挂一个圆点。
+  final bool marked;
+  final VoidCallback onTap;
+  final bool inverse;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.type;
+    final base = context.colors;
+    final c = inverse ? base.inverse : base;
+    return Material(
+      color: c.surface,
+      shape: rucShape(Radii.card),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(Gap.l, Gap.l, Gap.l, Gap.m),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Flexible(child: Text(label, style: t.label.copyWith(color: c.textSecondary))),
+                  if (marked) ...[
+                    const SizedBox(width: Gap.xs),
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: ShapeDecoration(color: base.brand, shape: const CircleBorder()),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: Gap.m),
+              SizedBox(
+                height: 40,
+                child: figure == null
+                    ? null
+                    : Text.rich(TextSpan(children: [
+                        TextSpan(text: '$figure', style: t.figureL.copyWith(color: c.textPrimary)),
+                        TextSpan(text: ' $unit', style: t.unit.copyWith(color: c.textPrimary)),
+                      ])),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 专题：2×2 的色块，一块一个专题。颜色取课表色板里色相拉开的四档。
+class _TopicGrid extends StatelessWidget {
+  const _TopicGrid({required this.topics});
+
+  final List<HallMatter> topics;
+
+  /// 课表色板里的四档：蓝、绿、琥珀、紫，色相相隔够远，并排分得开。
+  static const _tints = [12, 7, 3, 16];
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.type;
+    final palette = context.colors.courses;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: pageInset),
+      child: GridView.count(
+        crossAxisCount: 2,
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        padding: EdgeInsets.zero,
+        mainAxisSpacing: Gap.s,
+        crossAxisSpacing: Gap.s,
+        childAspectRatio: 1.7,
+        children: [
+          for (final (i, topic) in topics.indexed)
+            Material(
+              color: palette[_tints[i % _tints.length]].surface,
+              shape: rucShape(Radii.card),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => openHallMatter(context, topic),
+                child: Padding(
+                  padding: const EdgeInsets.all(Gap.l),
+                  child: Align(
+                    alignment: Alignment.bottomLeft,
+                    child: Text(
+                      topic.name,
+                      style: t.heading.copyWith(fontSize: 17, color: palette[_tints[i % _tints.length]].text),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

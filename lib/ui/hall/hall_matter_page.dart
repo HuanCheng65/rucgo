@@ -132,7 +132,59 @@ void openHallMatter(BuildContext context, HallMatter matter) {
   Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
 }
 
-/// 一组事项，一项一行，下面注主管部门。
+/// 一项事项一行：左边是事项的图标，右边是名字。不挂主管部门：部门在事项页里看。
+///
+/// 学校给的图标风格不一（有插画、有扁平图标），统一裁进同样大小的圆角方块；没有
+/// 图标或取不到的，用名字的第一个字放在课表色板的一档淡底上。
+class HallMatterIconRow extends StatelessWidget {
+  const HallMatterIconRow({super.key, required this.matter});
+
+  final HallMatter matter;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.type;
+    final c = context.colors;
+    final tint = c.courses[matter.id % c.courses.length];
+    final glyph = Container(
+      width: 40,
+      height: 40,
+      alignment: Alignment.center,
+      color: tint.surface,
+      child: Text(matter.name.characters.first, style: t.rowTitle.copyWith(color: tint.text)),
+    );
+    return InkWell(
+      onTap: () => openHallMatter(context, matter),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s + 2),
+        child: Row(
+          children: [
+            ClipPath(
+              clipper: ShapeBorderClipper(shape: rucShape(Radii.control)),
+              child: switch (matter.logo) {
+                final Uri logo => Image.network(
+                    logo.toString(),
+                    width: 40,
+                    height: 40,
+                    fit: BoxFit.cover,
+                    cacheWidth: 120,
+                    errorBuilder: (_, _, _) => glyph,
+                  ),
+                null => glyph,
+              },
+            ),
+            const SizedBox(width: Gap.m),
+            Expanded(child: Text(matter.name, style: t.rowTitle, maxLines: 2, overflow: TextOverflow.ellipsis)),
+            const SizedBox(width: Gap.xs),
+            Icon(Icons.chevron_right, size: 18, color: c.textTertiary),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 一组事项，一项一行（[HallMatterIconRow]）。
 class HallMatterGroup extends StatelessWidget {
   const HallMatterGroup({super.key, required this.matters});
 
@@ -144,15 +196,7 @@ class HallMatterGroup extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (final (i, matter) in matters.indexed)
-          RucGroupedItem(
-            first: i == 0,
-            last: i == matters.length - 1,
-            child: RucListRow(
-              title: matter.name,
-              meta: matter.departments.isEmpty ? null : matter.departments.join('、'),
-              onTap: () => openHallMatter(context, matter),
-            ),
-          ),
+          RucGroupedItem(first: i == 0, last: i == matters.length - 1, child: HallMatterIconRow(matter: matter)),
       ],
     );
   }

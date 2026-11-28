@@ -802,6 +802,8 @@
   "@hallImageN": {"placeholders": {"n": {"type": "int"}}},
   "hallNextStep": "Next",
   "hallPrevStep": "Back",
+  "hallOngoingUnit": "in progress",
+  "hallUnreadUnit": "unread",
   "hallDataSourceRetry": "Load again",
   "featureCommunitySpace": "Community spaces",
   "hallTopics": "Topics",
