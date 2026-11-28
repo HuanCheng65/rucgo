@@ -763,5 +763,14 @@
   "authNoCredentials": "此设备未设置锁屏密码",
   "authFailed": "无法验证身份（{code}）",
   "@authFailed": {"placeholders": {"code": {"type": "String"}}},
-  "scanAwaitingAuth": "验证身份后提交"
+  "scanAwaitingAuth": "验证身份后提交",
+  "freeRoomsTitle": "空闲教室",
+  "freeRoomsToday": "今天",
+  "freeRoomsTomorrow": "明天",
+  "freeRoomsPeriod": "{from}–{to}",
+  "@freeRoomsPeriod": {"placeholders": {"from": {"type": "String"}, "to": {"type": "String"}}},
+  "freeRoomsCount": "空闲 {free}/{total}",
+  "@freeRoomsCount": {"placeholders": {"free": {"type": "int"}, "total": {"type": "int"}}},
+  "freeRoomsNone": "这个时段没有空闲教室",
+  "freeRoomsOutOfTerm": "当前不在教学周内"
 }

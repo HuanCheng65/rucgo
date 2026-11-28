@@ -15,6 +15,7 @@ import '../async_view.dart';
 import '../services/capabilities.dart';
 import '../services/service_list_page.dart';
 import '../web_page.dart';
+import 'free_rooms_page.dart';
 
 /// 「课程与成绩」：成绩按学期排，新的在上；课表、培养方案这些仍走网页，收在底下
 /// 一行里。
@@ -68,6 +69,18 @@ class CoursesPage extends ConsumerWidget {
             physics: const AlwaysScrollableScrollPhysics(),
             children: [
               RucPageHeader(title: capability.label(l10n)),
+              // 空闲教室不分身份、不看成绩，放在最上面一行，一点就到。
+              RucGroupedItem(
+                first: true,
+                last: true,
+                child: RucListRow(
+                  title: l10n.freeRoomsTitle,
+                  onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                          builder: (_) => const FreeRoomsPage())),
+                ),
+              ),
+              const SizedBox(height: Gap.l),
               grades,
               if (entries.isNotEmpty) ...[
                 const SizedBox(height: Gap.xl),

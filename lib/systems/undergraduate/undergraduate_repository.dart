@@ -5,6 +5,7 @@ import '../graduate/course_tints.dart';
 import '../graduate/timetable.dart';
 import '../graduate/timetable_source.dart';
 import '../json.dart';
+import 'free_rooms.dart';
 import 'jw_timetable.dart';
 import 'transcript.dart';
 
@@ -136,6 +137,80 @@ class UndergraduateRepository implements TimetableSource {
   Future<CourseTints> _tints(Term term, Timetable timetable) =>
       storedTints(_cache, _tintsKey(term), timetable, slots: tintSlots);
 
+  /// 自习教室查询那一页的资源码。几个接口都挂在它下面。
+  static const _rooms = 'XSMH1706';
+
+  /// 查空闲教室要的底子：当前学期、校历、作息时间。
+  ///
+  /// 不走 [terms]：那里要入学年份，研究生账号在本科教务里没有这一项，而空闲教室
+  /// 研究生也能查。
+  Future<RoomTerm> roomTerm() async {
+    final code = parseCurrentTerm(await _post(
+        _endpoint('jczy/jwPublic_dic/findPublicDic', 'ZYGL08',
+            'com.qzdatasoft.jwPublic.controller.JwPublicController.findPublicDic'),
+        {'JwPublicXnxq': {}}));
+    final (monday, weeks) = parseJwCalendar(await _post(
+        _endpoint('jczy/educationInfo_jxzlInfo/findWeekCalendarList', _rooms,
+            'com.qzdatasoft.jw.jczy.educationinfo.controller.WeekCalendarInfoController.findWeekCalendarList'),
+        {'xnxq': code}));
+    final periods = parseRoomPeriods(await _post(
+        _endpoint('pkgl/pksjgl/findPksjInfoByOne', _rooms,
+            'jw.pkgl.pkglInfo.controller.PksjglController.findPksjInfoByOne'),
+        {'dqdx': 'zgrmdx', 'jczy013id': code}));
+    return RoomTerm(
+        code: code, firstMonday: monday, weeks: weeks, periods: periods);
+  }
+
+  /// 查询条件里「哪天、哪个大节」那几项，网页就这么拼。
+  static Map<String, Object> _when(RoomTerm term, DateTime day, RoomPeriod period) {
+    final slot = term.slotOf(day);
+    if (slot == null) {
+      throw ArgumentError.value(day, 'day', '不在 ${term.code} 学期里');
+    }
+    return {
+      'jczy013id': term.code,
+      'zc': '${slot.$1}',
+      'xq': '${slot.$2}',
+      'jc': [period.smallPeriods],
+      'djsj': [
+        {'djkssj': '${period.start}', 'djjssj': '${period.end}'},
+      ],
+    };
+  }
+
+  /// 各楼在 [day] 的 [period] 有几间空教室。
+  Future<List<BuildingVacancy>> vacancies(
+          RoomTerm term, DateTime day, RoomPeriod period) async =>
+      parseBuildings(await _post(
+          _endpoint('xsd/xsdjsjygl_info/findJxlInfo', _rooms,
+              'jw.xsd.xsdInfo.controller.XsdJsjyglController.findJxlInfo'),
+          {..._when(term, day, period), 'jczy002id': '', 'jczy008id': ''}));
+
+  /// [building] 在 [day] 的 [period] 空着的教室。
+  ///
+  /// 请求体是顶层的查询条件加一个 `page`，与网页一致；`jczy008id` 必须给，空着
+  /// 回 0 间。页大小给到 1000，一次取全。
+  Future<List<FreeRoom>> freeRooms(RoomTerm term, BuildingVacancy building,
+          DateTime day, RoomPeriod period) async =>
+      parseFreeRooms(await _post(
+          _endpoint('xsd/xsdjsjygl_info/findKxjsList', _rooms,
+              'jw.xsd.xsdInfo.controller.XsdJsjyglController.findKxjsList'),
+          {
+            ..._when(term, day, period),
+            'jczy008id': building.id,
+            'page': {
+              'pageIndex': 1,
+              'pageSize': 1000,
+              'orderBy': '',
+              'conditions': _noConditions,
+            },
+          }));
+
+  /// 网页把「无筛选条件」编码出来的那一串，原样带上。
+  static const _noConditions =
+      'QZDATASOFTJddJJVIJY29uZGl0aW9uR3JvdXAlMjIlM0ElNUIlN0IlMjJsaW5rJTIy'
+      'JTNBJTIyYW5kJTIyJTJDJTIyY29uZGl0aW9uJTIyJTNBJTVCJTVEJTdEyTTECTTE';
+
   /// 丢掉本机存的课表与学期清单。换身份时用。
   Future<void> clearCache() => _cache.clear();
 
@@ -188,8 +263,7 @@ class UndergraduateRepository implements TimetableSource {
         'pageIndex': 1,
         'pageSize': 30,
         'orderBy': '[{"field":"jczy013id","sortType":"asc"}]',
-        'conditions': 'QZDATASOFTJddJJVIJY29uZGl0aW9uR3JvdXAlMjIlM0ElNUIlN0IlMjJsaW5rJTIy'
-            'JTNBJTIyYW5kJTIyJTJDJTIyY29uZGl0aW9uJTIyJTNBJTVCJTVEJTdEyTTECTTE',
+        'conditions': _noConditions,
       },
     });
     return parseTranscript(asJsonObject(response.data), componentNames: names);

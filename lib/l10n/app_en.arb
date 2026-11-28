@@ -496,5 +496,14 @@
   "authNoCredentials": "No screen lock on this device",
   "authFailed": "Could not verify ({code})",
   "@authFailed": {"placeholders": {"code": {"type": "String"}}},
-  "scanAwaitingAuth": "Verify to submit"
+  "scanAwaitingAuth": "Verify to submit",
+  "freeRoomsTitle": "Free classrooms",
+  "freeRoomsToday": "Today",
+  "freeRoomsTomorrow": "Tomorrow",
+  "freeRoomsPeriod": "{from}–{to}",
+  "@freeRoomsPeriod": {"placeholders": {"from": {"type": "String"}, "to": {"type": "String"}}},
+  "freeRoomsCount": "{free}/{total} free",
+  "@freeRoomsCount": {"placeholders": {"free": {"type": "int"}, "total": {"type": "int"}}},
+  "freeRoomsNone": "No free classrooms in this period",
+  "freeRoomsOutOfTerm": "Not within a teaching week"
 }
