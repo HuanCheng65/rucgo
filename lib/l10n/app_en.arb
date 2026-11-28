@@ -374,5 +374,9 @@
   "@gradesTermCredits": {"placeholders": {"credits": {"type": "String"}}},
   "gradesRowMeta": "{category} · {credits} credits",
   "@gradesRowMeta": {"placeholders": {"category": {"type": "String"}, "credits": {"type": "String"}}},
-  "gradesOtherEntries": "Timetables, programme plans and more"
+  "gradesOtherEntries": "Timetables, programme plans and more",
+  "todayReservationToday": "Today {time}",
+  "@todayReservationToday": {"placeholders": {"time": {"type": "String"}}},
+  "todayReservationTomorrow": "Tomorrow {time}",
+  "@todayReservationTomorrow": {"placeholders": {"time": {"type": "String"}}}
 }

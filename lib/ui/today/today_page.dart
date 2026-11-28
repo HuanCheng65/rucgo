@@ -8,6 +8,7 @@ import '../card/card_format.dart';
 import '../card/electricity_page.dart';
 import '../async_view.dart';
 import 'notice_card.dart';
+import 'reservations_card.dart';
 import 'schedule_card.dart';
 
 /// 「今天」页。
@@ -47,6 +48,8 @@ class TodayPage extends StatelessWidget {
             ),
           ),
           const ScheduleCard(),
+          // 有要去的预约才出现，自己带着上边距。
+          const ReservationsCard(),
           const SizedBox(height: Gap.m - 2),
           _CardTiles(onOpenCard: onOpenCard),
           const SizedBox(height: Gap.m - 2),
