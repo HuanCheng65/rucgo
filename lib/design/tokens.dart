@@ -323,10 +323,15 @@ class RucTypography extends ThemeExtension<RucTypography> {
             fontSize: 13.5, fontWeight: FontWeight.w500, color: c.brand),
       );
 
+  /// 数字字体是可变字重的 Manrope。**`fontWeight` 与 `fontVariations` 都要写**：
+  /// 前者决定字体匹配，后者才真正把可变轴拨到 800；只写前者，有的平台会用 400 的
+  /// 字形去合成粗体，笔画糊成一团。
   static TextStyle _figure(double size, double tracking, Color color) =>
       TextStyle(
+        fontFamily: 'Manrope',
         fontSize: size,
         fontWeight: FontWeight.w800,
+        fontVariations: const [FontVariation.weight(800)],
         height: 1,
         letterSpacing: tracking,
         color: color,

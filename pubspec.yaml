@@ -96,6 +96,14 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
+  # 金额、电量、时刻这类「就是为了看这个数」的数字用 Manrope：几何感强、粗体下
+  # 依然开阔，与中文的黑体放在一起不打架。可变字重，粗细由 TextStyle 的
+  # fontVariations 定，见 design/tokens.dart。SIL OFL 1.1，许可证在同目录。
+  fonts:
+    - family: Manrope
+      fonts:
+        - asset: assets/fonts/Manrope.ttf
+
   # To add assets to your application, add an assets section, like this:
   # assets:
   #   - images/a_dot_burr.jpeg
