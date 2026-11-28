@@ -29,6 +29,14 @@ android {
         versionName = flutter.versionName
     }
 
+    // 原生库在安装包里压缩存放，安装时解压。默认不压缩（可直接映射、装得快），
+    // 包要大几 MB，超过了往手机上直接发文件的 30 MB 上限。
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.
