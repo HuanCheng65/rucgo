@@ -84,7 +84,11 @@ class HallFormField extends FormBlock {
     this.defaultOption,
     this.userType,
     this.person,
+    this.date,
   });
+
+  /// 时间栏怎么选；不是时间栏为 null。
+  final DatePick? date;
 
   /// 人员搜索栏的设置；不是人员搜索栏为 null。
   final PersonSearch? person;
@@ -113,6 +117,7 @@ class HallFormField extends FormBlock {
         defaultOption: defaultOption,
         userType: userType,
         person: person,
+        date: date,
       );
 
   /// 时间栏默认填当前时间（`defaulttime` 为 `thistime`）。
@@ -255,6 +260,40 @@ class FileLimits {
   final List<String> extensions;
 }
 
+/// 时间栏按什么选。
+enum DateMode { date, datetime, month, year }
+
+/// 时间栏的选法，取自 `dCalendar` 的设置，含义照网页 `disableTypeFn`、
+/// `startTimeHandle`、`endTimeHandle`。
+class DatePick {
+  const DatePick({
+    required this.mode,
+    this.bindKey,
+    this.isEnd = false,
+    this.beforeDays,
+    this.laterDays,
+    this.from,
+    this.to,
+  });
+
+  final DateMode mode;
+
+  /// 起止联动的另一栏（`thistimeBind`）；不联动为 null。
+  final String? bindKey;
+
+  /// 这一栏是联动里的结束时间（`thistimeType` 为 `end`），否则是开始时间。
+  final bool isEnd;
+
+  /// 相对今天的可选范围（`disableType` 为 `relative`）：最早今天之前几天、最晚
+  /// 今天之后几天；不限为 null。
+  final int? beforeDays;
+  final int? laterDays;
+
+  /// 固定的可选范围（`disableType` 为 `absolute`）。
+  final DateTime? from;
+  final DateTime? to;
+}
+
 /// 人员搜索栏（`dUserSearch`）的设置。搜谁、在哪个范围里搜由服务端按控件键定，
 /// 这里只要显示与存值用到的几样。
 class PersonSearch {
@@ -340,22 +379,56 @@ List<String> _fieldBlockers(HallFormField field, Map<String, dynamic> p) {
   ];
 }
 
-/// 时间栏能不能填。只认按日期选、不带默认值、不与别的时间栏联动的那种；值的写法
-/// 已核实（网页把选中的日期存成 Date，提交时序列化成 UTC 的 ISO 写法）。
+/// 时间栏能不能填。只认语料里见过、行为已核实的几种（2026-11-29 在「学籍变动
+/// 申请-休学」上点选核对）：
+///
+/// - 按日期、按月、按年选：值都是选中那天（那月、那年第一天）本地零点的 Date，
+///   提交时序列化成 UTC 的 ISO 写法；
+/// - 默认当前时间（`moment().format()`）或不带默认；
+/// - 起止联动但不限天数：结束早于新的开始时，结束改成开始那天；结束只能选开始
+///   当天及以后；
+/// - 相对今天或固定日期的可选范围。
 String? _dateBlocker(Map data) {
-  if (data['datetype'] != 'date') return '按年或月选的时间';
-  // 默认填当前时间的写法已核实（`moment().format()`），别的默认方式还没有。
+  if (!const {'date', 'month', 'year'}.contains(data['datetype'])) return '按日期时刻、星期等方式选的时间';
   if (!const {'notime', 'thistime'}.contains('${data['defaulttime'] ?? 'notime'}')) return '带默认值的时间';
-  if (data['isthistimeBind'] == true || '${data['thistimeType'] ?? ''}'.isNotEmpty) return '起止联动的时间';
-  if ('${data['disableType'] ?? ''}'.isNotEmpty) return '限定可选范围的时间';
+  if (data['editappro'] == false) return '不可修改的时间';
+  final range = data['datarange'];
+  if (range is List && range.length == 2 && '${range[0]}'.isNotEmpty && '${range[1]}'.isNotEmpty) return '限定天数的时间';
+  final bind = '${data['thistimeBind'] ?? ''}';
+  if (bind.isNotEmpty) {
+    if (!const {'start', 'end'}.contains(data['thistimeType'])) return '起止联动的时间';
+    if ('${data['thistimeMin'] ?? ''}'.isNotEmpty || '${data['thistimeMax'] ?? ''}'.isNotEmpty) return '限定间隔天数的起止时间';
+  }
+  if (!const {'', 'null', 'relative', 'absolute'}.contains('${data['disableType'] ?? ''}')) return '限定可选范围的时间';
   return null;
+}
+
+DatePick _datePick(Map data) {
+  int? days(Object? v) => '${v ?? ''}'.isEmpty ? null : int.parse('$v');
+  DateTime? at(Object? v) => '${v ?? ''}'.isEmpty ? null : DateTime.parse('$v').toLocal();
+  final bind = '${data['thistimeBind'] ?? ''}';
+  return DatePick(
+    // 别的选法（时刻、星期）填不了（见 [_dateBlocker]），查看时按日期时刻显示。
+    mode: switch (data['datetype']) {
+      'month' => DateMode.month,
+      'year' => DateMode.year,
+      'date' => DateMode.date,
+      _ => DateMode.datetime,
+    },
+    bindKey: bind.isEmpty ? null : bind,
+    isEnd: data['thistimeType'] == 'end',
+    beforeDays: data['disableType'] == 'relative' ? days(data['beforeDays']) : null,
+    laterDays: data['disableType'] == 'relative' ? days(data['laterDays']) : null,
+    from: data['disableType'] == 'absolute' ? at(data['beforeTime']) : null,
+    to: data['disableType'] == 'absolute' ? at(data['laterTime']) : null,
+  );
 }
 
 /// 人员搜索的设置。
 PersonSearch _personSearch(Map<String, dynamic> data) => PersonSearch(
-    show: int.parse('${data['selectShow'] ?? '1'}'),
-    readShow: [for (final f in (data['readShow'] as List?) ?? const []) '$f'],
-    fields: [for (final f in (data['search_field'] as List?) ?? const []) '$f'],
+      show: int.parse('${data['selectShow'] ?? '1'}'),
+      readShow: [for (final f in (data['readShow'] as List?) ?? const []) '$f'],
+      fields: [for (final f in (data['search_field'] as List?) ?? const []) '$f'],
     );
 
 /// 权限值对应的状态，抄自网页 `getStatusByType`。
@@ -542,6 +615,7 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
       access: userLocked && access(p) != FieldAccess.hidden ? FieldAccess.readonly : access(p),
       userType: kind == FieldKind.user ? '${data['userType'] ?? ''}' : null,
       person: kind == FieldKind.person ? _personSearch(data) : null,
+      date: kind == FieldKind.date ? _datePick(data) : null,
       options: options,
       dateOnly: kind == FieldKind.date && data['datetype'] == 'date',
       multiple: type == 'dSelectV2' && data['isMultiple'] == true,
@@ -718,6 +792,8 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
           if (column.access == FieldAccess.readonly) blockers.add('重复表里的只读列');
           // 重复表里的人员搜索按行存值、按 `model` 搜，还没见过。
           if (column.kind == FieldKind.person) blockers.add('重复表里的人员搜索');
+          // 重复表里的起止联动按行找另一栏，还没见过。
+          if (column.date?.bindKey != null) blockers.add('重复表里的起止时间');
           blockers.addAll(_fieldBlockers(column, all[column.key]!));
         }
       default:
@@ -782,7 +858,12 @@ String? formValueText(HallFormField field, Object? raw) {
       final at = DateTime.parse(raw.trim()).toLocal();
       String two(int n) => n.toString().padLeft(2, '0');
       final day = '${at.year}-${two(at.month)}-${two(at.day)}';
-      return field.dateOnly ? day : '$day ${two(at.hour)}:${two(at.minute)}';
+      return switch (field.date?.mode ?? (field.dateOnly ? DateMode.date : DateMode.datetime)) {
+        DateMode.year => '${at.year}',
+        DateMode.month => '${at.year}-${two(at.month)}',
+        DateMode.date => day,
+        DateMode.datetime => '$day ${two(at.hour)}:${two(at.minute)}',
+      };
     case FieldKind.images:
       if (raw is! List) throw FormatException('图片 ${field.key} 的值是 ${raw.runtimeType}');
       if (raw.isEmpty) return null;

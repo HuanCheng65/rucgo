@@ -20,6 +20,7 @@ import '../async_view.dart';
 import '../failure.dart';
 import '../web_page.dart';
 import 'guide_view.dart';
+import 'hall_date_field.dart';
 import 'hall_matter_page.dart';
 import 'hall_person_field.dart';
 
@@ -253,12 +254,44 @@ class _FillingState extends ConsumerState<_Filling> {
   /// 已经标在各栏下面了。
   void _set(HallForm form, String key, Object? value) {
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    final bound = _boundDate(form, key, value);
     setState(() {
-      _draft.set(form, key, value);
+      _draft.set(form, key, bound.value);
+      if (bound.other case (final String otherKey, final String otherValue)) _draft.set(form, otherKey, otherValue);
       _fieldProblems.remove(key);
     });
+    if (bound.message case final String message) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    }
     _showMessages();
     _fetchDataSources();
+  }
+
+  /// 一栏时间的值，解析不出为 null。
+  DateTime? _dateOf(HallForm form, String key) => switch (_draft.valueOf(form, key)) {
+        final String s when s.isNotEmpty => DateTime.parse(s),
+        _ => null,
+      };
+
+  /// 起止联动，照网页 `startTimeHandle`、`endTimeHandle`（不限天数的那种）：
+  /// 改了开始，结束已选且早于它，结束改成开始那天（`moment(开始).format()`）；
+  /// 改了结束，早于开始就不收，清空并提示。
+  ({Object? value, (String, String)? other, String? message}) _boundDate(HallForm form, String key, Object? value) {
+    final field = form.blocks.whereType<HallFormField>().where((f) => f.key == key).firstOrNull;
+    final bind = field?.date;
+    if (bind == null || bind.bindKey == null || value is! String || value.isEmpty) {
+      return (value: value, other: null, message: null);
+    }
+    final at = DateTime.parse(value);
+    final other = _dateOf(form, bind.bindKey!);
+    if (other == null) return (value: value, other: null, message: null);
+    if (!bind.isEnd && other.isBefore(at)) {
+      return (value: value, other: (bind.bindKey!, momentFormat(at.toLocal())), message: null);
+    }
+    if (bind.isEnd && other.isAfter(at)) {
+      return (value: null, other: null, message: L10n.of(context).hallDateEndBeforeStart);
+    }
+    return (value: value, other: null, message: null);
   }
 
   /// 退回上一步。这一步填的照网页先存一下，不检查。
@@ -496,6 +529,10 @@ class _FillingState extends ConsumerState<_Filling> {
             onChanged: (v) => _set(form, block.key, v),
             searchPeople: (keyword) =>
                 ref.read(hallRepositoryProvider).searchPeople(widget.launch, form, block.key, keyword),
+            earliest: switch (block.date) {
+              DatePick(isEnd: true, :final String bindKey) => _dateOf(form, bindKey),
+              _ => null,
+            },
           ));
         case FormRepeat():
           if (!_draft.visible(form, block.key)) continue;
@@ -527,6 +564,7 @@ class _FieldRow extends StatelessWidget {
     required this.problem,
     required this.onChanged,
     this.searchPeople,
+    this.earliest,
   });
 
   final HallFormField field;
@@ -537,6 +575,9 @@ class _FieldRow extends StatelessWidget {
 
   /// 人员搜索栏怎么搜；别的栏用不到。
   final HallPeopleSearch? searchPeople;
+
+  /// 联动里的结束时间最早能选哪天；别的栏用不到。
+  final DateTime? earliest;
 
   @override
   Widget build(BuildContext context) {
@@ -558,7 +599,7 @@ class _FieldRow extends StatelessWidget {
             ),
           const SizedBox(height: Gap.xs),
           editable
-              ? _Editor(field: field, value: value, onChanged: onChanged, searchPeople: searchPeople)
+              ? _Editor(field: field, value: value, onChanged: onChanged, searchPeople: searchPeople, earliest: earliest)
               : _ReadOnly(field: field, value: value),
           if (problem case final String message) ...[
             const SizedBox(height: Gap.xs),
@@ -594,12 +635,13 @@ class _ReadOnly extends StatelessWidget {
 
 /// 按栏的种类给填写方式。
 class _Editor extends StatelessWidget {
-  const _Editor({required this.field, required this.value, required this.onChanged, this.searchPeople});
+  const _Editor({required this.field, required this.value, required this.onChanged, this.searchPeople, this.earliest});
 
   final HallFormField field;
   final Object? value;
   final ValueChanged<Object?> onChanged;
   final HallPeopleSearch? searchPeople;
+  final DateTime? earliest;
 
   @override
   Widget build(BuildContext context) => switch (field.kind) {
@@ -608,7 +650,7 @@ class _Editor extends StatelessWidget {
         FieldKind.radio => _Choices(field: field, picked: _pickedValues(value), multiple: false, onChanged: onChanged),
         FieldKind.checkbox => _Choices(field: field, picked: _pickedValues(value), multiple: true, onChanged: onChanged),
         FieldKind.select => _SelectEditor(field: field, value: value, onChanged: onChanged),
-        FieldKind.date => _DateEditor(field: field, value: value, onChanged: onChanged),
+        FieldKind.date => HallDateEditor(field: field, value: value, onChanged: onChanged, earliest: earliest),
         FieldKind.files => _FilesEditor(field: field, value: value, onChanged: onChanged),
         FieldKind.person => HallPersonEditor(
             field: field,
@@ -848,62 +890,6 @@ class _OptionSheetState extends State<_OptionSheet> {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-/// 时间：点开选日期，不只到日期的再选时刻。
-///
-/// 值的写法照网页：日期选择器给的是本地零点的 Date，提交时被序列化成 UTC 的
-/// ISO 写法，如选 12 月 1 日存成 `2026-11-30T16:00:00.000Z`。能在这里填的时间栏
-/// 只有按日期选的一种，见 HallForm.fillBlockers。
-class _DateEditor extends StatelessWidget {
-  const _DateEditor({required this.field, required this.value, required this.onChanged});
-
-  final HallFormField field;
-  final Object? value;
-  final ValueChanged<Object?> onChanged;
-
-  Future<void> _pick(BuildContext context) async {
-    final current = value is String && (value as String).isNotEmpty ? DateTime.tryParse(value as String)?.toLocal() : null;
-    final now = DateTime.now();
-    final day = await showDatePicker(
-      context: context,
-      initialDate: current ?? now,
-      firstDate: DateTime(now.year - 5),
-      lastDate: DateTime(now.year + 5),
-    );
-    if (day == null || !context.mounted) return;
-    var at = DateTime(day.year, day.month, day.day);
-    if (!field.dateOnly) {
-      final time = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(current ?? now));
-      if (time == null) return;
-      at = DateTime(day.year, day.month, day.day, time.hour, time.minute);
-    }
-    onChanged(at.toUtc().toIso8601String());
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = L10n.of(context);
-    final t = context.type;
-    final c = context.colors;
-    String? text;
-    try {
-      text = formValueText(field, value);
-    } on FormatException {
-      text = null;
-    }
-    return InkWell(
-      onTap: () => _pick(context),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(text ?? l10n.hallChoose, style: t.body.copyWith(color: text == null ? c.textTertiary : c.textPrimary)),
-          ),
-          Icon(Icons.calendar_today_outlined, size: 18, color: c.textTertiary),
-        ],
       ),
     );
   }

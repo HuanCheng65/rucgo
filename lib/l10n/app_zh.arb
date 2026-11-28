@@ -985,6 +985,13 @@
   "hallPersonNotFound": "没有找到符合条件的人员",
   "hallPersonSearchFailed": "搜索失败：{reason}",
   "@hallPersonSearchFailed": {"placeholders": {"reason": {"type": "String"}}},
+  "hallDateEndBeforeStart": "开始时间不能大于结束时间",
+  "hallPeriodPrevious": "上一页",
+  "hallPeriodNext": "下一页",
+  "hallYearLabel": "{year} 年",
+  "@hallYearLabel": {"placeholders": {"year": {"type": "int", "format": "decimalPattern"}}},
+  "hallMonthLabel": "{month} 月",
+  "@hallMonthLabel": {"placeholders": {"month": {"type": "String"}}},
   "hallNextStep": "下一步",
   "hallPrevStep": "上一步",
   "hallDataSourceRetry": "重新加载"

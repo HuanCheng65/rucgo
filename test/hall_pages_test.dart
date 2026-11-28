@@ -22,6 +22,7 @@ import 'package:rucgo/ui/hall/hall_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/hall_engine.dart';
+import 'support/hall_forms.dart';
 
 /// 办事大厅几页用脱敏样本走一遍：画得出来、不溢出，看过的游标前移，点消息会
 /// 标已读。
@@ -79,6 +80,12 @@ class _Hall implements HallRepository {
   Future<HallLaunch> launch(HallFormMatter matter, {bool back = false}) async {
     if (back) step--;
     launches++;
+    if (synthetic case final Map<String, dynamic> definition) {
+      return HallLaunch(
+        entry: matter.entry, appId: matter.id, name: matter.name, submitText: '提交', successText: '', departId: 1,
+        forms: [HallLaunchForm(form: parseHallForm(definition, const {}), prefill: const {})],
+      );
+    }
     final definition = reserveObject(asJsonObject(File('test/fixtures/hall_form_1565.json').readAsStringSync()));
     // 手机号那栏是「手机号」类型的单行输入，还不能原生填；这里改成普通文字，只测
     // 填写流程本身。
@@ -134,6 +141,9 @@ class _Hall implements HallRepository {
       'd': {'list': {'name': '团体活动室-某公寓101', 'json_address': '某社区', 'time': '2026-12-01 12:00-13:00'}},
     };
   }
+
+  /// 设了就发起这张合成的表（权限用定义自带的状态），不用研讨室那张。
+  Map<String, dynamic>? synthetic;
 
   /// 设了就是分步骤的事项，[step] 是服务端记着的当前步。
   List<String> steps = const [];
@@ -262,7 +272,7 @@ void main() {
   });
 
   /// 打开第一个表单事项的原生办理页，读完须知。
-  Future<void> openApply(WidgetTester tester, _Hall hall) async {
+  Future<void> openApply(WidgetTester tester, _Hall hall, {bool notices = true}) async {
     final matter = (await hall.matters()).whereType<HallFormMatter>().first;
     tester.view.physicalSize = const Size(390 * 3, 844 * 3);
     tester.view.devicePixelRatio = 3;
@@ -289,6 +299,7 @@ void main() {
     ));
     await tester.tap(find.text('go'));
     await tester.pumpAndSettle();
+    if (!notices) return;
 
     // 须知：倒计时 10 秒，勾选后才能继续。
     expect(find.text('社区成长空间预约和使用须知'), findsOneWidget);
@@ -376,5 +387,34 @@ void main() {
     expect(hall.backSubmitted, isTrue);
     expect(hall.step, 0);
     expect(hall.launches, 3);
+  });
+
+  testWidgets('起止时间：开始改到结束之后，结束跟着改成开始那天；结束早于开始不收', (tester) async {
+    final hall = _Hall()
+      ..synthetic = syntheticForm([
+        {'key': 'Calendar_1', 'type': 'dCalendar', 'label': '开始', 'init': null, 'data': dateSettings(bind: 'Calendar_2', bindType: 'start')},
+        {'key': 'Calendar_2', 'type': 'dCalendar', 'label': '结束', 'init': null, 'data': dateSettings(bind: 'Calendar_1', bindType: 'end')},
+      ]);
+    await openApply(tester, hall, notices: false);
+    await tester.tap(find.text('请选择').at(1));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.chevron_right));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('10'));
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    final next = DateTime(DateTime.now().year, DateTime.now().month + 1);
+    String day(int d) => '${next.year}-${'${next.month}'.padLeft(2, '0')}-${'$d'.padLeft(2, '0')}';
+    expect(find.text(day(10)), findsOneWidget);
+
+    await tester.tap(find.text('请选择'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.chevron_right));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('20'));
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    // 开始晚于结束：结束改成开始那天。
+    expect(find.text(day(20)), findsNWidgets(2));
   });
 }

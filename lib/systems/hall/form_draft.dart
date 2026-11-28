@@ -145,10 +145,10 @@ class HallDraft {
         if (!visible(form, field.key)) continue;
         final value = valueOf(form, field.key);
         if (field.kind == FieldKind.date && value == null) {
-          return (form: form, key: field.key, value: field.defaultNow ? _momentNow(now()) : '');
+          return (form: form, key: field.key, value: field.defaultNow ? momentFormat(now()) : '');
         }
         if (field.kind == FieldKind.date && field.defaultNow && value == '') {
-          return (form: form, key: field.key, value: _momentNow(now()));
+          return (form: form, key: field.key, value: momentFormat(now()));
         }
         if (field.kind == FieldKind.radio && required(form, field.key) && _isEmpty(value)) {
           if (field.defaultOption case final FieldOption preset) {
@@ -217,8 +217,9 @@ class HallDraft {
   void dispose() => _engine.dispose();
 }
 
-/// `moment().format()` 的写法：本地时间带时区偏移，到秒。
-String _momentNow(DateTime at) {
+/// `moment().format()` 的写法：本地时间带时区偏移，到秒，如
+/// `2026-12-05T00:00:00+08:00`。
+String momentFormat(DateTime at) {
   String two(int n) => n.toString().padLeft(2, '0');
   final offset = at.timeZoneOffset;
   final sign = offset.isNegative ? '-' : '+';
