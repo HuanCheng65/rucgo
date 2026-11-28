@@ -11,6 +11,11 @@ class UndergradCourse {
     required this.credits,
     required this.score,
     required this.gradePoint,
+    this.teacher = '',
+    this.department = '',
+    this.exam = '',
+    this.flag = '',
+    this.components = const [],
   });
 
   final String name;
@@ -28,6 +33,29 @@ class UndergradCourse {
 
   /// 学分绩点，`jd`。
   final num? gradePoint;
+
+  /// 任课教师（`jsname`）、开课单位（`kkdwname`）、考试性质（`ksxzname`，「正常
+  /// 考试」「补考」）、成绩标志（`cjbzname`，如「缓考」）。没给就是空串。
+  final String teacher;
+  final String department;
+  final String exam;
+  final String flag;
+
+  /// 分项成绩：平时、期中、期末……只列这门课有值的那几项。名字来自
+  /// `findCjxmInfo`，见 [parseComponentNames]。
+  final List<(String, String)> components;
+}
+
+/// 分项成绩的编号到名字，来自 `findCjxmInfo`：实测 1 平时成绩、2 期中成绩、
+/// 3 期末成绩。课程行里的值在 `cjxm<编号>` 上。
+Map<String, String> parseComponentNames(Map<String, dynamic> body) {
+  if (body['errorCode'] != 'success' || body['data'] is! List) {
+    throw FormatException('分项成绩名称返回 errorCode=${body['errorCode']}');
+  }
+  return {
+    for (final row in (body['data'] as List).cast<Map<String, dynamic>>())
+      '${row['cjxmbh']}': '${row['cjxm_name']}',
+  };
 }
 
 class UndergradTerm {
@@ -90,8 +118,9 @@ class EvaluationRequired implements Exception {
   String toString() => 'EvaluationRequired';
 }
 
-/// 解析 `findKccjList` 的返回。
-UndergradTranscript parseTranscript(Map<String, dynamic> body) {
+/// 解析 `findKccjList` 的返回。[componentNames] 见 [parseComponentNames]。
+UndergradTranscript parseTranscript(Map<String, dynamic> body,
+    {Map<String, String> componentNames = const {}}) {
   if (body['errorCode'] != 'success') {
     throw FormatException('成绩查询返回 errorCode=${body['errorCode']}');
   }
@@ -106,6 +135,8 @@ UndergradTranscript parseTranscript(Map<String, dynamic> body) {
     if (parsed == null) throw FormatException('$field 的「$value」不是数');
     return parsed;
   }
+
+  String text(Object? value) => value == null ? '' : '$value'.trim();
 
   final terms = <UndergradTerm>[];
   var pending = <UndergradCourse>[];
@@ -125,6 +156,15 @@ UndergradTranscript parseTranscript(Map<String, dynamic> body) {
         credits: number(row['xf'], '学分 xf'),
         score: '${row['zcjname1'] ?? ''}',
         gradePoint: row['jd'] == null ? null : number(row['jd'], '绩点 jd'),
+        teacher: text(row['jsname']),
+        department: text(row['kkdwname']),
+        exam: text(row['ksxzname']),
+        flag: text(row['cjbzname']),
+        components: [
+          for (final MapEntry(key: number, value: label) in componentNames.entries)
+            if (text(row['cjxm$number']).isNotEmpty)
+              (label, text(row['cjxm$number'])),
+        ],
       ));
       continue;
     }

@@ -13,6 +13,9 @@ class Grade {
     required this.scale,
     required this.passed,
     required this.attempt,
+    this.teacher = '',
+    this.percent,
+    this.gradePoint,
   });
 
   factory Grade.fromJson(Map<String, dynamic> json) {
@@ -33,6 +36,9 @@ class Grade {
       scale: gsappText(json['CJFZDM_DISPLAY']),
       passed: passed == 1,
       attempt: gsappText(json['KSXZDM_DISPLAY']),
+      teacher: gsappText(json['FZJSXM']),
+      percent: json['DYBFZCJ'] is num ? json['DYBFZCJ'] as num : null,
+      gradePoint: json['JDZ'] is num ? json['JDZ'] as num : null,
     );
   }
 
@@ -56,6 +62,15 @@ class Grade {
 
   /// 「首修」「重修」。
   final String attempt;
+
+  /// 负责教师（`FZJSXM`），常是空的。
+  final String teacher;
+
+  /// 对应百分制成绩（`DYBFZCJ`）：通过制的课也折成一个百分制分数。
+  final num? percent;
+
+  /// 绩点值（`JDZ`）。
+  final num? gradePoint;
 }
 
 /// 全部成绩，按学期分组，新学期在前；学期内保持接口给的次序。

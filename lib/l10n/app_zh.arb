@@ -665,5 +665,13 @@
   "@gradesLevelUnknown": {"placeholders": {"level": {"type": "String"}}},
   "timetableUndergrad": "本科课表在教务系统里查看",
   "accessDenied": "当前身份用不了这项服务",
-  "actionSwitchIdentity": "切换身份"
+  "actionSwitchIdentity": "切换身份",
+  "gradeTeacher": "教师",
+  "gradeDepartment": "开课单位",
+  "gradeNature": "课程性质",
+  "gradeExam": "考试性质",
+  "gradePoint": "学分绩点",
+  "gradeFlag": "成绩标志",
+  "gradePercent": "百分制成绩",
+  "gradeScale": "成绩分制"
 }

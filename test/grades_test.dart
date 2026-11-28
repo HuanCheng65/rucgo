@@ -48,7 +48,8 @@ class _Portal implements PortalRepository {
 
 class _Undergraduate implements UndergraduateRepository {
   @override
-  Future<UndergradTranscript> transcript() async => parseTranscript(_undergrad());
+  Future<UndergradTranscript> transcript() async => parseTranscript(_undergrad(),
+      componentNames: const {'1': '平时成绩', '2': '期中成绩', '3': '期末成绩'});
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>
@@ -185,5 +186,14 @@ void main() {
     expect(find.text('平均学分绩点'), findsOneWidget);
     expect(find.text(transcript.gpa!.toStringAsFixed(2)), findsOneWidget);
     expect(find.text('2022-2023学年秋季学期'), findsOneWidget);
+
+    // 点一门课展开：教师、开课单位、分项成绩。
+    await tester.ensureVisible(find.text('高等代数Ⅰ'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('高等代数Ⅰ'));
+    await tester.pumpAndSettle();
+    expect(find.text('数学学院'), findsOneWidget);
+    expect(find.text('平时成绩'), findsOneWidget);
+    expect(find.text('期末成绩'), findsOneWidget);
   });
 }

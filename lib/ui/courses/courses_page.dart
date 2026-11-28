@@ -203,7 +203,6 @@ class _UndergradTerm extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
-    final c = context.colors;
     final t = context.type;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -225,29 +224,20 @@ class _UndergradTerm extends StatelessWidget {
           RucGroupedItem(
             first: i == 0,
             last: i == term.courses.length - 1,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                  horizontal: Gap.l + 2, vertical: Gap.m),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(course.name, style: t.rowTitle),
-                        const SizedBox(height: 2),
-                        Text(
-                          l10n.gradesRowMeta(course.category,
-                              credits(course.credits.toDouble())),
-                          style: t.rowMeta.copyWith(color: c.textSecondary),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: Gap.m),
-                  Text(course.score, style: t.figureM),
-                ],
-              ),
+            child: _CourseRow(
+              title: course.name.trim(),
+              meta: l10n.gradesRowMeta(
+                  course.category, credits(course.credits.toDouble())),
+              score: course.score,
+              details: [
+                (l10n.gradeTeacher, course.teacher),
+                (l10n.gradeDepartment, course.department),
+                (l10n.gradeNature, course.nature),
+                (l10n.gradeExam, course.exam),
+                ...course.components,
+                (l10n.gradePoint, course.gradePoint?.toString() ?? ''),
+                (l10n.gradeFlag, course.flag),
+              ],
             ),
           ),
       ],
@@ -302,31 +292,114 @@ class _GradeRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
+    return _CourseRow(
+      title: grade.course,
+      meta: l10n.gradesRowMeta(grade.category, credits(grade.credits)),
+      score: grade.score,
+      failed: !grade.passed,
+      details: [
+        (l10n.gradeTeacher, grade.teacher),
+        (l10n.gradeScale, grade.scale),
+        (l10n.gradeExam, grade.attempt),
+        (l10n.gradePercent, grade.percent?.toString() ?? ''),
+        (l10n.gradePoint, grade.gradePoint?.toString() ?? ''),
+      ],
+    );
+  }
+}
+
+/// 一门课一行：课名、类别与学分、成绩。点一下在原地展开这门课的其余信息，再点
+/// 收起。没有值的项不列，一项都没有就点不开。
+class _CourseRow extends StatefulWidget {
+  const _CourseRow({
+    required this.title,
+    required this.meta,
+    required this.score,
+    required this.details,
+    this.failed = false,
+  });
+
+  final String title;
+  final String meta;
+  final String score;
+  final List<(String, String)> details;
+
+  /// 没及格：成绩用人大红，这一页上唯一要人停下来看的东西。
+  final bool failed;
+
+  @override
+  State<_CourseRow> createState() => _CourseRowState();
+}
+
+class _CourseRowState extends State<_CourseRow> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
     final c = context.colors;
     final t = context.type;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: Gap.l + 2, vertical: Gap.m),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    final details = [
+      for (final (label, value) in widget.details)
+        if (value.trim().isNotEmpty) (label, value.trim()),
+    ];
+
+    return InkWell(
+      onTap: details.isEmpty ? null : () => setState(() => _open = !_open),
+      child: Padding(
+        padding:
+            const EdgeInsets.symmetric(horizontal: Gap.l + 2, vertical: Gap.m),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
               children: [
-                Text(grade.course, style: t.rowTitle),
-                const SizedBox(height: 2),
-                Text(
-                  l10n.gradesRowMeta(grade.category, credits(grade.credits)),
-                  style: t.rowMeta.copyWith(color: c.textSecondary),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(widget.title, style: t.rowTitle),
+                      const SizedBox(height: 2),
+                      Text(widget.meta,
+                          style: t.rowMeta.copyWith(color: c.textSecondary)),
+                    ],
+                  ),
                 ),
+                const SizedBox(width: Gap.m),
+                Text(widget.score,
+                    style: t.figureM.copyWith(
+                        color: widget.failed ? c.brand : c.textPrimary)),
               ],
             ),
-          ),
-          const SizedBox(width: Gap.m),
-          // 没及格的用人大红：这一页上唯一要人停下来看的东西。
-          Text(grade.score,
-              style: t.figureM
-                  .copyWith(color: grade.passed ? c.textPrimary : c.brand)),
-        ],
+            AnimatedSize(
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.topCenter,
+              child: !_open
+                  ? const SizedBox(width: double.infinity)
+                  : Padding(
+                      padding: const EdgeInsets.only(top: Gap.m),
+                      child: Column(
+                        children: [
+                          for (final (label, value) in details)
+                            Padding(
+                              padding: const EdgeInsets.only(top: Gap.xs),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(label,
+                                        style: t.rowMeta
+                                            .copyWith(color: c.textSecondary)),
+                                  ),
+                                  Text(value, style: t.rowMeta),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+            ),
+          ],
+        ),
       ),
     );
   }

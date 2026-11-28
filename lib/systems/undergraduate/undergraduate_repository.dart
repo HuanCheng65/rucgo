@@ -37,6 +37,19 @@ class UndergraduateRepository {
       throw const EvaluationRequired();
     }
 
+    // 分项成绩（平时、期中、期末）的名字，网页拿它画表头。
+    final names = parseComponentNames(asJsonObject((await _sessions.post(
+            undergraduateSystem,
+            Uri.parse('https://jw.ruc.edu.cn/resService/jwxtpt/v1/cjgl/'
+                    'cjglInfo_cjglCjkzInfo/findCjxmInfo')
+                .replace(queryParameters: {
+              'resourceCode': 'XSMH0526',
+              'apiCode':
+                  'jw.cjgl.cjglInfo.controller.CjglCjzkglController.findCjxmInfo',
+            }),
+            const {}))
+        .data));
+
     final response = await _sessions.post(undergraduateSystem, _url('findKccjList'), {
       'pyfa007id': '1',
       'jczy013id': <String>[],
@@ -50,6 +63,6 @@ class UndergraduateRepository {
             'JTNBJTIyYW5kJTIyJTJDJTIyY29uZGl0aW9uJTIyJTNBJTVCJTVEJTdEyTTECTTE',
       },
     });
-    return parseTranscript(asJsonObject(response.data));
+    return parseTranscript(asJsonObject(response.data), componentNames: names);
   }
 }

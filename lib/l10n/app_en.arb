@@ -398,5 +398,13 @@
   "@gradesLevelUnknown": {"placeholders": {"level": {"type": "String"}}},
   "timetableUndergrad": "Undergraduate timetables are in the academic system",
   "accessDenied": "This service isn't available to the current identity",
-  "actionSwitchIdentity": "Switch identity"
+  "actionSwitchIdentity": "Switch identity",
+  "gradeTeacher": "Teacher",
+  "gradeDepartment": "Offered by",
+  "gradeNature": "Course type",
+  "gradeExam": "Exam",
+  "gradePoint": "Grade point",
+  "gradeFlag": "Note",
+  "gradePercent": "Percentage score",
+  "gradeScale": "Grading"
 }
