@@ -1,0 +1,175 @@
+import 'dart:convert';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'tile_grid.dart';
+import 'dependencies.dart';
+
+/// 「今天」页网格里的一块：一块磁贴，或者叠在一起的几块。
+///
+/// 叠放与单块是同一种东西：[members] 只有一个就是单块。各层共用这一块的位置与
+/// 大小，大小受各层上下限的交集约束（见 [TileSpec]）。
+class TileSlot {
+  const TileSlot({required this.key, required this.members, required this.rect});
+
+  /// 认人用的键，存进本机，拖动、动画都按它对应。
+  final String key;
+
+  /// 叠着的磁贴，按层的顺序。至少一个。
+  final List<String> members;
+
+  /// 在网格里的位置与大小。[GridRect.key] 与 [key] 相同。
+  final GridRect rect;
+
+  TileSlot copyWith({List<String>? members, GridRect? rect}) =>
+      TileSlot(key: key, members: members ?? this.members, rect: rect ?? this.rect);
+
+  Map<String, Object> toJson() => {
+        'key': key,
+        'members': members,
+        'x': rect.x,
+        'y': rect.y,
+        'w': rect.w,
+        'h': rect.h,
+      };
+
+  factory TileSlot.fromJson(Map<String, dynamic> json) {
+    final key = json['key'];
+    final members = json['members'];
+    if (key is! String || members is! List || members.isEmpty) {
+      throw FormatException('存的磁贴格式不对：$json');
+    }
+    int cells(String k) => switch (json[k]) {
+          final int v when v >= 0 => v,
+          final v => throw FormatException('存的磁贴 $k 是「$v」'),
+        };
+    return TileSlot(
+      key: key,
+      members: members.cast<String>(),
+      rect: GridRect(key, cells('x'), cells('y'), cells('w'), cells('h')),
+    );
+  }
+}
+
+/// 第一次打开时的布局：就是改成磁贴之前「今天」页的样子，看不出变化。
+const defaultTodayTiles = [
+  TileSlot(key: 'schedule', members: ['schedule'], rect: GridRect('schedule', 0, 0, 4, 3)),
+  TileSlot(key: 'reservations', members: ['reservations'], rect: GridRect('reservations', 0, 3, 4, 2)),
+  TileSlot(key: 'balance', members: ['balance'], rect: GridRect('balance', 0, 5, 2, 2)),
+  TileSlot(key: 'power', members: ['power'], rect: GridRect('power', 2, 5, 2, 2)),
+  TileSlot(key: 'notices', members: ['notices'], rect: GridRect('notices', 0, 7, 4, 3)),
+];
+
+/// 存布局的键，与设置项在同一个 [SharedPreferencesWithCache] 里。
+const todayTilesKey = 'todayTiles';
+
+/// 「今天」页的布局。改了就存，存的是每块是什么、在哪、多大。
+///
+/// 只记布局，不记叠放当前翻到第几层：那是看的时候的状态，下次打开从第一层看起。
+class TodayTilesNotifier extends Notifier<List<TileSlot>> {
+  SharedPreferencesWithCache get _prefs => ref.read(preferencesProvider);
+
+  @override
+  List<TileSlot> build() {
+    final saved = ref.watch(preferencesProvider).getString(todayTilesKey);
+    if (saved == null) return defaultTodayTiles;
+    final list = jsonDecode(saved);
+    if (list is! List) throw FormatException('存的磁贴布局不是数组：$saved');
+    return [for (final item in list) TileSlot.fromJson(item as Map<String, dynamic>)];
+  }
+
+  Future<void> _save(List<TileSlot> slots) async {
+    state = slots;
+    await _prefs.setString(
+        todayTilesKey, jsonEncode([for (final s in slots) s.toJson()]));
+  }
+
+  /// 换成一份新的位置与大小（拖动、改大小松手时）。键与层都不变。
+  Future<void> arrange(List<GridRect> rects) {
+    final byKey = {for (final r in rects) r.key: r};
+    return _save([for (final s in state) s.copyWith(rect: byKey[s.key]!)]);
+  }
+
+  /// 加一块磁贴，放在最下面，再整体往上补齐。
+  Future<void> add(String id, {required int w, required int h}) {
+    final key = '$id-${DateTime.now().microsecondsSinceEpoch}';
+    final rects = compact([
+      for (final s in state) s.rect,
+      appendAt([for (final s in state) s.rect], key, w, h),
+    ]);
+    final slots = [
+      ...state,
+      TileSlot(key: key, members: [id], rect: rects.last),
+    ];
+    return _arranged(slots, rects);
+  }
+
+  /// 去掉一块；它是叠放时去掉其中一层。
+  Future<void> remove(String key, String member) {
+    final slot = state.firstWhere((s) => s.key == key);
+    if (slot.members.length > 1) {
+      return _save([
+        for (final s in state)
+          s.key == key
+              ? s.copyWith(members: [...s.members]..remove(member))
+              : s,
+      ]);
+    }
+    final rest = [for (final s in state) if (s.key != key) s];
+    return _arranged(rest, compact([for (final s in rest) s.rect]));
+  }
+
+  /// 把 [from] 整块叠到 [onto] 上。大小沿用 [onto] 的；能不能叠由调用方先判断。
+  Future<void> stack(String from, String onto) {
+    final moving = state.firstWhere((s) => s.key == from);
+    final rest = [
+      for (final s in state)
+        if (s.key == onto)
+          s.copyWith(members: [...s.members, ...moving.members])
+        else if (s.key != from)
+          s,
+    ];
+    return _arranged(rest, compact([for (final s in rest) s.rect]));
+  }
+
+  /// 把叠放里的一层拿出来，单独放到最下面。
+  Future<void> takeOut(String key, String member, {required int w, required int h}) async {
+    await remove(key, member);
+    await add(member, w: w, h: h);
+  }
+
+  /// 叠放里一层往前挪一位。
+  Future<void> raise(String key, String member) => _save([
+        for (final s in state)
+          if (s.key == key)
+            s.copyWith(members: () {
+              final m = [...s.members];
+              final i = m.indexOf(member);
+              if (i > 0) {
+                m
+                  ..removeAt(i)
+                  ..insert(i - 1, member);
+              }
+              return m;
+            }())
+          else
+            s,
+      ]);
+
+  Future<void> _arranged(List<TileSlot> slots, List<GridRect> rects) {
+    final byKey = {for (final r in rects) r.key: r};
+    return _save([for (final s in slots) s.copyWith(rect: byKey[s.key]!)]);
+  }
+
+  /// 恢复默认布局。
+  Future<void> reset() async {
+    await _prefs.remove(todayTilesKey);
+    state = defaultTodayTiles;
+  }
+}
+
+final todayTilesProvider = NotifierProvider<TodayTilesNotifier, List<TileSlot>>(
+  TodayTilesNotifier.new,
+  name: 'todayTiles',
+);
