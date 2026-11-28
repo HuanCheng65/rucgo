@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../../auth/topology.dart';
@@ -367,7 +368,7 @@ class _TimetablePageState extends State<TimetablePage> {
       );
     }
 
-    return _Header(
+    return TimetableHeader(
       timetable: shown.timetable,
       week: _week,
       byDay: _byDay,
@@ -525,8 +526,9 @@ class _TermBar extends StatelessWidget {
 ///
 /// 页面名「课表」不写：底栏已经说了。这里最大的字留给「第几周」，那才是这一页每次
 /// 打开都要先确认的事。
-class _Header extends StatelessWidget {
-  const _Header({
+class TimetableHeader extends StatelessWidget {
+  const TimetableHeader({
+    super.key,
     required this.timetable,
     required this.week,
     required this.byDay,
@@ -534,11 +536,15 @@ class _Header extends StatelessWidget {
     required this.refresh,
     required this.onWeek,
     required this.onToggleView,
+    this.now,
   });
 
   final Timetable timetable;
   final int week;
   final bool byDay;
+
+  /// 「现在」，用来判断是不是本周。测试里钉死，平时不传就是此刻。
+  final DateTime? now;
 
   /// 屏幕上这份是旧的时候，「更新于……」那一句。
   final Widget? caption;
@@ -555,7 +561,7 @@ class _Header extends StatelessWidget {
     final t = context.type;
     final monday = timetable.dayOf(week: week, weekday: 1);
     final sunday = timetable.dayOf(week: week, weekday: 7);
-    final thisWeek = timetable.weekOf(DateTime.now());
+    final thisWeek = timetable.weekOf(now ?? DateTime.now());
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(Gap.xs, Gap.m, 0, Gap.l),
@@ -566,22 +572,40 @@ class _Header extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(l10n.timetableWeek(week), style: t.pageTitle),
-                const SizedBox(height: Gap.xs),
-                Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: Gap.s,
-                  children: [
-                    if (monday != null && sunday != null)
-                      Text(l10n.timetableWeekDates(monday, sunday),
-                          style: t.label),
-                    if (thisWeek != null && thisWeek != week)
-                      RucTextButton(
-                        label: l10n.timetableToThisWeek,
-                        onPressed: () => onWeek(thisWeek),
+                // 「回到本周」挂在大字旁边，而且比大字那一行矮：它出现、消失都不改变
+                // 头部的高度。先前它跟日期挤在一行，按钮比日期高，一出现整张表就往
+                // 下跳一截。
+                SizedBox(
+                  // 行高定死为标题那一行的高度：标题为了让出位置缩小时，这一行
+                  // 也不能跟着矮下去，否则布局照样会跳。
+                  height: MediaQuery.textScalerOf(context)
+                          .scale(t.pageTitle.fontSize!) *
+                      t.pageTitle.height!,
+                  child: Row(
+                    children: [
+                      // 调大了系统字号时两样并排放不下：标题缩一点，胶囊不动——它
+                      // 要点得到。
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child:
+                              Text(l10n.timetableWeek(week), style: t.pageTitle),
+                        ),
                       ),
-                  ],
+                      if (thisWeek != null && thisWeek != week) ...[
+                        const SizedBox(width: Gap.s),
+                        _ThisWeekPill(
+                          label: l10n.timetableToThisWeek,
+                          onPressed: () => onWeek(thisWeek),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
+                const SizedBox(height: Gap.xs),
+                if (monday != null && sunday != null)
+                  Text(l10n.timetableWeekDates(monday, sunday), style: t.label),
                 ?caption,
               ],
             ),
@@ -606,6 +630,30 @@ class _Header extends StatelessWidget {
             onPressed: onToggleView,
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ThisWeekPill extends StatelessWidget {
+  const _ThisWeekPill({required this.label, required this.onPressed});
+
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Material(
+      color: c.surface,
+      shape: const StadiumBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onPressed,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Gap.m, vertical: 5),
+          child: Text(label, style: context.type.button),
+        ),
       ),
     );
   }
@@ -678,10 +726,23 @@ class _WeekPager extends StatefulWidget {
 
 class _WeekPagerState extends State<_WeekPager>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _settle = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 220),
-  )..addListener(_follow);
+  late final AnimationController _settle = AnimationController(vsync: this)
+    ..addListener(_follow);
+
+  /// 松手后的那一段走减速曲线：起步跟着手指的速度，落点前慢下来。匀速滑过去看着
+  /// 像机器在挪东西。
+  static const _settleCurve = Curves.easeOutCubic;
+
+  /// 每一周画好的那张表，拖动时直接拿来挪位置。
+  ///
+  /// **拖动的每一帧都只是平移，不该重建任何东西。**先前每一帧都调一遍
+  /// [_WeekPager.pageBuilder]，两周的几十个课程块连同文字从头建一遍，表就跟不上
+  /// 手指。外面的数据一变（换周、换学期、校历到了）就整个丢掉重建，见
+  /// [didUpdateWidget]。
+  final _pages = <int, Widget>{};
+
+  Widget _pageOf(int week) => _pages.putIfAbsent(
+      week, () => RepaintBoundary(child: widget.pageBuilder(week)));
 
   /// 当前这一周横向拖到哪了，0 是周一贴着左边。
   double _offset = 0;
@@ -713,6 +774,7 @@ class _WeekPagerState extends State<_WeekPager>
   @override
   void didUpdateWidget(_WeekPager old) {
     super.didUpdateWidget(old);
+    _pages.clear();
     // 周次是从外面换的（点了箭头、或者「回到本周」），横向位置跟着归零。
     if (old.week != widget.week && !_settle.isAnimating) {
       _offset = 0;
@@ -728,7 +790,8 @@ class _WeekPagerState extends State<_WeekPager>
 
   void _follow() {
     setState(() {
-      _page = _settleFrom + (_settleTo - _settleFrom) * _settle.value;
+      _page = _settleFrom +
+          (_settleTo - _settleFrom) * _settleCurve.transform(_settle.value);
     });
     if (!_settle.isCompleted) return;
 
@@ -741,8 +804,13 @@ class _WeekPagerState extends State<_WeekPager>
     widget.onWeek(landed);
   }
 
+  /// 回弹还没走完又拖了一下：停在半路，从那里接着拖。先前这一下会被吞掉，连着翻
+  /// 两周时第二下没有反应。
+  void _onStart(DragStartDetails details) {
+    if (_settle.isAnimating) _settle.stop();
+  }
+
   void _onUpdate(DragUpdateDetails details) {
-    if (_settle.isAnimating) return;
     var delta = -details.primaryDelta!;
 
     setState(() {
@@ -762,13 +830,17 @@ class _WeekPagerState extends State<_WeekPager>
   }
 
   void _onEnd(DragEndDetails details) {
-    if (_settle.isAnimating || _page == 0) return;
+    if (_page == 0) return;
     final speed = -(details.primaryVelocity ?? 0);
     final flung = speed.abs() > _flingSpeed && speed.sign == -_page.sign;
     final go = _target != null && (_page.abs() > _commit || flung);
 
     _settleFrom = _page;
     _settleTo = go ? _page.sign : 0.0;
+    // 剩下的路越短走得越快：已经拖过大半页再慢悠悠滑完，像是卡了一下。
+    final remaining = (_settleTo - _settleFrom).abs();
+    _settle.duration =
+        Duration(milliseconds: (140 + 200 * remaining).round());
     _settle.forward(from: 0);
   }
 
@@ -779,6 +851,10 @@ class _WeekPagerState extends State<_WeekPager>
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
+      // **从手指按下的那一点起算。**认定是横滑之前手指要先走十几像素，默认那段不
+      // 计入位移，于是表总比手指慢半拍；从按下处起算，第一个像素就跟上。
+      dragStartBehavior: DragStartBehavior.down,
+      onHorizontalDragStart: _onStart,
       onHorizontalDragUpdate: _onUpdate,
       onHorizontalDragEnd: _onEnd,
       child: ClipRect(
@@ -815,7 +891,7 @@ class _WeekPagerState extends State<_WeekPager>
           physics: const NeverScrollableScrollPhysics(),
           child: Transform.translate(
             offset: Offset(-dx, 0),
-            child: widget.pageBuilder(week),
+            child: _pageOf(week),
           ),
         ),
       );

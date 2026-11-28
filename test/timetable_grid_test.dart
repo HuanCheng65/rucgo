@@ -386,4 +386,34 @@ void main() {
       expect(picked, 4);
     });
   });
+
+  testWidgets('「回到本周」出现与否，头部一样高', (tester) async {
+    // 先前它跟日期挤在一行，按钮比日期高，翻到别的周时整张表往下跳一截。
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final timetable = _timetable();
+    // 第 3 周的周一。
+    final now = DateTime(2026, 9, 21, 10);
+
+    Future<double> heightAt(int week) async {
+      await tester.pumpWidget(_host(TimetableHeader(
+        timetable: timetable,
+        week: week,
+        byDay: false,
+        caption: null,
+        refresh: null,
+        now: now,
+        onWeek: (_) {},
+        onToggleView: () {},
+      )));
+      return tester.getSize(find.byType(TimetableHeader)).height;
+    }
+
+    final atThisWeek = await heightAt(3);
+    final elsewhere = await heightAt(5);
+
+    expect(find.text('回到本周'), findsOneWidget);
+    expect(elsewhere, atThisWeek);
+  });
 }
