@@ -609,5 +609,10 @@
   "tileStackRotate": "Smart rotate",
   "tileStackRotateHint": "Turn to the layer that matters most right now",
   "tileStackSuggest": "Show suggestions",
-  "tileStackSuggestHint": "Insert urgent tiles that are not on the page, for as long as they matter"
+  "tileStackSuggestHint": "Insert urgent tiles that are not on the page, for as long as they matter",
+  "tileSpending": "Recent spending",
+  "tileSpendingShort": "Recent",
+  "tileNoSpending": "No spending this month",
+  "tileSpendingToday": "{count} today · {amount}",
+  "@tileSpendingToday": {"placeholders": {"count": {"type": "int"}, "amount": {"type": "String"}}}
 }

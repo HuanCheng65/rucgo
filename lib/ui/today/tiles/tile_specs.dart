@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../l10n/l10n.dart';
 import '../../card/pay_code_page.dart';
 import '../../card/scan_page.dart';
+import '../../card/trades_page.dart';
 import '../../services/features.dart';
 import 'tile_contents.dart';
 import 'tile_levels.dart';
@@ -158,6 +159,18 @@ final List<TileSpec> tileSpecs = [
     size: (2, 2),
     build: (extent) => WeekTile(extent: extent),
     open: (_, nav) async => nav.openTimetable(),
+  ),
+  TileSpec(
+    id: 'spending',
+    kind: TileKind.info,
+    icon: Icons.receipt_long_outlined,
+    label: (l10n) => l10n.tileSpending,
+    min: (1, 1),
+    max: (4, 4),
+    size: (2, 2),
+    build: (extent) => SpendingTile(extent: extent),
+    open: (context, _) => Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => const TradesPage())),
   ),
   _infoTile(
     'reservations',

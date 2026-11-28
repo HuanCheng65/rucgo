@@ -1370,3 +1370,106 @@ class _WeekStrip extends StatelessWidget {
     );
   }
 }
+
+// ---------------------------------------------------------------------------
+// 最近消费
+// ---------------------------------------------------------------------------
+
+/// 钱刚花到哪了：本月流水里的支出，新的在前。与余额磁贴用同一份本月流水。
+class SpendingTile extends ConsumerWidget {
+  const SpendingTile({super.key, required this.extent});
+
+  final TileExtent extent;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = L10n.of(context);
+    final t = context.type;
+    final label = extent.single || extent.w == 1 ? l10n.tileSpendingShort : l10n.tileSpending;
+    final trades = ref.watch(monthTradesProvider((thisMonth(), TradeKind.all)));
+    if (!trades.showsValue) {
+      return TileState(
+        value: trades,
+        onRetry: () => ref.invalidate(monthTradesProvider),
+        extent: extent,
+        label: label,
+      );
+    }
+    final spent = [for (final trade in trades.requireValue) if (trade.amount < 0) trade]
+      ..sort((a, b) => b.at.compareTo(a.at));
+    if (spent.isEmpty) {
+      return TileFrame(extent: extent, label: label, body: _Note(l10n.tileNoSpending, extent: extent));
+    }
+    final last = spent.first;
+    final when = formatMomentShort(l10n, last.at);
+    final now = DateTime.now();
+    final today = [
+      for (final trade in spent)
+        if (trade.at.year == now.year && trade.at.month == now.month && trade.at.day == now.day) trade,
+    ];
+    final todayMeta = today.isEmpty
+        ? null
+        : l10n.tileSpendingToday(today.length, yuanSign(today.fold(0, (sum, trade) => sum + trade.amount)));
+
+    if (extent.single) {
+      return TileFrame(extent: extent, label: label, body: _Figure(Text(yuanSign(last.amount), style: t.figureS)));
+    }
+    if (extent.w == 1) {
+      return TileFrame(
+        extent: extent,
+        label: label,
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(last.merchant, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.rowMeta),
+            Text(when, maxLines: 1, style: t.rowMeta),
+            const SizedBox(height: Gap.xs),
+            _Figure(Text(yuanSign(last.amount), style: t.figureS)),
+          ],
+        ),
+      );
+    }
+    if (extent.h == 1) {
+      return TileFrame(
+        extent: extent,
+        label: label,
+        meta: extent.w >= 4 ? todayMeta : null,
+        body: _Line(
+          lead: yuanSign(last.amount),
+          text: last.merchant,
+          trailing: extent.w >= 4 ? Text(when, style: t.rowMeta) : null,
+        ),
+      );
+    }
+    if (extent.w == 2 && extent.h == 2) {
+      return TileFrame(
+        extent: extent,
+        label: label,
+        meta: when,
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _Figure(Text(yuanSign(last.amount), style: t.figureL)),
+            Text(last.merchant, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.rowMeta),
+          ],
+        ),
+      );
+    }
+    // 清单：宽的带上时刻；两格宽放不下，只写地点与金额。
+    return TileFrame(
+      extent: extent,
+      label: label,
+      meta: extent.w >= 4 ? todayMeta : null,
+      rows: [
+        for (final trade in spent)
+          _Row(
+            lead: extent.w >= 3 ? formatMomentShort(l10n, trade.at) : null,
+            text: trade.merchant,
+            trailing: yuanSign(trade.amount),
+          ),
+      ],
+    );
+  }
+}

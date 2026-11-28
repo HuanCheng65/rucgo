@@ -867,5 +867,10 @@
   "tileStackRotate": "智能轮换",
   "tileStackRotateHint": "自动翻到此刻最要紧的一层",
   "tileStackSuggest": "显示建议",
-  "tileStackSuggestHint": "页面上没放、又到了要紧时候的磁贴，临时插到最前面"
+  "tileStackSuggestHint": "页面上没放、又到了要紧时候的磁贴，临时插到最前面",
+  "tileSpending": "最近消费",
+  "tileSpendingShort": "最近",
+  "tileNoSpending": "本月还没有消费",
+  "tileSpendingToday": "今天 {count} 笔 · {amount}",
+  "@tileSpendingToday": {"placeholders": {"count": {"type": "int"}, "amount": {"type": "String"}}}
 }
