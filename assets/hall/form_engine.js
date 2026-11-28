@@ -548,21 +548,6 @@ function __conversion(vm, p, state) {
   }
 }
 
-// 引用（dQuote）：`{form<表单号>.<控件键>}`，取另一张表某栏的值。
-function __quote(vm, p) {
-  var rule = String(p.attr.data.rule || '');
-  var m = /^\{form(\d+)\.([A-Za-z]+_\d+)\}$/.exec(rule.trim());
-  if (!m) { __violate('引用的写法 ' + rule); return; }
-  var other = __E.forms[m[1]];
-  if (!other) { __violate('引用不存在的表 ' + m[1]); return; }
-  var source = other.plugin.plugins[m[2]];
-  if (!source) { __violate('引用不存在的控件 ' + rule); return; }
-  var v = source.data;
-  if (v !== null && v !== undefined && typeof v === 'object') { __violate('引用对象值 ' + rule); return; }
-  var text = v === null || v === undefined ? '' : String(v);
-  if (p.data !== text) p.data = text;
-}
-
 // 数据源（ddatasource）：type 1 加载时取一次，type 2 参数变了就重取。取数由 Dart
 // 去做，这里只算出要不要取、参数是什么。
 function __dataSource(vm, p, state) {
@@ -686,7 +671,8 @@ function __pass() {
     Object.keys(plugins).forEach(function (key) {
       var p = plugins[key];
       if (!p) return;
-      if (p.type === 'dQuote') return __quote(vm, p);
+      // 引用（dQuote）的值由服务端预填（网页比较草稿时把 Quote_ 与 User_、
+      // Serial_ 一样当作服务端的栏剔除），网页端不求值，这里也不碰。
       if (p.type === 'dCount') { if (__runs(p)) __violate('运算控件'); return; }
       var run = __ruleTypes[p.type];
       if (!run) return;

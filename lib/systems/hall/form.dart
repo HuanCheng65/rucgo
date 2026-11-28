@@ -240,6 +240,9 @@ enum FieldKind {
 
   /// 国家／地区（`dCountryV2`）：选中国家的数组 `[{id, name}]`，单选也是数组。
   country,
+
+  /// 引用（`dQuote`）：别的表（分步骤里前一步）某栏的值，由服务端预填，只读：字符串。
+  quote,
 }
 
 const _kinds = {
@@ -258,6 +261,7 @@ const _kinds = {
   'dFile': FieldKind.files,
   'dRegion': FieldKind.region,
   'dCountryV2': FieldKind.country,
+  'dQuote': FieldKind.quote,
 };
 
 /// 不画在表单上的控件：规则（显隐、数据源、转化、验证、运算）、变量、弹窗提示、
@@ -681,8 +685,8 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
     }
     final placeholder = '${data['placeholder'] ?? ''}'.trim();
     // 用户信息由系统按发起人填好；设了「允许修改」的（联系电话、邮箱这类）才能改，
-    // 其余不论权限都只读，与网页一致。
-    final userLocked = kind == FieldKind.user && data['ischange'] != '是';
+    // 其余不论权限都只读，与网页一致。引用也由服务端填好，只读。
+    final userLocked = kind == FieldKind.quote || kind == FieldKind.user && data['ischange'] != '是';
     int? count(Object? v) => switch ('${v ?? ''}'.trim()) { '' => null, final t => int.tryParse(t) };
     return HallFormField(
       listValued: type == 'dSelectV2' || type == 'dCheckbox',
@@ -929,7 +933,7 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
 String? formValueText(HallFormField field, Object? raw) {
   if (raw == null) return null;
   switch (field.kind) {
-    case FieldKind.text || FieldKind.multiline || FieldKind.user || FieldKind.number || FieldKind.serial:
+    case FieldKind.text || FieldKind.multiline || FieldKind.user || FieldKind.number || FieldKind.serial || FieldKind.quote:
       // 重复表里的序号这类栏，值是数字。
       if (raw is! String && raw is! num) throw FormatException('${field.key} 的值是 ${raw.runtimeType}');
       final text = '$raw'.trim();
