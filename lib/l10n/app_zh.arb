@@ -977,5 +977,7 @@
   "@hallFileFailed": {"placeholders": {"reason": {"type": "String"}}},
   "hallDataSourceFailed": "有内容未能加载：{reason}",
   "@hallDataSourceFailed": {"placeholders": {"reason": {"type": "String"}}},
+  "hallNextStep": "下一步",
+  "hallPrevStep": "上一步",
   "hallDataSourceRetry": "重新加载"
 }

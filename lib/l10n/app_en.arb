@@ -722,5 +722,7 @@
   "@hallFileFailed": {"placeholders": {"reason": {"type": "String"}}},
   "hallDataSourceFailed": "Some content failed to load: {reason}",
   "@hallDataSourceFailed": {"placeholders": {"reason": {"type": "String"}}},
+  "hallNextStep": "Next",
+  "hallPrevStep": "Back",
   "hallDataSourceRetry": "Load again"
 }

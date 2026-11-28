@@ -136,10 +136,13 @@ class HallRepository {
   ///
   /// 显示哪几张表、每栏什么权限、预填什么，都由 `start-data` 按当前身份给出；表单
   /// 定义另取。
-  Future<HallLaunch> launch(HallFormMatter matter) async {
+  ///
+  /// 分步骤的事项，服务端记着走到了哪一步，取到的就是那一步；[back] 为真时退回
+  /// 上一步再取（网页的 `prev=1`，先要 [submit] 一次 `back`）。
+  Future<HallLaunch> launch(HallFormMatter matter, {bool back = false}) async {
     final app = {'app_id': '${matter.id}'};
     final info = _object(await _get('site/process/start-info', app), '发起信息');
-    final start = _object(await _get('site/form/start-data', app), '发起数据');
+    final start = _object(await _get('site/form/start-data', {...app, if (back) 'prev': '1'}), '发起数据');
     final department = _object(info['department_data'], '发起人部门');
     final auth = _object(start['auth'], '表单权限');
     final prefill = switch (start['data']) {
@@ -147,14 +150,19 @@ class HallRepository {
       List(isEmpty: true) => const <String, dynamic>{},
       final other => throw FormatException('发起数据的 data 是 ${other.runtimeType}'),
     };
-    final steps = start['steps'];
+    final steps = switch (start['steps']) {
+      final List list => [for (final s in list.cast<Map<String, dynamic>>()) '${s['name']}'.trim()],
+      null => const <String>[],
+      final other => throw FormatException('发起数据的 steps 是 ${other.runtimeType}'),
+    };
     return HallLaunch(
       appId: matter.id,
       name: matter.name,
       submitText: '${info['submit_text'] ?? ''}'.trim(),
       successText: '${info['success_text'] ?? ''}'.trim(),
       departId: department['college'] as int,
-      stepped: steps is List && steps.isNotEmpty,
+      stepNames: steps,
+      step: steps.isEmpty ? 0 : start['currstep'] as int,
       entry: matter.entry,
       forms: [
         for (final id in (start['currform'] as List).cast<int>())
@@ -181,7 +189,12 @@ class HallRepository {
   ///
   /// 服务端按栏拒绝（e=10049）时抛 [HallFieldErrors]；别的拒绝抛 ReserveRejected，
   /// 话原样示人。
-  Future<void> submit(HallLaunch launch, Map<int, Map<String, Object?>> formData) async {
+  ///
+  /// 分步骤的事项每一步都这样提交：服务端回的 `d.step` 为真表示记下了这一步、
+  /// 还有下一步（网页随即重取发起数据）。[back] 为真时是退回上一步之前把这一步
+  /// 存一下（网页的 `stop_rev`，不检查），之后用 [launch] 的 `back` 取上一步。
+  Future<HallSubmitOutcome> submit(HallLaunch launch, Map<int, Map<String, Object?>> formData,
+      {bool back = false}) async {
     final payload = {
       'app_id': launch.appId,
       'node_id': 0,
@@ -191,13 +204,25 @@ class HallRepository {
     final response = await _sessions.postForm(
       serviceHallSystem,
       _base.resolve('site/apps/launch'),
-      {'data': jsonEncode(payload), 'starter_depart_id': '${launch.departId}'},
+      {
+        'data': jsonEncode(payload),
+        'starter_depart_id': '${launch.departId}',
+        // 网页 axios 把 true 编成 "true"。
+        if (back) 'stop_rev': 'true',
+      },
     );
     final body = asJsonObject(response.data);
     if ('${body['e']}' == '10049') {
       throw HallFieldErrors(body['d'], '${body['m'] ?? ''}'.trim());
     }
-    parseReserveEnvelope(body);
+    final data = parseReserveEnvelope(body);
+    // 网页 `e.d.step ? 下一步 : 办完`，照 JavaScript 的真假判断。
+    final step = data is Map ? data['step'] : null;
+    final more = switch (step) {
+      null || false || 0 || '' => false,
+      _ => true,
+    };
+    return more ? HallSubmitOutcome.nextStep : HallSubmitOutcome.done;
   }
 
   /// 取一个数据源（`/site/data-source/detail`），返回接口的整个返回体 `{e, m, d}`

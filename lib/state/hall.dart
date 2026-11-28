@@ -56,10 +56,36 @@ final hallApplicationFormsProvider =
 );
 
 /// 发起一个表单事项要的东西。不随页面留着：每次进来都按当时的身份与权限重取。
-final hallLaunchProvider = FutureProvider.autoDispose.family<HallLaunch, HallFormMatter>(
-  (ref, matter) => _repo(ref).launch(matter),
+///
+/// 分步骤的事项在这里换步：每一步提交后重取，服务端给的就是下一步。
+final hallLaunchProvider = AsyncNotifierProvider.autoDispose.family<HallLaunchState, HallLaunch, HallFormMatter>(
+  HallLaunchState.new,
   name: 'hallLaunch',
 );
+
+class HallLaunchState extends AsyncNotifier<HallLaunch> {
+  HallLaunchState(this.matter);
+
+  final HallFormMatter matter;
+
+  @override
+  Future<HallLaunch> build() => _repo(ref).launch(matter);
+
+  /// 提交当前这一步。还有下一步时换成下一步，返回 [HallSubmitOutcome.nextStep]。
+  Future<HallSubmitOutcome> submit(Map<int, Map<String, Object?>> formData) async {
+    final repo = ref.read(hallRepositoryProvider);
+    final outcome = await repo.submit(state.requireValue, formData);
+    if (outcome == HallSubmitOutcome.nextStep) state = AsyncData(await repo.launch(matter));
+    return outcome;
+  }
+
+  /// 退回上一步：先把这一步存一下（不检查），再取上一步。
+  Future<void> back(Map<int, Map<String, Object?>> formData) async {
+    final repo = ref.read(hallRepositoryProvider);
+    await repo.submit(state.requireValue, formData, back: true);
+    state = AsyncData(await repo.launch(matter, back: true));
+  }
+}
 
 /// 规则引擎要加载的脚本，从资源包读一次就留着。
 final hallEngineSourcesProvider = FutureProvider<HallEngineSources>((ref) async {

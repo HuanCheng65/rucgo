@@ -58,6 +58,8 @@ class HallApplyPage extends ConsumerWidget {
             final engine = sources.value;
             if (engine == null) return RucMessage.loading();
             return _Filling(
+              // 换了一步就是另一组表：草稿、引擎、须知都重新来。
+              key: ValueKey((launch.step, [for (final f in launch.forms) (f.form as HallForm).id])),
               matter: matter,
               launch: launch,
               forms: [for (final f in launch.forms) f.form as HallForm],
@@ -71,7 +73,6 @@ class HallApplyPage extends ConsumerWidget {
 
   /// 原生办不了的原因。
   static List<String> _blockers(HallLaunch launch) => [
-        if (launch.stepped) '分步骤',
         for (final f in launch.forms)
           ...switch (f.form) {
             HallFormUnsupported(:final reasons) => reasons,
@@ -117,7 +118,7 @@ class _Unsupported extends StatelessWidget {
 }
 
 class _Filling extends ConsumerStatefulWidget {
-  const _Filling({required this.matter, required this.launch, required this.forms, required this.sources});
+  const _Filling({super.key, required this.matter, required this.launch, required this.forms, required this.sources});
 
   final HallFormMatter matter;
   final HallLaunch launch;
@@ -259,6 +260,25 @@ class _FillingState extends ConsumerState<_Filling> {
     _fetchDataSources();
   }
 
+  /// 退回上一步。这一步填的照网页先存一下，不检查。
+  Future<void> _back() async {
+    setState(() => _submitting = true);
+    final result =
+        await AsyncValue.guard(() => ref.read(hallLaunchProvider(widget.matter).notifier).back(_draft.payload()));
+    if (!mounted) return;
+    setState(() => _submitting = false);
+    switch (result) {
+      case AsyncData():
+        break;
+      case AsyncError(error: SessionExpired(:final system)):
+        await signIn(context, ref, system);
+      case AsyncError(:final error):
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
+      case AsyncLoading():
+        throw StateError('AsyncValue.guard 不会返回加载中');
+    }
+  }
+
   Future<void> _submit() async {
     final l10n = L10n.of(context);
     final problems = _draft.problems(
@@ -291,29 +311,37 @@ class _FillingState extends ConsumerState<_Filling> {
       return;
     }
 
-    final confirmed = await showDialog<bool>(
+    // 还不是最后一步时，提交只是进入下一步，不必确认；有只提醒的验证仍要给人看。
+    final lastStep = widget.launch.lastStep;
+    final confirmed = !lastStep && warnings.isEmpty || await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
         backgroundColor: context.colors.surface,
-        title: Text(l10n.hallSubmitConfirmTitle, style: context.type.heading),
+        title: lastStep ? Text(l10n.hallSubmitConfirmTitle, style: context.type.heading) : null,
         // 只提醒、不拦的验证（网页的 errorlevel 1）写在确认框里，由用户决定。
-        content: Text([...warnings, l10n.hallSubmitConfirmBody].join('\n\n'), style: context.type.body),
+        content: Text([...warnings, if (lastStep) l10n.hallSubmitConfirmBody].join('\n\n'), style: context.type.body),
         actions: [
           TextButton(onPressed: () => Navigator.of(dialog).pop(false), child: Text(l10n.hallCancel)),
-          TextButton(onPressed: () => Navigator.of(dialog).pop(true), child: Text(l10n.hallSubmit)),
+          TextButton(
+            onPressed: () => Navigator.of(dialog).pop(true),
+            child: Text(lastStep ? l10n.hallSubmit : l10n.hallNextStep),
+          ),
         ],
       ),
-    );
-    if (confirmed != true || !mounted) return;
+    ) == true;
+    if (!confirmed || !mounted) return;
 
     setState(() => _submitting = true);
     final result = await AsyncValue.guard(
-        () => ref.read(hallRepositoryProvider).submit(widget.launch, _draft.payload()));
+        () => ref.read(hallLaunchProvider(widget.matter).notifier).submit(_draft.payload()));
     if (!mounted) return;
     setState(() => _submitting = false);
 
     switch (result) {
-      case AsyncData():
+      // 换成了下一步：本页随之换掉，这里不用做事。
+      case AsyncData(value: HallSubmitOutcome.nextStep):
+        break;
+      case AsyncData(value: HallSubmitOutcome.done):
         ref
           ..invalidate(hallApplicationsProvider)
           ..invalidate(hallCountsProvider);
@@ -376,6 +404,7 @@ class _FillingState extends ConsumerState<_Filling> {
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             children: [
               HallTitle(text: widget.launch.name),
+              if (widget.launch.stepNames.length > 1) _Steps(launch: widget.launch),
               if (_formProblems.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.m),
@@ -392,11 +421,31 @@ class _FillingState extends ConsumerState<_Filling> {
           ),
         Padding(
           padding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, Gap.l),
-          child: RucButton(
-            label: _unfetched.isEmpty ? submitText : l10n.hallDataSourceRetry,
-            primary: true,
-            busy: _submitting || _fetching,
-            onPressed: _unfetched.isEmpty ? _submit : _fetchDataSources,
+          child: Row(
+            children: [
+              if (widget.launch.step > 0) ...[
+                Expanded(
+                  child: RucButton(
+                    label: l10n.hallPrevStep,
+                    onPressed: _submitting || _fetching ? null : _back,
+                  ),
+                ),
+                const SizedBox(width: Gap.s),
+              ],
+              Expanded(
+                flex: 2,
+                child: RucButton(
+                  label: _unfetched.isNotEmpty
+                      ? l10n.hallDataSourceRetry
+                      : widget.launch.lastStep
+                          ? submitText
+                          : l10n.hallNextStep,
+                  primary: true,
+                  busy: _submitting || _fetching,
+                  onPressed: _unfetched.isEmpty ? _submit : _fetchDataSources,
+                ),
+              ),
+            ],
           ),
         ),
       ],
@@ -1113,6 +1162,35 @@ class _FilesEditorState extends ConsumerState<_FilesEditor> {
           child: RucTextButton(label: l10n.hallFileAdd, onPressed: _add),
         ),
       ],
+    );
+  }
+}
+
+/// 分步骤事项的步骤条：各步名称排成一行，当前这一步突出。
+class _Steps extends StatelessWidget {
+  const _Steps({required this.launch});
+
+  final HallLaunch launch;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.type;
+    final c = context.colors;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.m),
+      child: Text.rich(
+        TextSpan(children: [
+          for (final (i, name) in launch.stepNames.indexed) ...[
+            if (i > 0) TextSpan(text: '  ›  ', style: t.body.copyWith(color: c.textTertiary)),
+            TextSpan(
+              text: name,
+              style: i == launch.step
+                  ? t.body.copyWith(color: c.textPrimary, fontWeight: FontWeight.w700)
+                  : t.body.copyWith(color: c.textTertiary),
+            ),
+          ],
+        ]),
+      ),
     );
   }
 }

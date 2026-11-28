@@ -402,8 +402,9 @@ class HallLaunch {
     required this.submitText,
     required this.successText,
     required this.departId,
-    required this.stepped,
     required this.entry,
+    this.stepNames = const [],
+    this.step = 0,
   });
 
   /// 网页上的发起页，原生办不了时去那里。
@@ -422,8 +423,27 @@ class HallLaunch {
   /// 发起人所在的部门（学院），提交时作 `starter_depart_id`。
   final int departId;
 
-  /// 分步骤的事项（在学证明等）：要先填第一步、再按所选出现后面的表，还没做。
-  final bool stepped;
+  /// 分步骤的事项（在学证明等）各步的名称，如「填写申请表」「预览证明文件」；不分
+  /// 步骤的为空。只有一步的也照样列出。
+  ///
+  /// 步骤由服务端推进：当前这一步照常提交，服务端记下进度、按所填选出下一步的表，
+  /// 重取发起数据就是下一步（见 [HallRepository.submit]）。
+  final List<String> stepNames;
+
+  /// 当前是第几步，从 0 起（发起数据的 `currstep`）。
+  final int step;
+
+  /// 这一步提交后就办完了，不再有下一步。
+  bool get lastStep => step >= stepNames.length - 1;
+}
+
+/// 提交一步的结果。
+enum HallSubmitOutcome {
+  /// 办完了，申请已发起。
+  done,
+
+  /// 服务端记下了这一步，进入下一步。
+  nextStep,
 }
 
 class HallLaunchForm {

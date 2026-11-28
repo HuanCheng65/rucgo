@@ -76,7 +76,9 @@ class _Hall implements HallRepository {
   /// 研讨室预约那张表，发起环节的权限；上传图片、数据源、其他申请人改成不可填，
   /// 其余能原生填。
   @override
-  Future<HallLaunch> launch(HallFormMatter matter) async {
+  Future<HallLaunch> launch(HallFormMatter matter, {bool back = false}) async {
+    if (back) step--;
+    launches++;
     final definition = reserveObject(asJsonObject(File('test/fixtures/hall_form_1565.json').readAsStringSync()));
     // 手机号那栏是「手机号」类型的单行输入，还不能原生填；这里改成普通文字，只测
     // 填写流程本身。
@@ -102,7 +104,8 @@ class _Hall implements HallRepository {
       submitText: '正式提交',
       successText: '发起成功',
       departId: 1,
-      stepped: false,
+      stepNames: steps,
+      step: step,
       forms: [
         HallLaunchForm(
           form: parseHallForm(definition, auth),
@@ -132,10 +135,28 @@ class _Hall implements HallRepository {
     };
   }
 
+  /// 设了就是分步骤的事项，[step] 是服务端记着的当前步。
+  List<String> steps = const [];
+  int step = 0;
+  int launches = 0;
+  bool backSubmitted = false;
+
   Map<int, Map<String, Object?>>? submitted;
 
   @override
-  Future<void> submit(HallLaunch launch, Map<int, Map<String, Object?>> formData) async => submitted = formData;
+  Future<HallSubmitOutcome> submit(HallLaunch launch, Map<int, Map<String, Object?>> formData,
+      {bool back = false}) async {
+    if (back) {
+      backSubmitted = true;
+      return HallSubmitOutcome.nextStep;
+    }
+    if (launch.step < steps.length - 1) {
+      step++;
+      return HallSubmitOutcome.nextStep;
+    }
+    submitted = formData;
+    return HallSubmitOutcome.done;
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>
@@ -324,5 +345,36 @@ void main() {
     expect(hall.dataSourceRequests, hasLength(2));
     expect(find.textContaining('有内容未能加载'), findsNothing);
     expect(find.text('正式提交'), findsOneWidget);
+  });
+
+  testWidgets('分步骤：先进入下一步，最后一步才确认提交；可退回上一步', (tester) async {
+    final hall = _Hall()..steps = const ['选择办理类型', '填写申请表'];
+    await openApply(tester, hall);
+    expect(find.text('下一步'), findsOneWidget);
+    expect(find.text('上一步'), findsNothing);
+
+    await tester.enterText(find.byType(TextField).at(0), '13800000000');
+    await tester.enterText(find.byType(TextField).at(1), '某社团 节目排练 共十人参加');
+    await tester.scrollUntilVisible(find.text('确认'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('确认'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('下一步'));
+    await tester.pumpAndSettle();
+    // 第二步：重取了发起数据，读须知后到了最后一步，不弹确认框。
+    expect(hall.launches, 2);
+    expect(hall.submitted, isNull);
+    await tester.pump(const Duration(seconds: 10));
+    await tester.tap(find.text('阅读空间预约须知（我已确认，单选）'));
+    await tester.pump();
+    await tester.tap(find.text('继续填写'));
+    await tester.pumpAndSettle();
+    expect(find.text('正式提交'), findsOneWidget);
+    expect(find.text('上一步'), findsOneWidget);
+
+    await tester.tap(find.text('上一步'));
+    await tester.pumpAndSettle();
+    expect(hall.backSubmitted, isTrue);
+    expect(hall.step, 0);
+    expect(hall.launches, 3);
   });
 }
