@@ -44,11 +44,14 @@ sealed class FormBlock {
 /// 一段说明：表格里给手机看的文字（`dOneInput`），或一段多行富文本
 /// （`dmultiText`，HTML，与办事指南同一种写法）。
 class FormNote extends FormBlock {
-  const FormNote(this.blocks);
+  const FormNote(this.blocks, {this.key});
 
-  FormNote.plain(String text) : blocks = [GuideParagraph([GuideRun(text)])];
+  FormNote.plain(String text, {this.key}) : blocks = [GuideParagraph([GuideRun(text)])];
 
   final List<GuideBlock> blocks;
+
+  /// 来自哪个控件；显隐规则会按它把说明藏起来。
+  final String? key;
 
   String get text => [for (final b in blocks) if (b is GuideParagraph) b.text].join('\n');
 }
@@ -73,7 +76,21 @@ class HallFormField extends FormBlock {
     this.multiple = false,
     this.initial,
     this.placeholder,
+    this.listValued = false,
+    this.minWords,
+    this.maxWords,
+    this.maxPicks,
   });
+
+  /// 值是数组（下拉 V2、复选）而不是单个对象（单选、下拉）。
+  final bool listValued;
+
+  /// 字数下限、上限（`minWord`／`maxWord`，单行输入另有 `wordlimit`）。
+  final int? minWords;
+  final int? maxWords;
+
+  /// 多选最多选几项（下拉 V2 的 `multipleLimit`）。
+  final int? maxPicks;
 
   /// 控件键，如 `Input_51`；填写值按它存取。
   final String key;
@@ -200,6 +217,28 @@ class FormNotice {
   final int countdown;
 }
 
+/// 填写时会改写别的栏的规则控件。
+const _rewriting = {'dDataSource': '数据源', 'dConversion': '动态转化', 'dCount': '运算', 'dVariate': '变量'};
+
+/// 一栏能不能在应用内填。
+List<String> _fieldBlockers(HallFormField field, Map<String, dynamic> p) {
+  final data = (p['attr'] as Map)['data'] as Map;
+  return [
+    ?switch (field.kind) {
+      FieldKind.images => '上传图片',
+      FieldKind.person => '人员搜索',
+      // 发起人自己填的时间存成什么写法，还没见过真实提交。
+      FieldKind.date => '时间',
+      _ => null,
+    },
+    // 单行输入的「手机号」「链接」类型各有校验与显示，还没做。
+    if (p['type'] == 'dInput' && '${data['value'] ?? '0'}' != '0') '特殊类型的单行输入',
+    if ('${data['disabledOpt'] ?? ''}'.isNotEmpty) '禁用的选项',
+    if (data['linkage'] is List && (data['linkage'] as List).isNotEmpty) '选项联动',
+    if ('${data['min'] ?? ''}'.isNotEmpty || '${data['max'] ?? ''}'.isNotEmpty) '复选数量限制',
+  ];
+}
+
 /// 只给人看、不存值的控件。
 const _display = {'dOneInput', 'dTable', 'dOneColumn', 'dmultiText', 'dImage', 'dLink', 'dPageSplit'};
 
@@ -222,8 +261,17 @@ class HallForm extends HallFormParse {
     this.rules = const [],
     this.checks = const [],
     this.saved = const {},
+    this.initial = const {},
+    this.fillBlockers = const [],
     this.notices = const [],
   });
+
+  /// 每个存值控件的初始值（`initdata`），不论保存与否：规则读得到只读栏的值，
+  /// 规则清空时也回到它。
+  final Map<String, Object?> initial;
+
+  /// 能显示、但还不能在应用内填写提交的原因。空表示能填。
+  final List<String> fillBlockers;
 
   /// 打开表单时先要读、勾选确认的须知（`dAlert`）。
   final List<FormNotice> notices;
@@ -235,12 +283,12 @@ class HallForm extends HallFormParse {
   /// 提交前的验证（`dValidate`）：表达式成立即拦下，提示 [FormCheck.message]。
   final List<FormCheck> checks;
 
-  /// 提交时要带上的控件与各自的初始值（`initdata`）。
+  /// 提交时要带上的控件。
   ///
   /// 照网页 `getSaveFormData` 的结果：顶层控件（重复表里的列不算，它们在重复表
   /// 的值里），去掉纯展示的（文字、表格、富文本、图片、链接），再去掉权限不保存的
   /// （`forbidden`、`readable`）。规则控件也在内，值是它们的初始值。
-  final Map<String, Object?> saved;
+  final Set<String> saved;
 
   /// 这一环节要执行的显隐规则，按定义里的顺序。查看已提交的表单时为空：网页在
   /// 规则控件只读时不执行规则（`countResult` 开头的判断）。
@@ -328,7 +376,12 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
       return null;
     }
     final placeholder = '${data['placeholder'] ?? ''}'.trim();
+    int? count(Object? v) => switch ('${v ?? ''}'.trim()) { '' => null, final t => int.tryParse(t) };
     return HallFormField(
+      listValued: type == 'dSelectV2' || type == 'dCheckbox',
+      minWords: count(data['minWord']),
+      maxWords: count(data['maxWord']) ?? (type == 'dInput' ? count(data['wordlimit']) : null),
+      maxPicks: type == 'dSelectV2' && data['isMultiple'] == true ? count(data['multipleLimit']) : null,
       key: p['key'] as String,
       kind: kind,
       label: label(p),
@@ -406,6 +459,10 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
             multiple: f.multiple,
             initial: f.initial,
             placeholder: f.placeholder,
+            listValued: f.listValued,
+            minWords: f.minWords,
+            maxWords: f.maxWords,
+            maxPicks: f.maxPicks,
           ));
         }
       }
@@ -414,12 +471,12 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
     } else if (type == 'dOneInput') {
       if (!shown) return;
       final text = '${p['data'] ?? ''}'.trim();
-      if (text.isNotEmpty) blocks.add(FormNote.plain(text));
+      if (text.isNotEmpty) blocks.add(FormNote.plain(text, key: key));
     } else if (type == 'dmultiText') {
       if (!shown) return;
       try {
         final note = parseGuide('${p['data'] ?? ''}', base: _site);
-        if (note.isNotEmpty) blocks.add(FormNote(note));
+        if (note.isNotEmpty) blocks.add(FormNote(note, key: key));
       } on FormatException catch (error) {
         reasons.add('多行文本：${error.message}');
       }
@@ -427,7 +484,7 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
       // 表单里的一张静态图（表头、示意图），不是上传。
       if (!shown) return;
       final src = '${p['data'] ?? ''}'.trim();
-      if (src.isNotEmpty) blocks.add(FormNote([GuideImage(_site.resolve(src))]));
+      if (src.isNotEmpty) blocks.add(FormNote([GuideImage(_site.resolve(src))], key: key));
     } else if (type == 'dLink') {
       // 固定链接，多是模板文件的下载地址。地址只剩查询串（`?file_name=…`）的是
       // 网页上也打不开的空链接，不显示。
@@ -435,7 +492,7 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
       final href = '${(p['attr'] as Map)['data']['href'] ?? ''}'.trim();
       if (href.isEmpty || href.startsWith('?')) return;
       final text = label(p) ?? '${p['data'] ?? ''}'.trim();
-      blocks.add(FormNote([GuideParagraph([GuideRun(text, link: _site.resolve(href))])]));
+      blocks.add(FormNote([GuideParagraph([GuideRun(text, link: _site.resolve(href))])], key: key));
     } else if (type == 'dShowHide') {
       rule(p);
     } else if (!_invisible.contains(type)) {
@@ -459,15 +516,24 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
     }
   }
 
-  final saved = <String, Object?>{};
+  final saved = <String>{};
+  final initial = <String, Object?>{};
   final checks = <FormCheck>[];
   final notices = <FormNotice>[];
+  final blockers = <String>{};
   for (final MapEntry(:key, value: p) in (plugins['plugins'] as Map<String, dynamic>).entries) {
     final type = (p as Map)['type'] as String;
     if (_display.contains(type)) continue;
+    initial[key] = p['initdata'];
     final given = auth[key] ?? auth['defaultAuth'];
+    // 填写时会改写别的栏的规则：没有求值器，填出来的值与网页不同。规则控件只读或
+    // 不显示时网页不执行它，不拦。
+    if (_rewriting.containsKey(type) && (given is! String || given == 'writable' || given == 'require')) {
+      blockers.add(_rewriting[type]!);
+    }
+    if (type == 'dSerial') blockers.add('流水号');
     if (given is String && !_savesUnder(given)) continue;
-    saved[key] = p['initdata'];
+    saved.add(key);
     if (type == 'dAlert') {
       final data = (p['attr'] as Map)['data'] as Map;
       final a = given is String ? _accessOf(given) : null;
@@ -497,7 +563,32 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
   }
   if (reasons.isNotEmpty) return HallFormUnsupported(id: id, name: name, reasons: reasons.toList());
 
-  return HallForm(id: id, name: name, blocks: blocks, rules: rules, checks: checks, saved: saved, notices: notices);
+  for (final block in blocks) {
+    switch (block) {
+      case HallFormField() when block.access != FieldAccess.readonly:
+        blockers.addAll(_fieldBlockers(block, all[block.key]!));
+      case FormRepeat(:final columns, :final access) when access != FieldAccess.readonly:
+        for (final column in columns) {
+          // 只读的列（序号）由网页按行号填，这里还没做。
+          if (column.access == FieldAccess.readonly) blockers.add('重复表里的只读列');
+          blockers.addAll(_fieldBlockers(column, all[column.key]!));
+        }
+      default:
+        break;
+    }
+  }
+
+  return HallForm(
+    id: id,
+    name: name,
+    blocks: blocks,
+    rules: rules,
+    checks: checks,
+    saved: saved,
+    initial: initial,
+    fillBlockers: blockers.toList(),
+    notices: notices,
+  );
 }
 
 /// 在当前填写值下，规则对各栏的作用。没被规则提到的栏不在结果里。

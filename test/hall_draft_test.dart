@@ -11,6 +11,8 @@ Map<String, dynamic> _d(String name) =>
 
 String _missing(String label) => '请填写$label';
 String _missingInRow(int row, String label) => '请填写第 $row 行的$label';
+String _short(String label, int n) => '$label至少 $n 字';
+String _long(String label, int n) => '$label最多 $n 字';
 
 void main() {
   group('研讨室预约（1565），发起环节的权限', () {
@@ -23,36 +25,46 @@ void main() {
     };
     final form = parseHallForm(_d('hall_form_1565'), launch) as HallForm;
 
+    test('发起环节有数据源、可填的重复表带只读序号列、上传图片，暂不能原生填', () {
+      expect(form.fillBlockers, containsAll(['数据源', '重复表里的只读列', '上传图片']));
+    });
+
     test('提交的键：不保存的（forbidden）不带，规则控件带；须知弹窗认得', () {
-      expect(form.saved.keys, containsAll(['Input_51', 'Radio_25', 'Validate_84', 'DataSource_83', 'RepeatTable_65', 'Alert_27']));
-      expect(form.saved.keys, isNot(contains('User_54')));
-      expect(form.saved.keys, isNot(contains('Calendar_56')));
+      expect(form.saved, containsAll(['Input_51', 'Radio_25', 'Validate_84', 'DataSource_83', 'RepeatTable_65', 'Alert_27']));
+      expect(form.saved, isNot(contains('User_54')));
+      expect(form.saved, isNot(contains('Calendar_56')));
       // 重复表的列在重复表的值里，不单独提交。
-      expect(form.saved.keys, isNot(contains('Input_70')));
+      expect(form.saved, isNot(contains('Input_70')));
       expect(form.notices.single.title, '社区成长空间预约和使用须知');
       expect(form.notices.single.countdown, 10);
     });
 
     test('预填值进来；必填没填、验证规则成立都拦下', () {
-      final draft = HallDraft([form], {form.id: {'User_30': '某某', 'User_54': '不该进来'}});
+      final draft = HallDraft([form], {form.id: {'User_30': '某某', 'User_54': '审批人'}});
       expect(draft.valueOf(form, 'User_30'), '某某');
+      // 不保存的栏也有值（规则读得到），只是不提交。
+      expect(draft.valueOf(form, 'User_54'), '审批人');
       expect(draft.payload()[form.id]!.containsKey('User_54'), isFalse);
 
-      final problems = draft.problems(missing: _missing, missingInRow: _missingInRow);
+      final problems = draft.problems(missing: _missing, missingInRow: _missingInRow, tooShort: _short, tooLong: _long);
       expect(problems.map((p) => p.message), containsAll(['请填写申请人1手机号', '请填写本人承诺', '资源名称、地址、预约时段不能为空！']));
 
       draft
         ..set(form, 'Input_51', '13800000000')
         ..set(form, 'Radio_25', {'name': '确认', 'value': '1'})
-        ..set(form, 'MultiInput_21', '某社团 节目排练 10人')
+        ..set(form, 'MultiInput_21', '社团排练')
         ..set(form, 'Input_78', '团体活动室')
         ..set(form, 'Input_80', '某社区')
         ..set(form, 'Input_82', '2026-12-01 12:00-13:00');
-      expect(draft.problems(missing: _missing, missingInRow: _missingInRow), isEmpty);
+      // 活动内容要求至少 10 字。
+      expect(draft.problems(missing: _missing, missingInRow: _missingInRow, tooShort: _short, tooLong: _long).map((p) => p.message),
+          ['活动内容（需包括活动主题+主办单位+参与人数）至少 10 字']);
+      draft.set(form, 'MultiInput_21', '某社团 节目排练 共十人参加');
+      expect(draft.problems(missing: _missing, missingInRow: _missingInRow, tooShort: _short, tooLong: _long), isEmpty);
 
       // 加了一行其他申请人却没填，按行指出。
       draft.set(form, 'RepeatTable_65', [{'Input_69': '', 'Input_70': '同学甲', 'Input_71': '', 'Input_75': '某学院'}]);
-      expect(draft.problems(missing: _missing, missingInRow: _missingInRow).map((p) => p.message), ['请填写第 1 行的其他申请人学号']);
+      expect(draft.problems(missing: _missing, missingInRow: _missingInRow, tooShort: _short, tooLong: _long).map((p) => p.message), ['请填写第 1 行的其他申请人学号']);
       expect(draft.payload()[form.id]!['Radio_25'], {'name': '确认', 'value': '1'});
     });
   });

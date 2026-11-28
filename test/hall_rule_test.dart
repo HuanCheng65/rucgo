@@ -65,7 +65,8 @@ void main() {
 
     final hidden = <String, FieldEffect>{};
     rule.apply(scope({}), hidden);
-    expect((hidden['Radio_25']!.show, hidden['Radio_25']!.required, hidden['Radio_25']!.clear), (false, null, true));
+    // 没写 isRequired：网页按「否」处理（只有 2 表示不改）。
+    expect((hidden['Radio_25']!.show, hidden['Radio_25']!.required, hidden['Radio_25']!.clear), (false, false, true));
 
     final shown = <String, FieldEffect>{};
     rule.apply(scope({'Radio_34': {'value': '1'}}), shown);

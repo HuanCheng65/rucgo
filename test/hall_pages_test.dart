@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -69,18 +70,25 @@ class _Hall implements HallRepository {
   @override
   Future<void> markRead(HallMessage message) async => marked.add(message.id);
 
-  /// 研讨室预约那张表，发起环节的权限；上传图片那栏设成不显示，其余能原生填。
+  /// 研讨室预约那张表，发起环节的权限；上传图片、数据源、其他申请人改成不可填，
+  /// 其余能原生填。
   @override
   Future<HallLaunch> launch(HallFormMatter matter) async {
     final definition = reserveObject(asJsonObject(File('test/fixtures/hall_form_1565.json').readAsStringSync()));
+    // 手机号那栏是「手机号」类型的单行输入，还不能原生填；这里改成普通文字，只测
+    // 填写流程本身。
+    final plugins = jsonDecode(definition['plugins'] as String) as Map<String, dynamic>;
+    ((plugins['plugins'] as Map)['Input_51']['attr']['data'] as Map)['value'] = '0';
+    definition['plugins'] = jsonEncode(plugins);
     const auth = {
       'User_30': 'front_readonly', 'User_32': 'front_readonly', 'User_54': 'forbidden', 'User_73': 'front_readonly',
       'Alert_27': 'writable', 'Input_51': 'require', 'Input_78': 'front_readonly', 'Input_80': 'front_readonly',
       'Input_82': 'front_readonly', 'Radio_25': 'require', 'Ximage_23': 'forbidden', 'Calendar_56': 'forbidden',
-      'Validate_84': 'writable', 'DataSource_83': 'writable', 'MultiInput_21': 'require', 'MultiInput_53': 'forbidden',
-      'RepeatTable_65': 'writable', 'Input_69': 'front_readonly', 'Input_70': 'require', 'Input_71': 'require', 'Input_75': 'require',
+      'Validate_84': 'writable', 'DataSource_83': 'readable', 'MultiInput_21': 'require', 'MultiInput_53': 'forbidden',
+      'RepeatTable_65': 'readable', 'Input_69': 'front_readonly', 'Input_70': 'require', 'Input_71': 'require', 'Input_75': 'require',
     };
     return HallLaunch(
+      entry: matter.entry,
       appId: matter.id,
       name: matter.name,
       submitText: '正式提交',
@@ -244,10 +252,10 @@ void main() {
     expect(find.text('请填写申请人1手机号'), findsOneWidget);
     expect(hall.submitted, isNull);
 
-    // 可填的输入框按顺序：手机号、活动内容（其他申请人还没有行）。
+    // 可填的输入框按顺序：手机号、活动内容。
     expect(find.byType(TextField), findsNWidgets(2));
     await tester.enterText(find.byType(TextField).at(0), '13800000000');
-    await tester.enterText(find.byType(TextField).at(1), '某社团 节目排练 10人');
+    await tester.enterText(find.byType(TextField).at(1), '某社团 节目排练 共十人参加');
     await tester.ensureVisible(find.text('确认'));
     await tester.tap(find.text('确认'));
     await tester.pumpAndSettle();
@@ -258,7 +266,7 @@ void main() {
 
     final data = hall.submitted![1565]!;
     expect(data['Input_51'], '13800000000');
-    expect(data['MultiInput_21'], '某社团 节目排练 10人');
+    expect(data['MultiInput_21'], '某社团 节目排练 共十人参加');
     expect(data['Radio_25'], {'name': '确认', 'value': '1'});
     expect(data.containsKey('User_54'), isFalse);
     expect(find.text('发起成功'), findsOneWidget);

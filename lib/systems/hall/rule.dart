@@ -486,7 +486,9 @@ Object? ruleValueOf(String key, Object? raw) {
     case 'Checkbox':
       return raw is List ? [for (final e in raw) e is Map ? e['value'] : e] : <Object?>[];
     case 'Count' || 'Select' || 'Radio':
+      // JavaScript 里数组也是对象，取 `.value` 得 undefined，换成空串。
       if (raw is Map) return raw['value'] ?? '';
+      if (raw is List) return '';
       return raw ?? '';
     case 'CountryV2':
       return raw is List ? [for (final e in raw) e is Map ? e['name'] : e] : <Object?>[];
@@ -532,8 +534,11 @@ class ShowHideRule {
         final other => throw FormatException('显隐规则 $key 的 setInfo 是 ${other.runtimeType}'),
       };
       if (set == null) continue;
+      // 网页写的是 `2!=t.isShow&&(status.isshow=!!t.isShow)`：只有 2 表示不改，
+      // 缺省（undefined）等于「否」。
       int? flag(String name) => switch (set[name]) {
-            null || 2 || '2' => null,
+            2 || '2' => null,
+            null => 0,
             final v => jsNumber(v).toInt(),
           };
       steps.add(_Step(

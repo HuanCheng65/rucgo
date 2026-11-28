@@ -960,5 +960,9 @@
   "hallCancel": "取消",
   "hallOk": "确定",
   "hallRequiredMissingInRow": "请填写第 {row} 行的{label}",
-  "@hallRequiredMissingInRow": {"placeholders": {"row": {"type": "int"}, "label": {"type": "String"}}}
+  "@hallRequiredMissingInRow": {"placeholders": {"row": {"type": "int"}, "label": {"type": "String"}}},
+  "hallTooShort": "{label}至少 {count} 字",
+  "@hallTooShort": {"placeholders": {"label": {"type": "String"}, "count": {"type": "int"}}},
+  "hallTooLong": "{label}最多 {count} 字",
+  "@hallTooLong": {"placeholders": {"label": {"type": "String"}, "count": {"type": "int"}}}
 }

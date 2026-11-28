@@ -20,9 +20,9 @@ class HallDraft {
       : _values = {
           for (final form in forms)
             form.id: {
-              for (final MapEntry(:key, :value) in form.saved.entries) key: _copy(value),
+              for (final MapEntry(:key, :value) in form.initial.entries) key: _copy(value),
               for (final MapEntry(:key, :value) in (prefill[form.id] ?? const {}).entries)
-                if (form.saved.containsKey(key)) key: _copy(value),
+                if (form.initial.containsKey(key)) key: _copy(value),
             },
         } {
     for (final form in forms) {
@@ -36,7 +36,7 @@ class HallDraft {
 
   Object? valueOf(HallForm form, String key) => _values[form.id]![key];
 
-  /// 这一栏现在显不显示：权限允许，且规则没有把它藏起来。
+  /// 这一栏（或说明）现在显不显示：权限允许，且规则没有把它藏起来。
   bool visible(HallForm form, String key) => _effects[form.id]?[key]?.show ?? true;
 
   /// 这一栏现在是不是必填：规则改过就以规则为准，否则看权限。
@@ -55,8 +55,8 @@ class HallDraft {
     final effects = evaluateRules(form, values);
     _effects[form.id] = effects;
     for (final MapEntry(:key, value: effect) in effects.entries) {
-      if (effect.clear && effect.show == false && form.saved.containsKey(key)) {
-        values[key] = _copy(form.saved[key]);
+      if (effect.clear && effect.show == false && form.initial.containsKey(key)) {
+        values[key] = _copy(form.initial[key]);
       }
     }
   }
@@ -67,6 +67,8 @@ class HallDraft {
   List<DraftProblem> problems({
     required String Function(String label) missing,
     required String Function(int row, String label) missingInRow,
+    required String Function(String label, int count) tooShort,
+    required String Function(String label, int count) tooLong,
   }) {
     final out = <DraftProblem>[];
     for (final form in forms) {
@@ -76,9 +78,21 @@ class HallDraft {
         }
         switch (block) {
           case HallFormField():
-            if (!required(form, block) || block.access == FieldAccess.readonly) continue;
-            if (_isEmpty(valueOf(form, block.key))) {
-              out.add(DraftProblem(formId: form.id, key: block.key, message: missing(block.label ?? block.key)));
+            if (block.access == FieldAccess.readonly) continue;
+            final value = valueOf(form, block.key);
+            final label = block.label ?? block.key;
+            if (_isEmpty(value)) {
+              if (required(form, block)) out.add(DraftProblem(formId: form.id, key: block.key, message: missing(label)));
+              continue;
+            }
+            // 字数只在填了的时候查：没填归必填管。
+            if (value is String) {
+              final length = value.trim().runes.length;
+              if (block.minWords case final int min when length < min) {
+                out.add(DraftProblem(formId: form.id, key: block.key, message: tooShort(label, min)));
+              } else if (block.maxWords case final int max when length > max) {
+                out.add(DraftProblem(formId: form.id, key: block.key, message: tooLong(label, max)));
+              }
             }
           case FormRepeat(:final columns, :final access) when access != FieldAccess.readonly:
             final rows = valueOf(form, block.key);
@@ -110,7 +124,7 @@ class HallDraft {
 
   /// 提交数据：表单号 → 控件键 → 值，键集合是 [HallForm.saved]。
   Map<int, Map<String, Object?>> payload() => {
-        for (final form in forms) form.id: {for (final key in form.saved.keys) key: _values[form.id]![key]},
+        for (final form in forms) form.id: {for (final key in form.saved) key: _values[form.id]![key]},
       };
 }
 

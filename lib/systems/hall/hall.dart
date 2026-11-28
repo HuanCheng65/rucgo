@@ -403,7 +403,11 @@ class HallLaunch {
     required this.successText,
     required this.departId,
     required this.stepped,
+    required this.entry,
   });
+
+  /// 网页上的发起页，原生办不了时去那里。
+  final Uri entry;
 
   final int appId;
   final String name;

@@ -152,6 +152,7 @@ class HallRepository {
       successText: '${info['success_text'] ?? ''}'.trim(),
       departId: department['college'] as int,
       stepped: steps is List && steps.isNotEmpty,
+      entry: matter.entry,
       forms: [
         for (final id in (start['currform'] as List).cast<int>())
           HallLaunchForm(

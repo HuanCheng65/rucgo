@@ -705,5 +705,9 @@
   "hallCancel": "Cancel",
   "hallOk": "OK",
   "hallRequiredMissingInRow": "{label} in row {row} is required",
-  "@hallRequiredMissingInRow": {"placeholders": {"row": {"type": "int"}, "label": {"type": "String"}}}
+  "@hallRequiredMissingInRow": {"placeholders": {"row": {"type": "int"}, "label": {"type": "String"}}},
+  "hallTooShort": "{label} needs at least {count} characters",
+  "@hallTooShort": {"placeholders": {"label": {"type": "String"}, "count": {"type": "int"}}},
+  "hallTooLong": "{label} allows at most {count} characters",
+  "@hallTooLong": {"placeholders": {"label": {"type": "String"}, "count": {"type": "int"}}}
 }

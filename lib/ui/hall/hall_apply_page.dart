@@ -13,7 +13,9 @@ import '../../state/hall.dart';
 import '../../systems/hall/form.dart';
 import '../../systems/hall/form_draft.dart';
 import '../../systems/hall/hall.dart';
+import '../../systems/reserve/reserve.dart';
 import '../async_view.dart';
+import '../failure.dart';
 import '../web_page.dart';
 import 'guide_view.dart';
 import 'hall_matter_page.dart';
@@ -30,10 +32,18 @@ class HallApplyPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final provider = hallLaunchProvider(matter);
+    final value = ref.watch(provider);
+    // 取发起数据失败（不是要登录）：除了重试，还给网页办理的入口——这个事项在
+    // 网页上未必办不了（实测「电子签章验伪」的发起数据就是空的）。
+    if (value.hasError && !value.isLoading && value.error is! SessionExpired) {
+      return Scaffold(
+        body: SafeArea(child: _Unsupported(matter: matter, failure: value.error, onRetry: () => ref.invalidate(provider))),
+      );
+    }
     return Scaffold(
       body: SafeArea(
         child: RucAsync(
-          value: ref.watch(provider),
+          value: value,
           onRetry: () => ref.invalidate(provider),
           data: (launch) {
             final blockers = _blockers(launch);
@@ -52,31 +62,21 @@ class HallApplyPage extends ConsumerWidget {
   static List<String> _blockers(HallLaunch launch) => [
         if (launch.stepped) '分步骤',
         for (final f in launch.forms)
-          switch (f.form) {
-            HallFormUnsupported(:final reasons) => reasons.join('；'),
-            HallForm(:final blocks) => [
-                for (final b in blocks)
-                  for (final field in switch (b) {
-                    HallFormField() => [b],
-                    FormRepeat(:final columns, :final access) when access != FieldAccess.readonly => columns,
-                    _ => const <HallFormField>[],
-                  })
-                    if (field.access != FieldAccess.readonly && !_fillable.contains(field.kind)) field.kind.name,
-              ].join('；'),
+          ...switch (f.form) {
+            HallFormUnsupported(:final reasons) => reasons,
+            HallForm(:final fillBlockers) => fillBlockers,
           },
-      ].where((r) => r.isNotEmpty).toList();
-
-  /// 能在这里填的栏。图片要上传、人员要搜索，接口还没摸清。
-  static const _fillable = {
-    FieldKind.text, FieldKind.multiline, FieldKind.number, FieldKind.radio,
-    FieldKind.select, FieldKind.checkbox, FieldKind.date,
-  };
+      ];
 }
 
 class _Unsupported extends StatelessWidget {
-  const _Unsupported({required this.matter});
+  const _Unsupported({required this.matter, this.failure, this.onRetry});
 
   final HallFormMatter matter;
+
+  /// 取发起数据失败时的错误；为 null 是能取到、但原生办不了。
+  final Object? failure;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -84,11 +84,22 @@ class _Unsupported extends StatelessWidget {
     return ListView(
       children: [
         HallTitle(text: matter.name),
-        RucMessage(
-          text: l10n.hallApplyUnsupported,
-          actionLabel: l10n.hallApplyWeb,
-          onAction: () => openInApp(context, matter.entry, matter.name),
-        ),
+        if (failure case final Object error) ...[
+          RucFailure(error: error, onRetry: onRetry),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: pageInset),
+            child: RucButton(
+              label: l10n.hallApplyWeb,
+              icon: Icons.north_east_rounded,
+              onPressed: () => openInApp(context, matter.entry, matter.name),
+            ),
+          ),
+        ] else
+          RucMessage(
+            text: l10n.hallApplyUnsupported,
+            actionLabel: l10n.hallApplyWeb,
+            onAction: () => openInApp(context, matter.entry, matter.name),
+          ),
       ],
     );
   }
@@ -156,7 +167,12 @@ class _FillingState extends ConsumerState<_Filling> {
 
   Future<void> _submit() async {
     final l10n = L10n.of(context);
-    final problems = _draft.problems(missing: l10n.hallRequiredMissing, missingInRow: l10n.hallRequiredMissingInRow);
+    final problems = _draft.problems(
+      missing: l10n.hallRequiredMissing,
+      missingInRow: l10n.hallRequiredMissingInRow,
+      tooShort: l10n.hallTooShort,
+      tooLong: l10n.hallTooLong,
+    );
     setState(() {
       // 同一栏多处问题（重复表的几行）只标第一处，一次改一处。
       _fieldProblems = {};
@@ -220,6 +236,23 @@ class _FillingState extends ConsumerState<_Filling> {
       case AsyncError(error: final HallFieldErrors errors):
         setState(() => _formProblems = errors.texts.isEmpty ? [errors.message] : errors.texts);
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(errors.toString())));
+      // 服务端明确拒绝（要支付、要选外部人员、名额已满……）：原话示人，并给网页
+      // 办理的入口，那几种情形网页有自己的后续步骤。
+      case AsyncError(error: final ReserveRejected rejected):
+        final web = await showDialog<bool>(
+          context: context,
+          builder: (dialog) => AlertDialog(
+            backgroundColor: context.colors.surface,
+            content: Text('$rejected', style: context.type.body),
+            actions: [
+              TextButton(onPressed: () => Navigator.of(dialog).pop(false), child: Text(l10n.hallCancel)),
+              TextButton(onPressed: () => Navigator.of(dialog).pop(true), child: Text(l10n.hallApplyWeb)),
+            ],
+          ),
+        );
+        if (web == true && mounted) {
+          await openInApp(context, widget.launch.entry, widget.launch.name);
+        }
       case AsyncError(:final error):
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
       case AsyncLoading():
@@ -281,7 +314,8 @@ class _FillingState extends ConsumerState<_Filling> {
 
     for (final block in form.blocks) {
       switch (block) {
-        case FormNote(blocks: final note):
+        case FormNote(blocks: final note, :final key):
+          if (key != null && !_draft.visible(form, key)) continue;
           flush();
           out.add(Padding(
             padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.m),
@@ -402,7 +436,7 @@ class _Editor extends StatelessWidget {
         FieldKind.select => _SelectEditor(field: field, value: value, onChanged: onChanged),
         FieldKind.date => _DateEditor(field: field, value: value, onChanged: onChanged),
         FieldKind.user || FieldKind.serial || FieldKind.images || FieldKind.person =>
-          throw StateError('${field.kind} 不该在这里填，见 HallApplyPage._fillable'),
+          throw StateError('${field.kind} 不该在这里填，见 HallForm.fillBlockers'),
       };
 }
 
@@ -452,6 +486,9 @@ class _TextEditorState extends State<_TextEditor> {
       onChanged: widget.onChanged,
       style: t.body,
       minLines: multiline ? 2 : 1,
+      maxLength: widget.field.maxWords,
+      maxLengthEnforcement: MaxLengthEnforcement.enforced,
+      buildCounter: (_, {required currentLength, required isFocused, maxLength}) => null,
       maxLines: multiline ? 8 : 1,
       keyboardType: switch (widget.field.kind) {
         FieldKind.number => const TextInputType.numberWithOptions(decimal: true),
@@ -521,7 +558,7 @@ class _SelectEditor extends StatelessWidget {
   final Object? value;
   final ValueChanged<Object?> onChanged;
 
-  bool get _asList => value is List || field.multiple;
+  bool get _asList => field.listValued;
 
   Future<void> _pick(BuildContext context) async {
     final picked = await showModalBottomSheet<Set<String>>(
@@ -602,7 +639,14 @@ class _OptionSheetState extends State<_OptionSheet> {
                       onTap: () {
                         HapticFeedback.selectionClick();
                         if (!multiple) return Navigator.of(context).pop({o.value});
-                        setState(() => _picked.contains(o.value) ? _picked.remove(o.value) : _picked.add(o.value));
+                        if (_picked.contains(o.value)) {
+                          setState(() => _picked.remove(o.value));
+                        } else if (widget.field.maxPicks case final int max when _picked.length >= max) {
+                          // 选满了：不加，轻震一下提示。
+                          HapticFeedback.heavyImpact();
+                        } else {
+                          setState(() => _picked.add(o.value));
+                        }
                       },
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.m),
