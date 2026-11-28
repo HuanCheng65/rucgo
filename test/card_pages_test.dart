@@ -8,6 +8,7 @@ import 'package:rucgo/auth/topology.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/net/http_client.dart';
 import 'package:rucgo/l10n/l10n.dart';
+import 'package:rucgo/state/auth.dart';
 import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/settings.dart';
 import 'package:rucgo/systems/json.dart';
@@ -20,6 +21,7 @@ import 'package:rucgo/ui/card/pay_code_page.dart';
 import 'package:rucgo/ui/card/trades_page.dart';
 import 'package:rucgo/ui/card/water_code_sheet.dart';
 
+import 'support/auth.dart';
 import 'support/settings.dart';
 
 /// 校园卡各页用样本数据渲染一遍，守住两件事：手机宽度下不溢出、不抛异常，以及
@@ -129,7 +131,10 @@ MyDorm _myDorm() => MyDorm.fromBinding(_fixture('smartcard_dorm')['binding']);
 
 /// 只换校园卡仓库。这些页面不该碰别的依赖，碰了就会撞上没覆盖的 provider 而抛。
 Future<void> _show(WidgetTester tester, Widget page,
-    {_FakeCard? card, Brightness brightness = Brightness.light}) async {
+    {_FakeCard? card,
+    Brightness brightness = Brightness.light,
+    AppSettings settings = MemorySettings.defaultSettings,
+    FakeAuth? auth}) async {
   tester.view.physicalSize = const Size(390 * 3, 844 * 3);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
@@ -137,7 +142,8 @@ Future<void> _show(WidgetTester tester, Widget page,
     retry: (_, _) => null,
     overrides: [
       smartcardRepositoryProvider.overrideWithValue(card ?? _FakeCard()),
-      settingsProvider.overrideWith(MemorySettings.new),
+      settingsProvider.overrideWith(() => MemorySettings(settings)),
+      authGateProvider.overrideWithValue(AuthGate(auth ?? FakeAuth())),
     ],
     child: MaterialApp(
       localizationsDelegates: L10n.localizationsDelegates,
@@ -190,6 +196,30 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('类别 硕士生'), findsNothing);
     expect(find.text('¥4.30'), findsOneWidget);
+  });
+
+  testWidgets('开了卡面验证：取消就不翻，通过才翻', (tester) async {
+    final auth = FakeAuth()..answer = false;
+    await _show(tester, const Scaffold(body: CardPage(active: true)),
+        card: _FakeCard(dorm: _myDorm()),
+        settings: const AppSettings(
+          theme: ThemeMode.system,
+          locale: null,
+          brightenPayCode: true,
+          guarded: {AuthScope.cardFace},
+        ),
+        auth: auth);
+
+    await tester.tap(find.text('卡面'));
+    await tester.pumpAndSettle();
+    expect(auth.asked, 1);
+    expect(find.text('类别 硕士生'), findsNothing);
+
+    auth.answer = true;
+    await tester.tap(find.text('卡面'));
+    await tester.pumpAndSettle();
+    expect(auth.asked, 2);
+    expect(find.text('类别 硕士生'), findsOneWidget);
   });
 
   testWidgets('卡面翻开时切走标签页，回来已经翻回余额', (tester) async {

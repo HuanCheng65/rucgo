@@ -27,4 +27,12 @@ class MemorySettings extends SettingsNotifier {
   @override
   Future<void> setBrightenPayCode(bool value) async =>
       state = state.copyWith(brightenPayCode: value);
+
+  @override
+  Future<void> setGuarded(AuthScope scope, bool on) async => state = state
+      .copyWith(guarded: on ? {...state.guarded, scope} : ({...state.guarded}..remove(scope)));
+
+  @override
+  Future<void> setGrace(AuthGrace grace) async =>
+      state = state.copyWith(grace: grace);
 }

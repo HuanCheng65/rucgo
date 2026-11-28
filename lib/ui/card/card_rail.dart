@@ -19,6 +19,10 @@ import 'card_face.dart';
 ///
 /// 卡面上是姓名、照片、学号，不该一直亮着：离开这个标签页、App 退到后台时自动翻
 /// 回余额。
+///
+/// 开了「出示卡面」验证时，翻之前先过系统验证：卡片先轻轻按下、再抬起一点，等
+/// 验证；通过就从抬起的样子接着翻过去，动作是连着的；取消则落回原处、左右轻晃一
+/// 下，什么都不说——取消是人自己的选择。
 class CardRail extends StatefulWidget {
   const CardRail({
     super.key,
@@ -26,6 +30,8 @@ class CardRail extends StatefulWidget {
     required this.power,
     required this.face,
     required this.active,
+    this.willVerify,
+    this.verify,
   });
 
   /// 余额那张（正面）。
@@ -40,17 +46,38 @@ class CardRail extends StatefulWidget {
   /// 校园卡标签页当前是否在前台。变成 false 时翻回正面。
   final bool active;
 
+  /// 这次翻面要不要先验证。为真才做「按下、抬起、等待」那一段。
+  final bool Function()? willVerify;
+
+  /// 弹系统验证，返回通过与否。
+  final Future<bool> Function()? verify;
+
   @override
   State<CardRail> createState() => _CardRailState();
 }
 
 class _CardRailState extends State<CardRail>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   final _pages = PageController(viewportFraction: _fraction);
   late final _flip = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 520),
   );
+
+  /// 等验证时的「按下、抬起」：0 平放，0.5 按到底，1 抬起并停在那里等。
+  late final _prep = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 260),
+  );
+
+  /// 验证没过时的轻晃。
+  late final _shake = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 380),
+  );
+
+  /// 正在等验证。这期间再点不理。
+  bool _verifying = false;
 
   /// 横滑一页占屏宽的比例：右边露出一截下一张，告诉人还能滑。
   static const _fraction = 0.8;
@@ -68,6 +95,8 @@ class _CardRailState extends State<CardRail>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _flip.dispose();
+    _prep.dispose();
+    _shake.dispose();
     _pages.dispose();
     super.dispose();
   }
@@ -95,8 +124,8 @@ class _CardRailState extends State<CardRail>
     }
   }
 
-  void _toggle() {
-    if (widget.face == null) return;
+  Future<void> _toggle() async {
+    if (widget.face == null || _verifying) return;
     HapticFeedback.selectionClick();
     if (_flip.value > 0 && _flip.status != AnimationStatus.reverse) {
       _flip.reverse();
@@ -104,8 +133,38 @@ class _CardRailState extends State<CardRail>
     }
     // 只有余额那张在眼前时才能点到它；万一停在两页之间，先对齐。
     if (_pages.hasClients && _pages.page != 0) _pages.jumpToPage(0);
-    _flip.forward();
+
+    final verify = widget.verify;
+    if (verify == null || !(widget.willVerify?.call() ?? false)) {
+      _flip.forward();
+      return;
+    }
+
+    _verifying = true;
+    // 按下、抬起，与系统验证框一起出现；验证框的入场动画与这一段同时进行。
+    final lifted = _prep.forward(from: 0);
+    final ok = await verify();
+    await lifted;
+    _verifying = false;
+    if (!mounted) return;
+    if (ok) {
+      // 接着翻：抬起的那点高度随翻面一起收回，不先落下再翻。
+      _prep.animateBack(0, duration: _flip.duration);
+      _flip.forward();
+    } else {
+      await _prep.animateBack(0, duration: const Duration(milliseconds: 180));
+      if (mounted) _shake.forward(from: 0);
+    }
   }
+
+  /// 「按下、抬起」对应的缩放：先缩到 0.975，再抬到 1.03。
+  static double _prepScale(double p) => p < 0.5
+      ? 1 - 0.025 * Curves.easeOut.transform(p / 0.5)
+      : 0.975 + 0.055 * Curves.easeOutBack.transform((p - 0.5) / 0.5);
+
+  /// 轻晃的横向位移：来回三下，越晃越小。
+  static double _shakeOffset(double s) =>
+      s == 0 ? 0 : math.sin(s * math.pi * 6) * 7 * (1 - s);
 
   @override
   Widget build(BuildContext context) {
@@ -121,9 +180,11 @@ class _CardRailState extends State<CardRail>
       final openHeight = openWidth / cardFaceAspect;
 
       return AnimatedBuilder(
-        animation: _flip,
+        animation: Listenable.merge([_flip, _prep, _shake]),
         builder: (context, _) {
           final t = Curves.easeInOutCubic.transform(_flip.value);
+          final prepScale = _prepScale(_prep.value);
+          final shake = _shakeOffset(_shake.value);
           final flipping = _flip.value > 0;
           final height = _lerp(restHeight, openHeight, t);
 
@@ -159,7 +220,14 @@ class _CardRailState extends State<CardRail>
                                       : l10n.cardFaceFlipToFront,
                                   child: GestureDetector(
                                     onTap: _toggle,
-                                    child: widget.balance,
+                                    child: Transform(
+                                      alignment: Alignment.center,
+                                      transform: Matrix4.translationValues(
+                                          shake, 0, 0)
+                                        ..multiply(Matrix4.diagonal3Values(
+                                            prepScale, prepScale, 1)),
+                                      child: widget.balance,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -187,6 +255,7 @@ class _CardRailState extends State<CardRail>
                             onTap: _toggle,
                             child: _FlippingCard(
                               t: t,
+                              liftScale: prepScale,
                               reduceMotion: reduceMotion,
                               frontWidth: restWidth,
                               front: SizedBox(
@@ -220,6 +289,7 @@ double _lerp(double a, double b, double t) => a + (b - a) * t;
 class _FlippingCard extends StatelessWidget {
   const _FlippingCard({
     required this.t,
+    this.liftScale = 1,
     required this.reduceMotion,
     required this.frontWidth,
     required this.front,
@@ -227,6 +297,10 @@ class _FlippingCard extends StatelessWidget {
   });
 
   final double t;
+
+  /// 验证前抬起的那点放大，翻面开始后随之收回。
+  final double liftScale;
+
   final bool reduceMotion;
 
   /// 正面原大时的宽度。正面的圆角是在这个宽度上定的，放大后按比例跟着变。
@@ -259,6 +333,7 @@ class _FlippingCard extends StatelessWidget {
 
     final transform = Matrix4.identity()
       ..setEntry(3, 2, 0.0009) // 透视
+      ..multiply(Matrix4.diagonal3Values(liftScale, liftScale, 1))
       ..multiply(Matrix4.translationValues(0, 0, -50 * lift)) // 朝人抬起
       ..multiply(Matrix4.rotationX(-0.06 * lift)) // 抬起时略微前倾
       ..multiply(Matrix4.rotationY(angle));

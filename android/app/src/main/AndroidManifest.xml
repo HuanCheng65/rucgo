@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Flutter 只在 debug/profile 的清单里自带此权限，release 构建需要显式声明。 -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- 出示卡面、付款码前的指纹与面部验证（local_auth）。 -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
 
     <application
         android:label="RUCGo"

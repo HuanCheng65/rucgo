@@ -13,6 +13,7 @@ import 'appearance_page.dart';
 import 'card_settings_page.dart';
 import 'debug_page.dart';
 import 'language_page.dart';
+import 'security_page.dart';
 import 'settings_widgets.dart';
 import 'storage_page.dart';
 
@@ -43,6 +44,16 @@ class SettingsPage extends ConsumerWidget {
           padding: const EdgeInsets.only(bottom: Gap.xxl),
           children: [
             RucPageHeader(title: l10n.settingsTitle),
+            SettingsGroup(children: [
+              SettingsCategoryRow(
+                icon: Icons.lock_outline_rounded,
+                title: l10n.settingsSecurity,
+                value: settings.guarded.isEmpty
+                    ? l10n.securityOff
+                    : l10n.securityOnCount(settings.guarded.length),
+                onTap: () => push(const SecurityPage()),
+              ),
+            ]),
             SettingsGroup(children: [
               SettingsCategoryRow(
                 icon: Icons.contrast_rounded,

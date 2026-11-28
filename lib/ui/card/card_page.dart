@@ -5,10 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../design/components.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../state/settings.dart' show AuthScope;
 import '../../state/smartcard.dart';
 import '../../systems/smartcard/smartcard.dart';
 import '../../net/http_client.dart';
 import '../async_view.dart';
+import '../auth_prompt.dart';
 import '../../auth/topology.dart';
 import '../web_page.dart';
 import 'bill_page.dart';
@@ -130,6 +132,8 @@ class _CardPageState extends ConsumerState<CardPage> {
                     account: value, photo: ref.watch(cardPhotoProvider)),
                 null => null,
               },
+              willVerify: () => willAskFor(context, AuthScope.cardFace),
+              verify: () => passGuard(context, AuthScope.cardFace),
             ),
             // 付款码与扫一扫是同一件事的两个方向（别人扫我、我扫别人），并排，
             // 都带字。付款码用得多，实心、占得宽一些；扫一扫白底，但同样是一个

@@ -84,6 +84,10 @@ dependencies:
   # 「关于」页的版本号。版本写在构建产物里，Dart 代码读不到，只能问平台。
   package_info_plus: ^10.2.2
 
+  # 出示卡面、付款码、扫码付款前的身份验证。走系统自己的指纹、面部与锁屏密码
+  # （安卓的 BiometricPrompt），不自造密码。官方插件。
+  local_auth: ^3.0.2
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

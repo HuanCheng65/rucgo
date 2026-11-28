@@ -12,6 +12,7 @@ import '../../state/settings.dart';
 import '../../state/smartcard.dart';
 import '../../systems/smartcard/smartcard.dart';
 import '../async_view.dart';
+import '../auth_prompt.dart';
 import 'card_format.dart';
 
 /// 付款码。
@@ -24,8 +25,11 @@ class PayCodePage extends ConsumerStatefulWidget {
   const PayCodePage({super.key});
 
   /// 关掉之后余额与流水作废：打开这一页多半就是为了付钱。
+  ///
+  /// 开了「出示付款码」验证时，先过验证再打开；取消就留在原处。
   static Future<void> open(BuildContext context) async {
     final container = ProviderScope.containerOf(context, listen: false);
+    if (!await passGuard(context, AuthScope.payCode) || !context.mounted) return;
     await Navigator.of(context).push(MaterialPageRoute<void>(
       fullscreenDialog: true,
       builder: (_) => const PayCodePage(),

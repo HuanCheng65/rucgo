@@ -5,6 +5,29 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'dependencies.dart';
 
+/// 要先验证身份才能做的几件事。
+enum AuthScope {
+  /// 把余额卡翻到官方卡面。
+  cardFace,
+
+  /// 打开付款码。
+  payCode,
+
+  /// 扫到码之后提交（扫码付款、开水阀、签到）。
+  scan,
+}
+
+/// 验证一次之后多久内不再问。几处共用这一次验证。
+enum AuthGrace {
+  always(Duration.zero),
+  oneMinute(Duration(minutes: 1)),
+  fiveMinutes(Duration(minutes: 5));
+
+  const AuthGrace(this.duration);
+
+  final Duration duration;
+}
+
 /// 用户在「设置」里改的几项。
 ///
 /// 存在 [SharedPreferencesWithCache] 里：启动时读进内存，之后同步可读，所以主题
@@ -15,6 +38,8 @@ class AppSettings {
     required this.theme,
     required this.locale,
     required this.brightenPayCode,
+    this.guarded = const {},
+    this.grace = AuthGrace.oneMinute,
   });
 
   /// 深色模式。[ThemeMode.system] 是跟随系统。
@@ -26,15 +51,25 @@ class AppSettings {
   /// 出示付款码时把屏幕调到最亮。
   final bool brightenPayCode;
 
+  /// 哪几处要先验证身份。默认都不要：由用户自己去开。
+  final Set<AuthScope> guarded;
+
+  /// 验证一次之后多久内不再问。
+  final AuthGrace grace;
+
   AppSettings copyWith({
     ThemeMode? theme,
     Locale? Function()? locale,
     bool? brightenPayCode,
+    Set<AuthScope>? guarded,
+    AuthGrace? grace,
   }) =>
       AppSettings(
         theme: theme ?? this.theme,
         locale: locale == null ? this.locale : locale(),
         brightenPayCode: brightenPayCode ?? this.brightenPayCode,
+        guarded: guarded ?? this.guarded,
+        grace: grace ?? this.grace,
       );
 }
 
@@ -43,8 +78,18 @@ abstract final class SettingKeys {
   static const theme = 'theme';
   static const locale = 'locale';
   static const brightenPayCode = 'brightenPayCode';
+  static const grace = 'authGrace';
 
-  static const all = {theme, locale, brightenPayCode};
+  /// 每处验证开关一个键。
+  static String guard(AuthScope scope) => 'guard.${scope.name}';
+
+  static final all = {
+    theme,
+    locale,
+    brightenPayCode,
+    grace,
+    for (final scope in AuthScope.values) guard(scope),
+  };
 }
 
 class SettingsNotifier extends Notifier<AppSettings> {
@@ -62,6 +107,15 @@ class SettingsNotifier extends Notifier<AppSettings> {
               orElse: () => throw StateError('存的深色模式是「$theme」，不认得')),
       locale: locale == null ? null : Locale(locale),
       brightenPayCode: prefs.getBool(SettingKeys.brightenPayCode) ?? true,
+      guarded: {
+        for (final scope in AuthScope.values)
+          if (prefs.getBool(SettingKeys.guard(scope)) ?? false) scope,
+      },
+      grace: switch (prefs.getString(SettingKeys.grace)) {
+        null => AuthGrace.oneMinute,
+        final name => AuthGrace.values.firstWhere((g) => g.name == name,
+            orElse: () => throw StateError('存的验证有效期是「$name」，不认得')),
+      },
     );
   }
 
@@ -83,6 +137,18 @@ class SettingsNotifier extends Notifier<AppSettings> {
   Future<void> setBrightenPayCode(bool value) async {
     await _prefs.setBool(SettingKeys.brightenPayCode, value);
     state = state.copyWith(brightenPayCode: value);
+  }
+
+  /// 只改开关本身。开、关之前的那次验证由调用方（安全与隐私页）负责。
+  Future<void> setGuarded(AuthScope scope, bool on) async {
+    await _prefs.setBool(SettingKeys.guard(scope), on);
+    state = state.copyWith(
+        guarded: on ? {...state.guarded, scope} : ({...state.guarded}..remove(scope)));
+  }
+
+  Future<void> setGrace(AuthGrace grace) async {
+    await _prefs.setString(SettingKeys.grace, grace.name);
+    state = state.copyWith(grace: grace);
   }
 }
 

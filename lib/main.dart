@@ -35,8 +35,7 @@ Future<void> main() async {
 
   // 设置在第一帧之前读进内存：主题与语言一开始就是对的，不先按默认画一下再跳。
   final preferences = await SharedPreferencesWithCache.create(
-    cacheOptions:
-        const SharedPreferencesWithCacheOptions(allowList: SettingKeys.all),
+    cacheOptions: SharedPreferencesWithCacheOptions(allowList: SettingKeys.all),
   );
 
   // 字体不是 pub 包，它的许可证不会自动出现在「开源许可」里，要自己登记。

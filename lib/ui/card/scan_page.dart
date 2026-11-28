@@ -8,15 +8,17 @@ import '../../design/components.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/dependencies.dart';
+import '../../state/settings.dart' show AuthScope;
 import '../../state/smartcard.dart';
 import '../../systems/smartcard/smartcard.dart';
 import '../async_view.dart';
+import '../auth_prompt.dart';
 import '../web_page.dart';
 
 /// 扫一扫：扫商户码付款、扫设备码开水阀、扫签到码。
 ///
 /// **扫到就交，交上去就扣款，没有确认金额这一步**——与网页一致（用户要求先照原
-/// 版做）。所以这一页最要紧的是「一个码只交一次」：相机每秒会报好几次同一个码，
+/// 版做）。开了「扫码付款」验证时，交之前多一道系统验证。所以这一页最要紧的是「一个码只交一次」：相机每秒会报好几次同一个码，
 /// 第一次报上来就关相机、上锁，之后的一概不理。
 ///
 /// 每次收发都记进校园卡的收发记录（「会话调试」里看），回包的形状要等真扫过才
@@ -45,6 +47,9 @@ class _ScanPageState extends ConsumerState<ScanPage> {
   /// 交上去的结果。为 null 时还在扫。
   AsyncValue<ScanOutcome>? _result;
 
+  /// 扫到了，正等系统验证。取景框停住，下面说一句在等什么。
+  bool _awaitingAuth = false;
+
   @override
   void dispose() {
     _camera.dispose();
@@ -58,11 +63,25 @@ class _ScanPageState extends ConsumerState<ScanPage> {
     if (!mounted) return;
 
     final text = capture.barcodes.firstOrNull?.rawValue;
-    setState(() => _result = text == null
-        ? AsyncError(FormatException(L10n.of(context).scanNoText),
-            StackTrace.current)
-        : const AsyncLoading());
-    if (text == null) return;
+    if (text == null) {
+      setState(() => _result = AsyncError(
+          FormatException(L10n.of(context).scanNoText), StackTrace.current));
+      return;
+    }
+
+    // 开了「扫码付款」验证时，提交前先过验证；取消就不交，接着扫。网页扫到就
+    // 扣款，这里补上了那一步确认。
+    if (willAskFor(context, AuthScope.scan)) {
+      setState(() => _awaitingAuth = true);
+      final ok = await passGuard(context, AuthScope.scan);
+      if (!mounted) return;
+      setState(() => _awaitingAuth = false);
+      if (!ok) {
+        _again();
+        return;
+      }
+    }
+    setState(() => _result = const AsyncLoading());
 
     final repo = ref.read(smartcardRepositoryProvider);
     final result = await AsyncValue.guard(() => repo.scan(text));
@@ -115,9 +134,23 @@ class _ScanPageState extends ConsumerState<ScanPage> {
             ? Padding(
                 padding: const EdgeInsets.fromLTRB(
                     pageInset, 0, pageInset, pageInset),
-                child: ClipRSuperellipse(
-                  borderRadius: BorderRadius.circular(Radii.card),
-                  child: MobileScanner(controller: _camera, onDetect: _onDetect),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ClipRSuperellipse(
+                      borderRadius: BorderRadius.circular(Radii.card),
+                      child:
+                          MobileScanner(controller: _camera, onDetect: _onDetect),
+                    ),
+                    if (_awaitingAuth)
+                      Align(
+                        alignment: Alignment.bottomCenter,
+                        child: Padding(
+                          padding: const EdgeInsets.all(Gap.l),
+                          child: RucBadge(label: l10n.scanAwaitingAuth),
+                        ),
+                      ),
+                  ],
                 ),
               )
             : Column(
