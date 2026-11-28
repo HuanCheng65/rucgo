@@ -71,6 +71,8 @@ Future<void> _pump(WidgetTester tester, int week,
       onTap: (_) {},
     ),
   ));
+  // 同一棵树里换周时，新的一周是滑进来的，等它落定。
+  await tester.pumpAndSettle();
 }
 
 /// 与课表同一学期的真实校历，见 [calendar_notes_test.dart]。
