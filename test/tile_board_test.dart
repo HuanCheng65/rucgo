@@ -83,6 +83,12 @@ Future<ProviderContainer> _show(WidgetTester tester,
   return container;
 }
 
+/// 这段字外面有没有一层正在淡入或淡出。
+bool _fading(WidgetTester tester, String text) => tester
+    .widgetList<FadeTransition>(
+        find.ancestor(of: find.text(text), matching: find.byType(FadeTransition)))
+    .any((f) => f.opacity.value > 0 && f.opacity.value < 1);
+
 GridRect _rect(ProviderContainer container, String key) =>
     container.read(todayTilesProvider).firstWhere((s) => s.key == key).rect;
 
@@ -307,5 +313,26 @@ void main() {
     await tester.longPress(find.text('成绩'));
     await tester.pumpAndSettle();
     expect(entered, isTrue);
+  });
+
+  testWidgets('移除的一块在原处缩小淡出，加回来的一块长出来', (tester) async {
+    final container = await _show(tester, editing: true);
+    final tiles = container.read(todayTilesProvider.notifier);
+
+    await tiles.remove('grades', 'grades');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    // 影子还在，补位的几块已经在动：看得出少了哪一块。
+    expect(find.text('成绩'), findsOneWidget);
+    expect(_fading(tester, '成绩'), isTrue);
+    await tester.pumpAndSettle();
+    expect(find.text('成绩'), findsNothing);
+
+    await tiles.add('grades', w: 1, h: 1);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(_fading(tester, '成绩'), isTrue);
+    await tester.pumpAndSettle();
+    expect(find.text('成绩'), findsOneWidget);
   });
 }
