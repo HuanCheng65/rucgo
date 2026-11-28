@@ -224,6 +224,19 @@ class RucHttp {
     if (system.isUnauthenticated(url, response)) {
       throw SessionExpired(system, url, url, response);
     }
+
+    // 门户这类系统未登录时对 POST 也回 302，一路跳到 CAS 登录页。POST 本身不重发，
+    // 但要顺着跳转看清终点落在哪里，才能按系统的判据认出「没登录」；否则调用方拿到
+    // 的是一个 302 的空响应，只能报成格式错误。终点不是登录页就是没见过的情况，抛出。
+    final status = response.statusCode ?? 0;
+    final location = response.headers.value('location');
+    if (status >= 300 && status < 400 && location != null) {
+      final (terminal, landed) = await trace(url.resolve(location));
+      if (system.isUnauthenticated(terminal, landed)) {
+        throw SessionExpired(system, url, terminal, landed);
+      }
+      throw StateError('POST $url 被重定向到 $terminal，不是登录页');
+    }
     return response;
   }
 
