@@ -312,8 +312,10 @@ class SmartcardRepository {
 
   Future<SmartcardLanding> _enter() => _landing ??= () async {
         try {
+          final hops = <String>[];
           return SmartcardLanding.fromTerminal(
-              await _sessions.land(smartcardSystem, smartcardEntry));
+              await _sessions.land(smartcardSystem, smartcardEntry, hops: hops),
+              hops: hops);
         } catch (_) {
           // 失败的结果不能留在缓存里，否则之后每次取数都直接拿到这次的错。
           _landing = null;

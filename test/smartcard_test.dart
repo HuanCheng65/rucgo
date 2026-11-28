@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rucgo/net/http_client.dart';
 import 'package:rucgo/systems/json.dart';
 import 'package:rucgo/systems/smartcard/datajson.dart';
 import 'package:rucgo/systems/smartcard/smartcard.dart';
@@ -52,11 +51,17 @@ void main() {
   });
 
   group('落地地址', () {
-    test('被送到错误页是系统不放这个身份进去，不是流程变了', () {
+    test('被送到错误页不说原因，就不能当成「身份无权使用」', () {
       expect(
         () => SmartcardLanding.fromTerminal(
-            Uri.parse('https://smartcard.ruc.edu.cn/?isError=ERROR#')),
-        throwsA(isA<AccessDenied>()),
+            Uri.parse('https://smartcard.ruc.edu.cn/?isError=ERROR#'),
+            hops: [
+              '302  https://smartcard.ruc.edu.cn/openV8HomePage?code=SECRET&state=miniapp',
+              '200  https://smartcard.ruc.edu.cn/?isError=ERROR#',
+            ]),
+        throwsA(isA<SmartcardEntryFailed>()
+            .having((e) => e.toString(), 'text', contains('/openV8HomePage'))
+            .having((e) => e.toString(), 'text', isNot(contains('SECRET')))),
       );
     });
 

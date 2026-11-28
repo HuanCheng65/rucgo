@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
@@ -48,6 +49,13 @@ class _CardPageState extends ConsumerState<CardPage> {
         // 失败由各块自己显示出来；下拉的转圈只需要知道结束了。
       });
 
+  Future<void> _copyError(Object error) async {
+    final l10n = L10n.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    await Clipboard.setData(ClipboardData(text: '$error'));
+    messenger.showSnackBar(SnackBar(content: Text(l10n.errorCopied)));
+  }
+
   void _push(Widget page) =>
       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
 
@@ -66,12 +74,31 @@ class _CardPageState extends ConsumerState<CardPage> {
       child: Text(l10n.tabCard, style: t.pageTitle),
     );
 
-    // 当前身份用不了校园卡（切到校友时就是这样）：整页只说这一件事，不让余额、
-    // 电量、流水三块各报一遍。
-    if (account.error case final AccessDenied denied when !account.isLoading) {
-      return SafeArea(
-        child: ListView(children: [title, RucDenied(error: denied)]),
-      );
+    // 进不了校园卡系统（被拒，或被送到错误页）时，余额、电量、流水三块是同一个原
+    // 因失败的：整页只说这一件事，不让三块各报一遍。错误页不说原因，所以只说「没
+    // 接受」，不说成「无权使用」。
+    if (!account.isLoading) {
+      switch (account.error) {
+        case final AccessDenied denied:
+          return SafeArea(
+            child: ListView(children: [title, RucDenied(error: denied)]),
+          );
+        case final SmartcardEntryFailed failed:
+          return SafeArea(
+            child: ListView(children: [
+              title,
+              RucMessage(
+                icon: Icons.error_outline_rounded,
+                text: l10n.cardEntryRejected,
+                detail: l10n.cardEntryRejectedDetail,
+                actionLabel: l10n.actionRetry,
+                onAction: _refresh,
+                secondaryLabel: l10n.actionCopyError,
+                onSecondary: () => _copyError(failed),
+              ),
+            ]),
+          );
+      }
     }
 
     return SafeArea(

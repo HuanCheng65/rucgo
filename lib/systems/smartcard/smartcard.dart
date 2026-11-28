@@ -1,7 +1,5 @@
 import 'dart:typed_data';
 
-import '../../auth/topology.dart';
-import '../../net/http_client.dart';
 
 /// 校园卡系统里的金额一律换算成**分**，用整数存。
 ///
@@ -50,11 +48,16 @@ class SmartcardRefused implements Exception {
 class SmartcardLanding {
   const SmartcardLanding({required this.openid, required this.userType});
 
-  factory SmartcardLanding.fromTerminal(Uri terminal) {
-    // 入口链把人送到校园卡自己的错误页：系统不放这个身份进去。实测切到校友身份
-    // （本科学号）时就是这样，片段是空的，没有原因可读。
+  ///
+  /// [hops] 是入口链逐跳的「状态码 地址」，出错时附在错误里。
+  factory SmartcardLanding.fromTerminal(Uri terminal,
+      {List<String> hops = const []}) {
+    // 入口链把人送到校园卡自己的错误页（`/?isError=ERROR`）。这一页不说原因：地址
+    // 上只有这个标记，前端代码里没有读它的地方，浏览器里打开它显示的是默认路由
+    // ——「附属餐卡绑定」的表单，与出错无关。目前只在切到校友身份时见过，但页面
+    // 没给原因，不能据此断定是「这个身份不让用」。照实报，附上跳转链对照。
     if (terminal.queryParameters['isError'] == 'ERROR') {
-      throw AccessDenied(smartcardSystem, '进入校园卡系统时被送到了它的错误页');
+      throw SmartcardEntryFailed(hops.map(_withoutQuery).toList());
     }
     final query = Uri.parse(terminal.fragment).queryParameters;
     final openid = query['openid'];
@@ -68,6 +71,29 @@ class SmartcardLanding {
 
   final String openid;
   final String userType;
+}
+
+/// 进入校园卡系统时被送到了它的错误页，没有说明原因。
+///
+/// 余额、电量、流水都要先进系统，这一步不通它们一起失败；界面据此只报一次。
+class SmartcardEntryFailed implements Exception {
+  SmartcardEntryFailed(this.hops);
+
+  /// 入口链逐跳的「状态码 地址」，已去掉查询串。
+  final List<String> hops;
+
+  @override
+  String toString() =>
+      'SmartcardEntryFailed: 校园卡系统把登录送到了它的错误页，没有说明原因。'
+      '跳转经过：\n${hops.join('\n')}';
+}
+
+/// 「302  https://…?code=…」去掉查询串与片段：一次性票据与 `openid` 都在那里。
+String _withoutQuery(String hop) {
+  final at = hop.indexOf('http');
+  if (at < 0) return hop;
+  final url = Uri.parse(hop.substring(at));
+  return '${hop.substring(0, at)}${url.origin}${url.path}';
 }
 
 /// 一卡通账户。

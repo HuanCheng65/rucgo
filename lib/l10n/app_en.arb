@@ -407,5 +407,7 @@
   "gradePercent": "Percentage score",
   "gradeScale": "Grading",
   "timetableWeeksLabel": "Weeks {weeks}",
-  "@timetableWeeksLabel": {"placeholders": {"weeks": {"type": "String"}}}
+  "@timetableWeeksLabel": {"placeholders": {"weeks": {"type": "String"}}},
+  "cardEntryRejected": "The campus card system did not accept this sign-in",
+  "cardEntryRejectedDetail": "No reason was given. Alumni and some other identities may not have a campus card."
 }

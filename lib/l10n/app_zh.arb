@@ -674,5 +674,7 @@
   "gradePercent": "百分制成绩",
   "gradeScale": "成绩分制",
   "timetableWeeksLabel": "{weeks}周",
-  "@timetableWeeksLabel": {"placeholders": {"weeks": {"type": "String"}}}
+  "@timetableWeeksLabel": {"placeholders": {"weeks": {"type": "String"}}},
+  "cardEntryRejected": "校园卡系统未接受本次登录",
+  "cardEntryRejectedDetail": "系统未说明原因。校友等身份可能未开通校园卡。"
 }
