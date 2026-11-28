@@ -512,5 +512,11 @@
   "servicesAllCount": "All {count}",
   "@servicesAllCount": {"placeholders": {"count": {"type": "int"}}},
   "servicesSchoolMatchCount": "University services · {count}",
-  "@servicesSchoolMatchCount": {"placeholders": {"count": {"type": "int"}}}
+  "@servicesSchoolMatchCount": {"placeholders": {"count": {"type": "int"}}},
+  "examsTitle": "Exams",
+  "examsEmpty": "No exams scheduled this term",
+  "examsSeat": "Seat {seat}",
+  "@examsSeat": {"placeholders": {"seat": {"type": "String"}}},
+  "examsConflict": "Time clash",
+  "examsRoomPending": "Room to be announced"
 }

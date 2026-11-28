@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../design/components.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
-import '../../state/free_rooms.dart';
+import '../../state/academic.dart';
 import '../../systems/undergraduate/free_rooms.dart';
 import '../async_view.dart';
 

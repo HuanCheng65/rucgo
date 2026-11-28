@@ -5,6 +5,7 @@ import '../graduate/course_tints.dart';
 import '../graduate/timetable.dart';
 import '../graduate/timetable_source.dart';
 import '../json.dart';
+import 'exams.dart';
 import 'free_rooms.dart';
 import 'jw_timetable.dart';
 import 'transcript.dart';
@@ -145,10 +146,7 @@ class UndergraduateRepository implements TimetableSource {
   /// 不走 [terms]：那里要入学年份，研究生账号在本科教务里没有这一项，而空闲教室
   /// 研究生也能查。
   Future<RoomTerm> roomTerm() async {
-    final code = parseCurrentTerm(await _post(
-        _endpoint('jczy/jwPublic_dic/findPublicDic', 'ZYGL08',
-            'com.qzdatasoft.jwPublic.controller.JwPublicController.findPublicDic'),
-        {'JwPublicXnxq': {}}));
+    final code = await _currentTermCode();
     final (monday, weeks) = parseJwCalendar(await _post(
         _endpoint('jczy/educationInfo_jxzlInfo/findWeekCalendarList', _rooms,
             'com.qzdatasoft.jw.jczy.educationinfo.controller.WeekCalendarInfoController.findWeekCalendarList'),
@@ -159,6 +157,46 @@ class UndergraduateRepository implements TimetableSource {
         {'dqdx': 'zgrmdx', 'jczy013id': code}));
     return RoomTerm(
         code: code, firstMonday: monday, weeks: weeks, periods: periods);
+  }
+
+  /// 学期字典里标为当前学期的那一个。空闲教室、考试安排都按它查。
+  Future<String> _currentTermCode() async => parseCurrentTerm(await _post(
+      _endpoint('jczy/jwPublic_dic/findPublicDic', 'ZYGL08',
+          'com.qzdatasoft.jwPublic.controller.JwPublicController.findPublicDic'),
+      {'JwPublicXnxq': {}}));
+
+  /// 考试日程查询那一页的资源码。
+  static const _exams = 'XSMH0604';
+
+  /// 本学期各批次的考试，批次按教务给的顺序，批次内按时间先后。
+  ///
+  /// 批次清单是全部学期的，只留本学期的；网页也是默认只看本学期。
+  Future<List<(ExamBatch, List<Exam>)>> exams() async {
+    final term = await _currentTermCode();
+    final batches = parseExamBatches(
+        await _post(
+            _endpoint('xsd/ksgl_xsdksapck/findKwglPkcsszlb', _exams,
+                'jw.xsd.xsdInfo.controller.KsapckController.findKwglPkcsszlb'),
+            {
+              'custom': {'iscontrol': '-1'},
+              'conditions': <String, Object>{},
+              'pageIndex': 0,
+              'pageSize': 0,
+              'orderBy': [
+                {'field': 'jczy013id', 'sortType': 'desc'},
+              ],
+            }),
+        term);
+    return [
+      for (final batch in batches)
+        (
+          batch,
+          parseExams(await _post(
+              _endpoint('xsd/ksgl_xsdksapck/findXsksapNew', _exams,
+                  'jw.xsd.xsdInfo.controller.KsapckController.findXsksapNew'),
+              {'jczy013id': term, 'kwgl001id': batch.id, 'kcbh': ''})),
+        ),
+    ];
   }
 
   /// 查询条件里「哪天、哪个大节」那几项，网页就这么拼。

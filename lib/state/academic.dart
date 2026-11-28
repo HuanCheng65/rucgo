@@ -1,5 +1,9 @@
+/// 本科教务里研究生也能用的几样：空闲教室、考试安排。
+library;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../systems/undergraduate/exams.dart';
 import '../systems/undergraduate/free_rooms.dart';
 import 'dependencies.dart';
 
@@ -26,3 +30,10 @@ final freeRoomsProvider = FutureProvider.autoDispose
       .watch(undergraduateRepositoryProvider)
       .freeRooms(term, key.$3, key.$1, term.periods[key.$2]);
 }, name: 'freeRooms');
+
+/// 本学期各批次的考试。进页面取一次，离开就丢：考前那几天会改考场，不留旧的。
+final examsProvider =
+    FutureProvider.autoDispose<List<(ExamBatch, List<Exam>)>>((ref) {
+  ref.watch(signInEpochProvider);
+  return ref.watch(undergraduateRepositoryProvider).exams();
+}, name: 'exams');

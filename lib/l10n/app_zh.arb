@@ -776,5 +776,11 @@
   "servicesAllCount": "全部 {count}",
   "@servicesAllCount": {"placeholders": {"count": {"type": "int"}}},
   "servicesSchoolMatchCount": "学校服务 · {count} 项",
-  "@servicesSchoolMatchCount": {"placeholders": {"count": {"type": "int"}}}
+  "@servicesSchoolMatchCount": {"placeholders": {"count": {"type": "int"}}},
+  "examsTitle": "考试安排",
+  "examsEmpty": "本学期还没有考试安排",
+  "examsSeat": "座位 {seat}",
+  "@examsSeat": {"placeholders": {"seat": {"type": "String"}}},
+  "examsConflict": "时间冲突",
+  "examsRoomPending": "考场待定"
 }
