@@ -23,11 +23,15 @@ enum FeatureGroup { study, spaces, life }
 
 class AppFeature {
   const AppFeature({
+    required this.id,
     required this.group,
     required this.icon,
     required this.label,
     required this.open,
   });
+
+  /// 认它用的名字。也是「今天」页上同一个功能那块磁贴的名字，见 [tileSpecs]。
+  final String id;
 
   final FeatureGroup group;
   final IconData icon;
@@ -42,48 +46,56 @@ Future<void> _push(BuildContext context, Widget page) => Navigator.of(context)
 
 final features = <AppFeature>[
   AppFeature(
+    id: 'grades',
     group: FeatureGroup.study,
     icon: Icons.grading_rounded,
     label: (l10n) => l10n.gradesTitle,
     open: (context) => _push(context, const GradesPage()),
   ),
   AppFeature(
+    id: 'exams',
     group: FeatureGroup.study,
     icon: Icons.edit_calendar_outlined,
     label: (l10n) => l10n.examsTitle,
     open: (context) => _push(context, const ExamsPage()),
   ),
   AppFeature(
+    id: 'freeRooms',
     group: FeatureGroup.study,
     icon: Icons.meeting_room_outlined,
     label: (l10n) => l10n.freeRoomsTitle,
     open: (context) => _push(context, const FreeRoomsPage()),
   ),
   AppFeature(
+    id: 'booking',
     group: FeatureGroup.spaces,
     icon: Icons.event_seat_outlined,
     label: (l10n) => l10n.featureBooking,
     open: (context) => _push(context, const BookingPage()),
   ),
   AppFeature(
+    id: 'reservations',
     group: FeatureGroup.spaces,
     icon: Icons.event_note_outlined,
     label: (l10n) => l10n.bookingMine,
     open: (context) => _push(context, const MyReservationsPage()),
   ),
   AppFeature(
+    id: 'power',
     group: FeatureGroup.life,
     icon: Icons.bolt_rounded,
     label: (l10n) => l10n.featureElectricity,
     open: (context) => _push(context, const ElectricityPage()),
   ),
   AppFeature(
+    id: 'waterCode',
     group: FeatureGroup.life,
     icon: Icons.water_drop_outlined,
     label: (l10n) => l10n.cardWaterCode,
     open: WaterCodeSheet.open,
   ),
   AppFeature(
+    id: 'notices',
     group: FeatureGroup.life,
     icon: Icons.campaign_outlined,
     label: (l10n) => l10n.cardNotices,

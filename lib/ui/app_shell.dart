@@ -4,6 +4,7 @@ import '../l10n/l10n.dart';
 import 'card/card_page.dart';
 import 'services/services_page.dart';
 import 'timetable/timetable_page.dart';
+import 'today/tiles/tile_specs.dart';
 import 'today/today_page.dart';
 
 /// 四个标签页：今天 / 课表 / 校园卡 / 服务。
@@ -37,7 +38,12 @@ class _AppShellState extends State<AppShell> {
       body: IndexedStack(
         index: _index,
         children: [
-          TodayPage(onOpenCard: () => setState(() => _index = 2)),
+          TodayPage(
+            nav: TodayNav(
+              openTimetable: () => setState(() => _index = 1),
+              openCard: () => setState(() => _index = 2),
+            ),
+          ),
           const TimetablePage(),
           CardPage(active: _index == 2),
           const ServicesPage(),

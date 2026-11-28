@@ -1,14 +1,4 @@
-import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
-
-import '../../design/tokens.dart';
-import '../../l10n/l10n.dart';
-import '../../state/portal.dart';
-import '../../systems/portal/schedule.dart';
-import '../async_view.dart';
-
-/// 「今天」页的日程磁贴：接下来那件事最大，今天剩下的排在它下面。
+/// 日程磁贴里的两种行：接下来那件事（[ScheduleNext]），与它之后的（[ScheduleLater]）。
 ///
 /// 数据来自门户的日程中心，课、校历与用户自己加的日程已经由服务端并在一处——这
 /// 正是「今天」页要的形状：今天要做什么，不分它来自哪个系统。
@@ -19,90 +9,14 @@ import '../async_view.dart';
 ///
 /// 课的颜色借课表的：同一门课在两个页面上是同一个颜色，一眼就对得上。只读本机缓存
 /// 的课表，不为配色多打一次研究生系统；没缓存过就用中性色。
-class ScheduleCard extends ConsumerWidget {
-  const ScheduleCard({super.key});
+library;
 
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final day = ref.watch(todayScheduleProvider);
-    final courses = ref.watch(scheduleCoursesProvider).value ?? const {};
-    if (day.showsValue) return _day(context, day.requireValue, courses);
-    return _shell(
-      context,
-      RucAsync(
-        value: day,
-        onRetry: () => ref.invalidate(todayScheduleProvider),
-        data: (_) => const SizedBox.shrink(),
-      ),
-    );
-  }
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
-  Widget _shell(BuildContext context, Widget child) => Container(
-        decoration: ShapeDecoration(
-          color: context.colors.surface,
-          shape: rucShape(Radii.card),
-        ),
-        child: child,
-      );
-
-  /// 下一件事单独一块，其余的排在它下面的白底里。
-  ///
-  /// **下一节课整块用这门课的颜色，不在白卡片左边挂色条。**后者是用户明确否掉的
-  /// 那种一眼像模板的画法；整块底色与课表页的课程块是同一种语言。
-  Widget _day(BuildContext context, ScheduleDay day,
-      Map<String, ({String course, int tint})> courses) {
-    final l10n = L10n.of(context);
-    final c = context.colors;
-    final t = context.type;
-    final now = DateTime.now();
-
-    final allDay = [for (final e in day.events) if (e.allDay) e];
-    final timed = [
-      for (final e in day.events)
-        if (!e.allDay && e.to.isAfter(now)) e,
-    ]..sort((a, b) => a.from.compareTo(b.from));
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (allDay.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Gap.xs, 0, Gap.xs, Gap.s),
-            child: Text(
-              allDay.map((e) => e.title).join(' · '),
-              style: t.label.copyWith(color: c.brand),
-            ),
-          ),
-        if (timed.isEmpty)
-          _shell(
-            context,
-            Padding(
-              padding: const EdgeInsets.all(Gap.xl + 2),
-              child: Text(l10n.scheduleNothingLeft, style: t.heading),
-            ),
-          )
-        else ...[
-          _Next(event: timed.first, course: courses[timed.first.title]),
-          if (timed.length > 1) ...[
-            const SizedBox(height: Gap.m - 2),
-            _shell(
-              context,
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: Gap.s),
-                child: Column(
-                  children: [
-                    for (final event in timed.skip(1))
-                      _Later(event: event, course: courses[event.title]),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ],
-      ],
-    );
-  }
-}
+import '../../design/tokens.dart';
+import '../../systems/portal/schedule.dart';
+import 'tiles/tile_surface.dart';
 
 /// 节次写在日程的备注里：「课程:网络与通信01;上课时间：星期1 第7～9节;老师:…」。
 String? _periods(ScheduleEvent event) {
@@ -110,8 +24,12 @@ String? _periods(ScheduleEvent event) {
   return match == null ? null : '第 ${match[1]}–${match[2]} 节';
 }
 
-class _Next extends StatelessWidget {
-  const _Next({required this.event, required this.course});
+/// 接下来那件事。
+///
+/// **下一节课整块用这门课的颜色，不在白卡片左边挂色条。**后者是用户明确否掉的
+/// 那种一眼像模板的画法；整块底色与课表页的课程块是同一种语言。
+class ScheduleNext extends StatelessWidget {
+  const ScheduleNext({super.key, required this.event, required this.course});
 
   final ScheduleEvent event;
   final ({String course, int tint})? course;
@@ -130,12 +48,9 @@ class _Next extends StatelessWidget {
       ?_periods(event),
     ].join(' · ');
 
-    return Container(
+    return TileSurface(
+      color: bg,
       padding: const EdgeInsets.all(Gap.xl + 2),
-      decoration: ShapeDecoration(
-        color: bg,
-        shape: rucShape(Radii.card),
-      ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -170,8 +85,8 @@ class _Next extends StatelessWidget {
 }
 
 /// 下一件之后的那些，一行一件。
-class _Later extends StatelessWidget {
-  const _Later({required this.event, required this.course});
+class ScheduleLater extends StatelessWidget {
+  const ScheduleLater({super.key, required this.event, required this.course});
 
   final ScheduleEvent event;
   final ({String course, int tint})? course;

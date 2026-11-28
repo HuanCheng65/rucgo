@@ -518,5 +518,17 @@
   "examsSeat": "Seat {seat}",
   "@examsSeat": {"placeholders": {"seat": {"type": "String"}}},
   "examsConflict": "Time clash",
-  "examsRoomPending": "Room to be announced"
+  "examsRoomPending": "Room to be announced",
+  "tileSchedule": "Today's schedule",
+  "tileNeedsLogin": "Sign in needed",
+  "tileUnavailable": "Not available for this identity",
+  "tileFailed": "Couldn't load. Tap to retry",
+  "tileNoReservations": "No upcoming reservations",
+  "tileMonthSpent": "This month {amount}",
+  "@tileMonthSpent": {"placeholders": {"amount": {"type": "String"}}},
+  "tileNextExam": "Next exam",
+  "tileFreeRoomsShort": "Free rooms",
+  "tileFreeRoomsClosed": "No more periods today",
+  "tileFreeRoomsBest": "{free} free in {building}",
+  "@tileFreeRoomsBest": {"placeholders": {"building": {"type": "String"}, "free": {"type": "int"}}}
 }

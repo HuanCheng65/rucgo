@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/systems/booking/booking.dart';
 import 'package:rucgo/systems/booking/booking_site.dart';
-import 'package:rucgo/ui/today/reservations_card.dart';
+import 'package:rucgo/ui/today/upcoming_reservations.dart';
 
 Reservation _at(DateTime date, int fromHour, int toHour, {int status = 0}) =>
     Reservation(

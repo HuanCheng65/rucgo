@@ -37,3 +37,35 @@ final examsProvider =
   ref.watch(signInEpochProvider);
   return ref.watch(undergraduateRepositoryProvider).exams();
 }, name: 'exams');
+
+/// 此刻的空闲教室：今天还没结束的第一个大节里，全校一共空着几间，哪栋楼最多。
+///
+/// 今天不在教学周里、或者今天的大节都过了，就是 null——这时说「此刻」没有意义。
+class FreeRoomsNow {
+  const FreeRoomsNow({required this.period, required this.total, required this.best});
+
+  final RoomPeriod period;
+  final int total;
+
+  /// 空得最多的那栋楼。
+  final BuildingVacancy best;
+}
+
+final freeRoomsNowProvider = FutureProvider.autoDispose<FreeRoomsNow?>((ref) async {
+  final term = await ref.watch(roomTermProvider.future);
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  if (term.slotOf(today) == null) return null;
+  final sinceMidnight = now.difference(today);
+  final index = term.periods.indexWhere((p) => p.to > sinceMidnight);
+  if (index < 0) return null;
+  final buildings = await ref.watch(vacanciesProvider((today, index)).future);
+  if (buildings.isEmpty) {
+    throw StateError('${term.code} 学期查到的教学楼一栋都没有');
+  }
+  return FreeRoomsNow(
+    period: term.periods[index],
+    total: buildings.fold(0, (sum, b) => sum + b.free),
+    best: buildings.reduce((a, b) => b.free > a.free ? b : a),
+  );
+}, name: 'freeRoomsNow');

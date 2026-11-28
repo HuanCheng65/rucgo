@@ -9,7 +9,8 @@ import 'package:rucgo/systems/graduate/graduate_repository.dart';
 import 'package:rucgo/systems/graduate/timetable.dart';
 import 'package:rucgo/systems/portal/portal_repository.dart';
 import 'package:rucgo/systems/portal/schedule.dart';
-import 'package:rucgo/ui/today/schedule_card.dart';
+import 'package:rucgo/ui/today/tiles/tile_contents.dart';
+import 'package:rucgo/ui/today/tiles/tile_surface.dart';
 
 class _Portal implements PortalRepository {
   _Portal(this.events);
@@ -64,7 +65,14 @@ Future<void> _show(WidgetTester tester, List<ScheduleEvent> events) async {
       supportedLocales: L10n.supportedLocales,
       locale: const Locale('zh'),
       theme: rucTheme(Brightness.light),
-      home: const Scaffold(body: ScheduleCard()),
+      // 默认布局里日程那块：四格宽、三格高。
+      home: const Scaffold(
+        body: SizedBox(
+          width: 350,
+          height: 260,
+          child: ScheduleTile(extent: TileExtent(4, 3)),
+        ),
+      ),
     ),
   ));
   await tester.pump();
