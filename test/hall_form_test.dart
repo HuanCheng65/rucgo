@@ -17,6 +17,8 @@ Map<String, dynamic> get _deal => _d('hall_deal_data');
 HallForm _parse(Map<String, dynamic> auth) => parseHallForm(_definition, auth) as HallForm;
 
 void main() {
+  _rulesTests();
+
   final readAuth = (_deal['auth'] as Map)['1565'] as Map<String, dynamic>;
   final values = (_deal['data'] as Map)['1565'] as Map<String, dynamic>;
 
@@ -51,14 +53,14 @@ void main() {
     expect(fields['Input_78']!.access, FieldAccess.readonly);
   });
 
-  test('没见过的权限值、控件、显隐规则都让整张表不认', () {
+  test('没见过的权限值、控件都让整张表不认', () {
     expect(parseHallForm(_definition, {...readAuth, 'Input_51': 'mystery'}), isA<HallFormUnsupported>());
 
     final plugins = jsonDecode(_definition['plugins'] as String) as Map<String, dynamic>;
-    (plugins['plugins'] as Map)['Input_51']['type'] = 'dSelectV2';
+    (plugins['plugins'] as Map)['Input_51']['type'] = 'dFile';
     final changed = {..._definition, 'plugins': jsonEncode(plugins)};
     final result = parseHallForm(changed, readAuth) as HallFormUnsupported;
-    expect(result.reasons.single, contains('dSelectV2'));
+    expect(result.reasons.single, contains('dFile'));
   });
 
   test('填写值：文字、单选、日期、空图片、重复表里的数字序号', () {
@@ -71,5 +73,45 @@ void main() {
     final repeat = _parse(readAuth).blocks.whereType<FormRepeat>().single;
     expect(formValueText(repeat.columns.first, 1), '1');
     expect(() => formValueText(fields['Ximage_23']!, [{'url': 'x'}]), throwsFormatException);
+  });
+}
+
+void _rulesTests() {
+  // 调宿申请（1589）：选「互调」才出现「互调人」，选「调宿至空床位」才问「是否有目标床位」。
+  final form = parseHallForm(_d('hall_form_1589'), const {}) as HallForm;
+
+  test('调宿申请认得全：显隐规则、下拉、人员搜索', () {
+    expect(form.rules, hasLength(10));
+    final fields = {for (final f in form.blocks.whereType<HallFormField>()) f.key: f};
+    expect(fields['Radio_135']!.options.map((o) => (o.name, o.value)), [('互调', '1'), ('调宿至空床位', '2')]);
+    expect(fields['SelectV2_173']!.kind, FieldKind.select);
+    expect(fields['UserSearch_146']!.kind, FieldKind.person);
+  });
+
+  test('按所选调宿方式显示对应的栏', () {
+    bool? shown(Map<String, Object?> values, String key) => evaluateRules(form, values)[key]?.show;
+
+    expect(shown({}, 'UserSearch_146'), isFalse);
+    expect(shown({}, 'Radio_153'), isFalse);
+
+    final swap = {'Radio_135': {'name': '互调', 'value': '1'}};
+    expect(shown(swap, 'UserSearch_146'), isTrue);
+    expect(shown(swap, 'Radio_153'), isFalse);
+
+    final empty = {'Radio_135': {'name': '调宿至空床位', 'value': '2'}};
+    expect(shown(empty, 'UserSearch_146'), isFalse);
+    expect(shown(empty, 'Radio_153'), isTrue);
+  });
+
+  test('下拉 V2 空着时与空串宽松相等', () {
+    expect(evaluateRules(form, {'SelectV2_174': <Object?>[]})['Text_163']?.show, isFalse);
+  });
+
+  test('选择类的填写值写成选项名', () {
+    final fields = {for (final f in form.blocks.whereType<HallFormField>()) f.key: f};
+    expect(formValueText(fields['SelectV2_173']!, [{'name': '北园5楼', 'value': '2'}]), '北园5楼');
+    expect(formValueText(fields['Radio_135']!, {'name': '互调', 'value': '1'}), '互调');
+    expect(formValueText(fields['UserSearch_146']!, {'uid': '1', 'name': '某老师', 'read_show_name': ''}), '某老师');
+    expect(() => formValueText(fields['SelectV2_173']!, ['9']), throwsFormatException);
   });
 }

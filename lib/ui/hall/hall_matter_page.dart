@@ -1,4 +1,3 @@
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../../design/components.dart';
@@ -8,6 +7,7 @@ import '../../systems/hall/guide.dart';
 import '../../systems/hall/hall.dart';
 import '../failure.dart';
 import '../web_page.dart';
+import 'guide_view.dart';
 
 /// 一个事项：主管部门、办事指南、办理入口。
 ///
@@ -35,7 +35,7 @@ class HallMatterPage extends StatelessWidget {
       guide = RucMessage(text: l10n.hallNoGuide);
     } else {
       try {
-        guide = _Guide(blocks: parseGuide(matter.guide, base: _base));
+        guide = GuideView(blocks: parseGuide(matter.guide, base: _base));
       } on FormatException catch (error) {
         guide = RucFailure(error: error, onRetry: null);
       }
@@ -122,78 +122,4 @@ class HallTitle extends StatelessWidget {
           ),
         ],
       );
-}
-
-/// 指南正文：一块白底里逐段排，加粗照留，链接可点（在应用内打开）。
-class _Guide extends StatefulWidget {
-  const _Guide({required this.blocks});
-
-  final List<GuideBlock> blocks;
-
-  @override
-  State<_Guide> createState() => _GuideState();
-}
-
-class _GuideState extends State<_Guide> {
-  /// 链接的点按识别器要跟着页面释放。
-  final _taps = <TapGestureRecognizer>[];
-
-  @override
-  void dispose() {
-    for (final tap in _taps) {
-      tap.dispose();
-    }
-    super.dispose();
-  }
-
-  TextSpan _span(GuideRun run, TextStyle base, Color link) {
-    final url = run.link;
-    final style = base.copyWith(
-      fontWeight: run.bold ? FontWeight.w700 : null,
-      color: url == null ? null : link,
-      decoration: url == null ? null : TextDecoration.underline,
-    );
-    if (url == null) return TextSpan(text: run.text, style: style);
-    final tap = TapGestureRecognizer()..onTap = () => openInApp(context, url, run.text);
-    _taps.add(tap);
-    return TextSpan(text: run.text, style: style, recognizer: tap);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final t = context.type;
-    for (final tap in _taps) {
-      tap.dispose();
-    }
-    _taps.clear();
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: pageInset),
-      padding: const EdgeInsets.all(Gap.l),
-      decoration: ShapeDecoration(color: c.surface, shape: rucShape(Radii.card)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final (i, block) in widget.blocks.indexed)
-            Padding(
-              padding: EdgeInsets.only(top: i == 0 ? 0 : Gap.m),
-              child: switch (block) {
-                GuideParagraph(:final runs) => Text.rich(
-                    TextSpan(children: [for (final run in runs) _span(run, t.body, c.brand)]),
-                    style: t.body,
-                  ),
-                // 图取不到（离线、图床失效）时留一个缺图的记号，让人知道这里本该有图。
-                // 按图本身的大小排，不拉到满宽：指南里有附件图标这种小图。
-                GuideImage(:final url) => Align(
-                    alignment: Alignment.centerLeft,
-                    child: Image.network(url.toString(),
-                        fit: BoxFit.contain,
-                        errorBuilder: (_, _, _) => Icon(Icons.broken_image_outlined, color: c.textTertiary)),
-                  ),
-              },
-            ),
-        ],
-      ),
-    );
-  }
 }

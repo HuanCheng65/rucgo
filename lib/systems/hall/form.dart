@@ -14,6 +14,9 @@ library;
 
 import 'dart:convert';
 
+import 'guide.dart';
+import 'rule.dart';
+
 /// 一栏在当前环节里怎么对待。来自服务端的权限值，含义抄自网页的
 /// `getStatusByType`：
 ///
@@ -38,11 +41,24 @@ sealed class FormBlock {
   const FormBlock();
 }
 
-/// 一段说明文字（表格里 `mobileshow` 为真的那种 `dOneInput`）。
+/// 一段说明：表格里给手机看的文字（`dOneInput`），或一段多行富文本
+/// （`dmultiText`，HTML，与办事指南同一种写法）。
 class FormNote extends FormBlock {
-  const FormNote(this.text);
+  const FormNote(this.blocks);
 
-  final String text;
+  FormNote.plain(String text) : blocks = [GuideParagraph([GuideRun(text)])];
+
+  final List<GuideBlock> blocks;
+
+  String get text => [for (final b in blocks) if (b is GuideParagraph) b.text].join('\n');
+}
+
+/// 单选、下拉、复选的一个选项。`value` 是规则与提交用的，`name` 给人看。
+class FieldOption {
+  const FieldOption(this.name, this.value);
+
+  final String name;
+  final String value;
 }
 
 /// 一栏。
@@ -54,6 +70,9 @@ class HallFormField extends FormBlock {
     required this.access,
     this.options = const [],
     this.dateOnly = false,
+    this.multiple = false,
+    this.initial,
+    this.placeholder,
   });
 
   /// 控件键，如 `Input_51`；填写值按它存取。
@@ -65,11 +84,20 @@ class HallFormField extends FormBlock {
 
   final FieldAccess access;
 
-  /// 单选的选项名。
-  final List<String> options;
+  /// 单选、下拉、复选的选项。
+  final List<FieldOption> options;
 
   /// 时间控件只到日期。
   final bool dateOnly;
+
+  /// 下拉可以多选。
+  final bool multiple;
+
+  /// 初始值（`initdata`）：规则隐藏并要求清空时回到它。
+  final Object? initial;
+
+  /// 输入框里的提示。
+  final String? placeholder;
 }
 
 /// 可以增减行的一组栏（重复表），如「其他申请人」。
@@ -84,7 +112,11 @@ class FormRepeat extends FormBlock {
   final List<HallFormField> columns;
 }
 
-/// 本客户端认得的栏，以及各自的填写值形状（取自真实的已提交表单）。
+/// 本客户端认得的栏，以及各自的填写值形状。
+///
+/// 形状的出处：文字、单选、时间、图片、重复表取自真实的已提交表单；下拉、复选
+/// 取自网页 `getResult` 对它们的换算（下拉 `{name, value}`，下拉 V2 与复选是选项
+/// 对象的数组）。
 enum FieldKind {
   /// 单行输入（`dInput`）：字符串。
   text,
@@ -92,30 +124,51 @@ enum FieldKind {
   /// 多行输入（`dmultiInputs`）：字符串。
   multiline,
 
+  /// 小数（`dNumericInput`）：字符串。
+  number,
+
   /// 用户信息（`dUser`），由系统按发起人、审批人填好：字符串。
   user,
 
+  /// 流水号（`dSerial`），提交后由系统生成：字符串。
+  serial,
+
   /// 单选（`dRadio`）：`{name, value}`，没选是空对象或 null。
   radio,
+
+  /// 下拉（`dSelect` 单选，`dSelectV2` 可多选）：见上。
+  select,
+
+  /// 复选（`dCheckbox`）：选项对象的数组。
+  checkbox,
 
   /// 时间（`dCalendar`）：ISO 8601 字符串。
   date,
 
   /// 上传图片（`dXImage`）：数组。只见过空数组，元素的形状未知。
   images,
+
+  /// 人员搜索（`dUserSearch`）：`{uid, name, read_show_name}`，没选时都是空串。
+  person,
 }
 
 const _kinds = {
   'dInput': FieldKind.text,
   'dmultiInputs': FieldKind.multiline,
+  'dNumericInput': FieldKind.number,
   'dUser': FieldKind.user,
+  'dSerial': FieldKind.serial,
   'dRadio': FieldKind.radio,
+  'dSelect': FieldKind.select,
+  'dSelectV2': FieldKind.select,
+  'dCheckbox': FieldKind.checkbox,
   'dCalendar': FieldKind.date,
   'dXImage': FieldKind.images,
+  'dUserSearch': FieldKind.person,
 };
 
-/// 不画在表单上的控件：规则（显隐、数据源、转化、验证、运算）、变量、弹窗提示、
-/// 打印分页。它们改变别的栏，自己不占一栏。
+/// 不画在表单上的控件：规则（数据源、转化、验证、运算）、变量、弹窗提示、打印
+/// 分页。它们改变别的栏，自己不占一栏。显隐规则另外处理，见 [ShowHideRule]。
 const _invisible = {
   'dDataSource', 'dConversion', 'dValidate', 'dCount', 'dVariate', 'dAlert', 'dPageSplit',
 };
@@ -123,17 +176,23 @@ const _invisible = {
 /// 排版用的容器：普通表格，以及「一行一列」。
 const _containers = {'dTable', 'dOneColumn'};
 
+final _site = Uri.parse('https://service.ruc.edu.cn/');
+
 /// 解析的结果。
 sealed class HallFormParse {
   const HallFormParse();
 }
 
 class HallForm extends HallFormParse {
-  const HallForm({required this.id, required this.name, required this.blocks});
+  const HallForm({required this.id, required this.name, required this.blocks, this.rules = const []});
 
   final int id;
   final String name;
   final List<FormBlock> blocks;
+
+  /// 这一环节要执行的显隐规则，按定义里的顺序。查看已提交的表单时为空：网页在
+  /// 规则控件只读时不执行规则（`countResult` 开头的判断）。
+  final List<ShowHideRule> rules;
 }
 
 class HallFormUnsupported extends HallFormParse {
@@ -201,15 +260,32 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
       return null;
     }
     final data = (p['attr'] as Map<String, dynamic>)['data'] as Map<String, dynamic>;
+    final choosing = kind == FieldKind.radio || kind == FieldKind.select || kind == FieldKind.checkbox;
+    // 选项从接口现取的下拉（`isRemote`），选项要等接口回来才知道。
+    if (choosing && data['isRemote'] == true) {
+      reasons.add('远程选项的下拉');
+      return null;
+    }
+    final options = [
+      if (choosing)
+        for (final o in (data['options'] as List?) ?? const [])
+          FieldOption('${(o as Map)['name']}'.trim(), '${o['value']}'.trim()),
+    ];
+    if (choosing && options.isEmpty) {
+      reasons.add('没有选项的 $type');
+      return null;
+    }
+    final placeholder = '${data['placeholder'] ?? ''}'.trim();
     return HallFormField(
       key: p['key'] as String,
       kind: kind,
       label: label(p),
       access: access(p),
-      options: kind == FieldKind.radio
-          ? [for (final o in data['options'] as List) '${(o as Map)['name']}'.trim()]
-          : const [],
+      options: options,
       dateOnly: kind == FieldKind.date && data['datetype'] == 'date',
+      multiple: type == 'dSelectV2' && data['isMultiple'] == true,
+      initial: p['initdata'],
+      placeholder: placeholder.isEmpty ? null : placeholder,
     );
   }
 
@@ -234,6 +310,19 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
     ];
   }
 
+  final rules = <ShowHideRule>[];
+
+  /// 显隐规则。规则控件只读或不显示时网页不执行它，这里也不收。
+  void rule(Map<String, dynamic> p) {
+    final a = access(p);
+    if (a == FieldAccess.hidden || a == FieldAccess.readonly) return;
+    try {
+      rules.add(ShowHideRule.parse(p['key'] as String, (p['attr'] as Map<String, dynamic>)['data'] as Map<String, dynamic>));
+    } on RuleUnsupported catch (error) {
+      reasons.add('显隐规则：${error.reason}');
+    }
+  }
+
   void place(String key) {
     final p = all[key];
     if (p == null) throw FormatException('表单 $id 的布局里有不存在的控件 $key');
@@ -254,17 +343,49 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
         // 表头那一行是一格一段文字，只给电脑上看；列名取栏自己的说明。
         if (c['type'] == 'dOneInput') continue;
         final f = field(c);
-        if (f != null) columns.add(HallFormField(key: f.key, kind: f.kind, label: f.label?.replaceAll(RegExp(r'[:：]$'), ''), access: f.access, options: f.options, dateOnly: f.dateOnly));
+        if (f != null) {
+          columns.add(HallFormField(
+            key: f.key,
+            kind: f.kind,
+            label: f.label?.replaceAll(RegExp(r'[:：]$'), ''),
+            access: f.access,
+            options: f.options,
+            dateOnly: f.dateOnly,
+            multiple: f.multiple,
+            initial: f.initial,
+            placeholder: f.placeholder,
+          ));
+        }
       }
       final a = access(p);
       if (a != FieldAccess.hidden) blocks.add(FormRepeat(key: key, label: label(p), access: a, columns: columns));
     } else if (type == 'dOneInput') {
       if (!shown) return;
       final text = '${p['data'] ?? ''}'.trim();
-      if (text.isNotEmpty) blocks.add(FormNote(text));
+      if (text.isNotEmpty) blocks.add(FormNote.plain(text));
+    } else if (type == 'dmultiText') {
+      if (!shown) return;
+      try {
+        final note = parseGuide('${p['data'] ?? ''}', base: _site);
+        if (note.isNotEmpty) blocks.add(FormNote(note));
+      } on FormatException catch (error) {
+        reasons.add('多行文本：${error.message}');
+      }
+    } else if (type == 'dImage') {
+      // 表单里的一张静态图（表头、示意图），不是上传。
+      if (!shown) return;
+      final src = '${p['data'] ?? ''}'.trim();
+      if (src.isNotEmpty) blocks.add(FormNote([GuideImage(_site.resolve(src))]));
+    } else if (type == 'dLink') {
+      // 固定链接，多是模板文件的下载地址。地址只剩查询串（`?file_name=…`）的是
+      // 网页上也打不开的空链接，不显示。
+      if (!shown) return;
+      final href = '${(p['attr'] as Map)['data']['href'] ?? ''}'.trim();
+      if (href.isEmpty || href.startsWith('?')) return;
+      final text = label(p) ?? '${p['data'] ?? ''}'.trim();
+      blocks.add(FormNote([GuideParagraph([GuideRun(text, link: _site.resolve(href))])]));
     } else if (type == 'dShowHide') {
-      // 显隐规则决定别的栏一开始看不看得见，规则还没有求值器。
-      reasons.add('逻辑显隐');
+      rule(p);
     } else if (!_invisible.contains(type)) {
       if (!shown) return;
       final f = field(p);
@@ -280,14 +401,24 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
     if (placed.contains(key)) continue;
     final type = p['type'] as String;
     if (type == 'dShowHide') {
-      reasons.add('逻辑显隐');
+      rule(p);
     } else if (!_invisible.contains(type) && type != 'dOneInput') {
       reasons.add('不在布局里的控件 $type');
     }
   }
 
   if (reasons.isNotEmpty) return HallFormUnsupported(id: id, name: name, reasons: reasons.toList());
-  return HallForm(id: id, name: name, blocks: blocks);
+  return HallForm(id: id, name: name, blocks: blocks, rules: rules);
+}
+
+/// 在当前填写值下，规则对各栏的作用。没被规则提到的栏不在结果里。
+Map<String, FieldEffect> evaluateRules(HallForm form, Map<String, Object?> values) {
+  final effects = <String, FieldEffect>{};
+  Object? scope(String key) => ruleValueOf(key, values[key]);
+  for (final rule in form.rules) {
+    rule.apply(scope, effects);
+  }
+  return effects;
 }
 
 /// 一栏填写值写成给人看的文字；没填为 null。
@@ -297,7 +428,7 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
 String? formValueText(HallFormField field, Object? raw) {
   if (raw == null) return null;
   switch (field.kind) {
-    case FieldKind.text || FieldKind.multiline || FieldKind.user:
+    case FieldKind.text || FieldKind.multiline || FieldKind.user || FieldKind.number || FieldKind.serial:
       // 重复表里的序号这类栏，值是数字。
       if (raw is! String && raw is! num) throw FormatException('${field.key} 的值是 ${raw.runtimeType}');
       final text = '$raw'.trim();
@@ -307,6 +438,24 @@ String? formValueText(HallFormField field, Object? raw) {
       if (raw is! Map) throw FormatException('单选 ${field.key} 的值是 ${raw.runtimeType}');
       final name = '${raw['name'] ?? ''}'.trim();
       return name.isEmpty ? null : name;
+    case FieldKind.select || FieldKind.checkbox:
+      // 单个选项对象，或选项对象（也可能是裸的 value）的数组。
+      final picked = raw is List ? raw : [raw];
+      final names = [
+        for (final item in picked)
+          switch (item) {
+            final Map m when '${m['name'] ?? ''}'.trim().isNotEmpty => '${m['name']}'.trim(),
+            final Map m => _optionName(field, m['value']),
+            final Object value => _optionName(field, value),
+            null => throw FormatException('${field.key} 的选项是 null'),
+          },
+      ];
+      return names.isEmpty ? null : names.join('、');
+    case FieldKind.person:
+      if (raw is! Map) throw FormatException('人员 ${field.key} 的值是 ${raw.runtimeType}');
+      final shown = '${raw['read_show_name'] ?? ''}'.trim();
+      final name = '${raw['name'] ?? ''}'.trim();
+      return shown.isNotEmpty ? shown : (name.isEmpty ? null : name);
     case FieldKind.date:
       if (raw is! String) throw FormatException('时间 ${field.key} 的值是 ${raw.runtimeType}');
       if (raw.trim().isEmpty) return null;
@@ -319,6 +468,12 @@ String? formValueText(HallFormField field, Object? raw) {
       if (raw.isEmpty) return null;
       throw FormatException('图片 ${field.key} 有内容，这种值的形状还没见过');
   }
+}
+
+String _optionName(HallFormField field, Object? value) {
+  final match = field.options.where((o) => o.value == '$value').firstOrNull;
+  if (match == null) throw FormatException('${field.key} 的值 $value 不在选项里');
+  return match.name;
 }
 
 /// 一张已提交的表：定义解析的结果，加上填写值。

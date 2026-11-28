@@ -10,6 +10,7 @@ import '../../systems/hall/hall.dart';
 import '../async_view.dart';
 import '../failure.dart';
 import '../web_page.dart';
+import 'guide_view.dart';
 import 'hall_matter_page.dart';
 
 /// 一条申请提交了的内容：每张表从上到下一栏一行，标题在上、填写值在下。
@@ -109,11 +110,11 @@ class _FilledForm extends StatelessWidget {
       switch (block) {
         case HallFormField():
           run.add(row(block, values[block.key]));
-        case FormNote(:final text):
+        case FormNote(blocks: final note):
           flush();
           children.add(Padding(
             padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.m),
-            child: Text(text, style: t.rowMeta),
+            child: GuideView(blocks: note, card: false, style: t.rowMeta),
           ));
         case FormRepeat(:final label, :final columns, :final key):
           flush();
