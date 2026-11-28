@@ -119,7 +119,7 @@ void main() {
     expect(find.text('网络与通信01'), findsOneWidget);
     expect(find.text('立德807 · 第 7–9 节'), findsOneWidget);
     expect(find.text('分布式系统01 · 明德主楼'), findsOneWidget);
-    expect(find.text('今天还有 2 节'), findsOneWidget);
+    expect(find.text('今日剩余 2 节'), findsOneWidget);
   });
 
   testWidgets('今天的都过去了：显示往后最近有安排的那一天', (tester) async {
@@ -141,14 +141,14 @@ void main() {
     expect(find.text('08:00'), findsOneWidget);
     // 今天是周日时，明天已经是下周：要多问一次下周。
     final sunday = DateTime.now().weekday == DateTime.sunday;
-    expect(find.text(sunday ? '本周的安排已结束' : '今天的安排已结束'), findsOneWidget);
+    expect(find.text(sunday ? '本周安排已结束' : '今日安排已结束'), findsOneWidget);
     expect(portal.asked, hasLength(sunday ? 2 : 1));
   });
 
   testWidgets('两周都没有才说没有，只按周问两次', (tester) async {
     final portal = await _show(tester, {});
 
-    expect(find.text('两周内没有安排'), findsOneWidget);
+    expect(find.text('两周内暂无安排'), findsOneWidget);
     expect(portal.asked, hasLength(2));
   });
 }

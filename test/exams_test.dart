@@ -96,7 +96,7 @@ void main() {
 
   testWidgets('本学期没有考试就直说', (tester) async {
     await _show(tester, 'emptyTable');
-    expect(find.text('本学期还没有考试安排'), findsOneWidget);
+    expect(find.text('本学期暂无考试安排'), findsOneWidget);
   });
 
   testWidgets('有考试：按场次分组，冲突的标出来，没分考场的写待定', (tester) async {
