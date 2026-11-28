@@ -14,10 +14,10 @@ import 'tile_levels.dart';
 import 'tile_options.dart';
 import 'tile_surface.dart';
 
-/// 磁贴分三种：看信息的、进一个功能的、做一件事的。
+/// 磁贴按用户找东西的思路分四类：课、钱、住和场地、办事。
 ///
-/// 只影响「添加磁贴」里怎么分组；画法由各自的 [TileSpec.build] 定。
-enum TileKind { info, feature, action }
+/// 只影响磁贴库里怎么分组；画法由各自的 [TileSpec.build] 定。
+enum TileCategory { classes, card, campus, affairs }
 
 /// 「今天」页上一块磁贴点了以后要去的、页面之外的地方：切到别的标签页。
 class TodayNav {
@@ -33,7 +33,7 @@ class TodayNav {
 class TileSpec {
   const TileSpec({
     required this.id,
-    required this.kind,
+    required this.category,
     required this.icon,
     required this.label,
     required this.min,
@@ -48,7 +48,7 @@ class TileSpec {
 
   /// 存进布局里的名字。与 [AppFeature.id] 相同的就是同一个功能。
   final String id;
-  final TileKind kind;
+  final TileCategory category;
   final IconData icon;
   final String Function(L10n) label;
   final (int, int) min;
@@ -98,11 +98,11 @@ class TileLimits {
 AppFeature _feature(String id) => features.firstWhere((f) => f.id == id);
 
 /// 磁贴作为一个功能入口：图标与名字照搬功能登记处，点了打开那个功能。
-TileSpec _featureTile(String id, TileKind kind) {
+TileSpec _featureTile(String id, TileCategory category) {
   final f = _feature(id);
   return TileSpec(
     id: id,
-    kind: kind,
+    category: category,
     icon: f.icon,
     label: f.label,
     min: (1, 1),
@@ -119,6 +119,7 @@ TileSpec _featureTile(String id, TileKind kind) {
 /// 有信息可看的功能：图标、名字、打开方式照搬功能登记处，内容自己画。
 TileSpec _infoTile(
   String id, {
+  required TileCategory category,
   required (int, int) min,
   required (int, int) max,
   required (int, int) size,
@@ -130,7 +131,7 @@ TileSpec _infoTile(
   final f = _feature(id);
   return TileSpec(
     id: id,
-    kind: TileKind.info,
+    category: category,
     icon: f.icon,
     label: f.label,
     min: min,
@@ -148,7 +149,7 @@ TileSpec _infoTile(
 final List<TileSpec> tileSpecs = [
   TileSpec(
     id: 'schedule',
-    kind: TileKind.info,
+    category: TileCategory.classes,
     icon: Icons.schedule_rounded,
     label: (l10n) => l10n.tileSchedule,
     min: (2, 1),
@@ -161,7 +162,7 @@ final List<TileSpec> tileSpecs = [
   ),
   TileSpec(
     id: 'week',
-    kind: TileKind.info,
+    category: TileCategory.classes,
     icon: Icons.date_range_outlined,
     label: (l10n) => l10n.tileWeek,
     min: (1, 1),
@@ -173,7 +174,7 @@ final List<TileSpec> tileSpecs = [
   ),
   TileSpec(
     id: 'newGrades',
-    kind: TileKind.info,
+    category: TileCategory.classes,
     icon: Icons.new_releases_outlined,
     label: (l10n) => l10n.tileNewGrades,
     min: (1, 1),
@@ -187,7 +188,7 @@ final List<TileSpec> tileSpecs = [
   ),
   TileSpec(
     id: 'weekClasses',
-    kind: TileKind.info,
+    category: TileCategory.classes,
     icon: Icons.view_week_outlined,
     label: (l10n) => l10n.tileWeekClasses,
     min: (1, 1),
@@ -198,7 +199,7 @@ final List<TileSpec> tileSpecs = [
   ),
   TileSpec(
     id: 'spending',
-    kind: TileKind.info,
+    category: TileCategory.card,
     icon: Icons.receipt_long_outlined,
     label: (l10n) => l10n.tileSpending,
     min: (1, 1),
@@ -211,6 +212,7 @@ final List<TileSpec> tileSpecs = [
   ),
   _infoTile(
     'reservations',
+    category: TileCategory.campus,
     min: (2, 1),
     max: (4, 3),
     size: (4, 1),
@@ -220,7 +222,7 @@ final List<TileSpec> tileSpecs = [
   ),
   TileSpec(
     id: 'balance',
-    kind: TileKind.info,
+    category: TileCategory.card,
     icon: Icons.account_balance_wallet_outlined,
     label: (l10n) => l10n.cardBalance,
     min: (1, 1),
@@ -234,6 +236,7 @@ final List<TileSpec> tileSpecs = [
   ),
   _infoTile(
     'power',
+    category: TileCategory.campus,
     min: (1, 1),
     max: (4, 2),
     size: (2, 2),
@@ -244,6 +247,7 @@ final List<TileSpec> tileSpecs = [
   ),
   _infoTile(
     'notices',
+    category: TileCategory.affairs,
     min: (4, 1),
     max: (4, 4),
     size: (4, 3),
@@ -253,6 +257,7 @@ final List<TileSpec> tileSpecs = [
   ),
   _infoTile(
     'exams',
+    category: TileCategory.classes,
     min: (2, 1),
     max: (4, 3),
     size: (2, 2),
@@ -260,6 +265,7 @@ final List<TileSpec> tileSpecs = [
   ),
   _infoTile(
     'freeRooms',
+    category: TileCategory.campus,
     min: (1, 1),
     max: (4, 2),
     size: (2, 2),
@@ -268,18 +274,19 @@ final List<TileSpec> tileSpecs = [
   ),
   _infoTile(
     'applications',
+    category: TileCategory.affairs,
     min: (1, 1),
     max: (4, 3),
     size: (2, 2),
     build: (extent) => ApplicationsTile(extent: extent),
     level: applicationsLevel,
   ),
-  _featureTile('grades', TileKind.feature),
-  _featureTile('hall', TileKind.feature),
-  _featureTile('booking', TileKind.feature),
+  _featureTile('grades', TileCategory.classes),
+  _featureTile('hall', TileCategory.affairs),
+  _featureTile('booking', TileCategory.campus),
   TileSpec(
     id: 'payCode',
-    kind: TileKind.action,
+    category: TileCategory.card,
     icon: Icons.qr_code_2_rounded,
     label: (l10n) => l10n.cardPayCode,
     min: (1, 1),
@@ -295,7 +302,7 @@ final List<TileSpec> tileSpecs = [
   ),
   TileSpec(
     id: 'scan',
-    kind: TileKind.action,
+    category: TileCategory.card,
     icon: Icons.qr_code_scanner_rounded,
     label: (l10n) => l10n.cardScan,
     min: (1, 1),
@@ -309,7 +316,7 @@ final List<TileSpec> tileSpecs = [
     ),
     open: (context, _) => ScanPage.open(context),
   ),
-  _featureTile('waterCode', TileKind.action),
+  _featureTile('waterCode', TileCategory.card),
 ];
 
 /// 学校服务的快捷方式，名字是「service:编号」。服务有六百多项，不逐一登记，
@@ -322,7 +329,7 @@ TileSpec _serviceTile(String id) {
   final serviceId = int.parse(id.substring(_servicePrefix.length));
   return TileSpec(
     id: id,
-    kind: TileKind.feature,
+    category: TileCategory.affairs,
     icon: Icons.public_rounded,
     label: (l10n) => l10n.tileService,
     min: (1, 1),

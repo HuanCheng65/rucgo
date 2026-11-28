@@ -1,0 +1,50 @@
+import 'package:flutter/widgets.dart';
+
+/// 动效令牌。
+///
+/// 设计规范把状态变化分成四类，每类一种曲线、一档节奏，界面代码只取这里的值，
+/// 不在调用处写时长与曲线：
+///
+/// | 类别 | 例子 | 取 |
+/// |---|---|---|
+/// | 即时反馈 | 按压、选中、开关 | [press] / [pressCurve] |
+/// | 元素进出与变化 | 出现、消失、换内容、改大小 | [enter] / [exit]，[enterCurve] / [exitCurve] |
+/// | 页面与层级转场 | 弹出面板、滚到某处 | [page] / [pageCurve] |
+/// | 跟手与惯性 | 拖动、松手回位、让位 | [spring]，速度从手势接过来 |
+///
+/// 开了系统的「减少动态效果」时，位移与缩放直接到位，见 [reduced]。
+abstract final class Motion {
+  /// 即时反馈：按下立即响应，松开时回弹。
+  static const press = Duration(milliseconds: 120);
+  static const pressCurve = Curves.easeOutCubic;
+
+  /// 元素进入、变化：快速减速。
+  static const enter = Duration(milliseconds: 240);
+  static const enterCurve = Cubic(0.2, 0, 0, 1);
+
+  /// 元素退出：比进入更快，向外加速离开。
+  static const exit = Duration(milliseconds: 160);
+  static const exitCurve = Cubic(0.3, 0, 1, 1);
+
+  /// 页面与层级转场，稍慢，交代前后关系。
+  static const page = Duration(milliseconds: 360);
+  static const pageCurve = Cubic(0.2, 0, 0, 1);
+
+  /// 跟手的东西松手以后、被推开的东西让位时用的弹簧。
+  ///
+  /// 阻尼比略低于 1：落位时有一点点收住的感觉，但不越过终点来回晃（规范里的
+  /// 「不做回弹过头」）。刚度定在约 0.3 秒落定，与 [enter] 同一档快慢。
+  static final spring = SpringDescription.withDampingRatio(
+    mass: 1,
+    stiffness: 380,
+    ratio: 0.92,
+  );
+
+  /// 系统要求减少动态效果。位移、缩放类的动效此时直接切换。
+  static bool reduced(BuildContext context) =>
+      MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+
+  /// 减少动态效果时为零，否则原样交回。
+  static Duration of(BuildContext context, Duration d) =>
+      reduced(context) ? Duration.zero : d;
+}

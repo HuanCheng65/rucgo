@@ -5,11 +5,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../design/motion.dart';
 import '../../../design/tokens.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/tile_grid.dart';
 import '../../../state/today_tiles.dart';
 import 'smart_stack.dart';
+import 'spring_positioned.dart';
 import 'stack_sheet.dart';
 import 'tile_options.dart';
 import 'tile_settings_sheet.dart';
@@ -34,7 +36,11 @@ class TileBoard extends ConsumerStatefulWidget {
     required this.editing,
     required this.onEdit,
     this.reveal,
+    this.drop,
   });
+
+  /// 从磁贴库里直接拖过来的那一块，经由它告诉网格手指在哪。
+  final TileDropController? drop;
 
   final TodayNav nav;
   final bool editing;
@@ -49,6 +55,33 @@ class TileBoard extends ConsumerStatefulWidget {
   ConsumerState<TileBoard> createState() => _TileBoardState();
 }
 
+/// 从网格之外（磁贴库）拖进来一块新磁贴。
+///
+/// 拖着的样子由拖的那一方自己画（它在面板退下去以后浮在页面上）；网格只管手指
+/// 下面那块落点，以及其余磁贴照常让位。松手时 [commit] 把它放下：加进布局，
+/// 其余磁贴停在让开后的位置。
+class TileDropController {
+  _TileBoardState? _board;
+
+  /// 开始拖一块 [w]×[h] 的。
+  void start(int w, int h) => _board?._incomingStart(w, h);
+
+  /// 手指移到了 [global]，手指在拖着的那块里的位置是 [grab]（按网格里的大小量）。
+  void move(Offset global, Offset grab) => _board?._incomingMove(global, grab);
+
+  /// 落点在屏幕上的位置；还没有落点时为 null。
+  Rect? landing() => _board?._incomingLanding();
+
+  /// 放下：把 [member] 加在落点上，返回新这一块的键；没有在拖就是 null。
+  Future<String?> commit(String member) async => _board?._incomingCommit(member);
+
+  /// 不放了：其余磁贴回到原处。
+  void cancel() => _board?._incomingCancel();
+}
+
+/// 从磁贴库拖进来、还没放下的那一块在布局里的键。
+const _incoming = '#incoming';
+
 /// 正在拖或者正在改大小的那一块。
 class _Gesture {
   _Gesture({required this.key, required this.start, required this.grab, required this.from});
@@ -59,7 +92,8 @@ class _Gesture {
   final List<GridRect> start;
 
   /// 拖动：手指相对磁贴左上角的位置。改大小：按下时手指的全局位置。
-  final Offset grab;
+  /// 从磁贴库拖进来的，拿起后才知道手指在哪，所以可以改。
+  Offset grab;
 
   /// 按下时这块的位置与大小。
   final GridRect from;
@@ -94,6 +128,9 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
   _Gesture? _drag;
   _Gesture? _resize;
 
+  /// 刚松手的那一块与手指当时的速度，只在松手后的那一帧用。
+  Map<Key, Offset> _released = const {};
+
   /// 拖到屏幕上下边缘时让页面跟着滚。
   Timer? _scroller;
   Offset? _pointer;
@@ -118,6 +155,74 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
   void initState() {
     super.initState();
     _clock;
+    widget.drop?._board = this;
+  }
+
+  @override
+  void didUpdateWidget(TileBoard old) {
+    super.didUpdateWidget(old);
+    if (old.drop != widget.drop) {
+      if (old.drop?._board == this) old.drop!._board = null;
+      widget.drop?._board = this;
+    }
+  }
+
+  // ----- 从磁贴库拖进来 -----
+
+  void _incomingStart(int w, int h) {
+    final rects = [for (final s in ref.read(todayTilesProvider)) s.rect];
+    // 先放在最下面：手指还没到网格上时，就落在那里。
+    final from = GridRect(_incoming, 0, gridHeight(rects), w, h);
+    final start = [...rects, from];
+    setState(() {
+      _drag = _Gesture(key: _incoming, start: start, grab: Offset.zero, from: from)
+        ..preview = start
+        ..lifted = true;
+    });
+    _scroller?.cancel();
+    _scroller = Timer.periodic(const Duration(milliseconds: 16), (_) => _autoScroll());
+  }
+
+  void _incomingMove(Offset global, Offset grab) {
+    final drag = _drag;
+    if (drag == null || drag.key != _incoming) return;
+    drag.grab = grab;
+    _pointer = global;
+    _follow();
+  }
+
+  Rect? _incomingLanding() {
+    final drag = _drag;
+    final r = drag?.preview?.where((r) => r.key == _incoming).firstOrNull;
+    if (drag == null || r == null || !mounted) return null;
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.attached) return null;
+    final topLeft = box.localToGlobal(Offset(r.x * _step, r.y * _step));
+    return topLeft & Size(_span(r.w), _span(r.h));
+  }
+
+  Future<String?> _incomingCommit(String member) async {
+    final drag = _drag;
+    if (drag == null || drag.key != _incoming) return null;
+    _stopIncoming();
+    final preview = drag.preview ?? drag.start;
+    final rect = preview.firstWhere((r) => r.key == _incoming);
+    return ref.read(todayTilesProvider.notifier).insert(
+          member,
+          rect,
+          [for (final r in preview) if (r.key != _incoming) r],
+        );
+  }
+
+  void _incomingCancel() {
+    if (_drag?.key == _incoming) _stopIncoming();
+  }
+
+  void _stopIncoming() {
+    _scroller?.cancel();
+    _scroller = null;
+    _pointer = null;
+    if (mounted) setState(() => _drag = null);
   }
 
   /// 各块磁贴的内容，按「哪块、哪一层、多大」记住。拖动时每挪一下都要重排整个
@@ -132,6 +237,7 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
   void dispose() {
     _clock.cancel();
     _scroller?.cancel();
+    if (widget.drop?._board == this) widget.drop!._board = null;
     _ring.dispose();
     super.dispose();
   }
@@ -179,7 +285,8 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
 
     final me = drag.from;
     final over = drag.start
-        .where((r) => r.key != me.key && r.w == me.w && r.h == me.h && rectOf(r).contains(finger))
+        // 从磁贴库拖进来的不对调、不叠放：它还不在页面上。
+        .where((r) => me.key != _incoming && r.key != me.key && r.w == me.w && r.h == me.h && rectOf(r).contains(finger))
         .firstOrNull;
     if (over != null) {
       final rect = rectOf(over);
@@ -236,7 +343,15 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
     _follow();
   }
 
-  void _dragEnd() {
+  void _dragEnd([Offset velocity = Offset.zero]) {
+    // 松手时手指的速度交给落位的弹簧，甩得太猛的削掉一些，免得冲过头。
+    final speed = velocity.distance;
+    const most = 1500.0;
+    _released = {
+      if (_drag case final drag?)
+        ValueKey(drag.key): speed > most ? velocity * (most / speed) : velocity,
+    };
+    WidgetsBinding.instance.addPostFrameCallback((_) => _released = const {});
     _scroller?.cancel();
     _scroller = null;
     _pointer = null;
@@ -337,8 +452,8 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
       ];
 
       return AnimatedSize(
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
+        duration: Motion.of(context, Motion.enter),
+        curve: Motion.enterCurve,
         alignment: Alignment.topCenter,
         // 移除按钮伸出磁贴外一点，高度变化时不能裁掉它。
         clipBehavior: Clip.none,
@@ -371,9 +486,9 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
               // 磁贴就停在原地不动了。
               for (final slot in ordered)
                 if (drag != null && drag.lifted && slot.key == drag.key)
-                  AnimatedPositioned(
+                  SpringPositioned(
                     key: ValueKey(slot.key),
-                    duration: Duration.zero,
+                    tracking: true,
                     left: drag.floating!.dx,
                     top: drag.floating!.dy,
                     width: _span(drag.from.w),
@@ -404,13 +519,13 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
     if (key == null || key == _revealed) return;
     _revealed = key;
     // 网格的高度是动画长高的，等它长完再滚，否则滚不到最下面那一行。
-    Future<void>.delayed(const Duration(milliseconds: 240), () {
+    Future<void>.delayed(Motion.enter, () {
       final target = _revealKey.currentContext;
       if (!mounted || target == null || !target.mounted) return;
       Scrollable.ensureVisible(target,
           alignment: 0.5,
-          duration: const Duration(milliseconds: 320),
-          curve: Curves.easeOutCubic);
+          duration: Motion.of(context, Motion.page),
+          curve: Motion.pageCurve);
     });
   }
 
@@ -437,10 +552,9 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
 
   Widget _placed(GridRect r, double Function(int) offset,
           {required Key key, required Widget child}) =>
-      AnimatedPositioned(
+      SpringPositioned(
         key: key,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
+        velocity: _released[key] ?? Offset.zero,
         left: offset(r.x),
         top: offset(r.y),
         width: _span(r.w),
@@ -519,7 +633,7 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
 
     void start(LongPressStartDetails d) => _dragStart(slot.key, d.globalPosition, rects);
     void move(LongPressMoveUpdateDetails d) => _dragMove(d.globalPosition);
-    void end(LongPressEndDetails _) => _dragEnd();
+    void end(LongPressEndDetails d) => _dragEnd(d.velocity.pixelsPerSecond);
 
     final body = RawGestureDetector(
       // 编辑时磁贴内容不接收点按（见下面的 IgnorePointer），这里得自己接住。
@@ -560,8 +674,8 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
         scale: lifted
             ? (_drag?.over != null ? 0.72 : 1.04)
             : (editing && !target ? _editScale : 1),
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOutCubic,
+        duration: Motion.of(context, Motion.press),
+        curve: Motion.pressCurve,
         child: CustomPaint(
           // 手指在这块上：淡淡一圈，松手是对调；停在正中，深色描边一圈圈画满，
           // 画满再松手是叠放。
@@ -635,6 +749,9 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
 /// 叠放的几层：左右滑换一层，底下一排小点说明有几层、在第几层。
 ///
 /// 左右滑而不是上下滑：上下是页面在滚，叠放夹在中间会抢走滚动。
+///
+/// 小点跟着手指走：滑到一半，当前那颗就缩回一半、下一颗长出一半。颜色按小点底下
+/// 那块底的深浅取（见 [TileBackdrop]），滑动途中在两层的颜色之间过渡。
 class _Layers extends StatefulWidget {
   const _Layers({
     super.key,
@@ -653,15 +770,42 @@ class _Layers extends StatefulWidget {
 
 class _LayersState extends State<_Layers> {
   late final _pages = PageController(initialPage: widget.layer);
+  final _backdrops = <TileBackdropController>[];
+
+  /// 正在自动翻过去：途经的几层不算手动翻到。
+  bool _auto = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _fitBackdrops();
+  }
+
+  void _fitBackdrops() {
+    while (_backdrops.length < widget.pages.length) {
+      _backdrops.add(TileBackdropController());
+    }
+    while (_backdrops.length > widget.pages.length) {
+      _backdrops.removeLast().dispose();
+    }
+  }
 
   @override
   void didUpdateWidget(_Layers old) {
     super.didUpdateWidget(old);
+    _fitBackdrops();
     // 层数变了（叠上一层、面板里移走一层）时，跳到网格记着的那一层。等这一帧
     // 建完再跳：跳页会回调 onPageChanged，它要改网格的状态，建的途中改不得。
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _pages.hasClients && _pages.page?.round() != widget.layer) {
+      if (!mounted || !_pages.hasClients || _pages.page?.round() == widget.layer) return;
+      // 智能轮换翻到另一层：滑过去，让人看见换了一层；减少动态效果时直接换。
+      if (Motion.reduced(context) || (old.pages.length != widget.pages.length)) {
         _pages.jumpToPage(widget.layer);
+      } else {
+        _auto = true;
+        _pages
+            .animateToPage(widget.layer, duration: Motion.page, curve: Motion.pageCurve)
+            .whenComplete(() => _auto = false);
       }
     });
   }
@@ -669,43 +813,109 @@ class _LayersState extends State<_Layers> {
   @override
   void dispose() {
     _pages.dispose();
+    for (final b in _backdrops) {
+      b.dispose();
+    }
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    return Stack(
-      children: [
-        PageView(
-          controller: _pages,
-          onPageChanged: widget.onLayer,
-          children: widget.pages,
-        ),
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 6,
-          child: IgnorePointer(
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                for (var i = 0; i < widget.pages.length; i++)
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    margin: const EdgeInsets.symmetric(horizontal: 2),
-                    width: i == widget.layer ? 12 : 5,
-                    height: 5,
-                    decoration: BoxDecoration(
-                      // 底色深浅不一（余额是红底），点用半透明的正文色，深浅底上都看得见。
-                      color: c.textPrimary.withValues(alpha: i == widget.layer ? 0.55 : 0.2),
-                      borderRadius: BorderRadius.circular(Radii.mark),
-                    ),
-                  ),
-              ],
+  Widget build(BuildContext context) => Stack(
+        children: [
+          PageView(
+            controller: _pages,
+            onPageChanged: (i) {
+              if (!_auto) widget.onLayer(i);
+            },
+            children: [
+              for (final (i, page) in widget.pages.indexed)
+                TileBackdrop(controller: _backdrops[i], child: page),
+            ],
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: _Dots.height,
+            child: IgnorePointer(
+              child: ListenableBuilder(
+                listenable: Listenable.merge([_pages, ..._backdrops]),
+                builder: (context, _) => _Dots(
+                  count: widget.pages.length,
+                  page: _pages.hasClients && _pages.position.hasContentDimensions
+                      ? _pages.page ?? widget.layer.toDouble()
+                      : widget.layer.toDouble(),
+                  backdrops: _backdrops,
+                ),
+              ),
             ),
           ),
-        ),
+        ],
+      );
+}
+
+/// 叠放底下那排小点。
+class _Dots extends StatelessWidget {
+  const _Dots({required this.count, required this.page, required this.backdrops});
+
+  final int count;
+
+  /// 此刻翻到第几层，滑动途中是小数。
+  final double page;
+
+  final List<TileBackdropController> backdrops;
+
+  /// 小点所在那一条的高度，小点在正中。
+  static const height = 17.0;
+  static const _dot = 5.0;
+  static const _active = 12.0;
+
+  /// 压在 [backdrop] 上的小点用什么颜色：浅底用深色，深底（余额的红、紧急时的
+  /// 反色、深色主题）用白色。透明度给出主次：当前那颗实一些。
+  static (Color, Color) _inks(Color? backdrop, Color fallback) {
+    final dark = switch (backdrop) {
+      final c? => ThemeData.estimateBrightnessForColor(c) == Brightness.dark,
+      null => ThemeData.estimateBrightnessForColor(fallback) == Brightness.light,
+    };
+    return dark
+        ? (const Color(0xE6FFFFFF), const Color(0x59FFFFFF))
+        : (const Color(0x99000000), const Color(0x33000000));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = context.colors.textPrimary;
+    // 小点中心，相对一层的左上角。
+    Color? under(int i) => switch (backdrops[i].size) {
+          final size? => backdrops[i].colorAt(Offset(size.width / 2, size.height - height / 2)),
+          null => null,
+        };
+
+    final from = page.floor().clamp(0, count - 1);
+    final to = page.ceil().clamp(0, count - 1);
+    final t = page - page.floor();
+    final a = _inks(under(from), fallback);
+    final b = _inks(under(to), fallback);
+    final active = Color.lerp(a.$1, b.$1, t)!;
+    final idle = Color.lerp(a.$2, b.$2, t)!;
+
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        for (var i = 0; i < count; i++)
+          Builder(builder: (context) {
+            // 离当前位置越近越长、越实：0 是正好在这一层，1 及以上是不在。
+            final near = (1 - (page - i).abs()).clamp(0.0, 1.0);
+            return Container(
+              margin: const EdgeInsets.symmetric(horizontal: 2),
+              width: _dot + (_active - _dot) * near,
+              height: _dot,
+              decoration: BoxDecoration(
+                color: Color.lerp(idle, active, near),
+                borderRadius: BorderRadius.circular(Radii.mark),
+              ),
+            );
+          }),
       ],
     );
   }

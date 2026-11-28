@@ -200,7 +200,10 @@ void main() {
     await tester.tap(find.text('成绩'));
     await tester.pumpAndSettle();
     expect(find.text('叠放'), findsOneWidget);
-    await tester.tap(find.text('移出').last);
+    // 成绩是第二层：打开它那一行的「⋯」，选「移出叠放」。
+    await tester.tap(find.byIcon(Icons.more_horiz_rounded).at(1));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('移出叠放'));
     await tester.pumpAndSettle();
 
     expect(container.read(todayTilesProvider).map((s) => s.members), [
