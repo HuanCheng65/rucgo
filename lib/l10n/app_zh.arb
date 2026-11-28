@@ -934,5 +934,10 @@
   "hallLog": "处理记录",
   "hallViewForm": "查看申请内容",
   "tileHallNoOngoing": "暂无办理中的申请",
-  "hallCampusOnly": "仅限校内网络访问"
+  "hallCampusOnly": "仅限校内网络访问",
+  "hallFormUnsupported": "该表单暂不支持在应用内查看",
+  "hallOpenInWeb": "在网页中查看",
+  "hallNotFilled": "未填写",
+  "hallRepeatRow": "第 {index} 行",
+  "@hallRepeatRow": {"placeholders": {"index": {"type": "int"}}}
 }

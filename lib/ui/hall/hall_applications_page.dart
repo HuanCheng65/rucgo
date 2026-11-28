@@ -9,6 +9,7 @@ import '../../systems/hall/hall.dart';
 import '../async_view.dart';
 import '../format.dart';
 import '../web_page.dart';
+import 'hall_form_page.dart';
 import 'hall_matter_page.dart';
 
 /// 我的申请：全部状态，新的在前。上次看过以来状态或环节变了的带圆点。
@@ -103,10 +104,7 @@ class _HallApplicationsPageState extends ConsumerState<HallApplicationsPage> {
   }
 }
 
-/// 一条申请：状态、环节、时间，处理记录，以及查看申请内容（网页）。
-///
-/// 申请内容是一张填过的表，要拿表单定义才能标出每一栏是什么，那是表单原生化那
-/// 一步的事；在那之前打开网页的查看页。
+/// 一条申请：状态、环节、时间，处理记录，以及查看申请内容。
 class HallApplicationPage extends ConsumerWidget {
   const HallApplicationPage({super.key, required this.application});
 
@@ -140,8 +138,8 @@ class HallApplicationPage extends ConsumerWidget {
               padding: const EdgeInsets.fromLTRB(pageInset, Gap.l, pageInset, 0),
               child: RucButton(
                 label: l10n.hallViewForm,
-                icon: Icons.north_east_rounded,
-                onPressed: () => openInApp(context, a.viewPage, a.name),
+                onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(builder: (_) => HallFormPage(application: a))),
               ),
             ),
             Padding(

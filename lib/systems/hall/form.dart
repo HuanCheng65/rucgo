@@ -1,0 +1,332 @@
+/// 办事大厅的表单：一份控件定义（`get-formv` 的 `plugins` 与 `table`），加上服务端
+/// 按环节算好的权限（`start-data`／`deal-data` 的 `auth`），排成手机上从上到下的
+/// 一列。
+///
+/// **定义是给电脑上的 A4 表格画的。**控件放在表格的单元格里，标签多是旁边单元格
+/// 里一段单独的文字（`dOneInput`，`mobileshow` 为假）。网页的手机端不画表格：
+/// 按布局顺序逐格取出 `mobileshow` 为真的控件，以控件自己的 `description` 作
+/// 标题，竖着排。这里照它的做法。
+///
+/// **认不全就整张不认。**解析结果要么是一张完整的表单，要么是
+/// [HallFormUnsupported] 加上原因（哪种控件、哪种权限值没见过），由界面改用网页。
+/// 不能跳过不认识的控件照样画：少一栏的表单看上去完整，用户却以为看到了全部。
+library;
+
+import 'dart:convert';
+
+/// 一栏在当前环节里怎么对待。来自服务端的权限值，含义抄自网页的
+/// `getStatusByType`：
+///
+/// | 权限值 | 显示 | 只读 | 必填 |
+/// |---|---|---|---|
+/// | forbidden、hidden | 否 | — | — |
+/// | front_readonly、readable | 是 | 是 | 否 |
+/// | writable | 是 | 否 | 否 |
+/// | require | 是 | 否 | 是 |
+enum FieldAccess { hidden, readonly, editable, required }
+
+FieldAccess? _accessOf(String auth) => switch (auth) {
+      'forbidden' || 'hidden' => FieldAccess.hidden,
+      'front_readonly' || 'readable' => FieldAccess.readonly,
+      'writable' => FieldAccess.editable,
+      'require' => FieldAccess.required,
+      _ => null,
+    };
+
+/// 表单从上到下的一块。
+sealed class FormBlock {
+  const FormBlock();
+}
+
+/// 一段说明文字（表格里 `mobileshow` 为真的那种 `dOneInput`）。
+class FormNote extends FormBlock {
+  const FormNote(this.text);
+
+  final String text;
+}
+
+/// 一栏。
+class HallFormField extends FormBlock {
+  const HallFormField({
+    required this.key,
+    required this.kind,
+    required this.label,
+    required this.access,
+    this.options = const [],
+    this.dateOnly = false,
+  });
+
+  /// 控件键，如 `Input_51`；填写值按它存取。
+  final String key;
+  final FieldKind kind;
+
+  /// 标题；网页手机端设了不显示标题（`mobileTitleHide`）的为 null。
+  final String? label;
+
+  final FieldAccess access;
+
+  /// 单选的选项名。
+  final List<String> options;
+
+  /// 时间控件只到日期。
+  final bool dateOnly;
+}
+
+/// 可以增减行的一组栏（重复表），如「其他申请人」。
+class FormRepeat extends FormBlock {
+  const FormRepeat({required this.key, required this.label, required this.access, required this.columns});
+
+  final String key;
+  final String? label;
+  final FieldAccess access;
+
+  /// 每一行有哪些栏，按表头的顺序。
+  final List<HallFormField> columns;
+}
+
+/// 本客户端认得的栏，以及各自的填写值形状（取自真实的已提交表单）。
+enum FieldKind {
+  /// 单行输入（`dInput`）：字符串。
+  text,
+
+  /// 多行输入（`dmultiInputs`）：字符串。
+  multiline,
+
+  /// 用户信息（`dUser`），由系统按发起人、审批人填好：字符串。
+  user,
+
+  /// 单选（`dRadio`）：`{name, value}`，没选是空对象或 null。
+  radio,
+
+  /// 时间（`dCalendar`）：ISO 8601 字符串。
+  date,
+
+  /// 上传图片（`dXImage`）：数组。只见过空数组，元素的形状未知。
+  images,
+}
+
+const _kinds = {
+  'dInput': FieldKind.text,
+  'dmultiInputs': FieldKind.multiline,
+  'dUser': FieldKind.user,
+  'dRadio': FieldKind.radio,
+  'dCalendar': FieldKind.date,
+  'dXImage': FieldKind.images,
+};
+
+/// 不画在表单上的控件：规则（显隐、数据源、转化、验证、运算）、变量、弹窗提示、
+/// 打印分页。它们改变别的栏，自己不占一栏。
+const _invisible = {
+  'dDataSource', 'dConversion', 'dValidate', 'dCount', 'dVariate', 'dAlert', 'dPageSplit',
+};
+
+/// 排版用的容器：普通表格，以及「一行一列」。
+const _containers = {'dTable', 'dOneColumn'};
+
+/// 解析的结果。
+sealed class HallFormParse {
+  const HallFormParse();
+}
+
+class HallForm extends HallFormParse {
+  const HallForm({required this.id, required this.name, required this.blocks});
+
+  final int id;
+  final String name;
+  final List<FormBlock> blocks;
+}
+
+class HallFormUnsupported extends HallFormParse {
+  const HallFormUnsupported({required this.id, required this.name, required this.reasons});
+
+  final int id;
+  final String name;
+
+  /// 为什么认不了，如「控件 dSelectV2（下拉）」。去重，按出现先后。
+  final List<String> reasons;
+}
+
+/// 把 `get-formv` 的 `d` 与服务端给这张表的权限（`auth[formId]`）解析成一列。
+///
+/// 权限里缺的控件，网页先找 `defaultAuth`，再没有就用定义里控件自带的 `status`；
+/// 这里一样。
+HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic> auth) {
+  final id = definition['id'] as int;
+  final name = (definition['name'] as String).trim();
+  final plugins = jsonDecode(definition['plugins'] as String) as Map<String, dynamic>;
+  final table = jsonDecode(definition['table'] as String) as Map<String, dynamic>;
+  // 重复表里的控件在 `rtplugins`。没有重复表时它是空数组而不是空对象（PHP 把空
+  // 关联数组编成了 `[]`）。
+  final repeated = switch (plugins['rtplugins']) {
+    final Map<String, dynamic> map => map,
+    List(isEmpty: true) || null => const <String, dynamic>{},
+    final other => throw FormatException('表单 $id 的 rtplugins 是 ${other.runtimeType}'),
+  };
+  final all = <String, Map<String, dynamic>>{
+    ...(plugins['plugins'] as Map<String, dynamic>).cast(),
+    ...repeated.cast(),
+  };
+
+  final reasons = <String>{};
+  final blocks = <FormBlock>[];
+  final placed = <String>{};
+
+  FieldAccess access(Map<String, dynamic> p) {
+    final key = p['key'] as String;
+    final given = auth[key] ?? auth['defaultAuth'];
+    if (given is String) {
+      final value = _accessOf(given);
+      if (value != null) return value;
+      reasons.add('权限值 $given');
+      return FieldAccess.hidden;
+    }
+    final status = p['status'] as Map<String, dynamic>;
+    if (status['isshow'] != true) return FieldAccess.hidden;
+    if (status['readonly'] == true) return FieldAccess.readonly;
+    return status['required'] == true ? FieldAccess.required : FieldAccess.editable;
+  }
+
+  String? label(Map<String, dynamic> p) {
+    final style = (p['attr'] as Map<String, dynamic>)['style'];
+    if (style is Map && style['mobileTitleHide'] == 1) return null;
+    final text = '${p['description'] ?? ''}'.trim();
+    return text.isEmpty ? null : text;
+  }
+
+  HallFormField? field(Map<String, dynamic> p) {
+    final type = p['type'] as String;
+    final kind = _kinds[type];
+    if (kind == null) {
+      reasons.add('控件 $type（${p['pluginname']}）');
+      return null;
+    }
+    final data = (p['attr'] as Map<String, dynamic>)['data'] as Map<String, dynamic>;
+    return HallFormField(
+      key: p['key'] as String,
+      kind: kind,
+      label: label(p),
+      access: access(p),
+      options: kind == FieldKind.radio
+          ? [for (final o in data['options'] as List) '${(o as Map)['name']}'.trim()]
+          : const [],
+      dateOnly: kind == FieldKind.date && data['datetype'] == 'date',
+    );
+  }
+
+  /// 按单元格的先后取出一张表里的控件键。合并掉的单元格没有 `dataid`。
+  ///
+  /// 「一行一列」不是表格，没有 `tableData`：里面的控件以 `lkey` 指向它，按
+  /// `sort` 排。
+  List<String> cells(Map<String, dynamic> p) {
+    if (p['type'] == 'dOneColumn') {
+      final inside = [
+        for (final c in all.values)
+          if (c['lkey'] == p['key']) c,
+      ]..sort((a, b) => (a['sort'] as int).compareTo(b['sort'] as int));
+      return [for (final c in inside) c['key'] as String];
+    }
+    final tableData = ((p['attr'] as Map<String, dynamic>)['data'] as Map<String, dynamic>)['tableData'];
+    if (tableData is! Map) throw FormatException('表格 ${p['key']} 没有 tableData');
+    return [
+      for (final tr in tableData['trs'] as List)
+        for (final td in (tr as Map)['tds'] as List)
+          if ('${(td as Map)['dataid'] ?? ''}' case final String key when key.isNotEmpty) key,
+    ];
+  }
+
+  void place(String key) {
+    final p = all[key];
+    if (p == null) throw FormatException('表单 $id 的布局里有不存在的控件 $key');
+    placed.add(key);
+    final type = p['type'] as String;
+    // 手机上不显示的（表格里给电脑看的标签文字多是这样）跳过；规则类不论显示与否
+    // 都要算进去。
+    final shown = p['mobileshow'] == true;
+
+    if (_containers.contains(type)) {
+      cells(p).forEach(place);
+    } else if (type == 'dRepeatTable') {
+      final columns = <HallFormField>[];
+      for (final cell in cells(p)) {
+        placed.add(cell);
+        final c = all[cell];
+        if (c == null) throw FormatException('重复表 $key 里有不存在的控件 $cell');
+        // 表头那一行是一格一段文字，只给电脑上看；列名取栏自己的说明。
+        if (c['type'] == 'dOneInput') continue;
+        final f = field(c);
+        if (f != null) columns.add(HallFormField(key: f.key, kind: f.kind, label: f.label?.replaceAll(RegExp(r'[:：]$'), ''), access: f.access, options: f.options, dateOnly: f.dateOnly));
+      }
+      final a = access(p);
+      if (a != FieldAccess.hidden) blocks.add(FormRepeat(key: key, label: label(p), access: a, columns: columns));
+    } else if (type == 'dOneInput') {
+      if (!shown) return;
+      final text = '${p['data'] ?? ''}'.trim();
+      if (text.isNotEmpty) blocks.add(FormNote(text));
+    } else if (type == 'dShowHide') {
+      // 显隐规则决定别的栏一开始看不看得见，规则还没有求值器。
+      reasons.add('逻辑显隐');
+    } else if (!_invisible.contains(type)) {
+      if (!shown) return;
+      final f = field(p);
+      if (f != null && f.access != FieldAccess.hidden) blocks.add(f);
+    }
+  }
+
+  for (final key in (table['layoutPluginSort'] as List).cast<String>()) {
+    place(key);
+  }
+  // 不在布局里的控件：规则类本来就不排在表上；规则之外的就是没认出来的位置。
+  for (final MapEntry(:key, value: p) in all.entries) {
+    if (placed.contains(key)) continue;
+    final type = p['type'] as String;
+    if (type == 'dShowHide') {
+      reasons.add('逻辑显隐');
+    } else if (!_invisible.contains(type) && type != 'dOneInput') {
+      reasons.add('不在布局里的控件 $type');
+    }
+  }
+
+  if (reasons.isNotEmpty) return HallFormUnsupported(id: id, name: name, reasons: reasons.toList());
+  return HallForm(id: id, name: name, blocks: blocks);
+}
+
+/// 一栏填写值写成给人看的文字；没填为 null。
+///
+/// 值的形状逐种取自真实的已提交表单。对不上就报错：猜着显示，可能把「没选」写成
+/// 「是」。
+String? formValueText(HallFormField field, Object? raw) {
+  if (raw == null) return null;
+  switch (field.kind) {
+    case FieldKind.text || FieldKind.multiline || FieldKind.user:
+      // 重复表里的序号这类栏，值是数字。
+      if (raw is! String && raw is! num) throw FormatException('${field.key} 的值是 ${raw.runtimeType}');
+      final text = '$raw'.trim();
+      return text.isEmpty ? null : text;
+    case FieldKind.radio:
+      if (raw is List && raw.isEmpty) return null;
+      if (raw is! Map) throw FormatException('单选 ${field.key} 的值是 ${raw.runtimeType}');
+      final name = '${raw['name'] ?? ''}'.trim();
+      return name.isEmpty ? null : name;
+    case FieldKind.date:
+      if (raw is! String) throw FormatException('时间 ${field.key} 的值是 ${raw.runtimeType}');
+      if (raw.trim().isEmpty) return null;
+      final at = DateTime.parse(raw.trim()).toLocal();
+      String two(int n) => n.toString().padLeft(2, '0');
+      final day = '${at.year}-${two(at.month)}-${two(at.day)}';
+      return field.dateOnly ? day : '$day ${two(at.hour)}:${two(at.minute)}';
+    case FieldKind.images:
+      if (raw is! List) throw FormatException('图片 ${field.key} 的值是 ${raw.runtimeType}');
+      if (raw.isEmpty) return null;
+      throw FormatException('图片 ${field.key} 有内容，这种值的形状还没见过');
+  }
+}
+
+/// 一张已提交的表：定义解析的结果，加上填写值。
+class FilledHallForm {
+  const FilledHallForm({required this.form, required this.values});
+
+  final HallFormParse form;
+
+  /// 控件键 → 原始填写值。
+  final Map<String, dynamic> values;
+}

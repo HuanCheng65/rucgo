@@ -2,6 +2,7 @@ import '../../auth/session_manager.dart';
 import '../../auth/topology.dart';
 import '../json.dart';
 import '../reserve/reserve.dart';
+import 'form.dart';
 import 'hall.dart';
 
 /// 网上办事大厅办事流程的数据接口。
@@ -94,6 +95,36 @@ class HallRepository {
       for (final row in _list(data, 'lists', '处理记录'))
         HallLogEntry.fromJson(row as Map<String, dynamic>),
     ];
+  }
+
+  /// 一条申请提交了的表单，按网页查看页的顺序。
+  ///
+  /// 显示哪几张表以流程信息（`deal-info` 的 `form`）为准：`deal-data` 的
+  /// `currform` 会多列出流程里挂着、但这条申请没有用到的表（实测研讨室预约列出两张，
+  /// 网页只显示其中一张）。表单定义带上 `inst_id` 取，与网页一致——旧申请可能用的是
+  /// 旧版本的表。
+  Future<List<FilledHallForm>> applicationForms(HallApplication application) async {
+    if (application.thirdParty) {
+      throw ArgumentError.value(application.instId, 'application', '第三方事项的表单不在办事大厅里');
+    }
+    final inst = {'inst_id': '${application.instId}'};
+    final info = _object(await _get('site/process/deal-info', {...inst, 'task_id': '0'}), '流程信息');
+    final deal = _object(await _get('site/form/deal-data', {...inst, 'scene': 'read'}), '表单数据');
+    final auth = _object(deal['auth'], '表单权限');
+    final data = _object(deal['data'], '表单数据');
+    return [
+      for (final f in info['form'] as List)
+        await _filled((f as Map)['form_id'] as int, inst, auth, data),
+    ];
+  }
+
+  Future<FilledHallForm> _filled(
+      int formId, Map<String, String> inst, Map<String, dynamic> auth, Map<String, dynamic> data) async {
+    final definition = _object(await _get('site/form/get-formv', {'id': '$formId', ...inst}), '表单定义');
+    return FilledHallForm(
+      form: parseHallForm(definition, _object(auth['$formId'], '表单 $formId 的权限')),
+      values: _object(data['$formId'], '表单 $formId 的数据'),
+    );
   }
 
   /// 一页通知消息，新的在前。

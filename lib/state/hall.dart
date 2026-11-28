@@ -4,6 +4,7 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../systems/hall/form.dart';
 import '../systems/hall/hall.dart';
 import '../systems/hall/hall_repository.dart';
 import '../systems/watch.dart';
@@ -43,6 +44,13 @@ final hallApplicationsProvider = FutureProvider<List<HallApplication>>(
 final hallLogProvider = FutureProvider.autoDispose.family<List<HallLogEntry>, HallApplication>(
   (ref, application) => _repo(ref).log(application),
   name: 'hallLog',
+);
+
+/// 一条申请提交了的表单。
+final hallApplicationFormsProvider =
+    FutureProvider.autoDispose.family<List<FilledHallForm>, HallApplication>(
+  (ref, application) => _repo(ref).applicationForms(application),
+  name: 'hallApplicationForms',
 );
 
 /// 通知消息，一次一页，往下翻再取。

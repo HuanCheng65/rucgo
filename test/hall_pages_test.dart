@@ -7,6 +7,7 @@ import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/hall.dart';
+import 'package:rucgo/systems/hall/form.dart';
 import 'package:rucgo/systems/hall/hall.dart';
 import 'package:rucgo/systems/hall/hall_repository.dart';
 import 'package:rucgo/systems/json.dart';
@@ -45,6 +46,18 @@ class _Hall implements HallRepository {
   @override
   Future<List<HallLogEntry>> log(HallApplication application) async =>
       [for (final row in _rows('hall_log', 'lists')) HallLogEntry.fromJson(row)];
+
+  @override
+  Future<List<FilledHallForm>> applicationForms(HallApplication application) async {
+    final deal = reserveObject(asJsonObject(File('test/fixtures/hall_deal_data.json').readAsStringSync()));
+    final definition = reserveObject(asJsonObject(File('test/fixtures/hall_form_1565.json').readAsStringSync()));
+    return [
+      FilledHallForm(
+        form: parseHallForm(definition, (deal['auth'] as Map)['1565'] as Map<String, dynamic>),
+        values: (deal['data'] as Map)['1565'] as Map<String, dynamic>,
+      ),
+    ];
+  }
 
   @override
   Future<HallMessagePage> messages({int page = 1, int pageSize = 20, bool unreadOnly = false}) async {
@@ -133,6 +146,12 @@ void main() {
     expect(find.text('发起者 · 提交'), findsOneWidget);
     expect(find.text('审批 · 同意'), findsOneWidget);
     expect(find.text('查看申请内容'), findsOneWidget);
+
+    await tester.tap(find.text('查看申请内容'));
+    await tester.pumpAndSettle();
+    expect(find.text('团体活动室-某公寓101'), findsOneWidget);
+    expect(find.text('第 2 行'), findsOneWidget);
+    expect(find.text('同学乙'), findsOneWidget);
   });
 
   testWidgets('通知消息：点一条先标已读，说的是自己的申请就进原生详情', (tester) async {

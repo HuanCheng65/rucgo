@@ -679,5 +679,10 @@
   "hallLog": "History",
   "hallViewForm": "View application",
   "tileHallNoOngoing": "No applications in progress",
-  "hallCampusOnly": "Campus network only"
+  "hallCampusOnly": "Campus network only",
+  "hallFormUnsupported": "This form cannot be shown in the app yet",
+  "hallOpenInWeb": "View on the web",
+  "hallNotFilled": "Not filled",
+  "hallRepeatRow": "Row {index}",
+  "@hallRepeatRow": {"placeholders": {"index": {"type": "int"}}}
 }
