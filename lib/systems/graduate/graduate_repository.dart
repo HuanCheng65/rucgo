@@ -3,6 +3,7 @@ import '../../auth/topology.dart';
 import '../cache.dart';
 import '../json.dart';
 import 'course_tints.dart';
+import 'grades.dart';
 import 'timetable.dart';
 
 /// 一个学期的课表，连同每门课分到的颜色。
@@ -41,6 +42,19 @@ class GraduateRepository {
   static const _termsKey = 'terms';
   static String _timetableKey(Term term) => 'timetable-${term.code}';
   static String _tintsKey(Term term) => 'tints-${term.code}';
+
+  /// 全部成绩，按学期分组，新学期在前。
+  ///
+  /// 在成绩模块（`wdcjapp`）下，不在课表模块：模块各自授权，见
+  /// [graduateGradesSystem]。成绩不落盘——旧的成绩比没有更容易误导人。
+  Future<List<(Term, List<Grade>)>> grades() async {
+    final response = await _sessions.postForm(
+      graduateGradesSystem,
+      Uri.parse('https://yjs2.ruc.edu.cn/gsapp/sys/wdcjapp/modules/wdcj/xscjcx.do'),
+      const {'pageSize': '999', 'pageNumber': '1'},
+    );
+    return parseGrades(asJsonObject(response.data));
+  }
 
   /// 已开放课表的学年学期，新的在前。
   ///

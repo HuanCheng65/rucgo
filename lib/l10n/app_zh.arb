@@ -633,5 +633,13 @@
   "exchangesEmpty": "还没有记录",
   "exchangesCopy": "复制全部",
   "exchangesCopied": "已复制",
-  "exchangesClear": "清空"
+  "exchangesClear": "清空",
+  "systemGraduateGrades": "研究生系统·成绩（yjs2）",
+  "gradesTitle": "成绩",
+  "gradesEmpty": "还没有成绩",
+  "gradesTermCredits": "{credits} 学分",
+  "@gradesTermCredits": {"placeholders": {"credits": {"type": "String"}}},
+  "gradesRowMeta": "{category} · {credits} 学分",
+  "@gradesRowMeta": {"placeholders": {"category": {"type": "String"}, "credits": {"type": "String"}}},
+  "gradesOtherEntries": "课表、培养方案等"
 }

@@ -9,6 +9,7 @@ import '../../state/portal.dart';
 import '../../systems/portal/service_app.dart';
 import '../async_view.dart';
 import '../booking/booking_page.dart';
+import '../courses/courses_page.dart';
 import '../session_page.dart';
 import 'capabilities.dart';
 import 'capability_page.dart';
@@ -128,6 +129,8 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
       switch (capability.id) {
         CapabilityId.booking =>
           BookingPage(capability: capability, services: all),
+        CapabilityId.courses =>
+          CoursesPage(capability: capability, services: all),
         _ => CapabilityPage(capability: capability, services: all),
       };
 

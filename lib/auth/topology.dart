@@ -113,6 +113,7 @@ final providers = [casProvider, tiupProvider];
 enum SystemId {
   portal,
   graduate,
+  graduateGrades,
   campus,
   undergraduate,
   bookingLibrary,
@@ -218,6 +219,28 @@ final graduateSystem = RemoteSystem(
     Uri.parse('https://yjs2.ruc.edu.cn/'),
     Uri.parse('https://yjs2.ruc.edu.cn/gsapp/'),
     Uri.parse('https://yjs2.ruc.edu.cn/gsapp/sys/wdkbapp/'),
+  ],
+);
+
+/// 研究生系统的「我的成绩」模块。
+///
+/// 与课表是同一个系统、同一份会话，单列出来只因为**按模块授权**：引导地址必须是
+/// 成绩模块自己的页面，课表模块初始化过不代表成绩模块也初始化过。探针用
+/// `hqxh.do`（取学号姓名），GET 即可，不带副作用。
+final graduateGradesSystem = RemoteSystem(
+  id: SystemId.graduateGrades,
+  provider: casProvider,
+  probe: Uri.parse(
+      'https://yjs2.ruc.edu.cn/gsapp/sys/wdcjapp/modules/wdcj/hqxh.do'),
+  bootstrap: Uri.parse(
+      'https://yjs2.ruc.edu.cn/gsapp/sys/wdcjapp/*default/index.do'),
+  needsBootstrap: statusIs(403),
+  isUnauthenticated: terminatesAt('cas.ruc.edu.cn', '/cas/login'),
+  seedCookies: const {'EMAP_LANG': 'zh'},
+  cookiePaths: [
+    Uri.parse('https://yjs2.ruc.edu.cn/'),
+    Uri.parse('https://yjs2.ruc.edu.cn/gsapp/'),
+    Uri.parse('https://yjs2.ruc.edu.cn/gsapp/sys/wdcjapp/'),
   ],
 );
 
@@ -490,6 +513,7 @@ final smartcardSystem = RemoteSystem(
 final systems = [
   portalSystem,
   graduateSystem,
+  graduateGradesSystem,
   campusSystem,
   undergraduateSystem,
   libraryBookingSystem,
@@ -515,6 +539,7 @@ extension SystemLabel on RemoteSystem {
   String label(L10n l10n) => switch (id) {
         SystemId.portal => l10n.systemPortal,
         SystemId.graduate => l10n.systemGraduate,
+        SystemId.graduateGrades => l10n.systemGraduateGrades,
         SystemId.campus => l10n.systemCampus,
         SystemId.undergraduate => l10n.systemUndergraduate,
         SystemId.bookingLibrary => l10n.systemBookingLibrary,

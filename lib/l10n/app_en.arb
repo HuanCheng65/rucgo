@@ -366,5 +366,13 @@
   "exchangesEmpty": "Nothing recorded yet",
   "exchangesCopy": "Copy all",
   "exchangesCopied": "Copied",
-  "exchangesClear": "Clear"
+  "exchangesClear": "Clear",
+  "systemGraduateGrades": "Graduate system · grades (yjs2)",
+  "gradesTitle": "Grades",
+  "gradesEmpty": "No grades yet",
+  "gradesTermCredits": "{credits} credits",
+  "@gradesTermCredits": {"placeholders": {"credits": {"type": "String"}}},
+  "gradesRowMeta": "{category} · {credits} credits",
+  "@gradesRowMeta": {"placeholders": {"category": {"type": "String"}, "credits": {"type": "String"}}},
+  "gradesOtherEntries": "Timetables, programme plans and more"
 }
