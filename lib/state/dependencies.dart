@@ -9,6 +9,7 @@ import '../systems/graduate/graduate_repository.dart';
 import '../systems/hall/hall_repository.dart';
 import '../systems/local_data.dart';
 import '../systems/portal/portal_repository.dart';
+import '../systems/activities/activities_repository.dart';
 import '../systems/reserve/reserve_repository.dart';
 import '../systems/smartcard/smartcard_repository.dart';
 import '../systems/undergraduate/undergraduate_repository.dart';
@@ -30,6 +31,7 @@ final bookingRepositoryProvider = _injected<BookingRepository>('booking');
 final graduateRepositoryProvider = _injected<GraduateRepository>('graduate');
 final hallRepositoryProvider = _injected<HallRepository>('hall');
 final reserveRepositoryProvider = _injected<ReserveRepository>('reserve');
+final activitiesRepositoryProvider = _injected<ActivitiesRepository>('activities');
 final smartcardRepositoryProvider = _injected<SmartcardRepository>('smartcard');
 final undergraduateRepositoryProvider =
     _injected<UndergraduateRepository>('undergraduate');

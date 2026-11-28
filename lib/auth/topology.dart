@@ -122,6 +122,7 @@ enum SystemId {
   easybook,
   sportsVenue,
   smartcard,
+  studentAffairs,
 }
 
 class RemoteSystem {
@@ -529,6 +530,29 @@ final smartcardSystem = RemoteSystem(
   ],
 );
 
+/// 学务中心（xwzx，页面标题「微人大」）：第二课堂的活动、报名与积分。
+///
+/// **认证方是 CAS 的 OAuth2，不是带 `service=` 的票据。**链条是
+/// `/Login?url=` → `cas/oauth2.0/authorize` →（已登录则静默放行）→
+/// `/auth/oauth2.0/cas/callback`。中间有一跳明文 http（`/me` 跳到
+/// `http://xwzx.ruc.edu.cn/campus`），安卓的网络安全配置已允许明文。
+///
+/// **未登录时它也有两副面孔。**带 `X-Requested-With: XMLHttpRequest` 回 HTTP 401
+/// 加一段 JSON；不带就走上面那条重定向链，停在 CAS 登录页。本客户端不发那个头，
+/// 判据与办事大厅相同。2026-11-29 实测：不带 Cookie 罐地跟随会在 CAS 与它之间
+/// 来回跳，带上 Cookie 罐则停在 CAS 登录页——会话 Cookie 必须一路存住。
+final studentAffairsSystem = RemoteSystem(
+  id: SystemId.studentAffairs,
+  provider: casProvider,
+  // 只回几个待办计数，不带个人信息。
+  probe: Uri.parse('https://xwzx.ruc.edu.cn/campus/Index/todo'),
+  isUnauthenticated: terminatesAt('cas.ruc.edu.cn', '/cas/login'),
+  cookiePaths: [
+    Uri.parse('https://xwzx.ruc.edu.cn/'),
+    Uri.parse('https://xwzx.ruc.edu.cn/campus/'),
+  ],
+);
+
 final systems = [
   portalSystem,
   graduateSystem,
@@ -541,6 +565,7 @@ final systems = [
   easybookSystem,
   sportsVenueSystem,
   smartcardSystem,
+  studentAffairsSystem,
 ];
 
 // ---------------------------------------------------------------------------
@@ -567,5 +592,6 @@ extension SystemLabel on RemoteSystem {
         SystemId.easybook => l10n.systemEasybook,
         SystemId.sportsVenue => l10n.systemSportsVenue,
         SystemId.smartcard => l10n.systemSmartcard,
+        SystemId.studentAffairs => l10n.systemStudentAffairs,
       };
 }

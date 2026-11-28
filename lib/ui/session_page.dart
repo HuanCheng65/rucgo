@@ -239,8 +239,10 @@ class _SessionPageState extends State<SessionPage> {
             },
           ),
         ],
-        body: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        // 整页一起滚：系统多了以后，固定在上面的那些行会占满屏幕，日志区被挤到
+        // 没有高度。日志接在列表后面，新的在前。
+        body: ListView(
+          padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
           children: [
             _sectionHeader(l10n.sectionProviders),
             for (final provider in providers)
@@ -285,19 +287,14 @@ class _SessionPageState extends State<SessionPage> {
               ),
             ]),
             const Divider(height: 16),
-            Expanded(
-              child: ListView.builder(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                itemCount: _log.length,
-                itemBuilder: (_, i) => Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: SelectableText(
-                    '${_log[i].at}  ${_log[i].display}',
-                    style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
-                  ),
+            for (final entry in _log)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+                child: SelectableText(
+                  '${entry.at}  ${entry.display}',
+                  style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
                 ),
               ),
-            ),
           ],
         ),
       ),
