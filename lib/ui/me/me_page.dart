@@ -13,9 +13,8 @@ import '../app_restart.dart';
 import '../async_view.dart';
 import '../session_page.dart';
 
-/// 圆形头像：姓名的第一个字，深底白字。「今天」页右上角与「我」页顶上共用。
-///
-/// 门户有头像照片的地址，但那是证件照，放在每天打开的首页上太正式，不用。
+/// 圆形头像：用户在门户里设的头像；还没取到时是姓名的第一个字，深底白字。
+/// 「今天」页右上角与「我」页顶上共用。
 class ProfileAvatar extends ConsumerWidget {
   const ProfileAvatar({super.key, this.size = 44});
 
@@ -25,6 +24,21 @@ class ProfileAvatar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
     final name = ref.watch(accountProvider).value?.current.name ?? '';
+    // 头像还在下、或者取不到（没网、门户报错）时显示姓名首字。这是有意的退路：
+    // 头像只是「这是我」的标记，首字同样起这个作用，不值得在首页右上角摆一个
+    // 错误图标。
+    if (ref.watch(avatarProvider).value case final photo?) {
+      return ClipOval(
+        child: Image.memory(
+          photo,
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          // 原图一千多像素见方，按显示尺寸解码，不为一个小圆点占几兆内存。
+          cacheWidth: (size * MediaQuery.devicePixelRatioOf(context)).round(),
+        ),
+      );
+    }
     return Container(
       width: size,
       height: size,
@@ -138,7 +152,9 @@ class _MePageState extends ConsumerState<MePage> {
         child: RefreshIndicator(
           // 账号记录平时只读本机；下拉才向门户重取一次身份列表与层次。
           onRefresh: () async {
-            await ref.read(portalRepositoryProvider).refreshAccount();
+            final portal = ref.read(portalRepositoryProvider);
+            final account = await portal.refreshAccount();
+            await portal.avatar(account.currentCode, refresh: true);
             ref.invalidate(accountProvider);
           },
           child: ListView(

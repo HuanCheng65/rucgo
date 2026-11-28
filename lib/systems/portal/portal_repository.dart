@@ -15,7 +15,10 @@ import 'service_app.dart';
 /// 仓库只管「这个系统能取到什么」。凭据怎么来、模块要不要先初始化，全在
 /// [SessionManager] 里解决，这一层看不见。
 class PortalRepository {
-  PortalRepository(this._sessions, this._downloads, this._cache, this._accounts);
+  PortalRepository(this._sessions, this._downloads, this._cache, this._accounts,
+      {required Directory avatars})
+      // ignore: prefer_initializing_formals
+      : _avatars = avatars;
 
   final SessionManager _sessions;
   final Downloads _downloads;
@@ -24,6 +27,9 @@ class PortalRepository {
   /// 账号记录单独一个目录：换身份时 [clearCache] 清的是上一个身份的校历，账号记录
   /// 要留着——别的身份已经查到的培养层次还用得上。
   final JsonCache _accounts;
+
+  /// 头像图片存放的目录，按学工号一人一个文件。
+  final Directory _avatars;
 
   /// `_p` 是门户的调用来源标识，Base64 解出来是 `as=3`。
   ///
@@ -182,6 +188,25 @@ class PortalRepository {
         queryParameters: {'siteId': '3', 'type': '3', 'articleId': '$articleId'});
     await _sessions.http.post(visit('_visitcountdisplay'));
     await _sessions.http.ping(visit('_visitcount'));
+  }
+
+  /// 当前身份的头像。下过一次就存在本机，之后只读本机；[refresh] 为真时重下。
+  ///
+  /// 门户页头用的就是这个地址，图是用户自己在门户里设的。
+  Future<File> avatar(String code, {bool refresh = false}) async {
+    final file = File('${_avatars.path}/$code');
+    if (!refresh && await file.exists()) return file;
+    await _avatars.create(recursive: true);
+    // 先下到临时文件，下完再换上：半途失败不能留下一个之后会被当成头像的残片。
+    final partial = File('${file.path}.part');
+    await _sessions.http
+        .download(Uri.parse('$_host/ywtbapi/public/v1/getHumPhoto'), partial.path);
+    return partial.rename(file.path);
+  }
+
+  /// 删掉存下的头像。退出时用。
+  Future<void> forgetAvatars() async {
+    if (await _avatars.exists()) await _avatars.delete(recursive: true);
   }
 
   /// 办事大厅的全量清单，一次取完。

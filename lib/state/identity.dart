@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'dart:async';
 
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -21,6 +23,16 @@ final accountProvider = FutureProvider<Account>((ref) {
   ref.watch(signInEpochProvider);
   return ref.watch(portalRepositoryProvider).account();
 }, name: 'account');
+
+/// 当前身份的头像，图片的原始字节。
+///
+/// 给字节而不是文件：下拉重取时文件路径不变，按路径缓存的图片会一直显示旧的。
+final avatarProvider = FutureProvider<Uint8List>((ref) async {
+  final account = await ref.watch(accountProvider.future);
+  final file =
+      await ref.watch(portalRepositoryProvider).avatar(account.currentCode);
+  return file.readAsBytes();
+}, name: 'avatar');
 
 /// 微人大现在登没登着。它是另一套账号，与统一身份认证各管各的。
 ///
@@ -100,6 +112,7 @@ class IdentitySwitch {
     await undergraduate.clearCache();
     await portal.clearCache();
     await portal.forgetAccount();
+    await portal.forgetAvatars();
   }
 
   Future<void> _forgetOldIdentity() async {

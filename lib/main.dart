@@ -45,12 +45,13 @@ Future<void> main() async {
 
   // 账号记录（有哪些身份、各是什么层次）单独一个目录，换身份时不跟着校历一起清。
   final accountCache = await JsonCache.open('account');
-  final portal = PortalRepository(sessions, downloads, portalCache, accountCache);
+  final support = (await getApplicationSupportDirectory()).path;
+  final portal = PortalRepository(sessions, downloads, portalCache, accountCache,
+      avatars: Directory('$support/avatar'));
   final graduate = GraduateRepository(sessions, graduateCache,
       tintSlots: CoursePalette.count);
   // 卡面照片单放一个目录，不进 JsonCache：它是图片，而且换身份、退出时要删掉。
-  final photos =
-      Directory('${(await getApplicationSupportDirectory()).path}/card-photo');
+  final photos = Directory('$support/card-photo');
   final smartcard =
       SmartcardRepository(sessions, ExchangeLog(smartcardLocal), photos);
   final booking = BookingRepository(sessions);

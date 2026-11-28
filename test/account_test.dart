@@ -70,7 +70,8 @@ void main() {
   test('取一次就存在本机，之后只读本机', () async {
     final sessions = _Sessions();
     final portal =
-        PortalRepository(sessions, _Unused(), JsonCache(dir), JsonCache(accounts));
+        PortalRepository(sessions, _Unused(), JsonCache(dir), JsonCache(accounts),
+            avatars: dir);
 
     await portal.account();
     final again = await portal.account();
@@ -82,7 +83,8 @@ void main() {
   test('切过一次之后两个身份都标着层次；清校历不动账号记录', () async {
     final sessions = _Sessions();
     final portal =
-        PortalRepository(sessions, _Unused(), JsonCache(dir), JsonCache(accounts));
+        PortalRepository(sessions, _Unused(), JsonCache(dir), JsonCache(accounts),
+            avatars: dir);
     await portal.account();
 
     sessions.current = '2022000000';
@@ -96,7 +98,8 @@ void main() {
 
   test('只存身份与层次，出生日期、民族不落盘；退出就清掉', () async {
     final portal = PortalRepository(
-        _Sessions(), _Unused(), JsonCache(dir), JsonCache(accounts));
+        _Sessions(), _Unused(), JsonCache(dir), JsonCache(accounts),
+        avatars: dir);
     await portal.account();
 
     final saved = File('${accounts.path}/account.json').readAsStringSync();
