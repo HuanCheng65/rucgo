@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import '../design/page.dart';
 import '../design/tokens.dart';
 import '../l10n/l10n.dart';
 import 'card/card_page.dart';
@@ -34,20 +35,23 @@ const _barHeight = 62.0;
 /// 底栏离手势条（或屏幕底边）的距离。
 const _barGap = Gap.s;
 
-class _AppShellState extends State<AppShell> {
+class _AppShellState extends State<AppShell>
+    with SingleTickerProviderStateMixin {
   int _index = 0;
 
   /// 每个标签页一个，由外壳持有：再点一次当前标签时用它滚回顶部。
   final _controllers = List.generate(4, (_) => ScrollController());
 
-  /// 底栏此刻是否让开了。只由当前标签页的滚动决定。
-  bool _barHidden = false;
+  /// 底栏此刻往下让开了多少。只由当前标签页的滚动决定，与顶栏同一种跟手方式。
+  /// 让开的距离要连同手势条一起算，在 build 里按当时的边距定。
+  late final _bar = ScrollFollower(vsync: this, extent: _barHeight);
 
   @override
   void dispose() {
     for (final c in _controllers) {
       c.dispose();
     }
+    _bar.dispose();
     super.dispose();
   }
 
@@ -62,31 +66,30 @@ class _AppShellState extends State<AppShell> {
       }
       return;
     }
-    setState(() {
-      _index = index;
-      // 换到别的标签，底栏一定在：刚点完它就消失，等于没给反馈。
-      _barHidden = false;
-    });
+    setState(() => _index = index);
+    // 换到别的标签，底栏一定在：刚点完它就消失，等于没给反馈。
+    _bar.show();
   }
 
-  /// 往下读时底栏让开，往回滚时出来。
+  /// 往下读时底栏跟着让开，往回滚时立刻跟着出来，按滚动的距离走。
   ///
-  /// 只认最外一层的纵向滚动：课表的横向翻周、页面里横着滚的胶囊条都不算。按每一
-  /// 次滚动的方向判断，手指抬起后惯性滑动也算。滚不了多少的页面（不到两屏的余量）、
-  /// 回到顶部、到了底部时都显示——内容就这么点，把底栏藏起来只会让人找不到它。
+  /// 只认最外一层的纵向滚动：课表的横向翻周、页面里横着滚的胶囊条都不算。滚不了
+  /// 多少的页面（不到两屏的余量）、回到顶部、到了底部时都显示——内容就这么点，把
+  /// 底栏藏起来只会让人找不到它。
   bool _onScroll(ScrollNotification n) {
     if (n.depth != 0 || n.metrics.axis != Axis.vertical) return false;
-    if (n is! ScrollUpdateNotification) return false;
     final m = n.metrics;
-    final delta = n.scrollDelta ?? 0;
-    final hidden = switch (delta) {
-      _ when m.maxScrollExtent < 240 || m.pixels < 40 || m.extentAfter < 2 =>
-        false,
-      > 2 => true,
-      < -2 => false,
-      _ => _barHidden,
-    };
-    if (hidden != _barHidden) setState(() => _barHidden = hidden);
+    final room =
+        m.maxScrollExtent < 240 || m.pixels < 40 ? 0.0 : double.infinity;
+    switch (n) {
+      case ScrollUpdateNotification() when m.extentAfter < 2:
+        _bar.show();
+      case ScrollUpdateNotification(:final scrollDelta?):
+        _bar.follow(scrollDelta, room: room);
+      case ScrollEndNotification():
+        _bar.settle(room: room);
+      default:
+    }
     return false;
   }
 
@@ -97,8 +100,11 @@ class _AppShellState extends State<AppShell> {
     final media = MediaQuery.of(context);
     // 键盘弹起时底栏让开，免得夹在键盘与搜索结果之间；开着读屏导航时一直显示，
     // 藏起来的东西读屏找不到。
-    final hidden = !media.accessibleNavigation &&
-        (_barHidden || media.viewInsets.bottom > 0);
+    final forced = media.accessibleNavigation
+        ? false
+        : media.viewInsets.bottom > 0
+            ? true
+            : null;
     // 各页面列表底部的留白：手势条、底栏与两者之间的距离，由外壳一次给足，页面不
     // 自己算。
     final reserved = media.padding.bottom + _barGap + _barHeight + Gap.s;
@@ -132,7 +138,8 @@ class _AppShellState extends State<AppShell> {
         ),
       ),
       bottomNavigationBar: _FloatingBar(
-        hidden: hidden,
+        shift: _bar,
+        forced: forced,
         bottom: media.padding.bottom + _barGap,
         // 液态玻璃只用在这一层浮在内容上的东西上，列表与卡片保持实色。选中
         // 靠实心图标、加粗的字与那块滑动的透镜表示，不用人大红：红色留给钱。
@@ -181,12 +188,17 @@ class _AppShellState extends State<AppShell> {
 /// 条直线切开；以及底栏随滚动滑出、滑回。
 class _FloatingBar extends StatelessWidget {
   const _FloatingBar({
-    required this.hidden,
+    required this.shift,
+    required this.forced,
     required this.bottom,
     required this.child,
   });
 
-  final bool hidden;
+  /// 跟着滚动让开了多少。
+  final ScrollFollower shift;
+
+  /// 不看滚动、直接定死：true 让开（键盘弹起），false 露出（读屏导航）。
+  final bool? forced;
 
   /// 底栏下缘离屏幕底边多远。
   final double bottom;
@@ -196,59 +208,66 @@ class _FloatingBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final bg = context.colors.background;
     final fade = bottom + _barHeight + Gap.xxl;
+    // 连同与底边的距离一起滑出屏幕，再多走一小段，阴影也不留在屏幕边上。
+    shift.extent = bottom + _barHeight + Gap.m;
     return SizedBox(
       height: fade,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          // 渐隐的底只在底栏露着时才有：底栏让开以后，内容一直读到屏幕底边。
-          Positioned.fill(
-            child: IgnorePointer(
-              child: TweenAnimationBuilder<double>(
-                tween: Tween(end: hidden ? 0 : 1),
-                duration: const Duration(milliseconds: 200),
-                builder: (context, t, _) => t == 0
-                    ? const SizedBox.shrink()
+      child: ListenableBuilder(
+        listenable: shift,
+        builder: (context, child) {
+          final away = switch (forced) {
+            true => shift.extent,
+            false => 0.0,
+            null => shift.value,
+          };
+          // 1 是完全露出。渐隐的底跟着底栏一起淡出：底栏让开以后，内容一直读到
+          // 屏幕底边。
+          final t = 1 - away / shift.extent;
+          return Stack(
+            clipBehavior: Clip.none,
+            children: [
+              if (t > 0)
+                Positioned.fill(
+                  child: IgnorePointer(
                     // 越往下越糊、底色越浓，到底栏上方一段渐渐清楚。与顶栏同一种
                     // 渐进模糊，见 RucPage。
-                    : Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          ProgressiveBlur(
-                            maxSigma: 6 * t,
-                            direction: ProgressiveBlurDirection.bottomToTop,
-                          ),
-                          DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [
-                                  bg.withValues(alpha: 0),
-                                  bg.withValues(alpha: 0.7 * t),
-                                ],
-                              ),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        ProgressiveBlur(
+                          maxSigma: 6 * t,
+                          direction: ProgressiveBlurDirection.bottomToTop,
+                        ),
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                bg.withValues(alpha: 0),
+                                bg.withValues(alpha: 0.7 * t),
+                              ],
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              Positioned(
+                left: pageInset,
+                right: pageInset,
+                bottom: bottom,
+                height: _barHeight,
+                child: Transform.translate(
+                  offset: Offset(0, away),
+                  child: child,
+                ),
               ),
-            ),
-          ),
-          Positioned(
-            left: pageInset,
-            right: pageInset,
-            bottom: bottom,
-            height: _barHeight,
-            child: AnimatedSlide(
-              // 连同与底边的距离一起滑出屏幕。
-              offset: hidden ? Offset(0, 1 + bottom / _barHeight + 0.2) : Offset.zero,
-              duration: const Duration(milliseconds: 280),
-              curve: Curves.easeOutCubic,
-              child: child,
-            ),
-          ),
-        ],
+            ],
+          );
+        },
+        child: child,
       ),
     );
   }

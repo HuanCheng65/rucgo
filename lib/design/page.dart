@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -86,7 +87,7 @@ class RucPage extends StatefulWidget {
   State<RucPage> createState() => _RucPageState();
 }
 
-class _RucPageState extends State<RucPage> {
+class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
   /// 内容往上滚了多少。只记纵向、最外一层的滚动：课表的横向翻周、页面里嵌套的
   /// 横向列表都不算。
   final _offset = ValueNotifier<double>(0);
@@ -98,17 +99,31 @@ class _RucPageState extends State<RucPage> {
   /// [RucPage.pinned] 那一行实际有多高，列表里要给它留出同样高的一段。
   final _pinnedHeight = ValueNotifier<double>(0);
 
+  /// 顶栏此刻往上让开了多少，0 到 [barHeight]。
+  late final _bar = ScrollFollower(vsync: this, extent: barHeight);
+
   @override
   void dispose() {
     _offset.dispose();
     _largeHeight.dispose();
     _pinnedHeight.dispose();
+    _bar.dispose();
     super.dispose();
   }
 
   bool _onScroll(ScrollNotification n) {
-    if (n.depth == 0 && n.metrics.axis == Axis.vertical) {
-      _offset.value = n.metrics.pixels;
+    if (n.depth != 0 || n.metrics.axis != Axis.vertical) return false;
+    final y = n.metrics.pixels;
+    _offset.value = y;
+    // 大标题还看得见时顶栏不让开：返回键与右侧的动作都在这一行上。大标题滚完以后
+    // 才开始跟着内容走，回到大标题那一段时顶栏也跟着完全回来。
+    final room = widget.large ? y - _largeHeight.value : y;
+    switch (n) {
+      case ScrollUpdateNotification(:final scrollDelta?):
+        _bar.follow(scrollDelta, room: room);
+      case ScrollEndNotification():
+        _bar.settle(room: room);
+      default:
     }
     return false;
   }
@@ -184,6 +199,7 @@ class _RucPageState extends State<RucPage> {
           child: IgnorePointer(
             child: _ChromeBlur(
               offset: _offset,
+              shift: _bar,
               largeHeight: large,
               pinnedHeight: hasPinned ? _pinnedHeight : null,
               barBottom: barBottom,
@@ -193,6 +209,7 @@ class _RucPageState extends State<RucPage> {
         if (hasPinned)
           _PinnedRow(
             offset: _offset,
+            shift: _bar,
             largeHeight: large,
             barBottom: barBottom,
             onHeight: (h) => _pinnedHeight.value = h,
@@ -206,6 +223,7 @@ class _RucPageState extends State<RucPage> {
             title: widget.title,
             actions: widget.actions,
             offset: _offset,
+            shift: _bar,
             // 没有大标题时，小标题从一开始就在。
             largeHeight: large,
           ),
@@ -353,12 +371,14 @@ class _TopBar extends StatelessWidget {
     required this.title,
     required this.actions,
     required this.offset,
+    required this.shift,
     required this.largeHeight,
   });
 
   final String title;
   final List<Widget> actions;
   final ValueNotifier<double> offset;
+  final ValueListenable<double> shift;
 
   /// 为空表示没有大标题。
   final ValueNotifier<double>? largeHeight;
@@ -366,16 +386,36 @@ class _TopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final large = largeHeight;
-    return ListenableBuilder(
-      listenable: Listenable.merge([offset, ?large]),
-      builder: (context, _) => _BarRow(
-        title: title,
-        // 大标题差不多整个没进顶栏以后，小标题才淡入：两个标题不同时出现。
-        titleOpacity: large == null
-            ? 1.0
-            : ((offset.value - large.value * 0.7) / (large.value * 0.25))
-                .clamp(0.0, 1.0),
-        actions: actions,
+    return Padding(
+      padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
+      // 让开时往上滑进状态栏底下，裁在状态栏下缘：不压到时间与电量上。
+      child: ClipRect(
+        child: SizedBox(
+          height: barHeight,
+          child: ListenableBuilder(
+            listenable: Listenable.merge([offset, shift, ?large]),
+            builder: (context, _) {
+              final hidden = shift.value / barHeight;
+              return Transform.translate(
+                offset: Offset(0, -shift.value),
+                child: Opacity(
+                  opacity: 1 - hidden,
+                  child: _BarRow(
+                    // 大标题差不多整个没进顶栏以后，小标题才淡入：两个标题不同时出现。
+                    titleOpacity: large == null
+                        ? 1.0
+                        : ((offset.value - large.value * 0.7) /
+                                (large.value * 0.25))
+                            .clamp(0.0, 1.0),
+                    title: title,
+                    actions: actions,
+                    statusInset: false,
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
       ),
     );
   }
@@ -387,17 +427,22 @@ class _BarRow extends StatelessWidget {
     required this.title,
     required this.titleOpacity,
     required this.actions,
+    this.statusInset = true,
   });
 
   final String title;
   final double titleOpacity;
   final List<Widget> actions;
 
+  /// 上面是否让出状态栏的高度。
+  final bool statusInset;
+
   @override
   Widget build(BuildContext context) {
     final canPop = ModalRoute.of(context)?.impliesAppBarDismissal ?? false;
     return Padding(
-      padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
+      padding: EdgeInsets.only(
+          top: statusInset ? MediaQuery.paddingOf(context).top : 0),
       child: SizedBox(
         height: barHeight,
         child: Row(
@@ -482,10 +527,11 @@ class _LargeTitle extends StatelessWidget {
   }
 }
 
-/// 吸顶行：跟着大标题往上走，碰到顶栏下缘就停住。
+/// 吸顶行：跟着大标题往上走，碰到顶栏下缘就停住；顶栏让开时一起往上。
 class _PinnedRow extends StatelessWidget {
   const _PinnedRow({
     required this.offset,
+    required this.shift,
     required this.largeHeight,
     required this.barBottom,
     required this.onHeight,
@@ -493,6 +539,7 @@ class _PinnedRow extends StatelessWidget {
   });
 
   final ValueNotifier<double> offset;
+  final ValueListenable<double> shift;
   final ValueNotifier<double>? largeHeight;
   final double barBottom;
   final ValueChanged<double> onHeight;
@@ -502,9 +549,12 @@ class _PinnedRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final large = largeHeight;
     return ListenableBuilder(
-      listenable: Listenable.merge([offset, ?large]),
+      listenable: Listenable.merge([offset, shift, ?large]),
       builder: (context, child) => Positioned(
-        top: barBottom + math.max(0, (large?.value ?? 0) - offset.value),
+        // 顶栏让开时跟着往上，最后贴住状态栏下缘。
+        top: barBottom -
+            shift.value +
+            math.max(0, (large?.value ?? 0) - offset.value),
         left: 0,
         right: 0,
         child: child!,
@@ -526,12 +576,14 @@ class _PinnedRow extends StatelessWidget {
 class _ChromeBlur extends StatelessWidget {
   const _ChromeBlur({
     required this.offset,
+    required this.shift,
     required this.largeHeight,
     required this.pinnedHeight,
     required this.barBottom,
   });
 
   final ValueNotifier<double> offset;
+  final ValueListenable<double> shift;
   final ValueNotifier<double>? largeHeight;
   final ValueNotifier<double>? pinnedHeight;
   final double barBottom;
@@ -542,7 +594,7 @@ class _ChromeBlur extends StatelessWidget {
     final large = largeHeight;
     final pinned = pinnedHeight;
     return ListenableBuilder(
-      listenable: Listenable.merge([offset, ?large, ?pinned]),
+      listenable: Listenable.merge([offset, shift, ?large, ?pinned]),
       builder: (context, _) {
         final y = offset.value;
         // 渐显：滚进去的头一小段里由无到有，不是一下子冒出来。
@@ -550,7 +602,8 @@ class _ChromeBlur extends StatelessWidget {
         if (t == 0) return const SizedBox.shrink();
         // 吸顶行停住以后，内容也钻到它底下，模糊跟着盖到它的下缘。
         final stuck = pinned != null && y >= (large?.value ?? 0);
-        final solid = barBottom + (stuck ? pinned.value : 0);
+        // 顶栏让开时模糊跟着收上去，但状态栏那一段始终盖着。
+        final solid = barBottom - shift.value + (stuck ? pinned.value : 0);
         final height = solid + _fadeTail;
         return Align(
           alignment: Alignment.topCenter,
@@ -580,6 +633,59 @@ class _ChromeBlur extends StatelessWidget {
         );
       },
     );
+  }
+}
+
+/// 跟着滚动距离让开、回来的一段位移，0 是完全露出，[extent] 是完全让开。
+///
+/// 往下滚多少就让开多少，往回滚立刻跟着回来，像标准顶栏的 floating 那样按距离走，
+/// 不是到了某个点就放一段定时动画。松手时停在半截的，顺着最后的方向补完（snap）。
+/// 顶栏与底栏用同一个，两者的手感一致。
+class ScrollFollower extends ValueNotifier<double> {
+  ScrollFollower({required TickerProvider vsync, required this.extent})
+      : _snap = AnimationController.unbounded(vsync: vsync),
+        super(0) {
+    _snap.addListener(() => value = _snap.value);
+  }
+
+  /// 完全让开时的位移。底栏的这段距离跟着手势条的高度变，所以可以改。
+  double extent;
+  final AnimationController _snap;
+
+  /// 滚了 [delta]（往下为正）。[room] 是此刻最多能让开多少：离顶端还近、内容不够
+  /// 长时为 0，让开的部分也随之退回来。
+  void follow(double delta, {double room = double.infinity}) {
+    _snap.stop();
+    if (delta != 0) _towardHidden = delta > 0;
+    value = (value + delta).clamp(0.0, room.clamp(0.0, extent));
+  }
+
+  /// 最近一次滚动是不是往下。
+  bool _towardHidden = false;
+
+  /// 松手、惯性也停了：停在半截的，顺着最后那一下的方向补完——往回拖了一点就整个
+  /// 出来，往下拖了一点就整个让开。
+  void settle({double room = double.infinity}) {
+    if (value == 0 || value == extent) return;
+    _animate(_towardHidden && room >= extent ? extent : 0);
+  }
+
+  /// 不论滚到哪里，回到完全露出。
+  void show() => _animate(0);
+
+  void _animate(double target) {
+    if (value == target) return;
+    _snap
+      ..value = value
+      ..animateTo(target,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic);
+  }
+
+  @override
+  void dispose() {
+    _snap.dispose();
+    super.dispose();
   }
 }
 
