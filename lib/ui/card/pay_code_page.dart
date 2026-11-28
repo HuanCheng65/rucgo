@@ -8,6 +8,7 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
 import '../../state/dependencies.dart';
+import '../../state/settings.dart';
 import '../../state/smartcard.dart';
 import '../../systems/smartcard/smartcard.dart';
 import '../async_view.dart';
@@ -65,10 +66,16 @@ class _PayCodePageState extends ConsumerState<PayCodePage>
 
   late final AppLifecycleListener _lifecycle;
 
+  /// 打开时把屏幕调亮了没有。关页面时照着还原。
+  late final bool _brightened;
+
   @override
   void initState() {
     super.initState();
-    _window.invokeMethod<void>('showingSecret', true);
+    _window.invokeMethod<void>('secure', true);
+    // 调亮与否在打开时定下；页面开着时改设置不会碰到这一页。
+    _brightened = ref.read(settingsProvider).brightenPayCode;
+    if (_brightened) _window.invokeMethod<void>('brighten', true);
     _load();
     // 在别处登录完成后，这一页要是停在「需要登录」，跟着重取。
     ref.listenManual(signInEpochProvider, (_, _) => _load());
@@ -85,7 +92,8 @@ class _PayCodePageState extends ConsumerState<PayCodePage>
   void dispose() {
     _round++;
     _lifecycle.dispose();
-    _window.invokeMethod<void>('showingSecret', false);
+    _window.invokeMethod<void>('secure', false);
+    if (_brightened) _window.invokeMethod<void>('brighten', false);
     _countdown.dispose();
     super.dispose();
   }

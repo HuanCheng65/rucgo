@@ -11,7 +11,8 @@ import '../../state/identity.dart';
 import '../../systems/portal/identity.dart';
 import '../app_restart.dart';
 import '../async_view.dart';
-import '../session_page.dart';
+import '../settings/settings_page.dart';
+import '../settings/settings_widgets.dart';
 
 /// 圆形头像：用户在门户里设的头像；还没取到时是姓名的第一个字，深底白字。
 /// 「今天」页右上角与「我」页顶上共用。
@@ -53,7 +54,10 @@ class ProfileAvatar extends ConsumerWidget {
   }
 }
 
-/// 「我」：当前身份、换身份、两套账号的登录状态、会话调试、退出。
+/// 「我」：当前身份、换身份、两套账号的登录状态，底下一行进「设置」。
+///
+/// 这页只回答「我是谁、登着哪些账号」。App 怎么工作（外观、存储、调试、退出登录）
+/// 归「设置」。
 ///
 /// 从「今天」页右上角的头像进来。换身份是整个应用的事，换完整个界面从头来过，
 /// 见 [IdentitySwitch]。
@@ -101,31 +105,6 @@ class _MePageState extends ConsumerState<MePage> {
       case AsyncLoading():
         throw StateError('AsyncValue.guard 不会返回加载中');
     }
-  }
-
-  Future<void> _signOut() async {
-    final l10n = L10n.of(context);
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        backgroundColor: context.colors.surface,
-        title: Text(l10n.meSignOutTitle, style: context.type.heading),
-        content: Text(l10n.meSignOutBody, style: context.type.body),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialog).pop(false),
-            child: Text(l10n.actionCancel),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialog).pop(true),
-            child: Text(l10n.meSignOut),
-          ),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
-    await ref.read(identitySwitchProvider).signOut();
-    if (mounted) AppRestart.restart(context);
   }
 
   @override
@@ -221,22 +200,14 @@ class _MePageState extends ConsumerState<MePage> {
                 system: campusSystem,
               ),
             ]),
-            label(l10n.meOther),
+            const SizedBox(height: Gap.l),
             grouped([
-              RucListRow(
-                title: l10n.actionSessionDebug,
-                onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                  builder: (_) => SessionPage(
-                    store: ref.read(sessionStoreProvider),
-                    manager: ref.read(sessionManagerProvider),
-                  ),
-                )),
+              SettingsCategoryRow(
+                icon: Icons.settings_outlined,
+                title: l10n.settingsTitle,
+                onTap: () => SettingsPage.open(context),
               ),
             ]),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(pageInset, Gap.xl, pageInset, 0),
-              child: RucButton(label: l10n.meSignOut, onPressed: _signOut),
-            ),
           ],
         ),
         ),

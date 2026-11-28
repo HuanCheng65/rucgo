@@ -9,6 +9,7 @@ import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/net/http_client.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/state/dependencies.dart';
+import 'package:rucgo/state/settings.dart';
 import 'package:rucgo/systems/json.dart';
 import 'package:rucgo/systems/smartcard/smartcard.dart';
 import 'package:rucgo/systems/smartcard/smartcard_repository.dart';
@@ -18,6 +19,8 @@ import 'package:rucgo/ui/card/electricity_page.dart';
 import 'package:rucgo/ui/card/pay_code_page.dart';
 import 'package:rucgo/ui/card/trades_page.dart';
 import 'package:rucgo/ui/card/water_code_sheet.dart';
+
+import 'support/settings.dart';
 
 /// 校园卡各页用样本数据渲染一遍，守住两件事：手机宽度下不溢出、不抛异常，以及
 /// 关键的数字确实摆出来了。
@@ -134,6 +137,7 @@ Future<void> _show(WidgetTester tester, Widget page,
     retry: (_, _) => null,
     overrides: [
       smartcardRepositoryProvider.overrideWithValue(card ?? _FakeCard()),
+      settingsProvider.overrideWith(MemorySettings.new),
     ],
     child: MaterialApp(
       localizationsDelegates: L10n.localizationsDelegates,

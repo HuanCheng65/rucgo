@@ -77,6 +77,13 @@ dependencies:
   # 文件需要一个 FileProvider，这个包自带，省得在清单里手写一份。
   open_filex: ^4.7.0
 
+  # 设置项（深色模式、语言、验证开关这类几个键值）存在这里。官方插件，专为
+  # 少量偏好设置；JsonCache 是给大块接口数据的，不混用。
+  shared_preferences: ^2.5.6
+
+  # 「关于」页的版本号。版本写在构建产物里，Dart 代码读不到，只能问平台。
+  package_info_plus: ^10.2.2
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -110,6 +117,10 @@ flutter:
   # 的 images/red/cardbg.png 与 images/white-logo.png），原样使用：保安认的就是这张。
   assets:
     - assets/card/
+    # 「关于」页上的应用图标，取自安卓启动图标（mipmap 里的图 Flutter 读不到）。
+    - assets/icon/app.png
+    # 「开源许可」页要列出 Manrope 的许可证原文。
+    - assets/fonts/Manrope-OFL.txt
 
   fonts:
     - family: Manrope

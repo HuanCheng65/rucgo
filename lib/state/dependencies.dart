@@ -1,10 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../auth/session_manager.dart';
 import '../auth/session_store.dart';
 import '../systems/booking/booking_repository.dart';
 import '../systems/downloads.dart';
 import '../systems/graduate/graduate_repository.dart';
+import '../systems/local_data.dart';
 import '../systems/portal/portal_repository.dart';
 import '../systems/smartcard/smartcard_repository.dart';
 import '../systems/undergraduate/undergraduate_repository.dart';
@@ -45,3 +47,6 @@ class SignInEpoch extends Notifier<int> {
 
   void bump() => state++;
 }
+final preferencesProvider =
+    _injected<SharedPreferencesWithCache>('preferences');
+final localDataUsageProvider = _injected<LocalDataUsage>('localDataUsage');

@@ -1,0 +1,142 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../design/components.dart';
+import '../../design/tokens.dart';
+import '../../l10n/l10n.dart';
+import '../../state/identity.dart';
+import '../../state/settings.dart';
+import '../../state/storage.dart';
+import '../app_restart.dart';
+import 'about_page.dart';
+import 'appearance_page.dart';
+import 'card_settings_page.dart';
+import 'debug_page.dart';
+import 'language_page.dart';
+import 'settings_widgets.dart';
+import 'storage_page.dart';
+
+/// 「设置」：App 怎么工作。从「我」页底部进来。
+///
+/// 这一层**只放类别**，每类一行、带图标、右侧给出当前取值；具体的设置项都在各
+/// 类的二级页里，二级页不带图标。iOS 设置、微信「设置」、Android 设置都是这个
+/// 分层：一级用来找，二级用来改。退出登录放在最底下，与微信、支付宝一致。
+class SettingsPage extends ConsumerWidget {
+  const SettingsPage({super.key});
+
+  static Future<void> open(BuildContext context) => Navigator.of(context)
+      .push(MaterialPageRoute<void>(builder: (_) => const SettingsPage()));
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = L10n.of(context);
+    final settings = ref.watch(settingsProvider);
+    final usage = ref.watch(localDataUsageMeasureProvider).value;
+    final version = ref.watch(appVersionProvider).value;
+
+    void push(Widget page) => Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => page));
+
+    return Scaffold(
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.only(bottom: Gap.xxl),
+          children: [
+            RucPageHeader(title: l10n.settingsTitle),
+            SettingsGroup(children: [
+              SettingsCategoryRow(
+                icon: Icons.contrast_rounded,
+                title: l10n.settingsAppearance,
+                value: themeLabel(l10n, settings.theme),
+                onTap: () => push(const AppearancePage()),
+              ),
+              SettingsCategoryRow(
+                icon: Icons.translate_rounded,
+                title: l10n.settingsLanguage,
+                value: localeLabel(l10n, settings.locale),
+                onTap: () => push(const LanguagePage()),
+              ),
+              SettingsCategoryRow(
+                icon: Icons.storage_rounded,
+                title: l10n.settingsStorage,
+                value: usage == null
+                    ? null
+                    : formatBytes(usage.values.fold(0, (a, b) => a + b)),
+                onTap: () => push(const StoragePage()),
+              ),
+            ]),
+            SettingsGroup(children: [
+              SettingsCategoryRow(
+                icon: Icons.credit_card_rounded,
+                title: l10n.settingsCard,
+                onTap: () => push(const CardSettingsPage()),
+              ),
+              SettingsCategoryRow(
+                icon: Icons.bug_report_outlined,
+                title: l10n.settingsDebug,
+                onTap: () => push(const DebugPage()),
+              ),
+            ]),
+            SettingsGroup(children: [
+              SettingsCategoryRow(
+                icon: Icons.info_outline_rounded,
+                title: l10n.settingsAbout(l10n.appTitle),
+                value: version?.version,
+                onTap: () => push(const AboutPage()),
+              ),
+            ]),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(pageInset, Gap.xxl, pageInset, 0),
+              // 整行宽的白底按钮，与各组同宽。不用人大红：红色留给钱。
+              child: RucButton(
+                label: l10n.meSignOut,
+                onPressed: () => _signOut(context, ref),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _signOut(BuildContext context, WidgetRef ref) async {
+    final l10n = L10n.of(context);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        backgroundColor: context.colors.surface,
+        title: Text(l10n.meSignOutTitle, style: context.type.heading),
+        content: Text(l10n.meSignOutBody, style: context.type.body),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialog).pop(false),
+            child: Text(l10n.actionCancel),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialog).pop(true),
+            child: Text(l10n.meSignOut),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    await ref.read(identitySwitchProvider).signOut();
+    if (context.mounted) AppRestart.restart(context);
+  }
+}
+
+/// 深色模式的显示名。
+String themeLabel(L10n l10n, ThemeMode theme) => switch (theme) {
+      ThemeMode.system => l10n.settingsFollowSystem,
+      ThemeMode.light => l10n.settingsThemeLight,
+      ThemeMode.dark => l10n.settingsThemeDark,
+    };
+
+/// 语言的显示名。语言名本身用它自己的写法（「English」不译成「英语」），这是各
+/// 系统语言列表的通例：不认识当前界面语言的人也找得到自己的语言。
+String localeLabel(L10n l10n, Locale? locale) => switch (locale?.languageCode) {
+      null => l10n.settingsFollowSystem,
+      'zh' => '简体中文',
+      'en' => 'English',
+      final other => throw StateError('不支持的语言 $other'),
+    };

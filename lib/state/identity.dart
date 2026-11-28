@@ -9,7 +9,9 @@ import '../auth/session_manager.dart';
 import '../auth/session_store.dart';
 import '../auth/topology.dart';
 import '../net/http_client.dart';
+import '../systems/downloads.dart';
 import '../systems/graduate/graduate_repository.dart';
+import '../systems/local_data.dart';
 import '../systems/portal/identity.dart';
 import '../systems/portal/portal_repository.dart';
 import '../systems/smartcard/smartcard_repository.dart';
@@ -55,6 +57,7 @@ final identitySwitchProvider = Provider<IdentitySwitch>(
     graduate: ref.watch(graduateRepositoryProvider),
     undergraduate: ref.watch(undergraduateRepositoryProvider),
     smartcard: ref.watch(smartcardRepositoryProvider),
+    downloads: ref.watch(downloadsProvider),
   ),
   name: 'identitySwitch',
 );
@@ -74,6 +77,7 @@ class IdentitySwitch {
     required this.graduate,
     required this.undergraduate,
     required this.smartcard,
+    required this.downloads,
   });
 
   final SessionStore store;
@@ -82,6 +86,7 @@ class IdentitySwitch {
   final GraduateRepository graduate;
   final UndergraduateRepository undergraduate;
   final SmartcardRepository smartcard;
+  final Downloads downloads;
 
   /// 换成 [identity]。
   ///
@@ -107,12 +112,20 @@ class IdentitySwitch {
   Future<void> signOut() async {
     await sessions.clear();
     smartcard.forgetLanding();
+    await clearCaches();
+    await portal.forgetAccount();
+  }
+
+  /// 清掉能从学校系统再取回来的本机数据，即「存储空间」页列的那几类
+  /// （[LocalDataKind]）。登录状态与身份记录不动。
+  Future<void> clearCaches() async {
+    await portal.forgetAvatars();
     await smartcard.forgetPhotos();
+    await downloads.clear();
     await graduate.clearCache();
     await undergraduate.clearCache();
     await portal.clearCache();
-    await portal.forgetAccount();
-    await portal.forgetAvatars();
+    await smartcard.log.clear();
   }
 
   Future<void> _forgetOldIdentity() async {

@@ -1,9 +1,12 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'auth/session_manager.dart';
 import 'auth/session_store.dart';
@@ -12,10 +15,12 @@ import 'design/tokens.dart';
 import 'l10n/l10n.dart';
 import 'net/http_client.dart';
 import 'state/dependencies.dart';
+import 'state/settings.dart';
 import 'systems/booking/booking_repository.dart';
 import 'systems/cache.dart';
 import 'systems/downloads.dart';
 import 'systems/graduate/graduate_repository.dart';
+import 'systems/local_data.dart';
 import 'systems/portal/portal_repository.dart';
 import 'systems/smartcard/exchange_log.dart';
 import 'systems/smartcard/smartcard_repository.dart';
@@ -27,6 +32,18 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   final store = await SessionStore.open();
+
+  // 设置在第一帧之前读进内存：主题与语言一开始就是对的，不先按默认画一下再跳。
+  final preferences = await SharedPreferencesWithCache.create(
+    cacheOptions:
+        const SharedPreferencesWithCacheOptions(allowList: SettingKeys.all),
+  );
+
+  // 字体不是 pub 包，它的许可证不会自动出现在「开源许可」里，要自己登记。
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks(
+        ['Manrope'], await rootBundle.loadString('assets/fonts/Manrope-OFL.txt'));
+  });
 
   // 原生请求沿用 WebView 的 User-Agent。部分校内系统与其前置的防护设备会把
   // 会话与 UA 松散绑定，登录用一个 UA、取数用另一个 UA 会得到无从解释的
@@ -68,6 +85,9 @@ Future<void> main() async {
       // 重试；静默地反复重发，会话失效时还会一遍遍去敲认证方。
       retry: (_, _) => null,
       overrides: [
+        preferencesProvider.overrideWithValue(preferences),
+        localDataUsageProvider
+            .overrideWithValue(LocalDataUsage(Directory(support))),
         sessionStoreProvider.overrideWithValue(store),
         sessionManagerProvider.overrideWithValue(sessions),
         downloadsProvider.overrideWithValue(downloads),
@@ -82,15 +102,18 @@ Future<void> main() async {
   ));
 }
 
-class RucGoApp extends StatelessWidget {
+class RucGoApp extends ConsumerWidget {
   const RucGoApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settings = ref.watch(settingsProvider);
     return MaterialApp(
       onGenerateTitle: (context) => L10n.of(context).appTitle,
       localizationsDelegates: L10n.localizationsDelegates,
       supportedLocales: L10n.supportedLocales,
+      locale: settings.locale,
+      themeMode: settings.theme,
       theme: rucTheme(Brightness.light),
       darkTheme: rucTheme(Brightness.dark),
       home: const AppShell(),
