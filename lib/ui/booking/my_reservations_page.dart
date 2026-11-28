@@ -32,24 +32,32 @@ class _MyReservationsPageState extends ConsumerState<MyReservationsPage> {
     final l10n = L10n.of(context);
 
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.bookingMine)),
       body: SafeArea(
-        child: RucAsync(
-          value: ref.watch(myReservationsProvider),
-          onRetry: () => ref.invalidate(myReservationsProvider),
-          data: (records) => records.isEmpty
-              ? RucMessage(text: l10n.bookingMineEmpty)
-              : ListView(
-                  padding: const EdgeInsets.only(top: Gap.s, bottom: Gap.xxl),
-                  children: [
-                    for (final record in records)
-                      _Row(
-                        record: record,
-                        busy: _cancelling == record.id,
-                        onCancel: () => _confirmCancel(record),
-                      ),
-                  ],
-                ),
+        child: ListView(
+          padding: const EdgeInsets.only(bottom: Gap.xxl),
+          children: [
+            RucPageHeader(title: l10n.bookingMine),
+            RucAsync(
+              value: ref.watch(myReservationsProvider),
+              onRetry: () => ref.invalidate(myReservationsProvider),
+              data: (records) => records.isEmpty
+                  ? RucMessage(text: l10n.bookingMineEmpty)
+                  : Column(
+                      children: [
+                        for (final (i, record) in records.indexed)
+                          RucGroupedItem(
+                            first: i == 0,
+                            last: i == records.length - 1,
+                            child: _Row(
+                              record: record,
+                              busy: _cancelling == record.id,
+                              onCancel: () => _confirmCancel(record),
+                            ),
+                          ),
+                      ],
+                    ),
+            ),
+          ],
         ),
       ),
     );
@@ -136,7 +144,7 @@ class _Row extends StatelessWidget {
     final c = context.colors;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.m),
+      padding: const EdgeInsets.symmetric(horizontal: Gap.l + 2, vertical: Gap.m),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

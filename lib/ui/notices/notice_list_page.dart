@@ -46,34 +46,28 @@ class _NoticeListPageState extends ConsumerState<NoticeListPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
-    final c = context.colors;
     // 分类与部门清单。取不到不影响看列表，只是筛不了。
     final filters = ref.watch(noticeFiltersProvider).value;
     final first = ref.watch(noticePageProvider((1, _query)));
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(l10n.cardNotices),
-        actions: [
-          // 清单没取到就筛不了，此时不摆一个点了没反应的图标。
-          if (filters != null)
-            IconButton(
-              onPressed: () => _openFilters(filters),
-              tooltip: l10n.filterTitle,
-              icon: Badge(
-                isLabelVisible: _query.hasSheetFilters,
-                backgroundColor: c.brand,
-                smallSize: 7,
-                child: const Icon(Icons.tune),
-              ),
-            ),
-        ],
-      ),
       body: SafeArea(
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            RucPageHeader(
+              title: l10n.cardNotices,
+              // 清单没取到就筛不了，此时不摆一个点了没反应的按钮。
+              trailing: filters == null
+                  ? null
+                  : RucRoundButton(
+                      icon: Icons.tune,
+                      tooltip: l10n.filterTitle,
+                      badge: _query.hasSheetFilters,
+                      onPressed: () => _openFilters(filters),
+                    ),
+            ),
             _header(context, filters),
-            Divider(color: c.border, height: 0.5, thickness: 0.5),
             // [_list] 要 watch 后面几页，直接在这里调用，订阅记在这一页的 build 上。
             Expanded(
               child: !first.showsValue
@@ -98,7 +92,7 @@ class _NoticeListPageState extends ConsumerState<NoticeListPage> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, Gap.s),
+          padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.m),
           child: RucSearchField(
             controller: _keyword,
             hint: l10n.noticeSearchHint,
@@ -109,10 +103,10 @@ class _NoticeListPageState extends ConsumerState<NoticeListPage> {
         // 清单取不到就只剩搜索，不摆一排点不动的空胶囊。
         if (filters != null)
           SizedBox(
-            height: 42,
+            height: 44 + Gap.m,
             child: ListView(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.s),
+              padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.m),
               children: [
                 RucChip(
                   label: l10n.filterAll,
@@ -171,25 +165,24 @@ class _NoticeListPageState extends ConsumerState<NoticeListPage> {
         // 不拦截通知，滚动条一类的东西还要用它。
         return false;
       },
-      child: ListView.separated(
+      child: ListView.builder(
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         itemCount: items.length + 1,
-        separatorBuilder: (_, _) => Divider(
-            color: context.colors.border,
-            height: 0.5,
-            thickness: 0.5,
-            indent: Gap.l,
-            endIndent: Gap.l),
         itemBuilder: (context, index) {
           if (index < items.length) {
             final notice = items[index];
-            return RucListRow(
-              title: notice.title,
-              meta: l10n.noticeMeta(
-                  notice.org, formatMoment(l10n, notice.publishedAt)),
-              badge: notice.pinned ? l10n.noticePinned : null,
-              marked: !notice.read,
-              onTap: () => openNotice(context, notice),
+            // 已经取到的连成一组白底；后面还有页时，底边先不收圆角。
+            return RucGroupedItem(
+              first: index == 0,
+              last: index == items.length - 1 && items.length >= first.total,
+              child: RucListRow(
+                title: notice.title,
+                meta: l10n.noticeMeta(
+                    notice.org, formatMoment(l10n, notice.publishedAt)),
+                badge: notice.pinned ? l10n.noticePinned : null,
+                marked: !notice.read,
+                onTap: () => openNotice(context, notice),
+              ),
             );
           }
           if (pending != null) {

@@ -53,32 +53,38 @@ class _BookingPageState extends ConsumerState<BookingPage> {
     final catalog = ref.watch(spaceCatalogProvider(l10n.campusMain));
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.capability.label(l10n)),
-        actions: [
-          // 「我的预约」与「约一间房」是同一件能力的两半，挂在这里而不是另开一个
-          // 顶层入口。
-          IconButton(
-            tooltip: l10n.bookingMine,
-            icon: const Icon(Icons.event_note_outlined, size: 20),
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                builder: (_) => const MyReservationsPage())),
-          ),
-        ],
-      ),
-      // 不把 [_body] 放进 RucAsync 的 data 回调：它里面要 watch 类型、日期、房间，
-      // 那几个订阅得记在这一页自己的 build 上，而不是子组件的。
       body: SafeArea(
-        child: !catalog.showsValue
-            ? RucAsync(
-                value: catalog,
-                onRetry: () =>
-                    ref.invalidate(spaceCatalogProvider(l10n.campusMain)),
-                data: (_) => const SizedBox.shrink(),
-              )
-            : catalog.requireValue.isEmpty
-                ? RucMessage(text: l10n.bookingVenuesEmpty)
-                : _body(context, catalog.requireValue),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            RucPageHeader(
+              title: widget.capability.label(l10n),
+              // 「我的预约」与「约一间房」是同一件能力的两半，挂在这里而不是另开
+              // 一个顶层入口。
+              trailing: RucRoundButton(
+                icon: Icons.event_note_outlined,
+                tooltip: l10n.bookingMine,
+                onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                        builder: (_) => const MyReservationsPage())),
+              ),
+            ),
+            // 不把 [_body] 放进 RucAsync 的 data 回调：它里面要 watch 类型、日期、
+            // 房间，那几个订阅得记在这一页自己的 build 上，而不是子组件的。
+            Expanded(
+              child: !catalog.showsValue
+                  ? RucAsync(
+                      value: catalog,
+                      onRetry: () =>
+                          ref.invalidate(spaceCatalogProvider(l10n.campusMain)),
+                      data: (_) => const SizedBox.shrink(),
+                    )
+                  : catalog.requireValue.isEmpty
+                      ? RucMessage(text: l10n.bookingVenuesEmpty)
+                      : _body(context, catalog.requireValue),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -87,7 +93,6 @@ class _BookingPageState extends ConsumerState<BookingPage> {
   /// 状态：它是这一页承载加载与失败的地方，另开一处只会让同一件事有两种说法。
   Widget _body(BuildContext context, SpaceCatalog catalog) {
     final l10n = L10n.of(context);
-    final c = context.colors;
     final venue = catalog.first;
 
     // 默认类型要单独取一次：类型是按场馆给的，而全部取回来既慢又会撞上限流，
@@ -130,9 +135,13 @@ class _BookingPageState extends ConsumerState<BookingPage> {
 
     return Column(
       children: [
-        _spacePicker(context, catalog, chosen),
+        RucGroupedItem(
+          first: true,
+          last: true,
+          child: _spacePicker(context, catalog, chosen),
+        ),
+        const SizedBox(height: Gap.m - 2),
         _dates(context, days, date),
-        Divider(color: c.border, height: 0.5, thickness: 0.5),
         Expanded(child: rooms),
       ],
     );
@@ -174,10 +183,10 @@ class _BookingPageState extends ConsumerState<BookingPage> {
   Widget _dates(BuildContext context, List<DateTime> days, DateTime? selected) {
     final c = context.colors;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.m),
+      padding: const EdgeInsets.symmetric(horizontal: pageInset),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: c.surfaceMuted,
+          color: c.surface,
           borderRadius: BorderRadius.circular(Radii.card),
         ),
         child: Row(
@@ -219,7 +228,8 @@ class _BookingPageState extends ConsumerState<BookingPage> {
         // 刻度与图例都放在清单**上方**：它们是读下面每一条的钥匙，摆在末尾等于
         // 让人先看不懂、滑到底才明白。
         Padding(
-          padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.s),
+          padding: const EdgeInsets.fromLTRB(
+              pageInset + Gap.xs, Gap.l, pageInset + Gap.xs, Gap.s),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -233,24 +243,31 @@ class _BookingPageState extends ConsumerState<BookingPage> {
             ],
           ),
         ),
-        for (final room in rooms)
-          _RoomRow(
-            room: room,
-            // 只有当这一行的开放时段与众不同时，才单独给它标刻度。
-            showScale: shared == null,
-            onTap: () => _openRoom(room, date),
+        for (final (i, room) in rooms.indexed)
+          RucGroupedItem(
+            first: i == 0,
+            last: i == rooms.length - 1,
+            child: _RoomRow(
+              room: room,
+              // 只有当这一行的开放时段与众不同时，才单独给它标刻度。
+              showScale: shared == null,
+              onTap: () => _openRoom(room, date),
+            ),
           ),
-        const SizedBox(height: Gap.l),
-        Divider(color: context.colors.border, height: 0.5, thickness: 0.5),
+        const SizedBox(height: Gap.xl),
         // 原生覆盖不到的预约入口从这里走。与「全部服务」是同一个安排：做不到的
         // 那部分不藏起来，但也不占第一入口。
-        RucListRow(
-          title: l10n.bookingOtherEntries,
-          meta: l10n.bookingOtherEntriesHint,
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => ServiceListPage(
-                services: widget.capability.entriesIn(widget.services),
+        RucGroupedItem(
+          first: true,
+          last: true,
+          child: RucListRow(
+            title: l10n.bookingOtherEntries,
+            meta: l10n.bookingOtherEntriesHint,
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => ServiceListPage(
+                  services: widget.capability.entriesIn(widget.services),
+                ),
               ),
             ),
           ),
@@ -292,7 +309,8 @@ class _RoomRow extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.m),
+        padding: const EdgeInsets.symmetric(
+            horizontal: Gap.l + 2, vertical: Gap.m),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -383,24 +401,25 @@ class _DateTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final t = context.type;
+    // 选中的一格实心深色，与课表的星期条、校园卡的类别筛选是同一种写法。字重不
+    // 在这里改：选中项用按钮样式（600），其余用行标题（500），见排版规则。
     return Padding(
-      padding: const EdgeInsets.all(3),
+      padding: const EdgeInsets.all(4),
       child: Material(
-        color: selected ? c.surface : Colors.transparent,
-        borderRadius: BorderRadius.circular(Radii.card - 3),
+        color: selected ? c.textPrimary : Colors.transparent,
+        borderRadius: BorderRadius.circular(Radii.card - 4),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: Gap.s),
+            padding: const EdgeInsets.symmetric(vertical: Gap.m - 2),
             child: Text(
               label,
               textAlign: TextAlign.center,
-              style: context.type.rowMeta.copyWith(
-                fontSize: 13,
-                color: selected ? c.brand : c.textSecondary,
-                fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
-              ),
+              style: selected
+                  ? t.button.copyWith(color: c.surface)
+                  : t.rowTitle.copyWith(color: c.textSecondary),
             ),
           ),
         ),

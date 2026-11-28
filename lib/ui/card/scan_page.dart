@@ -97,11 +97,24 @@ class _ScanPageState extends ConsumerState<ScanPage> {
 
     return Scaffold(
       backgroundColor: c.background,
-      appBar: AppBar(title: Text(l10n.cardScan)),
       body: SafeArea(
-        child: result == null
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            RucPageHeader(title: l10n.cardScan),
+            Expanded(child: _body(context, result)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _body(BuildContext context, AsyncValue<ScanOutcome>? result) {
+    final l10n = L10n.of(context);
+    return result == null
             ? Padding(
-                padding: const EdgeInsets.all(pageInset),
+                padding: const EdgeInsets.fromLTRB(
+                    pageInset, 0, pageInset, pageInset),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(Radii.card),
                   child: MobileScanner(controller: _camera, onDetect: _onDetect),
@@ -140,9 +153,7 @@ class _ScanPageState extends ConsumerState<ScanPage> {
                       ),
                     ),
                 ],
-              ),
-      ),
-    );
+              );
   }
 }
 

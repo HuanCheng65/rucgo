@@ -37,16 +37,36 @@ class NoticeDetailPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.colors;
     return Scaffold(
-      // 标题只出现在顶栏。公文的正文里往往自带一遍大标题，页眉再放一次就是重复。
-      appBar: AppBar(
-        title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
-      ),
       body: SafeArea(
-        child: RucAsync(
-          value: ref.watch(noticeDetailProvider(id)),
-          onRetry: () => ref.invalidate(noticeDetailProvider(id)),
-          data: (detail) => _Article(detail: detail),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // 标题只在顶上一行，不用二级页那种大标题：公文的正文里往往自带一遍大
+            // 标题，页眉再放一次大字就是重复。
+            Padding(
+              padding: const EdgeInsets.fromLTRB(Gap.s, Gap.s, pageInset, 0),
+              child: Row(
+                children: [
+                  BackButton(color: c.textPrimary),
+                  Expanded(
+                    child: Text(title,
+                        style: context.type.rowTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: RucAsync(
+                value: ref.watch(noticeDetailProvider(id)),
+                onRetry: () => ref.invalidate(noticeDetailProvider(id)),
+                data: (detail) => _Article(detail: detail),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -82,7 +102,8 @@ class _ArticleState extends State<_Article> {
       padding: const EdgeInsets.only(bottom: Gap.xxl),
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.m),
+          padding: const EdgeInsets.fromLTRB(
+              pageInset + Gap.xs, Gap.m, pageInset, Gap.l),
           child: Row(
             children: [
               for (final category in detail.categories) ...[
@@ -95,13 +116,12 @@ class _ArticleState extends State<_Article> {
                       detail.org,
                       formatMoment(l10n, detail.publishedAt),
                       detail.visitCount),
-                  style: context.type.rowMeta,
+                  style: context.type.rowMeta.copyWith(color: c.textSecondary),
                 ),
               ),
             ],
           ),
         ),
-        Divider(color: c.border, height: 0.5, thickness: 0.5),
         SizedBox(
           height: _contentHeight,
           child: InAppWebView(
@@ -141,10 +161,7 @@ class _ArticleState extends State<_Article> {
             },
           ),
         ),
-        if (detail.attachments.isNotEmpty) ...[
-          Divider(color: c.border, height: 0.5, thickness: 0.5),
-          _Attachments(detail: detail),
-        ],
+        if (detail.attachments.isNotEmpty) _Attachments(detail: detail),
       ],
     );
   }
@@ -197,35 +214,39 @@ class _AttachmentsState extends ConsumerState<_Attachments> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.xs),
+          padding: const EdgeInsets.fromLTRB(
+              pageInset + Gap.xs, Gap.xl, pageInset, Gap.s),
           child: Text(l10n.attachmentSection(widget.detail.attachments.length),
-              style: context.type.rowMeta),
+              style: context.type.label),
         ),
         for (final (index, attachment) in widget.detail.attachments.indexed)
-          InkWell(
-            onTap: () => _open(index, attachment),
-            child: Padding(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: _busy.contains(index)
-                        ? const CircularProgressIndicator(strokeWidth: 2)
-                        : Icon(Icons.attach_file,
-                            size: 16, color: c.textTertiary),
-                  ),
-                  const SizedBox(width: Gap.s),
-                  Expanded(
-                    child: Text(attachment.name,
-                        style: context.type.rowTitle
-                            .copyWith(fontSize: 14, color: c.brand),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis),
-                  ),
-                ],
+          RucGroupedItem(
+            first: index == 0,
+            last: index == widget.detail.attachments.length - 1,
+            child: InkWell(
+              onTap: () => _open(index, attachment),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: Gap.l + 2, vertical: Gap.m),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: _busy.contains(index)
+                          ? const CircularProgressIndicator(strokeWidth: 2)
+                          : Icon(Icons.attach_file_rounded,
+                              size: 20, color: c.textSecondary),
+                    ),
+                    const SizedBox(width: Gap.m),
+                    Expanded(
+                      child: Text(attachment.name,
+                          style: context.type.rowTitle,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

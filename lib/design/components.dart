@@ -315,6 +315,9 @@ class RucCompactRow extends StatelessWidget {
 }
 
 /// 可选中的胶囊，用于筛选条。
+///
+/// 选中的实心深色，其余白底——放在页面底色上。与校园卡流水的类别筛选、课表的
+/// 星期条是同一种写法。字重随状态走按钮与行标题两个角色，调用处不改。
 class RucChip extends StatelessWidget {
   const RucChip({
     super.key,
@@ -330,24 +333,20 @@ class RucChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final t = context.type;
     return Material(
-      color: selected ? c.brandMuted : c.surfaceMuted,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(Radii.pill),
-        side: BorderSide(color: selected ? c.brandOnMuted : c.border, width: 0.5),
-      ),
+      color: selected ? c.textPrimary : c.surface,
+      shape: const StadiumBorder(),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onPressed,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: Gap.m, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: 10),
           child: Text(
             label,
-            style: context.type.rowMeta.copyWith(
-              fontSize: 13,
-              color: selected ? c.brandOnMuted : c.textSecondary,
-              fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
-            ),
+            style: selected
+                ? t.button.copyWith(color: c.surface)
+                : t.rowTitle.copyWith(color: c.textPrimary),
           ),
         ),
       ),
@@ -666,6 +665,45 @@ class RucGroupedItem extends StatelessWidget {
       ),
       clipBehavior: Clip.antiAlias,
       child: child,
+    );
+  }
+}
+
+/// 白底圆形图标按钮，放在页面底色上，用作页头右侧的动作（「我的预约」、筛选）。
+class RucRoundButton extends StatelessWidget {
+  const RucRoundButton({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+    this.badge = false,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onPressed;
+
+  /// 右上角一个人大红小点，表示这里有生效中的设置（如筛选）。
+  final bool badge;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return IconButton.filled(
+      onPressed: onPressed,
+      tooltip: tooltip,
+      style: IconButton.styleFrom(
+        backgroundColor: c.surface,
+        foregroundColor: c.textPrimary,
+        disabledBackgroundColor: c.surface.withValues(alpha: 0.5),
+        fixedSize: const Size(44, 44),
+      ),
+      icon: Badge(
+        isLabelVisible: badge,
+        backgroundColor: c.brand,
+        smallSize: 7,
+        child: Icon(icon, size: 22),
+      ),
     );
   }
 }

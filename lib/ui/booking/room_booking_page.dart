@@ -122,23 +122,30 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
 
+    final form = _form;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.room.name)),
       body: SafeArea(
-        child: RucAsync(
-          value: _form,
-          onRetry: _load,
-          // 这间房要填的东西里有本客户端渲染不了的（下拉、多选之类）。直接说清楚
-          // 并指去网页，而不是让人选完时段才在提交时撞上一个看不懂的错。
-          data: (form) => form.extraFields
-                  .any((f) => f.kind == ExtraFieldKind.unsupported)
-              ? RucMessage(
-                  text: l10n.bookingNeedsWeb,
-                  actionLabel: l10n.bookingOpenInWeb,
-                  onAction: _openWeb,
-                )
-              : _body(context, form),
-        ),
+        child: form.showsValue &&
+                !form.requireValue.extraFields
+                    .any((f) => f.kind == ExtraFieldKind.unsupported)
+            ? _body(context, form.requireValue)
+            : ListView(
+                children: [
+                  RucPageHeader(title: widget.room.name),
+                  RucAsync(
+                    value: form,
+                    onRetry: _load,
+                    // 这间房要填的东西里有本客户端渲染不了的（下拉、多选之类）。
+                    // 直接说清楚并指去网页，而不是让人选完时段才在提交时撞上一个
+                    // 看不懂的错。
+                    data: (_) => RucMessage(
+                      text: l10n.bookingNeedsWeb,
+                      actionLabel: l10n.bookingOpenInWeb,
+                      onAction: _openWeb,
+                    ),
+                  ),
+                ],
+              ),
       ),
     );
   }
@@ -151,23 +158,34 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
     final selection = _selection;
     final problem = selection == null ? null : _problemWith(selection, l10n);
 
-    // 上半段是这间房的情况与时段选择，左右留边；下半段是表单，通栏加分隔线。
-    // 两种排版的分野就是「读」与「填」的分野——表单行通栏才像一组可以逐项点开
-    // 的字段，缩在边距里会被当成正文的一部分。
+    // 上半段是这间房的规矩与时段选择，一整块白底；下半段是表单，一组白底的行。
+    // 两块分开，是「读」与「填」的分野——表单行连成一组才像可以逐项点开的字段。
     Widget padded(Widget child) => Padding(
-          padding: const EdgeInsets.symmetric(horizontal: Gap.l),
+          padding: const EdgeInsets.symmetric(horizontal: pageInset + Gap.xs),
           child: child,
         );
+    Widget block(Widget child) => Container(
+          margin: const EdgeInsets.symmetric(horizontal: pageInset),
+          decoration: BoxDecoration(
+            color: c.surface,
+            borderRadius: BorderRadius.circular(Radii.card),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: child,
+        );
+    Widget rule() => Divider(
+        color: c.background, height: 1, thickness: 1, indent: Gap.l + 2);
 
     return Column(
       children: [
         Expanded(
           child: ListView(
-            padding: const EdgeInsets.only(top: Gap.m, bottom: Gap.l),
+            padding: const EdgeInsets.only(bottom: Gap.l),
             children: [
+              RucPageHeader(title: room.name),
               padded(Text(
                 l10n.bookingRoomMeta(room.capacity, room.address),
-                style: t.rowMeta,
+                style: t.rowMeta.copyWith(color: c.textSecondary),
               )),
               const SizedBox(height: Gap.xs),
               padded(Text(
@@ -177,38 +195,47 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
                   room.policy.minUsers,
                   room.policy.maxUsers,
                 ),
-                style: t.rowMeta,
+                style: t.rowMeta.copyWith(color: c.textSecondary),
               )),
-              const SizedBox(height: Gap.xl),
-              padded(Text(l10n.bookingSelectSlot, style: t.label)),
-              const SizedBox(height: Gap.xs),
-              padded(Text(l10n.bookingPickHint, style: t.rowMeta)),
-              const SizedBox(height: Gap.m),
-              padded(RoomTimeline(
-                day: room.availability,
-                height: 40,
-                selection: selection,
-                onTapSlice: _tap,
+              const SizedBox(height: Gap.l),
+              block(Padding(
+                padding: const EdgeInsets.all(Gap.l + 2),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(l10n.bookingSelectSlot, style: t.heading),
+                    const SizedBox(height: Gap.xs),
+                    Text(l10n.bookingPickHint,
+                        style: t.rowMeta.copyWith(color: c.textSecondary)),
+                    const SizedBox(height: Gap.m),
+                    RoomTimeline(
+                      day: room.availability,
+                      height: 40,
+                      selection: selection,
+                      onTapSlice: _tap,
+                    ),
+                    const SizedBox(height: Gap.xs),
+                    TimelineScale(day: room.availability),
+                    const SizedBox(height: Gap.m),
+                    _selectionLine(context, selection, problem),
+                  ],
+                ),
               )),
-              const SizedBox(height: Gap.xs),
-              padded(TimelineScale(day: room.availability)),
-              const SizedBox(height: Gap.m),
-              padded(_selectionLine(context, selection, problem)),
-              const SizedBox(height: Gap.xl),
-              Divider(color: c.border, height: 0.5, thickness: 0.5),
-              _useTypeRow(context, form),
-              Divider(color: c.border, height: 0.5, thickness: 0.5, indent: Gap.l),
-              _participants(context),
-              for (final field in form.extraFields) ...[
-                Divider(
-                    color: c.border, height: 0.5, thickness: 0.5, indent: Gap.l),
-                _extraRow(context, field),
-              ],
-              Divider(color: c.border, height: 0.5, thickness: 0.5),
+              const SizedBox(height: Gap.m - 2),
+              block(Column(
+                children: [
+                  _useTypeRow(context, form),
+                  rule(),
+                  _participants(context),
+                  for (final field in form.extraFields) ...[
+                    rule(),
+                    _extraRow(context, field),
+                  ],
+                ],
+              )),
             ],
           ),
         ),
-        Divider(color: c.border, height: 0.5, thickness: 0.5),
         // 必填项没填完同样不能提交，但那句话不放在时间轴旁边——它属于下面那一行
         // 字段，行里的「必填」二字就在原地说明了。
         _submitBar(context, selection, problem ?? _missingExtra(form, l10n)),
@@ -442,35 +469,18 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
     String? problem,
   ) {
     final l10n = L10n.of(context);
-    final c = context.colors;
     final ready = selection != null &&
         problem == null &&
         _useType != null &&
         !_submitting;
 
     return Padding(
-      padding: const EdgeInsets.all(Gap.l),
-      child: SizedBox(
-        width: double.infinity,
-        height: 46,
-        child: FilledButton(
-          onPressed: ready ? () => _confirm(selection) : null,
-          style: FilledButton.styleFrom(
-            backgroundColor: c.brand,
-            disabledBackgroundColor: c.surfaceMuted,
-            foregroundColor: Colors.white,
-            disabledForegroundColor: c.textTertiary,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(Radii.card),
-            ),
-          ),
-          child: Text(
-            _submitting ? l10n.bookingSubmitting : l10n.bookingSubmit,
-            style: context.type.action.copyWith(
-              color: ready ? Colors.white : c.textTertiary,
-            ),
-          ),
-        ),
+      padding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, Gap.l),
+      child: RucPillButton(
+        label: l10n.bookingSubmit,
+        primary: true,
+        busy: _submitting,
+        onPressed: ready ? () => _confirm(selection) : null,
       ),
     );
   }
