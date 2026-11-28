@@ -51,6 +51,9 @@ class HallDraft {
   /// 要去取的数据源。界面取走后清空。
   final _pending = <DataSourceRequest>[];
 
+  /// 要弹出的提示框。界面取走后清空。
+  final _alerts = <EngineAlert>[];
+
   /// 取当前时刻，测试里换掉。
   static DateTime Function() now = DateTime.now;
 
@@ -59,6 +62,14 @@ class HallDraft {
     violations.addAll(state.violations);
     _messages.addAll([for (final m in state.messages) m.text]);
     _pending.addAll(state.dataSources);
+    _alerts.addAll(state.alerts);
+  }
+
+  /// 取走要弹出的提示框。
+  List<EngineAlert> takeAlerts() {
+    final out = [..._alerts];
+    _alerts.clear();
+    return out;
   }
 
   EnginePlugin? _plugin(HallForm form, String key) => _state.forms[form.id]?[key];

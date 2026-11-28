@@ -220,4 +220,30 @@ void mountTests() {
       expect(draft.valueOf(f, 'RepeatTable_1'), <Object?>[]);
     });
   });
+
+  test('条件提示框：条件从不成立变成成立时弹一次，按钮照设置', () {
+    final f = parseHallForm(syntheticForm([
+      {'key': 'Radio_1', 'type': 'dRadio', 'init': [], 'data': {'options': [{'name': '已关注', 'value': '1'}, {'name': '未关注', 'value': '2'}]}},
+      {
+        'key': 'Alert_1', 'type': 'dAlert', 'data': {
+          'type': 4, 'defaultOrApi': '2', 'condition': '{p_Radio_1}==2', 'errorType': 'warning',
+          'keyval': {'{p_Radio_1}': {'key': 'Radio_1', 'type': 'plugin', 'evalVar': '_this.keyVal.Radio_1Data'}},
+          'alertTitle': '温馨提示', 'alertContent': '请先关注', 'btn': '已关注', 'closeBtn': '退出申请',
+        },
+      },
+    ]), const {}) as HallForm;
+    final draft = HallDraft.start(startTestEngine(), [f], const {}, appId: 1);
+    addTearDown(draft.dispose);
+    expect(draft.takeAlerts(), isEmpty);
+    draft.set(f, 'Radio_1', {'name': '未关注', 'value': '2'});
+    final alert = draft.takeAlerts().single;
+    expect((alert.title, alert.content, alert.proceed, alert.exit), ('温馨提示', '请先关注', '已关注', '退出申请'));
+    expect(alert.canProceed && alert.canExit, isTrue);
+    // 仍是未关注：不再弹。
+    draft.set(f, 'Radio_1', {'name': '未关注', 'value': '2'});
+    expect(draft.takeAlerts(), isEmpty);
+    draft.set(f, 'Radio_1', {'name': '已关注', 'value': '1'});
+    draft.set(f, 'Radio_1', {'name': '未关注', 'value': '2'});
+    expect(draft.takeAlerts(), hasLength(1));
+  });
 }

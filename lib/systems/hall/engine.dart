@@ -173,12 +173,49 @@ class EngineProblem {
       );
 }
 
+/// 条件成立时弹出的提示框（`dAlert` 类型 4），按钮照网页：[kind] 为 `warning`
+/// 有继续与退出两个，`error` 只有退出，`alert` 只有继续。继续只关掉提示，退出
+/// 离开办理。
+class EngineAlert {
+  const EngineAlert({
+    required this.title,
+    required this.content,
+    required this.kind,
+    required this.proceed,
+    required this.exit,
+  });
+
+  final String title;
+  final String content;
+  final String kind;
+
+  /// 继续、退出两个按钮上的字，如「已关注」「退出申请」。
+  final String proceed;
+  final String exit;
+
+  bool get canProceed => kind == 'warning' || kind == 'alert';
+  bool get canExit => kind == 'warning' || kind == 'error';
+
+  factory EngineAlert.fromJson(Map<String, dynamic> json) {
+    final kind = json['kind'] as String;
+    if (!const {'warning', 'error', 'alert'}.contains(kind)) throw FormatException('提示框的类型 $kind');
+    return EngineAlert(
+      title: (json['title'] as String).trim(),
+      content: (json['content'] as String).trim(),
+      kind: kind,
+      proceed: (json['proceed'] as String).trim(),
+      exit: (json['exit'] as String).trim(),
+    );
+  }
+}
+
 /// 引擎算一次之后的全部结果。
 class HallEngineState {
   const HallEngineState({
     required this.forms,
     required this.placeholders,
     required this.messages,
+    required this.alerts,
     required this.violations,
     required this.notes,
     required this.dataSources,
@@ -193,6 +230,9 @@ class HallEngineState {
 
   /// 规则弹出的提示（`$message.error` 等），按先后。
   final List<({String level, String text})> messages;
+
+  /// 这一轮条件变得成立、要弹出的提示框。
+  final List<EngineAlert> alerts;
 
   /// 规则碰到了替身之外的东西。有就不能原生办，整个事项转网页。
   final List<String> violations;
@@ -222,6 +262,7 @@ class HallEngineState {
           for (final m in (json['messages'] as List))
             (level: (m as Map)['level'] as String, text: m['text'] as String),
         ],
+        alerts: [for (final a in (json['alerts'] as List)) EngineAlert.fromJson((a as Map).cast<String, dynamic>())],
         violations: (json['violations'] as List).cast<String>(),
         notes: (json['notes'] as List).cast<String>(),
         dataSources: [

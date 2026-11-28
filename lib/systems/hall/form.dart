@@ -911,8 +911,14 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
     final given = auth[key] ?? auth['defaultAuth'];
     if (given is String && _accessOf(given) == FieldAccess.hidden) continue;
     final data = (p['attr'] as Map)['data'] as Map;
-    // 只认最常见的一种：打开即弹、没有触发条件、内容写死在表单里。
-    if ('${data['type']}' != '1' || '${data['condition'] ?? ''}'.trim().isNotEmpty || '${data['defaultOrApi']}' != '2') {
+    // 认两种，内容都写在表单里：打开即弹、没有条件的须知（类型 1，在这里收下），
+    // 与条件成立时弹出的提示（类型 4，由引擎判断，见 form_engine.js `__alert`）。
+    if ('${data['defaultOrApi']}' != '2') {
+      reasons.add('提示弹窗的其他用法');
+      continue;
+    }
+    if ('${data['type']}' == '4' && const {'warning', 'error', 'alert'}.contains(data['errorType'] ?? 'warning')) continue;
+    if ('${data['type']}' != '1' || '${data['condition'] ?? ''}'.trim().isNotEmpty) {
       reasons.add('提示弹窗的其他用法');
       continue;
     }

@@ -741,6 +741,7 @@
   "hallCountrySearch": "Search countries or regions",
   "hallCountryNotFound": "No matching countries or regions",
   "hallSerialRenewed": "The serial number was just taken by another application and has been replaced with a new one. Submit again?",
+  "hallAlertExit": "Leave",
   "hallNextStep": "Next",
   "hallPrevStep": "Back",
   "hallDataSourceRetry": "Load again"

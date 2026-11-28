@@ -224,11 +224,55 @@ class _FillingState extends ConsumerState<_Filling> {
 
   /// 规则弹出的提示（如「访问国家/地区最多选择3个」），与网页一样以提示条给出。
   void _showMessages() {
+    _showAlerts();
     final messages = _draft.takeMessages();
     if (messages.isEmpty || !mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(messages.join('\n'))));
+  }
+
+  /// 正在弹的条件提示框；一次只弹一个，其余排着。
+  bool _alerting = false;
+  final _alertQueue = <EngineAlert>[];
+
+  /// 条件成立时弹出的提示框（如「未关注公众号」），与网页一样要点按钮才关：继续
+  /// 只是关掉，退出就离开办理。
+  Future<void> _showAlerts() async {
+    _alertQueue.addAll(_draft.takeAlerts());
+    if (_alerting) return;
+    _alerting = true;
+    while (_alertQueue.isNotEmpty) {
+      if (!mounted) return;
+      final alert = _alertQueue.removeAt(0);
+      final l10n = L10n.of(context);
+      final exit = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialog) => AlertDialog(
+          backgroundColor: context.colors.surface,
+          title: alert.title.isEmpty ? null : Text(alert.title, style: context.type.heading),
+          content: SingleChildScrollView(child: Text(alert.content, style: context.type.body)),
+          actions: [
+            if (alert.canExit)
+              TextButton(
+                onPressed: () => Navigator.of(dialog).pop(true),
+                child: Text(alert.exit.isEmpty ? l10n.hallAlertExit : alert.exit),
+              ),
+            if (alert.canProceed)
+              TextButton(
+                onPressed: () => Navigator.of(dialog).pop(false),
+                child: Text(alert.proceed.isEmpty ? l10n.hallOk : alert.proceed),
+              ),
+          ],
+        ),
+      );
+      if (exit == true && mounted) {
+        _alertQueue.clear();
+        Navigator.of(context).pop();
+      }
+    }
+    _alerting = false;
   }
 
   /// 逐条读须知；有一条不确认就退出本页，返回假。

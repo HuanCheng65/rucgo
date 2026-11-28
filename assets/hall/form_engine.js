@@ -24,6 +24,7 @@ var __E = {
   order: [],        // 表单号，按加载顺序
   env: {},          // $EVN.*：url_reserve_id、url_inst_id
   messages: [],     // $message.* 的提示：{level, text}
+  alerts: [],       // 条件成立时弹出的提示框（dAlert 类型 4）
   violations: [],   // 替身之外的访问
   notes: [],        // 忽略了的纯外观操作（假 document）
   timers: [],       // setTimeout / debounce 排队的函数
@@ -655,7 +656,25 @@ function __setOne(vm, data, key, value, column) {
 // ---------------------------------------------------------------------------
 // 一轮：所有表的所有规则按定义顺序各跑一次；之后跑排队的定时器。到不再变化为止。
 
-var __ruleTypes = { dShowHide: __showHide, dConversion: __conversion, dDataSource: __dataSource };
+// 提示弹窗（dAlert）里条件触发的那种（类型 4，内容写在表单里）：照网页 handleEdit，
+// 条件从不成立变成成立时弹一次。网页只在只读时不判断，不看是否显示。打开即弹的
+// 须知（类型 1）由 Dart 在打开表单时处理，这里不管。
+function __alert(vm, p, state) {
+  var d = p.attr.data;
+  if (String(d.type) !== '4' || String(d.defaultOrApi) !== '2') return;
+  if (p.status && p.status.readonly) return;
+  var e = vm.helper.getResult(String(d.condition || ''), __keyValOf(vm, d), vm.plugin);
+  e = !isNaN(e) && !!e;
+  if (e && e !== state.last) {
+    __E.alerts.push({
+      formId: vm.formId, key: p.key, title: String(d.alertTitle || ''), content: String(d.alertContent || ''),
+      kind: String(d.errorType || 'warning'), proceed: String(d.btn || ''), exit: String(d.closeBtn || ''),
+    });
+  }
+  state.last = e;
+}
+
+var __ruleTypes = { dShowHide: __showHide, dConversion: __conversion, dDataSource: __dataSource, dAlert: __alert };
 
 function __snapshot() {
   var out = {};
@@ -846,8 +865,9 @@ function __result(extra) {
     }
     forms[id] = { plugins: plugins, placeholders: __E.placeholders[id] || {} };
   });
-  var out = { forms: forms, messages: __E.messages, violations: __E.violations, notes: __E.notes, dataSources: __E.dsRequests };
+  var out = { forms: forms, messages: __E.messages, alerts: __E.alerts, violations: __E.violations, notes: __E.notes, dataSources: __E.dsRequests };
   __E.messages = [];
+  __E.alerts = [];
   __E.dsRequests = [];
   return JSON.stringify(Object.assign(out, extra || {}));
 }
