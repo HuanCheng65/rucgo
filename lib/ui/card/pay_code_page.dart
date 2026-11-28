@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qr/qr.dart';
 
 import '../../design/components.dart';
+import '../../design/motion.dart';
+import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
@@ -140,6 +142,10 @@ class _PayCodePageState extends ConsumerState<PayCodePage>
           continue;
         case AsyncData(value: final status):
           _pause();
+          // 付成、付失败各震一下：人多半没在看屏幕，举着手机等扫码机响。
+          status is PayDone
+              ? HapticFeedback.mediumImpact()
+              : HapticFeedback.heavyImpact();
           setState(() => _outcome = status);
           // 钱动过了，余额与流水作废。
           if (status is PayDone) {
@@ -203,9 +209,14 @@ class _PayCodePageState extends ConsumerState<PayCodePage>
               child: Center(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: Gap.xxl),
-                  child: switch (_outcome) {
-                    final PayStatus outcome => _Outcome(status: outcome),
+                  // 码收起、结果出来是在原地换：码淡出，结果淡入。
+                  child: RucSwitcher(
+                    alignment: Alignment.center,
+                    child: switch (_outcome) {
+                    final PayStatus outcome =>
+                      _Outcome(key: ValueKey(outcome), status: outcome),
                     null => RucAsync(
+                        key: const ValueKey('code'),
                         value: _code,
                         onRetry: _load,
                         data: (code) => Column(
@@ -234,6 +245,7 @@ class _PayCodePageState extends ConsumerState<PayCodePage>
                         ),
                       ),
                   },
+                  ),
                 ),
               ),
             ),
@@ -257,7 +269,7 @@ class _PayCodePageState extends ConsumerState<PayCodePage>
 ///
 /// 话照搬服务端的：付失败的原因五花八门（余额不足、超限额），自己编一句只会说错。
 class _Outcome extends StatelessWidget {
-  const _Outcome({required this.status});
+  const _Outcome({super.key, required this.status});
 
   final PayStatus status;
 
@@ -274,8 +286,18 @@ class _Outcome extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(done ? Icons.check_circle_rounded : Icons.error_outline_rounded,
-            size: 56, color: done ? c.positive : c.textSecondary),
+        // 勾从小长到原大，比文字晚一点落定：这一页最要紧的就是它。
+        TweenAnimationBuilder<double>(
+          tween: Tween(begin: Motion.reduced(context) ? 1 : 0.6, end: 1),
+          duration: Motion.page,
+          curve: Motion.pageCurve,
+          builder: (context, scale, icon) =>
+              Transform.scale(scale: scale, child: icon),
+          child: Icon(
+              done ? Icons.check_circle_rounded : Icons.error_outline_rounded,
+              size: 56,
+              color: done ? c.positive : c.textSecondary),
+        ),
         const SizedBox(height: Gap.l),
         if (amount != null) ...[
           Text(yuanSign(amount), style: t.figureL),
