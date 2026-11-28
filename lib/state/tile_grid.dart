@@ -88,11 +88,30 @@ GridRect? _firstHit(List<GridRect> placed, GridRect r) {
 /// 把 [key] 那块放到 [target]（位置与大小都按它），压到的往下推，然后往上补齐。
 ///
 /// [target] 越出网格右边时，先收回网格里：宽度不超过列数，右边不出界。
+///
+/// 例外是**对调**：正好落在一块同样大小的磁贴上，两块换位置。只推不换的话，把
+/// 电量拖到并排的余额那里，余额会被推到下一行，右边空出一个洞，而人想要的是两块
+/// 换一下。
 List<GridRect> place(List<GridRect> layout, String key, GridRect target) {
   final w = math.min(target.w, gridColumns);
   final x = target.x.clamp(0, gridColumns - w);
   final moved = target.copyWith(x: x, y: math.max(0, target.y), w: w);
-  final current = {for (final r in layout) r.key: r}..[key] = moved;
+  final current = {for (final r in layout) r.key: r};
+  final from = current[key]!;
+  final hits = [
+    for (final r in layout)
+      if (r.key != key && r.overlaps(moved)) r,
+  ];
+  if (hits.length == 1) {
+    final other = hits.single;
+    final sameSize = other.w == from.w && other.h == from.h && from.w == moved.w && from.h == moved.h;
+    if (sameSize && other.x == moved.x && other.y == moved.y) {
+      current[other.key] = other.copyWith(x: from.x, y: from.y);
+      current[key] = moved;
+      return compact([for (final r in layout) current[r.key]!]);
+    }
+  }
+  current[key] = moved;
   _pushDown(current, moved);
   // 被拖的那块也一起往上补：松手后它落在补齐之后的位置，拖动时的落点框画的就是它。
   return compact([for (final r in layout) current[r.key]!]);

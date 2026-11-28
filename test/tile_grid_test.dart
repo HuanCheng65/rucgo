@@ -41,6 +41,19 @@ void main() {
     });
   });
 
+  test('落在同样大小的一块上：两块对调，不留空当', () {
+    final swapped = place(start, 'power', power.copyWith(x: 0));
+    expect(at(swapped)['power'], '0,4 2x2');
+    expect(at(swapped)['balance'], '2,4 2x2');
+    expect(at(swapped)['notices'], '0,6 4x2');
+  });
+
+  test('大小不同就不对调，照常往下推', () {
+    final pushed = place(start, 'reserve', reserve.copyWith(y: 4));
+    expect(at(pushed)['reserve'], '0,3 4x1');
+    expect(at(pushed)['balance'], '0,4 2x2');
+  });
+
   test('变小：下面的跟着补上来', () {
     final smaller = place(start, 'schedule', schedule.copyWith(w: 2, h: 1));
     expect(at(smaller)['reserve'], '0,1 4x1');
