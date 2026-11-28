@@ -424,6 +424,72 @@ class RucSearchField extends StatelessWidget {
   }
 }
 
+/// 主按钮：56 高的厚胶囊，图标在字前。
+///
+/// [primary] 为真时是黑底白字，一屏只给一个；其余是白底黑字，压在页面底色上。
+/// 不用人大红填色——红色留给钱。
+class RucPillButton extends StatelessWidget {
+  const RucPillButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.icon,
+    this.primary = false,
+    this.busy = false,
+  });
+
+  final String label;
+  final IconData? icon;
+  final VoidCallback? onPressed;
+  final bool primary;
+
+  /// 点下去之后、结果回来之前。按钮保持原样大小，只把字换成转圈，免得版面跳。
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final bg = primary ? c.textPrimary : c.surface;
+    final fg = primary ? c.surface : c.textPrimary;
+    final enabled = onPressed != null && !busy;
+
+    return Opacity(
+      opacity: onPressed == null ? 0.4 : 1,
+      child: Material(
+        color: bg,
+        shape: const StadiumBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: enabled ? onPressed : null,
+          child: SizedBox(
+            height: actionHeight,
+            child: Center(
+              child: busy
+                  ? SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: fg),
+                    )
+                  : Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (icon != null) ...[
+                          Icon(icon, size: 20, color: fg),
+                          const SizedBox(width: Gap.s + 2),
+                        ],
+                        Text(label,
+                            style: context.type.cardTitle
+                                .copyWith(fontSize: 16, color: fg)),
+                      ],
+                    ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// 次一级的按钮：描边胶囊，不填色。
 ///
 /// 状态块里的动作用它，与表单底部那个填色的提交按钮分开。「重试」「登录」是**从

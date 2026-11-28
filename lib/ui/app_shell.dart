@@ -2,14 +2,19 @@ import 'package:flutter/material.dart';
 
 import '../l10n/l10n.dart';
 import 'app_context.dart';
+import 'card/card_page.dart';
 import 'services/services_page.dart';
 import 'timetable/timetable_page.dart';
 import 'today/today_page.dart';
 
-/// 三个标签页：今天 / 课表 / 服务。
+/// 四个标签页：今天 / 课表 / 校园卡 / 服务。
 ///
-/// 分界线是**有无时间属性**，不是部门归属：「我预约了明天 15:00 的研讨室」属于
-/// 今天，「我要订研讨室」属于服务。
+/// 前三个各回答一个问题：今天要做什么、这学期每周什么样、我的卡和钱怎么样。服务是
+/// 兜底，按惯例放最后。今天与服务的分界线是**有无时间属性**，不是部门归属：「我
+/// 预约了明天 15:00 的研讨室」属于今天，「我要订研讨室」属于服务。
+///
+/// 校园卡单占一个标签，是因为它是一整块能原生做的内容（余额、流水、账单、用水、
+/// 电费），而且用得最勤。付款码本身不是标签页，是从这里弹出、用完就关的一页。
 ///
 /// 标签页只给本应用自己原生渲染的界面。预约、办事这类学校已经做过移动端适配的
 /// 系统不单独占一个标签页——那等于给 WebView 套了个标签页的壳，正是原门户「快捷
@@ -37,6 +42,7 @@ class _AppShellState extends State<AppShell> {
         children: [
           TodayPage(app: widget.app),
           TimetablePage(app: widget.app),
+          CardPage(app: widget.app),
           ServicesPage(app: widget.app),
         ],
       ),
@@ -53,6 +59,11 @@ class _AppShellState extends State<AppShell> {
             icon: const Icon(Icons.calendar_view_week_outlined),
             selectedIcon: const Icon(Icons.calendar_view_week),
             label: l10n.tabTimetable,
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.credit_card_outlined),
+            selectedIcon: const Icon(Icons.credit_card),
+            label: l10n.tabCard,
           ),
           NavigationDestination(
             icon: const Icon(Icons.apps_outlined),

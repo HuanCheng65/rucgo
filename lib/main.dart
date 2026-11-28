@@ -12,6 +12,7 @@ import 'systems/cache.dart';
 import 'systems/downloads.dart';
 import 'systems/graduate/graduate_repository.dart';
 import 'systems/portal/portal_repository.dart';
+import 'systems/smartcard/smartcard_repository.dart';
 import 'ui/app_context.dart';
 import 'ui/app_shell.dart';
 
@@ -32,6 +33,8 @@ Future<void> main() async {
   // 落盘缓存只给课表与校历，门槛见 JsonCache。两个系统各存各的。
   final graduateCache = await JsonCache.open('graduate');
   final portalCache = await JsonCache.open('portal');
+  // 校园卡这一份不存接口返回，只存用户选的宿舍。
+  final smartcardLocal = await JsonCache.open('smartcard');
 
   runApp(RucGoApp(
     app: AppContext(
@@ -41,6 +44,7 @@ Future<void> main() async {
       booking: BookingRepository(sessions),
       graduate: GraduateRepository(sessions, graduateCache,
           tintSlots: CoursePalette.count),
+      smartcard: SmartcardRepository(sessions, smartcardLocal),
       downloads: downloads,
     ),
   ));

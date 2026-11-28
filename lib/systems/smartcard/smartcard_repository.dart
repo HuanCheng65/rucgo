@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import '../../auth/session_manager.dart';
 import '../../auth/topology.dart';
 import '../../net/http_client.dart';
+import '../cache.dart';
 import '../json.dart';
 import 'datajson.dart';
 import 'smartcard.dart';
@@ -12,14 +13,31 @@ import 'smartcard.dart';
 /// 每个请求的业务字段都要装进 [Datajson] 的壳，回包也要拆壳。各接口带哪些字段照
 /// 抄网页：有的要 `openid`（首页、账单、付款码），有的只认会话，多带的无害。
 ///
-/// 写操作（申请用水码、绑定宿舍、缴费、扫码支付）不在这里，要等第一次当着用户的
-/// 面实发、看清回包之后再接。
+/// 写操作只接了申请用水码一项，且回包形状是照前端读出来的、还没实发过。绑定宿舍、
+/// 缴费、扫码支付要等第一次当着用户的面实发、看清回包之后再接。
 class SmartcardRepository {
-  SmartcardRepository(this._sessions, [Datajson? codec])
+  SmartcardRepository(this._sessions, this._local, [Datajson? codec])
       : _codec = codec ?? Datajson();
 
   final SessionManager _sessions;
   final Datajson _codec;
+
+  /// 本机记住的东西。目前只有用户选的宿舍。
+  final JsonCache _local;
+
+  static const _dormKey = 'dorm';
+
+  /// 用户在本机选定的宿舍，没选过返回 null。
+  ///
+  /// **只存在本机，不是学校那边的「绑定」。**查电量不需要绑定（实测），而绑定是
+  /// 一个改账户状态的写操作，回包没见过；先让电量能看，绑定等第一次当面实发。
+  Future<MyDorm?> myDorm() async {
+    final cached = await _local.read(_dormKey);
+    if (cached == null) return null;
+    return MyDorm.fromJson(cached.value as Map<String, dynamic>);
+  }
+
+  Future<void> setMyDorm(MyDorm dorm) => _local.write(_dormKey, dorm.toJson());
 
   static final _base = Uri.parse('https://smartcard.ruc.edu.cn');
 
@@ -82,6 +100,40 @@ class SmartcardRepository {
                 'openid': id.openid,
               }),
           today);
+
+  /// 申请 [today] 的用水码，返回申请到的码。
+  ///
+  /// 请求照抄网页的「一键预约」：浴室代码 `115` 是前端写死的「用水码预约」虚拟
+  /// 浴室，时段固定全天。**回包的形状是从前端代码读出来的，没有实发过**——成功是
+  /// `resultData.result == "000000"`，码在 `resultData.data.verificationcode`，空了
+  /// 再看 `verificationcodestr`。对不上就抛，不猜。
+  Future<String> applyWaterCode(DateTime today) async {
+    final body = await _post('/bathroom/orderBathroom', (id) => {
+          'orderdate': _ymd(today),
+          'verificationtype': '1',
+          'limitType': '2',
+          'bathroomcode': '115',
+          'orderbegintime': '00:00',
+          'orderendtime': '23:59',
+          'openid': id.openid,
+        });
+    final result = body['resultData'];
+    if (result is! Map<String, dynamic>) {
+      throw FormatException('申请用水码的回包：${describeJsonShape(body)}');
+    }
+    if (result['result'] != '000000') {
+      throw SmartcardRefused('${result['message'] ?? result['result']}');
+    }
+    final data = result['data'];
+    if (data is! Map) {
+      throw FormatException('申请用水码成功但 data 是：${describeJsonShape(result)}');
+    }
+    for (final key in ['verificationcode', 'verificationcodestr']) {
+      final code = '${data[key] ?? ''}';
+      if (RegExp(r'^\d{6}$').hasMatch(code)) return code;
+    }
+    throw FormatException('申请用水码成功但没有六位码：${describeJsonShape(data)}');
+  }
 
   /// 取一张新的付款码。网页每 30 秒取一次。
   Future<PayCode> payCode() async => PayCode.fromJson(

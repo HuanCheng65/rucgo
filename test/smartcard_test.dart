@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -192,6 +193,18 @@ void main() {
 
       expect(rooms.last.id, '知行1号楼-532');
       expect(rooms.last.number, '532');
+    });
+
+    test('选定的宿舍存下来再读回来不变', () {
+      final picked = MyDorm(
+        building: parseBuildings(dorm['buildings']).first,
+        room: parseRooms(dorm['rooms']).last,
+      );
+      final back = MyDorm.fromJson(asJsonObject(jsonEncode(picked.toJson())));
+
+      expect(back.building.name, '知行1号楼');
+      expect(back.building.group, '4');
+      expect(back.room.id, '知行1号楼-532');
     });
 
     test('剩余电量', () {

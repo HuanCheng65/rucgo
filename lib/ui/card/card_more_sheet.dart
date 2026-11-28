@@ -1,0 +1,136 @@
+import 'package:flutter/material.dart';
+
+import '../../auth/topology.dart';
+import '../../design/tokens.dart';
+import '../../l10n/l10n.dart';
+import '../app_context.dart';
+import '../web_page.dart';
+import 'bill_page.dart';
+import 'card_format.dart';
+import 'electricity_page.dart';
+import 'pay_code_page.dart';
+import 'trades_page.dart';
+import 'water_code_sheet.dart';
+
+/// 校园卡的全部功能，分组摆开，每个都有名字。
+///
+/// 挂失、限额、改密码、网费这几样还没做成原生，收在「网页版」里——它们打开的都是
+/// 同一个校园卡网页，各列一个入口会让人以为点进去能直达。
+class CardMoreSheet extends StatelessWidget {
+  const CardMoreSheet({super.key, required this.app});
+
+  final AppContext app;
+
+  static Future<void> open(BuildContext context, AppContext app) =>
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        backgroundColor: context.colors.surface,
+        builder: (_) => CardMoreSheet(app: app),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final c = context.colors;
+    final t = context.type;
+    final navigator = Navigator.of(context);
+
+    // 先关掉面板再去目标页，返回时回到校园卡页，而不是回到面板。
+    void go(Future<void> Function(BuildContext) open) {
+      final host = navigator.context;
+      navigator.pop();
+      open(host);
+    }
+
+    void push(Widget page) => go((host) =>
+        Navigator.of(host).push(MaterialPageRoute<void>(builder: (_) => page)));
+
+    Widget group(String title, List<Widget> actions) => Padding(
+          padding: const EdgeInsets.only(bottom: Gap.xl),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(left: Gap.xs, bottom: Gap.m),
+                child: Text(title, style: t.cardTitle),
+              ),
+              GridView.count(
+                crossAxisCount: 4,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                childAspectRatio: 0.95,
+                children: actions,
+              ),
+            ],
+          ),
+        );
+
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(Gap.xl, 0, Gap.xl, Gap.s),
+        child: RoundActionBackground(
+          // 圆形按钮在这里压在白底上，换成页面底色才看得出是个按钮。
+          color: c.surfaceMuted,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(bottom: Gap.xl),
+                child: Text(l10n.cardMoreTitle,
+                    style: t.pageTitle.copyWith(fontSize: 24)),
+              ),
+              group(l10n.cardGroupCounter, [
+                RoundAction(
+                  icon: Icons.qr_code_2_rounded,
+                  label: l10n.cardPayCode,
+                  filled: true,
+                  onTap: () => go((host) => PayCodePage.open(host, app)),
+                ),
+                RoundAction(
+                  icon: Icons.water_drop_outlined,
+                  label: l10n.cardWaterCode,
+                  iconColor: c.water,
+                  onTap: () => go((host) => WaterCodeSheet.open(host, app)),
+                ),
+              ]),
+              group(l10n.cardGroupRecords, [
+                RoundAction(
+                  icon: Icons.bar_chart_rounded,
+                  label: l10n.cardBill,
+                  onTap: () => push(BillPage(app: app)),
+                ),
+                RoundAction(
+                  icon: Icons.receipt_long_outlined,
+                  label: l10n.tradesTitle,
+                  onTap: () => push(TradesPage(app: app)),
+                ),
+              ]),
+              group(l10n.cardGroupDorm, [
+                RoundAction(
+                  icon: Icons.bolt_rounded,
+                  label: l10n.cardElectricityTitle,
+                  onTap: () => push(ElectricityPage(app: app)),
+                ),
+                RoundAction(
+                  icon: Icons.home_outlined,
+                  label: l10n.dormTitle,
+                  onTap: () => push(DormPickerPage(app: app)),
+                ),
+              ]),
+              group(l10n.cardGroupOther, [
+                RoundAction(
+                  icon: Icons.open_in_browser_rounded,
+                  label: l10n.cardWebVersion,
+                  onTap: () => go((host) =>
+                      openInApp(host, app, smartcardEntry, l10n.tabCard)),
+                ),
+              ]),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

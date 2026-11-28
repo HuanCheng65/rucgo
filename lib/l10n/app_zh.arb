@@ -511,5 +511,104 @@
   "webReload": "刷新",
   "webCopyLink": "复制链接",
   "webLinkCopied": "链接已复制",
-  "webDownloading": "正在下载"
+  "webDownloading": "正在下载",
+
+  "tabCard": "校园卡",
+  "@tabCard": {
+    "description": "底栏第三个标签页：余额、付款码、流水、用水、电费"
+  },
+  "cardBalance": "一卡通",
+  "@cardBalance": {
+    "description": "余额那块磁贴的名字。不写「余额」：大号数字本身就是余额"
+  },
+  "cardElectricity": "宿舍电量",
+  "cardElectricityTitle": "电费",
+  "cardPayCode": "付款码",
+  "cardWaterCode": "用水码",
+  "@cardWaterCode": {
+    "description": "淋浴与开水机通用的六位数，当天有效"
+  },
+  "cardBill": "账单",
+  "cardMore": "全部",
+  "cardMoreTitle": "全部功能",
+  "cardGroupCounter": "窗口",
+  "@cardGroupCounter": {
+    "description": "「全部功能」里的分组：在食堂窗口、设备前要亮出来的东西"
+  },
+  "cardGroupRecords": "查询",
+  "cardGroupDorm": "宿舍",
+  "cardGroupOther": "其他",
+  "cardWebVersion": "网页版",
+  "@cardWebVersion": {
+    "description": "打开学校的校园卡网页，挂失、限额、改密码、网费在那里办"
+  },
+  "payRefresh": "刷新",
+  "waterApply": "申请今天的用水码",
+  "waterValidToday": "今天 23:59 前有效",
+  "waterUsed": "已使用过",
+  "@waterUsed": {
+    "description": "今天的码在申请记录里标着「已使用」。能否再用未验证，只如实说出来"
+  },
+  "waterKeyConfirm": "确认",
+  "@waterKeyConfirm": {
+    "description": "设备上那个蓝色按键上印的字。设备是中文的，英文版也照印"
+  },
+  "waterEnterCode": "输入六位数",
+  "waterWhenDone": "用完按",
+  "waterKeyCancel": "取消",
+  "@waterKeyCancel": {
+    "description": "设备上那个橙色按键上印的字"
+  },
+  "tradesTitle": "流水",
+  "tradesAll": "全部流水",
+  "tradesEarlier": "更早",
+  "tradesEmptyMonth": "这段时间没有流水",
+  "tradeKindAll": "全部",
+  "tradeKindSpending": "消费",
+  "tradeKindTopUp": "充值",
+  "tradeKindSubsidy": "补助",
+  "tradeKindTransfer": "转账",
+  "tradesDay": "{day}",
+  "@tradesDay": {
+    "description": "流水按天分组的组标题，如「11月26日周四」",
+    "placeholders": {
+      "day": { "type": "DateTime", "format": "MMMEd" }
+    }
+  },
+  "tradeWhen": "{day} {time}",
+  "@tradeWhen": {
+    "description": "一笔流水的时间，如「11月26日 22:48」",
+    "placeholders": {
+      "day": { "type": "DateTime", "format": "MMMd" },
+      "time": { "type": "DateTime", "format": "Hm" }
+    }
+  },
+  "billMonth": "{month}",
+  "@billMonth": {
+    "description": "账单的月份，如「11月」",
+    "placeholders": {
+      "month": { "type": "DateTime", "format": "MMM" }
+    }
+  },
+  "billPreviousMonth": "上个月",
+  "billNextMonth": "下个月",
+  "billNothingSpent": "这个月没有支出",
+  "billRecentMonths": "近半年",
+  "unitKwh": "kWh",
+  "powerWorth": "≈ ¥{amount} · ¥{price}/度",
+  "@powerWorth": {
+    "description": "剩余电量折合的钱与电价",
+    "placeholders": {
+      "amount": { "type": "String" },
+      "price": { "type": "String" }
+    }
+  },
+  "powerPay": "缴电费",
+  "dormTitle": "我的宿舍",
+  "dormChoose": "选择宿舍",
+  "dormChange": "更换宿舍",
+  "dormBuilding": "楼",
+  "dormFloor": "层",
+  "dormRoom": "房间",
+  "dormConfirm": "就是这间"
 }

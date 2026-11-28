@@ -370,6 +370,28 @@ List<DormRoom> parseRooms(Map<String, dynamic> body) => [
         DormRoom(id: '${row['roomname']}'),
     ];
 
+/// 用户选定的宿舍：楼加房间。查电量两样都要。
+class MyDorm {
+  const MyDorm({required this.building, required this.room});
+
+  factory MyDorm.fromJson(Map<String, dynamic> json) => MyDorm(
+        building: DormBuilding(
+          name: json['buildingName'] as String,
+          group: json['buildingGroup'] as String,
+        ),
+        room: DormRoom(id: json['room'] as String),
+      );
+
+  final DormBuilding building;
+  final DormRoom room;
+
+  Map<String, Object?> toJson() => {
+        'buildingName': building.name,
+        'buildingGroup': building.group,
+        'room': room.id,
+      };
+}
+
 /// 房间的剩余电量。
 class Electricity {
   const Electricity({required this.kwh, required this.pricePerKwh});

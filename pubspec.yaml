@@ -56,6 +56,11 @@ dependencies:
   # systems/smartcard/datajson.dart。crypto 只有摘要，没有分组密码。
   pointycastle: ^3.9.1
 
+  # 付款码要按字节模式编码原始字节，见 systems/smartcard/smartcard.dart 的
+  # PayCode。qr_flutter 的 QrImageView 只收字符串、会先按 UTF-8 编一遍，字节超过
+  # 0x7F 就变了；所以只用底层这个包算矩阵，自己画。
+  qr: ^3.0.2
+
   dio: ^5.11.0
   dio_cookie_manager: ^3.5.0
   cookie_jar: ^4.0.9
