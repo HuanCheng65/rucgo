@@ -99,13 +99,15 @@ class _CardPageState extends ConsumerState<CardPage> {
               ),
             ),
             _Dots(controller: _rail, count: 2),
-            // 付款码与扫一扫是同一件事的两个方向（别人扫我、我扫别人），并排。
-            // 付款码用得多，占大头。
+            // 付款码与扫一扫是同一件事的两个方向（别人扫我、我扫别人），并排，
+            // 都带字。付款码用得多，实心、占得宽一些；扫一扫白底，但同样是一个
+            // 完整的按钮——收成一个小图标钮，它就成了附属品，找的人得先认图标。
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: pageInset),
               child: Row(
                 children: [
                   Expanded(
+                    flex: 3,
                     child: RucButton(
                       label: l10n.cardPayCode,
                       icon: Icons.qr_code_2_rounded,
@@ -114,15 +116,13 @@ class _CardPageState extends ConsumerState<CardPage> {
                     ),
                   ),
                   const SizedBox(width: Gap.m - 2),
-                  IconButton.filled(
-                    onPressed: () => ScanPage.open(context),
-                    tooltip: l10n.cardScan,
-                    style: IconButton.styleFrom(
-                      backgroundColor: c.surface,
-                      foregroundColor: c.textPrimary,
-                      fixedSize: const Size(actionHeight, actionHeight),
+                  Expanded(
+                    flex: 2,
+                    child: RucButton(
+                      label: l10n.cardScan,
+                      icon: Icons.qr_code_scanner_rounded,
+                      onPressed: () => ScanPage.open(context),
                     ),
-                    icon: const Icon(Icons.qr_code_scanner_rounded),
                   ),
                 ],
               ),
