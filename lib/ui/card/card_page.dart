@@ -193,7 +193,7 @@ class _CardPageState extends State<CardPage> {
                             height: 50,
                             child: Center(
                               child: Text(l10n.tradesAll,
-                                  style: t.cardTitle.copyWith(fontSize: 14.5)),
+                                  style: t.button),
                             ),
                           ),
                         ),
@@ -232,7 +232,7 @@ class _CardPageState extends State<CardPage> {
         child: Row(
           children: [
             Text(l10n.billMonth(DateTime.now()),
-                style: t.pageTitle.copyWith(fontSize: 20)),
+                style: t.heading),
             const SizedBox(width: 2),
             const Icon(Icons.chevron_right_rounded, size: 22),
             const Spacer(),
@@ -270,12 +270,12 @@ class _BalanceTile extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(l10n.cardBalance,
-                    style: t.cardTitle.copyWith(color: fg)),
+                    style: t.label.copyWith(color: fg)),
               ),
               // 「正常」不说；挂失、冻结这类才值得占一个角标。
               if (account case Ready(value: final a)
                   when a.statusLabel != '正常')
-                Text(a.statusLabel, style: t.cardTitle.copyWith(color: fg)),
+                Text(a.statusLabel, style: t.label.copyWith(color: fg)),
             ],
           ),
           switch (account) {
@@ -322,11 +322,10 @@ class _PowerTile extends StatelessWidget {
               Row(
                 children: [
                   Expanded(
-                      child: Text(l10n.cardElectricity, style: t.cardTitle)),
+                      child: Text(l10n.cardElectricity, style: t.label)),
                   if (power case Ready(value: DormPower(dorm: final dorm?)))
                     Text(dormLabel(dorm),
-                        style: t.rowMeta.copyWith(
-                            fontSize: 13.5, color: c.textSecondary)),
+                        style: t.rowMeta),
                 ],
               ),
               switch (power) {
@@ -340,7 +339,7 @@ class _PowerTile extends StatelessWidget {
                     ),
                   ),
                 Ready() => Text(l10n.dormChoose,
-                    style: t.cardTitle.copyWith(fontSize: 18)),
+                    style: t.heading),
                 Loading() => Text('—', style: t.figureXL),
                 _ => Icon(Icons.error_outline_rounded,
                     color: c.textSecondary, size: 32),

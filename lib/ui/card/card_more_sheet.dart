@@ -54,7 +54,7 @@ class CardMoreSheet extends StatelessWidget {
             children: [
               Padding(
                 padding: const EdgeInsets.only(left: Gap.xs, bottom: Gap.m),
-                child: Text(title, style: t.cardTitle),
+                child: Text(title, style: t.label),
               ),
               GridView.count(
                 crossAxisCount: 4,
@@ -79,7 +79,7 @@ class CardMoreSheet extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(bottom: Gap.xl),
                 child: Text(l10n.cardMoreTitle,
-                    style: t.pageTitle.copyWith(fontSize: 24)),
+                    style: t.heading),
               ),
               group(l10n.cardGroupCounter, [
                 RoundAction(

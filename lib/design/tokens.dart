@@ -249,7 +249,18 @@ abstract final class CoursePalette {
 // 字体
 // ---------------------------------------------------------------------------
 
-/// 按用途命名的字体样式，颜色已经取好。
+/// 按角色命名的字体样式，颜色已经取好。这是整个应用的排版系统，界面代码只取这
+/// 里的角色，**不在调用处改字重**；改字号也只限数字那几档，见各角色的说明。
+///
+/// **层级靠字号与颜色拉开，字重只做两件事**：标出这一屏最要紧的那一个（页面标题、
+/// 主数字，700），标出能点的东西（按钮、选中项，600）。其余一律 500 以下。先前
+/// 凡是想显眼的地方都给了 700 以上，结果每样东西都在喊，反而分不出主次。
+///
+/// 规则：
+/// - 一屏至多两处 700：页面标题，加一个主数字。
+/// - 中文最重到 700，不用 800、900——黑体在那两档笔画糊在一起。
+/// - 磁贴、分区的名字用 [label]：小一号、次一级的颜色、500。它们说的是「这块是
+///   什么」，不是内容本身。
 ///
 /// 不用 Material 的 `titleMedium` / `bodySmall` 这类槽位名：那套命名对不上本
 /// 应用的实际用途，每次使用都要在心里换算一遍。
@@ -257,81 +268,114 @@ abstract final class CoursePalette {
 class RucTypography extends ThemeExtension<RucTypography> {
   const RucTypography({
     required this.pageTitle,
-    required this.cardTitle,
+    required this.heading,
+    required this.label,
     required this.rowTitle,
-    required this.rowMeta,
     required this.body,
-    required this.badge,
+    required this.rowMeta,
+    required this.button,
     required this.action,
+    required this.badge,
     required this.figureXL,
     required this.figureL,
     required this.figureM,
+    required this.figureS,
     required this.unit,
   });
 
+  /// 页面名。每页一个，28／700。
   final TextStyle pageTitle;
 
-  /// 金额、电量这类「就是为了看这个数」的数字。等宽、最粗、字距收紧。
-  ///
-  /// 三档分别给：余额卡上的主数字、磁贴上的数字、标题行右侧的合计。
+  /// 一块里的主角文字，20／600：面板与对话框的标题、下一节课的课名、「选择宿舍」
+  /// 这类占位提示。
+  final TextStyle heading;
+
+  /// 磁贴名、分区名、分组名，14／500，次一级的颜色。压在有色磁贴上时改颜色即可。
+  final TextStyle label;
+
+  /// 列表一行的主文字，15／500。
+  final TextStyle rowTitle;
+
+  /// 正文与说明，15／400，次一级的颜色。
+  final TextStyle body;
+
+  /// 时间、地点、部门这类附注，13／400，次一级的颜色。
+  final TextStyle rowMeta;
+
+  /// 按钮、筛选项、「全部流水」这类能点的字，15／600。
+  final TextStyle button;
+
+  /// 卡片标题行右侧的文字链接，14／600，人大红。
+  final TextStyle action;
+
+  /// 小角标，11／500。
+  final TextStyle badge;
+
+  /// 「就是为了看这个数」的数字：Manrope、等宽、700。四档依次给：主数字（余额、
+  /// 电量）、磁贴与码上的数字、合计、列表里的金额。只有这四档可以在调用处改字号，
+  /// 而且只为放进某个定死的格子。
   final TextStyle figureXL;
   final TextStyle figureL;
   final TextStyle figureM;
+  final TextStyle figureS;
 
-  /// 跟在数字后面的单位（kWh），比数字小一大截但同样粗，读起来是一个整体。
+  /// 跟在数字后面的单位（kWh），15／600。
   final TextStyle unit;
-  final TextStyle cardTitle;
-  final TextStyle rowTitle;
-  final TextStyle rowMeta;
-  final TextStyle body;
-  final TextStyle badge;
-  final TextStyle action;
 
   /// 行高比英文界面略松：中文字面方正、无升降部，同样的行距会显得更挤。
-  ///
-  /// 主次靠字重拉开，不靠颜色：页面标题最粗，磁贴标题次之，正文常规。
   static RucTypography of(RucColors c) => RucTypography(
         pageTitle: TextStyle(
-            fontSize: 32,
-            fontWeight: FontWeight.w900,
-            height: 1.2,
-            letterSpacing: -0.5,
-            color: c.textPrimary),
-        cardTitle: TextStyle(
-            fontSize: 15,
+            fontSize: 28,
             fontWeight: FontWeight.w700,
+            height: 1.2,
+            letterSpacing: -0.3,
+            color: c.textPrimary),
+        heading: TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w600,
             height: 1.3,
             color: c.textPrimary),
-        figureXL: _figure(56, -2, c.textPrimary),
-        figureL: _figure(34, -1, c.textPrimary),
-        figureM: _figure(20, 0, c.textPrimary),
-        unit: TextStyle(
-            fontSize: 16, fontWeight: FontWeight.w700, color: c.textPrimary),
+        label: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w500,
+            height: 1.3,
+            color: c.textSecondary),
         rowTitle: TextStyle(
             fontSize: 15,
-            fontWeight: FontWeight.w400,
+            fontWeight: FontWeight.w500,
             height: 1.45,
             color: c.textPrimary),
-        rowMeta: TextStyle(fontSize: 12.5, height: 1.3, color: c.textTertiary),
-        body: TextStyle(fontSize: 14.5, height: 1.55, color: c.textSecondary),
+        body: TextStyle(fontSize: 15, height: 1.55, color: c.textSecondary),
+        rowMeta: TextStyle(fontSize: 13, height: 1.3, color: c.textSecondary),
+        button: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            height: 1.2,
+            color: c.textPrimary),
+        action: TextStyle(
+            fontSize: 14, fontWeight: FontWeight.w600, color: c.brand),
         badge: TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.w500,
             height: 1.2,
             letterSpacing: 0.2),
-        action: TextStyle(
-            fontSize: 13.5, fontWeight: FontWeight.w500, color: c.brand),
+        figureXL: _figure(56, -2, c.textPrimary),
+        figureL: _figure(34, -1, c.textPrimary),
+        figureM: _figure(20, 0, c.textPrimary),
+        figureS: _figure(15, 0, c.textPrimary),
+        unit: TextStyle(
+            fontSize: 15, fontWeight: FontWeight.w600, color: c.textPrimary),
       );
 
   /// 数字字体是可变字重的 Manrope。**`fontWeight` 与 `fontVariations` 都要写**：
-  /// 前者决定字体匹配，后者才真正把可变轴拨到 800；只写前者，有的平台会用 400 的
+  /// 前者决定字体匹配，后者才真正把可变轴拨到 700；只写前者，有的平台会用 400 的
   /// 字形去合成粗体，笔画糊成一团。
   static TextStyle _figure(double size, double tracking, Color color) =>
       TextStyle(
         fontFamily: 'Manrope',
         fontSize: size,
-        fontWeight: FontWeight.w800,
-        fontVariations: const [FontVariation.weight(800)],
+        fontWeight: FontWeight.w700,
+        fontVariations: const [FontVariation.weight(700)],
         height: 1,
         letterSpacing: tracking,
         color: color,

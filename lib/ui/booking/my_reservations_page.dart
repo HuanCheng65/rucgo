@@ -106,7 +106,7 @@ class _MyReservationsPageState extends State<MyReservationsPage> {
       context: context,
       builder: (dialog) => AlertDialog(
         backgroundColor: context.colors.surface,
-        title: Text(l10n.bookingCancelTitle, style: context.type.cardTitle),
+        title: Text(l10n.bookingCancelTitle, style: context.type.heading),
         content: Text(
           l10n.bookingCancelBody(
             record.date,

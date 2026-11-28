@@ -143,14 +143,14 @@ class _ScheduleCardState extends State<ScheduleCard> {
               padding: const EdgeInsets.fromLTRB(Gap.xl + 2, Gap.l, Gap.xl, 0),
               child: Text(
                 allDay.map((e) => e.title).join(' · '),
-                style: t.cardTitle.copyWith(fontSize: 14, color: c.brand),
+                style: t.label.copyWith(color: c.brand),
               ),
             ),
           if (timed.isEmpty)
             Padding(
               padding: const EdgeInsets.all(Gap.xl + 2),
               child: Text(l10n.scheduleNothingLeft,
-                  style: t.cardTitle.copyWith(fontSize: 18)),
+                  style: t.heading),
             )
           else ...[
             _Next(event: timed.first, course: _courses[timed.first.title]),
@@ -204,13 +204,11 @@ class _Next extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Text(course?.course ?? event.title,
-                      style: t.pageTitle.copyWith(fontSize: 24, height: 1.25)),
+                      style: t.heading),
                   if (meta.isNotEmpty) ...[
                     const SizedBox(height: Gap.xs),
                     Text(meta,
-                        style: t.body.copyWith(
-                            fontWeight: FontWeight.w500,
-                            color: c.textSecondary)),
+                        style: t.body),
                   ],
                 ],
               ),
@@ -221,10 +219,9 @@ class _Next extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(DateFormat.Hm().format(event.from),
-                    style: t.figureL.copyWith(fontSize: 30)),
+                    style: t.figureL),
                 Text(DateFormat.Hm().format(event.to),
-                    style: t.figureM
-                        .copyWith(fontSize: 14, color: c.textSecondary)),
+                    style: t.figureS.copyWith(color: c.textSecondary)),
               ],
             ),
           ],
@@ -252,7 +249,7 @@ class _Later extends StatelessWidget {
           SizedBox(
             width: 52,
             child: Text(DateFormat.Hm().format(event.from),
-                style: t.figureM.copyWith(fontSize: 15)),
+                style: t.figureS),
           ),
           Container(
             width: 4,

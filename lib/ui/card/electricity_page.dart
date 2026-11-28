@@ -135,8 +135,7 @@ class _Power extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(dormLabel(state.dorm!),
-                        style: t.cardTitle
-                            .copyWith(fontSize: 17, color: c.onElectricity)),
+                        style: t.heading.copyWith(color: c.onElectricity)),
                   ),
                   Icon(Icons.bolt_rounded, color: c.onElectricity),
                 ],
@@ -145,7 +144,7 @@ class _Power extends StatelessWidget {
               FigureWithUnit(
                 figure: kwh(power.kwh),
                 unit: l10n.unitKwh,
-                style: t.figureXL.copyWith(fontSize: 72, letterSpacing: -3),
+                style: t.figureXL,
                 color: c.onElectricity,
               ),
               const SizedBox(height: Gap.s),
@@ -153,7 +152,6 @@ class _Power extends StatelessWidget {
                 l10n.powerWorth(yuan(worth), power.pricePerKwh.toString()),
                 style: t.body.copyWith(
                     color: c.onElectricity,
-                    fontWeight: FontWeight.w500,
                     fontFeatures: const [FontFeature.tabularFigures()]),
               ),
             ],
@@ -268,7 +266,7 @@ class _DormPickerPageState extends State<DormPickerPage> {
             children: [
               Padding(
                 padding: const EdgeInsets.only(left: Gap.xs, bottom: Gap.m - 2),
-                child: Text(title, style: t.cardTitle),
+                child: Text(title, style: t.label),
               ),
               child,
             ],
@@ -360,15 +358,14 @@ class _DormPickerPageState extends State<DormPickerPage> {
                           Expanded(
                             child: Text(
                               '${_building!.name} ${room.number}',
-                              style: t.cardTitle.copyWith(
-                                  fontSize: 16, color: c.onElectricity),
+                              style: t.rowTitle.copyWith(color: c.onElectricity),
                             ),
                           ),
                           switch (_preview) {
                             Ready(value: final power) => FigureWithUnit(
                                 figure: kwh(power.kwh),
                                 unit: l10n.unitKwh,
-                                style: t.figureM.copyWith(fontSize: 26),
+                                style: t.figureM,
                                 color: c.onElectricity,
                               ),
                             Failed() || NeedsLogin() => Icon(
@@ -453,8 +450,7 @@ class _Choice extends StatelessWidget {
             widthFactor: square ? null : 1,
             child: Text(
               label,
-              style: (square ? t.figureM.copyWith(fontSize: 14) : t.cardTitle
-                      .copyWith(fontSize: 14.5))
+              style: (square ? t.figureS : t.button)
                   .copyWith(color: selected ? c.surface : c.textPrimary),
             ),
           ),

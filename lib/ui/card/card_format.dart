@@ -98,9 +98,7 @@ class RoundAction extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               Text(label,
-                  style: context.type.badge
-                      .copyWith(fontSize: 13, fontWeight: FontWeight.w700,
-                          color: c.textPrimary)),
+                  style: context.type.rowMeta.copyWith(color: c.textPrimary)),
             ],
           ),
         ),

@@ -102,7 +102,7 @@ class _PayCodePageState extends State<PayCodePage>
                   Expanded(
                     child: Text(l10n.cardPayCode,
                         textAlign: TextAlign.center,
-                        style: t.cardTitle.copyWith(fontSize: 17)),
+                        style: t.heading),
                   ),
                   const SizedBox(width: 44),
                 ],

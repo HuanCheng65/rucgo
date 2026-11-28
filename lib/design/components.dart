@@ -41,7 +41,7 @@ class RucCard extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.l, Gap.s, Gap.xs),
             child: Row(
               children: [
-                Expanded(child: Text(title, style: context.type.cardTitle)),
+                Expanded(child: Text(title, style: context.type.label)),
                 ?action,
               ],
             ),
@@ -478,8 +478,7 @@ class RucPillButton extends StatelessWidget {
                           const SizedBox(width: Gap.s + 2),
                         ],
                         Text(label,
-                            style: context.type.cardTitle
-                                .copyWith(fontSize: 16, color: fg)),
+                            style: context.type.button.copyWith(color: fg)),
                       ],
                     ),
             ),

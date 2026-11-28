@@ -79,7 +79,7 @@ class _FilterSheetState extends State<_FilterSheet> {
             Row(
               children: [
                 Expanded(
-                    child: Text(l10n.filterTitle, style: context.type.cardTitle)),
+                    child: Text(l10n.filterTitle, style: context.type.heading)),
                 if (_draft.hasSheetFilters)
                   RucTextButton(
                     label: l10n.filterReset,

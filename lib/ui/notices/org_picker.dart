@@ -78,7 +78,7 @@ class _OrgPickerState extends State<_OrgPicker> {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.s),
-              child: Text(l10n.filterOrgTitle, style: context.type.cardTitle),
+              child: Text(l10n.filterOrgTitle, style: context.type.heading),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.m),

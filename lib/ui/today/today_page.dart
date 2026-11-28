@@ -44,7 +44,7 @@ class TodayPage extends StatelessWidget {
               textBaseline: TextBaseline.alphabetic,
               children: [
                 Expanded(child: Text(l10n.todayDate(now), style: t.pageTitle)),
-                Text(l10n.todayWeekday(now), style: t.cardTitle),
+                Text(l10n.todayWeekday(now), style: t.label),
               ],
             ),
           ),
@@ -124,7 +124,7 @@ class _CardTilesState extends State<_CardTiles> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(title, style: t.cardTitle.copyWith(color: fg)),
+                      Text(title, style: t.label.copyWith(color: fg)),
                       FittedBox(
                           fit: BoxFit.scaleDown,
                           alignment: Alignment.centerLeft,
@@ -160,7 +160,7 @@ class _CardTilesState extends State<_CardTiles> {
           figure: switch (_power) {
             Ready(value: DormPower(power: final p?)) =>
               FigureWithUnit(figure: kwh(p.kwh), unit: l10n.unitKwh, style: t.figureL),
-            Ready() => Text(l10n.dormChoose, style: t.cardTitle.copyWith(fontSize: 17)),
+            Ready() => Text(l10n.dormChoose, style: t.heading),
             _ => Text('—', style: t.figureL),
           },
           onTap: _openPower,

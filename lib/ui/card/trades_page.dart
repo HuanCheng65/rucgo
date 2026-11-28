@@ -152,14 +152,12 @@ class _TradesPageState extends State<TradesPage> {
                     children: [
                       Expanded(
                         child: Text(l10n.tradesDay(day),
-                            style: t.cardTitle.copyWith(
-                                fontSize: 14, color: c.textSecondary)),
+                            style: t.label),
                       ),
                       Text(
                         signedYuan(byDay[day]!
                             .fold<int>(0, (sum, trade) => sum + trade.amount)),
-                        style: t.figureM.copyWith(
-                            fontSize: 14, color: c.textSecondary),
+                        style: t.figureS.copyWith(color: c.textSecondary),
                       ),
                     ],
                   ),
@@ -240,8 +238,7 @@ class _KindFilter extends StatelessWidget {
                         horizontal: Gap.l, vertical: 10),
                     child: Text(
                       label(kind),
-                      style: context.type.cardTitle.copyWith(
-                          fontSize: 14,
+                      style: context.type.button.copyWith(
                           color: kind == selected ? c.surface : c.textPrimary),
                     ),
                   ),
@@ -289,7 +286,7 @@ class TradeRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(trade.merchant,
-                    style: t.cardTitle.copyWith(fontSize: 15.5),
+                    style: t.rowTitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis),
                 const SizedBox(height: 2),
@@ -299,8 +296,7 @@ class TradeRow extends StatelessWidget {
           ),
           const SizedBox(width: Gap.s),
           Text(signedYuan(trade.amount),
-              style: t.figureM.copyWith(
-                  fontSize: 16,
+              style: t.figureS.copyWith(
                   color: trade.amount > 0 ? c.positive : c.textPrimary)),
         ],
       ),

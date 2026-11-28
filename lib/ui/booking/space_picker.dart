@@ -104,7 +104,7 @@ class _SpacePickerSheetState extends State<SpacePickerSheet> {
           Expanded(
             child: Text(
               venue?.name ?? l10n.bookingPickSpace,
-              style: context.type.cardTitle,
+              style: context.type.heading,
             ),
           ),
         ],

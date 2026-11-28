@@ -516,7 +516,7 @@ class _WeekBar extends StatelessWidget {
         Expanded(
           child: Column(
             children: [
-              Text(l10n.timetableWeek(week), style: t.cardTitle),
+              Text(l10n.timetableWeek(week), style: t.heading),
               if (monday != null && sunday != null)
                 Text(l10n.timetableWeekDates(monday, sunday), style: t.rowMeta),
             ],
@@ -1138,7 +1138,7 @@ class _CourseSheet extends StatelessWidget {
         shrinkWrap: true,
         padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.xl),
         children: [
-          Text(course.courseName, style: t.pageTitle),
+          Text(course.courseName, style: t.heading),
           const SizedBox(height: Gap.l),
           if (block != null) ...[
             _field(context, l10n.timetableFieldTime,

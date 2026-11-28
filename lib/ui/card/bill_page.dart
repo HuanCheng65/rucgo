@@ -226,7 +226,7 @@ class _Breakdown extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(yuanSign(bill.total), style: t.figureL.copyWith(fontSize: 44)),
+        Text(yuanSign(bill.total), style: t.figureXL),
         if (items.isEmpty) ...[
           const SizedBox(height: Gap.m),
           Text(l10n.billNothingSpent, style: t.body),
@@ -267,7 +267,7 @@ class _Breakdown extends StatelessWidget {
                   Expanded(
                       child: Text(_short(items[i].category), style: t.rowTitle)),
                   Text(yuan(items[i].amount),
-                      style: t.figureM.copyWith(fontSize: 15)),
+                      style: t.figureS),
                 ],
               ),
             ),
@@ -304,7 +304,7 @@ class _Trend extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(l10n.billRecentMonths, style: t.cardTitle),
+        Text(l10n.billRecentMonths, style: t.label),
         const SizedBox(height: Gap.l),
         Row(
           crossAxisAlignment: CrossAxisAlignment.end,
@@ -366,7 +366,7 @@ class _Bar extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(amount == 0 ? '' : '${(amount / 100).round()}',
-                  style: t.figureM.copyWith(fontSize: 11.5, color: strong)),
+                  style: t.figureS.copyWith(fontSize: 11.5, color: strong)),
               const SizedBox(height: 6),
               Container(
                 height: height,

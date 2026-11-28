@@ -184,7 +184,7 @@ class _RoomBookingPageState extends State<RoomBookingPage> {
                 style: t.rowMeta,
               )),
               const SizedBox(height: Gap.xl),
-              padded(Text(l10n.bookingSelectSlot, style: t.cardTitle)),
+              padded(Text(l10n.bookingSelectSlot, style: t.label)),
               const SizedBox(height: Gap.xs),
               padded(Text(l10n.bookingPickHint, style: t.rowMeta)),
               const SizedBox(height: Gap.m),
@@ -490,7 +490,7 @@ class _RoomBookingPageState extends State<RoomBookingPage> {
       context: context,
       builder: (dialog) => AlertDialog(
         backgroundColor: context.colors.surface,
-        title: Text(l10n.bookingConfirmTitle, style: context.type.cardTitle),
+        title: Text(l10n.bookingConfirmTitle, style: context.type.heading),
         content: Text(
           l10n.bookingConfirmBody(widget.date, range, widget.room.name),
           style: context.type.body,
@@ -546,7 +546,7 @@ class _RoomBookingPageState extends State<RoomBookingPage> {
           context: context,
           builder: (dialog) => AlertDialog(
             backgroundColor: context.colors.surface,
-            title: Text(l10n.bookingFailed, style: context.type.cardTitle),
+            title: Text(l10n.bookingFailed, style: context.type.heading),
             content: Text('$error', style: context.type.body),
             actions: [
               TextButton(
@@ -671,7 +671,7 @@ class _InviteSheetState extends State<_InviteSheet> {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(Gap.l, Gap.l, Gap.l, Gap.s),
-              child: Text(l10n.bookingInvite, style: context.type.cardTitle),
+              child: Text(l10n.bookingInvite, style: context.type.heading),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.s),
@@ -765,7 +765,7 @@ class _ExtraFieldSheetState extends State<_ExtraFieldSheet> {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.s),
-              child: Text(field.label, style: context.type.cardTitle),
+              child: Text(field.label, style: context.type.heading),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.m),

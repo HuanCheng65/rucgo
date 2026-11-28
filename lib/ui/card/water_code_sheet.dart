@@ -82,7 +82,7 @@ class _WaterCodeSheetState extends State<WaterCodeSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(l10n.cardWaterCode,
-                style: t.pageTitle.copyWith(fontSize: 24)),
+                style: t.heading),
             const SizedBox(height: Gap.xl),
             switch (_code) {
               Loading() => RucMessage.loading(),
@@ -142,7 +142,7 @@ class _Code extends StatelessWidget {
                       borderRadius: BorderRadius.circular(14),
                     ),
                     child: Text(digit,
-                        style: t.figureL.copyWith(fontSize: 32, color: c.water)),
+                        style: t.figureL.copyWith(color: c.water)),
                   ),
               ],
             ),
@@ -167,14 +167,14 @@ class _DeviceSteps extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = context.type.body.copyWith(color: color, fontSize: 14);
+    final style = context.type.rowMeta.copyWith(color: color);
     Widget key(String label, Color bg) => Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
           decoration: BoxDecoration(
               color: bg, borderRadius: BorderRadius.circular(9)),
           child: Text(label,
-              style: style.copyWith(
-                  color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
+              style: context.type.button.copyWith(
+                  color: Colors.white, fontSize: 13)),
         );
     final arrow = Icon(Icons.chevron_right_rounded, size: 18, color: color);
 

@@ -25,7 +25,7 @@ ThemeData rucTheme(Brightness brightness) {
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       centerTitle: false,
-      titleTextStyle: t.cardTitle,
+      titleTextStyle: t.heading,
       iconTheme: IconThemeData(color: c.textPrimary),
     ),
     navigationBarTheme: NavigationBarThemeData(
@@ -50,7 +50,7 @@ ThemeData rucTheme(Brightness brightness) {
           final selected = states.contains(WidgetState.selected);
           return t.badge.copyWith(
             fontSize: 11.5,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
             color: selected ? c.textPrimary : c.textTertiary,
           );
         },
