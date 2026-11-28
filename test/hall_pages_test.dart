@@ -13,6 +13,7 @@ import 'package:rucgo/systems/hall/hall_repository.dart';
 import 'package:rucgo/systems/json.dart';
 import 'package:rucgo/systems/reserve/reserve.dart';
 import 'package:rucgo/ui/hall/hall_applications_page.dart';
+import 'package:rucgo/ui/hall/hall_apply_page.dart';
 import 'package:rucgo/ui/hall/hall_matter_page.dart';
 import 'package:rucgo/ui/hall/hall_messages_page.dart';
 import 'package:rucgo/ui/hall/hall_page.dart';
@@ -67,6 +68,42 @@ class _Hall implements HallRepository {
 
   @override
   Future<void> markRead(HallMessage message) async => marked.add(message.id);
+
+  /// 研讨室预约那张表，发起环节的权限；上传图片那栏设成不显示，其余能原生填。
+  @override
+  Future<HallLaunch> launch(HallFormMatter matter) async {
+    final definition = reserveObject(asJsonObject(File('test/fixtures/hall_form_1565.json').readAsStringSync()));
+    const auth = {
+      'User_30': 'front_readonly', 'User_32': 'front_readonly', 'User_54': 'forbidden', 'User_73': 'front_readonly',
+      'Alert_27': 'writable', 'Input_51': 'require', 'Input_78': 'front_readonly', 'Input_80': 'front_readonly',
+      'Input_82': 'front_readonly', 'Radio_25': 'require', 'Ximage_23': 'forbidden', 'Calendar_56': 'forbidden',
+      'Validate_84': 'writable', 'DataSource_83': 'writable', 'MultiInput_21': 'require', 'MultiInput_53': 'forbidden',
+      'RepeatTable_65': 'writable', 'Input_69': 'front_readonly', 'Input_70': 'require', 'Input_71': 'require', 'Input_75': 'require',
+    };
+    return HallLaunch(
+      appId: matter.id,
+      name: matter.name,
+      submitText: '正式提交',
+      successText: '发起成功',
+      departId: 1,
+      stepped: false,
+      forms: [
+        HallLaunchForm(
+          form: parseHallForm(definition, auth),
+          prefill: const {'User_30': '某某', 'User_32': '2026000000', 'User_73': '某学院', 'Input_78': '团体活动室-某公寓101', 'Input_80': '某社区', 'Input_82': '2026-12-01 12:00-13:00'},
+        ),
+      ],
+    );
+  }
+
+  Map<int, Map<String, Object?>>? submitted;
+
+  @override
+  Future<void> submit(HallLaunch launch, Map<int, Map<String, Object?>> formData) async => submitted = formData;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw StateError('样本里没有 ${invocation.memberName}');
 }
 
 class _Prefs implements SharedPreferencesWithCache {
@@ -165,5 +202,65 @@ void main() {
 
   test('看过的游标键都登记在设置存储的允许清单里', () {
     expect(hallWatchKeys, {'watch.hall.seen', 'watch.hall.notified'});
+  });
+
+  testWidgets('原生办理：读须知、必填拦下、填好提交', (tester) async {
+    final hall = _Hall();
+    final matter = (await hall.matters()).whereType<HallFormMatter>().first;
+    tester.view.physicalSize = const Size(390 * 3, 844 * 3);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(ProviderScope(
+      retry: (_, _) => null,
+      overrides: [hallRepositoryProvider.overrideWithValue(hall), preferencesProvider.overrideWithValue(_Prefs())],
+      child: MaterialApp(
+        localizationsDelegates: L10n.localizationsDelegates,
+        supportedLocales: L10n.supportedLocales,
+        locale: const Locale('zh'),
+        theme: rucTheme(Brightness.light),
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => HallApplyPage(matter: matter))),
+            child: const Text('go'),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('go'));
+    await tester.pumpAndSettle();
+
+    // 须知：倒计时 10 秒，勾选后才能继续。
+    expect(find.text('社区成长空间预约和使用须知'), findsOneWidget);
+    expect(find.text('10 秒后可继续'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 10));
+    await tester.tap(find.text('阅读空间预约须知（我已确认，单选）'));
+    await tester.pump();
+    await tester.tap(find.text('继续填写'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('团体活动室-某公寓101'), findsOneWidget);
+    await tester.tap(find.text('正式提交'));
+    await tester.pumpAndSettle();
+    expect(find.text('请填写申请人1手机号'), findsOneWidget);
+    expect(hall.submitted, isNull);
+
+    // 可填的输入框按顺序：手机号、活动内容（其他申请人还没有行）。
+    expect(find.byType(TextField), findsNWidgets(2));
+    await tester.enterText(find.byType(TextField).at(0), '13800000000');
+    await tester.enterText(find.byType(TextField).at(1), '某社团 节目排练 10人');
+    await tester.ensureVisible(find.text('确认'));
+    await tester.tap(find.text('确认'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('正式提交'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('提交').last);
+    await tester.pumpAndSettle();
+
+    final data = hall.submitted![1565]!;
+    expect(data['Input_51'], '13800000000');
+    expect(data['MultiInput_21'], '某社团 节目排练 10人');
+    expect(data['Radio_25'], {'name': '确认', 'value': '1'});
+    expect(data.containsKey('User_54'), isFalse);
+    expect(find.text('发起成功'), findsOneWidget);
   });
 }

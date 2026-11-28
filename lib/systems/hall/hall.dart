@@ -6,6 +6,7 @@
 library;
 
 import '../watch.dart';
+import 'form.dart';
 
 /// 事项目录里的一项。
 ///
@@ -390,4 +391,74 @@ DateTime hallTime(String text) {
   final value = DateTime.tryParse(text.trim());
   if (value == null) throw FormatException('时间写法不认识：$text');
   return value;
+}
+
+/// 发起一个事项要的东西：流程信息、各张表（解析结果加预填值）、发起人所在部门。
+class HallLaunch {
+  const HallLaunch({
+    required this.appId,
+    required this.name,
+    required this.forms,
+    required this.submitText,
+    required this.successText,
+    required this.departId,
+    required this.stepped,
+  });
+
+  final int appId;
+  final String name;
+  final List<HallLaunchForm> forms;
+
+  /// 提交按钮上的字，如「正式提交」；空串时用本应用自己的。
+  final String submitText;
+
+  /// 提交成功后的提示，如「发起成功」或一段提醒。
+  final String successText;
+
+  /// 发起人所在的部门（学院），提交时作 `starter_depart_id`。
+  final int departId;
+
+  /// 分步骤的事项（在学证明等）：要先填第一步、再按所选出现后面的表，还没做。
+  final bool stepped;
+}
+
+class HallLaunchForm {
+  const HallLaunchForm({required this.form, required this.prefill});
+
+  final HallFormParse form;
+
+  /// 服务端预填的值（发起人姓名、学号这类用户信息）。
+  final Map<String, dynamic> prefill;
+}
+
+/// 提交被服务端按栏拒绝（`e` 为 10049）。
+///
+/// [details] 是服务端给的原样（表单号 → 错误），形状还没见过，不解析，只把其中
+/// 的文字摘出来给人看。
+class HallFieldErrors implements Exception {
+  const HallFieldErrors(this.details, this.message);
+
+  final Object? details;
+  final String message;
+
+  /// 错误里所有的文字。
+  List<String> get texts {
+    final out = <String>[];
+    void walk(Object? v) {
+      switch (v) {
+        case final String s when s.trim().isNotEmpty:
+          out.add(s.trim());
+        case final Map m:
+          m.values.forEach(walk);
+        case final List l:
+          l.forEach(walk);
+      }
+    }
+
+    walk(details);
+    return out;
+  }
+
+  @override
+  String toString() => [message, ...texts].where((t) => t.isNotEmpty).join('\n');
 }

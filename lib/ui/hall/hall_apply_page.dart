@@ -1,0 +1,853 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../design/components.dart';
+import '../../design/tokens.dart';
+import '../../l10n/l10n.dart';
+import '../../net/http_client.dart';
+import '../../state/dependencies.dart';
+import '../../state/hall.dart';
+import '../../systems/hall/form.dart';
+import '../../systems/hall/form_draft.dart';
+import '../../systems/hall/hall.dart';
+import '../async_view.dart';
+import '../web_page.dart';
+import 'guide_view.dart';
+import 'hall_matter_page.dart';
+
+/// 原生办理一个表单事项：读须知、填表、提交。
+///
+/// 有认不全的表、分步骤的事项、或者要上传图片、搜索人员这类还没做的栏时，整个
+/// 事项交给网页，不出现「一半原生、一半网页」。
+class HallApplyPage extends ConsumerWidget {
+  const HallApplyPage({super.key, required this.matter});
+
+  final HallFormMatter matter;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final provider = hallLaunchProvider(matter);
+    return Scaffold(
+      body: SafeArea(
+        child: RucAsync(
+          value: ref.watch(provider),
+          onRetry: () => ref.invalidate(provider),
+          data: (launch) {
+            final blockers = _blockers(launch);
+            if (blockers.isNotEmpty) return _Unsupported(matter: matter);
+            return _Filling(
+              launch: launch,
+              forms: [for (final f in launch.forms) f.form as HallForm],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  /// 原生办不了的原因。
+  static List<String> _blockers(HallLaunch launch) => [
+        if (launch.stepped) '分步骤',
+        for (final f in launch.forms)
+          switch (f.form) {
+            HallFormUnsupported(:final reasons) => reasons.join('；'),
+            HallForm(:final blocks) => [
+                for (final b in blocks)
+                  for (final field in switch (b) {
+                    HallFormField() => [b],
+                    FormRepeat(:final columns, :final access) when access != FieldAccess.readonly => columns,
+                    _ => const <HallFormField>[],
+                  })
+                    if (field.access != FieldAccess.readonly && !_fillable.contains(field.kind)) field.kind.name,
+              ].join('；'),
+          },
+      ].where((r) => r.isNotEmpty).toList();
+
+  /// 能在这里填的栏。图片要上传、人员要搜索，接口还没摸清。
+  static const _fillable = {
+    FieldKind.text, FieldKind.multiline, FieldKind.number, FieldKind.radio,
+    FieldKind.select, FieldKind.checkbox, FieldKind.date,
+  };
+}
+
+class _Unsupported extends StatelessWidget {
+  const _Unsupported({required this.matter});
+
+  final HallFormMatter matter;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    return ListView(
+      children: [
+        HallTitle(text: matter.name),
+        RucMessage(
+          text: l10n.hallApplyUnsupported,
+          actionLabel: l10n.hallApplyWeb,
+          onAction: () => openInApp(context, matter.entry, matter.name),
+        ),
+      ],
+    );
+  }
+}
+
+class _Filling extends ConsumerStatefulWidget {
+  const _Filling({required this.launch, required this.forms});
+
+  final HallLaunch launch;
+  final List<HallForm> forms;
+
+  @override
+  ConsumerState<_Filling> createState() => _FillingState();
+}
+
+class _FillingState extends ConsumerState<_Filling> {
+  late final HallDraft _draft = HallDraft(
+    widget.forms,
+    {for (final f in widget.launch.forms) (f.form as HallForm).id: f.prefill},
+  );
+
+  /// 每栏一个键，提交前把屏幕滚到第一处问题。
+  final _anchors = <String, GlobalKey>{};
+
+  /// 控件键 → 这一栏的问题；整张表的问题（验证规则）在 [_formProblems]。
+  Map<String, String> _fieldProblems = {};
+  List<String> _formProblems = [];
+
+  bool _submitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // 须知要先读：页面一出来就弹，不读完不能填。
+    WidgetsBinding.instance.addPostFrameCallback((_) => _readNotices());
+  }
+
+  Future<void> _readNotices() async {
+    for (final notice in [for (final f in widget.forms) ...f.notices]) {
+      final ok = await showModalBottomSheet<bool>(
+        context: context,
+        isScrollControlled: true,
+        isDismissible: false,
+        enableDrag: false,
+        backgroundColor: context.colors.surface,
+        builder: (_) => _NoticeSheet(notice: notice),
+      );
+      if (!mounted) return;
+      if (ok != true) {
+        Navigator.of(context).pop();
+        return;
+      }
+    }
+  }
+
+  /// 改一栏。用户一开始改，就把「请先完善」的提示条收起：它盖在提交按钮上，问题
+  /// 已经标在各栏下面了。
+  void _set(HallForm form, String key, Object? value) {
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    setState(() {
+      _draft.set(form, key, value);
+      _fieldProblems.remove(key);
+    });
+  }
+
+  Future<void> _submit() async {
+    final l10n = L10n.of(context);
+    final problems = _draft.problems(missing: l10n.hallRequiredMissing, missingInRow: l10n.hallRequiredMissingInRow);
+    setState(() {
+      // 同一栏多处问题（重复表的几行）只标第一处，一次改一处。
+      _fieldProblems = {};
+      for (final p in problems) {
+        if (p.key != null) _fieldProblems.putIfAbsent(p.key!, () => p.message);
+      }
+      _formProblems = [for (final p in problems) if (p.key == null && p.message.isNotEmpty) p.message];
+    });
+    if (problems.isNotEmpty) {
+      final first = problems.map((p) => p.key).nonNulls.map((k) => _anchors[k]?.currentContext).nonNulls.firstOrNull;
+      if (first != null) {
+        await Scrollable.ensureVisible(first, duration: const Duration(milliseconds: 250), alignment: 0.2);
+      }
+      if (!mounted) return;
+      HapticFeedback.lightImpact();
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(_formProblems.firstOrNull ?? l10n.hallFixProblems)));
+      return;
+    }
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        backgroundColor: context.colors.surface,
+        title: Text(l10n.hallSubmitConfirmTitle, style: context.type.heading),
+        content: Text(l10n.hallSubmitConfirmBody, style: context.type.body),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(dialog).pop(false), child: Text(l10n.hallCancel)),
+          TextButton(onPressed: () => Navigator.of(dialog).pop(true), child: Text(l10n.hallSubmit)),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _submitting = true);
+    final result = await AsyncValue.guard(
+        () => ref.read(hallRepositoryProvider).submit(widget.launch, _draft.payload()));
+    if (!mounted) return;
+    setState(() => _submitting = false);
+
+    switch (result) {
+      case AsyncData():
+        ref
+          ..invalidate(hallApplicationsProvider)
+          ..invalidate(hallCountsProvider);
+        await showDialog<void>(
+          context: context,
+          builder: (dialog) => AlertDialog(
+            backgroundColor: context.colors.surface,
+            title: Text(l10n.hallSubmitDone, style: context.type.heading),
+            content: widget.launch.successText.isEmpty
+                ? null
+                : Text(widget.launch.successText, style: context.type.body),
+            actions: [TextButton(onPressed: () => Navigator.of(dialog).pop(), child: Text(l10n.hallOk))],
+          ),
+        );
+        if (mounted) Navigator.of(context).pop();
+      case AsyncError(error: SessionExpired(:final system)):
+        await signIn(context, ref, system);
+      case AsyncError(error: final HallFieldErrors errors):
+        setState(() => _formProblems = errors.texts.isEmpty ? [errors.message] : errors.texts);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(errors.toString())));
+      case AsyncError(:final error):
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
+      case AsyncLoading():
+        throw StateError('AsyncValue.guard 不会返回加载中');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final t = context.type;
+    final c = context.colors;
+    final submitText = widget.launch.submitText.isEmpty ? l10n.hallSubmit : widget.launch.submitText;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.only(bottom: Gap.xl),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            children: [
+              HallTitle(text: widget.launch.name),
+              if (_formProblems.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.m),
+                  child: Text(_formProblems.join('\n'), style: t.body.copyWith(color: c.brand)),
+                ),
+              for (final form in widget.forms) ..._form(form),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, Gap.l),
+          child: RucButton(label: submitText, primary: true, busy: _submitting, onPressed: _submit),
+        ),
+      ],
+    );
+  }
+
+  /// 一张表：说明、连着的栏合成一块白底，重复表单独一块。
+  List<Widget> _form(HallForm form) {
+    final t = context.type;
+    final out = <Widget>[
+      if (widget.forms.length > 1)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.s),
+          child: Text(form.name, style: t.label),
+        ),
+    ];
+    var run = <Widget>[];
+    void flush() {
+      for (final (i, w) in run.indexed) {
+        out.add(RucGroupedItem(first: i == 0, last: i == run.length - 1, child: w));
+      }
+      if (run.isNotEmpty) out.add(const SizedBox(height: Gap.m));
+      run = [];
+    }
+
+    for (final block in form.blocks) {
+      switch (block) {
+        case FormNote(blocks: final note):
+          flush();
+          out.add(Padding(
+            padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.m),
+            child: GuideView(blocks: note, card: false, style: t.rowMeta),
+          ));
+        case HallFormField():
+          if (!_draft.visible(form, block.key)) continue;
+          run.add(_FieldRow(
+            key: _anchors.putIfAbsent(block.key, GlobalKey.new),
+            field: block,
+            required: _draft.required(form, block),
+            value: _draft.valueOf(form, block.key),
+            problem: _fieldProblems[block.key],
+            onChanged: (v) => _set(form, block.key, v),
+          ));
+        case FormRepeat():
+          if (!_draft.visible(form, block.key)) continue;
+          flush();
+          out.add(_RepeatEditor(
+            key: _anchors.putIfAbsent(block.key, GlobalKey.new),
+            repeat: block,
+            rows: switch (_draft.valueOf(form, block.key)) {
+              final List rows => [for (final r in rows) (r as Map).cast<String, Object?>()],
+              _ => const [],
+            },
+            problem: _fieldProblems[block.key],
+            onChanged: (rows) => _set(form, block.key, rows),
+          ));
+      }
+    }
+    flush();
+    return out;
+  }
+}
+
+/// 一栏：标题（必填带星号）在上，填写处在下，问题在最下面。
+class _FieldRow extends StatelessWidget {
+  const _FieldRow({
+    super.key,
+    required this.field,
+    required this.required,
+    required this.value,
+    required this.problem,
+    required this.onChanged,
+  });
+
+  final HallFormField field;
+  final bool required;
+  final Object? value;
+  final String? problem;
+  final ValueChanged<Object?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.type;
+    final c = context.colors;
+    final editable = field.access != FieldAccess.readonly;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s + 2, Gap.l, Gap.s + 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (field.label case final String label)
+            Text.rich(
+              TextSpan(children: [
+                TextSpan(text: label),
+                if (required && editable) TextSpan(text: ' *', style: TextStyle(color: c.brand)),
+              ]),
+              style: t.rowMeta,
+            ),
+          const SizedBox(height: Gap.xs),
+          editable ? _Editor(field: field, value: value, onChanged: onChanged) : _ReadOnly(field: field, value: value),
+          if (problem case final String message) ...[
+            const SizedBox(height: Gap.xs),
+            Text(message, style: t.rowMeta.copyWith(color: c.brand)),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ReadOnly extends StatelessWidget {
+  const _ReadOnly({required this.field, required this.value});
+
+  final HallFormField field;
+  final Object? value;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final t = context.type;
+    final c = context.colors;
+    String? text;
+    try {
+      text = formValueText(field, value);
+    } on FormatException catch (error) {
+      text = '$error';
+    }
+    final fallback = field.kind == FieldKind.serial ? l10n.hallSerialPending : '—';
+    return Text(text ?? fallback, style: t.body.copyWith(color: text == null ? c.textTertiary : c.textSecondary));
+  }
+}
+
+/// 按栏的种类给填写方式。
+class _Editor extends StatelessWidget {
+  const _Editor({required this.field, required this.value, required this.onChanged});
+
+  final HallFormField field;
+  final Object? value;
+  final ValueChanged<Object?> onChanged;
+
+  @override
+  Widget build(BuildContext context) => switch (field.kind) {
+        FieldKind.text || FieldKind.number || FieldKind.multiline => _TextEditor(field: field, value: value, onChanged: onChanged),
+        FieldKind.radio => _Choices(field: field, picked: _pickedValues(value), multiple: false, onChanged: onChanged),
+        FieldKind.checkbox => _Choices(field: field, picked: _pickedValues(value), multiple: true, onChanged: onChanged),
+        FieldKind.select => _SelectEditor(field: field, value: value, onChanged: onChanged),
+        FieldKind.date => _DateEditor(field: field, value: value, onChanged: onChanged),
+        FieldKind.user || FieldKind.serial || FieldKind.images || FieldKind.person =>
+          throw StateError('${field.kind} 不该在这里填，见 HallApplyPage._fillable'),
+      };
+}
+
+/// 已选的选项 value。单选是一个对象，复选、下拉 V2 是数组。
+Set<String> _pickedValues(Object? value) => {
+      for (final item in value is List ? value : [value])
+        if (item is Map && '${item['value'] ?? ''}'.isNotEmpty) '${item['value']}',
+    };
+
+Map<String, String> _optionValue(FieldOption o) => {'name': o.name, 'value': o.value};
+
+class _TextEditor extends StatefulWidget {
+  const _TextEditor({required this.field, required this.value, required this.onChanged});
+
+  final HallFormField field;
+  final Object? value;
+  final ValueChanged<Object?> onChanged;
+
+  @override
+  State<_TextEditor> createState() => _TextEditorState();
+}
+
+class _TextEditorState extends State<_TextEditor> {
+  late final _controller = TextEditingController(text: widget.value == null ? '' : '${widget.value}');
+
+  @override
+  void didUpdateWidget(_TextEditor old) {
+    super.didUpdateWidget(old);
+    // 被规则清空时，输入框跟着清空。
+    final text = widget.value == null ? '' : '${widget.value}';
+    if (text != _controller.text) _controller.text = text;
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final t = context.type;
+    final multiline = widget.field.kind == FieldKind.multiline;
+    return TextField(
+      controller: _controller,
+      onChanged: widget.onChanged,
+      style: t.body,
+      minLines: multiline ? 2 : 1,
+      maxLines: multiline ? 8 : 1,
+      keyboardType: switch (widget.field.kind) {
+        FieldKind.number => const TextInputType.numberWithOptions(decimal: true),
+        FieldKind.multiline => TextInputType.multiline,
+        _ => TextInputType.text,
+      },
+      decoration: InputDecoration(
+        isDense: true,
+        border: InputBorder.none,
+        contentPadding: EdgeInsets.zero,
+        hintText: widget.field.placeholder ?? l10n.hallInput,
+        hintStyle: t.body.copyWith(color: context.colors.textTertiary),
+      ),
+    );
+  }
+}
+
+/// 选项不多，平铺成胶囊直接点；单选再点一次不取消，与网页一致。
+class _Choices extends StatelessWidget {
+  const _Choices({required this.field, required this.picked, required this.multiple, required this.onChanged});
+
+  final HallFormField field;
+  final Set<String> picked;
+  final bool multiple;
+  final ValueChanged<Object?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    return Wrap(
+      spacing: Gap.s,
+      runSpacing: Gap.s,
+      children: [
+        for (final o in field.options)
+          Material(
+            color: picked.contains(o.value) ? c.textPrimary : c.surfaceMuted,
+            shape: const StadiumBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () {
+                HapticFeedback.selectionClick();
+                if (!multiple) return onChanged(_optionValue(o));
+                final next = picked.contains(o.value) ? ({...picked}..remove(o.value)) : {...picked, o.value};
+                onChanged([for (final x in field.options) if (next.contains(x.value)) _optionValue(x)]);
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s),
+                child: Text(
+                  o.name,
+                  style: picked.contains(o.value) ? t.button.copyWith(color: c.surface) : t.rowTitle,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// 下拉：一行显示已选，点开从底部选。下拉（`dSelect`）的值是一个选项对象，
+/// 下拉 V2 是选项对象的数组。
+class _SelectEditor extends StatelessWidget {
+  const _SelectEditor({required this.field, required this.value, required this.onChanged});
+
+  final HallFormField field;
+  final Object? value;
+  final ValueChanged<Object?> onChanged;
+
+  bool get _asList => value is List || field.multiple;
+
+  Future<void> _pick(BuildContext context) async {
+    final picked = await showModalBottomSheet<Set<String>>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: context.colors.surface,
+      builder: (_) => _OptionSheet(field: field, picked: _pickedValues(value)),
+    );
+    if (picked == null) return;
+    final chosen = [for (final o in field.options) if (picked.contains(o.value)) _optionValue(o)];
+    onChanged(_asList ? chosen : (chosen.firstOrNull ?? const <String, String>{}));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final t = context.type;
+    final c = context.colors;
+    final names = [for (final o in field.options) if (_pickedValues(value).contains(o.value)) o.name];
+    return InkWell(
+      onTap: () => _pick(context),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              names.isEmpty ? (field.placeholder ?? l10n.hallChoose) : names.join('、'),
+              style: t.body.copyWith(color: names.isEmpty ? c.textTertiary : c.textPrimary),
+            ),
+          ),
+          Icon(Icons.expand_more_rounded, size: 20, color: c.textTertiary),
+        ],
+      ),
+    );
+  }
+}
+
+class _OptionSheet extends StatefulWidget {
+  const _OptionSheet({required this.field, required this.picked});
+
+  final HallFormField field;
+  final Set<String> picked;
+
+  @override
+  State<_OptionSheet> createState() => _OptionSheetState();
+}
+
+class _OptionSheetState extends State<_OptionSheet> {
+  late final Set<String> _picked = {...widget.picked};
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final t = context.type;
+    final c = context.colors;
+    final multiple = widget.field.multiple;
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.7),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(Gap.l, Gap.l, Gap.l, Gap.s),
+              child: Row(
+                children: [
+                  Expanded(child: Text(widget.field.label ?? l10n.hallChoose, style: t.heading)),
+                  if (multiple) RucTextButton(label: l10n.hallOk, onPressed: () => Navigator.of(context).pop(_picked)),
+                ],
+              ),
+            ),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  for (final o in widget.field.options)
+                    InkWell(
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        if (!multiple) return Navigator.of(context).pop({o.value});
+                        setState(() => _picked.contains(o.value) ? _picked.remove(o.value) : _picked.add(o.value));
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.m),
+                        child: Row(
+                          children: [
+                            Expanded(child: Text(o.name, style: t.rowTitle)),
+                            if (_picked.contains(o.value)) Icon(Icons.check_rounded, size: 20, color: c.textPrimary),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 时间：点开选日期，不只到日期的再选时刻。
+///
+/// 值写成 ISO 8601、带东八区的偏移，与已提交表单里时间栏的写法一致
+/// （`2026-11-11T18:20:32+08:00`）。发起人自己填的时间栏是什么写法还没见过真实
+/// 提交，第一次真机提交时要核对。
+class _DateEditor extends StatelessWidget {
+  const _DateEditor({required this.field, required this.value, required this.onChanged});
+
+  final HallFormField field;
+  final Object? value;
+  final ValueChanged<Object?> onChanged;
+
+  Future<void> _pick(BuildContext context) async {
+    final current = value is String && (value as String).isNotEmpty ? DateTime.tryParse(value as String)?.toLocal() : null;
+    final now = DateTime.now();
+    final day = await showDatePicker(
+      context: context,
+      initialDate: current ?? now,
+      firstDate: DateTime(now.year - 5),
+      lastDate: DateTime(now.year + 5),
+    );
+    if (day == null || !context.mounted) return;
+    var at = DateTime(day.year, day.month, day.day);
+    if (!field.dateOnly) {
+      final time = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(current ?? now));
+      if (time == null) return;
+      at = DateTime(day.year, day.month, day.day, time.hour, time.minute);
+    }
+    String two(int n) => n.toString().padLeft(2, '0');
+    onChanged('${at.year}-${two(at.month)}-${two(at.day)}T${two(at.hour)}:${two(at.minute)}:00+08:00');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final t = context.type;
+    final c = context.colors;
+    String? text;
+    try {
+      text = formValueText(field, value);
+    } on FormatException {
+      text = null;
+    }
+    return InkWell(
+      onTap: () => _pick(context),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(text ?? l10n.hallChoose, style: t.body.copyWith(color: text == null ? c.textTertiary : c.textPrimary)),
+          ),
+          Icon(Icons.calendar_today_outlined, size: 18, color: c.textTertiary),
+        ],
+      ),
+    );
+  }
+}
+
+/// 重复表：一行一块，行首是第几行与删除，末尾「添加一行」。
+class _RepeatEditor extends StatelessWidget {
+  const _RepeatEditor({super.key, required this.repeat, required this.rows, required this.problem, required this.onChanged});
+
+  final FormRepeat repeat;
+  final List<Map<String, Object?>> rows;
+  final String? problem;
+  final ValueChanged<List<Map<String, Object?>>> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final t = context.type;
+    final c = context.colors;
+    final editable = repeat.access != FieldAccess.readonly;
+
+    void update(int index, String key, Object? value) {
+      final next = [for (final r in rows) {...r}];
+      next[index][key] = value;
+      onChanged(next);
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (repeat.label case final String label)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.s),
+            child: Text(label, style: t.label),
+          ),
+        for (final (i, row) in rows.indexed) ...[
+          Container(
+            margin: const EdgeInsets.symmetric(horizontal: pageInset),
+            padding: const EdgeInsets.only(bottom: Gap.s),
+            decoration: ShapeDecoration(color: c.surface, shape: rucShape(Radii.card)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.xs, 0),
+                  child: Row(
+                    children: [
+                      Expanded(child: Text(l10n.hallRepeatRow(i + 1), style: t.label)),
+                      if (editable)
+                        IconButton(
+                          tooltip: l10n.hallRemoveRow,
+                          icon: Icon(Icons.remove_circle_outline_rounded, size: 20, color: c.textTertiary),
+                          onPressed: () => onChanged([...rows]..removeAt(i)),
+                        ),
+                    ],
+                  ),
+                ),
+                for (final column in repeat.columns)
+                  _FieldRow(
+                    field: editable ? column : HallFormField(key: column.key, kind: column.kind, label: column.label, access: FieldAccess.readonly),
+                    required: column.access == FieldAccess.required,
+                    value: row[column.key],
+                    problem: null,
+                    onChanged: (v) => update(i, column.key, v),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: Gap.s),
+        ],
+        if (editable)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: pageInset),
+            child: RucButton(
+              label: l10n.hallAddRow,
+              icon: Icons.add_rounded,
+              onPressed: () => onChanged([
+                ...rows,
+                {for (final column in repeat.columns) column.key: column.initial},
+              ]),
+            ),
+          ),
+        if (problem case final String message)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.xs, pageInset, 0),
+            child: Text(message, style: t.rowMeta.copyWith(color: c.brand)),
+          ),
+        const SizedBox(height: Gap.m),
+      ],
+    );
+  }
+}
+
+/// 打开表单时的须知：读完（有倒计时的等倒计时走完）、勾选确认，才能继续。
+class _NoticeSheet extends StatefulWidget {
+  const _NoticeSheet({required this.notice});
+
+  final FormNotice notice;
+
+  @override
+  State<_NoticeSheet> createState() => _NoticeSheetState();
+}
+
+class _NoticeSheetState extends State<_NoticeSheet> {
+  late int _left = widget.notice.countdown;
+  bool _agreed = false;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_left > 0) {
+      _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+        setState(() => _left--);
+        if (_left <= 0) timer.cancel();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final t = context.type;
+    final n = widget.notice;
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(Gap.l, Gap.l, Gap.l, Gap.l),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(child: Text(n.title, style: t.heading)),
+                  IconButton(
+                    tooltip: l10n.hallCancel,
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => Navigator.of(context).pop(false),
+                  ),
+                ],
+              ),
+              const SizedBox(height: Gap.s),
+              Flexible(child: SingleChildScrollView(child: Text(n.content, style: t.body))),
+              const SizedBox(height: Gap.m),
+              if (n.confirm.isNotEmpty)
+                InkWell(
+                  onTap: () => setState(() => _agreed = !_agreed),
+                  child: Row(
+                    children: [
+                      Checkbox(value: _agreed, onChanged: (v) => setState(() => _agreed = v ?? false)),
+                      Expanded(child: Text(n.confirm, style: t.rowTitle)),
+                    ],
+                  ),
+                ),
+              const SizedBox(height: Gap.s),
+              RucButton(
+                label: _left > 0 ? l10n.hallNoticeWait(_left) : l10n.hallNoticeContinue,
+                primary: true,
+                onPressed: _left > 0 || (n.confirm.isNotEmpty && !_agreed) ? null : () => Navigator.of(context).pop(true),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

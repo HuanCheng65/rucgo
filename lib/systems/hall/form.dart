@@ -178,17 +178,69 @@ const _containers = {'dTable', 'dOneColumn'};
 
 final _site = Uri.parse('https://service.ruc.edu.cn/');
 
+/// 一条提交前的验证。
+class FormCheck {
+  const FormCheck({required this.when, required this.message});
+
+  final RuleExpr when;
+  final String message;
+}
+
+/// 打开表单时弹出的须知。
+class FormNotice {
+  const FormNotice({required this.title, required this.content, required this.confirm, required this.countdown});
+
+  final String title;
+  final String content;
+
+  /// 勾选框的文字，如「阅读请假须知（我已确认）」。
+  final String confirm;
+
+  /// 要读满几秒才能确认；0 为不限。
+  final int countdown;
+}
+
+/// 只给人看、不存值的控件。
+const _display = {'dOneInput', 'dTable', 'dOneColumn', 'dmultiText', 'dImage', 'dLink', 'dPageSplit'};
+
+/// 权限值是否保存，抄自网页 `getStatusByType` 的 `issave`。
+bool _savesUnder(String auth) => switch (auth) {
+      'forbidden' || 'readable' => false,
+      _ => true,
+    };
+
 /// 解析的结果。
 sealed class HallFormParse {
   const HallFormParse();
 }
 
 class HallForm extends HallFormParse {
-  const HallForm({required this.id, required this.name, required this.blocks, this.rules = const []});
+  const HallForm({
+    required this.id,
+    required this.name,
+    required this.blocks,
+    this.rules = const [],
+    this.checks = const [],
+    this.saved = const {},
+    this.notices = const [],
+  });
+
+  /// 打开表单时先要读、勾选确认的须知（`dAlert`）。
+  final List<FormNotice> notices;
 
   final int id;
   final String name;
   final List<FormBlock> blocks;
+
+  /// 提交前的验证（`dValidate`）：表达式成立即拦下，提示 [FormCheck.message]。
+  final List<FormCheck> checks;
+
+  /// 提交时要带上的控件与各自的初始值（`initdata`）。
+  ///
+  /// 照网页 `getSaveFormData` 的结果：顶层控件（重复表里的列不算，它们在重复表
+  /// 的值里），去掉纯展示的（文字、表格、富文本、图片、链接），再去掉权限不保存的
+  /// （`forbidden`、`readable`）。规则控件也在内，值是它们的初始值。
+  final Map<String, Object?> saved;
 
   /// 这一环节要执行的显隐规则，按定义里的顺序。查看已提交的表单时为空：网页在
   /// 规则控件只读时不执行规则（`countResult` 开头的判断）。
@@ -407,8 +459,45 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
     }
   }
 
+  final saved = <String, Object?>{};
+  final checks = <FormCheck>[];
+  final notices = <FormNotice>[];
+  for (final MapEntry(:key, value: p) in (plugins['plugins'] as Map<String, dynamic>).entries) {
+    final type = (p as Map)['type'] as String;
+    if (_display.contains(type)) continue;
+    final given = auth[key] ?? auth['defaultAuth'];
+    if (given is String && !_savesUnder(given)) continue;
+    saved[key] = p['initdata'];
+    if (type == 'dAlert') {
+      final data = (p['attr'] as Map)['data'] as Map;
+      final a = given is String ? _accessOf(given) : null;
+      if (a == FieldAccess.hidden) continue;
+      // 只认最常见的一种：打开即弹、没有触发条件、内容写死在表单里。
+      if ('${data['type']}' != '1' || '${data['condition'] ?? ''}'.trim().isNotEmpty || '${data['defaultOrApi']}' != '2') {
+        reasons.add('提示弹窗的其他用法');
+        continue;
+      }
+      notices.add(FormNotice(
+        title: '${data['alertTitle'] ?? ''}'.trim(),
+        content: '${data['alertContent'] ?? ''}'.trim(),
+        confirm: '${data['affirmContent'] ?? ''}'.trim(),
+        countdown: jsNumber(data['countDown']).isNaN ? 0 : jsNumber(data['countDown']).toInt(),
+      ));
+    }
+    if (type == 'dValidate') {
+      final data = (p['attr'] as Map)['data'] as Map;
+      final rule = '${data['rule'] ?? ''}'.trim();
+      if (rule.isEmpty) continue;
+      try {
+        checks.add(FormCheck(when: parseRule(rule), message: '${data['alert'] ?? ''}'.trim()));
+      } on RuleUnsupported catch (error) {
+        reasons.add('验证规则：${error.reason}');
+      }
+    }
+  }
   if (reasons.isNotEmpty) return HallFormUnsupported(id: id, name: name, reasons: reasons.toList());
-  return HallForm(id: id, name: name, blocks: blocks, rules: rules);
+
+  return HallForm(id: id, name: name, blocks: blocks, rules: rules, checks: checks, saved: saved, notices: notices);
 }
 
 /// 在当前填写值下，规则对各栏的作用。没被规则提到的栏不在结果里。

@@ -8,6 +8,7 @@ import '../../systems/hall/hall.dart';
 import '../failure.dart';
 import '../web_page.dart';
 import 'guide_view.dart';
+import 'hall_apply_page.dart';
 
 /// 一个事项：主管部门、办事指南、办理入口。
 ///
@@ -81,12 +82,21 @@ class HallMatterPage extends StatelessWidget {
                           child: Text(l10n.hallCampusOnly,
                               style: t.rowMeta.copyWith(color: c.textSecondary), textAlign: TextAlign.center),
                         ),
-                      RucButton(
-                        label: l10n.hallApply,
-                        icon: Icons.north_east_rounded,
-                        primary: true,
-                        onPressed: () => openInApp(context, url, matter.name),
-                      ),
+                      // 表单事项在应用内办；外链与预约大厅仍是网页。
+                      if (matter is HallFormMatter)
+                        RucButton(
+                          label: l10n.hallApply,
+                          primary: true,
+                          onPressed: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(builder: (_) => HallApplyPage(matter: matter))),
+                        )
+                      else
+                        RucButton(
+                          label: l10n.hallApply,
+                          icon: Icons.north_east_rounded,
+                          primary: true,
+                          onPressed: () => openInApp(context, url, matter.name),
+                        ),
                     ],
                   ),
               },

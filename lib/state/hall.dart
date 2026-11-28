@@ -53,6 +53,12 @@ final hallApplicationFormsProvider =
   name: 'hallApplicationForms',
 );
 
+/// 发起一个表单事项要的东西。不随页面留着：每次进来都按当时的身份与权限重取。
+final hallLaunchProvider = FutureProvider.autoDispose.family<HallLaunch, HallFormMatter>(
+  (ref, matter) => _repo(ref).launch(matter),
+  name: 'hallLaunch',
+);
+
 /// 通知消息，一次一页，往下翻再取。
 class HallMessages extends AsyncNotifier<HallMessagePage> {
   static const pageSize = 20;

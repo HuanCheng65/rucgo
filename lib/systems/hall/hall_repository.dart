@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../../auth/session_manager.dart';
 import '../../auth/topology.dart';
 import '../json.dart';
@@ -125,6 +127,73 @@ class HallRepository {
       form: parseHallForm(definition, _object(auth['$formId'], '表单 $formId 的权限')),
       values: _object(data['$formId'], '表单 $formId 的数据'),
     );
+  }
+
+  /// 发起一个表单事项要的东西。
+  ///
+  /// 显示哪几张表、每栏什么权限、预填什么，都由 `start-data` 按当前身份给出；表单
+  /// 定义另取。
+  Future<HallLaunch> launch(HallFormMatter matter) async {
+    final app = {'app_id': '${matter.id}'};
+    final info = _object(await _get('site/process/start-info', app), '发起信息');
+    final start = _object(await _get('site/form/start-data', app), '发起数据');
+    final department = _object(info['department_data'], '发起人部门');
+    final auth = _object(start['auth'], '表单权限');
+    final prefill = switch (start['data']) {
+      final Map<String, dynamic> map => map,
+      List(isEmpty: true) => const <String, dynamic>{},
+      final other => throw FormatException('发起数据的 data 是 ${other.runtimeType}'),
+    };
+    final steps = start['steps'];
+    return HallLaunch(
+      appId: matter.id,
+      name: matter.name,
+      submitText: '${info['submit_text'] ?? ''}'.trim(),
+      successText: '${info['success_text'] ?? ''}'.trim(),
+      departId: department['college'] as int,
+      stepped: steps is List && steps.isNotEmpty,
+      forms: [
+        for (final id in (start['currform'] as List).cast<int>())
+          HallLaunchForm(
+            form: parseHallForm(
+              _object(await _get('site/form/get-formv', {'id': '$id', 'bpmn_id': '${info['bpmn_id']}', 'sess_id': '0', 'report_id': '0'}), '表单定义'),
+              _object(auth['$id'], '表单 $id 的权限'),
+            ),
+            prefill: switch (prefill['$id']) {
+              final Map<String, dynamic> map => map,
+              null || List(isEmpty: true) => const <String, dynamic>{},
+              final other => throw FormatException('表单 $id 的预填值是 ${other.runtimeType}'),
+            },
+          ),
+      ],
+    );
+  }
+
+  /// 提交一个事项。
+  ///
+  /// 与网页 `postFormFirstData` 同样的请求：表单编码，`data` 是 JSON 串
+  /// `{app_id, node_id, form_data, starter_depart_id}`，发起时 `node_id` 为 0。
+  /// [formData] 是表单号 → 控件键 → 值，键集合见 [HallForm.saved]。
+  ///
+  /// 服务端按栏拒绝（e=10049）时抛 [HallFieldErrors]；别的拒绝抛 ReserveRejected，
+  /// 话原样示人。
+  Future<void> submit(HallLaunch launch, Map<int, Map<String, Object?>> formData) async {
+    final payload = {
+      'app_id': launch.appId,
+      'node_id': 0,
+      'form_data': {for (final MapEntry(:key, :value) in formData.entries) '$key': value},
+      'starter_depart_id': launch.departId,
+    };
+    final response = await _sessions.postForm(
+      serviceHallSystem,
+      _base.resolve('site/apps/launch'),
+      {'data': jsonEncode(payload), 'starter_depart_id': '${launch.departId}'},
+    );
+    final body = asJsonObject(response.data);
+    if ('${body['e']}' == '10049') {
+      throw HallFieldErrors(body['d'], '${body['m'] ?? ''}'.trim());
+    }
+    parseReserveEnvelope(body);
   }
 
   /// 一页通知消息，新的在前。
