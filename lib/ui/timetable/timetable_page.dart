@@ -63,6 +63,12 @@ class _TimetablePageState extends State<TimetablePage> {
   /// 正在联网刷新。
   bool _refreshing = false;
 
+  /// 按天看还是按周看。默认按周：打开课表先要的是这一周的全貌。
+  bool _byDay = false;
+
+  /// 按天看时选中的星期几。默认是今天。
+  int _weekday = DateTime.now().weekday;
+
   /// 当前显示第几周。课表到手后落在今天所在的那一周。
   int _week = 1;
 
@@ -222,33 +228,7 @@ class _TimetablePageState extends State<TimetablePage> {
           // 内容不足一屏时也要能下拉，否则空课表那一页刷不了。
           physics: const AlwaysScrollableScrollPhysics(),
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(Gap.xs, Gap.m, 0, Gap.l),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(l10n.tabTimetable, style: context.type.pageTitle),
-                        // 取得时间跟着标题走。它比副标题轻——只是一句注脚，不该
-                        // 占住正文开头那一行。
-                        ?_caption(l10n),
-                      ],
-                    ),
-                  ),
-                  // **只在屏幕上这份是旧的时候才出现。**一切正常时下拉即可刷新，
-                  // 常驻一个按钮只是多一件要看的东西。
-                  if (_stale)
-                    _RefreshButton(
-                      spinning: _refreshing,
-                      onPressed: () => _load(shown?.timetable.term),
-                    ),
-                ],
-              ),
-            ),
+            _top(l10n, shown),
             if (shown != null) _body(shown) else _blank(l10n),
           ],
         ),
@@ -355,39 +335,93 @@ class _TimetablePageState extends State<TimetablePage> {
     }
   }
 
+  /// 页面顶上那一段。有课表时是第几周与翻周按钮，没有时只写页面名。
+  Widget _top(L10n l10n, _Shown? shown) {
+    // **刷新按钮只在屏幕上这份是旧的时候才出现。**一切正常时下拉即可刷新，常驻
+    // 一个按钮只是多一件要看的东西。
+    final refresh = _stale
+        ? _RefreshButton(
+            spinning: _refreshing,
+            onPressed: () => _load(shown?.timetable.term),
+          )
+        : null;
+
+    if (shown == null || shown.timetable.meetings.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(Gap.xs, Gap.m, 0, Gap.l),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(l10n.tabTimetable, style: context.type.pageTitle),
+                  ?_caption(l10n),
+                ],
+              ),
+            ),
+            ?refresh,
+          ],
+        ),
+      );
+    }
+
+    return _Header(
+      timetable: shown.timetable,
+      week: _week,
+      byDay: _byDay,
+      caption: _caption(l10n),
+      refresh: refresh,
+      onWeek: (week) => setState(() => _week = week),
+      onToggleView: () => setState(() => _byDay = !_byDay),
+    );
+  }
+
   Widget _body(_Shown shown) {
+    final l10n = L10n.of(context);
     final timetable = shown.timetable;
-    final failure = _failureNote(L10n.of(context));
+    final failure = _failureNote(l10n);
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        ?failure,
+        if (timetable.meetings.isEmpty)
+          RucMessage(text: l10n.timetableEmpty)
+        else ...[
+          ?_notesFailure(l10n, timetable),
+          if (_byDay)
+            TimetableDayView(
+              timetable: timetable,
+              tints: shown.tints,
+              notes: _shownNotes,
+              week: _week,
+              weekday: _weekday,
+              onWeekday: (weekday) => setState(() => _weekday = weekday),
+              onTap: (meeting) =>
+                  _showCourse(timetable.courseOf(meeting), meeting),
+            )
+          else
+            TimetableGrid(
+              timetable: timetable,
+              tints: shown.tints,
+              notes: _shownNotes,
+              week: _week,
+              now: DateTime.now(),
+              onWeek: (week) => setState(() => _week = week),
+              onTap: (meeting) =>
+                  _showCourse(timetable.courseOf(meeting), meeting),
+            ),
+        ],
+        const SizedBox(height: Gap.xl),
+        // 学期一学期才换一次，不占页面顶上；但要看得见，所以放在课程清单上面，
+        // 而不是收进一个没有名字的菜单。
         _TermBar(
           terms: shown.terms,
           current: timetable.term,
           onPick: _load,
         ),
-        ?failure,
-        if (timetable.meetings.isEmpty)
-          RucMessage(text: L10n.of(context).timetableEmpty)
-        else ...[
-          const SizedBox(height: Gap.m),
-          _WeekBar(
-            timetable: timetable,
-            week: _week,
-            onChange: (week) => setState(() => _week = week),
-          ),
-          ?_notesFailure(L10n.of(context), timetable),
-          const SizedBox(height: Gap.m),
-          TimetableGrid(
-            timetable: timetable,
-            tints: shown.tints,
-            notes: _shownNotes,
-            week: _week,
-            onWeek: (week) => setState(() => _week = week),
-            onTap: (meeting) => _showCourse(timetable.courseOf(meeting), meeting),
-          ),
-        ],
-        const SizedBox(height: Gap.xl),
+        const SizedBox(height: Gap.m - 2),
         _CourseList(
           timetable: timetable,
           onTap: (course) => _showCourse(course, null),
@@ -484,56 +518,123 @@ class _TermBar extends StatelessWidget {
   }
 }
 
-/// 周次导航：左右各一步，中间写着第几周与那一周的日期。
-class _WeekBar extends StatelessWidget {
-  const _WeekBar({
+/// 页面头部：大字写第几周，下面是那一周的日期；右边是上一周、下一周与视图切换。
+///
+/// **翻周有看得见的按钮，不只靠手势。**表上能左右滑着翻，但按天看的时候没有那张
+/// 表，只靠手势的话那一页就换不了周；而且一个看不见的手势本来就没人知道。
+///
+/// 页面名「课表」不写：底栏已经说了。这里最大的字留给「第几周」，那才是这一页每次
+/// 打开都要先确认的事。
+class _Header extends StatelessWidget {
+  const _Header({
     required this.timetable,
     required this.week,
-    required this.onChange,
+    required this.byDay,
+    required this.caption,
+    required this.refresh,
+    required this.onWeek,
+    required this.onToggleView,
   });
 
   final Timetable timetable;
   final int week;
-  final void Function(int) onChange;
+  final bool byDay;
+
+  /// 屏幕上这份是旧的时候，「更新于……」那一句。
+  final Widget? caption;
+
+  /// 屏幕上这份是旧的时候，刷新按钮。
+  final Widget? refresh;
+
+  final void Function(int) onWeek;
+  final VoidCallback onToggleView;
 
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
-    final c = context.colors;
     final t = context.type;
-
     final monday = timetable.dayOf(week: week, weekday: 1);
     final sunday = timetable.dayOf(week: week, weekday: 7);
     final thisWeek = timetable.weekOf(DateTime.now());
 
-    return Row(
-      children: [
-        IconButton(
-          onPressed: week > 1 ? () => onChange(week - 1) : null,
-          icon: const Icon(Icons.chevron_left),
-          color: c.textSecondary,
-        ),
-        Expanded(
-          child: Column(
-            children: [
-              Text(l10n.timetableWeek(week), style: t.heading),
-              if (monday != null && sunday != null)
-                Text(l10n.timetableWeekDates(monday, sunday), style: t.rowMeta),
-            ],
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Gap.xs, Gap.m, 0, Gap.l),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(l10n.timetableWeek(week), style: t.pageTitle),
+                const SizedBox(height: Gap.xs),
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: Gap.s,
+                  children: [
+                    if (monday != null && sunday != null)
+                      Text(l10n.timetableWeekDates(monday, sunday),
+                          style: t.label),
+                    if (thisWeek != null && thisWeek != week)
+                      RucTextButton(
+                        label: l10n.timetableToThisWeek,
+                        onPressed: () => onWeek(thisWeek),
+                      ),
+                  ],
+                ),
+                ?caption,
+              ],
+            ),
           ),
-        ),
-        IconButton(
-          onPressed:
-              week < timetable.weekCount ? () => onChange(week + 1) : null,
-          icon: const Icon(Icons.chevron_right),
-          color: c.textSecondary,
-        ),
-        if (thisWeek != null && thisWeek != week)
-          RucTextButton(
-            label: l10n.timetableToThisWeek,
-            onPressed: () => onChange(thisWeek),
+          ?refresh,
+          _RoundButton(
+            icon: Icons.chevron_left_rounded,
+            tooltip: l10n.timetablePreviousWeek,
+            onPressed: week > 1 ? () => onWeek(week - 1) : null,
           ),
-      ],
+          const SizedBox(width: Gap.s - 2),
+          _RoundButton(
+            icon: Icons.chevron_right_rounded,
+            tooltip: l10n.timetableNextWeek,
+            onPressed:
+                week < timetable.weekCount ? () => onWeek(week + 1) : null,
+          ),
+          const SizedBox(width: Gap.s - 2),
+          _RoundButton(
+            icon: byDay ? Icons.grid_view_rounded : Icons.view_agenda_outlined,
+            tooltip: byDay ? l10n.timetableShowWeek : l10n.timetableShowDay,
+            onPressed: onToggleView,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RoundButton extends StatelessWidget {
+  const _RoundButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return IconButton.filled(
+      onPressed: onPressed,
+      tooltip: tooltip,
+      style: IconButton.styleFrom(
+        backgroundColor: c.surface,
+        foregroundColor: c.textPrimary,
+        disabledBackgroundColor: c.surface.withValues(alpha: 0.5),
+        fixedSize: const Size(44, 44),
+      ),
+      icon: Icon(icon, size: 22),
     );
   }
 }
@@ -730,9 +831,13 @@ class TimetableGrid extends StatelessWidget {
     required this.week,
     required this.onWeek,
     required this.onTap,
+    this.now,
   });
 
   final Timetable timetable;
+
+  /// 「现在」。画今天那一列与当前时刻线用；测试里钉死，平时不传就是此刻。
+  final DateTime? now;
 
   /// 每门课分到色板的哪一档，见 [CourseTints]。
   final CourseTints tints;
@@ -750,8 +855,9 @@ class TimetableGrid extends StatelessWidget {
   /// 一节课占的高度。十来节要能一屏扫完，又要放得下课名与教室两行。
   static const _rowHeight = 56.0;
 
-  /// 左边写节次与时刻那一列的宽度。
-  static const _gutter = 40.0;
+  /// 左边写节次那一列的宽度。只写第几节，时刻点开课程再看：一列四十像素写不下
+  /// 「14:00」还要留出边距，挤在那里只是又一行小字。
+  static const _gutter = 26.0;
 
   /// 一屏铺满几列。
   ///
@@ -762,8 +868,6 @@ class TimetableGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
-
     final periods = _periods(timetable);
     final rows = _rowRange(timetable, periods);
 
@@ -774,6 +878,7 @@ class TimetableGrid extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           SizedBox(
+            key: const ValueKey('timetable-gutter'),
             width: _gutter,
             // **节次这一列钉在左边，不跟着横向滚。**滑去看周末时把「第 7 节
             // 14:00」也带走的话，右边那几列就成了一格格没有刻度的方块。
@@ -787,16 +892,9 @@ class TimetableGrid extends StatelessWidget {
                 for (final period in rows)
                   SizedBox(
                     height: _rowHeight,
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text('${period.index}',
-                            style: context.type.rowMeta
-                                .copyWith(color: c.textSecondary)),
-                        Text(_clock(period.from),
-                            style:
-                                context.type.rowMeta.copyWith(fontSize: 10)),
-                      ],
+                    child: Center(
+                      child: Text('${period.index}',
+                          style: context.type.cellMeta),
                     ),
                   ),
               ],
@@ -849,7 +947,8 @@ class TimetableGrid extends StatelessWidget {
       double columnWidth) {
     final l10n = L10n.of(context);
     final t = context.type;
-    final today = DateTime.now();
+    final c = context.colors;
+    final today = now ?? DateTime.now();
 
     return Row(
       // 顶对齐。有备注的那几列比别的高一截，居中会让没有备注的星期几掉下去半行，
@@ -865,20 +964,29 @@ class TimetableGrid extends StatelessWidget {
                   day.year == today.year &&
                   day.month == today.month &&
                   day.day == today.day;
+              // 今天那一列的星期与日期压在一块实心胶囊里。只给今天：它是整张表
+              // 唯一需要一眼找到的那一列。
+              final fg = isToday ? c.surface : c.textSecondary;
               return Column(
                 children: [
-                  Text(
-                    _weekdayName(l10n, weekday),
-                    style: t.rowMeta.copyWith(
-                      color: isToday
-                          ? context.colors.brandOnMuted
-                          : context.colors.textSecondary,
-                      fontWeight: isToday ? FontWeight.w600 : FontWeight.w400,
+                  Container(
+                    margin: const EdgeInsets.symmetric(horizontal: 2),
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    decoration: BoxDecoration(
+                      color: isToday ? c.textPrimary : null,
+                      borderRadius: BorderRadius.circular(Radii.inner),
+                    ),
+                    child: Column(
+                      children: [
+                        Text(_weekdayName(l10n, weekday),
+                            style: t.cellMeta.copyWith(color: fg)),
+                        if (day != null)
+                          Text(l10n.weekdayDate(day),
+                              style: t.cellTitle.copyWith(
+                                  color: isToday ? c.surface : c.textPrimary)),
+                      ],
                     ),
                   ),
-                  if (day != null)
-                    Text(l10n.weekdayDate(day),
-                        style: t.rowMeta.copyWith(fontSize: 10)),
                   ?_note(context, week, weekday),
                 ],
               );
@@ -907,11 +1015,7 @@ class TimetableGrid extends StatelessWidget {
         // 三行是照本学期最长的一条定的：「学位评定委员会会议 · 考试周」十三个字，
         // 一列放得下五个。截断没有退路——表上没有能点开备注的地方。
         maxLines: 3,
-        style: context.type.rowMeta.copyWith(
-          fontSize: 10,
-          height: 1.15,
-          color: context.colors.textSecondary,
-        ),
+        style: context.type.cellMeta.copyWith(height: 1.15),
       ),
     );
   }
@@ -921,41 +1025,57 @@ class TimetableGrid extends StatelessWidget {
     final c = context.colors;
     final meetings = timetable.on(week: week, weekday: weekday);
     final first = rows.first.index;
+    final moment = now ?? DateTime.now();
+    final day = timetable.dayOf(week: week, weekday: weekday);
+    final isToday = day != null &&
+        day.year == moment.year &&
+        day.month == moment.month &&
+        day.day == moment.day;
+    final nowAt = isToday
+        ? nowOffset(rows, Duration(hours: moment.hour, minutes: moment.minute),
+            _rowHeight)
+        : null;
 
+    // 不画格线：块与块之间留出的缝就是格子，再描一层线只会把一张本来就密的表
+    // 画得更碎。今天那一列垫一层浅底，从头到尾都看得出是哪一列。
     return SizedBox(
       height: rows.length * _rowHeight,
       child: Stack(
+        clipBehavior: Clip.none,
         children: [
-          Column(
-            children: [
-              for (var i = 0; i < rows.length; i++)
-                Container(
-                  height: _rowHeight,
-                  margin: const EdgeInsets.symmetric(horizontal: 1),
-                  decoration: BoxDecoration(
-                    border: Border(
-                      top: BorderSide(color: c.border, width: 0.5),
-                      bottom: i == rows.length - 1
-                          ? BorderSide(color: c.border, width: 0.5)
-                          : BorderSide.none,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          for (final meeting in meetings)
-            Positioned(
-              top: (meeting.fromPeriod - first) * _rowHeight + 1,
+          if (isToday)
+            Positioned.fill(
               left: 1,
               right: 1,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: c.surface.withValues(alpha: 0.5),
+                  borderRadius: BorderRadius.circular(Radii.inner),
+                ),
+              ),
+            ),
+          for (final meeting in meetings)
+            Positioned(
+              top: (meeting.fromPeriod - first) * _rowHeight + 1.5,
+              left: 1.5,
+              right: 1.5,
               height:
-                  (meeting.toPeriod - meeting.fromPeriod + 1) * _rowHeight - 2,
+                  (meeting.toPeriod - meeting.fromPeriod + 1) * _rowHeight - 3,
               child: _Block(
                 room: meeting.room,
                 course: timetable.courseOf(meeting),
                 tint: _tintFor(context, meeting),
                 onTap: () => onTap(meeting),
               ),
+            ),
+          if (nowAt != null)
+            Positioned(
+              key: const ValueKey('now-line'),
+              top: nowAt - 1,
+              left: 0,
+              right: 0,
+              height: 2,
+              child: ColoredBox(color: c.brand),
             ),
         ],
       ),
@@ -1044,40 +1164,276 @@ class _Block extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.type;
     return Material(
       color: tint.surface,
-      borderRadius: BorderRadius.circular(Gap.s),
+      borderRadius: BorderRadius.circular(10),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
+          padding: const EdgeInsets.fromLTRB(5, 5, 4, 5),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // 课名能占几行就占几行，放不下用省略号收住。先前是渐隐，一列只有六十
+              // 几像素，渐隐的那截常常正好是区分两门课的那几个字。
               Flexible(
                 child: Text(
                   course.courseName,
-                  style: TextStyle(
-                    fontSize: 11,
-                    height: 1.2,
-                    color: tint.text,
-                    fontWeight: FontWeight.w500,
-                  ),
-                  overflow: TextOverflow.fade,
+                  style: t.cellTitle.copyWith(color: tint.text),
+                  overflow: TextOverflow.ellipsis,
+                  maxLines: 4,
                 ),
               ),
               const SizedBox(height: 2),
               Text(
                 room,
-                // 教室也走这门课的字色，只是淡一档：底色有八种，一律用中性灰会
+                // 教室也走这门课的字色，只是淡一档：底色有二十种，一律用中性灰会
                 // 在有的块上偏亮、有的块上偏暗。
-                style: TextStyle(
-                    fontSize: 10,
-                    height: 1.2,
-                    color: tint.text.withValues(alpha: 0.72)),
+                style: t.cellMeta
+                    .copyWith(color: tint.text.withValues(alpha: 0.75)),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 按天看：一排星期，下面是选中那天的课，一节一块。
+///
+/// 周网格答「这一周长什么样」，这里答「星期三有什么课」：手机上一列只有六十几
+/// 像素，网格里读不全的课名、教室、老师，在这里一行就读完了。
+///
+/// **每节课整块用这门课的颜色，不在白卡片左边挂一条色条。**后者是用户明确否掉的
+/// 那种一眼就像模板的画法；整块底色与周网格上的课程块是同一种语言，两种视图切来
+/// 切去，同一门课是同一块颜色。
+///
+/// 星期条七天常驻：周末只有校历备注的那天（调课都落在周末）也得点得到，网格那边
+/// 为它多留一列，这里不必。
+class TimetableDayView extends StatelessWidget {
+  const TimetableDayView({
+    super.key,
+    required this.timetable,
+    required this.tints,
+    required this.notes,
+    required this.week,
+    required this.weekday,
+    required this.onWeekday,
+    required this.onTap,
+  });
+
+  final Timetable timetable;
+  final CourseTints tints;
+  final CalendarNotes notes;
+  final int week;
+  final int weekday;
+  final void Function(int) onWeekday;
+  final void Function(Meeting) onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final c = context.colors;
+    final t = context.type;
+    final today = DateTime.now();
+    final day = timetable.dayOf(week: week, weekday: weekday);
+    final note = day == null ? '' : notes.on(day).join(' · ');
+    final meetings = [...timetable.on(week: week, weekday: weekday)]
+      ..sort((a, b) => a.fromPeriod.compareTo(b.fromPeriod));
+
+    bool isToday(DateTime? d) =>
+        d != null &&
+        d.year == today.year &&
+        d.month == today.month &&
+        d.day == today.day;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            for (var w = 1; w <= 7; w++)
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  child: _DayChip(
+                    name: _weekdayName(l10n, w),
+                    date: timetable.dayOf(week: week, weekday: w),
+                    selected: w == weekday,
+                    today: isToday(timetable.dayOf(week: week, weekday: w)),
+                    busy: timetable.on(week: week, weekday: w).isNotEmpty,
+                    onTap: () => onWeekday(w),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: Gap.l),
+        // 校历备注照原样写出来，不替课表下判断：哪几节真的停，两处数据都没有写。
+        if (note.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Gap.xs, 0, Gap.xs, Gap.m),
+            child: Text(note, style: t.label),
+          ),
+        if (meetings.isEmpty)
+          Container(
+            padding: const EdgeInsets.all(Gap.xl + 2),
+            decoration: BoxDecoration(
+              color: c.surface,
+              borderRadius: BorderRadius.circular(Radii.card),
+            ),
+            child: Text(l10n.timetableNoClassesThatDay, style: t.heading),
+          )
+        else
+          for (final meeting in meetings) ...[
+            _Lesson(
+              meeting: meeting,
+              course: timetable.courseOf(meeting),
+              periods: timetable.periodsOf(meeting),
+              tint: c.courses[tints.of(meeting.classCode) % c.courses.length],
+              onTap: () => onTap(meeting),
+            ),
+            const SizedBox(height: Gap.m - 2),
+          ],
+      ],
+    );
+  }
+}
+
+class _DayChip extends StatelessWidget {
+  const _DayChip({
+    required this.name,
+    required this.date,
+    required this.selected,
+    required this.today,
+    required this.busy,
+    required this.onTap,
+  });
+
+  final String name;
+  final DateTime? date;
+  final bool selected;
+
+  /// 今天没被选中时垫一层白底，选中了就是实心的。
+  final bool today;
+
+  /// 这天有课，底下点一个小点。
+  final bool busy;
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final c = context.colors;
+    final t = context.type;
+    final fg = selected ? c.surface : c.textPrimary;
+    return Material(
+      color: selected
+          ? c.textPrimary
+          : (today ? c.surface : Colors.transparent),
+      borderRadius: BorderRadius.circular(18),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: SizedBox(
+          height: 64,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(name,
+                  style: t.cellMeta.copyWith(
+                      color: selected ? c.surface : c.textSecondary)),
+              const SizedBox(height: 2),
+              if (date != null)
+                Text(l10n.weekdayDate(date!),
+                    style: t.figureS.copyWith(fontSize: 13, color: fg)),
+              const SizedBox(height: 4),
+              Container(
+                width: 4,
+                height: 4,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: busy
+                      ? (selected ? c.surface : c.textTertiary)
+                      : Colors.transparent,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Lesson extends StatelessWidget {
+  const _Lesson({
+    required this.meeting,
+    required this.course,
+    required this.periods,
+    required this.tint,
+    required this.onTap,
+  });
+
+  final Meeting meeting;
+  final CourseTask course;
+  final List<Period> periods;
+  final CourseTint tint;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final t = context.type;
+    final from = periods.firstWhere((p) => p.index == meeting.fromPeriod);
+    final to = periods.firstWhere((p) => p.index == meeting.toPeriod);
+    final soft = tint.text.withValues(alpha: 0.78);
+    final meta = [
+      meeting.room,
+      l10n.timetablePeriods(meeting.fromPeriod, meeting.toPeriod),
+      course.teachers,
+    ].where((s) => s.isNotEmpty).join(' · ');
+
+    return Material(
+      color: tint.surface,
+      borderRadius: BorderRadius.circular(Radii.card),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(Gap.xl),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 58,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(_clock(from.from),
+                        style: t.figureM.copyWith(color: tint.text)),
+                    const SizedBox(height: Gap.s),
+                    Text(_clock(to.to), style: t.figureS.copyWith(color: soft)),
+                  ],
+                ),
+              ),
+              const SizedBox(width: Gap.m),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(course.courseName,
+                        style: t.heading.copyWith(color: tint.text)),
+                    const SizedBox(height: Gap.xs),
+                    Text(meta, style: t.rowMeta.copyWith(color: soft)),
+                  ],
+                ),
               ),
             ],
           ),
@@ -1180,6 +1536,25 @@ class _CourseSheet extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 此刻落在表上第几像素。不在所画的节次范围之内（早于第一节、晚于最后一节）时为
+/// null，那时不画时刻线。
+///
+/// **按每一节的真实起止分段换算，不按整天等比。**课间长短不一（第 4 节 11:30 下课、
+/// 第 5 节 12:00 才上），等比换算的话，线会在课间悄悄挪进下一节的格子里。课间那段
+/// 落在下一节的顶边上。
+double? nowOffset(List<Period> rows, Duration now, double rowHeight) {
+  for (var i = 0; i < rows.length; i++) {
+    final period = rows[i];
+    if (now < period.from) return i == 0 ? null : i * rowHeight;
+    if (now <= period.to) {
+      final span = (period.to - period.from).inSeconds;
+      final into = (now - period.from).inSeconds;
+      return (i + (span == 0 ? 0 : into / span)) * rowHeight;
+    }
+  }
+  return null;
 }
 
 String _weekdayName(L10n l10n, int weekday) => switch (weekday) {

@@ -187,59 +187,60 @@ class CourseTint {
 /// 二十个色相等距铺开，**明度与彩度全部相同，只有色相在变**。色值是算出来的，不是
 /// 挑出来的，为的是三条同时成立：
 ///
-/// 1. **每一块与页面底色的明度差一致**——浅色主题下每块都是 1.33，深色主题下都是
+/// 1. **每一块与页面底色的明度差一致**——浅色主题下每块都是 1.23，深色主题下都是
 ///    1.60。差一点都不行：绿色对相对亮度的贡献是蓝色的十倍，凭眼睛挑颜色，同一张表
 ///    上绿的那门会淡到看不出是一块，蓝的那门却像被框了起来。
-/// 2. **两两之间都分得开**——任意两档的色差（CIEDE2000）不低于 3.9，而人眼刚能分辨
-///    的阈值约是 2.3。彩度取的是「二十个色相都够得着」的那个值：只要有一个色相被顶
-///    到色域边界，那一档就会比别的艳，一眼看去就不是一套的。
+/// 2. **两两之间都分得开**——任意两档的色差（CIE76）不低于 3.2，而人眼刚能分辨
+///    的阈值约是 2.3。彩度压到了 12.5（先前是 20）：满屏都是课的时候，二十种饱满的
+///    粉彩铺成一块调色板，降饱和之后才安静下来；再往下压，相邻两档就分不开了。
+///    **不能靠提亮来「变淡」**：比页面底色还亮的块与底色糊在一起，看不出是一块。
 /// 3. **字压在自己那块底色上不低于 7:1**——表上的字只有十一像素，WCAG AA 的 4.5 在
 ///    这个尺寸上不够用。
 abstract final class CoursePalette {
   static const light = [
-    CourseTint(surface: Color(0xFFFECAD3), text: Color(0xFF6C293A)), // 8°
-    CourseTint(surface: Color(0xFFFFCBC7), text: Color(0xFF6C2B2C)), // 26°
-    CourseTint(surface: Color(0xFFFCCDBE), text: Color(0xFF693221)), // 44°
-    CourseTint(surface: Color(0xFFF5D0B6), text: Color(0xFF5F3614)), // 62°
-    CourseTint(surface: Color(0xFFECD4B2), text: Color(0xFF543C0C)), // 80°
-    CourseTint(surface: Color(0xFFE1D7B2), text: Color(0xFF47410A)), // 98°
-    CourseTint(surface: Color(0xFFD4DBB5), text: Color(0xFF384510)), // 116°
-    CourseTint(surface: Color(0xFFC7DEBB), text: Color(0xFF26481B)), // 134°
-    CourseTint(surface: Color(0xFFBAE0C5), text: Color(0xFF0B4A28)), // 152°
-    CourseTint(surface: Color(0xFFB0E2D0), text: Color(0xFF004938)), // 170°
-    CourseTint(surface: Color(0xFFA8E2DC), text: Color(0xFF014844)), // 188°
-    CourseTint(surface: Color(0xFFA5E2E7), text: Color(0xFF03474C)), // 206°
-    CourseTint(surface: Color(0xFFA7E0F1), text: Color(0xFF044654)), // 224°
-    CourseTint(surface: Color(0xFFAEDEF8), text: Color(0xFF03455C)), // 242°
-    CourseTint(surface: Color(0xFFBADBFC), text: Color(0xFF01466A)), // 260°
-    CourseTint(surface: Color(0xFFC8D7FC), text: Color(0xFF194070)), // 278°
-    CourseTint(surface: Color(0xFFD7D3F9), text: Color(0xFF3B3B6C)), // 296°
-    CourseTint(surface: Color(0xFFE5CFF2), text: Color(0xFF503463)), // 314°
-    CourseTint(surface: Color(0xFFF1CCE9), text: Color(0xFF5F2E57)), // 332°
-    CourseTint(surface: Color(0xFFFACADE), text: Color(0xFF682A49)), // 350°
+    CourseTint(surface: Color(0xFFEFCED3), text: Color(0xFF5B2E37)), // 8°
+    CourseTint(surface: Color(0xFFEFCECC), text: Color(0xFF5B2F2E)), // 26°
+    CourseTint(surface: Color(0xFFEECFC6), text: Color(0xFF583125)), // 44°
+    CourseTint(surface: Color(0xFFE9D1C1), text: Color(0xFF52351E)), // 62°
+    CourseTint(surface: Color(0xFFE4D3BF), text: Color(0xFF4A381A)), // 80°
+    CourseTint(surface: Color(0xFFDCD6BE), text: Color(0xFF413C1A)), // 98°
+    CourseTint(surface: Color(0xFFD4D8C0), text: Color(0xFF373F1D)), // 116°
+    CourseTint(surface: Color(0xFFCCDAC4), text: Color(0xFF2B4123)), // 134°
+    CourseTint(surface: Color(0xFFC4DCCA), text: Color(0xFF1E432B)), // 152°
+    CourseTint(surface: Color(0xFFBEDDD1), text: Color(0xFF0C4435)), // 170°
+    CourseTint(surface: Color(0xFFBADDD8), text: Color(0xFF01433F)), // 188°
+    CourseTint(surface: Color(0xFFB8DCE0), text: Color(0xFF004347)), // 206°
+    CourseTint(surface: Color(0xFFBADBE6), text: Color(0xFF00424E)), // 224°
+    CourseTint(surface: Color(0xFFBEDAEA), text: Color(0xFF034156)), // 242°
+    CourseTint(surface: Color(0xFFC5D8ED), text: Color(0xFF123F5C)), // 260°
+    CourseTint(surface: Color(0xFFCDD6ED), text: Color(0xFF283C5C)), // 278°
+    CourseTint(surface: Color(0xFFD6D3EB), text: Color(0xFF393859)), // 296°
+    CourseTint(surface: Color(0xFFDFD1E7), text: Color(0xFF473453)), // 314°
+    CourseTint(surface: Color(0xFFE6CFE1), text: Color(0xFF51314B)), // 332°
+    CourseTint(surface: Color(0xFFECCEDA), text: Color(0xFF582E42)), // 350°
   ];
 
   static const dark = [
-    CourseTint(surface: Color(0xFF532E36), text: Color(0xFFFFB6C3)), // 8°
-    CourseTint(surface: Color(0xFF532F2E), text: Color(0xFFFFBBB7)), // 26°
-    CourseTint(surface: Color(0xFF513127), text: Color(0xFFFEBDA8)), // 44°
-    CourseTint(surface: Color(0xFF4C3422), text: Color(0xFFF5C29D)), // 62°
-    CourseTint(surface: Color(0xFF46371E), text: Color(0xFFE8C797)), // 80°
-    CourseTint(surface: Color(0xFF3E391E), text: Color(0xFFD6CA94)), // 98°
-    CourseTint(surface: Color(0xFF363C20), text: Color(0xFFC7D19B)), // 116°
-    CourseTint(surface: Color(0xFF2D3E25), text: Color(0xFFB4D6A4)), // 134°
-    CourseTint(surface: Color(0xFF233F2C), text: Color(0xFFA2D9B2)), // 152°
-    CourseTint(surface: Color(0xFF174034), text: Color(0xFF91DBC2)), // 170°
-    CourseTint(surface: Color(0xFF0B403C), text: Color(0xFF83DBD2)), // 188°
-    CourseTint(surface: Color(0xFF004044), text: Color(0xFF7AD8E0)), // 206°
-    CourseTint(surface: Color(0xFF013F4B), text: Color(0xFF7CD6EE)), // 224°
-    CourseTint(surface: Color(0xFF0D3E51), text: Color(0xFF8BD5FB)), // 242°
-    CourseTint(surface: Color(0xFF1D3C53), text: Color(0xFFA0D1FF)), // 260°
-    CourseTint(surface: Color(0xFF2B3954), text: Color(0xFFB6CCFF)), // 278°
-    CourseTint(surface: Color(0xFF383651), text: Color(0xFFCBC6FC)), // 296°
-    CourseTint(surface: Color(0xFF43334D), text: Color(0xFFE0C1F3)), // 314°
-    CourseTint(surface: Color(0xFF4B3146), text: Color(0xFFF0BCE6)), // 332°
-    CourseTint(surface: Color(0xFF502F3E), text: Color(0xFFFCB9D6)), // 350°
+    CourseTint(surface: Color(0xFF4B3337), text: Color(0xFFFAD0D6)), // 8°
+    CourseTint(surface: Color(0xFF4B3332), text: Color(0xFFFAD0CD)), // 26°
+    CourseTint(surface: Color(0xFF4A342D), text: Color(0xFFF8D2C5)), // 44°
+    CourseTint(surface: Color(0xFF473629), text: Color(0xFFF3D4C0)), // 62°
+    CourseTint(surface: Color(0xFF423727), text: Color(0xFFEBD7BC)), // 80°
+    CourseTint(surface: Color(0xFF3D3927), text: Color(0xFFE2DABC)), // 98°
+    CourseTint(surface: Color(0xFF373B29), text: Color(0xFFD8DDBE)), // 116°
+    CourseTint(surface: Color(0xFF313C2C), text: Color(0xFFCDDFC4)), // 134°
+    CourseTint(surface: Color(0xFF2B3D30), text: Color(0xFFC3E1CB)), // 152°
+    CourseTint(surface: Color(0xFF253E36), text: Color(0xFFBBE3D4)), // 170°
+    CourseTint(surface: Color(0xFF213E3B), text: Color(0xFFB5E3DE)), // 188°
+    CourseTint(surface: Color(0xFF1E3E41), text: Color(0xFFB3E3E7)), // 206°
+    CourseTint(surface: Color(0xFF1F3D45), text: Color(0xFFB5E1EE)), // 224°
+    CourseTint(surface: Color(0xFF233C49), text: Color(0xFFBBDFF4)), // 242°
+    CourseTint(surface: Color(0xFF2A3B4B), text: Color(0xFFC4DDF7)), // 260°
+    CourseTint(surface: Color(0xFF31394B), text: Color(0xFFCFDAF8)), // 278°
+    CourseTint(surface: Color(0xFF393749), text: Color(0xFFDAD7F5)), // 296°
+    CourseTint(surface: Color(0xFF403546), text: Color(0xFFE5D4F0)), // 314°
+    CourseTint(surface: Color(0xFF453442), text: Color(0xFFEFD1E8)), // 332°
+    CourseTint(surface: Color(0xFF49333C), text: Color(0xFFF6D0E0)), // 350°
   ];
 
   static const count = 20;
@@ -276,6 +277,8 @@ class RucTypography extends ThemeExtension<RucTypography> {
     required this.button,
     required this.action,
     required this.badge,
+    required this.cellTitle,
+    required this.cellMeta,
     required this.figureXL,
     required this.figureL,
     required this.figureM,
@@ -310,6 +313,13 @@ class RucTypography extends ThemeExtension<RucTypography> {
 
   /// 小角标，11／500。
   final TextStyle badge;
+
+  /// 课表格子里的课名，12.5／500。一列只有六十几像素，正文那一档放不下两个字以上。
+  /// 颜色跟着课程色板走，这里只给默认的主色。
+  final TextStyle cellTitle;
+
+  /// 课表格子里的教室、表头的日期与校历备注，11／400，次一级的颜色。
+  final TextStyle cellMeta;
 
   /// 「就是为了看这个数」的数字：Manrope、等宽、700。四档依次给：主数字（余额、
   /// 电量）、磁贴与码上的数字、合计、列表里的金额。只有这四档可以在调用处改字号，
@@ -359,6 +369,12 @@ class RucTypography extends ThemeExtension<RucTypography> {
             fontWeight: FontWeight.w500,
             height: 1.2,
             letterSpacing: 0.2),
+        cellTitle: TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w500,
+            height: 1.25,
+            color: c.textPrimary),
+        cellMeta: TextStyle(fontSize: 11, height: 1.2, color: c.textSecondary),
         figureXL: _figure(56, -2, c.textPrimary),
         figureL: _figure(34, -1, c.textPrimary),
         figureM: _figure(20, 0, c.textPrimary),

@@ -449,6 +449,11 @@
       "to": { "type": "DateTime", "format": "Md" }
     }
   },
+  "timetablePreviousWeek": "上一周",
+  "timetableNextWeek": "下一周",
+  "timetableShowDay": "按天看",
+  "timetableShowWeek": "按周看",
+  "timetableNoClassesThatDay": "这天没有课",
   "timetableToThisWeek": "回到本周",
   "timetableEmpty": "本学期没有课表",
   "timetableStale": "更新于{when}",

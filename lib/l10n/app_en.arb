@@ -249,6 +249,11 @@
       "to": { "type": "DateTime", "format": "Md" }
     }
   },
+  "timetablePreviousWeek": "Previous week",
+  "timetableNextWeek": "Next week",
+  "timetableShowDay": "Show by day",
+  "timetableShowWeek": "Show the week",
+  "timetableNoClassesThatDay": "No classes this day",
   "timetableToThisWeek": "Back to this week",
   "timetableEmpty": "No classes this term",
   "timetableStale": "Updated {when}",

@@ -50,7 +50,8 @@ Rect _block(WidgetTester tester, String course) {
 /// 只有六十几像素，课名放不下的问题只在那个宽度上才露出来。
 Future<void> _pump(WidgetTester tester, int week,
     {CalendarNotes notes = const CalendarNotes.empty(),
-    void Function(int)? onWeek}) async {
+    void Function(int)? onWeek,
+    DateTime? now}) async {
   tester.view.physicalSize = const Size(1080, 2400);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
@@ -65,6 +66,7 @@ Future<void> _pump(WidgetTester tester, int week,
       ),
       notes: notes,
       week: week,
+      now: now,
       onWeek: onWeek ?? (_) {},
       onTap: (_) {},
     ),
@@ -195,16 +197,17 @@ void main() {
   });
 
   testWidgets('横向滑动时节次那一列不跟着走', (tester) async {
-    // 把「第 7 节 14:00」也滑走的话，右边那几列就成了没有刻度的方块。
+    // 把节次那一列也滑走的话，右边那几列就成了没有刻度的方块。
     await _pump(tester, 5, notes: _notes());
-    final clock = tester.getTopLeft(find.text('08:00'));
+    final gutter = find.byKey(const ValueKey('timetable-gutter'));
+    final clock = tester.getTopLeft(gutter);
     final saturday = tester.getCenter(find.text('周六')).dx;
 
     await tester.drag(find.text('周四'), const Offset(-120, 0));
     await tester.pumpAndSettle();
 
     expect(tester.getCenter(find.text('周六')).dx, lessThan(saturday - 50));
-    expect(tester.getTopLeft(find.text('08:00')), clock);
+    expect(tester.getTopLeft(gutter), clock);
   });
 
   testWidgets('先把右边的日子拉进来，余量才算翻页', (tester) async {
@@ -284,5 +287,103 @@ void main() {
     expect(find.text('1'), findsOneWidget);
     expect(find.text('13'), findsOneWidget);
     expect(find.text('14'), findsNothing);
+  });
+
+  group('当前时刻线', () {
+    // 这一学期第一周的周一是 2026-09-07（见 [Timetable.firstMonday]）。
+    final monday = DateTime(2026, 9, 7);
+
+    testWidgets('今天那一列画在此刻的位置上', (tester) async {
+      await _pump(tester, 1, now: monday.add(const Duration(hours: 14, minutes: 20)));
+
+      expect(find.byKey(const ValueKey('now-line')), findsOneWidget);
+    });
+
+    testWidgets('翻到别的周就不画', (tester) async {
+      await _pump(tester, 2, now: monday.add(const Duration(hours: 14, minutes: 20)));
+
+      expect(find.byKey(const ValueKey('now-line')), findsNothing);
+    });
+
+    testWidgets('第一节之前、最后一节之后都不画', (tester) async {
+      await _pump(tester, 1, now: monday.add(const Duration(hours: 7)));
+      expect(find.byKey(const ValueKey('now-line')), findsNothing);
+
+      await _pump(tester, 1, now: monday.add(const Duration(hours: 22)));
+      expect(find.byKey(const ValueKey('now-line')), findsNothing);
+    });
+  });
+
+  group('此刻换算成像素', () {
+    final rows = _timetable().periodsOf(_timetable().meetings.first)
+        .where((p) => p.index >= 1 && p.index <= 13)
+        .toList();
+    Duration at(int h, int m) => Duration(hours: h, minutes: m);
+
+    test('课上到一半就在那一格的一半', () {
+      // 第 7 节 14:00–14:45，在第七行（下标 6）。
+      final period = rows.firstWhere((p) => p.index == 7);
+      final half = period.from + (period.to - period.from) ~/ 2;
+
+      expect(nowOffset(rows, half, 50), closeTo(6.5 * 50, 1));
+    });
+
+    test('课间落在下一节的顶边，不按整天等比挪', () {
+      // 第 4 节 11:30 下课、第 5 节 12:00 上课；11:45 时线停在第五行的顶上。
+      expect(nowOffset(rows, at(11, 45), 50), 4 * 50);
+    });
+
+    test('第一节之前与最后一节之后是 null', () {
+      expect(nowOffset(rows, at(7, 0), 50), isNull);
+      expect(nowOffset(rows, at(22, 0), 50), isNull);
+    });
+  });
+
+  group('按天看', () {
+    Future<void> pumpDay(WidgetTester tester, int weekday,
+        {void Function(int)? onWeekday}) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      final timetable = _timetable();
+      await tester.pumpWidget(_host(TimetableDayView(
+        timetable: timetable,
+        tints: const CourseTints.empty().reconcile(
+          [for (final course in timetable.courses) course.classCode],
+          slotCount: CoursePalette.count,
+        ),
+        notes: const CalendarNotes.empty(),
+        week: 1,
+        weekday: weekday,
+        onWeekday: onWeekday ?? (_) {},
+        onTap: (_) {},
+      )));
+    }
+
+    testWidgets('选中那天的课一节一块，带起止时刻', (tester) async {
+      final timetable = _timetable();
+      await pumpDay(tester, 1);
+
+      final monday = timetable.on(week: 1, weekday: 1);
+      expect(monday, isNotEmpty);
+      for (final meeting in monday) {
+        expect(find.text(timetable.courseOf(meeting).courseName), findsWidgets);
+      }
+      expect(find.text('14:00'), findsOneWidget);
+    });
+
+    testWidgets('没课的那天直说', (tester) async {
+      await pumpDay(tester, 3);
+
+      expect(find.text('这天没有课'), findsOneWidget);
+    });
+
+    testWidgets('点星期条换一天', (tester) async {
+      int? picked;
+      await pumpDay(tester, 1, onWeekday: (w) => picked = w);
+      await tester.tap(find.text('周四'));
+
+      expect(picked, 4);
+    });
   });
 }
