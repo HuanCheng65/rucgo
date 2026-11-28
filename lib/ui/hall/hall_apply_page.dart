@@ -57,7 +57,10 @@ class HallApplyPage extends ConsumerWidget {
           onRetry: () => ref.invalidate(provider),
           data: (launch) {
             final blockers = _blockers(launch);
-            if (blockers.isNotEmpty) return _Unsupported(matter: matter);
+            if (blockers.isNotEmpty) {
+              debugPrint('办事大厅 ${matter.id} 转网页：$blockers');
+              return _Unsupported(matter: matter);
+            }
             final engine = sources.value;
             if (engine == null) return RucMessage.loading();
             return _Filling(
@@ -138,6 +141,8 @@ class _FillingState extends ConsumerState<_Filling> {
   /// 规则引擎起不来：脚本加载失败（[HallEngineError]），或安卓上 QuickJS 的动态库
   /// 载不进（`ArgumentError`）。这时原生办不了，整个事项交给网页，并把原因写上。
   Object? _engineFailure;
+
+  bool _loggedViolations = false;
 
   /// 正在取数据源。取的时候不让提交：回填会改别的栏。
   bool _fetching = false;
@@ -531,7 +536,14 @@ class _FillingState extends ConsumerState<_Filling> {
     final submitText = widget.launch.submitText.isEmpty ? l10n.hallSubmit : widget.launch.submitText;
     if (_engineFailure case final Object failure) return _Unsupported(matter: widget.matter, failure: failure);
     // 规则碰到了替身之外的东西：照网页算不出一样的结果，整个事项交给网页。
-    if (_draft.violations.isNotEmpty) return _Unsupported(matter: widget.matter);
+    if (_draft.violations.isNotEmpty) {
+      // 原因不给用户看（那是实现细节），写进系统日志，排查时 `adb logcat -s flutter`。
+      if (!_loggedViolations) {
+        _loggedViolations = true;
+        debugPrint('办事大厅 ${widget.launch.appId} 转网页：规则违规 ${_draft.violations}');
+      }
+      return _Unsupported(matter: widget.matter);
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
