@@ -122,3 +122,9 @@ void invalidateBalance(ProviderContainer container) => container
   ..invalidate(monthTradesProvider)
   ..invalidate(billOverviewProvider)
   ..invalidate(monthlyBillProvider);
+
+/// 本机记下的扫一扫与付款码轮询的收发，新的在前。只读本机，不连网。
+final exchangeLogProvider = FutureProvider.autoDispose(
+  (ref) => ref.watch(smartcardRepositoryProvider).log.all(),
+  name: 'exchangeLog',
+);

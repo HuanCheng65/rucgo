@@ -6,6 +6,7 @@ import 'package:qr/qr.dart';
 import '../../design/components.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../net/http_client.dart';
 import '../../state/dependencies.dart';
 import '../../state/smartcard.dart';
 import '../../systems/smartcard/smartcard.dart';
@@ -48,6 +49,22 @@ class _PayCodePageState extends ConsumerState<PayCodePage>
           if (status == AnimationStatus.completed) _load();
         });
 
+  /// 网页每 3 秒问一次这张码被扫了没有，这里照抄。
+  static const _pollEvery = Duration(seconds: 3);
+
+  /// 第几轮轮询。换码、退到后台、关页时加一，旧的那一轮看到对不上就停，它带回来
+  /// 的结果也丢掉——那是上一张码的。
+  int _round = 0;
+
+  /// 扫过了：付成了或付失败了。有它时码收起来，换成结果。
+  PayStatus? _outcome;
+
+  /// 轮询出了错。码照旧亮着（人可能正在付），下面说一句查不到了。不弹登录：
+  /// 每 3 秒弹一次没人受得了，点「重新查询」时才走登录。
+  Object? _pollError;
+
+  late final AppLifecycleListener _lifecycle;
+
   @override
   void initState() {
     super.initState();
@@ -55,24 +72,86 @@ class _PayCodePageState extends ConsumerState<PayCodePage>
     _load();
     // 在别处登录完成后，这一页要是停在「需要登录」，跟着重取。
     ref.listenManual(signInEpochProvider, (_, _) => _load());
+    // 退到后台就不换码、不轮询，与网页 onHide 一致；回来时换一张新的。
+    _lifecycle = AppLifecycleListener(
+      onHide: _pause,
+      onShow: () {
+        if (_outcome == null) _load();
+      },
+    );
   }
 
   @override
   void dispose() {
+    _round++;
+    _lifecycle.dispose();
     _window.invokeMethod<void>('showingSecret', false);
     _countdown.dispose();
     super.dispose();
   }
 
-  Future<void> _load() async {
+  void _pause() {
+    _round++;
     _countdown.stop();
+  }
+
+  Future<void> _load() async {
+    _pause();
+    final round = _round;
     // 换码时旧码留在屏幕上，不闪成转圈：人可能正举着手机等扫。
     if (_code is! AsyncData) setState(() => _code = const AsyncLoading());
     final next =
         await AsyncValue.guard(ref.read(smartcardRepositoryProvider).payCode);
-    if (!mounted) return;
-    setState(() => _code = next);
-    if (next is AsyncData) _countdown.forward(from: 0);
+    if (!mounted || round != _round) return;
+    setState(() {
+      _code = next;
+      _outcome = null;
+      _pollError = null;
+    });
+    if (next case AsyncData(value: final code)) {
+      _countdown.forward(from: 0);
+      _poll(code, round);
+    }
+  }
+
+  /// 问完一次再等 3 秒问下一次，不用定时器：服务端慢的时候，定时器会让几次请求
+  /// 叠在一起。
+  Future<void> _poll(PayCode code, int round) async {
+    final repo = ref.read(smartcardRepositoryProvider);
+    while (true) {
+      await Future<void>.delayed(_pollEvery);
+      if (!mounted || round != _round) return;
+      final result = await AsyncValue.guard(() => repo.payStatus(code));
+      if (!mounted || round != _round) return;
+      switch (result) {
+        case AsyncData(value: PayPending()):
+          continue;
+        case AsyncData(value: final status):
+          _pause();
+          setState(() => _outcome = status);
+          // 钱动过了，余额与流水作废。
+          if (status is PayDone) {
+            invalidateBalance(ProviderScope.containerOf(context, listen: false));
+          }
+          return;
+        case AsyncError(:final error):
+          setState(() => _pollError = error);
+          return;
+        case AsyncLoading():
+          throw StateError('AsyncValue.guard 不会返回加载中');
+      }
+    }
+  }
+
+  /// 「重新查询」：查一次，会话失效就去登录。
+  Future<void> _retryPoll(PayCode code) async {
+    final error = _pollError;
+    if (error is SessionExpired) {
+      await signIn(context, ref, error.system);
+      return;
+    }
+    setState(() => _pollError = null);
+    _poll(code, _round);
   }
 
   @override
@@ -112,12 +191,37 @@ class _PayCodePageState extends ConsumerState<PayCodePage>
               child: Center(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: Gap.xxl),
-                  child: RucAsync(
-                    value: _code,
-                    onRetry: _load,
-                    data: (code) =>
-                        _CodeCard(code: code, countdown: _countdown, l10n: l10n),
-                  ),
+                  child: switch (_outcome) {
+                    final PayStatus outcome => _Outcome(status: outcome),
+                    null => RucAsync(
+                        value: _code,
+                        onRetry: _load,
+                        data: (code) => Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _CodeCard(
+                                code: code, countdown: _countdown, l10n: l10n),
+                            if (_pollError != null)
+                              Padding(
+                                padding: const EdgeInsets.only(top: Gap.l),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(l10n.payStatusLost,
+                                          style: t.rowMeta.copyWith(
+                                              color: c.textSecondary)),
+                                    ),
+                                    RucTextButton(
+                                      label: l10n.payStatusRetry,
+                                      onPressed: () => _retryPoll(code),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                  },
                 ),
               ),
             ),
@@ -125,7 +229,7 @@ class _PayCodePageState extends ConsumerState<PayCodePage>
               padding: const EdgeInsets.fromLTRB(
                   pageInset, 0, pageInset, Gap.xl),
               child: RucPillButton(
-                label: l10n.payRefresh,
+                label: _outcome == null ? l10n.payRefresh : l10n.payShowAgain,
                 icon: Icons.refresh_rounded,
                 onPressed: _load,
               ),
@@ -133,6 +237,46 @@ class _PayCodePageState extends ConsumerState<PayCodePage>
           ],
         ),
       ),
+    );
+  }
+}
+
+/// 扫过之后：服务端给的标题与说法，付成了再写上金额。
+///
+/// 话照搬服务端的：付失败的原因五花八门（余额不足、超限额），自己编一句只会说错。
+class _Outcome extends StatelessWidget {
+  const _Outcome({required this.status});
+
+  final PayStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    final (done, title, message, amount) = switch (status) {
+      PayDone(:final title, :final message, :final amount) =>
+        (true, title, message, amount),
+      PayFailed(:final title, :final message) => (false, title, message, null),
+      PayPending() => throw StateError('没扫的码不该走到结果这里'),
+    };
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(done ? Icons.check_circle_rounded : Icons.error_outline_rounded,
+            size: 56, color: done ? c.positive : c.textSecondary),
+        const SizedBox(height: Gap.l),
+        if (amount != null) ...[
+          Text(yuanSign(amount), style: t.figureL),
+          const SizedBox(height: Gap.s),
+        ],
+        Text(title, style: t.heading, textAlign: TextAlign.center),
+        if (message.isNotEmpty) ...[
+          const SizedBox(height: Gap.xs),
+          Text(message,
+              style: t.body.copyWith(color: c.textSecondary),
+              textAlign: TextAlign.center),
+        ],
+      ],
     );
   }
 }

@@ -84,6 +84,13 @@ class _FakeCard implements SmartcardRepository {
   Future<PayCode> payCode() async =>
       PayCode.fromJson(_fixture('smartcard_paycode'));
 
+  /// 下一次问「被扫了没有」时的回答。为空就是还没人扫。
+  PayStatus? nextStatus;
+
+  @override
+  Future<PayStatus> payStatus(PayCode code) async =>
+      nextStatus ?? PayStatus.fromJson(_fixture('smartcard_paystatus')['pending']);
+
   @override
   Future<List<DormBuilding>> buildings() async =>
       parseBuildings(_rooms['buildings']);
@@ -167,6 +174,26 @@ void main() {
 
     expect(find.text('¥4.30'), findsOneWidget);
     expect(find.byType(CustomPaint), findsWidgets);
+
+    // 关掉页面，让还在等的那一轮轮询看到自己作废了、退出。
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('付款码被扫了：码收起来，换成服务端的说法与金额', (tester) async {
+    final card = _FakeCard();
+    await _show(tester, const PayCodePage(), card: card);
+
+    await tester.pump(const Duration(seconds: 4));
+    expect(find.text('扫码支付'), findsNothing);
+
+    card.nextStatus = const PayDone(
+        title: '扫码支付', message: '支付成功', amount: 1250);
+    await tester.pump(const Duration(seconds: 4));
+
+    expect(find.text('扫码支付'), findsOneWidget);
+    expect(find.text('¥12.50'), findsOneWidget);
+    expect(find.text('再出示一次'), findsOneWidget);
   });
 
   testWidgets('用水码：没申请过就给一个按钮，申请后亮出码', (tester) async {

@@ -65,6 +65,9 @@ dependencies:
   # 各处一起恢复，这三件事要一个统一的数据层，不自己发明。
   flutter_riverpod: ^3.5.0
 
+  # 扫一扫用的相机扫码。网页那边靠微信 JS-SDK 调相机，App 里只能自己扫。
+  mobile_scanner: ^7.5.0
+
   dio: ^5.11.0
   dio_cookie_manager: ^3.5.0
   cookie_jar: ^4.0.9

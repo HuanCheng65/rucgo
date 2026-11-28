@@ -9,6 +9,7 @@ import '../auth/topology.dart';
 import '../l10n/l10n.dart';
 import '../net/http_client.dart';
 import '../systems/json.dart';
+import 'card/exchange_log_page.dart';
 import 'login_page.dart';
 
 /// 一条日志。
@@ -274,6 +275,15 @@ class _SessionPageState extends State<SessionPage> {
                 onPressed: () => _systemCookies(system),
               ),
             ]),
+          _sectionHeader(l10n.tabCard),
+          _row(l10n.exchangesTitle, [
+            IconButton(
+              tooltip: l10n.exchangesTitle,
+              icon: const Icon(Icons.chevron_right, size: 20),
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => const ExchangeLogPage())),
+            ),
+          ]),
           const Divider(height: 16),
           Expanded(
             child: ListView.builder(

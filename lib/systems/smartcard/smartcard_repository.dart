@@ -188,8 +188,9 @@ class SmartcardRepository {
 
   /// [code] 被扫了没有。网页每 3 秒问一次。
   ///
-  /// 只把「已扫」「失败」两种记进 [log]：没人扫时每 3 秒一条一模一样的回包，记下
-  /// 来只会把要看的那一条挤掉。
+  /// **先记再解析。**扫过之后的回包没见过，解析很可能就在那一条上失败；先解析的
+  /// 话，要看的那一条恰好记不下来。只有认得出的「没人扫」不记：每 3 秒一条一模
+  /// 一样的回包，记下来只会把要看的那一条挤掉。
   Future<PayStatus> payStatus(PayCode code) async {
     late Map<String, dynamic> request;
     late SmartcardLanding landing;
@@ -208,8 +209,7 @@ class SmartcardRepository {
       },
       envelope: false,
     );
-    final status = PayStatus.fromJson(body);
-    if (status is! PayPending) {
+    if (!_isUnscanned(body)) {
       await log.add(
         Exchange(
           at: DateTime.now(),
@@ -220,8 +220,14 @@ class SmartcardRepository {
         secrets: [landing.openid],
       );
     }
-    return status;
+    return PayStatus.fromJson(body);
   }
+
+  /// 实测见过的「还没人扫」：`success` 为真、没有 `url`、`data.status` 为 `"5"`。
+  static bool _isUnscanned(Map<String, dynamic> body) =>
+      body['success'] == true &&
+      '${body['url'] ?? ''}'.isEmpty &&
+      (body['data'] as Map?)?['status'] == '5';
 
   Future<List<DormBuilding>> buildings() async =>
       parseBuildings(await _get('/channel/queryBuildingList',

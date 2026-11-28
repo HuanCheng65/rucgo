@@ -12,6 +12,7 @@ import 'card_format.dart';
 import 'card_more_sheet.dart';
 import 'electricity_page.dart';
 import 'pay_code_page.dart';
+import 'scan_page.dart';
 import 'trades_page.dart';
 import 'water_code_sheet.dart';
 
@@ -87,13 +88,32 @@ class _CardPageState extends ConsumerState<CardPage> {
               ),
             ),
             _Dots(controller: _rail, count: 2),
+            // 付款码与扫一扫是同一件事的两个方向（别人扫我、我扫别人），并排。
+            // 付款码用得多，占大头。
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: pageInset),
-              child: RucPillButton(
-                label: l10n.cardPayCode,
-                icon: Icons.qr_code_2_rounded,
-                primary: true,
-                onPressed: () => PayCodePage.open(context),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: RucPillButton(
+                      label: l10n.cardPayCode,
+                      icon: Icons.qr_code_2_rounded,
+                      primary: true,
+                      onPressed: () => PayCodePage.open(context),
+                    ),
+                  ),
+                  const SizedBox(width: Gap.m - 2),
+                  IconButton.filled(
+                    onPressed: () => ScanPage.open(context),
+                    tooltip: l10n.cardScan,
+                    style: IconButton.styleFrom(
+                      backgroundColor: c.surface,
+                      foregroundColor: c.textPrimary,
+                      fixedSize: const Size(actionHeight, actionHeight),
+                    ),
+                    icon: const Icon(Icons.qr_code_scanner_rounded),
+                  ),
+                ],
               ),
             ),
             Padding(
