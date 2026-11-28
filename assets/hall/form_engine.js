@@ -741,11 +741,38 @@ function __applyDataSource(formId, key, response, params) {
   p.data = response.d;
 }
 
+// 数据源把一组行填进重复表（setplugin 的目标是重复表），照网页 setPluginOneData
+// 与 repeatTableChangeData：每一行先取各列的初值（getInitDataByPkey：表格第二行逐格
+// 复制重复节控件的 data），再按 childrens 把结果里对应的键写进去（结果里没有的键
+// 写成 undefined，存值时就没有这一列，网页一样）。结果为空串时写成没有行。
+function __setRepeat(vm, data, table, value, col) {
+  var conf = (data.mapConfig || {})[table.key];
+  var children = conf && conf.childrens;
+  if (!children) { __violate('数据源回填重复表没有列映射 ' + table.key); return; }
+  if (col != 1) { __violate('数据源按 targetColumn ' + col + ' 回填重复表'); return; }
+  if (table.attr.data.repeatTableType) { __violate('多行表头的重复表 ' + table.key); return; }
+  if (value === '') value = [];
+  if (!(value instanceof Array)) { __violate('数据源给重复表的不是数组 ' + table.key); return; }
+  var trs = table.attr.data.tableData.trs;
+  var rows = value.map(function (row) {
+    var s = {};
+    trs[1].tds.forEach(function (td) {
+      if (td.dataid) s[td.dataid] = __copy(vm.plugin.rtplugins[td.dataid].data);
+    });
+    for (var o in s) {
+      var r = children[o] ? (children[o].key ? children[o].key : children[o]) : '';
+      if (r) s[o] = row[r];
+    }
+    return s;
+  });
+  table.data = __copy(rows);
+}
+
 function __setOne(vm, data, key, value, column) {
   var t = vm.plugin.plugins[key];
   if (!t) return;
-  if (t.type === 'dRepeatTable') { __violate('数据源回填重复表 ' + key); return; }
   var col = column ? column : data.targetColumn;
+  if (t.type === 'dRepeatTable') return __setRepeat(vm, data, t, value, col);
   if (col == 1) t.data = __copy(value);
   else if (col == 2) t.attr.data.options = __copy(value);
   else __violate('数据源回填列 ' + col);

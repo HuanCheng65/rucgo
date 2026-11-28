@@ -330,4 +330,36 @@ void mountTests() {
     addTearDown(empty.dispose);
     expect(empty.violations, ['空着的引用 Quote_1']);
   });
+
+  test('数据源把一组行填进重复表：每行取各列初值，再按 childrens 写入；空结果是没有行', () {
+    final f = parseHallForm(syntheticRepeatForm(const {'showIndex': false, 'initAddOne': false}, extra: {
+      'DataSource_1': {
+        'key': 'DataSource_1', 'type': 'dDataSource', 'description': '数据源', 'lkey': '', 'mobileshow': false,
+        'data': {'list': []}, 'initdata': {'list': []}, 'status': {'isshow': true, 'issave': true},
+        'attr': {
+          'data': {
+            'type': 1, 'sourceid': 9, 'activeType': 0, 'resultKey': 'setplugin', 'onlyRefresh': 1, 'runStatus': [],
+            'targetColumn': 1, 'sourceConfig': {}, 'conditions': [],
+            'mapConfig': {
+              'RepeatTable_1': {'key': 'courses', 'targetColumn': '', 'childrens': {'Input_2': {'key': 'name', 'targetColumn': ''}}},
+            },
+          },
+          'style': {},
+        },
+      },
+    }), const {}) as HallForm;
+    final draft = HallDraft.start(startTestEngine(), [f], const {}, appId: 1);
+    addTearDown(draft.dispose);
+    final request = draft.takeDataSources().single;
+    draft.applyDataSource(request, {
+      'e': 0, 'm': '', 'd': {
+        'list': {'courses': [{'name': '甲'}, {'name': '乙'}]},
+      },
+    });
+    expect(draft.valueOf(f, 'RepeatTable_1'), [{'Input_1': '', 'Input_2': '甲'}, {'Input_1': '', 'Input_2': '乙'}]);
+    // 这个账号实测返回的就是空数组：取不到键，网页写成没有行。
+    draft.applyDataSource(request, {'e': 0, 'm': '', 'd': {'list': <Object?>[]}});
+    expect(draft.valueOf(f, 'RepeatTable_1'), <Object?>[]);
+    expect(draft.violations, isEmpty);
+  });
 }
