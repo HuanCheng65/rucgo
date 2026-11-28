@@ -123,7 +123,10 @@ class HallDraft {
   ///
   /// - 时间栏默认当前时间的，空着就填上，写法是 `moment().format()`
   ///   （`2026-11-28T21:44:04+08:00`）；不带默认的空着写成空串；
-  /// - 单选：必填且有默认项的预选默认项（网页 `getSelectData`）。没选的单选网页
+  /// - 单选：必填且有默认项的预选默认项（网页 `getSelectData`）。
+  /// - 重复表：设了打开就有一行的，没有行时补一空行；设了行号列的，各行的行号
+  ///   列写成第几行（网页增删行后都会重写）。2026-11-29 在「志愿服务时数认定
+  ///   证明」上增删行核对过。没选的单选网页
   ///   有时写成 `{"name": ""}`、有时保持初始的 `[]`，都表示没选；这里不规整。
   ///
   /// 2026-11-28 拿「就业协议用印」「户籍材料扫描件」「户籍材料原件预约」三表与
@@ -141,6 +144,22 @@ class HallDraft {
 
   ({HallForm form, String key, Object? value})? _nextMountChange() {
     for (final form in forms) {
+      for (final repeat in form.blocks.whereType<FormRepeat>()) {
+        if (!visible(form, repeat.key)) continue;
+        final rows = [
+          for (final r in (valueOf(form, repeat.key) as List?) ?? const []) (r as Map).cast<String, Object?>(),
+        ];
+        // 网页 `initAddOne`：一打开就有一空行，删光了也补一行。
+        if (repeat.startWithOne && rows.isEmpty) {
+          return (form: form, key: repeat.key, value: [_numbered(repeat, {...repeat.blankRow}, 0)]);
+        }
+        // 网页 `shouInsexList`：行号列写成第几行。
+        if (repeat.numberColumn case final String column) {
+          if ([for (final (i, r) in rows.indexed) r[column] != i + 1].any((wrong) => wrong)) {
+            return (form: form, key: repeat.key, value: [for (final (i, r) in rows.indexed) _numbered(repeat, r, i)]);
+          }
+        }
+      }
       for (final field in form.blocks.whereType<HallFormField>()) {
         if (!visible(form, field.key)) continue;
         final value = valueOf(form, field.key);
@@ -159,6 +178,11 @@ class HallDraft {
     }
     return null;
   }
+
+  Map<String, Object?> _numbered(FormRepeat repeat, Map<String, Object?> row, int index) => {
+        ...row,
+        if (repeat.numberColumn case final String column) column: index + 1,
+      };
 
   /// 提交前要改的地方，照网页的检查（必填、验证规则、字数）。规则在检查时弹出
   /// 的提示（手写验证函数用 `$message.error` 说原因）也算整张表的问题。

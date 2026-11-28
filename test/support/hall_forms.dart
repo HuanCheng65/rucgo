@@ -41,3 +41,50 @@ Map<String, Object?> dateSettings({String type = 'date', String? bind, String? b
       'beforeDays': beforeDays,
       'laterDays': '',
     };
+
+/// 一张只有一个重复表的合成定义：两列「序号」（Input_1）与「内容」（Input_2），
+/// 表头是两段文字。[setInfo] 是重复表的设置（`attr.setInfo`）。
+Map<String, dynamic> syntheticRepeatForm(Map<String, Object?> setInfo, {int id = 1}) {
+  Map<String, Object?> column(String key, String type, String label, Object? data) => {
+        'key': key, 'type': type, 'description': label, 'data': data, 'initdata': data, 'lkey': 'RepeatTable_1',
+        'pkey': 'RepeatTable_1', 'mobileshow': type != 'dOneInput',
+        'status': {'isshow': true, 'issave': true, 'readonly': key == 'Input_1'},
+        'attr': {'data': type == 'dInput' ? {'value': '0'} : {}, 'style': {}},
+      };
+  return {
+    'id': id,
+    'name': '样表',
+    'form_version_id': 1,
+    'table': jsonEncode({'layoutPluginSort': ['Table_1']}),
+    'plugins': jsonEncode({
+      'plugins': {
+        'Table_1': {
+          'key': 'Table_1', 'type': 'dTable', 'mobileshow': true, 'status': {'isshow': true},
+          'attr': {'data': {'tableData': {'trs': [{'tds': [{'dataid': 'RepeatTable_1'}]}]}}, 'style': {}},
+        },
+        'RepeatTable_1': {
+          'key': 'RepeatTable_1', 'type': 'dRepeatTable', 'description': '经历', 'lkey': 'Table_1', 'mobileshow': true,
+          'data': [], 'initdata': [], 'status': {'isshow': true, 'issave': true},
+          'attr': {
+            'data': {
+              'tableData': {
+                'trs': [
+                  {'tds': [{'dataid': 'Text_1'}, {'dataid': 'Text_2'}]},
+                  {'tds': [{'dataid': 'Input_1'}, {'dataid': 'Input_2'}]},
+                ],
+              },
+            },
+            'setInfo': setInfo,
+            'style': {},
+          },
+        },
+      },
+      'rtplugins': {
+        'Text_1': column('Text_1', 'dOneInput', '单行文本', '序号'),
+        'Text_2': column('Text_2', 'dOneInput', '单行文本', '内容'),
+        'Input_1': column('Input_1', 'dInput', '序号', ''),
+        'Input_2': column('Input_2', 'dInput', '内容', ''),
+      },
+    }),
+  };
+}

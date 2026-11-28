@@ -8,6 +8,7 @@ import 'package:rucgo/systems/json.dart';
 import 'package:rucgo/systems/reserve/reserve.dart';
 
 import 'support/hall_engine.dart';
+import 'support/hall_forms.dart';
 
 Map<String, dynamic> _d(String name) =>
     reserveObject(asJsonObject(File('test/fixtures/$name.json').readAsStringSync()));
@@ -183,5 +184,40 @@ void mountTests() {
     final values = draft.payload()[1]!;
     expect(values['Radio_1'], {'name': '乙', 'value': '2'});
     expect(values['Radio_2'], <Object?>[]);
+  });
+
+  group('重复表：照网页补首行、写行号', () {
+    HallForm form(Map<String, Object?> setInfo) => parseHallForm(syntheticRepeatForm(setInfo), const {}) as HallForm;
+    const numbered = {'showIndex': true, 'indexAssembly': 'Input_1', 'initAddOne': true, 'maxline': '2', 'buttons': {'add': true, 'del': true}};
+
+    test('打开就有一行，行号是数字 1；增删后重新编号；删光补回一行', () {
+      final f = form(numbered);
+      final draft = HallDraft.start(startTestEngine(), [f], const {}, appId: 1);
+      addTearDown(draft.dispose);
+      expect(draft.valueOf(f, 'RepeatTable_1'), [{'Input_1': 1, 'Input_2': ''}]);
+      draft.set(f, 'RepeatTable_1', [
+        {'Input_1': 1, 'Input_2': '甲'},
+        {'Input_1': '', 'Input_2': '乙'},
+      ]);
+      expect(draft.valueOf(f, 'RepeatTable_1'), [{'Input_1': 1, 'Input_2': '甲'}, {'Input_1': 2, 'Input_2': '乙'}]);
+      draft.set(f, 'RepeatTable_1', [{'Input_1': 2, 'Input_2': '乙'}]);
+      expect(draft.valueOf(f, 'RepeatTable_1'), [{'Input_1': 1, 'Input_2': '乙'}]);
+      draft.set(f, 'RepeatTable_1', <Object?>[]);
+      expect(draft.valueOf(f, 'RepeatTable_1'), [{'Input_1': 1, 'Input_2': ''}]);
+    });
+
+    test('设置读得出：行号列、最多两行、新行取各列的初值', () {
+      final repeat = form(numbered).blocks.whereType<FormRepeat>().single;
+      expect(repeat.numberColumn, 'Input_1');
+      expect(repeat.maxRows, 2);
+      expect(repeat.blankRow, {'Input_1': '', 'Input_2': ''});
+    });
+
+    test('没开这两项的：不补行、不编号', () {
+      final f = form(const {'showIndex': false, 'indexAssembly': '', 'initAddOne': false});
+      final draft = HallDraft.start(startTestEngine(), [f], const {}, appId: 1);
+      addTearDown(draft.dispose);
+      expect(draft.valueOf(f, 'RepeatTable_1'), <Object?>[]);
+    });
   });
 }

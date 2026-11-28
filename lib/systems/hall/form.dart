@@ -111,10 +111,11 @@ class HallFormField extends FormBlock {
 
   /// 换掉引擎在填写时改过的几样：只读（手写函数会把某栏锁住）、选项（数据源、
   /// 拼音会换选项）、提示文字（手写函数会改）。
-  HallFormField copyWith({FieldAccess? access, List<FieldOption>? options, String? placeholder}) => HallFormField(
+  HallFormField copyWith({FieldAccess? access, List<FieldOption>? options, String? placeholder, String? label}) =>
+      HallFormField(
         key: key,
         kind: kind,
-        label: label,
+        label: label ?? this.label,
         access: access ?? this.access,
         options: options ?? this.options,
         dateOnly: dateOnly,
@@ -182,7 +183,18 @@ class HallFormField extends FormBlock {
 
 /// 可以增减行的一组栏（重复表），如「其他申请人」。
 class FormRepeat extends FormBlock {
-  const FormRepeat({required this.key, required this.label, required this.access, required this.columns});
+  const FormRepeat({
+    required this.key,
+    required this.label,
+    required this.access,
+    required this.columns,
+    this.numberColumn,
+    this.maxRows,
+    this.startWithOne = false,
+    this.canAdd = true,
+    this.canDelete = true,
+    this.blankRow = const {},
+  });
 
   final String key;
   final String? label;
@@ -190,6 +202,23 @@ class FormRepeat extends FormBlock {
 
   /// 每一行有哪些栏，按表头的顺序。
   final List<HallFormField> columns;
+
+  /// 自动填行号的那一列（设置 `showIndex` 与 `indexAssembly`）：网页每次增删行后
+  /// 把它写成第几行（数字，从 1 起），见网页 `shouInsexList`。
+  final String? numberColumn;
+
+  /// 最多几行（`maxline`）；不限为 null。
+  final int? maxRows;
+
+  /// 打开时就有一空行，删到没有也补回一行（`initAddOne`）。
+  final bool startWithOne;
+
+  /// 能加行、能删行（设置里的「添加」「删除」按钮）。
+  final bool canAdd;
+  final bool canDelete;
+
+  /// 新加的一行：各格是重复节里那个控件的初值。
+  final Map<String, Object?> blankRow;
 }
 
 /// 本客户端认得的栏，以及各自的填写值形状。
@@ -795,30 +824,39 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
         // 表头那一行是一格一段文字，只给电脑上看；列名取栏自己的说明。
         if (c['type'] == 'dOneInput') continue;
         final f = field(c);
-        if (f != null) {
-          columns.add(HallFormField(
-            key: f.key,
-            kind: f.kind,
-            label: f.label?.replaceAll(RegExp(r'[:：]$'), ''),
-            access: f.access,
-            options: f.options,
-            dateOnly: f.dateOnly,
-            multiple: f.multiple,
-            initial: f.initial,
-            placeholder: f.placeholder,
-            listValued: f.listValued,
-            minWords: f.minWords,
-            maxWords: f.maxWords,
-            maxPicks: f.maxPicks,
-            files: f.files,
-            defaultNow: f.defaultNow,
-            defaultOption: f.defaultOption,
-            userType: f.userType,
-          ));
-        }
+        if (f != null) columns.add(f.copyWith(label: f.label?.replaceAll(RegExp(r'[:：]$'), '')));
       }
       final a = access(p);
-      if (a != FieldAccess.hidden) blocks.add(FormRepeat(key: key, label: label(p), access: a, columns: columns));
+      final info = (p['attr'] as Map<String, dynamic>)['setInfo'];
+      final setInfo = info is Map<String, dynamic> ? info : const <String, dynamic>{};
+      final buttons = setInfo['buttons'] is Map ? setInfo['buttons'] as Map : const {};
+      int? rows(Object? v) => '${v ?? ''}'.isEmpty ? null : int.parse('$v');
+      if (rows(setInfo['minline']) != null) reasons.add('限定最少行数的重复表');
+      final trs = (((p['attr'] as Map)['data'] as Map)['tableData'] as Map)['trs'] as List;
+      if (a != FieldAccess.hidden) {
+        blocks.add(FormRepeat(
+          key: key,
+          label: label(p),
+          access: a,
+          columns: columns,
+          numberColumn: setInfo['showIndex'] == true && '${setInfo['indexAssembly'] ?? ''}'.isNotEmpty
+              ? '${setInfo['indexAssembly']}'
+              : null,
+          maxRows: rows(setInfo['maxline']),
+          startWithOne: setInfo['initAddOne'] == true,
+          // 没有按钮设置的老表，网页照常可增删。
+          canAdd: buttons['add'] ?? true,
+          canDelete: buttons['del'] ?? true,
+          // 网页 `addRowPlugin`：表格第二行（数据行）逐格复制重复节里那个控件的 `data`。
+          blankRow: trs.length < 2
+              ? const {}
+              : {
+                  for (final td in (trs[1] as Map)['tds'] as List)
+                    if ('${(td as Map)['dataid'] ?? ''}'.isNotEmpty)
+                      '${td['dataid']}': jsonDecode(jsonEncode(all['${td['dataid']}']?['data'])),
+                },
+        ));
+      }
     } else if (type == 'dOneInput') {
       if (!shown) return;
       final text = '${p['data'] ?? ''}'.trim();
@@ -902,10 +940,6 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
         blockers.addAll(_fieldBlockers(block, all[block.key]!));
       case FormRepeat(:final columns, :final access) when access != FieldAccess.readonly:
         for (final column in columns) {
-          // 只读的列（序号）由网页按行号填，这里还没做。
-          if (column.access == FieldAccess.readonly) blockers.add('重复表里的只读列');
-          // 重复表里的人员搜索按行存值、按 `model` 搜，还没见过。
-          if (column.kind == FieldKind.person) blockers.add('重复表里的人员搜索');
           // 重复表里的起止联动按行找另一栏，还没见过。
           if (column.date?.bindKey != null) blockers.add('重复表里的起止时间');
           if (column.kind == FieldKind.region || column.kind == FieldKind.country) blockers.add('重复表里的地区');

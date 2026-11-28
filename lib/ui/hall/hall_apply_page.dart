@@ -590,6 +590,8 @@ class _FillingState extends ConsumerState<_Filling> {
             },
             problem: _fieldProblems[block.key],
             onChanged: (rows) => _set(form, block.key, rows),
+            searchPeople: (column) => (keyword) =>
+                ref.read(hallRepositoryProvider).searchPeople(widget.launch, form, column, keyword),
           ));
       }
     }
@@ -944,12 +946,22 @@ class _OptionSheetState extends State<_OptionSheet> {
 
 /// 重复表：一行一块，行首是第几行与删除，末尾「添加一行」。
 class _RepeatEditor extends StatelessWidget {
-  const _RepeatEditor({super.key, required this.repeat, required this.rows, required this.problem, required this.onChanged});
+  const _RepeatEditor({
+    super.key,
+    required this.repeat,
+    required this.rows,
+    required this.problem,
+    required this.onChanged,
+    required this.searchPeople,
+  });
 
   final FormRepeat repeat;
   final List<Map<String, Object?>> rows;
   final String? problem;
   final ValueChanged<List<Map<String, Object?>>> onChanged;
+
+  /// 某一列的人员搜索怎么搜（网页按列的键搜，与顶层的栏一样）。
+  final HallPeopleSearch Function(String key) searchPeople;
 
   @override
   Widget build(BuildContext context) {
@@ -985,7 +997,7 @@ class _RepeatEditor extends StatelessWidget {
                   child: Row(
                     children: [
                       Expanded(child: Text(l10n.hallRepeatRow(i + 1), style: t.label)),
-                      if (editable)
+                      if (editable && repeat.canDelete)
                         IconButton(
                           tooltip: l10n.hallRemoveRow,
                           icon: Icon(Icons.remove_circle_outline_rounded, size: 20, color: c.textTertiary),
@@ -996,27 +1008,28 @@ class _RepeatEditor extends StatelessWidget {
                 ),
                 for (final column in repeat.columns)
                   _FieldRow(
-                    field: editable ? column : HallFormField(key: column.key, kind: column.kind, label: column.label, access: FieldAccess.readonly),
+                    field: editable ? column : column.copyWith(access: FieldAccess.readonly),
                     required: column.access == FieldAccess.required,
                     value: row[column.key],
                     problem: null,
                     onChanged: (v) => update(i, column.key, v),
+                    searchPeople: searchPeople(column.key),
                   ),
               ],
             ),
           ),
           const SizedBox(height: Gap.s),
         ],
-        if (editable)
+        if (editable && repeat.canAdd)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: pageInset),
             child: RucButton(
               label: l10n.hallAddRow,
               icon: Icons.add_rounded,
-              onPressed: () => onChanged([
-                ...rows,
-                {for (final column in repeat.columns) column.key: column.initial},
-              ]),
+              // 满了就不能再加，与网页的 `maxline` 一样。
+              onPressed: rows.length >= (repeat.maxRows ?? double.infinity)
+                  ? null
+                  : () => onChanged([...rows, {...repeat.blankRow}]),
             ),
           ),
         if (problem case final String message)
