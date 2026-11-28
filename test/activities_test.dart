@@ -84,6 +84,27 @@ void main() {
       expect(() => ActivitySummary.fromJson(slim), throwsFormatException);
     });
 
+    test('即将开始：从第一页往后取到出现已结束的为止，再从近到远排', () async {
+      final rows = _rows('xwzx_list');
+      Map<String, dynamic> row(int id, String begin, String end) =>
+          {...rows.first, 'aid': id, 'begintime': begin, 'endtime': end};
+      Map<String, dynamic> page(List<Map<String, dynamic>> data) => {
+            'code': 0,
+            'data': {'count': 28006, 'data': data},
+          };
+      final sessions = _Sessions({
+        'GET /campus/v2/getlist': [
+          // 服务端按开始时间从晚到早：没结束的在前。
+          page([row(3, '2026-12-09 13:30:00', '2026-12-09 16:30:00'), row(2, '2026-12-06 14:30:00', '2026-12-06 18:30:00')]),
+          page([row(1, '2026-11-29 14:00:00', '2026-12-09 17:00:00'), row(9, '2026-11-28 10:00:00', '2026-11-28 12:00:00')]),
+        ],
+      });
+      final list = await ActivitiesRepository(sessions).upcoming(now: DateTime(2026, 11, 29, 4));
+      expect([for (final a in list) a.id], [1, 2, 3]);
+      expect(sessions.sent, hasLength(2));
+      expect(sessions.sent.first, contains('type=coming'));
+    });
+
     test('按整页取，带排法与页码', () async {
       final sessions = _Sessions({
         'GET /campus/v2/getlist': [_fixture('xwzx_list')],

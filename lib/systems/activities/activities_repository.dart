@@ -5,8 +5,8 @@ import 'activity.dart';
 
 /// 活动列表的几种排法，对应网页首页的标签（`getlist` 的 `type`）。
 enum ActivityFeed {
-  latest('new'),
   upcoming('coming'),
+  latest('new'),
   popular('hot');
 
   const ActivityFeed(this.type);
@@ -65,6 +65,34 @@ class ActivitiesRepository {
     final p = _page(data, '活动列表');
     return (total: p.total, activities: [for (final row in p.rows) ActivitySummary.fromJson(row)]);
   }
+
+  /// 还没结束的活动，从近到远。
+  ///
+  /// 网页的「即将开始」（`type=coming`）其实是**全部**活动按开始时间从晚到早排
+  /// （2026-11-29 实测共两万八千多条），没结束的都在最前面，也不接受排序参数。
+  /// 所以从第一页往后取，取到出现已经结束的为止，再倒过来排。通常只有一二十个。
+  Future<List<ActivitySummary>> upcoming({DateTime? now}) async {
+    final at = now ?? DateTime.now();
+    final result = <ActivitySummary>[];
+    for (var page = 1; page <= _upcomingPageLimit; page++) {
+      final data = await _get('campus/v2/getlist', '即将开始的活动', {
+        'type': ActivityFeed.upcoming.type,
+        'perpage': '$_upcomingPageSize',
+        'page': '$page',
+      });
+      final p = _page(data, '即将开始的活动');
+      final rows = [for (final row in p.rows) ActivitySummary.fromJson(row)];
+      result.addAll([for (final a in rows) if (a.end.isAfter(at)) a]);
+      if (rows.isEmpty || rows.any((a) => !a.end.isAfter(at))) {
+        return result..sort((a, b) => a.begin.compareTo(b.begin));
+      }
+    }
+    throw StateError('取了 $_upcomingPageLimit 页（每页 $_upcomingPageSize 条）还没见到结束了的活动，'
+        '「即将开始」的排序可能变了');
+  }
+
+  static const _upcomingPageSize = 50;
+  static const _upcomingPageLimit = 10;
 
   Future<ActivityDetail> detail(int id) async {
     final data = await _get('campus/v2/getActivity/$id', '活动详情');

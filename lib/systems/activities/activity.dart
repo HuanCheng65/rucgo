@@ -240,13 +240,21 @@ enum RegistrationAction {
 
 /// 「我参与的」里的一项（`/campus/Join/getMyJoinList`）。
 class JoinedActivity {
-  const JoinedActivity({required this.id, required this.name, required this.begin, required this.end, required this.location});
+  const JoinedActivity({
+    required this.id,
+    required this.name,
+    required this.begin,
+    required this.end,
+    required this.location,
+    required this.poster,
+  });
 
   final int id;
   final String name;
   final DateTime begin;
   final DateTime end;
   final String location;
+  final Uri? poster;
 
   factory JoinedActivity.fromJson(Map<String, dynamic> json) => JoinedActivity(
         id: _int(json['aid'], '活动标识'),
@@ -254,6 +262,7 @@ class JoinedActivity {
         begin: parseCampusTime(json['begintime'] as String),
         end: parseCampusTime(json['endtime'] as String),
         location: _text(json['location']),
+        poster: _image(json['poster']),
       );
 }
 

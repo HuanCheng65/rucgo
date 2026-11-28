@@ -12,6 +12,7 @@ import '../../systems/activities/activities_repository.dart';
 import '../../systems/activities/activity.dart';
 import '../async_view.dart';
 import 'activity_page.dart';
+import 'joined_page.dart';
 import 'scores_page.dart';
 
 /// 活动的起止，写成一行：同一天的「12月2日 19:00–20:30」，跨天的
@@ -40,7 +41,7 @@ class ActivitiesPage extends ConsumerStatefulWidget {
 }
 
 class _ActivitiesPageState extends ConsumerState<ActivitiesPage> {
-  ActivityFeed _feed = ActivityFeed.latest;
+  ActivityFeed _feed = ActivityFeed.upcoming;
 
   /// 第二页起往后取到的，按排法分开存；第一页在 provider 里。
   final _more = <ActivityFeed, List<ActivitySummary>>{};
@@ -66,7 +67,6 @@ class _ActivitiesPageState extends ConsumerState<ActivitiesPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
-    final t = context.type;
     final now = DateTime.now();
     final upcoming = [
       for (final a in ref.watch(joinedActivitiesProvider).value ?? const <JoinedActivity>[])
@@ -88,45 +88,36 @@ class _ActivitiesPageState extends ConsumerState<ActivitiesPage> {
         },
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
-          // 这一页的主角：下一个要去的活动。其余报了名的排在它下面。
+          // 这一页的主角：下一个要去的活动（深色大卡）。没有就不占位置。
           if (upcoming.isNotEmpty) ...[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.s),
-              child: Text(l10n.activitiesJoined, style: t.label),
-            ),
             _NextActivity(activity: upcoming.first),
-            for (final (i, a) in upcoming.skip(1).indexed)
-              Padding(
-                padding: EdgeInsets.only(top: i == 0 ? Gap.s : 0),
-                child: RucGroupedItem(
-                  first: i == 0,
-                  last: i == upcoming.length - 2,
-                  child: RucListRow(
-                    title: a.name,
-                    meta: [activitySpan(context, a.begin, a.end), if (a.location.isNotEmpty) a.location].join(' · '),
-                    onTap: () => _open(context, a.id, a.name),
+            const SizedBox(height: Gap.m),
+          ],
+          // 两块数字磁贴：积分、报了名还没去的场数。
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: pageInset),
+            child: Row(
+              spacing: Gap.m,
+              children: [
+                Expanded(
+                  child: _FigureTile(
+                    label: l10n.activitiesScore,
+                    figure: total,
+                    unit: l10n.activitiesScoreUnit,
+                    onTap: () => Navigator.of(context)
+                        .push(MaterialPageRoute<void>(builder: (_) => const ScoresPage())),
                   ),
                 ),
-              ),
-            const SizedBox(height: Gap.l),
-          ],
-          RucGroupedItem(
-            first: true,
-            last: true,
-            child: InkWell(
-              onTap: () => Navigator.of(context)
-                  .push(MaterialPageRoute<void>(builder: (_) => const ScoresPage())),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.m),
-                child: Row(
-                  children: [
-                    Expanded(child: Text(l10n.activitiesScore, style: t.rowTitle)),
-                    if (total != null) Text(l10n.activitiesScoreValue(total), style: t.rowMeta),
-                    const SizedBox(width: Gap.xs),
-                    Icon(Icons.chevron_right, size: 18, color: context.colors.textTertiary),
-                  ],
+                Expanded(
+                  child: _FigureTile(
+                    label: l10n.activitiesJoined,
+                    figure: ref.watch(joinedActivitiesProvider).hasValue ? upcoming.length : null,
+                    unit: l10n.activitiesJoinedUnit,
+                    onTap: () => Navigator.of(context)
+                        .push(MaterialPageRoute<void>(builder: (_) => const JoinedActivitiesPage())),
+                  ),
                 ),
-              ),
+              ],
             ),
           ),
           SingleChildScrollView(
@@ -136,8 +127,8 @@ class _ActivitiesPageState extends ConsumerState<ActivitiesPage> {
               spacing: Gap.s,
               children: [
                 for (final (feed, label) in [
-                  (ActivityFeed.latest, l10n.activitiesLatest),
                   (ActivityFeed.upcoming, l10n.activitiesUpcoming),
+                  (ActivityFeed.latest, l10n.activitiesLatest),
                   (ActivityFeed.popular, l10n.activitiesPopular),
                 ])
                   RucChip(label: label, selected: _feed == feed, onPressed: () => setState(() => _feed = feed)),
@@ -153,14 +144,17 @@ class _ActivitiesPageState extends ConsumerState<ActivitiesPage> {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (final (i, a) in all.indexed)
-                    RucGroupedItem(
-                      first: i == 0,
-                      last: i == all.length - 1,
-                      child: RucListRow(
-                        title: a.name,
-                        meta: [activitySpan(context, a.begin, a.end), if (a.location.isNotEmpty) a.location].join(' · '),
-                        onTap: () => _open(context, a.id, a.name),
+                  for (final a in all)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.s),
+                      child: ActivityCard(
+                        id: a.id,
+                        name: a.name,
+                        begin: a.begin,
+                        end: a.end,
+                        location: a.location,
+                        poster: a.poster,
+                        now: now,
                       ),
                     ),
                   if (all.length < first.total)
@@ -182,6 +176,142 @@ class _ActivitiesPageState extends ConsumerState<ActivitiesPage> {
   }
 }
 
+/// 一块数字磁贴：上面是名字，下面是大号数字加单位。数字没到时只留名字。
+class _FigureTile extends StatelessWidget {
+  const _FigureTile({required this.label, required this.figure, required this.unit, required this.onTap});
+
+  final String label;
+  final int? figure;
+  final String unit;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.type;
+    final c = context.colors;
+    return Material(
+      color: c.surface,
+      shape: rucShape(Radii.card),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(Gap.l, Gap.l, Gap.l, Gap.m),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label, style: t.label),
+              const SizedBox(height: Gap.s),
+              SizedBox(
+                height: 40,
+                child: figure == null
+                    ? null
+                    : Text.rich(TextSpan(children: [
+                        TextSpan(text: '$figure', style: t.figureL),
+                        TextSpan(text: ' $unit', style: t.unit),
+                      ])),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 一个活动一张卡：左边大号日期，中间名字与时刻地点，右边海报缩略图。
+/// 已经结束的整张淡一档：仍可点开看，但不和能参加的争视线。
+class ActivityCard extends StatelessWidget {
+  const ActivityCard({
+    super.key,
+    required this.id,
+    required this.name,
+    required this.begin,
+    required this.end,
+    required this.location,
+    required this.poster,
+    required this.now,
+  });
+
+  final int id;
+  final String name;
+  final DateTime begin;
+  final DateTime end;
+  final String location;
+  final Uri? poster;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.type;
+    final c = context.colors;
+    final locale = Localizations.localeOf(context).toString();
+    final ended = !end.isAfter(now);
+    final sameDay = begin.year == end.year && begin.month == end.month && begin.day == end.day;
+    final meta = [
+      sameDay
+          ? DateFormat.Hm(locale).format(begin)
+          : '${DateFormat.Hm(locale).format(begin)} – ${DateFormat.MMMd(locale).format(end)}',
+      if (location.isNotEmpty) location,
+    ].join(' · ');
+    return Opacity(
+      opacity: ended ? 0.55 : 1,
+      child: Material(
+        color: c.surface,
+        shape: rucShape(Radii.card),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _open(context, id, name),
+          child: Padding(
+            padding: const EdgeInsets.all(Gap.m + 2),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                SizedBox(
+                  width: 52,
+                  child: Column(
+                    children: [
+                      Text(DateFormat('dd', locale).format(begin), style: t.figureM.copyWith(fontSize: 28)),
+                      const SizedBox(height: 2),
+                      Text(DateFormat.MMM(locale).format(begin), style: t.rowMeta),
+                      Text(DateFormat.E(locale).format(begin), style: t.rowMeta),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: Gap.m),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(name, style: t.rowTitle, maxLines: 2, overflow: TextOverflow.ellipsis),
+                      const SizedBox(height: Gap.xs),
+                      Text(meta, style: t.rowMeta, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ],
+                  ),
+                ),
+                if (poster case final Uri image) ...[
+                  const SizedBox(width: Gap.m),
+                  ClipPath(
+                    clipper: ShapeBorderClipper(shape: rucShape(Radii.inner)),
+                    child: Image.network(
+                      image.toString(),
+                      width: 56,
+                      height: 74,
+                      fit: BoxFit.cover,
+                      cacheWidth: 168,
+                      errorBuilder: (_, _, _) => Container(width: 56, height: 74, color: c.surfaceMuted),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// 下一个要去的活动：开始时刻用大号数字，下面是名字与日期地点。
 class _NextActivity extends StatelessWidget {
   const _NextActivity({required this.activity});
@@ -190,31 +320,38 @@ class _NextActivity extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
     final t = context.type;
-    final c = context.colors;
+    // 反色整块：这一页只有它这么重。
+    final ink = context.colors.inverse;
     final locale = Localizations.localeOf(context).toString();
     final a = activity;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: pageInset),
       child: Material(
-        color: c.surface,
+        color: ink.surface,
         shape: rucShape(Radii.card),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: () => _open(context, a.id, a.name),
           child: Padding(
-            padding: const EdgeInsets.all(Gap.l),
+            padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.l, Gap.xl, Gap.xl),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(DateFormat.Hm(locale).format(a.begin), style: t.figureL),
-                const SizedBox(height: Gap.s),
-                Text(a.name, style: t.heading, maxLines: 2, overflow: TextOverflow.ellipsis),
-                const SizedBox(height: Gap.xs),
                 Text(
-                  [activitySpan(context, a.begin, a.end), if (a.location.isNotEmpty) a.location].join(' · '),
-                  style: t.rowMeta,
+                  l10n.activitiesNext(DateFormat.MMMEd(locale).format(a.begin)),
+                  style: t.label.copyWith(color: ink.textSecondary),
                 ),
+                const SizedBox(height: Gap.s),
+                Text(DateFormat.Hm(locale).format(a.begin), style: t.figureXL.copyWith(color: ink.textPrimary)),
+                const SizedBox(height: Gap.s),
+                Text(a.name,
+                    style: t.heading.copyWith(color: ink.textPrimary), maxLines: 2, overflow: TextOverflow.ellipsis),
+                if (a.location.isNotEmpty) ...[
+                  const SizedBox(height: Gap.xs),
+                  Text(a.location, style: t.rowMeta.copyWith(color: ink.textSecondary)),
+                ],
               ],
             ),
           ),

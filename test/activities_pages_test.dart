@@ -39,6 +39,12 @@ class _Repo implements ActivitiesRepository {
   }
 
   @override
+  Future<List<ActivitySummary>> upcoming({DateTime? now}) async {
+    calls.add('upcoming');
+    return [for (final r in _rows('xwzx_list')) ActivitySummary.fromJson(r)];
+  }
+
+  @override
   Future<ActivityDetail> detail(int id) async => ActivityDetail.fromJson(_detail);
 
   @override
@@ -111,14 +117,17 @@ void main() {
   testWidgets('活动：积分总数、按排法翻、还有下一页时能加载更多', (tester) async {
     final repo = _Repo(state: _open);
     await _show(tester, const ActivitiesPage(), repo);
-    expect(find.text('60 分'), findsOneWidget);
+    expect(find.text('60 分', findRichText: true), findsOneWidget);
     // 标题前可能挂着「可报名」的角标，整行是富文本。
     expect(find.textContaining('“薪火相传·经典共品”读书会第十期——十字路口的选择', findRichText: true), findsOneWidget);
-    expect(find.text('加载更多'), findsOneWidget);
+    // 默认是「即将开始」：一次取完，没有下一页。
+    expect(repo.calls, contains('upcoming'));
+    expect(find.text('加载更多'), findsNothing);
 
-    await tester.tap(find.text('即将开始'));
+    await tester.tap(find.text('最新'));
     await tester.pumpAndSettle();
-    expect(repo.calls, contains('list coming 1'));
+    expect(repo.calls, contains('list new 1'));
+    expect(find.text('加载更多'), findsOneWidget);
   });
 
   testWidgets('报了名、还没开始的活动：最近的一个做主角，开始时刻用大号数字', (tester) async {
@@ -129,12 +138,19 @@ void main() {
     final soon = {...rows[0], 'begintime': at(next, 19), 'endtime': at(next, 21)};
     final later = {...rows[1], 'begintime': at(next.add(const Duration(days: 3)), 9), 'endtime': at(next.add(const Duration(days: 3)), 11)};
     await _show(tester, const ActivitiesPage(), _Repo(state: _open, joinedRows: [later, soon, rows[2]]));
-    expect(find.text('即将参加'), findsOneWidget);
     expect(find.text('19:00'), findsOneWidget);
     expect(find.text('${soon['aname']}'), findsOneWidget);
+    // 磁贴上是还没去的场数：已经结束的不算。
+    expect(find.text('2 场', findRichText: true), findsOneWidget);
+    expect(find.text('${later['aname']}'), findsNothing);
+
+    // 点磁贴进「我参与的」：没结束的在前，参加过的在后。
+    await tester.tap(find.text('2 场', findRichText: true));
+    await tester.pumpAndSettle();
+    expect(find.text('我参与的'), findsWidgets);
     expect(find.text('${later['aname']}'), findsOneWidget);
-    // 已经结束的不列。
-    expect(find.text('${rows[2]['aname']}'), findsNothing);
+    expect(find.text('参加过'), findsOneWidget);
+    expect(find.text('${rows[2]['aname']}'), findsOneWidget);
   });
 
   testWidgets('报名：先确认联系方式，报名后按钮变成取消报名', (tester) async {
@@ -145,7 +161,8 @@ void main() {
     await tester.tap(find.text('我要报名'));
     await tester.pumpAndSettle();
     expect(find.text('将以 13800000000 作为联系方式报名。'), findsOneWidget);
-    await tester.tap(find.text('报名').last);
+    // 确认框的标题与按钮照服务端的按钮字。
+    await tester.tap(find.text('我要报名').last);
     await tester.pumpAndSettle();
     expect(repo.calls, contains('register 49650'));
     expect(find.text('报名成功'), findsOneWidget);

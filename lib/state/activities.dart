@@ -13,8 +13,16 @@ ActivitiesRepository _repo(Ref ref) {
 }
 
 /// 某种排法的第一页活动。往后翻页由界面自己接着取。
+///
+/// 「即将开始」一次取完、从近到远排，总数就是取到的条数，没有下一页。
 final activitiesProvider = FutureProvider.autoDispose.family<({int total, List<ActivitySummary> activities}), ActivityFeed>(
-  (ref, feed) => _repo(ref).activities(feed),
+  (ref, feed) async {
+    if (feed == ActivityFeed.upcoming) {
+      final all = await _repo(ref).upcoming();
+      return (total: all.length, activities: all);
+    }
+    return _repo(ref).activities(feed);
+  },
   name: 'activities',
 );
 

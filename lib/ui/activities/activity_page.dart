@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
 import '../../design/components.dart';
 import '../../design/page.dart';
@@ -14,7 +15,6 @@ import '../async_view.dart';
 import '../failure.dart';
 import '../hall/guide_view.dart';
 import '../web_page.dart';
-import 'activities_page.dart';
 
 final _site = Uri.parse('https://xwzx.ruc.edu.cn/');
 
@@ -93,7 +93,9 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
 
   /// 照网页：报名前先确认联系方式。没登记手机号的要先填写并短信验证，那一步本应用
   /// 不做，转网页。
-  Future<void> _register(ActivityDetail detail) async {
+  /// [label] 是服务端给按钮的字（「我要报名」「候补报名」）。确认框照用它，候补
+  /// 报名就不会被说成报名。
+  Future<void> _register(ActivityDetail detail, String label) async {
     final l10n = L10n.of(context);
     setState(() => _busy = true);
     final phone = await AsyncValue.guard(() => ref.read(activitiesRepositoryProvider).contactPhone());
@@ -104,7 +106,7 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
         await openInApp(context, _webPage(detail.id), detail.name);
         _refresh();
       case AsyncData(value: final String number):
-        if (!await _confirm(l10n.activityRegisterTitle, l10n.activityRegisterBody(number), l10n.activityRegister)) {
+        if (!await _confirm(label, l10n.activityRegisterBody(number), label)) {
           return;
         }
         await _run(() => ref.read(activitiesRepositoryProvider).register(detail.id));
@@ -140,7 +142,7 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
       // 只许团队报名、设了自定义字段的，个人报名的那一步在网页上不同，转网页。
       RegistrationAction.register when detail.teamOnly || detail.hasCustomFields => web(),
       RegistrationAction.register =>
-        RucButton(label: state.label, primary: true, busy: _busy, onPressed: _busy ? null : () => _register(detail)),
+        RucButton(label: state.label, primary: true, busy: _busy, onPressed: _busy ? null : () => _register(detail, state.label)),
       RegistrationAction.cancel => RucButton(
           label: state.label,
           busy: _busy,
@@ -167,14 +169,7 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
         onRetry: () => ref.invalidate(activityDetailProvider(widget.id)),
         data: (d) {
           final registration = ref.watch(activityRegistrationProvider(d.id));
-          // 时间与地点放在标题下面，不配名字：一眼看得出是什么。其余几项要名字才分得清。
-          final facts = [
-            if (d.needsRegistration) ...[
-              (l10n.activityRegistrationWindow, activitySpan(context, d.registrationOpens, d.registrationCloses)),
-              (l10n.activityCapacity, l10n.activityCapacityValue(d.capacity)),
-            ],
-            if (d.contacts.isNotEmpty) (l10n.activityContacts, d.contacts),
-          ];
+          final locale = Localizations.localeOf(context).toString();
           return RucPage(
             title: d.name,
             longTitle: true,
@@ -204,43 +199,77 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
                 ),
               ),
             ),
+            // 大标题一行换成「标题＋海报缩略图」：海报是内容的一部分，但不该占掉第一屏。
+            largeTitle: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: Text(d.name, style: t.heading)),
+                if (d.poster case final Uri poster) ...[
+                  const SizedBox(width: Gap.m),
+                  _PosterThumb(poster: poster, name: d.name),
+                ],
+              ],
+            ),
             children: [
-              if (d.poster case final Uri poster)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.l),
-                  child: ClipPath(
-                    clipper: ShapeBorderClipper(shape: rucShape(Radii.card)),
-                    child: Image.network(
-                      poster.toString(),
-                      fit: BoxFit.fitWidth,
-                      // 海报取不到时留一个缺图的记号，让人知道这里本该有图。
-                      errorBuilder: (_, _, _) => Container(
-                        height: 120,
-                        color: c.surface,
-                        alignment: Alignment.center,
-                        child: Icon(Icons.broken_image_outlined, color: c.textTertiary),
-                      ),
-                    ),
-                  ),
-                ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.l),
+              // 主角：什么时候、在哪。
+              Container(
+                margin: const EdgeInsets.symmetric(horizontal: pageInset),
+                padding: const EdgeInsets.all(Gap.l + Gap.xs),
+                decoration: ShapeDecoration(color: c.surface, shape: rucShape(Radii.card)),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(activitySpan(context, d.begin, d.end), style: t.heading),
+                    Text(_day(context, d.begin, d.end), style: t.rowTitle),
+                    const SizedBox(height: Gap.xs),
+                    Text.rich(TextSpan(children: [
+                      TextSpan(text: DateFormat.Hm(locale).format(d.begin), style: t.figureL),
+                      TextSpan(
+                        text: '  – ${DateFormat.Hm(locale).format(d.end)}',
+                        style: t.figureS.copyWith(color: c.textSecondary),
+                      ),
+                    ])),
                     if (d.location.isNotEmpty) ...[
-                      const SizedBox(height: Gap.xs),
-                      Text(d.location, style: t.body),
+                      const SizedBox(height: Gap.m),
+                      Row(
+                        children: [
+                          Icon(Icons.place_outlined, size: 18, color: c.textSecondary),
+                          const SizedBox(width: Gap.xs),
+                          Expanded(child: Text(d.location, style: t.body.copyWith(color: c.textPrimary))),
+                        ],
+                      ),
                     ],
                   ],
                 ),
               ),
-              for (final (i, (label, value)) in facts.indexed)
-                RucGroupedItem(
-                  first: i == 0,
-                  last: i == facts.length - 1,
-                  child: RucListRow(title: value, meta: label),
+              if (d.needsRegistration)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, 0),
+                  child: Row(
+                    spacing: Gap.s,
+                    children: [
+                      Expanded(
+                        child: _Stat(
+                          figure: '${d.capacity}',
+                          label: l10n.activityCapacityLabel,
+                        ),
+                      ),
+                      Expanded(
+                        child: _Stat(
+                          figure: DateFormat.Md(locale).format(d.registrationCloses),
+                          label: l10n.activityRegistrationCloses(DateFormat.Hm(locale).format(d.registrationCloses)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              if (d.contacts.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: Gap.s),
+                  child: RucGroupedItem(
+                    first: true,
+                    last: true,
+                    child: RucListRow(title: d.contacts, meta: l10n.activityContacts),
+                  ),
                 ),
               if (d.summary.isNotEmpty)
                 Padding(
@@ -254,6 +283,77 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+/// 「12月2日 周二」，跨天的写成「12月2日 周二 – 12月9日」。
+String _day(BuildContext context, DateTime begin, DateTime end) {
+  final locale = Localizations.localeOf(context).toString();
+  final first = DateFormat.MMMEd(locale).format(begin);
+  final sameDay = begin.year == end.year && begin.month == end.month && begin.day == end.day;
+  return sameDay ? first : '$first – ${DateFormat.MMMd(locale).format(end)}';
+}
+
+
+/// 一个数字小格：上面数字，下面它是什么。
+class _Stat extends StatelessWidget {
+  const _Stat({required this.figure, required this.label});
+
+  final String figure;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.type;
+    return Container(
+      padding: const EdgeInsets.all(Gap.l),
+      decoration: ShapeDecoration(color: context.colors.surface, shape: rucShape(Radii.card)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(figure, style: t.figureM),
+          const SizedBox(height: Gap.xs),
+          Text(label, style: t.rowMeta),
+        ],
+      ),
+    );
+  }
+}
+
+/// 标题旁的海报缩略图，点开看整张。
+class _PosterThumb extends StatelessWidget {
+  const _PosterThumb({required this.poster, required this.name});
+
+  final Uri poster;
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Semantics(
+      button: true,
+      label: name,
+      child: GestureDetector(
+        onTap: () => showDialog<void>(
+          context: context,
+          builder: (dialog) => GestureDetector(
+            onTap: () => Navigator.of(dialog).pop(),
+            child: InteractiveViewer(child: Center(child: Image.network(poster.toString()))),
+          ),
+        ),
+        child: ClipPath(
+          clipper: ShapeBorderClipper(shape: rucShape(Radii.control)),
+          child: Image.network(
+            poster.toString(),
+            width: 72,
+            height: 96,
+            fit: BoxFit.cover,
+            cacheWidth: 216,
+            errorBuilder: (_, _, _) => Container(width: 72, height: 96, color: c.surfaceMuted),
+          ),
+        ),
       ),
     );
   }
