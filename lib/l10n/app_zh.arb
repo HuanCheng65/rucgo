@@ -202,6 +202,7 @@
   "actionCopyError": "复制错误信息",
   "errorCopied": "已复制错误信息",
   "actionRetry": "重试",
+  "actionRefresh": "刷新",
 
   "actionSessionDebug": "会话调试",
 

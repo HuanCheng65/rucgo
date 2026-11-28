@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -36,6 +37,9 @@ Future<void> main() async {
   // 内容铺到状态栏与导航条底下。安卓 15 起新版 targetSdk 强制如此，旧系统上这里
   // 打开同样的效果；系统栏的图标颜色由各页面的 RucSystemBars 定。
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+
+  // 液态玻璃的着色器先从磁盘读进内存，免得第一帧闪白或卡一下。
+  await LiquidGlassWidgets.initialize();
 
   final store = await SessionStore.open();
 
@@ -85,28 +89,32 @@ Future<void> main() async {
 
   // 仓库在外面只造一份：换身份时重建的是界面与 provider 的状态，仓库里该丢的东西
   // 由换身份那一步自己清掉（见 IdentitySwitch）。
-  runApp(AppRestart(
-    builder: (key) => ProviderScope(
-      key: key,
-      // 不自动重试失败的 provider（Riverpod 3 默认会）。失败要显示出来、由人决定
-      // 重试；静默地反复重发，会话失效时还会一遍遍去敲认证方。
-      retry: (_, _) => null,
-      overrides: [
-        preferencesProvider.overrideWithValue(preferences),
-        localDataUsageProvider
-            .overrideWithValue(LocalDataUsage(Directory(support))),
-        sessionStoreProvider.overrideWithValue(store),
-        sessionManagerProvider.overrideWithValue(sessions),
-        downloadsProvider.overrideWithValue(downloads),
-        portalRepositoryProvider.overrideWithValue(portal),
-        bookingRepositoryProvider.overrideWithValue(booking),
-        graduateRepositoryProvider.overrideWithValue(graduate),
-        hallRepositoryProvider.overrideWithValue(hall),
-        reserveRepositoryProvider.overrideWithValue(reserve),
-        smartcardRepositoryProvider.overrideWithValue(smartcard),
-        undergraduateRepositoryProvider.overrideWithValue(undergraduate),
-      ],
-      child: const RucGoApp(),
+  runApp(LiquidGlassWidgets.wrap(
+    // 玻璃的深浅跟着 MaterialApp 的主题走，不另判断系统的深色模式。
+    brightnessResolver: Theme.maybeBrightnessOf,
+    child: AppRestart(
+      builder: (key) => ProviderScope(
+        key: key,
+        // 不自动重试失败的 provider（Riverpod 3 默认会）。失败要显示出来、由人决定
+        // 重试；静默地反复重发，会话失效时还会一遍遍去敲认证方。
+        retry: (_, _) => null,
+        overrides: [
+          preferencesProvider.overrideWithValue(preferences),
+          localDataUsageProvider
+              .overrideWithValue(LocalDataUsage(Directory(support))),
+          sessionStoreProvider.overrideWithValue(store),
+          sessionManagerProvider.overrideWithValue(sessions),
+          downloadsProvider.overrideWithValue(downloads),
+          portalRepositoryProvider.overrideWithValue(portal),
+          bookingRepositoryProvider.overrideWithValue(booking),
+          graduateRepositoryProvider.overrideWithValue(graduate),
+          hallRepositoryProvider.overrideWithValue(hall),
+          reserveRepositoryProvider.overrideWithValue(reserve),
+          smartcardRepositoryProvider.overrideWithValue(smartcard),
+          undergraduateRepositoryProvider.overrideWithValue(undergraduate),
+        ],
+        child: const RucGoApp(),
+      ),
     ),
   ));
 }

@@ -3,6 +3,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'tokens.dart';
 
@@ -248,7 +249,10 @@ class RucSystemBars extends StatelessWidget {
   }
 }
 
-/// 顶栏右侧的图标按钮：图标 22，点击区 44，可带一个角标圆点。
+/// 顶栏上的图标按钮：一颗 40 的液态玻璃圆钮，图标 22，可带一个角标圆点。返回键也
+/// 是它。
+///
+/// 玻璃只用在浮在内容上面的这一层（顶栏按钮、底栏）；列表与卡片保持实色。
 class RucBarAction extends StatelessWidget {
   const RucBarAction({
     super.key,
@@ -256,6 +260,7 @@ class RucBarAction extends StatelessWidget {
     required this.tooltip,
     required this.onPressed,
     this.badge = false,
+    this.busy = false,
   });
 
   final IconData icon;
@@ -265,21 +270,44 @@ class RucBarAction extends StatelessWidget {
   /// 右上角一个人大红小点，表示这里有生效中的设置（如筛选）。
   final bool badge;
 
+  /// 点下去之后、结果回来之前：图标换成转圈，按钮暂时不能点。转圈与图标同宽同高，
+  /// 两种状态之间不跳。
+  final bool busy;
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return IconButton(
-      onPressed: onPressed,
-      tooltip: tooltip,
-      style: IconButton.styleFrom(
-        foregroundColor: c.textPrimary,
-        fixedSize: const Size(44, 44),
-      ),
-      icon: Badge(
-        isLabelVisible: badge,
-        backgroundColor: c.brand,
-        smallSize: 7,
-        child: Icon(icon, size: 22),
+    final enabled = onPressed != null && !busy;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      child: Tooltip(
+        message: tooltip,
+        child: Badge(
+          isLabelVisible: badge,
+          backgroundColor: c.brand,
+          smallSize: 7,
+          offset: const Offset(-6, 6),
+          child: Opacity(
+            opacity: onPressed == null ? 0.4 : 1,
+            child: GlassButton(
+              useOwnLayer: true,
+              width: 40,
+              height: 40,
+              iconSize: 22,
+              iconColor: c.textPrimary,
+              label: tooltip,
+              enabled: enabled,
+              onTap: onPressed ?? () {},
+              icon: busy
+                  ? SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: c.textTertiary),
+                    )
+                  : Icon(icon),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -352,8 +380,12 @@ class _BarRow extends StatelessWidget {
           children: [
             if (canPop)
               Padding(
-                padding: const EdgeInsets.only(left: Gap.xs),
-                child: BackButton(color: context.colors.textPrimary),
+                padding: const EdgeInsets.only(left: Gap.s, right: Gap.xs),
+                child: RucBarAction(
+                  icon: Icons.arrow_back,
+                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                  onPressed: () => Navigator.maybePop(context),
+                ),
               )
             else
               const SizedBox(width: pageInset + Gap.xs),

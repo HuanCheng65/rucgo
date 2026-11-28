@@ -1,6 +1,7 @@
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../design/tokens.dart';
 import '../l10n/l10n.dart';
@@ -94,6 +95,7 @@ class _AppShellState extends State<AppShell> {
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
+    final c = context.colors;
     final media = MediaQuery.of(context);
     // 键盘弹起时底栏让开，免得夹在键盘与搜索结果之间；开着读屏导航时一直显示，
     // 藏起来的东西读屏找不到。
@@ -134,18 +136,42 @@ class _AppShellState extends State<AppShell> {
       bottomNavigationBar: _FloatingBar(
         hidden: hidden,
         bottom: media.padding.bottom + _barGap,
-        child: _TabBar(
-          index: _index,
-          onSelect: _select,
+        // 液态玻璃只用在这一层浮在内容上的东西上，列表与卡片保持实色。选中
+        // 靠实心图标、加粗的字与那块滑动的透镜表示，不用人大红：红色留给钱。
+        child: GlassTabBar.bottom(
+          selectedIndex: _index,
+          // 点下就报，点的是当前那个也报：再点一次回顶部靠的就是它。
+          onTabSelected: _select,
+          horizontalPadding: 0,
+          verticalPadding: 0,
+          barHeight: _barHeight,
+          iconSize: 23,
+          labelFontSize: 11.5,
+          selectedIconColor: c.textPrimary,
+          unselectedIconColor: c.textTertiary,
+          selectedLabelColor: c.textPrimary,
+          unselectedLabelColor: c.textTertiary,
           tabs: [
-            (Icons.today_outlined, Icons.today, l10n.tabToday),
-            (
-              Icons.calendar_view_week_outlined,
-              Icons.calendar_view_week,
-              l10n.tabTimetable
+            GlassTab(
+              icon: const Icon(Icons.today_outlined),
+              activeIcon: const Icon(Icons.today),
+              label: l10n.tabToday,
             ),
-            (Icons.credit_card_outlined, Icons.credit_card, l10n.tabCard),
-            (Icons.apps_outlined, Icons.apps, l10n.tabServices),
+            GlassTab(
+              icon: const Icon(Icons.calendar_view_week_outlined),
+              activeIcon: const Icon(Icons.calendar_view_week),
+              label: l10n.tabTimetable,
+            ),
+            GlassTab(
+              icon: const Icon(Icons.credit_card_outlined),
+              activeIcon: const Icon(Icons.credit_card),
+              label: l10n.tabCard,
+            ),
+            GlassTab(
+              icon: const Icon(Icons.apps_outlined),
+              activeIcon: const Icon(Icons.apps),
+              label: l10n.tabServices,
+            ),
           ],
         ),
       ),
@@ -228,85 +254,6 @@ class _FloatingBar extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// 胶囊形的标签栏。
-///
-/// 选中靠实心图标与加粗的字表示，不用人大红：红色留给钱。
-class _TabBar extends StatelessWidget {
-  const _TabBar({
-    required this.index,
-    required this.onSelect,
-    required this.tabs,
-  });
-
-  final int index;
-  final ValueChanged<int> onSelect;
-  final List<(IconData, IconData, String)> tabs;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final t = context.type;
-    const shape = StadiumBorder();
-    return DecoratedBox(
-      decoration: ShapeDecoration(
-        shape: shape,
-        shadows: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.12),
-            blurRadius: 24,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: ClipPath(
-        clipper: const ShapeBorderClipper(shape: shape),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
-          child: Material(
-            color: c.surface.withValues(alpha: 0.78),
-            shape: StadiumBorder(side: BorderSide(color: c.border, width: 0.5)),
-            child: Row(
-              children: [
-                for (final (i, (icon, selectedIcon, label)) in tabs.indexed)
-                  Expanded(
-                    child: Semantics(
-                      selected: i == index,
-                      button: true,
-                      child: InkWell(
-                        onTap: () => onSelect(i),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              i == index ? selectedIcon : icon,
-                              size: 23,
-                              color: i == index ? c.textPrimary : c.textTertiary,
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              label,
-                              style: t.badge.copyWith(
-                                fontSize: 11.5,
-                                fontWeight:
-                                    i == index ? FontWeight.w600 : FontWeight.w500,
-                                color:
-                                    i == index ? c.textPrimary : c.textTertiary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
       ),
     );
   }

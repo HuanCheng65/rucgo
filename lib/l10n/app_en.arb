@@ -65,6 +65,7 @@
   "actionCopyError": "Copy error",
   "errorCopied": "Error copied",
   "actionRetry": "Retry",
+  "actionRefresh": "Refresh",
 
   "actionSessionDebug": "Session debug",
 

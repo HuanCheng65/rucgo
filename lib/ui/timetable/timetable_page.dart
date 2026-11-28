@@ -273,8 +273,10 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
         // **刷新按钮只在屏幕上这份是旧的时候才出现。**一切正常时下拉即可刷新，
         // 常驻一个按钮只是多一件要看的东西。
         if (_stale)
-          _RefreshButton(
-            spinning: _refreshing,
+          RucBarAction(
+            icon: Icons.refresh,
+            tooltip: l10n.actionRefresh,
+            busy: _refreshing,
             onPressed: () => _load(shown?.timetable.term),
           ),
         if (hasWeeks)
@@ -453,37 +455,6 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
       showDragHandle: true,
       builder: (_) => _CourseSheet(
           timetable: _shown!.timetable, course: course, meeting: meeting),
-    );
-  }
-}
-
-/// 标题右边的刷新按钮。
-///
-/// **只在屏幕上这份是旧的时候出现**，所以它本身就是那个提示；再挂一个红点是把同一
-/// 件事说两遍。一切正常时它不在，刷新靠下拉。
-class _RefreshButton extends StatelessWidget {
-  const _RefreshButton({required this.spinning, required this.onPressed});
-
-  /// 正在刷新。
-  final bool spinning;
-
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    return IconButton(
-      onPressed: spinning ? null : onPressed,
-      color: c.textSecondary,
-      // 转圈与图标同宽同高，否则按钮会在两种状态之间跳一下。
-      icon: spinning
-          ? SizedBox(
-              width: 22,
-              height: 22,
-              child: CircularProgressIndicator(
-                  strokeWidth: 2, color: c.textTertiary),
-            )
-          : const Icon(Icons.refresh, size: 22),
     );
   }
 }
