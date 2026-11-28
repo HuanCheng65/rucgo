@@ -92,8 +92,8 @@ class TodayTilesNotifier extends Notifier<List<TileSlot>> {
     return _save([for (final s in state) s.copyWith(rect: byKey[s.key]!)]);
   }
 
-  /// 加一块磁贴，放在最下面，再整体往上补齐。
-  Future<void> add(String id, {required int w, required int h}) {
+  /// 加一块磁贴，放在最下面，再整体往上补齐。返回新这一块的键。
+  Future<String> add(String id, {required int w, required int h}) async {
     final key = '$id-${DateTime.now().microsecondsSinceEpoch}';
     final rects = compact([
       for (final s in state) s.rect,
@@ -103,7 +103,8 @@ class TodayTilesNotifier extends Notifier<List<TileSlot>> {
       ...state,
       TileSlot(key: key, members: [id], rect: rects.last),
     ];
-    return _arranged(slots, rects);
+    await _arranged(slots, rects);
+    return key;
   }
 
   /// 去掉一块；它是叠放时去掉其中一层。

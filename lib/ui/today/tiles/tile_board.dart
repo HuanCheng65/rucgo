@@ -29,6 +29,7 @@ class TileBoard extends ConsumerStatefulWidget {
     required this.nav,
     required this.editing,
     required this.onEdit,
+    this.reveal,
   });
 
   final TodayNav nav;
@@ -36,6 +37,9 @@ class TileBoard extends ConsumerStatefulWidget {
 
   /// 看的时候长按一块磁贴：进入编辑。
   final VoidCallback onEdit;
+
+  /// 刚加的那一块的键：画出来以后把页面滚到它，让人看见加在了哪。
+  final String? reveal;
 
   @override
   ConsumerState<TileBoard> createState() => _TileBoardState();
@@ -96,17 +100,18 @@ class _TileBoardState extends ConsumerState<TileBoard> {
   // ----- 拖动 -----
 
   void _dragStart(String key, Offset global, List<GridRect> rects) {
-    // 看的时候长按：进入编辑本身就是反馈（所有磁贴缩一点），再震一下。
-    if (!widget.editing) {
-      widget.onEdit();
-      HapticFeedback.mediumImpact();
-    }
+    // 看的时候长按：进入编辑本身就是反馈（所有磁贴缩一点），手指挪开才浮起。
+    // 编辑时按住就是要拖，马上浮起来。
+    final editing = widget.editing;
+    if (!editing) widget.onEdit();
+    HapticFeedback.mediumImpact();
     final from = rects.firstWhere((r) => r.key == key);
     final topLeft = Offset(from.x * _step, from.y * _step);
     setState(() {
       _drag = _Gesture(key: key, start: rects, grab: _local(global) - topLeft, from: from)
         ..floating = topLeft
-        ..preview = rects;
+        ..preview = rects
+        ..lifted = editing;
     });
     _pointer = global;
     _scroller = Timer.periodic(const Duration(milliseconds: 16), (_) => _autoScroll());
@@ -212,6 +217,7 @@ class _TileBoardState extends ConsumerState<TileBoard> {
     final active = _drag ?? _resize;
     final stored = [for (final s in slots) s.rect];
     final rects = {for (final r in active?.preview ?? stored) r.key: r};
+    _scheduleReveal();
     _previous = _contents;
     _contents = {};
 
@@ -284,6 +290,25 @@ class _TileBoardState extends ConsumerState<TileBoard> {
     });
   }
 
+  /// 刚加的那一块，滚到它之后就清掉，免得之后每次重排都再滚一次。
+  final _revealKey = GlobalKey();
+  String? _revealed;
+
+  void _scheduleReveal() {
+    final key = widget.reveal;
+    if (key == null || key == _revealed) return;
+    _revealed = key;
+    // 网格的高度是动画长高的，等它长完再滚，否则滚不到最下面那一行。
+    Future<void>.delayed(const Duration(milliseconds: 240), () {
+      final target = _revealKey.currentContext;
+      if (!mounted || target == null || !target.mounted) return;
+      Scrollable.ensureVisible(target,
+          alignment: 0.5,
+          duration: const Duration(milliseconds: 320),
+          curve: Curves.easeOutCubic);
+    });
+  }
+
   Widget _content(String key, TileSpec spec, GridRect r) {
     final id = '$key|${spec.id}|${r.w}x${r.h}';
     return _contents[id] ??=
@@ -320,19 +345,38 @@ class _TileBoardState extends ConsumerState<TileBoard> {
     );
     final editing = widget.editing;
 
-    final body = GestureDetector(
+    void start(LongPressStartDetails d) => _dragStart(slot.key, d.globalPosition, rects);
+    void move(LongPressMoveUpdateDetails d) => _dragMove(d.globalPosition);
+    void end(LongPressEndDetails _) => _dragEnd();
+
+    final body = RawGestureDetector(
       // 编辑时磁贴内容不接收点按（见下面的 IgnorePointer），这里得自己接住。
       behavior: HitTestBehavior.opaque,
-      // 看的时候长按、编辑时长按都从这里拖起来。编辑时还加上平移：一碰就能拖，
-      // 不用先按住。看的时候不加，否则会抢走页面的上下滚动。
-      onLongPressStart: (d) => _dragStart(slot.key, d.globalPosition, rects),
-      onLongPressMoveUpdate: (d) => _dragMove(d.globalPosition),
-      onLongPressEnd: (_) => _dragEnd(),
-      onPanStart: editing ? (d) => _dragStart(slot.key, d.globalPosition, rects) : null,
-      onPanUpdate: editing ? (d) => _dragMove(d.globalPosition) : null,
-      onPanEnd: editing ? (_) => _dragEnd() : null,
+      gestures: {
+        // 看的时候长按：进入编辑并直接拖起来。编辑时也一直在，因为从看到编辑
+        // 的那一次长按还没松手，换掉它就丢了这根手指。
+        LongPressGestureRecognizer:
+            GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(
+          () => LongPressGestureRecognizer(debugOwner: this),
+          (r) => r
+            ..onLongPressStart = start
+            ..onLongPressMoveUpdate = move
+            ..onLongPressEnd = end,
+        ),
+        // 编辑时按住一小会儿就能拖。不按住直接划是滚动页面：磁贴几乎铺满屏幕，
+        // 一碰就拖的话页面就滚不动了。
+        if (editing)
+          _QuickPress:
+              GestureRecognizerFactoryWithHandlers<_QuickPress>(
+            () => _QuickPress(debugOwner: this),
+            (r) => r
+              ..onLongPressStart = start
+              ..onLongPressMoveUpdate = move
+              ..onLongPressEnd = end,
+          ),
+      },
       child: AnimatedScale(
-        scale: lifted ? 1.04 : (editing ? 0.95 : 1),
+        scale: lifted ? 1.04 : (editing ? _editScale : 1),
         duration: const Duration(milliseconds: 180),
         curve: Curves.easeOutCubic,
         child: DecoratedBox(
@@ -350,22 +394,16 @@ class _TileBoardState extends ConsumerState<TileBoard> {
         ),
       ),
     );
-    if (!editing) return body;
 
-    final limits = TileLimits.of(slot.members);
-    // 平移要动出两倍触摸阈值才算数，页面的上下滚动只要一倍：不改的话，往上下拖
-    // 磁贴或拖柄都会先被页面抢去滚动。编辑时把这里的阈值减半，平移先认出来。
+    // 看与编辑用同一层结构，只多出移除与拖柄：从看切到编辑时手指还按在磁贴上，
+    // 结构一变，上面的手势识别器就跟着重建，这次长按就再也收不到松手。
     final media = MediaQuery.of(context);
-    return MediaQuery(
-      data: media.copyWith(
-        gestureSettings: DeviceGestureSettings(
-            touchSlop: (media.gestureSettings.touchSlop ?? kTouchSlop) / 2),
-      ),
-      child: Stack(
+    return Stack(
+      key: slot.key == widget.reveal ? _revealKey : null,
       clipBehavior: Clip.none,
       children: [
         Positioned.fill(child: body),
-        if (!lifted)
+        if (editing && !lifted)
           Positioned(
             left: -6,
             top: -6,
@@ -375,22 +413,34 @@ class _TileBoardState extends ConsumerState<TileBoard> {
                   .remove(slot.key, slot.members.first),
             ),
           ),
-        if (!lifted)
+        if (editing && !lifted)
           Positioned(
             right: 0,
             bottom: 0,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onPanStart: (d) => _resizeStart(slot.key, d.globalPosition, rects),
-              onPanUpdate: (d) => _resizeMove(d.globalPosition, limits),
-              onPanEnd: (_) => _resizeEnd(),
-              child: const _ResizeHandle(),
+            // 平移要动出两倍触摸阈值才算数，页面滚动只要一倍：不改的话，往上下
+            // 拖这个角会先被页面抢去滚动。这里把阈值减半，平移先认出来。
+            child: MediaQuery(
+              data: media.copyWith(
+                gestureSettings: DeviceGestureSettings(
+                    touchSlop: (media.gestureSettings.touchSlop ?? kTouchSlop) / 2),
+              ),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onPanStart: (d) => _resizeStart(slot.key, d.globalPosition, rects),
+                onPanUpdate: (d) => _resizeMove(d.globalPosition, TileLimits.of(slot.members)),
+                onPanEnd: (_) => _resizeEnd(),
+                child: _ResizeHandle(tile: Size(_span(r.w), _span(r.h))),
+              ),
             ),
           ),
       ],
-      ),
     );
   }
+}
+
+/// 编辑时拖动磁贴要按住的那一小会儿。
+class _QuickPress extends LongPressGestureRecognizer {
+  _QuickPress({super.debugOwner}) : super(duration: const Duration(milliseconds: 150));
 }
 
 class _RemoveBadge extends StatelessWidget {
@@ -428,35 +478,41 @@ class _RemoveBadge extends StatelessWidget {
   }
 }
 
-/// 右下角的拖柄：一个直角，与磁贴的圆角同心。
+/// 右下角的拖柄：一段直角弧，贴着磁贴缩小后的那个角、与它同心。
 class _ResizeHandle extends StatelessWidget {
-  const _ResizeHandle();
+  const _ResizeHandle({required this.tile});
+
+  /// 这一块没缩小时的大小。编辑时磁贴缩到 [_editScale]，角往里收的距离与大小
+  /// 成正比，拖柄要跟着画在收进去的角上。
+  final Size tile;
 
   @override
   Widget build(BuildContext context) => SizedBox(
         width: 36,
         height: 36,
-        child: CustomPaint(painter: _CornerPainter(context.colors.textPrimary)),
+        child: CustomPaint(painter: _CornerPainter(context.colors.textPrimary, tile)),
       );
 }
 
 class _CornerPainter extends CustomPainter {
-  _CornerPainter(this.color);
+  _CornerPainter(this.color, this.tile);
 
   final Color color;
+  final Size tile;
 
   @override
   void paint(Canvas canvas, Size size) {
-    // 磁贴缩到 0.95 后右下角离这块的边约 4 像素，弧线画在它外面一点。
-    const inset = 3.0;
-    const arm = 14.0;
-    const r = Radii.card - 4;
-    final right = size.width - inset;
-    final bottom = size.height - inset;
+    // 与磁贴的边隔开一点，弧与磁贴的圆角同心。
+    const gap = 3.5;
+    const arm = 10.0;
+    final inset = Offset(tile.width, tile.height) * ((1 - _editScale) / 2);
+    final right = size.width - inset.dx + gap;
+    final bottom = size.height - inset.dy + gap;
+    final r = Radii.card * _editScale + gap;
     final path = Path()
-      ..moveTo(right, bottom - arm - r)
+      ..moveTo(right, bottom - r - arm)
       ..lineTo(right, bottom - r)
-      ..arcToPoint(Offset(right - r, bottom), radius: const Radius.circular(r))
+      ..arcToPoint(Offset(right - r, bottom), radius: Radius.circular(r))
       ..lineTo(right - r - arm, bottom);
     canvas.drawPath(
       path,
@@ -469,5 +525,8 @@ class _CornerPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_CornerPainter old) => old.color != color;
+  bool shouldRepaint(_CornerPainter old) => old.color != color || old.tile != tile;
 }
+
+/// 编辑时磁贴缩到多大。
+const _editScale = 0.95;

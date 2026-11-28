@@ -37,8 +37,8 @@ TileSlot _slot(String id, int x, int y, int w, int h) =>
 const _step = 90.0;
 
 Future<ProviderContainer> _show(WidgetTester tester,
-    {required bool editing, VoidCallback? onEdit}) async {
-  tester.view.physicalSize = const Size(390 * 3, 844 * 3);
+    {required bool editing, VoidCallback? onEdit, double height = 844}) async {
+  tester.view.physicalSize = Size(390 * 3, height * 3);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
   final prefs = _Prefs()
@@ -87,7 +87,11 @@ void main() {
   testWidgets('编辑时拖动一块，松手后存下新位置', (tester) async {
     final container = await _show(tester, editing: true);
 
-    await tester.drag(find.text('成绩'), const Offset(_step * 3, 0));
+    // 编辑时要先按住一小会儿才拖得起来。
+    final gesture = await tester.startGesture(tester.getCenter(find.text('成绩')));
+    await tester.pump(const Duration(milliseconds: 200));
+    await gesture.moveBy(const Offset(_step * 3, 0));
+    await gesture.up();
     await tester.pumpAndSettle();
 
     expect(_rect(container, 'grades'), const GridRect('grades', 3, 0, 1, 1));
@@ -100,6 +104,7 @@ void main() {
 
     // 真手指每挪一下之间都会出帧；拖起来那一帧不能把手势弄丢。
     final gesture = await tester.startGesture(tester.getCenter(find.text('成绩')));
+    await tester.pump(const Duration(milliseconds: 200));
     for (var i = 0; i < 6; i++) {
       await gesture.moveBy(const Offset(_step / 2, 0));
       await tester.pump(const Duration(milliseconds: 16));
@@ -108,6 +113,61 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(_rect(container, 'grades'), const GridRect('grades', 3, 0, 1, 1));
+  });
+
+  testWidgets('编辑时不按住直接划是滚动页面，不是拖磁贴', (tester) async {
+    // 屏幕只有 200 高，网格放不下，页面要能滚。
+    final container = await _show(tester, editing: true, height: 200);
+    final list = tester.state<ScrollableState>(find.byType(Scrollable));
+
+    await tester.dragFrom(const Offset(100, 150), const Offset(0, -120));
+    await tester.pumpAndSettle();
+
+    expect(list.position.pixels, greaterThan(0));
+    expect(_rect(container, 'scan'), const GridRect('scan', 0, 1, 2, 2));
+  });
+
+  testWidgets('看的时候长按进入编辑，松手后磁贴落回原处', (tester) async {
+    var editing = false;
+    late StateSetter rebuild;
+    tester.view.physicalSize = const Size(390 * 3, 844 * 3);
+    final container = await _show(tester, editing: false);
+    // 换成能随 onEdit 切到编辑的外壳。
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        localizationsDelegates: L10n.localizationsDelegates,
+        supportedLocales: L10n.supportedLocales,
+        locale: const Locale('zh'),
+        theme: rucTheme(Brightness.light),
+        home: Scaffold(
+          body: StatefulBuilder(builder: (context, setState) {
+            rebuild = setState;
+            return ListView(
+              padding: const EdgeInsets.all(20),
+              children: [
+                TileBoard(
+                  nav: TodayNav(openCard: () {}, openTimetable: () {}),
+                  editing: editing,
+                  onEdit: () => rebuild(() => editing = true),
+                ),
+              ],
+            );
+          }),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    final gesture = await tester.startGesture(tester.getCenter(find.text('成绩')));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(editing, isTrue);
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    // 每块都回到编辑时的样子：都有移除按钮，没有一块还浮着。
+    expect(find.bySemanticsLabel('移除'), findsNWidgets(3));
+    await tester.pump(const Duration(seconds: 1));
   });
 
   testWidgets('拖右下角改大小，压到的往下让', (tester) async {

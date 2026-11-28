@@ -35,13 +35,8 @@ class _TodayPageState extends ConsumerState<TodayPage> {
   /// 正在改磁贴。返回键先退出编辑，不离开页面。
   bool _editing = false;
 
-  final _scroll = ScrollController();
-
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
-  }
+  /// 刚加的那一块，网格画出来后滚到它。
+  String? _added;
 
   void _setEditing(bool on) {
     if (on != _editing) setState(() => _editing = on);
@@ -54,13 +49,8 @@ class _TodayPageState extends ConsumerState<TodayPage> {
     final spec = await AddTileSheet.open(context, placed);
     if (spec == null || !mounted) return;
     final (w, h) = spec.size;
-    await ref.read(todayTilesProvider.notifier).add(spec.id, w: w, h: h);
-    // 新的一块在最下面，滚过去让人看见它。
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_scroll.hasClients) return;
-      _scroll.animateTo(_scroll.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 320), curve: Curves.easeOutCubic);
-    });
+    final key = await ref.read(todayTilesProvider.notifier).add(spec.id, w: w, h: h);
+    if (mounted) setState(() => _added = key);
   }
 
   Future<void> _reset() async {
@@ -99,7 +89,6 @@ class _TodayPageState extends ConsumerState<TodayPage> {
       },
       child: SafeArea(
         child: ListView(
-          controller: _scroll,
           padding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, Gap.xxl),
           children: [
             Padding(
@@ -140,6 +129,7 @@ class _TodayPageState extends ConsumerState<TodayPage> {
               nav: widget.nav,
               editing: _editing,
               onEdit: () => _setEditing(true),
+              reveal: _added,
             ),
             const SizedBox(height: Gap.xl),
             if (_editing)
