@@ -11,12 +11,14 @@ import '../web_page.dart';
 import 'hall_applications_page.dart';
 import 'hall_matter_page.dart';
 import 'hall_messages_page.dart';
+import 'hall_topic_page.dart';
 
 /// 网上办事大厅。
 ///
-/// 上面是与自己有关的：我的申请、通知消息，有待办时还有待办；下面是全部事项，
-/// 可搜索，按全校访问量排。分类（「生活服务」「IT服务」……）不做成筛选：学校给
-/// 每个事项挂的分类多达七个，按分类筛等于不筛。
+/// 上面是与自己有关的：我的申请、通知消息，有待办时还有待办。下面照网页手机端
+/// 首页：搜索、专题服务、按人群推荐（学生服务、教工服务、便民服务）；另有「全部
+/// 事项」，对应网页的大厅页，按分类看。专题服务放在人群推荐之上，不像网页那样
+/// 放在后面：推荐一栏有三十来项，放前面专题就沉到底了。
 class HallPage extends ConsumerStatefulWidget {
   const HallPage({super.key});
 
@@ -27,6 +29,9 @@ class HallPage extends ConsumerStatefulWidget {
 class _HallPageState extends ConsumerState<HallPage> {
   final _keyword = TextEditingController();
   String _query = '';
+
+  /// 人群推荐选中的一栏：0 学生服务，1 教工服务，2 便民服务。网页总是先显示学生服务。
+  int _crowd = 0;
 
   @override
   void initState() {
@@ -83,8 +88,9 @@ class _HallPageState extends ConsumerState<HallPage> {
             ref
               ..invalidate(hallCountsProvider)
               ..invalidate(hallApplicationsProvider)
-              ..invalidate(hallMattersProvider);
-            await ref.read(hallMattersProvider.future);
+              ..invalidate(hallMattersProvider)
+              ..invalidate(hallHomeProvider);
+            await ref.read(hallHomeProvider.future);
           },
           child: ListView(
           padding: const EdgeInsets.only(bottom: Gap.xxl),
@@ -102,11 +108,32 @@ class _HallPageState extends ConsumerState<HallPage> {
                 onPage: true,
               ),
             ),
-            RucAsync(
-              value: ref.watch(hallMattersProvider),
-              onRetry: () => ref.invalidate(hallMattersProvider),
-              data: (matters) => _matters(context, matters),
-            ),
+            if (_query.isNotEmpty)
+              RucAsync(
+                value: ref.watch(hallMattersProvider),
+                onRetry: () => ref.invalidate(hallMattersProvider),
+                data: (matters) => _search(context, matters),
+              )
+            else ...[
+              RucGroupedItem(
+                first: true,
+                last: true,
+                child: _Entry(
+                  title: l10n.hallAllMatters,
+                  trailing: switch (ref.watch(hallMattersProvider).value) {
+                    final all? => l10n.hallCount(all.length),
+                    null => null,
+                  },
+                  marked: false,
+                  onTap: () => _push(const HallAllMattersPage()),
+                ),
+              ),
+              RucAsync(
+                value: ref.watch(hallHomeProvider),
+                onRetry: () => ref.invalidate(hallHomeProvider),
+                data: (home) => _home(context, home),
+              ),
+            ],
           ],
           ),
         ),
@@ -114,29 +141,43 @@ class _HallPageState extends ConsumerState<HallPage> {
     );
   }
 
-  /// 事项不到一百项，一次建完，不必按需建行。
-  Widget _matters(BuildContext context, List<HallMatter> all) {
+  /// 搜全部事项。事项不到一百项，一次建完，不必按需建行。
+  Widget _search(BuildContext context, List<HallMatter> all) {
     final l10n = L10n.of(context);
-    final hits = _query.isEmpty
-        ? all
-        : [
-            for (final m in all)
-              if (m.name.contains(_query) || m.departments.any((d) => d.contains(_query))) m,
-          ];
+    final hits = [
+      for (final m in all)
+        if (m.name.contains(_query) || m.departments.any((d) => d.contains(_query))) m,
+    ];
     if (hits.isEmpty) return RucMessage(text: l10n.hallNoMatch(_query));
+    return HallMatterGroup(matters: hits);
+  }
+
+  Widget _home(BuildContext context, HallHome home) {
+    final l10n = L10n.of(context);
+    final t = context.type;
+    final crowd = home.crowds[_crowd];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final (i, matter) in hits.indexed)
-          RucGroupedItem(
-            first: i == 0,
-            last: i == hits.length - 1,
-            child: RucListRow(
-              title: matter.name,
-              meta: matter.departments.join('、'),
-              onTap: () => _push(HallMatterPage(matter: matter)),
-            ),
+        if (home.topics.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.xl, pageInset, Gap.s),
+            child: Text(l10n.hallTopics, style: t.label),
           ),
+          HallMatterGroup(matters: home.topics),
+        ],
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(pageInset, Gap.xl, pageInset, Gap.m),
+          child: Row(
+            spacing: Gap.s,
+            children: [
+              for (final (i, label) in [l10n.hallCrowdStudents, l10n.hallCrowdStaff, l10n.hallCrowdPublic].indexed)
+                RucChip(label: label, selected: _crowd == i, onPressed: () => setState(() => _crowd = i)),
+            ],
+          ),
+        ),
+        if (crowd.isEmpty) RucMessage(text: l10n.hallNoMatters) else HallMatterGroup(matters: crowd),
       ],
     );
   }

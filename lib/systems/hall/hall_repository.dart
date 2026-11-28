@@ -67,6 +67,55 @@ class HallRepository {
     ];
   }
 
+  /// 首页一栏事项的引用。预约停用的（`status` 不为 1）照目录的规矩不列。
+  List<HallMatterRef> _refs(Object? rows, String what) {
+    if (rows is! List) throw FormatException('$what 是 ${rows.runtimeType}，不是数组');
+    return [
+      for (final row in rows.cast<Map<String, dynamic>>())
+        if (row['source_type'] == null)
+          (reserve: false, id: row['id'] as int)
+        else if (row['status'] == 1)
+          (reserve: true, id: row['id'] as int),
+    ];
+  }
+
+  /// 首页按人群推荐的事项（网页 `crowdapps`）：1 学生服务，2 教工服务，3 便民服务。
+  Future<List<HallMatterRef>> crowd(int type) async =>
+      _refs(await _get('api/home/crowd-apps', {'type': '$type'}), '人群 $type 的事项');
+
+  /// 首页「专题服务」里的事项（网页 `homehotapps`）：各组拼起来取前十二项，与网页
+  /// 一样。都是指向专题页的链接事项。
+  Future<List<HallMatterRef>> topics() async {
+    final groups = await _get('api/home/hot-apps', {'more': '0'});
+    if (groups is! List) throw FormatException('专题服务是 ${groups.runtimeType}，不是数组');
+    return [
+      for (final g in groups.cast<Map<String, dynamic>>()) ..._refs(g['data'], '专题服务「${g['name']}」'),
+    ].take(12).toList();
+  }
+
+  /// 各分类与其中的事项（网页大厅页的 `new-apps`；`tag_num` 照网页传 10）。
+  Future<List<HallTag>> tags() async {
+    final data = _object(await _get('api/home/new-apps', {'tag_num': '10'}), '分类');
+    return [
+      for (final t in _list(data, 'tags', '分类').cast<Map<String, dynamic>>())
+        HallTag(
+          id: t['id'] as int,
+          name: '${t['name']}'.trim(),
+          matters: _refs(t['apps'], '分类「${t['name']}」'),
+        ),
+    ];
+  }
+
+  /// 一个专题的说明与分组（网页 `frontSpecialList`）。
+  Future<HallTopic> topic(int id) async {
+    final response = await _sessions.postForm(
+      serviceHallSystem,
+      _base.resolve('site/app-special-topic/details'),
+      {'id': '$id', 'device': 'MOBILE'},
+    );
+    return HallTopic.fromJson(_object(parseReserveEnvelope(asJsonObject(response.data)), '专题 $id'));
+  }
+
   /// 我的申请，全部状态，新的在前。
   ///
   /// `status` 参数是网页上的标签页序号，不是行上的状态码：0 是「全部」。

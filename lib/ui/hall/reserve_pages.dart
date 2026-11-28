@@ -18,20 +18,21 @@ import 'hall_matter_page.dart';
 /// 办事大厅里的一个预约大厅（如「中关村校区学生社区成长空间预约」）：按楼宇分组列出
 /// 可预约的空间。
 class ReserveHallPage extends ConsumerWidget {
-  const ReserveHallPage({super.key, required this.hall});
+  const ReserveHallPage({super.key, required this.hallId, required this.title});
 
-  final HallReserveMatter hall;
+  final int hallId;
+  final String title;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = L10n.of(context);
     final t = context.type;
-    final value = ref.watch(reserveResourcesProvider(hall.id));
+    final value = ref.watch(reserveResourcesProvider(hallId));
     return Scaffold(
       body: SafeArea(
         child: RucAsync(
           value: value,
-          onRetry: () => ref.invalidate(reserveResourcesProvider(hall.id)),
+          onRetry: () => ref.invalidate(reserveResourcesProvider(hallId)),
           data: (resources) {
             // 按楼宇分组，组的先后照服务端的顺序（它按热度排）。
             final groups = <String, List<ReserveResource>>{};
@@ -41,7 +42,7 @@ class ReserveHallPage extends ConsumerWidget {
             return ListView(
               padding: const EdgeInsets.only(bottom: Gap.xxl),
               children: [
-                HallTitle(text: hall.name),
+                HallTitle(text: title),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.m),
                   child: RucButton(

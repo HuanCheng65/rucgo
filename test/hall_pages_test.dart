@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/design/components.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/state/dependencies.dart';
@@ -21,6 +22,7 @@ import 'package:rucgo/ui/hall/hall_apply_page.dart';
 import 'package:rucgo/ui/hall/hall_matter_page.dart';
 import 'package:rucgo/ui/hall/hall_messages_page.dart';
 import 'package:rucgo/ui/hall/hall_page.dart';
+import 'package:rucgo/ui/hall/hall_topic_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/hall_engine.dart';
@@ -44,6 +46,29 @@ class _Hall implements HallRepository {
   @override
   Future<List<HallMatter>> matters() async =>
       [for (final row in _rows('hall_apps', 'list')) HallMatter.fromJson(row)];
+
+  @override
+  Future<List<HallMatterRef>> crowd(int type) async => switch (type) {
+        1 => [(reserve: false, id: 545), (reserve: false, id: 377), (reserve: false, id: 660)],
+        2 => [(reserve: false, id: 353)],
+        _ => [],
+      };
+
+  @override
+  Future<List<HallMatterRef>> topics() async => [(reserve: false, id: 629)];
+
+  @override
+  Future<List<HallTag>> tags() async => [
+        const HallTag(id: 3, name: '生活服务', matters: [(reserve: false, id: 545)]),
+        const HallTag(id: 1, name: 'IT服务', matters: [(reserve: false, id: 377), (reserve: false, id: 353)]),
+      ];
+
+  /// 首页的专题（629）指向专题 6；内容借用「证明类业务办理」的样本，它有两组。
+  @override
+  Future<HallTopic> topic(int id) async {
+    if (id != 6) throw StateError('样本里没有专题 $id');
+    return HallTopic.fromJson(reserveObject(asJsonObject(File('test/fixtures/hall_topic.json').readAsStringSync())));
+  }
 
   @override
   Future<List<HallApplication>> applications({int page = 1, int pageSize = 20}) async => [
@@ -261,16 +286,67 @@ Future<void> _show(WidgetTester tester, Widget page, {required _Hall hall, _Pref
 }
 
 void main() {
-  testWidgets('办事大厅：我的申请、通知消息、全部事项', (tester) async {
+  testWidgets('办事大厅：我的申请、通知消息、专题、按人群推荐、搜索', (tester) async {
     await _show(tester, const HallPage(), hall: _Hall());
     expect(find.text('我的申请'), findsOneWidget);
     expect(find.text('6 条未读'), findsOneWidget);
+    expect(find.text('专题服务'), findsOneWidget);
+    expect(find.text('出国（境）业务办理'), findsOneWidget);
     expect(find.text('在学证明'), findsOneWidget);
+    expect(find.text('电子签章验伪'), findsNothing);
+    // 目录八项，停用的预约大厅不算。
+    expect(find.text('7 项'), findsOneWidget);
+
+    await tester.tap(find.text('教工服务'));
+    await tester.pump();
+    expect(find.text('电子签章验伪'), findsOneWidget);
+    expect(find.text('在学证明'), findsNothing);
+    await tester.tap(find.text('便民服务'));
+    await tester.pump();
+    expect(find.text('暂无事项'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField), '请假');
     await tester.pump();
     expect(find.text('学生教学活动请假'), findsOneWidget);
-    expect(find.text('在学证明'), findsNothing);
+    expect(find.text('出国（境）业务办理'), findsNothing);
+
+    // 停用的预约大厅（标识 3）不列，只剩指向它的那项链接事项。
+    await tester.enterText(find.byType(TextField), '成长空间');
+    await tester.pump();
+    expect(find.text('中关村校区学生社区成长空间预约'), findsOneWidget);
+  });
+
+  testWidgets('专题：点了直接进专题页，按组列；目录里有的原生打开，没有的走网页', (tester) async {
+    await _show(tester, const HallPage(), hall: _Hall());
+    await tester.tap(find.text('出国（境）业务办理'));
+    await tester.pumpAndSettle();
+    expect(find.text('毕业生证明类业务办理'), findsOneWidget);
+    expect(find.text('学生证明类业务办理'), findsOneWidget);
+    // 「毕业生学历学位证明」不在样本目录里，行尾是 ↗。
+    final graduate = find.ancestor(of: find.text('毕业生学历学位证明'), matching: find.byType(InkWell));
+    expect(find.descendant(of: graduate, matching: find.byIcon(Icons.north_east_rounded)), findsOneWidget);
+
+    await tester.tap(find.text('在读证明'));
+    await tester.pumpAndSettle();
+    expect(find.text('在学证明'), findsOneWidget);
+    expect(find.text('办事指南'), findsOneWidget);
+  });
+
+  testWidgets('全部事项：「全部」按访问量列全目录，选分类只列该类', (tester) async {
+    await _show(tester, const HallAllMattersPage(), hall: _Hall());
+    expect(find.text('电子签章验伪'), findsOneWidget);
+    expect(find.text('学生教学活动请假'), findsOneWidget);
+    await tester.tap(find.text('IT服务'));
+    await tester.pump();
+    expect(find.text('电子签章验伪'), findsOneWidget);
+    expect(find.text('学生教学活动请假'), findsNothing);
+  });
+
+  testWidgets('指向预约大厅的链接事项在应用内预约', (tester) async {
+    final space = (await _Hall().matters()).firstWhere((m) => m.id == 660);
+    await _show(tester, HallMatterPage(matter: space), hall: _Hall());
+    final apply = find.ancestor(of: find.text('前往办理'), matching: find.byType(RucButton));
+    expect(find.descendant(of: apply, matching: find.byIcon(Icons.north_east_rounded)), findsNothing);
   });
 
   testWidgets('事项页：指南原生排版，能办的给入口', (tester) async {
@@ -571,11 +647,7 @@ void main() {
         supportedLocales: L10n.supportedLocales,
         locale: const Locale('zh'),
         theme: rucTheme(Brightness.light),
-        home: const ReserveHallPage(
-          hall: HallReserveMatter(
-            id: 3, name: '学生社区成长空间预约', departments: [], views: 0, logo: null, guide: '', sourceType: 1,
-          ),
-        ),
+        home: const ReserveHallPage(hallId: 3, title: '学生社区成长空间预约'),
       ),
     ));
     await tester.pumpAndSettle();

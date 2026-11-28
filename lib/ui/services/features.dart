@@ -10,6 +10,7 @@ import '../courses/free_rooms_page.dart';
 import '../courses/grades_page.dart';
 import '../hall/hall_applications_page.dart';
 import '../hall/hall_page.dart';
+import '../hall/reserve_pages.dart';
 import '../notices/notice_list_page.dart';
 
 /// 本应用自己做成原生的功能，一项一枚图标。
@@ -95,6 +96,16 @@ final features = <AppFeature>[
     icon: Icons.event_note_outlined,
     label: (l10n) => l10n.bookingMine,
     open: (context) => _push(context, const MyReservationsPage()),
+  ),
+  // 学生社区成长空间的研讨室、活动室等，在办事大厅的预约模块里，与「预约空间」背后
+  // 的几套系统不是一处，单列一个入口。大厅标识 3 取自办事大厅里指向它的那项事项
+  // （「中关村校区学生社区成长空间预约」）的链接。
+  AppFeature(
+    id: 'communitySpace',
+    group: FeatureGroup.spaces,
+    icon: Icons.groups_outlined,
+    label: (l10n) => l10n.featureCommunitySpace,
+    open: (context) => _push(context, ReserveHallPage(hallId: 3, title: L10n.of(context).featureCommunitySpace)),
   ),
   AppFeature(
     id: 'power',

@@ -72,6 +72,7 @@ sealed class HallMatter {
         logo: logo,
         guide: guide,
         sourceType: json['source_type'] as int,
+        listed: json['status'] == 1,
       );
     }
 
@@ -162,6 +163,24 @@ class HallLinkMatter extends HallMatter {
     if (host == null) return false;
     return host == 'v.ruc.edu.cn' || RegExp(r'^10\.\d+\.\d+\.\d+$').hasMatch(host);
   }
+
+  /// 指向本站预约大厅（`/v2/reserve/hallView?id=` 或手机端 `m_hallView`）时，大厅
+  /// 标识；本应用原生打开。如「中关村校区学生社区成长空间预约」就是这样一条链接。
+  int? get reserveHallId => _sitePage(const {'hallView', 'm_hallView'});
+
+  /// 指向本站专题（`/v2/reserve/special_info?id=`，手机端 `m_special`）时，专题标识；
+  /// 本应用原生打开。如「证明类业务办理」。
+  int? get topicId => _sitePage(const {'special_info', 'm_special'});
+
+  int? _sitePage(Set<String> pages) {
+    final u = url;
+    if (u == null || u.host != 'service.ruc.edu.cn') return null;
+    final segments = u.pathSegments;
+    if (segments.length < 2 || segments[segments.length - 2] != 'reserve' || !pages.contains(segments.last)) {
+      return null;
+    }
+    return int.tryParse(u.queryParameters['id'] ?? '');
+  }
 }
 
 /// 预约大厅。
@@ -174,10 +193,15 @@ class HallReserveMatter extends HallMatter {
     required super.logo,
     required super.guide,
     required this.sourceType,
+    required this.listed,
   });
 
   /// 网页的跳转规则：1 是预约大厅，其余是单项预约。
   final int sourceType;
+
+  /// 在用（`status` 为 1）。为 2 的网页不列出（如学生社区成长空间的大厅本身，网页
+  /// 改由一条链接事项指向它），这里也不列。
+  final bool listed;
 
   @override
   Uri get entry => sourceType == 1
@@ -497,4 +521,99 @@ class HallFieldErrors implements Exception {
 
   @override
   String toString() => [message, ...texts].where((t) => t.isNotEmpty).join('\n');
+}
+
+/// 首页各栏引用的一项事项：预约大厅、单项预约与表单、链接事项各有一套标识，会重号
+/// （如标识 3 既是一项预约，也可能是一项事项），所以带上是哪一类。
+typedef HallMatterRef = ({bool reserve, int id});
+
+extension HallMatterRefOf on HallMatter {
+  HallMatterRef get ref => (reserve: this is HallReserveMatter, id: id);
+}
+
+/// 一个专题（网页「专题服务」，`app-special-topic/details`）：一段说明，下面分组列出
+/// 事项，如「证明类业务办理」分「毕业生证明类业务办理」「学生证明类业务办理」两组。
+///
+/// 照网页手机端 `m_special`：说明用的是 `desc_pc_content`（不看 `desc_mobile_*`），
+/// 组名总是显示（不看 `show_name`），组说明在 `desc_set` 为 1 时显示。
+class HallTopic {
+  const HallTopic({required this.id, required this.name, required this.description, required this.groups});
+
+  final int id;
+  final String name;
+
+  /// 说明（HTML，与办事指南同一种写法）；没有为空串。
+  final String description;
+  final List<HallTopicGroup> groups;
+
+  factory HallTopic.fromJson(Map<String, dynamic> json) {
+    // 只有一组时是数组，多组时是以序号为键的对象（如专题 3 的键是 "0"、"2"）。
+    final groups = switch (json['groups']) {
+      final Map m => m.values.toList(),
+      final List l => l,
+      final other => throw FormatException('专题 ${json['id']} 的 groups 是 ${other.runtimeType}'),
+    };
+    return HallTopic(
+      id: json['id'] as int,
+      name: '${json['name']}'.trim(),
+      description: '${json['desc_pc_content'] ?? ''}',
+      groups: [for (final g in groups) HallTopicGroup.fromJson((g as Map).cast<String, dynamic>())],
+    );
+  }
+}
+
+class HallTopicGroup {
+  const HallTopicGroup({required this.name, required this.description, required this.items});
+
+  final String name;
+
+  /// 组说明（HTML）；不显示的为空串。
+  final String description;
+  final List<HallTopicItem> items;
+
+  factory HallTopicGroup.fromJson(Map<String, dynamic> json) => HallTopicGroup(
+        name: '${json['name']}'.trim(),
+        description: '${json['desc_set']}' == '1' ? '${json['desc_content'] ?? ''}' : '',
+        items: [for (final a in (json['app'] as List)) HallTopicItem.fromJson((a as Map).cast<String, dynamic>())],
+      );
+}
+
+/// 专题里的一项：关联目录里的事项（`type` 为 1，显示专题里给的名字，可能与目录里的
+/// 不同，如「在读证明」就是「在学证明」），或一条自填的链接。
+sealed class HallTopicItem {
+  const HallTopicItem(this.name);
+
+  final String name;
+
+  factory HallTopicItem.fromJson(Map<String, dynamic> json) {
+    final name = '${json['name']}'.trim();
+    if (json['type'] == 1) return HallTopicMatter(name, json['app_id'] as int);
+    final url = Uri.tryParse('${json['url'] ?? ''}'.trim());
+    if (url == null || !url.hasScheme) throw FormatException('专题项「$name」的链接是 ${json['url']}');
+    return HallTopicLink(name, url);
+  }
+}
+
+class HallTopicMatter extends HallTopicItem {
+  const HallTopicMatter(super.name, this.id);
+
+  /// 事项标识（专题只关联表单与链接事项，不关联预约）。
+  final int id;
+
+  HallMatterRef get ref => (reserve: false, id: id);
+}
+
+class HallTopicLink extends HallTopicItem {
+  const HallTopicLink(super.name, this.url);
+
+  final Uri url;
+}
+
+/// 一个分类（「生活服务」「IT服务」……）与其中的事项。
+class HallTag {
+  const HallTag({required this.id, required this.name, required this.matters});
+
+  final int id;
+  final String name;
+  final List<HallMatterRef> matters;
 }

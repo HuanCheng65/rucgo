@@ -770,5 +770,13 @@
   "@hallImageN": {"placeholders": {"n": {"type": "int"}}},
   "hallNextStep": "Next",
   "hallPrevStep": "Back",
-  "hallDataSourceRetry": "Load again"
+  "hallDataSourceRetry": "Load again",
+  "featureCommunitySpace": "Community spaces",
+  "hallTopics": "Topics",
+  "hallAllMatters": "All services",
+  "hallAll": "All",
+  "hallCrowdStudents": "Students",
+  "hallCrowdStaff": "Staff",
+  "hallCrowdPublic": "Everyone",
+  "hallNoMatters": "No services"
 }

@@ -1025,5 +1025,13 @@
   "@hallImageN": {"placeholders": {"n": {"type": "int"}}},
   "hallNextStep": "下一步",
   "hallPrevStep": "上一步",
-  "hallDataSourceRetry": "重新加载"
+  "hallDataSourceRetry": "重新加载",
+  "featureCommunitySpace": "社区空间",
+  "hallTopics": "专题服务",
+  "hallAllMatters": "全部事项",
+  "hallAll": "全部",
+  "hallCrowdStudents": "学生服务",
+  "hallCrowdStaff": "教工服务",
+  "hallCrowdPublic": "便民服务",
+  "hallNoMatters": "暂无事项"
 }

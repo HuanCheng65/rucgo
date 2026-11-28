@@ -7,7 +7,7 @@ import 'package:rucgo/systems/json.dart';
 import 'package:rucgo/systems/reserve/reserve.dart';
 
 /// 2026-11-28 从已登录的网上办事大厅抓的响应，人名、学号、实例编号、房间已换成
-/// 合成值；目录只留了七项，覆盖每一种打开方式。
+/// 合成值；目录只留了八项，覆盖每一种打开方式。
 Map<String, dynamic> _data(String name) => reserveObject(
     asJsonObject(File('test/fixtures/$name.json').readAsStringSync()));
 
@@ -36,6 +36,28 @@ void main() {
       final weiRenDa = HallMatter.fromJson({..._rows('hall_apps', 'list').firstWhere((r) => r['id'] == 555),
         'url_mobile': 'https://v.ruc.edu.cn/servcenter/front/form/draw/1'}) as HallLinkMatter;
       expect(weiRenDa.campusOnly, isTrue);
+    });
+
+    test('指向本站专题与预约大厅的链接认得出来，其余的不认', () {
+      expect(byId<HallLinkMatter>(629).topicId, 6);
+      expect(byId<HallLinkMatter>(629).reserveHallId, isNull);
+      expect(byId<HallLinkMatter>(660).reserveHallId, 3);
+      expect(byId<HallLinkMatter>(660).topicId, isNull);
+      expect(byId<HallLinkMatter>(555).topicId, isNull);
+      expect(byId<HallLinkMatter>(555).reserveHallId, isNull);
+      expect(byId<HallReserveMatter>(3).listed, isFalse);
+    });
+
+    test('专题：多组时 groups 是对象，逐组取出；关联事项与链接分开', () {
+      final topic = HallTopic.fromJson(_data('hall_topic'));
+      expect(topic.name, '证明类业务办理');
+      expect(topic.description, isEmpty);
+      expect([for (final g in topic.groups) g.name], ['毕业生证明类业务办理', '学生证明类业务办理']);
+      final first = topic.groups[1].items.first as HallTopicMatter;
+      expect((first.name, first.ref), ('在读证明', (reserve: false, id: 377)));
+      final link = HallTopicItem.fromJson({'name': ' 外链 ', 'type': 2, 'url': 'https://example.edu.cn/a'});
+      expect(link, isA<HallTopicLink>().having((l) => l.url.host, 'host', 'example.edu.cn'));
+      expect(() => HallTopicItem.fromJson({'name': '坏链接', 'type': 2, 'url': ''}), throwsFormatException);
     });
 
     test('表单事项带指南，主管部门按分号拆开', () {

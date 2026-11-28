@@ -9,6 +9,7 @@ import '../failure.dart';
 import '../web_page.dart';
 import 'guide_view.dart';
 import 'hall_apply_page.dart';
+import 'hall_topic_page.dart';
 import 'reserve_pages.dart';
 
 /// 一个事项：主管部门、办事指南、办理入口。
@@ -98,8 +99,16 @@ class HallMatterPage extends StatelessWidget {
                           onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
                             // 网页的跳转规则：1 是预约大厅，其余直接是一处资源。
                             builder: (_) => matter.sourceType == 1
-                                ? ReserveHallPage(hall: matter)
+                                ? ReserveHallPage(hallId: matter.id, title: matter.name)
                                 : ReserveResourcePage(resourceId: matter.id, title: matter.name),
+                          )),
+                        )
+                      else if (matter case HallLinkMatter(reserveHallId: final int hallId))
+                        RucButton(
+                          label: l10n.hallApply,
+                          primary: true,
+                          onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                            builder: (_) => ReserveHallPage(hallId: hallId, title: matter.name),
                           )),
                         )
                       else
@@ -116,6 +125,42 @@ class HallMatterPage extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// 打开一项事项。指向专题的链接事项直接打开专题页：专题本身就是一组事项的入口，
+/// 没有自己的指南，与网页点了直接进专题一样；其余先到事项页看指南。
+void openHallMatter(BuildContext context, HallMatter matter) {
+  final page = switch (matter) {
+    HallLinkMatter(topicId: final int id) => HallTopicPage(topicId: id, title: matter.name),
+    _ => HallMatterPage(matter: matter),
+  };
+  Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+}
+
+/// 一组事项，一项一行，下面注主管部门。
+class HallMatterGroup extends StatelessWidget {
+  const HallMatterGroup({super.key, required this.matters});
+
+  final List<HallMatter> matters;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (i, matter) in matters.indexed)
+          RucGroupedItem(
+            first: i == 0,
+            last: i == matters.length - 1,
+            child: RucListRow(
+              title: matter.name,
+              meta: matter.departments.isEmpty ? null : matter.departments.join('、'),
+              onTap: () => openHallMatter(context, matter),
+            ),
+          ),
+      ],
     );
   }
 }
