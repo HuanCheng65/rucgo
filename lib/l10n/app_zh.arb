@@ -842,5 +842,22 @@
   "glanceBalance": "余额不足 · {amount}",
   "@glanceBalance": {"placeholders": {"amount": {"type": "String"}}},
   "glancePower": "电量不足 · {kwh} 度",
-  "@glancePower": {"placeholders": {"kwh": {"type": "String"}}}
+  "@glancePower": {"placeholders": {"kwh": {"type": "String"}}},
+  "tileWeek": "周次",
+  "tileTermAutumn": "秋季学期",
+  "tileTermSpring": "春季学期",
+  "tileTermSummer": "夏季学期",
+  "tileWeekOrdinal": "第 {week} 周",
+  "@tileWeekOrdinal": {"placeholders": {"week": {"type": "int"}}},
+  "tileWeeksTotal": "共 {count} 周",
+  "@tileWeeksTotal": {"placeholders": {"count": {"type": "int"}}},
+  "tileWeeksLeft": "还剩 {count} 周",
+  "@tileWeeksLeft": {"placeholders": {"count": {"type": "int"}}},
+  "tileCountdown": "{name}还有 {days} 天",
+  "@tileCountdown": {"placeholders": {"name": {"type": "String"}, "days": {"type": "int"}}},
+  "tileDays": "{days} 天",
+  "@tileDays": {"placeholders": {"days": {"type": "int"}}},
+  "tileFromDate": "{date}起",
+  "@tileFromDate": {"placeholders": {"date": {"type": "String"}}},
+  "tileTermStarts": "开学"
 }

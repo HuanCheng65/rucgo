@@ -148,6 +148,17 @@ final List<TileSpec> tileSpecs = [
     level: scheduleLevel,
     glance: scheduleGlance,
   ),
+  TileSpec(
+    id: 'week',
+    kind: TileKind.info,
+    icon: Icons.date_range_outlined,
+    label: (l10n) => l10n.tileWeek,
+    min: (1, 1),
+    max: (4, 4),
+    size: (2, 2),
+    build: (extent) => WeekTile(extent: extent),
+    open: (_, nav) async => nav.openTimetable(),
+  ),
   _infoTile(
     'reservations',
     min: (2, 1),

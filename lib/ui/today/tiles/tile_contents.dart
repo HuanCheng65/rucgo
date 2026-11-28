@@ -19,6 +19,7 @@ import '../../../state/academic.dart';
 import '../../../state/booking.dart';
 import '../../../state/portal.dart';
 import '../../../state/smartcard.dart';
+import '../../../state/term_calendar.dart';
 import '../../../systems/booking/booking.dart';
 import '../../../systems/portal/schedule.dart';
 import '../../../systems/smartcard/smartcard.dart';
@@ -87,9 +88,12 @@ class TileFrame extends StatelessWidget {
                 fontWeight: FontWeight.w700,
                 decoration: TextDecoration.underline,
                 decorationColor: foreground);
+    // 宽 1 左右只留 12：留 18 的话一格宽只剩 44，一句话都放不下。
     final padding = extent.single
         ? const EdgeInsets.fromLTRB(Gap.m, Gap.m - 1, Gap.m, Gap.m - 1)
-        : extent.h == 1
+        : extent.w == 1
+            ? const EdgeInsets.fromLTRB(Gap.m, Gap.l - 2, Gap.m, Gap.l - 2)
+            : extent.h == 1
             ? const EdgeInsets.fromLTRB(Gap.l, Gap.m + 1, Gap.l, Gap.m + 1)
             : const EdgeInsets.fromLTRB(Gap.l + 2, Gap.l, Gap.l + 2, Gap.l);
     final head = Row(
@@ -181,8 +185,10 @@ class _Meta extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+        // 量的时候要用与画出来同一套样式：Text 会并上外层的默认字体，TextPainter
+        // 不会，不并的话量出来的宽度与画出来的对不上。
         final painter = TextPainter(
-          text: TextSpan(text: text, style: style),
+          text: TextSpan(text: text, style: DefaultTextStyle.of(context).style.merge(style)),
           textDirection: Directionality.of(context),
           textScaler: MediaQuery.textScalerOf(context),
           maxLines: 1,
@@ -1101,6 +1107,249 @@ class IconTile extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: t.rowTitle.copyWith(fontWeight: FontWeight.w600)),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 周次
+// ---------------------------------------------------------------------------
+
+/// 学期进度：第几周、下一个节点还有几天。数据见 [TermCalendar]。
+///
+/// 「一览」平时已经写了第几周，这块侧重学期还剩多少、离考试周和放假多远。
+class WeekTile extends ConsumerWidget {
+  const WeekTile({super.key, required this.extent});
+
+  final TileExtent extent;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = L10n.of(context);
+    final calendar = ref.watch(termCalendarProvider);
+    if (!calendar.showsValue) {
+      return TileState(
+        value: calendar,
+        onRetry: () => ref.invalidate(termCalendarProvider),
+        extent: extent,
+        label: l10n.tileWeek,
+      );
+    }
+    final term = calendar.requireValue;
+    final t = context.type;
+    final locale = Localizations.localeOf(context).toString();
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+
+    // 学期名按开学的月份：九月前后开学是秋季，二三月是春季，其余是夏季学期。
+    final month = term.termStart.month;
+    final label = month >= 8
+        ? l10n.tileTermAutumn
+        : month <= 4
+            ? l10n.tileTermSpring
+            : l10n.tileTermSummer;
+    final total = l10n.tileWeeksTotal(term.weekCount);
+    final week = term.weekOf(today);
+    final during = term.during(today);
+
+    String nameOf(Milestone m) =>
+        m.kind == MilestoneKind.termStart ? l10n.tileTermStarts : m.name;
+    int daysTo(Milestone m) => m.start.difference(today).inDays;
+    final upcoming = term.after(today);
+    final next = upcoming.firstOrNull;
+    final countdown = next == null ? null : l10n.tileCountdown(nameOf(next), daysTo(next));
+
+    // 放假时没有第几周，大字写在放什么假。
+    final big = week == null ? (during?.name ?? '') : l10n.tileWeekOrdinal(week);
+    final small = week == null ? (during?.name ?? '') : '$week';
+
+    // 「第 12 周」只有数字用数字字体，「第」「周」用正文字体、小一号，像「42.6 kWh」
+    // 的单位：数字字体没有汉字，交给系统去补字形不保险。
+    Widget fig(TextStyle style) {
+      if (week == null) return _Figure(Text(big, style: style.copyWith(fontFamily: t.unit.fontFamily)));
+      final digits = '$week';
+      final at = big.indexOf(digits);
+      final unit = t.unit.copyWith(color: style.color);
+      return _Figure(Text.rich(TextSpan(children: [
+        TextSpan(text: big.substring(0, at), style: unit),
+        TextSpan(text: digits, style: style),
+        TextSpan(text: big.substring(at + digits.length), style: unit),
+      ])));
+    }
+    final strip = _WeekStrip(term: term, today: today);
+
+    if (extent.single) {
+      return TileFrame(extent: extent, label: label, body: fig(t.figureS));
+    }
+    if (extent.w == 1) {
+      // 窄条竖着排，每行只放很短的东西：大字只写数，倒计时拆成两行。
+      return TileFrame(
+        extent: extent,
+        label: label,
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (extent.h >= 3 && next != null) ...[
+              Text(nameOf(next), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.rowMeta),
+              Text(l10n.tileDays(daysTo(next)), style: t.figureS),
+              const SizedBox(height: Gap.l),
+            ],
+            _Figure(Text(small, style: t.figureL)),
+            if (week != null) Text(total, maxLines: 1, style: t.rowMeta),
+          ],
+        ),
+      );
+    }
+    if (extent.h == 1) {
+      return TileFrame(
+        extent: extent,
+        label: label,
+        meta: total,
+        body: Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            fig(t.figureS),
+            const SizedBox(width: Gap.s + 1),
+            if (extent.w >= 3 && countdown != null)
+              Expanded(
+                child: Text(countdown, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.rowTitle),
+              ),
+          ],
+        ),
+      );
+    }
+    if (extent.w == 2 && extent.h == 2) {
+      return TileFrame(
+        extent: extent,
+        label: label,
+        meta: total,
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            fig(t.figureL),
+            Text(countdown ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: t.rowMeta),
+          ],
+        ),
+      );
+    }
+    if (extent.h == 2) {
+      return TileFrame(
+        extent: extent,
+        label: label,
+        meta: total,
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                fig(t.figureL),
+                const SizedBox(width: Gap.l),
+                if (next != null)
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(countdown!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: t.rowTitle.copyWith(fontWeight: FontWeight.w600)),
+                        Text(l10n.tileFromDate(DateFormat.MMMd(locale).format(next.start)),
+                            maxLines: 1, style: t.rowMeta),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: Gap.s),
+            strip,
+          ],
+        ),
+      );
+    }
+    // 高块：大字、周格，下面列出接下来的几个节点。
+    final left = week == null ? null : term.weekCount - week;
+    return TileFrame(
+      extent: extent,
+      label: label,
+      meta: total,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              fig(t.figureL),
+              if (left != null && extent.w >= 3) ...[
+                const SizedBox(width: Gap.l),
+                Text(l10n.tileWeeksLeft(left), style: t.rowMeta),
+              ],
+            ],
+          ),
+          const SizedBox(height: Gap.s),
+          strip,
+          const SizedBox(height: Gap.xs),
+          for (final m in upcoming.take(extent.w >= 3 ? 3 : 2))
+            _Row(
+              lead: extent.w >= 3 ? DateFormat.Md(locale).format(m.start) : null,
+              text: nameOf(m),
+              trailing: l10n.tileDays(daysTo(m)),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 一格一周：过去的灰，本周深色，考试周斜着标出来。
+class _WeekStrip extends StatelessWidget {
+  const _WeekStrip({required this.term, required this.today});
+
+  final TermCalendar term;
+  final DateTime today;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final current = term.weekOf(today);
+    final exams = term.milestones.where((m) => m.kind == MilestoneKind.exams);
+    bool isExam(int week) {
+      final monday = term.termStart.add(Duration(days: (week - 1) * DateTime.daysPerWeek));
+      final sunday = monday.add(const Duration(days: 6));
+      return exams.any((m) => !m.start.isAfter(sunday) && !m.end.isBefore(monday));
+    }
+
+    return SizedBox(
+      height: 8,
+      // 拉满高度：格子是没有内容的色块，不拉就是零高、什么都看不见。
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var w = 1; w <= term.weekCount; w++) ...[
+            if (w > 1) const SizedBox(width: 2),
+            Expanded(
+              child: DecoratedBox(
+                decoration: ShapeDecoration(
+                  shape: rucShape(Radii.mark / 2),
+                  color: w == current
+                      ? c.textPrimary
+                      : current != null && w < current
+                          ? c.textTertiary.withValues(alpha: 0.55)
+                          : isExam(w)
+                              ? c.brand.withValues(alpha: 0.35)
+                              : c.surfaceMuted,
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

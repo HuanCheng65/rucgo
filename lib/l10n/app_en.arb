@@ -584,5 +584,22 @@
   "glanceBalance": "Low balance · {amount}",
   "@glanceBalance": {"placeholders": {"amount": {"type": "String"}}},
   "glancePower": "Low power · {kwh} kWh",
-  "@glancePower": {"placeholders": {"kwh": {"type": "String"}}}
+  "@glancePower": {"placeholders": {"kwh": {"type": "String"}}},
+  "tileWeek": "Term week",
+  "tileTermAutumn": "Autumn term",
+  "tileTermSpring": "Spring term",
+  "tileTermSummer": "Summer term",
+  "tileWeekOrdinal": "Week {week}",
+  "@tileWeekOrdinal": {"placeholders": {"week": {"type": "int"}}},
+  "tileWeeksTotal": "{count} weeks",
+  "@tileWeeksTotal": {"placeholders": {"count": {"type": "int"}}},
+  "tileWeeksLeft": "{count} weeks left",
+  "@tileWeeksLeft": {"placeholders": {"count": {"type": "int"}}},
+  "tileCountdown": "{name} in {days} days",
+  "@tileCountdown": {"placeholders": {"name": {"type": "String"}, "days": {"type": "int"}}},
+  "tileDays": "{days} d",
+  "@tileDays": {"placeholders": {"days": {"type": "int"}}},
+  "tileFromDate": "From {date}",
+  "@tileFromDate": {"placeholders": {"date": {"type": "String"}}},
+  "tileTermStarts": "Term starts"
 }
