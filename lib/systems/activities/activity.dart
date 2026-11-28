@@ -70,6 +70,10 @@ class ActivitySummary {
   final DateTime registrationCloses;
 
   /// 名额（`allowednum`）与已报名人数（`registernum`）。
+  ///
+  /// **不能拿来判断本人能不能报。**2026-11-29 实测：一个活动列表里是名额 45、已报
+  /// 0，详情页按钮却是「名额已满」——名额可能按人群分配。能不能报只看
+  /// [RegistrationState]。
   final int capacity;
   final int registered;
 

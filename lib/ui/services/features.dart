@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../l10n/l10n.dart';
+import '../activities/activities_page.dart';
 import '../booking/booking_page.dart';
 import '../booking/my_reservations_page.dart';
 import '../card/electricity_page.dart';
@@ -106,6 +107,13 @@ final features = <AppFeature>[
     icon: Icons.groups_outlined,
     label: (l10n) => l10n.featureCommunitySpace,
     open: (context) => _push(context, ReserveHallPage(hallId: 3, title: L10n.of(context).featureCommunitySpace)),
+  ),
+  AppFeature(
+    id: 'activities',
+    group: FeatureGroup.life,
+    icon: Icons.local_activity_outlined,
+    label: (l10n) => l10n.featureActivities,
+    open: (context) => _push(context, const ActivitiesPage()),
   ),
   AppFeature(
     id: 'power',
