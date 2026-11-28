@@ -1,4 +1,4 @@
-import 'dart:ui' show ImageFilter;
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -12,7 +12,7 @@ const barHeight = 52.0;
 
 /// 顶部吸顶层下缘往下拖出的那段渐隐的高度：模糊与底色在这一段里淡到没有，内容
 /// 不是被一条直线切开，而是慢慢没进去。
-const _fadeTail = 18.0;
+const _fadeTail = 24.0;
 
 /// 页面的骨架。所有可以滚动的页面都用它，一级页（标签页）与二级页同一个组件。
 ///
@@ -95,10 +95,14 @@ class _RucPageState extends State<RucPage> {
   /// 值：大标题可能折行，下面还可能挂着 [RucPage.header]。
   final _largeHeight = ValueNotifier<double>(0);
 
+  /// [RucPage.pinned] 那一行实际有多高，列表里要给它留出同样高的一段。
+  final _pinnedHeight = ValueNotifier<double>(0);
+
   @override
   void dispose() {
     _offset.dispose();
     _largeHeight.dispose();
+    _pinnedHeight.dispose();
     super.dispose();
   }
 
@@ -115,6 +119,11 @@ class _RucPageState extends State<RucPage> {
     final hasPinned = widget.pinned != null;
     final children = widget.children;
 
+    final barBottom = inset.top + barHeight;
+
+    // 顶栏、吸顶行与它们背后的模糊都不在列表里，而是叠在列表上面：模糊要盖住从屏
+    // 幕顶端到吸顶区下缘的一整片，一层就够，分在两个吸顶块里各糊各的，接缝处必然
+    // 断开。列表里只给它们留出同样高的空位。
     Widget scroll = CustomScrollView(
       controller: widget.controller,
       keyboardDismissBehavior: widget.keyboardDismissBehavior,
@@ -122,17 +131,7 @@ class _RucPageState extends State<RucPage> {
           ? null
           : const AlwaysScrollableScrollPhysics(),
       slivers: [
-        PinnedHeaderSliver(
-          child: _TopBar(
-            title: widget.title,
-            actions: widget.actions,
-            offset: _offset,
-            // 没有大标题时，小标题从一开始就在。
-            largeHeight: widget.large ? _largeHeight : null,
-            // 渐隐的尾巴只拖在最下面那一层吸顶的东西上。
-            tail: !hasPinned,
-          ),
-        ),
+        SliverToBoxAdapter(child: SizedBox(height: barBottom)),
         if (widget.large)
           SliverToBoxAdapter(
             child: _MeasureHeight(
@@ -148,11 +147,10 @@ class _RucPageState extends State<RucPage> {
             ),
           ),
         if (hasPinned)
-          PinnedHeaderSliver(
-            child: _PinnedRow(
-              offset: _offset,
-              largeHeight: widget.large ? _largeHeight : null,
-              child: widget.pinned!,
+          SliverToBoxAdapter(
+            child: ValueListenableBuilder(
+              valueListenable: _pinnedHeight,
+              builder: (context, h, _) => SizedBox(height: h),
             ),
           ),
         if (children != null)
@@ -175,9 +173,44 @@ class _RucPageState extends State<RucPage> {
       );
     }
 
-    Widget page = NotificationListener<ScrollNotification>(
-      onNotification: _onScroll,
-      child: scroll,
+    final large = widget.large ? _largeHeight : null;
+    Widget page = Stack(
+      children: [
+        NotificationListener<ScrollNotification>(
+          onNotification: _onScroll,
+          child: scroll,
+        ),
+        Positioned.fill(
+          child: IgnorePointer(
+            child: _ChromeBlur(
+              offset: _offset,
+              largeHeight: large,
+              pinnedHeight: hasPinned ? _pinnedHeight : null,
+              barBottom: barBottom,
+            ),
+          ),
+        ),
+        if (hasPinned)
+          _PinnedRow(
+            offset: _offset,
+            largeHeight: large,
+            barBottom: barBottom,
+            onHeight: (h) => _pinnedHeight.value = h,
+            child: widget.pinned!,
+          ),
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          child: _TopBar(
+            title: widget.title,
+            actions: widget.actions,
+            offset: _offset,
+            // 没有大标题时，小标题从一开始就在。
+            largeHeight: large,
+          ),
+        ),
+      ],
     );
     if (widget.bottomBar case final bar?) {
       page = Column(
@@ -321,7 +354,6 @@ class _TopBar extends StatelessWidget {
     required this.actions,
     required this.offset,
     required this.largeHeight,
-    required this.tail,
   });
 
   final String title;
@@ -330,29 +362,21 @@ class _TopBar extends StatelessWidget {
 
   /// 为空表示没有大标题。
   final ValueNotifier<double>? largeHeight;
-  final bool tail;
 
   @override
   Widget build(BuildContext context) {
     final large = largeHeight;
     return ListenableBuilder(
       listenable: Listenable.merge([offset, ?large]),
-      builder: (context, _) {
-        final y = offset.value;
-        final titleOpacity = large == null
+      builder: (context, _) => _BarRow(
+        title: title,
+        // 大标题差不多整个没进顶栏以后，小标题才淡入：两个标题不同时出现。
+        titleOpacity: large == null
             ? 1.0
-            : ((y - large.value * 0.45) / (large.value * 0.2)).clamp(0.0, 1.0);
-        return _Backdrop(
-          // 内容一钻到顶栏下面就铺模糊；还没滚动时顶栏是透明的，与页面连成一片。
-          opacity: (y / Gap.m).clamp(0.0, 1.0),
-          tail: tail,
-          child: _BarRow(
-            title: title,
-            titleOpacity: titleOpacity,
-            actions: actions,
-          ),
-        );
-      },
+            : ((offset.value - large.value * 0.7) / (large.value * 0.25))
+                .clamp(0.0, 1.0),
+        actions: actions,
+      ),
     );
   }
 }
@@ -437,7 +461,7 @@ class _LargeTitle extends StatelessWidget {
         final h = height.value;
         // 往上滚时一边走一边淡出；不做字号插值，中文在缩放过程中容易发糊。
         final opacity =
-            h == 0 ? 1.0 : (1 - offset.value / (h * 0.6)).clamp(0.0, 1.0);
+            h == 0 ? 1.0 : (1 - offset.value / (h * 0.7)).clamp(0.0, 1.0);
         return Opacity(opacity: opacity, child: child);
       },
       child: Padding(
@@ -458,15 +482,20 @@ class _LargeTitle extends StatelessWidget {
   }
 }
 
+/// 吸顶行：跟着大标题往上走，碰到顶栏下缘就停住。
 class _PinnedRow extends StatelessWidget {
   const _PinnedRow({
     required this.offset,
     required this.largeHeight,
+    required this.barBottom,
+    required this.onHeight,
     required this.child,
   });
 
   final ValueNotifier<double> offset;
   final ValueNotifier<double>? largeHeight;
+  final double barBottom;
+  final ValueChanged<double> onHeight;
   final Widget child;
 
   @override
@@ -474,97 +503,82 @@ class _PinnedRow extends StatelessWidget {
     final large = largeHeight;
     return ListenableBuilder(
       listenable: Listenable.merge([offset, ?large]),
-      builder: (context, child) => _Backdrop(
-        // 大标题滚完以后，内容才开始钻到这一行底下。
-        opacity: ((offset.value - (large?.value ?? 0)) / Gap.m).clamp(0.0, 1.0),
-        tail: true,
+      builder: (context, child) => Positioned(
+        top: barBottom + math.max(0, (large?.value ?? 0) - offset.value),
+        left: 0,
+        right: 0,
         child: child!,
       ),
-      child: child,
+      child: _MeasureHeight(onHeight: onHeight, child: child),
     );
   }
 }
 
-/// 吸顶层的底：页面底色由浓到淡，叠几层模糊，越往上越糊。
+/// 顶部吸顶区背后的底：页面底色由浓到淡，叠一层越往下越清的渐进模糊。
 ///
-/// 渐进模糊是用几层裁切高度不同的 [BackdropFilter] 叠出来的：最下面那层只糊一点、
-/// 一直拖到尾巴末端，越往上的层越糊、越短。比起在一层模糊外面套渐变遮罩，这样在
-/// 安卓的渲染后端上都靠得住。
-class _Backdrop extends StatelessWidget {
-  const _Backdrop({
-    required this.opacity,
-    required this.tail,
-    required this.child,
+/// 只在内容真的钻到顶栏底下时出现，还没滚动时顶栏是透明的，与页面连成一片。盖住
+/// 的范围从屏幕顶端（状态栏也在内）到吸顶区的下缘，再往下拖一段渐隐的尾巴：内容
+/// 不是被一条直线切开，而是慢慢没进去。
+///
+/// 渐进模糊用 liquid_glass_widgets 的 [ProgressiveBlur]：一次取背景、在着色器里按
+/// 位置改变模糊半径。几层裁切高度不同的 [BackdropFilter] 叠出来的做法每层边上都
+/// 有一道硬边；在模糊外面套 [ShaderMask] 的做法在 Impeller 上根本不生效。
+class _ChromeBlur extends StatelessWidget {
+  const _ChromeBlur({
+    required this.offset,
+    required this.largeHeight,
+    required this.pinnedHeight,
+    required this.barBottom,
   });
 
-  final double opacity;
-  final bool tail;
-  final Widget child;
-
-  static const _layers = [(sigma: 2.0, reach: 1.0), (sigma: 5.0, reach: 0.55), (sigma: 10.0, reach: 0.0)];
+  final ValueNotifier<double> offset;
+  final ValueNotifier<double>? largeHeight;
+  final ValueNotifier<double>? pinnedHeight;
+  final double barBottom;
 
   @override
   Widget build(BuildContext context) {
     final bg = context.colors.background;
-    final extra = tail ? _fadeTail : 0.0;
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        if (opacity > 0)
-          Positioned(
-            left: 0,
-            right: 0,
-            top: 0,
-            bottom: -extra,
-            child: IgnorePointer(
-              child: Opacity(
-                opacity: opacity,
-                child: LayoutBuilder(
-                  builder: (context, box) {
-                    final h = box.maxHeight;
-                    // 底色在顶栏本体里保持够浓，压得住状态栏图标后面的内容；到
-                    // 尾巴里才淡到零。
-                    final solid = h == 0 ? 1.0 : (h - extra) / h;
-                    return Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        for (final layer in _layers)
-                          Positioned(
-                            left: 0,
-                            right: 0,
-                            top: 0,
-                            bottom: extra * (1 - layer.reach),
-                            child: ClipRect(
-                              child: BackdropFilter(
-                                filter: ImageFilter.blur(
-                                    sigmaX: layer.sigma, sigmaY: layer.sigma),
-                                child: const SizedBox.expand(),
-                              ),
-                            ),
-                          ),
-                        DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [
-                                bg.withValues(alpha: 0.86),
-                                bg.withValues(alpha: 0.72),
-                                bg.withValues(alpha: 0),
-                              ],
-                              stops: [0, solid, 1],
-                            ),
-                          ),
-                        ),
+    final large = largeHeight;
+    final pinned = pinnedHeight;
+    return ListenableBuilder(
+      listenable: Listenable.merge([offset, ?large, ?pinned]),
+      builder: (context, _) {
+        final y = offset.value;
+        // 渐显：滚进去的头一小段里由无到有，不是一下子冒出来。
+        final t = (y / Gap.m).clamp(0.0, 1.0);
+        if (t == 0) return const SizedBox.shrink();
+        // 吸顶行停住以后，内容也钻到它底下，模糊跟着盖到它的下缘。
+        final stuck = pinned != null && y >= (large?.value ?? 0);
+        final solid = barBottom + (stuck ? pinned.value : 0);
+        final height = solid + _fadeTail;
+        return Align(
+          alignment: Alignment.topCenter,
+          child: SizedBox(
+            height: height,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                ProgressiveBlur(maxSigma: 14 * t, falloff: 2.2),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        bg.withValues(alpha: 0.78 * t),
+                        bg.withValues(alpha: 0.62 * t),
+                        bg.withValues(alpha: 0),
                       ],
-                    );
-                  },
+                      stops: [0, solid / height, 1],
+                    ),
+                  ),
                 ),
-              ),
+              ],
             ),
           ),
-        child,
-      ],
+        );
+      },
     );
   }
 }

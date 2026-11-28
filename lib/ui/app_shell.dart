@@ -1,5 +1,3 @@
-import 'dart:ui' show ImageFilter;
-
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
@@ -206,37 +204,34 @@ class _FloatingBar extends StatelessWidget {
           // 渐隐的底只在底栏露着时才有：底栏让开以后，内容一直读到屏幕底边。
           Positioned.fill(
             child: IgnorePointer(
-              child: AnimatedOpacity(
-                opacity: hidden ? 0 : 1,
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(end: hidden ? 0 : 1),
                 duration: const Duration(milliseconds: 200),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    for (final (sigma, from) in const [(3.0, 0.0), (10.0, 0.45)])
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        top: fade * from,
-                        child: ClipRect(
-                          child: BackdropFilter(
-                            filter:
-                                ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-                            child: const SizedBox.expand(),
+                builder: (context, t, _) => t == 0
+                    ? const SizedBox.shrink()
+                    // 越往下越糊、底色越浓，到底栏上方一段渐渐清楚。与顶栏同一种
+                    // 渐进模糊，见 RucPage。
+                    : Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          ProgressiveBlur(
+                            maxSigma: 6 * t,
+                            direction: ProgressiveBlurDirection.bottomToTop,
                           ),
-                        ),
+                          DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  bg.withValues(alpha: 0),
+                                  bg.withValues(alpha: 0.7 * t),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [bg.withValues(alpha: 0), bg.withValues(alpha: 0.6)],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
               ),
             ),
           ),

@@ -38,8 +38,9 @@ Future<void> main() async {
   // 打开同样的效果；系统栏的图标颜色由各页面的 RucSystemBars 定。
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
 
-  // 液态玻璃的着色器先从磁盘读进内存，免得第一帧闪白或卡一下。
+  // 液态玻璃与渐进模糊的着色器先读进内存，免得第一帧闪白或卡一下。
   await LiquidGlassWidgets.initialize();
+  await ProgressiveBlur.preload();
 
   final store = await SessionStore.open();
 
