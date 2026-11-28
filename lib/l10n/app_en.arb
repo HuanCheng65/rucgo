@@ -530,5 +530,14 @@
   "tileFreeRoomsShort": "Free rooms",
   "tileFreeRoomsClosed": "No more periods today",
   "tileFreeRoomsBest": "{free} free in {building}",
-  "@tileFreeRoomsBest": {"placeholders": {"building": {"type": "String"}, "free": {"type": "int"}}}
+  "@tileFreeRoomsBest": {"placeholders": {"building": {"type": "String"}, "free": {"type": "int"}}},
+  "tileEdit": "Edit",
+  "tileAdd": "Add tile",
+  "tileRemove": "Remove",
+  "tileReset": "Reset",
+  "tileResetTitle": "Reset layout?",
+  "tileResetBody": "Today will go back to the original tiles and arrangement. The current layout will not be kept.",
+  "tileKindInfo": "Information",
+  "tileKindFeature": "Features",
+  "tileKindAction": "Actions"
 }

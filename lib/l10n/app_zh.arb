@@ -794,5 +794,14 @@
   "tileFreeRoomsShort": "空教室",
   "tileFreeRoomsClosed": "今天没有可查的时段了",
   "tileFreeRoomsBest": "{building}空 {free} 间",
-  "@tileFreeRoomsBest": {"placeholders": {"building": {"type": "String"}, "free": {"type": "int"}}}
+  "@tileFreeRoomsBest": {"placeholders": {"building": {"type": "String"}, "free": {"type": "int"}}},
+  "tileEdit": "编辑",
+  "tileAdd": "添加磁贴",
+  "tileRemove": "移除",
+  "tileReset": "恢复默认",
+  "tileResetTitle": "恢复默认布局？",
+  "tileResetBody": "「今天」页会换回最初的几块磁贴与排法，现在的布局不保留。",
+  "tileKindInfo": "信息",
+  "tileKindFeature": "功能",
+  "tileKindAction": "操作"
 }

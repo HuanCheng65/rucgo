@@ -61,6 +61,29 @@ class TileSpec {
   final bool Function(WidgetRef ref)? hidden;
 }
 
+/// 一块的大小能改到多大多小。叠放时取各层上下限的交集：每一层在这个大小下都要
+/// 画得下。
+class TileLimits {
+  const TileLimits(this.minW, this.minH, this.maxW, this.maxH);
+
+  factory TileLimits.of(List<String> members) {
+    final specs = members.map(tileSpec);
+    int most(Iterable<int> v) => v.reduce((a, b) => a > b ? a : b);
+    int least(Iterable<int> v) => v.reduce((a, b) => a < b ? a : b);
+    return TileLimits(
+      most(specs.map((s) => s.min.$1)),
+      most(specs.map((s) => s.min.$2)),
+      least(specs.map((s) => s.max.$1)),
+      least(specs.map((s) => s.max.$2)),
+    );
+  }
+
+  final int minW;
+  final int minH;
+  final int maxW;
+  final int maxH;
+}
+
 AppFeature _feature(String id) => features.firstWhere((f) => f.id == id);
 
 /// 磁贴作为一个功能入口：图标与名字照搬功能登记处，点了打开那个功能。
