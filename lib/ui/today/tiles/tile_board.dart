@@ -15,8 +15,8 @@ import 'tile_surface.dart';
 
 /// 「今天」页的磁贴网格：四列，格子是正方形，块与块之间隔 [tileGap]。
 ///
-/// 位置与大小来自 [todayTilesProvider]。看的时候收起的磁贴（见 [TileSpec.hidden]）
-/// 不占地方，其余的往上补齐；存下来的布局不因此改变，收起的那块回来时还在原处。
+/// 位置与大小来自 [todayTilesProvider]。磁贴没有内容时也留在原处（各自换成
+/// 入口或一句说明），不收起：位置是人自己排的，一块收起、下面整体上移会打乱它。
 ///
 /// 编辑时所有磁贴都显示出来，略微缩小，左上角是移除，右下角是拖柄：
 /// - **拖动**：按住磁贴拖。看的时候长按也进入编辑并直接拖起来。
@@ -209,21 +209,9 @@ class _TileBoardState extends ConsumerState<TileBoard> {
   @override
   Widget build(BuildContext context) {
     final slots = ref.watch(todayTilesProvider);
-    final editing = widget.editing;
-    final shown = [
-      for (final slot in slots)
-        if (editing || !(tileSpec(slot.members.first).hidden?.call(ref) ?? false)) slot,
-    ];
     final active = _drag ?? _resize;
-    final rects = {
-      for (final r in active?.preview ??
-          (editing
-              ? [for (final s in shown) s.rect]
-              : compact([for (final s in shown) s.rect])))
-        r.key: r,
-    };
-    // 拖动、改大小都从存下来的完整布局算起，收起的那几块也在里面。
     final stored = [for (final s in slots) s.rect];
+    final rects = {for (final r in active?.preview ?? stored) r.key: r};
     _previous = _contents;
     _contents = {};
 
@@ -234,9 +222,9 @@ class _TileBoardState extends ConsumerState<TileBoard> {
       final rows = gridHeight(rects.values) + (_drag != null ? 1 : 0);
       final drag = _drag;
       final ordered = [
-        for (final s in shown)
+        for (final s in slots)
           if (s.key != active?.key) s,
-        for (final s in shown)
+        for (final s in slots)
           if (s.key == active?.key) s,
       ];
 

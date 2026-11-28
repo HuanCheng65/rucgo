@@ -14,6 +14,7 @@ import '../../../systems/booking/booking.dart';
 import '../../../systems/portal/schedule.dart';
 import '../../../systems/smartcard/smartcard.dart';
 import '../../async_view.dart';
+import '../../booking/booking_page.dart';
 import '../../card/card_format.dart';
 import '../../card/electricity_page.dart';
 import '../../format.dart';
@@ -303,6 +304,7 @@ class ReservationsTile extends ConsumerWidget {
       return _pending(records, () => ref.invalidate(myReservationsProvider));
     }
     final upcoming = upcomingReservations(records.requireValue);
+    if (upcoming.isEmpty) return _NoReservations(extent: extent);
     String when((Reservation, bool) item) => item.$2
         ? l10n.todayReservationTomorrow(reservationSpan(item.$1))
         : l10n.todayReservationToday(reservationSpan(item.$1));
@@ -315,15 +317,11 @@ class ReservationsTile extends ConsumerWidget {
           children: [
             TileLabel(l10n.bookingMine),
             const Spacer(),
-            if (upcoming.isEmpty)
-              Text(l10n.tileNoReservations, style: t.rowMeta)
-            else ...[
-              Text(when(upcoming.first), style: t.rowMeta),
-              Text(upcoming.first.$1.roomName,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.rowTitle.copyWith(fontWeight: FontWeight.w600)),
-            ],
+            Text(when(upcoming.first), style: t.rowMeta),
+            Text(upcoming.first.$1.roomName,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: t.rowTitle.copyWith(fontWeight: FontWeight.w600)),
           ],
         ),
       );
@@ -334,6 +332,52 @@ class ReservationsTile extends ConsumerWidget {
       count: upcoming.length,
       row: (i) => RucCompactRow(
           title: upcoming[i].$1.roomName, trailing: when(upcoming[i])),
+    );
+  }
+}
+
+/// 今明两天没有预约：磁贴留在原处，变成订一间的入口。
+///
+/// 磁贴是人自己排的，一块突然收起、下面整体往上挪，会打乱记住的位置；空着又没有
+/// 用处。这时最可能要做的就是去订，点一下直接到「预约空间」。
+class _NoReservations extends StatelessWidget {
+  const _NoReservations({required this.extent});
+
+  final TileExtent extent;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final c = context.colors;
+    final t = context.type;
+    final message = Text(l10n.tileNoReservations,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: t.rowTitle.copyWith(color: c.textSecondary));
+    final action = Text(l10n.tileGoBook, style: t.action);
+    return TileTap(
+      onTap: () => Navigator.of(context)
+          .push(MaterialPageRoute<void>(builder: (_) => const BookingPage())),
+      child: TileSurface(
+        child: extent.row
+            ? Row(
+                children: [
+                  Expanded(child: message),
+                  const SizedBox(width: Gap.m),
+                  action,
+                ],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TileLabel(l10n.bookingMine),
+                  const Spacer(),
+                  message,
+                  const SizedBox(height: Gap.xs),
+                  action,
+                ],
+              ),
+      ),
     );
   }
 }

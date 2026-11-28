@@ -52,13 +52,14 @@ class TileSlot {
   }
 }
 
-/// 第一次打开时的布局：就是改成磁贴之前「今天」页的样子，看不出变化。
+/// 第一次打开时的布局：大体是改成磁贴之前「今天」页的样子。预约只占一行：多数
+/// 时候没有预约，那时它是去订的入口，不必占两行。
 const defaultTodayTiles = [
   TileSlot(key: 'schedule', members: ['schedule'], rect: GridRect('schedule', 0, 0, 4, 3)),
-  TileSlot(key: 'reservations', members: ['reservations'], rect: GridRect('reservations', 0, 3, 4, 2)),
-  TileSlot(key: 'balance', members: ['balance'], rect: GridRect('balance', 0, 5, 2, 2)),
-  TileSlot(key: 'power', members: ['power'], rect: GridRect('power', 2, 5, 2, 2)),
-  TileSlot(key: 'notices', members: ['notices'], rect: GridRect('notices', 0, 7, 4, 3)),
+  TileSlot(key: 'reservations', members: ['reservations'], rect: GridRect('reservations', 0, 3, 4, 1)),
+  TileSlot(key: 'balance', members: ['balance'], rect: GridRect('balance', 0, 4, 2, 2)),
+  TileSlot(key: 'power', members: ['power'], rect: GridRect('power', 2, 4, 2, 2)),
+  TileSlot(key: 'notices', members: ['notices'], rect: GridRect('notices', 0, 6, 4, 3)),
 ];
 
 /// 存布局的键，与设置项在同一个 [SharedPreferencesWithCache] 里。
