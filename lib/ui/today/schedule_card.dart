@@ -1,17 +1,12 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
-import '../../auth/topology.dart';
-import '../../design/components.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
-import '../../systems/loadable.dart';
+import '../../state/portal.dart';
 import '../../systems/portal/schedule.dart';
-import '../app_context.dart';
-import '../failure.dart';
-import '../web_page.dart';
+import '../async_view.dart';
 
 /// 「今天」页的日程磁贴：接下来那件事最大，今天剩下的排在它下面。
 ///
@@ -24,93 +19,22 @@ import '../web_page.dart';
 ///
 /// 课的颜色借课表的：同一门课在两个页面上是同一个颜色，一眼就对得上。只读本机缓存
 /// 的课表，不为配色多打一次研究生系统；没缓存过就用中性色。
-class ScheduleCard extends StatefulWidget {
-  const ScheduleCard({super.key, required this.app});
-
-  final AppContext app;
+class ScheduleCard extends ConsumerWidget {
+  const ScheduleCard({super.key});
 
   @override
-  State<ScheduleCard> createState() => _ScheduleCardState();
-}
-
-class _ScheduleCardState extends State<ScheduleCard> {
-  Loadable<ScheduleDay> _state = const Loading();
-
-  /// 班级名（如「网络与通信01」）→ 课程名与色板序号。
-  Map<String, ({String course, int tint})> _courses = const {};
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    setState(() => _state = const Loading());
-
-    final next = await loadInto(() async {
-      final today = DateTime.now();
-      final days = await widget.app.portal.schedule(from: today, to: today);
-      if (days.isEmpty) {
-        // 问的那天必然在返回里，哪怕它没有事。一天都没有说明接口的形状变了，
-        // 交出一份空日程会显示成「今天没有安排」，把故障说成了闲适。
-        throw StateError('日程接口没有返回今天，问的是 $today');
-      }
-      return days.first;
-    });
-    final courses = await _cachedCourses();
-
-    if (mounted) {
-      setState(() {
-        _state = next;
-        _courses = courses;
-      });
-    }
-  }
-
-  /// 从本机缓存的课表里取「班级名 → 课程名、颜色」。
-  ///
-  /// 没开过课表页就没有缓存，返回空表。缓存读坏了（内容解析不了、文件读不了）也当
-  /// 作没有：颜色只是锦上添花，不该因为它让日程本身显示不出来；同一份缓存坏了，
-  /// 课表页打开时会照常把错误报出来，不会被这里藏住。
-  Future<Map<String, ({String course, int tint})>> _cachedCourses() async {
-    try {
-      final graduate = widget.app.graduate;
-      final term = (await graduate.cachedTerms())?.value.firstOrNull;
-      if (term == null) return const {};
-      final cached = await graduate.cachedTimetable(term);
-      if (cached == null) return const {};
-      final shown = cached.value;
-      return {
-        for (final task in shown.timetable.courses)
-          task.className: (
-            course: task.courseName,
-            tint: shown.tints.of(task.classCode),
-          ),
-      };
-    } on FormatException {
-      return const {};
-    } on FileSystemException {
-      return const {};
-    }
-  }
-
-  Future<void> _signIn(RemoteSystem system) async {
-    if (await presentLogin(context, widget.app, system) && mounted) {
-      await _load();
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return switch (_state) {
-      Loading() => _shell(context, RucMessage.loading()),
-      NeedsLogin(system: final system) => _shell(
-          context, RucNeedsLogin(system: system, onSignIn: () => _signIn(system))),
-      Failed(error: final error) =>
-        _shell(context, RucFailure(error: error, onRetry: _load)),
-      Ready(value: final day) => _day(context, day),
-    };
+  Widget build(BuildContext context, WidgetRef ref) {
+    final day = ref.watch(todayScheduleProvider);
+    final courses = ref.watch(scheduleCoursesProvider).value ?? const {};
+    if (day.showsValue) return _day(context, day.requireValue, courses);
+    return _shell(
+      context,
+      RucAsync(
+        value: day,
+        onRetry: () => ref.invalidate(todayScheduleProvider),
+        data: (_) => const SizedBox.shrink(),
+      ),
+    );
   }
 
   Widget _shell(BuildContext context, Widget child) => Container(
@@ -125,7 +49,8 @@ class _ScheduleCardState extends State<ScheduleCard> {
   ///
   /// **下一节课整块用这门课的颜色，不在白卡片左边挂色条。**后者是用户明确否掉的
   /// 那种一眼像模板的画法；整块底色与课表页的课程块是同一种语言。
-  Widget _day(BuildContext context, ScheduleDay day) {
+  Widget _day(BuildContext context, ScheduleDay day,
+      Map<String, ({String course, int tint})> courses) {
     final l10n = L10n.of(context);
     final c = context.colors;
     final t = context.type;
@@ -157,7 +82,7 @@ class _ScheduleCardState extends State<ScheduleCard> {
             ),
           )
         else ...[
-          _Next(event: timed.first, course: _courses[timed.first.title]),
+          _Next(event: timed.first, course: courses[timed.first.title]),
           if (timed.length > 1) ...[
             const SizedBox(height: Gap.m - 2),
             _shell(
@@ -167,7 +92,7 @@ class _ScheduleCardState extends State<ScheduleCard> {
                 child: Column(
                   children: [
                     for (final event in timed.skip(1))
-                      _Later(event: event, course: _courses[event.title]),
+                      _Later(event: event, course: courses[event.title]),
                   ],
                 ),
               ),

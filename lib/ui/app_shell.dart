@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/l10n.dart';
-import 'app_context.dart';
 import 'card/card_page.dart';
 import 'services/services_page.dart';
 import 'timetable/timetable_page.dart';
@@ -20,9 +19,7 @@ import 'today/today_page.dart';
 /// 系统不单独占一个标签页——那等于给 WebView 套了个标签页的壳，正是原门户「快捷
 /// 导航」的错误。
 class AppShell extends StatefulWidget {
-  const AppShell({super.key, required this.app});
-
-  final AppContext app;
+  const AppShell({super.key});
 
   @override
   State<AppShell> createState() => _AppShellState();
@@ -40,13 +37,10 @@ class _AppShellState extends State<AppShell> {
       body: IndexedStack(
         index: _index,
         children: [
-          TodayPage(
-            app: widget.app,
-            onOpenCard: () => setState(() => _index = 2),
-          ),
-          TimetablePage(app: widget.app),
-          CardPage(app: widget.app),
-          ServicesPage(app: widget.app),
+          TodayPage(onOpenCard: () => setState(() => _index = 2)),
+          const TimetablePage(),
+          const CardPage(),
+          const ServicesPage(),
         ],
       ),
       bottomNavigationBar: NavigationBar(

@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
-import '../../systems/loadable.dart';
-import '../../systems/smartcard/smartcard.dart';
-import '../app_context.dart';
+import '../../state/smartcard.dart';
 import '../card/card_format.dart';
 import '../card/electricity_page.dart';
+import '../async_view.dart';
 import 'notice_card.dart';
 import 'schedule_card.dart';
 
@@ -21,9 +21,7 @@ import 'schedule_card.dart';
 /// 每张卡片自己取数、自己失败、自己重试。整页共用一次加载会让任意一个系统的故障
 /// 拖垮其他卡片，而学校这几个系统的可用性彼此独立。
 class TodayPage extends StatelessWidget {
-  const TodayPage({super.key, required this.app, required this.onOpenCard});
-
-  final AppContext app;
+  const TodayPage({super.key, required this.onOpenCard});
 
   /// 切到「校园卡」标签。
   final VoidCallback onOpenCard;
@@ -48,56 +46,31 @@ class TodayPage extends StatelessWidget {
               ],
             ),
           ),
-          ScheduleCard(app: app),
+          const ScheduleCard(),
           const SizedBox(height: Gap.m - 2),
-          _CardTiles(app: app, onOpenCard: onOpenCard),
+          _CardTiles(onOpenCard: onOpenCard),
           const SizedBox(height: Gap.m - 2),
-          NoticeCard(app: app),
+          const NoticeCard(),
         ],
       ),
     );
   }
 }
 
-class _CardTiles extends StatefulWidget {
-  const _CardTiles({required this.app, required this.onOpenCard});
+/// 余额与电量。与校园卡页看的是同一份数据，见 [cardAccountProvider]。
+///
+/// 这两块是概览，失败了只显示「—」，不在「今天」页上摆错误提示和登录按钮：
+/// 校园卡页里有完整的那一份，点进去就看得到原因。
+class _CardTiles extends ConsumerWidget {
+  const _CardTiles({required this.onOpenCard});
 
-  final AppContext app;
   final VoidCallback onOpenCard;
 
   @override
-  State<_CardTiles> createState() => _CardTilesState();
-}
+  Widget build(BuildContext context, WidgetRef ref) {
+    final account = ref.watch(cardAccountProvider);
+    final power = ref.watch(dormPowerProvider);
 
-class _CardTilesState extends State<_CardTiles> {
-  Loadable<CardAccount> _account = const Loading();
-  Loadable<DormPower> _power = const Loading();
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  /// 这两块是概览，失败了只显示「—」，不在「今天」页上摆错误提示和登录按钮：
-  /// 校园卡页里有完整的那一份，点进去就看得到原因。
-  Future<void> _load() async {
-    final account = loadInto(widget.app.smartcard.account);
-    final power = loadInto(() => loadDormPower(widget.app));
-    final a = await account;
-    if (mounted) setState(() => _account = a);
-    final p = await power;
-    if (mounted) setState(() => _power = p);
-  }
-
-  Future<void> _openPower() async {
-    await Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => ElectricityPage(app: widget.app)));
-    if (mounted) await _load();
-  }
-
-  @override
-  Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     final c = context.colors;
     final t = context.type;
@@ -137,10 +110,9 @@ class _CardTilesState extends State<_CardTiles> {
           ),
         );
 
-    final balance = switch (_account) {
-      Ready(value: final a) => yuanSign(a.balance),
-      _ => '—',
-    };
+    final balance = account.showsValue
+        ? yuanSign(account.requireValue.balance)
+        : '—';
 
     return Row(
       children: [
@@ -150,20 +122,21 @@ class _CardTilesState extends State<_CardTiles> {
           title: l10n.cardBalance,
           figure: Text(balance,
               style: t.figureL.copyWith(color: c.onCardSurface)),
-          onTap: widget.onOpenCard,
+          onTap: onOpenCard,
         ),
         const SizedBox(width: Gap.m - 2),
         tile(
           bg: c.surface,
           fg: c.textPrimary,
           title: l10n.cardElectricity,
-          figure: switch (_power) {
-            Ready(value: DormPower(power: final p?)) =>
+          figure: switch (power) {
+            _ when !power.showsValue => Text('—', style: t.figureL),
+            AsyncValue(value: DormPower(power: final p?)) =>
               FigureWithUnit(figure: kwh(p.kwh), unit: l10n.unitKwh, style: t.figureL),
-            Ready() => Text(l10n.dormChoose, style: t.heading),
-            _ => Text('—', style: t.figureL),
+            _ => Text(l10n.dormChoose, style: t.heading),
           },
-          onTap: _openPower,
+          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => const ElectricityPage())),
         ),
       ],
     );

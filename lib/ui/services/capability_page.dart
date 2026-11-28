@@ -4,7 +4,6 @@ import '../../design/components.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../systems/portal/service_app.dart';
-import '../app_context.dart';
 import 'capabilities.dart';
 import 'service_list_page.dart';
 
@@ -15,12 +14,10 @@ import 'service_list_page.dart';
 class CapabilityPage extends StatelessWidget {
   const CapabilityPage({
     super.key,
-    required this.app,
     required this.capability,
     required this.services,
   });
 
-  final AppContext app;
   final Capability capability;
   final List<ServiceApp> services;
 
@@ -40,7 +37,7 @@ class CapabilityPage extends StatelessWidget {
             return RucGroupedItem(
               first: index == 1,
               last: index == entries.length,
-              child: ServiceRow(app: app, service: entries[index - 1]),
+              child: ServiceRow(service: entries[index - 1]),
             );
           },
         ),

@@ -1,34 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rucgo/auth/session_manager.dart';
-import 'package:rucgo/auth/session_store.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
-import 'package:rucgo/systems/booking/booking_repository.dart';
+import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/systems/cache.dart';
-import 'package:rucgo/systems/downloads.dart';
 import 'package:rucgo/systems/graduate/graduate_repository.dart';
 import 'package:rucgo/systems/graduate/timetable.dart';
 import 'package:rucgo/systems/portal/portal_repository.dart';
 import 'package:rucgo/systems/portal/schedule.dart';
-import 'package:rucgo/systems/smartcard/smartcard_repository.dart';
-import 'package:rucgo/ui/app_context.dart';
 import 'package:rucgo/ui/today/schedule_card.dart';
-
-class _Unused implements SessionStore, SessionManager, BookingRepository,
-    Downloads {
-  @override
-  dynamic noSuchMethod(Invocation invocation) =>
-      throw StateError('日程磁贴不该用到 ${invocation.memberName}');
-}
-
-/// 与 [_Unused] 分开：预约与校园卡两个仓库都有 `rooms`，签名不同，没法合在一个
-/// 类上。
-class _UnusedCard implements SmartcardRepository {
-  @override
-  dynamic noSuchMethod(Invocation invocation) =>
-      throw StateError('日程磁贴不该用到 ${invocation.memberName}');
-}
 
 class _Portal implements PortalRepository {
   _Portal(this.events);
@@ -72,24 +53,18 @@ Future<void> _show(WidgetTester tester, List<ScheduleEvent> events) async {
   tester.view.physicalSize = const Size(390 * 3, 844 * 3);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
-  final unused = _Unused();
-  await tester.pumpWidget(MaterialApp(
-    localizationsDelegates: L10n.localizationsDelegates,
-    supportedLocales: L10n.supportedLocales,
-    locale: const Locale('zh'),
-    theme: rucTheme(Brightness.light),
-    home: Scaffold(
-      body: ScheduleCard(
-        app: AppContext(
-          store: unused,
-          sessions: unused,
-          portal: _Portal(events),
-          booking: unused,
-          graduate: _NoTimetable(),
-          smartcard: _UnusedCard(),
-          downloads: unused,
-        ),
-      ),
+  await tester.pumpWidget(ProviderScope(
+    retry: (_, _) => null,
+    overrides: [
+      portalRepositoryProvider.overrideWithValue(_Portal(events)),
+      graduateRepositoryProvider.overrideWithValue(_NoTimetable()),
+    ],
+    child: MaterialApp(
+      localizationsDelegates: L10n.localizationsDelegates,
+      supportedLocales: L10n.supportedLocales,
+      locale: const Locale('zh'),
+      theme: rucTheme(Brightness.light),
+      home: const Scaffold(body: ScheduleCard()),
     ),
   ));
   await tester.pump();

@@ -1,91 +1,55 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../auth/topology.dart';
 import '../../design/components.dart';
 import '../../l10n/l10n.dart';
-import '../../systems/loadable.dart';
-import '../../systems/portal/notice.dart';
-import '../app_context.dart';
-import '../failure.dart';
+import '../../state/portal.dart';
+import '../async_view.dart';
 import '../format.dart';
 import '../notices/notice_list_page.dart';
 import '../notices/open_notice.dart';
-import '../web_page.dart';
 
 /// 「今天」页的通知公告卡片。
 ///
 /// 卡片自己取数、自己失败。整页共用一次加载会让任意一个系统的故障拖垮其他卡片，
 /// 而学校这几个系统的可用性彼此独立，没有理由绑在一起。
-class NoticeCard extends StatefulWidget {
-  const NoticeCard({super.key, required this.app});
-
-  final AppContext app;
-
-  /// 卡片上放几条。这是概览，不是列表——再多就该去「更多」那一页看。
-  static const _preview = 5;
+class NoticeCard extends ConsumerWidget {
+  const NoticeCard({super.key});
 
   @override
-  State<NoticeCard> createState() => _NoticeCardState();
-}
-
-class _NoticeCardState extends State<NoticeCard> {
-  Loadable<NoticePage> _state = const Loading();
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    setState(() => _state = const Loading());
-    final next = await loadInto(
-        () => widget.app.portal.notices(rows: NoticeCard._preview));
-    if (mounted) setState(() => _state = next);
-  }
-
-  Future<void> _signIn(RemoteSystem system) async {
-    if (await presentLogin(context, widget.app, system) && mounted) {
-      await _load();
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = L10n.of(context);
-    final loaded = _state is Ready<NoticePage>;
+    final state = ref.watch(noticePreviewProvider);
     return RucCard(
       title: l10n.cardNotices,
-      action: loaded
+      action: state.showsValue
           ? RucTextButton(
               label: l10n.actionMore,
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
-                  builder: (_) => NoticeListPage(app: widget.app),
+                  builder: (_) => const NoticeListPage(),
                 ),
               ),
             )
           : null,
-      child: switch (_state) {
-        Loading() => RucMessage.loading(),
-        NeedsLogin(system: final system) => RucNeedsLogin(system: system, onSignIn: () => _signIn(system)),
-        Failed(error: final error) =>
-          RucFailure(error: error, onRetry: _load),
-        Ready(value: final page) when page.items.isEmpty =>
-          RucMessage(text: l10n.noticesEmpty),
-        Ready(value: final page) => Column(
-            children: [
-              for (final notice in page.items)
-                RucCompactRow(
-                  title: notice.title,
-                  trailing: formatMomentShort(l10n, notice.publishedAt),
-                  badge: notice.pinned ? l10n.noticePinned : null,
-                  marked: !notice.read,
-                  onTap: () => openNotice(context, widget.app, notice),
-                ),
-            ],
-          ),
-      },
+      child: RucAsync(
+        value: state,
+        onRetry: () => ref.invalidate(noticePreviewProvider),
+        data: (page) => page.items.isEmpty
+            ? RucMessage(text: l10n.noticesEmpty)
+            : Column(
+                children: [
+                  for (final notice in page.items)
+                    RucCompactRow(
+                      title: notice.title,
+                      trailing: formatMomentShort(l10n, notice.publishedAt),
+                      badge: notice.pinned ? l10n.noticePinned : null,
+                      marked: !notice.read,
+                      onTap: () => openNotice(context, notice),
+                    ),
+                ],
+              ),
+      ),
     );
   }
 }

@@ -4,7 +4,6 @@ import '../../design/components.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../systems/portal/service_app.dart';
-import '../app_context.dart';
 import '../web_page.dart';
 
 /// 「全部服务」：门户完整的服务清单。
@@ -17,9 +16,8 @@ import '../web_page.dart';
 /// 一类就占了近半，照搬只会得到一个装不下东西的抽屉。这里按全校点击量排序，
 /// 找具体某一项靠上一层的搜索。
 class ServiceListPage extends StatelessWidget {
-  const ServiceListPage({super.key, required this.app, required this.services});
+  const ServiceListPage({super.key, required this.services});
 
-  final AppContext app;
 
   /// 已经筛过 `allowed` 并排好序的清单。
   final List<ServiceApp> services;
@@ -37,7 +35,7 @@ class ServiceListPage extends StatelessWidget {
               : RucGroupedItem(
                   first: index == 1,
                   last: index == services.length,
-                  child: ServiceRow(app: app, service: services[index - 1]),
+                  child: ServiceRow(service: services[index - 1]),
                 ),
         ),
       ),
@@ -47,16 +45,15 @@ class ServiceListPage extends StatelessWidget {
 
 /// 清单里的一行。能力页、搜索结果与「全部服务」共用。
 class ServiceRow extends StatelessWidget {
-  const ServiceRow({super.key, required this.app, required this.service});
+  const ServiceRow({super.key, required this.service});
 
-  final AppContext app;
   final ServiceApp service;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     return InkWell(
-      onTap: () => openInApp(context, app, service.url, service.name),
+      onTap: () => openInApp(context, service.url, service.name),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s),
         child: Row(

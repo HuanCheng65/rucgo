@@ -222,6 +222,19 @@ class NoticeQuery {
         if (unreadOnly) 'readStatus': '0',
       };
 
+  /// 按发出去的参数判等：两份条件发出同样的请求，就是同一份列表。按页缓存的
+  /// 列表拿它当键。
+  @override
+  bool operator ==(Object other) {
+    if (other is! NoticeQuery) return false;
+    final a = params, b = other.params;
+    return a.length == b.length && a.entries.every((e) => b[e.key] == e.value);
+  }
+
+  @override
+  int get hashCode => Object.hashAllUnordered(
+      params.entries.map((e) => Object.hash(e.key, e.value)));
+
   NoticeQuery withCategory(NoticeCategory? value) => _copy(category: () => value);
 
   NoticeQuery withOrg(NoticeOrg? value) => _copy(org: () => value);

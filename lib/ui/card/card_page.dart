@@ -1,13 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
-import '../../systems/loadable.dart';
+import '../../state/smartcard.dart';
 import '../../systems/smartcard/smartcard.dart';
-import '../app_context.dart';
-import '../failure.dart';
-import '../web_page.dart';
+import '../async_view.dart';
 import 'bill_page.dart';
 import 'card_format.dart';
 import 'card_more_sheet.dart';
@@ -21,28 +20,17 @@ import 'water_code_sheet.dart';
 /// 主次按使用频率排：余额与宿舍电量（可横滑的两张）→ 付款码 → 用水码、账单、电费
 /// 与全部 → 本月流水。挂失、限额这类低频的收在「全部」里，不占版面。
 ///
-/// 三块各取各的：余额、电量、流水分属不同接口，一块失败不该拖着另外两块。
-class CardPage extends StatefulWidget {
-  const CardPage({super.key, required this.app});
-
-  final AppContext app;
+/// 三块各取各的：余额、电量、流水分属不同接口，一块失败不该拖着另外两块。数据在
+/// [cardAccountProvider] 等处，与「今天」页共用；进出二级页不重取。
+class CardPage extends ConsumerStatefulWidget {
+  const CardPage({super.key});
 
   @override
-  State<CardPage> createState() => _CardPageState();
+  ConsumerState<CardPage> createState() => _CardPageState();
 }
 
-class _CardPageState extends State<CardPage> {
-  Loadable<CardAccount> _account = const Loading();
-  Loadable<DormPower> _power = const Loading();
-  Loadable<List<Trade>> _trades = const Loading();
-
+class _CardPageState extends ConsumerState<CardPage> {
   final _rail = PageController(viewportFraction: 0.8);
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
 
   @override
   void dispose() {
@@ -50,49 +38,29 @@ class _CardPageState extends State<CardPage> {
     super.dispose();
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _account = const Loading();
-      _power = const Loading();
-      _trades = const Loading();
-    });
-    final now = DateTime.now();
-    await Future.wait([
-      loadInto(widget.app.smartcard.account).then((v) {
-        if (mounted) setState(() => _account = v);
-      }),
-      loadInto(() => loadDormPower(widget.app)).then((v) {
-        if (mounted) setState(() => _power = v);
-      }),
-      loadInto(() => widget.app.smartcard
-          .trades(from: DateTime(now.year, now.month), to: now)).then((v) {
-        if (mounted) setState(() => _trades = v);
-      }),
-    ]);
-  }
+  Future<void> _refresh() => Future.wait([
+        ref.refresh(cardAccountProvider.future),
+        ref.refresh(dormPowerProvider.future),
+        ref.refresh(monthTradesProvider((thisMonth(), TradeKind.all)).future),
+      ]).then((_) {}, onError: (Object _) {
+        // 失败由各块自己显示出来；下拉的转圈只需要知道结束了。
+      });
 
-  Future<void> _push(Widget page) async {
-    await Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => page));
-    // 换了宿舍、申请了用水码之类，回来时这一页要跟上。
-    if (mounted) await _load();
-  }
-
-  Future<void> _signIn(NeedsLogin<Object?> state) async {
-    if (await presentLogin(context, widget.app, state.system) && mounted) {
-      await _load();
-    }
-  }
+  void _push(Widget page) =>
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
 
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     final c = context.colors;
     final t = context.type;
+    final account = ref.watch(cardAccountProvider);
+    final tradesKey = (thisMonth(), TradeKind.all);
+    final trades = ref.watch(monthTradesProvider(tradesKey));
 
     return SafeArea(
       child: RefreshIndicator(
-        onRefresh: _load,
+        onRefresh: _refresh,
         child: ListView(
           padding: const EdgeInsets.only(bottom: Gap.xxl),
           children: [
@@ -107,12 +75,12 @@ class _CardPageState extends State<CardPage> {
                 controller: _rail,
                 padEnds: false,
                 children: [
-                  _railItem(0, _BalanceTile(account: _account)),
+                  _railItem(0, _BalanceTile(account: account)),
                   _railItem(
                     1,
                     _PowerTile(
-                      power: _power,
-                      onTap: () => _push(ElectricityPage(app: widget.app)),
+                      power: ref.watch(dormPowerProvider),
+                      onTap: () => _push(const ElectricityPage()),
                     ),
                   ),
                 ],
@@ -125,7 +93,7 @@ class _CardPageState extends State<CardPage> {
                 label: l10n.cardPayCode,
                 icon: Icons.qr_code_2_rounded,
                 primary: true,
-                onPressed: () => PayCodePage.open(context, widget.app),
+                onPressed: () => PayCodePage.open(context),
               ),
             ),
             Padding(
@@ -137,34 +105,34 @@ class _CardPageState extends State<CardPage> {
                       icon: Icons.water_drop_outlined,
                       label: l10n.cardWaterCode,
                       iconColor: c.water,
-                      onTap: () => WaterCodeSheet.open(context, widget.app),
+                      onTap: () => WaterCodeSheet.open(context),
                     ),
                   ),
                   Expanded(
                     child: RoundAction(
                       icon: Icons.bar_chart_rounded,
                       label: l10n.cardBill,
-                      onTap: () => _push(BillPage(app: widget.app)),
+                      onTap: () => _push(const BillPage()),
                     ),
                   ),
                   Expanded(
                     child: RoundAction(
                       icon: Icons.bolt_rounded,
                       label: l10n.cardElectricityTitle,
-                      onTap: () => _push(ElectricityPage(app: widget.app)),
+                      onTap: () => _push(const ElectricityPage()),
                     ),
                   ),
                   Expanded(
                     child: RoundAction(
                       icon: Icons.grid_view_rounded,
                       label: l10n.cardMore,
-                      onTap: () => CardMoreSheet.open(context, widget.app),
+                      onTap: () => CardMoreSheet.open(context),
                     ),
                   ),
                 ],
               ),
             ),
-            _monthHeader(context, l10n),
+            _monthHeader(context, l10n, trades),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: pageInset),
               child: Container(
@@ -173,13 +141,10 @@ class _CardPageState extends State<CardPage> {
                   borderRadius: BorderRadius.circular(Radii.card),
                 ),
                 clipBehavior: Clip.antiAlias,
-                child: switch (_trades) {
-                  Loading() => RucMessage.loading(),
-                  NeedsLogin() && final state => RucNeedsLogin(
-                      system: state.system, onSignIn: () => _signIn(state)),
-                  Failed(error: final error) =>
-                    RucFailure(error: error, onRetry: _load),
-                  Ready(value: final trades) => Column(
+                child: RucAsync(
+                  value: trades,
+                  onRetry: () => ref.invalidate(monthTradesProvider(tradesKey)),
+                  data: (trades) => Column(
                       children: [
                         if (trades.isEmpty)
                           RucMessage(text: l10n.tradesEmptyMonth)
@@ -188,7 +153,7 @@ class _CardPageState extends State<CardPage> {
                             TradeRow(trade: trade),
                         Divider(height: 1, color: c.background),
                         InkWell(
-                          onTap: () => _push(TradesPage(app: widget.app)),
+                          onTap: () => _push(const TradesPage()),
                           child: SizedBox(
                             height: 50,
                             child: Center(
@@ -199,7 +164,7 @@ class _CardPageState extends State<CardPage> {
                         ),
                       ],
                     ),
-                },
+                ),
               ),
             ),
           ],
@@ -216,16 +181,14 @@ class _CardPageState extends State<CardPage> {
   /// 「11月 ›   −¥65.55」：本月支出合计，点进去看账单。
   ///
   /// 合计由本月流水里的支出相加得来，不另取账单接口——实测两者一致。
-  Widget _monthHeader(BuildContext context, L10n l10n) {
+  Widget _monthHeader(
+      BuildContext context, L10n l10n, AsyncValue<List<Trade>> trades) {
     final t = context.type;
-    final spent = switch (_trades) {
-      Ready(value: final trades) => trades
-          .where((trade) => trade.amount < 0)
-          .fold<int>(0, (sum, trade) => sum + trade.amount),
-      _ => null,
-    };
+    final spent = trades.value
+        ?.where((trade) => trade.amount < 0)
+        .fold<int>(0, (sum, trade) => sum + trade.amount);
     return InkWell(
-      onTap: () => _push(BillPage(app: widget.app)),
+      onTap: () => _push(const BillPage()),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(
             pageInset + Gap.xs, Gap.xl, pageInset + Gap.xs, Gap.m),
@@ -247,7 +210,7 @@ class _CardPageState extends State<CardPage> {
 class _BalanceTile extends StatelessWidget {
   const _BalanceTile({required this.account});
 
-  final Loadable<CardAccount> account;
+  final AsyncValue<CardAccount> account;
 
   @override
   Widget build(BuildContext context) {
@@ -273,21 +236,21 @@ class _BalanceTile extends StatelessWidget {
                     style: t.label.copyWith(color: fg)),
               ),
               // 「正常」不说；挂失、冻结这类才值得占一个角标。
-              if (account case Ready(value: final a)
-                  when a.statusLabel != '正常')
+              if (account.value case final a? when a.statusLabel != '正常')
                 Text(a.statusLabel, style: t.label.copyWith(color: fg)),
             ],
           ),
           switch (account) {
+            AsyncValue(hasError: true, isLoading: false) =>
+              Icon(Icons.error_outline_rounded, color: fg, size: 32),
             // 余额四位数以上时 56 号排不下一行，缩小而不是折行。
-            Ready(value: final a) => FittedBox(
+            AsyncValue(:final value?) => FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
-                child: Text(yuanSign(a.balance),
+                child: Text(yuanSign(value.balance),
                     maxLines: 1, style: t.figureXL.copyWith(color: fg)),
               ),
-            Loading() => Text('—', style: t.figureXL.copyWith(color: fg)),
-            _ => Icon(Icons.error_outline_rounded, color: fg, size: 32),
+            _ => Text('—', style: t.figureXL.copyWith(color: fg)),
           },
         ],
       ),
@@ -298,7 +261,7 @@ class _BalanceTile extends StatelessWidget {
 class _PowerTile extends StatelessWidget {
   const _PowerTile({required this.power, required this.onTap});
 
-  final Loadable<DormPower> power;
+  final AsyncValue<DormPower> power;
   final VoidCallback onTap;
 
   @override
@@ -323,13 +286,17 @@ class _PowerTile extends StatelessWidget {
                 children: [
                   Expanded(
                       child: Text(l10n.cardElectricity, style: t.label)),
-                  if (power case Ready(value: DormPower(dorm: final dorm?)))
+                  if (power.value case DormPower(dorm: final dorm?))
                     Text(dormLabel(dorm),
                         style: t.rowMeta),
                 ],
               ),
               switch (power) {
-                Ready(value: DormPower(power: final p?)) => FittedBox(
+                AsyncValue(hasError: true, isLoading: false) => Icon(
+                    Icons.error_outline_rounded,
+                    color: c.textSecondary,
+                    size: 32),
+                AsyncValue(value: DormPower(power: final p?)) => FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
                     child: FigureWithUnit(
@@ -338,11 +305,9 @@ class _PowerTile extends StatelessWidget {
                       style: t.figureXL,
                     ),
                   ),
-                Ready() => Text(l10n.dormChoose,
-                    style: t.heading),
-                Loading() => Text('—', style: t.figureXL),
-                _ => Icon(Icons.error_outline_rounded,
-                    color: c.textSecondary, size: 32),
+                AsyncValue(hasValue: true) =>
+                  Text(l10n.dormChoose, style: t.heading),
+                _ => Text('—', style: t.figureXL),
               },
             ],
           ),

@@ -1,70 +1,31 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../auth/topology.dart';
 import '../../design/components.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../net/http_client.dart';
+import '../../state/booking.dart';
+import '../../state/dependencies.dart';
 import '../../systems/booking/booking.dart';
-import '../../systems/booking/booking_site.dart';
-import '../../systems/loadable.dart';
-import '../app_context.dart';
-import '../failure.dart';
-import '../web_page.dart';
+import '../async_view.dart';
 import 'room_timeline.dart';
 
 /// 我的预约。
 ///
 /// 与「约一间房」是同一件能力的两半，所以它就挂在预约页的标题栏上，而不是另开
 /// 一个入口。能约就得能看见约了什么、能取消——只提供下单的界面是不负责任的。
-class MyReservationsPage extends StatefulWidget {
-  const MyReservationsPage({super.key, required this.app});
-
-  final AppContext app;
+class MyReservationsPage extends ConsumerStatefulWidget {
+  const MyReservationsPage({super.key});
 
   @override
-  State<MyReservationsPage> createState() => _MyReservationsPageState();
+  ConsumerState<MyReservationsPage> createState() => _MyReservationsPageState();
 }
 
-class _MyReservationsPageState extends State<MyReservationsPage> {
-  Loadable<List<Reservation>> _records = const Loading();
-
+class _MyReservationsPageState extends ConsumerState<MyReservationsPage> {
   /// 正在取消的那一条。按标识记而不是记一个布尔量：同时点两条时，转圈的应该只有
   /// 被点的那一条。
   String? _cancelling;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  /// 两份部署的记录合成一张清单。
-  ///
-  /// 用户不该在这里也面对「图书馆的预约在这边、教学楼的在那边」——他约了什么就是
-  /// 他约了什么。合并之后按开始时刻排序，近的在前。
-  ///
-  /// 这里不像场馆清单那样按站点兜住失败：少了一半的预约记录而界面看着正常，比整
-  /// 页报错危险得多——那会让人以为自己没约过，从而重复预约或错过签到。
-  Future<void> _load() async {
-    setState(() => _records = const Loading());
-    final result = await loadInto(() async {
-      final perSite = await Future.wait(
-        [for (final site in bookingSites) widget.app.booking.reservations(site)],
-      );
-      return [for (final list in perSite) ...list]
-        ..sort((a, b) {
-          final day = b.date.compareTo(a.date);
-          return day != 0 ? day : b.from.compareTo(a.from);
-        });
-    });
-    if (mounted) setState(() => _records = result);
-  }
-
-  Future<void> _signIn(RemoteSystem system) async {
-    if (await presentLogin(context, widget.app, system) && mounted) {
-      await _load();
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -73,24 +34,23 @@ class _MyReservationsPageState extends State<MyReservationsPage> {
     return Scaffold(
       appBar: AppBar(title: Text(l10n.bookingMine)),
       body: SafeArea(
-        child: switch (_records) {
-          Loading() => RucMessage.loading(),
-          NeedsLogin(system: final system) => RucNeedsLogin(system: system, onSignIn: () => _signIn(system)),
-          Failed(error: final error) => RucFailure(error: error, onRetry: _load),
-          Ready(value: final records) when records.isEmpty =>
-            RucMessage(text: l10n.bookingMineEmpty),
-          Ready(value: final records) => ListView(
-              padding: const EdgeInsets.only(top: Gap.s, bottom: Gap.xxl),
-              children: [
-                for (final record in records)
-                  _Row(
-                    record: record,
-                    busy: _cancelling == record.id,
-                    onCancel: () => _confirmCancel(record),
-                  ),
-              ],
-            ),
-        },
+        child: RucAsync(
+          value: ref.watch(myReservationsProvider),
+          onRetry: () => ref.invalidate(myReservationsProvider),
+          data: (records) => records.isEmpty
+              ? RucMessage(text: l10n.bookingMineEmpty)
+              : ListView(
+                  padding: const EdgeInsets.only(top: Gap.s, bottom: Gap.xxl),
+                  children: [
+                    for (final record in records)
+                      _Row(
+                        record: record,
+                        busy: _cancelling == record.id,
+                        onCancel: () => _confirmCancel(record),
+                      ),
+                  ],
+                ),
+        ),
       ),
     );
   }
@@ -131,26 +91,28 @@ class _MyReservationsPageState extends State<MyReservationsPage> {
     if (ok != true || !mounted) return;
 
     setState(() => _cancelling = record.id);
-    final result = await loadInto(() => widget.app.booking.cancel(record));
+    final booking = ref.read(bookingRepositoryProvider);
+    final result = await AsyncValue.guard(() => booking.cancel(record));
     if (!mounted) return;
     setState(() => _cancelling = null);
 
     switch (result) {
-      case Ready():
+      case AsyncData():
         // 重取而不是就地改状态：取消之后服务端给的状态文字是什么，这里没见过，
-        // 自己编一个「已取消」就是在替它说话。
-        await _load();
-        if (mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(l10n.bookingCancelled)));
-        }
-      case NeedsLogin(system: final system):
-        await _signIn(system);
-      case Failed(error: final error):
+        // 自己编一个「已取消」就是在替它说话。退掉的时段回到了池子里，房间清单
+        // 也跟着作废。
+        ref
+          ..invalidate(myReservationsProvider)
+          ..invalidate(roomsProvider);
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(l10n.bookingCancelled)));
+      case AsyncError(error: SessionExpired(:final system)):
+        await signIn(context, ref, system);
+      case AsyncError(:final error):
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('$error')));
-      case Loading():
-        break;
+      case AsyncLoading():
+        throw StateError('AsyncValue.guard 不会返回加载中');
     }
   }
 }

@@ -1,30 +1,32 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:open_filex/open_filex.dart';
 
 import '../auth/topology.dart';
 import '../design/tokens.dart';
+import '../state/dependencies.dart';
 import '../systems/downloads.dart';
 import '../l10n/l10n.dart';
-import 'app_context.dart';
 import 'login_page.dart';
 
 /// 在应用内打开一个校内页面。
 ///
 /// 一律不跳出到系统浏览器：登录态在本应用的 WebView 里，跳出去等于让用户重登
 /// 一次。长尾页面本来就打算靠内嵌 WebView 承接，这是同一条路径。
-Future<void> openInApp(
-    BuildContext context, AppContext app, Uri url, String title) {
+Future<void> openInApp(BuildContext context, Uri url, String title) {
   return Navigator.of(context).push(
-    MaterialPageRoute<void>(
-        builder: (_) => WebPage(app: app, url: url, title: title)),
+    MaterialPageRoute<void>(builder: (_) => WebPage(url: url, title: title)),
   );
 }
 
 /// 唤起该子系统所属认证方的登录界面，返回用户是否完成了登录。
+///
+/// 页面里要用的是 `signIn`（见 async_view.dart）：它在登录完成后还让各处数据一
+/// 起重取。这里只管登录本身。
 Future<bool> presentLogin(
-    BuildContext context, AppContext app, RemoteSystem system) async {
+    BuildContext context, WidgetRef ref, RemoteSystem system) async {
   final done = await Navigator.of(context).push<bool>(
     MaterialPageRoute(
       builder: (_) => LoginPage(
@@ -32,8 +34,8 @@ Future<bool> presentLogin(
         // 用这个系统自己的探针确认：同一认证方下各系统的会话是分别签发的，
         // 拿别的系统去验，验过了也不代表这个系统能用。
         verifyWith: system,
-        store: app.store,
-        manager: app.sessions,
+        store: ref.read(sessionStoreProvider),
+        manager: ref.read(sessionManagerProvider),
       ),
     ),
   );
@@ -45,25 +47,23 @@ Future<bool> presentLogin(
 /// 学校那一堆系统里，只有一小部分值得抓接口做成原生界面，其余长尾都要靠这一页
 /// 承接。所以它不能只是一个裸的 WebView——那些页面本来就难用，再连后退、刷新、
 /// 缩放都没有，就没法用了。
-class WebPage extends StatefulWidget {
+class WebPage extends ConsumerStatefulWidget {
   const WebPage({
     super.key,
-    required this.app,
     required this.url,
     required this.title,
   });
 
-  final AppContext app;
   final Uri url;
 
   /// 打开前就知道的标题，页面自己的标题到达之前先用它。
   final String title;
 
   @override
-  State<WebPage> createState() => _WebPageState();
+  ConsumerState<WebPage> createState() => _WebPageState();
 }
 
-class _WebPageState extends State<WebPage> {
+class _WebPageState extends ConsumerState<WebPage> {
   InAppWebViewController? _controller;
   String? _pageTitle;
   double _progress = 0;
@@ -86,7 +86,7 @@ class _WebPageState extends State<WebPage> {
     messenger.showSnackBar(SnackBar(content: Text(l10n.webDownloading)));
     try {
       final url = Uri.parse(request.url.toString());
-      final file = await widget.app.downloads.fetch(url,
+      final file = await ref.read(downloadsProvider).fetch(url,
           name: Downloads.diskNameFor(url, request.suggestedFilename));
       final result = await OpenFilex.open(file.path);
       if (result.type != ResultType.done) {

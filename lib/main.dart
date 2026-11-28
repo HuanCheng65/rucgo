@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'auth/session_manager.dart';
 import 'auth/session_store.dart';
@@ -7,6 +8,7 @@ import 'design/theme.dart';
 import 'design/tokens.dart';
 import 'l10n/l10n.dart';
 import 'net/http_client.dart';
+import 'state/dependencies.dart';
 import 'systems/booking/booking_repository.dart';
 import 'systems/cache.dart';
 import 'systems/downloads.dart';
@@ -14,7 +16,6 @@ import 'systems/graduate/graduate_repository.dart';
 import 'systems/portal/portal_repository.dart';
 import 'systems/smartcard/exchange_log.dart';
 import 'systems/smartcard/smartcard_repository.dart';
-import 'ui/app_context.dart';
 import 'ui/app_shell.dart';
 
 Future<void> main() async {
@@ -37,24 +38,29 @@ Future<void> main() async {
   // 校园卡这一份不存接口返回，只存扫一扫与付款码轮询的收发记录。
   final smartcardLocal = await JsonCache.open('smartcard');
 
-  runApp(RucGoApp(
-    app: AppContext(
-      store: store,
-      sessions: sessions,
-      portal: PortalRepository(sessions, downloads, portalCache),
-      booking: BookingRepository(sessions),
-      graduate: GraduateRepository(sessions, graduateCache,
-          tintSlots: CoursePalette.count),
-      smartcard: SmartcardRepository(sessions, ExchangeLog(smartcardLocal)),
-      downloads: downloads,
-    ),
+  runApp(ProviderScope(
+    // 不自动重试失败的 provider（Riverpod 3 默认会）。失败要显示出来、由人决定
+    // 重试；静默地反复重发，会话失效时还会一遍遍去敲认证方。
+    retry: (_, _) => null,
+    overrides: [
+      sessionStoreProvider.overrideWithValue(store),
+      sessionManagerProvider.overrideWithValue(sessions),
+      downloadsProvider.overrideWithValue(downloads),
+      portalRepositoryProvider.overrideWithValue(
+          PortalRepository(sessions, downloads, portalCache)),
+      bookingRepositoryProvider.overrideWithValue(BookingRepository(sessions)),
+      graduateRepositoryProvider.overrideWithValue(GraduateRepository(
+          sessions, graduateCache,
+          tintSlots: CoursePalette.count)),
+      smartcardRepositoryProvider.overrideWithValue(
+          SmartcardRepository(sessions, ExchangeLog(smartcardLocal))),
+    ],
+    child: const RucGoApp(),
   ));
 }
 
 class RucGoApp extends StatelessWidget {
-  const RucGoApp({super.key, required this.app});
-
-  final AppContext app;
+  const RucGoApp({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -64,7 +70,7 @@ class RucGoApp extends StatelessWidget {
       supportedLocales: L10n.supportedLocales,
       theme: rucTheme(Brightness.light),
       darkTheme: rucTheme(Brightness.dark),
-      home: AppShell(app: app),
+      home: const AppShell(),
     );
   }
 }

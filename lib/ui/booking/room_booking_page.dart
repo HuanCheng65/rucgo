@@ -1,16 +1,17 @@
-import '../failure.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../auth/topology.dart';
 import '../../design/components.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../net/http_client.dart';
+import '../../state/booking.dart';
+import '../../state/dependencies.dart';
 import '../../systems/booking/booking.dart';
 import '../../systems/booking/booking_site.dart';
-import '../../systems/loadable.dart';
-import '../app_context.dart';
+import '../async_view.dart';
 import '../web_page.dart';
 import 'room_timeline.dart';
 
@@ -19,26 +20,26 @@ import 'room_timeline.dart';
 /// 单独一页而不是一张卡片：这里要做的是一件事——挑时段、确认——而不是扫一眼。
 /// 时间轴在这一页从展示物变成控件，直接点它选起止；网页那套「开始时间」「结束
 /// 时间」两个下拉，要人先把图翻译成时刻、再从列表里找回来，多绕一圈。
-class RoomBookingPage extends StatefulWidget {
+class RoomBookingPage extends ConsumerStatefulWidget {
   const RoomBookingPage({
     super.key,
-    required this.app,
     required this.room,
     required this.date,
   });
 
-  final AppContext app;
   final Room room;
   final DateTime date;
 
   @override
-  State<RoomBookingPage> createState() => _RoomBookingPageState();
+  ConsumerState<RoomBookingPage> createState() => _RoomBookingPageState();
 }
 
-class _RoomBookingPageState extends State<RoomBookingPage> {
+class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
   /// 用途清单与「这间房还要填什么」一起取：两者都决定这一页能不能用，分开加载
   /// 会出现按钮已经能按、但用途还没到的空档。
-  Loadable<_BookingForm> _form = const Loading();
+  ///
+  /// 只属于这一页，不进共享的缓存：关掉就丢，下次打开重取。
+  AsyncValue<_BookingForm> _form = const AsyncLoading();
 
   ({Duration from, Duration to})? _selection;
   UseType? _useType;
@@ -56,12 +57,14 @@ class _RoomBookingPageState extends State<RoomBookingPage> {
   void initState() {
     super.initState();
     _load();
+    // 在别处登录完成后跟着重取。
+    ref.listenManual(signInEpochProvider, (_, _) => _load());
   }
 
   Future<void> _load() async {
-    setState(() => _form = const Loading());
-    final result = await loadInto(() async {
-      final booking = widget.app.booking;
+    setState(() => _form = const AsyncLoading());
+    final booking = ref.read(bookingRepositoryProvider);
+    final result = await AsyncValue.guard(() async {
       final extra = await booking.extraFields(widget.room);
       // 用途清单各站不同，按这间房所在的站点取。
       final types = await booking.useTypes(widget.room.site);
@@ -71,7 +74,7 @@ class _RoomBookingPageState extends State<RoomBookingPage> {
     if (!mounted) return;
     setState(() {
       _form = result;
-      if (result case Ready(value: final form)) {
+      if (result case AsyncData(value: final form)) {
         _useType = form.useTypes.firstOrNull;
       }
     });
@@ -115,12 +118,6 @@ class _RoomBookingPageState extends State<RoomBookingPage> {
     return null;
   }
 
-  Future<void> _signIn(RemoteSystem system) async {
-    if (await presentLogin(context, widget.app, system) && mounted) {
-      await _load();
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
@@ -128,21 +125,20 @@ class _RoomBookingPageState extends State<RoomBookingPage> {
     return Scaffold(
       appBar: AppBar(title: Text(widget.room.name)),
       body: SafeArea(
-        child: switch (_form) {
-          Loading() => RucMessage.loading(),
-          NeedsLogin(system: final system) => RucNeedsLogin(system: system, onSignIn: () => _signIn(system)),
-          Failed(error: final error) => RucFailure(error: error, onRetry: _load),
+        child: RucAsync(
+          value: _form,
+          onRetry: _load,
           // 这间房要填的东西里有本客户端渲染不了的（下拉、多选之类）。直接说清楚
           // 并指去网页，而不是让人选完时段才在提交时撞上一个看不懂的错。
-          Ready(value: final form) when form.extraFields
-              .any((f) => f.kind == ExtraFieldKind.unsupported) =>
-            RucMessage(
-              text: l10n.bookingNeedsWeb,
-              actionLabel: l10n.bookingOpenInWeb,
-              onAction: _openWeb,
-            ),
-          Ready(value: final form) => _body(context, form),
-        },
+          data: (form) => form.extraFields
+                  .any((f) => f.kind == ExtraFieldKind.unsupported)
+              ? RucMessage(
+                  text: l10n.bookingNeedsWeb,
+                  actionLabel: l10n.bookingOpenInWeb,
+                  onAction: _openWeb,
+                )
+              : _body(context, form),
+        ),
       ),
     );
   }
@@ -389,27 +385,28 @@ class _RoomBookingPageState extends State<RoomBookingPage> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.card)),
       ),
-      builder: (_) => _InviteSheet(app: widget.app, site: widget.room.site),
+      builder: (_) => _InviteSheet(site: widget.room.site),
     );
     if (chosen == null || !mounted) return;
 
     if (_invited.any((u) => u.username == chosen.username)) return;
 
     // 标识是分站点发的，必须在这间房所在的站点上换。
-    final result = await loadInto(
-        () => widget.app.booking.verifyUser(widget.room.site, chosen));
+    final booking = ref.read(bookingRepositoryProvider);
+    final result = await AsyncValue.guard(
+        () => booking.verifyUser(widget.room.site, chosen));
     if (!mounted) return;
 
     switch (result) {
-      case Ready(value: final user):
+      case AsyncData(value: final user):
         setState(() => _invited.add(user));
-      case Failed(error: final error):
+      case AsyncError(error: SessionExpired(:final system)):
+        await signIn(context, ref, system);
+      case AsyncError(:final error):
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('$error')));
-      case NeedsLogin(system: final system):
-        await _signIn(system);
-      case Loading():
-        break;
+      case AsyncLoading():
+        throw StateError('AsyncValue.guard 不会返回加载中');
     }
   }
 
@@ -516,7 +513,8 @@ class _RoomBookingPageState extends State<RoomBookingPage> {
     setState(() => _submitting = true);
     final l10n = L10n.of(context);
 
-    final result = await loadInto(() => widget.app.booking.book(
+    final booking = ref.read(bookingRepositoryProvider);
+    final result = await AsyncValue.guard(() => booking.book(
           room: widget.room,
           date: widget.date,
           from: selection.from,
@@ -530,15 +528,18 @@ class _RoomBookingPageState extends State<RoomBookingPage> {
     setState(() => _submitting = false);
 
     switch (result) {
-      case Ready():
+      case AsyncData():
         // 退回清单并让它重取：这间房刚被自己占掉一段，留在原地会显示一份已经
         // 过时的可约情况。
-        Navigator.of(context).pop(true);
+        ref
+          ..invalidate(roomsProvider)
+          ..invalidate(myReservationsProvider);
+        Navigator.of(context).pop();
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(l10n.bookingDone)));
-      case NeedsLogin(system: final system):
-        await _signIn(system);
-      case Failed(error: final error):
+      case AsyncError(error: SessionExpired(:final system)):
+        await signIn(context, ref, system);
+      case AsyncError(:final error):
         // 服务端拒绝的理由要原样给出来：约不上的原因五花八门（有人抢先、超出
         // 额度、被拉黑），收成一句「预约失败」等于什么也没说。
         if (!mounted) return;
@@ -556,14 +557,13 @@ class _RoomBookingPageState extends State<RoomBookingPage> {
             ],
           ),
         );
-      case Loading():
-        break;
+      case AsyncLoading():
+        throw StateError('AsyncValue.guard 不会返回加载中');
     }
   }
 
   void _openWeb() => openInApp(
         context,
-        widget.app,
         Uri.parse('https://zwlib.ruc.edu.cn/spa-v'),
         widget.room.name,
       );
@@ -574,23 +574,19 @@ class _RoomBookingPageState extends State<RoomBookingPage> {
 /// **只能按学号或工号搜，姓名搜不到。**站点配置里的 `searchFullname` 是 false，
 /// 传完整姓名回来的是空列表——不是「查无此人」，是这个站根本不按姓名检索。实测
 /// 学号支持前缀匹配（两位就有结果，逐位收窄），所以边打边搜是有意义的。
-class _InviteSheet extends StatefulWidget {
-  const _InviteSheet({required this.app, required this.site});
-
-  final AppContext app;
+class _InviteSheet extends ConsumerStatefulWidget {
+  const _InviteSheet({required this.site});
 
   /// 在哪个站点上搜。人是全校的，但标识只在本站内认。
   final BookingSite site;
 
   @override
-  State<_InviteSheet> createState() => _InviteSheetState();
+  ConsumerState<_InviteSheet> createState() => _InviteSheetState();
 }
 
-class _InviteSheetState extends State<_InviteSheet> {
+class _InviteSheetState extends ConsumerState<_InviteSheet> {
   final _keyword = TextEditingController();
 
-  /// 还没搜过时为 null——那和「搜过但没找到」不是一回事，界面上要分开说。
-  Loadable<List<BookingUser>>? _results;
 
   /// 防抖：停下打字才发请求。
   ///
@@ -610,6 +606,9 @@ class _InviteSheetState extends State<_InviteSheet> {
 
   /// 上一次真正发出去的关键词。控件的监听器在选区变化时也会触发，不比对就会为
   /// 同一个词重复发请求。
+  ///
+  /// 为空表示还没搜过——那和「搜过但没找到」不是一回事，界面上要分开说。结果按
+  /// 关键词各是一份（[userSearchProvider]），慢回来的旧词盖不掉新词。
   String _sent = '';
 
   @override
@@ -633,33 +632,22 @@ class _InviteSheetState extends State<_InviteSheet> {
     _debounce?.cancel();
     if (key.length < _minKeyword) {
       // 退回还没搜过的样子，别让上一次的搜索结果留在那儿看着像还有效。
-      setState(() {
-        _sent = '';
-        _results = null;
-      });
+      setState(() => _sent = '');
       return;
     }
     _debounce = Timer(_idle, () => _search(key));
   }
 
   /// 回车会绕过防抖直接走到这里，长度门槛因此也要在这一层把住。
-  Future<void> _search(String key) async {
+  void _search(String key) {
     if (key.length < _minKeyword) return;
-    _sent = key;
-    setState(() => _results = const Loading());
-    final result =
-        await loadInto(() => widget.app.booking.searchUsers(widget.site, key));
-    // 慢的那次请求可能后回来。回来时关键词已经变了就丢掉，否则屏幕上会是上一个
-    // 词的结果。
-    if (mounted && key == _keyword.text.trim()) {
-      setState(() => _results = result);
-    }
+    setState(() => _sent = key);
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
-    final results = _results;
+    final sent = _sent;
 
     return Padding(
       // 键盘弹起时把面板顶上去，否则输入框被挡住。
@@ -687,25 +675,26 @@ class _InviteSheetState extends State<_InviteSheet> {
             ),
             ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 320),
-              child: switch (results) {
-                null => RucMessage(text: l10n.bookingInvitePrompt),
-                Loading() => RucMessage.loading(),
-                NeedsLogin(system: final system) => RucNeedsLogin(system: system),
-                Failed(error: final error) => RucFailure(error: error),
-                Ready(value: final users) when users.isEmpty =>
-                  RucMessage(text: l10n.bookingInviteEmpty),
-                Ready(value: final users) => ListView(
-                    shrinkWrap: true,
-                    children: [
-                      for (final user in users)
-                        RucListRow(
-                          title: user.fullName,
-                          meta: user.username,
-                          onTap: () => Navigator.of(context).pop(user),
-                        ),
-                    ],
-                  ),
-              },
+              child: sent.isEmpty
+                  ? RucMessage(text: l10n.bookingInvitePrompt)
+                  : RucAsync(
+                      value: ref.watch(userSearchProvider((widget.site, sent))),
+                      onRetry: () => ref
+                          .invalidate(userSearchProvider((widget.site, sent))),
+                      data: (users) => users.isEmpty
+                          ? RucMessage(text: l10n.bookingInviteEmpty)
+                          : ListView(
+                              shrinkWrap: true,
+                              children: [
+                                for (final user in users)
+                                  RucListRow(
+                                    title: user.fullName,
+                                    meta: user.username,
+                                    onTap: () => Navigator.of(context).pop(user),
+                                  ),
+                              ],
+                            ),
+                    ),
             ),
             const SizedBox(height: Gap.s),
           ],

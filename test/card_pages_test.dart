@@ -2,19 +2,16 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rucgo/auth/session_manager.dart';
-import 'package:rucgo/auth/session_store.dart';
+import 'package:rucgo/auth/topology.dart';
 import 'package:rucgo/design/theme.dart';
+import 'package:rucgo/net/http_client.dart';
 import 'package:rucgo/l10n/l10n.dart';
-import 'package:rucgo/systems/booking/booking_repository.dart';
-import 'package:rucgo/systems/downloads.dart';
-import 'package:rucgo/systems/graduate/graduate_repository.dart';
+import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/systems/json.dart';
-import 'package:rucgo/systems/portal/portal_repository.dart';
 import 'package:rucgo/systems/smartcard/smartcard.dart';
 import 'package:rucgo/systems/smartcard/smartcard_repository.dart';
-import 'package:rucgo/ui/app_context.dart';
 import 'package:rucgo/ui/card/bill_page.dart';
 import 'package:rucgo/ui/card/card_page.dart';
 import 'package:rucgo/ui/card/electricity_page.dart';
@@ -30,24 +27,27 @@ import 'package:rucgo/ui/card/water_code_sheet.dart';
 Map<String, dynamic> _fixture(String name) =>
     asJsonObject(File('test/fixtures/$name.json').readAsStringSync());
 
-/// 这些页面只碰校园卡仓库；其余依赖用不到，调用了就说明页面越界了。
-class _Unused implements SessionStore, SessionManager, PortalRepository,
-    BookingRepository, GraduateRepository, Downloads {
-  @override
-  dynamic noSuchMethod(Invocation invocation) =>
-      throw StateError('校园卡页面不该用到 ${invocation.memberName}');
-}
-
 class _FakeCard implements SmartcardRepository {
-  _FakeCard({this.dorm});
+  _FakeCard({this.dorm, this.expired = false});
 
   MyDorm? dorm;
+
+  /// 为真时取余额抛「会话失效」，像登录过期了一样。
+  bool expired;
+
+  /// 取过几次余额。
+  int accountCalls = 0;
   final _bill = _fixture('smartcard_bill');
   final _rooms = _fixture('smartcard_dorm');
 
   @override
-  Future<CardAccount> account() async =>
-      CardAccount.fromJson(_fixture('smartcard_home')['data']);
+  Future<CardAccount> account() async {
+    accountCalls++;
+    if (expired) {
+      throw SessionExpired(smartcardSystem, smartcardEntry, smartcardEntry);
+    }
+    return CardAccount.fromJson(_fixture('smartcard_home')['data']);
+  }
 
   @override
   Future<List<Trade>> trades({
@@ -68,11 +68,17 @@ class _FakeCard implements SmartcardRepository {
   Future<List<MonthlyTotal>> monthlyTotals(List<String> months) async =>
       parseHalfYear(_bill['halfYear']);
 
-  @override
-  Future<WaterCode?> waterCode(DateTime today) async => null;
+  /// 今天申请到的码。申请之后再取当天记录，就是这一个。
+  WaterCode? water;
 
   @override
-  Future<String> applyWaterCode(DateTime today) async => '482037';
+  Future<WaterCode?> waterCode(DateTime today) async => water;
+
+  @override
+  Future<String> applyWaterCode(DateTime today) async {
+    water = WaterCode(code: '482037', issuedAt: today, used: false);
+    return water!.code;
+  }
 
   @override
   Future<PayCode> payCode() async =>
@@ -105,32 +111,26 @@ class _FakeCard implements SmartcardRepository {
       throw StateError('样本里没有 ${invocation.memberName}');
 }
 
-AppContext _app(_FakeCard card) {
-  final unused = _Unused();
-  return AppContext(
-    store: unused,
-    sessions: unused,
-    portal: unused,
-    booking: unused,
-    graduate: unused,
-    smartcard: card,
-    downloads: unused,
-  );
-}
-
 MyDorm _myDorm() => MyDorm.fromBinding(_fixture('smartcard_dorm')['binding']);
 
+/// 只换校园卡仓库。这些页面不该碰别的依赖，碰了就会撞上没覆盖的 provider 而抛。
 Future<void> _show(WidgetTester tester, Widget page,
-    {Brightness brightness = Brightness.light}) async {
+    {_FakeCard? card, Brightness brightness = Brightness.light}) async {
   tester.view.physicalSize = const Size(390 * 3, 844 * 3);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(MaterialApp(
-    localizationsDelegates: L10n.localizationsDelegates,
-    supportedLocales: L10n.supportedLocales,
-    locale: const Locale('zh'),
-    theme: rucTheme(brightness),
-    home: page,
+  await tester.pumpWidget(ProviderScope(
+    retry: (_, _) => null,
+    overrides: [
+      smartcardRepositoryProvider.overrideWithValue(card ?? _FakeCard()),
+    ],
+    child: MaterialApp(
+      localizationsDelegates: L10n.localizationsDelegates,
+      supportedLocales: L10n.supportedLocales,
+      locale: const Locale('zh'),
+      theme: rucTheme(brightness),
+      home: page,
+    ),
   ));
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 300));
@@ -146,10 +146,8 @@ void main() {
 
   for (final brightness in Brightness.values) {
     testWidgets('校园卡页（${brightness.name}）', (tester) async {
-      await _show(
-          tester,
-          Scaffold(body: CardPage(app: _app(_FakeCard(dorm: _myDorm())))),
-          brightness: brightness);
+      await _show(tester, const Scaffold(body: CardPage()),
+          card: _FakeCard(dorm: _myDorm()), brightness: brightness);
 
       expect(find.text('¥4.30'), findsOneWidget);
       // 本月支出由流水里的支出相加：样本四笔里三笔是支出。
@@ -159,13 +157,13 @@ void main() {
   }
 
   testWidgets('没选过宿舍时电量那张请人去选', (tester) async {
-    await _show(tester, Scaffold(body: CardPage(app: _app(_FakeCard()))));
+    await _show(tester, const Scaffold(body: CardPage()));
 
     expect(find.text('选择宿舍'), findsOneWidget);
   });
 
   testWidgets('付款码', (tester) async {
-    await _show(tester, PayCodePage(app: _app(_FakeCard())));
+    await _show(tester, const PayCodePage());
 
     expect(find.text('¥4.30'), findsOneWidget);
     expect(find.byType(CustomPaint), findsWidgets);
@@ -177,8 +175,7 @@ void main() {
         Scaffold(
             body: Builder(
                 builder: (context) => TextButton(
-                    onPressed: () =>
-                        WaterCodeSheet.open(context, _app(_FakeCard())),
+                    onPressed: () => WaterCodeSheet.open(context),
                     child: const Text('open')))));
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
@@ -191,14 +188,14 @@ void main() {
   });
 
   testWidgets('流水', (tester) async {
-    await _show(tester, TradesPage(app: _app(_FakeCard())));
+    await _show(tester, const TradesPage());
 
     expect(find.text('二层西厅'), findsOneWidget);
     expect(find.text('+10.00'), findsOneWidget);
   });
 
   testWidgets('账单', (tester) async {
-    await _show(tester, BillPage(app: _app(_FakeCard())));
+    await _show(tester, const BillPage());
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.text('¥65.55'), findsOneWidget);
@@ -206,14 +203,15 @@ void main() {
   });
 
   testWidgets('电费', (tester) async {
-    await _show(tester, ElectricityPage(app: _app(_FakeCard(dorm: _myDorm()))));
+    await _show(tester, const ElectricityPage(),
+        card: _FakeCard(dorm: _myDorm()));
 
     expect(find.text('知行1号楼 532'), findsOneWidget);
   });
 
   testWidgets('选宿舍：楼 → 层 → 房间，选中就看到电量', (tester) async {
     final card = _FakeCard();
-    await _show(tester, DormPickerPage(app: _app(card)));
+    await _show(tester, const DormPickerPage(), card: card);
 
     await tester.tap(find.text('知行1号楼'));
     await tester.pumpAndSettle();
@@ -225,5 +223,34 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(card.dorm?.room.id, '知行1号楼-532');
+  });
+
+  testWidgets('从二级页回来不重取，数据也不闪掉', (tester) async {
+    final card = _FakeCard(dorm: _myDorm());
+    await _show(tester, const Scaffold(body: CardPage()), card: card);
+    expect(card.accountCalls, 1);
+
+    await tester.tap(find.text('账单').first);
+    await tester.pumpAndSettle();
+    Navigator.of(tester.element(find.byType(BillPage))).pop();
+    await tester.pumpAndSettle();
+
+    expect(card.accountCalls, 1);
+    expect(find.text('¥4.30'), findsOneWidget);
+  });
+
+  testWidgets('登录一次，停在「需要登录」的各处一起恢复', (tester) async {
+    final card = _FakeCard(dorm: _myDorm(), expired: true);
+    await _show(tester, const Scaffold(body: CardPage()), card: card);
+    expect(find.text('¥4.30'), findsNothing);
+
+    // 在别处完成了登录：会话恢复，登录代次加一。
+    card.expired = false;
+    ProviderScope.containerOf(tester.element(find.byType(CardPage)))
+        .read(signInEpochProvider.notifier)
+        .bump();
+    await tester.pumpAndSettle();
+
+    expect(find.text('¥4.30'), findsOneWidget);
   });
 }

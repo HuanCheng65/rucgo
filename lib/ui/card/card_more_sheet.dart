@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../../auth/topology.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
-import '../app_context.dart';
 import '../web_page.dart';
 import 'bill_page.dart';
 import 'card_format.dart';
@@ -17,17 +16,15 @@ import 'water_code_sheet.dart';
 /// 挂失、限额、改密码、网费这几样还没做成原生，收在「网页版」里——它们打开的都是
 /// 同一个校园卡网页，各列一个入口会让人以为点进去能直达。
 class CardMoreSheet extends StatelessWidget {
-  const CardMoreSheet({super.key, required this.app});
+  const CardMoreSheet({super.key});
 
-  final AppContext app;
-
-  static Future<void> open(BuildContext context, AppContext app) =>
+  static Future<void> open(BuildContext context) =>
       showModalBottomSheet<void>(
         context: context,
         isScrollControlled: true,
         showDragHandle: true,
         backgroundColor: context.colors.surface,
-        builder: (_) => CardMoreSheet(app: app),
+        builder: (_) => const CardMoreSheet(),
       );
 
   @override
@@ -86,37 +83,37 @@ class CardMoreSheet extends StatelessWidget {
                   icon: Icons.qr_code_2_rounded,
                   label: l10n.cardPayCode,
                   filled: true,
-                  onTap: () => go((host) => PayCodePage.open(host, app)),
+                  onTap: () => go((host) => PayCodePage.open(host)),
                 ),
                 RoundAction(
                   icon: Icons.water_drop_outlined,
                   label: l10n.cardWaterCode,
                   iconColor: c.water,
-                  onTap: () => go((host) => WaterCodeSheet.open(host, app)),
+                  onTap: () => go((host) => WaterCodeSheet.open(host)),
                 ),
               ]),
               group(l10n.cardGroupRecords, [
                 RoundAction(
                   icon: Icons.bar_chart_rounded,
                   label: l10n.cardBill,
-                  onTap: () => push(BillPage(app: app)),
+                  onTap: () => push(const BillPage()),
                 ),
                 RoundAction(
                   icon: Icons.receipt_long_outlined,
                   label: l10n.tradesTitle,
-                  onTap: () => push(TradesPage(app: app)),
+                  onTap: () => push(const TradesPage()),
                 ),
               ]),
               group(l10n.cardGroupDorm, [
                 RoundAction(
                   icon: Icons.bolt_rounded,
                   label: l10n.cardElectricityTitle,
-                  onTap: () => push(ElectricityPage(app: app)),
+                  onTap: () => push(const ElectricityPage()),
                 ),
                 RoundAction(
                   icon: Icons.home_outlined,
                   label: l10n.dormTitle,
-                  onTap: () => push(DormPickerPage(app: app)),
+                  onTap: () => push(const DormPickerPage()),
                 ),
               ]),
               group(l10n.cardGroupOther, [
@@ -124,7 +121,7 @@ class CardMoreSheet extends StatelessWidget {
                   icon: Icons.open_in_browser_rounded,
                   label: l10n.cardWebVersion,
                   onTap: () => go((host) =>
-                      openInApp(host, app, smartcardEntry, l10n.tabCard)),
+                      openInApp(host, smartcardEntry, l10n.tabCard)),
                 ),
               ]),
             ],

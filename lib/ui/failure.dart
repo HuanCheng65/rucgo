@@ -16,7 +16,7 @@ import '../net/http_client.dart';
 /// **没网与出错分开说。**没网是日常，说「加载失败」会让人以为是应用坏了；而真出了
 /// 错说成没网，人会去反复检查信号。判据只认连接层的两种错，见 [isOffline]。
 ///
-/// 会话失效不走这里——那在 `loadInto` 里就分了出去，对应的是 [RucNeedsLogin]。
+/// 会话失效不走这里——`RucAsync` 把它分了出去，对应的是 [RucNeedsLogin]。
 class RucFailure extends StatelessWidget {
   const RucFailure({super.key, required this.error, this.onRetry});
 

@@ -40,6 +40,15 @@ class Venue {
   /// 归组的事由界面按 [BookingSite.venuesOnMainCampus] 决定，这里只如实记下。
   final String campusId;
 
+  // 按「哪个站、哪个号」判等：标识只在本站内唯一。取回来的清单每次都是新对象，
+  // 拿场馆当缓存的键时要按值认。
+  @override
+  bool operator ==(Object other) =>
+      other is Venue && identical(other.site, site) && other.id == id;
+
+  @override
+  int get hashCode => Object.hash(identityHashCode(site), id);
+
   factory Venue.fromJson(Map<String, dynamic> json, BookingSite site) => Venue(
         site: site,
         id: readId(json['id']),
@@ -84,6 +93,13 @@ class RoomType {
   final int order;
 
   BookingSite get site => venue.site;
+
+  @override
+  bool operator ==(Object other) =>
+      other is RoomType && other.venue == venue && other.id == id;
+
+  @override
+  int get hashCode => Object.hash(venue, id);
 
   factory RoomType.fromJson(Map<String, dynamic> json, Venue venue) {
     final venueId = readId(json['venue']);

@@ -1,16 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../auth/topology.dart';
 import '../../design/components.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
-import '../../systems/loadable.dart';
+import '../../state/dependencies.dart';
+import '../../state/portal.dart';
 import '../../systems/portal/service_app.dart';
-import '../app_context.dart';
+import '../async_view.dart';
 import '../booking/booking_page.dart';
-import '../failure.dart';
 import '../session_page.dart';
-import '../web_page.dart';
 import 'capabilities.dart';
 import 'capability_page.dart';
 import 'service_list_page.dart';
@@ -22,17 +21,14 @@ import 'service_list_page.dart';
 /// 不把三百多项平铺在这一层——那是上一版的错误，结果是个杂物抽屉。能力入口是
 /// 第一顺位，它们的终点会逐步从网页换成原生界面；「全部服务」保留门户原样的
 /// 完整清单，我们还没做到的东西从那里找。
-class ServicesPage extends StatefulWidget {
-  const ServicesPage({super.key, required this.app});
-
-  final AppContext app;
+class ServicesPage extends ConsumerStatefulWidget {
+  const ServicesPage({super.key});
 
   @override
-  State<ServicesPage> createState() => _ServicesPageState();
+  ConsumerState<ServicesPage> createState() => _ServicesPageState();
 }
 
-class _ServicesPageState extends State<ServicesPage> {
-  Loadable<List<ServiceApp>> _state = const Loading();
+class _ServicesPageState extends ConsumerState<ServicesPage> {
   final _keyword = TextEditingController();
   String _query = '';
 
@@ -40,25 +36,12 @@ class _ServicesPageState extends State<ServicesPage> {
   void initState() {
     super.initState();
     _keyword.addListener(() => setState(() => _query = _keyword.text.trim()));
-    _load();
   }
 
   @override
   void dispose() {
     _keyword.dispose();
     super.dispose();
-  }
-
-  Future<void> _load() async {
-    setState(() => _state = const Loading());
-    final next = await loadInto(widget.app.portal.serviceApps);
-    if (mounted) setState(() => _state = next);
-  }
-
-  Future<void> _signIn(RemoteSystem system) async {
-    if (await presentLogin(context, widget.app, system) && mounted) {
-      await _load();
-    }
   }
 
   @override
@@ -83,12 +66,11 @@ class _ServicesPageState extends State<ServicesPage> {
             ),
           ),
           Expanded(
-            child: switch (_state) {
-              Loading() => RucMessage.loading(),
-              NeedsLogin(system: final system) => RucNeedsLogin(system: system, onSignIn: () => _signIn(system)),
-              Failed(error: final error) => RucFailure(error: error, onRetry: _load),
-              Ready(value: final all) => _body(context, all),
-            },
+            child: RucAsync(
+              value: ref.watch(serviceAppsProvider),
+              onRetry: () => ref.invalidate(serviceAppsProvider),
+              data: (all) => _body(context, all),
+            ),
           ),
         ],
       ),
@@ -132,7 +114,7 @@ class _ServicesPageState extends State<ServicesPage> {
         return RucGroupedItem(
           first: index == 1,
           last: index == hits.length,
-          child: ServiceRow(app: widget.app, service: hits[index - 1]),
+          child: ServiceRow(service: hits[index - 1]),
         );
       },
     );
@@ -144,10 +126,9 @@ class _ServicesPageState extends State<ServicesPage> {
   /// 动。没打通的仍走 [CapabilityPage]，它列的是手挑的门户条目。
   Widget _pageFor(Capability capability, List<ServiceApp> all) =>
       switch (capability.id) {
-        CapabilityId.booking => BookingPage(
-            app: widget.app, capability: capability, services: all),
-        _ => CapabilityPage(
-            app: widget.app, capability: capability, services: all),
+        CapabilityId.booking =>
+          BookingPage(capability: capability, services: all),
+        _ => CapabilityPage(capability: capability, services: all),
       };
 
   /// 能力入口两列排开，「全部服务」是最后一块；下面是用户自己收藏的服务。
@@ -188,7 +169,7 @@ class _ServicesPageState extends State<ServicesPage> {
                     style: t.figureS.copyWith(fontSize: 14)),
                 label: l10n.servicesAllEntry,
                 onTap: () =>
-                    push(ServiceListPage(app: widget.app, services: mine)),
+                    push(ServiceListPage(services: mine)),
               ),
             ],
           ),
@@ -205,7 +186,7 @@ class _ServicesPageState extends State<ServicesPage> {
             RucGroupedItem(
               first: i == 0,
               last: i == favorites.length - 1,
-              child: ServiceRow(app: widget.app, service: favorites[i]),
+              child: ServiceRow(service: favorites[i]),
             ),
         ],
         Padding(
@@ -214,7 +195,8 @@ class _ServicesPageState extends State<ServicesPage> {
             child: RucTextButton(
               label: l10n.actionSessionDebug,
               onPressed: () => push(SessionPage(
-                  store: widget.app.store, manager: widget.app.sessions)),
+                  store: ref.read(sessionStoreProvider),
+                  manager: ref.read(sessionManagerProvider))),
             ),
           ),
         ),

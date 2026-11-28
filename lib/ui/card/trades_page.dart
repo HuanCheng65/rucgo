@@ -1,126 +1,78 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../design/components.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
-import '../../systems/loadable.dart';
+import '../../state/smartcard.dart';
 import '../../systems/smartcard/smartcard.dart';
-import '../app_context.dart';
-import '../failure.dart';
-import '../web_page.dart';
+import '../async_view.dart';
 import 'card_format.dart';
 
 /// 流水：按天分组，每组标出当天的净额。
 ///
 /// 接口不分页、一次给全区间，网页把区间限在 6 个月以内。这里一个月一个月往前取：
-/// 打开时只取本月，到底了再要上一个月。
-class TradesPage extends StatefulWidget {
-  const TradesPage({super.key, required this.app});
-
-  final AppContext app;
+/// 打开时只取本月，到底了再要上一个月。每个月是 [monthTradesProvider] 的一份，
+/// 本月那份与校园卡页共用。
+class TradesPage extends ConsumerStatefulWidget {
+  const TradesPage({super.key});
 
   @override
-  State<TradesPage> createState() => _TradesPageState();
+  ConsumerState<TradesPage> createState() => _TradesPageState();
 }
 
-class _TradesPageState extends State<TradesPage> {
+class _TradesPageState extends ConsumerState<TradesPage> {
   /// 网页的上限，再往前服务端未必给。
   static const _maxMonthsBack = 6;
 
   TradeKind _kind = TradeKind.all;
 
-  /// 已经取回的月份数，从本月算起。
+  /// 要显示的月份数，从本月算起。
   int _months = 1;
-
-  Loadable<List<Trade>> _trades = const Loading();
-  bool _loadingMore = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _reload();
-  }
-
-  DateTime get _today => DateTime.now();
-
-  /// 从本月往前第 [back] 个月的头一天。
-  DateTime _monthStart(int back) => DateTime(_today.year, _today.month - back);
-
-  Future<List<Trade>> _fetch(int back) {
-    final from = _monthStart(back);
-    final to = back == 0
-        ? _today
-        : DateTime(from.year, from.month + 1, 0);
-    return widget.app.smartcard.trades(from: from, to: to, kind: _kind);
-  }
-
-  Future<void> _reload() async {
-    setState(() {
-      _months = 1;
-      _trades = const Loading();
-    });
-    final next = await loadInto(() => _fetch(0));
-    if (mounted) setState(() => _trades = next);
-  }
-
-  Future<void> _more() async {
-    final current = _trades;
-    if (current is! Ready<List<Trade>>) return;
-    setState(() => _loadingMore = true);
-    final next = await loadInto(() => _fetch(_months));
-    if (!mounted) return;
-    setState(() {
-      _loadingMore = false;
-      switch (next) {
-        case Ready(value: final older):
-          _months++;
-          _trades = Ready([...current.value, ...older]);
-        default:
-          // 更早那一个月没取到，已经显示的不能丢；把失败显示出来。
-          _trades = next;
-      }
-    });
-  }
 
   void _pick(TradeKind kind) {
     if (kind == _kind) return;
-    _kind = kind;
-    _reload();
-  }
-
-  Future<void> _signIn(NeedsLogin<List<Trade>> state) async {
-    if (await presentLogin(context, widget.app, state.system) && mounted) {
-      await _reload();
-    }
+    setState(() {
+      _kind = kind;
+      _months = 1;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
+    final first = thisMonth();
+
+    // 从本月往前接：取到了的月份连成一串，第一个还没取到（或取失败）的月份停在
+    // 那里显示它的状态。更早一个月失败时，已经显示的不丢。
+    final trades = <Trade>[];
+    Widget? pending;
+    for (var back = 0; back < _months; back++) {
+      final key = (DateTime(first.year, first.month - back), _kind);
+      final month = ref.watch(monthTradesProvider(key));
+      if (month.showsValue) {
+        trades.addAll(month.requireValue);
+        continue;
+      }
+      pending = RucAsync(
+        value: month,
+        onRetry: () => ref.invalidate(monthTradesProvider(key)),
+        data: (_) => const SizedBox.shrink(),
+      );
+      break;
+    }
+
     return Scaffold(
       body: SafeArea(
         child: CustomScrollView(
           slivers: [
             SliverToBoxAdapter(child: RucPageHeader(title: l10n.tradesTitle)),
             SliverToBoxAdapter(child: _KindFilter(selected: _kind, onPick: _pick)),
-            ...switch (_trades) {
-              Loading() => [SliverToBoxAdapter(child: RucMessage.loading())],
-              NeedsLogin() && final state => [
-                  SliverToBoxAdapter(
-                    child: RucNeedsLogin(
-                        system: state.system, onSignIn: () => _signIn(state)),
-                  ),
-                ],
-              Failed(error: final error) => [
-                  SliverToBoxAdapter(
-                      child: RucFailure(error: error, onRetry: _reload)),
-                ],
-              Ready(value: final trades) => [
-                  ..._days(context, trades),
-                  SliverToBoxAdapter(child: _footer(l10n, trades.isEmpty)),
-                ],
-            },
+            ..._days(context, trades),
+            SliverToBoxAdapter(
+              child: pending ?? _footer(l10n, trades.isEmpty),
+            ),
           ],
         ),
       ),
@@ -192,8 +144,7 @@ class _TradesPageState extends State<TradesPage> {
           if (canGoBack)
             RucPillButton(
               label: l10n.tradesEarlier,
-              busy: _loadingMore,
-              onPressed: _more,
+              onPressed: () => setState(() => _months++),
             ),
         ],
       ),

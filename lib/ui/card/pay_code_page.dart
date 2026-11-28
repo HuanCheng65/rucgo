@@ -1,15 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qr/qr.dart';
 
 import '../../design/components.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
-import '../../systems/loadable.dart';
+import '../../state/dependencies.dart';
+import '../../state/smartcard.dart';
 import '../../systems/smartcard/smartcard.dart';
-import '../app_context.dart';
-import '../failure.dart';
-import '../web_page.dart';
+import '../async_view.dart';
 import 'card_format.dart';
 
 /// 付款码。
@@ -18,27 +18,30 @@ import 'card_format.dart';
 /// 下扎眼，二维码周围也是越干净越好扫。红色只留给余额那块磁贴。
 ///
 /// 码每 30 秒换一张，与网页一致；只在这一页打开期间换，关掉就停。
-class PayCodePage extends StatefulWidget {
-  const PayCodePage({super.key, required this.app});
+class PayCodePage extends ConsumerStatefulWidget {
+  const PayCodePage({super.key});
 
-  final AppContext app;
-
-  static Future<void> open(BuildContext context, AppContext app) =>
-      Navigator.of(context).push(MaterialPageRoute<void>(
-        fullscreenDialog: true,
-        builder: (_) => PayCodePage(app: app),
-      ));
+  /// 关掉之后余额与流水作废：打开这一页多半就是为了付钱。
+  static Future<void> open(BuildContext context) async {
+    final container = ProviderScope.containerOf(context, listen: false);
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      fullscreenDialog: true,
+      builder: (_) => const PayCodePage(),
+    ));
+    invalidateBalance(container);
+  }
 
   @override
-  State<PayCodePage> createState() => _PayCodePageState();
+  ConsumerState<PayCodePage> createState() => _PayCodePageState();
 }
 
-class _PayCodePageState extends State<PayCodePage>
+class _PayCodePageState extends ConsumerState<PayCodePage>
     with SingleTickerProviderStateMixin {
   static const _window = MethodChannel('rucgo/window');
   static const _lifetime = Duration(seconds: 30);
 
-  Loadable<PayCode> _code = const Loading();
+  /// 付款码不进共享的缓存：任何时候都不能亮出一张过期的码。
+  AsyncValue<PayCode> _code = const AsyncLoading();
   late final AnimationController _countdown =
       AnimationController(vsync: this, duration: _lifetime)
         ..addStatusListener((status) {
@@ -50,6 +53,8 @@ class _PayCodePageState extends State<PayCodePage>
     super.initState();
     _window.invokeMethod<void>('showingSecret', true);
     _load();
+    // 在别处登录完成后，这一页要是停在「需要登录」，跟着重取。
+    ref.listenManual(signInEpochProvider, (_, _) => _load());
   }
 
   @override
@@ -62,17 +67,12 @@ class _PayCodePageState extends State<PayCodePage>
   Future<void> _load() async {
     _countdown.stop();
     // 换码时旧码留在屏幕上，不闪成转圈：人可能正举着手机等扫。
-    if (_code is! Ready) setState(() => _code = const Loading());
-    final next = await loadInto(widget.app.smartcard.payCode);
+    if (_code is! AsyncData) setState(() => _code = const AsyncLoading());
+    final next =
+        await AsyncValue.guard(ref.read(smartcardRepositoryProvider).payCode);
     if (!mounted) return;
     setState(() => _code = next);
-    if (next is Ready) _countdown.forward(from: 0);
-  }
-
-  Future<void> _signIn(NeedsLogin<PayCode> state) async {
-    if (await presentLogin(context, widget.app, state.system) && mounted) {
-      await _load();
-    }
+    if (next is AsyncData) _countdown.forward(from: 0);
   }
 
   @override
@@ -112,15 +112,12 @@ class _PayCodePageState extends State<PayCodePage>
               child: Center(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: Gap.xxl),
-                  child: switch (_code) {
-                    Loading() => RucMessage.loading(),
-                    NeedsLogin() && final state => RucNeedsLogin(
-                        system: state.system, onSignIn: () => _signIn(state)),
-                    Failed(error: final error) =>
-                      RucFailure(error: error, onRetry: _load),
-                    Ready(value: final code) => _CodeCard(
-                        code: code, countdown: _countdown, l10n: l10n),
-                  },
+                  child: RucAsync(
+                    value: _code,
+                    onRetry: _load,
+                    data: (code) =>
+                        _CodeCard(code: code, countdown: _countdown, l10n: l10n),
+                  ),
                 ),
               ),
             ),

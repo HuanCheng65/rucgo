@@ -1,0 +1,124 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../systems/smartcard/smartcard.dart';
+import '../systems/smartcard/smartcard_repository.dart';
+import 'dependencies.dart';
+
+/// 校园卡的数据。
+///
+/// 余额、电量、流水、账单不随页面走：「今天」页的磁贴与校园卡页看的是同一份，
+/// 只取一次；进出二级页不重取，下拉刷新或写操作之后才作废。
+///
+/// 会被外部悄悄改掉的那些（用水码在机器上一用就变「已使用」）是 autoDispose：
+/// 关掉那一页就丢，下次打开现取，不拿旧的冒充。
+SmartcardRepository _repo(Ref ref) {
+  ref.watch(signInEpochProvider);
+  return ref.watch(smartcardRepositoryProvider);
+}
+
+final cardAccountProvider = FutureProvider<CardAccount>(
+  (ref) => _repo(ref).account(),
+  name: 'cardAccount',
+);
+
+/// 绑定的宿舍与它的电量。没绑定时两项都是 null。
+class DormPower {
+  const DormPower(this.dorm, this.power);
+
+  final MyDorm? dorm;
+  final Electricity? power;
+}
+
+final dormPowerProvider = FutureProvider<DormPower>((ref) async {
+  final repo = _repo(ref);
+  final dorm = await repo.myDorm();
+  if (dorm == null) return const DormPower(null, null);
+  return DormPower(dorm, await repo.electricity(dorm.building, dorm.room));
+}, name: 'dormPower');
+
+/// 某个月的流水，键是那个月的头一天与类别。当月只取到今天。
+///
+/// 校园卡页的「本月」与流水页的第一个月是同一个键，共用一次请求。
+final monthTradesProvider =
+    FutureProvider.family<List<Trade>, (DateTime, TradeKind)>((ref, key) {
+  final (month, kind) = key;
+  final now = DateTime.now();
+  final end = DateTime(month.year, month.month + 1, 0);
+  return _repo(ref)
+      .trades(from: month, to: end.isAfter(now) ? now : end, kind: kind);
+}, name: 'monthTrades');
+
+/// 本月的头一天。
+DateTime thisMonth() {
+  final now = DateTime.now();
+  return DateTime(now.year, now.month);
+}
+
+/// 有账单的那几个月，以及它们各自的总额（画走势用）。
+class BillOverview {
+  const BillOverview({
+    required this.months,
+    required this.current,
+    required this.totals,
+  });
+
+  final List<String> months;
+  final String current;
+  final List<MonthlyTotal> totals;
+}
+
+final billOverviewProvider = FutureProvider<BillOverview>((ref) async {
+  final repo = _repo(ref);
+  final months = await repo.billMonths();
+  return BillOverview(
+    months: months.months,
+    current: months.current,
+    totals: await repo.monthlyTotals(months.months),
+  );
+}, name: 'billOverview');
+
+/// [month] 形如 `2026-11`。
+final monthlyBillProvider = FutureProvider.family<MonthlyBill, String>(
+  (ref, month) => _repo(ref).monthlyBill(month),
+  name: 'monthlyBill',
+);
+
+/// 今天的用水码，没有为 null。
+final waterCodeProvider = FutureProvider.autoDispose<WaterCode?>(
+  (ref) => _repo(ref).waterCode(DateTime.now()),
+  name: 'waterCode',
+);
+
+// 选宿舍用的几张表，只在选的那一页上用。
+final dormBuildingsProvider = FutureProvider.autoDispose<List<DormBuilding>>(
+  (ref) => _repo(ref).buildings(),
+  name: 'dormBuildings',
+);
+
+final dormFloorsProvider =
+    FutureProvider.autoDispose.family<List<String>, DormBuilding>(
+  (ref, building) => _repo(ref).floors(building),
+  name: 'dormFloors',
+);
+
+final dormRoomsProvider = FutureProvider.autoDispose
+    .family<List<DormRoom>, (DormBuilding, String)>(
+  (ref, key) => _repo(ref).rooms(key.$1, key.$2),
+  name: 'dormRooms',
+);
+
+final roomPowerProvider = FutureProvider.autoDispose
+    .family<Electricity, (DormBuilding, DormRoom)>(
+  (ref, key) => _repo(ref).electricity(key.$1, key.$2),
+  name: 'roomPower',
+);
+
+/// 钱可能动过之后（付款码页关掉、扫过一次码）作废余额、流水与账单。
+///
+/// 收 [ProviderContainer] 而不是 `WidgetRef`：作废发生在那一页关掉之后，那时
+/// 页面自己的 ref 已经不能用了。
+void invalidateBalance(ProviderContainer container) => container
+  ..invalidate(cardAccountProvider)
+  ..invalidate(monthTradesProvider)
+  ..invalidate(billOverviewProvider)
+  ..invalidate(monthlyBillProvider);

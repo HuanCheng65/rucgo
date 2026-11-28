@@ -1,15 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:open_filex/open_filex.dart';
 
-import '../../auth/topology.dart';
 import '../../design/components.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
-import '../../systems/loadable.dart';
+import '../../state/dependencies.dart';
+import '../../state/portal.dart';
 import '../../systems/portal/notice.dart';
-import '../app_context.dart';
-import '../failure.dart';
+import '../async_view.dart';
 import '../format.dart';
 import '../web_page.dart';
 
@@ -23,62 +23,33 @@ import '../web_page.dart';
 /// 复杂内联样式必然走样；而这里需要的只有一件事——把门户那层外壳（校徽横幅、
 /// 搜索框、导航条）去掉，让正文按我们自己的字体、颜色、行距排版。样式由
 /// [_stylesheet] 与 [_normalize] 处理，深浅主题跟着走。
-class NoticeDetailPage extends StatefulWidget {
+class NoticeDetailPage extends ConsumerWidget {
   const NoticeDetailPage({
     super.key,
-    required this.app,
     required this.id,
     required this.title,
   });
 
-  final AppContext app;
   final int id;
 
   /// 列表上已经知道的标题，正文到达之前先用它，避免顶栏空一下。
   final String title;
 
   @override
-  State<NoticeDetailPage> createState() => _NoticeDetailPageState();
-}
-
-class _NoticeDetailPageState extends State<NoticeDetailPage> {
-  Loadable<NoticeDetail> _state = const Loading();
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    setState(() => _state = const Loading());
-    final next = await loadInto(() => widget.app.portal.noticeDetail(widget.id));
-    if (mounted) setState(() => _state = next);
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return Scaffold(
       // 标题只出现在顶栏。公文的正文里往往自带一遍大标题，页眉再放一次就是重复。
       appBar: AppBar(
-        title: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
       ),
       body: SafeArea(
-        child: switch (_state) {
-          Loading() => RucMessage.loading(),
-          NeedsLogin(system: final system) => RucNeedsLogin(system: system, onSignIn: () => _signIn(system)),
-          Failed(error: final error) => RucFailure(error: error, onRetry: _load),
-          Ready(value: final detail) =>
-            _Article(app: widget.app, detail: detail),
-        },
+        child: RucAsync(
+          value: ref.watch(noticeDetailProvider(id)),
+          onRetry: () => ref.invalidate(noticeDetailProvider(id)),
+          data: (detail) => _Article(detail: detail),
+        ),
       ),
     );
-  }
-
-  Future<void> _signIn(RemoteSystem system) async {
-    if (await presentLogin(context, widget.app, system) && mounted) {
-      await _load();
-    }
   }
 }
 
@@ -89,9 +60,8 @@ class _NoticeDetailPageState extends State<NoticeDetailPage> {
 /// 的高度设成内容的实际高度，整页交给外层的 [ListView] 滚。高度由页面里那段脚本
 /// 量好回传，图片加载完尺寸变化也会再报一次。
 class _Article extends StatefulWidget {
-  const _Article({required this.app, required this.detail});
+  const _Article({required this.detail});
 
-  final AppContext app;
   final NoticeDetail detail;
 
   @override
@@ -166,31 +136,30 @@ class _ArticleState extends State<_Article> {
               final url = action.request.url;
               if (url == null) return NavigationActionPolicy.CANCEL;
               await openInApp(
-                  context, widget.app, Uri.parse(url.toString()), detail.title);
+                  context, Uri.parse(url.toString()), detail.title);
               return NavigationActionPolicy.CANCEL;
             },
           ),
         ),
         if (detail.attachments.isNotEmpty) ...[
           Divider(color: c.border, height: 0.5, thickness: 0.5),
-          _Attachments(app: widget.app, detail: detail),
+          _Attachments(detail: detail),
         ],
       ],
     );
   }
 }
 
-class _Attachments extends StatefulWidget {
-  const _Attachments({required this.app, required this.detail});
+class _Attachments extends ConsumerStatefulWidget {
+  const _Attachments({required this.detail});
 
-  final AppContext app;
   final NoticeDetail detail;
 
   @override
-  State<_Attachments> createState() => _AttachmentsState();
+  ConsumerState<_Attachments> createState() => _AttachmentsState();
 }
 
-class _AttachmentsState extends State<_Attachments> {
+class _AttachmentsState extends ConsumerState<_Attachments> {
   /// 正在下载的那些附件的下标。
   final _busy = <int>{};
 
@@ -201,7 +170,7 @@ class _AttachmentsState extends State<_Attachments> {
     final l10n = L10n.of(context);
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final file = await widget.app.portal.downloadAttachment(
+      final file = await ref.read(portalRepositoryProvider).downloadAttachment(
         attachment,
         noticeId: widget.detail.id,
         index: index,

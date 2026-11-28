@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/topology.dart';
 import '../../design/components.dart';
@@ -11,12 +12,11 @@ import '../../net/http_client.dart';
 import '../../systems/graduate/course_tints.dart';
 import '../../systems/graduate/graduate_repository.dart';
 import '../../systems/graduate/timetable.dart';
-import '../../systems/loadable.dart';
+import '../../state/dependencies.dart';
 import '../../systems/portal/schedule.dart';
-import '../app_context.dart';
+import '../async_view.dart';
 import '../failure.dart';
 import '../format.dart';
-import '../web_page.dart';
 
 /// 「课表」页。
 ///
@@ -26,13 +26,14 @@ import '../web_page.dart';
 ///
 /// 整学期的数据一次取回，翻周只在本地筛，不再打服务端。理由见
 /// [GraduateRepository.timetable]。
-class TimetablePage extends StatefulWidget {
-  const TimetablePage({super.key, required this.app});
-
-  final AppContext app;
+///
+/// 状态留在这一页里，不进共享的 provider：先画磁盘缓存、再联网替换、失败时旧表与
+/// 失败同时说，这套次序只有这一页用，拆出去只是把同一段逻辑挪个地方。
+class TimetablePage extends ConsumerStatefulWidget {
+  const TimetablePage({super.key});
 
   @override
-  State<TimetablePage> createState() => _TimetablePageState();
+  ConsumerState<TimetablePage> createState() => _TimetablePageState();
 }
 
 /// 屏幕上正显示的那一份：学期清单、课表，以及它是什么时候取回来的。
@@ -49,7 +50,7 @@ class _Shown {
   final DateTime fetchedAt;
 }
 
-class _TimetablePageState extends State<TimetablePage> {
+class _TimetablePageState extends ConsumerState<TimetablePage> {
   /// 屏幕上那一份。可能来自缓存，也可能是刚取回来的。
   _Shown? _shown;
 
@@ -59,7 +60,7 @@ class _TimetablePageState extends State<TimetablePage> {
   /// 合成一个状态，就只能在「显示旧课表」与「显示错误」之间二选一，而这两件事该同时
   /// 说。**正在跑的那一次不算数**：正在刷新不代表屏幕上这份是旧的，否则每次下拉刷新
   /// 都会闪一下「更新于……」。
-  Loadable<void>? _refresh;
+  AsyncValue<void>? _refresh;
 
   /// 正在联网刷新。
   bool _refreshing = false;
@@ -78,7 +79,7 @@ class _TimetablePageState extends State<TimetablePage> {
   CalendarNotes _shownNotes = const CalendarNotes.empty();
 
   /// 最近一次**跑完**的校历刷新结果，与 [_refresh] 是同一套写法。
-  Loadable<void>? _notesRefresh;
+  AsyncValue<void>? _notesRefresh;
 
   /// [_shownNotes] 对应的是哪一段日期。
   (DateTime, DateTime)? _notesRange;
@@ -91,10 +92,13 @@ class _TimetablePageState extends State<TimetablePage> {
   void initState() {
     super.initState();
     _load();
+    // 在别处登录完成后，课表与校历一起重取。
+    ref.listenManual(
+        signInEpochProvider, (_, _) => _load(_shown?.timetable.term));
   }
 
   Future<void> _load([Term? term]) async {
-    final graduate = widget.app.graduate;
+    final graduate = ref.read(graduateRepositoryProvider);
     setState(() => _refreshing = true);
 
     // 第一步：把存着的那份先画出来。没网时这就是全部；有网时它顶到新的回来为止，
@@ -125,7 +129,7 @@ class _TimetablePageState extends State<TimetablePage> {
     if (onScreen != null) unawaited(_loadNotes(onScreen.timetable));
 
     // 第二步：联网要新的。
-    final fresh = await loadInto(() async {
+    final fresh = await AsyncValue.guard(() async {
       final terms = await graduate.terms();
       if (terms.isEmpty) {
         throw StateError('研究生系统没有给出任何已开放课表的学期');
@@ -140,16 +144,14 @@ class _TimetablePageState extends State<TimetablePage> {
     setState(() {
       _refreshing = false;
       switch (fresh) {
-        case Ready(value: final shown):
+        case AsyncData(value: final shown):
           _shown = shown;
           _week = shown.timetable.weekOf(DateTime.now()) ?? 1;
-          _refresh = const Ready(null);
-        case Loading():
-          _refresh = null;
-        case NeedsLogin(system: final system):
-          _refresh = NeedsLogin(system);
-        case Failed(error: final error):
-          _refresh = Failed(error);
+          _refresh = const AsyncData(null);
+        case AsyncError(:final error, :final stackTrace):
+          _refresh = AsyncError(error, stackTrace);
+        case AsyncLoading():
+          throw StateError('AsyncValue.guard 不会返回加载中');
       }
     });
 
@@ -177,7 +179,7 @@ class _TimetablePageState extends State<TimetablePage> {
     if (_notesLoadingRange == range) return;
     _notesLoadingRange = range;
 
-    final portal = widget.app.portal;
+    final portal = ref.read(portalRepositoryProvider);
     if (_notesRange != range) {
       setState(() {
         // 换了学期，上学期的假期不能留在新学期的表上。
@@ -191,30 +193,25 @@ class _TimetablePageState extends State<TimetablePage> {
       if (cached != null) setState(() => _shownNotes = cached.value);
     }
 
-    final fresh =
-        await loadInto(() => portal.calendarNotes(from: range.$1, to: range.$2));
+    final fresh = await AsyncValue.guard(
+        () => portal.calendarNotes(from: range.$1, to: range.$2));
     if (!mounted || _notesRange != range) return;
     setState(() {
       _notesLoadingRange = null;
       switch (fresh) {
-        case Ready(value: final notes):
+        case AsyncData(value: final notes):
           _shownNotes = notes;
-          _notesRefresh = const Ready(null);
-        case Loading():
-          _notesRefresh = null;
-        case NeedsLogin(system: final system):
-          _notesRefresh = NeedsLogin(system);
-        case Failed(error: final error):
-          _notesRefresh = Failed(error);
+          _notesRefresh = const AsyncData(null);
+        case AsyncError(:final error, :final stackTrace):
+          _notesRefresh = AsyncError(error, stackTrace);
+        case AsyncLoading():
+          throw StateError('AsyncValue.guard 不会返回加载中');
       }
     });
   }
 
-  Future<void> _signIn(RemoteSystem system) async {
-    if (await presentLogin(context, widget.app, system) && mounted) {
-      await _load();
-    }
-  }
+  /// 登录完成后的重取由 [initState] 里那个监听做，这里只管唤起登录。
+  void _signIn(RemoteSystem system) => signIn(context, ref, system);
 
   @override
   Widget build(BuildContext context) {
@@ -238,17 +235,18 @@ class _TimetablePageState extends State<TimetablePage> {
   }
 
   /// 屏幕上这份是不是旧的：有课表在，而最近一次跑完的刷新没成功。
-  bool get _stale => _shown != null && _refresh != null && _refresh is! Ready;
+  bool get _stale =>
+      _shown != null && _refresh != null && _refresh is! AsyncData;
 
   /// 一份都没有的时候：直接把刷新的状态摆出来。
   Widget _blank(L10n l10n) {
     if (_refreshing) return RucMessage.loading();
     return switch (_refresh) {
-        null => RucMessage.loading(),
-        Loading() => RucMessage.loading(),
-        Ready() => RucMessage(text: l10n.timetableEmpty),
-        NeedsLogin(system: final system) => RucNeedsLogin(system: system, onSignIn: () => _signIn(system)),
-        Failed(error: final error) => RucFailure(error: error, onRetry: _load),
+        null || AsyncLoading() => RucMessage.loading(),
+        AsyncData() => RucMessage(text: l10n.timetableEmpty),
+        AsyncError(error: SessionExpired(:final system)) => RucNeedsLogin(
+            system: system, onSignIn: () => _signIn(system)),
+        AsyncError(:final error) => RucFailure(error: error, onRetry: _load),
       };
   }
 
@@ -277,11 +275,12 @@ class _TimetablePageState extends State<TimetablePage> {
   /// 其余的失败照旧原样显示——响应体变了、服务端报错、会话失效，看不到原文就查不
   /// 出来，那才是错误详情该在的场合。
   Widget? _failureNote(L10n l10n) => switch (_refresh) {
-        null || Loading() || Ready() => null,
-        NeedsLogin(system: final system) => RucNeedsLogin(system: system, onSignIn: () => _signIn(system)),
+        null || AsyncLoading() || AsyncData() => null,
+        AsyncError(error: SessionExpired(:final system)) => RucNeedsLogin(
+            system: system, onSignIn: () => _signIn(system)),
         // 没网不进这里：标题下的注脚已经说了这份是什么时候取的，右上角也有按钮。
-        Failed(error: final error) when isOffline(error) => null,
-        Failed(error: final error) => RucFailure(
+        AsyncError(:final error) when isOffline(error) => null,
+        AsyncError(:final error) => RucFailure(
             error: error,
             onRetry: () => _load(_shown!.timetable.term),
           ),
@@ -299,13 +298,13 @@ class _TimetablePageState extends State<TimetablePage> {
   /// 没网不进这里，与 [_failureNote] 同一个理由。
   Widget? _notesFailure(L10n l10n, Timetable timetable) {
     final (label, onPressed) = switch (_notesRefresh) {
-      null || Loading() || Ready() => (null, null),
-      Failed(error: final error) when isOffline(error) => (null, null),
-      NeedsLogin(system: final system) => (
+      null || AsyncLoading() || AsyncData() => (null, null),
+      AsyncError(:final error) when isOffline(error) => (null, null),
+      AsyncError(error: SessionExpired(:final system)) => (
           l10n.actionLogin,
-          () => _signInForNotes(system, timetable)
+          () => _signIn(system)
         ),
-      Failed() => (l10n.actionRetry, () => _loadNotes(timetable)),
+      AsyncError() => (l10n.actionRetry, () => _loadNotes(timetable)),
     };
     if (label == null) return null;
 
@@ -327,13 +326,6 @@ class _TimetablePageState extends State<TimetablePage> {
         ],
       ),
     );
-  }
-
-  /// 登录门户，回来只补校历——课表是另一个系统的，它没出问题。
-  Future<void> _signInForNotes(RemoteSystem system, Timetable timetable) async {
-    if (await presentLogin(context, widget.app, system) && mounted) {
-      await _loadNotes(timetable);
-    }
   }
 
   /// 页面顶上那一段。有课表时是第几周与翻周按钮，没有时只写页面名。

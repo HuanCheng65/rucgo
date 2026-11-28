@@ -1,18 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../auth/topology.dart';
 import '../../design/components.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../state/booking.dart';
 import '../../systems/booking/booking.dart';
 import '../../systems/booking/space_catalog.dart';
-import '../../systems/loadable.dart';
 import '../../systems/portal/service_app.dart';
-import '../app_context.dart';
-import '../failure.dart';
+import '../async_view.dart';
 import '../services/capabilities.dart';
 import '../services/service_list_page.dart';
-import '../web_page.dart';
 import 'my_reservations_page.dart';
 import 'room_booking_page.dart';
 import 'room_timeline.dart';
@@ -25,154 +23,34 @@ import 'space_picker.dart';
 ///
 /// 这一页只管找房间。挑时段与下单在 [RoomBookingPage]，看自己约了什么、取消，
 /// 在 [MyReservationsPage]——从标题栏进去。
-class BookingPage extends StatefulWidget {
+class BookingPage extends ConsumerStatefulWidget {
   const BookingPage({
     super.key,
-    required this.app,
     required this.capability,
     required this.services,
   });
 
-  final AppContext app;
   final Capability capability;
 
   /// 门户里手挑的那几条预约入口。原生做不了的（教室借用、访客预约）仍从这里走。
   final List<ServiceApp> services;
 
   @override
-  State<BookingPage> createState() => _BookingPageState();
+  ConsumerState<BookingPage> createState() => _BookingPageState();
 }
 
-class _BookingPageState extends State<BookingPage> {
-  /// 全部站点的场馆，按校区归组。
-  Loadable<SpaceCatalog> _catalog = const Loading();
-
-  /// 房间清单单独一块：换日期或换类型只重取它，不必把整页退回加载中。
-  Loadable<List<Room>> _rooms = const Loading();
-
-  /// 已经取过的空间类型，按场馆缓存。见 [SpacePickerSheet.cache]。
-  final _types = <String, List<RoomType>>{};
-
+class _BookingPageState extends ConsumerState<BookingPage> {
+  /// 用户挑的空间类型。没挑过就落在第一处场馆的第一种空间。
   RoomType? _type;
+
+  /// 用户挑的日期。没挑过、或换了类型后不在新清单里，就是可约的第一天——换个
+  /// 空间类型不该把日期也换掉，但也不能沿用上一个类型才有的那天。
   DateTime? _date;
-
-  /// 首帧的取数放在 [didChangeDependencies] 而不是 `initState`。
-  ///
-  /// 归组要用到一个本地化字符串（不分校区的那份部署归入哪个校区），而
-  /// `L10n.of(context)` 在 `initState` 跑完之前读不到——继承下来的本地化资源还没
-  /// 接上，读它会抛 `dependOnInheritedWidgetOfExactType ... was called before
-  /// initState() completed`。
-  bool _started = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_started) return;
-    _started = true;
-    _loadCatalog();
-  }
-
-  Future<void> _loadCatalog() async {
-    setState(() {
-      _catalog = const Loading();
-      _rooms = const Loading();
-    });
-
-    final mainCampus = L10n.of(context).campusMain;
-    final result = await loadInto(
-        () => loadSpaceCatalog(widget.app.booking, mainCampusName: mainCampus));
-
-    if (!mounted) return;
-    setState(() => _catalog = result);
-
-    // 默认落在第一处场馆的第一种空间。它的类型清单要单独取一次——类型是按场馆
-    // 给的，而全部取回来既慢又会撞上限流，见 [SpacePickerSheet]。
-    if (result case Ready(value: final catalog)) {
-      final venue = catalog.first;
-      if (venue == null) return;
-
-      final types = await loadInto(() async {
-        final list = _types[venue.id] ??
-            (_types[venue.id] = await widget.app.booking.roomTypes(venue));
-        return list;
-      });
-      if (!mounted) return;
-
-      switch (types) {
-        case Ready(value: final list):
-          setState(() => _type = list.firstOrNull);
-          if (_type != null) {
-            await _loadDatesAndRooms();
-          } else {
-            // 这处场馆一种空间也没有。房间那一块必须落到一个终态上，否则它会一直
-            // 停在加载中——看起来跟卡死一样。
-            setState(() => _rooms = const Ready([]));
-          }
-        case Failed(error: final error):
-          setState(() => _rooms = Failed(error));
-        case NeedsLogin(system: final system):
-          setState(() => _rooms = NeedsLogin(system));
-        case Loading():
-          break;
-      }
-    }
-  }
-
-  /// 取可约日期，再取房间。
-  ///
-  /// 日期是按场馆与类型给的，换了类型就得重新问一遍，不能沿用上一个类型的那三
-  /// 天。已选的那天若仍在新清单里就留着——换个空间类型不该把日期也换掉。
-  Future<void> _loadDatesAndRooms() async {
-    final type = _type;
-    if (type == null) return;
-
-    setState(() => _rooms = const Loading());
-    final result = await loadInto(() => widget.app.booking.openDates(type));
-
-    if (!mounted) return;
-    switch (result) {
-      case Ready(value: final days):
-        setState(() {
-          _days = days;
-          _date = days.contains(_date) ? _date : days.firstOrNull;
-        });
-        await _loadRooms();
-      // 取不到日期就取不到房间，把失败摊在房间那一块上显示——它是这一页承载
-      // 失败的地方，另开一处只会让同一件事有两种说法。
-      case Failed(error: final error):
-        setState(() => _rooms = Failed(error));
-      case NeedsLogin(system: final system):
-        setState(() => _rooms = NeedsLogin(system));
-      case Loading():
-        break;
-    }
-  }
-
-  /// 当前类型可约的那几天。
-  List<DateTime> _days = const [];
-
-  Future<void> _loadRooms() async {
-    final type = _type;
-    final date = _date;
-    if (type == null || date == null) return;
-
-    setState(() => _rooms = const Loading());
-    final result =
-        await loadInto(() => widget.app.booking.rooms(type: type, date: date));
-
-    if (!mounted) return;
-    setState(() => _rooms = result);
-  }
-
-  Future<void> _signIn(RemoteSystem system) async {
-    if (await presentLogin(context, widget.app, system) && mounted) {
-      await _loadCatalog();
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
+    final catalog = ref.watch(spaceCatalogProvider(l10n.campusMain));
 
     return Scaffold(
       appBar: AppBar(
@@ -183,42 +61,74 @@ class _BookingPageState extends State<BookingPage> {
           IconButton(
             tooltip: l10n.bookingMine,
             icon: const Icon(Icons.event_note_outlined, size: 20),
-            onPressed: _openMine,
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => const MyReservationsPage())),
           ),
         ],
       ),
       body: SafeArea(
-        child: switch (_catalog) {
-          Loading() => RucMessage.loading(),
-          NeedsLogin(system: final system) => RucNeedsLogin(system: system, onSignIn: () => _signIn(system)),
-          Failed(error: final error) => RucFailure(error: error, onRetry: _loadCatalog),
-          Ready(value: final catalog) when catalog.isEmpty =>
-            RucMessage(text: l10n.bookingVenuesEmpty),
-          Ready(value: final catalog) => _body(context, catalog),
-        },
+        child: RucAsync(
+          value: catalog,
+          onRetry: () => ref.invalidate(spaceCatalogProvider(l10n.campusMain)),
+          data: (catalog) => catalog.isEmpty
+              ? RucMessage(text: l10n.bookingVenuesEmpty)
+              : _body(context, catalog),
+        ),
       ),
     );
   }
 
+  /// 类型 → 可约日期 → 房间，一环接一环。哪一环还没到，房间那一块就显示哪一环的
+  /// 状态：它是这一页承载加载与失败的地方，另开一处只会让同一件事有两种说法。
   Widget _body(BuildContext context, SpaceCatalog catalog) {
     final l10n = L10n.of(context);
     final c = context.colors;
+    final venue = catalog.first;
+
+    // 默认类型要单独取一次：类型是按场馆给的，而全部取回来既慢又会撞上限流，
+    // 见 [SpacePickerSheet]。
+    final AsyncValue<RoomType?> type = _type != null
+        ? AsyncData(_type)
+        : venue == null
+            ? const AsyncData(null)
+            : ref
+                .watch(roomTypesProvider(venue))
+                .whenData((types) => types.firstOrNull);
+
+    final chosen = type.value;
+    final dates = chosen == null ? null : ref.watch(openDatesProvider(chosen));
+    final days = dates?.value ?? const <DateTime>[];
+    final date = days.contains(_date) ? _date : days.firstOrNull;
+
+    Widget pending(AsyncValue<Object?> value, VoidCallback retry) => RucAsync(
+        value: value, onRetry: retry, data: (_) => const SizedBox.shrink());
+
+    final Widget rooms;
+    if (!type.showsValue) {
+      rooms = pending(type, () => ref.invalidate(roomTypesProvider(venue!)));
+    } else if (chosen == null) {
+      // 这处场馆一种空间也没有。
+      rooms = RucMessage(text: l10n.bookingRoomsEmpty);
+    } else if (!dates!.showsValue) {
+      rooms = pending(dates, () => ref.invalidate(openDatesProvider(chosen)));
+    } else if (date == null) {
+      rooms = RucMessage(text: l10n.bookingRoomsEmpty);
+    } else {
+      rooms = RucAsync(
+        value: ref.watch(roomsProvider((chosen, date))),
+        onRetry: () => ref.invalidate(roomsProvider((chosen, date))),
+        data: (list) => list.isEmpty
+            ? RucMessage(text: l10n.bookingRoomsEmpty)
+            : _roomList(context, list, date),
+      );
+    }
 
     return Column(
       children: [
-        _spacePicker(context, catalog),
-        _dates(context),
+        _spacePicker(context, catalog, chosen),
+        _dates(context, days, date),
         Divider(color: c.border, height: 0.5, thickness: 0.5),
-        Expanded(
-          child: switch (_rooms) {
-            Loading() => RucMessage.loading(),
-            NeedsLogin(system: final system) => RucNeedsLogin(system: system, onSignIn: () => _signIn(system)),
-            Failed(error: final error) => RucFailure(error: error, onRetry: _loadDatesAndRooms),
-            Ready(value: final rooms) when rooms.isEmpty =>
-              RucMessage(text: l10n.bookingRoomsEmpty),
-            Ready(value: final rooms) => _roomList(context, rooms),
-          },
-        ),
+        Expanded(child: rooms),
       ],
     );
   }
@@ -228,17 +138,16 @@ class _BookingPageState extends State<BookingPage> {
   /// 场馆与空间类型合成一个选择器，不是两排胶囊。类型的名字长
   /// （「新馆小组学习室（1-3人）」），四五个并排一定溢出屏幕，而横向滚动的筛选
   /// 条会把看不见的选项藏起来——挑东西的时候，看不见就等于不存在。
-  Widget _spacePicker(BuildContext context, SpaceCatalog catalog) {
-    final type = _type;
-
+  Widget _spacePicker(
+      BuildContext context, SpaceCatalog catalog, RoomType? type) {
     return RucFieldRow(
       label: type?.name ?? '',
       value: type?.venue.name ?? '',
-      onTap: () => _pickSpace(catalog),
+      onTap: () => _pickSpace(catalog, type),
     );
   }
 
-  Future<void> _pickSpace(SpaceCatalog catalog) async {
+  Future<void> _pickSpace(SpaceCatalog catalog, RoomType? current) async {
     final c = context.colors;
 
     final chosen = await showModalBottomSheet<RoomType>(
@@ -249,23 +158,15 @@ class _BookingPageState extends State<BookingPage> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.card)),
       ),
-      builder: (sheet) => SpacePickerSheet(
-        app: widget.app,
-        catalog: catalog,
-        selected: _type,
-        cache: _types,
-      ),
+      builder: (sheet) => SpacePickerSheet(catalog: catalog, selected: current),
     );
 
-    if (chosen != null && chosen.id != _type?.id) {
-      setState(() => _type = chosen);
-      // 可约日期是按场馆与类型给的，换了类型要重新问。
-      await _loadDatesAndRooms();
-    }
+    // 可约日期是按场馆与类型给的，换了类型就跟着它重新问。
+    if (chosen != null && chosen != current) setState(() => _type = chosen);
   }
 
   /// 日期。接口只放三天，铺满一行的分段控件正好，不必是一本日历，也不该滚动。
-  Widget _dates(BuildContext context) {
+  Widget _dates(BuildContext context, List<DateTime> days, DateTime? selected) {
     final c = context.colors;
     return Padding(
       padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.m),
@@ -276,16 +177,12 @@ class _BookingPageState extends State<BookingPage> {
         ),
         child: Row(
           children: [
-            for (final (index, date) in _days.indexed)
+            for (final (index, date) in days.indexed)
               Expanded(
                 child: _DateTab(
                   label: _dateLabel(context, date, index),
-                  selected: date == _date,
-                  onTap: () {
-                    if (date == _date) return;
-                    setState(() => _date = date);
-                    _loadRooms();
-                  },
+                  selected: date == selected,
+                  onTap: () => setState(() => _date = date),
                 ),
               ),
           ],
@@ -307,7 +204,7 @@ class _BookingPageState extends State<BookingPage> {
     };
   }
 
-  Widget _roomList(BuildContext context, List<Room> rooms) {
+  Widget _roomList(BuildContext context, List<Room> rooms, DateTime date) {
     final l10n = L10n.of(context);
     final shared = sharedWindow(rooms);
 
@@ -336,7 +233,7 @@ class _BookingPageState extends State<BookingPage> {
             room: room,
             // 只有当这一行的开放时段与众不同时，才单独给它标刻度。
             showScale: shared == null,
-            onTap: () => _openRoom(room),
+            onTap: () => _openRoom(room, date),
           ),
         const SizedBox(height: Gap.l),
         Divider(color: context.colors.border, height: 0.5, thickness: 0.5),
@@ -348,7 +245,6 @@ class _BookingPageState extends State<BookingPage> {
           onTap: () => Navigator.of(context).push(
             MaterialPageRoute<void>(
               builder: (_) => ServiceListPage(
-                app: widget.app,
                 services: widget.capability.entriesIn(widget.services),
               ),
             ),
@@ -358,33 +254,15 @@ class _BookingPageState extends State<BookingPage> {
     );
   }
 
-  /// 看自己的预约。回来后重取房间清单——在那边取消掉一条，这边的可约情况就变了。
-  Future<void> _openMine() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => MyReservationsPage(app: widget.app),
-      ),
-    );
-    if (mounted) await _loadRooms();
-  }
-
-  /// 点一间房直接进预约页。
+  /// 点一间房直接进预约页。约成之后那边作废房间清单，回来就是新的可约情况。
   ///
   /// 中间不再夹一张只读的详情面板：那张面板能给的（容量、位置、规则、时间轴、
   /// 可约区间）预约页上一样不少，多一层只是多一次点击。
-  Future<void> _openRoom(Room room) async {
-    final booked = await Navigator.of(context).push<bool>(
-      MaterialPageRoute<bool>(
-        builder: (_) => RoomBookingPage(
-          app: widget.app,
-          room: room,
-          date: _date!,
+  void _openRoom(Room room, DateTime date) => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => RoomBookingPage(room: room, date: date),
         ),
-      ),
-    );
-    // 约成了就重取：这间房刚被自己占掉一段，留着旧数据会显示一份过时的可约情况。
-    if (booked == true && mounted) await _loadRooms();
-  }
+      );
 }
 
 /// 一间房：名字、容量位置、时间轴、一句最早可约。

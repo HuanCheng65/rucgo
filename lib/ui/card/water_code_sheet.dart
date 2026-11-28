@@ -1,71 +1,48 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
-import '../../systems/loadable.dart';
+import '../../state/dependencies.dart';
+import '../../state/smartcard.dart';
 import '../../systems/smartcard/smartcard.dart';
-import '../app_context.dart';
-import '../failure.dart';
-import '../web_page.dart';
+import '../async_view.dart';
 
 /// 用水码：淋浴与开水机通用的六位数，当天有效。
 ///
 /// 今天申请过就直接亮出那个码；没申请过，一个按钮申请。网页上要先点进页面、再点
 /// 「一键预约」、再读弹窗，这里压成一步。
-class WaterCodeSheet extends StatefulWidget {
-  const WaterCodeSheet({super.key, required this.app});
+///
+/// 码在机器上一用就变「已使用」，所以每次打开都现取，见 [waterCodeProvider]。
+class WaterCodeSheet extends ConsumerStatefulWidget {
+  const WaterCodeSheet({super.key});
 
-  final AppContext app;
-
-  static Future<void> open(BuildContext context, AppContext app) =>
-      showModalBottomSheet<void>(
+  static Future<void> open(BuildContext context) => showModalBottomSheet<void>(
         context: context,
         isScrollControlled: true,
         showDragHandle: true,
         backgroundColor: context.colors.surface,
-        builder: (_) => WaterCodeSheet(app: app),
+        builder: (_) => const WaterCodeSheet(),
       );
 
   @override
-  State<WaterCodeSheet> createState() => _WaterCodeSheetState();
+  ConsumerState<WaterCodeSheet> createState() => _WaterCodeSheetState();
 }
 
-class _WaterCodeSheetState extends State<WaterCodeSheet> {
-  Loadable<WaterCode?> _code = const Loading();
-  bool _applying = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    setState(() => _code = const Loading());
-    final next =
-        await loadInto(() => widget.app.smartcard.waterCode(DateTime.now()));
-    if (mounted) setState(() => _code = next);
-  }
+class _WaterCodeSheetState extends ConsumerState<WaterCodeSheet> {
+  /// 申请那一下的结果。没点过为 null；失败了就显示失败，不退回申请按钮。
+  AsyncValue<void>? _applied;
 
   Future<void> _apply() async {
-    setState(() => _applying = true);
-    final now = DateTime.now();
-    final result = await loadInto(() async {
-      final code = await widget.app.smartcard.applyWaterCode(now);
-      return WaterCode(code: code, issuedAt: now, used: false);
-    });
+    setState(() => _applied = const AsyncLoading());
+    final repo = ref.read(smartcardRepositoryProvider);
+    final result =
+        await AsyncValue.guard(() => repo.applyWaterCode(DateTime.now()));
     if (!mounted) return;
-    setState(() {
-      _applying = false;
-      _code = result;
-    });
-  }
-
-  Future<void> _signIn(NeedsLogin<WaterCode?> state) async {
-    if (await presentLogin(context, widget.app, state.system) && mounted) {
-      await _load();
-    }
+    setState(() => _applied = result);
+    // 申请到的码就在当天的记录里，重取一次亮出来。
+    if (result is AsyncData) ref.invalidate(waterCodeProvider);
   }
 
   @override
@@ -73,6 +50,7 @@ class _WaterCodeSheetState extends State<WaterCodeSheet> {
     final l10n = L10n.of(context);
     final c = context.colors;
     final t = context.type;
+    final applied = _applied;
 
     return SafeArea(
       child: Padding(
@@ -81,23 +59,30 @@ class _WaterCodeSheetState extends State<WaterCodeSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(l10n.cardWaterCode,
-                style: t.heading),
+            Text(l10n.cardWaterCode, style: t.heading),
             const SizedBox(height: Gap.xl),
-            switch (_code) {
-              Loading() => RucMessage.loading(),
-              NeedsLogin() && final state => RucNeedsLogin(
-                  system: state.system, onSignIn: () => _signIn(state)),
-              Failed(error: final error) => RucFailure(error: error, onRetry: _load),
-              Ready(value: final WaterCode code) => _Code(code: code),
-              Ready(value: null) => RucPillButton(
-                  label: l10n.waterApply,
-                  icon: Icons.water_drop_outlined,
-                  primary: true,
-                  busy: _applying,
-                  onPressed: _apply,
-                ),
-            },
+            if (applied case AsyncError())
+              RucAsync<void>(
+                value: applied,
+                onRetry: _apply,
+                data: (_) => const SizedBox.shrink(),
+              )
+            else
+              RucAsync(
+                value: ref.watch(waterCodeProvider),
+                onRetry: () => ref.invalidate(waterCodeProvider),
+                data: (code) => code == null
+                    ? RucPillButton(
+                        label: l10n.waterApply,
+                        icon: Icons.water_drop_outlined,
+                        primary: true,
+                        // 申请成功后到重取回来之前，这里仍是旧的「没有码」；
+                        // 保持转圈，免得被再点一次、多申请一个。
+                        busy: applied != null,
+                        onPressed: _apply,
+                      )
+                    : _Code(code: code),
+              ),
             const SizedBox(height: Gap.xl),
             _DeviceSteps(l10n: l10n, color: c.textSecondary),
           ],

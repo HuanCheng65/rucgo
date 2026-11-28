@@ -326,6 +326,14 @@ class DormBuilding {
 
   final String name;
   final String group;
+
+  // 值相等：选楼的列表每次取回来都是新对象，按值比才认得出是同一栋。
+  @override
+  bool operator ==(Object other) =>
+      other is DormBuilding && other.name == name && other.group == group;
+
+  @override
+  int get hashCode => Object.hash(name, group);
 }
 
 List<DormBuilding> parseBuildings(Map<String, dynamic> body) => [
@@ -356,6 +364,12 @@ class DormRoom {
 
   /// 形如「知行1号楼-532」。查电量与绑定都用这个整串。
   final String id;
+
+  @override
+  bool operator ==(Object other) => other is DormRoom && other.id == id;
+
+  @override
+  int get hashCode => id.hashCode;
 
   /// 短号，如「532」，界面上用。
   String get number {

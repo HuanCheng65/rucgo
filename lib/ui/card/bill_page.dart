@@ -1,101 +1,52 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
-import '../../systems/loadable.dart';
+import '../../state/smartcard.dart';
 import '../../systems/smartcard/smartcard.dart';
-import '../app_context.dart';
-import '../failure.dart';
-import '../web_page.dart';
+import '../async_view.dart';
 import 'card_format.dart';
 
 /// 账单：某个月花在哪儿，以及近半年的走势。
-class BillPage extends StatefulWidget {
-  const BillPage({super.key, required this.app});
-
-  final AppContext app;
+class BillPage extends ConsumerStatefulWidget {
+  const BillPage({super.key});
 
   @override
-  State<BillPage> createState() => _BillPageState();
+  ConsumerState<BillPage> createState() => _BillPageState();
 }
 
-class _Overview {
-  const _Overview({required this.months, required this.totals});
-
-  final List<String> months;
-  final List<MonthlyTotal> totals;
-}
-
-class _BillPageState extends State<BillPage> {
-  Loadable<_Overview> _overview = const Loading();
-  Loadable<MonthlyBill> _month = const Loading();
+class _BillPageState extends ConsumerState<BillPage> {
+  /// 用户选的月份；没选过就是账单接口说的当前月。
   String? _selected;
 
-  @override
-  void initState() {
-    super.initState();
-    _loadOverview();
-  }
-
-  Future<void> _loadOverview() async {
-    setState(() => _overview = const Loading());
-    String? current;
-    final next = await loadInto(() async {
-      final months = await widget.app.smartcard.billMonths();
-      current = months.current;
-      return _Overview(
-        months: months.months,
-        totals: await widget.app.smartcard.monthlyTotals(months.months),
-      );
-    });
-    if (!mounted) return;
-    setState(() => _overview = next);
-    if (current case final String month) _select(month);
-  }
-
-  Future<void> _select(String month) async {
-    setState(() {
-      _selected = month;
-      _month = const Loading();
-    });
-    final next = await loadInto(() => widget.app.smartcard.monthlyBill(month));
-    // 连点切月时，慢回来的旧月份不能盖掉新选的。
-    if (mounted && _selected == month) setState(() => _month = next);
-  }
-
-  Future<void> _signIn(NeedsLogin<Object?> state) async {
-    if (await presentLogin(context, widget.app, state.system) && mounted) {
-      await _loadOverview();
-    }
-  }
+  void _select(String month) => setState(() => _selected = month);
 
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
+    final overview = ref.watch(billOverviewProvider);
     return Scaffold(
       body: SafeArea(
-        child: switch (_overview) {
-          Loading() => Column(children: [
-              RucPageHeader(title: l10n.cardBill),
-              RucMessage.loading(),
-            ]),
-          NeedsLogin() && final state => Column(children: [
-              RucPageHeader(title: l10n.cardBill),
-              RucNeedsLogin(system: state.system, onSignIn: () => _signIn(state)),
-            ]),
-          Failed(error: final error) => Column(children: [
-              RucPageHeader(title: l10n.cardBill),
-              RucFailure(error: error, onRetry: _loadOverview),
-            ]),
-          Ready(value: final overview) => _body(context, l10n, overview),
-        },
+        child: overview.showsValue
+            ? _body(context, l10n, overview.requireValue)
+            : Column(children: [
+                RucPageHeader(title: l10n.cardBill),
+                RucAsync(
+                  value: overview,
+                  onRetry: () => ref.invalidate(billOverviewProvider),
+                  data: (_) => const SizedBox.shrink(),
+                ),
+              ]),
       ),
     );
   }
 
-  Widget _body(BuildContext context, L10n l10n, _Overview overview) {
-    final month = _selected ?? overview.months.last;
+  Widget _body(BuildContext context, L10n l10n, BillOverview overview) {
+    final month = _selected ?? overview.current;
+    // 连点切月时，各月是各自的一份，慢回来的旧月份盖不掉新选的。
+    final bill = ref.watch(monthlyBillProvider(month));
     final index = overview.months.indexOf(month);
 
     return ListView(
@@ -125,14 +76,11 @@ class _BillPageState extends State<BillPage> {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: pageInset),
           child: _Tile(
-            child: switch (_month) {
-              Loading() => RucMessage.loading(),
-              NeedsLogin() && final state => RucNeedsLogin(
-                  system: state.system, onSignIn: () => _signIn(state)),
-              Failed(error: final error) =>
-                RucFailure(error: error, onRetry: () => _select(month)),
-              Ready(value: final bill) => _Breakdown(bill: bill),
-            },
+            child: RucAsync(
+              value: bill,
+              onRetry: () => ref.invalidate(monthlyBillProvider(month)),
+              data: (bill) => _Breakdown(bill: bill),
+            ),
           ),
         ),
         const SizedBox(height: Gap.m - 2),
