@@ -274,6 +274,10 @@ enum FieldKind {
 
   /// 引用（`dQuote`）：别的表（分步骤里前一步）某栏的值，由服务端预填，只读：字符串。
   quote,
+
+  /// 运算（`dCount`）：按公式算出的数，如两个日期相差几天：`{value, type}`，由规则
+  /// 引擎照网页算。
+  count,
 }
 
 const _kinds = {
@@ -293,12 +297,13 @@ const _kinds = {
   'dRegion': FieldKind.region,
   'dCountryV2': FieldKind.country,
   'dQuote': FieldKind.quote,
+  'dCount': FieldKind.count,
 };
 
 /// 不画在表单上的控件：规则（显隐、数据源、转化、验证、运算）、变量、弹窗提示、
 /// 打印分页。它们改变别的栏，自己不占一栏；规则由引擎执行，见 hall_engine.dart。
 const _invisible = {
-  'dShowHide', 'dDataSource', 'dConversion', 'dValidate', 'dCount', 'dVariate', 'dAlert', 'dPageSplit',
+  'dShowHide', 'dDataSource', 'dConversion', 'dValidate', 'dVariate', 'dAlert', 'dPageSplit',
 };
 
 /// 排版用的容器：普通表格，以及「一行一列」。
@@ -493,6 +498,8 @@ List<String> _fieldBlockers(HallFormField field, Map<String, dynamic> p) {
   return [
     ?switch (field.kind) {
       FieldKind.images => '上传图片',
+      // 网页上可以手改运算结果（改后不再自动算），语料里的都是只读，这种还没见过。
+      FieldKind.count => '可手改的运算',
       // 用定位取地址（`type` 为真）要高德或微信的定位，这里没有。
       FieldKind.region when '${data['type'] ?? 0}' != '0' => '定位取地址',
       FieldKind.country when [for (final c in (data['defaultCountry'] as List?) ?? const []) if ('$c'.isNotEmpty) c].isNotEmpty =>
@@ -905,8 +912,6 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
   final blockers = <String>{};
   for (final MapEntry(:key, value: p) in (plugins['plugins'] as Map<String, dynamic>).entries) {
     final type = (p as Map)['type'] as String;
-    // 流水号由服务端在提交前发，运算控件的写法还没核对。
-    if (type == 'dCount') blockers.add('运算');
     if (type != 'dAlert') continue;
     final given = auth[key] ?? auth['defaultAuth'];
     if (given is String && _accessOf(given) == FieldAccess.hidden) continue;
@@ -1019,6 +1024,15 @@ String? formValueText(HallFormField field, Object? raw) {
         DateMode.date => day,
         DateMode.datetime => '$day ${two(at.hour)}:${two(at.minute)}',
       };
+    case FieldKind.count:
+      final value = switch (raw) {
+        final Map m => m['value'],
+        final String s => s,
+        final num n => n,
+        _ => throw FormatException('运算 ${field.key} 的值是 ${raw.runtimeType}'),
+      };
+      final text = '${value ?? ''}'.trim();
+      return text.isEmpty ? null : text;
     case FieldKind.region:
       if (raw is! Map) throw FormatException('地区 ${field.key} 的值是 ${raw.runtimeType}');
       final address = '${raw['address'] ?? ''}'.trim();

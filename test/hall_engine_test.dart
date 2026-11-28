@@ -246,4 +246,32 @@ void mountTests() {
     draft.set(f, 'Radio_1', {'name': '未关注', 'value': '2'});
     expect(draft.takeAlerts(), hasLength(1));
   });
+
+  test('运算：两个日期都选了才算，算出数照网页写成 {value, type}；日期再改跟着重算', () {
+    Map<String, Object?> plugin(String key) => {'key': key, 'type': 'plugin', 'evalVar': '_this.keyVal.${key}Data'};
+    final f = parseHallForm(syntheticForm([
+      {'key': 'Calendar_1', 'type': 'dCalendar', 'init': '', 'data': dateSettings()},
+      {'key': 'Calendar_2', 'type': 'dCalendar', 'init': '', 'data': dateSettings()},
+      {
+        'key': 'Count_1', 'type': 'dCount', 'init': {'type': 0, 'value': ''}, 'data': {
+          'type': 'nrtablecount', 'bind': '', 'rule': '{f_dateDayMinus}({p_Calendar_1},{p_Calendar_2})+1',
+          'keyval': {
+            '{f_dateDayMinus}': {'key': 'dateDayMinus', 'type': 'func', 'evalMethod': '_this.dateDayMinus'},
+            '{p_Calendar_1}': plugin('Calendar_1'),
+            '{p_Calendar_2}': plugin('Calendar_2'),
+          },
+        },
+      },
+    ]), const {}) as HallForm;
+    final draft = HallDraft.start(startTestEngine(), [f], const {}, appId: 1);
+    addTearDown(draft.dispose);
+    expect(draft.valueOf(f, 'Count_1'), {'type': 0, 'value': ''});
+    draft.set(f, 'Calendar_1', '2026-11-30T16:00:00.000Z');
+    expect(draft.valueOf(f, 'Count_1'), {'type': 0, 'value': ''});
+    draft.set(f, 'Calendar_2', '2026-12-09T16:00:00.000Z');
+    expect(draft.valueOf(f, 'Count_1'), {'type': 0, 'value': 10});
+    draft.set(f, 'Calendar_2', '2026-12-04T16:00:00.000Z');
+    expect(draft.valueOf(f, 'Count_1'), {'type': 0, 'value': 5});
+    expect(draft.violations, isEmpty);
+  });
 }

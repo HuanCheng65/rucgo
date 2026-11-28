@@ -752,7 +752,7 @@ class _Editor extends StatelessWidget {
           ),
         FieldKind.region => HallRegionEditor(field: field, value: value, onChanged: onChanged),
         FieldKind.country => HallCountryEditor(field: field, value: value, onChanged: onChanged),
-        FieldKind.serial || FieldKind.images || FieldKind.quote =>
+        FieldKind.serial || FieldKind.images || FieldKind.quote || FieldKind.count =>
           throw StateError('${field.kind} 不该在这里填，见 HallForm.fillBlockers'),
       };
 }

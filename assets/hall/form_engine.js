@@ -656,6 +656,41 @@ function __setOne(vm, data, key, value, column) {
 // ---------------------------------------------------------------------------
 // 一轮：所有表的所有规则按定义顺序各跑一次；之后跑排队的定时器。到不再变化为止。
 
+// 运算（dCount）：照网页 countResult，只认非重复表的公式（nrtablecount）。值是
+// {value, type}，type 为 1 表示用户手改过，之后不再算；参与计算的值没变不重算；
+// 结果不是数不写。网页不看是否显示、是否只读。2026-11-29 在「学生因公出国
+// （境）审批」上选起止日期核对：12 月 1 日到 10 日写成 {type: 0, value: 10}。
+function __count(vm, p, state) {
+  var d = p.attr.data;
+  if (d.type !== 'nrtablecount') { __violate('运算类型 ' + d.type); return; }
+  if (d.bind) { __violate('运算结果写到别的栏'); return; }
+  if (typeof p.data === 'string' || typeof p.data === 'number') p.data = { value: p.data, type: 0 };
+  if (!p.data || typeof p.data !== 'object') { __violate('运算的值 ' + JSON.stringify(p.data)); return; }
+  if (p.data.type) return;
+  var kv = {};
+  for (var e in d.keyval) {
+    var a = d.keyval[e];
+    if (a.type === 'plugin') {
+      if (!vm.plugin.plugins[a.key]) continue;
+      kv[e] = a.evalVar;
+      kv[a.key + 'Data'] = vm.plugin.plugins[a.key].data;
+    } else {
+      kv[e] = a.evalMethod;
+    }
+  }
+  var s = JSON.stringify(kv);
+  if (state.lastAll === s) return;
+  state.lastAll = s;
+  var result = vm.helper.getResult(String(d.rule || ''), kv, vm.plugin);
+  if (isNaN(result)) return;
+  // 网页 lastData 起初为空串（第一次算出数就写）。
+  if (state.last === undefined) state.last = '';
+  if (state.last !== result) {
+    state.last = result;
+    p.data = { value: result, type: p.data.type };
+  }
+}
+
 // 提示弹窗（dAlert）里条件触发的那种（类型 4，内容写在表单里）：照网页 handleEdit，
 // 条件从不成立变成成立时弹一次。网页只在只读时不判断，不看是否显示。打开即弹的
 // 须知（类型 1）由 Dart 在打开表单时处理，这里不管。
@@ -692,7 +727,7 @@ function __pass() {
       if (!p) return;
       // 引用（dQuote）的值由服务端预填（网页比较草稿时把 Quote_ 与 User_、
       // Serial_ 一样当作服务端的栏剔除），网页端不求值，这里也不碰。
-      if (p.type === 'dCount') { if (__runs(p)) __violate('运算控件'); return; }
+      if (p.type === 'dCount') return __count(vm, p, (vm.rules[key] = vm.rules[key] || {}));
       var run = __ruleTypes[p.type];
       if (!run) return;
       var state = (vm.rules[key] = vm.rules[key] || {});
