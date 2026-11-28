@@ -98,7 +98,7 @@ class _FakeCard implements SmartcardRepository {
   Future<MyDorm?> myDorm() async => dorm;
 
   @override
-  Future<void> setMyDorm(MyDorm dorm) async => this.dorm = dorm;
+  Future<void> bindDorm(MyDorm dorm) async => this.dorm = dorm;
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>
@@ -118,13 +118,7 @@ AppContext _app(_FakeCard card) {
   );
 }
 
-MyDorm _myDorm() {
-  final rooms = _fixture('smartcard_dorm');
-  return MyDorm(
-    building: parseBuildings(rooms['buildings']).first,
-    room: parseRooms(rooms['rooms']).last,
-  );
-}
+MyDorm _myDorm() => MyDorm.fromBinding(_fixture('smartcard_dorm')['binding']);
 
 Future<void> _show(WidgetTester tester, Widget page,
     {Brightness brightness = Brightness.light}) async {

@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -195,16 +194,20 @@ void main() {
       expect(rooms.last.number, '532');
     });
 
-    test('选定的宿舍存下来再读回来不变', () {
-      final picked = MyDorm(
-        building: parseBuildings(dorm['buildings']).first,
-        room: parseRooms(dorm['rooms']).last,
-      );
-      final back = MyDorm.fromJson(asJsonObject(jsonEncode(picked.toJson())));
+    test('绑定关系读成宿舍，分组号就是 dbid', () {
+      final bound = MyDorm.fromBinding(dorm['binding']);
 
-      expect(back.building.name, '知行1号楼');
-      expect(back.building.group, '4');
-      expect(back.room.id, '知行1号楼-532');
+      expect(bound.building.name, '知行1号楼');
+      expect(bound.building.group, '4');
+      expect(bound.floor, '5层');
+      expect(bound.room.id, '知行1号楼-532');
+    });
+
+    test('已绑定时 checkBindRelation 回 success: false', () {
+      expect(() => openEnvelope(dorm['checkBound']),
+          throwsA(isA<SmartcardRefused>()
+              .having((e) => e.message, 'message', 'CORE2024071901')));
+      expect(openEnvelope(dorm['checkUnbound'])['success'], isTrue);
     });
 
     test('剩余电量', () {
@@ -212,6 +215,65 @@ void main() {
 
       expect(electricity.kwh, 49);
       expect(electricity.pricePerKwh, 0.4883);
+    });
+  });
+
+  group('付款码有没有被扫', () {
+    final samples = _fixture('smartcard_paystatus');
+
+    test('没人扫：success 为真、没有 url', () {
+      expect(PayStatus.fromJson(samples['pending']), isA<PayPending>());
+    });
+
+    test('有 url 是扫过了，金额按分读', () {
+      final done = PayStatus.fromJson({
+        'success': true,
+        'url': '/pages/common/success/success',
+        'title': '扫码支付',
+        'message': '支付成功',
+        'data': {'txamt': '12.50'},
+      });
+
+      expect(done, isA<PayDone>().having((d) => d.amount, 'amount', 1250));
+    });
+
+    test('success 为假照网页当失败', () {
+      expect(
+        PayStatus.fromJson({'success': false, 'message': '余额不足'}),
+        isA<PayFailed>().having((f) => f.message, 'message', '余额不足'),
+      );
+    });
+  });
+
+  group('扫一扫', () {
+    test('按 type 分类，其余都算支付', () {
+      ScanKind kind(Object? type) => ScanOutcome.fromJson({
+            'success': true,
+            'resultData': {'type': type},
+          }).kind;
+
+      expect(kind('scj'), ScanKind.checkIn);
+      expect(kind('opendevice'), ScanKind.openValve);
+      expect(kind('bindTray'), ScanKind.tray);
+      expect(kind(null), ScanKind.payment);
+    });
+
+    test('有 url 就交给网页继续', () {
+      final outcome = ScanOutcome.fromJson({
+        'success': false,
+        'message': '请输入金额',
+        'resultData': {'url': '/pages/pay/input'},
+      });
+
+      expect(outcome.success, isFalse);
+      expect(outcome.continueAt, '/pages/pay/input');
+    });
+
+    test('resultData 为空也读得出', () {
+      final outcome = ScanOutcome.fromJson({'success': false, 'message': '无效码'});
+
+      expect(outcome.kind, ScanKind.payment);
+      expect(outcome.continueAt, isNull);
     });
   });
 }

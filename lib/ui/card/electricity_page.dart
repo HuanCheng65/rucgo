@@ -29,7 +29,7 @@ class DormPower {
   final Electricity? power;
 }
 
-/// 读本机选定的宿舍并查它的电量。校园卡页的磁贴也用这一份。
+/// 读学校那边绑定的宿舍并查它的电量。校园卡页的磁贴也用这一份。
 Future<DormPower> loadDormPower(AppContext app) async {
   final dorm = await app.smartcard.myDorm();
   if (dorm == null) return const DormPower(null, null);
@@ -171,7 +171,7 @@ String dormLabel(MyDorm dorm) => '${dorm.building.name} ${dorm.room.number}';
 
 /// 选宿舍：楼 → 层 → 房间，选中房间立刻显示它的电量，确认是这间再定下来。
 ///
-/// 选定的宿舍只存在本机，见 [SmartcardRepository.myDorm]。
+/// 确认后绑到学校那边，见 [SmartcardRepository.bindDorm]。
 class DormPickerPage extends StatefulWidget {
   const DormPickerPage({super.key, required this.app});
 
@@ -242,9 +242,22 @@ class _DormPickerPageState extends State<DormPickerPage> {
 
   Future<void> _save() async {
     setState(() => _saving = true);
-    await widget.app.smartcard
-        .setMyDorm(MyDorm(building: _building!, room: _room!));
-    if (mounted) Navigator.of(context).pop(true);
+    final dorm = MyDorm(building: _building!, floor: _floor!, room: _room!);
+    final result = await loadInto(() => widget.app.smartcard.bindDorm(dorm));
+    if (!mounted) return;
+    switch (result) {
+      case Ready():
+        Navigator.of(context).pop(true);
+      case NeedsLogin() && final state:
+        setState(() => _saving = false);
+        await _signIn(state);
+      case Failed(error: final error):
+        setState(() => _saving = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
+            error is SmartcardRefused ? error.message : L10n.of(context).stateFailed)));
+      case Loading():
+        throw StateError('loadInto 不会返回 Loading');
+    }
   }
 
   Future<void> _signIn(NeedsLogin<Object?> state) async {

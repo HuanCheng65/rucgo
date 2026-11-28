@@ -3,9 +3,9 @@ import 'package:dio/dio.dart';
 import '../../auth/session_manager.dart';
 import '../../auth/topology.dart';
 import '../../net/http_client.dart';
-import '../cache.dart';
 import '../json.dart';
 import 'datajson.dart';
+import 'exchange_log.dart';
 import 'smartcard.dart';
 
 /// 虚拟校园卡的数据接口。
@@ -13,31 +13,17 @@ import 'smartcard.dart';
 /// 每个请求的业务字段都要装进 [Datajson] 的壳，回包也要拆壳。各接口带哪些字段照
 /// 抄网页：有的要 `openid`（首页、账单、付款码），有的只认会话，多带的无害。
 ///
-/// 写操作只接了申请用水码一项，且回包形状是照前端读出来的、还没实发过。绑定宿舍、
-/// 缴费、扫码支付要等第一次当着用户的面实发、看清回包之后再接。
+/// 写操作有申请用水码、绑定宿舍、扫一扫。扫一扫与付款码轮询的回包还没完整见过，
+/// 收发都记进 [ExchangeLog]，等真用过一次再按实际形状收紧。
 class SmartcardRepository {
-  SmartcardRepository(this._sessions, this._local, [Datajson? codec])
+  SmartcardRepository(this._sessions, this.log, [Datajson? codec])
       : _codec = codec ?? Datajson();
 
   final SessionManager _sessions;
   final Datajson _codec;
 
-  /// 本机记住的东西。目前只有用户选的宿舍。
-  final JsonCache _local;
-
-  static const _dormKey = 'dorm';
-
-  /// 用户在本机选定的宿舍，没选过返回 null。
-  ///
-  /// **只存在本机，不是学校那边的「绑定」。**查电量不需要绑定（实测），而绑定是
-  /// 一个改账户状态的写操作，回包没见过；先让电量能看，绑定等第一次当面实发。
-  Future<MyDorm?> myDorm() async {
-    final cached = await _local.read(_dormKey);
-    if (cached == null) return null;
-    return MyDorm.fromJson(cached.value as Map<String, dynamic>);
-  }
-
-  Future<void> setMyDorm(MyDorm dorm) => _local.write(_dormKey, dorm.toJson());
+  /// 扫一扫与付款码轮询的收发记录。
+  final ExchangeLog log;
 
   static final _base = Uri.parse('https://smartcard.ruc.edu.cn');
 
@@ -139,6 +125,104 @@ class SmartcardRepository {
   Future<PayCode> payCode() async => PayCode.fromJson(
       await _post('/offlineCode/openVirtualcard', (id) => {'openid': id.openid}));
 
+  /// 账号在电费系统里的编号，绑定与查绑定都要。网页从「电费缴纳」首页取。
+  Future<String> _idserial() async {
+    final body = await _post('/elepay/openElePay', (id) => {'openid': id.openid});
+    final id = ((body['data'] as Map?)?['cardPay'] as Map?)?['idserial'];
+    if (id is! String || id.isEmpty) {
+      throw FormatException('电费首页没有 cardPay.idserial：${describeJsonShape(body)}');
+    }
+    return id;
+  }
+
+  /// `checkBindRelation` 在**已绑定**时回 `success: false` 和这个码——网页正是
+  /// 拿 `success` 为真当「没绑定」。实测 2026-11-28。
+  static const _alreadyBound = 'CORE2024071901';
+
+  /// 学校那边绑定的宿舍，没绑定返回 null。
+  Future<MyDorm?> myDorm() async {
+    final idserial = await _idserial();
+    Map<String, Object?> fields(SmartcardLanding _) =>
+        {'idserial': idserial, 'factorycode': _electricityVendor};
+    try {
+      await _get('/channel/checkBindRelation', fields);
+      return null;
+    } on SmartcardRefused catch (e) {
+      if (e.message != _alreadyBound) rethrow;
+    }
+    return MyDorm.fromBinding(await _get('/channel/getBindRelation', fields));
+  }
+
+  /// 把宿舍绑到 [dorm]。已绑了别的就先解绑。
+  ///
+  /// 网页只在没绑定时给「绑定」按钮，换宿舍要先点解绑，这里照这个顺序做。两步
+  /// 之间不是原子的：解绑成功、绑定失败时账号会停在未绑定，错误照常抛出。
+  Future<void> bindDorm(MyDorm dorm) async {
+    final idserial = await _idserial();
+    if (await myDorm() != null) {
+      await _get('/channel/cancelRoomBind',
+          (_) => {'idserial': idserial, 'factorycode': _electricityVendor});
+    }
+    await _get('/channel/roomBind', (_) => {
+          'idserial': idserial,
+          'factorycode': _electricityVendor,
+          'dbid': dorm.building.group,
+          'loudongname': dorm.building.name,
+          'loucengname': dorm.floor,
+          'roomname': dorm.room.id,
+        });
+  }
+
+  /// 把扫到的码交给校园卡系统。**支付码交上去就扣款，没有确认这一步**，与网页
+  /// 一致。
+  ///
+  /// 这个请求只发一次：会话过期（服务端没受理）时 [_call] 会换会话重发，其余任何
+  /// 失败都原样抛出，不重试——超时之类说不清服务端有没有受理的情况，重发就可能
+  /// 扣两次钱。
+  Future<ScanOutcome> scan(String qrcode) async =>
+      ScanOutcome.fromJson(await _recorded('/scan/scanningConsume', (id) => {
+            'openid': id.openid,
+            'paytime': DateTime.now().millisecondsSinceEpoch,
+            'qrcode': qrcode,
+          }));
+
+  /// [code] 被扫了没有。网页每 3 秒问一次。
+  ///
+  /// 只把「已扫」「失败」两种记进 [log]：没人扫时每 3 秒一条一模一样的回包，记下
+  /// 来只会把要看的那一条挤掉。
+  Future<PayStatus> payStatus(PayCode code) async {
+    late Map<String, dynamic> request;
+    late SmartcardLanding landing;
+    final body = await _call(
+      (id) {
+        landing = id;
+        request = {'paycode': code.text, 'openid': id.openid, 'orgid': '2'};
+        // 网页这个请求在查询串上也带着 openid，照抄。
+        return _sessions.post(
+          smartcardSystem,
+          _base.replace(
+              path: '/virtualcard/queryOrderStatus',
+              queryParameters: {'openid': id.openid}),
+          {'datajson': _codec.encode(request)},
+        );
+      },
+      envelope: false,
+    );
+    final status = PayStatus.fromJson(body);
+    if (status is! PayPending) {
+      await log.add(
+        Exchange(
+          at: DateTime.now(),
+          path: '/virtualcard/queryOrderStatus',
+          request: {...request, 'paycode': '<${code.text.length} 位码串>'},
+          response: body,
+        ),
+        secrets: [landing.openid],
+      );
+    }
+    return status;
+  }
+
   Future<List<DormBuilding>> buildings() async =>
       parseBuildings(await _get('/channel/queryBuildingList',
           (id) => {'factorycode': _electricityVendor, 'openid': id.openid}));
@@ -196,19 +280,20 @@ class SmartcardRepository {
   /// 新会话、再发一次；入口链停在 CAS 登录页才是真的要用户登录，那时
   /// [SessionManager.land] 照常抛 [SessionExpired]。
   Future<Map<String, dynamic>> _call(
-    Future<Response<dynamic>> Function(SmartcardLanding) send,
-  ) async {
+    Future<Response<dynamic>> Function(SmartcardLanding) send, {
+    bool envelope = true,
+  }) async {
     // 进不去系统（CAS 要登录）在这里直接抛出，不进下面的重试。
     final first = await _enter();
     try {
-      return _open(await send(first));
+      return _open(await send(first), envelope: envelope);
     } on SessionExpired {
       _landing = null;
     }
 
     final landing = await _enter();
     try {
-      return _open(await send(landing));
+      return _open(await send(landing), envelope: envelope);
     } on SessionExpired catch (e) {
       // 入口链刚走通，接口却还说没会话。再请用户登录也无济于事，问题不在登录。
       throw StateError('刚走完校园卡入口链，接口仍回 HTTP '
@@ -227,7 +312,46 @@ class SmartcardRepository {
         }
       }();
 
-  static Map<String, dynamic> _open(Response<dynamic> response) {
+  /// 同 [_post]，但不拆信封（`success` 为假也照样返回），并把收发记进 [log]。
+  ///
+  /// 失败也记：没见过的回包最可能在这里拆不开，那一条正是要看的。记完原样抛出，
+  /// 处理归调用方。
+  Future<Map<String, dynamic>> _recorded(
+    String path,
+    Map<String, Object?> Function(SmartcardLanding) fields,
+  ) async {
+    Map<String, Object?>? request;
+    SmartcardLanding? landing;
+    Future<void> record({Object? response, String? error}) => log.add(
+          Exchange(
+            at: DateTime.now(),
+            path: path,
+            request: request,
+            response: response,
+            error: error,
+          ),
+          secrets: [?landing?.openid],
+        );
+    try {
+      final body = await _call(
+        (id) {
+          landing = id;
+          request = {...fields(id), 'orgid': '2'};
+          return _sessions.post(smartcardSystem, _base.replace(path: path),
+              {'datajson': _codec.encode(request!)});
+        },
+        envelope: false,
+      );
+      await record(response: body);
+      return body;
+    } catch (e) {
+      await record(error: '$e');
+      rethrow;
+    }
+  }
+
+  static Map<String, dynamic> _open(Response<dynamic> response,
+      {bool envelope = true}) {
     final body = asJsonObject(response.data);
     final datajson = body['datajson'];
     if (datajson is! String) {
@@ -237,7 +361,7 @@ class SmartcardRepository {
     if (inner is! Map<String, dynamic>) {
       throw FormatException('datajson 里不是对象：${inner.runtimeType}');
     }
-    return openEnvelope(inner);
+    return envelope ? openEnvelope(inner) : inner;
   }
 
   static String _ymd(DateTime day) => '${day.year.toString().padLeft(4, '0')}-'

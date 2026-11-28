@@ -370,26 +370,123 @@ List<DormRoom> parseRooms(Map<String, dynamic> body) => [
         DormRoom(id: '${row['roomname']}'),
     ];
 
-/// 用户选定的宿舍：楼加房间。查电量两样都要。
+/// 学校那边绑定的宿舍。
+///
+/// **以服务端的绑定为准，本机不另存一份。**缴费流程读的就是这份绑定；本机再记一
+/// 份，两边一旦不一致（在网页上换过宿舍），这里显示的电量就是别人屋里的。
+///
+/// 楼层只在绑定时要用（`roomBind` 的 `loucengname`），查电量只要楼与房间。
 class MyDorm {
-  const MyDorm({required this.building, required this.room});
+  const MyDorm({required this.building, required this.floor, required this.room});
 
-  factory MyDorm.fromJson(Map<String, dynamic> json) => MyDorm(
-        building: DormBuilding(
-          name: json['buildingName'] as String,
-          group: json['buildingGroup'] as String,
-        ),
-        room: DormRoom(id: json['room'] as String),
-      );
+  /// 从 `getBindRelation` 的 `resultData.roombind` 读。`dbid` 就是楼的分组号。
+  factory MyDorm.fromBinding(Map<String, dynamic> body) {
+    final bind = (body['resultData'] as Map?)?['roombind'];
+    if (bind is! Map<String, dynamic>) {
+      throw FormatException('绑定关系里没有 roombind：${body['resultData'].runtimeType}');
+    }
+    return MyDorm(
+      building: DormBuilding(
+          name: '${bind['loudongname']}', group: '${bind['dbid']}'),
+      floor: '${bind['loucengname']}',
+      room: DormRoom(id: '${bind['roomname']}'),
+    );
+  }
 
   final DormBuilding building;
+  final String floor;
   final DormRoom room;
+}
 
-  Map<String, Object?> toJson() => {
-        'buildingName': building.name,
-        'buildingGroup': building.group,
-        'room': room.id,
-      };
+/// 扫一扫交上去之后，服务端怎么说。
+///
+/// 分类照抄网页：`resultData.type` 是 `scj` 签到、`opendevice` 开水阀、`bindTray`
+/// 智慧餐盘，其余都当支付。`resultData.url` 不为空时网页不出结果页，而是跳到那一
+/// 页继续——那一页是什么样没见过，原样交给内嵌网页。
+class ScanOutcome {
+  const ScanOutcome({
+    required this.success,
+    required this.kind,
+    required this.message,
+    required this.continueAt,
+    required this.resultData,
+  });
+
+  factory ScanOutcome.fromJson(Map<String, dynamic> body) {
+    final data = body['resultData'];
+    final result = data is Map<String, dynamic> ? data : null;
+    final url = result?['url'];
+    return ScanOutcome(
+      success: body['success'] == true,
+      kind: switch (result?['type']) {
+        'scj' => ScanKind.checkIn,
+        'opendevice' => ScanKind.openValve,
+        'bindTray' => ScanKind.tray,
+        _ => ScanKind.payment,
+      },
+      message: '${body['message'] ?? ''}',
+      continueAt: url == null ? null : '$url',
+      resultData: result,
+    );
+  }
+
+  final bool success;
+  final ScanKind kind;
+
+  /// 失败时是给人看的原因；成功时可能是内部码，界面不用。
+  final String message;
+
+  /// 网页要跳去的前端路由，如 `/pages/...`。
+  final String? continueAt;
+
+  /// 跳转时网页把它整个以 `?data=` 带过去。
+  final Map<String, dynamic>? resultData;
+}
+
+enum ScanKind { checkIn, openValve, tray, payment }
+
+/// 付款码有没有被扫。
+///
+/// 判据照抄网页的轮询：`success` 为真而 `url` 为空是「还没人扫」（实测回
+/// `data.status` 为 `"5"`、消息「支付失败，付款码未使用」）；`success` 为真且有
+/// `url` 是扫过了，网页跳结果页；`success` 为假网页跳失败页。**扫过之后的回包没见
+/// 过**，状态码与金额字段只按未扫时的形状读，读不到就是空。
+sealed class PayStatus {
+  const PayStatus();
+
+  factory PayStatus.fromJson(Map<String, dynamic> body) {
+    final data = body['data'];
+    final txamt = data is Map ? data['txamt'] : null;
+    final title = '${body['title'] ?? ''}';
+    final message = '${body['message'] ?? ''}';
+    if (body['success'] != true) return PayFailed(title: title, message: message);
+    final url = '${body['url'] ?? ''}';
+    if (url.isEmpty) return const PayPending();
+    return PayDone(
+      title: title,
+      message: message,
+      amount: txamt == null ? null : parseYuan('$txamt'),
+    );
+  }
+}
+
+class PayPending extends PayStatus {
+  const PayPending();
+}
+
+class PayDone extends PayStatus {
+  const PayDone({required this.title, required this.message, required this.amount});
+  final String title;
+  final String message;
+
+  /// 单位分。
+  final int? amount;
+}
+
+class PayFailed extends PayStatus {
+  const PayFailed({required this.title, required this.message});
+  final String title;
+  final String message;
 }
 
 /// 房间的剩余电量。
