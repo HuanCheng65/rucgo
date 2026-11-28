@@ -70,8 +70,23 @@ class TileFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.type;
+    final level = TileLevelScope.of(context);
+    // 紧急时整块已经由网格换成反色主题，这里自带的底色（课的颜色、余额的红）让位。
+    final urgent = level == TileLevel.urgent;
+    final color = urgent ? null : this.color;
+    final foreground = urgent ? null : this.foreground;
     final soft = foreground?.withValues(alpha: 0.78) ?? context.colors.textSecondary;
     final style = t.rowMeta.copyWith(color: soft, fontWeight: FontWeight.w500);
+    // 注意：标签变人大红。红底上（余额）红字看不见，改成加粗加下划线。
+    final labelStyle = level != TileLevel.attention
+        ? style
+        : foreground == null
+            ? style.copyWith(color: context.colors.brand, fontWeight: FontWeight.w700)
+            : style.copyWith(
+                color: foreground,
+                fontWeight: FontWeight.w700,
+                decoration: TextDecoration.underline,
+                decorationColor: foreground);
     final padding = extent.single
         ? const EdgeInsets.fromLTRB(Gap.m, Gap.m - 1, Gap.m, Gap.m - 1)
         : extent.h == 1
@@ -83,7 +98,7 @@ class TileFrame extends StatelessWidget {
       children: [
         Flexible(
           flex: 0,
-          child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
+          child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: labelStyle),
         ),
         if (meta case final meta?) ...[
           const SizedBox(width: Gap.m - 2),
@@ -517,7 +532,9 @@ class ScheduleTile extends ConsumerWidget {
     }
 
     // 今天的下一节整块用这门课的颜色；课表里对不上的（自己加的日程）用白底。
-    final tint = switch (tinted ? courses[next.title] : null) {
+    // 紧急时整块反色，课的颜色让位。
+    final urgent = TileLevelScope.of(context) == TileLevel.urgent;
+    final tint = switch (tinted && !urgent ? courses[next.title] : null) {
       final course? => c.courses[course.tint % c.courses.length],
       null => null,
     };

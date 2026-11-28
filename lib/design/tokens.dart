@@ -185,6 +185,29 @@ class RucColors extends ThemeExtension<RucColors> {
     courses: CoursePalette.dark,
   );
 
+  /// 反色：表面用正文色，字用表面色。「今天」页磁贴进入「紧急」时整块换成它，
+  /// 里面所有的字、动作跟着变，不用逐个改颜色。深色主题下反出来是浅底。
+  RucColors get inverse => RucColors(
+        background: background,
+        surface: textPrimary,
+        surfaceMuted: Color.alphaBlend(surface.withValues(alpha: 0.14), textPrimary),
+        border: Color.alphaBlend(surface.withValues(alpha: 0.2), textPrimary),
+        textPrimary: surface,
+        textSecondary: surface.withValues(alpha: 0.72),
+        textTertiary: surface.withValues(alpha: 0.6),
+        brand: surface,
+        brandMuted: Color.alphaBlend(surface.withValues(alpha: 0.14), textPrimary),
+        brandOnMuted: surface,
+        warning: warning,
+        positive: positive,
+        cardSurface: textPrimary,
+        onCardSurface: surface,
+        electricity: electricity,
+        onElectricity: onElectricity,
+        water: water,
+        courses: courses,
+      );
+
   @override
   RucColors copyWith() => this;
 

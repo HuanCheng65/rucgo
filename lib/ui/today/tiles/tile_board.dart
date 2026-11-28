@@ -97,8 +97,20 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
 
   double _cell = 0;
 
-  /// 叠放的每一块现在翻到第几层。只是看的时候的状态，不存，下次从第一层看起。
-  final _layers = <String, int>{};
+  /// 叠放里手动翻到的那一层，以及翻的时候整块最高的轻重。只是看的时候的状态，
+  /// 不存。叠放平时自动停在最要紧的一层；手动翻过的保持住，直到出现比当时更
+  /// 要紧的事，免得刚翻过去又被翻回来。
+  final _pinned = <String, ({int layer, TileLevel level})>{};
+
+  /// 每分钟重新算一次轻重：「十分钟后上课」这类随时间变，数据本身不变。
+  late final Timer _clock =
+      Timer.periodic(const Duration(minutes: 1), (_) => setState(() {}));
+
+  @override
+  void initState() {
+    super.initState();
+    _clock;
+  }
 
   /// 各块磁贴的内容，按「哪块、哪一层、多大」记住。拖动时每挪一下都要重排整个
   /// 网格，内容本身没变就交回同一个 widget，Flutter 不会重建它。
@@ -110,6 +122,7 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
 
   @override
   void dispose() {
+    _clock.cancel();
     _scroller?.cancel();
     _ring.dispose();
     super.dispose();
@@ -229,7 +242,16 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
       if (stacking) {
         // 叠上去以后翻到刚放上去的那一层，让人看见它在哪。
         final below = ref.read(todayTilesProvider).firstWhere((s) => s.key == onto).members.length;
-        _layers[onto] = below;
+        // 记下此刻整块最高的轻重：之后出现更要紧的事，照常自动翻过去。
+        final slots = ref.read(todayTilesProvider);
+        final members = [
+          ...slots.firstWhere((s) => s.key == onto).members,
+          ...slots.firstWhere((s) => s.key == drag.key).members,
+        ];
+        final highest = members
+            .map((m) => tileSpec(m).level?.call(ref) ?? TileLevel.calm)
+            .reduce((a, b) => a.index >= b.index ? a : b);
+        _pinned[onto] = (layer: below, level: highest);
         tiles.stack(drag.key, onto);
       } else {
         tiles.arrange(swap(drag.start, drag.key, onto));
@@ -386,6 +408,18 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
         _previous[id] ?? RepaintBoundary(child: spec.build(TileExtent(r.w, r.h)));
   }
 
+  /// 给一层内容挂上它的轻重；紧急的整块换成反色主题。
+  Widget _leveled(TileLevel level, Widget child) {
+    final scoped = TileLevelScope(level: level, child: child);
+    if (level != TileLevel.urgent) return scoped;
+    final theme = Theme.of(context);
+    final inverse = context.colors.inverse;
+    return Theme(
+      data: theme.copyWith(extensions: [inverse, RucTypography.of(inverse)]),
+      child: scoped,
+    );
+  }
+
   Widget _placed(GridRect r, double Function(int) offset,
           {required Key key, required Widget child}) =>
       AnimatedPositioned(
@@ -401,7 +435,19 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
 
   Widget _tile(TileSlot slot, GridRect r, List<GridRect> rects, {bool lifted = false}) {
     final stacked = slot.members.length > 1;
-    final layer = (_layers[slot.key] ?? 0).clamp(0, slot.members.length - 1);
+    final levels = [
+      for (final m in slot.members) tileSpec(m).level?.call(ref) ?? TileLevel.calm,
+    ];
+    var top = 0;
+    for (var i = 1; i < levels.length; i++) {
+      if (levels[i].index > levels[top].index) top = i;
+    }
+    final pinned = _pinned[slot.key];
+    if (pinned != null &&
+        (pinned.layer >= levels.length || levels[top].index > pinned.level.index)) {
+      _pinned.remove(slot.key);
+    }
+    final layer = _pinned[slot.key]?.layer ?? top;
     final spec = tileSpec(slot.members[layer]);
     // 位置与大小是动画过去的，内容却按最终的大小排：中途按最终大小排好，超出
     // 当前框的部分裁掉，不然变大、变小的那一两百毫秒里内容会挤爆。
@@ -419,12 +465,17 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
           ? _Layers(
               key: ValueKey('${slot.key}#layers'),
               layer: layer,
-              onLayer: (i) => setState(() => _layers[slot.key] = i),
+              // 跳到自动选的那一层时也会回调；只有翻到别的层才算手动。
+              onLayer: (i) {
+                if (i == layer) return;
+                setState(() => _pinned[slot.key] = (layer: i, level: levels[top]));
+              },
               pages: [
-                for (final m in slot.members) sized(_content(slot.key, tileSpec(m), r)),
+                for (final (i, m) in slot.members.indexed)
+                  _leveled(levels[i], sized(_content(slot.key, tileSpec(m), r))),
               ],
             )
-          : sized(_content(slot.key, spec, r)),
+          : _leveled(levels[layer], sized(_content(slot.key, spec, r))),
     );
     final editing = widget.editing;
     final target = _drag?.over == slot.key;

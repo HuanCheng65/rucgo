@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/l10n.dart';
 import '../../card/pay_code_page.dart';
 import '../../card/scan_page.dart';
 import '../../services/features.dart';
 import 'tile_contents.dart';
+import 'tile_levels.dart';
 import 'tile_surface.dart';
 
 /// 磁贴分三种：看信息的、进一个功能的、做一件事的。
@@ -34,6 +36,7 @@ class TileSpec {
     required this.size,
     required this.build,
     required this.open,
+    this.level,
   });
 
   /// 存进布局里的名字。与 [AppFeature.id] 相同的就是同一个功能。
@@ -49,6 +52,10 @@ class TileSpec {
 
   final Widget Function(TileExtent extent) build;
   final Future<void> Function(BuildContext context, TodayNav nav) open;
+
+  /// 这块此刻有多要紧，见 [TileLevel]。没有就一直是平常。数据还没到时也是平常：
+  /// 不知道的事不该显得要紧。
+  final TileLevel Function(WidgetRef ref)? level;
 
 }
 
@@ -103,6 +110,7 @@ TileSpec _infoTile(
   required (int, int) max,
   required (int, int) size,
   required Widget Function(TileExtent) build,
+  TileLevel Function(WidgetRef ref)? level,
 }) {
   final f = _feature(id);
   return TileSpec(
@@ -115,6 +123,7 @@ TileSpec _infoTile(
     size: size,
     build: build,
     open: (context, _) => f.open(context),
+    level: level,
   );
 }
 
@@ -130,6 +139,7 @@ final List<TileSpec> tileSpecs = [
     size: (4, 3),
     build: (extent) => ScheduleTile(extent: extent),
     open: (_, nav) async => nav.openTimetable(),
+    level: scheduleLevel,
   ),
   _infoTile(
     'reservations',
@@ -137,6 +147,7 @@ final List<TileSpec> tileSpecs = [
     max: (4, 3),
     size: (4, 1),
     build: (extent) => ReservationsTile(extent: extent),
+    level: reservationsLevel,
   ),
   TileSpec(
     id: 'balance',
@@ -148,6 +159,7 @@ final List<TileSpec> tileSpecs = [
     size: (2, 2),
     build: (extent) => BalanceTile(extent: extent),
     open: (_, nav) async => nav.openCard(),
+    level: balanceLevel,
   ),
   _infoTile(
     'power',
@@ -155,6 +167,7 @@ final List<TileSpec> tileSpecs = [
     max: (4, 2),
     size: (2, 2),
     build: (extent) => PowerTile(extent: extent),
+    level: powerLevel,
   ),
   _infoTile(
     'notices',
@@ -162,6 +175,7 @@ final List<TileSpec> tileSpecs = [
     max: (4, 4),
     size: (4, 3),
     build: (extent) => NoticesTile(extent: extent),
+    level: noticesLevel,
   ),
   _infoTile(
     'exams',

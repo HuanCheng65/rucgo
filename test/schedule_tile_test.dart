@@ -86,10 +86,13 @@ Future<_Portal> _show(WidgetTester tester, Map<DateTime, List<ScheduleEvent>> by
       home: const Scaffold(
         body: TileCell(
           size: 80,
-          child: SizedBox(
-            width: 350,
-            height: 260,
-            child: ScheduleTile(extent: TileExtent(4, 3)),
+          child: TileLevelScope(
+            level: TileLevel.calm,
+            child: SizedBox(
+              width: 350,
+              height: 260,
+              child: ScheduleTile(extent: TileExtent(4, 3)),
+            ),
           ),
         ),
       ),
