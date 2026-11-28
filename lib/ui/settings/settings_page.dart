@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/identity.dart';
@@ -39,73 +40,71 @@ class SettingsPage extends ConsumerWidget {
         .push(MaterialPageRoute<void>(builder: (_) => page));
 
     return Scaffold(
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.only(bottom: Gap.xxl),
-          children: [
-            RucPageHeader(title: l10n.settingsTitle),
-            SettingsGroup(children: [
-              SettingsCategoryRow(
-                icon: Icons.lock_outline_rounded,
-                title: l10n.settingsSecurity,
-                value: settings.guarded.isEmpty
-                    ? l10n.securityOff
-                    : l10n.securityOnCount(settings.guarded.length),
-                onTap: () => push(const SecurityPage()),
-              ),
-            ]),
-            SettingsGroup(children: [
-              SettingsCategoryRow(
-                icon: Icons.contrast_rounded,
-                title: l10n.settingsAppearance,
-                value: themeLabel(l10n, settings.theme),
-                onTap: () => push(const AppearancePage()),
-              ),
-              SettingsCategoryRow(
-                icon: Icons.translate_rounded,
-                title: l10n.settingsLanguage,
-                value: localeLabel(l10n, settings.locale),
-                onTap: () => push(const LanguagePage()),
-              ),
-              SettingsCategoryRow(
-                icon: Icons.storage_rounded,
-                title: l10n.settingsStorage,
-                value: usage == null
-                    ? null
-                    : formatBytes(usage.values.fold(0, (a, b) => a + b)),
-                onTap: () => push(const StoragePage()),
-              ),
-            ]),
-            SettingsGroup(children: [
-              SettingsCategoryRow(
-                icon: Icons.credit_card_rounded,
-                title: l10n.settingsCard,
-                onTap: () => push(const CardSettingsPage()),
-              ),
-              SettingsCategoryRow(
-                icon: Icons.bug_report_outlined,
-                title: l10n.settingsDebug,
-                onTap: () => push(const DebugPage()),
-              ),
-            ]),
-            SettingsGroup(children: [
-              SettingsCategoryRow(
-                icon: Icons.info_outline_rounded,
-                title: l10n.settingsAbout(l10n.appTitle),
-                value: version?.version,
-                onTap: () => push(const AboutPage()),
-              ),
-            ]),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(pageInset, Gap.xxl, pageInset, 0),
-              // 整行宽的白底按钮，与各组同宽。不用人大红：红色留给钱。
-              child: RucButton(
-                label: l10n.meSignOut,
-                onPressed: () => _signOut(context, ref),
-              ),
+      body: RucPage(
+        title: l10n.settingsTitle,
+        padding: const EdgeInsets.only(bottom: Gap.xxl),
+        children: [
+          SettingsGroup(children: [
+            SettingsCategoryRow(
+              icon: Icons.lock_outline_rounded,
+              title: l10n.settingsSecurity,
+              value: settings.guarded.isEmpty
+                  ? l10n.securityOff
+                  : l10n.securityOnCount(settings.guarded.length),
+              onTap: () => push(const SecurityPage()),
             ),
-          ],
-        ),
+          ]),
+          SettingsGroup(children: [
+            SettingsCategoryRow(
+              icon: Icons.contrast_rounded,
+              title: l10n.settingsAppearance,
+              value: themeLabel(l10n, settings.theme),
+              onTap: () => push(const AppearancePage()),
+            ),
+            SettingsCategoryRow(
+              icon: Icons.translate_rounded,
+              title: l10n.settingsLanguage,
+              value: localeLabel(l10n, settings.locale),
+              onTap: () => push(const LanguagePage()),
+            ),
+            SettingsCategoryRow(
+              icon: Icons.storage_rounded,
+              title: l10n.settingsStorage,
+              value: usage == null
+                  ? null
+                  : formatBytes(usage.values.fold(0, (a, b) => a + b)),
+              onTap: () => push(const StoragePage()),
+            ),
+          ]),
+          SettingsGroup(children: [
+            SettingsCategoryRow(
+              icon: Icons.credit_card_rounded,
+              title: l10n.settingsCard,
+              onTap: () => push(const CardSettingsPage()),
+            ),
+            SettingsCategoryRow(
+              icon: Icons.bug_report_outlined,
+              title: l10n.settingsDebug,
+              onTap: () => push(const DebugPage()),
+            ),
+          ]),
+          SettingsGroup(children: [
+            SettingsCategoryRow(
+              icon: Icons.info_outline_rounded,
+              title: l10n.settingsAbout(l10n.appTitle),
+              value: version?.version,
+              onTap: () => push(const AboutPage()),
+            ),
+          ]),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(pageInset, Gap.xxl, pageInset, 0),
+            // 整行宽的白底按钮，与各组同宽。不用人大红：红色留给钱。
+            child: RucButton(
+              label: l10n.meSignOut,
+              onPressed: () => _signOut(context, ref),
+            ),
+          ),
+        ],
       ),
     );
   }

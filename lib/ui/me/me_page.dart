@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/topology.dart';
 import '../../design/components.dart';
+import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
@@ -110,7 +111,6 @@ class _MePageState extends ConsumerState<MePage> {
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
-    final c = context.colors;
     final t = context.type;
     final account = ref.watch(accountProvider);
     final current = account.value?.current;
@@ -127,90 +127,75 @@ class _MePageState extends ConsumerState<MePage> {
         ]);
 
     return Scaffold(
-      body: SafeArea(
-        child: RefreshIndicator(
-          // 账号记录平时只读本机；下拉才向门户重取一次身份列表与层次。
-          onRefresh: () async {
-            final portal = ref.read(portalRepositoryProvider);
-            final account = await portal.refreshAccount();
-            await portal.avatar(account.currentCode, refresh: true);
-            ref.invalidate(accountProvider);
-          },
-          child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.only(bottom: Gap.xxl),
+      body: RucPage(
+        title: current?.name ?? '',
+        largeTitle: Row(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(Gap.s, Gap.s, 0, 0),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: BackButton(color: c.textPrimary),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                  pageInset + Gap.xs, Gap.s, pageInset, 0),
-              child: Row(
+            const ProfileAvatar(size: 64),
+            const SizedBox(width: Gap.l),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const ProfileAvatar(size: 64),
-                  const SizedBox(width: Gap.l),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(current?.name ?? '', style: t.pageTitle),
-                        if (current != null)
-                          Text(
-                              [current.category, ?current.levelText, current.orgName]
-                                  .join(' · '),
-                              style: t.label),
-                      ],
-                    ),
-                  ),
+                  Text(current?.name ?? '', style: t.pageTitle),
+                  if (current != null)
+                    Text(
+                        [current.category, ?current.levelText, current.orgName]
+                            .join(' · '),
+                        style: t.label),
                 ],
               ),
             ),
-            label(l10n.meIdentities),
-            RucAsync(
-              value: account,
-              onRetry: () => ref.invalidate(accountProvider),
-              data: (account) => grouped([
-                for (final identity in account.identities)
-                  _IdentityRow(
-                    identity: identity,
-                    current: identity.code == account.currentCode,
-                    busy: _switching == identity.code,
-                    onTap: identity.code == account.currentCode ||
-                            _switching != null
-                        ? null
-                        : () => _switchTo(identity),
-                  ),
-              ]),
-            ),
-            label(l10n.meSignIn),
-            grouped([
-              _LoginRow(
-                title: casProvider.label(l10n),
-                state: account.whenData((_) => true),
-                system: portalSystem,
-              ),
-              _LoginRow(
-                title: tiupProvider.label(l10n),
-                state: ref.watch(campusSignedInProvider),
-                system: campusSystem,
-              ),
-            ]),
-            const SizedBox(height: Gap.l),
-            grouped([
-              SettingsCategoryRow(
-                icon: Icons.settings_outlined,
-                title: l10n.settingsTitle,
-                onTap: () => SettingsPage.open(context),
-              ),
-            ]),
           ],
         ),
-        ),
+        // 账号记录平时只读本机；下拉才向门户重取一次身份列表与层次。
+        onRefresh: () async {
+          final portal = ref.read(portalRepositoryProvider);
+          final account = await portal.refreshAccount();
+          await portal.avatar(account.currentCode, refresh: true);
+          ref.invalidate(accountProvider);
+        },
+        padding: const EdgeInsets.only(bottom: Gap.xxl),
+        children: [
+          label(l10n.meIdentities),
+          RucAsync(
+            value: account,
+            onRetry: () => ref.invalidate(accountProvider),
+            data: (account) => grouped([
+              for (final identity in account.identities)
+                _IdentityRow(
+                  identity: identity,
+                  current: identity.code == account.currentCode,
+                  busy: _switching == identity.code,
+                  onTap: identity.code == account.currentCode ||
+                          _switching != null
+                      ? null
+                      : () => _switchTo(identity),
+                ),
+            ]),
+          ),
+          label(l10n.meSignIn),
+          grouped([
+            _LoginRow(
+              title: casProvider.label(l10n),
+              state: account.whenData((_) => true),
+              system: portalSystem,
+            ),
+            _LoginRow(
+              title: tiupProvider.label(l10n),
+              state: ref.watch(campusSignedInProvider),
+              system: campusSystem,
+            ),
+          ]),
+          const SizedBox(height: Gap.l),
+          grouped([
+            SettingsCategoryRow(
+              icon: Icons.settings_outlined,
+              title: l10n.settingsTitle,
+              onTap: () => SettingsPage.open(context),
+            ),
+          ]),
+        ],
       ),
     );
   }

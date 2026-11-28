@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../auth/session_manager.dart';
 import '../auth/session_store.dart';
 import '../auth/topology.dart';
+import '../design/page.dart';
 import '../l10n/l10n.dart';
 import '../net/http_client.dart';
 import '../systems/json.dart';
@@ -215,22 +216,22 @@ class _SessionPageState extends State<SessionPage> {
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     return Scaffold(
-      appBar: AppBar(
-        title: Text(l10n.sessionDebugTitle),
+      body: RucFixedPage(
+        title: l10n.sessionDebugTitle,
         actions: [
-          IconButton(
+          RucBarAction(
             tooltip: l10n.actionCopyAll,
-            icon: const Icon(Icons.copy_all),
+            icon: Icons.copy_all,
             onPressed: _log.isEmpty ? null : _copyAll,
           ),
-          IconButton(
+          RucBarAction(
             tooltip: l10n.actionClearLog,
-            icon: const Icon(Icons.delete_outline),
+            icon: Icons.delete_outline,
             onPressed: _log.isEmpty ? null : () => setState(_log.clear),
           ),
-          IconButton(
+          RucBarAction(
             tooltip: l10n.actionClearSessions,
-            icon: const Icon(Icons.logout),
+            icon: Icons.logout,
             onPressed: () async {
               await widget.manager.clear();
               if (!mounted) return;
@@ -238,67 +239,67 @@ class _SessionPageState extends State<SessionPage> {
             },
           ),
         ],
-      ),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _sectionHeader(l10n.sectionProviders),
-          for (final provider in providers)
-            _row(provider.label(l10n), [
-              TextButton(
-                onPressed: () => _login(
-                  provider,
-                  systems.firstWhere((s) => s.provider.id == provider.id),
-                ),
-                child: Text(l10n.actionLogin),
-              ),
-              TextButton(
-                onPressed: () => _providerCookies(provider),
-                child: Text(l10n.actionViewCookies),
-              ),
-            ]),
-          _sectionHeader(l10n.sectionSystems),
-          for (final system in systems)
-            _row(system.label(l10n), [
-              if (system.bootstrap != null)
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _sectionHeader(l10n.sectionProviders),
+            for (final provider in providers)
+              _row(provider.label(l10n), [
                 TextButton(
-                  onPressed: () => _bootstrap(system),
-                  child: Text(l10n.actionBootstrap),
+                  onPressed: () => _login(
+                    provider,
+                    systems.firstWhere((s) => s.provider.id == provider.id),
+                  ),
+                  child: Text(l10n.actionLogin),
                 ),
-              TextButton(
-                onPressed: () => _probe(system),
-                child: Text(l10n.actionProbe),
-              ),
+                TextButton(
+                  onPressed: () => _providerCookies(provider),
+                  child: Text(l10n.actionViewCookies),
+                ),
+              ]),
+            _sectionHeader(l10n.sectionSystems),
+            for (final system in systems)
+              _row(system.label(l10n), [
+                if (system.bootstrap != null)
+                  TextButton(
+                    onPressed: () => _bootstrap(system),
+                    child: Text(l10n.actionBootstrap),
+                  ),
+                TextButton(
+                  onPressed: () => _probe(system),
+                  child: Text(l10n.actionProbe),
+                ),
+                IconButton(
+                  tooltip: l10n.actionViewCookies,
+                  icon: const Icon(Icons.cookie_outlined, size: 18),
+                  onPressed: () => _systemCookies(system),
+                ),
+              ]),
+            _sectionHeader(l10n.tabCard),
+            _row(l10n.exchangesTitle, [
               IconButton(
-                tooltip: l10n.actionViewCookies,
-                icon: const Icon(Icons.cookie_outlined, size: 18),
-                onPressed: () => _systemCookies(system),
+                tooltip: l10n.exchangesTitle,
+                icon: const Icon(Icons.chevron_right, size: 20),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                    builder: (_) => const ExchangeLogPage())),
               ),
             ]),
-          _sectionHeader(l10n.tabCard),
-          _row(l10n.exchangesTitle, [
-            IconButton(
-              tooltip: l10n.exchangesTitle,
-              icon: const Icon(Icons.chevron_right, size: 20),
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                  builder: (_) => const ExchangeLogPage())),
-            ),
-          ]),
-          const Divider(height: 16),
-          Expanded(
-            child: ListView.builder(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              itemCount: _log.length,
-              itemBuilder: (_, i) => Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: SelectableText(
-                  '${_log[i].at}  ${_log[i].display}',
-                  style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
+            const Divider(height: 16),
+            Expanded(
+              child: ListView.builder(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                itemCount: _log.length,
+                itemBuilder: (_, i) => Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: SelectableText(
+                    '${_log[i].at}  ${_log[i].display}',
+                    style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

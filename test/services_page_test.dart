@@ -25,7 +25,8 @@ class _Portal implements PortalRepository {
 }
 
 Future<void> _show(WidgetTester tester) async {
-  tester.view.physicalSize = const Size(390 * 3, 844 * 3);
+  // 高一些：这里清点的是整页有哪些东西，列表按需建行，屏幕外的取不到。
+  tester.view.physicalSize = const Size(390 * 3, 1100 * 3);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(ProviderScope(

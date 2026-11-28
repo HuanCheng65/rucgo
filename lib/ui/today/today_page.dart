@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/today_tiles.dart';
@@ -81,82 +82,70 @@ class _TodayPageState extends ConsumerState<TodayPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
-    final t = context.type;
     final now = DateTime.now();
     return PopScope(
       canPop: !_editing,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _setEditing(false);
       },
-      child: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, Gap.xxl),
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(Gap.xs, Gap.m, Gap.xs, Gap.xl),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(l10n.todayDate(now), style: t.pageTitle),
-                        TodayGlance(nav: widget.nav),
-                      ],
-                    ),
-                  ),
-                  if (_editing)
-                    RucTextButton(
-                      label: l10n.actionDone,
-                      onPressed: () => _setEditing(false),
-                    )
-                  else
-                    // 「我」：身份、登录状态、退出。原型里一开始就在这个位置。
-                    Tooltip(
-                      message: l10n.meEntry,
-                      child: InkWell(
-                        customBorder: const CircleBorder(),
-                        onTap: () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(builder: (_) => const MePage())),
-                        child: const ProfileAvatar(),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            TileBoard(
-              nav: widget.nav,
-              editing: _editing,
-              onEdit: () => _setEditing(true),
-              reveal: _added,
-            ),
-            const SizedBox(height: Gap.xl),
-            if (_editing)
-              Row(
-                children: [
-                  Expanded(
-                    child: RucButton(
-                      label: l10n.tileAdd,
-                      icon: Icons.add_rounded,
-                      primary: true,
-                      onPressed: _add,
-                    ),
-                  ),
-                  const SizedBox(width: Gap.m - 2),
-                  Expanded(
-                    child: RucButton(label: l10n.tileReset, onPressed: _reset),
-                  ),
-                ],
-              )
-            else
-              Center(
-                child: RucTextButton(
-                  label: l10n.tileEdit,
-                  onPressed: () => _setEditing(true),
+      child: RucPage(
+        title: l10n.todayDate(now),
+        header: TodayGlance(nav: widget.nav),
+        actions: [
+          if (_editing)
+            RucTextButton(
+              label: l10n.actionDone,
+              onPressed: () => _setEditing(false),
+            )
+          else
+            // 「我」：身份、登录状态、退出。原型里一开始就在这个位置。
+            Tooltip(
+              message: l10n.meEntry,
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(builder: (_) => const MePage())),
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: Gap.xs),
+                  child: ProfileAvatar(size: 36),
                 ),
               ),
-          ],
-        ),
+            ),
+        ],
+        padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.xxl),
+        children: [
+          TileBoard(
+            nav: widget.nav,
+            editing: _editing,
+            onEdit: () => _setEditing(true),
+            reveal: _added,
+          ),
+          const SizedBox(height: Gap.xl),
+          if (_editing)
+            Row(
+              children: [
+                Expanded(
+                  child: RucButton(
+                    label: l10n.tileAdd,
+                    icon: Icons.add_rounded,
+                    primary: true,
+                    onPressed: _add,
+                  ),
+                ),
+                const SizedBox(width: Gap.m - 2),
+                Expanded(
+                  child: RucButton(label: l10n.tileReset, onPressed: _reset),
+                ),
+              ],
+            )
+          else
+            Center(
+              child: RucTextButton(
+                label: l10n.tileEdit,
+                onPressed: () => _setEditing(true),
+              ),
+            ),
+        ],
       ),
     );
   }

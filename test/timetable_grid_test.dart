@@ -400,12 +400,8 @@ void main() {
       await tester.pumpWidget(_host(TimetableHeader(
         timetable: timetable,
         week: week,
-        byDay: false,
-        caption: null,
-        refresh: null,
         now: now,
         onWeek: (_) {},
-        onToggleView: () {},
       )));
       return tester.getSize(find.byType(TimetableHeader)).height;
     }

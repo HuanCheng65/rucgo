@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
@@ -32,33 +33,31 @@ class _MyReservationsPageState extends ConsumerState<MyReservationsPage> {
     final l10n = L10n.of(context);
 
     return Scaffold(
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.only(bottom: Gap.xxl),
-          children: [
-            RucPageHeader(title: l10n.bookingMine),
-            RucAsync(
-              value: ref.watch(myReservationsProvider),
-              onRetry: () => ref.invalidate(myReservationsProvider),
-              data: (records) => records.isEmpty
-                  ? RucMessage(text: l10n.bookingMineEmpty)
-                  : Column(
-                      children: [
-                        for (final (i, record) in records.indexed)
-                          RucGroupedItem(
-                            first: i == 0,
-                            last: i == records.length - 1,
-                            child: _Row(
-                              record: record,
-                              busy: _cancelling == record.id,
-                              onCancel: () => _confirmCancel(record),
-                            ),
+      body: RucPage(
+        title: l10n.bookingMine,
+        padding: const EdgeInsets.only(bottom: Gap.xxl),
+        children: [
+          RucAsync(
+            value: ref.watch(myReservationsProvider),
+            onRetry: () => ref.invalidate(myReservationsProvider),
+            data: (records) => records.isEmpty
+                ? RucMessage(text: l10n.bookingMineEmpty)
+                : Column(
+                    children: [
+                      for (final (i, record) in records.indexed)
+                        RucGroupedItem(
+                          first: i == 0,
+                          last: i == records.length - 1,
+                          child: _Row(
+                            record: record,
+                            busy: _cancelling == record.id,
+                            onCancel: () => _confirmCancel(record),
                           ),
-                      ],
-                    ),
-            ),
-          ],
-        ),
+                        ),
+                    ],
+                  ),
+          ),
+        ],
       ),
     );
   }

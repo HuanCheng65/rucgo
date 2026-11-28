@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/academic.dart';
@@ -24,30 +25,25 @@ class ExamsPage extends ConsumerWidget {
     final exams = ref.watch(examsProvider);
 
     return Scaffold(
-      body: SafeArea(
-        child: RefreshIndicator(
-          onRefresh: () => ref.refresh(examsProvider.future),
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.only(bottom: Gap.xxl),
-            children: [
-              RucPageHeader(title: l10n.examsTitle),
-              RucAsync(
-                value: exams,
-                onRetry: () => ref.invalidate(examsProvider),
-                data: (batches) => batches.every((b) => b.$2.isEmpty)
-                    ? RucMessage(text: l10n.examsEmpty)
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          for (final (batch, list) in batches)
-                            if (list.isNotEmpty) _Batch(batch: batch, exams: list),
-                        ],
-                      ),
-              ),
-            ],
+      body: RucPage(
+        title: l10n.examsTitle,
+        onRefresh: () => ref.refresh(examsProvider.future),
+        padding: const EdgeInsets.only(bottom: Gap.xxl),
+        children: [
+          RucAsync(
+            value: exams,
+            onRetry: () => ref.invalidate(examsProvider),
+            data: (batches) => batches.every((b) => b.$2.isEmpty)
+                ? RucMessage(text: l10n.examsEmpty)
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final (batch, list) in batches)
+                        if (list.isNotEmpty) _Batch(batch: batch, exams: list),
+                    ],
+                  ),
           ),
-        ),
+        ],
       ),
     );
   }

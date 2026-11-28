@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/hall.dart';
@@ -11,7 +12,6 @@ import '../async_view.dart';
 import '../failure.dart';
 import '../web_page.dart';
 import 'guide_view.dart';
-import 'hall_matter_page.dart';
 
 /// 一条申请提交了的内容：每张表从上到下一栏一行，标题在上、填写值在下。
 ///
@@ -27,31 +27,30 @@ class HallFormPage extends ConsumerWidget {
     final l10n = L10n.of(context);
     final provider = hallApplicationFormsProvider(application);
     return Scaffold(
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.only(bottom: Gap.xxl),
-          children: [
-            HallTitle(text: application.name),
-            RucAsync(
-              value: ref.watch(provider),
-              onRetry: () => ref.invalidate(provider),
-              data: (forms) => Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final filled in forms)
-                    switch (filled.form) {
-                      HallForm form => _FilledForm(form: form, values: filled.values),
-                      HallFormUnsupported() => RucMessage(
-                          text: l10n.hallFormUnsupported,
-                          actionLabel: l10n.hallOpenInWeb,
-                          onAction: () => openInApp(context, application.viewPage, application.name),
-                        ),
-                    },
-                ],
-              ),
+      body: RucPage(
+        title: application.name,
+        longTitle: true,
+        padding: const EdgeInsets.only(bottom: Gap.xxl),
+        children: [
+          RucAsync(
+            value: ref.watch(provider),
+            onRetry: () => ref.invalidate(provider),
+            data: (forms) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final filled in forms)
+                  switch (filled.form) {
+                    HallForm form => _FilledForm(form: form, values: filled.values),
+                    HallFormUnsupported() => RucMessage(
+                        text: l10n.hallFormUnsupported,
+                        actionLabel: l10n.hallOpenInWeb,
+                        onAction: () => openInApp(context, application.viewPage, application.name),
+                      ),
+                  },
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

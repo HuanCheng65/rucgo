@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../design/components.dart';
+import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/smartcard.dart';
@@ -28,18 +28,18 @@ class _BillPageState extends ConsumerState<BillPage> {
     final l10n = L10n.of(context);
     final overview = ref.watch(billOverviewProvider);
     return Scaffold(
-      body: SafeArea(
-        child: overview.showsValue
-            ? _body(context, l10n, overview.requireValue)
-            : Column(children: [
-                RucPageHeader(title: l10n.cardBill),
+      body: overview.showsValue
+          ? _body(context, l10n, overview.requireValue)
+          : RucPage(
+              title: l10n.cardBill,
+              children: [
                 RucAsync(
                   value: overview,
                   onRetry: () => ref.invalidate(billOverviewProvider),
                   data: (_) => const SizedBox.shrink(),
                 ),
-              ]),
-      ),
+              ],
+            ),
     );
   }
 
@@ -49,30 +49,25 @@ class _BillPageState extends ConsumerState<BillPage> {
     final bill = ref.watch(monthlyBillProvider(month));
     final index = overview.months.indexOf(month);
 
-    return ListView(
+    return RucPage(
+      title: l10n.billMonth(DateTime.parse('$month-01')),
+      actions: [
+        RucBarAction(
+          icon: Icons.chevron_left_rounded,
+          tooltip: l10n.billPreviousMonth,
+          onPressed:
+              index > 0 ? () => _select(overview.months[index - 1]) : null,
+        ),
+        RucBarAction(
+          icon: Icons.chevron_right_rounded,
+          tooltip: l10n.billNextMonth,
+          onPressed: index < overview.months.length - 1
+              ? () => _select(overview.months[index + 1])
+              : null,
+        ),
+      ],
       padding: const EdgeInsets.only(bottom: Gap.xxl),
       children: [
-        RucPageHeader(
-          title: l10n.billMonth(DateTime.parse('$month-01')),
-          trailing: Row(
-            children: [
-              _StepButton(
-                icon: Icons.chevron_left_rounded,
-                tooltip: l10n.billPreviousMonth,
-                onPressed:
-                    index > 0 ? () => _select(overview.months[index - 1]) : null,
-              ),
-              const SizedBox(width: Gap.s - 2),
-              _StepButton(
-                icon: Icons.chevron_right_rounded,
-                tooltip: l10n.billNextMonth,
-                onPressed: index < overview.months.length - 1
-                    ? () => _select(overview.months[index + 1])
-                    : null,
-              ),
-            ],
-          ),
-        ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: pageInset),
           child: _Tile(
@@ -114,34 +109,6 @@ class _Tile extends StatelessWidget {
         ),
         child: child,
       );
-}
-
-class _StepButton extends StatelessWidget {
-  const _StepButton({
-    required this.icon,
-    required this.tooltip,
-    required this.onPressed,
-  });
-
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback? onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    return IconButton.filled(
-      onPressed: onPressed,
-      tooltip: tooltip,
-      style: IconButton.styleFrom(
-        backgroundColor: c.surface,
-        foregroundColor: c.textPrimary,
-        disabledBackgroundColor: c.surface.withValues(alpha: 0.5),
-        fixedSize: const Size(44, 44),
-      ),
-      icon: Icon(icon),
-    );
-  }
 }
 
 class _Breakdown extends StatelessWidget {

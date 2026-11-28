@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/portal.dart';
@@ -50,37 +51,48 @@ class _NoticeListPageState extends ConsumerState<NoticeListPage> {
     final filters = ref.watch(noticeFiltersProvider).value;
     final first = ref.watch(noticePageProvider((1, _query)));
 
+    final loaded = first.showsValue && first.requireValue.items.isNotEmpty
+        ? _loaded(first.requireValue)
+        : null;
+
     return Scaffold(
-      body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            RucPageHeader(
-              title: l10n.cardNotices,
-              // 清单没取到就筛不了，此时不摆一个点了没反应的按钮。
-              trailing: filters == null
-                  ? null
-                  : RucRoundButton(
-                      icon: Icons.tune,
-                      tooltip: l10n.filterTitle,
-                      badge: _query.hasSheetFilters,
-                      onPressed: () => _openFilters(filters),
-                    ),
-            ),
-            _header(context, filters),
-            // [_list] 要 watch 后面几页，直接在这里调用，订阅记在这一页的 build 上。
-            Expanded(
-              child: !first.showsValue
-                  ? RucAsync(
-                      value: first,
-                      onRetry: () =>
-                          ref.invalidate(noticePageProvider((1, _query))),
-                      data: (_) => const SizedBox.shrink(),
-                    )
-                  : first.requireValue.items.isEmpty
-                      ? RucMessage(text: l10n.noticesEmpty)
-                      : _list(context, first.requireValue),
-            ),
+      body: NotificationListener<ScrollNotification>(
+        onNotification: (notification) {
+          // 只认列表本身的滚动；分类胶囊那一排横向滚动也会发通知。
+          if (notification.depth == 0 && loaded != null) {
+            _maybeLoadMore(notification, first.requireValue, loaded);
+          }
+          // 不拦截通知，滚动条与顶栏还要用它。
+          return false;
+        },
+        child: RucPage(
+          title: l10n.cardNotices,
+          // 清单没取到就筛不了，此时不摆一个点了没反应的按钮。
+          actions: [
+            if (filters != null)
+              RucBarAction(
+                icon: Icons.tune,
+                tooltip: l10n.filterTitle,
+                badge: _query.hasSheetFilters,
+                onPressed: () => _openFilters(filters),
+              ),
+          ],
+          pinned: _header(context, filters),
+          // [_loaded] 要 watch 后面几页，直接在 build 里调用，订阅记在这一页上。
+          slivers: [
+            if (!first.showsValue)
+              SliverToBoxAdapter(
+                child: RucAsync(
+                  value: first,
+                  onRetry: () =>
+                      ref.invalidate(noticePageProvider((1, _query))),
+                  data: (_) => const SizedBox.shrink(),
+                ),
+              )
+            else if (loaded == null)
+              SliverToBoxAdapter(child: RucMessage(text: l10n.noticesEmpty))
+            else
+              _list(context, first.requireValue, loaded),
           ],
         ),
       ),
@@ -136,37 +148,39 @@ class _NoticeListPageState extends ConsumerState<NoticeListPage> {
     _apply(next);
   }
 
-  Widget _list(BuildContext context, NoticePage first) {
-    final l10n = L10n.of(context);
-    // 第二页起接在后面；第一个还没到（或失败）的那一页停在底部显示它的状态。
+  /// 已经到齐的条目，以及第一个还没到（或失败）的那一页。
+  ///
+  /// 第二页起接在后面；没到的那一页停在底部显示它的状态。
+  _Loaded _loaded(NoticePage first) {
     final items = [...first.items];
-    AsyncValue<NoticePage>? pending;
-    var pendingPage = 0;
     for (var page = 2; page <= _pages; page++) {
       final next = ref.watch(noticePageProvider((page, _query)));
       if (!next.showsValue) {
-        pending = next;
-        pendingPage = page;
-        break;
+        return (items: items, pending: next, pendingPage: page, shown: _pages);
       }
       items.addAll(next.requireValue.items);
     }
-    final shown = _pages;
-    return NotificationListener<ScrollNotification>(
-      onNotification: (notification) {
-        // 提前一屏开始取，让下一页在滑到底之前就到位。重建之前同一帧里会来好
-        // 几个通知，只认第一个，免得一口气要好几页。
-        if (notification.metrics.extentAfter < 800 &&
-            pending == null &&
-            _pages == shown &&
-            items.length < first.total) {
-          setState(() => _pages = shown + 1);
-        }
-        // 不拦截通知，滚动条一类的东西还要用它。
-        return false;
-      },
-      child: ListView.builder(
-        padding: const EdgeInsets.only(bottom: Gap.xxl),
+    return (items: items, pending: null, pendingPage: 0, shown: _pages);
+  }
+
+  void _maybeLoadMore(
+      ScrollNotification notification, NoticePage first, _Loaded loaded) {
+    // 提前一屏开始取，让下一页在滑到底之前就到位。重建之前同一帧里会来好几个通
+    // 知，只认第一个，免得一口气要好几页。
+    if (notification.metrics.extentAfter < 800 &&
+        loaded.pending == null &&
+        _pages == loaded.shown &&
+        loaded.items.length < first.total) {
+      setState(() => _pages = loaded.shown + 1);
+    }
+  }
+
+  Widget _list(BuildContext context, NoticePage first, _Loaded loaded) {
+    final l10n = L10n.of(context);
+    final (:items, :pending, :pendingPage, shown: _) = loaded;
+    return SliverPadding(
+      padding: const EdgeInsets.only(bottom: Gap.xxl),
+      sliver: SliverList.builder(
         itemCount: items.length + 1,
         itemBuilder: (context, index) {
           if (index < items.length) {
@@ -207,3 +221,10 @@ class _NoticeListPageState extends ConsumerState<NoticeListPage> {
     );
   }
 }
+
+typedef _Loaded = ({
+  List<Notice> items,
+  AsyncValue<NoticePage>? pending,
+  int pendingPage,
+  int shown,
+});

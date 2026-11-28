@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/portal.dart';
@@ -48,37 +49,34 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
-    return SafeArea(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-                pageInset + Gap.xs, Gap.xl, pageInset, Gap.l),
-            child: Text(l10n.tabServices, style: context.type.pageTitle),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.m),
-            child: RucSearchField(
-              controller: _keyword,
-              hint: l10n.servicesSearchHint,
-              onSubmitted: (_) {},
-              onPage: true,
-            ),
-          ),
-          Expanded(
-            child: RucAsync(
-              value: ref.watch(serviceAppsProvider),
-              onRetry: () => ref.invalidate(serviceAppsProvider),
-              data: (all) => _body(context, all),
-            ),
-          ),
-        ],
+    final apps = ref.watch(serviceAppsProvider);
+    return RucPage(
+      title: l10n.tabServices,
+      // 搜索是这一页的主要动作，吸顶留着。
+      pinned: Padding(
+        padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.m),
+        child: RucSearchField(
+          controller: _keyword,
+          hint: l10n.servicesSearchHint,
+          onSubmitted: (_) {},
+          onPage: true,
+        ),
       ),
+      slivers: apps.showsValue
+          ? _body(context, apps.requireValue)
+          : [
+              SliverToBoxAdapter(
+                child: RucAsync(
+                  value: apps,
+                  onRetry: () => ref.invalidate(serviceAppsProvider),
+                  data: (_) => const SizedBox.shrink(),
+                ),
+              ),
+            ],
     );
   }
 
-  Widget _body(BuildContext context, List<ServiceApp> all) {
+  List<Widget> _body(BuildContext context, List<ServiceApp> all) {
     // 办不了的不显示。带着它们只会让人白点一次再看到「无权限访问」。
     final mine = [for (final app in all) if (app.allowed) app]
       ..sort((a, b) => b.clicks.compareTo(a.clicks));
@@ -90,7 +88,7 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
 
   /// 搜索横跨两半：先列名字对得上的应用，再列学校服务——用户搜的是名字，不是
   /// 我们的分层。
-  Widget _results(
+  List<Widget> _results(
       BuildContext context, List<ServiceApp> all, List<ServiceApp> mine) {
     final l10n = L10n.of(context);
     final hits = [
@@ -104,7 +102,9 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
         if (feature.label(l10n).contains(_query)) feature,
     ];
     if (hits.isEmpty && apps.isEmpty) {
-      return RucMessage(text: l10n.servicesNoMatch(_query));
+      return [
+        SliverToBoxAdapter(child: RucMessage(text: l10n.servicesNoMatch(_query))),
+      ];
     }
 
     // 前面的固定几块：应用（有就列）、学校服务的条数。
@@ -116,23 +116,24 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
       if (hits.isNotEmpty)
         _SectionLabel(text: l10n.servicesSchoolMatchCount(hits.length)),
     ];
-    return ListView.builder(
-      padding: const EdgeInsets.only(bottom: Gap.xxl),
-      itemCount: head.length + hits.length,
-      itemBuilder: (context, index) {
-        if (index < head.length) return head[index];
-        final i = index - head.length;
-        return RucGroupedItem(
-          first: i == 0,
-          last: i == hits.length - 1,
-          child: ServiceRow(service: hits[i]),
-        );
-      },
-    );
+    return [
+      SliverList.list(children: head),
+      SliverPadding(
+        padding: const EdgeInsets.only(bottom: Gap.xxl),
+        sliver: SliverList.builder(
+          itemCount: hits.length,
+          itemBuilder: (context, i) => RucGroupedItem(
+            first: i == 0,
+            last: i == hits.length - 1,
+            child: ServiceRow(service: hits[i]),
+          ),
+        ),
+      ),
+    ];
   }
 
   /// 上半「应用」按组列图标；下半「学校服务」是分类标签、收藏与全部。
-  Widget _hub(
+  List<Widget> _hub(
       BuildContext context, List<ServiceApp> all, List<ServiceApp> mine) {
     final l10n = L10n.of(context);
     final favorites = [for (final app in mine) if (app.favorite) app];
@@ -140,51 +141,53 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
     void push(Widget page) => Navigator.of(context)
         .push(MaterialPageRoute<void>(builder: (_) => page));
 
-    return ListView(
-      padding: const EdgeInsets.only(bottom: Gap.xxl),
-      children: [
-        for (final group in FeatureGroup.values) ...[
-          _SectionLabel(text: featureGroupLabel(l10n, group)),
-          _FeatureGrid(
-              features: [for (final f in features) if (f.group == group) f]),
-        ],
-        _SectionLabel(
-          text: l10n.servicesSchool,
-          trailing: RucTextButton(
-            label: l10n.servicesAllCount(mine.length),
-            onPressed: () => push(ServiceListPage(services: mine)),
-          ),
-        ),
-        // 门户条目按我们手挑的分类分组，点开是一张网页清单。
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: pageInset),
-          child: Wrap(
-            spacing: Gap.s,
-            runSpacing: Gap.s,
-            children: [
-              for (final capability in capabilities)
-                RucChip(
-                  label: capability.label(l10n),
-                  selected: false,
-                  onPressed: () => push(
-                      CapabilityPage(capability: capability, services: all)),
-                ),
-            ],
-          ),
-        ),
-        // 收藏是用户自己在门户上挑的，比任何我们猜的排序都准。没收藏过就不显示
-        // 这一节——拿全校点击量凑一个「常用」，那不是他的常用。
-        if (favorites.isNotEmpty) ...[
-          _SectionLabel(text: l10n.servicesFrequent),
-          for (var i = 0; i < favorites.length; i++)
-            RucGroupedItem(
-              first: i == 0,
-              last: i == favorites.length - 1,
-              child: ServiceRow(service: favorites[i]),
+    return [
+      SliverPadding(
+        padding: const EdgeInsets.only(bottom: Gap.xxl),
+        sliver: SliverList.list(children: [
+          for (final group in FeatureGroup.values) ...[
+            _SectionLabel(text: featureGroupLabel(l10n, group)),
+            _FeatureGrid(
+                features: [for (final f in features) if (f.group == group) f]),
+          ],
+          _SectionLabel(
+            text: l10n.servicesSchool,
+            trailing: RucTextButton(
+              label: l10n.servicesAllCount(mine.length),
+              onPressed: () => push(ServiceListPage(services: mine)),
             ),
-        ],
-      ],
-    );
+          ),
+          // 门户条目按我们手挑的分类分组，点开是一张网页清单。
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: pageInset),
+            child: Wrap(
+              spacing: Gap.s,
+              runSpacing: Gap.s,
+              children: [
+                for (final capability in capabilities)
+                  RucChip(
+                    label: capability.label(l10n),
+                    selected: false,
+                    onPressed: () => push(
+                        CapabilityPage(capability: capability, services: all)),
+                  ),
+              ],
+            ),
+          ),
+          // 收藏是用户自己在门户上挑的，比任何我们猜的排序都准。没收藏过就不显示
+          // 这一节——拿全校点击量凑一个「常用」，那不是他的常用。
+          if (favorites.isNotEmpty) ...[
+            _SectionLabel(text: l10n.servicesFrequent),
+            for (var i = 0; i < favorites.length; i++)
+              RucGroupedItem(
+                first: i == 0,
+                last: i == favorites.length - 1,
+                child: ServiceRow(service: favorites[i]),
+              ),
+          ],
+        ]),
+      ),
+    ];
   }
 }
 

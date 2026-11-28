@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../auth/topology.dart';
 import '../design/components.dart';
+import '../design/page.dart';
 import '../l10n/l10n.dart';
 import '../net/http_client.dart';
 import '../state/dependencies.dart';
@@ -65,6 +66,40 @@ class RucAsync<T> extends ConsumerWidget {
     }
     return loading ?? RucMessage.loading();
   }
+}
+
+/// 整页都取决于一块异步数据时用：数据到了，[data] 自己搭整页；没到之前，加载中、
+/// 出错与需要登录照样摆在一张带标题的页面里，返回键与标题都在。
+class RucAsyncPage<T> extends StatelessWidget {
+  const RucAsyncPage({
+    super.key,
+    required this.title,
+    this.longTitle = false,
+    required this.value,
+    required this.onRetry,
+    required this.data,
+  });
+
+  final String title;
+  final bool longTitle;
+  final AsyncValue<T> value;
+  final VoidCallback onRetry;
+  final Widget Function(T value) data;
+
+  @override
+  Widget build(BuildContext context) => value.showsValue
+      ? data(value.requireValue)
+      : RucPage(
+          title: title,
+          longTitle: longTitle,
+          children: [
+            RucAsync(
+              value: value,
+              onRetry: onRetry,
+              data: (_) => const SizedBox.shrink(),
+            ),
+          ],
+        );
 }
 
 /// 当前身份用不了某个系统。所有页面共用这一种：一句话、一个「切换身份」。

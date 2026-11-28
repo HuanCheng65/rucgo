@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/hall.dart';
@@ -82,61 +83,56 @@ class _HallPageState extends ConsumerState<HallPage> {
     ];
 
     return Scaffold(
-      body: SafeArea(
-        child: RefreshIndicator(
-          onRefresh: () async {
-            ref
-              ..invalidate(hallCountsProvider)
-              ..invalidate(hallApplicationsProvider)
-              ..invalidate(hallMattersProvider)
-              ..invalidate(hallHomeProvider);
-            await ref.read(hallHomeProvider.future);
-          },
-          child: ListView(
-          padding: const EdgeInsets.only(bottom: Gap.xxl),
-          physics: const AlwaysScrollableScrollPhysics(),
-          children: [
-            RucPageHeader(title: l10n.featureHall),
-            for (final (i, entry) in mine.indexed)
-              RucGroupedItem(first: i == 0, last: i == mine.length - 1, child: entry),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(pageInset, Gap.xl, pageInset, Gap.m),
-              child: RucSearchField(
-                controller: _keyword,
-                hint: l10n.hallSearchHint,
-                onSubmitted: (_) {},
-                onPage: true,
+      body: RucPage(
+        title: l10n.featureHall,
+        onRefresh: () async {
+          ref
+            ..invalidate(hallCountsProvider)
+            ..invalidate(hallApplicationsProvider)
+            ..invalidate(hallMattersProvider)
+            ..invalidate(hallHomeProvider);
+          await ref.read(hallHomeProvider.future);
+        },
+        padding: const EdgeInsets.only(bottom: Gap.xxl),
+        children: [
+          for (final (i, entry) in mine.indexed)
+            RucGroupedItem(first: i == 0, last: i == mine.length - 1, child: entry),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(pageInset, Gap.xl, pageInset, Gap.m),
+            child: RucSearchField(
+              controller: _keyword,
+              hint: l10n.hallSearchHint,
+              onSubmitted: (_) {},
+              onPage: true,
+            ),
+          ),
+          if (_query.isNotEmpty)
+            RucAsync(
+              value: ref.watch(hallMattersProvider),
+              onRetry: () => ref.invalidate(hallMattersProvider),
+              data: (matters) => _search(context, matters),
+            )
+          else ...[
+            RucGroupedItem(
+              first: true,
+              last: true,
+              child: _Entry(
+                title: l10n.hallAllMatters,
+                trailing: switch (ref.watch(hallMattersProvider).value) {
+                  final all? => l10n.hallCount(all.length),
+                  null => null,
+                },
+                marked: false,
+                onTap: () => _push(const HallAllMattersPage()),
               ),
             ),
-            if (_query.isNotEmpty)
-              RucAsync(
-                value: ref.watch(hallMattersProvider),
-                onRetry: () => ref.invalidate(hallMattersProvider),
-                data: (matters) => _search(context, matters),
-              )
-            else ...[
-              RucGroupedItem(
-                first: true,
-                last: true,
-                child: _Entry(
-                  title: l10n.hallAllMatters,
-                  trailing: switch (ref.watch(hallMattersProvider).value) {
-                    final all? => l10n.hallCount(all.length),
-                    null => null,
-                  },
-                  marked: false,
-                  onTap: () => _push(const HallAllMattersPage()),
-                ),
-              ),
-              RucAsync(
-                value: ref.watch(hallHomeProvider),
-                onRetry: () => ref.invalidate(hallHomeProvider),
-                data: (home) => _home(context, home),
-              ),
-            ],
+            RucAsync(
+              value: ref.watch(hallHomeProvider),
+              onRetry: () => ref.invalidate(hallHomeProvider),
+              data: (home) => _home(context, home),
+            ),
           ],
-          ),
-        ),
+        ],
       ),
     );
   }

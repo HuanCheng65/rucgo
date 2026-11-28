@@ -4,6 +4,8 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import '../auth/session_manager.dart';
 import '../auth/session_store.dart';
 import '../auth/topology.dart';
+import '../design/page.dart';
+import '../design/tokens.dart';
 import '../l10n/l10n.dart';
 import '../net/http_client.dart';
 
@@ -92,26 +94,18 @@ class _LoginPageState extends State<LoginPage> {
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.provider.label(l10n),
-            style: const TextStyle(fontSize: 15)),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(24),
-          child: Padding(
-            padding: const EdgeInsets.only(left: 16, bottom: 6),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(_status ?? l10n.loginWaiting,
-                  style: const TextStyle(fontSize: 12)),
-            ),
+      body: RucFixedPage(
+        title: widget.provider.label(l10n),
+        pinned: Padding(
+          padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.s),
+          child: Text(_status ?? l10n.loginWaiting, style: context.type.rowMeta),
+        ),
+        body: InAppWebView(
+          initialUrlRequest: URLRequest(
+            url: WebUri((widget.entry ?? widget.provider.loginEntry).toString()),
           ),
+          onLoadStop: (controller, url) => _checkAfterLoad(),
         ),
-      ),
-      body: InAppWebView(
-        initialUrlRequest: URLRequest(
-          url: WebUri((widget.entry ?? widget.provider.loginEntry).toString()),
-        ),
-        onLoadStop: (controller, url) => _checkAfterLoad(),
       ),
     );
   }

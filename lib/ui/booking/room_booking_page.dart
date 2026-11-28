@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
@@ -124,29 +125,27 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
 
     final form = _form;
     return Scaffold(
-      body: SafeArea(
-        child: form.showsValue &&
-                !form.requireValue.extraFields
-                    .any((f) => f.kind == ExtraFieldKind.unsupported)
-            ? _body(context, form.requireValue)
-            : ListView(
-                children: [
-                  RucPageHeader(title: widget.room.name),
-                  RucAsync(
-                    value: form,
-                    onRetry: _load,
-                    // 这间房要填的东西里有本客户端渲染不了的（下拉、多选之类）。
-                    // 直接说清楚并指去网页，而不是让人选完时段才在提交时撞上一个
-                    // 看不懂的错。
-                    data: (_) => RucMessage(
-                      text: l10n.bookingNeedsWeb,
-                      actionLabel: l10n.bookingOpenInWeb,
-                      onAction: _openWeb,
-                    ),
+      body: form.showsValue &&
+              !form.requireValue.extraFields
+                  .any((f) => f.kind == ExtraFieldKind.unsupported)
+          ? _body(context, form.requireValue)
+          : RucPage(
+              title: widget.room.name,
+              children: [
+                RucAsync(
+                  value: form,
+                  onRetry: _load,
+                  // 这间房要填的东西里有本客户端渲染不了的（下拉、多选之类）。
+                  // 直接说清楚并指去网页，而不是让人选完时段才在提交时撞上一个
+                  // 看不懂的错。
+                  data: (_) => RucMessage(
+                    text: l10n.bookingNeedsWeb,
+                    actionLabel: l10n.bookingOpenInWeb,
+                    onAction: _openWeb,
                   ),
-                ],
-              ),
-      ),
+                ),
+              ],
+            ),
     );
   }
 
@@ -176,69 +175,64 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
     Widget rule() => Divider(
         color: c.background, height: 1, thickness: 1, indent: Gap.l + 2);
 
-    return Column(
+    return RucPage(
+      title: room.name,
+      padding: const EdgeInsets.only(bottom: Gap.l),
+      // 必填项没填完同样不能提交，但那句话不放在时间轴旁边——它属于上面那一行
+      // 字段，行里的「必填」二字就在原地说明了。
+      bottomBar:
+          _submitBar(context, selection, problem ?? _missingExtra(form, l10n)),
       children: [
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.only(bottom: Gap.l),
+        padded(Text(
+          l10n.bookingRoomMeta(room.capacity, room.address),
+          style: t.rowMeta.copyWith(color: c.textSecondary),
+        )),
+        const SizedBox(height: Gap.xs),
+        padded(Text(
+          l10n.bookingRules(
+            room.policy.minDuration.inMinutes,
+            room.policy.maxDuration.inMinutes,
+            room.policy.minUsers,
+            room.policy.maxUsers,
+          ),
+          style: t.rowMeta.copyWith(color: c.textSecondary),
+        )),
+        const SizedBox(height: Gap.l),
+        block(Padding(
+          padding: const EdgeInsets.all(Gap.l + 2),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              RucPageHeader(title: room.name),
-              padded(Text(
-                l10n.bookingRoomMeta(room.capacity, room.address),
-                style: t.rowMeta.copyWith(color: c.textSecondary),
-              )),
+              Text(l10n.bookingSelectSlot, style: t.heading),
               const SizedBox(height: Gap.xs),
-              padded(Text(
-                l10n.bookingRules(
-                  room.policy.minDuration.inMinutes,
-                  room.policy.maxDuration.inMinutes,
-                  room.policy.minUsers,
-                  room.policy.maxUsers,
-                ),
-                style: t.rowMeta.copyWith(color: c.textSecondary),
-              )),
-              const SizedBox(height: Gap.l),
-              block(Padding(
-                padding: const EdgeInsets.all(Gap.l + 2),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(l10n.bookingSelectSlot, style: t.heading),
-                    const SizedBox(height: Gap.xs),
-                    Text(l10n.bookingPickHint,
-                        style: t.rowMeta.copyWith(color: c.textSecondary)),
-                    const SizedBox(height: Gap.m),
-                    RoomTimeline(
-                      day: room.availability,
-                      height: 40,
-                      selection: selection,
-                      onTapSlice: _tap,
-                    ),
-                    const SizedBox(height: Gap.xs),
-                    TimelineScale(day: room.availability),
-                    const SizedBox(height: Gap.m),
-                    _selectionLine(context, selection, problem),
-                  ],
-                ),
-              )),
-              const SizedBox(height: Gap.m - 2),
-              block(Column(
-                children: [
-                  _useTypeRow(context, form),
-                  rule(),
-                  _participants(context),
-                  for (final field in form.extraFields) ...[
-                    rule(),
-                    _extraRow(context, field),
-                  ],
-                ],
-              )),
+              Text(l10n.bookingPickHint,
+                  style: t.rowMeta.copyWith(color: c.textSecondary)),
+              const SizedBox(height: Gap.m),
+              RoomTimeline(
+                day: room.availability,
+                height: 40,
+                selection: selection,
+                onTapSlice: _tap,
+              ),
+              const SizedBox(height: Gap.xs),
+              TimelineScale(day: room.availability),
+              const SizedBox(height: Gap.m),
+              _selectionLine(context, selection, problem),
             ],
           ),
-        ),
-        // 必填项没填完同样不能提交，但那句话不放在时间轴旁边——它属于下面那一行
-        // 字段，行里的「必填」二字就在原地说明了。
-        _submitBar(context, selection, problem ?? _missingExtra(form, l10n)),
+        )),
+        const SizedBox(height: Gap.m - 2),
+        block(Column(
+          children: [
+            _useTypeRow(context, form),
+            rule(),
+            _participants(context),
+            for (final field in form.extraFields) ...[
+              rule(),
+              _extraRow(context, field),
+            ],
+          ],
+        )),
       ],
     );
   }

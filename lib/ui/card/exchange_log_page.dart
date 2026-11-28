@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/dependencies.dart';
@@ -29,12 +30,12 @@ class ExchangeLogPage extends ConsumerWidget {
     final rows = log.value ?? const <Exchange>[];
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(l10n.exchangesTitle),
+      body: RucPage(
+        title: l10n.exchangesTitle,
         actions: [
-          IconButton(
+          RucBarAction(
             tooltip: l10n.exchangesCopy,
-            icon: const Icon(Icons.copy_all),
+            icon: Icons.copy_all,
             onPressed: rows.isEmpty
                 ? null
                 : () async {
@@ -45,9 +46,9 @@ class ExchangeLogPage extends ConsumerWidget {
                         SnackBar(content: Text(l10n.exchangesCopied)));
                   },
           ),
-          IconButton(
+          RucBarAction(
             tooltip: l10n.exchangesClear,
-            icon: const Icon(Icons.delete_outline),
+            icon: Icons.delete_outline,
             onPressed: rows.isEmpty
                 ? null
                 : () async {
@@ -56,23 +57,27 @@ class ExchangeLogPage extends ConsumerWidget {
                   },
           ),
         ],
-      ),
-      body: SafeArea(
-        child: RucAsync(
-          value: log,
-          onRetry: () => ref.invalidate(exchangeLogProvider),
-          data: (rows) => rows.isEmpty
-              ? RucMessage(text: l10n.exchangesEmpty)
-              : ListView.separated(
-                  padding: const EdgeInsets.all(Gap.l),
-                  itemCount: rows.length,
-                  separatorBuilder: (_, _) => const Divider(height: Gap.xl),
-                  itemBuilder: (_, i) => SelectableText(
-                    _render(rows[i]),
-                    style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
+        padding: const EdgeInsets.all(Gap.l),
+        children: [
+          RucAsync(
+            value: log,
+            onRetry: () => ref.invalidate(exchangeLogProvider),
+            data: (rows) => rows.isEmpty
+                ? RucMessage(text: l10n.exchangesEmpty)
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final (i, row) in rows.indexed) ...[
+                        if (i > 0) const Divider(height: Gap.xl),
+                        SelectableText(
+                          _render(row),
+                          style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
+                        ),
+                      ],
+                    ],
                   ),
-                ),
-        ),
+          ),
+        ],
       ),
     );
   }

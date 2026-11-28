@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/grade_watch.dart';
@@ -58,22 +59,17 @@ class _GradesPageState extends ConsumerState<GradesPage> {
           };
 
     return Scaffold(
-      body: SafeArea(
-        child: RefreshIndicator(
-          onRefresh: () async {
-            ref
-              ..invalidate(gradesProvider)
-              ..invalidate(undergradTranscriptProvider);
-          },
-          child: ListView(
-            padding: const EdgeInsets.only(bottom: Gap.xxl),
-            physics: const AlwaysScrollableScrollPhysics(),
-            children: [
-              RucPageHeader(title: l10n.gradesTitle),
-              grades,
-            ],
-          ),
-        ),
+      body: RucPage(
+        title: l10n.gradesTitle,
+        onRefresh: () async {
+          ref
+            ..invalidate(gradesProvider)
+            ..invalidate(undergradTranscriptProvider);
+        },
+        padding: const EdgeInsets.only(bottom: Gap.xxl),
+        children: [
+          grades,
+        ],
       ),
     );
   }

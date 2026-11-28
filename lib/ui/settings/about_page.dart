@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../design/components.dart';
+import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/settings.dart';
@@ -21,56 +21,48 @@ class AboutPage extends ConsumerWidget {
         info == null ? null : l10n.aboutVersion(info.version, info.buildNumber);
 
     return Scaffold(
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.only(bottom: Gap.xxl),
-          children: [
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(Gap.s, Gap.s, 0, 0),
-                child: BackButton(color: c.textPrimary),
-              ),
+      body: RucPage(
+        title: l10n.settingsAbout(l10n.appTitle),
+        large: false,
+        padding: const EdgeInsets.only(bottom: Gap.xxl),
+        children: [
+          Center(
+            child: ClipRSuperellipse(
+              borderRadius: BorderRadius.circular(Radii.card),
+              child: Image.asset(_icon, width: 84, height: 84),
             ),
-            const SizedBox(height: Gap.l),
-            Center(
-              child: ClipRSuperellipse(
-                borderRadius: BorderRadius.circular(Radii.card),
-                child: Image.asset(_icon, width: 84, height: 84),
-              ),
+          ),
+          const SizedBox(height: Gap.m),
+          Center(child: Text(l10n.appTitle, style: t.heading)),
+          const SizedBox(height: Gap.xs),
+          Center(
+            child: Text(version ?? '',
+                style: t.rowMeta.copyWith(color: c.textSecondary)),
+          ),
+          const SizedBox(height: Gap.l),
+          SettingsGroup(children: [
+            SettingsTile(
+              title: l10n.aboutDataNotes,
+              onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const DataNotesPage())),
             ),
-            const SizedBox(height: Gap.m),
-            Center(child: Text(l10n.appTitle, style: t.heading)),
-            const SizedBox(height: Gap.xs),
-            Center(
-              child: Text(version ?? '',
-                  style: t.rowMeta.copyWith(color: c.textSecondary)),
-            ),
-            const SizedBox(height: Gap.l),
-            SettingsGroup(children: [
-              SettingsTile(
-                title: l10n.aboutDataNotes,
-                onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(builder: (_) => const DataNotesPage())),
-              ),
-              SettingsTile(
-                title: l10n.aboutLicenses,
-                onTap: () => showLicensePage(
-                  context: context,
-                  applicationName: l10n.appTitle,
-                  applicationVersion: version,
-                  applicationIcon: Padding(
-                    padding: const EdgeInsets.all(Gap.m),
-                    child: ClipRSuperellipse(
-                      borderRadius: BorderRadius.circular(Radii.control),
-                      child: Image.asset(_icon, width: 56, height: 56),
-                    ),
+            SettingsTile(
+              title: l10n.aboutLicenses,
+              onTap: () => showLicensePage(
+                context: context,
+                applicationName: l10n.appTitle,
+                applicationVersion: version,
+                applicationIcon: Padding(
+                  padding: const EdgeInsets.all(Gap.m),
+                  child: ClipRSuperellipse(
+                    borderRadius: BorderRadius.circular(Radii.control),
+                    child: Image.asset(_icon, width: 56, height: 56),
                   ),
                 ),
               ),
-            ]),
-          ],
-        ),
+            ),
+          ]),
+        ],
       ),
     );
   }
@@ -97,26 +89,24 @@ class DataNotesPage extends StatelessWidget {
       (l10n.dataNotesNeverTitle, l10n.dataNotesNeverBody),
     ];
     return Scaffold(
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.only(bottom: Gap.xxl),
-          children: [
-            RucPageHeader(title: l10n.aboutDataNotes),
-            for (final (title, body) in sections)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                    pageInset + Gap.xs, Gap.s, pageInset + Gap.xs, Gap.l),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: t.heading),
-                    const SizedBox(height: Gap.s),
-                    Text(body, style: t.body.copyWith(color: c.textSecondary)),
-                  ],
-                ),
+      body: RucPage(
+        title: l10n.aboutDataNotes,
+        padding: const EdgeInsets.only(bottom: Gap.xxl),
+        children: [
+          for (final (title, body) in sections)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  pageInset + Gap.xs, Gap.s, pageInset + Gap.xs, Gap.l),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: t.heading),
+                  const SizedBox(height: Gap.s),
+                  Text(body, style: t.body.copyWith(color: c.textSecondary)),
+                ],
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../design/components.dart';
+import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/smartcard.dart';
@@ -64,17 +65,15 @@ class _TradesPageState extends ConsumerState<TradesPage> {
     }
 
     return Scaffold(
-      body: SafeArea(
-        child: CustomScrollView(
-          slivers: [
-            SliverToBoxAdapter(child: RucPageHeader(title: l10n.tradesTitle)),
-            SliverToBoxAdapter(child: _KindFilter(selected: _kind, onPick: _pick)),
-            ..._days(context, trades),
-            SliverToBoxAdapter(
-              child: pending ?? _footer(l10n, trades.isEmpty),
-            ),
-          ],
-        ),
+      body: RucPage(
+        title: l10n.tradesTitle,
+        slivers: [
+          SliverToBoxAdapter(child: _KindFilter(selected: _kind, onPick: _pick)),
+          ..._days(context, trades),
+          SliverToBoxAdapter(
+            child: pending ?? _footer(l10n, trades.isEmpty),
+          ),
+        ],
       ),
     );
   }

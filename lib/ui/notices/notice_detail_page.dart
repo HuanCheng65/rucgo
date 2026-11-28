@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:open_filex/open_filex.dart';
 
 import '../../design/components.dart';
+import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/dependencies.dart';
@@ -37,37 +38,20 @@ class NoticeDetailPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final c = context.colors;
     return Scaffold(
-      body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // 标题只在顶上一行，不用二级页那种大标题：公文的正文里往往自带一遍大
-            // 标题，页眉再放一次大字就是重复。
-            Padding(
-              padding: const EdgeInsets.fromLTRB(Gap.s, Gap.s, pageInset, 0),
-              child: Row(
-                children: [
-                  BackButton(color: c.textPrimary),
-                  Expanded(
-                    child: Text(title,
-                        style: context.type.rowTitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: RucAsync(
-                value: ref.watch(noticeDetailProvider(id)),
-                onRetry: () => ref.invalidate(noticeDetailProvider(id)),
-                data: (detail) => _Article(detail: detail),
-              ),
-            ),
-          ],
-        ),
+      // 标题只在顶栏里，不用二级页那种大标题：公文的正文里往往自带一遍大标题，页
+      // 眉再放一次大字就是重复。
+      body: RucPage(
+        title: title,
+        large: false,
+        padding: const EdgeInsets.only(bottom: Gap.xxl),
+        children: [
+          RucAsync(
+            value: ref.watch(noticeDetailProvider(id)),
+            onRetry: () => ref.invalidate(noticeDetailProvider(id)),
+            data: (detail) => _Article(detail: detail),
+          ),
+        ],
       ),
     );
   }
@@ -98,8 +82,8 @@ class _ArticleState extends State<_Article> {
     final detail = widget.detail;
     final c = context.colors;
 
-    return ListView(
-      padding: const EdgeInsets.only(bottom: Gap.xxl),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/hall.dart';
@@ -30,43 +31,42 @@ class HallTopicPage extends ConsumerWidget {
     final topic = ref.watch(hallTopicProvider(topicId));
     final catalog = ref.watch(hallMattersProvider);
     return Scaffold(
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.only(bottom: Gap.xxl),
-          children: [
-            HallTitle(text: title),
-            RucAsync(
-              value: topic,
-              onRetry: () => ref.invalidate(hallTopicProvider(topicId)),
-              data: (topic) => RucAsync(
-                value: catalog,
-                onRetry: () => ref.invalidate(hallMattersProvider),
-                data: (catalog) {
-                  final byRef = {for (final m in catalog) m.ref: m};
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (topic.description.trim().isNotEmpty) _html(topic.description),
-                      for (final group in topic.groups) ...[
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.l, pageInset, Gap.s),
-                          child: Text(group.name, style: t.label),
+      body: RucPage(
+        title: title,
+        longTitle: true,
+        padding: const EdgeInsets.only(bottom: Gap.xxl),
+        children: [
+          RucAsync(
+            value: topic,
+            onRetry: () => ref.invalidate(hallTopicProvider(topicId)),
+            data: (topic) => RucAsync(
+              value: catalog,
+              onRetry: () => ref.invalidate(hallMattersProvider),
+              data: (catalog) {
+                final byRef = {for (final m in catalog) m.ref: m};
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (topic.description.trim().isNotEmpty) _html(topic.description),
+                    for (final group in topic.groups) ...[
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.l, pageInset, Gap.s),
+                        child: Text(group.name, style: t.label),
+                      ),
+                      if (group.description.trim().isNotEmpty) _html(group.description),
+                      for (final (i, item) in group.items.indexed)
+                        RucGroupedItem(
+                          first: i == 0,
+                          last: i == group.items.length - 1,
+                          child: _item(context, item, byRef),
                         ),
-                        if (group.description.trim().isNotEmpty) _html(group.description),
-                        for (final (i, item) in group.items.indexed)
-                          RucGroupedItem(
-                            first: i == 0,
-                            last: i == group.items.length - 1,
-                            child: _item(context, item, byRef),
-                          ),
-                      ],
                     ],
-                  );
-                },
-              ),
+                  ],
+                );
+              },
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -129,55 +129,54 @@ class _HallAllMattersPageState extends ConsumerState<HallAllMattersPage> {
     final catalog = ref.watch(hallMattersProvider);
     final tags = ref.watch(hallTagsProvider);
     return Scaffold(
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.only(bottom: Gap.xxl),
-          children: [
-            HallTitle(text: l10n.hallAllMatters),
-            RucAsync(
-              value: tags,
-              onRetry: () => ref.invalidate(hallTagsProvider),
-              data: (tags) => RucAsync(
-                value: catalog,
-                onRetry: () => ref.invalidate(hallMattersProvider),
-                data: (catalog) {
-                  final shown = _tag == null
-                      ? catalog
-                      : tags.firstWhere((e) => e.tag.id == _tag).matters;
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.m),
-                        child: Row(
-                          spacing: Gap.s,
-                          children: [
+      body: RucPage(
+        title: l10n.hallAllMatters,
+        longTitle: true,
+        padding: const EdgeInsets.only(bottom: Gap.xxl),
+        children: [
+          RucAsync(
+            value: tags,
+            onRetry: () => ref.invalidate(hallTagsProvider),
+            data: (tags) => RucAsync(
+              value: catalog,
+              onRetry: () => ref.invalidate(hallMattersProvider),
+              data: (catalog) {
+                final shown = _tag == null
+                    ? catalog
+                    : tags.firstWhere((e) => e.tag.id == _tag).matters;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.m),
+                      child: Row(
+                        spacing: Gap.s,
+                        children: [
+                          RucChip(
+                            label: l10n.hallAll,
+                            selected: _tag == null,
+                            onPressed: () => setState(() => _tag = null),
+                          ),
+                          for (final e in tags)
                             RucChip(
-                              label: l10n.hallAll,
-                              selected: _tag == null,
-                              onPressed: () => setState(() => _tag = null),
+                              label: e.tag.name,
+                              selected: _tag == e.tag.id,
+                              onPressed: () => setState(() => _tag = e.tag.id),
                             ),
-                            for (final e in tags)
-                              RucChip(
-                                label: e.tag.name,
-                                selected: _tag == e.tag.id,
-                                onPressed: () => setState(() => _tag = e.tag.id),
-                              ),
-                          ],
-                        ),
+                        ],
                       ),
-                      if (shown.isEmpty)
-                        RucMessage(text: l10n.hallNoMatters)
-                      else
-                        HallMatterGroup(matters: shown),
-                    ],
-                  );
-                },
-              ),
+                    ),
+                    if (shown.isEmpty)
+                      RucMessage(text: l10n.hallNoMatters)
+                    else
+                      HallMatterGroup(matters: shown),
+                  ],
+                );
+              },
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

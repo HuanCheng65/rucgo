@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:open_filex/open_filex.dart';
 
 import '../auth/topology.dart';
+import '../design/page.dart';
 import '../design/tokens.dart';
 import '../state/dependencies.dart';
 import '../systems/downloads.dart';
@@ -121,12 +122,11 @@ class _WebPageState extends ConsumerState<WebPage> {
         Navigator.of(this.context).pop();
       },
       child: Scaffold(
-        appBar: AppBar(
-          title: Text(_pageTitle ?? widget.title,
-              maxLines: 1, overflow: TextOverflow.ellipsis),
+        body: RucFixedPage(
+          title: _pageTitle ?? widget.title,
           actions: [
             PopupMenuButton<_WebAction>(
-              icon: const Icon(Icons.more_vert),
+              icon: const Icon(Icons.more_vert, size: 22),
               onSelected: (action) => switch (action) {
                 _WebAction.reload => _controller?.reload(),
                 _WebAction.copyLink => _copyLink(),
@@ -143,49 +143,46 @@ class _WebPageState extends ConsumerState<WebPage> {
               ],
             ),
           ],
-          bottom: PreferredSize(
-            preferredSize: const Size.fromHeight(2),
-            child: SizedBox(
-              height: 2,
-              // 校内系统普遍慢，没有进度条时整片空白，看不出是在加载还是死了。
-              child: _progress >= 1
-                  ? null
-                  : LinearProgressIndicator(
-                      value: _progress,
-                      minHeight: 2,
-                      backgroundColor: Colors.transparent,
-                      color: c.brand,
-                    ),
+          // 校内系统普遍慢，没有进度条时整片空白，看不出是在加载还是死了。
+          pinned: SizedBox(
+            height: 2,
+            child: _progress >= 1
+                ? null
+                : LinearProgressIndicator(
+                    value: _progress,
+                    minHeight: 2,
+                    backgroundColor: Colors.transparent,
+                    color: c.brand,
+                  ),
+          ),
+          body: InAppWebView(
+            initialUrlRequest: URLRequest(url: WebUri(widget.url.toString())),
+            initialSettings: InAppWebViewSettings(
+              // 安卓上这两个开关才让捏合缩放真正生效；缩放按钮不显示。
+              supportZoom: true,
+              builtInZoomControls: true,
+              displayZoomControls: false,
+              useWideViewPort: true,
+              loadWithOverviewMode: true,
+              useOnDownloadStart: true,
             ),
+            onWebViewCreated: (controller) => _controller = controller,
+            onTitleChanged: (controller, title) {
+              if (title != null && title.trim().isNotEmpty && mounted) {
+                setState(() => _pageTitle = title.trim());
+              }
+            },
+            onProgressChanged: (controller, progress) {
+              if (mounted) setState(() => _progress = progress / 100);
+            },
+            onLoadStop: (controller, url) async {
+              await controller.evaluateJavascript(source: _unlockZoom);
+            },
+            onDownloadStarting: (controller, request) async {
+              await _download(request);
+              return null;
+            },
           ),
-        ),
-        body: InAppWebView(
-          initialUrlRequest: URLRequest(url: WebUri(widget.url.toString())),
-          initialSettings: InAppWebViewSettings(
-            // 安卓上这两个开关才让捏合缩放真正生效；缩放按钮不显示。
-            supportZoom: true,
-            builtInZoomControls: true,
-            displayZoomControls: false,
-            useWideViewPort: true,
-            loadWithOverviewMode: true,
-            useOnDownloadStart: true,
-          ),
-          onWebViewCreated: (controller) => _controller = controller,
-          onTitleChanged: (controller, title) {
-            if (title != null && title.trim().isNotEmpty && mounted) {
-              setState(() => _pageTitle = title.trim());
-            }
-          },
-          onProgressChanged: (controller, progress) {
-            if (mounted) setState(() => _progress = progress / 100);
-          },
-          onLoadStop: (controller, url) async {
-            await controller.evaluateJavascript(source: _unlockZoom);
-          },
-          onDownloadStarting: (controller, request) async {
-            await _download(request);
-            return null;
-          },
         ),
       ),
     );

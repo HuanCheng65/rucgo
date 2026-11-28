@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
@@ -21,7 +22,6 @@ import '../failure.dart';
 import '../web_page.dart';
 import 'guide_view.dart';
 import 'hall_date_field.dart';
-import 'hall_matter_page.dart';
 import 'hall_person_field.dart';
 import 'hall_place_fields.dart';
 
@@ -44,38 +44,46 @@ class HallApplyPage extends ConsumerWidget {
     final sources = ref.watch(hallEngineSourcesProvider);
     // 引擎脚本读不出来是打包出了错，不是用户能处理的，照常报错。
     if (sources.hasError) {
-      return Scaffold(body: SafeArea(child: RucFailure(error: sources.error!)));
+      return Scaffold(
+        body: RucPage(
+          title: matter.name,
+          longTitle: true,
+          children: [RucFailure(error: sources.error!)],
+        ),
+      );
     }
     // 取发起数据失败（不是要登录）：除了重试，还给网页办理的入口——这个事项在
     // 网页上未必办不了（实测「电子签章验伪」的发起数据就是空的）。
     if (value.hasError && !value.isLoading && value.error is! SessionExpired) {
       return Scaffold(
-        body: SafeArea(child: _Unsupported(matter: matter, failure: value.error, onRetry: () => ref.invalidate(provider))),
+        body: _Unsupported(matter: matter, failure: value.error, onRetry: () => ref.invalidate(provider)),
       );
     }
     return Scaffold(
-      body: SafeArea(
-        child: RucAsync(
-          value: value,
-          onRetry: () => ref.invalidate(provider),
-          data: (launch) {
-            final blockers = _blockers(launch);
-            if (blockers.isNotEmpty) {
-              debugPrint('办事大厅 ${matter.id} 转网页：$blockers');
-              return _Unsupported(matter: matter);
-            }
-            // 草稿（见 hallDraftProvider）要等引擎脚本读好才能建。
-            if (!sources.hasValue) return RucMessage.loading();
-            return _Filling(
-              // 换了一步就是另一组表：草稿、引擎、须知都重新来。键要按值相等：列表按
-              // 身份比较，放进键里会让每次重建都当成换了表，须知重弹、已填的丢掉。
-              key: ValueKey('${launch.step}:${[for (final f in launch.forms) (f.form as HallForm).id].join(',')}'),
-              matter: matter,
-              launch: launch,
-              forms: [for (final f in launch.forms) f.form as HallForm],
-            );
-          },
-        ),
+      body: RucAsyncPage(
+        title: matter.name,
+        longTitle: true,
+        value: value,
+        onRetry: () => ref.invalidate(provider),
+        data: (launch) {
+          final blockers = _blockers(launch);
+          if (blockers.isNotEmpty) {
+            debugPrint('办事大厅 ${matter.id} 转网页：$blockers');
+            return _Unsupported(matter: matter);
+          }
+          // 草稿（见 hallDraftProvider）要等引擎脚本读好才能建。
+          if (!sources.hasValue) {
+            return RucPage(title: matter.name, longTitle: true, children: [RucMessage.loading()]);
+          }
+          return _Filling(
+            // 换了一步就是另一组表：草稿、引擎、须知都重新来。键要按值相等：列表按
+            // 身份比较，放进键里会让每次重建都当成换了表，须知重弹、已填的丢掉。
+            key: ValueKey('${launch.step}:${[for (final f in launch.forms) (f.form as HallForm).id].join(',')}'),
+            matter: matter,
+            launch: launch,
+            forms: [for (final f in launch.forms) f.form as HallForm],
+          );
+        },
       ),
     );
   }
@@ -102,9 +110,10 @@ class _Unsupported extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
-    return ListView(
+    return RucPage(
+      title: matter.name,
+      longTitle: true,
       children: [
-        HallTitle(text: matter.name),
         if (failure case final Object error) ...[
           RucFailure(error: error, onRetry: onRetry),
           Padding(
@@ -540,59 +549,59 @@ class _FillingState extends ConsumerState<_Filling> {
       return _Unsupported(matter: widget.matter);
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.only(bottom: Gap.xl),
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            children: [
-              HallTitle(text: widget.launch.name),
-              if (widget.launch.stepNames.length > 1) _Steps(launch: widget.launch),
-              if (_formProblems.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.m),
-                  child: Text(_formProblems.join('\n'), style: t.body.copyWith(color: c.brand)),
-                ),
-              for (final form in widget.forms) ..._form(form),
-            ],
-          ),
-        ),
-        if (_fetchError case final Object error)
+    return RucPage(
+      title: widget.launch.name,
+      longTitle: true,
+      padding: const EdgeInsets.only(bottom: Gap.xl),
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      bottomBar: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_fetchError case final Object error)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.s, pageInset, 0),
+              child: Text(l10n.hallDataSourceFailed('$error'), style: t.body.copyWith(color: c.brand)),
+            ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.s, pageInset, 0),
-            child: Text(l10n.hallDataSourceFailed('$error'), style: t.body.copyWith(color: c.brand)),
-          ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, Gap.l),
-          child: Row(
-            children: [
-              if (widget.launch.step > 0) ...[
+            padding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, Gap.l),
+            child: Row(
+              children: [
+                if (widget.launch.step > 0) ...[
+                  Expanded(
+                    child: RucButton(
+                      label: l10n.hallPrevStep,
+                      onPressed: _submitting || _fetching ? null : _back,
+                    ),
+                  ),
+                  const SizedBox(width: Gap.s),
+                ],
                 Expanded(
+                  flex: 2,
                   child: RucButton(
-                    label: l10n.hallPrevStep,
-                    onPressed: _submitting || _fetching ? null : _back,
+                    label: _unfetched.isNotEmpty
+                        ? l10n.hallDataSourceRetry
+                        : widget.launch.lastStep
+                            ? submitText
+                            : l10n.hallNextStep,
+                    primary: true,
+                    busy: _submitting || _fetching,
+                    onPressed: _unfetched.isEmpty ? _submit : _fetchDataSources,
                   ),
                 ),
-                const SizedBox(width: Gap.s),
               ],
-              Expanded(
-                flex: 2,
-                child: RucButton(
-                  label: _unfetched.isNotEmpty
-                      ? l10n.hallDataSourceRetry
-                      : widget.launch.lastStep
-                          ? submitText
-                          : l10n.hallNextStep,
-                  primary: true,
-                  busy: _submitting || _fetching,
-                  onPressed: _unfetched.isEmpty ? _submit : _fetchDataSources,
-                ),
-              ),
-            ],
+            ),
           ),
-        ),
+        ],
+      ),
+      children: [
+        if (widget.launch.stepNames.length > 1) _Steps(launch: widget.launch),
+        if (_formProblems.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.m),
+            child: Text(_formProblems.join('\n'), style: t.body.copyWith(color: c.brand)),
+          ),
+        for (final form in widget.forms) ..._form(form),
       ],
     );
   }

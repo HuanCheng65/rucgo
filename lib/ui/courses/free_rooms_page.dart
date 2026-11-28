@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/academic.dart';
@@ -80,72 +81,67 @@ class _FreeRoomsPageState extends ConsumerState<FreeRoomsPage> {
     final term = ref.watch(roomTermProvider);
 
     return Scaffold(
-      body: SafeArea(
-        child: RefreshIndicator(
-          onRefresh: () async {
-            if (_day case final day?) {
-              ref.invalidate(vacanciesProvider((day, _period!)));
-            }
-          },
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.only(bottom: Gap.xxl),
-            children: [
-              RucPageHeader(title: l10n.freeRoomsTitle),
-              RucAsync(
-                value: term,
-                onRetry: () => ref.invalidate(roomTermProvider),
-                data: (term) {
-                  _pickDefault(term);
-                  final days = _days(term, DateTime.now());
-                  if (days.isEmpty) {
-                    return RucMessage(text: l10n.freeRoomsOutOfTerm);
-                  }
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _chips([
-                        for (final day in days)
-                          RucChip(
-                            key: day == _day ? _selectedDay : null,
-                            label: _dayLabel(l10n, day),
-                            selected: day == _day,
-                            onPressed: () => setState(() {
-                              _day = day;
-                              _open.clear();
-                            }),
-                          ),
-                      ]),
-                      const SizedBox(height: Gap.s),
-                      _chips([
-                        for (final (i, period) in term.periods.indexed)
-                          RucChip(
-                            key: i == _period ? _selectedPeriod : null,
-                            label: l10n.freeRoomsPeriod(
-                                _clock(period.from), _clock(period.to)),
-                            selected: i == _period,
-                            onPressed: () => setState(() {
-                              _period = i;
-                              _open.clear();
-                            }),
-                          ),
-                      ]),
-                      _Buildings(
-                        day: _day!,
-                        period: _period!,
-                        open: _open,
-                        onToggle: (building) => setState(() =>
-                            _open.contains(building)
-                                ? _open.remove(building)
-                                : _open.add(building)),
+      body: RucPage(
+        title: l10n.freeRoomsTitle,
+        onRefresh: () async {
+          if (_day case final day?) {
+            ref.invalidate(vacanciesProvider((day, _period!)));
+          }
+        },
+        padding: const EdgeInsets.only(bottom: Gap.xxl),
+        children: [
+          RucAsync(
+            value: term,
+            onRetry: () => ref.invalidate(roomTermProvider),
+            data: (term) {
+              _pickDefault(term);
+              final days = _days(term, DateTime.now());
+              if (days.isEmpty) {
+                return RucMessage(text: l10n.freeRoomsOutOfTerm);
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _chips([
+                    for (final day in days)
+                      RucChip(
+                        key: day == _day ? _selectedDay : null,
+                        label: _dayLabel(l10n, day),
+                        selected: day == _day,
+                        onPressed: () => setState(() {
+                          _day = day;
+                          _open.clear();
+                        }),
                       ),
-                    ],
-                  );
-                },
-              ),
-            ],
+                  ]),
+                  const SizedBox(height: Gap.s),
+                  _chips([
+                    for (final (i, period) in term.periods.indexed)
+                      RucChip(
+                        key: i == _period ? _selectedPeriod : null,
+                        label: l10n.freeRoomsPeriod(
+                            _clock(period.from), _clock(period.to)),
+                        selected: i == _period,
+                        onPressed: () => setState(() {
+                          _period = i;
+                          _open.clear();
+                        }),
+                      ),
+                  ]),
+                  _Buildings(
+                    day: _day!,
+                    period: _period!,
+                    open: _open,
+                    onToggle: (building) => setState(() =>
+                        _open.contains(building)
+                            ? _open.remove(building)
+                            : _open.add(building)),
+                  ),
+                ],
+              );
+            },
           ),
-        ),
+        ],
       ),
     );
   }

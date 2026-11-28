@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
@@ -30,46 +31,41 @@ class _HallMessagesPageState extends ConsumerState<HallMessagesPage> {
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     return Scaffold(
-      body: SafeArea(
-        child: RefreshIndicator(
-          onRefresh: () {
-            ref.invalidate(hallCountsProvider);
-            return ref.refresh(hallMessagesProvider.future);
-          },
-          child: ListView(
-          padding: const EdgeInsets.only(bottom: Gap.xxl),
-          physics: const AlwaysScrollableScrollPhysics(),
-          children: [
-            RucPageHeader(title: l10n.hallMessages),
-            RucAsync(
-              value: ref.watch(hallMessagesProvider),
-              onRetry: () => ref.invalidate(hallMessagesProvider),
-              data: (page) {
-                if (page.messages.isEmpty) return RucMessage(text: l10n.hallMessagesEmpty);
-                final messages = page.messages;
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (final (i, m) in messages.indexed)
-                      RucGroupedItem(
-                        first: i == 0,
-                        last: i == messages.length - 1,
-                        child: _MessageRow(message: m, onTap: () => _open(m)),
-                      ),
-                    if (messages.length < page.total)
-                      Padding(
-                        padding: const EdgeInsets.only(top: Gap.m),
-                        child: _loadingMore
-                            ? RucMessage.loading()
-                            : RucTextButton(label: l10n.hallLoadMore, onPressed: _more),
-                      ),
-                  ],
-                );
-              },
-            ),
-          ],
+      body: RucPage(
+        title: l10n.hallMessages,
+        onRefresh: () {
+          ref.invalidate(hallCountsProvider);
+          return ref.refresh(hallMessagesProvider.future);
+        },
+        padding: const EdgeInsets.only(bottom: Gap.xxl),
+        children: [
+          RucAsync(
+            value: ref.watch(hallMessagesProvider),
+            onRetry: () => ref.invalidate(hallMessagesProvider),
+            data: (page) {
+              if (page.messages.isEmpty) return RucMessage(text: l10n.hallMessagesEmpty);
+              final messages = page.messages;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final (i, m) in messages.indexed)
+                    RucGroupedItem(
+                      first: i == 0,
+                      last: i == messages.length - 1,
+                      child: _MessageRow(message: m, onTap: () => _open(m)),
+                    ),
+                  if (messages.length < page.total)
+                    Padding(
+                      padding: const EdgeInsets.only(top: Gap.m),
+                      child: _loadingMore
+                          ? RucMessage.loading()
+                          : RucTextButton(label: l10n.hallLoadMore, onPressed: _more),
+                    ),
+                ],
+              );
+            },
           ),
-        ),
+        ],
       ),
     );
   }

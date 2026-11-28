@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../design/components.dart';
+import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../systems/portal/service_app.dart';
@@ -27,20 +28,24 @@ class CapabilityPage extends StatelessWidget {
     final entries = capability.entriesIn(services);
 
     return Scaffold(
-      body: SafeArea(
-        child: ListView.builder(
-          padding: const EdgeInsets.only(bottom: Gap.xxl),
-          itemCount: entries.isEmpty ? 2 : entries.length + 1,
-          itemBuilder: (context, index) {
-            if (index == 0) return RucPageHeader(title: capability.label(l10n));
-            if (entries.isEmpty) return RucMessage(text: l10n.capabilityEmpty);
-            return RucGroupedItem(
-              first: index == 1,
-              last: index == entries.length,
-              child: ServiceRow(service: entries[index - 1]),
-            );
-          },
-        ),
+      body: RucPage(
+        title: capability.label(l10n),
+        slivers: [
+          if (entries.isEmpty)
+            SliverToBoxAdapter(child: RucMessage(text: l10n.capabilityEmpty))
+          else
+            SliverPadding(
+              padding: const EdgeInsets.only(bottom: Gap.xxl),
+              sliver: SliverList.builder(
+                itemCount: entries.length,
+                itemBuilder: (context, index) => RucGroupedItem(
+                  first: index == 0,
+                  last: index == entries.length - 1,
+                  child: ServiceRow(service: entries[index]),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

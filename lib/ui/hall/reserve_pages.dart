@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
@@ -13,7 +14,6 @@ import '../../systems/reserve/reserve.dart';
 import '../async_view.dart';
 import '../web_page.dart';
 import 'hall_apply_page.dart';
-import 'hall_matter_page.dart';
 
 /// 办事大厅里的一个预约大厅（如「中关村校区学生社区成长空间预约」）：按楼宇分组列出
 /// 可预约的空间。
@@ -29,51 +29,52 @@ class ReserveHallPage extends ConsumerWidget {
     final t = context.type;
     final value = ref.watch(reserveResourcesProvider(hallId));
     return Scaffold(
-      body: SafeArea(
-        child: RucAsync(
-          value: value,
-          onRetry: () => ref.invalidate(reserveResourcesProvider(hallId)),
-          data: (resources) {
-            // 按楼宇分组，组的先后照服务端的顺序（它按热度排）。
-            final groups = <String, List<ReserveResource>>{};
-            for (final r in resources) {
-              (groups[r.building.isEmpty ? r.campus : r.building] ??= []).add(r);
-            }
-            return ListView(
-              padding: const EdgeInsets.only(bottom: Gap.xxl),
-              children: [
-                HallTitle(text: title),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.m),
-                  child: RucButton(
-                    label: l10n.reserveMine,
-                    icon: Icons.event_note_rounded,
-                    onPressed: () => Navigator.of(context)
-                        .push(MaterialPageRoute<void>(builder: (_) => const ReserveOrdersPage())),
-                  ),
+      body: RucAsyncPage(
+        title: title,
+        longTitle: true,
+        value: value,
+        onRetry: () => ref.invalidate(reserveResourcesProvider(hallId)),
+        data: (resources) {
+          // 按楼宇分组，组的先后照服务端的顺序（它按热度排）。
+          final groups = <String, List<ReserveResource>>{};
+          for (final r in resources) {
+            (groups[r.building.isEmpty ? r.campus : r.building] ??= []).add(r);
+          }
+          return RucPage(
+            title: title,
+            longTitle: true,
+            padding: const EdgeInsets.only(bottom: Gap.xxl),
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.m),
+                child: RucButton(
+                  label: l10n.reserveMine,
+                  icon: Icons.event_note_rounded,
+                  onPressed: () => Navigator.of(context)
+                      .push(MaterialPageRoute<void>(builder: (_) => const ReserveOrdersPage())),
                 ),
-                if (resources.isEmpty) RucMessage(text: l10n.reserveEmpty),
-                for (final MapEntry(key: building, value: rows) in groups.entries) ...[
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.m, pageInset, Gap.s),
-                    child: Text(building, style: t.label),
-                  ),
-                  for (final (i, r) in rows.indexed)
-                    RucGroupedItem(
-                      first: i == 0,
-                      last: i == rows.length - 1,
-                      child: _ResourceRow(
-                        resource: r,
-                        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                          builder: (_) => ReserveResourcePage(resourceId: r.id, title: r.name),
-                        )),
-                      ),
+              ),
+              if (resources.isEmpty) RucMessage(text: l10n.reserveEmpty),
+              for (final MapEntry(key: building, value: rows) in groups.entries) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.m, pageInset, Gap.s),
+                  child: Text(building, style: t.label),
+                ),
+                for (final (i, r) in rows.indexed)
+                  RucGroupedItem(
+                    first: i == 0,
+                    last: i == rows.length - 1,
+                    child: _ResourceRow(
+                      resource: r,
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                        builder: (_) => ReserveResourcePage(resourceId: r.id, title: r.name),
+                      )),
                     ),
-                ],
+                  ),
               ],
-            );
-          },
-        ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -268,121 +269,116 @@ class _ReserveResourcePageState extends ConsumerState<ReserveResourcePage> {
     final c = context.colors;
     final detail = ref.watch(reserveResourceProvider(widget.resourceId));
     return Scaffold(
-      body: SafeArea(
-        child: RucAsync(
-          value: detail,
-          onRetry: () => ref.invalidate(reserveResourceProvider(widget.resourceId)),
-          data: (d) {
-            final web = Uri.parse('https://service.ruc.edu.cn/v2/reserve/m_reserveDetail?id=${d.id}');
-            if (d.webOnlyReasons.isNotEmpty) {
-              debugPrint('预约 ${d.id} 转网页：${d.webOnlyReasons}');
-              return ListView(
-                children: [
-                  HallTitle(text: d.name),
-                  RucMessage(
-                    text: l10n.reserveWebOnly,
-                    actionLabel: l10n.hallApplyWeb,
-                    onAction: () => openInApp(context, web, d.name),
-                  ),
-                ],
-              );
-            }
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted) _readNotice(d);
-            });
-            final today = _today();
-            final first = today.add(Duration(days: d.daysAhead.$1));
-            final last = today.add(Duration(days: d.daysAhead.$2));
-            final days = [for (var day = first; !day.isAfter(last); day = day.add(const Duration(days: 1))) day];
-            final date = days.contains(_date) ? _date! : first;
-            final slots = ref.watch(reserveSlotsProvider((resource: d.id, from: first, to: last)));
-            final place = [d.building, d.address].where((s) => s.isNotEmpty).join(' · ');
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+      body: RucAsyncPage(
+        title: widget.title,
+        longTitle: true,
+        value: detail,
+        onRetry: () => ref.invalidate(reserveResourceProvider(widget.resourceId)),
+        data: (d) {
+          final web = Uri.parse('https://service.ruc.edu.cn/v2/reserve/m_reserveDetail?id=${d.id}');
+          if (d.webOnlyReasons.isNotEmpty) {
+            debugPrint('预约 ${d.id} 转网页：${d.webOnlyReasons}');
+            return RucPage(
+              title: d.name,
+              longTitle: true,
               children: [
-                Expanded(
-                  child: ListView(
-                    padding: const EdgeInsets.only(bottom: Gap.xl),
-                    children: [
-                      HallTitle(text: d.name),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.m),
-                        child: Text(
-                          [if (place.isNotEmpty) place, l10n.reserveCapacity(d.capacity)].join(' · '),
-                          style: t.rowMeta.copyWith(color: c.textSecondary),
-                        ),
-                      ),
-                      SizedBox(
-                        height: 76,
-                        child: ListView(
-                          scrollDirection: Axis.horizontal,
-                          padding: const EdgeInsets.symmetric(horizontal: pageInset),
-                          children: [
-                            for (final day in days)
-                              _DayChip(
-                                weekday: _weekday(l10n, day),
-                                day: '${day.month}/${day.day}',
-                                selected: day == date,
-                                marked: _picked.keys.any((k) => k.$1 == day),
-                                onTap: () => setState(() => _date = day),
-                              ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: Gap.m),
-                      RucAsync(
-                        value: slots,
-                        onRetry: () => ref.invalidate(reserveSlotsProvider),
-                        data: (byDate) {
-                          final list = [for (final s in byDate[date] ?? const <ReserveSlot>[]) if (s.status != 4) s];
-                          if (list.isEmpty) return RucMessage(text: l10n.reserveSlotsEmpty);
-                          return Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: pageInset),
-                            child: GridView(
-                              shrinkWrap: true,
-                              physics: const NeverScrollableScrollPhysics(),
-                              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: 3,
-                                mainAxisExtent: 64,
-                                mainAxisSpacing: Gap.s,
-                                crossAxisSpacing: Gap.s,
-                              ),
-                              children: [
-                                for (final s in list)
-                                  _SlotCell(
-                                    slot: s,
-                                    selected: _picked.containsKey((s.date, s.timeId)),
-                                    onTap: s.bookable
-                                        ? () {
-                                            HapticFeedback.selectionClick();
-                                            setState(() {
-                                              final key = (s.date, s.timeId);
-                                              if (_picked.remove(key) == null) _picked[key] = s;
-                                            });
-                                          }
-                                        : null,
-                                  ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, Gap.l),
-                  child: RucButton(
-                    label: _picked.isEmpty ? l10n.reserveBook : l10n.reserveBookCount(_picked.length),
-                    primary: true,
-                    busy: _submitting,
-                    onPressed: _picked.isEmpty ? null : () => _book(d),
-                  ),
+                RucMessage(
+                  text: l10n.reserveWebOnly,
+                  actionLabel: l10n.hallApplyWeb,
+                  onAction: () => openInApp(context, web, d.name),
                 ),
               ],
             );
-          },
-        ),
+          }
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _readNotice(d);
+          });
+          final today = _today();
+          final first = today.add(Duration(days: d.daysAhead.$1));
+          final last = today.add(Duration(days: d.daysAhead.$2));
+          final days = [for (var day = first; !day.isAfter(last); day = day.add(const Duration(days: 1))) day];
+          final date = days.contains(_date) ? _date! : first;
+          final slots = ref.watch(reserveSlotsProvider((resource: d.id, from: first, to: last)));
+          final place = [d.building, d.address].where((s) => s.isNotEmpty).join(' · ');
+          return RucPage(
+            title: d.name,
+            longTitle: true,
+            padding: const EdgeInsets.only(bottom: Gap.xl),
+            bottomBar: Padding(
+              padding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, Gap.l),
+              child: RucButton(
+                label: _picked.isEmpty ? l10n.reserveBook : l10n.reserveBookCount(_picked.length),
+                primary: true,
+                busy: _submitting,
+                onPressed: _picked.isEmpty ? null : () => _book(d),
+              ),
+            ),
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.m),
+                child: Text(
+                  [if (place.isNotEmpty) place, l10n.reserveCapacity(d.capacity)].join(' · '),
+                  style: t.rowMeta.copyWith(color: c.textSecondary),
+                ),
+              ),
+              SizedBox(
+                height: 76,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: pageInset),
+                  children: [
+                    for (final day in days)
+                      _DayChip(
+                        weekday: _weekday(l10n, day),
+                        day: '${day.month}/${day.day}',
+                        selected: day == date,
+                        marked: _picked.keys.any((k) => k.$1 == day),
+                        onTap: () => setState(() => _date = day),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: Gap.m),
+              RucAsync(
+                value: slots,
+                onRetry: () => ref.invalidate(reserveSlotsProvider),
+                data: (byDate) {
+                  final list = [for (final s in byDate[date] ?? const <ReserveSlot>[]) if (s.status != 4) s];
+                  if (list.isEmpty) return RucMessage(text: l10n.reserveSlotsEmpty);
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: pageInset),
+                    child: GridView(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 3,
+                        mainAxisExtent: 64,
+                        mainAxisSpacing: Gap.s,
+                        crossAxisSpacing: Gap.s,
+                      ),
+                      children: [
+                        for (final s in list)
+                          _SlotCell(
+                            slot: s,
+                            selected: _picked.containsKey((s.date, s.timeId)),
+                            onTap: s.bookable
+                                ? () {
+                                    HapticFeedback.selectionClick();
+                                    setState(() {
+                                      final key = (s.date, s.timeId);
+                                      if (_picked.remove(key) == null) _picked[key] = s;
+                                    });
+                                  }
+                                : null,
+                          ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -546,44 +542,45 @@ class ReserveOrdersPage extends ConsumerWidget {
     final t = context.type;
     final c = context.colors;
     return Scaffold(
-      body: SafeArea(
-        child: RucAsync(
-          value: ref.watch(reserveOrdersProvider),
-          onRetry: () => ref.invalidate(reserveOrdersProvider),
-          data: (orders) => ListView(
-            padding: const EdgeInsets.only(bottom: Gap.xxl),
-            children: [
-              HallTitle(text: l10n.reserveMine),
-              if (orders.isEmpty) RucMessage(text: l10n.reserveOrdersEmpty),
-              for (final (i, o) in orders.indexed)
-                RucGroupedItem(
-                  first: i == 0,
-                  last: i == orders.length - 1,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.s, Gap.m),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(o.resourceName, style: t.rowTitle.copyWith(color: c.textPrimary)),
-                              const SizedBox(height: 2),
-                              Text(
-                                [o.periodText, o.statusText].where((s) => s.isNotEmpty).join(' · '),
-                                style: t.rowMeta.copyWith(color: c.textSecondary),
-                              ),
-                            ],
-                          ),
+      body: RucAsyncPage(
+        title: l10n.reserveMine,
+        longTitle: true,
+        value: ref.watch(reserveOrdersProvider),
+        onRetry: () => ref.invalidate(reserveOrdersProvider),
+        data: (orders) => RucPage(
+          title: l10n.reserveMine,
+          longTitle: true,
+          padding: const EdgeInsets.only(bottom: Gap.xxl),
+          children: [
+            if (orders.isEmpty) RucMessage(text: l10n.reserveOrdersEmpty),
+            for (final (i, o) in orders.indexed)
+              RucGroupedItem(
+                first: i == 0,
+                last: i == orders.length - 1,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.s, Gap.m),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(o.resourceName, style: t.rowTitle.copyWith(color: c.textPrimary)),
+                            const SizedBox(height: 2),
+                            Text(
+                              [o.periodText, o.statusText].where((s) => s.isNotEmpty).join(' · '),
+                              style: t.rowMeta.copyWith(color: c.textSecondary),
+                            ),
+                          ],
                         ),
-                        if (o.cancellable)
-                          RucTextButton(label: l10n.reserveCancel, onPressed: () => _cancel(context, ref, o)),
-                      ],
-                    ),
+                      ),
+                      if (o.cancellable)
+                        RucTextButton(label: l10n.reserveCancel, onPressed: () => _cancel(context, ref, o)),
+                    ],
                   ),
                 ),
-            ],
-          ),
+              ),
+          ],
         ),
       ),
     );

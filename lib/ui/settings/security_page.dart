@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/auth.dart';
@@ -61,32 +62,30 @@ class SecurityPage extends ConsumerWidget {
         );
 
     return Scaffold(
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.only(bottom: Gap.xxl),
-          children: [
-            RucPageHeader(title: l10n.settingsSecurity),
-            if (!available) const _NoLockBanner(),
-            SettingsGroup(
-              label: l10n.securityGuardLabel,
-              footer: l10n.securityGuardFooter,
-              children: [
-                guard(AuthScope.cardFace, l10n.securityCardFace),
-                guard(AuthScope.payCode, l10n.securityPayCode),
-                guard(AuthScope.scan, l10n.securityScan, l10n.securityScanHint),
-              ],
-            ),
-            SettingsGroup(
-              label: l10n.securityGraceLabel,
-              footer: l10n.securityGraceFooter,
-              children: [
-                grace(AuthGrace.always, l10n.securityGraceAlways),
-                grace(AuthGrace.oneMinute, l10n.securityGraceMinutes(1)),
-                grace(AuthGrace.fiveMinutes, l10n.securityGraceMinutes(5)),
-              ],
-            ),
-          ],
-        ),
+      body: RucPage(
+        title: l10n.settingsSecurity,
+        padding: const EdgeInsets.only(bottom: Gap.xxl),
+        children: [
+          if (!available) const _NoLockBanner(),
+          SettingsGroup(
+            label: l10n.securityGuardLabel,
+            footer: l10n.securityGuardFooter,
+            children: [
+              guard(AuthScope.cardFace, l10n.securityCardFace),
+              guard(AuthScope.payCode, l10n.securityPayCode),
+              guard(AuthScope.scan, l10n.securityScan, l10n.securityScanHint),
+            ],
+          ),
+          SettingsGroup(
+            label: l10n.securityGraceLabel,
+            footer: l10n.securityGraceFooter,
+            children: [
+              grace(AuthGrace.always, l10n.securityGraceAlways),
+              grace(AuthGrace.oneMinute, l10n.securityGraceMinutes(1)),
+              grace(AuthGrace.fiveMinutes, l10n.securityGraceMinutes(5)),
+            ],
+          ),
+        ],
       ),
     );
   }

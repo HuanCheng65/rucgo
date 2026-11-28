@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../design/components.dart';
+import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/settings.dart';
@@ -24,51 +24,49 @@ class AppearancePage extends ConsumerWidget {
     final dark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.only(bottom: Gap.xxl),
-          children: [
-            RucPageHeader(title: l10n.settingsAppearance),
-            SettingsGroup(
-              footer: l10n.settingsFollowSystemFooter,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(Gap.l, Gap.l, Gap.l, Gap.m),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      _ThemeChoice(
-                        label: l10n.settingsThemeLight,
-                        colors: RucColors.light,
-                        selected: !dark,
-                        onTap: following
-                            ? null
-                            : () => notifier.setTheme(ThemeMode.light),
-                      ),
-                      const SizedBox(width: Gap.xl),
-                      _ThemeChoice(
-                        label: l10n.settingsThemeDark,
-                        colors: RucColors.dark,
-                        selected: dark,
-                        onTap: following
-                            ? null
-                            : () => notifier.setTheme(ThemeMode.dark),
-                      ),
-                    ],
-                  ),
+      body: RucPage(
+        title: l10n.settingsAppearance,
+        padding: const EdgeInsets.only(bottom: Gap.xxl),
+        children: [
+          SettingsGroup(
+            footer: l10n.settingsFollowSystemFooter,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Gap.l, Gap.l, Gap.l, Gap.m),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    _ThemeChoice(
+                      label: l10n.settingsThemeLight,
+                      colors: RucColors.light,
+                      selected: !dark,
+                      onTap: following
+                          ? null
+                          : () => notifier.setTheme(ThemeMode.light),
+                    ),
+                    const SizedBox(width: Gap.xl),
+                    _ThemeChoice(
+                      label: l10n.settingsThemeDark,
+                      colors: RucColors.dark,
+                      selected: dark,
+                      onTap: following
+                          ? null
+                          : () => notifier.setTheme(ThemeMode.dark),
+                    ),
+                  ],
                 ),
-                SettingsSwitchTile(
-                  title: l10n.settingsFollowSystem,
-                  value: following,
-                  // 关掉跟随系统时固定成眼下正在用的那种，画面不跳。
-                  onChanged: (on) => notifier.setTheme(on
-                      ? ThemeMode.system
-                      : (dark ? ThemeMode.dark : ThemeMode.light)),
-                ),
-              ],
-            ),
-          ],
-        ),
+              ),
+              SettingsSwitchTile(
+                title: l10n.settingsFollowSystem,
+                value: following,
+                // 关掉跟随系统时固定成眼下正在用的那种，画面不跳。
+                onChanged: (on) => notifier.setTheme(on
+                    ? ThemeMode.system
+                    : (dark ? ThemeMode.dark : ThemeMode.light)),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

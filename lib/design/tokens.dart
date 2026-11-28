@@ -320,6 +320,7 @@ class RucTypography extends ThemeExtension<RucTypography> {
   const RucTypography({
     required this.pageTitle,
     required this.heading,
+    required this.barTitle,
     required this.label,
     required this.rowTitle,
     required this.body,
@@ -342,6 +343,9 @@ class RucTypography extends ThemeExtension<RucTypography> {
   /// 一块里的主角文字，20／600：面板与对话框的标题、下一节课的课名、「选择宿舍」
   /// 这类占位提示。
   final TextStyle heading;
+
+  /// 顶栏收起后的小标题，17／600。页面标题滚上去以后由它接着说「这是哪一页」。
+  final TextStyle barTitle;
 
   /// 磁贴名、分区名、分组名，14／500，次一级的颜色。压在有色磁贴上时改颜色即可。
   final TextStyle label;
@@ -392,6 +396,11 @@ class RucTypography extends ThemeExtension<RucTypography> {
             color: c.textPrimary),
         heading: TextStyle(
             fontSize: 20,
+            fontWeight: FontWeight.w600,
+            height: 1.3,
+            color: c.textPrimary),
+        barTitle: TextStyle(
+            fontSize: 17,
             fontWeight: FontWeight.w600,
             height: 1.3,
             color: c.textPrimary),

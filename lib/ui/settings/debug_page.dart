@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../design/components.dart';
+import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/dependencies.dart';
@@ -19,31 +19,29 @@ class DebugPage extends ConsumerWidget {
     void push(Widget page) => Navigator.of(context)
         .push(MaterialPageRoute<void>(builder: (_) => page));
     return Scaffold(
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.only(bottom: Gap.xxl),
-          children: [
-            RucPageHeader(title: l10n.settingsDebug),
-            SettingsGroup(
-              footer: l10n.settingsDebugFooter,
-              children: [
-                SettingsTile(
-                  title: l10n.actionSessionDebug,
-                  subtitle: l10n.settingsSessionDebugHint,
-                  onTap: () => push(SessionPage(
-                    store: ref.read(sessionStoreProvider),
-                    manager: ref.read(sessionManagerProvider),
-                  )),
-                ),
-                SettingsTile(
-                  title: l10n.exchangesTitle,
-                  subtitle: l10n.settingsExchangeLogHint,
-                  onTap: () => push(const ExchangeLogPage()),
-                ),
-              ],
-            ),
-          ],
-        ),
+      body: RucPage(
+        title: l10n.settingsDebug,
+        padding: const EdgeInsets.only(bottom: Gap.xxl),
+        children: [
+          SettingsGroup(
+            footer: l10n.settingsDebugFooter,
+            children: [
+              SettingsTile(
+                title: l10n.actionSessionDebug,
+                subtitle: l10n.settingsSessionDebugHint,
+                onTap: () => push(SessionPage(
+                  store: ref.read(sessionStoreProvider),
+                  manager: ref.read(sessionManagerProvider),
+                )),
+              ),
+              SettingsTile(
+                title: l10n.exchangesTitle,
+                subtitle: l10n.settingsExchangeLogHint,
+                onTap: () => push(const ExchangeLogPage()),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

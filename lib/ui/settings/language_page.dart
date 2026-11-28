@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../design/components.dart';
+import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/settings.dart';
@@ -27,36 +27,34 @@ class LanguagePage extends ConsumerWidget {
         native == inCurrent ? null : inCurrent;
 
     return Scaffold(
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.only(bottom: Gap.xxl),
-          children: [
-            RucPageHeader(title: l10n.settingsLanguage),
-            SettingsGroup(
-              footer: l10n.settingsLanguageFooter,
-              children: [
-                SettingsChoiceTile(
-                  title: l10n.settingsFollowSystem,
-                  subtitle: chosen == null ? localeLabel(l10n, current) : null,
-                  selected: chosen == null,
-                  onTap: () => notifier.setLocale(null),
-                ),
-                SettingsChoiceTile(
-                  title: '简体中文',
-                  subtitle: translated('简体中文', l10n.languageChinese),
-                  selected: chosen == 'zh',
-                  onTap: () => notifier.setLocale(const Locale('zh')),
-                ),
-                SettingsChoiceTile(
-                  title: 'English',
-                  subtitle: translated('English', l10n.languageEnglish),
-                  selected: chosen == 'en',
-                  onTap: () => notifier.setLocale(const Locale('en')),
-                ),
-              ],
-            ),
-          ],
-        ),
+      body: RucPage(
+        title: l10n.settingsLanguage,
+        padding: const EdgeInsets.only(bottom: Gap.xxl),
+        children: [
+          SettingsGroup(
+            footer: l10n.settingsLanguageFooter,
+            children: [
+              SettingsChoiceTile(
+                title: l10n.settingsFollowSystem,
+                subtitle: chosen == null ? localeLabel(l10n, current) : null,
+                selected: chosen == null,
+                onTap: () => notifier.setLocale(null),
+              ),
+              SettingsChoiceTile(
+                title: '简体中文',
+                subtitle: translated('简体中文', l10n.languageChinese),
+                selected: chosen == 'zh',
+                onTap: () => notifier.setLocale(const Locale('zh')),
+              ),
+              SettingsChoiceTile(
+                title: 'English',
+                subtitle: translated('English', l10n.languageEnglish),
+                selected: chosen == 'en',
+                onTap: () => notifier.setLocale(const Locale('en')),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/booking.dart';
@@ -41,45 +42,39 @@ class _BookingPageState extends ConsumerState<BookingPage> {
     final catalog = ref.watch(spaceCatalogProvider(l10n.campusMain));
 
     return Scaffold(
-      body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            RucPageHeader(
-              title: l10n.featureBooking,
-              // 「我的预约」与「约一间房」是同一件能力的两半，挂在这里而不是另开
-              // 一个顶层入口。
-              trailing: RucRoundButton(
-                icon: Icons.event_note_outlined,
-                tooltip: l10n.bookingMine,
-                onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                        builder: (_) => const MyReservationsPage())),
-              ),
-            ),
-            // 不把 [_body] 放进 RucAsync 的 data 回调：它里面要 watch 类型、日期、
-            // 房间，那几个订阅得记在这一页自己的 build 上，而不是子组件的。
-            Expanded(
-              child: !catalog.showsValue
-                  ? RucAsync(
-                      value: catalog,
-                      onRetry: () =>
-                          ref.invalidate(spaceCatalogProvider(l10n.campusMain)),
-                      data: (_) => const SizedBox.shrink(),
-                    )
-                  : catalog.requireValue.isEmpty
-                      ? RucMessage(text: l10n.bookingVenuesEmpty)
-                      : _body(context, catalog.requireValue),
-            ),
-          ],
-        ),
+      body: RucPage(
+        title: l10n.featureBooking,
+        // 「我的预约」与「约一间房」是同一件能力的两半，挂在这里而不是另开一个顶层
+        // 入口。
+        actions: [
+          RucBarAction(
+            icon: Icons.event_note_outlined,
+            tooltip: l10n.bookingMine,
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => const MyReservationsPage())),
+          ),
+        ],
+        // 不把 [_body] 放进 RucAsync 的 data 回调：它里面要 watch 类型、日期、
+        // 房间，那几个订阅得记在这一页自己的 build 上，而不是子组件的。
+        children: !catalog.showsValue
+            ? [
+                RucAsync(
+                  value: catalog,
+                  onRetry: () =>
+                      ref.invalidate(spaceCatalogProvider(l10n.campusMain)),
+                  data: (_) => const SizedBox.shrink(),
+                ),
+              ]
+            : catalog.requireValue.isEmpty
+                ? [RucMessage(text: l10n.bookingVenuesEmpty)]
+                : _body(context, catalog.requireValue),
       ),
     );
   }
 
   /// 类型 → 可约日期 → 房间，一环接一环。哪一环还没到，房间那一块就显示哪一环的
   /// 状态：它是这一页承载加载与失败的地方，另开一处只会让同一件事有两种说法。
-  Widget _body(BuildContext context, SpaceCatalog catalog) {
+  List<Widget> _body(BuildContext context, SpaceCatalog catalog) {
     final l10n = L10n.of(context);
     final venue = catalog.first;
 
@@ -121,18 +116,16 @@ class _BookingPageState extends ConsumerState<BookingPage> {
       );
     }
 
-    return Column(
-      children: [
-        RucGroupedItem(
-          first: true,
-          last: true,
-          child: _spacePicker(context, catalog, chosen),
-        ),
-        const SizedBox(height: Gap.m - 2),
-        _dates(context, days, date),
-        Expanded(child: rooms),
-      ],
-    );
+    return [
+      RucGroupedItem(
+        first: true,
+        last: true,
+        child: _spacePicker(context, catalog, chosen),
+      ),
+      const SizedBox(height: Gap.m - 2),
+      _dates(context, days, date),
+      rooms,
+    ];
   }
 
   /// 空间选择。
@@ -206,8 +199,8 @@ class _BookingPageState extends ConsumerState<BookingPage> {
   Widget _roomList(BuildContext context, List<Room> rooms, DateTime date) {
     final shared = sharedWindow(rooms);
 
-    return ListView(
-      padding: const EdgeInsets.only(bottom: Gap.xxl),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // 刻度与图例都放在清单**上方**：它们是读下面每一条的钥匙，摆在末尾等于
         // 让人先看不懂、滑到底才明白。
@@ -238,6 +231,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
               onTap: () => _openRoom(room, date),
             ),
           ),
+        const SizedBox(height: Gap.xxl),
       ],
     );
   }

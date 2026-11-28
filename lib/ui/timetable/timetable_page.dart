@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/topology.dart';
 import '../../design/components.dart';
+import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
@@ -39,12 +40,15 @@ class TimetablePage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final account = ref.watch(accountProvider);
     if (!account.showsValue) {
-      return SafeArea(
-        child: RucAsync(
-          value: account,
-          onRetry: () => ref.invalidate(accountProvider),
-          data: (_) => const SizedBox.shrink(),
-        ),
+      return RucPage(
+        title: L10n.of(context).tabTimetable,
+        children: [
+          RucAsync(
+            value: account,
+            onRetry: () => ref.invalidate(accountProvider),
+            data: (_) => const SizedBox.shrink(),
+          ),
+        ],
       );
     }
     final undergraduate =
@@ -253,19 +257,38 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
     final l10n = L10n.of(context);
     final shown = _shown;
 
-    return SafeArea(
-      child: RefreshIndicator(
-        onRefresh: () => _load(shown?.timetable.term),
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, Gap.xxl),
-          // 内容不足一屏时也要能下拉，否则空课表那一页刷不了。
-          physics: const AlwaysScrollableScrollPhysics(),
-          children: [
-            _top(l10n, shown),
-            if (shown != null) _body(shown) else _blank(l10n),
-          ],
-        ),
-      ),
+    final hasWeeks = shown != null && shown.timetable.meetings.isNotEmpty;
+    return RucPage(
+      title: l10n.tabTimetable,
+      header: _caption(l10n),
+      actions: [
+        // **刷新按钮只在屏幕上这份是旧的时候才出现。**一切正常时下拉即可刷新，
+        // 常驻一个按钮只是多一件要看的东西。
+        if (_stale)
+          _RefreshButton(
+            spinning: _refreshing,
+            onPressed: () => _load(shown?.timetable.term),
+          ),
+        if (hasWeeks)
+          RucBarAction(
+            icon: _byDay ? Icons.grid_view_rounded : Icons.view_agenda_outlined,
+            tooltip: _byDay ? l10n.timetableShowWeek : l10n.timetableShowDay,
+            onPressed: () => setState(() => _byDay = !_byDay),
+          ),
+      ],
+      // 周次条吸顶：往下翻到课程清单时，也看得到这是第几周、能直接翻周。
+      pinned: hasWeeks
+          ? TimetableHeader(
+              timetable: shown.timetable,
+              week: _week,
+              onWeek: (week) => setState(() => _week = week),
+            )
+          : null,
+      onRefresh: () => _load(shown?.timetable.term),
+      padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.xxl),
+      children: [
+        if (shown != null) _body(shown) else _blank(l10n),
+      ],
     );
   }
 
@@ -360,49 +383,6 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
           RucTextButton(label: label, onPressed: onPressed!),
         ],
       ),
-    );
-  }
-
-  /// 页面顶上那一段。有课表时是第几周与翻周按钮，没有时只写页面名。
-  Widget _top(L10n l10n, _Shown? shown) {
-    // **刷新按钮只在屏幕上这份是旧的时候才出现。**一切正常时下拉即可刷新，常驻
-    // 一个按钮只是多一件要看的东西。
-    final refresh = _stale
-        ? _RefreshButton(
-            spinning: _refreshing,
-            onPressed: () => _load(shown?.timetable.term),
-          )
-        : null;
-
-    if (shown == null || shown.timetable.meetings.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(Gap.xs, Gap.m, 0, Gap.l),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(l10n.tabTimetable, style: context.type.pageTitle),
-                  ?_caption(l10n),
-                ],
-              ),
-            ),
-            ?refresh,
-          ],
-        ),
-      );
-    }
-
-    return TimetableHeader(
-      timetable: shown.timetable,
-      week: _week,
-      byDay: _byDay,
-      caption: _caption(l10n),
-      refresh: refresh,
-      onWeek: (week) => setState(() => _week = week),
-      onToggleView: () => setState(() => _byDay = !_byDay),
     );
   }
 
@@ -547,41 +527,27 @@ class _TermBar extends StatelessWidget {
   }
 }
 
-/// 页面头部：大字写第几周，下面是那一周的日期；右边是上一周、下一周与视图切换。
+/// 周次条：第几周与那一周的日期，右边是上一周、下一周。吸顶挂在顶栏下面，翻到课程
+/// 清单时也在。
 ///
 /// **翻周有看得见的按钮，不只靠手势。**表上能左右滑着翻，但按天看的时候没有那张
 /// 表，只靠手势的话那一页就换不了周；而且一个看不见的手势本来就没人知道。
-///
-/// 页面名「课表」不写：底栏已经说了。这里最大的字留给「第几周」，那才是这一页每次
-/// 打开都要先确认的事。
 class TimetableHeader extends StatelessWidget {
   const TimetableHeader({
     super.key,
     required this.timetable,
     required this.week,
-    required this.byDay,
-    required this.caption,
-    required this.refresh,
     required this.onWeek,
-    required this.onToggleView,
     this.now,
   });
 
   final Timetable timetable;
   final int week;
-  final bool byDay;
 
   /// 「现在」，用来判断是不是本周。测试里钉死，平时不传就是此刻。
   final DateTime? now;
 
-  /// 屏幕上这份是旧的时候，「更新于……」那一句。
-  final Widget? caption;
-
-  /// 屏幕上这份是旧的时候，刷新按钮。
-  final Widget? refresh;
-
   final void Function(int) onWeek;
-  final VoidCallback onToggleView;
 
   @override
   Widget build(BuildContext context) {
@@ -592,33 +558,31 @@ class TimetableHeader extends StatelessWidget {
     final thisWeek = timetable.weekOf(now ?? DateTime.now());
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(Gap.xs, Gap.m, 0, Gap.l),
+      padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, Gap.l, Gap.m),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // 「回到本周」挂在大字旁边，而且比大字那一行矮：它出现、消失都不改变
-                // 头部的高度。先前它跟日期挤在一行，按钮比日期高，一出现整张表就往
-                // 下跳一截。
+                // 「回到本周」挂在周次旁边，而且比周次那一行矮：它出现、消失都不改
+                // 变这一条的高度，否则一出现下面整张表就往下跳一截。
                 SizedBox(
-                  // 行高定死为标题那一行的高度：标题为了让出位置缩小时，这一行
+                  // 行高定死为周次那一行的高度：周次为了让出位置缩小时，这一行
                   // 也不能跟着矮下去，否则布局照样会跳。
                   height: MediaQuery.textScalerOf(context)
-                          .scale(t.pageTitle.fontSize!) *
-                      t.pageTitle.height!,
+                          .scale(t.heading.fontSize!) *
+                      t.heading.height!,
                   child: Row(
                     children: [
-                      // 调大了系统字号时两样并排放不下：标题缩一点，胶囊不动——它
+                      // 调大了系统字号时两样并排放不下：周次缩一点，胶囊不动——它
                       // 要点得到。
                       Flexible(
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
                           alignment: Alignment.centerLeft,
                           child:
-                              Text(l10n.timetableWeek(week), style: t.pageTitle),
+                              Text(l10n.timetableWeek(week), style: t.heading),
                         ),
                       ),
                       if (thisWeek != null && thisWeek != week) ...[
@@ -631,14 +595,11 @@ class TimetableHeader extends StatelessWidget {
                     ],
                   ),
                 ),
-                const SizedBox(height: Gap.xs),
                 if (monday != null && sunday != null)
                   Text(l10n.timetableWeekDates(monday, sunday), style: t.label),
-                ?caption,
               ],
             ),
           ),
-          ?refresh,
           _RoundButton(
             icon: Icons.chevron_left_rounded,
             tooltip: l10n.timetablePreviousWeek,
@@ -650,12 +611,6 @@ class TimetableHeader extends StatelessWidget {
             tooltip: l10n.timetableNextWeek,
             onPressed:
                 week < timetable.weekCount ? () => onWeek(week + 1) : null,
-          ),
-          const SizedBox(width: Gap.s - 2),
-          _RoundButton(
-            icon: byDay ? Icons.grid_view_rounded : Icons.view_agenda_outlined,
-            tooltip: byDay ? l10n.timetableShowWeek : l10n.timetableShowDay,
-            onPressed: onToggleView,
           ),
         ],
       ),

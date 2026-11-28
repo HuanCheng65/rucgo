@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../design/components.dart';
+import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/dependencies.dart';
@@ -118,14 +119,9 @@ class _ScanPageState extends ConsumerState<ScanPage> {
 
     return Scaffold(
       backgroundColor: c.background,
-      body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            RucPageHeader(title: l10n.cardScan),
-            Expanded(child: _body(context, result)),
-          ],
-        ),
+      body: RucFixedPage(
+        title: l10n.cardScan,
+        body: _body(context, result),
       ),
     );
   }

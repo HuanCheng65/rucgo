@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/storage.dart';
@@ -24,65 +25,63 @@ class StoragePage extends ConsumerWidget {
     final usage = ref.watch(localDataUsageMeasureProvider);
 
     return Scaffold(
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.only(bottom: Gap.xxl),
-          children: [
-            RucPageHeader(title: l10n.settingsStorage),
-            RucAsync(
-              value: usage,
-              onRetry: () => ref.invalidate(localDataUsageMeasureProvider),
-              data: (usage) {
-                final total = usage.values.fold(0, (a, b) => a + b);
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: pageInset + Gap.xs),
-                      child: Text(formatBytes(total), style: t.figureL),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                          pageInset, Gap.m, pageInset, 0),
-                      child: _UsageBar(usage: usage, total: total),
-                    ),
-                    SettingsGroup(
-                      footer: l10n.storageFooter,
-                      children: [
-                        for (final kind in LocalDataKind.values)
-                          SettingsTile(
-                            title: _kindLabel(l10n, kind),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(formatBytes(usage[kind]!),
-                                    style: t.rowMeta.copyWith(
-                                        color: context.colors.textSecondary)),
-                                const SizedBox(width: Gap.s),
-                                _Swatch(color: _kindColor(context, kind)),
-                              ],
-                            ),
+      body: RucPage(
+        title: l10n.settingsStorage,
+        padding: const EdgeInsets.only(bottom: Gap.xxl),
+        children: [
+          RucAsync(
+            value: usage,
+            onRetry: () => ref.invalidate(localDataUsageMeasureProvider),
+            data: (usage) {
+              final total = usage.values.fold(0, (a, b) => a + b);
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: pageInset + Gap.xs),
+                    child: Text(formatBytes(total), style: t.figureL),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                        pageInset, Gap.m, pageInset, 0),
+                    child: _UsageBar(usage: usage, total: total),
+                  ),
+                  SettingsGroup(
+                    footer: l10n.storageFooter,
+                    children: [
+                      for (final kind in LocalDataKind.values)
+                        SettingsTile(
+                          title: _kindLabel(l10n, kind),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(formatBytes(usage[kind]!),
+                                  style: t.rowMeta.copyWith(
+                                      color: context.colors.textSecondary)),
+                              const SizedBox(width: Gap.s),
+                              _Swatch(color: _kindColor(context, kind)),
+                            ],
                           ),
-                      ],
+                        ),
+                    ],
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                        pageInset, Gap.xxl, pageInset, 0),
+                    child: RucButton(
+                      label: l10n.storageClear,
+                      primary: true,
+                      onPressed: total == 0
+                          ? null
+                          : () => _clear(context, ref, total),
                     ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                          pageInset, Gap.xxl, pageInset, 0),
-                      child: RucButton(
-                        label: l10n.storageClear,
-                        primary: true,
-                        onPressed: total == 0
-                            ? null
-                            : () => _clear(context, ref, total),
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
-          ],
-        ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ],
       ),
     );
   }

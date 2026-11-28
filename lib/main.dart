@@ -33,6 +33,10 @@ import 'ui/app_shell.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  // 内容铺到状态栏与导航条底下。安卓 15 起新版 targetSdk 强制如此，旧系统上这里
+  // 打开同样的效果；系统栏的图标颜色由各页面的 RucSystemBars 定。
+  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+
   final store = await SessionStore.open();
 
   // 设置在第一帧之前读进内存：主题与语言一开始就是对的，不先按默认画一下再跳。

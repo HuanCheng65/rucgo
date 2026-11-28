@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/topology.dart';
 import '../../design/components.dart';
+import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
@@ -24,31 +25,29 @@ class ElectricityPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = L10n.of(context);
     return Scaffold(
-      body: SafeArea(
-        child: ListView(
-          children: [
-            RucPageHeader(title: l10n.cardElectricityTitle),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: pageInset),
-              child: RucAsync(
-                value: ref.watch(dormPowerProvider),
-                onRetry: () => ref.invalidate(dormPowerProvider),
-                data: (state) => state.dorm == null
-                    ? RucButton(
-                        label: l10n.dormChoose,
-                        primary: true,
-                        onPressed: () => _choose(context),
-                      )
-                    : _Power(
-                        state: state,
-                        onPay: () =>
-                            openInApp(context, smartcardEntry, l10n.tabCard),
-                        onChange: () => _choose(context),
-                      ),
-              ),
+      body: RucPage(
+        title: l10n.cardElectricityTitle,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: pageInset),
+            child: RucAsync(
+              value: ref.watch(dormPowerProvider),
+              onRetry: () => ref.invalidate(dormPowerProvider),
+              data: (state) => state.dorm == null
+                  ? RucButton(
+                      label: l10n.dormChoose,
+                      primary: true,
+                      onPressed: () => _choose(context),
+                    )
+                  : _Power(
+                      state: state,
+                      onPay: () =>
+                          openInApp(context, smartcardEntry, l10n.tabCard),
+                      onChange: () => _choose(context),
+                    ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -204,130 +203,126 @@ class _DormPickerPageState extends ConsumerState<DormPickerPage> {
         ? ref.watch(roomPowerProvider((building, room)))
         : null;
 
-    return Scaffold(
-      body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: ListView(
-                children: [
-                  RucPageHeader(title: l10n.dormTitle),
-                  section(
-                    l10n.dormBuilding,
-                    RucAsync(
-                      value: ref.watch(dormBuildingsProvider),
-                      onRetry: () => ref.invalidate(dormBuildingsProvider),
-                      data: (buildings) => Wrap(
-                        spacing: Gap.s,
-                        runSpacing: Gap.s,
-                        children: [
-                          for (final b in buildings)
-                            _Choice(
-                              label: b.name,
-                              selected: b == building,
-                              onTap: () => _pickBuilding(b),
-                            ),
-                        ],
-                      ),
-                    ),
+    // 选好了房间才有确认那一块，固定在底下。
+    final confirm = building == null || room == null
+        ? null
+        : Padding(
+            padding: const EdgeInsets.fromLTRB(
+                pageInset, Gap.s, pageInset, Gap.l),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: Gap.xl, vertical: Gap.l),
+                  decoration: ShapeDecoration(
+                    color: c.electricity,
+                    shape: rucShape(Radii.card),
                   ),
-                  if (building != null)
-                    section(
-                      l10n.dormFloor,
-                      RucAsync(
-                        value: ref.watch(dormFloorsProvider(building)),
-                        onRetry: () =>
-                            ref.invalidate(dormFloorsProvider(building)),
-                        data: (list) => _Grid(
-                          children: [
-                            for (final f in list)
-                              _Choice(
-                                label: f.replaceAll(RegExp(r'\D'), ''),
-                                selected: f == floor,
-                                onTap: () => _pickFloor(f),
-                                square: true,
-                              ),
-                          ],
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${building.name} ${room.number}',
+                          style: t.rowTitle.copyWith(color: c.onElectricity),
                         ),
                       ),
-                    ),
-                  if (building != null && floor != null)
-                    section(
-                      l10n.dormRoom,
-                      RucAsync(
-                        value: ref.watch(dormRoomsProvider((building, floor))),
-                        onRetry: () => ref
-                            .invalidate(dormRoomsProvider((building, floor))),
-                        data: (list) => _Grid(
-                          children: [
-                            for (final r in list)
-                              _Choice(
-                                label: r.number,
-                                selected: r == room,
-                                onTap: () => _pickRoom(r),
-                                square: true,
-                              ),
-                          ],
-                        ),
-                      ),
+                      switch (preview) {
+                        AsyncValue(:final value?) => FigureWithUnit(
+                            figure: kwh(value.kwh),
+                            unit: l10n.unitKwh,
+                            style: t.figureM,
+                            color: c.onElectricity,
+                          ),
+                        AsyncValue(hasError: true) => Icon(
+                            Icons.error_outline_rounded,
+                            color: c.onElectricity),
+                        _ => SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2, color: c.onElectricity),
+                          ),
+                      },
+                    ],
+                  ),
+                ),
+                const SizedBox(height: Gap.m - 2),
+                RucButton(
+                  label: l10n.dormConfirm,
+                  primary: true,
+                  busy: _saving is AsyncLoading,
+                  onPressed: preview is AsyncData ? _save : null,
+                ),
+              ],
+            ),
+          );
+
+    return Scaffold(
+      body: RucPage(
+        title: l10n.dormTitle,
+        bottomBar: confirm,
+        children: [
+          section(
+            l10n.dormBuilding,
+            RucAsync(
+              value: ref.watch(dormBuildingsProvider),
+              onRetry: () => ref.invalidate(dormBuildingsProvider),
+              data: (buildings) => Wrap(
+                spacing: Gap.s,
+                runSpacing: Gap.s,
+                children: [
+                  for (final b in buildings)
+                    _Choice(
+                      label: b.name,
+                      selected: b == building,
+                      onTap: () => _pickBuilding(b),
                     ),
                 ],
               ),
             ),
-            if (building != null && room != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                    pageInset, Gap.s, pageInset, Gap.l),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+          ),
+          if (building != null)
+            section(
+              l10n.dormFloor,
+              RucAsync(
+                value: ref.watch(dormFloorsProvider(building)),
+                onRetry: () =>
+                    ref.invalidate(dormFloorsProvider(building)),
+                data: (list) => _Grid(
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: Gap.xl, vertical: Gap.l),
-                      decoration: ShapeDecoration(
-                        color: c.electricity,
-                        shape: rucShape(Radii.card),
+                    for (final f in list)
+                      _Choice(
+                        label: f.replaceAll(RegExp(r'\D'), ''),
+                        selected: f == floor,
+                        onTap: () => _pickFloor(f),
+                        square: true,
                       ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '${building.name} ${room.number}',
-                              style: t.rowTitle.copyWith(color: c.onElectricity),
-                            ),
-                          ),
-                          switch (preview) {
-                            AsyncValue(:final value?) => FigureWithUnit(
-                                figure: kwh(value.kwh),
-                                unit: l10n.unitKwh,
-                                style: t.figureM,
-                                color: c.onElectricity,
-                              ),
-                            AsyncValue(hasError: true) => Icon(
-                                Icons.error_outline_rounded,
-                                color: c.onElectricity),
-                            _ => SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                    strokeWidth: 2, color: c.onElectricity),
-                              ),
-                          },
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: Gap.m - 2),
-                    RucButton(
-                      label: l10n.dormConfirm,
-                      primary: true,
-                      busy: _saving is AsyncLoading,
-                      onPressed: preview is AsyncData ? _save : null,
-                    ),
                   ],
                 ),
               ),
-          ],
-        ),
+            ),
+          if (building != null && floor != null)
+            section(
+              l10n.dormRoom,
+              RucAsync(
+                value: ref.watch(dormRoomsProvider((building, floor))),
+                onRetry: () => ref
+                    .invalidate(dormRoomsProvider((building, floor))),
+                data: (list) => _Grid(
+                  children: [
+                    for (final r in list)
+                      _Choice(
+                        label: r.number,
+                        selected: r == room,
+                        onTap: () => _pickRoom(r),
+                        square: true,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
