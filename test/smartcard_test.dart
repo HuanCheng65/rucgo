@@ -294,6 +294,17 @@ void main() {
       expect(outcome.continueAt, '/pages/pay/input');
     });
 
+    test('支付成功：读出金额与时刻', () {
+      final outcome = ScanOutcome.fromJson(asJsonObject(
+          File('test/fixtures/smartcard_scan_paid.json').readAsStringSync()));
+
+      expect(outcome.success, isTrue);
+      expect(outcome.kind, ScanKind.payment);
+      expect(outcome.continueAt, isNull);
+      expect(outcome.amount, 500);
+      expect(outcome.paidAt, DateTime(2026, 11, 28, 19, 10, 5));
+    });
+
     test('resultData 为空也读得出', () {
       final outcome = ScanOutcome.fromJson({'success': false, 'message': '无效码'});
 

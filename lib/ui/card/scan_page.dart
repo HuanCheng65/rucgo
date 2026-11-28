@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../design/components.dart';
@@ -14,6 +15,7 @@ import '../../systems/smartcard/smartcard.dart';
 import '../async_view.dart';
 import '../auth_prompt.dart';
 import '../web_page.dart';
+import 'card_format.dart';
 
 /// 扫一扫：扫商户码付款、扫设备码开水阀、扫签到码。
 ///
@@ -218,8 +220,16 @@ class _Outcome extends StatelessWidget {
             color: outcome.success ? c.positive : c.textSecondary),
         const SizedBox(height: Gap.l),
         Text(title, style: t.heading),
+        // 付了钱就写付了多少：人扫完码最想确认的就是这个数。
+        if (outcome.amount case final amount? when outcome.success) ...[
+          const SizedBox(height: Gap.s),
+          Text(yuan(amount), style: t.figureL),
+        ],
         const SizedBox(height: Gap.xs),
-        Text(outcome.success ? done : outcome.message,
+        Text(
+            outcome.success
+                ? [done, if (outcome.paidAt case final at?) DateFormat.Hm().format(at)].join(' · ')
+                : outcome.message,
             style: t.body.copyWith(color: c.textSecondary),
             textAlign: TextAlign.center),
       ],

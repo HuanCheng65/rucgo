@@ -477,14 +477,20 @@ class ScanOutcome {
     required this.message,
     required this.continueAt,
     required this.resultData,
+    this.amount,
+    this.paidAt,
   });
 
   factory ScanOutcome.fromJson(Map<String, dynamic> body) {
     final data = body['resultData'];
     final result = data is Map<String, dynamic> ? data : null;
     final url = result?['url'];
+    final txamt = result?['txamt'];
+    final paytime = result?['paytime'];
     return ScanOutcome(
       success: body['success'] == true,
+      amount: txamt == null ? null : parseYuan('$txamt'),
+      paidAt: paytime == null ? null : _compactTime('$paytime'),
       kind: switch (result?['type']) {
         'scj' => ScanKind.checkIn,
         'opendevice' => ScanKind.openValve,
@@ -508,6 +514,19 @@ class ScanOutcome {
 
   /// 跳转时网页把它整个以 `?data=` 带过去。
   final Map<String, dynamic>? resultData;
+
+  /// 付了多少，单位分。实测支付成功时 `resultData` 带 `txamt`（如 `"5.00"`）、
+  /// `paytime`（`20261128191005`）、流水号与终端号，没有 `type` 也没有 `url`。
+  final int? amount;
+  final DateTime? paidAt;
+}
+
+/// `20261128191005` 这种连写的时刻。长度不对就是形状变了，直接报错。
+DateTime _compactTime(String text) {
+  final m = RegExp(r'^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$').firstMatch(text);
+  if (m == null) throw FormatException('支付时刻是「$text」，不是 yyyyMMddHHmmss');
+  int at(int i) => int.parse(m[i]!);
+  return DateTime(at(1), at(2), at(3), at(4), at(5), at(6));
 }
 
 enum ScanKind { checkIn, openValve, tray, payment }
