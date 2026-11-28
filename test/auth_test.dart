@@ -105,13 +105,13 @@ void main() {
       final auth = FakeAuth()..answer = false;
       final container = await show(tester, auth);
 
-      await tester.tap(find.text('出示付款码'));
+      await tester.tap(find.text('出示校园码'));
       await tester.pumpAndSettle();
       expect(auth.asked, 1);
       expect(container.read(settingsProvider).guarded, isEmpty);
 
       auth.answer = true;
-      await tester.tap(find.text('出示付款码'));
+      await tester.tap(find.text('出示校园码'));
       await tester.pumpAndSettle();
       expect(container.read(settingsProvider).guarded, {AuthScope.payCode});
     });
