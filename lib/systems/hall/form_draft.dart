@@ -176,9 +176,18 @@ class HallDraft {
         final rows = [
           for (final r in (valueOf(form, repeat.key) as List?) ?? const []) (r as Map).cast<String, Object?>(),
         ];
-        // 网页 `initAddOne`：一打开就有一空行，删光了也补一行。
-        if (repeat.startWithOne && rows.isEmpty) {
-          return (form: form, key: repeat.key, value: [_numbered(repeat, {...repeat.blankRow}, 0)]);
+        // 网页 `initAddOne`：一打开就有一空行，删光了也补一行；`initMinLine`：不足最少
+        // 行数的补齐。
+        final least = [if (repeat.startWithOne) 1, ?repeat.minRows].fold(0, (a, b) => a > b ? a : b);
+        if (rows.length < least) {
+          return (
+            form: form,
+            key: repeat.key,
+            value: [
+              for (final (i, r) in rows.indexed) _numbered(repeat, r, i),
+              for (var i = rows.length; i < least; i++) _numbered(repeat, {...repeat.blankRow}, i),
+            ],
+          );
         }
         // 网页 `shouInsexList`：行号列写成第几行。
         if (repeat.numberColumn case final String column) {

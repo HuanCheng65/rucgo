@@ -190,6 +190,7 @@ class FormRepeat extends FormBlock {
     required this.columns,
     this.numberColumn,
     this.maxRows,
+    this.minRows,
     this.startWithOne = false,
     this.canAdd = true,
     this.canDelete = true,
@@ -209,6 +210,10 @@ class FormRepeat extends FormBlock {
 
   /// 最多几行（`maxline`）；不限为 null。
   final int? maxRows;
+
+  /// 至少几行（`minline`）：打开时补到这么多行，删到这么多就不能再删（网页
+  /// `initMinLine`，删除时提示「不可少于 N 行」）。不限为 null。
+  final int? minRows;
 
   /// 打开时就有一空行，删到没有也补回一行（`initAddOne`）。
   final bool startWithOne;
@@ -256,7 +261,8 @@ enum FieldKind {
   /// 时间（`dCalendar`）：ISO 8601 字符串。
   date,
 
-  /// 上传图片（`dXImage`）：数组。只见过空数组，元素的形状未知。
+  /// 上传图片（`dXImage`）：图片下载地址（`auth-download?file_id=`）的数组，照网页
+  /// `dXImage.uploadImage`。
   images,
 
   /// 人员搜索（`dUserSearch`）：`{uid, name, read_show_name}`，没选时都是空串。
@@ -318,7 +324,7 @@ class FileLimits {
   /// 最多几个；0 为不限（`maxNum`）。
   final int maxCount;
 
-  /// 单个文件不超过几 MB（`MBlimit`）。
+  /// 单个文件不超过几 MB（`MBlimit`）；0 为不限（图片栏）。
   final int maxMegabytes;
 
   /// 允许的扩展名（`limitALL`），小写不带点。
@@ -497,7 +503,6 @@ List<String> _fieldBlockers(HallFormField field, Map<String, dynamic> p) {
   final data = (p['attr'] as Map)['data'] as Map;
   return [
     ?switch (field.kind) {
-      FieldKind.images => '上传图片',
       // 网页上可以手改运算结果（改后不再自动算），语料里的都是只读，这种还没见过。
       FieldKind.count => '可手改的运算',
       // 用定位取地址（`type` 为真）要高德或微信的定位，这里没有。
@@ -743,10 +748,11 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
                 if ('${(o as Map)['default']}' == '1') FieldOption('${o['name']}'.trim(), '${o['value']}'.trim()),
             ].firstOrNull
           : null,
-      files: kind == FieldKind.files
+      files: kind == FieldKind.files || kind == FieldKind.images
           ? FileLimits(
               maxCount: count(data['maxNum']) ?? 0,
-              maxMegabytes: count(data['MBlimit']) ?? 10,
+              // 图片栏没有大小限制的设置，由服务端判断。
+              maxMegabytes: kind == FieldKind.files ? count(data['MBlimit']) ?? 10 : 0,
               extensions: [for (final e in (data['limitALL'] as List?) ?? const []) '$e'.toLowerCase()],
             )
           : null,
@@ -842,7 +848,6 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
       final setInfo = info is Map<String, dynamic> ? info : const <String, dynamic>{};
       final buttons = setInfo['buttons'] is Map ? setInfo['buttons'] as Map : const {};
       int? rows(Object? v) => '${v ?? ''}'.isEmpty ? null : int.parse('$v');
-      if (rows(setInfo['minline']) != null) reasons.add('限定最少行数的重复表');
       final trs = (((p['attr'] as Map)['data'] as Map)['tableData'] as Map)['trs'] as List;
       if (a != FieldAccess.hidden) {
         blocks.add(FormRepeat(
@@ -854,6 +859,7 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
               ? '${setInfo['indexAssembly']}'
               : null,
           maxRows: rows(setInfo['maxline']),
+          minRows: rows(setInfo['minline']),
           startWithOne: setInfo['initAddOne'] == true,
           // 没有按钮设置的老表，网页照常可增删。
           canAdd: buttons['add'] ?? true,
@@ -981,7 +987,9 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
 ///
 /// 值的形状逐种取自真实的已提交表单。对不上就报错：猜着显示，可能把「没选」写成
 /// 「是」。
-String? formValueText(HallFormField field, Object? raw) {
+///
+/// 图片栏写成「几张图片」，这句话要本地化，由界面给 [images]。
+String? formValueText(HallFormField field, Object? raw, {String Function(int count)? images}) {
   if (raw == null) return null;
   switch (field.kind) {
     case FieldKind.text || FieldKind.multiline || FieldKind.user || FieldKind.number || FieldKind.serial || FieldKind.quote:
@@ -1047,8 +1055,10 @@ String? formValueText(HallFormField field, Object? raw) {
       return names.isEmpty ? null : names.join('、');
     case FieldKind.images:
       if (raw is! List) throw FormatException('图片 ${field.key} 的值是 ${raw.runtimeType}');
+      if (raw.any((i) => i is! String)) throw FormatException('图片 ${field.key} 里有不是地址的项');
       if (raw.isEmpty) return null;
-      throw FormatException('图片 ${field.key} 有内容，这种值的形状还没见过');
+      if (images == null) throw ArgumentError('图片栏 ${field.key} 要由界面给出张数的写法');
+      return images(raw.length);
   }
 }
 

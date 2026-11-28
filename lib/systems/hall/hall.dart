@@ -405,7 +405,12 @@ class HallLaunch {
     required this.entry,
     this.stepNames = const [],
     this.step = 0,
+    this.reserveId,
   });
+
+  /// 从预约进来的：预约号（网页网址里的 `reserve_id`）。表单里的数据源凭它取回
+  /// 约好的资源与时段，提交时也带上它；单独发起的为 null。
+  final int? reserveId;
 
   /// 网页上的发起页，原生办不了时去那里。
   final Uri entry;

@@ -146,4 +146,27 @@ void main() {
       expect(row.cancellable, isTrue, reason: 'is_cancel 与 is_cancle 都见过');
     });
   });
+
+  // 2026-11-29 取的「中关村校区学生社区成长空间预约」，去掉了联系人与须知原文。
+  group('学生社区空间', () {
+    Map<String, dynamic> d(String name) => reserveObject(_fixture(name));
+
+    test('资源详情：地址、须知、可约范围、约好后要填的申请表', () {
+      final r = ReserveResourceDetail.fromJson(d('reserve_resource_285'));
+      expect((r.campus, r.building, r.address), ('中关村校区', '东南社区', '立德公寓207'));
+      expect(r.notice, isNotEmpty);
+      expect(r.daysAhead, (0, 13));
+      expect(r.slotLimit, 2);
+      expect(r.relatedMatterId, 543);
+      expect(r.relatedMatterName, contains('大型研讨室'));
+      expect(r.webOnlyReasons, isEmpty);
+    });
+
+    test('时段格：可约的能点，约满的不能', () {
+      final cells = (d('reserve_slots_285')['592'] as List).cast<Map<String, dynamic>>();
+      final slots = [for (final c in cells) ReserveSlot.fromJson(c)];
+      expect([for (final s in slots) s.bookable], [true, true, false, false]);
+      expect(slots.first.from, const Duration(hours: 8));
+    });
+  });
 }

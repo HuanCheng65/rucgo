@@ -139,7 +139,7 @@ class HallRepository {
   ///
   /// 分步骤的事项，服务端记着走到了哪一步，取到的就是那一步；[back] 为真时退回
   /// 上一步再取（网页的 `prev=1`，先要 [submit] 一次 `back`）。
-  Future<HallLaunch> launch(HallFormMatter matter, {bool back = false}) async {
+  Future<HallLaunch> launch(HallFormMatter matter, {bool back = false, int? reserveId}) async {
     final app = {'app_id': '${matter.id}'};
     final info = _object(await _get('site/process/start-info', app), '发起信息');
     final start = _object(await _get('site/form/start-data', {...app, if (back) 'prev': '1'}), '发起数据');
@@ -162,6 +162,7 @@ class HallRepository {
       successText: '${info['success_text'] ?? ''}'.trim(),
       departId: department['college'] as int,
       stepNames: steps,
+      reserveId: reserveId,
       step: steps.isEmpty ? 0 : start['currstep'] as int,
       entry: matter.entry,
       forms: [
@@ -209,6 +210,8 @@ class HallRepository {
         'starter_depart_id': '${launch.departId}',
         // 网页 axios 把 true 编成 "true"。
         if (back) 'stop_rev': 'true',
+        // 从预约进来的，网页把网址里的预约号一并提交，服务端凭它把申请与预约绑在一起。
+        if (launch.reserveId case final int id) 'reserve_id': '$id',
       },
     );
     final body = asJsonObject(response.data);
@@ -282,6 +285,25 @@ class HallRepository {
     final body = asJsonObject(response.data);
     if (body['e'] == null) throw FormatException('数据源返回没有 e：${body.keys}');
     return body;
+  }
+
+  /// 上传一张图片，返回图片栏里要存的那一项：下载地址。
+  ///
+  /// 照网页 `dXImage.uploadImage`：与附件同一个接口，`category` 是 `image`、不带
+  /// `inst_id`；文件也放在 `upfile`；存的是 `auth-download?file_id=` 的地址字符串，
+  /// 不是附件那样的对象。（源码读出，还没实际传过。）
+  Future<String> uploadImage(String path, String name) async {
+    final response = await _sessions.postMultipart(
+      serviceHallSystem,
+      _base.resolve('site/attach/auth-upload').replace(queryParameters: {'category': 'image'}),
+      () => FormData.fromMap({'upfile': MultipartFile.fromFileSync(path, filename: name)}),
+    );
+    final body = asJsonObject(response.data);
+    if (body['state'] != 'SUCCESS') {
+      throw ReserveRejected(message: '${body['state'] ?? ''}'.trim(), code: 'upload');
+    }
+    final id = body['id'] as int;
+    return _base.resolve('site/attach/auth-download').replace(queryParameters: {'file_id': '$id'}).toString();
   }
 
   /// 上传一个附件，返回附件栏里要存的那一项 `{name, url, id}`。

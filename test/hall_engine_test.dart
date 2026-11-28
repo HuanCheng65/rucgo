@@ -213,6 +213,14 @@ void mountTests() {
       expect(repeat.blankRow, {'Input_1': '', 'Input_2': ''});
     });
 
+    test('至少几行：打开就补齐并编号', () {
+      final f = form(const {'showIndex': true, 'indexAssembly': 'Input_1', 'initAddOne': true, 'minline': '3'});
+      final draft = HallDraft.start(startTestEngine(), [f], const {}, appId: 1);
+      addTearDown(draft.dispose);
+      expect([for (final r in draft.valueOf(f, 'RepeatTable_1') as List) (r as Map)['Input_1']], [1, 2, 3]);
+      expect(f.blocks.whereType<FormRepeat>().single.minRows, 3);
+    });
+
     test('没开这两项的：不补行、不编号', () {
       final f = form(const {'showIndex': false, 'indexAssembly': '', 'initAddOne': false});
       final draft = HallDraft.start(startTestEngine(), [f], const {}, appId: 1);

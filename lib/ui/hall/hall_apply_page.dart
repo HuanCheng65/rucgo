@@ -30,13 +30,16 @@ import 'hall_place_fields.dart';
 /// 有认不全的表、分步骤的事项、或者要上传图片、搜索人员这类还没做的栏时，整个
 /// 事项交给网页，不出现「一半原生、一半网页」。
 class HallApplyPage extends ConsumerWidget {
-  const HallApplyPage({super.key, required this.matter});
+  const HallApplyPage({super.key, required this.matter, this.reserveId});
 
   final HallFormMatter matter;
 
+  /// 从预约进来的：预约号。见 [HallLaunch.reserveId]。
+  final int? reserveId;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final provider = hallLaunchProvider(matter);
+    final provider = hallLaunchProvider((matter: matter, reserveId: reserveId));
     final value = ref.watch(provider);
     final sources = ref.watch(hallEngineSourcesProvider);
     // 引擎脚本读不出来是打包出了错，不是用户能处理的，照常报错。
@@ -389,7 +392,7 @@ class _FillingState extends ConsumerState<_Filling> {
   Future<void> _back() async {
     setState(() => _submitting = true);
     final result =
-        await AsyncValue.guard(() => ref.read(hallLaunchProvider(widget.matter).notifier).back(_draft.payload()));
+        await AsyncValue.guard(() => ref.read(hallLaunchProvider((matter: widget.matter, reserveId: widget.launch.reserveId)).notifier).back(_draft.payload()));
     if (!mounted) return;
     setState(() => _submitting = false);
     switch (result) {
@@ -463,7 +466,9 @@ class _FillingState extends ConsumerState<_Filling> {
     final l10n = L10n.of(context);
     setState(() => _submitting = true);
     final result = await AsyncValue.guard(
-        () => ref.read(hallLaunchProvider(widget.matter).notifier).submit(_draft.payload()));
+        () => ref
+            .read(hallLaunchProvider((matter: widget.matter, reserveId: widget.launch.reserveId)).notifier)
+            .submit(_draft.payload()));
     if (!mounted) return;
     setState(() => _submitting = false);
 
@@ -732,7 +737,7 @@ class _ReadOnly extends StatelessWidget {
     final c = context.colors;
     String? text;
     try {
-      text = formValueText(field, value);
+      text = formValueText(field, value, images: l10n.hallImagesCount);
     } on FormatException catch (error) {
       text = '$error';
     }
@@ -759,7 +764,7 @@ class _Editor extends StatelessWidget {
         FieldKind.checkbox => _Choices(field: field, picked: _pickedValues(value), multiple: true, onChanged: onChanged),
         FieldKind.select => _SelectEditor(field: field, value: value, onChanged: onChanged),
         FieldKind.date => HallDateEditor(field: field, value: value, onChanged: onChanged, earliest: earliest),
-        FieldKind.files => _FilesEditor(field: field, value: value, onChanged: onChanged),
+        FieldKind.files || FieldKind.images => _FilesEditor(field: field, value: value, onChanged: onChanged),
         FieldKind.person => HallPersonEditor(
             field: field,
             value: value,
@@ -770,7 +775,7 @@ class _Editor extends StatelessWidget {
           ),
         FieldKind.region => HallRegionEditor(field: field, value: value, onChanged: onChanged),
         FieldKind.country => HallCountryEditor(field: field, value: value, onChanged: onChanged),
-        FieldKind.serial || FieldKind.images || FieldKind.quote || FieldKind.count =>
+        FieldKind.serial || FieldKind.quote || FieldKind.count =>
           throw StateError('${field.kind} 不该在这里填，见 HallForm.fillBlockers'),
       };
 }
@@ -1059,7 +1064,8 @@ class _RepeatEditor extends StatelessWidget {
                   child: Row(
                     children: [
                       Expanded(child: Text(l10n.hallRepeatRow(i + 1), style: t.label)),
-                      if (editable && repeat.canDelete)
+                      // 到了最少行数就不能再删，与网页一样。
+                      if (editable && repeat.canDelete && rows.length > (repeat.minRows ?? 0))
                         IconButton(
                           tooltip: l10n.hallRemoveRow,
                           icon: Icon(Icons.remove_circle_outline_rounded, size: 20, color: c.textTertiary),
@@ -1200,20 +1206,31 @@ class _FilesEditor extends ConsumerStatefulWidget {
   ConsumerState<_FilesEditor> createState() => _FilesEditorState();
 }
 
+/// 附件栏与图片栏：两者传的接口、存的值不同（附件存 `{name, url, id}`，图片只存
+/// 下载地址），选文件、查限制、列出、删掉的写法一样。
 class _FilesEditorState extends ConsumerState<_FilesEditor> {
   /// 正在上传的文件名。
   final _uploading = <String>[];
 
-  List<Map<String, Object?>> get _files => [
-        for (final f in widget.value is List ? widget.value as List : const []) (f as Map).cast<String, Object?>(),
-      ];
+  bool get _images => widget.field.kind == FieldKind.images;
+
+  /// 图片栏存的只有地址；这一次传上去的，记下文件名好列出来。
+  final _imageNames = <String, String>{};
+
+  List<Object?> get _files => [...(widget.value is List ? widget.value as List : const [])];
+
+  String _nameOf(Object? item, int index) => switch (item) {
+        final String url => _imageNames[url] ?? L10n.of(context).hallImageN(index + 1),
+        final Map m => '${m['name']}',
+        _ => throw FormatException('${widget.field.key} 里有一项是 ${item.runtimeType}'),
+      };
 
   Future<void> _add() async {
     final l10n = L10n.of(context);
     final limits = widget.field.files!;
     final messenger = ScaffoldMessenger.of(context);
     final file = await FilePicker.pickFile(
-      type: limits.extensions.isEmpty ? FileType.any : FileType.custom,
+      type: limits.extensions.isEmpty ? (_images ? FileType.image : FileType.any) : FileType.custom,
       allowedExtensions: limits.extensions.isEmpty ? null : limits.extensions,
     );
     final path = file?.path;
@@ -1227,7 +1244,8 @@ class _FilesEditorState extends ConsumerState<_FilesEditor> {
       _ when limits.maxCount > 0 && _files.length >= limits.maxCount => l10n.hallFileTooMany(limits.maxCount),
       _ when limits.extensions.isNotEmpty && !limits.extensions.contains(extension) => l10n.hallFileType(extension),
       // 读不出大小就交给服务端判断，不在这里拦。
-      _ when size != null && size > limits.maxMegabytes * 1024 * 1024 => l10n.hallFileTooLarge(limits.maxMegabytes),
+      _ when limits.maxMegabytes > 0 && size != null && size > limits.maxMegabytes * 1024 * 1024 =>
+        l10n.hallFileTooLarge(limits.maxMegabytes),
       _ => null,
     };
     if (refusal != null) {
@@ -1236,12 +1254,14 @@ class _FilesEditorState extends ConsumerState<_FilesEditor> {
     }
 
     setState(() => _uploading.add(file.name));
-    final result = await AsyncValue.guard(
-        () => ref.read(hallRepositoryProvider).uploadAttachment(path, file.name));
+    final repo = ref.read(hallRepositoryProvider);
+    final result = await AsyncValue.guard<Object>(
+        () async => _images ? await repo.uploadImage(path, file.name) : await repo.uploadAttachment(path, file.name));
     if (!mounted) return;
     setState(() => _uploading.remove(file.name));
     switch (result) {
       case AsyncData(:final value):
+        if (value is String) _imageNames[value] = file.name;
         widget.onChanged([..._files, value]);
       case AsyncError(error: SessionExpired(:final system)):
         await signIn(context, ref, system);
@@ -1261,7 +1281,7 @@ class _FilesEditorState extends ConsumerState<_FilesEditor> {
           padding: const EdgeInsets.symmetric(vertical: Gap.xs),
           child: Row(
             children: [
-              Icon(Icons.description_outlined, size: 18, color: c.textTertiary),
+              Icon(_images ? Icons.image_outlined : Icons.description_outlined, size: 18, color: c.textTertiary),
               const SizedBox(width: Gap.s),
               Expanded(child: Text(name, style: t.body, maxLines: 1, overflow: TextOverflow.ellipsis)),
               trailing,
@@ -1273,7 +1293,7 @@ class _FilesEditorState extends ConsumerState<_FilesEditor> {
       children: [
         for (final (i, f) in _files.indexed)
           row(
-            '${f['name']}',
+            _nameOf(f, i),
             IconButton(
               tooltip: l10n.hallFileRemove,
               visualDensity: VisualDensity.compact,

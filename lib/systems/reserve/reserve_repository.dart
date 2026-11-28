@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../../auth/session_manager.dart';
 import '../../auth/topology.dart';
 import '../json.dart';
@@ -111,6 +113,50 @@ class ReserveRepository {
     );
   }
 
+  /// 一处资源的详情：须知、要填什么、可约范围、约好后要填的申请表。
+  Future<ReserveResourceDetail> resource(int id) async {
+    final response = await _sessions.get(
+      serviceHallSystem,
+      _base.resolve('resource-info').replace(queryParameters: {'resource_id': '$id'}),
+    );
+    return ReserveResourceDetail.fromJson(reserveObject(asJsonObject(response.data)));
+  }
+
+  /// 约一处资源的几格时段，照网页 `reserveDetail.confirm`：表单编码，`data` 是
+  /// `[{date, period: time_id, sub_resource_id: 0}]` 的 JSON 串；不要理由、人数、
+  /// 验证码的资源，`code`、`remarks` 为空串，`deduct_num` 为 0。
+  ///
+  /// 服务端的回答：`e` 为 0 时看 `d`——`jump_list` 为 1 是有一条约了还没填申请表的；
+  /// `model` 非 0 且 `isApplyAgain` 为真是还要填申请表，`appointment_id` 是预约号；
+  /// 其余是约好了。`e` 为 2 是时间冲突，其余非 0 是别的拒绝，都以
+  /// [ReserveRejected] 抛出，话原样示人。
+  Future<ReserveBooked> book(int resourceId, List<ReserveSlot> slots) async {
+    final response = await _sessions.postForm(
+      serviceHallSystem,
+      _base.resolve('launch'),
+      {
+        'resource_id': '$resourceId',
+        'code': '',
+        'remarks': '',
+        'deduct_num': '0',
+        'data': jsonEncode([
+          for (final s in slots) {'date': _ymd(s.date), 'period': s.timeId, 'sub_resource_id': 0},
+        ]),
+      },
+    );
+    final data = parseReserveEnvelope(asJsonObject(response.data));
+    if (data is! Map) throw FormatException('下单结果的 d 是 ${data.runtimeType}');
+    if ('${data['jump_list']}' == '1') return const ReservePendingApplication();
+    final model = '${data['model'] ?? 0}';
+    final again = data['isApplyAgain'];
+    if (model != '0' && again != null && again != false && again != 0 && again != '' && again != '0') {
+      final id = int.tryParse('${data['appointment_id']}');
+      if (id == null) throw FormatException('要填申请表，但没给预约号：${data['appointment_id']}');
+      return ReserveNeedsApplication(id);
+    }
+    return const ReserveDone();
+  }
+
   /// 自己的预约记录。
   Future<List<ReserveOrder>> orders({int page = 1, int pageSize = 20}) async {
     final response = await _sessions.get(
@@ -137,10 +183,11 @@ class ReserveRepository {
   /// `type: 1` 是网页取消时传的值。还有一个按时段逐条取消的接口，本客户端不做——
   /// 那需要先把记录里的每个时段展开，而记录条目的字段形状还没有真实数据可依。
   Future<void> cancel(ReserveOrder order) async {
-    final response = await _sessions.post(
+    // 与下单一样是网页 `$appFetch` 的表单编码。
+    final response = await _sessions.postForm(
       serviceHallSystem,
       _base.resolve('update-state'),
-      {'appointment_id': order.id, 'type': 1},
+      {'appointment_id': '${order.id}', 'type': '1'},
     );
     parseReserveEnvelope(asJsonObject(response.data));
   }

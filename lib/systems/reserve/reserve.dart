@@ -75,6 +75,130 @@ class ReserveResource {
   }
 }
 
+/// 一处资源的详情（`resource-info`），决定预约这一页要填什么、能不能在应用内约。
+///
+/// 字段含义取自网页 `reserveDetail.confirm` 与模板（2026-11-29 读）。
+class ReserveResourceDetail {
+  const ReserveResourceDetail({
+    required this.id,
+    required this.name,
+    required this.campus,
+    required this.building,
+    required this.address,
+    required this.capacity,
+    required this.notice,
+    required this.subType,
+    required this.needsReason,
+    required this.needsTeamSize,
+    required this.needsCaptcha,
+    required this.rangeType,
+    required this.daysAhead,
+    required this.slotLimit,
+    required this.relatedMatterId,
+    required this.relatedMatterName,
+  });
+
+  final int id;
+  final String name;
+  final String campus;
+  final String building;
+  final String address;
+  final int capacity;
+
+  /// 预约须知（`is_notice` 为 1 时的 `notice_text`，网页进页就弹）；没有为空串。
+  final String notice;
+
+  /// 预约方式（`sub_type`）：0 按时段格选；2 子资源、4 自由起止时间，本应用不做。
+  final int subType;
+
+  /// 要填理由（`show_reason`）、团队人数（`is_group`）、验证码（`is_verify`）。
+  final bool needsReason;
+  final bool needsTeamSize;
+  final bool needsCaptcha;
+
+  /// 可约范围的单位（`json_allow_range.normal.type`），只见过 `d`（天）。
+  final String rangeType;
+
+  /// 可约的天数范围：今天起第几天到第几天（`range`），如 0–13。
+  final (int, int) daysAhead;
+
+  /// 一次最多约几格（`single`，启用时）；不限为 null。
+  final int? slotLimit;
+
+  /// 约好后还要填的申请表（`json_advanced_rule` 模式 1 的 `related_id`），如「一站式
+  /// 学生社区空间预约申请表」；不用填为 null。
+  final int? relatedMatterId;
+  final String? relatedMatterName;
+
+  /// 应用内约不了的原因；空表示能约。约不了的交给网页。
+  List<String> get webOnlyReasons => [
+        if (subType != 0) '预约方式 $subType',
+        if (needsReason) '要填理由',
+        if (needsTeamSize) '要填团队人数',
+        if (needsCaptcha) '要填验证码',
+        if (rangeType != 'd') '可约范围按 $rangeType 计',
+      ];
+
+  factory ReserveResourceDetail.fromJson(Map<String, dynamic> json) {
+    // 详情里的地址与清单（`list-page`）写法不同：`{text, campus:{name}, build:{name},
+    // details}`，清单是平铺的 `campus_name` 等。
+    final address = json['json_address'];
+    if (address is! Map || address['campus'] is! Map || address['build'] is! Map) {
+      throw FormatException('资源 ${json['id']} 的地址写法没见过：$address');
+    }
+    final normal = ((json['json_allow_range'] as Map)['normal'] as Map).cast<String, dynamic>();
+    final range = normal['range'] as List;
+    final single = normal['single'];
+    final advanced = json['json_advanced_rule'];
+    final rule = advanced is Map && '${advanced['mode']}' == '1' ? advanced['rule'] : null;
+    final relatedId = rule is Map ? int.tryParse('${rule['related_id'] ?? ''}') : null;
+    final related = rule is Map && rule['related'] is List
+        ? [for (final r in rule['related'] as List) if ('${(r as Map)['id']}' == '$relatedId') '${r['name']}'.trim()]
+        : const <String>[];
+    return ReserveResourceDetail(
+      id: json['id'] as int,
+      name: (json['name'] as String).trim(),
+      campus: '${(address['campus'] as Map)['name'] ?? ''}'.trim(),
+      building: '${(address['build'] as Map)['name'] ?? ''}'.trim(),
+      address: '${address['details'] ?? ''}'.trim(),
+      capacity: json['capacity'] as int,
+      notice: '${json['is_notice']}' == '1' ? '${json['notice_text'] ?? ''}'.trim() : '',
+      subType: json['sub_type'] as int,
+      needsReason: '${json['show_reason']}' == '1',
+      needsTeamSize: '${json['is_group']}' == '1',
+      needsCaptcha: '${json['is_verify']}' == '1',
+      rangeType: '${normal['type']}',
+      daysAhead: (int.parse('${range[0]}'), int.parse('${range[1]}')),
+      slotLimit: single is Map && '${single['is_enable']}' == '1' ? int.tryParse('${single['number']}') : null,
+      relatedMatterId: relatedId,
+      relatedMatterName: related.firstOrNull,
+    );
+  }
+}
+
+/// 下单的结果（`launch`）。时间冲突等拒绝以 [ReserveRejected] 抛出。
+sealed class ReserveBooked {
+  const ReserveBooked();
+}
+
+/// 约好了，不用再填什么。
+class ReserveDone extends ReserveBooked {
+  const ReserveDone();
+}
+
+/// 约好了，还要填一张申请表才算数：网页随即打开关联事项的发起页，网址带上预约号
+/// （`reserve_id`），表单里的数据源凭它取回资源、时段。
+class ReserveNeedsApplication extends ReserveBooked {
+  const ReserveNeedsApplication(this.appointmentId);
+
+  final int appointmentId;
+}
+
+/// 这次没约：所选的资源里有一条约了还没填申请表的，要先去填完或取消（`jump_list`）。
+class ReservePendingApplication extends ReserveBooked {
+  const ReservePendingApplication();
+}
+
 /// 一格时段：某一天的某一个时段模板。
 ///
 /// **`timeId` 是模板的标识，不是这一格的标识。**同一个 `time_id` 会出现在每一天，

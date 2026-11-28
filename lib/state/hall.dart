@@ -59,24 +59,30 @@ final hallApplicationFormsProvider =
 /// 发起一个表单事项要的东西。不随页面留着：每次进来都按当时的身份与权限重取。
 ///
 /// 分步骤的事项在这里换步：每一步提交后重取，服务端给的就是下一步。
-final hallLaunchProvider = AsyncNotifierProvider.autoDispose.family<HallLaunchState, HallLaunch, HallFormMatter>(
+final hallLaunchProvider =
+    AsyncNotifierProvider.autoDispose.family<HallLaunchState, HallLaunch, ({HallFormMatter matter, int? reserveId})>(
   HallLaunchState.new,
   name: 'hallLaunch',
 );
 
 class HallLaunchState extends AsyncNotifier<HallLaunch> {
-  HallLaunchState(this.matter);
+  HallLaunchState(this.target);
 
-  final HallFormMatter matter;
+  /// 办哪个事项；从预约进来的带着预约号。
+  final ({HallFormMatter matter, int? reserveId}) target;
+
+  HallFormMatter get matter => target.matter;
 
   @override
-  Future<HallLaunch> build() => _repo(ref).launch(matter);
+  Future<HallLaunch> build() => _repo(ref).launch(matter, reserveId: target.reserveId);
 
   /// 提交当前这一步。还有下一步时换成下一步，返回 [HallSubmitOutcome.nextStep]。
   Future<HallSubmitOutcome> submit(Map<int, Map<String, Object?>> formData) async {
     final repo = ref.read(hallRepositoryProvider);
     final outcome = await repo.submit(state.requireValue, formData);
-    if (outcome == HallSubmitOutcome.nextStep) state = AsyncData(await repo.launch(matter));
+    if (outcome == HallSubmitOutcome.nextStep) {
+      state = AsyncData(await repo.launch(matter, reserveId: target.reserveId));
+    }
     return outcome;
   }
 
@@ -84,7 +90,7 @@ class HallLaunchState extends AsyncNotifier<HallLaunch> {
   Future<void> back(Map<int, Map<String, Object?>> formData) async {
     final repo = ref.read(hallRepositoryProvider);
     await repo.submit(state.requireValue, formData, back: true);
-    state = AsyncData(await repo.launch(matter, back: true));
+    state = AsyncData(await repo.launch(matter, back: true, reserveId: target.reserveId));
   }
 }
 
@@ -104,6 +110,7 @@ final hallDraftProvider = Provider.autoDispose.family<({HallDraft? draft, Object
         [for (final f in launch.forms) f.form as HallForm],
         {for (final f in launch.forms) (f.form as HallForm).id: f.prefill},
         appId: launch.appId,
+        env: {if (launch.reserveId case final int id) 'reserve_id': '$id'},
       );
     } on HallEngineError catch (error) {
       return (draft: null, failure: error);

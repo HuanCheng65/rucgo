@@ -73,7 +73,7 @@ class _FilledForm extends StatelessWidget {
     Widget value(HallFormField field, Object? raw) {
       String? text;
       try {
-        text = formValueText(field, raw);
+        text = formValueText(field, raw, images: L10n.of(context).hallImagesCount);
       } on FormatException catch (error) {
         return RucFailure(error: error);
       }

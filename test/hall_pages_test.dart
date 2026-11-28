@@ -14,6 +14,8 @@ import 'package:rucgo/systems/hall/hall.dart';
 import 'package:rucgo/systems/hall/hall_repository.dart';
 import 'package:rucgo/systems/json.dart';
 import 'package:rucgo/systems/reserve/reserve.dart';
+import 'package:rucgo/systems/reserve/reserve_repository.dart';
+import 'package:rucgo/ui/hall/reserve_pages.dart';
 import 'package:rucgo/ui/hall/hall_applications_page.dart';
 import 'package:rucgo/ui/hall/hall_apply_page.dart';
 import 'package:rucgo/ui/hall/hall_matter_page.dart';
@@ -77,22 +79,25 @@ class _Hall implements HallRepository {
   /// 研讨室预约那张表，发起环节的权限；上传图片、数据源、其他申请人改成不可填，
   /// 其余能原生填。
   @override
-  Future<HallLaunch> launch(HallFormMatter matter, {bool back = false}) async {
+  Future<HallLaunch> launch(HallFormMatter matter, {bool back = false, int? reserveId}) async {
     if (back) step--;
     launches++;
     if (synthetic case final Map<String, dynamic> definition) {
       return HallLaunch(
         entry: matter.entry, appId: matter.id, name: matter.name, submitText: '提交', successText: '', departId: 1,
+        reserveId: reserveId,
         forms: [HallLaunchForm(form: parseHallForm(definition, const {}), prefill: syntheticPrefill())],
       );
     }
     final definition = reserveObject(asJsonObject(File('test/fixtures/hall_form_1565.json').readAsStringSync()));
     final plugins = jsonDecode(definition['plugins'] as String) as Map<String, dynamic>;
-    // 数据源按预约号取，要从预约进来；这里改成按申请人一栏的值取，单独发起也能
-    // 测取数据源与回填。
-    ((plugins['plugins'] as Map)['DataSource_83']['attr']['data'] as Map)['conditions'] = [
-      {'key': 'id', 'type': 1, 'value': 'User_30', 'isTrigger': 0},
-    ];
+    // 数据源按预约号取，要从预约进来；单独发起时改成按申请人一栏的值取，也能测
+    // 取数据源与回填。
+    if (reserveId == null) {
+      ((plugins['plugins'] as Map)['DataSource_83']['attr']['data'] as Map)['conditions'] = [
+        {'key': 'id', 'type': 1, 'value': 'User_30', 'isTrigger': 0},
+      ];
+    }
     definition['plugins'] = jsonEncode(plugins);
     const auth = {
       'User_30': 'front_readonly', 'User_32': 'front_readonly', 'User_54': 'forbidden', 'User_73': 'front_readonly',
@@ -110,6 +115,7 @@ class _Hall implements HallRepository {
       departId: 1,
       stepNames: steps,
       step: step,
+      reserveId: reserveId,
       forms: [
         HallLaunchForm(
           form: parseHallForm(definition, auth),
@@ -155,10 +161,12 @@ class _Hall implements HallRepository {
   bool backSubmitted = false;
 
   Map<int, Map<String, Object?>>? submitted;
+  int? submittedReserveId;
 
   @override
   Future<HallSubmitOutcome> submit(HallLaunch launch, Map<int, Map<String, Object?>> formData,
       {bool back = false}) async {
+    submittedReserveId = launch.reserveId;
     if (back) {
       backSubmitted = true;
       return HallSubmitOutcome.nextStep;
@@ -192,6 +200,43 @@ class _Prefs implements SharedPreferencesWithCache {
   @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw StateError('办事大厅不该用到 ${invocation.memberName}');
+}
+
+/// 预约大厅：一处空间（研讨室那份真实详情），当天两格可约；约了要填申请表。
+class _Reserve implements ReserveRepository {
+  final booked = <List<ReserveSlot>>[];
+
+  Map<String, dynamic> _d(String name) =>
+      reserveObject(asJsonObject(File('test/fixtures/$name.json').readAsStringSync()));
+
+  @override
+  Future<List<ReserveResource>> resources({required int hallId, required DateTime date}) async => [
+        ReserveResource.fromJson({
+          'id': 285, 'name': '团体活动室-立德公寓207', 'capacity': 12, 'duty_depart_name': '',
+          'json_address': {'campus_name': '中关村校区', 'build_name': '东南社区', 'detailed_address': '立德公寓207'},
+        }, hallId),
+      ];
+
+  @override
+  Future<ReserveResourceDetail> resource(int id) async => ReserveResourceDetail.fromJson(_d('reserve_resource_285'));
+
+  @override
+  Future<Map<DateTime, List<ReserveSlot>>> availability(
+      {required int resourceId, required DateTime from, required DateTime to}) async {
+    // 样本里的格子换到今天（第一天）。
+    final day = '${from.year}-${'${from.month}'.padLeft(2, '0')}-${'${from.day}'.padLeft(2, '0')}';
+    final cells = (_d('reserve_slots_285')['592'] as List).cast<Map<String, dynamic>>();
+    return {from: [for (final c in cells) ReserveSlot.fromJson({...c, 'date': day})]};
+  }
+
+  @override
+  Future<ReserveBooked> book(int resourceId, List<ReserveSlot> slots) async {
+    booked.add(slots);
+    return const ReserveNeedsApplication(777);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw StateError('样本里没有 ${invocation.memberName}');
 }
 
 Future<void> _show(WidgetTester tester, Widget page, {required _Hall hall, _Prefs? prefs}) async {
@@ -505,5 +550,71 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('社区成长空间预约和使用须知'), findsNothing);
     expect(find.text('13800000000'), findsOneWidget);
+  });
+
+  testWidgets('预约大厅：读须知、选时段、预约；要填申请表的带着预约号进申请表并提交', (tester) async {
+    final hall = _Hall();
+    final reserve = _Reserve();
+    tester.view.physicalSize = const Size(390 * 3, 844 * 3);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(ProviderScope(
+      retry: (_, _) => null,
+      overrides: [
+        hallRepositoryProvider.overrideWithValue(hall),
+        reserveRepositoryProvider.overrideWithValue(reserve),
+        preferencesProvider.overrideWithValue(_Prefs()),
+        hallEngineSourcesProvider.overrideWith((ref) async => testEngineSources()),
+      ],
+      child: MaterialApp(
+        localizationsDelegates: L10n.localizationsDelegates,
+        supportedLocales: L10n.supportedLocales,
+        locale: const Locale('zh'),
+        theme: rucTheme(Brightness.light),
+        home: const ReserveHallPage(
+          hall: HallReserveMatter(
+            id: 3, name: '学生社区成长空间预约', departments: [], views: 0, logo: null, guide: '', sourceType: 1,
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('东南社区'), findsOneWidget);
+    await tester.tap(find.text('团体活动室-立德公寓207'));
+    await tester.pumpAndSettle();
+
+    // 须知：读完才能约。
+    expect(find.text('预约须知'), findsOneWidget);
+    await tester.tap(find.text('我已阅读'));
+    await tester.pumpAndSettle();
+
+    // 约满的格子点了不选。
+    await tester.tap(find.text('10:00–11:00'));
+    await tester.tap(find.text('08:00–09:00'));
+    await tester.tap(find.text('09:00–10:00'));
+    await tester.pump();
+    await tester.tap(find.text('预约 2 个时段'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('预约').last);
+    await tester.pumpAndSettle();
+    expect([for (final s in reserve.booked.single) s.label], ['08:00-09:00', '09:00-10:00']);
+
+    // 进了研讨室申请表；读完须知后，数据源按预约号取。
+    await tester.pump(const Duration(seconds: 10));
+    await tester.tap(find.text('阅读空间预约须知（我已确认，单选）'));
+    await tester.pump();
+    await tester.tap(find.text('继续填写'));
+    await tester.pumpAndSettle();
+    expect(hall.dataSourceRequests.single.formFields()['params[id]'], '777');
+    await tester.enterText(find.byType(TextField).at(0), '13800000000');
+    await tester.enterText(find.byType(TextField).at(1), '某社团 节目排练 共十人参加');
+    await tester.scrollUntilVisible(find.text('确认'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('确认'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('正式提交'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('提交').last);
+    await tester.pumpAndSettle();
+    expect(hall.submittedReserveId, 777);
   });
 }
