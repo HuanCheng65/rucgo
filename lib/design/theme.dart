@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 
 import 'tokens.dart';
@@ -20,6 +21,20 @@ ThemeData rucTheme(Brightness brightness) {
       brightness: brightness,
     ).copyWith(surface: c.surface),
     extensions: [c, t],
+    // 按下只给一层淡淡的压暗，不放涟漪：涟漪从手指处一圈圈扩开，是在演一个
+    // 动画，而按下要的只是「点到了」。整个应用一种按下的样子，颜色深浅两套主题
+    // 都成立（压在人大红、课程色的磁贴上也是加深一点）。
+    splashFactory: NoSplash.splashFactory,
+    splashColor: Colors.transparent,
+    highlightColor: c.textPrimary.withValues(alpha: 0.07),
+    // 页面一律从右边推进来、退回右边，底下那页往左让出三分之一：东西从哪来、
+    // 回到哪去，一眼就交代了。弹出的全屏页（付款码、扫码）从底下升起。
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: {
+        TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+      },
+    ),
     appBarTheme: AppBarTheme(
       backgroundColor: c.background,
       surfaceTintColor: Colors.transparent,

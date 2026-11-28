@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'auth/session_manager.dart';
 import 'auth/session_store.dart';
+import 'design/motion.dart';
 import 'design/theme.dart';
 import 'design/tokens.dart';
 import 'l10n/l10n.dart';
@@ -133,6 +134,9 @@ class RucGoApp extends ConsumerWidget {
       themeMode: settings.theme,
       theme: rucTheme(Brightness.light),
       darkTheme: rucTheme(Brightness.dark),
+      // 切深浅色时整套颜色一起过渡，与别处元素变化同一档快慢。
+      themeAnimationDuration: Motion.enter,
+      themeAnimationCurve: Motion.enterCurve,
       home: const AppShell(),
     );
   }
