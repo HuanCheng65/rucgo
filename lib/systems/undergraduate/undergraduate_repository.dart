@@ -1,14 +1,143 @@
 import '../../auth/session_manager.dart';
 import '../../auth/topology.dart';
+import '../cache.dart';
+import '../graduate/course_tints.dart';
+import '../graduate/timetable.dart';
+import '../graduate/timetable_source.dart';
 import '../json.dart';
+import 'jw_timetable.dart';
 import 'transcript.dart';
 
 /// 本科教务（`jw.ruc.edu.cn`）的数据接口。凭据是 WebView 本地存储里的一段 JWT，
 /// 见 [undergraduateSystem]。
-class UndergraduateRepository {
-  UndergraduateRepository(this._sessions);
+class UndergraduateRepository implements TimetableSource {
+  UndergraduateRepository(this._sessions, this._cache, {required this.tintSlots});
 
   final SessionManager _sessions;
+
+  /// 课表与学期清单落盘，与研究生课表同一个理由：变化慢，而最需要它的时候恰恰是
+  /// 信号不好的时候。成绩不落盘。
+  final JsonCache _cache;
+
+  /// 色板有多少档，见 [storedTints]。
+  final int tintSlots;
+
+  static const _resService = 'https://jw.ruc.edu.cn/resService/jwxtpt/v1';
+
+  /// 教务的接口地址都是「路径 + 资源码 + 接口码」，照网页 `api.json` 里的抄。
+  static Uri _endpoint(String path, String resource, String api) =>
+      Uri.parse('$_resService/$path')
+          .replace(queryParameters: {'resourceCode': resource, 'apiCode': api});
+
+  Future<Map<String, dynamic>> _post(Uri url, Object body) async =>
+      asJsonObject((await _sessions.post(undergraduateSystem, url, body)).data);
+
+  static const _termsKey = 'terms';
+  static String _timetableKey(Term term) => 'timetable-${term.code}';
+  static String _tintsKey(Term term) => 'tints-${term.code}';
+
+  /// 当前学期的代码，读学期清单时记下，[defaultTerm] 要用。毕业了就是 null。
+  String? _currentTerm;
+
+  @override
+  Future<List<Term>> terms() async {
+    final dictionary = await _post(
+        _endpoint('jczy/jwPublic_dic/findPublicDic', 'ZYGL08',
+            'com.qzdatasoft.jwPublic.controller.JwPublicController.findPublicDic'),
+        {'JwPublicXnxq': {}});
+    final user = await _post(
+        _endpoint('jczy/userIndex/findUserDetail', 'XSMH0701',
+            'jwPublic.controller.UserIndexController.findUserDetail'),
+        const {});
+    // 学生信息只存用得上的那两项，不把整份个人信息落盘。
+    final info = (user['data'] as Map?)?['xsInfo'] as Map?;
+    final body = {
+      'dictionary': dictionary,
+      'user': {
+        'errorCode': user['errorCode'],
+        'data': {
+          'xsInfo': {'rxnf': info?['rxnf'], 'xz_name': info?['xz_name']},
+        },
+      },
+    };
+    await _cache.write(_termsKey, body);
+    return _parseTerms(body);
+  }
+
+  @override
+  Future<Cached<List<Term>>?> cachedTerms() async {
+    final cached = await _cache.read(_termsKey);
+    return cached?.map((body) => _parseTerms(asJsonObject(body)));
+  }
+
+  List<Term> _parseTerms(Map<String, dynamic> body) {
+    final (terms, current) = parseJwTerms(
+        asJsonObject(body['dictionary']), asJsonObject(body['user']));
+    _currentTerm = current;
+    return terms;
+  }
+
+  @override
+  Term defaultTerm(List<Term> terms) => defaultJwTerm(terms, _currentTerm);
+
+  /// 一个学期的整份课表：作息时间、排课、没排课的课、校历，四样一起存。
+  @override
+  Future<TermTimetable> timetable(Term term) async {
+    final modes = await _post(
+        _endpoint('xsd/xsdjsjygl_info/searchPkgl002List', 'XSMH0701',
+            'jw.xsd.xsdInfo.controller.XsdJsjyglController.searchPkgl002List'),
+        {'jczy013id': term.code});
+    final arrangements = await _post(
+        _endpoint('xsd/xsdqxxkb_info/searchOneXskbList', 'XSMH0701',
+            'jw.xsd.xsdInfo.controller.XsdQxxkbController.searchOneXskbList'),
+        {'jczy013id': term.code, 'pkgl002id': jwModeId(modes)});
+    final unscheduled = await _post(
+        _endpoint('xsd/xsdqxxkb_info/findNoKb', 'XSMH0701',
+            'jw.xsd.xsdInfo.controller.XsdQxxkbController.findNoKb'),
+        {'jczy013id': term.code});
+    final calendar = await _post(
+        _endpoint('jczy/educationInfo_jxzlInfo/findWeekCalendarList', 'XSMH0701',
+            'com.qzdatasoft.jw.jczy.educationinfo.controller.WeekCalendarInfoController.findWeekCalendarList'),
+        {'xnxq': term.code});
+    final body = {
+      'modes': modes,
+      'arrangements': arrangements,
+      'unscheduled': unscheduled,
+      'calendar': calendar,
+    };
+    final timetable = _build(term, body);
+    await _cache.write(_timetableKey(term), body);
+    return TermTimetable(timetable, await _tints(term, timetable));
+  }
+
+  @override
+  Future<Cached<TermTimetable>?> cachedTimetable(Term term) async {
+    final cached = await _cache.read(_timetableKey(term));
+    if (cached == null) return null;
+    final timetable = _build(term, asJsonObject(cached.value));
+    return Cached(
+      value: TermTimetable(timetable, await _tints(term, timetable)),
+      fetchedAt: cached.fetchedAt,
+    );
+  }
+
+  static Timetable _build(Term term, Map<String, dynamic> body) {
+    final (monday, weeks) = parseJwCalendar(asJsonObject(body['calendar']));
+    return buildJwTimetable(
+      term,
+      arrangements: asJsonObject(body['arrangements']),
+      unscheduled: asJsonObject(body['unscheduled']),
+      periods: parseJwPeriods(asJsonObject(body['modes'])),
+      firstMonday: monday,
+      weekCount: weeks,
+    );
+  }
+
+  Future<CourseTints> _tints(Term term, Timetable timetable) =>
+      storedTints(_cache, _tintsKey(term), timetable, slots: tintSlots);
+
+  /// 丢掉本机存的课表与学期清单。换身份时用。
+  Future<void> clearCache() => _cache.clear();
 
   static const _api = 'https://jw.ruc.edu.cn/resService/jwxtpt/v1/xsd/cjgl_xsxdsq';
 

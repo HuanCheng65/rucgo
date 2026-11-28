@@ -47,7 +47,9 @@ Future<void> main() async {
       tintSlots: CoursePalette.count);
   final smartcard = SmartcardRepository(sessions, ExchangeLog(smartcardLocal));
   final booking = BookingRepository(sessions);
-  final undergraduate = UndergraduateRepository(sessions);
+  final undergraduate = UndergraduateRepository(
+      sessions, await JsonCache.open('undergraduate'),
+      tintSlots: CoursePalette.count);
 
   // 仓库在外面只造一份：换身份时重建的是界面与 provider 的状态，仓库里该丢的东西
   // 由换身份那一步自己清掉（见 IdentitySwitch）。

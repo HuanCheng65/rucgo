@@ -11,6 +11,7 @@ import '../systems/graduate/graduate_repository.dart';
 import '../systems/portal/identity.dart';
 import '../systems/portal/portal_repository.dart';
 import '../systems/smartcard/smartcard_repository.dart';
+import '../systems/undergraduate/undergraduate_repository.dart';
 import 'dependencies.dart';
 
 /// 这个人名下的全部身份与现在登录的那一个，各带培养层次。存在本机，见
@@ -40,6 +41,7 @@ final identitySwitchProvider = Provider<IdentitySwitch>(
     sessions: ref.watch(sessionManagerProvider),
     portal: ref.watch(portalRepositoryProvider),
     graduate: ref.watch(graduateRepositoryProvider),
+    undergraduate: ref.watch(undergraduateRepositoryProvider),
     smartcard: ref.watch(smartcardRepositoryProvider),
   ),
   name: 'identitySwitch',
@@ -58,6 +60,7 @@ class IdentitySwitch {
     required this.sessions,
     required this.portal,
     required this.graduate,
+    required this.undergraduate,
     required this.smartcard,
   });
 
@@ -65,6 +68,7 @@ class IdentitySwitch {
   final SessionManager sessions;
   final PortalRepository portal;
   final GraduateRepository graduate;
+  final UndergraduateRepository undergraduate;
   final SmartcardRepository smartcard;
 
   /// 换成 [identity]。
@@ -92,6 +96,7 @@ class IdentitySwitch {
     await sessions.clear();
     smartcard.forgetLanding();
     await graduate.clearCache();
+    await undergraduate.clearCache();
     await portal.clearCache();
     await portal.forgetAccount();
   }
@@ -108,6 +113,7 @@ class IdentitySwitch {
     sessions.forgetCredentials();
     smartcard.forgetLanding();
     await graduate.clearCache();
+    await undergraduate.clearCache();
     await portal.clearCache();
   }
 

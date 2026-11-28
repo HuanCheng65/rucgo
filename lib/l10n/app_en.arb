@@ -396,7 +396,6 @@
   "gradesOpenJw": "Open academic system",
   "gradesLevelUnknown": "Grades for {level} are not supported",
   "@gradesLevelUnknown": {"placeholders": {"level": {"type": "String"}}},
-  "timetableUndergrad": "View undergraduate timetables in the academic system",
   "accessDenied": "The current identity is not authorized to use this service",
   "actionSwitchIdentity": "Switch identity",
   "gradeTeacher": "Teacher",
@@ -406,5 +405,7 @@
   "gradePoint": "Grade point",
   "gradeFlag": "Note",
   "gradePercent": "Percentage score",
-  "gradeScale": "Grading"
+  "gradeScale": "Grading",
+  "timetableWeeksLabel": "Weeks {weeks}",
+  "@timetableWeeksLabel": {"placeholders": {"weeks": {"type": "String"}}}
 }

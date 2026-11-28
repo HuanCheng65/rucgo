@@ -4,18 +4,8 @@ import '../cache.dart';
 import '../json.dart';
 import 'course_tints.dart';
 import 'grades.dart';
+import 'timetable_source.dart';
 import 'timetable.dart';
-
-/// 一个学期的课表，连同每门课分到的颜色。
-///
-/// 两者一起交出去，是因为分色要读写磁盘，而 [Timetable] 是一个纯粹由 JSON 装配出来
-/// 的模型，不该碰存储。
-class TermTimetable {
-  const TermTimetable(this.timetable, this.tints);
-
-  final Timetable timetable;
-  final CourseTints tints;
-}
 
 /// 研究生教育信息系统的数据接口。
 ///
@@ -27,7 +17,7 @@ class TermTimetable {
 /// 不删**：占几十 KB，而没网时想翻上学期的课表，那正是唯一一份能翻的东西。取数与
 /// 读缓存分成两个方法，由界面决定先画哪个——把「先拿旧的顶上、同时去要新的」这条
 /// 策略藏进仓库，调用方就说不清屏幕上那份是什么时候的了。
-class GraduateRepository {
+class GraduateRepository implements TimetableSource {
   GraduateRepository(this._sessions, this._cache, {required this.tintSlots});
 
   final SessionManager _sessions;
@@ -60,10 +50,15 @@ class GraduateRepository {
     return parseGrades(asJsonObject(response.data));
   }
 
+  /// 当前学期就是清单第一条，见 [terms]。
+  @override
+  Term defaultTerm(List<Term> terms) => terms.first;
+
   /// 已开放课表的学年学期，新的在前。
   ///
   /// **当前学期就取第一条**，不自己按日期推。学校的网页也是这么做的，而「现在是
   /// 哪个学期」在放假与学期交界那几周并没有一个能算出来的答案。
+  @override
   Future<List<Term>> terms() async {
     final response = await _sessions.postForm(
       graduateSystem,
@@ -79,6 +74,7 @@ class GraduateRepository {
   /// 上次取回来的学期清单。没存过返回 null。
   ///
   /// 没有它，离线时连「该显示哪个学期」都答不出来，缓存下来的课表也就取不出来。
+  @override
   Future<Cached<List<Term>>?> cachedTerms() async {
     final cached = await _cache.read(_termsKey);
     return cached?.map((body) => _parseTerms(asJsonObject(body)));
@@ -91,6 +87,7 @@ class GraduateRepository {
   /// 打服务端。
   ///
   /// 没选课的学期返回的是空的 `rwList`／`jgList`，那不是错误，是一份空课表。
+  @override
   Future<TermTimetable> timetable(Term term) async {
     final response = await _sessions.postForm(
       graduateSystem,
@@ -105,6 +102,7 @@ class GraduateRepository {
   }
 
   /// 上次取回来的那个学期的课表。没存过返回 null。
+  @override
   Future<Cached<TermTimetable>?> cachedTimetable(Term term) async {
     final cached = await _cache.read(_timetableKey(term));
     if (cached == null) return null;
@@ -116,21 +114,8 @@ class GraduateRepository {
     );
   }
 
-  /// 这学期每门课分到色板的哪一档，按需补齐并存下来。
-  ///
-  /// **存下来是为了增退课时其余的课不换色**，理由见 [CourseTints]。写回只在真的变了
-  /// 的时候发生，翻周、切页反复读同一份课表不会一直写盘。
-  Future<CourseTints> _tints(Term term, Timetable timetable) async {
-    final stored = CourseTints.fromJson((await _cache.read(_tintsKey(term)))?.value);
-    final tints = stored.reconcile(
-      [for (final course in timetable.courses) course.classCode],
-      slotCount: tintSlots,
-    );
-    if (!tints.sameAs(stored)) {
-      await _cache.write(_tintsKey(term), tints.toJson());
-    }
-    return tints;
-  }
+  Future<CourseTints> _tints(Term term, Timetable timetable) =>
+      storedTints(_cache, _tintsKey(term), timetable, slots: tintSlots);
 
   static List<Term> _parseTerms(Map<String, dynamic> body) => [
         for (final row in gsappRows(body, 'kfdxnxqcx')) Term.fromJson(row),

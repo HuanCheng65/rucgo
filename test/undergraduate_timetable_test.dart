@@ -1,0 +1,178 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/design/theme.dart';
+import 'package:rucgo/l10n/l10n.dart';
+import 'package:rucgo/state/dependencies.dart';
+import 'package:rucgo/systems/cache.dart';
+import 'package:rucgo/systems/graduate/course_tints.dart';
+import 'package:rucgo/systems/graduate/graduate_repository.dart';
+import 'package:rucgo/systems/graduate/timetable.dart';
+import 'package:rucgo/systems/graduate/timetable_source.dart' show TermTimetable;
+import 'package:rucgo/systems/json.dart';
+import 'package:rucgo/systems/portal/identity.dart';
+import 'package:rucgo/systems/portal/portal_repository.dart';
+import 'package:rucgo/systems/portal/schedule.dart';
+import 'package:rucgo/systems/undergraduate/jw_timetable.dart';
+import 'package:rucgo/systems/undergraduate/undergraduate_repository.dart';
+import 'package:rucgo/ui/timetable/timetable_page.dart';
+
+/// 2026-11-28 从本科教务「学生课表」页取下的真实返回（2025-2026 秋季学期，已删去
+/// 工号、附件这类字段）。学期清单是从真实清单里挑的几条；未排课那一行是照网页表格
+/// 的列编的——真实返回那学期是空的。
+Map<String, dynamic> _fixture() => asJsonObject(
+    File('test/fixtures/undergraduate_timetable.json').readAsStringSync());
+
+Timetable _timetable() {
+  final f = _fixture();
+  final (monday, weeks) = parseJwCalendar(f['calendar']);
+  return buildJwTimetable(
+    const Term(code: '2025-2026-1', name: '2025-2026学年秋季学期'),
+    arrangements: f['list'],
+    unscheduled: f['nokb'],
+    periods: parseJwPeriods(f['modes']),
+    firstMonday: monday,
+    weekCount: weeks,
+  );
+}
+
+void main() {
+  group('学期', () {
+    test('只留在读期间的，寒暑假不列；毕业了没有当前学期', () {
+      final f = _fixture();
+      final (terms, current) = parseJwTerms(f['terms'], f['user']);
+
+      expect(terms.map((t) => t.code),
+          ['2025-2026-4', '2025-2026-2', '2025-2026-1', '2022-2023-1']);
+      expect(current, isNull);
+    });
+
+    test('毕业了默认最后一个春季或秋季学期，不是空的小学期', () {
+      final f = _fixture();
+      final (terms, current) = parseJwTerms(f['terms'], f['user']);
+
+      expect(defaultJwTerm(terms, current).code, '2025-2026-2');
+    });
+  });
+
+  test('大节拆成小节，起止按大节均分', () {
+    final periods = parseJwPeriods(_fixture()['modes']);
+
+    expect(periods.length, 14);
+    expect((periods[0].from, periods[0].to),
+        (const Duration(hours: 8), const Duration(hours: 8, minutes: 45)));
+    expect(periods[1].to, const Duration(hours: 9, minutes: 30));
+  });
+
+  test('校历给出第一周的星期一与周数', () {
+    final (monday, weeks) = parseJwCalendar(_fixture()['calendar']);
+
+    expect(monday, DateTime(2025, 9, 8));
+    expect(weeks, 18);
+  });
+
+  test('排课按星期节次周次装配，没排课的课也在清单里', () {
+    final t = _timetable();
+    final parallel = t.courses.firstWhere((c) => c.className == '并行计算01班');
+    final blocks = t.meetingsOf(parallel);
+
+    expect(blocks.map((m) => (m.weekday, m.fromPeriod, m.toPeriod)),
+        containsAll([(2, 9, 10), (3, 5, 6)]));
+    // 第 5 周停了一次。
+    expect(blocks.firstWhere((m) => m.weekday == 2).inWeek(5), isFalse);
+    expect(blocks.firstWhere((m) => m.weekday == 2).inWeek(6), isTrue);
+    expect(t.weekOf(DateTime(2025, 9, 16)), 2);
+
+    final practice = t.courses.firstWhere((c) => c.className == '毕业实习01班');
+    expect(t.meetingsOf(practice), isEmpty);
+  });
+
+  testWidgets('本科身份的课表页画出本科教务的课', (tester) async {
+    tester.view.physicalSize = const Size(390 * 3, 844 * 3);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(ProviderScope(
+      retry: (_, _) => null,
+      overrides: [
+        portalRepositoryProvider.overrideWithValue(_Portal()),
+        undergraduateRepositoryProvider.overrideWithValue(_Undergraduate()),
+        graduateRepositoryProvider.overrideWithValue(_NoGraduate()),
+      ],
+      child: MaterialApp(
+        localizationsDelegates: L10n.localizationsDelegates,
+        supportedLocales: L10n.supportedLocales,
+        locale: const Locale('zh'),
+        theme: rucTheme(Brightness.light),
+        home: const Scaffold(body: TimetablePage()),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('并行计算01班'), findsWidgets);
+    expect(find.text('毕业实习01班'), findsOneWidget);
+  });
+}
+
+class _Portal implements PortalRepository {
+  @override
+  Future<Account> account() async => const Account(
+        identities: [
+          Identity(code: '2022000000', name: '某某', category: '校友', alumni: true,
+              orgCode: '101700', orgName: '信息学院', levelText: '本科'),
+        ],
+        currentCode: '2022000000',
+      );
+
+  @override
+  Future<Cached<CalendarNotes>?> cachedCalendarNotes(
+          {required DateTime from, required DateTime to}) async =>
+      null;
+
+  @override
+  Future<CalendarNotes> calendarNotes(
+          {required DateTime from, required DateTime to}) async =>
+      const CalendarNotes.empty();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw StateError('课表页不该用到 ${invocation.memberName}');
+}
+
+class _Undergraduate implements UndergraduateRepository {
+  static const _term = Term(code: '2025-2026-1', name: '2025-2026学年秋季学期');
+
+  @override
+  Future<List<Term>> terms() async => const [_term];
+
+  @override
+  Future<Cached<List<Term>>?> cachedTerms() async => null;
+
+  @override
+  Term defaultTerm(List<Term> terms) => terms.first;
+
+  @override
+  Future<TermTimetable> timetable(Term term) async {
+    final t = _timetable();
+    return TermTimetable(
+        t,
+        const CourseTints.empty().reconcile(
+            [for (final c in t.courses) c.classCode],
+            slotCount: 12));
+  }
+
+  @override
+  Future<Cached<TermTimetable>?> cachedTimetable(Term term) async => null;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw StateError('课表页不该用到 ${invocation.memberName}');
+}
+
+class _NoGraduate implements GraduateRepository {
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw StateError('本科身份不该用到研究生系统 ${invocation.memberName}');
+}

@@ -255,13 +255,16 @@ class CourseTask {
 
 /// 一个学期的整份课表。
 class Timetable {
+  /// [firstMonday] 由数据源给出时直接用（本科教务的校历里就有）；不给就按研究生
+  /// 系统的办法从各门课的首次上课日期推，见 [_deriveFirstMonday]。
   Timetable({
     required this.term,
     required this.courses,
     required this.meetings,
     required this.periodPlans,
+    DateTime? firstMonday,
   })  : weekCount = meetings.fold(0, (n, m) => m.weeks.length > n ? m.weeks.length : n),
-        firstMonday = _deriveFirstMonday(courses, meetings) {
+        firstMonday = firstMonday ?? _deriveFirstMonday(courses, meetings) {
     _checkJoins(courses, meetings, periodPlans);
   }
 
@@ -319,6 +322,12 @@ class Timetable {
       periodPlans[meeting.planCode] ??
       (throw FormatException('排课引用了节次方案 ${meeting.planCode}，'
           '但方案里只有 ${periodPlans.keys.toList()}'));
+
+  /// [course] 的全部排课块。
+  List<Meeting> meetingsOf(CourseTask course) => [
+        for (final meeting in meetings)
+          if (meeting.classCode == course.classCode) meeting,
+      ];
 
   /// [meeting] 属于哪条教学任务。
   CourseTask courseOf(Meeting meeting) => courses.firstWhere(

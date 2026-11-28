@@ -663,7 +663,6 @@
   "gradesOpenJw": "打开教务系统",
   "gradesLevelUnknown": "不支持查询{level}成绩",
   "@gradesLevelUnknown": {"placeholders": {"level": {"type": "String"}}},
-  "timetableUndergrad": "本科课表请于教务系统查看",
   "accessDenied": "当前身份无权使用此服务",
   "actionSwitchIdentity": "切换身份",
   "gradeTeacher": "教师",
@@ -673,5 +672,7 @@
   "gradePoint": "学分绩点",
   "gradeFlag": "成绩标志",
   "gradePercent": "百分制成绩",
-  "gradeScale": "成绩分制"
+  "gradeScale": "成绩分制",
+  "timetableWeeksLabel": "{weeks}周",
+  "@timetableWeeksLabel": {"placeholders": {"weeks": {"type": "String"}}}
 }

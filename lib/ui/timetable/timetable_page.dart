@@ -11,6 +11,7 @@ import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
 import '../../systems/graduate/course_tints.dart';
 import '../../systems/graduate/graduate_repository.dart';
+import '../../systems/graduate/timetable_source.dart';
 import '../../systems/graduate/timetable.dart';
 import '../../state/dependencies.dart';
 import '../../state/identity.dart';
@@ -19,7 +20,6 @@ import '../../systems/portal/schedule.dart';
 import '../async_view.dart';
 import '../failure.dart';
 import '../format.dart';
-import '../web_page.dart';
 
 /// 「课表」页。
 ///
@@ -30,13 +30,44 @@ import '../web_page.dart';
 /// 整学期的数据一次取回，翻周只在本地筛，不再打服务端。理由见
 /// [GraduateRepository.timetable]。
 ///
-/// 状态留在这一页里，不进共享的 provider：先画磁盘缓存、再联网替换、失败时旧表与
-/// 失败同时说，这套次序只有这一页用，拆出去只是把同一段逻辑挪个地方。
-class TimetablePage extends ConsumerStatefulWidget {
+/// 课表从哪里来按当前身份的培养层次定：研究生取研究生系统，本科（含校友）取本科
+/// 教务。两边交出的是同一种课表，画法一样，见 [TimetableSource]。
+class TimetablePage extends ConsumerWidget {
   const TimetablePage({super.key});
 
   @override
-  ConsumerState<TimetablePage> createState() => _TimetablePageState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final account = ref.watch(accountProvider);
+    if (!account.showsValue) {
+      return SafeArea(
+        child: RucAsync(
+          value: account,
+          onRetry: () => ref.invalidate(accountProvider),
+          data: (_) => const SizedBox.shrink(),
+        ),
+      );
+    }
+    final undergraduate =
+        account.requireValue.current.level == StudyLevel.undergraduate;
+    return _TimetableView(
+      // 换了来源就是另一张表，状态从头来。
+      key: ValueKey(undergraduate),
+      source: undergraduate
+          ? ref.watch(undergraduateRepositoryProvider)
+          : ref.watch(graduateRepositoryProvider),
+    );
+  }
+}
+
+/// 状态留在这一页里，不进共享的 provider：先画磁盘缓存、再联网替换、失败时旧表与
+/// 失败同时说，这套次序只有这一页用，拆出去只是把同一段逻辑挪个地方。
+class _TimetableView extends ConsumerStatefulWidget {
+  const _TimetableView({super.key, required this.source});
+
+  final TimetableSource source;
+
+  @override
+  ConsumerState<_TimetableView> createState() => _TimetablePageState();
 }
 
 /// 屏幕上正显示的那一份：学期清单、课表，以及它是什么时候取回来的。
@@ -53,7 +84,7 @@ class _Shown {
   final DateTime fetchedAt;
 }
 
-class _TimetablePageState extends ConsumerState<TimetablePage> {
+class _TimetablePageState extends ConsumerState<_TimetableView> {
   /// 屏幕上那一份。可能来自缓存，也可能是刚取回来的。
   _Shown? _shown;
 
@@ -101,18 +132,19 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
   }
 
   Future<void> _load([Term? term]) async {
-    final graduate = ref.read(graduateRepositoryProvider);
+    final source = widget.source;
     setState(() => _refreshing = true);
 
     // 第一步：把存着的那份先画出来。没网时这就是全部；有网时它顶到新的回来为止，
     // 省掉一次空屏。缓存本身读不出来不算「没有缓存」，那是真出了错，照常抛。
-    final cachedTerms = await graduate.cachedTerms();
+    final cachedTerms = await source.cachedTerms();
     final terms = cachedTerms?.value ?? _shown?.terms;
-    final chosen = term ?? terms?.firstOrNull;
+    final chosen = term ??
+        (terms == null || terms.isEmpty ? null : source.defaultTerm(terms));
     if (chosen != null &&
         terms != null &&
         _shown?.timetable.term.code != chosen.code) {
-      final cached = await graduate.cachedTimetable(chosen);
+      final cached = await source.cachedTimetable(chosen);
       if (!mounted) return;
       setState(() {
         // 换学期时，上一个学期的表必须先撤下来。留着它，万一新学期既没缓存又取不
@@ -133,14 +165,14 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
 
     // 第二步：联网要新的。
     final fresh = await AsyncValue.guard(() async {
-      final terms = await graduate.terms();
+      final terms = await source.terms();
       if (terms.isEmpty) {
-        throw StateError('研究生系统没有给出任何已开放课表的学期');
+        throw StateError('课表来源没有给出任何学期');
       }
-      // 当前学期取清单第一条，不自己按日期推——放假与学期交界那几周，「现在是
-      // 哪个学期」并没有一个算得出来的答案，学校的网页也是这么取的。
-      final pick = term ?? terms.first;
-      return _Shown(terms, await graduate.timetable(pick), DateTime.now());
+      // 默认学期由来源决定，不自己按日期推——放假与学期交界那几周，「现在是哪个
+      // 学期」并没有一个算得出来的答案，两个系统的网页也都是取服务端说的当前学期。
+      final pick = term ?? source.defaultTerm(terms);
+      return _Shown(terms, await source.timetable(pick), DateTime.now());
     });
 
     if (!mounted) return;
@@ -220,29 +252,6 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     final shown = _shown;
-
-    // 课表取自研究生系统。本科（含校友）身份在那里没有课表，接口一律 403；与其
-    // 显示一个看不懂的失败，不如直说去哪里看。
-    if (ref.watch(accountProvider).value?.current.level ==
-        StudyLevel.undergraduate) {
-      return SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, Gap.xxl),
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(Gap.xs, Gap.m, 0, Gap.l),
-              child: Text(l10n.tabTimetable, style: context.type.pageTitle),
-            ),
-            RucMessage(
-              text: l10n.timetableUndergrad,
-              actionLabel: l10n.gradesOpenJw,
-              onAction: () => openInApp(context,
-                  Uri.parse('https://jw.ruc.edu.cn/'), l10n.gradesOpenJw),
-            ),
-          ],
-        ),
-      );
-    }
 
     return SafeArea(
       child: RefreshIndicator(
@@ -454,7 +463,8 @@ class _TimetablePageState extends ConsumerState<TimetablePage> {
       context: context,
       backgroundColor: context.colors.surface,
       showDragHandle: true,
-      builder: (_) => _CourseSheet(course: course, meeting: meeting),
+      builder: (_) => _CourseSheet(
+          timetable: _shown!.timetable, course: course, meeting: meeting),
     );
   }
 }
@@ -1554,8 +1564,8 @@ class _CourseList extends StatelessWidget {
           for (final course in timetable.courses)
             RucListRow(
               title: course.className,
-              meta: course.scheduled
-                  ? [course.teachers, course.placement]
+              meta: _scheduled(timetable, course)
+                  ? [course.teachers, _placement(l10n, timetable, course)]
                       .where((s) => s.isNotEmpty)
                       .join(' · ')
                   : l10n.timetableUnscheduled,
@@ -1569,8 +1579,13 @@ class _CourseList extends StatelessWidget {
 
 /// 一门课的详情。
 class _CourseSheet extends StatelessWidget {
-  const _CourseSheet({required this.course, required this.meeting});
+  const _CourseSheet({
+    required this.timetable,
+    required this.course,
+    required this.meeting,
+  });
 
+  final Timetable timetable;
   final CourseTask course;
 
   /// 从表上点进来时带着那一块，从清单点进来时没有。带着的时候多说一句这一块是
@@ -1597,8 +1612,12 @@ class _CourseSheet extends StatelessWidget {
             _field(context, l10n.timetableFieldRoom, block.room),
             _field(context, l10n.timetableFieldWeeks, block.weeksLabel),
           ] else
-            _field(context, l10n.timetableFieldTime,
-                course.scheduled ? course.placement : l10n.timetableUnscheduled),
+            _field(
+                context,
+                l10n.timetableFieldTime,
+                _scheduled(timetable, course)
+                    ? _placement(l10n, timetable, course)
+                    : l10n.timetableUnscheduled),
           _field(context, l10n.timetableFieldTeachers, course.teachers),
           _field(context, l10n.timetableFieldClass, course.className),
           _field(context, l10n.timetableFieldCourseCode, course.courseCode),
@@ -1649,6 +1668,26 @@ double? nowOffset(List<Period> rows, Duration now, double rowHeight) {
     }
   }
   return null;
+}
+
+/// 这门课有没有排课：研究生系统看它自己给的上课时间地点，本科教务没给那一段，
+/// 看有没有排课块。
+bool _scheduled(Timetable timetable, CourseTask course) =>
+    course.scheduled || timetable.meetingsOf(course).isNotEmpty;
+
+/// 上课时间地点。研究生系统给了拼好的一段就照用；没给（本科教务）就用排课块拼，
+/// 每块「周次 星期 节次 教室」。
+String _placement(L10n l10n, Timetable timetable, CourseTask course) {
+  if (course.placement.isNotEmpty) return course.placement;
+  return [
+    for (final m in timetable.meetingsOf(course))
+      [
+        l10n.timetableWeeksLabel(m.weeksLabel),
+        _weekdayName(l10n, m.weekday),
+        l10n.timetablePeriods(m.fromPeriod, m.toPeriod),
+        m.room,
+      ].where((s) => s.isNotEmpty).join(' '),
+  ].join('；');
 }
 
 String _weekdayName(L10n l10n, int weekday) => switch (weekday) {

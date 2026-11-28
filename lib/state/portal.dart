@@ -2,11 +2,14 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../systems/graduate/timetable_source.dart';
+import '../systems/portal/identity.dart';
 import '../systems/portal/notice.dart';
 import '../systems/portal/portal_repository.dart';
 import '../systems/portal/schedule.dart';
 import '../systems/portal/service_app.dart';
 import 'dependencies.dart';
+import 'identity.dart';
 
 /// 门户的数据：日程、通知、服务清单。
 PortalRepository _repo(Ref ref) {
@@ -33,11 +36,15 @@ final todayScheduleProvider = FutureProvider<ScheduleDay>((ref) async {
 /// 本身显示不出来；同一份缓存坏了，课表页打开时会照常把错误报出来，不会被这里藏住。
 final scheduleCoursesProvider =
     FutureProvider<Map<String, ({String course, int tint})>>((ref) async {
-  final graduate = ref.watch(graduateRepositoryProvider);
+  // 课表按身份来自研究生系统或本科教务，配色跟着同一个来源。
+  final level = (await ref.watch(accountProvider.future)).current.level;
+  final TimetableSource source = level == StudyLevel.undergraduate
+      ? ref.watch(undergraduateRepositoryProvider)
+      : ref.watch(graduateRepositoryProvider);
   try {
-    final term = (await graduate.cachedTerms())?.value.firstOrNull;
-    if (term == null) return const {};
-    final cached = await graduate.cachedTimetable(term);
+    final terms = (await source.cachedTerms())?.value;
+    if (terms == null || terms.isEmpty) return const {};
+    final cached = await source.cachedTimetable(source.defaultTerm(terms));
     if (cached == null) return const {};
     final shown = cached.value;
     return {

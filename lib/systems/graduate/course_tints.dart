@@ -1,3 +1,6 @@
+import '../cache.dart';
+import 'timetable.dart';
+
 /// 每门课分到色板上的哪一档。
 ///
 /// **这份对应关系是存在磁盘上的，不是每次算出来的。**算的办法都有各自的毛病：
@@ -102,4 +105,23 @@ class CourseTints {
           entry.key as String: entry.value as int,
     });
   }
+}
+
+/// 读出 [key] 下存着的配色，按 [timetable] 的课补齐，变了才写回。
+///
+/// **存下来是为了增退课时其余的课不换色**，理由见 [CourseTints]。研究生与本科两个
+/// 课表来源共用这一步。
+Future<CourseTints> storedTints(
+  JsonCache cache,
+  String key,
+  Timetable timetable, {
+  required int slots,
+}) async {
+  final stored = CourseTints.fromJson((await cache.read(key))?.value);
+  final tints = stored.reconcile(
+    [for (final course in timetable.courses) course.classCode],
+    slotCount: slots,
+  );
+  if (!tints.sameAs(stored)) await cache.write(key, tints.toJson());
+  return tints;
 }
