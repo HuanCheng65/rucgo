@@ -15,6 +15,7 @@ import 'package:rucgo/systems/portal/portal_repository.dart';
 import 'package:rucgo/systems/undergraduate/transcript.dart';
 import 'package:rucgo/systems/undergraduate/undergraduate_repository.dart';
 import 'package:rucgo/ui/courses/grades_page.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// 样本第一行是 2026-11-28 取下的真实返回（已脱敏，通过制）；后两行照它的字段编了
 /// 一门百分制、一门没及格的，守住分制与及格的读法。
@@ -25,6 +26,21 @@ Map<String, dynamic> _undergrad() => asJsonObject(
     File('test/fixtures/undergraduate_grades.json').readAsStringSync());
 
 /// 账号记录里只有一个身份，层次由测试给。
+/// 只记在内存里的设置存储，看「看过的」游标写没写。
+class _Prefs implements SharedPreferencesWithCache {
+  final values = <String, Object>{};
+
+  @override
+  String? getString(String key) => values[key] as String?;
+
+  @override
+  Future<void> setString(String key, String value) async => values[key] = value;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw StateError('成绩页不该用到 ${invocation.memberName}');
+}
+
 class _Portal implements PortalRepository {
   _Portal(this.level);
 
@@ -144,7 +160,10 @@ void main() {
     });
   });
 
+  late _Prefs prefs;
+
   Future<void> show(WidgetTester tester, String level) async {
+    prefs = _Prefs();
     tester.view.physicalSize = const Size(390 * 3, 844 * 3);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
@@ -154,6 +173,7 @@ void main() {
         portalRepositoryProvider.overrideWithValue(_Portal(level)),
         graduateRepositoryProvider.overrideWithValue(_Graduate()),
         undergraduateRepositoryProvider.overrideWithValue(_Undergraduate()),
+        preferencesProvider.overrideWithValue(prefs),
       ],
       child: MaterialApp(
         localizationsDelegates: L10n.localizationsDelegates,
@@ -174,6 +194,10 @@ void main() {
     expect(find.text('92'), findsOneWidget);
     // 没及格的那门不算进学期学分。
     expect(find.text('2 学分'), findsOneWidget);
+    // 打开成绩页就算看过了：「看过的」游标记下了每门课，不含分数原文。
+    final seen = prefs.values['watch.grades.seen']! as String;
+    expect(seen, isNot(contains('92')));
+    expect(seen, contains('|'));
   });
 
   testWidgets('本科身份：本科教务的成绩，顶上是总绩点', (tester) async {

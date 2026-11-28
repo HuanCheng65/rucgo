@@ -10,6 +10,7 @@ import 'package:intl/intl.dart';
 
 import '../../../l10n/l10n.dart';
 import '../../../state/booking.dart';
+import '../../../state/grade_watch.dart';
 import '../../../state/portal.dart';
 import '../../../state/smartcard.dart';
 import '../../booking/room_timeline.dart';
@@ -63,6 +64,13 @@ TileLevel balanceLevel(WidgetRef ref) {
   if (cents < balanceUrgentCents) return TileLevel.urgent;
   if (cents < balanceAttentionCents) return TileLevel.attention;
   return TileLevel.calm;
+}
+
+/// 新成绩：有新出分就提醒，不会紧急。
+TileLevel newGradesLevel(WidgetRef ref) {
+  final changes = ref.watch(newGradesProvider).value;
+  if (changes == null || changes.isEmpty) return TileLevel.calm;
+  return TileLevel.attention;
 }
 
 /// 通知：有未读就提醒，不会紧急。

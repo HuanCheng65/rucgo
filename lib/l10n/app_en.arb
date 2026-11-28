@@ -622,5 +622,11 @@
   "tileClassUnit": "classes",
   "tileNoClasses": "No classes",
   "tileService": "University service",
-  "tileServiceGone": "This service is no longer listed"
+  "tileServiceGone": "This service is no longer listed",
+  "tileNewGrades": "New grades",
+  "tileNoNewGrades": "No new grades",
+  "tileCourseCount": "{count} courses",
+  "@tileCourseCount": {"placeholders": {"count": {"type": "int"}}},
+  "tileGradesOut": "Graded",
+  "tileGradesOutUnit": "new"
 }

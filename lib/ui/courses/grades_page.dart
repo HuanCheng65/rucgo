@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../design/components.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../state/grade_watch.dart';
 import '../../state/graduate.dart';
 import '../../state/identity.dart';
 import '../../systems/graduate/grades.dart';
@@ -17,11 +18,26 @@ import '../web_page.dart';
 ///
 /// 做成原生，是因为研究生系统那一页在手机上没法看：横向撑到 1152 像素，还禁止
 /// 缩放。课表、培养方案这些仍是网页，在服务页「学校服务」的「课程」里。
-class GradesPage extends ConsumerWidget {
+class GradesPage extends ConsumerStatefulWidget {
   const GradesPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<GradesPage> createState() => _GradesPageState();
+}
+
+class _GradesPageState extends ConsumerState<GradesPage> {
+  @override
+  void initState() {
+    super.initState();
+    // 打开成绩页、成绩到手，就算看过了：「新成绩」磁贴不再提这几门。已经取到的
+    // 也要算，所以立即触发一次。
+    ref.listenManual(gradeRecordsProvider, (_, records) {
+      if (records.hasValue && !records.isLoading) markGradesSeen(ref);
+    }, fireImmediately: true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     final account = ref.watch(accountProvider);
 

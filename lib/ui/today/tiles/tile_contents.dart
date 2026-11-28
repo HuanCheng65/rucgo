@@ -17,6 +17,7 @@ import '../../../l10n/l10n.dart';
 import '../../../net/http_client.dart';
 import '../../../state/academic.dart';
 import '../../../state/booking.dart';
+import '../../../state/grade_watch.dart';
 import '../../../state/portal.dart';
 import '../../../state/smartcard.dart';
 import '../../../state/term_calendar.dart';
@@ -1688,5 +1689,84 @@ class ServiceTile extends ConsumerWidget {
       return TileFrame(extent: extent, label: l10n.tileService, body: _Note(l10n.tileServiceGone, extent: extent));
     }
     return IconTile(extent: extent, icon: Icons.public_rounded, label: app.name, image: app.icon);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 新成绩
+// ---------------------------------------------------------------------------
+
+/// 打开成绩页以来新出的成绩，见 [newGradesProvider]。
+///
+/// 一年里只有出分那几周有内容，适合叠在别的磁贴下面：有新出分时进入「注意」，
+/// 智能叠放自动翻上来。分数默认不写在这里（「今天」页常被旁人看到），只写课名。
+class NewGradesTile extends ConsumerWidget {
+  const NewGradesTile({super.key, required this.extent});
+
+  final TileExtent extent;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = L10n.of(context);
+    final t = context.type;
+    final label = l10n.tileNewGrades;
+    final changes = ref.watch(newGradesProvider);
+    if (!changes.showsValue) {
+      return TileState(
+        value: changes,
+        onRetry: () => ref.invalidate(gradeRecordsProvider),
+        extent: extent,
+        label: label,
+      );
+    }
+    final fresh = changes.requireValue.all;
+    if (fresh.isEmpty) {
+      return TileFrame(extent: extent, label: label, body: _Note(l10n.tileNoNewGrades, extent: extent));
+    }
+    final count = l10n.tileCourseCount(fresh.length);
+    final names = fresh.map((g) => g.course).join('、');
+    if (extent.single) {
+      return TileFrame(extent: extent, label: label, body: _Figure(Text(count, style: t.figureS)));
+    }
+    if (extent.w == 1) {
+      return TileFrame(
+        extent: extent,
+        label: label,
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (extent.h >= 3) Text(names, maxLines: 3, overflow: TextOverflow.ellipsis, style: t.rowMeta),
+            _Figure(Text('${fresh.length}', style: t.figureL)),
+            Text(l10n.tileGradesOut, style: t.rowMeta),
+          ],
+        ),
+      );
+    }
+    if (extent.h == 1) {
+      return TileFrame(extent: extent, label: label, body: _Line(lead: count, text: names));
+    }
+    if (extent.w == 2 && extent.h == 2) {
+      return TileFrame(
+        extent: extent,
+        label: label,
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _Figure(FigureWithUnit(figure: '${fresh.length}', unit: l10n.tileGradesOutUnit, style: t.figureL)),
+            Text(names, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.rowMeta),
+          ],
+        ),
+      );
+    }
+    return TileFrame(
+      extent: extent,
+      label: label,
+      meta: count,
+      rows: [
+        for (final g in fresh) _Row(text: g.course, trailing: l10n.tileGradesOut),
+      ],
+    );
   }
 }

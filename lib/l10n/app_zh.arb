@@ -880,5 +880,11 @@
   "tileClassUnit": "节课",
   "tileNoClasses": "没有课",
   "tileService": "学校服务",
-  "tileServiceGone": "这项服务已不在清单里"
+  "tileServiceGone": "这项服务已不在清单里",
+  "tileNewGrades": "新成绩",
+  "tileNoNewGrades": "没有新出分",
+  "tileCourseCount": "{count} 门",
+  "@tileCourseCount": {"placeholders": {"count": {"type": "int"}}},
+  "tileGradesOut": "已出分",
+  "tileGradesOutUnit": "门新出分"
 }

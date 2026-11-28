@@ -6,6 +6,7 @@ import '../../../state/portal.dart';
 import '../../card/pay_code_page.dart';
 import '../../card/scan_page.dart';
 import '../../card/trades_page.dart';
+import '../../courses/grades_page.dart';
 import '../../services/features.dart';
 import '../../web_page.dart';
 import 'tile_contents.dart';
@@ -161,6 +162,19 @@ final List<TileSpec> tileSpecs = [
     size: (2, 2),
     build: (extent) => WeekTile(extent: extent),
     open: (_, nav) async => nav.openTimetable(),
+  ),
+  TileSpec(
+    id: 'newGrades',
+    kind: TileKind.info,
+    icon: Icons.new_releases_outlined,
+    label: (l10n) => l10n.tileNewGrades,
+    min: (1, 1),
+    max: (4, 3),
+    size: (2, 2),
+    build: (extent) => NewGradesTile(extent: extent),
+    open: (context, _) => Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => const GradesPage())),
+    level: newGradesLevel,
   ),
   TileSpec(
     id: 'weekClasses',
