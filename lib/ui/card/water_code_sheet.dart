@@ -8,6 +8,7 @@ import '../../state/dependencies.dart';
 import '../../state/smartcard.dart';
 import '../../systems/smartcard/smartcard.dart';
 import '../async_view.dart';
+import '../failure.dart';
 
 /// 用水码：淋浴与开水机通用的六位数，当天有效。
 ///
@@ -34,6 +35,16 @@ class _WaterCodeSheetState extends ConsumerState<WaterCodeSheet> {
   /// 申请那一下的结果。没点过为 null；失败了就显示失败，不退回申请按钮。
   AsyncValue<void>? _applied;
 
+  @override
+  void initState() {
+    super.initState();
+    // 申请时会话失效、在别处登录回来之后，这里要退回申请前的样子，别一直停在
+    // 「需要登录」上。
+    ref.listenManual(signInEpochProvider, (_, _) {
+      if (mounted) setState(() => _applied = null);
+    });
+  }
+
   Future<void> _apply() async {
     setState(() => _applied = const AsyncLoading());
     final repo = ref.read(smartcardRepositoryProvider);
@@ -51,6 +62,7 @@ class _WaterCodeSheetState extends ConsumerState<WaterCodeSheet> {
     final c = context.colors;
     final t = context.type;
     final applied = _applied;
+    final water = ref.watch(waterCodeProvider);
 
     return SafeArea(
       child: Padding(
@@ -67,9 +79,17 @@ class _WaterCodeSheetState extends ConsumerState<WaterCodeSheet> {
                 onRetry: _apply,
                 data: (_) => const SizedBox.shrink(),
               )
+            else if (applied is AsyncData &&
+                !water.isLoading &&
+                water.value == null &&
+                !water.hasError)
+              // 申请成功了，重取回来的当天记录里却没有码：两个接口对不上，直说。
+              RucFailure(
+                  error: StateError('申请用水码成功，但当天记录里没有这个码'),
+                  onRetry: () => ref.invalidate(waterCodeProvider))
             else
               RucAsync(
-                value: ref.watch(waterCodeProvider),
+                value: water,
                 onRetry: () => ref.invalidate(waterCodeProvider),
                 data: (code) => code == null
                     ? RucPillButton(

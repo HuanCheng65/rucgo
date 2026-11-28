@@ -74,14 +74,18 @@ class _NoticeListPageState extends ConsumerState<NoticeListPage> {
           children: [
             _header(context, filters),
             Divider(color: c.border, height: 0.5, thickness: 0.5),
+            // [_list] 要 watch 后面几页，直接在这里调用，订阅记在这一页的 build 上。
             Expanded(
-              child: RucAsync(
-                value: first,
-                onRetry: () => ref.invalidate(noticePageProvider((1, _query))),
-                data: (first) => first.items.isEmpty
-                    ? RucMessage(text: l10n.noticesEmpty)
-                    : _list(context, first),
-              ),
+              child: !first.showsValue
+                  ? RucAsync(
+                      value: first,
+                      onRetry: () =>
+                          ref.invalidate(noticePageProvider((1, _query))),
+                      data: (_) => const SizedBox.shrink(),
+                    )
+                  : first.requireValue.items.isEmpty
+                      ? RucMessage(text: l10n.noticesEmpty)
+                      : _list(context, first.requireValue),
             ),
           ],
         ),

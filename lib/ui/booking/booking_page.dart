@@ -66,14 +66,19 @@ class _BookingPageState extends ConsumerState<BookingPage> {
           ),
         ],
       ),
+      // 不把 [_body] 放进 RucAsync 的 data 回调：它里面要 watch 类型、日期、房间，
+      // 那几个订阅得记在这一页自己的 build 上，而不是子组件的。
       body: SafeArea(
-        child: RucAsync(
-          value: catalog,
-          onRetry: () => ref.invalidate(spaceCatalogProvider(l10n.campusMain)),
-          data: (catalog) => catalog.isEmpty
-              ? RucMessage(text: l10n.bookingVenuesEmpty)
-              : _body(context, catalog),
-        ),
+        child: !catalog.showsValue
+            ? RucAsync(
+                value: catalog,
+                onRetry: () =>
+                    ref.invalidate(spaceCatalogProvider(l10n.campusMain)),
+                data: (_) => const SizedBox.shrink(),
+              )
+            : catalog.requireValue.isEmpty
+                ? RucMessage(text: l10n.bookingVenuesEmpty)
+                : _body(context, catalog.requireValue),
       ),
     );
   }
