@@ -121,6 +121,10 @@ class _ScheduleCardState extends State<ScheduleCard> {
         child: child,
       );
 
+  /// 下一件事单独一块，其余的排在它下面的白底里。
+  ///
+  /// **下一节课整块用这门课的颜色，不在白卡片左边挂色条。**后者是用户明确否掉的
+  /// 那种一眼像模板的画法；整块底色与课表页的课程块是同一种语言。
   Widget _day(BuildContext context, ScheduleDay day) {
     final l10n = L10n.of(context);
     final c = context.colors;
@@ -133,33 +137,44 @@ class _ScheduleCardState extends State<ScheduleCard> {
         if (!e.allDay && e.to.isAfter(now)) e,
     ]..sort((a, b) => a.from.compareTo(b.from));
 
-    return _shell(
-      context,
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (allDay.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(Gap.xl + 2, Gap.l, Gap.xl, 0),
-              child: Text(
-                allDay.map((e) => e.title).join(' · '),
-                style: t.label.copyWith(color: c.brand),
-              ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (allDay.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Gap.xs, 0, Gap.xs, Gap.s),
+            child: Text(
+              allDay.map((e) => e.title).join(' · '),
+              style: t.label.copyWith(color: c.brand),
             ),
-          if (timed.isEmpty)
+          ),
+        if (timed.isEmpty)
+          _shell(
+            context,
             Padding(
               padding: const EdgeInsets.all(Gap.xl + 2),
-              child: Text(l10n.scheduleNothingLeft,
-                  style: t.heading),
-            )
-          else ...[
-            _Next(event: timed.first, course: _courses[timed.first.title]),
-            for (final event in timed.skip(1))
-              _Later(event: event, course: _courses[event.title]),
-            if (timed.length > 1) const SizedBox(height: Gap.s),
+              child: Text(l10n.scheduleNothingLeft, style: t.heading),
+            ),
+          )
+        else ...[
+          _Next(event: timed.first, course: _courses[timed.first.title]),
+          if (timed.length > 1) ...[
+            const SizedBox(height: Gap.m - 2),
+            _shell(
+              context,
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: Gap.s),
+                child: Column(
+                  children: [
+                    for (final event in timed.skip(1))
+                      _Later(event: event, course: _courses[event.title]),
+                  ],
+                ),
+              ),
+            ),
           ],
         ],
-      ),
+      ],
     );
   }
 }
@@ -180,52 +195,50 @@ class _Next extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = context.type;
-    final bar = course == null ? c.textPrimary : c.courses[course!.tint].surface;
+    // 课表里对得上的课用它的颜色；对不上的（自己加的日程、没开过课表页）用白底。
+    final tint = course == null ? null : c.courses[course!.tint % c.courses.length];
+    final bg = tint?.surface ?? c.surface;
+    final fg = tint?.text ?? c.textPrimary;
+    final soft = tint == null ? c.textSecondary : tint.text.withValues(alpha: 0.78);
     final meta = [
       if (event.location.isNotEmpty) event.location,
       ?_periods(event),
     ].join(' · ');
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(Gap.xl + 2, Gap.xl, Gap.xl + 2, Gap.xl),
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(
-              width: 6,
-              decoration: BoxDecoration(
-                  color: bar, borderRadius: BorderRadius.circular(3)),
-            ),
-            const SizedBox(width: Gap.l),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(course?.course ?? event.title,
-                      style: t.heading),
-                  if (meta.isNotEmpty) ...[
-                    const SizedBox(height: Gap.xs),
-                    Text(meta,
-                        style: t.body),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(width: Gap.m),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return Container(
+      padding: const EdgeInsets.all(Gap.xl + 2),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(Radii.card),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(DateFormat.Hm().format(event.from),
-                    style: t.figureL),
-                Text(DateFormat.Hm().format(event.to),
-                    style: t.figureS.copyWith(color: c.textSecondary)),
+                Text(course?.course ?? event.title,
+                    style: t.heading.copyWith(color: fg)),
+                if (meta.isNotEmpty) ...[
+                  const SizedBox(height: Gap.xs),
+                  Text(meta, style: t.body.copyWith(color: soft)),
+                ],
               ],
             ),
-          ],
-        ),
+          ),
+          const SizedBox(width: Gap.m),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(DateFormat.Hm().format(event.from),
+                  style: t.figureL.copyWith(color: fg)),
+              const SizedBox(height: Gap.s),
+              Text(DateFormat.Hm().format(event.to),
+                  style: t.figureS.copyWith(color: soft)),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -252,14 +265,14 @@ class _Later extends StatelessWidget {
                 style: t.figureS),
           ),
           Container(
-            width: 4,
-            height: 18,
+            width: 10,
+            height: 10,
             margin: const EdgeInsets.only(right: Gap.m),
             decoration: BoxDecoration(
               color: course == null
                   ? c.textTertiary
-                  : c.courses[course!.tint].surface,
-              borderRadius: BorderRadius.circular(2),
+                  : c.courses[course!.tint % c.courses.length].surface,
+              shape: BoxShape.circle,
             ),
           ),
           Expanded(
