@@ -83,7 +83,11 @@ class HallFormField extends FormBlock {
     this.defaultNow = false,
     this.defaultOption,
     this.userType,
+    this.person,
   });
+
+  /// 人员搜索栏的设置；不是人员搜索栏为 null。
+  final PersonSearch? person;
 
   /// 用户信息栏取的是哪一项，如 `mobile`、`email`（`userType`）。
   final String? userType;
@@ -108,6 +112,7 @@ class HallFormField extends FormBlock {
         defaultNow: defaultNow,
         defaultOption: defaultOption,
         userType: userType,
+        person: person,
       );
 
   /// 时间栏默认填当前时间（`defaulttime` 为 `thistime`）。
@@ -250,6 +255,60 @@ class FileLimits {
   final List<String> extensions;
 }
 
+/// 人员搜索栏（`dUserSearch`）的设置。搜谁、在哪个范围里搜由服务端按控件键定，
+/// 这里只要显示与存值用到的几样。
+class PersonSearch {
+  const PersonSearch({required this.show, required this.readShow, required this.fields});
+
+  /// 搜索结果每一行显示哪些字段（`selectShow`）：1 姓名、学院，2 姓名、工号，
+  /// 3 姓名、工号、学院，4 姓名、学院、邮箱，5 姓名、工号、手机。
+  final int show;
+
+  /// 选中后连同姓名存下、并拼成 `read_show_name` 的字段（`readShow`）；没设为
+  /// 只有姓名。
+  final List<String> readShow;
+
+  /// 按什么搜（`search_field`）：`name`、`number`，或两样都行。
+  final List<String> fields;
+
+  /// 结果一行要显示的字段名，照网页 `titleText`。
+  List<String> get shownFields => switch (show) {
+        1 => const ['name', 'college'],
+        2 => const ['name', 'number'],
+        3 => const ['name', 'number', 'college'],
+        4 => const ['name', 'college', 'email'],
+        5 => const ['name', 'number', 'mobile'],
+        _ => throw StateError('人员搜索的显示方式 $show'),
+      };
+}
+
+/// 选中搜索结果里的一行后存下的值，照网页 `liClick` 与 `getReadData`：
+/// `{uid, name, college, number, …readShow 的字段, read_show_name}`。`id` 为 -1 的
+/// （网页对外部人员的写法）不带 readShow 字段，显示名就是姓名。
+///
+/// 2026-11-29 在「校区文件传递申请」上点选核对过：存下的正是
+/// `uid`（数字）、`name`、`college`、`number`、`read_show_name`（等于姓名）。
+Map<String, Object?> personValue(PersonSearch search, Map<String, dynamic> row) {
+  final id = row['id'];
+  final value = <String, Object?>{
+    'uid': id,
+    'name': row['name'],
+    'college': row['college'],
+    'number': row['number'],
+    if (id != -1)
+      for (final f in search.readShow) f: row[f],
+  };
+  final readShow = search.readShow.isEmpty ? const ['name'] : search.readShow;
+  value['read_show_name'] = id == -1
+      ? row['name']
+      : [for (final f in readShow) if ('${value[f] ?? ''}'.isNotEmpty) '${value[f]}'].join(' ');
+  return value;
+}
+
+/// 清空人员搜索栏后的值（网页 `close` 写回 `{uid, name}`，渲染时再补上空的
+/// `read_show_name`）。
+const Map<String, Object?> emptyPersonValue = {'uid': '', 'name': '', 'read_show_name': ''};
+
 /// 打开表单时弹出的须知。
 class FormNotice {
   const FormNotice({required this.title, required this.content, required this.confirm, required this.countdown});
@@ -270,7 +329,6 @@ List<String> _fieldBlockers(HallFormField field, Map<String, dynamic> p) {
   return [
     ?switch (field.kind) {
       FieldKind.images => '上传图片',
-      FieldKind.person => '人员搜索',
       FieldKind.date => _dateBlocker(data),
       _ => null,
     },
@@ -292,6 +350,13 @@ String? _dateBlocker(Map data) {
   if ('${data['disableType'] ?? ''}'.isNotEmpty) return '限定可选范围的时间';
   return null;
 }
+
+/// 人员搜索的设置。
+PersonSearch _personSearch(Map<String, dynamic> data) => PersonSearch(
+    show: int.parse('${data['selectShow'] ?? '1'}'),
+    readShow: [for (final f in (data['readShow'] as List?) ?? const []) '$f'],
+    fields: [for (final f in (data['search_field'] as List?) ?? const []) '$f'],
+    );
 
 /// 权限值对应的状态，抄自网页 `getStatusByType`。
 Map<String, Object> _statusUnder(String auth) => switch (auth) {
@@ -440,6 +505,13 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
       reasons.add('没有选项的 $type');
       return null;
     }
+    // 人员搜索只认语料里见过的：没有默认人选、没有禁选的人。这两样网页会自动选上
+    // 搜到的第一个、或从结果里滤掉，还没做。
+    if (kind == FieldKind.person) {
+      final preset = data['default'];
+      if (preset is Map && '${preset['value'] ?? ''}'.isNotEmpty) reasons.add('带默认人选的人员搜索');
+      if (data['disabled'] is List && (data['disabled'] as List).isNotEmpty) reasons.add('有禁选人员的人员搜索');
+    }
     final placeholder = '${data['placeholder'] ?? ''}'.trim();
     // 用户信息由系统按发起人填好；设了「允许修改」的（联系电话、邮箱这类）才能改，
     // 其余不论权限都只读，与网页一致。
@@ -469,6 +541,7 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
       label: label(p),
       access: userLocked && access(p) != FieldAccess.hidden ? FieldAccess.readonly : access(p),
       userType: kind == FieldKind.user ? '${data['userType'] ?? ''}' : null,
+      person: kind == FieldKind.person ? _personSearch(data) : null,
       options: options,
       dateOnly: kind == FieldKind.date && data['datetype'] == 'date',
       multiple: type == 'dSelectV2' && data['isMultiple'] == true,
@@ -643,6 +716,8 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
         for (final column in columns) {
           // 只读的列（序号）由网页按行号填，这里还没做。
           if (column.access == FieldAccess.readonly) blockers.add('重复表里的只读列');
+          // 重复表里的人员搜索按行存值、按 `model` 搜，还没见过。
+          if (column.kind == FieldKind.person) blockers.add('重复表里的人员搜索');
           blockers.addAll(_fieldBlockers(column, all[column.key]!));
         }
       default:

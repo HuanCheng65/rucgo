@@ -225,6 +225,33 @@ class HallRepository {
     return more ? HallSubmitOutcome.nextStep : HallSubmitOutcome.done;
   }
 
+  /// 人员搜索栏搜人（网页 `dUserSearch.getUsers`）。在什么范围里搜、精确还是
+  /// 模糊，服务端按表单版本与控件键自己定；这里只送关键词。
+  ///
+  /// 返回每一行的原样（`id`、`name`、`number`、`college`，按显示方式还可能有
+  /// `email`、`mobile`），选中后要从中取字段存值，见 [personValue]。
+  Future<List<Map<String, dynamic>>> searchPeople(HallLaunch launch, HallForm form, String key, String keyword) async {
+    final response = await _sessions.postForm(
+      serviceHallSystem,
+      _base.resolve('site/user/form-search-user'),
+      {
+        'param': jsonEncode({
+          'keyword': keyword,
+          'form_version_id': form.formVersionId,
+          'component': key,
+          'default': {'type': '', 'value': ''},
+        }),
+        'starter_depart_id': '${launch.departId}',
+      },
+    );
+    final data = reserveObject(asJsonObject(response.data));
+    return switch (data['data']) {
+      final List rows => rows.cast<Map<String, dynamic>>(),
+      null => const [],
+      final other => throw FormatException('人员搜索的 data 是 ${other.runtimeType}'),
+    };
+  }
+
   /// 取一个数据源（`/site/data-source/detail`），返回接口的整个返回体 `{e, m, d}`
   /// ——`e` 为 -1（没有数据）、-2（提示）也是正常结果，由规则引擎照网页处理。
   ///

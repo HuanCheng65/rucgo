@@ -21,6 +21,7 @@ import '../failure.dart';
 import '../web_page.dart';
 import 'guide_view.dart';
 import 'hall_matter_page.dart';
+import 'hall_person_field.dart';
 
 /// 原生办理一个表单事项：读须知、填表、提交。
 ///
@@ -493,6 +494,8 @@ class _FillingState extends ConsumerState<_Filling> {
             value: _draft.valueOf(form, block.key),
             problem: _fieldProblems[block.key],
             onChanged: (v) => _set(form, block.key, v),
+            searchPeople: (keyword) =>
+                ref.read(hallRepositoryProvider).searchPeople(widget.launch, form, block.key, keyword),
           ));
         case FormRepeat():
           if (!_draft.visible(form, block.key)) continue;
@@ -523,6 +526,7 @@ class _FieldRow extends StatelessWidget {
     required this.value,
     required this.problem,
     required this.onChanged,
+    this.searchPeople,
   });
 
   final HallFormField field;
@@ -530,6 +534,9 @@ class _FieldRow extends StatelessWidget {
   final Object? value;
   final String? problem;
   final ValueChanged<Object?> onChanged;
+
+  /// 人员搜索栏怎么搜；别的栏用不到。
+  final HallPeopleSearch? searchPeople;
 
   @override
   Widget build(BuildContext context) {
@@ -550,7 +557,9 @@ class _FieldRow extends StatelessWidget {
               style: t.rowMeta,
             ),
           const SizedBox(height: Gap.xs),
-          editable ? _Editor(field: field, value: value, onChanged: onChanged) : _ReadOnly(field: field, value: value),
+          editable
+              ? _Editor(field: field, value: value, onChanged: onChanged, searchPeople: searchPeople)
+              : _ReadOnly(field: field, value: value),
           if (problem case final String message) ...[
             const SizedBox(height: Gap.xs),
             Text(message, style: t.rowMeta.copyWith(color: c.brand)),
@@ -585,11 +594,12 @@ class _ReadOnly extends StatelessWidget {
 
 /// 按栏的种类给填写方式。
 class _Editor extends StatelessWidget {
-  const _Editor({required this.field, required this.value, required this.onChanged});
+  const _Editor({required this.field, required this.value, required this.onChanged, this.searchPeople});
 
   final HallFormField field;
   final Object? value;
   final ValueChanged<Object?> onChanged;
+  final HallPeopleSearch? searchPeople;
 
   @override
   Widget build(BuildContext context) => switch (field.kind) {
@@ -600,7 +610,15 @@ class _Editor extends StatelessWidget {
         FieldKind.select => _SelectEditor(field: field, value: value, onChanged: onChanged),
         FieldKind.date => _DateEditor(field: field, value: value, onChanged: onChanged),
         FieldKind.files => _FilesEditor(field: field, value: value, onChanged: onChanged),
-        FieldKind.serial || FieldKind.images || FieldKind.person =>
+        FieldKind.person => HallPersonEditor(
+            field: field,
+            value: value,
+            // 重复表里的人员搜索被拦着（见 HallForm.fillBlockers），能走到这里的都是
+            // 顶层的栏，填写页总会给。
+            search: searchPeople ?? (throw StateError('${field.key} 没有搜索方式')),
+            onChanged: onChanged,
+          ),
+        FieldKind.serial || FieldKind.images =>
           throw StateError('${field.kind} 不该在这里填，见 HallForm.fillBlockers'),
       };
 }
