@@ -117,7 +117,7 @@ class RucListRow extends StatelessWidget {
   /// 标题前的角标。
   final String? badge;
 
-  /// 左侧的圆点标记，用于未读一类的状态。
+  /// 未读一类的圆点标记，挂在左边距里。
   final bool marked;
 
   final VoidCallback? onTap;
@@ -131,56 +131,62 @@ class RucListRow extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(
             horizontal: Gap.l, vertical: Gap.s + 2),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        // 圆点挂在左边距里，不占文字的位置：有没有圆点，标题都与别的列表行左对齐。
+        // 竖直方向与标题首行的视觉中线对齐；跟着字号走，不写死。
+        child: Stack(
+          clipBehavior: Clip.none,
           children: [
-            // 圆点与标题首行的视觉中线对齐；跟着字号走，不写死。
-            Padding(
-              padding: EdgeInsets.only(
-                  top: (t.rowTitle.fontSize! * t.rowTitle.height!) / 2 - 3),
-              child: SizedBox(
-                width: 6,
-                height: 6,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: marked ? c.brand : Colors.transparent,
-                  ),
+            if (marked)
+              Positioned(
+                left: -(Gap.l + _dot) / 2,
+                top: (t.rowTitle.fontSize! * t.rowTitle.height!) / 2 - _dot / 2,
+                child: _UnreadDot(color: c.brand),
+              ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text.rich(
+                  TextSpan(children: [
+                    if (badge != null) ...[
+                      WidgetSpan(
+                        alignment: PlaceholderAlignment.middle,
+                        child: RucBadge(label: badge!),
+                      ),
+                      const TextSpan(text: ' '),
+                    ],
+                    TextSpan(text: title),
+                  ]),
+                  style: t.rowTitle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                 ),
-              ),
-            ),
-            const SizedBox(width: Gap.s),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text.rich(
-                    TextSpan(children: [
-                      if (badge != null) ...[
-                        WidgetSpan(
-                          alignment: PlaceholderAlignment.middle,
-                          child: RucBadge(label: badge!),
-                        ),
-                        const TextSpan(text: ' '),
-                      ],
-                      TextSpan(text: title),
-                    ]),
-                    style: t.rowTitle,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  if (meta case final String meta when meta.isNotEmpty) ...[
-                    const SizedBox(height: 3),
-                    Text(meta, style: t.rowMeta),
-                  ],
+                if (meta case final String meta when meta.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Text(meta, style: t.rowMeta),
                 ],
-              ),
+              ],
             ),
           ],
         ),
       ),
     );
   }
+}
+
+/// 未读圆点的直径。
+const _dot = 6.0;
+
+class _UnreadDot extends StatelessWidget {
+  const _UnreadDot({required this.color});
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+        dimension: _dot,
+        child: DecoratedBox(
+            decoration: BoxDecoration(shape: BoxShape.circle, color: color)),
+      );
 }
 
 /// 表单行：左边是字段名，右边是当前取值，点开去改。
@@ -265,7 +271,7 @@ class RucCompactRow extends StatelessWidget {
 
   final String? badge;
 
-  /// 左侧的圆点标记，用于未读一类的状态。
+  /// 未读一类的圆点标记，挂在左边距里。
   final bool marked;
 
   final VoidCallback? onTap;
@@ -277,35 +283,37 @@ class RucCompactRow extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, Gap.s),
-        child: Row(
+        // 左边与卡片标题同一条线（[RucCard] 的标题缩进 Gap.xl）；圆点挂在这段
+        // 左边距的正中，不把标题往右推。
+        padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.s, Gap.l, Gap.s),
+        child: Stack(
+          clipBehavior: Clip.none,
+          alignment: Alignment.centerLeft,
           children: [
-            SizedBox(
-              width: 6,
-              height: 6,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: marked ? c.brand : Colors.transparent,
-                ),
+            if (marked)
+              Positioned(
+                left: -(Gap.xl + _dot) / 2,
+                child: _UnreadDot(color: c.brand),
               ),
+            Row(
+              children: [
+                if (badge != null) ...[
+                  RucBadge(label: badge!),
+                  const SizedBox(width: Gap.xs + 2),
+                ],
+                Expanded(
+                  child: Text(title,
+                      style: t.rowTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis),
+                ),
+                const SizedBox(width: Gap.s),
+                // 时间用等宽数字，右边缘才对得齐。
+                Text(trailing,
+                    style: t.rowMeta.copyWith(
+                        fontFeatures: const [FontFeature.tabularFigures()])),
+              ],
             ),
-            const SizedBox(width: Gap.s),
-            if (badge != null) ...[
-              RucBadge(label: badge!),
-              const SizedBox(width: Gap.xs + 2),
-            ],
-            Expanded(
-              child: Text(title,
-                  style: t.rowTitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis),
-            ),
-            const SizedBox(width: Gap.s),
-            // 时间用等宽数字，右边缘才对得齐。
-            Text(trailing,
-                style: t.rowMeta.copyWith(
-                    fontFeatures: const [FontFeature.tabularFigures()])),
           ],
         ),
       ),
