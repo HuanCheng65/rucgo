@@ -308,7 +308,9 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
         alignment: Alignment.topCenter,
         // 移除按钮伸出磁贴外一点，高度变化时不能裁掉它。
         clipBehavior: Clip.none,
-        child: SizedBox(
+        child: TileCell(
+          size: _cell,
+          child: SizedBox(
           height: rows == 0 ? 0 : _span(rows),
           child: Stack(
             clipBehavior: Clip.none,
@@ -353,6 +355,7 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
                   ),
             ],
           ),
+        ),
         ),
       );
     });

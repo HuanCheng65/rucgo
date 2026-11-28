@@ -18,17 +18,68 @@ PortalRepository _repo(Ref ref) {
   return ref.watch(portalRepositoryProvider);
 }
 
-/// 今天的日程。
-final todayScheduleProvider = FutureProvider<ScheduleDay>((ref) async {
-  final today = DateTime.now();
-  final days = await _repo(ref).schedule(from: today, to: today);
-  if (days.isEmpty) {
-    // 问的那天必然在返回里，哪怕它没有事。一天都没有说明接口的形状变了，
-    // 交出一份空日程会显示成「今天没有安排」，把故障说成了闲适。
-    throw StateError('日程接口没有返回今天，问的是 $today');
+/// 「今天」页日程磁贴要显示的：今天剩下的，或者往后最近有安排的那一天。
+class ScheduleOutlook {
+  const ScheduleOutlook({
+    required this.allDay,
+    required this.remaining,
+    this.ahead,
+    this.nextWeek = false,
+  });
+
+  /// 今天的整天事项（校历上的节日、调课说明）。
+  final List<ScheduleEvent> allDay;
+
+  /// 今天还没结束的、有时刻的事，早的在前。
+  final List<ScheduleEvent> remaining;
+
+  /// 今天剩下的没有了时，往后最近有安排的那一天；两周内都没有就是空。
+  final ScheduleDay? ahead;
+
+  /// [ahead] 在下周，不在本周。
+  final bool nextWeek;
+}
+
+/// 日程磁贴的数据。
+///
+/// 按周取：先取今天到本周日；今天剩下的没有了，就看本周后面最近有安排的那一天；
+/// 本周都没有，再取一次下周。**不把区间一次拉长**：实测区间拉到半年时服务端只回
+/// 校历、课整类消失（见 [PortalRepository.calendarNotes]），按周取则两类都在。
+final scheduleOutlookProvider = FutureProvider<ScheduleOutlook>((ref) async {
+  final repo = _repo(ref);
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final sunday = today.add(Duration(days: DateTime.daysPerWeek - today.weekday));
+  final week = await repo.schedule(from: today, to: sunday);
+
+  final todayDay = week.where((d) => d.day == today).firstOrNull;
+  if (todayDay == null) {
+    // 问的那天必然在返回里，哪怕它没有事。没有说明接口的形状变了，交出一份空
+    // 日程会显示成「今天没有安排」，把故障说成了闲适。
+    throw StateError('日程接口没有返回今天，问的是 $today 到 $sunday');
   }
-  return days.first;
-}, name: 'todaySchedule');
+  List<ScheduleEvent> timed(ScheduleDay d) => [for (final e in d.events) if (!e.allDay) e];
+  final allDay = [for (final e in todayDay.events) if (e.allDay) e];
+  final remaining = [for (final e in timed(todayDay)) if (e.to.isAfter(now)) e];
+  if (remaining.isNotEmpty) return ScheduleOutlook(allDay: allDay, remaining: remaining);
+
+  ScheduleDay? firstAfter(List<ScheduleDay> days, DateTime after) =>
+      (days.where((d) => d.day.isAfter(after) && timed(d).isNotEmpty).toList()
+            ..sort((a, b) => a.day.compareTo(b.day)))
+          .firstOrNull;
+
+  final later = firstAfter(week, today);
+  if (later != null) return ScheduleOutlook(allDay: allDay, remaining: const [], ahead: later);
+
+  final monday = sunday.add(const Duration(days: 1));
+  final next = await repo.schedule(from: monday, to: monday.add(const Duration(days: 6)));
+  return ScheduleOutlook(
+    allDay: allDay,
+    remaining: const [],
+    ahead: firstAfter(next, sunday),
+    nextWeek: true,
+  );
+}, name: 'scheduleOutlook');
 
 /// 日程里课的颜色：班级名（如「网络与通信01」）→ 课程名与色板序号。
 ///
