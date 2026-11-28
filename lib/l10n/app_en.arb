@@ -307,6 +307,8 @@
   "webLinkCopied": "Link copied",
   "webDownloading": "Downloading",
 
+  "todayDate": "{day}",
+  "todayWeekday": "{day}",
   "tabCard": "Card",
   "cardBalance": "Campus card",
   "cardElectricity": "Dorm power",

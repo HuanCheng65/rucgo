@@ -513,6 +513,21 @@
   "webLinkCopied": "链接已复制",
   "webDownloading": "正在下载",
 
+  "todayDate": "{day}",
+  "@todayDate": {
+    "description": "「今天」页的大标题，如「11月30日」。页面名「今天」已经在底栏上",
+    "placeholders": {
+      "day": { "type": "DateTime", "format": "MMMd" }
+    }
+  },
+  "todayWeekday": "{day}",
+  "@todayWeekday": {
+    "description": "标题右侧的星期，如「星期一」",
+    "placeholders": {
+      "day": { "type": "DateTime", "format": "EEEE" }
+    }
+  },
+
   "tabCard": "校园卡",
   "@tabCard": {
     "description": "底栏第三个标签页：余额、付款码、流水、用水、电费"

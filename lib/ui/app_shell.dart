@@ -40,7 +40,10 @@ class _AppShellState extends State<AppShell> {
       body: IndexedStack(
         index: _index,
         children: [
-          TodayPage(app: widget.app),
+          TodayPage(
+            app: widget.app,
+            onOpenCard: () => setState(() => _index = 2),
+          ),
           TimetablePage(app: widget.app),
           CardPage(app: widget.app),
           ServicesPage(app: widget.app),
