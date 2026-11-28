@@ -555,7 +555,7 @@ function __dataSource(vm, p, state) {
   var data = p.attr.data;
   if (data.onlyRefresh == 2) return;
   if (data.runStatus && data.runStatus.length) { __violate('数据源的运行状态限制'); return; }
-  if (data.activeType == 1) { __violate('按重复表逐行取的数据源'); return; }
+  if (data.activeType == 1) return __rowDataSource(vm, p, state);
   if (state.requested !== undefined) {
     if (!p.status.isshow) return;
     if (p.status.readonly && data.targetColumn != 2) return;
@@ -568,16 +568,7 @@ function __dataSource(vm, p, state) {
   else { __violate('数据源类型 ' + data.type); return; }
   if (!fire) return;
   state.requested = params;
-  var configure = {};
-  for (var s in (data.sourceConfig || {})) configure[s] = data.sourceConfig[s].value;
-  __E.dsRequests.push({
-    formId: vm.formId, key: p.key,
-    request: {
-      id: data.sourceid, configure: configure, inst_id: 0, app_id: vm.appId,
-      form_version_id: vm.formVersionId, component: p.key,
-      params: Object.assign({ formId: vm.formId, pluginKey: p.key }, params),
-    },
-  });
+  __pushRequest(vm, p, params);
 }
 
 function __dsParams(vm, data) {
@@ -588,23 +579,117 @@ function __dsParams(vm, data) {
     if (c.type == 1) {
       out[c.key] = vm.plugin.plugins[c.value] ? vm.plugin.plugins[c.value].data : '';
     } else if (c.type === 0 || c.type == 0) {
-      var m = /^\$EVN\.url_(reserve_id|inst_id)$/.exec(String(c.value));
-      if (!m) { __violate('数据源环境变量 ' + c.value); return null; }
-      // 发起时网址里没有申请号，网页也送空串。预约号则不同：要它的表单是预约大厅
-      // 转来的，没有预约号取回的是空的，表单填不成，网页上也一样。这种表单要从预约
-      // 进来，单独发起不了，算违规。
-      if (__E.env[m[1]] === undefined) {
-        if (m[1] === 'reserve_id') { __violate('数据源要预约号（须从预约进入）'); return null; }
-        out[c.key] = '';
-      } else {
-        out[c.key] = __E.env[m[1]];
-      }
+      var env = __envValue(String(c.value));
+      if (env === null) return null;
+      out[c.key] = env;
     } else {
       __violate('数据源条件类型 ' + c.type);
       return null;
     }
   }
   return out;
+}
+
+// 数据源条件里的环境值，照网页 evnHelper.get：不以 $EVN 开头的原样当字面量（如
+// accommodation）；$EVN.url_* 取网址里的参数。认不得的返回 null 并记违规。
+//
+// 发起时网址里没有申请号，网页也送空串。预约号则不同：要它的表单是预约大厅转来
+// 的，没有预约号取回的是空的，表单填不成，网页上也一样。这种表单要从预约进来，
+// 单独发起不了，算违规。
+function __envValue(value) {
+  if (value.split('.')[0] !== '$EVN') return value;
+  var m = /^\$EVN\.url_(reserve_id|inst_id)$/.exec(value);
+  if (!m) { __violate('数据源环境变量 ' + value); return null; }
+  if (__E.env[m[1]] !== undefined) return __E.env[m[1]];
+  if (m[1] === 'reserve_id') { __violate('数据源要预约号（须从预约进入）'); return null; }
+  return '';
+}
+
+// 按重复表逐行取的数据源（activeType 1），照网页 getParams 与 commonDataChange：
+// 条件里取列的，按 selectRetable 那个重复表的每一行取那一列（空着为 ""），并带上
+// 行号 rRetableRowNum；其余条件各行共用。整体有变（type 2）或第一次（type 1）
+// 时，逐行与上次比，只为变了的行发请求；行数比上次少（删了行）时一个都不发。
+function __rowDataSource(vm, p, state) {
+  var data = p.attr.data;
+  var table = vm.plugin.plugins[data.selectRetable];
+  if (!table) return;
+  if (table.attr && table.attr.setInfo && +table.attr.setInfo.pageSize) { __violate('分页重复表的逐行数据源'); return; }
+  if (state.requested !== undefined) {
+    if (!p.status.isshow) return;
+    if (p.status.readonly && data.targetColumn != 2) return;
+  }
+  var top = {}, columns = {};
+  var conditions = data.conditions || [];
+  for (var i = 0; i < conditions.length; i++) {
+    var c = conditions[i];
+    if (c.type == 1) {
+      var column = vm.plugin.rtplugins[c.value];
+      if (column && c.key) columns[c.key] = column.key;
+    } else {
+      var prefix = '$EVN.formData' + vm.formId + '_';
+      var value = String(c.value);
+      if (value.indexOf(prefix) !== -1) {
+        var own = vm.plugin.plugins[value.replace(prefix, '')];
+        if (!own) { __violate('数据源条件 ' + value); return; }
+        top[c.key] = own.data;
+      } else {
+        var env = __envValue(value);
+        if (env === null) return;
+        top[c.key] = env;
+      }
+    }
+  }
+  var rows = (table.data || []).map(function (row, index) {
+    var r = {};
+    for (var k in columns) r[k] = row[columns[k]] !== undefined ? row[columns[k]] : '';
+    r.rRetableRowNum = index;
+    return r;
+  });
+  var now = Object.assign({}, top, { paramsData: rows });
+  var fire;
+  if (data.type == 2) fire = state.requested === undefined || JSON.stringify(now) !== JSON.stringify(state.requested);
+  else if (data.type == 1) fire = state.requested === undefined;
+  else { __violate('数据源类型 ' + data.type); return; }
+  if (!fire) return;
+  var before = state.requested || {};
+  var last = before.paramsData || [];
+  if (rows.length >= last.length) {
+    rows.forEach(function (row, index) {
+      var a = Object.assign({}, top, row);
+      var b = Object.assign({}, before, last[index] || {});
+      delete b.paramsData;
+      if (!__rowParamsChanged(data, a, b)) return;
+      __pushRequest(vm, p, Object.assign({}, top, row));
+    });
+  }
+  state.requested = __copy(now);
+}
+
+// 网页 compareParams 对一行的比较：非触发条件的键加行号。
+function __rowParamsChanged(data, now, before) {
+  var a = {}, b = {};
+  (data.conditions || []).forEach(function (c) {
+    if (c.isTrigger) return;
+    a[c.key] = now[c.key] !== undefined ? now[c.key] : null;
+    b[c.key] = before[c.key] !== undefined ? before[c.key] : null;
+  });
+  a.rRetableRowNum = now.rRetableRowNum;
+  b.rRetableRowNum = before.rRetableRowNum !== undefined ? before.rRetableRowNum : null;
+  return JSON.stringify(a) !== JSON.stringify(b);
+}
+
+function __pushRequest(vm, p, params) {
+  var data = p.attr.data;
+  var configure = {};
+  for (var s in (data.sourceConfig || {})) configure[s] = data.sourceConfig[s].value;
+  __E.dsRequests.push({
+    formId: vm.formId, key: p.key,
+    request: {
+      id: data.sourceid, configure: configure, inst_id: 0, app_id: vm.appId,
+      form_version_id: vm.formVersionId, component: p.key,
+      params: Object.assign({ formId: vm.formId, pluginKey: p.key }, params),
+    },
+  });
 }
 
 function __paramsChanged(data, now, before) {
@@ -618,7 +703,7 @@ function __paramsChanged(data, now, before) {
 }
 
 // 取回来的数据填回去（ddatasource.setPluginData）。
-function __applyDataSource(formId, key, response) {
+function __applyDataSource(formId, key, response, params) {
   var vm = __E.forms[formId];
   var p = vm.plugin.plugins[key];
   var data = p.attr.data;
@@ -634,6 +719,8 @@ function __applyDataSource(formId, key, response) {
         __setOne(vm, data, target, v, conf.targetColumn);
         if (conf.twoKey) __setOne(vm, data, target, list[conf.twoKey] !== undefined ? list[conf.twoKey] : '', conf.twoTargetColumn);
       }
+    } else if (data.resultKey === 'setrplugin' && data.activeType == 1) {
+      __setRow(vm, data, list, params ? params.rRetableRowNum : undefined);
     } else if (data.resultKey === 'autoplugin' || data.resultKey === 'setrplugin') {
       __violate('数据源回填方式 ' + data.resultKey);
     } else {
@@ -926,8 +1013,27 @@ function engineSet(formId, key, valueJson) {
   return __result();
 }
 
-function engineDataSource(formId, key, responseJson) {
-  __applyDataSource(String(formId), key, JSON.parse(responseJson));
+// 逐行取的数据源回来，照网页 setRpluginData 填进那一行：mapConfig 的每一列取结果
+// 里对应的值（为假时写 ""），按 targetColumn 填值；twoKey 再填一次。
+function __setRow(vm, data, list, row) {
+  var table = vm.plugin.plugins[data.selectRetable];
+  if (row === undefined || !table || !table.data || !table.data[row]) { __violate('逐行数据源找不到第 ' + row + ' 行'); return; }
+  var rows = __copy(table.data);
+  function put(column, value, targetColumn) {
+    var tc = targetColumn ? targetColumn : data.targetColumn;
+    if (tc != 1) { __violate('逐行数据源按 targetColumn ' + tc + ' 回填'); return; }
+    rows[row][column] = value;
+  }
+  for (var column in (data.mapConfig || {})) {
+    var conf = data.mapConfig[column];
+    put(column, list[conf.key] ? list[conf.key] : '', conf.targetColumn);
+    if (conf.twoKey) put(column, list[conf.twoKey] ? list[conf.twoKey] : '', conf.twoTargetColumn);
+  }
+  table.data = rows;
+}
+
+function engineDataSource(formId, key, responseJson, paramsJson) {
+  __applyDataSource(String(formId), key, JSON.parse(responseJson), paramsJson ? JSON.parse(paramsJson) : undefined);
   __settle();
   return __result();
 }

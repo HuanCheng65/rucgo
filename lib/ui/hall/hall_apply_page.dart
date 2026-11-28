@@ -184,10 +184,12 @@ class _FillingState extends ConsumerState<_Filling> {
     if (_fetching) return;
     final repo = ref.read(hallRepositoryProvider);
     final queue = <DataSourceRequest>[];
+    // 同一个数据源（逐行取的是同一行）只留最新的那次。
+    Object? row(DataSourceRequest r) => (r.request['params'] as Map?)?['rRetableRowNum'];
     void enqueue(Iterable<DataSourceRequest> requests) {
       for (final r in requests) {
         queue
-          ..removeWhere((q) => q.formId == r.formId && q.key == r.key)
+          ..removeWhere((q) => q.formId == r.formId && q.key == r.key && row(q) == row(r))
           ..add(r);
       }
     }

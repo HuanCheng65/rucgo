@@ -274,4 +274,47 @@ void mountTests() {
     expect(draft.valueOf(f, 'Count_1'), {'type': 0, 'value': 5});
     expect(draft.violations, isEmpty);
   });
+
+  test('逐行取的数据源：按行组参数，只为变了的行取，回来填进那一行', () {
+    final f = parseHallForm(syntheticRepeatForm(const {'showIndex': false, 'initAddOne': false}, extra: {
+      'DataSource_1': {
+        'key': 'DataSource_1', 'type': 'dDataSource', 'description': '数据源', 'lkey': '', 'mobileshow': false,
+        'data': {'list': []}, 'initdata': {'list': []}, 'status': {'isshow': true, 'issave': true},
+        'attr': {
+          'data': {
+            'type': 2, 'sourceid': 9, 'activeType': 1, 'selectRetable': 'RepeatTable_1', 'resultKey': 'setrplugin',
+            'onlyRefresh': 1, 'runStatus': [], 'targetColumn': 1, 'sourceConfig': {},
+            'conditions': [
+              {'key': 'kw', 'type': 1, 'value': 'Input_2', 'isTrigger': 0},
+              {'key': 'kind', 'type': 0, 'value': 'accommodation', 'isTrigger': 0},
+            ],
+            'mapConfig': {'Input_1': {'key': 'one', 'targetColumn': ''}},
+          },
+          'style': {},
+        },
+      },
+    }), const {}) as HallForm;
+    final draft = HallDraft.start(startTestEngine(), [f], const {}, appId: 1);
+    addTearDown(draft.dispose);
+    expect(draft.takeDataSources(), isEmpty);
+
+    draft.set(f, 'RepeatTable_1', [{'Input_1': '', 'Input_2': '甲'}]);
+    final first = draft.takeDataSources().single;
+    final fields = first.formFields();
+    expect((fields['params[kw]'], fields['params[kind]'], fields['params[rRetableRowNum]']), ('甲', 'accommodation', '0'));
+    draft.applyDataSource(first, {'e': 0, 'm': '', 'd': {'list': {'one': '结果甲'}}});
+    expect(draft.valueOf(f, 'RepeatTable_1'), [{'Input_1': '结果甲', 'Input_2': '甲'}]);
+
+    // 加一行：只取新的那行。
+    draft.set(f, 'RepeatTable_1', [{'Input_1': '结果甲', 'Input_2': '甲'}, {'Input_1': '', 'Input_2': '乙'}]);
+    final second = draft.takeDataSources().single;
+    expect(second.formFields()['params[rRetableRowNum]'], '1');
+    draft.applyDataSource(second, {'e': 0, 'm': '', 'd': {'list': {'one': '结果乙'}}});
+    expect((draft.valueOf(f, 'RepeatTable_1') as List)[1], {'Input_1': '结果乙', 'Input_2': '乙'});
+
+    // 删一行：不取。
+    draft.set(f, 'RepeatTable_1', [{'Input_1': '结果乙', 'Input_2': '乙'}]);
+    expect(draft.takeDataSources(), isEmpty);
+    expect(draft.violations, isEmpty);
+  });
 }

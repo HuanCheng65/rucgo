@@ -77,9 +77,11 @@ class HallEngine {
   HallEngineState set(int formId, String key, Object? value) =>
       _call('engineSet(${_literal('$formId')}, ${_literal(key)}, ${_literal(jsonEncode(value))})');
 
-  /// 把取回来的数据源结果（接口返回的整个 `{e, m, d}`）填回去并算到稳定。
-  HallEngineState dataSource(int formId, String key, Map<String, Object?> response) =>
-      _call('engineDataSource(${_literal('$formId')}, ${_literal(key)}, ${_literal(jsonEncode(response))})');
+  /// 把取回来的数据源结果（接口返回的整个 `{e, m, d}`）填回去并算到稳定。[request]
+  /// 是当初的请求：逐行取的要凭其中的行号找到那一行。
+  HallEngineState dataSource(DataSourceRequest request, Map<String, Object?> response) => _call(
+      'engineDataSource(${_literal('${request.formId}')}, ${_literal(request.key)}, '
+      '${_literal(jsonEncode(response))}, ${_literal(jsonEncode(request.request['params']))})');
 
   /// 提交前的检查，结果在 [HallEngineState.problems]。
   HallEngineState check() => _call('engineCheck()');

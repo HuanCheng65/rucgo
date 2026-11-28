@@ -125,7 +125,7 @@ class HallDraft {
 
   /// 把取回来的数据源结果填回去。
   void applyDataSource(DataSourceRequest request, Map<String, Object?> response) {
-    _take(_engine.dataSource(request.formId, request.key, response));
+    _take(_engine.dataSource(request, response));
     _mount();
   }
 

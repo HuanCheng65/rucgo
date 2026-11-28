@@ -43,8 +43,13 @@ Map<String, Object?> dateSettings({String type = 'date', String? bind, String? b
     };
 
 /// 一张只有一个重复表的合成定义：两列「序号」（Input_1）与「内容」（Input_2），
-/// 表头是两段文字。[setInfo] 是重复表的设置（`attr.setInfo`）。
-Map<String, dynamic> syntheticRepeatForm(Map<String, Object?> setInfo, {int id = 1}) {
+/// 表头是两段文字。[setInfo] 是重复表的设置（`attr.setInfo`），[extra] 是另加的
+/// 顶层控件（规则一类，不排进布局）。
+Map<String, dynamic> syntheticRepeatForm(
+  Map<String, Object?> setInfo, {
+  int id = 1,
+  Map<String, Map<String, Object?>> extra = const {},
+}) {
   Map<String, Object?> column(String key, String type, String label, Object? data) => {
         'key': key, 'type': type, 'description': label, 'data': data, 'initdata': data, 'lkey': 'RepeatTable_1',
         'pkey': 'RepeatTable_1', 'mobileshow': type != 'dOneInput',
@@ -78,6 +83,7 @@ Map<String, dynamic> syntheticRepeatForm(Map<String, Object?> setInfo, {int id =
             'style': {},
           },
         },
+        ...extra,
       },
       'rtplugins': {
         'Text_1': column('Text_1', 'dOneInput', '单行文本', '序号'),
