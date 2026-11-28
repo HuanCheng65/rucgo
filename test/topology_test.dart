@@ -236,6 +236,58 @@ void main() {
       expect(adapter.requested, hasLength(3));
     });
 
+    test('同一站点从 https 跳到 http 时换回 https，否则 Secure 的会话 Cookie 不发、绕回登录', () async {
+      // 学务中心：/me 跳到 http://xwzx.ruc.edu.cn/campus。浏览器自己升级成
+      // https，我们照做；别的主机上的 http 跳转原样跟随。
+      const me = 'https://xwzx.ruc.edu.cn/me';
+      final adapter = _ScriptedAdapter({
+        me: [_redirect('http://xwzx.ruc.edu.cn/campus')],
+        'https://xwzx.ruc.edu.cn/campus': [_redirect('http://go.ruc.edu.cn/index.html')],
+        'http://go.ruc.edu.cn/index.html': [_html('<!DOCTYPE html>')],
+      });
+      await _client(adapter).trace(Uri.parse(me));
+      expect(adapter.requested, [me, 'https://xwzx.ruc.edu.cn/campus', 'http://go.ruc.edu.cn/index.html']);
+    });
+
+    test('学务中心冷启动的长登录链（十几跳）走得完，不被当成循环', () async {
+      // 2026-11-29 量的冷启动链：自家 SSO → 自家 OAuth → /account/login → /auth/login
+      // → CAS OAuth → CAS 回调 → 自家回调 → /sso/callback → / → /me → /campus。
+      const api = 'https://xwzx.ruc.edu.cn/campus/v2/getlist?type=coming';
+      final hops = [for (var i = 0; i < 12; i++) 'https://xwzx.ruc.edu.cn/hop$i'];
+      final adapter = _ScriptedAdapter({
+        api: [_redirect(hops.first), _json('{"code":0,"data":{"count":0,"data":[]}}')],
+        for (var i = 0; i < hops.length - 1; i++) hops[i]: [_redirect(hops[i + 1])],
+        hops.last: [_redirect('https://xwzx.ruc.edu.cn/campus')],
+        'https://xwzx.ruc.edu.cn/campus': [_html('<!DOCTYPE html>')],
+      });
+      final response = await _client(adapter).fetch(Uri.parse(api), studentAffairsSystem);
+      expect(response.data, isA<Map>());
+    });
+
+    test('学务中心：登录链走完落在首页，原请求再发一次拿到数据', () async {
+      const api = 'https://xwzx.ruc.edu.cn/campus/v2/getlist?type=new';
+      const sso = 'https://xwzx.ruc.edu.cn/sso/callback?code=x';
+      final adapter = _ScriptedAdapter({
+        api: [_redirect(sso), _json('{"code":0,"data":{"count":0,"data":[]}}')],
+        sso: [_redirect('https://xwzx.ruc.edu.cn/me')],
+        'https://xwzx.ruc.edu.cn/me': [_redirect('http://xwzx.ruc.edu.cn/campus')],
+        'https://xwzx.ruc.edu.cn/campus': [_html('<!DOCTYPE html>')],
+      });
+
+      final response = await _client(adapter).fetch(Uri.parse(api), studentAffairsSystem);
+
+      expect(response.data, isA<Map>());
+      expect(adapter.requested, [
+        api,
+        sso,
+        'https://xwzx.ruc.edu.cn/me',
+        'https://xwzx.ruc.edu.cn/campus',
+        // 落在首页：走一次引导（就是首页），再把原请求发一次。
+        'https://xwzx.ruc.edu.cn/campus',
+        api,
+      ]);
+    });
+
     test('停在 CAS 登录页时抛出 SessionExpired，且不尝试模块初始化', () {
       final adapter = _ScriptedAdapter({
         probe: [_redirect(casLogin)],

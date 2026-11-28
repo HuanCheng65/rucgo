@@ -84,7 +84,9 @@ class RucHttp {
     if (adapter != null) _dio.httpClientAdapter = adapter;
   }
 
-  static const _maxHops = 10;
+  /// 与浏览器一致（Chrome 也是 20）。学务中心冷启动时的登录链要走十二三跳：
+  /// 自家 SSO、自家 OAuth、CAS 的 OAuth、回调、再回首页。
+  static const _maxHops = 20;
 
   final CookieJar jar;
   final Dio _dio;
@@ -359,9 +361,21 @@ class RucHttp {
         throw StateError('$current 返回 $status，但响应里没有 Location 头');
       }
       referer = current.toString();
-      current = current.resolve(location);
+      current = _keepHttps(current, current.resolve(location));
     }
 
     throw StateError('$url 的重定向超过 $_maxHops 跳，疑似循环');
   }
+
+  /// 同一个站点把自己从 https 跳到 http 时，照浏览器的做法换回 https。
+  ///
+  /// 学务中心（xwzx）登录后会跳到 `http://xwzx.ruc.edu.cn/campus`，而它的会话
+  /// Cookie 都带 `Secure`，明文请求里不发送。服务端于是当作没登录，再走一遍登录，
+  /// 回来又跳到 http，如此循环（2026-11-29 真机踩到）。浏览器在这一跳上自己把
+  /// http 升级成 https（Chrome 的 HTTPS 升级，网络面板里是一个 307），所以网页
+  /// 不出问题。只升级同一主机的降级：本来就只走 http 的站点不受影响。
+  static Uri _keepHttps(Uri from, Uri to) =>
+      from.scheme == 'https' && to.scheme == 'http' && to.host == from.host
+          ? to.replace(scheme: 'https', port: to.hasPort && to.port != 80 ? to.port : null)
+          : to;
 }

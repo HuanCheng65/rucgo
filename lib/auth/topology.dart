@@ -533,9 +533,10 @@ final smartcardSystem = RemoteSystem(
 /// 学务中心（xwzx，页面标题「微人大」）：第二课堂的活动、报名与积分。
 ///
 /// **认证方是 CAS 的 OAuth2，不是带 `service=` 的票据。**链条是
-/// `/Login?url=` → `cas/oauth2.0/authorize` →（已登录则静默放行）→
-/// `/auth/oauth2.0/cas/callback`。中间有一跳明文 http（`/me` 跳到
-/// `http://xwzx.ruc.edu.cn/campus`），安卓的网络安全配置已允许明文。
+/// `/sso/login` → 自家 `oauth2/authorize`（client_id `accounts.tiup.cn`）→
+/// `/account/login` → `/auth/login` → `cas/oauth2.0/authorize` →（已登录则静默
+/// 放行）→ 回调 → `/sso/callback` → `/` → `/me` → `http://…/campus`。最后那一跳
+/// 是明文 http，跟随时换回 https，见 `RucHttp`。
 ///
 /// **未登录时它也有两副面孔。**带 `X-Requested-With: XMLHttpRequest` 回 HTTP 401
 /// 加一段 JSON；不带就走上面那条重定向链，停在 CAS 登录页。本客户端不发那个头，
@@ -546,6 +547,12 @@ final studentAffairsSystem = RemoteSystem(
   provider: casProvider,
   // 只回几个待办计数，不带个人信息。
   probe: Uri.parse('https://xwzx.ruc.edu.cn/campus/Index/todo'),
+  // **登录链走完落在首页，不回到原来请求的接口。**链条的末段是
+  // `/sso/callback` → `/` → `/me` → `/campus`，原地址丢了，拿回来的是首页 HTML。
+  // 此时会话已经建好，借引导的机制把原请求再发一次即可。本客户端从不请求首页
+  // 本身，所以落在 `/campus` 只能是这种情况。
+  bootstrap: Uri.parse('https://xwzx.ruc.edu.cn/campus'),
+  needsBootstrap: (terminal, _) => terminal.host == 'xwzx.ruc.edu.cn' && terminal.path == '/campus',
   isUnauthenticated: terminatesAt('cas.ruc.edu.cn', '/cas/login'),
   cookiePaths: [
     Uri.parse('https://xwzx.ruc.edu.cn/'),
