@@ -194,6 +194,58 @@ void main() {
     expect([for (final c in sent) '${c.name}=${c.value}'], ['HuauAuthName=second']);
   });
 
+  group('从网页采来的网关 Cookie 与原生领的那份是同一条', () {
+    // 网页里过了二次验证，网关的 Cookie 在 WebView 那边；采过来要替换掉原生那份，
+    // 而不是在某个主机上另存一份——网关只认请求里先出现的那个。
+    (LatestValueJar, Directory) persisted() {
+      final dir = Directory.systemTemp.createTempSync('rucgo_webvpn');
+      return (
+        LatestValueJar(PersistCookieJar(
+            persistSession: true, storage: FileStorage('${dir.path}/'))),
+        dir,
+      );
+    }
+
+    Cookie fromGateway(String value) => Cookie.fromSetCookieValue('HuauAuthName=$value;'
+        'domain=.ruc.edu.cn;Path=/;Expires=Mon, 29-Nov-49 09:51:51 GMT');
+    final cas = Uri.parse('https://cas.ruc.edu.cn/');
+    final v = Uri.parse('https://v.ruc.edu.cn/');
+
+    test('采来的后到：替换原生那份', () async {
+      final (jar, dir) = persisted();
+      addTearDown(() => dir.deleteSync(recursive: true));
+
+      await jar.saveFromResponse(Uri.parse(signIn), [fromGateway('native')]);
+      await jar.saveFromResponse(
+          cas, [SessionStore.harvested('HuauAuthName', 'webview')]);
+
+      final sent = await jar.loadForRequest(v);
+      expect([for (final c in sent) '${c.name}=${c.value}'], ['HuauAuthName=webview']);
+    });
+
+    test('原生的后到：替换采来的那份', () async {
+      final (jar, dir) = persisted();
+      addTearDown(() => dir.deleteSync(recursive: true));
+
+      await jar.saveFromResponse(
+          cas, [SessionStore.harvested('HuauAuthName', 'webview')]);
+      await jar.saveFromResponse(Uri.parse(zz), [fromGateway('native')]);
+
+      final sent = await jar.loadForRequest(v);
+      expect([for (final c in sent) '${c.name}=${c.value}'], ['HuauAuthName=native']);
+    });
+
+    test('别的 Cookie 照旧只属于采集它的主机', () async {
+      final (jar, dir) = persisted();
+      addTearDown(() => dir.deleteSync(recursive: true));
+
+      await jar.saveFromResponse(cas, [SessionStore.harvested('CASTGC', 'tgc')]);
+
+      expect(await jar.loadForRequest(v), isEmpty);
+      expect([for (final c in await jar.loadForRequest(cas)) c.name], ['CASTGC']);
+    });
+  });
+
   test('没被拦的请求不碰网关', () async {
     final adapter = _ScriptedAdapter({
       zz: [_html('zz')],

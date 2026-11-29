@@ -50,16 +50,7 @@ class SessionStore {
           .getCookies(url: webview.WebUri(origin.toString()));
       final fresh = [
         for (final c in cookies)
-          // WebVPN 网关的 Cookie 作用于整个 .ruc.edu.cn，所以查哪个来源都会连带
-          // 返回。不能搬：原生这边会自己登录网关、领一份带 Domain 的，搬来的这份
-          // 则成了某个主机上永不更新的副本，与之同时发出。网关只认先出现的那个
-          // （2026-11-29 实测），副本一旧，原生请求就再也过不了网关。
-          if (!WebVpn.cookieNames.contains(c.name) && seen.add(c.name))
-            // 路径写死在根上。WebView 给的是不含 Path 的裸键值对，若不指定，
-            // Cookie 罐会拿**查询时用的那个地址**的路径去填——那是我们自己的
-            // 查法，不是这条 Cookie 的属性。CAS 的 SESSION 就是这样被存成
-            // `/cas/`，而服务端后来自己下发的同一条存在 `/cas`，两条并存。
-            io.Cookie(c.name, c.value.toString())..path = '/',
+          if (seen.add(c.name)) harvested(c.name, c.value.toString()),
       ];
       if (fresh.isEmpty) continue;
 
@@ -67,6 +58,24 @@ class SessionStore {
       saved += fresh.length;
     }
     return saved;
+  }
+
+  /// 把 WebView 给的一条裸键值对还原成罐子里该有的样子。
+  ///
+  /// 路径写死在根上。WebView 给的是不含 Path 的裸键值对，若不指定，Cookie 罐会拿
+  /// **查询时用的那个地址**的路径去填——那是我们自己的查法，不是这条 Cookie 的属
+  /// 性。CAS 的 SESSION 就是这样被存成 `/cas/`，而服务端后来自己下发的同一条存在
+  /// `/cas`，两条并存。
+  ///
+  /// WebVPN 网关的两个 Cookie 还要写回它们本来的作用域 `.ruc.edu.cn`。这样它们与
+  /// 原生自己登录网关领到的那份同键，后到的替换先到的：网页里过了 CAS 的二次身份
+  /// 验证，原生请求随即用得上，不必指望 CAS 把这次验证记在会话上。写成主机 Cookie
+  /// 则会成为某个主机上永不更新的副本、与原生那份一同发出，而网关只认先出现的那个
+  /// （2026-11-29 实测），副本一旧，原生请求就再也过不了网关。
+  static io.Cookie harvested(String name, String value) {
+    final cookie = io.Cookie(name, value)..path = '/';
+    if (WebVpn.cookieNames.contains(name)) cookie.domain = '.${WebVpn.cookieDomain}';
+    return cookie;
   }
 
   Future<List<io.Cookie>> cookiesFor(Uri origin) => jar.loadForRequest(origin);

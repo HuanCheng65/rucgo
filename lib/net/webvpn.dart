@@ -17,8 +17,9 @@
 abstract final class WebVpn {
   static const host = 'webvpn.ruc.edu.cn';
 
-  /// 网关凭据所在的两个 Cookie。
+  /// 网关凭据所在的两个 Cookie，作用于整个 [cookieDomain]。
   static const cookieNames = {'HuauAuthName', 'HuauAuthNameLogin'};
+  static const cookieDomain = 'ruc.edu.cn';
 
   /// 用 CAS 登录网关的入口。网页上「登录」按钮做的就是跳到这里。
   static final signIn = Uri.parse('https://$host/huauauth/caslogin');
