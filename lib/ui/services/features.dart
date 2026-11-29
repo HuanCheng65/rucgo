@@ -20,6 +20,7 @@ import '../hall/reserve_pages.dart';
 import '../news/news_feed_page.dart';
 import '../notices/notice_list_page.dart';
 import '../sports/sports_page.dart';
+import '../visitor/visitor_page.dart';
 
 /// 本应用自己做成原生的功能，一项一枚图标。
 ///
@@ -125,6 +126,13 @@ final features = <AppFeature>[
     icon: Icons.event_seat_outlined,
     label: (l10n) => l10n.featureBooking,
     open: (context) => _push(context, const BookingPage()),
+  ),
+  AppFeature(
+    id: 'visitor',
+    group: FeatureGroup.spaces,
+    icon: Icons.badge_outlined,
+    label: (l10n) => l10n.visitorTitle,
+    open: (context) => _push(context, const VisitorPage()),
   ),
   AppFeature(
     id: 'reservations',

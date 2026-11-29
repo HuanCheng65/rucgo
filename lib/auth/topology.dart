@@ -136,6 +136,7 @@ enum SystemId {
   graduatePlan,
   webvpn,
   finance,
+  visitor,
 }
 
 class RemoteSystem {
@@ -665,6 +666,35 @@ final financeSystem = RemoteSystem(
   ],
 );
 
+/// 人大通（访客预约）。海康的访客组件，前面套着它自己的门户与 CAS 客户端，最后
+/// 由学校的 CAS 认证（不是微人大）。
+///
+/// **不带 `X-Requested-With`。**网页带着它，未登录时服务端回 HTTP 200 加
+/// `{"errorCode":"pleaseRefreshByHeader"}`、让前端自己整页跳转；不带它则是一路 302
+/// 到 CAS，罐里有票据授予票据时原生逐跳跟随就换回了会话。两种都认作未登录：前者
+/// 万一出现也不该当成数据。
+final visitorSystem = RemoteSystem(
+  id: SystemId.visitor,
+  provider: casProvider,
+  // 校区清单：不含个人信息，未登录时同样回 302。
+  probe: Uri.parse('https://guest.ruc.edu.cn/visitor/ui/v1/parkService/list'),
+  isUnauthenticated: (terminal, response) =>
+      casLoginPage(terminal, response) ||
+      (response.data is Map && (response.data as Map)['errorCode'] == 'pleaseRefreshByHeader'),
+  // 头一次换票之后，跳转链停在人大通门户的首页（一张网页），不回到原来要的接口；
+  // 会话这时已经建好，再请求一次就是数据（2026-11-30 模拟器上实测）。
+  needsBootstrap: (terminal, response) =>
+      terminal.host == 'guest.ruc.edu.cn' &&
+      response.data is String &&
+      (response.data as String).trimLeft().startsWith('<'),
+  bootstrap: Uri.parse('https://guest.ruc.edu.cn/visitor/ui/v1/parkService/list'),
+  cookiePaths: [
+    Uri.parse('https://guest.ruc.edu.cn/'),
+    Uri.parse('https://guest.ruc.edu.cn/visitor/'),
+    Uri.parse('https://guest.ruc.edu.cn/iportal/'),
+  ],
+);
+
 final systems = [
   portalSystem,
   graduateSystem,
@@ -682,6 +712,7 @@ final systems = [
   graduatePlanSystem,
   webvpnSystem,
   financeSystem,
+  visitorSystem,
 ];
 
 // ---------------------------------------------------------------------------
@@ -713,5 +744,6 @@ extension SystemLabel on RemoteSystem {
         SystemId.graduatePlan => l10n.systemGraduatePlan,
         SystemId.webvpn => l10n.systemWebvpn,
         SystemId.finance => l10n.systemFinance,
+        SystemId.visitor => l10n.systemVisitor,
       };
 }

@@ -1,0 +1,47 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../systems/visitor/visitor.dart';
+import '../systems/visitor/visitor_repository.dart';
+import 'dependencies.dart';
+
+/// 人大通。Cookie 会话走会话管理器，所以从它造。
+final visitorRepositoryProvider = Provider<VisitorRepository>(
+  (ref) => VisitorRepository(ref.watch(sessionManagerProvider)),
+  name: 'visitor',
+);
+
+VisitorRepository _repo(Ref ref) {
+  ref.watch(signInEpochProvider);
+  return ref.watch(visitorRepositoryProvider);
+}
+
+/// 自己发起的预约。访客会自己去网页上改，离开页面就丢，下次现取。
+final visitorBookingsProvider = FutureProvider.autoDispose<List<VisitorBooking>>(
+  (ref) => _repo(ref).bookings(),
+  name: 'visitorBookings',
+);
+
+final visitorCampusesProvider = FutureProvider.autoDispose<List<VisitorCampus>>(
+  (ref) => _repo(ref).campuses(),
+  name: 'visitorCampuses',
+);
+
+final campusRulesProvider = FutureProvider.autoDispose.family<CampusRules, VisitorCampus>(
+  (ref, campus) => _repo(ref).rules(campus),
+  name: 'campusRules',
+);
+
+final visitorPurposesProvider = FutureProvider.autoDispose<List<String>>(
+  (ref) => _repo(ref).purposes(),
+  name: 'visitorPurposes',
+);
+
+final visitorApproversProvider = FutureProvider.autoDispose<List<VisitorApprover>>(
+  (ref) => _repo(ref).approvers(),
+  name: 'visitorApprovers',
+);
+
+final pastVisitorsProvider = FutureProvider.autoDispose<List<PastVisitor>>(
+  (ref) => _repo(ref).pastVisitors(),
+  name: 'pastVisitors',
+);
