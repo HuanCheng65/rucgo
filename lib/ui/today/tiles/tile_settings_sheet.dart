@@ -45,61 +45,65 @@ class TileSettingsSheet extends ConsumerWidget {
       title: spec.label(l10n),
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.s, Gap.m),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              DecoratedBox(
-                decoration: ShapeDecoration(color: c.background, shape: rucShape(Radii.card + Gap.m)),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: Gap.m),
-                  child: Center(child: preview),
-                ),
-              ),
-              const SizedBox(height: Gap.m),
-              for (final option in spec.options)
-                switch (option) {
-                  TileSwitch() => SettingsSwitchTile(
-                      title: option.label(l10n),
-                      subtitle: option.hint?.call(l10n),
+          padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.s, Gap.l),
+          child: DecoratedBox(
+            decoration: ShapeDecoration(color: c.background, shape: rucShape(Radii.card + Gap.m)),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: Gap.m),
+              child: Center(child: preview),
+            ),
+          ),
+        ),
+        for (final option in spec.options)
+          switch (option) {
+            TileSwitch() => RucSheetGroup(children: [
+                MergeSemantics(
+                  child: RucSheetOption(
+                    label: option.label(l10n),
+                    meta: option.hint?.call(l10n),
+                    onTap: () => store.set(slotKey, member, option.id, !config.flag(option)),
+                    trailing: RucSwitch(
                       value: config.flag(option),
                       onChanged: (v) => store.set(slotKey, member, option.id, v),
                     ),
-                  TileDynamicChoice() => _DynamicChoice(
-                      option: option,
-                      selected: config.pick(option),
-                      onPick: (value) => store.set(slotKey, member, option.id, value),
-                    ),
-                  TileChoice() => Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(Gap.xs, Gap.l, Gap.xs, Gap.xs),
-                          child: Text(option.label(l10n), style: t.label),
+                  ),
+                ),
+              ]),
+            TileDynamicChoice() => _DynamicChoice(
+                option: option,
+                selected: config.pick(option),
+                onPick: (value) => store.set(slotKey, member, option.id, value),
+              ),
+            TileChoice() => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  RucSheetGroup(
+                    label: option.label(l10n),
+                    children: [
+                      for (final value in option.values)
+                        RucSheetOption(
+                          label: option.describe(l10n, value),
+                          selected: config.choice(option) == value,
+                          onTap: () => store.set(slotKey, member, option.id, value),
                         ),
-                        if (option.hint case final hint?)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(Gap.xs, 0, Gap.xs, Gap.xs),
-                            child: Text(hint(l10n), style: t.rowMeta),
-                          ),
-                        for (final value in option.values)
-                          SettingsChoiceTile(
-                            title: option.describe(l10n, value),
-                            selected: config.choice(option) == value,
-                            onTap: () => store.set(slotKey, member, option.id, value),
-                          ),
-                      ],
+                    ],
+                  ),
+                  // 说明写在块下面，与系统设置一样：先看到选什么，再看到它管什么。
+                  if (option.hint case final hint?)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.s, Gap.m),
+                      child: Text(hint(l10n), style: t.rowMeta),
                     ),
-                },
-            ],
-          ),
-        ),
+                ],
+              ),
+          },
       ],
     );
   }
 }
 
-/// 现查的单选：先「全部」那一项，再列查到的几项；查的时候与查不到时直说。
+/// 现查的单选，成一块：先「全部」那一项，再列查到的几项；查的时候与查不到时在块里
+/// 直说。
 class _DynamicChoice extends ConsumerWidget {
   const _DynamicChoice({required this.option, required this.selected, required this.onPick});
 
@@ -112,33 +116,37 @@ class _DynamicChoice extends ConsumerWidget {
     final l10n = L10n.of(context);
     final t = context.type;
     final choices = option.choices(ref);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return RucSheetGroup(
+      label: option.label(l10n),
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(Gap.xs, Gap.l, Gap.xs, Gap.xs),
-          child: Text(option.label(l10n), style: t.label),
-        ),
-        SettingsChoiceTile(
-          title: option.initialLabel(l10n),
+        RucSheetOption(
+          label: option.initialLabel(l10n),
           selected: selected == option.initial,
           onTap: () => onPick(option.initial),
         ),
-        switch (choices) {
-          AsyncValue(value: final list?) => Column(
-              children: [
-                for (final (id, name) in list)
-                  SettingsChoiceTile(title: name, selected: selected == id, onTap: () => onPick(id)),
-              ],
-            ),
-          AsyncValue(hasError: true, isLoading: false) => Padding(
-              padding: const EdgeInsets.all(Gap.s),
-              child: Text(l10n.tileOptChoicesFailed, style: t.rowMeta),
-            ),
-          _ => const Padding(
-              padding: EdgeInsets.all(Gap.m),
-              child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-            ),
+        ...switch (choices) {
+          AsyncValue(value: final list?) => [
+              for (final (id, name) in list)
+                RucSheetOption(label: name, selected: selected == id, onTap: () => onPick(id)),
+            ],
+          AsyncValue(hasError: true, isLoading: false) => [
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: RucSheetOption.height),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(l10n.tileOptChoicesFailed, style: t.rowMeta),
+                  ),
+                ),
+              ),
+            ],
+          _ => [
+              const SizedBox(
+                height: RucSheetOption.height,
+                child: Center(child: SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))),
+              ),
+            ],
         },
       ],
     );

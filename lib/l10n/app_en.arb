@@ -618,7 +618,6 @@
   "tileStackRaise": "Move up",
   "tileStackTakeOut": "Take out of stack",
   "tileStackReorder": "Drag to reorder",
-  "tileStackLayers": "{count} layers",
   "actionBack": "Back",
   "tileGallerySearch": "Search tiles",
   "tileGalleryFeatured": "Featured",

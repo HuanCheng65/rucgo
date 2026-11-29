@@ -16,13 +16,14 @@ import 'tile_preview.dart';
 import 'tile_settings_sheet.dart';
 import 'tile_specs.dart';
 
-/// 编辑时点一块叠放：一层一行，每行是这一层此刻的样子（真实内容，缩小）。
+/// 编辑时点一块叠放：上面是这块叠放的两个开关（智能轮换、显示建议），下面各层合成
+/// 一块，一层一行，每行是这一层此刻的样子（真实内容，缩小）。
 ///
 /// - **调顺序**：按住行尾的拖柄上下拖，或者长按整行拖。顺序就是左右滑的次序，
 ///   关了智能轮换时停在第一层。
 /// - **设置、移出叠放、移除**：收在行尾的「⋯」里，低频的操作不摆在明面上。
 ///
-/// 下面是这块叠放的两个开关（智能轮换、显示建议），有建议插进来时还能留下或不再建议。
+/// 有建议插进来时，最下面还能留下或不再建议。
 ///
 /// 面板开着时布局照样在变（移走一层），所以按键去取当前那一块，不拿打开时的快照；
 /// 只剩一层时就不再是叠放了，面板自己关掉。
@@ -70,130 +71,121 @@ class StackSheet extends ConsumerWidget {
           child: Text(label, style: t.action),
         );
 
+    Widget toggle(String label, String hint, bool value, StackOptions Function(bool) next) =>
+        MergeSemantics(
+          child: RucSheetOption(
+            label: label,
+            meta: hint,
+            onTap: () => ref.read(stackOptionsProvider.notifier).set(slotKey, next(!value)),
+            trailing: RucSwitch(
+              value: value,
+              onChanged: (v) => ref.read(stackOptionsProvider.notifier).set(slotKey, next(v)),
+            ),
+          ),
+        );
+
+    final members = slot.members;
     return RucSheetFrame(
-      header: Row(
-        crossAxisAlignment: CrossAxisAlignment.baseline,
-        textBaseline: TextBaseline.alphabetic,
-        children: [
-          Text(l10n.tileStackTitle, style: t.heading),
-          const SizedBox(width: Gap.s),
-          Text(l10n.tileStackLayers(slot.members.length), style: t.rowMeta),
-        ],
-      ),
+      title: l10n.tileStackTitle,
       children: [
+        RucSheetGroup(children: [
+          toggle(l10n.tileStackRotate, l10n.tileStackRotateHint, options.rotate,
+              (v) => options.copyWith(rotate: v)),
+          toggle(l10n.tileStackSuggest, l10n.tileStackSuggestHint, options.suggest,
+              (v) => options.copyWith(suggest: v)),
+        ]),
+        // 各层合成一块，一层一行。
         Padding(
-          padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.s, Gap.m),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              AnimatedSize(
-                duration: Motion.of(context, Motion.enter),
-                curve: Motion.enterCurve,
-                alignment: Alignment.topCenter,
-                child: ReorderableListView(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  buildDefaultDragHandles: false,
-                  onReorderStart: (_) => HapticFeedback.selectionClick(),
-                  onReorderItem: (from, to) {
-                    if (from == to) return;
-                    HapticFeedback.selectionClick();
-                    tiles.reorder(slotKey, from, to);
-                  },
-                  proxyDecorator: (child, _, animation) => AnimatedBuilder(
-                    animation: animation,
-                    builder: (context, child) {
-                      final lift = Motion.enterCurve.transform(animation.value);
-                      return Transform.scale(
-                        scale: 1 + 0.02 * lift,
-                        child: DecoratedBox(
-                          decoration: ShapeDecoration(
-                            shape: rucShape(Radii.control),
-                            shadows: [
-                              BoxShadow(
-                                color: Color.fromRGBO(0, 0, 0, 0.16 * lift),
-                                blurRadius: 18,
-                                offset: const Offset(0, 6),
-                              ),
-                            ],
+          padding: const EdgeInsets.only(bottom: Gap.m),
+          child: AnimatedSize(
+            duration: Motion.of(context, Motion.enter),
+            curve: Motion.enterCurve,
+            alignment: Alignment.topCenter,
+            child: ReorderableListView(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              buildDefaultDragHandles: false,
+              onReorderStart: (_) => HapticFeedback.selectionClick(),
+              onReorderItem: (from, to) {
+                if (from == to) return;
+                HapticFeedback.selectionClick();
+                tiles.reorder(slotKey, from, to);
+              },
+              proxyDecorator: (child, _, animation) => AnimatedBuilder(
+                animation: animation,
+                builder: (context, child) {
+                  final lift = Motion.enterCurve.transform(animation.value);
+                  return Transform.scale(
+                    scale: 1 + 0.02 * lift,
+                    child: DecoratedBox(
+                      decoration: ShapeDecoration(
+                        shape: rucShape(Radii.concentric(Radii.sheet, Gap.m)),
+                        shadows: [
+                          BoxShadow(
+                            color: Color.fromRGBO(0, 0, 0, 0.16 * lift),
+                            blurRadius: 18,
+                            offset: const Offset(0, 6),
                           ),
-                          child: child,
-                        ),
-                      );
-                    },
-                    child: child,
-                  ),
-                  children: [
-                    for (final (i, member) in slot.members.indexed)
-                      Padding(
-                        key: ValueKey(member),
-                        padding: const EdgeInsets.only(bottom: Gap.s),
-                        child: ReorderableDelayedDragStartListener(
-                          index: i,
-                          child: _LayerRow(
-                            spec: tileSpec(member),
-                            rect: slot.rect,
-                            config: configs.of(slotKey, member),
-                            index: i,
-                            onSettings: tileSpec(member).options.isEmpty
-                                ? null
-                                : () => TileSettingsSheet.open(context, slotKey, member, slot.rect),
-                            onTakeOut: () {
-                              final (w, h) = tileSpec(member).size;
-                              tiles.takeOut(slotKey, member, w: w, h: h);
-                            },
-                            onRemove: () => tiles.remove(slotKey, member),
-                          ),
-                        ),
+                        ],
                       ),
-                  ],
-                ),
+                      child: child,
+                    ),
+                  );
+                },
+                child: child,
               ),
-              // 智能叠放此刻插进来的建议：留下，或者以后不再建议它。
-              if (suggested.isNotEmpty) ...[
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(Gap.xs, Gap.m, Gap.xs, Gap.xs),
-                  child: Text(l10n.tileSuggestionsNow, style: t.label),
-                ),
-                for (final spec in suggested)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: Gap.xs),
-                    child: Row(
-                      children: [
-                        _Thumb(spec: spec, rect: slot.rect, config: TileConfig.none),
-                        const SizedBox(width: Gap.m),
-                        Expanded(
-                          child: Text(spec.label(l10n),
-                              maxLines: 1, overflow: TextOverflow.ellipsis, style: t.rowTitle),
-                        ),
-                        action(l10n.tileSuggestKeep, () => tiles.addMember(slotKey, spec.id)),
-                        action(l10n.tileSuggestNever,
-                            () => ref.read(noSuggestProvider.notifier).add(spec.id)),
-                      ],
+              children: [
+                for (final (i, member) in members.indexed)
+                  ReorderableDelayedDragStartListener(
+                    key: ValueKey(member),
+                    index: i,
+                    child: RucSheetGroupItem(
+                      first: i == 0,
+                      last: i == members.length - 1,
+                      child: _LayerRow(
+                        spec: tileSpec(member),
+                        rect: slot.rect,
+                        config: configs.of(slotKey, member),
+                        index: i,
+                        onSettings: tileSpec(member).options.isEmpty
+                            ? null
+                            : () => TileSettingsSheet.open(context, slotKey, member, slot.rect),
+                        onTakeOut: () {
+                          final (w, h) = tileSpec(member).size;
+                          tiles.takeOut(slotKey, member, w: w, h: h);
+                        },
+                        onRemove: () => tiles.remove(slotKey, member),
+                      ),
                     ),
                   ),
               ],
-              const SizedBox(height: Gap.s),
-              SettingsSwitchTile(
-                title: l10n.tileStackRotate,
-                subtitle: l10n.tileStackRotateHint,
-                value: options.rotate,
-                onChanged: (v) => ref
-                    .read(stackOptionsProvider.notifier)
-                    .set(slotKey, options.copyWith(rotate: v)),
-              ),
-              SettingsSwitchTile(
-                title: l10n.tileStackSuggest,
-                subtitle: l10n.tileStackSuggestHint,
-                value: options.suggest,
-                onChanged: (v) => ref
-                    .read(stackOptionsProvider.notifier)
-                    .set(slotKey, options.copyWith(suggest: v)),
-              ),
-            ],
+            ),
           ),
         ),
+        // 智能叠放此刻插进来的建议：留下，或者以后不再建议它。
+        if (suggested.isNotEmpty)
+          RucSheetGroup(
+            label: l10n.tileSuggestionsNow,
+            children: [
+              for (final spec in suggested)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(Gap.m, Gap.s, Gap.xs, Gap.s),
+                  child: Row(
+                    children: [
+                      _Thumb(spec: spec, rect: slot.rect, config: TileConfig.none),
+                      const SizedBox(width: Gap.m),
+                      Expanded(
+                        child: Text(spec.label(l10n),
+                            maxLines: 1, overflow: TextOverflow.ellipsis, style: t.rowTitle),
+                      ),
+                      action(l10n.tileSuggestKeep, () => tiles.addMember(slotKey, spec.id)),
+                      action(l10n.tileSuggestNever,
+                          () => ref.read(noSuggestProvider.notifier).add(spec.id)),
+                    ],
+                  ),
+                ),
+            ],
+          ),
       ],
     );
   }
@@ -224,11 +216,9 @@ class _LayerRow extends StatelessWidget {
     final l10n = L10n.of(context);
     final c = context.colors;
     final t = context.type;
-    return DecoratedBox(
-      // 缩略图里的磁贴是表面色，压在比它深一档的底上才浮得起来，与「今天」页一样。
-      decoration: ShapeDecoration(color: c.background, shape: rucShape(Radii.control)),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(Gap.s, Gap.s, Gap.xs, Gap.s),
+    // 底色由外面的块给。缩略图里的磁贴是表面色，与块的浅灰底深浅两套都分得开。
+    return Padding(
+        padding: const EdgeInsets.fromLTRB(Gap.m, Gap.s, Gap.xs, Gap.s),
         child: Row(
           children: [
             _Thumb(spec: spec, rect: rect, config: config),
@@ -281,7 +271,6 @@ class _LayerRow extends StatelessWidget {
             ),
           ],
         ),
-      ),
     );
   }
 }

@@ -3,12 +3,15 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/design/sheet.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/tile_grid.dart';
 import 'package:rucgo/state/today_tiles.dart';
 import 'package:rucgo/ui/today/tiles/stack_sheet.dart';
+import 'package:rucgo/ui/today/tiles/tile_options.dart';
+import 'package:rucgo/ui/today/tiles/tile_settings_sheet.dart';
 
 import 'support/reminders.dart';
 
@@ -78,6 +81,50 @@ void main() {
     final stacked = container.read(todayTilesProvider).where((s) => s.members.length > 1);
     expect(stacked, isEmpty);
     expect(find.byType(StackSheet), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('叠放的开关：点整行就切换，各层合成一块', (tester) async {
+    final container = await open(tester);
+    final before = container.read(stackOptionsProvider.notifier).of('grades').rotate;
+    await tester.tap(find.text('智能轮换'));
+    await tester.pumpAndSettle();
+    expect(container.read(stackOptionsProvider.notifier).of('grades').rotate, !before);
+    expect(find.byType(RucSheetGroupItem), findsNWidgets(3));
+  });
+
+  testWidgets('磁贴设置：开关成块，点整行就改，面板不关', (tester) async {
+    final container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [preferencesProvider.overrideWithValue(MemoryPrefs({}))],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        localizationsDelegates: L10n.localizationsDelegates,
+        supportedLocales: L10n.supportedLocales,
+        locale: const Locale('zh'),
+        theme: rucTheme(Brightness.light),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => TileSettingsSheet.open(
+                  context, 'newGrades', 'newGrades', const GridRect('newGrades', 0, 0, 2, 2)),
+              child: const Text('打开'),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('显示分数'));
+    await tester.pumpAndSettle();
+    final config = container.read(tileConfigProvider.notifier).of('newGrades', 'newGrades');
+    expect(config.flag(showScoresOption), isTrue);
+    expect(find.text('显示分数'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

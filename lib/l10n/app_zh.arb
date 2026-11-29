@@ -894,12 +894,6 @@
   "tileStackRaise": "上移",
   "tileStackTakeOut": "移出叠放",
   "tileStackReorder": "拖动调整顺序",
-  "tileStackLayers": "{count} 层",
-  "@tileStackLayers": {
-    "placeholders": {
-      "count": {"type": "int"}
-    }
-  },
   "actionBack": "返回",
   "tileGallerySearch": "搜索磁贴",
   "tileGalleryFeatured": "推荐",
