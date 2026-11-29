@@ -8,6 +8,7 @@ import '../json.dart';
 import 'course_search.dart';
 import 'course_tints.dart';
 import 'grades.dart';
+import 'study_plan.dart';
 import 'timetable_source.dart';
 import 'timetable.dart';
 
@@ -52,6 +53,24 @@ class GraduateRepository implements TimetableSource, CourseCatalog {
       const {'pageSize': '999', 'pageNumber': '1'},
     );
     return parseGrades(asJsonObject(response.data));
+  }
+
+  /// 本人的培养方案：方案代码 → 各类最低学分与方案课程。在培养方案模块
+  /// （`wdpyfaapp`）下，模块各自授权，见 [graduatePlanSystem]。
+  Future<StudyPlan> studyPlan() async {
+    const base = 'https://yjs2.ruc.edu.cn/gsapp/sys/wdpyfaapp/';
+    final code = parsePlanCode(asJsonObject(
+        (await _sessions.get(graduatePlanSystem, Uri.parse('${base}modules/pyfaxq/gjxhcxdyfadm.do'))).data));
+    final requirements = await _sessions.postForm(
+        graduatePlanSystem, Uri.parse('${base}wdFacxPyfakclbxfyqcx.do'), {'FADM': code});
+    final courses = await _sessions.postForm(graduatePlanSystem, Uri.parse('${base}modules/pyfaxq/pyfakcxxcx.do'), {
+      'querySetting': jsonEncode([
+        {'name': 'FADM', 'value': code, 'linkOpt': 'AND', 'builder': 'equal'},
+      ]),
+      'pageSize': '999',
+      'pageNumber': '1',
+    });
+    return parseStudyPlan(asJsonList(requirements.data), asJsonObject(courses.data));
   }
 
   /// 全校课程查询的学期清单，新的在前，第一条是当前学期。

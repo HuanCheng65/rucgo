@@ -6,6 +6,7 @@ import 'timetable.dart';
 class Grade {
   const Grade({
     required this.term,
+    required this.code,
     required this.course,
     required this.category,
     required this.credits,
@@ -29,6 +30,7 @@ class Grade {
     }
     return Grade(
       term: Term.fromJson(json),
+      code: gsappText(json['KCDM']),
       course: gsappText(json['KCMC']),
       category: gsappText(json['KCLBMC']),
       credits: credits.toDouble(),
@@ -43,6 +45,9 @@ class Grade {
   }
 
   final Term term;
+
+  /// 课程代码 `KCDM`。培养方案、课表里同一门课是同一个代码。
+  final String code;
   final String course;
 
   /// 「第一外语课」「专业必修课」这类。

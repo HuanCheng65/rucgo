@@ -7,6 +7,7 @@ import '../booking/my_reservations_page.dart';
 import '../card/electricity_page.dart';
 import '../card/water_code_sheet.dart';
 import '../courses/course_search_page.dart';
+import '../courses/credit_progress_page.dart';
 import '../courses/exams_page.dart';
 import '../courses/free_rooms_page.dart';
 import '../courses/grades_page.dart';
@@ -56,6 +57,13 @@ final features = <AppFeature>[
     icon: Icons.grading_rounded,
     label: (l10n) => l10n.gradesTitle,
     open: (context) => _push(context, const GradesPage()),
+  ),
+  AppFeature(
+    id: 'creditProgress',
+    group: FeatureGroup.study,
+    icon: Icons.donut_large_rounded,
+    label: (l10n) => l10n.featureCreditProgress,
+    open: (context) => _push(context, const CreditProgressPage()),
   ),
   AppFeature(
     id: 'courseSearch',
