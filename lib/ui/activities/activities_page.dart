@@ -115,6 +115,7 @@ class _ActivitiesPageState extends ConsumerState<ActivitiesPage> {
                   child: _FigureTile(
                     label: l10n.activitiesScore,
                     figure: total,
+                    failed: ref.watch(activityScoresProvider).hasError,
                     unit: l10n.activitiesScoreUnit,
                     onTap: () => Navigator.of(context)
                         .push(MaterialPageRoute<void>(builder: (_) => const ScoresPage())),
@@ -124,6 +125,7 @@ class _ActivitiesPageState extends ConsumerState<ActivitiesPage> {
                   child: _FigureTile(
                     label: l10n.activitiesJoined,
                     figure: ref.watch(joinedActivitiesProvider).hasValue ? upcoming.length : null,
+                    failed: ref.watch(joinedActivitiesProvider).hasError,
                     unit: l10n.activitiesJoinedUnit,
                     onTap: () => Navigator.of(context)
                         .push(MaterialPageRoute<void>(builder: (_) => const JoinedActivitiesPage())),
@@ -189,12 +191,20 @@ class _ActivitiesPageState extends ConsumerState<ActivitiesPage> {
   }
 }
 
-/// 一块数字磁贴：上面是名字，下面是大号数字加单位。数字没到时只留名字。
+/// 一块数字磁贴：上面是名字，下面是大号数字加单位。数字没到时只留名字；没取到
+/// 就说没取到，点进去的那一页有原因和重试。
 class _FigureTile extends StatelessWidget {
-  const _FigureTile({required this.label, required this.figure, required this.unit, required this.onTap});
+  const _FigureTile({
+    required this.label,
+    required this.figure,
+    required this.failed,
+    required this.unit,
+    required this.onTap,
+  });
 
   final String label;
   final int? figure;
+  final bool failed;
   final String unit;
   final VoidCallback? onTap;
 
@@ -217,7 +227,12 @@ class _FigureTile extends StatelessWidget {
               const SizedBox(height: Gap.s),
               SizedBox(
                 height: 40,
-                child: RucRollingNumber(value: figure, style: t.figureL, unit: unit, unitStyle: t.unit),
+                child: failed && figure == null
+                    ? Align(
+                        alignment: Alignment.bottomLeft,
+                        child: Text(L10n.of(context).stateFailed, style: t.body.copyWith(color: c.textSecondary)),
+                      )
+                    : RucRollingNumber(value: figure, style: t.figureL, unit: unit, unitStyle: t.unit),
               ),
             ],
           ),

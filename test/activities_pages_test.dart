@@ -23,7 +23,13 @@ List<Map<String, dynamic>> _rows(String name) =>
     ((_fixture(name)['data'] as Map)['data'] as List).cast<Map<String, dynamic>>();
 
 class _Repo implements ActivitiesRepository {
-  _Repo({required this.state, this.phone = '13800000000', Map<String, Object?> detail = const {}, this.joinedRows})
+  _Repo({
+    required this.state,
+    this.phone = '13800000000',
+    Map<String, Object?> detail = const {},
+    this.joinedRows,
+    this.scoresFail = false,
+  })
       : _detail = {..._fixture('xwzx_detail')['data'] as Map<String, dynamic>, ...detail};
 
   RegistrationState state;
@@ -31,6 +37,7 @@ class _Repo implements ActivitiesRepository {
   final Map<String, dynamic> _detail;
   final calls = <String>[];
   final List<Map<String, dynamic>>? joinedRows;
+  final bool scoresFail;
 
   @override
   Future<({int total, List<ActivitySummary> activities})> activities(ActivityFeed feed, {int page = 1}) async {
@@ -71,8 +78,9 @@ class _Repo implements ActivitiesRepository {
       [for (final r in joinedRows ?? _rows('xwzx_joined')) JoinedActivity.fromJson(r)];
 
   @override
-  Future<List<ScoreCategory>> scores() async =>
-      [for (final r in (_fixture('xwzx_scores')['data'] as List).cast<Map<String, dynamic>>()) ScoreCategory.fromJson(r)];
+  Future<List<ScoreCategory>> scores() async => scoresFail
+      ? throw const FormatException('不是 JSON')
+      : [for (final r in (_fixture('xwzx_scores')['data'] as List).cast<Map<String, dynamic>>()) ScoreCategory.fromJson(r)];
 
   @override
   Future<({int total, List<ScoreRecord> records})> scoreRecords({int page = 1}) async =>
@@ -128,6 +136,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(repo.calls, contains('list new 1'));
     expect(find.text('加载更多'), findsOneWidget);
+  });
+
+  testWidgets('积分没取到：磁贴写明加载失败，不留白', (tester) async {
+    await _show(tester, const ActivitiesPage(), _Repo(state: _open, scoresFail: true));
+    expect(find.text('加载失败'), findsOneWidget);
+    expect(find.text('60 分', findRichText: true), findsNothing);
   });
 
   testWidgets('报了名、还没开始的活动：最近的一个做主角，开始时刻用大号数字', (tester) async {
