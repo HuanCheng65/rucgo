@@ -264,7 +264,7 @@ class ProviderAssistantData implements AssistantData {
 
 /// 一次工具调用在界面上的样子。
 class StepView {
-  const StepView({required this.id, required this.topic, this.run});
+  const StepView({required this.id, required this.topic, this.run, this.note});
 
   final String id;
   final StepTopic topic;
@@ -272,7 +272,10 @@ class StepView {
   /// 还在执行时为空。
   final ToolRun? run;
 
-  StepView finish(ToolRun run) => StepView(id: id, topic: topic, run: run);
+  /// 模型调这一步之前先说的那句话（「我先查一下明天的课」）。它不是回答，收进过程里。
+  final String? note;
+
+  StepView finish(ToolRun run) => StepView(id: id, topic: topic, run: run, note: note);
 }
 
 sealed class ChatTurn {
@@ -295,6 +298,8 @@ class ReplyTurn extends ChatTurn {
     this.error,
   });
 
+  /// 回答的正文。流式显示时先放在这里；这一轮要是接着调了工具，这段话就挪进第一
+  /// 步的 [StepView.note]，这里清空：只有最后一轮（不再调工具的那一轮）的话才是回答。
   final String text;
   final List<StepView> steps;
   final ReplyStatus status;
@@ -391,7 +396,15 @@ class AssistantChat extends Notifier<ChatState> {
       case AgentText(:final text):
         _reply((r) => r.copyWith(text: r.text + text));
       case StepStarted(:final callId, :final topic):
-        _reply((r) => r.copyWith(steps: [...r.steps, StepView(id: callId, topic: topic)]));
+        // 这一轮先说了话再调工具：那段话是开场白，不是回答，挪进这一步。同一轮里后面
+        // 几步开始时正文已经清空，不会重复挪。
+        _reply((r) {
+          final note = r.text.trim();
+          return r.copyWith(
+            text: '',
+            steps: [...r.steps, StepView(id: callId, topic: topic, note: note.isEmpty ? null : note)],
+          );
+        });
       case StepFinished(:final callId, :final run):
         _reply((r) => r.copyWith(steps: [for (final s in r.steps) s.id == callId ? s.finish(run) : s]));
       case AgentCommitted(:final messages):

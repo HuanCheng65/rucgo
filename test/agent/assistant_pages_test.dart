@@ -120,6 +120,31 @@ void main() {
     });
   }
 
+  testWidgets('先说一句再调工具：那句话收进过程里，回答只是最后一轮的话', (tester) async {
+    final model = ScriptedModel([
+      [const TextDelta('我先查一下校园卡。'), calls([('c1', 'card_overview', {'include': ['balance']})])],
+      [const TextDelta('校园卡余额 ¥86.40。'), done],
+    ]);
+    await _show(tester, AssistantPage(nav: _nav), model: model);
+    await tester.tap(find.text('校园卡和宿舍电量还剩多少'));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    final container = ProviderScope.containerOf(tester.element(find.byType(AssistantPage)));
+    final reply = container.read(assistantChatProvider).turns.last as ReplyTurn;
+    expect(reply.text, '校园卡余额 ¥86.40。');
+    expect(reply.steps.single.note, '我先查一下校园卡。');
+    // 开场白不在回答里；展开过程行才看得到，排在那一步前面。
+    expect(find.text('我先查一下校园卡。'), findsNothing);
+    expect(find.text('校园卡余额 ¥86.40。'), findsOneWidget);
+    await tester.tap(find.text('查询校园卡'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('我先查一下校园卡。'), findsOneWidget);
+    expect(tester.getTopLeft(find.text('我先查一下校园卡。')).dy,
+        lessThan(tester.getTopLeft(find.text('查询校园卡').last).dy));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('回答进行中发送键换成停止键，停下后写「已停止」', (tester) async {
     final model = ScriptedModel([
       [const TextDelta('明天'), const TextDelta('有课'), done],

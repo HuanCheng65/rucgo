@@ -291,11 +291,11 @@ class _Reply extends StatelessWidget {
       children: [
         if (reply.steps.isNotEmpty || thinking)
           Padding(padding: inset, child: StepTrace(steps: reply.steps, thinking: thinking)),
-        if (reply.text.isNotEmpty)
-          Padding(
-            padding: inset,
-            child: SelectableText(reply.text.trim(), style: t.body.copyWith(color: c.textPrimary)),
-          ),
+        // 与上面的过程行隔开一点：过程是小字，正文紧贴着它就分不出层次。
+        Padding(
+          padding: inset.copyWith(top: reply.steps.isNotEmpty || thinking ? Gap.s : 0),
+          child: _Answer(text: reply.text.trim()),
+        ),
         // 结果卡等这一问答完再出来：一边打字一边往下插卡片，正文会被顶得乱跳。
         if (!running)
           for (final (i, card) in cards.indexed)
@@ -317,6 +317,43 @@ class _Reply extends StatelessWidget {
             child: Text(status, style: t.rowMeta.copyWith(color: c.textTertiary)),
           ),
       ],
+    );
+  }
+}
+
+/// 回答的正文，直接排在页面底色上。
+///
+/// 正文被挪走（那一轮接着调了工具，见 [ReplyTurn.text]）时原地淡出、收起，不是一下子
+/// 不见；收起的途中还显示挪走前的那段话。
+class _Answer extends StatefulWidget {
+  const _Answer({required this.text});
+
+  final String text;
+
+  @override
+  State<_Answer> createState() => _AnswerState();
+}
+
+class _AnswerState extends State<_Answer> {
+  late String _last = widget.text;
+
+  @override
+  void didUpdateWidget(_Answer old) {
+    super.didUpdateWidget(old);
+    if (widget.text.isNotEmpty) _last = widget.text;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    return RucExpand(
+      open: widget.text.isNotEmpty,
+      // 撑满整行：展开区里是放宽了约束的对齐，不撑满就缩到中间去了。
+      builder: (context) => SizedBox(
+        width: double.infinity,
+        child: SelectableText(_last, style: t.body.copyWith(color: c.textPrimary)),
+      ),
     );
   }
 }

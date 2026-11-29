@@ -128,6 +128,12 @@ class _StepTraceState extends State<StepTrace> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            // 模型调这一步之前说的那句话，排在这一步前面，不折叠。
+                            if (s.note case final String note)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: Gap.xs),
+                                child: Text(note, style: style),
+                              ),
                             Text(stepDone(l10n, s.topic), style: t.rowMeta.copyWith(color: c.textPrimary)),
                             if (stepSummary(l10n, s) case final String summary)
                               Padding(
