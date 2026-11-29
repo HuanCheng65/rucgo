@@ -70,11 +70,13 @@ NewsItem _item(
   if (href == null || href.isEmpty) throw fail('没有链接');
 
   final titleElement = row.querySelector(channel.template.title);
-  final title = _text(titleElement);
+  // 有的模板把日期括在标题末尾（文学院：「……公示（二） （2026-11-18）」），
+  // 日期另有位置显示，从标题里去掉。
+  final title = _text(titleElement).replaceFirst(_trailingDate, '');
   if (title.isEmpty) throw fail('按「${channel.template.title}」取不到标题');
 
   final dateText = [
-    for (final selector in channel.template.date) _text(row.querySelector(selector)),
+    for (final selector in channel.template.date) _spacedText(row.querySelector(selector)),
   ].join(' ');
   final date = parseLooseDate(dateText);
   if (date == null) throw fail('的日期认不出：「$dateText」');
@@ -87,9 +89,29 @@ NewsItem _item(
   );
 }
 
+final _trailingDate =
+    RegExp(r'\s*[（(]\s*\d{4}\D\d{1,2}\D\d{1,2}\s*[）)]$');
+
 /// 元素的文字，连续空白压成一个空格。元素不存在返回空串。
 String _text(Element? element) =>
     (element?.text ?? '').replaceAll(RegExp(r'\s+'), ' ').trim();
+
+/// 同 [_text]，但各段文字之间隔一个空格。日期常被拆进几个元素
+/// （物理学院是 `<span>2026</span>11-20`），直接连起来成了「202611-20」，认不出。
+/// 标题不这样取：中文标题里夹一个加粗的词，连上空格反而多出来。
+String _spacedText(Element? element) {
+  if (element == null) return '';
+  final parts = <String>[];
+  void walk(Node node) {
+    if (node is Text) parts.add(node.text);
+    for (final child in node.nodes) {
+      walk(child);
+    }
+  }
+
+  walk(element);
+  return parts.join(' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+}
 
 /// 从一段文字里认出年月日：依次取三组数字，年份四位。
 ///

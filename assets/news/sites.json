@@ -9,10 +9,16 @@
       "template": {
         "item": "ul.m-txtlist > li",
         "title": "h4",
-        "date": [".date"]
+        "date": [
+          ".date"
+        ]
       },
       "channels": [
-        { "id": "tzkx", "name": "通知快讯", "list": "xxfb/tzkx.htm" }
+        {
+          "id": "tzkx",
+          "name": "通知快讯",
+          "list": "xxfb/tzkx.htm"
+        }
       ]
     },
     {
@@ -23,10 +29,56 @@
       "template": {
         "item": "div.Newslist li",
         "title": "a",
-        "date": ["span"]
+        "date": [
+          "span"
+        ]
       },
       "channels": [
-        { "id": "tzgg", "name": "通知公告", "list": "index/tzgg.htm" }
+        {
+          "id": "tzgg",
+          "name": "通知公告",
+          "list": "index/tzgg.htm"
+        }
+      ]
+    },
+    {
+      "id": "zz",
+      "name": "学生资助管理中心",
+      "system": "gpowersoft",
+      "base": "http://zz.ruc.edu.cn/",
+      "template": {
+        "item": "ul.moreListCont > li",
+        "title": ".moreListText",
+        "date": [
+          ".moreListDate"
+        ]
+      },
+      "channels": [
+        {
+          "id": "tzgg",
+          "name": "通知公告",
+          "list": "tzgg/index.htm"
+        }
+      ]
+    },
+    {
+      "id": "youth",
+      "name": "校团委",
+      "system": "gpowersoft",
+      "base": "http://youth.ruc.edu.cn/",
+      "template": {
+        "item": "ul.normal_list > li",
+        "title": "a",
+        "date": [
+          ".date"
+        ]
+      },
+      "channels": [
+        {
+          "id": "ggl",
+          "name": "公告栏",
+          "list": "ggl/index.htm"
+        }
       ]
     },
     {
@@ -37,11 +89,21 @@
       "template": {
         "item": "ul.list_box > li",
         "title": ".title",
-        "date": [".date"]
+        "date": [
+          ".date"
+        ]
       },
       "channels": [
-        { "id": "xygg", "name": "学院公告", "list": "xwgg/xygg/index.htm" },
-        { "id": "jygg", "name": "教育公告", "list": "rcpy/jygg/index.htm" }
+        {
+          "id": "xygg",
+          "name": "学院公告",
+          "list": "xwgg/xygg/index.htm"
+        },
+        {
+          "id": "jygg",
+          "name": "教育公告",
+          "list": "rcpy/jygg/index.htm"
+        }
       ]
     },
     {
@@ -52,10 +114,16 @@
       "template": {
         "item": "div.list > ul > li",
         "title": "p",
-        "date": ["span"]
+        "date": [
+          "span"
+        ]
       },
       "channels": [
-        { "id": "tzgg", "name": "通知公告", "list": "xwtz/tzgg/index.htm" }
+        {
+          "id": "tzgg",
+          "name": "通知公告",
+          "list": "xwtz/tzgg/index.htm"
+        }
       ]
     },
     {
@@ -66,10 +134,16 @@
       "template": {
         "item": "div.list2 > ul > li",
         "title": "a.title",
-        "date": [".rightDate"]
+        "date": [
+          ".rightDate"
+        ]
       },
       "channels": [
-        { "id": "tzgg", "name": "通知公告", "list": "tzgg/index.htm" }
+        {
+          "id": "tzgg",
+          "name": "通知公告",
+          "list": "tzgg/index.htm"
+        }
       ]
     },
     {
@@ -80,11 +154,22 @@
       "template": {
         "item": "div.listBox > a",
         "title": ".listTxt h6",
-        "date": [".time p", ".time b"]
+        "date": [
+          ".time p",
+          ".time b"
+        ]
       },
       "channels": [
-        { "id": "xwgg", "name": "新闻公告", "list": "gjjl/xwgg/index.htm" },
-        { "id": "yjsgg", "name": "研究生培养公告", "list": "jxpy/xsxyjspy/gg/index.htm" }
+        {
+          "id": "xwgg",
+          "name": "新闻公告",
+          "list": "gjjl/xwgg/index.htm"
+        },
+        {
+          "id": "yjsgg",
+          "name": "研究生培养公告",
+          "list": "jxpy/xsxyjspy/gg/index.htm"
+        }
       ]
     },
     {
@@ -95,10 +180,16 @@
       "template": {
         "item": "div.report-box > ul > li",
         "title": ".title",
-        "date": [".date-i"]
+        "date": [
+          ".date-i"
+        ]
       },
       "channels": [
-        { "id": "tzgg", "name": "通知公告", "list": "xydt/tzgg/index.htm" }
+        {
+          "id": "tzgg",
+          "name": "通知公告",
+          "list": "xydt/tzgg/index.htm"
+        }
       ]
     },
     {
@@ -109,10 +200,16 @@
       "template": {
         "item": "div.page-list19 > ul > li",
         "title": ".gpArticleTitle",
-        "date": [".gpArticleDate"]
+        "date": [
+          ".gpArticleDate"
+        ]
       },
       "channels": [
-        { "id": "tzgg", "name": "通知公告", "list": "xwdt/tzgg/index.htm" }
+        {
+          "id": "tzgg",
+          "name": "通知公告",
+          "list": "xwdt/tzgg/index.htm"
+        }
       ]
     },
     {
@@ -123,10 +220,16 @@
       "template": {
         "item": "div.sub_notice > ul > li",
         "title": "a",
-        "date": ["span"]
+        "date": [
+          "span"
+        ]
       },
       "channels": [
-        { "id": "tzgg", "name": "通知公告", "list": "xwzx/tzgg/index.htm" }
+        {
+          "id": "tzgg",
+          "name": "通知公告",
+          "list": "xwzx/tzgg/index.htm"
+        }
       ]
     },
     {
@@ -137,10 +240,16 @@
       "template": {
         "item": "ul.caucusCont > li",
         "title": "a",
-        "date": ["span"]
+        "date": [
+          "span"
+        ]
       },
       "channels": [
-        { "id": "tzgg", "name": "通知公告", "list": "xysy/tzgg/index.htm" }
+        {
+          "id": "tzgg",
+          "name": "通知公告",
+          "list": "xysy/tzgg/index.htm"
+        }
       ]
     },
     {
@@ -151,10 +260,317 @@
       "template": {
         "item": "div.tzgg_01 div.wrap_c > ul > li",
         "title": ".sp1",
-        "date": [".sp2"]
+        "date": [
+          ".sp2"
+        ]
       },
       "channels": [
-        { "id": "tzgg", "name": "通知公告", "list": "xwzx/tzgg/index.htm" }
+        {
+          "id": "tzgg",
+          "name": "通知公告",
+          "list": "xwzx/tzgg/index.htm"
+        }
+      ]
+    },
+    {
+      "id": "marx",
+      "name": "马克思主义学院",
+      "system": "gpowersoft",
+      "base": "http://marx.ruc.edu.cn/",
+      "template": {
+        "item": "div.fzjsdetails > div.jsdetailsred",
+        "title": "a",
+        "date": [
+          "span"
+        ]
+      },
+      "channels": [
+        {
+          "id": "tzgg",
+          "name": "通知公告",
+          "list": "sy/tzgg/index.htm"
+        }
+      ]
+    },
+    {
+      "id": "dsdj",
+      "name": "中共党史党建学院",
+      "system": "gpowersoft",
+      "base": "http://dsdj.ruc.edu.cn/",
+      "template": {
+        "item": "div.List > div.noticeListItem",
+        "title": "h6",
+        "date": [
+          "span"
+        ]
+      },
+      "channels": [
+        {
+          "id": "tzgg",
+          "name": "通知公告",
+          "list": "tzgg/index.htm"
+        }
+      ]
+    },
+    {
+      "id": "dis",
+      "name": "纪检监察学院",
+      "system": "gpowersoft",
+      "base": "http://dis.ruc.edu.cn/",
+      "template": {
+        "item": "ul.sub_list > li",
+        "title": "a",
+        "date": [
+          ".rightDate"
+        ]
+      },
+      "channels": [
+        {
+          "id": "xygg",
+          "name": "学院公告",
+          "list": "xydt/xygg/index.htm"
+        }
+      ]
+    },
+    {
+      "id": "wenxueyuan",
+      "name": "文学院",
+      "system": "gpowersoft",
+      "base": "http://wenxueyuan.ruc.edu.cn/",
+      "template": {
+        "item": "div.news-list > ul > li",
+        "title": "a",
+        "date": [
+          "a"
+        ]
+      },
+      "channels": [
+        {
+          "id": "gg",
+          "name": "公告",
+          "list": "xwgg/gg/index.htm"
+        }
+      ]
+    },
+    {
+      "id": "art",
+      "name": "艺术学院",
+      "system": "vsb",
+      "base": "http://art.ruc.edu.cn/",
+      "template": {
+        "item": "div.list > ul > li",
+        "title": "a",
+        "date": [
+          ".time"
+        ]
+      },
+      "channels": [
+        {
+          "id": "tzgg",
+          "name": "通知公告",
+          "list": "xwdt/tzgg.htm"
+        }
+      ]
+    },
+    {
+      "id": "ssr",
+      "name": "社会学院",
+      "system": "gpowersoft",
+      "base": "https://ssr.ruc.edu.cn/",
+      "template": {
+        "item": "div.listTxt > ul > li",
+        "title": "h6",
+        "date": [
+          ".time p",
+          ".time b"
+        ]
+      },
+      "channels": [
+        {
+          "id": "tzgg",
+          "name": "通知公告",
+          "list": "tzgg/index.htm"
+        }
+      ]
+    },
+    {
+      "id": "sph",
+      "name": "人口与健康学院",
+      "system": "gpowersoft",
+      "base": "http://sph.ruc.edu.cn/",
+      "template": {
+        "item": "div.noticeListItem > div.noticeListDetail",
+        "title": "a",
+        "date": [
+          "span"
+        ]
+      },
+      "channels": [
+        {
+          "id": "tzgg",
+          "name": "通知公告",
+          "list": "xydt/tzgg/index.htm"
+        }
+      ]
+    },
+    {
+      "id": "slhr",
+      "name": "劳动人事学院",
+      "system": "gpowersoft",
+      "base": "http://slhr.ruc.edu.cn/",
+      "template": {
+        "item": "ul.List > li",
+        "title": "h4",
+        "date": [
+          ".Time"
+        ]
+      },
+      "channels": [
+        {
+          "id": "gsgg",
+          "name": "公示公告",
+          "list": "gsgg/index.htm"
+        }
+      ]
+    },
+    {
+      "id": "jcr",
+      "name": "新闻学院",
+      "system": "gpowersoft",
+      "base": "http://jcr.ruc.edu.cn/",
+      "template": {
+        "item": "div.news_list_box > div.news_item",
+        "title": "h3",
+        "date": [
+          ".news_item_text > span"
+        ]
+      },
+      "channels": [
+        {
+          "id": "tzgg",
+          "name": "通知公告",
+          "list": "xwgg/tzgg/index.htm"
+        }
+      ]
+    },
+    {
+      "id": "soe",
+      "name": "教育学院",
+      "system": "vsb",
+      "base": "http://soe.ruc.edu.cn/",
+      "template": {
+        "item": "div.learning-list ul > li",
+        "title": "p",
+        "date": [
+          "span"
+        ]
+      },
+      "channels": [
+        {
+          "id": "tzgg",
+          "name": "通知公告",
+          "list": "index/tzgg.htm"
+        }
+      ]
+    },
+    {
+      "id": "phys",
+      "name": "物理学院",
+      "system": "vsb",
+      "base": "http://www.phys.ruc.edu.cn/",
+      "template": {
+        "item": "ul.m2atul > li",
+        "title": "strong",
+        "date": [
+          ".m2at_tm"
+        ]
+      },
+      "channels": [
+        {
+          "id": "tzgg",
+          "name": "通知公告",
+          "list": "zxdt/tzgg/jw.htm"
+        }
+      ]
+    },
+    {
+      "id": "clr",
+      "name": "化学与生命资源学院",
+      "system": "gpowersoft",
+      "base": "https://clr.ruc.edu.cn/",
+      "template": {
+        "item": "ul.list01 > li",
+        "title": "a",
+        "date": [
+          ".rightDate"
+        ]
+      },
+      "channels": [
+        {
+          "id": "tzgg",
+          "name": "通知公告",
+          "list": "zwwz/tzgg/index.htm"
+        }
+      ]
+    },
+    {
+      "id": "mdc",
+      "name": "明德书院",
+      "system": "gpowersoft",
+      "base": "http://mdc.ruc.edu.cn/",
+      "template": {
+        "item": "ul.case > li",
+        "title": ".item",
+        "date": [
+          "span"
+        ]
+      },
+      "channels": [
+        {
+          "id": "sygg",
+          "name": "书院公告",
+          "list": "sygg/index.htm"
+        }
+      ]
+    },
+    {
+      "id": "io",
+      "name": "国际交流合作部",
+      "system": "gpowersoft",
+      "base": "http://io.ruc.edu.cn/",
+      "template": {
+        "item": "div.right2 > ul > li",
+        "title": "a",
+        "date": [
+          ".libiao"
+        ]
+      },
+      "channels": [
+        {
+          "id": "tzgg",
+          "name": "通知公告",
+          "list": "xwzx/tzgg/index.htm"
+        }
+      ]
+    },
+    {
+      "id": "iso",
+      "name": "留学生办公室",
+      "system": "gpowersoft",
+      "base": "http://iso.ruc.edu.cn/",
+      "template": {
+        "item": "div.twosdibr > ul > li",
+        "title": "a",
+        "date": [
+          ".libiao"
+        ]
+      },
+      "channels": [
+        {
+          "id": "tz",
+          "name": "通知",
+          "list": "xwytz/tz/index.htm"
+        }
       ]
     }
   ]

@@ -136,9 +136,9 @@ void main() {
     final semantics = tester.ensureSemantics();
     final prefs = await _show(tester, const NewsSourcesPage());
     expect(find.text('已订阅'), findsNothing);
-    await tester.scrollUntilVisible(find.text('心理学系'), 200,
-        scrollable: find.byWidgetPredicate(
-            (w) => w is Scrollable && w.axisDirection == AxisDirection.down));
+    // 搜索逐字生效：输入单位名就只剩它的栏目。
+    await tester.enterText(find.byType(TextField), '心理');
+    await tester.pumpAndSettle();
     final row = find.ancestor(of: find.text('心理学系'), matching: find.byType(RucListRow));
     await tester.ensureVisible(row);
     await tester.pumpAndSettle();

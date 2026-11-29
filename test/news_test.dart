@@ -96,6 +96,12 @@ void main() {
       expect(first.date.day, 14);
     });
 
+    test('文学院把日期括在标题末尾：认出日期，标题里去掉', () {
+      final first = _parse('wenxueyuan.gg').items[1];
+      expect(first.title, '2026-2027学年第一学期文学院博士生答辩公示（二）');
+      expect(first.date, DateTime(2026, 11, 18));
+    });
+
     test('信息资源管理学院的日期用点分隔', () {
       expect(_parse('irm.tzgg').items.first.date, DateTime(2026, 11, 20));
     });
