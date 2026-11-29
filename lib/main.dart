@@ -151,20 +151,29 @@ Future<void> main() async {
   ));
 }
 
+/// 两套主题各造一次。每次 build 都新造的话，主题扩展是新对象、[ThemeData] 判为不
+/// 等，MaterialApp 就会在两份内容相同的主题之间放一遍过渡动画，期间每一帧整棵树
+/// 都要重建。
+final _lightTheme = rucTheme(Brightness.light);
+final _darkTheme = rucTheme(Brightness.dark);
+
 class RucGoApp extends ConsumerWidget {
   const RucGoApp({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings = ref.watch(settingsProvider);
+    // 只看主题与语言：设置里别的开关（付款码调亮、验证范围）变了，不该重建整个
+    // MaterialApp。
+    final (theme, locale) =
+        ref.watch(settingsProvider.select((s) => (s.theme, s.locale)));
     return MaterialApp(
       onGenerateTitle: (context) => L10n.of(context).appTitle,
       localizationsDelegates: L10n.localizationsDelegates,
       supportedLocales: L10n.supportedLocales,
-      locale: settings.locale,
-      themeMode: settings.theme,
-      theme: rucTheme(Brightness.light),
-      darkTheme: rucTheme(Brightness.dark),
+      locale: locale,
+      themeMode: theme,
+      theme: _lightTheme,
+      darkTheme: _darkTheme,
       // 切深浅色时整套颜色一起过渡，与别处元素变化同一档快慢。
       themeAnimationDuration: Motion.enter,
       themeAnimationCurve: Motion.enterCurve,
