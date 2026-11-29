@@ -17,6 +17,13 @@ class TextDelta extends ChatDelta {
   final String text;
 }
 
+/// 一小段推理过程（思考模式的 `reasoning_content`）。
+class ReasoningDelta extends ChatDelta {
+  const ReasoningDelta(this.text);
+
+  final String text;
+}
+
 /// 这一次回复结束：拼好的工具调用（可能没有），以及服务端给的结束原因。
 class TurnEnd extends ChatDelta {
   const TurnEnd({required this.toolCalls, required this.finishReason});
@@ -97,6 +104,9 @@ Stream<ChatDelta> parseChatStream(Stream<String> events) async* {
     if (choice['finish_reason'] case final String reason) finish = reason;
     final delta = choice['delta'];
     if (delta is! Map<String, dynamic>) continue;
+    if (delta['reasoning_content'] case final String reasoning when reasoning.isNotEmpty) {
+      yield ReasoningDelta(reasoning);
+    }
     if (delta['content'] case final String content when content.isNotEmpty) {
       yield TextDelta(content);
     }

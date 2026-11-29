@@ -17,6 +17,18 @@ class LlmConfig {
 
   bool get complete => baseUrl.trim().isNotEmpty && apiKey.trim().isNotEmpty && model.trim().isNotEmpty;
 
+  /// 发回历史时要不要带上每次回复的推理过程（`reasoning_content`）。
+  ///
+  /// DeepSeek 的思考模式：请求带了工具时，此前每一次回复的推理过程都必须原样传回，
+  /// 否则报 400（api-docs.deepseek.com/guides/thinking_mode）。阿里云百炼（通义千问）
+  /// 的思考模型从历史回复的 `reasoning_content` 读回推理过程，部分型号默认要求回传
+  /// （百炼文档「深度思考·传递思考过程」）。其余服务不认这个字段，带上可能报 400，
+  /// 所以只对这两家带。按地址认，不按选的服务商认：「自定义」里填的也可能是它们。
+  bool get echoesReasoning {
+    final host = Uri.tryParse(baseUrl.trim())?.host ?? '';
+    return host == 'api.deepseek.com' || host.endsWith('.aliyuncs.com');
+  }
+
   Uri endpoint(String path) {
     final base = baseUrl.trim();
     return Uri.parse(base.endsWith('/') ? '$base$path' : '$base/$path');
@@ -74,7 +86,7 @@ class LlmClient implements ChatModel {
         config.endpoint('chat/completions'),
         data: jsonEncode({
           'model': config.model.trim(),
-          'messages': [for (final m in messages) m.toJson()],
+          'messages': [for (final m in messages) m.toJson(withReasoning: config.echoesReasoning)],
           if (tools.isNotEmpty) 'tools': [for (final t in tools) t.toJson()],
           if (tools.isNotEmpty) 'tool_choice': toolChoice ?? 'auto',
           'stream': true,

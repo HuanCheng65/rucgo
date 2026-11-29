@@ -50,6 +50,16 @@ void main() {
       expect(end.finishReason, 'stop');
     });
 
+    test('推理过程（reasoning_content）单独给出，不混进正文', () async {
+      final out = await parseChatStream(Stream.fromIterable([
+        jsonEncode({'choices': [{'delta': {'reasoning_content': '先看', 'content': null}}]}),
+        jsonEncode({'choices': [{'delta': {'reasoning_content': '课表'}}]}),
+        jsonEncode({'choices': [{'delta': {'content': '明天有课'}, 'finish_reason': 'stop'}]}),
+      ])).toList();
+      expect([for (final d in out) if (d is ReasoningDelta) d.text], ['先看', '课表']);
+      expect([for (final d in out) if (d is TextDelta) d.text], ['明天有课']);
+    });
+
     test('工具调用按 index 归拢：标识与名字只在第一块，参数分段到达', () async {
       final out = await parseChatStream(Stream.fromIterable([
         jsonEncode({'choices': [{'delta': {'tool_calls': [
@@ -116,6 +126,36 @@ void main() {
       expect((out.first as TextDelta).text, '好');
       expect((out.last as TurnEnd).toolCalls.single.name, 'ping');
     });
+
+    // DeepSeek 思考模式：带工具的请求里少了历史回复的推理过程会报 400。百炼同样从这个
+    // 字段读回推理过程。别的服务不认它，带上可能报 400。
+    for (final (url, echoes) in [
+      ('https://api.deepseek.com/v1', true),
+      ('https://dashscope.aliyuncs.com/compatible-mode/v1', true),
+      ('https://api.openai.com/v1', false),
+      ('https://api.example.com/v1', false),
+    ]) {
+      test('历史回复的推理过程只发给要它的服务：$url', () async {
+        Map<String, dynamic>? sent;
+        final client = LlmClient(
+          LlmConfig(baseUrl: url, apiKey: 'k', model: 'm'),
+          dio: Dio()
+            ..httpClientAdapter = _Adapter((options) {
+              sent = jsonDecode(options.data as String) as Map<String, dynamic>;
+              return ResponseBody.fromString('${_chunk({'content': '好'}, finish: 'stop')}data: [DONE]\n\n', 200);
+            }),
+        );
+        const call = ToolCall(id: 'c1', name: 'ping', arguments: '{}');
+        await client.stream(const [
+          ChatMessage.user('hi'),
+          ChatMessage.assistant('', toolCalls: [call], reasoning: '要先 ping'),
+          ChatMessage.tool(callId: 'c1', content: '{}'),
+        ], const [ToolSpec(name: 'ping', description: '', parameters: {})], cancelled: Completer<void>().future).toList();
+        final assistant = (sent!['messages'] as List)[1] as Map<String, dynamic>;
+        expect(assistant['reasoning_content'], echoes ? '要先 ping' : null);
+        expect(assistant.containsKey('reasoning_content'), echoes);
+      });
+    }
 
     test('非 200 时读出响应体里服务端的原话', () async {
       final client = LlmClient(

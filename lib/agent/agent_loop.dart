@@ -73,6 +73,8 @@ class AgentLoop {
     final working = [...history];
     for (var round = 0; round < maxRounds; round++) {
       final text = StringBuffer();
+      // 推理过程不交给界面（这一批不显示），只留进历史，按服务的要求发回去。
+      final reasoning = StringBuffer();
       TurnEnd? end;
       try {
         await for (final delta in model.stream(working, tools.specs, cancelled: cancelled)) {
@@ -80,13 +82,17 @@ class AgentLoop {
             case TextDelta(text: final piece):
               text.write(piece);
               yield AgentText(piece);
+            case ReasoningDelta(text: final piece):
+              reasoning.write(piece);
             case TurnEnd():
               end = delta;
           }
         }
       } on ChatCancelled {
         // 停在半句话上：已经显示出来的那半句留在历史里，下一问时模型知道自己说到哪了。
-        if (text.isNotEmpty) yield AgentCommitted([ChatMessage.assistant(text.toString())]);
+        if (text.isNotEmpty) {
+          yield AgentCommitted([ChatMessage.assistant(text.toString(), reasoning: reasoning.toString())]);
+        }
         yield const AgentFinished(stopped: true);
         return;
       }
@@ -94,7 +100,7 @@ class AgentLoop {
 
       final calls = end.toolCalls;
       if (calls.isEmpty) {
-        yield AgentCommitted([ChatMessage.assistant(text.toString())]);
+        yield AgentCommitted([ChatMessage.assistant(text.toString(), reasoning: reasoning.toString())]);
         yield const AgentFinished();
         return;
       }
@@ -117,12 +123,14 @@ class AgentLoop {
       if (stopped) {
         // 带着工具调用、却没有对应结果的那条回复不能留：下一次请求会被服务端以 400
         // 拒绝。说过的话照样留下。
-        if (text.isNotEmpty) yield AgentCommitted([ChatMessage.assistant(text.toString())]);
+        if (text.isNotEmpty) {
+          yield AgentCommitted([ChatMessage.assistant(text.toString(), reasoning: reasoning.toString())]);
+        }
         yield const AgentFinished(stopped: true);
         return;
       }
       final committed = [
-        ChatMessage.assistant(text.toString(), toolCalls: calls),
+        ChatMessage.assistant(text.toString(), toolCalls: calls, reasoning: reasoning.toString()),
         for (final call in calls) ChatMessage.tool(callId: call.id, content: runs[call.id]!.content),
       ];
       working.addAll(committed);

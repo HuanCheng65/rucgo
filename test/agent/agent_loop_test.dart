@@ -69,6 +69,21 @@ void main() {
     expect(events.last, isA<AgentFinished>().having((e) => e.stopped, 'stopped', false));
   });
 
+  test('推理过程留进历史：工具那一轮与最后一轮的回复各带各的，不交给界面', () async {
+    final model = ScriptedModel([
+      [const ReasoningDelta('要查 a'), calls([('c1', 'echo', {'x': 'a'})])],
+      [const ReasoningDelta('有了'), const TextDelta('结果是 a。'), done],
+    ]);
+    final events = await AgentLoop(model: model, tools: box([EchoTool('echo')]))
+        .run(const [ChatMessage.system('s'), ChatMessage.user('q')], cancelled: Completer<void>().future)
+        .toList();
+    // 第二次请求里，上一轮的回复带着它的推理过程发回去。
+    expect(model.requests[1][2].reasoning, '要查 a');
+    final committed = [for (final e in events.whereType<AgentCommitted>()) ...e.messages];
+    expect([for (final m in committed) m.reasoning], ['要查 a', '', '有了']);
+    expect([for (final e in events) if (e is AgentText) e.text].join(), '结果是 a。');
+  });
+
   test('同一轮的几个调用并行；同一站点的排队，不同站点的同时跑', () async {
     final gate = Completer<void>();
     final a = EchoTool('a', sites: {'jyc'}, gate: gate.future);
