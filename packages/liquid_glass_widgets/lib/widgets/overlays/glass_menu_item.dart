@@ -372,10 +372,10 @@ class _GlassMenuItemState extends State<GlassMenuItem>
                       milliseconds: 150), // Smooth fade out on release
               curve: Curves.easeOutCubic,
               constraints: BoxConstraints(minHeight: widget.height),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
                 color: backgroundColor,
-                borderRadius: BorderRadius.circular(24),
+                borderRadius: BorderRadius.circular(10),
               ),
               child: _maybeDimDisabled(
                 enabled: widget.enabled,

@@ -2235,11 +2235,11 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
       (sum, item) => sum + _getScaledItemHeight(item, context),
     );
 
-    // Add vertical padding (12px top + 12px bottom = 24px total)
+    // Add vertical padding (top + bottom body padding)
     // plus vertical gaps between items (2px each)
     final gaps = (widget.items.length - 1) * 2.0;
     final naturalHeight =
-        math.min(itemHeights + 24.0 + gaps, _maximumStackHeight);
+        math.min(itemHeights + 2 * _kBodyVerticalPadding + gaps, _maximumStackHeight);
 
     if (widget.autoAdjustToScreen) {
       if (screenSize != null) {
@@ -2593,7 +2593,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
       width: widget.menuWidth,
       height: viewportHeight,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
+        padding: const EdgeInsets.symmetric(horizontal: _kBodyHorizontalPadding),
         child: interactive
             ? SingleChildScrollView(
                 controller: _scrollController,
@@ -2653,8 +2653,8 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
                 return AnimatedPositioned(
                   duration: const Duration(milliseconds: 150),
                   curve: Curves.easeOutCubic,
-                  left: 12,
-                  right: 12,
+                  left: _kBodyHorizontalPadding,
+                  right: _kBodyHorizontalPadding,
                   top: _listRowTop(hoveredIndex, items) -
                       (_scrollController.hasClients
                           ? _scrollController.offset
@@ -2894,7 +2894,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
 
     if (!isWithinActiveZone) return null;
 
-    double currentOffset = 12.0;
+    double currentOffset = _kBodyVerticalPadding;
     for (int i = 0; i < _items.length; i++) {
       final item = _items[i];
       final itemHeight = _getScaledItemHeight(item, context);
@@ -2976,7 +2976,8 @@ class _SelectionItemWrapper extends StatelessWidget {
 
 const Duration _kSubmenuMorphDuration = Duration(milliseconds: 320);
 const Curve _kSubmenuMorphCurve = Curves.easeOutCubic;
-const double _kBodyVerticalPadding = 12.0;
+const double _kBodyVerticalPadding = 4.0;
+const double _kBodyHorizontalPadding = 4.0;
 const double _kRowGap = 2.0;
 
 /// How late (seconds) the drawn trigger capsule trails the close width spring.

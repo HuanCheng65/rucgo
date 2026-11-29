@@ -41,8 +41,11 @@ class RucMenuItem {
 /// 菜单宽度。
 const _width = 248.0;
 
-/// 包里菜单体四周的内边距，写死在 [GlassMenu] 里，项目的圆角按它求同心。
-const _bodyInset = 12.0;
+/// 菜单离屏幕边缘至少多远：左右与页面内容的边对齐，不越过卡片伸到屏幕边上。
+const _screenMargin = EdgeInsets.symmetric(horizontal: pageInset, vertical: Gap.s);
+
+/// 菜单体四周的内边距，取 packages/ 下那份包里改过的值；项目的圆角按它求同心。
+const _bodyInset = 4.0;
 
 /// 菜单项高度、组间分隔的高度与项间距，同样照包里的值。估菜单有多高时用。
 const _itemHeight = 44.0;
@@ -121,7 +124,7 @@ class _RucMenuState extends State<RucMenu> with _BackCloses {
         menuBorderRadius: Radii.control,
         itemBorderRadius: Radii.concentric(Radii.control, _bodyInset),
         autoAdjustToScreen: true,
-        menuPadding: const EdgeInsets.all(Gap.s),
+        menuPadding: _screenMargin,
         triggerBuilder: (context, toggle) => widget.triggerBuilder(context, () {
           toggle();
           if (menu.isOpen) watchBack();
@@ -269,7 +272,7 @@ class _RucLongPressMenuState extends State<RucLongPressMenu> with _BackCloses {
               menuBorderRadius: Radii.control,
               itemBorderRadius: Radii.concentric(Radii.control, _bodyInset),
               autoAdjustToScreen: true,
-              menuPadding: const EdgeInsets.all(Gap.s),
+              menuPadding: _screenMargin,
               trigger: const SizedBox.shrink(),
               items: _items(context, _groups),
             ),

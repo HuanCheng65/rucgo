@@ -1,3 +1,11 @@
+## RUCGo local patch (on top of 1.22.0)
+
+- `GlassMenu`: body inset 12 → 4 on all sides (`_kBodyVerticalPadding`,
+  new `_kBodyHorizontalPadding`), with the height estimate and hit-test
+  offset following the constants instead of literal 12/24.
+- `GlassMenuItem`: horizontal padding 16 → 12, pressed highlight radius
+  24 → 10, so the highlight nests inside a 14-radius menu.
+
 # 1.22.0
 
 ## Features
