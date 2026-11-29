@@ -3,6 +3,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../auth/session_manager.dart';
 import '../auth/session_store.dart';
+import '../reminders/notification_port.dart';
+import '../reminders/reminder_scheduler.dart';
 import '../systems/booking/booking_repository.dart';
 import '../systems/downloads.dart';
 import '../systems/finance/finance_repository.dart';
@@ -39,6 +41,12 @@ final newsRepositoryProvider = _injected<NewsRepository>('news');
 final undergraduateRepositoryProvider =
     _injected<UndergraduateRepository>('undergraduate');
 final financeRepositoryProvider = _injected<FinanceRepository>('finance');
+
+/// 提醒的排程器。在 ProviderScope 之外：换身份时界面重建，排好的闹钟不跟着丢。
+final reminderSchedulerProvider = _injected<ReminderScheduler>('reminderScheduler');
+
+/// 点开了哪条提醒通知，由外壳去打开对应的页面。
+final reminderTapsProvider = _injected<ReminderTaps>('reminderTaps');
 
 /// 第几次登录。每完成一次登录加一。
 ///

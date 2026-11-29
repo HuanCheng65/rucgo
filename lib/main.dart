@@ -16,6 +16,10 @@ import 'design/theme.dart';
 import 'design/tokens.dart';
 import 'l10n/l10n.dart';
 import 'net/http_client.dart';
+import 'reminders/notification_port.dart';
+import 'reminders/reminder_observer.dart';
+import 'reminders/reminder_scheduler.dart';
+import 'reminders/reminder_settings.dart';
 import 'state/dependencies.dart';
 import 'state/settings.dart';
 import 'systems/booking/booking_repository.dart';
@@ -96,6 +100,18 @@ Future<void> main() async {
       sessions, await JsonCache.open('undergraduate'),
       tintSlots: CoursePalette.count);
 
+  // 提醒的排程器同样在外面：换身份时界面重建，排好的闹钟由换身份那一步撤掉，
+  // 不随界面丢。通知用的语言跟着设置走。
+  final notifications = await LocalNotifications.open();
+  final reminders = ReminderScheduler(
+    port: notifications,
+    settings: ReminderSettings(preferences),
+    locale: () => switch (preferences.getString(SettingKeys.locale)) {
+      null => null,
+      final code => Locale(code),
+    },
+  );
+
   // 仓库在外面只造一份：换身份时重建的是界面与 provider 的状态，仓库里该丢的东西
   // 由换身份那一步自己清掉（见 IdentitySwitch）。
   runApp(LiquidGlassWidgets.wrap(
@@ -107,6 +123,8 @@ Future<void> main() async {
         // 不自动重试失败的 provider（Riverpod 3 默认会）。失败要显示出来、由人决定
         // 重试；静默地反复重发，会话失效时还会一遍遍去敲认证方。
         retry: (_, _) => null,
+        // 取到课表、预约、活动、余额、电量时排提醒，见 ReminderObserver。
+        observers: [ReminderObserver(reminders)],
         overrides: [
           preferencesProvider.overrideWithValue(preferences),
           localDataUsageProvider
@@ -124,6 +142,8 @@ Future<void> main() async {
           newsRepositoryProvider.overrideWithValue(news),
           undergraduateRepositoryProvider.overrideWithValue(undergraduate),
           financeRepositoryProvider.overrideWithValue(finance),
+          reminderSchedulerProvider.overrideWithValue(reminders),
+          reminderTapsProvider.overrideWithValue(notifications),
         ],
         child: const RucGoApp(),
       ),

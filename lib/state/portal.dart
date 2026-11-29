@@ -25,6 +25,7 @@ class ScheduleOutlook {
     required this.remaining,
     this.ahead,
     this.nextWeek = false,
+    this.days = const [],
   });
 
   /// 今天的整天事项（校历上的节日、调课说明）。
@@ -38,6 +39,9 @@ class ScheduleOutlook {
 
   /// [ahead] 在下周，不在本周。
   final bool nextWeek;
+
+  /// 这一次取到的每一天：今天到本周日，取了下周的话连同下周。上课提醒按它排。
+  final List<ScheduleDay> days;
 }
 
 /// 日程磁贴的数据。
@@ -61,7 +65,9 @@ final scheduleOutlookProvider = FutureProvider<ScheduleOutlook>((ref) async {
   List<ScheduleEvent> timed(ScheduleDay d) => [for (final e in d.events) if (!e.allDay) e];
   final allDay = [for (final e in todayDay.events) if (e.allDay) e];
   final remaining = [for (final e in timed(todayDay)) if (e.to.isAfter(now)) e];
-  if (remaining.isNotEmpty) return ScheduleOutlook(allDay: allDay, remaining: remaining);
+  if (remaining.isNotEmpty) {
+    return ScheduleOutlook(allDay: allDay, remaining: remaining, days: week);
+  }
 
   ScheduleDay? firstAfter(List<ScheduleDay> days, DateTime after) =>
       (days.where((d) => d.day.isAfter(after) && timed(d).isNotEmpty).toList()
@@ -69,7 +75,9 @@ final scheduleOutlookProvider = FutureProvider<ScheduleOutlook>((ref) async {
           .firstOrNull;
 
   final later = firstAfter(week, today);
-  if (later != null) return ScheduleOutlook(allDay: allDay, remaining: const [], ahead: later);
+  if (later != null) {
+    return ScheduleOutlook(allDay: allDay, remaining: const [], ahead: later, days: week);
+  }
 
   final monday = sunday.add(const Duration(days: 1));
   final next = await repo.schedule(from: monday, to: monday.add(const Duration(days: 6)));
@@ -78,6 +86,7 @@ final scheduleOutlookProvider = FutureProvider<ScheduleOutlook>((ref) async {
     remaining: const [],
     ahead: firstAfter(next, sunday),
     nextWeek: true,
+    days: [...week, ...next],
   );
 }, name: 'scheduleOutlook');
 

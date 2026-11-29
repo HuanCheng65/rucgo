@@ -9,6 +9,7 @@ import '../auth/session_manager.dart';
 import '../auth/session_store.dart';
 import '../auth/topology.dart';
 import '../net/http_client.dart';
+import '../reminders/reminder_scheduler.dart';
 import '../systems/downloads.dart';
 import '../systems/finance/finance_repository.dart';
 import '../systems/graduate/graduate_repository.dart';
@@ -60,6 +61,7 @@ final identitySwitchProvider = Provider<IdentitySwitch>(
     smartcard: ref.watch(smartcardRepositoryProvider),
     downloads: ref.watch(downloadsProvider),
     finance: ref.watch(financeRepositoryProvider),
+    reminders: ref.watch(reminderSchedulerProvider),
   ),
   name: 'identitySwitch',
 );
@@ -81,6 +83,7 @@ class IdentitySwitch {
     required this.smartcard,
     required this.downloads,
     required this.finance,
+    required this.reminders,
   });
 
   final SessionStore store;
@@ -91,6 +94,7 @@ class IdentitySwitch {
   final SmartcardRepository smartcard;
   final Downloads downloads;
   final FinanceRepository finance;
+  final ReminderScheduler reminders;
 
   /// 换成 [identity]。
   ///
@@ -118,6 +122,7 @@ class IdentitySwitch {
     smartcard.forgetLanding();
     await clearCaches();
     await portal.forgetAccount();
+    await reminders.forgetIdentity();
   }
 
   /// 清掉能从学校系统再取回来的本机数据，即「存储空间」页列的那几类
@@ -144,6 +149,8 @@ class IdentitySwitch {
     );
     sessions.forgetCredentials();
     smartcard.forgetLanding();
+    // 上一个人的课、预约、活动的提醒不能在新身份下照响。
+    await reminders.forgetIdentity();
     await smartcard.forgetPhotos();
     await graduate.clearCache();
     await undergraduate.clearCache();

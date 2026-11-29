@@ -1096,5 +1096,18 @@
   "incomeFieldFiled": "Filed in",
   "incomeFieldRecorded": "Recorded on",
   "incomeFiledMonth": "{month}/{year}",
-  "incomeRecordedOn": "{date}"
+  "incomeRecordedOn": "{date}",
+  "reminderLeadMinutes": "{count, plural, =1{1 minute} other{{count} minutes}}",
+  "reminderLeadHours": "{count, plural, =1{1 hour} other{{count} hours}}",
+  "reminderLeadDays": "{count, plural, =1{1 day} other{{count} days}}",
+  "reminderChannelClasses": "Classes",
+  "reminderChannelReservations": "Reservations",
+  "reminderChannelActivities": "Activities",
+  "reminderChannelBalance": "Campus card",
+  "reminderChannelPower": "Dorm electricity",
+  "reminderClassBody": "Class starts in {lead}",
+  "reminderStartBody": "Starts in {lead}",
+  "reminderBalanceTitle": "Balance {amount}",
+  "reminderPowerTitle": "Electricity {kwh}",
+  "reminderBelow": "Below {value}"
 }

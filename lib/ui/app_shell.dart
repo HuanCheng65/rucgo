@@ -1,14 +1,21 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../design/page.dart';
 import '../design/tokens.dart';
 import '../design/motion.dart';
 import '../l10n/l10n.dart';
+import '../reminders/reminder_plan.dart';
+import '../state/dependencies.dart';
+import 'activities/activity_page.dart';
+import 'booking/my_reservations_page.dart';
 import 'browser/browser_pill.dart';
 import 'card/card_page.dart';
+import 'card/electricity_page.dart';
 import 'services/services_page.dart';
 import 'timetable/timetable_page.dart';
 import 'today/tiles/tile_specs.dart';
@@ -26,11 +33,11 @@ import 'today/today_page.dart';
 /// 标签页只给本应用自己原生渲染的界面。预约、办事这类学校已经做过移动端适配的
 /// 系统不单独占一个标签页——那等于给 WebView 套了个标签页的壳，正是原门户「快捷
 /// 导航」的错误。
-class AppShell extends StatefulWidget {
+class AppShell extends ConsumerStatefulWidget {
   const AppShell({super.key});
 
   @override
-  State<AppShell> createState() => _AppShellState();
+  ConsumerState<AppShell> createState() => _AppShellState();
 }
 
 /// 悬浮底栏本身的高度。
@@ -39,7 +46,7 @@ const _barHeight = 62.0;
 /// 底栏离手势条（或屏幕底边）的距离。
 const _barGap = Gap.s;
 
-class _AppShellState extends State<AppShell>
+class _AppShellState extends ConsumerState<AppShell>
     with SingleTickerProviderStateMixin {
   int _index = 0;
 
@@ -50,13 +57,54 @@ class _AppShellState extends State<AppShell>
   /// 让开的距离要连同手势条一起算，在 build 里按当时的边距定。
   late final _bar = ScrollFollower(vsync: this, extent: _barHeight);
 
+  /// 点开提醒通知。
+  late final StreamSubscription<ReminderTarget> _taps;
+
+  @override
+  void initState() {
+    super.initState();
+    final taps = ref.read(reminderTapsProvider);
+    _taps = taps.taps.listen(_openReminder);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (taps.takeLaunchTarget() case final target?) _openReminder(target);
+    });
+  }
+
   @override
   void dispose() {
+    _taps.cancel();
     for (final c in _controllers) {
       c.dispose();
     }
     _bar.dispose();
     super.dispose();
+  }
+
+  /// 点开提醒通知，去通知对应的那一页。没登录时那一页自己会给登录入口。
+  ///
+  /// 是二级页的就压在当前页上面：人可能正填着一张表，退回来还在。是标签页的只能先
+  /// 回到外壳这一层。
+  void _openReminder(ReminderTarget target) {
+    if (!mounted) return;
+    final nav = Navigator.of(context);
+    void push(Widget page) => nav.push(MaterialPageRoute<void>(builder: (_) => page));
+    void tab(int index) {
+      nav.popUntil((route) => route.isFirst);
+      if (index != _index) _select(index);
+    }
+
+    switch (target) {
+      case OpenTimetable():
+        tab(1);
+      case OpenCard():
+        tab(2);
+      case OpenReservations():
+        push(const MyReservationsPage());
+      case OpenElectricity():
+        push(const ElectricityPage());
+      case OpenActivity(:final id, :final name):
+        push(ActivityPage(id: id, name: name));
+    }
   }
 
   void _select(int index) {

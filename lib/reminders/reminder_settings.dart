@@ -1,0 +1,106 @@
+/// 提醒页的设置：各类开关与提前量，以及几项本机记录（问过通知权限没有、阈值提醒
+/// 发过没有）。
+///
+/// 与其余设置存在同一个 [SharedPreferencesWithCache] 里。排程器在 ProviderScope 之外
+/// （换身份时界面整个重建，排好的闹钟不跟着丢），所以设置由它自己按键读，不经
+/// Riverpod。
+library;
+
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'reminder_plan.dart';
+
+/// 每类提醒的默认开关与可选的提前量。
+extension ReminderDefaults on ReminderKind {
+  /// 余额低默认关：消费之后本来就看得到余额。其余默认开。
+  bool get initiallyOn => this != ReminderKind.balance;
+
+  /// 可选的提前量，第一项之外的默认值见 [initialLead]。阈值类没有提前量。
+  List<Duration> get leads => switch (this) {
+        ReminderKind.classes => const [
+            Duration(minutes: 5),
+            Duration(minutes: 10),
+            Duration(minutes: 15),
+            Duration(minutes: 30),
+          ],
+        ReminderKind.reservations => const [
+            Duration(minutes: 15),
+            Duration(minutes: 30),
+            Duration(hours: 1),
+          ],
+        ReminderKind.activities => const [
+            Duration(minutes: 30),
+            Duration(hours: 1),
+            Duration(hours: 2),
+            Duration(days: 1),
+          ],
+        ReminderKind.balance || ReminderKind.power => const [],
+      };
+
+  Duration get initialLead => switch (this) {
+        ReminderKind.classes => const Duration(minutes: 10),
+        ReminderKind.reservations => const Duration(minutes: 30),
+        ReminderKind.activities => const Duration(hours: 1),
+        ReminderKind.balance || ReminderKind.power =>
+          throw StateError('$name 是阈值提醒，没有提前量'),
+      };
+}
+
+abstract final class ReminderKeys {
+  static String on(ReminderKind kind) => 'reminder.${kind.name}.on';
+  static String lead(ReminderKind kind) => 'reminder.${kind.name}.lead';
+
+  /// 阈值提醒发过没有，回升到阈值以上之前不再发。
+  static String alerted(ReminderKind kind) => 'reminder.${kind.name}.alerted';
+
+  /// 问过通知权限没有。问过一次（打开开关时，或登录后的那张面板）就不再主动问。
+  static const permissionAsked = 'reminder.permissionAsked';
+
+  static final all = {
+    for (final kind in ReminderKind.values) ...[on(kind), lead(kind), alerted(kind)],
+    permissionAsked,
+  };
+}
+
+/// 此刻的提醒设置。
+class ReminderSettings {
+  const ReminderSettings(this._prefs);
+
+  final SharedPreferencesWithCache _prefs;
+
+  bool isOn(ReminderKind kind) => _prefs.getBool(ReminderKeys.on(kind)) ?? kind.initiallyOn;
+
+  Duration lead(ReminderKind kind) {
+    final minutes = _prefs.getInt(ReminderKeys.lead(kind));
+    if (minutes == null) return kind.initialLead;
+    final lead = Duration(minutes: minutes);
+    if (!kind.leads.contains(lead)) {
+      throw FormatException('存的${kind.name}提前量是 $minutes 分钟，不在可选的几档里');
+    }
+    return lead;
+  }
+
+  bool get permissionAsked => _prefs.getBool(ReminderKeys.permissionAsked) ?? false;
+
+  bool alerted(ReminderKind kind) => _prefs.getBool(ReminderKeys.alerted(kind)) ?? false;
+
+  Future<void> setOn(ReminderKind kind, bool on) => _prefs.setBool(ReminderKeys.on(kind), on);
+
+  Future<void> setLead(ReminderKind kind, Duration lead) {
+    if (!kind.leads.contains(lead)) throw ArgumentError('$lead 不是${kind.name}可选的提前量');
+    return _prefs.setInt(ReminderKeys.lead(kind), lead.inMinutes);
+  }
+
+  Future<void> setPermissionAsked() => _prefs.setBool(ReminderKeys.permissionAsked, true);
+
+  Future<void> setAlerted(ReminderKind kind, bool alerted) =>
+      _prefs.setBool(ReminderKeys.alerted(kind), alerted);
+
+  /// 换身份、退出时：阈值记录是上一个人的卡与宿舍的。开关、提前量与「问过权限」是
+  /// 这台手机的事，留着——通知权限被拒过，换个人登录也不该再追问。
+  Future<void> forgetIdentity() async {
+    for (final kind in ReminderKind.values) {
+      await _prefs.remove(ReminderKeys.alerted(kind));
+    }
+  }
+}

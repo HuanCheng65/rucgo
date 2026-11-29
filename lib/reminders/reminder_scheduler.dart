@@ -1,0 +1,151 @@
+/// 排程：App 取到数据时，把这一类的旧提醒撤掉、按新数据重排；余额、电量越过阈值
+/// 时发一次。
+///
+/// 只在前台取到数据时做（数据从哪来见 `reminder_observer.dart`），不在后台取数。
+/// 预约在网页上取消了，已排的提醒要等下次在 App 里取到预约时才撤。
+library;
+
+import 'dart:async';
+import 'dart:ui';
+
+import 'package:flutter/foundation.dart';
+
+import '../l10n/l10n.dart';
+import '../systems/activities/activity.dart';
+import '../systems/booking/booking.dart';
+import '../systems/portal/schedule.dart';
+import 'notification_port.dart';
+import 'reminder_plan.dart';
+import 'reminder_settings.dart';
+
+class ReminderScheduler {
+  ReminderScheduler({
+    required this.port,
+    required this.settings,
+    required this.locale,
+    DateTime Function()? clock,
+  }) : _clock = clock ?? DateTime.now;
+
+  final NotificationPort port;
+  final ReminderSettings settings;
+
+  /// 通知用哪种语言写：设置里选的语言，跟随系统时为 null。
+  final Locale? Function() locale;
+
+  final DateTime Function() _clock;
+
+  /// 各类最近一次取到的数据。改了开关或提前量，按它重排，不必等下次取数。
+  final _latest = <ReminderKind, List<Reminder> Function(L10n, Duration, DateTime)>{};
+
+  /// 各类的排程依次进行：两次取数挨得很近时，前一次的「撤旧、排新」做完才轮到后
+  /// 一次，不会交错成两份都在或都不在。
+  final _queues = <ReminderKind, Future<void>>{};
+
+  /// 登录后第一次取到日程、还没问过通知权限时为 true，由外壳弹一张面板来问。
+  final permissionPromptDue = ValueNotifier<bool>(false);
+
+  L10n get _l10n {
+    final wanted = locale() ?? PlatformDispatcher.instance.locale;
+    final supported = L10n.supportedLocales
+        .where((l) => l.languageCode == wanted.languageCode)
+        .firstOrNull;
+    // 系统语言不在支持之列时用模板语言（中文），与界面的取法一致。
+    return lookupL10n(supported ?? L10n.supportedLocales.first);
+  }
+
+  Future<void> _serial(ReminderKind kind, Future<void> Function() job) {
+    final next = (_queues[kind] ?? Future.value()).then((_) => job());
+    // 队列里只留「做完了」：一次失败不该让这一类之后的排程全都跟着失败。失败本身
+    // 由返回的 next 交给调用方。
+    _queues[kind] = next.then((_) {}, onError: (_) {});
+    return next;
+  }
+
+  /// 关着就撤掉这一类排好的；开着就按最近的数据重排。
+  ///
+  /// 开着、但这次启动以来还没取到这一类的数据（改提前量时活动页还没打开过）：已排的
+  /// 留着不动，下次取到时再按新的提前量重排。撤掉而排不上新的，等于把提醒丢了。
+  Future<void> _replan(ReminderKind kind) => _serial(kind, () async {
+        final plan = _latest[kind];
+        final on = settings.isOn(kind);
+        if (on && plan == null) return;
+        for (final id in await port.pendingIds()) {
+          if (kind.owns(id)) await port.cancel(id);
+        }
+        if (!on) return;
+        final l10n = _l10n;
+        for (final r in plan!(l10n, settings.lead(kind), _clock())) {
+          await port.schedule(r, l10n);
+        }
+      });
+
+  Future<void> syncClasses(List<ScheduleDay> days, Map<String, String> courseNames) {
+    _latest[ReminderKind.classes] = (l10n, lead, now) =>
+        planClasses(l10n: l10n, days: days, courseNames: courseNames, lead: lead, now: now);
+    if (!settings.permissionAsked && ReminderKind.values.any(settings.isOn)) {
+      permissionPromptDue.value = true;
+    }
+    return _replan(ReminderKind.classes);
+  }
+
+  Future<void> syncReservations(List<Reservation> records) {
+    _latest[ReminderKind.reservations] = (l10n, lead, now) =>
+        planReservations(l10n: l10n, records: records, lead: lead, now: now);
+    return _replan(ReminderKind.reservations);
+  }
+
+  Future<void> syncActivities(List<JoinedActivity> joined) {
+    _latest[ReminderKind.activities] = (l10n, lead, now) =>
+        planActivities(l10n: l10n, joined: joined, lead: lead, now: now);
+    return _replan(ReminderKind.activities);
+  }
+
+  /// 取到余额时。[below] 为 null 是磁贴上关了提醒。
+  Future<void> checkBalance(int cents, int? below) =>
+      _threshold(ReminderKind.balance, cents, below,
+          (l10n, now) => balanceReminder(l10n, cents: cents, below: below!, now: now));
+
+  /// 取到宿舍电量时。[below] 为 null 是磁贴上关了提醒。
+  Future<void> checkPower(double kwh, double? below) =>
+      _threshold(ReminderKind.power, kwh, below,
+          (l10n, now) => powerReminder(l10n, kwh: kwh, below: below!, now: now));
+
+  Future<void> _threshold(ReminderKind kind, num value, num? below,
+          Reminder Function(L10n, DateTime) reminder) =>
+      _serial(kind, () async {
+        final step = thresholdStep(
+          enabled: settings.isOn(kind),
+          alerted: settings.alerted(kind),
+          value: value,
+          threshold: below,
+        );
+        // 只有真发出去了才记成已提醒：没有通知权限时发不出去，等有了权限、下次
+        // 取到时还低，照样该提醒。
+        if (step.notify && await port.enabled()) {
+          final l10n = _l10n;
+          await port.show(reminder(l10n, _clock()), l10n);
+          await settings.setAlerted(kind, true);
+        } else if (step.alerted != settings.alerted(kind)) {
+          await settings.setAlerted(kind, step.alerted);
+        }
+      });
+
+  /// 提醒页改了开关或提前量。
+  Future<void> setOn(ReminderKind kind, bool on) async {
+    await settings.setOn(kind, on);
+    if (kind.timed) await _replan(kind);
+  }
+
+  Future<void> setLead(ReminderKind kind, Duration lead) async {
+    await settings.setLead(kind, lead);
+    await _replan(kind);
+  }
+
+  /// 换身份、退出：上一个人的课、预约、活动的提醒全部撤掉，阈值记录清掉。
+  Future<void> forgetIdentity() async {
+    _latest.clear();
+    await Future.wait(_queues.values);
+    await port.cancelAll();
+    await settings.forgetIdentity();
+  }
+}

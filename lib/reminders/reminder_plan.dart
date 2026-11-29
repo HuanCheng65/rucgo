@@ -1,0 +1,258 @@
+/// 提醒的计算：给定数据、设置与此刻，算出该排哪几条通知、什么时刻、写什么。
+///
+/// 这里不碰通知插件、不读存储，全是纯函数，排程的对错在这一层测。
+library;
+
+import 'dart:convert';
+
+import 'package:intl/intl.dart';
+
+import '../l10n/l10n.dart';
+import '../systems/activities/activity.dart';
+import '../systems/booking/booking.dart';
+import '../systems/portal/schedule.dart';
+import '../ui/card/card_format.dart';
+
+/// 几类提醒。前三类按时刻排成闹钟，后两类在取到数据时越过阈值就发。
+enum ReminderKind {
+  classes,
+  reservations,
+  activities,
+  balance,
+  power;
+
+  /// 按时刻提醒的那几类。
+  bool get timed => index <= activities.index;
+
+  /// 这一类的通知编号从这里起。按编号段认类：取消一类时只取消这一段里的。
+  int get idBase => (index + 1) * 100000;
+
+  bool owns(int id) => id >= idBase && id < idBase + 100000;
+}
+
+/// 点开通知去哪一页。
+sealed class ReminderTarget {
+  const ReminderTarget();
+
+  List<Object> get _parts;
+
+  /// 存进通知里的样子。用 JSON 而不是拼字符串：活动名是服务端给的，什么字符都可能有。
+  String encode() => jsonEncode(_parts);
+
+  /// 通知里存的是 [encode] 的结果，点开时原样交回。认不出就抛：那是这里写坏了。
+  static ReminderTarget decode(String payload) => switch (jsonDecode(payload)) {
+        ['timetable'] => const OpenTimetable(),
+        ['reservations'] => const OpenReservations(),
+        ['card'] => const OpenCard(),
+        ['electricity'] => const OpenElectricity(),
+        ['activity', final int id, final String name] => OpenActivity(id, name),
+        _ => throw FormatException('认不出的通知去向：$payload'),
+      };
+}
+
+class OpenTimetable extends ReminderTarget {
+  const OpenTimetable();
+  @override
+  List<Object> get _parts => const ['timetable'];
+}
+
+class OpenReservations extends ReminderTarget {
+  const OpenReservations();
+  @override
+  List<Object> get _parts => const ['reservations'];
+}
+
+class OpenCard extends ReminderTarget {
+  const OpenCard();
+  @override
+  List<Object> get _parts => const ['card'];
+}
+
+class OpenElectricity extends ReminderTarget {
+  const OpenElectricity();
+  @override
+  List<Object> get _parts => const ['electricity'];
+}
+
+class OpenActivity extends ReminderTarget {
+  const OpenActivity(this.id, this.name);
+
+  final int id;
+  final String name;
+
+  @override
+  List<Object> get _parts => ['activity', id, name];
+}
+
+/// 一条要发的通知。
+class Reminder {
+  const Reminder({
+    required this.id,
+    required this.kind,
+    required this.at,
+    required this.title,
+    required this.body,
+    required this.target,
+  });
+
+  final int id;
+  final ReminderKind kind;
+
+  /// 到点的时刻（本地时间）。立即发的通知不看它。
+  final DateTime at;
+  final String title;
+  final String body;
+  final ReminderTarget target;
+
+  @override
+  String toString() => 'Reminder($id, $kind, $at, $title / $body)';
+}
+
+/// 课表在日程里的分类，见 [ScheduleEvent.categoryId]。
+const scheduleClassCategory = -2;
+
+String _clock(DateTime at) => DateFormat('HH:mm').format(at);
+
+/// 「10 分钟」「1 小时」「1 天」。
+String reminderLeadText(L10n l10n, Duration lead) {
+  if (lead.inMinutes % Duration.minutesPerDay == 0) {
+    return l10n.reminderLeadDays(lead.inDays);
+  }
+  if (lead.inMinutes % Duration.minutesPerHour == 0) {
+    return l10n.reminderLeadHours(lead.inHours);
+  }
+  return l10n.reminderLeadMinutes(lead.inMinutes);
+}
+
+/// 把要发的按时刻排好、编上号。提醒时刻已经过去的不排：那节课马上就开始了，
+/// 系统闹钟也不收过去的时刻。
+List<Reminder> _number(
+  ReminderKind kind,
+  DateTime now,
+  Iterable<({DateTime at, String title, String body, ReminderTarget target})> items,
+) {
+  final future = [for (final i in items) if (i.at.isAfter(now)) i]
+    ..sort((a, b) => a.at.compareTo(b.at));
+  return [
+    for (final (n, i) in future.indexed)
+      Reminder(
+        id: kind.idBase + n,
+        kind: kind,
+        at: i.at,
+        title: i.title,
+        body: i.body,
+        target: i.target,
+      ),
+  ];
+}
+
+/// 上课前：日程里课表那一类、有具体时刻的事，开课前 [lead] 提醒。
+///
+/// 标题是「10:00 并行计算」，正文是「公教二 2101 · 10 分钟后上课」。日程里的标题
+/// 是班级名（如「网络与通信01」），[courseNames] 里查得到就换成课程名，与「今天」
+/// 页的日程磁贴一致。
+List<Reminder> planClasses({
+  required L10n l10n,
+  required List<ScheduleDay> days,
+  required Map<String, String> courseNames,
+  required Duration lead,
+  required DateTime now,
+}) {
+  final body = l10n.reminderClassBody(reminderLeadText(l10n, lead));
+  return _number(ReminderKind.classes, now, [
+    for (final day in days)
+      for (final e in day.events)
+        if (e.categoryId == scheduleClassCategory && !e.allDay)
+          (
+            at: e.from.subtract(lead),
+            title: '${_clock(e.from)} ${courseNames[e.title] ?? e.title}',
+            body: [if (e.location.isNotEmpty) e.location, body].join(' · '),
+            target: const OpenTimetable(),
+          ),
+  ]);
+}
+
+/// 预约开始前：还有效的预约，开始前 [lead] 提醒。
+List<Reminder> planReservations({
+  required L10n l10n,
+  required List<Reservation> records,
+  required Duration lead,
+  required DateTime now,
+}) {
+  final body = l10n.reminderStartBody(reminderLeadText(l10n, lead));
+  return _number(ReminderKind.reservations, now, [
+    for (final r in records)
+      if (r.active)
+        (
+          at: r.date.add(r.from).subtract(lead),
+          title: '${_clock(r.date.add(r.from))} ${r.roomName}',
+          body: body,
+          target: const OpenReservations(),
+        ),
+  ]);
+}
+
+/// 参与的活动开始前：开始前 [lead] 提醒。
+///
+/// 正文是「1 小时后开始 · 明德主楼 0302」，地点在后：标题已经是活动名，地点是次要的。
+List<Reminder> planActivities({
+  required L10n l10n,
+  required List<JoinedActivity> joined,
+  required Duration lead,
+  required DateTime now,
+}) {
+  final body = l10n.reminderStartBody(reminderLeadText(l10n, lead));
+  return _number(ReminderKind.activities, now, [
+    for (final a in joined)
+      (
+        at: a.begin.subtract(lead),
+        title: '${_clock(a.begin)} ${a.name}',
+        body: [body, if (a.location.isNotEmpty) a.location].join(' · '),
+        target: OpenActivity(a.id, a.name),
+      ),
+  ]);
+}
+
+/// 余额低：「余额 ¥12.40」「低于 ¥20.00」。
+Reminder balanceReminder(L10n l10n, {required int cents, required int below, required DateTime now}) =>
+    Reminder(
+      id: ReminderKind.balance.idBase,
+      kind: ReminderKind.balance,
+      at: now,
+      title: l10n.reminderBalanceTitle(yuanSign(cents)),
+      body: l10n.reminderBelow(yuanSign(below)),
+      target: const OpenCard(),
+    );
+
+/// 电量低：「电量 7.5 kWh」「低于 10 kWh」。
+Reminder powerReminder(L10n l10n, {required double kwh, required double below, required DateTime now}) {
+  final format = NumberFormat('0.#');
+  return Reminder(
+    id: ReminderKind.power.idBase,
+    kind: ReminderKind.power,
+    at: now,
+    title: l10n.reminderPowerTitle(l10n.tileOptKwh(format.format(kwh))),
+    body: l10n.reminderBelow(l10n.tileOptKwh(format.format(below))),
+    target: const OpenElectricity(),
+  );
+}
+
+/// 越过阈值的判断：低于阈值时提醒一次，回到阈值以上（含相等）之前不再提醒。
+///
+/// [alerted] 是上次以来有没有提醒过（存在本机）。返回这次要不要发，以及**没发时**
+/// 该记成什么；发了以后记成已提醒，由调用方在真正发出去之后再记——没有通知权限时
+/// 发不出去，不该把这一次提醒吃掉。
+///
+/// [threshold] 为 null 是不提醒（磁贴上关了提醒）；[enabled] 是提醒页的开关。两种
+/// 情况都不发；开关关着时回升照样记下，下次再降下去才是新的一次。
+({bool notify, bool alerted}) thresholdStep({
+  required bool enabled,
+  required bool alerted,
+  required num value,
+  required num? threshold,
+}) {
+  if (threshold == null) return (notify: false, alerted: false);
+  if (value >= threshold) return (notify: false, alerted: false);
+  if (!enabled || alerted) return (notify: false, alerted: alerted);
+  return (notify: true, alerted: false);
+}
