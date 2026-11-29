@@ -53,6 +53,32 @@ class SessionExpired implements Exception {
       'SessionExpired(${system.id.name} via ${provider.id.name}, $url → $terminal)';
 }
 
+/// 凭据还在，但统一身份认证要求先完成二次身份验证。
+///
+/// 是 [SessionExpired] 的一种：下一步同样是让用户在认证方的页面里操作一次，登录
+/// 流程原样适用；只是界面不能说成「登录已失效」——CAS 认得这个人（页面上写着
+/// 「您好，<姓名>」），要的是微信或短信验证。2026-11-29 用户在校外用移动数据探测
+/// WebVPN 时撞上：CAS 对网关的换票请求回的是这张页面，此前被报成数智人大凭据失效。
+class SecondFactorRequired extends SessionExpired {
+  SecondFactorRequired(super.system, super.url, super.terminal, [super.response]);
+
+  @override
+  String toString() =>
+      'SecondFactorRequired(${system.id.name} via ${provider.id.name}, $url → $terminal)';
+}
+
+/// 按落地页决定抛哪一种：停在 CAS 的二次身份验证页时是 [SecondFactorRequired]，
+/// 其余照旧是 [SessionExpired]。
+SessionExpired sessionExpiredAt(
+  RemoteSystem system,
+  Uri url,
+  Uri terminal,
+  Response<dynamic> response,
+) =>
+    casSecondFactor(terminal, response)
+        ? SecondFactorRequired(system, url, terminal, response)
+        : SessionExpired(system, url, terminal, response);
+
 /// 这个错误是不是「就是没网」。
 ///
 /// 只认连接这一层的两种：域名解析不了、连不上。**别的一律不算**——响应体变了、
@@ -214,7 +240,7 @@ class RucHttp {
     final (terminal, response) = await send();
 
     if (system.isUnauthenticated(terminal, response)) {
-      throw SessionExpired(system, url, terminal, response);
+      throw sessionExpiredAt(system, url, terminal, response);
     }
 
     final needsBootstrap = system.needsBootstrap;
@@ -229,7 +255,7 @@ class RucHttp {
     final (retryTerminal, retryResponse) = await send();
 
     if (system.isUnauthenticated(retryTerminal, retryResponse)) {
-      throw SessionExpired(system, url, retryTerminal, retryResponse);
+      throw sessionExpiredAt(system, url, retryTerminal, retryResponse);
     }
     if (needsBootstrap(retryTerminal, retryResponse)) {
       throw StateError('初始化 ${system.id.name} 模块后 $url 仍报未初始化，'
@@ -281,7 +307,7 @@ class RucHttp {
         ));
 
     if (system.isUnauthenticated(url, response)) {
-      throw SessionExpired(system, url, url, response);
+      throw sessionExpiredAt(system, url, url, response);
     }
 
     // 门户这类系统未登录时对 POST 也回 302，一路跳到 CAS 登录页。POST 本身不重发，
@@ -292,7 +318,7 @@ class RucHttp {
     if (status >= 300 && status < 400 && location != null) {
       final (terminal, landed) = await trace(url.resolve(location));
       if (system.isUnauthenticated(terminal, landed)) {
-        throw SessionExpired(system, url, terminal, landed);
+        throw sessionExpiredAt(system, url, terminal, landed);
       }
       throw StateError('POST $url 被重定向到 $terminal，不是登录页');
     }
@@ -413,13 +439,14 @@ class RucHttp {
 
   /// 用 Cookie 罐里的 CAS 会话登录网关。
   ///
-  /// 链条停在 CAS 登录页是 CAS 本身没登录，抛 [SessionExpired] 交给界面唤起登录；
+  /// 链条停在 CAS 登录页是 CAS 本身没登录，或者要求二次身份验证（校外实测），抛
+  /// [SessionExpired] 或 [SecondFactorRequired] 交给界面唤起登录；
   /// 停在门户以外的别处则是网关的登录流程变了，抛出并写明停在哪里。
   Future<void> _signInGateway() async {
     final (terminal, response) = await _follow(WebVpn.signIn, gated: false);
     if (WebVpn.isPortal(terminal)) return;
     if (webvpnSystem.isUnauthenticated(terminal, response)) {
-      throw SessionExpired(webvpnSystem, WebVpn.signIn, terminal, response);
+      throw sessionExpiredAt(webvpnSystem, WebVpn.signIn, terminal, response);
     }
     throw StateError('WebVPN 登录停在 $terminal（HTTP ${response.statusCode}），'
         '没有进入网关门户——网关的登录流程可能变了');

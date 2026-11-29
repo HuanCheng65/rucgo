@@ -65,6 +65,41 @@ void main() {
     );
   });
 
+  test('CAS 要二次身份验证时报二次验证，不报凭据失效', () async {
+    // 2026-11-29 用户在校外用移动数据探测 WebVPN：CAS 认得人，回的是二次验证页。
+    final adapter = _ScriptedAdapter({
+      zz: [_redirect(gate)],
+      signIn: [_redirect(casLogin)],
+      casLogin: [
+        _html('<form id="fm1" action="/cas/login?service=x" method="post">'
+            '<div class="secentIndentity-tip-mobile-title">二次身份验证</div>'
+            '<input type="hidden" name="_eventId" value="doubleSubmit" /></form>'),
+      ],
+    });
+
+    await expectLater(
+      _client(adapter).fetch(Uri.parse(zz), portalSystem),
+      throwsA(isA<SecondFactorRequired>()
+          .having((e) => e.system, 'system', webvpnSystem)),
+    );
+  });
+
+  test('普通的 CAS 登录页仍是凭据失效', () async {
+    final adapter = _ScriptedAdapter({
+      zz: [_redirect(gate)],
+      signIn: [_redirect(casLogin)],
+      casLogin: [
+        _html('<form id="fm1"><input type="hidden" name="_eventId" value="submit"/></form>'),
+      ],
+    });
+
+    await expectLater(
+      _client(adapter).fetch(Uri.parse(zz), portalSystem),
+      throwsA(isA<SessionExpired>()
+          .having((e) => e is SecondFactorRequired, 'second factor', isFalse)),
+    );
+  });
+
   test('网关登录停在门户以外的地方时直接报错，写明停在哪里', () async {
     final adapter = _ScriptedAdapter({
       zz: [_redirect(gate)],

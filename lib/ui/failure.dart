@@ -66,9 +66,17 @@ String errorReason(L10n l10n, Object error) => switch (error) {
 /// 而且**多数情况下用户并不需要真的输密码**——认证方的票据还在，唤起登录界面只是
 /// 把登录态重新采集一遍。
 class RucNeedsLogin extends StatelessWidget {
-  const RucNeedsLogin({super.key, required this.system, this.onSignIn});
+  const RucNeedsLogin({
+    super.key,
+    required this.system,
+    this.secondFactor = false,
+    this.onSignIn,
+  });
 
   final RemoteSystem system;
+
+  /// 认证方认得这个人，要的是二次身份验证，不是重新登录。见 [SecondFactorRequired]。
+  final bool secondFactor;
   final VoidCallback? onSignIn;
 
   @override
@@ -76,8 +84,14 @@ class RucNeedsLogin extends StatelessWidget {
     final l10n = L10n.of(context);
     return RucMessage(
       icon: Icons.lock_outline_rounded,
-      text: l10n.stateNeedsLogin(system.provider.label(l10n)),
-      actionLabel: onSignIn == null ? null : l10n.actionLogin,
+      text: secondFactor
+          ? l10n.stateNeedsSecondFactor(system.provider.label(l10n))
+          : l10n.stateNeedsLogin(system.provider.label(l10n)),
+      actionLabel: onSignIn == null
+          ? null
+          : secondFactor
+              ? l10n.actionVerify
+              : l10n.actionLogin,
       onAction: onSignIn,
     );
   }

@@ -76,9 +76,12 @@ class _LoginPageState extends State<LoginPage> {
 
     try {
       await widget.manager.probe(widget.verifyWith);
-    } on SessionExpired {
+    } on SessionExpired catch (expired) {
       if (mounted) {
-        setState(() => _status = L10n.of(context).loginNotYet);
+        final l10n = L10n.of(context);
+        setState(() => _status = expired is SecondFactorRequired
+            ? l10n.loginSecondFactor
+            : l10n.loginNotYet);
       }
       return false;
     }

@@ -56,6 +56,14 @@ bool Function(Uri, Response<dynamic>) statusIs(int status) =>
 bool casLoginPage(Uri terminal, dynamic _) =>
     terminal.host == 'cas.ruc.edu.cn' && terminal.path == '/cas/login';
 
+/// 重定向链停在了 CAS 的二次身份验证页。
+///
+/// 那一页与登录页同一个地址，区别只在表单：二次验证提交的事件是 `doubleSubmit`
+/// （2026-11-29 校外实测的页面）。认它要看正文，单看地址会当成没登录。
+bool casSecondFactor(Uri terminal, Response<dynamic> response) =>
+    casLoginPage(terminal, null) &&
+    '${response.data}'.contains('name="_eventId" value="doubleSubmit"');
+
 /// 重定向链停在了微人大的登录页。用途同 [casLoginPage]。
 bool tiupLoginPage(Uri terminal, dynamic _) =>
     terminal.host == 'v.ruc.edu.cn' && terminal.path == '/account/login';
@@ -612,6 +620,9 @@ final studentAffairsSystem = RemoteSystem(
 final webvpnSystem = RemoteSystem(
   id: SystemId.webvpn,
   provider: casProvider,
+  // 登录就在网关自己的入口上做：CAS 要求二次验证时，验证页正是从这里出现的；验完
+  // 网关领到它的那份 Cookie，落在门户。
+  loginEntry: WebVpn.signIn,
   probe: WebVpn.signIn,
   isUnauthenticated: terminatesAt('cas.ruc.edu.cn', '/cas/login'),
   cookiePaths: [Uri.parse('https://${WebVpn.host}/')],

@@ -24,6 +24,7 @@
   "systemSmartcard": "Campus card (smartcard)",
 
   "actionLogin": "Sign in",
+  "actionVerify": "Verify",
   "actionProbe": "Probe",
   "actionBootstrap": "Bootstrap",
   "actionViewCookies": "View cookies",
@@ -35,6 +36,7 @@
   "loginWaiting": "Waiting for sign-in",
   "loginHarvested": "Verifying sign-in",
   "loginNotYet": "Not signed in yet — complete sign-in on this page",
+  "loginSecondFactor": "Complete the two-step verification on the page.",
 
   "logLoginDone": "{provider} signed in",
   "logLoginAborted": "{provider} sign-in not completed",
@@ -43,6 +45,8 @@
   "logTerminal": "Terminal {url}",
   "logProbeResult": "{status}  {size} bytes  {preview}",
   "logSessionExpired": "{provider} credentials expired: {url}",
+  "logSecondFactor": "{provider} requires two-step verification: {url}",
+  "@logSecondFactor": {"placeholders": {"provider": {"type": "String"}, "url": {"type": "String"}}},
   "logCookies": "{origin}  {count} cookies: {names}",
   "logSessionsCleared": "Cleared all cookies on both the native and WebView sides",
 
@@ -62,6 +66,8 @@
   "momentEarlier": "{d}",
 
   "stateNeedsLogin": "Sign in to {provider} to see this",
+  "stateNeedsSecondFactor": "Complete {provider} two-step verification to see this",
+  "@stateNeedsSecondFactor": {"placeholders": {"provider": {"type": "String"}}},
   "stateFailed": "Could not load",
   "stateOffline": "No network",
   "actionCopyError": "Copy error",

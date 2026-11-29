@@ -42,6 +42,7 @@
   "systemSmartcard": "校园卡（smartcard）",
 
   "actionLogin": "登录",
+  "actionVerify": "去验证",
   "actionProbe": "探测",
   "actionBootstrap": "引导",
   "@actionBootstrap": {
@@ -66,6 +67,7 @@
   "loginHarvested": "正在验证登录",
 
   "loginNotYet": "尚未登录，请在页面中完成登录。",
+  "loginSecondFactor": "请在页面中完成二次身份验证。",
 
   "logLoginDone": "{provider}登录完成",
   "@logLoginDone": {
@@ -114,6 +116,8 @@
   },
 
   "logSessionExpired": "{provider} 凭据已失效：{url}",
+  "logSecondFactor": "{provider} 要求二次身份验证：{url}",
+  "@logSecondFactor": {"placeholders": {"provider": {"type": "String"}, "url": {"type": "String"}}},
   "@logSessionExpired": {
     "placeholders": {
       "provider": { "type": "String" },
@@ -183,6 +187,8 @@
   },
 
   "stateNeedsLogin": "登录{provider}后可见",
+  "stateNeedsSecondFactor": "完成{provider}的二次身份验证后可见",
+  "@stateNeedsSecondFactor": {"placeholders": {"provider": {"type": "String"}}},
   "@stateNeedsLogin": {
     "placeholders": {
       "provider": { "type": "String" }

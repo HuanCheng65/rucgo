@@ -70,8 +70,10 @@ class RucAsync<T> extends ConsumerWidget {
     if (value.showsValue) return data(value.requireValue);
     if (value.hasError && !value.isLoading) {
       return switch (value.error!) {
-        SessionExpired(:final system) => RucNeedsLogin(
-            system: system, onSignIn: () => signIn(context, ref, system)),
+        SessionExpired(:final system) && final expired => RucNeedsLogin(
+            system: system,
+            secondFactor: expired is SecondFactorRequired,
+            onSignIn: () => signIn(context, ref, system)),
         // 系统明说当前身份不让用：重试与登录都没用，能做的是换身份。服务端的原话
         // 收在「复制错误信息」里，不摆在正文——那是给排查看的，不是给人读的。
         AccessDenied() && final denied => RucDenied(error: denied),

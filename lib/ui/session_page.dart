@@ -126,8 +126,9 @@ class _SessionPageState extends State<SessionPage> {
     } on SessionExpired catch (e) {
       if (!mounted) return;
       _writeHops(hops);
-      _write(l10n.logSessionExpired(
-          system.provider.label(l10n), e.terminal.toString()));
+      _write(e is SecondFactorRequired
+          ? l10n.logSecondFactor(system.provider.label(l10n), e.terminal.toString())
+          : l10n.logSessionExpired(system.provider.label(l10n), e.terminal.toString()));
       // 把判定为失效的那个响应也打出来：同样是「未认证」，服务端给的错误码不同，
       // 指向的原因完全不同。
       final failed = e.response;

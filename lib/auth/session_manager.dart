@@ -177,7 +177,7 @@ class SessionManager {
         hops?.clear();
         final (terminal, response) = await http.trace(entry, hops: hops);
         if (system.isUnauthenticated(terminal, response)) {
-          throw SessionExpired(system, entry, terminal, response);
+          throw sessionExpiredAt(system, entry, terminal, response);
         }
         return terminal;
       });
