@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/design/components.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/state/dependencies.dart';
@@ -93,18 +94,35 @@ void main() {
 
     await tester.tap(find.text('一卡通').last);
     await tester.pumpAndSettle();
-    expect(find.text('2 × 2'), findsOneWidget);
+    expect(find.textContaining('2 × 2 · 2/3'), findsOneWidget);
 
     // 往左滑一页：下一个尺寸。
-    await tester.fling(find.text('2 × 2'), const Offset(-300, 0), 1000);
+    await tester.fling(find.textContaining('2 × 2'), const Offset(-300, 0), 1000);
     await tester.pumpAndSettle();
-    expect(find.text('4 × 1'), findsOneWidget);
+    expect(find.textContaining('4 × 2 · 3/3'), findsOneWidget);
 
     await tester.tap(find.text('添加'));
     await tester.pumpAndSettle();
     expect(chosen.single?.spec.id, 'balance');
-    expect((chosen.single?.w, chosen.single?.h), (4, 1));
+    expect((chosen.single?.w, chosen.single?.h), (4, 2));
     expect(chosen.single?.key, isNull);
+  });
+
+  testWidgets('分类里列出全部磁贴，点标签跳过去', (tester) async {
+    await _show(tester, []);
+    await tester.ensureVisible(find.text('校园卡'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('校园卡'));
+    await tester.pumpAndSettle();
+    expect(find.text('5 种磁贴'), findsOneWidget);
+    final chips = find.byType(RucChip);
+    expect(chips, findsNWidgets(5));
+
+    await tester.tap(find.descendant(of: chips, matching: find.text('校园码')));
+    await tester.pumpAndSettle();
+    final selected = tester.widgetList<RucChip>(chips).where((c) => c.selected).single;
+    expect(selected.label, '校园码');
+    expect(find.text('添加'), findsOneWidget);
   });
 
   testWidgets('搜索；已在页面上的不能再加', (tester) async {

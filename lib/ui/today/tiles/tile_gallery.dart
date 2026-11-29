@@ -66,16 +66,20 @@ typedef _Item = (TileSpec, int, int);
 
 /// 一块磁贴能放的几种尺寸，从小到大。只列常见的几种形状，在它的上下限之内。
 List<(int, int)> _sizesOf(TileSpec spec) {
-  const shapes = [(1, 1), (2, 1), (2, 2), (4, 1), (4, 2), (4, 3)];
+  // 像 iOS 小组件那样一块最多给三种尺寸：默认那种，再从常用的几种里补。
+  // 别的尺寸放到页面上以后拖角改。
+  const common = [(2, 2), (4, 2), (1, 1), (4, 3)];
   final (minW, minH) = spec.min;
   final (maxW, maxH) = spec.max;
-  final sizes = [
-    for (final (w, h) in shapes)
-      if (w >= minW && w <= maxW && h >= minH && h <= maxH) (w, h),
-  ];
+  bool fits((int, int) s) => s.$1 >= minW && s.$1 <= maxW && s.$2 >= minH && s.$2 <= maxH;
   // 图标类的入口（成绩、扫一扫）放大了也只是一个更大的图标，只给一格。
   if (spec.size == (1, 1) && spec.max == (2, 2) && spec.level == null) return [(1, 1)];
-  return sizes.isEmpty ? [spec.size] : sizes;
+  final sizes = [spec.size];
+  for (final s in common) {
+    if (sizes.length == 3) break;
+    if (fits(s) && !sizes.contains(s)) sizes.add(s);
+  }
+  return sizes..sort((a, b) => (a.$1 * a.$2).compareTo(b.$1 * b.$2));
 }
 
 String tileDescription(L10n l10n, String id) => switch (id) {
@@ -754,13 +758,45 @@ class _Detail extends StatefulWidget {
 }
 
 class _DetailState extends State<_Detail> {
-  late final _pages = PageController(initialPage: widget.start);
+  /// 这一页里有哪几块磁贴，按出现的顺序。从推荐、搜索点进来的只有一块。
+  late final List<String> _tiles = [
+    for (final (i, item) in widget.items.indexed)
+      if (i == 0 || widget.items[i - 1].$1.id != item.$1.id) item.$1.id,
+  ];
+  late final bool _multi = _tiles.length > 1;
+
+  // 一个分类里有几块磁贴时，左右各露出相邻页的一条边：看得出旁边还有。
+  late final _pages = PageController(initialPage: widget.start, viewportFraction: _multi ? 0.82 : 1);
   late int _page = widget.start;
+  late final _chipKeys = {for (final id in _tiles) id: GlobalKey()};
+
+  int _firstOf(String id) => widget.items.indexWhere((i) => i.$1.id == id);
 
   @override
   void dispose() {
     _pages.dispose();
     super.dispose();
+  }
+
+  void _jump(int page) {
+    if (Motion.reduced(context)) {
+      _pages.jumpToPage(page);
+    } else {
+      _pages.animateToPage(page, duration: Motion.page, curve: Motion.pageCurve);
+    }
+  }
+
+  void _onPage(int i) {
+    HapticFeedback.selectionClick();
+    final tileChanged = widget.items[i].$1.id != widget.items[_page].$1.id;
+    setState(() => _page = i);
+    if (!tileChanged) return;
+    // 当前磁贴的标签滚到中间。
+    final chip = _chipKeys[widget.items[i].$1.id]?.currentContext;
+    if (chip != null) {
+      Scrollable.ensureVisible(chip,
+          alignment: 0.5, duration: Motion.of(context, Motion.enter), curve: Motion.enterCurve);
+    }
   }
 
   @override
@@ -792,33 +828,72 @@ class _DetailState extends State<_Detail> {
             ],
           ),
         ),
+        if (_multi) ...[
+          Text(l10n.tileGalleryKinds(_tiles.length), style: t.rowMeta),
+          const SizedBox(height: Gap.s),
+          // 这一类的全部磁贴列在顶上，不用滑也知道有哪些；点一下跳过去。
+          SizedBox(
+            height: 44,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: pageInset),
+              child: Row(
+                children: [
+                  for (final (i, id) in _tiles.indexed) ...[
+                    if (i > 0) const SizedBox(width: Gap.s),
+                    RucChip(
+                      key: _chipKeys[id],
+                      label: widget.items[_firstOf(id)].$1.label(l10n),
+                      selected: id == current.$1.id,
+                      onPressed: () => _jump(_firstOf(id)),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
         Expanded(
           child: PageView.builder(
             controller: _pages,
             itemCount: widget.items.length,
-            onPageChanged: (i) {
-              HapticFeedback.selectionClick();
-              setState(() => _page = i);
+            onPageChanged: _onPage,
+            itemBuilder: (context, i) {
+              final item = widget.items[i];
+              final sizes = widget.items.where((x) => x.$1.id == item.$1.id).length;
+              return ListenableBuilder(
+                listenable: _pages,
+                builder: (context, child) {
+                  final page = _pages.hasClients && _pages.position.hasContentDimensions
+                      ? _pages.page ?? _page.toDouble()
+                      : _page.toDouble();
+                  final away = (page - i).abs().clamp(0.0, 1.0);
+                  return GestureDetector(
+                    // 点露出来的那条边，翻过去。
+                    onTap: i == _page ? null : () => _jump(i),
+                    child: _Page(
+                      item: item,
+                      away: away,
+                      sizeIndex: i - _firstOf(item.$1.id),
+                      sizeCount: sizes,
+                      inset: _multi ? Gap.xs : pageInset,
+                      canDrag: widget.canDrag && i == _page && !widget.placed.contains(item.$1.id),
+                      onLift: widget.onLift,
+                      onDrag: widget.onDrag,
+                      onDrop: widget.onDrop,
+                    ),
+                  );
+                },
+              );
             },
-            itemBuilder: (context, i) => _Page(
-              item: widget.items[i],
-              canDrag: widget.canDrag && !widget.placed.contains(widget.items[i].$1.id),
-              onLift: widget.onLift,
-              onDrag: widget.onDrag,
-              onDrop: widget.onDrop,
-            ),
           ),
         ),
-        // 小点只数这一块磁贴的几种尺寸；滑到下一块，名字与小点一起换。
+        // 小点数这一类的全部页，按磁贴分组；当前那组深一些。
         Padding(
-          padding: const EdgeInsets.only(top: Gap.l, bottom: Gap.l),
-          child: SizedBox(
-            height: 7,
-            child: _PageDots(
-              controller: _pages,
-              first: widget.items.indexWhere((i) => i.$1.id == current.$1.id),
-              count: widget.items.where((i) => i.$1.id == current.$1.id).length,
-            ),
+          padding: const EdgeInsets.fromLTRB(pageInset, Gap.l, pageInset, Gap.l),
+          child: _PageDots(
+            controller: _pages,
+            groups: [for (final id in _tiles) widget.items.where((i) => i.$1.id == id).length],
           ),
         ),
         Padding(
@@ -852,9 +927,15 @@ class _DetailState extends State<_Detail> {
 }
 
 /// 详情里的一页：预览居中，下面名字、说明、尺寸。
+///
+/// [away] 是离当前页多远（0 到 1）：旁边露出来的页淡一些、小一些，字不显示。
 class _Page extends StatelessWidget {
   const _Page({
     required this.item,
+    required this.away,
+    required this.sizeIndex,
+    required this.sizeCount,
+    required this.inset,
     required this.canDrag,
     required this.onLift,
     required this.onDrag,
@@ -862,6 +943,10 @@ class _Page extends StatelessWidget {
   });
 
   final _Item item;
+  final double away;
+  final int sizeIndex;
+  final int sizeCount;
+  final double inset;
   final bool canDrag;
   final void Function(_Item item, Offset global, Offset grab, double scale) onLift;
   final ValueChanged<Offset> onDrag;
@@ -872,13 +957,16 @@ class _Page extends StatelessWidget {
     final l10n = L10n.of(context);
     final t = context.type;
     final (spec, w, h) = item;
+    final size = sizeCount > 1
+        ? '${l10n.tileSize(w, h)} · ${l10n.tileSizeNth(sizeIndex + 1, sizeCount)}'
+        : l10n.tileSize(w, h);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: pageInset),
+      padding: EdgeInsets.symmetric(horizontal: inset),
       child: Column(
         children: [
           Expanded(
             child: LayoutBuilder(builder: (context, box) {
-              // 按页面上的真实大小；放不下（矮屏上四格高的）才等比缩小。
+              // 按页面上的真实大小；放不下（窄页里四格宽的、矮屏上四格高的）才等比缩小。
               final width = TilePreview.spanOf(context, w);
               final height = TilePreview.spanOf(context, h);
               final scale = [1.0, box.maxWidth / width, box.maxHeight / height]
@@ -907,18 +995,33 @@ class _Page extends StatelessWidget {
                   child: preview,
                 );
               }
-              return Center(child: preview);
+              return Center(
+                child: Opacity(
+                  opacity: 1 - 0.62 * away,
+                  child: Transform.scale(scale: 1 - 0.06 * away, child: preview),
+                ),
+              );
             }),
           ),
           const SizedBox(height: Gap.l),
-          Text(spec.label(l10n), style: t.heading, textAlign: TextAlign.center),
-          const SizedBox(height: Gap.xs),
-          SizedBox(
-            height: 44,
-            child: Text(tileDescription(l10n, spec.id),
-                maxLines: 2, textAlign: TextAlign.center, style: t.body),
+          Opacity(
+            opacity: 1 - away,
+            child: Column(
+              children: [
+                Text(spec.label(l10n), style: t.heading, textAlign: TextAlign.center),
+                const SizedBox(height: Gap.xs),
+                ConstrainedBox(
+                  // 至少留两行高，一行的和两行的对齐；字体更高时往下撑开，不压住尺寸那行。
+                  constraints: BoxConstraints(
+                      minHeight: (t.body.fontSize! * (t.body.height ?? 1.3) * 2).ceilToDouble()),
+                  child: Text(tileDescription(l10n, spec.id),
+                      maxLines: 2, textAlign: TextAlign.center, style: t.body),
+                ),
+                const SizedBox(height: Gap.xs),
+                Text(size, style: t.badge.copyWith(color: context.colors.textTertiary)),
+              ],
+            ),
           ),
-          Text(l10n.tileSize(w, h), style: t.badge.copyWith(color: context.colors.textTertiary)),
         ],
       ),
     );
@@ -926,39 +1029,57 @@ class _Page extends StatelessWidget {
 }
 
 /// 详情底下的小点，跟着手指滑。
+///
+/// 一组是一块磁贴，组里一个点是一种尺寸；组与组之间空开，当前那组深一些。
+/// 这样看小点就知道这一类还有几块磁贴、当前这块有几种尺寸。
 class _PageDots extends StatelessWidget {
-  const _PageDots({required this.controller, required this.first, required this.count});
+  const _PageDots({required this.controller, required this.groups});
 
   final PageController controller;
 
-  /// 这一块磁贴的第一种尺寸在第几页。
-  final int first;
-  final int count;
+  /// 每块磁贴有几页。
+  final List<int> groups;
 
   @override
   Widget build(BuildContext context) {
     final ink = context.colors.textPrimary;
+    final total = groups.fold(0, (a, b) => a + b);
+    if (total < 2) return const SizedBox(height: 6);
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
         final page = controller.hasClients && controller.position.hasContentDimensions
             ? controller.page ?? controller.initialPage.toDouble()
             : controller.initialPage.toDouble();
-        if (count < 2) return const SizedBox.shrink();
-        return Row(
-          mainAxisAlignment: MainAxisAlignment.center,
+        final at = page.round();
+        var first = 0;
+        return Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 10,
+          runSpacing: Gap.s,
           children: [
-            for (var i = 0; i < count; i++)
+            for (final count in groups)
               Builder(builder: (context) {
-                final near = (1 - (page - first - i).abs()).clamp(0.0, 1.0);
-                return Container(
-                  margin: const EdgeInsets.symmetric(horizontal: 3),
-                  width: 7 + 11 * near,
-                  height: 7,
-                  decoration: BoxDecoration(
-                    color: ink.withValues(alpha: 0.2 + 0.5 * near),
-                    borderRadius: BorderRadius.circular(Radii.mark),
-                  ),
+                final from = first;
+                first += count;
+                final here = at >= from && at < from + count;
+                return Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (var i = 0; i < count; i++)
+                      Builder(builder: (context) {
+                        final near = (1 - (page - from - i).abs()).clamp(0.0, 1.0);
+                        return Container(
+                          margin: const EdgeInsets.symmetric(horizontal: 2),
+                          width: 6 + 10 * near,
+                          height: 6,
+                          decoration: BoxDecoration(
+                            color: ink.withValues(alpha: (here ? 0.38 : 0.16) + (0.75 - (here ? 0.38 : 0.16)) * near),
+                            borderRadius: BorderRadius.circular(Radii.mark),
+                          ),
+                        );
+                      }),
+                  ],
                 );
               }),
           ],
