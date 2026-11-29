@@ -144,7 +144,7 @@ class RucDenied extends StatelessWidget {
       onSecondary: () async {
         final messenger = ScaffoldMessenger.of(context);
         await Clipboard.setData(ClipboardData(text: '$error'));
-        messenger.showSnackBar(SnackBar(content: Text(l10n.errorCopied)));
+        messenger.showRucSnackBar(l10n.errorCopied);
       },
     );
   }

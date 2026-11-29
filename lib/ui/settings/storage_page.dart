@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
 import '../../design/dialogs.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -99,7 +100,7 @@ class StoragePage extends ConsumerWidget {
     if (!ok || !context.mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     await clearLocalData(ref);
-    messenger.showSnackBar(SnackBar(content: Text(l10n.storageCleared)));
+    messenger.showRucSnackBar(l10n.storageCleared);
   }
 }
 

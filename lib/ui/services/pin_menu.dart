@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/today_tiles.dart';
@@ -35,7 +36,5 @@ Future<void> showPinMenu(
   final (w, h) = tileSpec(id).size;
   await ref.read(todayTilesProvider.notifier).add(id, w: w, h: h);
   if (!context.mounted) return;
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(l10n.tilePinDone(name))));
+  ScaffoldMessenger.of(context).showRucSnackBar(l10n.tilePinDone(name), replace: true);
 }

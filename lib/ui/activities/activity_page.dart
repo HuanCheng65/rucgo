@@ -73,7 +73,7 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
     final messenger = ScaffoldMessenger.of(context);
     switch (result) {
       case AsyncData(:final value):
-        if (value.isNotEmpty) messenger.showSnackBar(SnackBar(content: Text(value)));
+        if (value.isNotEmpty) messenger.showRucSnackBar(value);
         await _refreshed();
       case AsyncError(error: SessionExpired(:final system)):
         setState(() => _busy = false);
@@ -81,7 +81,7 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
         return;
       case AsyncError(:final error):
         // 学务中心的拒绝（CampusRefusal）是给人看的原话，接在「…失败：」后面；其余的原样示出，便于排查。
-        messenger.showSnackBar(SnackBar(content: Text(failed(errorReason(L10n.of(context), error)))));
+        messenger.showRucSnackBar(failed(errorReason(L10n.of(context), error)));
         await _refreshed();
       case AsyncLoading():
         throw StateError('AsyncValue.guard 不会返回加载中');
@@ -122,7 +122,7 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
         await signIn(context, ref, system);
       case AsyncError(:final error):
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.activityRegisterFailed(errorReason(l10n, error)))));
+            .showRucSnackBar(l10n.activityRegisterFailed(errorReason(l10n, error)));
       case AsyncLoading():
         throw StateError('AsyncValue.guard 不会返回加载中');
     }

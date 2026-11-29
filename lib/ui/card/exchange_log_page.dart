@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -42,8 +43,7 @@ class ExchangeLogPage extends ConsumerWidget {
                     final messenger = ScaffoldMessenger.of(context);
                     await Clipboard.setData(
                         ClipboardData(text: rows.map(_render).join('\n\n')));
-                    messenger.showSnackBar(
-                        SnackBar(content: Text(l10n.exchangesCopied)));
+                    messenger.showRucSnackBar(l10n.exchangesCopied);
                   },
           ),
           RucBarAction(

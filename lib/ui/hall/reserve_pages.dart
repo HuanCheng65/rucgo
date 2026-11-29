@@ -241,7 +241,7 @@ class _ReserveResourcePageState extends ConsumerState<ReserveResourcePage> {
         await _tell(rejected.code == '2' ? l10n.reserveConflict : null, errorReason(l10n, rejected));
       case AsyncError(:final error):
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.reserveFailed(errorReason(l10n, error)))));
+            .showRucSnackBar(l10n.reserveFailed(errorReason(l10n, error)));
       case AsyncLoading():
         throw StateError('AsyncValue.guard 不会返回加载中');
     }
@@ -514,7 +514,7 @@ class ReserveOrdersPage extends ConsumerWidget {
         await signIn(context, ref, system);
       case AsyncError(:final error):
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.reserveCancelFailed(errorReason(l10n, error)))));
+            .showRucSnackBar(l10n.reserveCancelFailed(errorReason(l10n, error)));
       case AsyncLoading():
         throw StateError('AsyncValue.guard 不会返回加载中');
     }

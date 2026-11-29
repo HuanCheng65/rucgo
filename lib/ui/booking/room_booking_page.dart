@@ -424,7 +424,7 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
       case AsyncError(:final error):
         final l10n = L10n.of(context);
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.bookingInviteFailed(errorReason(l10n, error)))));
+            .showRucSnackBar(l10n.bookingInviteFailed(errorReason(l10n, error)));
       case AsyncLoading():
         throw StateError('AsyncValue.guard 不会返回加载中');
     }
@@ -522,7 +522,7 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
           ..invalidate(myReservationsProvider);
         Navigator.of(context).pop();
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.bookingDone)));
+            .showRucSnackBar(l10n.bookingDone);
       case AsyncError(error: SessionExpired(:final system)):
         await signIn(context, ref, system);
       case AsyncError(:final error):

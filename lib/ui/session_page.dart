@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../auth/session_manager.dart';
 import '../auth/session_store.dart';
 import '../auth/topology.dart';
+import '../design/motion_kit.dart';
 import '../design/page.dart';
 import '../l10n/l10n.dart';
 import '../net/http_client.dart';
@@ -65,9 +66,7 @@ class _SessionPageState extends State<SessionPage> {
     final text = _log.reversed.map((e) => '${e.at}  ${e.full}').join('\n');
     await Clipboard.setData(ClipboardData(text: text));
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(l10n.logCopied(_log.length))),
-    );
+    ScaffoldMessenger.of(context).showRucSnackBar(l10n.logCopied(_log.length));
   }
 
   String _preview(String body, int status) {

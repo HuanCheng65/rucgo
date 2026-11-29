@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../auth/topology.dart';
 import '../design/components.dart';
+import '../design/motion_kit.dart';
 import '../l10n/l10n.dart';
 import '../net/http_client.dart';
 import '../systems/activities/activity.dart';
@@ -44,7 +45,7 @@ class RucFailure extends StatelessWidget {
   Future<void> _copy(BuildContext context, L10n l10n) async {
     final messenger = ScaffoldMessenger.of(context);
     await Clipboard.setData(ClipboardData(text: '$error'));
-    messenger.showSnackBar(SnackBar(content: Text(l10n.errorCopied)));
+    messenger.showRucSnackBar(l10n.errorCopied);
   }
 }
 

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -42,7 +43,7 @@ class SecurityPage extends ConsumerWidget {
             on ? l10n.authReasonTurnOn : l10n.authReasonTurnOff);
         if (ok) await notifier.setGuarded(scope, on);
       } on AuthUnavailable catch (e) {
-        messenger.showSnackBar(SnackBar(content: Text(authFailure(l10n, e))));
+        messenger.showRucSnackBar(authFailure(l10n, e));
       }
     }
 

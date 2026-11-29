@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -111,7 +112,7 @@ class _HallMessagesPageState extends ConsumerState<HallMessagesPage> {
       signIn(context, ref, error.system);
       return;
     }
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(failed(errorReason(L10n.of(context), error)))));
+    ScaffoldMessenger.of(context).showRucSnackBar(failed(errorReason(L10n.of(context), error)));
   }
 }
 

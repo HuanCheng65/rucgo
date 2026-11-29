@@ -65,7 +65,7 @@ class _CourseSearchPageState extends ConsumerState<CourseSearchPage> {
       case AsyncError(:final error):
         final l10n = L10n.of(context);
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.loadMoreFailed(errorReason(l10n, error)))));
+            .showRucSnackBar(l10n.loadMoreFailed(errorReason(l10n, error)));
       case AsyncLoading():
         throw StateError('AsyncValue.guard 不会返回加载中');
     }

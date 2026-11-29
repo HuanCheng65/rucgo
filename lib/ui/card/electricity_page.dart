@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -166,10 +167,7 @@ class _DormPickerPageState extends ConsumerState<DormPickerPage> {
       case AsyncError(error: SessionExpired(:final system)):
         await signIn(context, ref, system);
       case AsyncError(:final error):
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(error is SmartcardRefused
-                ? error.message
-                : L10n.of(context).stateFailed)));
+        ScaffoldMessenger.of(context).showRucSnackBar(error is SmartcardRefused ? error.message : L10n.of(context).stateFailed);
       case AsyncLoading():
         throw StateError('AsyncValue.guard 不会返回加载中');
     }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../design/motion_kit.dart';
 import '../../l10n/l10n.dart';
 import '../../state/dependencies.dart';
 import '../../state/portal.dart';
@@ -31,7 +32,7 @@ Future<void> openNotice(BuildContext context, Notice notice) async {
     } catch (_) {
       // 这里是唯一知道「标已读」失败的地方：说一声，不让它悄悄过去。网页本身
       // 已经看完了，没有别的可补救。
-      messenger.showSnackBar(SnackBar(content: Text(failed)));
+      messenger.showRucSnackBar(failed);
       rethrow;
     }
     invalidateNoticeLists(container.invalidate);

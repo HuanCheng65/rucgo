@@ -294,6 +294,29 @@ class RucNetworkImage extends StatelessWidget {
       );
 }
 
+/// 提示条。全应用的提示条都从这里弹，内容只有一句话。
+///
+/// 提示条是元素的进出：进来取 [Motion.enter]，收走取 [Motion.exit]。Material 的默认值
+/// 是进出各 250 毫秒；它只开放时长，长高与淡入的曲线是 [SnackBar] 内部定死的，这里
+/// 不另造一个提示条去换曲线。提示条会长高、移动，减少动态效果时直接出现、直接消失。
+///
+/// 写在 [ScaffoldMessengerState] 上：不少调用处要在 await 之前先拿住它。[replace] 为真
+/// 时先收走正在显示的那条，新的不必排队等旧的到时。
+extension RucSnackBars on ScaffoldMessengerState {
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason> showRucSnackBar(
+    String message, {
+    bool replace = false,
+  }) {
+    if (replace) hideCurrentSnackBar();
+    return showSnackBar(
+      SnackBar(content: Text(message)),
+      snackBarAnimationStyle: Motion.reduced(context)
+          ? AnimationStyle.noAnimation
+          : const AnimationStyle(duration: Motion.enter, reverseDuration: Motion.exit),
+    );
+  }
+}
+
 /// 弹出底部面板。全应用的底部面板都从这里弹，参数照 [showModalBottomSheet]。
 ///
 /// 弹出面板属于页面与层级转场：进来取 [Motion.page] / [Motion.pageCurve]，收起比进

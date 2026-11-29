@@ -409,6 +409,36 @@ void main() {
     });
   });
 
+  group('提示条', () {
+    void show(WidgetTester tester) =>
+        tester.state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger)).showRucSnackBar('已复制');
+    // 提示条里的字一共经过几层淡入，乘起来就是看到的透明度。
+    double opacity(WidgetTester tester) => tester
+        .widgetList<FadeTransition>(find.ancestor(of: find.text('已复制'), matching: find.byType(FadeTransition)))
+        .fold(1.0, (v, f) => v * f.opacity.value);
+
+    testWidgets('进来取元素进出那一档', (tester) async {
+      await tester.pumpWidget(_app(const SizedBox()));
+      show(tester);
+      await tester.pump();
+      await tester.pump(Motion.enter ~/ 2);
+      expect(opacity(tester), inExclusiveRange(0, 1));
+      await tester.pump(Motion.enter ~/ 2);
+      expect(opacity(tester), 1);
+    });
+
+    testWidgets('减少动态效果：直接出现', (tester) async {
+      // 提示条挂在应用最外层，看的是系统给的设置，不是页面里改过的 MediaQuery。
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      await tester.pumpWidget(_app(const SizedBox()));
+      show(tester);
+      await tester.pump();
+      expect(opacity(tester), 1);
+    });
+  });
+
   group('筛选胶囊', () {
     testWidgets('选中时底色过渡过去，并配一下轻触感', (tester) async {
       final haptics = <Object?>[];

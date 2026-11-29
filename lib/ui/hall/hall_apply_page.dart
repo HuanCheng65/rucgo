@@ -252,9 +252,7 @@ class _FillingState extends ConsumerState<_Filling> {
     _showAlerts();
     final messages = _draft.takeMessages();
     if (messages.isEmpty || !mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(messages.join('\n'))));
+    ScaffoldMessenger.of(context).showRucSnackBar(messages.join('\n'), replace: true);
   }
 
   /// 正在弹的条件提示框；一次只弹一个，其余排着。
@@ -321,7 +319,7 @@ class _FillingState extends ConsumerState<_Filling> {
       _fieldProblems.remove(key);
     });
     if (bound.message case final String message) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(context).showRucSnackBar(message);
     }
     _showMessages();
     _fetchDataSources();
@@ -380,7 +378,7 @@ class _FillingState extends ConsumerState<_Filling> {
         if (again && mounted) await _send();
       case AsyncError(:final error):
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.hallSerialRenewFailed(errorReason(l10n, error)))));
+            .showRucSnackBar(l10n.hallSerialRenewFailed(errorReason(l10n, error)));
       case AsyncLoading():
         throw StateError('AsyncValue.guard 不会返回加载中');
     }
@@ -401,7 +399,7 @@ class _FillingState extends ConsumerState<_Filling> {
         await signIn(context, ref, system);
       case AsyncError(:final error):
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.hallBackFailed(errorReason(l10n, error)))));
+            .showRucSnackBar(l10n.hallBackFailed(errorReason(l10n, error)));
       case AsyncLoading():
         throw StateError('AsyncValue.guard 不会返回加载中');
     }
@@ -434,9 +432,7 @@ class _FillingState extends ConsumerState<_Filling> {
       }
       if (!mounted) return;
       HapticFeedback.lightImpact();
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(_formProblems.firstOrNull ?? l10n.hallFixProblems)));
+      ScaffoldMessenger.of(context).showRucSnackBar(_formProblems.firstOrNull ?? l10n.hallFixProblems, replace: true);
       return;
     }
 
@@ -486,7 +482,7 @@ class _FillingState extends ConsumerState<_Filling> {
         await _renewSerials();
       case AsyncError(error: final HallFieldErrors errors):
         setState(() => _formProblems = errors.texts.isEmpty ? [errors.message] : errors.texts);
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(errors.toString())));
+        ScaffoldMessenger.of(context).showRucSnackBar(errors.toString());
       // 服务端明确拒绝（要支付、要选外部人员、名额已满……）：原话示人，并给网页
       // 办理的入口，那几种情形网页有自己的后续步骤。
       case AsyncError(error: final ReserveRejected rejected):
@@ -501,7 +497,7 @@ class _FillingState extends ConsumerState<_Filling> {
         }
       case AsyncError(:final error):
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.hallSubmitFailed(errorReason(l10n, error)))));
+            .showRucSnackBar(l10n.hallSubmitFailed(errorReason(l10n, error)));
       case AsyncLoading():
         throw StateError('AsyncValue.guard 不会返回加载中');
     }
@@ -1233,7 +1229,7 @@ class _FilesEditorState extends ConsumerState<_FilesEditor> {
       _ => null,
     };
     if (refusal != null) {
-      messenger.showSnackBar(SnackBar(content: Text(refusal)));
+      messenger.showRucSnackBar(refusal);
       return;
     }
 
@@ -1250,7 +1246,7 @@ class _FilesEditorState extends ConsumerState<_FilesEditor> {
       case AsyncError(error: SessionExpired(:final system)):
         await signIn(context, ref, system);
       case AsyncError(:final error):
-        messenger.showSnackBar(SnackBar(content: Text(l10n.hallFileFailed(errorReason(l10n, error)))));
+        messenger.showRucSnackBar(l10n.hallFileFailed(errorReason(l10n, error)));
       case AsyncLoading():
         throw StateError('AsyncValue.guard 不会返回加载中');
     }

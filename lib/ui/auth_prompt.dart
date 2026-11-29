@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../design/motion_kit.dart';
 import '../l10n/l10n.dart';
 import '../state/auth.dart';
 import '../state/settings.dart';
@@ -25,7 +26,7 @@ Future<bool> passGuard(BuildContext context, AuthScope scope) async {
     return await container.read(authGateProvider).guard(
         container.read(settingsProvider), scope, authReason(l10n, scope));
   } on AuthUnavailable catch (e) {
-    messenger.showSnackBar(SnackBar(content: Text(authFailure(l10n, e))));
+    messenger.showRucSnackBar(authFailure(l10n, e));
     return false;
   }
 }

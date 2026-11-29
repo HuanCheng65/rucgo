@@ -393,7 +393,7 @@ class _FailureBlock extends ConsumerWidget {
   Future<void> _copy(BuildContext context, L10n l10n) async {
     final messenger = ScaffoldMessenger.of(context);
     await Clipboard.setData(ClipboardData(text: '$error'));
-    messenger.showSnackBar(SnackBar(content: Text(l10n.errorCopied)));
+    messenger.showRucSnackBar(l10n.errorCopied);
   }
 }
 

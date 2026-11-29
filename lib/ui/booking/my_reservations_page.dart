@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
 import '../../design/dialogs.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -101,12 +102,12 @@ class _MyReservationsPageState extends ConsumerState<MyReservationsPage> {
           ..invalidate(myReservationsProvider)
           ..invalidate(roomsProvider);
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.bookingCancelled)));
+            .showRucSnackBar(l10n.bookingCancelled);
       case AsyncError(error: SessionExpired(:final system)):
         await signIn(context, ref, system);
       case AsyncError(:final error):
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.bookingCancelFailed(errorReason(l10n, error)))));
+            .showRucSnackBar(l10n.bookingCancelFailed(errorReason(l10n, error)));
       case AsyncLoading():
         throw StateError('AsyncValue.guard 不会返回加载中');
     }
