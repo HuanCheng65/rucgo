@@ -735,17 +735,38 @@ class _AmountField extends StatelessWidget {
     final c = context.colors;
     final t = context.type;
     final style = t.figureXL.copyWith(color: c.textPrimary);
-    return TextField(
-      controller: controller,
-      enabled: enabled,
-      onChanged: (_) => onChanged(),
-      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[\d.]'))],
-      style: style,
-      decoration: InputDecoration.collapsed(
-        hintText: '0',
-        hintStyle: style.copyWith(color: c.textTertiary),
-      ).copyWith(prefixText: '¥', prefixStyle: style),
+    // 「¥」不用输入框的 prefixText：那个只在框获得焦点或有内容时才显示，刚打开时
+    // 只剩一个灰的占位数字，还空着前缀的位置。
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.baseline,
+      textBaseline: TextBaseline.alphabetic,
+      children: [
+        ListenableBuilder(
+          listenable: controller,
+          builder: (context, _) => Text(
+            '¥',
+            style: controller.text.isEmpty
+                ? style.copyWith(color: c.textTertiary)
+                : style,
+          ),
+        ),
+        Expanded(
+          child: TextField(
+            controller: controller,
+            enabled: enabled,
+            onChanged: (_) => onChanged(),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp(r'[\d.]')),
+            ],
+            style: style,
+            decoration: InputDecoration.collapsed(
+              hintText: '0',
+              hintStyle: style.copyWith(color: c.textTertiary),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
