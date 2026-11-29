@@ -60,6 +60,7 @@ Future<_FixedConfig> _show(
   ChatModel? model,
   Brightness brightness = Brightness.light,
   Future<List<String>> Function(LlmConfig)? models,
+  DateTime Function()? clock,
 }) async {
   tester.view.physicalSize = const Size(390 * 3, 844 * 3);
   tester.view.devicePixelRatio = 3;
@@ -71,6 +72,7 @@ Future<_FixedConfig> _show(
       assistantConfigProvider.overrideWith(() => notifier),
       assistantDataProvider.overrideWithValue((_) => _card),
       if (model != null) chatModelFactoryProvider.overrideWithValue((_) => model),
+      if (clock != null) assistantClockProvider.overrideWithValue(clock),
       // 默认拉不到模型清单：设置页照填的显示。
       modelListProvider.overrideWithValue(models ?? (_) async => throw const LlmError('offline')),
     ],
@@ -136,7 +138,7 @@ void main() {
     final container = ProviderScope.containerOf(tester.element(find.byType(AssistantPage)));
     final reply = container.read(assistantChatProvider).turns.last as ReplyTurn;
     expect(reply.text, '校园卡余额 ¥86.40。');
-    expect(reply.steps.single.note, '我先查一下校园卡。');
+    expect(reply.trace.whereType<NoteItem>().single.text, '我先查一下校园卡。');
     // 开场白不在回答里；展开过程行才看得到，排在那一步前面。
     expect(find.text('我先查一下校园卡。'), findsNothing);
     expect(find.text('校园卡余额 ¥86.40。'), findsOneWidget);
@@ -146,6 +148,74 @@ void main() {
     expect(tester.getTopLeft(find.text('我先查一下校园卡。')).dy,
         lessThan(tester.getTopLeft(find.text('查询校园卡').last).dy));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('思考：进行中显示最新两行，结束后标题写思考了几秒，时间线按先后排', (tester) async {
+    var now = DateTime(2026, 11, 30, 10);
+    final gate = Completer<void>();
+    final model = ScriptedModel([
+      [
+        const ReasoningDelta('用户问余额。'),
+        const ReasoningDelta('要查校园卡。'),
+        const TextDelta('我先查一下校园卡。'),
+        calls([('c1', 'card_overview', {'include': ['balance']})]),
+      ],
+      [const ReasoningDelta('查到了。'), const TextDelta('校园卡余额 ¥86.40。'), done],
+    ])
+      ..hold = gate
+      ..holdWhen = (d) => d is ReasoningDelta && d.text == '要查校园卡。';
+    await _show(tester, AssistantPage(nav: _nav), model: model, clock: () => now);
+    await tester.tap(find.text('校园卡和宿舍电量还剩多少'));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('正在思考'), findsOneWidget);
+    expect(find.text('用户问余额。要查校园卡。'), findsOneWidget);
+
+    now = now.add(const Duration(seconds: 3));
+    gate.complete();
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    // 预览收起；第二轮的思考不到一秒，合计仍按 3 秒写。
+    expect(find.text('用户问余额。要查校园卡。'), findsNothing);
+    expect(find.text('思考 3 秒 · 查询校园卡'), findsOneWidget);
+    expect(find.text('校园卡余额 ¥86.40。'), findsOneWidget);
+    expect(find.text('我先查一下校园卡。'), findsNothing);
+
+    await tester.tap(find.text('思考 3 秒 · 查询校园卡'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('思考'), findsNWidgets(2));
+    final order = ['用户问余额。要查校园卡。', '我先查一下校园卡。', '查询校园卡', '查到了。'];
+    final ys = [for (final text in order) tester.getTopLeft(find.text(text).last).dy];
+    expect(ys, orderedEquals([...ys]..sort()));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('只想不查：标题只写思考了几秒，不足一秒写 1 秒', (tester) async {
+    final model = ScriptedModel([
+      [const ReasoningDelta('直接回答。'), const TextDelta('你好。'), done],
+    ]);
+    await _show(tester, AssistantPage(nav: _nav), model: model);
+    await tester.enterText(find.byType(TextField), '你好');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('思考 1 秒'), findsOneWidget);
+    expect(find.text('你好。'), findsOneWidget);
+  });
+
+  testWidgets('设置页：思考强度四档，默认自动，点了就存', (tester) async {
+    final notifier = await _show(tester, const AssistantSettingsPage());
+    expect(find.text('只对支持思考的模型生效。思考越多，回答越准，也越慢。'), findsOneWidget);
+    for (final label in ['自动', '低', '中', '高']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    await tester.ensureVisible(find.text('高'));
+    await tester.tap(find.text('高'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(notifier.saved?.llm.thinking, ThinkingEffort.high);
   });
 
   testWidgets('回答进行中发送键换成停止键，停下后写「已停止」', (tester) async {

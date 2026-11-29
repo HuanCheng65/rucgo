@@ -18,6 +18,18 @@ class AgentText extends AgentEvent {
   final String text;
 }
 
+/// 模型想的一小段（思考模式的推理过程）。
+class AgentReasoning extends AgentEvent {
+  const AgentReasoning(this.text);
+
+  final String text;
+}
+
+/// 这一轮的推理过程结束了：模型开始说话或写工具调用，或者这一轮结束。
+class AgentThoughtEnded extends AgentEvent {
+  const AgentThoughtEnded();
+}
+
 /// 开始一次工具调用。
 class StepStarted extends AgentEvent {
   const StepStarted(this.callId, this.topic);
@@ -73,17 +85,26 @@ class AgentLoop {
     final working = [...history];
     for (var round = 0; round < maxRounds; round++) {
       final text = StringBuffer();
-      // 推理过程不交给界面（这一批不显示），只留进历史，按服务的要求发回去。
+      // 推理过程交给界面显示，也留进历史，按服务的要求发回去。
       final reasoning = StringBuffer();
+      var thinking = false;
       TurnEnd? end;
       try {
         await for (final delta in model.stream(working, tools.specs, cancelled: cancelled)) {
+          if (thinking && delta is! ReasoningDelta) {
+            thinking = false;
+            yield const AgentThoughtEnded();
+          }
           switch (delta) {
             case TextDelta(text: final piece):
               text.write(piece);
               yield AgentText(piece);
             case ReasoningDelta(text: final piece):
               reasoning.write(piece);
+              thinking = true;
+              yield AgentReasoning(piece);
+            case ToolCallsBegun():
+              break;
             case TurnEnd():
               end = delta;
           }

@@ -276,7 +276,8 @@ class _Reply extends StatelessWidget {
     final c = context.colors;
     final t = context.type;
     final running = reply.status == ReplyStatus.running;
-    final thinking = running && reply.text.isEmpty;
+    // 还没有任何动静（模型没开口、没在想）时也给一行「正在思考」，不让人对着空白等。
+    final trace = reply.trace.isNotEmpty || (running && reply.text.isEmpty);
     final cards = reply.cards;
     final links = reply.links;
     const inset = EdgeInsets.symmetric(horizontal: pageInset + Gap.xs);
@@ -289,11 +290,10 @@ class _Reply extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (reply.steps.isNotEmpty || thinking)
-          Padding(padding: inset, child: StepTrace(steps: reply.steps, thinking: thinking)),
+        if (trace) Padding(padding: inset, child: StepTrace(trace: reply.trace)),
         // 与上面的过程行隔开一点：过程是小字，正文紧贴着它就分不出层次。
         Padding(
-          padding: inset.copyWith(top: reply.steps.isNotEmpty || thinking ? Gap.s : 0),
+          padding: inset.copyWith(top: trace ? Gap.s : 0),
           child: _Answer(text: reply.text.trim()),
         ),
         // 结果卡等这一问答完再出来：一边打字一边往下插卡片，正文会被顶得乱跳。

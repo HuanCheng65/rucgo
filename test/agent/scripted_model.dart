@@ -12,8 +12,9 @@ class ScriptedModel implements ChatModel {
   final List<List<ChatDelta>> script;
   final requests = <List<ChatMessage>>[];
 
-  /// 给了就在第一段正文之后停住，等它完成再往下（用来测停止）。
+  /// 给了就在第一段正文（或 [holdWhen] 认的那种）之后停住，等它完成再往下。
   Completer<void>? hold;
+  bool Function(ChatDelta) holdWhen = (d) => d is TextDelta;
 
   @override
   Stream<ChatDelta> stream(List<ChatMessage> messages, List<ToolSpec> tools, {required Future<void> cancelled}) async* {
@@ -24,7 +25,7 @@ class ScriptedModel implements ChatModel {
     for (final delta in turn) {
       if (stopped) throw const ChatCancelled();
       yield delta;
-      if (hold case final Completer<void> h when delta is TextDelta) {
+      if (hold case final Completer<void> h when holdWhen(delta)) {
         await Future.any([h.future, cancelled]);
         if (stopped) throw const ChatCancelled();
       }

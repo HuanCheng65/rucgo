@@ -6,14 +6,23 @@ import 'package:dio/dio.dart';
 import 'chat.dart';
 import 'sse.dart';
 
+/// 让模型想多少。[auto] 不传任何参数，由服务按模型的默认来。
+enum ThinkingEffort { auto, low, medium, high }
+
 /// 模型服务的连接设置。
 class LlmConfig {
-  const LlmConfig({required this.baseUrl, required this.apiKey, required this.model});
+  const LlmConfig({
+    required this.baseUrl,
+    required this.apiKey,
+    required this.model,
+    this.thinking = ThinkingEffort.auto,
+  });
 
   /// 形如 `https://api.deepseek.com`、`https://api.openai.com/v1`，末尾带不带斜杠都行。
   final String baseUrl;
   final String apiKey;
   final String model;
+  final ThinkingEffort thinking;
 
   bool get complete => baseUrl.trim().isNotEmpty && apiKey.trim().isNotEmpty && model.trim().isNotEmpty;
 
@@ -25,9 +34,68 @@ class LlmConfig {
   /// （百炼文档「深度思考·传递思考过程」）。其余服务不认这个字段，带上可能报 400，
   /// 所以只对这两家带。按地址认，不按选的服务商认：「自定义」里填的也可能是它们。
   bool get echoesReasoning {
-    final host = Uri.tryParse(baseUrl.trim())?.host ?? '';
+    final host = _host;
     return host == 'api.deepseek.com' || host.endsWith('.aliyuncs.com');
   }
+
+  String get _host => Uri.tryParse(baseUrl.trim())?.host ?? '';
+
+  /// 按 [thinking] 加进请求体的参数。各家写法不同，以 2026-11-30 的官方文档为准；认不
+  /// 出是哪家、或者文档里这个模型不支持思考，就什么都不加：传了不认的参数，有的服务
+  /// 直接报 400，这一问就答不成了。
+  ///
+  /// - DeepSeek（api-docs.deepseek.com/api/create-chat-completion、guides/thinking_mode）：
+  ///   顶层 `thinking: {type: enabled}` 开关，`reasoning_effort` 只有 low、high、max
+  ///   三档真有区别（medium 只是兼容写法，等同 high），所以低、中、高给 low、high、max。
+  ///   现行的 deepseek-flash、deepseek-v4-pro 都支持。
+  /// - 阿里云百炼（help.aliyun.com/zh/model-studio/deep-thinking）：顶层 `enable_thinking`
+  ///   与 `thinking_budget`（思考最多用多少 token）。只给文档列为混合思考或仅思考的型号；
+  ///   预算取 4096、16384、32768，低于文档里最小的上限（qwen-plus 81920，另见报错原话
+  ///   里的 38912）。qwen4-max、qwen3.8 系列同时给 reasoning_effort 会报错，所以只给预算。
+  /// - 其余（OpenAI 及兼容端，developers.openai.com/api/reference/resources/chat）：
+  ///   `reasoning_effort` 的 low、medium、high，只给 GPT-5、GPT-6 与 o 系列这些推理模型。
+  Map<String, Object?> get thinkingParams {
+    if (thinking == ThinkingEffort.auto) return const {};
+    final host = _host;
+    final name = model.trim().toLowerCase();
+    if (host == 'api.deepseek.com') {
+      if (!name.startsWith('deepseek-')) return const {};
+      return {
+        'thinking': {'type': 'enabled'},
+        'reasoning_effort': switch (thinking) {
+          ThinkingEffort.low => 'low',
+          ThinkingEffort.medium => 'high',
+          ThinkingEffort.high || ThinkingEffort.auto => 'max',
+        },
+      };
+    }
+    if (host.endsWith('.aliyuncs.com')) {
+      if (!_bailianThinking.hasMatch(name)) return const {};
+      return {
+        'enable_thinking': true,
+        'thinking_budget': switch (thinking) {
+          ThinkingEffort.low => 4096,
+          ThinkingEffort.medium => 16384,
+          ThinkingEffort.high || ThinkingEffort.auto => 32768,
+        },
+      };
+    }
+    if (!_openaiReasoning.hasMatch(name)) return const {};
+    return {
+      'reasoning_effort': switch (thinking) {
+        ThinkingEffort.low => 'low',
+        ThinkingEffort.medium => 'medium',
+        ThinkingEffort.high || ThinkingEffort.auto => 'high',
+      },
+    };
+  }
+
+  /// 百炼「深度思考」文档里能开关思考的型号：qwen-plus、qwen-flash，qwen3.5 起的各代、
+  /// qwen4，百炼上的 deepseek-v4 系列与 glm-5 系列。
+  static final _bailianThinking = RegExp(r'^(qwen-plus|qwen-flash|qwen3\.[5-9]|qwen4|deepseek-v4|glm-5)');
+
+  /// OpenAI 的推理模型：gpt-5、gpt-6 各型号与 o1、o3、o4 这些。
+  static final _openaiReasoning = RegExp(r'^(gpt-[56]|o\d)');
 
   Uri endpoint(String path) {
     final base = baseUrl.trim();
@@ -90,6 +158,7 @@ class LlmClient implements ChatModel {
           if (tools.isNotEmpty) 'tools': [for (final t in tools) t.toJson()],
           if (tools.isNotEmpty) 'tool_choice': toolChoice ?? 'auto',
           'stream': true,
+          ...config.thinkingParams,
         }),
         options: Options(
           headers: {..._headers, 'Accept': 'text/event-stream'},

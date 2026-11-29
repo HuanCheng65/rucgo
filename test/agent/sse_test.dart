@@ -60,6 +60,25 @@ void main() {
       expect([for (final d in out) if (d is TextDelta) d.text], ['明天有课']);
     });
 
+    test('推理过程写在 reasoning 字段里的服务也认；两个字段都有时只算一次', () async {
+      final out = await parseChatStream(Stream.fromIterable([
+        jsonEncode({'choices': [{'delta': {'reasoning': '先看'}}]}),
+        jsonEncode({'choices': [{'delta': {'reasoning_content': '课表', 'reasoning': '课表'}}]}),
+        jsonEncode({'choices': [{'delta': {'content': '有课'}, 'finish_reason': 'stop'}]}),
+      ])).toList();
+      expect([for (final d in out) if (d is ReasoningDelta) d.text], ['先看', '课表']);
+    });
+
+    test('工具调用开了头就说一声，每个调用一次', () async {
+      final out = await parseChatStream(Stream.fromIterable([
+        jsonEncode({'choices': [{'delta': {'tool_calls': [{'index': 0, 'id': 'a', 'function': {'name': 'x', 'arguments': ''}}]}}]}),
+        jsonEncode({'choices': [{'delta': {'tool_calls': [{'index': 0, 'function': {'arguments': '{}'}}]}}]}),
+        jsonEncode({'choices': [{'delta': {'tool_calls': [{'index': 1, 'id': 'b', 'function': {'name': 'y', 'arguments': '{}'}}]}}]}),
+      ])).toList();
+      expect(out.whereType<ToolCallsBegun>(), hasLength(2));
+      expect(out.first, isA<ToolCallsBegun>());
+    });
+
     test('工具调用按 index 归拢：标识与名字只在第一块，参数分段到达', () async {
       final out = await parseChatStream(Stream.fromIterable([
         jsonEncode({'choices': [{'delta': {'tool_calls': [
@@ -72,7 +91,8 @@ void main() {
         jsonEncode({'choices': [{'delta': {'tool_calls': [{'index': 0, 'function': {'arguments': '"2026-12-01"}'}}]}}]}),
         jsonEncode({'choices': [{'delta': {}, 'finish_reason': 'tool_calls'}]}),
       ])).toList();
-      final end = out.single as TurnEnd;
+      final end = out.whereType<TurnEnd>().single;
+      expect(out.last, same(end));
       expect([for (final c in end.toolCalls) c.id], ['call_a', 'call_b']);
       expect(end.toolCalls[0].arguments, '{"date":"2026-12-01"}');
       // 不带参数的调用补成空对象。
@@ -126,6 +146,43 @@ void main() {
       expect((out.first as TextDelta).text, '好');
       expect((out.last as TurnEnd).toolCalls.single.name, 'ping');
     });
+
+    // 思考强度按各家的官方写法给；认不出的服务、文档里不支持思考的模型什么都不加。
+    const ds = 'https://api.deepseek.com', ali = 'https://dashscope.aliyuncs.com/compatible-mode/v1';
+    const oa = 'https://api.openai.com/v1', other = 'https://api.example.com/v1';
+    for (final (url, model, effort, expected) in <(String, String, ThinkingEffort, Map<String, Object?>)>[
+      (ds, 'deepseek-flash', ThinkingEffort.auto, {}),
+      (ds, 'deepseek-flash', ThinkingEffort.low, {'thinking': {'type': 'enabled'}, 'reasoning_effort': 'low'}),
+      (ds, 'deepseek-v4-pro', ThinkingEffort.medium, {'thinking': {'type': 'enabled'}, 'reasoning_effort': 'high'}),
+      (ds, 'deepseek-v4-pro', ThinkingEffort.high, {'thinking': {'type': 'enabled'}, 'reasoning_effort': 'max'}),
+      (ali, 'qwen-plus', ThinkingEffort.auto, {}),
+      (ali, 'qwen-plus', ThinkingEffort.low, {'enable_thinking': true, 'thinking_budget': 4096}),
+      (ali, 'qwen3.8-flash', ThinkingEffort.medium, {'enable_thinking': true, 'thinking_budget': 16384}),
+      (ali, 'qwen4-max', ThinkingEffort.high, {'enable_thinking': true, 'thinking_budget': 32768}),
+      (ali, 'qwen-max', ThinkingEffort.high, {}),
+      (ali, 'qwen-turbo', ThinkingEffort.low, {}),
+      (oa, 'gpt-5.4-mini', ThinkingEffort.low, {'reasoning_effort': 'low'}),
+      (oa, 'gpt-5.5', ThinkingEffort.medium, {'reasoning_effort': 'medium'}),
+      (oa, 'o4-mini', ThinkingEffort.high, {'reasoning_effort': 'high'}),
+      (oa, 'gpt-4.1', ThinkingEffort.high, {}),
+      (other, 'llama-4', ThinkingEffort.high, {}),
+      (other, 'gpt-5.5', ThinkingEffort.high, {'reasoning_effort': 'high'}),
+    ]) {
+      test('思考强度：$url $model ${effort.name}', () async {
+        Map<String, dynamic>? sent;
+        final client = LlmClient(
+          LlmConfig(baseUrl: url, apiKey: 'k', model: model, thinking: effort),
+          dio: Dio()
+            ..httpClientAdapter = _Adapter((options) {
+              sent = jsonDecode(options.data as String) as Map<String, dynamic>;
+              return ResponseBody.fromString('${_chunk({'content': '好'}, finish: 'stop')}data: [DONE]\n\n', 200);
+            }),
+        );
+        await client.stream(const [ChatMessage.user('hi')], const [], cancelled: Completer<void>().future).toList();
+        const known = {'thinking', 'reasoning_effort', 'enable_thinking', 'thinking_budget'};
+        expect({for (final e in sent!.entries) if (known.contains(e.key)) e.key: e.value}, expected);
+      });
+    }
 
     // DeepSeek 思考模式：带工具的请求里少了历史回复的推理过程会报 400。百炼同样从这个
     // 字段读回推理过程。别的服务不认它，带上可能报 400。

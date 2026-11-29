@@ -24,6 +24,11 @@ class ReasoningDelta extends ChatDelta {
   final String text;
 }
 
+/// 又有一个工具调用开了头（它的第一块到了），参数还在路上。推理过程在这之前就结束了。
+class ToolCallsBegun extends ChatDelta {
+  const ToolCallsBegun();
+}
+
 /// 这一次回复结束：拼好的工具调用（可能没有），以及服务端给的结束原因。
 class TurnEnd extends ChatDelta {
   const TurnEnd({required this.toolCalls, required this.finishReason});
@@ -104,13 +109,15 @@ Stream<ChatDelta> parseChatStream(Stream<String> events) async* {
     if (choice['finish_reason'] case final String reason) finish = reason;
     final delta = choice['delta'];
     if (delta is! Map<String, dynamic>) continue;
-    if (delta['reasoning_content'] case final String reasoning when reasoning.isNotEmpty) {
-      yield ReasoningDelta(reasoning);
-    }
+    // DeepSeek、百炼用 reasoning_content；另有一些兼容服务（OpenRouter、vLLM 等）用
+    // reasoning。同一块里两个都有时只认前者，不重复算。
+    final reasoning = delta['reasoning_content'] ?? delta['reasoning'];
+    if (reasoning case final String piece when piece.isNotEmpty) yield ReasoningDelta(piece);
     if (delta['content'] case final String content when content.isNotEmpty) {
       yield TextDelta(content);
     }
     final toolCalls = delta['tool_calls'];
+    var started = false;
     if (toolCalls is List) {
       for (final raw in toolCalls) {
         if (raw is! Map<String, dynamic>) continue;
@@ -118,7 +125,10 @@ Stream<ChatDelta> parseChatStream(Stream<String> events) async* {
         if (index is! int) {
           throw LlmError('模型服务返回的工具调用缺少 index：${_clip(jsonEncode(raw))}');
         }
-        final call = calls[index] ??= _PartialCall();
+        final call = calls.putIfAbsent(index, () {
+          started = true;
+          return _PartialCall();
+        });
         if (raw['id'] case final String id when id.isNotEmpty) call.id = id;
         if (raw['function'] case final Map<String, dynamic> fn) {
           if (fn['name'] case final String name when name.isNotEmpty) call.name = name;
@@ -126,6 +136,7 @@ Stream<ChatDelta> parseChatStream(Stream<String> events) async* {
         }
       }
     }
+    if (started) yield const ToolCallsBegun();
   }
   final indices = calls.keys.toList()..sort();
   yield TurnEnd(

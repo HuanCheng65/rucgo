@@ -69,9 +69,9 @@ void main() {
     expect(events.last, isA<AgentFinished>().having((e) => e.stopped, 'stopped', false));
   });
 
-  test('推理过程留进历史：工具那一轮与最后一轮的回复各带各的，不交给界面', () async {
+  test('推理过程留进历史：工具那一轮与最后一轮的回复各带各的；也交给界面，每段结束时说一声', () async {
     final model = ScriptedModel([
-      [const ReasoningDelta('要查 a'), calls([('c1', 'echo', {'x': 'a'})])],
+      [const ReasoningDelta('要查'), const ReasoningDelta(' a'), const ToolCallsBegun(), calls([('c1', 'echo', {'x': 'a'})])],
       [const ReasoningDelta('有了'), const TextDelta('结果是 a。'), done],
     ]);
     final events = await AgentLoop(model: model, tools: box([EchoTool('echo')]))
@@ -82,6 +82,18 @@ void main() {
     final committed = [for (final e in events.whereType<AgentCommitted>()) ...e.messages];
     expect([for (final m in committed) m.reasoning], ['要查 a', '', '有了']);
     expect([for (final e in events) if (e is AgentText) e.text].join(), '结果是 a。');
+    // 推理过程逐段交给界面；开始写工具调用、开始说话时各结束一段，在工具开始之前。
+    final shape = [
+      for (final e in events)
+        switch (e) {
+          AgentReasoning(:final text) => 'r:$text',
+          AgentThoughtEnded() => 'end',
+          StepStarted() => 'step',
+          AgentText() => 'text',
+          _ => null,
+        },
+    ].nonNulls.toList();
+    expect(shape, ['r:要查', 'r: a', 'end', 'step', 'r:有了', 'end', 'text']);
   });
 
   test('同一轮的几个调用并行；同一站点的排队，不同站点的同时跑', () async {

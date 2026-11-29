@@ -85,6 +85,7 @@ class _FormState extends ConsumerState<_Form> {
   late final _baseUrl = TextEditingController(text: widget.initial.llm.baseUrl);
   late final _apiKey = TextEditingController(text: widget.initial.llm.apiKey);
   late String _model = widget.initial.llm.model;
+  late ThinkingEffort _thinking = widget.initial.llm.thinking;
   bool _showKey = false;
   bool _testing = false;
   _Test? _result;
@@ -100,7 +101,7 @@ class _FormState extends ConsumerState<_Form> {
 
   AssistantConfig get _config => AssistantConfig(
         provider: _provider,
-        llm: LlmConfig(baseUrl: _baseUrl.text, apiKey: _apiKey.text, model: _model),
+        llm: LlmConfig(baseUrl: _baseUrl.text, apiKey: _apiKey.text, model: _model, thinking: _thinking),
       );
 
   @override
@@ -170,6 +171,11 @@ class _FormState extends ConsumerState<_Form> {
       _model = picked;
       _result = null;
     });
+    _notifier.save(_config);
+  }
+
+  void _pickThinking(ThinkingEffort effort) {
+    setState(() => _thinking = effort);
     _notifier.save(_config);
   }
 
@@ -315,6 +321,34 @@ class _FormState extends ConsumerState<_Form> {
                 onTap: _pickModel,
               ),
             ],
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.xl, pageInset, Gap.s),
+            child: Text(l10n.assistantSettingsThinking, style: t.label),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: pageInset),
+            child: Wrap(
+              spacing: Gap.s,
+              runSpacing: Gap.s,
+              children: [
+                for (final e in ThinkingEffort.values)
+                  RucChip(
+                    label: switch (e) {
+                      ThinkingEffort.auto => l10n.assistantThinkingAuto,
+                      ThinkingEffort.low => l10n.assistantThinkingLow,
+                      ThinkingEffort.medium => l10n.assistantThinkingMedium,
+                      ThinkingEffort.high => l10n.assistantThinkingHigh,
+                    },
+                    selected: e == _thinking,
+                    onPressed: () => _pickThinking(e),
+                  ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.s, pageInset + Gap.xs, 0),
+            child: Text(l10n.assistantSettingsThinkingNote, style: t.rowMeta.copyWith(color: c.textTertiary)),
           ),
         ],
       ),

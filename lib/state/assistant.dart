@@ -65,11 +65,12 @@ abstract final class AssistantKeys {
   static const provider = 'assistant.provider';
   static const baseUrl = 'assistant.baseUrl';
   static const model = 'assistant.model';
+  static const thinking = 'assistant.thinking';
 
   /// 安全存储里的键。
   static const apiKey = 'assistant.apiKey';
 
-  static const all = {provider, baseUrl, model};
+  static const all = {provider, baseUrl, model, thinking};
 }
 
 class AssistantConfig {
@@ -112,6 +113,11 @@ class AssistantConfigNotifier extends AsyncNotifier<AssistantConfig> {
         ? LlmProvider.deepseek
         : LlmProvider.values.firstWhere((p) => p.name == saved,
             orElse: () => throw StateError('存的模型服务商是「$saved」，不认得'));
+    final savedThinking = prefs.getString(AssistantKeys.thinking);
+    final thinking = savedThinking == null
+        ? ThinkingEffort.auto
+        : ThinkingEffort.values.firstWhere((e) => e.name == savedThinking,
+            orElse: () => throw StateError('存的思考强度是「$savedThinking」，不认得'));
     final key = await ref.watch(secretStoreProvider).read(AssistantKeys.apiKey);
     return AssistantConfig(
       provider: provider,
@@ -119,6 +125,7 @@ class AssistantConfigNotifier extends AsyncNotifier<AssistantConfig> {
         baseUrl: prefs.getString(AssistantKeys.baseUrl) ?? provider.baseUrl,
         apiKey: key ?? '',
         model: prefs.getString(AssistantKeys.model) ?? provider.model,
+        thinking: thinking,
       ),
     );
   }
@@ -128,6 +135,7 @@ class AssistantConfigNotifier extends AsyncNotifier<AssistantConfig> {
     await prefs.setString(AssistantKeys.provider, config.provider.name);
     await prefs.setString(AssistantKeys.baseUrl, config.llm.baseUrl.trim());
     await prefs.setString(AssistantKeys.model, config.llm.model.trim());
+    await prefs.setString(AssistantKeys.thinking, config.llm.thinking.name);
     await ref.read(secretStoreProvider).write(AssistantKeys.apiKey, config.llm.apiKey.trim());
     state = AsyncData(config);
   }
@@ -266,9 +274,34 @@ class ProviderAssistantData implements AssistantData {
 // 对话
 // ---------------------------------------------------------------------------
 
+/// 一次回答的过程里的一条，按发生的先后排：思考、模型调工具前说的话、工具步骤。
+sealed class TraceItem {
+  const TraceItem();
+}
+
+/// 模型的一段思考（推理过程）。
+class ThoughtItem extends TraceItem {
+  const ThoughtItem({required this.text, required this.started, this.elapsed});
+
+  final String text;
+  final DateTime started;
+
+  /// 想了多久。还在想时为空。
+  final Duration? elapsed;
+
+  bool get open => elapsed == null;
+}
+
+/// 模型调工具之前先说的那句话（「我先查一下明天的课」）。它不是回答，收进过程里。
+class NoteItem extends TraceItem {
+  const NoteItem(this.text);
+
+  final String text;
+}
+
 /// 一次工具调用在界面上的样子。
-class StepView {
-  const StepView({required this.id, required this.topic, this.run, this.note});
+class StepView extends TraceItem {
+  const StepView({required this.id, required this.topic, this.run});
 
   final String id;
   final StepTopic topic;
@@ -276,10 +309,7 @@ class StepView {
   /// 还在执行时为空。
   final ToolRun? run;
 
-  /// 模型调这一步之前先说的那句话（「我先查一下明天的课」）。它不是回答，收进过程里。
-  final String? note;
-
-  StepView finish(ToolRun run) => StepView(id: id, topic: topic, run: run, note: note);
+  StepView finish(ToolRun run) => StepView(id: id, topic: topic, run: run);
 }
 
 sealed class ChatTurn {
@@ -297,19 +327,35 @@ enum ReplyStatus { running, done, stopped, roundLimit, failed }
 class ReplyTurn extends ChatTurn {
   const ReplyTurn({
     this.text = '',
-    this.steps = const [],
+    this.trace = const [],
     this.status = ReplyStatus.running,
     this.error,
   });
 
-  /// 回答的正文。流式显示时先放在这里；这一轮要是接着调了工具，这段话就挪进第一
-  /// 步的 [StepView.note]，这里清空：只有最后一轮（不再调工具的那一轮）的话才是回答。
+  /// 回答的正文。流式显示时先放在这里；这一轮要是接着调了工具，这段话就挪进过程
+  /// （[NoteItem]），这里清空：只有最后一轮（不再调工具的那一轮）的话才是回答。
   final String text;
-  final List<StepView> steps;
+
+  /// 过程，按发生的先后。
+  final List<TraceItem> trace;
   final ReplyStatus status;
 
   /// [ReplyStatus.failed] 时的错误。
   final Object? error;
+
+  List<StepView> get steps => trace.whereType<StepView>().toList();
+
+  /// 这一问里各段思考加起来的时长，只算想完了的。
+  Duration get thoughtTime =>
+      trace.whereType<ThoughtItem>().fold(Duration.zero, (sum, t) => sum + (t.elapsed ?? Duration.zero));
+
+  bool get hasThoughts => trace.any((i) => i is ThoughtItem);
+
+  /// 正在想的那一段：过程的最后一条是还没结束的思考。
+  ThoughtItem? get thinkingNow => switch (trace.lastOrNull) {
+        final ThoughtItem t when t.open => t,
+        _ => null,
+      };
 
   /// 本次回答的结果卡，按各步完成的先后。
   List<AssistantCard> get cards => [
@@ -322,9 +368,9 @@ class ReplyTurn extends ChatTurn {
           if (s.run?.output case final ToolOutput output) ...output.links,
       ];
 
-  ReplyTurn copyWith({String? text, List<StepView>? steps, ReplyStatus? status, Object? error}) => ReplyTurn(
+  ReplyTurn copyWith({String? text, List<TraceItem>? trace, ReplyStatus? status, Object? error}) => ReplyTurn(
         text: text ?? this.text,
-        steps: steps ?? this.steps,
+        trace: trace ?? this.trace,
         status: status ?? this.status,
         error: error ?? this.error,
       );
@@ -343,6 +389,9 @@ class ChatState {
         _ => false,
       };
 }
+
+/// 取当前时刻，算思考了几秒用。测试里换成假的：testWidgets 的假时钟管不到 DateTime.now。
+final assistantClockProvider = Provider<DateTime Function()>((ref) => DateTime.now, name: 'assistantClock');
 
 final assistantChatProvider = NotifierProvider<AssistantChat, ChatState>(AssistantChat.new, name: 'assistantChat');
 
@@ -370,7 +419,8 @@ class AssistantChat extends Notifier<ChatState> {
     final cancel = _cancel = Completer<void>();
     _run = _ask(features, mainCampus, cancel.future).listen(
       _apply,
-      onError: (Object error) => _reply((r) => r.copyWith(status: ReplyStatus.failed, error: error)),
+      onError: (Object error) =>
+          _reply((r) => r.copyWith(trace: _closeThought(r.trace), status: ReplyStatus.failed, error: error)),
       cancelOnError: true,
     );
   }
@@ -397,30 +447,56 @@ class AssistantChat extends Notifier<ChatState> {
 
   void _apply(AgentEvent event) {
     switch (event) {
+      case AgentReasoning(:final text):
+        _reply((r) {
+          final now = ref.read(assistantClockProvider)();
+          final trace = [...r.trace];
+          if (r.thinkingNow case final ThoughtItem t) {
+            trace.last = ThoughtItem(text: t.text + text, started: t.started);
+          } else {
+            trace.add(ThoughtItem(text: text, started: now));
+          }
+          return r.copyWith(trace: trace);
+        });
+      case AgentThoughtEnded():
+        _reply((r) => r.copyWith(trace: _closeThought(r.trace)));
       case AgentText(:final text):
         _reply((r) => r.copyWith(text: r.text + text));
       case StepStarted(:final callId, :final topic):
-        // 这一轮先说了话再调工具：那段话是开场白，不是回答，挪进这一步。同一轮里后面
-        // 几步开始时正文已经清空，不会重复挪。
+        // 这一轮先说了话再调工具：那段话是开场白，不是回答，挪进过程，排在这一步前
+        // 面。同一轮里后面几步开始时正文已经清空，不会重复挪。
         _reply((r) {
           final note = r.text.trim();
           return r.copyWith(
             text: '',
-            steps: [...r.steps, StepView(id: callId, topic: topic, note: note.isEmpty ? null : note)],
+            trace: [...r.trace, if (note.isNotEmpty) NoteItem(note), StepView(id: callId, topic: topic)],
           );
         });
       case StepFinished(:final callId, :final run):
-        _reply((r) => r.copyWith(steps: [for (final s in r.steps) s.id == callId ? s.finish(run) : s]));
+        _reply((r) => r.copyWith(trace: [
+              for (final i in r.trace)
+                if (i is StepView && i.id == callId) i.finish(run) else i,
+            ]));
       case AgentCommitted(:final messages):
         state = ChatState(turns: state.turns, history: [...state.history, ...messages]);
       case AgentFinished(:final stopped, :final roundLimit):
         _reply((r) => r.copyWith(
+            trace: _closeThought(r.trace),
             status: stopped
                 ? ReplyStatus.stopped
                 : roundLimit
                     ? ReplyStatus.roundLimit
                     : ReplyStatus.done));
     }
+  }
+
+  /// 把还没结束的那段思考记上时长。
+  List<TraceItem> _closeThought(List<TraceItem> trace) {
+    if (trace.lastOrNull case final ThoughtItem t when t.open) {
+      final elapsed = ref.read(assistantClockProvider)().difference(t.started);
+      return [...trace.take(trace.length - 1), ThoughtItem(text: t.text, started: t.started, elapsed: elapsed)];
+    }
+    return trace;
   }
 
   void _reply(ReplyTurn Function(ReplyTurn) update) {
