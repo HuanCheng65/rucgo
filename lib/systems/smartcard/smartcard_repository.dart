@@ -15,8 +15,8 @@ import 'smartcard.dart';
 /// 每个请求的业务字段都要装进 [Datajson] 的壳，回包也要拆壳。各接口带哪些字段照
 /// 抄网页：有的要 `openid`（首页、账单、付款码），有的只认会话，多带的无害。
 ///
-/// 写操作有申请用水码、绑定宿舍、扫一扫。扫一扫与付款码轮询的回包还没完整见过，
-/// 收发都记进 [ExchangeLog]，等真用过一次再按实际形状收紧。
+/// 写操作有申请用水码、绑定宿舍、扫一扫、缴电费与网费。扫一扫、付款码轮询与缴费
+/// 的回包还没完整见过，收发都记进 [ExchangeLog]，等真用过一次再按实际形状收紧。
 class SmartcardRepository {
   SmartcardRepository(this._sessions, this.log, this._photos, [Datajson? codec])
       : _codec = codec ?? Datajson();
@@ -34,6 +34,9 @@ class SmartcardRepository {
 
   /// 宿舍电费在校园卡系统里的厂商代码，网页写死。
   static const _electricityVendor = 'E002';
+
+  /// 网费在校园卡系统里的厂商代码，网页写死。
+  static const _netVendor = 'N001';
 
   /// 进入系统时取下的身份。几张卡片同时取数时只走一遍入口链。
   Future<SmartcardLanding>? _landing;
@@ -274,6 +277,114 @@ class SmartcardRepository {
       '${body['url'] ?? ''}'.isEmpty &&
       (body['data'] as Map?)?['status'] == '5';
 
+  /// 给 [dorm] 充 [kwh] 度电，从校园卡余额扣 [cents] 分。
+  ///
+  /// 两步，照抄网页的「电费充值」：先 `createPreThirdTrade` 建订单（这一步不动钱），
+  /// 再 `consumeFromYktToEle` 扣款。字段与类型照抄：金额是 JSON 数字，电量是下拉
+  /// 框的字符串取值；通州的楼（分组号 6）扣款时多带 `isTzMerchant`。网页不要密码，
+  /// 这里也不要。两步的回包都没见过，收发都记进 [log]。
+  Future<void> payElectricity(MyDorm dorm,
+      {required int kwh, required int cents}) async {
+    final idserial = await _idserial();
+    final amount = _yuanNumber(cents);
+    final order = FeeOrder.fromJson(openEnvelope(await _recorded(
+      '/elepay/createPreThirdTrade',
+      (id) => {
+        'payamt': amount,
+        'idserial': idserial,
+        'openid': id.openid,
+        'factorycode': _electricityVendor,
+        'buildingid': dorm.building.group,
+        'loudongname': dorm.building.name,
+        'loucengname': dorm.floor,
+        'roomname': dorm.room.id,
+        'paytype': '2',
+        'gdl': '$kwh',
+      },
+      secrets: [idserial],
+    )));
+    await _charge(
+      '/elepay/consumeFromYktToEle',
+      (id) => {
+        'paytxamt': amount,
+        'payWay': '2',
+        'openid': id.openid,
+        'idserial': idserial,
+        'payorderno': order.number,
+        'factorycode': _electricityVendor,
+        if (dorm.building.group == '6') 'isTzMerchant': '1',
+      },
+      secrets: [idserial],
+    );
+  }
+
+  /// 给自己的上网账号充 [cents] 分网费，从校园卡余额扣。
+  ///
+  /// 照抄网页的「网费充值」：账号就是学工号（网页上那一栏不让改），金额是字符串；
+  /// 网费余额、账号状态、套餐三项网页从不填，照样送空串。网页不要密码。
+  Future<void> payNetFee(int cents) async {
+    final body = await _post('/netpay/openNetPay', (id) => {'openid': id.openid});
+    final idserial = ((body['data'] as Map?)?['cardPay'] as Map?)?['idserial'];
+    if (idserial is! String || idserial.isEmpty) {
+      throw FormatException('网费首页没有 cardPay.idserial：${describeJsonShape(body)}');
+    }
+    final amount = yuanText(cents);
+    final order = FeeOrder.fromJson(openEnvelope(await _recorded(
+      '/netpay/createPreThirdTrade',
+      (id) => {
+        'payamt': amount,
+        'idserial': idserial,
+        'netaccno': idserial,
+        'factorycode': _netVendor,
+        'openid': id.openid,
+        'netbalance': '',
+        'netaccstatus': '',
+        'paytype': '2',
+        'productid': '',
+      },
+      secrets: [idserial],
+    )));
+    await _charge(
+      '/netpay/consumeFromYktToNet',
+      (id) => {
+        'paytxamt': amount,
+        'payWay': '2',
+        'openid': id.openid,
+        'idserial': idserial,
+        'netaccno': idserial,
+        'payorderno': order.number,
+        'partnerjourno': order.partnerNumber,
+        'factorycode': _netVendor,
+      },
+      secrets: [idserial],
+    );
+  }
+
+  /// 发扣款请求。**只发一次。**
+  ///
+  /// 学校明说没扣（`success` 为假）抛 [SmartcardRefused]。会话失效时服务端没受理，
+  /// [_call] 换会话重发一次，重走登录仍不行就抛 [SessionExpired]——这两种都确定没
+  /// 扣钱。其余失败（超时、断网、回包认不出）说不清钱扣没扣，一律包成
+  /// [FeeOutcomeUnknown]，原因附在里面：界面据此请用户先看流水，不能让人再点一次。
+  Future<void> _charge(
+    String path,
+    Map<String, Object?> Function(SmartcardLanding) fields, {
+    required List<String> secrets,
+  }) async {
+    final Map<String, dynamic> body;
+    try {
+      body = await _recorded(path, fields, secrets: secrets);
+    } on SessionExpired {
+      rethrow;
+    } catch (e) {
+      throw FeeOutcomeUnknown(e);
+    }
+    openEnvelope(body);
+  }
+
+  /// 网页电费页交的金额是 JS 数字：整元时没有小数点。
+  static num _yuanNumber(int cents) => cents % 100 == 0 ? cents ~/ 100 : cents / 100;
+
   Future<List<DormBuilding>> buildings() async =>
       parseBuildings(await _get('/channel/queryBuildingList',
           (id) => {'factorycode': _electricityVendor, 'openid': id.openid}));
@@ -374,8 +485,9 @@ class SmartcardRepository {
   /// 处理归调用方。
   Future<Map<String, dynamic>> _recorded(
     String path,
-    Map<String, Object?> Function(SmartcardLanding) fields,
-  ) async {
+    Map<String, Object?> Function(SmartcardLanding) fields, {
+    List<String> secrets = const [],
+  }) async {
     Map<String, Object?>? request;
     SmartcardLanding? landing;
     Future<void> record({Object? response, String? error}) => log.add(
@@ -386,7 +498,7 @@ class SmartcardRepository {
             response: response,
             error: error,
           ),
-          secrets: [?landing?.openid],
+          secrets: [?landing?.openid, ...secrets],
         );
     try {
       final body = await _call(

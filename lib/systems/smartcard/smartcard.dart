@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import '../json.dart';
+
 
 /// 校园卡系统里的金额一律换算成**分**，用整数存。
 ///
@@ -14,6 +16,13 @@ int parseYuan(String text) {
       int.parse(match[2]!) * 100 + int.parse((match[3] ?? '0').padRight(2, '0'));
   return match[1] == '-' ? -cents : cents;
 }
+
+/// 分 → 交给校园卡接口的金额文字：整元「10」，否则「10.50」。
+///
+/// 网页的网费金额是输入框里的原文，这里按人会输入的样子写。
+String yuanText(int cents) => cents % 100 == 0
+    ? '${cents ~/ 100}'
+    : '${cents ~/ 100}.${(cents % 100).toString().padLeft(2, '0')}';
 
 /// 拆开校园卡接口的信封，返回里面的对象。
 ///
@@ -591,4 +600,51 @@ class Electricity {
 
   /// 元每千瓦时。
   final double pricePerKwh;
+}
+
+/// 电费可选的充值电量（千瓦时），照抄网页下拉框里写死的那几档。
+const electricityTopUps = [1, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 200, 300, 400, 500];
+
+/// 充 [kwh] 度电要付多少，单位分。
+///
+/// 照网页的算法：`Math.round(jg * 电量 * 100) / 100`。乘法的先后顺序也照抄——浮点
+/// 数换个顺序乘，个别档位会差出一分钱，而扣款金额是这边算好交上去的。
+int electricityCost(Electricity power, int kwh) =>
+    (power.pricePerKwh * kwh * 100).round();
+
+/// 电费、网费单笔上限，单位分。网页超过就不让提交。
+const feeCap = 50000;
+
+/// 缴费第一步建下的订单，第二步扣款时要交回去。
+class FeeOrder {
+  const FeeOrder({required this.number, required this.partnerNumber});
+
+  /// 读 `createPreThirdTrade` 的 `resultData`。没有订单号就是形状变了，不往下扣款。
+  factory FeeOrder.fromJson(Map<String, dynamic> body) {
+    final data = body['resultData'];
+    final number = data is Map ? data['payorderno'] : null;
+    if (number is! String || number.isEmpty) {
+      throw FormatException('建缴费订单的回包没有 payorderno：${describeJsonShape(body)}');
+    }
+    final partner = (data as Map)['partnerjourno'];
+    return FeeOrder(number: number, partnerNumber: partner == null ? '' : '$partner');
+  }
+
+  /// `payorderno`。
+  final String number;
+
+  /// `partnerjourno`。网费扣款要带，电费不带。
+  final String partnerNumber;
+}
+
+/// 扣款请求已经发出，却没有拿到明确的答复（超时、断网、回包认不出）。
+///
+/// **钱可能已经扣了。**这时不能重发，也不能说成「没扣款」：请用户先看流水。
+class FeeOutcomeUnknown implements Exception {
+  FeeOutcomeUnknown(this.cause);
+
+  final Object cause;
+
+  @override
+  String toString() => 'FeeOutcomeUnknown($cause)';
 }

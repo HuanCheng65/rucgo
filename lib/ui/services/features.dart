@@ -5,6 +5,7 @@ import '../activities/activities_page.dart';
 import '../booking/booking_page.dart';
 import '../booking/my_reservations_page.dart';
 import '../card/electricity_page.dart';
+import '../card/fee_sheets.dart';
 import '../card/water_code_sheet.dart';
 import '../courses/course_search_page.dart';
 import '../courses/exams_page.dart';
@@ -42,7 +43,7 @@ class AppFeature {
   final IconData icon;
   final String Function(L10n) label;
 
-  /// 打开它。多数是推一页，用水码是一张底部面板。
+  /// 打开它。多数是推一页，用水码、网费是一张底部面板。
   final Future<void> Function(BuildContext) open;
 }
 
@@ -129,6 +130,13 @@ final features = <AppFeature>[
     icon: Icons.bolt_rounded,
     label: (l10n) => l10n.featureElectricity,
     open: (context) => _push(context, const ElectricityPage()),
+  ),
+  AppFeature(
+    id: 'netFee',
+    group: FeatureGroup.life,
+    icon: Icons.wifi_rounded,
+    label: (l10n) => l10n.netFeeTitle,
+    open: NetFeeSheet.open,
   ),
   AppFeature(
     id: 'waterCode',

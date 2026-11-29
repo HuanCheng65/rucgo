@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -17,6 +18,7 @@ import 'package:rucgo/systems/smartcard/smartcard_repository.dart';
 import 'package:rucgo/ui/card/bill_page.dart';
 import 'package:rucgo/ui/card/card_page.dart';
 import 'package:rucgo/ui/card/electricity_page.dart';
+import 'package:rucgo/ui/card/fee_sheets.dart';
 import 'package:rucgo/ui/card/pay_code_page.dart';
 import 'package:rucgo/ui/card/trades_page.dart';
 import 'package:rucgo/ui/card/water_code_sheet.dart';
@@ -117,6 +119,25 @@ class _FakeCard implements SmartcardRepository {
 
   @override
   Future<void> bindDorm(MyDorm dorm) async => this.dorm = dorm;
+
+  /// 缴费时抛的错；为空就是缴成功了。
+  Object? feeError;
+
+  /// 交上去的缴费，按先后。
+  final fees = <String>[];
+
+  @override
+  Future<void> payElectricity(MyDorm dorm,
+      {required int kwh, required int cents}) async {
+    fees.add('电费 ${dorm.room.number} $kwh $cents');
+    if (feeError case final error?) throw error;
+  }
+
+  @override
+  Future<void> payNetFee(int cents) async {
+    fees.add('网费 $cents');
+    if (feeError case final error?) throw error;
+  }
 
   /// 样本账号没有登记照片。
   @override
@@ -315,6 +336,91 @@ void main() {
         card: _FakeCard(dorm: _myDorm()));
 
     expect(find.text('知行1号楼 532'), findsOneWidget);
+  });
+
+  Future<_FakeCard> openPowerSheet(WidgetTester tester, {Object? error}) async {
+    final card = _FakeCard(dorm: _myDorm())..feeError = error;
+    await _show(tester, const ElectricityPage(), card: card);
+    await tester.tap(find.text('缴电费'));
+    await tester.pumpAndSettle();
+    return card;
+  }
+
+  Future<void> payOneKwh(WidgetTester tester) async {
+    await tester.tap(find.text('1'));
+    await tester.pump();
+    await tester.tap(find.text('缴费 ¥0.49'));
+    await tester.pumpAndSettle();
+    expect(find.text('为知行1号楼 532充值 1 kWh，从校园卡扣 ¥0.49。'), findsOneWidget);
+    await tester.tap(find.text('缴费'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('缴电费：金额按电价算，余额不够不让交', (tester) async {
+    final card = await openPowerSheet(tester);
+
+    // 0.4883 元/度 × 10 度 = ¥4.88，样本余额只有 ¥4.30。
+    await tester.tap(find.text('10'));
+    await tester.pump();
+    expect(find.text('¥4.88'), findsOneWidget);
+    expect(find.text('校园卡余额不足'), findsOneWidget);
+    await tester.tap(find.text('缴费'));
+    await tester.pumpAndSettle();
+    expect(card.fees, isEmpty);
+
+    await payOneKwh(tester);
+    expect(card.fees, ['电费 532 1 49']);
+    expect(find.text('已缴费'), findsOneWidget);
+  });
+
+  testWidgets('缴电费：在暂不缴费处停下就不交', (tester) async {
+    final card = await openPowerSheet(tester);
+    await tester.tap(find.text('1'));
+    await tester.pump();
+    await tester.tap(find.text('缴费 ¥0.49'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('暂不缴费'));
+    await tester.pumpAndSettle();
+    expect(card.fees, isEmpty);
+  });
+
+  testWidgets('缴电费：学校说没扣，照原话显示', (tester) async {
+    await openPowerSheet(tester, error: SmartcardRefused('不在缴费期间'));
+    await payOneKwh(tester);
+    expect(find.text('未扣款'), findsOneWidget);
+    expect(find.text('不在缴费期间'), findsOneWidget);
+  });
+
+  testWidgets('缴电费：扣款结果不明，请人先看流水，不给再交一次', (tester) async {
+    await openPowerSheet(tester,
+        error: FeeOutcomeUnknown(TimeoutException('扣款超时')));
+    await payOneKwh(tester);
+    expect(find.text('未收到结果'), findsOneWidget);
+    expect(find.text('查看流水'), findsOneWidget);
+    expect(find.textContaining('缴费 ¥'), findsNothing);
+  });
+
+  testWidgets('缴网费：填金额，确认后交上去', (tester) async {
+    final card = _FakeCard();
+    await _show(
+        tester,
+        Scaffold(
+            body: Builder(
+                builder: (context) => TextButton(
+                    onPressed: () => NetFeeSheet.open(context),
+                    child: const Text('打开')))),
+        card: card);
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), '2.5');
+    await tester.pump();
+    await tester.tap(find.text('缴费 ¥2.50'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('缴费'));
+    await tester.pumpAndSettle();
+    expect(card.fees, ['网费 250']);
+    expect(find.text('已缴费'), findsOneWidget);
   });
 
   testWidgets('选宿舍：楼 → 层 → 房间，选中就看到电量', (tester) async {
