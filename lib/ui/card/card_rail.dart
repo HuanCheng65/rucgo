@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -33,7 +34,23 @@ class CardRail extends StatefulWidget {
     required this.active,
     this.willVerify,
     this.verify,
+    this.balanceKey,
+    this.lifted,
   });
+
+  /// 这一排在 [width] 宽时，一张卡平放的大小。从别处打开扫一扫时，被拿起的卡也
+  /// 是这么大。
+  static Size restSize(double width) {
+    final w = width * _CardRailState._fraction - pageInset - _CardRailState._halfGap;
+    return Size(w, w / cardFaceAspect);
+  }
+
+  /// 余额那张所在的格子。扫码付款时量它的位置，卡从这里被拿起、落回这里。
+  final GlobalKey? balanceKey;
+
+  /// 余额那张被扫码付款拿起来了。为真时这一格空着（卡在上层），并且这一排回到
+  /// 余额那张、卡面翻回正面：卡要从它平时的位置起飞。
+  final ValueListenable<bool>? lifted;
 
   /// 余额那张（正面）。
   final Widget balance;
@@ -90,11 +107,21 @@ class _CardRailState extends State<CardRail>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    widget.lifted?.addListener(_onLifted);
+  }
+
+  void _onLifted() {
+    if (widget.lifted?.value ?? false) {
+      _flip.value = 0;
+      if (_rail.hasClients) _rail.jumpTo(0);
+    }
+    setState(() {});
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    widget.lifted?.removeListener(_onLifted);
     _flip.dispose();
     _prep.dispose();
     _shake.dispose();
@@ -114,6 +141,10 @@ class _CardRailState extends State<CardRail>
   @override
   void didUpdateWidget(CardRail old) {
     super.didUpdateWidget(old);
+    if (old.lifted != widget.lifted) {
+      old.lifted?.removeListener(_onLifted);
+      widget.lifted?.addListener(_onLifted);
+    }
     if (!widget.active || widget.face == null) _flip.value = 0;
   }
 
@@ -176,8 +207,9 @@ class _CardRailState extends State<CardRail>
 
     return LayoutBuilder(builder: (context, constraints) {
       final width = constraints.maxWidth;
-      final restWidth = width * _fraction - pageInset - _halfGap;
-      final restHeight = restWidth / cardFaceAspect;
+      final rest = CardRail.restSize(width);
+      final restWidth = rest.width;
+      final restHeight = rest.height;
       final openWidth = width - 2 * pageInset;
       final openHeight = openWidth / cardFaceAspect;
 
@@ -215,10 +247,12 @@ class _CardRailState extends State<CardRail>
                               : const _EndSnapPhysics(),
                           children: [
                             SizedBox(
+                              key: widget.balanceKey,
                               width: restWidth,
-                              // 翻面时由上面那张接手；这一张让出位置，不跟着画。
+                              // 翻面时由上面那张接手；被扫码拿起时卡在上层。这两种
+                              // 时候这一张让出位置，不跟着画。
                               child: Visibility.maintain(
-                                visible: !flipping,
+                                visible: !flipping && !(widget.lifted?.value ?? false),
                                 child: Semantics(
                                   button: widget.face != null,
                                   label: widget.face == null

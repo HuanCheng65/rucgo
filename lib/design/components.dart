@@ -461,6 +461,7 @@ class RucButton extends StatelessWidget {
     required this.onPressed,
     this.icon,
     this.primary = false,
+    this.muted = false,
     this.busy = false,
   });
 
@@ -469,13 +470,16 @@ class RucButton extends StatelessWidget {
   final VoidCallback? onPressed;
   final bool primary;
 
+  /// 放在白底面板上的次要按钮用浅灰底：白底按钮在白底上看不出是按钮。
+  final bool muted;
+
   /// 点下去之后、结果回来之前。按钮保持原样大小，只把字换成转圈，免得版面跳。
   final bool busy;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final bg = primary ? c.textPrimary : c.surface;
+    final bg = primary ? c.textPrimary : (muted ? c.surfaceMuted : c.surface);
     final fg = primary ? c.surface : c.textPrimary;
     final enabled = onPressed != null && !busy;
 

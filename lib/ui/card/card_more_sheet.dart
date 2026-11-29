@@ -8,7 +8,7 @@ import 'bill_page.dart';
 import 'card_format.dart';
 import 'electricity_page.dart';
 import 'pay_code_page.dart';
-import 'scan_page.dart';
+import 'scan_flow.dart';
 import 'trades_page.dart';
 import 'water_code_sheet.dart';
 
@@ -89,7 +89,7 @@ class CardMoreSheet extends StatelessWidget {
                 RoundAction(
                   icon: Icons.qr_code_scanner_rounded,
                   label: l10n.cardScan,
-                  onTap: () => go((host) => ScanPage.open(host)),
+                  onTap: () => go((host) => ScanFlow.open(host)),
                 ),
                 RoundAction(
                   icon: Icons.water_drop_outlined,

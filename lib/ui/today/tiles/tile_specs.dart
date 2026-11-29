@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/portal.dart';
 import '../../card/pay_code_page.dart';
-import '../../card/scan_page.dart';
+import '../../card/scan_flow.dart';
 import '../../card/trades_page.dart';
 import '../../courses/grades_page.dart';
 import '../../services/features.dart';
@@ -314,7 +314,7 @@ final List<TileSpec> tileSpecs = [
           icon: Icons.qr_code_scanner_rounded,
           label: L10n.of(context).cardScan),
     ),
-    open: (context, _) => ScanPage.open(context),
+    open: (context, _) => ScanFlow.open(context),
   ),
   _featureTile('waterCode', TileCategory.card),
 ];

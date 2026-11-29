@@ -14,6 +14,7 @@ import '../async_view.dart';
 import '../auth_prompt.dart';
 import '../../auth/topology.dart';
 import '../web_page.dart';
+import 'balance_card.dart';
 import 'bill_page.dart';
 import 'card_face.dart';
 import 'card_format.dart';
@@ -21,7 +22,7 @@ import 'card_more_sheet.dart';
 import 'card_rail.dart';
 import 'electricity_page.dart';
 import 'pay_code_page.dart';
-import 'scan_page.dart';
+import 'scan_flow.dart';
 import 'trades_page.dart';
 import 'water_code_sheet.dart';
 
@@ -46,6 +47,31 @@ class CardPage extends ConsumerStatefulWidget {
 }
 
 class _CardPageState extends ConsumerState<CardPage> {
+  final _scanKey = GlobalKey();
+  final _balanceKey = GlobalKey();
+
+  /// 扫码付款时余额卡被拿起来了。
+  final _lifted = ValueNotifier(false);
+
+  @override
+  void dispose() {
+    _lifted.dispose();
+    super.dispose();
+  }
+
+  void _scan() => ScanFlow.open(
+        context,
+        origin: globalRectOf(_scanKey),
+        slot: CardSlot(
+          measure: () => globalRectOf(_balanceKey),
+          lifted: _lifted,
+          prepare: () {
+            final controller = widget.controller;
+            if (controller != null && controller.hasClients) controller.jumpTo(0);
+          },
+        ),
+      );
+
   Future<void> _refresh() => Future.wait([
         ref.refresh(cardAccountProvider.future),
         ref.refresh(dormPowerProvider.future),
@@ -123,7 +149,7 @@ class _CardPageState extends ConsumerState<CardPage> {
       children: [
         CardRail(
           active: widget.active,
-          balance: _BalanceTile(account: account),
+          balance: BalanceCard(account: account),
           power: _PowerTile(
             power: ref.watch(dormPowerProvider),
             onTap: () => _push(const ElectricityPage()),
@@ -134,6 +160,8 @@ class _CardPageState extends ConsumerState<CardPage> {
                 account: value, photo: ref.watch(cardPhotoProvider)),
             null => null,
           },
+          balanceKey: _balanceKey,
+          lifted: _lifted,
           willVerify: () => willAskFor(context, AuthScope.cardFace),
           verify: () => passGuard(context, AuthScope.cardFace),
         ),
@@ -157,9 +185,10 @@ class _CardPageState extends ConsumerState<CardPage> {
               Expanded(
                 flex: 2,
                 child: RucButton(
+                  key: _scanKey,
                   label: l10n.cardScan,
                   icon: Icons.qr_code_scanner_rounded,
-                  onPressed: () => ScanPage.open(context),
+                  onPressed: _scan,
                 ),
               ),
             ],
@@ -269,63 +298,6 @@ class _CardPageState extends ConsumerState<CardPage> {
   }
 }
 
-class _BalanceTile extends StatelessWidget {
-  const _BalanceTile({required this.account});
-
-  final AsyncValue<CardAccount> account;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = L10n.of(context);
-    final c = context.colors;
-    final t = context.type;
-    final fg = c.onCardSurface;
-
-    return Container(
-      padding: const EdgeInsets.all(Gap.xl + 2),
-      decoration: ShapeDecoration(
-        color: c.cardSurface,
-        shape: rucShape(Radii.card),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Row(
-            children: [
-              // 「正常」不说；挂失、冻结这类跟在「余额」后面。
-              Expanded(
-                child: Text(
-                  switch (account.value) {
-                    final a? when a.statusLabel != '正常' =>
-                      l10n.cardBalanceWithStatus(a.statusLabel),
-                    _ => l10n.cardBalance,
-                  },
-                  style: t.label.copyWith(color: fg),
-                ),
-              ),
-              // 告诉人这张能翻：没有这个记号，几乎没人会去点余额。
-              if (account.hasValue) _FlipHint(color: fg),
-            ],
-          ),
-          switch (account) {
-            AsyncValue(hasError: true, isLoading: false) =>
-              Icon(Icons.error_outline_rounded, color: fg, size: 32),
-            // 余额四位数以上时 56 号排不下一行，缩小而不是折行。
-            AsyncValue(:final value?) => FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(yuanSign(value.balance),
-                    maxLines: 1, style: t.figureXL.copyWith(color: fg)),
-              ),
-            _ => Text('—', style: t.figureXL.copyWith(color: fg)),
-          },
-        ],
-      ),
-    );
-  }
-}
-
 class _PowerTile extends StatelessWidget {
   const _PowerTile({required this.power, required this.onTap});
 
@@ -385,30 +357,3 @@ class _PowerTile extends StatelessWidget {
   }
 }
 
-/// 余额卡右上角的「卡面」记号。
-class _FlipHint extends StatelessWidget {
-  const _FlipHint({required this.color});
-
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = L10n.of(context);
-    return Container(
-      padding: const EdgeInsets.fromLTRB(Gap.s, 4, Gap.m - 2, 4),
-      decoration: ShapeDecoration(
-        color: color.withValues(alpha: 0.16),
-        shape: const StadiumBorder(),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.badge_outlined, size: 16, color: color),
-          const SizedBox(width: 5),
-          Text(l10n.cardFaceShow,
-              style: context.type.badge.copyWith(color: color)),
-        ],
-      ),
-    );
-  }
-}
