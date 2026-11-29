@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 
 import '../../design/components.dart';
 import '../../design/motion_kit.dart';
+import '../../design/sheet.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -74,26 +75,18 @@ class _CourseSearchPageState extends ConsumerState<CourseSearchPage> {
   Future<void> _pickTerm(List<Term> terms, Term current) async {
     final picked = await showRucSheet<Term>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: context.colors.surface,
-      builder: (sheet) => SafeArea(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * 0.6),
-          child: ListView(
-            shrinkWrap: true,
-            padding: const EdgeInsets.symmetric(vertical: Gap.s),
-            children: [
-              for (final term in terms)
-                ListTile(
-                  title: Text(term.name, style: context.type.rowTitle),
-                  trailing: term.code == current.code
-                      ? Icon(Icons.check_rounded, color: context.colors.textPrimary)
-                      : null,
-                  onTap: () => Navigator.of(sheet).pop(term),
-                ),
-            ],
-          ),
-        ),
+      builder: (sheet) => RucSheetFrame(
+        title: L10n.of(sheet).timetableTerm,
+        children: [
+          RucSheetGroup(children: [
+            for (final term in terms)
+              RucSheetOption(
+                label: term.name,
+                selected: term.code == current.code,
+                onTap: () => Navigator.of(sheet).pop(term),
+              ),
+          ]),
+        ],
       ),
     );
     if (picked != null) setState(() => _term = picked);
@@ -321,80 +314,83 @@ void _showCourse(BuildContext context, CourseOffering k) {
   ];
   showRucSheet<void>(
     context: context,
-    isScrollControlled: true,
-    backgroundColor: c.surface,
-    builder: (sheet) => SafeArea(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * 0.85),
-        child: ListView(
-          shrinkWrap: true,
-          padding: const EdgeInsets.fromLTRB(Gap.l, Gap.xl, Gap.l, Gap.xl),
-          children: [
-            Text(k.name, style: t.heading),
-            if ([k.department, k.category].any((s) => s.isNotEmpty)) ...[
-              const SizedBox(height: Gap.xs),
-              Text([k.department, k.category].where((s) => s.isNotEmpty).join(' · '), style: t.rowMeta),
-            ],
-            const SizedBox(height: Gap.l),
-            Row(
-              children: [
-                for (final (i, (figure, label)) in stats.indexed) ...[
-                  if (i > 0) const SizedBox(width: Gap.s),
-                  Expanded(
-                    child: Container(
-                      padding: const EdgeInsets.all(Gap.m),
-                      decoration: ShapeDecoration(color: c.surfaceMuted, shape: rucShape(Radii.inner)),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(figure, style: t.figureS),
-                          const SizedBox(height: 2),
-                          Text(label, style: t.rowMeta),
-                        ],
+    builder: (sheet) => RucSheetFrame(
+      header: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(k.name, style: t.heading),
+          if ([k.department, k.category].any((s) => s.isNotEmpty)) ...[
+            const SizedBox(height: Gap.xs),
+            Text([k.department, k.category].where((s) => s.isNotEmpty).join(' · '), style: t.rowMeta),
+          ],
+        ],
+      ),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(Gap.s, Gap.xs, Gap.s, Gap.l),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  for (final (i, (figure, label)) in stats.indexed) ...[
+                    if (i > 0) const SizedBox(width: Gap.s),
+                    Expanded(
+                      child: Container(
+                        padding: const EdgeInsets.all(Gap.m),
+                        decoration: ShapeDecoration(color: c.surfaceMuted, shape: rucShape(Radii.inner)),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(figure, style: t.figureS),
+                            const SizedBox(height: 2),
+                            Text(label, style: t.rowMeta),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
+                  ],
                 ],
-              ],
-            ),
-            const SizedBox(height: Gap.l),
-            if (k.sessions.isEmpty) Text(l10n.courseUnscheduled, style: t.body),
-            for (final s in k.sessions)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: Gap.xs),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
-                  children: [
-                    SizedBox(
-                      width: 112,
-                      child: Text(switch (s.slot) {
-                        final slot? => '${_weekdayName(context, slot.weekday)} ${_periods(l10n, slot)}',
-                        null => l10n.courseNoFixedTime,
-                      }, style: t.rowTitle),
-                    ),
-                    Expanded(child: Text(_where(s), style: t.body)),
-                  ],
-                ),
               ),
-            const SizedBox(height: Gap.m),
-            Divider(height: 1, color: c.surfaceMuted),
-            const SizedBox(height: Gap.s),
-            for (final (label, value) in facts)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: Gap.xs),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
-                  children: [
-                    SizedBox(width: 112, child: Text(label, style: t.rowMeta)),
-                    Expanded(child: Text(value, style: t.body)),
-                  ],
+              const SizedBox(height: Gap.l),
+              if (k.sessions.isEmpty) Text(l10n.courseUnscheduled, style: t.body),
+              for (final s in k.sessions)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: Gap.xs),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      SizedBox(
+                        width: 112,
+                        child: Text(switch (s.slot) {
+                          final slot? => '${_weekdayName(context, slot.weekday)} ${_periods(l10n, slot)}',
+                          null => l10n.courseNoFixedTime,
+                        }, style: t.rowTitle),
+                      ),
+                      Expanded(child: Text(_where(s), style: t.body)),
+                    ],
+                  ),
                 ),
-              ),
-          ],
+              const SizedBox(height: Gap.m),
+              Divider(height: 1, color: c.surfaceMuted),
+              const SizedBox(height: Gap.s),
+              for (final (label, value) in facts)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: Gap.xs),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      SizedBox(width: 112, child: Text(label, style: t.rowMeta)),
+                      Expanded(child: Text(value, style: t.body)),
+                    ],
+                  ),
+                ),
+            ],
+          ),
         ),
-      ),
+      ],
     ),
   );
 }

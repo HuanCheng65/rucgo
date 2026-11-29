@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
-import '../../design/motion_kit.dart';
+import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/dependencies.dart';
@@ -22,9 +22,6 @@ class WaterCodeSheet extends ConsumerStatefulWidget {
 
   static Future<void> open(BuildContext context) => showRucSheet<void>(
         context: context,
-        isScrollControlled: true,
-        showDragHandle: true,
-        backgroundColor: context.colors.surface,
         builder: (_) => const WaterCodeSheet(),
       );
 
@@ -61,54 +58,54 @@ class _WaterCodeSheetState extends ConsumerState<WaterCodeSheet> {
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     final c = context.colors;
-    final t = context.type;
     final applied = _applied;
     final water = ref.watch(waterCodeProvider);
 
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(Gap.xl, 0, Gap.xl, Gap.xl),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(l10n.cardWaterCode, style: t.heading),
-            const SizedBox(height: Gap.xl),
-            if (applied case AsyncError())
-              RucAsync<void>(
-                value: applied,
-                onRetry: _apply,
-                data: (_) => const SizedBox.shrink(),
-              )
-            else if (applied is AsyncData &&
-                !water.isLoading &&
-                water.value == null &&
-                !water.hasError)
-              // 申请成功了，重取回来的当天记录里却没有码：两个接口对不上，直说。
-              RucFailure(
-                  error: StateError('申请用水码成功，但当天记录里没有这个码'),
-                  onRetry: () => ref.invalidate(waterCodeProvider))
-            else
-              RucAsync(
-                value: water,
-                onRetry: () => ref.invalidate(waterCodeProvider),
-                data: (code) => code == null
-                    ? RucButton(
-                        label: l10n.waterApply,
-                        icon: Icons.water_drop_outlined,
-                        primary: true,
-                        // 申请成功后到重取回来之前，这里仍是旧的「没有码」；
-                        // 保持转圈，免得被再点一次、多申请一个。
-                        busy: applied != null,
-                        onPressed: _apply,
-                      )
-                    : _Code(code: code),
-              ),
-            const SizedBox(height: Gap.xl),
-            _DeviceSteps(l10n: l10n, color: c.textSecondary),
-          ],
+    return RucSheetFrame(
+      title: l10n.cardWaterCode,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(Gap.s, Gap.s, Gap.s, Gap.l),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (applied case AsyncError())
+                RucAsync<void>(
+                  value: applied,
+                  onRetry: _apply,
+                  data: (_) => const SizedBox.shrink(),
+                )
+              else if (applied is AsyncData &&
+                  !water.isLoading &&
+                  water.value == null &&
+                  !water.hasError)
+                // 申请成功了，重取回来的当天记录里却没有码：两个接口对不上，直说。
+                RucFailure(
+                    error: StateError('申请用水码成功，但当天记录里没有这个码'),
+                    onRetry: () => ref.invalidate(waterCodeProvider))
+              else
+                RucAsync(
+                  value: water,
+                  onRetry: () => ref.invalidate(waterCodeProvider),
+                  data: (code) => code == null
+                      ? RucButton(
+                          label: l10n.waterApply,
+                          icon: Icons.water_drop_outlined,
+                          primary: true,
+                          // 申请成功后到重取回来之前，这里仍是旧的「没有码」；
+                          // 保持转圈，免得被再点一次、多申请一个。
+                          busy: applied != null,
+                          onPressed: _apply,
+                        )
+                      : _Code(code: code),
+                ),
+              const SizedBox(height: Gap.xl),
+              _DeviceSteps(l10n: l10n, color: c.textSecondary),
+            ],
+          ),
         ),
-      ),
+      ],
     );
   }
 }

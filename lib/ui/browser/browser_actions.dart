@@ -10,9 +10,9 @@ import 'package:open_filex/open_filex.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../design/components.dart';
 import '../../design/dialogs.dart';
 import '../../design/motion_kit.dart';
+import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/dependencies.dart';
@@ -197,8 +197,6 @@ Future<void> _openFile(
 
 Future<void> showDownloads(BuildContext context) => showRucSheet<void>(
   context: context,
-  showDragHandle: true,
-  backgroundColor: context.colors.background,
   builder: (_) => const _DownloadsSheet(),
 );
 
@@ -210,42 +208,25 @@ class _DownloadsSheet extends ConsumerWidget {
     final l10n = L10n.of(context);
     final files = ref.watch(browserDownloadsProvider);
     final messenger = ScaffoldMessenger.of(context);
-    return SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _SheetTitle(l10n.webDownloads),
-          if (files.isEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                pageInset + Gap.xs,
-                Gap.s,
-                pageInset,
-                Gap.xxl,
+    return RucSheetFrame(
+      title: l10n.webDownloads,
+      children: [
+        if (files.isEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.s, Gap.xl),
+            child: Text(l10n.webDownloadsEmpty, style: context.type.body),
+          )
+        else
+          RucSheetGroup(children: [
+            for (final f in files)
+              RucSheetOption(
+                icon: Icons.insert_drive_file_outlined,
+                label: f.name,
+                meta: f.host,
+                onTap: () => _openFile(messenger, l10n, f.name, f.file),
               ),
-              child: Text(l10n.webDownloadsEmpty, style: context.type.body),
-            )
-          else
-            Flexible(
-              child: ListView(
-                shrinkWrap: true,
-                padding: const EdgeInsets.only(bottom: Gap.l),
-                children: [
-                  for (final (i, f) in files.indexed)
-                    _ActionRow(
-                      first: i == 0,
-                      last: i == files.length - 1,
-                      icon: Icons.insert_drive_file_outlined,
-                      label: f.name,
-                      meta: f.host,
-                      onTap: () => _openFile(messenger, l10n, f.name, f.file),
-                    ),
-                ],
-              ),
-            ),
-        ],
-      ),
+          ]),
+      ],
     );
   }
 }
@@ -401,123 +382,39 @@ Future<void> _actionSheet(
   required List<_Action> actions,
 }) => showRucSheet<void>(
   context: context,
-  showDragHandle: true,
-  backgroundColor: context.colors.background,
-  builder: (sheet) => SafeArea(
-    child: Padding(
-      padding: const EdgeInsets.only(bottom: Gap.l),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              pageInset + Gap.xs,
-              0,
-              pageInset + Gap.xs,
-              Gap.l,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: context.type.rowTitle,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                if (meta != null) ...[
-                  const SizedBox(height: 3),
-                  Text(
-                    meta,
-                    style: context.type.rowMeta,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ],
-            ),
+  builder: (sheet) => RucSheetFrame(
+    header: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: sheet.type.rowTitle,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        if (meta != null) ...[
+          const SizedBox(height: 3),
+          Text(
+            meta,
+            style: sheet.type.rowMeta,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
-          for (final (i, (icon, label, run)) in actions.indexed)
-            _ActionRow(
-              first: i == 0,
-              last: i == actions.length - 1,
-              icon: icon,
-              label: label,
-              onTap: () {
-                Navigator.of(sheet).pop();
-                run();
-              },
-            ),
         ],
-      ),
+      ],
     ),
+    children: [
+      RucSheetGroup(children: [
+        for (final (icon, label, run) in actions)
+          RucSheetOption(
+            icon: icon,
+            label: label,
+            onTap: () {
+              Navigator.of(sheet).pop();
+              run();
+            },
+          ),
+      ]),
+    ],
   ),
 );
-
-class _SheetTitle extends StatelessWidget {
-  const _SheetTitle(this.text);
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.m),
-    child: Text(text, style: context.type.heading),
-  );
-}
-
-class _ActionRow extends StatelessWidget {
-  const _ActionRow({
-    required this.first,
-    required this.last,
-    required this.icon,
-    required this.label,
-    this.meta,
-    required this.onTap,
-  });
-
-  final bool first;
-  final bool last;
-  final IconData icon;
-  final String label;
-  final String? meta;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    return RucGroupedItem(
-      first: first,
-      last: last,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: Gap.l,
-            vertical: Gap.m,
-          ),
-          child: Row(
-            children: [
-              Icon(icon, size: 22, color: c.textSecondary),
-              const SizedBox(width: Gap.m),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      label,
-                      style: context.type.rowTitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    if (meta != null) Text(meta!, style: context.type.rowMeta),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}

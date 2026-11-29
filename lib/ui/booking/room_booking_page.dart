@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../design/components.dart';
 import '../../design/dialogs.dart';
 import '../../design/motion_kit.dart';
+import '../../design/sheet.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -297,9 +298,6 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
   Future<void> _editExtra(ExtraField field) async {
     final value = await showRucSheet<String>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: context.colors.surface,
-      showDragHandle: true,
       builder: (_) => _ExtraFieldSheet(
         field: field,
         initial: _extras[field.field] ?? '',
@@ -402,8 +400,6 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
   Future<void> _pickInvitee() async {
     final chosen = await showRucSheet<BookingUser>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: context.colors.surface,
       builder: (_) => _InviteSheet(site: widget.room.site),
     );
     if (chosen == null || !mounted) return;
@@ -431,23 +427,20 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
   }
 
   Future<void> _pickUseType(_BookingForm form) async {
-    final c = context.colors;
     final chosen = await showRucSheet<UseType>(
       context: context,
-      backgroundColor: c.surface,
-      showDragHandle: true,
-      builder: (sheet) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
+      builder: (sheet) => RucSheetFrame(
+        title: L10n.of(sheet).bookingUseType,
+        children: [
+          RucSheetGroup(children: [
             for (final type in form.useTypes)
-              RucListRow(
-                title: type.name,
-                marked: type.id == _useType?.id,
+              RucSheetOption(
+                label: type.name,
+                selected: type.id == _useType?.id,
                 onTap: () => Navigator.of(sheet).pop(type),
               ),
-          ],
-        ),
+          ]),
+        ],
       ),
     );
     if (chosen != null && mounted) setState(() => _useType = chosen);
@@ -627,56 +620,50 @@ class _InviteSheetState extends ConsumerState<_InviteSheet> {
     final l10n = L10n.of(context);
     final sent = _sent;
 
-    return Padding(
-      // 键盘弹起时把面板顶上去，否则输入框被挡住。
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(Gap.l, Gap.l, Gap.l, Gap.s),
-              child: Text(l10n.bookingInvite, style: context.type.heading),
+    return RucSheetFrame(
+      title: l10n.bookingInvite,
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Gap.m, 0, Gap.m, Gap.s),
+            child: RucSearchField(
+              controller: _keyword,
+              hint: l10n.bookingInviteHint,
+              // 回车立刻搜，不必再等防抖那几百毫秒。
+              onSubmitted: (value) {
+                _debounce?.cancel();
+                _search(value.trim());
+              },
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.s),
-              child: RucSearchField(
-                controller: _keyword,
-                hint: l10n.bookingInviteHint,
-                // 回车立刻搜，不必再等防抖那几百毫秒。
-                onSubmitted: (value) {
-                  _debounce?.cancel();
-                  _search(value.trim());
-                },
-              ),
-            ),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 320),
-              child: sent.isEmpty
-                  ? RucMessage(text: l10n.bookingInvitePrompt)
-                  : RucAsync(
-                      value: ref.watch(userSearchProvider((widget.site, sent))),
-                      onRetry: () => ref
-                          .invalidate(userSearchProvider((widget.site, sent))),
-                      data: (users) => users.isEmpty
-                          ? RucMessage(text: l10n.bookingInviteEmpty)
-                          : ListView(
-                              shrinkWrap: true,
-                              children: [
-                                for (final user in users)
-                                  RucListRow(
-                                    title: user.fullName,
-                                    meta: user.username,
-                                    onTap: () => Navigator.of(context).pop(user),
-                                  ),
-                              ],
+          ),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 320),
+            child: sent.isEmpty
+                ? RucMessage(text: l10n.bookingInvitePrompt)
+                : RucAsync(
+                    value: ref.watch(userSearchProvider((widget.site, sent))),
+                    onRetry: () => ref.invalidate(userSearchProvider((widget.site, sent))),
+                    data: (users) => users.isEmpty
+                        ? RucMessage(text: l10n.bookingInviteEmpty)
+                        : ListView.builder(
+                            shrinkWrap: true,
+                            padding: const EdgeInsets.fromLTRB(Gap.m, 0, Gap.m, Gap.m),
+                            itemCount: users.length,
+                            itemBuilder: (context, i) => RucSheetGroupItem(
+                              first: i == 0,
+                              last: i == users.length - 1,
+                              child: RucSheetOption(
+                                label: users[i].fullName,
+                                meta: users[i].username,
+                                onTap: () => Navigator.of(context).pop(users[i]),
+                              ),
                             ),
-                    ),
-            ),
-            const SizedBox(height: Gap.s),
-          ],
-        ),
+                          ),
+                  ),
+          ),
+        ],
       ),
     );
   }
@@ -722,68 +709,32 @@ class _ExtraFieldSheetState extends State<_ExtraFieldSheet> {
     final field = widget.field;
     final lines = field.kind == ExtraFieldKind.paragraph ? 4 : 1;
 
-    return Padding(
-      // 键盘弹起时把面板顶上去，否则输入框被挡住。
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.s),
-              child: Text(field.label, style: context.type.heading),
+    return RucSheetFrame(
+      title: field.label,
+      action: RucButton(label: l10n.actionDone, primary: true, onPressed: _done),
+      children: [
+        TextField(
+          controller: _text,
+          autofocus: true,
+          minLines: lines,
+          maxLines: lines,
+          style: context.type.body,
+          // 单行的回车即确认；多行的回车是换行，靠下面的按钮确认。
+          textInputAction: lines == 1 ? TextInputAction.done : TextInputAction.newline,
+          onSubmitted: lines == 1 ? (_) => _done() : null,
+          decoration: InputDecoration(
+            hintText: l10n.bookingExtraHint(field.label),
+            hintStyle: context.type.body.copyWith(color: context.colors.textTertiary),
+            filled: true,
+            fillColor: context.colors.surfaceMuted,
+            border: OutlineInputBorder(
+              // 输入框的边框只能画普通圆角；底色无描边，看不出差别。
+              borderRadius: BorderRadius.circular(Radii.control),
+              borderSide: BorderSide.none,
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.m),
-              child: TextField(
-                controller: _text,
-                autofocus: true,
-                minLines: lines,
-                maxLines: lines,
-                style: context.type.body,
-                // 单行的回车即确认；多行的回车是换行，靠下面的按钮确认。
-                textInputAction:
-                    lines == 1 ? TextInputAction.done : TextInputAction.newline,
-                onSubmitted: lines == 1 ? (_) => _done() : null,
-                decoration: InputDecoration(
-                  hintText: l10n.bookingExtraHint(field.label),
-                  hintStyle: context.type.body
-                      .copyWith(color: context.colors.textTertiary),
-                  filled: true,
-                  fillColor: context.colors.surfaceMuted,
-                  border: OutlineInputBorder(
-                    // 输入框的边框只能画普通圆角；底色无描边，看不出差别。
-                    borderRadius: BorderRadius.circular(Radii.control),
-                    borderSide: BorderSide.none,
-                  ),
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.m),
-              child: SizedBox(
-                width: double.infinity,
-                height: 46,
-                child: FilledButton(
-                  onPressed: _done,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: context.colors.brand,
-                    foregroundColor: Colors.white,
-                    shape: rucShape(Radii.control),
-                  ),
-                  // 必须换掉颜色：action 这个样式自带品牌色，而按钮底色也是品牌
-                  // 色，照搬就是红字压在红底上，看着像个没有文字的色块。
-                  child: Text(
-                    l10n.actionDone,
-                    style: context.type.action.copyWith(color: Colors.white),
-                  ),
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
-      ),
+      ],
     );
   }
 }

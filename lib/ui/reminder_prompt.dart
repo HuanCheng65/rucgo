@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../design/components.dart';
-import '../design/motion_kit.dart';
+import '../design/sheet.dart';
 import '../design/tokens.dart';
 import '../l10n/l10n.dart';
 import '../state/dependencies.dart';
@@ -24,33 +24,31 @@ Future<void> askNotificationsOnce(BuildContext context, WidgetRef ref) async {
   final l10n = L10n.of(context);
   final allow = await showRucSheet<bool>(
     context: context,
-    backgroundColor: context.colors.surface,
-    builder: (sheet) => SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.all(Gap.l),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(l10n.reminderPromptTitle, style: sheet.type.heading),
-            const SizedBox(height: Gap.s),
-            Text(l10n.reminderPromptBody,
-                style: sheet.type.body.copyWith(color: sheet.colors.textSecondary)),
-            const SizedBox(height: Gap.xl),
-            RucButton(
-              label: l10n.reminderAllowNotifications,
-              primary: true,
-              onPressed: () => Navigator.of(sheet).pop(true),
-            ),
-            const SizedBox(height: Gap.s),
-            RucButton(
-              label: l10n.reminderPromptLater,
-              muted: true,
-              onPressed: () => Navigator.of(sheet).pop(false),
-            ),
-          ],
-        ),
+    builder: (sheet) => RucSheetFrame(
+      title: l10n.reminderPromptTitle,
+      action: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: Gap.s,
+        children: [
+          RucButton(
+            label: l10n.reminderAllowNotifications,
+            primary: true,
+            onPressed: () => Navigator.of(sheet).pop(true),
+          ),
+          RucButton(
+            label: l10n.reminderPromptLater,
+            muted: true,
+            onPressed: () => Navigator.of(sheet).pop(false),
+          ),
+        ],
       ),
+      children: [
+        // 与标题左缘对齐：内容区比标题少缩进 Gap.s。
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Gap.s),
+          child: Text(l10n.reminderPromptBody, style: sheet.type.body),
+        ),
+      ],
     ),
   );
   await scheduler.settings.setPermissionAsked();

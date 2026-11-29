@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
-import '../../design/motion_kit.dart';
+import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/hall.dart';
@@ -36,7 +36,7 @@ class _PickRow extends StatelessWidget {
   }
 }
 
-/// 选项面板的外框：标题（右边可带一个按钮）、可滚动的内容。
+/// 选项面板的外框：标题、可滚动的内容，需要时底下一个整宽的「完成」。
 class _Sheet extends StatelessWidget {
   const _Sheet({required this.title, required this.child, this.action, this.header});
 
@@ -46,63 +46,46 @@ class _Sheet extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) {
-    final t = context.type;
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: SafeArea(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.75),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(Gap.l, Gap.l, Gap.l, Gap.s),
-                child: Row(children: [Expanded(child: Text(title, style: t.heading)), ?action]),
-              ),
-              ?header,
-              Flexible(child: child),
-            ],
+  Widget build(BuildContext context) => RucSheetFrame(
+        title: title,
+        action: action,
+        body: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [?header, Flexible(child: child)],
+        ),
+      );
+}
+
+/// 选项清单：成块，按需建行。点一项先给一下轻触感。
+Widget _options<T>(
+  List<T> items, {
+  required String Function(T) label,
+  required bool Function(T) checked,
+  bool Function(T)? more,
+  required void Function(T) onTap,
+}) =>
+    ListView.builder(
+      shrinkWrap: true,
+      padding: const EdgeInsets.fromLTRB(Gap.m, 0, Gap.m, Gap.m),
+      itemCount: items.length,
+      itemBuilder: (context, i) {
+        final item = items[i];
+        return RucSheetGroupItem(
+          first: i == 0,
+          last: i == items.length - 1,
+          child: RucSheetOption(
+            label: label(item),
+            selected: checked(item),
+            chevron: more?.call(item) ?? false,
+            onTap: () {
+              HapticFeedback.selectionClick();
+              onTap(item);
+            },
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _OptionTile extends StatelessWidget {
-  const _OptionTile({required this.label, required this.onTap, this.checked = false, this.more = false});
-
-  final String label;
-  final VoidCallback onTap;
-  final bool checked;
-
-  /// 点了还要往下一级选。
-  final bool more;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.type;
-    final c = context.colors;
-    return InkWell(
-      onTap: () {
-        HapticFeedback.selectionClick();
-        onTap();
+        );
       },
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.m),
-        child: Row(
-          children: [
-            Expanded(child: Text(label, style: t.rowTitle)),
-            if (checked) Icon(Icons.check_rounded, size: 20, color: c.textPrimary),
-            if (more) Icon(Icons.chevron_right_rounded, size: 20, color: c.textTertiary),
-          ],
-        ),
-      ),
     );
-  }
-}
 
 /// 地区栏：按省、市、区县一级一级选，选到设置要的那一级；要详细地址的最后再填。
 class HallRegionEditor extends ConsumerWidget {
@@ -127,8 +110,6 @@ class HallRegionEditor extends ConsumerWidget {
       onTap: () async {
         final picked = await showRucSheet<Map<String, Object?>>(
           context: context,
-          isScrollControlled: true,
-          backgroundColor: context.colors.surface,
           builder: (_) => _RegionSheet(field: field),
         );
         if (picked != null) onChanged(picked);
@@ -212,12 +193,12 @@ class _RegionSheetState extends ConsumerState<_RegionSheet> {
       title: widget.field.label ?? l10n.hallChoose,
       // 不要求选全的，选到哪一级都能完成，与网页的「确定」一样。
       action: !_pick.requireFull && _province != null && _step < 4
-          ? RucTextButton(label: l10n.actionDone, onPressed: _finish)
+          ? RucButton(label: l10n.actionDone, primary: true, onPressed: _finish)
           : null,
       header: crumbs.isEmpty
           ? null
           : Padding(
-              padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.s),
+              padding: const EdgeInsets.fromLTRB(Gap.m, 0, Gap.m, Gap.s),
               child: Wrap(
                 spacing: Gap.xs,
                 children: [
@@ -235,7 +216,7 @@ class _RegionSheetState extends ConsumerState<_RegionSheet> {
         data: (all) {
           if (_step == 4) {
             return Padding(
-              padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, Gap.l),
+              padding: const EdgeInsets.fromLTRB(Gap.m, Gap.s, Gap.m, Gap.l),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -262,17 +243,13 @@ class _RegionSheetState extends ConsumerState<_RegionSheet> {
             2 => _province!.children,
             _ => _city!.children,
           };
-          return ListView(
-            shrinkWrap: true,
-            children: [
-              for (final n in nodes)
-                _OptionTile(
-                  label: n.label,
-                  checked: n.value == switch (_step) { 1 => _province?.value, 2 => _city?.value, _ => _area?.value },
-                  more: _step < _pick.levels && (n.children.isNotEmpty || _pick.levels > 3),
-                  onTap: () => _choose(_step, n),
-                ),
-            ],
+          final current = switch (_step) { 1 => _province?.value, 2 => _city?.value, _ => _area?.value };
+          return _options(
+            nodes,
+            label: (n) => n.label,
+            checked: (n) => n.value == current,
+            more: (n) => _step < _pick.levels && (n.children.isNotEmpty || _pick.levels > 3),
+            onTap: (n) => _choose(_step, n),
           );
         },
       ),
@@ -306,8 +283,6 @@ class HallCountryEditor extends ConsumerWidget {
       onTap: () async {
         final rows = await showRucSheet<List<Map<String, dynamic>>>(
           context: context,
-          isScrollControlled: true,
-          backgroundColor: context.colors.surface,
           builder: (_) => _CountrySheet(field: field, picked: picked),
         );
         if (rows != null) onChanged(rows);
@@ -341,8 +316,9 @@ class _CountrySheetState extends ConsumerState<_CountrySheet> {
     return _Sheet(
       title: widget.field.label ?? l10n.hallChoose,
       action: _pick.multiple
-          ? RucTextButton(
+          ? RucButton(
               label: l10n.actionDone,
+              primary: true,
               onPressed: () {
                 final all = countries.requireValue;
                 // 照网页 `setSelectData`：按国家列表的顺序存。
@@ -351,7 +327,7 @@ class _CountrySheetState extends ConsumerState<_CountrySheet> {
             )
           : null,
       header: Padding(
-        padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.s),
+        padding: const EdgeInsets.fromLTRB(Gap.m, 0, Gap.m, Gap.s),
         child: TextField(
           onChanged: (text) => setState(() => _query = text.trim()),
           style: t.body.copyWith(color: c.textPrimary),
@@ -371,24 +347,19 @@ class _CountrySheetState extends ConsumerState<_CountrySheet> {
           ];
           if (shown.isEmpty) {
             return Padding(
-              padding: const EdgeInsets.all(Gap.l),
+              padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.s, Gap.xl, Gap.l),
               child: Text(l10n.hallCountryNotFound, style: t.body.copyWith(color: c.textTertiary)),
             );
           }
-          return ListView(
-            shrinkWrap: true,
-            children: [
-              for (final row in shown)
-                _OptionTile(
-                  label: '${row['name']}',
-                  checked: _picked.contains('${row['id']}'),
-                  onTap: () {
-                    final id = '${row['id']}';
-                    if (!_pick.multiple) return Navigator.of(context).pop([row]);
-                    setState(() => _picked.contains(id) ? _picked.remove(id) : _picked.add(id));
-                  },
-                ),
-            ],
+          return _options(
+            shown,
+            label: (row) => '${row['name']}',
+            checked: (row) => _picked.contains('${row['id']}'),
+            onTap: (row) {
+              final id = '${row['id']}';
+              if (!_pick.multiple) return Navigator.of(context).pop([row]);
+              setState(() => _picked.contains(id) ? _picked.remove(id) : _picked.add(id));
+            },
           );
         },
       ),

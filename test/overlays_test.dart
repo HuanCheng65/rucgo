@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/design/dialogs.dart';
 import 'package:rucgo/design/menu.dart';
 import 'package:rucgo/design/motion.dart';
+import 'package:rucgo/design/sheet.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/design/tokens.dart';
 import 'package:rucgo/l10n/l10n.dart';
@@ -196,6 +197,70 @@ void main() {
       expect(picked, ['甲']);
       expect(scaleOf('甲'), 1);
       expect(opacityOf('乙'), 1);
+    });
+  });
+
+  group('底部面板', () {
+    testWidgets('单选：点一项即选中、即关闭，不要「完成」', (tester) async {
+      String? picked = '未选';
+      await tester.pumpWidget(_app(_opener((context) async => picked = await showRucSheet<String>(
+            context: context,
+            builder: (sheet) => RucSheetFrame(
+              title: '预约类型',
+              children: [
+                RucSheetGroup(children: [
+                  for (final name in ['学习研讨', '小组会议'])
+                    RucSheetOption(
+                      label: name,
+                      selected: name == '学习研讨',
+                      onTap: () => Navigator.of(sheet).pop(name),
+                    ),
+                ]),
+              ],
+            ),
+          ))));
+      await tester.tap(find.text('打开'));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.check_rounded), findsOneWidget, reason: '选中的那一项打勾');
+      expect(find.text('完成'), findsNothing);
+
+      await tester.tap(find.text('小组会议'));
+      await tester.pumpAndSettle();
+      expect(picked, '小组会议');
+      expect(find.text('预约类型'), findsNothing);
+    });
+
+    testWidgets('悬浮：左右各留一段，下缘在安全区之上同一段；能拖的才有把手', (tester) async {
+      tester.view.physicalSize = const Size(390 * 3, 844 * 3);
+      tester.view.devicePixelRatio = 3;
+      tester.view.padding = const FakeViewPadding(bottom: 34 * 3);
+      addTearDown(tester.view.reset);
+      Future<void> open(BuildContext context, {required bool drag}) => showRucSheet<void>(
+            context: context,
+            enableDrag: drag,
+            builder: (_) => const RucSheetFrame(title: '面板', children: [SizedBox(height: 120)]),
+          );
+      await tester.pumpWidget(_app(_opener((context) => open(context, drag: true))));
+      await tester.tap(find.text('打开'));
+      await tester.pumpAndSettle();
+
+      final card = tester.getRect(find
+          .ancestor(of: find.text('面板'), matching: find.byWidgetPredicate((w) => w is Material && w.shape is RoundedSuperellipseBorder))
+          .first);
+      expect(card.left, floatGap);
+      expect(card.right, 390 - floatGap);
+      expect(card.bottom, 844 - 34 - floatGap);
+      final handles = find.byWidgetPredicate((w) => w is Container && w.constraints == const BoxConstraints.tightFor(width: 36, height: 5));
+      expect(handles, findsOneWidget);
+      final barrier = tester.widgetList<ModalBarrier>(find.byType(ModalBarrier)).last;
+      expect(barrier.color, RucColors.light.scrim);
+
+      tester.state<NavigatorState>(find.byType(Navigator)).pop();
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(_app(_opener((context) => open(context, drag: false))));
+      await tester.tap(find.text('打开'));
+      await tester.pumpAndSettle();
+      expect(handles, findsNothing, reason: '拖不走的面板不画把手');
     });
   });
 }

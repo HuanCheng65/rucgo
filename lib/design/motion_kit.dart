@@ -331,34 +331,3 @@ extension RucSnackBars on ScaffoldMessengerState {
     );
   }
 }
-
-/// 弹出底部面板。全应用的底部面板都从这里弹，参数照 [showModalBottomSheet]。
-///
-/// 弹出面板属于页面与层级转场：进来取 [Motion.page] / [Motion.pageCurve]，收起比进
-/// 来快，取 [Motion.exit]。Material 的默认值是另一套时长，也不理会「减少动态效果」；
-/// 面板只能滑进来、不能改成淡入，所以减少动态效果时直接出现、直接消失。
-Future<T?> showRucSheet<T>({
-  required BuildContext context,
-  required WidgetBuilder builder,
-  Color? backgroundColor,
-  bool isScrollControlled = false,
-  bool isDismissible = true,
-  bool enableDrag = true,
-  bool? showDragHandle,
-}) =>
-    showModalBottomSheet<T>(
-      context: context,
-      builder: builder,
-      backgroundColor: backgroundColor,
-      isScrollControlled: isScrollControlled,
-      isDismissible: isDismissible,
-      enableDrag: enableDrag,
-      showDragHandle: showDragHandle,
-      sheetAnimationStyle: Motion.reduced(context)
-          ? AnimationStyle.noAnimation
-          : const AnimationStyle(
-              duration: Motion.page,
-              reverseDuration: Motion.exit,
-              curve: Motion.pageCurve,
-            ),
-    );

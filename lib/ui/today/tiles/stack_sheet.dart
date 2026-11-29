@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../design/menu.dart';
 import '../../../design/motion.dart';
-import '../../../design/motion_kit.dart';
+import '../../../design/sheet.dart';
 import '../../../design/tokens.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/tile_grid.dart';
@@ -34,9 +34,6 @@ class StackSheet extends ConsumerWidget {
   static Future<void> open(BuildContext context, String slotKey) =>
       showRucSheet<void>(
         context: context,
-        isScrollControlled: true,
-        showDragHandle: true,
-        backgroundColor: context.colors.surface,
         builder: (_) => StackSheet(slotKey: slotKey),
       );
 
@@ -73,132 +70,131 @@ class StackSheet extends ConsumerWidget {
           child: Text(label, style: t.action),
         );
 
-    return SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.l),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(Gap.xs, 0, Gap.xs, Gap.m),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
-                children: [
-                  Text(l10n.tileStackTitle, style: t.heading),
-                  const SizedBox(width: Gap.s),
-                  Text(l10n.tileStackLayers(slot.members.length), style: t.rowMeta),
-                ],
-              ),
-            ),
-            AnimatedSize(
-              duration: Motion.of(context, Motion.enter),
-              curve: Motion.enterCurve,
-              alignment: Alignment.topCenter,
-              child: ReorderableListView(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                buildDefaultDragHandles: false,
-                onReorderStart: (_) => HapticFeedback.selectionClick(),
-                onReorderItem: (from, to) {
-                  if (from == to) return;
-                  HapticFeedback.selectionClick();
-                  tiles.reorder(slotKey, from, to);
-                },
-                proxyDecorator: (child, _, animation) => AnimatedBuilder(
-                  animation: animation,
-                  builder: (context, child) {
-                    final lift = Motion.enterCurve.transform(animation.value);
-                    return Transform.scale(
-                      scale: 1 + 0.02 * lift,
-                      child: DecoratedBox(
-                        decoration: ShapeDecoration(
-                          shape: rucShape(Radii.control),
-                          shadows: [
-                            BoxShadow(
-                              color: Color.fromRGBO(0, 0, 0, 0.16 * lift),
-                              blurRadius: 18,
-                              offset: const Offset(0, 6),
-                            ),
-                          ],
-                        ),
-                        child: child,
-                      ),
-                    );
-                  },
-                  child: child,
-                ),
-                children: [
-                  for (final (i, member) in slot.members.indexed)
-                    Padding(
-                      key: ValueKey(member),
-                      padding: const EdgeInsets.only(bottom: Gap.s),
-                      child: ReorderableDelayedDragStartListener(
-                        index: i,
-                        child: _LayerRow(
-                          spec: tileSpec(member),
-                          rect: slot.rect,
-                          config: configs.of(slotKey, member),
-                          index: i,
-                          onSettings: tileSpec(member).options.isEmpty
-                              ? null
-                              : () => TileSettingsSheet.open(context, slotKey, member, slot.rect),
-                          onTakeOut: () {
-                            final (w, h) = tileSpec(member).size;
-                            tiles.takeOut(slotKey, member, w: w, h: h);
-                          },
-                          onRemove: () => tiles.remove(slotKey, member),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            // 智能叠放此刻插进来的建议：留下，或者以后不再建议它。
-            if (suggested.isNotEmpty) ...[
-              Padding(
-                padding: const EdgeInsets.fromLTRB(Gap.xs, Gap.m, Gap.xs, Gap.xs),
-                child: Text(l10n.tileSuggestionsNow, style: t.label),
-              ),
-              for (final spec in suggested)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: Gap.xs),
-                  child: Row(
-                    children: [
-                      _Thumb(spec: spec, rect: slot.rect, config: TileConfig.none),
-                      const SizedBox(width: Gap.m),
-                      Expanded(
-                        child: Text(spec.label(l10n),
-                            maxLines: 1, overflow: TextOverflow.ellipsis, style: t.rowTitle),
-                      ),
-                      action(l10n.tileSuggestKeep, () => tiles.addMember(slotKey, spec.id)),
-                      action(l10n.tileSuggestNever,
-                          () => ref.read(noSuggestProvider.notifier).add(spec.id)),
-                    ],
-                  ),
-                ),
-            ],
-            const SizedBox(height: Gap.s),
-            SettingsSwitchTile(
-              title: l10n.tileStackRotate,
-              subtitle: l10n.tileStackRotateHint,
-              value: options.rotate,
-              onChanged: (v) => ref
-                  .read(stackOptionsProvider.notifier)
-                  .set(slotKey, options.copyWith(rotate: v)),
-            ),
-            SettingsSwitchTile(
-              title: l10n.tileStackSuggest,
-              subtitle: l10n.tileStackSuggestHint,
-              value: options.suggest,
-              onChanged: (v) => ref
-                  .read(stackOptionsProvider.notifier)
-                  .set(slotKey, options.copyWith(suggest: v)),
-            ),
-          ],
-        ),
+    return RucSheetFrame(
+      header: Row(
+        crossAxisAlignment: CrossAxisAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
+        children: [
+          Text(l10n.tileStackTitle, style: t.heading),
+          const SizedBox(width: Gap.s),
+          Text(l10n.tileStackLayers(slot.members.length), style: t.rowMeta),
+        ],
       ),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.s, Gap.m),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              AnimatedSize(
+                duration: Motion.of(context, Motion.enter),
+                curve: Motion.enterCurve,
+                alignment: Alignment.topCenter,
+                child: ReorderableListView(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  buildDefaultDragHandles: false,
+                  onReorderStart: (_) => HapticFeedback.selectionClick(),
+                  onReorderItem: (from, to) {
+                    if (from == to) return;
+                    HapticFeedback.selectionClick();
+                    tiles.reorder(slotKey, from, to);
+                  },
+                  proxyDecorator: (child, _, animation) => AnimatedBuilder(
+                    animation: animation,
+                    builder: (context, child) {
+                      final lift = Motion.enterCurve.transform(animation.value);
+                      return Transform.scale(
+                        scale: 1 + 0.02 * lift,
+                        child: DecoratedBox(
+                          decoration: ShapeDecoration(
+                            shape: rucShape(Radii.control),
+                            shadows: [
+                              BoxShadow(
+                                color: Color.fromRGBO(0, 0, 0, 0.16 * lift),
+                                blurRadius: 18,
+                                offset: const Offset(0, 6),
+                              ),
+                            ],
+                          ),
+                          child: child,
+                        ),
+                      );
+                    },
+                    child: child,
+                  ),
+                  children: [
+                    for (final (i, member) in slot.members.indexed)
+                      Padding(
+                        key: ValueKey(member),
+                        padding: const EdgeInsets.only(bottom: Gap.s),
+                        child: ReorderableDelayedDragStartListener(
+                          index: i,
+                          child: _LayerRow(
+                            spec: tileSpec(member),
+                            rect: slot.rect,
+                            config: configs.of(slotKey, member),
+                            index: i,
+                            onSettings: tileSpec(member).options.isEmpty
+                                ? null
+                                : () => TileSettingsSheet.open(context, slotKey, member, slot.rect),
+                            onTakeOut: () {
+                              final (w, h) = tileSpec(member).size;
+                              tiles.takeOut(slotKey, member, w: w, h: h);
+                            },
+                            onRemove: () => tiles.remove(slotKey, member),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              // 智能叠放此刻插进来的建议：留下，或者以后不再建议它。
+              if (suggested.isNotEmpty) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(Gap.xs, Gap.m, Gap.xs, Gap.xs),
+                  child: Text(l10n.tileSuggestionsNow, style: t.label),
+                ),
+                for (final spec in suggested)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: Gap.xs),
+                    child: Row(
+                      children: [
+                        _Thumb(spec: spec, rect: slot.rect, config: TileConfig.none),
+                        const SizedBox(width: Gap.m),
+                        Expanded(
+                          child: Text(spec.label(l10n),
+                              maxLines: 1, overflow: TextOverflow.ellipsis, style: t.rowTitle),
+                        ),
+                        action(l10n.tileSuggestKeep, () => tiles.addMember(slotKey, spec.id)),
+                        action(l10n.tileSuggestNever,
+                            () => ref.read(noSuggestProvider.notifier).add(spec.id)),
+                      ],
+                    ),
+                  ),
+              ],
+              const SizedBox(height: Gap.s),
+              SettingsSwitchTile(
+                title: l10n.tileStackRotate,
+                subtitle: l10n.tileStackRotateHint,
+                value: options.rotate,
+                onChanged: (v) => ref
+                    .read(stackOptionsProvider.notifier)
+                    .set(slotKey, options.copyWith(rotate: v)),
+              ),
+              SettingsSwitchTile(
+                title: l10n.tileStackSuggest,
+                subtitle: l10n.tileStackSuggestHint,
+                value: options.suggest,
+                onChanged: (v) => ref
+                    .read(stackOptionsProvider.notifier)
+                    .set(slotKey, options.copyWith(suggest: v)),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

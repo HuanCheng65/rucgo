@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
+import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import 'card_format.dart';
@@ -19,13 +20,11 @@ import 'card_format.dart';
 // 办完之后整块换成结局（RucSwitcher 淡入淡出，面板高度跟着过渡）。
 
 Future<void> openCardSheet(BuildContext context, Widget sheet) =>
-    showModalBottomSheet<void>(
+    showRucSheet<void>(
       context: context,
-      isScrollControlled: true,
       // 不能拖下去关：拖动关面板不经过 PopScope，交费中途被拖走，结局（包括「未收到
       // 结果」）就没人看见了。不在交费时，点面板外或返回照样能关。
       enableDrag: false,
-      backgroundColor: context.colors.surface,
       builder: (_) => sheet,
     );
 
@@ -67,57 +66,50 @@ class CardSheetFrame extends StatelessWidget {
     final footnote = this.footnote;
     return PopScope(
       canPop: !busy,
-      child: SafeArea(
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(
-            pageInset,
-            Gap.xl,
-            pageInset,
-            Gap.l + MediaQuery.viewInsetsOf(context).bottom,
-          ),
-          child: AnimatedSize(
-            duration: Motion.of(context, Motion.page),
-            curve: Motion.pageCurve,
-            alignment: Alignment.topCenter,
-            child: RucSwitcher(
-              child: outcome != null
-                  ? Padding(
-                      key: const ValueKey('outcome'),
-                      padding: const EdgeInsets.symmetric(vertical: Gap.xl),
-                      child: outcome,
-                    )
-                  : Column(
-                      key: const ValueKey('form'),
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            Expanded(child: Text(title, style: t.heading)),
-                            ?trailing,
-                          ],
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.xl, Gap.xl, Gap.l),
+        child: AnimatedSize(
+          duration: Motion.of(context, Motion.page),
+          curve: Motion.pageCurve,
+          alignment: Alignment.topCenter,
+          child: RucSwitcher(
+            child: outcome != null
+                ? Padding(
+                    key: const ValueKey('outcome'),
+                    padding: const EdgeInsets.symmetric(vertical: Gap.xl),
+                    child: outcome,
+                  )
+                : Column(
+                    key: const ValueKey('form'),
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Expanded(child: Text(title, style: t.heading)),
+                          ?trailing,
+                        ],
+                      ),
+                      if (subtitle != null) ...[
+                        const SizedBox(height: Gap.xs),
+                        Text(
+                          subtitle,
+                          style: t.body.copyWith(color: c.textSecondary),
                         ),
-                        if (subtitle != null) ...[
-                          const SizedBox(height: Gap.xs),
-                          Text(
-                            subtitle,
-                            style: t.body.copyWith(color: c.textSecondary),
-                          ),
-                        ],
-                        const SizedBox(height: Gap.xl),
-                        ...children,
-                        if (footnote != null) ...[
-                          const SizedBox(height: Gap.l),
-                          Text(
-                            footnote,
-                            textAlign: TextAlign.center,
-                            style: t.rowMeta.copyWith(color: c.textTertiary),
-                          ),
-                        ],
                       ],
-                    ),
-            ),
+                      const SizedBox(height: Gap.xl),
+                      ...children,
+                      if (footnote != null) ...[
+                        const SizedBox(height: Gap.l),
+                        Text(
+                          footnote,
+                          textAlign: TextAlign.center,
+                          style: t.rowMeta.copyWith(color: c.textTertiary),
+                        ),
+                      ],
+                    ],
+                  ),
           ),
         ),
       ),

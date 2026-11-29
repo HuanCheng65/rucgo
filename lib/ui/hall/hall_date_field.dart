@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../design/motion_kit.dart';
+import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../systems/hall/form.dart';
@@ -63,7 +63,6 @@ class HallDateEditor extends StatelessWidget {
       DateMode.datetime => _dateTime(context, initial, first, last),
       DateMode.month || DateMode.year => showRucSheet<DateTime>(
           context: context,
-          backgroundColor: context.colors.surface,
           builder: (_) => _PeriodSheet(
             title: field.label,
             monthly: _pick.mode == DateMode.month,
@@ -158,58 +157,51 @@ class _PeriodSheetState extends State<_PeriodSheet> {
         ? [for (var m = 1; m <= 12; m++) (label: l10n.hallMonthLabel('$m'), at: DateTime(_pageStart, m))]
         : [for (var y = _pageStart; y < _pageStart + 12; y++) (label: '$y', at: DateTime(y))];
     final heading = widget.monthly ? l10n.hallYearLabel(_pageStart) : '$_pageStart – ${_pageStart + 11}';
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(Gap.l, Gap.l, Gap.l, Gap.l),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+    return RucSheetFrame(
+      title: widget.title,
+      children: [
+        Row(
           children: [
-            if (widget.title case final String title) Text(title, style: t.heading),
-            const SizedBox(height: Gap.s),
-            Row(
-              children: [
-                IconButton(
-                  tooltip: l10n.hallPeriodPrevious,
-                  onPressed: () => setState(() => _pageStart -= _span),
-                  icon: Icon(Icons.chevron_left_rounded, color: c.textPrimary),
-                ),
-                Expanded(child: Text(heading, textAlign: TextAlign.center, style: t.rowTitle)),
-                IconButton(
-                  tooltip: l10n.hallPeriodNext,
-                  onPressed: () => setState(() => _pageStart += _span),
-                  icon: Icon(Icons.chevron_right_rounded, color: c.textPrimary),
-                ),
-              ],
+            IconButton(
+              tooltip: l10n.hallPeriodPrevious,
+              onPressed: () => setState(() => _pageStart -= _span),
+              icon: Icon(Icons.chevron_left_rounded, color: c.textPrimary),
             ),
-            const SizedBox(height: Gap.s),
-            GridView(
-              shrinkWrap: true,
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 4,
-                mainAxisExtent: 44,
-                mainAxisSpacing: Gap.s,
-                crossAxisSpacing: Gap.s,
-              ),
-              physics: const NeverScrollableScrollPhysics(),
-              children: [
-                for (final cell in cells)
-                  _PeriodCell(
-                    label: cell.label,
-                    selected: widget.monthly
-                        ? cell.at.year == widget.initial.year && cell.at.month == widget.initial.month
-                        : cell.at.year == _year,
-                    enabled: _enabled(cell.at.year, widget.monthly ? cell.at.month : 1),
-                    onTap: () {
-                      HapticFeedback.selectionClick();
-                      Navigator.of(context).pop(cell.at);
-                    },
-                  ),
-              ],
+            Expanded(child: Text(heading, textAlign: TextAlign.center, style: t.rowTitle)),
+            IconButton(
+              tooltip: l10n.hallPeriodNext,
+              onPressed: () => setState(() => _pageStart += _span),
+              icon: Icon(Icons.chevron_right_rounded, color: c.textPrimary),
             ),
           ],
         ),
-      ),
+        const SizedBox(height: Gap.s),
+        GridView(
+          shrinkWrap: true,
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 4,
+            mainAxisExtent: 44,
+            mainAxisSpacing: Gap.s,
+            crossAxisSpacing: Gap.s,
+          ),
+          physics: const NeverScrollableScrollPhysics(),
+          children: [
+            for (final cell in cells)
+              _PeriodCell(
+                label: cell.label,
+                selected: widget.monthly
+                    ? cell.at.year == widget.initial.year && cell.at.month == widget.initial.month
+                    : cell.at.year == _year,
+                enabled: _enabled(cell.at.year, widget.monthly ? cell.at.month : 1),
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  Navigator.of(context).pop(cell.at);
+                },
+              ),
+          ],
+        ),
+        const SizedBox(height: Gap.m),
+      ],
     );
   }
 }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../systems/booking/booking.dart';
@@ -42,39 +43,13 @@ class _SpacePickerSheetState extends ConsumerState<SpacePickerSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final venue = _venue;
-
-    return SafeArea(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.7,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _header(context, venue),
-            Flexible(
-              child: venue == null
-                  ? _venueList(context)
-                  : _typeList(context, venue),
-            ),
-            const SizedBox(height: Gap.s),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _header(BuildContext context, Venue? venue) {
     final l10n = L10n.of(context);
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.s),
-      child: Row(
+    final venue = _venue;
+    return RucSheetFrame(
+      header: Row(
         children: [
           if (venue != null)
-            // 返回按钮贴着标题，而不是另起一行：面板本来就浅，多一行标题栏会把
-            // 清单挤下去。
+            // 返回按钮贴着标题，而不是另起一行：多一行标题栏会把清单挤下去。
             Padding(
               padding: const EdgeInsets.only(right: Gap.xs),
               child: InkResponse(
@@ -84,48 +59,42 @@ class _SpacePickerSheetState extends ConsumerState<SpacePickerSheet> {
               ),
             ),
           Expanded(
-            child: Text(
-              venue?.name ?? l10n.bookingPickSpace,
-              style: context.type.heading,
-            ),
+            child: Text(venue?.name ?? l10n.bookingPickSpace, style: context.type.heading),
           ),
         ],
       ),
+      children: venue == null ? _venueList(context) : [_typeList(context, venue)],
     );
   }
 
-  Widget _venueList(BuildContext context) {
+  List<Widget> _venueList(BuildContext context) {
     final l10n = L10n.of(context);
     final catalog = widget.catalog;
-
-    return ListView(
-      shrinkWrap: true,
-      children: [
-        for (final campus in catalog.campuses) ...[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.xs),
-            child: Text(campus.name, style: context.type.rowMeta),
+    return [
+      for (final campus in catalog.campuses)
+        RucSheetGroup(
+          label: campus.name,
+          children: [
+            for (final venue in campus.venues)
+              RucSheetOption(
+                label: venue.name,
+                selected: venue.id == widget.selected?.venue.id,
+                chevron: true,
+                onTap: () => _openVenue(venue),
+              ),
+          ],
+        ),
+      // 没取回来的那部分留一行，别让它悄悄消失。不点名是哪一份部署——用户不
+      // 知道校内有几套预约系统，说了也帮不上他。
+      if (catalog.failures.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.s, Gap.m),
+          child: Text(
+            l10n.bookingVenuesPartial,
+            style: context.type.rowMeta.copyWith(color: context.colors.textTertiary),
           ),
-          for (final venue in campus.venues)
-            RucListRow(
-              title: venue.name,
-              marked: venue.id == widget.selected?.venue.id,
-              onTap: () => _openVenue(venue),
-            ),
-        ],
-        // 没取回来的那部分留一行，别让它悄悄消失。不点名是哪一份部署——用户不
-        // 知道校内有几套预约系统，说了也帮不上他。
-        if (catalog.failures.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, 0),
-            child: Text(
-              l10n.bookingVenuesPartial,
-              style: context.type.rowMeta
-                  .copyWith(color: context.colors.textTertiary),
-            ),
-          ),
-      ],
-    );
+        ),
+    ];
   }
 
   Widget _typeList(BuildContext context, Venue venue) {
@@ -136,19 +105,16 @@ class _SpacePickerSheetState extends ConsumerState<SpacePickerSheet> {
       onRetry: () => ref.invalidate(roomTypesProvider(venue)),
       data: (types) => types.isEmpty
           ? RucMessage(text: l10n.bookingTypesEmpty)
-          : ListView(
-          shrinkWrap: true,
-          children: [
-            for (final type in types)
-              RucListRow(
-                title: type.name,
-                // 不标营业时间：同一场馆下几种空间是同一个时段，逐行重复一遍只是
-                // 噪音。名字里已经带着容纳人数，那才是要比较的东西。
-                marked: type == widget.selected,
-                onTap: () => Navigator.of(context).pop(type),
-              ),
-          ],
-        ),
+          : RucSheetGroup(children: [
+              for (final type in types)
+                RucSheetOption(
+                  label: type.name,
+                  // 不标营业时间：同一场馆下几种空间是同一个时段，逐行重复一遍只是
+                  // 噪音。名字里已经带着容纳人数，那才是要比较的东西。
+                  selected: type == widget.selected,
+                  onTap: () => Navigator.of(context).pop(type),
+                ),
+            ]),
     );
   }
 }

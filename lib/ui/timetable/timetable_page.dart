@@ -9,6 +9,7 @@ import '../../auth/topology.dart';
 import '../../design/components.dart';
 import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
+import '../../design/sheet.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -463,8 +464,6 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
   void _showCourse(CourseTask course, Meeting? meeting) {
     showRucSheet<void>(
       context: context,
-      backgroundColor: context.colors.surface,
-      showDragHandle: true,
       builder: (_) => _CourseSheet(
           timetable: _shown!.timetable, course: course, meeting: meeting),
     );
@@ -496,20 +495,20 @@ class _TermBar extends StatelessWidget {
         value: current.name,
         onTap: () => showRucSheet<void>(
           context: context,
-          backgroundColor: c.surface,
-          showDragHandle: true,
-          builder: (sheet) => ListView(
-            shrinkWrap: true,
+          builder: (sheet) => RucSheetFrame(
+            title: l10n.timetableTerm,
             children: [
-              for (final term in terms)
-                RucListRow(
-                  title: term.name,
-                  marked: term.code == current.code,
-                  onTap: () {
-                    Navigator.of(sheet).pop();
-                    if (term.code != current.code) onPick(term);
-                  },
-                ),
+              RucSheetGroup(children: [
+                for (final term in terms)
+                  RucSheetOption(
+                    label: term.name,
+                    selected: term.code == current.code,
+                    onTap: () {
+                      Navigator.of(sheet).pop();
+                      if (term.code != current.code) onPick(term);
+                    },
+                  ),
+              ]),
             ],
           ),
         ),
@@ -1574,41 +1573,35 @@ class _CourseSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
-    final t = context.type;
     final block = meeting;
 
-    return SafeArea(
-      child: ListView(
-        shrinkWrap: true,
-        padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.xl),
-        children: [
-          Text(course.courseName, style: t.heading),
-          const SizedBox(height: Gap.l),
-          if (block != null) ...[
-            _field(context, l10n.timetableFieldTime,
-                '${_weekdayName(l10n, block.weekday)} '
-                '${l10n.timetablePeriods(block.fromPeriod, block.toPeriod)}'),
-            _field(context, l10n.timetableFieldRoom, block.room),
-            _field(context, l10n.timetableFieldWeeks, formatWeeks(l10n, block.weeksLabel)),
-          ] else
-            _field(
-                context,
-                l10n.timetableFieldTime,
-                _scheduled(timetable, course)
-                    ? _placement(l10n, timetable, course)
-                    : l10n.timetableUnscheduled),
-          _field(context, l10n.timetableFieldTeachers, course.teachers),
-          _field(context, l10n.timetableFieldClass, course.className),
-          _field(context, l10n.timetableFieldCourseCode, course.courseCode),
-          _field(context, l10n.timetableFieldDepartment, course.department),
-          _field(context, l10n.timetableFieldCampus, course.campus),
-          _field(context, l10n.timetableFieldMode, course.mode),
-          if (course.firstDay != null)
-            _field(context, l10n.timetableFieldFirstDay,
-                l10n.timetableFieldDay(course.firstDay!)),
-          _field(context, l10n.timetableFieldRemark, course.remark),
-        ],
-      ),
+    return RucSheetFrame(
+      title: course.courseName,
+      children: [
+        if (block != null) ...[
+          _field(context, l10n.timetableFieldTime,
+              '${_weekdayName(l10n, block.weekday)} '
+              '${l10n.timetablePeriods(block.fromPeriod, block.toPeriod)}'),
+          _field(context, l10n.timetableFieldRoom, block.room),
+          _field(context, l10n.timetableFieldWeeks, formatWeeks(l10n, block.weeksLabel)),
+        ] else
+          _field(
+              context,
+              l10n.timetableFieldTime,
+              _scheduled(timetable, course)
+                  ? _placement(l10n, timetable, course)
+                  : l10n.timetableUnscheduled),
+        _field(context, l10n.timetableFieldTeachers, course.teachers),
+        _field(context, l10n.timetableFieldClass, course.className),
+        _field(context, l10n.timetableFieldCourseCode, course.courseCode),
+        _field(context, l10n.timetableFieldDepartment, course.department),
+        _field(context, l10n.timetableFieldCampus, course.campus),
+        _field(context, l10n.timetableFieldMode, course.mode),
+        if (course.firstDay != null)
+          _field(context, l10n.timetableFieldFirstDay,
+              l10n.timetableFieldDay(course.firstDay!)),
+        _field(context, l10n.timetableFieldRemark, course.remark),
+      ],
     );
   }
 
@@ -1617,7 +1610,7 @@ class _CourseSheet extends StatelessWidget {
     if (value.isEmpty) return const SizedBox.shrink();
     final t = context.type;
     return Padding(
-      padding: const EdgeInsets.only(bottom: Gap.m),
+      padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.s, Gap.m),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

@@ -10,6 +10,7 @@ import '../../design/dialogs.dart';
 import '../../design/page.dart';
 import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
+import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
@@ -293,10 +294,8 @@ class _FillingState extends ConsumerState<_Filling> {
     for (final notice in [for (final f in widget.forms) ...f.notices]) {
       final ok = await showRucSheet<bool>(
         context: context,
-        isScrollControlled: true,
         isDismissible: false,
         enableDrag: false,
-        backgroundColor: context.colors.surface,
         builder: (_) => _NoticeSheet(notice: notice),
       );
       if (!mounted) return false;
@@ -886,8 +885,6 @@ class _SelectEditor extends StatelessWidget {
   Future<void> _pick(BuildContext context) async {
     final picked = await showRucSheet<Set<String>>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: context.colors.surface,
       builder: (_) => _OptionSheet(field: field, picked: _pickedValues(value)),
     );
     if (picked == null) return;
@@ -934,58 +931,45 @@ class _OptionSheetState extends State<_OptionSheet> {
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
-    final t = context.type;
-    final c = context.colors;
     final multiple = widget.field.multiple;
-    return SafeArea(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.7),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(Gap.l, Gap.l, Gap.l, Gap.s),
-              child: Row(
-                children: [
-                  Expanded(child: Text(widget.field.label ?? l10n.hallChoose, style: t.heading)),
-                  if (multiple) RucTextButton(label: l10n.actionDone, onPressed: () => Navigator.of(context).pop(_picked)),
-                ],
-              ),
+    final options = widget.field.options;
+    return RucSheetFrame(
+      title: widget.field.label ?? l10n.hallChoose,
+      // 单选点了即选中、即关闭；多选才要「完成」。
+      action: multiple
+          ? RucButton(
+              label: l10n.actionDone,
+              primary: true,
+              onPressed: () => Navigator.of(context).pop(_picked),
+            )
+          : null,
+      body: ListView.builder(
+        shrinkWrap: true,
+        padding: const EdgeInsets.fromLTRB(Gap.m, 0, Gap.m, Gap.m),
+        itemCount: options.length,
+        itemBuilder: (context, i) {
+          final o = options[i];
+          return RucSheetGroupItem(
+            first: i == 0,
+            last: i == options.length - 1,
+            child: RucSheetOption(
+              label: o.name,
+              selected: _picked.contains(o.value),
+              onTap: () {
+                HapticFeedback.selectionClick();
+                if (!multiple) return Navigator.of(context).pop({o.value});
+                if (_picked.contains(o.value)) {
+                  setState(() => _picked.remove(o.value));
+                } else if (widget.field.maxPicks case final int max when _picked.length >= max) {
+                  // 选满了：不加，轻震一下提示。
+                  HapticFeedback.heavyImpact();
+                } else {
+                  setState(() => _picked.add(o.value));
+                }
+              },
             ),
-            Flexible(
-              child: ListView(
-                shrinkWrap: true,
-                children: [
-                  for (final o in widget.field.options)
-                    InkWell(
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        if (!multiple) return Navigator.of(context).pop({o.value});
-                        if (_picked.contains(o.value)) {
-                          setState(() => _picked.remove(o.value));
-                        } else if (widget.field.maxPicks case final int max when _picked.length >= max) {
-                          // 选满了：不加，轻震一下提示。
-                          HapticFeedback.heavyImpact();
-                        } else {
-                          setState(() => _picked.add(o.value));
-                        }
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.m),
-                        child: Row(
-                          children: [
-                            Expanded(child: Text(o.name, style: t.rowTitle)),
-                            if (_picked.contains(o.value)) Icon(Icons.check_rounded, size: 20, color: c.textPrimary),
-                          ],
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
@@ -1128,48 +1112,42 @@ class _NoticeSheetState extends State<_NoticeSheet> {
     final l10n = L10n.of(context);
     final t = context.type;
     final n = widget.notice;
-    return SafeArea(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(Gap.l, Gap.l, Gap.l, Gap.l),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
+    return RucSheetFrame(
+      // 拖不走、点外面也不关（须知要读完才算数），所以留一个关闭键：不同意就从这里退出。
+      header: Row(
+        children: [
+          Expanded(child: Text(n.title, style: t.heading)),
+          IconButton(
+            tooltip: l10n.hallCancel,
+            icon: const Icon(Icons.close_rounded),
+            onPressed: () => Navigator.of(context).pop(false),
+          ),
+        ],
+      ),
+      action: RucButton(
+        label: _left > 0 ? l10n.hallNoticeWait(_left) : l10n.hallNoticeContinue,
+        primary: true,
+        onPressed: _left > 0 || (n.confirm.isNotEmpty && !_agreed) ? null : () => Navigator.of(context).pop(true),
+      ),
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Gap.s),
+          child: Text(n.content, style: t.body),
+        ),
+        if (n.confirm.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: Gap.m),
+            child: InkWell(
+              onTap: () => setState(() => _agreed = !_agreed),
+              child: Row(
                 children: [
-                  Expanded(child: Text(n.title, style: t.heading)),
-                  IconButton(
-                    tooltip: l10n.hallCancel,
-                    icon: const Icon(Icons.close_rounded),
-                    onPressed: () => Navigator.of(context).pop(false),
-                  ),
+                  Checkbox(value: _agreed, onChanged: (v) => setState(() => _agreed = v ?? false)),
+                  Expanded(child: Text(n.confirm, style: t.rowTitle)),
                 ],
               ),
-              const SizedBox(height: Gap.s),
-              Flexible(child: SingleChildScrollView(child: Text(n.content, style: t.body))),
-              const SizedBox(height: Gap.m),
-              if (n.confirm.isNotEmpty)
-                InkWell(
-                  onTap: () => setState(() => _agreed = !_agreed),
-                  child: Row(
-                    children: [
-                      Checkbox(value: _agreed, onChanged: (v) => setState(() => _agreed = v ?? false)),
-                      Expanded(child: Text(n.confirm, style: t.rowTitle)),
-                    ],
-                  ),
-                ),
-              const SizedBox(height: Gap.s),
-              RucButton(
-                label: _left > 0 ? l10n.hallNoticeWait(_left) : l10n.hallNoticeContinue,
-                primary: true,
-                onPressed: _left > 0 || (n.confirm.isNotEmpty && !_agreed) ? null : () => Navigator.of(context).pop(true),
-              ),
-            ],
+            ),
           ),
-        ),
-      ),
+      ],
     );
   }
 }

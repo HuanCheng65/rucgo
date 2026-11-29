@@ -6,6 +6,7 @@ import '../../auth/topology.dart';
 import '../../design/components.dart';
 import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
+import '../../design/sheet.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -167,31 +168,27 @@ void _showPayout(BuildContext context, Payout payout) {
 
   showRucSheet<void>(
     context: context,
-    isScrollControlled: true,
-    backgroundColor: c.surface,
-    builder: (sheet) => SafeArea(
-      child: ConstrainedBox(
-        constraints:
-            BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * 0.85),
-        child: ListView(
-          shrinkWrap: true,
-          padding: const EdgeInsets.fromLTRB(
-              pageInset, Gap.xl, pageInset, Gap.xl),
-          children: [
-            Text(payout.name, style: t.heading),
-            const SizedBox(height: Gap.l),
-            Text(l10n.incomeFieldNet, style: t.label),
-            const SizedBox(height: Gap.xs),
-            Text(yuanSign(payout.net), style: t.figureL),
-            const SizedBox(height: Gap.m),
-            for (final pair in amounts) line(pair, t.figureS, end: true),
-            const SizedBox(height: Gap.m),
-            Divider(height: 1, color: c.surfaceMuted),
-            const SizedBox(height: Gap.m),
-            for (final pair in facts) line(pair, t.body),
-          ],
+    builder: (sheet) => RucSheetFrame(
+      title: payout.name,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(Gap.s, Gap.xs, Gap.s, Gap.l),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(l10n.incomeFieldNet, style: t.label),
+              const SizedBox(height: Gap.xs),
+              Text(yuanSign(payout.net), style: t.figureL),
+              const SizedBox(height: Gap.m),
+              for (final pair in amounts) line(pair, t.figureS, end: true),
+              const SizedBox(height: Gap.m),
+              Divider(height: 1, color: c.surfaceMuted),
+              const SizedBox(height: Gap.m),
+              for (final pair in facts) line(pair, t.body),
+            ],
+          ),
         ),
-      ),
+      ],
     ),
   );
 }

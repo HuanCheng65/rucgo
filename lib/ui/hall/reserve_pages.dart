@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../design/components.dart';
 import '../../design/dialogs.dart';
 import '../../design/motion_kit.dart';
+import '../../design/sheet.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -147,38 +148,21 @@ class _ReserveResourcePageState extends ConsumerState<ReserveResourcePage> {
     final l10n = L10n.of(context);
     final ok = await showRucSheet<bool>(
       context: context,
-      isScrollControlled: true,
       isDismissible: false,
       enableDrag: false,
-      backgroundColor: context.colors.surface,
-      builder: (sheet) => SafeArea(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * 0.8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(Gap.l, Gap.l, Gap.l, Gap.s),
-                child: Text(l10n.reserveNoticeTitle, style: sheet.type.heading),
-              ),
-              Flexible(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.symmetric(horizontal: Gap.l),
-                  child: Text(detail.notice, style: sheet.type.body.copyWith(color: sheet.colors.textPrimary)),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(Gap.l),
-                child: RucButton(
-                  label: l10n.reserveNoticeConfirm,
-                  primary: true,
-                  onPressed: () => Navigator.of(sheet).pop(true),
-                ),
-              ),
-            ],
-          ),
+      builder: (sheet) => RucSheetFrame(
+        title: l10n.reserveNoticeTitle,
+        action: RucButton(
+          label: l10n.reserveNoticeConfirm,
+          primary: true,
+          onPressed: () => Navigator.of(sheet).pop(true),
         ),
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Gap.s),
+            child: Text(detail.notice, style: sheet.type.body.copyWith(color: sheet.colors.textPrimary)),
+          ),
+        ],
       ),
     );
     if (ok != true && mounted) Navigator.of(context).pop();

@@ -53,13 +53,6 @@ ThemeData rucTheme(Brightness brightness) {
       selectionHandleColor: c.brand,
     ),
     dividerTheme: DividerThemeData(color: c.border, thickness: 0.5, space: 0.5),
-    // 底部弹出面板一律在这里给形状，调用处不再各写一份。
-    bottomSheetTheme: BottomSheetThemeData(
-      shape: RoundedSuperellipseBorder(
-        borderRadius:
-            const BorderRadius.vertical(top: Radius.circular(Radii.card)),
-      ),
-    ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
       shape: rucShape(Radii.control),

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../design/components.dart';
-import '../../design/motion_kit.dart';
+import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../systems/portal/notice.dart';
@@ -28,8 +28,6 @@ Future<OrgChoice?> pickOrg(
 }) {
   return showRucSheet<OrgChoice>(
     context: context,
-    isScrollControlled: true,
-    backgroundColor: context.colors.surface,
     builder: (_) => _OrgPicker(orgs: orgs, selected: selected),
   );
 }
@@ -64,64 +62,47 @@ class _OrgPickerState extends State<_OrgPicker> {
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
-    final c = context.colors;
     final matches = _filter.isEmpty
         ? widget.orgs
         : [for (final o in widget.orgs) if (o.name.contains(_filter)) o];
 
-    return SafeArea(
-      child: SizedBox(
-        height: MediaQuery.of(context).size.height * 0.7,
+    final rows = [
+      (l10n.filterAll, widget.selected == null, const OrgChoice(null)),
+      for (final org in matches) (org.name, org.id == widget.selected?.id, OrgChoice(org)),
+    ];
+    return RucSheetFrame(
+      title: l10n.filterOrgTitle,
+      // 高度定死：逐字过滤时面板不跟着一伸一缩。
+      body: SizedBox(
+        height: MediaQuery.sizeOf(context).height * 0.6,
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.s),
-              child: Text(l10n.filterOrgTitle, style: context.type.heading),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.m),
+              padding: const EdgeInsets.fromLTRB(Gap.m, 0, Gap.m, Gap.m),
               child: RucSearchField(
                 controller: _keyword,
                 hint: l10n.filterOrgSearchHint,
                 onSubmitted: (_) {},
               ),
             ),
-            Divider(color: c.border, height: 0.5, thickness: 0.5),
             Expanded(
               child: ListView.builder(
-                itemCount: matches.length + 1,
+                padding: const EdgeInsets.fromLTRB(Gap.m, 0, Gap.m, Gap.m),
+                itemCount: rows.length,
                 itemBuilder: (context, index) {
-                  if (index == 0) {
-                    return _row(context, l10n.filterAll,
-                        widget.selected == null, const OrgChoice(null));
-                  }
-                  final org = matches[index - 1];
-                  return _row(context, org.name, org.id == widget.selected?.id,
-                      OrgChoice(org));
+                  final (label, selected, choice) = rows[index];
+                  return RucSheetGroupItem(
+                    first: index == 0,
+                    last: index == rows.length - 1,
+                    child: RucSheetOption(
+                      label: label,
+                      selected: selected,
+                      onTap: () => Navigator.of(context).pop(choice),
+                    ),
+                  );
                 },
               ),
             ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _row(
-      BuildContext context, String label, bool selected, OrgChoice choice) {
-    final c = context.colors;
-    return InkWell(
-      onTap: () => Navigator.of(context).pop(choice),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.m),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(label,
-                  style: context.type.rowTitle
-                      .copyWith(color: selected ? c.brand : c.textPrimary)),
-            ),
-            if (selected) Icon(Icons.check, size: 18, color: c.brand),
           ],
         ),
       ),

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../design/motion_kit.dart';
+import '../../../design/sheet.dart';
 import '../../../design/tokens.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/tile_grid.dart';
@@ -26,9 +26,6 @@ class TileSettingsSheet extends ConsumerWidget {
   static Future<void> open(BuildContext context, String slotKey, String member, GridRect rect) =>
       showRucSheet<void>(
         context: context,
-        isScrollControlled: true,
-        showDragHandle: true,
-        backgroundColor: context.colors.surface,
         builder: (_) => TileSettingsSheet(slotKey: slotKey, member: member, rect: rect),
       );
 
@@ -44,61 +41,60 @@ class TileSettingsSheet extends ConsumerWidget {
 
     final preview = TilePreview(spec: spec, w: rect.w, h: rect.h, config: config);
 
-    return SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.l),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(bottom: Gap.m),
-              child: Text(spec.label(l10n), style: t.heading),
-            ),
-            DecoratedBox(
-              decoration: ShapeDecoration(color: c.background, shape: rucShape(Radii.card + Gap.m)),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: Gap.m),
-                child: Center(child: preview),
+    return RucSheetFrame(
+      title: spec.label(l10n),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.s, Gap.m),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              DecoratedBox(
+                decoration: ShapeDecoration(color: c.background, shape: rucShape(Radii.card + Gap.m)),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: Gap.m),
+                  child: Center(child: preview),
+                ),
               ),
-            ),
-            const SizedBox(height: Gap.m),
-            for (final option in spec.options)
-              switch (option) {
-                TileSwitch() => SettingsSwitchTile(
-                    title: option.label(l10n),
-                    subtitle: option.hint?.call(l10n),
-                    value: config.flag(option),
-                    onChanged: (v) => store.set(slotKey, member, option.id, v),
-                  ),
-                TileDynamicChoice() => _DynamicChoice(
-                    option: option,
-                    selected: config.pick(option),
-                    onPick: (value) => store.set(slotKey, member, option.id, value),
-                  ),
-                TileChoice() => Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(Gap.xs, Gap.l, Gap.xs, Gap.xs),
-                        child: Text(option.label(l10n), style: t.label),
-                      ),
-                      if (option.hint case final hint?)
+              const SizedBox(height: Gap.m),
+              for (final option in spec.options)
+                switch (option) {
+                  TileSwitch() => SettingsSwitchTile(
+                      title: option.label(l10n),
+                      subtitle: option.hint?.call(l10n),
+                      value: config.flag(option),
+                      onChanged: (v) => store.set(slotKey, member, option.id, v),
+                    ),
+                  TileDynamicChoice() => _DynamicChoice(
+                      option: option,
+                      selected: config.pick(option),
+                      onPick: (value) => store.set(slotKey, member, option.id, value),
+                    ),
+                  TileChoice() => Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(Gap.xs, 0, Gap.xs, Gap.xs),
-                          child: Text(hint(l10n), style: t.rowMeta),
+                          padding: const EdgeInsets.fromLTRB(Gap.xs, Gap.l, Gap.xs, Gap.xs),
+                          child: Text(option.label(l10n), style: t.label),
                         ),
-                      for (final value in option.values)
-                        SettingsChoiceTile(
-                          title: option.describe(l10n, value),
-                          selected: config.choice(option) == value,
-                          onTap: () => store.set(slotKey, member, option.id, value),
-                        ),
-                    ],
-                  ),
-              },
-          ],
+                        if (option.hint case final hint?)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(Gap.xs, 0, Gap.xs, Gap.xs),
+                            child: Text(hint(l10n), style: t.rowMeta),
+                          ),
+                        for (final value in option.values)
+                          SettingsChoiceTile(
+                            title: option.describe(l10n, value),
+                            selected: config.choice(option) == value,
+                            onTap: () => store.set(slotKey, member, option.id, value),
+                          ),
+                      ],
+                    ),
+                },
+            ],
+          ),
         ),
-      ),
+      ],
     );
   }
 }

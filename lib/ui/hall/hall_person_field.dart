@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../design/motion_kit.dart';
+import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../systems/hall/form.dart';
@@ -32,8 +32,6 @@ class HallPersonEditor extends StatelessWidget {
   Future<void> _pick(BuildContext context) async {
     final row = await showRucSheet<Map<String, dynamic>>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: context.colors.surface,
       builder: (_) => _PersonSheet(field: field, search: search),
     );
     if (row != null) onChanged(personValue(_config, row));
@@ -173,81 +171,74 @@ class _PersonSheetState extends State<_PersonSheet> {
     final t = context.type;
     final c = context.colors;
     final rows = _rows;
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: SafeArea(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.7),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(Gap.l, Gap.l, Gap.l, Gap.s),
-                child: Text(widget.field.label ?? l10n.hallPersonChoose, style: t.heading),
+    return RucSheetFrame(
+      title: widget.field.label ?? l10n.hallPersonChoose,
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Gap.m),
+            child: TextField(
+              autofocus: true,
+              textInputAction: TextInputAction.search,
+              onChanged: _changed,
+              onSubmitted: (text) {
+                _debounce?.cancel();
+                if (text.trim().isNotEmpty) _run(text.trim());
+              },
+              style: t.body.copyWith(color: c.textPrimary),
+              decoration: InputDecoration(
+                hintText: _hint(l10n),
+                hintStyle: t.body.copyWith(color: c.textTertiary),
+                prefixIcon: Icon(Icons.search_rounded, color: c.textTertiary),
+                suffixIcon: _searching
+                    ? const Padding(
+                        padding: EdgeInsets.all(14),
+                        child: SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+                      )
+                    : null,
               ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: Gap.l),
-                child: TextField(
-                  autofocus: true,
-                  textInputAction: TextInputAction.search,
-                  onChanged: _changed,
-                  onSubmitted: (text) {
-                    _debounce?.cancel();
-                    if (text.trim().isNotEmpty) _run(text.trim());
-                  },
-                  style: t.body.copyWith(color: c.textPrimary),
-                  decoration: InputDecoration(
-                    hintText: _hint(l10n),
-                    hintStyle: t.body.copyWith(color: c.textTertiary),
-                    prefixIcon: Icon(Icons.search_rounded, color: c.textTertiary),
-                    suffixIcon: _searching
-                        ? const Padding(
-                            padding: EdgeInsets.all(14),
-                            child: SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2)),
-                          )
-                        : null,
+            ),
+          ),
+          if (_error case final Object error)
+            Padding(
+              padding: const EdgeInsets.all(Gap.xl),
+              child: Text(
+                l10n.hallPersonSearchFailed(errorReason(l10n, error)),
+                style: t.body.copyWith(color: c.brand),
+              ),
+            )
+          else if (rows != null && rows.isEmpty && !_searching)
+            Padding(
+              padding: const EdgeInsets.all(Gap.xl),
+              child: Text(l10n.hallPersonNotFound, style: t.body.copyWith(color: c.textTertiary)),
+            )
+          else if (rows != null)
+            Flexible(
+              child: ListView.builder(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(Gap.m, Gap.m, Gap.m, Gap.m),
+                itemCount: rows.length,
+                itemBuilder: (context, i) => RucSheetGroupItem(
+                  first: i == 0,
+                  last: i == rows.length - 1,
+                  child: InkWell(
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      Navigator.of(context).pop(rows[i]);
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.m),
+                      child: _PersonLine(config: widget.field.person!, person: rows[i]),
+                    ),
                   ),
                 ),
               ),
-              if (_error case final Object error)
-                Padding(
-                  padding: const EdgeInsets.all(Gap.l),
-                  child: Text(
-                    l10n.hallPersonSearchFailed(errorReason(l10n, error)),
-                    style: t.body.copyWith(color: c.brand),
-                  ),
-                )
-              else if (rows != null && rows.isEmpty && !_searching)
-                Padding(
-                  padding: const EdgeInsets.all(Gap.l),
-                  child: Text(l10n.hallPersonNotFound, style: t.body.copyWith(color: c.textTertiary)),
-                )
-              else if (rows != null)
-                Flexible(
-                  child: ListView(
-                    shrinkWrap: true,
-                    padding: const EdgeInsets.symmetric(vertical: Gap.s),
-                    children: [
-                      for (final row in rows)
-                        InkWell(
-                          onTap: () {
-                            HapticFeedback.selectionClick();
-                            Navigator.of(context).pop(row);
-                          },
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.m),
-                            child: _PersonLine(config: widget.field.person!, person: row),
-                          ),
-                        ),
-                    ],
-                  ),
-                )
-              else
-                const SizedBox(height: Gap.l),
-            ],
-          ),
-        ),
+            )
+          else
+            const SizedBox(height: Gap.l),
+        ],
       ),
     );
   }
