@@ -1,8 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderOrFamily;
 
 import '../../../l10n/l10n.dart';
+import '../../../state/academic.dart';
+import '../../../state/booking.dart';
+import '../../../state/grade_watch.dart';
+import '../../../state/graduate.dart';
+import '../../../state/hall.dart';
 import '../../../state/portal.dart';
+import '../../../state/smartcard.dart';
+import '../../../state/term_calendar.dart';
+import '../../../systems/smartcard/smartcard.dart';
 import '../../card/pay_code_page.dart';
 import '../../card/scan_flow.dart';
 import '../../card/trades_page.dart';
@@ -44,6 +53,7 @@ class TileSpec {
     this.level,
     this.glance,
     this.options = const [],
+    this.refresh,
   });
 
   /// 存进布局里的名字。与 [AppFeature.id] 相同的就是同一个功能。
@@ -70,6 +80,24 @@ class TileSpec {
   /// 这种磁贴能设置什么，见 [TileConfig]。没有就是空的，编辑时点它不弹设置。
   final List<TileOption> options;
 
+  /// 下拉刷新时重取什么。没有数据的快捷方式没有。
+  final TileRefresh Function()? refresh;
+}
+
+/// 下拉刷新时一块磁贴要重取的数据。
+///
+/// 分两份：联网的源头与磁贴画的那一份不一定是同一个 provider。新成绩是从成绩
+/// 算出来的，只重算它不会重新联网；反过来，转圈要等的是磁贴画的那一份算完。
+class TileRefresh {
+  TileRefresh(this.shown, {List<ProviderOrFamily>? roots})
+      : roots = roots ?? shown;
+
+  /// 磁贴画的那几个。转圈等它们都有了结果才收起。
+  final List<FutureProvider<Object?>> shown;
+
+  /// 真正联网的那几个，丢掉它们取过的结果；从它们算出来的跟着重算。旧值留着，
+  /// 新的到了再换上。
+  final List<ProviderOrFamily> roots;
 }
 
 /// 一块的大小能改到多大多小。叠放时取各层上下限的交集：每一层在这个大小下都要
@@ -124,6 +152,7 @@ TileSpec _infoTile(
   required (int, int) max,
   required (int, int) size,
   required Widget Function(TileExtent) build,
+  required TileRefresh Function() refresh,
   TileLevel Function(WidgetRef ref, TileConfig config)? level,
   String? Function(WidgetRef ref, L10n l10n)? glance,
   List<TileOption> options = const [],
@@ -142,6 +171,7 @@ TileSpec _infoTile(
     level: level,
     glance: glance,
     options: options,
+    refresh: refresh,
   );
 }
 
@@ -159,6 +189,8 @@ final List<TileSpec> tileSpecs = [
     open: (_, nav) async => nav.openTimetable(),
     level: scheduleLevel,
     glance: scheduleGlance,
+    // 课的颜色只读本机缓存的课表，不联网，不在这里。
+    refresh: () => TileRefresh([scheduleOutlookProvider]),
   ),
   TileSpec(
     id: 'week',
@@ -171,6 +203,7 @@ final List<TileSpec> tileSpecs = [
     build: (extent) => WeekTile(extent: extent),
     options: [countdownOption],
     open: (_, nav) async => nav.openTimetable(),
+    refresh: () => TileRefresh([termCalendarProvider]),
   ),
   TileSpec(
     id: 'newGrades',
@@ -185,6 +218,10 @@ final List<TileSpec> tileSpecs = [
         .push(MaterialPageRoute<void>(builder: (_) => const GradesPage())),
     level: newGradesLevel,
     options: [showScoresOption],
+    // 研究生与本科各取一处，与成绩页的下拉一样两处都丢掉；没在用的那一处没人
+    // 读，不会联网。
+    refresh: () => TileRefresh([newGradesProvider],
+        roots: [gradesProvider, undergradTranscriptProvider]),
   ),
   TileSpec(
     id: 'weekClasses',
@@ -196,6 +233,7 @@ final List<TileSpec> tileSpecs = [
     size: (4, 2),
     build: (extent) => WeekClassesTile(extent: extent),
     open: (_, nav) async => nav.openTimetable(),
+    refresh: () => TileRefresh([weekScheduleProvider]),
   ),
   TileSpec(
     id: 'spending',
@@ -209,6 +247,8 @@ final List<TileSpec> tileSpecs = [
     options: [includeTopUpsOption],
     open: (context, _) => Navigator.of(context)
         .push(MaterialPageRoute<void>(builder: (_) => const TradesPage())),
+    refresh: () =>
+        TileRefresh([monthTradesProvider((thisMonth(), TradeKind.all))]),
   ),
   _infoTile(
     'reservations',
@@ -219,6 +259,7 @@ final List<TileSpec> tileSpecs = [
     build: (extent) => ReservationsTile(extent: extent),
     level: reservationsLevel,
     glance: reservationsGlance,
+    refresh: () => TileRefresh([myReservationsProvider]),
   ),
   TileSpec(
     id: 'balance',
@@ -233,6 +274,11 @@ final List<TileSpec> tileSpecs = [
     level: balanceLevel,
     glance: balanceGlance,
     options: [balanceAlertOption],
+    // 高两格时余额下面写着本月支出，那一份跟着重取。
+    refresh: () => TileRefresh([
+      cardAccountProvider,
+      monthTradesProvider((thisMonth(), TradeKind.all)),
+    ]),
   ),
   _infoTile(
     'power',
@@ -244,6 +290,7 @@ final List<TileSpec> tileSpecs = [
     level: powerLevel,
     glance: powerGlance,
     options: [powerAlertOption],
+    refresh: () => TileRefresh([dormPowerProvider]),
   ),
   _infoTile(
     'notices',
@@ -254,6 +301,7 @@ final List<TileSpec> tileSpecs = [
     build: (extent) => NoticesTile(extent: extent),
     level: noticesLevel,
     options: [unreadOnlyOption],
+    refresh: () => TileRefresh([noticePreviewProvider]),
   ),
   _infoTile(
     'exams',
@@ -262,6 +310,7 @@ final List<TileSpec> tileSpecs = [
     max: (4, 3),
     size: (2, 2),
     build: (extent) => ExamTile(extent: extent),
+    refresh: () => TileRefresh([examsProvider]),
   ),
   _infoTile(
     'freeRooms',
@@ -271,6 +320,9 @@ final List<TileSpec> tileSpecs = [
     size: (2, 2),
     build: (extent) => FreeRoomsTile(extent: extent),
     options: [buildingOption],
+    // 学期与大节的时间表不在一天里变，只重取各楼的空闲数。
+    refresh: () =>
+        TileRefresh([freeRoomsNowProvider], roots: [vacanciesProvider]),
   ),
   _infoTile(
     'applications',
@@ -280,6 +332,8 @@ final List<TileSpec> tileSpecs = [
     size: (2, 2),
     build: (extent) => ApplicationsTile(extent: extent),
     level: applicationsLevel,
+    refresh: () => TileRefresh([hallUpdatesProvider, hallApplicationsProvider],
+        roots: [hallApplicationsProvider]),
   ),
   _featureTile('grades', TileCategory.classes),
   _featureTile('hall', TileCategory.affairs),
@@ -336,6 +390,7 @@ TileSpec _serviceTile(String id) {
     max: (2, 2),
     size: (1, 1),
     build: (extent) => ServiceTile(extent: extent, serviceId: serviceId),
+    refresh: () => TileRefresh([serviceAppsProvider]),
     open: (context, _) async {
       final apps = await ProviderScope.containerOf(context, listen: false)
           .read(serviceAppsProvider.future);

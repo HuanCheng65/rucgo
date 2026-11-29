@@ -5,6 +5,7 @@ import '../../design/components.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../state/term_calendar.dart';
 import '../../state/today_tiles.dart';
 import '../me/me_page.dart';
 import 'today_glance.dart';
@@ -62,6 +63,35 @@ class _TodayPageState extends ConsumerState<TodayPage> {
     if (mounted) setState(() => _added = key);
   }
 
+  /// 下拉刷新：页面打开时取过的，重取一遍。
+  ///
+  /// 范围是放在页面上的每一块（叠放里没翻到的也算），加上所有带轻重的磁贴——没放
+  /// 的也在算紧不紧急，好替它们在一览与智能叠放的「建议」里说话——再加一览那一行
+  /// 的校历。没打开过的不碰：本来就没取过，等它露面时自己取。
+  ///
+  /// 先把源头一齐丢掉，再等磁贴画的那几份：几块磁贴共用一个源头时，一个一个地
+  /// refresh 会让它连着重取几次。旧值在新值到之前一直显示。
+  Future<void> _refresh() {
+    final placed = {
+      for (final slot in ref.read(todayTilesProvider)) ...slot.members,
+    };
+    final refreshes = [
+      TileRefresh([termCalendarProvider]),
+      for (final id in placed) ?tileSpec(id).refresh?.call(),
+      for (final spec in tileSpecs)
+        if (spec.level != null && !placed.contains(spec.id)) spec.refresh!(),
+    ];
+    for (final root in {for (final r in refreshes) ...r.roots}) {
+      ref.invalidate(root);
+    }
+    return Future.wait([
+      for (final shown in {for (final r in refreshes) ...r.shown})
+        if (ref.read(shown.exists)) ref.read(shown.future),
+    ]).then((_) {}, onError: (Object _) {
+      // 失败由各块自己显示出来；下拉的转圈只需要知道都结束了。
+    });
+  }
+
   Future<void> _reset() async {
     final l10n = L10n.of(context);
     final ok = await showDialog<bool>(
@@ -99,6 +129,7 @@ class _TodayPageState extends ConsumerState<TodayPage> {
         controller: widget.controller,
         title: l10n.todayDate(now),
         header: TodayGlance(nav: widget.nav),
+        onRefresh: _refresh,
         actions: [
           if (_editing)
             RucTextButton(
