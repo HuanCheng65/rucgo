@@ -15,8 +15,8 @@ import 'smartcard.dart';
 /// 每个请求的业务字段都要装进 [Datajson] 的壳，回包也要拆壳。各接口带哪些字段照
 /// 抄网页：有的要 `openid`（首页、账单、付款码），有的只认会话，多带的无害。
 ///
-/// 写操作有申请用水码、绑定宿舍、扫一扫。扫一扫与付款码轮询的回包还没完整见过，
-/// 收发都记进 [ExchangeLog]，等真用过一次再按实际形状收紧。
+/// 写操作有申请用水码、绑定宿舍、扫一扫、缴电费与网费。扫一扫与付款码轮询的回包
+/// 还没完整见过，收发都记进 [ExchangeLog]，等真用过一次再按实际形状收紧。
 class SmartcardRepository {
   SmartcardRepository(this._sessions, this.log, this._photos, [Datajson? codec])
       : _codec = codec ?? Datajson();
@@ -34,6 +34,9 @@ class SmartcardRepository {
 
   /// 宿舍电费在校园卡系统里的厂商代码，网页写死。
   static const _electricityVendor = 'E002';
+
+  /// 网费在校园卡系统里的厂商代码，网页写死。
+  static const _netVendor = 'N001';
 
   /// 进入系统时取下的身份。几张卡片同时取数时只走一遍入口链。
   Future<SmartcardLanding>? _landing;
@@ -274,6 +277,295 @@ class SmartcardRepository {
       '${body['url'] ?? ''}'.isEmpty &&
       (body['data'] as Map?)?['status'] == '5';
 
+  /// 给 [dorm] 充 [kwh] 度电，从校园卡余额扣 [cents] 分。
+  ///
+  /// 两步，照抄网页的「电费充值」：先 `createPreThirdTrade` 建订单（这一步不动钱），
+  /// 再 `consumeFromYktToEle` 扣款。字段与类型照抄：金额是 JSON 数字，电量是下拉
+  /// 框的字符串取值；通州的楼（分组号 6）扣款时多带 `isTzMerchant`。网页不要密码，
+  /// 这里也不要。收发记进 [log]。
+  ///
+  /// 2026-11-29 实缴 1 度：建订单回 `resultData {payorderno, partnerjourno,
+  /// txdate}`；扣款回 `success: true, message: "成功"`，`resultData` 里是这笔消费
+  /// 的明细（金额 `paytxamt` 换成了分的字符串，另有商户号、姓名），这里用不上。
+  Future<void> payElectricity(MyDorm dorm,
+      {required int kwh, required int cents}) async {
+    final idserial = await _idserial();
+    final amount = _yuanNumber(cents);
+    final order = FeeOrder.fromJson(openEnvelope(await _recorded(
+      '/elepay/createPreThirdTrade',
+      (id) => {
+        'payamt': amount,
+        'idserial': idserial,
+        'openid': id.openid,
+        'factorycode': _electricityVendor,
+        'buildingid': dorm.building.group,
+        'loudongname': dorm.building.name,
+        'loucengname': dorm.floor,
+        'roomname': dorm.room.id,
+        'paytype': '2',
+        'gdl': '$kwh',
+      },
+      secrets: [idserial],
+    )));
+    await _charge(
+      '/elepay/consumeFromYktToEle',
+      (id) => {
+        'paytxamt': amount,
+        'payWay': '2',
+        'openid': id.openid,
+        'idserial': idserial,
+        'payorderno': order.number,
+        'factorycode': _electricityVendor,
+        if (dorm.building.group == '6') 'isTzMerchant': '1',
+      },
+      secrets: [idserial],
+    );
+  }
+
+  /// 给自己的上网账号充 [cents] 分网费，从校园卡余额扣。
+  ///
+  /// 照抄网页的「网费充值」：账号就是学工号（网页上那一栏不让改），金额是字符串；
+  /// 网费余额、账号状态、套餐三项网页从不填，照样送空串。网页不要密码。
+  ///
+  /// 2026-11-29 实缴 1 元：建订单的回包与电费同形，扣款只回 `{success: true}`。
+  Future<void> payNetFee(int cents) async {
+    final body = await _post('/netpay/openNetPay', (id) => {'openid': id.openid});
+    final idserial = ((body['data'] as Map?)?['cardPay'] as Map?)?['idserial'];
+    if (idserial is! String || idserial.isEmpty) {
+      throw FormatException('网费首页没有 cardPay.idserial：${describeJsonShape(body)}');
+    }
+    final amount = yuanText(cents);
+    final order = FeeOrder.fromJson(openEnvelope(await _recorded(
+      '/netpay/createPreThirdTrade',
+      (id) => {
+        'payamt': amount,
+        'idserial': idserial,
+        'netaccno': idserial,
+        'factorycode': _netVendor,
+        'openid': id.openid,
+        'netbalance': '',
+        'netaccstatus': '',
+        'paytype': '2',
+        'productid': '',
+      },
+      secrets: [idserial],
+    )));
+    await _charge(
+      '/netpay/consumeFromYktToNet',
+      (id) => {
+        'paytxamt': amount,
+        'payWay': '2',
+        'openid': id.openid,
+        'idserial': idserial,
+        'netaccno': idserial,
+        'payorderno': order.number,
+        'partnerjourno': order.partnerNumber,
+        'factorycode': _netVendor,
+      },
+      secrets: [idserial],
+    );
+  }
+
+  /// 学校那边登记的银行卡。
+  Future<BankCards> bankCards() async => BankCards.fromJson(
+      await _post('/bankcard/getBankCard', (id) => {'openid': id.openid}));
+
+  /// 把 [bank] 的卡号 [number] 登记到校园卡上；已登记过这家银行的就是更换。
+  ///
+  /// 照抄网页的「银行卡绑定」：不要密码、不发验证码，只交卡号。卡号的校验在调用前
+  /// 做（[checkBankCardNumber]），与网页一致。
+  ///
+  /// **回包说失败不一定真失败。**2026-11-29 实测登记中行卡两次都回
+  /// `success: false, message: "开放平台请求超时"`，小程序里却显示已绑定。所以失败
+  /// 时再查一次登记情况：这家银行登记的已经是这张卡，就算成功；不是，才把学校的
+  /// 原话抛出去。
+  Future<void> bindBankCard(Bank bank, String number) async {
+    final cards = await bankCards();
+    final body = await _recorded(
+      '/bankcard/addbankcard',
+      (id) => {
+        'openid': id.openid,
+        'idserial': cards.serial,
+        'bankcdno': number,
+        'wechatui': true,
+        'selectedBank': bank.key,
+      },
+      secrets: [cards.serial, number],
+    );
+    if (body['success'] == true) return;
+    final now = (await bankCards()).numbers[bank];
+    if (now != null && sameBankCard(now, number)) return;
+    openEnvelope(body);
+  }
+
+  /// 从绑定的 [bank] 卡转 [cents] 分到校园卡，[password] 是校园卡密码。
+  ///
+  /// 照抄网页的「银校转账」：一个请求，成功是 `success` 为真**且**
+  /// `resultData.response == "0000"`；失败的原因在 `resultData.message`，没有就看
+  /// 外层 `message`（网页把写着「成功」的失败原因改成「失败」，照做）。请求只发一
+  /// 次，结局不明时抛 [FeeOutcomeUnknown]，与缴费相同。密码不进收发记录。
+  Future<void> topUpFromBank(Bank bank, int cents, String password) async {
+    final cards = await bankCards();
+    final Map<String, dynamic> body;
+    try {
+      body = await _recorded(
+        '/bankcard/rechargeCard',
+        (id) => {
+          'idserial': cards.serial,
+          'txamt': yuanText(cents),
+          'bankpwd': password,
+          'payway': bank.payway,
+          'payWay': bank.payway,
+          'openid': id.openid,
+        },
+        secrets: [cards.serial],
+        hidden: const {'bankpwd'},
+      );
+    } on SessionExpired {
+      rethrow;
+    } catch (e) {
+      throw FeeOutcomeUnknown(e);
+    }
+    final result = body['resultData'];
+    final response = result is Map ? result['response'] : null;
+    switch (body['success']) {
+      case true when response == '0000':
+        return;
+      case true || false:
+        final reason =
+            '${(result is Map ? result['message'] : null) ?? body['message'] ?? ''}';
+        throw SmartcardRefused(reason == '成功' ? '失败' : reason);
+      default:
+        throw FeeOutcomeUnknown(
+            FormatException('转账回包的 success：${describeJsonShape(body)}'));
+    }
+  }
+
+  /// 这张卡的状态，挂失与解挂共用。
+  Future<CardHolder> cardHolder() async => CardHolder.fromJson(
+      await _post('/losscard/openCardReportLoss', (_) => {}));
+
+  /// 挂失。照网页：只交学工号、姓名，不要密码。
+  Future<void> reportLoss(CardHolder holder) async => openEnvelope(
+        await _recorded(
+          '/losscard/cardReportLoss',
+          (id) => {
+            'idserial': holder.serial,
+            'openid': id.openid,
+            'username': holder.name,
+          },
+          secrets: [holder.serial, holder.name],
+        ),
+      );
+
+  /// 解挂。接口名的大写 C 照抄网页。
+  Future<void> cancelLoss(CardHolder holder) async => openEnvelope(
+        await _recorded(
+          '/losscard/CardsolutionHang',
+          (id) => {
+            'openid': id.openid,
+            'username': holder.name,
+            'idserial': holder.serial,
+          },
+          secrets: [holder.serial, holder.name],
+        ),
+      );
+
+  /// 改校园卡密码。网页只要新密码，不验旧密码。
+  Future<void> changeCardPassword(String password) async {
+    final body = await _post(
+        '/virtualcard/openQrcodePwdModify', (id) => {'openid': id.openid});
+    final data = body['data'];
+    final serial = data is Map ? data['idserial'] : null;
+    final name = data is Map ? data['username'] : null;
+    if (serial is! String || name is! String) {
+      throw FormatException('改密码页的 data：${describeJsonShape(body)}');
+    }
+    openEnvelope(await _recorded(
+      '/virtualcard/qrcodePwdModify',
+      (id) => {
+        'idserial': serial,
+        'username': name,
+        'newpwd': password,
+        'openid': id.openid,
+        'flag': 2,
+      },
+      secrets: [serial, name],
+      hidden: const {'newpwd'},
+    ));
+  }
+
+  Future<CardQuotas> quotas() async => CardQuotas.fromJson(await _post(
+      '/virtualcard/openQrcodeQuotaModify', (id) => {'openid': id.openid}));
+
+  /// 改实体卡限额。金额交的是分（网页的 yuanToFen），不要密码。
+  Future<void> setCardQuota(CardQuotas current, Quota quota) async =>
+      openEnvelope(await _recorded(
+        '/card/cardQuotaModify',
+        (id) => {
+          'openid': id.openid,
+          'idserial': current.serial,
+          'maxconsamt': '${quota.perPayment}',
+          'maxconstolamt': '${quota.daily}',
+          'cardid': current.cardId,
+        },
+        secrets: [current.serial],
+        get: true,
+      ));
+
+  /// 改校园码限额，要校园卡密码。每日限额的键名是 `maxconstotalamt`，与实体卡那
+  /// 边不同，照抄网页。
+  Future<void> setCodeQuota(
+          CardQuotas current, Quota quota, String password) async =>
+      openEnvelope(await _recorded(
+        '/virtualcard/qrcodeQuotaModify',
+        (id) => {
+          'openid': id.openid,
+          'idserial': current.serial,
+          'maxconsamt': '${quota.perPayment}',
+          'maxconstotalamt': '${quota.daily}',
+          'qrcodeid': current.codeId,
+          'txpasswd': password,
+        },
+        secrets: [current.serial],
+        hidden: const {'txpasswd'},
+        get: true,
+      ));
+
+  /// 发扣款请求。**只发一次。**
+  ///
+  /// 学校明说没扣（`success` 为假）抛 [SmartcardRefused]。会话失效时服务端没受理，
+  /// [_call] 换会话重发一次，重走登录仍不行就抛 [SessionExpired]——这两种都确定没
+  /// 扣钱。其余失败（超时、断网、回包认不出）说不清钱扣没扣，一律包成
+  /// [FeeOutcomeUnknown]，原因附在里面：界面据此请用户先看流水，不能让人再点一次。
+  Future<void> _charge(
+    String path,
+    Map<String, Object?> Function(SmartcardLanding) fields, {
+    required List<String> secrets,
+  }) async {
+    final Map<String, dynamic> body;
+    try {
+      body = await _recorded(path, fields, secrets: secrets);
+    } on SessionExpired {
+      rethrow;
+    } catch (e) {
+      throw FeeOutcomeUnknown(e);
+    }
+    // 只有明说的 false 才算没扣；`success` 缺了或不是布尔值，同样说不清。
+    switch (body['success']) {
+      case true:
+        return;
+      case false:
+        openEnvelope(body);
+      default:
+        throw FeeOutcomeUnknown(
+            FormatException('扣款回包的 success：${describeJsonShape(body)}'));
+    }
+  }
+
+  /// 网页电费页交的金额是 JS 数字：整元时没有小数点。
+  static num _yuanNumber(int cents) => cents % 100 == 0 ? cents ~/ 100 : cents / 100;
+
   Future<List<DormBuilding>> buildings() async =>
       parseBuildings(await _get('/channel/queryBuildingList',
           (id) => {'factorycode': _electricityVendor, 'openid': id.openid}));
@@ -368,33 +660,47 @@ class SmartcardRepository {
         }
       }();
 
-  /// 同 [_post]，但不拆信封（`success` 为假也照样返回），并把收发记进 [log]。
+  /// 同 [_post]（[get] 时同 [_get]），但不拆信封（`success` 为假也照样返回），并
+  /// 把收发记进 [log]。
   ///
   /// 失败也记：没见过的回包最可能在这里拆不开，那一条正是要看的。记完原样抛出，
-  /// 处理归调用方。
+  /// 处理归调用方。[hidden] 里的字段只记 `<redacted>`（支付密码）：按字段换，不在
+  /// 整段文本里查找替换，6 位数字可能恰好也出现在时间戳里。
   Future<Map<String, dynamic>> _recorded(
     String path,
-    Map<String, Object?> Function(SmartcardLanding) fields,
-  ) async {
+    Map<String, Object?> Function(SmartcardLanding) fields, {
+    List<String> secrets = const [],
+    Set<String> hidden = const {},
+    bool get = false,
+  }) async {
     Map<String, Object?>? request;
     SmartcardLanding? landing;
     Future<void> record({Object? response, String? error}) => log.add(
           Exchange(
             at: DateTime.now(),
             path: path,
-            request: request,
+            request: request == null
+                ? null
+                : {for (final MapEntry(:key, :value) in request!.entries) key: hidden.contains(key) ? '<redacted>' : value},
             response: response,
             error: error,
           ),
-          secrets: [?landing?.openid],
+          secrets: [?landing?.openid, ...secrets],
         );
     try {
       final body = await _call(
         (id) {
           landing = id;
           request = {...fields(id), 'orgid': '2'};
-          return _sessions.post(smartcardSystem, _base.replace(path: path),
-              {'datajson': _codec.encode(request!)});
+          final datajson = _codec.encode(request!);
+          // 改限额两个接口网页用 GET，业务字段放在查询串上，照抄。
+          return get
+              ? _sessions.get(
+                  smartcardSystem,
+                  _base.replace(
+                      path: path, queryParameters: {'datajson': datajson}))
+              : _sessions.post(smartcardSystem, _base.replace(path: path),
+                  {'datajson': datajson});
         },
         envelope: false,
       );

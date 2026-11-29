@@ -312,4 +312,45 @@ void main() {
       expect(outcome.continueAt, isNull);
     });
   });
+
+  group('缴费', () {
+    test('电费金额照网页的算法，按分算', () {
+      const power = Electricity(kwh: 49, pricePerKwh: 0.4883);
+      expect(electricityCost(power, 1), 49);
+      expect(electricityCost(power, 10), 488);
+      expect(electricityCost(power, 500), 24415);
+    });
+
+    test('网费金额照人会输入的样子写', () {
+      expect(yuanText(1000), '10');
+      expect(yuanText(250), '2.50');
+      expect(yuanText(5), '0.05');
+    });
+
+    test('订单号缺了就不往下扣款', () {
+      final order = FeeOrder.fromJson({
+        'success': true,
+        'resultData': {'payorderno': 'P1', 'partnerjourno': 'J1'},
+      });
+      expect(order.number, 'P1');
+      expect(order.partnerNumber, 'J1');
+      expect(() => FeeOrder.fromJson({'success': true, 'resultData': {}}),
+          throwsFormatException);
+    });
+  });
+
+  test('银行卡号照网页校验：长度、数字、开头、校验位', () {
+    expect(checkBankCardNumber('6212260000000000000'), isNull);
+    expect(checkBankCardNumber('6212260000000000001'), BankCardProblem.checksum);
+    expect(checkBankCardNumber('621226000000'), BankCardProblem.length);
+    expect(checkBankCardNumber('62122600000000000a0'), BankCardProblem.digits);
+    expect(checkBankCardNumber('1112260000000000000'), BankCardProblem.prefix);
+  });
+
+  test('学校回的卡号带掩码时只比末四位', () {
+    expect(sameBankCard('6212260000000000000', '6212260000000000000'), isTrue);
+    expect(sameBankCard('6212260000000000001', '6212260000000000000'), isFalse);
+    expect(sameBankCard('621226******0000', '6212260000000000000'), isTrue);
+    expect(sameBankCard('621226******1234', '6212260000000000000'), isFalse);
+  });
 }
