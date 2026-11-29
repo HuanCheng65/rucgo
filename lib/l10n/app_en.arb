@@ -983,5 +983,22 @@
   "quotaPhysical": "Physical card",
   "quotaCode": "Campus code",
   "quotaPerPayment": "Per payment",
-  "quotaDaily": "Per day"
+  "quotaDaily": "Per day",
+
+  "newsTitle": "News",
+  "newsManage": "Manage subscriptions",
+  "newsEmpty": "No subscriptions",
+  "newsChooseSources": "Choose sources",
+  "newsToday": "Today",
+  "newsAllLoaded": "All shown",
+  "newsFailed": "{count, plural, =1{1 source failed to load} other{{count} sources failed to load}}",
+  "newsKindSites": "School sites",
+  "newsKindWechat": "WeChat accounts",
+  "newsKindColumns": "News columns",
+  "newsSubscribed": "Subscribed",
+  "newsSubscribe": "Subscribe",
+  "newsUnsubscribeLabel": "Unsubscribe from {name}",
+  "newsSubscribeLabel": "Subscribe to {name}",
+  "newsSearchSources": "Search by name or unit",
+  "newsNoMatch": "No matching sources"
 }

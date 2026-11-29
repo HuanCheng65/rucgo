@@ -109,6 +109,7 @@ class RucListRow extends StatelessWidget {
     this.meta,
     this.badge,
     this.marked = false,
+    this.trailing,
     this.onTap,
   });
 
@@ -122,6 +123,9 @@ class RucListRow extends StatelessWidget {
 
   /// 未读一类的圆点标记，挂在左边距里。
   final bool marked;
+
+  /// 行尾的东西：推文的封面、订阅按钮。与文字顶端对齐，文字让出它的宽度。
+  final Widget? trailing;
 
   final VoidCallback? onTap;
 
@@ -146,27 +150,38 @@ class RucListRow extends StatelessWidget {
               top: (t.rowTitle.fontSize! * t.rowTitle.height!) / 2 - _dot / 2,
               child: _UnreadDot(color: c.brand, shown: marked),
             ),
-            Column(
+            Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text.rich(
-                  TextSpan(children: [
-                    if (badge != null) ...[
-                      WidgetSpan(
-                        alignment: PlaceholderAlignment.middle,
-                        child: RucBadge(label: badge!),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text.rich(
+                        TextSpan(children: [
+                          if (badge != null) ...[
+                            WidgetSpan(
+                              alignment: PlaceholderAlignment.middle,
+                              child: RucBadge(label: badge!),
+                            ),
+                            const TextSpan(text: ' '),
+                          ],
+                          TextSpan(text: title),
+                        ]),
+                        style: t.rowTitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      const TextSpan(text: ' '),
+                      if (meta case final String meta when meta.isNotEmpty) ...[
+                        const SizedBox(height: 3),
+                        Text(meta, style: t.rowMeta),
+                      ],
                     ],
-                    TextSpan(text: title),
-                  ]),
-                  style: t.rowTitle,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-                if (meta case final String meta when meta.isNotEmpty) ...[
-                  const SizedBox(height: 3),
-                  Text(meta, style: t.rowMeta),
+                if (trailing case final Widget trailing) ...[
+                  const SizedBox(width: Gap.m),
+                  trailing,
                 ],
               ],
             ),

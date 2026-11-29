@@ -16,6 +16,7 @@ import '../courses/grades_page.dart';
 import '../hall/hall_applications_page.dart';
 import '../hall/hall_page.dart';
 import '../hall/reserve_pages.dart';
+import '../news/news_feed_page.dart';
 import '../notices/notice_list_page.dart';
 
 /// 本应用自己做成原生的功能，一项一枚图标。
@@ -167,6 +168,13 @@ final features = <AppFeature>[
     icon: Icons.campaign_outlined,
     label: (l10n) => l10n.cardNotices,
     open: (context) => _push(context, const NoticeListPage()),
+  ),
+  AppFeature(
+    id: 'news',
+    group: FeatureGroup.life,
+    icon: Icons.newspaper_rounded,
+    label: (l10n) => l10n.newsTitle,
+    open: (context) => _push(context, const NewsFeedPage()),
   ),
 ];
 

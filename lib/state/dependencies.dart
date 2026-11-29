@@ -8,6 +8,7 @@ import '../systems/downloads.dart';
 import '../systems/graduate/graduate_repository.dart';
 import '../systems/hall/hall_repository.dart';
 import '../systems/local_data.dart';
+import '../systems/news/news_repository.dart';
 import '../systems/portal/portal_repository.dart';
 import '../systems/activities/activities_repository.dart';
 import '../systems/reserve/reserve_repository.dart';
@@ -33,6 +34,7 @@ final hallRepositoryProvider = _injected<HallRepository>('hall');
 final reserveRepositoryProvider = _injected<ReserveRepository>('reserve');
 final activitiesRepositoryProvider = _injected<ActivitiesRepository>('activities');
 final smartcardRepositoryProvider = _injected<SmartcardRepository>('smartcard');
+final newsRepositoryProvider = _injected<NewsRepository>('news');
 final undergraduateRepositoryProvider =
     _injected<UndergraduateRepository>('undergraduate');
 

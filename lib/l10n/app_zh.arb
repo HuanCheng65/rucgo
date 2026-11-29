@@ -1297,5 +1297,39 @@
   "quotaPhysical": "实体卡",
   "quotaCode": "校园码",
   "quotaPerPayment": "单次限额",
-  "quotaDaily": "每日限额"
+  "quotaDaily": "每日限额",
+
+  "newsTitle": "资讯订阅",
+  "newsManage": "管理订阅",
+  "newsEmpty": "暂无订阅",
+  "newsChooseSources": "选择来源",
+  "newsToday": "今天",
+  "newsAllLoaded": "已显示全部",
+  "newsFailed": "{count} 个来源加载失败",
+  "@newsFailed": {
+    "description": "信息流顶部：有几路来源取不到。下面一行列出它们的名字",
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "newsKindSites": "学院官网",
+  "newsKindWechat": "公众号",
+  "newsKindColumns": "新闻栏目",
+  "newsSubscribed": "已订阅",
+  "newsSubscribe": "订阅",
+  "newsUnsubscribeLabel": "取消订阅{name}",
+  "@newsUnsubscribeLabel": {
+    "description": "读屏用：订阅按钮在已订阅状态下的说明",
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "newsSubscribeLabel": "订阅{name}",
+  "@newsSubscribeLabel": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "newsSearchSources": "搜索名称或单位",
+  "newsNoMatch": "暂无匹配的来源"
 }

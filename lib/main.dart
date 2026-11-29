@@ -27,6 +27,7 @@ import 'systems/activities/activities_repository.dart';
 import 'systems/reserve/reserve_repository.dart';
 import 'systems/local_data.dart';
 import 'systems/portal/portal_repository.dart';
+import 'systems/news/news_repository.dart';
 import 'systems/smartcard/exchange_log.dart';
 import 'systems/smartcard/smartcard_repository.dart';
 import 'systems/undergraduate/undergraduate_repository.dart';
@@ -83,6 +84,7 @@ Future<void> main() async {
   final photos = Directory('$support/card-photo');
   final smartcard =
       SmartcardRepository(sessions, ExchangeLog(smartcardLocal), photos);
+  final news = NewsRepository(sessions);
   final booking = BookingRepository(sessions);
   final hall = HallRepository(sessions);
   final reserve = ReserveRepository(sessions);
@@ -116,6 +118,7 @@ Future<void> main() async {
           reserveRepositoryProvider.overrideWithValue(reserve),
           activitiesRepositoryProvider.overrideWithValue(activities),
           smartcardRepositoryProvider.overrideWithValue(smartcard),
+          newsRepositoryProvider.overrideWithValue(news),
           undergraduateRepositoryProvider.overrideWithValue(undergraduate),
         ],
         child: const RucGoApp(),
