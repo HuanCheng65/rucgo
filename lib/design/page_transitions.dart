@@ -2,12 +2,14 @@ import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PredictiveBackEvent;
 
+import 'motion.dart';
+
 /// 页面转场：从右边推进来、退回右边，底下那页往左让出三分之一。
 ///
 /// 返回手势跟手：安卓 14 起，系统返回手势划的过程中会一路报进度（预测性返回）。
-/// 这里把进度直接交给页面转场，划到哪页面就退到哪，看得见底下是哪一页；松手时
-/// 系统说返回就退完，说取消就弹回来。点返回键、按系统的三键返回仍是一段完整的退
-/// 出动画。
+/// 划的时候当前页只往右让一小段（最多 [_reach] 屏宽），底下那页露出一条边，够看
+/// 清退回哪一页又不分心；松手时系统说返回就从那里接着退完，说取消就弹回来。点返
+/// 回键、按系统的三键返回仍是一段完整的退出动画。
 ///
 /// 转场本身照用 [CupertinoPageTransitionsBuilder]：手势进行中它按线性跟手，平时
 /// 按自己的曲线走；左边缘往右划的那个返回手势它也自带，给不用手势导航的人。
@@ -48,6 +50,9 @@ class _PredictiveBack extends StatefulWidget {
   State<_PredictiveBack> createState() => _PredictiveBackState();
 }
 
+/// 手势划到底时当前页让出的屏宽比例。
+const _reach = 1 / 6;
+
 class _PredictiveBackState extends State<_PredictiveBack>
     with WidgetsBindingObserver {
   /// 这一次手势是不是归这一页。
@@ -73,14 +78,15 @@ class _PredictiveBackState extends State<_PredictiveBack>
       return false;
     }
     _tracking = true;
-    route.handleStartBackGesture(progress: 1 - backEvent.progress);
+    route.handleStartBackGesture(progress: 1 - _reach * backEvent.progress);
     return true;
   }
 
   @override
   void handleUpdateBackGestureProgress(PredictiveBackEvent backEvent) {
     if (!_tracking) return;
-    widget.route.handleUpdateBackGestureProgress(progress: 1 - backEvent.progress);
+    widget.route.handleUpdateBackGestureProgress(
+        progress: 1 - _reach * backEvent.progress);
   }
 
   @override
@@ -102,6 +108,18 @@ class _PredictiveBackState extends State<_PredictiveBack>
     final navigator = route.navigator;
     if (navigator == null) return;
     if (route.isCurrent) navigator.pop();
+    // 剩下的路按转场令牌走：一出手就快、减速出屏。照默认的线性倒放，五百毫秒匀速
+    // 挪大半屏，显得拖沓。
+    final duration = Motion.of(context, Motion.page);
+    // ignore: invalid_use_of_protected_member
+    final controller = route.controller;
+    if (controller != null && controller.value > 0) {
+      if (duration == Duration.zero) {
+        controller.value = 0;
+      } else {
+        controller.animateBack(0, duration: duration, curve: Motion.pageCurve);
+      }
+    }
     final animation = route.animation;
     if (animation == null || !animation.isAnimating) {
       navigator.didStopUserGesture();
