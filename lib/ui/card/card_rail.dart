@@ -59,7 +59,7 @@ class CardRail extends StatefulWidget {
 
 class _CardRailState extends State<CardRail>
     with TickerProviderStateMixin, WidgetsBindingObserver {
-  final _pages = PageController(viewportFraction: _fraction);
+  final _rail = ScrollController();
   late final _flip = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 520),
@@ -80,7 +80,7 @@ class _CardRailState extends State<CardRail>
   /// 正在等验证。这期间再点不理。
   bool _verifying = false;
 
-  /// 横滑一页占屏宽的比例：右边露出一截下一张，告诉人还能滑。
+  /// 一张卡占屏宽的比例（含页边距与半个间距）：右边露出一截下一张，告诉人还能滑。
   static const _fraction = 0.8;
 
   /// 两张卡之间各让出的一半间距。
@@ -98,7 +98,7 @@ class _CardRailState extends State<CardRail>
     _flip.dispose();
     _prep.dispose();
     _shake.dispose();
-    _pages.dispose();
+    _rail.dispose();
     super.dispose();
   }
 
@@ -132,8 +132,8 @@ class _CardRailState extends State<CardRail>
       _flip.reverse();
       return;
     }
-    // 只有余额那张在眼前时才能点到它；万一停在两页之间，先对齐。
-    if (_pages.hasClients && _pages.page != 0) _pages.jumpToPage(0);
+    // 只有余额那张在眼前时才能点到它；万一停在两张之间，先对齐。
+    if (_rail.hasClients && _rail.offset != 0) _rail.jumpTo(0);
 
     final verify = widget.verify;
     if (verify == null || !(widget.willVerify?.call() ?? false)) {
@@ -202,16 +202,20 @@ class _CardRailState extends State<CardRail>
                       offset: Offset((openWidth - restWidth + 40) * t, 0),
                       child: SizedBox(
                         height: restHeight,
-                        child: PageView(
-                          controller: _pages,
-                          padEnds: false,
+                        // 不用 PageView：它按「一页 0.8 屏宽」吸附，两张时第二页的
+                        // 起点在 0.8 屏宽处，内容却只能滚 0.6 屏宽，滑到底也到不
+                        // 了第二页，电量卡右边只剩半个间距。这里只吸附两头：最左
+                        // 是余额，最右是电量，右边留出与左边相同的页边距。
+                        child: ListView(
+                          controller: _rail,
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.symmetric(horizontal: pageInset),
                           physics: flipping
                               ? const NeverScrollableScrollPhysics()
-                              : null,
+                              : const _EndSnapPhysics(),
                           children: [
-                            Padding(
-                              padding: const EdgeInsets.only(
-                                  left: pageInset, right: _halfGap),
+                            SizedBox(
+                              width: restWidth,
                               // 翻面时由上面那张接手；这一张让出位置，不跟着画。
                               child: Visibility.maintain(
                                 visible: !flipping,
@@ -234,11 +238,8 @@ class _CardRailState extends State<CardRail>
                                 ),
                               ),
                             ),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: _halfGap),
-                              child: widget.power,
-                            ),
+                            const SizedBox(width: 2 * _halfGap),
+                            SizedBox(width: restWidth, child: widget.power),
                           ],
                         ),
                       ),
@@ -275,7 +276,7 @@ class _CardRailState extends State<CardRail>
               ),
               Opacity(
                 opacity: 1 - t,
-                child: _Dots(controller: _pages, count: 2, color: c),
+                child: _Dots(controller: _rail, count: 2, color: c),
               ),
             ],
           );
@@ -286,6 +287,26 @@ class _CardRailState extends State<CardRail>
 }
 
 double _lerp(double a, double b, double t) => a + (b - a) * t;
+
+/// 只停在两头：松手时按甩的方向走到那一头；没甩就按过没过一半。
+class _EndSnapPhysics extends ScrollPhysics {
+  const _EndSnapPhysics({super.parent});
+
+  @override
+  _EndSnapPhysics applyTo(ScrollPhysics? ancestor) => _EndSnapPhysics(parent: buildParent(ancestor));
+
+  @override
+  Simulation? createBallisticSimulation(ScrollMetrics position, double velocity) {
+    if (position.outOfRange) return super.createBallisticSimulation(position, velocity);
+    final tolerance = toleranceFor(position);
+    final min = position.minScrollExtent, max = position.maxScrollExtent;
+    final target = velocity.abs() > minFlingVelocity
+        ? (velocity > 0 ? max : min)
+        : (position.pixels > (min + max) / 2 ? max : min);
+    if ((target - position.pixels).abs() < tolerance.distance) return null;
+    return ScrollSpringSimulation(spring, position.pixels, target, velocity, tolerance: tolerance);
+  }
+}
 
 /// 翻转中的那张卡。[t] 从 0（正面朝上、原大）到 1（背面朝上、满宽）。
 class _FlippingCard extends StatelessWidget {
@@ -493,7 +514,7 @@ class _Lit extends StatelessWidget {
 class _Dots extends StatelessWidget {
   const _Dots({required this.controller, required this.count, required this.color});
 
-  final PageController controller;
+  final ScrollController controller;
   final int count;
   final RucColors color;
 
@@ -505,7 +526,12 @@ class _Dots extends StatelessWidget {
       child: ListenableBuilder(
         listenable: controller,
         builder: (context, _) {
-          final page = controller.hasClients ? (controller.page ?? 0) : 0;
+          // 按滑过的比例算到第几张：两头各是一张，中间按比例过渡。
+          // 第一帧还没量出内容宽度，这时就是停在第一张。
+          final max = controller.hasClients && controller.position.hasContentDimensions
+              ? controller.position.maxScrollExtent
+              : 0.0;
+          final page = max > 0 ? controller.offset.clamp(0, max) / max * (count - 1) : 0.0;
           return Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
