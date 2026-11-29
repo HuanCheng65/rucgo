@@ -232,9 +232,13 @@ class RucFieldRow extends StatelessWidget {
     required this.value,
     this.placeholder,
     this.onTap,
+    this.wrap = false,
   });
 
   final String label;
+
+  /// 取值长了换行显示全，不截断。用在提交前要逐字核对的地方（助手代填的申请）。
+  final bool wrap;
 
   /// 当前取值。为空时显示 [placeholder]，用弱一级的颜色。
   final String value;
@@ -254,8 +258,16 @@ class RucFieldRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(
             horizontal: Gap.l, vertical: Gap.m),
         child: Row(
+          crossAxisAlignment: wrap ? CrossAxisAlignment.start : CrossAxisAlignment.center,
           children: [
-            Text(label, style: t.rowTitle),
+            // 换行时栏目名也可能很长（办事大厅的栏目动辄十几个字），让它也能折行。
+            if (wrap)
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.4),
+                child: Text(label, style: t.rowTitle),
+              )
+            else
+              Text(label, style: t.rowTitle),
             const SizedBox(width: Gap.l),
             Expanded(
               child: Text(
@@ -264,8 +276,8 @@ class RucFieldRow extends StatelessWidget {
                   color: empty ? c.textTertiary : c.textSecondary,
                 ),
                 textAlign: TextAlign.right,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                maxLines: wrap ? null : 1,
+                overflow: wrap ? TextOverflow.visible : TextOverflow.ellipsis,
               ),
             ),
             if (onTap != null) ...[

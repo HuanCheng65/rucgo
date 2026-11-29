@@ -17,7 +17,7 @@ class AppOpenTool extends AgentTool {
 
   @override
   String get description => '在你的回复下方放一个入口，用户点了才打开，不会自动跳转。'
-      '用户要办理、预约、付款、看原文时用它把对应页面交给用户，你自己不办理。target 可选：'
+      '用户要付款、看原文，或要办的事 space_book、hall_fill 办不了时，用它把对应页面交给用户。target 可选：'
       'timetable 课表（week 指定第几周）；card 校园卡；pay_code 付款码；'
       'notice 某条通知（ref 给 notices_search 返回的 n_ 编号）；'
       'matter 办事事项（ref 给 hall_search 返回的 m_ 编号）；'

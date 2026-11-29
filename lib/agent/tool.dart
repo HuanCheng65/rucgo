@@ -10,6 +10,7 @@ import '../systems/reserve/reserve.dart';
 import '../systems/undergraduate/transcript.dart';
 import 'assistant_data.dart';
 import 'chat.dart';
+import 'hall_filling.dart';
 import 'results.dart';
 
 /// 一个工具。按「要办的事」设计，不照着接口一个个包。
@@ -38,12 +39,16 @@ abstract class AgentTool {
 
 /// 一次执行能用的东西。
 class ToolContext {
-  ToolContext({required this.data, required this.refs, required this.now});
+  ToolContext({required this.data, required this.refs, required this.now, HallFillings? fillings})
+      : fillings = fillings ?? HallFillings();
 
   final AssistantData data;
 
   /// 本次对话的短编号表。
   final RefTable refs;
+
+  /// 本次对话里正在填的申请。
+  final HallFillings fillings;
 
   final DateTime now;
 
@@ -199,6 +204,12 @@ class RefTable {
     _values[id] = value;
     return id;
   }
+
+  /// 查编号，查不到或类型不对时为 null。只给过程行取名字用，执行时用 [get]。
+  T? peek<T extends Object>(String id) => switch (_values[id]) {
+        final T value => value,
+        _ => null,
+      };
 
   /// 查编号。没有这个编号，或者它指的不是 [T]，抛 [ToolArgumentError]。
   T get<T extends Object>(String id, String what) {

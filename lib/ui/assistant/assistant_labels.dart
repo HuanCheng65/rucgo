@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 
+import '../../agent/actions.dart';
 import '../../agent/llm_client.dart';
 import '../../agent/results.dart';
 import '../../agent/sse.dart';
@@ -28,6 +29,13 @@ String stepRunning(L10n l10n, StepTopic topic) => switch (topic) {
       HallSearchTopic(:final query) => l10n.assistantStepMatterRunning(query),
       HallStatusTopic() => l10n.assistantStepApplicationsRunning,
       OpenTopic() => l10n.assistantStepOpenRunning,
+      SpaceBookTopic(place: final String p) => l10n.assistantStepBookPlaceRunning(p),
+      SpaceBookTopic() => l10n.assistantStepBookRunning,
+      BookingCancelTopic(listing: true) => l10n.assistantStepBookingsRunning,
+      BookingCancelTopic() => l10n.assistantStepCancelRunning,
+      HallFillTopic(matter: final String m) => l10n.assistantStepFillMatterRunning(m),
+      HallFillTopic() => l10n.assistantStepFillRunning,
+      HallSubmitTopic() => l10n.assistantStepSubmitRunning,
       UnknownTopic() => l10n.assistantStepOtherRunning,
     };
 
@@ -43,7 +51,21 @@ String stepDone(L10n l10n, StepTopic topic) => switch (topic) {
       HallSearchTopic(:final query) => l10n.assistantStepMatterDone(query),
       HallStatusTopic() => l10n.assistantStepApplicationsDone,
       OpenTopic() => l10n.assistantStepOpenDone,
+      SpaceBookTopic(place: final String p) => l10n.assistantStepBookPlaceDone(p),
+      SpaceBookTopic() => l10n.assistantStepBookDone,
+      BookingCancelTopic(listing: true) => l10n.assistantStepBookingsDone,
+      BookingCancelTopic() => l10n.assistantStepCancelDone,
+      HallFillTopic(matter: final String m) => l10n.assistantStepFillMatterDone(m),
+      HallFillTopic() => l10n.assistantStepFillDone,
+      HallSubmitTopic() => l10n.assistantStepSubmitDone,
       UnknownTopic() => l10n.assistantStepOtherDone,
+    };
+
+/// 用户在卡片上做成的那一步，过程里写什么。
+String actionDone(L10n l10n, CardActionKind kind) => switch (kind) {
+      CardActionKind.undoBooking => l10n.assistantActionUndo,
+      CardActionKind.cancelBooking => l10n.assistantActionCancel,
+      CardActionKind.submitApplication => l10n.assistantActionSubmit,
     };
 
 String _day(L10n l10n, DateTime? date) {

@@ -1,0 +1,263 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/llm_client.dart';
+import 'package:rucgo/agent/sse.dart';
+import 'package:rucgo/design/theme.dart';
+import 'package:rucgo/l10n/l10n.dart';
+import 'package:rucgo/state/assistant.dart';
+import 'package:rucgo/systems/booking/booking.dart';
+import 'package:rucgo/systems/booking/booking_site.dart';
+import 'package:rucgo/systems/booking/space_catalog.dart';
+import 'package:rucgo/systems/hall/form.dart';
+import 'package:rucgo/systems/hall/form_draft.dart';
+import 'package:rucgo/systems/hall/hall.dart';
+import 'package:rucgo/systems/portal/identity.dart';
+import 'package:rucgo/systems/reserve/reserve.dart';
+import 'package:rucgo/ui/assistant/assistant_page.dart';
+import 'package:rucgo/ui/assistant/assistant_settings_page.dart';
+import 'package:rucgo/ui/today/tiles/tile_specs.dart';
+
+import '../support/hall_engine.dart';
+import '../support/hall_forms.dart';
+import 'fake_data.dart';
+import 'scripted_model.dart';
+
+class _Fixed extends AssistantConfigNotifier {
+  @override
+  Future<AssistantConfig> build() async => const AssistantConfig(
+        provider: LlmProvider.deepseek,
+        llm: LlmConfig(baseUrl: 'https://api.deepseek.com', apiKey: 'sk-test', model: 'deepseek-flash'),
+      );
+
+  @override
+  Future<void> save(AssistantConfig config) async => state = AsyncData(config);
+}
+
+Future<void> _show(WidgetTester tester, Widget page, {required FakeData data, ScriptedModel? model}) async {
+  tester.view.physicalSize = const Size(390 * 3, 1400 * 3);
+  tester.view.devicePixelRatio = 3;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(ProviderScope(
+    retry: (_, _) => null,
+    overrides: [
+      assistantConfigProvider.overrideWith(_Fixed.new),
+      assistantDataProvider.overrideWithValue((_) => data),
+      if (model != null) chatModelFactoryProvider.overrideWithValue((_) => model),
+      modelListProvider.overrideWithValue((_) async => throw const LlmError('offline')),
+    ],
+    child: MaterialApp(
+      localizationsDelegates: L10n.localizationsDelegates,
+      supportedLocales: L10n.supportedLocales,
+      locale: const Locale('zh'),
+      theme: rucTheme(Brightness.light),
+      home: page,
+    ),
+  ));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
+}
+
+Future<void> _settle(WidgetTester tester, [int n = 10]) async {
+  for (var i = 0; i < n; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+Future<void> _ask(WidgetTester tester, String text) async {
+  await tester.enterText(find.byType(TextField), text);
+  await tester.testTextInput.receiveAction(TextInputAction.send);
+  await _settle(tester);
+}
+
+final _nav = TodayNav(openCard: () {}, openTimetable: () {});
+
+final _venue = Venue(site: librarySite, id: 'v', name: '图书馆', floors: 4, opensAt: const Duration(hours: 8), closesAt: const Duration(hours: 22), order: 0, campusId: '');
+final _type = RoomType(venue: _venue, id: 't', name: '研讨间', order: 0);
+
+Room _room(DateTime day) => Room(
+      type: _type,
+      id: 'r1',
+      name: 'B301',
+      address: '二层',
+      floor: '2',
+      capacity: 6,
+      policy: const BookPolicy(minDuration: Duration(minutes: 30), maxDuration: Duration(hours: 4), minUsers: 1, maxUsers: 6, openDays: 3),
+      availability: DayAvailability(date: day, opensAt: const Duration(hours: 8), closesAt: const Duration(hours: 22), slice: const Duration(minutes: 30), blocked: const []),
+    );
+
+void main() {
+  // 用明天：工具按真实的今天判断日子有没有过去。
+  final now = DateTime.now();
+  final day = DateTime(now.year, now.month, now.day + 1);
+  final date = '${day.year}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
+
+  testWidgets('预约卡：约下后能撤销，撤销后变灰、过程里多一步，下一问告诉模型', (tester) async {
+    final cancelled = <String>[];
+    var records = <Reservation>[];
+    final data = FakeData(
+      level: () async => StudyLevel.undergraduate,
+      reservationList: () async => records,
+      catalog: () async => SpaceCatalog(campuses: [CampusGroup(name: '中关村校区', venues: [_venue])], failures: const {}),
+      onRoomTypes: (_) async => [_type],
+      onRooms: (_, d) async => [_room(d)],
+      resources: () async => const [],
+      orders: () async => const [],
+      onRoomForm: (_) async => (useTypes: const [UseType(id: 'u1', name: '学习讨论', order: 0)], extraFields: const <ExtraField>[]),
+      onBookRoom: (room, d, from, to, _, _, _) async {
+        records = [Reservation(site: librarySite, id: 'n1', roomName: room.name, date: d, from: from, to: to, status: 0, statusText: '', signText: '')];
+      },
+      onCancelReservation: (r) async => cancelled.add(r.id),
+    );
+    final model = ScriptedModel([
+      [calls([('c1', 'space_search', {'date': date, 'from': '14:00', 'to': '16:00', 'kind': '研讨'})])],
+      [calls([('c2', 'space_book', {'space': 'sp_1', 'date': date, 'from': '14:00', 'to': '15:00'})])],
+      [const TextDelta('已约下图书馆 B301。'), done],
+      [const TextDelta('好的。'), done],
+    ]);
+    await _show(tester, AssistantPage(nav: _nav), data: data, model: model);
+    await _ask(tester, '明天下午两点约个研讨间');
+    expect(find.text('14:00–15:00'), findsOneWidget);
+    expect(find.text('图书馆 · B301 · 1 人'), findsOneWidget);
+    expect(find.text('已预约'), findsOneWidget);
+
+    await tester.tap(find.text('撤销'));
+    await _settle(tester, 5);
+    expect(cancelled, ['n1']);
+    expect(find.text('已撤销，该时段已释放'), findsOneWidget);
+    expect(find.text('撤销'), findsNothing);
+    // 展开过程行，最后一步是撤销预约。
+    await tester.tap(find.textContaining('预约B301'));
+    await _settle(tester, 5);
+    expect(find.text('撤销预约'), findsOneWidget);
+
+    await _ask(tester, '谢谢');
+    expect(model.requests.last.last.content, startsWith('（App 记录：用户在卡片上按了「撤销」'));
+    expect(model.requests.last.last.content, endsWith('谢谢'));
+    expect(find.text('谢谢'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('申请卡：缺的栏点开补填，补齐后才能提交；提交后换成「已提交，等待审核」', (tester) async {
+    const matter = HallFormMatter(id: 354, name: '户籍材料扫描件线上办理申请', departments: ['保卫处'], views: 10, guide: '', pcOnly: false);
+    Map<int, Map<String, Object?>>? sent;
+    var listed = 0;
+    final launch = HallLaunch(
+      appId: 354,
+      name: matter.name,
+      forms: [
+        HallLaunchForm(
+          form: parseHallForm(syntheticForm([
+            {'key': 'User_1', 'type': 'dUser', 'label': '姓名', 'init': '', 'data': {}},
+            {'key': 'Input_1', 'type': 'dInput', 'label': '联系电话', 'init': '', 'required': true, 'data': {'value': '0'}},
+            {
+              'key': 'Radio_1', 'type': 'dRadio', 'label': '个人户口类型', 'init': [], 'required': true,
+              'data': {'options': [{'name': '集体户', 'value': '1'}, {'name': '家庭户', 'value': '2'}]},
+            },
+          ]), const {'User_1': 'front_readonly'}),
+          prefill: const {'User_1': '张三'},
+        ),
+      ],
+      submitText: '',
+      successText: '',
+      departId: 1,
+      entry: matter.entry,
+    );
+    final data = FakeData(
+      level: () async => StudyLevel.undergraduate,
+      matters: () async => const [matter],
+      onHallLaunch: (_) async => launch,
+      onHallDraft: (l) async => HallDraft.start(
+        await LocalHallEngine.start(testEngineSources()),
+        [for (final f in l.forms) f.form as HallForm],
+        {for (final f in l.forms) (f.form as HallForm).id: f.prefill},
+        appId: l.appId,
+      ),
+      applications: () async => listed++ == 0
+          ? const []
+          : [
+              HallApplication(instId: 9001, appId: 354, name: matter.name, status: 0, statusText: '', node: null, created: DateTime(2026), finished: null, viewPage: Uri.parse('https://service.ruc.edu.cn/'), thirdParty: false),
+            ],
+      onHallSubmit: (_, payload) async {
+        sent = payload;
+        return HallSubmitOutcome.done;
+      },
+    );
+    final model = ScriptedModel([
+      [calls([('c1', 'hall_search', {'query': '户籍材料扫描件'})])],
+      [calls([('c2', 'hall_fill', {'matter': 'm_1', 'fields': {'联系电话': '13800000000'}})])],
+      [const TextDelta('已填好联系电话，户口类型请在卡片上选。'), done],
+    ]);
+    await _show(tester, AssistantPage(nav: _nav), data: data, model: model);
+    await _ask(tester, '帮我申请户籍材料扫描件');
+    expect(find.text('保卫处'), findsOneWidget);
+    expect(find.text('户籍材料扫描件线上办理申请'), findsOneWidget);
+    expect(find.text('张三'), findsOneWidget);
+    expect(find.text('13800000000'), findsOneWidget);
+    expect(find.text('未填写'), findsOneWidget);
+    expect(find.text('姓名由系统带出，其余按你的描述填写。提交后由保卫处审核。'), findsOneWidget);
+    final submit = find.widgetWithText(InkWell, '提交申请');
+    expect(tester.widget<InkWell>(submit.first).onTap, isNull);
+
+    await tester.tap(find.text('未填写'));
+    await _settle(tester, 5);
+    expect(find.text('个人户口类型'), findsNWidgets(2));
+    await tester.tap(find.text('家庭户'));
+    await tester.pump();
+    await tester.tap(find.text('完成'));
+    await _settle(tester, 5);
+    expect(find.text('家庭户'), findsOneWidget);
+
+    await tester.tap(find.text('提交申请'));
+    await _settle(tester, 5);
+    expect(sent![1]!['Radio_1'], {'name': '家庭户', 'value': '2'});
+    expect(find.text('已提交，等待保卫处审核'), findsOneWidget);
+    await tester.tap(find.textContaining('填写「户籍材料扫描件线上办理申请」'));
+    await _settle(tester, 5);
+    expect(find.text('提交申请'), findsOneWidget);
+    expect(find.text('申请号 9001'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('取消卡：研讨间与社区空间各一张，按「取消预约」才取消，取消后变灰', (tester) async {
+    final cancelled = <String>[];
+    final data = FakeData(
+      level: () async => StudyLevel.undergraduate,
+      reservationList: () async => [
+        Reservation(site: librarySite, id: 'r9', roomName: 'B301', date: day, from: const Duration(hours: 14), to: const Duration(hours: 15), status: 0, statusText: '已预约', signText: ''),
+      ],
+      orders: () async => const [
+        ReserveOrder(id: 5, resourceId: 9, resourceName: '品园三楼讨论室', address: '', periodText: '12月2日 9:00-10:00', statusText: '待使用', cancellable: true),
+      ],
+      onCancelReservation: (r) async => cancelled.add(r.id),
+      onCancelCommunity: (o) async => cancelled.add('${o.id}'),
+    );
+    final model = ScriptedModel([
+      [calls([('c1', 'booking_cancel', {})])],
+      [calls([('c2', 'booking_cancel', {'booking': 'bk_1'}), ('c3', 'booking_cancel', {'booking': 'bk_2'})])],
+      [const TextDelta('请在卡片上确认取消。'), done],
+    ]);
+    await _show(tester, AssistantPage(nav: _nav), data: data, model: model);
+    await _ask(tester, '把我的预约都取消了');
+    expect(find.text('14:00–15:00'), findsOneWidget);
+    expect(find.text('B301'), findsOneWidget);
+    expect(find.text('12月2日 9:00-10:00'), findsOneWidget);
+    expect(find.text('品园三楼讨论室'), findsOneWidget);
+    expect(find.text('取消预约'), findsNWidgets(2));
+    expect(cancelled, isEmpty);
+    await tester.tap(find.text('取消预约').first);
+    await _settle(tester, 5);
+    expect(cancelled, ['r9']);
+    expect(find.text('已取消，该时段已释放'), findsOneWidget);
+    expect(find.text('取消预约'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('设置页：执行前确认两行只读，写明说明', (tester) async {
+    await _show(tester, const AssistantSettingsPage(), data: FakeData());
+    await tester.ensureVisible(find.text('执行前确认'));
+    expect(find.text('每次确认'), findsNWidgets(2));
+    expect(find.text('取消预约'), findsOneWidget);
+    expect(find.text('查询直接执行；预约等可撤回的操作直接执行，结果中提供撤销。对话内容会发送至上方的服务。'), findsOneWidget);
+  });
+}

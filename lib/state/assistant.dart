@@ -9,17 +9,23 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../agent/actions.dart';
 import '../agent/agent_loop.dart';
 import '../agent/assistant_data.dart';
 import '../agent/chat.dart';
+import '../agent/hall_filling.dart';
 import '../agent/llm_client.dart';
 import '../agent/prompt.dart';
 import '../agent/results.dart';
 import '../agent/tool.dart';
 import '../systems/booking/booking.dart';
+import '../systems/booking/booking_site.dart';
 import '../systems/booking/space_catalog.dart';
 import '../systems/graduate/grades.dart';
 import '../systems/graduate/timetable.dart';
+import '../systems/hall/engine.dart';
+import '../systems/hall/form.dart';
+import '../systems/hall/form_draft.dart';
 import '../systems/hall/hall.dart';
 import '../systems/portal/identity.dart';
 import '../systems/portal/notice.dart';
@@ -268,6 +274,122 @@ class ProviderAssistantData implements AssistantData {
 
   @override
   Future<HallMessagePage> hallMessages() => _get(hallMessagesProvider.future);
+
+  // 写操作：直接用仓库，做完把各页面缓存着的那份作废，回到那些页面看到的是新的。
+
+  @override
+  Future<({List<UseType> useTypes, List<ExtraField> extraFields})> roomForm(Room room) async {
+    final repo = _container.read(bookingRepositoryProvider);
+    final extra = await repo.extraFields(room);
+    return (useTypes: await repo.useTypes(room.site), extraFields: extra);
+  }
+
+  @override
+  Future<BookingUser> bookingUser(BookingSite site, String number) async {
+    final repo = _container.read(bookingRepositoryProvider);
+    final found = [for (final u in await repo.searchUsers(site, number)) if (u.username == number) u];
+    if (found.isEmpty) throw ArgumentError('没有学号或工号为 $number 的人');
+    if (found.length > 1) throw ArgumentError('学号或工号 $number 对应不止一人');
+    return repo.verifyUser(site, found.single);
+  }
+
+  @override
+  Future<void> bookRoom({
+    required Room room,
+    required DateTime date,
+    required Duration from,
+    required Duration to,
+    required String useTypeId,
+    required List<BookingUser> participants,
+    required Map<String, String> extras,
+  }) async {
+    try {
+      await _container.read(bookingRepositoryProvider).book(
+            room: room,
+            date: date,
+            from: from,
+            to: to,
+            useTypeId: useTypeId,
+            participants: participants,
+            extras: extras,
+          );
+    } finally {
+      _bookingsChanged();
+    }
+  }
+
+  @override
+  Future<void> cancelReservation(Reservation reservation) async {
+    try {
+      await _container.read(bookingRepositoryProvider).cancel(reservation);
+    } finally {
+      _bookingsChanged();
+    }
+  }
+
+  @override
+  Future<ReserveResourceDetail> communityDetail(int resourceId) => _get(reserveResourceProvider(resourceId).future);
+
+  @override
+  Future<ReserveBooked> bookCommunity(int resourceId, List<ReserveSlot> slots) async {
+    try {
+      return await _container.read(reserveRepositoryProvider).book(resourceId, slots);
+    } finally {
+      _bookingsChanged();
+    }
+  }
+
+  @override
+  Future<void> cancelCommunity(ReserveOrder order) async {
+    try {
+      await _container.read(reserveRepositoryProvider).cancel(order);
+    } finally {
+      _bookingsChanged();
+    }
+  }
+
+  /// 下单、取消之后（不论成败：失败也可能已经改了服务端）作废预约记录与可约情况。
+  void _bookingsChanged() {
+    _container
+      ..invalidate(myReservationsProvider)
+      ..invalidate(roomsProvider)
+      ..invalidate(reserveOrdersProvider)
+      ..invalidate(reserveSlotsProvider);
+  }
+
+  @override
+  Future<HallLaunch> hallLaunch(HallFormMatter matter) => _container.read(hallRepositoryProvider).launch(matter);
+
+  @override
+  Future<HallDraft> hallDraft(HallLaunch launch) async {
+    final sources = await _get(hallEngineSourcesProvider.future);
+    final forms = [for (final f in launch.forms) f.form as HallForm];
+    return HallDraft.start(
+      await _container.read(hallEngineStarterProvider)(sources),
+      forms,
+      {for (final f in launch.forms) (f.form as HallForm).id: f.prefill},
+      appId: launch.appId,
+    );
+  }
+
+  @override
+  Future<Map<String, Object?>> hallDataSource(DataSourceRequest request, HallLaunch launch) =>
+      _container.read(hallRepositoryProvider).dataSource(request, launch);
+
+  @override
+  Future<List<Map<String, dynamic>>> hallSearchPeople(HallLaunch launch, HallForm form, String key, String keyword) =>
+      _container.read(hallRepositoryProvider).searchPeople(launch, form, key, keyword);
+
+  @override
+  Future<HallSubmitOutcome> hallSubmit(HallLaunch launch, Map<int, Map<String, Object?>> formData) async {
+    try {
+      return await _container.read(hallRepositoryProvider).submit(launch, formData);
+    } finally {
+      _container
+        ..invalidate(hallApplicationsProvider)
+        ..invalidate(hallCountsProvider);
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -310,6 +432,17 @@ class StepView extends TraceItem {
   final ToolRun? run;
 
   StepView finish(ToolRun run) => StepView(id: id, topic: topic, run: run);
+}
+
+/// 用户在卡片上按下以后做成的一步（撤销预约、取消预约、提交申请），接在这一问的过程
+/// 后面。
+class ActionItem extends TraceItem {
+  const ActionItem(this.kind, {this.number});
+
+  final CardActionKind kind;
+
+  /// 申请号；没有为空。
+  final String? number;
 }
 
 sealed class ChatTurn {
@@ -398,12 +531,21 @@ final assistantChatProvider = NotifierProvider<AssistantChat, ChatState>(Assista
 class AssistantChat extends Notifier<ChatState> {
   /// 短编号在一段对话里一直有效：上一问查到的通知，下一问还能打开。
   RefTable _refs = RefTable();
+
+  /// 本段对话里代填的申请。换新对话时释放（每份各占一个规则引擎）。
+  HallFillings _fillings = HallFillings();
+
+  /// 用户在卡片上做过、模型还不知道的事。下一问时放在问题前面一起发过去。
+  final _unreported = <String>[];
   Completer<void>? _cancel;
   StreamSubscription<AgentEvent>? _run;
 
   @override
   ChatState build() {
-    ref.onDispose(_abandon);
+    ref.onDispose(() {
+      _abandon();
+      _fillings.dispose();
+    });
     return const ChatState();
   }
 
@@ -412,9 +554,13 @@ class AssistantChat extends Notifier<ChatState> {
     if (state.busy) return;
     final question = text.trim();
     if (question.isEmpty) return;
+    // 卡片上的操作不在对话历史里，模型不知道。在用户这句话前面补一段记录：另插一条
+    // 消息会打断「工具调用—结果」的配对，或者成了两条相连的用户消息，有的服务不收。
+    final told = _unreported.isEmpty ? question : '（App 记录：${_unreported.join('')}）\n\n$question';
+    _unreported.clear();
     state = ChatState(
       turns: [...state.turns, UserTurn(question), const ReplyTurn()],
-      history: [...state.history, ChatMessage.user(question)],
+      history: [...state.history, ChatMessage.user(told)],
     );
     final cancel = _cancel = Completer<void>();
     _run = _ask(features, mainCampus, cancel.future).listen(
@@ -440,7 +586,10 @@ class AssistantChat extends Notifier<ChatState> {
     final now = DateTime.now();
     final loop = AgentLoop(
       model: ref.read(chatModelFactoryProvider)(config),
-      tools: ToolBox(assistantTools(features), context: ToolContext(data: data, refs: _refs, now: now)),
+      tools: ToolBox(
+        assistantTools(features),
+        context: ToolContext(data: data, refs: _refs, now: now, fillings: _fillings),
+      ),
     );
     yield* loop.run([ChatMessage.system(systemPrompt(now: now, level: level)), ...state.history], cancelled: cancelled);
   }
@@ -473,6 +622,9 @@ class AssistantChat extends Notifier<ChatState> {
           );
         });
       case StepFinished(:final callId, :final run):
+        for (final card in run.output?.cards ?? const <AssistantCard>[]) {
+          if (_actionOf(card) case final CardAction action) action.onActed = (acted) => _acted(action, acted);
+        }
         _reply((r) => r.copyWith(trace: [
               for (final i in r.trace)
                 if (i is StepView && i.id == callId) i.finish(run) else i,
@@ -499,6 +651,30 @@ class AssistantChat extends Notifier<ChatState> {
     return trace;
   }
 
+  /// 卡片上的一步做成了：接到发出那张卡片的那一问的过程后面，并记下来下一问告诉模型。
+  ///
+  /// 同一个对象（一份申请）可能出现在几问的卡片里，接到最后一次出现它的那一问上。
+  void _acted(CardAction action, CardActed acted) {
+    _unreported.add(acted.modelNote);
+    int? at;
+    for (final (i, turn) in state.turns.indexed) {
+      if (turn is ReplyTurn && turn.cards.any((c) => identical(_actionOf(c), action))) at = i;
+    }
+    // 卡片都在对话里，找不到就是对话已经换过：那张卡片不该还能按。
+    if (at == null) throw StateError('按下的卡片不在当前对话里');
+    final turns = [...state.turns];
+    final reply = turns[at] as ReplyTurn;
+    turns[at] = reply.copyWith(trace: [...reply.trace, ActionItem(acted.kind, number: acted.number)]);
+    state = ChatState(turns: turns, history: state.history);
+  }
+
+  CardAction? _actionOf(AssistantCard card) => switch (card) {
+        SpaceBookedCard(:final booking) => booking,
+        CancelBookingCard(:final cancellation) => cancellation,
+        HallFillCard(:final filling) => filling,
+        _ => null,
+      };
+
   void _reply(ReplyTurn Function(ReplyTurn) update) {
     final turns = [...state.turns];
     turns[turns.length - 1] = update(turns.last as ReplyTurn);
@@ -520,7 +696,18 @@ class AssistantChat extends Notifier<ChatState> {
   /// 新对话：丢下进行中的那一问，清空记录与短编号。
   void reset() {
     _abandon();
+    // 换掉的对话里还有按到一半的卡片（撤销还在路上）：做完了也不再记。
+    for (final turn in state.turns) {
+      if (turn is ReplyTurn) {
+        for (final card in turn.cards) {
+          _actionOf(card)?.onActed = null;
+        }
+      }
+    }
     _refs = RefTable();
+    _fillings.dispose();
+    _fillings = HallFillings();
+    _unreported.clear();
     state = const ChatState();
   }
 }

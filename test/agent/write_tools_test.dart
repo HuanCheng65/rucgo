@@ -1,0 +1,426 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/actions.dart';
+import 'package:rucgo/agent/chat.dart';
+import 'package:rucgo/agent/hall_filling.dart';
+import 'package:rucgo/agent/results.dart';
+import 'package:rucgo/agent/tool.dart';
+import 'package:rucgo/agent/tools/booking_cancel.dart';
+import 'package:rucgo/agent/tools/hall_fill.dart';
+import 'package:rucgo/agent/tools/space_book.dart';
+import 'package:rucgo/systems/booking/booking.dart';
+import 'package:rucgo/systems/booking/booking_site.dart';
+import 'package:rucgo/systems/hall/form.dart';
+import 'package:rucgo/systems/hall/form_draft.dart';
+import 'package:rucgo/systems/hall/hall.dart';
+import 'package:rucgo/systems/reserve/reserve.dart';
+
+import '../support/hall_engine.dart';
+import '../support/hall_forms.dart';
+import 'fake_data.dart';
+
+/// 经过执行器跑一次。
+Future<ToolRun> _run(AgentTool tool, ToolContext context, Map<String, Object?> raw) =>
+    ToolBox([tool], context: context).run(ToolCall(id: 'c', name: tool.name, arguments: jsonEncode(raw)));
+
+Map<String, dynamic> _json(ToolRun run) => jsonDecode(run.content) as Map<String, dynamic>;
+
+final _venue = Venue(site: librarySite, id: 'v', name: '图书馆', floors: 4, opensAt: const Duration(hours: 8), closesAt: const Duration(hours: 22), order: 0, campusId: '');
+final _type = RoomType(venue: _venue, id: 't', name: '研讨间', order: 0);
+final _day = DateTime(2026, 12, 1);
+
+Room _room({int minUsers = 1, List<({Duration from, Duration to})> blocked = const []}) => Room(
+      type: _type,
+      id: 'r1',
+      name: 'B301',
+      address: '二层',
+      floor: '2',
+      capacity: 6,
+      policy: BookPolicy(minDuration: const Duration(minutes: 30), maxDuration: const Duration(hours: 4), minUsers: minUsers, maxUsers: 6, openDays: 3),
+      availability: DayAvailability(date: _day, opensAt: const Duration(hours: 8), closesAt: const Duration(hours: 22), slice: const Duration(minutes: 30), blocked: blocked),
+    );
+
+Reservation _reservation(String id, {Duration from = const Duration(hours: 14), Duration to = const Duration(hours: 15)}) => Reservation(
+      site: librarySite,
+      id: id,
+      roomName: 'B301',
+      date: _day,
+      from: from,
+      to: to,
+      status: 0,
+      statusText: '已预约',
+      signText: '',
+    );
+
+const _useTypes = (useTypes: [UseType(id: 'u1', name: '学习讨论', order: 0), UseType(id: 'u2', name: '小组作业', order: 1)], extraFields: <ExtraField>[]);
+
+void main() {
+  group('space_book', () {
+    test('缺起止时刻、人数不够时不下单，说清缺什么', () async {
+      var booked = 0;
+      final data = FakeData(
+        onRooms: (_, _) async => [_room(minUsers: 3)],
+        onRoomForm: (_) async => _useTypes,
+        onBookRoom: (_, _, _, _, _, _, _) async => booked++,
+      );
+      final context = contextWith(data);
+      final ref = context.refs.put('sp', 'room', RoomLink(_room(minUsers: 3), _day));
+      final out = _json(await _run(const SpaceBookTool(), context, {'space': ref, 'date': '2026-12-01'}));
+      expect(out['booked'], false);
+      expect(out['missing'], [
+        'from：从几点开始',
+        'to：到几点结束',
+        'participants：本空间需 3 人及以上，还要 2 位参与人的学号或工号',
+      ]);
+      expect(booked, 0);
+    });
+
+    test('约下研讨间：约完认出新的那条记录，卡上能撤销，撤销后记一笔', () async {
+      final calls = <String>[];
+      var records = [_reservation('old', from: const Duration(hours: 9), to: const Duration(hours: 10))];
+      final data = FakeData(
+        reservationList: () async => records,
+        onRooms: (_, _) async => [_room()],
+        onRoomForm: (_) async => _useTypes,
+        onBookingUser: (site, n) async => BookingUser(username: n, fullName: '同学', id: 'id-$n'),
+        onBookRoom: (room, date, from, to, useType, people, extras) async {
+          calls.add('book ${room.name} ${from.inHours}-${to.inHours} $useType ${[for (final p in people) p.id]}');
+          records = [...records, _reservation('new')];
+        },
+        onCancelReservation: (r) async => calls.add('cancel ${r.id}'),
+      );
+      final context = contextWith(data);
+      final ref = context.refs.put('sp', 'room', RoomLink(_room(), _day));
+      final run = await _run(const SpaceBookTool(), context, {
+        'space': ref,
+        'date': '2026-12-01',
+        'from': '14:00',
+        'to': '15:00',
+        'participants': ['2023000001'],
+        'purpose': '小组作业',
+      });
+      final out = _json(run);
+      expect(out['booked'], true);
+      expect(out['people'], '2 人');
+      expect(calls, ['book B301 14-15 u2 [id-2023000001]']);
+      final booking = (run.output!.cards.single as SpaceBookedCard).booking;
+      expect(booking.canUndo, true);
+      CardActed? acted;
+      booking.onActed = (a) => acted = a;
+      await booking.undo();
+      expect(calls.last, 'cancel new');
+      expect(booking.state, SpaceBookingState.undone);
+      expect(acted?.kind, CardActionKind.undoBooking);
+      expect(acted?.modelNote, contains('2026-12-01 14:00-15:00 图书馆 · B301'));
+    });
+
+    test('约成了却认不出是哪条：不给撤销，并告诉模型', () async {
+      final data = FakeData(
+        reservationList: () async => const [],
+        onRooms: (_, _) async => [_room()],
+        onRoomForm: (_) async => _useTypes,
+        onBookRoom: (_, _, _, _, _, _, _) async {},
+      );
+      final context = contextWith(data);
+      final ref = context.refs.put('sp', 'room', RoomLink(_room(), _day));
+      final run = await _run(const SpaceBookTool(), context, {'space': ref, 'date': '2026-12-01', 'from': '14:00', 'to': '15:00'});
+      expect(_json(run)['note'], contains('不给撤销'));
+      expect((run.output!.cards.single as SpaceBookedCard).booking.canUndo, false);
+    });
+
+    test('约成以后取不到记录：照样报约成，只是不给撤销', () async {
+      var booked = false;
+      final data = FakeData(
+        reservationList: () async => booked ? throw const BookingRejected(message: '访问过于频繁 请稍后再试') : const <Reservation>[],
+        onRooms: (_, _) async => [_room()],
+        onRoomForm: (_) async => _useTypes,
+        onBookRoom: (_, _, _, _, _, _, _) async => booked = true,
+      );
+      final context = contextWith(data);
+      final ref = context.refs.put('sp', 'room', RoomLink(_room(), _day));
+      final run = await _run(const SpaceBookTool(), context, {'space': ref, 'date': '2026-12-01', 'from': '14:00', 'to': '15:00'});
+      expect(run.failure, isNull);
+      expect(_json(run)['booked'], true);
+      expect((run.output!.cards.single as SpaceBookedCard).booking.canUndo, false);
+    });
+
+    test('时段已被占、没对齐到格、超出时长都不下单', () async {
+      final data = FakeData(
+        onRooms: (_, _) async => [_room(blocked: [(from: const Duration(hours: 14), to: const Duration(hours: 15))])],
+        onRoomForm: (_) async => _useTypes,
+      );
+      final context = contextWith(data);
+      final ref = context.refs.put('sp', 'room', RoomLink(_room(), _day));
+      Future<String> fail(String from, String to) async =>
+          (await _run(const SpaceBookTool(), context, {'space': ref, 'date': '2026-12-01', 'from': from, 'to': to})).failure!;
+      expect(await fail('14:00', '15:00'), contains('不是空着的'));
+      expect(await fail('16:10', '17:00'), contains('对齐'));
+      expect(await fail('09:00', '17:00'), contains('30-240 分钟'));
+    });
+
+    test('社区空间：按整段时段约，约完认出新的那一单', () async {
+      List<ReserveSlot>? sent;
+      var orders = <ReserveOrder>[];
+      ReserveSlot slot(int id, int h) => ReserveSlot(timeId: id, date: _day, label: '$h:00-${h + 1}:00', from: Duration(hours: h), to: Duration(hours: h + 1), status: 1, margin: 1, total: 1, opensOn: null);
+      final data = FakeData(
+        onCommunityDetail: (_) async => _detail(),
+        onSlots: (_, _) async => [slot(1, 14), slot(2, 15), slot(3, 16)],
+        orders: () async => orders,
+        onBookCommunity: (id, slots) async {
+          sent = slots;
+          orders = [const ReserveOrder(id: 77, resourceId: 9, resourceName: '品园三楼讨论室', address: '', periodText: '', statusText: '', cancellable: true)];
+          return const ReserveDone();
+        },
+      );
+      final context = contextWith(data);
+      final ref = context.refs.put('sp', 'community', const CommunityLink(9, '品园三楼讨论室'));
+      final run = await _run(const SpaceBookTool(), context, {'space': ref, 'date': '2026-12-01', 'from': '14:00', 'to': '16:00'});
+      expect(_json(run)['booked'], true);
+      expect([for (final s in sent!) s.timeId], [1, 2]);
+      expect((run.output!.cards.single as SpaceBookedCard).booking.record, isA<CommunityRecord>());
+      // 对不上时段边界的不约。
+      final bad = await _run(const SpaceBookTool(), context, {'space': ref, 'date': '2026-12-01', 'from': '14:30', 'to': '16:00'});
+      expect(bad.failure, contains('按整段时段约'));
+    });
+
+    test('社区空间约成以后取不到记录：照样报约成，不给撤销', () async {
+      var booked = false;
+      final data = FakeData(
+        onCommunityDetail: (_) async => _detail(),
+        onSlots: (_, _) async => [
+          ReserveSlot(timeId: 1, date: _day, label: '14:00-15:00', from: const Duration(hours: 14), to: const Duration(hours: 15), status: 1, margin: 1, total: 1, opensOn: null),
+        ],
+        orders: () async => booked ? throw Exception('断网') : const <ReserveOrder>[],
+        onBookCommunity: (_, _) async {
+          booked = true;
+          return const ReserveDone();
+        },
+      );
+      final context = contextWith(data);
+      final ref = context.refs.put('sp', 'community', const CommunityLink(9, '品园三楼讨论室'));
+      final run = await _run(const SpaceBookTool(), context, {'space': ref, 'date': '2026-12-01', 'from': '14:00', 'to': '15:00'});
+      expect(_json(run)['booked'], true);
+      expect((run.output!.cards.single as SpaceBookedCard).booking.record, isNull);
+    });
+
+    test('社区空间要另填申请表的，交给预约页', () async {
+      final data = FakeData(onCommunityDetail: (_) async => _detail(related: 543));
+      final context = contextWith(data);
+      final ref = context.refs.put('sp', 'community', const CommunityLink(9, '大型研讨室'));
+      final run = await _run(const SpaceBookTool(), context, {'space': ref, 'date': '2026-12-01', 'from': '14:00', 'to': '15:00'});
+      expect(run.failure, contains('app_open'));
+    });
+  });
+
+  group('booking_cancel', () {
+    test('不给编号时列出能取消的；给了编号只放卡片，按了才取消', () async {
+      final cancelled = <String>[];
+      final data = FakeData(
+        reservationList: () async => [
+          _reservation('a'),
+          Reservation(site: librarySite, id: 'past', roomName: 'B302', date: DateTime(2026, 11, 1), from: Duration.zero, to: Duration.zero, status: 0, statusText: '', signText: ''),
+        ],
+        orders: () async => const [
+          ReserveOrder(id: 5, resourceId: 9, resourceName: '品园三楼讨论室', address: '', periodText: '12月2日 9:00-10:00', statusText: '待使用', cancellable: true),
+        ],
+        onCancelReservation: (r) async => cancelled.add(r.id),
+      );
+      final context = contextWith(data);
+      final list = _json(await _run(const BookingCancelTool(), context, {}));
+      expect([for (final b in list['bookings'] as List) b['id']], ['bk_1', 'bk_2']);
+      expect((list['bookings'] as List).first['time'], '2026-12-01（周二）14:00-15:00');
+
+      final run = await _run(const BookingCancelTool(), context, {'booking': 'bk_1'});
+      expect(_json(run)['waiting_for_user'], contains('按「取消预约」后才会取消'));
+      expect(cancelled, isEmpty);
+      final cancellation = (run.output!.cards.single as CancelBookingCard).cancellation;
+      CardActed? acted;
+      cancellation.onActed = (a) => acted = a;
+      await cancellation.cancel();
+      expect(cancelled, ['a']);
+      expect(cancellation.state, CancellationState.cancelled);
+      expect(acted?.kind, CardActionKind.cancelBooking);
+    });
+
+    test('取消失败时回到可按的状态，错误交给界面', () async {
+      final data = FakeData(onCancelReservation: (_) async => throw const BookingRejected(message: '已开始使用，不能取消'));
+      final context = contextWith(data);
+      context.refs.put('bk', 'x', RoomRecord(_reservation('a')));
+      final run = await _run(const BookingCancelTool(), context, {'booking': 'bk_1'});
+      final cancellation = (run.output!.cards.single as CancelBookingCard).cancellation;
+      await expectLater(cancellation.cancel(), throwsA(isA<BookingRejected>()));
+      expect(cancellation.state, CancellationState.pending);
+    });
+  });
+
+  group('hall_fill / hall_submit', () {
+    const matter = HallFormMatter(id: 354, name: '户籍材料扫描件线上办理申请', departments: ['保卫处'], views: 0, guide: '', pcOnly: false);
+
+    HallLaunch launch(List<Map<String, Object?>> fields, {Map<String, dynamic> auth = const {}, List<String> steps = const []}) =>
+        HallLaunch(
+          appId: 354,
+          name: matter.name,
+          forms: [
+            HallLaunchForm(form: parseHallForm(syntheticForm(fields), auth), prefill: const {'User_1': '张三'}),
+          ],
+          submitText: '',
+          successText: '',
+          departId: 1,
+          entry: matter.entry,
+          stepNames: steps,
+        );
+
+    final fields = <Map<String, Object?>>[
+      {'key': 'User_1', 'type': 'dUser', 'label': '姓名', 'init': '', 'data': {}},
+      {'key': 'Input_1', 'type': 'dInput', 'label': '联系电话', 'init': '', 'required': true, 'data': {'value': '0'}},
+      {
+        'key': 'Radio_1', 'type': 'dRadio', 'label': '个人户口类型', 'init': [], 'required': true,
+        'data': {'options': [{'name': '集体户', 'value': '1'}, {'name': '家庭户', 'value': '2'}]},
+      },
+      {'key': 'Calendar_1', 'type': 'dCalendar', 'label': '预约办理日期', 'init': '', 'data': dateSettings()},
+      {'key': 'MultiInput_1', 'type': 'dmultiInputs', 'label': '借用户口办理事项', 'init': '', 'required': true, 'data': {}},
+    ];
+
+    FakeData data(HallLaunch l, {List<HallApplication> Function()? applications, void Function(Map<int, Map<String, Object?>>)? submitted}) {
+      var calls = 0;
+      return FakeData(
+        matters: () async => const [matter],
+        onHallLaunch: (_) async => l,
+        onHallDraft: (l) async => HallDraft.start(
+          await startTestEngine(),
+          [for (final f in l.forms) f.form as HallForm],
+          {for (final f in l.forms) (f.form as HallForm).id: f.prefill},
+          appId: l.appId,
+        ),
+        applications: () async => applications == null ? const [] : (calls++ == 0 ? const [] : applications()),
+        onHallSubmit: (_, payload) async {
+          submitted?.call(payload);
+          return HallSubmitOutcome.done;
+        },
+      );
+    }
+
+    test('按栏目名填：文字、单选、日期；系统带出的不填；缺的列出来', () async {
+      final fillings = HallFillings();
+      addTearDown(fillings.dispose);
+      final context = contextWith(data(launch(fields, auth: const {'User_1': 'front_readonly'})), fillings: fillings);
+      final ref = context.refs.put('m', 'false:354', matter);
+      final run = await _run(const HallFillTool(), context, {
+        'matter': ref,
+        'fields': {'联系电话': '13800000000', '个人户口类型': '集体', '预约办理日期': '2026-12-03'},
+      });
+      expect(run.failure, isNull, reason: run.content);
+      final out = _json(run);
+      final byName = {for (final f in out['fields'] as List) f['name']: f};
+      expect(byName['姓名'], {'name': '姓名', 'value': '张三', 'by_system': true});
+      expect(byName['联系电话']['value'], '13800000000');
+      expect(byName['个人户口类型']['value'], '集体户');
+      expect(byName['预约办理日期']['value'], isNotNull);
+      expect(out['missing'], ['借用户口办理事项']);
+      final card = run.output!.cards.single as HallFillCard;
+      expect(card.filling.prefilled.map((f) => f.label), ['姓名']);
+      expect(card.filling.missing.map((f) => f.label), ['借用户口办理事项']);
+    });
+
+    test('认不出的栏目、不在选项里的值写进 not_filled，其余照填', () async {
+      final fillings = HallFillings();
+      addTearDown(fillings.dispose);
+      final context = contextWith(data(launch(fields)), fillings: fillings);
+      final ref = context.refs.put('m', 'false:354', matter);
+      final out = _json(await _run(const HallFillTool(), context, {
+        'matter': ref,
+        'fields': {'邮箱': 'a@b.c', '个人户口类型': '集体宿舍', '借用户口办理事项': '办理护照'},
+      }));
+      expect(out['not_filled'], [
+        startsWith('表上没有「邮箱」这一栏'),
+        '「个人户口类型」的选项是：集体户、家庭户，「集体宿舍」不在其中',
+      ]);
+      expect((out['fields'] as List).firstWhere((f) => f['name'] == '借用户口办理事项')['value'], '办理护照');
+    });
+
+    test('再调一次接着填；hall_submit 只放卡片，不提交；按钮按下才提交并认出申请号', () async {
+      final fillings = HallFillings();
+      addTearDown(fillings.dispose);
+      Map<int, Map<String, Object?>>? payload;
+      final l = launch(fields);
+      final context = contextWith(
+        data(l, applications: () => [
+              HallApplication(instId: 9001, appId: 354, name: matter.name, status: 0, statusText: '进行中', node: null, created: DateTime(2026, 11, 30), finished: null, viewPage: Uri.parse('https://service.ruc.edu.cn/'), thirdParty: false),
+            ], submitted: (p) => payload = p),
+        fillings: fillings,
+      );
+      final ref = context.refs.put('m', 'false:354', matter);
+      await _run(const HallFillTool(), context, {'matter': ref, 'fields': {'联系电话': '13800000000', '个人户口类型': '家庭户'}});
+      final second = await _run(const HallFillTool(), context, {'matter': ref, 'fields': {'借用户口办理事项': '办理护照'}});
+      expect(_json(second)['missing'], isEmpty);
+      final submit = await _run(const HallSubmitTool(), context, {'matter': ref});
+      expect(_json(submit)['waiting_for_user'], contains('按「提交申请」才会提交'));
+      expect(payload, isNull);
+
+      final filling = (submit.output!.cards.single as HallFillCard).filling;
+      expect((second.output!.cards.single as HallFillCard).version, isNot(filling.version));
+      CardActed? acted;
+      filling.onActed = (a) => acted = a;
+      await filling.submit();
+      expect(payload![1]!['Input_1'], '13800000000');
+      expect(payload![1]!['Radio_1'], {'name': '家庭户', 'value': '2'});
+      expect(filling.state, HallFillState.submitted);
+      expect(acted?.number, '9001');
+      expect(acted?.modelNote, contains('申请号 9001'));
+      // 提交过的不再接着填：再填同一个事项另起一份。
+      expect(fillings.open(354), isNull);
+    });
+
+    test('还有必填栏空着时 hall_submit 列出来', () async {
+      final fillings = HallFillings();
+      addTearDown(fillings.dispose);
+      final context = contextWith(data(launch(fields)), fillings: fillings);
+      final ref = context.refs.put('m', 'false:354', matter);
+      await _run(const HallFillTool(), context, {'matter': ref});
+      final out = _json(await _run(const HallSubmitTool(), context, {'matter': ref}));
+      expect(out['missing'], ['联系电话', '个人户口类型', '借用户口办理事项']);
+    });
+
+    test('分步骤、要上传附件、只能电脑办的事项交给 app_open', () async {
+      Future<String?> failure(HallLaunch l, {HallFormMatter m = matter}) async {
+        final fillings = HallFillings();
+        addTearDown(fillings.dispose);
+        final context = contextWith(data(l), fillings: fillings);
+        final ref = context.refs.put('m', 'x', m);
+        return (await _run(const HallFillTool(), context, {'matter': ref})).failure;
+      }
+
+      expect(await failure(launch(fields, steps: ['填写', '确认'])), contains('分 2 步'));
+      expect(
+        await failure(launch([
+          {'key': 'File_1', 'type': 'dFile', 'label': '签章文件', 'init': [], 'required': true, 'data': {'filenum': 1, 'filesize': 10}},
+        ])),
+        anyOf(contains('签章文件'), contains('网页办理')),
+      );
+      expect(
+        await failure(launch(fields), m: const HallFormMatter(id: 1, name: 'x', departments: [], views: 0, guide: '', pcOnly: true)),
+        contains('电脑端'),
+      );
+    });
+  });
+}
+
+ReserveResourceDetail _detail({int? related}) => ReserveResourceDetail(
+      id: 9,
+      name: '品园三楼讨论室',
+      campus: '',
+      building: '',
+      address: '',
+      capacity: 8,
+      notice: '',
+      subType: 0,
+      needsReason: false,
+      needsTeamSize: false,
+      needsCaptcha: false,
+      rangeType: 'd',
+      daysAhead: (0, 2),
+      slotLimit: null,
+      relatedMatterId: related,
+      relatedMatterName: related == null ? null : '一站式学生社区空间预约申请表',
+    );

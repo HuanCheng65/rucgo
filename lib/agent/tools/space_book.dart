@@ -1,0 +1,261 @@
+import '../../systems/booking/booking.dart';
+import '../../systems/reserve/reserve.dart';
+import '../actions.dart';
+import '../results.dart';
+import '../tool.dart';
+import 'format.dart';
+
+/// 约下一处空间的一段时间。约了能撤，所以直接约，结果卡上给「撤销」。
+///
+/// 参数不全（缺时段、人数不够要邀请别人、空间要另填的字段）时不下单，先把缺的告诉
+/// 模型，由它问用户。
+class SpaceBookTool extends AgentTool {
+  const SpaceBookTool();
+
+  @override
+  String get name => 'space_book';
+
+  @override
+  String get description => '替用户预约 space_search 找到的一处空间（编号 sp_）。'
+      '用户明确说要约哪一处、哪个时段时用；只是问有没有空，用 space_search。'
+      'space 给 sp_ 编号；date 给日期；from、to 给起止时刻（HH:MM），要落在 space_search 给的空闲时段里。'
+      'participants 是除用户本人以外的参与人学号或工号（空间要求多人时必须给够）；purpose 是用途名称，不给用默认的；'
+      'extras 是空间要另填的字段，按字段名给值。'
+      '参数不全时不会下单，结果里的 missing 写着缺什么，问清楚用户后再调用。'
+      '约成后回复下方有预约卡，卡上有「撤销」，回复里不必再问是否确认。';
+
+  @override
+  Map<String, Object?> get parameters => {
+        'type': 'object',
+        'properties': {
+          'space': {'type': 'string', 'description': 'space_search 给的 sp_ 编号'},
+          'date': {'type': 'string', 'description': '哪一天，YYYY-MM-DD'},
+          'from': {'type': 'string', 'description': '开始时刻，HH:MM'},
+          'to': {'type': 'string', 'description': '结束时刻，HH:MM'},
+          'participants': {
+            'type': 'array',
+            'items': {'type': 'string'},
+            'description': '除本人以外的参与人学号或工号',
+          },
+          'purpose': {'type': 'string', 'description': '用途名称'},
+          'extras': {
+            'type': 'object',
+            'additionalProperties': {'type': 'string'},
+            'description': '空间要另填的字段，字段名 → 值',
+          },
+        },
+        'required': ['space', 'date'],
+      };
+
+  @override
+  Set<String> get sites => {Sites.booking, Sites.hall};
+
+  @override
+  StepTopic topic(ToolArgs args, ToolContext context) {
+    final ref = args.string('space');
+    final link = ref == null ? null : context.refs.peek<AppLink>(ref);
+    return SpaceBookTopic(switch (link) {
+      RoomLink(:final room) => room.name,
+      CommunityLink(:final name) => name,
+      _ => null,
+    });
+  }
+
+  @override
+  Future<ToolOutput> run(ToolArgs args, ToolContext context) async {
+    final ref = args.string('space') ?? (throw const ToolArgumentError('space 必填'));
+    final date = args.date('date') ?? (throw const ToolArgumentError('date 必填'));
+    final link = context.refs.get<AppLink>(ref, '空间');
+    final from = args.clock('from');
+    final to = args.clock('to');
+    final missing = <String>[
+      if (from == null) 'from：从几点开始',
+      if (to == null) 'to：到几点结束',
+    ];
+    if (from != null && to != null && to <= from) throw const ToolArgumentError('to 要晚于 from');
+    if (date.isBefore(context.today)) throw const ToolArgumentError('不能约已经过去的日子');
+    return switch (link) {
+      RoomLink() => _room(link, date, from, to, missing, args, context),
+      CommunityLink() => _community(link, date, from, to, missing, context),
+      _ => throw ToolArgumentError('$ref 不是 space_search 给的空间编号'),
+    };
+  }
+
+  /// 约成以后再取一次记录，认出这一单。**此时已经约下了**：取不到记录只是认不出、
+  /// 不给撤销，不能让整个调用报错，否则模型会告诉用户没约上。
+  static Future<List<T>?> _afterWrite<T>(Future<List<T>> Function() read) async {
+    try {
+      return await read();
+    } on Object {
+      return null;
+    }
+  }
+
+  static ToolOutput _missing(List<String> missing) => ToolOutput(data: {
+        'booked': false,
+        'missing': missing,
+        'note': '参数不全，没有下单。问清楚用户后带上这些再调用。',
+      });
+
+  Future<ToolOutput> _room(
+    RoomLink link,
+    DateTime date,
+    Duration? from,
+    Duration? to,
+    List<String> missing,
+    ToolArgs args,
+    ToolContext context,
+  ) async {
+    final data = context.data;
+    if (date != link.date) {
+      throw ToolArgumentError('${link.room.name} 的编号是按 ${ymd(link.date)} 查到的，要约别的日子请先用 space_search 查那一天');
+    }
+    // 重取这一天的占用：从查到现在，可能已经被别人约走了一段。
+    final room = (await data.rooms(link.room.type, date)).where((r) => r.id == link.room.id).firstOrNull ??
+        (throw ToolUnavailable('${link.room.name} 这一天已不开放预约'));
+    final policy = room.policy;
+    final numbers = args.strings('participants') ?? const [];
+    final people = numbers.length + 1;
+    if (people < policy.minUsers) {
+      missing.add('participants：本空间需 ${policy.minUsers} 人及以上，还要 ${policy.minUsers - people} 位参与人的学号或工号');
+    }
+    if (people > policy.maxUsers) throw ToolArgumentError('本空间最多 ${policy.maxUsers} 人，给了 $people 人（含本人）');
+
+    final form = await data.roomForm(room);
+    final unsupported = [for (final f in form.extraFields) if (f.kind == ExtraFieldKind.unsupported) f.label];
+    if (unsupported.isNotEmpty) {
+      throw ToolUnavailable('本空间需填写附加信息（${unsupported.join('、')}），要在预约页里填。请用 app_open（target 为 space）打开它的预约页。');
+    }
+    final given = <String, String>{
+      for (final e in (args.raw['extras'] as Map? ?? const {}).entries) '${e.key}'.trim(): '${e.value}'.trim(),
+    };
+    final extras = <String, String>{};
+    for (final f in form.extraFields) {
+      final value = given[f.label] ?? given[f.field];
+      if (value != null && value.isNotEmpty) {
+        extras[f.field] = value;
+      } else if (f.required) {
+        missing.add('extras.${f.label}：本空间要填写');
+      }
+    }
+    final purposeName = args.string('purpose');
+    final useType = purposeName == null
+        ? form.useTypes.firstOrNull
+        : form.useTypes.where((u) => u.name == purposeName).firstOrNull ??
+            (throw ToolArgumentError('用途只能是：${[for (final u in form.useTypes) u.name].join('、')}'));
+    if (useType == null) throw const ToolUnavailable('这个预约系统没有给出可选的用途，无法下单');
+    if (missing.isNotEmpty) return _missing(missing);
+
+    final length = to! - from!;
+    final a = room.availability;
+    if ((from - a.opensAt).inMinutes % a.slice.inMinutes != 0 || (to - a.opensAt).inMinutes % a.slice.inMinutes != 0) {
+      throw ToolArgumentError('起止要对齐到 ${a.slice.inMinutes} 分钟一格，从 ${clockOf(a.opensAt)} 起算');
+    }
+    if (length < policy.minDuration || length > policy.maxDuration) {
+      throw ToolArgumentError('本空间一次可约 ${policy.minDuration.inMinutes}-${policy.maxDuration.inMinutes} 分钟');
+    }
+    if (from < a.opensAt || to > a.closesAt || !a.isFree(from, to)) {
+      throw ToolArgumentError('${clockOf(from)}-${clockOf(to)} 不是空着的，请先用 space_search 查空闲时段');
+    }
+
+    final participants = [for (final n in numbers) await data.bookingUser(room.site, n.trim())];
+    final before = {for (final r in await data.reservations()) r.id};
+    await data.bookRoom(
+      room: room,
+      date: date,
+      from: from,
+      to: to,
+      useTypeId: useType.id,
+      participants: participants,
+      extras: extras,
+    );
+    // 下单接口不回记录标识：约完再取一次记录，多出来的、时段对得上的那条就是这一单，
+    // 撤销用它。不比房间名：记录里的名字与房间清单里的未必一字不差。
+    final added = await _afterWrite(() async => [
+          for (final r in await data.reservations())
+            if (!before.contains(r.id) && r.date == date && r.from == from && r.to == to) r,
+        ]);
+    final slot = BookedSlot(place: '${room.type.venue.name} · ${room.name}', date: date, from: from, to: to, people: people);
+    final booking = SpaceBooking(
+      slot: slot,
+      record: added?.length == 1 ? RoomRecord(added!.single) : null,
+      data: data,
+    );
+    return ToolOutput(
+      data: {
+        'booked': true,
+        'place': slot.place,
+        'time': '${ymd(date)}（${weekdayName(date)}）${clockOf(from)}-${clockOf(to)}',
+        'people': '$people 人',
+        'purpose': useType.name,
+        if (booking.record == null) 'note': '已约成，但没在预约记录里认出这一条，卡片上不给撤销。用户要撤销请到「我的预约」里取消。',
+      },
+      cards: [SpaceBookedCard(booking)],
+    );
+  }
+
+  Future<ToolOutput> _community(
+    CommunityLink link,
+    DateTime date,
+    Duration? from,
+    Duration? to,
+    List<String> missing,
+    ToolContext context,
+  ) async {
+    final data = context.data;
+    final detail = await data.communityDetail(link.resourceId);
+    if (detail.webOnlyReasons.isNotEmpty || detail.relatedMatterId != null) {
+      throw ToolUnavailable('${link.name} 预约时要另填信息${detail.relatedMatterName == null ? '' : '（${detail.relatedMatterName}）'}，'
+          '助手约不了。请用 app_open（target 为 space）打开它的预约页。');
+    }
+    if (missing.isNotEmpty) return _missing(missing);
+    final slots = await data.communitySlots(link.resourceId, date);
+    final picked = [for (final s in slots) if (s.from >= from! && s.to <= to!) s]..sort((a, b) => a.from.compareTo(b.from));
+    final covered = picked.isNotEmpty &&
+        picked.first.from == from &&
+        picked.last.to == to &&
+        [for (var i = 1; i < picked.length; i++) picked[i - 1].to == picked[i].from].every((ok) => ok);
+    if (!covered) {
+      throw ToolArgumentError('${link.name} 按整段时段约，${clockOf(from!)}-${clockOf(to!)} 对不上这一天的时段：'
+          '${[for (final s in slots) s.label].join('、')}');
+    }
+    final closed = [for (final s in picked) if (!s.bookable) s.label];
+    if (closed.isNotEmpty) throw ToolArgumentError('${closed.join('、')} 不能约，请先用 space_search 查空闲时段');
+    if (detail.slotLimit case final int limit when picked.length > limit) {
+      throw ToolArgumentError('${link.name} 一次最多约 $limit 个时段');
+    }
+
+    final before = {for (final o in await data.communityOrders()) o.id};
+    final booked = await data.bookCommunity(link.resourceId, picked);
+    switch (booked) {
+      case ReservePendingApplication():
+        throw const ToolUnavailable('这处空间有一条约了还没填申请表的预约，要先去填完或取消。请用 app_open（target 为 space）打开它。');
+      case ReserveNeedsApplication():
+        return const ToolOutput(data: {
+          'booked': true,
+          'note': '时段已占下，但还要填一张申请表才算约成。请用 app_open（target 为 space）打开这处空间，由用户去填。',
+        });
+      case ReserveDone():
+        break;
+    }
+    final added = await _afterWrite(() async => [
+          for (final o in await data.communityOrders())
+            if (!before.contains(o.id) && o.resourceId == link.resourceId) o,
+        ]);
+    final slot = BookedSlot(place: link.name, date: date, from: from!, to: to!);
+    final booking = SpaceBooking(
+      slot: slot,
+      record: added?.length == 1 ? CommunityRecord(added!.single) : null,
+      data: data,
+    );
+    return ToolOutput(
+      data: {
+        'booked': true,
+        'place': link.name,
+        'time': '${ymd(date)}（${weekdayName(date)}）${clockOf(from)}-${clockOf(to)}',
+        if (booking.record == null) 'note': '已约成，但没在预约记录里认出这一条，卡片上不给撤销。用户要撤销请到社区空间的预约记录里取消。',
+      },
+      cards: [SpaceBookedCard(booking)],
+    );
+  }
+}

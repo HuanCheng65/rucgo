@@ -1,7 +1,12 @@
 import 'package:rucgo/agent/assistant_data.dart';
+import 'package:rucgo/agent/hall_filling.dart';
 import 'package:rucgo/agent/tool.dart';
 import 'package:rucgo/state/smartcard.dart';
 import 'package:rucgo/systems/booking/booking.dart';
+import 'package:rucgo/systems/booking/booking_site.dart';
+import 'package:rucgo/systems/hall/engine.dart';
+import 'package:rucgo/systems/hall/form.dart';
+import 'package:rucgo/systems/hall/form_draft.dart';
 import 'package:rucgo/systems/booking/space_catalog.dart';
 import 'package:rucgo/systems/graduate/grades.dart';
 import 'package:rucgo/systems/graduate/timetable.dart';
@@ -53,7 +58,33 @@ class FakeData implements AssistantData {
     this.applications,
     this.counts,
     this.messages,
+    this.onRoomForm,
+    this.onBookingUser,
+    this.onBookRoom,
+    this.onCancelReservation,
+    this.onCommunityDetail,
+    this.onBookCommunity,
+    this.onCancelCommunity,
+    this.onHallLaunch,
+    this.onHallDraft,
+    this.onHallDataSource,
+    this.onSearchPeople,
+    this.onHallSubmit,
   });
+
+  final Future<({List<UseType> useTypes, List<ExtraField> extraFields})> Function(Room)? onRoomForm;
+  final Future<BookingUser> Function(BookingSite, String)? onBookingUser;
+  final Future<void> Function(Room room, DateTime date, Duration from, Duration to, String useTypeId,
+      List<BookingUser> participants, Map<String, String> extras)? onBookRoom;
+  final Future<void> Function(Reservation)? onCancelReservation;
+  final Future<ReserveResourceDetail> Function(int)? onCommunityDetail;
+  final Future<ReserveBooked> Function(int, List<ReserveSlot>)? onBookCommunity;
+  final Future<void> Function(ReserveOrder)? onCancelCommunity;
+  final Future<HallLaunch> Function(HallFormMatter)? onHallLaunch;
+  final Future<HallDraft> Function(HallLaunch)? onHallDraft;
+  final Future<Map<String, Object?>> Function(DataSourceRequest, HallLaunch)? onHallDataSource;
+  final Future<List<Map<String, dynamic>>> Function(String key, String keyword)? onSearchPeople;
+  final Future<HallSubmitOutcome> Function(HallLaunch, Map<int, Map<String, Object?>>)? onHallSubmit;
 
   final Future<StudyLevel?> Function()? level;
   final Future<List<ScheduleDay>> Function(DateTime, DateTime)? onSchedule;
@@ -138,12 +169,63 @@ class FakeData implements AssistantData {
   Future<HallCounts> hallCounts() => _need(counts, 'hallCounts')();
   @override
   Future<HallMessagePage> hallMessages() => _need(messages, 'hallMessages')();
+
+  @override
+  Future<({List<UseType> useTypes, List<ExtraField> extraFields})> roomForm(Room room) =>
+      _need(onRoomForm, 'roomForm')(room);
+
+  @override
+  Future<BookingUser> bookingUser(BookingSite site, String number) => _need(onBookingUser, 'bookingUser')(site, number);
+
+  @override
+  Future<void> bookRoom({
+    required Room room,
+    required DateTime date,
+    required Duration from,
+    required Duration to,
+    required String useTypeId,
+    required List<BookingUser> participants,
+    required Map<String, String> extras,
+  }) =>
+      _need(onBookRoom, 'bookRoom')(room, date, from, to, useTypeId, participants, extras);
+
+  @override
+  Future<void> cancelReservation(Reservation reservation) =>
+      _need(onCancelReservation, 'cancelReservation')(reservation);
+
+  @override
+  Future<ReserveResourceDetail> communityDetail(int resourceId) => _need(onCommunityDetail, 'communityDetail')(resourceId);
+
+  @override
+  Future<ReserveBooked> bookCommunity(int resourceId, List<ReserveSlot> slots) =>
+      _need(onBookCommunity, 'bookCommunity')(resourceId, slots);
+
+  @override
+  Future<void> cancelCommunity(ReserveOrder order) => _need(onCancelCommunity, 'cancelCommunity')(order);
+
+  @override
+  Future<HallLaunch> hallLaunch(HallFormMatter matter) => _need(onHallLaunch, 'hallLaunch')(matter);
+
+  @override
+  Future<HallDraft> hallDraft(HallLaunch launch) => _need(onHallDraft, 'hallDraft')(launch);
+
+  @override
+  Future<Map<String, Object?>> hallDataSource(DataSourceRequest request, HallLaunch launch) =>
+      _need(onHallDataSource, 'hallDataSource')(request, launch);
+
+  @override
+  Future<List<Map<String, dynamic>>> hallSearchPeople(HallLaunch launch, HallForm form, String key, String keyword) =>
+      _need(onSearchPeople, 'hallSearchPeople')(key, keyword);
+
+  @override
+  Future<HallSubmitOutcome> hallSubmit(HallLaunch launch, Map<int, Map<String, Object?>> formData) =>
+      _need(onHallSubmit, 'hallSubmit')(launch, formData);
 }
 
 /// 测试里的「现在」：2026年11月30日（周一）10:00。
 final testNow = DateTime(2026, 11, 30, 10);
 
-ToolContext contextWith(FakeData data, {RefTable? refs}) =>
-    ToolContext(data: data, refs: refs ?? RefTable(), now: testNow);
+ToolContext contextWith(FakeData data, {RefTable? refs, HallFillings? fillings}) =>
+    ToolContext(data: data, refs: refs ?? RefTable(), now: testNow, fillings: fillings);
 
 ToolArgs args(Map<String, Object?> raw) => ToolArgs(Map<String, dynamic>.from(raw));

@@ -305,7 +305,7 @@ class _FillingState extends ConsumerState<_Filling> {
         context: context,
         isDismissible: false,
         enableDrag: false,
-        builder: (_) => _NoticeSheet(notice: notice),
+        builder: (_) => HallNoticeSheet(notice: notice),
       );
       if (!mounted) return false;
       if (ok != true) {
@@ -1105,17 +1105,18 @@ class _RepeatEditor extends StatelessWidget {
   }
 }
 
-/// 打开表单时的须知：读完（有倒计时的等倒计时走完）、勾选确认，才能继续。
-class _NoticeSheet extends StatefulWidget {
-  const _NoticeSheet({required this.notice});
+/// 打开表单时的须知：读完（有倒计时的等倒计时走完）、勾选确认，才能继续。助手的
+/// 申请卡在提交前也用它。
+class HallNoticeSheet extends StatefulWidget {
+  const HallNoticeSheet({super.key, required this.notice});
 
   final FormNotice notice;
 
   @override
-  State<_NoticeSheet> createState() => _NoticeSheetState();
+  State<HallNoticeSheet> createState() => HallNoticeSheetState();
 }
 
-class _NoticeSheetState extends State<_NoticeSheet> {
+class HallNoticeSheetState extends State<HallNoticeSheet> {
   late int _left = widget.notice.countdown;
   bool _agreed = false;
   Timer? _timer;

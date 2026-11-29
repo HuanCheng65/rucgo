@@ -1,4 +1,8 @@
 import '../state/smartcard.dart';
+import '../systems/booking/booking_site.dart';
+import '../systems/hall/engine.dart';
+import '../systems/hall/form.dart';
+import '../systems/hall/form_draft.dart';
 import '../systems/booking/booking.dart';
 import '../systems/booking/space_catalog.dart';
 import '../systems/graduate/grades.dart';
@@ -67,4 +71,44 @@ abstract interface class AssistantData {
 
   /// 通知消息的第一页。
   Future<HallMessagePage> hallMessages();
+
+  // -------------------------------------------------------------------------
+  // 写操作。做完以后，各页面缓存着的相应数据一并作废。
+  // -------------------------------------------------------------------------
+
+  /// 这间房的用途清单与要另填的字段。
+  Future<({List<UseType> useTypes, List<ExtraField> extraFields})> roomForm(Room room);
+
+  /// 按学号或工号找到一个人，并换好下单要用的标识。找不到或不止一个时抛
+  /// [ArgumentError]，原话说明。
+  Future<BookingUser> bookingUser(BookingSite site, String number);
+
+  Future<void> bookRoom({
+    required Room room,
+    required DateTime date,
+    required Duration from,
+    required Duration to,
+    required String useTypeId,
+    required List<BookingUser> participants,
+    required Map<String, String> extras,
+  });
+
+  Future<void> cancelReservation(Reservation reservation);
+
+  Future<ReserveResourceDetail> communityDetail(int resourceId);
+  Future<ReserveBooked> bookCommunity(int resourceId, List<ReserveSlot> slots);
+  Future<void> cancelCommunity(ReserveOrder order);
+
+  /// 发起一个表单事项要的东西，见 [HallRepository.launch]。
+  Future<HallLaunch> hallLaunch(HallFormMatter matter);
+
+  /// 为 [launch] 起一份草稿（连同规则引擎）。**调用方负责 [HallDraft.dispose]。**
+  Future<HallDraft> hallDraft(HallLaunch launch);
+
+  Future<Map<String, Object?>> hallDataSource(DataSourceRequest request, HallLaunch launch);
+
+  /// 人员搜索栏搜人，见 [HallRepository.searchPeople]。
+  Future<List<Map<String, dynamic>>> hallSearchPeople(HallLaunch launch, HallForm form, String key, String keyword);
+
+  Future<HallSubmitOutcome> hallSubmit(HallLaunch launch, Map<int, Map<String, Object?>> formData);
 }

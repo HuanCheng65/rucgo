@@ -156,6 +156,17 @@ class _StepTraceState extends State<StepTrace> {
                         child: switch (item) {
                           ThoughtItem(:final text) => _Thought(text: text),
                           NoteItem(:final text) => Text(text, style: style),
+                          ActionItem(:final kind, :final number) => Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(actionDone(l10n, kind), style: t.rowMeta.copyWith(color: c.textPrimary)),
+                                if (number != null)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 2),
+                                    child: Text(l10n.assistantApplicationNumber(number), style: style),
+                                  ),
+                              ],
+                            ),
                           final StepView s => Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [

@@ -3,7 +3,7 @@ import '../results.dart';
 import '../tool.dart';
 import 'format.dart';
 
-/// 找能预约的研讨间与社区空间的空闲时段。只查，不约。
+/// 找能预约的研讨间与社区空间的空闲时段。只查，约由 space_book 做。
 class SpaceSearchTool extends AgentTool {
   const SpaceSearchTool();
 
@@ -26,7 +26,7 @@ class SpaceSearchTool extends AgentTool {
       'date 必填（空间预约通常只开放含当天在内的三天）；from、to 是想用的时间范围（HH:MM）；minutes 是要用多久，默认 60；'
       'people 是人数，默认 1，人数不符合房间要求的会排除；kind 是空间名称里的关键字，如「研讨」「讨论」「自习」「静音」「社区」。'
       '用户约过的空间排在前面（booked_before 是约过的次数）。'
-      '用户想预约时，不要替他约：把候选编号交给 app_open，打开那间房的预约页由他自己确认。'
+      '用户要约时，把候选编号交给 space_book 约下；space_book 约不了的再交给 app_open 打开预约页。'
       '结果里 not_checked 列出这次没查的空间类别，需要时用更具体的 kind 再查。';
 
   @override

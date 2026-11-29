@@ -8,6 +8,7 @@ import '../../l10n/l10n.dart';
 import '../card/card_format.dart';
 import '../format.dart';
 import '../notices/open_notice.dart';
+import 'action_cards.dart';
 
 /// 助手回复下方的原生卡片。只做四种：课程、成绩、校园卡与电量、通知；其余用文字答。
 class ResultCard extends StatelessWidget {
@@ -21,6 +22,9 @@ class ResultCard extends StatelessWidget {
         final GradesCard card => _GradesCard(card),
         final BalanceCard card => _BalanceTiles(card),
         final NoticesCard card => _NoticesCard(card),
+        final SpaceBookedCard card => SpaceBookedView(card),
+        final CancelBookingCard card => CancelBookingView(card),
+        final HallFillCard card => HallFillView(card),
       };
 }
 

@@ -4,6 +4,8 @@
 library;
 
 import '../systems/booking/booking.dart';
+import 'actions.dart';
+import 'hall_filling.dart';
 import '../systems/hall/hall.dart';
 import '../systems/portal/notice.dart';
 
@@ -78,6 +80,32 @@ class HallStatusTopic extends StepTopic {
 
 class OpenTopic extends StepTopic {
   const OpenTopic();
+}
+
+/// 预约一处空间。[place] 取不到（编号不对）时为空。
+class SpaceBookTopic extends StepTopic {
+  const SpaceBookTopic(this.place);
+
+  final String? place;
+}
+
+/// 列出能取消的预约，或把一条放进待取消的卡片。
+class BookingCancelTopic extends StepTopic {
+  const BookingCancelTopic({required this.listing});
+
+  final bool listing;
+}
+
+class HallFillTopic extends StepTopic {
+  const HallFillTopic(this.matter);
+
+  final String? matter;
+}
+
+class HallSubmitTopic extends StepTopic {
+  const HallSubmitTopic(this.matter);
+
+  final String? matter;
 }
 
 /// 模型要了一个不存在的工具。
@@ -181,6 +209,29 @@ class NoticesCard extends AssistantCard {
   const NoticesCard(this.notices);
 
   final List<Notice> notices;
+}
+
+/// 助手刚约下的一段空间，卡上能撤销。
+class SpaceBookedCard extends AssistantCard {
+  const SpaceBookedCard(this.booking);
+
+  final SpaceBooking booking;
+}
+
+/// 等用户按「取消预约」的一条预约。
+class CancelBookingCard extends AssistantCard {
+  const CancelBookingCard(this.cancellation);
+
+  final BookingCancellation cancellation;
+}
+
+/// 一份代填的申请。同一份申请可能出现在几次回答里，只有 [version] 是最新的那张画
+/// 整份表与提交按钮。
+class HallFillCard extends AssistantCard {
+  const HallFillCard(this.filling, this.version);
+
+  final HallFilling filling;
+  final int version;
 }
 
 // ---------------------------------------------------------------------------

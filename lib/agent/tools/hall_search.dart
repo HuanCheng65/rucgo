@@ -64,7 +64,7 @@ class HallSearchTool extends AgentTool {
 
   static String _how(HallMatter m) => switch (m) {
         HallFormMatter(pcOnly: true) => '只能在电脑端网页办理',
-        HallFormMatter() => '可在 App 内填写提交',
+        HallFormMatter() => '可在 App 内填写提交，也可以用 hall_fill 代填',
         HallReserveMatter() => '可在 App 内预约',
         HallLinkMatter(reserveHallId: int()) => '可在 App 内预约',
         HallLinkMatter(topicId: int()) => '是一个专题，内含多个事项，可在 App 内打开',

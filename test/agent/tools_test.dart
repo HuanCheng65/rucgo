@@ -444,7 +444,7 @@ void main() {
         contextWith(FakeData(matters: () async => [pc, form, link]), refs: refs),
       );
       final m = (json(out)['matters'] as List).single as Map<String, dynamic>;
-      expect(m, {'id': 'm_1', 'name': '在读证明（中英文）', 'departments': '研究生院', 'how': '可在 App 内填写提交', 'guide': '登录后在线填写。'});
+      expect(m, {'id': 'm_1', 'name': '在读证明（中英文）', 'departments': '研究生院', 'how': '可在 App 内填写提交，也可以用 hall_fill 代填', 'guide': '登录后在线填写。'});
       expect(refs.get<HallMatter>('m_1', '事项').id, 1);
     });
 

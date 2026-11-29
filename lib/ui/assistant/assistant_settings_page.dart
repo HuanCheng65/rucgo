@@ -350,6 +350,15 @@ class _FormState extends ConsumerState<_Form> {
             padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.s, pageInset + Gap.xs, 0),
             child: Text(l10n.assistantSettingsThinkingNote, style: t.rowMeta.copyWith(color: c.textTertiary)),
           ),
+          // 撤不回的两样每次都要在卡片上按一下，这是定死的，只说明、不能改。
+          SettingsGroup(
+            label: l10n.assistantSettingsConfirm,
+            footer: l10n.assistantSettingsConfirmNote,
+            children: [
+              RucFieldRow(label: l10n.assistantConfirmCancelRow, value: l10n.assistantConfirmEvery),
+              RucFieldRow(label: l10n.assistantConfirmSubmitRow, value: l10n.assistantConfirmEvery),
+            ],
+          ),
         ],
       ),
     );
