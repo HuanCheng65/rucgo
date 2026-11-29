@@ -15,8 +15,8 @@ import 'smartcard.dart';
 /// 每个请求的业务字段都要装进 [Datajson] 的壳，回包也要拆壳。各接口带哪些字段照
 /// 抄网页：有的要 `openid`（首页、账单、付款码），有的只认会话，多带的无害。
 ///
-/// 写操作有申请用水码、绑定宿舍、扫一扫、缴电费与网费。扫一扫、付款码轮询与缴费
-/// 的回包还没完整见过，收发都记进 [ExchangeLog]，等真用过一次再按实际形状收紧。
+/// 写操作有申请用水码、绑定宿舍、扫一扫、缴电费与网费。扫一扫与付款码轮询的回包
+/// 还没完整见过，收发都记进 [ExchangeLog]，等真用过一次再按实际形状收紧。
 class SmartcardRepository {
   SmartcardRepository(this._sessions, this.log, this._photos, [Datajson? codec])
       : _codec = codec ?? Datajson();
@@ -282,7 +282,11 @@ class SmartcardRepository {
   /// 两步，照抄网页的「电费充值」：先 `createPreThirdTrade` 建订单（这一步不动钱），
   /// 再 `consumeFromYktToEle` 扣款。字段与类型照抄：金额是 JSON 数字，电量是下拉
   /// 框的字符串取值；通州的楼（分组号 6）扣款时多带 `isTzMerchant`。网页不要密码，
-  /// 这里也不要。两步的回包都没见过，收发都记进 [log]。
+  /// 这里也不要。收发记进 [log]。
+  ///
+  /// 2026-11-29 实缴 1 度：建订单回 `resultData {payorderno, partnerjourno,
+  /// txdate}`；扣款回 `success: true, message: "成功"`，`resultData` 里是这笔消费
+  /// 的明细（金额 `paytxamt` 换成了分的字符串，另有商户号、姓名），这里用不上。
   Future<void> payElectricity(MyDorm dorm,
       {required int kwh, required int cents}) async {
     final idserial = await _idserial();
@@ -322,6 +326,8 @@ class SmartcardRepository {
   ///
   /// 照抄网页的「网费充值」：账号就是学工号（网页上那一栏不让改），金额是字符串；
   /// 网费余额、账号状态、套餐三项网页从不填，照样送空串。网页不要密码。
+  ///
+  /// 2026-11-29 实缴 1 元：建订单的回包与电费同形，扣款只回 `{success: true}`。
   Future<void> payNetFee(int cents) async {
     final body = await _post('/netpay/openNetPay', (id) => {'openid': id.openid});
     final idserial = ((body['data'] as Map?)?['cardPay'] as Map?)?['idserial'];
