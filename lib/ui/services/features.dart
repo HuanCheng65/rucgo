@@ -4,6 +4,7 @@ import '../../l10n/l10n.dart';
 import '../activities/activities_page.dart';
 import '../booking/booking_page.dart';
 import '../booking/my_reservations_page.dart';
+import '../canteen/canteen_page.dart';
 import '../card/electricity_page.dart';
 import '../card/fee_sheets.dart';
 import '../card/water_code_sheet.dart';
@@ -137,6 +138,13 @@ final features = <AppFeature>[
     icon: Icons.wifi_rounded,
     label: (l10n) => l10n.netFeeTitle,
     open: NetFeeSheet.open,
+  ),
+  AppFeature(
+    id: 'canteen',
+    group: FeatureGroup.life,
+    icon: Icons.restaurant_rounded,
+    label: (l10n) => l10n.canteenTitle,
+    open: (context) => _push(context, const CanteenPage()),
   ),
   AppFeature(
     id: 'waterCode',

@@ -1160,5 +1160,17 @@
   "netFeeOther": "其他金额",
   "netFeeConfirm": "为上网账号 {account} 充值 {amount}，从校园卡扣款。",
   "@netFeeConfirm": {"placeholders": {"account": {"type": "String"}, "amount": {"type": "String"}}},
-  "netFeeInvalid": "请输入正确的金额"
+  "netFeeInvalid": "请输入正确的金额",
+  "canteenTitle": "食堂热度",
+  "canteenWindow": "{start}–{end} 消费人数 · {time} 更新",
+  "@canteenWindow": {"placeholders": {"start": {"type": "String"}, "end": {"type": "String"}, "time": {"type": "String"}}},
+  "canteenPeak": "历史最多 {count} 人",
+  "@canteenPeak": {"placeholders": {"count": {"type": "int"}}},
+  "unitPeople": "人",
+  "campusZhongguancun": "中关村校区",
+  "campusTongzhou": "通州校区",
+  "crowdingRelaxed": "宽松",
+  "crowdingModerate": "一般",
+  "crowdingCrowded": "拥挤",
+  "crowdingPacked": "非常拥挤"
 }

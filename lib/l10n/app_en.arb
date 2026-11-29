@@ -877,5 +877,15 @@
   "netFeeAccount": "Account {account}",
   "netFeeOther": "Other amount",
   "netFeeConfirm": "Add {amount} to internet account {account}, paid from your card.",
-  "netFeeInvalid": "Enter a valid amount"
+  "netFeeInvalid": "Enter a valid amount",
+  "canteenTitle": "Canteen crowds",
+  "canteenWindow": "Diners {start}–{end} · updated {time}",
+  "canteenPeak": "Peak {count}",
+  "unitPeople": "people",
+  "campusZhongguancun": "Zhongguancun",
+  "campusTongzhou": "Tongzhou",
+  "crowdingRelaxed": "Quiet",
+  "crowdingModerate": "Moderate",
+  "crowdingCrowded": "Busy",
+  "crowdingPacked": "Packed"
 }
