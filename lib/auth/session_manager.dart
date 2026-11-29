@@ -207,7 +207,7 @@ class SessionManager {
       case StorageTokenTransport():
         final read = await readStorage(
             transport.origin, transport.storageKey,
-            atLogin: _atLoginPage);
+            atLogin: atLoginPage);
         final raw = read.value;
         if (raw == null) return '未取到 ${transport.storageKey}，页面停在 ${read.page}';
         return '${transport.storageKey} 长度 ${raw.length}，'
@@ -262,7 +262,7 @@ class SessionManager {
       case StorageTokenTransport():
         final read = await readStorage(
             transport.origin, transport.storageKey,
-            atLogin: _atLoginPage, rejected: _rejected[system.id]);
+            atLogin: atLoginPage, rejected: _rejected[system.id]);
         final token = read.value;
         if (token == null) {
           // 页面停在登录页：没登录，要用户登录。这里不返回空头硬发一个注定失败的
@@ -414,7 +414,7 @@ class SessionManager {
   }
 
   /// 认证方的登录页：CAS 的，或微人大的。无头 WebView 停在这里就是没登录。
-  static bool _atLoginPage(Uri page) =>
+  static bool atLoginPage(Uri page) =>
       (page.host == 'cas.ruc.edu.cn' && page.path == '/cas/login') ||
       (page.host == 'v.ruc.edu.cn' && page.path == '/account/login');
 }

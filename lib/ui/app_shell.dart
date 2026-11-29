@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
@@ -5,6 +7,7 @@ import '../design/page.dart';
 import '../design/tokens.dart';
 import '../design/motion.dart';
 import '../l10n/l10n.dart';
+import 'browser/browser_pill.dart';
 import 'card/card_page.dart';
 import 'services/services_page.dart';
 import 'timetable/timetable_page.dart';
@@ -64,8 +67,11 @@ class _AppShellState extends State<AppShell>
         if (Motion.reduced(context)) {
           controller.jumpTo(0);
         } else {
-          controller.animateTo(0,
-              duration: Motion.page, curve: Motion.pageCurve);
+          controller.animateTo(
+            0,
+            duration: Motion.page,
+            curve: Motion.pageCurve,
+          );
         }
       }
       return;
@@ -83,8 +89,9 @@ class _AppShellState extends State<AppShell>
   bool _onScroll(ScrollNotification n) {
     if (n.depth != 0 || n.metrics.axis != Axis.vertical) return false;
     final m = n.metrics;
-    final room =
-        m.maxScrollExtent < 240 || m.pixels < 40 ? 0.0 : double.infinity;
+    final room = m.maxScrollExtent < 240 || m.pixels < 40
+        ? 0.0
+        : double.infinity;
     switch (n) {
       case ScrollUpdateNotification() when m.extentAfter < 2:
         _bar.show();
@@ -107,8 +114,8 @@ class _AppShellState extends State<AppShell>
     final forced = media.accessibleNavigation
         ? false
         : media.viewInsets.bottom > 0
-            ? true
-            : null;
+        ? true
+        : null;
     // 各页面列表底部的留白：手势条、底栏与两者之间的距离，由外壳一次给足，页面不
     // 自己算。
     final reserved = media.padding.bottom + _barGap + _barHeight + Gap.s;
@@ -117,29 +124,51 @@ class _AppShellState extends State<AppShell>
       // 底栏放在 bottomNavigationBar 的位置、内容延伸到它后面：提示条（复制错误、
       // 固定到「今天」）这样才浮在底栏上方，而不是压在它上面。
       extendBody: true,
-      body: MediaQuery(
-        data: media.copyWith(
-            padding: media.padding.copyWith(bottom: reserved)),
-        child: NotificationListener<ScrollNotification>(
-          onNotification: _onScroll,
-          // 用 IndexedStack 而非按下标重建：切回来时滚动位置与已取到的数据都
-          // 还在，否则每次切页都要重新请求一遍各系统。
-          child: IndexedStack(
-            index: _index,
-            children: [
-              TodayPage(
-                controller: _controllers[0],
-                nav: TodayNav(
-                  openTimetable: () => _select(1),
-                  openCard: () => _select(2),
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: MediaQuery(
+              data: media.copyWith(
+                padding: media.padding.copyWith(bottom: reserved),
+              ),
+              child: NotificationListener<ScrollNotification>(
+                onNotification: _onScroll,
+                // 用 IndexedStack 而非按下标重建：切回来时滚动位置与已取到的数据都
+                // 还在，否则每次切页都要重新请求一遍各系统。
+                child: IndexedStack(
+                  index: _index,
+                  children: [
+                    TodayPage(
+                      controller: _controllers[0],
+                      nav: TodayNav(
+                        openTimetable: () => _select(1),
+                        openCard: () => _select(2),
+                      ),
+                    ),
+                    TimetablePage(controller: _controllers[1]),
+                    CardPage(active: _index == 2, controller: _controllers[2]),
+                    ServicesPage(controller: _controllers[3]),
+                  ],
                 ),
               ),
-              TimetablePage(controller: _controllers[1]),
-              CardPage(active: _index == 2, controller: _controllers[2]),
-              ServicesPage(controller: _controllers[3]),
-            ],
+            ),
           ),
-        ),
+          // 收起的浏览器浮在底栏上方，底栏让开时跟着往下走。
+          ListenableBuilder(
+            listenable: _bar,
+            builder: (context, child) => Positioned(
+              left: pageInset,
+              right: pageInset,
+              // 底栏整个让开以后停在导航条上方，不跟着沉到屏幕底边。
+              bottom: math.max(
+                media.padding.bottom + Gap.s,
+                reserved + Gap.xs - _bar.value,
+              ),
+              child: child!,
+            ),
+            child: const Center(child: BrowserPill()),
+          ),
+        ],
       ),
       bottomNavigationBar: _FloatingBar(
         shift: _bar,

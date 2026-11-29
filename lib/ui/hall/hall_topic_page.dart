@@ -11,7 +11,7 @@ import '../../systems/hall/guide.dart';
 import '../../systems/hall/hall.dart';
 import '../async_view.dart';
 import '../failure.dart';
-import '../web_page.dart';
+import '../browser/browser.dart';
 import 'guide_view.dart';
 import 'hall_matter_page.dart';
 

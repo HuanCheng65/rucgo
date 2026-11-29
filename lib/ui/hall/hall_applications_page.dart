@@ -9,7 +9,7 @@ import '../../state/hall.dart';
 import '../../systems/hall/hall.dart';
 import '../async_view.dart';
 import '../format.dart';
-import '../web_page.dart';
+import '../browser/browser.dart';
 import 'hall_form_page.dart';
 
 /// 我的申请：全部状态，新的在前。上次看过以来状态或环节变了的带圆点。

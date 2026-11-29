@@ -10,7 +10,7 @@ import '../../state/news.dart';
 import '../../systems/news/news.dart';
 import '../async_view.dart';
 import '../failure.dart';
-import '../web_page.dart';
+import '../browser/browser.dart';
 import 'news_sources_page.dart';
 
 /// 资讯订阅：订阅的各个来源合成一条按日期排的信息流。

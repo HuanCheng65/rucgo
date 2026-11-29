@@ -14,7 +14,7 @@ import '../../systems/hall/hall.dart';
 import '../../systems/reserve/reserve.dart';
 import '../async_view.dart';
 import '../failure.dart';
-import '../web_page.dart';
+import '../browser/browser.dart';
 import 'hall_apply_page.dart';
 
 /// 办事大厅里的一个预约大厅（如「中关村校区学生社区成长空间预约」）：按楼宇分组列出

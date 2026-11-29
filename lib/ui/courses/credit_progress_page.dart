@@ -12,7 +12,7 @@ import '../../state/identity.dart';
 import '../../systems/graduate/study_plan.dart';
 import '../../systems/portal/identity.dart';
 import '../async_view.dart';
-import '../web_page.dart';
+import '../browser/browser.dart';
 
 /// 学分：整数不带小数，半学分写出来。
 String _credits(double v) => v == v.roundToDouble() ? '${v.round()}' : v.toStringAsFixed(1);

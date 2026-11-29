@@ -11,7 +11,7 @@ import '../../systems/hall/hall.dart';
 import '../async_view.dart';
 import '../failure.dart';
 import '../format.dart';
-import '../web_page.dart';
+import '../browser/browser.dart';
 import 'hall_applications_page.dart';
 
 /// 办事大厅的通知消息：审批结果、预约通过、评价邀请这类。

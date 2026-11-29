@@ -16,7 +16,7 @@ import '../../systems/hall/guide.dart';
 import '../async_view.dart';
 import '../failure.dart';
 import '../hall/guide_view.dart';
-import '../web_page.dart';
+import '../browser/browser.dart';
 
 final _site = Uri.parse('https://xwzx.ruc.edu.cn/');
 

@@ -14,7 +14,7 @@ import '../../systems/graduate/timetable.dart';
 import '../../systems/portal/identity.dart';
 import '../../systems/undergraduate/transcript.dart';
 import '../async_view.dart';
-import '../web_page.dart';
+import '../browser/browser.dart';
 
 /// 「成绩」：按学期排，新的在上。从服务页「应用」里的「成绩」进来。
 ///

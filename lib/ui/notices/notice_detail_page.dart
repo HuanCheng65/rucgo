@@ -12,7 +12,7 @@ import '../../state/portal.dart';
 import '../../systems/portal/notice.dart';
 import '../async_view.dart';
 import '../format.dart';
-import '../web_page.dart';
+import '../browser/browser.dart';
 
 /// 一条通知的正文。
 ///

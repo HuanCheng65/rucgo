@@ -1,0 +1,193 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../design/motion.dart';
+import '../../design/page_transitions.dart';
+import 'browser_page.dart';
+import 'tabs.dart';
+
+/// 内置浏览器的标签页，整个应用一份。
+///
+/// 换身份、退出登录时 `AppRestart` 重建 ProviderScope，这里随之销毁：标签页全关、
+/// 保活的原生页面一并交还平台，新身份不会看到上一个人开着的网页。
+final browserProvider = Provider<BrowserTabs>((ref) {
+  final tabs = BrowserTabs(release: InAppWebViewController.disposeKeepAlive);
+  ref.onDispose(tabs.dispose);
+  return tabs;
+}, name: 'browser');
+
+/// 在内置浏览器里打开一个网页，新开一个标签页；同一个地址已经开着就切过去。
+///
+/// 一律不跳出到系统浏览器：登录态在本应用的 WebView 里，跳出去等于让用户重登一次。
+/// 用户自己要去系统浏览器时，菜单里有这一项。
+///
+/// 浏览器关掉或收起成浮窗时返回，调用方可以接着刷新自己的数据。
+Future<void> openInApp(BuildContext context, Uri url, String title) {
+  final container = ProviderScope.containerOf(context, listen: false);
+  final browser = container.read(browserProvider);
+  browser.open(url, title);
+  // 浏览器已经在屏幕上（从它上面的某一页又点进来），切过去就够了。
+  if (browser.presented) return Future.value();
+  browser.presented = true;
+  return Navigator.of(context).push(BrowserRoute(browser));
+}
+
+/// 从浮窗回到浏览器。
+Future<void> returnToBrowser(BuildContext context, BrowserTabs browser) {
+  browser.presented = true;
+  return Navigator.of(context).push(BrowserRoute(browser, fromPill: true));
+}
+
+/// 浏览器这一页的路由。
+///
+/// 平时与别的二级页一样横推进来、退回去，返回手势照样跟手预览。收起到浮窗是另一种
+/// 退场：整页朝浮窗的位置缩小淡出；从浮窗回来时反过来，从那里长出来。两种退场共用
+/// 一个路由，由 [collapse] 区分，所以收起与关闭在导航栈里是同一种「弹出」。
+class BrowserRoute extends PageRoute<void> {
+  BrowserRoute(this.browser, {this.fromPill = false});
+
+  final BrowserTabs browser;
+
+  /// 这一次是从浮窗打开的：进场从浮窗长出来。进场结束后复位，之后的返回手势照常。
+  bool fromPill;
+
+  bool _collapsing = false;
+
+  /// 正在收起到浮窗，而不是关掉。
+  bool get collapsing => _collapsing;
+
+  BrowserTab? _closeOnExit;
+
+  /// 收起到浮窗：弹出这一页，标签页都留着。
+  void collapse() {
+    _collapsing = true;
+    navigator!.pop();
+  }
+
+  /// 关掉这个标签页：弹出这一页，退场动画放完再把标签页拿掉。退场途中拿掉的话，
+  /// 正在退出去的这一页会先换成另一个标签页的内容。
+  void closeOnExit(BrowserTab tab) => _closeOnExit = tab;
+
+  @override
+  void dispose() {
+    final closing = _closeOnExit;
+    // 路由在导航器整理历史时销毁，那时不能让外壳上的浮窗跟着重建，放到下一个
+    // 微任务里改。
+    //
+    // 换身份时 AppRestart 连同 ProviderScope 一起拆掉，标签页已经随 provider 关完，
+    // 这里就什么都不用做了。
+    scheduleMicrotask(() {
+      if (browser.disposed) return;
+      if (closing != null) browser.close(closing);
+      browser.presented = false;
+    });
+    super.dispose();
+  }
+
+  @override
+  bool get opaque => true;
+
+  @override
+  bool get maintainState => true;
+
+  @override
+  Color? get barrierColor => null;
+
+  @override
+  String? get barrierLabel => null;
+
+  static const _push = RucPageTransitionsBuilder();
+
+  @override
+  Duration get transitionDuration =>
+      fromPill ? Motion.page : _push.transitionDuration;
+
+  @override
+  Duration get reverseTransitionDuration =>
+      _collapsing ? Motion.page : _push.reverseTransitionDuration;
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) => BrowserPage(route: this);
+
+  @override
+  TickerFuture didPush() {
+    final future = super.didPush();
+    future.whenComplete(() => fromPill = false);
+    return future;
+  }
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    final toPill = _collapsing && animation.status == AnimationStatus.reverse;
+    if (fromPill || toPill) {
+      return _PillTransition(
+        animation: animation,
+        reduced: Motion.reduced(context),
+        child: child,
+      );
+    }
+    return Theme.of(context).pageTransitionsTheme
+        .buildTransitions(this, context, animation, secondaryAnimation, child);
+  }
+}
+
+/// 收起与回来：整页以浮窗所在的底部中间为原点缩放，同时淡出淡入、四角变圆。
+///
+/// 减少动态效果时只淡入淡出，不缩放。
+class _PillTransition extends StatelessWidget {
+  const _PillTransition({
+    required this.animation,
+    required this.reduced,
+    required this.child,
+  });
+
+  final Animation<double> animation;
+  final bool reduced;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final curved = CurvedAnimation(
+      parent: animation,
+      curve: Motion.pageCurve,
+      reverseCurve: Motion.pageCurve.flipped,
+    );
+    final fade = CurvedAnimation(
+      parent: animation,
+      curve: const Interval(0, 0.6, curve: Curves.easeOut),
+      reverseCurve: const Interval(0.3, 1, curve: Curves.easeIn),
+    );
+    if (reduced) return FadeTransition(opacity: fade, child: child);
+    return AnimatedBuilder(
+      animation: curved,
+      builder: (context, child) {
+        final t = curved.value;
+        final radius = 40 * (1 - t);
+        return FadeTransition(
+          opacity: fade,
+          child: Transform.scale(
+            scale: 0.2 + 0.8 * t,
+            alignment: const Alignment(0, 0.82),
+            child: ClipRSuperellipse(
+              borderRadius: BorderRadius.circular(radius),
+              child: child,
+            ),
+          ),
+        );
+      },
+      child: child,
+    );
+  }
+}

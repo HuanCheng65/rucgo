@@ -99,6 +99,13 @@ dependencies:
   # 外观与参数。
   liquid_glass_widgets: 1.22.0
 
+  # 内置浏览器里交给系统的三件事：用系统浏览器打开、打开支付宝等外部应用的链接
+  # （url_launcher），调起系统分享面板（share_plus），把网页里的图片存进相册
+  # （gal，走 MediaStore，安卓 10 起不需要存储权限）。
+  url_launcher: ^6.3.3
+  share_plus: ^13.3.1
+  gal: ^3.0.1
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

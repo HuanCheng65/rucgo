@@ -10,7 +10,7 @@ import '../../systems/hall/form.dart';
 import '../../systems/hall/hall.dart';
 import '../async_view.dart';
 import '../failure.dart';
-import '../web_page.dart';
+import '../browser/browser.dart';
 import 'guide_view.dart';
 
 /// 一条申请提交了的内容：每张表从上到下一栏一行，标题在上、填写值在下。

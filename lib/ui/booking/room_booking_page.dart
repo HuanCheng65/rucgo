@@ -16,7 +16,7 @@ import '../../systems/booking/booking_site.dart';
 import '../async_view.dart';
 import '../failure.dart';
 import '../format.dart';
-import '../web_page.dart';
+import '../browser/browser.dart';
 import 'room_timeline.dart';
 
 /// 约一间房。

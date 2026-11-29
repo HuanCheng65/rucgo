@@ -9,7 +9,7 @@ import '../../l10n/l10n.dart';
 import '../../state/hall.dart';
 import '../../systems/hall/hall.dart';
 import '../async_view.dart';
-import '../web_page.dart';
+import '../browser/browser.dart';
 import 'hall_applications_page.dart';
 import 'hall_matter_page.dart';
 import 'hall_messages_page.dart';

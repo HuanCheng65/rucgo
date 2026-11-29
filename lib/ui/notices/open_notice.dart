@@ -6,7 +6,7 @@ import '../../state/dependencies.dart';
 import '../../state/portal.dart';
 
 import '../../systems/portal/notice.dart';
-import '../web_page.dart';
+import '../browser/browser.dart';
 import 'notice_detail_page.dart';
 
 /// 打开一条通知。

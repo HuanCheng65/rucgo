@@ -18,7 +18,7 @@ import '../../state/settings.dart' show AuthScope;
 import '../../state/smartcard.dart';
 import '../../systems/smartcard/smartcard.dart';
 import '../auth_prompt.dart';
-import '../web_page.dart';
+import '../browser/browser.dart';
 import 'balance_card.dart';
 import 'card_format.dart';
 import 'card_rail.dart';

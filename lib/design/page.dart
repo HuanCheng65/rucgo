@@ -25,7 +25,7 @@ const _fadeTail = 24.0;
 /// 底下时，顶栏铺一层由浅到深的渐进模糊，看得出「上面还有东西」，又不挡字。
 ///
 /// [large] 为假时没有大标题，标题始终在顶栏里——给标题本身很长、或者页面要把每
-/// 一寸高度让给内容的二级页（网页、登录）。
+/// 一寸高度让给内容的二级页（登录）。
 ///
 /// [pinned] 吸顶挂在顶栏下面，如搜索框、筛选条、课表的周次条。
 ///
@@ -279,7 +279,7 @@ class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
   }
 }
 
-/// 不滚动的页面（网页、付款码、扫码）的骨架：与 [RucPage] 收起后的样子一样，一行
+/// 不滚动的页面（付款码、扫码）的骨架：与 [RucPage] 收起后的样子一样，一行
 /// 顶栏加正文。正文从顶栏下面开始，不钻到它底下。
 class RucFixedPage extends StatelessWidget {
   const RucFixedPage({

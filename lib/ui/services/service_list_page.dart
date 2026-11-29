@@ -7,7 +7,7 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../systems/portal/service_app.dart';
 import '../today/tiles/tile_specs.dart';
-import '../web_page.dart';
+import '../browser/browser.dart';
 import 'pin_menu.dart';
 
 /// 「全部服务」：门户完整的服务清单。

@@ -21,7 +21,7 @@ import '../../systems/hall/hall.dart';
 import '../../systems/reserve/reserve.dart';
 import '../async_view.dart';
 import '../failure.dart';
-import '../web_page.dart';
+import '../browser/browser.dart';
 import 'guide_view.dart';
 import 'hall_date_field.dart';
 import 'hall_person_field.dart';

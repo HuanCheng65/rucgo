@@ -331,9 +331,10 @@ class RucHttp {
   /// 必须自己检查状态码与内容类型：本客户端的 `validateStatus` 放行 4xx（3xx 与
   /// 4xx 都是要读取的信息），而 dio 的下载会把错误页原样写进目标文件——不检查的
   /// 话，用户点开的会是一个后缀为 .docx 的 HTML 登录页。
-  Future<void> download(Uri url, String savePath) async {
-    final response =
-        await _throughGateway(() => _dio.downloadUri(url, savePath));
+  Future<void> download(Uri url, String savePath,
+      {ProgressCallback? onProgress}) async {
+    final response = await _throughGateway(
+        () => _dio.downloadUri(url, savePath, onReceiveProgress: onProgress));
     final status = response.statusCode!;
     final type = response.headers.value('content-type') ?? '';
 

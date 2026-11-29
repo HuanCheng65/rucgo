@@ -4,7 +4,7 @@ import '../../auth/topology.dart';
 import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
-import '../web_page.dart';
+import '../browser/browser.dart';
 import 'bill_page.dart';
 import 'card_format.dart';
 import 'card_manage_sheets.dart';

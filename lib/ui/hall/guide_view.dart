@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../design/tokens.dart';
 import '../../systems/hall/guide.dart';
-import '../web_page.dart';
+import '../browser/browser.dart';
 
 /// 指南式的正文：逐段排，加粗照留，链接可点（在应用内打开），图按本身大小。
 class GuideView extends StatefulWidget {

@@ -7,7 +7,7 @@ import '../../l10n/l10n.dart';
 import '../../systems/hall/guide.dart';
 import '../../systems/hall/hall.dart';
 import '../failure.dart';
-import '../web_page.dart';
+import '../browser/browser.dart';
 import 'guide_view.dart';
 import 'hall_apply_page.dart';
 import 'hall_topic_page.dart';

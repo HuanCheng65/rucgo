@@ -13,7 +13,7 @@ import '../../net/http_client.dart';
 import '../async_view.dart';
 import '../auth_prompt.dart';
 import '../../auth/topology.dart';
-import '../web_page.dart';
+import '../browser/browser.dart';
 import 'balance_card.dart';
 import 'bill_page.dart';
 import 'card_face.dart';

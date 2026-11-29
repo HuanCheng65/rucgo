@@ -8,7 +8,7 @@ import '../../card/scan_flow.dart';
 import '../../card/trades_page.dart';
 import '../../courses/grades_page.dart';
 import '../../services/features.dart';
-import '../../web_page.dart';
+import '../../browser/browser.dart';
 import 'tile_contents.dart';
 import 'tile_levels.dart';
 import 'tile_options.dart';
