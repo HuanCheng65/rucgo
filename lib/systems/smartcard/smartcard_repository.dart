@@ -231,6 +231,22 @@ class SmartcardRepository {
             'qrcode': qrcode,
           }));
 
+  /// 超过单笔限额时输支付密码，完成付款。[qrcode] 取 [ScanOutcome.passwordQrcode]。
+  ///
+  /// 与 [scan] 一样只发一次；密码只试这一回，与网页一致。**密码不进收发记录**：
+  /// 落盘前替换掉，免得出现在复制给别人看的记录里。
+  Future<PasswordPayOutcome> payWithPassword(String qrcode, String password) async =>
+      PasswordPayOutcome.fromJson(await _recorded(
+        '/scan/scanningResult',
+        (id) => {
+          'openid': id.openid,
+          'qrcode': qrcode,
+          'paytime': DateTime.now().millisecondsSinceEpoch,
+          'password': password,
+        },
+        hidden: const {'password'},
+      ));
+
   /// [code] 被扫了没有。网页每 3 秒问一次。
   ///
   /// **先记再解析。**扫过之后的回包没见过，解析很可能就在那一条上失败；先解析的
@@ -371,18 +387,22 @@ class SmartcardRepository {
   /// 同 [_post]，但不拆信封（`success` 为假也照样返回），并把收发记进 [log]。
   ///
   /// 失败也记：没见过的回包最可能在这里拆不开，那一条正是要看的。记完原样抛出，
-  /// 处理归调用方。
+  /// 处理归调用方。[hidden] 里的字段只记 `<redacted>`（支付密码）：按字段换，不在
+  /// 整段文本里查找替换，6 位数字可能恰好也出现在时间戳里。
   Future<Map<String, dynamic>> _recorded(
     String path,
-    Map<String, Object?> Function(SmartcardLanding) fields,
-  ) async {
+    Map<String, Object?> Function(SmartcardLanding) fields, {
+    Set<String> hidden = const {},
+  }) async {
     Map<String, Object?>? request;
     SmartcardLanding? landing;
     Future<void> record({Object? response, String? error}) => log.add(
           Exchange(
             at: DateTime.now(),
             path: path,
-            request: request,
+            request: request == null
+                ? null
+                : {for (final MapEntry(:key, :value) in request!.entries) key: hidden.contains(key) ? '<redacted>' : value},
             response: response,
             error: error,
           ),

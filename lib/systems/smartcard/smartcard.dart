@@ -175,6 +175,7 @@ class Trade {
     required this.kind,
     required this.amount,
     required this.at,
+    required this.terminal,
   });
 
   factory Trade.fromJson(Map<String, dynamic> json) => Trade(
@@ -182,6 +183,7 @@ class Trade {
         kind: '${json['txname']}',
         amount: parseYuan('${json['txamt']}'),
         at: DateTime.parse('${json['txdate']}'),
+        terminal: '${json['poscode'] ?? ''}',
       );
 
   /// 商户或来源，如「知行1浴室」「微信支付转账充值」。
@@ -194,6 +196,9 @@ class Trade {
   final int amount;
 
   final DateTime at;
+
+  /// 收银机号（`poscode`）。扫码付款的回包里也有它，用来找到刚付的那一笔。
+  final String terminal;
 }
 
 /// 流水接口不分页，区间内的全给。
@@ -469,7 +474,8 @@ class MyDorm {
 ///
 /// 分类照抄网页：`resultData.type` 是 `scj` 签到、`opendevice` 开水阀、`bindTray`
 /// 智慧餐盘，其余都当支付。`resultData.url` 不为空时网页不出结果页，而是跳到那一
-/// 页继续——那一页是什么样没见过，原样交给内嵌网页。
+/// 页继续：是输密码页（[needsPassword]）就在本地输；别的页没见过，原样交给内嵌
+/// 网页。
 class ScanOutcome {
   const ScanOutcome({
     required this.success,
@@ -479,6 +485,7 @@ class ScanOutcome {
     required this.resultData,
     this.amount,
     this.paidAt,
+    this.terminal,
   });
 
   factory ScanOutcome.fromJson(Map<String, dynamic> body) {
@@ -487,10 +494,12 @@ class ScanOutcome {
     final url = result?['url'];
     final txamt = result?['txamt'];
     final paytime = result?['paytime'];
+    final poscode = result?['poscode'];
     return ScanOutcome(
       success: body['success'] == true,
       amount: txamt == null ? null : parseYuan('$txamt'),
       paidAt: paytime == null ? null : _compactTime('$paytime'),
+      terminal: poscode == null ? null : '$poscode',
       kind: switch (result?['type']) {
         'scj' => ScanKind.checkIn,
         'opendevice' => ScanKind.openValve,
@@ -519,6 +528,44 @@ class ScanOutcome {
   /// `paytime`（`20261128191005`）、流水号与终端号，没有 `type` 也没有 `url`。
   final int? amount;
   final DateTime? paidAt;
+
+  /// 收过款的收银机号。
+  final String? terminal;
+
+  /// 超过单笔限额，网页要转到输支付密码那一页。
+  bool get needsPassword => continueAt?.startsWith(_passwordPage) ?? false;
+
+  static const _passwordPage = '/pages/common/inputPass/inputPass';
+
+  /// 输密码时交给 `/scan/scanningResult` 的码。网页的输密码页从跳转带过去的数据里
+  /// 取 `qrcode`，没有再取 `data.qrcode`，不用扫到的原文；两处都没有就是形状变了。
+  String get passwordQrcode {
+    final data = resultData;
+    final inner = data?['data'];
+    final code = data?['qrcode'] ?? (inner is Map ? inner['qrcode'] : null);
+    if (code is! String || code.isEmpty) {
+      throw FormatException('要输支付密码，但跳转数据里没有 qrcode：${resultData?.keys.toList()}');
+    }
+    return code;
+  }
+}
+
+/// 输完支付密码后 `/scan/scanningResult` 怎么说。
+///
+/// 回包是外层的 `{success, url, title, message}`，没有 `resultData`：成功时网页
+/// 有 `url` 就跳过去、没有就出「支付成功」，失败出 `message`。金额不在里面。
+class PasswordPayOutcome {
+  const PasswordPayOutcome({required this.success, required this.message});
+
+  factory PasswordPayOutcome.fromJson(Map<String, dynamic> body) => PasswordPayOutcome(
+        success: body['success'] == true,
+        message: '${body['message'] ?? ''}',
+      );
+
+  final bool success;
+
+  /// 失败时是给人看的原因。
+  final String message;
 }
 
 /// `20261128191005` 这种连写的时刻。长度不对就是形状变了，直接报错。

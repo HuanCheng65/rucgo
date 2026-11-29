@@ -105,10 +105,10 @@ List<Override> tileSampleOverrides(DateTime now) {
   final firstExam = examWeek.add(const Duration(days: 1));
 
   final trades = [
-    Trade(merchant: '西区食堂二层', kind: '消费', amount: -1250, at: now.subtract(const Duration(minutes: 40))),
-    Trade(merchant: '东区食堂一层', kind: '消费', amount: -600, at: now.subtract(const Duration(hours: 4))),
-    Trade(merchant: '知行1浴室', kind: '消费', amount: -106, at: now.subtract(const Duration(days: 1))),
-    Trade(merchant: '超市发', kind: '消费', amount: -2390, at: now.subtract(const Duration(days: 2))),
+    Trade(merchant: '西区食堂二层', kind: '消费', amount: -1250, at: now.subtract(const Duration(minutes: 40)), terminal: ''),
+    Trade(merchant: '东区食堂一层', kind: '消费', amount: -600, at: now.subtract(const Duration(hours: 4)), terminal: ''),
+    Trade(merchant: '知行1浴室', kind: '消费', amount: -106, at: now.subtract(const Duration(days: 1)), terminal: ''),
+    Trade(merchant: '超市发', kind: '消费', amount: -2390, at: now.subtract(const Duration(days: 2)), terminal: ''),
   ];
 
   const building = BuildingVacancy(id: '1', name: '公共教学一楼', campus: '中关村校区', free: 23, total: 61);
