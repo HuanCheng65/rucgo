@@ -191,10 +191,17 @@ class _RegionSheetState extends ConsumerState<_RegionSheet> {
     ];
     return _Sheet(
       title: widget.field.label ?? l10n.hallChoose,
-      // 不要求选全的，选到哪一级都能完成，与网页的「确定」一样。
-      action: !_pick.requireFull && _province != null && _step < 4
-          ? RucButton(label: l10n.actionDone, primary: true, onPressed: _finish)
-          : null,
+      // 不要求选全的，选到哪一级都能完成，与网页的「确定」一样；填详细地址那一步也由
+      // 这个按钮完成。
+      action: _step == 4
+          ? RucButton(
+              label: l10n.actionDone,
+              primary: true,
+              onPressed: _pick.requireFull && _details.text.trim().isEmpty ? null : _finish,
+            )
+          : !_pick.requireFull && _province != null
+              ? RucButton(label: l10n.actionDone, primary: true, onPressed: _finish)
+              : null,
       header: crumbs.isEmpty
           ? null
           : Padding(
@@ -216,25 +223,23 @@ class _RegionSheetState extends ConsumerState<_RegionSheet> {
         data: (all) {
           if (_step == 4) {
             return Padding(
-              padding: const EdgeInsets.fromLTRB(Gap.m, Gap.s, Gap.m, Gap.l),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  TextField(
-                    controller: _details,
-                    autofocus: true,
-                    onChanged: (_) => setState(() {}),
-                    style: t.body.copyWith(color: c.textPrimary),
-                    decoration: InputDecoration(hintText: l10n.hallRegionDetails),
+              padding: const EdgeInsets.fromLTRB(Gap.m, Gap.s, Gap.m, Gap.m),
+              child: TextField(
+                controller: _details,
+                autofocus: true,
+                onChanged: (_) => setState(() {}),
+                style: t.body.copyWith(color: c.textPrimary),
+                // 与面板里别的输入框一样：浅灰底、无描边。
+                decoration: InputDecoration(
+                  hintText: l10n.hallRegionDetails,
+                  hintStyle: t.body.copyWith(color: c.textTertiary),
+                  filled: true,
+                  fillColor: c.surfaceMuted,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(Radii.control),
+                    borderSide: BorderSide.none,
                   ),
-                  const SizedBox(height: Gap.m),
-                  RucButton(
-                    label: l10n.actionDone,
-                    primary: true,
-                    onPressed: _pick.requireFull && _details.text.trim().isEmpty ? null : _finish,
-                  ),
-                ],
+                ),
               ),
             );
           }
@@ -304,6 +309,19 @@ class _CountrySheet extends ConsumerStatefulWidget {
 class _CountrySheetState extends ConsumerState<_CountrySheet> {
   late final Set<String> _picked = {...widget.picked};
   String _query = '';
+  final _keyword = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _keyword.addListener(() => setState(() => _query = _keyword.text.trim()));
+  }
+
+  @override
+  void dispose() {
+    _keyword.dispose();
+    super.dispose();
+  }
 
   CountryPick get _pick => widget.field.country!;
 
@@ -328,14 +346,8 @@ class _CountrySheetState extends ConsumerState<_CountrySheet> {
           : null,
       header: Padding(
         padding: const EdgeInsets.fromLTRB(Gap.m, 0, Gap.m, Gap.s),
-        child: TextField(
-          onChanged: (text) => setState(() => _query = text.trim()),
-          style: t.body.copyWith(color: c.textPrimary),
-          decoration: InputDecoration(
-            hintText: l10n.hallCountrySearch,
-            prefixIcon: Icon(Icons.search_rounded, color: c.textTertiary),
-          ),
-        ),
+        // 边输边筛，回车不另做什么。
+        child: RucSearchField(controller: _keyword, hint: l10n.hallCountrySearch, onSubmitted: (_) {}),
       ),
       child: RucAsync(
         value: countries,

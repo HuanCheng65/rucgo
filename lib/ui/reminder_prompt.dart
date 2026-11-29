@@ -26,21 +26,12 @@ Future<void> askNotificationsOnce(BuildContext context, WidgetRef ref) async {
     context: context,
     builder: (sheet) => RucSheetFrame(
       title: l10n.reminderPromptTitle,
-      action: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: Gap.s,
-        children: [
-          RucButton(
-            label: l10n.reminderAllowNotifications,
-            primary: true,
-            onPressed: () => Navigator.of(sheet).pop(true),
-          ),
-          RucButton(
-            label: l10n.reminderPromptLater,
-            muted: true,
-            onPressed: () => Navigator.of(sheet).pop(false),
-          ),
-        ],
+      // 不开启放在标题行的文字动作；下拉、点外面或返回也一样，都算问过了。
+      trailing: (label: l10n.reminderPromptLater, onTap: () => Navigator.of(sheet).pop(false)),
+      action: RucButton(
+        label: l10n.reminderAllowNotifications,
+        primary: true,
+        onPressed: () => Navigator.of(sheet).pop(true),
       ),
       children: [
         // 与标题左缘对齐：内容区比标题少缩进 Gap.s。

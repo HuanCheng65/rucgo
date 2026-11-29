@@ -220,9 +220,9 @@ class _PeriodCell extends StatelessWidget {
     final c = context.colors;
     return Material(
       color: selected ? c.textPrimary : c.surfaceMuted,
-      borderRadius: BorderRadius.circular(Radii.control),
+      shape: rucShape(Radii.control),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
-        borderRadius: BorderRadius.circular(Radii.control),
         onTap: enabled ? onTap : null,
         child: Center(
           child: Text(

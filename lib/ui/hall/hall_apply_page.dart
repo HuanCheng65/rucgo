@@ -1143,17 +1143,10 @@ class _NoticeSheetState extends State<_NoticeSheet> {
     final t = context.type;
     final n = widget.notice;
     return RucSheetFrame(
-      // 拖不走、点外面也不关（须知要读完才算数），所以留一个关闭键：不同意就从这里退出。
-      header: Row(
-        children: [
-          Expanded(child: Text(n.title, style: t.heading)),
-          IconButton(
-            tooltip: l10n.hallCancel,
-            icon: const Icon(Icons.close_rounded),
-            onPressed: () => Navigator.of(context).pop(false),
-          ),
-        ],
-      ),
+      title: n.title,
+      // 拖不走、点外面也不关（须知要读完才算数），所以标题行留一个文字动作：不同意就从
+      // 这里退出。
+      trailing: (label: l10n.hallCancel, onTap: () => Navigator.of(context).pop(false)),
       action: RucButton(
         label: _left > 0 ? l10n.hallNoticeWait(_left) : l10n.hallNoticeContinue,
         primary: true,
@@ -1166,16 +1159,17 @@ class _NoticeSheetState extends State<_NoticeSheet> {
         ),
         if (n.confirm.isNotEmpty)
           Padding(
-            padding: const EdgeInsets.only(top: Gap.m),
-            child: InkWell(
-              onTap: () => setState(() => _agreed = !_agreed),
-              child: Row(
-                children: [
-                  Checkbox(value: _agreed, onChanged: (v) => setState(() => _agreed = v ?? false)),
-                  Expanded(child: Text(n.confirm, style: t.rowTitle)),
-                ],
+            padding: const EdgeInsets.only(top: Gap.l),
+            child: RucSheetGroup(children: [
+              RucSheetOption(
+                label: n.confirm,
+                selected: _agreed,
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  setState(() => _agreed = !_agreed);
+                },
               ),
-            ),
+            ]),
           ),
       ],
     );

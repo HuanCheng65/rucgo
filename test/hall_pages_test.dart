@@ -617,6 +617,15 @@ void main() {
     expect(find.text('go'), findsOneWidget);
   });
 
+  testWidgets('须知标题行的「取消」：不同意就离开办理页', (tester) async {
+    await openApply(tester, _Hall(), notices: false);
+    expect(find.text('社区成长空间预约和使用须知'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.text('社区成长空间预约和使用须知'), findsNothing);
+    expect(find.text('go'), findsOneWidget);
+  });
+
   testWidgets('页面被重新挂载：须知不再弹，已填的还在', (tester) async {
     final hall = _Hall();
     final remount = ValueNotifier(false);

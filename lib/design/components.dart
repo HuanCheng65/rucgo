@@ -427,11 +427,15 @@ class RucSearchField extends StatelessWidget {
     required this.onSubmitted,
     this.onPage = false,
     this.autofocus = false,
+    this.busy = false,
   });
 
   final TextEditingController controller;
   final String hint;
   final ValueChanged<String> onSubmitted;
+
+  /// 边输边搜、结果还没回来：清除键的位置换成转圈，已有的结果留在下面。
+  final bool busy;
 
   /// 一进页面就该输入的（专门的搜索页）弹出键盘。
   final bool autofocus;
@@ -476,7 +480,13 @@ class RucSearchField extends StatelessWidget {
               fast: true,
               scale: true,
               alignment: Alignment.center,
-              child: controller.text.isEmpty
+              child: busy
+                  ? const SizedBox.square(
+                      key: ValueKey('busy'),
+                      dimension: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : controller.text.isEmpty
                   ? const SizedBox.shrink(key: ValueKey('empty'))
                   : GestureDetector(
                       key: const ValueKey('clear'),

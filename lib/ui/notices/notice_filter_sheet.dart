@@ -2,10 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../../design/components.dart';
 import '../../design/sheet.dart';
-import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../systems/portal/notice.dart';
 import '../format.dart';
+import '../settings/settings_widgets.dart';
 import 'org_picker.dart';
 
 /// 顶栏筛选入口打开的面板：部门、时间范围、只看未读。
@@ -64,7 +64,6 @@ class _FilterSheetState extends State<_FilterSheet> {
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
-    final c = context.colors;
     return RucSheetFrame(
       title: l10n.filterTitle,
       trailing: _draft.hasSheetFilters
@@ -104,9 +103,8 @@ class _FilterSheetState extends State<_FilterSheet> {
           RucSheetOption(
             label: l10n.filterUnreadOnly,
             onTap: () => setState(() => _draft = _draft.withUnreadOnly(!_draft.unreadOnly)),
-            trailing: Switch.adaptive(
+            trailing: RucSwitch(
               value: _draft.unreadOnly,
-              activeThumbColor: c.brand,
               onChanged: (value) => setState(() => _draft = _draft.withUnreadOnly(value)),
             ),
           ),

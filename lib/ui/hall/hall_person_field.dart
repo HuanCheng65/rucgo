@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../design/components.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -103,6 +104,10 @@ class _PersonSheet extends StatefulWidget {
 
 class _PersonSheetState extends State<_PersonSheet> {
   Timer? _debounce;
+  final _keyword = TextEditingController();
+
+  /// 上一次看到的关键词。控制器在光标移动时也会通知，只有字变了才算改了。
+  String _typed = '';
 
   /// 最近一次发出的关键词；回来的结果不是它的就丢掉，免得慢的旧结果盖住新的。
   String _asked = '';
@@ -111,8 +116,19 @@ class _PersonSheetState extends State<_PersonSheet> {
   bool _searching = false;
 
   @override
+  void initState() {
+    super.initState();
+    _keyword.addListener(() {
+      if (_keyword.text == _typed) return;
+      _typed = _keyword.text;
+      _changed(_typed);
+    });
+  }
+
+  @override
   void dispose() {
     _debounce?.cancel();
+    _keyword.dispose();
     super.dispose();
   }
 
@@ -179,26 +195,17 @@ class _PersonSheetState extends State<_PersonSheet> {
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: Gap.m),
-            child: TextField(
+            child: RucSearchField(
+              controller: _keyword,
+              hint: _hint(l10n),
               autofocus: true,
-              textInputAction: TextInputAction.search,
-              onChanged: _changed,
+              busy: _searching,
+              // 回车不等防抖，立刻搜；清空时由监听退回没搜过的样子。
               onSubmitted: (text) {
+                if (text.trim().isEmpty) return;
                 _debounce?.cancel();
-                if (text.trim().isNotEmpty) _run(text.trim());
+                _run(text.trim());
               },
-              style: t.body.copyWith(color: c.textPrimary),
-              decoration: InputDecoration(
-                hintText: _hint(l10n),
-                hintStyle: t.body.copyWith(color: c.textTertiary),
-                prefixIcon: Icon(Icons.search_rounded, color: c.textTertiary),
-                suffixIcon: _searching
-                    ? const Padding(
-                        padding: EdgeInsets.all(14),
-                        child: SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2)),
-                      )
-                    : null,
-              ),
             ),
           ),
           if (_error case final Object error)

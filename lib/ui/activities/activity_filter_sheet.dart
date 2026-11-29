@@ -3,10 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
 import '../../design/sheet.dart';
-import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/activities.dart';
 import '../../systems/activities/activity.dart';
+import '../settings/settings_widgets.dart';
 
 /// 顶栏筛选入口打开的面板：校区、只看报名中、只看有积分、含已结束。
 ///
@@ -112,7 +112,7 @@ class _FilterSheetState extends ConsumerState<_FilterSheet> {
       child: RucSheetOption(
         label: label,
         onTap: () => toggle(!value),
-        trailing: Switch.adaptive(value: value, activeThumbColor: context.colors.brand, onChanged: toggle),
+        trailing: RucSwitch(value: value, onChanged: toggle),
       ),
     );
   }
