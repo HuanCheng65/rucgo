@@ -136,3 +136,9 @@ final exchangeLogProvider = FutureProvider.autoDispose(
   (ref) => ref.watch(smartcardRepositoryProvider).log.all(),
   name: 'exchangeLog',
 );
+
+/// 登记在校园卡上的银行卡。只在充值面板上用，关了就丢。
+final bankCardsProvider = FutureProvider.autoDispose<BankCards>(
+  (ref) => _repo(ref).bankCards(),
+  name: 'bankCards',
+);

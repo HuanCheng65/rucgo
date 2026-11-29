@@ -338,4 +338,12 @@ void main() {
           throwsFormatException);
     });
   });
+
+  test('银行卡号照网页校验：长度、数字、开头、校验位', () {
+    expect(checkBankCardNumber('6212260000000000000'), isNull);
+    expect(checkBankCardNumber('6212260000000000001'), BankCardProblem.checksum);
+    expect(checkBankCardNumber('621226000000'), BankCardProblem.length);
+    expect(checkBankCardNumber('62122600000000000a0'), BankCardProblem.digits);
+    expect(checkBankCardNumber('1112260000000000000'), BankCardProblem.prefix);
+  });
 }

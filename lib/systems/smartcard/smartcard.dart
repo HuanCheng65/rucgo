@@ -648,3 +648,76 @@ class FeeOutcomeUnknown implements Exception {
   @override
   String toString() => 'FeeOutcomeUnknown($cause)';
 }
+
+/// 能绑来给校园卡转账的银行。网页只认这两家。
+enum Bank {
+  icbc(key: 'gh', payway: '1'),
+  boc(key: 'zh', payway: '2');
+
+  const Bank({required this.key, required this.payway});
+
+  /// 绑卡时交的 `selectedBank`。
+  final String key;
+
+  /// 转账时交的 `payway`。
+  final String payway;
+}
+
+/// 学校那边登记的银行卡。
+class BankCards {
+  const BankCards({required this.serial, required this.numbers});
+
+  /// 读 `getBankCard` 的 `data`：工行卡在 `bankcardno`，中行卡在 `bankcardno2`，
+  /// 没绑是空串或 null。
+  factory BankCards.fromJson(Map<String, dynamic> body) {
+    final data = body['data'];
+    final serial = data is Map ? data['idserial'] : null;
+    if (serial is! String || serial.isEmpty) {
+      throw FormatException('银行卡信息没有 idserial：${describeJsonShape(body)}');
+    }
+    String? number(String key) {
+      final value = (data as Map)[key];
+      return value is String && value.isNotEmpty ? value : null;
+    }
+
+    return BankCards(serial: serial, numbers: {
+      Bank.icbc: ?number('bankcardno'),
+      Bank.boc: ?number('bankcardno2'),
+    });
+  }
+
+  /// 学工号，绑卡与转账都要带。
+  final String serial;
+
+  /// 已绑的卡号，按银行。
+  final Map<Bank, String> numbers;
+}
+
+/// 银行卡号哪里不对。规则照抄网页的 `checkBankCard`。
+enum BankCardProblem { length, digits, prefix, checksum }
+
+/// 校验卡号：16 到 19 位数字，前两位在网页列出的范围里，末位是 Luhn 校验位。
+/// 没问题返回 null。
+BankCardProblem? checkBankCardNumber(String number) {
+  if (!RegExp(r'^\d*$').hasMatch(number)) return BankCardProblem.digits;
+  if (number.length < 16 || number.length > 19) return BankCardProblem.length;
+  const prefixes = {
+    '10', '18', '30', '35', '37', '40', '41', '42', '43', '44', '45', '46', //
+    '47', '48', '49', '50', '51', '52', '53', '54', '55', '56', '58', '60', //
+    '62', '65', '68', '69', '84', '87', '88', '94', '95', '98', '99',
+  };
+  if (!prefixes.contains(number.substring(0, 2))) return BankCardProblem.prefix;
+  var sum = 0;
+  for (var i = 0; i < number.length; i++) {
+    var digit = int.parse(number[number.length - 1 - i]);
+    if (i.isOdd) {
+      digit *= 2;
+      if (digit > 9) digit -= 9;
+    }
+    sum += digit;
+  }
+  return sum % 10 == 0 ? null : BankCardProblem.checksum;
+}
+
+/// 银校转账单笔上限，以及转入后余额的上限，单位分。照网页。
+const bankTopUpCap = 100000;

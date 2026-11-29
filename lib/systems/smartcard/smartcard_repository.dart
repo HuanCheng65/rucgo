@@ -366,6 +366,72 @@ class SmartcardRepository {
     );
   }
 
+  /// 学校那边登记的银行卡。
+  Future<BankCards> bankCards() async => BankCards.fromJson(
+      await _post('/bankcard/getBankCard', (id) => {'openid': id.openid}));
+
+  /// 把 [bank] 的卡号 [number] 登记到校园卡上；已登记过这家银行的就是更换。
+  ///
+  /// 照抄网页的「银行卡绑定」：不要密码、不发验证码，只交卡号。卡号的校验在调用前
+  /// 做（[checkBankCardNumber]），与网页一致。
+  Future<void> bindBankCard(Bank bank, String number) async {
+    final cards = await bankCards();
+    openEnvelope(await _recorded(
+      '/bankcard/addbankcard',
+      (id) => {
+        'openid': id.openid,
+        'idserial': cards.serial,
+        'bankcdno': number,
+        'wechatui': true,
+        'selectedBank': bank.key,
+      },
+      secrets: [cards.serial, number],
+    ));
+  }
+
+  /// 从绑定的 [bank] 卡转 [cents] 分到校园卡，[password] 是校园卡密码。
+  ///
+  /// 照抄网页的「银校转账」：一个请求，成功是 `success` 为真**且**
+  /// `resultData.response == "0000"`；失败的原因在 `resultData.message`，没有就看
+  /// 外层 `message`（网页把写着「成功」的失败原因改成「失败」，照做）。请求只发一
+  /// 次，结局不明时抛 [FeeOutcomeUnknown]，与缴费相同。密码不进收发记录。
+  Future<void> topUpFromBank(Bank bank, int cents, String password) async {
+    final cards = await bankCards();
+    final Map<String, dynamic> body;
+    try {
+      body = await _recorded(
+        '/bankcard/rechargeCard',
+        (id) => {
+          'idserial': cards.serial,
+          'txamt': yuanText(cents),
+          'bankpwd': password,
+          'payway': bank.payway,
+          'payWay': bank.payway,
+          'openid': id.openid,
+        },
+        secrets: [cards.serial],
+        hidden: const {'bankpwd'},
+      );
+    } on SessionExpired {
+      rethrow;
+    } catch (e) {
+      throw FeeOutcomeUnknown(e);
+    }
+    final result = body['resultData'];
+    final response = result is Map ? result['response'] : null;
+    switch (body['success']) {
+      case true when response == '0000':
+        return;
+      case true || false:
+        final reason =
+            '${(result is Map ? result['message'] : null) ?? body['message'] ?? ''}';
+        throw SmartcardRefused(reason == '成功' ? '失败' : reason);
+      default:
+        throw FeeOutcomeUnknown(
+            FormatException('转账回包的 success：${describeJsonShape(body)}'));
+    }
+  }
+
   /// 发扣款请求。**只发一次。**
   ///
   /// 学校明说没扣（`success` 为假）抛 [SmartcardRefused]。会话失效时服务端没受理，
@@ -497,11 +563,13 @@ class SmartcardRepository {
   /// 同 [_post]，但不拆信封（`success` 为假也照样返回），并把收发记进 [log]。
   ///
   /// 失败也记：没见过的回包最可能在这里拆不开，那一条正是要看的。记完原样抛出，
-  /// 处理归调用方。
+  /// 处理归调用方。[hidden] 里的字段只记 `<redacted>`（支付密码）：按字段换，不在
+  /// 整段文本里查找替换，6 位数字可能恰好也出现在时间戳里。
   Future<Map<String, dynamic>> _recorded(
     String path,
     Map<String, Object?> Function(SmartcardLanding) fields, {
     List<String> secrets = const [],
+    Set<String> hidden = const {},
   }) async {
     Map<String, Object?>? request;
     SmartcardLanding? landing;
@@ -509,7 +577,9 @@ class SmartcardRepository {
           Exchange(
             at: DateTime.now(),
             path: path,
-            request: request,
+            request: request == null
+                ? null
+                : {for (final MapEntry(:key, :value) in request!.entries) key: hidden.contains(key) ? '<redacted>' : value},
             response: response,
             error: error,
           ),

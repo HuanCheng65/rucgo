@@ -276,6 +276,9 @@ mixin _FeeFlow<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     required String confirmTitle,
     required String confirmBody,
     required Future<void> Function() run,
+    String? keepLabel,
+    String? confirmLabel,
+    VoidCallback? onSettled,
   }) async {
     final l10n = L10n.of(context);
     // 钱可能动了：不论结局如何，余额、流水、账单都作废重取。面板可能已经关了，
@@ -290,11 +293,11 @@ mixin _FeeFlow<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialog).pop(false),
-            child: Text(l10n.feeKeep),
+            child: Text(keepLabel ?? l10n.feeKeep),
           ),
           TextButton(
             onPressed: () => Navigator.of(dialog).pop(true),
-            child: Text(l10n.feePay),
+            child: Text(confirmLabel ?? l10n.feePay),
           ),
         ],
       ),
@@ -322,6 +325,7 @@ mixin _FeeFlow<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     }
     invalidateBalance(container);
     container.invalidate(dormPowerProvider);
+    onSettled?.call();
     if (!mounted) return;
     setState(() {
       paying = false;
@@ -330,7 +334,12 @@ mixin _FeeFlow<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   }
 
   /// 有结局时代替面板内容显示的那一块；还没交时为 null。
-  Widget? outcome(BuildContext context, {required String paidDetail}) {
+  Widget? outcome(
+    BuildContext context, {
+    required String paidDetail,
+    String? paidTitle,
+    String? unknownDetail,
+  }) {
     final l10n = L10n.of(context);
     void close() => Navigator.of(context).pop();
     void back() => setState(() => _outcome = null);
@@ -338,7 +347,7 @@ mixin _FeeFlow<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       null => null,
       _Paid() => RucMessage(
         icon: Icons.check_circle_outline_rounded,
-        text: l10n.feePaid,
+        text: paidTitle ?? l10n.feePaid,
         detail: paidDetail,
         actionLabel: l10n.actionDone,
         onAction: close,
@@ -353,7 +362,7 @@ mixin _FeeFlow<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       _Unknown() => RucMessage(
         icon: Icons.help_outline_rounded,
         text: l10n.feeUnknown,
-        detail: l10n.feeUnknownDetail,
+        detail: unknownDetail ?? l10n.feeUnknownDetail,
         actionLabel: l10n.feeViewTrades,
         onAction: () {
           final navigator = Navigator.of(context);
@@ -527,6 +536,422 @@ class _Option extends StatelessWidget {
               color: selected ? c.surface : c.textPrimary,
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 充值：从登记在校园卡上的工行或中行卡转入，要校园卡密码。
+///
+/// 照网页的「银校转账」。还没登记银行卡时先在这里登记（网页的「绑定银行卡」，只
+/// 交卡号，不要密码也不发验证码）。微信支付的充值只能在学校的小程序里做，App 拉
+/// 不起小程序，所以这里只有银行卡这一条。
+class TopUpSheet extends ConsumerStatefulWidget {
+  const TopUpSheet({super.key});
+
+  static Future<void> open(BuildContext context) =>
+      _openSheet(context, const TopUpSheet());
+
+  @override
+  ConsumerState<TopUpSheet> createState() => _TopUpSheetState();
+}
+
+class _TopUpSheetState extends ConsumerState<TopUpSheet> with _FeeFlow {
+  static const _presets = [50, 100, 150, 200];
+
+  final _amount = TextEditingController();
+  final _password = TextEditingController();
+  final _number = TextEditingController();
+  final _numberAgain = TextEditingController();
+
+  /// 正在登记或更换银行卡。
+  bool _binding = false;
+  bool _savingCard = false;
+  Bank? _bank;
+
+  @override
+  void dispose() {
+    for (final c in [_amount, _password, _number, _numberAgain]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final cards = ref.watch(bankCardsProvider);
+    return _SheetFrame(
+      busy: paying || _savingCard,
+      title: l10n.tradeKindTopUp,
+      subtitle: null,
+      outcome: outcome(
+        context,
+        paidTitle: l10n.topUpPaid,
+        unknownDetail: l10n.topUpUnknownDetail,
+        paidDetail: switch (_cents()) {
+          final int cents => yuanSign(cents),
+          _ => '',
+        },
+      ),
+      children: [
+        RucAsync(
+          value: cards,
+          onRetry: () => ref.invalidate(bankCardsProvider),
+          data: (cards) => cards.numbers.isEmpty || _binding
+              ? _bindForm(context, cards)
+              : _payForm(context, cards),
+        ),
+      ],
+    );
+  }
+
+  /// 金额输入框里的钱，单位分；空着或不是金额为 null。
+  int? _cents() {
+    final text = _amount.text.trim();
+    if (!RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(text)) return null;
+    final cents = parseYuan(text);
+    return cents == 0 ? null : cents;
+  }
+
+  Widget _payForm(BuildContext context, BankCards cards) {
+    final l10n = L10n.of(context);
+    final c = context.colors;
+    final t = context.type;
+    final bank = cards.numbers.containsKey(_bank)
+        ? _bank!
+        : cards.numbers.keys.first;
+    final last4 = _last4(cards.numbers[bank]!);
+    final balance = ref.watch(cardAccountProvider).value?.balance;
+    final cents = _cents();
+    final typed = _amount.text.trim().isNotEmpty;
+
+    final String? problem = switch (cents) {
+      null when typed => l10n.netFeeInvalid,
+      final int x
+          when x > bankTopUpCap ||
+              (balance != null && balance + x > bankTopUpCap) =>
+        l10n.topUpOverCap,
+      _ => null,
+    };
+    final ready =
+        cents != null &&
+        problem == null &&
+        RegExp(r'^\d{6}$').hasMatch(_password.text);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                l10n.topUpFrom(_bankName(l10n, bank), last4),
+                style: t.body.copyWith(color: c.textSecondary),
+              ),
+            ),
+            RucTextButton(
+              label: l10n.topUpChangeCard,
+              onPressed: paying ? () {} : () => setState(() => _binding = true),
+            ),
+          ],
+        ),
+        if (cards.numbers.length > 1) ...[
+          const SizedBox(height: Gap.s),
+          Wrap(
+            spacing: Gap.s,
+            children: [
+              for (final b in cards.numbers.keys)
+                RucChip(
+                  label: _bankName(l10n, b),
+                  selected: b == bank,
+                  onPressed: paying ? () {} : () => setState(() => _bank = b),
+                ),
+            ],
+          ),
+        ],
+        const SizedBox(height: Gap.l),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            Text('¥', style: t.figureL.copyWith(color: c.textPrimary)),
+            const SizedBox(width: Gap.xs),
+            Expanded(
+              child: TextField(
+                controller: _amount,
+                enabled: !paying,
+                onChanged: (_) => setState(() {}),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'[\d.]')),
+                ],
+                style: t.figureXL.copyWith(color: c.textPrimary),
+                decoration: InputDecoration.collapsed(
+                  hintText: l10n.netFeeOther,
+                  hintStyle: t.heading.copyWith(color: c.textTertiary),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: Gap.l),
+        Wrap(
+          spacing: Gap.s,
+          runSpacing: Gap.s,
+          children: [
+            for (final yuan in _presets)
+              RucChip(
+                label: '¥$yuan',
+                selected: cents == yuan * 100,
+                onPressed: paying
+                    ? () {}
+                    : () => setState(() => _amount.text = '$yuan'),
+              ),
+          ],
+        ),
+        const SizedBox(height: Gap.l),
+        _Field(
+          controller: _password,
+          label: l10n.topUpPassword,
+          enabled: !paying,
+          obscure: true,
+          maxLength: 6,
+          onChanged: () => setState(() {}),
+        ),
+        const SizedBox(height: Gap.m),
+        Text(
+          problem ??
+              (balance == null ? '' : l10n.feeBalance(yuanSign(balance))),
+          style: t.rowMeta.copyWith(
+            color: problem == null ? c.textSecondary : c.warning,
+          ),
+        ),
+        const SizedBox(height: Gap.m - 2),
+        RucButton(
+          label: cents == null || problem != null
+              ? l10n.tradeKindTopUp
+              : l10n.topUpPay(yuanSign(cents)),
+          primary: true,
+          busy: paying,
+          onPressed: !ready
+              ? null
+              : () {
+                  final password = _password.text;
+                  pay(
+                    context,
+                    confirmTitle: l10n.tradeKindTopUp,
+                    confirmBody: l10n.topUpConfirm(
+                      _bankName(l10n, bank),
+                      last4,
+                      yuanSign(cents),
+                    ),
+                    keepLabel: l10n.topUpKeep,
+                    confirmLabel: l10n.tradeKindTopUp,
+                    // 密码只用这一次，交过就清掉。
+                    onSettled: _password.clear,
+                    run: () => ref
+                        .read(smartcardRepositoryProvider)
+                        .topUpFromBank(bank, cents, password),
+                  );
+                },
+        ),
+      ],
+    );
+  }
+
+  Widget _bindForm(BuildContext context, BankCards cards) {
+    final l10n = L10n.of(context);
+    final c = context.colors;
+    final t = context.type;
+    final bank = _bank;
+    final number = _number.text.replaceAll(' ', '');
+    final again = _numberAgain.text.replaceAll(' ', '');
+    final check = number.isEmpty ? null : checkBankCardNumber(number);
+
+    final String? problem = switch (check) {
+      BankCardProblem.length => l10n.bankCardLength,
+      BankCardProblem.digits => l10n.bankCardDigits,
+      BankCardProblem.prefix => l10n.bankCardPrefix,
+      BankCardProblem.checksum => l10n.bankCardChecksum,
+      null when again.isNotEmpty && again != number => l10n.bankCardMismatch,
+      null => null,
+    };
+    final ready =
+        bank != null && number.isNotEmpty && problem == null && again == number;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          cards.numbers.isEmpty ? l10n.topUpNeedCard : l10n.topUpChangeCard,
+          style: t.rowTitle,
+        ),
+        const SizedBox(height: Gap.xs),
+        Text(
+          l10n.topUpBanksOnly,
+          style: t.body.copyWith(color: c.textSecondary),
+        ),
+        const SizedBox(height: Gap.l),
+        Wrap(
+          spacing: Gap.s,
+          children: [
+            for (final b in Bank.values)
+              RucChip(
+                label: _bankName(l10n, b),
+                selected: b == bank,
+                onPressed: () => setState(() => _bank = b),
+              ),
+          ],
+        ),
+        const SizedBox(height: Gap.l),
+        _Field(
+          controller: _number,
+          label: l10n.bankCardNumber,
+          enabled: !_savingCard,
+          maxLength: 19,
+          onChanged: () => setState(() {}),
+        ),
+        const SizedBox(height: Gap.s),
+        _Field(
+          controller: _numberAgain,
+          label: l10n.bankCardNumberAgain,
+          enabled: !_savingCard,
+          maxLength: 19,
+          onChanged: () => setState(() {}),
+        ),
+        const SizedBox(height: Gap.m),
+        if (problem != null)
+          Text(problem, style: t.rowMeta.copyWith(color: c.warning)),
+        const SizedBox(height: Gap.m - 2),
+        RucButton(
+          label: l10n.bankCardBind,
+          primary: true,
+          busy: _savingCard,
+          onPressed: ready ? () => _bind(context, bank, number) : null,
+        ),
+        if (cards.numbers.isNotEmpty) ...[
+          const SizedBox(height: Gap.s),
+          RucButton(
+            label: l10n.actionBack,
+            onPressed: _savingCard
+                ? null
+                : () => setState(() => _binding = false),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Future<void> _bind(BuildContext context, Bank bank, String number) async {
+    final l10n = L10n.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        backgroundColor: dialog.colors.surface,
+        title: Text(l10n.bankCardBind, style: dialog.type.heading),
+        content: Text(
+          l10n.bankCardBindConfirm(_bankName(l10n, bank), _last4(number)),
+          style: dialog.type.body,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialog).pop(false),
+            child: Text(l10n.bankCardKeep),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialog).pop(true),
+            child: Text(l10n.bankCardBind),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _savingCard = true);
+    final result = await AsyncValue.guard(
+      () => ref.read(smartcardRepositoryProvider).bindBankCard(bank, number),
+    );
+    if (!mounted) return;
+    setState(() => _savingCard = false);
+    switch (result) {
+      case AsyncData():
+        _number.clear();
+        _numberAgain.clear();
+        setState(() => _binding = false);
+        ref.invalidate(bankCardsProvider);
+      case AsyncError(error: SessionExpired(:final system)):
+        await signIn(this.context, ref, system);
+      case AsyncError(:final error):
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              error is SmartcardRefused ? error.message : l10n.stateFailed,
+            ),
+          ),
+        );
+      case AsyncLoading():
+        throw StateError('AsyncValue.guard 不会返回加载中');
+    }
+  }
+}
+
+String _bankName(L10n l10n, Bank bank) => switch (bank) {
+  Bank.icbc => l10n.bankIcbc,
+  Bank.boc => l10n.bankBoc,
+};
+
+/// 卡号末四位。学校回的卡号可能带掩码，只取数字。
+String _last4(String number) {
+  final digits = number.replaceAll(RegExp(r'\D'), '');
+  return digits.length <= 4 ? digits : digits.substring(digits.length - 4);
+}
+
+/// 一个待填的输入框：浅底、圆角，名字写在框里。
+class _Field extends StatelessWidget {
+  const _Field({
+    required this.controller,
+    required this.label,
+    required this.enabled,
+    required this.onChanged,
+    this.obscure = false,
+    this.maxLength,
+  });
+
+  final TextEditingController controller;
+  final String label;
+  final bool enabled;
+  final bool obscure;
+  final int? maxLength;
+  final VoidCallback onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.m),
+      decoration: ShapeDecoration(
+        color: c.surfaceMuted,
+        shape: rucShape(Radii.control),
+      ),
+      child: TextField(
+        controller: controller,
+        enabled: enabled,
+        obscureText: obscure,
+        onChanged: (_) => onChanged(),
+        keyboardType: TextInputType.number,
+        inputFormatters: [
+          FilteringTextInputFormatter.digitsOnly,
+          if (maxLength != null) LengthLimitingTextInputFormatter(maxLength),
+        ],
+        style: t.rowTitle.copyWith(color: c.textPrimary),
+        decoration: InputDecoration.collapsed(
+          hintText: label,
+          hintStyle: t.rowTitle.copyWith(color: c.textTertiary),
         ),
       ),
     );

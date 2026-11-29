@@ -144,6 +144,23 @@ class _FakeCard implements SmartcardRepository {
     if (feeError case final error?) throw error;
   }
 
+  /// 登记的银行卡；开头没有。
+  final banks = <Bank, String>{};
+
+  @override
+  Future<BankCards> bankCards() async =>
+      BankCards(serial: '0000000000', numbers: Map.of(banks));
+
+  @override
+  Future<void> bindBankCard(Bank bank, String number) async =>
+      banks[bank] = number;
+
+  @override
+  Future<void> topUpFromBank(Bank bank, int cents, String password) async {
+    fees.add('充值 ${bank.key} $cents $password');
+    if (feeError case final error?) throw error;
+  }
+
   /// 样本账号没有登记照片。
   @override
   Future<File?> photo(String serial) async => null;
@@ -399,6 +416,48 @@ void main() {
     hold.complete();
     await tester.pumpAndSettle();
     expect(find.text('已缴费'), findsOneWidget);
+  });
+
+  testWidgets('充值：没登记银行卡先登记，再输密码转入', (tester) async {
+    final card = _FakeCard();
+    await _show(
+        tester,
+        Scaffold(
+            body: Builder(
+                builder: (context) => TextButton(
+                    onPressed: () => TopUpSheet.open(context),
+                    child: const Text('打开')))),
+        card: card);
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('先登记一张银行卡'), findsOneWidget);
+    await tester.tap(find.text('工商银行'));
+    final fields = find.byType(TextField);
+    await tester.enterText(fields.at(0), '6212260000000000001');
+    await tester.pump();
+    expect(find.text('卡号有误，请检查'), findsOneWidget);
+    await tester.enterText(fields.at(0), '6212260000000000000');
+    await tester.enterText(fields.at(1), '6212260000000000000');
+    await tester.pump();
+    await tester.tap(find.text('登记'));
+    await tester.pumpAndSettle();
+    expect(find.text('登记工商银行卡，尾号 0000。请确认卡号无误。'), findsOneWidget);
+    await tester.tap(find.text('登记').last);
+    await tester.pumpAndSettle();
+    expect(card.banks, {Bank.icbc: '6212260000000000000'});
+
+    expect(find.text('从工商银行卡（尾号 0000）转入'), findsOneWidget);
+    await tester.tap(find.text('¥50'));
+    await tester.enterText(find.byType(TextField).last, '123456');
+    await tester.pump();
+    await tester.tap(find.text('充值 ¥50.00'));
+    await tester.pumpAndSettle();
+    expect(find.text('从工商银行卡（尾号 0000）转入 ¥50.00 到校园卡。'), findsOneWidget);
+    await tester.tap(find.text('充值').last);
+    await tester.pumpAndSettle();
+    expect(card.fees, ['充值 gh 5000 123456']);
+    expect(find.text('已充值'), findsOneWidget);
   });
 
   testWidgets('缴电费：在暂不缴费处停下就不交', (tester) async {
