@@ -6,7 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../reminders/reminder_plan.dart';
 import '../reminders/reminder_scheduler.dart';
 import '../reminders/reminder_thresholds.dart';
+import '../systems/portal/identity.dart';
 import 'dependencies.dart';
+import 'identity.dart';
 import 'today_tiles.dart';
 
 /// 提醒页上显示的设置。存储与重排都在排程器里，这里只是给界面一份可 watch 的。
@@ -18,8 +20,19 @@ class ReminderChoices {
   /// 只有按时刻的几类有。
   final Map<ReminderKind, Duration> lead;
 
-  int get count => on.values.where((v) => v).length;
+  /// [shown] 里开着的有几项，设置首页的「已开启 N 项」。
+  int count(List<ReminderKind> shown) => shown.where((k) => on[k]!).length;
 }
+
+/// 提醒页上有哪几类。新成绩只在后台取，后台只取得到研究生的成绩，本科生没有这一项。
+/// 身份还没读出来时也先不列它。
+final shownReminderKindsProvider = Provider<List<ReminderKind>>((ref) {
+  final graduate = ref.watch(accountProvider).value?.current.level == StudyLevel.graduate;
+  return [
+    for (final kind in ReminderKind.values)
+      if (kind != ReminderKind.grades || graduate) kind,
+  ];
+}, name: 'shownReminderKinds');
 
 class ReminderChoicesNotifier extends Notifier<ReminderChoices> {
   ReminderScheduler get _scheduler => ref.read(reminderSchedulerProvider);

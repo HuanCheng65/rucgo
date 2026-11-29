@@ -13,13 +13,18 @@ import '../systems/booking/booking.dart';
 import '../systems/portal/schedule.dart';
 import '../ui/card/card_format.dart';
 
-/// 几类提醒。前三类按时刻排成闹钟，后两类在取到数据时越过阈值就发。
+/// 几类提醒。前三类按时刻排成闹钟；余额、电量在取到数据时越过阈值就发；新成绩、
+/// 申请有结果在后台取到时发。
+///
+/// 只往后加：编号段按序号算，改了顺序，已经排好的闹钟就认不出是哪一类了。
 enum ReminderKind {
   classes,
   reservations,
   activities,
   balance,
-  power;
+  power,
+  grades,
+  applications;
 
   /// 按时刻提醒的那几类。
   bool get timed => index <= activities.index;
@@ -46,6 +51,13 @@ sealed class ReminderTarget {
         ['card'] => const OpenCard(),
         ['electricity'] => const OpenElectricity(),
         ['activity', final int id, final String name] => OpenActivity(id, name),
+        ['grades'] => const OpenGrades(),
+        ['payCode'] => const OpenPayCode(),
+        ['scan'] => const OpenScan(),
+        ['waterCode'] => const OpenWaterCode(),
+        ['signIn'] => const OpenSignIn(),
+        ['applications'] => const OpenApplications(),
+        ['payElectricity'] => const OpenPayElectricity(),
         _ => throw FormatException('认不出的通知去向：$payload'),
       };
 }
@@ -74,6 +86,52 @@ class OpenElectricity extends ReminderTarget {
   List<Object> get _parts => const ['electricity'];
 }
 
+class OpenGrades extends ReminderTarget {
+  const OpenGrades();
+  @override
+  List<Object> get _parts => const ['grades'];
+}
+
+/// 以下三个只从桌面小组件点进来。
+class OpenPayCode extends ReminderTarget {
+  const OpenPayCode();
+  @override
+  List<Object> get _parts => const ['payCode'];
+}
+
+class OpenScan extends ReminderTarget {
+  const OpenScan();
+  @override
+  List<Object> get _parts => const ['scan'];
+}
+
+class OpenWaterCode extends ReminderTarget {
+  const OpenWaterCode();
+  @override
+  List<Object> get _parts => const ['waterCode'];
+}
+
+/// 办事大厅「我的申请」。
+class OpenApplications extends ReminderTarget {
+  const OpenApplications();
+  @override
+  List<Object> get _parts => const ['applications'];
+}
+
+/// 电费页，并直接弹出缴电费。电量低的通知上那个按钮。
+class OpenPayElectricity extends ReminderTarget {
+  const OpenPayElectricity();
+  @override
+  List<Object> get _parts => const ['payElectricity'];
+}
+
+/// 后台发现要重新登录或完成身份验证。
+class OpenSignIn extends ReminderTarget {
+  const OpenSignIn();
+  @override
+  List<Object> get _parts => const ['signIn'];
+}
+
 class OpenActivity extends ReminderTarget {
   const OpenActivity(this.id, this.name);
 
@@ -93,7 +151,12 @@ class Reminder {
     required this.title,
     required this.body,
     required this.target,
+    this.actions = const [],
   });
+
+  /// 通知下面的按钮：文字与去向。只给比点开通知本身多走一步的：余额低时的付款码、
+  /// 电量低时的缴电费。
+  final List<({String label, ReminderTarget target})> actions;
 
   final int id;
   final ReminderKind kind;
@@ -222,6 +285,7 @@ Reminder balanceReminder(L10n l10n, {required int cents, required int below, req
       title: l10n.reminderBalanceTitle(yuanSign(cents)),
       body: l10n.reminderBelow(yuanSign(below)),
       target: const OpenCard(),
+      actions: [(label: l10n.cardPayCode, target: const OpenPayCode())],
     );
 
 /// 电量低：「电量 7.5 kWh」「低于 10 kWh」。
@@ -234,8 +298,38 @@ Reminder powerReminder(L10n l10n, {required double kwh, required double below, r
     title: l10n.reminderPowerTitle(l10n.tileOptKwh(format.format(kwh))),
     body: l10n.reminderBelow(l10n.tileOptKwh(format.format(below))),
     target: const OpenElectricity(),
+    actions: [(label: l10n.reminderPayElectricity, target: const OpenPayElectricity())],
   );
 }
+
+/// 新成绩：「2 门课程有新成绩」「数值分析、并行计算」。不写分数：通知会显示在锁屏上。
+Reminder gradesReminder(L10n l10n, {required List<String> courses, required DateTime now}) =>
+    Reminder(
+      id: ReminderKind.grades.idBase,
+      kind: ReminderKind.grades,
+      at: now,
+      title: l10n.reminderGradesTitle(courses.length),
+      body: courses.join(l10n.listSeparator),
+      target: const OpenGrades(),
+    );
+
+/// 申请有结果：一项时标题是事项名、正文是状态（「已办结」）；几项时标题写项数、
+/// 正文列事项名。点开去「我的申请」。
+Reminder applicationsReminder(L10n l10n,
+        {required List<({String name, String status})> results, required DateTime now}) =>
+    Reminder(
+      id: ReminderKind.applications.idBase,
+      kind: ReminderKind.applications,
+      at: now,
+      title: results.length == 1 ? results.single.name : l10n.reminderApplicationsTitle(results.length),
+      body: results.length == 1
+          ? results.single.status
+          : [for (final r in results) r.name].join(l10n.listSeparator),
+      target: const OpenApplications(),
+    );
+
+/// 后台取数时登录失效或要二次验证。只用一个编号：两种情况不会同时在。
+const signInNoticeId = 900000;
 
 /// 越过阈值的判断：低于阈值时提醒一次，回到阈值以上（含相等）之前不再提醒。
 ///

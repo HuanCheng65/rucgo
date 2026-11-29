@@ -27,9 +27,13 @@ import '../systems/smartcard/smartcard.dart';
 import 'reminder_scheduler.dart';
 
 final class ReminderObserver extends ProviderObserver {
-  const ReminderObserver(this.scheduler);
+  const ReminderObserver(this.scheduler, {this.track});
 
   final ReminderScheduler scheduler;
+
+  /// 后台取数时收下每一件排程的活，等它们做完再结束，出错也由那边接。前台为 null：
+  /// 活照常在微任务里做，出错交给区域的未捕获错误。
+  final void Function(Future<void>)? track;
 
   @override
   void didAddProvider(ProviderObserverContext context, Object? value) =>
@@ -46,7 +50,14 @@ final class ReminderObserver extends ProviderObserver {
     // 不在通知回调里同步地读别的 provider、改存储：此刻容器正在更新这一个。挪到
     // 下一个微任务。排程出错不在这里接：交给区域的未捕获错误，与别处的异步错误一样
     // 报出来。
-    void later(Future<void> Function() job) => scheduleMicrotask(() => unawaited(job()));
+    void later(Future<void> Function() job) {
+      final done = Future.microtask(job);
+      if (track case final track?) {
+        track(done);
+      } else {
+        unawaited(done);
+      }
+    }
 
     if (provider == scheduleOutlookProvider) {
       final outlook = value.value as ScheduleOutlook;

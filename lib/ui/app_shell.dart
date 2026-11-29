@@ -3,24 +3,36 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:home_widget/home_widget.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import '../auth/topology.dart';
+import '../background/worker.dart';
 import '../design/page.dart';
 import '../design/tokens.dart';
 import '../design/motion.dart';
 import '../l10n/l10n.dart';
 import '../reminders/reminder_plan.dart';
 import '../state/dependencies.dart';
+import '../state/smartcard.dart';
 import 'activities/activity_page.dart';
 import 'booking/my_reservations_page.dart';
 import 'browser/browser_pill.dart';
+import 'async_view.dart';
 import 'card/card_page.dart';
+import 'card/pay_code_page.dart';
+import 'card/scan_flow.dart';
+import 'card/water_code_sheet.dart';
+import 'courses/grades_page.dart';
 import 'card/electricity_page.dart';
+import 'card/fee_sheets.dart';
+import 'hall/hall_applications_page.dart';
 import 'reminder_prompt.dart';
 import 'services/services_page.dart';
 import 'timetable/timetable_page.dart';
 import 'today/tiles/tile_specs.dart';
 import 'today/today_page.dart';
+import '../widgets/widget_snapshot.dart';
 
 /// 四个标签页：今天 / 课表 / 校园卡 / 服务。
 ///
@@ -41,6 +53,9 @@ class AppShell extends ConsumerStatefulWidget {
   ConsumerState<AppShell> createState() => _AppShellState();
 }
 
+/// 启动 App 的那次小组件点击处理过了没有。整个进程只有一次启动。
+bool _widgetLaunchTaken = false;
+
 /// 悬浮底栏本身的高度。
 const _barHeight = 62.0;
 
@@ -58,24 +73,46 @@ class _AppShellState extends ConsumerState<AppShell>
   /// 点开提醒通知。
   late final StreamSubscription<ReminderTarget> _taps;
 
+  /// 点开桌面小组件。
+  late final StreamSubscription<Uri?> _widgetTaps;
+
   late final ValueNotifier<bool> _promptDue;
+
+  /// 后台到点时把那一次取数交到这里，见 [ForegroundRefresh]。
+  late final ForegroundRefresh _foregroundRefresh;
 
   @override
   void initState() {
     super.initState();
     final taps = ref.read(reminderTapsProvider);
     _taps = taps.taps.listen(_openReminder);
+    _widgetTaps = HomeWidget.widgetClicked.listen(_openWidget);
+    _foregroundRefresh =
+        ForegroundRefresh.start(() => ProviderScope.containerOf(context, listen: false));
     _promptDue = ref.read(reminderSchedulerProvider).permissionPromptDue
       ..addListener(_maybePrompt);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (taps.takeLaunchTarget() case final target?) _openReminder(target);
+      // 启动 App 的那次点击只处理一次：换身份时外壳整个重建，再问一遍会得到同一个
+      // 地址，又打开一遍那一页。
+      if (!_widgetLaunchTaken) {
+        _widgetLaunchTaken = true;
+        unawaited(HomeWidget.initiallyLaunchedFromHomeWidget().then(_openWidget));
+      }
       _maybePrompt();
     });
+  }
+
+  void _openWidget(Uri? uri) {
+    if (uri == null) return;
+    _openReminder(widgetTarget(uri));
   }
 
   @override
   void dispose() {
     _taps.cancel();
+    _widgetTaps.cancel();
+    _foregroundRefresh.stop();
     _promptDue.removeListener(_maybePrompt);
     for (final c in _controllers) {
       c.dispose();
@@ -88,7 +125,7 @@ class _AppShellState extends ConsumerState<AppShell>
     if (_promptDue.value && mounted) askNotificationsOnce(context, ref);
   }
 
-  /// 点开提醒通知，去通知对应的那一页。没登录时那一页自己会给登录入口。
+  /// 点开提醒通知或桌面小组件，去对应的那一页。没登录时那一页自己会给登录入口。
   ///
   /// 是二级页的就压在当前页上面：人可能正填着一张表，退回来还在。是标签页的只能先
   /// 回到外壳这一层。
@@ -112,7 +149,34 @@ class _AppShellState extends ConsumerState<AppShell>
         push(const ElectricityPage());
       case OpenActivity(:final id, :final name):
         push(ActivityPage(id: id, name: name));
+      case OpenGrades():
+        push(const GradesPage());
+      // 付款码、扫一扫照常过验证：从桌面点进来与在 App 里点一样。
+      case OpenPayCode():
+        unawaited(PayCodePage.open(context));
+      case OpenScan():
+        unawaited(ScanFlow.open(context));
+      case OpenWaterCode():
+        unawaited(WaterCodeSheet.open(context));
+      case OpenApplications():
+        push(const HallApplicationsPage());
+      case OpenPayElectricity():
+        push(const ElectricityPage());
+        unawaited(_payElectricity());
+      case OpenSignIn():
+        // 余额、电量、日程都在统一身份认证之后，按门户登录。
+        unawaited(signIn(context, ref, portalSystem));
     }
+  }
+
+  /// 电量低的通知上点「缴电费」：电费页之上直接弹出缴费面板。没绑宿舍就停在电费页，
+  /// 那一页自己会让人去绑。
+  Future<void> _payElectricity() async {
+    final power = await ref.read(dormPowerProvider.future);
+    final dorm = power.dorm;
+    final electricity = power.power;
+    if (dorm == null || electricity == null || !mounted) return;
+    await ElectricityPaySheet.open(context, dorm, electricity);
   }
 
   void _select(int index) {

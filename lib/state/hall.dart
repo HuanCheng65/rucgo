@@ -239,14 +239,14 @@ final hallWatchKeys = {
   PrefsWatchStore.key('hall', hallNotifiedCursor),
 };
 
-final _hallSourceProvider = Provider<WatchedSource<HallApplication>>(
+final hallSourceProvider = Provider<WatchedSource<HallApplication>>(
   (ref) => WatchedSource('hall', PrefsWatchStore(ref.watch(preferencesProvider))),
 );
 
 /// 上次看「我的申请」以来新出现的、状态或节点变了的申请。
 final hallChangesProvider = FutureProvider<Changes<HallApplication>>((ref) async {
   final applications = await ref.watch(hallApplicationsProvider.future);
-  return ref.watch(_hallSourceProvider).changes(applications, hallSeenCursor);
+  return ref.watch(hallSourceProvider).changes(applications, hallSeenCursor);
 }, name: 'hallChanges');
 
 /// 有了结果、值得提醒的申请：状态或环节变了的，以及新出现时已经办结的（例如
@@ -254,12 +254,19 @@ final hallChangesProvider = FutureProvider<Changes<HallApplication>>((ref) async
 /// 刚做的事，不是消息。
 final hallUpdatesProvider = FutureProvider<List<HallApplication>>((ref) async {
   final changes = await ref.watch(hallChangesProvider.future);
-  return [...changes.changed, for (final a in changes.added) if (!a.ongoing) a];
+  return worthTelling(changes);
 }, name: 'hallUpdates');
 
-/// 看过我的申请了：把「看过的」前移到现在的样子。
+/// 见 [hallUpdatesProvider]。后台发通知用同一条规矩。
+List<HallApplication> worthTelling(Changes<HallApplication> changes) =>
+    [...changes.changed, for (final a in changes.added) if (!a.ongoing) a];
+
+/// 看过我的申请了：把「看过的」前移到现在的样子。「推送过的」一起前移：在 App 里
+/// 看到了，后台就不必再为它发通知。
 Future<void> markHallSeen(WidgetRef ref) async {
   final applications = await ref.read(hallApplicationsProvider.future);
-  await ref.read(_hallSourceProvider).advance(applications, hallSeenCursor);
+  final source = ref.read(hallSourceProvider);
+  await source.advance(applications, hallSeenCursor);
+  await source.advance(applications, hallNotifiedCursor);
   ref.invalidate(hallChangesProvider);
 }

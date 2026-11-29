@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../background/refresh_log.dart' show backgroundKeys;
 import '../reminders/reminder_settings.dart' show ReminderKeys;
+import '../widgets/widget_snapshot.dart';
 import 'activities.dart' show activityCampusKey;
 import 'assistant.dart' show AssistantKeys;
 import 'dependencies.dart';
@@ -88,6 +90,9 @@ abstract final class SettingKeys {
   static const brightenPayCode = 'brightenPayCode';
   static const grace = 'authGrace';
 
+  /// WebView 的 User-Agent，前台每次启动时存一份，后台取数照用。
+  static const userAgent = 'device.userAgent';
+
   /// 每处验证开关一个键。
   static String guard(AuthScope scope) => 'guard.${scope.name}';
 
@@ -96,6 +101,8 @@ abstract final class SettingKeys {
     locale,
     brightenPayCode,
     grace,
+    userAgent,
+    ...backgroundKeys,
     for (final scope in AuthScope.values) guard(scope),
     todayTilesKey,
     todayStacksKey,
@@ -150,6 +157,8 @@ class SettingsNotifier extends Notifier<AppSettings> {
       await _prefs.setString(SettingKeys.locale, locale.languageCode);
     }
     state = state.copyWith(locale: () => locale);
+    // 桌面小组件上的字跟着换。
+    await WidgetSnapshot.setLocale(locale?.languageCode);
   }
 
   Future<void> setBrightenPayCode(bool value) async {

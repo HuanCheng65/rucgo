@@ -38,7 +38,8 @@ class SettingsPage extends ConsumerWidget {
     final settings = ref.watch(settingsProvider);
     final usage = ref.watch(localDataUsageMeasureProvider).value;
     final version = ref.watch(appVersionProvider).value;
-    final reminders = ref.watch(reminderChoicesProvider).count;
+    final reminders =
+        ref.watch(reminderChoicesProvider).count(ref.watch(shownReminderKindsProvider));
 
     void push(Widget page) => Navigator.of(context)
         .push(MaterialPageRoute<void>(builder: (_) => page));

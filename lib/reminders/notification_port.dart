@@ -19,6 +19,9 @@ abstract interface class NotificationPort {
   /// 现在就弹出。
   Future<void> show(Reminder reminder, L10n l10n);
 
+  /// 「需要重新登录」这类关于账号的通知，单独一个渠道，不属于哪一类提醒。
+  Future<void> showSignInNotice(String title, String body, L10n l10n);
+
   /// 已经排好、还没到点的那些的编号。
   Future<List<int>> pendingIds();
 
@@ -81,22 +84,24 @@ class LocalNotifications implements NotificationPort, ReminderTaps {
 
     final plugin = FlutterLocalNotificationsPlugin();
     final launch = await plugin.getNotificationAppLaunchDetails();
-    final launched = launch?.didNotificationLaunchApp == true
-        ? launch!.notificationResponse?.payload
-        : null;
-    final port = LocalNotifications._(
-        plugin, launched == null ? null : ReminderTarget.decode(launched));
+    final launched = launch?.didNotificationLaunchApp == true ? launch!.notificationResponse : null;
+    final port = LocalNotifications._(plugin, launched == null ? null : _targetOf(launched));
     await plugin.initialize(
       settings: const InitializationSettings(
         android: AndroidInitializationSettings('ic_notification'),
       ),
-      onDidReceiveNotificationResponse: (response) {
-        final payload = response.payload;
-        if (payload == null) throw StateError('点开的通知没有去向：${response.id}');
-        port._taps.add(ReminderTarget.decode(payload));
-      },
+      onDidReceiveNotificationResponse: (response) => port._taps.add(_targetOf(response)),
     );
     return port;
+  }
+
+  /// 点的是按钮就去按钮的去向（按钮编号即去向），点的是通知本身就去通知的。
+  static ReminderTarget _targetOf(NotificationResponse response) {
+    final action = response.actionId;
+    if (action != null && action.isNotEmpty) return ReminderTarget.decode(action);
+    final payload = response.payload;
+    if (payload == null) throw StateError('点开的通知没有去向：${response.id}');
+    return ReminderTarget.decode(payload);
   }
 
   /// 每类一个通知渠道：系统设置里可以按类关掉，也按类显示在通知顶上（「RUCGo · 课程」）。
@@ -110,6 +115,11 @@ class LocalNotifications implements NotificationPort, ReminderTaps {
         importance: Importance.high,
         priority: Priority.high,
         category: r.kind.timed ? AndroidNotificationCategory.reminder : AndroidNotificationCategory.status,
+        // 按钮的编号就是它的去向，点了原样交回，见 [_targetOf]。
+        actions: [
+          for (final a in r.actions)
+            AndroidNotificationAction(a.target.encode(), a.label, showsUserInterface: true),
+        ],
       ),
     );
   }
@@ -134,6 +144,22 @@ class LocalNotifications implements NotificationPort, ReminderTaps {
         body: reminder.body,
         payload: reminder.target.encode(),
         notificationDetails: _details(reminder, l10n),
+      );
+
+  @override
+  Future<void> showSignInNotice(String title, String body, L10n l10n) => _plugin.show(
+        id: signInNoticeId,
+        title: title,
+        body: body,
+        payload: const OpenSignIn().encode(),
+        notificationDetails: NotificationDetails(
+          android: AndroidNotificationDetails(
+            'account',
+            l10n.reminderChannelAccount,
+            importance: Importance.defaultImportance,
+            category: AndroidNotificationCategory.status,
+          ),
+        ),
       );
 
   @override
@@ -173,4 +199,6 @@ String reminderChannelName(L10n l10n, ReminderKind kind) => switch (kind) {
       ReminderKind.activities => l10n.reminderChannelActivities,
       ReminderKind.balance => l10n.reminderChannelBalance,
       ReminderKind.power => l10n.reminderChannelPower,
+      ReminderKind.grades => l10n.reminderChannelGrades,
+      ReminderKind.applications => l10n.reminderChannelApplications,
     };

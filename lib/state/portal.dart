@@ -40,21 +40,30 @@ class ScheduleOutlook {
   /// [ahead] 在下周，不在本周。
   final bool nextWeek;
 
-  /// 这一次取到的每一天：今天到本周日，取了下周的话连同下周。上课提醒按它排。
+  /// 这一次取到的每一天：今天到下周日。上课提醒按它排。
   final List<ScheduleDay> days;
 }
 
-/// 日程磁贴的数据。
+/// 日程磁贴的数据，也是上课提醒的来源。
 ///
-/// 按周取：先取今天到本周日；今天剩下的没有了，就看本周后面最近有安排的那一天；
-/// 本周都没有，再取一次下周。**不把区间一次拉长**：实测区间拉到半年时服务端只回
-/// 校历、课整类消失（见 [PortalRepository.calendarNotes]），按周取则两类都在。
+/// 按周取，本周（今天到周日）与下周各取一次：今天剩下的没有了，就看往后最近有安排
+/// 的那一天。**不把区间一次拉长**：实测区间拉到半年时服务端只回校历、课整类消失
+/// （见 [PortalRepository.calendarNotes]），按周取则两类都在。
+///
+/// 下周总是一起取，即使本周还有课：上课提醒按 [ScheduleOutlook.days] 整批重排，
+/// 前台与后台取的必须是同一段日子，否则前台一打开就把后台排到下周的提醒撤掉。后台
+/// 0–6 点不跑，周日晚上那次也要把周一早上的课排上。
 final scheduleOutlookProvider = FutureProvider<ScheduleOutlook>((ref) async {
   final repo = _repo(ref);
   final now = DateTime.now();
   final today = DateTime(now.year, now.month, now.day);
   final sunday = today.add(Duration(days: DateTime.daysPerWeek - today.weekday));
+  final monday = sunday.add(const Duration(days: 1));
+  // 一前一后地取，不并发：并发的 `.wait` 出错时抛的是包了一层的 ParallelWaitError，
+  // 会话失效就认不出来了，界面上不会给出登录入口。
   final week = await repo.schedule(from: today, to: sunday);
+  final next = await repo.schedule(from: monday, to: monday.add(const Duration(days: 6)));
+  final days = [...week, ...next];
 
   final todayDay = week.where((d) => d.day == today).firstOrNull;
   if (todayDay == null) {
@@ -66,7 +75,7 @@ final scheduleOutlookProvider = FutureProvider<ScheduleOutlook>((ref) async {
   final allDay = [for (final e in todayDay.events) if (e.allDay) e];
   final remaining = [for (final e in timed(todayDay)) if (e.to.isAfter(now)) e];
   if (remaining.isNotEmpty) {
-    return ScheduleOutlook(allDay: allDay, remaining: remaining, days: week);
+    return ScheduleOutlook(allDay: allDay, remaining: remaining, days: days);
   }
 
   ScheduleDay? firstAfter(List<ScheduleDay> days, DateTime after) =>
@@ -76,17 +85,14 @@ final scheduleOutlookProvider = FutureProvider<ScheduleOutlook>((ref) async {
 
   final later = firstAfter(week, today);
   if (later != null) {
-    return ScheduleOutlook(allDay: allDay, remaining: const [], ahead: later, days: week);
+    return ScheduleOutlook(allDay: allDay, remaining: const [], ahead: later, days: days);
   }
-
-  final monday = sunday.add(const Duration(days: 1));
-  final next = await repo.schedule(from: monday, to: monday.add(const Duration(days: 6)));
   return ScheduleOutlook(
     allDay: allDay,
     remaining: const [],
     ahead: firstAfter(next, sunday),
     nextWeek: true,
-    days: [...week, ...next],
+    days: days,
   );
 }, name: 'scheduleOutlook');
 

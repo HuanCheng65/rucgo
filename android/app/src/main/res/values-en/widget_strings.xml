@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_classes_name">Classes</string>
+    <string name="widget_classes_description">Your next class and the day\'s classes</string>
+    <string name="widget_card_name">Campus card</string>
+    <string name="widget_card_description">Card balance and dorm electricity</string>
+    <string name="widget_reservations_name">Reservations</string>
+    <string name="widget_reservations_description">Upcoming reservations</string>
+    <string name="widget_quick_name">Shortcuts</string>
+    <string name="widget_quick_description">Pay code, scan, water code and electricity</string>
+
+    <string name="widget_today">Today</string>
+    <string name="widget_tomorrow">Tomorrow</string>
+    <string name="widget_yesterday">Yesterday</string>
+    <string name="widget_next_class">Next class</string>
+    <string name="widget_no_classes">No classes in the next two weeks</string>
+    <plurals name="widget_classes_left">
+        <item quantity="one">%d more class</item>
+        <item quantity="other">%d more classes</item>
+    </plurals>
+    <string name="widget_long_date">EEEE, MMM d</string>
+    <string name="widget_short_date">MMM d</string>
+    <string name="widget_updated_at">Updated %s</string>
+    <string name="widget_sign_in">Sign in</string>
+    <string name="widget_open_app">Open RUCGo to show</string>
+
+    <string name="widget_card_label">Campus card</string>
+    <string name="widget_power_label">Dorm electricity</string>
+    <string name="widget_below">Below %s</string>
+    <string name="widget_no_dorm">No dorm linked</string>
+
+    <string name="widget_reservations_label">Reservations</string>
+    <string name="widget_no_reservations">No reservations</string>
+    <plurals name="widget_items">
+        <item quantity="one">%d item</item>
+        <item quantity="other">%d items</item>
+    </plurals>
+
+    <string name="widget_pay_code">Pay code</string>
+    <string name="widget_scan">Scan</string>
+    <string name="widget_water_code">Water code</string>
+    <string name="widget_pay_power">Electricity</string>
+</resources>

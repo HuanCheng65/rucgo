@@ -139,10 +139,10 @@ void main() {
     expect(find.text('网络与通信01'), findsNothing);
     expect(find.text('数据库系统'), findsOneWidget);
     expect(find.text('08:00'), findsOneWidget);
-    // 今天是周日时，明天已经是下周：要多问一次下周。
     final sunday = DateTime.now().weekday == DateTime.sunday;
     expect(find.text(sunday ? '本周安排已结束' : '今天的安排已结束'), findsOneWidget);
-    expect(portal.asked, hasLength(sunday ? 2 : 1));
+    // 下周总是一起问：上课提醒按这两周排，前后台取的是同一段。
+    expect(portal.asked, hasLength(2));
   });
 
   testWidgets('两周都没有才说没有，只按周问两次', (tester) async {

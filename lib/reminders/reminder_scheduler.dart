@@ -1,8 +1,9 @@
 /// 排程：App 取到数据时，把这一类的旧提醒撤掉、按新数据重排；余额、电量越过阈值
 /// 时发一次。
 ///
-/// 只在前台取到数据时做（数据从哪来见 `reminder_observer.dart`），不在后台取数。
-/// 预约在网页上取消了，已排的提醒要等下次在 App 里取到预约时才撤。
+/// 前台取到数据时做，后台每两小时取一次时也做（数据从哪来见 `reminder_observer.dart`
+/// 与 `background/refresh.dart`）。预约在网页上取消了，已排的提醒要等下次取到预约
+/// 时才撤。
 library;
 
 import 'dart:async';
@@ -53,7 +54,7 @@ class ReminderScheduler {
     return lookupL10n(supported ?? L10n.supportedLocales.first);
   }
 
-  Future<void> _serial(ReminderKind kind, Future<void> Function() job) {
+  Future<T> _serial<T>(ReminderKind kind, Future<T> Function() job) {
     final next = (_queues[kind] ?? Future.value()).then((_) => job());
     // 队列里只留「做完了」：一次失败不该让这一类之后的排程全都跟着失败。失败本身
     // 由返回的 next 交给调用方。
@@ -130,11 +131,54 @@ class ReminderScheduler {
         }
       });
 
+  /// 后台取到了新出的成绩。[courses] 是这几门课的课程名。
+  ///
+  /// 返回这几门算不算交代过了：发了，或者开关关着（不要这项提醒）是 true；没有通知
+  /// 权限发不出去是 false，等有了权限还该提醒。
+  Future<bool> notifyGrades(List<String> courses) =>
+      _serial(ReminderKind.grades, () async {
+        if (courses.isEmpty) throw ArgumentError('没有新成绩，不该来发通知');
+        if (!settings.isOn(ReminderKind.grades)) return true;
+        if (!await port.enabled()) return false;
+        final l10n = _l10n;
+        await port.show(gradesReminder(l10n, courses: courses, now: _clock()), l10n);
+        return true;
+      });
+
+  /// 后台取到了有结果的申请。返回值同 [notifyGrades]。
+  Future<bool> notifyApplications(List<({String name, String status})> results) =>
+      _serial(ReminderKind.applications, () async {
+        if (results.isEmpty) throw ArgumentError('没有有结果的申请，不该来发通知');
+        if (!settings.isOn(ReminderKind.applications)) return true;
+        if (!await port.enabled()) return false;
+        final l10n = _l10n;
+        await port.show(applicationsReminder(l10n, results: results, now: _clock()), l10n);
+        return true;
+      });
+
+  /// 后台取数撞上登录失效（[secondFactor] 为 true 是要二次身份验证）：发一条，当天
+  /// 不再发。已排好的上课、预约提醒不动。
+  Future<void> noticeSignIn({required bool secondFactor}) async {
+    final now = _clock();
+    final day = '${now.year}-${now.month}-${now.day}';
+    if (settings.signInNoticed == day || !await port.enabled()) return;
+    final l10n = _l10n;
+    await port.showSignInNotice(
+      secondFactor ? l10n.reminderVerifyTitle : l10n.reminderSignInTitle,
+      secondFactor ? l10n.reminderVerifyBody : l10n.reminderSignInBody,
+      l10n,
+    );
+    await settings.setSignInNoticed(day);
+  }
+
   /// 提醒页改了开关或提前量。
   Future<void> setOn(ReminderKind kind, bool on) async {
     await settings.setOn(kind, on);
     if (kind.timed) await _replan(kind);
   }
+
+  /// 又能取到数据了（重新登录、验证过了）：下次再失效当天也照样提醒。
+  Future<void> signedIn() => settings.clearSignInNoticed();
 
   Future<void> setLead(ReminderKind kind, Duration lead) async {
     await settings.setLead(kind, lead);

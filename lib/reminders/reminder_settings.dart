@@ -34,15 +34,15 @@ extension ReminderDefaults on ReminderKind {
             Duration(hours: 2),
             Duration(days: 1),
           ],
-        ReminderKind.balance || ReminderKind.power => const [],
+        ReminderKind.balance || ReminderKind.power || ReminderKind.grades || ReminderKind.applications => const [],
       };
 
   Duration get initialLead => switch (this) {
         ReminderKind.classes => const Duration(minutes: 10),
         ReminderKind.reservations => const Duration(minutes: 30),
         ReminderKind.activities => const Duration(hours: 1),
-        ReminderKind.balance || ReminderKind.power =>
-          throw StateError('$name 是阈值提醒，没有提前量'),
+        ReminderKind.balance || ReminderKind.power || ReminderKind.grades || ReminderKind.applications =>
+          throw StateError('$name 不按时刻提醒，没有提前量'),
       };
 }
 
@@ -56,9 +56,13 @@ abstract final class ReminderKeys {
   /// 问过通知权限没有。问过一次（打开开关时，或登录后的那张面板）就不再主动问。
   static const permissionAsked = 'reminder.permissionAsked';
 
+  /// 哪一天发过「需要重新登录」「需要完成身份验证」（形如 2026-11-30），一天只发一次。
+  static const signInNoticed = 'reminder.signInNoticed';
+
   static final all = {
     for (final kind in ReminderKind.values) ...[on(kind), lead(kind), alerted(kind)],
     permissionAsked,
+    signInNoticed,
   };
 }
 
@@ -91,6 +95,12 @@ class ReminderSettings {
     return _prefs.setInt(ReminderKeys.lead(kind), lead.inMinutes);
   }
 
+  String? get signInNoticed => _prefs.getString(ReminderKeys.signInNoticed);
+
+  Future<void> setSignInNoticed(String day) => _prefs.setString(ReminderKeys.signInNoticed, day);
+
+  Future<void> clearSignInNoticed() => _prefs.remove(ReminderKeys.signInNoticed);
+
   Future<void> setPermissionAsked() => _prefs.setBool(ReminderKeys.permissionAsked, true);
 
   Future<void> setAlerted(ReminderKind kind, bool alerted) =>
@@ -102,5 +112,6 @@ class ReminderSettings {
     for (final kind in ReminderKind.values) {
       await _prefs.remove(ReminderKeys.alerted(kind));
     }
+    await _prefs.remove(ReminderKeys.signInNoticed);
   }
 }

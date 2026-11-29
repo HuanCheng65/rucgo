@@ -68,6 +68,9 @@ class PortalRepository {
     return refreshAccount();
   }
 
+  /// 本机记着登录过的账号。退出之后就没有了；后台取数据此判断该不该取。
+  Future<bool> hasAccount() async => await _accounts.read(_accountKey) != null;
+
   /// 向门户重取身份列表与当前身份的培养层次，存下来。
   ///
   /// 门户只告诉你**当前**身份是什么层次；别的身份的层次沿用以前当过当前身份时

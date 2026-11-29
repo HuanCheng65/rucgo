@@ -66,7 +66,7 @@ final gradeWatchKeys = {
   PrefsWatchStore.key('grades', gradesNotifiedCursor),
 };
 
-final _gradeSourceProvider = Provider<WatchedSource<GradeRecord>>(
+final gradeSourceProvider = Provider<WatchedSource<GradeRecord>>(
   (ref) => WatchedSource('grades', PrefsWatchStore(ref.watch(preferencesProvider))),
 );
 
@@ -92,12 +92,15 @@ final gradeRecordsProvider = FutureProvider<List<GradeRecord>>((ref) async {
 /// 打开成绩页以来新出的、变了的成绩。
 final newGradesProvider = FutureProvider<Changes<GradeRecord>>((ref) async {
   final records = await ref.watch(gradeRecordsProvider.future);
-  return ref.watch(_gradeSourceProvider).changes(records, gradesSeenCursor);
+  return ref.watch(gradeSourceProvider).changes(records, gradesSeenCursor);
 }, name: 'newGrades');
 
-/// 看过成绩了：把「看过的」前移到现在的样子。
+/// 看过成绩了：把「看过的」前移到现在的样子。「推送过的」一起前移：在 App 里看到了，
+/// 后台就不必再为它发通知。
 Future<void> markGradesSeen(WidgetRef ref) async {
   final records = await ref.read(gradeRecordsProvider.future);
-  await ref.read(_gradeSourceProvider).advance(records, gradesSeenCursor);
+  final source = ref.read(gradeSourceProvider);
+  await source.advance(records, gradesSeenCursor);
+  await source.advance(records, gradesNotifiedCursor);
   ref.invalidate(newGradesProvider);
 }

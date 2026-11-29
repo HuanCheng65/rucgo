@@ -18,6 +18,7 @@ import '../systems/portal/identity.dart';
 import '../systems/portal/portal_repository.dart';
 import '../systems/smartcard/smartcard_repository.dart';
 import '../systems/undergraduate/undergraduate_repository.dart';
+import '../widgets/widget_snapshot.dart';
 import 'dependencies.dart';
 
 /// 这个人名下的全部身份与现在登录的那一个，各带培养层次。存在本机，见
@@ -123,6 +124,7 @@ class IdentitySwitch {
     await clearCaches();
     await portal.forgetAccount();
     await reminders.forgetIdentity();
+    await WidgetSnapshot.clear();
   }
 
   /// 清掉能从学校系统再取回来的本机数据，即「存储空间」页列的那几类
@@ -151,6 +153,8 @@ class IdentitySwitch {
     smartcard.forgetLanding();
     // 上一个人的课、预约、活动的提醒不能在新身份下照响。
     await reminders.forgetIdentity();
+    // 桌面上不能还摆着上一个人的余额与课程。
+    await WidgetSnapshot.clear();
     await smartcard.forgetPhotos();
     await graduate.clearCache();
     await undergraduate.clearCache();

@@ -18,10 +18,16 @@ class SessionManager {
     required this.store,
     required this.http,
     this.readStorage = readWebStorage,
+    this.webView = true,
   });
 
   final SessionStore store;
   final RucHttp http;
+
+  /// 能不能碰 WebView：从它那里重采登录态、读它的本地存储。后台取数时为 false——
+  /// 后台没有界面，WebView 能否在那里起来也没有验证过。那时会话失效就直接抛
+  /// [SessionExpired]，凭据在本地存储里的系统（本科教务）根本取不了。
+  final bool webView;
 
   /// 从 WebView 本地存储取凭据的办法，默认即 [readWebStorage]。测试换掉它，
   /// 不必起 WebView。
@@ -137,6 +143,15 @@ class SessionManager {
     RemoteSystem system,
     Future<T> Function() send,
   ) async {
+    if (!webView) {
+      try {
+        return await send();
+      } on SessionExpired {
+        _forgetRejected(system);
+        rethrow;
+      }
+    }
+
     try {
       return await send();
     } on SessionExpired catch (expired) {
@@ -260,6 +275,9 @@ class SessionManager {
       case CookieTransport():
         return const {};
       case StorageTokenTransport():
+        if (!webView) {
+          throw StateError('${system.id.name} 的凭据在 WebView 本地存储里，不碰 WebView 时取不到');
+        }
         final read = await readStorage(
             transport.origin, transport.storageKey,
             atLogin: atLoginPage, rejected: _rejected[system.id]);

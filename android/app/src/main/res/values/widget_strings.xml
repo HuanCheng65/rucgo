@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 桌面小组件的文字。小组件在原生侧画，用安卓的资源做多语言；App 里的文字在 lib/l10n。
+     默认是中文，与 App 的模板语言一致。 -->
+<resources>
+    <string name="widget_classes_name">课程</string>
+    <string name="widget_classes_description">下一节课与当天的课程</string>
+    <string name="widget_card_name">校园卡</string>
+    <string name="widget_card_description">一卡通余额与宿舍电量</string>
+    <string name="widget_reservations_name">预约</string>
+    <string name="widget_reservations_description">即将开始的预约</string>
+    <string name="widget_quick_name">快捷</string>
+    <string name="widget_quick_description">付款码、扫一扫、用水码与缴电费</string>
+
+    <string name="widget_today">今天</string>
+    <string name="widget_tomorrow">明天</string>
+    <string name="widget_yesterday">昨天</string>
+    <string name="widget_next_class">下一节</string>
+    <string name="widget_no_classes">近两周没有课程</string>
+    <plurals name="widget_classes_left">
+        <item quantity="other">还有 %d 节</item>
+    </plurals>
+    <string name="widget_long_date">M月d日 EEEE</string>
+    <string name="widget_short_date">M月d日</string>
+    <string name="widget_updated_at">更新于 %s</string>
+    <string name="widget_sign_in">需要登录</string>
+    <string name="widget_open_app">打开 RUCGo 后显示</string>
+
+    <string name="widget_card_label">一卡通</string>
+    <string name="widget_power_label">宿舍电量</string>
+    <string name="widget_below">低于 %s</string>
+    <string name="widget_no_dorm">未绑定宿舍</string>
+
+    <string name="widget_reservations_label">预约</string>
+    <string name="widget_no_reservations">暂无预约</string>
+    <plurals name="widget_items">
+        <item quantity="other">%d 项</item>
+    </plurals>
+
+    <string name="widget_pay_code">付款码</string>
+    <string name="widget_scan">扫一扫</string>
+    <string name="widget_water_code">用水码</string>
+    <string name="widget_pay_power">缴电费</string>
+</resources>

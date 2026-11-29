@@ -12,6 +12,7 @@ import '../../reminders/reminder_settings.dart';
 import '../../state/dependencies.dart';
 import '../../state/reminders.dart';
 import '../card/card_format.dart';
+import 'home_widgets_sheet.dart';
 import 'settings_widgets.dart';
 
 /// 提醒：各类提醒的开关，按时刻的几类还有提前量。
@@ -29,6 +30,7 @@ class RemindersPage extends ConsumerWidget {
     final choices = ref.watch(reminderChoicesProvider);
     final notifier = ref.read(reminderChoicesProvider.notifier);
     final thresholds = ref.watch(reminderThresholdsProvider);
+    final graduate = ref.watch(shownReminderKindsProvider).contains(ReminderKind.grades);
     // 还在查时当作允许：查完没允许再显示那一段，免得一进来先闪一下。
     final allowed = ref.watch(notificationsAllowedProvider).value ?? true;
 
@@ -105,6 +107,37 @@ class RemindersPage extends ConsumerWidget {
                   switch (thresholds.balance) { null => null, final v => yuanSign(v) }),
               threshold(ReminderKind.power, l10n.reminderPower,
                   switch (thresholds.power) { null => null, final v => l10n.tileOptKwh(NumberFormat('0.#').format(v)) }),
+            ],
+          ),
+          SettingsGroup(
+            children: [
+              if (graduate)
+                SettingsTile(
+                  title: l10n.reminderGrades,
+                  subtitle: l10n.reminderGradesNote,
+                  onTap: () => toggle(ReminderKind.grades, !choices.on[ReminderKind.grades]!),
+                  trailing: RucSwitch(
+                    value: choices.on[ReminderKind.grades]!,
+                    onChanged: (v) => toggle(ReminderKind.grades, v),
+                  ),
+                ),
+              SettingsTile(
+                title: l10n.reminderApplications,
+                onTap: () => toggle(ReminderKind.applications, !choices.on[ReminderKind.applications]!),
+                trailing: RucSwitch(
+                  value: choices.on[ReminderKind.applications]!,
+                  onChanged: (v) => toggle(ReminderKind.applications, v),
+                ),
+              ),
+            ],
+          ),
+          SettingsGroup(
+            label: l10n.widgetSectionLabel,
+            children: [
+              SettingsTile(
+                title: l10n.widgetAddTitle,
+                onTap: () => showHomeWidgetsSheet(context),
+              ),
             ],
           ),
         ],

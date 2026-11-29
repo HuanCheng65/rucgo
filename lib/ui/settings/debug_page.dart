@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:intl/intl.dart';
+
+import '../../background/refresh_log.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -16,6 +19,8 @@ class DebugPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = L10n.of(context);
+    // 后台没有界面，最近一次的结果只在这里看得到。进页时读一次即可。
+    final lastRun = RefreshRecord.read(ref.read(preferencesProvider));
     void push(Widget page) => Navigator.of(context)
         .push(MaterialPageRoute<void>(builder: (_) => page));
     return Scaffold(
@@ -38,6 +43,17 @@ class DebugPage extends ConsumerWidget {
                 title: l10n.exchangesTitle,
                 subtitle: l10n.settingsExchangeLogHint,
                 onTap: () => push(const ExchangeLogPage()),
+              ),
+              SettingsTile(
+                title: l10n.debugBackgroundTitle,
+                subtitle: switch (lastRun) {
+                  null => l10n.debugBackgroundNever,
+                  final r => [
+                      l10n.debugBackgroundOutcome(
+                          DateFormat('MM-dd HH:mm').format(r.at), r.outcome.name),
+                      ?r.error,
+                    ].join('\n'),
+                },
               ),
             ],
           ),

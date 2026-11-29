@@ -58,6 +58,13 @@ class FakeNotifications implements NotificationPort {
   @override
   Future<void> show(Reminder reminder, L10n l10n) async => shown.add(reminder);
 
+  /// 「需要重新登录」这类，记标题与正文。
+  final notices = <(String, String)>[];
+
+  @override
+  Future<void> showSignInNotice(String title, String body, L10n l10n) async =>
+      notices.add((title, body));
+
   @override
   Future<List<int>> pendingIds() async => pending.keys.toList();
 

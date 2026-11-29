@@ -122,6 +122,14 @@ dependencies:
   timezone: ^0.11.2
   flutter_timezone: ^5.1.1
 
+  # 后台每两小时取一次余额、电量、成绩与日程：交给系统的 WorkManager 调度（联网、
+  # 电量不低时才跑），App 不常驻。
+  workmanager: ^0.10.10
+
+  # 安卓桌面小组件：Dart 这边把数据写成快照，布局用 Jetpack Glance 在原生侧画。
+  # 它负责两边共用的存储、触发重绘与点开小组件启动 App。
+  home_widget: ^0.10.0
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

@@ -38,6 +38,10 @@
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
               />
+            <!-- 点开桌面小组件时，启动 App 的意图带着一个 rucgo:// 地址（去哪一页），由
+                 home_widget 交给 Dart 那边处理。Flutter 默认会把带地址的意图也当成
+                 路由推一遍，本应用没有命名路由，那一下会报错，关掉。 -->
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
@@ -51,6 +55,41 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
                 <action android:name="android.intent.action.QUICKBOOT_POWERON" />
                 <action android:name="com.htc.intent.action.QUICKBOOT_POWERON"/>
+            </intent-filter>
+        </receiver>
+        <!-- 桌面小组件（Jetpack Glance），见 kotlin/.../widget/。exported 为 false：系统
+             的小组件服务照样能把更新广播发给它们。 -->
+        <receiver android:name=".widget.ClassesWidgetReceiver" android:exported="false" android:label="@string/widget_classes_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_classes"/>
+        </receiver>
+        <receiver android:name=".widget.CardWidgetReceiver" android:exported="false" android:label="@string/widget_card_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_card"/>
+        </receiver>
+        <receiver android:name=".widget.ReservationsWidgetReceiver" android:exported="false" android:label="@string/widget_reservations_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_reservations"/>
+        </receiver>
+        <receiver android:name=".widget.QuickWidgetReceiver" android:exported="false" android:label="@string/widget_quick_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_quick"/>
+        </receiver>
+        <!-- 课程、预约小组件到上下课时刻重画的闹钟；开机、应用更新后重新排上。照
+             home_widget 的说明原样声明。 -->
+        <receiver android:name="es.antonborri.home_widget.HomeWidgetScheduledUpdateReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"/>
             </intent-filter>
         </receiver>
         <!-- Don't delete the meta-data below.

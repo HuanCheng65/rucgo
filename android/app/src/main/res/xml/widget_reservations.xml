@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 不靠系统定时刷新（updatePeriodMillis=0）：数据变了由 App 叫它重画，课程的上下课
+     时刻另有闹钟，见 lib/widgets/widget_snapshot.dart。 -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/widget_reservations_description"
+    android:minWidth="250dp" android:minHeight="110dp"
+    android:minResizeWidth="250dp" android:minResizeHeight="40dp"
+    android:targetCellWidth="4" android:targetCellHeight="2"
+    android:maxResizeWidth="520dp" android:maxResizeHeight="260dp"
+    android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen"
+    android:initialLayout="@layout/glance_default_loading_layout"
+    android:updatePeriodMillis="0" />

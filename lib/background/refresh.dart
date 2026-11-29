@@ -1,0 +1,112 @@
+/// 一次「把提醒与小组件要的数据都取一遍」。
+///
+/// 后台每两小时跑一次（见 `worker.dart`）；那时 App 开着的话，交给前台的容器跑同一
+/// 段。取数只是重取那几个 provider：排提醒、写小组件仍由容器上的两个观察者在取到
+/// 数据时做，与在页面上取到时一模一样。
+library;
+
+import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../net/http_client.dart';
+import '../state/booking.dart';
+import '../state/dependencies.dart';
+import '../state/grade_watch.dart';
+import '../state/graduate.dart';
+import '../state/hall.dart';
+import '../state/identity.dart';
+import '../state/portal.dart';
+import '../state/smartcard.dart';
+import '../systems/portal/identity.dart';
+import '../widgets/widget_snapshot.dart';
+import 'refresh_log.dart';
+
+/// 重取 [provider]：作废、再等它取完。autoDispose 的那些（预约）要有人听着才不会
+/// 取到一半就被丢掉，所以听着等。
+Future<T> _fresh<T>(ProviderContainer c, FutureProvider<T> provider) async {
+  c.invalidate(provider);
+  final sub = c.listen(provider.future, (_, _) {});
+  try {
+    return await sub.read();
+  } finally {
+    sub.close();
+  }
+}
+
+/// 取一遍。会话失效、要二次验证、连不上这三种是预料之中的，各自收在这里、返回结果；
+/// 别的错照原样抛出，由调用方记下。
+///
+/// [yieldTo] 在每一步之前问一次：返回 true 就停下、返回 [RefreshOutcome.yielded]。
+Future<RefreshOutcome> refreshAll(ProviderContainer c, {bool Function()? yieldTo}) async {
+  final scheduler = c.read(reminderSchedulerProvider);
+  try {
+    final level = (await c.read(accountProvider.future)).current.level;
+    final steps = <Future<void> Function()>[
+      // 日程：上课提醒与课程小组件。
+      () => _fresh(c, scheduleOutlookProvider),
+      // 余额、电量：阈值提醒与校园卡小组件。
+      () => _fresh(c, cardAccountProvider),
+      () => _fresh(c, dormPowerProvider),
+      // 新成绩。本科成绩的凭据在 WebView 的本地存储里，后台取不到，只有研究生的。
+      if (level == StudyLevel.graduate) () => _grades(c),
+      // 办事大厅的申请：状态变了就告诉一声。
+      () => _applications(c),
+      // 预约放在最后：校友身份进不了预约系统（AccessDenied），那时没有预约可提醒。
+      () async {
+        try {
+          await _fresh(c, myReservationsProvider);
+        } on AccessDenied {
+          // 这个身份用不了预约，也就没有预约要提醒、要显示。
+        }
+      },
+    ];
+    for (final step in steps) {
+      if (yieldTo?.call() ?? false) return RefreshOutcome.yielded;
+      await step();
+    }
+  } on SecondFactorRequired {
+    await scheduler.noticeSignIn(secondFactor: true);
+    await WidgetSnapshot.markSignInNeeded();
+    return RefreshOutcome.verificationNeeded;
+  } on SessionExpired {
+    await scheduler.noticeSignIn(secondFactor: false);
+    await WidgetSnapshot.markSignInNeeded();
+    return RefreshOutcome.signInNeeded;
+  } on DioException catch (e) {
+    if (!isOffline(e)) rethrow;
+    return RefreshOutcome.offline;
+  }
+  await scheduler.signedIn();
+  return RefreshOutcome.done;
+}
+
+/// 与「推送过的」游标比，有新出的就发一条。第一次没有游标，把现在的样子当起点。
+Future<void> _grades(ProviderContainer c) async {
+  c.invalidate(gradesProvider);
+  final records = await c.read(gradeRecordsProvider.future);
+  final source = c.read(gradeSourceProvider);
+  final changes = await source.changes(records, gradesNotifiedCursor);
+  if (changes.isEmpty) return;
+  final courses = {for (final g in changes.all) g.course}.toList();
+  // 没有通知权限、发不出去就不前移：有了权限之后还该知道。
+  if (await c.read(reminderSchedulerProvider).notifyGrades(courses)) {
+    await source.advance(records, gradesNotifiedCursor);
+  }
+}
+
+/// 与「推送过的」游标比，有了结果的申请发一条。规矩与「我的申请」磁贴相同。
+Future<void> _applications(ProviderContainer c) async {
+  c.invalidate(hallApplicationsProvider);
+  final applications = await c.read(hallApplicationsProvider.future);
+  final source = c.read(hallSourceProvider);
+  final news = worthTelling(await source.changes(applications, hallNotifiedCursor));
+  if (news.isEmpty) {
+    // 有变化但不值得说（自己刚交的申请），也前移，免得下次又比出来。
+    await source.advance(applications, hallNotifiedCursor);
+    return;
+  }
+  final results = [for (final a in news) (name: a.name, status: a.statusText)];
+  if (await c.read(reminderSchedulerProvider).notifyApplications(results)) {
+    await source.advance(applications, hallNotifiedCursor);
+  }
+}
