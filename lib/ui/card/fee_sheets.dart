@@ -390,7 +390,7 @@ class _TopUpSheetState extends ConsumerState<TopUpSheet> with _FeeFlow {
           balance: balance,
           button: RucButton(
             label: cents == null || problem != null
-                ? l10n.tradeKindTopUp
+                ? l10n.topUpAction
                 : l10n.topUpPay(yuanSign(cents)),
             primary: true,
             busy: paying,
@@ -400,14 +400,14 @@ class _TopUpSheetState extends ConsumerState<TopUpSheet> with _FeeFlow {
                     final password = _password.text;
                     pay(
                       context,
-                      confirmTitle: l10n.tradeKindTopUp,
+                      confirmTitle: l10n.topUpAction,
                       confirmBody: l10n.topUpConfirm(
                         _bankName(l10n, bank),
                         _last4(cards.numbers[bank]!),
                         yuanSign(cents),
                       ),
                       keepLabel: l10n.topUpKeep,
-                      confirmLabel: l10n.tradeKindTopUp,
+                      confirmLabel: l10n.topUpAction,
                       // 密码只用这一次，交过就清掉。
                       onSettled: _password.clear,
                       run: () => ref
