@@ -17,20 +17,25 @@ import 'tokens.dart';
 /// 效果」（[GlassAccessibilityData.reduceMotion]，取的也是 MediaQuery）。
 
 /// 菜单里的一项。[onTap] 为空时这一项不能用：照样列出来，只是淡下去，不藏起来。
+///
+/// 从几档取值里选一个的菜单（提醒提前量）不配图标，当前那一档 [selected]，行尾打勾。
 class RucMenuItem {
   const RucMenuItem({
-    required this.icon,
+    this.icon,
     required this.label,
     required this.onTap,
     this.destructive = false,
+    this.selected = false,
   });
 
-  final IconData icon;
+  final IconData? icon;
   final String label;
   final VoidCallback? onTap;
 
   /// 删除、移除这类：字与图标用人大红，放在最后一组。
   final bool destructive;
+
+  final bool selected;
 }
 
 /// 菜单宽度。
@@ -53,7 +58,9 @@ List<Widget> _items(BuildContext context, List<List<RucMenuItem>> groups) {
       for (final item in group)
         GlassMenuItem(
           title: item.label,
-          icon: Icon(item.icon),
+          icon: item.icon == null ? null : Icon(item.icon),
+          trailing: item.selected ? Icon(Icons.check_rounded, size: 20, color: c.textPrimary) : null,
+          semanticsSelected: item.selected,
           iconColor: item.destructive ? c.brand : c.textPrimary,
           titleStyle: t.rowTitle.copyWith(color: item.destructive ? c.brand : c.textPrimary),
           isDestructive: item.destructive,

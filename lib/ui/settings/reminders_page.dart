@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../design/components.dart';
+import '../../design/menu.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -133,27 +134,38 @@ class _LeadMenu extends StatelessWidget {
     final l10n = L10n.of(context);
     final c = context.colors;
     final t = context.type;
-    return PopupMenuButton<Duration>(
-      tooltip: l10n.reminderLeadLabel(title),
-      enabled: enabled,
-      color: c.surface,
-      shape: rucShape(Radii.control),
-      initialValue: value,
-      onSelected: onSelected,
-      itemBuilder: (_) => [
-        for (final option in options)
-          PopupMenuItem(value: option, child: Text(reminderLeadText(l10n, option), style: t.rowTitle)),
+    return RucMenu(
+      semanticLabel: l10n.reminderLeadLabel(title),
+      groups: [
+        [
+          for (final option in options)
+            RucMenuItem(
+              label: reminderLeadText(l10n, option),
+              selected: option == value,
+              onTap: () => onSelected(option),
+            ),
+        ],
       ],
-      child: Opacity(
-        opacity: enabled ? 1 : 0.4,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 44),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(reminderLeadText(l10n, value), style: t.rowMeta.copyWith(color: c.textSecondary)),
-              Icon(Icons.unfold_more_rounded, size: 18, color: c.textTertiary),
-            ],
+      triggerBuilder: (context, toggle) => Semantics(
+        button: true,
+        enabled: enabled,
+        label: l10n.reminderLeadLabel(title),
+        excludeSemantics: true,
+        child: InkWell(
+          onTap: enabled ? toggle : null,
+          customBorder: rucShape(Radii.control),
+          child: Opacity(
+            opacity: enabled ? 1 : 0.4,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(reminderLeadText(l10n, value), style: t.rowMeta.copyWith(color: c.textSecondary)),
+                  Icon(Icons.unfold_more_rounded, size: 18, color: c.textTertiary),
+                ],
+              ),
+            ),
           ),
         ),
       ),
