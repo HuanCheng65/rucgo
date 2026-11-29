@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:cookie_jar/cookie_jar.dart';
@@ -375,32 +376,59 @@ class RucHttp {
     // 与浏览器的行为一致。
     var referer = '${url.origin}/';
 
-    for (var hop = 0; hop < _maxHops; hop++) {
-      final hopUrl = current;
-      final hopReferer = referer;
-      Future<Response<dynamic>> send() => _dio.getUri<dynamic>(
-            hopUrl,
-            // 只补 Referer 与调用方给的凭据头。**不要在这里加 X-Requested-With**：
-            // 实测同一个未登录请求，不带该头返回 302 跳认证方，带上则返回 401 且不
-            // 跳转。整个换票流程依赖跟随那个 302，统一附加会直接废掉登录链路。
-            options: Options(headers: {'Referer': hopReferer, ...headers}),
-          );
-      final response = gated ? await _throughGateway(send) : await send();
-      final status = response.statusCode!;
-      hops?.add('$status  $current');
+    // **同一站点同一时刻只走一条跳转链。**链条途中签发的会话 Cookie 与 OAuth 的
+    // state 都只有一份，几条链并行就互相覆盖：学务中心冷启动时活动页同时发出三个
+    // 请求，只有一个走到了终点，另外两个停在 CAS 的 callbackAuthorize（2026-11-29
+    // 实测），拿回的不是数据，界面上报格式错误；第二次进去会话已经有了，所以好了。
+    Completer<void>? chain;
+    try {
+      for (var hop = 0; hop < _maxHops; hop++) {
+        final hopUrl = current;
+        final hopReferer = referer;
+        Future<Response<dynamic>> send() => _dio.getUri<dynamic>(
+              hopUrl,
+              // 只补 Referer 与调用方给的凭据头。**不要在这里加 X-Requested-With**：
+              // 实测同一个未登录请求，不带该头返回 302 跳认证方，带上则返回 401 且不
+              // 跳转。整个换票流程依赖跟随那个 302，统一附加会直接废掉登录链路。
+              options: Options(headers: {'Referer': hopReferer, ...headers}),
+            );
+        final response = gated ? await _throughGateway(send) : await send();
+        final status = response.statusCode!;
+        hops?.add('$status  $current');
 
-      if (status < 300 || status >= 400) return (current, response);
+        if (status < 300 || status >= 400) return (current, response);
 
-      final location = response.headers.value('location');
-      if (location == null) {
-        throw StateError('$current 返回 $status，但响应里没有 Location 头');
+        if (hop == 0) {
+          final running = _chains[url.origin];
+          if (running != null) {
+            // 别人正在替这个站点领会话。等它领完，这个请求多半直接就能拿到数据；
+            // 仍要跳转就从头再来，那时轮到自己走。
+            await running;
+            return await _follow(url, headers: headers, hops: hops, gated: gated);
+          }
+          chain = Completer<void>();
+          _chains[url.origin] = chain.future;
+        }
+
+        final location = response.headers.value('location');
+        if (location == null) {
+          throw StateError('$current 返回 $status，但响应里没有 Location 头');
+        }
+        referer = current.toString();
+        current = _keepHttps(current, current.resolve(location));
       }
-      referer = current.toString();
-      current = _keepHttps(current, current.resolve(location));
-    }
 
-    throw StateError('$url 的重定向超过 $_maxHops 跳，疑似循环');
+      throw StateError('$url 的重定向超过 $_maxHops 跳，疑似循环');
+    } finally {
+      if (chain != null) {
+        _chains.remove(url.origin);
+        chain.complete();
+      }
+    }
   }
+
+  /// 各站点正在走的跳转链，见 [_follow]。
+  final _chains = <String, Future<void>>{};
 
   /// 正在进行的网关登录。并发的请求同时被拦时共用这一次，不各登一遍。
   Future<void>? _gatewaySignIn;
