@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../auth/topology.dart';
 import '../../design/components.dart';
 import '../../design/motion.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -106,10 +107,13 @@ class _IncomePageState extends ConsumerState<IncomePage> {
           RucGroupedItem(
             first: i == 0,
             last: i == selected.payouts.length - 1,
+            // 一行只说三件事：为什么发、哪一类哪天录的、到手多少。应发、税额、
+            // 经费项目全名与摘要点开看。
             child: RucListRow(
-              title: payout.summary.isEmpty ? payout.category : payout.summary,
-              meta: _payoutMeta(l10n, payout),
+              title: payout.name,
+              meta: l10n.incomeRowMeta(payout.category, payout.recordedOn),
               trailing: Text(yuan(payout.net), style: t.figureS),
+              onTap: () => _showPayout(context, payout),
             ),
           ),
         Padding(
@@ -124,12 +128,72 @@ class _IncomePageState extends ConsumerState<IncomePage> {
     );
   }
 
-  String _payoutMeta(L10n l10n, Payout payout) => [
-        payout.category,
-        if (payout.tax > 0) l10n.incomeGrossAndTax(
-            yuanSign(payout.gross), yuanSign(payout.tax)),
-        if (payout.deduction > 0) l10n.incomeDeduction(yuanSign(payout.deduction)),
-      ].join(' · ');
+}
+
+/// 一笔发放的全部内容。
+///
+/// 主角是实发；下面先列钱怎么从应发算到实发，再列这笔钱的出处。
+void _showPayout(BuildContext context, Payout payout) {
+  final l10n = L10n.of(context);
+  final c = context.colors;
+  final t = context.type;
+  final amounts = [
+    (l10n.incomeFieldGross, yuanSign(payout.gross)),
+    if (payout.tax > 0) (l10n.incomeFieldTax, yuanSign(-payout.tax)),
+    if (payout.deduction > 0) (l10n.incomeFieldDeduction, yuanSign(-payout.deduction)),
+  ];
+  final facts = [
+    (l10n.incomeFieldCategory, payout.category),
+    if (payout.project.isNotEmpty) (l10n.incomeFieldProject, payout.project),
+    if (payout.summary.isNotEmpty) (l10n.incomeFieldSummary, payout.summary),
+    (l10n.incomeFieldFiled, l10n.incomeFiledMonth(payout.year, payout.month)),
+    (l10n.incomeFieldRecorded, l10n.incomeRecordedOn(payout.recordedOn)),
+  ];
+
+  Widget line((String, String) pair, TextStyle valueStyle, {bool end = false}) =>
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: Gap.xs + 2),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(width: 88, child: Text(pair.$1, style: t.rowMeta)),
+            Expanded(
+              child: Text(pair.$2,
+                  style: valueStyle, textAlign: end ? TextAlign.end : TextAlign.start),
+            ),
+          ],
+        ),
+      );
+
+  showRucSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: c.surface,
+    builder: (sheet) => SafeArea(
+      child: ConstrainedBox(
+        constraints:
+            BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * 0.85),
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(
+              pageInset, Gap.xl, pageInset, Gap.xl),
+          children: [
+            Text(payout.name, style: t.heading),
+            const SizedBox(height: Gap.l),
+            Text(l10n.incomeFieldNet, style: t.label),
+            const SizedBox(height: Gap.xs),
+            Text(yuanSign(payout.net), style: t.figureL),
+            const SizedBox(height: Gap.m),
+            for (final pair in amounts) line(pair, t.figureS, end: true),
+            const SizedBox(height: Gap.m),
+            Divider(height: 1, color: c.surfaceMuted),
+            const SizedBox(height: Gap.m),
+            for (final pair in facts) line(pair, t.body),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 /// 缴费：各收费年度的学费、住宿费，应收、实收与欠费。

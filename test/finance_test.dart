@@ -68,6 +68,19 @@ void main() {
       ]);
     });
 
+    test('列表里的名字：经费项目去掉归类与编号', () {
+      Payout named(String project, String category) => Payout(
+            year: 2026, month: 11, category: category, project: project,
+            summary: '', gross: 0, tax: 0, deduction: 0, net: 0,
+            recordedOn: DateTime(2026, 11, 1));
+
+      expect(named('(奖助金)学业奖学金（5811）(6707)', '奖学金等奖励').name, '学业奖学金');
+      expect(named('（劳务费）计算机“101计划”', '劳务费').name, '计算机“101计划”');
+      expect(named('(劳务费）交叉学科建设', '劳务费').name, '交叉学科建设');
+      expect(named('劳务费基于向量检索的系统', '劳务费').name, '基于向量检索的系统');
+      expect(named('', '助学金').name, '助学金');
+    });
+
     test('发放项目去掉括号里的填报要求', () {
       final months = parsePayouts(_copy(_fixture()['payouts']));
       expect(months.first.payouts.map((p) => p.category).toSet(),
@@ -210,12 +223,28 @@ void main() {
 
       expect(find.text('2026年11月实发'), findsOneWidget);
       expect(find.text('¥11640.00'), findsOneWidget);
-      expect(find.text('2026-2027学年学业奖学金发放'), findsOneWidget);
+      expect(find.text('学业奖学金'), findsOneWidget);
+      expect(find.text('奖学金等奖励 · 11月18日'), findsOneWidget);
 
       await tester.tap(find.bySemanticsLabel(RegExp('2026年10月实发')));
       await tester.pumpAndSettle();
       expect(find.text('¥1920.00'), findsOneWidget);
-      expect(find.text('硕士生国家助学金新生'), findsOneWidget);
+      expect(find.text('示例科研项目'), findsOneWidget);
+    });
+
+    testWidgets('点一笔看详情：实发为主，再列应发、税额与出处', (tester) async {
+      final fake = _FakeRepo(fresh: _record(DateTime.now()));
+      await _show(tester, fake, const IncomePage());
+
+      await tester.tap(find.text('示例课程助教'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('¥1040.00'), findsOneWidget);
+      expect(find.text('¥1200.00'), findsOneWidget);
+      expect(find.text('−¥160.00'), findsOneWidget);
+      expect(find.text('（劳务费）示例课程助教'), findsOneWidget);
+      expect(find.text('王老师2026年11月发放劳务费'), findsOneWidget);
+      expect(find.text('2026年11月20日'), findsOneWidget);
     });
 
     testWidgets('缴费页：主数字只算已开始缴纳的，学校账面欠费放在下面', (tester) async {

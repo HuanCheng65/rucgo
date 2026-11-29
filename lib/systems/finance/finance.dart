@@ -81,6 +81,22 @@ class Payout {
 
   /// 录入日期。
   final DateTime recordedOn;
+
+  /// 列表里给人看的名字：经费项目去掉前后的归类与编号。
+  ///
+  /// 经费项目名是财务处的写法，前面挂着归类、后面挂着编号：
+  /// 「(奖助金)学业奖学金（5811）(6707)」「（劳务费）计算机“101计划”」
+  /// 「劳务费基于商用存内计算的向量检索系统」。归类已经在 [category] 里，编号对人
+  /// 没有意义。摘要不合用：劳务费的摘要是「某老师某月发放劳务费」，说的是谁发的，
+  /// 不是为什么发。去完是空的就用发放项目。
+  String get name {
+    final stripped = project
+        .replaceFirst(RegExp(r'^\s*[（(][^（）()]*[）)]'), '')
+        .replaceFirst(RegExp('^${RegExp.escape(category)}'), '')
+        .replaceFirst(RegExp(r'(\s*[（(]\d+[）)])+\s*$'), '')
+        .trim();
+    return stripped.isEmpty ? category : stripped;
+  }
 }
 
 /// 某个申报月份的全部发放。
