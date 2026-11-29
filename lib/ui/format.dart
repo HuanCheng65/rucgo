@@ -40,6 +40,13 @@ String formatUpdated(L10n l10n, DateTime at, {DateTime? now}) =>
       _ => l10n.timetableStaleEarlier(at),
     };
 
+/// 课的周次：「1-4、6-16 周」。
+///
+/// [weeks] 是 `Meeting.weeksLabel` 那种写法（「1-4,6-16」）。几段之间按语言换成列举
+/// 的标点（中文用顿号），数字与「周」之间照规范空一格。
+String formatWeeks(L10n l10n, String weeks) =>
+    l10n.timetableWeeksLabel(weeks.split(',').join(l10n.timetableWeeksSeparator));
+
 /// 相差几个自然日。按日期算而不是按小时算：凌晨一点发的通知属于「今天」，
 /// 哪怕它离现在不到两小时。
 int _distanceInDays(DateTime at, DateTime? now) {

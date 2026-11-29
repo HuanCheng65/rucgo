@@ -1589,7 +1589,7 @@ class _CourseSheet extends StatelessWidget {
                 '${_weekdayName(l10n, block.weekday)} '
                 '${l10n.timetablePeriods(block.fromPeriod, block.toPeriod)}'),
             _field(context, l10n.timetableFieldRoom, block.room),
-            _field(context, l10n.timetableFieldWeeks, block.weeksLabel),
+            _field(context, l10n.timetableFieldWeeks, formatWeeks(l10n, block.weeksLabel)),
           ] else
             _field(
                 context,
@@ -1661,7 +1661,7 @@ String _placement(L10n l10n, Timetable timetable, CourseTask course) {
   return [
     for (final m in timetable.meetingsOf(course))
       [
-        l10n.timetableWeeksLabel(m.weeksLabel),
+        formatWeeks(l10n, m.weeksLabel),
         _weekdayName(l10n, m.weekday),
         l10n.timetablePeriods(m.fromPeriod, m.toPeriod),
         m.room,

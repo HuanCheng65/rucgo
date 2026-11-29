@@ -99,7 +99,7 @@ void main() {
           .meetings
           .firstWhere((m) => m.room == '立德607');
 
-      expect(writing.weeksLabel, '1-8周');
+      expect(writing.weeksLabel, '1-8', reason: '「周」在解析时去掉，由界面按语言加');
       expect(writing.inWeek(1), isTrue);
       expect(writing.inWeek(8), isTrue);
       expect(writing.inWeek(9), isFalse);
@@ -109,6 +109,21 @@ void main() {
 
     test('整学期的周数取自位图长度', () {
       expect(_timetable().weekCount, 30);
+    });
+
+    test('ZCMC 去掉「周」，与本科的写法一致', () {
+      Meeting meeting(String zcmc) => Meeting.fromJson({..._row(weekday: 1, period: 1), 'ZCMC': zcmc});
+      expect(meeting('1-16周').weeksLabel, '1-16');
+      expect(meeting('1-4,6-16周').weeksLabel, '1-4,6-16');
+      expect(meeting('3周').weeksLabel, '3');
+    });
+
+    test('没见过的周次写法抛出，不猜', () {
+      Meeting meeting(String zcmc) => Meeting.fromJson({..._row(weekday: 1, period: 1), 'ZCMC': zcmc});
+      expect(() => meeting('1-16'), throwsA(isA<FormatException>()), reason: '缺了「周」');
+      expect(() => meeting('1-15周(单)'), throwsA(isA<FormatException>()));
+      expect(() => meeting('1-8周,10-16周'), throwsA(isA<FormatException>()));
+      expect(() => meeting(''), throwsA(isA<FormatException>()));
     });
   });
 

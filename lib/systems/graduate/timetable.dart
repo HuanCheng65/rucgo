@@ -102,7 +102,8 @@ class Meeting {
   final String room;
   final String roomCode;
 
-  /// 服务端给的周次说明，如「1-16周」。只用来显示。
+  /// 服务端给的周次写法，如「1-16」「1-4,6-16」，不带「周」。只用来显示，各段之间
+  /// 的标点与「周」字由界面按语言加。
   final String weeksLabel;
 
   /// `ZCBH`：一位一周的位图，`1` 表示那一周有课。判断用它，不要解析 [weeksLabel]。
@@ -131,10 +132,21 @@ class Meeting {
         toPeriod: gsappInt(json['JSJCDM'], 'JSJCDM'),
         room: gsappText(json['JASMC']),
         roomCode: gsappText(json['JASDM']),
-        weeksLabel: gsappText(json['ZCMC']),
+        weeksLabel: _weeksLabel(gsappText(json['ZCMC'])),
         weeks: gsappText(json['ZCBH']),
         planCode: gsappText(json['JCFADM']),
       );
+}
+
+/// `ZCMC` 自带「周」（「1-16周」），本科教务的 `pkzc` 不带（「1-16」）。在这里去掉，
+/// 两边的 [Meeting.weeksLabel] 就是同一种写法。
+///
+/// 只认见过的写法：若干段「起-止」或单周，以半角逗号分隔，末尾一个「周」。单双周
+/// 之类没见过的写法直接抛出，不去猜它怎么拼进界面里那句话。
+String _weeksLabel(String zcmc) {
+  final match = RegExp(r'^(\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*)周$').firstMatch(zcmc);
+  if (match == null) throw FormatException('周次 ZCMC「$zcmc」不是「1-16周」这样的写法');
+  return match.group(1)!;
 }
 
 /// 把服务端逐节给出的排课行合并成连堂的块。
