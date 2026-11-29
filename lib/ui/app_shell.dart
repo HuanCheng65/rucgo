@@ -196,17 +196,22 @@ class _AppShellState extends ConsumerState<AppShell>
                 // 还在，否则每次切页都要重新请求一遍各系统。
                 child: IndexedStack(
                   index: _index,
+                  // 看不见的标签页停掉动画：IndexedStack 只是不画它们，转圈、过渡
+                  // 照样每帧重建，应用一直闲不下来。
                   children: [
-                    TodayPage(
-                      controller: _controllers[0],
-                      nav: TodayNav(
-                        openTimetable: () => _select(1),
-                        openCard: () => _select(2),
+                    for (final (i, page) in [
+                      TodayPage(
+                        controller: _controllers[0],
+                        nav: TodayNav(
+                          openTimetable: () => _select(1),
+                          openCard: () => _select(2),
+                        ),
                       ),
-                    ),
-                    TimetablePage(controller: _controllers[1]),
-                    CardPage(active: _index == 2, controller: _controllers[2]),
-                    ServicesPage(controller: _controllers[3]),
+                      TimetablePage(controller: _controllers[1]),
+                      CardPage(active: _index == 2, controller: _controllers[2]),
+                      ServicesPage(controller: _controllers[3]),
+                    ].indexed)
+                      TickerMode(enabled: i == _index, child: page),
                   ],
                 ),
               ),
