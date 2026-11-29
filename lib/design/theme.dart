@@ -57,7 +57,8 @@ ThemeData rucTheme(Brightness brightness) {
       behavior: SnackBarBehavior.floating,
       shape: rucShape(Radii.control),
       backgroundColor: c.textPrimary,
-      contentTextStyle: t.rowTitle.copyWith(color: c.background),
+      // 与黑底主按钮、对话框的确认键同一对颜色：全应用的反色块只用这一种。
+      contentTextStyle: t.rowTitle.copyWith(color: c.surface),
     ),
   );
 }
