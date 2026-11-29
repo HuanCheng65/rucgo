@@ -58,6 +58,7 @@ sealed class ReminderTarget {
         ['signIn'] => const OpenSignIn(),
         ['applications'] => const OpenApplications(),
         ['payElectricity'] => const OpenPayElectricity(),
+        ['topUp'] => const OpenTopUp(),
         _ => throw FormatException('认不出的通知去向：$payload'),
       };
 }
@@ -125,6 +126,13 @@ class OpenPayElectricity extends ReminderTarget {
   List<Object> get _parts => const ['payElectricity'];
 }
 
+/// 校园卡页，并直接弹出充值。余额低的通知上那个按钮。
+class OpenTopUp extends ReminderTarget {
+  const OpenTopUp();
+  @override
+  List<Object> get _parts => const ['topUp'];
+}
+
 /// 后台发现要重新登录或完成身份验证。
 class OpenSignIn extends ReminderTarget {
   const OpenSignIn();
@@ -154,7 +162,7 @@ class Reminder {
     this.actions = const [],
   });
 
-  /// 通知下面的按钮：文字与去向。只给比点开通知本身多走一步的：余额低时的付款码、
+  /// 通知下面的按钮：文字与去向。只给比点开通知本身多走一步的：余额低时的充值、
   /// 电量低时的缴电费。
   final List<({String label, ReminderTarget target})> actions;
 
@@ -285,7 +293,7 @@ Reminder balanceReminder(L10n l10n, {required int cents, required int below, req
       title: l10n.reminderBalanceTitle(yuanSign(cents)),
       body: l10n.reminderBelow(yuanSign(below)),
       target: const OpenCard(),
-      actions: [(label: l10n.cardPayCode, target: const OpenPayCode())],
+      actions: [(label: l10n.topUpAction, target: const OpenTopUp())],
     );
 
 /// 电量低：「电量 7.5 kWh」「低于 10 kWh」。

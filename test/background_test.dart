@@ -218,11 +218,11 @@ void main() {
     });
   });
 
-  test('余额低的通知带「校园码」按钮，电量低的带「缴电费」；按钮的去向原样往返', () {
+  test('余额低的通知带「充值」按钮，电量低的带「缴电费」；按钮的去向原样往返', () {
     final l10n = lookupL10n(const Locale('zh'));
     final balance = balanceReminder(l10n, cents: 1240, below: 2000, now: now);
-    expect(balance.actions.single.label, '校园码');
-    expect(ReminderTarget.decode(balance.actions.single.target.encode()), isA<OpenPayCode>());
+    expect(balance.actions.single.label, '充值');
+    expect(ReminderTarget.decode(balance.actions.single.target.encode()), isA<OpenTopUp>());
     final power = powerReminder(l10n, kwh: 7.5, below: 10, now: now);
     expect(power.actions.single.label, '缴电费');
     expect(ReminderTarget.decode(power.actions.single.target.encode()), isA<OpenPayElectricity>());

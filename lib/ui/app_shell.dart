@@ -163,6 +163,9 @@ class _AppShellState extends ConsumerState<AppShell>
         unawaited(WaterCodeSheet.open(context));
       case OpenApplications():
         push(const HallApplicationsPage());
+      case OpenTopUp():
+        tab(2);
+        unawaited(TopUpSheet.open(context));
       case OpenPayElectricity():
         push(const ElectricityPage());
         unawaited(_payElectricity());
