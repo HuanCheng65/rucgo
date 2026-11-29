@@ -1,0 +1,347 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../design/motion.dart';
+import '../../design/motion_kit.dart';
+import '../../design/tokens.dart';
+import '../../l10n/l10n.dart';
+import 'card_format.dart';
+
+// 校园卡上各张办事面板（缴费、充值、挂失、改密码、改限额）共用的骨架与零件，
+// 好让它们长成一个样子：
+//
+//   标题与一行说明
+//   主角 —— 金额或状态，最大的字
+//   选择 —— 同一种格子
+//   要填的
+//   出问题时的一行提示，主按钮
+//
+// 办完之后整块换成结局（RucSwitcher 淡入淡出，面板高度跟着过渡）。
+
+Future<void> openCardSheet(BuildContext context, Widget sheet) =>
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      // 不能拖下去关：拖动关面板不经过 PopScope，交费中途被拖走，结局（包括「未收到
+      // 结果」）就没人看见了。不在交费时，点面板外或返回照样能关。
+      enableDrag: false,
+      backgroundColor: context.colors.surface,
+      builder: (_) => sheet,
+    );
+
+/// 面板的骨架：标题区、内容（或结局）、脚注。
+class CardSheetFrame extends StatelessWidget {
+  const CardSheetFrame({
+    super.key,
+    required this.busy,
+    required this.title,
+    required this.subtitle,
+    required this.outcome,
+    required this.children,
+    this.trailing,
+    this.footnote,
+  });
+
+  /// 正在交费。这时不让关面板：结局要留在这里给人看。
+  final bool busy;
+
+  final String title;
+  final String? subtitle;
+
+  /// 标题行右侧的文字链接，如「更换银行卡」。
+  final Widget? trailing;
+
+  /// 面板最底下的一句话，有结局时不显示。
+  final String? footnote;
+
+  /// 有结局时整块换成它。
+  final Widget? outcome;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    final subtitle = this.subtitle;
+    final outcome = this.outcome;
+    final footnote = this.footnote;
+    return PopScope(
+      canPop: !busy,
+      child: SafeArea(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            pageInset,
+            Gap.xl,
+            pageInset,
+            Gap.l + MediaQuery.viewInsetsOf(context).bottom,
+          ),
+          child: AnimatedSize(
+            duration: Motion.of(context, Motion.page),
+            curve: Motion.pageCurve,
+            alignment: Alignment.topCenter,
+            child: RucSwitcher(
+              child: outcome != null
+                  ? Padding(
+                      key: const ValueKey('outcome'),
+                      padding: const EdgeInsets.symmetric(vertical: Gap.xl),
+                      child: outcome,
+                    )
+                  : Column(
+                      key: const ValueKey('form'),
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Expanded(child: Text(title, style: t.heading)),
+                            ?trailing,
+                          ],
+                        ),
+                        if (subtitle != null) ...[
+                          const SizedBox(height: Gap.xs),
+                          Text(
+                            subtitle,
+                            style: t.body.copyWith(color: c.textSecondary),
+                          ),
+                        ],
+                        const SizedBox(height: Gap.xl),
+                        ...children,
+                        if (footnote != null) ...[
+                          const SizedBox(height: Gap.l),
+                          Text(
+                            footnote,
+                            textAlign: TextAlign.center,
+                            style: t.rowMeta.copyWith(color: c.textTertiary),
+                          ),
+                        ],
+                      ],
+                    ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 主角下面一行小字，交代金额怎么来的。
+class SheetMeta extends StatelessWidget {
+  const SheetMeta(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    text,
+    style: context.type.rowMeta.copyWith(color: context.colors.textSecondary),
+  );
+}
+
+/// 一组选项上面的名字。
+class SheetLabel extends StatelessWidget {
+  const SheetLabel(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(left: Gap.xs, bottom: Gap.m - 2),
+    child: Text(text, style: context.type.label),
+  );
+}
+
+/// 余额、出了什么问题，和主按钮。有问题时余额那一行换成问题。
+class SheetFooter extends StatelessWidget {
+  const SheetFooter({
+    super.key,
+    required this.problem,
+    required this.button,
+    this.balance,
+  });
+
+  final String? problem;
+  final Widget button;
+
+  /// 校园卡余额，单位分；取到之前、或这一屏不用余额时为 null。
+  final int? balance;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final c = context.colors;
+    final t = context.type;
+    final problem = this.problem;
+    final balance = this.balance;
+    final line =
+        problem ??
+        (balance == null ? null : l10n.feeBalance(yuanSign(balance)));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (line != null) ...[
+          RucSwitcher(
+            fast: true,
+            child: Row(
+              key: ValueKey(line),
+              children: [
+                if (problem != null) ...[
+                  Icon(Icons.info_outline_rounded, size: 16, color: c.warning),
+                  const SizedBox(width: Gap.xs),
+                ],
+                Expanded(
+                  child: Text(
+                    line,
+                    style: t.rowMeta.copyWith(
+                      color: problem == null ? c.textSecondary : c.warning,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: Gap.m),
+        ],
+        button,
+      ],
+    );
+  }
+}
+
+/// 一组等宽的格子。
+class SheetOptionGrid extends StatelessWidget {
+  const SheetOptionGrid({
+    super.key,
+    required this.columns,
+    required this.children,
+  });
+
+  final int columns;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      const gap = Gap.s;
+      final width = (constraints.maxWidth - gap * (columns - 1)) / columns;
+      return Wrap(
+        spacing: gap,
+        runSpacing: gap,
+        children: [
+          for (final child in children)
+            SizedBox(width: width, height: 48, child: child),
+        ],
+      );
+    },
+  );
+}
+
+/// 一个选项格子：浅底，选中变成黑底白字，按下有按压态，颜色变化走即时反馈那一档。
+class SheetOption extends StatelessWidget {
+  const SheetOption({
+    super.key,
+    required this.label,
+    required this.selected,
+    this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    final color = selected ? c.surface : c.textPrimary;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap == null
+              ? null
+              : () {
+                  HapticFeedback.selectionClick();
+                  onTap!();
+                },
+          customBorder: rucShape(Radii.control),
+          child: AnimatedContainer(
+            duration: Motion.press,
+            curve: Motion.pressCurve,
+            decoration: ShapeDecoration(
+              color: selected ? c.textPrimary : c.surfaceMuted,
+              shape: rucShape(Radii.control),
+            ),
+            alignment: Alignment.center,
+            child: Text(
+              label,
+              maxLines: 1,
+              style: RegExp(r'^[¥\d]').hasMatch(label)
+                  ? t.figureS.copyWith(color: color)
+                  : t.button.copyWith(color: color),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 一个待填的输入框：浅底、圆角，提示写在框里。只收数字（[decimal] 时可带小数点）。
+class SheetField extends StatelessWidget {
+  const SheetField({
+    super.key,
+    required this.controller,
+    required this.hint,
+    required this.enabled,
+    required this.onChanged,
+    this.obscure = false,
+    this.maxLength,
+    this.decimal = false,
+  });
+
+  final TextEditingController controller;
+
+  /// 收金额：允许一个小数点。
+  final bool decimal;
+  final String hint;
+  final bool enabled;
+  final bool obscure;
+  final int? maxLength;
+  final VoidCallback onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    return Container(
+      height: 52,
+      padding: const EdgeInsets.symmetric(horizontal: Gap.l),
+      alignment: Alignment.centerLeft,
+      decoration: ShapeDecoration(
+        color: c.surfaceMuted,
+        shape: rucShape(Radii.control),
+      ),
+      child: TextField(
+        controller: controller,
+        enabled: enabled,
+        obscureText: obscure,
+        onChanged: (_) => onChanged(),
+        keyboardType: TextInputType.numberWithOptions(decimal: decimal),
+        inputFormatters: [
+          decimal
+              ? FilteringTextInputFormatter.allow(RegExp(r'[\d.]'))
+              : FilteringTextInputFormatter.digitsOnly,
+          if (maxLength != null) LengthLimitingTextInputFormatter(maxLength),
+        ],
+        style: t.figureS.copyWith(color: c.textPrimary),
+        decoration: InputDecoration.collapsed(
+          hintText: hint,
+          hintStyle: t.body.copyWith(color: c.textTertiary),
+        ),
+      ),
+    );
+  }
+}

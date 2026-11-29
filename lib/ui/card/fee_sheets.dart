@@ -15,17 +15,10 @@ import '../async_view.dart';
 import '../failure.dart';
 import 'electricity_page.dart';
 import 'card_format.dart';
+import 'card_sheet.dart';
 import 'trades_page.dart';
 
-// 缴电费、缴网费、充值三张面板长成一个样子，自上而下：
-//
-//   标题与一行说明（给谁、从哪张卡）
-//   金额 —— 这一屏的主角，最大的字；下面一行小字交代它怎么来的
-//   选择 —— 几档电量或金额，同一种格子
-//   要填的（校园卡密码）
-//   出问题时的一行提示，主按钮
-//
-// 交完之后整块换成结局（RucSwitcher 淡入淡出，面板高度跟着过渡）。
+// 三张面板的骨架与零件在 card_sheet.dart。
 
 /// 缴电费：选电量，看清扣多少，确认后从校园卡余额扣。
 ///
@@ -45,7 +38,7 @@ class ElectricityPaySheet extends ConsumerStatefulWidget {
     BuildContext context,
     MyDorm dorm,
     Electricity power,
-  ) => _openSheet(context, ElectricityPaySheet(dorm: dorm, power: power));
+  ) => openCardSheet(context, ElectricityPaySheet(dorm: dorm, power: power));
 
   @override
   ConsumerState<ElectricityPaySheet> createState() =>
@@ -68,7 +61,7 @@ class _ElectricityPaySheetState extends ConsumerState<ElectricityPaySheet>
       _ => null,
     };
 
-    return _SheetFrame(
+    return CardSheetFrame(
       busy: paying,
       title: l10n.powerPay,
       subtitle: room,
@@ -82,18 +75,18 @@ class _ElectricityPaySheetState extends ConsumerState<ElectricityPaySheet>
       children: [
         _AmountFigure(cents: cost),
         const SizedBox(height: Gap.xs),
-        _Meta(
+        SheetMeta(
           kwh == null
               ? l10n.powerPrice('${widget.power.pricePerKwh}')
               : l10n.powerPriceFor('$kwh', '${widget.power.pricePerKwh}'),
         ),
         const SizedBox(height: Gap.xl),
-        _Label(l10n.powerTopUp),
-        _OptionGrid(
+        SheetLabel(l10n.powerTopUp),
+        SheetOptionGrid(
           columns: 5,
           children: [
             for (final option in electricityTopUps)
-              _Option(
+              SheetOption(
                 label: '$option',
                 selected: option == kwh,
                 onTap: paying ? null : () => setState(() => _kwh = option),
@@ -101,7 +94,7 @@ class _ElectricityPaySheetState extends ConsumerState<ElectricityPaySheet>
           ],
         ),
         const SizedBox(height: Gap.xl),
-        _Footer(
+        SheetFooter(
           problem: problem,
           balance: balance,
           button: RucButton(
@@ -139,7 +132,7 @@ class NetFeeSheet extends ConsumerStatefulWidget {
   const NetFeeSheet({super.key});
 
   static Future<void> open(BuildContext context) =>
-      _openSheet(context, const NetFeeSheet());
+      openCardSheet(context, const NetFeeSheet());
 
   @override
   ConsumerState<NetFeeSheet> createState() => _NetFeeSheetState();
@@ -171,7 +164,7 @@ class _NetFeeSheetState extends ConsumerState<NetFeeSheet> with _FeeFlow {
     };
     final cents = entry.cents;
 
-    return _SheetFrame(
+    return CardSheetFrame(
       busy: paying,
       title: l10n.netFeeTitle,
       subtitle: account == null ? null : l10n.netFeeAccount(account),
@@ -182,11 +175,11 @@ class _NetFeeSheetState extends ConsumerState<NetFeeSheet> with _FeeFlow {
       children: [
         _AmountField(controller: _amount, enabled: !paying, onChanged: _redraw),
         const SizedBox(height: Gap.xl),
-        _OptionGrid(
+        SheetOptionGrid(
           columns: _presets.length,
           children: [
             for (final yuan in _presets)
-              _Option(
+              SheetOption(
                 label: '¥$yuan',
                 selected: cents == yuan * 100,
                 onTap: paying ? null : () => _preset(yuan),
@@ -194,7 +187,7 @@ class _NetFeeSheetState extends ConsumerState<NetFeeSheet> with _FeeFlow {
           ],
         ),
         const SizedBox(height: Gap.xl),
-        _Footer(
+        SheetFooter(
           problem: problem,
           balance: balance,
           button: RucButton(
@@ -237,7 +230,7 @@ class TopUpSheet extends ConsumerStatefulWidget {
   const TopUpSheet({super.key});
 
   static Future<void> open(BuildContext context) =>
-      _openSheet(context, const TopUpSheet());
+      openCardSheet(context, const TopUpSheet());
 
   @override
   ConsumerState<TopUpSheet> createState() => _TopUpSheetState();
@@ -277,7 +270,7 @@ class _TopUpSheetState extends ConsumerState<TopUpSheet> with _FeeFlow {
         ? _bank!
         : cards.numbers.keys.first;
 
-    return _SheetFrame(
+    return CardSheetFrame(
       busy: paying || _savingCard,
       title: l10n.tradeKindTopUp,
       subtitle: switch ((cards, bank)) {
@@ -350,11 +343,11 @@ class _TopUpSheetState extends ConsumerState<TopUpSheet> with _FeeFlow {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (cards.numbers.length > 1) ...[
-          _OptionGrid(
+          SheetOptionGrid(
             columns: 2,
             children: [
               for (final b in cards.numbers.keys)
-                _Option(
+                SheetOption(
                   label: _bankName(l10n, b),
                   selected: b == bank,
                   onTap: paying ? null : () => setState(() => _bank = b),
@@ -365,11 +358,11 @@ class _TopUpSheetState extends ConsumerState<TopUpSheet> with _FeeFlow {
         ],
         _AmountField(controller: _amount, enabled: !paying, onChanged: _redraw),
         const SizedBox(height: Gap.xl),
-        _OptionGrid(
+        SheetOptionGrid(
           columns: _presets.length,
           children: [
             for (final yuan in _presets)
-              _Option(
+              SheetOption(
                 label: '¥$yuan',
                 selected: cents == yuan * 100,
                 onTap: paying
@@ -382,7 +375,7 @@ class _TopUpSheetState extends ConsumerState<TopUpSheet> with _FeeFlow {
           ],
         ),
         const SizedBox(height: Gap.l),
-        _Field(
+        SheetField(
           controller: _password,
           hint: l10n.topUpPassword,
           enabled: !paying,
@@ -391,7 +384,7 @@ class _TopUpSheetState extends ConsumerState<TopUpSheet> with _FeeFlow {
           onChanged: _redraw,
         ),
         const SizedBox(height: Gap.xl),
-        _Footer(
+        SheetFooter(
           problem: problem,
           balance: balance,
           button: RucButton(
@@ -449,11 +442,11 @@ class _TopUpSheetState extends ConsumerState<TopUpSheet> with _FeeFlow {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _OptionGrid(
+        SheetOptionGrid(
           columns: 2,
           children: [
             for (final b in Bank.values)
-              _Option(
+              SheetOption(
                 label: _bankName(l10n, b),
                 selected: b == bank,
                 onTap: _savingCard ? null : () => setState(() => _bank = b),
@@ -461,7 +454,7 @@ class _TopUpSheetState extends ConsumerState<TopUpSheet> with _FeeFlow {
           ],
         ),
         const SizedBox(height: Gap.l),
-        _Field(
+        SheetField(
           controller: _number,
           hint: l10n.bankCardNumber,
           enabled: !_savingCard,
@@ -469,7 +462,7 @@ class _TopUpSheetState extends ConsumerState<TopUpSheet> with _FeeFlow {
           onChanged: _redraw,
         ),
         const SizedBox(height: Gap.s),
-        _Field(
+        SheetField(
           controller: _numberAgain,
           hint: l10n.bankCardNumberAgain,
           enabled: !_savingCard,
@@ -477,7 +470,7 @@ class _TopUpSheetState extends ConsumerState<TopUpSheet> with _FeeFlow {
           onChanged: _redraw,
         ),
         const SizedBox(height: Gap.xl),
-        _Footer(
+        SheetFooter(
           problem: problem,
           button: RucButton(
             label: l10n.bankCardBind,
@@ -562,17 +555,6 @@ String _last4(String number) {
   final digits = number.replaceAll(RegExp(r'\D'), '');
   return digits.length <= 4 ? digits : digits.substring(digits.length - 4);
 }
-
-Future<void> _openSheet(BuildContext context, Widget sheet) =>
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      // 不能拖下去关：拖动关面板不经过 PopScope，交费中途被拖走，结局（包括「未收到
-      // 结果」）就没人看见了。不在交费时，点面板外或返回照样能关。
-      enableDrag: false,
-      backgroundColor: context.colors.surface,
-      builder: (_) => sheet,
-    );
 
 /// 缴费的结局。没交过为 null。
 sealed class _Outcome {
@@ -711,101 +693,6 @@ mixin _FeeFlow<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   }
 }
 
-/// 面板的骨架：标题区、内容（或结局）、脚注。
-class _SheetFrame extends StatelessWidget {
-  const _SheetFrame({
-    required this.busy,
-    required this.title,
-    required this.subtitle,
-    required this.outcome,
-    required this.children,
-    this.trailing,
-    this.footnote,
-  });
-
-  /// 正在交费。这时不让关面板：结局要留在这里给人看。
-  final bool busy;
-
-  final String title;
-  final String? subtitle;
-
-  /// 标题行右侧的文字链接，如「更换银行卡」。
-  final Widget? trailing;
-
-  /// 面板最底下的一句话，有结局时不显示。
-  final String? footnote;
-
-  /// 有结局时整块换成它。
-  final Widget? outcome;
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final t = context.type;
-    final subtitle = this.subtitle;
-    final outcome = this.outcome;
-    final footnote = this.footnote;
-    return PopScope(
-      canPop: !busy,
-      child: SafeArea(
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(
-            pageInset,
-            Gap.xl,
-            pageInset,
-            Gap.l + MediaQuery.viewInsetsOf(context).bottom,
-          ),
-          child: AnimatedSize(
-            duration: Motion.of(context, Motion.page),
-            curve: Motion.pageCurve,
-            alignment: Alignment.topCenter,
-            child: RucSwitcher(
-              child: outcome != null
-                  ? Padding(
-                      key: const ValueKey('outcome'),
-                      padding: const EdgeInsets.symmetric(vertical: Gap.xl),
-                      child: outcome,
-                    )
-                  : Column(
-                      key: const ValueKey('form'),
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            Expanded(child: Text(title, style: t.heading)),
-                            ?trailing,
-                          ],
-                        ),
-                        if (subtitle != null) ...[
-                          const SizedBox(height: Gap.xs),
-                          Text(
-                            subtitle,
-                            style: t.body.copyWith(color: c.textSecondary),
-                          ),
-                        ],
-                        const SizedBox(height: Gap.xl),
-                        ...children,
-                        if (footnote != null) ...[
-                          const SizedBox(height: Gap.l),
-                          Text(
-                            footnote,
-                            textAlign: TextAlign.center,
-                            style: t.rowMeta.copyWith(color: c.textTertiary),
-                          ),
-                        ],
-                      ],
-                    ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// 要扣的钱，这一屏的主角。还没选时是灰的 ¥0.00；换了档位，数字滚过去。
 class _AmountFigure extends StatelessWidget {
   const _AmountFigure({required this.cents});
@@ -883,204 +770,4 @@ class _AmountEntry {
 
   /// 填的不是金额，或者是 0。
   final bool invalid;
-}
-
-/// 主角下面一行小字，交代金额怎么来的。
-class _Meta extends StatelessWidget {
-  const _Meta(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Text(
-    text,
-    style: context.type.rowMeta.copyWith(color: context.colors.textSecondary),
-  );
-}
-
-/// 一组选项上面的名字。
-class _Label extends StatelessWidget {
-  const _Label(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(left: Gap.xs, bottom: Gap.m - 2),
-    child: Text(text, style: context.type.label),
-  );
-}
-
-/// 余额、出了什么问题，和主按钮。有问题时余额那一行换成问题。
-class _Footer extends StatelessWidget {
-  const _Footer({required this.problem, required this.button, this.balance});
-
-  final String? problem;
-  final Widget button;
-
-  /// 校园卡余额，单位分；取到之前、或这一屏不用余额时为 null。
-  final int? balance;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = L10n.of(context);
-    final c = context.colors;
-    final t = context.type;
-    final problem = this.problem;
-    final balance = this.balance;
-    final line =
-        problem ??
-        (balance == null ? null : l10n.feeBalance(yuanSign(balance)));
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (line != null) ...[
-          RucSwitcher(
-            fast: true,
-            child: Row(
-              key: ValueKey(line),
-              children: [
-                if (problem != null) ...[
-                  Icon(Icons.info_outline_rounded, size: 16, color: c.warning),
-                  const SizedBox(width: Gap.xs),
-                ],
-                Expanded(
-                  child: Text(
-                    line,
-                    style: t.rowMeta.copyWith(
-                      color: problem == null ? c.textSecondary : c.warning,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: Gap.m),
-        ],
-        button,
-      ],
-    );
-  }
-}
-
-/// 一组等宽的格子。
-class _OptionGrid extends StatelessWidget {
-  const _OptionGrid({required this.columns, required this.children});
-
-  final int columns;
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      const gap = Gap.s;
-      final width = (constraints.maxWidth - gap * (columns - 1)) / columns;
-      return Wrap(
-        spacing: gap,
-        runSpacing: gap,
-        children: [
-          for (final child in children)
-            SizedBox(width: width, height: 48, child: child),
-        ],
-      );
-    },
-  );
-}
-
-/// 一个选项格子：浅底，选中变成黑底白字，按下有按压态，颜色变化走即时反馈那一档。
-class _Option extends StatelessWidget {
-  const _Option({required this.label, required this.selected, this.onTap});
-
-  final String label;
-  final bool selected;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final t = context.type;
-    final color = selected ? c.surface : c.textPrimary;
-    return Semantics(
-      button: true,
-      selected: selected,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap == null
-              ? null
-              : () {
-                  HapticFeedback.selectionClick();
-                  onTap!();
-                },
-          customBorder: rucShape(Radii.control),
-          child: AnimatedContainer(
-            duration: Motion.press,
-            curve: Motion.pressCurve,
-            decoration: ShapeDecoration(
-              color: selected ? c.textPrimary : c.surfaceMuted,
-              shape: rucShape(Radii.control),
-            ),
-            alignment: Alignment.center,
-            child: Text(
-              label,
-              maxLines: 1,
-              style: RegExp(r'^[¥\d]').hasMatch(label)
-                  ? t.figureS.copyWith(color: color)
-                  : t.button.copyWith(color: color),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 一个待填的输入框：浅底、圆角，提示写在框里。只收数字。
-class _Field extends StatelessWidget {
-  const _Field({
-    required this.controller,
-    required this.hint,
-    required this.enabled,
-    required this.onChanged,
-    this.obscure = false,
-    this.maxLength,
-  });
-
-  final TextEditingController controller;
-  final String hint;
-  final bool enabled;
-  final bool obscure;
-  final int? maxLength;
-  final VoidCallback onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final t = context.type;
-    return Container(
-      height: 52,
-      padding: const EdgeInsets.symmetric(horizontal: Gap.l),
-      alignment: Alignment.centerLeft,
-      decoration: ShapeDecoration(
-        color: c.surfaceMuted,
-        shape: rucShape(Radii.control),
-      ),
-      child: TextField(
-        controller: controller,
-        enabled: enabled,
-        obscureText: obscure,
-        onChanged: (_) => onChanged(),
-        keyboardType: TextInputType.number,
-        inputFormatters: [
-          FilteringTextInputFormatter.digitsOnly,
-          if (maxLength != null) LengthLimitingTextInputFormatter(maxLength),
-        ],
-        style: t.figureS.copyWith(color: c.textPrimary),
-        decoration: InputDecoration.collapsed(
-          hintText: hint,
-          hintStyle: t.body.copyWith(color: c.textTertiary),
-        ),
-      ),
-    );
-  }
 }
