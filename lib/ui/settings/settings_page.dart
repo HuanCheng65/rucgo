@@ -127,6 +127,7 @@ class SettingsPage extends ConsumerWidget {
       body: l10n.meSignOutBody,
       confirm: l10n.meSignOut,
       dismiss: l10n.actionCancel,
+      destructive: true,
     );
     if (!ok || !context.mounted) return;
     await ref.read(identitySwitchProvider).signOut();

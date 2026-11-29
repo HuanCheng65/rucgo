@@ -83,6 +83,7 @@ class _MyReservationsPageState extends ConsumerState<MyReservationsPage> {
       ),
       confirm: l10n.bookingCancelDo,
       dismiss: l10n.bookingCancelKeep,
+      destructive: true,
     );
 
     if (!ok || !mounted) return;

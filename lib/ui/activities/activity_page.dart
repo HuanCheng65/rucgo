@@ -91,12 +91,15 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
 
   /// [dismiss] 是关掉对话框那个按钮的字；不给就用系统的「取消」。取消报名时要换成
   /// 别的说法，否则「取消」与「取消报名」并排，分不清哪个是哪个。
-  Future<bool> _confirm(String title, String body, String action, {String? dismiss}) => showRucConfirm(
+  Future<bool> _confirm(String title, String body, String action,
+          {String? dismiss, bool destructive = false}) =>
+      showRucConfirm(
         context,
         title: title,
         body: body,
         confirm: action,
         dismiss: dismiss ?? MaterialLocalizations.of(context).cancelButtonLabel,
+        destructive: destructive,
       );
 
   /// 照网页：报名前先确认联系方式。没登记手机号的要先填写并短信验证，那一步本应用
@@ -131,7 +134,7 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
   Future<void> _cancel(int registrationId) async {
     final l10n = L10n.of(context);
     if (!await _confirm(l10n.activityCancelTitle, l10n.activityCancelBody, l10n.activityCancel,
-        dismiss: l10n.activityKeep)) {
+        dismiss: l10n.activityKeep, destructive: true)) {
       return;
     }
     await _run(() => ref.read(activitiesRepositoryProvider).cancel(registrationId), l10n.activityCancelFailed);

@@ -96,6 +96,7 @@ class StoragePage extends ConsumerWidget {
       body: l10n.storageClearBody(formatBytes(total)),
       confirm: l10n.storageClearConfirm,
       dismiss: l10n.actionCancel,
+      destructive: true,
     );
     if (!ok || !context.mounted) return;
     final messenger = ScaffoldMessenger.of(context);

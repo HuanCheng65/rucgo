@@ -101,6 +101,7 @@ class _CardLossSheetState extends ConsumerState<CardLossSheet> with _Submit {
       body: l10n.cardLossHint,
       confirm: l10n.cardLoss,
       dismiss: l10n.cardLossKeep,
+      destructive: true,
     );
     if (!ok || !context.mounted) return;
     _done = l10n.cardLossDone;

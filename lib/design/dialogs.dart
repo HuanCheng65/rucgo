@@ -6,9 +6,21 @@ import 'tokens.dart';
 /// 对话框。全应用的对话框都从这里弹：要用户拿主意的用 [showRucConfirm]，只是告知
 /// 结果的用 [showRucNotice]，按钮由服务端决定的那种用 [showRucDialog]。
 ///
-/// 对话框属于页面与层级转场：进来取 [Motion.page] / [Motion.pageCurve]，关上比进来
-/// 快，取 [Motion.exit]。Material 的对话框只是淡入淡出，时长与曲线是它自己的一套；
-/// 这里换成令牌。只有淡入淡出、没有位移，所以减少动态效果时照旧。
+/// 对话框只给两种场合：不可逆的操作之前确认，以及必须读到的结果（提交失败、学校
+/// 系统的提示）。可撤回的操作直接做；成功后的一句话用提示条。
+///
+/// **实色，不用玻璃。**正文常是学校系统的长提示，要读得清。与底下的页面靠遮罩
+/// （[RucColors.scrim]）与色差分开，不加阴影、不加描边。
+///
+/// 对话框属于页面与层级转场：进来取 [Motion.page] / [Motion.pageCurve]，淡入并从
+/// [_enterScale] 放大到原大，交代「它是压上来的一层」；关上比进来快，取 [Motion.exit]，
+/// 只淡出、不缩回去：已经拿定的主意，不必再演一遍来路。减少动态效果时只淡入淡出。
+
+/// 进来时从多大放大到原大。
+const _enterScale = 0.94;
+
+/// 对话框最宽多宽。宽屏上不拉成一长条，手机上左右各留 [pageInset]。
+const _maxWidth = 340.0;
 
 /// 对话框上的一个按钮：点了以 [value] 关上。
 class RucDialogAction<T> {
@@ -18,8 +30,11 @@ class RucDialogAction<T> {
   final T value;
 }
 
-/// 弹一个对话框，按钮依次排在右下。点外面关上时（[barrierDismissible] 为真）得到
+/// 弹一个按钮由服务端决定的对话框。点外面关上时（[barrierDismissible] 为真）得到
 /// null。
+///
+/// 按钮的字由学校系统给，长短不定，所以一律上下排、各占整宽：[actions] 的最后一个
+/// 是确认键，排在最上面、黑底；其余依次排在它下面、浅灰底。
 ///
 /// [scrollable] 给内容可能很长的（服务端写的提示）：正文自己滚，按钮不被挤出去。
 Future<T?> showRucDialog<T>(
@@ -29,52 +44,68 @@ Future<T?> showRucDialog<T>(
   required List<RucDialogAction<T>> actions,
   bool barrierDismissible = true,
   bool scrollable = false,
-}) {
-  final navigator = Navigator.of(context, rootNavigator: true);
-  return navigator.push(_RucDialogRoute<T>(
-    context: context,
-    themes: InheritedTheme.capture(from: context, to: navigator.context),
-    barrierDismissible: barrierDismissible,
-    barrierColor: DialogTheme.of(context).barrierColor ?? Colors.black54,
-    builder: (dialog) {
-      final text = body == null ? null : Text(body, style: dialog.type.body);
-      return AlertDialog(
-        backgroundColor: dialog.colors.surface,
-        title: title == null ? null : Text(title, style: dialog.type.heading),
-        content: scrollable && text != null ? SingleChildScrollView(child: text) : text,
+}) =>
+    _push<T>(
+      context,
+      barrierDismissible: barrierDismissible,
+      builder: (dialog) => _RucDialog(
+        title: title,
+        body: body,
+        scrollable: scrollable,
+        vertical: true,
         actions: [
-          for (final action in actions)
-            TextButton(
+          for (final (i, action) in actions.reversed.indexed)
+            _DialogButton(
+              label: action.label,
+              kind: i == 0 ? _Kind.primary : _Kind.secondary,
               onPressed: () => Navigator.of(dialog).pop(action.value),
-              child: Text(action.label),
             ),
         ],
-      );
-    },
-  ));
-}
+      ),
+    );
 
 /// 要用户拿主意的确认框。点了 [confirm] 得到真；点 [dismiss] 或点外面关上得到假。
 ///
 /// 文案的规矩见设计规范「按钮写动作」：[title] 写动作本身、不带问号，[confirm] 与它
 /// 用同一个动词；[body] 写后果。[dismiss] 与 [confirm] 并排时要分得开：确认的是
 /// 「取消预约」，这边就不能也叫「取消」。
+///
+/// 两键等宽并排，[dismiss] 在左。普通确认的确认键黑底，与主按钮同一种；[destructive]
+/// 的（退出登录、清理、挂失、取消预约）不出黑键：两键都是浅灰底，确认键的字用人大
+/// 红。红色只占文字这一小块，不做填充。
 Future<bool> showRucConfirm(
   BuildContext context, {
   String? title,
   required String body,
   required String confirm,
   required String dismiss,
+  bool destructive = false,
 }) async =>
-    await showRucDialog<bool>(
+    await _push<bool>(
       context,
-      title: title,
-      body: body,
-      actions: [RucDialogAction(dismiss, false), RucDialogAction(confirm, true)],
+      barrierDismissible: true,
+      builder: (dialog) => _RucDialog(
+        title: title,
+        body: body,
+        scrollable: false,
+        vertical: false,
+        actions: [
+          _DialogButton(
+            label: dismiss,
+            kind: _Kind.secondary,
+            onPressed: () => Navigator.of(dialog).pop(false),
+          ),
+          _DialogButton(
+            label: confirm,
+            kind: destructive ? _Kind.destructive : _Kind.primary,
+            onPressed: () => Navigator.of(dialog).pop(true),
+          ),
+        ],
+      ),
     ) ==
     true;
 
-/// 只是告知结果的提示框，一个按钮关上。
+/// 只是告知结果的提示框，一个整宽黑键关上。
 Future<void> showRucNotice(
   BuildContext context, {
   String? title,
@@ -88,6 +119,152 @@ Future<void> showRucNotice(
       actions: [RucDialogAction(close, null)],
     );
 
+/// 对话框按钮的三种样子：黑底白字；浅灰底、正文色的字；浅灰底、人大红的字。
+enum _Kind { primary, secondary, destructive }
+
+Future<T?> _push<T>(
+  BuildContext context, {
+  required bool barrierDismissible,
+  required WidgetBuilder builder,
+}) {
+  final navigator = Navigator.of(context, rootNavigator: true);
+  return navigator.push(_RucDialogRoute<T>(
+    context: context,
+    themes: InheritedTheme.capture(from: context, to: navigator.context),
+    barrierDismissible: barrierDismissible,
+    barrierColor: context.colors.scrim,
+    builder: builder,
+  ));
+}
+
+class _RucDialog extends StatelessWidget {
+  const _RucDialog({
+    required this.title,
+    required this.body,
+    required this.scrollable,
+    required this.vertical,
+    required this.actions,
+  });
+
+  final String? title;
+  final String? body;
+  final bool scrollable;
+
+  /// 上下排（服务端给的按钮），还是两键等宽并排。
+  final bool vertical;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    final title = this.title;
+    final body = this.body;
+    final text = body == null ? null : Text(body, style: t.body);
+
+    // 安全区由 DialogRoute 让出。
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: pageInset, vertical: Gap.xl),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: _maxWidth),
+          child: Semantics(
+            scopesRoute: true,
+            namesRoute: true,
+            explicitChildNodes: true,
+            label: title ?? MaterialLocalizations.of(context).alertDialogLabel,
+            child: Material(
+              color: c.surface,
+              shape: rucShape(Radii.sheet),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Flexible(
+                    child: Padding(
+                      padding: const EdgeInsets.all(Gap.xl),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (title != null) Text(title, style: t.heading),
+                          if (title != null && text != null) const SizedBox(height: Gap.s),
+                          if (text != null)
+                            scrollable ? Flexible(child: SingleChildScrollView(child: text)) : text,
+                        ],
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.l),
+                    child: vertical
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            spacing: Gap.s,
+                            children: actions,
+                          )
+                        // 一边的字换了行，两键照样一样高。
+                        : IntrinsicHeight(
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              spacing: Gap.s,
+                              children: [for (final a in actions) Expanded(child: a)],
+                            ),
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 对话框里的按钮：与主按钮一样厚，圆角与对话框同心。
+class _DialogButton extends StatelessWidget {
+  const _DialogButton({required this.label, required this.kind, required this.onPressed});
+
+  final String label;
+  final _Kind kind;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final (bg, fg) = switch (kind) {
+      _Kind.primary => (c.textPrimary, c.surface),
+      _Kind.secondary => (c.surfaceMuted, c.textPrimary),
+      _Kind.destructive => (c.surfaceMuted, c.brand),
+    };
+    return Material(
+      color: bg,
+      // 按钮离对话框边缘 Gap.l，圆角跟着让出这一段。
+      shape: rucShape(Radii.concentric(Radii.sheet, Gap.l)),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onPressed,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: actionHeight),
+          child: Padding(
+            // 字号放大、英文变长时换行，按钮跟着长高，不截断。
+            padding: const EdgeInsets.symmetric(horizontal: Gap.m, vertical: Gap.s),
+            child: Center(
+              child: Text(
+                label,
+                textAlign: TextAlign.center,
+                style: context.type.button.copyWith(color: fg),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _RucDialogRoute<T> extends DialogRoute<T> {
   _RucDialogRoute({
     required super.context,
@@ -95,16 +272,40 @@ class _RucDialogRoute<T> extends DialogRoute<T> {
     required super.themes,
     required super.barrierDismissible,
     required super.barrierColor,
-  }) : super(
-          traversalEdgeBehavior: TraversalEdgeBehavior.closedLoop,
-          animationStyle: const AnimationStyle(
-            duration: Motion.page,
-            curve: Motion.pageCurve,
-            reverseCurve: Motion.exitCurve,
-          ),
-        );
+  }) : super(traversalEdgeBehavior: TraversalEdgeBehavior.closedLoop);
 
-  // DialogRoute 关上与打开用同一个时长，不认 AnimationStyle.reverseDuration。
+  @override
+  Duration get transitionDuration => Motion.page;
+
   @override
   Duration get reverseTransitionDuration => Motion.exit;
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    final faded = FadeTransition(
+      opacity: CurvedAnimation(
+        parent: animation,
+        curve: Motion.pageCurve,
+        reverseCurve: Motion.exitCurve,
+      ),
+      child: child,
+    );
+    if (Motion.reduced(context)) return faded;
+    return AnimatedBuilder(
+      animation: animation,
+      // 关上时停在原大：只有进来的那一程放大。
+      builder: (context, child) => Transform.scale(
+        scale: animation.status == AnimationStatus.forward
+            ? _enterScale + (1 - _enterScale) * Motion.pageCurve.transform(animation.value)
+            : 1,
+        child: child,
+      ),
+      child: faded,
+    );
+  }
 }

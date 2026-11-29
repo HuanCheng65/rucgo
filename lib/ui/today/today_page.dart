@@ -101,6 +101,7 @@ class _TodayPageState extends ConsumerState<TodayPage> {
       body: l10n.tileResetBody,
       confirm: l10n.tileReset,
       dismiss: l10n.actionCancel,
+      destructive: true,
     );
     if (!ok || !mounted) return;
     await ref.read(todayTilesProvider.notifier).reset();

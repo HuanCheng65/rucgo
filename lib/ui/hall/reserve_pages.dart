@@ -500,6 +500,7 @@ class ReserveOrdersPage extends ConsumerWidget {
       body: l10n.reserveCancelBody,
       confirm: l10n.reserveCancel,
       dismiss: l10n.hallCancel,
+      destructive: true,
     );
     if (!ok || !context.mounted) return;
     final result = await AsyncValue.guard(() => ref.read(reserveRepositoryProvider).cancel(order));
