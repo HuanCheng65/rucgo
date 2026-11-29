@@ -433,6 +433,12 @@ void main() {
 
   testWidgets('缴电费：交的途中再点、按返回都没用，只交一次', (tester) async {
     final card = await openPowerSheet(tester);
+    // 交费面板拖不走，也就不画把手。
+    expect(
+        find.byWidgetPredicate((w) =>
+            w is Container &&
+            w.constraints == const BoxConstraints.tightFor(width: 36, height: 5)),
+        findsNothing);
     final hold = card.feeHold = Completer<void>();
     await tester.tap(find.text('1'));
     await tester.pump();

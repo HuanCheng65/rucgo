@@ -9,13 +9,13 @@ import '../../l10n/l10n.dart';
 import 'card_format.dart';
 
 // 校园卡上各张办事面板（缴费、充值、挂失、改密码、改限额）共用的骨架与零件，
-// 好让它们长成一个样子：
+// 好让它们长成一个样子。骨架就是 [RucSheetFrame]：
 //
-//   标题与一行说明
+//   标题行，右侧至多一个文字动作
+//   一行说明（房间、账号、从哪张卡转入）
 //   主角 —— 金额或状态，最大的字
-//   选择 —— 同一种格子
-//   要填的
-//   出问题时的一行提示，主按钮
+//   选择与要填的
+//   出问题时的一行提示，整宽主按钮
 //
 // 办完之后整块换成结局（RucSwitcher 淡入淡出，面板高度跟着过渡）。
 
@@ -28,7 +28,12 @@ Future<void> openCardSheet(BuildContext context, Widget sheet) =>
       builder: (_) => sheet,
     );
 
-/// 面板的骨架：标题区、内容（或结局）、脚注。
+/// 面板里与标题左缘对齐的文字，比成块的选项、输入框多缩进这一段。
+const sheetTextInset = EdgeInsets.symmetric(horizontal: Gap.s);
+
+/// 校园卡办事面板：在 [RucSheetFrame] 之外，多管三件事——交费途中不让关
+/// （[busy]），办完后整块换成结局（[outcome]），以及标题下的一行说明与按钮下的
+/// 一句脚注。六张面板都要这三样，所以收在这里，不各写一遍。
 class CardSheetFrame extends StatelessWidget {
   const CardSheetFrame({
     super.key,
@@ -37,6 +42,7 @@ class CardSheetFrame extends StatelessWidget {
     required this.subtitle,
     required this.outcome,
     required this.children,
+    this.action,
     this.trailing,
     this.footnote,
   });
@@ -47,10 +53,13 @@ class CardSheetFrame extends StatelessWidget {
   final String title;
   final String? subtitle;
 
-  /// 标题行右侧的文字链接，如「更换银行卡」。
-  final Widget? trailing;
+  /// 标题行右侧的文字动作，如「更换银行卡」。
+  final ({String label, VoidCallback? onTap})? trailing;
 
-  /// 面板最底下的一句话，有结局时不显示。
+  /// 整宽主按钮，连同它上面那行余额或问题（[SheetFooter]）。数据没取到时为 null。
+  final Widget? action;
+
+  /// 主按钮下面的一句话，有结局时不显示。
   final String? footnote;
 
   /// 有结局时整块换成它。
@@ -64,53 +73,58 @@ class CardSheetFrame extends StatelessWidget {
     final subtitle = this.subtitle;
     final outcome = this.outcome;
     final footnote = this.footnote;
+    final action = this.action;
     return PopScope(
       canPop: !busy,
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.xl, Gap.xl, Gap.l),
-        child: AnimatedSize(
-          duration: Motion.of(context, Motion.page),
-          curve: Motion.pageCurve,
-          alignment: Alignment.topCenter,
-          child: RucSwitcher(
-            child: outcome != null
-                ? Padding(
-                    key: const ValueKey('outcome'),
-                    padding: const EdgeInsets.symmetric(vertical: Gap.xl),
-                    child: outcome,
-                  )
-                : Column(
-                    key: const ValueKey('form'),
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          Expanded(child: Text(title, style: t.heading)),
-                          ?trailing,
-                        ],
-                      ),
-                      if (subtitle != null) ...[
-                        const SizedBox(height: Gap.xs),
-                        Text(
+      child: AnimatedSize(
+        duration: Motion.of(context, Motion.page),
+        curve: Motion.pageCurve,
+        alignment: Alignment.topCenter,
+        child: RucSwitcher(
+          child: outcome != null
+              ? RucSheetFrame(
+                  key: const ValueKey('outcome'),
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: Gap.xl),
+                      child: outcome,
+                    ),
+                  ],
+                )
+              : RucSheetFrame(
+                  key: const ValueKey('form'),
+                  title: title,
+                  trailing: trailing,
+                  action: action == null && footnote == null
+                      ? null
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            ?action,
+                            if (footnote != null)
+                              Padding(
+                                padding: EdgeInsets.only(top: action == null ? 0 : Gap.m),
+                                child: Text(
+                                  footnote,
+                                  textAlign: TextAlign.center,
+                                  style: t.rowMeta.copyWith(color: c.textTertiary),
+                                ),
+                              ),
+                          ],
+                        ),
+                  children: [
+                    if (subtitle != null)
+                      Padding(
+                        padding: sheetTextInset.copyWith(bottom: Gap.l),
+                        child: Text(
                           subtitle,
                           style: t.body.copyWith(color: c.textSecondary),
                         ),
-                      ],
-                      const SizedBox(height: Gap.xl),
-                      ...children,
-                      if (footnote != null) ...[
-                        const SizedBox(height: Gap.l),
-                        Text(
-                          footnote,
-                          textAlign: TextAlign.center,
-                          style: t.rowMeta.copyWith(color: c.textTertiary),
-                        ),
-                      ],
-                    ],
-                  ),
-          ),
+                      ),
+                    ...children,
+                    const SizedBox(height: Gap.m),
+                  ],
+                ),
         ),
       ),
     );
@@ -124,9 +138,12 @@ class SheetMeta extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) => Text(
-    text,
-    style: context.type.rowMeta.copyWith(color: context.colors.textSecondary),
+  Widget build(BuildContext context) => Padding(
+    padding: sheetTextInset,
+    child: Text(
+      text,
+      style: context.type.rowMeta.copyWith(color: context.colors.textSecondary),
+    ),
   );
 }
 
@@ -138,12 +155,14 @@ class SheetLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(left: Gap.xs, bottom: Gap.m - 2),
+    // 与 [RucSheetGroup] 上面的组名同一个位置。
+    padding: const EdgeInsets.all(Gap.s),
     child: Text(text, style: context.type.label),
   );
 }
 
-/// 余额、出了什么问题，和主按钮。有问题时余额那一行换成问题。
+/// 余额、出了什么问题，和主按钮；整块放进面板的主按钮位置。有问题时余额那一行
+/// 换成问题。
 class SheetFooter extends StatelessWidget {
   const SheetFooter({
     super.key,
@@ -172,7 +191,10 @@ class SheetFooter extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (line != null) ...[
-          RucSwitcher(
+          // 主按钮离面板边 Gap.l，这行字再缩进一点，与标题左缘对齐。
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Gap.xs),
+            child: RucSwitcher(
             fast: true,
             child: Row(
               key: ValueKey(line),
@@ -191,6 +213,7 @@ class SheetFooter extends StatelessWidget {
                 ),
               ],
             ),
+          ),
           ),
           const SizedBox(height: Gap.m),
         ],
@@ -228,7 +251,9 @@ class SheetOptionGrid extends StatelessWidget {
   );
 }
 
-/// 一个选项格子：浅底，选中变成黑底白字，按下有按压态，颜色变化走即时反馈那一档。
+/// 一个金额格子（电量档位、预设金额）：浅底，选中变成黑底白字，按下有按压态，颜色
+/// 变化走即时反馈那一档。不是金额的选择（哪张银行卡、哪一套限额）用成块的
+/// [RucSheetOption]。
 class SheetOption extends StatelessWidget {
   const SheetOption({
     super.key,
@@ -270,9 +295,7 @@ class SheetOption extends StatelessWidget {
             child: Text(
               label,
               maxLines: 1,
-              style: RegExp(r'^[¥\d]').hasMatch(label)
-                  ? t.figureS.copyWith(color: color)
-                  : t.button.copyWith(color: color),
+              style: t.figureS.copyWith(color: color),
             ),
           ),
         ),

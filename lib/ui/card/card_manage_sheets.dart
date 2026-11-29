@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
 import '../../design/dialogs.dart';
+import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
@@ -45,6 +47,25 @@ class _CardLossSheetState extends ConsumerState<CardLossSheet> with _Submit {
       title: lost ? l10n.cardUnloss : l10n.cardLoss,
       subtitle: null,
       outcome: outcome(context, done: _done),
+      action: switch (holder.value) {
+        null => null,
+        final holder => RucButton(
+          label: holder.lost ? l10n.cardUnloss : l10n.cardLoss,
+          primary: true,
+          busy: busy,
+          onPressed: () {
+            if (holder.lost) {
+              _done = l10n.cardUnlossDone;
+              submit(
+                context,
+                () => ref.read(smartcardRepositoryProvider).cancelLoss(holder),
+              );
+            } else {
+              _report(context, holder);
+            }
+          },
+        ),
+      },
       children: [
         RucAsync(
           value: holder,
@@ -52,40 +73,24 @@ class _CardLossSheetState extends ConsumerState<CardLossSheet> with _Submit {
           data: (holder) => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  Icon(
-                    holder.lost
-                        ? Icons.block_rounded
-                        : Icons.check_circle_rounded,
-                    color: holder.lost ? c.warning : c.positive,
-                    size: 28,
-                  ),
-                  const SizedBox(width: Gap.s),
-                  Text(holder.status, style: t.pageTitle),
-                ],
+              Padding(
+                padding: sheetTextInset,
+                child: Row(
+                  children: [
+                    Icon(
+                      holder.lost
+                          ? Icons.block_rounded
+                          : Icons.check_circle_rounded,
+                      color: holder.lost ? c.warning : c.positive,
+                      size: 28,
+                    ),
+                    const SizedBox(width: Gap.s),
+                    Text(holder.status, style: t.pageTitle),
+                  ],
+                ),
               ),
               const SizedBox(height: Gap.xs),
               SheetMeta(holder.lost ? l10n.cardUnlossHint : l10n.cardLossHint),
-              const SizedBox(height: Gap.xl),
-              RucButton(
-                label: holder.lost ? l10n.cardUnloss : l10n.cardLoss,
-                primary: true,
-                busy: busy,
-                onPressed: () {
-                  if (holder.lost) {
-                    _done = l10n.cardUnlossDone;
-                    submit(
-                      context,
-                      () => ref
-                          .read(smartcardRepositoryProvider)
-                          .cancelLoss(holder),
-                    );
-                  } else {
-                    _report(context, holder);
-                  }
-                },
-              ),
             ],
           ),
         ),
@@ -159,6 +164,22 @@ class _CardPasswordSheetState extends ConsumerState<CardPasswordSheet>
       title: l10n.cardPasswordTitle,
       subtitle: null,
       outcome: outcome(context, done: l10n.cardPasswordDone),
+      action: SheetFooter(
+        problem: problem,
+        button: RucButton(
+          label: l10n.cardPasswordTitle,
+          primary: true,
+          busy: busy,
+          onPressed: complete && again == password
+              ? () => submit(
+                  context,
+                  () => ref
+                      .read(smartcardRepositoryProvider)
+                      .changeCardPassword(password),
+                )
+              : null,
+        ),
+      ),
       children: [
         SheetField(
           controller: _password,
@@ -176,23 +197,6 @@ class _CardPasswordSheetState extends ConsumerState<CardPasswordSheet>
           obscure: true,
           maxLength: 6,
           onChanged: _redraw,
-        ),
-        const SizedBox(height: Gap.xl),
-        SheetFooter(
-          problem: problem,
-          button: RucButton(
-            label: l10n.cardPasswordTitle,
-            primary: true,
-            busy: busy,
-            onPressed: complete && again == password
-                ? () => submit(
-                    context,
-                    () => ref
-                        .read(smartcardRepositoryProvider)
-                        .changeCardPassword(password),
-                  )
-                : null,
-          ),
         ),
       ],
     );
@@ -238,6 +242,11 @@ class _CardQuotaSheetState extends ConsumerState<CardQuotaSheet> with _Submit {
       title: l10n.cardQuotaTitle,
       subtitle: null,
       outcome: outcome(context, done: l10n.cardQuotaDone),
+      action: switch (quotas.value) {
+        final quotas? when _check(l10n, quotas) != null =>
+          _footer(context, quotas, _check(l10n, quotas)!),
+        _ => null,
+      },
       children: [
         RucAsync(
           value: quotas,
@@ -248,16 +257,12 @@ class _CardQuotaSheetState extends ConsumerState<CardQuotaSheet> with _Submit {
     );
   }
 
-  Widget _form(BuildContext context, CardQuotas quotas) {
-    final l10n = L10n.of(context);
-    final c = context.colors;
-    final t = context.type;
+  /// 改的是哪一套、填的两个数与能不能交。两样都没开通（学校没给可改的）时为
+  /// null。
+  _QuotaCheck? _check(L10n l10n, CardQuotas quotas) {
     final code = _code ?? quotas.card == null;
     final current = code ? quotas.code : quotas.card;
-    if (current == null) {
-      // 两样都没开通：学校没给可改的。
-      return RucMessage(text: l10n.cardQuotaNone);
-    }
+    if (current == null) return null;
 
     int? read(TextEditingController controller) {
       final text = controller.text.trim();
@@ -277,54 +282,77 @@ class _CardQuotaSheetState extends ConsumerState<CardQuotaSheet> with _Submit {
     } else {
       problem = null;
     }
+    final quota = per != null && daily != null
+        ? Quota(perPayment: per, daily: daily)
+        : null;
     final ready =
         typed &&
-        per != null &&
-        daily != null &&
+        quota != null &&
         problem == null &&
         (!code || RegExp(r'^\d{6}$').hasMatch(_password.text));
+    return (
+      code: code,
+      current: current,
+      quota: quota,
+      problem: problem,
+      ready: ready,
+    );
+  }
+
+  Widget _form(BuildContext context, CardQuotas quotas) {
+    final l10n = L10n.of(context);
+    final c = context.colors;
+    final t = context.type;
+    final check = _check(l10n, quotas);
+    if (check == null) return RucMessage(text: l10n.cardQuotaNone);
+    final (:code, :current, quota: _, problem: _, ready: _) = check;
 
     Widget figure(String label, int cents) => Expanded(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            yuanSign(cents),
-            style: t.figureL.copyWith(color: c.textPrimary),
+          Padding(
+            padding: sheetTextInset,
+            child: Text(
+              yuanSign(cents),
+              style: t.figureL.copyWith(color: c.textPrimary),
+            ),
           ),
           SheetMeta(label),
         ],
       ),
     );
 
+    void pick(bool next) {
+      HapticFeedback.selectionClick();
+      setState(() => _code = next);
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (quotas.card != null && quotas.code != null) ...[
-          SheetOptionGrid(
-            columns: 2,
+        if (quotas.card != null && quotas.code != null)
+          RucSheetGroup(
             children: [
-              SheetOption(
+              RucSheetOption(
                 label: l10n.quotaPhysical,
                 selected: !code,
-                onTap: busy ? null : () => setState(() => _code = false),
+                onTap: busy ? null : () => pick(false),
               ),
-              SheetOption(
+              RucSheetOption(
                 label: l10n.quotaCode,
                 selected: code,
-                onTap: busy ? null : () => setState(() => _code = true),
+                onTap: busy ? null : () => pick(true),
               ),
             ],
           ),
-          const SizedBox(height: Gap.xl),
-        ],
         Row(
           children: [
             figure(l10n.quotaPerPayment, current.perPayment),
             figure(l10n.quotaDaily, current.daily),
           ],
         ),
-        const SizedBox(height: Gap.xl),
+        const SizedBox(height: Gap.l),
         SheetLabel(l10n.cardQuotaNew),
         Row(
           children: [
@@ -362,29 +390,32 @@ class _CardQuotaSheetState extends ConsumerState<CardQuotaSheet> with _Submit {
             onChanged: _redraw,
           ),
         ],
-        const SizedBox(height: Gap.xl),
-        SheetFooter(
-          problem: problem,
-          button: RucButton(
-            label: l10n.cardQuotaTitle,
-            primary: true,
-            busy: busy,
-            onPressed: !ready
-                ? null
-                : () {
-                    final quota = Quota(perPayment: per, daily: daily);
-                    final password = _password.text;
-                    final repo = ref.read(smartcardRepositoryProvider);
-                    submit(
-                      context,
-                      () => code
-                          ? repo.setCodeQuota(quotas, quota, password)
-                          : repo.setCardQuota(quotas, quota),
-                    );
-                  },
-          ),
-        ),
       ],
+    );
+  }
+
+  Widget _footer(BuildContext context, CardQuotas quotas, _QuotaCheck check) {
+    final l10n = L10n.of(context);
+    final (:code, current: _, :quota, :problem, :ready) = check;
+    return SheetFooter(
+      problem: problem,
+      button: RucButton(
+        label: l10n.cardQuotaTitle,
+        primary: true,
+        busy: busy,
+        onPressed: !ready
+            ? null
+            : () {
+                final password = _password.text;
+                final repo = ref.read(smartcardRepositoryProvider);
+                submit(
+                  context,
+                  () => code
+                      ? repo.setCodeQuota(quotas, quota!, password)
+                      : repo.setCardQuota(quotas, quota!),
+                );
+              },
+      ),
     );
   }
 
@@ -392,6 +423,16 @@ class _CardQuotaSheetState extends ConsumerState<CardQuotaSheet> with _Submit {
   void afterSuccess(ProviderContainer container) =>
       container.invalidate(cardQuotasProvider);
 }
+
+typedef _QuotaCheck = ({
+  bool code,
+  Quota current,
+
+  /// 填的两个数；有一个空着或不是金额时为 null。
+  Quota? quota,
+  String? problem,
+  bool ready,
+});
 
 /// 三张面板共用的提交：发一次，按结局显示。都不动钱，失败了可以再来。
 mixin _Submit<T extends ConsumerStatefulWidget> on ConsumerState<T> {

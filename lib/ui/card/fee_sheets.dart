@@ -6,6 +6,7 @@ import '../../design/components.dart';
 import '../../design/dialogs.dart';
 import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
+import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
@@ -73,29 +74,7 @@ class _ElectricityPaySheetState extends ConsumerState<ElectricityPaySheet>
             : '${l10n.powerPaidDetail(room, '$kwh', yuanSign(cost))}\n'
                   '${l10n.powerPaidDelay}',
       ),
-      children: [
-        _AmountFigure(cents: cost),
-        const SizedBox(height: Gap.xs),
-        SheetMeta(
-          kwh == null
-              ? l10n.powerPrice('${widget.power.pricePerKwh}')
-              : l10n.powerPriceFor('$kwh', '${widget.power.pricePerKwh}'),
-        ),
-        const SizedBox(height: Gap.xl),
-        SheetLabel(l10n.powerTopUp),
-        SheetOptionGrid(
-          columns: 5,
-          children: [
-            for (final option in electricityTopUps)
-              SheetOption(
-                label: '$option',
-                selected: option == kwh,
-                onTap: paying ? null : () => setState(() => _kwh = option),
-              ),
-          ],
-        ),
-        const SizedBox(height: Gap.xl),
-        SheetFooter(
+      action: SheetFooter(
           problem: problem,
           balance: balance,
           button: RucButton(
@@ -118,7 +97,28 @@ class _ElectricityPaySheetState extends ConsumerState<ElectricityPaySheet>
                         .read(smartcardRepositoryProvider)
                         .payElectricity(widget.dorm, kwh: kwh!, cents: cost),
                   ),
-          ),
+        ),
+      ),
+      children: [
+        Padding(padding: sheetTextInset, child: _AmountFigure(cents: cost)),
+        const SizedBox(height: Gap.xs),
+        SheetMeta(
+          kwh == null
+              ? l10n.powerPrice('${widget.power.pricePerKwh}')
+              : l10n.powerPriceFor('$kwh', '${widget.power.pricePerKwh}'),
+        ),
+        const SizedBox(height: Gap.xl),
+        SheetLabel(l10n.powerTopUp),
+        SheetOptionGrid(
+          columns: 5,
+          children: [
+            for (final option in electricityTopUps)
+              SheetOption(
+                label: '$option',
+                selected: option == kwh,
+                onTap: paying ? null : () => setState(() => _kwh = option),
+              ),
+          ],
         ),
       ],
     );
@@ -173,22 +173,7 @@ class _NetFeeSheetState extends ConsumerState<NetFeeSheet> with _FeeFlow {
         context,
         paidDetail: cents == null ? '' : yuanSign(cents),
       ),
-      children: [
-        _AmountField(controller: _amount, enabled: !paying, onChanged: _redraw),
-        const SizedBox(height: Gap.xl),
-        SheetOptionGrid(
-          columns: _presets.length,
-          children: [
-            for (final yuan in _presets)
-              SheetOption(
-                label: '¥$yuan',
-                selected: cents == yuan * 100,
-                onTap: paying ? null : () => _preset(yuan),
-              ),
-          ],
-        ),
-        const SizedBox(height: Gap.xl),
-        SheetFooter(
+      action: SheetFooter(
           problem: problem,
           balance: balance,
           button: RucButton(
@@ -207,7 +192,21 @@ class _NetFeeSheetState extends ConsumerState<NetFeeSheet> with _FeeFlow {
                     run: () =>
                         ref.read(smartcardRepositoryProvider).payNetFee(cents),
                   ),
-          ),
+        ),
+      ),
+      children: [
+        _AmountField(controller: _amount, enabled: !paying, onChanged: _redraw),
+        const SizedBox(height: Gap.xl),
+        SheetOptionGrid(
+          columns: _presets.length,
+          children: [
+            for (final yuan in _presets)
+              SheetOption(
+                label: '¥$yuan',
+                selected: cents == yuan * 100,
+                onTap: paying ? null : () => _preset(yuan),
+              ),
+          ],
         ),
       ],
     );
@@ -284,14 +283,19 @@ class _TopUpSheetState extends ConsumerState<TopUpSheet> with _FeeFlow {
         ),
         _ => null,
       },
-      trailing: cards != null && !binding
-          ? RucTextButton(
-              label: l10n.topUpChangeCard,
-              onPressed: paying
-                  ? () {}
-                  : () => setState(() => _changing = true),
-            )
-          : null,
+      // 已登记过卡时，标题行的文字动作在「更换银行卡」与退回之间切换。
+      trailing: switch (cards) {
+        null => null,
+        _ when !binding => (
+          label: l10n.topUpChangeCard,
+          onTap: paying ? null : () => setState(() => _changing = true),
+        ),
+        final cards when cards.numbers.isNotEmpty => (
+          label: l10n.actionBack,
+          onTap: _savingCard ? null : () => setState(() => _changing = false),
+        ),
+        _ => null,
+      },
       footnote: l10n.topUpWeChat,
       outcome: outcome(
         context,
@@ -302,6 +306,11 @@ class _TopUpSheetState extends ConsumerState<TopUpSheet> with _FeeFlow {
           null => '',
         },
       ),
+      action: switch (cards) {
+        null => null,
+        _ when binding => _bindFooter(context),
+        final cards => _payFooter(context, cards, bank!),
+      },
       children: [
         RucAsync(
           value: ref.watch(bankCardsProvider),
@@ -310,7 +319,7 @@ class _TopUpSheetState extends ConsumerState<TopUpSheet> with _FeeFlow {
             child: binding
                 ? KeyedSubtree(
                     key: const ValueKey('bind'),
-                    child: _bindForm(context, cards),
+                    child: _bindForm(context),
                   )
                 : KeyedSubtree(
                     key: const ValueKey('pay'),
@@ -322,8 +331,8 @@ class _TopUpSheetState extends ConsumerState<TopUpSheet> with _FeeFlow {
     );
   }
 
-  Widget _payForm(BuildContext context, BankCards cards, Bank bank) {
-    final l10n = L10n.of(context);
+  /// 转入金额与能不能交。
+  ({int? cents, String? problem, bool ready}) _payCheck(L10n l10n) {
     final balance = ref.watch(cardAccountProvider).value?.balance;
     final entry = _AmountEntry.read(_amount);
     final cents = entry.cents;
@@ -339,24 +348,32 @@ class _TopUpSheetState extends ConsumerState<TopUpSheet> with _FeeFlow {
         cents != null &&
         problem == null &&
         RegExp(r'^\d{6}$').hasMatch(_password.text);
+    return (cents: cents, problem: problem, ready: ready);
+  }
+
+  Widget _payForm(BuildContext context, BankCards cards, Bank bank) {
+    final l10n = L10n.of(context);
+    final cents = _payCheck(l10n).cents;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (cards.numbers.length > 1) ...[
-          SheetOptionGrid(
-            columns: 2,
+        if (cards.numbers.length > 1)
+          RucSheetGroup(
             children: [
               for (final b in cards.numbers.keys)
-                SheetOption(
+                RucSheetOption(
                   label: _bankName(l10n, b),
                   selected: b == bank,
-                  onTap: paying ? null : () => setState(() => _bank = b),
+                  onTap: paying
+                      ? null
+                      : () {
+                          HapticFeedback.selectionClick();
+                          setState(() => _bank = b);
+                        },
                 ),
             ],
           ),
-          const SizedBox(height: Gap.xl),
-        ],
         _AmountField(controller: _amount, enabled: !paying, onChanged: _redraw),
         const SizedBox(height: Gap.xl),
         SheetOptionGrid(
@@ -384,46 +401,49 @@ class _TopUpSheetState extends ConsumerState<TopUpSheet> with _FeeFlow {
           maxLength: 6,
           onChanged: _redraw,
         ),
-        const SizedBox(height: Gap.xl),
-        SheetFooter(
-          problem: problem,
-          balance: balance,
-          button: RucButton(
-            label: cents == null || problem != null
-                ? l10n.topUpAction
-                : l10n.topUpPay(yuanSign(cents)),
-            primary: true,
-            busy: paying,
-            onPressed: !ready
-                ? null
-                : () {
-                    final password = _password.text;
-                    pay(
-                      context,
-                      confirmTitle: l10n.topUpAction,
-                      confirmBody: l10n.topUpConfirm(
-                        _bankName(l10n, bank),
-                        _last4(cards.numbers[bank]!),
-                        yuanSign(cents),
-                      ),
-                      keepLabel: l10n.topUpKeep,
-                      confirmLabel: l10n.topUpAction,
-                      // 密码只用这一次，交过就清掉。
-                      onSettled: _password.clear,
-                      run: () => ref
-                          .read(smartcardRepositoryProvider)
-                          .topUpFromBank(bank, cents, password),
-                    );
-                  },
-          ),
-        ),
       ],
     );
   }
 
-  Widget _bindForm(BuildContext context, BankCards cards) {
+  Widget _payFooter(BuildContext context, BankCards cards, Bank bank) {
     final l10n = L10n.of(context);
-    final bank = _bank;
+    final (:cents, :problem, :ready) = _payCheck(l10n);
+    return SheetFooter(
+      problem: problem,
+      balance: ref.watch(cardAccountProvider).value?.balance,
+      button: RucButton(
+        label: cents == null || problem != null
+            ? l10n.topUpAction
+            : l10n.topUpPay(yuanSign(cents)),
+        primary: true,
+        busy: paying,
+        onPressed: !ready
+            ? null
+            : () {
+                final password = _password.text;
+                pay(
+                  context,
+                  confirmTitle: l10n.topUpAction,
+                  confirmBody: l10n.topUpConfirm(
+                    _bankName(l10n, bank),
+                    _last4(cards.numbers[bank]!),
+                    yuanSign(cents!),
+                  ),
+                  keepLabel: l10n.topUpKeep,
+                  confirmLabel: l10n.topUpAction,
+                  // 密码只用这一次，交过就清掉。
+                  onSettled: _password.clear,
+                  run: () => ref
+                      .read(smartcardRepositoryProvider)
+                      .topUpFromBank(bank, cents, password),
+                );
+              },
+      ),
+    );
+  }
+
+  /// 要登记的卡号有什么问题、能不能登记。
+  ({String? problem, bool ready}) _bindCheck(L10n l10n) {
     final number = _number.text;
     final again = _numberAgain.text;
     // 卡号输到 16 位才开始挑错：输到一半就报「位数不对」，只会催人。
@@ -438,23 +458,30 @@ class _TopUpSheetState extends ConsumerState<TopUpSheet> with _FeeFlow {
       null => null,
     };
     final ready =
-        bank != null && number.isNotEmpty && problem == null && again == number;
+        _bank != null && number.isNotEmpty && problem == null && again == number;
+    return (problem: problem, ready: ready);
+  }
 
+  Widget _bindForm(BuildContext context) {
+    final l10n = L10n.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SheetOptionGrid(
-          columns: 2,
+        RucSheetGroup(
           children: [
             for (final b in Bank.values)
-              SheetOption(
+              RucSheetOption(
                 label: _bankName(l10n, b),
-                selected: b == bank,
-                onTap: _savingCard ? null : () => setState(() => _bank = b),
+                selected: b == _bank,
+                onTap: _savingCard
+                    ? null
+                    : () {
+                        HapticFeedback.selectionClick();
+                        setState(() => _bank = b);
+                      },
               ),
           ],
         ),
-        const SizedBox(height: Gap.l),
         SheetField(
           controller: _number,
           hint: l10n.bankCardNumber,
@@ -470,26 +497,21 @@ class _TopUpSheetState extends ConsumerState<TopUpSheet> with _FeeFlow {
           maxLength: 19,
           onChanged: _redraw,
         ),
-        const SizedBox(height: Gap.xl),
-        SheetFooter(
-          problem: problem,
-          button: RucButton(
-            label: l10n.bankCardBind,
-            primary: true,
-            busy: _savingCard,
-            onPressed: ready ? () => _bind(context, bank, number) : null,
-          ),
-        ),
-        if (cards.numbers.isNotEmpty) ...[
-          const SizedBox(height: Gap.s),
-          RucOutlineButton(
-            label: l10n.actionBack,
-            onPressed: () {
-              if (!_savingCard) setState(() => _changing = false);
-            },
-          ),
-        ],
       ],
+    );
+  }
+
+  Widget _bindFooter(BuildContext context) {
+    final l10n = L10n.of(context);
+    final (:problem, :ready) = _bindCheck(l10n);
+    return SheetFooter(
+      problem: problem,
+      button: RucButton(
+        label: l10n.bankCardBind,
+        primary: true,
+        busy: _savingCard,
+        onPressed: ready ? () => _bind(context, _bank!, _number.text) : null,
+      ),
     );
   }
 
@@ -707,7 +729,9 @@ class _AmountField extends StatelessWidget {
     final style = t.figureXL.copyWith(color: c.textPrimary);
     // 「¥」不用输入框的 prefixText：那个只在框获得焦点或有内容时才显示，刚打开时
     // 只剩一个灰的占位数字，还空着前缀的位置。
-    return Row(
+    return Padding(
+      padding: sheetTextInset,
+      child: Row(
       crossAxisAlignment: CrossAxisAlignment.baseline,
       textBaseline: TextBaseline.alphabetic,
       children: [
@@ -737,6 +761,7 @@ class _AmountField extends StatelessWidget {
           ),
         ),
       ],
+      ),
     );
   }
 }
