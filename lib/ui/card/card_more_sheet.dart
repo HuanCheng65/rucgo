@@ -98,6 +98,12 @@ class CardMoreSheet extends StatelessWidget {
                   iconColor: c.water,
                   onTap: () => go((host) => WaterCodeSheet.open(host)),
                 ),
+                // 充值只能在微信小程序里办，App 拉不起小程序，这里只说去哪儿办。
+                RoundAction(
+                  icon: Icons.add_card_rounded,
+                  label: l10n.tradeKindTopUp,
+                  onTap: () => go(_topUpGuide),
+                ),
               ]),
               group(l10n.cardGroupRecords, [
                 RoundAction(
@@ -142,4 +148,22 @@ class CardMoreSheet extends StatelessWidget {
       ),
     );
   }
+}
+
+Future<void> _topUpGuide(BuildContext context) {
+  final l10n = L10n.of(context);
+  return showDialog<void>(
+    context: context,
+    builder: (dialog) => AlertDialog(
+      backgroundColor: dialog.colors.surface,
+      title: Text(l10n.tradeKindTopUp, style: dialog.type.heading),
+      content: Text(l10n.cardTopUpGuide, style: dialog.type.body),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialog).pop(),
+          child: Text(l10n.actionGotIt),
+        ),
+      ],
+    ),
+  );
 }

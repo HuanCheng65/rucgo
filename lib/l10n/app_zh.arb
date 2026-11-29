@@ -1172,5 +1172,7 @@
   "crowdingRelaxed": "宽松",
   "crowdingModerate": "一般",
   "crowdingCrowded": "拥挤",
-  "crowdingPacked": "非常拥挤"
+  "crowdingPacked": "非常拥挤",
+  "cardTopUpGuide": "校园卡充值请在微信的「中国人民大学」小程序中办理。",
+  "actionGotIt": "知道了"
 }

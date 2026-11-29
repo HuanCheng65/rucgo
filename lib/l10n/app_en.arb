@@ -887,5 +887,7 @@
   "crowdingRelaxed": "Quiet",
   "crowdingModerate": "Moderate",
   "crowdingCrowded": "Busy",
-  "crowdingPacked": "Packed"
+  "crowdingPacked": "Packed",
+  "cardTopUpGuide": "To top up your card, use the 中国人民大学 mini program in WeChat.",
+  "actionGotIt": "Got it"
 }
