@@ -50,6 +50,15 @@ tool/build_release.sh --target-platform android-arm64   # 只要 arm64，包小�
 
 脚本要求工作区干净，否则提交号对不上包里的内容。没传提交号的 release 构建会失败；debug 包不对外发，版本名是 `+dev`。
 
+## 签名
+
+release 包用正式证书签，证书与密码不进仓库，放在本机 `~/.android/`：
+
+- `rucgo-release.jks`：证书。**丢了就再也发不出能覆盖安装的新版本**，要另外备份。
+- `rucgo-release.properties`：证书路径（相对这个文件所在目录）、别名与两个密码，格式见 `android/app/build.gradle.kts`。
+
+打包的机器（各个工作目录共用本机这一份；构建服务器另放一份）都要有这两个文件。没有时 release 构建在签名这一步失败，不会悄悄改用调试证书：调试证书签的包与正式包不能互相覆盖安装。
+
 ## 发版
 
 1. 改 `pubspec.yaml` 的 `version`，单独提交（`chore(release): 0.1.0-alpha.2`）。

@@ -1,8 +1,13 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+/** 正式签名的配置，见下面 signingConfigs。 */
+val releaseKey: File = File(System.getProperty("user.home"), ".android/rucgo-release.properties")
 
 android {
     namespace = "me.starrydream.rucgo"
@@ -35,11 +40,39 @@ android {
         }
     }
 
+    // 正式签名。证书与密码不进仓库，放在本机 ~/.android/rucgo-release.properties：
+    //   storeFile=rucgo-release.jks   （相对这个文件所在目录）
+    //   storePassword=…
+    //   keyAlias=rucgo
+    //   keyPassword=…
+    // 每个工作目录、构建服务器各放一份同样的，就都能打出同一签名的包。
+    signingConfigs {
+        create("release") {
+            if (releaseKey.exists()) {
+                val props = Properties().apply { releaseKey.inputStream().use { load(it) } }
+                fun need(key: String) = props.getProperty(key)
+                    ?: throw GradleException("${releaseKey.path} 里没有 $key")
+                storeFile = File(releaseKey.parentFile, need("storeFile"))
+                storePassword = need("storePassword")
+                keyAlias = need("keyAlias")
+                keyPassword = need("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
+        }
+    }
+}
+
+// 没有正式签名配置时，release 包在签名这一步失败并说清缺什么，不悄悄改用调试证书：
+// 调试证书签的包与正式包不能互相覆盖安装，发出去就收不回来。
+tasks.matching { it.name == "packageRelease" || it.name == "signReleaseBundle" }.configureEach {
+    doFirst {
+        if (!releaseKey.exists()) {
+            throw GradleException("release 包需要正式签名：缺 ${releaseKey.path}，格式见 android/app/build.gradle.kts")
         }
     }
 }
