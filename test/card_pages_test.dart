@@ -327,7 +327,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('532'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('就是这间'));
+    await tester.tap(find.text('设为我的宿舍'));
     await tester.pumpAndSettle();
 
     expect(card.dorm?.room.id, '知行1号楼-532');

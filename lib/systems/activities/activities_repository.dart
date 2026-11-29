@@ -30,15 +30,15 @@ class ActivitiesRepository {
   /// 起止与名额（2026-11-29 实测 3、4 条一页是 17 个字段，10 条以上是 29 个）。
   static const pageSize = 20;
 
-  Object? _data(Map<String, dynamic> body, String what) {
+  Object? _data(Map<String, dynamic> body) {
     final code = body['code'];
-    if (code != 0) throw CampusRefusal('${body['msg'] ?? '$what失败（code=$code）'}');
+    if (code != 0) throw CampusRefusal(message: '${body['msg'] ?? ''}'.trim(), code: '$code');
     return body['data'];
   }
 
-  Future<Object?> _get(String path, String what, [Map<String, String>? query]) async {
+  Future<Object?> _get(String path, [Map<String, String>? query]) async {
     final response = await _sessions.get(studentAffairsSystem, _base.resolve(path).replace(queryParameters: query));
-    return _data(asJsonObject(response.data), what);
+    return _data(asJsonObject(response.data));
   }
 
   Future<Map<String, dynamic>> _post(String path, [Map<String, String> fields = const {}]) async {
@@ -57,7 +57,7 @@ class ActivitiesRepository {
 
   /// 一页活动，第 [page] 页从 1 起。
   Future<({int total, List<ActivitySummary> activities})> activities(ActivityFeed feed, {int page = 1}) async {
-    final data = await _get('campus/v2/getlist', '活动列表', {
+    final data = await _get('campus/v2/getlist', {
       'type': feed.type,
       'perpage': '$pageSize',
       'page': '$page',
@@ -75,7 +75,7 @@ class ActivitiesRepository {
     final at = now ?? DateTime.now();
     final result = <ActivitySummary>[];
     for (var page = 1; page <= _upcomingPageLimit; page++) {
-      final data = await _get('campus/v2/getlist', '即将开始的活动', {
+      final data = await _get('campus/v2/getlist', {
         'type': ActivityFeed.upcoming.type,
         'perpage': '$_upcomingPageSize',
         'page': '$page',
@@ -95,7 +95,7 @@ class ActivitiesRepository {
   static const _upcomingPageLimit = 10;
 
   Future<ActivityDetail> detail(int id) async {
-    final data = await _get('campus/v2/getActivity/$id', '活动详情');
+    final data = await _get('campus/v2/getActivity/$id');
     if (data is! Map<String, dynamic>) throw FormatException('活动 $id 的详情是 ${data.runtimeType}');
     return ActivityDetail.fromJson(data);
   }
@@ -126,14 +126,14 @@ class ActivitiesRepository {
   /// 个人报名（网页 `Regist/regist`）。被拒时抛 [CampusRefusal]，带服务端原话。
   Future<String> register(int id) async {
     final body = await _post('campus/Regist/regist', {'aid': '$id'});
-    _data(body, '报名');
+    _data(body);
     return '${body['msg'] ?? ''}';
   }
 
   /// 取消报名（网页 `Regist/cancel`），[registrationId] 来自 [RegistrationState]。
   Future<String> cancel(int registrationId) async {
     final body = await _post('campus/Regist/cancel', {'id': '$registrationId'});
-    _data(body, '取消报名');
+    _data(body);
     return '${body['msg'] ?? ''}';
   }
 
@@ -143,7 +143,7 @@ class ActivitiesRepository {
     final all = <JoinedActivity>[];
     for (var page = 1;; page++) {
       final p = _page(
-        _data(await _post('campus/Join/getMyJoinList', {'status': '0', 'perpage': '50', 'curpage': '$page'}), '我参与的'),
+        _data(await _post('campus/Join/getMyJoinList', {'status': '0', 'perpage': '50', 'curpage': '$page'})),
         '我参与的',
       );
       all.addAll([for (final row in p.rows) JoinedActivity.fromJson(row)]);
@@ -154,7 +154,7 @@ class ActivitiesRepository {
 
   /// 各类活动的积分。
   Future<List<ScoreCategory>> scores() async {
-    final data = _data(await _post('campus/Score/stats'), '积分');
+    final data = _data(await _post('campus/Score/stats'));
     if (data is! List) throw FormatException('积分的 data 是 ${data.runtimeType}，不是数组');
     return [for (final row in data.cast<Map<String, dynamic>>()) ScoreCategory.fromJson(row)];
   }
@@ -162,7 +162,7 @@ class ActivitiesRepository {
   /// 一页积分记录，第 [page] 页从 1 起。
   Future<({int total, List<ScoreRecord> records})> scoreRecords({int page = 1}) async {
     final p = _page(
-      _data(await _post('campus/Score/getUserScore', {'perpage': '$pageSize', 'curpage': '$page'}), '积分记录'),
+      _data(await _post('campus/Score/getUserScore', {'perpage': '$pageSize', 'curpage': '$page'})),
       '积分记录',
     );
     return (total: p.total, records: [for (final row in p.rows) ScoreRecord.fromJson(row)]);

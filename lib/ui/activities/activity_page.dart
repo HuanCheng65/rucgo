@@ -50,7 +50,8 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
     ..invalidate(activityRegistrationProvider(widget.id))
     ..invalidate(joinedActivitiesProvider);
 
-  Future<void> _run(Future<String> Function() action) async {
+  /// [failed] 把失败原因写成「哪个操作失败」的一句。
+  Future<void> _run(Future<String> Function() action, String Function(String reason) failed) async {
     setState(() => _busy = true);
     final result = await AsyncValue.guard(action);
     if (!mounted) return;
@@ -63,9 +64,9 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
       case AsyncError(error: SessionExpired(:final system)):
         await signIn(context, ref, system);
       case AsyncError(:final error):
-        // 学务中心的拒绝（CampusRefusal）是给人看的原话；其余的原样示出，便于排查。
+        // 学务中心的拒绝（CampusRefusal）是给人看的原话，接在「…失败：」后面；其余的原样示出，便于排查。
         _refresh();
-        messenger.showSnackBar(SnackBar(content: Text('$error')));
+        messenger.showSnackBar(SnackBar(content: Text(failed(errorReason(L10n.of(context), error)))));
       case AsyncLoading():
         throw StateError('AsyncValue.guard 不会返回加载中');
     }
@@ -109,11 +110,12 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
         if (!await _confirm(label, l10n.activityRegisterBody(number), label)) {
           return;
         }
-        await _run(() => ref.read(activitiesRepositoryProvider).register(detail.id));
+        await _run(() => ref.read(activitiesRepositoryProvider).register(detail.id), l10n.activityRegisterFailed);
       case AsyncError(error: SessionExpired(:final system)):
         await signIn(context, ref, system);
       case AsyncError(:final error):
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(l10n.activityRegisterFailed(errorReason(l10n, error)))));
       case AsyncLoading():
         throw StateError('AsyncValue.guard 不会返回加载中');
     }
@@ -125,7 +127,7 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
         dismiss: l10n.activityKeep)) {
       return;
     }
-    await _run(() => ref.read(activitiesRepositoryProvider).cancel(registrationId));
+    await _run(() => ref.read(activitiesRepositoryProvider).cancel(registrationId), l10n.activityCancelFailed);
   }
 
   Widget _button(ActivityDetail detail, RegistrationState state) {

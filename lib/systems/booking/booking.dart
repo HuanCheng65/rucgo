@@ -432,7 +432,8 @@ int readInt(Object? raw, String field) => switch (raw) {
 /// 下一步都不同，收成一句「操作失败」等于把信息全扔了。
 ///
 /// [toString] 只给服务端那句话，不带类名与信封字段：它会原样显示给用户，而
-/// 「status=false，code=500」对用户没有意义。想知道更多的看 [code]。
+/// 「status=false，code=500」对用户没有意义。想知道更多的看 [code]。服务端没给
+/// 话时，界面层用 [code] 查表说明，这里只留诊断用的原样信息。
 class BookingRejected implements Exception {
   const BookingRejected({required this.message, this.code});
 
@@ -447,7 +448,7 @@ class BookingRejected implements Exception {
   bool get throttled => message.contains('访问过于频繁');
 
   @override
-  String toString() => message.isEmpty ? '请求被拒绝（code=$code）' : message;
+  String toString() => message.isEmpty ? 'BookingRejected(code=$code)' : message;
 }
 
 /// 解析空间预约接口的信封，取出其中的数组。

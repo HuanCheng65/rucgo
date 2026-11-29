@@ -294,7 +294,7 @@ class SportsRejected implements Exception {
   final int code;
 
   @override
-  String toString() => message.isEmpty ? '请求被拒绝（code=$code）' : message;
+  String toString() => message.isEmpty ? 'SportsRejected(code=$code)' : message;
 }
 
 /// 解析 `{code, message, data}` 信封，取出 `data`。

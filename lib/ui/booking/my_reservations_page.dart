@@ -10,6 +10,8 @@ import '../../state/booking.dart';
 import '../../state/dependencies.dart';
 import '../../systems/booking/booking.dart';
 import '../async_view.dart';
+import '../failure.dart';
+import '../format.dart';
 import 'room_timeline.dart';
 
 /// 我的预约。
@@ -76,7 +78,7 @@ class _MyReservationsPageState extends ConsumerState<MyReservationsPage> {
         title: Text(l10n.bookingCancelTitle, style: context.type.heading),
         content: Text(
           l10n.bookingCancelBody(
-            record.date,
+            formatDate(l10n, record.date),
             '${clockText(record.from)}–${clockText(record.to)}',
             record.roomName,
           ),
@@ -117,7 +119,7 @@ class _MyReservationsPageState extends ConsumerState<MyReservationsPage> {
         await signIn(context, ref, system);
       case AsyncError(:final error):
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$error')));
+            .showSnackBar(SnackBar(content: Text(l10n.bookingCancelFailed(errorReason(l10n, error)))));
       case AsyncLoading():
         throw StateError('AsyncValue.guard 不会返回加载中');
     }

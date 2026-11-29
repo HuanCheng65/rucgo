@@ -11,6 +11,7 @@ import '../../state/dependencies.dart';
 import '../../systems/activities/activities_repository.dart';
 import '../../systems/activities/activity.dart';
 import '../async_view.dart';
+import '../failure.dart';
 import 'activity_page.dart';
 import 'joined_page.dart';
 import 'scores_page.dart';
@@ -58,7 +59,9 @@ class _ActivitiesPageState extends ConsumerState<ActivitiesPage> {
       case AsyncData(:final value):
         setState(() => (_more[feed] ??= []).addAll(value.activities));
       case AsyncError(:final error):
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
+        final l10n = L10n.of(context);
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(l10n.loadMoreFailed(errorReason(l10n, error)))));
       case AsyncLoading():
         throw StateError('AsyncValue.guard 不会返回加载中');
     }

@@ -12,6 +12,7 @@ import '../../state/reserve.dart';
 import '../../systems/hall/hall.dart';
 import '../../systems/reserve/reserve.dart';
 import '../async_view.dart';
+import '../failure.dart';
 import '../web_page.dart';
 import 'hall_apply_page.dart';
 
@@ -243,9 +244,10 @@ class _ReserveResourcePageState extends ConsumerState<ReserveResourcePage> {
         await signIn(context, ref, system);
       case AsyncError(error: final ReserveRejected rejected):
         // 时间冲突（e 为 2）等，服务端的话原样示人。
-        await _tell(rejected.code == '2' ? l10n.reserveConflict : null, '$rejected');
+        await _tell(rejected.code == '2' ? l10n.reserveConflict : null, errorReason(l10n, rejected));
       case AsyncError(:final error):
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(l10n.reserveFailed(errorReason(l10n, error)))));
       case AsyncLoading():
         throw StateError('AsyncValue.guard 不会返回加载中');
     }
@@ -509,7 +511,7 @@ class ReserveOrdersPage extends ConsumerWidget {
       context: context,
       builder: (dialog) => AlertDialog(
         backgroundColor: context.colors.surface,
-        title: Text(l10n.reserveCancel, style: context.type.heading),
+        title: Text(l10n.reserveCancelTitle, style: context.type.heading),
         content: Text(l10n.reserveCancelBody, style: context.type.body),
         actions: [
           TextButton(onPressed: () => Navigator.of(dialog).pop(false), child: Text(l10n.hallCancel)),
@@ -529,7 +531,8 @@ class ReserveOrdersPage extends ConsumerWidget {
       case AsyncError(error: SessionExpired(:final system)):
         await signIn(context, ref, system);
       case AsyncError(:final error):
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(l10n.reserveCancelFailed(errorReason(l10n, error)))));
       case AsyncLoading():
         throw StateError('AsyncValue.guard 不会返回加载中');
     }

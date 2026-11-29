@@ -352,7 +352,7 @@ class ReserveRejected implements Exception {
   final String code;
 
   @override
-  String toString() => message.isEmpty ? '请求被拒绝（e=$code）' : message;
+  String toString() => message.isEmpty ? 'ReserveRejected(e=$code)' : message;
 }
 
 /// 解析办事大厅的信封 `{e, m, d}`，取出 `d`。

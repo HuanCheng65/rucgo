@@ -5,6 +5,10 @@ import '../auth/topology.dart';
 import '../design/components.dart';
 import '../l10n/l10n.dart';
 import '../net/http_client.dart';
+import '../systems/activities/activity.dart';
+import '../systems/booking/booking.dart';
+import '../systems/reserve/reserve.dart';
+import '../systems/sports/sports.dart';
 
 /// 取数失败时的提示。所有卡片、所有页面共用这一种。
 ///
@@ -43,6 +47,18 @@ class RucFailure extends StatelessWidget {
     messenger.showSnackBar(SnackBar(content: Text(l10n.errorCopied)));
   }
 }
+
+/// 放进「…失败：{reason}」的那句原因。
+///
+/// 学校系统的拒绝照给原话；它没给原话时，说明它没说原因并带上代码，而不是留一句
+/// 空白。其余错误原样给出。
+String errorReason(L10n l10n, Object error) => switch (error) {
+  BookingRejected(message: '', :final code) => l10n.schoolRefusedNoReason('${code ?? '-'}'),
+  SportsRejected(message: '', :final code) => l10n.schoolRefusedNoReason('$code'),
+  ReserveRejected(message: '', :final code) => l10n.schoolRefusedNoReason(code),
+  CampusRefusal(message: '', :final code) => l10n.schoolRefusedNoReason(code),
+  _ => '$error',
+};
 
 /// 该系统的会话不可用，需要用户登录一次。
 ///

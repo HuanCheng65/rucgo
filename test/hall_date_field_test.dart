@@ -42,6 +42,6 @@ void main() {
 
   testWidgets('按月', (tester) async {
     final year = DateTime.now().year;
-    expect(await pickIn(tester, DateMode.month, '3 月'), DateTime(year, 3).toUtc().toIso8601String());
+    expect(await pickIn(tester, DateMode.month, '3月'), DateTime(year, 3).toUtc().toIso8601String());
   });
 }

@@ -10,6 +10,7 @@ import '../../state/academic.dart';
 import '../../systems/course_catalog.dart';
 import '../../systems/graduate/timetable.dart';
 import '../async_view.dart';
+import '../failure.dart';
 
 /// 「周四」这类星期简称，跟着界面语言走。2024-01-01 是星期一。
 String _weekdayName(BuildContext context, int weekday) =>
@@ -61,7 +62,9 @@ class _CourseSearchPageState extends ConsumerState<CourseSearchPage> {
       case AsyncData(:final value):
         setState(() => (_more[key] ??= []).addAll(value.courses));
       case AsyncError(:final error):
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
+        final l10n = L10n.of(context);
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(l10n.loadMoreFailed(errorReason(l10n, error)))));
       case AsyncLoading():
         throw StateError('AsyncValue.guard 不会返回加载中');
     }

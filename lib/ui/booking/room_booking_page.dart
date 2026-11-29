@@ -13,6 +13,8 @@ import '../../state/dependencies.dart';
 import '../../systems/booking/booking.dart';
 import '../../systems/booking/booking_site.dart';
 import '../async_view.dart';
+import '../failure.dart';
+import '../format.dart';
 import '../web_page.dart';
 import 'room_timeline.dart';
 
@@ -418,8 +420,9 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
       case AsyncError(error: SessionExpired(:final system)):
         await signIn(context, ref, system);
       case AsyncError(:final error):
+        final l10n = L10n.of(context);
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$error')));
+            .showSnackBar(SnackBar(content: Text(l10n.bookingInviteFailed(errorReason(l10n, error)))));
       case AsyncLoading():
         throw StateError('AsyncValue.guard 不会返回加载中');
     }
@@ -484,7 +487,7 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
         backgroundColor: context.colors.surface,
         title: Text(l10n.bookingConfirmTitle, style: context.type.heading),
         content: Text(
-          l10n.bookingConfirmBody(widget.date, range, widget.room.name),
+          l10n.bookingConfirmBody(formatDate(l10n, widget.date), range, widget.room.name),
           style: context.type.body,
         ),
         actions: [
@@ -543,7 +546,7 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
           builder: (dialog) => AlertDialog(
             backgroundColor: context.colors.surface,
             title: Text(l10n.bookingFailed, style: context.type.heading),
-            content: Text('$error', style: context.type.body),
+            content: Text(errorReason(l10n, error), style: context.type.body),
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(dialog).pop(),

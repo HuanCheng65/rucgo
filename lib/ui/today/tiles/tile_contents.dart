@@ -513,9 +513,9 @@ class ScheduleTile extends ConsumerWidget {
       courses[e.title]?.course ?? e.title;
 
   /// 节次写在日程的备注里：「课程:网络与通信01;上课时间：星期1 第7～9节;老师:…」。
-  static String? _periods(ScheduleEvent e) {
+  static String? _periods(L10n l10n, ScheduleEvent e) {
     final m = RegExp(r'第(\d+)～(\d+)节').firstMatch(e.note);
-    return m == null ? null : '第 ${m[1]}–${m[2]} 节';
+    return m == null ? null : l10n.timetablePeriods(int.parse(m[1]!), int.parse(m[2]!));
   }
 
   Widget _today(BuildContext context, ScheduleOutlook o,
@@ -554,7 +554,7 @@ class ScheduleTile extends ConsumerWidget {
     // 两格宽放不下节次，只写地点。
     final where = [
       if (next.location.isNotEmpty) next.location,
-      if (extent.w >= 3) ?_periods(next),
+      if (extent.w >= 3) ?_periods(l10n, next),
     ].join(' · ');
 
     if (extent.h == 1) {

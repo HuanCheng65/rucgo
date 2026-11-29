@@ -392,7 +392,8 @@ class _FillingState extends ConsumerState<_Filling> {
         );
         if (again == true && mounted) await _send();
       case AsyncError(:final error):
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(l10n.hallSerialRenewFailed(errorReason(l10n, error)))));
       case AsyncLoading():
         throw StateError('AsyncValue.guard 不会返回加载中');
     }
@@ -400,6 +401,7 @@ class _FillingState extends ConsumerState<_Filling> {
 
   /// 退回上一步。这一步填的照网页先存一下，不检查。
   Future<void> _back() async {
+    final l10n = L10n.of(context);
     setState(() => _submitting = true);
     final result =
         await AsyncValue.guard(() => ref.read(hallLaunchProvider((matter: widget.matter, reserveId: widget.launch.reserveId)).notifier).back(_draft.payload()));
@@ -411,7 +413,8 @@ class _FillingState extends ConsumerState<_Filling> {
       case AsyncError(error: SessionExpired(:final system)):
         await signIn(context, ref, system);
       case AsyncError(:final error):
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(l10n.hallBackFailed(errorReason(l10n, error)))));
       case AsyncLoading():
         throw StateError('AsyncValue.guard 不会返回加载中');
     }
@@ -517,7 +520,7 @@ class _FillingState extends ConsumerState<_Filling> {
           context: context,
           builder: (dialog) => AlertDialog(
             backgroundColor: context.colors.surface,
-            content: Text('$rejected', style: context.type.body),
+            content: Text(l10n.hallSubmitFailed(errorReason(l10n, rejected)), style: context.type.body),
             actions: [
               TextButton(onPressed: () => Navigator.of(dialog).pop(false), child: Text(l10n.hallCancel)),
               TextButton(onPressed: () => Navigator.of(dialog).pop(true), child: Text(l10n.hallApplyWeb)),
@@ -528,7 +531,8 @@ class _FillingState extends ConsumerState<_Filling> {
           await openInApp(context, widget.launch.entry, widget.launch.name);
         }
       case AsyncError(:final error):
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(l10n.hallSubmitFailed(errorReason(l10n, error)))));
       case AsyncLoading():
         throw StateError('AsyncValue.guard 不会返回加载中');
     }
@@ -563,7 +567,7 @@ class _FillingState extends ConsumerState<_Filling> {
           if (_fetchError case final Object error)
             Padding(
               padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.s, pageInset, 0),
-              child: Text(l10n.hallDataSourceFailed('$error'), style: t.body.copyWith(color: c.brand)),
+              child: Text(l10n.hallDataSourceFailed(errorReason(l10n, error)), style: t.body.copyWith(color: c.brand)),
             ),
           Padding(
             padding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, Gap.l),
@@ -1277,7 +1281,7 @@ class _FilesEditorState extends ConsumerState<_FilesEditor> {
       case AsyncError(error: SessionExpired(:final system)):
         await signIn(context, ref, system);
       case AsyncError(:final error):
-        messenger.showSnackBar(SnackBar(content: Text(l10n.hallFileFailed('$error'))));
+        messenger.showSnackBar(SnackBar(content: Text(l10n.hallFileFailed(errorReason(l10n, error)))));
       case AsyncLoading():
         throw StateError('AsyncValue.guard 不会返回加载中');
     }

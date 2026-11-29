@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../systems/hall/form.dart';
+import '../failure.dart';
 
 /// 按关键词搜人，返回搜索结果的原样一行一行（见 `HallRepository.searchPeople`）。
 typedef HallPeopleSearch = Future<List<Map<String, dynamic>>> Function(String keyword);
@@ -211,7 +212,10 @@ class _PersonSheetState extends State<_PersonSheet> {
               if (_error case final Object error)
                 Padding(
                   padding: const EdgeInsets.all(Gap.l),
-                  child: Text(l10n.hallPersonSearchFailed('$error'), style: t.body.copyWith(color: c.brand)),
+                  child: Text(
+                    l10n.hallPersonSearchFailed(errorReason(l10n, error)),
+                    style: t.body.copyWith(color: c.brand),
+                  ),
                 )
               else if (rows != null && rows.isEmpty && !_searching)
                 Padding(
