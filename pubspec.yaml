@@ -95,9 +95,11 @@ dependencies:
   # 不整体换它的 GlassScaffold；列表与卡片保持实色。安卓上 Vulkan 跑完整折射，
   # GLES 的机器自动降级成简化着色器。
   #
-  # 精确钉住版本，不用 ^：这个包发版极勤（一年约两百个版本），小版本之间也会改
-  # 外观与参数。
-  liquid_glass_widgets: 1.22.0
+  # 用的是 packages/ 下的一份 1.22.0：菜单的内边距与按下高亮的圆角写死在包里，
+  # 对不上设计规范，改在那份拷贝上（改动见其 CHANGELOG 顶部）。升级时从 pub.dev
+  # 取新版覆盖，再把那几处改回去。
+  liquid_glass_widgets:
+    path: packages/liquid_glass_widgets
 
   # 内置浏览器里交给系统的三件事：用系统浏览器打开、打开支付宝等外部应用的链接
   # （url_launcher），调起系统分享面板（share_plus），把网页里的图片存进相册
