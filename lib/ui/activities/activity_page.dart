@@ -39,6 +39,10 @@ class ActivityPage extends ConsumerStatefulWidget {
 class _ActivityPageState extends ConsumerState<ActivityPage> {
   bool _busy = false;
 
+  /// 最近一次不为空的报名说明。说明消失时它还要收回去，收的过程中画的是这一段，
+  /// 不然看到的是一个空框往回缩。
+  String _note = '';
+
   Widget _html(String html, {bool card = true, TextStyle? style}) {
     try {
       return GuideView(blocks: parseGuide(html, base: _site), card: card, style: style);
@@ -208,18 +212,24 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
                 onRetry: () => ref.invalidate(activityRegistrationProvider(d.id)),
                 // 与按钮同高：默认的加载块比按钮高一倍，底栏一开页就往回缩，正文跟着跳。
                 loading: const SizedBox(height: actionHeight),
-                data: (state) => Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (state.note.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: Gap.s),
-                        child: _html(state.note, card: false, style: t.rowMeta.copyWith(color: c.textSecondary)),
+                data: (state) {
+                  if (state.note.isNotEmpty) _note = state.note;
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // 报名前后说明会出现、消失：展开收起，按钮跟着平移，不跳。
+                      RucExpand(
+                        open: state.note.isNotEmpty,
+                        builder: (_) => Padding(
+                          padding: const EdgeInsets.only(bottom: Gap.s),
+                          child: _html(_note, card: false, style: t.rowMeta.copyWith(color: c.textSecondary)),
+                        ),
                       ),
-                    _switchedButton(d, state),
-                  ],
-                ),
+                      _switchedButton(d, state),
+                    ],
+                  );
+                },
               ),
             ),
             // 大标题一行换成「标题＋海报缩略图」：海报是内容的一部分，但不该占掉第一屏。
