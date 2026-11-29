@@ -3,6 +3,15 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- 出示卡面、付款码前的指纹与面部验证（local_auth）。 -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
+    <!-- 上课、预约、活动开始前的提醒（flutter_local_notifications）。安卓 13 起发通知
+         要运行时授权；提醒要准点，用精确闹钟。USE_EXACT_ALARM 安装即授予，不必
+         让人去系统设置里开；它受 Google Play 审核，本应用不上架。它从安卓 13 才有，
+         安卓 12 上精确闹钟要靠 SCHEDULE_EXACT_ALARM（那两版默认授予），只给到 32。
+         开机后系统会清掉闹钟，要收开机广播把排好的提醒重新排上。 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
 
     <application
         android:label="RUCGo"
@@ -34,6 +43,16 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- 到点弹出排好的提醒；开机、应用更新后把它们重新排上。照插件文档原样声明。 -->
+        <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
+        <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON"/>
+            </intent-filter>
+        </receiver>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

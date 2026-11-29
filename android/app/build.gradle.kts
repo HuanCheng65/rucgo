@@ -15,6 +15,9 @@ android {
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
+        // flutter_local_notifications 的定时提醒用到 java.time，安卓 8 以下没有，
+        // 要靠脱糖补上。
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -108,6 +111,10 @@ fun versionCodeOf(name: String): Int {
         else -> null
     } ?: throw GradleException("版本名「$name」的预发布序号超出档位（alpha 1–29、beta 1–40、rc 1–20）")
     return major * 1_000_000 + minor * 10_000 + patch * 100 + slot
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
 
 kotlin {

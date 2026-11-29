@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 通知的小图标只在 Dart 里按名字引用（flutter_local_notifications），R8 的资源
+     压缩看不到这层引用，会把它当成没人用而删掉，通知就再也弹不出来。 -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_notification" />
