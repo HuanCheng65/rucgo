@@ -3,6 +3,7 @@ import 'dart:convert';
 import '../../auth/session_manager.dart';
 import '../../auth/topology.dart';
 import '../cache.dart';
+import '../course_catalog.dart';
 import '../json.dart';
 import 'course_search.dart';
 import 'course_tints.dart';
@@ -20,7 +21,7 @@ import 'timetable.dart';
 /// 不删**：占几十 KB，而没网时想翻上学期的课表，那正是唯一一份能翻的东西。取数与
 /// 读缓存分成两个方法，由界面决定先画哪个——把「先拿旧的顶上、同时去要新的」这条
 /// 策略藏进仓库，调用方就说不清屏幕上那份是什么时候的了。
-class GraduateRepository implements TimetableSource {
+class GraduateRepository implements TimetableSource, CourseCatalog {
   GraduateRepository(this._sessions, this._cache, {required this.tintSlots});
 
   final SessionManager _sessions;
@@ -54,14 +55,22 @@ class GraduateRepository implements TimetableSource {
   }
 
   /// 全校课程查询的学期清单，新的在前，第一条是当前学期。
+  @override
   Future<List<Term>> courseTerms() async {
     final response = await _sessions.get(graduateCoursesSystem, _courses.resolve('kbdy/loadXnxqList.do'));
     return parseCourseTerms(asJsonList(response.data));
   }
 
+  @override
+  Term defaultCourseTerm(List<Term> terms) => terms.first;
+
+  @override
+  bool get keywordMatchesTeacher => true;
+
   /// 搜一个学期的全校课程，[keyword] 同时匹配课程代码、课程名、任课教师、上课教室
   /// （照网页的关键字框）；为空就是全部。第 [page] 页从 1 起。
-  Future<CoursePage> searchCourses(Term term, String keyword, {int page = 1, int pageSize = 20}) async {
+  @override
+  Future<CoursePage> searchCourses(Term term, String keyword, {int page = 1}) async {
     final query = [
       if (keyword.isNotEmpty)
         [
@@ -76,7 +85,7 @@ class GraduateRepository implements TimetableSource {
       {
         'XNXQDM': term.code,
         'querySetting': jsonEncode(query),
-        'pageSize': '$pageSize',
+        'pageSize': '$coursePageSize',
         'pageNumber': '$page',
       },
     );

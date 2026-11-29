@@ -1,18 +1,20 @@
 import '../../auth/session_manager.dart';
 import '../../auth/topology.dart';
 import '../cache.dart';
+import '../course_catalog.dart';
 import '../graduate/course_tints.dart';
 import '../graduate/timetable.dart';
 import '../graduate/timetable_source.dart';
 import '../json.dart';
 import 'exams.dart';
 import 'free_rooms.dart';
+import 'jw_courses.dart';
 import 'jw_timetable.dart';
 import 'transcript.dart';
 
 /// 本科教务（`jw.ruc.edu.cn`）的数据接口。凭据是 WebView 本地存储里的一段 JWT，
 /// 见 [undergraduateSystem]。
-class UndergraduateRepository implements TimetableSource {
+class UndergraduateRepository implements TimetableSource, CourseCatalog {
   UndergraduateRepository(this._sessions, this._cache, {required this.tintSlots});
 
   final SessionManager _sessions;
@@ -157,6 +159,57 @@ class UndergraduateRepository implements TimetableSource {
         {'dqdx': 'zgrmdx', 'jczy013id': code}));
     return RoomTerm(
         code: code, firstMonday: monday, weeks: weeks, periods: periods);
+  }
+
+  @override
+  Future<List<Term>> courseTerms() => terms();
+
+  @override
+  Term defaultCourseTerm(List<Term> terms) => defaultTerm(terms);
+
+  @override
+  bool get keywordMatchesTeacher => false;
+
+  /// 一个学期的全校课程，[keyword] 匹配课程名（网页的「课程名称」框）。
+  ///
+  /// **上课信息要带本学期的排课模式（`pkgl002id`）才回**，不带时那一栏是空串
+  /// （2026-11-29 实测）；排课模式与课表页取的是同一个。
+  @override
+  Future<CoursePage> searchCourses(Term term, String keyword, {int page = 1}) async {
+    final modes = await _post(
+        _endpoint('xsd/xsdjsjygl_info/searchPkgl002List', 'XSMH0701',
+            'jw.xsd.xsdInfo.controller.XsdJsjyglController.searchPkgl002List'),
+        {'jczy013id': term.code});
+    return parseUndergraduateCoursePage(await _post(
+        _endpoint('pkgl/pkglInfo_qxxzkb/findQxxKckbKcqdList', 'XSMH0703',
+            'jw.pkgl.pkglInfo.controller.PkqxxkbController.findQxxKckbKcqdList'),
+        {
+          'nj': '',
+          'zc': '',
+          'jcList': const [],
+          'jczy003id': '',
+          'kkdwid': '',
+          'jczy013id': term.code,
+          'jczy004id': '',
+          'jczy010id': '',
+          'kcname': keyword,
+          'jsname': '',
+          'skls_name': '',
+          'jczy002id': '',
+          'xqList': const [],
+          'jczy008id': '',
+          'pkgl002id': jwModeId(modes),
+          'kclbcode': '',
+          'sctype': 'zgrmdx',
+          'sfcxjxdgcode': '1',
+          'sftkcode': '0',
+          'page': {
+            'pageIndex': page,
+            'pageSize': coursePageSize,
+            'orderBy': '[{ "field": "kcbh", "sortType": "asc"},{ "field": "id", "sortType": "asc"}]',
+            'conditions': '',
+          },
+        }));
   }
 
   /// 学期字典里标为当前学期的那一个。空闲教室、考试安排都按它查。

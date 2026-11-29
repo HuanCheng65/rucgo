@@ -3,11 +3,13 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../systems/graduate/course_search.dart';
+import '../systems/course_catalog.dart';
 import '../systems/graduate/timetable.dart';
+import '../systems/portal/identity.dart';
 import '../systems/undergraduate/exams.dart';
 import '../systems/undergraduate/free_rooms.dart';
 import 'dependencies.dart';
+import 'identity.dart';
 
 /// 查空闲教室的底子：当前学期、校历、作息。进页面取一次，离开就丢。
 final roomTermProvider = FutureProvider.autoDispose<RoomTerm>((ref) {
@@ -86,14 +88,25 @@ final teachingBuildingsProvider = FutureProvider.autoDispose<List<BuildingVacanc
   return ref.watch(vacanciesProvider((today, 0)).future);
 }, name: 'teachingBuildings');
 
-/// 全校课程查询的学期清单，第一条是当前学期。
-final courseTermsProvider = FutureProvider.autoDispose<List<Term>>((ref) {
+/// 全校课程查询的来源：本科身份是本科教务，其余是研究生系统，与课表一致。
+final courseCatalogProvider = FutureProvider.autoDispose<CourseCatalog>((ref) async {
+  final level = (await ref.watch(accountProvider.future)).current.level;
+  return level == StudyLevel.undergraduate
+      ? ref.watch(undergraduateRepositoryProvider)
+      : ref.watch(graduateRepositoryProvider);
+}, name: 'courseCatalog');
+
+/// 全校课程查询的学期清单与默认学期。
+final courseTermsProvider = FutureProvider.autoDispose<({List<Term> terms, Term initial})>((ref) async {
   ref.watch(signInEpochProvider);
-  return ref.watch(graduateRepositoryProvider).courseTerms();
+  final catalog = await ref.watch(courseCatalogProvider.future);
+  final terms = await catalog.courseTerms();
+  return (terms: terms, initial: catalog.defaultCourseTerm(terms));
 }, name: 'courseTerms');
 
 /// 某学期、某关键字的第一页课程。往后翻页由界面接着取。
-final courseSearchProvider = FutureProvider.autoDispose.family<CoursePage, (Term, String)>((ref, key) {
+final courseSearchProvider = FutureProvider.autoDispose.family<CoursePage, (Term, String)>((ref, key) async {
   ref.watch(signInEpochProvider);
-  return ref.watch(graduateRepositoryProvider).searchCourses(key.$1, key.$2);
+  final catalog = await ref.watch(courseCatalogProvider.future);
+  return catalog.searchCourses(key.$1, key.$2);
 }, name: 'courseSearch');
