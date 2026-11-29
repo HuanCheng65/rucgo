@@ -61,6 +61,15 @@ class SessionManager {
     });
   }
 
+  /// 不需要登录的接口：照样按系统的要求签名，但不握手、不带凭据。
+  ///
+  /// 给 cgyy 的场馆人流这类公开数据用：走 [get] 会先为它跑一遍 OAuth 握手，没登录
+  /// 的人就看不到本来谁都能看的东西。
+  Future<Response<dynamic>> getPublic(RemoteSystem system, Uri url) {
+    final signed = system.signer?.call(url, null);
+    return http.fetch(signed?.url ?? url, system, headers: {...?signed?.headers});
+  }
+
   /// 同 [get]，但参数放在 JSON 体里。
   Future<Response<dynamic>> post(
     RemoteSystem system,

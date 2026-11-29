@@ -19,6 +19,7 @@ import '../hall/hall_page.dart';
 import '../hall/reserve_pages.dart';
 import '../news/news_feed_page.dart';
 import '../notices/notice_list_page.dart';
+import '../sports/sports_page.dart';
 
 /// 本应用自己做成原生的功能，一项一枚图标。
 ///
@@ -162,6 +163,13 @@ final features = <AppFeature>[
     icon: Icons.wifi_rounded,
     label: (l10n) => l10n.netFeeTitle,
     open: NetFeeSheet.open,
+  ),
+  AppFeature(
+    id: 'sports',
+    group: FeatureGroup.life,
+    icon: Icons.fitness_center_rounded,
+    label: (l10n) => l10n.sportsTitle,
+    open: (context) => _push(context, const SportsPage()),
   ),
   AppFeature(
     id: 'canteen',

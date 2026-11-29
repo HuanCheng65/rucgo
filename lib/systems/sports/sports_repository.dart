@@ -2,6 +2,7 @@ import '../../auth/session_manager.dart';
 import '../../auth/topology.dart';
 import '../json.dart';
 import 'sports.dart';
+import 'traffic.dart';
 
 /// 体育场馆预约的数据接口。
 ///
@@ -72,6 +73,16 @@ class SportsRepository {
     );
 
     return SportsDay.fromJson(sportsObject(asJsonObject(response.data)), day);
+  }
+
+  /// [site] 此刻的人流，见 [SiteTraffic]。不需要会话，没登录也能看。
+  Future<SiteTraffic> traffic(TrafficSite site) async {
+    final response = await _sessions.getPublic(
+      sportsVenueSystem,
+      // `todayDataType` 网页传 1；传 0 回的一样，照网页写。
+      _url('/api/handler/monitor_site', {'siteId': '${site.id}', 'todayDataType': '1'}),
+    );
+    return SiteTraffic.fromJson(site, asJsonObject(response.data), DateTime.now());
   }
 
   // 「我的预约」暂缺，是有意的。接口已经找到并跑通：**`GET /api/orders/mine`**

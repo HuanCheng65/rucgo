@@ -22,11 +22,13 @@ import '../../../state/grade_watch.dart';
 import '../../../state/hall.dart';
 import '../../../state/portal.dart';
 import '../../../state/smartcard.dart';
+import '../../../state/sports.dart';
 import '../../../state/term_calendar.dart';
 import '../../../systems/booking/booking.dart';
 import '../../../systems/hall/hall.dart';
 import '../../../systems/portal/schedule.dart';
 import '../../../systems/smartcard/smartcard.dart';
+import '../../../systems/sports/traffic.dart';
 import '../../async_view.dart';
 import '../../booking/booking_page.dart';
 import '../../booking/room_timeline.dart';
@@ -950,6 +952,80 @@ class FreeRoomsTile extends ConsumerWidget {
         if (extent.w >= 3) n.period.name,
       ].join(' · '),
       figure: (style) => Text('${n.total}', style: style),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 场馆人流
+// ---------------------------------------------------------------------------
+
+/// 装了闸机的场地此刻在馆几人。一两格看选中的那一处；宽的并排三处，选中的在前。
+class TrafficTile extends ConsumerWidget {
+  const TrafficTile({super.key, required this.extent});
+
+  final TileExtent extent;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = L10n.of(context);
+    final t = context.type;
+    final c = context.colors;
+    final chosen = int.parse(TileConfigScope.of(context).choice(trafficSiteOption));
+    final site = trafficSites.firstWhere((s) => s.id == chosen);
+    final state = ref.watch(venueTrafficProvider);
+    if (!state.showsValue) {
+      return TileState(
+        value: state,
+        onRetry: () => ref.invalidate(venueTrafficProvider),
+        extent: extent,
+        label: extent.wide ? l10n.tileTraffic : site.name,
+      );
+    }
+    final all = state.requireValue;
+    String count(SiteTraffic s) => s.inside == null ? '—' : '${s.inside}';
+
+    if (extent.wide) {
+      final shown = [
+        all.firstWhere((s) => s.site.id == chosen),
+        ...all.where((s) => s.site.id != chosen),
+      ].take(3);
+      return TileFrame(
+        extent: extent,
+        label: l10n.tileTraffic,
+        meta: l10n.sportsInside,
+        body: Row(
+          children: [
+            for (final s in shown)
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(count(s), style: tileFigure(context, extent)),
+                    Text(s.site.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.rowMeta.copyWith(color: c.textSecondary)),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      );
+    }
+
+    final traffic = all.firstWhere((s) => s.site.id == chosen);
+    return _figureTile(
+      context,
+      extent: extent,
+      label: site.name,
+      figure: (style) => Text.rich(TextSpan(children: [
+        TextSpan(text: count(traffic), style: style),
+        if (traffic.inside != null && extent.w >= 2)
+          TextSpan(text: ' ${l10n.sportsPeopleUnit}', style: t.unit),
+      ])),
+      detail: traffic.today == null ? l10n.sportsNoEntriesToday : l10n.sportsTodayEntries(traffic.today!),
     );
   }
 }

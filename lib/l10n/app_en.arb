@@ -1282,5 +1282,21 @@
   "reminderApplications": "Application results",
   "reminderChannelApplications": "Applications",
   "reminderApplicationsTitle": "{count, plural, =1{1 application has a result} other{{count} applications have results}}",
-  "reminderPayElectricity": "Pay electricity"
+  "reminderPayElectricity": "Pay electricity",
+  "sportsTitle": "Sports venues",
+  "sportsTrafficLabel": "People now",
+  "sportsUpdatedAt": "Updated {time}",
+  "sportsBookingLabel": "Book a venue",
+  "sportsBookVenue": "Book a venue",
+  "sportsInside": "inside",
+  "sportsInsideNow": "Inside now",
+  "sportsPeopleUnit": "people",
+  "sportsTodayLabel": "Visits today",
+  "sportsTodayEntries": "{count} visits today",
+  "sportsNoEntriesToday": "No visits yet today",
+  "sportsHourlyLabel": "Entries by hour today",
+  "sportsDailyLabel": "Visits on recent days",
+  "tileTraffic": "Venue traffic",
+  "tileOptTrafficSite": "Venue",
+  "tileDescTraffic": "How many people are in the gym, pool and studios now"
 }

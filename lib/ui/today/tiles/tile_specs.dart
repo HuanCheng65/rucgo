@@ -10,6 +10,7 @@ import '../../../state/graduate.dart';
 import '../../../state/hall.dart';
 import '../../../state/portal.dart';
 import '../../../state/smartcard.dart';
+import '../../../state/sports.dart';
 import '../../../state/term_calendar.dart';
 import '../../../systems/smartcard/smartcard.dart';
 import '../../card/pay_code_page.dart';
@@ -323,6 +324,16 @@ final List<TileSpec> tileSpecs = [
     // 学期与大节的时间表不在一天里变，只重取各楼的空闲数。
     refresh: () =>
         TileRefresh([freeRoomsNowProvider], roots: [vacanciesProvider]),
+  ),
+  _infoTile(
+    'sports',
+    category: TileCategory.campus,
+    min: (1, 1),
+    max: (4, 2),
+    size: (2, 2),
+    build: (extent) => TrafficTile(extent: extent),
+    options: [trafficSiteOption],
+    refresh: () => TileRefresh([venueTrafficProvider]),
   ),
   _infoTile(
     'applications',

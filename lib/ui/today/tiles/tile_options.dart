@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/academic.dart';
 import '../../../state/today_tiles.dart';
+import '../../../systems/sports/traffic.dart';
 import '../../card/card_format.dart';
 
 /// 一个选项：开关，或者几档里选一档。
@@ -177,6 +178,15 @@ final countdownOption = TileChoice(
     'vacation' => l10n.tileOptCountdownVacation,
     _ => l10n.tileOptCountdownNext,
   },
+);
+
+/// 场馆人流：主看哪个场地。默认健身房，人最多、最常有人问。
+final trafficSiteOption = TileChoice(
+  id: 'site',
+  label: (l10n) => l10n.tileOptTrafficSite,
+  values: [for (final s in trafficSites) '${s.id}'],
+  initial: '${trafficSites.first.id}',
+  describe: (l10n, v) => trafficSites.firstWhere((s) => '${s.id}' == v).name,
 );
 
 /// 空闲教室：只看一栋楼。默认看全部。

@@ -8,6 +8,7 @@ import '../../../state/grade_watch.dart';
 import '../../../state/hall.dart';
 import '../../../state/portal.dart';
 import '../../../state/smartcard.dart';
+import '../../../state/sports.dart';
 import '../../../state/term_calendar.dart';
 import '../../../systems/booking/booking.dart';
 import '../../../systems/booking/booking_site.dart';
@@ -15,6 +16,7 @@ import '../../../systems/hall/hall.dart';
 import '../../../systems/portal/notice.dart';
 import '../../../systems/portal/schedule.dart';
 import '../../../systems/smartcard/smartcard.dart';
+import '../../../systems/sports/traffic.dart';
 import '../../../systems/undergraduate/exams.dart';
 import '../../../systems/undergraduate/free_rooms.dart';
 import '../../../systems/watch.dart';
@@ -169,6 +171,16 @@ List<Override> tileSampleOverrides(DateTime now) {
               room: DormRoom(id: '532')),
           Electricity(kwh: 49, pricePerKwh: 0.49),
         )),
+    venueTrafficProvider.overrideWith((ref) async => [
+          for (final (site, inside, today) in [
+            (trafficSites[0], 46, 312),
+            (trafficSites[1], 23, 148),
+            (trafficSites[2], 12, 41),
+            (trafficSites[3], 5, 18),
+            (trafficSites[4], 0, 6),
+          ])
+            SiteTraffic(site: site, inside: inside, today: today, hours: const {}, days: const []),
+        ]),
     freeRoomsNowProvider.overrideWith((ref) async => const FreeRoomsNow(
           period: RoomPeriod(name: '第二大节', smallPeriods: '03,04', start: 1000, end: 1135),
           total: 86,
