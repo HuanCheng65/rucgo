@@ -216,16 +216,20 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('划到哪页面退到哪；松手且系统说返回就退完', (tester) async {
+    testWidgets('划的时候只露出底下一条边；松手且系统说返回就退完', (tester) async {
       await pushed(tester);
       final width = tester.view.physicalSize.width / tester.view.devicePixelRatio;
       final start = tester.getCenter(find.text('第二页')).dx;
 
       await back(tester, 'startBackGesture');
       await back(tester, 'updateBackGestureProgress', 0.5);
+      final half = tester.getCenter(find.text('第二页')).dx;
+      // 跟手但只让一小段：进度一半，让出十二分之一屏。
+      expect(half - start, closeTo(width / 12, 2));
+      await back(tester, 'updateBackGestureProgress', 1);
       final mid = tester.getCenter(find.text('第二页')).dx;
-      // 线性跟手：进度一半，页面往右让出半屏。
-      expect(mid - start, closeTo(width / 2, 2));
+      // 划到底也只让出六分之一屏。
+      expect(mid - start, closeTo(width / 6, 2));
       // 底下那页露出来了。
       expect(find.text('打开'), findsOneWidget);
 
