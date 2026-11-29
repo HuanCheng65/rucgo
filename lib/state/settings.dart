@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../reminders/reminder_settings.dart' show ReminderKeys;
 import 'activities.dart' show activityCampusKey;
+import 'assistant.dart' show AssistantKeys;
 import 'dependencies.dart';
 import 'grade_watch.dart' show gradeWatchKeys;
 import 'hall.dart' show hallWatchKeys;
@@ -105,6 +106,7 @@ abstract final class SettingKeys {
     ...newsKeys,
     ...ReminderKeys.all,
     activityCampusKey,
+    ...AssistantKeys.all,
   };
 }
 

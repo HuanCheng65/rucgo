@@ -1,0 +1,133 @@
+import 'dart:async';
+
+import 'chat.dart';
+import 'llm_client.dart';
+import 'results.dart';
+import 'sse.dart';
+import 'tool.dart';
+
+/// 对话循环交给界面的事件。
+sealed class AgentEvent {
+  const AgentEvent();
+}
+
+/// 模型说的一小段话。
+class AgentText extends AgentEvent {
+  const AgentText(this.text);
+
+  final String text;
+}
+
+/// 开始一次工具调用。
+class StepStarted extends AgentEvent {
+  const StepStarted(this.callId, this.topic);
+
+  final String callId;
+  final StepTopic topic;
+}
+
+/// 一次工具调用完成。
+class StepFinished extends AgentEvent {
+  const StepFinished(this.callId, this.run);
+
+  final String callId;
+  final ToolRun run;
+}
+
+/// 这几条消息定下来了，记进对话历史。
+class AgentCommitted extends AgentEvent {
+  const AgentCommitted(this.messages);
+
+  final List<ChatMessage> messages;
+}
+
+/// 这一问结束。
+class AgentFinished extends AgentEvent {
+  const AgentFinished({this.stopped = false, this.roundLimit = false});
+
+  /// 用户按了停止。
+  final bool stopped;
+
+  /// 用满了轮数还在调工具。
+  final bool roundLimit;
+}
+
+/// 一问一答的循环：模型要调工具就调，把结果作为 `role: tool` 发回去，直到它给出
+/// 最终的回复，或者用满 [maxRounds] 轮。
+///
+/// 同一轮里的几个调用并行执行，同一站点的由 [ToolBox] 排队。
+class AgentLoop {
+  AgentLoop({required this.model, required this.tools, this.maxRounds = 8});
+
+  final ChatModel model;
+  final ToolBox tools;
+  final int maxRounds;
+
+  /// [history] 是到这一问为止的全部消息（含系统提示与刚问的那句）。
+  ///
+  /// 模型或网络出错时流以那个错误结束；在那之前定下来的轮次已经通过
+  /// [AgentCommitted] 交出去了。
+  Stream<AgentEvent> run(List<ChatMessage> history, {required Future<void> cancelled}) async* {
+    var stopped = false;
+    unawaited(cancelled.then((_) => stopped = true));
+    final working = [...history];
+    for (var round = 0; round < maxRounds; round++) {
+      final text = StringBuffer();
+      TurnEnd? end;
+      try {
+        await for (final delta in model.stream(working, tools.specs, cancelled: cancelled)) {
+          switch (delta) {
+            case TextDelta(text: final piece):
+              text.write(piece);
+              yield AgentText(piece);
+            case TurnEnd():
+              end = delta;
+          }
+        }
+      } on ChatCancelled {
+        // 停在半句话上：已经显示出来的那半句留在历史里，下一问时模型知道自己说到哪了。
+        if (text.isNotEmpty) yield AgentCommitted([ChatMessage.assistant(text.toString())]);
+        yield const AgentFinished(stopped: true);
+        return;
+      }
+      if (end == null) throw const LlmError('模型服务的回复没有结束就断开了');
+
+      final calls = end.toolCalls;
+      if (calls.isEmpty) {
+        yield AgentCommitted([ChatMessage.assistant(text.toString())]);
+        yield const AgentFinished();
+        return;
+      }
+
+      for (final call in calls) {
+        yield StepStarted(call.id, tools.topic(call));
+      }
+      final finished = StreamController<StepFinished>();
+      final runs = <String, ToolRun>{};
+      final all = Future.wait([
+        for (final call in calls)
+          tools.run(call).then((run) {
+            runs[call.id] = run;
+            if (!finished.isClosed) finished.add(StepFinished(call.id, run));
+          }),
+      ]);
+      unawaited(Future.any([all, cancelled]).whenComplete(finished.close));
+      yield* finished.stream;
+
+      if (stopped) {
+        // 带着工具调用、却没有对应结果的那条回复不能留：下一次请求会被服务端以 400
+        // 拒绝。说过的话照样留下。
+        if (text.isNotEmpty) yield AgentCommitted([ChatMessage.assistant(text.toString())]);
+        yield const AgentFinished(stopped: true);
+        return;
+      }
+      final committed = [
+        ChatMessage.assistant(text.toString(), toolCalls: calls),
+        for (final call in calls) ChatMessage.tool(callId: call.id, content: runs[call.id]!.content),
+      ];
+      working.addAll(committed);
+      yield AgentCommitted(committed);
+    }
+    yield const AgentFinished(roundLimit: true);
+  }
+}

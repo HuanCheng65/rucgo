@@ -1,0 +1,536 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/chat.dart';
+import 'package:rucgo/agent/results.dart';
+import 'package:rucgo/agent/tool.dart';
+import 'package:rucgo/agent/tools/app_open.dart';
+import 'package:rucgo/agent/tools/card_overview.dart';
+import 'package:rucgo/agent/tools/classroom_free.dart';
+import 'package:rucgo/agent/tools/day_overview.dart';
+import 'package:rucgo/agent/tools/grades_search.dart';
+import 'package:rucgo/agent/tools/hall_search.dart';
+import 'package:rucgo/agent/tools/hall_status.dart';
+import 'package:rucgo/agent/tools/notices_search.dart';
+import 'package:rucgo/agent/tools/space_search.dart';
+import 'package:rucgo/auth/topology.dart';
+import 'package:rucgo/net/http_client.dart';
+import 'package:rucgo/state/smartcard.dart';
+import 'package:rucgo/systems/booking/booking.dart';
+import 'package:rucgo/systems/booking/booking_site.dart';
+import 'package:rucgo/systems/booking/space_catalog.dart';
+import 'package:rucgo/systems/graduate/grades.dart';
+import 'package:rucgo/systems/graduate/timetable.dart';
+import 'package:rucgo/systems/hall/hall.dart';
+import 'package:rucgo/systems/portal/identity.dart';
+import 'package:rucgo/systems/portal/notice.dart';
+import 'package:rucgo/systems/portal/schedule.dart';
+import 'package:rucgo/systems/reserve/reserve.dart';
+import 'package:rucgo/systems/smartcard/smartcard.dart';
+import 'package:rucgo/systems/undergraduate/exams.dart';
+import 'package:rucgo/systems/undergraduate/free_rooms.dart';
+import 'package:rucgo/systems/undergraduate/transcript.dart';
+
+import 'fake_data.dart';
+
+/// 结果编成 JSON 再读回来：发给模型的正是这一份，顺带验证编得出来。
+Map<String, dynamic> json(ToolOutput output) => jsonDecode(encodeToolResult(output.data)) as Map<String, dynamic>;
+
+/// 经过执行器跑一次，拿到发回模型的文本与给界面的结果。
+Future<ToolRun> runThrough(AgentTool tool, FakeData data, Map<String, Object?> raw, {RefTable? refs}) =>
+    ToolBox([tool], context: contextWith(data, refs: refs))
+        .run(ToolCall(id: 'c', name: tool.name, arguments: jsonEncode(raw)));
+
+final _expired = SessionExpired(portalSystem, Uri.parse('https://my.ruc.edu.cn/'), Uri.parse('https://cas.ruc.edu.cn/cas/login'));
+
+ScheduleEvent _event(String title, int category, DateTime from, DateTime to, {String location = '', String note = ''}) =>
+    ScheduleEvent(title: title, location: location, note: note, category: '', categoryId: category, from: from, to: to);
+
+Notice _notice(int id, String title, {bool read = true}) => Notice(
+      id: id,
+      articleId: id + 1000,
+      title: title,
+      org: '教务处',
+      publishedAt: DateTime(2026, 11, 28, 9),
+      pinned: false,
+      read: read,
+      external: null,
+    );
+
+void main() {
+  group('day_overview', () {
+    final today = DateTime(2026, 11, 30);
+    FakeData data({bool examsFail = false}) => FakeData(
+          onSchedule: (from, to) async => [
+            ScheduleDay(day: today, events: [
+              _event('调休：按周三课表上课', -5, today, today.add(const Duration(hours: 23, minutes: 59))),
+              _event('网络与通信01', -2, today.add(const Duration(hours: 14)), today.add(const Duration(hours: 15, minutes: 35)),
+                  location: '明德主楼 0302', note: '课程:网络与通信01;上课时间：星期1 第7～9节;老师:鄂金龙'),
+              _event('组会', 0, today.add(const Duration(hours: 19)), today.add(const Duration(hours: 20))),
+            ]),
+          ],
+          tints: () async => {'网络与通信01': (course: '网络与通信', tint: 3)},
+          examList: examsFail
+              ? () async => throw _expired
+              : () async => [
+                    (
+                      const ExamBatch(id: 'b', term: 't', name: '期末考试', note: null),
+                      const [
+                        Exam(course: '数据结构', time: '2026-11-30 09:00-11:00', session: '', weekday: 1, room: '公教二 2101', seat: '12', className: null, conflict: false),
+                        Exam(course: '离散数学', time: '第十八周周三上午', session: '', weekday: 3, room: null, seat: null, className: null, conflict: false),
+                      ],
+                    ),
+                  ],
+          reservationList: () async => [
+            Reservation(site: librarySite, id: '1', roomName: '图书馆 B305', date: today, from: const Duration(hours: 16), to: const Duration(hours: 18), status: 0, statusText: '已预约', signText: '未签到'),
+            Reservation(site: librarySite, id: '2', roomName: '图书馆 B306', date: today, from: const Duration(hours: 8), to: const Duration(hours: 9), status: 2, statusText: '已取消', signText: ''),
+          ],
+          orders: () async => const [
+            ReserveOrder(id: 1, resourceId: 9, resourceName: '品园三楼讨论室', address: '', periodText: '19:00-21:00', statusText: '待使用', cancellable: true),
+          ],
+        );
+
+    test('合并课程、校历、日程、考试与预约，课程名与配色换成课表里的', () async {
+      final out = await const DayOverviewTool().run(args({}), contextWith(data()));
+      final day = (json(out)['days'] as List).single as Map<String, dynamic>;
+      expect(day['date'], '2026-11-30');
+      expect(day['weekday'], '周一');
+      expect(day['courses'], [
+        {'time': '14:00-15:35', 'name': '网络与通信', 'place': '明德主楼 0302', 'teacher': '鄂金龙'},
+      ]);
+      expect(day['calendar'], ['调休：按周三课表上课']);
+      expect((day['events'] as List).single['title'], '组会');
+      expect((day['exams'] as List).single['course'], '数据结构');
+      expect((day['reservations'] as List).single['place'], '图书馆 B305');
+      // 认不出日期的考试与不带日期的社区预约单列，不悄悄丢掉。
+      expect((json(out)['exams_without_date']['items'] as List).single['course'], '离散数学');
+      expect((json(out)['community_reservations']['items'] as List).single['place'], '品园三楼讨论室');
+
+      final card = out.cards.single as CoursesCard;
+      expect(card.courses.single.tint, 3);
+      expect(card.notes, ['调休：按周三课表上课']);
+      expect(out.counts[DataKind.courses], 1);
+    });
+
+    test('某一类取不到，其余照样返回，并写明缺了哪类、下一步怎么办', () async {
+      final out = await const DayOverviewTool().run(args({}), contextWith(data(examsFail: true)));
+      final result = json(out);
+      expect((result['days'] as List).single['courses'], isNotEmpty);
+      final missing = (result['missing'] as List).single as Map<String, dynamic>;
+      expect(missing['what'], '考试');
+      expect(missing['reason'], contains('重新登录'));
+      expect(out.missing, {DataKind.exams});
+    });
+
+    test('include 只取要的几类；区间按周切开去问日程', () async {
+      final asked = <(DateTime, DateTime)>[];
+      final out = await const DayOverviewTool().run(
+        args({'from': '2026-11-30', 'to': '2026-12-10', 'include': ['calendar']}),
+        contextWith(FakeData(onSchedule: (from, to) async {
+          asked.add((from, to));
+          return [];
+        })),
+      );
+      expect(asked, [
+        (DateTime(2026, 11, 30), DateTime(2026, 12, 6)),
+        (DateTime(2026, 12, 7), DateTime(2026, 12, 10)),
+      ]);
+      expect(json(out)['days'], hasLength(11));
+      // 超过三天不配课程卡。
+      expect(out.cards, isEmpty);
+    });
+
+    test('参数不对时说清楚该怎么给', () async {
+      final run = await runThrough(const DayOverviewTool(), FakeData(), {'date': '12月1日'});
+      expect(run.failure, contains('YYYY-MM-DD'));
+      final long = await runThrough(const DayOverviewTool(), FakeData(), {'from': '2026-12-01', 'to': '2026-12-31'});
+      expect(long.failure, contains('最多查 14 天'));
+    });
+  });
+
+  group('grades_search', () {
+    final undergrad = FakeData(
+      level: () async => StudyLevel.undergraduate,
+      transcript: () async => const UndergradTranscript([
+        UndergradTerm(name: '2026-2027学年秋季学期', earnedCredits: 5, gpa: '3.70', gradedCredits: 5, gradedPoints: 18.5, courses: [
+          UndergradCourse(name: '数据结构', category: '', nature: '必修', credits: 3, score: '93', gradePoint: 4.0),
+          UndergradCourse(name: '体育', category: '', nature: '必修', credits: 2, score: '优', gradePoint: null),
+        ]),
+        UndergradTerm(name: '2025-2026学年春季学期', earnedCredits: 2, gpa: '3.30', gradedCredits: 2, gradedPoints: 6.6, courses: [
+          UndergradCourse(name: '线性代数', category: '', nature: '必修', credits: 2, score: '85', gradePoint: 3.3),
+        ]),
+      ]),
+    );
+
+    test('不给学期就给最近一个，带学期绩点与总绩点，配成绩卡', () async {
+      final out = await const GradesSearchTool().run(args({}), contextWith(undergrad));
+      final result = json(out);
+      expect(result['term'], '2026-2027学年秋季学期');
+      expect(result['gpa'], '3.70');
+      expect(result['overall_gpa'], isNotNull);
+      expect((result['courses'] as List).first, {'course': '数据结构', 'credits': 3, 'score': '93', 'grade_point': 4.0, 'category': '必修'});
+      final card = out.cards.single as GradesCard;
+      expect(card.rows, hasLength(2));
+    });
+
+    test('按课程名在所有学期里找；「全部」给逐学期汇总', () async {
+      final byCourse = json(await const GradesSearchTool().run(args({'course': '线性'}), contextWith(undergrad)));
+      expect((byCourse['matches'] as List).single['term'], '2025-2026学年春季学期');
+      final all = json(await const GradesSearchTool().run(args({'term': '全部'}), contextWith(undergrad)));
+      expect((all['terms'] as List).map((t) => t['courses']), [2, 1]);
+    });
+
+    test('研究生查研究生系统，不给平均绩点', () async {
+      final out = await const GradesSearchTool().run(
+        args({}),
+        contextWith(FakeData(
+          level: () async => StudyLevel.graduate,
+          gradList: () async => [
+            (
+              const Term(code: '20261', name: '2026-2027学年 第一学期'),
+              const [Grade(term: Term(code: '20261', name: ''), code: 'X', course: '高级计算机网络', category: '专业必修课', credits: 3, score: '93', scale: '百分制', passed: true, attempt: '首修', gradePoint: 4)],
+            ),
+          ],
+        )),
+      );
+      final result = json(out);
+      expect(result.containsKey('gpa'), isFalse);
+      expect((result['courses'] as List).single['course'], '高级计算机网络');
+    });
+
+    test('没有这个学期、或者身份查不了成绩时说清楚', () async {
+      final miss = await runThrough(const GradesSearchTool(), undergrad, {'term': '2019'});
+      expect(miss.failure, contains('有成绩的学期是'));
+      final other = await runThrough(const GradesSearchTool(), FakeData(level: () async => StudyLevel.other), {});
+      expect(other.failure, contains('切换到学生身份'));
+    });
+  });
+
+  group('notices_search', () {
+    test('返回短编号、单位、日期与标题里的截止日期，不放原始标识', () async {
+      NoticeQuery? asked;
+      final refs = RefTable();
+      final out = await const NoticesSearchTool().run(
+        args({'query': '奖学金', 'since': '2026-11-01'}),
+        contextWith(
+          FakeData(onNotices: (q, rows) async {
+            asked = q;
+            return NoticePage(items: [_notice(7, '关于学业奖学金评定的通知（12月5日前提交）', read: false)], total: 1);
+          }),
+          refs: refs,
+        ),
+      );
+      expect(asked!.keyword, '奖学金');
+      expect(asked!.from, DateTime(2026, 11, 1));
+      final n = (json(out)['notices'] as List).single as Map<String, dynamic>;
+      expect(n, {
+        'id': 'n_1',
+        'title': '关于学业奖学金评定的通知（12月5日前提交）',
+        'org': '教务处',
+        'date': '2026-11-28',
+        'unread': true,
+        'deadline': '12月5日',
+      });
+      expect(refs.get<Notice>('n_1', '通知').id, 7);
+      expect((out.cards.single as NoticesCard).notices, hasLength(1));
+    });
+
+    test('detail 为真时带正文摘要，正文里的截止日期也取出来', () async {
+      final out = await const NoticesSearchTool().run(
+        args({'detail': true}),
+        contextWith(FakeData(
+          onNotices: (q, rows) async => NoticePage(items: [_notice(1, '寒假离校安排')], total: 1),
+          onDetail: (id) async => NoticeDetail(
+            id: id, articleId: 0, title: '', org: '', publishedAt: DateTime(2026), categories: const [], visitCount: 0,
+            contentHtml: '<p class="MsoNormal">请各位同学于 <b>2027年1月10日</b>前完成离校登记。</p>', attachments: const [],
+          ),
+        )),
+      );
+      final n = (json(out)['notices'] as List).single as Map<String, dynamic>;
+      expect(n['summary'], '请各位同学于 2027年1月10日前完成离校登记。');
+      expect(n['deadline'], '2027年1月10日');
+    });
+
+    test('发布单位有好几个对得上时，列出来让模型挑一个', () async {
+      final run = await runThrough(
+        const NoticesSearchTool(),
+        FakeData(filters: () async => const NoticeFilters(categories: [], orgs: [
+          NoticeOrg(id: 1, name: '研究生院'),
+          NoticeOrg(id: 2, name: '研究生院培养办'),
+        ])),
+        {'org': '研究生'},
+      );
+      expect(run.failure, contains('研究生院、研究生院培养办'));
+    });
+
+    test('截止日期只认紧挨着「截止」「前」的日期', () {
+      expect(findDeadline('11月30日召开动员会'), isNull);
+      expect(findDeadline('报名截止时间：12月3日 17:00'), '12月3日 17:00');
+    });
+  });
+
+  group('card_overview', () {
+    test('余额、本月流水与电量，配余额与电量卡', () async {
+      final out = await const CardOverviewTool().run(
+        args({}),
+        contextWith(FakeData(
+          account: () async => CardAccount(balance: 8640, statusLabel: '正常', validUntil: DateTime(2030), lastTradeAt: null, serial: 's', holder: 'h', kind: 'k'),
+          trades: () async => [
+            Trade(merchant: '东区食堂', kind: '持卡人消费', amount: -1250, at: DateTime(2026, 11, 29, 12, 5), terminal: ''),
+            Trade(merchant: '微信充值', kind: '充值', amount: 10000, at: DateTime(2026, 11, 28), terminal: ''),
+          ],
+          power: () async => const DormPower(
+            MyDorm(building: DormBuilding(name: '品园3楼', group: '1'), floor: '4', room: DormRoom(id: '3-412')),
+            Electricity(kwh: 23.6, pricePerKwh: 0.5),
+          ),
+        )),
+      );
+      final result = json(out);
+      expect(result['balance'], '86.40');
+      expect(result['this_month']['spent'], '12.50');
+      expect((result['this_month']['recent'] as List).first['amount'], '-12.50');
+      expect(result['power'], {'dorm': '品园3楼 412', 'kwh': 23.6});
+      final card = out.cards.single as BalanceCard;
+      expect((card.balance, card.kwh, card.dorm), (8640, 23.6, '品园3楼 412'));
+    });
+
+    test('没绑定宿舍时说明，取不到的那项写进 missing', () async {
+      final out = await const CardOverviewTool().run(
+        args({'include': ['balance', 'power']}),
+        contextWith(FakeData(account: () async => throw _expired, power: () async => const DormPower(null, null))),
+      );
+      final result = json(out);
+      expect(result['power']['note'], contains('没有绑定宿舍'));
+      expect((result['missing'] as List).single['what'], '余额');
+      expect(out.cards, isEmpty);
+    });
+
+    test('include 里有不认得的值时报错', () async {
+      final run = await runThrough(const CardOverviewTool(), FakeData(), {'include': ['water']});
+      expect(run.failure, contains('只能是'));
+    });
+  });
+
+  group('space_search', () {
+    final venue = Venue(site: librarySite, id: 'v', name: '图书馆', floors: 4, opensAt: const Duration(hours: 8), closesAt: const Duration(hours: 22), order: 0, campusId: '');
+    final type = RoomType(venue: venue, id: 't', name: '研讨间', order: 0);
+    Room room(String name, List<({Duration from, Duration to})> blocked, {int minUsers = 1, int maxUsers = 6}) => Room(
+          type: type,
+          id: name,
+          name: name,
+          address: '二层',
+          floor: '2',
+          capacity: 6,
+          policy: BookPolicy(minDuration: const Duration(minutes: 30), maxDuration: const Duration(hours: 4), minUsers: minUsers, maxUsers: maxUsers, openDays: 3),
+          availability: DayAvailability(date: DateTime(2026, 12, 1), opensAt: const Duration(hours: 8), closesAt: const Duration(hours: 22), slice: const Duration(minutes: 30), blocked: blocked),
+        );
+
+    FakeData data() => FakeData(
+          reservationList: () async => [
+            for (var i = 0; i < 3; i++)
+              Reservation(site: librarySite, id: '$i', roomName: 'B305', date: DateTime(2026, 11, 1), from: Duration.zero, to: Duration.zero, status: 1, statusText: '', signText: ''),
+          ],
+          catalog: () async => SpaceCatalog(campuses: [CampusGroup(name: '中关村校区', venues: [venue])], failures: const {}),
+          onRoomTypes: (v) async => [type],
+          onRooms: (t, d) async => [
+            room('B301', [(from: const Duration(hours: 12), to: const Duration(hours: 15))]),
+            room('B305', [(from: const Duration(hours: 13), to: const Duration(hours: 14))]),
+            room('B310', const [], minUsers: 3),
+          ],
+          resources: () async => const [
+            ReserveResource(hallId: 3, id: 9, name: '品园三楼讨论室', campus: '', building: '', address: '品园三楼', capacity: 8, department: ''),
+          ],
+          orders: () async => const [],
+          onSlots: (id, d) async => [
+            ReserveSlot(timeId: 1, date: d, label: '14:00-15:00', from: const Duration(hours: 14), to: const Duration(hours: 15), status: 1, margin: 1, total: 1, opensOn: null),
+            ReserveSlot(timeId: 2, date: d, label: '15:00-16:00', from: const Duration(hours: 15), to: const Duration(hours: 16), status: 0, margin: 0, total: 1, opensOn: null),
+          ],
+        );
+
+    test('按时间、时长、人数筛出空闲时段，约过的排前面，候选给短编号', () async {
+      final refs = RefTable();
+      final out = await const SpaceSearchTool().run(
+        args({'date': '2026-12-01', 'from': '12:00', 'to': '18:00', 'minutes': 120}),
+        contextWith(data(), refs: refs),
+      );
+      final candidates = json(out)['candidates'] as List;
+      // B310 要 3 人以上，排除；社区空间只有一小时空着，不够两小时。
+      expect([for (final c in candidates) c['place']], ['图书馆 · B305', '图书馆 · B301']);
+      expect(candidates.first['booked_before'], 3);
+      expect(candidates.first['free'], ['14:00-18:00']);
+      expect(candidates[1]['free'], ['15:00-18:00']);
+      expect(candidates.first['id'], 'sp_1');
+      expect(refs.get<AppLink>('sp_1', '空间'), isA<RoomLink>());
+    });
+
+    test('社区空间按可约的时段给出', () async {
+      final out = await const SpaceSearchTool().run(
+        args({'date': '2026-12-01', 'kind': '社区', 'minutes': 60}),
+        contextWith(data()),
+      );
+      final c = (json(out)['candidates'] as List).single;
+      expect(c['place'], '品园三楼讨论室');
+      expect(c['free'], ['14:00-15:00']);
+      // 不够两小时就不算。
+      final long = await const SpaceSearchTool().run(
+        args({'date': '2026-12-01', 'kind': '社区', 'minutes': 120}),
+        contextWith(data()),
+      );
+      expect(json(long)['candidates'], isEmpty);
+    });
+
+    test('某一类取不到写进 missing，其余照常；不能查过去的日子', () async {
+      final failing = FakeData(
+        reservationList: () async => const [],
+        catalog: () async => throw _expired,
+        resources: () async => const [],
+        orders: () async => const [],
+      );
+      final out = await const SpaceSearchTool().run(args({'date': '2026-12-01'}), contextWith(failing));
+      expect((json(out)['missing'] as List).single['what'], '研讨间等空间');
+      expect(out.missing, {DataKind.spaces});
+      final past = await runThrough(const SpaceSearchTool(), failing, {'date': '2026-11-01'});
+      expect(past.failure, contains('已经过去'));
+      final none = await runThrough(const SpaceSearchTool(), failing, {});
+      expect(none.failure, contains('date 必填'));
+    });
+  });
+
+  group('classroom_free', () {
+    final term = RoomTerm(code: '2026-2027-1', firstMonday: DateTime(2026, 9, 7), weeks: 18, periods: const [
+      RoomPeriod(name: '第一大节', smallPeriods: '01,02', start: 800, end: 930),
+      RoomPeriod(name: '第二大节', smallPeriods: '03,04', start: 1000, end: 1130),
+    ]);
+    const building = BuildingVacancy(id: 'b', name: '公共教学一楼', campus: '中关村', free: 5, total: 40);
+    FakeData data() => FakeData(
+          term: () async => term,
+          onVacancies: (d, i) async => [building, const BuildingVacancy(id: 'c', name: '明德主楼', campus: '中关村', free: 0, total: 30)],
+          onFreeRooms: (d, i, b) async => const [FreeRoom(name: '1101', type: '多媒体教室'), FreeRoom(name: '1102', type: '')],
+        );
+
+    test('今天不给大节就从下一个没结束的查起，只列有空的楼', () async {
+      final out = await const ClassroomFreeTool().run(args({}), contextWith(data()));
+      final r = (json(out)['results'] as List).single as Map<String, dynamic>;
+      // 现在 10:00，第一大节已经结束。
+      expect(r['period'], '第二大节 10:00-11:30');
+      expect(r['buildings'], [
+        {'name': '公共教学一楼', 'campus': '中关村', 'free': 5},
+      ]);
+    });
+
+    test('给了楼就列出那栋楼空着的教室', () async {
+      final out = await const ClassroomFreeTool().run(args({'building': '公共教学', 'period': 1, 'date': '2026-12-01'}), contextWith(data()));
+      final r = (json(out)['results'] as List).single as Map<String, dynamic>;
+      expect(r['rooms'], ['1101（多媒体教室）', '1102']);
+      expect(out.counts[DataKind.classrooms], 2);
+    });
+
+    test('不在教学周、大节越界、没有这栋楼时说清楚', () async {
+      expect((await runThrough(const ClassroomFreeTool(), data(), {'date': '2027-03-01'})).failure, contains('不在本学期'));
+      expect((await runThrough(const ClassroomFreeTool(), data(), {'period': 5})).failure, contains('1 到 2 之间'));
+      expect((await runThrough(const ClassroomFreeTool(), data(), {'building': '理工'})).failure, contains('有：公共教学一楼'));
+    });
+  });
+
+  group('hall_search', () {
+    const form = HallFormMatter(id: 1, name: '在读证明（中英文）', departments: ['研究生院'], views: 100, guide: '<p>登录后<b>在线</b>填写。</p>', pcOnly: false);
+    const pc = HallFormMatter(id: 2, name: '成绩单打印', departments: ['教务处'], views: 50, guide: '', pcOnly: true);
+    final link = HallLinkMatter(id: 3, name: '学生证补办', departments: const [], views: 10, guide: '', url: null);
+
+    test('近义说法也找得到，说明能否在 App 内办与指南摘要，给短编号', () async {
+      final refs = RefTable();
+      final out = await const HallSearchTool().run(
+        args({'query': '在学证明'}),
+        contextWith(FakeData(matters: () async => [pc, form, link]), refs: refs),
+      );
+      final m = (json(out)['matters'] as List).single as Map<String, dynamic>;
+      expect(m, {'id': 'm_1', 'name': '在读证明（中英文）', 'departments': '研究生院', 'how': '可在 App 内填写提交', 'guide': '登录后在线填写。'});
+      expect(refs.get<HallMatter>('m_1', '事项').id, 1);
+    });
+
+    test('只能在电脑端办、没有在线入口的分别说明', () async {
+      final out = await const HallSearchTool().run(args({'query': '成绩单'}), contextWith(FakeData(matters: () async => [pc, link])));
+      expect((json(out)['matters'] as List).single['how'], '只能在电脑端网页办理');
+      final none = await const HallSearchTool().run(args({'query': '学生证'}), contextWith(FakeData(matters: () async => [link])));
+      expect((json(none)['matters'] as List).single['how'], contains('没有在线办理入口'));
+      final empty = await const HallSearchTool().run(args({'query': '宿舍调换'}), contextWith(FakeData(matters: () async => [link])));
+      expect(json(empty)['note'], contains('换一个更短的关键字'));
+    });
+  });
+
+  group('hall_status', () {
+    HallApplication app(String name, int status, String text) => HallApplication(
+          instId: name.length,
+          appId: 1,
+          name: name,
+          status: status,
+          statusText: text,
+          node: status == 0 ? '学院审核' : null,
+          created: DateTime(2026, 11, 20),
+          finished: status == 0 ? null : DateTime(2026, 11, 22),
+          viewPage: Uri.parse('https://service.ruc.edu.cn/'),
+          thirdParty: false,
+        );
+
+    test('列出申请的状态与环节，带未读消息', () async {
+      final out = await const HallStatusTool().run(
+        args({'query': '证明'}),
+        contextWith(FakeData(
+          applications: () async => [app('在读证明', 0, '办理中'), app('请假', 1, '已办结')],
+          counts: () async => const HallCounts(unreadMessages: 1, todo: 0),
+          messages: () async => HallMessagePage(messages: [
+            HallMessage(id: 1, read: false, kind: '审批通知', text: '你的在读证明申请已通过学院审核', at: DateTime(2026, 11, 21, 9), link: null, instId: null),
+          ], total: 1),
+        )),
+      );
+      final result = json(out);
+      expect(result['applications'], [
+        {'name': '在读证明', 'status': '办理中', 'ongoing': true, 'step': '学院审核', 'submitted': '2026-11-20'},
+      ]);
+      expect(result['unread_messages'], 1);
+      expect((result['latest_unread'] as List).single['text'], contains('学院审核'));
+    });
+
+    test('申请取不到时消息照样给出', () async {
+      final out = await const HallStatusTool().run(
+        args({}),
+        contextWith(FakeData(applications: () async => throw _expired, counts: () async => const HallCounts(unreadMessages: 0, todo: 2))),
+      );
+      final result = json(out);
+      expect(result['todo'], 2);
+      expect((result['missing'] as List).single['what'], '我的申请');
+    });
+  });
+
+  group('app_open', () {
+    const tool = AppOpenTool(features: {'grades': '成绩', 'reservations': '我的预约'});
+
+    test('编号换回真实对象；功能、课表周次、网页各成一个入口', () async {
+      final refs = RefTable()..put('n', 7, _notice(7, '通知'));
+      final ctx = contextWith(FakeData(), refs: refs);
+      expect((await tool.run(args({'target': 'notice', 'ref': 'n_1'}), ctx)).links.single,
+          isA<NoticeLink>().having((l) => l.notice.id, 'id', 7));
+      expect((await tool.run(args({'target': 'feature', 'feature': 'grades'}), ctx)).links.single,
+          isA<FeatureLink>().having((l) => l.feature, 'feature', 'grades'));
+      expect((await tool.run(args({'target': 'timetable', 'week': 12}), ctx)).links.single,
+          isA<TimetableLink>().having((l) => l.week, 'week', 12));
+      expect((await tool.run(args({'target': 'web', 'url': 'https://jw.ruc.edu.cn/', 'title': '教务'}), ctx)).links.single,
+          isA<WebLink>());
+    });
+
+    test('编号不存在、功能不认得、网址不是 https 时说清楚', () async {
+      final data = FakeData();
+      expect((await runThrough(tool, data, {'target': 'matter', 'ref': 'm_3'})).failure, contains('请先用查询工具取得'));
+      expect((await runThrough(tool, data, {'target': 'feature', 'feature': 'canteen'})).failure, contains('可选：grades、reservations'));
+      expect((await runThrough(tool, data, {'target': 'web', 'url': 'http://x.cn', 'title': 'x'})).failure, contains('https'));
+      expect((await runThrough(tool, data, {'target': 'notice'})).failure, contains('要给 ref'));
+    });
+  });
+
+  test('describeFailure：登录失效、二次验证、未评教、预约被拒各有各的下一步', () {
+    expect(describeFailure(_expired), contains('重新登录'));
+    expect(describeFailure(SecondFactorRequired(portalSystem, Uri(), Uri())), contains('二次身份验证'));
+    expect(describeFailure(const EvaluationRequired()), contains('评教'));
+    expect(describeFailure(const BookingRejected(message: '访问过于频繁 请稍后再试')), contains('访问过于频繁'));
+  });
+}

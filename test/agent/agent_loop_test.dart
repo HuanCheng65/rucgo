@@ -1,0 +1,205 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/agent_loop.dart';
+import 'package:rucgo/agent/chat.dart';
+import 'package:rucgo/agent/llm_client.dart';
+import 'package:rucgo/agent/results.dart';
+import 'package:rucgo/agent/sse.dart';
+import 'package:rucgo/agent/tool.dart';
+
+import 'fake_data.dart';
+import 'scripted_model.dart';
+
+/// 记下每次调用的测试工具；[gate] 给了就等它完成才返回。
+class EchoTool extends AgentTool {
+  EchoTool(this.name, {this.sites = const {}, this.gate});
+
+  @override
+  final String name;
+  @override
+  final Set<String> sites;
+  final Future<void>? gate;
+  final log = <String>[];
+
+  @override
+  String get description => '';
+  @override
+  Map<String, Object?> get parameters => const {'type': 'object'};
+  @override
+  StepTopic topic(ToolArgs args, ToolContext context) => const CardTopic();
+
+  @override
+  Future<ToolOutput> run(ToolArgs args, ToolContext context) async {
+    log.add('start ${args.string('x')}');
+    await gate;
+    await Future<void>.delayed(Duration.zero);
+    log.add('end ${args.string('x')}');
+    return ToolOutput(data: {'echo': args.string('x')});
+  }
+}
+
+ToolBox box(List<AgentTool> tools) => ToolBox(tools, context: contextWith(FakeData()));
+
+void main() {
+  test('调工具、把结果作为 role:tool 发回去，直到给出最终回复', () async {
+    final tool = EchoTool('echo');
+    final model = ScriptedModel([
+      [const TextDelta('我查一下。'), calls([('c1', 'echo', {'x': 'a'})])],
+      [const TextDelta('结果是 a。'), done],
+    ]);
+    final events = await AgentLoop(model: model, tools: box([tool]))
+        .run(const [ChatMessage.system('s'), ChatMessage.user('q')], cancelled: Completer<void>().future)
+        .toList();
+
+    expect(model.requests, hasLength(2));
+    final second = model.requests[1];
+    expect(second[2].role, ChatRole.assistant);
+    expect(second[2].toolCalls.single.id, 'c1');
+    expect(second[3].role, ChatRole.tool);
+    expect(second[3].toolCallId, 'c1');
+    expect(jsonDecode(second[3].content), {'echo': 'a'});
+
+    expect([for (final e in events) if (e is AgentText) e.text].join(), '我查一下。结果是 a。');
+    expect(events.whereType<StepStarted>().single.callId, 'c1');
+    expect(events.whereType<StepFinished>().single.run.output, isNotNull);
+    final committed = [for (final e in events.whereType<AgentCommitted>()) ...e.messages];
+    expect([for (final m in committed) m.role], [ChatRole.assistant, ChatRole.tool, ChatRole.assistant]);
+    expect(events.last, isA<AgentFinished>().having((e) => e.stopped, 'stopped', false));
+  });
+
+  test('同一轮的几个调用并行；同一站点的排队，不同站点的同时跑', () async {
+    final gate = Completer<void>();
+    final a = EchoTool('a', sites: {'jyc'}, gate: gate.future);
+    final b = EchoTool('b', sites: {'jyc'});
+    final c = EchoTool('c', sites: {'portal'});
+    final model = ScriptedModel([
+      [calls([('1', 'a', {'x': '1'}), ('2', 'b', {'x': '2'}), ('3', 'c', {'x': '3'})])],
+      [done],
+    ]);
+    final run = AgentLoop(model: model, tools: box([a, b, c]))
+        .run(const [ChatMessage.user('q')], cancelled: Completer<void>().future)
+        .toList();
+    await pumpEventQueue();
+    // a 卡在门上：同站点的 b 还没开始，别的站点的 c 已经跑完。
+    expect(a.log, ['start 1']);
+    expect(b.log, isEmpty);
+    expect(c.log, ['start 3', 'end 3']);
+    gate.complete();
+    await run;
+    expect(b.log, ['start 2', 'end 2']);
+  });
+
+  test('没有的工具、读不出的参数：错误发回模型，过程行记为未完成', () async {
+    final model = ScriptedModel([
+      [
+        TurnEnd(toolCalls: const [
+          ToolCall(id: 'x', name: 'nope', arguments: '{}'),
+          ToolCall(id: 'y', name: 'echo', arguments: '{bad'),
+        ], finishReason: 'tool_calls'),
+      ],
+      [done],
+    ]);
+    final events = await AgentLoop(model: model, tools: box([EchoTool('echo')]))
+        .run(const [ChatMessage.user('q')], cancelled: Completer<void>().future)
+        .toList();
+    final results = {for (final m in model.requests[1].where((m) => m.role == ChatRole.tool)) m.toolCallId: m.content};
+    expect(jsonDecode(results['x']!)['error'], contains('没有名为 nope 的工具'));
+    expect(jsonDecode(results['y']!)['error'], contains('不是合法的 JSON'));
+    expect(events.whereType<StepFinished>().every((e) => e.run.failure != null), isTrue);
+  });
+
+  test('用满轮数还在调工具，以 roundLimit 结束', () async {
+    final model = ScriptedModel([
+      for (var i = 0; i < 3; i++) [calls([('c$i', 'echo', {'x': '$i'})])],
+    ]);
+    final events = await AgentLoop(model: model, tools: box([EchoTool('echo')]), maxRounds: 3)
+        .run(const [ChatMessage.user('q')], cancelled: Completer<void>().future)
+        .toList();
+    expect(model.requests, hasLength(3));
+    expect(events.last, isA<AgentFinished>().having((e) => e.roundLimit, 'roundLimit', true));
+  });
+
+  test('说到一半停下：已说的半句留在历史里，以 stopped 结束', () async {
+    final model = ScriptedModel([
+      [const TextDelta('明天'), const TextDelta('有两节课'), done],
+    ])..hold = Completer<void>();
+    final cancel = Completer<void>();
+    final events = <AgentEvent>[];
+    final finished = AgentLoop(model: model, tools: box([]))
+        .run(const [ChatMessage.user('q')], cancelled: cancel.future)
+        .forEach(events.add);
+    await pumpEventQueue();
+    cancel.complete();
+    await finished;
+    final committed = events.whereType<AgentCommitted>().single.messages.single;
+    expect(committed.content, '明天');
+    expect(committed.toolCalls, isEmpty);
+    expect(events.last, isA<AgentFinished>().having((e) => e.stopped, 'stopped', true));
+  });
+
+  test('工具进行中停下：不留没有结果的工具调用，下一次请求才不会被拒', () async {
+    final gate = Completer<void>();
+    final model = ScriptedModel([
+      [calls([('c1', 'slow', {'x': '1'})])],
+    ]);
+    final cancel = Completer<void>();
+    final events = <AgentEvent>[];
+    final finished = AgentLoop(model: model, tools: box([EchoTool('slow', gate: gate.future)]))
+        .run(const [ChatMessage.user('q')], cancelled: cancel.future)
+        .forEach(events.add);
+    await pumpEventQueue();
+    cancel.complete();
+    await finished;
+    expect(events.whereType<AgentCommitted>(), isEmpty);
+    expect(events.last, isA<AgentFinished>().having((e) => e.stopped, 'stopped', true));
+    gate.complete();
+  });
+
+  test('模型服务出错：流以那个错误结束', () async {
+    final model = _Failing();
+    await expectLater(
+      AgentLoop(model: model, tools: box([])).run(const [ChatMessage.user('q')], cancelled: Completer<void>().future).toList(),
+      throwsA(isA<LlmError>()),
+    );
+  });
+
+  group('SiteQueue', () {
+    test('一个调用占几个站点时，与每个站点上的前一个都排队', () async {
+      final queue = SiteQueue();
+      final order = <String>[];
+      final first = Completer<void>();
+      final a = queue.run({'x'}, () async {
+        await first.future;
+        order.add('a');
+      });
+      final b = queue.run({'y'}, () async => order.add('b'));
+      final c = queue.run({'x', 'y'}, () async => order.add('c'));
+      await pumpEventQueue();
+      expect(order, ['b']);
+      first.complete();
+      await Future.wait([a, b, c]);
+      expect(order, ['b', 'a', 'c']);
+    });
+  });
+
+  group('RefTable', () {
+    test('同一个对象再出现给同一个编号；查错类型或查不到时说清楚', () {
+      final refs = RefTable();
+      expect(refs.put('n', 42, 'x'), 'n_1');
+      expect(refs.put('n', 43, 'y'), 'n_2');
+      expect(refs.put('n', 42, 'x'), 'n_1');
+      expect(refs.get<String>('n_2', '通知'), 'y');
+      expect(() => refs.get<String>('n_9', '通知'),
+          throwsA(isA<ToolArgumentError>().having((e) => e.message, 'message', contains('先用查询工具取得'))));
+      expect(() => refs.get<int>('n_1', '事项'), throwsA(isA<ToolArgumentError>()));
+    });
+  });
+}
+
+class _Failing implements ChatModel {
+  @override
+  Stream<ChatDelta> stream(List<ChatMessage> messages, List<ToolSpec> tools, {required Future<void> cancelled}) =>
+      Stream.error(const LlmError('Model not found', status: 404));
+}

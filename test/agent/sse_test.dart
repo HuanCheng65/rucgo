@@ -1,0 +1,171 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/chat.dart';
+import 'package:rucgo/agent/llm_client.dart';
+import 'package:rucgo/agent/sse.dart';
+
+Stream<List<int>> _bytes(List<List<int>> chunks) => Stream.fromIterable(chunks);
+
+String _chunk(Map<String, Object?> delta, {String? finish}) => 'data: ${jsonEncode({
+      'choices': [
+        {'index': 0, 'delta': delta, 'finish_reason': finish},
+      ],
+    })}\n\n';
+
+void main() {
+  group('sseData', () {
+    test('一个汉字的字节被切在两块里也能解对', () async {
+      final bytes = utf8.encode('data: 你好\n\n');
+      // 「你」的三个字节拆开。
+      final events = await sseData(_bytes([bytes.sublist(0, 7), bytes.sublist(7)])).toList();
+      expect(events, ['你好']);
+    });
+
+    test('多行 data 用换行拼起来，注释与别的字段跳过', () async {
+      final text = ': keep-alive\nevent: message\ndata: a\ndata: b\nid: 1\n\ndata:c\n\n';
+      expect(await sseData(_bytes([utf8.encode(text)])).toList(), ['a\nb', 'c']);
+    });
+
+    test('流在最后一个空行之前断开，已收齐的那条照样给出', () async {
+      expect(await sseData(_bytes([utf8.encode('data: x')])).toList(), ['x']);
+    });
+  });
+
+  group('parseChatStream', () {
+    test('正文增量依次给出，结尾没有工具调用', () async {
+      final out = await parseChatStream(Stream.fromIterable([
+        jsonEncode({'choices': [{'delta': {'role': 'assistant', 'content': null}}]}),
+        jsonEncode({'choices': [{'delta': {'content': '明天'}}]}),
+        jsonEncode({'choices': [{'delta': {'content': '有课'}, 'finish_reason': 'stop'}]}),
+        // 用量统计那一块没有 choices。
+        jsonEncode({'choices': [], 'usage': {'total_tokens': 3}}),
+        '[DONE]',
+      ])).toList();
+      expect([for (final d in out) if (d is TextDelta) d.text], ['明天', '有课']);
+      final end = out.last as TurnEnd;
+      expect(end.toolCalls, isEmpty);
+      expect(end.finishReason, 'stop');
+    });
+
+    test('工具调用按 index 归拢：标识与名字只在第一块，参数分段到达', () async {
+      final out = await parseChatStream(Stream.fromIterable([
+        jsonEncode({'choices': [{'delta': {'tool_calls': [
+          {'index': 0, 'id': 'call_a', 'type': 'function', 'function': {'name': 'day_overview', 'arguments': ''}},
+        ]}}]}),
+        jsonEncode({'choices': [{'delta': {'tool_calls': [
+          {'index': 1, 'id': 'call_b', 'function': {'name': 'card_overview', 'arguments': ''}},
+        ]}}]}),
+        jsonEncode({'choices': [{'delta': {'tool_calls': [{'index': 0, 'function': {'arguments': '{"date":'}}]}}]}),
+        jsonEncode({'choices': [{'delta': {'tool_calls': [{'index': 0, 'function': {'arguments': '"2026-12-01"}'}}]}}]}),
+        jsonEncode({'choices': [{'delta': {}, 'finish_reason': 'tool_calls'}]}),
+      ])).toList();
+      final end = out.single as TurnEnd;
+      expect([for (final c in end.toolCalls) c.id], ['call_a', 'call_b']);
+      expect(end.toolCalls[0].arguments, '{"date":"2026-12-01"}');
+      // 不带参数的调用补成空对象。
+      expect(end.toolCalls[1].arguments, '{}');
+    });
+
+    test('流里的错误对象原样报出服务端的话', () async {
+      final stream = parseChatStream(Stream.fromIterable([
+        jsonEncode({'error': {'message': 'Insufficient Balance', 'type': 'invalid_request_error'}}),
+      ]));
+      await expectLater(stream.toList(), throwsA(isA<LlmError>().having((e) => e.message, 'message', 'Insufficient Balance')));
+    });
+
+    test('工具调用缺 index 时报错，不猜', () async {
+      final stream = parseChatStream(Stream.fromIterable([
+        jsonEncode({'choices': [{'delta': {'tool_calls': [{'id': 'x', 'function': {'name': 'f'}}]}}]}),
+      ]));
+      await expectLater(stream.toList(), throwsA(isA<LlmError>()));
+    });
+
+    test('拼完仍缺名字的调用报错', () async {
+      final stream = parseChatStream(Stream.fromIterable([
+        jsonEncode({'choices': [{'delta': {'tool_calls': [{'index': 0, 'id': 'x'}]}}]}),
+      ]));
+      await expectLater(stream.toList(), throwsA(isA<LlmError>().having((e) => e.message, 'message', contains('名称'))));
+    });
+  });
+
+  group('LlmClient', () {
+    test('流式请求：带上工具与 stream，正文与工具调用都解出来', () async {
+      final adapter = _Adapter((options) {
+        final body = jsonDecode(options.data as String) as Map<String, dynamic>;
+        expect(options.uri.toString(), 'https://api.example.com/v1/chat/completions');
+        expect(options.headers['Authorization'], 'Bearer sk-test');
+        expect(body['stream'], true);
+        expect(body['tool_choice'], 'auto');
+        expect((body['tools'] as List).single['function']['name'], 'ping');
+        return ResponseBody.fromString(
+          '${_chunk({'content': '好'})}${_chunk({'tool_calls': [{'index': 0, 'id': 'c1', 'function': {'name': 'ping', 'arguments': '{}'}}]}, finish: 'tool_calls')}data: [DONE]\n\n',
+          200,
+        );
+      });
+      final client = LlmClient(
+        const LlmConfig(baseUrl: 'https://api.example.com/v1/', apiKey: 'sk-test', model: 'm'),
+        dio: Dio()..httpClientAdapter = adapter,
+      );
+      final out = await client
+          .stream(const [ChatMessage.user('hi')], const [ToolSpec(name: 'ping', description: '', parameters: {})],
+              cancelled: Completer<void>().future)
+          .toList();
+      expect((out.first as TextDelta).text, '好');
+      expect((out.last as TurnEnd).toolCalls.single.name, 'ping');
+    });
+
+    test('非 200 时读出响应体里服务端的原话', () async {
+      final client = LlmClient(
+        const LlmConfig(baseUrl: 'https://api.example.com/v1', apiKey: 'bad', model: 'm'),
+        dio: Dio()
+          ..httpClientAdapter = _Adapter((_) => ResponseBody.fromString(
+              jsonEncode({'error': {'message': 'Incorrect API key provided'}}), 401)),
+      );
+      await expectLater(
+        client.stream(const [ChatMessage.user('hi')], const [], cancelled: Completer<void>().future).toList(),
+        throwsA(isA<LlmError>()
+            .having((e) => e.status, 'status', 401)
+            .having((e) => e.message, 'message', 'Incorrect API key provided')),
+      );
+    });
+
+    test('模型清单按名字排好', () async {
+      final client = LlmClient(
+        const LlmConfig(baseUrl: 'https://api.example.com/v1', apiKey: 'k', model: ''),
+        dio: Dio()
+          ..httpClientAdapter = _Adapter((options) {
+            expect(options.uri.path, '/v1/models');
+            return ResponseBody.fromString(jsonEncode({'data': [{'id': 'b'}, {'id': 'a'}]}), 200);
+          }),
+      );
+      expect(await client.models(), ['a', 'b']);
+    });
+  });
+
+  test('历史消息的编码：只有工具调用的回复 content 为 null，工具结果带调用标识', () {
+    const call = ToolCall(id: 'c1', name: 'f', arguments: '{}');
+    expect(const ChatMessage.assistant('', toolCalls: [call]).toJson(), {
+      'role': 'assistant',
+      'content': null,
+      'tool_calls': [call.toJson()],
+    });
+    expect(const ChatMessage.tool(callId: 'c1', content: '{}').toJson(),
+        {'role': 'tool', 'content': '{}', 'tool_call_id': 'c1'});
+  });
+}
+
+class _Adapter implements HttpClientAdapter {
+  _Adapter(this.respond);
+
+  final ResponseBody Function(RequestOptions options) respond;
+
+  @override
+  Future<ResponseBody> fetch(RequestOptions options, Stream<List<int>>? requestStream, Future<void>? cancelFuture) async =>
+      respond(options);
+
+  @override
+  void close({bool force = false}) {}
+}

@@ -1,0 +1,250 @@
+/// 工具除了发回模型的 JSON，还交给界面的东西：过程行上的摘要、结果卡、入口。
+///
+/// 这里只放数据与标识，不放文字：界面上的话一律由界面层按 l10n 拼出来。
+library;
+
+import '../systems/booking/booking.dart';
+import '../systems/hall/hall.dart';
+import '../systems/portal/notice.dart';
+
+/// 工具取的一类数据。过程行上的计数与「缺了哪一类」都用它说。
+enum DataKind {
+  courses,
+  calendar,
+  events,
+  exams,
+  reservations,
+  communityReservations,
+  grades,
+  notices,
+  balance,
+  trades,
+  power,
+  spaces,
+  communitySpaces,
+  classrooms,
+  matters,
+  applications,
+  messages,
+}
+
+/// 一步在查什么，界面据此写「正在……」与完成后的那句话。
+sealed class StepTopic {
+  const StepTopic();
+}
+
+class DayTopic extends StepTopic {
+  const DayTopic(this.from, this.to);
+
+  final DateTime from;
+  final DateTime to;
+}
+
+class GradesTopic extends StepTopic {
+  const GradesTopic();
+}
+
+class NoticesTopic extends StepTopic {
+  const NoticesTopic(this.query);
+
+  final String? query;
+}
+
+class CardTopic extends StepTopic {
+  const CardTopic();
+}
+
+class SpacesTopic extends StepTopic {
+  const SpacesTopic(this.date);
+
+  final DateTime? date;
+}
+
+class ClassroomsTopic extends StepTopic {
+  const ClassroomsTopic(this.date);
+
+  final DateTime? date;
+}
+
+class HallSearchTopic extends StepTopic {
+  const HallSearchTopic(this.query);
+
+  final String query;
+}
+
+class HallStatusTopic extends StepTopic {
+  const HallStatusTopic();
+}
+
+class OpenTopic extends StepTopic {
+  const OpenTopic();
+}
+
+/// 模型要了一个不存在的工具。
+class UnknownTopic extends StepTopic {
+  const UnknownTopic();
+}
+
+/// 一次工具调用交给界面的全部东西。
+class ToolOutput {
+  const ToolOutput({
+    required this.data,
+    this.counts = const {},
+    this.missing = const {},
+    this.cards = const [],
+    this.links = const [],
+  });
+
+  /// 发回模型的那份，会编成 JSON。
+  final Object? data;
+
+  /// 查到了几条，过程行的摘要用。
+  final Map<DataKind, int> counts;
+
+  /// 取数失败、这一次缺了的那几类。
+  final Set<DataKind> missing;
+
+  final List<AssistantCard> cards;
+  final List<AppLink> links;
+}
+
+// ---------------------------------------------------------------------------
+// 结果卡
+// ---------------------------------------------------------------------------
+
+sealed class AssistantCard {
+  const AssistantCard();
+}
+
+/// 某一天的课，沿用课程色块。
+class CoursesCard extends AssistantCard {
+  const CoursesCard({required this.day, required this.courses, required this.notes});
+
+  final DateTime day;
+  final List<CourseEntry> courses;
+
+  /// 这天的校历备注（调课、放假）。
+  final List<String> notes;
+}
+
+class CourseEntry {
+  const CourseEntry({
+    required this.name,
+    required this.location,
+    required this.from,
+    required this.to,
+    required this.tint,
+  });
+
+  final String name;
+  final String location;
+  final DateTime from;
+  final DateTime to;
+
+  /// 课程色板的序号；本机还没有这门课的配色时为空。
+  final int? tint;
+}
+
+/// 一个学期的成绩。
+class GradesCard extends AssistantCard {
+  const GradesCard({required this.term, required this.rows, required this.gpa});
+
+  final String term;
+  final List<GradeRow> rows;
+
+  /// 学校系统给的这学期平均学分绩点；系统不给就是空。
+  final String? gpa;
+}
+
+class GradeRow {
+  const GradeRow({required this.course, required this.credits, required this.score});
+
+  final String course;
+  final num credits;
+  final String score;
+}
+
+/// 校园卡余额与宿舍电量，复用余额磁贴与电费磁贴的样子。
+class BalanceCard extends AssistantCard {
+  const BalanceCard({required this.balance, required this.dorm, required this.kwh});
+
+  /// 余额，单位分。没取到为空。
+  final int? balance;
+
+  /// 宿舍的门牌，没绑定或没取到为空。
+  final String? dorm;
+  final double? kwh;
+}
+
+/// 几条通知，点了打开通知详情。
+class NoticesCard extends AssistantCard {
+  const NoticesCard(this.notices);
+
+  final List<Notice> notices;
+}
+
+// ---------------------------------------------------------------------------
+// 入口
+// ---------------------------------------------------------------------------
+
+/// `app_open` 生成的入口：助手回复下方的一行，点了才打开，不自动跳转。
+sealed class AppLink {
+  const AppLink();
+}
+
+/// 服务页登记过的一项原生功能，见 `features`。
+class FeatureLink extends AppLink {
+  const FeatureLink(this.feature);
+
+  final String feature;
+}
+
+/// 课表标签页，可以指定第几周。
+class TimetableLink extends AppLink {
+  const TimetableLink(this.week);
+
+  final int? week;
+}
+
+class CardLink extends AppLink {
+  const CardLink();
+}
+
+class PayCodeLink extends AppLink {
+  const PayCodeLink();
+}
+
+class NoticeLink extends AppLink {
+  const NoticeLink(this.notice);
+
+  final Notice notice;
+}
+
+class MatterLink extends AppLink {
+  const MatterLink(this.matter);
+
+  final HallMatter matter;
+}
+
+/// 一处空闲的研讨间，打开它的预约页，由用户自己约。
+class RoomLink extends AppLink {
+  const RoomLink(this.room, this.date);
+
+  final Room room;
+  final DateTime date;
+}
+
+/// 一处社区空间，打开它的时段页。
+class CommunityLink extends AppLink {
+  const CommunityLink(this.resourceId, this.name);
+
+  final int resourceId;
+  final String name;
+}
+
+class WebLink extends AppLink {
+  const WebLink(this.url, this.title);
+
+  final Uri url;
+  final String title;
+}

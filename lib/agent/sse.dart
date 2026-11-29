@@ -1,0 +1,164 @@
+/// 流式回复的解析：字节流 → SSE 事件 → 正文增量与拼好的工具调用。
+library;
+
+import 'dart:convert';
+
+import 'chat.dart';
+
+/// 流式回复里的一样东西。
+sealed class ChatDelta {
+  const ChatDelta();
+}
+
+/// 一小段正文。
+class TextDelta extends ChatDelta {
+  const TextDelta(this.text);
+
+  final String text;
+}
+
+/// 这一次回复结束：拼好的工具调用（可能没有），以及服务端给的结束原因。
+class TurnEnd extends ChatDelta {
+  const TurnEnd({required this.toolCalls, required this.finishReason});
+
+  final List<ToolCall> toolCalls;
+  final String? finishReason;
+}
+
+/// 模型服务在流里报的错（`{"error": {...}}`），或者 HTTP 层的错。
+class LlmError implements Exception {
+  const LlmError(this.message, {this.status});
+
+  /// 服务端的原话。
+  final String message;
+  final int? status;
+
+  @override
+  String toString() => status == null ? message : 'HTTP $status：$message';
+}
+
+/// 从字节流里切出 SSE 的 `data` 负载，一个事件一条。
+///
+/// **先整体按 UTF-8 解码再按行切**，不逐块解码：网络分块不认字符边界，一个汉字的
+/// 三个字节常被切在两块里，逐块解码就成了乱码。一个事件的多行 `data` 按规范用换
+/// 行拼起来；注释行（冒号开头，常用作保活）与 `event:`、`id:` 这些字段不要。
+Stream<String> sseData(Stream<List<int>> bytes) async* {
+  // 用 bind 而不是 transform：Dio 给的是 Stream<Uint8List>，在它上面 transform 一个
+  // 收 List<int> 的转换器，运行时类型检查过不去。
+  final lines = const LineSplitter().bind(utf8.decoder.bind(bytes));
+  final data = <String>[];
+  await for (final line in lines) {
+    if (line.isEmpty) {
+      if (data.isNotEmpty) {
+        yield data.join('\n');
+        data.clear();
+      }
+      continue;
+    }
+    if (line.startsWith(':')) continue;
+    if (!line.startsWith('data:')) continue;
+    var value = line.substring(5);
+    if (value.startsWith(' ')) value = value.substring(1);
+    data.add(value);
+  }
+  // 流在最后一个空行之前就断了：已经收齐的那条照样算。
+  if (data.isNotEmpty) yield data.join('\n');
+}
+
+/// 把 Chat Completions 的流式块拼成 [ChatDelta]。
+///
+/// 工具调用是一块一块来的：同一个调用的标识与名字只在第一块出现，参数分成很多段
+/// 陆续到达。**按 `index` 归拢**，不按标识——后面那些块根本不带标识。
+///
+/// 结尾的 `[DONE]`、没有 `choices` 的块（有的服务最后单独发一块用量统计）、
+/// `content` 为 null 的块都是正常的，跳过。流在没有任何结束标记时断开也算结束：
+/// 有的兼容服务不发 `[DONE]`。
+Stream<ChatDelta> parseChatStream(Stream<String> events) async* {
+  final calls = <int, _PartialCall>{};
+  String? finish;
+  await for (final event in events) {
+    final text = event.trim();
+    if (text.isEmpty) continue;
+    if (text == '[DONE]') break;
+    final Object? json;
+    try {
+      json = jsonDecode(text);
+    } on FormatException {
+      throw LlmError('模型服务返回了无法解析的内容：${_clip(text)}');
+    }
+    if (json is! Map<String, dynamic>) {
+      throw LlmError('模型服务返回的不是对象：${_clip(text)}');
+    }
+    if (json['error'] case final Object error) throw LlmError(_errorText(error));
+    final choices = json['choices'];
+    if (choices is! List || choices.isEmpty) continue;
+    final choice = choices.first;
+    if (choice is! Map<String, dynamic>) continue;
+    if (choice['finish_reason'] case final String reason) finish = reason;
+    final delta = choice['delta'];
+    if (delta is! Map<String, dynamic>) continue;
+    if (delta['content'] case final String content when content.isNotEmpty) {
+      yield TextDelta(content);
+    }
+    final toolCalls = delta['tool_calls'];
+    if (toolCalls is List) {
+      for (final raw in toolCalls) {
+        if (raw is! Map<String, dynamic>) continue;
+        final index = raw['index'];
+        if (index is! int) {
+          throw LlmError('模型服务返回的工具调用缺少 index：${_clip(jsonEncode(raw))}');
+        }
+        final call = calls[index] ??= _PartialCall();
+        if (raw['id'] case final String id when id.isNotEmpty) call.id = id;
+        if (raw['function'] case final Map<String, dynamic> fn) {
+          if (fn['name'] case final String name when name.isNotEmpty) call.name = name;
+          if (fn['arguments'] case final String args) call.arguments.write(args);
+        }
+      }
+    }
+  }
+  final indices = calls.keys.toList()..sort();
+  yield TurnEnd(
+    toolCalls: [
+      for (final i in indices) calls[i]!.build(i),
+    ],
+    finishReason: finish,
+  );
+}
+
+class _PartialCall {
+  String? id;
+  String? name;
+  final arguments = StringBuffer();
+
+  ToolCall build(int index) {
+    final id = this.id, name = this.name;
+    if (id == null || name == null) {
+      throw LlmError('模型服务返回的第 $index 个工具调用缺少${id == null ? '标识' : '名称'}');
+    }
+    final args = arguments.toString();
+    // 不带参数的调用有的服务给空串，规范上应是一个空对象。
+    return ToolCall(id: id, name: name, arguments: args.trim().isEmpty ? '{}' : args);
+  }
+}
+
+/// 服务端错误对象里给人看的那句话。各家都照 OpenAI 放在 `message` 里。
+String _errorText(Object error) => switch (error) {
+      {'message': final String message} => message,
+      final String message => message,
+      _ => jsonEncode(error),
+    };
+
+/// 从非 200 的响应体里取出服务端的原话；不是 JSON 就原样截一段。
+String errorMessageOf(String body) {
+  try {
+    final json = jsonDecode(body);
+    if (json case {'error': final Object error}) return _errorText(error);
+    if (json case {'message': final String message}) return message;
+  } on FormatException {
+    // 不是 JSON（网关的 HTML 错误页之类），下面原样给出。
+  }
+  return _clip(body);
+}
+
+String _clip(String text) => text.length <= 300 ? text : '${text.substring(0, 300)}…';

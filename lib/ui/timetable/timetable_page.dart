@@ -37,6 +37,19 @@ import '../format.dart';
 ///
 /// 课表从哪里来按当前身份的培养层次定：研究生取研究生系统，本科（含校友）取本科
 /// 教务。两边交出的是同一种课表，画法一样，见 [TimetableSource]。
+/// 别处要课表翻到第几周（助手生成的「课表第 5 周」入口）。课表翻过去以后清掉。
+final timetableWeekRequestProvider =
+    NotifierProvider<TimetableWeekRequest, int?>(TimetableWeekRequest.new, name: 'timetableWeekRequest');
+
+class TimetableWeekRequest extends Notifier<int?> {
+  @override
+  int? build() => null;
+
+  void request(int week) => state = week;
+
+  void clear() => state = null;
+}
+
 class TimetablePage extends ConsumerWidget {
   const TimetablePage({super.key, this.controller});
 
@@ -144,7 +157,33 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
     // 在别处登录完成后，课表与校历一起重取。
     ref.listenManual(
         signInEpochProvider, (_, _) => _load(_shown?.timetable.term));
+    // 课表已经画出来时立刻翻过去；还没有的，等课表到了由 [_weekFor] 接着办。
+    ref.listenManual(timetableWeekRequestProvider, (_, week) {
+      final shown = _shown;
+      if (week == null || shown == null) return;
+      setState(() {
+        _byDay = false;
+        _week = _weekFor(shown.timetable);
+      });
+    });
   }
+
+  /// 课表到手后落在哪一周：别处要了某一周就去那一周（并清掉这个要求），否则是今天
+  /// 所在的那一周。
+  int _weekFor(Timetable timetable) {
+    final requested = ref.read(timetableWeekRequestProvider);
+    if (requested != null) {
+      ref.read(timetableWeekRequestProvider.notifier).clear();
+      _heldWeek = requested;
+    }
+    final held = _heldWeek;
+    if (held != null) return held.clamp(1, timetable.weekCount < 1 ? 1 : timetable.weekCount);
+    return timetable.weekOf(DateTime.now()) ?? 1;
+  }
+
+  /// 这一次加载里已经按要求翻到的那一周。课表分两步画（先缓存后联网），第二步不该
+  /// 又把它翻回今天所在的那一周。这一次加载结束就不再作数。
+  int? _heldWeek;
 
   Future<void> _load([Term? term]) async {
     final source = widget.source;
@@ -168,7 +207,7 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
             ? null
             : _Shown(terms, cached.value, cached.fetchedAt);
         if (cached != null) {
-          _week = cached.value.timetable.weekOf(DateTime.now()) ?? 1;
+          _week = _weekFor(cached.value.timetable);
         }
       });
     }
@@ -196,7 +235,7 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
       switch (fresh) {
         case AsyncData(value: final shown):
           _shown = shown;
-          _week = shown.timetable.weekOf(DateTime.now()) ?? 1;
+          _week = _weekFor(shown.timetable);
           _refresh = const AsyncData(null);
         case AsyncError(:final error, :final stackTrace):
           _refresh = AsyncError(error, stackTrace);
@@ -205,6 +244,7 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
       }
     });
 
+    _heldWeek = null;
     final loaded = _shown;
     if (loaded != null) await _loadNotes(loaded.timetable);
   }

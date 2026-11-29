@@ -1,0 +1,325 @@
+/// 工具的公共部分：参数读取、短编号、报错文本、按站点排队、执行器。
+library;
+
+import 'dart:async';
+import 'dart:convert';
+
+import '../net/http_client.dart';
+import '../systems/booking/booking.dart';
+import '../systems/reserve/reserve.dart';
+import '../systems/undergraduate/transcript.dart';
+import 'assistant_data.dart';
+import 'chat.dart';
+import 'results.dart';
+
+/// 一个工具。按「要办的事」设计，不照着接口一个个包。
+abstract class AgentTool {
+  const AgentTool();
+
+  /// 带领域前缀的名字，如 `day_overview`。
+  String get name;
+
+  /// 写给模型看的中文说明：什么时候用、给什么、得到什么。
+  String get description;
+
+  /// 参数的 JSON Schema。
+  Map<String, Object?> get parameters;
+
+  /// 会访问的后端站点。同一站点的调用排队执行，见 [SiteQueue]。
+  Set<String> get sites;
+
+  /// 这一步在查什么。参数不对时也要给得出来：过程行先于执行出现。
+  StepTopic topic(ToolArgs args, ToolContext context);
+
+  Future<ToolOutput> run(ToolArgs args, ToolContext context);
+
+  ToolSpec get spec => ToolSpec(name: name, description: description, parameters: parameters);
+}
+
+/// 一次执行能用的东西。
+class ToolContext {
+  ToolContext({required this.data, required this.refs, required this.now});
+
+  final AssistantData data;
+
+  /// 本次对话的短编号表。
+  final RefTable refs;
+
+  final DateTime now;
+
+  DateTime get today => DateTime(now.year, now.month, now.day);
+}
+
+/// 后端站点的名字，[AgentTool.sites] 用。
+abstract final class Sites {
+  static const portal = 'portal';
+  static const undergraduate = 'jw';
+  static const graduate = 'graduate';
+  static const booking = 'booking';
+  static const hall = 'hall';
+  static const smartcard = 'smartcard';
+}
+
+// ---------------------------------------------------------------------------
+// 参数
+// ---------------------------------------------------------------------------
+
+/// 模型给的参数不合要求。原话发回模型，由它改了再调。
+class ToolArgumentError implements Exception {
+  const ToolArgumentError(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// 这件事在当前状态下查不了（身份不对、没绑定宿舍），原话发回模型。
+class ToolUnavailable implements Exception {
+  const ToolUnavailable(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// 模型给的参数，按类型取，类型不对就抛 [ToolArgumentError] 并说清该怎么给。
+class ToolArgs {
+  ToolArgs(this.raw);
+
+  /// 从模型给的 JSON 文本读。读不出来时 [raw] 为空、[invalid] 记下原因。
+  factory ToolArgs.parse(String text) {
+    try {
+      final json = jsonDecode(text);
+      if (json is Map<String, dynamic>) return ToolArgs(json);
+      return ToolArgs(const {})..invalid = '参数应是一个 JSON 对象，收到的是：$text';
+    } on FormatException {
+      return ToolArgs(const {})..invalid = '参数不是合法的 JSON：$text';
+    }
+  }
+
+  final Map<String, dynamic> raw;
+  String? invalid;
+
+  String? string(String key) {
+    final value = raw[key];
+    if (value == null) return null;
+    if (value is! String) throw ToolArgumentError('$key 应是字符串');
+    final text = value.trim();
+    return text.isEmpty ? null : text;
+  }
+
+  int? integer(String key) {
+    final value = raw[key];
+    if (value == null) return null;
+    if (value is int) return value;
+    if (value is num && value == value.roundToDouble()) return value.toInt();
+    if (value is String) {
+      if (int.tryParse(value.trim()) case final int parsed) return parsed;
+    }
+    throw ToolArgumentError('$key 应是整数');
+  }
+
+  bool flag(String key) {
+    final value = raw[key];
+    if (value == null) return false;
+    if (value is bool) return value;
+    throw ToolArgumentError('$key 应是 true 或 false');
+  }
+
+  List<String>? strings(String key) {
+    final value = raw[key];
+    if (value == null) return null;
+    if (value is! List || value.any((v) => v is! String)) {
+      throw ToolArgumentError('$key 应是字符串数组');
+    }
+    return value.cast<String>();
+  }
+
+  /// 形如 `2026-11-30` 的日期。
+  DateTime? date(String key) {
+    final text = string(key);
+    if (text == null) return null;
+    final match = RegExp(r'^(\d{4})-(\d{1,2})-(\d{1,2})$').firstMatch(text);
+    if (match == null) throw ToolArgumentError('$key 应写成 YYYY-MM-DD，如 2026-11-30，收到的是「$text」');
+    return DateTime(int.parse(match[1]!), int.parse(match[2]!), int.parse(match[3]!));
+  }
+
+  /// 形如 `14:30` 的时刻，返回距零点的时长。
+  Duration? clock(String key) {
+    final text = string(key);
+    if (text == null) return null;
+    final match = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(text);
+    final hour = match == null ? null : int.parse(match[1]!);
+    final minute = match == null ? null : int.parse(match[2]!);
+    if (hour == null || minute == null || hour > 24 || minute > 59) {
+      throw ToolArgumentError('$key 应写成 HH:MM，如 14:30，收到的是「$text」');
+    }
+    return Duration(hours: hour, minutes: minute);
+  }
+
+  /// 取值只能是 [allowed] 里的几个。
+  Set<String>? choices(String key, Set<String> allowed) {
+    final list = strings(key);
+    if (list == null) return null;
+    final unknown = list.where((v) => !allowed.contains(v)).toList();
+    if (unknown.isNotEmpty) {
+      throw ToolArgumentError('$key 里的 ${unknown.join('、')} 不认得，只能是 ${allowed.join('、')}');
+    }
+    return list.toSet();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 短编号
+// ---------------------------------------------------------------------------
+
+/// 发给模型的短编号（`n_1`、`sp_2`）与真实对象的对照表，一次对话一张。
+///
+/// 模型只看得到短编号，看不到学校系统的原始标识：那些十几位的数字它抄错一位，就成
+/// 了另一条记录。要回到对象时由执行器查这张表。
+class RefTable {
+  final _byKey = <String, String>{};
+  final _values = <String, Object>{};
+  final _counters = <String, int>{};
+
+  /// 给 [value] 一个编号。同一个 [key]（同一条通知、同一间房）再出现时给同一个编号。
+  String put(String prefix, Object key, Object value) {
+    final full = '$prefix:$key';
+    final existing = _byKey[full];
+    if (existing != null) {
+      _values[existing] = value;
+      return existing;
+    }
+    final n = (_counters[prefix] ?? 0) + 1;
+    _counters[prefix] = n;
+    final id = '${prefix}_$n';
+    _byKey[full] = id;
+    _values[id] = value;
+    return id;
+  }
+
+  /// 查编号。没有这个编号，或者它指的不是 [T]，抛 [ToolArgumentError]。
+  T get<T extends Object>(String id, String what) {
+    final value = _values[id];
+    if (value == null) {
+      throw ToolArgumentError('没有编号为 $id 的$what。编号只在本次对话里有效，请先用查询工具取得。');
+    }
+    if (value is! T) throw ToolArgumentError('$id 不是$what的编号');
+    return value;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 报错
+// ---------------------------------------------------------------------------
+
+/// 一次取数失败，写给模型的那句话：发生了什么、下一步怎么办。
+///
+/// 学校系统给了原话的照样带上。认不出的错误把错误本身的文字原样交出去，不改写成
+/// 一句笼统的「失败」。
+String describeFailure(Object error) => switch (error) {
+      SecondFactorRequired() => '需要完成二次身份验证。请用户在 App 里重新登录并完成验证后再问。',
+      SessionExpired() => '登录已失效。请用户在 App 里重新登录后再问。',
+      EvaluationRequired() => '还没有完成评教，学校系统暂不开放成绩。请用户先在教务系统完成评教。',
+      BookingRejected(:final message) => '预约系统拒绝了请求：$message',
+      ReserveRejected(:final message) => '办事大厅拒绝了请求：$message',
+      _ when isOffline(error) => '无法连接学校系统。请用户检查网络（部分系统需要校园网）后重试。',
+      _ => '出错了：$error',
+    };
+
+/// 一类数据取不到时放进结果里的那一项。
+Map<String, Object?> failureEntry(String what, Object error) => {'what': what, 'reason': describeFailure(error)};
+
+// ---------------------------------------------------------------------------
+// 排队
+// ---------------------------------------------------------------------------
+
+/// 同一个站点的调用一个接一个地跑，不同站点之间并行。
+///
+/// jyc 那份预约站对每个接口约 1.4 秒才放行一次；一轮里模型可能同时要好几样东西，
+/// 并发打过去必然撞上限流。一个调用可能要好几个站点，一次把它们都占上：先把自己
+/// 排进每个站点的队尾，再等前面的都完成，不会两个调用互相等。
+class SiteQueue {
+  final _tails = <String, Future<void>>{};
+
+  Future<T> run<T>(Set<String> sites, Future<T> Function() task) async {
+    final done = Completer<void>();
+    final before = [for (final site in sites) _tails[site] ?? Future<void>.value()];
+    for (final site in sites) {
+      _tails[site] = done.future;
+    }
+    try {
+      await Future.wait(before);
+      return await task();
+    } finally {
+      done.complete();
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 执行器
+// ---------------------------------------------------------------------------
+
+/// 一次工具调用的结果：发回模型的文本，以及交给界面的东西（失败时为空）。
+class ToolRun {
+  const ToolRun({required this.content, this.output, this.failure});
+
+  final String content;
+  final ToolOutput? output;
+
+  /// 整个调用没做成时给界面看的原因，与发回模型的那句话相同。
+  final String? failure;
+}
+
+/// 按名字找工具、读参数、排队执行。
+class ToolBox {
+  ToolBox(this.tools, {required this.context});
+
+  final List<AgentTool> tools;
+  final ToolContext context;
+  final _queue = SiteQueue();
+
+  List<ToolSpec> get specs => [for (final t in tools) t.spec];
+
+  AgentTool? _find(String name) => tools.where((t) => t.name == name).firstOrNull;
+
+  StepTopic topic(ToolCall call) {
+    final tool = _find(call.name);
+    if (tool == null) return const UnknownTopic();
+    try {
+      return tool.topic(ToolArgs.parse(call.arguments), context);
+    } on ToolArgumentError {
+      // 参数有毛病时过程行照样要有一句话；毛病本身在执行时报给模型。
+      return tool.topic(ToolArgs(const {}), context);
+    }
+  }
+
+  /// 执行一次调用。
+  ///
+  /// **这是工具出错的唯一归宿**：参数不对、取数失败、工具自己的缺陷，都在这里变成
+  /// 一句发回模型的话，由模型告诉用户；同一句话也交给界面，在过程行上显示出来。
+  /// 只有部分子系统失败的，由工具自己写进结果里，不走这里。
+  Future<ToolRun> run(ToolCall call) async {
+    final tool = _find(call.name);
+    if (tool == null) {
+      return _failed('没有名为 ${call.name} 的工具。可用的有：${[for (final t in tools) t.name].join('、')}');
+    }
+    final args = ToolArgs.parse(call.arguments);
+    if (args.invalid case final String invalid) return _failed(invalid);
+    try {
+      final output = await _queue.run(tool.sites, () => tool.run(args, context));
+      return ToolRun(content: encodeToolResult(output.data), output: output);
+    } on ToolArgumentError catch (error) {
+      return _failed('参数有误：${error.message}');
+    } on ToolUnavailable catch (error) {
+      return _failed(error.message);
+    } catch (error) {
+      return _failed(describeFailure(error));
+    }
+  }
+
+  ToolRun _failed(String message) => ToolRun(content: encodeToolResult({'error': message}), failure: message);
+}

@@ -1,0 +1,229 @@
+import '../../systems/portal/schedule.dart';
+import '../results.dart';
+import '../tool.dart';
+import 'format.dart';
+
+/// 某一天或几天要做什么：课、校历里的调课与放假、个人日程、考试、已有的预约。
+class DayOverviewTool extends AgentTool {
+  const DayOverviewTool();
+
+  /// 一次最多看几天。日程要按周取，再长就是好几次请求，也很少有人这样问。
+  static const maxDays = 14;
+
+  /// 范围不超过这几天时才配课程卡：一周七张卡片排下来，比文字还难读。
+  static const cardDays = 3;
+
+  static const _parts = {'courses', 'calendar', 'events', 'exams', 'reservations'};
+
+  @override
+  String get name => 'day_overview';
+
+  @override
+  String get description => '查看某一天或某几天的安排。合并五类：课程（含教室）、校历（调课、放假等）、'
+      '个人日程、考试、已有的预约（空间预约与社区空间）。'
+      '问「今天有什么课」「明天几点上课」「这周有没有调课」「周五有考试吗」「我约了什么」时用。'
+      '只给 date 查一天；给 from 和 to 查一段（最多 14 天）。都不给就查今天。'
+      '某一类取不到时其余照样返回，缺的那类写在 missing 里。';
+
+  @override
+  Map<String, Object?> get parameters => {
+        'type': 'object',
+        'properties': {
+          'date': {'type': 'string', 'description': '查哪一天，YYYY-MM-DD'},
+          'from': {'type': 'string', 'description': '一段的第一天，YYYY-MM-DD'},
+          'to': {'type': 'string', 'description': '一段的最后一天（含），YYYY-MM-DD'},
+          'include': {
+            'type': 'array',
+            'items': {'type': 'string', 'enum': _parts.toList()},
+            'description': '只要其中几类时给出：courses 课程、calendar 校历、events 个人日程、exams 考试、'
+                'reservations 预约。不给就全要。',
+          },
+        },
+      };
+
+  @override
+  Set<String> get sites => {Sites.portal, Sites.undergraduate, Sites.booking, Sites.hall};
+
+  (DateTime, DateTime) _range(ToolArgs args, DateTime today) {
+    final date = args.date('date');
+    final from = args.date('from');
+    final to = args.date('to');
+    if (date != null) return (date, date);
+    if (from == null && to == null) return (today, today);
+    final start = from ?? to!;
+    final end = to ?? from!;
+    if (end.isBefore(start)) throw const ToolArgumentError('to 不能早于 from');
+    if (end.difference(start).inDays >= maxDays) {
+      throw const ToolArgumentError('一次最多查 $maxDays 天，请把范围缩小或分几次查');
+    }
+    return (start, end);
+  }
+
+  @override
+  StepTopic topic(ToolArgs args, ToolContext context) {
+    final (from, to) = _range(args, context.today);
+    return DayTopic(from, to);
+  }
+
+  @override
+  Future<ToolOutput> run(ToolArgs args, ToolContext context) async {
+    final (from, to) = _range(args, context.today);
+    final parts = args.choices('include', _parts) ?? _parts;
+    final data = context.data;
+    final missing = <Map<String, Object?>>[];
+    final missingKinds = <DataKind>{};
+
+    final days = <DateTime, Map<String, Object?>>{
+      for (final d in daysBetween(from, to)) d: {'date': ymd(d), 'weekday': weekdayName(d)},
+    };
+    List<Object?> listOf(DateTime day, String key) =>
+        (days[dayOf(day)]![key] ??= <Object?>[]) as List<Object?>;
+
+    final counts = <DataKind, int>{};
+    void count(DataKind kind) => counts[kind] = (counts[kind] ?? 0) + 1;
+    final cards = <AssistantCard>[];
+
+    // 日程：课、校历、个人日程都在这一份里，按周取（区间长了课会整类消失）。
+    if (parts.contains('courses') || parts.contains('calendar') || parts.contains('events')) {
+      try {
+        final schedule = <ScheduleDay>[];
+        for (var start = from; !start.isAfter(to); start = DateTime(start.year, start.month, start.day + 7)) {
+          final end = DateTime(start.year, start.month, start.day + 6);
+          schedule.addAll(await data.schedule(start, end.isAfter(to) ? to : end));
+        }
+        // 班级名换成课程名、配上课程色，只读本机的课表缓存。取不到时课照样列出，用
+        // 日程里的班级名，并在 missing 里说明。
+        Map<String, ({String course, int tint})> tints = const {};
+        if (parts.contains('courses')) {
+          try {
+            tints = await data.courseTints();
+          } on Object catch (error) {
+            missing.add(failureEntry('课程名与配色（课程以班级名列出）', error));
+          }
+        }
+        for (final day in schedule) {
+          if (!days.containsKey(day.day)) continue;
+          final courses = <CourseEntry>[];
+          final notes = <String>[];
+          for (final e in day.events) {
+            switch (e.categoryId) {
+              case -2 when parts.contains('courses'):
+                final name = tints[e.title]?.course ?? e.title;
+                listOf(day.day, 'courses').add({
+                  'time': '${hm(e.from)}-${hm(e.to)}',
+                  'name': name,
+                  if (e.location.isNotEmpty) 'place': e.location,
+                  if (_teacher(e.note) case final String teacher) 'teacher': teacher,
+                });
+                count(DataKind.courses);
+                courses.add(CourseEntry(
+                    name: name, location: e.location, from: e.from, to: e.to, tint: tints[e.title]?.tint));
+              case CalendarNotes.category when parts.contains('calendar'):
+                listOf(day.day, 'calendar').add(e.title);
+                notes.add(e.title);
+                count(DataKind.calendar);
+              case -2 || CalendarNotes.category:
+                break;
+              default:
+                if (!parts.contains('events')) break;
+                listOf(day.day, 'events').add({
+                  'time': e.allDay ? '全天' : '${hm(e.from)}-${hm(e.to)}',
+                  'title': e.title,
+                  if (e.location.isNotEmpty) 'place': e.location,
+                });
+                count(DataKind.events);
+            }
+          }
+          if (parts.contains('courses') && days.length <= cardDays && courses.isNotEmpty) {
+            cards.add(CoursesCard(day: day.day, courses: courses, notes: notes));
+          }
+        }
+      } on Object catch (error) {
+        missing.add(failureEntry('课程、校历与个人日程', error));
+        missingKinds.addAll([DataKind.courses, DataKind.calendar, DataKind.events]);
+      }
+    }
+
+    final undated = <Object?>[];
+    if (parts.contains('exams')) {
+      try {
+        for (final (batch, exams) in await data.exams()) {
+          for (final exam in exams) {
+            final entry = {
+              'course': exam.course,
+              'time': exam.time,
+              'batch': batch.name,
+              'place': ?exam.room,
+              'seat': ?exam.seat,
+              if (exam.conflict) 'conflict': '与其他考试时间冲突',
+            };
+            final day = _examDay(exam.time);
+            if (day == null) {
+              undated.add(entry);
+            } else if (days.containsKey(day)) {
+              listOf(day, 'exams').add(entry);
+              count(DataKind.exams);
+            }
+          }
+        }
+      } on Object catch (error) {
+        missing.add(failureEntry('考试', error));
+        missingKinds.add(DataKind.exams);
+      }
+    }
+
+    final community = <Object?>[];
+    if (parts.contains('reservations')) {
+      try {
+        for (final r in await data.reservations()) {
+          if (!r.active || !days.containsKey(r.date)) continue;
+          listOf(r.date, 'reservations').add({
+            'time': '${clockOf(r.from)}-${clockOf(r.to)}',
+            'place': r.roomName,
+            'status': r.statusText,
+            if (r.signText.isNotEmpty) 'sign': r.signText,
+          });
+          count(DataKind.reservations);
+        }
+      } on Object catch (error) {
+        missing.add(failureEntry('空间预约', error));
+        missingKinds.add(DataKind.reservations);
+      }
+      try {
+        // 社区空间的记录只有一句拼好的时段，不带日期，分不到某一天，单列。
+        for (final o in await data.communityOrders()) {
+          if (!o.cancellable) continue;
+          community.add({'place': o.resourceName, 'period': o.periodText, 'status': o.statusText});
+          count(DataKind.communityReservations);
+        }
+      } on Object catch (error) {
+        missing.add(failureEntry('社区空间预约', error));
+        missingKinds.add(DataKind.communityReservations);
+      }
+    }
+
+    return ToolOutput(
+      data: {
+        'days': days.values.toList(),
+        if (undated.isNotEmpty) 'exams_without_date': {'note': '学校系统给的考试时间里认不出日期，原样列出', 'items': undated},
+        if (community.isNotEmpty)
+          'community_reservations': {'note': '社区空间的预约记录不带日期，这里是还在生效的几条', 'items': community},
+        if (missing.isNotEmpty) 'missing': missing,
+      },
+      counts: counts,
+      missing: missingKinds,
+      cards: cards,
+    );
+  }
+
+  /// 课表同步过来的说明形如「课程:网络与通信01;上课时间：星期1 第7～9节;老师:鄂金龙」。
+  static String? _teacher(String note) =>
+      RegExp(r'老师[:：]\s*([^;；]+)').firstMatch(note)?.group(1)?.trim();
+
+  /// 考试时间是服务端拼好的一句话，写法没有见过真实的。只认里面明写的年月日。
+  static DateTime? _examDay(String time) {
+    final m = RegExp(r'(\d{4})\s*[-/年.]\s*(\d{1,2})\s*[-/月.]\s*(\d{1,2})').firstMatch(time);
+    if (m == null) return null;
+    return DateTime(int.parse(m[1]!), int.parse(m[2]!), int.parse(m[3]!));
+  }
+}

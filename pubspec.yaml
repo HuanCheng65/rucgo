@@ -115,6 +115,10 @@ dependencies:
   # 停在 22：23 起要求以 compileSdk 37 编译，而工程模板的 AGP 9.1.0 最高只支持 36。
   # 升 AGP 之后再升它。
   flutter_local_notifications: ^22.3.3
+
+  # 助手的 API Key 存在系统的安全存储里（安卓的 Keystore 加密），不放进普通的设置：
+  # 那是一份明文的 XML，备份与调试时都会被读出来。
+  flutter_secure_storage: ^10.0.0
   timezone: ^0.11.2
   flutter_timezone: ^5.1.1
 
