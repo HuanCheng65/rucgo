@@ -487,7 +487,11 @@ class _BarRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final canPop = ModalRoute.of(context)?.impliesAppBarDismissal ?? false;
+    final route = ModalRoute.of(context);
+    final canPop = route?.impliesAppBarDismissal ?? false;
+    // 与 Material 的 AppBar 一致：从下往上推入的全屏对话框用「关闭」，其余用「返回」。
+    final closes = route is PageRoute && route.fullscreenDialog;
+    final material = MaterialLocalizations.of(context);
     return Padding(
       padding: EdgeInsets.only(
           top: statusInset ? MediaQuery.paddingOf(context).top : 0),
@@ -499,8 +503,10 @@ class _BarRow extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(left: Gap.s, right: Gap.xs),
                 child: RucBarAction(
-                  icon: Icons.arrow_back,
-                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                  icon: closes ? Icons.close : Icons.arrow_back,
+                  tooltip: closes
+                      ? material.closeButtonTooltip
+                      : material.backButtonTooltip,
                   onPressed: () => Navigator.maybePop(context),
                 ),
               )
