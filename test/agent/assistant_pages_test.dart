@@ -38,12 +38,12 @@ class _FixedConfig extends AssistantConfigNotifier {
 
 const _ready = AssistantConfig(
   provider: LlmProvider.deepseek,
-  llm: LlmConfig(baseUrl: 'https://api.deepseek.com/v1', apiKey: 'sk-test', model: 'deepseek-chat'),
+  llm: LlmConfig(baseUrl: 'https://api.deepseek.com', apiKey: 'sk-test', model: 'deepseek-flash'),
 );
 
 const _empty = AssistantConfig(
   provider: LlmProvider.deepseek,
-  llm: LlmConfig(baseUrl: 'https://api.deepseek.com/v1', apiKey: '', model: 'deepseek-chat'),
+  llm: LlmConfig(baseUrl: 'https://api.deepseek.com', apiKey: '', model: 'deepseek-flash'),
 );
 
 final _card = FakeData(
@@ -59,6 +59,7 @@ Future<_FixedConfig> _show(
   AssistantConfig config = _ready,
   ChatModel? model,
   Brightness brightness = Brightness.light,
+  Future<List<String>> Function(LlmConfig)? models,
 }) async {
   tester.view.physicalSize = const Size(390 * 3, 844 * 3);
   tester.view.devicePixelRatio = 3;
@@ -70,6 +71,8 @@ Future<_FixedConfig> _show(
       assistantConfigProvider.overrideWith(() => notifier),
       assistantDataProvider.overrideWithValue((_) => _card),
       if (model != null) chatModelFactoryProvider.overrideWithValue((_) => model),
+      // 默认拉不到模型清单：设置页照填的显示。
+      modelListProvider.overrideWithValue(models ?? (_) async => throw const LlmError('offline')),
     ],
     child: MaterialApp(
       localizationsDelegates: L10n.localizationsDelegates,
@@ -180,12 +183,51 @@ void main() {
     expect(find.text('https://dashscope.aliyuncs.com/compatible-mode/v1'), findsOneWidget);
     expect(find.text('qwen-plus'), findsOneWidget);
     expect(notifier.saved?.provider, LlmProvider.qwen);
+    // DeepSeek 的预设照官方文档：地址不带 /v1，模型是 deepseek-flash。
+    await tester.tap(find.text('DeepSeek'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('https://api.deepseek.com'), findsOneWidget);
+    expect(find.text('deepseek-flash'), findsOneWidget);
+    await tester.tap(find.text('通义千问'));
+    await tester.pump(const Duration(milliseconds: 300));
 
     await tester.tap(find.text('测试连接'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.textContaining('连接正常，支持工具调用'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('设置页：打开时拉模型清单，填的模型不在清单里就当作没选', (tester) async {
+    final asked = <String>[];
+    await _show(tester, const AssistantSettingsPage(), models: (config) async {
+      asked.add(config.baseUrl);
+      return ['deepseek-v4-pro'];
+    });
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(asked, ['https://api.deepseek.com']);
+    expect(find.text('请选择模型'), findsOneWidget);
+    expect(find.text('deepseek-flash'), findsNothing);
+    // 换服务商再拉一次；预设的模型在清单里就照常显示。
+    await tester.tap(find.text('通义千问'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(asked.last, 'https://dashscope.aliyuncs.com/compatible-mode/v1');
+    expect(find.text('请选择模型'), findsOneWidget);
+  });
+
+  testWidgets('设置页：拉到的清单里有填的模型就照常显示；拉不到也照常显示', (tester) async {
+    await _show(tester, const AssistantSettingsPage(), models: (_) async => ['deepseek-flash', 'deepseek-v4-pro']);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('deepseek-flash'), findsOneWidget);
+    expect(find.text('请选择模型'), findsNothing);
+  });
+
+  testWidgets('设置页：模型只能经 Responses 接口调工具时明确说明', (tester) async {
+    await _show(tester, const AssistantSettingsPage(), model: _NeedsResponses());
+    await tester.tap(find.text('测试连接'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.textContaining('该模型需通过 Responses 接口调用工具，暂不支持'), findsOneWidget);
   });
 
   testWidgets('设置页：模型只回文字时说明不支持工具调用', (tester) async {
@@ -198,6 +240,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.textContaining('该模型未调用工具'), findsOneWidget);
   });
+}
+
+class _NeedsResponses implements ChatModel {
+  @override
+  Stream<ChatDelta> stream(List<ChatMessage> messages, List<ToolSpec> tools, {required Future<void> cancelled}) =>
+      Stream.error(const LlmError('Function tools are only supported in the Responses API for this model.', status: 400));
 }
 
 class _Failing implements ChatModel {

@@ -43,10 +43,14 @@ import 'smartcard.dart';
 // 设置
 // ---------------------------------------------------------------------------
 
-/// 服务商的预设：选了就填好接口地址与常用模型。
+/// 服务商的预设：选了就填好接口地址与常用模型。模型只是取不到服务端清单时的兜底，
+/// 设置页会去拉清单（见 `modelListProvider`）。
 enum LlmProvider {
-  openai('https://api.openai.com/v1', 'gpt-4.1-mini'),
-  deepseek('https://api.deepseek.com/v1', 'deepseek-chat'),
+  // gpt-4.1-mini 已被 OpenAI 标为弃用；GPT-6 Astra、GPT-6.1 Sol 在 Chat Completions 里不能
+  // 调工具，不能当默认。
+  openai('https://api.openai.com/v1', 'gpt-5.4-mini'),
+  // DeepSeek 官方文档给的地址不带 /v1；deepseek-chat、deepseek-reasoner 已不在模型清单里。
+  deepseek('https://api.deepseek.com', 'deepseek-flash'),
   qwen('https://dashscope.aliyuncs.com/compatible-mode/v1', 'qwen-plus'),
   custom('', '');
 

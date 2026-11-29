@@ -10,7 +10,7 @@ import 'sse.dart';
 class LlmConfig {
   const LlmConfig({required this.baseUrl, required this.apiKey, required this.model});
 
-  /// 形如 `https://api.deepseek.com/v1`，末尾不带斜杠也行。
+  /// 形如 `https://api.deepseek.com`、`https://api.openai.com/v1`，末尾带不带斜杠都行。
   final String baseUrl;
   final String apiKey;
   final String model;

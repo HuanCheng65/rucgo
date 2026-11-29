@@ -68,6 +68,13 @@ class _TestNoTools extends _Test {
   const _TestNoTools();
 }
 
+/// 模型只能通过 Responses 接口调工具（OpenAI 的 GPT-6 Astra 等），这个客户端用的是
+/// Chat Completions。
+class _TestNeedsResponses extends _Test {
+  const _TestNeedsResponses(this.message);
+  final String message;
+}
+
 class _TestFailed extends _Test {
   const _TestFailed(this.message);
   final String message;
@@ -82,6 +89,12 @@ class _FormState extends ConsumerState<_Form> {
   bool _testing = false;
   _Test? _result;
 
+  /// 从服务端拉到的模型清单。没拉过、或者拉失败了是空：那时模型那一行照填的显示。
+  List<String>? _models;
+
+  /// 上一次去拉清单用的地址与 Key：没改就不重拉。
+  (String, String)? _fetchedFor;
+
   /// 离开这一页时存：那时 ref 已经不能用了，先拿住。
   late final _notifier = ref.read(assistantConfigProvider.notifier);
 
@@ -94,6 +107,34 @@ class _FormState extends ConsumerState<_Form> {
   void initState() {
     super.initState();
     _notifier;
+    _fetchModels();
+  }
+
+  /// 拉一遍服务端的模型清单。地址和 Key 都填了才拉；同一组地址与 Key 不重拉。
+  Future<void> _fetchModels() async {
+    final config = _config.llm;
+    final key = (config.baseUrl.trim(), config.apiKey.trim());
+    if (key.$1.isEmpty || key.$2.isEmpty || key == _fetchedFor) return;
+    _fetchedFor = key;
+    final List<String> models;
+    try {
+      models = await ref.read(modelListProvider)(config);
+    } on Object {
+      // 拉不到清单只是少了核对的依据，不是这一页的错误：照填的显示，不提示。真不
+      // 通的话「测试连接」会把服务端的原话报出来。
+      return;
+    }
+    // 拉的途中地址或 Key 又改了：这份清单已经不对应现在的服务。
+    if (!mounted || _fetchedFor != key) return;
+    setState(() => _models = models);
+  }
+
+  /// 地址或 Key 改完（离开输入框、按了完成）：换了服务就重拉清单。
+  void _connectionEdited() {
+    // 离开这一页时输入框也会失去焦点，那时已经由 dispose 存过了。
+    if (!mounted) return;
+    _notifier.save(_config);
+    _fetchModels();
   }
 
   @override
@@ -115,6 +156,7 @@ class _FormState extends ConsumerState<_Form> {
       }
     });
     _notifier.save(_config);
+    _fetchModels();
   }
 
   Future<void> _pickModel() async {
@@ -152,7 +194,9 @@ class _FormState extends ConsumerState<_Form> {
     } on Object catch (error) {
       // 测试连接要把任何失败原样告诉人：这一页存在的意义就是看清楚哪里不通。
       if (!mounted) return;
-      result = _TestFailed(replyFailure(L10n.of(context), error));
+      result = error is LlmError && needsResponsesApi(error)
+          ? _TestNeedsResponses(error.message)
+          : _TestFailed(replyFailure(L10n.of(context), error));
     }
     if (!mounted) return;
     setState(() {
@@ -197,6 +241,10 @@ class _FormState extends ConsumerState<_Form> {
                           Expanded(child: Text(l10n.assistantTestOk(ms), style: t.rowMeta.copyWith(color: c.positive))),
                         ],
                       ),
+                    _TestNeedsResponses(:final message) => Text(
+                        l10n.assistantTestNeedsResponses(message),
+                        style: t.rowMeta.copyWith(color: c.brand),
+                      ),
                     _TestNoTools() => Text(l10n.assistantTestNoTools, style: t.rowMeta.copyWith(color: c.warning)),
                     _TestFailed(:final message) => Text(
                         message.isEmpty ? l10n.assistantTestIncomplete : l10n.assistantTestFailed(message),
@@ -236,12 +284,14 @@ class _FormState extends ConsumerState<_Form> {
                 controller: _baseUrl,
                 keyboard: TextInputType.url,
                 onChanged: () => setState(() => _result = null),
+                onDone: _connectionEdited,
               ),
               _InputRow(
                 label: l10n.assistantSettingsApiKey,
                 controller: _apiKey,
                 obscure: !_showKey,
                 onChanged: () => setState(() => _result = null),
+                onDone: _connectionEdited,
                 trailing: IconButton(
                   tooltip: _showKey ? l10n.assistantSettingsHideKey : l10n.assistantSettingsShowKey,
                   onPressed: () => setState(() => _showKey = !_showKey),
@@ -259,7 +309,8 @@ class _FormState extends ConsumerState<_Form> {
               ),
               RucFieldRow(
                 label: l10n.assistantSettingsModel,
-                value: _model,
+                // 拉到了清单而填的模型不在里面（改名、下线了）：当作没选，不替人挑。
+                value: _models?.contains(_model) ?? true ? _model : '',
                 placeholder: l10n.assistantSettingsModelNone,
                 onTap: _pickModel,
               ),
@@ -270,6 +321,14 @@ class _FormState extends ConsumerState<_Form> {
     );
   }
 }
+
+/// 服务端拒绝的原因是这个模型只能通过 Responses 接口调工具。
+///
+/// OpenAI 的文档写明 GPT-6 Astra、GPT-6.1 Sol 在 Chat Completions 里不能调工具，但没有
+/// 给出拒绝时的错误码与原话；这里按 400 且原话提到 Responses 来认。认不出的照常按
+/// 一般的失败显示原话，不会被吞掉。
+bool needsResponsesApi(LlmError error) =>
+    error.status == 400 && error.message.toLowerCase().contains('responses');
 
 /// 发一个带测试工具的请求：通了而且模型调用了那个工具，返回真；通了但模型只回了
 /// 文字，返回假；不通就把错误抛出来。
@@ -300,6 +359,7 @@ class _InputRow extends StatelessWidget {
     required this.label,
     required this.controller,
     required this.onChanged,
+    required this.onDone,
     this.obscure = false,
     this.keyboard,
     this.trailing,
@@ -308,6 +368,9 @@ class _InputRow extends StatelessWidget {
   final String label;
   final TextEditingController controller;
   final VoidCallback onChanged;
+
+  /// 改完了：离开输入框或按了键盘上的完成。
+  final VoidCallback onDone;
   final bool obscure;
   final TextInputType? keyboard;
   final Widget? trailing;
@@ -325,17 +388,23 @@ class _InputRow extends StatelessWidget {
             Text(label, style: t.rowTitle),
             const SizedBox(width: Gap.l),
             Expanded(
-              child: TextField(
-                controller: controller,
-                obscureText: obscure,
-                keyboardType: keyboard,
-                autocorrect: false,
-                enableSuggestions: false,
-                textAlign: TextAlign.right,
-                inputFormatters: [FilteringTextInputFormatter.deny(RegExp(r'\s'))],
-                onChanged: (_) => onChanged(),
-                style: t.body.copyWith(color: c.textSecondary),
-                decoration: const InputDecoration.collapsed(hintText: ''),
+              child: Focus(
+                onFocusChange: (focused) {
+                  if (!focused) onDone();
+                },
+                child: TextField(
+                  controller: controller,
+                  obscureText: obscure,
+                  keyboardType: keyboard,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  textAlign: TextAlign.right,
+                  inputFormatters: [FilteringTextInputFormatter.deny(RegExp(r'\s'))],
+                  onChanged: (_) => onChanged(),
+                  style: t.body.copyWith(color: c.textSecondary),
+                  decoration: const InputDecoration.collapsed(hintText: ''),
+                  onSubmitted: (_) => onDone(),
+                ),
               ),
             ),
             ?trailing,

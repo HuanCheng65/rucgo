@@ -130,7 +130,7 @@ void main() {
     // DeepSeek 思考模式：带工具的请求里少了历史回复的推理过程会报 400。百炼同样从这个
     // 字段读回推理过程。别的服务不认它，带上可能报 400。
     for (final (url, echoes) in [
-      ('https://api.deepseek.com/v1', true),
+      ('https://api.deepseek.com', true),
       ('https://dashscope.aliyuncs.com/compatible-mode/v1', true),
       ('https://api.openai.com/v1', false),
       ('https://api.example.com/v1', false),
