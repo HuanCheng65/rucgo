@@ -813,6 +813,14 @@
   "tileGalleryOnPage": "已在「今天」",
   "tileGalleryAdd": "添加",
   "tileGalleryDragHint": "也可以按住预览，直接拖到「今天」",
+  "tileGalleryKinds": "{count} 种磁贴",
+  "@tileGalleryKinds": {
+    "placeholders": {"count": {"type": "int"}}
+  },
+  "tileSizeNth": "{index}/{count} 种尺寸",
+  "@tileSizeNth": {
+    "placeholders": {"index": {"type": "int"}, "count": {"type": "int"}}
+  },
   "tileSize": "{w} × {h}",
   "@tileSize": {
     "placeholders": {"w": {"type": "int"}, "h": {"type": "int"}}

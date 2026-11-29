@@ -550,6 +550,14 @@
   "tileGalleryOnPage": "Already on Today",
   "tileGalleryAdd": "Add",
   "tileGalleryDragHint": "Or hold the preview and drag it onto Today",
+  "tileGalleryKinds": "{count, plural, =1{1 tile} other{{count} tiles}}",
+  "@tileGalleryKinds": {
+    "placeholders": {"count": {"type": "int"}}
+  },
+  "tileSizeNth": "size {index} of {count}",
+  "@tileSizeNth": {
+    "placeholders": {"index": {"type": "int"}, "count": {"type": "int"}}
+  },
   "tileSize": "{w} × {h}",
   "tileCategoryClasses": "Classes & exams",
   "tileCategoryCard": "Campus card",
