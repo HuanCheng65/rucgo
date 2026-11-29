@@ -148,7 +148,7 @@ class RucListRow extends StatelessWidget {
             Positioned(
               left: -(Gap.l + _dot) / 2,
               top: (t.rowTitle.fontSize! * t.rowTitle.height!) / 2 - _dot / 2,
-              child: _UnreadDot(color: c.brand, shown: marked),
+              child: RucUnreadDot(color: c.brand, shown: marked),
             ),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -193,10 +193,15 @@ class RucListRow extends StatelessWidget {
 }
 
 /// 未读圆点的直径。
-const _dot = 6.0;
+const _dot = RucUnreadDot.size;
 
-class _UnreadDot extends StatelessWidget {
-  const _UnreadDot({required this.color, required this.shown});
+/// 有新东西时挂在名字旁的圆点。
+///
+/// 不论有没有都占着位置，只改透明度：圆点出现时不挤动同一行的其余内容。
+class RucUnreadDot extends StatelessWidget {
+  const RucUnreadDot({super.key, required this.color, required this.shown});
+
+  static const size = 6.0;
 
   final Color color;
   final bool shown;
@@ -317,7 +322,7 @@ class RucCompactRow extends StatelessWidget {
           children: [
             Positioned(
               left: -(Gap.xl + _dot) / 2,
-              child: _UnreadDot(color: c.brand, shown: marked),
+              child: RucUnreadDot(color: c.brand, shown: marked),
             ),
             Row(
               children: [

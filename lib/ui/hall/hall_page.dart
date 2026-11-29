@@ -257,14 +257,8 @@ class _CountTile extends StatelessWidget {
                   Flexible(
                     child: Text(label, style: t.label.copyWith(color: c.textSecondary)),
                   ),
-                  if (marked) ...[
-                    const SizedBox(width: Gap.xs),
-                    Container(
-                      width: 7,
-                      height: 7,
-                      decoration: ShapeDecoration(color: base.brand, shape: const CircleBorder()),
-                    ),
-                  ],
+                  const SizedBox(width: Gap.xs),
+                  RucUnreadDot(color: base.brand, shown: marked),
                 ],
               ),
               const SizedBox(height: Gap.m),
