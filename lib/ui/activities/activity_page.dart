@@ -139,8 +139,8 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
         );
     return switch (state.action) {
       RegistrationAction.none => RucButton(label: state.label, onPressed: null),
-      // 只许团队报名、设了自定义字段的，个人报名的那一步在网页上不同，转网页。
-      RegistrationAction.register when detail.teamOnly || detail.hasCustomFields => web(),
+      // 只许团队报名的，个人报名那一步在网页上不同，转网页。
+      RegistrationAction.register when detail.teamOnly => web(),
       RegistrationAction.register =>
         RucButton(label: state.label, primary: true, busy: _busy, onPressed: _busy ? null : () => _register(detail, state.label)),
       RegistrationAction.cancel => RucButton(
@@ -260,6 +260,16 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
                         ),
                       ),
                     ],
+                  ),
+                ),
+              // 发起人填的附加信息（主讲人、指导老师……），取值在上、名称在下。
+              for (final (i, e) in d.extras.indexed)
+                Padding(
+                  padding: EdgeInsets.only(top: i == 0 ? Gap.s : 0),
+                  child: RucGroupedItem(
+                    first: i == 0,
+                    last: i == d.extras.length - 1,
+                    child: RucListRow(title: e.value, meta: e.label),
                   ),
                 ),
               if (d.contacts.isNotEmpty)

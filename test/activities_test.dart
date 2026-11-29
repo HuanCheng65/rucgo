@@ -121,16 +121,21 @@ void main() {
       final d = ActivityDetail.fromJson(_fixture('xwzx_detail')['data'] as Map<String, dynamic>);
       expect(d.needsRegistration, isTrue);
       expect(d.teamOnly, isFalse);
-      expect(d.hasCustomFields, isFalse);
+      expect(d.extras, isEmpty);
       expect(d.capacity, 45);
       expect(d.description, startsWith('<p>'));
     });
 
-    test('只许团队报名、设了自定义字段的都认得出', () {
+    test('只许团队报名的认得出；附加信息逐条取出，没填值的不列', () {
       final raw = _fixture('xwzx_detail')['data'] as Map<String, dynamic>;
-      final d = ActivityDetail.fromJson({...raw, 'yxbmxs': '2', 'field': '[{"name":"学院"}]'});
+      final d = ActivityDetail.fromJson({
+        ...raw,
+        'yxbmxs': '2',
+        'field': '[{"id":4,"field":"主讲人姓名","value":"某老师","is_necessary":1},'
+            '{"id":5,"field":"主讲人简介","value":"","is_necessary":0}]',
+      });
       expect(d.teamOnly, isTrue);
-      expect(d.hasCustomFields, isTrue);
+      expect(d.extras, [(label: '主讲人姓名', value: '某老师')]);
     });
 
     test('按钮文字与说明照服务端原样，已报名时带报名记录标识', () {

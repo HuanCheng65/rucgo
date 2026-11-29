@@ -3,6 +3,8 @@
 /// 字段说明都来自 2026-11-29 对 `xwzx.ruc.edu.cn/campus` 的实测与前端源码。
 library;
 
+import 'dart:convert';
+
 final _site = Uri.parse('https://xwzx.ruc.edu.cn/');
 
 /// 学务中心的时间：`2026-12-02 19:00:00`，积分记录里也有不带秒的
@@ -123,7 +125,7 @@ class ActivityDetail {
     required this.registrationOpens,
     required this.registrationCloses,
     required this.teamOnly,
-    required this.hasCustomFields,
+    required this.extras,
   });
 
   final int id;
@@ -149,8 +151,9 @@ class ActivityDetail {
   /// 只许团队报名（`yxbmxs` 为 `2`；网页此时不显示个人报名按钮）。
   final bool teamOnly;
 
-  /// 设了自定义字段（`field` 非空）。其含义未核实，报名时转网页。
-  final bool hasCustomFields;
+  /// 发起人建活动时按活动类别填的附加信息（`field`），如「主讲人姓名」「现场指导
+  /// 老师」，网页详情页逐条显示为「名称：值」。与报名无关。没填值的不列。
+  final List<({String label, String value})> extras;
 
   factory ActivityDetail.fromJson(Map<String, dynamic> json) {
     final id = _int(json['aid'], '活动标识');
@@ -169,13 +172,23 @@ class ActivityDetail {
       registrationOpens: parseCampusTime(json['registbegintime'] as String),
       registrationCloses: parseCampusTime(json['registendtime'] as String),
       teamOnly: _text(json['yxbmxs']) == '2',
-      hasCustomFields: switch (json['field']) {
-        null || '' => false,
-        final List l => l.isNotEmpty,
-        _ => true,
-      },
+      extras: _extras(json['field'], id),
     );
   }
+}
+
+/// `field` 有三种样子：null、空串、JSON 数组串（偶尔已是数组）。
+List<({String label, String value})> _extras(Object? raw, int id) {
+  final items = switch (raw) {
+    null || '' => const <Object?>[],
+    final String text => jsonDecode(text) as List,
+    final List list => list,
+    _ => throw FormatException('活动 $id 的 field 是 ${raw.runtimeType}'),
+  };
+  return [
+    for (final item in items.cast<Map<String, dynamic>>())
+      if (_text(item['value']).isNotEmpty) (label: _text(item['field']), value: _text(item['value'])),
+  ];
 }
 
 /// 详情页按钮该是什么样（`/campus/Regist/Info`）。
