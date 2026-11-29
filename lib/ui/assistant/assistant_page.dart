@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../design/components.dart';
+import '../../design/floating.dart';
 import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
@@ -149,10 +150,20 @@ class _AssistantPageState extends ConsumerState<AssistantPage> {
               ),
             ),
           ),
+          // 输入条上方一段由淡到浓的底色加模糊：内容滚到它下面时慢慢没进去。与底栏
+          // 后面那一段是同一个。
           if (ready)
             Positioned(
-              left: pageInset,
-              right: pageInset,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: barBottom + _composerHeight + Gap.xxl,
+              child: const RucBottomFade(),
+            ),
+          if (ready)
+            Positioned(
+              left: floatInset,
+              right: floatInset,
               bottom: barBottom,
               child: _Composer(
                 controller: _input,
@@ -190,7 +201,7 @@ class _Intro extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: pageInset + Gap.xs),
+          padding: const EdgeInsets.symmetric(horizontal: pageInset),
           child: Text(l10n.assistantIntro, style: t.body),
         ),
         Padding(
@@ -201,13 +212,22 @@ class _Intro extends StatelessWidget {
           RucGroupedItem(
             first: i == 0,
             last: i == examples.length - 1,
-            child: RucListRow(
-              title: q,
-              trailing: Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Icon(Icons.chevron_right_rounded, size: 18, color: c.textTertiary),
-              ),
+            // 每行至少 52 高、文字竖直居中：这是一列点了就问的按钮，不是两行的列表行。
+            child: InkWell(
               onTap: () => onAsk(q),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 52),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.m),
+                  child: Row(
+                    children: [
+                      Expanded(child: Text(q, style: t.rowTitle)),
+                      const SizedBox(width: Gap.m),
+                      Icon(Icons.chevron_right_rounded, size: 18, color: c.textTertiary),
+                    ],
+                  ),
+                ),
+              ),
             ),
           ),
       ],
@@ -278,13 +298,19 @@ class _Reply extends StatelessWidget {
           ),
         // 结果卡等这一问答完再出来：一边打字一边往下插卡片，正文会被顶得乱跳。
         if (!running)
-          for (final card in cards)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
-              child: ResultCard(card: card),
+          for (final (i, card) in cards.indexed)
+            _Appear(
+              key: ValueKey('card$i'),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
+                child: ResultCard(card: card),
+              ),
             ),
         if (!running && links.isNotEmpty)
-          Padding(padding: const EdgeInsets.only(top: Gap.m), child: AppLinks(links: links, nav: nav)),
+          _Appear(
+            key: const ValueKey('links'),
+            child: Padding(padding: const EdgeInsets.only(top: Gap.m), child: AppLinks(links: links, nav: nav)),
+          ),
         if (status != null)
           Padding(
             padding: inset.copyWith(top: Gap.s),
@@ -295,20 +321,27 @@ class _Reply extends StatelessWidget {
   }
 }
 
-/// 新出现的一条淡入。只动透明度：减少动态效果时也照样淡入，硬切反而闪一下。
+/// 新出现的一条：淡入，同时从下方 8 处移上来。减少动态效果时只淡入：位移会晕，硬切
+/// 又会闪一下。
 class _Appear extends StatelessWidget {
   const _Appear({super.key, required this.child});
 
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
-        tween: Tween(begin: 0, end: 1),
-        duration: Motion.enter,
-        curve: Motion.enterCurve,
-        builder: (context, v, child) => Opacity(opacity: v, child: child),
-        child: child,
-      );
+  Widget build(BuildContext context) {
+    final reduced = Motion.reduced(context);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: Motion.enter,
+      curve: Motion.enterCurve,
+      builder: (context, v, child) => Opacity(
+        opacity: v,
+        child: reduced ? child : Transform.translate(offset: Offset(0, 8 * (1 - v)), child: child),
+      ),
+      child: child,
+    );
+  }
 }
 
 /// 底部的输入条。浮在内容上，所以用玻璃；发送键是黑色圆钮，进行中原地换成停止键。
@@ -327,6 +360,8 @@ class _Composer extends StatelessWidget {
     final t = context.type;
     return GlassContainer(
       useOwnLayer: true,
+      settings: floatingGlassSettings(context),
+      quality: floatingGlassQuality,
       height: _composerHeight,
       shape: const LiquidRoundedSuperellipse(borderRadius: _composerHeight / 2),
       child: Padding(
@@ -353,40 +388,73 @@ class _Composer extends StatelessWidget {
               builder: (context, _) {
                 final empty = controller.text.trim().isEmpty;
                 final enabled = busy || !empty;
-                return Semantics(
-                  button: true,
+                return _SendButton(
+                  busy: busy,
+                  enabled: enabled,
                   label: busy ? l10n.assistantStop : l10n.assistantSend,
-                  child: AnimatedOpacity(
-                    opacity: enabled ? 1 : 0.3,
-                    duration: Motion.press,
-                    curve: Motion.pressCurve,
-                    child: Material(
-                      color: c.textPrimary,
-                      shape: const CircleBorder(),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        onTap: !enabled ? null : (busy ? onStop : () => onSend(controller.text)),
-                        child: SizedBox.square(
-                          dimension: 44,
-                          child: RucSwitcher(
-                            fast: true,
-                            scale: true,
-                            alignment: Alignment.center,
-                            child: Icon(
-                              busy ? Icons.stop_rounded : Icons.arrow_upward_rounded,
-                              key: ValueKey(busy),
-                              size: 22,
-                              color: c.surface,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+                  onTap: busy ? onStop : () => onSend(controller.text),
                 );
               },
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 发送键：44 的实心圆，主色底。没有内容时淡到 0.25；进行中箭头原地淡出、缩到 0.8，
+/// 停止方块同时淡入、从 0.8 长到原大。减少动态效果时只淡入淡出。
+class _SendButton extends StatelessWidget {
+  const _SendButton({required this.busy, required this.enabled, required this.label, required this.onTap});
+
+  final bool busy;
+  final bool enabled;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final reduced = Motion.reduced(context);
+    Widget icon(IconData data, bool shown) => AnimatedOpacity(
+          opacity: shown ? 1 : 0,
+          duration: Motion.enter,
+          curve: Motion.enterCurve,
+          child: AnimatedScale(
+            scale: shown || reduced ? 1 : 0.8,
+            duration: Motion.enter,
+            curve: Motion.enterCurve,
+            child: Icon(data, size: 22, color: c.surface),
+          ),
+        );
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: label,
+      excludeSemantics: true,
+      child: AnimatedOpacity(
+        opacity: enabled ? 1 : 0.25,
+        duration: Motion.enter,
+        curve: Motion.enterCurve,
+        child: RucPressScale(
+          enabled: enabled,
+          child: GestureDetector(
+            onTap: enabled ? onTap : null,
+            child: DecoratedBox(
+              decoration: BoxDecoration(color: c.textPrimary, shape: BoxShape.circle),
+              child: SizedBox.square(
+                dimension: 44,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    icon(Icons.arrow_upward_rounded, !busy),
+                    icon(Icons.stop_rounded, busy),
+                  ],
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );

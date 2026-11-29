@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'motion.dart';
 
@@ -63,7 +64,8 @@ class RucSwitcher extends StatelessWidget {
 
 /// 展开、收起一段内容：高度跟着变，内容同时淡入淡出。
 ///
-/// 收起的时候内容留到动画结束才拆掉——先拆再缩，看到的是一个空框往回收。
+/// 收起的时候内容留到动画结束才拆掉——先拆再缩，看到的是一个空框往回收。减少动态
+/// 效果时不改高度，只淡入淡出。
 /// 内容用 [builder] 给，收着的时候不建。
 class RucExpand extends StatefulWidget {
   const RucExpand({super.key, required this.open, required this.builder});
@@ -95,9 +97,7 @@ class _RucExpandState extends State<RucExpand>
   void didUpdateWidget(RucExpand old) {
     super.didUpdateWidget(old);
     if (widget.open == old.open) return;
-    if (Motion.reduced(context)) {
-      _controller.value = widget.open ? 1 : 0;
-    } else if (widget.open) {
+    if (widget.open) {
       _controller.forward();
     } else {
       _controller.reverse();
@@ -117,6 +117,13 @@ class _RucExpandState extends State<RucExpand>
         builder: (context, _) {
           if (_controller.isDismissed) {
             return const SizedBox(width: double.infinity);
+          }
+          // 减少动态效果时高度直接到位，只淡入淡出：长高、缩回都是位移。
+          if (Motion.reduced(context)) {
+            return Opacity(
+              opacity: _curve.value,
+              child: widget.builder(context),
+            );
           }
           return ClipRect(
             child: Align(
@@ -143,13 +150,21 @@ class _RucExpandState extends State<RucExpand>
 ///
 /// 大多数请求一两百毫秒就回来了；一上来就转圈，结果是闪一下转圈再闪出内容，比
 /// 直接等那一下更显得慢。过了 [delay] 还没回来才淡入。
+///
+/// 等整页、整块内容的默认 300 毫秒；助手的工具过程行是一句小字，短一些（200）。
 class RucDelayedSpinner extends StatefulWidget {
-  const RucDelayedSpinner({super.key, this.size = 18, this.color});
+  const RucDelayedSpinner({
+    super.key,
+    this.size = 18,
+    this.color,
+    this.delay = defaultDelay,
+  });
+
+  static const defaultDelay = Duration(milliseconds: 300);
 
   final double size;
   final Color? color;
-
-  static const delay = Duration(milliseconds: 300);
+  final Duration delay;
 
   @override
   State<RucDelayedSpinner> createState() => _RucDelayedSpinnerState();
@@ -158,7 +173,7 @@ class RucDelayedSpinner extends StatefulWidget {
 class _RucDelayedSpinnerState extends State<RucDelayedSpinner> {
   bool _shown = false;
   late final Timer _timer =
-      Timer(RucDelayedSpinner.delay, () => setState(() => _shown = true));
+      Timer(widget.delay, () => setState(() => _shown = true));
 
   @override
   void initState() {
@@ -330,4 +345,45 @@ extension RucSnackBars on ScaffoldMessengerState {
           : const AnimationStyle(duration: Motion.enter, reverseDuration: Motion.exit),
     );
   }
+}
+
+/// 按下时整块缩到 0.92，松开时回到原大，按即时反馈那一档。
+///
+/// 只听指针按下、抬起，不参与手势竞争：里面的按钮照常收点击。按下的同时配一下
+/// 轻触感，规范要求触感与视觉反馈一起出现。减少动态效果时不缩放，触感照旧。
+class RucPressScale extends StatefulWidget {
+  const RucPressScale({super.key, required this.child, this.enabled = true});
+
+  final Widget child;
+  final bool enabled;
+
+  @override
+  State<RucPressScale> createState() => _RucPressScaleState();
+}
+
+class _RucPressScaleState extends State<RucPressScale> {
+  bool _down = false;
+
+  void _set(bool down) {
+    if (down == _down) return;
+    setState(() => _down = down);
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+        onPointerDown: widget.enabled
+            ? (_) {
+                HapticFeedback.selectionClick();
+                _set(true);
+              }
+            : null,
+        onPointerUp: (_) => _set(false),
+        onPointerCancel: (_) => _set(false),
+        child: AnimatedScale(
+          scale: _down && widget.enabled && !Motion.reduced(context) ? 0.92 : 1,
+          duration: Motion.press,
+          curve: Motion.pressCurve,
+          child: widget.child,
+        ),
+      );
 }

@@ -8,7 +8,6 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/term_calendar.dart';
 import '../../state/today_tiles.dart';
-import '../assistant/assistant_page.dart';
 import '../me/me_page.dart';
 import 'today_glance.dart';
 import 'tiles/tile_board.dart';
@@ -129,11 +128,6 @@ class _TodayPageState extends ConsumerState<TodayPage> {
               onPressed: () => _setEditing(false),
             )
           else ...[
-            RucBarAction(
-              icon: Icons.auto_awesome_outlined,
-              tooltip: l10n.assistantTitle,
-              onPressed: () => AssistantPage.open(context, widget.nav),
-            ),
             // 「我」：身份、登录状态、退出。原型里一开始就在这个位置。
             Tooltip(
               message: l10n.meEntry,

@@ -1,0 +1,52 @@
+import 'package:flutter/widgets.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+// 底栏自己的玻璃由这个函数解析；别的浮在底部的玻璃件取同一个结果，和底栏才是同
+// 一块材质。库没有把它放进公开接口。
+// ignore: implementation_imports
+import 'package:liquid_glass_widgets/src/widgets/surfaces/tab_bar_bottom_internal.dart'
+    show resolveBarGlassSettings;
+
+import 'tokens.dart';
+
+/// 浮在页面底部、和底栏并排或替代底栏的玻璃件（助手圆钮、输入条）用的玻璃参数：与
+/// [GlassTabBar.bottom] 不传 settings 时解析出来的完全一样。
+LiquidGlassSettings floatingGlassSettings(BuildContext context) =>
+    resolveBarGlassSettings(context, null);
+
+/// 与底栏同一档画质。底栏不传 quality 时取的就是它。
+const floatingGlassQuality = GlassQuality.premium;
+
+/// 浮在底部的东西后面那一段：越往下越糊、底色越浓，到浮层上方渐渐清楚。内容滚到
+/// 浮层后面时不是被一条直线切开，而是慢慢没进去。[t] 为 1 时完全显出，随浮层让开
+/// 降到 0。与顶栏是同一种渐进模糊。
+class RucBottomFade extends StatelessWidget {
+  const RucBottomFade({super.key, this.t = 1});
+
+  final double t;
+
+  @override
+  Widget build(BuildContext context) {
+    if (t <= 0) return const SizedBox.shrink();
+    final bg = context.colors.background;
+    return IgnorePointer(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          ProgressiveBlur(
+            maxSigma: 6 * t,
+            direction: ProgressiveBlurDirection.bottomToTop,
+          ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [bg.withValues(alpha: 0), bg.withValues(alpha: 0.7 * t)],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

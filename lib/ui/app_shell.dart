@@ -8,6 +8,8 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../auth/topology.dart';
 import '../background/worker.dart';
+import '../design/floating.dart';
+import '../design/motion_kit.dart';
 import '../design/page.dart';
 import '../design/tokens.dart';
 import '../design/motion.dart';
@@ -16,6 +18,7 @@ import '../reminders/reminder_plan.dart';
 import '../state/dependencies.dart';
 import '../state/smartcard.dart';
 import 'activities/activity_page.dart';
+import 'assistant/assistant_page.dart';
 import 'booking/my_reservations_page.dart';
 import 'browser/browser_pill.dart';
 import 'async_view.dart';
@@ -301,42 +304,87 @@ class _AppShellState extends ConsumerState<AppShell>
         bottom: media.padding.bottom + floatGap,
         // 液态玻璃只用在这一层浮在内容上的东西上，列表与卡片保持实色。选中
         // 靠实心图标、加粗的字与那块滑动的透镜表示，不用人大红：红色留给钱。
-        child: GlassTabBar.bottom(
-          selectedIndex: _index,
-          // 点下就报，点的是当前那个也报：再点一次回顶部靠的就是它。
-          onTabSelected: _select,
-          horizontalPadding: 0,
-          verticalPadding: 0,
-          barHeight: _barHeight,
-          iconSize: 23,
-          labelFontSize: 11.5,
-          selectedIconColor: c.textPrimary,
-          unselectedIconColor: c.textTertiary,
-          selectedLabelColor: c.textPrimary,
-          unselectedLabelColor: c.textTertiary,
-          tabs: [
-            GlassTab(
-              icon: const Icon(Icons.today_outlined),
-              activeIcon: const Icon(Icons.today),
-              label: l10n.tabToday,
+        // 助手圆钮与底栏并排，在同一层里一起跟着滚动让开、键盘弹起时一起藏起来。
+        child: Row(
+          children: [
+            Expanded(
+              child: GlassTabBar.bottom(
+                selectedIndex: _index,
+                // 点下就报，点的是当前那个也报：再点一次回顶部靠的就是它。
+                onTabSelected: _select,
+                horizontalPadding: 0,
+                verticalPadding: 0,
+                barHeight: _barHeight,
+                iconSize: 23,
+                labelFontSize: 11.5,
+                selectedIconColor: c.textPrimary,
+                unselectedIconColor: c.textTertiary,
+                selectedLabelColor: c.textPrimary,
+                unselectedLabelColor: c.textTertiary,
+                tabs: [
+                  GlassTab(
+                    icon: const Icon(Icons.today_outlined),
+                    activeIcon: const Icon(Icons.today),
+                    label: l10n.tabToday,
+                  ),
+                  GlassTab(
+                    icon: const Icon(Icons.calendar_view_week_outlined),
+                    activeIcon: const Icon(Icons.calendar_view_week),
+                    label: l10n.tabTimetable,
+                  ),
+                  GlassTab(
+                    icon: const Icon(Icons.credit_card_outlined),
+                    activeIcon: const Icon(Icons.credit_card),
+                    label: l10n.tabCard,
+                  ),
+                  GlassTab(
+                    icon: const Icon(Icons.apps_outlined),
+                    activeIcon: const Icon(Icons.apps),
+                    label: l10n.tabServices,
+                  ),
+                ],
+              ),
             ),
-            GlassTab(
-              icon: const Icon(Icons.calendar_view_week_outlined),
-              activeIcon: const Icon(Icons.calendar_view_week),
-              label: l10n.tabTimetable,
-            ),
-            GlassTab(
-              icon: const Icon(Icons.credit_card_outlined),
-              activeIcon: const Icon(Icons.credit_card),
-              label: l10n.tabCard,
-            ),
-            GlassTab(
-              icon: const Icon(Icons.apps_outlined),
-              activeIcon: const Icon(Icons.apps),
-              label: l10n.tabServices,
+            const SizedBox(width: Gap.m),
+            _AssistantButton(
+              onTap: () => AssistantPage.open(
+                context,
+                TodayNav(openTimetable: () => _select(1), openCard: () => _select(2)),
+              ),
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// 底栏右侧的助手圆钮：直径等于底栏高度，与底栏同一种玻璃（见 [floatingGlassSettings]）。
+///
+/// 按压用全应用统一的缩到 0.92（[RucPressScale]），库自带的按压放大与拉伸关掉，免得
+/// 两套反馈叠在一起。
+class _AssistantButton extends StatelessWidget {
+  const _AssistantButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final label = L10n.of(context).assistantTitle;
+    return RucPressScale(
+      child: GlassButton(
+        useOwnLayer: true,
+        settings: floatingGlassSettings(context),
+        quality: floatingGlassQuality,
+        isStationary: true,
+        width: _barHeight,
+        height: _barHeight,
+        interactionScale: 1,
+        stretch: 0,
+        label: label,
+        onTap: onTap,
+        icon: Icon(Icons.auto_awesome_outlined, size: 24, color: c.textPrimary),
       ),
     );
   }
@@ -364,7 +412,6 @@ class _FloatingBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bg = context.colors.background;
     final fade = bottom + _barHeight + Gap.xxl;
     // 连同与底边的距离一起滑出屏幕，再多走一小段，阴影也不留在屏幕边上。
     shift.extent = bottom + _barHeight + Gap.m;
@@ -384,37 +431,10 @@ class _FloatingBar extends StatelessWidget {
           return Stack(
             clipBehavior: Clip.none,
             children: [
-              if (t > 0)
-                Positioned.fill(
-                  child: IgnorePointer(
-                    // 越往下越糊、底色越浓，到底栏上方一段渐渐清楚。与顶栏同一种
-                    // 渐进模糊，见 RucPage。
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        ProgressiveBlur(
-                          maxSigma: 6 * t,
-                          direction: ProgressiveBlurDirection.bottomToTop,
-                        ),
-                        DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [
-                                bg.withValues(alpha: 0),
-                                bg.withValues(alpha: 0.7 * t),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+              if (t > 0) Positioned.fill(child: RucBottomFade(t: t)),
               Positioned(
-                left: pageInset,
-                right: pageInset,
+                left: floatInset,
+                right: floatInset,
                 bottom: bottom,
                 height: _barHeight,
                 child: Transform.translate(

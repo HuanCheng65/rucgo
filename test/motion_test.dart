@@ -118,7 +118,7 @@ void main() {
               matching: find.byType(AnimatedOpacity)))
           .let((w) => Opacity(opacity: w.opacity));
       expect(spinner().opacity, 0, reason: '一两百毫秒就回来的请求，不闪一下转圈');
-      await tester.pump(RucDelayedSpinner.delay);
+      await tester.pump(RucDelayedSpinner.defaultDelay);
       await tester.pump();
       expect(spinner().opacity, 1);
 

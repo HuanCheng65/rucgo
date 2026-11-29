@@ -179,7 +179,36 @@ class _FormState extends ConsumerState<_Form> {
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         bottomBar: Padding(
           padding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, Gap.l),
-          child: RucButton(label: l10n.assistantSettingsTest, primary: true, busy: _testing, onPressed: _test),
+          // 结果在按钮正上方原地展开：刚点完的人眼睛就在这里。
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              RucExpand(
+                open: result != null,
+                builder: (context) => Padding(
+                  padding: const EdgeInsets.fromLTRB(Gap.xs, 0, Gap.xs, Gap.m),
+                  child: switch (result) {
+                    _TestOk(:final ms) => Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(Icons.check_rounded, size: 18, color: c.positive),
+                          const SizedBox(width: Gap.xs + 2),
+                          Expanded(child: Text(l10n.assistantTestOk(ms), style: t.rowMeta.copyWith(color: c.positive))),
+                        ],
+                      ),
+                    _TestNoTools() => Text(l10n.assistantTestNoTools, style: t.rowMeta.copyWith(color: c.warning)),
+                    _TestFailed(:final message) => Text(
+                        message.isEmpty ? l10n.assistantTestIncomplete : l10n.assistantTestFailed(message),
+                        style: t.rowMeta.copyWith(color: c.brand),
+                      ),
+                    null => const SizedBox.shrink(),
+                  },
+                ),
+              ),
+              RucButton(label: l10n.assistantSettingsTest, primary: true, busy: _testing, onPressed: _test),
+            ],
+          ),
         ),
         padding: const EdgeInsets.only(bottom: Gap.xl),
         children: [
@@ -235,28 +264,6 @@ class _FormState extends ConsumerState<_Form> {
                 onTap: _pickModel,
               ),
             ],
-          ),
-          RucExpand(
-            open: result != null,
-            builder: (context) => Padding(
-              padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.l, pageInset + Gap.xs, 0),
-              child: switch (result) {
-                _TestOk(:final ms) => Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(Icons.check_rounded, size: 18, color: c.positive),
-                      const SizedBox(width: Gap.xs + 2),
-                      Expanded(child: Text(l10n.assistantTestOk(ms), style: t.rowMeta.copyWith(color: c.positive))),
-                    ],
-                  ),
-                _TestNoTools() => Text(l10n.assistantTestNoTools, style: t.rowMeta.copyWith(color: c.warning)),
-                _TestFailed(:final message) => Text(
-                    message.isEmpty ? l10n.assistantTestIncomplete : l10n.assistantTestFailed(message),
-                    style: t.rowMeta.copyWith(color: c.brand),
-                  ),
-                null => const SizedBox.shrink(),
-              },
-            ),
           ),
         ],
       ),

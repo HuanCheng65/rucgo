@@ -24,6 +24,9 @@ class StepTrace extends StatefulWidget {
   State<StepTrace> createState() => _StepTraceState();
 }
 
+/// 行首那个转圈、勾占的方块。
+const _lead = 16.0;
+
 class _StepTraceState extends State<StepTrace> {
   bool _open = false;
 
@@ -45,14 +48,18 @@ class _StepTraceState extends State<StepTrace> {
     final head = Row(
       children: [
         SizedBox.square(
-          dimension: 18,
+          dimension: _lead,
           child: RucSwitcher(
-            fast: true,
             scale: true,
             alignment: Alignment.center,
             child: done
-                ? Icon(Icons.check_rounded, key: const ValueKey('done'), size: 18, color: c.positive)
-                : RucDelayedSpinner(key: const ValueKey('busy'), size: 14, color: c.textSecondary),
+                ? Icon(Icons.check_rounded, key: const ValueKey('done'), size: _lead, color: c.positive)
+                : RucDelayedSpinner(
+                    key: const ValueKey('busy'),
+                    size: 14,
+                    color: c.textSecondary,
+                    delay: const Duration(milliseconds: 200),
+                  ),
           ),
         ),
         const SizedBox(width: Gap.s),
@@ -62,15 +69,19 @@ class _StepTraceState extends State<StepTrace> {
             child: Text(label, key: ValueKey(label), style: style, maxLines: 1, overflow: TextOverflow.ellipsis),
           ),
         ),
-        if (done) ...[
-          const SizedBox(width: Gap.xs),
-          AnimatedRotation(
+        const SizedBox(width: Gap.s),
+        // 做完了才能展开，箭头随勾一起淡入。
+        AnimatedOpacity(
+          opacity: done ? 1 : 0,
+          duration: Motion.enter,
+          curve: Motion.enterCurve,
+          child: AnimatedRotation(
             turns: _open ? 0.25 : 0,
             duration: Motion.of(context, Motion.enter),
             curve: Motion.enterCurve,
-            child: Icon(Icons.chevron_right_rounded, size: 16, color: c.textTertiary),
+            child: Icon(Icons.chevron_right_rounded, size: 14, color: c.textTertiary),
           ),
-        ],
+        ),
       ],
     );
 
@@ -93,29 +104,43 @@ class _StepTraceState extends State<StepTrace> {
         RucExpand(
           open: _open && done,
           // 撑满整行：展开区外面是一层放宽了约束的对齐，不撑满就缩到中间去了。
-          builder: (context) => Container(
-            width: double.infinity,
-            padding: const EdgeInsets.only(left: 18 + Gap.s, bottom: Gap.s),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (final s in steps)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: Gap.s),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(stepDone(l10n, s.topic), style: t.rowMeta.copyWith(color: c.textPrimary)),
-                        if (stepSummary(l10n, s) case final String summary)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 2),
-                            child: Text(summary, style: style),
-                          ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
+          builder: (context) => Stack(
+            children: [
+              // 左边一条细竖线，对着上面那个勾的中线，把这几步串成同一次回答的过程。
+              PositionedDirectional(
+                start: (_lead - 1.5) / 2,
+                top: Gap.s + 2,
+                bottom: Gap.s + 2,
+                width: 1.5,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(color: c.border, borderRadius: BorderRadius.circular(1)),
+                ),
+              ),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsetsDirectional.only(start: _lead + Gap.s, top: Gap.s, bottom: Gap.xs),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final (i, s) in steps.indexed)
+                      Padding(
+                        padding: EdgeInsets.only(top: i == 0 ? 0 : Gap.s),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(stepDone(l10n, s.topic), style: t.rowMeta.copyWith(color: c.textPrimary)),
+                            if (stepSummary(l10n, s) case final String summary)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: Text(summary, style: style),
+                              ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
       ],
