@@ -1,0 +1,40 @@
+{
+ "code": 0,
+ "data": {
+  "count": "4",
+  "data": [
+   {
+    "tid": "95",
+    "typename": "素质拓展认证",
+    "parentid": "0",
+    "schoolid": "235",
+    "status": "1",
+    "statusname": "启用中"
+   },
+   {
+    "tid": "96",
+    "typename": "我和我的祖国",
+    "parentid": "0",
+    "schoolid": "235",
+    "status": "2",
+    "statusname": "已停用"
+   },
+   {
+    "tid": "132",
+    "typename": "“通识讲座”活动",
+    "parentid": "0",
+    "schoolid": "235",
+    "status": "1",
+    "statusname": "启用中"
+   },
+   {
+    "tid": "144",
+    "typename": "“进学蓄德”读书活动",
+    "parentid": "0",
+    "schoolid": "235",
+    "status": "1",
+    "statusname": "启用中"
+   }
+  ]
+ }
+}

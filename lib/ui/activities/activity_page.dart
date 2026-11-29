@@ -277,12 +277,13 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
                           label: l10n.activityCapacityLabel,
                         ),
                       ),
-                      Expanded(
-                        child: _Stat(
-                          figure: DateFormat.Md(locale).format(d.registrationCloses),
-                          label: l10n.activityRegistrationCloses(DateFormat.Hm(locale).format(d.registrationCloses)),
+                      if (d.registrationCloses case final DateTime closes)
+                        Expanded(
+                          child: _Stat(
+                            figure: DateFormat.Md(locale).format(closes),
+                            label: l10n.activityRegistrationCloses(DateFormat.Hm(locale).format(closes)),
+                          ),
                         ),
-                      ),
                     ],
                   ),
                 ),

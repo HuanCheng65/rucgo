@@ -60,6 +60,7 @@ JoinedActivity _activity(int id, DateTime begin, {String location = '明德主�
       begin: begin,
       end: begin.add(const Duration(hours: 2)),
       location: location,
+      type: const ActivityType(95, 22, 108),
       poster: null,
     );
 

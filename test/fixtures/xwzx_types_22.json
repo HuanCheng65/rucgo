@@ -1,0 +1,24 @@
+{
+ "code": 0,
+ "data": {
+  "count": "2",
+  "data": [
+   {
+    "tid": "24",
+    "typename": "形势与政策研讨",
+    "parentid": "22",
+    "schoolid": "235",
+    "status": "1",
+    "statusname": "启用中"
+   },
+   {
+    "tid": "108",
+    "typename": "形势与政策讲座",
+    "parentid": "22",
+    "schoolid": "235",
+    "status": "1",
+    "statusname": "启用中"
+   }
+  ]
+ }
+}

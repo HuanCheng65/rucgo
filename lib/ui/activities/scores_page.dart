@@ -3,78 +3,45 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../design/components.dart';
-import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/activities.dart';
-import '../../state/dependencies.dart';
-import '../../systems/activities/activities_repository.dart';
 import '../../systems/activities/activity.dart';
 import '../async_view.dart';
 
 /// 积分：总分是这一页的主角，下面是各类的积分与逐条记录。
-class ScoresPage extends ConsumerStatefulWidget {
+///
+/// 分类按 [ActivityKind]：形势与政策分讲座与研讨（毕业要求分别计），其余按学生
+/// 凑分的那一级。学校的积分统计只分到小类，所以这里由记录逐条归类再加总。
+class ScoresPage extends ConsumerWidget {
   const ScoresPage({super.key});
 
   @override
-  ConsumerState<ScoresPage> createState() => _ScoresPageState();
-}
-
-class _ScoresPageState extends ConsumerState<ScoresPage> {
-  final _records = <ScoreRecord>[];
-  int? _total;
-  Object? _error;
-  bool _loading = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadMore();
-  }
-
-  Future<void> _loadMore() async {
-    // 出错后点重试，先把错误收起、转为加载中：否则直到结果回来，界面原样不动。
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    final page = _records.length ~/ ActivitiesRepository.pageSize + 1;
-    final result = await AsyncValue.guard(() => ref.read(activitiesRepositoryProvider).scoreRecords(page: page));
-    if (!mounted) return;
-    setState(() {
-      _loading = false;
-      switch (result) {
-        case AsyncData(:final value):
-          _error = null;
-          _total = value.total;
-          _records.addAll(value.records);
-        case AsyncError(:final error):
-          _error = error;
-        case AsyncLoading():
-          throw StateError('AsyncValue.guard 不会返回加载中');
-      }
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = L10n.of(context);
     final t = context.type;
     final locale = Localizations.localeOf(context).toString();
-    final categories = ref.watch(activityScoresProvider);
 
     return Scaffold(
       body: RucPage(
         title: l10n.activitiesScore,
+        onRefresh: () async {
+          ref.invalidate(scoreBreakdownProvider);
+          await ref.read(scoreBreakdownProvider.future);
+        },
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
           RucAsync(
-            value: categories,
-            onRetry: () => ref.invalidate(activityScoresProvider),
-            data: (all) {
-              final earned = [for (final s in all) if (s.activities > 0) s];
-              final total = all.fold<int>(0, (sum, s) => sum + s.score);
+            value: ref.watch(scoreBreakdownProvider),
+            onRetry: () => ref.invalidate(scoreBreakdownProvider),
+            data: (breakdown) => RucAsync(
+              value: ref.watch(activityTypeNamesProvider),
+              onRetry: () => ref.invalidate(activityTypeNamesProvider),
+              data: (names) {
+              String name(ActivityKind kind) => names[kind] ?? (throw StateError('类别 $kind 不在学校给的类别表里'));
+              final kinds = breakdown.byKind;
+              final records = breakdown.records;
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -82,59 +49,40 @@ class _ScoresPageState extends ConsumerState<ScoresPage> {
                     padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.xl),
                     child: Text.rich(
                       TextSpan(children: [
-                        TextSpan(text: '$total', style: t.figureXL),
+                        TextSpan(text: '${breakdown.total}', style: t.figureXL),
                         TextSpan(text: ' ${l10n.activitiesScoreUnit}', style: t.unit),
                       ]),
                     ),
                   ),
-                  for (final (i, s) in earned.indexed)
+                  for (final (i, k) in kinds.indexed)
                     RucGroupedItem(
                       first: i == 0,
-                      last: i == earned.length - 1,
+                      last: i == kinds.length - 1,
                       child: _Line(
-                        title: s.name,
-                        meta: l10n.activityScoreCategoryMeta(s.activities),
-                        value: l10n.activitiesScoreValue(s.score),
+                        title: name(k.kind),
+                        meta: l10n.activityScoreCategoryMeta(k.count),
+                        value: l10n.activitiesScoreValue(k.points),
+                      ),
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.xl, pageInset, Gap.s),
+                    child: Text(l10n.activityScoreRecords, style: t.label),
+                  ),
+                  if (records.isEmpty) RucMessage(text: l10n.activityScoreNone),
+                  for (final (i, r) in records.indexed)
+                    RucGroupedItem(
+                      first: i == 0,
+                      last: i == records.length - 1,
+                      child: _Line(
+                        title: r.record.activity,
+                        meta: [name(r.kind), r.record.kind, DateFormat.yMMMd(locale).format(r.record.time)].join(' · '),
+                        value: l10n.activityScoreRecordValue(r.record.score),
                       ),
                     ),
                 ],
               );
-            },
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.xl, pageInset, Gap.s),
-            child: Text(l10n.activityScoreRecords, style: t.label),
-          ),
-          RucLoadMore(
-            hasMore: _error == null && _total != null && _records.length < _total!,
-            busy: _loading,
-            label: l10n.activitiesLoadMore,
-            onLoadMore: _loadMore,
-            children: [
-              for (final (i, r) in _records.indexed)
-                RucGroupedItem(
-                  first: i == 0,
-                  last: i == _records.length - 1,
-                  child: _Line(
-                    title: r.activity,
-                    meta: [r.kind, DateFormat.yMMMd(locale).format(r.time)].join(' · '),
-                    value: l10n.activityScoreRecordValue(r.score),
-                  ),
-                ),
-            ],
-          ),
-          // 第一页到之前的转圈、取某一页出错，与上面的各类积分一样淡入淡出。
-          RucSwitcher(
-            child: switch ((_error, _total)) {
-              (final Object error, _) => RucAsync(
-                  key: const ValueKey(#error),
-                  value: AsyncError<void>(error, StackTrace.current),
-                  onRetry: _loadMore,
-                  data: (_) => const SizedBox.shrink(),
-                ),
-              (null, null) => KeyedSubtree(key: const ValueKey(#loading), child: RucMessage.loading()),
-              (null, _) => const SizedBox.shrink(key: ValueKey(#none)),
-            },
+              },
+            ),
           ),
         ],
       ),

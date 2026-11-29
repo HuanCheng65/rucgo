@@ -1,0 +1,56 @@
+{
+ "code": 0,
+ "data": {
+  "count": "6",
+  "data": [
+   {
+    "tid": "22",
+    "typename": "形势与政策",
+    "parentid": "95",
+    "schoolid": "235",
+    "status": "1",
+    "statusname": "启用中"
+   },
+   {
+    "tid": "25",
+    "typename": "学术科研类",
+    "parentid": "95",
+    "schoolid": "235",
+    "status": "2",
+    "statusname": "已停用"
+   },
+   {
+    "tid": "27",
+    "typename": "学业辅导类",
+    "parentid": "95",
+    "schoolid": "235",
+    "status": "1",
+    "statusname": "启用中"
+   },
+   {
+    "tid": "33",
+    "typename": "公益服务类",
+    "parentid": "95",
+    "schoolid": "235",
+    "status": "1",
+    "statusname": "启用中"
+   },
+   {
+    "tid": "41",
+    "typename": "文化艺术类",
+    "parentid": "95",
+    "schoolid": "235",
+    "status": "1",
+    "statusname": "启用中"
+   },
+   {
+    "tid": "149",
+    "typename": "美育专题类",
+    "parentid": "95",
+    "schoolid": "235",
+    "status": "1",
+    "statusname": "启用中"
+   }
+  ]
+ }
+}

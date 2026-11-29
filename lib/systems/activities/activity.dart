@@ -31,10 +31,23 @@ Uri? _image(Object? value) {
   return path.isEmpty ? null : _site.resolve(path);
 }
 
-/// 活动列表里的一项（`/campus/v2/getlist`）。
+/// 报名起止没设时学校写的是 `0000-00-00 00:00:00`（2016 年前后的活动多是这样，
+/// 也有要报名的）。只认这一个写法为「没设」，别的认不出照样抛出。
+DateTime? _optionalTime(Object? value, String what) => switch (value) {
+      '0000-00-00 00:00:00' => null,
+      final String text => parseCampusTime(text),
+      _ => throw FormatException('$what 是 ${value.runtimeType}「$value」'),
+    };
+
+/// 0 与空都是「没有」：子类、小类子类没填时服务端两种都给过。
+int? _optionalInt(Object? value, String what) => switch (value) {
+      null || '' => null,
+      _ => switch (_int(value, what)) { 0 => null, final n => n },
+    };
+
+/// 活动列表里的一项（网页「活动列表」页的 `/campus/v2/search`）。
 ///
-/// **每页少于 10 条时服务端只回十几个字段**（没有报名起止、名额、进度），10 条
-/// 以上才是完整的一行，所以列表总按整页取。
+/// 不用首页那个 `getlist`：它的行里没有类别与校区，筛不了。
 class ActivitySummary {
   const ActivitySummary({
     required this.id,
@@ -43,11 +56,11 @@ class ActivitySummary {
     required this.end,
     required this.location,
     required this.poster,
-    required this.sponsors,
+    required this.type,
+    required this.campus,
+    required this.awardsPoints,
     required this.progress,
     required this.registration,
-    required this.registrationOpens,
-    required this.registrationCloses,
     required this.capacity,
     required this.registered,
   });
@@ -59,17 +72,20 @@ class ActivitySummary {
   final String location;
   final Uri? poster;
 
-  /// 主办方名称，如「团委」「物理学院」。
-  final List<String> sponsors;
+  final ActivityType type;
+
+  /// 校区代码（`xq`），如 `zgc`。**不少活动没填**（2026-11-29 实测立德楼的讲座也
+  /// 没填），为 null。
+  final String? campus;
+
+  /// 参加能不能拿积分（`applyscore`）。
+  final bool awardsPoints;
 
   /// 活动进度的说法（`progressname`），如「报名中」「已结束」，原样显示。
   final String progress;
 
   /// 报名情况的说法（`registname`），如「进行中」「已满员」，原样显示。
   final String registration;
-
-  final DateTime registrationOpens;
-  final DateTime registrationCloses;
 
   /// 名额（`allowednum`）与已报名人数（`registernum`）。
   ///
@@ -83,7 +99,7 @@ class ActivitySummary {
     final id = _int(json['aid'], '活动标识');
     String need(String key) {
       final value = json[key];
-      if (value is! String) throw FormatException('活动 $id 的 $key 是 ${value.runtimeType}（列表是否少于 10 条一页？）');
+      if (value is! String) throw FormatException('活动 $id 的 $key 是 ${value.runtimeType}');
       return value;
     }
 
@@ -94,14 +110,11 @@ class ActivitySummary {
       end: parseCampusTime(need('endtime')),
       location: _text(json['location']),
       poster: _image(json['poster']),
-      sponsors: [
-        for (final s in (json['sponsors'] as List? ?? const []))
-          if (_text((s as Map)['gname']).isNotEmpty) _text(s['gname']),
-      ],
+      type: ActivityType.fromJson(json, id),
+      campus: switch (_text(json['xq'])) { '' => null, final code => code },
+      awardsPoints: _int(json['applyscore'], '活动 $id 的 applyscore') == 1,
       progress: need('progressname'),
       registration: need('registname'),
-      registrationOpens: parseCampusTime(need('registbegintime')),
-      registrationCloses: parseCampusTime(need('registendtime')),
       capacity: _int(json['allowednum'], '活动 $id 的名额'),
       registered: _int(json['registernum'], '活动 $id 的报名人数'),
     );
@@ -126,6 +139,7 @@ class ActivityDetail {
     required this.registrationCloses,
     required this.teamOnly,
     required this.extras,
+    required this.type,
   });
 
   final int id;
@@ -145,8 +159,10 @@ class ActivityDetail {
   final Uri? poster;
   final bool needsRegistration;
   final int capacity;
-  final DateTime registrationOpens;
-  final DateTime registrationCloses;
+
+  /// 报名起止；学校没设时为 null（见 [_optionalTime]）。
+  final DateTime? registrationOpens;
+  final DateTime? registrationCloses;
 
   /// 只许团队报名（`yxbmxs` 为 `2`；网页此时不显示个人报名按钮）。
   final bool teamOnly;
@@ -154,6 +170,8 @@ class ActivityDetail {
   /// 发起人建活动时按活动类别填的附加信息（`field`），如「主讲人姓名」「现场指导
   /// 老师」，网页详情页逐条显示为「名称：值」。与报名无关。没填值的不列。
   final List<({String label, String value})> extras;
+
+  final ActivityType type;
 
   factory ActivityDetail.fromJson(Map<String, dynamic> json) {
     final id = _int(json['aid'], '活动标识');
@@ -169,10 +187,11 @@ class ActivityDetail {
       poster: _image(json['poster']),
       needsRegistration: _int(json['needregist'], '活动 $id 的 needregist') == 1,
       capacity: _int(json['allowednum'], '活动 $id 的名额'),
-      registrationOpens: parseCampusTime(json['registbegintime'] as String),
-      registrationCloses: parseCampusTime(json['registendtime'] as String),
+      registrationOpens: _optionalTime(json['registbegintime'], '活动 $id 的报名开始时间'),
+      registrationCloses: _optionalTime(json['registendtime'], '活动 $id 的报名截止时间'),
       teamOnly: _text(json['yxbmxs']) == '2',
       extras: _extras(json['field'], id),
+      type: ActivityType.fromJson(json, id),
     );
   }
 }
@@ -260,6 +279,7 @@ class JoinedActivity {
     required this.end,
     required this.location,
     required this.poster,
+    required this.type,
   });
 
   final int id;
@@ -268,39 +288,123 @@ class JoinedActivity {
   final DateTime end;
   final String location;
   final Uri? poster;
+  final ActivityType type;
 
-  factory JoinedActivity.fromJson(Map<String, dynamic> json) => JoinedActivity(
-        id: _int(json['aid'], '活动标识'),
-        name: _text(json['aname']),
-        begin: parseCampusTime(json['begintime'] as String),
-        end: parseCampusTime(json['endtime'] as String),
-        location: _text(json['location']),
-        poster: _image(json['poster']),
-      );
+  factory JoinedActivity.fromJson(Map<String, dynamic> json) {
+    final id = _int(json['aid'], '活动标识');
+    return JoinedActivity(
+      id: id,
+      name: _text(json['aname']),
+      begin: parseCampusTime(json['begintime'] as String),
+      end: parseCampusTime(json['endtime'] as String),
+      location: _text(json['location']),
+      poster: _image(json['poster']),
+      type: ActivityType.fromJson(json, id),
+    );
+  }
 }
 
-/// 一类活动的积分（`/campus/Score/stats`）。
-class ScoreCategory {
-  const ScoreCategory({required this.name, required this.activities, required this.score});
+/// 活动的类别：大类、小类、小类子类三级（`typelevel1/2/3`），值是类别标识，
+/// 名字另由 `getActivityTypes` 给。
+///
+/// 列表、「我参与的」、详情三处的行都带这三个字段，形状不一：大类是字符串，
+/// 另两级是数或字符串，没有时是 0 或 null。
+class ActivityType {
+  const ActivityType(this.level1, [this.level2, this.level3]);
 
+  final int level1;
+  final int? level2;
+  final int? level3;
+
+  factory ActivityType.fromJson(Map<String, dynamic> json, int id) => ActivityType(
+        _int(json['typelevel1'], '活动 $id 的大类'),
+        _optionalInt(json['typelevel2'], '活动 $id 的小类'),
+        _optionalInt(json['typelevel3'], '活动 $id 的小类子类'),
+      );
+
+  /// 「素质拓展认证」大类。学校的素质拓展学分按它下面的小类分别认定。
+  static const qualityCredits = 95;
+
+  /// 「形势与政策」小类（在素质拓展认证下）。毕业要求讲座、研讨两个子类各自
+  /// 够数，所以它要再往下分一级。
+  static const currentAffairs = 22;
+
+  /// 形势与政策下的两个子类。
+  static const currentAffairsSeminar = 24;
+  static const currentAffairsLecture = 108;
+
+  /// 这个活动在筛选与积分里归哪一类，见 [ActivityKind]。
+  ActivityKind get kind => switch (this) {
+        ActivityType(level2: currentAffairs, level3: final int sub) => ActivityKind(3, sub),
+        ActivityType(level1: qualityCredits, level2: final int small) => ActivityKind(2, small),
+        _ => ActivityKind(1, level1),
+      };
+}
+
+/// 筛选胶囊与积分分项用的一类：取类别树上**学生按它来凑分**的那一级。
+///
+/// - 素质拓展认证是一把伞，按它筛等于没筛，往下取小类（学业辅导类、文化艺术类…）。
+/// - 形势与政策再往下取子类，讲座与研讨分开（毕业要求分别计）。
+/// - 其余大类（「通识讲座」活动、「进学蓄德」读书活动）就是一类，它们的小类
+///   单独拿出来看不懂（「人文社会科学类」「阅读计划」）。
+///
+/// 形势与政策没填子类的，归到形势与政策这个小类本身。
+class ActivityKind {
+  const ActivityKind(this.level, this.id);
+
+  /// 取的是第几级（1 大类、2 小类、3 小类子类）。
+  final int level;
+  final int id;
+
+  @override
+  bool operator ==(Object other) => other is ActivityKind && other.level == level && other.id == id;
+
+  @override
+  int get hashCode => Object.hash(level, id);
+
+  @override
+  String toString() => 'ActivityKind($level, $id)';
+}
+
+/// 类别树上的一项（`/campus/Activity/getActivityTypes`）。停用了的也在里面：
+/// 老活动、老积分还挂在上面，名字照样要。
+class ActivityTypeName {
+  const ActivityTypeName({required this.id, required this.name});
+
+  final int id;
   final String name;
 
-  /// 参与的活动数。
-  final int activities;
-  final int score;
+  factory ActivityTypeName.fromJson(Map<String, dynamic> json) =>
+      ActivityTypeName(id: _int(json['tid'], '类别标识'), name: _text(json['typename']));
+}
 
-  factory ScoreCategory.fromJson(Map<String, dynamic> json) => ScoreCategory(
-        name: _text(json['atypename']),
-        activities: _int(json['join_count'], '参与数'),
-        score: _int(json['join_score'], '积分'),
-      );
+/// 校区（`/campus/v2/code/xq`），如 `zgc`「中关村校区」。
+class Campus {
+  const Campus({required this.code, required this.name});
+
+  final String code;
+  final String name;
+
+  factory Campus.fromJson(Map<String, dynamic> json) => Campus(code: _text(json['value']), name: _text(json['label']));
 }
 
 /// 一条积分记录（`/campus/Score/getUserScore`）。
 class ScoreRecord {
-  const ScoreRecord({required this.activity, required this.category, required this.kind, required this.score, required this.time});
+  const ScoreRecord({
+    required this.activityId,
+    required this.activity,
+    required this.smallType,
+    required this.category,
+    required this.kind,
+    required this.score,
+    required this.time,
+  });
 
+  final int activityId;
   final String activity;
+
+  /// 活动的小类标识（`atype`）。只到小类，讲座还是研讨要回到活动本身去看。
+  final int smallType;
   final String category;
 
   /// 积分的名目（`scoretypename`），如「参与分」。
@@ -311,7 +415,9 @@ class ScoreRecord {
   final DateTime time;
 
   factory ScoreRecord.fromJson(Map<String, dynamic> json) => ScoreRecord(
+        activityId: _int(json['aid'], '积分记录的活动标识'),
         activity: _text(json['aname']),
+        smallType: _int(json['atype'], '积分记录的小类'),
         category: _text(json['atypename']),
         kind: _text(json['scoretypename']),
         score: _int(json['score'], '积分'),

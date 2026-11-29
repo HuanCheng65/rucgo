@@ -29,6 +29,7 @@ class _Repo implements ActivitiesRepository {
     Map<String, Object?> detail = const {},
     this.joinedRows,
     this.scoresFail = false,
+    this.pastRows,
   })
       : _detail = {..._fixture('xwzx_detail')['data'] as Map<String, dynamic>, ...detail};
 
@@ -39,20 +40,40 @@ class _Repo implements ActivitiesRepository {
   final List<Map<String, dynamic>>? joinedRows;
   final bool scoresFail;
 
-  @override
-  Future<({int total, List<ActivitySummary> activities})> activities(ActivityFeed feed, {int page = 1}) async {
-    calls.add('list ${feed.type} $page');
-    return (total: 5, activities: [for (final r in _rows('xwzx_list')) ActivitySummary.fromJson(r)]);
-  }
+  /// 往期、搜索回的行；没给就用列表的样本。
+  final List<Map<String, dynamic>>? pastRows;
 
   @override
   Future<List<ActivitySummary>> upcoming({DateTime? now}) async {
     calls.add('upcoming');
-    return [for (final r in _rows('xwzx_list')) ActivitySummary.fromJson(r)];
+    return [for (final r in _rows('xwzx_search')) ActivitySummary.fromJson(r)];
   }
 
   @override
+  Future<({int total, List<ActivitySummary> activities})> browse({int page = 1, String query = '', ActivityKind? kind}) async {
+    calls.add('browse $page "$query" $kind');
+    final rows = pastRows ?? _rows('xwzx_search');
+    return (total: 40, activities: [for (final r in rows) ActivitySummary.fromJson(r)]);
+  }
+
+  @override
+  Future<Map<ActivityKind, String>> typeNames() async => {
+        for (final (level, file) in [(1, 'root'), (2, '95'), (3, '22')])
+          for (final r in _rows('xwzx_types_$file')) ActivityKind(level, int.parse(r['tid'] as String)): r['typename'] as String,
+      };
+
+  @override
+  Future<List<Campus>> campuses() async =>
+      [for (final r in (_fixture('xwzx_campuses')['data'] as List).cast<Map<String, dynamic>>()) Campus.fromJson(r)];
+
+  @override
   Future<ActivityDetail> detail(int id) async => ActivityDetail.fromJson(_detail);
+
+  @override
+  Future<ActivityType> activityType(int id) async {
+    calls.add('type $id');
+    return ActivityType.fromJson(_detail, id);
+  }
 
   @override
   Future<RegistrationState> registration(int id) async => state;
@@ -78,27 +99,31 @@ class _Repo implements ActivitiesRepository {
       [for (final r in joinedRows ?? _rows('xwzx_joined')) JoinedActivity.fromJson(r)];
 
   @override
-  Future<List<ScoreCategory>> scores() async => scoresFail
+  Future<List<ScoreRecord>> scoreRecords() async => scoresFail
       ? throw const FormatException('不是 JSON')
-      : [for (final r in (_fixture('xwzx_scores')['data'] as List).cast<Map<String, dynamic>>()) ScoreCategory.fromJson(r)];
-
-  @override
-  Future<({int total, List<ScoreRecord> records})> scoreRecords({int page = 1}) async =>
-      (total: 3, records: [for (final r in _rows('xwzx_score_records')) ScoreRecord.fromJson(r)]);
+      : [for (final r in _rows('xwzx_score_records')) ScoreRecord.fromJson(r)];
 
   @override
   dynamic noSuchMethod(Invocation invocation) => throw StateError('测试没用到 ${invocation.memberName}');
 }
 
 class _Prefs implements SharedPreferencesWithCache {
+  final values = <String, String>{};
+
   @override
-  String? getString(String key) => null;
+  String? getString(String key) => values[key];
+
+  @override
+  Future<void> setString(String key, String value) async => values[key] = value;
+
+  @override
+  Future<void> remove(String key) async => values.remove(key);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => throw StateError('活动页不该用到 ${invocation.memberName}');
 }
 
-Future<void> _show(WidgetTester tester, Widget page, _Repo repo) async {
+Future<void> _show(WidgetTester tester, Widget page, _Repo repo, {_Prefs? prefs}) async {
   tester.view.physicalSize = const Size(390 * 3, 844 * 3);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
@@ -106,7 +131,7 @@ Future<void> _show(WidgetTester tester, Widget page, _Repo repo) async {
     retry: (_, _) => null,
     overrides: [
       activitiesRepositoryProvider.overrideWithValue(repo),
-      preferencesProvider.overrideWithValue(_Prefs()),
+      preferencesProvider.overrideWithValue(prefs ?? _Prefs()),
     ],
     child: MaterialApp(
       localizationsDelegates: L10n.localizationsDelegates,
@@ -122,26 +147,100 @@ Future<void> _show(WidgetTester tester, Widget page, _Repo repo) async {
 const _open = RegistrationState(action: RegistrationAction.register, label: '我要报名', note: '', registrationId: null);
 
 void main() {
-  testWidgets('活动：积分总数、按排法翻、还有下一页时能加载更多', (tester) async {
+  /// 列表上的活动名（标题前可能挂着角标，整行是富文本）。
+  Finder named(String name) => find.textContaining(name, findRichText: true);
+
+  testWidgets('活动：形势与政策讲座、研讨各自的积分；类别胶囊带条数，点一下就筛', (tester) async {
     final repo = _Repo(state: _open);
     await _show(tester, const ActivitiesPage(), repo);
-    expect(find.text('60 分', findRichText: true), findsOneWidget);
-    // 标题前可能挂着「可报名」的角标，整行是富文本。
-    expect(find.textContaining('“薪火相传·经典共品”读书会第十期——十字路口的选择', findRichText: true), findsOneWidget);
-    // 默认是「即将开始」：一次取完，没有下一页。
-    expect(repo.calls, contains('upcoming'));
-    expect(find.text('加载更多'), findsNothing);
+    // 样本里讲座一条、研讨两条，各 5 分。
+    expect(find.text('形势与政策讲座'), findsOneWidget);
+    expect(find.text('5 分', findRichText: true), findsOneWidget);
+    expect(find.text('10 分', findRichText: true), findsOneWidget);
+    // 形势与政策的两类排在最前；只列眼下有活动的类别。
+    expect(find.text('全部 6'), findsOneWidget);
+    expect(find.text('形势与政策讲座 2'), findsOneWidget);
+    expect(find.text('形势与政策研讨 2'), findsOneWidget);
+    // 胶囊排得比屏幕宽，后面的在屏幕外。
+    expect(find.text('“进学蓄德”读书活动 1', skipOffstage: false), findsOneWidget);
+    expect(find.text('学业辅导类 1', skipOffstage: false), findsNothing);
 
-    await tester.tap(find.text('最新'));
+    await tester.tap(find.text('形势与政策讲座 2'));
     await tester.pumpAndSettle();
-    expect(repo.calls, contains('list new 1'));
-    expect(find.text('加载更多'), findsOneWidget);
+    expect(named('数学时间'), findsOneWidget);
+    expect(named('尼采《查拉图斯特拉如是说》'), findsOneWidget);
+    expect(named('科普启航'), findsNothing);
   });
 
-  testWidgets('积分没取到：磁贴写明加载失败，不留白', (tester) async {
+  testWidgets('筛选：按校区筛时没填校区的留着；校区记住，其余不记', (tester) async {
+    final prefs = _Prefs();
+    await _show(tester, const ActivitiesPage(), _Repo(state: _open), prefs: prefs);
+    await tester.tap(find.byTooltip('筛选'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('校区'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('通州校区'));
+    await tester.pumpAndSettle();
+    expect(find.text('通州校区'), findsOneWidget);
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+    expect(named('《先锋·人大组歌》'), findsOneWidget);
+    // 立德楼那场没填校区，留着。
+    expect(named('尼采《查拉图斯特拉如是说》'), findsOneWidget);
+    expect(named('数学时间'), findsNothing);
+    expect(find.text('全部 2'), findsOneWidget);
+    expect(prefs.values['activities.campus'], 'tz');
+  });
+
+  testWidgets('筛选：只看报名中的、只看有积分的', (tester) async {
+    await _show(tester, const ActivitiesPage(), _Repo(state: _open));
+    await tester.tap(find.byTooltip('筛选'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('只看报名中的'));
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+    // 已满员、已结束报名的不在了。
+    expect(named('《先锋·人大组歌》'), findsNothing);
+    expect(named('践行光盘行动'), findsNothing);
+    expect(find.text('全部 4'), findsOneWidget);
+  });
+
+  testWidgets('含已结束：往期接在后面，按选中的类别向学校取', (tester) async {
+    final old = {..._rows('xwzx_search').first, 'aid': 1, 'aname': '往年的研讨', 'begintime': '2020-05-01 14:00:00', 'endtime': '2020-05-01 16:00:00'};
+    final repo = _Repo(state: _open, pastRows: [old]);
+    await _show(tester, const ActivitiesPage(), repo);
+    await tester.tap(find.text('形势与政策研讨 2'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('筛选'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('显示已结束的'));
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      named('往年的研讨'),
+      300,
+      scrollable: find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down),
+    );
+    expect(find.text('已结束'), findsOneWidget);
+    expect(repo.calls, contains('browse 1 "" ActivityKind(3, 24)'));
+    expect(find.text('2020年'), findsOneWidget);
+  });
+
+  testWidgets('积分没取到：两块磁贴都写明加载失败，不留白', (tester) async {
     await _show(tester, const ActivitiesPage(), _Repo(state: _open, scoresFail: true));
-    expect(find.text('加载失败'), findsOneWidget);
-    expect(find.text('60 分', findRichText: true), findsNothing);
+    expect(find.text('加载失败'), findsNWidgets(2));
+  });
+
+  testWidgets('搜索：按名称搜，含往期', (tester) async {
+    final repo = _Repo(state: _open);
+    await _show(tester, const ActivitiesPage(), repo);
+    await tester.tap(find.byTooltip('搜索活动'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '读书会');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(repo.calls, contains('browse 1 "读书会" null'));
+    expect(find.text('共 40 个活动'), findsOneWidget);
   });
 
   testWidgets('报了名、还没开始的活动：最近的一个做主角，开始时刻用大号数字', (tester) async {
@@ -154,12 +253,12 @@ void main() {
     await _show(tester, const ActivitiesPage(), _Repo(state: _open, joinedRows: [later, soon, rows[2]]));
     expect(find.text('19:00'), findsOneWidget);
     expect(find.text('${soon['aname']}'), findsOneWidget);
-    // 磁贴上是还没去的场数：已经结束的不算。
-    expect(find.text('2 场', findRichText: true), findsOneWidget);
+    // 大卡上带着还没去的一共几场：已经结束的不算。
+    expect(find.textContaining('共 2 场'), findsOneWidget);
     expect(find.text('${later['aname']}'), findsNothing);
 
-    // 点磁贴进「我参与的」：没结束的在前，参加过的在后。
-    await tester.tap(find.text('2 场', findRichText: true));
+    // 顶栏进「我参与的」：没结束的在前，参加过的在后。
+    await tester.tap(find.byTooltip('我参加的'));
     await tester.pumpAndSettle();
     expect(find.text('我参加的'), findsWidgets);
     expect(find.text('${later['aname']}'), findsOneWidget);
@@ -234,13 +333,21 @@ void main() {
     expect(repo.calls, isNot(contains('register 49650')));
   });
 
-  testWidgets('积分：总分、各类积分与记录', (tester) async {
+  testWidgets('积分：总分、按类别分项（形势与政策分讲座、研讨）、逐条记录', (tester) async {
     await _show(tester, const ScoresPage(), _Repo(state: _open));
-    // 总分是大号数字加单位的富文本，与「素质拓展认证」那一行的「60 分」各一处。
-    expect(find.text('60 分', findRichText: true), findsNWidgets(2));
-    expect(find.text('素质拓展认证'), findsOneWidget);
-    expect(find.text('参加 12 场'), findsOneWidget);
-    expect(find.text('积分记录'), findsOneWidget);
-    expect(find.text('+5'), findsWidgets);
+    expect(find.text('15 分', findRichText: true), findsOneWidget);
+    expect(find.text('形势与政策研讨'), findsOneWidget);
+    expect(find.text('参加 2 场'), findsOneWidget);
+    expect(find.text('形势与政策讲座'), findsOneWidget);
+    expect(find.textContaining('形势与政策研讨 · 参与分'), findsNWidgets(2));
+    expect(find.text('+5'), findsNWidgets(3));
+  });
+
+  testWidgets('积分：不在「我参与的」里的活动，查详情归类', (tester) async {
+    final repo = _Repo(state: _open, joinedRows: [_rows('xwzx_joined').first]);
+    await _show(tester, const ScoresPage(), repo);
+    // 另两条记录的活动查了详情里的类别，样本详情是读书活动。
+    expect(repo.calls, containsAll(['type 90002', 'type 90004']));
+    expect(find.text('“进学蓄德”读书活动'), findsOneWidget);
   });
 }

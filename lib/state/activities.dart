@@ -1,4 +1,4 @@
-/// 学务中心（第二课堂）的状态：活动列表、详情与报名状态、我参与的、积分。
+/// 学务中心（第二课堂）的状态：活动列表与筛选、详情与报名状态、我参与的、积分。
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,18 +12,35 @@ ActivitiesRepository _repo(Ref ref) {
   return ref.watch(activitiesRepositoryProvider);
 }
 
-/// 某种排法的第一页活动。往后翻页由界面自己接着取。
-///
-/// 「即将开始」一次取完、从近到远排，总数就是取到的条数，没有下一页。
-final activitiesProvider = FutureProvider.autoDispose.family<({int total, List<ActivitySummary> activities}), ActivityFeed>(
-  (ref, feed) async {
-    if (feed == ActivityFeed.upcoming) {
-      final all = await _repo(ref).upcoming();
-      return (total: all.length, activities: all);
-    }
-    return _repo(ref).activities(feed);
-  },
-  name: 'activities',
+/// 还没结束的全部活动，从近到远。筛选都在本地做：通常只有一二十个，切条件是
+/// 瞬间的；而且没填校区的活动交给学校筛会被筛掉（见 [ActivitiesRepository.upcoming]）。
+final upcomingActivitiesProvider = FutureProvider.autoDispose<List<ActivitySummary>>(
+  (ref) => _repo(ref).upcoming(),
+  name: 'upcomingActivities',
+);
+
+/// 类别的名字。学校改得极少，取一次一直用。
+final activityTypeNamesProvider = FutureProvider<Map<ActivityKind, String>>(
+  (ref) => _repo(ref).typeNames(),
+  name: 'activityTypeNames',
+);
+
+final activityCampusesProvider = FutureProvider<List<Campus>>(
+  (ref) => _repo(ref).campuses(),
+  name: 'activityCampuses',
+);
+
+/// 按名称搜的第一页（含往期）。往后翻页由界面自己接着取。
+final activitySearchProvider = FutureProvider.autoDispose.family<({int total, List<ActivitySummary> activities}), String>(
+  (ref, query) => _repo(ref).browse(query: query),
+  name: 'activitySearch',
+);
+
+/// 往期活动的第一页（含还没结束的，界面自己去掉），按当前选中的类别交给学校筛。
+final activityHistoryProvider =
+    FutureProvider.autoDispose.family<({int total, List<ActivitySummary> activities}), ActivityKind?>(
+  (ref, kind) => _repo(ref).browse(kind: kind),
+  name: 'activityHistory',
 );
 
 final activityDetailProvider = FutureProvider.autoDispose.family<ActivityDetail, int>(
@@ -43,7 +60,123 @@ final joinedActivitiesProvider = FutureProvider<List<JoinedActivity>>((ref) asyn
   return all..sort((a, b) => b.begin.compareTo(a.begin));
 }, name: 'joinedActivities');
 
-final activityScoresProvider = FutureProvider.autoDispose<List<ScoreCategory>>(
-  (ref) => _repo(ref).scores(),
-  name: 'activityScores',
+/// 一条积分记录与它归的那一类。
+typedef KindedRecord = ({ScoreRecord record, ActivityKind kind});
+
+/// 积分按 [ActivityKind] 分项，形势与政策因此分得出讲座与研讨。
+class ScoreBreakdown {
+  const ScoreBreakdown(this.records);
+
+  /// 从晚到早。
+  final List<KindedRecord> records;
+
+  int get total => records.fold(0, (sum, r) => sum + r.record.score);
+
+  int pointsOf(ActivityKind kind) =>
+      records.where((r) => r.kind == kind).fold(0, (sum, r) => sum + r.record.score);
+
+  /// 各类的分数与记录条数，分数高的在前。
+  List<({ActivityKind kind, int points, int count})> get byKind {
+    final groups = <ActivityKind, List<ScoreRecord>>{};
+    for (final r in records) {
+      (groups[r.kind] ??= []).add(r.record);
+    }
+    return [
+      for (final MapEntry(:key, :value) in groups.entries)
+        (kind: key, points: value.fold(0, (sum, r) => sum + r.score), count: value.length),
+    ]..sort((a, b) => b.points.compareTo(a.points));
+  }
+}
+
+/// 积分记录只标到小类（`atype`），讲座还是研讨要看活动本身的子类。活动的类别从
+/// 「我参与的」里取；不在里面的（比如组织而非参加的活动）逐个查详情里的类别。
+final scoreBreakdownProvider = FutureProvider.autoDispose<ScoreBreakdown>((ref) async {
+  final repo = _repo(ref);
+  final (records, joined) = await (repo.scoreRecords(), ref.watch(joinedActivitiesProvider.future)).wait;
+  final types = {for (final a in joined) a.id: a.type};
+  for (final id in {for (final r in records) r.activityId}.difference(types.keys.toSet())) {
+    types[id] = await repo.activityType(id);
+  }
+  return ScoreBreakdown([
+    for (final r in records..sort((a, b) => b.time.compareTo(a.time))) (record: r, kind: types[r.activityId]!.kind),
+  ]);
+}, name: 'scoreBreakdown');
+
+/// 活动列表的筛选条件。
+class ActivityFilter {
+  const ActivityFilter({
+    this.kind,
+    this.campus,
+    this.openOnly = false,
+    this.pointsOnly = false,
+    this.includeEnded = false,
+  });
+
+  /// 类别胶囊选中的那一类；null 是全部。
+  final ActivityKind? kind;
+
+  /// 校区代码；null 是全部。**没填校区的活动总是留着**：学校里不少活动没填，按
+  /// 校区筛掉它们，用户就看不到本校区的这些活动了。
+  final String? campus;
+
+  /// 只看报名进行中的（列表行的 `registname` 是「进行中」）。这是学校对活动的说法，
+  /// 不代表本人一定能报：名额可能按人群分配，能不能报以详情页为准。
+  final bool openOnly;
+
+  /// 只看参加能拿积分的。
+  final bool pointsOnly;
+
+  /// 列表后面接着显示已结束的活动。
+  final bool includeEnded;
+
+  /// 面板里的几项是否有生效的，顶栏筛选按钮据此标红点。
+  bool get hasSheetFilters => campus != null || openOnly || pointsOnly || includeEnded;
+
+  /// 除了类别以外的条件。类别胶囊上的条数按这个算：点哪个胶囊，看到的就是那么多。
+  bool admitsIgnoringKind(ActivitySummary a) =>
+      (campus == null || a.campus == null || a.campus == campus) &&
+      (!openOnly || a.registration == openRegistration) &&
+      (!pointsOnly || a.awardsPoints);
+
+  bool admits(ActivitySummary a) => (kind == null || a.type.kind == kind) && admitsIgnoringKind(a);
+
+  /// 列表行里「报名进行中」的说法。
+  static const openRegistration = '进行中';
+
+  ActivityFilter copyWith({
+    ActivityKind? Function()? kind,
+    String? Function()? campus,
+    bool? openOnly,
+    bool? pointsOnly,
+    bool? includeEnded,
+  }) =>
+      ActivityFilter(
+        kind: kind == null ? this.kind : kind(),
+        campus: campus == null ? this.campus : campus(),
+        openOnly: openOnly ?? this.openOnly,
+        pointsOnly: pointsOnly ?? this.pointsOnly,
+        includeEnded: includeEnded ?? this.includeEnded,
+      );
+}
+
+/// 上次选的校区，下次打开照用。其余条件离开活动页就清掉。
+const activityCampusKey = 'activities.campus';
+
+class ActivityFilterNotifier extends Notifier<ActivityFilter> {
+  @override
+  ActivityFilter build() => ActivityFilter(campus: ref.watch(preferencesProvider).getString(activityCampusKey));
+
+  Future<void> set(ActivityFilter next) async {
+    final campusChanged = next.campus != state.campus;
+    state = next;
+    if (!campusChanged) return;
+    final prefs = ref.read(preferencesProvider);
+    final campus = next.campus;
+    await (campus == null ? prefs.remove(activityCampusKey) : prefs.setString(activityCampusKey, campus));
+  }
+}
+
+final activityFilterProvider = NotifierProvider.autoDispose<ActivityFilterNotifier, ActivityFilter>(
+  ActivityFilterNotifier.new,
+  name: 'activityFilter',
 );

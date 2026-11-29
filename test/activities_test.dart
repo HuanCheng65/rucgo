@@ -62,38 +62,52 @@ void main() {
   });
 
   group('活动列表', () {
-    test('完整的一行：时间、地点、主办方、报名起止与名额', () {
-      final a = ActivitySummary.fromJson(_rows('xwzx_list').first);
-      expect(a.name, '“薪火相传·经典共品”读书会第十期——十字路口的选择');
-      expect(a.begin, DateTime(2026, 12, 2, 19));
-      expect(a.end, DateTime(2026, 12, 2, 20, 30));
-      expect(a.location, '教三3305');
-      expect(a.sponsors, ['中共党史党建学院2024级本科生班']);
+    test('一行：时间、地点、类别、校区、积分、报名情况', () {
+      final a = ActivitySummary.fromJson(_rows('xwzx_search').first);
+      expect(a.name, '科普启航 | 2026年12月9日科普宣讲');
+      expect(a.begin, DateTime(2026, 12, 9, 13, 30));
+      expect(a.end, DateTime(2026, 12, 9, 16, 30));
+      expect(a.location, '中国科学院附属玉泉小学');
+      expect((a.type.level1, a.type.level2, a.type.level3), (95, 22, 24));
+      expect((a.campus, a.awardsPoints), ('zgc', true));
       expect((a.progress, a.registration), ('报名中', '进行中'));
-      expect(a.registrationCloses, DateTime(2026, 12, 2, 18, 59));
-      expect((a.capacity, a.registered), (45, 0));
+      expect((a.capacity, a.registered), (60, 0));
       expect(a.poster?.host, 'xwzx.ruc.edu.cn');
     });
 
-    test('每页少于 10 条时服务端回的精简行缺字段，要抛出而不是当作空', () {
-      final slim = {..._rows('xwzx_list').first}
-        ..remove('registbegintime')
-        ..remove('registendtime')
-        ..remove('allowednum')
-        ..remove('registernum');
+    test('没填校区是 null；没有小类子类是 null，不是 0', () {
+      final rows = _rows('xwzx_search');
+      expect(ActivitySummary.fromJson(rows[1]).campus, isNull);
+      final noSub = ActivitySummary.fromJson(rows.last);
+      expect((noSub.type.level2, noSub.type.level3), (33, null));
+    });
+
+    test('多年前的活动报名起止写成全 0：列表照常解析，详情里是没设', () {
+      final old = {..._rows('xwzx_search').first, 'registbegintime': '0000-00-00 00:00:00', 'registendtime': '0000-00-00 00:00:00'};
+      expect(ActivitySummary.fromJson(old).name, isNotEmpty);
+      final detail = ActivityDetail.fromJson({..._fixture('xwzx_detail')['data'] as Map<String, dynamic>, ...old});
+      expect((detail.registrationOpens, detail.registrationCloses), (null, null));
+      expect(
+        () => ActivityDetail.fromJson({..._fixture('xwzx_detail')['data'] as Map<String, dynamic>, 'registendtime': '2026-13'}),
+        throwsFormatException,
+      );
+    });
+
+    test('缺字段就抛出，不当作空', () {
+      final slim = {..._rows('xwzx_search').first}..remove('registname');
       expect(() => ActivitySummary.fromJson(slim), throwsFormatException);
     });
 
     test('即将开始：从第一页往后取到出现已结束的为止，再从近到远排', () async {
-      final rows = _rows('xwzx_list');
+      final rows = _rows('xwzx_search');
       Map<String, dynamic> row(int id, String begin, String end) =>
           {...rows.first, 'aid': id, 'begintime': begin, 'endtime': end};
       Map<String, dynamic> page(List<Map<String, dynamic>> data) => {
             'code': 0,
-            'data': {'count': 28006, 'data': data},
+            'data': {'total': 28006, 'data': data},
           };
       final sessions = _Sessions({
-        'GET /campus/v2/getlist': [
+        'POST /campus/v2/search': [
           // 服务端按开始时间从晚到早：没结束的在前。
           page([row(3, '2026-12-09 13:30:00', '2026-12-09 16:30:00'), row(2, '2026-12-06 14:30:00', '2026-12-06 18:30:00')]),
           page([row(1, '2026-11-29 14:00:00', '2026-12-09 17:00:00'), row(9, '2026-11-28 10:00:00', '2026-11-28 12:00:00')]),
@@ -102,17 +116,58 @@ void main() {
       final list = await ActivitiesRepository(sessions).upcoming(now: DateTime(2026, 11, 29, 4));
       expect([for (final a in list) a.id], [1, 2, 3]);
       expect(sessions.sent, hasLength(2));
-      expect(sessions.sent.first, contains('type=coming'));
+      // 不带类别、不带校区；网页的「报名名额」条件一带就超时，不发。
+      expect(sessions.sent.first, contains('typelevel1: 0'));
+      expect(sessions.sent.first, contains('xq: ,'));
+      expect(sessions.sent.first, isNot(contains('canregist')));
     });
 
-    test('按整页取，带排法与页码', () async {
+    test('往期按类别交给学校筛：形势与政策讲座带上三级', () async {
       final sessions = _Sessions({
-        'GET /campus/v2/getlist': [_fixture('xwzx_list')],
+        'POST /campus/v2/search': [_fixture('xwzx_search'), _fixture('xwzx_search')],
       });
-      final page = await ActivitiesRepository(sessions).activities(ActivityFeed.upcoming, page: 2);
-      expect(page.activities, hasLength(3));
-      expect(page.total, greaterThan(1000));
-      expect(sessions.sent.single, 'GET /campus/v2/getlist?type=coming&perpage=20&page=2');
+      final repo = ActivitiesRepository(sessions);
+      final page = await repo.browse(page: 2, kind: const ActivityKind(3, 108));
+      expect((page.total, page.activities.length), (28006, 6));
+      expect(sessions.sent.single, allOf(contains('page: 2'), contains('typelevel1: 95'), contains('typelevel2: 22'),
+          contains('typelevel3: 108')));
+      await repo.browse(query: '读书会');
+      expect(sessions.sent.last, allOf(contains('query: 读书会'), contains('typelevel1: 0')));
+    });
+
+    test('类别名：大类、素质拓展认证的小类、形势与政策的子类', () async {
+      final sessions = _Sessions({
+        'POST /campus/Activity/getActivityTypes': [
+          _fixture('xwzx_types_root'),
+          _fixture('xwzx_types_95'),
+          _fixture('xwzx_types_22'),
+        ],
+      });
+      final names = await ActivitiesRepository(sessions).typeNames();
+      expect(names[const ActivityKind(1, 132)], '“通识讲座”活动');
+      expect(names[const ActivityKind(2, 27)], '学业辅导类');
+      expect(names[const ActivityKind(3, 108)], '形势与政策讲座');
+      // 停用了的也要：老活动、老积分还挂在上面。
+      expect(names[const ActivityKind(1, 96)], '我和我的祖国');
+      expect(sessions.sent, ['POST /campus/Activity/getActivityTypes {}',
+          'POST /campus/Activity/getActivityTypes {parentid: 95}', 'POST /campus/Activity/getActivityTypes {parentid: 22}']);
+    });
+
+    test('校区', () async {
+      final sessions = _Sessions({'GET /campus/v2/code/xq': [_fixture('xwzx_campuses')]});
+      final campuses = await ActivitiesRepository(sessions).campuses();
+      expect([for (final c in campuses) (c.code, c.name)], [('zgc', '中关村校区'), ('tz', '通州校区'), ('suz', '苏州校区')]);
+    });
+  });
+
+  group('类别归到哪一类', () {
+    test('形势与政策分讲座、研讨；素质拓展认证取小类；其余取大类', () {
+      expect(const ActivityType(95, 22, 108).kind, const ActivityKind(3, 108));
+      expect(const ActivityType(95, 22, 24).kind, const ActivityKind(3, 24));
+      expect(const ActivityType(95, 22).kind, const ActivityKind(2, 22));
+      expect(const ActivityType(95, 33).kind, const ActivityKind(2, 33));
+      expect(const ActivityType(144, 145, 147).kind, const ActivityKind(1, 144));
+      expect(const ActivityType(95).kind, const ActivityKind(1, 95));
     });
   });
 
@@ -233,15 +288,24 @@ void main() {
       expect(ActivitiesRepository(sessions).joined(), throwsFormatException);
     });
 
-    test('积分：各类的参与数与分数', () {
-      final rows = (_fixture('xwzx_scores')['data'] as List).cast<Map<String, dynamic>>();
-      final scores = [for (final r in rows) ScoreCategory.fromJson(r)];
-      expect(scores, hasLength(8));
-      expect((scores.first.name, scores.first.activities, scores.first.score), ('素质拓展认证', 12, 60));
+    test('积分记录：按页取完', () async {
+      final page = _fixture('xwzx_score_records');
+      final rows = (page['data'] as Map)['data'] as List;
+      Map<String, dynamic> part(List slice) => {
+            'code': 0,
+            'data': {'count': '${rows.length}', 'data': slice},
+          };
+      final sessions = _Sessions({
+        'POST /campus/Score/getUserScore': [part(rows.sublist(0, 2)), part(rows.sublist(2))],
+      });
+      final records = await ActivitiesRepository(sessions).scoreRecords();
+      expect(records, hasLength(rows.length));
+      expect(sessions.sent.last, contains('curpage: 2'));
     });
 
     test('积分记录：时间不带秒', () {
       final r = ScoreRecord.fromJson(_rows('xwzx_score_records').first);
+      expect((r.activityId, r.smallType), (90001, 22));
       expect((r.category, r.kind, r.score), ('素质拓展认证', '参与分', 5));
       expect(r.time, DateTime(2025, 10, 1, 16));
     });

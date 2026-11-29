@@ -426,11 +426,15 @@ class RucSearchField extends StatelessWidget {
     required this.hint,
     required this.onSubmitted,
     this.onPage = false,
+    this.autofocus = false,
   });
 
   final TextEditingController controller;
   final String hint;
   final ValueChanged<String> onSubmitted;
+
+  /// 一进页面就该输入的（专门的搜索页）弹出键盘。
+  final bool autofocus;
 
   /// 直接压在页面底色上（服务页、通知页）时用白底；放在白色面板里时用浅灰底，
   /// 否则白底叠白底，看不出这里能输入。
@@ -455,6 +459,7 @@ class RucSearchField extends StatelessWidget {
           Expanded(
             child: TextField(
               controller: controller,
+              autofocus: autofocus,
               style: t.rowTitle,
               textInputAction: TextInputAction.search,
               onSubmitted: onSubmitted,

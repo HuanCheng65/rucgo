@@ -1,0 +1,17 @@
+{
+ "code": 0,
+ "data": [
+  {
+   "value": "zgc",
+   "label": "中关村校区"
+  },
+  {
+   "value": "tz",
+   "label": "通州校区"
+  },
+  {
+   "value": "suz",
+   "label": "苏州校区"
+  }
+ ]
+}
