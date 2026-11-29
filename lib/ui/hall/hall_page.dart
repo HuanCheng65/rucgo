@@ -371,7 +371,15 @@ class _Entry extends StatelessWidget {
         child: Row(
           children: [
             Expanded(child: Text(title, style: t.rowTitle)),
-            if (trailing case final String text) Text(text, style: t.rowMeta.copyWith(color: marked ? c.brand : null)),
+            // 计数取到以后才有：淡入，不凭空冒出来。数变了原地更新。
+            RucSwitcher(
+              alignment: Alignment.centerRight,
+              child: switch (trailing) {
+                final String text =>
+                  Text(text, key: const ValueKey(true), style: t.rowMeta.copyWith(color: marked ? c.brand : null)),
+                null => const SizedBox.shrink(key: ValueKey(false)),
+              },
+            ),
             const SizedBox(width: Gap.xs),
             Icon(external ? Icons.north_east_rounded : Icons.chevron_right, size: 18, color: c.textTertiary),
           ],

@@ -390,10 +390,16 @@ class RucChip extends StatelessWidget {
           },
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: 10),
-            child: Text(
-              label,
-              style: (selected ? t.button : t.rowTitle)
-                  .copyWith(color: Color.lerp(c.textPrimary, c.surface, on)),
+            // 胶囊上的字可能换（课程查询的学期胶囊显示所选学期）：新旧交替，不硬切。
+            child: RucSwitcher(
+              fast: true,
+              alignment: Alignment.center,
+              child: Text(
+                label,
+                key: ValueKey(label),
+                style: (selected ? t.button : t.rowTitle)
+                    .copyWith(color: Color.lerp(c.textPrimary, c.surface, on)),
+              ),
             ),
           ),
         ),
