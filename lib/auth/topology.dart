@@ -18,6 +18,7 @@ library;
 import 'package:dio/dio.dart';
 
 import '../l10n/l10n.dart';
+import '../net/webvpn.dart';
 import 'credentials.dart';
 import 'request_signing.dart';
 
@@ -125,6 +126,7 @@ enum SystemId {
   studentAffairs,
   graduateCourses,
   graduatePlan,
+  webvpn,
 }
 
 class RemoteSystem {
@@ -596,6 +598,20 @@ final studentAffairsSystem = RemoteSystem(
   ],
 );
 
+/// 学校的 WebVPN 网关。
+///
+/// 它不是一个有数据可取的系统，而是挡在一批系统前面的一道门，只在校外出现（见
+/// [WebVpn]）。单列成一个系统，是为了让「网关登录不上」有自己的归属：CAS 会话
+/// 没了时抛的 [SessionExpired] 指向它，界面据此唤起 CAS 登录，再用它的探针确认
+/// 网关进得去——拿被拦的那个系统去验，在校内验过了也说明不了网关。
+final webvpnSystem = RemoteSystem(
+  id: SystemId.webvpn,
+  provider: casProvider,
+  probe: WebVpn.signIn,
+  isUnauthenticated: terminatesAt('cas.ruc.edu.cn', '/cas/login'),
+  cookiePaths: [Uri.parse('https://${WebVpn.host}/')],
+);
+
 final systems = [
   portalSystem,
   graduateSystem,
@@ -611,6 +627,7 @@ final systems = [
   studentAffairsSystem,
   graduateCoursesSystem,
   graduatePlanSystem,
+  webvpnSystem,
 ];
 
 // ---------------------------------------------------------------------------
@@ -640,5 +657,6 @@ extension SystemLabel on RemoteSystem {
         SystemId.studentAffairs => l10n.systemStudentAffairs,
         SystemId.graduateCourses => l10n.systemGraduateCourses,
         SystemId.graduatePlan => l10n.systemGraduatePlan,
+        SystemId.webvpn => l10n.systemWebvpn,
       };
 }

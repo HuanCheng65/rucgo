@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:dio_cookie_manager/dio_cookie_manager.dart';
 
 import '../auth/topology.dart';
+import 'webvpn.dart';
 
 /// 系统明确不让当前身份用，并且说了原因（或者把人送到了它的错误页）。
 ///
@@ -154,11 +155,11 @@ class RucHttp {
   }) =>
       _settle(system, url, () async {
         Future<(Uri, Response<dynamic>)> once() async {
-          final response = await _dio.postUri<dynamic>(
-            url,
-            data: body(),
-            options: Options(headers: {'Referer': '${url.origin}/', ...headers}),
-          );
+          final response = await _throughGateway(() => _dio.postUri<dynamic>(
+                url,
+                data: body(),
+                options: Options(headers: {'Referer': '${url.origin}/', ...headers}),
+              ));
           final location = response.headers.value('location');
           return (location == null ? url : url.resolve(location), response);
         }
@@ -184,7 +185,7 @@ class RucHttp {
     Map<String, String> fields,
     Map<String, String> headers,
   ) async {
-    final response = await _dio.postUri<dynamic>(
+    final response = await _throughGateway(() => _dio.postUri<dynamic>(
       url,
       data: fields,
       options: Options(
@@ -193,7 +194,7 @@ class RucHttp {
         // 实测与浏览器发的那一份逐字节相同。
         headers: {'Referer': '${url.origin}/', ...headers},
       ),
-    );
+    ));
     final location = response.headers.value('location');
     return (location == null ? url : url.resolve(location), response);
   }
@@ -242,8 +243,8 @@ class RucHttp {
   /// 非 2xx 直接抛出：这个方法只用在有副作用的调用上（如标记已读），失败了必须
   /// 让调用方知道，不能当作没发生。
   Future<void> post(Uri url, {Map<String, String> headers = const {}}) async {
-    final response =
-        await _dio.postUri<dynamic>(url, options: Options(headers: headers));
+    final response = await _throughGateway(
+        () => _dio.postUri<dynamic>(url, options: Options(headers: headers)));
     final status = response.statusCode!;
     if (status < 200 || status >= 300) {
       throw StateError('POST $url 返回 $status');
@@ -252,8 +253,8 @@ class RucHttp {
 
   /// 同 [post]，但是 GET。也只用在有副作用的调用上。
   Future<void> ping(Uri url, {Map<String, String> headers = const {}}) async {
-    final response =
-        await _dio.getUri<dynamic>(url, options: Options(headers: headers));
+    final response = await _throughGateway(
+        () => _dio.getUri<dynamic>(url, options: Options(headers: headers)));
     final status = response.statusCode!;
     if (status < 200 || status >= 300) {
       throw StateError('GET $url 返回 $status');
@@ -273,11 +274,11 @@ class RucHttp {
     RemoteSystem system, {
     Map<String, String> headers = const {},
   }) async {
-    final response = await _dio.postUri<dynamic>(
-      url,
-      data: body,
-      options: Options(headers: {'Referer': '${url.origin}/', ...headers}),
-    );
+    final response = await _throughGateway(() => _dio.postUri<dynamic>(
+          url,
+          data: body,
+          options: Options(headers: {'Referer': '${url.origin}/', ...headers}),
+        ));
 
     if (system.isUnauthenticated(url, response)) {
       throw SessionExpired(system, url, url, response);
@@ -304,7 +305,8 @@ class RucHttp {
   /// 4xx 都是要读取的信息），而 dio 的下载会把错误页原样写进目标文件——不检查的
   /// 话，用户点开的会是一个后缀为 .docx 的 HTML 登录页。
   Future<void> download(Uri url, String savePath) async {
-    final response = await _dio.downloadUri(url, savePath);
+    final response =
+        await _throughGateway(() => _dio.downloadUri(url, savePath));
     final status = response.statusCode!;
     final type = response.headers.value('content-type') ?? '';
 
@@ -333,10 +335,14 @@ class RucHttp {
   /// dart:io 的 HttpClient 在内部完成，中间跳转不经过 dio 的拦截器，跳转响应上的
   /// Set-Cookie 因此不会进入 Cookie 罐。而单点登录流程恰恰就是由一串携带
   /// Set-Cookie 的 302 组成的——各子系统的会话正是在这些跳转里被签发的。
+  ///
+  /// [gated] 为 false 时不处理 WebVPN 网关的拦截，只给登录网关本身用，见
+  /// [_signInGateway]。
   Future<(Uri, Response<dynamic>)> _follow(
     Uri url, {
     Map<String, String> headers = const {},
     List<String>? hops,
+    bool gated = true,
   }) async {
     var current = url;
     // 首个请求的来源页取目标站点自身的根地址；其后每一跳都以上一跳的地址为来源，
@@ -344,13 +350,16 @@ class RucHttp {
     var referer = '${url.origin}/';
 
     for (var hop = 0; hop < _maxHops; hop++) {
-      final response = await _dio.getUri<dynamic>(
-        current,
-        // 只补 Referer 与调用方给的凭据头。**不要在这里加 X-Requested-With**：
-        // 实测同一个未登录请求，不带该头返回 302 跳认证方，带上则返回 401 且不
-        // 跳转。整个换票流程依赖跟随那个 302，统一附加会直接废掉登录链路。
-        options: Options(headers: {'Referer': referer, ...headers}),
-      );
+      final hopUrl = current;
+      final hopReferer = referer;
+      Future<Response<dynamic>> send() => _dio.getUri<dynamic>(
+            hopUrl,
+            // 只补 Referer 与调用方给的凭据头。**不要在这里加 X-Requested-With**：
+            // 实测同一个未登录请求，不带该头返回 302 跳认证方，带上则返回 401 且不
+            // 跳转。整个换票流程依赖跟随那个 302，统一附加会直接废掉登录链路。
+            options: Options(headers: {'Referer': hopReferer, ...headers}),
+          );
+      final response = gated ? await _throughGateway(send) : await send();
       final status = response.statusCode!;
       hops?.add('$status  $current');
 
@@ -365,6 +374,55 @@ class RucHttp {
     }
 
     throw StateError('$url 的重定向超过 $_maxHops 跳，疑似循环');
+  }
+
+  /// 正在进行的网关登录。并发的请求同时被拦时共用这一次，不各登一遍。
+  Future<void>? _gatewaySignIn;
+
+  /// 发一个请求；被 WebVPN 网关拦下时先登录网关，再把同一个请求重发一次。
+  ///
+  /// 只在校外发生：校内来源网关一律放行（见 [WebVpn]）。拦截表现为 302 跳到网关
+  /// 的登录页，**必须在各系统自己的判据之前处理**：否则微人大在校外的链条停在网关
+  /// 登录页，看起来既不是它的登录页也不是业务页，会被当成没见过的情况报错。
+  ///
+  /// [send] 每次现造请求：多部分表单的请求体发过一次就不能再发。
+  ///
+  /// 只重发一次。登录成功了却还被拦，说明凭据没有生效（Cookie 没存进罐子，或者网关
+  /// 换了凭据的形式），直接抛出，不反复登录。
+  Future<Response<T>> _throughGateway<T>(
+      Future<Response<T>> Function() send) async {
+    final response = await send();
+    if (!_stoppedByGateway(response)) return response;
+
+    await (_gatewaySignIn ??=
+        _signInGateway().whenComplete(() => _gatewaySignIn = null));
+
+    final retried = await send();
+    if (_stoppedByGateway(retried)) {
+      throw StateError('已登录 WebVPN，${retried.requestOptions.uri} 仍被网关拦到登录页');
+    }
+    return retried;
+  }
+
+  static bool _stoppedByGateway(Response<dynamic> response) {
+    final location = response.headers.value('location');
+    return _redirects(response) &&
+        location != null &&
+        WebVpn.isLoginPage(response.requestOptions.uri.resolve(location));
+  }
+
+  /// 用 Cookie 罐里的 CAS 会话登录网关。
+  ///
+  /// 链条停在 CAS 登录页是 CAS 本身没登录，抛 [SessionExpired] 交给界面唤起登录；
+  /// 停在门户以外的别处则是网关的登录流程变了，抛出并写明停在哪里。
+  Future<void> _signInGateway() async {
+    final (terminal, response) = await _follow(WebVpn.signIn, gated: false);
+    if (WebVpn.isPortal(terminal)) return;
+    if (webvpnSystem.isUnauthenticated(terminal, response)) {
+      throw SessionExpired(webvpnSystem, WebVpn.signIn, terminal, response);
+    }
+    throw StateError('WebVPN 登录停在 $terminal（HTTP ${response.statusCode}），'
+        '没有进入网关门户——网关的登录流程可能变了');
   }
 
   /// 同一个站点把自己从 https 跳到 http 时，照浏览器的做法换回 https。

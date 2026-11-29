@@ -139,10 +139,12 @@ class SessionManager {
   ) async {
     try {
       return await send();
-    } on SessionExpired {
+    } on SessionExpired catch (expired) {
       // 缓存的凭据头是从旧登录态换来的，一并丢掉，重试时重新握手。
       _forgetRejected(system);
-      await store.harvest(system.provider.cookieOrigins);
+      // 采集的是**失效的那一方**，不一定是本系统的认证方：微人大在校外先要过
+      // WebVPN 网关，网关靠的是 CAS。只采微人大的，CAS 那份旧会话补不回来。
+      await store.harvest(expired.provider.cookieOrigins);
     }
 
     try {

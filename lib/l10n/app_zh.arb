@@ -1160,6 +1160,7 @@
   "creditLevelUnknown": "不支持查询{level}的学分进度",
   "@creditLevelUnknown": {"placeholders": {"level": {"type": "String"}}},
   "systemGraduatePlan": "研究生系统·培养方案（yjs2）",
+  "systemWebvpn": "WebVPN（webvpn）",
   "featureCourseSearch": "课程查询",
   "courseSearchHint": "课程名、代码、教师或教室",
   "courseSearchEmpty": "未找到符合条件的课程",

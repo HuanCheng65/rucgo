@@ -871,6 +871,7 @@
   "creditOpenJw": "Open academic affairs",
   "creditLevelUnknown": "Credit progress isn't available for {level}",
   "systemGraduatePlan": "Graduate system · study plan (yjs2)",
+  "systemWebvpn": "WebVPN (webvpn)",
   "featureCourseSearch": "Course search",
   "courseSearchHint": "Course, code, teacher or room",
   "courseSearchEmpty": "No matching courses",

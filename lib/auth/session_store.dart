@@ -4,6 +4,8 @@ import 'package:cookie_jar/cookie_jar.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart' as webview;
 import 'package:path_provider/path_provider.dart';
 
+import '../net/webvpn.dart';
+
 /// 原生侧的 Cookie 罐，以及把 WebView 里的登录态搬运过来的通道。
 ///
 /// 整个架构的地基就在这里：用户在 WebView 里真人登录一次，登录态以 Cookie
@@ -48,7 +50,11 @@ class SessionStore {
           .getCookies(url: webview.WebUri(origin.toString()));
       final fresh = [
         for (final c in cookies)
-          if (seen.add(c.name))
+          // WebVPN 网关的 Cookie 作用于整个 .ruc.edu.cn，所以查哪个来源都会连带
+          // 返回。不能搬：原生这边会自己登录网关、领一份带 Domain 的，搬来的这份
+          // 则成了某个主机上永不更新的副本，与之同时发出。网关只认先出现的那个
+          // （2026-11-29 实测），副本一旧，原生请求就再也过不了网关。
+          if (!WebVpn.cookieNames.contains(c.name) && seen.add(c.name))
             // 路径写死在根上。WebView 给的是不含 Path 的裸键值对，若不指定，
             // Cookie 罐会拿**查询时用的那个地址**的路径去填——那是我们自己的
             // 查法，不是这条 Cookie 的属性。CAS 的 SESSION 就是这样被存成

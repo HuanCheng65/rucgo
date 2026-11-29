@@ -8,6 +8,7 @@ import '../design/page.dart';
 import '../design/tokens.dart';
 import '../l10n/l10n.dart';
 import '../net/http_client.dart';
+import 'webvpn_pass.dart';
 
 /// 真人登录界面。
 ///
@@ -40,6 +41,7 @@ class LoginPage extends StatefulWidget {
 }
 
 class _LoginPageState extends State<LoginPage> {
+  final _webVpn = WebVpnPass();
   String? _status;
   bool _checking = false;
   bool _againAfterCurrent = false;
@@ -104,7 +106,11 @@ class _LoginPageState extends State<LoginPage> {
           initialUrlRequest: URLRequest(
             url: WebUri((widget.entry ?? widget.provider.loginEntry).toString()),
           ),
-          onLoadStop: (controller, url) => _checkAfterLoad(),
+          onLoadStop: (controller, url) async {
+            // 微人大的登录页在校外也挡在网关后面。
+            await _webVpn.onLoadStop(controller, url);
+            await _checkAfterLoad();
+          },
         ),
       ),
     );

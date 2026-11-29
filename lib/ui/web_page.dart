@@ -11,6 +11,7 @@ import '../state/dependencies.dart';
 import '../systems/downloads.dart';
 import '../l10n/l10n.dart';
 import 'login_page.dart';
+import 'webvpn_pass.dart';
 
 /// 在应用内打开一个校内页面。
 ///
@@ -67,6 +68,7 @@ class WebPage extends ConsumerStatefulWidget {
 
 class _WebPageState extends ConsumerState<WebPage> {
   InAppWebViewController? _controller;
+  final _webVpn = WebVpnPass();
   String? _pageTitle;
   double _progress = 0;
 
@@ -176,6 +178,7 @@ class _WebPageState extends ConsumerState<WebPage> {
               if (mounted) setState(() => _progress = progress / 100);
             },
             onLoadStop: (controller, url) async {
+              await _webVpn.onLoadStop(controller, url);
               await controller.evaluateJavascript(source: _unlockZoom);
             },
             onDownloadStarting: (controller, request) async {
