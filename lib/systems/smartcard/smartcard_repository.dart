@@ -379,7 +379,16 @@ class SmartcardRepository {
     } catch (e) {
       throw FeeOutcomeUnknown(e);
     }
-    openEnvelope(body);
+    // 只有明说的 false 才算没扣；`success` 缺了或不是布尔值，同样说不清。
+    switch (body['success']) {
+      case true:
+        return;
+      case false:
+        openEnvelope(body);
+      default:
+        throw FeeOutcomeUnknown(
+            FormatException('扣款回包的 success：${describeJsonShape(body)}'));
+    }
   }
 
   /// 网页电费页交的金额是 JS 数字：整元时没有小数点。

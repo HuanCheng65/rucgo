@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/auth/topology.dart';
+import 'package:rucgo/design/components.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/net/http_client.dart';
 import 'package:rucgo/l10n/l10n.dart';
@@ -126,10 +127,14 @@ class _FakeCard implements SmartcardRepository {
   /// 交上去的缴费，按先后。
   final fees = <String>[];
 
+  /// 不为空时缴费停在这里，等它完成。
+  Completer<void>? feeHold;
+
   @override
   Future<void> payElectricity(MyDorm dorm,
       {required int kwh, required int cents}) async {
     fees.add('电费 ${dorm.room.number} $kwh $cents');
+    if (feeHold case final hold?) await hold.future;
     if (feeError case final error?) throw error;
   }
 
@@ -370,6 +375,29 @@ void main() {
 
     await payOneKwh(tester);
     expect(card.fees, ['电费 532 1 49']);
+    expect(find.text('已缴费'), findsOneWidget);
+  });
+
+  testWidgets('缴电费：交的途中再点、按返回都没用，只交一次', (tester) async {
+    final card = await openPowerSheet(tester);
+    final hold = card.feeHold = Completer<void>();
+    await tester.tap(find.text('1'));
+    await tester.pump();
+    await tester.tap(find.text('缴费 ¥0.49'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('缴费'));
+    await tester.pump();
+
+    await tester.tap(find.byType(RucButton).last, warnIfMissed: false);
+    await tester.pump();
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await tester.tapAt(const Offset(195, 40));
+    await tester.pump();
+    expect(card.fees, hasLength(1));
+
+    hold.complete();
+    await tester.pumpAndSettle();
     expect(find.text('已缴费'), findsOneWidget);
   });
 

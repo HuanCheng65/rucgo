@@ -211,14 +211,15 @@ class _NetFeeSheetState extends ConsumerState<NetFeeSheet> with _FeeFlow {
         ),
         const SizedBox(height: Gap.l),
         _PayButton(
-          cents: invalid ? null : cents,
+          // 确认框要写明给哪个账号充，账号取到之前不让交。
+          cents: invalid || account == null ? null : cents,
           paying: paying,
           color: c.textSecondary,
           invalidText: invalid ? l10n.netFeeInvalid : null,
           onPay: (cents) => pay(
             context,
             confirmTitle: l10n.netFeeTitle,
-            confirmBody: l10n.netFeeConfirm(account ?? '', yuanSign(cents)),
+            confirmBody: l10n.netFeeConfirm(account!, yuanSign(cents)),
             run: () => ref.read(smartcardRepositoryProvider).payNetFee(cents),
           ),
         ),
@@ -231,7 +232,9 @@ Future<void> _openSheet(BuildContext context, Widget sheet) =>
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      showDragHandle: true,
+      // 不能拖下去关：拖动关面板不经过 PopScope，交费中途被拖走，结局（包括「未收到
+      // 结果」）就没人看见了。不在交费时，点面板外或返回照样能关。
+      enableDrag: false,
       backgroundColor: context.colors.surface,
       builder: (_) => sheet,
     );
@@ -394,7 +397,7 @@ class _SheetFrame extends StatelessWidget {
         child: Padding(
           padding: EdgeInsets.fromLTRB(
             Gap.xl,
-            0,
+            Gap.xl,
             Gap.xl,
             Gap.xl + MediaQuery.viewInsetsOf(context).bottom,
           ),
