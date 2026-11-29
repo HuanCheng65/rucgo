@@ -44,9 +44,6 @@ class AppShell extends ConsumerStatefulWidget {
 /// 悬浮底栏本身的高度。
 const _barHeight = 62.0;
 
-/// 底栏离手势条（或屏幕底边）的距离。
-const _barGap = Gap.s;
-
 class _AppShellState extends ConsumerState<AppShell>
     with SingleTickerProviderStateMixin {
   int _index = 0;
@@ -177,7 +174,7 @@ class _AppShellState extends ConsumerState<AppShell>
         : null;
     // 各页面列表底部的留白：手势条、底栏与两者之间的距离，由外壳一次给足，页面不
     // 自己算。
-    final reserved = media.padding.bottom + _barGap + _barHeight + Gap.s;
+    final reserved = media.padding.bottom + floatGap + _barHeight + Gap.s;
 
     return Scaffold(
       // 底栏放在 bottomNavigationBar 的位置、内容延伸到它后面：提示条（复制错误、
@@ -237,7 +234,7 @@ class _AppShellState extends ConsumerState<AppShell>
       bottomNavigationBar: _FloatingBar(
         shift: _bar,
         forced: forced,
-        bottom: media.padding.bottom + _barGap,
+        bottom: media.padding.bottom + floatGap,
         // 液态玻璃只用在这一层浮在内容上的东西上，列表与卡片保持实色。选中
         // 靠实心图标、加粗的字与那块滑动的透镜表示，不用人大红：红色留给钱。
         child: GlassTabBar.bottom(

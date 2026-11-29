@@ -33,8 +33,11 @@ abstract final class Gap {
 ///
 /// 画法一律用 [rucShape]：连续曲率（G2）的圆角，直边到圆弧之间没有曲率突变。
 abstract final class Radii {
-  /// 磁贴、卡片、列表块、底部弹出面板的顶边。
+  /// 磁贴、卡片、列表块。
   static const card = 20.0;
+
+  /// 对话框与悬浮的底部面板：压在整页之上的一整块，比卡片大一档。
+  static const sheet = 28.0;
 
   /// 按钮、输入框、可选中的格子、单独成块的矮行。
   static const control = 14.0;
@@ -65,6 +68,10 @@ const pageInset = 20.0;
 /// 主按钮的高度。窗口前单手点的东西，比 Material 默认的 40 厚得多。
 const actionHeight = 56.0;
 
+/// 悬浮件（底栏、底部面板）与屏幕边、安全区之间的距离。底部面板与底栏取同一个
+/// 值，两者的下缘才落在同一条线上。
+const floatGap = Gap.s;
+
 // ---------------------------------------------------------------------------
 // 颜色
 // ---------------------------------------------------------------------------
@@ -76,6 +83,7 @@ class RucColors extends ThemeExtension<RucColors> {
     required this.surface,
     required this.surfaceMuted,
     required this.border,
+    required this.scrim,
     required this.textPrimary,
     required this.textSecondary,
     required this.textTertiary,
@@ -103,6 +111,10 @@ class RucColors extends ThemeExtension<RucColors> {
 
   /// 发丝级分隔线。
   final Color border;
+
+  /// 对话框、底部面板底下压暗整页的那一层。浮层与页面靠它分开，浮层本身不加
+  /// 阴影、不加描边。
+  final Color scrim;
 
   final Color textPrimary;
   final Color textSecondary;
@@ -146,6 +158,8 @@ class RucColors extends ThemeExtension<RucColors> {
     surface: Color(0xFFFFFFFF),
     surfaceMuted: Color(0xFFEEECE8),
     border: Color(0xFFE2DED9),
+    // 正文色压 36%：压得住白底浮层与白底页面之间的那一档，又不至于黑成一片。
+    scrim: Color(0x5C161413),
     textPrimary: Color(0xFF161413),
     textSecondary: Color(0xFF6F6862),
     // 压在白底上 4.7:1。原先那档更浅，十二三像素的附注读着吃力。
@@ -168,6 +182,8 @@ class RucColors extends ThemeExtension<RucColors> {
     surface: Color(0xFF1F1D1C),
     surfaceMuted: Color(0xFF2A2726),
     border: Color(0xFF34302E),
+    // 深底上压暗要重得多，浮层的表面色与页面底色本来就只差一点。
+    scrim: Color(0x8F000000),
     textPrimary: Color(0xFFF2EFEC),
     textSecondary: Color(0xFFA9A098),
     textTertiary: Color(0xFF8C837C),
@@ -192,6 +208,7 @@ class RucColors extends ThemeExtension<RucColors> {
         surface: textPrimary,
         surfaceMuted: Color.alphaBlend(surface.withValues(alpha: 0.14), textPrimary),
         border: Color.alphaBlend(surface.withValues(alpha: 0.2), textPrimary),
+        scrim: scrim,
         textPrimary: surface,
         textSecondary: surface.withValues(alpha: 0.72),
         textTertiary: surface.withValues(alpha: 0.6),
