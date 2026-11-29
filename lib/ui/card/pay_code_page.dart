@@ -6,6 +6,7 @@ import 'package:qr/qr.dart';
 import '../../design/components.dart';
 import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
+import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
@@ -179,32 +180,10 @@ class _PayCodePageState extends ConsumerState<PayCodePage>
     final t = context.type;
 
     return Scaffold(
-      backgroundColor: c.background,
-      body: SafeArea(
-        child: Column(
+      body: RucFixedPage(
+        title: l10n.cardPayCode,
+        body: Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, 0),
-              child: Row(
-                children: [
-                  IconButton.filled(
-                    onPressed: () => Navigator.of(context).pop(),
-                    style: IconButton.styleFrom(
-                        backgroundColor: c.surface,
-                        foregroundColor: c.textPrimary,
-                        fixedSize: const Size(44, 44)),
-                    icon: const Icon(Icons.close_rounded, size: 20),
-                    tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-                  ),
-                  Expanded(
-                    child: Text(l10n.cardPayCode,
-                        textAlign: TextAlign.center,
-                        style: t.heading),
-                  ),
-                  const SizedBox(width: 44),
-                ],
-              ),
-            ),
             Expanded(
               child: Center(
                 child: Padding(
