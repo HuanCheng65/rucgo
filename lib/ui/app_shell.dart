@@ -16,6 +16,7 @@ import 'booking/my_reservations_page.dart';
 import 'browser/browser_pill.dart';
 import 'card/card_page.dart';
 import 'card/electricity_page.dart';
+import 'reminder_prompt.dart';
 import 'services/services_page.dart';
 import 'timetable/timetable_page.dart';
 import 'today/tiles/tile_specs.dart';
@@ -60,24 +61,34 @@ class _AppShellState extends ConsumerState<AppShell>
   /// 点开提醒通知。
   late final StreamSubscription<ReminderTarget> _taps;
 
+  late final ValueNotifier<bool> _promptDue;
+
   @override
   void initState() {
     super.initState();
     final taps = ref.read(reminderTapsProvider);
     _taps = taps.taps.listen(_openReminder);
+    _promptDue = ref.read(reminderSchedulerProvider).permissionPromptDue
+      ..addListener(_maybePrompt);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (taps.takeLaunchTarget() case final target?) _openReminder(target);
+      _maybePrompt();
     });
   }
 
   @override
   void dispose() {
     _taps.cancel();
+    _promptDue.removeListener(_maybePrompt);
     for (final c in _controllers) {
       c.dispose();
     }
     _bar.dispose();
     super.dispose();
+  }
+
+  void _maybePrompt() {
+    if (_promptDue.value && mounted) askNotificationsOnce(context, ref);
   }
 
   /// 点开提醒通知，去通知对应的那一页。没登录时那一页自己会给登录入口。

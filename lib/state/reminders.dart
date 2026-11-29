@@ -1,10 +1,62 @@
-/// 提醒用到的、跟着别的设置走的状态。
+/// 提醒页的状态：各类开关与提前量、系统通知权限。
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../reminders/reminder_plan.dart';
+import '../reminders/reminder_scheduler.dart';
 import '../reminders/reminder_thresholds.dart';
+import 'dependencies.dart';
 import 'today_tiles.dart';
+
+/// 提醒页上显示的设置。存储与重排都在排程器里，这里只是给界面一份可 watch 的。
+class ReminderChoices {
+  const ReminderChoices({required this.on, required this.lead});
+
+  final Map<ReminderKind, bool> on;
+
+  /// 只有按时刻的几类有。
+  final Map<ReminderKind, Duration> lead;
+
+  int get count => on.values.where((v) => v).length;
+}
+
+class ReminderChoicesNotifier extends Notifier<ReminderChoices> {
+  ReminderScheduler get _scheduler => ref.read(reminderSchedulerProvider);
+
+  @override
+  ReminderChoices build() {
+    final settings = ref.watch(reminderSchedulerProvider).settings;
+    return ReminderChoices(
+      on: {for (final kind in ReminderKind.values) kind: settings.isOn(kind)},
+      lead: {
+        for (final kind in ReminderKind.values)
+          if (kind.timed) kind: settings.lead(kind),
+      },
+    );
+  }
+
+  Future<void> setOn(ReminderKind kind, bool on) async {
+    await _scheduler.setOn(kind, on);
+    state = ReminderChoices(on: {...state.on, kind: on}, lead: state.lead);
+  }
+
+  Future<void> setLead(ReminderKind kind, Duration lead) async {
+    await _scheduler.setLead(kind, lead);
+    state = ReminderChoices(on: state.on, lead: {...state.lead, kind: lead});
+  }
+}
+
+final reminderChoicesProvider = NotifierProvider<ReminderChoicesNotifier, ReminderChoices>(
+  ReminderChoicesNotifier.new,
+  name: 'reminderChoices',
+);
+
+/// 系统允不允许发通知。每次进提醒页、回到前台时现查：人可能刚去系统设置里改过。
+final notificationsAllowedProvider = FutureProvider.autoDispose<bool>(
+  (ref) => ref.watch(reminderSchedulerProvider).port.enabled(),
+  name: 'notificationsAllowed',
+);
 
 /// 余额、电量提醒此刻用的阈值，跟着「今天」页磁贴的设置走。null 是磁贴上关了提醒。
 final reminderThresholdsProvider = Provider<({int? balance, double? power})>((ref) {

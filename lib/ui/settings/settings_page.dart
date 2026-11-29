@@ -7,6 +7,7 @@ import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/identity.dart';
+import '../../state/reminders.dart';
 import '../../state/settings.dart';
 import '../../state/storage.dart';
 import '../app_restart.dart';
@@ -15,6 +16,7 @@ import 'appearance_page.dart';
 import 'card_settings_page.dart';
 import 'debug_page.dart';
 import 'language_page.dart';
+import 'reminders_page.dart';
 import 'security_page.dart';
 import 'settings_widgets.dart';
 import 'storage_page.dart';
@@ -36,6 +38,7 @@ class SettingsPage extends ConsumerWidget {
     final settings = ref.watch(settingsProvider);
     final usage = ref.watch(localDataUsageMeasureProvider).value;
     final version = ref.watch(appVersionProvider).value;
+    final reminders = ref.watch(reminderChoicesProvider).count;
 
     void push(Widget page) => Navigator.of(context)
         .push(MaterialPageRoute<void>(builder: (_) => page));
@@ -53,6 +56,12 @@ class SettingsPage extends ConsumerWidget {
                   ? l10n.securityOff
                   : l10n.securityOnCount(settings.guarded.length),
               onTap: () => push(const SecurityPage()),
+            ),
+            SettingsCategoryRow(
+              icon: Icons.notifications_none_rounded,
+              title: l10n.reminderSettingsTitle,
+              value: reminders == 0 ? l10n.reminderNoneOn : l10n.reminderOnCount(reminders),
+              onTap: () => push(const RemindersPage()),
             ),
           ]),
           SettingsGroup(children: [

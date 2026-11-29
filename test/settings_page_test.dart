@@ -6,12 +6,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
+import 'package:rucgo/reminders/reminder_scheduler.dart';
+import 'package:rucgo/reminders/reminder_settings.dart';
 import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/settings.dart';
 import 'package:rucgo/systems/local_data.dart';
 import 'package:rucgo/ui/settings/settings_page.dart';
 import 'package:rucgo/ui/settings/storage_page.dart';
 
+import 'support/reminders.dart';
 import 'support/settings.dart';
 
 /// 设置页渲染一遍，并守住几件事：外观、语言改了立即生效；存储空间按目录量出来的
@@ -40,6 +43,11 @@ void main() {
       overrides: [
         settingsProvider.overrideWith(MemorySettings.new),
         localDataUsageProvider.overrideWithValue(_FixedUsage()),
+        reminderSchedulerProvider.overrideWithValue(ReminderScheduler(
+          port: FakeNotifications(),
+          settings: ReminderSettings(MemoryPrefs()),
+          locale: () => null,
+        )),
         appVersionProvider.overrideWithValue(AsyncData(PackageInfo(
           appName: 'RUCGo',
           packageName: 'me.starrydream.rucgo',
@@ -70,11 +78,13 @@ void main() {
   testWidgets('一级只有类别，右侧给出当前取值', (tester) async {
     await show(tester);
 
-    for (final title in ['外观', '语言', '存储空间', '校园卡', '调试', '关于 RUCGo']) {
+    for (final title in ['提醒', '外观', '语言', '存储空间', '校园卡', '调试', '关于 RUCGo']) {
       expect(find.text(title), findsOneWidget);
     }
     expect(find.text('跟随系统'), findsNWidgets(2));
     expect(find.text('3.0 MB'), findsOneWidget);
+    // 提醒默认开着上课、预约、活动、电量四项，余额低默认关。
+    expect(find.text('已开启 4 项'), findsOneWidget);
     expect(find.text('1.0.0'), findsOneWidget);
     expect(find.byType(Switch), findsNothing);
   });
