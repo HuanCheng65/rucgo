@@ -210,9 +210,9 @@ class _RegionSheetState extends ConsumerState<_RegionSheet> {
     ];
     return _Sheet(
       title: widget.field.label ?? l10n.hallChoose,
-      // 不要求选全的，选到哪一级都能确定，与网页的「确定」一样。
+      // 不要求选全的，选到哪一级都能完成，与网页的「确定」一样。
       action: !_pick.requireFull && _province != null && _step < 4
-          ? RucTextButton(label: l10n.hallOk, onPressed: _finish)
+          ? RucTextButton(label: l10n.actionDone, onPressed: _finish)
           : null,
       header: crumbs.isEmpty
           ? null
@@ -249,7 +249,7 @@ class _RegionSheetState extends ConsumerState<_RegionSheet> {
                   ),
                   const SizedBox(height: Gap.m),
                   RucButton(
-                    label: l10n.hallOk,
+                    label: l10n.actionDone,
                     primary: true,
                     onPressed: _pick.requireFull && _details.text.trim().isEmpty ? null : _finish,
                   ),
@@ -342,7 +342,7 @@ class _CountrySheetState extends ConsumerState<_CountrySheet> {
       title: widget.field.label ?? l10n.hallChoose,
       action: _pick.multiple
           ? RucTextButton(
-              label: l10n.hallOk,
+              label: l10n.actionDone,
               onPressed: () {
                 final all = countries.requireValue;
                 // 照网页 `setSelectData`：按国家列表的顺序存。

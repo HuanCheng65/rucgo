@@ -284,7 +284,6 @@
 
   "filterTitle": "筛选",
   "filterReset": "重置",
-  "filterApply": "确定",
   "filterAny": "不限",
   "filterFrom": "起始日期",
   "filterTo": "截止日期",

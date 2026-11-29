@@ -106,7 +106,7 @@ void main() {
     expect(v, isNull);
     expect(find.text('香港特别行政区'), findsNothing);
     await tester.enterText(find.byType(TextField), '某街道 1 号');
-    await tester.tap(find.text('确定').last);
+    await tester.tap(find.text('完成').last);
     await tester.pumpAndSettle();
     expect((value! as Map)['address'], '北京市/东城区/某街道 1 号');
     expect((value! as Map)['details'], '某街道 1 号');
@@ -124,14 +124,14 @@ void main() {
     expect(v, [{'id': 392, 'name': '日本'}]);
   });
 
-  testWidgets('国家多选：打勾后确定，按列表顺序存', (tester) async {
+  testWidgets('国家多选：打勾后完成，按列表顺序存', (tester) async {
     final v = await pick(
       tester,
       const HallFormField(
         key: 'CountryV2_2', kind: FieldKind.country, label: '访问国家', access: FieldAccess.required,
         country: CountryPick(multiple: true, hidden: {156}),
       ),
-      ['韩国', '日本', '确定'],
+      ['韩国', '日本', '完成'],
     );
     expect(v, [{'id': 392, 'name': '日本'}, {'id': 410, 'name': '韩国'}]);
   });

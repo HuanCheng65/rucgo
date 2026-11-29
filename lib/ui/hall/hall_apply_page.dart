@@ -949,7 +949,7 @@ class _OptionSheetState extends State<_OptionSheet> {
               child: Row(
                 children: [
                   Expanded(child: Text(widget.field.label ?? l10n.hallChoose, style: t.heading)),
-                  if (multiple) RucTextButton(label: l10n.hallOk, onPressed: () => Navigator.of(context).pop(_picked)),
+                  if (multiple) RucTextButton(label: l10n.actionDone, onPressed: () => Navigator.of(context).pop(_picked)),
                 ],
               ),
             ),

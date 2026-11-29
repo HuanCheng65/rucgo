@@ -140,7 +140,7 @@ class _FilterSheetState extends State<_FilterSheet> {
                 minimumSize: const Size.fromHeight(46),
                 shape: rucShape(Radii.control),
               ),
-              child: Text(l10n.filterApply, style: context.type.rowTitle
+              child: Text(l10n.actionDone, style: context.type.rowTitle
                   .copyWith(color: c.surface, fontWeight: FontWeight.w500)),
             ),
           ],
