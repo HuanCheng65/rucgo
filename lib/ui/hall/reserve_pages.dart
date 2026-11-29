@@ -221,7 +221,6 @@ class _ReserveResourcePageState extends ConsumerState<ReserveResourcePage> {
           name: detail.relatedMatterName ?? detail.name,
           departments: const [],
           views: 0,
-          logo: null,
           guide: '',
           pcOnly: false,
         );

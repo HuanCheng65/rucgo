@@ -38,13 +38,6 @@ void main() {
       expect(weiRenDa.campusOnly, isTrue);
     });
 
-    test('图标的相对路径拼到图床上，不是办事大厅自己的域名', () {
-      for (final m in matters) {
-        if (m.logo case final Uri logo) expect(logo.host, 'imgservice.ruc.edu.cn', reason: m.name);
-      }
-      expect(matters.where((m) => m.logo != null), isNotEmpty);
-    });
-
     test('指向本站专题与预约大厅的链接认得出来，其余的不认', () {
       expect(byId<HallLinkMatter>(629).topicId, 6);
       expect(byId<HallLinkMatter>(629).reserveHallId, isNull);

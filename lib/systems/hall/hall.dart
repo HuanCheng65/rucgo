@@ -23,7 +23,6 @@ sealed class HallMatter {
     required this.name,
     required this.departments,
     required this.views,
-    required this.logo,
     required this.guide,
   });
 
@@ -36,16 +35,11 @@ sealed class HallMatter {
   /// 全校累计访问量，目录按它排。
   final int views;
 
-  /// 图标地址；服务端没给时为 null。
-  final Uri? logo;
-
   /// 办事指南，一段 HTML，见 parseGuide；没有写指南的是空串。
   final String guide;
 
   /// 在网页里办理它的地址。没有线上入口（只在指南里放了小程序码）的为 null。
   Uri? get entry;
-
-  static final _images = Uri.parse('https://imgservice.ruc.edu.cn/');
 
   /// 解析目录里的一行。
   ///
@@ -59,10 +53,6 @@ sealed class HallMatter {
         if (part.trim().isNotEmpty) part.trim(),
     ];
     final views = json['views'] as int;
-    final logoPath = '${json['logo'] ?? ''}'.trim();
-    // 目录里的图标多是相对路径（`/image/18/…png`），网页用 `$getImgUrl` 拼到图床
-    // `imgservice.ruc.edu.cn` 上；拼到办事大厅自己的域名是 404。
-    final logo = logoPath.isEmpty ? null : _images.resolve(logoPath);
     final guide = '${json['explain'] ?? ''}';
 
     if (json['source_type'] != null) {
@@ -71,7 +61,6 @@ sealed class HallMatter {
         name: name,
         departments: departments,
         views: views,
-        logo: logo,
         guide: guide,
         sourceType: json['source_type'] as int,
         listed: json['status'] == 1,
@@ -84,8 +73,7 @@ sealed class HallMatter {
           name: name,
           departments: departments,
           views: views,
-          logo: logo,
-          guide: guide,
+            guide: guide,
           pcOnly: json['mobile_limit'] == 1,
         ),
       4 => HallLinkMatter(
@@ -93,8 +81,7 @@ sealed class HallMatter {
           name: name,
           departments: departments,
           views: views,
-          logo: logo,
-          guide: guide,
+            guide: guide,
           url: _linkOf(json),
         ),
       final type => throw FormatException('事项 $id（$name）的 type 是 $type，不认识'),
@@ -121,7 +108,6 @@ class HallFormMatter extends HallMatter {
     required super.name,
     required super.departments,
     required super.views,
-    required super.logo,
     required super.guide,
     required this.pcOnly,
   });
@@ -146,7 +132,6 @@ class HallLinkMatter extends HallMatter {
     required super.name,
     required super.departments,
     required super.views,
-    required super.logo,
     required super.guide,
     required this.url,
   });
@@ -192,7 +177,6 @@ class HallReserveMatter extends HallMatter {
     required super.name,
     required super.departments,
     required super.views,
-    required super.logo,
     required super.guide,
     required this.sourceType,
     required this.listed,

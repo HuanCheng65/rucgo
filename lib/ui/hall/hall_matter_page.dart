@@ -11,6 +11,7 @@ import '../web_page.dart';
 import 'guide_view.dart';
 import 'hall_apply_page.dart';
 import 'hall_topic_page.dart';
+import 'matter_icons.dart';
 import 'reserve_pages.dart';
 
 /// 一个事项：主管部门、办事指南、办理入口。
@@ -53,56 +54,70 @@ class HallMatterPage extends StatelessWidget {
         bottomBar: Padding(
           padding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, Gap.l),
           child: switch ((entry, pcOnly)) {
-            (_, true) => Text(l10n.hallPcOnly,
-                style: t.rowMeta.copyWith(color: c.textSecondary), textAlign: TextAlign.center),
-            (null, _) => Text(l10n.hallNoEntry,
-                style: t.rowMeta.copyWith(color: c.textSecondary), textAlign: TextAlign.center),
+            (_, true) => Text(
+              l10n.hallPcOnly,
+              style: t.rowMeta.copyWith(color: c.textSecondary),
+              textAlign: TextAlign.center,
+            ),
+            (null, _) => Text(
+              l10n.hallNoEntry,
+              style: t.rowMeta.copyWith(color: c.textSecondary),
+              textAlign: TextAlign.center,
+            ),
             (final Uri url, _) => Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (campusOnly)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: Gap.s),
-                      child: Text(l10n.hallCampusOnly,
-                          style: t.rowMeta.copyWith(color: c.textSecondary), textAlign: TextAlign.center),
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (campusOnly)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: Gap.s),
+                    child: Text(
+                      l10n.hallCampusOnly,
+                      style: t.rowMeta.copyWith(color: c.textSecondary),
+                      textAlign: TextAlign.center,
                     ),
-                  // 表单事项与预约在应用内办；外链仍是网页。
-                  if (matter is HallFormMatter)
-                    RucButton(
-                      label: l10n.hallApply,
-                      primary: true,
-                      onPressed: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(builder: (_) => HallApplyPage(matter: matter))),
-                    )
-                  else if (matter is HallReserveMatter)
-                    RucButton(
-                      label: l10n.hallApply,
-                      primary: true,
-                      onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  ),
+                // 表单事项与预约在应用内办；外链仍是网页。
+                if (matter is HallFormMatter)
+                  RucButton(
+                    label: l10n.hallApply,
+                    primary: true,
+                    onPressed: () =>
+                        Navigator.of(context)
+                            .push(MaterialPageRoute<void>(builder: (_) => HallApplyPage(matter: matter))),
+                  )
+                else if (matter is HallReserveMatter)
+                  RucButton(
+                    label: l10n.hallApply,
+                    primary: true,
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
                         // 网页的跳转规则：1 是预约大厅，其余直接是一处资源。
                         builder: (_) => matter.sourceType == 1
                             ? ReserveHallPage(hallId: matter.id, title: matter.name)
                             : ReserveResourcePage(resourceId: matter.id, title: matter.name),
-                      )),
-                    )
-                  else if (matter case HallLinkMatter(reserveHallId: final int hallId))
-                    RucButton(
-                      label: l10n.hallApply,
-                      primary: true,
-                      onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                        builder: (_) => ReserveHallPage(hallId: hallId, title: matter.name),
-                      )),
-                    )
-                  else
-                    RucButton(
-                      label: l10n.hallApply,
-                      icon: Icons.north_east_rounded,
-                      primary: true,
-                      onPressed: () => openInApp(context, url, matter.name),
+                      ),
                     ),
-                ],
-              ),
+                  )
+                else if (matter case HallLinkMatter(reserveHallId: final int hallId))
+                  RucButton(
+                    label: l10n.hallApply,
+                    primary: true,
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => ReserveHallPage(hallId: hallId, title: matter.name),
+                      ),
+                    ),
+                  )
+                else
+                  RucButton(
+                    label: l10n.hallApply,
+                    icon: Icons.north_east_rounded,
+                    primary: true,
+                    onPressed: () => openInApp(context, url, matter.name),
+                  ),
+              ],
+            ),
           },
         ),
         children: [
@@ -134,8 +149,8 @@ void openHallMatter(BuildContext context, HallMatter matter) {
 
 /// 一项事项一行：左边是事项的图标，右边是名字。不挂主管部门：部门在事项页里看。
 ///
-/// 学校给的图标风格不一（有插画、有扁平图标），统一裁进同样大小的圆角方块；没有
-/// 图标或取不到的，用名字的第一个字放在课表色板的一档淡底上。
+/// 图标按名称归类（[matterKind]），同一类长得一样；学校自带的图标风格不一、带光晕，
+/// 不用。归不上类的，用名字的第一个字放在中性的淡底上。
 class HallMatterIconRow extends StatelessWidget {
   const HallMatterIconRow({super.key, required this.matter});
 
@@ -145,13 +160,17 @@ class HallMatterIconRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.type;
     final c = context.colors;
-    final tint = c.courses[matter.id % c.courses.length];
-    final glyph = Container(
+    final kind = matterKind(matter.name);
+    final tint = kind == null ? null : c.courses[kind.tint % c.courses.length];
+    final badge = Container(
       width: 40,
       height: 40,
       alignment: Alignment.center,
-      color: tint.surface,
-      child: Text(matter.name.characters.first, style: t.rowTitle.copyWith(color: tint.text)),
+      decoration: ShapeDecoration(color: tint?.surface ?? c.surfaceMuted, shape: rucShape(Radii.control)),
+      child: switch (kind) {
+        final kind? => Icon(kind.icon, size: 22, color: tint!.text),
+        null => Text(matter.name.characters.first, style: t.rowTitle.copyWith(color: c.textSecondary)),
+      },
     );
     return InkWell(
       onTap: () => openHallMatter(context, matter),
@@ -159,22 +178,11 @@ class HallMatterIconRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s + 2),
         child: Row(
           children: [
-            ClipPath(
-              clipper: ShapeBorderClipper(shape: rucShape(Radii.control)),
-              child: switch (matter.logo) {
-                final Uri logo => Image.network(
-                    logo.toString(),
-                    width: 40,
-                    height: 40,
-                    fit: BoxFit.cover,
-                    cacheWidth: 120,
-                    errorBuilder: (_, _, _) => glyph,
-                  ),
-                null => glyph,
-              },
-            ),
+            badge,
             const SizedBox(width: Gap.m),
-            Expanded(child: Text(matter.name, style: t.rowTitle, maxLines: 2, overflow: TextOverflow.ellipsis)),
+            Expanded(
+              child: Text(matter.name, style: t.rowTitle, maxLines: 2, overflow: TextOverflow.ellipsis),
+            ),
             const SizedBox(width: Gap.xs),
             Icon(Icons.chevron_right, size: 18, color: c.textTertiary),
           ],
@@ -196,7 +204,11 @@ class HallMatterGroup extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (final (i, matter) in matters.indexed)
-          RucGroupedItem(first: i == 0, last: i == matters.length - 1, child: HallMatterIconRow(matter: matter)),
+          RucGroupedItem(
+            first: i == 0,
+            last: i == matters.length - 1,
+            child: HallMatterIconRow(matter: matter),
+          ),
       ],
     );
   }

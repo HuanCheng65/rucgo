@@ -13,6 +13,7 @@ import 'hall_applications_page.dart';
 import 'hall_matter_page.dart';
 import 'hall_messages_page.dart';
 import 'hall_topic_page.dart';
+import 'matter_icons.dart';
 
 /// 网上办事大厅。
 ///
@@ -46,8 +47,7 @@ class _HallPageState extends ConsumerState<HallPage> {
     super.dispose();
   }
 
-  void _push(Widget page) =>
-      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+  void _push(Widget page) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
 
   @override
   Widget build(BuildContext context) {
@@ -110,18 +110,14 @@ class _HallPageState extends ConsumerState<HallPage> {
                   trailing: l10n.hallCount(counts.todo),
                   marked: true,
                   external: true,
-                  onTap: () => openInApp(context, Uri.parse('https://service.ruc.edu.cn/v2/matter/todo'), l10n.hallTodo),
+                  onTap: () =>
+                      openInApp(context, Uri.parse('https://service.ruc.edu.cn/v2/matter/todo'), l10n.hallTodo),
                 ),
               ),
             ),
           Padding(
             padding: const EdgeInsets.fromLTRB(pageInset, Gap.xl, pageInset, Gap.m),
-            child: RucSearchField(
-              controller: _keyword,
-              hint: l10n.hallSearchHint,
-              onSubmitted: (_) {},
-              onPage: true,
-            ),
+            child: RucSearchField(controller: _keyword, hint: l10n.hallSearchHint, onSubmitted: (_) {}, onPage: true),
           ),
           if (_query.isNotEmpty)
             RucAsync(
@@ -191,10 +187,7 @@ class _HallPageState extends ConsumerState<HallPage> {
             ],
           ),
         ),
-        if (crowd.isEmpty)
-          RucMessage(text: l10n.hallNoMatters)
-        else
-          HallMatterGroup(matters: crowd),
+        if (crowd.isEmpty) RucMessage(text: l10n.hallNoMatters) else HallMatterGroup(matters: crowd),
       ],
     );
   }
@@ -238,7 +231,9 @@ class _CountTile extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Flexible(child: Text(label, style: t.label.copyWith(color: c.textSecondary))),
+                  Flexible(
+                    child: Text(label, style: t.label.copyWith(color: c.textSecondary)),
+                  ),
                   if (marked) ...[
                     const SizedBox(width: Gap.xs),
                     Container(
@@ -254,10 +249,20 @@ class _CountTile extends StatelessWidget {
                 height: 40,
                 child: figure == null
                     ? null
-                    : Text.rich(TextSpan(children: [
-                        TextSpan(text: '$figure', style: t.figureL.copyWith(color: c.textPrimary)),
-                        TextSpan(text: ' $unit', style: t.unit.copyWith(color: c.textPrimary)),
-                      ])),
+                    : Text.rich(
+                        TextSpan(
+                          children: [
+                            TextSpan(
+                              text: '$figure',
+                              style: t.figureL.copyWith(color: c.textPrimary),
+                            ),
+                            TextSpan(
+                              text: ' $unit',
+                              style: t.unit.copyWith(color: c.textPrimary),
+                            ),
+                          ],
+                        ),
+                      ),
               ),
             ],
           ),
@@ -273,12 +278,11 @@ class _TopicGrid extends StatelessWidget {
 
   final List<HallMatter> topics;
 
-  /// 课表色板里的四档：蓝、绿、琥珀、紫，色相相隔够远，并排分得开。
-  static const _tints = [12, 7, 3, 16];
+  /// 没归上类的专题轮流用的四档：蓝、绿、琥珀、紫。
+  static const _fallback = [12, 7, 3, 16];
 
   @override
   Widget build(BuildContext context) {
-    final t = context.type;
     final palette = context.colors.courses;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: pageInset),
@@ -289,33 +293,46 @@ class _TopicGrid extends StatelessWidget {
         padding: EdgeInsets.zero,
         mainAxisSpacing: Gap.s,
         crossAxisSpacing: Gap.s,
-        childAspectRatio: 1.7,
+        // 图标在上、两行标题在下，窄屏上也放得下。
+        childAspectRatio: 1.5,
         children: [
           for (final (i, topic) in topics.indexed)
-            Material(
-              color: palette[_tints[i % _tints.length]].surface,
-              shape: rucShape(Radii.card),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: () => openHallMatter(context, topic),
-                child: Padding(
-                  padding: const EdgeInsets.all(Gap.l),
-                  child: Align(
-                    alignment: Alignment.bottomLeft,
-                    child: Text(
-                      topic.name,
-                      style: t.heading.copyWith(fontSize: 17, color: palette[_tints[i % _tints.length]].text),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
+            if (matterKind(topic.name) case final kind)
+              _topicTile(
+                context,
+                topic,
+                kind?.icon,
+                palette[(kind?.tint ?? _fallback[i % _fallback.length]) % palette.length],
               ),
-            ),
         ],
       ),
     );
   }
+
+  Widget _topicTile(BuildContext context, HallMatter topic, IconData? icon, CourseTint tint) => Material(
+    color: tint.surface,
+    shape: rucShape(Radii.card),
+    clipBehavior: Clip.antiAlias,
+    child: InkWell(
+      onTap: () => openHallMatter(context, topic),
+      child: Padding(
+        padding: const EdgeInsets.all(Gap.l),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            if (icon != null) Icon(icon, size: 26, color: tint.text) else const SizedBox.shrink(),
+            Text(
+              topic.name,
+              style: context.type.heading.copyWith(fontSize: 17, color: tint.text),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 /// 上面那一组里的一行：名字与右侧计数。[marked] 时计数用品牌色，表示有新东西。
@@ -347,11 +364,9 @@ class _Entry extends StatelessWidget {
         child: Row(
           children: [
             Expanded(child: Text(title, style: t.rowTitle)),
-            if (trailing case final String text)
-              Text(text, style: t.rowMeta.copyWith(color: marked ? c.brand : null)),
+            if (trailing case final String text) Text(text, style: t.rowMeta.copyWith(color: marked ? c.brand : null)),
             const SizedBox(width: Gap.xs),
-            Icon(external ? Icons.north_east_rounded : Icons.chevron_right,
-                size: 18, color: c.textTertiary),
+            Icon(external ? Icons.north_east_rounded : Icons.chevron_right, size: 18, color: c.textTertiary),
           ],
         ),
       ),
