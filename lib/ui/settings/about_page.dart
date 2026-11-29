@@ -17,8 +17,8 @@ class AboutPage extends ConsumerWidget {
     final t = context.type;
     final c = context.colors;
     final info = ref.watch(appVersionProvider).value;
-    final version =
-        info == null ? null : l10n.aboutVersion(info.version, info.buildNumber);
+    // 版本名带着提交号（0.1.0-alpha.1+3f2a1c9）；版本号由版本名算出，不再显示。
+    final version = info == null ? null : l10n.aboutVersion(info.version);
 
     return Scaffold(
       body: RucPage(
