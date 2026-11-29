@@ -3,6 +3,10 @@
 /// 对值做的规整。
 ///
 /// 与界面无关，界面只管把它画出来、把改动交给 [HallDraft.set]、替它去取数据源。
+///
+/// 引擎跑在后台（见 [HallEngine.spawn]），所以改动、回填、检查都是异步的。它们排成
+/// 一队，一个算完（连同挂载时的规整）下一个才开始，次序与引擎在界面线程上同步执行
+/// 时完全一样。
 library;
 
 import 'engine.dart';
@@ -25,17 +29,18 @@ class HallDraft {
 
   /// 把事项 [appId] 的各张表交给引擎，算到稳定，并做挂载时的规整。[env] 是
   /// 数据源要的 `$EVN.url_*`（预约号等）。
-  factory HallDraft.start(
+  static Future<HallDraft> start(
     HallEngine engine,
     List<HallForm> forms,
     Map<int, Map<String, dynamic>> prefill, {
     required int appId,
     Map<String, Object?> env = const {},
-  }) {
+  }) async {
     final draft = HallDraft._(forms, engine);
     try {
-      draft._take(engine.load([for (final f in forms) f.engineSpec(appId, prefill[f.id] ?? const {})], env: env));
-      draft._mount();
+      draft._take(await engine.load([for (final f in forms) f.engineSpec(appId, prefill[f.id] ?? const {})],
+          env: env));
+      await draft._mount();
     } on Object {
       engine.dispose();
       rethrow;
@@ -55,6 +60,16 @@ class HallDraft {
   final HallEngine _engine;
   late HallEngineState _state;
 
+  /// 队尾：最后排进来的那次引擎操作做完的时刻。
+  Future<void> _tail = Future.value();
+
+  /// 用户刚改、引擎还没算完的值，以及这一栏还有几次改动在排队。
+  ///
+  /// 输入框每敲一个字就改一次。引擎的结果晚到一点：敲了「ab」时，「a」的结果才回
+  /// 来，按它重画会把输入框改回「a」。所以这一栏还有改动没算完时，[valueOf] 给的
+  /// 是最后键入的值；最后一次算完，再换回引擎的值（规则可能改写它，如清空）。
+  final _typed = <(int, String), ({Object? value, int pending})>{};
+
   /// 打开表单时的须知已经读过、确认了。页面重建或重新挂载时不再弹。
   bool noticesRead = false;
 
@@ -73,6 +88,13 @@ class HallDraft {
   /// 取当前时刻，测试里换掉。
   static DateTime Function() now = DateTime.now;
 
+  /// 把 [operation] 排到队尾。它出错只报给它的调用方，不挡住后面排着的。
+  Future<T> _queue<T>(Future<T> Function() operation) {
+    final result = _tail.then((_) => operation());
+    _tail = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return result;
+  }
+
   void _take(HallEngineState state) {
     _state = state;
     violations.addAll(state.violations);
@@ -90,7 +112,14 @@ class HallDraft {
 
   EnginePlugin? _plugin(HallForm form, String key) => _state.forms[form.id]?[key];
 
-  Object? valueOf(HallForm form, String key) => _plugin(form, key)?.data;
+  Object? valueOf(HallForm form, String key) {
+    if (_typed[(form.id, key)] case (:final value, pending: _)) return value;
+    return _settled(form, key);
+  }
+
+  /// 引擎算出来的值，不看还在排队的改动。挂载规整只能看它：排着的改动还没交给
+  /// 引擎，按它规整会与引擎里的值对不上。
+  Object? _settled(HallForm form, String key) => _plugin(form, key)?.data;
 
   /// 这一栏（或说明）现在显不显示。
   bool visible(HallForm form, String key) => _plugin(form, key)?.visible ?? false;
@@ -133,17 +162,30 @@ class HallDraft {
     return out;
   }
 
-  /// 改一栏的值。
-  void set(HallForm form, String key, Object? value) {
-    _take(_engine.set(form.id, key, value));
-    _mount();
+  /// 改一栏的值。[valueOf] 立刻给出新值，显示、必填与别的栏等引擎算完才变。
+  Future<void> set(HallForm form, String key, Object? value) {
+    final id = (form.id, key);
+    _typed[id] = (value: value, pending: (_typed[id]?.pending ?? 0) + 1);
+    return _queue(() async {
+      try {
+        _take(await _engine.set(form.id, key, value));
+        await _mount();
+      } finally {
+        final (:value, :pending) = _typed[id]!;
+        if (pending == 1) {
+          _typed.remove(id);
+        } else {
+          _typed[id] = (value: value, pending: pending - 1);
+        }
+      }
+    });
   }
 
   /// 把取回来的数据源结果填回去。
-  void applyDataSource(DataSourceRequest request, Map<String, Object?> response) {
-    _take(_engine.dataSource(request, response));
-    _mount();
-  }
+  Future<void> applyDataSource(DataSourceRequest request, Map<String, Object?> response) => _queue(() async {
+        _take(await _engine.dataSource(request, response));
+        await _mount();
+      });
 
   /// 网页控件挂载时对自己的值做的规整，只对此刻显示着的栏（被规则藏起来的网页不
   /// 挂载，值保持原样；之后显示出来再挂载）：
@@ -159,12 +201,12 @@ class HallDraft {
   /// 2026-11-28 拿「就业协议用印」「户籍材料扫描件」「户籍材料原件预约」三表与
   /// 网页 `getSaveFormData` 逐项对照：键完全一致，值除当前时刻与没选的单选外完全
   /// 一致。
-  void _mount() {
+  Future<void> _mount() async {
     // 每改一处都交给引擎重算，可能又显示出新的栏；有上限，免得两边来回改。
     for (var round = 0; round < 10; round++) {
       final change = _nextMountChange();
       if (change == null) return;
-      _take(_engine.set(change.form.id, change.key, change.value));
+      _take(await _engine.set(change.form.id, change.key, change.value));
     }
     throw StateError('挂载规整 10 轮仍未稳定');
   }
@@ -174,7 +216,7 @@ class HallDraft {
       for (final repeat in form.blocks.whereType<FormRepeat>()) {
         if (!visible(form, repeat.key)) continue;
         final rows = [
-          for (final r in (valueOf(form, repeat.key) as List?) ?? const []) (r as Map).cast<String, Object?>(),
+          for (final r in (_settled(form, repeat.key) as List?) ?? const []) (r as Map).cast<String, Object?>(),
         ];
         // 网页 `initAddOne`：一打开就有一空行，删光了也补一行；`initMinLine`：不足最少
         // 行数的补齐。
@@ -198,7 +240,7 @@ class HallDraft {
       }
       for (final field in form.blocks.whereType<HallFormField>()) {
         if (!visible(form, field.key)) continue;
-        final value = valueOf(form, field.key);
+        final value = _settled(form, field.key);
         if (field.kind == FieldKind.date && value == null) {
           return (form: form, key: field.key, value: field.defaultNow ? momentFormat(now()) : '');
         }
@@ -222,14 +264,27 @@ class HallDraft {
 
   /// 提交前要改的地方，照网页的检查（必填、验证规则、字数）。规则在检查时弹出
   /// 的提示（手写验证函数用 `$message.error` 说原因）也算整张表的问题。
-  List<DraftProblem> problems({
+  ///
+  /// 排在已有的改动后面：检查的是用户改完以后的表。
+  Future<List<DraftProblem>> problems({
+    required String Function(String label) missing,
+    required String Function(int row, String label) missingInRow,
+    required String Function(String label, int count) tooShort,
+    required String Function(String label, int count) tooLong,
+  }) =>
+      _queue(() async {
+        final state = await _engine.check();
+        _take(state);
+        return _describe(state, missing: missing, missingInRow: missingInRow, tooShort: tooShort, tooLong: tooLong);
+      });
+
+  List<DraftProblem> _describe(
+    HallEngineState state, {
     required String Function(String label) missing,
     required String Function(int row, String label) missingInRow,
     required String Function(String label, int count) tooShort,
     required String Function(String label, int count) tooLong,
   }) {
-    final state = _engine.check();
-    _take(state);
     String labelOf(int formId, String key) {
       final form = forms.firstWhere((f) => f.id == formId);
       for (final b in form.blocks) {
@@ -265,14 +320,15 @@ class HallDraft {
     return [for (final p in out) if (p.message.isNotEmpty || p.key != null) p];
   }
 
-  /// 提交数据：表单号 → 控件键 → 值，照网页 `getFormData`，只带 `issave` 的。
-  Map<int, Map<String, Object?>> payload() => {
+  /// 提交数据：表单号 → 控件键 → 值，照网页 `getFormData`，只带 `issave` 的。排在
+  /// 已有的改动后面，取的是都算完以后的值。
+  Future<Map<int, Map<String, Object?>>> payload() => _queue(() async => {
         for (final form in forms)
           form.id: {
             for (final MapEntry(:key, :value) in _state.forms[form.id]!.entries)
               if (value.saves) key: value.data,
           },
-      };
+      });
 
   void dispose() => _engine.dispose();
 }

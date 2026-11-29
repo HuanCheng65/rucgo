@@ -7,7 +7,9 @@
 /// 引擎持有每张表全部控件的值与状态，是填写时唯一的真相。
 library;
 
+import 'dart:async';
 import 'dart:convert';
+import 'dart:isolate';
 
 import 'package:flutter_js/flutter_js.dart';
 
@@ -31,8 +33,42 @@ class HallEngineError implements Exception {
   String toString() => '规则引擎出错：$message';
 }
 
-class HallEngine {
-  HallEngine._(this._js);
+/// 引擎的四个接口。与 [HallEngineRuntime] 一一对应，只是结果是异步给的：应用里引
+/// 擎跑在后台 isolate（见 [HallEngine.spawn]），不占界面线程。
+///
+/// 调用按发出的次序一个接一个执行，结果也按这个次序回来。
+abstract interface class HallEngine {
+  /// 在一个常驻的后台 isolate 里起引擎。
+  ///
+  /// 起引擎要把四十几万字节的脚本（主要是 pinyin-pro）读进 QuickJS，在服务器上就要
+  /// 150–250 ms；之后每改一栏又要算一遍规则，每次几到十几毫秒。都放在界面线程上，
+  /// 打开表单会卡一下，打字也跟不上。
+  ///
+  /// 脚本加载失败抛 [HallEngineError]，QuickJS 的动态库载不进抛 [ArgumentError]，
+  /// 与在当前 isolate 里起引擎时一样。
+  static Future<HallEngine> spawn(HallEngineSources sources) => _IsolateEngine.spawn(sources);
+
+  /// 加载各张表并算到稳定。[env] 是数据源条件里的 `$EVN.url_*`，如预约号。
+  Future<HallEngineState> load(List<Map<String, Object?>> forms, {Map<String, Object?> env = const {}});
+
+  /// 改一栏的值并算到稳定。
+  Future<HallEngineState> set(int formId, String key, Object? value);
+
+  /// 把取回来的数据源结果（接口返回的整个 `{e, m, d}`）填回去并算到稳定。[request]
+  /// 是当初的请求：逐行取的要凭其中的行号找到那一行。
+  Future<HallEngineState> dataSource(DataSourceRequest request, Map<String, Object?> response);
+
+  /// 提交前的检查，结果在 [HallEngineState.problems]。
+  Future<HallEngineState> check();
+
+  /// 关掉引擎。之后还没回来的调用不再有结果：等它们的页面已经关了。
+  void dispose();
+}
+
+/// 在当前 isolate 里同步执行的引擎本体。应用里只在 [HallEngine.spawn] 起的后台
+/// isolate 里用它。
+class HallEngineRuntime {
+  HallEngineRuntime._(this._js);
 
   final JavascriptRuntime _js;
 
@@ -41,9 +77,9 @@ class HallEngine {
   /// 用 [QuickJsRuntime2] 而不是 `getJavascriptRuntime()`：后者会顺手打开 fetch 与
   /// XMLHttpRequest，而规则代码不该有网络；它在 iOS 上还会换成 JavaScriptCore，
   /// 两种引擎的细节差异会让同一条规则算出不同结果。
-  factory HallEngine.start(HallEngineSources sources) {
+  factory HallEngineRuntime.start(HallEngineSources sources) {
     final js = QuickJsRuntime2();
-    final engine = HallEngine._(js);
+    final engine = HallEngineRuntime._(js);
     try {
       engine._load(sources.moment, 'moment');
       engine._load(sources.pinyin, 'pinyin-pro');
@@ -69,24 +105,222 @@ class HallEngine {
   /// JS 字符串字面量。JSON 的字符串写法是 JavaScript 字符串写法的子集。
   static String _literal(String text) => jsonEncode(text);
 
-  /// 加载各张表并算到稳定。[env] 是数据源条件里的 `$EVN.url_*`，如预约号。
+  /// 见 [HallEngine.load]。
   HallEngineState load(List<Map<String, Object?>> forms, {Map<String, Object?> env = const {}}) =>
       _call('engineLoad(${_literal(jsonEncode({'forms': forms, 'env': env}))})');
 
-  /// 改一栏的值并算到稳定。
+  /// 见 [HallEngine.set]。
   HallEngineState set(int formId, String key, Object? value) =>
       _call('engineSet(${_literal('$formId')}, ${_literal(key)}, ${_literal(jsonEncode(value))})');
 
-  /// 把取回来的数据源结果（接口返回的整个 `{e, m, d}`）填回去并算到稳定。[request]
-  /// 是当初的请求：逐行取的要凭其中的行号找到那一行。
+  /// 见 [HallEngine.dataSource]。
   HallEngineState dataSource(DataSourceRequest request, Map<String, Object?> response) => _call(
       'engineDataSource(${_literal('${request.formId}')}, ${_literal(request.key)}, '
       '${_literal(jsonEncode(response))}, ${_literal(jsonEncode(request.request['params']))})');
 
-  /// 提交前的检查，结果在 [HallEngineState.problems]。
+  /// 见 [HallEngine.check]。
   HallEngineState check() => _call('engineCheck()');
 
   void dispose() => _js.dispose();
+}
+
+/// 发给后台引擎的一次调用。用普通的数据类而不是闭包：闭包会把它所在的上下文一起
+/// 带过去，里面要是有端口，发送就会失败。
+sealed class _Call {
+  const _Call();
+
+  HallEngineState run(HallEngineRuntime engine);
+}
+
+class _Load extends _Call {
+  const _Load(this.forms, this.env);
+
+  final List<Map<String, Object?>> forms;
+  final Map<String, Object?> env;
+
+  @override
+  HallEngineState run(HallEngineRuntime engine) => engine.load(forms, env: env);
+}
+
+class _Set extends _Call {
+  const _Set(this.formId, this.key, this.value);
+
+  final int formId;
+  final String key;
+  final Object? value;
+
+  @override
+  HallEngineState run(HallEngineRuntime engine) => engine.set(formId, key, value);
+}
+
+class _DataSource extends _Call {
+  const _DataSource(this.request, this.response);
+
+  final DataSourceRequest request;
+  final Map<String, Object?> response;
+
+  @override
+  HallEngineState run(HallEngineRuntime engine) => engine.dataSource(request, response);
+}
+
+class _Check extends _Call {
+  const _Check();
+
+  @override
+  HallEngineState run(HallEngineRuntime engine) => engine.check();
+}
+
+/// 后台引擎抛出的错误，带回主 isolate 后照原来的类型重新抛出：页面靠
+/// [HallEngineError] 与 [ArgumentError] 判断「引擎起不来，转网页」。异常对象本身
+/// 未必能跨 isolate 发送，所以只带类型、消息与调用栈。
+class _Failure {
+  _Failure(Object error, StackTrace stack)
+      : kind = switch (error) {
+          HallEngineError() => _FailureKind.engine,
+          ArgumentError() => _FailureKind.argument,
+          _ => _FailureKind.other,
+        },
+        message = switch (error) {
+          HallEngineError(:final message) => message,
+          ArgumentError(:final message) => '$message',
+          _ => '$error',
+        },
+        stack = '$stack';
+
+  final _FailureKind kind;
+  final String message;
+  final String stack;
+
+  Object get error => switch (kind) {
+        _FailureKind.engine => HallEngineError(message),
+        _FailureKind.argument => ArgumentError(message),
+        _FailureKind.other => StateError('规则引擎线程出错：$message'),
+      };
+}
+
+enum _FailureKind { engine, argument, other }
+
+/// 后台 isolate 的入口：起引擎，报回自己的收件端口（起不来就报错误），然后一条条
+/// 执行调用。收到 null 关掉引擎；引擎的端口与收件端口都关了，isolate 自行退出。
+void _work((SendPort, HallEngineSources) args) {
+  final (reply, sources) = args;
+  final HallEngineRuntime engine;
+  try {
+    engine = HallEngineRuntime.start(sources);
+  } on Object catch (error, stack) {
+    reply.send(_Failure(error, stack));
+    return;
+  }
+  final inbox = ReceivePort();
+  reply.send(inbox.sendPort);
+  inbox.listen((message) {
+    switch (message) {
+      case (final int id, final _Call call):
+        try {
+          reply.send((id, call.run(engine)));
+        } on Object catch (error, stack) {
+          reply.send((id, _Failure(error, stack)));
+        }
+      case null:
+        engine.dispose();
+        inbox.close();
+      default:
+        throw StateError('规则引擎收到无法识别的消息：$message');
+    }
+  });
+}
+
+class _IsolateEngine implements HallEngine {
+  _IsolateEngine._(this._inbox, this._errors);
+
+  final ReceivePort _inbox;
+
+  /// 后台 isolate 里没接住的错误（引擎之外的 bug）。
+  final ReceivePort _errors;
+
+  late final SendPort _worker;
+  final _waiting = <int, Completer<HallEngineState>>{};
+  var _next = 0;
+  var _disposed = false;
+
+  static Future<HallEngine> spawn(HallEngineSources sources) async {
+    final engine = _IsolateEngine._(ReceivePort(), ReceivePort());
+    final ready = Completer<void>();
+    engine._inbox.listen((message) {
+      switch (message) {
+        case final SendPort worker:
+          engine._worker = worker;
+          ready.complete();
+        case final _Failure failure when !ready.isCompleted:
+          engine._close();
+          ready.completeError(failure.error, StackTrace.fromString(failure.stack));
+        case (final int id, final HallEngineState state):
+          engine._waiting.remove(id)!.complete(state);
+        case (final int id, final _Failure failure):
+          engine._waiting.remove(id)!.completeError(failure.error, StackTrace.fromString(failure.stack));
+        default:
+          throw StateError('规则引擎回了无法识别的消息：$message');
+      }
+    });
+    // 引擎之外的错误让 isolate 退出（errorsAreFatal），还在等的调用一并报错，不让页面
+    // 一直等下去。
+    engine._errors.listen((message) {
+      final [error, stack] = message as List;
+      final failure = RemoteError('$error', '$stack');
+      for (final waiting in engine._waiting.values) {
+        waiting.completeError(failure);
+      }
+      engine._waiting.clear();
+      if (!ready.isCompleted) ready.completeError(failure);
+      engine._close();
+    });
+    try {
+      await Isolate.spawn(_work, (engine._inbox.sendPort, sources),
+          debugName: 'hall-engine', onError: engine._errors.sendPort);
+    } on Object {
+      engine._close();
+      rethrow;
+    }
+    await ready.future;
+    return engine;
+  }
+
+  Future<HallEngineState> _send(_Call call) {
+    if (_disposed) throw StateError('规则引擎已经关了');
+    final id = _next++;
+    final completer = Completer<HallEngineState>();
+    _waiting[id] = completer;
+    _worker.send((id, call));
+    return completer.future;
+  }
+
+  @override
+  Future<HallEngineState> load(List<Map<String, Object?>> forms, {Map<String, Object?> env = const {}}) =>
+      _send(_Load(forms, env));
+
+  @override
+  Future<HallEngineState> set(int formId, String key, Object? value) => _send(_Set(formId, key, value));
+
+  @override
+  Future<HallEngineState> dataSource(DataSourceRequest request, Map<String, Object?> response) =>
+      _send(_DataSource(request, response));
+
+  @override
+  Future<HallEngineState> check() => _send(const _Check());
+
+  @override
+  void dispose() {
+    if (_disposed) return;
+    _worker.send(null);
+    _close();
+  }
+
+  void _close() {
+    _disposed = true;
+    _waiting.clear();
+    _inbox.close();
+    _errors.close();
+  }
 }
 
 /// 一栏在引擎里的样子。

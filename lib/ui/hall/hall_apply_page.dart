@@ -45,17 +45,6 @@ class HallApplyPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final provider = hallLaunchProvider((matter: matter, reserveId: reserveId));
     final value = ref.watch(provider);
-    final sources = ref.watch(hallEngineSourcesProvider);
-    // 引擎脚本读不出来是打包出了错，不是用户能处理的，照常报错。
-    if (sources.hasError) {
-      return Scaffold(
-        body: RucPage(
-          title: matter.name,
-          longTitle: true,
-          children: [RucFailure(error: sources.error!)],
-        ),
-      );
-    }
     // 取发起数据失败（不是要登录）：除了重试，还给网页办理的入口——这个事项在
     // 网页上未必办不了（实测「电子签章验伪」的发起数据就是空的）。
     if (value.hasError && !value.isLoading && value.error is! SessionExpired) {
@@ -75,17 +64,12 @@ class HallApplyPage extends ConsumerWidget {
             debugPrint('办事大厅 ${matter.id} 转网页：$blockers');
             return _Unsupported(matter: matter);
           }
-          // 草稿（见 hallDraftProvider）要等引擎脚本读好才能建。
-          if (!sources.hasValue) {
-            return RucPage(title: matter.name, longTitle: true, children: [RucMessage.loading()]);
-          }
-          return _Filling(
+          return _DraftGate(
             // 换了一步就是另一组表：草稿、引擎、须知都重新来。键要按值相等：列表按
             // 身份比较，放进键里会让每次重建都当成换了表，须知重弹、已填的丢掉。
             key: ValueKey('${launch.step}:${[for (final f in launch.forms) (f.form as HallForm).id].join(',')}'),
             matter: matter,
             launch: launch,
-            forms: [for (final f in launch.forms) f.form as HallForm],
           );
         },
       ),
@@ -139,12 +123,36 @@ class _Unsupported extends StatelessWidget {
   }
 }
 
+/// 等草稿建好：引擎在后台起，要一会儿。草稿在状态层，跟着这次发起；这里订着它，
+/// 页面卸载时订阅关掉，引擎随之释放。
+class _DraftGate extends ConsumerWidget {
+  const _DraftGate({super.key, required this.matter, required this.launch});
+
+  final HallFormMatter matter;
+  final HallLaunch launch;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => switch (ref.watch(hallDraftProvider(launch))) {
+        // 引擎脚本读不出来是打包出了错，不是用户能处理的，照常报错。
+        AsyncValue(:final error?) =>
+          RucPage(title: matter.name, longTitle: true, children: [RucFailure(error: error)]),
+        AsyncValue(value: final slot?) => _Filling(
+            matter: matter,
+            launch: launch,
+            forms: [for (final f in launch.forms) f.form as HallForm],
+            slot: slot,
+          ),
+        _ => RucPage(title: matter.name, longTitle: true, children: [RucMessage.loading()]),
+      };
+}
+
 class _Filling extends ConsumerStatefulWidget {
-  const _Filling({super.key, required this.matter, required this.launch, required this.forms});
+  const _Filling({required this.matter, required this.launch, required this.forms, required this.slot});
 
   final HallFormMatter matter;
   final HallLaunch launch;
   final List<HallForm> forms;
+  final ({HallDraft? draft, Object? failure}) slot;
 
   @override
   ConsumerState<_Filling> createState() => _FillingState();
@@ -179,8 +187,7 @@ class _FillingState extends ConsumerState<_Filling> {
   @override
   void initState() {
     super.initState();
-    // 草稿在状态层，跟着这次发起；这里订着它，页面卸载时订阅自动关掉。
-    final slot = ref.listenManual(hallDraftProvider(widget.launch), (_, _) {}).read();
+    final slot = widget.slot;
     if (slot.failure case final Object failure) {
       _engineFailure = failure;
       return;
@@ -230,7 +237,9 @@ class _FillingState extends ConsumerState<_Filling> {
       if (!mounted) return;
       switch (result) {
         case AsyncData(:final value):
-          setState(() => _draft.applyDataSource(request, value));
+          await _draft.applyDataSource(request, value);
+          if (!mounted) return;
+          setState(() {});
           _showMessages();
         case AsyncError(:final error):
           enqueue(_draft.takeDataSources());
@@ -312,16 +321,25 @@ class _FillingState extends ConsumerState<_Filling> {
   void _set(HallForm form, String key, Object? value) {
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     final bound = _boundDate(form, key, value);
-    setState(() {
-      _draft.set(form, key, bound.value);
-      if (bound.other case (final String otherKey, final String otherValue)) _draft.set(form, otherKey, otherValue);
-      _fieldProblems.remove(key);
-    });
+    // 新值立刻显示（见 HallDraft.set），规则的结果等引擎算完再画。
+    final changes = [
+      _draft.set(form, key, bound.value),
+      if (bound.other case (final String otherKey, final String otherValue)) _draft.set(form, otherKey, otherValue),
+    ];
+    setState(() => _fieldProblems.remove(key));
     if (bound.message case final String message) {
       ScaffoldMessenger.of(context).showRucSnackBar(message);
     }
+    unawaited(_afterChanges(changes));
+  }
+
+  /// 引擎算完这次改动：画出规则的结果，给出它弹的提示，取它要的数据源。
+  Future<void> _afterChanges(List<Future<void>> changes) async {
+    await Future.wait(changes);
+    if (!mounted) return;
+    setState(() {});
     _showMessages();
-    _fetchDataSources();
+    await _fetchDataSources();
   }
 
   /// 一栏时间的值，解析不出为 null。
@@ -359,14 +377,15 @@ class _FillingState extends ConsumerState<_Filling> {
     if (!mounted) return;
     switch (result) {
       case AsyncData(value: final fresh):
-        setState(() {
-          for (final form in widget.forms) {
-            final prefill = fresh.forms.where((f) => (f.form as HallForm).id == form.id).single.prefill;
-            for (final field in form.blocks.whereType<HallFormField>()) {
-              if (field.kind == FieldKind.serial) _draft.set(form, field.key, prefill[field.key]);
-            }
-          }
-        });
+        await Future.wait([
+          for (final form in widget.forms)
+            for (final field in form.blocks.whereType<HallFormField>())
+              if (field.kind == FieldKind.serial)
+                _draft.set(form, field.key,
+                    fresh.forms.where((f) => (f.form as HallForm).id == form.id).single.prefill[field.key]),
+        ]);
+        if (!mounted) return;
+        setState(() {});
         // 已换了新号，表上其余的都检查过：问一声就直接再发。
         final again = await showRucConfirm(
           context,
@@ -388,8 +407,12 @@ class _FillingState extends ConsumerState<_Filling> {
   Future<void> _back() async {
     final l10n = L10n.of(context);
     setState(() => _submitting = true);
+    final payload = await _draft.payload();
+    if (!mounted) return;
+    // 刚才的改动引出了数据源：等它填回来再存，不存半截的表。
+    if (_fetching || _unfetched.isNotEmpty) return setState(() => _submitting = false);
     final result =
-        await AsyncValue.guard(() => ref.read(hallLaunchProvider((matter: widget.matter, reserveId: widget.launch.reserveId)).notifier).back(_draft.payload()));
+        await AsyncValue.guard(() => ref.read(hallLaunchProvider((matter: widget.matter, reserveId: widget.launch.reserveId)).notifier).back(payload));
     if (!mounted) return;
     setState(() => _submitting = false);
     switch (result) {
@@ -407,12 +430,15 @@ class _FillingState extends ConsumerState<_Filling> {
 
   Future<void> _submit() async {
     final l10n = L10n.of(context);
-    final problems = _draft.problems(
+    final problems = await _draft.problems(
       missing: l10n.hallRequiredMissing,
       missingInRow: l10n.hallRequiredMissingInRow,
       tooShort: l10n.hallTooShort,
       tooLong: l10n.hallTooLong,
     );
+    // 检查排在刚才的改动后面；改动引出的数据源这时已经在取（或没取成），按钮也
+    // 随之变了，这一下不再往下走。
+    if (!mounted || _fetching || _unfetched.isNotEmpty) return;
     final blocking = [for (final p in problems) if (p.blocking) p];
     final warnings = [for (final p in problems) if (!p.blocking && p.message.isNotEmpty) p.message];
     setState(() {
@@ -426,7 +452,7 @@ class _FillingState extends ConsumerState<_Filling> {
     if (blocking.isNotEmpty) {
       final problems = blocking;
       final first = problems.map((p) => p.key).nonNulls.map((k) => _anchors[k]?.currentContext).nonNulls.firstOrNull;
-      if (first != null) {
+      if (first != null && first.mounted) {
         await Scrollable.ensureVisible(first,
             duration: Motion.of(context, Motion.page), curve: Motion.pageCurve, alignment: 0.2);
       }
@@ -454,10 +480,12 @@ class _FillingState extends ConsumerState<_Filling> {
   Future<void> _send() async {
     final l10n = L10n.of(context);
     setState(() => _submitting = true);
+    final payload = await _draft.payload();
+    if (!mounted) return;
     final result = await AsyncValue.guard(
         () => ref
             .read(hallLaunchProvider((matter: widget.matter, reserveId: widget.launch.reserveId)).notifier)
-            .submit(_draft.payload()));
+            .submit(payload));
     if (!mounted) return;
     setState(() => _submitting = false);
 

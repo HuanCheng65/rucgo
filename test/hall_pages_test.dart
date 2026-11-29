@@ -419,6 +419,7 @@ void main() {
         hallRepositoryProvider.overrideWithValue(hall),
         preferencesProvider.overrideWithValue(_Prefs()),
         hallEngineSourcesProvider.overrideWith((ref) async => sources ?? testEngineSources()),
+        hallEngineStarterProvider.overrideWithValue(LocalHallEngine.start),
       ],
       child: MaterialApp(
         localizationsDelegates: L10n.localizationsDelegates,
@@ -641,6 +642,7 @@ void main() {
         reserveRepositoryProvider.overrideWithValue(reserve),
         preferencesProvider.overrideWithValue(_Prefs()),
         hallEngineSourcesProvider.overrideWith((ref) async => testEngineSources()),
+        hallEngineStarterProvider.overrideWithValue(LocalHallEngine.start),
       ],
       child: MaterialApp(
         localizationsDelegates: L10n.localizationsDelegates,

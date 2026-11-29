@@ -142,13 +142,13 @@ class HallLaunchState extends AsyncNotifier<HallLaunch> {
 ///
 /// 引擎起不来（脚本加载失败 [HallEngineError]，或安卓上 QuickJS 动态库载不进的
 /// `ArgumentError`）时给出原因，由页面转网页。
-final hallDraftProvider = Provider.autoDispose.family<({HallDraft? draft, Object? failure}), HallLaunch>(
-  (ref, launch) {
-    final sources = ref.watch(hallEngineSourcesProvider).requireValue;
+final hallDraftProvider = FutureProvider.autoDispose.family<({HallDraft? draft, Object? failure}), HallLaunch>(
+  (ref, launch) async {
+    final sources = await ref.watch(hallEngineSourcesProvider.future);
     final HallDraft draft;
     try {
-      draft = HallDraft.start(
-        HallEngine.start(sources),
+      draft = await HallDraft.start(
+        await ref.read(hallEngineStarterProvider)(sources),
         [for (final f in launch.forms) f.form as HallForm],
         {for (final f in launch.forms) (f.form as HallForm).id: f.prefill},
         appId: launch.appId,
@@ -159,11 +159,21 @@ final hallDraftProvider = Provider.autoDispose.family<({HallDraft? draft, Object
     } on ArgumentError catch (error) {
       return (draft: null, failure: error);
     }
+    // 引擎还在起的时候页面就关了：没人会再用它，直接关掉。
+    if (!ref.mounted) {
+      draft.dispose();
+      return (draft: null, failure: null);
+    }
     ref.onDispose(draft.dispose);
     return (draft: draft, failure: null);
   },
   name: 'hallDraft',
 );
+
+/// 怎么起规则引擎。应用里起在后台 isolate；界面测试的时钟是假的，等不到别的
+/// isolate 的回信，换成在当前 isolate 里执行的。
+final hallEngineStarterProvider =
+    Provider<Future<HallEngine> Function(HallEngineSources)>((ref) => HallEngine.spawn, name: 'hallEngineStarter');
 
 /// 地区栏的省市区，取一次就留着。
 final hallRegionsProvider = FutureProvider<List<RegionNode>>((ref) => _repo(ref).regions(), name: 'hallRegions');
