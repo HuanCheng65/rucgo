@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/design/sheet.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/state/dependencies.dart';
@@ -113,6 +114,16 @@ void main() {
 
     expect(find.text('并行计算01班'), findsWidgets);
     expect(find.text('毕业实习01班'), findsOneWidget);
+
+    // 点清单里的一门课：详情成块，没排课的照直说。
+    // 滚到屏幕中间：贴着顶边时会被常驻的顶栏挡住。
+    await Scrollable.ensureVisible(tester.element(find.text('毕业实习01班')), alignment: 0.5);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('毕业实习01班'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(RucSheetFact, '上课时间'), findsOneWidget);
+    expect(find.widgetWithText(RucSheetFact, '毕业实习01班'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
 

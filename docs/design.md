@@ -202,7 +202,7 @@
 | 筛选 | `RucChip` | — |
 | 打开的是网页 | 行尾用 ↗ 图标 | 用文字说明「将打开网页」 |
 | 不可逆操作前确认、必须读到的结果 | `showRucConfirm` / `showRucNotice` / `showRucDialog` | `showDialog`、`AlertDialog` |
-| 选择、填写、详情、带上下文的操作列表 | `showRucSheet` + `RucSheetFrame`，选项用 `RucSheetGroup` / `RucSheetOption`，长清单用 `RucSheetGroupItem` | `showModalBottomSheet` |
+| 选择、填写、详情、带上下文的操作列表 | `showRucSheet` + `RucSheetFrame`，选项用 `RucSheetGroup` / `RucSheetOption`，长清单用 `RucSheetGroupItem`，详情的各项用 `RucSheetFact` | `showModalBottomSheet` |
 | 「⋯」与长按的短操作 | `RucMenu` / `RucLongPressMenu` | `PopupMenuButton`、`showMenu` |
 | 操作完成后的一句话 | `showRucSnackBar` | 弹窗 |
 
@@ -238,6 +238,7 @@
 - 悬浮：左右各留 `floatGap`，下缘与悬浮底栏落在同一条线上（安全区或键盘之上 `floatGap`），四角 `Radii.sheet`；底色一律 `surface`，遮罩 `scrim`。最高屏高的 90%，内容自己滚。安全区与键盘由 `showRucSheet` 让出，内容不再包 `SafeArea`、不再垫键盘高度。
 - 统一骨架 `RucSheetFrame`：把手 → 标题行（`heading`，右侧至多一个文字动作，如「重置」）→ 内容 → 需要时一个整宽主按钮。不加关闭按钮：下拉、点遮罩、返回都能关。拖不走的面板（交费中途、须知）不画把手。
 - 选项成块：`surfaceMuted` 底，圆角 `Radii.concentric(Radii.sheet, Gap.m)`，行高 52，行间发丝线。**单选点了即选中、即关闭**，选中项 600 加 ✓，不要「完成」；多选与筛选用底部整宽的「完成」。
+- 详情（一门课、一笔收入）不套成选项：主角（课名、实发金额）在上，其余各项成块，每项名字在左、取值在右（`RucSheetFact`），取值长了在自己那一栏换行；先说何时何地、钱怎么算，再说出处。块不能点，不带 ✓ 与箭头。
 
 **菜单**（`lib/design/menu.dart`）
 

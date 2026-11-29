@@ -136,7 +136,6 @@ class _IncomePageState extends ConsumerState<IncomePage> {
 /// 主角是实发；下面先列钱怎么从应发算到实发，再列这笔钱的出处。
 void _showPayout(BuildContext context, Payout payout) {
   final l10n = L10n.of(context);
-  final c = context.colors;
   final t = context.type;
   final amounts = [
     (l10n.incomeFieldGross, yuanSign(payout.gross)),
@@ -151,43 +150,28 @@ void _showPayout(BuildContext context, Payout payout) {
     (l10n.incomeFieldRecorded, l10n.incomeRecordedOn(payout.recordedOn)),
   ];
 
-  Widget line((String, String) pair, TextStyle valueStyle, {bool end = false}) =>
-      Padding(
-        padding: const EdgeInsets.symmetric(vertical: Gap.xs + 2),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(width: 88, child: Text(pair.$1, style: t.rowMeta)),
-            Expanded(
-              child: Text(pair.$2,
-                  style: valueStyle, textAlign: end ? TextAlign.end : TextAlign.start),
-            ),
-          ],
-        ),
-      );
-
   showRucSheet<void>(
     context: context,
     builder: (sheet) => RucSheetFrame(
       title: payout.name,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(Gap.s, Gap.xs, Gap.s, Gap.l),
+          padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.s, Gap.l),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(l10n.incomeFieldNet, style: t.label),
               const SizedBox(height: Gap.xs),
               Text(yuanSign(payout.net), style: t.figureL),
-              const SizedBox(height: Gap.m),
-              for (final pair in amounts) line(pair, t.figureS, end: true),
-              const SizedBox(height: Gap.m),
-              Divider(height: 1, color: c.surfaceMuted),
-              const SizedBox(height: Gap.m),
-              for (final pair in facts) line(pair, t.body),
             ],
           ),
         ),
+        RucSheetGroup(children: [
+          for (final (label, value) in amounts) RucSheetFact(label: label, value: value, valueStyle: t.figureS),
+        ]),
+        RucSheetGroup(children: [
+          for (final (label, value) in facts) RucSheetFact(label: label, value: value),
+        ]),
       ],
     ),
   );

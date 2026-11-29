@@ -1615,50 +1615,45 @@ class _CourseSheet extends StatelessWidget {
     final l10n = L10n.of(context);
     final block = meeting;
 
+    // 空的字段整行不出现。摆一行「开课单位」后面什么都没有，比不摆更难读。
+    List<Widget> facts(List<(String, String)> pairs) => [
+          for (final (label, value) in pairs)
+            if (value.isNotEmpty) RucSheetFact(label: label, value: value),
+        ];
+
+    // 先说什么时候、在哪儿上，再说这门课本身。
+    final when = facts([
+      if (block != null) ...[
+        (
+          l10n.timetableFieldTime,
+          '${_weekdayName(l10n, block.weekday)} '
+              '${l10n.timetablePeriods(block.fromPeriod, block.toPeriod)}'
+        ),
+        (l10n.timetableFieldRoom, block.room),
+        (l10n.timetableFieldWeeks, formatWeeks(l10n, block.weeksLabel)),
+      ] else
+        (
+          l10n.timetableFieldTime,
+          _scheduled(timetable, course) ? _placement(l10n, timetable, course) : l10n.timetableUnscheduled
+        ),
+      if (course.firstDay != null) (l10n.timetableFieldFirstDay, l10n.timetableFieldDay(course.firstDay!)),
+    ]);
+    final about = facts([
+      (l10n.timetableFieldTeachers, course.teachers),
+      (l10n.timetableFieldClass, course.className),
+      (l10n.timetableFieldCourseCode, course.courseCode),
+      (l10n.timetableFieldDepartment, course.department),
+      (l10n.timetableFieldCampus, course.campus),
+      (l10n.timetableFieldMode, course.mode),
+      (l10n.timetableFieldRemark, course.remark),
+    ]);
+
     return RucSheetFrame(
       title: course.courseName,
       children: [
-        if (block != null) ...[
-          _field(context, l10n.timetableFieldTime,
-              '${_weekdayName(l10n, block.weekday)} '
-              '${l10n.timetablePeriods(block.fromPeriod, block.toPeriod)}'),
-          _field(context, l10n.timetableFieldRoom, block.room),
-          _field(context, l10n.timetableFieldWeeks, formatWeeks(l10n, block.weeksLabel)),
-        ] else
-          _field(
-              context,
-              l10n.timetableFieldTime,
-              _scheduled(timetable, course)
-                  ? _placement(l10n, timetable, course)
-                  : l10n.timetableUnscheduled),
-        _field(context, l10n.timetableFieldTeachers, course.teachers),
-        _field(context, l10n.timetableFieldClass, course.className),
-        _field(context, l10n.timetableFieldCourseCode, course.courseCode),
-        _field(context, l10n.timetableFieldDepartment, course.department),
-        _field(context, l10n.timetableFieldCampus, course.campus),
-        _field(context, l10n.timetableFieldMode, course.mode),
-        if (course.firstDay != null)
-          _field(context, l10n.timetableFieldFirstDay,
-              l10n.timetableFieldDay(course.firstDay!)),
-        _field(context, l10n.timetableFieldRemark, course.remark),
+        if (when.isNotEmpty) RucSheetGroup(children: when),
+        if (about.isNotEmpty) RucSheetGroup(children: about),
       ],
-    );
-  }
-
-  /// 空的字段整行不出现。摆一行「开课单位：」后面什么都没有，比不摆更难读。
-  Widget _field(BuildContext context, String label, String value) {
-    if (value.isEmpty) return const SizedBox.shrink();
-    final t = context.type;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.s, Gap.m),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: t.rowMeta),
-          const SizedBox(height: 2),
-          Text(value, style: t.rowTitle),
-        ],
-      ),
     );
   }
 }

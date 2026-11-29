@@ -379,3 +379,40 @@ class RucSheetGroupItem extends StatelessWidget {
     );
   }
 }
+
+/// 详情面板（一门课、一笔收入）里的一项：名字在左、取值在右，取值长了就在自己那一栏
+/// 里换行。连着的几项放进一块 [RucSheetGroup]，与选项同一种块，但不能点。
+///
+/// 名字一栏定宽，几行的取值才对得齐；取值默认用 rowTitle，钱数给 [valueStyle]。
+class RucSheetFact extends StatelessWidget {
+  const RucSheetFact({super.key, required this.label, required this.value, this.valueStyle});
+
+  final String label;
+  final String value;
+  final TextStyle? valueStyle;
+
+  /// 名字一栏多宽：放得下「星期一 第1-2节」，再长就换行。
+  static const labelWidth = 112.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.type;
+    return MergeSemantics(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: RucSheetOption.height),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.m),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              SizedBox(width: labelWidth, child: Text(label, style: t.rowMeta)),
+              const SizedBox(width: Gap.m),
+              Expanded(child: Text(value, style: valueStyle ?? t.rowTitle)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

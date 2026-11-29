@@ -326,70 +326,48 @@ void _showCourse(BuildContext context, CourseOffering k) {
         ],
       ),
       children: [
+        // 三格数字是这一门课的主角，与下面的块同一种底色、同一个圆角。
         Padding(
-          padding: const EdgeInsets.fromLTRB(Gap.s, Gap.xs, Gap.s, Gap.l),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+          padding: const EdgeInsets.only(bottom: Gap.m),
+          child: Row(
             children: [
-              Row(
-                children: [
-                  for (final (i, (figure, label)) in stats.indexed) ...[
-                    if (i > 0) const SizedBox(width: Gap.s),
-                    Expanded(
-                      child: Container(
-                        padding: const EdgeInsets.all(Gap.m),
-                        decoration: ShapeDecoration(color: c.surfaceMuted, shape: rucShape(Radii.inner)),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(figure, style: t.figureS),
-                            const SizedBox(height: 2),
-                            Text(label, style: t.rowMeta),
-                          ],
-                        ),
-                      ),
+              for (final (i, (figure, label)) in stats.indexed) ...[
+                if (i > 0) const SizedBox(width: Gap.s),
+                Expanded(
+                  child: Container(
+                    padding: const EdgeInsets.all(Gap.m),
+                    decoration: ShapeDecoration(
+                        color: c.surfaceMuted, shape: rucShape(Radii.concentric(Radii.sheet, Gap.m))),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(figure, style: t.figureS),
+                        const SizedBox(height: 2),
+                        Text(label, style: t.rowMeta),
+                      ],
                     ),
-                  ],
-                ],
-              ),
-              const SizedBox(height: Gap.l),
-              if (k.sessions.isEmpty) Text(l10n.courseUnscheduled, style: t.body),
-              for (final s in k.sessions)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: Gap.xs),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
-                    children: [
-                      SizedBox(
-                        width: 112,
-                        child: Text(switch (s.slot) {
-                          final slot? => '${_weekdayName(context, slot.weekday)} ${_periods(l10n, slot)}',
-                          null => l10n.courseNoFixedTime,
-                        }, style: t.rowTitle),
-                      ),
-                      Expanded(child: Text(_where(s), style: t.body)),
-                    ],
                   ),
                 ),
-              const SizedBox(height: Gap.m),
-              Divider(height: 1, color: c.surfaceMuted),
-              const SizedBox(height: Gap.s),
-              for (final (label, value) in facts)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: Gap.xs),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
-                    children: [
-                      SizedBox(width: 112, child: Text(label, style: t.rowMeta)),
-                      Expanded(child: Text(value, style: t.body)),
-                    ],
-                  ),
-                ),
+              ],
             ],
           ),
         ),
+        // 全部上课时间地点：哪天哪几节在左，在哪儿在右。
+        RucSheetGroup(children: [
+          if (k.sessions.isEmpty)
+            RucSheetFact(label: l10n.timetableFieldTime, value: l10n.courseUnscheduled),
+          for (final s in k.sessions)
+            RucSheetFact(
+              label: switch (s.slot) {
+                final slot? => '${_weekdayName(context, slot.weekday)} ${_periods(l10n, slot)}',
+                null => l10n.courseNoFixedTime,
+              },
+              value: _where(s),
+            ),
+        ]),
+        RucSheetGroup(children: [
+          for (final (label, value) in facts) RucSheetFact(label: label, value: value),
+        ]),
       ],
     ),
   );
