@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/dialogs.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -71,33 +72,19 @@ class _MyReservationsPageState extends ConsumerState<MyReservationsPage> {
   Future<void> _confirmCancel(Reservation record) async {
     final l10n = L10n.of(context);
 
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        backgroundColor: context.colors.surface,
-        title: Text(l10n.bookingCancelTitle, style: context.type.heading),
-        content: Text(
-          l10n.bookingCancelBody(
-            formatDate(l10n, record.date),
-            '${clockText(record.from)}–${clockText(record.to)}',
-            record.roomName,
-          ),
-          style: context.type.body,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialog).pop(false),
-            child: Text(l10n.bookingCancelKeep),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialog).pop(true),
-            child: Text(l10n.bookingCancelDo),
-          ),
-        ],
+    final ok = await showRucConfirm(
+      context,
+      title: l10n.bookingCancelTitle,
+      body: l10n.bookingCancelBody(
+        formatDate(l10n, record.date),
+        '${clockText(record.from)}–${clockText(record.to)}',
+        record.roomName,
       ),
+      confirm: l10n.bookingCancelDo,
+      dismiss: l10n.bookingCancelKeep,
     );
 
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
 
     setState(() => _cancelling = record.id);
     final booking = ref.read(bookingRepositoryProvider);

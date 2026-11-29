@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/dialogs.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
@@ -94,25 +95,14 @@ class _CardLossSheetState extends ConsumerState<CardLossSheet> with _Submit {
 
   Future<void> _report(BuildContext context, CardHolder holder) async {
     final l10n = L10n.of(context);
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        backgroundColor: dialog.colors.surface,
-        title: Text(l10n.cardLossConfirmTitle, style: dialog.type.heading),
-        content: Text(l10n.cardLossHint, style: dialog.type.body),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialog).pop(false),
-            child: Text(l10n.cardLossKeep),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialog).pop(true),
-            child: Text(l10n.cardLoss),
-          ),
-        ],
-      ),
+    final ok = await showRucConfirm(
+      context,
+      title: l10n.cardLossConfirmTitle,
+      body: l10n.cardLossHint,
+      confirm: l10n.cardLoss,
+      dismiss: l10n.cardLossKeep,
     );
-    if (ok != true || !context.mounted) return;
+    if (!ok || !context.mounted) return;
     _done = l10n.cardLossDone;
     await submit(
       context,

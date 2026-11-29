@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../design/components.dart';
+import '../../design/dialogs.dart';
 import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
@@ -90,23 +91,13 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
 
   /// [dismiss] 是关掉对话框那个按钮的字；不给就用系统的「取消」。取消报名时要换成
   /// 别的说法，否则「取消」与「取消报名」并排，分不清哪个是哪个。
-  Future<bool> _confirm(String title, String body, String action, {String? dismiss}) async =>
-      await showDialog<bool>(
-        context: context,
-        builder: (dialog) => AlertDialog(
-          backgroundColor: context.colors.surface,
-          title: Text(title, style: context.type.heading),
-          content: Text(body, style: context.type.body),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialog).pop(false),
-              child: Text(dismiss ?? MaterialLocalizations.of(dialog).cancelButtonLabel),
-            ),
-            TextButton(onPressed: () => Navigator.of(dialog).pop(true), child: Text(action)),
-          ],
-        ),
-      ) ==
-      true;
+  Future<bool> _confirm(String title, String body, String action, {String? dismiss}) => showRucConfirm(
+        context,
+        title: title,
+        body: body,
+        confirm: action,
+        dismiss: dismiss ?? MaterialLocalizations.of(context).cancelButtonLabel,
+      );
 
   /// 照网页：报名前先确认联系方式。没登记手机号的要先填写并短信验证，那一步本应用
   /// 不做，转网页。

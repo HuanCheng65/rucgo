@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/dialogs.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -94,25 +95,14 @@ class _TodayPageState extends ConsumerState<TodayPage> {
 
   Future<void> _reset() async {
     final l10n = L10n.of(context);
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        backgroundColor: context.colors.surface,
-        title: Text(l10n.tileResetTitle, style: context.type.heading),
-        content: Text(l10n.tileResetBody, style: context.type.body),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialog).pop(false),
-            child: Text(l10n.actionCancel),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialog).pop(true),
-            child: Text(l10n.tileReset),
-          ),
-        ],
-      ),
+    final ok = await showRucConfirm(
+      context,
+      title: l10n.tileResetTitle,
+      body: l10n.tileResetBody,
+      confirm: l10n.tileReset,
+      dismiss: l10n.actionCancel,
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     await ref.read(todayTilesProvider.notifier).reset();
   }
 

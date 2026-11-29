@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/dialogs.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
@@ -482,29 +483,15 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
     final l10n = L10n.of(context);
     final range = '${clockText(selection.from)}–${clockText(selection.to)}';
 
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        backgroundColor: context.colors.surface,
-        title: Text(l10n.bookingConfirmTitle, style: context.type.heading),
-        content: Text(
-          l10n.bookingConfirmBody(formatDate(l10n, widget.date), range, widget.room.name),
-          style: context.type.body,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialog).pop(false),
-            child: Text(l10n.actionCancel),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialog).pop(true),
-            child: Text(l10n.bookingSubmit),
-          ),
-        ],
-      ),
+    final ok = await showRucConfirm(
+      context,
+      title: l10n.bookingConfirmTitle,
+      body: l10n.bookingConfirmBody(formatDate(l10n, widget.date), range, widget.room.name),
+      confirm: l10n.bookingSubmit,
+      dismiss: l10n.actionCancel,
     );
 
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     await _submit(selection);
   }
 
@@ -542,19 +529,11 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
         // 服务端拒绝的理由要原样给出来：约不上的原因五花八门（有人抢先、超出
         // 额度、被拉黑），收成一句「预约失败」等于什么也没说。
         if (!mounted) return;
-        await showDialog<void>(
-          context: context,
-          builder: (dialog) => AlertDialog(
-            backgroundColor: context.colors.surface,
-            title: Text(l10n.bookingFailed, style: context.type.heading),
-            content: Text(errorReason(l10n, error), style: context.type.body),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(dialog).pop(),
-                child: Text(l10n.actionClose),
-              ),
-            ],
-          ),
+        await showRucNotice(
+          context,
+          title: l10n.bookingFailed,
+          body: errorReason(l10n, error),
+          close: l10n.actionClose,
         );
       case AsyncLoading():
         throw StateError('AsyncValue.guard 不会返回加载中');

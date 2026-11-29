@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/topology.dart';
 import '../../design/components.dart';
+import '../../design/dialogs.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -88,20 +89,11 @@ class _MePageState extends ConsumerState<MePage> {
       case AsyncError(:final error):
         // 中途失败时，旧身份的东西可能已经清掉了一部分。说清楚，然后照样从头来过：
         // 留着界面上的旧数据，比空着更容易误导人。
-        await showDialog<void>(
-          context: context,
-          builder: (dialog) => AlertDialog(
-            backgroundColor: context.colors.surface,
-            title: Text(L10n.of(context).meSwitchFailed,
-                style: context.type.heading),
-            content: Text(errorReason(L10n.of(context), error), style: context.type.body),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(dialog).pop(),
-                child: Text(L10n.of(context).actionClose),
-              ),
-            ],
-          ),
+        await showRucNotice(
+          context,
+          title: L10n.of(context).meSwitchFailed,
+          body: errorReason(L10n.of(context), error),
+          close: L10n.of(context).actionClose,
         );
         if (mounted) AppRestart.restart(context);
       case AsyncLoading():

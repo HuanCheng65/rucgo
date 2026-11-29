@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/dialogs.dart';
 import '../../design/page.dart';
 import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
@@ -270,26 +271,16 @@ class _FillingState extends ConsumerState<_Filling> {
       if (!mounted) return;
       final alert = _alertQueue.removeAt(0);
       final l10n = L10n.of(context);
-      final exit = await showDialog<bool>(
-        context: context,
+      final exit = await showRucDialog<bool>(
+        context,
         barrierDismissible: false,
-        builder: (dialog) => AlertDialog(
-          backgroundColor: context.colors.surface,
-          title: alert.title.isEmpty ? null : Text(alert.title, style: context.type.heading),
-          content: SingleChildScrollView(child: Text(alert.content, style: context.type.body)),
-          actions: [
-            if (alert.canExit)
-              TextButton(
-                onPressed: () => Navigator.of(dialog).pop(true),
-                child: Text(alert.exit.isEmpty ? l10n.hallAlertExit : alert.exit),
-              ),
-            if (alert.canProceed)
-              TextButton(
-                onPressed: () => Navigator.of(dialog).pop(false),
-                child: Text(alert.proceed.isEmpty ? l10n.hallOk : alert.proceed),
-              ),
-          ],
-        ),
+        scrollable: true,
+        title: alert.title.isEmpty ? null : alert.title,
+        body: alert.content,
+        actions: [
+          if (alert.canExit) RucDialogAction(alert.exit.isEmpty ? l10n.hallAlertExit : alert.exit, true),
+          if (alert.canProceed) RucDialogAction(alert.proceed.isEmpty ? l10n.hallOk : alert.proceed, false),
+        ],
       );
       if (exit == true && mounted) {
         _alertQueue.clear();
@@ -380,18 +371,13 @@ class _FillingState extends ConsumerState<_Filling> {
           }
         });
         // 已换了新号，表上其余的都检查过：问一声就直接再发。
-        final again = await showDialog<bool>(
-          context: context,
-          builder: (dialog) => AlertDialog(
-            backgroundColor: context.colors.surface,
-            content: Text(l10n.hallSerialRenewed, style: context.type.body),
-            actions: [
-              TextButton(onPressed: () => Navigator.of(dialog).pop(false), child: Text(l10n.hallCancel)),
-              TextButton(onPressed: () => Navigator.of(dialog).pop(true), child: Text(l10n.hallSubmit)),
-            ],
-          ),
+        final again = await showRucConfirm(
+          context,
+          body: l10n.hallSerialRenewed,
+          confirm: l10n.hallSubmit,
+          dismiss: l10n.hallCancel,
         );
-        if (again == true && mounted) await _send();
+        if (again && mounted) await _send();
       case AsyncError(:final error):
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(l10n.hallSerialRenewFailed(errorReason(l10n, error)))));
@@ -456,22 +442,14 @@ class _FillingState extends ConsumerState<_Filling> {
 
     // 还不是最后一步时，提交只是进入下一步，不必确认；有只提醒的验证仍要给人看。
     final lastStep = widget.launch.lastStep;
-    final confirmed = !lastStep && warnings.isEmpty || await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        backgroundColor: context.colors.surface,
-        title: lastStep ? Text(l10n.hallSubmitConfirmTitle, style: context.type.heading) : null,
-        // 只提醒、不拦的验证（网页的 errorlevel 1）写在确认框里，由用户决定。
-        content: Text([...warnings, if (lastStep) l10n.hallSubmitConfirmBody].join('\n\n'), style: context.type.body),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(dialog).pop(false), child: Text(l10n.hallCancel)),
-          TextButton(
-            onPressed: () => Navigator.of(dialog).pop(true),
-            child: Text(lastStep ? l10n.hallSubmit : l10n.hallNextStep),
-          ),
-        ],
-      ),
-    ) == true;
+    final confirmed = !lastStep && warnings.isEmpty || await showRucConfirm(
+      context,
+      title: lastStep ? l10n.hallSubmitConfirmTitle : null,
+      // 只提醒、不拦的验证（网页的 errorlevel 1）写在确认框里，由用户决定。
+      body: [...warnings, if (lastStep) l10n.hallSubmitConfirmBody].join('\n\n'),
+      confirm: lastStep ? l10n.hallSubmit : l10n.hallNextStep,
+      dismiss: l10n.hallCancel,
+    );
     if (!confirmed || !mounted) return;
     await _send();
   }
@@ -495,16 +473,11 @@ class _FillingState extends ConsumerState<_Filling> {
         ref
           ..invalidate(hallApplicationsProvider)
           ..invalidate(hallCountsProvider);
-        await showDialog<void>(
-          context: context,
-          builder: (dialog) => AlertDialog(
-            backgroundColor: context.colors.surface,
-            title: Text(l10n.hallSubmitDone, style: context.type.heading),
-            content: widget.launch.successText.isEmpty
-                ? null
-                : Text(widget.launch.successText, style: context.type.body),
-            actions: [TextButton(onPressed: () => Navigator.of(dialog).pop(), child: Text(l10n.hallOk))],
-          ),
+        await showRucNotice(
+          context,
+          title: l10n.hallSubmitDone,
+          body: widget.launch.successText.isEmpty ? null : widget.launch.successText,
+          close: l10n.hallOk,
         );
         if (mounted) Navigator.of(context).pop();
       case AsyncError(error: SessionExpired(:final system)):
@@ -517,18 +490,13 @@ class _FillingState extends ConsumerState<_Filling> {
       // 服务端明确拒绝（要支付、要选外部人员、名额已满……）：原话示人，并给网页
       // 办理的入口，那几种情形网页有自己的后续步骤。
       case AsyncError(error: final ReserveRejected rejected):
-        final web = await showDialog<bool>(
-          context: context,
-          builder: (dialog) => AlertDialog(
-            backgroundColor: context.colors.surface,
-            content: Text(l10n.hallSubmitFailed(errorReason(l10n, rejected)), style: context.type.body),
-            actions: [
-              TextButton(onPressed: () => Navigator.of(dialog).pop(false), child: Text(l10n.hallCancel)),
-              TextButton(onPressed: () => Navigator.of(dialog).pop(true), child: Text(l10n.hallApplyWeb)),
-            ],
-          ),
+        final web = await showRucConfirm(
+          context,
+          body: l10n.hallSubmitFailed(errorReason(l10n, rejected)),
+          confirm: l10n.hallApplyWeb,
+          dismiss: l10n.hallCancel,
         );
-        if (web == true && mounted) {
+        if (web && mounted) {
           await openInApp(context, widget.launch.entry, widget.launch.name);
         }
       case AsyncError(:final error):

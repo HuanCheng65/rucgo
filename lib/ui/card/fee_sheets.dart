@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/dialogs.dart';
 import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
@@ -495,28 +496,14 @@ class _TopUpSheetState extends ConsumerState<TopUpSheet> with _FeeFlow {
   Future<void> _bind(BuildContext context, Bank bank, String number) async {
     final l10n = L10n.of(context);
     final messenger = ScaffoldMessenger.of(context);
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        backgroundColor: dialog.colors.surface,
-        title: Text(l10n.bankCardBind, style: dialog.type.heading),
-        content: Text(
-          l10n.bankCardBindConfirm(_bankName(l10n, bank), _last4(number)),
-          style: dialog.type.body,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialog).pop(false),
-            child: Text(l10n.bankCardKeep),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialog).pop(true),
-            child: Text(l10n.bankCardBind),
-          ),
-        ],
-      ),
+    final ok = await showRucConfirm(
+      context,
+      title: l10n.bankCardBind,
+      body: l10n.bankCardBindConfirm(_bankName(l10n, bank), _last4(number)),
+      confirm: l10n.bankCardBind,
+      dismiss: l10n.bankCardKeep,
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     setState(() => _savingCard = true);
     final result = await AsyncValue.guard(
       () => ref.read(smartcardRepositoryProvider).bindBankCard(bank, number),
@@ -600,25 +587,14 @@ mixin _FeeFlow<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     // 钱可能动了：不论结局如何，余额、流水、账单都作废重取。面板可能已经关了，
     // 所以先拿住容器。
     final container = ProviderScope.containerOf(context, listen: false);
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        backgroundColor: dialog.colors.surface,
-        title: Text(confirmTitle, style: dialog.type.heading),
-        content: Text(confirmBody, style: dialog.type.body),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialog).pop(false),
-            child: Text(keepLabel ?? l10n.feeKeep),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialog).pop(true),
-            child: Text(confirmLabel ?? l10n.feePay),
-          ),
-        ],
-      ),
+    final ok = await showRucConfirm(
+      context,
+      title: confirmTitle,
+      body: confirmBody,
+      confirm: confirmLabel ?? l10n.feePay,
+      dismiss: keepLabel ?? l10n.feeKeep,
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
 
     setState(() => paying = true);
     _Outcome result;

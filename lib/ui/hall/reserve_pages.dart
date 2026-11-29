@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/dialogs.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
@@ -187,22 +188,14 @@ class _ReserveResourcePageState extends ConsumerState<ReserveResourcePage> {
     final l10n = L10n.of(context);
     final slots = _picked.values.toList()
       ..sort((a, b) => a.date == b.date ? a.from.compareTo(b.from) : a.date.compareTo(b.date));
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        backgroundColor: context.colors.surface,
-        title: Text(l10n.reserveConfirmTitle, style: context.type.heading),
-        content: Text(
-          [detail.name, for (final s in slots) '${_dateText(l10n, s.date)}  ${s.label}'].join('\n'),
-          style: context.type.body,
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(dialog).pop(false), child: Text(l10n.hallCancel)),
-          TextButton(onPressed: () => Navigator.of(dialog).pop(true), child: Text(l10n.reserveBook)),
-        ],
-      ),
+    final confirmed = await showRucConfirm(
+      context,
+      title: l10n.reserveConfirmTitle,
+      body: [detail.name, for (final s in slots) '${_dateText(l10n, s.date)}  ${s.label}'].join('\n'),
+      confirm: l10n.reserveBook,
+      dismiss: l10n.hallCancel,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
 
     setState(() => _submitting = true);
     final result = await AsyncValue.guard(() => ref.read(reserveRepositoryProvider).book(detail.id, slots));
@@ -254,15 +247,8 @@ class _ReserveResourcePageState extends ConsumerState<ReserveResourcePage> {
     }
   }
 
-  Future<void> _tell(String? title, String? message) => showDialog<void>(
-        context: context,
-        builder: (dialog) => AlertDialog(
-          backgroundColor: context.colors.surface,
-          title: title == null ? null : Text(title, style: context.type.heading),
-          content: message == null ? null : Text(message, style: context.type.body),
-          actions: [TextButton(onPressed: () => Navigator.of(dialog).pop(), child: Text(L10n.of(dialog).hallOk))],
-        ),
-      );
+  Future<void> _tell(String? title, String? message) =>
+      showRucNotice(context, title: title, body: message, close: L10n.of(context).hallOk);
 
   @override
   Widget build(BuildContext context) {
@@ -508,19 +494,14 @@ class ReserveOrdersPage extends ConsumerWidget {
 
   Future<void> _cancel(BuildContext context, WidgetRef ref, ReserveOrder order) async {
     final l10n = L10n.of(context);
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        backgroundColor: context.colors.surface,
-        title: Text(l10n.reserveCancelTitle, style: context.type.heading),
-        content: Text(l10n.reserveCancelBody, style: context.type.body),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(dialog).pop(false), child: Text(l10n.hallCancel)),
-          TextButton(onPressed: () => Navigator.of(dialog).pop(true), child: Text(l10n.reserveCancel)),
-        ],
-      ),
+    final ok = await showRucConfirm(
+      context,
+      title: l10n.reserveCancelTitle,
+      body: l10n.reserveCancelBody,
+      confirm: l10n.reserveCancel,
+      dismiss: l10n.hallCancel,
     );
-    if (ok != true || !context.mounted) return;
+    if (!ok || !context.mounted) return;
     final result = await AsyncValue.guard(() => ref.read(reserveRepositoryProvider).cancel(order));
     if (!context.mounted) return;
     ref

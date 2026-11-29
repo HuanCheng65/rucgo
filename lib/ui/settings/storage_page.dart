@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/dialogs.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -88,26 +89,14 @@ class StoragePage extends ConsumerWidget {
 
   Future<void> _clear(BuildContext context, WidgetRef ref, int total) async {
     final l10n = L10n.of(context);
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        backgroundColor: context.colors.surface,
-        title: Text(l10n.storageClearTitle, style: context.type.heading),
-        content: Text(l10n.storageClearBody(formatBytes(total)),
-            style: context.type.body),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialog).pop(false),
-            child: Text(l10n.actionCancel),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialog).pop(true),
-            child: Text(l10n.storageClearConfirm),
-          ),
-        ],
-      ),
+    final ok = await showRucConfirm(
+      context,
+      title: l10n.storageClearTitle,
+      body: l10n.storageClearBody(formatBytes(total)),
+      confirm: l10n.storageClearConfirm,
+      dismiss: l10n.actionCancel,
     );
-    if (ok != true || !context.mounted) return;
+    if (!ok || !context.mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     await clearLocalData(ref);
     messenger.showSnackBar(SnackBar(content: Text(l10n.storageCleared)));

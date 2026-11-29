@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/design/components.dart';
+import 'package:rucgo/design/dialogs.dart';
 import 'package:rucgo/design/motion.dart';
 import 'package:rucgo/design/motion_kit.dart';
 import 'package:rucgo/design/page.dart';
@@ -369,6 +370,42 @@ void main() {
       final first = tester.getTopLeft(find.text('面板')).dy;
       await tester.pumpAndSettle();
       expect(tester.getTopLeft(find.text('面板')).dy, first);
+    });
+  });
+
+  group('确认框', () {
+    testWidgets('淡入取转场那一档，关上更快；按哪个键得到哪个结果', (tester) async {
+      bool? result;
+      await tester.pumpWidget(_app(Builder(
+        builder: (context) => TextButton(
+          onPressed: () async => result =
+              await showRucConfirm(context, title: '清理缓存', body: '正文', confirm: '清理', dismiss: '取消'),
+          child: const Text('打开'),
+        ),
+      )));
+      FadeTransition fade() =>
+          tester.widget<FadeTransition>(find.ancestor(of: find.text('正文'), matching: find.byType(FadeTransition)).first);
+
+      await tester.tap(find.text('打开'));
+      await tester.pump();
+      await tester.pump(Motion.page ~/ 2);
+      expect(fade().opacity.value, inExclusiveRange(0, 1), reason: '进来的一半还在淡入');
+      await tester.pump(Motion.page ~/ 2);
+      expect(fade().opacity.value, 1);
+
+      await tester.tap(find.text('清理'));
+      await tester.pump();
+      await tester.pump(Motion.exit);
+      expect(fade().opacity.value, 0, reason: '关上只用退出那一档');
+      await tester.pumpAndSettle();
+      expect(find.text('正文'), findsNothing);
+      expect(result, isTrue);
+
+      await tester.tap(find.text('打开'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(result, isFalse);
     });
   });
 
