@@ -234,11 +234,18 @@ class TabSnapshot extends StatelessWidget {
     final c = context.colors;
     final shot = tab.snapshot;
     if (shot != null) {
-      return Image.memory(
-        shot,
-        fit: BoxFit.cover,
-        alignment: Alignment.topCenter,
-        gaplessPlayback: true,
+      // 截图是整屏的原尺寸，按显示的宽度解码：总览里一张卡片只有半屏宽，原样解码
+      // 要多占三四倍内存。左右滑时露出来的那页是整屏宽，照样按它自己的宽度来。
+      return LayoutBuilder(
+        builder: (context, constraints) => Image.memory(
+          shot,
+          cacheWidth:
+              (constraints.maxWidth * MediaQuery.devicePixelRatioOf(context))
+                  .round(),
+          fit: BoxFit.cover,
+          alignment: Alignment.topCenter,
+          gaplessPlayback: true,
+        ),
       );
     }
     return ColoredBox(
