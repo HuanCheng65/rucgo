@@ -1,0 +1,98 @@
+# 推一个版本标签（如 v0.1.0-alpha.4）就打正式签名的包，发到 GitHub Release。
+# 规则与所需的仓库机密见 docs/release.md。
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: 标签与 pubspec 的版本名一致
+        run: |
+          version=$(sed -n 's/^version: *//p' pubspec.yaml)
+          if [[ "v$version" != "$GITHUB_REF_NAME" ]]; then
+            echo "::error::标签是 $GITHUB_REF_NAME，pubspec.yaml 的版本名是 $version"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          # 与构建服务器上的版本保持一致。
+          flutter-version: 3.47.2
+          channel: stable
+          cache: true
+
+      - name: 取依赖、生成本地化
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter gen-l10n
+
+      - name: 静态分析
+        run: flutter analyze
+
+      - name: 测试
+        run: |
+          # 规则引擎的测试要加载 QuickJS 的动态库，它在 flutter_js 包里。
+          shared=$(ls -d "${PUB_CACHE:-$HOME/.pub-cache}"/hosted/pub.dev/flutter_js-*/linux/shared)
+          LD_LIBRARY_PATH="$shared" flutter test
+
+      - name: 放好签名证书
+        env:
+          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          for name in KEYSTORE_BASE64 STORE_PASSWORD KEY_PASSWORD; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::仓库机密缺 $name 对应的那一项，见 docs/release.md"
+              exit 1
+            fi
+          done
+          mkdir -p ~/.android
+          echo "$KEYSTORE_BASE64" | base64 --decode > ~/.android/rucgo-release.jks
+          {
+            echo "storeFile=rucgo-release.jks"
+            echo "storePassword=$STORE_PASSWORD"
+            echo "keyAlias=rucgo"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > ~/.android/rucgo-release.properties
+
+      - name: 打包
+        run: tool/build_release.sh
+
+      - name: 核对签名证书
+        run: |
+          # 机密里放错了证书时，包照样能签出来，但装不上已有的版本。在这里拦下。
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          expected=a4ae763760f8cb19a164878307d0f67b85dc4ba57f693dbd23bd30ade918f740
+          actual=$("$apksigner" verify --print-certs build/app/outputs/flutter-apk/app-release.apk \
+            | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          if [[ "$actual" != "$expected" ]]; then
+            echo "::error::签名证书的 SHA-256 是 $actual，不是正式证书"
+            exit 1
+          fi
+
+      - name: 发布
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          apk="rucgo-$VERSION.apk"
+          mv build/app/outputs/flutter-apk/app-release.apk "$apk"
+          prerelease=()
+          [[ "$VERSION" == *-* ]] && prerelease=(--prerelease)
+          gh release create "$GITHUB_REF_NAME" "$apk" \
+            --title "$VERSION" --generate-notes "${prerelease[@]}"

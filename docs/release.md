@@ -62,4 +62,22 @@ release 包用正式证书签，证书与密码不进仓库，放在本机 `~/.a
 ## 发版
 
 1. 改 `pubspec.yaml` 的 `version`，单独提交（`chore(release): 0.1.0-alpha.2`）。
-2. 用 `tool/build_release.sh` 打包。
+2. 给这个提交打标签 `v` 加版本名（`v0.1.0-alpha.2`），推到 GitHub。
+
+推标签触发 `.github/workflows/release.yml`：核对标签与版本名一致，跑静态分析与测试，用 `tool/build_release.sh` 打全架构的包，核对签名证书是正式那张，再建一个同名的 Release、附上 `rucgo-<版本名>.apk`。版本名带预发布段的，Release 标成预发布。任何一步不过就停，不发包。
+
+本机打包照旧用 `tool/build_release.sh`，自己装或临时给人时用。
+
+### 仓库机密
+
+CI 上没有 `~/.android/`，证书与密码从仓库的 Actions 机密现写出来：
+
+| 机密 | 内容 |
+|---|---|
+| `RELEASE_KEYSTORE_BASE64` | `base64 -i ~/.android/rucgo-release.jks` 的输出 |
+| `RELEASE_STORE_PASSWORD` | 证书库密码 |
+| `RELEASE_KEY_PASSWORD` | 密钥密码 |
+
+别名固定是 `rucgo`。缺一项时工作流在放证书这一步就报出缺哪项。换了证书要同步改工作流里核对用的 SHA-256。
+
+Flutter 版本写在工作流里，与构建服务器保持一致；服务器升级了这里一起改。
