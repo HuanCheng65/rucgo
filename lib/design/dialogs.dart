@@ -309,3 +309,41 @@ class _RucDialogRoute<T> extends DialogRoute<T> {
     );
   }
 }
+
+/// 选一天。日历是 Flutter 自带的 [showDatePicker]，样子由主题里的
+/// `datePickerTheme` 对到对话框的规矩上；遮罩与两个键的字主题管不到，在这里给：
+/// 遮罩取 [RucColors.scrim]，[confirm] 写选完以后的动作（「完成」，后面还要选时间的
+/// 写「下一步」），[dismiss] 关掉不选。
+Future<DateTime?> showRucDatePicker(
+  BuildContext context, {
+  required DateTime initialDate,
+  required DateTime firstDate,
+  required DateTime lastDate,
+  required String confirm,
+  required String dismiss,
+}) =>
+    showDatePicker(
+      context: context,
+      initialDate: initialDate,
+      firstDate: firstDate,
+      lastDate: lastDate,
+      barrierColor: context.colors.scrim,
+      confirmText: confirm,
+      cancelText: dismiss,
+    );
+
+/// 选一个时刻。与 [showRucDatePicker] 一样：表盘是 Flutter 自带的 [showTimePicker]，
+/// 样子在主题的 `timePickerTheme`，遮罩与按钮的字在这里给。
+Future<TimeOfDay?> showRucTimePicker(
+  BuildContext context, {
+  required TimeOfDay initialTime,
+  required String confirm,
+  required String dismiss,
+}) =>
+    showTimePicker(
+      context: context,
+      initialTime: initialTime,
+      barrierColor: context.colors.scrim,
+      confirmText: confirm,
+      cancelText: dismiss,
+    );

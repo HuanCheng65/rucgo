@@ -35,6 +35,14 @@ Widget _opener(Future<void> Function(BuildContext) open) => Builder(
   return (text.style!.color!, material.color!);
 }
 
+/// 选择器上的键：字取它继承的文字样式（键自己不带样式），底色取最近的 Material。
+(Color, Color) _pickerButtonColors(WidgetTester tester, String label) {
+  final text = find.text(label);
+  final fg = DefaultTextStyle.of(tester.element(text)).style.color!;
+  final material = tester.widget<Material>(find.ancestor(of: text, matching: find.byType(Material)).first);
+  return (fg, material.color!);
+}
+
 void main() {
   const c = RucColors.light;
 
@@ -261,6 +269,43 @@ void main() {
       await tester.tap(find.text('打开'));
       await tester.pumpAndSettle();
       expect(handles, findsNothing, reason: '拖不走的面板不画把手');
+    });
+  });
+
+  group('日期与时间选择器', () {
+    testWidgets('实色、Radii.sheet 圆角、scrim 遮罩；确认键黑底写「完成」', (tester) async {
+      await tester.pumpWidget(_app(_opener((context) => showRucDatePicker(context,
+          initialDate: DateTime(2026, 11, 30),
+          firstDate: DateTime(2026),
+          lastDate: DateTime(2027),
+          confirm: '完成',
+          dismiss: '取消'))));
+      await tester.tap(find.text('打开'));
+      await tester.pumpAndSettle();
+
+      final dialog = tester.widget<Material>(
+          find.descendant(of: find.byType(Dialog), matching: find.byType(Material)).first);
+      expect(dialog.color, c.surface);
+      expect(dialog.shape, rucShape(Radii.sheet));
+      expect(dialog.elevation, 0);
+      final barrier = tester.widgetList<ModalBarrier>(find.byType(ModalBarrier)).last;
+      expect(barrier.color, c.scrim);
+      expect(_pickerButtonColors(tester, '完成'), (c.surface, c.textPrimary));
+      expect(_pickerButtonColors(tester, '取消'), (c.textPrimary, c.surfaceMuted));
+      expect(find.text('确定'), findsNothing);
+    });
+
+    testWidgets('时间选择器同一套：表面、圆角与两个键', (tester) async {
+      await tester.pumpWidget(_app(_opener((context) => showRucTimePicker(context,
+          initialTime: const TimeOfDay(hour: 9, minute: 30), confirm: '完成', dismiss: '取消'))));
+      await tester.tap(find.text('打开'));
+      await tester.pumpAndSettle();
+
+      final dialog = tester.widget<Material>(
+          find.descendant(of: find.byType(Dialog), matching: find.byType(Material)).first);
+      expect(dialog.color, c.surface);
+      expect(dialog.shape, rucShape(Radii.sheet));
+      expect(_pickerButtonColors(tester, '完成'), (c.surface, c.textPrimary));
     });
   });
 }

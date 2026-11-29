@@ -202,6 +202,7 @@
 | 筛选 | `RucChip` | — |
 | 打开的是网页 | 行尾用 ↗ 图标 | 用文字说明「将打开网页」 |
 | 不可逆操作前确认、必须读到的结果 | `showRucConfirm` / `showRucNotice` / `showRucDialog` | `showDialog`、`AlertDialog` |
+| 选日期、选时刻 | `showRucDatePicker` / `showRucTimePicker` | 直接调 `showDatePicker`、`showTimePicker`；自己画日历 |
 | 选择、填写、详情、带上下文的操作列表 | `showRucSheet` + `RucSheetFrame`，选项用 `RucSheetGroup` / `RucSheetOption`，长清单用 `RucSheetGroupItem`，详情的各项用 `RucSheetFact` | `showModalBottomSheet` |
 | 「⋯」与长按的短操作 | `RucMenu` / `RucLongPressMenu` | `PopupMenuButton`、`showMenu` |
 | 操作完成后的一句话 | `showRucSnackBar` | 弹窗 |
@@ -245,6 +246,13 @@
 - 液态玻璃（liquid_glass_widgets 的 `GlassMenu`），玻璃底色取 `surface` 的 78%、模糊 12，压在白底网页上深浅两套都读得清。宽 248，圆角 `Radii.control`，项高 44，图标 20 在左，字用 `rowTitle`。
 - 按用途分组，组间一条分隔；破坏性项用 `brand`，放在最后一组；不能用的项淡下去，不藏起来。
 - 长按：被按的那一项放大到 1.06、同页其余各项变淡，菜单贴着它的下沿展开，下面放不下时翻到上沿。同一页的长按项放在一个 `RucMenuFocus` 底下。
+
+**日期与时间选择器**（`dialogs.dart` 的 `showRucDatePicker` / `showRucTimePicker`，样子在 `theme.dart`）
+
+- 不自己画日历，用 Flutter 自带的，靠 `DatePickerThemeData` / `TimePickerThemeData` 对到对话框上：实色 `surface`，圆角 `Radii.sheet`，无阴影、无着色；遮罩 `scrim`。
+- 选中的日子、年份、时刻黑底白字，与选中的格子、开关同一种；今天用一圈 `textPrimary` 描边。改成手输时，输入框聚焦描一圈 `textPrimary`，不用种子色。
+- 两个键与确认框同色：确认黑底，另一键 `surfaceMuted`。高度用 Material 的 40、圆角 `Radii.inner`：日历对话框的高度是定死的，按钮加到 `actionHeight` 下缘就被裁掉。确认键写选完以后的动作：「完成」；后面还要选时刻的写「下一步」。
+- 按钮的排法（靠右、不等宽）、标题区的版式与进出的动效是 Material 定的，主题改不了，照它。
 
 **提示条**：`textPrimary` 底、`surface` 字（与主按钮同一对颜色），圆角 `Radii.control`。
 

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../design/components.dart';
+import '../../design/dialogs.dart';
 import '../../design/sheet.dart';
 import '../../l10n/l10n.dart';
 import '../../systems/portal/notice.dart';
@@ -48,12 +49,15 @@ class _FilterSheetState extends State<_FilterSheet> {
 
   Future<void> _pickDate({required bool start}) async {
     final now = DateTime.now();
-    final picked = await showDatePicker(
-      context: context,
+    final l10n = L10n.of(context);
+    final picked = await showRucDatePicker(
+      context,
       initialDate: (start ? _draft.from : _draft.to) ?? now,
       // 门户上最早的通知远早于此，但再往前翻没有意义；下界给得宽一点即可。
       firstDate: DateTime(now.year - 10),
       lastDate: now,
+      confirm: l10n.actionDone,
+      dismiss: l10n.actionCancel,
     );
     if (picked == null || !mounted) return;
     setState(() => _draft = start

@@ -53,6 +53,12 @@ ThemeData rucTheme(Brightness brightness) {
       selectionHandleColor: c.brand,
     ),
     dividerTheme: DividerThemeData(color: c.border, thickness: 0.5, space: 0.5),
+    // 日期、时间选择器用 Flutter 自带的，这里把它们对到对话框的规矩上：实色表面、
+    // Radii.sheet 圆角、无阴影无着色；选中用黑底白字（与选中的格子、开关同一种），
+    // 不让种子色的红色漏进来；按钮与对话框的两种键同色同形。遮罩与按钮文字不归主题
+    // 管，由 showRucDatePicker / showRucTimePicker 传。
+    datePickerTheme: _datePickerTheme(c, t),
+    timePickerTheme: _timePickerTheme(c, t),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
       shape: rucShape(Radii.control),
@@ -62,3 +68,108 @@ ThemeData rucTheme(Brightness brightness) {
     ),
   );
 }
+
+/// 选择器上的两种键：确认是黑底白字，另一键浅灰底，与对话框的确认框一样。
+///
+/// 高度用 Material 的 40，不用对话框的 [actionHeight]：日历对话框的高度是定死的，
+/// 按钮一加高，下缘就被裁掉。
+ButtonStyle _pickerButton(RucColors c, RucTypography t, {required bool primary}) => TextButton.styleFrom(
+      backgroundColor: primary ? c.textPrimary : c.surfaceMuted,
+      foregroundColor: primary ? c.surface : c.textPrimary,
+      textStyle: t.button,
+      minimumSize: const Size(72, 40),
+      padding: const EdgeInsets.symmetric(horizontal: Gap.l),
+      shape: rucShape(Radii.inner),
+    );
+
+/// 按选中与否取前景、背景：选中黑底白字，不能选的淡下去。时间选择器的几项只收
+/// [Color]，取的是它的 [WidgetStateColor]，所以这里给的就是这一种。
+WidgetStateColor _selectedFg(RucColors c) => WidgetStateColor.resolveWith((states) {
+      if (states.contains(WidgetState.selected)) return c.surface;
+      if (states.contains(WidgetState.disabled)) return c.textTertiary;
+      return c.textPrimary;
+    });
+
+WidgetStateColor _selectedBg(RucColors c, {Color idle = Colors.transparent}) =>
+    WidgetStateColor.resolveWith((states) => states.contains(WidgetState.selected) ? c.textPrimary : idle);
+
+WidgetStateProperty<Color?> _pressed(RucColors c) => WidgetStateProperty.resolveWith((states) =>
+    states.contains(WidgetState.pressed) || states.contains(WidgetState.hovered) || states.contains(WidgetState.focused)
+        ? c.textPrimary.withValues(alpha: 0.07)
+        : null);
+
+/// 改成手输时的输入框：与面板里的输入框一样浅灰底、无描边；正在输入的那一格描一圈
+/// 黑边，与选中的日子同一种颜色，不用种子色。
+InputDecorationThemeData _pickerInput(RucColors c, RucTypography t) {
+  OutlineInputBorder edge([BorderSide side = BorderSide.none]) =>
+      OutlineInputBorder(borderRadius: BorderRadius.circular(Radii.control), borderSide: side);
+  return InputDecorationThemeData(
+    filled: true,
+    fillColor: c.surfaceMuted,
+    labelStyle: t.rowMeta,
+    floatingLabelStyle: t.rowMeta,
+    hintStyle: t.body.copyWith(color: c.textTertiary),
+    errorStyle: t.rowMeta.copyWith(color: c.warning),
+    border: edge(),
+    enabledBorder: edge(),
+    focusedBorder: edge(BorderSide(color: c.textPrimary, width: 1.5)),
+    errorBorder: edge(BorderSide(color: c.warning)),
+    focusedErrorBorder: edge(BorderSide(color: c.warning, width: 1.5)),
+  );
+}
+
+DatePickerThemeData _datePickerTheme(RucColors c, RucTypography t) => DatePickerThemeData(
+      backgroundColor: c.surface,
+      elevation: 0,
+      shadowColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      shape: rucShape(Radii.sheet),
+      headerBackgroundColor: c.surface,
+      headerForegroundColor: c.textPrimary,
+      headerHeadlineStyle: t.heading,
+      headerHelpStyle: t.label,
+      subHeaderForegroundColor: c.textSecondary,
+      toggleButtonTextStyle: t.rowTitle,
+      weekdayStyle: t.rowMeta,
+      dayStyle: t.body,
+      dayForegroundColor: _selectedFg(c),
+      dayBackgroundColor: _selectedBg(c),
+      dayOverlayColor: _pressed(c),
+      todayForegroundColor: _selectedFg(c),
+      todayBackgroundColor: _selectedBg(c),
+      todayBorder: BorderSide(color: c.textPrimary),
+      yearStyle: t.body,
+      yearForegroundColor: _selectedFg(c),
+      yearBackgroundColor: _selectedBg(c),
+      yearOverlayColor: _pressed(c),
+      dividerColor: c.border,
+      inputDecorationTheme: _pickerInput(c, t),
+      cancelButtonStyle: _pickerButton(c, t, primary: false),
+      confirmButtonStyle: _pickerButton(c, t, primary: true),
+    );
+
+TimePickerThemeData _timePickerTheme(RucColors c, RucTypography t) => TimePickerThemeData(
+      backgroundColor: c.surface,
+      elevation: 0,
+      shape: rucShape(Radii.sheet),
+      helpTextStyle: t.label,
+      entryModeIconColor: c.textSecondary,
+      hourMinuteShape: rucShape(Radii.control),
+      hourMinuteColor: _selectedBg(c, idle: c.surfaceMuted),
+      hourMinuteTextColor: _selectedFg(c),
+      hourMinuteTextStyle: t.figureXL,
+      timeSelectorSeparatorColor: WidgetStatePropertyAll(c.textPrimary),
+      timeSelectorSeparatorTextStyle: WidgetStatePropertyAll(t.figureXL),
+      dayPeriodShape: rucShape(Radii.control),
+      dayPeriodBorderSide: BorderSide(color: c.border),
+      dayPeriodColor: _selectedBg(c),
+      dayPeriodTextColor: _selectedFg(c),
+      dayPeriodTextStyle: t.button,
+      dialBackgroundColor: c.surfaceMuted,
+      dialHandColor: c.textPrimary,
+      dialTextColor: _selectedFg(c),
+      dialTextStyle: t.body,
+      inputDecorationTheme: _pickerInput(c, t),
+      cancelButtonStyle: _pickerButton(c, t, primary: false),
+      confirmButtonStyle: _pickerButton(c, t, primary: true),
+    );

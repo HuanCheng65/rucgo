@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../design/dialogs.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -59,7 +60,14 @@ class HallDateEditor extends StatelessWidget {
     if (initial.isBefore(first)) initial = first;
     if (initial.isAfter(last)) initial = last;
     final Future<DateTime?> picking = switch (_pick.mode) {
-      DateMode.date => showDatePicker(context: context, initialDate: initial, firstDate: first, lastDate: last),
+      DateMode.date => showRucDatePicker(
+          context,
+          initialDate: initial,
+          firstDate: first,
+          lastDate: last,
+          confirm: L10n.of(context).actionDone,
+          dismiss: L10n.of(context).actionCancel,
+        ),
       DateMode.datetime => _dateTime(context, initial, first, last),
       DateMode.month || DateMode.year => showRucSheet<DateTime>(
           context: context,
@@ -78,9 +86,23 @@ class HallDateEditor extends StatelessWidget {
   }
 
   Future<DateTime?> _dateTime(BuildContext context, DateTime initial, DateTime first, DateTime last) async {
-    final day = await showDatePicker(context: context, initialDate: initial, firstDate: first, lastDate: last);
+    final l10n = L10n.of(context);
+    // 选完这一天还要选时刻，所以日历上的确认写「下一步」。
+    final day = await showRucDatePicker(
+      context,
+      initialDate: initial,
+      firstDate: first,
+      lastDate: last,
+      confirm: l10n.hallNextStep,
+      dismiss: l10n.actionCancel,
+    );
     if (day == null || !context.mounted) return null;
-    final time = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(initial));
+    final time = await showRucTimePicker(
+      context,
+      initialTime: TimeOfDay.fromDateTime(initial),
+      confirm: l10n.actionDone,
+      dismiss: l10n.actionCancel,
+    );
     if (time == null) return null;
     return DateTime(day.year, day.month, day.day, time.hour, time.minute);
   }

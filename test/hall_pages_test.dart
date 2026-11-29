@@ -545,7 +545,7 @@ void main() {
     await tester.tap(find.byIcon(Icons.chevron_right));
     await tester.pumpAndSettle();
     await tester.tap(find.text('10'));
-    await tester.tap(find.text('确定'));
+    await tester.tap(find.text('完成'));
     await tester.pumpAndSettle();
     final next = DateTime(DateTime.now().year, DateTime.now().month + 1);
     String day(int d) => '${next.year}-${'${next.month}'.padLeft(2, '0')}-${'$d'.padLeft(2, '0')}';
@@ -556,7 +556,7 @@ void main() {
     await tester.tap(find.byIcon(Icons.chevron_right));
     await tester.pumpAndSettle();
     await tester.tap(find.text('20'));
-    await tester.tap(find.text('确定'));
+    await tester.tap(find.text('完成'));
     await tester.pumpAndSettle();
     // 开始晚于结束：结束改成开始那天。
     expect(find.text(day(20)), findsNWidgets(2));
