@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/dependencies.dart';
@@ -19,7 +20,7 @@ import '../failure.dart';
 class WaterCodeSheet extends ConsumerStatefulWidget {
   const WaterCodeSheet({super.key});
 
-  static Future<void> open(BuildContext context) => showModalBottomSheet<void>(
+  static Future<void> open(BuildContext context) => showRucSheet<void>(
         context: context,
         isScrollControlled: true,
         showDragHandle: true,

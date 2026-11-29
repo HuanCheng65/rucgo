@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../design/motion.dart';
+import '../../../design/motion_kit.dart';
 import '../../../design/tokens.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/tile_grid.dart';
@@ -30,7 +31,7 @@ class StackSheet extends ConsumerWidget {
   final String slotKey;
 
   static Future<void> open(BuildContext context, String slotKey) =>
-      showModalBottomSheet<void>(
+      showRucSheet<void>(
         context: context,
         isScrollControlled: true,
         showDragHandle: true,

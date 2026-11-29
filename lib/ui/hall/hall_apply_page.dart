@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../design/components.dart';
 import '../../design/page.dart';
 import '../../design/motion.dart';
+import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
@@ -301,7 +302,7 @@ class _FillingState extends ConsumerState<_Filling> {
   /// 逐条读须知；有一条不确认就退出本页，返回假。
   Future<bool> _readNotices() async {
     for (final notice in [for (final f in widget.forms) ...f.notices]) {
-      final ok = await showModalBottomSheet<bool>(
+      final ok = await showRucSheet<bool>(
         context: context,
         isScrollControlled: true,
         isDismissible: false,
@@ -919,7 +920,7 @@ class _SelectEditor extends StatelessWidget {
   bool get _asList => field.listValued;
 
   Future<void> _pick(BuildContext context) async {
-    final picked = await showModalBottomSheet<Set<String>>(
+    final picked = await showRucSheet<Set<String>>(
       context: context,
       isScrollControlled: true,
       backgroundColor: context.colors.surface,

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -293,7 +294,7 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
   }
 
   Future<void> _editExtra(ExtraField field) async {
-    final value = await showModalBottomSheet<String>(
+    final value = await showRucSheet<String>(
       context: context,
       isScrollControlled: true,
       backgroundColor: context.colors.surface,
@@ -398,7 +399,7 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
   /// 账号，而换取是会失败的（查无此人、接口变了）。失败要在这里就说，不能等到
   /// 按下预约、时段都占好了才冒出来。
   Future<void> _pickInvitee() async {
-    final chosen = await showModalBottomSheet<BookingUser>(
+    final chosen = await showRucSheet<BookingUser>(
       context: context,
       isScrollControlled: true,
       backgroundColor: context.colors.surface,
@@ -430,7 +431,7 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
 
   Future<void> _pickUseType(_BookingForm form) async {
     final c = context.colors;
-    final chosen = await showModalBottomSheet<UseType>(
+    final chosen = await showRucSheet<UseType>(
       context: context,
       backgroundColor: c.surface,
       showDragHandle: true,

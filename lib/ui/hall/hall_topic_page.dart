@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -167,10 +168,15 @@ class _HallAllMattersPageState extends ConsumerState<HallAllMattersPage> {
                         ],
                       ),
                     ),
-                    if (shown.isEmpty)
-                      RucMessage(text: l10n.hallNoMatters)
-                    else
-                      HallMatterGroup(matters: shown),
+                    // 换分类是换了一组事项，淡入淡出，不硬切。
+                    RucSwitcher(
+                      child: KeyedSubtree(
+                        key: ValueKey(_tag),
+                        child: shown.isEmpty
+                            ? RucMessage(text: l10n.hallNoMatters)
+                            : HallMatterGroup(matters: shown),
+                      ),
+                    ),
                   ],
                 );
               },

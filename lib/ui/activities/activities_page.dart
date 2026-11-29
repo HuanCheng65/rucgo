@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -48,6 +49,9 @@ class _ActivitiesPageState extends ConsumerState<ActivitiesPage> {
   final _more = <ActivityFeed, List<ActivitySummary>>{};
   bool _loadingMore = false;
 
+  /// 最近一次显示的「下一个活动」。没有了以后大卡收起，收起的途中还画它。
+  JoinedActivity? _next;
+
   Future<void> _loadMore(int loaded) async {
     setState(() => _loadingMore = true);
     final feed = _feed;
@@ -75,6 +79,7 @@ class _ActivitiesPageState extends ConsumerState<ActivitiesPage> {
       for (final a in ref.watch(joinedActivitiesProvider).value ?? const <JoinedActivity>[])
         if (a.end.isAfter(now)) a,
     ]..sort((a, b) => a.begin.compareTo(b.begin));
+    if (upcoming.isNotEmpty) _next = upcoming.first;
     final scores = ref.watch(activityScoresProvider).value;
     final total = scores?.fold<int>(0, (sum, c) => sum + c.score);
 
@@ -91,11 +96,15 @@ class _ActivitiesPageState extends ConsumerState<ActivitiesPage> {
         },
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
-          // 这一页的主角：下一个要去的活动（深色大卡）。没有就不占位置。
-          if (upcoming.isNotEmpty) ...[
-            _NextActivity(activity: upcoming.first),
-            const SizedBox(height: Gap.m),
-          ],
+          // 这一页的主角：下一个要去的活动（深色大卡）。没有就不占位置；取到以后展开，
+          // 不是一下子插在最上面、把下面整页顶下去。
+          RucExpand(
+            open: upcoming.isNotEmpty,
+            builder: (_) => Padding(
+              padding: const EdgeInsets.only(bottom: Gap.m),
+              child: _NextActivity(activity: _next!),
+            ),
+          ),
           // 两块数字磁贴：积分、报了名还没去的场数。
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: pageInset),
@@ -141,11 +150,21 @@ class _ActivitiesPageState extends ConsumerState<ActivitiesPage> {
           RucAsync(
             value: ref.watch(activitiesProvider(_feed)),
             onRetry: () => ref.invalidate(activitiesProvider(_feed)),
+            // 换排法时新的一份从加载中开始。占位至少一屏高：列表一下子收成一小块，页面
+            // 骤然变矮，滚动位置被截断，整页往上跳。
+            loading: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: MediaQuery.sizeOf(context).height),
+              child: Align(alignment: Alignment.topCenter, child: RucMessage.loading()),
+            ),
             data: (first) {
               final all = [...first.activities, ...?_more[_feed]];
               if (all.isEmpty) return RucMessage(text: l10n.activitiesEmpty);
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+              return RucLoadMore(
+                key: ValueKey(_feed),
+                hasMore: all.length < first.total,
+                busy: _loadingMore,
+                label: l10n.activitiesLoadMore,
+                onLoadMore: () => _loadMore(all.length),
                 children: [
                   for (final a in all)
                     Padding(
@@ -158,15 +177,6 @@ class _ActivitiesPageState extends ConsumerState<ActivitiesPage> {
                         location: a.location,
                         poster: a.poster,
                         now: now,
-                      ),
-                    ),
-                  if (all.length < first.total)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(pageInset, Gap.l, pageInset, 0),
-                      child: RucButton(
-                        label: l10n.activitiesLoadMore,
-                        busy: _loadingMore,
-                        onPressed: _loadingMore ? null : () => _loadMore(all.length),
                       ),
                     ),
                 ],
@@ -207,12 +217,7 @@ class _FigureTile extends StatelessWidget {
               const SizedBox(height: Gap.s),
               SizedBox(
                 height: 40,
-                child: figure == null
-                    ? null
-                    : Text.rich(TextSpan(children: [
-                        TextSpan(text: '$figure', style: t.figureL),
-                        TextSpan(text: ' $unit', style: t.unit),
-                      ])),
+                child: RucRollingNumber(value: figure, style: t.figureL, unit: unit, unitStyle: t.unit),
               ),
             ],
           ),

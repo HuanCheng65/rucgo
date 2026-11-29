@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -35,6 +36,9 @@ class _HallPageState extends ConsumerState<HallPage> {
   /// 人群推荐选中的一栏：0 学生服务，1 教工服务，2 便民服务。网页总是先显示学生服务。
   int _crowd = 0;
 
+  /// 最近一次显示的待办件数。待办清空以后那一行收起，收起的途中还画它。
+  int _todo = 0;
+
   @override
   void initState() {
     super.initState();
@@ -57,6 +61,7 @@ class _HallPageState extends ConsumerState<HallPage> {
     final updated = ref.watch(hallUpdatesProvider).value?.isNotEmpty ?? false;
 
     final todo = counts != null && counts.todo > 0;
+    if (todo) _todo = counts.todo;
     return Scaffold(
       body: RucPage(
         title: l10n.featureHall,
@@ -98,16 +103,18 @@ class _HallPageState extends ConsumerState<HallPage> {
               ],
             ),
           ),
-          // 待办的行没有见过样本，先不做原生清单，有待办时打开网页的待办页。
-          if (todo)
-            Padding(
+          // 待办的行没有见过样本，先不做原生清单，有待办时打开网页的待办页。计数回来以后
+          // 展开，不是一下子插进来、把下面的搜索框顶下去。
+          RucExpand(
+            open: todo,
+            builder: (_) => Padding(
               padding: const EdgeInsets.only(top: Gap.s),
               child: RucGroupedItem(
                 first: true,
                 last: true,
                 child: _Entry(
                   title: l10n.hallTodo,
-                  trailing: l10n.hallCount(counts.todo),
+                  trailing: l10n.hallCount(_todo),
                   marked: true,
                   external: true,
                   onTap: () =>
@@ -115,37 +122,47 @@ class _HallPageState extends ConsumerState<HallPage> {
                 ),
               ),
             ),
+          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(pageInset, Gap.xl, pageInset, Gap.m),
             child: RucSearchField(controller: _keyword, hint: l10n.hallSearchHint, onSubmitted: (_) {}, onPage: true),
           ),
-          if (_query.isNotEmpty)
-            RucAsync(
-              value: ref.watch(hallMattersProvider),
-              onRetry: () => ref.invalidate(hallMattersProvider),
-              data: (matters) => _search(context, matters),
-            )
-          else ...[
-            RucAsync(
-              value: ref.watch(hallHomeProvider),
-              onRetry: () => ref.invalidate(hallHomeProvider),
-              data: (home) => _home(context, home),
+          // 首页内容与搜索结果之间淡入淡出。逐字筛选时结果原地更新，不再过渡。
+          RucSwitcher(
+            child: KeyedSubtree(
+              key: ValueKey(_query.isEmpty),
+              child: _query.isNotEmpty
+                  ? RucAsync(
+                      value: ref.watch(hallMattersProvider),
+                      onRetry: () => ref.invalidate(hallMattersProvider),
+                      data: (matters) => _search(context, matters),
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        RucAsync(
+                          value: ref.watch(hallHomeProvider),
+                          onRetry: () => ref.invalidate(hallHomeProvider),
+                          data: (home) => _home(context, home),
+                        ),
+                        const SizedBox(height: Gap.s),
+                        RucGroupedItem(
+                          first: true,
+                          last: true,
+                          child: _Entry(
+                            title: l10n.hallAllMatters,
+                            trailing: switch (ref.watch(hallMattersProvider).value) {
+                              final all? => l10n.hallCount(all.length),
+                              null => null,
+                            },
+                            marked: false,
+                            onTap: () => _push(const HallAllMattersPage()),
+                          ),
+                        ),
+                      ],
+                    ),
             ),
-            const SizedBox(height: Gap.s),
-            RucGroupedItem(
-              first: true,
-              last: true,
-              child: _Entry(
-                title: l10n.hallAllMatters,
-                trailing: switch (ref.watch(hallMattersProvider).value) {
-                  final all? => l10n.hallCount(all.length),
-                  null => null,
-                },
-                marked: false,
-                onTap: () => _push(const HallAllMattersPage()),
-              ),
-            ),
-          ],
+          ),
         ],
       ),
     );
@@ -187,7 +204,13 @@ class _HallPageState extends ConsumerState<HallPage> {
             ],
           ),
         ),
-        if (crowd.isEmpty) RucMessage(text: l10n.hallNoMatters) else HallMatterGroup(matters: crowd),
+        // 换一栏是换了一组事项，淡入淡出，不硬切。
+        RucSwitcher(
+          child: KeyedSubtree(
+            key: ValueKey(_crowd),
+            child: crowd.isEmpty ? RucMessage(text: l10n.hallNoMatters) : HallMatterGroup(matters: crowd),
+          ),
+        ),
       ],
     );
   }
@@ -247,22 +270,12 @@ class _CountTile extends StatelessWidget {
               const SizedBox(height: Gap.m),
               SizedBox(
                 height: 40,
-                child: figure == null
-                    ? null
-                    : Text.rich(
-                        TextSpan(
-                          children: [
-                            TextSpan(
-                              text: '$figure',
-                              style: t.figureL.copyWith(color: c.textPrimary),
-                            ),
-                            TextSpan(
-                              text: ' $unit',
-                              style: t.unit.copyWith(color: c.textPrimary),
-                            ),
-                          ],
-                        ),
-                      ),
+                child: RucRollingNumber(
+                  value: figure,
+                  style: t.figureL.copyWith(color: c.textPrimary),
+                  unit: unit,
+                  unitStyle: t.unit.copyWith(color: c.textPrimary),
+                ),
               ),
             ],
           ),

@@ -186,3 +186,84 @@ class _RucDelayedSpinnerState extends State<RucDelayedSpinner> {
         ),
       );
 }
+
+/// 一个数：还没有时不画，第一次有了淡入，之后数值变了从旧值滚到新值。
+///
+/// 规范要求「数值变化时数字滚动过去，而不是闪一下换掉」：积分从 12 变成 15，依次
+/// 经过 13、14，看得出是涨了、涨了多少。数字属于内容，时长与曲线取元素变化那一档。
+/// 滚到一半数值又变了，从此刻显示的数接着滚向新值，不跳回起点。
+///
+/// 第一次有数时直接显示终值、淡入，不从 0 滚上来：那等于说「刚刚涨了这么多」，是
+/// 错的。减少动态效果时不滚，直接换成新值；有无之间的淡入淡出照旧（见 [RucSwitcher]）。
+///
+/// 只管整数：带小数的金额滚动时位数忽多忽少，另当别论。
+class RucRollingNumber extends StatelessWidget {
+  const RucRollingNumber({
+    super.key,
+    required this.value,
+    required this.style,
+    this.unit,
+    this.unitStyle,
+  });
+
+  final int? value;
+
+  /// 数字的样式。数字类样式本身是等宽数字，滚动时宽度不抖。
+  final TextStyle style;
+
+  /// 跟在数字后面的单位，空一格。
+  final String? unit;
+  final TextStyle? unitStyle;
+
+  @override
+  Widget build(BuildContext context) {
+    final value = this.value;
+    return RucSwitcher(
+      alignment: AlignmentDirectional.topStart.resolve(Directionality.of(context)),
+      child: value == null
+          ? const SizedBox.shrink(key: ValueKey(false))
+          : TweenAnimationBuilder<double>(
+              key: const ValueKey(true),
+              // 不给起点：第一次建出来就停在终值上。之后每次换终值，从当前显示的数起步。
+              tween: Tween(end: value.toDouble()),
+              duration: Motion.of(context, Motion.enter),
+              curve: Motion.enterCurve,
+              builder: (context, shown, _) => Text.rich(TextSpan(children: [
+                TextSpan(text: '${shown.round()}', style: style),
+                if (unit case final String unit) TextSpan(text: ' $unit', style: unitStyle),
+              ])),
+            ),
+    );
+  }
+}
+
+/// 弹出底部面板。全应用的底部面板都从这里弹，参数照 [showModalBottomSheet]。
+///
+/// 弹出面板属于页面与层级转场：进来取 [Motion.page] / [Motion.pageCurve]，收起比进
+/// 来快，取 [Motion.exit]。Material 的默认值是另一套时长，也不理会「减少动态效果」；
+/// 面板只能滑进来、不能改成淡入，所以减少动态效果时直接出现、直接消失。
+Future<T?> showRucSheet<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  Color? backgroundColor,
+  bool isScrollControlled = false,
+  bool isDismissible = true,
+  bool enableDrag = true,
+  bool? showDragHandle,
+}) =>
+    showModalBottomSheet<T>(
+      context: context,
+      builder: builder,
+      backgroundColor: backgroundColor,
+      isScrollControlled: isScrollControlled,
+      isDismissible: isDismissible,
+      enableDrag: enableDrag,
+      showDragHandle: showDragHandle,
+      sheetAnimationStyle: Motion.reduced(context)
+          ? AnimationStyle.noAnimation
+          : const AnimationStyle(
+              duration: Motion.page,
+              reverseDuration: Motion.exit,
+              curve: Motion.pageCurve,
+            ),
+    );

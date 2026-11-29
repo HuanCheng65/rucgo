@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -71,7 +72,7 @@ class _CourseSearchPageState extends ConsumerState<CourseSearchPage> {
   }
 
   Future<void> _pickTerm(List<Term> terms, Term current) async {
-    final picked = await showModalBottomSheet<Term>(
+    final picked = await showRucSheet<Term>(
       context: context,
       isScrollControlled: true,
       backgroundColor: context.colors.surface,
@@ -143,20 +144,21 @@ class _CourseSearchPageState extends ConsumerState<CourseSearchPage> {
                         padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.s),
                         child: Text(l10n.courseSearchCount(first.total), style: context.type.label),
                       ),
-                      for (final c in all)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.s),
-                          child: _CourseCard(course: c),
-                        ),
-                      if (all.length < first.total)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, 0),
-                          child: RucButton(
-                            label: l10n.activitiesLoadMore,
-                            busy: _loadingMore,
-                            onPressed: _loadingMore ? null : () => _loadMore(term, all.length),
-                          ),
-                        ),
+                      RucLoadMore(
+                        key: ValueKey((term.code, _query)),
+                        hasMore: all.length < first.total,
+                        busy: _loadingMore,
+                        label: l10n.activitiesLoadMore,
+                        onLoadMore: () => _loadMore(term, all.length),
+                        buttonPadding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, 0),
+                        children: [
+                          for (final c in all)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.s),
+                              child: _CourseCard(course: c),
+                            ),
+                        ],
+                      ),
                     ],
                   );
                 },
@@ -317,7 +319,7 @@ void _showCourse(BuildContext context, CourseOffering k) {
     ('${k.hours}', l10n.courseHoursLabel),
     (k.capacity == null ? '${k.enrolled}' : '${k.enrolled}/${k.capacity}', l10n.courseEnrolledLabel),
   ];
-  showModalBottomSheet<void>(
+  showRucSheet<void>(
     context: context,
     isScrollControlled: true,
     backgroundColor: c.surface,

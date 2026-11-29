@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../systems/hall/form.dart';
@@ -60,7 +61,7 @@ class HallDateEditor extends StatelessWidget {
     final Future<DateTime?> picking = switch (_pick.mode) {
       DateMode.date => showDatePicker(context: context, initialDate: initial, firstDate: first, lastDate: last),
       DateMode.datetime => _dateTime(context, initial, first, last),
-      DateMode.month || DateMode.year => showModalBottomSheet<DateTime>(
+      DateMode.month || DateMode.year => showRucSheet<DateTime>(
           context: context,
           backgroundColor: context.colors.surface,
           builder: (_) => _PeriodSheet(

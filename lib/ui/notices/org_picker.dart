@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../systems/portal/notice.dart';
@@ -25,7 +26,7 @@ Future<OrgChoice?> pickOrg(
   required List<NoticeOrg> orgs,
   required NoticeOrg? selected,
 }) {
-  return showModalBottomSheet<OrgChoice>(
+  return showRucSheet<OrgChoice>(
     context: context,
     isScrollControlled: true,
     backgroundColor: context.colors.surface,

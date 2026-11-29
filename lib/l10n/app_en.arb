@@ -877,6 +877,7 @@
   "courseCampus": "Campus",
   "activitiesEmpty": "No activities",
   "activitiesLoadMore": "Load more",
+  "activityPosterFailed": "Couldn't load the full poster",
   "activityContacts": "Contact",
   "activityCancelTitle": "Cancel registration?",
   "activityCancelBody": "Your place is released at once and may be taken by someone else.",

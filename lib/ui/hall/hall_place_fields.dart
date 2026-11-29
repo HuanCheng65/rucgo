@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/hall.dart';
@@ -124,7 +125,7 @@ class HallRegionEditor extends ConsumerWidget {
       text: text,
       hint: field.placeholder ?? l10n.hallChoose,
       onTap: () async {
-        final picked = await showModalBottomSheet<Map<String, Object?>>(
+        final picked = await showRucSheet<Map<String, Object?>>(
           context: context,
           isScrollControlled: true,
           backgroundColor: context.colors.surface,
@@ -303,7 +304,7 @@ class HallCountryEditor extends ConsumerWidget {
       text: text,
       hint: field.placeholder ?? l10n.hallChoose,
       onTap: () async {
-        final rows = await showModalBottomSheet<List<Map<String, dynamic>>>(
+        final rows = await showRucSheet<List<Map<String, dynamic>>>(
           context: context,
           isScrollControlled: true,
           backgroundColor: context.colors.surface,

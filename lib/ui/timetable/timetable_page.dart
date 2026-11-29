@@ -461,7 +461,7 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
   }
 
   void _showCourse(CourseTask course, Meeting? meeting) {
-    showModalBottomSheet<void>(
+    showRucSheet<void>(
       context: context,
       backgroundColor: context.colors.surface,
       showDragHandle: true,
@@ -494,7 +494,7 @@ class _TermBar extends StatelessWidget {
       child: RucFieldRow(
         label: l10n.timetableTerm,
         value: current.name,
-        onTap: () => showModalBottomSheet<void>(
+        onTap: () => showRucSheet<void>(
           context: context,
           backgroundColor: c.surface,
           showDragHandle: true,

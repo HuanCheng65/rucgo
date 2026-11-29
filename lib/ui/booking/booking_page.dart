@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -145,7 +146,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
   Future<void> _pickSpace(SpaceCatalog catalog, RoomType? current) async {
     final c = context.colors;
 
-    final chosen = await showModalBottomSheet<RoomType>(
+    final chosen = await showRucSheet<RoomType>(
       context: context,
       isScrollControlled: true,
       backgroundColor: c.surface,

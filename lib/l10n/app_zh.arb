@@ -1168,6 +1168,7 @@
   "courseCampus": "校区",
   "activitiesEmpty": "暂无活动",
   "activitiesLoadMore": "加载更多",
+  "activityPosterFailed": "海报原图加载失败",
   "activityContacts": "联系方式",
   "activityCancelTitle": "要取消报名吗？",
   "activityCancelBody": "取消后名额立即释放，可能被他人报名。",

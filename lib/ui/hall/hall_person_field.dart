@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../systems/hall/form.dart';
@@ -29,7 +30,7 @@ class HallPersonEditor extends StatelessWidget {
   PersonSearch get _config => field.person!;
 
   Future<void> _pick(BuildContext context) async {
-    final row = await showModalBottomSheet<Map<String, dynamic>>(
+    final row = await showRucSheet<Map<String, dynamic>>(
       context: context,
       isScrollControlled: true,
       backgroundColor: context.colors.surface,

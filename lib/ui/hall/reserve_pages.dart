@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -143,7 +144,7 @@ class _ReserveResourcePageState extends ConsumerState<ReserveResourcePage> {
     if (_noticeRead || detail.notice.isEmpty) return;
     _noticeRead = true;
     final l10n = L10n.of(context);
-    final ok = await showModalBottomSheet<bool>(
+    final ok = await showRucSheet<bool>(
       context: context,
       isScrollControlled: true,
       isDismissible: false,

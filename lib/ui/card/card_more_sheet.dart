@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../auth/topology.dart';
+import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../web_page.dart';
@@ -20,7 +21,7 @@ class CardMoreSheet extends StatelessWidget {
   const CardMoreSheet({super.key});
 
   static Future<void> open(BuildContext context) =>
-      showModalBottomSheet<void>(
+      showRucSheet<void>(
         context: context,
         isScrollControlled: true,
         showDragHandle: true,
