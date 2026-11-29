@@ -248,7 +248,7 @@ class _ReserveResourcePageState extends ConsumerState<ReserveResourcePage> {
   }
 
   Future<void> _tell(String? title, String? message) =>
-      showRucNotice(context, title: title, body: message, close: L10n.of(context).hallOk);
+      showRucNotice(context, title: title, body: message, close: L10n.of(context).actionGotIt);
 
   @override
   Widget build(BuildContext context) {

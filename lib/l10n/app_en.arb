@@ -167,6 +167,7 @@
   "actionCancel": "Cancel",
   "actionClose": "Close",
   "actionDone": "Done",
+  "actionGotIt": "Got it",
   "bookingExtraRequired": "Required",
   "bookingExtraHint": "Enter {label}",
   "bookingExtraMissing": "Enter {label}",

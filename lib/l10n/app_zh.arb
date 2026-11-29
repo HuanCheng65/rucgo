@@ -356,6 +356,8 @@
   "actionCancel": "取消",
   "actionClose": "关闭",
   "actionDone": "完成",
+  "actionGotIt": "知道了",
+  "@actionGotIt": {"description": "只告知结果的提示框（提交成功、预约结果）的关闭按钮；要用户拿主意的确认框不用它"},
   "bookingExtraRequired": "必填",
   "bookingExtraHint": "请输入{label}",
   "@bookingExtraHint": { "placeholders": { "label": { "type": "String" } } },

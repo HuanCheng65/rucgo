@@ -473,7 +473,7 @@ class _FillingState extends ConsumerState<_Filling> {
           context,
           title: l10n.hallSubmitDone,
           body: widget.launch.successText.isEmpty ? null : widget.launch.successText,
-          close: l10n.hallOk,
+          close: l10n.actionGotIt,
         );
         if (mounted) Navigator.of(context).pop();
       case AsyncError(error: SessionExpired(:final system)):
