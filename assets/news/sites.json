@@ -1,0 +1,161 @@
+{
+  "version": 1,
+  "units": [
+    {
+      "id": "grs",
+      "name": "研究生院",
+      "system": "vsb",
+      "base": "http://grs.ruc.edu.cn/",
+      "template": {
+        "item": "ul.m-txtlist > li",
+        "title": "h4",
+        "date": [".date"]
+      },
+      "channels": [
+        { "id": "tzkx", "name": "通知快讯", "list": "xxfb/tzkx.htm" }
+      ]
+    },
+    {
+      "id": "xsc",
+      "name": "学生工作部",
+      "system": "vsb",
+      "base": "http://xsc.ruc.edu.cn/",
+      "template": {
+        "item": "div.Newslist li",
+        "title": "a",
+        "date": ["span"]
+      },
+      "channels": [
+        { "id": "tzgg", "name": "通知公告", "list": "index/tzgg.htm" }
+      ]
+    },
+    {
+      "id": "info",
+      "name": "信息学院",
+      "system": "gpowersoft",
+      "base": "https://info.ruc.edu.cn/",
+      "template": {
+        "item": "ul.list_box > li",
+        "title": ".title",
+        "date": [".date"]
+      },
+      "channels": [
+        { "id": "xygg", "name": "学院公告", "list": "xwgg/xygg/index.htm" },
+        { "id": "jygg", "name": "教育公告", "list": "rcpy/jygg/index.htm" }
+      ]
+    },
+    {
+      "id": "phi",
+      "name": "哲学院",
+      "system": "gpowersoft",
+      "base": "https://phi.ruc.edu.cn/",
+      "template": {
+        "item": "div.list > ul > li",
+        "title": "p",
+        "date": ["span"]
+      },
+      "channels": [
+        { "id": "tzgg", "name": "通知公告", "list": "xwtz/tzgg/index.htm" }
+      ]
+    },
+    {
+      "id": "econ",
+      "name": "经济学院",
+      "system": "gpowersoft",
+      "base": "https://econ.ruc.edu.cn/",
+      "template": {
+        "item": "div.list2 > ul > li",
+        "title": "a.title",
+        "date": [".rightDate"]
+      },
+      "channels": [
+        { "id": "tzgg", "name": "通知公告", "list": "tzgg/index.htm" }
+      ]
+    },
+    {
+      "id": "spap",
+      "name": "公共管理学院",
+      "system": "gpowersoft",
+      "base": "http://spap.ruc.edu.cn/",
+      "template": {
+        "item": "div.listBox > a",
+        "title": ".listTxt h6",
+        "date": [".time p", ".time b"]
+      },
+      "channels": [
+        { "id": "xwgg", "name": "新闻公告", "list": "gjjl/xwgg/index.htm" },
+        { "id": "yjsgg", "name": "研究生培养公告", "list": "jxpy/xsxyjspy/gg/index.htm" }
+      ]
+    },
+    {
+      "id": "irm",
+      "name": "信息资源管理学院",
+      "system": "gpowersoft",
+      "base": "https://irm.ruc.edu.cn/",
+      "template": {
+        "item": "div.report-box > ul > li",
+        "title": ".title",
+        "date": [".date-i"]
+      },
+      "channels": [
+        { "id": "tzgg", "name": "通知公告", "list": "xydt/tzgg/index.htm" }
+      ]
+    },
+    {
+      "id": "psy",
+      "name": "心理学系",
+      "system": "gpowersoft",
+      "base": "https://psy.ruc.edu.cn/",
+      "template": {
+        "item": "div.page-list19 > ul > li",
+        "title": ".gpArticleTitle",
+        "date": [".gpArticleDate"]
+      },
+      "channels": [
+        { "id": "tzgg", "name": "通知公告", "list": "xwdt/tzgg/index.htm" }
+      ]
+    },
+    {
+      "id": "ae",
+      "name": "应用经济学院",
+      "system": "gpowersoft",
+      "base": "http://ae.ruc.edu.cn/",
+      "template": {
+        "item": "div.sub_notice > ul > li",
+        "title": "a",
+        "date": ["span"]
+      },
+      "channels": [
+        { "id": "tzgg", "name": "通知公告", "list": "xwzx/tzgg/index.htm" }
+      ]
+    },
+    {
+      "id": "sard",
+      "name": "农业与农村发展学院",
+      "system": "gpowersoft",
+      "base": "https://sard.ruc.edu.cn/",
+      "template": {
+        "item": "ul.caucusCont > li",
+        "title": "a",
+        "date": ["span"]
+      },
+      "channels": [
+        { "id": "tzgg", "name": "通知公告", "list": "xysy/tzgg/index.htm" }
+      ]
+    },
+    {
+      "id": "rmbs",
+      "name": "商学院",
+      "system": "gpowersoft",
+      "base": "https://www.rmbs.ruc.edu.cn/",
+      "template": {
+        "item": "div.tzgg_01 div.wrap_c > ul > li",
+        "title": ".sp1",
+        "date": [".sp2"]
+      },
+      "channels": [
+        { "id": "tzgg", "name": "通知公告", "list": "xwzx/tzgg/index.htm" }
+      ]
+    }
+  ]
+}

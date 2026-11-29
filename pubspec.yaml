@@ -59,6 +59,10 @@ dependencies:
   mobile_scanner: ^7.5.0
 
   dio: ^5.11.0
+
+  # 资讯订阅读学院官网的列表页：这些站是静态发布的，没有接口，按 CSS 选择器从
+  # HTML 里取条目。Dart 官方团队维护的解析器，不用正则硬抠。
+  html: ^0.15.6
   dio_cookie_manager: ^3.5.0
   cookie_jar: ^4.0.9
   path_provider: ^2.1.5
@@ -130,6 +134,8 @@ flutter:
     - assets/card/
     # 办事大厅规则引擎：替身脚本与它要的 moment、pinyin-pro，许可证在同目录。
     - assets/hall/
+    # 资讯订阅的官网来源目录：每个学院一条配置，加学院只改这份 JSON。
+    - assets/news/
     # 「关于」页上的应用图标，取自安卓启动图标（mipmap 里的图 Flutter 读不到）。
     - assets/icon/app.png
     # 「开源许可」页要列出 Manrope 的许可证原文。

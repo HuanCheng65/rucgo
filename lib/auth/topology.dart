@@ -202,7 +202,12 @@ final portalSystem = RemoteSystem(
   provider: casProvider,
   probe: Uri.parse(
       'https://my.ruc.edu.cn/sopplus/_web/portal/api/user/loginInfo.rst'),
-  isUnauthenticated: terminatesAt('cas.ruc.edu.cn', '/cas/login'),
+  // 门户的大部分模块未登录时跳 CAS；资讯中心的 mediacenter 模块例外，直接回
+  // HTTP 401 `{"code":"UNAUTHORIZED","message":"Invalid token"}`（2026-11-29 不带
+  // Cookie 实测）。门户里没有别的接口会在已登录时回 401，两种都认作未登录。
+  isUnauthenticated: (terminal, response) =>
+      terminatesAt('cas.ruc.edu.cn', '/cas/login')(terminal, response) ||
+      statusIs(401)(terminal, response),
   cookiePaths: [
     Uri.parse('https://my.ruc.edu.cn/'),
     Uri.parse('https://my.ruc.edu.cn/sopplus/'),
