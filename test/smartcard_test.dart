@@ -346,4 +346,11 @@ void main() {
     expect(checkBankCardNumber('62122600000000000a0'), BankCardProblem.digits);
     expect(checkBankCardNumber('1112260000000000000'), BankCardProblem.prefix);
   });
+
+  test('学校回的卡号带掩码时只比末四位', () {
+    expect(sameBankCard('6212260000000000000', '6212260000000000000'), isTrue);
+    expect(sameBankCard('6212260000000000001', '6212260000000000000'), isFalse);
+    expect(sameBankCard('621226******0000', '6212260000000000000'), isTrue);
+    expect(sameBankCard('621226******1234', '6212260000000000000'), isFalse);
+  });
 }

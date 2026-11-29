@@ -374,9 +374,14 @@ class SmartcardRepository {
   ///
   /// 照抄网页的「银行卡绑定」：不要密码、不发验证码，只交卡号。卡号的校验在调用前
   /// 做（[checkBankCardNumber]），与网页一致。
+  ///
+  /// **回包说失败不一定真失败。**2026-11-29 实测登记中行卡两次都回
+  /// `success: false, message: "开放平台请求超时"`，小程序里却显示已绑定。所以失败
+  /// 时再查一次登记情况：这家银行登记的已经是这张卡，就算成功；不是，才把学校的
+  /// 原话抛出去。
   Future<void> bindBankCard(Bank bank, String number) async {
     final cards = await bankCards();
-    openEnvelope(await _recorded(
+    final body = await _recorded(
       '/bankcard/addbankcard',
       (id) => {
         'openid': id.openid,
@@ -386,7 +391,11 @@ class SmartcardRepository {
         'selectedBank': bank.key,
       },
       secrets: [cards.serial, number],
-    ));
+    );
+    if (body['success'] == true) return;
+    final now = (await bankCards()).numbers[bank];
+    if (now != null && sameBankCard(now, number)) return;
+    openEnvelope(body);
   }
 
   /// 从绑定的 [bank] 卡转 [cents] 分到校园卡，[password] 是校园卡密码。

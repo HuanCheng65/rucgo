@@ -719,5 +719,14 @@ BankCardProblem? checkBankCardNumber(String number) {
   return sum % 10 == 0 ? null : BankCardProblem.checksum;
 }
 
+/// 学校登记的卡号 [registered] 是不是 [number] 这张卡。学校回的卡号若带掩码
+/// （如 `6217****1234`），只能比末四位。
+bool sameBankCard(String registered, String number) {
+  if (RegExp(r'^\d+$').hasMatch(registered)) return registered == number;
+  final digits = registered.replaceAll(RegExp(r'\D'), '');
+  return digits.length >= 4 &&
+      number.endsWith(digits.substring(digits.length - 4));
+}
+
 /// 银校转账单笔上限，以及转入后余额的上限，单位分。照网页。
 const bankTopUpCap = 100000;
