@@ -45,29 +45,22 @@ class _BrowserPageState extends ConsumerState<BrowserPage>
   /// 在工具栏上往下拖收起时，整页跟着往下走的距离。
   late final _drag = AnimationController.unbounded(vsync: this);
 
+  // 整页只跟着标签页的增减、切换重画。当前标签页自己的变化（加载进度每走一点、
+  // 标题、能否后退）只重画用到它的工具栏这一圈，不连带网页：进度一秒变好几次，
+  // 每次都把整页连同 WebView 重建一遍，滚动和动画就会掉帧。
   @override
   void initState() {
     super.initState();
     _browser.addListener(_changed);
-    _browser.active?.addListener(_changed);
   }
 
-  BrowserTab? _listened;
-
   void _changed() {
-    final active = _browser.active;
-    if (active != _listened) {
-      _listened?.removeListener(_changed);
-      active?.addListener(_changed);
-      _listened = active;
-    }
     if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
     _browser.removeListener(_changed);
-    _listened?.removeListener(_changed);
     _swipe.dispose();
     _drag.dispose();
     super.dispose();
@@ -167,136 +160,139 @@ class _BrowserPageState extends ConsumerState<BrowserPage>
     // 打字时让出工具栏，键盘上方全留给网页；查找条例外，它就是在打字。
     final keyboard = media.viewInsets.bottom > 0;
     final finding = _finding;
+    // 网页这一块在监听当前标签页的那一圈外面建好，那一圈重画时原样复用，不重建。
+    final pages = ClipRect(
+      child: _Pages(
+        browser: _browser,
+        swipe: _swipe,
+        step: _swipeStep,
+        onRetry: () => retry(active),
+      ),
+    );
 
-    return PopScope(
-      // 返回键先在页面内后退，退到起点才关掉这个标签页。退到起点时交给系统，
-      // 预测性返回就能预览关掉这一页。
-      canPop: !_overview && !finding && !active.canGoBack,
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop) {
-          if (!widget.route.collapsing) widget.route.closeOnExit(active);
-          return;
-        }
-        if (_overview) return setState(() => _overview = false);
-        if (finding) return setState(() => _finding = false);
-        active.controller?.goBack();
-      },
-      child: RucSystemBars(
-        child: Scaffold(
-          backgroundColor: c.background,
-          body: AnimatedBuilder(
-            animation: _drag,
-            builder: (context, child) => Transform.translate(
-              offset: Offset(0, _drag.value * 0.5),
-              child: child,
-            ),
-            child: Stack(
-              children: [
-                Column(
-                  children: [
-                    SizedBox(height: media.padding.top),
-                    Expanded(
-                      child: ClipRect(
-                        child: _Pages(
-                          browser: _browser,
-                          swipe: _swipe,
-                          step: _swipeStep,
-                          onRetry: () => retry(active),
+    return ListenableBuilder(
+      listenable: active,
+      builder: (context, _) => PopScope(
+        // 返回键先在页面内后退，退到起点才关掉这个标签页。退到起点时交给系统，
+        // 预测性返回就能预览关掉这一页。
+        canPop: !_overview && !finding && !active.canGoBack,
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) {
+            if (!widget.route.collapsing) widget.route.closeOnExit(active);
+            return;
+          }
+          if (_overview) return setState(() => _overview = false);
+          if (finding) return setState(() => _finding = false);
+          active.controller?.goBack();
+        },
+        child: RucSystemBars(
+          child: Scaffold(
+            backgroundColor: c.background,
+            body: AnimatedBuilder(
+              animation: _drag,
+              builder: (context, child) => Transform.translate(
+                offset: Offset(0, _drag.value * 0.5),
+                child: child,
+              ),
+              child: Stack(
+                children: [
+                  Column(
+                    children: [
+                      SizedBox(height: media.padding.top),
+                      Expanded(child: pages),
+                      // 落到统一认证的登录页：说一句登录完会回来，用户不必担心要重新找。
+                      if (!keyboard && SessionManager.atLoginPage(active.url))
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(
+                            pageInset + Gap.xs,
+                            Gap.m,
+                            pageInset,
+                            0,
+                          ),
+                          child: Text(
+                            l10n.webCasBanner,
+                            style: context.type.rowMeta,
+                          ),
                         ),
-                      ),
-                    ),
-                    // 落到统一认证的登录页：说一句登录完会回来，用户不必担心要重新找。
-                    if (!keyboard && SessionManager.atLoginPage(active.url))
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                          pageInset + Gap.xs,
-                          Gap.m,
-                          pageInset,
-                          0,
+                      if (finding)
+                        FindBar(
+                          tab: active,
+                          onDone: () => setState(() => _finding = false),
+                        )
+                      else if (!keyboard)
+                        BrowserToolbar(
+                          tab: active,
+                          tabCount: _browser.tabs.length,
+                          onBack: _back,
+                          onTabs: () async {
+                            await snapshot(active);
+                            if (mounted) setState(() => _overview = true);
+                          },
+                          onSwipeUpdate: _swipeUpdate,
+                          onSwipeEnd: _swipeEnd,
+                          onDragUpdate: _dragUpdate,
+                          onDragEnd: _dragEnd,
+                          menu: [
+                            MenuAction(
+                              Icons.arrow_forward_rounded,
+                              l10n.webForward,
+                              active.canGoForward
+                                  ? () => active.controller?.goForward()
+                                  : null,
+                            ),
+                            MenuAction(
+                              Icons.ios_share_rounded,
+                              l10n.webShare,
+                              () => shareLink(active.url),
+                            ),
+                            MenuAction(
+                              Icons.link_rounded,
+                              l10n.webCopyLink,
+                              () => copyLink(context, active.url),
+                            ),
+                            MenuAction(
+                              Icons.search_rounded,
+                              l10n.webFind,
+                              () => setState(() => _finding = true),
+                            ),
+                            MenuAction(
+                              Icons.download_rounded,
+                              l10n.webDownloads,
+                              () => showDownloads(context),
+                            ),
+                            MenuAction(
+                              Icons.open_in_browser_rounded,
+                              l10n.webOpenInBrowser,
+                              () => openInSystemBrowser(context, active.url),
+                            ),
+                            MenuAction(
+                              Icons.keyboard_arrow_down_rounded,
+                              l10n.webCollapse,
+                              _collapse,
+                            ),
+                            MenuAction(
+                              Icons.close_rounded,
+                              l10n.webCloseTab,
+                              _close,
+                            ),
+                          ],
                         ),
-                        child: Text(
-                          l10n.webCasBanner,
-                          style: context.type.rowMeta,
-                        ),
-                      ),
-                    if (finding)
-                      FindBar(
-                        tab: active,
-                        onDone: () => setState(() => _finding = false),
-                      )
-                    else if (!keyboard)
-                      BrowserToolbar(
-                        tab: active,
-                        tabCount: _browser.tabs.length,
-                        onBack: _back,
-                        onTabs: () async {
-                          await snapshot(active);
-                          if (mounted) setState(() => _overview = true);
-                        },
-                        onSwipeUpdate: _swipeUpdate,
-                        onSwipeEnd: _swipeEnd,
-                        onDragUpdate: _dragUpdate,
-                        onDragEnd: _dragEnd,
-                        menu: [
-                          MenuAction(
-                            Icons.arrow_forward_rounded,
-                            l10n.webForward,
-                            active.canGoForward
-                                ? () => active.controller?.goForward()
-                                : null,
-                          ),
-                          MenuAction(
-                            Icons.ios_share_rounded,
-                            l10n.webShare,
-                            () => shareLink(active.url),
-                          ),
-                          MenuAction(
-                            Icons.link_rounded,
-                            l10n.webCopyLink,
-                            () => copyLink(context, active.url),
-                          ),
-                          MenuAction(
-                            Icons.search_rounded,
-                            l10n.webFind,
-                            () => setState(() => _finding = true),
-                          ),
-                          MenuAction(
-                            Icons.download_rounded,
-                            l10n.webDownloads,
-                            () => showDownloads(context),
-                          ),
-                          MenuAction(
-                            Icons.open_in_browser_rounded,
-                            l10n.webOpenInBrowser,
-                            () => openInSystemBrowser(context, active.url),
-                          ),
-                          MenuAction(
-                            Icons.keyboard_arrow_down_rounded,
-                            l10n.webCollapse,
-                            _collapse,
-                          ),
-                          MenuAction(
-                            Icons.close_rounded,
-                            l10n.webCloseTab,
-                            _close,
-                          ),
-                        ],
-                      ),
-                  ],
-                ),
-                if (_overview)
-                  Positioned.fill(
-                    child: TabOverview(
-                      browser: _browser,
-                      onDone: () => setState(() => _overview = false),
-                      onPick: (tab) {
-                        _browser.activate(tab);
-                        setState(() => _overview = false);
-                      },
-                      onCloseLast: () => Navigator.of(context).pop(),
-                    ),
+                    ],
                   ),
-              ],
+                  if (_overview)
+                    Positioned.fill(
+                      child: TabOverview(
+                        browser: _browser,
+                        onDone: () => setState(() => _overview = false),
+                        onPick: (tab) {
+                          _browser.activate(tab);
+                          setState(() => _overview = false);
+                        },
+                        onCloseLast: () => Navigator.of(context).pop(),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
@@ -323,10 +319,29 @@ class _Pages extends StatelessWidget {
   Widget build(BuildContext context) {
     final tab = browser.active!;
     final neighbor = step == 0 ? null : browser.neighbor(step);
+    // 当前页在动画外面建好：滑动的每一帧只改位移，不重建 WebView。
+    final current = Stack(
+      fit: StackFit.expand,
+      children: [
+        TabView(key: ValueKey(tab.keepAlive), tab: tab, browser: browser),
+        ListenableBuilder(
+          listenable: tab,
+          builder: (context, _) => switch (tab.error) {
+            final error? => WebErrorView(
+              tab: tab,
+              error: error,
+              onRetry: onRetry,
+            ),
+            null => const SizedBox.shrink(),
+          },
+        ),
+      ],
+    );
     return LayoutBuilder(
       builder: (context, constraints) => AnimatedBuilder(
         animation: swipe,
-        builder: (context, _) {
+        child: current,
+        builder: (context, current) {
           final dx = swipe.value;
           final width = constraints.maxWidth;
           return Stack(
@@ -334,18 +349,7 @@ class _Pages extends StatelessWidget {
               Positioned.fill(
                 child: Transform.translate(
                   offset: Offset(dx, 0),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      TabView(
-                        key: ValueKey(tab.keepAlive),
-                        tab: tab,
-                        browser: browser,
-                      ),
-                      if (tab.error case final error?)
-                        WebErrorView(tab: tab, error: error, onRetry: onRetry),
-                    ],
-                  ),
+                  child: current,
                 ),
               ),
               if (neighbor != null && dx != 0)
