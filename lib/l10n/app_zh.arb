@@ -1430,5 +1430,10 @@
   "financeCampusOnly": "仅限校园网访问",
   "financeCampusOnlyDetail": "连接校园网后重试",
   "storageFinance": "收入与缴费记录",
-  "systemFinance": "财务系统（FINPortal）"
+  "systemFinance": "财务系统（FINPortal）",
+  "feesDueNow": "当前待缴",
+  "feesBooked": "学校账面欠费 {amount}，含尚未开始缴纳的学年",
+  "@feesBooked": {"placeholders": {"amount": {"type": "String"}}},
+  "feesFrom": "{year}年8月起缴纳",
+  "@feesFrom": {"placeholders": {"year": {"type": "int"}}}
 }

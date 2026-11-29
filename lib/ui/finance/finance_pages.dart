@@ -158,7 +158,7 @@ class FeesPage extends ConsumerWidget {
           else if (record.fees.isEmpty)
             RucMessage(text: l10n.feesEmpty)
           else
-            _Fees(fees: record.fees),
+            _Fees(fees: record.fees, now: DateTime.now()),
         ],
       ),
     );
@@ -166,9 +166,10 @@ class FeesPage extends ConsumerWidget {
 }
 
 class _Fees extends StatelessWidget {
-  const _Fees({required this.fees});
+  const _Fees({required this.fees, required this.now});
 
   final List<FeeItem> fees;
+  final DateTime now;
 
   @override
   Widget build(BuildContext context) {
@@ -180,9 +181,30 @@ class _Fees extends StatelessWidget {
       years.putIfAbsent(fee.year, () => []).add(fee);
     }
 
+    final dueNow = owedBy(fees, now);
+    final booked = fees.fold(0, (sum, f) => sum + f.owed);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: pageInset),
+          child: _Tile(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(l10n.feesDueNow, style: t.label),
+                const SizedBox(height: Gap.s),
+                Text(yuanSign(dueNow), style: t.figureXL),
+                // 学校账面上的欠费与上面的数不同时才说：那时差的就是以后学年的。
+                if (booked != dueNow) ...[
+                  const SizedBox(height: Gap.xs),
+                  Text(l10n.feesBooked(yuanSign(booked)), style: t.rowMeta),
+                ],
+              ],
+            ),
+          ),
+        ),
         for (final MapEntry(key: year, value: items) in years.entries) ...[
           Padding(
             padding: const EdgeInsets.fromLTRB(
@@ -201,10 +223,13 @@ class _Fees extends StatelessWidget {
                   if (fee.waived > 0) l10n.feesWaived(yuanSign(fee.waived)),
                   if (fee.refunded > 0) l10n.feesRefunded(yuanSign(fee.refunded)),
                 ].join(' · '),
-                trailing: fee.owed > 0
-                    ? Text(l10n.feesOwed(yuanSign(fee.owed)), style: t.rowTitle)
-                    : Text(l10n.feesSettled,
-                        style: t.rowMeta.copyWith(color: c.positive)),
+                trailing: fee.owed == 0
+                    ? Text(l10n.feesSettled,
+                        style: t.rowMeta.copyWith(color: c.positive))
+                    : fee.payableBy(now)
+                        ? Text(l10n.feesOwed(yuanSign(fee.owed)),
+                            style: t.rowTitle.copyWith(color: c.warning))
+                        : Text(l10n.feesFrom(fee.year), style: t.rowMeta),
               ),
             ),
         ],

@@ -31,7 +31,19 @@ class FeeItem {
   final int refunded;
   final int waived;
   final int owed;
+
+  /// 到 [now] 时是否已开始缴纳。
+  ///
+  /// 学校的欠费把以后学年的也算在内，而它在页面上写明「各学年度学费、住宿费应收
+  /// 款，自该学年 8 月起缴纳，不需提前缴纳」。照这句话算：收费年度 [year] 从当年
+  /// 8 月 1 日起才算该交。
+  bool payableBy(DateTime now) => !now.isBefore(DateTime(year, 8));
 }
+
+/// 到 [now] 时已开始缴纳、尚未交清的合计，单位分。
+int owedBy(List<FeeItem> fees, DateTime now) => fees
+    .where((f) => f.payableBy(now))
+    .fold(0, (sum, f) => sum + f.owed);
 
 /// 一笔发放：奖学金、助学金、助教津贴、劳务费等。
 class Payout {

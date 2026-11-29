@@ -1080,5 +1080,8 @@
   "financeCampusOnly": "Campus network only",
   "financeCampusOnlyDetail": "Connect to the campus network and try again",
   "storageFinance": "Income and fee records",
-  "systemFinance": "Finance system (FINPortal)"
+  "systemFinance": "Finance system (FINPortal)",
+  "feesDueNow": "Due now",
+  "feesBooked": "School ledger shows {amount} unpaid, including years not yet payable",
+  "feesFrom": "Payable from Aug {year}"
 }

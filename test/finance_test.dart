@@ -39,6 +39,14 @@ void main() {
       ]);
     });
 
+    test('当前待缴：收费年度从当年 8 月 1 日起才算该交', () {
+      final fees = parseFees(_copy(_fixture()['fees']));
+
+      expect(owedBy(fees, DateTime(2027, 7, 31, 23, 59)), 0);
+      expect(owedBy(fees, DateTime(2027, 8, 1)), 800000);
+      expect(owedBy(fees, DateTime(2028, 9, 1)), 1600000);
+    });
+
     test('条数与 total 对不上就抛：只取到了一页', () {
       final body = _copy(_fixture()['fees'])..['total'] = 12;
       expect(() => parseFees(body), throwsFormatException);
@@ -210,12 +218,16 @@ void main() {
       expect(find.text('硕士生国家助学金新生'), findsOneWidget);
     });
 
-    testWidgets('缴费页：逐年列出，未缴的写待缴，附学校的说明', (tester) async {
+    testWidgets('缴费页：主数字只算已开始缴纳的，学校账面欠费放在下面', (tester) async {
       final fake = _FakeRepo(fresh: _record(DateTime.now()));
       await _show(tester, fake, const FeesPage());
 
+      // 样本里 2026 年度已交清，2027、2028 年度要到当年 8 月才缴纳。
+      expect(find.text('当前待缴'), findsOneWidget);
+      expect(find.text('¥0.00'), findsOneWidget);
+      expect(find.text('学校账面欠费 ¥16000.00，含尚未开始缴纳的学年'), findsOneWidget);
       expect(find.text('2028年度'), findsOneWidget);
-      expect(find.text('待缴 ¥8000.00'), findsNWidgets(2));
+      expect(find.text('2027年8月起缴纳'), findsOneWidget);
       expect(find.text('已缴清'), findsNWidgets(2));
       expect(find.textContaining('8 月起缴纳'), findsOneWidget);
     });
