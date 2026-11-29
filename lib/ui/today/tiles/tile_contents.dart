@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../../design/motion_kit.dart';
 import '../../../design/tokens.dart';
 import '../../../l10n/l10n.dart';
 import '../../../net/http_client.dart';
@@ -1126,18 +1127,19 @@ class IconTile extends StatelessWidget {
       ),
     );
     final side = big ? 44.0 : 36.0;
-    final mark = image == null
-        ? glyph
-        : ClipRSuperellipse(
+    final mark = switch (image) {
+      null => glyph,
+      final Uri image => ClipRSuperellipse(
             borderRadius: BorderRadius.circular(Radii.inner),
-            child: Image.network(
-              image.toString(),
+            child: RucNetworkImage(
+              image,
               width: side,
               height: side,
               // 图标取不到不影响用：退回通用图标。
               errorBuilder: (_, _, _) => glyph,
             ),
-          );
+          ),
+    };
     if (extent.single || extent.w == 1) {
       return TileSurface(
         padding: const EdgeInsets.all(Gap.xs),

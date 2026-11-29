@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -76,8 +77,8 @@ class ServiceRow extends ConsumerWidget {
           children: [
             ClipRSuperellipse(
               borderRadius: BorderRadius.circular(Radii.inner),
-              child: Image.network(
-                service.icon.toString(),
+              child: RucNetworkImage(
+                service.icon,
                 width: 30,
                 height: 30,
                 // 图标取不到不影响用，留一个同尺寸的空位保持左边缘整齐。

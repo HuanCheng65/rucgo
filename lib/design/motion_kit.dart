@@ -237,6 +237,63 @@ class RucRollingNumber extends StatelessWidget {
   }
 }
 
+/// 网络图片：取到以后淡入，不是一下子冒出来。全应用的网络图片都用它。
+///
+/// 图片是内容，进来取元素进出那一档。已经在缓存里、同一帧就画得出来的
+/// （`wasSynchronouslyLoaded`）直接显示：每次滚回来都淡一遍，看着像在重新加载。
+/// 减少动态效果时照样淡入：淡入不是位移，而硬切会闪一下（与 [RucSwitcher] 同理）。
+///
+/// [placeholder] 垫在图片底下、撑满图片那一块，取到之前看到的是它；图片淡入时从
+/// 上面盖住它。取不到时显示 [errorBuilder] 给的，不经过淡入。参数照 [Image.network]：
+/// [cacheWidth] 原样交过去，缓存键与直接用 `ResizeImage(NetworkImage(...))` 的一致。
+class RucNetworkImage extends StatelessWidget {
+  const RucNetworkImage(
+    this.url, {
+    super.key,
+    this.width,
+    this.height,
+    this.fit,
+    this.cacheWidth,
+    this.placeholder,
+    this.errorBuilder,
+  });
+
+  final Uri url;
+  final double? width;
+  final double? height;
+  final BoxFit? fit;
+  final int? cacheWidth;
+  final Widget? placeholder;
+  final ImageErrorWidgetBuilder? errorBuilder;
+
+  @override
+  Widget build(BuildContext context) => Image.network(
+        url.toString(),
+        width: width,
+        height: height,
+        fit: fit,
+        cacheWidth: cacheWidth,
+        errorBuilder: errorBuilder,
+        frameBuilder: (context, child, frame, synchronous) {
+          if (synchronous) return child;
+          // 图片本身一直留在树里，只改透明度：还没取到时它照样按 width、height
+          // 占位，换成别的东西会让四周的排版在取到的那一刻动一下。
+          final faded = AnimatedOpacity(
+            opacity: frame == null ? 0 : 1,
+            duration: Motion.enter,
+            curve: Motion.enterCurve,
+            child: child,
+          );
+          final placeholder = this.placeholder;
+          if (placeholder == null) return faded;
+          return Stack(
+            alignment: Alignment.center,
+            children: [Positioned.fill(child: placeholder), faded],
+          );
+        },
+      );
+}
+
 /// 弹出底部面板。全应用的底部面板都从这里弹，参数照 [showModalBottomSheet]。
 ///
 /// 弹出面板属于页面与层级转场：进来取 [Motion.page] / [Motion.pageCurve]，收起比进

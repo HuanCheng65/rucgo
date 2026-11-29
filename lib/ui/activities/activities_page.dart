@@ -316,8 +316,8 @@ class ActivityCard extends StatelessWidget {
                   const SizedBox(width: Gap.m),
                   ClipPath(
                     clipper: ShapeBorderClipper(shape: rucShape(Radii.inner)),
-                    child: Image.network(
-                      image.toString(),
+                    child: RucNetworkImage(
+                      image,
                       width: 56,
                       height: 74,
                       fit: BoxFit.cover,

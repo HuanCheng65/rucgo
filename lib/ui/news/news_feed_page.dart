@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../net/http_client.dart';
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -234,18 +235,13 @@ class _Cover extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ClipRSuperellipse(
         borderRadius: BorderRadius.circular(Radii.inner),
-        child: Image.network(
-          '$url',
+        child: RucNetworkImage(
+          url,
           width: _size,
           height: _size,
           fit: BoxFit.cover,
           errorBuilder: (_, _, _) => const SizedBox.shrink(),
-          frameBuilder: (_, child, frame, sync) => sync || frame != null
-              ? child
-              : ColoredBox(
-                  color: context.colors.surfaceMuted,
-                  child: const SizedBox.square(dimension: _size),
-                ),
+          placeholder: ColoredBox(color: context.colors.surfaceMuted),
         ),
       );
 }

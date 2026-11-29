@@ -1,6 +1,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
+import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../systems/hall/guide.dart';
 import '../browser/browser.dart';
@@ -70,7 +71,7 @@ class _GuideViewState extends State<GuideView> {
                 // 按图本身的大小排，不拉到满宽：指南里有附件图标这种小图。
                 GuideImage(:final url) => Align(
                     alignment: Alignment.centerLeft,
-                    child: Image.network(url.toString(),
+                    child: RucNetworkImage(url,
                         fit: BoxFit.contain,
                         errorBuilder: (_, _, _) => Icon(Icons.broken_image_outlined, color: c.textTertiary)),
                   ),

@@ -369,7 +369,7 @@ class _PosterThumb extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    // 与下面缩略图同一个缓存键（Image.network 的 cacheWidth 就是这样包的）。
+    // 与下面缩略图同一个缓存键（RucNetworkImage 的 cacheWidth 就是这样包的）。
     final thumb = ResizeImage(NetworkImage(poster.toString()), width: 216);
     return Semantics(
       button: true,
@@ -393,8 +393,8 @@ class _PosterThumb extends StatelessWidget {
             poster: poster,
             child: ClipPath(
               clipper: ShapeBorderClipper(shape: rucShape(Radii.control)),
-              child: Image.network(
-                poster.toString(),
+              child: RucNetworkImage(
+                poster,
                 width: 72,
                 height: 96,
                 fit: BoxFit.cover,
@@ -447,14 +447,12 @@ class _PosterView extends StatelessWidget {
               poster: poster,
               // 撑满、按比例放进去：垫着的缩略图与整张占同一块地方，飞过来落的位置不会在
               // 整张到达时再变。
-              child: Image.network(
-                poster.toString(),
+              child: RucNetworkImage(
+                poster,
                 width: double.infinity,
                 height: double.infinity,
                 fit: BoxFit.contain,
-                frameBuilder: (context, child, frame, synchronous) => frame == null && !synchronous
-                    ? Image(image: thumb, width: double.infinity, height: double.infinity, fit: BoxFit.contain)
-                    : child,
+                placeholder: Image(image: thumb, fit: BoxFit.contain),
                 // 原图取不到时照样垫着缩略图，但要说出来：不说的话，人会以为这张糊图就是原图。
                 errorBuilder: (context, _, _) => Stack(
                   fit: StackFit.expand,
