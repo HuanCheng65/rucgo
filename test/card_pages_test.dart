@@ -19,6 +19,7 @@ import 'package:rucgo/systems/smartcard/smartcard_repository.dart';
 import 'package:rucgo/ui/card/bill_page.dart';
 import 'package:rucgo/ui/card/card_page.dart';
 import 'package:rucgo/ui/card/electricity_page.dart';
+import 'package:rucgo/ui/card/card_manage_sheets.dart';
 import 'package:rucgo/ui/card/fee_sheets.dart';
 import 'package:rucgo/ui/card/pay_code_page.dart';
 import 'package:rucgo/ui/card/trades_page.dart';
@@ -160,6 +161,41 @@ class _FakeCard implements SmartcardRepository {
     fees.add('充值 ${bank.key} $cents $password');
     if (feeError case final error?) throw error;
   }
+
+  CardHolder holder = const CardHolder(serial: '0', name: 'X', status: '正常');
+
+  @override
+  Future<CardHolder> cardHolder() async => holder;
+
+  @override
+  Future<void> reportLoss(CardHolder holder) async {
+    fees.add('挂失');
+    this.holder = const CardHolder(serial: '0', name: 'X', status: '挂失');
+  }
+
+  @override
+  Future<void> cancelLoss(CardHolder holder) async {
+    fees.add('解挂');
+    this.holder = const CardHolder(serial: '0', name: 'X', status: '正常');
+  }
+
+  @override
+  Future<CardQuotas> quotas() async => const CardQuotas(
+        serial: '0',
+        card: Quota(perPayment: 3000, daily: 10000),
+        cardId: '1',
+        code: Quota(perPayment: 3000, daily: 10000),
+        codeId: '2',
+      );
+
+  @override
+  Future<void> setCardQuota(CardQuotas current, Quota quota) async =>
+      fees.add('实体卡限额 ${quota.perPayment} ${quota.daily}');
+
+  @override
+  Future<void> setCodeQuota(
+          CardQuotas current, Quota quota, String password) async =>
+      fees.add('校园码限额 ${quota.perPayment} ${quota.daily} $password');
 
   /// 样本账号没有登记照片。
   @override
@@ -458,6 +494,51 @@ void main() {
     await tester.pumpAndSettle();
     expect(card.fees, ['充值 gh 5000 123456']);
     expect(find.text('已充值'), findsOneWidget);
+  });
+
+  Future<_FakeCard> openSheet(
+      WidgetTester tester, Future<void> Function(BuildContext) open) async {
+    final card = _FakeCard();
+    await _show(
+        tester,
+        Scaffold(
+            body: Builder(
+                builder: (context) => TextButton(
+                    onPressed: () => open(context), child: const Text('打开')))),
+        card: card);
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    return card;
+  }
+
+  testWidgets('挂失与解挂是一个入口，按卡的状态给按钮', (tester) async {
+    final card = await openSheet(tester, CardLossSheet.open);
+    expect(find.text('正常'), findsOneWidget);
+    await tester.tap(find.widgetWithText(RucButton, '挂失'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('挂失').last);
+    await tester.pumpAndSettle();
+    expect(card.fees, ['挂失']);
+    expect(find.text('已挂失'), findsOneWidget);
+
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(RucButton, '解挂'), findsOneWidget);
+  });
+
+  testWidgets('改限额：实体卡不要密码', (tester) async {
+    final card = await openSheet(tester, CardQuotaSheet.open);
+    expect(find.text('¥30.00'), findsOneWidget);
+    final fields = find.byType(TextField);
+    await tester.enterText(fields.at(0), '50');
+    await tester.enterText(fields.at(1), '200');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(RucButton, '修改限额'));
+    await tester.pumpAndSettle();
+    expect(card.fees, ['实体卡限额 5000 20000']);
+    expect(find.text('限额已修改'), findsOneWidget);
   });
 
   testWidgets('缴电费：在暂不缴费处停下就不交', (tester) async {

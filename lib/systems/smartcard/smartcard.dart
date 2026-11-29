@@ -730,3 +730,81 @@ bool sameBankCard(String registered, String number) {
 
 /// 银校转账单笔上限，以及转入后余额的上限，单位分。照网页。
 const bankTopUpCap = 100000;
+
+/// 挂失、解挂页上的这张卡：谁的、现在什么状态。
+class CardHolder {
+  const CardHolder({required this.serial, required this.name, required this.status});
+
+  /// 读 `openCardReportLoss`／`openCardsolutionHang` 的 `data`。
+  factory CardHolder.fromJson(Map<String, dynamic> body) {
+    final data = body['data'];
+    String field(String key) {
+      final value = data is Map ? data[key] : null;
+      if (value is! String || value.isEmpty) {
+        throw FormatException('挂失页没有 $key：${describeJsonShape(body)}');
+      }
+      return value;
+    }
+
+    return CardHolder(
+      serial: field('idserial'),
+      name: field('username'),
+      status: field('accstatusStr'),
+    );
+  }
+
+  final String serial;
+
+  /// 挂失、解挂请求都要带姓名，网页从这里取。
+  final String name;
+
+  /// 学校给的状态文字（「正常」「挂失」等），原样显示。
+  final String status;
+
+  /// 已经挂失了。学校只给文字不给代码，按文字认。
+  bool get lost => status.contains('挂失');
+}
+
+/// 一种付款方式的消费限额，单位分。
+class Quota {
+  const Quota({required this.perPayment, required this.daily});
+
+  final int perPayment;
+  final int daily;
+}
+
+/// 实体卡与校园码各自的限额。没开通的那一样为 null。
+class CardQuotas {
+  const CardQuotas({required this.serial, this.card, this.cardId, this.code, this.codeId});
+
+  /// 读 `openQrcodeQuotaModify` 的 `data`：`haveCard`／`haveQrcode` 是 `"1"` 才有那一
+  /// 样，金额是「30.00」这样的元。
+  factory CardQuotas.fromJson(Map<String, dynamic> body) {
+    final data = body['data'];
+    if (data is! Map) {
+      throw FormatException('限额页的 data：${describeJsonShape(body)}');
+    }
+    Quota quota(String prefix) => Quota(
+          perPayment: parseYuan('${data['${prefix}maxconsamt']}'),
+          daily: parseYuan('${data['${prefix}maxconstolamt']}'),
+        );
+    final hasCard = data['haveCard'] == '1';
+    final hasCode = data['haveQrcode'] == '1';
+    return CardQuotas(
+      serial: '${data['idserial']}',
+      card: hasCard ? quota('card') : null,
+      cardId: hasCard ? '${data['cardid']}' : null,
+      code: hasCode ? quota('qrcode') : null,
+      codeId: hasCode ? '${data['qrcodeid']}' : null,
+    );
+  }
+
+  final String serial;
+  final Quota? card;
+  final String? cardId;
+  final Quota? code;
+  final String? codeId;
+}
+
+/// 限额上限，单位分：网页不许超过 10000 元。
+const quotaCap = 1000000;

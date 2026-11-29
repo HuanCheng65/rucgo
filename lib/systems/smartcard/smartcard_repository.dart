@@ -441,6 +441,97 @@ class SmartcardRepository {
     }
   }
 
+  /// 这张卡的状态，挂失与解挂共用。
+  Future<CardHolder> cardHolder() async => CardHolder.fromJson(
+      await _post('/losscard/openCardReportLoss', (_) => {}));
+
+  /// 挂失。照网页：只交学工号、姓名，不要密码。
+  Future<void> reportLoss(CardHolder holder) async => openEnvelope(
+        await _recorded(
+          '/losscard/cardReportLoss',
+          (id) => {
+            'idserial': holder.serial,
+            'openid': id.openid,
+            'username': holder.name,
+          },
+          secrets: [holder.serial, holder.name],
+        ),
+      );
+
+  /// 解挂。接口名的大写 C 照抄网页。
+  Future<void> cancelLoss(CardHolder holder) async => openEnvelope(
+        await _recorded(
+          '/losscard/CardsolutionHang',
+          (id) => {
+            'openid': id.openid,
+            'username': holder.name,
+            'idserial': holder.serial,
+          },
+          secrets: [holder.serial, holder.name],
+        ),
+      );
+
+  /// 改校园卡密码。网页只要新密码，不验旧密码。
+  Future<void> changeCardPassword(String password) async {
+    final body = await _post(
+        '/virtualcard/openQrcodePwdModify', (id) => {'openid': id.openid});
+    final data = body['data'];
+    final serial = data is Map ? data['idserial'] : null;
+    final name = data is Map ? data['username'] : null;
+    if (serial is! String || name is! String) {
+      throw FormatException('改密码页的 data：${describeJsonShape(body)}');
+    }
+    openEnvelope(await _recorded(
+      '/virtualcard/qrcodePwdModify',
+      (id) => {
+        'idserial': serial,
+        'username': name,
+        'newpwd': password,
+        'openid': id.openid,
+        'flag': 2,
+      },
+      secrets: [serial, name],
+      hidden: const {'newpwd'},
+    ));
+  }
+
+  Future<CardQuotas> quotas() async => CardQuotas.fromJson(await _post(
+      '/virtualcard/openQrcodeQuotaModify', (id) => {'openid': id.openid}));
+
+  /// 改实体卡限额。金额交的是分（网页的 yuanToFen），不要密码。
+  Future<void> setCardQuota(CardQuotas current, Quota quota) async =>
+      openEnvelope(await _recorded(
+        '/card/cardQuotaModify',
+        (id) => {
+          'openid': id.openid,
+          'idserial': current.serial,
+          'maxconsamt': '${quota.perPayment}',
+          'maxconstolamt': '${quota.daily}',
+          'cardid': current.cardId,
+        },
+        secrets: [current.serial],
+        get: true,
+      ));
+
+  /// 改校园码限额，要校园卡密码。每日限额的键名是 `maxconstotalamt`，与实体卡那
+  /// 边不同，照抄网页。
+  Future<void> setCodeQuota(
+          CardQuotas current, Quota quota, String password) async =>
+      openEnvelope(await _recorded(
+        '/virtualcard/qrcodeQuotaModify',
+        (id) => {
+          'openid': id.openid,
+          'idserial': current.serial,
+          'maxconsamt': '${quota.perPayment}',
+          'maxconstotalamt': '${quota.daily}',
+          'qrcodeid': current.codeId,
+          'txpasswd': password,
+        },
+        secrets: [current.serial],
+        hidden: const {'txpasswd'},
+        get: true,
+      ));
+
   /// 发扣款请求。**只发一次。**
   ///
   /// 学校明说没扣（`success` 为假）抛 [SmartcardRefused]。会话失效时服务端没受理，
@@ -569,7 +660,8 @@ class SmartcardRepository {
         }
       }();
 
-  /// 同 [_post]，但不拆信封（`success` 为假也照样返回），并把收发记进 [log]。
+  /// 同 [_post]（[get] 时同 [_get]），但不拆信封（`success` 为假也照样返回），并
+  /// 把收发记进 [log]。
   ///
   /// 失败也记：没见过的回包最可能在这里拆不开，那一条正是要看的。记完原样抛出，
   /// 处理归调用方。[hidden] 里的字段只记 `<redacted>`（支付密码）：按字段换，不在
@@ -579,6 +671,7 @@ class SmartcardRepository {
     Map<String, Object?> Function(SmartcardLanding) fields, {
     List<String> secrets = const [],
     Set<String> hidden = const {},
+    bool get = false,
   }) async {
     Map<String, Object?>? request;
     SmartcardLanding? landing;
@@ -599,8 +692,15 @@ class SmartcardRepository {
         (id) {
           landing = id;
           request = {...fields(id), 'orgid': '2'};
-          return _sessions.post(smartcardSystem, _base.replace(path: path),
-              {'datajson': _codec.encode(request!)});
+          final datajson = _codec.encode(request!);
+          // 改限额两个接口网页用 GET，业务字段放在查询串上，照抄。
+          return get
+              ? _sessions.get(
+                  smartcardSystem,
+                  _base.replace(
+                      path: path, queryParameters: {'datajson': datajson}))
+              : _sessions.post(smartcardSystem, _base.replace(path: path),
+                  {'datajson': datajson});
         },
         envelope: false,
       );

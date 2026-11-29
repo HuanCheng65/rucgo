@@ -6,6 +6,7 @@ import '../../l10n/l10n.dart';
 import '../web_page.dart';
 import 'bill_page.dart';
 import 'card_format.dart';
+import 'card_manage_sheets.dart';
 import 'electricity_page.dart';
 import 'fee_sheets.dart';
 import 'pay_code_page.dart';
@@ -15,8 +16,7 @@ import 'water_code_sheet.dart';
 
 /// 校园卡的全部功能，分组摆开，每个都有名字。
 ///
-/// 挂失、限额、改密码这几样还没做成原生，收在「网页版」里——它们打开的都是
-/// 同一个校园卡网页，各列一个入口会让人以为点进去能直达。
+/// 网页上还有、这里没做的（如个人设置里的换卡样），收在「网页版」里。
 class CardMoreSheet extends StatelessWidget {
   const CardMoreSheet({super.key});
 
@@ -134,6 +134,21 @@ class CardMoreSheet extends StatelessWidget {
                 ),
               ]),
               group(l10n.cardGroupOther, [
+                RoundAction(
+                  icon: Icons.credit_card_off_outlined,
+                  label: l10n.cardLoss,
+                  onTap: () => go((host) => CardLossSheet.open(host)),
+                ),
+                RoundAction(
+                  icon: Icons.password_rounded,
+                  label: l10n.cardPasswordTitle,
+                  onTap: () => go((host) => CardPasswordSheet.open(host)),
+                ),
+                RoundAction(
+                  icon: Icons.tune_rounded,
+                  label: l10n.cardQuotaTitle,
+                  onTap: () => go((host) => CardQuotaSheet.open(host)),
+                ),
                 RoundAction(
                   icon: Icons.open_in_browser_rounded,
                   label: l10n.cardWebVersion,
