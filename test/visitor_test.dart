@@ -48,6 +48,7 @@ class _Adapter implements HttpClientAdapter {
 
   final Map<String, String> script;
   final requests = <(String, Object?)>[];
+  final contentTypes = <String, String?>{};
 
   @override
   Future<ResponseBody> fetch(RequestOptions options, Stream<Uint8List>? body, Future<void>? cancel) async {
@@ -58,6 +59,7 @@ class _Adapter implements HttpClientAdapter {
       sent = jsonDecode(utf8.decode(bytes));
     }
     requests.add((url, sent));
+    contentTypes[url] = options.contentType;
     final key = script.keys.where((k) => url.startsWith(k)).firstOrNull;
     if (key == null) throw StateError('测试脚本没有准备 $url');
     return ResponseBody.fromString(script[key]!, 200, headers: {
@@ -102,6 +104,7 @@ Map<String, String> _script({String addBatch = '{"code":"0","msg":"ok","data":nu
       '$_base/ui/v1/parkService/list': '{"code":"0","data":[]}',
       '$_base/ui/v1/commonService/getPublicKey': jsonEncode({'code': '0', 'data': {'publicKey': _keys.$1}}),
       '$_base/ui/v1/orderService/order/addBatch': addBatch,
+      '$_base/ui/v1/orderService/order/cancel': '{"code":"0","msg":"ok","data":null}',
       '$_base/static/i18n/zh_CN/translate.json':
           '{"visitor":{"reserve":{"addFail":"{name} 当天已有预约"}}}',
     };
@@ -174,6 +177,25 @@ void main() {
           for (var i = 0; i < hex.length; i += 2) int.parse(hex.substring(i, i + 2), radix: 16),
         ])));
     expect(open(visitor['phoneNum'] as String), '13811112071');
+  });
+
+  test('取消：按批次号取消，请求体是 JSON 的字符串数组', () async {
+    final adapter = _Adapter(_script());
+    await _repo(adapter).cancel(VisitorBooking(
+      orderId: 'o1',
+      visitBatch: 'b1',
+      name: '王思远',
+      phone: '',
+      purpose: '参访游玩',
+      start: DateTime(2026, 12, 1),
+      end: DateTime(2026, 12, 1, 23, 55),
+      status: VisitorStatus.valid,
+      campus: '',
+      gates: '',
+    ));
+    final url = '$_base/ui/v1/orderService/order/cancel';
+    expect(adapter.requests.firstWhere((r) => r.$1 == url).$2, ['b1']);
+    expect(adapter.contentTypes[url], startsWith('application/json'));
   });
 
   test('选了「其他」：事由写成「其他;写明的内容」', () async {

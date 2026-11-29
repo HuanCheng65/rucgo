@@ -304,7 +304,12 @@ class RucHttp {
     final response = await _throughGateway(() => _dio.postUri<dynamic>(
           url,
           data: body,
-          options: Options(headers: {'Referer': '${url.origin}/', ...headers}),
+          // 写明是 JSON。dio 只对 Map 等几种自动加这个头，请求体是字符串数组（人大通
+          // 的取消预约）时一个头都不加，服务端回 415 不支持的媒体类型。
+          options: Options(
+            contentType: Headers.jsonContentType,
+            headers: {'Referer': '${url.origin}/', ...headers},
+          ),
         ));
 
     if (system.isUnauthenticated(url, response)) {
