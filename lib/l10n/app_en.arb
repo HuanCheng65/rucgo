@@ -889,5 +889,6 @@
   "crowdingCrowded": "Busy",
   "crowdingPacked": "Packed",
   "cardTopUpGuide": "To top up your card, use the 中国人民大学 mini program in WeChat.",
-  "actionGotIt": "Got it"
+  "actionGotIt": "Got it",
+  "powerPaidDelay": "Electricity takes a while to arrive. Pull down on the card page later to check."
 }

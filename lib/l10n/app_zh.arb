@@ -1174,5 +1174,6 @@
   "crowdingCrowded": "拥挤",
   "crowdingPacked": "非常拥挤",
   "cardTopUpGuide": "校园卡充值请在微信的「中国人民大学」小程序中办理。",
-  "actionGotIt": "知道了"
+  "actionGotIt": "知道了",
+  "powerPaidDelay": "电量到账有延迟，稍后可在校园卡页下拉刷新查看。"
 }

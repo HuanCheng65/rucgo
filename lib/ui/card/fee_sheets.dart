@@ -61,7 +61,8 @@ class _ElectricityPaySheetState extends ConsumerState<ElectricityPaySheet>
         context,
         paidDetail: kwh == null || cost == null
             ? ''
-            : l10n.powerPaidDetail(room, '$kwh', yuanSign(cost)),
+            : '${l10n.powerPaidDetail(room, '$kwh', yuanSign(cost))}\n'
+                  '${l10n.powerPaidDelay}',
       ),
       children: [
         _Amount(cents: cost),
