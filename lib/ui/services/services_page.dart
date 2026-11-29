@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/menu.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -54,30 +55,32 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     final apps = ref.watch(serviceAppsProvider);
-    return RucPage(
-      controller: widget.controller,
-      title: l10n.tabServices,
-      // 搜索是这一页的主要动作，吸顶留着。
-      pinned: Padding(
-        padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.m),
-        child: RucSearchField(
-          controller: _keyword,
-          hint: l10n.servicesSearchHint,
-          onSubmitted: (_) {},
-          onPage: true,
+    return RucMenuFocus(
+      child: RucPage(
+        controller: widget.controller,
+        title: l10n.tabServices,
+        // 搜索是这一页的主要动作，吸顶留着。
+        pinned: Padding(
+          padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.m),
+          child: RucSearchField(
+            controller: _keyword,
+            hint: l10n.servicesSearchHint,
+            onSubmitted: (_) {},
+            onPage: true,
+          ),
         ),
-      ),
-      slivers: apps.showsValue
-          ? _body(context, apps.requireValue)
-          : [
-              SliverToBoxAdapter(
-                child: RucAsync(
-                  value: apps,
-                  onRetry: () => ref.invalidate(serviceAppsProvider),
-                  data: (_) => const SizedBox.shrink(),
+        slivers: apps.showsValue
+            ? _body(context, apps.requireValue)
+            : [
+                SliverToBoxAdapter(
+                  child: RucAsync(
+                    value: apps,
+                    onRetry: () => ref.invalidate(serviceAppsProvider),
+                    data: (_) => const SizedBox.shrink(),
+                  ),
                 ),
-              ),
-            ],
+              ],
+      ),
     );
   }
 
@@ -221,13 +224,13 @@ class _SectionLabel extends StatelessWidget {
 /// 不足四个时空出位置，不拉伸：各组的图标列对得齐，一眼扫下去是一张网格。
 ///
 /// 长按一枚：固定到「今天」，成为那里的一块磁贴。
-class _FeatureGrid extends ConsumerWidget {
+class _FeatureGrid extends StatelessWidget {
   const _FeatureGrid({required this.features});
 
   final List<AppFeature> features;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final c = context.colors;
     final l10n = L10n.of(context);
     return Container(
@@ -240,11 +243,15 @@ class _FeatureGrid extends ConsumerWidget {
           for (final feature in features)
             FractionallySizedBox(
               widthFactor: 0.25,
-              child: _FeatureIcon(
-                icon: feature.icon,
-                label: feature.label(l10n),
-                onTap: () => feature.open(context),
-                onLongPress: (at) => showPinMenu(context, ref, id: feature.id, name: feature.label(l10n), at: at),
+              child: PinMenu(
+                id: feature.id,
+                name: feature.label(l10n),
+                builder: (context, open) => _FeatureIcon(
+                  icon: feature.icon,
+                  label: feature.label(l10n),
+                  onTap: () => feature.open(context),
+                  onLongPress: open,
+                ),
               ),
             ),
         ],
@@ -266,18 +273,14 @@ class _FeatureIcon extends StatelessWidget {
   final String label;
   final VoidCallback onTap;
 
-  /// 长按，带上这枚图标在屏幕上的位置。
-  final ValueChanged<Rect> onLongPress;
+  final VoidCallback onLongPress;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     return InkWell(
       onTap: onTap,
-      onLongPress: () {
-        final box = context.findRenderObject()! as RenderBox;
-        onLongPress(box.localToGlobal(Offset.zero) & box.size);
-      },
+      onLongPress: onLongPress,
       customBorder: rucShape(Radii.control),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: Gap.s),

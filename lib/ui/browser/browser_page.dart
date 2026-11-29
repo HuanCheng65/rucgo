@@ -5,6 +5,7 @@ import 'package:flutter/physics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/session_manager.dart';
+import '../../design/menu.dart';
 import '../../design/motion.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
@@ -233,48 +234,54 @@ class _BrowserPageState extends ConsumerState<BrowserPage>
                           onDragUpdate: _dragUpdate,
                           onDragEnd: _dragEnd,
                           menu: [
-                            MenuAction(
-                              Icons.arrow_forward_rounded,
-                              l10n.webForward,
-                              active.canGoForward
-                                  ? () => active.controller?.goForward()
-                                  : null,
-                            ),
-                            MenuAction(
-                              Icons.ios_share_rounded,
-                              l10n.webShare,
-                              () => shareLink(active.url),
-                            ),
-                            MenuAction(
-                              Icons.link_rounded,
-                              l10n.webCopyLink,
-                              () => copyLink(context, active.url),
-                            ),
-                            MenuAction(
-                              Icons.search_rounded,
-                              l10n.webFind,
-                              () => setState(() => _finding = true),
-                            ),
-                            MenuAction(
-                              Icons.download_rounded,
-                              l10n.webDownloads,
-                              () => showDownloads(context),
-                            ),
-                            MenuAction(
-                              Icons.open_in_browser_rounded,
-                              l10n.webOpenInBrowser,
-                              () => openInSystemBrowser(context, active.url),
-                            ),
-                            MenuAction(
-                              Icons.keyboard_arrow_down_rounded,
-                              l10n.webCollapse,
-                              _collapse,
-                            ),
-                            MenuAction(
-                              Icons.close_rounded,
-                              l10n.webCloseTab,
-                              _close,
-                            ),
+                            [
+                              RucMenuItem(
+                                icon: Icons.arrow_forward_rounded,
+                                label: l10n.webForward,
+                                onTap: active.canGoForward
+                                    ? () => active.controller?.goForward()
+                                    : null,
+                              ),
+                              RucMenuItem(
+                                icon: Icons.ios_share_rounded,
+                                label: l10n.webShare,
+                                onTap: () => shareLink(active.url),
+                              ),
+                              RucMenuItem(
+                                icon: Icons.link_rounded,
+                                label: l10n.webCopyLink,
+                                onTap: () => copyLink(context, active.url),
+                              ),
+                            ],
+                            [
+                              RucMenuItem(
+                                icon: Icons.search_rounded,
+                                label: l10n.webFind,
+                                onTap: () => setState(() => _finding = true),
+                              ),
+                              RucMenuItem(
+                                icon: Icons.download_rounded,
+                                label: l10n.webDownloads,
+                                onTap: () => showDownloads(context),
+                              ),
+                              RucMenuItem(
+                                icon: Icons.open_in_browser_rounded,
+                                label: l10n.webOpenInBrowser,
+                                onTap: () => openInSystemBrowser(context, active.url),
+                              ),
+                            ],
+                            [
+                              RucMenuItem(
+                                icon: Icons.keyboard_arrow_down_rounded,
+                                label: l10n.webCollapse,
+                                onTap: _collapse,
+                              ),
+                              RucMenuItem(
+                                icon: Icons.close_rounded,
+                                label: l10n.webCloseTab,
+                                onTap: _close,
+                              ),
+                            ],
                           ],
                         ),
                     ],

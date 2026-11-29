@@ -1,40 +1,54 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../design/menu.dart';
 import '../../design/motion_kit.dart';
-import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/today_tiles.dart';
 import '../today/tiles/tile_specs.dart';
 
-/// 长按服务页上一项弹出的菜单，挂在 [at] 底下：固定到「今天」，成为那里的一块
-/// 磁贴。原生功能与学校服务共用。已经在「今天」页上的（包括叠在别的磁贴里的）
-/// 不能再固定。
-Future<void> showPinMenu(
-  BuildContext context,
-  WidgetRef ref, {
-  required String id,
-  required String name,
-  required Rect at,
-}) async {
-  final l10n = L10n.of(context);
-  final placed = ref.read(todayTilesProvider).any((s) => s.members.contains(id));
-  final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
-  final pin = await showMenu<bool>(
-    context: context,
-    color: context.colors.surface,
-    position: RelativeRect.fromRect(at, Offset.zero & overlay.size),
-    items: [
-      PopupMenuItem(
-        value: true,
-        enabled: !placed,
-        child: Text(placed ? l10n.tilePinned : l10n.tilePin),
-      ),
-    ],
-  );
-  if (pin != true || !context.mounted) return;
-  final (w, h) = tileSpec(id).size;
-  await ref.read(todayTilesProvider.notifier).add(id, w: w, h: h);
-  if (!context.mounted) return;
-  ScaffoldMessenger.of(context).showRucSnackBar(l10n.tilePinDone(name), replace: true);
+/// 长按服务页上一项弹出的菜单：固定到「今天」，成为那里的一块磁贴。原生功能与
+/// 学校服务共用。已经在「今天」页上的（包括叠在别的磁贴里的）不能再固定。
+///
+/// [builder] 画这一项，长按时调交过来的 `open`。要放在页面的 [RucMenuFocus] 底下。
+class PinMenu extends ConsumerWidget {
+  const PinMenu({
+    super.key,
+    required this.id,
+    required this.name,
+    required this.builder,
+  });
+
+  final String id;
+  final String name;
+  final Widget Function(BuildContext context, VoidCallback open) builder;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = L10n.of(context);
+    return RucLongPressMenu(
+      semanticLabel: name,
+      groups: () {
+        final placed = ref.read(todayTilesProvider).any((s) => s.members.contains(id));
+        return [
+          [
+            RucMenuItem(
+              icon: placed ? Icons.check_rounded : Icons.push_pin_outlined,
+              label: placed ? l10n.tilePinned : l10n.tilePin,
+              onTap: placed ? null : () => _pin(context, ref),
+            ),
+          ],
+        ];
+      },
+      builder: builder,
+    );
+  }
+
+  Future<void> _pin(BuildContext context, WidgetRef ref) async {
+    final l10n = L10n.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final (w, h) = tileSpec(id).size;
+    await ref.read(todayTilesProvider.notifier).add(id, w: w, h: h);
+    messenger.showRucSnackBar(l10n.tilePinDone(name), replace: true);
+  }
 }

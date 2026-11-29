@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/menu.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
@@ -31,21 +31,23 @@ class ServiceListPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     return Scaffold(
-      body: RucPage(
-        title: l10n.servicesAllEntry,
-        slivers: [
-          SliverPadding(
-            padding: const EdgeInsets.only(bottom: Gap.xxl),
-            sliver: SliverList.builder(
-              itemCount: services.length,
-              itemBuilder: (context, index) => RucGroupedItem(
-                first: index == 0,
-                last: index == services.length - 1,
-                child: ServiceRow(service: services[index]),
+      body: RucMenuFocus(
+        child: RucPage(
+          title: l10n.servicesAllEntry,
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.only(bottom: Gap.xxl),
+              sliver: SliverList.builder(
+                itemCount: services.length,
+                itemBuilder: (context, index) => RucGroupedItem(
+                  first: index == 0,
+                  last: index == services.length - 1,
+                  child: ServiceRow(service: services[index]),
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -54,71 +56,69 @@ class ServiceListPage extends StatelessWidget {
 /// 学校服务清单里的一行。分类页、搜索结果、常用与「全部服务」共用。
 ///
 /// 长按：固定到「今天」，成为那里的一块快捷方式。
-class ServiceRow extends ConsumerWidget {
+class ServiceRow extends StatelessWidget {
   const ServiceRow({super.key, required this.service});
 
   final ServiceApp service;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final c = context.colors;
-    return InkWell(
-      onTap: () => openInApp(context, service.url, service.name),
-      onLongPress: () {
-        final box = context.findRenderObject()! as RenderBox;
-        showPinMenu(context, ref,
-            id: serviceTileId(service.id),
-            name: service.name,
-            at: box.localToGlobal(Offset.zero) & box.size);
-      },
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s),
-        child: Row(
-          children: [
-            ClipRSuperellipse(
-              borderRadius: BorderRadius.circular(Radii.inner),
-              child: RucNetworkImage(
-                service.icon,
-                width: 30,
-                height: 30,
-                // 图标取不到不影响用，留一个同尺寸的空位保持左边缘整齐。
-                errorBuilder: (_, _, _) => SizedBox(
+    return PinMenu(
+      id: serviceTileId(service.id),
+      name: service.name,
+      builder: (context, open) => InkWell(
+        onTap: () => openInApp(context, service.url, service.name),
+        onLongPress: open,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s),
+          child: Row(
+            children: [
+              ClipRSuperellipse(
+                borderRadius: BorderRadius.circular(Radii.inner),
+                child: RucNetworkImage(
+                  service.icon,
                   width: 30,
                   height: 30,
-                  child: DecoratedBox(
-                      decoration: BoxDecoration(color: c.surfaceMuted)),
+                  // 图标取不到不影响用，留一个同尺寸的空位保持左边缘整齐。
+                  errorBuilder: (_, _, _) => SizedBox(
+                    width: 30,
+                    height: 30,
+                    child: DecoratedBox(
+                        decoration: BoxDecoration(color: c.surfaceMuted)),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: Gap.m),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(service.name,
-                      style: context.type.rowTitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis),
-                  if (service.categories.isNotEmpty ||
-                      service.mode.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      [
-                        ...service.categories,
-                        if (service.mode.isNotEmpty) service.mode,
-                      ].join('  '),
-                      style: context.type.rowMeta,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+              const SizedBox(width: Gap.m),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(service.name,
+                        style: context.type.rowTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis),
+                    if (service.categories.isNotEmpty ||
+                        service.mode.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        [
+                          ...service.categories,
+                          if (service.mode.isNotEmpty) service.mode,
+                        ].join('  '),
+                        style: context.type.rowMeta,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
-            ),
-            // 学校服务点了是打开网页，与「应用」点了进原生页区分开。
-            const SizedBox(width: Gap.s),
-            Icon(Icons.north_east_rounded, size: 16, color: c.textTertiary),
-          ],
+              // 学校服务点了是打开网页，与「应用」点了进原生页区分开。
+              const SizedBox(width: Gap.s),
+              Icon(Icons.north_east_rounded, size: 16, color: c.textTertiary),
+            ],
+          ),
         ),
       ),
     );

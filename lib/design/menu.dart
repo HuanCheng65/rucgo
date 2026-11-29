@@ -1,0 +1,316 @@
+import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+
+import 'motion.dart';
+import 'tokens.dart';
+
+/// 菜单。全应用只有这一种：附着在触发点上（栏上与行尾的「⋯」、长按的某一项），
+/// 二至八条短操作，不带标题与说明。需要说明后果的操作不放进来；点了直接做，危险的
+/// 再接确认框。
+///
+/// 菜单浮在内容上，是玻璃的那一类小件：液态玻璃，从触发点长出来、收回去，用
+/// liquid_glass_widgets 的 [GlassMenu]。玻璃的底色取表面色的 78%：菜单常压在学校的
+/// 白底网页上，深色主题下默认的深色玻璃透出白底以后成了浅灰，白字读不清，表面色在
+/// 深浅两套里都压得住。
+///
+/// 进出的变形是这个包自己的弹簧，不认 [Motion] 的时长；它自己跟随系统的「减少动态
+/// 效果」（[GlassAccessibilityData.reduceMotion]，取的也是 MediaQuery）。
+
+/// 菜单里的一项。[onTap] 为空时这一项不能用：照样列出来，只是淡下去，不藏起来。
+class RucMenuItem {
+  const RucMenuItem({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.destructive = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+
+  /// 删除、移除这类：字与图标用人大红，放在最后一组。
+  final bool destructive;
+}
+
+/// 菜单宽度。
+const _width = 248.0;
+
+/// 包里菜单体四周的内边距，写死在 [GlassMenu] 里，项目的圆角按它求同心。
+const _bodyInset = 12.0;
+
+/// 菜单项高度、组间分隔的高度与项间距，同样照包里的值。估菜单有多高时用。
+const _itemHeight = 44.0;
+const _dividerHeight = 12.0;
+const _rowGap = 2.0;
+
+List<Widget> _items(BuildContext context, List<List<RucMenuItem>> groups) {
+  final c = context.colors;
+  final t = context.type;
+  return [
+    for (final (i, group) in groups.indexed) ...[
+      if (i > 0) GlassMenuDivider(height: _dividerHeight, color: c.border),
+      for (final item in group)
+        GlassMenuItem(
+          title: item.label,
+          icon: Icon(item.icon),
+          iconColor: item.destructive ? c.brand : c.textPrimary,
+          titleStyle: t.rowTitle.copyWith(color: item.destructive ? c.brand : c.textPrimary),
+          isDestructive: item.destructive,
+          enabled: item.onTap != null,
+          // 不能用的项包不会调它，但参数非空。
+          onTap: item.onTap ?? () {},
+        ),
+    ],
+  ];
+}
+
+double _estimatedHeight(List<List<RucMenuItem>> groups) {
+  final rows = groups.fold(0, (n, g) => n + g.length);
+  return 2 * _bodyInset +
+      rows * _itemHeight +
+      (rows - 1) * _rowGap +
+      (groups.length - 1) * (_dividerHeight + _rowGap);
+}
+
+/// 挂在一个按钮上的菜单，点按钮打开。
+///
+/// [triggerBuilder] 画那个按钮，点它时调交过来的 `toggle`。
+class RucMenu extends StatefulWidget {
+  const RucMenu({
+    super.key,
+    required this.groups,
+    required this.semanticLabel,
+    required this.triggerBuilder,
+    this.alignment = GlassMenuAlignment.none,
+  });
+
+  /// 按用途分好的组，组间一条分隔。
+  final List<List<RucMenuItem>> groups;
+
+  /// 打开的菜单叫什么，读屏用。
+  final String semanticLabel;
+  final Widget Function(BuildContext context, VoidCallback toggle) triggerBuilder;
+
+  /// 菜单从按钮的哪个角长出来。默认按按钮在屏幕上的位置自己定。
+  final GlassMenuAlignment alignment;
+
+  @override
+  State<RucMenu> createState() => _RucMenuState();
+}
+
+class _RucMenuState extends State<RucMenu> with _BackCloses {
+  @override
+  final menu = GlassMenuController();
+
+  @override
+  Widget build(BuildContext context) => closesOnBack(GlassMenu(
+        controller: menu,
+        onClose: unwatchBack,
+        settings: _glass(context),
+        menuSemanticLabel: widget.semanticLabel,
+        menuAlignment: widget.alignment,
+        menuWidth: _width,
+        menuBorderRadius: Radii.control,
+        itemBorderRadius: Radii.concentric(Radii.control, _bodyInset),
+        autoAdjustToScreen: true,
+        menuPadding: const EdgeInsets.all(Gap.s),
+        triggerBuilder: (context, toggle) => widget.triggerBuilder(context, () {
+          toggle();
+          if (menu.isOpen) watchBack();
+        }),
+        items: _items(context, widget.groups),
+      ));
+}
+
+/// 菜单开着时，返回键先关菜单。
+///
+/// 包把菜单画在 OverlayPortal 里，不在路由栈上；不接住的话，返回键会越过菜单直接
+/// 退出这一页（在标签页上就是退出 App）。用 [PopScope] 而不是 LocalHistoryEntry：
+/// 开了预测性返回后，只有 PopScope 会把「这一下返回由 App 处理」告诉系统。
+mixin _BackCloses<T extends StatefulWidget> on State<T> {
+  GlassMenuController get menu;
+  bool _menuOpen = false;
+
+  void watchBack() {
+    if (!_menuOpen) setState(() => _menuOpen = true);
+  }
+
+  void unwatchBack() {
+    if (_menuOpen && mounted) setState(() => _menuOpen = false);
+  }
+
+  Widget closesOnBack(Widget child) => PopScope(
+        canPop: !_menuOpen,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) menu.close();
+        },
+        child: child,
+      );
+}
+
+LiquidGlassSettings _glass(BuildContext context) =>
+    LiquidGlassSettings(glassColor: context.colors.surface.withValues(alpha: 0.78), blur: 12);
+
+/// 长按某一项打开的菜单：被按的那一项放大，同一页上其余的变淡，菜单贴着它的下沿
+/// 展开；下面放不下时翻到上沿。
+///
+/// 「其余的变淡」要知道同一页上还有谁，所以这些项要放在同一个 [RucMenuFocus] 底下。
+///
+/// [builder] 画这一项，长按时调交过来的 `open`（通常接在 InkWell 的 onLongPress 上，
+/// 长按的触感由它给）。[groups] 在长按的那一刻才取：菜单项常取决于此刻的状态（已经
+/// 固定过没有），不必为一个还没打开的菜单在每次重建时去读。
+class RucLongPressMenu extends StatefulWidget {
+  const RucLongPressMenu({
+    super.key,
+    required this.groups,
+    required this.semanticLabel,
+    required this.builder,
+  });
+
+  final List<List<RucMenuItem>> Function() groups;
+  final String semanticLabel;
+  final Widget Function(BuildContext context, VoidCallback open) builder;
+
+  @override
+  State<RucLongPressMenu> createState() => _RucLongPressMenuState();
+}
+
+/// 被按的那一项放大到多少。
+const _lift = 1.06;
+
+/// 其余各项淡到多少。
+const _dimmed = 0.35;
+
+class _RucLongPressMenuState extends State<RucLongPressMenu> with _BackCloses {
+  @override
+  final menu = GlassMenuController();
+  bool _above = false;
+  List<List<RucMenuItem>> _groups = const [];
+  ValueNotifier<Object?>? _focus;
+
+  // 不在 dispose 里清 [_focus]：包在调完菜单项的操作后，同一个调用里就关菜单、调
+  // onClose；操作若把这一项拿掉（移除），那要等到下一帧重建，此时早已清过。
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _focus = RucMenuFocus.of(context);
+  }
+
+  void _open() {
+    final box = context.findRenderObject()! as RenderBox;
+    final rect = box.localToGlobal(Offset.zero) & box.size;
+    final media = MediaQuery.of(context);
+    final groups = widget.groups();
+    final height = _estimatedHeight(groups) + Gap.s;
+    final below = media.size.height - media.padding.bottom - rect.bottom;
+    final above = rect.top - media.padding.top;
+    setState(() {
+      _groups = groups;
+      _above = below < height && above > below;
+    });
+    _focus!.value = this;
+    // 菜单项与锚点（上沿还是下沿）要等这一帧建好，菜单才量得到。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      menu.open();
+      watchBack();
+    });
+  }
+
+  void _closed() {
+    unwatchBack();
+    if (_focus!.value == this) _focus!.value = null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final duration = Motion.of(context, Motion.press);
+    return closesOnBack(ValueListenableBuilder<Object?>(
+      valueListenable: _focus!,
+      builder: (context, focused, child) => Stack(
+        // 这一项照旧占满父级给的宽度：默认的 loose 会把它缩到内容宽、靠左放。
+        fit: StackFit.passthrough,
+        clipBehavior: Clip.none,
+        children: [
+          AnimatedOpacity(
+            opacity: focused == null || focused == this ? 1 : _dimmed,
+            duration: Motion.enter,
+            curve: Motion.enterCurve,
+            child: AnimatedScale(
+              scale: focused == this ? _lift : 1,
+              duration: duration,
+              curve: Motion.pressCurve,
+              child: child,
+            ),
+          ),
+          // 菜单从一个看不见的点长出来：贴在这一项的左下角（或左上角），离它一个
+          // Gap.s。整项当触发点的话，包会按整行的大小画起始的那团玻璃。
+          Positioned(
+            left: 0,
+            top: _above ? -Gap.s : null,
+            bottom: _above ? null : -Gap.s,
+            child: GlassMenu(
+              controller: menu,
+              morphFromZero: true,
+              onClose: _closed,
+              settings: _glass(context),
+              menuSemanticLabel: widget.semanticLabel,
+              menuAlignment: _above ? GlassMenuAlignment.bottomLeft : GlassMenuAlignment.topLeft,
+              menuWidth: _width,
+              menuBorderRadius: Radii.control,
+              itemBorderRadius: Radii.concentric(Radii.control, _bodyInset),
+              autoAdjustToScreen: true,
+              menuPadding: const EdgeInsets.all(Gap.s),
+              trigger: const SizedBox.shrink(),
+              items: _items(context, _groups),
+            ),
+          ),
+        ],
+      ),
+      child: widget.builder(context, _open),
+    ));
+  }
+}
+
+/// 一页上可以长按出菜单的那些项共用的状态：此刻哪一项的菜单开着。
+class RucMenuFocus extends StatefulWidget {
+  const RucMenuFocus({super.key, required this.child});
+
+  final Widget child;
+
+  static ValueNotifier<Object?> of(BuildContext context) {
+    final scope = context.dependOnInheritedWidgetOfExactType<_FocusScope>();
+    if (scope == null) {
+      throw FlutterError('RucLongPressMenu 要放在 RucMenuFocus 底下：长按时其余各项变淡，'
+          '要知道同一页上还有谁。');
+    }
+    return scope.focus;
+  }
+
+  @override
+  State<RucMenuFocus> createState() => _RucMenuFocusState();
+}
+
+class _RucMenuFocusState extends State<RucMenuFocus> {
+  final _focus = ValueNotifier<Object?>(null);
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _FocusScope(focus: _focus, child: widget.child);
+}
+
+class _FocusScope extends InheritedWidget {
+  const _FocusScope({required this.focus, required super.child});
+
+  final ValueNotifier<Object?> focus;
+
+  @override
+  bool updateShouldNotify(_FocusScope old) => focus != old.focus;
+}

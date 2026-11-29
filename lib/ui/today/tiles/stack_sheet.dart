@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../design/menu.dart';
 import '../../../design/motion.dart';
 import '../../../design/motion_kit.dart';
 import '../../../design/tokens.dart';
@@ -202,8 +203,6 @@ class StackSheet extends ConsumerWidget {
   }
 }
 
-enum _LayerAction { settings, takeOut, remove }
-
 /// 叠放里的一层：缩略的真实内容、名字、「⋯」、拖柄。
 class _LayerRow extends StatelessWidget {
   const _LayerRow({
@@ -242,31 +241,36 @@ class _LayerRow extends StatelessWidget {
               child: Text(spec.label(l10n),
                   maxLines: 2, overflow: TextOverflow.ellipsis, style: t.rowTitle),
             ),
-            PopupMenuButton<_LayerAction>(
-              tooltip: l10n.actionMore,
-              color: c.surface,
-              shape: rucShape(Radii.control),
-              icon: Icon(Icons.more_horiz_rounded, color: c.textSecondary),
-              onSelected: (a) => switch (a) {
-                _LayerAction.settings => onSettings?.call(),
-                _LayerAction.takeOut => onTakeOut(),
-                _LayerAction.remove => onRemove(),
-              },
-              itemBuilder: (_) => [
-                if (onSettings != null)
-                  PopupMenuItem(
-                    value: _LayerAction.settings,
-                    child: Text(l10n.tileSettings, style: t.rowTitle),
+            RucMenu(
+              semanticLabel: l10n.actionMore,
+              groups: [
+                [
+                  if (onSettings case final VoidCallback onSettings)
+                    RucMenuItem(
+                      icon: Icons.tune_rounded,
+                      label: l10n.tileSettings,
+                      onTap: onSettings,
+                    ),
+                  RucMenuItem(
+                    icon: Icons.move_up_rounded,
+                    label: l10n.tileStackTakeOut,
+                    onTap: onTakeOut,
                   ),
-                PopupMenuItem(
-                  value: _LayerAction.takeOut,
-                  child: Text(l10n.tileStackTakeOut, style: t.rowTitle),
-                ),
-                PopupMenuItem(
-                  value: _LayerAction.remove,
-                  child: Text(l10n.tileRemove, style: t.rowTitle),
-                ),
+                ],
+                [
+                  RucMenuItem(
+                    icon: Icons.delete_outline_rounded,
+                    label: l10n.tileRemove,
+                    destructive: true,
+                    onTap: onRemove,
+                  ),
+                ],
               ],
+              triggerBuilder: (context, toggle) => IconButton(
+                tooltip: l10n.actionMore,
+                onPressed: toggle,
+                icon: Icon(Icons.more_horiz_rounded, color: c.textSecondary),
+              ),
             ),
             ReorderableDragStartListener(
               index: index,

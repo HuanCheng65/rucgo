@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import '../../design/menu.dart';
 import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
@@ -9,14 +10,6 @@ import 'tabs.dart';
 
 /// 工具栏一格的高度，也是地址胶囊的高度。
 const toolbarHeight = 48.0;
-
-/// 「⋯」菜单里的一项。[run] 为空时这一项不可点（如没有可前进的页）。
-class MenuAction {
-  const MenuAction(this.icon, this.label, this.run);
-  final IconData icon;
-  final String label;
-  final VoidCallback? run;
-}
 
 /// 浏览器底部的玻璃工具栏：后退（在起点时是关闭）、地址胶囊、标签页、更多。
 ///
@@ -43,7 +36,9 @@ class BrowserToolbar extends StatelessWidget {
   final ValueChanged<double> onSwipeEnd;
   final ValueChanged<double> onDragUpdate;
   final ValueChanged<double> onDragEnd;
-  final List<MenuAction> menu;
+
+  /// 「⋯」菜单，按用途分组。不能用的项（没有可前进的页）照样列出。
+  final List<List<RucMenuItem>> menu;
 
   @override
   Widget build(BuildContext context) {
@@ -98,16 +93,10 @@ class BrowserToolbar extends StatelessWidget {
               child: _TabCount(count: tabCount),
             ),
             const SizedBox(width: Gap.s),
-            GlassMenu(
-              // 菜单压在网页上，而学校的网页几乎都是白底：深色模式下默认的深色玻璃
-              // 透出白底以后成了浅灰，白字看不清。底色取页面表面色，深浅两套都压得住。
-              settings: LiquidGlassSettings(
-                glassColor: c.surface.withValues(alpha: 0.78),
-                blur: 12,
-              ),
-              menuSemanticLabel: l10n.webMore,
-              menuAlignment: GlassMenuAlignment.bottomRight,
-              menuWidth: 248,
+            RucMenu(
+              semanticLabel: l10n.webMore,
+              alignment: GlassMenuAlignment.bottomRight,
+              groups: menu,
               triggerBuilder: (context, toggle) => _GlassIcon(
                 tooltip: l10n.webMore,
                 onTap: toggle,
@@ -117,15 +106,6 @@ class BrowserToolbar extends StatelessWidget {
                   color: c.textPrimary,
                 ),
               ),
-              items: [
-                for (final action in menu)
-                  GlassMenuItem(
-                    title: action.label,
-                    icon: Icon(action.icon),
-                    enabled: action.run != null,
-                    onTap: action.run ?? () {},
-                  ),
-              ],
             ),
           ],
         ),

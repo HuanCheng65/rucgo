@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/design/dialogs.dart';
+import 'package:rucgo/design/menu.dart';
 import 'package:rucgo/design/motion.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/design/tokens.dart';
@@ -121,6 +122,80 @@ void main() {
       await tester.tap(find.text('退出办理'));
       await tester.pumpAndSettle();
       expect(result, 'exit');
+    });
+  });
+
+  group('菜单', () {
+    testWidgets('点「⋯」打开，点一项调它并关上；不能用的项点了没反应', (tester) async {
+      final picked = <String>[];
+      await tester.pumpWidget(_app(Align(
+        alignment: Alignment.topRight,
+        child: RucMenu(
+          semanticLabel: '更多',
+          groups: [
+            [
+              RucMenuItem(icon: Icons.settings_outlined, label: '设置', onTap: () => picked.add('设置')),
+              const RucMenuItem(icon: Icons.arrow_forward, label: '前进', onTap: null),
+            ],
+            [
+              RucMenuItem(
+                  icon: Icons.delete_outline, label: '移除', destructive: true, onTap: () => picked.add('移除')),
+            ],
+          ],
+          triggerBuilder: (context, toggle) => IconButton(onPressed: toggle, icon: const Icon(Icons.more_horiz)),
+        ),
+      )));
+      await tester.tap(find.byIcon(Icons.more_horiz));
+      await tester.pumpAndSettle();
+      expect(find.text('移除'), findsOneWidget);
+      expect(tester.widget<Text>(find.text('移除')).style!.color, RucColors.light.brand);
+
+      await tester.tap(find.text('前进'));
+      await tester.pumpAndSettle();
+      expect(picked, isEmpty);
+      expect(find.text('设置'), findsOneWidget, reason: '点不能用的项不关菜单');
+
+      await tester.tap(find.text('设置'));
+      await tester.pumpAndSettle();
+      expect(picked, ['设置']);
+      expect(find.text('设置'), findsNothing);
+    });
+
+    testWidgets('长按：被按的项放大、其余变淡；关上以后复原', (tester) async {
+      final picked = <String>[];
+      Widget item(String name) => RucLongPressMenu(
+            semanticLabel: name,
+            groups: () => [
+              [RucMenuItem(icon: Icons.push_pin_outlined, label: '固定$name', onTap: () => picked.add(name))],
+            ],
+            builder: (context, open) => InkWell(
+              onLongPress: open,
+              child: SizedBox(width: 80, height: 80, child: Center(child: Text(name))),
+            ),
+          );
+      await tester.pumpWidget(_app(RucMenuFocus(child: Row(children: [item('甲'), item('乙')]))));
+
+      double scaleOf(String name) => tester
+          .widget<AnimatedScale>(find.ancestor(of: find.text(name), matching: find.byType(AnimatedScale)))
+          .scale;
+      double opacityOf(String name) => tester
+          .widget<AnimatedOpacity>(find.ancestor(of: find.text(name), matching: find.byType(AnimatedOpacity)))
+          .opacity;
+
+      await tester.longPress(find.text('甲'));
+      await tester.pumpAndSettle();
+      expect(scaleOf('甲'), greaterThan(1));
+      expect(opacityOf('甲'), 1);
+      expect(scaleOf('乙'), 1);
+      expect(opacityOf('乙'), lessThan(1));
+      final menu = tester.getRect(find.text('固定甲'));
+      expect(menu.top, greaterThan(tester.getRect(find.text('甲')).bottom), reason: '贴着这一项的下沿展开');
+
+      await tester.tap(find.text('固定甲'));
+      await tester.pumpAndSettle();
+      expect(picked, ['甲']);
+      expect(scaleOf('甲'), 1);
+      expect(opacityOf('乙'), 1);
     });
   });
 }
