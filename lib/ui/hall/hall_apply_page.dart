@@ -370,6 +370,7 @@ class _FillingState extends ConsumerState<_Filling> {
         // 已换了新号，表上其余的都检查过：问一声就直接再发。
         final again = await showRucConfirm(
           context,
+          title: l10n.hallSubmitConfirmTitle,
           body: l10n.hallSerialRenewed,
           confirm: l10n.hallSubmit,
           dismiss: l10n.hallCancel,
@@ -487,6 +488,7 @@ class _FillingState extends ConsumerState<_Filling> {
       case AsyncError(error: final ReserveRejected rejected):
         final web = await showRucConfirm(
           context,
+          title: l10n.hallApplyWebTitle,
           body: l10n.hallSubmitFailed(errorReason(l10n, rejected)),
           confirm: l10n.hallApplyWeb,
           dismiss: l10n.hallCancel,

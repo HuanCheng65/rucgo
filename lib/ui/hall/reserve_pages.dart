@@ -483,7 +483,7 @@ class ReserveOrdersPage extends ConsumerWidget {
       title: l10n.reserveCancelTitle,
       body: l10n.reserveCancelBody,
       confirm: l10n.reserveCancel,
-      dismiss: l10n.hallCancel,
+      dismiss: l10n.reserveCancelKeep,
       destructive: true,
     );
     if (!ok || !context.mounted) return;

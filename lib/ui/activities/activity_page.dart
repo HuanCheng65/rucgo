@@ -92,13 +92,13 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
   /// [dismiss] 是关掉对话框那个按钮的字；不给就用系统的「取消」。取消报名时要换成
   /// 别的说法，否则「取消」与「取消报名」并排，分不清哪个是哪个。
   Future<bool> _confirm(String title, String body, String action,
-          {String? dismiss, bool destructive = false}) =>
+          {required String dismiss, bool destructive = false}) =>
       showRucConfirm(
         context,
         title: title,
         body: body,
         confirm: action,
-        dismiss: dismiss ?? MaterialLocalizations.of(context).cancelButtonLabel,
+        dismiss: dismiss,
         destructive: destructive,
       );
 
@@ -117,7 +117,7 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
         await openInApp(context, _webPage(detail.id), detail.name);
         _refresh();
       case AsyncData(value: final String number):
-        if (!await _confirm(label, l10n.activityRegisterBody(number), label)) {
+        if (!await _confirm(label, l10n.activityRegisterBody(number), label, dismiss: l10n.actionCancel)) {
           return;
         }
         await _run(() => ref.read(activitiesRepositoryProvider).register(detail.id), l10n.activityRegisterFailed);

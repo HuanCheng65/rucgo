@@ -581,7 +581,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('提交').last);
     await tester.pumpAndSettle();
-    expect(find.text('流水号已被其他申请占用，已更换为新流水号。是否重新提交？'), findsOneWidget);
+    expect(find.text('流水号已被其他申请占用，已更换为新流水号。'), findsOneWidget);
     expect(find.text('20261129002'), findsOneWidget);
     expect(find.text('寄送材料'), findsOneWidget);
 
