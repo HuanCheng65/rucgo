@@ -573,7 +573,7 @@
   "@webFindCount": { "placeholders": {"current": {"type": "int"}, "total": {"type": "int"}} },
   "webDownloadProgress": "{received} / {total} KB",
   "@webDownloadProgress": { "placeholders": {"received": {"type": "int"}, "total": {"type": "int"}} },
-  "webExternalTitle": "要打开「{app}」吗？",
+  "webExternalTitle": "打开「{app}」",
   "@webExternalTitle": { "placeholders": {"app": {"type": "String"}} },
   "webErrorTimeoutBody": "{host} 长时间没有回应，可能正在维护或访问人数过多。请稍后重试。",
   "@webErrorTimeoutBody": { "placeholders": {"host": {"type": "String"}} },

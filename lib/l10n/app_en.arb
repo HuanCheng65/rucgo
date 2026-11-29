@@ -360,7 +360,7 @@
   "webTabCount": "{count, plural, =1{1 tab} other{{count} tabs}}",
   "webFindCount": "{current}/{total}",
   "webDownloadProgress": "{received} / {total} KB",
-  "webExternalTitle": "Open {app}?",
+  "webExternalTitle": "Open {app}",
   "webErrorTimeoutBody": "{host} took too long to respond. It may be under maintenance or busy. Try again later.",
   "webErrorNotFoundBody": "{host} could not be resolved. Check the address; some systems are only reachable on the campus network.",
   "webErrorInsecureBody": "The certificate of {host} is invalid and the connection may be intercepted. Loading stopped to protect your account.",

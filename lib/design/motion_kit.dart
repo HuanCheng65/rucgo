@@ -306,10 +306,25 @@ extension RucSnackBars on ScaffoldMessengerState {
   ScaffoldFeatureController<SnackBar, SnackBarClosedReason> showRucSnackBar(
     String message, {
     bool replace = false,
+    SnackBarAction? action,
   }) {
     if (replace) hideCurrentSnackBar();
+    return showRucSnackBarOf(Text(message), action: action);
+  }
+
+  /// 内容不止一句话的提示条（如带进度条的下载），进出与 [showRucSnackBar] 同一套。
+  /// [duration] 给要等事情做完、由调用方自己收走的那种。
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason> showRucSnackBarOf(
+    Widget content, {
+    SnackBarAction? action,
+    Duration? duration,
+  }) {
     return showSnackBar(
-      SnackBar(content: Text(message)),
+      SnackBar(
+        content: content,
+        action: action,
+        duration: duration ?? const Duration(milliseconds: 4000),
+      ),
       snackBarAnimationStyle: Motion.reduced(context)
           ? AnimationStyle.noAnimation
           : const AnimationStyle(duration: Motion.enter, reverseDuration: Motion.exit),

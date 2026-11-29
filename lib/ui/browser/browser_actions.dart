@@ -11,6 +11,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../design/components.dart';
+import '../../design/dialogs.dart';
 import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -52,7 +53,7 @@ Future<void> copyLink(BuildContext context, Uri url) async {
   final messenger = ScaffoldMessenger.of(context);
   final copied = L10n.of(context).webLinkCopied;
   await Clipboard.setData(ClipboardData(text: url.toString()));
-  messenger.showSnackBar(SnackBar(content: Text(copied)));
+  messenger.showRucSnackBar(copied);
 }
 
 /// 用系统浏览器打开。那边没有本应用的登录态，用户要自己再登一次。
@@ -73,32 +74,21 @@ Future<void> openExternal(BuildContext context, Uri url) async {
     'weixin' => l10n.webAppWechat,
     _ => l10n.webAppOther,
   };
-  final go = await showDialog<bool>(
-    context: context,
-    builder: (dialog) => AlertDialog(
-      backgroundColor: context.colors.surface,
-      title: Text(l10n.webExternalTitle(app), style: context.type.heading),
-      content: Text(l10n.webExternalBody, style: context.type.body),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(dialog).pop(false),
-          child: Text(l10n.webExternalStay),
-        ),
-        TextButton(
-          onPressed: () => Navigator.of(dialog).pop(true),
-          child: Text(l10n.webExternalOpen),
-        ),
-      ],
-    ),
+  final go = await showRucConfirm(
+    context,
+    title: l10n.webExternalTitle(app),
+    body: l10n.webExternalBody,
+    confirm: l10n.webExternalOpen,
+    dismiss: l10n.webExternalStay,
   );
-  if (go == true && context.mounted) await _launch(context, url);
+  if (go && context.mounted) await _launch(context, url);
 }
 
 Future<void> _launch(BuildContext context, Uri url) async {
   final messenger = ScaffoldMessenger.of(context);
   final none = L10n.of(context).webNoAppForLink;
   final opened = await launchUrl(url, mode: LaunchMode.externalApplication);
-  if (!opened) messenger.showSnackBar(SnackBar(content: Text(none)));
+  if (!opened) messenger.showRucSnackBar(none);
 }
 
 // ---------------------------------------------------------------------------
@@ -138,32 +128,30 @@ Future<void> downloadFile(
   final messenger = ScaffoldMessenger.of(context);
   final name = suggestedName ?? url.pathSegments.lastOrNull ?? url.host;
   final progress = ValueNotifier<(int, int)>((0, -1));
-  final bar = messenger.showSnackBar(
-    SnackBar(
-      duration: const Duration(days: 1),
-      content: ValueListenableBuilder(
-        valueListenable: progress,
-        builder: (context, value, _) {
-          final (received, total) = value;
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
-              const SizedBox(height: Gap.s),
-              LinearProgressIndicator(
-                value: total > 0 ? received / total : null,
-                minHeight: 3,
-                borderRadius: BorderRadius.circular(2),
-              ),
-              if (total > 0) ...[
-                const SizedBox(height: Gap.xs),
-                Text(l10n.webDownloadProgress(received ~/ 1024, total ~/ 1024)),
-              ],
+  final bar = messenger.showRucSnackBarOf(
+    duration: const Duration(days: 1),
+    ValueListenableBuilder(
+      valueListenable: progress,
+      builder: (context, value, _) {
+        final (received, total) = value;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+            const SizedBox(height: Gap.s),
+            LinearProgressIndicator(
+              value: total > 0 ? received / total : null,
+              minHeight: 3,
+              borderRadius: BorderRadius.circular(2),
+            ),
+            if (total > 0) ...[
+              const SizedBox(height: Gap.xs),
+              Text(l10n.webDownloadProgress(received ~/ 1024, total ~/ 1024)),
             ],
-          );
-        },
-      ),
+          ],
+        );
+      },
     ),
   );
   try {
@@ -177,28 +165,18 @@ Future<void> downloadFile(
     ref
         .read(browserDownloadsProvider.notifier)
         .add(DownloadedFile(name, file, url.host));
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(
-          '${l10n.webDownloaded} · $name',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        action: SnackBarAction(
-          label: l10n.webOpenFile,
-          onPressed: () => _openFile(messenger, l10n, name, file),
-        ),
+    messenger.showRucSnackBar(
+      '${l10n.webDownloaded} · $name',
+      action: SnackBarAction(
+        label: l10n.webOpenFile,
+        onPressed: () => _openFile(messenger, l10n, name, file),
       ),
     );
   } on DioException catch (error) {
-    messenger.showSnackBar(
-      SnackBar(content: Text(l10n.attachmentFailed('${error.message}'))),
-    );
+    messenger.showRucSnackBar(l10n.attachmentFailed('${error.message}'));
   } on StateError catch (error) {
     // RucHttp.download 在服务端返回网页或非 200 时这样报。
-    messenger.showSnackBar(
-      SnackBar(content: Text(l10n.attachmentFailed(error.message))),
-    );
+    messenger.showRucSnackBar(l10n.attachmentFailed(error.message));
   } finally {
     bar.close();
     progress.dispose();
@@ -213,9 +191,7 @@ Future<void> _openFile(
 ) async {
   final result = await OpenFilex.open(file.path);
   if (result.type != ResultType.done) {
-    messenger.showSnackBar(
-      SnackBar(content: Text(l10n.attachmentCannotOpen(name))),
-    );
+    messenger.showRucSnackBar(l10n.attachmentCannotOpen(name));
   }
 }
 
@@ -332,9 +308,7 @@ Future<void> _linkSheet(
         l10n.webOpenInNewTab,
         () {
           browser.open(url, title.isEmpty ? url.host : title, background: true);
-          messenger.showSnackBar(
-            SnackBar(content: Text(l10n.webOpenedInNewTab)),
-          );
+          messenger.showRucSnackBar(l10n.webOpenedInNewTab);
         },
       ),
       (Icons.link_rounded, l10n.webCopyLink, () => copyLink(context, url)),
@@ -359,12 +333,10 @@ Future<void> _imageSheet(BuildContext context, WidgetRef ref, Uri src) {
           if (file == null) return;
           try {
             await Gal.putImage(file.path);
-            messenger.showSnackBar(SnackBar(content: Text(l10n.webImageSaved)));
+            messenger.showRucSnackBar(l10n.webImageSaved);
           } on GalException catch (error) {
-            messenger.showSnackBar(
-              SnackBar(
-                content: Text(l10n.attachmentFailed(error.type.message)),
-              ),
+            messenger.showRucSnackBar(
+              l10n.attachmentFailed(error.type.message),
             );
           }
         },
@@ -413,13 +385,9 @@ Future<File?> _imageFile(
       name: Downloads.diskNameFor(src, src.pathSegments.lastOrNull),
     );
   } on DioException catch (error) {
-    messenger.showSnackBar(
-      SnackBar(content: Text(l10n.attachmentFailed('${error.message}'))),
-    );
+    messenger.showRucSnackBar(l10n.attachmentFailed('${error.message}'));
   } on StateError catch (error) {
-    messenger.showSnackBar(
-      SnackBar(content: Text(l10n.attachmentFailed(error.message))),
-    );
+    messenger.showRucSnackBar(l10n.attachmentFailed(error.message));
   }
   return null;
 }
