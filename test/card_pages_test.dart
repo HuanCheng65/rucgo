@@ -383,7 +383,7 @@ void main() {
 
     // 0.4883 元/度 × 10 度 = ¥4.88，样本余额只有 ¥4.30。
     await tester.tap(find.text('10'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('¥4.88'), findsOneWidget);
     expect(find.text('校园卡余额不足'), findsOneWidget);
     await tester.tap(find.text('缴费'));

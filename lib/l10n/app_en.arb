@@ -869,7 +869,7 @@
   "feeUnknown": "No result received",
   "feeUnknownDetail": "Check your transactions to see whether you were charged before paying again.",
   "feeViewTrades": "View transactions",
-  "powerTopUp": "Amount of electricity",
+  "powerTopUp": "Electricity (kWh)",
   "powerPayConfirm": "Add {kwh} kWh to {room}, paid with {amount} from your card.",
   "powerPaidDetail": "{room} · {kwh} kWh · {amount}",
   "netFee": "Internet",
@@ -893,7 +893,6 @@
   "topUpFrom": "From your {bank} card ending {last4}",
   "topUpChangeCard": "Change bank card",
   "topUpNeedCard": "Add a bank card first",
-  "topUpBanksOnly": "Only ICBC and Bank of China cards. Topping up asks for your card password.",
   "topUpPassword": "Card password",
   "topUpOverCap": "At most ¥1000 at a time, and the balance can't exceed ¥1000",
   "topUpPay": "Top up {amount}",
@@ -911,5 +910,8 @@
   "bankCardBind": "Add card",
   "bankCardBindConfirm": "Add your {bank} card ending {last4}. Make sure the number is right.",
   "bankCardKeep": "Not now",
-  "powerPaidDelay": "Electricity takes a while to arrive. Pull down on the card page later to check."
+  "powerPaidDelay": "Electricity takes a while to arrive. Pull down on the card page later to check.",
+  "powerPrice": "¥{price}/kWh",
+  "powerPriceFor": "{kwh} kWh · ¥{price}/kWh",
+  "topUpWeChat": "You can also top up with WeChat Pay in the 中国人民大学 mini program."
 }

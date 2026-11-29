@@ -1148,7 +1148,7 @@
   "feeUnknown": "未收到结果",
   "feeUnknownDetail": "请先在流水中确认是否已扣款，再决定是否重新缴费。",
   "feeViewTrades": "查看流水",
-  "powerTopUp": "充值电量",
+  "powerTopUp": "充值电量（kWh）",
   "powerPayConfirm": "为{room}充值 {kwh} kWh，从校园卡扣 {amount}。",
   "@powerPayConfirm": {"placeholders": {"room": {"type": "String"}, "kwh": {"type": "String"}, "amount": {"type": "String"}}},
   "powerPaidDetail": "{room} · {kwh} kWh · {amount}",
@@ -1179,7 +1179,6 @@
   "@topUpFrom": {"placeholders": {"bank": {"type": "String"}, "last4": {"type": "String"}}},
   "topUpChangeCard": "更换银行卡",
   "topUpNeedCard": "先登记一张银行卡",
-  "topUpBanksOnly": "只能登记工商银行或中国银行的卡。充值时要输校园卡密码。",
   "topUpPassword": "校园卡密码",
   "topUpOverCap": "单笔不超过 ¥1000，充值后余额不超过 ¥1000",
   "topUpPay": "充值 {amount}",
@@ -1200,5 +1199,10 @@
   "bankCardBindConfirm": "登记{bank}卡，尾号 {last4}。请确认卡号无误。",
   "@bankCardBindConfirm": {"placeholders": {"bank": {"type": "String"}, "last4": {"type": "String"}}},
   "bankCardKeep": "暂不登记",
-  "powerPaidDelay": "电量到账有延迟，稍后可在校园卡页下拉刷新查看。"
+  "powerPaidDelay": "电量到账有延迟，稍后可在校园卡页下拉刷新查看。",
+  "powerPrice": "¥{price}/度",
+  "@powerPrice": {"placeholders": {"price": {"type": "String"}}},
+  "powerPriceFor": "{kwh} kWh · ¥{price}/度",
+  "@powerPriceFor": {"placeholders": {"kwh": {"type": "String"}, "price": {"type": "String"}}},
+  "topUpWeChat": "也可以在微信「中国人民大学」小程序中用微信支付充值。"
 }
