@@ -14,13 +14,25 @@ import 'topology.dart';
 /// 上层只管说「我要这个系统的这个接口」，剩下的在这里解决。唯一无法隐藏的是
 /// 用户重新登录——凭据真的失效时抛出 [SessionExpired]，由界面层唤起登录。
 class SessionManager {
-  SessionManager({required this.store, required this.http});
+  SessionManager({
+    required this.store,
+    required this.http,
+    this.readStorage = readWebStorage,
+  });
 
   final SessionStore store;
   final RucHttp http;
 
+  /// 从 WebView 本地存储取凭据的办法，默认即 [readWebStorage]。测试换掉它，
+  /// 不必起 WebView。
+  final StorageReader readStorage;
+
   /// 已解析出的凭据请求头，按系统缓存。凭据失效时清掉，下次重新读取。
   final _headers = <SystemId, Map<String, String>>{};
+
+  /// 服务端拒掉过的本地存储凭据，按系统记下。重新读取时跳过它，见
+  /// [readWebStorage] 的 `rejected`。
+  final _rejected = <SystemId, String>{};
 
   /// 已预置过 Cookie 的系统。
   final _seeded = <SystemId>{};
@@ -129,7 +141,7 @@ class SessionManager {
       return await send();
     } on SessionExpired {
       // 缓存的凭据头是从旧登录态换来的，一并丢掉，重试时重新握手。
-      _headers.remove(system.id);
+      _forgetRejected(system);
       await store.harvest(system.provider.cookieOrigins);
     }
 
@@ -137,8 +149,17 @@ class SessionManager {
       return await send();
     } on SessionExpired {
       // 重试用的凭据同样作废，不能留在缓存里等下一次请求拿去用。
-      _headers.remove(system.id);
+      _forgetRejected(system);
       rethrow;
+    }
+  }
+
+  /// 丢掉缓存的凭据头。凭据存在本地存储里的，还要记下被拒的那个值：本地存储
+  /// 里多半还是它，重读时不跳过就又拿回来了。
+  void _forgetRejected(RemoteSystem system) {
+    final headers = _headers.remove(system.id);
+    if (system.credential case StorageTokenTransport(:final headerName)) {
+      if (headers?[headerName] case final token?) _rejected[system.id] = token;
     }
   }
 
@@ -182,7 +203,7 @@ class SessionManager {
       case CookieTransport():
         return 'Cookie';
       case StorageTokenTransport():
-        final read = await readWebStorage(
+        final read = await readStorage(
             transport.origin, transport.storageKey,
             atLogin: _atLoginPage);
         final raw = read.value;
@@ -205,12 +226,14 @@ class SessionManager {
   /// 的登录态换来的，留着就会拿旧身份去请求。
   void forgetCredentials() {
     _headers.clear();
+    _rejected.clear();
     _seeded.clear();
   }
 
   /// 丢弃全部登录态与缓存的凭据。
   Future<void> clear() async {
     _headers.clear();
+    _rejected.clear();
     _seeded.clear();
     await store.clear();
   }
@@ -235,9 +258,9 @@ class SessionManager {
       case CookieTransport():
         return const {};
       case StorageTokenTransport():
-        final read = await readWebStorage(
+        final read = await readStorage(
             transport.origin, transport.storageKey,
-            atLogin: _atLoginPage);
+            atLogin: _atLoginPage, rejected: _rejected[system.id]);
         final token = read.value;
         if (token == null) {
           // 页面停在登录页：没登录，要用户登录。这里不返回空头硬发一个注定失败的

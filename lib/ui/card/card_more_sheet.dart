@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 
 import '../../auth/topology.dart';
+import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../web_page.dart';
 import 'bill_page.dart';
 import 'card_format.dart';
+import 'card_manage_sheets.dart';
 import 'electricity_page.dart';
+import 'fee_sheets.dart';
 import 'pay_code_page.dart';
 import 'scan_flow.dart';
 import 'trades_page.dart';
@@ -14,13 +17,12 @@ import 'water_code_sheet.dart';
 
 /// 校园卡的全部功能，分组摆开，每个都有名字。
 ///
-/// 挂失、限额、改密码、网费这几样还没做成原生，收在「网页版」里——它们打开的都是
-/// 同一个校园卡网页，各列一个入口会让人以为点进去能直达。
+/// 网页上还有、这里没做的（如个人设置里的换卡样），收在「网页版」里。
 class CardMoreSheet extends StatelessWidget {
   const CardMoreSheet({super.key});
 
   static Future<void> open(BuildContext context) =>
-      showModalBottomSheet<void>(
+      showRucSheet<void>(
         context: context,
         isScrollControlled: true,
         showDragHandle: true,
@@ -97,6 +99,11 @@ class CardMoreSheet extends StatelessWidget {
                   iconColor: c.water,
                   onTap: () => go((host) => WaterCodeSheet.open(host)),
                 ),
+                RoundAction(
+                  icon: Icons.add_card_rounded,
+                  label: l10n.tradeKindTopUp,
+                  onTap: () => go((host) => TopUpSheet.open(host)),
+                ),
               ]),
               group(l10n.cardGroupRecords, [
                 RoundAction(
@@ -121,8 +128,28 @@ class CardMoreSheet extends StatelessWidget {
                   label: l10n.dormTitle,
                   onTap: () => push(const DormPickerPage()),
                 ),
+                RoundAction(
+                  icon: Icons.wifi_rounded,
+                  label: l10n.netFee,
+                  onTap: () => go((host) => NetFeeSheet.open(host)),
+                ),
               ]),
               group(l10n.cardGroupOther, [
+                RoundAction(
+                  icon: Icons.credit_card_off_outlined,
+                  label: l10n.cardLoss,
+                  onTap: () => go((host) => CardLossSheet.open(host)),
+                ),
+                RoundAction(
+                  icon: Icons.password_rounded,
+                  label: l10n.cardPasswordTitle,
+                  onTap: () => go((host) => CardPasswordSheet.open(host)),
+                ),
+                RoundAction(
+                  icon: Icons.tune_rounded,
+                  label: l10n.cardQuotaTitle,
+                  onTap: () => go((host) => CardQuotaSheet.open(host)),
+                ),
                 RoundAction(
                   icon: Icons.open_in_browser_rounded,
                   label: l10n.cardWebVersion,

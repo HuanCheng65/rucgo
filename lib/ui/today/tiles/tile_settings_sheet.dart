@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../design/motion_kit.dart';
 import '../../../design/tokens.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/tile_grid.dart';
@@ -23,7 +24,7 @@ class TileSettingsSheet extends ConsumerWidget {
   final GridRect rect;
 
   static Future<void> open(BuildContext context, String slotKey, String member, GridRect rect) =>
-      showModalBottomSheet<void>(
+      showRucSheet<void>(
         context: context,
         isScrollControlled: true,
         showDragHandle: true,

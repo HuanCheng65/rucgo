@@ -70,7 +70,7 @@ class _LoginPageState extends State<LoginPage> {
   Future<bool> _checkOnce() async {
     final harvested = await widget.store.harvest(widget.provider.cookieOrigins);
     if (!mounted) return true;
-    setState(() => _status = L10n.of(context).loginHarvested(harvested));
+    setState(() => _status = L10n.of(context).loginHarvested);
 
     try {
       await widget.manager.probe(widget.verifyWith);

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../auth/topology.dart';
 import '../../design/components.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
@@ -11,8 +10,8 @@ import '../../state/dependencies.dart';
 import '../../state/smartcard.dart';
 import '../../systems/smartcard/smartcard.dart';
 import '../async_view.dart';
-import '../web_page.dart';
 import 'card_format.dart';
+import 'fee_sheets.dart';
 
 /// 宿舍电量。数据与校园卡页的磁贴是同一份，见 [dormPowerProvider]。
 class ElectricityPage extends ConsumerWidget {
@@ -41,8 +40,8 @@ class ElectricityPage extends ConsumerWidget {
                     )
                   : _Power(
                       state: state,
-                      onPay: () =>
-                          openInApp(context, smartcardEntry, l10n.tabCard),
+                      onPay: () => ElectricityPaySheet.open(
+                          context, state.dorm!, state.power!),
                       onChange: () => _choose(context),
                     ),
             ),

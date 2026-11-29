@@ -124,6 +124,7 @@ enum SystemId {
   smartcard,
   studentAffairs,
   graduateCourses,
+  graduatePlan,
 }
 
 class RemoteSystem {
@@ -267,6 +268,23 @@ final graduateCoursesSystem = RemoteSystem(
     Uri.parse('https://yjs2.ruc.edu.cn/'),
     Uri.parse('https://yjs2.ruc.edu.cn/gsapp/'),
     Uri.parse('https://yjs2.ruc.edu.cn/gsapp/sys/kbcxapp/'),
+  ],
+);
+
+/// 研究生系统的「我的培养方案」模块。理由同 [graduateGradesSystem]：按模块授权，
+/// 引导地址必须是这个模块自己的页面。探针取本人的方案代码，GET 即可。
+final graduatePlanSystem = RemoteSystem(
+  id: SystemId.graduatePlan,
+  provider: casProvider,
+  probe: Uri.parse('https://yjs2.ruc.edu.cn/gsapp/sys/wdpyfaapp/modules/pyfaxq/gjxhcxdyfadm.do'),
+  bootstrap: Uri.parse('https://yjs2.ruc.edu.cn/gsapp/sys/wdpyfaapp/*default/index.do'),
+  needsBootstrap: statusIs(403),
+  isUnauthenticated: terminatesAt('cas.ruc.edu.cn', '/cas/login'),
+  seedCookies: const {'EMAP_LANG': 'zh'},
+  cookiePaths: [
+    Uri.parse('https://yjs2.ruc.edu.cn/'),
+    Uri.parse('https://yjs2.ruc.edu.cn/gsapp/'),
+    Uri.parse('https://yjs2.ruc.edu.cn/gsapp/sys/wdpyfaapp/'),
   ],
 );
 
@@ -592,6 +610,7 @@ final systems = [
   smartcardSystem,
   studentAffairsSystem,
   graduateCoursesSystem,
+  graduatePlanSystem,
 ];
 
 // ---------------------------------------------------------------------------
@@ -620,5 +639,6 @@ extension SystemLabel on RemoteSystem {
         SystemId.smartcard => l10n.systemSmartcard,
         SystemId.studentAffairs => l10n.systemStudentAffairs,
         SystemId.graduateCourses => l10n.systemGraduateCourses,
+        SystemId.graduatePlan => l10n.systemGraduatePlan,
       };
 }

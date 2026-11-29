@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/design/components.dart';
 import 'package:rucgo/design/motion.dart';
 import 'package:rucgo/design/motion_kit.dart';
 import 'package:rucgo/design/page.dart';
 import 'package:rucgo/design/theme.dart';
+import 'package:rucgo/design/tokens.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/ui/async_view.dart';
 
@@ -257,6 +259,151 @@ void main() {
       await back(tester, 'cancelBackGesture');
       await tester.pumpAndSettle();
       expect(tester.getCenter(find.text('第二页')).dx, start);
+    });
+  });
+
+  group('数值滚动', () {
+    Widget number(int? Function(bool on) value) => _Toggle(
+          builder: (on) => RucRollingNumber(value: value(on), style: const TextStyle(fontSize: 20)),
+        );
+
+    String? shown(WidgetTester tester) {
+      final texts = find.descendant(of: find.byType(RucRollingNumber), matching: find.byType(RichText));
+      if (texts.evaluate().isEmpty) return null;
+      return tester.widget<RichText>(texts.last).text.toPlainText();
+    }
+
+    testWidgets('数值变了，从旧值经过中间的数滚到新值', (tester) async {
+      await tester.pumpWidget(_app(number((on) => on ? 1000 : 10)));
+      expect(shown(tester), '10');
+      tester.state<_ToggleState>(find.byType(_Toggle)).flip();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
+      final middle = int.parse(shown(tester)!);
+      expect(middle, inExclusiveRange(10, 1000));
+      await tester.pumpAndSettle();
+      expect(shown(tester), '1000');
+    });
+
+    testWidgets('第一次有数时直接是终值，不从 0 滚上来', (tester) async {
+      await tester.pumpWidget(_app(number((on) => on ? 42 : null)));
+      expect(shown(tester), isNull);
+      tester.state<_ToggleState>(find.byType(_Toggle)).flip();
+      await tester.pump();
+      expect(shown(tester), '42');
+    });
+
+    testWidgets('减少动态效果：不滚，直接是新值', (tester) async {
+      await tester.pumpWidget(_app(number((on) => on ? 1000 : 10), reduce: true));
+      tester.state<_ToggleState>(find.byType(_Toggle)).flip();
+      await tester.pump();
+      expect(shown(tester), '1000');
+    });
+  });
+
+  group('加载更多', () {
+    Widget list() => _Toggle(
+          builder: (on) => SingleChildScrollView(
+            child: RucLoadMore(
+              hasMore: !on,
+              busy: false,
+              label: '加载更多',
+              onLoadMore: () {},
+              children: [for (var i = 0; i < (on ? 5 : 3); i++) SizedBox(height: 40, child: Text('第 $i 条'))],
+            ),
+          ),
+        );
+
+    double opacityOf(WidgetTester tester, String text) => tester
+        .widgetList<FadeTransition>(find.ancestor(of: find.text(text), matching: find.byType(FadeTransition)))
+        .fold(1.0, (o, f) => o * f.opacity.value);
+
+    testWidgets('新取到的一批淡入，原有的不动；没有下一页时按钮收起', (tester) async {
+      await tester.pumpWidget(_app(list()));
+      expect(opacityOf(tester, '第 0 条'), 1);
+      expect(find.text('加载更多'), findsOneWidget);
+
+      tester.state<_ToggleState>(find.byType(_Toggle)).flip();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(opacityOf(tester, '第 4 条'), inExclusiveRange(0, 1));
+      expect(opacityOf(tester, '第 0 条'), 1);
+      expect(find.text('加载更多'), findsOneWidget, reason: '收起的途中还在');
+
+      await tester.pumpAndSettle();
+      expect(opacityOf(tester, '第 4 条'), 1);
+      expect(find.text('加载更多'), findsNothing);
+    });
+  });
+
+  group('底部面板', () {
+    Widget opener() => Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showRucSheet<void>(
+              context: context,
+              builder: (_) => const SizedBox(height: 200, child: Center(child: Text('面板'))),
+            ),
+            child: const Text('打开'),
+          ),
+        );
+
+    testWidgets('弹出、收起', (tester) async {
+      await tester.pumpWidget(_app(opener()));
+      await tester.tap(find.text('打开'));
+      await tester.pump();
+      await tester.pump(Motion.page ~/ 2);
+      final halfway = tester.getTopLeft(find.text('面板')).dy;
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.text('面板')).dy, lessThan(halfway), reason: '从底下滑上来');
+
+      tester.state<NavigatorState>(find.byType(Navigator)).pop();
+      await tester.pumpAndSettle();
+      expect(find.text('面板'), findsNothing);
+    });
+
+    testWidgets('减少动态效果：直接出现', (tester) async {
+      await tester.pumpWidget(_app(opener(), reduce: true));
+      await tester.tap(find.text('打开'));
+      await tester.pump();
+      await tester.pump();
+      final first = tester.getTopLeft(find.text('面板')).dy;
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.text('面板')).dy, first);
+    });
+  });
+
+  group('筛选胶囊', () {
+    testWidgets('选中时底色过渡过去，并配一下轻触感', (tester) async {
+      final haptics = <Object?>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'HapticFeedback.vibrate') haptics.add(call.arguments);
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+
+      await tester.pumpWidget(_app(_Toggle(
+        builder: (on) => Center(
+          child: RucChip(
+            label: '最新',
+            selected: on,
+            onPressed: () => tester.state<_ToggleState>(find.byType(_Toggle)).flip(),
+          ),
+        ),
+      )));
+      final colors = tester.element(find.byType(RucChip)).colors;
+      Color? fill() => tester
+          .widget<Material>(find.descendant(of: find.byType(RucChip), matching: find.byType(Material)))
+          .color;
+      expect(fill(), colors.surface);
+
+      await tester.tap(find.text('最新'));
+      await tester.pump();
+      await tester.pump(Motion.press ~/ 2);
+      expect(fill(), isNot(colors.surface));
+      expect(fill(), isNot(colors.textPrimary));
+      await tester.pumpAndSettle();
+      expect(fill(), colors.textPrimary);
+      expect(haptics, ['HapticFeedbackType.selectionClick']);
     });
   });
 

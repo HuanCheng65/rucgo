@@ -107,7 +107,7 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
   /// **与 [_shown] 是两件事**：缓存顶着课表画出来的同时，刷新可能已经失败——把两者
   /// 合成一个状态，就只能在「显示旧课表」与「显示错误」之间二选一，而这两件事该同时
   /// 说。**正在跑的那一次不算数**：正在刷新不代表屏幕上这份是旧的，否则每次下拉刷新
-  /// 都会闪一下「更新于……」。
+  /// 都会闪一下「…更新」。
   AsyncValue<void>? _refresh;
 
   /// 正在联网刷新。
@@ -331,14 +331,14 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
   /// **旧课表这件事一定要说。**调过课、换过教室的话它就是错的，而一个红点说不出
   /// 「这份是哪天的」。刷新成功时不出现——那时它就是新的，不必每次都念一遍。
   ///
-  /// 用的是短一档的时间写法：这里是注脚，不是正文，「更新于 02:17」够了。
+  /// 用的是短一档的时间写法：这里是注脚，不是正文，「02:17 更新」够了。
   Widget? _caption(L10n l10n) {
     final shown = _shown;
     if (!_stale || shown == null) return null;
     return Padding(
       padding: const EdgeInsets.only(top: Gap.xs),
       child: Text(
-        l10n.timetableStale(formatMomentShort(l10n, shown.fetchedAt)),
+        formatUpdated(l10n, shown.fetchedAt),
         style: context.type.rowMeta,
       ),
     );
@@ -461,7 +461,7 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
   }
 
   void _showCourse(CourseTask course, Meeting? meeting) {
-    showModalBottomSheet<void>(
+    showRucSheet<void>(
       context: context,
       backgroundColor: context.colors.surface,
       showDragHandle: true,
@@ -494,7 +494,7 @@ class _TermBar extends StatelessWidget {
       child: RucFieldRow(
         label: l10n.timetableTerm,
         value: current.name,
-        onTap: () => showModalBottomSheet<void>(
+        onTap: () => showRucSheet<void>(
           context: context,
           backgroundColor: c.surface,
           showDragHandle: true,

@@ -1,0 +1,734 @@
+{
+ "_note": "2026-11-29 研究生系统「我的培养方案」的真实响应，只留解析用到的字段；方案代码换成合成值，去掉了建方案人与学生个人信息。",
+ "fadm": {
+  "datas": {
+   "gjxhcxdyfadm": {
+    "rows": [
+     {
+      "FADM": "FA0001"
+     }
+    ]
+   }
+  }
+ },
+ "requirements": [
+  {
+   "falxzxfyqResults": [
+    {
+     "MC": "2026级学术硕士研究生081201 计算机系统结构",
+     "ZDXF": 23,
+     "FALXMC": "学术硕士研究生",
+     "ZYDM_DISPLAY": "081201 计算机系统结构",
+     "YXDM_DISPLAY": "信息学院",
+     "NJDM": "2026",
+     "DM": "FA0001"
+    }
+   ],
+   "falxdykclbxfyqResults": [
+    {
+     "KCLBDM": "10",
+     "KCLBDM_DISPLAY": "社会实践",
+     "ZDXF": 1,
+     "FADM": "FA0001"
+    },
+    {
+     "KCLBDM": "31",
+     "KCLBDM_DISPLAY": "学术交流活动",
+     "ZDXF": 1,
+     "FADM": "FA0001"
+    },
+    {
+     "KCLBDM": "7",
+     "KCLBDM_DISPLAY": "专业课",
+     "ZDXF": 7,
+     "FADM": "FA0001"
+    },
+    {
+     "KCLBDM": "12",
+     "KCLBDM_DISPLAY": "选修课",
+     "ZDXF": 2,
+     "FADM": "FA0001"
+    },
+    {
+     "KCLBDM": "5",
+     "KCLBDM_DISPLAY": "学科基础课",
+     "ZDXF": 3,
+     "FADM": "FA0001"
+    },
+    {
+     "KCLBDM": "4",
+     "KCLBDM_DISPLAY": "方法课",
+     "ZDXF": 3,
+     "FADM": "FA0001"
+    },
+    {
+     "KCLBDM": "2",
+     "KCLBDM_DISPLAY": "政治理论课",
+     "ZDXF": 0,
+     "SFWFZ": 0,
+     "FADM": "FA0001"
+    },
+    {
+     "KCLBDM": "3",
+     "KCLBDM_DISPLAY": "第一外语课",
+     "ZDXF": 0,
+     "SFWFZ": 0,
+     "FADM": "FA0001"
+    },
+    {
+     "KCLBDM": "13",
+     "KCLBDM_DISPLAY": "先修课",
+     "ZDXF": 0,
+     "SFWFZ": 0,
+     "FADM": "FA0001"
+    }
+   ],
+   "falxdykclbxfyqhbzResults": [
+    {
+     "ZDXF": 6,
+     "FADM": "FA0001"
+    }
+   ]
+  }
+ ],
+ "courses": {
+  "code": "0",
+  "datas": {
+   "pyfakcxxcx": {
+    "totalSize": 63,
+    "rows": [
+     {
+      "KCDM": "2100100120204",
+      "KCMC": "中国式现代化的理论与实践",
+      "KCLBDM": "2",
+      "KCLBDM_DISPLAY": "政治理论课",
+      "XF": 2,
+      "SFBX": "3",
+      "SFBX_DISPLAY": "硕士必选",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2100100120205",
+      "KCMC": "当代社会思潮辨析",
+      "KCLBDM": "2",
+      "KCLBDM_DISPLAY": "政治理论课",
+      "XF": 1,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2109200120892",
+      "KCMC": "马克思主义与当代科技",
+      "KCLBDM": "2",
+      "KCLBDM_DISPLAY": "政治理论课",
+      "XF": 1,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2109200120095",
+      "KCMC": "马克思主义与社会科学方法论",
+      "KCLBDM": "2",
+      "KCLBDM_DISPLAY": "政治理论课",
+      "XF": 1,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2109200120782",
+      "KCMC": "习近平新时代中国特色社会主义思想的世界观和方法论",
+      "KCLBDM": "2",
+      "KCLBDM_DISPLAY": "政治理论课",
+      "XF": 1,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2100100120206",
+      "KCMC": "习近平新时代中国特色社会主义思想的世界观和方法论",
+      "KCLBDM": "2",
+      "KCLBDM_DISPLAY": "政治理论课",
+      "XF": 1,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101200121030",
+      "KCMC": "语言基础",
+      "KCLBDM": "3",
+      "KCLBDM_DISPLAY": "第一外语课",
+      "XF": 3,
+      "SFBX": "1",
+      "SFBX_DISPLAY": "硕博必选",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120136",
+      "KCMC": "学术规范和论文写作",
+      "KCLBDM": "4",
+      "KCLBDM_DISPLAY": "方法课",
+      "XF": 1,
+      "SFBX": "1",
+      "SFBX_DISPLAY": "硕博必选",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120146",
+      "KCMC": "学术研究方法导论",
+      "KCLBDM": "4",
+      "KCLBDM_DISPLAY": "方法课",
+      "XF": 2,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120137",
+      "KCMC": "高级操作系统",
+      "KCLBDM": "5",
+      "KCLBDM_DISPLAY": "学科基础课",
+      "XF": 3,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120099",
+      "KCMC": "理论计算机科学",
+      "KCLBDM": "5",
+      "KCLBDM_DISPLAY": "学科基础课",
+      "XF": 3,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120085",
+      "KCMC": "人工智能算法与应用",
+      "KCLBDM": "5",
+      "KCLBDM_DISPLAY": "学科基础课",
+      "XF": 3,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120145",
+      "KCMC": "数据库管理系统原理与实现",
+      "KCLBDM": "5",
+      "KCLBDM_DISPLAY": "学科基础课",
+      "XF": 3,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120125",
+      "KCMC": "云计算与大数据",
+      "KCLBDM": "5",
+      "KCLBDM_DISPLAY": "学科基础课",
+      "XF": 3,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120019",
+      "KCMC": "系统安全方法学",
+      "KCLBDM": "5",
+      "KCLBDM_DISPLAY": "学科基础课",
+      "XF": 3,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2114800120060",
+      "KCMC": "海量数据挖掘",
+      "KCLBDM": "7",
+      "KCLBDM_DISPLAY": "专业课",
+      "XF": 2,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120100",
+      "KCMC": "机器感知",
+      "KCLBDM": "7",
+      "KCLBDM_DISPLAY": "专业课",
+      "XF": 3,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120009",
+      "KCMC": "软件安全分析与测试",
+      "KCLBDM": "7",
+      "KCLBDM_DISPLAY": "专业课",
+      "XF": 3,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120143",
+      "KCMC": "网络与通信",
+      "KCLBDM": "7",
+      "KCLBDM_DISPLAY": "专业课",
+      "XF": 3,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120122",
+      "KCMC": "微服务与区块链",
+      "KCLBDM": "7",
+      "KCLBDM_DISPLAY": "专业课",
+      "XF": 3,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120032",
+      "KCMC": "现代统计方法",
+      "KCLBDM": "7",
+      "KCLBDM_DISPLAY": "专业课",
+      "XF": 3,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120098",
+      "KCMC": "运筹学与优化理论",
+      "KCLBDM": "7",
+      "KCLBDM_DISPLAY": "专业课",
+      "XF": 3,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120090",
+      "KCMC": "PostgreSQL源代码深入分析",
+      "KCLBDM": "7",
+      "KCLBDM_DISPLAY": "专业课",
+      "XF": 3,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120155",
+      "KCMC": "操作系统内核分析及安全",
+      "KCLBDM": "7",
+      "KCLBDM_DISPLAY": "专业课",
+      "XF": 2,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120078",
+      "KCMC": "内存数据管理",
+      "KCLBDM": "7",
+      "KCLBDM_DISPLAY": "专业课",
+      "XF": 2,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120134",
+      "KCMC": "区块链原理、架构与应用",
+      "KCLBDM": "7",
+      "KCLBDM_DISPLAY": "专业课",
+      "XF": 2,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120008",
+      "KCMC": "软件工程与方法",
+      "KCLBDM": "7",
+      "KCLBDM_DISPLAY": "专业课",
+      "XF": 3,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120034",
+      "KCMC": "现代应用密码学",
+      "KCLBDM": "7",
+      "KCLBDM_DISPLAY": "专业课",
+      "XF": 3,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120154",
+      "KCMC": "科学研究实践（计算机科学）I",
+      "KCLBDM": "7",
+      "KCLBDM_DISPLAY": "专业课",
+      "XF": 2,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120152",
+      "KCMC": "科学研究实践（数据科学）I",
+      "KCLBDM": "7",
+      "KCLBDM_DISPLAY": "专业课",
+      "XF": 2,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120153",
+      "KCMC": "科学研究实践（计算机科学）II",
+      "KCLBDM": "7",
+      "KCLBDM_DISPLAY": "专业课",
+      "XF": 2,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120151",
+      "KCMC": "科学研究实践（数据科学）II",
+      "KCLBDM": "7",
+      "KCLBDM_DISPLAY": "专业课",
+      "XF": 2,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120174",
+      "KCMC": "大模型技术前沿",
+      "KCLBDM": "12",
+      "KCLBDM_DISPLAY": "选修课",
+      "XF": 1,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120147",
+      "KCMC": "大数据可视分析",
+      "KCLBDM": "12",
+      "KCLBDM_DISPLAY": "选修课",
+      "XF": 3,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120123",
+      "KCMC": "高级并行计算",
+      "KCLBDM": "12",
+      "KCLBDM_DISPLAY": "选修课",
+      "XF": 2,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120157",
+      "KCMC": "高级强化学习",
+      "KCLBDM": "12",
+      "KCLBDM_DISPLAY": "选修课",
+      "XF": 2,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120171",
+      "KCMC": "具身智能技术前沿",
+      "KCLBDM": "12",
+      "KCLBDM_DISPLAY": "选修课",
+      "XF": 2,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120045",
+      "KCMC": "文本挖掘方法",
+      "KCLBDM": "12",
+      "KCLBDM_DISPLAY": "选修课",
+      "XF": 2,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2100700120283",
+      "KCMC": "习近平法治思想专题",
+      "KCLBDM": "12",
+      "KCLBDM_DISPLAY": "选修课",
+      "XF": 2,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2109200120898",
+      "KCMC": "习近平文化思想专题",
+      "KCLBDM": "12",
+      "KCLBDM_DISPLAY": "选修课",
+      "XF": 2,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120172",
+      "KCMC": "虚拟/增强现实中的智能人机交互",
+      "KCLBDM": "12",
+      "KCLBDM_DISPLAY": "选修课",
+      "XF": 2,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120026",
+      "KCMC": "知识库的构建与应用",
+      "KCLBDM": "12",
+      "KCLBDM_DISPLAY": "选修课",
+      "XF": 2,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120178",
+      "KCMC": "智能软件构造",
+      "KCLBDM": "12",
+      "KCLBDM_DISPLAY": "选修课",
+      "XF": 2,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120175",
+      "KCMC": "智能数据管理系统",
+      "KCLBDM": "12",
+      "KCLBDM_DISPLAY": "选修课",
+      "XF": 2,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120088",
+      "KCMC": "Web信息处理与应用",
+      "KCLBDM": "12",
+      "KCLBDM_DISPLAY": "选修课",
+      "XF": 2,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120163",
+      "KCMC": "存储系统基础",
+      "KCLBDM": "12",
+      "KCLBDM_DISPLAY": "选修课",
+      "XF": 2,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120159",
+      "KCMC": "大模型与通用人工智能",
+      "KCLBDM": "12",
+      "KCLBDM_DISPLAY": "选修课",
+      "XF": 2,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120124",
+      "KCMC": "大数据管理系统",
+      "KCLBDM": "12",
+      "KCLBDM_DISPLAY": "选修课",
+      "XF": 2,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120176",
+      "KCMC": "高级机器学习",
+      "KCLBDM": "12",
+      "KCLBDM_DISPLAY": "选修课",
+      "XF": 3,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120173",
+      "KCMC": "高级计算机网络",
+      "KCLBDM": "12",
+      "KCLBDM_DISPLAY": "选修课",
+      "XF": 2,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120179",
+      "KCMC": "高级隐私增强技术",
+      "KCLBDM": "12",
+      "KCLBDM_DISPLAY": "选修课",
+      "XF": 2,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120158",
+      "KCMC": "机器学习风险评估与管理",
+      "KCLBDM": "12",
+      "KCLBDM_DISPLAY": "选修课",
+      "XF": 2,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2116400120067",
+      "KCMC": "习近平党建思想专题",
+      "KCLBDM": "12",
+      "KCLBDM_DISPLAY": "选修课",
+      "XF": 2,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2110600120083",
+      "KCMC": "习近平关于教育重要论述专题",
+      "KCLBDM": "12",
+      "KCLBDM_DISPLAY": "选修课",
+      "XF": 2,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2201900120192",
+      "KCMC": "习近平关于“三农” 工作重要论述专题",
+      "KCLBDM": "12",
+      "KCLBDM_DISPLAY": "选修课",
+      "XF": 2,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2100300120345",
+      "KCMC": "习近平经济思想专题",
+      "KCLBDM": "12",
+      "KCLBDM_DISPLAY": "选修课",
+      "XF": 2,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2120100120019",
+      "KCMC": "习近平强军思想专题",
+      "KCLBDM": "12",
+      "KCLBDM_DISPLAY": "选修课",
+      "XF": 2,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101600120205",
+      "KCMC": "习近平生态文明思想专题",
+      "KCLBDM": "12",
+      "KCLBDM_DISPLAY": "选修课",
+      "XF": 2,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2100900120364",
+      "KCMC": "习近平外交思想专题",
+      "KCLBDM": "12",
+      "KCLBDM_DISPLAY": "选修课",
+      "XF": 2,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120180",
+      "KCMC": "现代机器学习泛化理论",
+      "KCLBDM": "12",
+      "KCLBDM_DISPLAY": "选修课",
+      "XF": 2,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120024",
+      "KCMC": "社会实践",
+      "KCLBDM": "10",
+      "KCLBDM_DISPLAY": "社会实践",
+      "XF": 1,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "3101700120001",
+      "KCMC": "数据结构与算法Ⅰ",
+      "KCLBDM": "13",
+      "KCLBDM_DISPLAY": "先修课",
+      "XF": 0,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     },
+     {
+      "KCDM": "2101700120060",
+      "KCMC": "学术报告",
+      "KCLBDM": "31",
+      "KCLBDM_DISPLAY": "学术交流活动",
+      "XF": 1,
+      "SFBX": "0",
+      "SFBX_DISPLAY": "否",
+      "FADM": "FA0001"
+     }
+    ]
+   }
+  }
+ }
+}

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'motion.dart';
 import 'motion_kit.dart';
@@ -333,6 +334,10 @@ class RucCompactRow extends StatelessWidget {
 ///
 /// 选中的实心深色，其余白底——放在页面底色上。与校园卡流水的类别筛选、课表的
 /// 星期条是同一种写法。字重随状态走按钮与行标题两个角色，调用处不改。
+///
+/// 选中与否换底色、字色，按即时反馈那一档过渡：[Material] 的 color 不做补间，直接
+/// 给它新颜色是硬切。字重不过渡，直接换：粗细一补间，字宽跟着一路变，胶囊会抖。
+/// 点下去配一下轻触感，规范要求选择类操作的触感与视觉反馈一起出现。
 class RucChip extends StatelessWidget {
   const RucChip({
     super.key,
@@ -349,19 +354,27 @@ class RucChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = context.type;
-    return Material(
-      color: selected ? c.textPrimary : c.surface,
-      shape: const StadiumBorder(),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onPressed,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: 10),
-          child: Text(
-            label,
-            style: selected
-                ? t.button.copyWith(color: c.surface)
-                : t.rowTitle.copyWith(color: c.textPrimary),
+    return TweenAnimationBuilder<double>(
+      // 0 是未选中，1 是选中；底色与字色都按它插值。
+      tween: Tween(end: selected ? 1 : 0),
+      duration: Motion.press,
+      curve: Motion.pressCurve,
+      builder: (context, on, _) => Material(
+        color: Color.lerp(c.surface, c.textPrimary, on),
+        shape: const StadiumBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onPressed();
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: 10),
+            child: Text(
+              label,
+              style: (selected ? t.button : t.rowTitle)
+                  .copyWith(color: Color.lerp(c.textPrimary, c.surface, on)),
+            ),
           ),
         ),
       ),
@@ -526,6 +539,124 @@ class RucButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 分页取的列表：已取到的一条条，末尾一个「加载更多」。
+///
+/// 追加一页时三件事在一处交代：新取到的那一批淡入，而不是在按钮的位置一下子冒出来、
+/// 把按钮顶下去；取的途中按钮转圈；没有下一页了，按钮收起，而不是突然消失。
+///
+/// 建出来时已有的那些不再淡入：它们随整块内容一起由外面（[RucAsync]）淡入过了。
+/// 条数变少是从第一页重新取了（下拉刷新），原地更新，不算追加。整个换了一份列表
+/// （换了排法、学期、关键字）也不算追加：调用处要给它换一个 key，否则多出来的几条
+/// 会被当成新取到的一批。
+class RucLoadMore extends StatefulWidget {
+  const RucLoadMore({
+    super.key,
+    required this.children,
+    required this.hasMore,
+    required this.busy,
+    required this.label,
+    required this.onLoadMore,
+    this.buttonPadding = const EdgeInsets.fromLTRB(pageInset, Gap.l, pageInset, 0),
+  });
+
+  final List<Widget> children;
+
+  /// 还有下一页。为假时按钮收起。
+  final bool hasMore;
+
+  /// 正在取下一页。
+  final bool busy;
+  final String label;
+  final VoidCallback onLoadMore;
+  final EdgeInsetsGeometry buttonPadding;
+
+  @override
+  State<RucLoadMore> createState() => _RucLoadMoreState();
+}
+
+class _RucLoadMoreState extends State<RucLoadMore> {
+  /// 上一次画出来的条数。
+  late int _count;
+
+  /// 建出来以后追加的每一批从第几条起。
+  final _batches = <int>[];
+
+  @override
+  void initState() {
+    super.initState();
+    // 不能写成 late 的初始值：那要到第一次读它时才求值，那时 widget 已经是新的了。
+    _count = widget.children.length;
+  }
+
+  @override
+  void didUpdateWidget(RucLoadMore old) {
+    super.didUpdateWidget(old);
+    final count = widget.children.length;
+    if (count > _count) {
+      _batches.add(_count);
+    } else if (count < _count) {
+      _batches.clear();
+    }
+    _count = count;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final items = widget.children;
+    final starts = [0, ..._batches, items.length];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ...items.sublist(0, starts[1]),
+        for (var i = 1; i < starts.length - 1; i++)
+          _FadeIn(
+            key: ValueKey(starts[i]),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: items.sublist(starts[i], starts[i + 1]),
+            ),
+          ),
+        RucExpand(
+          open: widget.hasMore,
+          builder: (_) => Padding(
+            padding: widget.buttonPadding,
+            child: RucButton(
+              label: widget.label,
+              busy: widget.busy,
+              onPressed: widget.busy ? null : widget.onLoadMore,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 第一次建出来时淡入，之后不再动。
+class _FadeIn extends StatefulWidget {
+  const _FadeIn({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<_FadeIn> createState() => _FadeInState();
+}
+
+class _FadeInState extends State<_FadeIn> with SingleTickerProviderStateMixin {
+  late final _controller = AnimationController(vsync: this, duration: Motion.enter)..forward();
+  late final _opacity = CurvedAnimation(parent: _controller, curve: Motion.enterCurve);
+
+  @override
+  void dispose() {
+    _opacity.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(opacity: _opacity, child: widget.child);
 }
 
 /// 次一级的按钮：描边，不填色。

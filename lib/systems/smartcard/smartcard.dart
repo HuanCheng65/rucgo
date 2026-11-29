@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import '../json.dart';
+
 
 /// 校园卡系统里的金额一律换算成**分**，用整数存。
 ///
@@ -14,6 +16,13 @@ int parseYuan(String text) {
       int.parse(match[2]!) * 100 + int.parse((match[3] ?? '0').padRight(2, '0'));
   return match[1] == '-' ? -cents : cents;
 }
+
+/// 分 → 交给校园卡接口的金额文字：整元「10」，否则「10.50」。
+///
+/// 网页的网费金额是输入框里的原文，这里按人会输入的样子写。
+String yuanText(int cents) => cents % 100 == 0
+    ? '${cents ~/ 100}'
+    : '${cents ~/ 100}.${(cents % 100).toString().padLeft(2, '0')}';
 
 /// 拆开校园卡接口的信封，返回里面的对象。
 ///
@@ -639,3 +648,210 @@ class Electricity {
   /// 元每千瓦时。
   final double pricePerKwh;
 }
+
+/// 电费可选的充值电量（千瓦时），照抄网页下拉框里写死的那几档。
+const electricityTopUps = [1, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 200, 300, 400, 500];
+
+/// 充 [kwh] 度电要付多少，单位分。
+///
+/// 照网页的算法：`Math.round(jg * 电量 * 100) / 100`。乘法的先后顺序也照抄——浮点
+/// 数换个顺序乘，个别档位会差出一分钱，而扣款金额是这边算好交上去的。
+int electricityCost(Electricity power, int kwh) =>
+    (power.pricePerKwh * kwh * 100).round();
+
+/// 电费、网费单笔上限，单位分。网页超过就不让提交。
+const feeCap = 50000;
+
+/// 缴费第一步建下的订单，第二步扣款时要交回去。
+class FeeOrder {
+  const FeeOrder({required this.number, required this.partnerNumber});
+
+  /// 读 `createPreThirdTrade` 的 `resultData`。没有订单号就是形状变了，不往下扣款。
+  factory FeeOrder.fromJson(Map<String, dynamic> body) {
+    final data = body['resultData'];
+    final number = data is Map ? data['payorderno'] : null;
+    if (number is! String || number.isEmpty) {
+      throw FormatException('建缴费订单的回包没有 payorderno：${describeJsonShape(body)}');
+    }
+    final partner = (data as Map)['partnerjourno'];
+    return FeeOrder(number: number, partnerNumber: partner == null ? '' : '$partner');
+  }
+
+  /// `payorderno`。
+  final String number;
+
+  /// `partnerjourno`。网费扣款要带，电费不带。
+  final String partnerNumber;
+}
+
+/// 扣款请求已经发出，却没有拿到明确的答复（超时、断网、回包认不出）。
+///
+/// **钱可能已经扣了。**这时不能重发，也不能说成「没扣款」：请用户先看流水。
+class FeeOutcomeUnknown implements Exception {
+  FeeOutcomeUnknown(this.cause);
+
+  final Object cause;
+
+  @override
+  String toString() => 'FeeOutcomeUnknown($cause)';
+}
+
+/// 能绑来给校园卡转账的银行。网页只认这两家。
+enum Bank {
+  icbc(key: 'gh', payway: '1'),
+  boc(key: 'zh', payway: '2');
+
+  const Bank({required this.key, required this.payway});
+
+  /// 绑卡时交的 `selectedBank`。
+  final String key;
+
+  /// 转账时交的 `payway`。
+  final String payway;
+}
+
+/// 学校那边登记的银行卡。
+class BankCards {
+  const BankCards({required this.serial, required this.numbers});
+
+  /// 读 `getBankCard` 的 `data`：工行卡在 `bankcardno`，中行卡在 `bankcardno2`，
+  /// 没绑是空串或 null。
+  factory BankCards.fromJson(Map<String, dynamic> body) {
+    final data = body['data'];
+    final serial = data is Map ? data['idserial'] : null;
+    if (serial is! String || serial.isEmpty) {
+      throw FormatException('银行卡信息没有 idserial：${describeJsonShape(body)}');
+    }
+    String? number(String key) {
+      final value = (data as Map)[key];
+      return value is String && value.isNotEmpty ? value : null;
+    }
+
+    return BankCards(serial: serial, numbers: {
+      Bank.icbc: ?number('bankcardno'),
+      Bank.boc: ?number('bankcardno2'),
+    });
+  }
+
+  /// 学工号，绑卡与转账都要带。
+  final String serial;
+
+  /// 已绑的卡号，按银行。
+  final Map<Bank, String> numbers;
+}
+
+/// 银行卡号哪里不对。规则照抄网页的 `checkBankCard`。
+enum BankCardProblem { length, digits, prefix, checksum }
+
+/// 校验卡号：16 到 19 位数字，前两位在网页列出的范围里，末位是 Luhn 校验位。
+/// 没问题返回 null。
+BankCardProblem? checkBankCardNumber(String number) {
+  if (!RegExp(r'^\d*$').hasMatch(number)) return BankCardProblem.digits;
+  if (number.length < 16 || number.length > 19) return BankCardProblem.length;
+  const prefixes = {
+    '10', '18', '30', '35', '37', '40', '41', '42', '43', '44', '45', '46', //
+    '47', '48', '49', '50', '51', '52', '53', '54', '55', '56', '58', '60', //
+    '62', '65', '68', '69', '84', '87', '88', '94', '95', '98', '99',
+  };
+  if (!prefixes.contains(number.substring(0, 2))) return BankCardProblem.prefix;
+  var sum = 0;
+  for (var i = 0; i < number.length; i++) {
+    var digit = int.parse(number[number.length - 1 - i]);
+    if (i.isOdd) {
+      digit *= 2;
+      if (digit > 9) digit -= 9;
+    }
+    sum += digit;
+  }
+  return sum % 10 == 0 ? null : BankCardProblem.checksum;
+}
+
+/// 学校登记的卡号 [registered] 是不是 [number] 这张卡。学校回的卡号若带掩码
+/// （如 `6217****1234`），只能比末四位。
+bool sameBankCard(String registered, String number) {
+  if (RegExp(r'^\d+$').hasMatch(registered)) return registered == number;
+  final digits = registered.replaceAll(RegExp(r'\D'), '');
+  return digits.length >= 4 &&
+      number.endsWith(digits.substring(digits.length - 4));
+}
+
+/// 银校转账单笔上限，以及转入后余额的上限，单位分。照网页。
+const bankTopUpCap = 100000;
+
+/// 挂失、解挂页上的这张卡：谁的、现在什么状态。
+class CardHolder {
+  const CardHolder({required this.serial, required this.name, required this.status});
+
+  /// 读 `openCardReportLoss`／`openCardsolutionHang` 的 `data`。
+  factory CardHolder.fromJson(Map<String, dynamic> body) {
+    final data = body['data'];
+    String field(String key) {
+      final value = data is Map ? data[key] : null;
+      if (value is! String || value.isEmpty) {
+        throw FormatException('挂失页没有 $key：${describeJsonShape(body)}');
+      }
+      return value;
+    }
+
+    return CardHolder(
+      serial: field('idserial'),
+      name: field('username'),
+      status: field('accstatusStr'),
+    );
+  }
+
+  final String serial;
+
+  /// 挂失、解挂请求都要带姓名，网页从这里取。
+  final String name;
+
+  /// 学校给的状态文字（「正常」「挂失」等），原样显示。
+  final String status;
+
+  /// 已经挂失了。学校只给文字不给代码，按文字认。
+  bool get lost => status.contains('挂失');
+}
+
+/// 一种付款方式的消费限额，单位分。
+class Quota {
+  const Quota({required this.perPayment, required this.daily});
+
+  final int perPayment;
+  final int daily;
+}
+
+/// 实体卡与校园码各自的限额。没开通的那一样为 null。
+class CardQuotas {
+  const CardQuotas({required this.serial, this.card, this.cardId, this.code, this.codeId});
+
+  /// 读 `openQrcodeQuotaModify` 的 `data`：`haveCard`／`haveQrcode` 是 `"1"` 才有那一
+  /// 样，金额是「30.00」这样的元。
+  factory CardQuotas.fromJson(Map<String, dynamic> body) {
+    final data = body['data'];
+    if (data is! Map) {
+      throw FormatException('限额页的 data：${describeJsonShape(body)}');
+    }
+    Quota quota(String prefix) => Quota(
+          perPayment: parseYuan('${data['${prefix}maxconsamt']}'),
+          daily: parseYuan('${data['${prefix}maxconstolamt']}'),
+        );
+    final hasCard = data['haveCard'] == '1';
+    final hasCode = data['haveQrcode'] == '1';
+    return CardQuotas(
+      serial: '${data['idserial']}',
+      card: hasCard ? quota('card') : null,
+      cardId: hasCard ? '${data['cardid']}' : null,
+      code: hasCode ? quota('qrcode') : null,
+      codeId: hasCode ? '${data['qrcodeid']}' : null,
+    );
+  }
+
+  final String serial;
+  final Quota? card;
+  final String? cardId;
+  final Quota? code;
+  final String? codeId;
+}
+
+/// 限额上限，单位分：网页不许超过 10000 元。
+const quotaCap = 1000000;

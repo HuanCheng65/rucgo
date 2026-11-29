@@ -52,6 +52,9 @@ class AuthGate {
         // 退回锁屏密码时，系统会切到它自己的一页，本应用短暂退到后台；不加这个，
         // 验证会被系统当成中断而取消。
         persistAcrossBackgrounding: true,
+        // 默认为真时，面部识别通过后系统还要人再点一次「确认」。验证由用户点按卡片
+        // 或按钮主动发起，意图已经明确，这一步只是多余的打断。
+        sensitiveTransaction: false,
       );
     } on LocalAuthException catch (e) {
       switch (e.code) {

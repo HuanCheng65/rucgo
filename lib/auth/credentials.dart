@@ -137,10 +137,16 @@ class OAuthTicketTransport extends CredentialTransport {
 /// **等不到时要分清为什么。**页面停在认证方的登录页（[atLogin] 认得出）是没登录，
 /// 返回 [StorageRead.signedOut]，由调用方唤起登录；停在别处就是没见过的情况，抛出
 /// 并写明停在哪里——以前一律当成「没登录」，人点了登录也没用，原因却看不见。
+///
+/// [rejected] 是服务端刚拒掉的那个值，读到它等于还没读到。本科教务的凭据只管
+/// 十二小时，过期后旧值仍留在本地存储里，页面一打开就读得到；要等单页应用发现它
+/// 失效、去认证方换回新值写进来，才算取到。不跳过它，重试拿到的还是同一个死凭据，
+/// 用户明明登着却被要求登录。
 Future<StorageRead> readWebStorage(
   Uri origin,
   String key, {
   required bool Function(Uri page) atLogin,
+  String? rejected,
   Duration timeout = const Duration(seconds: 25),
   Duration interval = const Duration(milliseconds: 400),
 }) async {
@@ -158,7 +164,9 @@ Future<StorageRead> readWebStorage(
         final result = await controller.evaluateJavascript(
           source: 'window.localStorage.getItem(${jsonEncode(key)})',
         );
-        if (result is String && result.isNotEmpty) return StorageRead.found(result);
+        if (result is String && result.isNotEmpty && result != rejected) {
+          return StorageRead.found(result);
+        }
         final at = await controller.getUrl();
         if (at != null) page = Uri.parse(at.toString());
       }
@@ -171,6 +179,14 @@ Future<StorageRead> readWebStorage(
     await headless.dispose();
   }
 }
+
+/// [readWebStorage] 的签名。测试借它换掉取值的办法，不必起 WebView。
+typedef StorageReader = Future<StorageRead> Function(
+  Uri origin,
+  String key, {
+  required bool Function(Uri page) atLogin,
+  String? rejected,
+});
 
 /// [readWebStorage] 的结果：取到了，或者页面停在了登录页。
 class StorageRead {

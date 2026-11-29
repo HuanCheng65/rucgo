@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../systems/portal/notice.dart';
@@ -19,7 +20,7 @@ Future<NoticeQuery?> editNoticeFilters(
   required NoticeFilters filters,
   required NoticeQuery query,
 }) {
-  return showModalBottomSheet<NoticeQuery>(
+  return showRucSheet<NoticeQuery>(
     context: context,
     isScrollControlled: true,
     backgroundColor: context.colors.surface,

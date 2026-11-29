@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../design/components.dart';
+import '../../design/motion.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -50,25 +52,36 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
     ..invalidate(activityRegistrationProvider(widget.id))
     ..invalidate(joinedActivitiesProvider);
 
-  Future<void> _run(Future<String> Function() action) async {
+  /// 重取报名状态，等它回来。按钮一直转圈到新状态到达：先停转再换字，中间会闪出
+  /// 旧的那个按钮，而且还能再点一次。
+  Future<void> _refreshed() async {
+    _refresh();
+    // 重取失败不在这里处理：底栏的 RucAsync 看着同一个 provider，会把这次失败画出来。
+    await AsyncValue.guard(() => ref.read(activityRegistrationProvider(widget.id).future));
+  }
+
+  /// [failed] 把失败原因写成「哪个操作失败」的一句。
+  Future<void> _run(Future<String> Function() action, String Function(String reason) failed) async {
     setState(() => _busy = true);
     final result = await AsyncValue.guard(action);
     if (!mounted) return;
-    setState(() => _busy = false);
     final messenger = ScaffoldMessenger.of(context);
     switch (result) {
       case AsyncData(:final value):
-        _refresh();
         if (value.isNotEmpty) messenger.showSnackBar(SnackBar(content: Text(value)));
+        await _refreshed();
       case AsyncError(error: SessionExpired(:final system)):
+        setState(() => _busy = false);
         await signIn(context, ref, system);
+        return;
       case AsyncError(:final error):
-        // 学务中心的拒绝（CampusRefusal）是给人看的原话；其余的原样示出，便于排查。
-        _refresh();
-        messenger.showSnackBar(SnackBar(content: Text('$error')));
+        // 学务中心的拒绝（CampusRefusal）是给人看的原话，接在「…失败：」后面；其余的原样示出，便于排查。
+        messenger.showSnackBar(SnackBar(content: Text(failed(errorReason(L10n.of(context), error)))));
+        await _refreshed();
       case AsyncLoading():
         throw StateError('AsyncValue.guard 不会返回加载中');
     }
+    if (mounted) setState(() => _busy = false);
   }
 
   /// [dismiss] 是关掉对话框那个按钮的字；不给就用系统的「取消」。取消报名时要换成
@@ -109,11 +122,12 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
         if (!await _confirm(label, l10n.activityRegisterBody(number), label)) {
           return;
         }
-        await _run(() => ref.read(activitiesRepositoryProvider).register(detail.id));
+        await _run(() => ref.read(activitiesRepositoryProvider).register(detail.id), l10n.activityRegisterFailed);
       case AsyncError(error: SessionExpired(:final system)):
         await signIn(context, ref, system);
       case AsyncError(:final error):
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(l10n.activityRegisterFailed(errorReason(l10n, error)))));
       case AsyncLoading():
         throw StateError('AsyncValue.guard 不会返回加载中');
     }
@@ -125,7 +139,7 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
         dismiss: l10n.activityKeep)) {
       return;
     }
-    await _run(() => ref.read(activitiesRepositoryProvider).cancel(registrationId));
+    await _run(() => ref.read(activitiesRepositoryProvider).cancel(registrationId), l10n.activityCancelFailed);
   }
 
   Widget _button(ActivityDetail detail, RegistrationState state) {
@@ -154,6 +168,13 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
       RegistrationAction.upload || RegistrationAction.evaluate || RegistrationAction.team => web(),
     };
   }
+
+  /// 换了一种按钮（报名换成取消报名）时，新旧按钮在原地交替淡入淡出，而不是字与底色硬切。
+  Widget _switchedButton(ActivityDetail detail, RegistrationState state) => RucSwitcher(
+        fast: true,
+        alignment: Alignment.center,
+        child: KeyedSubtree(key: ValueKey(state.action), child: _button(detail, state)),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -185,6 +206,8 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
               child: RucAsync(
                 value: registration,
                 onRetry: () => ref.invalidate(activityRegistrationProvider(d.id)),
+                // 与按钮同高：默认的加载块比按钮高一倍，底栏一开页就往回缩，正文跟着跳。
+                loading: const SizedBox(height: actionHeight),
                 data: (state) => Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -194,7 +217,7 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
                         padding: const EdgeInsets.only(bottom: Gap.s),
                         child: _html(state.note, card: false, style: t.rowMeta.copyWith(color: c.textSecondary)),
                       ),
-                    _button(d, state),
+                    _switchedButton(d, state),
                   ],
                 ),
               ),
@@ -333,6 +356,10 @@ class _Stat extends StatelessWidget {
 }
 
 /// 标题旁的海报缩略图，点开看整张。
+///
+/// 大图从缩略图的位置展开，关上时缩回去：看得出这张大图就是标题旁那一张。对话框
+/// 那种弹层里 [Hero] 不会飞，所以换成一个不遮死底下的页面路由。减少动态效果时
+/// 不飞，只淡入淡出。
 class _PosterThumb extends StatelessWidget {
   const _PosterThumb({required this.poster, required this.name});
 
@@ -342,29 +369,109 @@ class _PosterThumb extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    // 与下面缩略图同一个缓存键（Image.network 的 cacheWidth 就是这样包的）。
+    final thumb = ResizeImage(NetworkImage(poster.toString()), width: 216);
     return Semantics(
       button: true,
       label: name,
       child: GestureDetector(
-        onTap: () => showDialog<void>(
-          context: context,
-          builder: (dialog) => GestureDetector(
-            onTap: () => Navigator.of(dialog).pop(),
-            child: InteractiveViewer(child: Center(child: Image.network(poster.toString()))),
+        onTap: () => Navigator.of(context).push(PageRouteBuilder<void>(
+          opaque: false,
+          barrierDismissible: true,
+          barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+          transitionDuration: Motion.page,
+          reverseTransitionDuration: Motion.exit,
+          pageBuilder: (_, _, _) => _PosterView(poster: poster, thumb: thumb),
+          transitionsBuilder: (_, animation, _, child) => FadeTransition(
+            opacity: CurvedAnimation(parent: animation, curve: Motion.pageCurve, reverseCurve: Motion.exitCurve),
+            child: child,
           ),
-        ),
-        child: ClipPath(
-          clipper: ShapeBorderClipper(shape: rucShape(Radii.control)),
-          child: Image.network(
-            poster.toString(),
-            width: 72,
-            height: 96,
-            fit: BoxFit.cover,
-            cacheWidth: 216,
-            errorBuilder: (_, _, _) => Container(width: 72, height: 96, color: c.surfaceMuted),
+        )),
+        child: HeroMode(
+          enabled: !Motion.reduced(context),
+          child: _PosterHero(
+            poster: poster,
+            child: ClipPath(
+              clipper: ShapeBorderClipper(shape: rucShape(Radii.control)),
+              child: Image.network(
+                poster.toString(),
+                width: 72,
+                height: 96,
+                fit: BoxFit.cover,
+                cacheWidth: 216,
+                errorBuilder: (_, _, _) => Container(width: 72, height: 96, color: c.surfaceMuted),
+              ),
+            ),
           ),
         ),
       ),
     );
   }
+}
+
+/// 缩略图与大图之间飞的那一段：直线过去，曲线取页面转场那一档。默认的弧线与曲线是
+/// Material 另一套。
+class _PosterHero extends StatelessWidget {
+  const _PosterHero({required this.poster, required this.child});
+
+  final Uri poster;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Hero(
+        tag: poster,
+        curve: Motion.pageCurve,
+        createRectTween: (begin, end) => RectTween(begin: begin, end: end),
+        child: child,
+      );
+}
+
+/// 整张海报，可以捏合放大。点一下关上。
+///
+/// 底下压暗的那层画在页面里，随页面一起淡入：路由自带的遮罩用它自己的曲线，不取令牌。
+class _PosterView extends StatelessWidget {
+  const _PosterView({required this.poster, required this.thumb});
+
+  final Uri poster;
+
+  /// 缩略图那一份。整张还没取到时先用它垫着，飞过来的不是一块空白。
+  final ImageProvider thumb;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        onTap: () => Navigator.of(context).pop(),
+        child: ColoredBox(
+          color: Colors.black54,
+          child: InteractiveViewer(
+            child: _PosterHero(
+              poster: poster,
+              // 撑满、按比例放进去：垫着的缩略图与整张占同一块地方，飞过来落的位置不会在
+              // 整张到达时再变。
+              child: Image.network(
+                poster.toString(),
+                width: double.infinity,
+                height: double.infinity,
+                fit: BoxFit.contain,
+                frameBuilder: (context, child, frame, synchronous) => frame == null && !synchronous
+                    ? Image(image: thumb, width: double.infinity, height: double.infinity, fit: BoxFit.contain)
+                    : child,
+                // 原图取不到时照样垫着缩略图，但要说出来：不说的话，人会以为这张糊图就是原图。
+                errorBuilder: (context, _, _) => Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Image(image: thumb, fit: BoxFit.contain),
+                    Align(
+                      alignment: Alignment.bottomCenter,
+                      child: Padding(
+                        padding: const EdgeInsets.all(Gap.xl),
+                        child: RucBadge(label: L10n.of(context).activityPosterFailed),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
 }

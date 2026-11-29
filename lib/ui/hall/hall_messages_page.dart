@@ -9,6 +9,7 @@ import '../../net/http_client.dart';
 import '../../state/hall.dart';
 import '../../systems/hall/hall.dart';
 import '../async_view.dart';
+import '../failure.dart';
 import '../format.dart';
 import '../web_page.dart';
 import 'hall_applications_page.dart';
@@ -75,7 +76,7 @@ class _HallMessagesPageState extends ConsumerState<HallMessagesPage> {
     final result = await AsyncValue.guard(() => ref.read(hallMessagesProvider.notifier).more());
     if (!mounted) return;
     setState(() => _loadingMore = false);
-    if (result case AsyncError(:final error)) _report(error);
+    if (result case AsyncError(:final error)) _report(error, L10n.of(context).loadMoreFailed);
   }
 
   Future<void> _open(HallMessage message) async {
@@ -84,7 +85,7 @@ class _HallMessagesPageState extends ConsumerState<HallMessagesPage> {
           await AsyncValue.guard(() => ref.read(hallMessagesProvider.notifier).markRead(message));
       if (!mounted) return;
       // 标已读失败不拦着去看内容：读到内容才是用户要的，圆点留着下次再标。
-      if (result case AsyncError(:final error)) _report(error);
+      if (result case AsyncError(:final error)) _report(error, L10n.of(context).hallMarkReadFailed);
     }
 
     final instId = message.instId;
@@ -92,7 +93,7 @@ class _HallMessagesPageState extends ConsumerState<HallMessagesPage> {
       final result = await AsyncValue.guard(() => ref.read(hallApplicationsProvider.future));
       if (!mounted) return;
       // 取不到申请清单就说出来，不退而打开网页：网页那边多半也一样打不开。
-      if (result case AsyncError(:final error)) return _report(error);
+      if (result case AsyncError(:final error)) return _report(error, L10n.of(context).hallMessageOpenFailed);
       final application = result.requireValue.where((a) => a.instId == instId).firstOrNull;
       if (application != null && !application.thirdParty) {
         await Navigator.of(context).push(MaterialPageRoute<void>(
@@ -104,12 +105,13 @@ class _HallMessagesPageState extends ConsumerState<HallMessagesPage> {
     if (link != null) await openInApp(context, link, L10n.of(context).hallMessages);
   }
 
-  void _report(Object error) {
+  /// [failed] 把失败原因写成「哪个操作失败」的一句。
+  void _report(Object error, String Function(String reason) failed) {
     if (error is SessionExpired) {
       signIn(context, ref, error.system);
       return;
     }
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(failed(errorReason(L10n.of(context), error)))));
   }
 }
 

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -13,6 +14,8 @@ import '../../state/dependencies.dart';
 import '../../systems/booking/booking.dart';
 import '../../systems/booking/booking_site.dart';
 import '../async_view.dart';
+import '../failure.dart';
+import '../format.dart';
 import '../web_page.dart';
 import 'room_timeline.dart';
 
@@ -291,7 +294,7 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
   }
 
   Future<void> _editExtra(ExtraField field) async {
-    final value = await showModalBottomSheet<String>(
+    final value = await showRucSheet<String>(
       context: context,
       isScrollControlled: true,
       backgroundColor: context.colors.surface,
@@ -396,7 +399,7 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
   /// 账号，而换取是会失败的（查无此人、接口变了）。失败要在这里就说，不能等到
   /// 按下预约、时段都占好了才冒出来。
   Future<void> _pickInvitee() async {
-    final chosen = await showModalBottomSheet<BookingUser>(
+    final chosen = await showRucSheet<BookingUser>(
       context: context,
       isScrollControlled: true,
       backgroundColor: context.colors.surface,
@@ -418,8 +421,9 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
       case AsyncError(error: SessionExpired(:final system)):
         await signIn(context, ref, system);
       case AsyncError(:final error):
+        final l10n = L10n.of(context);
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$error')));
+            .showSnackBar(SnackBar(content: Text(l10n.bookingInviteFailed(errorReason(l10n, error)))));
       case AsyncLoading():
         throw StateError('AsyncValue.guard 不会返回加载中');
     }
@@ -427,7 +431,7 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
 
   Future<void> _pickUseType(_BookingForm form) async {
     final c = context.colors;
-    final chosen = await showModalBottomSheet<UseType>(
+    final chosen = await showRucSheet<UseType>(
       context: context,
       backgroundColor: c.surface,
       showDragHandle: true,
@@ -484,7 +488,7 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
         backgroundColor: context.colors.surface,
         title: Text(l10n.bookingConfirmTitle, style: context.type.heading),
         content: Text(
-          l10n.bookingConfirmBody(widget.date, range, widget.room.name),
+          l10n.bookingConfirmBody(formatDate(l10n, widget.date), range, widget.room.name),
           style: context.type.body,
         ),
         actions: [
@@ -543,7 +547,7 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
           builder: (dialog) => AlertDialog(
             backgroundColor: context.colors.surface,
             title: Text(l10n.bookingFailed, style: context.type.heading),
-            content: Text('$error', style: context.type.body),
+            content: Text(errorReason(l10n, error), style: context.type.body),
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(dialog).pop(),

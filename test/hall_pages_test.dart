@@ -298,15 +298,15 @@ void main() {
     expect(find.text('7 项'), findsOneWidget);
 
     await tester.tap(find.text('教工服务'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('电子签章验伪'), findsOneWidget);
     expect(find.text('在学证明'), findsNothing);
     await tester.tap(find.text('便民服务'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('暂无事项'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField), '请假');
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('学生教学活动请假'), findsOneWidget);
     expect(find.text('出国（境）业务办理'), findsNothing);
 
@@ -337,7 +337,7 @@ void main() {
     expect(find.text('电子签章验伪'), findsOneWidget);
     expect(find.text('学生教学活动请假'), findsOneWidget);
     await tester.tap(find.text('IT服务'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('电子签章验伪'), findsOneWidget);
     expect(find.text('学生教学活动请假'), findsNothing);
   });
@@ -581,7 +581,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('提交').last);
     await tester.pumpAndSettle();
-    expect(find.text('流水号刚被别的申请用了，已换成新的流水号。是否重新提交？'), findsOneWidget);
+    expect(find.text('流水号已被其他申请占用，已更换为新流水号。是否重新提交？'), findsOneWidget);
     expect(find.text('20261129002'), findsOneWidget);
     expect(find.text('寄送材料'), findsOneWidget);
 

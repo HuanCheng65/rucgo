@@ -12,6 +12,7 @@ import '../../state/identity.dart';
 import '../../systems/portal/identity.dart';
 import '../app_restart.dart';
 import '../async_view.dart';
+import '../failure.dart';
 import '../settings/settings_page.dart';
 import '../settings/settings_widgets.dart';
 
@@ -93,7 +94,7 @@ class _MePageState extends ConsumerState<MePage> {
             backgroundColor: context.colors.surface,
             title: Text(L10n.of(context).meSwitchFailed,
                 style: context.type.heading),
-            content: Text('$error', style: context.type.body),
+            content: Text(errorReason(L10n.of(context), error), style: context.type.body),
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(dialog).pop(),

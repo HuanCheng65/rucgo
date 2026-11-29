@@ -320,12 +320,15 @@ class ScoreRecord {
 }
 
 /// 学务中心明确拒绝了这次操作（`code` 非 0），[message] 是它给的原话，直接给
-/// 用户看。
+/// 用户看。没给原话时 [message] 为空，界面层用 [code] 查表说明。
 class CampusRefusal implements Exception {
-  const CampusRefusal(this.message);
+  const CampusRefusal({required this.message, required this.code});
 
   final String message;
 
+  /// 服务端的 `code`，原样转成字符串。
+  final String code;
+
   @override
-  String toString() => message;
+  String toString() => message.isEmpty ? 'CampusRefusal(code=$code)' : message;
 }

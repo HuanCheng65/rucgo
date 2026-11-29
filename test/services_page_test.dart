@@ -51,7 +51,7 @@ void main() {
     final allowed = apps.where((app) => app.allowed).length;
 
     for (final name in ['学业', '空间', '成绩', '空闲教室', '办事大厅', '我的申请', '预约空间',
-        '我的预约', '宿舍电费', '用水码', '通知公告', '学校服务', '课程', '预约', '财务']) {
+        '我的预约', '电费', '用水码', '通知公告', '学校服务', '课程', '预约', '财务']) {
       expect(find.text(name), findsOneWidget, reason: name);
     }
     // 「办事」「生活」既是应用的组名，也是学校服务的分类。
@@ -67,7 +67,8 @@ void main() {
     await tester.pump();
 
     expect(find.text('应用'), findsOneWidget);
-    expect(find.text('宿舍电费'), findsOneWidget);
+    // 只认应用名：find.text 也会算上搜索框里那两个字。
+    expect(find.byWidgetPredicate((w) => w is Text && w.data == '电费'), findsOneWidget);
   });
 
   testWidgets('搜索把清单筛下来', (tester) async {

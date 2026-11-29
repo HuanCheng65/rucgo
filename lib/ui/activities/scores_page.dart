@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -33,7 +34,11 @@ class _ScoresPageState extends ConsumerState<ScoresPage> {
   }
 
   Future<void> _loadMore() async {
-    setState(() => _loading = true);
+    // 出错后点重试，先把错误收起、转为加载中：否则直到结果回来，界面原样不动。
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     final page = _records.length ~/ ActivitiesRepository.pageSize + 1;
     final result = await AsyncValue.guard(() => ref.read(activitiesRepositoryProvider).scoreRecords(page: page));
     if (!mounted) return;
@@ -100,33 +105,37 @@ class _ScoresPageState extends ConsumerState<ScoresPage> {
             padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.xl, pageInset, Gap.s),
             child: Text(l10n.activityScoreRecords, style: t.label),
           ),
-          for (final (i, r) in _records.indexed)
-            RucGroupedItem(
-              first: i == 0,
-              last: i == _records.length - 1,
-              child: _Line(
-                title: r.activity,
-                meta: [r.kind, DateFormat.yMMMd(locale).format(r.time)].join(' · '),
-                value: l10n.activityScoreRecordValue(r.score),
-              ),
-            ),
-          if (_error case final Object error)
-            RucAsync(
-              value: AsyncError<void>(error, StackTrace.current),
-              onRetry: _loadMore,
-              data: (_) => const SizedBox.shrink(),
-            )
-          else if (_total == null)
-            RucMessage.loading()
-          else if (_records.length < _total!)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(pageInset, Gap.l, pageInset, 0),
-              child: RucButton(
-                label: l10n.activitiesLoadMore,
-                busy: _loading,
-                onPressed: _loading ? null : _loadMore,
-              ),
-            ),
+          RucLoadMore(
+            hasMore: _error == null && _total != null && _records.length < _total!,
+            busy: _loading,
+            label: l10n.activitiesLoadMore,
+            onLoadMore: _loadMore,
+            children: [
+              for (final (i, r) in _records.indexed)
+                RucGroupedItem(
+                  first: i == 0,
+                  last: i == _records.length - 1,
+                  child: _Line(
+                    title: r.activity,
+                    meta: [r.kind, DateFormat.yMMMd(locale).format(r.time)].join(' · '),
+                    value: l10n.activityScoreRecordValue(r.score),
+                  ),
+                ),
+            ],
+          ),
+          // 第一页到之前的转圈、取某一页出错，与上面的各类积分一样淡入淡出。
+          RucSwitcher(
+            child: switch ((_error, _total)) {
+              (final Object error, _) => RucAsync(
+                  key: const ValueKey(#error),
+                  value: AsyncError<void>(error, StackTrace.current),
+                  onRetry: _loadMore,
+                  data: (_) => const SizedBox.shrink(),
+                ),
+              (null, null) => KeyedSubtree(key: const ValueKey(#loading), child: RucMessage.loading()),
+              (null, _) => const SizedBox.shrink(key: ValueKey(#none)),
+            },
+          ),
         ],
       ),
     );

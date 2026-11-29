@@ -147,9 +147,9 @@ void main() {
     // 点磁贴进「我参与的」：没结束的在前，参加过的在后。
     await tester.tap(find.text('2 场', findRichText: true));
     await tester.pumpAndSettle();
-    expect(find.text('我参与的'), findsWidgets);
+    expect(find.text('我参加的'), findsWidgets);
     expect(find.text('${later['aname']}'), findsOneWidget);
-    expect(find.text('参加过'), findsOneWidget);
+    expect(find.text('已参加'), findsOneWidget);
     expect(find.text('${rows[2]['aname']}'), findsOneWidget);
   });
 
@@ -225,7 +225,7 @@ void main() {
     // 总分是大号数字加单位的富文本，与「素质拓展认证」那一行的「60 分」各一处。
     expect(find.text('60 分', findRichText: true), findsNWidgets(2));
     expect(find.text('素质拓展认证'), findsOneWidget);
-    expect(find.text('参与 12 项'), findsOneWidget);
+    expect(find.text('参加 12 场'), findsOneWidget);
     expect(find.text('积分记录'), findsOneWidget);
     expect(find.text('+5'), findsWidgets);
   });
