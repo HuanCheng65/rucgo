@@ -118,6 +118,7 @@ String _kindLabel(L10n l10n, LocalDataKind kind) => switch (kind) {
       LocalDataKind.photos => l10n.storagePhotos,
       LocalDataKind.attachments => l10n.storageAttachments,
       LocalDataKind.timetables => l10n.storageTimetables,
+      LocalDataKind.finance => l10n.storageFinance,
       LocalDataKind.exchangeLog => l10n.storageExchangeLog,
     };
 
@@ -127,6 +128,7 @@ Color _kindColor(BuildContext context, LocalDataKind kind) {
     LocalDataKind.photos => c.brand,
     LocalDataKind.attachments => c.warning,
     LocalDataKind.timetables => c.water,
+    LocalDataKind.finance => c.positive,
     LocalDataKind.exchangeLog => c.textTertiary,
   };
 }

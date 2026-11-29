@@ -135,6 +135,7 @@ enum SystemId {
   graduateCourses,
   graduatePlan,
   webvpn,
+  finance,
 }
 
 class RemoteSystem {
@@ -628,6 +629,42 @@ final webvpnSystem = RemoteSystem(
   cookiePaths: [Uri.parse('https://${WebVpn.host}/')],
 );
 
+/// 财务网上综合平台的入口：统一身份认证的登录地址，回跳到门户的 CAS 回调。
+///
+/// 不从门户自己的 `casRdLogin` 进：没有门户会话时，那个地址回的是 HTTP 200 加一段
+/// `window.location.href` 脚本，不是 302，逐跳跟随到它就停了（2026-11-29 实测）。
+/// 直接走脚本要去的那个地址，CAS 有会话时 302 回 `casRdLogin?ticket=…`，门户验票
+/// 后 302 到首页 `newindex.action`。
+final financeEntry = Uri.parse('https://cas.ruc.edu.cn/cas/login'
+    '?service=http%3A%2F%2F10.21.2.36%2FFINPortal%2FcasRdLogin');
+
+/// 财务网上综合平台，以及从它进入的「网上查询系统」。
+///
+/// 两台机器、两份会话：门户在 10.21.2.36，查询系统在 10.21.2.35。查询系统不认
+/// CAS，只认门户菜单里那条带签名的链接（`saveUserInfo.action?userid=…&cypt=…&stamp=…`），
+/// 302 进去之后签发自己的会话。签名由门户现算，链接里带着时间，不能存下来重用，见
+/// `FinanceRepository`。
+///
+/// 都是内网地址、只跑 HTTP，WebVPN 不覆盖，校外连不上。
+///
+/// **门户未登录时不跳 CAS**，而是回它自带的账号密码登录页（HTTP 200，表单提交到
+/// `checkUser.action`）。查询系统会话过期时同样是 HTTP 200，正文一段
+/// `alert('会话已过期，请重新登录！')`；那一种不算未登录——重新领一条门户链接就好，
+/// 不必惊动用户，由仓库自己处理。
+final financeSystem = RemoteSystem(
+  id: SystemId.finance,
+  provider: casProvider,
+  probe: financeEntry,
+  isUnauthenticated: (terminal, response) =>
+      casLoginPage(terminal, response) ||
+      (terminal.host == '10.21.2.36' &&
+          '${response.data}'.contains('checkUser.action')),
+  cookiePaths: [
+    Uri.parse('http://10.21.2.36/FINPortal/'),
+    Uri.parse('http://10.21.2.35/wcsys6.0/'),
+  ],
+);
+
 final systems = [
   portalSystem,
   graduateSystem,
@@ -644,6 +681,7 @@ final systems = [
   graduateCoursesSystem,
   graduatePlanSystem,
   webvpnSystem,
+  financeSystem,
 ];
 
 // ---------------------------------------------------------------------------
@@ -674,5 +712,6 @@ extension SystemLabel on RemoteSystem {
         SystemId.graduateCourses => l10n.systemGraduateCourses,
         SystemId.graduatePlan => l10n.systemGraduatePlan,
         SystemId.webvpn => l10n.systemWebvpn,
+        SystemId.finance => l10n.systemFinance,
       };
 }

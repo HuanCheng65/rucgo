@@ -5,6 +5,7 @@ import '../auth/session_manager.dart';
 import '../auth/session_store.dart';
 import '../systems/booking/booking_repository.dart';
 import '../systems/downloads.dart';
+import '../systems/finance/finance_repository.dart';
 import '../systems/graduate/graduate_repository.dart';
 import '../systems/hall/hall_repository.dart';
 import '../systems/local_data.dart';
@@ -37,6 +38,7 @@ final smartcardRepositoryProvider = _injected<SmartcardRepository>('smartcard');
 final newsRepositoryProvider = _injected<NewsRepository>('news');
 final undergraduateRepositoryProvider =
     _injected<UndergraduateRepository>('undergraduate');
+final financeRepositoryProvider = _injected<FinanceRepository>('finance');
 
 /// 第几次登录。每完成一次登录加一。
 ///
