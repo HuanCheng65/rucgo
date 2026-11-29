@@ -10,6 +10,7 @@ import '../auth/session_store.dart';
 import '../auth/topology.dart';
 import '../net/http_client.dart';
 import '../systems/downloads.dart';
+import '../systems/finance/finance_repository.dart';
 import '../systems/graduate/graduate_repository.dart';
 import '../systems/local_data.dart';
 import '../systems/portal/identity.dart';
@@ -58,6 +59,7 @@ final identitySwitchProvider = Provider<IdentitySwitch>(
     undergraduate: ref.watch(undergraduateRepositoryProvider),
     smartcard: ref.watch(smartcardRepositoryProvider),
     downloads: ref.watch(downloadsProvider),
+    finance: ref.watch(financeRepositoryProvider),
   ),
   name: 'identitySwitch',
 );
@@ -78,6 +80,7 @@ class IdentitySwitch {
     required this.undergraduate,
     required this.smartcard,
     required this.downloads,
+    required this.finance,
   });
 
   final SessionStore store;
@@ -87,6 +90,7 @@ class IdentitySwitch {
   final UndergraduateRepository undergraduate;
   final SmartcardRepository smartcard;
   final Downloads downloads;
+  final FinanceRepository finance;
 
   /// 换成 [identity]。
   ///
@@ -126,6 +130,7 @@ class IdentitySwitch {
     await undergraduate.clearCache();
     await portal.clearCache();
     await smartcard.log.clear();
+    await finance.forget();
   }
 
   Future<void> _forgetOldIdentity() async {
@@ -143,6 +148,7 @@ class IdentitySwitch {
     await graduate.clearCache();
     await undergraduate.clearCache();
     await portal.clearCache();
+    await finance.forget();
   }
 
   /// 在不可见的 WebView 里打开 [url]，等它落回门户。

@@ -13,6 +13,7 @@ import '../courses/credit_progress_page.dart';
 import '../courses/exams_page.dart';
 import '../courses/free_rooms_page.dart';
 import '../courses/grades_page.dart';
+import '../finance/finance_pages.dart';
 import '../hall/hall_applications_page.dart';
 import '../hall/hall_page.dart';
 import '../hall/reserve_pages.dart';
@@ -102,6 +103,20 @@ final features = <AppFeature>[
     icon: Icons.assignment_outlined,
     label: (l10n) => l10n.hallApplications,
     open: (context) => _push(context, const HallApplicationsPage()),
+  ),
+  AppFeature(
+    id: 'income',
+    group: FeatureGroup.affairs,
+    icon: Icons.payments_outlined,
+    label: (l10n) => l10n.incomeTitle,
+    open: (context) => _push(context, const IncomePage()),
+  ),
+  AppFeature(
+    id: 'fees',
+    group: FeatureGroup.affairs,
+    icon: Icons.receipt_long_outlined,
+    label: (l10n) => l10n.feesTitle,
+    open: (context) => _push(context, const FeesPage()),
   ),
   AppFeature(
     id: 'booking',

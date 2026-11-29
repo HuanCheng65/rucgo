@@ -14,6 +14,9 @@ enum LocalDataKind {
   /// 课表、校历、术语表这类接口数据的本机副本。
   timetables(['cache/graduate', 'cache/undergraduate', 'cache/portal']),
 
+  /// 缴费与发放记录的本机副本。
+  finance(['cache/finance']),
+
   /// 扫一扫与付款码轮询的收发记录。
   exchangeLog(['cache/smartcard']);
 

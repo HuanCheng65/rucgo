@@ -24,6 +24,7 @@ class _FixedUsage implements LocalDataUsage {
         LocalDataKind.photos: 1500,
         LocalDataKind.attachments: 3 * 1024 * 1024,
         LocalDataKind.timetables: 0,
+        LocalDataKind.finance: 0,
         LocalDataKind.exchangeLog: 0,
       };
 }

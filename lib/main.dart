@@ -29,6 +29,7 @@ import 'systems/local_data.dart';
 import 'systems/portal/portal_repository.dart';
 import 'systems/news/news_repository.dart';
 import 'systems/smartcard/exchange_log.dart';
+import 'systems/finance/finance_repository.dart';
 import 'systems/smartcard/smartcard_repository.dart';
 import 'systems/undergraduate/undergraduate_repository.dart';
 import 'ui/app_restart.dart';
@@ -89,6 +90,8 @@ Future<void> main() async {
   final hall = HallRepository(sessions);
   final reserve = ReserveRepository(sessions);
   final activities = ActivitiesRepository(sessions);
+  // 缴费与发放存的是去掉了学号、银行卡号的回包，见 keepDisplayedFields。
+  final finance = FinanceRepository(sessions, await JsonCache.open('finance'));
   final undergraduate = UndergraduateRepository(
       sessions, await JsonCache.open('undergraduate'),
       tintSlots: CoursePalette.count);
@@ -120,6 +123,7 @@ Future<void> main() async {
           smartcardRepositoryProvider.overrideWithValue(smartcard),
           newsRepositoryProvider.overrideWithValue(news),
           undergraduateRepositoryProvider.overrideWithValue(undergraduate),
+          financeRepositoryProvider.overrideWithValue(finance),
         ],
         child: const RucGoApp(),
       ),
