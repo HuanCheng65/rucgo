@@ -34,9 +34,83 @@ class RucPageTransitionsBuilder extends PageTransitionsBuilder {
   ) =>
       _PredictiveBack(
         route: route,
-        child: _base.buildTransitions(
-            route, context, animation, secondaryAnimation, child),
+        child: _Dimmed(
+          route: route,
+          secondaryAnimation: secondaryAnimation,
+          child: _base.buildTransitions(
+              route, context, animation, secondaryAnimation, child),
+        ),
       );
+}
+
+/// 被新页面盖住的那页压暗多少：浅色一层薄的，深色底本来就暗，要更重才看得出。
+const _dimLight = 0.12;
+const _dimDark = 0.40;
+
+/// 底下那页随上面一页推进来逐渐压暗，退回时逐渐亮回来，层级一眼看得出。
+///
+/// 跟着 [secondaryAnimation] 走：手势中线性跟手（返回手势只露一条边时，那条边
+/// 是暗的，松手才亮回来），平时用和横推同一条曲线，压暗和位移同步。
+class _Dimmed extends StatefulWidget {
+  const _Dimmed({
+    required this.route,
+    required this.secondaryAnimation,
+    required this.child,
+  });
+
+  final PageRoute<dynamic> route;
+  final Animation<double> secondaryAnimation;
+  final Widget child;
+
+  @override
+  State<_Dimmed> createState() => _DimmedState();
+}
+
+class _DimmedState extends State<_Dimmed> {
+  late CurvedAnimation _curved = _curve();
+
+  CurvedAnimation _curve() => CurvedAnimation(
+        parent: widget.secondaryAnimation,
+        curve: Curves.linearToEaseOut,
+        reverseCurve: Curves.easeInToLinear,
+      );
+
+  @override
+  void didUpdateWidget(_Dimmed old) {
+    super.didUpdateWidget(old);
+    if (old.secondaryAnimation != widget.secondaryAnimation) {
+      _curved.dispose();
+      _curved = _curve();
+    }
+  }
+
+  @override
+  void dispose() {
+    _curved.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final gesture = widget.route.navigator?.userGestureInProgress ?? false;
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        widget.child,
+        Positioned.fill(
+          child: IgnorePointer(
+            child: FadeTransition(
+              opacity: gesture ? widget.secondaryAnimation : _curved,
+              child: ColoredBox(
+                color: Colors.black.withValues(alpha: dark ? _dimDark : _dimLight),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 /// 把系统的预测性返回手势接到 [route] 的转场进度上。
