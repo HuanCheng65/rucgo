@@ -7,10 +7,13 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/campus/directory.dart';
+import 'package:rucgo/agent/campus/guard.dart';
 import 'package:rucgo/agent/campus/lines.dart';
 import 'package:rucgo/agent/campus/search.dart';
 import 'package:rucgo/agent/campus/session.dart';
@@ -20,6 +23,7 @@ import 'package:rucgo/agent/tool.dart';
 import 'package:rucgo/agent/tools/app_open.dart';
 import 'package:rucgo/agent/tools/campus_read.dart';
 import 'package:rucgo/agent/tools/campus_search.dart';
+import 'package:rucgo/net/http_client.dart';
 import 'package:rucgo/systems/portal/notice.dart';
 
 import 'fake_data.dart';
@@ -108,6 +112,22 @@ Notice _notice(int id, String title, DateTime at, {Uri? external}) => Notice(
       read: true,
       external: external,
     );
+
+/// 记下发出的请求，一律回一段固定的网页。
+class _RecordingAdapter implements HttpClientAdapter {
+  final requests = <RequestOptions>[];
+
+  @override
+  Future<ResponseBody> fetch(RequestOptions options, Stream<Uint8List>? requestStream, Future<void>? cancelFuture) async {
+    requests.add(options);
+    return ResponseBody.fromBytes(utf8.encode('<p>ok</p>'), 200, headers: {
+      'content-type': ['text/html'],
+    });
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
 
 void main() {
   group('全站搜索', () {
@@ -543,6 +563,65 @@ void main() {
       final s = _setup();
       final out = await _read(s.box, {'target': 'l_99'});
       expect(out['error'], contains('没有编号为 l_99 的内容'));
+    });
+  });
+
+  group('读的范围（带着登录状态读）', () {
+    test('已有专门工具的业务系统不读，说明用哪个工具', () async {
+      final s = _setup();
+      s.context.campus.allowFromText('帮我看看 https://jw.ruc.edu.cn/Njw2017/index.html 和 https://service.ruc.edu.cn/x');
+      final jw = await _read(s.box, {'target': 'https://jw.ruc.edu.cn/Njw2017/index.html'});
+      expect(jw['open_only'], contains('本科教务系统'));
+      expect(jw['open_only'], contains('grades_search'));
+      final hall = await _read(s.box, {'target': 'https://service.ruc.edu.cn/x'});
+      expect(hall['open_only'], contains('hall_search'));
+      expect(s.fetched, isEmpty);
+    });
+
+    test('跳转落到统一认证上时不交出内容', () async {
+      final data = FakeData(
+        onCampusFetch: (url) async => CampusResponse(
+          url: Uri.parse('https://cas.ruc.edu.cn/cas/login?service=x'),
+          status: 200,
+          contentType: 'text/html',
+          bytes: utf8.encode('<form>用户名 密码</form>'),
+        ),
+      );
+      final context = ToolContext(data: data, refs: RefTable(), now: DateTime(2026, 12, 1));
+      final box = ToolBox([CampusReadTool(directory: testDirectory)], context: context);
+      context.campus.allow(Uri.parse('http://zz.ruc.edu.cn/xzzq/index.htm'));
+      final out = await _read(box, {'target': 'http://zz.ruc.edu.cn/xzzq/index.htm'});
+      expect(out['open_only'], contains('统一身份认证'));
+      expect(out.containsKey('content'), isFalse);
+    });
+
+    test('退出、删除、提交、取消一类的链接不跟', () async {
+      final links = [
+        '/logout.jsp', '/user/signOut', '/a/delete?id=1', '/x.do?action=save', '/apply/submit.htm', '/del/1', '/order/cancel',
+      ].map((h) => '<a href="$h">链接$h</a>').join();
+      final s = _setup(extraPages: {'http://x.ruc.edu.cn/p.htm': '<body>$links<a href="/model/index.htm">正常栏目</a></body>'});
+      final page = await _open(s, 'http://x.ruc.edu.cn/p.htm');
+      final ids = RegExp(r'\((l_\d+)').allMatches(page['content'] as String).map((m) => m[1]!).toList();
+      expect(ids, hasLength(8));
+      for (final id in ids.take(7)) {
+        final out = await _read(s.box, {'target': id});
+        expect(out['open_only'], contains('不打开它'), reason: id);
+      }
+      expect(s.fetched, hasLength(1), reason: '有副作用的链接一个都没有请求');
+      // 路径里只是含 del 这几个字母的不算。
+      expect(refusal(Uri.parse('http://x.ruc.edu.cn/model/index.htm')), isNull);
+    });
+
+    test('正常页面照样带上 App 的登录 Cookie', () async {
+      final adapter = _RecordingAdapter();
+      final jar = CookieJar();
+      await jar.saveFromResponse(Uri.parse('http://grs.ruc.edu.cn/'), [Cookie('JSESSIONID', 'abc')]);
+      final http = RucHttp(jar: jar, userAgent: 'test', adapter: adapter);
+      final (landed, response) = await http.trace(Uri.parse('http://grs.ruc.edu.cn/xxfb/tzkx.htm'), responseType: ResponseType.bytes);
+      expect(landed.host, 'grs.ruc.edu.cn');
+      expect(adapter.requests.single.headers['cookie'], contains('JSESSIONID=abc'));
+      expect(adapter.requests.single.method, 'GET');
+      expect(response.data, utf8.encode('<p>ok</p>'));
     });
   });
 
