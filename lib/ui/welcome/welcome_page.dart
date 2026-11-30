@@ -2,10 +2,12 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/topology.dart';
+import '../../design/brand_mark.dart';
 import '../../design/components.dart';
 import '../../design/motion.dart';
 import '../../design/theme.dart';
@@ -13,6 +15,7 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/onboarding.dart';
 import '../async_view.dart';
+import 'opening.dart';
 
 /// 第一次打开、还没登录时的第一屏。
 ///
@@ -21,8 +24,13 @@ import '../async_view.dart';
 /// 写死在这里。深浅色主题下长得一样。
 ///
 /// 尺寸按 390×812 的画布给出、按屏宽等比换算；底部的字与按钮不随屏宽缩放。
+///
+/// [opening] 时从与系统启动画面重合的第一帧开始播开场（见 [Opening]），否则直接是
+/// 终态。
 class WelcomePage extends ConsumerStatefulWidget {
-  const WelcomePage({super.key});
+  const WelcomePage({super.key, this.opening = false});
+
+  final bool opening;
 
   @override
   ConsumerState<WelcomePage> createState() => _WelcomePageState();
@@ -42,20 +50,85 @@ const _browseColor = Color(0xD9FFFFFF);
 final _lightTheme = rucTheme(Brightness.light);
 
 class _WelcomePageState extends ConsumerState<WelcomePage> with TickerProviderStateMixin {
-  /// 进场：标语、副标题、按钮依次淡入上移。
-  late final _enter = AnimationController(vsync: this, duration: _enterTotal)..forward();
+  /// 开场的唯一时间轴。不播开场时一开始就在终点。
+  ///
+  /// 时长照给定的走：默认的控制器在系统要求减少动态效果时会把时长压到 5%，那一次
+  /// 300 毫秒的淡入就成了一闪。
+  late final _opening = AnimationController(
+    vsync: this,
+    duration: Opening.total,
+    value: widget.opening ? 0 : 1,
+    animationBehavior: AnimationBehavior.preserve,
+  );
+
+  /// 磁贴的慢浮动，开场里磁贴落定以后才开始。
+  late final _float = AnimationController(vsync: this, duration: _floatPeriod);
+
+  /// 系统要求减少动态效果。
+  bool _reduced = false;
+
+  /// 开场照「减少动态效果」播：各部分直接在终态，整页一次淡入。
+  bool _reducedRun = false;
+
+  /// 开场播完或被跳过。之前按钮不接点击，点屏幕任意处跳到终态。
+  late bool _done = !widget.opening;
 
   bool _signingIn = false;
 
-  /// 三段各取 [Motion.enter]，前后错开 [_stagger]。
-  static const _stagger = Duration(milliseconds: 80);
-  static final _enterTotal = Motion.enter + _stagger * 2;
+  @override
+  void initState() {
+    super.initState();
+    _opening
+      ..addListener(_maybeFloat)
+      ..addStatusListener((status) {
+        if (status.isCompleted && !_done) setState(() => _done = true);
+      });
+    if (widget.opening) {
+      // 第一帧画完再起步：冷启动的第一帧常常要等，从 initState 就开始计时，开头那段
+      // 停顿会被吃掉。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _opening.forward();
+        ref.read(welcomeProvider.notifier).markOpeningPlayed();
+      });
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduced = Motion.reduced(context);
+    if (widget.opening && !_opening.isAnimating && _opening.value == 0 && _reduced) {
+      _reducedRun = true;
+      _opening.duration = Opening.reducedFade;
+    }
+    // 减少动态效果时静止。
+    if (_reduced) {
+      _float.stop();
+    } else {
+      _maybeFloat();
+    }
+  }
 
   @override
   void dispose() {
-    _enter.dispose();
+    _opening.dispose();
+    _float.dispose();
     super.dispose();
   }
+
+  /// 开场此刻的样子。
+  OpeningFrame get _frame => _reducedRun
+      ? OpeningFrame.end
+      : OpeningFrame.at(_opening.value * Opening.total.inMilliseconds);
+
+  /// 磁贴落定以后开始浮动；跳过时立即开始。浮动从 0 起，与落定的位置接上。
+  void _maybeFloat() {
+    if (_float.isAnimating || _reduced) return;
+    if (_opening.isCompleted || _frame.floating) _float.repeat();
+  }
+
+  void _skip() => _opening.value = 1;
 
   Future<void> _signIn() async {
     setState(() => _signingIn = true);
@@ -65,26 +138,59 @@ class _WelcomePageState extends ConsumerState<WelcomePage> with TickerProviderSt
     if (done) await ref.read(welcomeProvider.notifier).dismiss();
   }
 
-  /// 第 [i] 段的进场：淡入，并从下方 [Gap.l] 处上移到位。减少动态效果时只淡入。
-  Widget _rise(int i, Widget child) {
-    final total = _enterTotal.inMicroseconds;
-    final start = (_stagger * i).inMicroseconds / total;
-    final end = (_stagger * i + Motion.enter).inMicroseconds / total;
-    final t = CurvedAnimation(
-      parent: _enter,
-      curve: Interval(start, end, curve: Motion.enterCurve),
+  /// 随开场显现：[progress] 从 0 到 1，淡入并从下方 [rise] 处上移到位。
+  Widget _reveal(double Function(OpeningFrame) progress, double rise, Widget child) =>
+      AnimatedBuilder(
+        animation: _opening,
+        builder: (context, child) {
+          final t = progress(_frame);
+          return Opacity(
+            opacity: t,
+            child: rise == 0
+                ? child
+                : Transform.translate(offset: Offset(0, (1 - t) * rise), child: child),
+          );
+        },
+        child: child,
+      );
+
+  /// 减少动态效果时的开场：整页一次淡入。
+  Widget _pageFade(Widget child) => AnimatedBuilder(
+    animation: _opening,
+    builder: (context, child) => Opacity(
+      opacity: _reducedRun ? Opening.enterCurve.transform(_opening.value) : 1,
+      child: child,
+    ),
+    child: child,
+  );
+
+  /// 标语：一个字一个字地上升、淡入。读屏读整句。
+  Widget _title(String text) {
+    const style = TextStyle(
+      color: Colors.white,
+      fontSize: 44,
+      fontWeight: FontWeight.w700,
+      height: 1.1,
+      letterSpacing: 44 * -0.02,
     );
-    final reduced = Motion.reduced(context);
-    return AnimatedBuilder(
-      animation: t,
-      builder: (context, child) => Opacity(
-        opacity: t.value,
-        child: Transform.translate(
-          offset: Offset(0, reduced ? 0 : (1 - t.value) * Gap.l),
-          child: child,
+    return Semantics(
+      label: text,
+      header: true,
+      child: ExcludeSemantics(
+        child: Text.rich(
+          TextSpan(
+            children: [
+              for (final (i, char) in text.characters.indexed)
+                WidgetSpan(
+                  alignment: PlaceholderAlignment.baseline,
+                  baseline: TextBaseline.alphabetic,
+                  child: _reveal((f) => f.titleChar(i), 22, Text(char, style: style)),
+                ),
+            ],
+          ),
+          style: style,
         ),
       ),
-      child: child,
     );
   }
 
@@ -105,106 +211,150 @@ class _WelcomePageState extends ConsumerState<WelcomePage> with TickerProviderSt
       child: Theme(
         data: _lightTheme,
         child: Scaffold(
-          backgroundColor: _redDeep,
-          body: Stack(
-            children: [
-              const Positioned.fill(
-                child: RepaintBoundary(child: CustomPaint(painter: _Backdrop())),
-              ),
-              Positioned.fill(child: _Hero(scale: s)),
-              // 渐隐以下一直到屏幕底都是收尾色：底色的径向渐变在这一段还没到收尾色，
-              // 不铺这一块，渐隐的下沿会留一道浅色的接缝。
-              Positioned(
-                left: 0,
-                right: 0,
-                top: 620 * s,
-                bottom: 0,
-                child: const ColoredBox(color: _redDeep),
-              ),
-              // 主视觉下沿融进底色。
-              Positioned(
-                left: 0,
-                right: 0,
-                top: 360 * s,
-                height: 260 * s,
-                child: const IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [Color(0x005E1217), _redDeep],
-                        stops: [0, 0.7],
-                      ),
+          // 与系统启动画面同一个底色：开场第一帧只有它和正中的标志。
+          backgroundColor: _red,
+          body: _pageFade(
+            Stack(
+              children: [
+                Positioned.fill(
+                  child: _reveal(
+                    (f) => f.backdrop,
+                    0,
+                    const RepaintBoundary(child: CustomPaint(painter: _Backdrop())),
+                  ),
+                ),
+                Positioned.fill(
+                  child: _Hero(scale: s, opening: _opening, float: _float, frame: () => _frame),
+                ),
+                Positioned.fill(
+                  child: _reveal(
+                    (f) => f.shade,
+                    0,
+                    Stack(
+                      children: [
+                        // 渐隐以下一直到屏幕底都是收尾色：底色的径向渐变在这一段还没到
+                        // 收尾色，不铺这一块，渐隐的下沿会留一道浅色的接缝。
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          top: 620 * s,
+                          bottom: 0,
+                          child: const ColoredBox(color: _redDeep),
+                        ),
+                        // 主视觉下沿融进底色。
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          top: 360 * s,
+                          height: 260 * s,
+                          child: const IgnorePointer(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [Color(0x005E1217), _redDeep],
+                                  stops: [0, 0.7],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
-              ),
-              Positioned(
-                left: 24,
-                right: 24,
-                bottom: media.padding.bottom + 34,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _rise(
-                      0,
-                      Text(
-                        l10n.welcomeTitle,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 44,
-                          fontWeight: FontWeight.w700,
-                          height: 1.1,
-                          letterSpacing: 44 * -0.02,
+                Positioned(
+                  left: 24,
+                  right: 24,
+                  bottom: media.padding.bottom + 34,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: AnimatedBuilder(
+                          animation: _opening,
+                          builder: (context, child) {
+                            final f = _frame;
+                            return _FlyingMark(
+                              from: media.size.center(Offset.zero),
+                              travel: f.markTravel,
+                              diameter: f.markDiameter,
+                              child: child!,
+                            );
+                          },
+                          child: const ExcludeSemantics(
+                            child: BrandMark(diameter: Opening.markDiameter),
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                    _rise(
-                      1,
-                      Text(
-                        l10n.welcomeSubtitle,
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.72),
-                          fontSize: 16,
-                          height: 1.5,
+                      const SizedBox(height: Opening.markGap),
+                      _title(l10n.welcomeTitle),
+                      const SizedBox(height: 10),
+                      _reveal(
+                        (f) => f.subtitle,
+                        10,
+                        Text(
+                          l10n.welcomeSubtitle,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.72),
+                            fontSize: 16,
+                            height: 1.5,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 26),
-                    _rise(
-                      2,
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          RucButton(
-                            label: l10n.welcomeSignIn,
-                            busy: _signingIn,
-                            onPressed: _signIn,
-                          ),
-                          const SizedBox(height: Gap.xs),
-                          TextButton(
-                            onPressed: _signingIn
-                                ? null
-                                : () => ref.read(welcomeProvider.notifier).dismiss(),
-                            style: TextButton.styleFrom(
-                              minimumSize: const Size.fromHeight(48),
-                              foregroundColor: _browseColor,
-                              shape: rucShape(Radii.control),
+                      const SizedBox(height: 26),
+                      IgnorePointer(
+                        ignoring: !_done,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _reveal(
+                              (f) => f.signIn,
+                              16,
+                              RucButton(
+                                label: l10n.welcomeSignIn,
+                                busy: _signingIn,
+                                onPressed: _signIn,
+                              ),
                             ),
-                            child: Text(
-                              l10n.welcomeBrowse,
-                              style: context.type.button.copyWith(color: _browseColor),
+                            const SizedBox(height: Gap.xs),
+                            _reveal(
+                              (f) => f.browse,
+                              0,
+                              TextButton(
+                                onPressed: _signingIn
+                                    ? null
+                                    : () => ref.read(welcomeProvider.notifier).dismiss(),
+                                style: TextButton.styleFrom(
+                                  minimumSize: const Size.fromHeight(48),
+                                  foregroundColor: _browseColor,
+                                  shape: rucShape(Radii.control),
+                                ),
+                                child: Text(
+                                  l10n.welcomeBrowse,
+                                  style: context.type.button.copyWith(color: _browseColor),
+                                ),
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-            ],
+                // 开场中点屏幕任意处跳到终态。盖在最上面，这一下不会同时点到按钮。
+                if (!_done)
+                  Positioned.fill(
+                    child: GestureDetector(
+                      key: const ValueKey('welcome-opening-skip'),
+                      behavior: HitTestBehavior.opaque,
+                      onTapDown: (_) => _skip(),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -244,38 +394,20 @@ class _Backdrop extends CustomPainter {
 /// 画布上：舞台左右各出屏 40、上 20、高 520，透视距离 1100，透视原点在舞台正中；
 /// 400×600 的磁贴平面中心放在舞台的 (58%, 42%)，先 rotateX 50°、再 rotateZ −30°、
 /// 放大 1.05。整组再按屏宽缩放。
-class _Hero extends StatefulWidget {
-  const _Hero({required this.scale});
+///
+/// 平面本身不动；开场里磁贴在平面里沿法线落下，之后慢浮动。
+class _Hero extends StatelessWidget {
+  const _Hero({
+    required this.scale,
+    required this.opening,
+    required this.float,
+    required this.frame,
+  });
 
   final double scale;
-
-  @override
-  State<_Hero> createState() => _HeroState();
-}
-
-/// 每张磁贴在 Z 方向浮动的幅度与周期。
-const _floatHeight = 18.0;
-const _floatPeriod = Duration(seconds: 7);
-
-class _HeroState extends State<_Hero> with SingleTickerProviderStateMixin {
-  late final _float = AnimationController(vsync: this, duration: _floatPeriod);
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // 减少动态效果时静止。
-    if (Motion.reduced(context)) {
-      _float.stop();
-    } else if (!_float.isAnimating) {
-      _float.repeat();
-    }
-  }
-
-  @override
-  void dispose() {
-    _float.dispose();
-    super.dispose();
-  }
+  final Animation<double> opening;
+  final Animation<double> float;
+  final OpeningFrame Function() frame;
 
   static const _stageLeft = -40.0;
   static const _stageTop = 20.0;
@@ -290,13 +422,14 @@ class _HeroState extends State<_Hero> with SingleTickerProviderStateMixin {
     const center = Offset(_stageLeft + _stageWidth * 0.58, _stageTop + _stageHeight * 0.42);
     // 与 CSS 的 perspective 同一个矩阵：离观者越近（z 越大）越大。
     final perspective = Matrix4.identity()..setEntry(3, 2, -1 / _perspective);
-    return Matrix4.diagonal3Values(widget.scale, widget.scale, 1)
+    return Matrix4.diagonal3Values(scale, scale, 1)
       ..multiply(Matrix4.translationValues(origin.dx, origin.dy, 0))
       ..multiply(perspective)
       ..multiply(Matrix4.translationValues(center.dx - origin.dx, center.dy - origin.dy, 0))
       ..multiply(Matrix4.rotationX(50 * math.pi / 180))
       ..multiply(Matrix4.rotationZ(-30 * math.pi / 180))
-      ..multiply(Matrix4.diagonal3Values(1.05, 1.05, 1.05))
+      // 与 CSS 的 scale(1.05) 一样只放大平面，不放大法线方向：磁贴离平面的高度照给定的值。
+      ..multiply(Matrix4.diagonal3Values(1.05, 1.05, 1))
       ..multiply(Matrix4.translationValues(-_planeWidth / 2, -_planeHeight / 2, 0));
   }
 
@@ -313,7 +446,7 @@ class _HeroState extends State<_Hero> with SingleTickerProviderStateMixin {
               child: SizedBox(
                 width: _planeWidth,
                 height: _planeHeight,
-                child: _Plane(float: _float),
+                child: _Plane(opening: opening, float: float, frame: frame),
               ),
             ),
           ),
@@ -325,9 +458,11 @@ class _HeroState extends State<_Hero> with SingleTickerProviderStateMixin {
 
 /// 磁贴平面：两列网格，第一张横跨两列，整组在平面里上下居中。
 class _Plane extends StatelessWidget {
-  const _Plane({required this.float});
+  const _Plane({required this.opening, required this.float, required this.frame});
 
+  final Animation<double> opening;
   final Animation<double> float;
+  final OpeningFrame Function() frame;
 
   @override
   Widget build(BuildContext context) {
@@ -338,9 +473,14 @@ class _Plane extends StatelessWidget {
     final gradeTint = course[9];
     const colors = RucColors.light;
 
-    // 六张的浮动相位（秒）：课程、校园卡、电量、研讨室、成绩、周次。
-    Widget card(int phase, _Sample sample) =>
-        _Floating(float: float, phase: phase, child: _SampleCard(sample: sample));
+    // 六张按顺序：课程、校园卡、电量、研讨室、成绩、周次。
+    final motion = Listenable.merge([opening, float]);
+    Widget card(int index, _Sample sample) => _Floating(
+      motion: motion,
+      float: float,
+      drop: () => frame().card(index),
+      child: _SampleCard(sample: sample),
+    );
 
     const gap = 16.0;
     Widget row(Widget a, Widget? b) => IntrinsicHeight(
@@ -374,7 +514,7 @@ class _Plane extends StatelessWidget {
           const SizedBox(height: gap),
           row(
             card(
-              2,
+              1,
               _Sample(
                 gradient: const LinearGradient(
                   begin: Alignment.topLeft,
@@ -390,7 +530,7 @@ class _Plane extends StatelessWidget {
               ),
             ),
             card(
-              4,
+              2,
               _Sample(
                 background: colors.electricity,
                 foreground: colors.onElectricity,
@@ -404,7 +544,7 @@ class _Plane extends StatelessWidget {
           const SizedBox(height: gap),
           row(
             card(
-              1,
+              3,
               _Sample(
                 background: colors.surface,
                 foreground: colors.textPrimary,
@@ -415,7 +555,7 @@ class _Plane extends StatelessWidget {
               ),
             ),
             card(
-              3,
+              4,
               _Sample(
                 background: gradeTint.surface,
                 foreground: gradeTint.text,
@@ -447,26 +587,54 @@ class _Plane extends StatelessWidget {
   }
 }
 
-/// 一张磁贴在 Z 方向的浮动：0 到 [_floatHeight] 之间往复，缓入缓出，按 [phase] 秒
-/// 提前。
-class _Floating extends StatelessWidget {
-  const _Floating({required this.float, required this.phase, required this.child});
+/// 每张磁贴在 Z 方向浮动的幅度与周期。
+const _floatHeight = 18.0;
+const _floatPeriod = Duration(seconds: 7);
 
+/// 一张磁贴离平面的高度：开场里从上方落下，之后六张同步在 0 到 [_floatHeight] 之间
+/// 缓入缓出地往复。
+class _Floating extends StatelessWidget {
+  const _Floating({
+    required this.motion,
+    required this.float,
+    required this.drop,
+    required this.child,
+  });
+
+  /// 开场与浮动，哪个动都要重算。
+  final Listenable motion;
   final Animation<double> float;
-  final int phase;
+  final CardDrop Function() drop;
   final Widget child;
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-        animation: float,
-        builder: (context, child) {
-          final cycle = float.value + phase / _floatPeriod.inSeconds;
-          final z = _floatHeight * (1 - math.cos(2 * math.pi * cycle)) / 2;
-          return Transform(transform: Matrix4.translationValues(0, 0, z), child: child);
-        },
-        // 内容本身不变：每帧只换外面的变换，不重画字。
-        child: RepaintBoundary(child: child),
+    animation: motion,
+    builder: (context, child) {
+      final d = drop();
+      final z = d.z + _floatHeight * (1 - math.cos(2 * math.pi * float.value)) / 2;
+      return Opacity(
+        opacity: d.opacity,
+        child: Transform(
+          transform: Matrix4.translationValues(0, 0, z),
+          child: Stack(
+            // 约束原样交给磁贴：网格里同一行的两张要被撑到一样高。
+            fit: StackFit.passthrough,
+            children: [
+              Positioned.fill(
+                child: DecoratedBox(
+                  decoration: ShapeDecoration(shape: rucShape(22), shadows: [d.shadow]),
+                ),
+              ),
+              child!,
+            ],
+          ),
+        ),
       );
+    },
+    // 内容本身不变：每帧只换外面的变换与阴影，不重画字。
+    child: RepaintBoundary(child: child),
+  );
 }
 
 enum _LineKind { meta, title, figure }
@@ -523,9 +691,6 @@ class _SampleCard extends StatelessWidget {
         color: sample.background,
         gradient: sample.gradient,
         shape: rucShape(22),
-        shadows: const [
-          BoxShadow(color: Color(0x552A0508), offset: Offset(0, 30), blurRadius: 40),
-        ],
       ),
       // 内容贴底：横跨两列的那张由内容撑高（至少 118），同一行的两张一样高。
       child: Stack(
@@ -573,4 +738,81 @@ class _SampleCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 标志：终态在槽位里，开场里从屏幕正中 [from]（全局坐标）沿 [travel] 的比例走向
+/// 槽位，直径是 [diameter]。
+///
+/// 槽位的位置要等排版完才知道，所以在绘制时才算：第一帧 [travel] 为零，与排版结果无关，
+/// 标志一定在屏幕正中，与系统启动画面重合。
+class _FlyingMark extends SingleChildRenderObjectWidget {
+  const _FlyingMark({
+    required this.from,
+    required this.travel,
+    required this.diameter,
+    required super.child,
+  });
+
+  final Offset from;
+  final Offset travel;
+  final double diameter;
+
+  @override
+  _RenderFlyingMark createRenderObject(BuildContext context) =>
+      _RenderFlyingMark(from, travel, diameter);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderFlyingMark renderObject) {
+    renderObject
+      ..from = from
+      ..travel = travel
+      ..diameter = diameter;
+  }
+}
+
+class _RenderFlyingMark extends RenderProxyBox {
+  _RenderFlyingMark(this._from, this._travel, this._diameter);
+
+  Offset _from;
+  set from(Offset value) {
+    if (value == _from) return;
+    _from = value;
+    markNeedsPaint();
+  }
+
+  Offset _travel;
+  set travel(Offset value) {
+    if (value == _travel) return;
+    _travel = value;
+    markNeedsPaint();
+  }
+
+  double _diameter;
+  set diameter(double value) {
+    if (value == _diameter) return;
+    _diameter = value;
+    markNeedsPaint();
+  }
+
+  /// 从槽位到此刻标志所在的变换。
+  Matrix4 get _transform {
+    final center = size.center(Offset.zero);
+    final slot = localToGlobal(center);
+    // 此刻标志中心离槽位中心的距离：从正中出发，已走过 travel 的比例。
+    final shift = Offset(
+      (_from.dx - slot.dx) * (1 - _travel.dx),
+      (_from.dy - slot.dy) * (1 - _travel.dy),
+    );
+    final scale = _diameter / size.width;
+    return Matrix4.translationValues(center.dx + shift.dx, center.dy + shift.dy, 0)
+      ..scaleByDouble(scale, scale, 1, 1)
+      ..translateByDouble(-center.dx, -center.dy, 0, 1);
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) =>
+      context.pushTransform(needsCompositing, offset, _transform, super.paint);
+
+  @override
+  void applyPaintTransform(RenderBox child, Matrix4 transform) => transform.multiply(_transform);
 }

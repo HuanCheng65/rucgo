@@ -10,7 +10,10 @@ abstract final class OnboardingKeys {
   /// 看过「今天」页磁贴上的那条就地提示：点了「知道了」或长按过磁贴。
   static const tileTipSeen = 'onboarding.tileTipSeen';
 
-  static const all = {welcomeSeen, tileTipSeen};
+  /// 欢迎页的开场播过：开始播就记下，中途退出、下次再打开也直接是终态。
+  static const openingPlayed = 'onboarding.openingPlayed';
+
+  static const all = {welcomeSeen, tileTipSeen, openingPlayed};
 }
 
 /// 启动时要不要先给欢迎页。
@@ -34,6 +37,13 @@ class WelcomeNotifier extends AsyncNotifier<bool> {
     await ref.read(preferencesProvider).setBool(OnboardingKeys.welcomeSeen, true);
     state = const AsyncData(false);
   }
+
+  /// 欢迎页的开场播过没有。
+  bool get openingPlayed =>
+      ref.read(preferencesProvider).getBool(OnboardingKeys.openingPlayed) ?? false;
+
+  Future<void> markOpeningPlayed() =>
+      ref.read(preferencesProvider).setBool(OnboardingKeys.openingPlayed, true);
 }
 
 final welcomeProvider =
