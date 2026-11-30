@@ -23,6 +23,7 @@ import '../update/update_provider.dart';
 import '../update/update_state.dart';
 import 'activities/activity_page.dart';
 import 'assistant/assistant_page.dart';
+import 'assistant/remi.dart';
 import 'booking/my_reservations_page.dart';
 import 'browser/browser_pill.dart';
 import 'async_view.dart';
@@ -399,18 +400,25 @@ class _AppShellState extends ConsumerState<AppShell>
 }
 
 /// 底栏右侧的助手圆钮：直径等于底栏高度，与底栏同一种玻璃（见 [floatingGlassSettings]）。
+/// 里面是待命的 [Remi]，点一下它打个招呼，同时展开助手页。
 ///
 /// 按压用全应用统一的缩到 0.92（[RucPressScale]），库自带的按压放大与拉伸关掉，免得
 /// 两套反馈叠在一起。
-class _AssistantButton extends StatelessWidget {
+class _AssistantButton extends StatefulWidget {
   const _AssistantButton({required this.onTap});
 
   /// 带上圆钮此刻在屏幕上的位置：助手页从这里展开，返回时收回这里。
   final ValueChanged<Rect> onTap;
 
   @override
+  State<_AssistantButton> createState() => _AssistantButtonState();
+}
+
+class _AssistantButtonState extends State<_AssistantButton> {
+  int _greetings = 0;
+
+  @override
   Widget build(BuildContext context) {
-    final c = context.colors;
     final label = L10n.of(context).assistantTitle;
     return RucPressScale(
       child: GlassButton(
@@ -424,10 +432,11 @@ class _AssistantButton extends StatelessWidget {
         stretch: 0,
         label: label,
         onTap: () {
+          setState(() => _greetings++);
           final box = context.findRenderObject()! as RenderBox;
-          onTap(box.localToGlobal(Offset.zero) & box.size);
+          widget.onTap(box.localToGlobal(Offset.zero) & box.size);
         },
-        icon: Icon(Icons.auto_awesome_outlined, size: 24, color: c.textPrimary),
+        icon: Remi(size: 38, greetings: _greetings),
       ),
     );
   }
