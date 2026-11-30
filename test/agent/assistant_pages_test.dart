@@ -10,13 +10,16 @@ import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/prompt.dart';
 import 'package:rucgo/agent/sse.dart';
+import 'package:rucgo/agent/terms.dart';
 import 'package:rucgo/design/page_transitions.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/state/assistant.dart';
 import 'package:rucgo/state/smartcard.dart';
+import 'package:rucgo/systems/graduate/timetable.dart';
 import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/systems/smartcard/smartcard.dart';
+import 'package:rucgo/systems/undergraduate/transcript.dart';
 import 'package:rucgo/ui/assistant/assistant_page.dart';
 import 'package:rucgo/ui/assistant/assistant_settings_page.dart';
 import 'package:rucgo/ui/today/tiles/tile_specs.dart';
@@ -100,7 +103,51 @@ Future<_FixedConfig> _show(
 
 final _nav = TodayNav(openCard: () {}, openTimetable: () {});
 
+const _fall = Term(code: '2026-2027-1', name: '2026-2027学年秋季学期');
+
+FakeData _grades({int withheld = 0}) => FakeData(
+      level: () async => StudyLevel.undergraduate,
+      transcript: () async => UndergradTranscript(const [
+        UndergradTerm(name: '2026-2027学年秋季学期', earnedCredits: 3, gpa: '4.00', gradedCredits: 3, gradedPoints: 12, courses: [
+          UndergradCourse(name: '数据结构', category: '', nature: '必修', credits: 3, score: '93', gradePoint: 4.0),
+        ]),
+      ], withheld: withheld),
+      onTimetableTerms: () async => (terms: const [_fall], current: _fall),
+      onTermCourses: (_) async => ['数据结构', '操作系统', '编译原理'],
+      onCachedCurrentTerm: (_) async => const CurrentTerm(term: _fall, code: '2026-2027-1', week: 13),
+    );
+
 void main() {
+  for (final withheld in [0, 1]) {
+    testWidgets('成绩：同一轮两次一样的调用只出一步一张卡，卡上写还没出的课；下一问照常（没评教 $withheld 门）', (tester) async {
+      final model = ScriptedModel([
+        [calls([('c1', 'grades_search', {'term': '2026-2027-1'}), ('c2', 'grades_search', {'term': ' 2026-2027-1 ', 'course': ''})])],
+        [const TextDelta('本学期出了 1 门。'), done],
+        [const TextDelta('好。'), done],
+      ]);
+      await _show(tester, AssistantPage(nav: _nav), model: model, data: _grades(withheld: withheld));
+      await tester.enterText(find.byType(TextField), '这学期成绩出了吗');
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      // 本学期与第几周写在这一问的 <context> 里。
+      expect(model.requests.first.last.content, contains('本学期：2026-2027-1（2026-2027学年秋季学期），第 13 周'));
+      expect(find.text('数据结构'), findsOneWidget);
+      expect(find.text(withheld == 0 ? '还没出：操作系统、编译原理' : '还没出或待评教：操作系统、编译原理'), findsOneWidget);
+      final tools = model.requests[1].where((m) => m.role == ChatRole.tool).toList();
+      expect([for (final m in tools) m.toolCallId], ['c1', 'c2']);
+      await tester.enterText(find.byType(TextField), '好的');
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(model.requests, hasLength(3));
+      expect(find.text('好。'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('没设置模型服务时给出「设置模型服务」', (tester) async {
     await _show(tester, AssistantPage(nav: _nav), config: _empty);
     expect(find.text('设置模型服务后即可使用。'), findsOneWidget);

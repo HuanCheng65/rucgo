@@ -319,6 +319,9 @@ class ToolBox {
   /// 这次调用没做成时能不能在界面上重试，见 [AgentTool.writes]。
   bool retryable(ToolCall call) => _find(call.name)?.writes == false;
 
+  /// 只查不改的工具：同一轮里参数一样的几次调用可以只执行一次，见 `AgentLoop`。
+  bool readOnly(ToolCall call) => _find(call.name)?.writes == false;
+
   StepTopic topic(ToolCall call) {
     final tool = _find(call.name);
     if (tool == null) return const UnknownTopic();

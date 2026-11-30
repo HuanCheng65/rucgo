@@ -41,9 +41,52 @@ class EchoTool extends AgentTool {
   }
 }
 
+class WriteEcho extends EchoTool {
+  WriteEcho() : super('write');
+
+  @override
+  bool get writes => true;
+}
+
 ToolBox box(List<AgentTool> tools) => ToolBox(tools, context: contextWith(FakeData()));
 
 void main() {
+  test('同一轮里同一只读工具、参数规范化后一样：只执行一次，每个调用编号都有结果，界面只出一步', () async {
+    final tool = EchoTool('echo');
+    final model = ScriptedModel([
+      [
+        calls([
+          ('c1', 'echo', {'x': 'a', 'y': null}),
+          ('c2', 'echo', {'x': ' a ', 'z': ''}),
+          ('c3', 'echo', {'x': 'b'}),
+        ]),
+      ],
+      [const TextDelta('好。'), done],
+    ]);
+    final events = await AgentLoop(model: model, tools: box([tool]))
+        .run(const [ChatMessage.system('s'), ChatMessage.user('q')], cancelled: Completer<void>().future)
+        .toList();
+    expect(tool.log.where((l) => l.startsWith('start')), ['start a', 'start b']);
+    expect([for (final e in events.whereType<StepStarted>()) e.callId], ['c1', 'c3']);
+    expect([for (final e in events.whereType<StepFinished>()) e.callId], unorderedEquals(['c1', 'c3']));
+    final sent = model.requests[1].where((m) => m.role == ChatRole.tool).toList();
+    expect([for (final m in sent) m.toolCallId], ['c1', 'c2', 'c3']);
+    expect(sent[1].content, sent[0].content);
+  });
+
+  test('写工具参数一样也每次都执行：每次是一件事', () async {
+    final tool = WriteEcho();
+    final model = ScriptedModel([
+      [calls([('c1', 'write', {'x': 'a'}), ('c2', 'write', {'x': 'a'})])],
+      [const TextDelta('好。'), done],
+    ]);
+    final events = await AgentLoop(model: model, tools: box([tool]))
+        .run(const [ChatMessage.system('s'), ChatMessage.user('q')], cancelled: Completer<void>().future)
+        .toList();
+    expect(tool.log.where((l) => l.startsWith('start')), hasLength(2));
+    expect(events.whereType<StepStarted>(), hasLength(2));
+  });
+
 
   test('单独一个 ask_user：记下这条回复、交出问题与选项，这一问停下，不再请求', () async {
     final model = ScriptedModel([
