@@ -121,17 +121,25 @@ jobs:
           path: /usr/local/lib/android/sdk/ndk/28.2.13676358
           key: android-ndk-28.2.13676358
 
-      - name: 限制 Gradle 内存
-        # 仓库里给 Gradle 开的 8G 堆是按本机配的。私有仓库的托管机只有 2 核、7 GB
-        # 左右内存，照这个配置会把机器顶满，runner 被关掉。用户目录的配置优先于
-        # 仓库的，只在 CI 上调小；Kotlin 在 Gradle 进程里编译，不另起守护进程。
+      - name: 按机器内存设 Gradle
+        # 仓库里给 Gradle 开的 8G 堆是按本机配的。托管机公开仓库是 4 核 16 GB，
+        # 私有仓库只有 2 核 7 GB 左右，照仓库配置会把后者顶满、runner 被关掉。
+        # 用户目录的配置优先于仓库的，只在 CI 上按实际内存改。
         run: |
+          mem_gb=$(awk '/MemTotal/ { print int($2 / 1048576) }' /proc/meminfo)
           mkdir -p ~/.gradle
-          {
-            echo "org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=768m -XX:+HeapDumpOnOutOfMemoryError"
-            echo "org.gradle.workers.max=2"
-            echo "kotlin.compiler.execution.strategy=in-process"
-          } >> ~/.gradle/gradle.properties
+          if (( mem_gb >= 14 )); then
+            echo "org.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1536m -XX:+HeapDumpOnOutOfMemoryError" >> ~/.gradle/gradle.properties
+          else
+            {
+              echo "org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=768m -XX:+HeapDumpOnOutOfMemoryError"
+              echo "org.gradle.workers.max=2"
+              # Kotlin 在 Gradle 进程里编译，不另起守护进程。
+              echo "kotlin.compiler.execution.strategy=in-process"
+            } >> ~/.gradle/gradle.properties
+          fi
+          echo "内存 ${mem_gb} GB，$(nproc) 核"
+          cat ~/.gradle/gradle.properties
 
       - name: 打包
         run: tool/build_release.sh --target-platform ${{ matrix.platform }}
