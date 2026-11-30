@@ -76,12 +76,17 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          # 缓存 ~/.gradle 的依赖与 wrapper，键取 android 下 gradle 文件的哈希。
+          cache: gradle
 
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: 3.47.2
           channel: stable
           cache: true
+          # 打包会往 SDK 里补下安卓的引擎产物。check 用的那份缓存里没有，且同一个键
+          # 只保存一次，所以这里另起一个键，让补齐后的 SDK 也能缓存下来。
+          cache-key: flutter-:os:-:channel:-:version:-:arch:-:hash:-android
 
       - name: 取依赖、生成本地化
         run: |
@@ -108,6 +113,25 @@ jobs:
             echo "keyAlias=rucgo"
             echo "keyPassword=$KEY_PASSWORD"
           } > ~/.android/rucgo-release.properties
+
+      # Flutter 3.47.2 要的 NDK r28c 托管机上没有，每次打包都要现下 1 GB 多。
+      # 升级 Flutter 时 NDK 版本可能跟着变，这里要一起改。
+      - uses: actions/cache@v4
+        with:
+          path: /usr/local/lib/android/sdk/ndk/28.2.13676358
+          key: android-ndk-28.2.13676358
+
+      - name: 限制 Gradle 内存
+        # 仓库里给 Gradle 开的 8G 堆是按本机配的。私有仓库的托管机只有 2 核、7 GB
+        # 左右内存，照这个配置会把机器顶满，runner 被关掉。用户目录的配置优先于
+        # 仓库的，只在 CI 上调小；Kotlin 在 Gradle 进程里编译，不另起守护进程。
+        run: |
+          mkdir -p ~/.gradle
+          {
+            echo "org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=768m -XX:+HeapDumpOnOutOfMemoryError"
+            echo "org.gradle.workers.max=2"
+            echo "kotlin.compiler.execution.strategy=in-process"
+          } >> ~/.gradle/gradle.properties
 
       - name: 打包
         run: tool/build_release.sh --target-platform ${{ matrix.platform }}
