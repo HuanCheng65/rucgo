@@ -139,7 +139,7 @@ class FakeData implements AssistantData {
   @override
   Future<List<ReserveOrder>> communityOrders() => _need(orders, 'communityOrders')();
   @override
-  Future<({List<Term> terms, Term? current})> timetableTerms() => _need(onTimetableTerms, 'timetableTerms')();
+  Future<({List<Term> terms, Term? current})> timetableTerms(DateTime today) => _need(onTimetableTerms, 'timetableTerms')();
   @override
   Future<List<String>> termCourses(Term term) => _need(onTermCourses, 'termCourses')(term);
   @override

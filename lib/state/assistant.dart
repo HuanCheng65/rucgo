@@ -243,7 +243,7 @@ class ProviderAssistantData implements AssistantData {
   Future<List<ReserveOrder>> communityOrders() => _get(reserveOrdersProvider.future);
 
   @override
-  Future<({List<Term> terms, Term? current})> timetableTerms() async {
+  Future<({List<Term> terms, Term? current})> timetableTerms(DateTime today) async {
     switch (await studyLevel()) {
       case StudyLevel.undergraduate:
         final repo = _container.read(undergraduateRepositoryProvider);
@@ -251,9 +251,10 @@ class ProviderAssistantData implements AssistantData {
         final code = repo.currentTermCode;
         return (terms: terms, current: code == null ? null : terms.firstWhere((t) => t.code == code));
       case StudyLevel.graduate:
-        // 研究生系统没有「本学期」的标记，课表页默认显示的第一个就是本学期。
-        final terms = await _container.read(graduateRepositoryProvider).terms();
-        return (terms: terms, current: terms.firstOrNull);
+        final repo = _container.read(graduateRepositoryProvider);
+        final terms = await repo.terms();
+        final current = await graduateCurrentTerm(terms, today, (t) async => (await repo.timetable(t)).timetable.firstMonday);
+        return (terms: terms, current: current);
       case final level:
         throw StateError('当前身份（${level?.name ?? '未知'}）没有课表');
     }
@@ -285,7 +286,9 @@ class ProviderAssistantData implements AssistantData {
         code = undergradTermCode;
       case StudyLevel.graduate:
         final repo = _container.read(graduateRepositoryProvider);
-        current = (await repo.cachedTerms())?.value.firstOrNull;
+        final terms = (await repo.cachedTerms())?.value ?? const <Term>[];
+        current = await graduateCurrentTerm(
+            terms, today, (t) async => (await repo.cachedTimetable(t))?.value.timetable.firstMonday);
         source = repo;
         code = graduateTermCode;
       case _:

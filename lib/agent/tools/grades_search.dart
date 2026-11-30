@@ -52,7 +52,7 @@ class GradesSearchTool extends AgentTool {
     // 成绩照给，只是认不出本学期，本科的学期没有代码。
     ({List<Term> terms, Term? current})? book;
     try {
-      book = await data.timetableTerms();
+      book = await data.timetableTerms(context.today);
     } on Object catch (error) {
       missing.add(failureEntry('学期清单（认不出本学期，判断不了哪些课还没出成绩${level == StudyLevel.undergraduate ? '，学期没有代码' : ''}）', error));
     }

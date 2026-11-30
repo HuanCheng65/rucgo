@@ -36,6 +36,30 @@ void main() {
     expect(graduateTermCode(const Term(code: '20261', name: '2026-2027学年 第二学期')), isNull);
   });
 
+  group('研究生的本学期', () {
+    const next = Term(code: '20262', name: '2026-2027学年 第二学期');
+    const now = Term(code: '20261', name: '2026-2027学年 第一学期');
+    const last = Term(code: '20252', name: '2025-2026学年 第二学期');
+    final today = DateTime(2026, 11, 30, 15);
+    Future<DateTime?> Function(Term) starts(Map<String, DateTime?> m) => (t) async => m[t.code];
+
+    test('下学期清单提前开放：仍取开学日已到、开学最晚的本学期', () async {
+      final got = await graduateCurrentTerm([next, now, last], today,
+          starts({'20262': DateTime(2027, 2, 22), '20261': DateTime(2026, 9, 7), '20252': DateTime(2026, 2, 23)}));
+      expect(got, same(now));
+    });
+
+    test('开学当天算已开学；下学期课表还没排（拿不到开学日）就跳过它', () async {
+      expect(await graduateCurrentTerm([now, last], DateTime(2026, 9, 7, 8), starts({'20261': DateTime(2026, 9, 7)})), same(now));
+      expect(await graduateCurrentTerm([next, now], today, starts({'20261': DateTime(2026, 9, 7)})), same(now));
+    });
+
+    test('都拿不到开学日时才退回清单第一个', () async {
+      expect(await graduateCurrentTerm([next, now], today, starts({})), same(next));
+      expect(await graduateCurrentTerm(const [], today, starts({})), isNull);
+    });
+  });
+
   test('<context> 写本学期与第几周；没有代码时只写名字；取不到就不写这一行', () {
     final now = DateTime(2026, 11, 30, 9);
     String context(CurrentTerm? term) =>

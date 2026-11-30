@@ -40,9 +40,9 @@ abstract interface class AssistantData {
   /// 成长空间（办事大厅预约模块）的记录。
   Future<List<ReserveOrder>> communityOrders();
 
-  /// 课表的学期清单（新的在前）与本学期，学期代码是学校的写法。毕业了没有本学期时
-  /// [current] 为空。每次现取。
-  Future<({List<Term> terms, Term? current})> timetableTerms();
+  /// 课表的学期清单（新的在前）与 [today] 所在的本学期，学期代码是学校的写法。毕业
+  /// 了没有本学期时 current 为空。每次现取。
+  Future<({List<Term> terms, Term? current})> timetableTerms(DateTime today);
 
   /// [term] 这学期课表里的课程名，去重。每次现取。
   Future<List<String>> termCourses(Term term);
