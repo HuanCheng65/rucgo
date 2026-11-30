@@ -10,6 +10,7 @@ import '../../l10n/l10n.dart';
 import '../../state/dependencies.dart';
 import '../card/exchange_log_page.dart';
 import '../session_page.dart';
+import '../welcome/welcome_page.dart';
 import 'settings_widgets.dart';
 
 /// 排查问题用的两个工具。平时用不上，但出了问题要发给开发者的东西都在这里。
@@ -43,6 +44,10 @@ class DebugPage extends ConsumerWidget {
                 title: l10n.exchangesTitle,
                 subtitle: l10n.settingsExchangeLogHint,
                 onTap: () => push(const ExchangeLogPage()),
+              ),
+              SettingsTile(
+                title: l10n.debugReplayOpening,
+                onTap: () => Navigator.of(context).push(WelcomePage.replay()),
               ),
               SettingsTile(
                 title: l10n.debugBackgroundTitle,
