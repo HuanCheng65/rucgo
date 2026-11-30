@@ -1,0 +1,40 @@
+{
+  "note": "组件组合评测：真实问法 → 期望的组件与编号。数据固定（见 components_eval_test.dart 的假数据），今天是 2026-11-30 周一 10:00。layouts 是可以接受的排布，refs 是这些组件里合起来必须出现的编号，absent 是不该出现的编号。layouts 为空表示不该写组件。",
+  "cases": [
+    {
+      "say": "明天有什么安排",
+      "expect": [{"layouts": ["timeline"], "refs": ["c_1", "c_2"]}]
+    },
+    {
+      "say": "明天下午有课吗",
+      "expect": [{"layouts": ["timeline", "list", "group"], "refs": ["c_2"], "absent": ["c_1"]}]
+    },
+    {
+      "say": "明天下午订一间研讨室，两小时",
+      "expect": [
+        {"layouts": ["group", "timeline"], "refs": ["bk_1"]},
+        {"layouts": ["list"], "refs": ["sp_2"]}
+      ]
+    },
+    {
+      "say": "明天有什么安排，下午顺便约个研讨室",
+      "expect": [{"layouts": ["timeline"], "refs": ["c_1", "c_2", "bk_1"]}]
+    },
+    {
+      "say": "校园卡还有多少钱，宿舍电费还剩多少",
+      "expect": [{"layouts": ["compare", "group", "list"], "refs": ["bal_1", "pw_1"]}]
+    },
+    {
+      "say": "最近有什么通知",
+      "expect": [{"layouts": ["list"], "refs": ["n_1", "n_2"]}]
+    },
+    {
+      "say": "我约了哪些研讨室",
+      "expect": [{"layouts": ["list", "timeline"], "refs": ["bk_1"]}]
+    },
+    {
+      "say": "明天第一节课几点",
+      "expect": [{"layouts": ["timeline", "list", "group"], "refs": ["c_1"], "absent": ["c_2"]}]
+    }
+  ]
+}
