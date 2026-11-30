@@ -125,4 +125,22 @@ void main() {
     expect(m.rotation, 0);
     expect(m.lookY, -5);
   });
+
+  test('减少动态效果：换状态会通知重画', () {
+    final m = RemiMotion(RemiMood.thinking)..reduced = true;
+    var notified = 0;
+    m.addListener(() => notified++);
+    m.mood = RemiMood.done;
+    expect(notified, 1);
+    expect(m.smileOpacity, 1);
+  });
+
+  test('完成后 0.9 秒内转成出错：照样落定停下', () {
+    final m = RemiMotion(RemiMood.working)..mood = RemiMood.done;
+    _run(m, 0.3);
+    m.mood = RemiMood.error;
+    _run(m, 4);
+    expect(m.moving, isFalse);
+    expect(_off(m, RemiShape.cookie7), lessThan(1e-9));
+  });
 }

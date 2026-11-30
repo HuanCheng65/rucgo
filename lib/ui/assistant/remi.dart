@@ -205,9 +205,13 @@ class RemiMotion extends ChangeNotifier {
     _mood = value;
     _moodAt = now;
     if (_reduced) {
+      // 减少动态效果时没有 Ticker 在推，这里摆好就得通知重画。
       _snap();
+      notifyListeners();
       return;
     }
+    // 完成以后 0.9 秒内就换了状态的，不再回七瓣饼干那一步。
+    _doneReturned = true;
     switch (value) {
       case RemiMood.thinking:
         _retarget(RemiShape.cookie9);
