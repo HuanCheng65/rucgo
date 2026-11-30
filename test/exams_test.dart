@@ -5,11 +5,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
+import 'package:rucgo/reminders/reminder_plan.dart';
+import 'package:rucgo/reminders/reminder_scheduler.dart';
+import 'package:rucgo/reminders/reminder_settings.dart';
 import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/systems/json.dart';
 import 'package:rucgo/systems/undergraduate/exams.dart';
 import 'package:rucgo/systems/undergraduate/undergraduate_repository.dart';
 import 'package:rucgo/ui/courses/exams_page.dart';
+
+import 'support/reminders.dart';
 
 /// 批次与空表是真实回包；有考试的那张表是照网页模板合成的，见样本里的 `_note`。
 Map<String, dynamic> _fixture() => asJsonObject(
@@ -35,7 +40,10 @@ class _FakeRepo implements UndergraduateRepository {
       throw StateError('替身里没有 ${invocation.memberName}');
 }
 
-Future<void> _show(WidgetTester tester, String table) async {
+Future<ReminderScheduler> _show(WidgetTester tester, String table) async {
+  final prefs = MemoryPrefs();
+  final scheduler = ReminderScheduler(
+      port: FakeNotifications(), settings: ReminderSettings(prefs), locale: () => null);
   tester.view.physicalSize = const Size(390 * 3, 844 * 3);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
@@ -43,6 +51,8 @@ Future<void> _show(WidgetTester tester, String table) async {
     retry: (_, _) => null,
     overrides: [
       undergraduateRepositoryProvider.overrideWithValue(_FakeRepo(table)),
+      preferencesProvider.overrideWithValue(prefs),
+      reminderSchedulerProvider.overrideWithValue(scheduler),
     ],
     child: MaterialApp(
       localizationsDelegates: L10n.localizationsDelegates,
@@ -53,6 +63,7 @@ Future<void> _show(WidgetTester tester, String table) async {
     ),
   ));
   await tester.pumpAndSettle();
+  return scheduler;
 }
 
 void main() {
@@ -107,5 +118,25 @@ void main() {
     expect(find.text('公共教学二楼2101 · 座位 12'), findsOneWidget);
     expect(find.text('时间冲突'), findsNWidgets(2));
     expect(find.text('考场待定'), findsOneWidget);
+  });
+
+  testWidgets('右上角的铃铛按考试提醒开关换样子，点开是提醒设置', (tester) async {
+    final scheduler = await _show(tester, 'emptyTable');
+    // 考试提醒默认开着。
+    expect(find.byIcon(Icons.notifications_active_rounded), findsOneWidget);
+    expect(find.byTooltip('考试提醒：已开启'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.notifications_active_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('考试前'), findsOneWidget);
+    await tester.tap(find.text('考试前'));
+    await tester.pumpAndSettle();
+    expect(scheduler.settings.isOn(ReminderKind.exams), isFalse);
+
+    final NavigatorState navigator = tester.state(find.byType(Navigator));
+    navigator.pop();
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.notifications_none_rounded), findsOneWidget);
+    expect(find.byTooltip('考试提醒：未开启'), findsOneWidget);
   });
 }

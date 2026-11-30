@@ -49,7 +49,7 @@ final _spaces = _after(
   '明天下午有空的研讨间吗',
   'space_search',
   '{"date":"2026-12-01","from":"12:00","to":"18:00"}',
-  '{"date":"2026-12-01（周二）","window":"12:00-18:00","candidates":[{"id":"sp_1","place":"图书馆 · B301","type":"研讨间","people":"1-6 人","duration":"30-240 分钟","purposes":["学习讨论","自习"],"last_purpose":"自习","free":["14:00-18:00"],"history":"你约过 3 次"},{"id":"sp_2","place":"品园三楼讨论室","type":"学生社区空间","free":["15:00-17:00"]}]}',
+  '{"date":"2026-12-01（周二）","window":"12:00-18:00","candidates":[{"id":"sp_1","place":"图书馆 · B301","type":"研讨间","people":"1-6 人","duration":"30-240 分钟","purposes":["学习讨论","自习"],"last_purpose":"自习","free":["14:00-18:00"],"history":"你约过 3 次"},{"id":"sp_2","place":"品园三楼讨论室","type":"成长空间","free":["15:00-17:00"]}]}',
 );
 
 /// 约 B301 时缺了只能由用户给的时段。

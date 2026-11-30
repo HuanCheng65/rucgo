@@ -20,7 +20,7 @@ class DayOverviewTool extends AgentTool {
 
   @override
   String get description => '查看某一天或某几天的安排。合并五类：课程（含教室）、校历（调课、放假等）、'
-      '个人日程、考试、已有的预约（空间预约与社区空间）。'
+      '个人日程、考试、已有的预约（空间预约与成长空间）。'
       '问「今天有什么课」「明天几点上课」「这周有没有调课」「周五有考试吗」「我约了什么」时用。'
       '只给 date 查一天；给 from 和 to 查一段（最多 14 天）。都不给就查今天。'
       '某一类取不到时其余照样返回，缺的那类写在 missing 里。';
@@ -190,14 +190,14 @@ class DayOverviewTool extends AgentTool {
         missingKinds.add(DataKind.reservations);
       }
       try {
-        // 社区空间的记录只有一句拼好的时段，不带日期，分不到某一天，单列。
+        // 成长空间的记录只有一句拼好的时段，不带日期，分不到某一天，单列。
         for (final o in await data.communityOrders()) {
           if (!o.cancellable) continue;
           community.add({'place': o.resourceName, 'period': o.periodText, 'status': o.statusText});
           count(DataKind.communityReservations);
         }
       } on Object catch (error) {
-        missing.add(failureEntry('社区空间预约', error));
+        missing.add(failureEntry('成长空间预约', error));
         missingKinds.add(DataKind.communityReservations);
       }
     }
@@ -207,7 +207,7 @@ class DayOverviewTool extends AgentTool {
         'days': days.values.toList(),
         if (undated.isNotEmpty) 'exams_without_date': {'note': '学校系统给的考试时间里认不出日期，原样列出', 'items': undated},
         if (community.isNotEmpty)
-          'community_reservations': {'note': '社区空间的预约记录不带日期，这里是还在生效的几条', 'items': community},
+          'community_reservations': {'note': '成长空间的预约记录不带日期，这里是还在生效的几条', 'items': community},
         if (missing.isNotEmpty) 'missing': missing,
       },
       counts: counts,

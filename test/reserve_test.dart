@@ -148,7 +148,7 @@ void main() {
   });
 
   // 2026-11-29 取的「中关村校区学生社区成长空间预约」，去掉了联系人与须知原文。
-  group('学生社区空间', () {
+  group('成长空间', () {
     Map<String, dynamic> d(String name) => reserveObject(_fixture(name));
 
     test('资源详情：地址、须知、可约范围、约好后要填的申请表', () {

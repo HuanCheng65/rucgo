@@ -397,7 +397,7 @@ List<_Elsewhere> _elsewhere(L10n l10n, TodayNav nav) {
     _Elsewhere(
       icon: Icons.notifications_none_rounded,
       name: l10n.servicesExamReminders,
-      where: l10n.servicesWhereReminders,
+      where: l10n.servicesWhereExamReminders,
       open: reminders,
     ),
     _Elsewhere(

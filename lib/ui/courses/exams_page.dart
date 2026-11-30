@@ -5,9 +5,12 @@ import '../../design/components.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../reminders/reminder_plan.dart';
 import '../../state/academic.dart';
+import '../../state/reminders.dart';
 import '../../systems/undergraduate/exams.dart';
 import '../async_view.dart';
+import '../settings/reminders_page.dart';
 
 /// 考试安排：本学期各批次（通常就一个「期末考试」）的考试，按时间先后列。
 ///
@@ -16,6 +19,9 @@ import '../async_view.dart';
 /// 补考、几点开考）放在最上面，那是考前最要紧的几句话。
 ///
 /// 研究生的考试不在本科教务里排，研究生身份下这一页多半是空的。
+///
+/// 顶栏右边的铃铛通往提醒设置，进去后「考试前」那一行会闪一下；考试提醒开着时
+/// 铃铛是实心的。
 class ExamsPage extends ConsumerWidget {
   const ExamsPage({super.key});
 
@@ -23,10 +29,21 @@ class ExamsPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = L10n.of(context);
     final exams = ref.watch(examsProvider);
+    final remindersOn = ref.watch(reminderChoicesProvider).on[ReminderKind.exams]!;
 
     return Scaffold(
       body: RucPage(
         title: l10n.examsTitle,
+        actions: [
+          RucBarAction(
+            icon: remindersOn
+                ? Icons.notifications_active_rounded
+                : Icons.notifications_none_rounded,
+            tooltip: remindersOn ? l10n.examsRemindersOn : l10n.examsRemindersOff,
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => const RemindersPage(focus: ReminderKind.exams))),
+          ),
+        ],
         onRefresh: () => ref.refresh(examsProvider.future),
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [

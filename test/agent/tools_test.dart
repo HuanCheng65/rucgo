@@ -357,7 +357,7 @@ void main() {
         contextWith(data(), refs: refs),
       );
       final candidates = json(out)['candidates'] as List;
-      // B310 要 3 人以上，排除；社区空间只有一小时空着，不够两小时。
+      // B310 要 3 人以上，排除；成长空间只有一小时空着，不够两小时。
       expect([for (final c in candidates) c['place']], ['图书馆 · B305', '图书馆 · B301']);
       expect(candidates.first['history'], '你约过 3 次');
       // 可选用途是这个站点的真实清单；上次选的取最近一条记录的。
@@ -388,7 +388,7 @@ void main() {
       expect(b310['free'], ['10:00-22:00']);
     });
 
-    test('社区空间按可约的时段给出', () async {
+    test('成长空间按可约的时段给出', () async {
       final out = await const SpaceSearchTool().run(
         args({'date': '2026-12-01', 'kind': '社区', 'minutes': 60}),
         contextWith(data()),
@@ -402,6 +402,18 @@ void main() {
         contextWith(data()),
       );
       expect(json(long)['candidates'], isEmpty);
+    });
+
+    test('kind 写「成长空间」「成长」也查成长空间，不把剩下的「空间」当研讨间的筛选词', () async {
+      for (final kind in ['成长空间', '成长', '社区空间']) {
+        final out = await const SpaceSearchTool().run(
+          args({'date': '2026-12-01', 'kind': kind, 'minutes': 60}),
+          contextWith(data()),
+        );
+        final c = (json(out)['candidates'] as List).single;
+        expect(c['place'], '品园三楼讨论室', reason: kind);
+        expect(c['type'], '成长空间', reason: kind);
+      }
     });
 
     test('某一类取不到写进 missing，其余照常；不能查过去的日子', () async {

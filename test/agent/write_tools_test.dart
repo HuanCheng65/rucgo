@@ -200,7 +200,7 @@ void main() {
       expect(await fail('09:00', '17:00'), contains('30-240 分钟'));
     });
 
-    test('社区空间：按整段时段约，约完认出新的那一单', () async {
+    test('成长空间：按整段时段约，约完认出新的那一单', () async {
       List<ReserveSlot>? sent;
       var orders = <ReserveOrder>[];
       ReserveSlot slot(int id, int h) => ReserveSlot(timeId: id, date: _day, label: '$h:00-${h + 1}:00', from: Duration(hours: h), to: Duration(hours: h + 1), status: 1, margin: 1, total: 1, opensOn: null);
@@ -225,7 +225,7 @@ void main() {
       expect(bad.failure, contains('按整段时段约'));
     });
 
-    test('社区空间约成以后取不到记录：照样报约成，不给撤销', () async {
+    test('成长空间约成以后取不到记录：照样报约成，不给撤销', () async {
       var booked = false;
       final data = FakeData(
         onCommunityDetail: (_) async => _detail(),
@@ -245,7 +245,7 @@ void main() {
       expect((run.output!.cards.single as SpaceBookedCard).booking.record, isNull);
     });
 
-    test('社区空间要另填申请表的，交给预约页', () async {
+    test('成长空间要另填申请表的，交给预约页', () async {
       final data = FakeData(onCommunityDetail: (_) async => _detail(related: 543));
       final context = contextWith(data);
       final ref = context.refs.put('sp', 'community', const CommunityLink(9, '大型研讨室'));

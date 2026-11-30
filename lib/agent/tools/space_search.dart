@@ -4,7 +4,7 @@ import '../results.dart';
 import '../tool.dart';
 import 'format.dart';
 
-/// 找能预约的研讨间与社区空间的空闲时段。只查，约由 space_book 做。
+/// 找能预约的研讨间与成长空间的空闲时段。只查，约由 space_book 做。
 class SpaceSearchTool extends AgentTool {
   const SpaceSearchTool();
 
@@ -12,8 +12,12 @@ class SpaceSearchTool extends AgentTool {
   /// 全部查一遍要一分多钟；先查约过的，其余报给模型，由它决定要不要缩小范围再查。
   static const maxTypes = 6;
 
-  /// 社区空间最多查几处：每处的时段要单独取一次。
+  /// 成长空间最多查几处：每处的时段要单独取一次。
   static const maxCommunity = 4;
+
+  /// kind 里指成长空间的词。整词先匹配，免得「成长空间」去掉「成长」后剩下「空间」被当成
+  /// 研讨间的筛选词。
+  static final _communityWord = RegExp('(成长|社区)(空间)?');
 
   /// 最多返回几个候选。
   static const maxCandidates = 8;
@@ -22,11 +26,11 @@ class SpaceSearchTool extends AgentTool {
   String get name => 'space_search';
 
   @override
-  String get description => '查能预约的研讨间、自习室等空间和学生社区空间在某天的空闲时段，返回候选（编号 sp_1、sp_2……）。'
+  String get description => '查能预约的研讨间、自习室等空间和成长空间在某天的空闲时段，返回候选（编号 sp_1、sp_2……）。'
       '只查空闲，不预约。问「明天下午有没有空的研讨室」「周五晚上能约哪个讨论间」时用，要约之前也先用它。'
       'date 必填（空间预约通常只开放含当天在内的三天）；from、to 是想用的时间范围（HH:MM），用户没说就不给，查全天；'
       'minutes 是要连续用多久，用户没说就不给，按每处空间单次可约的最短时长查；'
-      'people 是人数，用户没说就不给，不按人数筛，每个候选写着容纳人数；kind 是空间名称里的关键字，如「研讨」「讨论」「自习」「静音」「社区」。'
+      'people 是人数，用户没说就不给，不按人数筛，每个候选写着容纳人数；kind 是空间名称里的关键字，如「研讨」「讨论」「自习」「静音」「成长空间」。'
       '空闲时段已经避开了用户这一天的课（avoided_classes 列出避开的课）。'
       '用户约过的空间排在前面，history 写着约过几次；研讨间等空间的候选带 purposes（这处空间可选的用途）与 last_purpose（用户上次在这个站点选的用途）。'
       '用户要约时，把候选编号交给 space_book 约下；space_book 约不了的再交给 app_open 打开预约页。'
@@ -76,7 +80,7 @@ class SpaceSearchTool extends AgentTool {
     final candidates = <_Candidate>[];
     final notChecked = <String>[];
 
-    // 约过几次：空间预约按房间名记，社区空间按资源记。取不到历史不影响查空闲，只是不排序。
+    // 约过几次：空间预约按房间名记，成长空间按资源记。取不到历史不影响查空闲，只是不排序。
     var booked = <String, int>{};
     var history = <Reservation>[];
     try {
@@ -114,9 +118,10 @@ class SpaceSearchTool extends AgentTool {
       }
     }
 
-    // 「社区」指学生社区空间；去掉它剩下的才是对研讨间等空间的筛选词。
-    final keyword = kind?.replaceAll('社区', '').trim() ?? '';
-    final wantsCommunity = kind == null || kind.contains('社区');
+    // 「成长空间」「成长」指成长空间；它从前叫学生社区空间，「社区」也照样认。去掉
+    // 这些剩下的才是对研讨间等空间的筛选词。
+    final keyword = kind?.replaceAll(_communityWord, '').trim() ?? '';
+    final wantsCommunity = kind == null || kind.contains(_communityWord);
     final wantsRooms = kind == null || keyword.isNotEmpty;
 
     if (wantsRooms) {
@@ -200,7 +205,7 @@ class SpaceSearchTool extends AgentTool {
             used[o.resourceId] = (used[o.resourceId] ?? 0) + 1;
           }
         } on Object catch (error) {
-          missing.add(failureEntry('社区空间预约历史（候选未按常用排序）', error));
+          missing.add(failureEntry('成长空间预约历史（候选未按常用排序）', error));
           used = {};
         }
         final ordered = [...resources]..sort((a, b) => (used[b.id] ?? 0).compareTo(used[a.id] ?? 0));
@@ -215,7 +220,7 @@ class SpaceSearchTool extends AgentTool {
             final windows = <(Duration, Duration)>[];
             for (final slot in slots) {
               if (!slot.bookable || slot.from < from || slot.to > to) continue;
-              // 社区空间按整格约：和课撞上的那一格整格不要。
+              // 成长空间按整格约：和课撞上的那一格整格不要。
               if (classes.any((c) => c.$1 < slot.to && c.$2 > slot.from)) continue;
               if (windows.isNotEmpty && windows.last.$2 == slot.from) {
                 windows.last = (windows.last.$1, slot.to);
@@ -231,7 +236,7 @@ class SpaceSearchTool extends AgentTool {
               value: CommunityLink(resource.id, resource.name),
               place: resource.name,
               detail: {
-                'type': '学生社区空间',
+                'type': '成长空间',
                 if (resource.address.isNotEmpty) 'address': resource.address,
                 if (resource.capacity > 0) 'capacity': '${resource.capacity} 人',
               },
@@ -244,7 +249,7 @@ class SpaceSearchTool extends AgentTool {
           }
         }
       } on Object catch (error) {
-        missing.add(failureEntry('学生社区空间', error));
+        missing.add(failureEntry('成长空间', error));
         missingKinds.add(DataKind.communitySpaces);
       }
     }

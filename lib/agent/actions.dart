@@ -43,13 +43,13 @@ class BookedSlot {
   final Duration from;
   final Duration to;
 
-  /// 几人用；社区空间不问人数，为空。
+  /// 几人用；成长空间不问人数，为空。
   final int? people;
 
   String get describe => '${ymd(date)} ${clockOf(from)}-${clockOf(to)} $place';
 }
 
-/// 预约之后能撤回的那条记录：研讨间这类空间的一条，或社区空间的一单。
+/// 预约之后能撤回的那条记录：研讨间这类空间的一条，或成长空间的一单。
 sealed class BookingRecord {
   const BookingRecord();
 }
@@ -106,7 +106,7 @@ class SpaceBooking extends CardAction {
   BookingRecord? record;
   final AssistantData data;
 
-  /// 用途。社区空间没有用途；认不出记录的也不给改（改要先撤销）。
+  /// 用途。成长空间没有用途；认不出记录的也不给改（改要先撤销）。
   final PurposeChoice? purpose;
 
   SpaceBookingState state = SpaceBookingState.booked;
@@ -197,7 +197,7 @@ class BookingCancellation extends CardAction {
     required this.data,
   });
 
-  /// 研讨间这类空间的记录有日期与起止；社区空间的记录不带，那时为空，只有地点与
+  /// 研讨间这类空间的记录有日期与起止；成长空间的记录不带，那时为空，只有地点与
   /// 服务端拼好的 [periodText]。
   final BookedSlot? slot;
   final String place;

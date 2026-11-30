@@ -228,7 +228,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('取消卡：研讨间与社区空间各一张，按「取消预约」才取消，取消后变灰', (tester) async {
+  testWidgets('取消卡：研讨间与成长空间各一张，按「取消预约」才取消，取消后变灰', (tester) async {
     final cancelled = <String>[];
     final data = FakeData(
       level: () async => StudyLevel.undergraduate,

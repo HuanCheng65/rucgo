@@ -13,7 +13,7 @@ class BookingCancelTool extends AgentTool {
   String get name => 'booking_cancel';
 
   @override
-  String get description => '取消用户自己的空间预约（研讨间、自习室、学生社区空间）。'
+  String get description => '取消用户自己的空间预约（研讨间、自习室、成长空间）。'
       '不给 booking 时列出还能取消的预约，每条一个编号 bk_1、bk_2……；'
       '给了 booking 时在回复下方放一张卡片，卡片上有「取消预约」按钮，用户按了才会取消。'
       '你不能直接取消，也不要说已经取消；告诉用户在卡片上确认即可。';
@@ -91,7 +91,7 @@ class BookingCancelTool extends AgentTool {
         });
       }
     } on Object catch (error) {
-      missing.add(failureEntry('学生社区空间的预约', error));
+      missing.add(failureEntry('成长空间的预约', error));
       missingKinds.add(DataKind.communityReservations);
     }
     return ToolOutput(

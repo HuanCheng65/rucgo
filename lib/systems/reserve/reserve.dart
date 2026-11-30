@@ -30,7 +30,7 @@ class ReserveHall {
       );
 }
 
-/// 一处可预约的资源：一间会议室、一间面试间、一处社区空间。
+/// 一处可预约的资源：一间会议室、一间面试间、一处成长空间。
 class ReserveResource {
   const ReserveResource({
     required this.hallId,
@@ -232,7 +232,7 @@ class ReserveSlot {
   /// 把不能约的说成能约。
   final int status;
 
-  /// 余量与总量。面试间这类资源总量是 1，社区空间可能大于 1。
+  /// 余量与总量。面试间这类资源总量是 1，成长空间可能大于 1。
   final int margin;
   final int total;
 
