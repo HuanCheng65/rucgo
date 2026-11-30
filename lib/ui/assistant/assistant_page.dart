@@ -25,6 +25,7 @@ import 'app_links.dart';
 import 'assistant_labels.dart';
 import 'assistant_settings_page.dart';
 import 'composer.dart';
+import 'remi.dart';
 import 'result_cards.dart';
 import 'view_components.dart';
 import 'step_trace.dart';
@@ -289,7 +290,14 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with SingleTicker
                       return false;
                     },
                     child: RucPage(
-                      title: l10n.assistantTitle,
+                      title: l10n.assistantName,
+                      largeTitle: Row(
+                        children: [
+                          const Remi(size: 24),
+                          const SizedBox(width: Gap.s),
+                          Flexible(child: Text(l10n.assistantName, style: context.type.pageTitle)),
+                        ],
+                      ),
                       controller: _scroll,
                       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                       actions: [
@@ -568,7 +576,7 @@ class _GlassChip extends StatelessWidget {
   }
 }
 
-/// 空状态：一句说明，下面一组「可以这样问」，点了就问。
+/// 空状态：居中一个大的 Remi 和一句招呼，下面一组「可以这样问」，点了就问。
 class _Intro extends StatelessWidget {
   const _Intro({required this.onAsk});
 
@@ -592,7 +600,15 @@ class _Intro extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: pageInset),
-          child: Text(l10n.assistantIntro, style: t.body),
+          child: Column(
+            children: [
+              const Remi(size: 64),
+              const SizedBox(height: Gap.m),
+              Text(l10n.assistantHello, style: t.heading, textAlign: TextAlign.center),
+              const SizedBox(height: Gap.xs),
+              Text(l10n.assistantHelloDetail, style: t.body, textAlign: TextAlign.center),
+            ],
+          ),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.xl, pageInset, Gap.s),
