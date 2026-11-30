@@ -153,22 +153,22 @@ void main() {
     expect(find.text('图书馆寒假开放时间调整'), findsOneWidget);
   });
 
-  testWidgets('没放余额、余额又紧急：作为「建议」插进叠放最前面', (tester) async {
+  testWidgets('没放余额、余额又紧急：叠放不插进别的磁贴', (tester) async {
     await _show(tester, balance: 430, unread: false, members: ['notices', 'grades']);
 
-    expect(find.text('¥4.30'), findsOneWidget);
-    expect(find.text('建议'), findsOneWidget);
+    expect(find.text('¥4.30'), findsNothing);
+    expect(find.text('图书馆寒假开放时间调整'), findsOneWidget);
   });
 
-  testWidgets('叠放关了「显示建议」就不插', (tester) async {
+  testWidgets('旧版存的叠放开关里还有「显示建议」：读到就不管它', (tester) async {
     await _show(tester,
         balance: 430,
         unread: false,
-        members: ['notices', 'grades'],
-        prefs: {todayStacksKey: jsonEncode({'pair': {'rotate': true, 'suggest': false}})});
+        prefs: {todayStacksKey: jsonEncode({'pair': {'rotate': false, 'suggest': true}})});
 
+    // 关了智能轮换：余额再紧急也停在第一层。
+    expect(find.text('图书馆寒假开放时间调整'), findsOneWidget);
     expect(find.text('¥4.30'), findsNothing);
-    expect(find.text('建议'), findsNothing);
   });
 
   testWidgets('学校服务固定过来：名字取自服务清单；清单里没有了就说明', (tester) async {

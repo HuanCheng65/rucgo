@@ -17,7 +17,7 @@ import 'repair.dart' show RepairKeys;
 import 'news.dart' show newsKeys;
 import 'onboarding.dart' show OnboardingKeys;
 import 'today_tiles.dart'
-    show todayNoSuggestKey, todayStacksKey, todayTileConfigKey, todayTilesKey;
+    show todayStacksKey, todayTileConfigKey, todayTilesKey;
 
 /// 要先验证身份才能做的几件事。
 enum AuthScope {
@@ -110,7 +110,6 @@ abstract final class SettingKeys {
     for (final scope in AuthScope.values) guard(scope),
     todayTilesKey,
     todayStacksKey,
-    todayNoSuggestKey,
     todayTileConfigKey,
     ...gradeWatchKeys,
     ...hallWatchKeys,

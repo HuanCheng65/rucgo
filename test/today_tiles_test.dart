@@ -59,14 +59,14 @@ void main() {
 
   test('叠放里拖动调整顺序', () async {
     await tiles.stack('a', 'b');
-    await tiles.addMember('b', 'grades');
+    await tiles.stack(await tiles.add('grades', w: 2, h: 2), 'b');
     List<String> members() => container.read(todayTilesProvider).single.members;
-    expect(members(), ['grades', 'balance', 'power']);
-
-    await tiles.reorder('b', 0, 2);
     expect(members(), ['balance', 'power', 'grades']);
-    await tiles.reorder('b', 1, 0);
-    expect(members(), ['power', 'balance', 'grades']);
+
+    await tiles.reorder('b', 2, 0);
+    expect(members(), ['grades', 'balance', 'power']);
+    await tiles.reorder('b', 1, 2);
+    expect(members(), ['grades', 'power', 'balance']);
   });
 
   test('移除了，设置不再留着', () async {

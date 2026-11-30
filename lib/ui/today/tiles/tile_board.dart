@@ -12,7 +12,6 @@ import '../../../l10n/l10n.dart';
 import '../../../state/identity.dart';
 import '../../../state/tile_grid.dart';
 import '../../../state/today_tiles.dart';
-import 'smart_stack.dart';
 import 'spring_positioned.dart';
 import 'stack_sheet.dart';
 import 'tile_options.dart';
@@ -145,9 +144,6 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
   ///
   /// 按磁贴记，不按第几层：建议层插进来、撤走时，层的次序会变。
   final _pinned = <String, ({String member, TileLevel level})>{};
-
-  /// 漏掉的紧急磁贴各插进哪块叠放，每次 build 算一次。
-  MissedUrgent _missed = const MissedUrgent(byStack: {}, glance: []);
 
   /// 每分钟重新算一次轻重：「十分钟后上课」这类随时间变，数据本身不变。
   late final Timer _clock =
@@ -468,7 +464,6 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
     _diff(slots);
     ref.watch(stackOptionsProvider);
     ref.watch(tileConfigProvider);
-    _missed = missedUrgent(ref, L10n.of(context));
     final active = _drag ?? _resize;
     final stored = [for (final s in slots) s.rect];
     final rects = {for (final r in active?.preview ?? stored) r.key: r};
@@ -635,6 +630,11 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
     return RucSwitcher(child: KeyedSubtree(key: ValueKey(urgent), child: body));
   }
 
+  /// 一块的外框怎么裁：单块按磁贴的圆角；叠放只按格子的方框，圆角归每一层自己。
+  static Widget _clipped({required bool stacked, required Widget child}) => stacked
+      ? ClipRect(child: child)
+      : ClipRSuperellipse(borderRadius: BorderRadius.circular(Radii.card), child: child);
+
   Widget _placed(GridRect r, double Function(int) offset,
           {required Key key, required Widget child}) =>
       SpringPositioned(
@@ -648,19 +648,14 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
       );
 
   Widget _tile(TileSlot slot, GridRect r, List<GridRect> rects, {bool lifted = false}) {
-    // 智能叠放：建议插在最前面，见 [missedUrgent]。
-    final suggested = [for (final spec in _missed.byStack[slot.key] ?? const <TileSpec>[]) spec.id];
     final configs = ref.read(tileConfigProvider.notifier);
     // 叠放里当前身份用不上的层（研究生的评教）不翻出来；整块只剩它时照常画。
     final level = ref.watch(accountProvider).value?.current.level;
     final own = [for (final m in slot.members) if (tileAvailable(tileSpec(m), level)) m];
-    final shown = [...suggested, ...(own.isEmpty ? slot.members : own)];
+    final shown = own.isEmpty ? slot.members : own;
     final stacked = shown.length > 1;
     final levels = [
-      for (final m in shown)
-        suggested.contains(m)
-            ? TileLevel.urgent
-            : tileSpec(m).level?.call(ref, configs.of(slot.key, m)) ?? TileLevel.calm,
+      for (final m in shown) tileSpec(m).level?.call(ref, configs.of(slot.key, m)) ?? TileLevel.calm,
     ];
     var top = 0;
     for (var i = 1; i < levels.length; i++) {
@@ -688,8 +683,10 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
           maxHeight: _span(r.h),
           child: child,
         );
-    final content = ClipRSuperellipse(
-      borderRadius: BorderRadius.circular(Radii.card),
+    // 单块按磁贴的圆角裁。叠放的每一层各自是一张卡、各自裁圆角，整块只按格子的
+    // 方框裁：翻页时整张卡跟手滑走，看得见卡与卡之间的缝，见 [_Layers]。
+    final content = _clipped(
+      stacked: stacked,
       child: stacked
           ? _Layers(
               key: ValueKey('${slot.key}#layers'),
@@ -701,18 +698,10 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
               },
               pages: [
                 for (final (i, m) in shown.indexed)
-                  TileSuggestion(
-                    suggested: suggested.contains(m),
-                    child: _leveled(
-                        levels[i], sized(_content(slot.key, tileSpec(m), r, configs.of(slot.key, m)))),
-                  ),
+                  _leveled(levels[i], sized(_content(slot.key, tileSpec(m), r, configs.of(slot.key, m)))),
               ],
             )
-          : TileSuggestion(
-              suggested: false,
-              child: _leveled(
-                  levels[layer], sized(_content(slot.key, spec, r, configs.of(slot.key, spec.id)))),
-            ),
+          : _leveled(levels[layer], sized(_content(slot.key, spec, r, configs.of(slot.key, spec.id)))),
     );
     final editing = widget.editing;
     final target = _drag?.over == slot.key;
@@ -846,6 +835,11 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
 ///
 /// 左右滑而不是上下滑：上下是页面在滚，叠放夹在中间会抢走滚动。
 ///
+/// 每一层是一张独立的卡（各自的底色、各自的圆角），层与层之间隔 [tileGap]，与网格
+/// 里块与块之间一样。翻页时整张卡跟手滑走，中间那道缝一起经过，像翻相册。做法是
+/// 翻页的视口左右各宽出半道缝、每层左右各留半道缝：停稳时一层正好盖满这一块，
+/// 自动翻页（`animateToPage`）照常按页算。
+///
 /// 小点跟着手指走：滑到一半，当前那颗就缩回一半、下一颗长出一半。颜色按小点底下
 /// 那块底的深浅取（见 [TileBackdrop]），滑动途中在两层的颜色之间过渡。
 class _Layers extends StatefulWidget {
@@ -918,15 +912,22 @@ class _LayersState extends State<_Layers> {
   @override
   Widget build(BuildContext context) => Stack(
         children: [
-          PageView(
-            controller: _pages,
-            onPageChanged: (i) {
-              if (!_auto) widget.onLayer(i);
-            },
-            children: [
-              for (final (i, page) in widget.pages.indexed)
-                TileBackdrop(controller: _backdrops[i], child: page),
-            ],
+          // 视口左右各宽出半道缝。
+          Positioned(
+            left: -tileGap / 2,
+            right: -tileGap / 2,
+            top: 0,
+            bottom: 0,
+            child: PageView(
+              controller: _pages,
+              onPageChanged: (i) {
+                if (!_auto) widget.onLayer(i);
+              },
+              children: [
+                for (final (i, page) in widget.pages.indexed)
+                  _Card(child: TileBackdrop(controller: _backdrops[i], child: page)),
+              ],
+            ),
           ),
           Positioned(
             left: 0,
@@ -947,6 +948,21 @@ class _LayersState extends State<_Layers> {
             ),
           ),
         ],
+      );
+}
+
+/// 叠放里的一层：左右各让出半道缝，按磁贴的圆角裁成一张卡。
+///
+/// 小点按一层的左上角量取色（[TileBackdrop]），量的起点要在让出的缝里面。
+class _Card extends StatelessWidget {
+  const _Card({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: tileGap / 2),
+        child: ClipRSuperellipse(borderRadius: BorderRadius.circular(Radii.card), child: child),
       );
 }
 

@@ -10,20 +10,17 @@ import '../../../l10n/l10n.dart';
 import '../../../state/tile_grid.dart';
 import '../../../state/today_tiles.dart';
 import '../../settings/settings_widgets.dart';
-import 'smart_stack.dart';
 import 'tile_options.dart';
 import 'tile_preview.dart';
 import 'tile_settings_sheet.dart';
 import 'tile_specs.dart';
 
-/// 编辑时点一块叠放：上面是这块叠放的两个开关（智能轮换、显示建议），下面各层合成
+/// 编辑时点一块叠放：上面是这块叠放的开关（智能轮换），下面各层合成
 /// 一块，一层一行，每行是这一层此刻的样子（真实内容，缩小）。
 ///
 /// - **调顺序**：按住行尾的拖柄上下拖，或者长按整行拖。顺序就是左右滑的次序，
 ///   关了智能轮换时停在第一层。
 /// - **设置、移出叠放、移除**：收在行尾的「⋯」里，低频的操作不摆在明面上。
-///
-/// 有建议插进来时，最下面还能留下或不再建议。
 ///
 /// 面板开着时布局照样在变（移走一层），所以按键去取当前那一块，不拿打开时的快照；
 /// 只剩一层时就不再是叠放了，面板自己关掉。
@@ -41,7 +38,6 @@ class StackSheet extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = L10n.of(context);
-    final t = context.type;
     final slot = ref.watch(todayTilesProvider).where((s) => s.key == slotKey).firstOrNull;
     if (slot == null || slot.members.length < 2) {
       // 移出一层是先删再加，布局连变两次，这里会连着建两次：只在面板还是最上面
@@ -59,17 +55,6 @@ class StackSheet extends ConsumerWidget {
     ref.watch(tileConfigProvider);
     final configs = ref.read(tileConfigProvider.notifier);
     final options = ref.read(stackOptionsProvider.notifier).of(slotKey);
-    final suggested = missedUrgent(ref, l10n).byStack[slotKey] ?? const [];
-
-    Widget action(String label, VoidCallback onTap) => TextButton(
-          onPressed: onTap,
-          style: TextButton.styleFrom(
-            minimumSize: const Size(0, 44),
-            padding: const EdgeInsets.symmetric(horizontal: Gap.s),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          ),
-          child: Text(label, style: t.action),
-        );
 
     Widget toggle(String label, String hint, bool value, StackOptions Function(bool) next) =>
         MergeSemantics(
@@ -91,8 +76,6 @@ class StackSheet extends ConsumerWidget {
         RucSheetGroup(children: [
           toggle(l10n.tileStackRotate, l10n.tileStackRotateHint, options.rotate,
               (v) => options.copyWith(rotate: v)),
-          toggle(l10n.tileStackSuggest, l10n.tileStackSuggestHint, options.suggest,
-              (v) => options.copyWith(suggest: v)),
         ]),
         // 各层合成一块，一层一行。
         Padding(
@@ -162,30 +145,6 @@ class StackSheet extends ConsumerWidget {
             ),
           ),
         ),
-        // 智能叠放此刻插进来的建议：留下，或者以后不再建议它。
-        if (suggested.isNotEmpty)
-          RucSheetGroup(
-            label: l10n.tileSuggestionsNow,
-            children: [
-              for (final spec in suggested)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(Gap.m, Gap.s, Gap.xs, Gap.s),
-                  child: Row(
-                    children: [
-                      _Thumb(spec: spec, rect: slot.rect, config: TileConfig.none),
-                      const SizedBox(width: Gap.m),
-                      Expanded(
-                        child: Text(spec.label(l10n),
-                            maxLines: 1, overflow: TextOverflow.ellipsis, style: t.rowTitle),
-                      ),
-                      action(l10n.tileSuggestKeep, () => tiles.addMember(slotKey, spec.id)),
-                      action(l10n.tileSuggestNever,
-                          () => ref.read(noSuggestProvider.notifier).add(spec.id)),
-                    ],
-                  ),
-                ),
-            ],
-          ),
       ],
     );
   }

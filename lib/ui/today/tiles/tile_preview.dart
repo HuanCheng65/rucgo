@@ -52,12 +52,9 @@ class TilePreview extends ConsumerWidget {
         size: cell,
         child: TileTap(
           onTap: null,
-          child: TileSuggestion(
-            suggested: false,
-            child: TileLevelScope(
-              level: level,
-              child: TileConfigScope(config: config, child: spec.build(TileExtent(w, h))),
-            ),
+          child: TileLevelScope(
+            level: level,
+            child: TileConfigScope(config: config, child: spec.build(TileExtent(w, h))),
           ),
         ),
       ),
