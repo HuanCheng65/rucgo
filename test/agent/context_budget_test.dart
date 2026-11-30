@@ -32,7 +32,7 @@ class _Model implements ChatModel {
       ];
 
   @override
-  Stream<ChatDelta> stream(List<ChatMessage> messages, List<ToolSpec> tools, {required Future<void> cancelled}) async* {
+  Stream<ChatDelta> stream(List<ChatMessage> messages, List<ToolSpec> tools, {required Future<void> cancelled, Object? toolChoice}) async* {
     requests.add([...messages]);
     this.tools.add(tools);
     final turn = script[requests.length - 1];

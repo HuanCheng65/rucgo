@@ -6,6 +6,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import '../../agent/agent_loop.dart' show AgentLimit;
 import '../../agent/followups.dart';
 import '../../agent/views.dart';
 import '../../design/components.dart';
@@ -745,9 +746,13 @@ class _Reply extends StatelessWidget {
     ];
     const inset = EdgeInsets.symmetric(horizontal: pageInset + Gap.xs);
     final status = switch (reply.status) {
-      ReplyStatus.roundLimit => l10n.assistantRoundLimit,
       ReplyStatus.failed => replyFailure(l10n, reply.error!),
-      ReplyStatus.running || ReplyStatus.done || ReplyStatus.stopped => null,
+      ReplyStatus.done => switch (reply.limit) {
+          AgentLimit.rounds => l10n.assistantRoundLimit,
+          AgentLimit.repeated => l10n.assistantRepeatLimit,
+          null => null,
+        },
+      ReplyStatus.running || ReplyStatus.stopped => null,
     };
     final text = running ? visibleAnswer(reply.text) : reply.text;
     final own = reply.items;
@@ -756,7 +761,7 @@ class _Reply extends StatelessWidget {
       text,
       lookup: (id) => known[id],
       own: own.values.toList(),
-      // 答完以外（进行中、停下、出错、轮数到顶）末尾那行半截标签都不露出来。
+      // 答完以外（进行中、停下、出错）末尾那行半截标签都不露出来。
       streaming: reply.status != ReplyStatus.done,
     );
     // 一个组件都没有时照旧：整段文字，下方放结果卡。有组件时文字与组件按模型写的

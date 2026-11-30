@@ -116,10 +116,12 @@ class LlmConfig {
 /// 对话循环只认这一个口子，测试里换成假的。
 abstract interface class ChatModel {
   /// 发一轮对话，流式取回。[cancelled] 完成时中止请求，流随即以 [ChatCancelled] 结束。
+  /// [toolChoice] 原样作为 `tool_choice` 发出，不给按 `auto`；只在有 [tools] 时发。
   Stream<ChatDelta> stream(
     List<ChatMessage> messages,
     List<ToolSpec> tools, {
     required Future<void> cancelled,
+    Object? toolChoice,
   });
 }
 

@@ -626,7 +626,7 @@ class UserTurn extends ChatTurn {
   final String text;
 }
 
-enum ReplyStatus { running, done, stopped, roundLimit, failed }
+enum ReplyStatus { running, done, stopped, failed }
 
 class ReplyTurn extends ChatTurn {
   const ReplyTurn({
@@ -636,6 +636,7 @@ class ReplyTurn extends ChatTurn {
     this.error,
     this.suggestions = const [],
     this.ask,
+    this.limit,
   });
 
   /// 回答的正文。流式显示时先放在这里；这一轮要是接着调了工具，这段话就挪进过程
@@ -654,6 +655,9 @@ class ReplyTurn extends ChatTurn {
 
   /// 这一问停在一个问题上，等用户回答。
   final AskView? ask;
+
+  /// 这一问碰到了防失控的兜底，回答是凭已经查到的内容整理的（见 [AgentLoop]）。
+  final AgentLimit? limit;
 
   List<StepView> get steps => trace.whereType<StepView>().toList();
 
@@ -703,6 +707,7 @@ class ReplyTurn extends ChatTurn {
     Object? error,
     List<String>? suggestions,
     AskView? ask,
+    AgentLimit? limit,
   }) =>
       ReplyTurn(
         text: text ?? this.text,
@@ -711,6 +716,7 @@ class ReplyTurn extends ChatTurn {
         error: error ?? this.error,
         suggestions: suggestions ?? this.suggestions,
         ask: ask ?? this.ask,
+        limit: limit ?? this.limit,
       );
 }
 
@@ -951,6 +957,12 @@ class AssistantChat extends Notifier<ChatState> {
         _reply((r) => r.copyWith(trace: _closeThought(r.trace)));
       case AgentText(:final text):
         _reply((r) => r.copyWith(text: r.text + text));
+      case AgentRoundSkipped():
+        // 与下面 StepStarted 一样：这一轮的话是开场白，挪进过程。
+        _reply((r) {
+          final note = r.text.trim();
+          return r.copyWith(text: '', trace: [...r.trace, if (note.isNotEmpty) NoteItem(note)]);
+        });
       case StepStarted(:final call, :final topic):
         // 这一轮先说了话再调工具：那段话是开场白，不是回答，挪进过程，排在这一步前
         // 面。同一轮里后面几步开始时正文已经清空，不会重复挪。
@@ -988,7 +1000,7 @@ class AssistantChat extends Notifier<ChatState> {
       case AgentCompacted(:final history):
         _measured = null;
         state = ChatState(turns: state.turns, history: history);
-      case AgentFinished(:final stopped, :final roundLimit):
+      case AgentFinished(:final stopped, :final limit):
         _reply((r) {
           if (stopped) {
             // 停下时还没回来的那几步不会再有结果了：从过程里拿掉，只留做完的。
@@ -1011,7 +1023,8 @@ class AssistantChat extends Notifier<ChatState> {
             text: split.text,
             suggestions: split.suggestions,
             trace: _closeThought(r.trace),
-            status: roundLimit ? ReplyStatus.roundLimit : ReplyStatus.done,
+            status: ReplyStatus.done,
+            limit: limit,
           );
         });
     }

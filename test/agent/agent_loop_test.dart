@@ -242,15 +242,126 @@ void main() {
     expect(events.whereType<StepFinished>().every((e) => e.run.failure != null), isTrue);
   });
 
-  test('用满轮数还在调工具，以 roundLimit 结束', () async {
+  test('用满轮数还在调工具：再发一轮、不许调工具，让模型凭已查到的作答，以 rounds 结束', () async {
+    final tool = EchoTool('echo');
     final model = ScriptedModel([
       for (var i = 0; i < 3; i++) [calls([('c$i', 'echo', {'x': '$i'})])],
+      [const TextDelta('查到了 0、1、2，还差 3。'), calls([('c9', 'echo', {'x': '9'})])],
     ]);
-    final events = await AgentLoop(model: model, tools: box([EchoTool('echo')]), maxRounds: 3)
+    final events = await AgentLoop(model: model, tools: box([tool]), maxRounds: 3)
+        .run(const [ChatMessage.system('s'), ChatMessage.user('q')], cancelled: Completer<void>().future)
+        .toList();
+    expect(model.requests, hasLength(4));
+    expect(model.toolChoices, [null, null, null, 'none']);
+    // 工具定义照发，历史里的调用才对得上。
+    expect(model.toolCounts.last, 1);
+    final closing = model.requests.last;
+    expect(closing.last.role, ChatRole.user);
+    expect(closing.last.content, allOf(contains('3 轮'), contains('不能再调用工具'), contains('还有哪些没有查到')));
+    // 收尾轮里服务端仍给的调用不执行。
+    expect(tool.log.where((l) => l.startsWith('start')), ['start 0', 'start 1', 'start 2']);
+    final last = events.whereType<AgentCommitted>().last.messages.single;
+    expect(last.content, '查到了 0、1、2，还差 3。');
+    expect(last.toolCalls, isEmpty);
+    // 那句提示不记进历史。
+    expect(events.whereType<AgentCommitted>().expand((e) => e.messages).where((m) => m.role == ChatRole.user), isEmpty);
+    expect(events.last, isA<AgentFinished>().having((e) => e.limit, 'limit', AgentLimit.rounds));
+  });
+
+  test('同一个工具同样的参数连着三轮：第三次不执行，原因回给模型，再收尾，以 repeated 结束', () async {
+    final tool = EchoTool('echo');
+    final model = ScriptedModel([
+      [calls([('c1', 'echo', {'x': 'a', 'y': 1})])],
+      [calls([('c2', 'echo', {'y': 1, 'x': 'a'})])],
+      [const TextDelta('再查一次。'), calls([('c3', 'echo', {'x': 'a', 'y': 1}), ('c4', 'echo', {'x': 'b'})])],
+      [const TextDelta('只查到 a。'), done],
+    ]);
+    final events = await AgentLoop(model: model, tools: box([tool]))
+        .run(const [ChatMessage.system('s'), ChatMessage.user('q')], cancelled: Completer<void>().future)
+        .toList();
+    expect(tool.log.where((l) => l.startsWith('start')), ['start a', 'start a']);
+    expect([for (final e in events.whereType<StepStarted>()) e.callId], ['c1', 'c2']);
+    // 第三轮的每个调用编号都有结果，下一次请求才不会被拒。
+    final third = events.whereType<AgentCommitted>().elementAt(2).messages;
+    expect(third.first.toolCalls.map((c) => c.id), ['c3', 'c4']);
+    expect({for (final m in third.skip(1)) m.toolCallId}, {'c3', 'c4'});
+    expect(jsonDecode(third[1].content)['error'], contains('未执行'));
+    // 这一轮的开场白挪进过程，不并进回答。
+    final skipped = events.indexWhere((e) => e is AgentRoundSkipped);
+    expect(skipped, greaterThan(events.indexWhere((e) => e is AgentText && e.text == '再查一次。')));
+    expect(model.toolChoices.last, 'none');
+    expect(model.requests.last.last.content, contains('完全相同的参数'));
+    expect(events.whereType<AgentCommitted>().last.messages.single.content, '只查到 a。');
+    expect(events.last, isA<AgentFinished>().having((e) => e.limit, 'limit', AgentLimit.repeated));
+  });
+
+  test('同样的调用中间隔着别的、或者只连着两轮：照常执行', () async {
+    final tool = EchoTool('echo');
+    final model = ScriptedModel([
+      [calls([('c1', 'echo', {'x': 'a'})])],
+      [calls([('c2', 'echo', {'x': 'a'})])],
+      [calls([('c3', 'echo', {'x': 'b'})])],
+      [calls([('c4', 'echo', {'x': 'a'})])],
+      [calls([('c5', 'echo', {'x': 'a'})])],
+      [done],
+    ]);
+    final events = await AgentLoop(model: model, tools: box([tool]))
         .run(const [ChatMessage.user('q')], cancelled: Completer<void>().future)
         .toList();
-    expect(model.requests, hasLength(3));
-    expect(events.last, isA<AgentFinished>().having((e) => e.roundLimit, 'roundLimit', true));
+    expect(tool.log.where((l) => l.startsWith('start')), ['start a', 'start a', 'start b', 'start a', 'start a']);
+    expect(model.toolChoices.every((c) => c == null), isTrue);
+    expect(events.last, isA<AgentFinished>().having((e) => e.limit, 'limit', isNull));
+  });
+
+  test('收尾轮里停下：以 stopped 结束', () async {
+    final model = ScriptedModel([
+      [calls([('c1', 'echo', {'x': 'a'})])],
+      [const TextDelta('查到了'), const TextDelta(' a'), done],
+    ])
+      ..hold = Completer<void>();
+    final cancel = Completer<void>();
+    final events = <AgentEvent>[];
+    final finished = AgentLoop(model: model, tools: box([EchoTool('echo')]), maxRounds: 1)
+        .run(const [ChatMessage.user('q')], cancelled: cancel.future)
+        .forEach(events.add);
+    await pumpEventQueue();
+    expect(model.toolChoices, [null, 'none']);
+    cancel.complete();
+    await finished;
+    expect(events.whereType<AgentCommitted>().last.messages.single.content, '查到了');
+    expect(events.last, isA<AgentFinished>().having((e) => e.stopped, 'stopped', true));
+  });
+
+  group('超长压缩', () {
+    Future<List<ChatMessage>?> shrink(List<ChatMessage> history, Future<void> cancelled) async =>
+        [const ChatMessage.user('（摘要）'), history.last];
+
+    test('压缩后往前走了一轮，再超长还能再压', () async {
+      final model = ScriptedModel([
+        [calls([('c1', 'echo', {'x': 'a'})])],
+        [calls([('c2', 'echo', {'x': 'b'})])],
+        [const TextDelta('好。'), done],
+      ])
+        ..overflowAt.addAll({1, 3});
+      final events = await AgentLoop(model: model, tools: box([EchoTool('echo')]), compact: shrink)
+          .run(const [ChatMessage.system('s'), ChatMessage.user('q')], cancelled: Completer<void>().future)
+          .toList();
+      expect(events.whereType<AgentCompacted>(), hasLength(2));
+      expect(events.last, isA<AgentFinished>().having((e) => e.stopped, 'stopped', false));
+    });
+
+    test('压完紧接着还是超长：照常报错', () async {
+      final model = ScriptedModel([
+        [calls([('c1', 'echo', {'x': 'a'})])],
+      ])
+        ..overflowAt.addAll({1, 2});
+      await expectLater(
+        AgentLoop(model: model, tools: box([EchoTool('echo')]), compact: shrink)
+            .run(const [ChatMessage.system('s'), ChatMessage.user('q')], cancelled: Completer<void>().future)
+            .toList(),
+        throwsA(isA<LlmError>().having((e) => e.contextOverflow, 'overflow', true)),
+      );
+    });
   });
 
   test('说到一半停下：已说的半句留在历史里，以 stopped 结束', () async {
@@ -332,6 +443,6 @@ void main() {
 
 class _Failing implements ChatModel {
   @override
-  Stream<ChatDelta> stream(List<ChatMessage> messages, List<ToolSpec> tools, {required Future<void> cancelled}) =>
+  Stream<ChatDelta> stream(List<ChatMessage> messages, List<ToolSpec> tools, {required Future<void> cancelled, Object? toolChoice}) =>
       Stream.error(const LlmError('Model not found', status: 404));
 }

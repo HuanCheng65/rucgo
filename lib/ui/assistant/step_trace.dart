@@ -97,7 +97,7 @@ class _StepTraceState extends State<StepTrace> {
         mood: switch (widget.status) {
           ReplyStatus.running when thinking != null || pending.isEmpty => RemiMood.thinking,
           ReplyStatus.running => RemiMood.working,
-          ReplyStatus.failed || ReplyStatus.roundLimit => RemiMood.error,
+          ReplyStatus.failed => RemiMood.error,
           _ when warn => RemiMood.error,
           _ => RemiMood.done,
         },

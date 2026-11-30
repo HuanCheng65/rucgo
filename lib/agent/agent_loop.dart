@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'chat.dart';
 import 'llm_client.dart';
@@ -79,27 +80,52 @@ class AgentAsked extends AgentEvent {
   final List<String> options;
 }
 
+/// 这一轮要的调用一个都没有执行（见 [AgentLimit.repeated]）。这一轮先说的话不是回
+/// 答，与 [StepStarted] 时一样挪进过程。
+class AgentRoundSkipped extends AgentEvent {
+  const AgentRoundSkipped();
+}
+
+/// 防失控的兜底：碰到了就不再调工具，让模型凭已经查到的作答。
+enum AgentLimit {
+  /// 用满了 [AgentLoop.maxRounds] 轮还在调工具。
+  rounds,
+
+  /// 同一个工具、同样的参数连着 [AgentLoop.repeatLimit] 轮都要调。
+  repeated,
+}
+
 /// 这一问结束。
 class AgentFinished extends AgentEvent {
-  const AgentFinished({this.stopped = false, this.roundLimit = false});
+  const AgentFinished({this.stopped = false, this.limit});
 
   /// 用户按了停止。
   final bool stopped;
 
-  /// 用满了轮数还在调工具。
-  final bool roundLimit;
+  /// 碰到了兜底：最后那段回答是模型凭已经查到的内容整理的。
+  final AgentLimit? limit;
 }
 
 /// 一问一答的循环：模型要调工具就调，把结果作为 `role: tool` 发回去，直到它给出
-/// 最终的回复，或者用满 [maxRounds] 轮。
+/// 最终的回复。
+///
+/// 轮数本身不设低限：难的问题要查很多步，上下文变长有压缩，用户随时能停。只留两
+/// 道防失控的兜底（[AgentLimit]）。碰到时不直接报错，而是再发一轮、不许调工具
+/// （`tool_choice: none`），让模型把已经查到的整理成回答，并说明还差什么。
 ///
 /// 同一轮里的几个调用并行执行，同一站点的由 [ToolBox] 排队。
 class AgentLoop {
-  AgentLoop({required this.model, required this.tools, this.maxRounds = 8, this.compact});
+  AgentLoop({required this.model, required this.tools, this.maxRounds = 100, this.compact});
 
   final ChatModel model;
   final ToolBox tools;
+
+  /// 调工具的轮数上限，到了就收尾。
   final int maxRounds;
+
+  /// 同一个工具用完全相同的参数连着要调这么多轮，这一轮就不执行，直接收尾：结果
+  /// 不会变，再调下去只是空转。
+  static const repeatLimit = 3;
 
   /// 一轮请求因为超长被拒时，把历史（不含系统提示）压缩成新的历史，见
   /// `compactHistory`；没有可压的返回空。不给就不重试。
@@ -113,9 +139,19 @@ class AgentLoop {
     var stopped = false;
     unawaited(cancelled.then((_) => stopped = true));
     final working = [...history];
-    // 超长时压缩后重发，一问只重试一次。
+    // 超长时压缩后重发。压缩后又往前走了一轮才允许再压：压完紧接着还是超长，说明
+    // 压不下来，照常报错。
     var compacted = false;
-    for (var round = 0; round < maxRounds; round++) {
+    // 碰到兜底以后的收尾轮：给了就是这一轮，只发这一次、不许调工具。
+    AgentLimit? limit;
+    // 上一轮每个调用（工具名＋参数）连着出现了几轮。
+    var streaks = <String, int>{};
+    for (var round = 0;; round++) {
+      final closing = limit != null;
+      final request = switch (limit) {
+        null => working,
+        final limit => [...working, ChatMessage.user(_closingNote(limit))],
+      };
       final text = StringBuffer();
       // 推理过程交给界面显示，也留进历史，按服务的要求发回去。
       final reasoning = StringBuffer();
@@ -123,7 +159,8 @@ class AgentLoop {
       var received = false;
       TurnEnd? end;
       try {
-        await for (final delta in model.stream(working, tools.specs, cancelled: cancelled)) {
+        await for (final delta
+            in model.stream(request, tools.specs, cancelled: cancelled, toolChoice: closing ? 'none' : null)) {
           received = true;
           if (thinking && delta is! ReasoningDelta) {
             thinking = false;
@@ -172,11 +209,14 @@ class AgentLoop {
         continue;
       }
       if (end == null) throw const LlmError('模型服务的回复没有结束就断开了');
+      compacted = false;
 
-      final calls = end.toolCalls;
+      // 收尾轮不许调工具；服务端不认 `none` 照样给了调用的，也不执行，说过的话就
+      // 是回答。
+      final calls = closing ? const <ToolCall>[] : end.toolCalls;
       if (calls.isEmpty) {
         yield AgentCommitted([ChatMessage.assistant(text.toString(), reasoning: reasoning.toString())], usage: end.usage);
-        yield const AgentFinished();
+        yield AgentFinished(limit: limit);
         return;
       }
 
@@ -194,6 +234,28 @@ class AgentLoop {
           yield const AgentFinished();
           return;
         }
+      }
+
+      // 同一个调用连着要了 [repeatLimit] 轮：这一轮一个都不执行，每个调用编号照样
+      // 回一句原因（不然下一次请求会被拒），然后收尾。
+      streaks = {
+        for (final key in {for (final call in calls) _sameCall(call)}) key: (streaks[key] ?? 0) + 1,
+      };
+      if (streaks.entries.where((e) => e.value >= repeatLimit).firstOrNull case final repeated?) {
+        final name = repeated.key.substring(0, repeated.key.indexOf('\n'));
+        final committed = [
+          ChatMessage.assistant(text.toString(), toolCalls: calls, reasoning: reasoning.toString()),
+          for (final call in calls)
+            ChatMessage.tool(
+              callId: call.id,
+              content: encodeToolResult({'error': '未执行：已连续 $repeatLimit 次以完全相同的参数调用 $name，结果不会改变。'}),
+            ),
+        ];
+        working.addAll(committed);
+        yield const AgentRoundSkipped();
+        yield AgentCommitted(committed, usage: end.usage);
+        limit = AgentLimit.repeated;
+        continue;
       }
 
       // 同一个只读工具、参数规范化后一样的几次调用只执行第一次，其余的复用它的结果：
@@ -244,9 +306,36 @@ class AgentLoop {
       ];
       working.addAll(committed);
       yield AgentCommitted(committed, usage: end.usage);
+      if (round + 1 >= maxRounds) limit = AgentLimit.rounds;
     }
-    yield const AgentFinished(roundLimit: true);
   }
+
+  /// 收尾轮附在请求末尾的那句话。只随这一次请求发出，不记进历史。
+  String _closingNote(AgentLimit limit) {
+    final reason = switch (limit) {
+      AgentLimit.rounds => '这一问已经调用了 $maxRounds 轮工具，达到上限',
+      AgentLimit.repeated => '同一个工具已连续 $repeatLimit 次以完全相同的参数调用，最后一次未执行',
+    };
+    return '（应用提示，不是用户说的）$reason，不能再调用工具。'
+        '请根据上面已经查到的内容回答用户的问题，并说明还有哪些没有查到、为什么。';
+  }
+}
+
+/// 认同一个调用的键：工具名加参数。参数能解析就按键排序后重新编码，只是写法不同
+/// 的算同一个；解析不了的照原文比。不做规范化（那可能要取数）。
+String _sameCall(ToolCall call) {
+  Object? canonical(Object? v) => switch (v) {
+        final Map<String, Object?> m => {for (final k in m.keys.toList()..sort()) k: canonical(m[k])},
+        final List<Object?> l => [for (final e in l) canonical(e)],
+        _ => v,
+      };
+  String args;
+  try {
+    args = jsonEncode(canonical(jsonDecode(call.arguments)));
+  } on FormatException {
+    args = call.arguments.trim();
+  }
+  return '${call.name}\n$args';
 }
 
 ({String question, List<String> options})? _readAsk(ToolCall call) {

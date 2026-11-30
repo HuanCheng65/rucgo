@@ -81,13 +81,11 @@ void main() {
     expect(tester.binding.hasScheduledFrame, isFalse);
   });
 
-  for (final status in [ReplyStatus.failed, ReplyStatus.roundLimit]) {
-    testWidgets('这一问${status.name}：Remi 是出错的样子', (tester) async {
-      await tester.pumpWidget(_app(_thinking, status));
-      await tester.pump();
-      expect(_mood(tester), RemiMood.error);
-    });
-  }
+  testWidgets('这一问出错：Remi 是出错的样子', (tester) async {
+    await tester.pumpWidget(_app(_thinking, ReplyStatus.failed));
+    await tester.pump();
+    expect(_mood(tester), RemiMood.error);
+  });
 
   testWidgets('用户停下：行首换成小方块', (tester) async {
     await tester.pumpWidget(_app(_thinking, ReplyStatus.stopped));

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/agent/assistant_data.dart';
+import 'package:rucgo/agent/agent_loop.dart' show AgentLimit;
 import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/prompt.dart';
@@ -206,6 +207,31 @@ void main() {
     expect(find.text('我先查一下校园卡。'), findsOneWidget);
     expect(tester.getTopLeft(find.text('我先查一下校园卡。')).dy,
         lessThan(tester.getTopLeft(find.text('查询校园卡').last).dy));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('同一个查询连着三轮：第三轮的开场白收进过程，回答是收尾轮的话，末尾注明', (tester) async {
+    const args = {'include': ['balance']};
+    final model = ScriptedModel([
+      [calls([('c1', 'card_overview', args)])],
+      [calls([('c2', 'card_overview', args)])],
+      [const TextDelta('再查一次。'), calls([('c3', 'card_overview', args)])],
+      [const TextDelta('校园卡余额 ¥86.40。'), done],
+    ]);
+    await _show(tester, AssistantPage(nav: _nav), model: model);
+    await tester.tap(find.text('校园卡和宿舍电量还剩多少'));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    final container = ProviderScope.containerOf(tester.element(find.byType(AssistantPage)));
+    final reply = container.read(assistantChatProvider).turns.last as ReplyTurn;
+    expect(reply.status, ReplyStatus.done);
+    expect(reply.limit, AgentLimit.repeated);
+    expect(reply.text, '校园卡余额 ¥86.40。');
+    expect(reply.trace.whereType<NoteItem>().single.text, '再查一次。');
+    expect(reply.steps, hasLength(2));
+    expect(find.text('校园卡余额 ¥86.40。'), findsOneWidget);
+    expect(find.text('重复查询已中止，回答基于已查到的内容。'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -615,12 +641,12 @@ void main() {
 
 class _NeedsResponses implements ChatModel {
   @override
-  Stream<ChatDelta> stream(List<ChatMessage> messages, List<ToolSpec> tools, {required Future<void> cancelled}) =>
+  Stream<ChatDelta> stream(List<ChatMessage> messages, List<ToolSpec> tools, {required Future<void> cancelled, Object? toolChoice}) =>
       Stream.error(const LlmError('Function tools are only supported in the Responses API for this model.', status: 400));
 }
 
 class _Failing implements ChatModel {
   @override
-  Stream<ChatDelta> stream(List<ChatMessage> messages, List<ToolSpec> tools, {required Future<void> cancelled}) =>
+  Stream<ChatDelta> stream(List<ChatMessage> messages, List<ToolSpec> tools, {required Future<void> cancelled, Object? toolChoice}) =>
       Stream.error(const LlmError('Insufficient Balance', status: 402));
 }
