@@ -65,6 +65,11 @@ abstract interface class AssistantData {
   /// 网站都是公开的。校外经 WebVPN 透明代理，地址不改写。
   Future<CampusResponse> campusFetch(Uri url);
 
+  /// 在不可见的浏览器里打开学校网站上的一页，等脚本把内容画出来，给出画好的整页
+  /// HTML（UTF-8）与最后落在的地址。只给内容由脚本生成、[campusFetch] 取回来没有
+  /// 字的页面用：要起一个 WebView，慢。
+  Future<CampusResponse> campusRender(Uri url);
+
   Future<CardAccount> cardAccount();
 
   /// 本月的流水，新的在前。

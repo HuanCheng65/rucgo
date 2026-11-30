@@ -749,10 +749,6 @@ class _Reply extends StatelessWidget {
     // 还没有任何动静（模型没开口、没在想）时也给一行「正在思考」，不让人对着空白等。
     final trace = reply.trace.isNotEmpty || (running && reply.text.isEmpty) || reply.status == ReplyStatus.stopped;
     final cards = reply.cards;
-    final retries = [
-      for (final s in reply.steps)
-        if (s.failed && s.retryable) s,
-    ];
     const inset = EdgeInsets.symmetric(horizontal: pageInset + Gap.xs);
     final status = switch (reply.status) {
       ReplyStatus.failed => replyFailure(l10n, reply.error!),
@@ -766,7 +762,6 @@ class _Reply extends StatelessWidget {
     final text = running ? visibleAnswer(reply.text) : reply.text;
     final own = reply.items;
     final known = mergeItems(earlier, own);
-    final citations = Citations.of(text, (id) => known[id]);
     final layout = layoutAnswer(
       text,
       lookup: (id) => known[id],
@@ -775,6 +770,7 @@ class _Reply extends StatelessWidget {
       // 答完以外（进行中、停下、出错）末尾那行半截标签都不露出来。
       streaming: reply.status != ReplyStatus.done,
     );
+    final citations = Citations.of(text, (id) => known[id], also: layout.sources);
     // 一个组件都没有时照旧：文字连成整段（入口仍排在写它的地方），下方放结果卡。有
     // 组件时文字与组件按模型写的先后排，组件一写完就出来；带操作而没摆进去的接在最
     // 后，与结果卡一样等答完。回退时也用拆过的文字：流式里还没写完的半截标签行不露
@@ -794,6 +790,7 @@ class _Reply extends StatelessWidget {
               elapsed: reply.elapsed,
               answering: text.trim().isNotEmpty,
               citations: citations,
+              onRetry: onRetry,
             ),
           ),
         for (final (i, part) in parts.indexed)
@@ -850,15 +847,6 @@ class _Reply extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
                 child: ResultCard(card: card),
-              ),
-            ),
-        if (!running)
-          for (final step in retries)
-            _Appear(
-              key: ValueKey('retry${step.id}'),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
-                child: _RetryCard(step: step, onRetry: onRetry),
               ),
             ),
         // 答完才出来：进行中号还在长，点开的面板会缺几条。
@@ -958,48 +946,6 @@ class _OptionChip extends StatelessWidget {
               ),
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 没查到的一步：标题是这一步查的东西，下面一句原因，右上角「重试」。重试成功，这张
-/// 卡片换成取到的结果卡，过程行恢复正常。
-class _RetryCard extends StatelessWidget {
-  const _RetryCard({required this.step, required this.onRetry});
-
-  final StepView step;
-  final Future<void> Function(String stepId)? onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = L10n.of(context);
-    final c = context.colors;
-    final t = context.type;
-    final retry = onRetry;
-    return RucCard(
-      title: stepDone(l10n, step.topic),
-      action: step.retrying
-          ? const Padding(
-              padding: EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s + 2),
-              child: RucDelayedSpinner(size: 16),
-            )
-          : retry == null
-              ? null
-              : RucTextButton(label: l10n.actionRetry, onPressed: () => retry(step.id)),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(Gap.xl, 0, Gap.xl, Gap.l),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 1),
-              child: Icon(Icons.error_outline_rounded, size: 18, color: c.warning),
-            ),
-            const SizedBox(width: Gap.xs + 2),
-            Expanded(child: Text(stepFailure(l10n, step), style: t.rowMeta.copyWith(color: c.warning))),
-          ],
         ),
       ),
     );

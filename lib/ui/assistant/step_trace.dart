@@ -6,6 +6,7 @@ import '../../agent/campus/session.dart';
 import '../../agent/citations.dart';
 import '../../agent/results.dart';
 import '../../agent/views.dart';
+import '../../design/components.dart';
 import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
@@ -43,6 +44,7 @@ class StepTrace extends StatefulWidget {
     this.elapsed,
     this.answering = false,
     this.citations,
+    this.onRetry,
   });
 
   final List<TraceItem> trace;
@@ -59,6 +61,9 @@ class StepTrace extends StatefulWidget {
 
   /// 回答引用到的来源，时间线里读过的网页据此标号。
   final Citations? citations;
+
+  /// 重取没查到的一步。为空（回答进行中）时不给重试。
+  final void Function(String stepId)? onRetry;
 
   @override
   State<StepTrace> createState() => _StepTraceState();
@@ -259,7 +264,7 @@ class _StepTraceState extends State<StepTrace> {
         RucExpand(
           open: open,
           // 撑满整行：展开区外面是一层放宽了约束的对齐，不撑满就缩到中间去了。
-          builder: (context) => _Timeline(trace: trace, running: running, citations: widget.citations),
+          builder: (context) => _Timeline(trace: trace, running: running, citations: widget.citations, onRetry: widget.onRetry),
         ),
       ],
     );
@@ -297,11 +302,12 @@ String? _readId(StepView step) => switch (step.run?.output?.data) {
 
 /// 展开后的时间线：左边一列图标串在一条细竖线上，右边是每一条的内容。
 class _Timeline extends StatelessWidget {
-  const _Timeline({required this.trace, required this.running, required this.citations});
+  const _Timeline({required this.trace, required this.running, required this.citations, required this.onRetry});
 
   final List<TraceItem> trace;
   final bool running;
   final Citations? citations;
+  final void Function(String stepId)? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -328,7 +334,7 @@ class _Timeline extends StatelessWidget {
               for (final (i, item) in trace.indexed)
                 Padding(
                   padding: EdgeInsets.only(top: i == 0 ? 0 : Gap.m),
-                  child: _Entry(item: item, running: running, citations: citations),
+                  child: _Entry(item: item, running: running, citations: citations, onRetry: onRetry),
                 ),
             ],
           ),
@@ -340,11 +346,12 @@ class _Timeline extends StatelessWidget {
 
 /// 时间线的一条：图标与内容。
 class _Entry extends StatelessWidget {
-  const _Entry({required this.item, required this.running, required this.citations});
+  const _Entry({required this.item, required this.running, required this.citations, required this.onRetry});
 
   final TraceItem item;
   final bool running;
   final Citations? citations;
+  final void Function(String stepId)? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -366,7 +373,15 @@ class _Entry extends StatelessWidget {
           Icons.touch_app_outlined,
           Text(actionDone(l10n, kind), style: t.rowMeta.copyWith(color: c.textPrimary)),
         ),
-      final StepView s => (_icon(s), _StepBody(step: s, live: running && s.run == null, citations: citations)),
+      final StepView s => (
+          _icon(s),
+          _StepBody(
+            step: s,
+            live: running && s.run == null,
+            citations: citations,
+            onRetry: running || !s.failed || !s.retryable || onRetry == null ? null : () => onRetry!(s.id),
+          ),
+        ),
     };
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -413,9 +428,12 @@ class _Entry extends StatelessWidget {
 
 /// 一步的内容：这一步做了什么，下面是结果。搜索的结果列前三条，读过的网页带来源号。
 class _StepBody extends StatelessWidget {
-  const _StepBody({required this.step, required this.live, required this.citations});
+  const _StepBody({required this.step, required this.live, required this.citations, this.onRetry});
 
   final StepView step;
+
+  /// 没查到、能重取的一步：原因后面给「重试」。
+  final VoidCallback? onRetry;
 
   /// 正在做的这一步：标题上扫光。
   final bool live;
@@ -456,8 +474,19 @@ class _StepBody extends StatelessWidget {
             ]),
             style: t.rowMeta.copyWith(color: step.failed ? c.warning : c.textPrimary),
           ),
-        if (meta != null)
-          Padding(padding: const EdgeInsets.only(top: 2), child: Text(meta, style: metaStyle)),
+        if (meta != null && (onRetry == null && !step.retrying))
+          Padding(padding: const EdgeInsets.only(top: 2), child: Text(meta, style: metaStyle))
+        else if (meta != null)
+          // 原因与「重试」同一行；重试途中换成转圈。
+          Row(
+            children: [
+              Expanded(child: Text(meta, style: metaStyle)),
+              if (step.retrying)
+                const Padding(padding: EdgeInsets.symmetric(horizontal: Gap.m), child: RucDelayedSpinner(size: 14))
+              else
+                RucTextButton(label: l10n.actionRetry, onPressed: onRetry!),
+            ],
+          ),
         for (final (id, item) in hits.take(_hits))
           Padding(
             padding: const EdgeInsets.only(top: Gap.xs),

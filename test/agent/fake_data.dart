@@ -53,6 +53,7 @@ class FakeData implements AssistantData {
     this.transcript,
     this.onNotices,
     this.onCampusFetch,
+    this.onCampusRender,
     this.filters,
     this.onDetail,
     this.account,
@@ -126,6 +127,7 @@ class FakeData implements AssistantData {
   final Future<UndergradTranscript> Function()? transcript;
   final Future<NoticePage> Function(NoticeQuery, int)? onNotices;
   final Future<CampusResponse> Function(Uri)? onCampusFetch;
+  final Future<CampusResponse> Function(Uri)? onCampusRender;
   final Future<NoticeFilters> Function()? filters;
   final Future<NoticeDetail> Function(int)? onDetail;
   final Future<CardAccount> Function()? account;
@@ -172,6 +174,8 @@ class FakeData implements AssistantData {
   Future<NoticePage> notices(NoticeQuery query, {required int rows}) => _need(onNotices, 'notices')(query, rows);
   @override
   Future<CampusResponse> campusFetch(Uri url) => _need(onCampusFetch, 'campusFetch')(url);
+  @override
+  Future<CampusResponse> campusRender(Uri url) => _need(onCampusRender, 'campusRender')(url);
   @override
   Future<NoticeFilters> noticeFilters() => _need(filters, 'noticeFilters')();
   @override

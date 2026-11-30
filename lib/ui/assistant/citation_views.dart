@@ -30,12 +30,15 @@ class CiteMark extends StatelessWidget {
       height: size,
       constraints: const BoxConstraints(minWidth: size),
       padding: const EdgeInsets.symmetric(horizontal: 4),
-      alignment: Alignment.center,
       decoration: ShapeDecoration(
         color: focused ? c.textPrimary : c.surfaceMuted,
         shape: rucShape(Radii.mark),
       ),
-      child: Text(
+      // 只按数字的宽：排在一段文字里时，外面给的最大宽是整行，Container 自己居中会
+      // 把角标撑满一行。
+      child: Align(
+        widthFactor: 1,
+        child: Text(
         '$number',
         style: context.type.figureS.copyWith(
           fontSize: 11,
@@ -44,6 +47,7 @@ class CiteMark extends StatelessWidget {
           color: focused ? c.background : c.textSecondary,
         ),
         textScaler: TextScaler.noScaling,
+        ),
       ),
     );
     return Semantics(

@@ -5,6 +5,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert' show utf8;
 
 import 'package:dio/dio.dart' show DioException, ResponseType;
 import 'package:flutter/services.dart' show rootBundle;
@@ -32,6 +33,7 @@ import '../agent/tools/format.dart' show two;
 import '../agent/tool.dart';
 import '../agent/views.dart';
 import '../agent/terms.dart';
+import '../net/page_render.dart';
 import '../systems/booking/booking.dart';
 import '../systems/booking/booking_site.dart';
 import '../systems/booking/space_catalog.dart';
@@ -338,6 +340,17 @@ class ProviderAssistantData implements AssistantData {
       status: response.statusCode!,
       contentType: response.headers.value('content-type') ?? '',
       bytes: response.data as List<int>,
+    );
+  }
+
+  @override
+  Future<CampusResponse> campusRender(Uri url) async {
+    final page = await renderPage(url);
+    return CampusResponse(
+      url: page.url,
+      status: 200,
+      contentType: 'text/html; charset=utf-8',
+      bytes: utf8.encode(page.html),
     );
   }
 

@@ -9,10 +9,10 @@
 /// 操作跟着数据走，由数据的种类与上下文决定（刚约下的预约有「撤销」，同一时段的其
 /// 他候选有「换成这间」），模型不写操作。
 ///
-/// 另有一个入口组件 `<open>`：把数据对应的页面（通知原文、事项页、预约页）或 App 里
+/// 另有一个入口组件 `<open>`：把要去办事的页面（事项页、预约页）或 App 里
 /// 的一页（课表、校园卡、付款码、服务页的功能）放成一行入口，用户点了才打开：
 ///
-///     <open refs="n_3 m_2"/>
+///     <open refs="m_2"/>
 ///     <open to="timetable" week="13"/>
 library;
 
@@ -449,7 +449,7 @@ class ComponentPart extends AnswerPart {
 
 /// 一次回答怎么排。
 class AnswerLayout {
-  const AnswerLayout({required this.parts, required this.trailing});
+  const AnswerLayout({required this.parts, required this.trailing, this.sources = const []});
 
   /// 一个能认出的组件都没有：下方仍放结果卡（回退到组件之前的做法）。入口不算组件。
   bool get fallback => !parts.any((p) => p is ComponentPart);
@@ -458,6 +458,10 @@ class AnswerLayout {
 
   /// 带操作、模型没摆进任何组件的数据，接在最后。
   final List<ViewItem> trailing;
+
+  /// 写在 `<open>` 里的网页与通知的编号：它们不排成入口，列进来源（见
+  /// [Citations.of] 的 also），免得同一页在入口与来源里各出现一次。
+  final List<String> sources;
 }
 
 /// 同一个可按的东西（同一份申请、同一条预约）在几次工具结果里各有一条：认它们是同
@@ -516,6 +520,7 @@ AnswerLayout layoutAnswer(
   final parts = <AnswerPart>[];
   final placed = <Object>{};
   final opened = <Object>{};
+  final sources = <String>[];
   for (final segment in splitAnswer(text, streaming: streaming)) {
     switch (segment) {
       case TextSegment(:final text):
@@ -523,10 +528,17 @@ AnswerLayout layoutAnswer(
       case OpenSegment(:final tag):
         final links = <AppLink>[
           if (appPage(tag, features) case final AppLink link) link,
-          for (final id in tag.refs)
-            if (lookup(id) case final ViewItem item)
-              if (pageOf(item) case final AppLink link) link,
-        ].where((l) => opened.add(_linkKey(l))).toList();
+        ];
+        for (final id in tag.refs) {
+          final item = lookup(id);
+          if (item is NoticeItem || item is PageItem) {
+            // 网页与通知是来源：列进来源，不排成入口。
+            sources.add(id);
+          } else if (item != null && pageOf(item) != null) {
+            links.add(pageOf(item)!);
+          }
+        }
+        links.retainWhere((l) => opened.add(_linkKey(l)));
         // 紧挨着的几个入口标签并成一块。
         if (links.isEmpty) continue;
         if (parts.lastOrNull case LinksPart(links: final before)) {
@@ -550,5 +562,5 @@ AnswerLayout layoutAnswer(
     for (final item in latest.values)
       if (item.acts && !placed.contains(_identity(item))) item,
   ];
-  return AnswerLayout(parts: parts, trailing: trailing);
+  return AnswerLayout(parts: parts, trailing: trailing, sources: sources);
 }

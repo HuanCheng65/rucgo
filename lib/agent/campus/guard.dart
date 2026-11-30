@@ -36,7 +36,7 @@ final _sideEffect = RegExp(
 String? refusal(Uri url) {
   final host = url.host.toLowerCase();
   if (blockedHosts[host] case final String what) {
-    return '$host 是$what，要登录的业务系统，助手不读它的网页。这类信息用对应的工具查；工具查不到的，在回答里用 <open refs="编号"/> 把这一页交给用户打开。';
+    return '$host 是$what，要登录的业务系统，助手不读它的网页。这类信息用对应的工具查；工具查不到的，在提到这一页的句末标上它的编号，用户点标注就能打开。';
   }
   final rest = '${url.path}?${url.query}';
   if (_sideEffect.hasMatch(rest)) {

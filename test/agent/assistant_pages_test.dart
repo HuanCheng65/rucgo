@@ -469,7 +469,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('没查到：提醒色、标题写几项没查到，结果里给重试；重试取到了恢复正常，下一问告诉模型', (tester) async {
+  testWidgets('没查到：提醒色、标题写几项没查到，过程里给重试；重试取到了恢复正常，下一问告诉模型', (tester) async {
     var fail = true;
     final data = FakeData(
       level: () async => StudyLevel.undergraduate,
@@ -488,13 +488,18 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.send);
     await pumpFor(tester, 15);
     expect(find.text('查询校园卡 · 1 项没查到'), findsOneWidget);
-    expect(find.byIcon(Icons.error_outline_rounded), findsWidgets);
+    // 回答末尾不放没查到的卡片：重试在过程里，点开过程才看得到。
+    expect(find.text('重试'), findsNothing);
+    await tester.tap(find.text('查询校园卡 · 1 项没查到'));
+    await pumpFor(tester, 5);
     expect(find.text('重试'), findsOneWidget);
 
     fail = false;
     await tester.tap(find.text('重试'));
     await pumpFor(tester, 10);
-    expect(find.text('查询校园卡'), findsOneWidget);
+    // 标题与展开的过程里各有一处。
+    expect(find.text('查询校园卡'), findsNWidgets(2));
+    expect(find.text('查询校园卡 · 1 项没查到'), findsNothing);
     expect(find.text('重试'), findsNothing);
     expect(find.text('¥86.40'), findsOneWidget);
 

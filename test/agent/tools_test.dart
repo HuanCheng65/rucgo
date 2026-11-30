@@ -596,6 +596,6 @@ void main() {
     final text = describeFailure(const SiteUnreachable(host: 'info.ruc.edu.cn', reason: '连接超时', triedHttps: true));
     expect(text, contains('连不上 info.ruc.edu.cn（连接超时，http 与 https 都试过）'));
     expect(text, contains('不要说成网络不可用'));
-    expect(text, contains('<open refs='));
+    expect(text, contains('句末标上它的编号'));
   });
 }

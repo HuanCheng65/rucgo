@@ -181,6 +181,10 @@ void main() {
         ),
       ));
       expect(tester.widgetList<CiteMark>(find.byType(CiteMark)).map((m) => m.number), [1, 2]);
+      // 角标只有数字那么宽，跟在字后面，不撑满一行。
+      for (final mark in find.byType(CiteMark).evaluate()) {
+        expect(tester.getSize(find.byWidget(mark.widget)).width, lessThan(30));
+      }
       final plainText = tester.widgetList<RichText>(find.byType(RichText)).map((r) => r.text.toPlainText()).join();
       expect(plainText, isNot(contains('[')));
       await tester.tap(find.byType(CiteMark).last);

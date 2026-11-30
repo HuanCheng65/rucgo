@@ -60,6 +60,7 @@ final _site = <String, (String, String)>{
   Future<NoticeDetail> Function(int)? detail,
   Set<String> offline = const {},
   Set<String> down = const {},
+  Map<String, String> rendered = const {},
 }) {
   final fetched = <Uri>[];
   final data = FakeData(
@@ -79,6 +80,10 @@ final _site = <String, (String, String)>{
     },
     onNotices: (q, rows) async => NoticePage(items: portal, total: portal.length),
     onDetail: detail,
+    onCampusRender: (url) async {
+      final html = rendered['$url'] ?? (throw StateError('浏览器里打开超时'));
+      return CampusResponse(url: url, status: 200, contentType: 'text/html; charset=utf-8', bytes: utf8.encode(html));
+    },
   );
   final context = ToolContext(data: data, refs: RefTable(), now: DateTime(2026, 12, 1, 10));
   final box = ToolBox([
@@ -493,7 +498,7 @@ void main() {
       expect(s.fetched, hasLength(1));
     });
 
-    test('页面里的附件有编号，<open refs> 把它交给用户打开', () async {
+    test('页面里的附件有编号，标上编号就能列进来源、点开原文', () async {
       final s = _setup();
       s.context.campus.allow(Uri.parse('http://grs.ruc.edu.cn/info/1033/3422.htm'));
       final run = await s.box.run(ToolCall(
@@ -560,7 +565,24 @@ void main() {
       final gbk = await _open(s, 'http://old.ruc.edu.cn/a.htm');
       expect(gbk['error'], contains('GBK'));
       final empty = await _open(s, 'http://app.ruc.edu.cn/');
-      expect(empty['open_only'], contains('脚本生成'));
+      expect(empty['open_only'], allOf(contains('脚本生成'), contains('浏览器里打开超时')));
+    });
+
+    test('内容由脚本生成的页面：在浏览器里跑一遍脚本再读', () async {
+      const shell = '<html><body><div id="app"></div><script src="/app.js"></script></body></html>';
+      final s = _setup(
+        extraPages: {'http://info2025.ruc.edu.cn/szdw.htm': shell},
+        rendered: {
+          'http://info2025.ruc.edu.cn/szdw.htm': '<html><head><title>师资队伍</title></head><body><div id="app">'
+              '<h2>计算机科学与技术系</h2><ul><li><a href="/js/zys.htm">张延松 副教授</a></li>'
+              '<li><a href="/js/ws.htm">王珊 教授</a></li></ul></div></body></html>',
+        },
+      );
+      final out = await _open(s, 'http://info2025.ruc.edu.cn/szdw.htm');
+      expect(out['open_only'], isNull);
+      expect('$out', allOf(contains('张延松 副教授'), contains('王珊 教授')));
+      // 画出来的链接有编号，可以接着读。
+      expect(s.context.campus.allowed(Uri.parse('http://info2025.ruc.edu.cn/js/zys.htm')), isTrue);
     });
 
     test('http 连不上时换 https 再试；连上了以后这个站点直接走 https', () async {

@@ -285,7 +285,7 @@ String describeFailure(Object error) => switch (error) {
       SiteUnreachable(:final host, :final reason, :final triedHttps) => '连不上 $host（$reason${triedHttps ? '，http 与 https 都试过' : ''}）。'
           '从用户现在的网络访问不了这个网站：可能它只在校园网里开放，也可能用户的网络断了；'
           '同一次里别的学校网站取得到时，问题在这个网站，重试没用，不要再读它的页面。'
-          '跟用户说「连不上这个网站」，不要说成网络不可用；这一页有编号的，在回答里用 <open refs="编号"/> 交给用户自己打开。',
+          '跟用户说「连不上这个网站」，不要说成网络不可用；要用户自己看原文时，在提到这一页的句末标上它的编号。',
       DioException(:final requestOptions) when isOffline(error) =>
         '连不上 ${requestOptions.uri.host}（${connectFailure(error)}）。可能这个系统只在校园网里开放，也可能用户的网络断了。'
             '请用户检查网络后重试；同一次里别的系统取得到时，问题在这个系统。',

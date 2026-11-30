@@ -79,9 +79,10 @@ String stepFailure(L10n l10n, StepView step) {
   return switch (run.error) {
     null => l10n.assistantStepFailed,
     SessionExpired() || SecondFactorRequired() => l10n.assistantStepNeedsLogin,
-    // 连不上的是那一个网站，手机本身未必断网：写站点，不写「网络不可用」。
-    SiteUnreachable(:final host) => l10n.assistantStepUnreachable(host),
-    final Object e when isOffline(e) => l10n.assistantStepConnectFailed,
+    // 连不上的是那一个网站，手机本身未必断网：写站点，不写「网络不可用」。后面带上
+    // 底层给的原因（域名解析失败、连接超时……），分得清是哪一种连不上。
+    SiteUnreachable(:final host, :final reason) => '${l10n.assistantStepUnreachable(host)} · $reason',
+    final Object e when isOffline(e) => '${l10n.assistantStepConnectFailed} · ${connectFailure(e)}',
     final BookingRejected e => errorReason(l10n, e),
     final ReserveRejected e => errorReason(l10n, e),
     _ => l10n.stateFailed,

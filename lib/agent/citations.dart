@@ -30,23 +30,28 @@ String stripCites(String text) => text.replaceAll(citeMark, '');
 class Citations {
   Citations._(this.sources, this._numbers);
 
-  /// 从回答的正文排出编号。[lookup] 按编号找数据，找不到或不是来源的丢掉。
-  factory Citations.of(String text, ViewItem? Function(String id) lookup) {
+  /// 从回答的正文排出编号。[lookup] 按编号找数据，找不到或不是来源的丢掉。[also]
+  /// 是正文里没标、但要列进来源的编号（写在 `<open>` 里的网页与通知），排在标过的
+  /// 后面。
+  factory Citations.of(String text, ViewItem? Function(String id) lookup, {Iterable<String> also = const []}) {
     final sources = <CitedSource>[];
     final byKey = <String, int>{};
     final numbers = <String, int>{};
-    for (final m in citeMark.allMatches(text)) {
-      for (final ref in refsOf(m)) {
-        if (numbers.containsKey(ref) || !isCitable(ref)) continue;
-        final source = CitedSource.of(lookup(ref));
-        if (source == null) continue;
-        final n = byKey[source.key] ??= () {
-          sources.add(source);
-          return sources.length;
-        }();
-        numbers[ref] = n;
-      }
+    void add(String ref) {
+      if (numbers.containsKey(ref) || !isCitable(ref)) return;
+      final source = CitedSource.of(lookup(ref));
+      if (source == null) return;
+      final n = byKey[source.key] ??= () {
+        sources.add(source);
+        return sources.length;
+      }();
+      numbers[ref] = n;
     }
+
+    for (final m in citeMark.allMatches(text)) {
+      refsOf(m).forEach(add);
+    }
+    also.forEach(add);
     return Citations._(sources, numbers);
   }
 

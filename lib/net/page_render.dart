@@ -1,0 +1,55 @@
+import 'dart:async';
+
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+
+/// 在不可见的 WebView 里打开一页，等页面上的脚本把内容画出来，交回画好以后的整页
+/// HTML 与最后落在的地址。
+///
+/// 给内容由脚本生成的页面用（前端路由页、先出空壳再请求数据的列表页）：直接取回来
+/// 的 HTML 里没有字，要像浏览器一样跑一遍脚本才有。WebView 与应用里的浏览器共用
+/// Cookie，校外经 WebVPN 的网关凭据也在其中。
+///
+/// 页面加载完以后每半秒看一次正文的字数，有字且连着两次不变就算画完；脚本一直在
+/// 改（轮播、计时）的页面最多再等 [settle]。不加载图片。
+Future<({Uri url, String html})> renderPage(
+  Uri url, {
+  Duration timeout = const Duration(seconds: 20),
+  Duration settle = const Duration(seconds: 8),
+}) async {
+  final loaded = Completer<void>();
+  final headless = HeadlessInAppWebView(
+    initialUrlRequest: URLRequest(url: WebUri(url.toString())),
+    initialSettings: InAppWebViewSettings(
+      javaScriptEnabled: true,
+      blockNetworkImage: true,
+      mediaPlaybackRequiresUserGesture: true,
+    ),
+    onLoadStop: (_, _) {
+      if (!loaded.isCompleted) loaded.complete();
+    },
+    onReceivedError: (_, request, error) {
+      if (request.isForMainFrame == true && !loaded.isCompleted) {
+        loaded.completeError(StateError('打不开 $url：${error.description}'));
+      }
+    },
+  );
+  await headless.run();
+  try {
+    await loaded.future.timeout(timeout);
+    final controller = headless.webViewController ?? (throw StateError('WebView 没有起来'));
+    final deadline = DateTime.now().add(settle);
+    var last = -1;
+    while (DateTime.now().isBefore(deadline)) {
+      final n = await controller.evaluateJavascript(source: 'document.body ? document.body.innerText.length : 0');
+      final length = n is num ? n.toInt() : 0;
+      if (length > 0 && length == last) break;
+      last = length;
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
+    final html = await controller.evaluateJavascript(source: 'document.documentElement.outerHTML');
+    final at = await controller.getUrl();
+    return (url: at == null ? url : Uri.parse(at.toString()), html: html is String ? html : '');
+  } finally {
+    await headless.dispose();
+  }
+}
