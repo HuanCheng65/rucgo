@@ -114,7 +114,11 @@ void main() {
     final loads = _Loads();
     final prefs = _Prefs();
     final visible = ValueNotifier(true);
-    var now = DateTime.now();
+    // 钟拨到今天下午两点：饭点（建议里推食堂）会去取五分钟就过期的食堂热度，切走 5 分钟
+    // 回来理应重取，「一个也不重取」就随跑测试的钟点时对时错。两点、两点零五、四点零五
+    // 都不在饭点。日期仍用今天，学期、本月流水这些按真实日期算的才对得上。
+    final today = DateTime.now();
+    var now = DateTime(today.year, today.month, today.day, 14);
     // 各数据源照常走新鲜度，取数本身换成立刻给一份空的。
     Future<T> fake<T>(Ref ref, Source source, T value) => ref.source(source, () async => value);
     await tester.pumpWidget(ProviderScope(
