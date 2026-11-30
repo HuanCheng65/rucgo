@@ -5,6 +5,7 @@ import 'package:rucgo/agent/hall_filling.dart';
 import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/sse.dart';
+import 'package:rucgo/design/components.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/state/assistant.dart';
@@ -412,6 +413,79 @@ void main() {
     ]);
     expect(find.text('已提交，等待就业指导中心审核'), findsOneWidget);
     expect(find.byTooltip('移除'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('申请卡：分两步的第一步没有提交按钮；推进后列出第一步选了什么，再在第二步提交', (tester) async {
+    const matter = HallFormMatter(id: 394, name: '校级学生组织服务经历证明', departments: ['校团委'], views: 10, guide: '', pcOnly: false);
+    var step = 0;
+    HallLaunch at(int s) => HallLaunch(
+          appId: 394,
+          name: matter.name,
+          forms: [
+            HallLaunchForm(
+              form: s == 0
+                  ? parseHallForm(syntheticForm([
+                      {
+                        'key': 'Radio_5', 'type': 'dRadio', 'label': '选择学生组织', 'init': [], 'required': true,
+                        'data': {'options': [{'name': '校团委', 'value': '1'}, {'name': '党委学生工作部（处）', 'value': '2'}]},
+                      },
+                    ], id: 1521), const {'Radio_5': 'require'})
+                  : parseHallForm(syntheticForm([
+                      {'key': 'Input_70', 'type': 'dInput', 'label': '联系电话', 'init': '', 'required': true, 'data': {'value': '0'}},
+                    ], id: 1494), const {'Input_70': 'require'}),
+              prefill: const {},
+            ),
+          ],
+          submitText: '',
+          successText: '',
+          departId: 1,
+          entry: matter.entry,
+          stepNames: const ['选择学生组织', '填写申请'],
+          step: s,
+        );
+    Map<int, Map<String, Object?>>? sent;
+    final data = FakeData(
+      level: () async => StudyLevel.undergraduate,
+      matters: () async => const [matter],
+      onHallLaunch: (_) async => at(step),
+      onHallDraft: (l) async => HallDraft.start(
+        await LocalHallEngine.start(testEngineSources()),
+        [for (final f in l.forms) f.form as HallForm],
+        {for (final f in l.forms) (f.form as HallForm).id: f.prefill},
+        appId: l.appId,
+      ),
+      applications: () async => const [],
+      onHallSubmit: (_, payload) async {
+        if (step == 0) {
+          step = 1;
+          return HallSubmitOutcome.nextStep;
+        }
+        sent = payload;
+        return HallSubmitOutcome.done;
+      },
+    );
+    final model = ScriptedModel([
+      [calls([('c1', 'hall_search', {'query': '服务经历证明'})])],
+      [calls([('c2', 'hall_fill', {'matter': 'm_1'})])],
+      [const TextDelta('第一步要选学生组织，你是在校团委还是学工部下属的组织？'), done],
+      [calls([('c3', 'hall_fill', {'matter': 'm_1', 'fields': {'选择学生组织': '校团委'}, 'step': 'next', 'rows': {}})])],
+      [calls([('c4', 'hall_fill', {'matter': 'm_1', 'fields': {'联系电话': '13800000000'}})])],
+      [const TextDelta('第一步选了校团委，第二步已填好，请核对后提交。'), done],
+    ]);
+    await _show(tester, AssistantPage(nav: _nav), data: data, model: model);
+    await _ask(tester, '帮我开校级学生组织服务经历证明');
+    expect(find.text('第 1 步，共 2 步 · 选择学生组织'), findsOneWidget);
+    expect(find.text('提交申请'), findsNothing);
+
+    await _ask(tester, '校团委的，电话 13800000000');
+    expect(find.text('第 2 步，共 2 步 · 填写申请'), findsOneWidget);
+    // 第一步选了什么列在卡上（另一处「校团委」是审核部门）。
+    expect(find.descendant(of: find.widgetWithText(RucFieldRow, '选择学生组织'), matching: find.text('校团委')), findsOneWidget);
+    await tester.tap(find.text('提交申请'));
+    await _settle(tester, 5);
+    expect(sent![1494]!['Input_70'], '13800000000');
+    expect(find.text('已提交，等待校团委审核'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

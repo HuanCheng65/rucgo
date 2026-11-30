@@ -379,6 +379,20 @@ class _HallFillViewState extends ConsumerState<HallFillView> {
                 padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.xs, Gap.xl, Gap.s),
                 child: Text(filling.matter.name, style: t.heading),
               ),
+              if (filling.stepped)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(Gap.xl, 0, Gap.xl, Gap.s),
+                  child: Text(
+                    l10n.assistantStepOf(filling.launch.step + 1, filling.launch.stepNames.length, filling.stepName!),
+                    style: t.rowMeta.copyWith(color: c.textTertiary),
+                  ),
+                ),
+              // 前面交过的几步选了什么：用户据此决定要不要让助手退回重选。
+              for (final s in filling.previous)
+                RucFieldRow(label: s.name, value: [for (final c in s.choices) c.value].join(l10n.listSeparator), wrap: true),
+              if (filling.previous.isEmpty)
+                for (final name in filling.launch.stepNames.take(filling.launch.step))
+                  RucFieldRow(label: name, value: l10n.assistantStepDoneEarlier, wrap: true),
               for (final f in fields)
                 if (fieldSlots[f.id] case final slot?)
                   _AttachmentSlot(filling: filling, slot: slot, title: f.label, locked: submitted || filling.busy)
@@ -443,7 +457,9 @@ class _HallFillViewState extends ConsumerState<HallFillView> {
                 padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.xs),
                 child: RucSwitcher(
                   alignment: Alignment.centerLeft,
-                  child: submitted
+                  child: !filling.lastStep && !submitted
+                      ? const SizedBox(key: ValueKey('step'), width: double.infinity)
+                      : submitted
                       ? Padding(
                           key: const ValueKey('done'),
                           padding: const EdgeInsets.symmetric(horizontal: Gap.xs),

@@ -463,7 +463,8 @@ class ProviderAssistantData implements AssistantData {
   }
 
   @override
-  Future<HallLaunch> hallLaunch(HallFormMatter matter) => _container.read(hallRepositoryProvider).launch(matter);
+  Future<HallLaunch> hallLaunch(HallFormMatter matter, {bool back = false}) =>
+      _container.read(hallRepositoryProvider).launch(matter, back: back);
 
   @override
   Future<HallDraft> hallDraft(HallLaunch launch) async {
@@ -496,9 +497,10 @@ class ProviderAssistantData implements AssistantData {
       _container.read(hallRepositoryProvider).uploadAttachment(path, name);
 
   @override
-  Future<HallSubmitOutcome> hallSubmit(HallLaunch launch, Map<int, Map<String, Object?>> formData) async {
+  Future<HallSubmitOutcome> hallSubmit(HallLaunch launch, Map<int, Map<String, Object?>> formData,
+      {bool back = false}) async {
     try {
-      return await _container.read(hallRepositoryProvider).submit(launch, formData);
+      return await _container.read(hallRepositoryProvider).submit(launch, formData, back: back);
     } finally {
       _container
         ..invalidate(hallApplicationsProvider)
