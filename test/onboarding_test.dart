@@ -1,9 +1,11 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/design/brand_mark.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/state/dependencies.dart';
@@ -21,6 +23,7 @@ import 'package:rucgo/systems/portal/portal_repository.dart';
 import 'package:rucgo/ui/today/tiles/tile_specs.dart';
 import 'package:rucgo/ui/today/today_page.dart';
 import 'package:rucgo/ui/welcome/app_entry.dart';
+import 'package:rucgo/ui/welcome/opening.dart';
 import 'package:rucgo/ui/welcome/welcome_page.dart';
 
 import 'support/reminders.dart' show MemoryPrefs;
@@ -65,6 +68,38 @@ const _tip = '按住磁贴可以拖动、改大小，\n或换成别的内容。'
 
 Future<T> _skipped<T>(Ref ref) => Future.error(StateError('测试里不取'));
 
+/// 一帧。动画要过了终点那一刻才算播完，恰好停在终点不算。
+const _frameTime = Duration(milliseconds: 16);
+
+/// 开场中盖在最上面、点一下跳到终态的那一层。
+final _skipLayer = find.byKey(const ValueKey('welcome-opening-skip'));
+
+/// 按 390×844 的屏幕摆。
+void _phone(WidgetTester tester) {
+  tester.view.physicalSize = const Size(390 * 3, 844 * 3);
+  tester.view.devicePixelRatio = 3;
+  addTearDown(tester.view.reset);
+}
+
+/// 记下 AppEntry 让系统启动画面怎么退场：true 是直接撤掉。
+List<Object?> _splashExits(WidgetTester tester) {
+  const channel = MethodChannel('rucgo/window');
+  final exits = <Object?>[];
+  final messenger = tester.binding.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(channel, (call) async {
+    if (call.method != 'splashExit') throw StateError('启动时不该调 ${call.method}');
+    exits.add(call.arguments);
+    return null;
+  });
+  addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+  return exits;
+}
+
+List<Override> _welcomeDeps(MemoryPrefs prefs) => [
+      preferencesProvider.overrideWithValue(prefs),
+      portalRepositoryProvider.overrideWithValue(_Portal(signedIn: false)),
+    ];
+
 void main() {
   group('欢迎页', () {
     test('没登录过、也没看过才出现', () async {
@@ -81,27 +116,25 @@ void main() {
     });
 
     testWidgets('启动后第一屏是欢迎页；点「先随便看看」记成看过', (tester) async {
-      tester.view.physicalSize = const Size(390 * 3, 844 * 3);
-      tester.view.devicePixelRatio = 3;
-      addTearDown(tester.view.reset);
+      _phone(tester);
+      _splashExits(tester);
+      final semantics = tester.ensureSemantics();
       final prefs = MemoryPrefs();
-      final overrides = [
-        preferencesProvider.overrideWithValue(prefs),
-        portalRepositoryProvider.overrideWithValue(_Portal(signedIn: false)),
-      ];
-      await tester.pumpWidget(_app(overrides, const AppEntry()));
-      // 主视觉一直在浮动，等不到静止，只往前走一段。
+      await tester.pumpWidget(_app(_welcomeDeps(prefs), const AppEntry()));
+      // 开场播完以后主视觉一直在浮动，等不到静止，只往前走一段。
       await tester.pump();
-      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 3));
 
       expect(find.byType(WelcomePage), findsOneWidget);
-      expect(find.text('你好，人大。'), findsOneWidget);
+      expect(find.bySemanticsLabel('你好，人大。'), findsOneWidget);
       expect(find.text('人大的日常，触手可及。'), findsOneWidget);
       expect(find.text('数智人大登录'), findsOneWidget);
+      semantics.dispose();
 
       // 外壳要的东西太多，这里只看点下去以后记成了看过；换到外壳由 AppEntry 按
       // welcomeProvider 决定，上面两条普通测试已经覆盖。
-      await tester.pumpWidget(_app(overrides, const WelcomePage()));
+      await tester.pumpWidget(_app(_welcomeDeps(prefs), const WelcomePage()));
       await tester.pump(const Duration(seconds: 1));
       await tester.tap(find.text('先随便看看'));
       await tester.pump();
@@ -111,13 +144,92 @@ void main() {
     testWidgets('减少动态效果时主视觉不动', (tester) async {
       await tester.pumpWidget(MediaQuery(
         data: const MediaQueryData(disableAnimations: true),
-        child: _app([
-          preferencesProvider.overrideWithValue(MemoryPrefs()),
-          portalRepositoryProvider.overrideWithValue(_Portal(signedIn: false)),
-        ], const WelcomePage()),
+        child: _app(_welcomeDeps(MemoryPrefs()), const WelcomePage()),
       ));
       await tester.pump(const Duration(seconds: 1));
       // 进场动画也结束以后，再没有要画的帧。
+      await tester.pump(const Duration(seconds: 1));
+      expect(tester.binding.hasScheduledFrame, isFalse);
+    });
+  });
+
+  group('开场', () {
+    testWidgets('第一次启动就播：第一帧只有正中的标志，与启动画面一样大', (tester) async {
+      _phone(tester);
+      final exits = _splashExits(tester);
+      final prefs = MemoryPrefs();
+      await tester.pumpWidget(_app(_welcomeDeps(prefs), const AppEntry()));
+      await tester.pump();
+
+      expect(exits, [true]);
+      expect(_skipLayer, findsOneWidget);
+      final mark = tester.getRect(find.byType(BrandMark));
+      expect(mark.center.dx, moreOrLessEquals(195, epsilon: 0.01));
+      expect(mark.center.dy, moreOrLessEquals(422, epsilon: 0.01));
+      expect(mark.width, moreOrLessEquals(Opening.splashMarkDiameter, epsilon: 0.01));
+      // 开始播就记下，下次启动不再播。
+      expect(prefs.values[OnboardingKeys.openingPlayed], isTrue);
+
+      // 播完：标志落在标语上方的槽位里，跳过的那一层撤掉。第一帧画完的下一帧才起步。
+      await tester.pump();
+      await tester.pump(Opening.total + _frameTime);
+      await tester.pump();
+      expect(_skipLayer, findsNothing);
+      final slot = tester.getRect(find.byType(BrandMark));
+      expect(slot.left, moreOrLessEquals(24, epsilon: 0.01));
+      expect(slot.width, moreOrLessEquals(Opening.markDiameter, epsilon: 0.01));
+    });
+
+    testWidgets('播过一次以后启动不再播，直接是终态', (tester) async {
+      _phone(tester);
+      final exits = _splashExits(tester);
+      await tester.pumpWidget(_app(
+        _welcomeDeps(MemoryPrefs({OnboardingKeys.openingPlayed: true})),
+        const AppEntry(),
+      ));
+      await tester.pump();
+
+      expect(exits, [false]);
+      expect(find.byType(WelcomePage), findsOneWidget);
+      expect(_skipLayer, findsNothing);
+      expect(tester.getRect(find.byType(BrandMark)).left, moreOrLessEquals(24, epsilon: 0.01));
+    });
+
+    testWidgets('中途点屏幕任意处跳到终态；跳过之前按钮不接点击', (tester) async {
+      _phone(tester);
+      final prefs = MemoryPrefs();
+      await tester.pumpWidget(_app(_welcomeDeps(prefs), const WelcomePage(opening: true)));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      // 点在「先随便看看」上：这一下只是跳过，不算点了按钮。
+      await tester.tap(find.text('先随便看看'), warnIfMissed: false);
+      await tester.pump();
+      expect(_skipLayer, findsNothing);
+      expect(prefs.values[OnboardingKeys.welcomeSeen], isNull);
+      expect(tester.getRect(find.byType(BrandMark)).left, moreOrLessEquals(24, epsilon: 0.01));
+
+      await tester.tap(find.text('先随便看看'));
+      await tester.pump();
+      expect(prefs.values[OnboardingKeys.welcomeSeen], isTrue);
+    });
+
+    testWidgets('减少动态效果时不动位置，整页一次淡入', (tester) async {
+      _phone(tester);
+      await tester.pumpWidget(MediaQuery(
+        data: const MediaQueryData(disableAnimations: true),
+        child: _app(_welcomeDeps(MemoryPrefs()), const WelcomePage(opening: true)),
+      ));
+      await tester.pump();
+      // 第一帧标志已经在槽位里，只是整页还没显出来。
+      expect(tester.getRect(find.byType(BrandMark)).left, moreOrLessEquals(24, epsilon: 0.01));
+      expect(_skipLayer, findsOneWidget);
+
+      await tester.pump();
+      await tester.pump(Opening.reducedFade + _frameTime);
+      await tester.pump();
+      expect(_skipLayer, findsNothing);
+      // 磁贴也不浮动：再没有要画的帧。
       await tester.pump(const Duration(seconds: 1));
       expect(tester.binding.hasScheduledFrame, isFalse);
     });
