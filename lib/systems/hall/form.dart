@@ -959,8 +959,10 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
     switch (block) {
       case HallFormField() when block.access != FieldAccess.readonly:
         blockers.addAll(_fieldBlockers(block, all[block.key]!));
-      case FormRepeat(:final columns, :final access) when access != FieldAccess.readonly:
+      case FormRepeat(:final columns):
+        // 只读表的行不能增删，但可写的列照样要填，与顶层的栏一样查。
         for (final column in columns) {
+          if (column.access == FieldAccess.readonly) continue;
           // 重复表里的起止联动按行找另一栏，还没见过。
           if (column.date?.bindKey != null) blockers.add('重复表里的起止时间');
           if (column.kind == FieldKind.region || column.kind == FieldKind.country) blockers.add('重复表里的地区');
