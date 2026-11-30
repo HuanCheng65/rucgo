@@ -28,7 +28,16 @@ const assistantFillable = {
 
 /// 栏目在卡片上的一行。
 class HallFillField {
-  const HallFillField({required this.form, required this.field, required this.editable, required this.required});
+  const HallFillField({
+    required this.id,
+    required this.form,
+    required this.field,
+    required this.editable,
+    required this.required,
+  });
+
+  /// 给模型的短编号（f1、f2…），一份申请里不变。栏目名会重名、会空着，填值按它认。
+  final String id;
 
   final HallForm form;
   final HallFormField field;
@@ -38,6 +47,33 @@ class HallFillField {
   final bool required;
 
   String get label => field.label ?? field.key;
+}
+
+/// 一张显示着的重复表。
+class HallFillTable {
+  const HallFillTable({required this.id, required this.form, required this.repeat, required this.required});
+
+  final String id;
+  final HallForm form;
+  final FormRepeat repeat;
+
+  /// 至少要有一行。
+  final bool required;
+
+  String get label => repeat.label ?? repeat.key;
+
+  /// 能增删行（整表按给的行替换）；否则行由系统带出（数据源），只能改可写的列。
+  /// 表只读只是不能增删行，各列能不能改看列自己的权限，与网页 `isShowAddButton`
+  /// 一样。
+  bool get growable => repeat.access != FieldAccess.readonly && repeat.canAdd;
+
+  /// 这一列能由助手写：列的权限可填，而且是助手填得了的种类。
+  bool writable(HallFormField column) =>
+      (column.access == FieldAccess.editable || column.access == FieldAccess.required) &&
+      assistantFillable.contains(column.kind);
+
+  /// 有没有一列可写。
+  bool get editable => repeat.columns.any(writable);
 }
 
 enum HallFillState { filling, submitting, submitted }
@@ -63,8 +99,15 @@ class HallFilling extends CardAction {
   /// 提交按钮。
   int version = 0;
 
-  /// 须知读过了，提交时不再弹。
-  bool noticesRead = false;
+  /// 栏目与重复表的短编号，按第一次出现的先后发。
+  final _ids = <(int, String), String>{};
+
+  /// 模型或用户填过的栏（编号）。没填过而有值的是系统带出或默认的。
+  final _touched = <String>{};
+
+  /// 已经把整张表交给过模型。第一次调用中途出错（取数据源失败之类）时还没交出，
+  /// 重试的那次照样给整张表，否则模型拿不到各栏的编号。
+  bool listed = false;
 
   @override
   bool get busy => state == HallFillState.submitting;
@@ -75,12 +118,14 @@ class HallFilling extends CardAction {
 
   /// 起一份草稿。办不了时（分步骤、表单认不全、要附件之类）抛 [ToolUnavailable]，
   /// 原话告诉模型改用 app_open。
+  ///
+  /// 只有一步的「分步骤」事项就是普通的表：提交一次就办完（语料里 391–395、356）。
   static Future<HallFilling> start(HallFormMatter matter, AssistantData data) async {
     if (matter.pcOnly) {
       throw const ToolUnavailable('这个事项只能在电脑端网页发起。请告诉用户在电脑上办理。');
     }
     final launch = await data.hallLaunch(matter);
-    if (launch.stepNames.isNotEmpty) {
+    if (launch.stepNames.length > 1) {
       throw ToolUnavailable('这个事项分 ${launch.stepNames.length} 步填写，助手暂时代填不了。'
           '请用 app_open（target 为 matter）把事项交给用户，在 App 里填写。');
     }
@@ -125,17 +170,28 @@ class HallFilling extends CardAction {
     super.dispose();
   }
 
+  String _idOf(HallForm form, String key) => _ids.putIfAbsent((form.id, key), () => 'f${_ids.length + 1}');
+
   /// 此刻显示着的栏，按表上的先后。
   List<HallFillField> get fields => [
         for (final form in forms)
           for (final b in form.blocks)
             if (b is HallFormField && _draft.visible(form, b.key))
               HallFillField(
+                id: _idOf(form, b.key),
                 form: form,
                 field: b,
                 editable: !_draft.readonly(form, b.key) && assistantFillable.contains(b.kind),
                 required: _draft.required(form, b.key),
               ),
+      ];
+
+  /// 此刻显示着的重复表。
+  List<HallFillTable> get tables => [
+        for (final form in forms)
+          for (final b in form.blocks)
+            if (b is FormRepeat && _draft.visible(form, b.key))
+              HallFillTable(id: _idOf(form, b.key), form: form, repeat: b, required: _draft.required(form, b.key)),
       ];
 
   Object? valueOf(HallFillField f) => _draft.valueOf(f.form, f.field.key);
@@ -149,14 +205,62 @@ class HallFilling extends CardAction {
     }
   }
 
-  /// 必填而空着的栏。
-  List<HallFillField> get missing => [for (final f in fields) if (f.required && textOf(f) == null) f];
+  /// 重复表现在的各行。
+  List<Map<String, Object?>> rowsOf(HallFillTable t) => [
+        for (final r in (_draft.valueOf(t.form, t.repeat.key) as List?) ?? const []) (r as Map).cast<String, Object?>(),
+      ];
+
+  /// 一行里一格给模型看的取值；空着为 null。勾上的勾写成「是」，界面另有说法。
+  String? cellText(HallFormField column, Map<String, Object?> row) {
+    if (isTick(column)) return switch (row[column.key]) { final List l when l.isNotEmpty => '是', _ => null };
+    try {
+      return formValueText(column, row[column.key], images: (n) => '$n');
+    } on FormatException {
+      return null;
+    }
+  }
+
+  /// 声明：必填而只有一个选项的单选、复选、下拉（「本人承诺」这类）。不选就交
+  /// 不了，选只有一个可选。选填的单选项（如「销假登记-确认」）是一个动作，不算。助手不填、也不问；卡片上列出原文，用户按「提交申请」
+  /// 就是确认，提交前由 [confirmAll] 选上。
+  ///
+  /// 两个以上选项的（「是否同意」有「是」「否」）照普通选项栏：用户说了才填，没说
+  /// 就问。
+  bool isConfirmation(HallFillField f) =>
+      f.editable &&
+      f.required &&
+      const {FieldKind.radio, FieldKind.checkbox, FieldKind.select}.contains(f.field.kind) &&
+      optionsOf(f).length == 1;
+
+  /// 一个勾：只有一个选项、选项没有名字的复选。
+  static bool isTick(HallFormField field) =>
+      field.kind == FieldKind.checkbox && field.options.length == 1 && field.options.single.name.isEmpty;
+
+  List<HallFillField> get confirmations => [for (final f in fields) if (isConfirmation(f)) f];
+
+  /// 声明的原文：栏目名，加上那唯一的选项（选项多半才是承诺的全文）。
+  String confirmationText(HallFillField f) {
+    final option = optionsOf(f).single.name;
+    return option == f.label || option.length <= 4 ? f.label : '${f.label}：$option';
+  }
+
+  /// 必填而空着的栏，声明除外。
+  List<HallFillField> get missing => [
+        for (final f in fields)
+          if (f.required && !isConfirmation(f) && textOf(f) == null) f,
+      ];
+
+  /// 必填而一行都没有的重复表。
+  List<HallFillTable> get missingTables => [for (final t in tables) if (t.required && rowsOf(t).isEmpty) t];
 
   /// 由系统带出、不能改的栏（姓名、学号这类）。
   List<HallFillField> get prefilled => [
         for (final f in fields)
           if (!f.editable && f.field.kind == FieldKind.user && textOf(f) != null) f,
       ];
+
+  /// 有值而没有人填过的可填栏：默认当前时刻的日期、预选的单选。
+  bool isDefault(HallFillField f) => f.editable && !_touched.contains(f.id) && textOf(f) != null;
 
   /// 当前的选项：规则或数据源改过的优先。
   List<FieldOption> optionsOf(HallFillField f) => _draft.optionsOf(f.form, f.field.key) ?? f.field.options;
@@ -167,16 +271,31 @@ class HallFilling extends CardAction {
     return out;
   }
 
-  /// 按栏目名找一栏。
+  /// 按编号找一栏；给的不是编号时按栏目名找，名字要唯一。
   HallFillField fieldNamed(String name) {
     final all = fields;
-    final hit = all.where((f) => f.label == name).firstOrNull ??
-        switch (all.where((f) => f.label.contains(name) || name.contains(f.label)).toList()) {
+    final byId = all.where((f) => f.id == name).firstOrNull;
+    if (byId != null) return byId;
+    final exact = all.where((f) => f.label == name).toList();
+    final near = exact.isNotEmpty ? exact : all.where((f) => f.label.contains(name) || name.contains(f.label)).toList();
+    return switch (near) {
+      [final only] => only,
+      [] => throw ToolArgumentError('表上没有「$name」这一栏。现在的栏目有：${[for (final f in all) '${f.id} ${f.label}'].join('、')}'),
+      _ => throw ToolArgumentError('「$name」对得上不止一栏：${[for (final f in near) '${f.id} ${f.label}'].join('、')}。请按编号填'),
+    };
+  }
+
+  /// 按编号或表名找一张重复表。
+  HallFillTable tableNamed(String name) {
+    final all = tables;
+    final hit = all.where((t) => t.id == name).firstOrNull ?? switch (all.where((t) => t.label == name).toList()) {
           [final only] => only,
           _ => null,
         };
     if (hit == null) {
-      throw ToolArgumentError('表上没有「$name」这一栏。现在的栏目有：${[for (final f in all) f.label].join('、')}');
+      throw ToolArgumentError(all.isEmpty
+          ? '表上现在没有重复表'
+          : '没有「$name」这张重复表。现在的重复表有：${[for (final t in all) '${t.id} ${t.label}'].join('、')}');
     }
     return hit;
   }
@@ -188,9 +307,13 @@ class HallFilling extends CardAction {
     if (!f.editable) {
       throw ToolArgumentError(_draft.readonly(f.form, f.field.key)
           ? '「${f.label}」由系统填写，不能改。'
-          : '「${f.label}」要在填写页里选择或上传，助手填不了。');
+          : '「${f.label}」要用户在 App 里选择或上传，助手填不了。');
+    }
+    if (isConfirmation(f)) {
+      throw ToolArgumentError('「${f.label}」是本人声明，用户按「提交申请」时确认，不用填。');
     }
     final value = await _valueFor(f, raw);
+    _touched.add(f.id);
     await _draft.set(f.form, f.field.key, value);
     await _settle();
     notifyListeners();
@@ -198,7 +321,83 @@ class HallFilling extends CardAction {
 
   /// 直接写一个控件取值（日期选择器、人员候选给的就是现成的值）。
   Future<void> setRaw(HallFillField f, Object? value) async {
+    _touched.add(f.id);
     await _draft.set(f.form, f.field.key, value);
+    await _settle();
+    notifyListeners();
+  }
+
+  /// 填重复表。能增删行的表，[raw] 是各行（列名 → 值），整表换成这些行；行由系统
+  /// 带出的表，每项要带「行」（第几行，从 1 起），只改给出的列。
+  Future<void> fillRows(HallFillTable t, Object? raw) async {
+    if (!t.editable) throw ToolArgumentError('「${t.label}」由系统填写，不能改。');
+    if (raw is! List || raw.any((r) => r is! Map)) {
+      throw ToolArgumentError('「${t.label}」的值应是各行的数组，每行是「列名 → 值」的对象');
+    }
+    final columns = t.repeat.columns;
+    HallFormField column(String name) {
+      final exact = columns.where((c) => (c.label ?? c.key) == name).toList();
+      final near = exact.isNotEmpty ? exact : columns.where((c) => (c.label ?? c.key).contains(name)).toList();
+      if (near.length != 1) {
+        throw ToolArgumentError('「${t.label}」没有「$name」这一列。各列是：${[for (final c in columns) c.label ?? c.key].join('、')}');
+      }
+      return near.single;
+    }
+
+    Future<Map<String, Object?>> cells(Map<String, Object?> row, Map item, int index) async {
+      for (final MapEntry(:key, :value) in item.entries) {
+        if (key == '行') continue;
+        final c = column('$key'.trim());
+        if (!t.writable(c)) throw ToolArgumentError('「${t.label}」的「${c.label}」由系统填写，不能改。');
+        final cell = HallFillField(id: t.id, form: t.form, field: c, editable: true, required: c.access == FieldAccess.required);
+        row[c.key] = value == null || (value is String && value.trim().isEmpty) ? row[c.key] : await _valueFor(cell, value, label: '第 ${index + 1} 行的「${c.label}」');
+      }
+      return row;
+    }
+
+    final List<Map<String, Object?>> rows;
+    if (t.growable) {
+      if (t.repeat.maxRows case final int max when raw.length > max) {
+        throw ToolArgumentError('「${t.label}」最多 $max 行');
+      }
+      if (t.repeat.minRows case final int min when raw.length < min) {
+        throw ToolArgumentError('「${t.label}」至少 $min 行');
+      }
+      rows = [
+        for (final (i, item) in raw.indexed) await cells({...t.repeat.blankRow}, item as Map, i),
+      ];
+    } else {
+      rows = [for (final r in rowsOf(t)) {...r}];
+      for (final item in raw.cast<Map>()) {
+        final at = switch (item['行']) {
+          final int n => n,
+          final String s => int.tryParse(s.trim()),
+          _ => null,
+        };
+        if (at == null || at < 1 || at > rows.length) {
+          throw ToolArgumentError('「${t.label}」的行由系统带出，共 ${rows.length} 行，每项要用「行」写明改第几行（从 1 起）');
+        }
+        rows[at - 1] = await cells(rows[at - 1], item, at - 1);
+      }
+    }
+    _touched.add(t.id);
+    await _draft.set(t.form, t.repeat.key, rows);
+    await _settle();
+    notifyListeners();
+  }
+
+  /// 选上全部声明。只由卡片在用户按「提交申请」时调用：卡片上已列出它们的原文。
+  Future<void> confirmAll() async {
+    for (final f in confirmations) {
+      if (textOf(f) != null) continue;
+      final o = optionsOf(f).single;
+      final picked = {'name': o.name, 'value': o.value};
+      await _draft.set(f.form, f.field.key, switch (f.field.kind) {
+        FieldKind.radio => picked,
+        FieldKind.select when !f.field.listValued => picked,
+        _ => [picked],
+      });
+    }
     await _settle();
     notifyListeners();
   }
@@ -206,41 +405,51 @@ class HallFilling extends CardAction {
   Future<List<Map<String, dynamic>>> searchPeople(HallFillField f, String keyword) =>
       _data.hallSearchPeople(launch, f.form, f.field.key, keyword);
 
-  Future<Object?> _valueFor(HallFillField f, Object? raw) async {
+  Future<Object?> _valueFor(HallFillField f, Object? raw, {String? label}) async {
     final field = f.field;
+    final name = label ?? '「${f.label}」';
     List<String> texts() => switch (raw) {
           final String s => [s.trim()],
           final List l when l.every((e) => e is String) => [for (final e in l) (e as String).trim()],
           final num n => ['$n'],
-          _ => throw ToolArgumentError('「${f.label}」的值应是文字，或文字的数组'),
+          _ => throw ToolArgumentError('$name的值应是文字，或文字的数组'),
         };
     String one() => switch (texts()) {
           [final only] when only.isNotEmpty => only,
-          _ => throw ToolArgumentError('「${f.label}」只能填一个值'),
+          _ => throw ToolArgumentError('$name只能填一个值'),
         };
+    // 只有一个没有名字的选项的复选是一个勾（「课程信息勾选」）：给 true／false。
+    if (isTick(field)) {
+      final o = field.options.single;
+      return switch (raw) {
+        true || '是' || '勾选' || 'true' => [{'name': o.name, 'value': o.value}],
+        false || '否' || '不勾选' || 'false' => <Object?>[],
+        _ => throw ToolArgumentError('$name是一个勾，给 true 或 false'),
+      };
+    }
     switch (field.kind) {
       case FieldKind.text || FieldKind.multiline || FieldKind.user:
         return one();
       case FieldKind.number:
         final text = one();
-        if (num.tryParse(text) == null) throw ToolArgumentError('「${f.label}」要填数字，收到的是「$text」');
+        if (num.tryParse(text) == null) throw ToolArgumentError('$name要填数字，收到的是「$text」');
         return text;
       case FieldKind.radio || FieldKind.select || FieldKind.checkbox:
         final options = optionsOf(f);
-        Map<String, String> pick(String name) {
-          final exact = options.where((o) => o.name == name).toList();
-          final near = exact.isNotEmpty ? exact : options.where((o) => o.name.contains(name)).toList();
+        Map<String, String> pick(String given) {
+          final exact = options.where((o) => o.name == given).toList();
+          final near = exact.isNotEmpty ? exact : options.where((o) => o.name.contains(given)).toList();
           if (near.length != 1) {
-            throw ToolArgumentError('「${f.label}」的选项是：${[for (final o in options) o.name].join('、')}，'
-                '「$name」${near.isEmpty ? '不在其中' : '对得上不止一个'}');
+            throw ToolArgumentError('$name的选项是：${[for (final o in options) o.name].join('、')}，'
+                '「$given」${near.isEmpty ? '不在其中' : '对得上不止一个'}');
           }
           return {'name': near.single.name, 'value': near.single.value};
         }
         final names = texts();
         final many = field.kind == FieldKind.checkbox || field.multiple;
-        if (!many && names.length != 1) throw ToolArgumentError('「${f.label}」只能选一项');
+        if (!many && names.length != 1) throw ToolArgumentError('$name只能选一项');
         if (field.maxPicks case final int max when names.length > max) {
-          throw ToolArgumentError('「${f.label}」最多选 $max 项');
+          throw ToolArgumentError('$name最多选 $max 项');
         }
         final picked = [for (final n in names) pick(n)];
         return switch (field.kind) {
@@ -249,9 +458,9 @@ class HallFilling extends CardAction {
           _ => picked,
         };
       case FieldKind.date:
-        return _date(f, one()).toUtc().toIso8601String();
+        return _date(f, one(), name).toUtc().toIso8601String();
       case FieldKind.person:
-        return _person(f, one());
+        return _person(f, one(), name);
       case FieldKind.serial ||
             FieldKind.quote ||
             FieldKind.count ||
@@ -263,7 +472,7 @@ class HallFilling extends CardAction {
     }
   }
 
-  DateTime _date(HallFillField f, String text) {
+  DateTime _date(HallFillField f, String text, String name) {
     final pick = f.field.date ?? const DatePick(mode: DateMode.datetime);
     final (pattern, example) = switch (pick.mode) {
       DateMode.date => (RegExp(r'^(\d{4})-(\d{1,2})-(\d{1,2})$'), '2026-12-01'),
@@ -272,11 +481,19 @@ class HallFilling extends CardAction {
       DateMode.year => (RegExp(r'^(\d{4})$'), '2026'),
     };
     final m = pattern.firstMatch(text);
-    if (m == null) throw ToolArgumentError('「${f.label}」应写成 $example 这样，收到的是「$text」');
+    if (m == null) throw ToolArgumentError('$name应写成 $example 这样，收到的是「$text」');
     int at(int i) => i <= m.groupCount ? int.parse(m[i]!) : (i <= 3 ? 1 : 0);
     final value = DateTime(at(1), at(2), at(3), at(4), at(5));
-    // 可选范围照填写页（网页 disableTypeFn）：相对的以今天零点为准。联动里的结束时间
-    // 由规则管，这里不限。
+    final (first, last) = _range(pick);
+    if ((first != null && value.isBefore(first)) || (last != null && !value.isBefore(last))) {
+      throw ToolArgumentError('$name不在可选范围里');
+    }
+    return value;
+  }
+
+  /// 可选范围照填写页（网页 disableTypeFn）：相对的以今天零点为准，[last] 不含。
+  /// 联动里的结束时间由规则管，这里不限。
+  static (DateTime?, DateTime?) _range(DatePick pick) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     DateTime? first, last;
@@ -286,21 +503,23 @@ class HallFilling extends CardAction {
       if (pick.from case final DateTime from) first = DateTime(from.year, from.month, from.day);
       if (pick.to case final DateTime to) last = DateTime(to.year, to.month, to.day + 1);
     }
-    if ((first != null && value.isBefore(first)) || (last != null && !value.isBefore(last))) {
-      throw ToolArgumentError('「${f.label}」不在可选范围里');
-    }
-    return value;
+    return (first, last);
   }
 
   /// 人员搜索栏：按姓名或学号工号搜，正好一人才填；不止一人时把候选列出来，请用户说
   /// 是哪一位（给学号工号）。
-  Future<Map<String, Object?>> _person(HallFillField f, String keyword) async {
+  Future<Map<String, Object?>> _person(HallFillField f, String keyword, String name) async {
     final rows = await _data.hallSearchPeople(launch, f.form, f.field.key, keyword);
     final exact = [for (final r in rows) if ('${r['name']}' == keyword || '${r['number']}' == keyword) r];
     final hits = exact.isNotEmpty ? exact : rows;
     if (hits.length == 1) return personValue(f.field.person!, hits.single);
-    if (hits.isEmpty) throw ToolArgumentError('「${f.label}」里搜不到「$keyword」。请向用户确认姓名或学号工号。');
-    throw ToolArgumentError('「${f.label}」里「$keyword」对得上 ${hits.length} 人：'
+    if (hits.isEmpty) {
+      final byNumber = f.field.person!.fields.every((s) => s == 'number');
+      throw ToolArgumentError(byNumber
+          ? '$name只能按工号或学号搜，「$keyword」搜不到人。请向用户要工号或学号。'
+          : '$name里搜不到「$keyword」。请向用户确认姓名或学号工号。');
+    }
+    throw ToolArgumentError('$name里「$keyword」对得上 ${hits.length} 人：'
         '${[for (final r in hits.take(8)) '${r['name']}（${[r['college'], r['number']].where((v) => '${v ?? ''}'.isNotEmpty).join('，')}）'].join('、')}。'
         '请让用户说是哪一位，再用学号工号填。');
   }
@@ -327,11 +546,16 @@ class HallFilling extends CardAction {
     }
   }
 
-  /// 显示着的必填栏里有助手填不了的（附件之类），整件交给填写页。
+  /// 显示着的必填栏里有助手填不了的（附件之类），或者能增删行的重复表里有这样的
+  /// 必填列，整件交给填写页。
   void _checkOutOfReach() {
     final out = [
       for (final f in fields)
         if (f.required && !assistantFillable.contains(f.field.kind) && textOf(f) == null) f.label,
+      for (final t in tables)
+        if (t.growable)
+          for (final c in t.repeat.columns)
+            if (c.access == FieldAccess.required && !assistantFillable.contains(c.kind)) '${t.label}的${c.label}',
     ];
     if (out.isNotEmpty) {
       throw ToolUnavailable('这个事项要在填写页里上传或选择「${out.join('、')}」，助手代填不了。'
@@ -341,6 +565,43 @@ class HallFilling extends CardAction {
 
   /// 填完以后再查一遍：模型填的值可能让规则显示出新的必填栏。
   void checkReach() => _checkOutOfReach();
+
+  /// 各单选、单选下拉的每个选项选上以后会多显示哪些栏：栏编号 → 选项名 → 多出的
+  /// 栏目名（必填的带「（必填）」）。从刚打开的表起算，每试一个选项另起一份草稿，
+  /// 不动这一份。不取数据源，所以靠数据源带出的栏看不到。
+  Future<Map<String, Map<String, List<String>>>> reveals() async {
+    final base = {for (final f in fields) (f.form.id, f.field.key)};
+    final baseTables = {for (final t in tables) (t.form.id, t.repeat.key)};
+    final out = <String, Map<String, List<String>>>{};
+    var tried = 0;
+    for (final f in fields) {
+      final kind = f.field.kind;
+      if (!f.editable || isConfirmation(f)) continue;
+      if (kind != FieldKind.radio && !(kind == FieldKind.select && !f.field.multiple)) continue;
+      final options = optionsOf(f);
+      if (options.length < 2 || options.length > 6) continue;
+      for (final o in options) {
+        if (tried++ >= 24) return out;
+        final probe = await _data.hallDraft(launch);
+        try {
+          final picked = {'name': o.name, 'value': o.value};
+          await probe.set(f.form, f.field.key, kind == FieldKind.radio || !f.field.listValued ? picked : [picked]);
+          final shown = [
+            for (final form in probe.forms)
+              for (final b in form.blocks)
+                if (b is HallFormField && probe.visible(form, b.key) && !base.contains((form.id, b.key)))
+                  '${b.label ?? b.key}${probe.required(form, b.key) ? '（必填）' : ''}'
+                else if (b is FormRepeat && probe.visible(form, b.key) && !baseTables.contains((form.id, b.key)))
+                  '${b.label ?? b.key}（重复表）',
+          ];
+          if (shown.isNotEmpty) (out[f.id] ??= {})[o.name] = shown;
+        } finally {
+          probe.dispose();
+        }
+      }
+    }
+    return out;
+  }
 
   /// 提交前的检查（必填、验证规则、字数），话由调用方给。
   Future<List<DraftProblem>> problems({

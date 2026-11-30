@@ -229,6 +229,73 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('申请卡：须知与本人声明合成一块，点开看原文；按「提交申请」即确认、选上声明', (tester) async {
+    const matter = HallFormMatter(id: 545, name: '学生教学活动请假', departments: ['信息学院'], views: 10, guide: '', pcOnly: false);
+    Map<int, Map<String, Object?>>? sent;
+    final launch = HallLaunch(
+      appId: 545,
+      name: matter.name,
+      forms: [
+        HallLaunchForm(
+          form: parseHallForm(syntheticForm([
+            {'key': 'Input_1', 'type': 'dInput', 'label': '请假事由', 'init': '', 'required': true, 'data': {'value': '0'}},
+            {
+              'key': 'Radio_9', 'type': 'dRadio', 'label': '本人承诺', 'init': [], 'required': true,
+              'data': {'options': [{'name': '本人确认所填信息属实，若离京离校将按期返校销假。', 'value': '1'}]},
+            },
+            {
+              'key': 'Alert_1', 'type': 'dAlert', 'label': '提示', 'init': '',
+              'data': {'type': '1', 'defaultOrApi': '2', 'condition': '', 'errorType': 'alert', 'alertTitle': '阅读请假须知', 'alertContent': '学生因病不能参加教学活动时须事先请假。', 'affirmContent': '我已阅读', 'countDown': 0},
+            },
+          ]), const {}),
+          prefill: const {},
+        ),
+      ],
+      submitText: '',
+      successText: '',
+      departId: 1,
+      entry: matter.entry,
+    );
+    final data = FakeData(
+      level: () async => StudyLevel.undergraduate,
+      matters: () async => const [matter],
+      onHallLaunch: (_) async => launch,
+      onHallDraft: (l) async => HallDraft.start(
+        await LocalHallEngine.start(testEngineSources()),
+        [for (final f in l.forms) f.form as HallForm],
+        {for (final f in l.forms) (f.form as HallForm).id: f.prefill},
+        appId: l.appId,
+      ),
+      applications: () async => const [],
+      onHallSubmit: (_, payload) async {
+        sent = payload;
+        return HallSubmitOutcome.done;
+      },
+    );
+    final model = ScriptedModel([
+      [calls([('c1', 'hall_search', {'query': '请假'})])],
+      [calls([('c2', 'hall_fill', {'matter': 'm_1', 'fields': {'请假事由': '发烧就医'}})])],
+      [const TextDelta('已填好，请核对后提交。'), done],
+    ]);
+    await _show(tester, AssistantPage(nav: _nav), data: data, model: model);
+    await _ask(tester, '帮我请个病假，发烧就医');
+    expect(find.text('提交即表示你确认以下 2 条'), findsOneWidget);
+    expect(find.text('阅读请假须知'), findsOneWidget);
+    expect(find.text('本人承诺'), findsOneWidget);
+    // 原文收着，点开才看到。
+    expect(find.text('学生因病不能参加教学活动时须事先请假。'), findsNothing);
+    await tester.tap(find.text('阅读请假须知'));
+    await _settle(tester, 5);
+    expect(find.text('学生因病不能参加教学活动时须事先请假。'), findsOneWidget);
+
+    await tester.tap(find.text('提交申请'));
+    await _settle(tester, 5);
+    expect(sent![1]!['Radio_9'], {'name': '本人确认所填信息属实，若离京离校将按期返校销假。', 'value': '1'});
+    expect(sent![1]!['Input_1'], '发烧就医');
+    expect(find.text('提交即表示你确认以下 2 条'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('取消卡：研讨间与成长空间各一张，按「取消预约」才取消，取消后变灰', (tester) async {
     final cancelled = <String>[];
     final data = FakeData(

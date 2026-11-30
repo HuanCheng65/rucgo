@@ -1,3 +1,4 @@
+import '../../systems/hall/form.dart';
 import '../../systems/hall/hall.dart';
 import '../hall_filling.dart';
 import '../results.dart';
@@ -15,12 +16,19 @@ class HallFillTool extends AgentTool {
 
   @override
   String get description => '替用户填写办事大厅事项的申请表（事项编号 m_ 来自 hall_search），只填不交。'
-      'fields 按表上的栏目名给值：文字直接写；单选、下拉写选项名称（多选给数组）；'
-      '日期写 YYYY-MM-DD，带时刻的写 YYYY-MM-DD HH:MM；人员写姓名或学号工号。'
-      '各栏的来源：姓名、学号、学院这类由系统带出的栏（可推断）不用填；其余栏（用户给）只填用户说过的内容，不要编，'
-      '事由、电话、日期这类用户没说的就空着。不知道有哪些栏时先只给 matter 调用一次，结果里有栏目清单。'
-      '同一个事项再调用是接着填，已填的不会丢。结果里 missing 是还空着的必填栏：选项是固定几个的，用 ask_user 拿这些选项问；'
-      '要用户写一段话的，直接在回答里问，也可以留给用户在卡片上补。'
+      '第一次调用（可以只给 matter）返回整张表：fields 是各栏（id、名称、种类、是否必填、当前值、选项），'
+      'tables 是重复表（各列与现有的行），confirmations 是本人声明。之后再调用是接着填，已填的不会丢，'
+      '结果只列有变化的栏（changed）、被规则藏起来的栏（hidden），以及 missing 与 problems。'
+      'fields 按栏的 id 给值：文字直接写；单选、下拉写选项名称（多选给数组）；'
+      '日期写 YYYY-MM-DD，带时刻的写 YYYY-MM-DD HH:MM，年月写 YYYY-MM；人员写姓名或学号工号（hint 说只能按工号搜的只给工号）。'
+      'rows 按重复表的 id 给各行：mode 为「整表替换」的，给全部行，每行是「列名 → 值」；mode 为「按行修改」的，'
+      '每项写明「行」（第几行，从 1 起）和要改的列。'
+      '各栏的来源：source 为 system 的由系统带出（可推断），不能改；source 为 default 的是表上的默认值，用户没说不用改；'
+      '其余栏（用户给）只填用户说过的内容，不要编，事由、电话、日期这类用户没说的就空着。'
+      '选项后面的 reveals 是选了它会多出来的栏，可以据此一并问清。'
+      'confirmations 是「本人承诺」这类声明，不用填也不用问：卡片上会列出原文，用户按「提交申请」即确认。'
+      'missing 是还空着的必填栏：ask 为 ask_user 的有固定选项，用 ask_user 拿这些选项问；ask 为 ask 的要用户写，'
+      '直接在回答里问，也可以留给用户在卡片上补（重复表在卡片上改不了，要问用户）。problems 是表上规则给出的问题（如某行缺项、字数不够），要改正。'
       '回复下方会显示申请卡，提交要用户在卡片上按「提交申请」。'
       '要上传附件、分几步填写、只能在电脑上办的事项填不了，结果会说明，那时用 app_open（target 为 matter）交给用户。';
 
@@ -31,12 +39,20 @@ class HallFillTool extends AgentTool {
           'matter': {'type': 'string', 'description': 'hall_search 给的 m_ 编号'},
           'fields': {
             'type': 'object',
-            'description': '栏目名 → 值',
+            'description': '栏的 id → 值',
             'additionalProperties': {
               'anyOf': [
                 {'type': 'string'},
                 {'type': 'array', 'items': {'type': 'string'}},
               ],
+            },
+          },
+          'rows': {
+            'type': 'object',
+            'description': '重复表的 id → 各行',
+            'additionalProperties': {
+              'type': 'array',
+              'items': {'type': 'object', 'additionalProperties': true},
             },
           },
         },
@@ -57,17 +73,22 @@ class HallFillTool extends AgentTool {
     if (matter is! HallFormMatter) {
       throw const ToolUnavailable('这个事项不是填表办理的（是预约或外部链接）。请用 app_open（target 为 matter）交给用户。');
     }
-    final given = switch (args.raw['fields']) {
-      null => const <String, Object?>{},
-      final Map<String, dynamic> map => map,
-      _ => throw const ToolArgumentError('fields 应是「栏目名 → 值」的对象'),
-    };
+    Map<String, dynamic> object(String name, String shape) => switch (args.raw[name]) {
+          null => const <String, Object?>{},
+          final Map<String, dynamic> map => map,
+          _ => throw ToolArgumentError('$name 应是「$shape」的对象'),
+        };
+    final given = object('fields', '栏的 id → 值');
+    final givenRows = object('rows', '重复表的 id → 各行');
     final fillings = context.fillings;
     var filling = fillings.open(matter.id);
     if (filling == null) {
       filling = await HallFilling.start(matter, context.data);
       fillings.add(filling);
     }
+    final first = !filling.listed;
+    final before = _snapshot(filling);
+    final reveals = first ? await filling.reveals() : const <String, Map<String, List<String>>>{};
     final problems = <String>[];
     for (final MapEntry(:key, :value) in given.entries) {
       try {
@@ -76,31 +97,150 @@ class HallFillTool extends AgentTool {
         problems.add(error.message);
       }
     }
+    for (final MapEntry(:key, :value) in givenRows.entries) {
+      try {
+        await filling.fillRows(filling.tableNamed(key.trim()), value);
+      } on ToolArgumentError catch (error) {
+        problems.add(error.message);
+      }
+    }
     // 填进去的值可能让规则显示出新的必填栏，其中有助手填不了的就整件交给填写页。
     filling.checkReach();
     filling.version++;
     final notes = filling.takeNotes();
+    final after = _snapshot(filling);
+    final fields = [for (final f in filling.fields) if (!filling.isConfirmation(f)) f];
+    final tables = filling.tables;
+    final rules = await _problems(filling);
+    filling.listed = true;
     return ToolOutput(
       data: {
         'matter': matter.name,
-        'fields': [
-          for (final f in filling.fields)
-            {
-              'name': f.label,
-              'value': ?filling.textOf(f),
-              if (f.required) 'required': true,
-              if (!f.editable) 'by_system': true,
-              if (f.editable && f.field.options.isNotEmpty) 'options': [for (final o in filling.optionsOf(f)) o.name],
-            },
+        if (first) ...{
+          'fields': [for (final f in fields) _field(filling, f, reveals[f.id])],
+          if (tables.isNotEmpty) 'tables': [for (final t in tables) _table(filling, t)],
+          if (filling.confirmations.isNotEmpty)
+            'confirmations': [for (final f in filling.confirmations) filling.confirmationText(f)],
+        } else ...{
+          'changed': [
+            for (final f in fields)
+              if (before[f.id] != after[f.id]) _field(filling, f, null),
+            for (final t in tables)
+              if (before[t.id] != after[t.id]) _table(filling, t),
+          ],
+          if (before.keys.where((id) => !after.containsKey(id)).toList() case final hidden when hidden.isNotEmpty)
+            'hidden': hidden,
+        },
+        'missing': [
+          for (final f in filling.missing)
+            {'id': f.id, 'name': f.label, 'ask': f.field.options.isNotEmpty || filling.optionsOf(f).isNotEmpty ? 'ask_user' : 'ask'},
+          for (final t in filling.missingTables) {'id': t.id, 'name': t.label, 'ask': 'ask'},
         ],
-        'missing': [for (final f in filling.missing) f.label],
+        if (rules.isNotEmpty) 'problems': rules,
         if (problems.isNotEmpty) 'not_filled': problems,
         if (notes.isNotEmpty) 'form_messages': notes,
-        'next': '回复下方已放好申请卡。用户确认内容后在卡片上按「提交申请」才会提交；缺的栏也可以在卡片上补。',
+        'next': '回复下方已放好申请卡。用户确认内容后在卡片上按「提交申请」才会提交；缺的栏可以在卡片上补，重复表只能由你按用户的话填。',
       },
       cards: [HallFillCard(filling, filling.version)],
     );
   }
+}
+
+/// 各栏、各重复表此刻的样子（编号 → 显示的值与是否必填），用来找出这次变了的。
+Map<String, String> _snapshot(HallFilling filling) => {
+      for (final f in filling.fields) f.id: '${filling.textOf(f)}|${f.required}',
+      for (final t in filling.tables)
+        t.id: [for (final r in filling.rowsOf(t)) [for (final c in t.repeat.columns) filling.cellText(c, r)].join('|')].join('\n'),
+    };
+
+String _kind(HallFormField f) => HallFilling.isTick(f) ? '勾选（true 或 false）' : switch (f.kind) {
+      FieldKind.text => '文字',
+      FieldKind.multiline => '多行文字',
+      FieldKind.number => '数字',
+      FieldKind.user => '个人信息',
+      FieldKind.radio => '单选',
+      FieldKind.select => f.multiple ? '多选' : '单选',
+      FieldKind.checkbox => '多选',
+      FieldKind.date => switch (f.date?.mode ?? (f.dateOnly ? DateMode.date : DateMode.datetime)) {
+          DateMode.date => '日期',
+          DateMode.datetime => '日期时间',
+          DateMode.month => '年月',
+          DateMode.year => '年份',
+        },
+      FieldKind.person => '人员',
+      FieldKind.files => '附件',
+      FieldKind.images => '图片',
+      FieldKind.region => '地区',
+      FieldKind.country => '国家或地区',
+      FieldKind.serial => '流水号',
+      FieldKind.quote => '引用',
+      FieldKind.count => '计算结果',
+    };
+
+Map<String, Object?> _field(HallFilling filling, HallFillField f, Map<String, List<String>>? reveals) {
+  final field = f.field;
+  final options = f.editable ? filling.optionsOf(f) : const <FieldOption>[];
+  final hint = [
+    if (field.minWords case final int n) '至少 $n 字',
+    if (field.maxWords case final int n) '至多 $n 字',
+    if (field.person case final PersonSearch p when p.fields.every((s) => s == 'number')) '只能按工号或学号搜',
+    if (field.kind == FieldKind.files || field.kind == FieldKind.images) '助手填不了，可以空着',
+  ];
+  return {
+    'id': f.id,
+    'name': f.label,
+    'kind': _kind(field),
+    if (f.required) 'required': true,
+    'value': ?filling.textOf(f),
+    if (!f.editable && field.kind != FieldKind.files && field.kind != FieldKind.images)
+      'source': 'system'
+    else if (filling.isDefault(f))
+      'source': 'default',
+    if (options.isNotEmpty) 'options': [for (final o in options) o.name],
+    'reveals': ?reveals,
+    if (hint.isNotEmpty) 'hint': hint.join('；'),
+  };
+}
+
+Map<String, Object?> _table(HallFilling filling, HallFillTable t) => {
+      'id': t.id,
+      'name': t.label,
+      'kind': '重复表',
+      if (t.required) 'required': true,
+      'mode': !t.editable ? '系统带出' : (t.growable ? '整表替换' : '按行修改'),
+      'columns': [
+        for (final c in t.repeat.columns)
+          {
+            'name': c.label ?? c.key,
+            'kind': _kind(c),
+            if (c.access == FieldAccess.required) 'required': true,
+            if (!t.writable(c)) 'source': 'system',
+            if (c.options.isNotEmpty && t.writable(c) && !HallFilling.isTick(c)) 'options': [for (final o in c.options) o.name],
+          },
+      ],
+      'rows': [
+        for (final (i, r) in filling.rowsOf(t).indexed)
+          {
+            '行': i + 1,
+            for (final c in t.repeat.columns)
+              if (filling.cellText(c, r) case final String text) c.label ?? c.key: text,
+          },
+      ],
+    };
+
+/// 表上规则给出的问题。空着的必填栏已在 missing 里，不重复；声明在卡片上确认，也不列。
+Future<List<String>> _problems(HallFilling filling) async {
+  final declared = {for (final f in filling.confirmations) f.field.key};
+  final found = await filling.problems(
+    missing: (_) => '',
+    missingInRow: (row, label) => '第 $row 行的「$label」还空着',
+    tooShort: (label, count) => '「$label」至少 $count 个字',
+    tooLong: (label, count) => '「$label」至多 $count 个字',
+  );
+  return {
+    for (final p in found)
+      if (p.message.isNotEmpty && !declared.contains(p.key)) '${p.message}${p.blocking ? '' : '（只是提醒，不挡提交）'}',
+  }.toList();
 }
 
 /// 把申请交给用户提交。模型不能自己提交：这里只检查能不能交、把卡片再放一次，真正
@@ -116,7 +256,7 @@ class HallSubmitTool extends AgentTool {
 
   @override
   String get description => '用户说要提交 hall_fill 填好的申请时调用。它不会直接提交：'
-      '会在回复下方放出申请卡，由用户核对后按「提交申请」。还有空着的必填栏时会列出来，先问用户补齐。'
+      '会在回复下方放出申请卡，由用户核对后按「提交申请」。还有空着的必填栏或表上的问题时会列出来，先问用户补齐。'
       '不要说已经提交。';
 
   @override
@@ -142,14 +282,19 @@ class HallSubmitTool extends AgentTool {
     final matter = context.refs.get<HallMatter>(ref, '事项');
     final filling = context.fillings.open(matter.id) ??
         (throw const ToolArgumentError('这个事项还没有填过，先用 hall_fill 填写'));
-    final missing = [for (final f in filling.missing) f.label];
+    final missing = [
+      for (final f in filling.missing) f.label,
+      for (final t in filling.missingTables) t.label,
+    ];
+    final problems = await _problems(filling);
     filling.version++;
     return ToolOutput(
       data: {
         if (missing.isNotEmpty) 'missing': missing,
+        if (problems.isNotEmpty) 'problems': problems,
         'waiting_for_user': missing.isEmpty
             ? '申请卡已放在回复下方，用户核对后按「提交申请」才会提交。不要说已经提交。'
-            : '还有必填栏空着，「提交申请」按钮暂不可用。请用户补齐（可在卡片上点那一栏补填），或告诉你内容后用 hall_fill 填上。',
+            : '还有必填栏空着，「提交申请」按钮暂不可用。请用户补齐（普通栏可在卡片上点那一栏补填，重复表不行），或告诉你内容后用 hall_fill 填上。',
       },
       cards: [HallFillCard(filling, filling.version)],
     );

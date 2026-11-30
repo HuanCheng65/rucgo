@@ -11,6 +11,7 @@ import 'package:rucgo/agent/tools/hall_fill.dart';
 import 'package:rucgo/agent/tools/space_book.dart';
 import 'package:rucgo/systems/booking/booking.dart';
 import 'package:rucgo/systems/booking/booking_site.dart';
+import 'package:rucgo/systems/hall/engine.dart';
 import 'package:rucgo/systems/hall/form.dart';
 import 'package:rucgo/systems/hall/form_draft.dart';
 import 'package:rucgo/systems/hall/hall.dart';
@@ -385,11 +386,15 @@ void main() {
       expect(run.failure, isNull, reason: run.content);
       final out = _json(run);
       final byName = {for (final f in out['fields'] as List) f['name']: f};
-      expect(byName['姓名'], {'name': '姓名', 'value': '张三', 'by_system': true});
+      expect(byName['姓名'], {'id': 'f1', 'name': '姓名', 'kind': '个人信息', 'value': '张三', 'source': 'system'});
       expect(byName['联系电话']['value'], '13800000000');
+      expect(byName['联系电话']['source'], isNull);
       expect(byName['个人户口类型']['value'], '集体户');
+      expect(byName['个人户口类型']['options'], ['集体户', '家庭户']);
       expect(byName['预约办理日期']['value'], isNotNull);
-      expect(out['missing'], ['借用户口办理事项']);
+      expect(out['missing'], [
+        {'id': 'f5', 'name': '借用户口办理事项', 'ask': 'ask'},
+      ]);
       final card = run.output!.cards.single as HallFillCard;
       expect(card.filling.prefilled.map((f) => f.label), ['姓名']);
       expect(card.filling.missing.map((f) => f.label), ['借用户口办理事项']);
@@ -424,8 +429,11 @@ void main() {
       );
       final ref = context.refs.put('m', 'false:354', matter);
       await _run(const HallFillTool(), context, {'matter': ref, 'fields': {'联系电话': '13800000000', '个人户口类型': '家庭户'}});
-      final second = await _run(const HallFillTool(), context, {'matter': ref, 'fields': {'借用户口办理事项': '办理护照'}});
+      final second = await _run(const HallFillTool(), context, {'matter': ref, 'fields': {'f5': '办理护照'}});
       expect(_json(second)['missing'], isEmpty);
+      // 第二次只列变了的栏。
+      expect(_json(second)['fields'], isNull);
+      expect([for (final f in _json(second)['changed'] as List) f['id']], ['f5']);
       final submit = await _run(const HallSubmitTool(), context, {'matter': ref});
       expect(_json(submit)['waiting_for_user'], contains('按「提交申请」才会提交'));
       expect(payload, isNull);
@@ -463,6 +471,8 @@ void main() {
       }
 
       expect(await failure(launch(fields, steps: ['填写', '确认'])), contains('分 2 步'));
+      // 只有一步的「分步骤」就是普通的表。
+      expect(await failure(launch(fields, steps: ['申请'])), isNull);
       expect(
         await failure(launch([
           {'key': 'File_1', 'type': 'dFile', 'label': '签章文件', 'init': [], 'required': true, 'data': {'filenum': 1, 'filesize': 10}},
@@ -473,6 +483,270 @@ void main() {
         await failure(launch(fields), m: const HallFormMatter(id: 1, name: 'x', departments: [], views: 0, guide: '', pcOnly: true)),
         contains('电脑端'),
       );
+    });
+
+    test('只有一个选项的声明不进 missing，列在 confirmations；按提交时才选上', () async {
+      final fillings = HallFillings();
+      addTearDown(fillings.dispose);
+      Map<int, Map<String, Object?>>? payload;
+      final l = launch([
+        ...fields.take(2),
+        {
+          'key': 'Radio_9', 'type': 'dRadio', 'label': '本人承诺', 'init': [], 'required': true,
+          'data': {'options': [{'name': '本人确认所填信息属实', 'value': '1'}]},
+        },
+        // 选填的单选项是一个动作，不是声明：照普通栏列出，提交时不替用户选。
+        {
+          'key': 'Radio_8', 'type': 'dRadio', 'label': '销假登记-确认', 'init': [],
+          'data': {'options': [{'name': '确认', 'value': '1'}]},
+        },
+      ]);
+      final context = contextWith(data(l, submitted: (p) => payload = p), fillings: fillings);
+      final ref = context.refs.put('m', 'false:354', matter);
+      final run = await _run(const HallFillTool(), context, {'matter': ref, 'fields': {'联系电话': '13800000000'}});
+      final out = _json(run);
+      expect(out['missing'], isEmpty);
+      expect(out['confirmations'], ['本人承诺：本人确认所填信息属实']);
+      expect([for (final f in out['fields'] as List) f['name']], isNot(contains('本人承诺')));
+      expect([for (final f in out['fields'] as List) f['name']], contains('销假登记-确认'));
+      // 模型填它会被挡回去。
+      final again = _json(await _run(const HallFillTool(), context, {'matter': ref, 'fields': {'本人承诺': '本人确认所填信息属实'}}));
+      expect(again['not_filled'], [contains('用户按「提交申请」时确认')]);
+
+      final filling = (run.output!.cards.single as HallFillCard).filling;
+      await filling.confirmAll();
+      await filling.submit();
+      expect(payload![1]!['Radio_9'], {'name': '本人确认所填信息属实', 'value': '1'});
+      expect(payload![1]!['Radio_8'], anyOf(isNull, isEmpty));
+    });
+
+    test('第一次调用中途出错，重试时照样给整张表', () async {
+      final fillings = HallFillings();
+      addTearDown(fillings.dispose);
+      // 第二份草稿（试选项用的）起不来：这一次调用报错，申请已经记下。
+      var drafts = 0;
+      final l = launch(fields);
+      final context = contextWith(
+        FakeData(
+          matters: () async => const [matter],
+          onHallLaunch: (_) async => l,
+          onHallDraft: (l) async {
+            if (drafts++ == 1) throw HallEngineError('引擎没起来');
+            return HallDraft.start(
+              await startTestEngine(),
+              [for (final f in l.forms) f.form as HallForm],
+              {for (final f in l.forms) (f.form as HallForm).id: f.prefill},
+              appId: l.appId,
+            );
+          },
+        ),
+        fillings: fillings,
+      );
+      final ref = context.refs.put('m', 'false:354', matter);
+      final broken = await _run(const HallFillTool(), context, {'matter': ref});
+      expect(broken.failure ?? broken.content, isNotEmpty);
+      expect(_json(broken)['fields'], isNull, reason: broken.content);
+      expect(fillings.open(354), isNotNull);
+      final retry = _json(await _run(const HallFillTool(), context, {'matter': ref}));
+      expect(retry['fields'], isNotNull);
+    });
+
+    test('能增删行的重复表整表替换；列名对不上的写进 not_filled', () async {
+      final fillings = HallFillings();
+      addTearDown(fillings.dispose);
+      Map<int, Map<String, Object?>>? payload;
+      final l = HallLaunch(
+        appId: 354,
+        name: matter.name,
+        forms: [
+          HallLaunchForm(
+            form: parseHallForm(syntheticRepeatForm({'showIndex': true, 'indexAssembly': 'Input_1', 'buttons': {'add': true, 'del': true}}), const {}),
+            prefill: const {},
+          ),
+        ],
+        submitText: '',
+        successText: '',
+        departId: 1,
+        entry: matter.entry,
+      );
+      final context = contextWith(data(l, submitted: (p) => payload = p), fillings: fillings);
+      final ref = context.refs.put('m', 'false:354', matter);
+      final first = _json(await _run(const HallFillTool(), context, {'matter': ref}));
+      final table = (first['tables'] as List).single as Map;
+      expect(table['name'], '经历');
+      expect(table['mode'], '整表替换');
+      expect([for (final c in table['columns'] as List) (c['name'], c['source'])], [('序号', 'system'), ('内容', null)]);
+
+      final filled = _json(await _run(const HallFillTool(), context, {
+        'matter': ref,
+        'rows': {table['id']: [{'内容': '校庆志愿者'}, {'内容': '迎新志愿者'}]},
+      }));
+      final changed = (filled['changed'] as List).single as Map;
+      expect(changed['rows'], [
+        {'行': 1, '序号': '1', '内容': '校庆志愿者'},
+        {'行': 2, '序号': '2', '内容': '迎新志愿者'},
+      ]);
+      final wrong = _json(await _run(const HallFillTool(), context, {
+        'matter': ref,
+        'rows': {table['id']: [{'地点': '本部'}]},
+      }));
+      expect(wrong['not_filled'], [contains('没有「地点」这一列')]);
+      await (fillings.open(354)!).submit();
+      expect(payload![1]!['RepeatTable_1'], [
+        {'Input_1': 1, 'Input_2': '校庆志愿者'},
+        {'Input_1': 2, 'Input_2': '迎新志愿者'},
+      ]);
+    });
+
+    test('行由系统带出的重复表按行改可写的列，不能增删行', () async {
+      final fillings = HallFillings();
+      addTearDown(fillings.dispose);
+      final definition = syntheticRepeatForm({'buttons': {'add': true, 'del': true}});
+      final l = HallLaunch(
+        appId: 354,
+        name: matter.name,
+        forms: [
+          HallLaunchForm(
+            form: parseHallForm(definition, const {'RepeatTable_1': 'front_readonly', 'Input_1': 'front_readonly', 'Input_2': 'writable'}),
+            prefill: const {
+              'RepeatTable_1': [
+                {'Input_1': '高等数学', 'Input_2': ''},
+                {'Input_1': '线性代数', 'Input_2': ''},
+              ],
+            },
+          ),
+        ],
+        submitText: '',
+        successText: '',
+        departId: 1,
+        entry: matter.entry,
+      );
+      final context = contextWith(data(l), fillings: fillings);
+      final ref = context.refs.put('m', 'false:354', matter);
+      final first = _json(await _run(const HallFillTool(), context, {'matter': ref}));
+      final table = (first['tables'] as List).single as Map;
+      expect(table['mode'], '按行修改');
+      final id = table['id'];
+      final out = _json(await _run(const HallFillTool(), context, {
+        'matter': ref,
+        'rows': {id: [{'行': 2, '内容': '缺课'}]},
+      }));
+      expect(((out['changed'] as List).single as Map)['rows'], [
+        {'行': 1, '序号': '高等数学'},
+        {'行': 2, '序号': '线性代数', '内容': '缺课'},
+      ]);
+      final bad = _json(await _run(const HallFillTool(), context, {
+        'matter': ref,
+        'rows': {id: [{'内容': '缺课'}]},
+      }));
+      expect(bad['not_filled'], [contains('写明改第几行')]);
+      final locked = _json(await _run(const HallFillTool(), context, {
+        'matter': ref,
+        'rows': {id: [{'行': 1, '序号': '概率论'}]},
+      }));
+      expect(locked['not_filled'], [contains('由系统填写')]);
+    });
+
+    test('没有名字的单个复选是一个勾，给 true／false', () async {
+      final fillings = HallFillings();
+      addTearDown(fillings.dispose);
+      Map<int, Map<String, Object?>>? payload;
+      final definition = syntheticRepeatForm({'buttons': {'add': true}});
+      final plugins = jsonDecode(definition['plugins'] as String) as Map<String, dynamic>;
+      (plugins['rtplugins'] as Map)['Input_2'] = {
+        ...(plugins['rtplugins'] as Map)['Input_2'] as Map,
+        'type': 'dCheckbox',
+        'description': '勾选',
+        'data': [],
+        'initdata': [],
+        'attr': {'data': {'options': [{'name': '  ', 'value': '1'}]}, 'style': {}},
+      };
+      final l = HallLaunch(
+        appId: 354,
+        name: matter.name,
+        forms: [
+          HallLaunchForm(
+            form: parseHallForm({...definition, 'plugins': jsonEncode(plugins)},
+                const {'RepeatTable_1': 'front_readonly', 'Input_1': 'front_readonly', 'Input_2': 'writable'}),
+            prefill: const {
+              'RepeatTable_1': [
+                {'Input_1': '高等数学', 'Input_2': []},
+                {'Input_1': '线性代数', 'Input_2': []},
+              ],
+            },
+          ),
+        ],
+        submitText: '',
+        successText: '',
+        departId: 1,
+        entry: matter.entry,
+      );
+      final context = contextWith(data(l, submitted: (p) => payload = p), fillings: fillings);
+      final ref = context.refs.put('m', 'false:354', matter);
+      final first = _json(await _run(const HallFillTool(), context, {'matter': ref}));
+      final table = (first['tables'] as List).single as Map;
+      expect((table['columns'] as List).last, {'name': '勾选', 'kind': '勾选（true 或 false）'});
+      final out = _json(await _run(const HallFillTool(), context, {
+        'matter': ref,
+        'rows': {table['id']: [{'行': 2, '勾选': true}]},
+      }));
+      expect(((out['changed'] as List).single as Map)['rows'], [
+        {'行': 1, '序号': '高等数学'},
+        {'行': 2, '序号': '线性代数', '勾选': '是'},
+      ]);
+      await fillings.open(354)!.submit();
+      expect((payload![1]!['RepeatTable_1'] as List)[1], {'Input_1': '线性代数', 'Input_2': [{'name': '', 'value': '1'}]});
+    });
+
+    test('能增删行的重复表里有必填附件列时交给 app_open', () async {
+      final fillings = HallFillings();
+      addTearDown(fillings.dispose);
+      final definition = syntheticRepeatForm({'buttons': {'add': true}});
+      final plugins = jsonDecode(definition['plugins'] as String) as Map<String, dynamic>;
+      (plugins['rtplugins'] as Map)['Input_2'] = {
+        ...(plugins['rtplugins'] as Map)['Input_2'] as Map,
+        'type': 'dFile',
+        'attr': {'data': {'filenum': 1, 'filesize': 10}, 'style': {}},
+      };
+      final l = HallLaunch(
+        appId: 354,
+        name: matter.name,
+        forms: [
+          HallLaunchForm(
+            form: parseHallForm({...definition, 'plugins': jsonEncode(plugins)}, const {'Input_2': 'require'}),
+            prefill: const {},
+          ),
+        ],
+        submitText: '',
+        successText: '',
+        departId: 1,
+        entry: matter.entry,
+      );
+      final context = contextWith(data(l), fillings: fillings);
+      final ref = context.refs.put('m', 'false:354', matter);
+      final run = await _run(const HallFillTool(), context, {'matter': ref});
+      expect(run.failure, contains('经历的内容'));
+    });
+
+    test('第一次调用给出选了某个选项会多出来的栏', () async {
+      final fillings = HallFillings();
+      addTearDown(fillings.dispose);
+      final l = launch([
+        {
+          'key': 'Radio_1', 'type': 'dRadio', 'label': '是否本人办理', 'init': [], 'required': true,
+          'data': {'options': [{'name': '是', 'value': '1'}, {'name': '否', 'value': '2'}]},
+        },
+        {'key': 'Input_1', 'type': 'dInput', 'label': '代办人姓名', 'init': '', 'required': true, 'data': {'value': '0'}},
+        {
+          'key': 'ShowHide_1', 'type': 'dShowHide', 'label': '显隐', 'init': '',
+          'data': showHide('Radio_1', '2', ['Input_1']),
+        },
+      ], auth: const {'Input_1': 'require'});
+      final context = contextWith(data(l), fillings: fillings);
+      final ref = context.refs.put('m', 'false:354', matter);
+      final out = _json(await _run(const HallFillTool(), context, {'matter': ref}));
+      final radio = (out['fields'] as List).firstWhere((f) => f['name'] == '是否本人办理') as Map;
+      expect(radio['reveals'], {'否': ['代办人姓名（必填）']});
     });
   });
 }
@@ -495,3 +769,20 @@ ReserveResourceDetail _detail({int? related}) => ReserveResourceDetail(
       relatedMatterId: related,
       relatedMatterName: related == null ? null : '一站式学生社区空间预约申请表',
     );
+
+/// 逻辑显隐的设置：单选 [radio] 选了 [value] 时显示 [plugins]，否则藏起来。写法照
+/// 「户籍材料原件预约」的 ShowHide_52。
+Map<String, Object?> showHide(String radio, String value, List<String> plugins) => {
+      'num': 1,
+      'keyval': {
+        '{p_$radio}': {'key': radio, 'type': 'plugin', 'evalVar': '_this.keyVal.${radio}Data'},
+      },
+      'controls': [
+        {'conkey': '0', 'setInfo': {'isShow': 0, 'isEmpty': 2, 'plugins': plugins, 'isRequired': 2}},
+        {'conkey': '1', 'setInfo': {'isShow': 1, 'isEmpty': 2, 'plugins': plugins, 'isRequired': 2}},
+      ],
+      'conditions': [
+        {'name': '其他', 'expression': '{p_$radio}!=$value'},
+        {'name': '选中', 'expression': '{p_$radio}==$value'},
+      ],
+    };

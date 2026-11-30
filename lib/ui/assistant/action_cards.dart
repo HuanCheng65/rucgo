@@ -21,7 +21,6 @@ import '../async_view.dart';
 import '../booking/room_timeline.dart' show clockText;
 import '../failure.dart';
 import '../format.dart';
-import '../hall/hall_apply_page.dart' show HallNoticeSheet;
 import '../hall/hall_date_field.dart';
 
 /// 卡片上的一步出错：要登录的去登录，其余把学校系统的原话以对话框给出（不可逆操作
@@ -300,19 +299,10 @@ class _HallFillViewState extends ConsumerState<HallFillView> {
 
   Future<void> _submit() async {
     final l10n = L10n.of(context);
-    // 须知照填写页的规矩：读完、确认了才能交。
-    if (!_filling.noticesRead) {
-      for (final notice in _filling.notices) {
-        final ok = await showRucSheet<bool>(
-          context: context,
-          isDismissible: false,
-          enableDrag: false,
-          builder: (_) => HallNoticeSheet(notice: notice),
-        );
-        if (ok != true || !mounted) return;
-      }
-      _filling.noticesRead = true;
-    }
+    // 须知与本人声明的原文都列在卡片上（见 [_Confirmations]），按「提交申请」即确认：
+    // 选上声明，再查一遍。
+    await _filling.confirmAll();
+    if (!mounted) return;
     final problems = await _filling.problems(
       missing: l10n.hallRequiredMissing,
       missingInRow: l10n.hallRequiredMissingInRow,
@@ -359,8 +349,14 @@ class _HallFillViewState extends ConsumerState<HallFillView> {
           return Text(l10n.assistantCardSuperseded, style: t.rowMeta.copyWith(color: c.textTertiary));
         }
         final submitted = filling.state == HallFillState.submitted;
-        final fields = filling.fields;
-        final missing = filling.missing;
+        final fields = [for (final f in filling.fields) if (!filling.isConfirmation(f)) f];
+        final tables = filling.tables;
+        final missing = [...filling.missing, ...filling.missingTables];
+        final confirms = [
+          for (final n in filling.notices) (title: n.title, content: n.content),
+          for (final f in filling.confirmations)
+            (title: f.label, content: filling.confirmationText(f) == f.label ? '' : filling.optionsOf(f).single.name),
+        ];
         final departments = filling.matter.departments.join('、');
         final system = [for (final f in filling.prefilled) f.label];
         return RucCard(
@@ -381,6 +377,24 @@ class _HallFillViewState extends ConsumerState<HallFillView> {
                   wrap: true,
                   onTap: f.editable && !submitted && !filling.busy ? () => _edit(f) : null,
                 ),
+              for (final table in tables)
+                RucFieldRow(
+                  label: table.label,
+                  value: [
+                    for (final (i, row) in filling.rowsOf(table).indexed)
+                      [
+                        l10n.hallRepeatRow(i + 1),
+                        [
+                          for (final c in table.repeat.columns)
+                            if (filling.cellText(c, row) case final String text)
+                              '${c.label ?? c.key} ${HallFilling.isTick(c) ? l10n.assistantTicked : text}',
+                        ].join('，'),
+                      ].join('：'),
+                  ].join('\n'),
+                  placeholder: l10n.assistantNotFilled,
+                  wrap: true,
+                ),
+              if (confirms.isNotEmpty && !submitted) _Confirmations(items: confirms),
               Padding(
                 padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.s, Gap.xl, 0),
                 child: Text(
@@ -426,6 +440,70 @@ class _HallFillViewState extends ConsumerState<HallFillView> {
           ),
         );
       },
+    );
+  }
+}
+
+/// 提交即确认的几条：办理须知与本人声明（「本人承诺」这类只有一个选项的栏）。
+/// 每条一行标题，点开看原文。学校要本人知情确认，用户又不必一条条点：按「提交
+/// 申请」就是确认，卡片上没列出原文的不会替用户选。
+class _Confirmations extends StatefulWidget {
+  const _Confirmations({required this.items});
+
+  final List<({String title, String content})> items;
+
+  @override
+  State<_Confirmations> createState() => _ConfirmationsState();
+}
+
+class _ConfirmationsState extends State<_Confirmations> {
+  final _open = <int>{};
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final c = context.colors;
+    final t = context.type;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, 0),
+      padding: const EdgeInsets.symmetric(vertical: Gap.s),
+      decoration: ShapeDecoration(color: c.surfaceMuted, shape: rucShape(Radii.concentric(Radii.card, Gap.l))),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Gap.l, Gap.xs, Gap.l, Gap.xs),
+            child: Text(l10n.assistantConfirmOnSubmit(widget.items.length), style: t.label),
+          ),
+          for (final (i, item) in widget.items.indexed) ...[
+            InkWell(
+              onTap: item.content.isEmpty ? null : () => setState(() => _open.contains(i) ? _open.remove(i) : _open.add(i)),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: Text(item.title, style: t.rowTitle)),
+                    if (item.content.isNotEmpty)
+                      AnimatedRotation(
+                        turns: _open.contains(i) ? 0.5 : 0,
+                        duration: Motion.of(context, Motion.enter),
+                        child: Icon(Icons.expand_more_rounded, size: 18, color: c.textTertiary),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            RucExpand(
+              open: _open.contains(i),
+              builder: (context) => Padding(
+                padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.s),
+                child: Text(item.content, style: t.rowMeta.copyWith(color: c.textSecondary)),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }
