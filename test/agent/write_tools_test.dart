@@ -1110,6 +1110,189 @@ void main() {
       });
     });
 
+    group('分两步', () {
+      const twoStep = HallFormMatter(id: 394, name: '校级学生组织服务经历证明', departments: ['校团委'], views: 0, guide: '', pcOnly: false);
+      final chooser = parseHallForm(syntheticForm([
+        {'key': 'User_1', 'type': 'dUser', 'label': '姓名', 'init': '', 'data': {}},
+        {
+          'key': 'Radio_5', 'type': 'dRadio', 'label': '选择学生组织', 'init': [], 'required': true,
+          'data': {'options': [{'name': '校团委', 'value': '1'}, {'name': '党委学生工作部（处）', 'value': '2'}]},
+        },
+      ], id: 1521), const {'User_1': 'front_readonly', 'Radio_5': 'require'});
+      final application = parseHallForm(syntheticForm([
+        {'key': 'Input_70', 'type': 'dInput', 'label': '联系电话', 'init': '', 'required': true, 'data': {'value': '0'}},
+        {
+          'key': 'Select_37', 'type': 'dSelect', 'label': '证明用途', 'init': {},
+          'data': {'options': [{'name': '升学', 'value': '1'}, {'name': '就业', 'value': '2'}]},
+        },
+      ], id: 1494), const {'Input_70': 'require'});
+
+      /// 仿服务端：记着走到第几步、上一步选过什么。
+      ({FakeData data, List<String> posts, void Function(int) jump}) server({
+        HallFormParse? first,
+        int start = 0,
+        bool finishOnFirst = false,
+      }) {
+        var step = start;
+        Map<String, dynamic> remembered = const {};
+        final posts = <String>[];
+        HallLaunch at(int s) => HallLaunch(
+              appId: 394,
+              name: twoStep.name,
+              forms: [
+                if (s == 0)
+                  HallLaunchForm(form: first ?? chooser, prefill: {'User_1': '张三', ...remembered})
+                else
+                  HallLaunchForm(form: application, prefill: const {}),
+              ],
+              submitText: '',
+              successText: '',
+              departId: 1,
+              entry: twoStep.entry,
+              stepNames: const ['选择学生组织', '填写申请'],
+              step: s,
+            );
+        final data = FakeData(
+          matters: () async => const [twoStep],
+          onHallLaunch: (_) async => at(step),
+          onHallDraft: (l) async => HallDraft.start(
+            await startTestEngine(),
+            [for (final f in l.forms) f.form as HallForm],
+            {for (final f in l.forms) (f.form as HallForm).id: f.prefill},
+            appId: l.appId,
+          ),
+          applications: () async => const [],
+          onHallSubmit: (l, payload) async {
+            expect(l.step, step, reason: '交的是服务端现在这一步');
+            posts.add('submit ${payload.keys.join(',')} ${jsonEncode({for (final e in payload.entries) '${e.key}': e.value})}');
+            if (step == 0 && !finishOnFirst) {
+              remembered = {'Radio_5': payload[1521]!['Radio_5']};
+              step = 1;
+              return HallSubmitOutcome.nextStep;
+            }
+            return HallSubmitOutcome.done;
+          },
+          onHallBack: (
+            save: (l, payload) async => posts.add('save ${payload.keys.join(',')}'),
+            launch: (_) async {
+              posts.add('prev');
+              step -= 1;
+              return at(step);
+            },
+          ),
+        );
+        return (data: data, posts: posts, jump: (s) => step = s);
+      }
+
+      test('第一步只有选项：选好后 next 只交第一步的表，换成整张第二步；hall_submit 在第一步不放卡', () async {
+        final fillings = HallFillings();
+        addTearDown(fillings.dispose);
+        final s = server();
+        final context = contextWith(s.data, fillings: fillings);
+        final ref = context.refs.put('m', 'false:394', twoStep);
+        final opened = _json(await _run(const HallFillTool(), context, {'matter': ref}));
+        expect(opened['step']['current'], '第 1 步，共 2 步：选择学生组织');
+        expect(opened['step']['next'], contains('step 为 next'));
+        final early = await _run(const HallSubmitTool(), context, {'matter': ref});
+        expect(early.failure, contains('还在「选择学生组织」这一步'));
+
+        final run = await _run(const HallFillTool(), context, {'matter': ref, 'fields': {'选择学生组织': '校团委'}, 'step': 'next'});
+        expect(run.failure, isNull, reason: run.content);
+        final out = _json(run);
+        expect(s.posts, hasLength(1));
+        expect(s.posts.single, startsWith('submit 1521 '));
+        expect(s.posts.single, contains('"Radio_5":{"name":"校团委","value":"1"}'));
+        expect(out['step']['current'], '第 2 步，共 2 步：填写申请');
+        expect(out['step']['done'], [
+          {'name': '选择学生组织', 'choices': {'选择学生组织': '校团委'}},
+        ]);
+        // 换了一步就是整张新表。
+        expect([for (final f in out['fields'] as List) f['name']], ['联系电话', '证明用途']);
+        expect(out['changed'], isNull);
+
+        await _run(const HallFillTool(), context, {'matter': ref, 'fields': {'联系电话': '13800000000'}});
+        final submit = await _run(const HallSubmitTool(), context, {'matter': ref});
+        expect(submit.failure, isNull);
+        final filling = (submit.output!.cards.single as HallFillCard).filling;
+        await filling.submit();
+        expect(s.posts.last, startsWith('submit 1494 '));
+        expect(s.posts.last, contains('13800000000'));
+        expect(filling.state, HallFillState.submitted);
+      });
+
+      test('back 先存一下这一步、再取上一步，同一次调用的 fields 填在第一步上', () async {
+        final fillings = HallFillings();
+        addTearDown(fillings.dispose);
+        final s = server();
+        final context = contextWith(s.data, fillings: fillings);
+        final ref = context.refs.put('m', 'false:394', twoStep);
+        await _run(const HallFillTool(), context, {'matter': ref, 'fields': {'选择学生组织': '校团委'}, 'step': 'next'});
+        final back = _json(await _run(const HallFillTool(), context, {
+          'matter': ref,
+          'fields': {'选择学生组织': '党委学生工作部（处）'},
+          'step': 'back',
+        }));
+        expect(s.posts.skip(1).toList(), ['save 1494', 'prev']);
+        expect(back['step']['current'], '第 1 步，共 2 步：选择学生组织');
+        expect(back['step']['done'], isNull);
+        final radio = (back['fields'] as List).firstWhere((f) => f['name'] == '选择学生组织') as Map;
+        expect(radio['value'], '党委学生工作部（处）');
+        final again = _json(await _run(const HallFillTool(), context, {'matter': ref, 'step': 'next'}));
+        expect(again['step']['done'][0]['choices'], {'选择学生组织': '党委学生工作部（处）'});
+      });
+
+      test('第一步没选好不交；进度在别处变过不交、这一份作废', () async {
+        final fillings = HallFillings();
+        addTearDown(fillings.dispose);
+        final s = server();
+        final context = contextWith(s.data, fillings: fillings);
+        final ref = context.refs.put('m', 'false:394', twoStep);
+        final empty = _json(await _run(const HallFillTool(), context, {'matter': ref, 'step': 'next'}));
+        expect(empty['not_filled'].single, contains('「选择学生组织」还没选'));
+        expect(s.posts, isEmpty);
+
+        s.jump(1);
+        final moved = await _run(const HallFillTool(), context, {'matter': ref, 'fields': {'选择学生组织': '校团委'}, 'step': 'next'});
+        expect(moved.failure, contains('进度在别处变过'));
+        expect(s.posts, isEmpty);
+        expect(fillings.open(394), isNull);
+        // 重新打开就是服务端现在的那一步；前面选了什么不知道。
+        final resumed = _json(await _run(const HallFillTool(), context, {'matter': ref}));
+        expect(resumed['step']['current'], '第 2 步，共 2 步：填写申请');
+        expect(resumed['step']['done'], contains('不知道'));
+      });
+
+      test('交第一步时服务端说已办完：照实说已提交，不能再交', () async {
+        final fillings = HallFillings();
+        addTearDown(fillings.dispose);
+        final s = server(finishOnFirst: true);
+        final context = contextWith(s.data, fillings: fillings);
+        final ref = context.refs.put('m', 'false:394', twoStep);
+        final run = await _run(const HallFillTool(), context, {'matter': ref, 'fields': {'选择学生组织': '校团委'}, 'step': 'next'});
+        expect(_json(run)['submitted'], contains('申请已直接发起'));
+        expect((run.output!.cards.single as HallFillCard).filling.state, HallFillState.submitted);
+        expect(fillings.open(394), isNull);
+      });
+
+      test('第一步就要填写文字的（如在学证明）交给 app_open', () async {
+        final fillings = HallFillings();
+        addTearDown(fillings.dispose);
+        final s = server(
+          first: parseHallForm(syntheticForm([
+            {
+              'key': 'Select_92', 'type': 'dSelect', 'label': '所需证明类别', 'init': {}, 'required': true,
+              'data': {'options': [{'name': '中文版', 'value': '1'}]},
+            },
+            {'key': 'Input_139', 'type': 'dInput', 'label': '英文名第一行', 'init': '', 'data': {'value': '0'}},
+          ], id: 1521), const {}) as HallForm,
+        );
+        final context = contextWith(s.data, fillings: fillings);
+        final ref = context.refs.put('m', 'false:394', twoStep);
+        final run = await _run(const HallFillTool(), context, {'matter': ref});
+        expect(run.failure, allOf(contains('英文名第一行'), contains('app_open')));
+      });
+    });
+
     test('第一次调用给出选了某个选项会多出来的栏', () async {
       final fillings = HallFillings();
       addTearDown(fillings.dispose);

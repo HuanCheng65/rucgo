@@ -118,7 +118,8 @@ abstract interface class AssistantData {
   Future<void> cancelCommunity(ReserveOrder order);
 
   /// 发起一个表单事项要的东西，见 [HallRepository.launch]。
-  Future<HallLaunch> hallLaunch(HallFormMatter matter);
+  /// [back] 为真时退回上一步再取（先要 [hallSubmit] 一次 `back`）。
+  Future<HallLaunch> hallLaunch(HallFormMatter matter, {bool back = false});
 
   /// 为 [launch] 起一份草稿（连同规则引擎）。**调用方负责 [HallDraft.dispose]。**
   Future<HallDraft> hallDraft(HallLaunch launch);
@@ -138,5 +139,6 @@ abstract interface class AssistantData {
   /// 只在用户按「提交申请」时调用。
   Future<Map<String, Object>> hallUploadAttachment(String path, String name);
 
-  Future<HallSubmitOutcome> hallSubmit(HallLaunch launch, Map<int, Map<String, Object?>> formData);
+  /// 提交当前这一步；[back] 为真时是退回上一步前把这一步存一下，不发起。
+  Future<HallSubmitOutcome> hallSubmit(HallLaunch launch, Map<int, Map<String, Object?>> formData, {bool back = false});
 }

@@ -79,6 +79,7 @@ class FakeData implements AssistantData {
     this.countries,
     this.onHallSubmit,
     this.onHallUpload,
+    this.onHallBack,
   });
 
   final Future<({List<UseType> useTypes, List<ExtraField> extraFields})> Function(Room)? onRoomForm;
@@ -99,6 +100,10 @@ class FakeData implements AssistantData {
   final Future<List<Map<String, dynamic>>> Function()? countries;
   final Future<HallSubmitOutcome> Function(HallLaunch, Map<int, Map<String, Object?>>)? onHallSubmit;
   final Future<Map<String, Object>> Function(String path, String name)? onHallUpload;
+
+  /// 退回上一步：先收到带 `stop_rev` 的那次提交，再取上一步。
+  final ({Future<void> Function(HallLaunch, Map<int, Map<String, Object?>>) save, Future<HallLaunch> Function(HallFormMatter) launch})?
+      onHallBack;
 
   final Future<StudyLevel?> Function()? level;
   final Future<List<ScheduleDay>> Function(DateTime, DateTime)? onSchedule;
@@ -233,7 +238,8 @@ class FakeData implements AssistantData {
   Future<void> cancelCommunity(ReserveOrder order) => _need(onCancelCommunity, 'cancelCommunity')(order);
 
   @override
-  Future<HallLaunch> hallLaunch(HallFormMatter matter) => _need(onHallLaunch, 'hallLaunch')(matter);
+  Future<HallLaunch> hallLaunch(HallFormMatter matter, {bool back = false}) =>
+      back ? _need(onHallBack, 'hallLaunch back').launch(matter) : _need(onHallLaunch, 'hallLaunch')(matter);
 
   @override
   Future<HallDraft> hallDraft(HallLaunch launch) => _need(onHallDraft, 'hallDraft')(launch);
@@ -257,8 +263,12 @@ class FakeData implements AssistantData {
       _need(onHallUpload, 'hallUploadAttachment')(path, name);
 
   @override
-  Future<HallSubmitOutcome> hallSubmit(HallLaunch launch, Map<int, Map<String, Object?>> formData) =>
-      _need(onHallSubmit, 'hallSubmit')(launch, formData);
+  Future<HallSubmitOutcome> hallSubmit(HallLaunch launch, Map<int, Map<String, Object?>> formData,
+      {bool back = false}) async {
+    if (!back) return _need(onHallSubmit, 'hallSubmit')(launch, formData);
+    await _need(onHallBack, 'hallSubmit back').save(launch, formData);
+    return HallSubmitOutcome.nextStep;
+  }
 }
 
 /// 测试里的「现在」：2026年11月30日（周一）10:00。

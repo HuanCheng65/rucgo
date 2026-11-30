@@ -152,14 +152,45 @@ class AttachmentTooLarge extends AttachmentRefusal {
 
 enum HallFillState { filling, submitting, submitted }
 
+/// 分步骤事项里已经走过的一步：步骤名，加上这一步选了什么（栏目名 → 取值）。
+class HallFillStep {
+  const HallFillStep({required this.name, required this.choices});
+
+  final String name;
+  final List<({String label, String value})> choices;
+}
+
+/// 推进一步的结果。
+enum HallAdvance {
+  /// 服务端记下了这一步，换成了下一步的表。
+  advanced,
+
+  /// 服务端没有下一步，直接发起了申请（不该发生；发生了就照实说，不能再交一次）。
+  submitted,
+}
+
 /// 一份正在填的申请。一段对话里同一个事项只有一份，模型再调 hall_fill 时接着填。
 class HallFilling extends CardAction {
-  HallFilling._(this.matter, this.launch, this._draft, this._data);
+  HallFilling._(this.matter, this._launch, this._draft, this._data);
 
   final HallFormMatter matter;
-  final HallLaunch launch;
-  final HallDraft _draft;
   final AssistantData _data;
+
+  /// 当前这一步的发起数据与草稿。分步骤的事项推进、退回时一起换掉。
+  HallLaunch _launch;
+  HallDraft _draft;
+
+  HallLaunch get launch => _launch;
+
+  /// 在这份申请里走过的前几步，卡片与模型据此说明选了什么。进来时服务端已在后面
+  /// 的步骤（上回没办完）就没有记录，只知道步骤名。
+  final List<HallFillStep> previous = [];
+
+  /// 服务端记的进度与这一份对不上了（在网页或填写页里动过）。不再接着填。
+  bool stale = false;
+
+  /// 正在推进或退回一步。
+  bool _stepping = false;
 
   HallFillState state = HallFillState.filling;
 
@@ -190,49 +221,81 @@ class HallFilling extends CardAction {
   bool listed = false;
 
   @override
-  bool get busy => state == HallFillState.submitting;
+  bool get busy => state == HallFillState.submitting || _stepping;
+
+  /// 分两步以上填写。只有一步的「分步骤」就是普通的表。
+  bool get stepped => launch.stepNames.length > 1;
+
+  /// 在最后一步（不分步骤的也算）：这一步交上去就发起了申请。
+  bool get lastStep => !stepped || launch.step == launch.stepNames.length - 1;
+
+  String? get stepName => stepped ? launch.stepNames[launch.step] : null;
 
   List<HallForm> get forms => _draft.forms;
 
   List<FormNotice> get notices => [for (final f in forms) ...f.notices];
 
-  /// 起一份草稿。办不了时（分步骤、表单认不全、要附件之类）抛 [ToolUnavailable]，
-  /// 原话告诉模型改用 app_open。
+  /// 起一份草稿。办不了时（表单认不全、第一步是整张申请表之类）抛
+  /// [ToolUnavailable]，原话告诉模型改用 app_open。
   ///
   /// 只有一步的「分步骤」事项就是普通的表：提交一次就办完（语料里 391–395、356）。
+  /// 真正分两步的，服务端记着走到了哪一步，取到的就是那一步：多半是第一步，上回
+  /// 推进了没办完的直接是后面的步骤，照样接着填、也能退回。
   static Future<HallFilling> start(HallFormMatter matter, AssistantData data) async {
     if (matter.pcOnly) {
       throw const ToolUnavailable('这个事项只能在电脑端网页发起。请告诉用户在电脑上办理。');
     }
     final launch = await data.hallLaunch(matter);
-    if (launch.stepNames.length > 1) {
-      throw ToolUnavailable('这个事项分 ${launch.stepNames.length} 步填写，助手暂时代填不了。'
-          '请用 app_open（target 为 matter）把事项交给用户，在 App 里填写。');
-    }
-    for (final f in launch.forms) {
-      final reasons = switch (f.form) {
-        HallFormUnsupported(:final reasons) => reasons,
-        HallForm(:final fillBlockers) => fillBlockers,
-      };
-      if (reasons.isNotEmpty) {
-        throw const ToolUnavailable('这个事项的表单 App 内填不了，要在网页办理。'
-            '请用 app_open（target 为 matter）把事项交给用户。');
-      }
-    }
+    _checkForms(launch);
     final draft = await data.hallDraft(launch);
     final filling = HallFilling._(matter, launch, draft, data);
     try {
-      if (draft.violations.isNotEmpty) {
-        throw const ToolUnavailable('这个事项的表单 App 内填不了，要在网页办理。'
-            '请用 app_open（target 为 matter）把事项交给用户。');
-      }
-      await filling._settle();
-      filling._checkOutOfReach();
+      await filling._ready();
     } on Object {
       draft.dispose();
       rethrow;
     }
     return filling;
+  }
+
+  static const _toPage = '请用 app_open（target 为 matter）把事项交给用户。';
+
+  static void _checkForms(HallLaunch launch) {
+    for (final f in launch.forms) {
+      final reasons = switch (f.form) {
+        HallFormUnsupported(:final reasons) => reasons,
+        HallForm(:final fillBlockers) => fillBlockers,
+      };
+      if (reasons.isNotEmpty) throw const ToolUnavailable('这个事项的表单 App 内填不了，要在网页办理。$_toPage');
+    }
+  }
+
+  /// 新换上的草稿能不能接着填：规则认得全、取完数据源、没有填不了的必填栏；不是
+  /// 最后一步的还要是只有选项的一步（见 [_checkChoiceStep]）。
+  Future<void> _ready() async {
+    if (_draft.violations.isNotEmpty) throw const ToolUnavailable('这个事项的表单 App 内填不了，要在网页办理。$_toPage');
+    await _settle();
+    _checkOutOfReach();
+    _checkChoiceStep();
+  }
+
+  /// 不是最后一步的，助手只推进「选办理类型」这样只有选项的一步（394 选学生组织、
+  /// 606 选住宿或退宿）：这一步交上去服务端只记下进度，不发起申请、不存草稿
+  /// （394 于 2026-11-30 实测）。第一步就是整张申请表的（377 在学证明：要核对个人
+  /// 信息、可能要上传复核文件，第二步只是预览）不在此列，交给填写页。
+  void _checkChoiceStep() {
+    if (lastStep) return;
+    const choices = {FieldKind.radio, FieldKind.select, FieldKind.checkbox};
+    final other = [
+      for (final f in fields)
+        if (!_draft.readonly(f.form, f.field.key) && !choices.contains(f.field.kind)) f.label,
+      for (final t in tables)
+        if (t.editable) t.label,
+    ];
+    if (other.isNotEmpty) {
+      throw ToolUnavailable('这个事项分 ${launch.stepNames.length} 步，「$stepName」这一步要填写「${other.join('、')}」，'
+          '不只是选择办理类型，助手代填不了。$_toPage');
+    }
   }
 
   bool _released = false;
@@ -846,10 +909,12 @@ class HallFilling extends CardAction {
   /// 才是这一份。记不下（取不到列表）就不提交，把错误交给界面：用户再按一次即可。
   Future<void> submit() async {
     if (state != HallFillState.filling) return;
+    if (!lastStep) throw StateError('${matter.name} 还在第 ${launch.step + 1} 步，不能提交');
     state = HallFillState.submitting;
     notifyListeners();
     final Set<int> before;
     try {
+      await _checkProgress();
       before = {for (final a in await _data.hallApplications()) a.instId};
       final payload = await _draft.payload();
       await _attach(payload);
@@ -880,6 +945,125 @@ class HallFilling extends CardAction {
       modelNote: '用户在卡片上按了「提交申请」，「${matter.name}」已提交${number == null ? '' : '，申请号 $number'}，'
           '等待${matter.departments.isEmpty ? '' : matter.departments.join('、')}审核。',
     ));
+  }
+
+  /// 交上当前这一步（只有选项的一步，见 [_checkChoiceStep]），换成下一步的表。
+  ///
+  /// 这一步还有必填没填、规则不过时抛 [ToolArgumentError]，不交。交之前先重取一次
+  /// 进度（只读），与这一份对不上就不交（见 [_checkProgress]）：推进与正式提交是同
+  /// 一个接口，不能拿过期的步骤去交。
+  Future<HallAdvance> advance() async {
+    if (state != HallFillState.filling) throw StateError('申请已在提交或已提交');
+    if (lastStep) throw const ToolArgumentError('已经是最后一步，没有下一步了。');
+    _checkChoiceStep();
+    final problems = await this.problems(
+      missing: (label) => '「$label」还没选',
+      missingInRow: (row, label) => '第 $row 行的「$label」还空着',
+      tooShort: (label, count) => '「$label」至少 $count 个字',
+      tooLong: (label, count) => '「$label」至多 $count 个字',
+    );
+    final blocking = [for (final p in problems) if (p.blocking && p.message.isNotEmpty) p.message];
+    if (blocking.isNotEmpty) throw ToolArgumentError('「$stepName」还不能交：${blocking.join('；')}');
+    _stepping = true;
+    notifyListeners();
+    try {
+      await _checkProgress();
+      final record = HallFillStep(name: stepName!, choices: [
+        for (final f in fields)
+          if (f.editable)
+            if (textOf(f) case final String value) (label: f.label, value: value),
+      ]);
+      final outcome = await _data.hallSubmit(launch, await _draft.payload());
+      if (outcome == HallSubmitOutcome.done) {
+        state = HallFillState.submitted;
+        release();
+        return HallAdvance.submitted;
+      }
+      final next = await _data.hallLaunch(matter);
+      if (next.step != launch.step + 1) {
+        throw StateError('${matter.name} 交了第 ${launch.step + 1} 步，服务端却在第 ${next.step + 1} 步');
+      }
+      previous.add(record);
+      try {
+        await _enter(next);
+      } on ToolUnavailable catch (e) {
+        throw ToolUnavailable('「${record.name}」已交上（${[for (final c in record.choices) '${c.label}：${c.value}'].join('；')}），'
+            '服务端已到「${next.stepNames[next.step]}」这一步，但这一步助手代填不了：${e.message}');
+      }
+      return HallAdvance.advanced;
+    } finally {
+      _stepping = false;
+      notifyListeners();
+    }
+  }
+
+  /// 退回上一步重选：照网页「上一步」，先带 `stop_rev` 把这一步存一下（不检查、
+  /// 不发起），再取上一步（`prev=1`）。服务端记着上一步选过的，取回来就是预填。
+  Future<void> back() async {
+    if (state != HallFillState.filling) throw StateError('申请已在提交或已提交');
+    if (!stepped || launch.step == 0) throw const ToolArgumentError('已经在第一步，没有上一步。');
+    _stepping = true;
+    notifyListeners();
+    try {
+      await _checkProgress();
+      final outcome = await _data.hallSubmit(launch, await _draft.payload(), back: true);
+      if (outcome == HallSubmitOutcome.done) {
+        throw StateError('${matter.name} 退回上一步时服务端说已办完');
+      }
+      final prev = await _data.hallLaunch(matter, back: true);
+      if (prev.step != launch.step - 1) {
+        throw StateError('${matter.name} 从第 ${launch.step + 1} 步退回，服务端却在第 ${prev.step + 1} 步');
+      }
+      if (previous.isNotEmpty) previous.removeLast();
+      await _enter(prev);
+    } finally {
+      _stepping = false;
+      notifyListeners();
+    }
+  }
+
+  /// 服务端记的进度（只读重取 start-data）与这一份一样：同一步、同几张表。分步骤
+  /// 的进度存在服务端、跨对话也跨填写页，别处动过就对不上。对不上时这一份作废
+  /// （[stale]），抛 [ToolUnavailable] 让模型重新调 hall_fill。
+  Future<void> _checkProgress() async {
+    if (!stepped) return;
+    final now = await _data.hallLaunch(matter);
+    List<int> ids(HallLaunch l) => [for (final f in l.forms) (f.form as HallForm).id];
+    if (now.step != launch.step || ids(now).join(',') != ids(launch).join(',')) {
+      stale = true;
+      throw ToolUnavailable('「${matter.name}」的填写进度在别处变过（服务端现在在「${now.stepNames[now.step]}」这一步），'
+          '这份已作废。请重新调用 hall_fill（只给 matter）取现在这一步的表。');
+    }
+  }
+
+  /// 换成另一步的表：新草稿，编号以外的状态（填过的、选的文件、已交给模型的表）
+  /// 都从头来，模型下次拿到的是整张新表。
+  ///
+  /// 新的一步办不了（[ToolUnavailable]）时这一份作废：服务端已在新的一步，填写页
+  /// 打开就是那一步。
+  Future<void> _enter(HallLaunch next) async {
+    final picked = [for (final a in attachments) if (filesOf(a).isNotEmpty) attachmentLabel(a)];
+    try {
+      _checkForms(next);
+    } on ToolUnavailable {
+      stale = true;
+      rethrow;
+    }
+    final draft = await _data.hallDraft(next);
+    final old = _draft;
+    _draft = draft;
+    _launch = next;
+    old.dispose();
+    _droppedPicks.addAll(picked);
+    _picks.clear();
+    _touched.clear();
+    listed = false;
+    try {
+      await _ready();
+    } on ToolUnavailable {
+      stale = true;
+      rethrow;
+    }
   }
 
   /// 把选的文件传上去，挂到提交数据里：附件栏的值是 `{name, url, id}` 的数组，
@@ -927,7 +1111,7 @@ class HallFillings {
 
   /// 这个事项还没提交的那一份。提交了的不再接着填：再填同一个事项就重新起一份。
   HallFilling? open(int matterId) =>
-      _all.where((f) => f.matter.id == matterId && f.state != HallFillState.submitted).lastOrNull;
+      _all.where((f) => f.matter.id == matterId && f.state != HallFillState.submitted && !f.stale).lastOrNull;
 
   void add(HallFilling filling) => _all.add(filling);
 

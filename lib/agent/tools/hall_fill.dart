@@ -35,7 +35,10 @@ class HallFillTool extends AgentTool {
       'missing 是还空着的必填栏（不含附件）：ask 为 ask_user 的有固定选项，用 ask_user 拿这些选项问；ask 为 ask 的要用户写，'
       '直接在回答里问，也可以留给用户在卡片上补（重复表在卡片上改不了，要问用户）。problems 是表上规则给出的问题（如某行缺项、字数不够），要改正。'
       '回复下方会显示申请卡，提交要用户在卡片上按「提交申请」。'
-      '分几步填写、只能在电脑上办的事项填不了，结果会说明，那时用 app_open（target 为 matter）交给用户。';
+      '分两步的事项（step 写明第几步）：第一步只是选办理类型（如选学生组织、选住宿或退宿），按用户的话选好后带 step 为 next 交上第一步，'
+      '结果换成第二步的整张表，照常填，由用户在卡片上提交。交第一步不会发起申请。推进前先在回复里用一句话说明第一步选了什么；'
+      '用户要改第一步的选择时带 step 为 back 退回第一步（同一次调用里的 fields 填在退回后的第一步上），再带 next 推进。'
+      '第一步不只是选择的、只能在电脑上办的事项填不了，结果会说明，那时用 app_open（target 为 matter）交给用户。';
 
   @override
   Map<String, Object?> get parameters => {
@@ -51,6 +54,11 @@ class HallFillTool extends AgentTool {
                 {'type': 'array', 'items': {'type': 'string'}},
               ],
             },
+          },
+          'step': {
+            'type': 'string',
+            'enum': ['next', 'back'],
+            'description': '分两步的事项：next 填完本次的值后交上这一步、换成下一步；back 先退回上一步再填',
           },
           'rows': {
             'type': 'object',
@@ -91,10 +99,19 @@ class HallFillTool extends AgentTool {
       filling = await HallFilling.start(matter, context.data);
       fillings.add(filling);
     }
-    final first = !filling.listed;
-    final before = _snapshot(filling);
-    final reveals = first ? await filling.reveals() : const <String, Map<String, List<String>>>{};
+    final step = switch (args.raw['step']) {
+      null || 'next' || 'back' => args.raw['step'] as String?,
+      final other => throw ToolArgumentError('step 只能是 next 或 back，收到的是 $other'),
+    };
     final problems = <String>[];
+    if (step == 'back') {
+      try {
+        await filling.back();
+      } on ToolArgumentError catch (error) {
+        problems.add(error.message);
+      }
+    }
+    final before = _snapshot(filling);
     for (final MapEntry(:key, :value) in given.entries) {
       try {
         await filling.fill(filling.fieldNamed(key.trim()), value);
@@ -111,6 +128,30 @@ class HallFillTool extends AgentTool {
     }
     // 填进去的值可能让规则显示出新的必填栏，其中有助手填不了的就整件交给填写页。
     filling.checkReach();
+    if (step == 'next') {
+      try {
+        if (await filling.advance() == HallAdvance.submitted) {
+          filling.version++;
+          final card = HallFillCard(filling, filling.version);
+          final id = context.refs.name('ap', matter.id);
+          return ToolOutput(
+            data: {
+              'matter': matter.name,
+              'submitted': '交上「${filling.previous.lastOrNull?.name ?? '这一步'}」后服务端没有下一步，申请已直接发起。'
+                  '照实告诉用户申请已提交，不要再提交一次。',
+              'view': viewLine(ViewLayout.group, [id]),
+            },
+            cards: [card],
+            items: {id: FillingItem(card)},
+          );
+        }
+      } on ToolArgumentError catch (error) {
+        problems.add(error.message);
+      }
+    }
+    // 换了一步（推进或退回）就是新的一张表，照第一次那样整张给出。
+    final first = !filling.listed;
+    final reveals = first ? await filling.reveals() : const <String, Map<String, List<String>>>{};
     filling.version++;
     final notes = filling.takeNotes();
     final after = _snapshot(filling);
@@ -128,6 +169,7 @@ class HallFillTool extends AgentTool {
     return ToolOutput(
       data: {
         'matter': matter.name,
+        if (filling.stepped) 'step': _step(filling),
         if (first) ...{
           'fields': [for (final f in fields) _field(filling, f, reveals[f.id])],
           if (tables.isNotEmpty) 'tables': [for (final t in tables) _table(filling, t)],
@@ -246,6 +288,23 @@ Map<String, Object?> _table(HallFilling filling, HallFillTable t) => {
       ],
     };
 
+/// 分步骤事项现在在哪一步、前面选了什么、接下来怎么做。
+Map<String, Object?> _step(HallFilling filling) {
+  final launch = filling.launch;
+  return {
+    'current': '第 ${launch.step + 1} 步，共 ${launch.stepNames.length} 步：${filling.stepName}',
+    if (filling.previous.isNotEmpty)
+      'done': [
+        for (final s in filling.previous) {'name': s.name, 'choices': {for (final c in s.choices) c.label: c.value}},
+      ]
+    else if (launch.step > 0)
+      'done': '前面的步骤是之前（在网页、App 填写页或更早的对话里）交上的，选了什么这里不知道；用户要改就带 step 为 back 退回去看',
+    'next': filling.lastStep
+        ? '这是最后一步：照常填，用户在卡片上按「提交申请」。${launch.step > 0 ? '用户要改前一步的选择时带 step 为 back。' : ''}'
+        : '这一步只是选择，选好后带 step 为 next 交上；推进前先在回复里说明选了什么。',
+  };
+}
+
 /// 一个文件位给模型看的样子：名字、要求、已选几个。不给文件名与内容。
 Map<String, Object?> _attachment(HallFilling filling, HallFillAttachment a) {
   final limits = a.limits;
@@ -313,6 +372,10 @@ class HallSubmitTool extends AgentTool {
     final matter = context.refs.get<HallMatter>(ref, '事项');
     final filling = context.fillings.open(matter.id) ??
         (throw const ToolArgumentError('这个事项还没有填过，先用 hall_fill 填写'));
+    if (!filling.lastStep) {
+      throw ToolArgumentError('「${matter.name}」还在「${filling.stepName}」这一步，不能提交。'
+          '先用 hall_fill 带 step 为 next 交上这一步，在最后一步填好后再让用户提交。');
+    }
     final missing = [
       for (final f in filling.missing) f.label,
       for (final t in filling.missingTables) t.label,
