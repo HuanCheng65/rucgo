@@ -1,16 +1,23 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
 import '../../design/dialogs.dart';
+import '../../design/motion.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../state/onboarding.dart';
 import '../../state/term_calendar.dart';
+import '../../state/tile_grid.dart';
 import '../../state/today_tiles.dart';
 import '../me/me_page.dart';
+import 'tile_tip.dart';
 import 'today_glance.dart';
 import 'tiles/tile_board.dart';
+import 'tiles/tile_contents.dart' show tileGap;
 import 'tiles/tile_gallery.dart';
 import 'tiles/tile_specs.dart';
 
@@ -50,6 +57,8 @@ class _TodayPageState extends ConsumerState<TodayPage> {
 
   void _setEditing(bool on) {
     if (on != _editing) setState(() => _editing = on);
+    // 长按过磁贴，就知道怎么改了。
+    if (on) ref.read(tileTipProvider.notifier).dismiss();
   }
 
   Future<void> _add() async {
@@ -145,12 +154,16 @@ class _TodayPageState extends ConsumerState<TodayPage> {
         ],
         padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.xxl),
         children: [
-          TileBoard(
-            nav: widget.nav,
-            editing: _editing,
-            onEdit: () => _setEditing(true),
-            reveal: _added,
-            drop: _drop,
+          _WithTip(
+            shown: ref.watch(tileTipProvider) && !_editing,
+            onDismiss: () => ref.read(tileTipProvider.notifier).dismiss(),
+            child: TileBoard(
+              nav: widget.nav,
+              editing: _editing,
+              onEdit: () => _setEditing(true),
+              reveal: _added,
+              drop: _drop,
+            ),
           ),
           const SizedBox(height: Gap.xl),
           if (_editing)
@@ -180,5 +193,106 @@ class _TodayPageState extends ConsumerState<TodayPage> {
         ],
       ),
     );
+  }
+}
+
+/// 网格上浮着那条就地提示：挂在第一块（最上、最左的那块）磁贴下面，压在下面几块
+/// 之上，不挤动网格。网格不够高、提示伸到网格以下时，底下补出那一截空白：伸出去的
+/// 部分点不着。
+class _WithTip extends ConsumerStatefulWidget {
+  const _WithTip({required this.shown, required this.onDismiss, required this.child});
+
+  final bool shown;
+  final VoidCallback onDismiss;
+  final Widget child;
+
+  @override
+  ConsumerState<_WithTip> createState() => _WithTipState();
+}
+
+class _WithTipState extends ConsumerState<_WithTip> {
+  /// 提示与磁贴之间留多少（小三角画在这段里）。
+  static const _gap = 12.0;
+
+  /// 量出来的提示高度。
+  double _tipHeight = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final slots = ref.watch(todayTilesProvider);
+    final rects = [for (final s in slots) s.rect];
+    final first = rects.fold<GridRect?>(
+        null, (a, r) => a == null || r.y < a.y || (r.y == a.y && r.x < a.x) ? r : a);
+    return LayoutBuilder(builder: (context, box) {
+      final cell = (box.maxWidth - tileGap * (gridColumns - 1)) / gridColumns;
+      double span(int cells) => cells * cell + (cells - 1) * tileGap;
+      final top = first == null ? null : first.y * (cell + tileGap) + span(first.h) + _gap - TileTip.arrowHeight;
+      final rows = gridHeight(rects);
+      final board = rows == 0 ? 0.0 : span(rows);
+      final overflow = top == null || !widget.shown ? 0.0 : (top + _tipHeight - board).clamp(0.0, double.infinity);
+      return Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              widget.child,
+              AnimatedContainer(
+                duration: Motion.of(context, Motion.enter),
+                curve: Motion.enterCurve,
+                height: overflow,
+              ),
+            ],
+          ),
+          if (top != null)
+            Positioned(
+              left: 0,
+              right: 0,
+              top: top,
+              child: _MeasureHeight(
+                onHeight: (h) {
+                  if (h != _tipHeight) setState(() => _tipHeight = h);
+                },
+                child: RucSwitcher(
+                  child: widget.shown
+                      ? KeyedSubtree(
+                          key: const ValueKey('tip'), child: TileTip(onDismiss: widget.onDismiss))
+                      : const SizedBox.shrink(key: ValueKey('none')),
+                ),
+              ),
+            ),
+        ],
+      );
+    });
+  }
+}
+
+/// 布局完把自己的高度报出去。
+class _MeasureHeight extends SingleChildRenderObjectWidget {
+  const _MeasureHeight({required this.onHeight, super.child});
+
+  final ValueChanged<double> onHeight;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderMeasureHeight(onHeight);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderMeasureHeight renderObject) =>
+      renderObject.onHeight = onHeight;
+}
+
+class _RenderMeasureHeight extends RenderProxyBox {
+  _RenderMeasureHeight(this.onHeight);
+
+  ValueChanged<double> onHeight;
+  double? _reported;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    final h = size.height;
+    if (h == _reported) return;
+    _reported = h;
+    WidgetsBinding.instance.addPostFrameCallback((_) => onHeight(h));
   }
 }

@@ -47,6 +47,9 @@ class ReminderScheduler {
   /// 登录后第一次取到日程、还没问过通知权限时为 true，由外壳弹一张面板来问。
   final permissionPromptDue = ValueNotifier<bool>(false);
 
+  /// 最近取到的日程里接下来的第一节课。问通知权限的面板拿它举例。
+  ({DateTime at, String course})? nextClass;
+
   L10n get _l10n {
     final wanted = locale() ?? PlatformDispatcher.instance.locale;
     final supported = L10n.supportedLocales
@@ -85,6 +88,12 @@ class ReminderScheduler {
   Future<void> syncClasses(List<ScheduleDay> days, Map<String, String> courseNames) {
     _latest[ReminderKind.classes] = (l10n, lead, now) =>
         planClasses(l10n: l10n, days: days, courseNames: courseNames, lead: lead, now: now);
+    final now = _clock();
+    nextClass = days
+        .expand((d) => d.events)
+        .where((e) => e.categoryId == scheduleClassCategory && !e.allDay && e.from.isAfter(now))
+        .map((e) => (at: e.from, course: courseNames[e.title] ?? e.title))
+        .fold<({DateTime at, String course})?>(null, (a, b) => a == null || b.at.isBefore(a.at) ? b : a);
     if (!settings.permissionAsked && ReminderKind.values.any(settings.isOn)) {
       permissionPromptDue.value = true;
     }
