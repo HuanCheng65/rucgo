@@ -28,7 +28,9 @@ class SpaceBookTool extends AgentTool {
       'to（可推断）：结束时刻 HH:MM；用户只说了开始、没说多久时，取这处空间单次可约的最短时长；'
       'participants（用户给，或 <memory> 里记着的常一起约的人）：除本人以外的参与人学号或工号，空间要求多人时必须给够，不能编；'
       'purpose（可推断）：用途，只能取 space_search 里这处空间的 purposes 之一，按用户的原话选（说「自习」就选自习），用户没说时取 last_purpose，没有 last_purpose 就不填；'
-      'extras（用户给）：空间要另填的字段，按字段名给值。'
+      'extras（可推断，按用户原话）：空间要另填的栏目，按栏目名给值，space_search 的候选里列着各栏。'
+      '主题、事由、活动名称这类自由文本栏，用户说过要做什么就直接用那几个字（说「面试用」就填「面试」），可以与 purpose 相同，不要为了更具体而追问；'
+      '用户从头到尾没说过要做什么时才不填。手机号这类用户没说过的信息不能编，没有就不填。'
       '缺了只能由用户给的内容时不会下单，结果里的 missing 写着缺什么，用 ask_user 问用户后再调用。'
       '约成后回复下方有预约卡，卡上有「撤销」和可改的用途，回复里不必再问是否确认。';
 
@@ -99,6 +101,13 @@ class SpaceBookTool extends AgentTool {
     }
   }
 
+  /// 必填的自由文本栏没给时，missing 里的那一句：说清这栏填什么算数，免得模型以为
+  /// 要另想一个比用途更具体的说法，回头追问用户。选项类的栏目助手填不了，整间房在
+  /// 前面就挡住了，到不了这里。
+  static String missingExtra(String label) =>
+      'extras.$label：必填，自由文本。用户说过的话里有对应的内容就直接用原话（如事由类的栏目填用户说的用途「面试」，可以与 purpose 相同）；'
+      '用户的话里没有才问用户，不能编。';
+
   static ToolOutput _missing(List<String> missing) => ToolOutput(data: {
         'booked': false,
         'missing': missing,
@@ -143,7 +152,7 @@ class SpaceBookTool extends AgentTool {
       if (value != null && value.isNotEmpty) {
         extras[f.field] = value;
       } else if (f.required) {
-        missing.add('extras.${f.label}：本空间要填写');
+        missing.add(missingExtra(f.label));
       }
     }
     if (form.useTypes.isEmpty) throw const ToolUnavailable('这个预约系统没有给出可选的用途，无法下单');

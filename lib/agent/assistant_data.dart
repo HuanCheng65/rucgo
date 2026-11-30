@@ -79,6 +79,9 @@ abstract interface class AssistantData {
   /// 这个站点下单时可选的用途。各站不同（图书馆是学习讨论那一套，jyc 是面试、自习）。
   Future<List<UseType>> useTypes(BookingSite site);
 
+  /// 这间房预约时要另填的栏目。一间房一次请求。
+  Future<List<ExtraField>> extraFields(Room room);
+
   /// 这间房的用途清单与要另填的字段。
   Future<({List<UseType> useTypes, List<ExtraField> extraFields})> roomForm(Room room);
 

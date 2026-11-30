@@ -22,6 +22,11 @@ class SpaceSearchTool extends AgentTool {
   /// 最多返回几个候选。
   static const maxCandidates = 8;
 
+  /// 排在前面的几处研讨间等空间带上预约时要另填的栏目（extras），让 space_book 第一次
+  /// 就能填上。一间房一次请求，jyc 那份部署同一接口约 1.4 秒放行一次，只能一个接一个
+  /// 地取，所以只取前两处：用户多半约排在前面的。
+  static const maxExtras = 2;
+
   @override
   String get name => 'space_search';
 
@@ -33,6 +38,7 @@ class SpaceSearchTool extends AgentTool {
       'people 是人数，用户没说就不给，不按人数筛，每个候选写着容纳人数；kind 是空间名称里的关键字，如「研讨」「讨论」「自习」「静音」「成长空间」。'
       '空闲时段已经避开了用户这一天的课（avoided_classes 列出避开的课）。'
       '用户约过的空间排在前面，history 写着约过几次；研讨间等空间的候选带 purposes（这处空间可选的用途）与 last_purpose（用户上次在这个站点选的用途）。'
+      '排在前面的几处研讨间等空间还带 extras：预约时要另填的栏目，每栏写着名字、是否必填、类型；自由文本栏按 space_book 的说明从用户原话填，标着要在预约页填的栏目助手填不了。'
       '用户要约时，把候选编号交给 space_book 约下；space_book 约不了的再交给 app_open 打开预约页。'
       '结果里 not_checked 列出这次没查的空间类别，需要时用更具体的 kind 再查。';
 
@@ -259,6 +265,14 @@ class SpaceSearchTool extends AgentTool {
       return used != 0 ? used : a.start.compareTo(b.start);
     });
     final shown = candidates.take(maxCandidates).toList();
+    final extras = <String, Object>{};
+    for (final c in shown.where((c) => c.value is RoomLink).take(maxExtras)) {
+      try {
+        extras[c.key] = _extras(await data.extraFields((c.value as RoomLink).room));
+      } on Object catch (error) {
+        missing.add(failureEntry('${c.place} 要另填的栏目', error));
+      }
+    }
     return ToolOutput(
       data: {
         'date': '${ymd(date)}（${weekdayName(date)}）',
@@ -274,6 +288,7 @@ class SpaceSearchTool extends AgentTool {
               'place': c.place,
               ...c.detail,
               'free': c.free,
+              'extras': ?extras[c.key],
               if (c.bookedBefore > 0) 'history': '你约过 ${c.bookedBefore} 次',
             },
         ],
@@ -286,6 +301,21 @@ class SpaceSearchTool extends AgentTool {
       missing: missingKinds,
     );
   }
+
+  /// 候选里的 extras：没有要另填的写「无」，与没取（不带这一项）分开。
+  static Object _extras(List<ExtraField> fields) => fields.isEmpty
+      ? '无'
+      : [
+          for (final f in fields)
+            {
+              'name': f.label,
+              'required': f.required,
+              'type': switch (f.kind) {
+                ExtraFieldKind.line || ExtraFieldKind.paragraph => '自由文本',
+                ExtraFieldKind.unsupported => '选项类，助手填不了，要在预约页填',
+              },
+            },
+        ];
 
   /// 门户日程里课表那一类的标识。
   static const _courseCategory = -2;

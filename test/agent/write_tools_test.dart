@@ -78,6 +78,37 @@ void main() {
       expect(booked, 0);
     });
 
+    test('必填的自由文本栏没给：missing 写明照用户原话填、可与用途相同；给了就带着下单', () async {
+      final sent = <Map<String, String>>[];
+      final form = (
+        useTypes: const [UseType(id: 'u1', name: '面试', order: 0)],
+        extraFields: const [ExtraField(field: 'theme', label: '主题', kind: ExtraFieldKind.line, required: true)],
+      );
+      final data = FakeData(
+        reservationList: () async => const [],
+        onRooms: (_, _) async => [_room()],
+        onRoomForm: (_) async => form,
+        onBookRoom: (_, _, _, _, _, _, extras) async => sent.add(extras),
+      );
+      final context = contextWith(data);
+      final ref = context.refs.put('sp', 'room', RoomLink(_room(), _day));
+      final base = {'space': ref, 'date': '2026-12-01', 'from': '14:00', 'to': '15:00', 'purpose': '面试'};
+      final out = _json(await _run(const SpaceBookTool(), context, base));
+      expect(out['missing'], [SpaceBookTool.missingExtra('主题')]);
+      expect(SpaceBookTool.missingExtra('主题'), allOf(contains('自由文本'), contains('直接用原话'), contains('可以与 purpose 相同')));
+      expect(sent, isEmpty);
+      await _run(const SpaceBookTool(), context, {...base, 'extras': {'主题': '面试'}});
+      expect(sent, [{'theme': '面试'}]);
+    });
+
+    test('描述：附加栏按用户原话填，可与用途相同，不为更具体而追问', () {
+      final d = const SpaceBookTool().description;
+      expect(d, contains('extras（可推断，按用户原话）'));
+      expect(d, contains('可以与 purpose 相同'));
+      expect(d, contains('不要为了更具体而追问'));
+      expect(d, contains('手机号这类用户没说过的信息不能编'));
+    });
+
     test('约下研讨间：约完认出新的那条记录，卡上能撤销，撤销后记一笔', () async {
       final calls = <String>[];
       var records = [_reservation('old', from: const Duration(hours: 9), to: const Duration(hours: 10))];

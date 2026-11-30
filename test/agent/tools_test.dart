@@ -335,6 +335,12 @@ void main() {
           onUseTypes: (_) async => const [UseType(id: 'u1', name: '学习讨论', order: 0), UseType(id: 'u2', name: '自习', order: 1)],
           catalog: () async => SpaceCatalog(campuses: [CampusGroup(name: '中关村校区', venues: [venue])], failures: const {}),
           onRoomTypes: (v) async => [type],
+          onExtraFields: (r) async => r.name == 'B305'
+              ? const [
+                  ExtraField(field: 'theme', label: '主题', kind: ExtraFieldKind.line, required: true),
+                  ExtraField(field: 'kind', label: '类别', kind: ExtraFieldKind.unsupported, required: false),
+                ]
+              : const [],
           onRooms: (t, d) async => [
             room('B301', [(from: const Duration(hours: 12), to: const Duration(hours: 15))]),
             room('B305', [(from: const Duration(hours: 13), to: const Duration(hours: 14))]),
@@ -366,6 +372,12 @@ void main() {
       expect(candidates.first['free'], ['14:00-18:00']);
       expect(candidates[1]['free'], ['15:00-18:00']);
       expect(candidates.first['id'], 'sp_1');
+      // 要另填的栏目随候选给出，第一次 space_book 就能填上；没有的写「无」。
+      expect(candidates.first['extras'], [
+        {'name': '主题', 'required': true, 'type': '自由文本'},
+        {'name': '类别', 'required': false, 'type': '选项类，助手填不了，要在预约页填'},
+      ]);
+      expect(candidates[1]['extras'], '无');
       expect(refs.get<AppLink>('sp_1', '空间'), isA<RoomLink>());
     });
 

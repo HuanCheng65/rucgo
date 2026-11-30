@@ -59,6 +59,7 @@ class FakeData implements AssistantData {
     this.counts,
     this.messages,
     this.onRoomForm,
+    this.onExtraFields,
     this.onUseTypes,
     this.onBookingUser,
     this.onBookRoom,
@@ -74,6 +75,7 @@ class FakeData implements AssistantData {
   });
 
   final Future<({List<UseType> useTypes, List<ExtraField> extraFields})> Function(Room)? onRoomForm;
+  final Future<List<ExtraField>> Function(Room)? onExtraFields;
   final Future<List<UseType>> Function(BookingSite)? onUseTypes;
   final Future<BookingUser> Function(BookingSite, String)? onBookingUser;
   final Future<void> Function(Room room, DateTime date, Duration from, Duration to, String useTypeId,
@@ -174,6 +176,9 @@ class FakeData implements AssistantData {
 
   @override
   Future<List<UseType>> useTypes(BookingSite site) => _need(onUseTypes, 'useTypes')(site);
+
+  @override
+  Future<List<ExtraField>> extraFields(Room room) => _need(onExtraFields, 'extraFields')(room);
 
   @override
   Future<({List<UseType> useTypes, List<ExtraField> extraFields})> roomForm(Room room) =>

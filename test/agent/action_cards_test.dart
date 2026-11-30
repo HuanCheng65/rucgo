@@ -108,6 +108,7 @@ void main() {
       orders: () async => const [],
       onSchedule: (_, _) async => const [],
       onUseTypes: (_) async => const [UseType(id: 'u1', name: '学习讨论', order: 0)],
+      onExtraFields: (_) async => const [],
       onRoomForm: (_) async => (useTypes: const [UseType(id: 'u1', name: '学习讨论', order: 0)], extraFields: const <ExtraField>[]),
       onBookRoom: (room, d, from, to, _, _, _) async {
         records = [Reservation(site: librarySite, id: 'n1', roomName: room.name, date: d, from: from, to: to, status: 0, statusText: '', signText: '')];

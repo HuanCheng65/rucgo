@@ -311,6 +311,9 @@ class ProviderAssistantData implements AssistantData {
   Future<List<UseType>> useTypes(BookingSite site) => _container.read(bookingRepositoryProvider).useTypes(site);
 
   @override
+  Future<List<ExtraField>> extraFields(Room room) => _container.read(bookingRepositoryProvider).extraFields(room);
+
+  @override
   Future<({List<UseType> useTypes, List<ExtraField> extraFields})> roomForm(Room room) async {
     final repo = _container.read(bookingRepositoryProvider);
     final extra = await repo.extraFields(room);
