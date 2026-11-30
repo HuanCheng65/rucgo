@@ -172,6 +172,7 @@ class IdentitySwitch {
     await portal.clearCache();
     await smartcard.log.clear();
     await finance.forget();
+    await snapshots?.clear();
   }
 
   Future<void> _forgetOldIdentity() async {

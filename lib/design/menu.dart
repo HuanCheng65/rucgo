@@ -5,8 +5,12 @@ import 'motion.dart';
 import 'tokens.dart';
 
 /// 菜单。全应用只有这一种：附着在触发点上（栏上与行尾的「⋯」、长按的某一项），
-/// 二至八条短操作，不带标题与说明。需要说明后果的操作不放进来；点了直接做，危险的
-/// 再接确认框。
+/// 二至八条短操作，不带说明。需要说明后果的操作不放进来；点了直接做，危险的再接
+/// 确认框。
+///
+/// 标题只在一种场合给：操作针对的是一类东西，而按下去的那一项看不出是哪一类（长按
+/// 一张建议卡，改的是「空教室」这一类建议）。标题就是那一类的名字，一行、小字、
+/// 次要色，不点。
 ///
 /// 菜单浮在内容上，是玻璃的那一类小件：液态玻璃，从触发点长出来、收回去，用
 /// liquid_glass_widgets 的 [GlassMenu]。玻璃的底色取表面色的 78%：菜单常压在学校的
@@ -52,10 +56,19 @@ const _itemHeight = 44.0;
 const _dividerHeight = 12.0;
 const _rowGap = 2.0;
 
-List<Widget> _items(BuildContext context, List<List<RucMenuItem>> groups) {
+/// 标题行的高度，取包里 [GlassMenuLabel] 的默认值。
+const _headerHeight = 30.0;
+
+List<Widget> _items(BuildContext context, List<List<RucMenuItem>> groups, String? header) {
   final c = context.colors;
   final t = context.type;
   return [
+    if (header != null)
+      GlassMenuLabel(
+        title: header,
+        height: _headerHeight,
+        style: t.rowMeta.copyWith(color: c.textSecondary),
+      ),
     for (final (i, group) in groups.indexed) ...[
       if (i > 0) GlassMenuDivider(height: _dividerHeight, color: c.border),
       for (final item in group)
@@ -75,9 +88,10 @@ List<Widget> _items(BuildContext context, List<List<RucMenuItem>> groups) {
   ];
 }
 
-double _estimatedHeight(List<List<RucMenuItem>> groups) {
+double _estimatedHeight(List<List<RucMenuItem>> groups, {required bool header}) {
   final rows = groups.fold(0, (n, g) => n + g.length);
   return 2 * _bodyInset +
+      (header ? _headerHeight + _rowGap : 0) +
       rows * _itemHeight +
       (rows - 1) * _rowGap +
       (groups.length - 1) * (_dividerHeight + _rowGap);
@@ -93,10 +107,14 @@ class RucMenu extends StatefulWidget {
     required this.semanticLabel,
     required this.triggerBuilder,
     this.alignment = GlassMenuAlignment.none,
+    this.header,
   });
 
   /// 按用途分好的组，组间一条分隔。
   final List<List<RucMenuItem>> groups;
+
+  /// 标题：这些操作针对的那一类的名字。多数菜单不给。
+  final String? header;
 
   /// 打开的菜单叫什么，读屏用。
   final String semanticLabel;
@@ -129,7 +147,7 @@ class _RucMenuState extends State<RucMenu> with _BackCloses {
           toggle();
           if (menu.isOpen) watchBack();
         }),
-        items: _items(context, widget.groups),
+        items: _items(context, widget.groups, widget.header),
       ));
 }
 
@@ -176,9 +194,13 @@ class RucLongPressMenu extends StatefulWidget {
     required this.groups,
     required this.semanticLabel,
     required this.builder,
+    this.header,
   });
 
   final List<List<RucMenuItem>> Function() groups;
+
+  /// 标题，见 [RucMenu.header]。
+  final String? header;
   final String semanticLabel;
   final Widget Function(BuildContext context, VoidCallback open) builder;
 
@@ -213,7 +235,7 @@ class _RucLongPressMenuState extends State<RucLongPressMenu> with _BackCloses {
     final rect = box.localToGlobal(Offset.zero) & box.size;
     final media = MediaQuery.of(context);
     final groups = widget.groups();
-    final height = _estimatedHeight(groups) + Gap.s;
+    final height = _estimatedHeight(groups, header: widget.header != null) + Gap.s;
     final below = media.size.height - media.padding.bottom - rect.bottom;
     final above = rect.top - media.padding.top;
     setState(() {
@@ -274,7 +296,7 @@ class _RucLongPressMenuState extends State<RucLongPressMenu> with _BackCloses {
               autoAdjustToScreen: true,
               menuPadding: _screenMargin,
               trigger: const SizedBox.shrink(),
-              items: _items(context, _groups),
+              items: _items(context, _groups, widget.header),
             ),
           ),
         ],

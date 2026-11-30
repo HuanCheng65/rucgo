@@ -20,6 +20,7 @@ import '../../card/scan_flow.dart';
 import '../../card/trades_page.dart';
 import '../../courses/grades_page.dart';
 import '../../services/features.dart';
+import '../../settings/today_settings_page.dart';
 import '../../browser/browser.dart';
 import 'tile_contents.dart';
 import 'tile_levels.dart';
@@ -70,6 +71,7 @@ class TileSpec {
     required this.open,
     this.level,
     this.options = const [],
+    this.settings,
     this.refresh,
   });
 
@@ -93,6 +95,10 @@ class TileSpec {
 
   /// 这种磁贴能设置什么，见 [TileConfig]。没有就是空的，编辑时点它不弹设置。
   final List<TileOption> options;
+
+  /// 设置不属于这一块、在设置页里的（「建议」，见设置 › 今天）：编辑时点它打开那一页。
+  /// 有它就不给 [options]。
+  final Future<void> Function(BuildContext context)? settings;
 
   /// 下拉刷新时重取什么。没有数据的快捷方式没有。
   final TileRefresh Function()? refresh;
@@ -205,6 +211,7 @@ final List<TileSpec> tileSpecs = [
     size: (4, 2),
     build: (extent) => SuggestionsTile(extent: extent),
     open: (_, _) async {},
+    settings: TodaySettingsPage.open,
   ),
   TileSpec(
     id: 'schedule',
@@ -245,7 +252,6 @@ final List<TileSpec> tileSpecs = [
     open: (context, _) => Navigator.of(context)
         .push(MaterialPageRoute<void>(builder: (_) => const GradesPage())),
     level: newGradesLevel,
-    options: [showScoresOption],
     // 研究生与本科各取一处，与成绩页的下拉一样两处都丢掉；没在用的那一处没人
     // 读，不会联网。
     refresh: () => TileRefresh([newGradesProvider],

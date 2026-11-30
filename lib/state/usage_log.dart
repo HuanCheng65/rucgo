@@ -1,7 +1,8 @@
-/// 本机的使用记录：人主动打开了哪个功能、「建议」磁贴的卡露面、被点开、被「少推」。
+/// 本机的使用记录：人主动打开了哪个功能、「建议」磁贴的卡露面、被点开。
 ///
 /// 只记直接点按：后台刷新、从通知或桌面小组件点进来的不算，所以记在点按的地方，不记
 /// 在各功能的打开函数里。只存在本机，90 天以前的清掉；退出登录、换身份时整份清空。
+/// 设置 › 今天里关了「按使用习惯推荐」就不记，也能在那里清除。
 ///
 /// 另存几样从记录与流水算出来的小结论（常去的食堂、上次查活动列表的日期、见过的
 /// 活动），算一次存下，免得每次重启都要重新取数。
@@ -16,6 +17,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'dependencies.dart';
 import 'sources.dart';
+import 'today_settings.dart';
 
 /// 记的是哪种事。
 enum UsageAction {
@@ -28,7 +30,8 @@ enum UsageAction {
   /// 点开了一张建议卡。
   tap,
 
-  /// 长按选了「少推这类」。
+  /// 早先的版本在长按「少推这类」时记这一笔；现在由设置里各类建议的档位代替（见
+  /// [TodaySettings.levels]），不再写，读到也不计。
   less,
 }
 
@@ -78,8 +81,9 @@ class UsageLog extends Notifier<List<UsageEvent>> {
     return [for (final item in list) UsageEvent.fromJson(item as Map<String, dynamic>)];
   }
 
-  /// 记一笔，顺手清掉 90 天以前的。
+  /// 记一笔，顺手清掉 90 天以前的。关了「按使用习惯推荐」时不记。
   Future<void> add(UsageAction action, String target) async {
+    if (!ref.read(todaySettingsProvider).habit) return;
     final now = ref.read(sourceClockProvider)();
     final cutoff = now.subtract(usageKeep);
     state = [
@@ -88,6 +92,12 @@ class UsageLog extends Notifier<List<UsageEvent>> {
       UsageEvent(action, target, now),
     ];
     await _prefs.setString(UsageKeys.log, jsonEncode([for (final e in state) e.toJson()]));
+  }
+
+  /// 清除使用记录。之后建议按时间排序，直至重新积累记录。
+  Future<void> clear() async {
+    state = const [];
+    await _prefs.remove(UsageKeys.log);
   }
 }
 

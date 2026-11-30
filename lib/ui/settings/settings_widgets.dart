@@ -100,6 +100,7 @@ class SettingsTile extends StatelessWidget {
     this.value,
     this.trailing,
     this.onTap,
+    this.enabled = true,
   });
 
   final String title;
@@ -112,11 +113,15 @@ class SettingsTile extends StatelessWidget {
   final Widget? trailing;
   final VoidCallback? onTap;
 
+  /// false 时整行变灰、点不了，取值照样显示：它取决于上面的开关，开关关着时没有作用。
+  final bool enabled;
+
   @override
   Widget build(BuildContext context) => _Row(
-        onTap: onTap,
+        onTap: enabled ? onTap : null,
         title: title,
         subtitle: subtitle,
+        enabled: enabled,
         trailing: trailing ??
             (onTap == null ? null : _ValueChevron(value: value)),
       );

@@ -11,6 +11,7 @@ import 'package:rucgo/state/portal.dart';
 import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/sources.dart';
 import 'package:rucgo/state/tile_grid.dart';
+import 'package:rucgo/state/today_settings.dart';
 import 'package:rucgo/state/today_tiles.dart';
 import 'package:rucgo/state/usage_log.dart';
 import 'package:rucgo/systems/canteen/canteen.dart';
@@ -68,6 +69,9 @@ class _Prefs implements SharedPreferencesWithCache {
   Future<void> setString(String key, String value) async => values[key] = value;
 
   @override
+  Future<void> setBool(String key, bool value) async => values[key] = value;
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => throw StateError('建议不该用到 ${invocation.memberName}');
 }
 
@@ -87,15 +91,21 @@ void main() {
       expect(rank([fresh, usual], log, now, _l10n).map((s) => s.kind), [SuggestionKind.payCode, SuggestionKind.canteen]);
     });
 
-    test('三天内选过「少推这类」：不出现；三天以后回来，但分数打折', () {
+    test('关闭的类不出现；减少的只在没有正常的建议时出现，不论分数高低', () {
       final now = _at(12);
-      final card = _card(SuggestionKind.canteen, 0.6);
-      final recent = [UsageEvent(UsageAction.less, 'canteen', now.subtract(const Duration(days: 1)))];
-      expect(rank([card], recent, now, _l10n), isEmpty);
-
-      final older = [UsageEvent(UsageAction.less, 'canteen', now.subtract(const Duration(days: 4)))];
-      expect(rank([card], older, now, _l10n), hasLength(1));
-      expect(score(card, older, now), closeTo(0.6 * 0.5 * 0.7 + 0.3, 1e-9));
+      final canteen = _card(SuggestionKind.canteen, 0.9);
+      final payCode = _card(SuggestionKind.payCode, 0.5);
+      final grades = _card(SuggestionKind.newGrades, 0.4);
+      SuggestLevel levels(SuggestionKind kind) => switch (kind) {
+            SuggestionKind.canteen => SuggestLevel.less,
+            SuggestionKind.newGrades => SuggestLevel.off,
+            _ => SuggestLevel.normal,
+          };
+      expect(rank([canteen, payCode, grades], const [], now, _l10n, level: levels).map((s) => s.kind),
+          [SuggestionKind.payCode]);
+      expect(rank([canteen, grades], const [], now, _l10n, level: levels).map((s) => s.kind),
+          [SuggestionKind.canteen]);
+      expect(rank([grades], const [], now, _l10n, level: levels), isEmpty);
     });
 
     test('只放最高的两条', () {
@@ -288,14 +298,47 @@ void main() {
       expect(card.width, closeTo(390 - 40, 0.01));
     });
 
-    testWidgets('长按一张卡：菜单里「少推这类」，选了记一笔', (tester) async {
+    testWidgets('长按一张卡：标题是这一类，减少、关闭此类建议；已减少时打勾，再点恢复', (tester) async {
       final container = await show(tester, two);
       await tester.longPress(find.text('空到 15:50'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('少推这类'));
+      expect(find.text('空教室'), findsOneWidget);
+      expect(find.text('关闭此类建议'), findsOneWidget);
+      expect(find.text('建议设置'), findsOneWidget);
+      expect(find.byIcon(Icons.check_rounded), findsNothing);
+      await tester.tap(find.text('减少此类建议'));
       await tester.pumpAndSettle();
-      expect(container.read(usageLogProvider).where((e) => e.action == UsageAction.less).map((e) => e.target),
-          ['freeRooms']);
+      expect(container.read(todaySettingsProvider).level(SuggestionKind.freeRooms), SuggestLevel.less);
+      expect(find.text('已减少「空教室」建议'), findsOneWidget);
+
+      await tester.longPress(find.text('空到 15:50'));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+      await tester.tap(find.text('减少此类建议'));
+      await tester.pumpAndSettle();
+      expect(container.read(todaySettingsProvider).level(SuggestionKind.freeRooms), SuggestLevel.normal);
+      expect(find.text('已恢复「空教室」建议'), findsOneWidget);
+    });
+
+    testWidgets('长按选「建议设置」：进设置 › 今天 › 建议内容，返回先回到今天', (tester) async {
+      await show(tester, two);
+      await tester.longPress(find.text('校园码'));
+      await tester.pumpAndSettle();
+      expect(find.text('校园码'), findsNWidgets(2));
+      await tester.tap(find.text('建议设置'));
+      await tester.pumpAndSettle();
+      expect(find.text('建议内容'), findsOneWidget);
+      expect(find.text('设为「减少」的类别仅在没有其他建议时显示。长按建议卡片也可更改。'), findsOneWidget);
+      tester.state<NavigatorState>(find.byType(Navigator)).pop();
+      await tester.pumpAndSettle();
+      expect(find.text('按使用习惯推荐'), findsOneWidget);
+    });
+
+    testWidgets('编辑时点「建议」：打开设置 › 今天', (tester) async {
+      await show(tester, two, editing: true);
+      await tester.tap(find.text('空到 15:50'));
+      await tester.pumpAndSettle();
+      expect(find.text('显示新成绩分数'), findsOneWidget);
     });
   });
 }

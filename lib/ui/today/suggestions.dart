@@ -13,9 +13,9 @@
 /// 9. 新活动：形势与政策讲座或研讨还没到 80 分，又有新发布的这一类活动。
 ///
 /// **打分**（不训练模型，每一项都说得出来）：
-/// `分 = 时效 ×（0.5 + 习惯）× 0.7^少推次数 + 探索 − 冷却`。时效是规则给的 0–1；习惯
-/// 是这类卡在此刻这个时段（前后一小时、同是工作日或周末）露面后被点开的比例，按
-/// 60 天半衰；前三次露面给探索加分；三天内选过「少推这类」的冷却到不出现。
+/// `分 = 时效 ×（0.5 + 习惯）+ 探索`。时效是规则给的 0–1；习惯是这类卡在此刻这个
+/// 时段（前后一小时、同是工作日或周末）露面后被点开的比例，按 60 天半衰；前三次
+/// 露面给探索加分。各类的档位（正常、减少、关闭）在设置 › 今天里，见 [rank]。
 ///
 /// **理由**取贡献最大的一项：有习惯证据（最近 4 周里至少 3 周在这个时段用过）时换成
 /// 习惯的说法，如付款码「常在 11:50 用」。
@@ -45,6 +45,7 @@ import '../../state/identity.dart';
 import '../../state/portal.dart';
 import '../../state/smartcard.dart';
 import '../../state/sources.dart';
+import '../../state/today_settings.dart';
 import '../../state/today_tiles.dart';
 import '../../state/usage_log.dart';
 import '../../systems/activities/activity.dart' hide Campus;
@@ -61,9 +62,6 @@ import '../card/pay_code_page.dart';
 import '../services/features.dart';
 import 'tiles/tile_specs.dart';
 import 'today_now.dart';
-
-/// 卡的种类。存进使用记录里的就是 [name]。
-enum SuggestionKind { freeRooms, firstClass, exams, newGrades, canteen, payCode, waterCode, balanceDays, activity }
 
 /// 卡下半截的内容，从上往下读成一句话。
 sealed class SuggestionBody {
@@ -205,8 +203,7 @@ DateTime? habitTime(List<UsageEvent> log, String feature, DateTime now) {
 double score(Suggestion s, List<UsageEvent> log, DateTime now) {
   final kind = s.kind?.name;
   if (kind == null) return 0;
-  var shows = 0.0, taps = 0.0, shown = 0, less = 0;
-  DateTime? lastLess;
+  var shows = 0.0, taps = 0.0, shown = 0;
   for (final e in log) {
     if (e.target != kind) continue;
     switch (e.action) {
@@ -215,23 +212,29 @@ double score(Suggestion s, List<UsageEvent> log, DateTime now) {
         if (sameSlot(e.at, now)) shows += _weight(e.at, now);
       case UsageAction.tap:
         if (sameSlot(e.at, now)) taps += _weight(e.at, now);
-      case UsageAction.less:
-        less++;
-        if (lastLess == null || e.at.isAfter(lastLess)) lastLess = e.at;
-      case UsageAction.open:
+      case UsageAction.open || UsageAction.less:
         break;
     }
   }
   final habit = shows == 0 ? 0.0 : math.min(1.0, taps / shows);
   final explore = shown < 3 ? 0.3 : 0.0;
-  final cooling = lastLess != null && now.difference(lastLess) < const Duration(days: 3) ? 10.0 : 0.0;
-  return s.urgency * (0.5 + habit) * math.pow(0.7, less) + explore - cooling;
+  return s.urgency * (0.5 + habit) + explore;
 }
 
-/// 打分、去掉冷却中的、按分排好，取前两条；有习惯证据的换上习惯的理由。
-List<Suggestion> rank(List<Suggestion> candidates, List<UsageEvent> log, DateTime now, L10n l10n) {
+/// 按设置里各类的档位筛过、打分排好，取前两条；有习惯证据的换上习惯的理由。
+///
+/// 关闭的不出；设为「减少」的只在没有正常的建议时出。[log] 在关了「按使用习惯
+/// 推荐」时是空的，那时只按时效排。
+List<Suggestion> rank(List<Suggestion> candidates, List<UsageEvent> log, DateTime now, L10n l10n,
+    {SuggestLevel Function(SuggestionKind kind) level = _normal}) {
+  SuggestLevel of(Suggestion s) => switch (s.kind) {
+        final kind? => level(kind),
+        null => SuggestLevel.normal,
+      };
+  final normal = [for (final s in candidates) if (of(s) == SuggestLevel.normal) s];
+  final pool = normal.isNotEmpty ? normal : [for (final s in candidates) if (of(s) == SuggestLevel.less) s];
   final scored = [
-    for (final s in candidates) (s, score(s, log, now)),
+    for (final s in pool) (s, score(s, log, now)),
   ]..sort((a, b) => b.$2.compareTo(a.$2));
   return [
     for (final (s, points) in scored.take(2))
@@ -245,6 +248,8 @@ List<Suggestion> rank(List<Suggestion> candidates, List<UsageEvent> log, DateTim
         },
   ];
 }
+
+SuggestLevel _normal(SuggestionKind _) => SuggestLevel.normal;
 
 // ---------------------------------------------------------------------------
 // 习惯快捷卡：一条建议都没有时填满这块
@@ -398,13 +403,13 @@ Suggestion? examsRule(List<(ExamBatch, List<Exam>)>? batches, DateTime now, L10n
   );
 }
 
-Suggestion? newGradesRule(List<GradeRecord>? fresh, L10n l10n) {
+Suggestion? newGradesRule(List<GradeRecord>? fresh, L10n l10n, {bool showScores = false}) {
   if (fresh == null || fresh.isEmpty) return null;
   return Suggestion(
     kind: SuggestionKind.newGrades,
     reason: l10n.suggestNewGrades,
-    // 分数默认不写在「今天」页上（新成绩磁贴的「显示分数」默认关）：常被旁人看到。
-    body: RowsBody([for (final g in fresh.take(3)) (g.course, l10n.tileGradesOut)]),
+    // 分数写不写，按设置 › 今天里的「显示新成绩分数」，与新成绩磁贴共用。
+    body: RowsBody([for (final g in fresh.take(3)) (g.course, showScores ? g.score : l10n.tileGradesOut)]),
     urgency: 0.9,
     open: tileSpec('newGrades').open,
     refresh: [newGradesProvider],
@@ -539,31 +544,37 @@ List<Suggestion> candidates(WidgetRef ref, L10n l10n, DateTime now, {required Se
   final level = ref.watch(accountProvider).value?.current.level;
   final outlook = peek(scheduleOutlookProvider, within: const Duration(hours: 12));
   final names = ref.read(scheduleCoursesProvider).value ?? const {};
+  final settings = ref.watch(todaySettingsProvider);
+  // 关闭的类别不算，也不为它去取数。
+  bool on(SuggestionKind kind) => settings.level(kind) != SuggestLevel.off;
   final found = <Suggestion?>[];
 
   // 1 空教室：已知在课间空档里才去取。
-  if (!placed.contains('freeRooms') && level == StudyLevel.undergraduate) {
+  if (on(SuggestionKind.freeRooms) && !placed.contains('freeRooms') && level == StudyLevel.undergraduate) {
     if (classGap(outlook, now) case (_, final next)) {
       found.add(freeRoomsRule(next, ref.watch(freeRoomsNowProvider).value, now, l10n));
     }
   }
 
   // 2 明天第一节。
-  found.add(firstClassRule(outlook, now, l10n, names));
+  if (on(SuggestionKind.firstClass)) found.add(firstClassRule(outlook, now, l10n, names));
 
   // 3 七天内的考试：考试周前后才去取。
-  if (!placed.contains('exams')) {
+  if (on(SuggestionKind.exams) && !placed.contains('exams')) {
     found.add(examsRule(examsDue(ref, now) ? ref.watch(examsProvider).value : null, now, l10n, locale));
   }
 
   // 4 新成绩：叠放里放了新成绩磁贴也算放了。
-  if (!placed.contains('newGrades') && (level == StudyLevel.undergraduate || level == StudyLevel.graduate)) {
-    found.add(newGradesRule(ref.watch(newGradesProvider).value?.all, l10n));
+  if (on(SuggestionKind.newGrades) &&
+      !placed.contains('newGrades') &&
+      (level == StudyLevel.undergraduate || level == StudyLevel.graduate)) {
+    found.add(newGradesRule(ref.watch(newGradesProvider).value?.all, l10n, showScores: settings.showScores));
   }
 
   // 5 食堂、6 付款码：饭点。
-  if (atMealTime(now)) {
-    final campus = ref.watch(canteenCampusProvider(Campus.zhongguancun)).value;
+  if (on(SuggestionKind.canteen) && atMealTime(now)) {
+    // 没有消费记录对上常去的食堂时，按设置里的校区推。
+    final campus = ref.watch(canteenCampusProvider(settings.campus)).value;
     final usage = ref.read(preferencesProvider).getString(UsageKeys.canteen);
     final quietest = campus == null || campus.places.isEmpty
         ? null
@@ -574,13 +585,13 @@ List<Suggestion> candidates(WidgetRef ref, L10n l10n, DateTime now, {required Se
           usual: usage != null, now: now, l10n: l10n));
     }
   }
-  if (!placed.contains('payCode')) found.add(payCodeRule(now, l10n));
+  if (on(SuggestionKind.payCode) && !placed.contains('payCode')) found.add(payCodeRule(now, l10n));
 
   // 7 用水码。
-  if (!placed.contains('waterCode')) found.add(waterCodeRule(now, l10n));
+  if (on(SuggestionKind.waterCode) && !placed.contains('waterCode')) found.add(waterCodeRule(now, l10n));
 
   // 8 余额够几天：余额在手上、又不到 100 元，才去取流水。此刻已经在说余额不足的不推。
-  if (!placed.contains('balance') && !nowKeys.contains('balance')) {
+  if (on(SuggestionKind.balanceDays) && !placed.contains('balance') && !nowKeys.contains('balance')) {
     final account = peek(cardAccountProvider, within: const Duration(hours: 3));
     if (account != null && account.balance < 10000) {
       final month = thisMonth();
@@ -594,7 +605,7 @@ List<Suggestion> candidates(WidgetRef ref, L10n l10n, DateTime now, {required Se
   }
 
   // 9 新活动：本科身份。活动列表与积分一天最多查一次，查过的日子记在本机。
-  if (level == StudyLevel.undergraduate) {
+  if (on(SuggestionKind.activity) && level == StudyLevel.undergraduate) {
     final prefs = ref.read(preferencesProvider);
     final today = DateFormat('yyyy-MM-dd').format(now);
     final checkedToday = prefs.getString(UsageKeys.activitiesChecked) == today;

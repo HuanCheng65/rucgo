@@ -125,14 +125,6 @@ class TileConfigScope extends InheritedWidget {
 // 各磁贴的选项
 // ---------------------------------------------------------------------------
 
-/// 新成绩：分数写不写在「今天」页上。默认不写，「今天」页常被旁人看到。
-final showScoresOption = TileSwitch(
-  id: 'showScores',
-  label: (l10n) => l10n.tileOptShowScores,
-  hint: (l10n) => l10n.tileOptShowScoresHint,
-  initial: false,
-);
-
 /// 最近消费：充值算不算进去。
 final includeTopUpsOption = TileSwitch(
   id: 'includeTopUps',

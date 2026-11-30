@@ -11,9 +11,10 @@ import '../../../state/canteen.dart';
 import '../../../state/dependencies.dart';
 import '../../../state/smartcard.dart';
 import '../../../state/sources.dart';
+import '../../../state/today_settings.dart';
 import '../../../state/usage_log.dart';
-import '../../../systems/canteen/canteen.dart';
 import '../../../systems/smartcard/smartcard.dart';
+import '../../settings/today_settings_page.dart';
 import '../suggestions.dart';
 import '../today_now.dart';
 import 'tile_contents.dart' show tileGap;
@@ -36,8 +37,9 @@ final shownSuggestions = Provider<ShownSuggestions>((ref) => ShownSuggestions(),
 /// 各自能点）。只放打分最高的两条；只有一条时铺满；一条都没有时用两张习惯快捷卡
 /// 填满。不翻页。规则与打分见 `suggestions.dart`。
 ///
-/// 长按一张卡：菜单里「少推这类」。看的时候长按这块不进编辑（长按给了卡上的菜单），
-/// 编辑从页面底下的「编辑」进；编辑时这块照常能拖。
+/// 长按一张卡：菜单标题是这类建议的名字，下面减少、关闭此类建议，最后一项进设置 ›
+/// 今天 › 建议内容。看的时候长按这块不进编辑（长按给了卡上的菜单），编辑从页面底下
+/// 的「编辑」进；编辑时这块照常能拖，点它进设置 › 今天。
 class SuggestionsTile extends ConsumerStatefulWidget {
   const SuggestionsTile({super.key, required this.extent});
 
@@ -74,7 +76,7 @@ class _SuggestionsTileState extends ConsumerState<SuggestionsTile> {
     }
     // 常去的食堂：手上有本月流水、又知道有哪些食堂时算一次。
     final trades = held(monthTradesProvider((thisMonth(), TradeKind.all)));
-    final canteens = held(canteenCampusProvider(Campus.zhongguancun))?.places;
+    final canteens = held(canteenCampusProvider(ref.read(todaySettingsProvider).campus))?.places;
     if (trades != null && canteens != null) {
       final name = usualCanteen(trades, canteens);
       if (name != null && prefs.getString(UsageKeys.canteen) != name) {
@@ -132,9 +134,11 @@ class _SuggestionsTileState extends ConsumerState<SuggestionsTile> {
 
   List<Suggestion> _compute(L10n l10n) {
     final now = ref.watch(sourceClockProvider)();
-    final log = ref.watch(usageLogProvider);
+    final settings = ref.watch(todaySettingsProvider);
+    // 关了「按使用习惯推荐」：已有的记录也不用，按时间排。
+    final log = settings.habit ? ref.watch(usageLogProvider) : const <UsageEvent>[];
     final nowKeys = {for (final i in nowItems(ref, l10n, now)) i.key};
-    final ranked = rank(candidates(ref, l10n, now, nowKeys: nowKeys), log, now, l10n);
+    final ranked = rank(candidates(ref, l10n, now, nowKeys: nowKeys), log, now, l10n, level: settings.level);
     if (ranked.isNotEmpty) return ranked;
     return habitShortcuts(log, now, l10n);
   }
@@ -192,15 +196,30 @@ class _Card extends ConsumerWidget {
     if (kind == null) return body;
     return RucLongPressMenu(
       semanticLabel: card.reason,
-      groups: () => [
-        [
-          RucMenuItem(
-            icon: Icons.thumb_down_alt_outlined,
-            label: l10n.suggestLess,
-            onTap: () => unawaited(log.add(UsageAction.less, kind.name)),
-          ),
-        ],
-      ],
+      header: suggestionKindName(l10n, kind),
+      groups: () {
+        final less = ref.read(todaySettingsProvider).level(kind) == SuggestLevel.less;
+        return [
+          [
+            // 已是「减少」时打勾，再点一次恢复正常。
+            RucMenuItem(
+              label: l10n.todayMenuLess,
+              selected: less,
+              onTap: () => setSuggestLevel(context, ref, kind, less ? SuggestLevel.normal : SuggestLevel.less),
+            ),
+            RucMenuItem(
+              label: l10n.todayMenuOff,
+              onTap: () => setSuggestLevel(context, ref, kind, SuggestLevel.off),
+            ),
+          ],
+          [
+            RucMenuItem(
+              label: l10n.todayMenuSuggestSettings,
+              onTap: () => TodaySettingsPage.openSuggestions(context),
+            ),
+          ],
+        ];
+      },
       builder: (context, openMenu) => GestureDetector(
         // 编辑时不出菜单：那时长按是拖动这一块。
         onLongPress: board == null ? null : openMenu,

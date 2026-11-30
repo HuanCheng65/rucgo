@@ -31,6 +31,9 @@ class MemoryPrefs implements SharedPreferencesWithCache {
   Future<void> setString(String key, String value) async => values[key] = value;
 
   @override
+  Future<void> setStringList(String key, List<String> value) async => values[key] = value;
+
+  @override
   Future<void> remove(String key) async => values.remove(key);
 
   @override

@@ -11,6 +11,7 @@ import 'package:rucgo/reminders/reminder_scheduler.dart';
 import 'package:rucgo/reminders/reminder_settings.dart';
 import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/settings.dart';
+import 'package:rucgo/state/snapshots.dart';
 import 'package:rucgo/systems/local_data.dart';
 import 'package:rucgo/ui/settings/settings_page.dart';
 import 'package:rucgo/ui/settings/storage_page.dart';
@@ -24,12 +25,24 @@ import 'support/update.dart';
 /// 大小显示。
 /// 页面测试不碰真文件：真实的磁盘读写在 widget 测试的假时钟里走不完。量目录本身
 /// 另有一条普通测试。
+/// 只记清过几次的快照存储。
+class _Snapshots implements SnapshotStore {
+  var cleared = 0;
+
+  @override
+  Future<void> clear() async => cleared++;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw StateError('存储空间页不该用到 ${invocation.memberName}');
+}
+
 class _FixedUsage implements LocalDataUsage {
   @override
   Future<Map<LocalDataKind, int>> measure() async => {
         LocalDataKind.photos: 1500,
         LocalDataKind.attachments: 3 * 1024 * 1024,
         LocalDataKind.timetables: 0,
+        LocalDataKind.offline: 800 * 1024,
         LocalDataKind.finance: 0,
         LocalDataKind.exchangeLog: 0,
       };
@@ -37,7 +50,10 @@ class _FixedUsage implements LocalDataUsage {
 
 void main() {
 
+  late _Snapshots snapshots;
+
   Future<ProviderContainer> show(WidgetTester tester) async {
+    snapshots = _Snapshots();
     tester.view.physicalSize = const Size(390 * 3, 844 * 3);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
@@ -47,6 +63,7 @@ void main() {
         settingsProvider.overrideWith(MemorySettings.new),
         fixedUpdate(),
         localDataUsageProvider.overrideWithValue(_FixedUsage()),
+        snapshotStoreProvider.overrideWithValue(snapshots),
         reminderSchedulerProvider.overrideWithValue(ReminderScheduler(
           port: FakeNotifications(),
           settings: ReminderSettings(MemoryPrefs()),
@@ -83,11 +100,11 @@ void main() {
   testWidgets('一级只有类别，右侧给出当前取值', (tester) async {
     await show(tester);
 
-    for (final title in ['提醒', '日历同步', '外观', '语言', '存储空间', '校园卡', '调试', '关于 RUCGo']) {
+    for (final title in ['今天', '提醒', '日历同步', '外观', '语言', '存储空间', '校园卡', '调试', '关于 RUCGo']) {
       expect(find.text(title), findsOneWidget);
     }
     expect(find.text('跟随系统'), findsNWidgets(2));
-    expect(find.text('3.0 MB'), findsOneWidget);
+    expect(find.text('3.8 MB'), findsOneWidget);
     // 提醒默认开着上课、考试、预约、活动、电量、申请有结果六项，余额低默认关。
     expect(find.text('已开启 6 项'), findsOneWidget);
     expect(find.text('1.0.0'), findsOneWidget);
@@ -129,7 +146,25 @@ void main() {
 
     expect(find.text('头像与卡面照片'), findsOneWidget);
     expect(find.text('1.5 KB'), findsOneWidget);
-    expect(find.text('3.0 MB'), findsNWidgets(2)); // 总量与「通知附件」
+    expect(find.text('3.8 MB'), findsOneWidget);
+    expect(find.text('3.0 MB'), findsOneWidget);
+    expect(find.text('800 KB'), findsOneWidget);
+  });
+
+  testWidgets('离线数据能单独清：点那一行，只清快照', (tester) async {
+    await show(tester);
+    await tester.tap(find.text('存储空间'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('离线数据'));
+    await tester.pumpAndSettle();
+    expect(snapshots.cleared, 1);
+    expect(find.text('已清理离线数据'), findsOneWidget);
+
+    // 别的类不能单独清：点了不动。
+    await tester.tap(find.text('通知附件'));
+    await tester.pumpAndSettle();
+    expect(snapshots.cleared, 1);
   });
 
   test('按目录量出各类的大小，不存在的目录算 0', () async {
@@ -141,6 +176,9 @@ void main() {
     File('${support.path}/card-photo/2026100001.jpg')
       ..createSync(recursive: true)
       ..writeAsBytesSync(List.filled(500, 0));
+    File('${support.path}/cache/sources/cardAccount.json')
+      ..createSync(recursive: true)
+      ..writeAsBytesSync(List.filled(300, 0));
     File('${support.path}/cache/account/account.json')
       ..createSync(recursive: true)
       ..writeAsBytesSync(List.filled(999, 0));
@@ -149,8 +187,9 @@ void main() {
 
     expect(usage[LocalDataKind.photos], 2000);
     expect(usage[LocalDataKind.attachments], 0);
+    expect(usage[LocalDataKind.offline], 300);
     // 身份记录不算缓存。
-    expect(usage.values.fold(0, (a, b) => a + b), 2000);
+    expect(usage.values.fold(0, (a, b) => a + b), 2300);
   });
 
   test('字节数的写法', () {
