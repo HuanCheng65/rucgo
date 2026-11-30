@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'motion.dart';
@@ -23,6 +24,9 @@ import 'tokens.dart';
 /// [enableDrag] 为假的（交费中途、要逐条确认的须知）不能拖下去关，也就不画把手。
 /// [isDismissible] 为假时点遮罩不关。
 ///
+/// [locked] 给中途一段时间关不得的面板（下载更新中）：为真时拖不走、点遮罩与返回都
+/// 不关，把手淡去；变回假又照常。
+///
 /// 安全区、键盘都由这里让出，[builder] 建的内容不必再包 SafeArea、不必再垫键盘高度：
 /// 交到内容手里的 MediaQuery 已经去掉了这两样。
 Future<T?> showRucSheet<T>({
@@ -30,6 +34,7 @@ Future<T?> showRucSheet<T>({
   required WidgetBuilder builder,
   bool isDismissible = true,
   bool enableDrag = true,
+  ValueListenable<bool>? locked,
 }) =>
     showModalBottomSheet<T>(
       context: context,
@@ -48,16 +53,34 @@ Future<T?> showRucSheet<T>({
               reverseDuration: Motion.exit,
               curve: Motion.pageCurve,
             ),
-      builder: (sheet) => _FloatingSheet(handle: enableDrag, child: builder(sheet)),
+      builder: (sheet) => _FloatingSheet(
+        handle: enableDrag,
+        locked: locked ?? const _Unlocked(),
+        child: builder(sheet),
+      ),
     );
 
 /// 面板最高占屏高多少。
 const _maxHeightFactor = 0.9;
 
+class _Unlocked implements ValueListenable<bool> {
+  const _Unlocked();
+
+  @override
+  bool get value => false;
+
+  @override
+  void addListener(VoidCallback listener) {}
+
+  @override
+  void removeListener(VoidCallback listener) {}
+}
+
 class _FloatingSheet extends StatelessWidget {
-  const _FloatingSheet({required this.handle, required this.child});
+  const _FloatingSheet({required this.handle, required this.locked, required this.child});
 
   final bool handle;
+  final ValueListenable<bool> locked;
   final Widget child;
 
   @override
@@ -81,13 +104,34 @@ class _FloatingSheet extends StatelessWidget {
             data: media
                 .removePadding(removeTop: true, removeBottom: true)
                 .removeViewInsets(removeBottom: true),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (handle) const _Handle(),
-                Flexible(child: child),
-              ],
+            child: ValueListenableBuilder(
+              valueListenable: locked,
+              builder: (context, locked, column) => PopScope(
+                canPop: !locked,
+                // 面板的拖动手势在外面一层，这里抢先接住竖直拖动，它就拖不走。
+                child: GestureDetector(
+                  onVerticalDragStart: locked ? (_) {} : null,
+                  child: column,
+                ),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (handle)
+                    ValueListenableBuilder(
+                      valueListenable: locked,
+                      builder: (context, locked, handle) => AnimatedOpacity(
+                        opacity: locked ? 0 : 1,
+                        duration: locked ? Motion.exit : Motion.enter,
+                        curve: locked ? Motion.exitCurve : Motion.enterCurve,
+                        child: handle,
+                      ),
+                      child: const _Handle(),
+                    ),
+                  Flexible(child: child),
+                ],
+              ),
             ),
           ),
         ),
@@ -125,6 +169,7 @@ class RucSheetFrame extends StatelessWidget {
   const RucSheetFrame({
     super.key,
     this.title,
+    this.titleSuffix,
     this.trailing,
     this.header,
     this.children,
@@ -135,6 +180,10 @@ class RucSheetFrame extends StatelessWidget {
         assert(trailing == null || title != null, 'trailing 跟在标题后面');
 
   final String? title;
+
+  /// 接在标题后面、与它基线对齐的一段（新版本的版本号）。
+  final InlineSpan? titleSuffix;
+
   final ({String label, VoidCallback? onTap})? trailing;
   final Widget? header;
   final List<Widget>? children;
@@ -160,7 +209,12 @@ class RucSheetFrame extends StatelessWidget {
                 Gap.xl, Gap.l, trailing == null ? Gap.xl : Gap.s, Gap.m),
             child: Row(
               children: [
-                Expanded(child: Text(title, style: t.heading)),
+                Expanded(
+                  child: Text.rich(
+                    TextSpan(text: title, children: [?titleSuffix]),
+                    style: t.heading,
+                  ),
+                ),
                 if (trailing != null)
                   TextButton(
                     onPressed: trailing.onTap,

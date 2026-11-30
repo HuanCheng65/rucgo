@@ -1,10 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/settings.dart';
+import '../../update/update_provider.dart';
+import '../../update/update_state.dart';
+import '../update/update_sheet.dart';
 import 'settings_widgets.dart';
 
 /// 关于：图标、名称、版本，下面是「数据说明」与「开源许可」。
@@ -41,6 +46,7 @@ class AboutPage extends ConsumerWidget {
           ),
           const SizedBox(height: Gap.l),
           SettingsGroup(children: [
+            const _UpdateRow(),
             SettingsTile(
               title: l10n.aboutDataNotes,
               onTap: () => Navigator.of(context).push(
@@ -70,10 +76,69 @@ class AboutPage extends ConsumerWidget {
   static const _icon = 'assets/icon/app.png';
 }
 
+/// 「检查更新」：行尾写此刻的状态，点了手动检查，有新版本就弹面板。
+class _UpdateRow extends ConsumerWidget {
+  const _UpdateRow();
+
+  Future<void> _tap(BuildContext context, WidgetRef ref) async {
+    final notifier = ref.read(updateProvider.notifier);
+    if (ref.read(updateProvider).newer == null) {
+      final messenger = ScaffoldMessenger.of(context);
+      final l10n = L10n.of(context);
+      await notifier.check();
+      // 手动检查出错：行尾不留状态，原因用提示条说一句。
+      if (ref.read(updateProvider) case UpdateFailed(:final reason, silent: false)) {
+        messenger.showRucSnackBar(updateFailureText(l10n, reason), replace: true);
+        return;
+      }
+    }
+    if (ref.read(updateProvider).newer != null && context.mounted) {
+      await showUpdateSheet(context);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = L10n.of(context);
+    final c = context.colors;
+    final state = ref.watch(updateProvider);
+    final newer = state.newer;
+    final status = switch (state) {
+      _ when newer != null => l10n.updateAvailableRow(newer.versionName),
+      UpdateChecking() => l10n.updateChecking,
+      UpdateUpToDate() => l10n.updateUpToDate,
+      _ => null,
+    };
+    return SettingsTile(
+      title: l10n.updateCheck,
+      onTap: state is UpdateChecking ? null : () => _tap(context, ref),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          RucUnreadDot(color: c.brand, shown: newer != null),
+          const SizedBox(width: Gap.s - 2),
+          RucSwitcher(
+            fast: true,
+            alignment: Alignment.centerRight,
+            child: Text(
+              status ?? '',
+              key: ValueKey(status),
+              style: context.type.rowMeta.copyWith(color: c.textSecondary),
+            ),
+          ),
+          const SizedBox(width: 2),
+          Icon(Icons.chevron_right_rounded, size: 22, color: c.textTertiary),
+        ],
+      ),
+    );
+  }
+}
+
 /// 数据说明：这个 App 拿了什么、存在哪、什么时候删。
 ///
 /// 这是让人放心交出统一身份认证登录态的那页话，所以只写做到了的事，每条都对得上
-/// 代码：没有自己的服务器；本机存哪几类；退出登录清什么；什么从不落盘。
+/// 代码：学校数据直连学校系统；检查更新只读版本信息；本机存哪几类；退出登录清什么；
+/// 什么从不落盘。
 class DataNotesPage extends StatelessWidget {
   const DataNotesPage({super.key});
 
@@ -83,7 +148,7 @@ class DataNotesPage extends StatelessWidget {
     final t = context.type;
     final c = context.colors;
     final sections = [
-      (l10n.dataNotesDirectTitle, l10n.dataNotesDirectBody),
+      (l10n.dataNotesDirectTitle, '${l10n.dataNotesDirectBody}${l10n.dataNotesUpdateBody}'),
       (l10n.dataNotesLocalTitle, l10n.dataNotesLocalBody),
       (l10n.dataNotesSignOutTitle, l10n.dataNotesSignOutBody),
       (l10n.dataNotesNeverTitle, l10n.dataNotesNeverBody),

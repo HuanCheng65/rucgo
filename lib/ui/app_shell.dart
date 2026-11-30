@@ -17,6 +17,8 @@ import '../l10n/l10n.dart';
 import '../reminders/reminder_plan.dart';
 import '../state/dependencies.dart';
 import '../state/smartcard.dart';
+import '../update/update_provider.dart';
+import '../update/update_state.dart';
 import 'activities/activity_page.dart';
 import 'assistant/assistant_page.dart';
 import 'booking/my_reservations_page.dart';
@@ -37,6 +39,7 @@ import 'services/services_page.dart';
 import 'timetable/timetable_page.dart';
 import 'today/tiles/tile_specs.dart';
 import 'today/today_page.dart';
+import 'update/update_sheet.dart';
 import '../widgets/widget_snapshot.dart';
 
 /// 四个标签页：今天 / 课表 / 校园卡 / 服务。
@@ -96,6 +99,15 @@ class _AppShellState extends ConsumerState<AppShell>
         ForegroundRefresh.start(() => ProviderScope.containerOf(context, listen: false));
     _promptDue = ref.read(reminderSchedulerProvider).permissionPromptDue
       ..addListener(_maybePrompt);
+    // 每天第一次进前台时静默检查更新（见 UpdateNotifier）；查到没被「稍后」过的新版本
+    // 就弹面板。
+    ref.listenManual(updateProvider, (_, next) {
+      // 上面压着别的页面或面板（正填着表、正在问通知权限）时不打断；明天再查到再说。
+      if (next case UpdateAvailable(announce: true)
+          when mounted && (ModalRoute.of(context)?.isCurrent ?? true)) {
+        unawaited(showUpdateSheet(context));
+      }
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (taps.takeLaunchTarget() case final target?) _openReminder(target);
       // 启动 App 的那次点击只处理一次：换身份时外壳整个重建，再问一遍会得到同一个

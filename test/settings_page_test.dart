@@ -18,6 +18,7 @@ import 'package:rucgo/ui/settings/storage_page.dart';
 import 'support/calendar.dart';
 import 'support/reminders.dart';
 import 'support/settings.dart';
+import 'support/update.dart';
 
 /// 设置页渲染一遍，并守住几件事：外观、语言改了立即生效；存储空间按目录量出来的
 /// 大小显示。
@@ -44,6 +45,7 @@ void main() {
       retry: (_, _) => null,
       overrides: [
         settingsProvider.overrideWith(MemorySettings.new),
+        fixedUpdate(),
         localDataUsageProvider.overrideWithValue(_FixedUsage()),
         reminderSchedulerProvider.overrideWithValue(ReminderScheduler(
           port: FakeNotifications(),

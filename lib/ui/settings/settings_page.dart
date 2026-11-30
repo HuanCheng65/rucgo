@@ -11,6 +11,7 @@ import '../../state/identity.dart';
 import '../../state/reminders.dart';
 import '../../state/settings.dart';
 import '../../state/storage.dart';
+import '../../update/update_provider.dart';
 import '../app_restart.dart';
 import 'about_page.dart';
 import 'appearance_page.dart';
@@ -113,6 +114,7 @@ class SettingsPage extends ConsumerWidget {
               icon: Icons.info_outline_rounded,
               title: l10n.settingsAbout(l10n.appTitle),
               value: version?.version,
+              dot: ref.watch(updateProvider.select((s) => s.newer != null)),
               onTap: () => push(const AboutPage()),
             ),
           ]),

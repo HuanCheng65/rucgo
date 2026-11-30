@@ -62,12 +62,16 @@ class SettingsCategoryRow extends StatelessWidget {
     required this.icon,
     required this.title,
     this.value,
+    this.dot = false,
     required this.onTap,
   });
 
   final IconData icon;
   final String title;
   final String? value;
+
+  /// 取值前挂一个红点：这一类里有新东西（关于里有新版本）。
+  final bool dot;
   final VoidCallback onTap;
 
   @override
@@ -82,7 +86,7 @@ class SettingsCategoryRow extends StatelessWidget {
         child: Icon(icon, size: 20, color: c.textPrimary),
       ),
       title: title,
-      trailing: _ValueChevron(value: value),
+      trailing: _ValueChevron(value: value, dot: dot),
     );
   }
 }
@@ -206,9 +210,10 @@ class RucSwitch extends StatelessWidget {
 }
 
 class _ValueChevron extends StatelessWidget {
-  const _ValueChevron({this.value});
+  const _ValueChevron({this.value, this.dot = false});
 
   final String? value;
+  final bool dot;
 
   @override
   Widget build(BuildContext context) {
@@ -216,6 +221,10 @@ class _ValueChevron extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (dot) ...[
+          RucUnreadDot(color: c.brand, shown: true),
+          const SizedBox(width: Gap.s - 2),
+        ],
         if (value case final value?)
           Text(value,
               style: context.type.rowMeta.copyWith(color: c.textSecondary)),
