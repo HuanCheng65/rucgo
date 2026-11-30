@@ -39,6 +39,10 @@ abstract class AgentTool {
 
   Future<ToolOutput> run(ToolArgs args, ToolContext context);
 
+  /// 参数换成规范写法，只用来认出同一轮里意思相同的几次调用（见 `AgentLoop`），发给
+  /// 模型的参数与历史不改。默认原样；有默认值、有几种写法的参数（学期）由工具自己换。
+  Future<Map<String, Object?>> normalize(ToolArgs args, ToolContext context) async => args.raw;
+
   ToolSpec get spec => ToolSpec(name: name, description: description, parameters: parameters);
 }
 
@@ -304,6 +308,23 @@ class ToolRun {
   final Object? error;
 }
 
+Object? _clean(Object? v) => switch (v) {
+      final Map<dynamic, dynamic> m => {
+          for (final k in m.keys.map((k) => '$k').toList()..sort())
+            if (_clean(m[k]) case final c? when !_empty(c)) k: c,
+        },
+      final List<dynamic> l => [for (final e in l) _clean(e)],
+      final String s => s.trim(),
+      _ => v,
+    };
+
+bool _empty(Object v) => switch (v) {
+      final String s => s.isEmpty,
+      final List<dynamic> l => l.isEmpty,
+      final Map<dynamic, dynamic> m => m.isEmpty,
+      _ => false,
+    };
+
 /// 按名字找工具、读参数、排队执行。
 class ToolBox {
   ToolBox(this.tools, {required this.context});
@@ -321,6 +342,23 @@ class ToolBox {
 
   /// 只查不改的工具：同一轮里参数一样的几次调用可以只执行一次，见 `AgentLoop`。
   bool readOnly(ToolCall call) => _find(call.name)?.writes == false;
+
+  /// 认同一次调用用的键：工具名加规范化后的参数（[AgentTool.normalize]，再去掉空值、
+  /// 键排序、字符串去首尾空白）。参数读不出来的原样比。
+  Future<String> callKey(ToolCall call) async {
+    final tool = _find(call.name);
+    final args = ToolArgs.parse(call.arguments);
+    if (tool == null || args.invalid != null) return '${call.name} ${call.arguments}';
+    Map<String, Object?> normalized;
+    try {
+      normalized = await tool.normalize(args, context);
+    } on Object {
+      // 规范化要取数（如本学期），取不到只是认不出写法不同的同一次调用：照原样比，
+      // 各自执行。真正的错误由执行时报出来。
+      normalized = args.raw;
+    }
+    return '${call.name} ${jsonEncode(_clean(normalized))}';
+  }
 
   StepTopic topic(ToolCall call) {
     final tool = _find(call.name);

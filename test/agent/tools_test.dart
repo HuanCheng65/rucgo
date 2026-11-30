@@ -281,6 +281,18 @@ void main() {
       expect((byName['courses'] as List).single['course'], '暑期调研');
     });
 
+    test('合并调用用的规范化：不给学期换成本学期代码，学校原名换成代码，代码、「全部」与按课程查原样', () async {
+      final context = contextWith(undergrad);
+      Future<Map<String, Object?>> norm(Map<String, Object?> raw) => const GradesSearchTool().normalize(args(raw), context);
+      expect(await norm({}), {'term': '2026-2027-1'});
+      expect(await norm({'term': '2025-2026学年春季学期'}), {'term': '2025-2026-2'});
+      expect(await norm({'term': '2025-2026-2'}), {'term': '2025-2026-2'});
+      expect(await norm({'term': '全部'}), {'term': '全部'});
+      expect(await norm({'course': '线性'}), {'course': '线性'});
+      // 毕业了没有本学期：不给就是不给。
+      expect(await const GradesSearchTool().normalize(args({}), contextWith(undergradWith(current: null))), isEmpty);
+    });
+
     test('没有这个学期、或者身份查不了成绩时说清楚', () async {
       final miss = await runThrough(const GradesSearchTool(), undergrad, {'term': '2019-2020-1'});
       expect(miss.failure, contains('有成绩的学期是：2026-2027-1、2025-2026-2'));

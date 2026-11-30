@@ -41,6 +41,15 @@ class EchoTool extends AgentTool {
   }
 }
 
+/// 不给 x 就是 x=a。
+class DefaultEcho extends EchoTool {
+  DefaultEcho() : super('echo');
+
+  @override
+  Future<Map<String, Object?>> normalize(ToolArgs args, ToolContext context) async =>
+      {'x': args.string('x') ?? 'a'};
+}
+
 class WriteEcho extends EchoTool {
   WriteEcho() : super('write');
 
@@ -72,6 +81,21 @@ void main() {
     final sent = model.requests[1].where((m) => m.role == ChatRole.tool).toList();
     expect([for (final m in sent) m.toolCallId], ['c1', 'c2', 'c3']);
     expect(sent[1].content, sent[0].content);
+  });
+
+  test('合并前先按工具的规范化比：不给参数与给了默认值算同一次调用', () async {
+    final tool = DefaultEcho();
+    final model = ScriptedModel([
+      [calls([('c1', 'echo', {}), ('c2', 'echo', {'x': 'a'})])],
+      [const TextDelta('好。'), done],
+    ]);
+    final events = await AgentLoop(model: model, tools: box([tool]))
+        .run(const [ChatMessage.system('s'), ChatMessage.user('q')], cancelled: Completer<void>().future)
+        .toList();
+    expect(tool.log.where((l) => l.startsWith('start')), hasLength(1));
+    expect(events.whereType<StepStarted>(), hasLength(1));
+    // 发回模型的历史里参数照原样。
+    expect(events.whereType<AgentCommitted>().first.messages.first.toolCalls.first.arguments, '{}');
   });
 
   test('写工具参数一样也每次都执行：每次是一件事', () async {

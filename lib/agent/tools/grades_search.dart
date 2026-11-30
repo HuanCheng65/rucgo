@@ -36,6 +36,22 @@ class GradesSearchTool extends AgentTool {
   @override
   StepTopic topic(ToolArgs args, ToolContext context) => const GradesTopic();
 
+  /// 合并同一轮的调用时用：不给学期换成本学期的代码，给了学校原名的换成代码。这样
+  /// 「不给」与「给本学期代码」、「给代码」与「给原名」认作同一次调用。
+  @override
+  Future<Map<String, Object?>> normalize(ToolArgs args, ToolContext context) async {
+    final term = args.string('term');
+    if (args.string('course') != null || term == '全部' || (term != null && isTermCode(term))) return args.raw;
+    final level = await context.data.studyLevel();
+    final book = await context.data.timetableTerms(context.today);
+    String? code(Term t) => level == StudyLevel.undergraduate ? undergradTermCode(t) : graduateTermCode(t);
+    final unified = switch (term) {
+      null => book.current == null ? null : code(book.current!),
+      final String name => book.terms.where((t) => sameTermName(t.name, name)).map(code).firstOrNull,
+    };
+    return unified == null ? args.raw : {...args.raw, 'term': unified};
+  }
+
   @override
   Future<ToolOutput> run(ToolArgs args, ToolContext context) async {
     final term = args.string('term');

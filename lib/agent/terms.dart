@@ -16,6 +16,9 @@ import '../systems/graduate/timetable.dart';
 const termSuffixes = {1: '秋季学期', 2: '春季学期', 3: '寒假', 4: '国际小学期'};
 
 final _undergrad = RegExp(r'^\d{4}-\d{4}-[1-4]$');
+
+/// [s] 是不是统一代码的写法。
+bool isTermCode(String s) => _undergrad.hasMatch(s);
 final _graduate = RegExp(r'^(\d{4})([12])$');
 
 /// 本科教务学期字典里的一个学期的统一代码：字典的代码本来就是这个写法，序号不在

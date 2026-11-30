@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'chat.dart';
 import 'llm_client.dart';
@@ -156,12 +155,13 @@ class AgentLoop {
 
       // 同一个只读工具、参数规范化后一样的几次调用只执行第一次，其余的复用它的结果：
       // 模型拿不准参数的写法时会换着写各调一次。每个调用编号照样有结果发回去，界面上
-      // 只出一步、一张卡。写操作每次都是一件事，不合并。
+      // 只出一步、一张卡。写操作每次都是一件事，不合并。规范化可能要取数，只在同一个
+      // 工具这一轮被调了不止一次时做。
       final sameAs = <String, String>{};
       final firsts = <String, String>{};
       for (final call in calls) {
-        if (!tools.readOnly(call)) continue;
-        final key = '${call.name} ${_canonical(call.arguments)}';
+        if (!tools.readOnly(call) || calls.where((c) => c.name == call.name).length < 2) continue;
+        final key = await tools.callKey(call);
         final first = firsts[key];
         if (first == null) {
           firsts[key] = call.id;
@@ -205,32 +205,6 @@ class AgentLoop {
     yield const AgentFinished(roundLimit: true);
   }
 }
-
-/// 调用参数的规范写法：去掉空值（null、空串、空数组、空对象），键排序，字符串去首尾
-/// 空白。解析不了的原样比。
-String _canonical(String arguments) {
-  Object? clean(Object? v) => switch (v) {
-        final Map<String, dynamic> m => {
-            for (final k in m.keys.toList()..sort())
-              if (clean(m[k]) case final c? when !_empty(c)) k: c,
-          },
-        final List<dynamic> l => [for (final e in l) clean(e)],
-        final String s => s.trim(),
-        _ => v,
-      };
-  try {
-    return jsonEncode(clean(jsonDecode(arguments.trim().isEmpty ? '{}' : arguments)));
-  } on FormatException {
-    return arguments;
-  }
-}
-
-bool _empty(Object v) => switch (v) {
-      final String s => s.isEmpty,
-      final List<dynamic> l => l.isEmpty,
-      final Map<dynamic, dynamic> m => m.isEmpty,
-      _ => false,
-    };
 
 ({String question, List<String> options})? _readAsk(ToolCall call) {
   final args = ToolArgs.parse(call.arguments);
