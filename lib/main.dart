@@ -11,6 +11,7 @@ import 'design/theme.dart';
 import 'l10n/l10n.dart';
 import 'reminders/reminder_observer.dart';
 import 'services.dart';
+import 'state/calendar_sync.dart';
 import 'state/settings.dart';
 import 'widgets/widget_snapshot.dart';
 import 'ui/app_restart.dart';
@@ -66,6 +67,8 @@ Future<void> main() async {
         observers: [
           ReminderObserver(services.reminders),
           const WidgetSnapshotObserver(),
+          // 打开 App、取到考试安排时同步系统日历，见 CalendarSyncObserver。
+          const CalendarSyncObserver(),
         ],
         overrides: services.overrides,
         child: const RucGoApp(),

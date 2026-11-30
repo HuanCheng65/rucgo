@@ -9,6 +9,7 @@ import '../agent/memory.dart';
 import '../auth/session_manager.dart';
 import '../auth/session_store.dart';
 import '../auth/topology.dart';
+import '../calendar/calendar_sync.dart';
 import '../net/http_client.dart';
 import '../reminders/reminder_scheduler.dart';
 import '../systems/downloads.dart';
@@ -67,6 +68,7 @@ final identitySwitchProvider = Provider<IdentitySwitch>(
     reminders: ref.watch(reminderSchedulerProvider),
     assistantMemory: ref.watch(assistantMemoryProvider),
     conversations: ref.watch(conversationLogProvider),
+    calendar: ref.watch(calendarEngineProvider),
   ),
   name: 'identitySwitch',
 );
@@ -91,6 +93,7 @@ class IdentitySwitch {
     required this.reminders,
     required this.assistantMemory,
     required this.conversations,
+    required this.calendar,
   });
 
   final SessionStore store;
@@ -102,6 +105,7 @@ class IdentitySwitch {
   final Downloads downloads;
   final FinanceRepository finance;
   final ReminderScheduler reminders;
+  final CalendarSync calendar;
 
   /// 助手记下的事与以前的对话。是这个人的，退出时删掉；换身份（同一个人的另一个学
   /// 号）不删。
@@ -135,6 +139,7 @@ class IdentitySwitch {
     await clearCaches();
     await portal.forgetAccount();
     await reminders.forgetIdentity();
+    await calendar.removeCalendar();
     await WidgetSnapshot.clear();
     await assistantMemory.clear();
     await conversations.clear();
@@ -166,6 +171,8 @@ class IdentitySwitch {
     smartcard.forgetLanding();
     // 上一个人的课、预约、活动的提醒不能在新身份下照响。
     await reminders.forgetIdentity();
+    // 系统日历里不能还留着上一个人的课与考试。开关留着，新身份登录后照常写。
+    await calendar.removeCalendar();
     // 桌面上不能还摆着上一个人的余额与课程。
     await WidgetSnapshot.clear();
     await smartcard.forgetPhotos();

@@ -13,6 +13,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'auth/session_manager.dart';
 import 'auth/session_store.dart';
+import 'calendar/calendar_port.dart';
+import 'calendar/calendar_sync.dart';
 import 'design/tokens.dart';
 import 'net/http_client.dart';
 import 'reminders/notification_port.dart';
@@ -62,6 +64,7 @@ class AppServices {
     required this.undergraduate,
     required this.notifications,
     required this.reminders,
+    required this.calendar,
   });
 
   final SharedPreferencesWithCache preferences;
@@ -81,6 +84,7 @@ class AppServices {
   final UndergraduateRepository undergraduate;
   final LocalNotifications notifications;
   final ReminderScheduler reminders;
+  final CalendarSync calendar;
 
   /// [webView] 为 false 时是后台：会话失效不去 WebView 里重采，见
   /// [SessionManager.webView]。
@@ -140,6 +144,7 @@ class AppServices {
           tintSlots: CoursePalette.count),
       notifications: notifications,
       reminders: reminders,
+      calendar: CalendarSync(port: DeviceCalendarPort(), prefs: preferences),
     );
   }
 
@@ -163,6 +168,7 @@ class AppServices {
         undergraduateRepositoryProvider.overrideWithValue(undergraduate),
         financeRepositoryProvider.overrideWithValue(finance),
         reminderSchedulerProvider.overrideWithValue(reminders),
+        calendarEngineProvider.overrideWithValue(calendar),
         reminderTapsProvider.overrideWithValue(notifications),
       ];
 }

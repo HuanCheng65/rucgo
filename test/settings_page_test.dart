@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
+import 'package:rucgo/calendar/calendar_sync.dart';
 import 'package:rucgo/reminders/reminder_scheduler.dart';
 import 'package:rucgo/reminders/reminder_settings.dart';
 import 'package:rucgo/state/dependencies.dart';
@@ -14,6 +15,7 @@ import 'package:rucgo/systems/local_data.dart';
 import 'package:rucgo/ui/settings/settings_page.dart';
 import 'package:rucgo/ui/settings/storage_page.dart';
 
+import 'support/calendar.dart';
 import 'support/reminders.dart';
 import 'support/settings.dart';
 
@@ -48,6 +50,7 @@ void main() {
           settings: ReminderSettings(MemoryPrefs()),
           locale: () => null,
         )),
+        calendarEngineProvider.overrideWithValue(CalendarSync(port: FakeCalendar(), prefs: MemoryPrefs())),
         appVersionProvider.overrideWithValue(AsyncData(PackageInfo(
           appName: 'RUCGo',
           packageName: 'me.starrydream.rucgo',
@@ -78,7 +81,7 @@ void main() {
   testWidgets('一级只有类别，右侧给出当前取值', (tester) async {
     await show(tester);
 
-    for (final title in ['提醒', '外观', '语言', '存储空间', '校园卡', '调试', '关于 RUCGo']) {
+    for (final title in ['提醒', '日历同步', '外观', '语言', '存储空间', '校园卡', '调试', '关于 RUCGo']) {
       expect(find.text(title), findsOneWidget);
     }
     expect(find.text('跟随系统'), findsNWidgets(2));

@@ -18,6 +18,7 @@ import '../../systems/graduate/course_tints.dart';
 import '../../systems/graduate/graduate_repository.dart';
 import '../../systems/graduate/timetable_source.dart';
 import '../../systems/graduate/timetable.dart';
+import '../../state/calendar_sync.dart';
 import '../../state/dependencies.dart';
 import '../../state/identity.dart';
 import '../../systems/portal/identity.dart';
@@ -243,6 +244,12 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
           throw StateError('AsyncValue.guard 不会返回加载中');
       }
     });
+
+    // 默认学期的新课表顺手写进系统日历；翻看别的学期不算。
+    if (fresh case AsyncData(value: final shown)
+        when shown.timetable.term.code == source.defaultTerm(shown.terms).code) {
+      ref.read(calendarSyncProvider.notifier).timetableFetched(shown.timetable);
+    }
 
     _heldWeek = null;
     final loaded = _shown;

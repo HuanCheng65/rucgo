@@ -130,6 +130,11 @@ dependencies:
   # 它负责两边共用的存储、触发重绘与点开小组件启动 App。
   home_widget: ^0.10.0
 
+  # 课表与考试写进系统日历（手表与别的日历应用都看得到）。原来的 device_calendar
+  # 2024 年起不再维护，构建脚本跟不上 AGP 9；这一份是它的替代，内置 Kotlin 写法、
+  # 安卓 iOS 一套接口。
+  device_calendar_plus: ^0.12.0
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

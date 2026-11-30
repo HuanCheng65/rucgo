@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/calendar/calendar_sync.dart';
 import 'package:rucgo/design/sheet.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
@@ -19,6 +20,9 @@ import 'package:rucgo/systems/portal/schedule.dart';
 import 'package:rucgo/systems/undergraduate/jw_timetable.dart';
 import 'package:rucgo/systems/undergraduate/undergraduate_repository.dart';
 import 'package:rucgo/ui/timetable/timetable_page.dart';
+
+import 'support/calendar.dart';
+import 'support/reminders.dart';
 
 /// 2026-11-28 从本科教务「学生课表」页取下的真实返回（2025-2026 秋季学期，已删去
 /// 工号、附件这类字段）。学期清单是从真实清单里挑的几条；未排课那一行是照网页表格
@@ -101,6 +105,7 @@ void main() {
         portalRepositoryProvider.overrideWithValue(_Portal()),
         undergraduateRepositoryProvider.overrideWithValue(_Undergraduate()),
         graduateRepositoryProvider.overrideWithValue(_NoGraduate()),
+        calendarEngineProvider.overrideWithValue(CalendarSync(port: FakeCalendar(), prefs: MemoryPrefs())),
       ],
       child: MaterialApp(
         localizationsDelegates: L10n.localizationsDelegates,

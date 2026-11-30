@@ -6,6 +6,7 @@ import '../../design/dialogs.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../state/calendar_sync.dart';
 import '../../state/identity.dart';
 import '../../state/reminders.dart';
 import '../../state/settings.dart';
@@ -13,6 +14,7 @@ import '../../state/storage.dart';
 import '../app_restart.dart';
 import 'about_page.dart';
 import 'appearance_page.dart';
+import 'calendar_sync_page.dart';
 import 'card_settings_page.dart';
 import 'debug_page.dart';
 import 'language_page.dart';
@@ -40,6 +42,7 @@ class SettingsPage extends ConsumerWidget {
     final version = ref.watch(appVersionProvider).value;
     final reminders =
         ref.watch(reminderChoicesProvider).count(ref.watch(shownReminderKindsProvider));
+    final calendarOn = ref.watch(calendarSyncProvider.select((s) => s.on));
 
     void push(Widget page) => Navigator.of(context)
         .push(MaterialPageRoute<void>(builder: (_) => page));
@@ -63,6 +66,12 @@ class SettingsPage extends ConsumerWidget {
               title: l10n.reminderSettingsTitle,
               value: reminders == 0 ? l10n.reminderNoneOn : l10n.reminderOnCount(reminders),
               onTap: () => push(const RemindersPage()),
+            ),
+            SettingsCategoryRow(
+              icon: Icons.event_outlined,
+              title: l10n.calendarSettingsTitle,
+              value: calendarOn ? l10n.calendarOn : l10n.calendarOff,
+              onTap: () => push(const CalendarSyncPage()),
             ),
           ]),
           SettingsGroup(children: [
