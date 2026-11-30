@@ -855,8 +855,10 @@ class AssistantChat extends Notifier<ChatState> {
     yield* loop.run([system, ...state.history], cancelled: cancelled);
   }
 
-  /// 这个模型的上下文窗口：模型清单里写了就用它，没写按 [defaultContextWindow]。
+  /// 这个模型的上下文窗口：预设表（[presetWindows]）里有就用它，其次是模型清单里写
+  /// 的，都没有按 [defaultContextWindow]。
   Future<int> _window(LlmConfig config) async {
+    if (presetWindow(config.model) case final int known) return known;
     final key = '${config.baseUrl.trim()}|${config.model.trim()}';
     if (_windows[key] case final int known) return known;
     int? listed;

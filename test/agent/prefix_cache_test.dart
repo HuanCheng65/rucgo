@@ -51,6 +51,15 @@ class _Server implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+/// 预设表里没有的模型，窗口按默认 64k 算，压缩容易触发。
+class _Unlisted extends AssistantConfigNotifier {
+  @override
+  Future<AssistantConfig> build() async => const AssistantConfig(
+        provider: LlmProvider.deepseek,
+        llm: LlmConfig(baseUrl: 'https://api.deepseek.com', apiKey: 'sk-test', model: 'deepseek-unlisted'),
+      );
+}
+
 void main() {
   test('连续几次请求：系统提示与工具定义逐字节相同，前一次的消息原样排在后一次开头', () async {
     final server = _Server([
@@ -128,7 +137,7 @@ void main() {
       overrides: [
         assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
         conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
-        assistantConfigProvider.overrideWith(_Fixed.new),
+        assistantConfigProvider.overrideWith(_Unlisted.new),
         assistantClockProvider.overrideWithValue(() => DateTime(2026, 11, 30, 10)),
         chatModelFactoryProvider.overrideWithValue((config) => LlmClient(config, dio: Dio()..httpClientAdapter = server)),
         contextWindowProvider.overrideWithValue((_) async => null),

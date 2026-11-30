@@ -206,8 +206,9 @@ class LlmClient implements ChatModel {
       ]..sort();
 
   /// 设置里这个模型的上下文窗口（token 数），取自模型清单里它那一项；清单里没写为
-  /// 空。OpenAI、DeepSeek、百炼的清单都不写这个；写的是一些兼容服务：OpenRouter 的
-  /// `context_length`、Groq 的 `context_window`、vLLM 的 `max_model_len`。
+  /// 空。认一些兼容服务的写法：OpenRouter 的 `context_length`、Groq 的
+  /// `context_window`、vLLM 的 `max_model_len`。预设的几个模型不靠这个，见
+  /// `presetWindows`。
   Future<int?> contextWindow() async {
     final name = config.model.trim();
     for (final m in await _modelEntries()) {

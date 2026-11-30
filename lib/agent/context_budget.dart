@@ -15,6 +15,35 @@ import 'sse.dart';
 /// 模型清单里查不到上下文窗口时按这么长算。
 const defaultContextWindow = 64000;
 
+/// 预设服务商的模型能收多长的输入，按官方文档（2026-11-30 核实）。整个名字要对上，
+/// 快照写法（日期后缀）只在文档说快照与本名同一型号时才收：百炼 qwen-plus 的旧快照
+/// 窗口小得多，不能按前缀算。表里没有的模型查 /models，再没有按 [defaultContextWindow]。
+///
+/// 有「最大输入」的取它，不取整个窗口：压缩看的是发过去的有多长。
+///
+/// - OpenAI gpt-5.4-mini：窗口 400,000，最大输入 272,000；默认快照 gpt-5.4-mini-2026-03-17。
+///   https://developers.openai.com/api/docs/models/gpt-5.4-mini
+/// - DeepSeek deepseek-flash（旧名 deepseek-v4-flash 仍收，转给同一个模型）、
+///   deepseek-v4-pro：上下文 1M，文档只写「1M」，按 1,000,000 算。
+///   https://api-docs.deepseek.com/quick_start/pricing
+/// - 阿里云百炼 qwen-plus：上下文 1,000,000，最大输入 997,952，思考模式 995,904，取小的。
+///   https://help.aliyun.com/zh/model-studio/qwen-plus
+final presetWindows = <(RegExp, int)>[
+  (RegExp(r'^gpt-5\.4-mini(-\d{4}-\d{2}-\d{2})?$'), 272000),
+  (RegExp(r'^deepseek-(v4-)?flash$'), 1000000),
+  (RegExp(r'^deepseek-v4-pro$'), 1000000),
+  (RegExp(r'^qwen-plus$'), 995904),
+];
+
+/// [presetWindows] 里这个模型的输入上限；表里没有为空。
+int? presetWindow(String model) {
+  final name = model.trim().toLowerCase();
+  for (final (pattern, window) in presetWindows) {
+    if (pattern.hasMatch(name)) return window;
+  }
+  return null;
+}
+
 /// 用到窗口的这个比例就压缩：留出回答、工具结果与估算误差的余地。
 const budgetShare = 0.7;
 

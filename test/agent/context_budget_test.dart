@@ -55,11 +55,16 @@ String _long(int n) => '长' * n;
 
 const _overflow = LlmError("This model's maximum context length is 65536 tokens.", status: 400);
 
+/// 预设表里没有的模型：窗口要查 /models，查不到按默认 64k。
 class _Fixed extends AssistantConfigNotifier {
+  _Fixed([this.model = 'some-model']);
+
+  final String model;
+
   @override
-  Future<AssistantConfig> build() async => const AssistantConfig(
-        provider: LlmProvider.deepseek,
-        llm: LlmConfig(baseUrl: 'https://api.deepseek.com', apiKey: 'sk-test', model: 'deepseek-flash'),
+  Future<AssistantConfig> build() async => AssistantConfig(
+        provider: LlmProvider.custom,
+        llm: LlmConfig(baseUrl: 'https://api.example.com/v1', apiKey: 'sk-test', model: model),
       );
 }
 
@@ -102,6 +107,20 @@ void main() {
     test('推理过程只在要发回去时算', () {
       const m = [ChatMessage.assistant('答', reasoning: '想了很久很久')];
       expect(estimateMessages(m, withReasoning: true), greaterThan(estimateMessages(m, withReasoning: false)));
+    });
+
+    test('预设模型的窗口：整个名字对上才算，快照只认文档说同一型号的', () {
+      expect(presetWindow('gpt-5.4-mini'), 272000);
+      expect(presetWindow('gpt-5.4-mini-2026-03-17'), 272000);
+      expect(presetWindow('gpt-5.4'), isNull);
+      expect(presetWindow('deepseek-flash'), 1000000);
+      expect(presetWindow('deepseek-v4-flash'), 1000000);
+      expect(presetWindow('deepseek-v4-pro'), 1000000);
+      expect(presetWindow(' DeepSeek-Flash '), 1000000);
+      expect(presetWindow('qwen-plus'), 995904);
+      // 旧快照窗口小得多，不按前缀算。
+      expect(presetWindow('qwen-plus-2025-01-25'), isNull);
+      expect(presetWindow('qwen-max'), isNull);
     });
 
     test('阈值是窗口的 70%', () {
@@ -205,13 +224,13 @@ void main() {
     late _Model model;
     var windowAsked = 0;
 
-    ProviderContainer make(_Model m, {int? window}) {
+    ProviderContainer make(_Model m, {int? window, String name = 'some-model'}) {
       model = m;
       windowAsked = 0;
       final c = ProviderContainer(
         retry: (_, _) => null,
         overrides: [
-          assistantConfigProvider.overrideWith(_Fixed.new),
+          assistantConfigProvider.overrideWith(() => _Fixed(name)),
           chatModelFactoryProvider.overrideWithValue((_) => m),
           contextWindowProvider.overrideWithValue((_) async {
             windowAsked++;
@@ -277,6 +296,15 @@ void main() {
       expect(model.summaries, isEmpty);
       // 窗口只取一次。
       expect(windowAsked, 1);
+    });
+
+    test('预设表里有的模型：按表里的窗口算，不去取模型清单，48k 不压', () async {
+      container = make(_Model([_say('a1'), _say('a2'), _say('a3'), _say('a4')]), name: 'deepseek-flash');
+      for (final q in [_long(16000), _long(16000), _long(16000), 'q4']) {
+        await say(q);
+      }
+      expect(model.summaries, isEmpty);
+      expect(windowAsked, 0);
     });
 
     test('服务端报的用量超了阈值：即使字很少也压', () async {
