@@ -14,7 +14,7 @@ import '../../systems/graduate/timetable.dart';
 import '../../systems/portal/identity.dart';
 import '../../systems/undergraduate/transcript.dart';
 import '../async_view.dart';
-import '../browser/browser.dart';
+import 'evaluation_page.dart';
 
 /// 「成绩」：按学期排，新的在上。从服务页「应用」里的「成绩」进来。
 ///
@@ -106,27 +106,63 @@ class _UndergradGrades extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = L10n.of(context);
-    final transcript = ref.watch(undergradTranscriptProvider);
-    if (transcript.error is EvaluationRequired && !transcript.isLoading) {
-      return RucMessage(
-        text: l10n.gradesEvaluationRequired,
-        actionLabel: l10n.gradesOpenJw,
-        onAction: () => openInApp(
-            context, Uri.parse('https://jw.ruc.edu.cn/'), l10n.gradesOpenJw),
-      );
-    }
     return RucAsync(
-      value: transcript,
+      value: ref.watch(undergradTranscriptProvider),
       onRetry: () => ref.invalidate(undergradTranscriptProvider),
       data: (transcript) => transcript.terms.isEmpty
-          ? RucMessage(text: l10n.gradesEmpty)
+          ? transcript.withheld > 0
+              ? RucMessage(
+                  text: l10n.gradesWithheld(transcript.withheld),
+                  actionLabel: l10n.gradesGoEvaluate,
+                  onAction: () => _evaluate(context),
+                )
+              : RucMessage(text: l10n.gradesEmpty)
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _Summary(transcript: transcript),
+                if (transcript.withheld > 0) _Withheld(count: transcript.withheld),
                 for (final term in transcript.terms) _UndergradTerm(term: term),
               ],
             ),
+    );
+  }
+}
+
+Future<void> _evaluate(BuildContext context) => Navigator.of(context)
+    .push(MaterialPageRoute<void>(builder: (_) => const EvaluationPage()));
+
+/// 还有几门课没评教、学校暂不给成绩：一行提示，点了去评教。
+class _Withheld extends StatelessWidget {
+  const _Withheld({required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final c = context.colors;
+    final t = context.type;
+    return Padding(
+      padding: const EdgeInsets.only(top: Gap.m),
+      child: RucGroupedItem(
+        first: true,
+        last: true,
+        child: InkWell(
+          onTap: () => _evaluate(context),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(Gap.l + 2, Gap.s + 2, Gap.l, Gap.s + 2),
+            child: Row(
+              children: [
+                Expanded(child: Text(l10n.gradesWithheld(count), style: t.rowTitle)),
+                const SizedBox(width: Gap.m),
+                Text(l10n.gradesGoEvaluate, style: t.action.copyWith(color: c.brand)),
+                Icon(Icons.chevron_right_rounded, size: 20, color: c.brand),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

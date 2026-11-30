@@ -76,8 +76,8 @@ void main() {
     expect(container.read(tileConfigProvider), isEmpty);
   });
 
-  test('默认布局里有一条智能叠放：周次在上，新成绩在下', () {
+  test('默认布局里有一条智能叠放：周次在上，新成绩、评教在下', () {
     final smart = defaultTodayTiles.firstWhere((s) => s.members.length > 1);
-    expect(smart.members, ['week', 'newGrades']);
+    expect(smart.members, ['week', 'newGrades', 'evaluation']);
   });
 }

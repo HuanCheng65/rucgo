@@ -9,6 +9,7 @@ import '../../../design/motion.dart';
 import '../../../design/motion_kit.dart';
 import '../../../design/tokens.dart';
 import '../../../l10n/l10n.dart';
+import '../../../state/identity.dart';
 import '../../../state/tile_grid.dart';
 import '../../../state/today_tiles.dart';
 import 'smart_stack.dart';
@@ -650,7 +651,10 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
     // 智能叠放：建议插在最前面，见 [missedUrgent]。
     final suggested = [for (final spec in _missed.byStack[slot.key] ?? const <TileSpec>[]) spec.id];
     final configs = ref.read(tileConfigProvider.notifier);
-    final shown = [...suggested, ...slot.members];
+    // 叠放里当前身份用不上的层（研究生的评教）不翻出来；整块只剩它时照常画。
+    final level = ref.watch(accountProvider).value?.current.level;
+    final own = [for (final m in slot.members) if (tileAvailable(tileSpec(m), level)) m];
+    final shown = [...suggested, ...(own.isEmpty ? slot.members : own)];
     final stacked = shown.length > 1;
     final levels = [
       for (final m in shown)

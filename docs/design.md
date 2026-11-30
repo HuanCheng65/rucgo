@@ -206,6 +206,7 @@
 | 从出错、未登录等状态走出去 | `RucOutlineButton` | 实心大按钮，会比正常内容还抢眼 |
 | 加载中、出错、需要登录、没有内容 | `RucMessage`，居中成块 | 左对齐的一段话；空状态配图标 |
 | 筛选 | `RucChip` | — |
+| 列表里勾选几项一起办（评教的批量提交） | 行首 44 见方的点击区里一个 22 的勾选圈：选中黑底白勾，没选一圈 `textTertiary` 描边；组名右侧「全选」，底部整宽主按钮写「提交 N 门」 | `Checkbox`、进入单独的「选择模式」 |
 | 打开的是网页 | 行尾用 ↗ 图标 | 用文字说明「将打开网页」 |
 | 不可逆操作前确认、必须读到的结果 | `showRucConfirm` / `showRucNotice` / `showRucDialog` | `showDialog`、`AlertDialog` |
 | 选日期、选时刻 | `showRucDatePicker` / `showRucTimePicker` | 直接调 `showDatePicker`、`showTimePicker`；自己画日历 |

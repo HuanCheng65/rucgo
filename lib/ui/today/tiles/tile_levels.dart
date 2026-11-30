@@ -11,6 +11,7 @@ import 'package:intl/intl.dart';
 
 import '../../../l10n/l10n.dart';
 import '../../../state/booking.dart';
+import '../../../state/evaluation.dart';
 import '../../../state/grade_watch.dart';
 import '../../../state/hall.dart';
 import '../../../state/portal.dart';
@@ -67,6 +68,13 @@ TileLevel balanceLevel(WidgetRef ref, TileConfig config) {
   return TileLevel.calm;
 }
 
+/// 评教：批次开着、还有没提交的课就提醒；离截止不到三天（最后三天）算紧急。
+TileLevel evaluationLevel(WidgetRef ref, TileConfig config) {
+  final reminder = ref.watch(evaluationReminderProvider).value;
+  if (reminder == null) return TileLevel.calm;
+  return reminder.batch.daysLeft(DateTime.now()) <= 2 ? TileLevel.urgent : TileLevel.attention;
+}
+
 /// 新成绩：有新出分就提醒，不会紧急。
 TileLevel newGradesLevel(WidgetRef ref, TileConfig config) {
   final changes = ref.watch(newGradesProvider).value;
@@ -121,3 +129,15 @@ String? powerGlance(WidgetRef ref, L10n l10n) {
   final kwh = ref.watch(dormPowerProvider).requireValue.power!.kwh;
   return l10n.glancePower(NumberFormat('0.#').format(kwh));
 }
+
+/// 「还剩 2 天 · 评教 3 门未提交」，最后一天写「今天截止」。
+String? evaluationGlance(WidgetRef ref, L10n l10n) {
+  if (evaluationLevel(ref, TileConfig.none) != TileLevel.urgent) return null;
+  final reminder = ref.watch(evaluationReminderProvider).requireValue!;
+  return '${evaluationDaysText(l10n, reminder.batch.daysLeft(DateTime.now()))} · '
+      '${l10n.glanceEvaluation(reminder.pending.length)}';
+}
+
+/// 「还剩 5 天」，最后一天「今天截止」。
+String evaluationDaysText(L10n l10n, int days) =>
+    days <= 0 ? l10n.evaluationLastDay : l10n.evaluationDaysLeft(days);

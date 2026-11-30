@@ -62,7 +62,7 @@ const defaultTodayTiles = [
   TileSlot(key: 'reservations', members: ['reservations'], rect: GridRect('reservations', 0, 3, 4, 1)),
   TileSlot(key: 'balance', members: ['balance'], rect: GridRect('balance', 0, 4, 2, 2)),
   TileSlot(key: 'power', members: ['power'], rect: GridRect('power', 2, 4, 2, 2)),
-  TileSlot(key: 'smart', members: ['week', 'newGrades'], rect: GridRect('smart', 0, 6, 4, 1)),
+  TileSlot(key: 'smart', members: ['week', 'newGrades', 'evaluation'], rect: GridRect('smart', 0, 6, 4, 1)),
   TileSlot(key: 'notices', members: ['notices'], rect: GridRect('notices', 0, 7, 4, 3)),
 ];
 

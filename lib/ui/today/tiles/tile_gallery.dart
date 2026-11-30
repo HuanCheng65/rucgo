@@ -3,11 +3,13 @@ import 'dart:async';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../design/components.dart';
 import '../../../design/motion.dart';
 import '../../../design/tokens.dart';
 import '../../../l10n/l10n.dart';
+import '../../../state/identity.dart';
 import 'tile_board.dart';
 import 'tile_contents.dart';
 import 'tile_preview.dart';
@@ -96,6 +98,7 @@ String tileDescription(L10n l10n, String id) => switch (id) {
       'freeRooms' => l10n.tileDescFreeRooms,
       'sports' => l10n.tileDescTraffic,
       'applications' => l10n.tileDescApplications,
+      'evaluation' => l10n.tileDescEvaluation,
       'grades' => l10n.tileDescGrades,
       'hall' => l10n.tileDescHall,
       'booking' => l10n.tileDescBooking,
@@ -104,6 +107,12 @@ String tileDescription(L10n l10n, String id) => switch (id) {
       'waterCode' => l10n.tileDescWaterCode,
       _ => '',
     };
+
+/// 当前身份能放的磁贴：只给本科身份的（评教）别的身份不列，见 [tileAvailable]。
+List<TileSpec> _specsFor(BuildContext context) {
+  final level = ProviderScope.containerOf(context, listen: false).read(accountProvider).value?.current.level;
+  return [for (final s in tileSpecs) if (tileAvailable(s, level)) s];
+}
 
 String _categoryName(L10n l10n, TileCategory c) => switch (c) {
       TileCategory.classes => l10n.tileCategoryClasses,
@@ -164,6 +173,7 @@ class _TileGalleryState extends State<TileGallery> {
   }
 
   void _close() => Navigator.of(context).maybePop();
+
 
   void _openDetail(String title, List<_Item> items, [int start = 0]) {
     HapticFeedback.selectionClick();
@@ -433,6 +443,7 @@ class _Home extends StatelessWidget {
     final l10n = L10n.of(context);
     final c = context.colors;
     final t = context.type;
+    final specs = _specsFor(context);
 
     final top = Padding(
       padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.m),
@@ -480,7 +491,7 @@ class _Home extends StatelessWidget {
     if (query.isNotEmpty) {
       final q = query.toLowerCase();
       final hits = [
-        for (final spec in tileSpecs)
+        for (final spec in specs)
           if (spec.label(l10n).toLowerCase().contains(q) ||
               tileDescription(l10n, spec.id).toLowerCase().contains(q))
             spec,
@@ -516,9 +527,9 @@ class _Home extends StatelessWidget {
               icon: _categoryIcon(cat),
               tint: _categoryTint(c, cat),
               title: _categoryName(l10n, cat),
-              subtitle: [for (final s in tileSpecs) if (s.category == cat) s.label(l10n)].join('、'),
+              subtitle: [for (final s in specs) if (s.category == cat) s.label(l10n)].join('、'),
               onTap: () => onOpen(_categoryName(l10n, cat), [
-                for (final s in tileSpecs)
+                for (final s in specs)
                   if (s.category == cat) ..._itemsOf(s),
               ]),
             ),

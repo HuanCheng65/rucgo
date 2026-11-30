@@ -27,6 +27,7 @@ import 'package:rucgo/systems/portal/notice.dart';
 import 'package:rucgo/systems/portal/schedule.dart';
 import 'package:rucgo/systems/reserve/reserve.dart';
 import 'package:rucgo/systems/smartcard/smartcard.dart';
+import 'package:rucgo/systems/undergraduate/evaluation.dart';
 import 'package:rucgo/systems/undergraduate/exams.dart';
 import 'package:rucgo/systems/undergraduate/free_rooms.dart';
 import 'package:rucgo/systems/undergraduate/transcript.dart';
@@ -552,10 +553,10 @@ void main() {
     });
   });
 
-  test('describeFailure：登录失效、二次验证、未评教、预约被拒各有各的下一步', () {
+  test('describeFailure：登录失效、二次验证、教务拒绝、预约被拒各有各的下一步', () {
     expect(describeFailure(_expired), contains('重新登录'));
     expect(describeFailure(SecondFactorRequired(portalSystem, Uri(), Uri())), contains('二次身份验证'));
-    expect(describeFailure(const EvaluationRequired()), contains('评教'));
+    expect(describeFailure(const JwRejected(message: '不在网上操作时间范围内', code: 'x')), contains('不在网上操作时间范围内'));
     expect(describeFailure(const BookingRejected(message: '访问过于频繁 请稍后再试')), contains('访问过于频繁'));
   });
 }

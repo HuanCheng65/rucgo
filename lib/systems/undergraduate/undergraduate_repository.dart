@@ -6,6 +6,7 @@ import '../graduate/course_tints.dart';
 import '../graduate/timetable.dart';
 import '../graduate/timetable_source.dart';
 import '../json.dart';
+import 'evaluation.dart';
 import 'exams.dart';
 import 'free_rooms.dart';
 import 'jw_courses.dart';
@@ -302,6 +303,52 @@ class UndergraduateRepository implements TimetableSource, CourseCatalog {
       'QZDATASOFTJddJJVIJY29uZGl0aW9uR3JvdXAlMjIlM0ElNUIlN0IlMjJsaW5rJTIy'
       'JTNBJTIyYW5kJTIyJTJDJTIyY29uZGl0aW9uJTIyJTNBJTVCJTVEJTdEyTTECTTE';
 
+  // -------------------------------------------------------------------------
+  // 评教（学生教学评价，XSMH2101）。请求体的拼法见 evaluation.dart。
+  // -------------------------------------------------------------------------
+
+  static Uri _evaluation(String method) => _endpoint(
+      'pjxt/xsd/pjxt_xsjxpj/$method', 'XSMH2101',
+      'jw.pjxt.pjxtInfo.controller.XsmhJxpjController.$method');
+
+  /// 全部评教批次，学期新的在前。
+  Future<List<EvaluationBatch>> evaluationBatches() async => parseEvaluationBatches(await _post(
+      _evaluation('findYxPjpcList'),
+      {'page': jwPage('[{ "field": "jczy013id", "sortType": "desc"}]', _noConditions, size: 30)}));
+
+  /// 该批次是否已对本人禁止评教。
+  Future<bool> evaluationForbidden(EvaluationBatch batch) async => parseEvaluationForbidden(
+      await _post(_evaluation('findXsdPjkzInfo'), forbiddenQuery(batch, _noConditions)));
+
+  /// 该批次里待评的课，一位教师一行。
+  Future<List<EvaluationCourse>> evaluationCourses(EvaluationBatch batch) async => parseEvaluationCourses(
+      await _post(_evaluation('findXsdPjdataInfo'), coursesQuery(batch, _noConditions)));
+
+  /// 一门课的问卷与保存过的答案（没保存过是 null）。
+  Future<(Questionnaire, EvaluationAnswers?)> evaluationForm(
+      EvaluationBatch batch, EvaluationCourse course) async {
+    final form = parseQuestionnaire(
+        await _post(_evaluation('findXspkZbdataInfo'), questionnaireQuery(batch, course)));
+    final saved = parseSavedAnswers(
+        await _post(_evaluation('findPjAnswer'), savedAnswersQuery(batch, course)), form);
+    return (form, saved);
+  }
+
+  /// 保存一门课的答案。可以反复保存，提交前都能改。
+  Future<void> saveEvaluation(EvaluationBatch batch, EvaluationCourse course, Questionnaire form,
+      EvaluationAnswers answers) async {
+    jwData(await _post(_evaluation('addUpdateXspkAnswer'), saveBody(batch, course, form, answers)));
+  }
+
+  /// 此刻是否在网上操作的时间范围内。网页提交前先问这个。
+  Future<bool> evaluationWindowOpen(EvaluationBatch batch) async =>
+      parseWindowOpen(await _post(_evaluation('findXswsczsjkz'), windowQuery(batch)));
+
+  /// 提交几门已保存的课。提交后不能再改。
+  Future<void> submitEvaluations(EvaluationBatch batch, List<EvaluationCourse> courses) async {
+    jwData(await _post(_evaluation('PjjgSubmit'), submitBody(batch, courses)));
+  }
+
   /// 丢掉本机存的课表与学期清单。换身份时用。
   Future<void> clearCache() => _cache.clear();
 
@@ -316,21 +363,13 @@ class UndergraduateRepository implements TimetableSource, CourseCatalog {
 
   /// 主修方案下全部学期的成绩。
   ///
-  /// 先问能不能看（没评教的看不了），再取表。请求体照抄网页：`pyfa007id` 1 是主修，
-  /// `jczy013id` 空数组是全部学期；`conditions` 是网页把「无筛选条件」编码出来的
-  /// 那一串，原样带上。`pageSize` 也照抄，但这个接口其实不分页：实测 30 一页回了
-  /// 77 行，九个学期全在里面。
+  /// 先问评教检查，再取表。没评教的课由服务端藏起，见 [withheldClasses]。请求体
+  /// 照抄网页：`pyfa007id` 1 是主修，`jczy013id` 空数组是全部学期。`pageSize` 也照
+  /// 抄，但这个接口其实不分页：实测 30 一页回了 77 行，九个学期全在里面。
   Future<UndergradTranscript> transcript() async {
-    final check = asJsonObject(
+    final withheld = withheldClasses(asJsonObject(
         (await _sessions.post(undergraduateSystem, _url('pjxtCheck'), const {}))
-            .data);
-    final code = (check['data'] as Map?)?['sfckcjcode'];
-    if (code != '1') {
-      if (check['errorCode'] != 'success') {
-        throw FormatException('评教检查返回 errorCode=${check['errorCode']}');
-      }
-      throw const EvaluationRequired();
-    }
+            .data));
 
     // 分项成绩（平时、期中、期末）的名字，网页拿它画表头。
     final names = parseComponentNames(asJsonObject((await _sessions.post(
@@ -345,18 +384,9 @@ class UndergraduateRepository implements TimetableSource, CourseCatalog {
             const {}))
         .data));
 
-    final response = await _sessions.post(undergraduateSystem, _url('findKccjList'), {
-      'pyfa007id': '1',
-      'jczy013id': <String>[],
-      'fxjczy005id': '',
-      'cjckflag': 'xsdcjck',
-      'page': {
-        'pageIndex': 1,
-        'pageSize': 30,
-        'orderBy': '[{"field":"jczy013id","sortType":"asc"}]',
-        'conditions': _noConditions,
-      },
-    });
-    return parseTranscript(asJsonObject(response.data), componentNames: names);
+    final response = await _sessions.post(undergraduateSystem, _url('findKccjList'),
+        transcriptQuery(_noConditions, withheld: withheld));
+    return parseTranscript(asJsonObject(response.data),
+        componentNames: names, withheld: withheld?.length ?? 0);
   }
 }

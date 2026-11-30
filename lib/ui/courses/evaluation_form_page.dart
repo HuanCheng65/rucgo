@@ -1,0 +1,513 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../design/components.dart';
+import '../../design/dialogs.dart';
+import '../../design/motion.dart';
+import '../../design/motion_kit.dart';
+import '../../design/page.dart';
+import '../../design/tokens.dart';
+import '../../l10n/l10n.dart';
+import '../../net/http_client.dart';
+import '../../state/dependencies.dart';
+import '../../state/evaluation.dart';
+import '../../systems/undergraduate/evaluation.dart';
+import '../async_view.dart';
+import '../failure.dart';
+
+/// 一门课的评价：问卷导言（收起），各题，底部合计分与「保存」。
+///
+/// 新开的课，必答的单选预先选好分值最高的一档，选答题与意见留空；保存过的回显
+/// 保存的答案。改了没保存就返回，答案留在内存里，再点进来还在。不可评（已提交、
+/// 不在时间内）时只读。
+class EvaluationFormPage extends ConsumerStatefulWidget {
+  const EvaluationFormPage({super.key, required this.batch, required this.course, required this.editable});
+
+  final EvaluationBatch batch;
+  final EvaluationCourse course;
+  final bool editable;
+
+  @override
+  ConsumerState<EvaluationFormPage> createState() => _EvaluationFormPageState();
+}
+
+class _EvaluationFormPageState extends ConsumerState<EvaluationFormPage> {
+  EvaluationAnswers? _answers;
+
+  /// 本地检查没过的题。
+  Set<String> _problems = {};
+
+  bool _saving = false;
+  bool _introOpen = false;
+
+  final _anchors = <String, GlobalKey>{};
+
+  String get _draftKey => EvaluationDrafts.key(widget.batch, widget.course);
+
+  /// 拿到问卷后定一次起点：没保存的草稿 → 保存过的 → 预选的默认答案。只读时不给
+  /// 默认答案：那会看起来像是已经这样评过。
+  EvaluationAnswers _start(Questionnaire form, EvaluationAnswers? saved) =>
+      _answers ??= (widget.editable ? ref.read(evaluationDraftsProvider)[_draftKey]?.copy() : null) ??
+          saved?.copy() ??
+          (widget.editable ? defaultAnswers(form) : EvaluationAnswers());
+
+  void _change(void Function(EvaluationAnswers a) edit, String question) {
+    setState(() {
+      edit(_answers!);
+      _problems = {..._problems}..remove(question);
+    });
+    ref.read(evaluationDraftsProvider.notifier).put(_draftKey, _answers!.copy());
+  }
+
+  Future<void> _save(Questionnaire form) async {
+    final l10n = L10n.of(context);
+    final answers = _answers!;
+    final problems = checkAnswers(widget.batch, form, answers);
+    if (problems.isNotEmpty) {
+      setState(() => _problems = {
+            for (final p in problems)
+              if (p case MissingAnswer(:final question) || MissingOptionText(:final question)) question.key,
+          });
+      final message = switch (problems.first) {
+        MissingAnswer(:final question) => l10n.evaluationMissing(question.number),
+        MissingOptionText(:final question) => l10n.evaluationMissingText(question.number),
+        AllSameOption() => l10n.evaluationAllSame,
+      };
+      final first = switch (problems.first) {
+        MissingAnswer(:final question) || MissingOptionText(:final question) => _anchors[question.key]?.currentContext,
+        AllSameOption() => null,
+      };
+      if (first != null && first.mounted) {
+        await Scrollable.ensureVisible(first,
+            duration: Motion.of(context, Motion.page), curve: Motion.pageCurve, alignment: 0.2);
+      }
+      if (!mounted) return;
+      HapticFeedback.lightImpact();
+      ScaffoldMessenger.of(context).showRucSnackBar(message, replace: true);
+      return;
+    }
+    setState(() => _saving = true);
+    final result = await AsyncValue.guard(() => ref
+        .read(undergraduateRepositoryProvider)
+        .saveEvaluation(widget.batch, widget.course, form, answers));
+    if (!mounted) return;
+    setState(() => _saving = false);
+    switch (result) {
+      case AsyncData():
+        ref.read(evaluationDraftsProvider.notifier).drop(_draftKey);
+        ref.invalidate(evaluationRoundProvider(widget.batch));
+        Navigator.of(context).pop(true);
+      case AsyncError(error: SessionExpired(:final system)):
+        await signIn(context, ref, system);
+      case AsyncError(:final error):
+        await showRucNotice(
+          context,
+          title: l10n.evaluationSaveFailedTitle,
+          body: errorReason(l10n, error),
+          close: l10n.actionGotIt,
+        );
+      case AsyncLoading():
+        throw StateError('AsyncValue.guard 不会返回加载中');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final t = context.type;
+    final c = context.colors;
+    final value = ref.watch(evaluationFormProvider((widget.batch, widget.course)));
+    final loaded = value.value;
+    final form = loaded?.$1;
+    if (loaded != null) _start(loaded.$1, loaded.$2);
+    final meta = [widget.course.teacher, widget.course.className].where((s) => s.isNotEmpty).join(' · ');
+
+    return Scaffold(
+      body: RucPage(
+        title: widget.course.name,
+        longTitle: true,
+        header: meta.isEmpty
+            ? null
+            : Padding(
+                padding: const EdgeInsets.only(bottom: Gap.m),
+                child: Text(meta, style: t.label),
+              ),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        padding: const EdgeInsets.only(bottom: Gap.xl),
+        bottomBar: form == null || !widget.editable
+            ? null
+            : Padding(
+                padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.s, pageInset, Gap.l),
+                child: Row(
+                  children: [
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(l10n.evaluationTotal, style: t.rowMeta.copyWith(color: c.textSecondary)),
+                        RucSwitcher(
+                          fast: true,
+                          alignment: Alignment.centerLeft,
+                          child: Text(_score(totalScore(form, _answers!)),
+                              key: ValueKey(totalScore(form, _answers!)), style: t.figureM),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(width: Gap.xl),
+                    Expanded(
+                      child: RucButton(
+                        label: l10n.evaluationSave,
+                        primary: true,
+                        busy: _saving,
+                        onPressed: () => _save(form),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+        children: [
+          RucAsync(
+            value: value,
+            onRetry: () => ref.invalidate(evaluationFormProvider((widget.batch, widget.course))),
+            data: (_) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: _body(context, form!),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _body(BuildContext context, Questionnaire form) {
+    final l10n = L10n.of(context);
+    final t = context.type;
+    final c = context.colors;
+    final answers = _answers!;
+    final out = <Widget>[];
+
+    if (form.intro.isNotEmpty) {
+      out
+        ..add(RucGroupedItem(
+          first: true,
+          last: true,
+          child: InkWell(
+            onTap: () => setState(() => _introOpen = !_introOpen),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(Gap.l + 2, Gap.m, Gap.l, Gap.m),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(child: Text(l10n.evaluationIntro, style: t.rowTitle)),
+                      AnimatedRotation(
+                        turns: _introOpen ? 0.5 : 0,
+                        duration: Motion.of(context, Motion.enter),
+                        curve: Motion.enterCurve,
+                        child: Icon(Icons.expand_more_rounded, color: c.textTertiary),
+                      ),
+                    ],
+                  ),
+                  RucExpand(
+                    open: _introOpen,
+                    builder: (context) => Padding(
+                      padding: const EdgeInsets.only(top: Gap.s),
+                      child: Text(form.intro, style: t.body.copyWith(color: c.textSecondary)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ))
+        ..add(const SizedBox(height: Gap.m));
+    }
+
+    // 连着的题合成一块白底；标题行（父级题）断开，自己写成组名。
+    var run = <Question>[];
+    void flush() {
+      for (final (i, q) in run.indexed) {
+        out.add(RucGroupedItem(
+          first: i == 0,
+          last: i == run.length - 1,
+          child: RucExpand(
+            open: questionActive(form, answers, q),
+            builder: (context) => _QuestionView(
+              key: _anchors.putIfAbsent(q.key, GlobalKey.new),
+              question: q,
+              answers: answers,
+              editable: widget.editable,
+              problem: _problems.contains(q.key),
+              onChange: (edit) => _change(edit, q.key),
+            ),
+          ),
+        ));
+      }
+      if (run.isNotEmpty) out.add(const SizedBox(height: Gap.m));
+      run = [];
+    }
+
+    for (final q in form.questions) {
+      if (q.answerable) {
+        run.add(q);
+        continue;
+      }
+      flush();
+      out.add(Padding(
+        padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.s, pageInset, Gap.s),
+        child: Text([q.number, q.title].where((s) => s.isNotEmpty).join(' '), style: t.label),
+      ));
+    }
+    flush();
+    return out;
+  }
+}
+
+/// 分数写成「92.5」「100」，不写「100.0」。
+String _score(num value) {
+  final rounded = (value * 100).round() / 100;
+  return rounded == rounded.roundToDouble() ? '${rounded.round()}' : '$rounded';
+}
+
+/// 一道题：题号与题目，下面是作答处。没答的必答题题目下写一行红字。
+class _QuestionView extends StatelessWidget {
+  const _QuestionView({
+    super.key,
+    required this.question,
+    required this.answers,
+    required this.editable,
+    required this.problem,
+    required this.onChange,
+  });
+
+  final Question question;
+  final EvaluationAnswers answers;
+  final bool editable;
+  final bool problem;
+  final ValueChanged<void Function(EvaluationAnswers)> onChange;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final t = context.type;
+    final c = context.colors;
+    final q = question;
+    final key = q.key;
+    final Widget input = switch (q.kind!) {
+      QuestionKind.single => _Choices(
+          options: q.options,
+          picked: {?answers.single[key]},
+          enabled: editable,
+          onTap: (o) => onChange((a) {
+            // 单选再点一次不取消，与网页一致。
+            a.single[key] = o;
+          }),
+        ),
+      QuestionKind.multiple => _Choices(
+          options: q.options,
+          picked: {...?answers.multiple[key]},
+          enabled: editable,
+          onTap: (o) => onChange((a) {
+            final list = a.multiple[key] ??= [];
+            list.contains(o) ? list.remove(o) : list.add(o);
+          }),
+        ),
+      QuestionKind.pair => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _TextInput(
+              label: l10n.evaluationSatisfied,
+              value: answers.text[key] ?? '',
+              maxLength: 250,
+              enabled: editable,
+              onChanged: (v) => onChange((a) => a.text[key] = v),
+            ),
+            const SizedBox(height: Gap.m),
+            _TextInput(
+              label: l10n.evaluationUnsatisfied,
+              value: answers.second[key] ?? '',
+              maxLength: 250,
+              enabled: editable,
+              onChanged: (v) => onChange((a) => a.second[key] = v),
+            ),
+          ],
+        ),
+      QuestionKind.text => _TextInput(
+          value: answers.text[key] ?? '',
+          maxLength: 500,
+          enabled: editable,
+          onChanged: (v) => onChange((a) => a.text[key] = v),
+        ),
+    };
+    // 选了要附文字的选项：在选项下面给一栏。
+    final picked = switch (q.kind) {
+      QuestionKind.single => [?answers.single[key]],
+      QuestionKind.multiple => answers.multiple[key] ?? const <String>[],
+      _ => const <String>[],
+    };
+    final extras = [for (final o in q.options) if (o.needsText && picked.contains(o.key)) o];
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Gap.l + 2, Gap.m, Gap.l, Gap.m),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text.rich(
+            TextSpan(children: [
+              if (q.number.isNotEmpty) TextSpan(text: '${q.number} ', style: TextStyle(color: c.textSecondary)),
+              TextSpan(text: q.title),
+              if (q.role == QuestionRole.required && editable) TextSpan(text: ' *', style: TextStyle(color: c.brand)),
+            ]),
+            style: t.rowTitle,
+          ),
+          const SizedBox(height: Gap.s + 2),
+          input,
+          for (final o in extras) ...[
+            const SizedBox(height: Gap.m),
+            _TextInput(
+              label: o.textHint.isEmpty ? o.label : '${o.label}（${o.textHint}）',
+              value: answers.optionText[(key, o.key)] ?? '',
+              maxLength: 250,
+              enabled: editable,
+              onChanged: (v) => onChange((a) => a.optionText[(key, o.key)] = v),
+            ),
+          ],
+          RucExpand(
+            open: problem,
+            builder: (context) => Padding(
+              padding: const EdgeInsets.only(top: Gap.s),
+              child: Text(extras.isEmpty ? l10n.evaluationAnswerThis : l10n.evaluationFillText,
+                  style: t.rowMeta.copyWith(color: c.brand)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 选项平铺成胶囊，与办事表单的选项同一种：选中黑底白字，其余浅灰底。
+class _Choices extends StatelessWidget {
+  const _Choices({required this.options, required this.picked, required this.enabled, required this.onTap});
+
+  final List<QuestionOption> options;
+  final Set<String> picked;
+  final bool enabled;
+  final ValueChanged<String> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    return Wrap(
+      spacing: Gap.s,
+      runSpacing: Gap.s,
+      children: [
+        for (final o in options)
+          AnimatedContainer(
+            duration: Motion.of(context, Motion.press),
+            curve: Motion.pressCurve,
+            decoration: ShapeDecoration(
+              color: picked.contains(o.key) ? c.textPrimary : c.surfaceMuted,
+              shape: const StadiumBorder(),
+            ),
+            child: Material(
+              type: MaterialType.transparency,
+              shape: const StadiumBorder(),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: !enabled
+                    ? null
+                    : () {
+                        HapticFeedback.selectionClick();
+                        onTap(o.key);
+                      },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s),
+                  child: Text(
+                    o.label,
+                    style: picked.contains(o.key)
+                        ? t.button.copyWith(color: c.surface)
+                        : t.rowTitle.copyWith(color: enabled ? null : c.textSecondary),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// 一栏文字：浅灰底，上面可带一个小标题。
+class _TextInput extends StatefulWidget {
+  const _TextInput({
+    this.label,
+    required this.value,
+    required this.maxLength,
+    required this.enabled,
+    required this.onChanged,
+  });
+
+  final String? label;
+  final String value;
+  final int maxLength;
+  final bool enabled;
+  final ValueChanged<String> onChanged;
+
+  @override
+  State<_TextInput> createState() => _TextInputState();
+}
+
+class _TextInputState extends State<_TextInput> {
+  late final _controller = TextEditingController(text: widget.value);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final t = context.type;
+    final c = context.colors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (widget.label case final label?) ...[
+          Text(label, style: t.rowMeta.copyWith(color: c.textSecondary)),
+          const SizedBox(height: Gap.xs),
+        ],
+        DecoratedBox(
+          decoration: ShapeDecoration(color: c.surfaceMuted, shape: rucShape(Radii.control)),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Gap.m, vertical: Gap.s + 2),
+            child: TextField(
+              controller: _controller,
+              onChanged: widget.onChanged,
+              readOnly: !widget.enabled,
+              style: t.body,
+              minLines: 1,
+              maxLines: 6,
+              maxLength: widget.maxLength,
+              maxLengthEnforcement: MaxLengthEnforcement.enforced,
+              buildCounter: (_, {required currentLength, required isFocused, maxLength}) => null,
+              keyboardType: TextInputType.multiline,
+              decoration: InputDecoration(
+                isDense: true,
+                border: InputBorder.none,
+                contentPadding: EdgeInsets.zero,
+                hintText: widget.enabled ? l10n.evaluationTextHint : null,
+                hintStyle: t.body.copyWith(color: c.textTertiary),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}

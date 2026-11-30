@@ -7,7 +7,7 @@ import 'dart:convert';
 import '../net/http_client.dart';
 import '../systems/booking/booking.dart';
 import '../systems/reserve/reserve.dart';
-import '../systems/undergraduate/transcript.dart';
+import '../systems/undergraduate/evaluation.dart';
 import 'assistant_data.dart';
 import 'chat.dart';
 import 'hall_filling.dart';
@@ -248,8 +248,8 @@ class RefTable {
 String describeFailure(Object error) => switch (error) {
       SecondFactorRequired() => '需要完成二次身份验证。请用户在 App 里重新登录并完成验证后再问。',
       SessionExpired() => '登录已失效。请用户在 App 里重新登录后再问。',
-      EvaluationRequired() => '还没有完成评教，学校系统暂不开放成绩。请用户先在教务系统完成评教。',
       BookingRejected(:final message) => '预约系统拒绝了请求：$message',
+      JwRejected(:final message) => '教务系统拒绝了请求：$message',
       ReserveRejected(:final message) => '办事大厅拒绝了请求：$message',
       _ when isOffline(error) => '无法连接学校系统。请用户检查网络（部分系统需要校园网）后重试。',
       _ => '出错了：$error',

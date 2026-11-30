@@ -6,7 +6,9 @@ import '../../design/menu.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../state/identity.dart';
 import '../../state/portal.dart';
+import '../../systems/portal/identity.dart';
 import '../../systems/portal/service_app.dart';
 import '../async_view.dart';
 import 'capabilities.dart';
@@ -84,6 +86,9 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
     );
   }
 
+  /// 当前身份的培养层次：有的功能只给本科身份，见 [AppFeature.undergraduateOnly]。
+  StudyLevel? get _level => ref.watch(accountProvider).value?.current.level;
+
   List<Widget> _body(BuildContext context, List<ServiceApp> all) {
     // 办不了的不显示。带着它们只会让人白点一次再看到「无权限访问」。
     final mine = [for (final app in all) if (app.allowed) app]
@@ -106,7 +111,7 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
           app,
     ];
     final apps = [
-      for (final feature in features)
+      for (final feature in featuresFor(_level))
         if (feature.label(l10n).contains(_query)) feature,
     ];
     if (hits.isEmpty && apps.isEmpty) {
@@ -156,7 +161,7 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
           for (final group in FeatureGroup.values) ...[
             _SectionLabel(text: featureGroupLabel(l10n, group)),
             _FeatureGrid(
-                features: [for (final f in features) if (f.group == group) f]),
+                features: [for (final f in featuresFor(_level)) if (f.group == group) f]),
           ],
           _SectionLabel(
             text: l10n.servicesSchool,

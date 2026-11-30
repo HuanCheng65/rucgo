@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/misc.dart' show ProviderOrFamily;
 import '../../../l10n/l10n.dart';
 import '../../../state/academic.dart';
 import '../../../state/booking.dart';
+import '../../../state/evaluation.dart';
 import '../../../state/grade_watch.dart';
 import '../../../state/graduate.dart';
 import '../../../state/hall.dart';
@@ -12,6 +13,7 @@ import '../../../state/portal.dart';
 import '../../../state/smartcard.dart';
 import '../../../state/sports.dart';
 import '../../../state/term_calendar.dart';
+import '../../../systems/portal/identity.dart';
 import '../../../systems/smartcard/smartcard.dart';
 import '../../card/pay_code_page.dart';
 import '../../card/scan_flow.dart';
@@ -125,6 +127,10 @@ class TileLimits {
 }
 
 AppFeature _feature(String id) => features.firstWhere((f) => f.id == id);
+
+/// 这块磁贴当前身份能不能放：对应的功能只给本科身份的（评教），别的身份不列。
+bool tileAvailable(TileSpec spec, StudyLevel? level) =>
+    features.where((f) => f.id == spec.id).firstOrNull?.availableTo(level) ?? true;
 
 /// 磁贴作为一个功能入口：图标与名字照搬功能登记处，点了打开那个功能。
 TileSpec _featureTile(String id, TileCategory category) {
@@ -312,6 +318,20 @@ final List<TileSpec> tileSpecs = [
     size: (2, 2),
     build: (extent) => ExamTile(extent: extent),
     refresh: () => TileRefresh([examsProvider]),
+  ),
+  // 评教只在期末那三周有事，适合叠在别的磁贴下面：批次开着、还有没提交的课时进入
+  // 「注意」，最后三天算紧急。
+  _infoTile(
+    'evaluation',
+    category: TileCategory.classes,
+    min: (1, 1),
+    max: (4, 3),
+    size: (2, 2),
+    build: (extent) => EvaluationTile(extent: extent),
+    level: evaluationLevel,
+    glance: evaluationGlance,
+    refresh: () => TileRefresh([evaluationReminderProvider],
+        roots: [evaluationBatchesProvider, evaluationRoundProvider]),
   ),
   _infoTile(
     'freeRooms',

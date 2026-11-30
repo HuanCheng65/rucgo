@@ -86,10 +86,14 @@ class UndergradTerm {
 }
 
 class UndergradTranscript {
-  const UndergradTranscript(this.terms);
+  const UndergradTranscript(this.terms, {this.withheld = 0});
 
   /// 新学期在前。
   final List<UndergradTerm> terms;
+
+  /// 还没评教、学校暂不给成绩的课有几门（`pjxtCheck` 的 `kthList`）。这几门不在
+  /// [terms] 里。
+  final int withheld;
 
   /// 已取得的总学分：各学期 `zxf` 之和，与网页「各学期汇总」那一行一致。
   num get earnedCredits =>
@@ -108,19 +112,43 @@ class UndergradTranscript {
   }
 }
 
-/// 还没评教，看不了成绩（`pjxtCheck` 回的 `sfckcjcode` 不是 `"1"`）。
+/// 评教检查（`pjxtCheck`）的结果：能看全部成绩时是 null，否则是没评教的课堂号
+/// （`kthList`），原样转交给成绩查询。
 ///
-/// 不当成「没有成绩」：空着一页会让人以为成绩没出。
-class EvaluationRequired implements Exception {
-  const EvaluationRequired();
-
-  @override
-  String toString() => 'EvaluationRequired';
+/// 网页并不因为没评教就整张不给看：它把 `kthList` 放进 `findKccjList` 的请求体再
+/// 查，服务端只藏起这几门。
+List<Object?>? withheldClasses(Map<String, dynamic> body) {
+  if (body['errorCode'] != 'success') {
+    throw FormatException('评教检查返回 errorCode=${body['errorCode']}');
+  }
+  final data = body['data'];
+  if (data is! Map) throw FormatException('评教检查的 data 不是对象：${data.runtimeType}');
+  if (data['sfckcjcode'] == '1') return null;
+  final list = data['kthList'];
+  if (list is! List) {
+    throw FormatException('评教检查说不能全看（sfckcjcode=${data['sfckcjcode']}），却没给 kthList');
+  }
+  return list;
 }
+
+/// `findKccjList` 的请求体。[withheld] 见 [withheldClasses]，网页把它展平到顶层。
+Map<String, Object?> transcriptQuery(String conditions, {List<Object?>? withheld}) => {
+      'pyfa007id': '1',
+      'jczy013id': <String>[],
+      'fxjczy005id': '',
+      'cjckflag': 'xsdcjck',
+      'kthList': ?withheld,
+      'page': {
+        'pageIndex': 1,
+        'pageSize': 30,
+        'orderBy': '[{"field":"jczy013id","sortType":"asc"}]',
+        'conditions': conditions,
+      },
+    };
 
 /// 解析 `findKccjList` 的返回。[componentNames] 见 [parseComponentNames]。
 UndergradTranscript parseTranscript(Map<String, dynamic> body,
-    {Map<String, String> componentNames = const {}}) {
+    {Map<String, String> componentNames = const {}, int withheld = 0}) {
   if (body['errorCode'] != 'success') {
     throw FormatException('成绩查询返回 errorCode=${body['errorCode']}');
   }
@@ -182,5 +210,5 @@ UndergradTranscript parseTranscript(Map<String, dynamic> body,
   if (pending.isNotEmpty) {
     throw FormatException('最后一个学期「$pendingTerm」没有汇总行');
   }
-  return UndergradTranscript(terms.reversed.toList());
+  return UndergradTranscript(terms.reversed.toList(), withheld: withheld);
 }

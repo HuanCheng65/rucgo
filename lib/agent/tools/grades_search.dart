@@ -58,9 +58,12 @@ class GradesSearchTool extends AgentTool {
           '当前身份不是本科生或研究生（培养层次：${level?.name ?? '未知'}），学校系统里没有可查的成绩。请告诉用户切换到学生身份后再查。'),
     };
     final overall = transcript?.gpa?.toStringAsFixed(2);
+    // 没评教的课学校不给成绩，也不在这份清单里。
+    final hidden = transcript?.withheld ?? 0;
+    final withheld = hidden == 0 ? null : '另有 $hidden 门课还没评教，学校暂不给出成绩；用户可在 App 的「评教」里完成';
 
     if (terms.isEmpty) {
-      return const ToolOutput(data: {'terms': [], 'note': '学校系统里还没有任何成绩'});
+      return ToolOutput(data: {'terms': const [], 'note': '学校系统里还没有任何成绩', 'withheld': ?withheld});
     }
 
     if (course != null) {
@@ -74,6 +77,7 @@ class GradesSearchTool extends AgentTool {
           'course_query': course,
           'matches': hits,
           if (hits.isEmpty) 'note': '所有学期里都没有名字含「$course」的课',
+          'withheld': ?withheld,
         },
         counts: {DataKind.grades: hits.length},
       );
@@ -92,6 +96,7 @@ class GradesSearchTool extends AgentTool {
                 'gpa': ?t.gpa,
               },
           ],
+          'withheld': ?withheld,
         },
         counts: {DataKind.grades: terms.fold(0, (sum, t) => sum + t.rows.length)},
       );
@@ -108,6 +113,7 @@ class GradesSearchTool extends AgentTool {
         'overall_gpa': ?overall,
         'courses': [for (final r in picked.rows) r.json],
         'note': '这里只有已经登分的课；本学期选了但不在列表里的，就是还没出成绩',
+        'withheld': ?withheld,
       },
       counts: {DataKind.grades: picked.rows.length},
       cards: [

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../l10n/l10n.dart';
+import '../../systems/portal/identity.dart';
 import '../activities/activities_page.dart';
 import '../booking/booking_page.dart';
 import '../booking/my_reservations_page.dart';
@@ -10,6 +11,7 @@ import '../card/fee_sheets.dart';
 import '../card/water_code_sheet.dart';
 import '../courses/course_search_page.dart';
 import '../courses/credit_progress_page.dart';
+import '../courses/evaluation_page.dart';
 import '../courses/exams_page.dart';
 import '../courses/free_rooms_page.dart';
 import '../courses/grades_page.dart';
@@ -40,6 +42,7 @@ class AppFeature {
     required this.icon,
     required this.label,
     required this.open,
+    this.undergraduateOnly = false,
   });
 
   /// 认它用的名字。也是「今天」页上同一个功能那块磁贴的名字，见 [tileSpecs]。
@@ -51,7 +54,15 @@ class AppFeature {
 
   /// 打开它。多数是推一页，用水码、网费是一张底部面板。
   final Future<void> Function(BuildContext) open;
+
+  /// 只有本科身份有（评教）。别的身份在服务页、搜索、磁贴库与助手里都看不到它。
+  final bool undergraduateOnly;
+
+  bool availableTo(StudyLevel? level) => !undergraduateOnly || level == StudyLevel.undergraduate;
 }
+
+/// 当前身份用得上的功能。身份还没取到时，只给人人都有的。
+List<AppFeature> featuresFor(StudyLevel? level) => [for (final f in features) if (f.availableTo(level)) f];
 
 Future<void> _push(BuildContext context, Widget page) => Navigator.of(context)
     .push(MaterialPageRoute<void>(builder: (_) => page));
@@ -63,6 +74,14 @@ final features = <AppFeature>[
     icon: Icons.grading_rounded,
     label: (l10n) => l10n.gradesTitle,
     open: (context) => _push(context, const GradesPage()),
+  ),
+  AppFeature(
+    id: 'evaluation',
+    group: FeatureGroup.study,
+    icon: Icons.rate_review_outlined,
+    label: (l10n) => l10n.evaluationTitle,
+    open: (context) => _push(context, const EvaluationPage()),
+    undergraduateOnly: true,
   ),
   AppFeature(
     id: 'creditProgress',

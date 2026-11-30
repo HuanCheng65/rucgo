@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/misc.dart';
 
 import '../../../state/academic.dart';
 import '../../../state/booking.dart';
+import '../../../state/evaluation.dart';
 import '../../../state/grade_watch.dart';
 import '../../../state/hall.dart';
 import '../../../state/portal.dart';
@@ -17,6 +18,7 @@ import '../../../systems/portal/notice.dart';
 import '../../../systems/portal/schedule.dart';
 import '../../../systems/smartcard/smartcard.dart';
 import '../../../systems/sports/traffic.dart';
+import '../../../systems/undergraduate/evaluation.dart';
 import '../../../systems/undergraduate/exams.dart';
 import '../../../systems/undergraduate/free_rooms.dart';
 import '../../../systems/watch.dart';
@@ -240,5 +242,25 @@ List<Override> tileSampleOverrides(DateTime now) {
               thirdParty: false),
         ]),
     hallUpdatesProvider.overrideWith((ref) async => const []),
+    // 还剩五天，三门没提交，其中一门已保存。
+    evaluationReminderProvider.overrideWith((ref) async {
+      String stamp(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')} 00:00:00';
+      final batch = EvaluationBatch({
+        'id': 'sample',
+        'pjpc_name': '期末评教',
+        'kssj': stamp(today.subtract(const Duration(days: 14))),
+        'jssj': stamp(today.add(const Duration(days: 5))),
+        'pjdffscode': '1',
+      });
+      EvaluationCourse course(String name, bool saved) =>
+          EvaluationCourse({'ids': name, 'kc_name': name, 'sfsavecode': saved ? '1' : '0', 'sfsubmitcode': '0'});
+      return EvaluationReminder(
+        round: EvaluationRound(batch: batch, forbidden: false, courses: [
+          course('并行计算', true),
+          course('数据库系统概论', false),
+          course('大学体育（羽毛球）', false),
+        ]),
+      );
+    }),
   ];
 }

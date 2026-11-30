@@ -18,6 +18,7 @@ import '../../../l10n/l10n.dart';
 import '../../../net/http_client.dart';
 import '../../../state/academic.dart';
 import '../../../state/booking.dart';
+import '../../../state/evaluation.dart';
 import '../../../state/grade_watch.dart';
 import '../../../state/hall.dart';
 import '../../../state/portal.dart';
@@ -37,6 +38,7 @@ import '../../card/electricity_page.dart';
 import '../../format.dart';
 import '../../notices/open_notice.dart';
 import '../upcoming_reservations.dart';
+import 'tile_levels.dart';
 import 'tile_options.dart';
 import 'tile_surface.dart';
 
@@ -1960,6 +1962,90 @@ class ApplicationsTile extends ConsumerWidget {
       rows: [
         for (final a in items)
           _Row(text: a.name, trailing: state(a), marked: updatedKeys.contains(a.watchKey)),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 评教
+// ---------------------------------------------------------------------------
+
+/// 开着的评教批次里还没提交的课，见 [evaluationReminderProvider]。
+///
+/// 一年里只有期末那三周有事：平时一句「暂无待评课程」，适合叠在别的磁贴下面，
+/// 有事时进入「注意」，智能叠放自动翻上来。
+class EvaluationTile extends ConsumerWidget {
+  const EvaluationTile({super.key, required this.extent});
+
+  final TileExtent extent;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = L10n.of(context);
+    final t = context.type;
+    final label = l10n.evaluationTitle;
+    final value = ref.watch(evaluationReminderProvider);
+    if (!value.showsValue) {
+      return TileState(
+        value: value,
+        onRetry: () => ref.invalidate(evaluationBatchesProvider),
+        extent: extent,
+        label: label,
+      );
+    }
+    final reminder = value.requireValue;
+    if (reminder == null) {
+      return TileFrame(extent: extent, label: label, body: _Note(l10n.tileEvaluationNone, extent: extent));
+    }
+    final pending = reminder.pending;
+    final days = evaluationDaysText(l10n, reminder.batch.daysLeft(DateTime.now()));
+    final count = l10n.tileCourseCount(pending.length);
+    if (extent.single) {
+      return TileFrame(extent: extent, label: label, body: _Figure(Text(count, style: t.figureS)));
+    }
+    if (extent.w == 1) {
+      return TileFrame(
+        extent: extent,
+        label: label,
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _Figure(Text('${pending.length}', style: t.figureL)),
+            Text(days, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.rowMeta),
+          ],
+        ),
+      );
+    }
+    if (extent.h == 1) {
+      return TileFrame(
+        extent: extent,
+        label: label,
+        meta: days,
+        body: _Line(lead: count, text: pending.map((c) => c.name).join('、')),
+      );
+    }
+    if (extent.w == 2 && extent.h == 2) {
+      return _figureTile(
+        context,
+        extent: extent,
+        label: label,
+        detail: days,
+        figure: (style) =>
+            FigureWithUnit(figure: '${pending.length}', unit: l10n.evaluationPendingUnit, style: style),
+      );
+    }
+    return TileFrame(
+      extent: extent,
+      label: label,
+      meta: '$days · ${l10n.evaluationPendingCount(pending.length)}',
+      rows: [
+        for (final c in pending)
+          _Row(
+            text: c.name,
+            trailing: c.saved ? l10n.evaluationSectionSaved : l10n.evaluationSectionUnsaved,
+          ),
       ],
     );
   }

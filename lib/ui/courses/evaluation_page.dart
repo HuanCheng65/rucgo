@@ -1,0 +1,516 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../design/components.dart';
+import '../../design/dialogs.dart';
+import '../../design/motion.dart';
+import '../../design/motion_kit.dart';
+import '../../design/page.dart';
+import '../../design/tokens.dart';
+import '../../l10n/l10n.dart';
+import '../../net/http_client.dart';
+import '../../state/dependencies.dart';
+import '../../state/evaluation.dart';
+import '../../state/graduate.dart';
+import '../../systems/undergraduate/evaluation.dart';
+import '../async_view.dart';
+import '../browser/browser.dart';
+import '../card/card_format.dart';
+import '../failure.dart';
+import '../format.dart';
+import 'evaluation_form_page.dart';
+
+/// 「评教」：本科期末的学生教学评价。从成绩页的提示、「今天」页的评教磁贴、服务页
+/// 「学习」里进来。
+///
+/// 主角是还有几门没提交、哪天截止。下面按状态分三组：已保存待提交的（可勾选，底部
+/// 一键提交）、还没评的、已提交的。规则照网页：每门先保存（可反复改），再在列表里
+/// 勾选提交，提交后不能改。
+class EvaluationPage extends ConsumerStatefulWidget {
+  const EvaluationPage({super.key});
+
+  @override
+  ConsumerState<EvaluationPage> createState() => _EvaluationPageState();
+}
+
+class _EvaluationPageState extends ConsumerState<EvaluationPage> {
+  /// 用户点选的批次；没点过就看 [defaultBatch]。
+  EvaluationBatch? _picked;
+
+  /// 勾选要提交的课，按 id。
+  final _selected = <String>{};
+
+  bool _submitting = false;
+  bool _savingAll = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final batches = ref.watch(evaluationBatchesProvider);
+    final now = DateTime.now();
+    final batch = switch (batches) {
+      AsyncValue(:final value?) => _picked != null && value.contains(_picked) ? _picked : defaultBatch(value, now),
+      _ => null,
+    };
+    final round = batch == null ? null : ref.watch(evaluationRoundProvider(batch));
+    final editable = batch != null &&
+        batch.byIndicator &&
+        batch.isOpen(now) &&
+        round?.value?.forbidden == false;
+    final submittable = editable ? round!.requireValue.submittable : const <EvaluationCourse>[];
+    // 刷新后已不能提交的（刚提交了、被改回未保存），不再算勾选。
+    final selected = [for (final c in submittable) if (_selected.contains('${c.id}')) c];
+
+    return Scaffold(
+      body: RucPage(
+        title: l10n.evaluationTitle,
+        onRefresh: () async {
+          ref.invalidate(evaluationBatchesProvider);
+          if (batch != null) {
+            ref.invalidate(evaluationRoundProvider(batch));
+            await ref.read(evaluationRoundProvider(batch).future).then((_) {}, onError: (Object _) {});
+          }
+        },
+        padding: const EdgeInsets.only(bottom: Gap.xxl),
+        bottomBar: submittable.isEmpty
+            ? null
+            : Padding(
+                padding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, Gap.l),
+                child: RucButton(
+                  label: selected.isEmpty
+                      ? l10n.evaluationSubmit
+                      : l10n.evaluationSubmitCount(selected.length),
+                  primary: true,
+                  busy: _submitting,
+                  onPressed: selected.isEmpty || _savingAll ? null : () => _submit(batch!, selected),
+                ),
+              ),
+        children: [
+          RucAsync(
+            value: batches,
+            onRetry: () => ref.invalidate(evaluationBatchesProvider),
+            data: (list) => batch == null
+                ? RucMessage(text: l10n.evaluationNoBatch)
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (list.length > 1) _BatchPicker(batches: list, current: batch, onPick: _pick),
+                      RucAsync(
+                        value: round!,
+                        onRetry: () => ref.invalidate(evaluationRoundProvider(batch)),
+                        data: (round) => _round(context, round, now, editable, named: list.length == 1),
+                      ),
+                    ],
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _pick(EvaluationBatch batch) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _picked = batch;
+      _selected.clear();
+    });
+  }
+
+  /// [named]：只有一个批次、上面没有批次可选时，主角块里写上批次名。
+  Widget _round(BuildContext context, EvaluationRound round, DateTime now, bool editable, {required bool named}) {
+    final l10n = L10n.of(context);
+    final batch = round.batch;
+    if (!batch.byIndicator) {
+      return RucMessage(
+        text: l10n.evaluationUseWeb,
+        actionLabel: l10n.evaluationOpenJw,
+        onAction: () => openInApp(context, Uri.parse('https://jw.ruc.edu.cn/'), l10n.evaluationOpenJw),
+      );
+    }
+    final status = round.forbidden
+        ? l10n.evaluationForbidden
+        : batch.notStarted(now)
+            ? l10n.evaluationStartsOn(formatDate(l10n, batch.start, now: now))
+            : !batch.isOpen(now)
+                ? l10n.evaluationEnded(formatDate(l10n, batch.lastDay, now: now))
+                : null;
+    final submittable = round.submittable;
+    final unsaved = round.unsaved;
+    final submitted = [for (final c in round.courses) if (c.submitted) c];
+    final allSelected = submittable.isNotEmpty && submittable.every((c) => _selected.contains('${c.id}'));
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _Summary(round: round, now: now, status: status, named: named),
+        if (!round.forbidden && round.courses.isEmpty) RucMessage(text: l10n.evaluationEmpty),
+        if (editable && unsaved.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
+            child: RucButton(
+              label: l10n.evaluationSaveAll(unsaved.length),
+              icon: Icons.thumb_up_alt_outlined,
+              busy: _savingAll,
+              onPressed: _submitting ? null : () => _saveAll(batch, unsaved),
+            ),
+          ),
+        if (submittable.isNotEmpty)
+          _Section(
+            label: l10n.evaluationSectionSaved,
+            action: editable
+                ? RucTextButton(
+                    label: allSelected ? l10n.evaluationSelectNone : l10n.evaluationSelectAll,
+                    onPressed: () {
+                      HapticFeedback.selectionClick();
+                      setState(() => allSelected
+                          ? _selected.clear()
+                          : _selected.addAll([for (final c in submittable) '${c.id}']));
+                    },
+                  )
+                : null,
+            courses: submittable,
+            selected: editable ? _selected : null,
+            onToggle: (c) {
+              HapticFeedback.selectionClick();
+              setState(() => _selected.contains('${c.id}') ? _selected.remove('${c.id}') : _selected.add('${c.id}'));
+            },
+            onOpen: (c) => _open(batch, c, editable),
+          ),
+        if (unsaved.isNotEmpty)
+          _Section(
+            label: l10n.evaluationSectionUnsaved,
+            courses: unsaved,
+            onOpen: (c) => _open(batch, c, editable),
+          ),
+        if (submitted.isNotEmpty)
+          _Section(
+            label: l10n.evaluationSectionSubmitted,
+            courses: submitted,
+            onOpen: (c) => _open(batch, c, false),
+          ),
+      ],
+    );
+  }
+
+  Future<void> _open(EvaluationBatch batch, EvaluationCourse course, bool editable) async {
+    final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(
+      builder: (_) => EvaluationFormPage(batch: batch, course: course, editable: editable && !course.submitted),
+    ));
+    if (saved == true && mounted) {
+      ScaffoldMessenger.of(context).showRucSnackBar(L10n.of(context).evaluationSavedOne(course.name), replace: true);
+    }
+  }
+
+  Future<void> _saveAll(EvaluationBatch batch, List<EvaluationCourse> courses) async {
+    final l10n = L10n.of(context);
+    setState(() => _savingAll = true);
+    final result = await AsyncValue.guard(() => saveAllWithDefaults(ref, batch, courses));
+    if (!mounted) return;
+    setState(() => _savingAll = false);
+    switch (result) {
+      case AsyncData(value: final done):
+        if (done.skipped.isNotEmpty) {
+          await showRucNotice(
+            context,
+            title: done.saved.isEmpty ? l10n.evaluationNoneSaved : l10n.evaluationSavedCount(done.saved.length),
+            body: l10n.evaluationSkipped(done.skipped.map((c) => c.name).join('、')),
+            close: l10n.actionGotIt,
+          );
+        } else {
+          ScaffoldMessenger.of(context).showRucSnackBar(l10n.evaluationSavedCount(done.saved.length), replace: true);
+        }
+      case AsyncError(error: SessionExpired(:final system)):
+        await signIn(context, ref, system);
+      case AsyncError(:final error):
+        await showRucNotice(
+          context,
+          title: l10n.evaluationSaveFailedTitle,
+          body: errorReason(l10n, error),
+          close: l10n.actionGotIt,
+        );
+      case AsyncLoading():
+        throw StateError('AsyncValue.guard 不会返回加载中');
+    }
+  }
+
+  /// 照网页：先问是否在网上操作的时间范围内，再确认，再提交。
+  Future<void> _submit(EvaluationBatch batch, List<EvaluationCourse> courses) async {
+    final l10n = L10n.of(context);
+    final repo = ref.read(undergraduateRepositoryProvider);
+    setState(() => _submitting = true);
+    final open = await AsyncValue.guard(() => repo.evaluationWindowOpen(batch));
+    if (!mounted) return;
+    setState(() => _submitting = false);
+    if (open case AsyncError(:final error)) return _failed(l10n, error);
+    if (open.value != true) {
+      await showRucNotice(context, title: l10n.evaluationOutOfWindow, close: l10n.actionGotIt);
+      return;
+    }
+    final ok = await showRucConfirm(
+      context,
+      title: l10n.evaluationSubmitTitle,
+      body: l10n.evaluationSubmitBody(courses.length),
+      confirm: l10n.evaluationSubmit,
+      dismiss: l10n.actionCancel,
+    );
+    if (!ok || !mounted) return;
+    setState(() => _submitting = true);
+    final result = await AsyncValue.guard(() => repo.submitEvaluations(batch, courses));
+    if (!mounted) return;
+    setState(() => _submitting = false);
+    ref
+      ..invalidate(evaluationRoundProvider(batch))
+      ..invalidate(undergradTranscriptProvider);
+    if (result case AsyncError(:final error)) return _failed(l10n, error);
+    _selected.clear();
+    ScaffoldMessenger.of(context).showRucSnackBar(l10n.evaluationSubmitted(courses.length), replace: true);
+  }
+
+  Future<void> _failed(L10n l10n, Object error) async {
+    if (error is SessionExpired) {
+      await signIn(context, ref, error.system);
+      return;
+    }
+    await showRucNotice(
+      context,
+      title: l10n.evaluationSubmitFailedTitle,
+      body: errorReason(l10n, error),
+      close: l10n.actionGotIt,
+    );
+  }
+}
+
+/// 几个批次之间切换。新的在前。
+class _BatchPicker extends StatelessWidget {
+  const _BatchPicker({required this.batches, required this.current, required this.onPick});
+
+  final List<EvaluationBatch> batches;
+  final EvaluationBatch current;
+  final ValueChanged<EvaluationBatch> onPick;
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.m),
+        child: Row(
+          children: [
+            for (final b in batches) ...[
+              RucChip(label: b.name, selected: b == current, onPressed: () => onPick(b)),
+              const SizedBox(width: Gap.s),
+            ],
+          ],
+        ),
+      );
+}
+
+/// 主角：还有几门没提交，哪天截止。与成绩页顶上那块同一种深色块。
+class _Summary extends StatelessWidget {
+  const _Summary({required this.round, required this.now, required this.status, required this.named});
+
+  final EvaluationRound round;
+  final DateTime now;
+
+  /// 写不写批次名：上面已有批次可选时，选中的那个就是，不再重复。
+  final bool named;
+
+  /// 不能评的原因（还没开始、已结束、被禁评）。能评时为 null。
+  final String? status;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final c = context.colors;
+    final t = context.type;
+    final batch = round.batch;
+    final soft = c.surface.withValues(alpha: 0.7);
+    final left = batch.daysLeft(now);
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: pageInset),
+      padding: const EdgeInsets.all(Gap.xl + 2),
+      decoration: ShapeDecoration(color: c.textPrimary, shape: rucShape(Radii.card)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (named) ...[
+            Text(batch.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.label.copyWith(color: soft)),
+            const SizedBox(height: Gap.s),
+          ],
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: round.forbidden
+                    ? Text(status!, style: t.heading.copyWith(color: c.surface))
+                    : FigureWithUnit(
+                        figure: '${round.pending.length}',
+                        unit: l10n.evaluationPendingUnit,
+                        style: t.figureXL.copyWith(color: c.surface),
+                        color: c.surface,
+                      ),
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    status != null && !round.forbidden
+                        ? status!
+                        : left <= 0
+                            ? l10n.evaluationLastDay
+                            : l10n.evaluationDaysLeft(left),
+                    style: t.rowTitle.copyWith(color: c.surface, fontWeight: FontWeight.w600),
+                  ),
+                  Text(
+                    l10n.evaluationDeadline(formatDate(l10n, batch.lastDay, now: now)),
+                    style: t.rowMeta.copyWith(color: soft),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 一组课：组名（右侧可带一个文字动作），下面一门一行。
+class _Section extends StatelessWidget {
+  const _Section({
+    required this.label,
+    required this.courses,
+    required this.onOpen,
+    this.action,
+    this.selected,
+    this.onToggle,
+  });
+
+  final String label;
+  final Widget? action;
+  final List<EvaluationCourse> courses;
+  final ValueChanged<EvaluationCourse> onOpen;
+
+  /// 给了就是可勾选的一组，行首一个勾选圈。
+  final Set<String>? selected;
+  final ValueChanged<EvaluationCourse>? onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.type;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.xl, pageInset - Gap.s, action == null ? Gap.s : 0),
+          child: Row(
+            children: [
+              Expanded(child: Text(label, style: t.label)),
+              ?action,
+            ],
+          ),
+        ),
+        for (final (i, course) in courses.indexed)
+          RucGroupedItem(
+            first: i == 0,
+            last: i == courses.length - 1,
+            child: _CourseRow(
+              course: course,
+              checked: selected?.contains('${course.id}'),
+              onToggle: onToggle == null ? null : () => onToggle!(course),
+              onTap: () => onOpen(course),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// 一门课：课名，教师与课堂，保存过的给出总评分。
+class _CourseRow extends StatelessWidget {
+  const _CourseRow({required this.course, required this.onTap, this.checked, this.onToggle});
+
+  final EvaluationCourse course;
+  final VoidCallback onTap;
+
+  /// null 表示这一行不能勾选。
+  final bool? checked;
+  final VoidCallback? onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final c = context.colors;
+    final t = context.type;
+    final meta = [course.teacher, course.className].where((s) => s.isNotEmpty).join(' · ');
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(checked == null ? Gap.l + 2 : Gap.xs, Gap.m, Gap.l, Gap.m),
+        child: Row(
+          children: [
+            if (checked case final bool on)
+              Semantics(
+                checked: on,
+                label: l10n.evaluationSelectCourse(course.name),
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: onToggle,
+                  child: SizedBox(
+                    width: 44,
+                    height: 44,
+                    child: Center(child: _Check(on: on)),
+                  ),
+                ),
+              ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(course.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.rowTitle),
+                  if (meta.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(meta, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.rowMeta.copyWith(color: c.textSecondary)),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: Gap.m),
+            if (course.score case final score?)
+              Text(score, style: t.figureM)
+            else
+              Icon(Icons.chevron_right_rounded, color: c.textTertiary),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 勾选圈：选中是黑底白勾，与选中的格子、开关同一种；没选是一圈描边。
+class _Check extends StatelessWidget {
+  const _Check({required this.on});
+
+  final bool on;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return AnimatedContainer(
+      duration: Motion.of(context, Motion.press),
+      curve: Motion.pressCurve,
+      width: 22,
+      height: 22,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: on ? c.textPrimary : Colors.transparent,
+        border: Border.all(color: on ? c.textPrimary : c.textTertiary, width: 1.6),
+      ),
+      child: RucSwitcher(
+        fast: true,
+        child: on
+            ? Icon(Icons.check_rounded, key: const ValueKey(true), size: 15, color: c.surface)
+            : const SizedBox.shrink(key: ValueKey(false)),
+      ),
+    );
+  }
+}

@@ -1,0 +1,139 @@
+/// 本科期末评教。研究生身份没有评教，见 [evaluationReminderProvider]。
+library;
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../systems/portal/identity.dart';
+import '../systems/undergraduate/evaluation.dart';
+import 'dependencies.dart';
+import 'identity.dart';
+
+/// 全部评教批次，学期新的在前。「今天」页的评教磁贴也读它，所以不随页面丢。
+final evaluationBatchesProvider = FutureProvider<List<EvaluationBatch>>((ref) {
+  ref.watch(signInEpochProvider);
+  return ref.watch(undergraduateRepositoryProvider).evaluationBatches();
+}, name: 'evaluationBatches');
+
+/// 评教页默认看的批次：此刻开着的；没有开着的，就是还没开始的里最早的；都过了，
+/// 就是最近一个。一个批次都没有时为 null。
+EvaluationBatch? defaultBatch(List<EvaluationBatch> batches, DateTime now) =>
+    batches.where((b) => b.isOpen(now)).firstOrNull ??
+    (batches.where((b) => b.notStarted(now)).toList()..sort((a, b) => a.start.compareTo(b.start)))
+        .firstOrNull ??
+    batches.firstOrNull;
+
+/// 一个批次里本人的情况：是否被禁评、各门课评到哪了。
+class EvaluationRound {
+  const EvaluationRound({required this.batch, required this.forbidden, required this.courses});
+
+  final EvaluationBatch batch;
+  final bool forbidden;
+
+  /// 服务端给的顺序。
+  final List<EvaluationCourse> courses;
+
+  /// 还没提交的。
+  List<EvaluationCourse> get pending => [for (final c in courses) if (!c.submitted) c];
+
+  /// 已保存、可以提交的。
+  List<EvaluationCourse> get submittable => [for (final c in courses) if (c.saved && !c.submitted) c];
+
+  /// 还没保存过的。
+  List<EvaluationCourse> get unsaved => [for (final c in courses) if (!c.saved && !c.submitted) c];
+}
+
+/// 网页的做法：先问禁评，被禁就不进列表。这里同样被禁时不取课程。
+final evaluationRoundProvider =
+    FutureProvider.family<EvaluationRound, EvaluationBatch>((ref, batch) async {
+  ref.watch(signInEpochProvider);
+  final repo = ref.watch(undergraduateRepositoryProvider);
+  if (await repo.evaluationForbidden(batch)) {
+    return EvaluationRound(batch: batch, forbidden: true, courses: const []);
+  }
+  return EvaluationRound(batch: batch, forbidden: false, courses: await repo.evaluationCourses(batch));
+}, name: 'evaluationRound');
+
+/// 一门课的问卷，与它保存过的答案（没保存过是 null）。打开那门课时取，离开就丢。
+final evaluationFormProvider = FutureProvider.autoDispose
+    .family<(Questionnaire, EvaluationAnswers?), (EvaluationBatch, EvaluationCourse)>((ref, key) {
+  ref.watch(signInEpochProvider);
+  return ref.watch(undergraduateRepositoryProvider).evaluationForm(key.$1, key.$2);
+}, name: 'evaluationForm');
+
+/// 「今天」页要提醒的评教：此刻开着的批次里还有没提交的课。
+class EvaluationReminder {
+  const EvaluationReminder({required this.round});
+
+  final EvaluationRound round;
+
+  EvaluationBatch get batch => round.batch;
+  List<EvaluationCourse> get pending => round.pending;
+}
+
+/// 没有要提醒的（不是本科身份、没有开着的批次、被禁评、都提交了）是 null。
+///
+/// 先看身份再碰教务：研究生在本科教务里没有评教，也不该替他去问。
+final evaluationReminderProvider = FutureProvider<EvaluationReminder?>((ref) async {
+  final level = (await ref.watch(accountProvider.future)).current.level;
+  if (level != StudyLevel.undergraduate) return null;
+  final now = DateTime.now();
+  final open = (await ref.watch(evaluationBatchesProvider.future)).where((b) => b.isOpen(now)).firstOrNull;
+  if (open == null) return null;
+  final round = await ref.watch(evaluationRoundProvider(open).future);
+  if (round.forbidden || round.pending.isEmpty) return null;
+  return EvaluationReminder(round: round);
+}, name: 'evaluationReminder');
+
+/// 「全部好评并保存」做完的情况。
+class BulkSaveResult {
+  const BulkSaveResult({required this.saved, required this.skipped});
+
+  /// 已按默认答案保存的。
+  final List<EvaluationCourse> saved;
+
+  /// 问卷里有默认答案给不出的题（见 [defaultBlocker]），要本人逐门填的。
+  final List<EvaluationCourse> skipped;
+}
+
+/// 一门一门地按默认答案保存 [courses]，不并发：学校系统对频繁请求会限流。
+///
+/// 中途哪一门保存失败就停在那里、把错误抛出去；已经保存的不撤回，列表刷新后看
+/// 得到。
+Future<BulkSaveResult> saveAllWithDefaults(
+    WidgetRef ref, EvaluationBatch batch, List<EvaluationCourse> courses) async {
+  final repo = ref.read(undergraduateRepositoryProvider);
+  final saved = <EvaluationCourse>[];
+  final skipped = <EvaluationCourse>[];
+  try {
+    for (final course in courses) {
+      final (form, _) = await repo.evaluationForm(batch, course);
+      if (defaultBlocker(batch, form) != null) {
+        skipped.add(course);
+        continue;
+      }
+      await repo.saveEvaluation(batch, course, form, defaultAnswers(form));
+      // 之前点进去改过、没保存的，已经被这次保存盖过了。
+      ref.read(evaluationDraftsProvider.notifier).drop(EvaluationDrafts.key(batch, course));
+      saved.add(course);
+    }
+  } finally {
+    ref.invalidate(evaluationRoundProvider(batch));
+  }
+  return BulkSaveResult(saved: saved, skipped: skipped);
+}
+
+/// 改了还没保存的答案，按「批次/课」存在内存里：从表单退回列表再点进来，填过的还在。
+/// 保存成功就丢掉。不落盘：评教是一次坐下来做完的事，跨重启留草稿不值得。
+class EvaluationDrafts extends Notifier<Map<String, EvaluationAnswers>> {
+  @override
+  Map<String, EvaluationAnswers> build() => const {};
+
+  static String key(EvaluationBatch batch, EvaluationCourse course) => '${batch.id}/${course.id}';
+
+  void put(String key, EvaluationAnswers answers) => state = {...state, key: answers};
+
+  void drop(String key) => state = {...state}..remove(key);
+}
+
+final evaluationDraftsProvider =
+    NotifierProvider<EvaluationDrafts, Map<String, EvaluationAnswers>>(EvaluationDrafts.new, name: 'evaluationDrafts');

@@ -17,6 +17,7 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/assistant.dart';
 import '../failure.dart';
+import '../../state/identity.dart';
 import '../services/features.dart';
 import '../today/tiles/tile_specs.dart';
 import 'app_links.dart';
@@ -127,7 +128,9 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with SingleTicker
     _wake();
     ref.read(assistantChatProvider.notifier).send(
           text,
-          features: {for (final f in features) f.id: f.label(l10n)},
+          features: {
+            for (final f in featuresFor(ref.read(accountProvider).value?.current.level)) f.id: f.label(l10n),
+          },
           mainCampus: l10n.campusMain,
         );
   }
