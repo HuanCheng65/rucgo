@@ -26,19 +26,58 @@ void main() {
     expect(_off(m, RemiShape.cookie7), 0);
   });
 
-  test('待命一直在动：呼吸在 ±1.2% 之内，会眨眼', () {
+  test('待命：不呼吸；只在眨眼与看向的那几段在动，其余时间停着并说出还要等多久', () {
     final m = RemiMotion(RemiMood.idle);
-    var low = 1.0, high = 1.0, blink = 1.0;
-    for (var i = 0; i < 60 * 5; i++) {
+    expect(m.moving, isFalse);
+    expect(m.untilNext, closeTo(2.4, 1e-9));
+    var still = 0, busy = 0;
+    var blink = 1.0, left = 0.0;
+    for (var i = 0; i < 60 * 16; i++) {
       m.advance(1 / 60);
-      low = math.min(low, m.scale);
-      high = math.max(high, m.scale);
+      expect(m.scale, 1);
+      m.moving ? busy++ : still++;
       blink = math.min(blink, m.leftEyeScaleY);
+      left = math.min(left, m.lookX);
     }
-    expect(m.moving, isTrue);
-    expect(low, greaterThanOrEqualTo(0.988 - 1e-9));
-    expect(high, lessThanOrEqualTo(1.012 + 1e-9));
+    // 16 秒里：眨眼 3 次各 0.15 秒，看向 6 次各 0.4 秒，约 2.85 秒在动。
+    expect(busy / 60, closeTo(2.85, 0.2));
     expect(blink, lessThan(0.2));
+    expect(left, closeTo(-3, 1e-6));
+  });
+
+  test('待命：像界面那样停停走走跑上十分钟，每分钟出帧的时长不变', () {
+    final m = RemiMotion(RemiMood.idle);
+    final busy = List.filled(10, 0.0);
+    var t = 0.0;
+    var steps = 0;
+    while (t < 600 && steps++ < 200000) {
+      if (m.moving) {
+        m.advance(1 / 120);
+        busy[(t / 60).floor().clamp(0, 9)] += 1 / 120;
+        t += 1 / 120;
+      } else {
+        final wait = m.untilNext!;
+        expect(wait, greaterThan(0));
+        m.advance(wait);
+        t += wait;
+      }
+    }
+    expect(t, greaterThanOrEqualTo(600), reason: '时钟没有走下去');
+    // 一分钟约 13 次眨眼（各 0.15 秒）与 22.5 次看向（各 0.4 秒），约 11 秒在动。
+    for (final b in busy) {
+      expect(b, closeTo(11, 1));
+    }
+  });
+
+  test('待命：停着时跳过等待的那段，样子不变', () {
+    final m = RemiMotion(RemiMood.idle);
+    _run(m, 3);
+    final x = m.lookX;
+    final wait = m.untilNext!;
+    expect(wait, greaterThan(0));
+    m.advance(wait);
+    expect(m.lookX, closeTo(x, 1e-6));
+    expect(m.moving, isTrue);
   });
 
   test('想：420 毫秒变成九瓣饼干，转起来，眼睛往右上看、纵向 0.8', () {

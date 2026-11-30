@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -9,7 +10,7 @@ import '../../design/tokens.dart';
 
 /// Remi 此刻在做什么。外形、眼睛与动作都由它定。
 enum RemiMood {
-  /// 待命：慢慢呼吸，隔一会儿眨眼、左右看一眼。
+  /// 待命：隔一会儿眨眼、左右看一眼。只在这几下动的时候出帧。
   idle,
 
   /// 在听：眼睛睁大，外形跟着节奏起伏。
@@ -32,8 +33,8 @@ enum RemiMood {
 ///
 /// 画在 100×100 的画布上再缩放到 [size]。外形用文字主色，眼睛挖成背景色，不加渐
 /// 变、高光、描边与阴影。一个 [Ticker] 驱动，每一帧只重画，不重建 widget；没有在
-/// 动的东西时 Ticker 停下（完成、出错的样子落定以后），所以一长串已答完的回答各带
-/// 一个也不费电。一开始就是完成或出错的，直接画落定的样子，不补放那一下。开了系统
+/// 动的东西时 Ticker 停下：完成、出错的样子落定以后，以及待命时两次眨眼、看向之间
+/// （用定时器到点再开），所以底栏上常驻一个、一长串已答完的回答各带一个也不费电。一开始就是完成或出错的，直接画落定的样子，不补放那一下。开了系统
 /// 的「减少动态效果」时只画各状态的静态样子，不转、不变形、不眨眼。
 class Remi extends StatefulWidget {
   const Remi({super.key, required this.size, this.mood = RemiMood.idle, this.greetings = 0});
@@ -53,6 +54,9 @@ class _RemiState extends State<Remi> with SingleTickerProviderStateMixin {
   late final _motion = RemiMotion(widget.mood);
   Duration _last = Duration.zero;
 
+  /// 待命时等下一次眨眼或看向。
+  Timer? _wake;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -68,26 +72,36 @@ class _RemiState extends State<Remi> with SingleTickerProviderStateMixin {
     _run();
   }
 
-  /// 有东西要动就开 Ticker，没有就停。
+  /// 有东西要动就开 Ticker；没有就停，到下一次要动的时候再开。
   void _run() {
+    _wake?.cancel();
+    _wake = null;
     if (_motion.moving) {
       if (!_ticker.isActive) {
         _last = Duration.zero;
         _ticker.start();
       }
-    } else if (_ticker.isActive) {
-      _ticker.stop();
+      return;
+    }
+    if (_ticker.isActive) _ticker.stop();
+    if (_motion.untilNext case final double wait) {
+      _wake = Timer(Duration(microseconds: (wait * Duration.microsecondsPerSecond).ceil()), () {
+        // 停着的这段时间直接跳过去，到点时的样子与停下时一样。
+        _motion.advance(wait);
+        _run();
+      });
     }
   }
 
   void _tick(Duration elapsed) {
     _motion.advance((elapsed - _last).inMicroseconds / Duration.microsecondsPerSecond);
     _last = elapsed;
-    if (!_motion.moving) _ticker.stop();
+    if (!_motion.moving) _run();
   }
 
   @override
   void dispose() {
+    _wake?.cancel();
     _ticker.dispose();
     _motion.dispose();
     super.dispose();
@@ -145,7 +159,12 @@ class RemiMotion extends ChangeNotifier {
   static const greeting = 1.6;
   static const idleBlink = 4.6;
   static const thinkBlink = 3.0;
+  static const blinkLength = 0.15;
   static const glance = 8.0;
+  static const glanceMove = 0.4;
+
+  /// 一轮左右看里三次移动开始的时刻：往左、往右、回正。其余时间停在原处。
+  static const glanceMoves = [2.4, 4.4, 6.4];
   static const workStep = 0.75;
   static const scanHalf = 1.3;
 
@@ -173,7 +192,7 @@ class RemiMotion extends ChangeNotifier {
   /// 外形转过的角度。
   double rotation = 0;
 
-  /// 外形的整体缩放（呼吸、在听、完成时的弹）。
+  /// 外形的整体缩放（在听、完成时的弹）。
   double scale = 1;
 
   double _moodAt = 0;
@@ -251,7 +270,8 @@ class RemiMotion extends ChangeNotifier {
   /// 还有没有在动的东西。没有了就不必再推进。
   bool get moving {
     if (_reduced) return false;
-    if (_mood case RemiMood.idle || RemiMood.listening || RemiMood.thinking || RemiMood.working) return true;
+    if (_mood case RemiMood.listening || RemiMood.thinking || RemiMood.working) return true;
+    if (_mood == RemiMood.idle && _idleUntilNext() == 0) return true;
     return now - _morphAt < morph ||
         now - _popAt < pop ||
         !_doneReturned ||
@@ -259,6 +279,29 @@ class RemiMotion extends ChangeNotifier {
         _greeting ||
         rotation != 0 ||
         [_lookX, _lookY, _eyeX, _eyeY, _eyesOn, _smileOn, _flatOn].any((t) => t.busy(now));
+  }
+
+  /// 待命时离下一次眨眼或看向还有几秒；正在眨、正在看是 0。别的状态为空。
+  double? get untilNext => !_reduced && _mood == RemiMood.idle ? _idleUntilNext() : null;
+
+  double _idleUntilNext() {
+    final since = now - _moodAt;
+    final b = since % idleBlink;
+    const blinkAt = idleBlink - blinkLength;
+    var wait = b >= blinkAt ? 0.0 : blinkAt - b;
+    final g = since % glance;
+    for (final start in glanceMoves) {
+      if (g >= start && g < start + glanceMove) return 0;
+      if (g < start) {
+        wait = math.min(wait, start - g);
+        break;
+      }
+    }
+    // 一轮里最后一次移动之后，等下一轮的第一次。
+    if (g >= glanceMoves.last + glanceMove) wait = math.min(wait, glance - g + glanceMoves.first);
+    // 定时器跳到点上时，浮点误差可能差一丝没到；当作已经到了。否则时钟大了以后加上
+    // 这一丝也不变，定时器会一直空转、每次都要一帧。
+    return wait < 1e-6 ? 0 : wait;
   }
 
   /// 往前走 [dt] 秒，算出这一刻的样子。
@@ -301,7 +344,6 @@ class RemiMotion extends ChangeNotifier {
 
     // 缩放。
     scale = switch (_mood) {
-      RemiMood.idle when !_greeting => 1 + 0.012 * math.sin(now * 1.6),
       RemiMood.listening => 1 + 0.03 * (math.sin(now * 7) * math.sin(now * 2.3)).abs(),
       _ => 1.0,
     };
@@ -322,7 +364,7 @@ class RemiMotion extends ChangeNotifier {
       switch (_mood) {
         case RemiMood.idle:
           blinkLeft = blinkRight = _blink(since, idleBlink);
-          dx = _keyframes(since % glance, glance, const [(0, 0), (0.3, 0), (0.38, -3), (0.55, -3), (0.62, 3), (0.8, 3), (0.88, 0), (1, 0)]);
+          dx = _keyframes(since % glance, glance, const [(0, 0), (2.4 / 8, 0), (2.8 / 8, -3), (4.4 / 8, -3), (4.8 / 8, 3), (6.4 / 8, 3), (6.8 / 8, 0), (1, 0)]);
         case RemiMood.thinking:
           blinkLeft = blinkRight = _blink(since, thinkBlink);
         case RemiMood.working:
@@ -413,9 +455,11 @@ class RemiMotion extends ChangeNotifier {
     }
   }
 
-  /// 眨眼：一个周期的 91% 到 94% 压扁到 0.08，到周期末回来。
-  static double _blink(double t, double period) =>
-      _keyframes(t % period, period, const [(0, 1), (0.91, 1), (0.94, 0.08), (1, 1)]);
+  /// 眨眼：每个周期的最后 [blinkLength] 秒里压扁到 0.08 再回来。
+  static double _blink(double t, double period) {
+    final into = t % period - (period - blinkLength);
+    return into < 0 ? 1 : _keyframes(into, blinkLength, const [(0, 1), (0.4, 0.08), (1, 1)]);
+  }
 
   /// 按关键帧取值，两帧之间缓入缓出。[t] 落在 0 到 [period] 之间。
   static double _keyframes(double t, double period, List<(double, double)> frames) {

@@ -95,4 +95,17 @@ void main() {
     expect(_remi, findsNothing);
     expect(find.byKey(const ValueKey('stopped')), findsOneWidget);
   });
+
+  testWidgets('待命的 Remi：两次动作之间不要帧，到点再动', (tester) async {
+    await tester.pumpWidget(MaterialApp(theme: rucTheme(Brightness.light), home: const Remi(size: 38)));
+    await tester.pump();
+    expect(tester.binding.hasScheduledFrame, isFalse);
+    // 2.4 秒时第一次往左看。
+    await tester.pump(const Duration(milliseconds: 2450));
+    expect(tester.binding.hasScheduledFrame, isTrue);
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(tester.binding.hasScheduledFrame, isFalse);
+  });
 }
