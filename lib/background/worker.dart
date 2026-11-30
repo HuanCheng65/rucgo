@@ -133,10 +133,8 @@ class ForegroundRefresh {
   static Future<void> _refresh(ProviderContainer container) async {
     final preferences = container.read(preferencesProvider);
     try {
-      // 取到一半 App 被打开了：界面那边从磁盘读的罐子与设置，这边再写就会互相盖掉。
-    // 让出来，下一次由界面接手。
-    final outcome = await refreshAll(container,
-        yieldTo: () => IsolateNameServer.lookupPortByName(_foregroundPort) != null);
+      // 界面这一侧不让出：登记端口的正是自己，照后台的条件判断，第一步之前就会停下。
+      final outcome = await refreshAll(container);
       await RefreshRecord(DateTime.now(), outcome).write(preferences);
     } catch (e) {
       await RefreshRecord(DateTime.now(), RefreshOutcome.failed, '$e').write(preferences);
