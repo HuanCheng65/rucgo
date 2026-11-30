@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -355,7 +356,13 @@ class _HallFillViewState extends ConsumerState<HallFillView> {
         final submitted = filling.state == HallFillState.submitted;
         final fields = [for (final f in filling.fields) if (!filling.isConfirmation(f)) f];
         final tables = filling.tables;
-        final missing = [...filling.missing, ...filling.missingTables];
+        final attachments = filling.attachments;
+        final fieldSlots = {for (final a in attachments) if (a.table == null) a.id: a};
+        final missing = [
+          for (final f in filling.missing) f.label,
+          for (final t in filling.missingTables) t.label,
+          for (final a in filling.missingAttachments) filling.attachmentLabel(a),
+        ];
         final confirms = [
           for (final n in filling.notices) (title: n.title, content: n.content),
           for (final f in filling.confirmations)
@@ -373,15 +380,18 @@ class _HallFillViewState extends ConsumerState<HallFillView> {
                 child: Text(filling.matter.name, style: t.heading),
               ),
               for (final f in fields)
-                RucFieldRow(
-                  label: f.label,
-                  value: filling.textOf(f) ?? '',
-                  placeholder: l10n.assistantNotFilled,
-                  // 提交前要能逐字核对，长的换行显示全。
-                  wrap: true,
-                  onTap: f.editable && !submitted && !filling.busy ? () => _edit(f) : null,
-                ),
-              for (final table in tables)
+                if (fieldSlots[f.id] case final slot?)
+                  _AttachmentSlot(filling: filling, slot: slot, title: f.label, locked: submitted || filling.busy)
+                else
+                  RucFieldRow(
+                    label: f.label,
+                    value: filling.textOf(f) ?? '',
+                    placeholder: l10n.assistantNotFilled,
+                    // 提交前要能逐字核对，长的换行显示全。
+                    wrap: true,
+                    onTap: f.editable && !submitted && !filling.busy ? () => _edit(f) : null,
+                  ),
+              for (final table in tables) ...[
                 RucFieldRow(
                   label: table.label,
                   value: [
@@ -390,6 +400,16 @@ class _HallFillViewState extends ConsumerState<HallFillView> {
                   placeholder: l10n.assistantNotFilled,
                   wrap: true,
                 ),
+                for (final slot in attachments)
+                  if (slot.table?.id == table.id)
+                    _AttachmentSlot(
+                      filling: filling,
+                      slot: slot,
+                      title: slot.buttonText ?? slot.label,
+                      where: l10n.assistantFileRow(table.label, slot.row! + 1),
+                      locked: submitted || filling.busy,
+                    ),
+              ],
               if (confirms.isNotEmpty && !submitted) _Confirmations(items: confirms),
               Padding(
                 padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.s, Gap.xl, 0),
@@ -399,6 +419,17 @@ class _HallFillViewState extends ConsumerState<HallFillView> {
                     if (departments.isNotEmpty) l10n.assistantFillReviewer(departments),
                   ].join(''),
                   style: t.rowMeta.copyWith(color: c.textTertiary),
+                ),
+              ),
+              RucExpand(
+                open: missing.isNotEmpty && !submitted,
+                builder: (context) => Padding(
+                  padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.s, Gap.xl, 0),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: Text(l10n.assistantStillMissing(missing.join(l10n.listSeparator)),
+                        style: t.rowMeta.copyWith(color: c.textSecondary)),
+                  ),
                 ),
               ),
               RucExpand(
@@ -436,6 +467,132 @@ class _HallFillViewState extends ConsumerState<HallFillView> {
           ),
         );
       },
+    );
+  }
+}
+
+/// 一个文件位：标题、格式与大小要求、已选的文件（可移除），右上「选择文件」。
+/// 选文件只记在 [HallFilling] 里，按「提交申请」时才上传。
+class _AttachmentSlot extends StatelessWidget {
+  const _AttachmentSlot({
+    required this.filling,
+    required this.slot,
+    required this.title,
+    required this.locked,
+    this.where,
+  });
+
+  final HallFilling filling;
+  final HallFillAttachment slot;
+  final String title;
+
+  /// 重复表里的哪一行（「落户人员信息第 2 行」）。
+  final String? where;
+
+  /// 在提交或已提交：不能再选、再删。
+  final bool locked;
+
+  Future<void> _pick(BuildContext context) async {
+    final l10n = L10n.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final limits = slot.limits;
+    final file = await FilePicker.pickFile(
+      type: limits.extensions.isEmpty ? FileType.any : FileType.custom,
+      allowedExtensions: limits.extensions.isEmpty ? null : limits.extensions,
+    );
+    final path = file?.path;
+    if (file == null || path == null) return;
+    final size = file.lengthSync() ?? await file.length();
+    try {
+      filling.pick(slot, HallPickedFile(path: path, name: file.name, size: size));
+    } on AttachmentRefusal catch (refusal) {
+      messenger.showRucSnackBar(switch (refusal) {
+        AttachmentTooMany(:final max) => l10n.hallFileTooMany(max),
+        AttachmentWrongType(:final extension) => l10n.hallFileType(extension),
+        AttachmentTooLarge(:final megabytes) => l10n.hallFileTooLarge(megabytes),
+      });
+    }
+  }
+
+  /// 「图片、Word、PDF」这样的格式说法：扩展名按种类并起来，按首次出现的先后。
+  static String _formats(L10n l10n, List<String> extensions) {
+    final kinds = <String>{
+      for (final e in extensions)
+        switch (e) {
+          'jpg' || 'jpeg' || 'png' || 'gif' || 'bmp' => l10n.assistantFileKindImage,
+          'doc' || 'docx' => 'Word',
+          'xls' || 'xlsx' => 'Excel',
+          'ppt' || 'pptx' => 'PPT',
+          'zip' || 'rar' || '7z' => l10n.assistantFileKindArchive,
+          _ => e.toUpperCase(),
+        },
+    };
+    return kinds.join(l10n.listSeparator);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final c = context.colors;
+    final t = context.type;
+    final limits = slot.limits;
+    final files = filling.filesOf(slot);
+    final full = limits.maxCount > 0 && files.length >= limits.maxCount;
+    final rule = [
+      ?where,
+      if (limits.extensions.isNotEmpty) _formats(l10n, limits.extensions),
+      if (limits.maxMegabytes > 0) l10n.assistantFileMaxSize(limits.maxMegabytes),
+      if (limits.maxCount > 0) l10n.assistantFileMaxCount(limits.maxCount),
+    ].join(' · ');
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.s, Gap.s),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: t.rowTitle),
+                    const SizedBox(height: Gap.xs),
+                    Text(rule, style: t.rowMeta.copyWith(color: c.textTertiary)),
+                  ],
+                ),
+              ),
+              if (!locked && !full)
+                RucTextButton(
+                  label: files.isEmpty ? l10n.assistantPickFile : l10n.assistantPickAnother,
+                  onPressed: () => _pick(context),
+                ),
+            ],
+          ),
+          for (final f in files)
+            Padding(
+              padding: const EdgeInsets.only(top: Gap.xs),
+              child: Row(
+                children: [
+                  Icon(Icons.description_outlined, size: 18, color: c.textTertiary),
+                  const SizedBox(width: Gap.s),
+                  Expanded(
+                    child: Text(f.name, style: t.body.copyWith(color: c.textSecondary), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ),
+                  if (!locked)
+                    IconButton(
+                      tooltip: l10n.hallFileRemove,
+                      visualDensity: VisualDensity.compact,
+                      icon: Icon(Icons.close_rounded, size: 18, color: c.textTertiary),
+                      onPressed: () => filling.unpick(slot, f),
+                    )
+                  else
+                    const SizedBox(height: 40),
+                ],
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

@@ -134,5 +134,9 @@ abstract interface class AssistantData {
   /// 国家栏的国家列表，见 [HallRepository.countries]。
   Future<List<Map<String, dynamic>>> hallCountries();
 
+  /// 上传一个附件，返回附件栏里存的 `{name, url, id}`，见 [HallRepository.uploadAttachment]。
+  /// 只在用户按「提交申请」时调用。
+  Future<Map<String, Object>> hallUploadAttachment(String path, String name);
+
   Future<HallSubmitOutcome> hallSubmit(HallLaunch launch, Map<int, Map<String, Object?>> formData);
 }

@@ -14,11 +14,26 @@ import 'form.dart';
 
 /// 一处要用户改的地方。[key] 为 null 时是整张表的问题（验证规则的提示）。
 class DraftProblem {
-  const DraftProblem({required this.formId, required this.key, required this.message, this.blocking = true});
+  const DraftProblem({
+    required this.formId,
+    required this.key,
+    required this.message,
+    this.blocking = true,
+    this.row,
+    this.column,
+    this.missing = false,
+  });
 
   final int formId;
   final String? key;
   final String message;
+
+  /// 重复表里某一格的问题：[key] 是表，[row] 从 0 起，[column] 是列。
+  final int? row;
+  final String? column;
+
+  /// 必填而空着（其余是验证规则、字数）。
+  final bool missing;
 
   /// 拦不拦提交。只提醒的（验证规则 `errorlevel` 为 1）为假。
   final bool blocking;
@@ -146,6 +161,17 @@ class HallDraft {
     final status = cell['status'];
     if (status is! Map) return null;
     return (visible: status['isshow'] as bool?, required: status['required'] as bool?);
+  }
+
+  /// 重复表第 [row] 行 [column] 列被规则改过的属性（如附件列的按钮文字
+  /// `buttontext`），没改过为 null。
+  Map<String, Object?>? rowAttr(HallForm form, String table, int row, String column) {
+    final rows = _plugin(form, table)?.rows;
+    if (rows == null || row >= rows.length) return null;
+    final cell = rows[row]?[column];
+    if (cell is! Map) return null;
+    final attr = cell['attr'];
+    return attr is Map ? attr.cast<String, Object?>() : null;
   }
 
   /// 取走规则弹出的提示。
@@ -305,6 +331,9 @@ class HallDraft {
           formId: p.formId,
           key: p.key,
           blocking: p.blocking,
+          row: p.row,
+          column: p.column,
+          missing: p.kind == 'required',
           message: switch (p.kind) {
             'required' when p.row != null => missingInRow(p.row! + 1, labelOf(p.formId, p.column!)),
             'required' => missing(labelOf(p.formId, p.key)),

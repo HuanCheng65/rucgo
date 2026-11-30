@@ -492,6 +492,10 @@ class ProviderAssistantData implements AssistantData {
   Future<List<Map<String, dynamic>>> hallCountries() => _get(hallCountriesProvider.future);
 
   @override
+  Future<Map<String, Object>> hallUploadAttachment(String path, String name) =>
+      _container.read(hallRepositoryProvider).uploadAttachment(path, name);
+
+  @override
   Future<HallSubmitOutcome> hallSubmit(HallLaunch launch, Map<int, Map<String, Object?>> formData) async {
     try {
       return await _container.read(hallRepositoryProvider).submit(launch, formData);

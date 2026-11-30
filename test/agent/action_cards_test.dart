@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/hall_filling.dart';
 import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/sse.dart';
@@ -16,6 +17,7 @@ import 'package:rucgo/systems/hall/hall.dart';
 import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/systems/portal/schedule.dart';
 import 'package:rucgo/systems/reserve/reserve.dart';
+import 'package:rucgo/ui/assistant/action_cards.dart';
 import 'package:rucgo/ui/assistant/assistant_page.dart';
 import 'package:rucgo/ui/assistant/assistant_settings_page.dart';
 import 'package:rucgo/ui/today/tiles/tile_specs.dart';
@@ -332,6 +334,84 @@ void main() {
     expect(find.text('提交申请'), findsOneWidget);
     // 时间线里只写「提交申请」，不写流程号。
     expect(find.textContaining('9001'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('申请卡：附件给一个文件位，写明格式与大小；必选的没选时按钮置灰、写明还缺哪份；按提交才上传', (tester) async {
+    const matter = HallFormMatter(id: 346, name: '就业协议用印申请', departments: ['就业指导中心'], views: 10, guide: '', pcOnly: false);
+    Map<int, Map<String, Object?>>? sent;
+    final uploads = <String>[];
+    final launch = HallLaunch(
+      appId: 346,
+      name: matter.name,
+      forms: [
+        HallLaunchForm(
+          form: parseHallForm(syntheticForm([
+            {'key': 'Input_1', 'type': 'dInput', 'label': '联系电话', 'init': '', 'required': true, 'data': {'value': '0'}},
+            {
+              'key': 'File_1', 'type': 'dFile', 'label': '签章文件', 'init': [], 'required': true,
+              'data': {'maxNum': '1', 'MBlimit': '10', 'limitALL': ['jpg', 'png', 'doc', 'docx', 'pdf', 'zip']},
+            },
+          ]), const {}),
+          prefill: const {},
+        ),
+      ],
+      submitText: '',
+      successText: '',
+      departId: 1,
+      entry: matter.entry,
+    );
+    final data = FakeData(
+      level: () async => StudyLevel.undergraduate,
+      matters: () async => const [matter],
+      onHallLaunch: (_) async => launch,
+      onHallDraft: (l) async => HallDraft.start(
+        await LocalHallEngine.start(testEngineSources()),
+        [for (final f in l.forms) f.form as HallForm],
+        {for (final f in l.forms) (f.form as HallForm).id: f.prefill},
+        appId: l.appId,
+      ),
+      applications: () async => const [],
+      onHallUpload: (path, name) async {
+        uploads.add(path);
+        return {'name': name, 'url': 'https://service.ruc.edu.cn/site/attach/auth-download?file_id=7', 'id': 7};
+      },
+      onHallSubmit: (_, payload) async {
+        sent = payload;
+        return HallSubmitOutcome.done;
+      },
+    );
+    final model = ScriptedModel([
+      [calls([('c1', 'hall_search', {'query': '就业协议用印'})])],
+      [calls([('c2', 'hall_fill', {'matter': 'm_1', 'fields': {'联系电话': '13800000000'}})])],
+      [const TextDelta('联系电话已填好，请在卡片上选择盖章用的协议文件。'), done],
+    ]);
+    await _show(tester, AssistantPage(nav: _nav), data: data, model: model);
+    await _ask(tester, '帮我申请就业协议用印');
+    expect(find.text('签章文件'), findsOneWidget);
+    expect(find.text('图片、Word、PDF、压缩包 · 单个不超过 10 MB · 最多 1 个'), findsOneWidget);
+    expect(find.text('选择文件'), findsOneWidget);
+    expect(find.text('还缺：签章文件'), findsOneWidget);
+    final submit = find.widgetWithText(InkWell, '提交申请');
+    expect(tester.widget<InkWell>(submit.first).onTap, isNull);
+
+    final filling = tester.widget<HallFillView>(find.byType(HallFillView)).card.filling;
+    filling.pick(filling.attachments.single, HallPickedFile(path: '/x/三方协议.pdf', name: '三方协议.pdf', size: 2048));
+    await _settle(tester, 3);
+    expect(find.text('三方协议.pdf'), findsOneWidget);
+    // 只能传一个：选够了不再给「再选一个」。
+    expect(find.text('再选一个'), findsNothing);
+    expect(find.text('还缺：签章文件'), findsNothing);
+    expect(uploads, isEmpty);
+
+    await tester.tap(find.text('提交申请'));
+    await _settle(tester, 5);
+    expect(uploads, ['/x/三方协议.pdf']);
+    expect(sent![1]!['File_1'], [
+      {'name': '三方协议.pdf', 'url': 'https://service.ruc.edu.cn/site/attach/auth-download?file_id=7', 'id': 7},
+    ]);
+    expect(find.text('已提交，等待就业指导中心审核'), findsOneWidget);
+    expect(find.byTooltip('移除'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

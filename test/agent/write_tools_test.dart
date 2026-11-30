@@ -465,7 +465,12 @@ void main() {
       {'key': 'MultiInput_1', 'type': 'dmultiInputs', 'label': '借用户口办理事项', 'init': '', 'required': true, 'data': {}},
     ];
 
-    FakeData data(HallLaunch l, {List<HallApplication> Function()? applications, void Function(Map<int, Map<String, Object?>>)? submitted}) {
+    FakeData data(
+      HallLaunch l, {
+      List<HallApplication> Function()? applications,
+      void Function(Map<int, Map<String, Object?>>)? submitted,
+      Future<Map<String, Object>> Function(String path, String name)? upload,
+    }) {
       var calls = 0;
       return FakeData(
         matters: () async => const [matter],
@@ -481,8 +486,16 @@ void main() {
           submitted?.call(payload);
           return HallSubmitOutcome.done;
         },
+        onHallUpload: upload,
       );
     }
+
+    // 照语料里附件栏的设置：不限个数、单个 10 MB、限定格式。
+    Map<String, Object?> fileSettings({int maxNum = 0}) => {
+          'maxNum': maxNum,
+          'MBlimit': '10',
+          'limitALL': ['jpg', 'pdf'],
+        };
 
     test('按栏目名填：文字、单选、日期；系统带出的不填；缺的列出来', () async {
       final fillings = HallFillings();
@@ -657,7 +670,7 @@ void main() {
       expect(out['missing'], ['联系电话', '个人户口类型', '借用户口办理事项']);
     });
 
-    test('分步骤、要上传附件、只能电脑办的事项交给 app_open', () async {
+    test('分步骤、只能电脑办的事项交给 app_open', () async {
       Future<String?> failure(HallLaunch l, {HallFormMatter m = matter}) async {
         final fillings = HallFillings();
         addTearDown(fillings.dispose);
@@ -669,12 +682,6 @@ void main() {
       expect(await failure(launch(fields, steps: ['填写', '确认'])), contains('分 2 步'));
       // 只有一步的「分步骤」就是普通的表。
       expect(await failure(launch(fields, steps: ['申请'])), isNull);
-      expect(
-        await failure(launch([
-          {'key': 'File_1', 'type': 'dFile', 'label': '签章文件', 'init': [], 'required': true, 'data': {'filenum': 1, 'filesize': 10}},
-        ])),
-        anyOf(contains('签章文件'), contains('网页办理')),
-      );
       expect(
         await failure(launch(fields), m: const HallFormMatter(id: 1, name: 'x', departments: [], views: 0, guide: '', pcOnly: true)),
         contains('电脑端'),
@@ -894,34 +901,213 @@ void main() {
       expect((payload![1]!['RepeatTable_1'] as List)[1], {'Input_1': '线性代数', 'Input_2': [{'name': '', 'value': '1'}]});
     });
 
-    test('能增删行的重复表里有必填附件列时交给 app_open', () async {
-      final fillings = HallFillings();
-      addTearDown(fillings.dispose);
-      final definition = syntheticRepeatForm({'buttons': {'add': true}});
-      final plugins = jsonDecode(definition['plugins'] as String) as Map<String, dynamic>;
-      (plugins['rtplugins'] as Map)['Input_2'] = {
-        ...(plugins['rtplugins'] as Map)['Input_2'] as Map,
-        'type': 'dFile',
-        'attr': {'data': {'filenum': 1, 'filesize': 10}, 'style': {}},
-      };
-      final l = HallLaunch(
-        appId: 354,
-        name: matter.name,
-        forms: [
-          HallLaunchForm(
-            form: parseHallForm({...definition, 'plugins': jsonEncode(plugins)}, const {'Input_2': 'require'}),
-            prefill: const {},
-          ),
-        ],
-        submitText: '',
-        successText: '',
-        departId: 1,
-        entry: matter.entry,
-      );
-      final context = contextWith(data(l), fillings: fillings);
-      final ref = context.refs.put('m', 'false:354', matter);
-      final run = await _run(const HallFillTool(), context, {'matter': ref});
-      expect(run.failure, contains('经历的内容'));
+    group('附件', () {
+      final withFiles = [
+        ...fields.take(2),
+        {'key': 'File_1', 'type': 'dFile', 'label': '签章文件', 'init': [], 'required': true, 'data': fileSettings(maxNum: 1)},
+        {'key': 'File_2', 'type': 'dFile', 'label': '其他材料', 'init': [], 'data': fileSettings()},
+        {'key': 'File_3', 'type': 'dFile', 'label': '经办人上传', 'init': [], 'data': fileSettings()},
+      ];
+      const auth = {'File_3': 'front_readonly'};
+
+      test('附件不进 missing，列在 attachments；助手填不了；hall_submit 说还缺哪份', () async {
+        final fillings = HallFillings();
+        addTearDown(fillings.dispose);
+        final context = contextWith(data(launch(withFiles, auth: auth)), fillings: fillings);
+        final ref = context.refs.put('m', 'false:354', matter);
+        final run = await _run(const HallFillTool(), context, {
+          'matter': ref,
+          'fields': {'联系电话': '13800000000', '签章文件': '协议.pdf'},
+        });
+        expect(run.failure, isNull, reason: run.content);
+        final out = _json(run);
+        expect([for (final f in out['fields'] as List) f['name']], ['姓名', '联系电话']);
+        expect(out['missing'], isEmpty);
+        // 只读的附件栏（经办人上传）不是文件位。
+        expect(out['attachments'], [
+          {'name': '签章文件', 'required': true, 'format': 'jpg、pdf', 'size': '单个不超过 10 MB', 'count': '最多 1 个', 'picked': 0},
+          {'name': '其他材料', 'format': 'jpg、pdf', 'size': '单个不超过 10 MB', 'picked': 0},
+        ]);
+        expect(out['not_filled'].single, contains('由用户在卡片上选文件'));
+        final submit = _json(await _run(const HallSubmitTool(), context, {'matter': ref}));
+        expect(submit['missing'], isNull);
+        expect(submit['missing_attachments'], ['签章文件']);
+        expect(submit['waiting_for_user'], contains('附件没选'));
+      });
+
+      test('选文件只记下、不发请求；不合限制的拒掉；按提交才上传，挂成 {name, url, id}', () async {
+        final fillings = HallFillings();
+        addTearDown(fillings.dispose);
+        Map<int, Map<String, Object?>>? payload;
+        final uploads = <String>[];
+        var failNext = true;
+        final context = contextWith(
+          data(launch(withFiles, auth: auth), submitted: (p) {
+            if (failNext) {
+              failNext = false;
+              throw StateError('系统繁忙');
+            }
+            payload = p;
+          }, upload: (path, name) async {
+            uploads.add(path);
+            return {'name': name, 'url': 'https://service.ruc.edu.cn/site/attach/auth-download?file_id=${uploads.length}', 'id': uploads.length};
+          }),
+          fillings: fillings,
+        );
+        final ref = context.refs.put('m', 'false:354', matter);
+        final run = await _run(const HallFillTool(), context, {'matter': ref, 'fields': {'联系电话': '13800000000'}});
+        final filling = (run.output!.cards.single as HallFillCard).filling;
+        final [signed, other] = filling.attachments;
+        expect([for (final a in filling.missingAttachments) a.id], [signed.id]);
+
+        expect(() => filling.pick(signed, HallPickedFile(path: '/x/a.docx', name: 'a.docx', size: 10)),
+            throwsA(isA<AttachmentWrongType>().having((e) => e.extension, 'extension', 'docx')));
+        expect(() => filling.pick(signed, HallPickedFile(path: '/x/a.pdf', name: 'a.pdf', size: 11 * 1024 * 1024)),
+            throwsA(isA<AttachmentTooLarge>()));
+        filling.pick(signed, HallPickedFile(path: '/x/签章.PDF', name: '签章.PDF', size: 1024));
+        expect(() => filling.pick(signed, HallPickedFile(path: '/x/b.pdf', name: 'b.pdf', size: 1)),
+            throwsA(isA<AttachmentTooMany>()));
+        final extra = HallPickedFile(path: '/x/c.jpg', name: 'c.jpg', size: null);
+        filling.pick(other, extra);
+        filling.pick(other, HallPickedFile(path: '/x/d.jpg', name: 'd.jpg', size: 1));
+        filling.unpick(other, extra);
+        expect(uploads, isEmpty);
+        expect(filling.missingAttachments, isEmpty);
+
+        // 草稿里附件栏还空着：选了文件的不算「必填未填」。
+        final problems = await filling.problems(missing: (l) => l, missingInRow: (r, l) => l, tooShort: (l, _) => l, tooLong: (l, _) => l);
+        expect([for (final p in problems) p.message], isNot(contains('签章文件')));
+        expect(_json(await _run(const HallFillTool(), context, {'matter': ref}))['attachments'][0]['picked'], 1);
+
+        // 第一次提交被拒：文件已传，再按不重传。
+        await expectLater(filling.submit(), throwsA(isA<StateError>()));
+        expect(uploads, ['/x/签章.PDF', '/x/d.jpg']);
+        expect(filling.state, HallFillState.filling);
+        await filling.submit();
+        expect(uploads, hasLength(2));
+        expect(payload![1]!['File_1'], [
+          {'name': '签章.PDF', 'url': 'https://service.ruc.edu.cn/site/attach/auth-download?file_id=1', 'id': 1},
+        ]);
+        expect(payload![1]!['File_2'], [
+          {'name': 'd.jpg', 'url': 'https://service.ruc.edu.cn/site/attach/auth-download?file_id=2', 'id': 2},
+        ]);
+        expect(filling.state, HallFillState.submitted);
+      });
+
+      test('规则藏起来的附件栏不上传', () async {
+        final fillings = HallFillings();
+        addTearDown(fillings.dispose);
+        final uploads = <String>[];
+        Map<int, Map<String, Object?>>? payload;
+        final l = launch([
+          ...fields.take(1),
+          {
+            'key': 'Radio_9', 'type': 'dRadio', 'label': '是否本人办理', 'init': {'name': '是', 'value': '1'},
+            'data': {'options': [{'name': '是', 'value': '1', 'default': 1}, {'name': '否', 'value': '2'}]},
+          },
+          {'key': 'File_1', 'type': 'dFile', 'label': '上传委托书', 'init': [], 'data': fileSettings()},
+          {
+            'key': 'ShowHide_1', 'type': 'dShowHide', 'label': '委托书显隐', 'init': '',
+            'data': showHide('Radio_9', '2', ['File_1']),
+          },
+        ]);
+        final context = contextWith(
+          data(l, submitted: (p) => payload = p, upload: (path, name) async {
+            uploads.add(path);
+            return {'name': name, 'url': 'u', 'id': 1};
+          }),
+          fillings: fillings,
+        );
+        final ref = context.refs.put('m', 'false:354', matter);
+        final run = await _run(const HallFillTool(), context, {'matter': ref, 'fields': {'是否本人办理': '否'}});
+        final filling = (run.output!.cards.single as HallFillCard).filling;
+        final slot = filling.attachments.single;
+        filling.pick(slot, HallPickedFile(path: '/x/委托书.pdf', name: '委托书.pdf', size: 1));
+        await _run(const HallFillTool(), context, {'matter': ref, 'fields': {'是否本人办理': '是'}});
+        expect(filling.attachments, isEmpty);
+        await filling.submit();
+        expect(uploads, isEmpty);
+        expect(payload![1]!['File_1'], isEmpty);
+      });
+
+      test('重复表每行一个文件位；整表替换后没改的行带着文件，改过的行要重选', () async {
+        final fillings = HallFillings();
+        addTearDown(fillings.dispose);
+        final definition = syntheticRepeatForm({'buttons': {'add': true, 'del': true}});
+        final plugins = jsonDecode(definition['plugins'] as String) as Map<String, dynamic>;
+        final repeat = plugins['plugins']['RepeatTable_1'] as Map<String, dynamic>;
+        final trs = repeat['attr']['data']['tableData']['trs'] as List;
+        (trs[0]['tds'] as List).add({'dataid': 'Text_3'});
+        (trs[1]['tds'] as List).add({'dataid': 'File_3'});
+        final rt = plugins['rtplugins'] as Map<String, dynamic>;
+        rt['Text_3'] = {...rt['Text_2'], 'key': 'Text_3', 'data': '上传材料'};
+        rt['File_3'] = {
+          'key': 'File_3', 'type': 'dFile', 'description': '上传材料', 'data': [], 'initdata': [],
+          'lkey': 'RepeatTable_1', 'pkey': 'RepeatTable_1', 'mobileshow': true,
+          'status': {'isshow': true, 'issave': true, 'readonly': false},
+          'attr': {'data': fileSettings(), 'style': {}},
+        };
+        final l = HallLaunch(
+          appId: 354,
+          name: matter.name,
+          forms: [
+            HallLaunchForm(
+              form: parseHallForm({...definition, 'plugins': jsonEncode(plugins)}, const {'File_3': 'require'}),
+              prefill: const {},
+            ),
+          ],
+          submitText: '',
+          successText: '',
+          departId: 1,
+          entry: matter.entry,
+        );
+        Map<int, Map<String, Object?>>? payload;
+        final context = contextWith(
+          data(l, submitted: (p) => payload = p, upload: (path, name) async => {'name': name, 'url': 'u/$name', 'id': name.length}),
+          fillings: fillings,
+        );
+        final ref = context.refs.put('m', 'false:354', matter);
+        final run = await _run(const HallFillTool(), context, {
+          'matter': ref,
+          'rows': {'经历': [{'内容': '张三'}, {'内容': '李四'}]},
+        });
+        expect(run.failure, isNull, reason: run.content);
+        final out = _json(run);
+        expect(out['tables'].single['columns'].last, containsPair('source', 'card'));
+        expect([for (final a in out['attachments'] as List) a['name']], ['经历第 1 行的上传材料', '经历第 2 行的上传材料']);
+        final filling = (run.output!.cards.single as HallFillCard).filling;
+        expect(filling.missingAttachments, hasLength(2));
+        final [first, second] = filling.attachments;
+        filling.pick(first, HallPickedFile(path: '/x/张三.pdf', name: '张三.pdf', size: 1));
+        filling.pick(second, HallPickedFile(path: '/x/李四.pdf', name: '李四.pdf', size: 1));
+
+        // 李四改成王五，另在前面加一行：张三那行挪到第 2 行，文件跟着走。
+        final again = _json(await _run(const HallFillTool(), context, {
+          'matter': ref,
+          'rows': {'经历': [{'内容': '赵六'}, {'内容': '张三'}, {'内容': '王五'}]},
+        }));
+        expect(again['attachments_cleared'], ['经历第 2 行的上传材料']);
+        expect([for (final a in again['attachments'] as List) a['picked']], [0, 1, 0]);
+        expect([for (final a in filling.missingAttachments) filling.attachmentLabel(a)], ['经历第 1 行的上传材料', '经历第 3 行的上传材料']);
+
+        final model = _json(await _run(const HallFillTool(), context, {
+          'matter': ref,
+          'rows': {'经历': [{'内容': '赵六', '上传材料': 'x.pdf'}]},
+        }));
+        expect(model['not_filled'].single, contains('由用户在卡片上为每一行选文件'));
+
+        for (final a in filling.missingAttachments) {
+          filling.pick(a, HallPickedFile(path: '/x/${a.row}.pdf', name: '${a.row}.pdf', size: 1));
+        }
+        await filling.submit();
+        final rows = payload![1]!['RepeatTable_1'] as List;
+        expect([for (final r in rows) (r as Map)['Input_2']], ['赵六', '张三', '王五']);
+        expect([for (final r in rows) [for (final f in (r as Map)['File_3'] as List) (f as Map)['name']]], [
+          ['0.pdf'],
+          ['张三.pdf'],
+          ['2.pdf'],
+        ]);
+      });
     });
 
     test('第一次调用给出选了某个选项会多出来的栏', () async {

@@ -78,6 +78,7 @@ class FakeData implements AssistantData {
     this.regions,
     this.countries,
     this.onHallSubmit,
+    this.onHallUpload,
   });
 
   final Future<({List<UseType> useTypes, List<ExtraField> extraFields})> Function(Room)? onRoomForm;
@@ -97,6 +98,7 @@ class FakeData implements AssistantData {
   final Future<List<RegionNode>> Function()? regions;
   final Future<List<Map<String, dynamic>>> Function()? countries;
   final Future<HallSubmitOutcome> Function(HallLaunch, Map<int, Map<String, Object?>>)? onHallSubmit;
+  final Future<Map<String, Object>> Function(String path, String name)? onHallUpload;
 
   final Future<StudyLevel?> Function()? level;
   final Future<List<ScheduleDay>> Function(DateTime, DateTime)? onSchedule;
@@ -249,6 +251,10 @@ class FakeData implements AssistantData {
 
   @override
   Future<List<Map<String, dynamic>>> hallCountries() => _need(countries, 'hallCountries')();
+
+  @override
+  Future<Map<String, Object>> hallUploadAttachment(String path, String name) =>
+      _need(onHallUpload, 'hallUploadAttachment')(path, name);
 
   @override
   Future<HallSubmitOutcome> hallSubmit(HallLaunch launch, Map<int, Map<String, Object?>> formData) =>
