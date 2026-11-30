@@ -52,9 +52,21 @@ class StepFinished extends AgentEvent {
 
 /// 这几条消息定下来了，记进对话历史。
 class AgentCommitted extends AgentEvent {
-  const AgentCommitted(this.messages);
+  const AgentCommitted(this.messages, {this.usage});
 
   final List<ChatMessage> messages;
+
+  /// 产生 `messages.first`（模型的那条回复）的那次请求，服务端报的用量；没报为空。
+  /// 它的 [TokenUsage.total] 就是到这条回复为止的历史有多长。
+  final TokenUsage? usage;
+}
+
+/// 这一问进行中因为超长被拒，历史已经压缩过：对话历史整个换成 [history]（不含系
+/// 统提示），之后的 [AgentCommitted] 接在它后面。
+class AgentCompacted extends AgentEvent {
+  const AgentCompacted(this.history);
+
+  final List<ChatMessage> history;
 }
 
 /// 模型问了用户一个问题（`ask_user`），等用户回答。这一问到此停下；用户的回答作为
@@ -83,11 +95,15 @@ class AgentFinished extends AgentEvent {
 ///
 /// 同一轮里的几个调用并行执行，同一站点的由 [ToolBox] 排队。
 class AgentLoop {
-  AgentLoop({required this.model, required this.tools, this.maxRounds = 8});
+  AgentLoop({required this.model, required this.tools, this.maxRounds = 8, this.compact});
 
   final ChatModel model;
   final ToolBox tools;
   final int maxRounds;
+
+  /// 一轮请求因为超长被拒时，把历史（不含系统提示）压缩成新的历史，见
+  /// `compactHistory`；没有可压的返回空。不给就不重试。
+  final Future<List<ChatMessage>?> Function(List<ChatMessage> history, Future<void> cancelled)? compact;
 
   /// [history] 是到这一问为止的全部消息（含系统提示与刚问的那句）。
   ///
@@ -97,14 +113,18 @@ class AgentLoop {
     var stopped = false;
     unawaited(cancelled.then((_) => stopped = true));
     final working = [...history];
+    // 超长时压缩后重发，一问只重试一次。
+    var compacted = false;
     for (var round = 0; round < maxRounds; round++) {
       final text = StringBuffer();
       // 推理过程交给界面显示，也留进历史，按服务的要求发回去。
       final reasoning = StringBuffer();
       var thinking = false;
+      var received = false;
       TurnEnd? end;
       try {
         await for (final delta in model.stream(working, tools.specs, cancelled: cancelled)) {
+          received = true;
           if (thinking && delta is! ReasoningDelta) {
             thinking = false;
             yield const AgentThoughtEnded();
@@ -130,12 +150,32 @@ class AgentLoop {
         }
         yield const AgentFinished(stopped: true);
         return;
+      } on LlmError catch (error) {
+        // 这一轮还什么都没收到就因超长被拒：压缩以后重发这一轮。已经收到了东西（界面
+        // 上有了字）的不重发，照常报错。
+        final compact = this.compact;
+        if (!error.contextOverflow || received || compacted || compact == null) rethrow;
+        compacted = true;
+        final List<ChatMessage>? shorter;
+        try {
+          shorter = await compact(working.skip(1).toList(), cancelled);
+        } on ChatCancelled {
+          yield const AgentFinished(stopped: true);
+          return;
+        }
+        if (shorter == null) rethrow;
+        working
+          ..removeRange(1, working.length)
+          ..addAll(shorter);
+        yield AgentCompacted(shorter);
+        round--;
+        continue;
       }
       if (end == null) throw const LlmError('模型服务的回复没有结束就断开了');
 
       final calls = end.toolCalls;
       if (calls.isEmpty) {
-        yield AgentCommitted([ChatMessage.assistant(text.toString(), reasoning: reasoning.toString())]);
+        yield AgentCommitted([ChatMessage.assistant(text.toString(), reasoning: reasoning.toString())], usage: end.usage);
         yield const AgentFinished();
         return;
       }
@@ -146,7 +186,10 @@ class AgentLoop {
       if (calls case [final ToolCall ask] when ask.name == AskUserTool.toolName) {
         final asked = _readAsk(ask);
         if (asked != null) {
-          yield AgentCommitted([ChatMessage.assistant(text.toString(), toolCalls: calls, reasoning: reasoning.toString())]);
+          yield AgentCommitted(
+            [ChatMessage.assistant(text.toString(), toolCalls: calls, reasoning: reasoning.toString())],
+            usage: end.usage,
+          );
           yield AgentAsked(callId: ask.id, question: asked.question, options: asked.options);
           yield const AgentFinished();
           return;
@@ -200,7 +243,7 @@ class AgentLoop {
         for (final call in calls) ChatMessage.tool(callId: call.id, content: runs[sameAs[call.id] ?? call.id]!.content),
       ];
       working.addAll(committed);
-      yield AgentCommitted(committed);
+      yield AgentCommitted(committed, usage: end.usage);
     }
     yield const AgentFinished(roundLimit: true);
   }

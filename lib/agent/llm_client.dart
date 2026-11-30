@@ -40,6 +40,16 @@ class LlmConfig {
 
   String get _host => Uri.tryParse(baseUrl.trim())?.host ?? '';
 
+  /// 流式请求要不要带 `stream_options: {include_usage: true}`，让服务端在最后一块报
+  /// 用量。OpenAI（developers.openai.com 的 Chat Completions 参考）、DeepSeek
+  /// （api-docs.deepseek.com/api/create-chat-completion）、阿里云百炼（help.aliyun.com
+  /// 的「流式输出」）的文档都写了这个参数。其余服务认不认不知道，带了不认的参数
+  /// 可能报 400，就不带，用量改按字数估（见 `context_budget.dart`）。
+  bool get reportsUsage {
+    final host = _host;
+    return host == 'api.openai.com' || host == 'api.deepseek.com' || host.endsWith('.aliyuncs.com');
+  }
+
   /// 按 [thinking] 加进请求体的参数。各家写法不同，以 2026-11-30 的官方文档为准；认不
   /// 出是哪家、或者文档里这个模型不支持思考，就什么都不加：传了不认的参数，有的服务
   /// 直接报 400，这一问就答不成了。
@@ -158,6 +168,7 @@ class LlmClient implements ChatModel {
           if (tools.isNotEmpty) 'tools': [for (final t in tools) t.toJson()],
           if (tools.isNotEmpty) 'tool_choice': toolChoice ?? 'auto',
           'stream': true,
+          if (config.reportsUsage) 'stream_options': {'include_usage': true},
           ...config.thinkingParams,
         }),
         options: Options(
@@ -176,7 +187,8 @@ class LlmClient implements ChatModel {
     final body = response.data!;
     final status = response.statusCode ?? 0;
     if (status != 200) {
-      throw LlmError(errorMessageOf(await _readAll(body.stream)), status: status);
+      final text = await _readAll(body.stream);
+      throw LlmError(errorMessageOf(text), status: status, code: errorCodeOf(text));
     }
     try {
       yield* parseChatStream(sseData(body.stream));
@@ -188,20 +200,40 @@ class LlmClient implements ChatModel {
   }
 
   /// 服务端的模型清单，按名字排。
-  Future<List<String>> models() async {
+  Future<List<String>> models() async => [
+        for (final m in await _modelEntries())
+          if (m case {'id': final String id}) id,
+      ]..sort();
+
+  /// 设置里这个模型的上下文窗口（token 数），取自模型清单里它那一项；清单里没写为
+  /// 空。OpenAI、DeepSeek、百炼的清单都不写这个；写的是一些兼容服务：OpenRouter 的
+  /// `context_length`、Groq 的 `context_window`、vLLM 的 `max_model_len`。
+  Future<int?> contextWindow() async {
+    final name = config.model.trim();
+    for (final m in await _modelEntries()) {
+      if (m case {'id': final String id} when id == name) {
+        for (final key in const ['context_length', 'context_window', 'max_model_len']) {
+          if (m[key] case final int window when window > 0) return window;
+        }
+        return null;
+      }
+    }
+    return null;
+  }
+
+  Future<List<Object?>> _modelEntries() async {
     final response = await _dio.getUri<String>(
       config.endpoint('models'),
       options: Options(headers: _headers, responseType: ResponseType.plain, validateStatus: (_) => true),
     );
     final text = response.data ?? '';
-    if (response.statusCode != 200) throw LlmError(errorMessageOf(text), status: response.statusCode);
+    if (response.statusCode != 200) {
+      throw LlmError(errorMessageOf(text), status: response.statusCode, code: errorCodeOf(text));
+    }
     final json = jsonDecode(text);
     final data = json is Map<String, dynamic> ? json['data'] : null;
     if (data is! List) throw LlmError('模型清单里没有 data 数组');
-    return [
-      for (final m in data)
-        if (m case {'id': final String id}) id,
-    ]..sort();
+    return data;
   }
 
   static Future<String> _readAll(Stream<List<int>> stream) => utf8.decoder.bind(stream).join();

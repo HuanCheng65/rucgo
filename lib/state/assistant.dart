@@ -6,6 +6,7 @@ library;
 
 import 'dart:async';
 
+import 'package:dio/dio.dart' show DioException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -14,12 +15,14 @@ import '../agent/actions.dart';
 import '../agent/agent_loop.dart';
 import '../agent/assistant_data.dart';
 import '../agent/chat.dart';
+import '../agent/context_budget.dart';
 import '../agent/followups.dart';
 import '../agent/hall_filling.dart';
 import '../agent/llm_client.dart';
 import '../agent/memory.dart';
 import '../agent/prompt.dart';
 import '../agent/results.dart';
+import '../agent/sse.dart';
 import '../agent/tools/ask_user.dart';
 import '../agent/tools/format.dart' show two;
 import '../agent/tool.dart';
@@ -183,6 +186,12 @@ final memoryEntriesProvider = FutureProvider.autoDispose<List<MemoryEntry>>(
 final chatModelFactoryProvider = Provider<ChatModel Function(LlmConfig)>(
   (ref) => LlmClient.new,
   name: 'chatModelFactory',
+);
+
+/// 取设置里那个模型的上下文窗口（模型清单里没写为空）。测试里换成假的。
+final contextWindowProvider = Provider<Future<int?> Function(LlmConfig)>(
+  (ref) => (config) => LlmClient(config).contextWindow(),
+  name: 'contextWindow',
 );
 
 /// 取服务端的模型清单。测试里换成假的。
@@ -702,6 +711,12 @@ class AssistantChat extends Notifier<ChatState> {
   String? _question;
   bool _memoryOn = false;
 
+  /// 服务端量过的那段历史前缀，估上下文用量用。压缩、换新对话时作废。
+  MeasuredPrefix? _measured;
+
+  /// 各模型的上下文窗口，按地址与模型名记，一个应用进程里只取一次。
+  final _windows = <String, int>{};
+
   @override
   ChatState build() {
     ref.onDispose(() {
@@ -791,9 +806,38 @@ class AssistantChat extends Notifier<ChatState> {
       for (final t in state.turns)
         if (t is ReplyTurn && answering != null && t.ask?.callId == answering) t.copyWith(ask: t.ask!.done) else t,
     ];
-    state = ChatState(turns: turns, history: [...state.history, message]);
+    final prior = state.history;
+    state = ChatState(turns: turns, history: [...prior, message]);
+    final model = ref.read(chatModelFactoryProvider)(config);
+    final tools = assistantTools(features, memory: settings.memory);
+    final system = ChatMessage.system(systemPrompt(memory: settings.memory));
+    // 新一问开始前看一下历史是不是太长了。回答一个问题（ask_user）时不压：那时历史
+    // 停在那次调用上，问题还悬着。
+    if (answering == null) {
+      int estimate() => estimateHistory(
+            history: prior,
+            next: [message],
+            measured: _measured,
+            system: system,
+            tools: [for (final t in tools) t.spec],
+            withReasoning: config.echoesReasoning,
+          );
+      if (overBudget(estimate(), defaultContextWindow) && overBudget(estimate(), await _window(config))) {
+        final List<ChatMessage>? shorter;
+        try {
+          shorter = await compactHistory(model, prior, cancelled: cancelled);
+        } on ChatCancelled {
+          yield const AgentFinished(stopped: true);
+          return;
+        }
+        if (shorter != null) {
+          _measured = null;
+          state = ChatState(turns: state.turns, history: [...shorter, message]);
+        }
+      }
+    }
     final box = _box = ToolBox(
-      assistantTools(features, memory: settings.memory),
+      tools,
       context: ToolContext(
         data: data,
         refs: _refs,
@@ -803,8 +847,32 @@ class AssistantChat extends Notifier<ChatState> {
         conversations: log,
       ),
     );
-    final loop = AgentLoop(model: ref.read(chatModelFactoryProvider)(config), tools: box);
-    yield* loop.run([ChatMessage.system(systemPrompt(memory: settings.memory)), ...state.history], cancelled: cancelled);
+    final loop = AgentLoop(
+      model: model,
+      tools: box,
+      compact: (history, cancelled) => compactHistory(model, history, cancelled: cancelled),
+    );
+    yield* loop.run([system, ...state.history], cancelled: cancelled);
+  }
+
+  /// 这个模型的上下文窗口：模型清单里写了就用它，没写按 [defaultContextWindow]。
+  Future<int> _window(LlmConfig config) async {
+    final key = '${config.baseUrl.trim()}|${config.model.trim()}';
+    if (_windows[key] case final int known) return known;
+    int? listed;
+    try {
+      listed = await ref.read(contextWindowProvider)(config);
+    } on LlmError {
+      // 模型清单只用来查窗口有多大。有的服务（「自定义」里填的兼容端）没有
+      // /models，或者拿这个 Key 取不到清单：照样能对话，按默认窗口算。只有这一处
+      // 这样兜，对话本身的错误照常报。
+      listed = null;
+    } on DioException {
+      listed = null;
+    } on FormatException {
+      listed = null;
+    }
+    return _windows[key] = listed ?? defaultContextWindow;
   }
 
   void _apply(AgentEvent event) {
@@ -855,8 +923,12 @@ class AssistantChat extends Notifier<ChatState> {
             ask: AskView(callId: callId, question: question, options: options),
           );
         });
-      case AgentCommitted(:final messages):
+      case AgentCommitted(:final messages, :final usage):
+        if (usage != null) _measured = MeasuredPrefix(tokens: usage.total, messages: state.history.length + 1);
         state = ChatState(turns: state.turns, history: [...state.history, ...messages]);
+      case AgentCompacted(:final history):
+        _measured = null;
+        state = ChatState(turns: state.turns, history: history);
       case AgentFinished(:final stopped, :final roundLimit):
         _reply((r) {
           if (stopped) {
@@ -1013,6 +1085,7 @@ class AssistantChat extends Notifier<ChatState> {
     }
     _refs = RefTable();
     _box = null;
+    _measured = null;
     _conversation = null;
     _fillings.dispose();
     _fillings = HallFillings();

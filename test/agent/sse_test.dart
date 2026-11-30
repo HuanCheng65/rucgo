@@ -242,6 +242,93 @@ void main() {
     });
   });
 
+  group('用量与超长', () {
+    test('用量在最后单独一块（choices 为空），读进 TurnEnd', () async {
+      final out = await parseChatStream(Stream.fromIterable([
+        jsonEncode({'choices': [{'delta': {'content': '好'}, 'finish_reason': 'stop'}], 'usage': null}),
+        jsonEncode({'choices': [], 'usage': {'prompt_tokens': 1200, 'completion_tokens': 30, 'total_tokens': 1230}}),
+        '[DONE]',
+      ])).toList();
+      final end = out.last as TurnEnd;
+      expect(end.usage!.promptTokens, 1200);
+      expect(end.usage!.total, 1230);
+    });
+
+    test('服务端接受了参数却没报用量：照常结束，用量为空', () async {
+      final out = await parseChatStream(Stream.fromIterable([
+        jsonEncode({'choices': [{'delta': {'content': '好'}, 'finish_reason': 'stop'}]}),
+        '[DONE]',
+      ])).toList();
+      expect((out.last as TurnEnd).usage, isNull);
+    });
+
+    test('流里的错误带上代码；超长按代码或各家原话认', () async {
+      final stream = parseChatStream(Stream.fromIterable([
+        jsonEncode({'error': {'message': 'too long', 'code': 'context_length_exceeded'}}),
+      ]));
+      await expectLater(stream.toList(), throwsA(isA<LlmError>().having((e) => e.contextOverflow, 'overflow', true)));
+      expect(
+          const LlmError("This model's maximum context length is 65536 tokens. However, you requested 73149 tokens")
+              .contextOverflow,
+          true);
+      expect(const LlmError('<400> InternalError.Algo.InvalidParameter: Range of input length should be [1, 129024]')
+          .contextOverflow, true);
+      expect(const LlmError('Insufficient Balance', status: 402).contextOverflow, false);
+    });
+
+    test('非 200 的响应体里的错误代码也带上', () async {
+      final adapter = _Adapter((_) => ResponseBody.fromString(
+          jsonEncode({'error': {'message': 'x', 'code': 'context_length_exceeded'}}), 400));
+      final client = LlmClient(
+        const LlmConfig(baseUrl: 'https://api.openai.com/v1', apiKey: 'sk', model: 'gpt-5.4-mini'),
+        dio: Dio()..httpClientAdapter = adapter,
+      );
+      await expectLater(
+        client.stream(const [ChatMessage.user('hi')], const [], cancelled: Completer<void>().future).toList(),
+        throwsA(isA<LlmError>().having((e) => e.code, 'code', 'context_length_exceeded').having((e) => e.status, 'status', 400)),
+      );
+    });
+
+    test('stream_options 只对文档里写了的三家预设带，其余不带', () async {
+      Future<Object?> options(String baseUrl) async {
+        Object? sent = 'absent';
+        final adapter = _Adapter((o) {
+          final body = jsonDecode(o.data as String) as Map<String, dynamic>;
+          sent = body.containsKey('stream_options') ? body['stream_options'] : 'absent';
+          return ResponseBody.fromString('${_chunk({'content': '好'}, finish: 'stop')}data: [DONE]\n\n', 200);
+        });
+        final client = LlmClient(LlmConfig(baseUrl: baseUrl, apiKey: 'sk', model: 'm'), dio: Dio()..httpClientAdapter = adapter);
+        await client.stream(const [ChatMessage.user('hi')], const [], cancelled: Completer<void>().future).toList();
+        return sent;
+      }
+
+      for (final url in ['https://api.openai.com/v1', 'https://api.deepseek.com', 'https://dashscope.aliyuncs.com/compatible-mode/v1']) {
+        expect(await options(url), {'include_usage': true}, reason: url);
+      }
+      expect(await options('https://api.example.com/v1'), 'absent');
+    });
+
+    test('上下文窗口取模型清单里那一项的字段；没写为空', () async {
+      final adapter = _Adapter((_) => ResponseBody.fromString(
+          jsonEncode({
+            'data': [
+              {'id': 'a', 'context_length': 131072},
+              {'id': 'b'},
+              {'id': 'c', 'max_model_len': 32768},
+            ],
+          }),
+          200));
+      Future<int?> window(String model) =>
+          LlmClient(LlmConfig(baseUrl: 'https://api.example.com/v1', apiKey: 'sk', model: model),
+                  dio: Dio()..httpClientAdapter = adapter)
+              .contextWindow();
+      expect(await window('a'), 131072);
+      expect(await window('b'), isNull);
+      expect(await window('c'), 32768);
+      expect(await window('missing'), isNull);
+    });
+  });
+
   test('历史消息的编码：只有工具调用的回复 content 为 null，工具结果带调用标识', () {
     const call = ToolCall(id: 'c1', name: 'f', arguments: '{}');
     expect(const ChatMessage.assistant('', toolCalls: [call]).toJson(), {

@@ -31,19 +31,50 @@ class ToolCallsBegun extends ChatDelta {
 
 /// 这一次回复结束：拼好的工具调用（可能没有），以及服务端给的结束原因。
 class TurnEnd extends ChatDelta {
-  const TurnEnd({required this.toolCalls, required this.finishReason});
+  const TurnEnd({required this.toolCalls, required this.finishReason, this.usage});
 
   final List<ToolCall> toolCalls;
   final String? finishReason;
+
+  /// 服务端报的这一次请求的用量；没报为空。
+  final TokenUsage? usage;
+}
+
+/// 一次请求的用量（`usage`）。
+class TokenUsage {
+  const TokenUsage({required this.promptTokens, required this.completionTokens});
+
+  /// 发过去的全部内容（系统提示、工具定义、历史）。
+  final int promptTokens;
+
+  /// 这一次回复，含推理过程。
+  final int completionTokens;
+
+  /// 发过去的加上这一次回复：下一次请求里，到这条回复为止的前缀大约这么长。
+  int get total => promptTokens + completionTokens;
 }
 
 /// 模型服务在流里报的错（`{"error": {...}}`），或者 HTTP 层的错。
 class LlmError implements Exception {
-  const LlmError(this.message, {this.status});
+  const LlmError(this.message, {this.status, this.code});
 
   /// 服务端的原话。
   final String message;
   final int? status;
+
+  /// 服务端给的错误代码（`error.code`），没给为空。
+  final String? code;
+
+  /// 发过去的内容超出了模型的上下文长度。各家的说法（2026-11-30 核对）：
+  /// - OpenAI：`code` 为 `context_length_exceeded`，原话「This model's maximum context
+  ///   length is N tokens…」；
+  /// - DeepSeek：原话同 OpenAI 的「maximum context length」；
+  /// - 阿里云百炼：`InvalidParameter`，原话「Range of input length should be [1, N]」。
+  bool get contextOverflow =>
+      code == 'context_length_exceeded' ||
+      message.contains('context_length_exceeded') ||
+      message.contains('maximum context length') ||
+      message.contains('Range of input length should be');
 
   @override
   String toString() => status == null ? message : 'HTTP $status：$message';
@@ -88,6 +119,7 @@ Stream<String> sseData(Stream<List<int>> bytes) async* {
 Stream<ChatDelta> parseChatStream(Stream<String> events) async* {
   final calls = <int, _PartialCall>{};
   String? finish;
+  TokenUsage? usage;
   await for (final event in events) {
     final text = event.trim();
     if (text.isEmpty) continue;
@@ -101,7 +133,12 @@ Stream<ChatDelta> parseChatStream(Stream<String> events) async* {
     if (json is! Map<String, dynamic>) {
       throw LlmError('模型服务返回的不是对象：${_clip(text)}');
     }
-    if (json['error'] case final Object error) throw LlmError(_errorText(error));
+    if (json['error'] case final Object error) throw LlmError(_errorText(error), code: _errorCode(error));
+    // 用量在最后单独一块，那一块的 choices 是空的，要先读。没要也照样读：DeepSeek
+    // 不论要不要都在最后一块给。
+    if (json['usage'] case {'prompt_tokens': final int prompt, 'completion_tokens': final int completion}) {
+      usage = TokenUsage(promptTokens: prompt, completionTokens: completion);
+    }
     final choices = json['choices'];
     if (choices is! List || choices.isEmpty) continue;
     final choice = choices.first;
@@ -144,6 +181,7 @@ Stream<ChatDelta> parseChatStream(Stream<String> events) async* {
       for (final i in indices) calls[i]!.build(i),
     ],
     finishReason: finish,
+    usage: usage,
   );
 }
 
@@ -169,6 +207,23 @@ String _errorText(Object error) => switch (error) {
       final String message => message,
       _ => jsonEncode(error),
     };
+
+/// 服务端错误对象里的错误代码。
+String? _errorCode(Object error) => switch (error) {
+      {'code': final String code} => code,
+      _ => null,
+    };
+
+/// 从非 200 的响应体里取出服务端的错误代码；没有为空。
+String? errorCodeOf(String body) {
+  try {
+    if (jsonDecode(body) case {'error': final Object error}) return _errorCode(error);
+    if (jsonDecode(body) case {'code': final String code}) return code;
+  } on FormatException {
+    // 不是 JSON，没有代码。
+  }
+  return null;
+}
 
 /// 从非 200 的响应体里取出服务端的原话；不是 JSON 就原样截一段。
 String errorMessageOf(String body) {

@@ -10,6 +10,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/context_budget.dart';
 import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/prompt.dart';
@@ -117,6 +118,47 @@ void main() {
     ];
     expect([for (final r in replies) r['reasoning_content']], ['要查余额。', '整理。']);
     expect(replies.last['content'], contains('<suggestions>'));
+  });
+
+  test('压缩以后：摘要请求另发、不带工具；压出的新历史定下来，之后的请求原样排在开头', () async {
+    String say(String text) => '${_chunk({'content': text}, finish: 'stop')}data: [DONE]\n\n';
+    final server = _Server([say('a1'), say('a2'), say('a3'), say('摘要'), say('a4'), say('a5')]);
+    final container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
+        conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
+        assistantConfigProvider.overrideWith(_Fixed.new),
+        assistantClockProvider.overrideWithValue(() => DateTime(2026, 11, 30, 10)),
+        chatModelFactoryProvider.overrideWithValue((config) => LlmClient(config, dio: Dio()..httpClientAdapter = server)),
+        contextWindowProvider.overrideWithValue((_) async => null),
+        assistantDataProvider.overrideWithValue((_) => FakeData(level: () async => StudyLevel.undergraduate)),
+      ],
+    );
+    addTearDown(container.dispose);
+    final chat = container.read(assistantChatProvider.notifier);
+    Future<void> ask(String text) async {
+      chat.send(text, features: const {'booking': '空间预约'}, mainCampus: '中关村');
+      while (container.read(assistantChatProvider).busy) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    }
+
+    for (final q in ['长' * 16000, '长' * 16000, '长' * 16000, 'q4', 'q5']) {
+      await ask(q);
+    }
+    expect(server.bodies, hasLength(6));
+    final summary = server.bodies[3];
+    expect(summary.containsKey('tools'), false);
+    expect((summary['messages'] as List).first['content'], summaryPrompt);
+
+    final asks = [server.bodies[4], server.bodies[5]];
+    expect(jsonEncode(asks[0]['tools']), jsonEncode(server.bodies[0]['tools']));
+    final before = [for (final m in asks[0]['messages'] as List) jsonEncode(m)];
+    final after = [for (final m in asks[1]['messages'] as List) jsonEncode(m)];
+    expect(before.first, jsonEncode({'role': 'system', 'content': systemPrompt(memory: true)}));
+    expect((asks[0]['messages'] as List)[1]['content'], startsWith('<conversation_summary>\n摘要\n</conversation_summary>\n'));
+    expect(after.sublist(0, before.length), before);
   });
 
   group('用户消息的拼装', () {
