@@ -500,6 +500,7 @@
   "settingsStorage": "Storage",
   "settingsCard": "Campus card",
   "settingsDebug": "Debugging",
+  "debugReplayOpening": "Replay opening",
   "settingsAbout": "About {name}",
   "@settingsAbout": {"placeholders": {"name": {"type": "String"}}},
   "settingsFollowSystem": "Use system setting",

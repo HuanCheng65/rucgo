@@ -28,9 +28,23 @@ import 'opening.dart';
 /// [opening] 时从与系统启动画面重合的第一帧开始播开场（见 [Opening]），否则直接是
 /// 终态。
 class WelcomePage extends ConsumerStatefulWidget {
-  const WelcomePage({super.key, this.opening = false});
+  const WelcomePage({super.key, this.opening = false}) : _preview = false;
+
+  /// 从「调试」里再看一次开场：盖在当前页上整页重播。只是看，两个按钮都只是关掉
+  /// 这一页，不登录、不记成看过欢迎页或播过开场。
+  static Route<void> replay() => PageRouteBuilder<void>(
+        // 直接盖上，与冷启动时一样从启动画面那一帧开始。
+        transitionDuration: Duration.zero,
+        reverseTransitionDuration: Duration.zero,
+        pageBuilder: (_, _, _) => const WelcomePage._preview(),
+      );
+
+  const WelcomePage._preview()
+      : opening = true,
+        _preview = true;
 
   final bool opening;
+  final bool _preview;
 
   @override
   ConsumerState<WelcomePage> createState() => _WelcomePageState();
@@ -89,7 +103,7 @@ class _WelcomePageState extends ConsumerState<WelcomePage> with TickerProviderSt
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         _opening.forward();
-        ref.read(welcomeProvider.notifier).markOpeningPlayed();
+        if (!widget._preview) ref.read(welcomeProvider.notifier).markOpeningPlayed();
       });
     }
   }
@@ -129,6 +143,8 @@ class _WelcomePageState extends ConsumerState<WelcomePage> with TickerProviderSt
   }
 
   void _skip() => _opening.value = 1;
+
+  void _close() => Navigator.of(context).pop();
 
   Future<void> _signIn() async {
     setState(() => _signingIn = true);
@@ -316,7 +332,7 @@ class _WelcomePageState extends ConsumerState<WelcomePage> with TickerProviderSt
                               RucButton(
                                 label: l10n.welcomeSignIn,
                                 busy: _signingIn,
-                                onPressed: _signIn,
+                                onPressed: widget._preview ? _close : _signIn,
                               ),
                             ),
                             const SizedBox(height: Gap.xs),
@@ -326,7 +342,9 @@ class _WelcomePageState extends ConsumerState<WelcomePage> with TickerProviderSt
                               TextButton(
                                 onPressed: _signingIn
                                     ? null
-                                    : () => ref.read(welcomeProvider.notifier).dismiss(),
+                                    : widget._preview
+                                        ? _close
+                                        : () => ref.read(welcomeProvider.notifier).dismiss(),
                                 style: TextButton.styleFrom(
                                   minimumSize: const Size.fromHeight(48),
                                   foregroundColor: _browseColor,

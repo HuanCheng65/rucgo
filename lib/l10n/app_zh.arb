@@ -776,6 +776,7 @@
   "settingsStorage": "存储空间",
   "settingsCard": "校园卡",
   "settingsDebug": "调试",
+  "debugReplayOpening": "再看一次开场",
   "settingsAbout": "关于 {name}",
   "@settingsAbout": {"placeholders": {"name": {"type": "String"}}},
   "settingsFollowSystem": "跟随系统",

@@ -20,6 +20,7 @@ import 'package:rucgo/state/term_calendar.dart';
 import 'package:rucgo/state/tile_grid.dart';
 import 'package:rucgo/state/today_tiles.dart';
 import 'package:rucgo/systems/portal/portal_repository.dart';
+import 'package:rucgo/ui/settings/debug_page.dart';
 import 'package:rucgo/ui/today/tiles/tile_specs.dart';
 import 'package:rucgo/ui/today/today_page.dart';
 import 'package:rucgo/ui/welcome/app_entry.dart';
@@ -232,6 +233,59 @@ void main() {
       // 磁贴也不浮动：再没有要画的帧。
       await tester.pump(const Duration(seconds: 1));
       expect(tester.binding.hasScheduledFrame, isFalse);
+    });
+  });
+
+  group('调试里再看一次开场', () {
+    Future<MemoryPrefs> openReplay(WidgetTester tester) async {
+      _phone(tester);
+      final prefs = MemoryPrefs({OnboardingKeys.welcomeSeen: true, OnboardingKeys.openingPlayed: true});
+      await tester.pumpWidget(_app(_welcomeDeps(prefs), const DebugPage()));
+      await tester.tap(find.text('再看一次开场'));
+      await tester.pump();
+      return prefs;
+    }
+
+    testWidgets('从启动画面那一帧重播；点按钮只是关掉，不登录、不改记录', (tester) async {
+      final prefs = await openReplay(tester);
+      final before = Map.of(prefs.values);
+
+      expect(find.byType(WelcomePage), findsOneWidget);
+      expect(_skipLayer, findsOneWidget);
+      final mark = tester.getRect(find.byType(BrandMark));
+      expect(mark.center.dx, moreOrLessEquals(195, epsilon: 0.01));
+      expect(mark.width, moreOrLessEquals(Opening.splashMarkDiameter, epsilon: 0.01));
+
+      await tester.pump();
+      await tester.pump(Opening.total + _frameTime);
+      await tester.pump();
+      expect(_skipLayer, findsNothing);
+
+      // 门户只回答「有没有账号」，登录要用到别的方法，一用就抛错。
+      await tester.tap(find.text('数智人大登录'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(WelcomePage), findsNothing);
+      expect(find.byType(DebugPage), findsOneWidget);
+      expect(prefs.values, before);
+    });
+
+    testWidgets('中途点屏幕跳到终态；系统返回回到调试页', (tester) async {
+      final prefs = await openReplay(tester);
+      final before = Map.of(prefs.values);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      await tester.tapAt(const Offset(195, 600));
+      await tester.pump();
+      expect(_skipLayer, findsNothing);
+
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(WelcomePage), findsNothing);
+      expect(find.byType(DebugPage), findsOneWidget);
+      expect(prefs.values, before);
     });
   });
 
