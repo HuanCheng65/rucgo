@@ -37,6 +37,9 @@ abstract final class Motion {
   /// 进行中的一行字上那道光扫过一遍的时长（助手的过程行）。循环播放，不是进出。
   static const shimmer = Duration(milliseconds: 1800);
 
+  /// 进行中的小圆点（助手过程行的行首）由暗到亮再到暗一个周期的时长。循环播放。
+  static const pulse = Duration(milliseconds: 1200);
+
   /// 跟手的东西松手以后、被推开的东西让位时用的弹簧。
   ///
   /// 阻尼比略低于 1：落位时有一点点收住的感觉，但不越过终点来回晃（规范里的

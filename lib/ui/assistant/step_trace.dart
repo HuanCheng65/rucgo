@@ -9,9 +9,9 @@ import 'assistant_labels.dart';
 
 /// 一次回答的过程，压成一行小字。
 ///
-/// 进行中：这一步的说法上一道光从左往右扫过（[RucShimmerText]），换步时原地淡入淡
-/// 出；模型在想的时候，标题下面跟着显示它最新想到的两行，想完收起。答完以后：行首
-/// 换成一个勾，从 0.92 长出来，标题写这次想了多久和最要紧的一个动作（有写操作取写
+/// 进行中：行首一个缓缓起伏的小圆点，这一步的说法上一道光从左往右扫过
+/// （[RucShimmerText]），换步时原地淡入淡出；模型在想的时候，标题下面跟着显示它最新
+/// 想到的两行，想完收起。答完以后：行首换成一个勾，从 0.92 长出来，标题写这次想了多久和最要紧的一个动作（有写操作取写
 /// 操作，否则取第一个查询），不把每一步都拼上。有没查到的：勾换成提醒色的圆圈感叹
 /// 号，整行用提醒色，末尾加「N 项没查到」。用户停下的：行首一个灰色小方块，标题
 /// 「已停止」。点这一行展开时间线：思考、模型调工具前说的话、每一步与它的结果摘要，
@@ -26,7 +26,7 @@ class StepTrace extends StatefulWidget {
   State<StepTrace> createState() => _StepTraceState();
 }
 
-/// 行首那个勾、方块占的方块。
+/// 行首那个圆点、勾、方块占的方块。
 const _lead = 16.0;
 
 /// 时间线与思考预览的正文从这里开始，与标题文字对齐。
@@ -77,7 +77,8 @@ class _StepTraceState extends State<StepTrace> {
 
     final Widget lead;
     if (running) {
-      lead = const SizedBox.shrink(key: ValueKey('busy'));
+      // 想和查共用这一个点：两种进行状态之间换步时它不重新出现。
+      lead = _BusyDot(key: const ValueKey('busy'), color: c.textSecondary);
     } else if (stopped) {
       // 小方块与停止键上那一块是同一个意思。
       lead = Center(
@@ -213,6 +214,58 @@ class _StepTraceState extends State<StepTrace> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// 进行中时行首那个小圆点：透明度与大小一起缓缓起伏，说明这一行还在动。开了「减少
+/// 动态效果」就静止，不透明。
+class _BusyDot extends StatefulWidget {
+  const _BusyDot({super.key, required this.color});
+
+  final Color color;
+
+  @override
+  State<_BusyDot> createState() => _BusyDotState();
+}
+
+class _BusyDotState extends State<_BusyDot> with SingleTickerProviderStateMixin {
+  // 一亮一暗是一个周期，控制器正着走一遍、倒着走一遍，所以单程取一半。
+  late final _controller = AnimationController(vsync: this, duration: Motion.pulse ~/ 2);
+  late final _curve = CurvedAnimation(parent: _controller, curve: Curves.easeInOut);
+  late final _opacity = Tween(begin: 0.35, end: 1.0).animate(_curve);
+  late final _scale = Tween(begin: 0.85, end: 1.0).animate(_curve);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (Motion.reduced(context)) {
+      _controller.stop();
+    } else if (!_controller.isAnimating) {
+      _controller.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _curve.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dot = Container(
+      width: 6,
+      height: 6,
+      decoration: BoxDecoration(shape: BoxShape.circle, color: widget.color),
+    );
+    if (Motion.reduced(context)) return Center(child: dot);
+    return Center(
+      child: FadeTransition(
+        opacity: _opacity,
+        child: ScaleTransition(scale: _scale, child: dot),
+      ),
     );
   }
 }
