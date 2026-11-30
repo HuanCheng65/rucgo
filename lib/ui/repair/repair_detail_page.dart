@@ -121,7 +121,8 @@ class _Progress extends StatelessWidget {
               alignment: Alignment.centerLeft,
               child: RucOutlineButton(
                 label: l10n.repairEditOnWeb,
-                onPressed: () => openInApp(context, ticket.webUrl, repairFormTitle(l10n, ticket.kind)),
+                onPressed: () => openInApp(context, ticket.webUrl, repairFormTitle(l10n, ticket.kind),
+                    refresh: [repairTicketsProvider]),
               ),
             ),
           ],

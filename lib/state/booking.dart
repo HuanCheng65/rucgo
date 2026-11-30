@@ -66,4 +66,9 @@ final myReservationsProvider =
       final day = b.date.compareTo(a.date);
       return day != 0 ? day : b.from.compareTo(a.from);
     });
-}), name: Sources.reservations.name);
+},
+        // 预约开始、结束时，状态（待签到、进行中、已结束）跟着变：到点重取。
+        expiresAt: (records) => nextAfter([
+              for (final r in records)
+                if (r.active) ...[r.date.add(r.from), r.date.add(r.to)],
+            ], DateTime.now())), name: Sources.reservations.name);

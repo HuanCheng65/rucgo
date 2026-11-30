@@ -109,14 +109,14 @@ class _Unsupported extends StatelessWidget {
             child: RucButton(
               label: l10n.hallApplyWeb,
               icon: Icons.north_east_rounded,
-              onPressed: () => openInApp(context, matter.entry, matter.name),
+              onPressed: () => openInApp(context, matter.entry, matter.name, refresh: [hallApplicationsProvider]),
             ),
           ),
         ] else
           RucMessage(
             text: l10n.hallApplyUnsupported,
             actionLabel: l10n.hallApplyWeb,
-            onAction: () => openInApp(context, matter.entry, matter.name),
+            onAction: () => openInApp(context, matter.entry, matter.name, refresh: [hallApplicationsProvider]),
           ),
       ],
     );
@@ -522,7 +522,7 @@ class _FillingState extends ConsumerState<_Filling> {
           dismiss: l10n.hallCancel,
         );
         if (web && mounted) {
-          await openInApp(context, widget.launch.entry, widget.launch.name);
+          await openInApp(context, widget.launch.entry, widget.launch.name, refresh: [hallApplicationsProvider]);
         }
       case AsyncError(:final error):
         ScaffoldMessenger.of(context)

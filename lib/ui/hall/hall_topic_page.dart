@@ -86,10 +86,10 @@ class HallTopicPage extends ConsumerWidget {
     final (VoidCallback onTap, bool external) = switch (item) {
       HallTopicMatter(:final ref) when byRef[ref] != null => (() => openHallMatter(context, byRef[ref]!), false),
       HallTopicMatter(:final id) => (
-          () => openInApp(context, Uri.parse('https://service.ruc.edu.cn/v2/matter/detail?id=$id'), item.name),
+          () => openInApp(context, Uri.parse('https://service.ruc.edu.cn/v2/matter/detail?id=$id'), item.name, refresh: [hallApplicationsProvider]),
           true,
         ),
-      HallTopicLink(:final url) => (() => openInApp(context, url, item.name), true),
+      HallTopicLink(:final url) => (() => openInApp(context, url, item.name, refresh: [hallApplicationsProvider]), true),
     };
     final c = context.colors;
     final t = context.type;

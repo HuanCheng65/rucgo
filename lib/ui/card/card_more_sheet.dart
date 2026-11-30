@@ -4,6 +4,7 @@ import '../../auth/topology.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../state/smartcard.dart';
 import '../browser/browser.dart';
 import 'bill_page.dart';
 import 'card_format.dart';
@@ -148,7 +149,7 @@ class CardMoreSheet extends StatelessWidget {
                     icon: Icons.open_in_browser_rounded,
                     label: l10n.cardWebVersion,
                     onTap: () => go((host) =>
-                        openInApp(host, smartcardEntry, l10n.tabCard)),
+                        openInApp(host, smartcardEntry, l10n.tabCard, refresh: [cardAccountProvider, monthTradesProvider])),
                   ),
                 ]),
               ],

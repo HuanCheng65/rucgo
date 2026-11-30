@@ -42,7 +42,15 @@ final examsProvider =
     FutureProvider.autoDispose<List<(ExamBatch, List<Exam>)>>((ref) => ref.source(Sources.exams, () {
   ref.watch(signInEpochProvider);
   return ref.watch(undergraduateRepositoryProvider).exams();
-}, snapshot: examsCodec), name: Sources.exams.name);
+},
+        snapshot: examsCodec,
+        // 一场考试考完，考场、座位可能跟着改：到点重取。
+        expiresAt: (batches) => nextAfter([
+              for (final (_, exams) in batches)
+                for (final e in exams)
+                  if (examSlot(e.time) case final slot?) slot.day.add(slot.to),
+            ], DateTime.now())),
+    name: Sources.exams.name);
 
 /// 此刻的空闲教室：今天还没结束的第一个大节里，全校一共空着几间，哪栋楼最多。
 ///

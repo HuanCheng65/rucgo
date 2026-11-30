@@ -106,7 +106,7 @@ class _CardPageState extends ConsumerState<CardPage> {
       RucBarAction(
         icon: Icons.open_in_browser_rounded,
         tooltip: l10n.cardWebVersion,
-        onPressed: () => openInApp(context, smartcardEntry, l10n.tabCard),
+        onPressed: () => openInApp(context, smartcardEntry, l10n.tabCard, refresh: [cardAccountProvider, monthTradesProvider]),
       ),
     ];
 

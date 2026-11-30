@@ -118,7 +118,7 @@ class _HallPageState extends ConsumerState<HallPage> {
                   marked: true,
                   external: true,
                   onTap: () =>
-                      openInApp(context, Uri.parse('https://service.ruc.edu.cn/v2/matter/todo'), l10n.hallTodo),
+                      openInApp(context, Uri.parse('https://service.ruc.edu.cn/v2/matter/todo'), l10n.hallTodo, refresh: [hallApplicationsProvider]),
                 ),
               ),
             ),

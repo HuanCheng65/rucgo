@@ -257,7 +257,7 @@ class _ReserveResourcePageState extends ConsumerState<ReserveResourcePage> {
                 RucMessage(
                   text: l10n.reserveWebOnly,
                   actionLabel: l10n.hallApplyWeb,
-                  onAction: () => openInApp(context, web, d.name),
+                  onAction: () => openInApp(context, web, d.name, refresh: [reserveOrdersProvider]),
                 ),
               ],
             );

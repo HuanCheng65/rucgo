@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderOrFamily;
 
 import 'web_error.dart';
 
@@ -153,6 +154,10 @@ class BrowserTabs extends ChangeNotifier {
 
   /// 浏览器此刻在屏幕上。为 false 且还有标签页时，应用里显示浮窗。
   bool _presented = false;
+
+  /// 离开浏览器（关掉或收起成浮窗）时要重取的数据：在网页上办了事，App 里手上的那份
+  /// 就不可信了。见 `openInApp` 的 `refresh`。
+  final refreshOnLeave = <ProviderOrFamily>{};
 
   List<BrowserTab> get tabs => List.unmodifiable(_tabs);
   BrowserTab? get active => _active;

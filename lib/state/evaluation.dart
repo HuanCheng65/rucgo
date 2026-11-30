@@ -14,7 +14,11 @@ import 'sources.dart';
 final evaluationBatchesProvider = FutureProvider<List<EvaluationBatch>>((ref) => ref.source(Sources.evaluationBatches, () {
   ref.watch(signInEpochProvider);
   return ref.watch(undergraduateRepositoryProvider).evaluationBatches();
-}, snapshot: evaluationBatchesCodec), name: Sources.evaluationBatches.name);
+},
+        snapshot: evaluationBatchesCodec,
+        // 批次开始、截止时，开没开着跟着变：到点重取。
+        expiresAt: (batches) => nextAfter([for (final b in batches) ...[b.start, b.end]], DateTime.now())),
+    name: Sources.evaluationBatches.name);
 
 /// 评教页默认看的批次：此刻开着的；没有开着的，就是还没开始的里最早的；都过了，
 /// 就是最近一个。一个批次都没有时为 null。

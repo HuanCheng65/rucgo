@@ -27,6 +27,8 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderBase;
 
+import '../net/http_client.dart' show isOffline;
+import '../net/request_log.dart';
 import 'dependencies.dart';
 import 'snapshots.dart';
 
@@ -84,6 +86,15 @@ abstract final class Sources {
   static const canteenFloors = Source('canteenFloors', Duration(minutes: 5), staleIsWorse: true);
 }
 
+/// [times] 里在 [now] 之后最早的那个；都过了是 null。给数据源算「下一个时间点」用。
+DateTime? nextAfter(Iterable<DateTime> times, DateTime now) {
+  DateTime? next;
+  for (final t in times) {
+    if (t.isAfter(now) && (next == null || t.isBefore(next))) next = t;
+  }
+  return next;
+}
+
 /// 此刻。测试里换成可以拨的钟。
 final sourceClockProvider = Provider<DateTime Function()>((ref) => DateTime.now, name: 'sourceClock');
 
@@ -109,6 +120,13 @@ class _Entry {
   /// 手上的是盘上读出来的，还没联网取过。
   bool fromDisk = false;
 
+  /// 数据自己说的下一个时间点（预约开始或结束、评教截止、考试结束）：到了就算过期，
+  /// 不管新鲜期还剩多少。没有是 null。
+  DateTime? expiresAt;
+
+  /// 上一次失败是连不上（[isOffline]）：网络回来时不等退避，立刻重试。
+  bool offline = false;
+
   /// 当前这一次取数的 ref。provider 重建或销毁以后换掉或清空。
   Ref? ref;
 }
@@ -133,25 +151,39 @@ class SourceLedger extends Notifier<int> {
     _now = ref.watch(sourceClockProvider);
     _entries.clear();
     _alive = true;
-    ref.onDispose(() => _alive = false);
+    // 不另装网络状态的插件：哪个请求拿到了回应，就是网络回来了。
+    final back = requestLog.responses.listen((_) => networkBack());
+    ref.onDispose(() {
+      _alive = false;
+      back.cancel();
+    });
     return 0;
   }
 
   _Entry? _of(ProviderBase<Object?> provider) => _entries[(provider.name ?? '', provider.argument)];
 
-  /// 从没取到过、上一次取失败了（手上那份是失败之前的）、或者过了新鲜期。
+  /// 从没取到过、上一次取失败了（手上那份是失败之前的）、过了新鲜期、或者到了数据
+  /// 自己说的时间点（[_Entry.expiresAt]）。
   bool _stale(_Entry e) {
     final at = e.fetchedAt;
-    return at == null || e.failures > 0 || !_now().isBefore(at.add(e.source.maxAge));
+    final now = _now();
+    return at == null ||
+        e.failures > 0 ||
+        !now.isBefore(at.add(e.source.maxAge)) ||
+        (e.expiresAt != null && !now.isBefore(e.expiresAt!));
   }
 
-  /// 失败以后还在退避：30 秒起，每次翻倍，不超过新鲜期。
+  /// 失败以后等多久再试：30 秒起，每次翻倍，不超过新鲜期。
+  Duration _backoff(_Entry e) {
+    final wait = const Duration(seconds: 30) * (1 << (e.failures - 1).clamp(0, 16));
+    return wait < e.source.maxAge ? wait : e.source.maxAge;
+  }
+
+  /// 失败以后还在退避。
   bool _backingOff(_Entry e) {
     final at = e.failedAt;
     if (e.failures == 0 || at == null) return false;
-    final wait = const Duration(seconds: 30) * (1 << (e.failures - 1).clamp(0, 16));
-    final cap = e.source.maxAge;
-    return _now().isBefore(at.add(wait < cap ? wait : cap));
+    return _now().isBefore(at.add(_backoff(e)));
   }
 
   /// 取到过、而且没过期。没在这里记过的（不是数据源，或者测试里换掉了）是 false。
@@ -189,6 +221,20 @@ class SourceLedger extends Notifier<int> {
     return !e.source.staleIsWorse || !_stale(e);
   }
 
+  /// 网络回来了（有一个请求拿到了回应）：因为连不上而失败的那些不再退避；有人看着的
+  /// 立刻重试。
+  void networkBack() {
+    for (final e in _entries.values) {
+      if (!e.offline || e.failures == 0) continue;
+      e
+        ..failures = 0
+        ..failedAt = null
+        ..offline = false;
+      final r = e.ref;
+      if (r != null && r.mounted && !r.isPaused && !e.loading) r.invalidateSelf();
+    }
+  }
+
   /// 有人看着、已经过期、没在退避的，各补一次。App 回到前台时调。
   void revalidate() {
     for (final e in _entries.values) {
@@ -224,6 +270,7 @@ extension SourceRef on Ref {
     Object? argument,
     SnapshotCodec<T>? snapshot,
     String? snapshotKey,
+    DateTime? Function(T value)? expiresAt,
   }) async {
     final ledger = read(sourceLedgerProvider.notifier);
     final store = snapshot == null ? null : read(snapshotStoreProvider);
@@ -255,7 +302,23 @@ extension SourceRef on Ref {
             self.invalidateSelf();
           }
         }));
+    // 到了数据自己说的时间点：有人看着就补一次；没人看着，下次再看时按过期处理。
+    Timer? due;
+    void watchDue(T value) {
+      final at = expiresAt?.call(value);
+      entry.expiresAt = at;
+      due?.cancel();
+      if (at == null) return;
+      due = Timer(at.difference(ledger._now()), () {
+        if (self.mounted && entry.ref == self && !self.isPaused && !entry.loading) self.invalidateSelf();
+      });
+    }
+
+    // 连不上而失败的，退避到了自己再试一次（有人看着时）。
+    Timer? retry;
     onDispose(() {
+      due?.cancel();
+      retry?.cancel();
       expiry?.cancel();
       if (entry.ref == self) {
         entry.ref = null;
@@ -272,6 +335,7 @@ extension SourceRef on Ref {
           entry
             ..fetchedAt = cached.fetchedAt
             ..fromDisk = true;
+          watchDue(cached.value);
           if (ledger._stale(entry)) {
             // 先把旧的给出去；等这一帧把它画上，再补一次。重取时旧值一直留着。
             Timer.run(() {
@@ -288,15 +352,23 @@ extension SourceRef on Ref {
           ..fetchedAt = at
           ..fromDisk = false
           ..failures = 0
-          ..failedAt = null;
+          ..failedAt = null
+          ..offline = false;
+        watchDue(value);
         if (store != null) unawaited(writeSnapshot(store, diskKey, snapshot!, value, at));
       }
       return value;
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
         entry
           ..failures += 1
-          ..failedAt = ledger._now();
+          ..failedAt = ledger._now()
+          ..offline = isOffline(error);
+        if (entry.offline) {
+          retry = Timer(ledger._backoff(entry), () {
+            if (self.mounted && entry.ref == self && !self.isPaused && !entry.loading) self.invalidateSelf();
+          });
+        }
       }
       rethrow;
     } finally {

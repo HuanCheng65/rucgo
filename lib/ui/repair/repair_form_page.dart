@@ -150,7 +150,7 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
       if (next case AsyncError(error: UnsupportedRepairForm())) {
         final navigator = Navigator.of(context);
         navigator.pop();
-        openInApp(navigator.context, widget.kind.webUrl, title);
+        openInApp(navigator.context, widget.kind.webUrl, title, refresh: [repairTicketsProvider]);
       }
     });
 

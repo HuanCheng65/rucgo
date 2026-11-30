@@ -6,6 +6,7 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../systems/hall/guide.dart';
 import '../../systems/hall/hall.dart';
+import '../../state/hall.dart';
 import '../failure.dart';
 import '../browser/browser.dart';
 import 'guide_view.dart';
@@ -114,7 +115,7 @@ class HallMatterPage extends StatelessWidget {
                     label: l10n.hallApply,
                     icon: Icons.north_east_rounded,
                     primary: true,
-                    onPressed: () => openInApp(context, url, matter.name),
+                    onPressed: () => openInApp(context, url, matter.name, refresh: [hallApplicationsProvider]),
                   ),
               ],
             ),

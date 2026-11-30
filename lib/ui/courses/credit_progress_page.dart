@@ -41,7 +41,7 @@ class CreditProgressPage extends ConsumerWidget {
             StudyLevel.undergraduate => RucMessage(
                 text: l10n.creditUndergrad,
                 actionLabel: l10n.creditOpenJw,
-                onAction: () => openInApp(context, _jw, l10n.featureCreditProgress),
+                onAction: () => openInApp(context, _jw, l10n.featureCreditProgress, refresh: [creditProgressProvider]),
               ),
             StudyLevel.other || null =>
               RucMessage(text: l10n.creditLevelUnknown(account.requireValue.current.levelText ?? '')),

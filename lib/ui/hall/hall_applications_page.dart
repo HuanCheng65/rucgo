@@ -76,7 +76,7 @@ class _HallApplicationsPageState extends ConsumerState<HallApplicationsPage> {
                       child: RucTextButton(
                         label: l10n.hallApplicationsEarlier,
                         onPressed: () => openInApp(context,
-                            Uri.parse('https://service.ruc.edu.cn/v2/matter/launch'), l10n.hallApplications),
+                            Uri.parse('https://service.ruc.edu.cn/v2/matter/launch'), l10n.hallApplications, refresh: [hallApplicationsProvider]),
                       ),
                     ),
                 ],
@@ -91,7 +91,7 @@ class _HallApplicationsPageState extends ConsumerState<HallApplicationsPage> {
   void _open(BuildContext context, HallApplication application) {
     // 第三方事项没有处理记录，详情页里能给的只有网页那一页，直接打开它。
     if (application.thirdParty) {
-      openInApp(context, application.viewPage, application.name);
+      openInApp(context, application.viewPage, application.name, refresh: [hallApplicationsProvider]);
       return;
     }
     Navigator.of(context).push(MaterialPageRoute<void>(

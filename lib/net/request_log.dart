@@ -4,6 +4,7 @@
 /// 不落盘、不上传；查询串不记（里面有票据与学号）。
 library;
 
+import 'dart:async';
 import 'dart:collection';
 import 'dart:developer' as developer;
 
@@ -30,6 +31,11 @@ class RequestLog {
   static const capacity = 500;
 
   final _records = ListQueue<RequestRecord>();
+
+  final _responses = StreamController<void>.broadcast(sync: true);
+
+  /// 每拿到一个回应（不论状态码）响一次：说明网络是通的。
+  Stream<void> get responses => _responses.stream;
 
   /// 从早到晚。
   List<RequestRecord> get records => List.unmodifiable(_records);
@@ -77,5 +83,11 @@ class RequestLogInterceptor extends Interceptor {
       path: options.uri.path,
     ));
     handler.next(options);
+  }
+
+  @override
+  void onResponse(Response<dynamic> response, ResponseInterceptorHandler handler) {
+    log._responses.add(null);
+    handler.next(response);
   }
 }

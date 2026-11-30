@@ -44,7 +44,7 @@ class HallFormPage extends ConsumerWidget {
                     HallFormUnsupported() => RucMessage(
                         text: l10n.hallFormUnsupported,
                         actionLabel: l10n.hallOpenInWeb,
-                        onAction: () => openInApp(context, application.viewPage, application.name),
+                        onAction: () => openInApp(context, application.viewPage, application.name, refresh: [hallApplicationsProvider]),
                       ),
                   },
               ],

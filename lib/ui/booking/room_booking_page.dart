@@ -536,8 +536,7 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
   void _openWeb() => openInApp(
         context,
         Uri.parse('https://zwlib.ruc.edu.cn/spa-v'),
-        widget.room.name,
-      );
+        widget.room.name, refresh: [myReservationsProvider]);
 }
 
 /// 搜人的面板。输入学号或工号，点一条选中。

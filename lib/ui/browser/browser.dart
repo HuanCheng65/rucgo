@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderOrFamily;
 
 import '../../design/motion.dart';
 import '../../design/page_transitions.dart';
@@ -25,20 +26,38 @@ final browserProvider = Provider<BrowserTabs>((ref) {
 /// 用户自己要去系统浏览器时，菜单里有这一项。
 ///
 /// 浏览器关掉或收起成浮窗时返回，调用方可以接着刷新自己的数据。
-Future<void> openInApp(BuildContext context, Uri url, String title) {
+///
+/// [refresh] 是在这个网页上办事会改动的数据（申请、报修、预约、余额）：离开浏览器时
+/// 不管新不新鲜都重取一遍。
+Future<void> openInApp(BuildContext context, Uri url, String title,
+    {Iterable<ProviderOrFamily> refresh = const []}) {
   final container = ProviderScope.containerOf(context, listen: false);
   final browser = container.read(browserProvider);
   browser.open(url, title);
-  // 浏览器已经在屏幕上（从它上面的某一页又点进来），切过去就够了。
+  browser.refreshOnLeave.addAll(refresh);
+  // 浏览器已经在屏幕上（从它上面的某一页又点进来），切过去就够了；要重取的等离开
+  // 浏览器时一起重取。
   if (browser.presented) return Future.value();
   browser.presented = true;
-  return Navigator.of(context).push(BrowserRoute(browser));
+  return Navigator.of(context).push(BrowserRoute(browser)).whenComplete(() => _left(container, browser));
 }
 
 /// 从浮窗回到浏览器。
 Future<void> returnToBrowser(BuildContext context, BrowserTabs browser) {
+  final container = ProviderScope.containerOf(context, listen: false);
   browser.presented = true;
-  return Navigator.of(context).push(BrowserRoute(browser, fromPill: true));
+  return Navigator.of(context)
+      .push(BrowserRoute(browser, fromPill: true))
+      .whenComplete(() => _left(container, browser));
+}
+
+/// 离开了浏览器：重取在网页上可能改了的数据。
+void _left(ProviderContainer container, BrowserTabs browser) {
+  final stale = [...browser.refreshOnLeave];
+  browser.refreshOnLeave.clear();
+  for (final p in stale) {
+    container.invalidate(p);
+  }
 }
 
 /// 浏览器这一页的路由。

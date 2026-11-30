@@ -125,7 +125,7 @@ class _EvaluationPageState extends ConsumerState<EvaluationPage> {
       return RucMessage(
         text: l10n.evaluationUseWeb,
         actionLabel: l10n.evaluationOpenJw,
-        onAction: () => openInApp(context, Uri.parse('https://jw.ruc.edu.cn/'), l10n.evaluationOpenJw),
+        onAction: () => openInApp(context, Uri.parse('https://jw.ruc.edu.cn/'), l10n.evaluationOpenJw, refresh: [evaluationBatchesProvider, evaluationRoundProvider]),
       );
     }
     final status = round.forbidden

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,12 +14,16 @@ const _perishable = Source('perishable', Duration(minutes: 5), staleIsWorse: tru
 class _Remote {
   int calls = 0;
   bool failing = false;
+  bool offline = false;
   Completer<int>? hold;
 
   Future<int> fetch() async {
     calls++;
     if (hold case final h?) return h.future;
     if (failing) throw StateError('取不到');
+    if (offline) {
+      throw DioException(requestOptions: RequestOptions(), type: DioExceptionType.connectionError);
+    }
     return calls;
   }
 }
@@ -172,6 +177,43 @@ void main() {
     expect(ledger.inHand(calm, within: const Duration(hours: 3)), isTrue);
     now = now.add(const Duration(hours: 2));
     expect(ledger.inHand(calm, within: const Duration(hours: 3)), isFalse);
+  });
+
+  test('数据自己说的时间点到了：没过新鲜期也算过期，再看时补一次', () async {
+    final timed = FutureProvider.autoDispose<int>(
+      (ref) => ref.source(_calm, remote.fetch, expiresAt: (_) => now.add(const Duration(minutes: 3))),
+      name: 'calm',
+    );
+    final sub = container.listen(timed, (_, _) {});
+    await container.read(timed.future);
+    sub.close();
+    await Future<void>.delayed(Duration.zero);
+    final ledger = container.read(sourceLedgerProvider.notifier);
+    expect(ledger.isFresh(timed), isTrue);
+
+    now = now.add(const Duration(minutes: 3));
+    expect(ledger.isFresh(timed), isFalse);
+    final again = container.listen(timed, (_, _) {});
+    await Future<void>.delayed(Duration.zero);
+    expect(await container.read(timed.future), 2);
+    again.close();
+  });
+
+  test('连不上而失败：网络回来（有请求拿到了回应）时不等退避，有人看着的立刻重试', () async {
+    remote.offline = true;
+    final sub = container.listen(calm, (_, _) {});
+    await expectLater(container.read(calm.future), throwsA(isA<DioException>()));
+    expect(remote.calls, 1);
+
+    remote.offline = false;
+    // 还在退避：回到前台也不重试。
+    container.read(sourceLedgerProvider.notifier).revalidate();
+    await Future<void>.delayed(Duration.zero);
+    expect(remote.calls, 1);
+
+    container.read(sourceLedgerProvider.notifier).networkBack();
+    expect(await container.read(calm.future), 2);
+    sub.close();
   });
 
   test('回到前台：有人看着的过期源补一次；正在取的不另起一次', () async {
