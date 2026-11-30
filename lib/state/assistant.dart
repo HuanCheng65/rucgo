@@ -641,11 +641,20 @@ class ReplyTurn extends ChatTurn {
         _ => null,
       };
 
-  /// 本次回答的结果卡，按各步完成的先后。
-  List<AssistantCard> get cards => [
-        for (final s in steps)
-          if (s.run?.output case final ToolOutput output) ...output.cards,
-      ];
+  /// 本次回答的结果卡，按各步完成的先后。同一份申请这一问里填了几次，只留最后
+  /// 一张：前面那几张已经过时，留着只会多出「已在下方更新」的空行。
+  List<AssistantCard> get cards {
+    final all = [
+      for (final s in steps)
+        if (s.run?.output case final ToolOutput output) ...output.cards,
+    ];
+    return [
+      for (final (i, card) in all.indexed)
+        if (card is! HallFillCard ||
+            !all.skip(i + 1).any((later) => later is HallFillCard && identical(later.filling, card.filling)))
+          card,
+    ];
+  }
 
   List<AppLink> get links => [
         for (final s in steps)

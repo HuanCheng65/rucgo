@@ -139,7 +139,7 @@ class HallFillTool extends AgentTool {
         if (rules.isNotEmpty) 'problems': rules,
         if (problems.isNotEmpty) 'not_filled': problems,
         if (notes.isNotEmpty) 'form_messages': notes,
-        'next': '回复下方已放好申请卡。用户确认内容后在卡片上按「提交申请」才会提交；缺的栏可以在卡片上补，重复表只能由你按用户的话填。',
+        'next': '回复下方已放好申请卡，各栏和各行的取值卡上都列着，回答里不要再逐项复述，只说卡上没有的（还缺什么、要用户定什么）。用户确认内容后在卡片上按「提交申请」才会提交；缺的栏可以在卡片上补，重复表只能由你按用户的话填。',
       },
       cards: [HallFillCard(filling, filling.version)],
     );

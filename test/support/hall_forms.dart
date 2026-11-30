@@ -94,3 +94,27 @@ Map<String, dynamic> syntheticRepeatForm(
     }),
   };
 }
+
+/// 仿 545「课程信息」的只读重复表：行由系统带出，「序号」「课程名称」只读，
+/// 「课程信息勾选」可勾（只有一个名字空白的选项）。
+Map<String, dynamic> courseTableForm({int id = 1}) {
+  final definition = syntheticRepeatForm({'buttons': {'add': true, 'del': true}}, id: id);
+  final plugins = jsonDecode(definition['plugins'] as String) as Map<String, dynamic>;
+  final table = plugins['plugins']['RepeatTable_1'] as Map<String, dynamic>;
+  table['description'] = '课程信息';
+  table['status'] = {'isshow': true, 'issave': true, 'readonly': true};
+  final trs = table['attr']['data']['tableData']['trs'] as List;
+  (trs[0]['tds'] as List).add({'dataid': 'Text_3'});
+  (trs[1]['tds'] as List).add({'dataid': 'Checkbox_3'});
+  final rt = plugins['rtplugins'] as Map<String, dynamic>;
+  rt['Input_2'] = {...rt['Input_2'], 'description': '课程名称', 'status': {'isshow': true, 'issave': true, 'readonly': true}};
+  rt['Text_3'] = {...rt['Text_2'], 'key': 'Text_3', 'data': '勾选'};
+  rt['Checkbox_3'] = {
+    'key': 'Checkbox_3', 'type': 'dCheckbox', 'description': '课程信息勾选', 'data': [], 'initdata': [],
+    'lkey': 'RepeatTable_1', 'pkey': 'RepeatTable_1', 'mobileshow': true,
+    'status': {'isshow': true, 'issave': true, 'readonly': false},
+    'attr': {'data': {'options': [{'name': '  ', 'value': '1', 'default': 0}]}, 'style': {}},
+  };
+  definition['plugins'] = jsonEncode(plugins);
+  return definition;
+}

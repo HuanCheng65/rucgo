@@ -296,6 +296,53 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('申请卡：同一问里填了两次只留最后一张；只读重复表每行一条，只列课程名与勾选', (tester) async {
+    const matter = HallFormMatter(id: 545, name: '学生教学活动请假', departments: ['信息学院'], views: 10, guide: '', pcOnly: false);
+    final launch = HallLaunch(
+      appId: 545,
+      name: matter.name,
+      forms: [
+        HallLaunchForm(
+          form: parseHallForm(courseTableForm(), const {}),
+          prefill: const {
+            'RepeatTable_1': [
+              {'Input_1': '1', 'Input_2': '高等数学（三）', 'Checkbox_3': []},
+              {'Input_1': '2', 'Input_2': '线性代数', 'Checkbox_3': []},
+            ],
+          },
+        ),
+      ],
+      submitText: '',
+      successText: '',
+      departId: 1,
+      entry: matter.entry,
+    );
+    final data = FakeData(
+      level: () async => StudyLevel.undergraduate,
+      matters: () async => const [matter],
+      onHallLaunch: (_) async => launch,
+      onHallDraft: (l) async => HallDraft.start(
+        await LocalHallEngine.start(testEngineSources()),
+        [for (final f in l.forms) f.form as HallForm],
+        {for (final f in l.forms) (f.form as HallForm).id: f.prefill},
+        appId: l.appId,
+      ),
+      applications: () async => const [],
+    );
+    final model = ScriptedModel([
+      [calls([('c1', 'hall_search', {'query': '请假'})])],
+      [calls([('c2', 'hall_fill', {'matter': 'm_1'})])],
+      [calls([('c3', 'hall_fill', {'matter': 'm_1', 'rows': {'课程信息': [{'行': 1, '课程信息勾选': '是'}]}})])],
+      [const TextDelta('已勾选高等数学（三）。'), done],
+    ]);
+    await _show(tester, AssistantPage(nav: _nav), data: data, model: model);
+    await _ask(tester, '帮我请高数的假');
+    expect(find.text('这份申请已在下方更新'), findsNothing);
+    expect(find.text('学生教学活动请假'), findsOneWidget);
+    expect(find.text('高等数学（三） · 已勾选\n线性代数 · 未勾选'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('取消卡：研讨间与成长空间各一张，按「取消预约」才取消，取消后变灰', (tester) async {
     final cancelled = <String>[];
     final data = FakeData(

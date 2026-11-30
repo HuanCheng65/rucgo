@@ -1209,6 +1209,7 @@
   "assistantConfirmOnSubmit": "Submitting confirms the {count} items below",
   "@assistantConfirmOnSubmit": {"placeholders": {"count": {"type": "int"}}},
   "assistantTicked": "Ticked",
+  "assistantNotTicked": "Not ticked",
   "assistantFillNote": "The form follows your description.",
   "assistantFillReviewer": " Reviewed by {department} after submission.",
   "assistantSubmitted": "Submitted",
