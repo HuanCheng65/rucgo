@@ -370,7 +370,7 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
             for (final m in slots.firstWhere((s) => s.key == key).members) (key, m),
         ];
         final highest = members
-            .map((e) => tileSpec(e.$2).level?.call(ref, configs.of(e.$1, e.$2)) ?? TileLevel.calm)
+            .map((e) => tileSpec(e.$2).level?.call(ref.read, configs.of(e.$1, e.$2)) ?? TileLevel.calm)
             .reduce((a, b) => a.index >= b.index ? a : b);
         final moving = slots.firstWhere((s) => s.key == drag.key).members.first;
         _pinned[onto] = (member: moving, level: highest);
@@ -655,7 +655,7 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
     final shown = own.isEmpty ? slot.members : own;
     final stacked = shown.length > 1;
     final levels = [
-      for (final m in shown) tileSpec(m).level?.call(ref, configs.of(slot.key, m)) ?? TileLevel.calm,
+      for (final m in shown) tileSpec(m).level?.call(ref.watch, configs.of(slot.key, m)) ?? TileLevel.calm,
     ];
     var top = 0;
     for (var i = 1; i < levels.length; i++) {

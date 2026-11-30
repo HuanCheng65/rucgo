@@ -7,12 +7,13 @@ import '../systems/portal/identity.dart';
 import '../systems/undergraduate/evaluation.dart';
 import 'dependencies.dart';
 import 'identity.dart';
+import 'sources.dart';
 
 /// 全部评教批次，学期新的在前。「今天」页的评教磁贴也读它，所以不随页面丢。
-final evaluationBatchesProvider = FutureProvider<List<EvaluationBatch>>((ref) {
+final evaluationBatchesProvider = FutureProvider<List<EvaluationBatch>>((ref) => ref.source(Sources.evaluationBatches, () {
   ref.watch(signInEpochProvider);
   return ref.watch(undergraduateRepositoryProvider).evaluationBatches();
-}, name: 'evaluationBatches');
+}), name: Sources.evaluationBatches.name);
 
 /// 评教页默认看的批次：此刻开着的；没有开着的，就是还没开始的里最早的；都过了，
 /// 就是最近一个。一个批次都没有时为 null。
@@ -44,14 +45,14 @@ class EvaluationRound {
 
 /// 网页的做法：先问禁评，被禁就不进列表。这里同样被禁时不取课程。
 final evaluationRoundProvider =
-    FutureProvider.family<EvaluationRound, EvaluationBatch>((ref, batch) async {
+    FutureProvider.family<EvaluationRound, EvaluationBatch>((ref, batch) => ref.source(Sources.evaluationRound, () async {
   ref.watch(signInEpochProvider);
   final repo = ref.watch(undergraduateRepositoryProvider);
   if (await repo.evaluationForbidden(batch)) {
     return EvaluationRound(batch: batch, forbidden: true, courses: const []);
   }
   return EvaluationRound(batch: batch, forbidden: false, courses: await repo.evaluationCourses(batch));
-}, name: 'evaluationRound');
+}, argument: batch), name: Sources.evaluationRound.name);
 
 /// 一门课的问卷，与它保存过的答案（没保存过是 null）。打开那门课时取，离开就丢。
 final evaluationFormProvider = FutureProvider.autoDispose

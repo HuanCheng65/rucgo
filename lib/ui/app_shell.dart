@@ -7,6 +7,7 @@ import 'package:home_widget/home_widget.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../auth/topology.dart';
+import '../background/refresh.dart';
 import '../background/worker.dart';
 import '../design/floating.dart';
 import '../design/motion_kit.dart';
@@ -17,6 +18,7 @@ import '../l10n/l10n.dart';
 import '../reminders/reminder_plan.dart';
 import '../state/dependencies.dart';
 import '../state/smartcard.dart';
+import '../state/sources.dart';
 import '../update/update_provider.dart';
 import '../update/update_state.dart';
 import 'activities/activity_page.dart';
@@ -89,6 +91,9 @@ class _AppShellState extends ConsumerState<AppShell>
   /// 后台到点时把那一次取数交到这里，见 [ForegroundRefresh]。
   late final ForegroundRefresh _foregroundRefresh;
 
+  /// 回到前台时，看得见的数据里过期的各补一次，见 [SourceLedger.revalidate]。
+  late final AppLifecycleListener _lifecycle;
+
   @override
   void initState() {
     super.initState();
@@ -97,6 +102,8 @@ class _AppShellState extends ConsumerState<AppShell>
     _widgetTaps = HomeWidget.widgetClicked.listen(_openWidget);
     _foregroundRefresh =
         ForegroundRefresh.start(() => ProviderScope.containerOf(context, listen: false));
+    _lifecycle = AppLifecycleListener(
+        onResume: () => ref.read(sourceLedgerProvider.notifier).revalidate());
     _promptDue = ref.read(reminderSchedulerProvider).permissionPromptDue
       ..addListener(_maybePrompt);
     // 每天第一次进前台时静默检查更新（见 UpdateNotifier）；查到没被「稍后」过的新版本
@@ -117,6 +124,9 @@ class _AppShellState extends ConsumerState<AppShell>
         unawaited(HomeWidget.initiallyLaunchedFromHomeWidget().then(_openWidget));
       }
       _maybePrompt();
+      // 冷启动时把「此刻」替没放的磁贴说话要用的几样取一遍，放在第一帧之后：「今天」
+      // 页先按自己要的去取，这一遍遇到正在取的就等它，不另起请求。
+      warmUp(ProviderScope.containerOf(context, listen: false));
     });
   }
 
@@ -130,6 +140,7 @@ class _AppShellState extends ConsumerState<AppShell>
     _taps.cancel();
     _widgetTaps.cancel();
     _foregroundRefresh.stop();
+    _lifecycle.dispose();
     _promptDue.removeListener(_maybePrompt);
     for (final c in _controllers) {
       c.dispose();

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +11,7 @@ import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../net/request_log.dart';
 import '../../state/onboarding.dart';
 import '../../state/term_calendar.dart';
 import '../../state/tile_grid.dart';
@@ -49,11 +52,42 @@ class _TodayPageState extends ConsumerState<TodayPage> {
   /// 正在改磁贴。返回键先退出编辑，不离开页面。
   bool _editing = false;
 
+  /// 一览此刻在替哪几块磁贴说话。一览每画一次报一次，下拉刷新时一起重取。
+  var _glance = const <String>[];
+
   /// 刚加的那一块，网格画出来后滚到它。
   String? _added;
 
   /// 从磁贴库直接拖到网格上。
   final _drop = TileDropController();
+
+  /// 打开（冷启动、回到前台）以后这一阵子发了哪些请求，写进开发日志，见 [RequestLog]。
+  late final AppLifecycleListener _lifecycle =
+      AppLifecycleListener(onResume: () => _reportRequests('回到前台'));
+  Timer? _report;
+
+  /// 打开以后等这么久再归总：取数多半在这段时间里发完。
+  static const _reportAfter = Duration(seconds: 10);
+
+  void _reportRequests(String what) {
+    final since = DateTime.now();
+    _report?.cancel();
+    _report = Timer(_reportAfter, () => requestLog.report('「今天」页$what', since));
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle;
+    _reportRequests('冷启动');
+  }
+
+  @override
+  void dispose() {
+    _report?.cancel();
+    _lifecycle.dispose();
+    super.dispose();
+  }
 
   void _setEditing(bool on) {
     if (on != _editing) setState(() => _editing = on);
@@ -73,11 +107,10 @@ class _TodayPageState extends ConsumerState<TodayPage> {
     if (mounted) setState(() => _added = key);
   }
 
-  /// 下拉刷新：页面打开时取过的，重取一遍。
+  /// 下拉刷新：看得见的东西强制重取一遍，不管过没过期。
   ///
-  /// 范围是放在页面上的每一块（叠放里没翻到的也算），加上所有带轻重的磁贴——没放
-  /// 的也在算紧不紧急，好替它们在一览与智能叠放的「建议」里说话——再加一览那一行
-  /// 的校历。没打开过的不碰：本来就没取过，等它露面时自己取。
+  /// 范围是放在页面上的每一块（叠放里没翻到的也算），加上一览此刻替没放的磁贴说着
+  /// 的事，再加一览那一行的校历。别的不碰：没放的磁贴不为一览去取。
   ///
   /// 先把源头一齐丢掉，再等磁贴画的那几份：几块磁贴共用一个源头时，一个一个地
   /// refresh 会让它连着重取几次。旧值在新值到之前一直显示。
@@ -87,9 +120,7 @@ class _TodayPageState extends ConsumerState<TodayPage> {
     };
     final refreshes = [
       TileRefresh([termCalendarProvider]),
-      for (final id in placed) ?tileSpec(id).refresh?.call(),
-      for (final spec in tileSpecs)
-        if (spec.level != null && !placed.contains(spec.id)) spec.refresh!(),
+      for (final id in {...placed, ..._glance}) ?tileSpec(id).refresh?.call(),
     ];
     for (final root in {for (final r in refreshes) ...r.roots}) {
       ref.invalidate(root);
@@ -128,7 +159,7 @@ class _TodayPageState extends ConsumerState<TodayPage> {
       child: RucPage(
         controller: widget.controller,
         title: l10n.todayDate(now),
-        header: TodayGlance(nav: widget.nav),
+        header: TodayGlance(nav: widget.nav, onShown: (ids) => _glance = ids),
         onRefresh: _refresh,
         actions: [
           if (_editing)

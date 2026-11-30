@@ -18,9 +18,12 @@ import 'tiles/tile_specs.dart';
 /// 打断。放了磁贴的不在这里重复：磁贴自己会变成「紧急」的样子。例外是评教这类整段时间都要记着的事，放没放都在这里说，见
 /// [TileSpec.alwaysGlance]。
 class TodayGlance extends ConsumerWidget {
-  const TodayGlance({super.key, required this.nav});
+  const TodayGlance({super.key, required this.nav, required this.onShown});
 
   final TodayNav nav;
+
+  /// 每画一次报一次：此刻在替哪几块磁贴说话（下拉刷新要重取它们）。
+  final ValueChanged<List<String>> onShown;
 
   static const height = 24.0;
 
@@ -28,6 +31,7 @@ class TodayGlance extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = L10n.of(context);
     final events = missedUrgent(ref, l10n);
+    onShown([for (final (spec, _) in events) spec.id]);
     return SizedBox(
       height: height,
       child: events.isEmpty

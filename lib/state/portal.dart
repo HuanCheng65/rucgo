@@ -11,6 +11,7 @@ import '../systems/portal/schedule.dart';
 import '../systems/portal/service_app.dart';
 import 'dependencies.dart';
 import 'identity.dart';
+import 'sources.dart';
 
 /// 门户的数据：日程、通知、服务清单。
 PortalRepository _repo(Ref ref) {
@@ -53,7 +54,7 @@ class ScheduleOutlook {
 /// 下周总是一起取，即使本周还有课：上课提醒按 [ScheduleOutlook.days] 整批重排，
 /// 前台与后台取的必须是同一段日子，否则前台一打开就把后台排到下周的提醒撤掉。后台
 /// 0–6 点不跑，周日晚上那次也要把周一早上的课排上。
-final scheduleOutlookProvider = FutureProvider<ScheduleOutlook>((ref) async {
+final scheduleOutlookProvider = FutureProvider<ScheduleOutlook>((ref) => ref.source(Sources.schedule, () async {
   final repo = _repo(ref);
   final now = DateTime.now();
   final today = DateTime(now.year, now.month, now.day);
@@ -94,13 +95,13 @@ final scheduleOutlookProvider = FutureProvider<ScheduleOutlook>((ref) async {
     nextWeek: true,
     days: days,
   );
-}, name: 'scheduleOutlook');
+}), name: Sources.schedule.name);
 
 /// 这一周（周一到周日）每天的日程，给「本周课表」磁贴。
 ///
 /// 同样按周取：一周的区间里课与校历都在。用的是门户日程而不是课表缓存——调课只在
 /// 日程里看得见，而且本科生、研究生都有。
-final weekScheduleProvider = FutureProvider<List<ScheduleDay>>((ref) async {
+final weekScheduleProvider = FutureProvider<List<ScheduleDay>>((ref) => ref.source(Sources.weekSchedule, () async {
   final now = DateTime.now();
   final monday = DateTime(now.year, now.month, now.day - (now.weekday - 1));
   final days = await _repo(ref).schedule(from: monday, to: monday.add(const Duration(days: 6)));
@@ -109,7 +110,7 @@ final weekScheduleProvider = FutureProvider<List<ScheduleDay>>((ref) async {
     throw StateError('问 $monday 起的一周，日程接口回了 ${days.length} 天');
   }
   return days..sort((a, b) => a.day.compareTo(b.day));
-}, name: 'weekSchedule');
+}), name: Sources.weekSchedule.name);
 
 /// 日程里课的颜色：班级名（如「网络与通信01」）→ 课程名与色板序号。
 ///
@@ -145,8 +146,8 @@ final scheduleCoursesProvider =
 
 /// 「今天」页通知卡片上的那几条。
 final noticePreviewProvider = FutureProvider<NoticePage>(
-  (ref) => _repo(ref).notices(rows: 5),
-  name: 'noticePreview',
+  (ref) => ref.source(Sources.notices, () => _repo(ref).notices(rows: 5)),
+  name: Sources.notices.name,
 );
 
 /// 通知列表每页几条。
@@ -183,6 +184,6 @@ void invalidateNoticeLists(void Function(ProviderOrFamily) invalidate) {
 }
 
 final serviceAppsProvider = FutureProvider<List<ServiceApp>>(
-  (ref) => _repo(ref).serviceApps(),
-  name: 'serviceApps',
+  (ref) => ref.source(Sources.serviceApps, () => _repo(ref).serviceApps()),
+  name: Sources.serviceApps.name,
 );

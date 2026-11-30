@@ -76,10 +76,10 @@ class TileSpec {
 
   /// 这块此刻有多要紧，见 [TileLevel]。没有就一直是平常。数据还没到时也是平常：
   /// 不知道的事不该显得要紧。
-  final TileLevel Function(WidgetRef ref, TileConfig config)? level;
+  final TileLevel Function(Watch watch, TileConfig config)? level;
 
   /// 页面上没放这块、它又紧急时，「一览」那一行写什么。不紧急返回 null。
-  final String? Function(WidgetRef ref, L10n l10n)? glance;
+  final String? Function(Watch watch, L10n l10n)? glance;
 
   /// 为 true 时，[glance] 有话就在一览里说：不管页面上放没放这块、紧不紧急，也不
   /// 插进智能叠放。给整段时间都要记着的事，比如评教期。
@@ -165,8 +165,8 @@ TileSpec _infoTile(
   required (int, int) size,
   required Widget Function(TileExtent) build,
   required TileRefresh Function() refresh,
-  TileLevel Function(WidgetRef ref, TileConfig config)? level,
-  String? Function(WidgetRef ref, L10n l10n)? glance,
+  TileLevel Function(Watch watch, TileConfig config)? level,
+  String? Function(Watch watch, L10n l10n)? glance,
   bool alwaysGlance = false,
   List<TileOption> options = const [],
 }) {

@@ -5,6 +5,7 @@ import '../systems/booking/booking_repository.dart';
 import '../systems/booking/booking_site.dart';
 import '../systems/booking/space_catalog.dart';
 import 'dependencies.dart';
+import 'sources.dart';
 
 /// 空间预约的数据。
 BookingRepository _repo(Ref ref) {
@@ -56,7 +57,7 @@ final userSearchProvider = FutureProvider.autoDispose
 /// 这里不像场馆清单那样按站点兜住失败：少了一半的预约记录而界面看着正常，比整
 /// 页报错危险得多——那会让人以为自己没约过，从而重复预约或错过签到。
 final myReservationsProvider =
-    FutureProvider.autoDispose<List<Reservation>>((ref) async {
+    FutureProvider.autoDispose<List<Reservation>>((ref) => ref.source(Sources.reservations, () async {
   final repo = _repo(ref);
   final perSite = await Future.wait(
       [for (final site in bookingSites) repo.reservations(site)]);
@@ -65,4 +66,4 @@ final myReservationsProvider =
       final day = b.date.compareTo(a.date);
       return day != 0 ? day : b.from.compareTo(a.from);
     });
-}, name: 'myReservations');
+}), name: Sources.reservations.name);

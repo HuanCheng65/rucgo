@@ -10,21 +10,21 @@ import '../systems/undergraduate/exams.dart';
 import '../systems/undergraduate/free_rooms.dart';
 import 'dependencies.dart';
 import 'identity.dart';
+import 'sources.dart';
 
-/// 查空闲教室的底子：当前学期、校历、作息。进页面取一次，离开就丢。
-final roomTermProvider = FutureProvider.autoDispose<RoomTerm>((ref) {
+/// 查空闲教室的底子：当前学期、校历、作息。一天之内不变，见 [Sources.roomTerm]。
+final roomTermProvider = FutureProvider.autoDispose<RoomTerm>((ref) => ref.source(Sources.roomTerm, () {
   ref.watch(signInEpochProvider);
   return ref.watch(undergraduateRepositoryProvider).roomTerm();
-}, name: 'roomTerm');
+}), name: Sources.roomTerm.name);
 
 /// 某天某个大节各楼的空闲数。键是（那一天, 第几个大节）。
 final vacanciesProvider = FutureProvider.autoDispose
-    .family<List<BuildingVacancy>, (DateTime, int)>((ref, key) async {
+    .family<List<BuildingVacancy>, (DateTime, int)>((ref, key) => ref.source(Sources.vacancies, () async {
+  final repo = ref.watch(undergraduateRepositoryProvider);
   final term = await ref.watch(roomTermProvider.future);
-  return ref
-      .watch(undergraduateRepositoryProvider)
-      .vacancies(term, key.$1, term.periods[key.$2]);
-}, name: 'vacancies');
+  return repo.vacancies(term, key.$1, term.periods[key.$2]);
+}, argument: key), name: Sources.vacancies.name);
 
 /// 某栋楼某天某个大节空着的教室。键是（那一天, 第几个大节, 楼）。
 final freeRoomsProvider = FutureProvider.autoDispose
@@ -35,12 +35,13 @@ final freeRoomsProvider = FutureProvider.autoDispose
       .freeRooms(term, key.$3, key.$1, term.periods[key.$2]);
 }, name: 'freeRooms');
 
-/// 本学期各批次的考试。进页面取一次，离开就丢：考前那几天会改考场，不留旧的。
+/// 本学期各批次的考试。考前那几天会改考场：过了新鲜期，再打开时先画旧的、再重取，
+/// 见 [Sources.exams]。
 final examsProvider =
-    FutureProvider.autoDispose<List<(ExamBatch, List<Exam>)>>((ref) {
+    FutureProvider.autoDispose<List<(ExamBatch, List<Exam>)>>((ref) => ref.source(Sources.exams, () {
   ref.watch(signInEpochProvider);
   return ref.watch(undergraduateRepositoryProvider).exams();
-}, name: 'exams');
+}), name: Sources.exams.name);
 
 /// 此刻的空闲教室：今天还没结束的第一个大节里，全校一共空着几间，哪栋楼最多。
 ///

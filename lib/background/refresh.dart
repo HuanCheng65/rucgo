@@ -2,7 +2,10 @@
 ///
 /// 后台每两小时跑一次（见 `worker.dart`）；那时 App 开着的话，交给前台的容器跑同一
 /// 段。取数只是重取那几个 provider：排提醒、写小组件仍由容器上的两个观察者在取到
-/// 数据时做，与在页面上取到时一模一样。
+/// 数据时做，与在页面上取到时一模一样。前台冷启动时另有轻量的一遍，见 [warmUp]。
+///
+/// 与页面用同一套新鲜度（`state/sources.dart`）：前台刚取过、没过期的不重取，正在取
+/// 的等它取完。后台的容器每次都是新的，什么都没取过，照样全取。
 library;
 
 import 'package:dio/dio.dart';
@@ -20,19 +23,40 @@ import '../state/identity.dart';
 import '../state/portal.dart';
 import '../state/repair.dart';
 import '../state/smartcard.dart';
+import '../state/sources.dart';
 import '../systems/portal/identity.dart';
 import '../widgets/widget_snapshot.dart';
 import 'refresh_log.dart';
 
-/// 重取 [provider]：作废、再等它取完。autoDispose 的那些（预约）要有人听着才不会
-/// 取到一半就被丢掉，所以听着等。
+/// 要一份新鲜的 [provider]：没过期、或者正在取，就用手上的（等它取完）；否则作废、
+/// 再等它取完。autoDispose 的那些（预约）要有人听着才不会取到一半就被丢掉，所以
+/// 听着等。
 Future<T> _fresh<T>(ProviderContainer c, FutureProvider<T> provider) async {
-  c.invalidate(provider);
+  final ledger = c.read(sourceLedgerProvider.notifier);
+  if (!ledger.isFresh(provider) && !ledger.isLoading(provider)) c.invalidate(provider);
   final sub = c.listen(provider.future, (_, _) {});
   try {
     return await sub.read();
   } finally {
     sub.close();
+  }
+}
+
+/// 冷启动首帧之后的轻量一遍：只取「今天」页的「此刻」替没放的磁贴说话要用的源（日程、
+/// 余额、电量、预约、办事大厅申请）。新鲜的、正在取的不另发请求。考试、成绩、报修
+/// 留给后台那一遍 [refreshAll]。
+///
+/// 各源并行、互不等待，也不汇总结果：取到的、失败的都留在各自的 provider 里，用到
+/// 它的地方照常显示数据或错误。这一遍只负责让它们开始取，所以这里不再接住错误。
+void warmUp(ProviderContainer c) {
+  for (final provider in <FutureProvider<Object?>>[
+    scheduleOutlookProvider,
+    cardAccountProvider,
+    dormPowerProvider,
+    myReservationsProvider,
+    hallApplicationsProvider,
+  ]) {
+    _fresh(c, provider).ignore();
   }
 }
 
@@ -103,7 +127,7 @@ Future<RefreshOutcome> refreshAll(ProviderContainer c, {bool Function()? yieldTo
 
 /// 与「推送过的」游标比，有新出的就发一条。第一次没有游标，把现在的样子当起点。
 Future<void> _grades(ProviderContainer c) async {
-  c.invalidate(gradesProvider);
+  await _fresh(c, gradesProvider);
   final records = await c.read(gradeRecordsProvider.future);
   final source = c.read(gradeSourceProvider);
   final changes = await source.changes(records, gradesNotifiedCursor);
@@ -117,8 +141,7 @@ Future<void> _grades(ProviderContainer c) async {
 
 /// 与「推送过的」游标比，有了结果的申请发一条。规矩与「我的申请」磁贴相同。
 Future<void> _applications(ProviderContainer c) async {
-  c.invalidate(hallApplicationsProvider);
-  final applications = await c.read(hallApplicationsProvider.future);
+  final applications = await _fresh(c, hallApplicationsProvider);
   final source = c.read(hallSourceProvider);
   final news = worthTelling(await source.changes(applications, hallNotifiedCursor));
   if (news.isEmpty) {

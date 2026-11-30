@@ -13,6 +13,7 @@ import '../systems/hall/hall_repository.dart';
 import '../systems/watch.dart';
 import 'dependencies.dart';
 import 'grade_watch.dart';
+import 'sources.dart';
 
 HallRepository _repo(Ref ref) {
   ref.watch(signInEpochProvider);
@@ -81,8 +82,8 @@ final hallTopicProvider = FutureProvider.autoDispose.family<HallTopic, int>(
 const hallApplicationsPageSize = 50;
 
 final hallApplicationsProvider = FutureProvider<List<HallApplication>>(
-  (ref) => _repo(ref).applications(pageSize: hallApplicationsPageSize),
-  name: 'hallApplications',
+  (ref) => ref.source(Sources.hallApplications, () => _repo(ref).applications(pageSize: hallApplicationsPageSize)),
+  name: Sources.hallApplications.name,
 );
 
 /// 一条申请的处理记录。

@@ -12,6 +12,7 @@ import '../systems/repair/repair_repository.dart';
 import '../systems/watch.dart';
 import 'dependencies.dart';
 import 'grade_watch.dart';
+import 'sources.dart';
 
 final repairRepositoryProvider = Provider<RepairRepository>(
   (ref) => RepairRepository(ref.watch(sessionManagerProvider), ref.watch(downloadsProvider)),
@@ -43,8 +44,8 @@ final repairSetupProvider = FutureProvider.autoDispose.family<RepairSetup, Repai
 
 /// 本人的报修单，新的在前。
 final repairTicketsProvider = FutureProvider.autoDispose<List<RepairTicket>>(
-  (ref) => _repo(ref).tickets(),
-  name: 'repairTickets',
+  (ref) => ref.source(Sources.repairTickets, () => _repo(ref).tickets()),
+  name: Sources.repairTickets.name,
 );
 
 /// 一单的进度与填写的内容。列表行的称呼（「无线网络 · 知行1号楼 532」）也从这里来。

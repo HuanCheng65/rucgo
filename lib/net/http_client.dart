@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:dio_cookie_manager/dio_cookie_manager.dart';
 
 import '../auth/topology.dart';
+import 'request_log.dart';
 import 'webvpn.dart';
 
 /// 系统明确不让当前身份用，并且说了原因（或者把人送到了它的错误页）。
@@ -108,7 +109,9 @@ class RucHttp {
             receiveTimeout: const Duration(seconds: 30),
           ),
         ) {
-    _dio.interceptors.add(CookieManager(jar));
+    _dio.interceptors
+      ..add(RequestLogInterceptor(requestLog))
+      ..add(CookieManager(jar));
     if (adapter != null) _dio.httpClientAdapter = adapter;
   }
 

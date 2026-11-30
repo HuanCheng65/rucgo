@@ -10,6 +10,7 @@ import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/evaluation.dart';
 import 'package:rucgo/state/smartcard.dart';
+import 'package:rucgo/state/sources.dart';
 import 'package:rucgo/state/term_calendar.dart';
 import 'package:rucgo/state/tile_grid.dart';
 import 'package:rucgo/state/today_tiles.dart';
@@ -64,9 +65,13 @@ EvaluationReminder _evaluation(int daysLeft) {
       round: EvaluationRound(batch: batch, forbidden: false, courses: [course('并行计算'), course('数据库')]));
 }
 
-/// 默认页面上只放了一块成绩：余额、电量这些都没放。
+/// 默认页面上只放了一块成绩：余额、电量这些都没放。[fetched] 为真时余额已经取到
+/// 手上（冷启动那一遍后台刷新、或者别的页面取过）。
 Future<void> _show(WidgetTester tester,
-    {required int balance, List<String> members = const ['grades'], EvaluationReminder? evaluation}) async {
+    {required int balance,
+    List<String> members = const ['grades'],
+    EvaluationReminder? evaluation,
+    bool fetched = true}) async {
   final layout = jsonEncode([
     for (final (i, id) in members.indexed)
       TileSlot(key: id, members: [id], rect: GridRect(id, i, 0, 1, 1)).toJson(),
@@ -85,7 +90,7 @@ Future<void> _show(WidgetTester tester,
             holder: 'x',
             kind: 'x',
           )),
-      // 其余没放的磁贴各自的数据一直在取：不紧急，一览不提它们。
+      // 别处取到一半的电量：还没有值，一览不提它。
       dormPowerProvider.overrideWith((ref) => Completer<DormPower>().future),
       evaluationReminderProvider.overrideWith((ref) async => evaluation),
     ],
@@ -95,7 +100,16 @@ Future<void> _show(WidgetTester tester,
       locale: const Locale('zh'),
       theme: rucTheme(Brightness.light),
       home: Scaffold(
-        body: TodayGlance(nav: TodayNav(openCard: () {}, openTimetable: () {})),
+        body: Column(children: [
+          TodayGlance(nav: TodayNav(openCard: () {}, openTimetable: () {}), onShown: (_) {}),
+          // 别处在看余额、电量。
+          if (fetched)
+            Consumer(builder: (context, ref, _) {
+              ref.watch(cardAccountProvider);
+              ref.watch(dormPowerProvider);
+              return const SizedBox.shrink();
+            }),
+        ]),
       ),
     ),
   ));
@@ -111,10 +125,19 @@ void main() {
     expect(find.text('$weekday · 第 12 周'), findsOneWidget);
   });
 
-  testWidgets('没放余额、余额又不够一顿饭：一览换成这件事', (tester) async {
+  testWidgets('没放余额、余额又不够一顿饭：手上有这份数据时，一览换成这件事', (tester) async {
     await _show(tester, balance: 430);
 
     expect(find.text('¥4.30'), findsOneWidget);
+  });
+
+  testWidgets('没放余额、也没人取过：一览不为它去取', (tester) async {
+    await _show(tester, balance: 430, fetched: false);
+
+    final weekday = DateFormat.EEEE('zh').format(DateTime.now());
+    expect(find.text('$weekday · 第 12 周'), findsOneWidget);
+    final container = ProviderScope.containerOf(tester.element(find.byType(TodayGlance)));
+    expect(container.read(cardAccountProvider.exists), isFalse);
   });
 
   testWidgets('评教期还没到最后三天：一览也提醒', (tester) async {
@@ -135,5 +158,83 @@ void main() {
 
     final weekday = DateFormat.EEEE('zh').format(DateTime.now());
     expect(find.text('$weekday · 第 12 周'), findsOneWidget);
+  });
+
+  testWidgets('一览替没放的余额说话时不订阅它：过期以后回到页面，不为它重取', (tester) async {
+    var now = DateTime(2026, 11, 30, 12);
+    var calls = 0;
+    final warm = ValueNotifier(true);
+    final visible = ValueNotifier(true);
+    final layout = jsonEncode([
+      const TileSlot(key: 'grades', members: ['grades'], rect: GridRect('grades', 0, 0, 1, 1)).toJson(),
+    ]);
+    await tester.pumpWidget(ProviderScope(
+      retry: (_, _) => null,
+      overrides: [
+        preferencesProvider.overrideWithValue(_Prefs({todayTilesKey: layout})),
+        sourceClockProvider.overrideWithValue(() => now),
+        termCalendarProvider.overrideWith((ref) async => _term()),
+        cardAccountProvider.overrideWith((ref) => ref.source(Sources.cardAccount, () async {
+              calls++;
+              return CardAccount(
+                balance: 430,
+                statusLabel: '正常',
+                validUntil: DateTime(2030),
+                lastTradeAt: null,
+                serial: 'x',
+                holder: 'x',
+                kind: 'x',
+              );
+            })),
+        dormPowerProvider.overrideWith((ref) => Completer<DormPower>().future),
+        evaluationReminderProvider.overrideWith((ref) async => null),
+      ],
+      child: MaterialApp(
+        localizationsDelegates: L10n.localizationsDelegates,
+        supportedLocales: L10n.supportedLocales,
+        locale: const Locale('zh'),
+        theme: rucTheme(Brightness.light),
+        home: Scaffold(
+          body: ValueListenableBuilder(
+            valueListenable: visible,
+            builder: (context, on, _) => TickerMode(
+              enabled: on,
+              child: Column(children: [
+                TodayGlance(nav: TodayNav(openCard: () {}, openTimetable: () {}), onShown: (_) {}),
+                // 冷启动那一遍取过余额，之后没人再看它。
+                ValueListenableBuilder(
+                  valueListenable: warm,
+                  builder: (context, on, _) => on
+                      ? Consumer(builder: (context, ref, _) {
+                          ref.watch(cardAccountProvider);
+                          return const SizedBox.shrink();
+                        })
+                      : const SizedBox.shrink(),
+                ),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.pump();
+    await tester.pump();
+    warm.value = false;
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('¥4.30'), findsOneWidget);
+    expect(calls, 1);
+
+    visible.value = false;
+    await tester.pump();
+    now = now.add(const Duration(hours: 2));
+    visible.value = true;
+    await tester.pump();
+    await tester.pump();
+    final container = ProviderScope.containerOf(tester.element(find.byType(TodayGlance)));
+    container.read(sourceLedgerProvider.notifier).revalidate();
+    await tester.pump();
+    await tester.pump();
+    expect(calls, 1);
   });
 }

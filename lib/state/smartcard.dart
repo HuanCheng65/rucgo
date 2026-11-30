@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../systems/smartcard/smartcard.dart';
 import '../systems/smartcard/smartcard_repository.dart';
 import 'dependencies.dart';
+import 'sources.dart';
 
 /// 校园卡的数据。
 ///
@@ -19,8 +20,8 @@ SmartcardRepository _repo(Ref ref) {
 }
 
 final cardAccountProvider = FutureProvider<CardAccount>(
-  (ref) => _repo(ref).account(),
-  name: 'cardAccount',
+  (ref) => ref.source(Sources.cardAccount, () => _repo(ref).account()),
+  name: Sources.cardAccount.name,
 );
 
 /// 卡面上的照片；没有登记照片时是 null。下过一次就存在本机，之后不再联网。
@@ -37,12 +38,12 @@ class DormPower {
   final Electricity? power;
 }
 
-final dormPowerProvider = FutureProvider<DormPower>((ref) async {
+final dormPowerProvider = FutureProvider<DormPower>((ref) => ref.source(Sources.dormPower, () async {
   final repo = _repo(ref);
   final dorm = await repo.myDorm();
   if (dorm == null) return const DormPower(null, null);
   return DormPower(dorm, await repo.electricity(dorm.building, dorm.room));
-}, name: 'dormPower');
+}), name: Sources.dormPower.name);
 
 /// 某个月的流水，键是那个月的头一天与类别。当月只取到今天。
 ///
@@ -52,9 +53,10 @@ final monthTradesProvider =
   final (month, kind) = key;
   final now = DateTime.now();
   final end = DateTime(month.year, month.month + 1, 0);
-  return _repo(ref)
-      .trades(from: month, to: end.isAfter(now) ? now : end, kind: kind);
-}, name: 'monthTrades');
+  return ref.source(
+      Sources.monthTrades, () => _repo(ref).trades(from: month, to: end.isAfter(now) ? now : end, kind: kind),
+      argument: key);
+}, name: Sources.monthTrades.name);
 
 /// 本月的头一天。
 DateTime thisMonth() {

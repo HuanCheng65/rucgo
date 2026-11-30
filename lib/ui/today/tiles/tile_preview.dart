@@ -44,7 +44,7 @@ class TilePreview extends ConsumerWidget {
     final cell = cellOf(context);
     final width = spanOf(context, w);
     final height = spanOf(context, h);
-    final level = this.level ?? spec.level?.call(ref, config) ?? TileLevel.calm;
+    final level = this.level ?? spec.level?.call(ref.watch, config) ?? TileLevel.calm;
     Widget tile = SizedBox(
       width: width,
       height: height,
