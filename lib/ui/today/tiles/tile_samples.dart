@@ -11,6 +11,7 @@ import '../../../state/portal.dart';
 import '../../../state/smartcard.dart';
 import '../../../state/sports.dart';
 import '../../../state/term_calendar.dart';
+import '../../../state/today_settings.dart';
 import '../../../systems/booking/booking.dart';
 import '../../../systems/booking/booking_site.dart';
 import '../../../systems/hall/hall.dart';

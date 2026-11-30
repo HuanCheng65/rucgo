@@ -25,6 +25,7 @@ import '../../../state/portal.dart';
 import '../../../state/smartcard.dart';
 import '../../../state/sports.dart';
 import '../../../state/term_calendar.dart';
+import '../../../state/today_settings.dart';
 import '../../../systems/booking/booking.dart';
 import '../../../systems/hall/hall.dart';
 import '../../../systems/portal/schedule.dart';
@@ -1826,7 +1827,8 @@ class NewGradesTile extends ConsumerWidget {
     if (fresh.isEmpty) {
       return TileFrame(extent: extent, label: label, body: _Note(l10n.tileNoNewGrades, extent: extent));
     }
-    final showScores = TileConfigScope.of(context).flag(showScoresOption);
+    // 与建议里的新成绩卡共用一项，在设置 › 今天里改。
+    final showScores = ref.watch(todaySettingsProvider.select((s) => s.showScores));
     final count = l10n.tileCourseCount(fresh.length);
     final names = fresh.map((g) => showScores ? '${g.course} ${g.score}' : g.course).join('、');
     if (extent.single) {

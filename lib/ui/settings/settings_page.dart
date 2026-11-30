@@ -23,6 +23,7 @@ import 'reminders_page.dart';
 import 'security_page.dart';
 import 'settings_widgets.dart';
 import 'storage_page.dart';
+import 'today_settings_page.dart';
 
 /// 「设置」：App 怎么工作。从「我」页底部进来。
 ///
@@ -61,6 +62,12 @@ class SettingsPage extends ConsumerWidget {
                   ? l10n.securityOff
                   : l10n.securityOnCount(settings.guarded.length),
               onTap: () => push(const SecurityPage()),
+            ),
+            SettingsCategoryRow(
+              // 与底栏「今天」同一个图标。
+              icon: Icons.today_outlined,
+              title: l10n.settingsToday,
+              onTap: () => push(const TodaySettingsPage()),
             ),
             SettingsCategoryRow(
               icon: Icons.notifications_none_rounded,

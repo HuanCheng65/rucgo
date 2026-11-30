@@ -25,6 +25,7 @@ import 'package:rucgo/state/smartcard.dart';
 import 'package:rucgo/state/sources.dart';
 import 'package:rucgo/state/term_calendar.dart';
 import 'package:rucgo/state/tile_grid.dart';
+import 'package:rucgo/state/today_settings.dart';
 import 'package:rucgo/state/today_tiles.dart';
 import 'package:rucgo/systems/booking/booking.dart';
 import 'package:rucgo/systems/booking/booking_site.dart';
@@ -50,6 +51,10 @@ class _Prefs implements SharedPreferencesWithCache {
 
   @override
   bool? getBool(String key) => values[key] as bool?;
+
+  /// 长按「不再显示」写设置。
+  @override
+  Future<void> setStringList(String key, List<String> value) async => values[key] = value;
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>
@@ -263,6 +268,42 @@ void main() {
 
     expect(find.text('评教 · 还剩 6 天'), findsOneWidget);
     expect(find.text('2 门未提交'), findsOneWidget);
+  });
+
+  testWidgets('设置里关掉评教：此刻不说，也不为它去取', (tester) async {
+    await _show(tester, evaluation: _evaluation(6), prefs: {
+      TodaySettingsKeys.nowHidden: ['evaluation'],
+    });
+
+    expect(find.text('2 门未提交'), findsNothing);
+    final container = ProviderScope.containerOf(tester.element(find.byType(TodayNow)));
+    expect(container.read(evaluationReminderProvider.exists), isFalse);
+  });
+
+  testWidgets('此刻的总开关关掉：一件都不说', (tester) async {
+    await _show(tester, balance: 430, evaluation: _evaluation(1), prefs: {TodaySettingsKeys.nowOn: false});
+
+    expect(find.byType(InkWell), findsNothing);
+  });
+
+  testWidgets('长按一张卡：「不再显示」这一类，卡收走并提示；另一项进此刻设置', (tester) async {
+    await _show(tester, balance: 430, evaluation: _evaluation(6));
+
+    await tester.longPress(find.text('¥4.30'));
+    await tester.pumpAndSettle();
+    expect(find.text('此刻设置'), findsOneWidget);
+    await tester.tap(find.text('不再显示「余额和电量」'));
+    await tester.pumpAndSettle();
+    expect(find.text('¥4.30'), findsNothing);
+    expect(find.text('2 门未提交'), findsOneWidget);
+    expect(find.text('此刻不再显示「余额和电量」'), findsOneWidget);
+
+    await tester.longPress(find.text('2 门未提交'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('此刻设置'));
+    await tester.pumpAndSettle();
+    expect(find.text('显示在日期下方，列出即将开始或临近截止的事项。首页已有对应磁贴的，不重复显示。'), findsOneWidget);
+    expect(find.text('7 类'), findsOneWidget);
   });
 
   testWidgets('没放课表：一小时内的下一节出现，十分钟内反色；两件时紧急的在前，每张露出下一张一截',

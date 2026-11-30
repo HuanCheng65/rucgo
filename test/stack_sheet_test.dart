@@ -110,7 +110,7 @@ void main() {
           body: Builder(
             builder: (context) => TextButton(
               onPressed: () => TileSettingsSheet.open(
-                  context, 'newGrades', 'newGrades', const GridRect('newGrades', 0, 0, 2, 2)),
+                  context, 'spending', 'spending', const GridRect('spending', 0, 0, 2, 2)),
               child: const Text('打开'),
             ),
           ),
@@ -120,11 +120,11 @@ void main() {
     await tester.tap(find.text('打开'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('显示分数'));
+    await tester.tap(find.text('包含充值'));
     await tester.pumpAndSettle();
-    final config = container.read(tileConfigProvider.notifier).of('newGrades', 'newGrades');
-    expect(config.flag(showScoresOption), isTrue);
-    expect(find.text('显示分数'), findsOneWidget);
+    final config = container.read(tileConfigProvider.notifier).of('spending', 'spending');
+    expect(config.flag(includeTopUpsOption), isTrue);
+    expect(find.text('包含充值'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

@@ -730,11 +730,16 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
         // 编辑时按住一小会儿就能拖。不按住直接划是滚动页面：磁贴几乎铺满屏幕，
         // 一碰就拖的话页面就滚不动了。
         // 编辑时点叠放：调层序、移出、移除。
-        // 编辑时点单独一块：它有设置就打开设置。
-        if (editing && (stacked || spec.options.isNotEmpty))
+        // 编辑时点单独一块：它有设置就打开设置（在设置页里的就打开那一页）。
+        if (editing && (stacked || spec.options.isNotEmpty || spec.settings != null))
           TapGestureRecognizer: GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
             () => TapGestureRecognizer(debugOwner: this),
-            (r) => r.onTap = stacked ? openStack : openSettings,
+            (r) => r.onTap = stacked
+                ? openStack
+                : switch (spec.settings) {
+                    final page? => () => unawaited(page(context)),
+                    null => openSettings,
+                  },
           ),
         if (editing)
           _QuickPress:

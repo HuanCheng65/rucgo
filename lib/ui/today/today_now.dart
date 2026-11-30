@@ -14,6 +14,9 @@
 /// **一件事只在一处出现：**放了对应磁贴的由磁贴自己说，这里不重复。评教例外，放没
 /// 放评教磁贴都在这里说。
 ///
+/// 设置 › 今天里能整个关掉，也能按类关（见 [TodaySettings]）；关掉的类不看也不取。
+/// 长按一张卡：「不再显示」这一类，或进设置。
+///
 /// **取数的规矩**（见 `state/sources.dart`）：替没放的磁贴说的那几样（课、预约、考试、
 /// 申请、余额、电量）只看手上已有的，不为此刻发请求，也不订阅（订阅了，过期以后回到
 /// 页面时会因为此刻而重取）。手上的东西多新才算数：课 12 小时（下一节按此刻现算）、
@@ -28,6 +31,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../design/menu.dart';
 import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -42,6 +46,7 @@ import '../../state/repair.dart';
 import '../../state/smartcard.dart';
 import '../../state/sources.dart';
 import '../../state/term_calendar.dart';
+import '../../state/today_settings.dart';
 import '../../state/today_tiles.dart';
 import '../../state/visitor.dart';
 import '../../systems/portal/identity.dart';
@@ -51,6 +56,7 @@ import '../booking/room_timeline.dart';
 import '../card/card_format.dart';
 import '../repair/repair_common.dart';
 import '../repair/repair_detail_page.dart';
+import '../settings/today_settings_page.dart';
 import '../../systems/repair/repair.dart';
 import '../visitor/visitor_page.dart' show VisitorPage, visitorStatusText;
 import 'tiles/tile_contents.dart' show tileGap;
@@ -64,6 +70,7 @@ import 'upcoming_reservations.dart';
 class NowItem {
   const NowItem({
     required this.key,
+    required this.kind,
     required this.icon,
     required this.line,
     required this.title,
@@ -77,6 +84,9 @@ class NowItem {
 
   /// 认人用：同一件事前后两次画出来是同一张卡。
   final String key;
+
+  /// 哪一类，设置里按类开关。
+  final NowKind kind;
   final IconData icon;
 
   /// 第一行：是什么、什么时候，如「上课 · 8 分钟后」。有 [status] 时只写是什么（「访客」），
@@ -113,6 +123,9 @@ const _slowWithin = Duration(hours: 3);
 /// 此刻要说的事，紧急的在前，其余按时间。[watch] 给要为此刻去取的源（评教、访客、
 /// 报修）；其余只看一眼，见库的说明。
 List<NowItem> nowItems(WidgetRef ref, L10n l10n, DateTime now) {
+  final settings = ref.watch(todaySettingsProvider);
+  if (!settings.nowOn) return [];
+  final shows = settings.shows;
   final placed = {for (final s in ref.watch(todayTilesProvider)) ...s.members};
   // 手上的东西变了（取到了、失败了）、「看过的」前移了，就重新判断。
   ref.watch(sourceLedgerProvider);
@@ -134,7 +147,7 @@ List<NowItem> nowItems(WidgetRef ref, L10n l10n, DateTime now) {
   final items = <NowItem>[];
 
   // 下一节课。课表磁贴自己会说。
-  if (!placed.contains('schedule')) {
+  if (shows(NowKind.classes) && !placed.contains('schedule')) {
     final outlook = peek(scheduleOutlookProvider, within: _scheduleWithin);
     // 「今天剩下的」是取的时候算的，这里按此刻从当天的全部课里重新找。
     final todayDay = outlook?.days.where((d) => d.day == today).firstOrNull;
@@ -145,6 +158,7 @@ List<NowItem> nowItems(WidgetRef ref, L10n l10n, DateTime now) {
       final name = ref.read(scheduleCoursesProvider).value?[next.title]?.course ?? next.title;
       items.add(NowItem(
         key: 'class:${next.from}',
+        kind: NowKind.classes,
         icon: Icons.schedule_rounded,
         line: line(l10n.nowClass, until(next.from)),
         title: [name, if (next.location.isNotEmpty) next.location].join(' · '),
@@ -157,7 +171,7 @@ List<NowItem> nowItems(WidgetRef ref, L10n l10n, DateTime now) {
   }
 
   // 今天的预约。
-  if (!placed.contains('reservations')) {
+  if (shows(NowKind.reservations) && !placed.contains('reservations')) {
     final records = peek(myReservationsProvider);
     for (final (r, isTomorrow) in upcomingReservations(records ?? const [], now: now)) {
       if (isTomorrow) continue;
@@ -165,6 +179,7 @@ List<NowItem> nowItems(WidgetRef ref, L10n l10n, DateTime now) {
       final soon = start.difference(now) <= const Duration(minutes: 30);
       items.add(NowItem(
         key: 'reservation:${r.site.system.id.name}:${r.id}',
+        kind: NowKind.reservations,
         icon: Icons.meeting_room_outlined,
         line: line(l10n.nowReservation,
             start.difference(now) <= const Duration(hours: 1) ? until(start) : clockText(r.from)),
@@ -178,22 +193,25 @@ List<NowItem> nowItems(WidgetRef ref, L10n l10n, DateTime now) {
   }
 
   // 评教：放没放磁贴都说。
-  if (ref.watch(evaluationReminderProvider).value case final reminder?) {
-    final days = reminder.daysLeft(now);
-    items.add(NowItem(
-      key: 'evaluation:${reminder.batch.id}',
-      icon: Icons.rate_review_outlined,
-      line: line(l10n.nowEvaluation, evaluationDaysText(l10n, days)),
-      title: l10n.nowPending(reminder.pending.length),
-      urgent: reminder.urgent(now),
-      at: today.add(Duration(days: days + 1)),
-      open: tileSpec('evaluation').open,
-      refresh: tileSpec('evaluation').refresh!(),
-    ));
+  if (shows(NowKind.evaluation)) {
+    if (ref.watch(evaluationReminderProvider).value case final reminder?) {
+      final days = reminder.daysLeft(now);
+      items.add(NowItem(
+        key: 'evaluation:${reminder.batch.id}',
+        kind: NowKind.evaluation,
+        icon: Icons.rate_review_outlined,
+        line: line(l10n.nowEvaluation, evaluationDaysText(l10n, days)),
+        title: l10n.nowPending(reminder.pending.length),
+        urgent: reminder.urgent(now),
+        at: today.add(Duration(days: days + 1)),
+        open: tileSpec('evaluation').open,
+        refresh: tileSpec('evaluation').refresh!(),
+      ));
+    }
   }
 
   // 今天、明天的考试。考试周前后才去取，其余时候只看手上的。
-  if (!placed.contains('exams')) {
+  if (shows(NowKind.exams) && !placed.contains('exams')) {
     final batches = examsDue(ref, now)
         ? ref.watch(examsProvider).value
         : peek(examsProvider, within: Sources.exams.maxAge);
@@ -205,6 +223,7 @@ List<NowItem> nowItems(WidgetRef ref, L10n l10n, DateTime now) {
         if (!slot.day.add(slot.to).isAfter(now)) continue;
         items.add(NowItem(
           key: 'exam:${batch.id}:${exam.className ?? exam.course}',
+          kind: NowKind.exams,
           icon: Icons.edit_note_rounded,
           line: line(
               l10n.nowExam,
@@ -224,12 +243,13 @@ List<NowItem> nowItems(WidgetRef ref, L10n l10n, DateTime now) {
   }
 
   // 办事大厅的申请有了结果。
-  if (!placed.contains('applications')) {
+  if (shows(NowKind.applications) && !placed.contains('applications')) {
     final applications = peek(hallApplicationsProvider, within: Sources.hallApplications.maxAge);
     if (applications != null) {
       for (final a in worthTelling(ref.read(hallSourceProvider).peek(applications, hallSeenCursor))) {
         items.add(NowItem(
           key: 'application:${a.instId}',
+          kind: NowKind.applications,
           icon: Icons.assignment_turned_in_outlined,
           line: line(l10n.nowApplication, a.statusText),
           title: a.name,
@@ -242,11 +262,12 @@ List<NowItem> nowItems(WidgetRef ref, L10n l10n, DateTime now) {
 
   // 余额、电量低到紧急。用磁贴的默认阈值判断。
   Watch read = ref.read;
-  if (!placed.contains('balance')) {
+  if (shows(NowKind.money) && !placed.contains('balance')) {
     final account = peek(cardAccountProvider, within: _slowWithin);
     if (account != null && balanceLevel(read, TileConfig.none) == TileLevel.urgent) {
       items.add(NowItem(
         key: 'balance',
+        kind: NowKind.money,
         icon: Icons.account_balance_wallet_outlined,
         line: line(l10n.nowBalance, l10n.nowLow),
         title: yuanSign(account.balance),
@@ -256,11 +277,12 @@ List<NowItem> nowItems(WidgetRef ref, L10n l10n, DateTime now) {
       ));
     }
   }
-  if (!placed.contains('power')) {
+  if (shows(NowKind.money) && !placed.contains('power')) {
     final kwh = peek(dormPowerProvider, within: _slowWithin)?.power?.kwh;
     if (kwh != null && powerLevel(read, TileConfig.none) == TileLevel.urgent) {
       items.add(NowItem(
         key: 'power',
+        kind: NowKind.money,
         icon: Icons.bolt_rounded,
         line: line(l10n.nowPower, l10n.nowLow),
         title: l10n.tileOptKwh(NumberFormat('0.#').format(kwh)),
@@ -272,13 +294,14 @@ List<NowItem> nowItems(WidgetRef ref, L10n l10n, DateTime now) {
   }
 
   // 今天、明天的访客：只对用过访客预约的人去取。
-  if (ref.watch(visitorUsedProvider)) {
+  if (shows(NowKind.visitors) && ref.watch(visitorUsedProvider)) {
     final bookings = ref.watch(visitorBookingsProvider).value ?? const <VisitorBooking>[];
     for (final b in bookings) {
       final day = DateTime(b.start.year, b.start.month, b.start.day);
       if (!b.status.upcoming || (day != today && day != tomorrow) || !b.end.isAfter(now)) continue;
       items.add(NowItem(
         key: 'visitor:${b.orderId}',
+        kind: NowKind.visitors,
         icon: Icons.badge_outlined,
         line: l10n.nowVisitor,
         status: visitorStatusText(l10n, b.status),
@@ -299,7 +322,7 @@ List<NowItem> nowItems(WidgetRef ref, L10n l10n, DateTime now) {
 
   // 报修：还在处理的，和上次在报修页看过以来有了结果的。只对在 App 里提交过报修的人
   // 去取。学校系统不给预计完成时间，第一行只写状态。
-  if (ref.watch(repairSubmittedProvider)) {
+  if (shows(NowKind.repairs) && ref.watch(repairSubmittedProvider)) {
     final tickets = ref.watch(repairTicketsProvider).value;
     if (tickets != null) {
       final results = repairNews(ref.read(repairSourceProvider).peek(tickets, repairSeenCursor));
@@ -310,6 +333,7 @@ List<NowItem> nowItems(WidgetRef ref, L10n l10n, DateTime now) {
       ]) {
         items.add(NowItem(
           key: 'repair:${t.processId}',
+          kind: NowKind.repairs,
           icon: Icons.build_outlined,
           line: l10n.nowRepair,
           status: repairStateLabel(l10n, t.state),
@@ -415,7 +439,8 @@ class _Row extends StatelessWidget {
         final width = single ? content : content - TodayNow.peek;
         return SizedBox(
           height: TodayNow.cardHeight,
-          child: ListView.separated(
+          child: RucMenuFocus(
+            child: ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: pageInset),
             physics: single
@@ -423,24 +448,51 @@ class _Row extends StatelessWidget {
                 : _SnapPhysics(step: width + TodayNow.spacing),
             itemCount: items.length,
             separatorBuilder: (_, _) => const SizedBox(width: TodayNow.spacing),
-            itemBuilder: (context, i) => SizedBox(
-              key: ValueKey(items[i].key),
-              width: width,
-              child: _Card(item: items[i], nav: nav),
+              itemBuilder: (context, i) => SizedBox(
+                key: ValueKey(items[i].key),
+                width: width,
+                child: _Card(item: items[i], nav: nav),
+              ),
             ),
           ),
         );
       });
 }
 
-class _Card extends StatelessWidget {
+class _Card extends ConsumerWidget {
   const _Card({required this.item, required this.nav});
 
   final NowItem item;
   final TodayNav nav;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = L10n.of(context);
+    final name = nowKindName(l10n, item.kind);
+    return RucLongPressMenu(
+      semanticLabel: item.title,
+      groups: () => [
+        [
+          RucMenuItem(
+            label: l10n.todayMenuHideNow(name),
+            onTap: () {
+              unawaited(ref.read(todaySettingsProvider.notifier).setNowShown(item.kind, false));
+              ScaffoldMessenger.of(context).showRucSnackBar(l10n.todaySnackHideNow(name), replace: true);
+            },
+          ),
+        ],
+        [
+          RucMenuItem(
+            label: l10n.todayMenuNowSettings,
+            onTap: () => unawaited(TodaySettingsPage.open(context)),
+          ),
+        ],
+      ],
+      builder: (context, open) => _face(context, open),
+    );
+  }
+
+  Widget _face(BuildContext context, VoidCallback openMenu) {
     Widget card = Builder(builder: (context) {
       final c = context.colors;
       final t = context.type;
@@ -452,6 +504,7 @@ class _Card extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: () => item.open(context, nav),
+            onLongPress: openMenu,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: Gap.m + 2),
               child: Row(

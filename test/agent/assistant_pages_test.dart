@@ -22,6 +22,7 @@ import 'package:rucgo/systems/smartcard/smartcard.dart';
 import 'package:rucgo/systems/undergraduate/transcript.dart';
 import 'package:rucgo/ui/assistant/assistant_page.dart';
 import 'package:rucgo/ui/assistant/assistant_settings_page.dart';
+import 'package:rucgo/ui/assistant/remi.dart';
 import 'package:rucgo/ui/today/tiles/tile_specs.dart';
 
 import 'scripted_model.dart';
@@ -472,6 +473,19 @@ void main() {
     await pumpFor(tester, 10);
     expect(model.requests.last.last.content, contains('这次取到了'));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('打招呼：页面进来以后空页的大 Remi 打一次，标题里的不打；发出一问后也不补打', (tester) async {
+    await _show(tester, AssistantPage(nav: _nav), model: ScriptedModel([
+      [const TextDelta('好。'), done],
+    ]));
+    Remi remi(double size) => tester.widget<Remi>(find.byWidgetPredicate((w) => w is Remi && w.size == size).first);
+    expect(remi(64).greetings, 1);
+    expect(remi(24).greetings, 0);
+    await tester.enterText(find.byType(TextField), '你好');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await pumpFor(tester, 10);
+    expect(remi(24).greetings, 0);
   });
 
   testWidgets('从圆钮展开：圆形裁切从圆钮长到全屏，底下那页缩小压暗；返回时收回', (tester) async {

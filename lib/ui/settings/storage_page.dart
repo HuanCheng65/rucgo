@@ -15,8 +15,9 @@ import 'settings_widgets.dart';
 /// 存储空间：一共占了多少、分几类各多少、一个「清理缓存」。
 ///
 /// 照微信「存储空间」与 iOS「iPhone 储存空间」：先给总量与一条分色的条，再逐类
-/// 列出，人能看出大头在哪。只给一个清理按钮——这几类都能再从学校系统取回来，
-/// 分开清没有意义；登录状态与身份记录不在其中，清理后不用重新登录。
+/// 列出，人能看出大头在哪。底下一个清理按钮清全部——这几类都能再从学校系统取
+/// 回来；登录状态与身份记录不在其中，清理后不用重新登录。离线数据还能单独清：
+/// 点那一行。它是「今天」页先行显示的余额、成绩，有人只想清掉它而留着课表与照片。
 class StoragePage extends ConsumerWidget {
   const StoragePage({super.key});
 
@@ -55,6 +56,9 @@ class StoragePage extends ConsumerWidget {
                       for (final kind in LocalDataKind.values)
                         SettingsTile(
                           title: _kindLabel(l10n, kind),
+                          onTap: kind == LocalDataKind.offline && usage[kind]! > 0
+                              ? () => _clearOffline(context, ref)
+                              : null,
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -88,6 +92,13 @@ class StoragePage extends ConsumerWidget {
     );
   }
 
+  Future<void> _clearOffline(BuildContext context, WidgetRef ref) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final l10n = L10n.of(context);
+    await clearOfflineData(ref);
+    messenger.showRucSnackBar(l10n.storageOfflineCleared);
+  }
+
   Future<void> _clear(BuildContext context, WidgetRef ref, int total) async {
     final l10n = L10n.of(context);
     final ok = await showRucConfirm(
@@ -109,6 +120,7 @@ String _kindLabel(L10n l10n, LocalDataKind kind) => switch (kind) {
       LocalDataKind.photos => l10n.storagePhotos,
       LocalDataKind.attachments => l10n.storageAttachments,
       LocalDataKind.timetables => l10n.storageTimetables,
+      LocalDataKind.offline => l10n.storageOffline,
       LocalDataKind.finance => l10n.storageFinance,
       LocalDataKind.exchangeLog => l10n.storageExchangeLog,
     };
@@ -119,6 +131,7 @@ Color _kindColor(BuildContext context, LocalDataKind kind) {
     LocalDataKind.photos => c.brand,
     LocalDataKind.attachments => c.warning,
     LocalDataKind.timetables => c.water,
+    LocalDataKind.offline => c.textPrimary,
     LocalDataKind.finance => c.positive,
     LocalDataKind.exchangeLog => c.textTertiary,
   };

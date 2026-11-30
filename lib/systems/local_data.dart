@@ -14,6 +14,10 @@ enum LocalDataKind {
   /// 课表、校历、术语表这类接口数据的本机副本。
   timetables(['cache/graduate', 'cache/undergraduate', 'cache/portal']),
 
+  /// 「今天」页各数据源的快照（余额、成绩、日程等），冷启动时先行显示。见
+  /// `state/snapshots.dart`。
+  offline(['cache/sources']),
+
   /// 缴费与发放记录的本机副本。
   finance(['cache/finance']),
 

@@ -25,6 +25,7 @@ import 'app_links.dart';
 import 'assistant_labels.dart';
 import 'assistant_settings_page.dart';
 import 'composer.dart';
+import 'remi.dart';
 import 'result_cards.dart';
 import 'view_components.dart';
 import 'step_trace.dart';
@@ -94,6 +95,35 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with SingleTicker
   });
   int _quietFrames = 0;
 
+  /// 页面展开完了，Remi 打一次招呼：空对话由空页的大 Remi 打，已有对话由标题里的打。
+  int _titleGreetings = 0;
+  int _introGreetings = 0;
+  Animation<double>? _entrance;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_entrance != null) return;
+    final entrance = _entrance = ModalRoute.of(context)?.animation ?? kAlwaysCompleteAnimation;
+    if (entrance.isCompleted) {
+      SchedulerBinding.instance.addPostFrameCallback((_) => _greet());
+    } else {
+      entrance.addStatusListener(_onEntrance);
+    }
+  }
+
+  void _onEntrance(AnimationStatus status) {
+    if (!status.isCompleted) return;
+    _entrance!.removeStatusListener(_onEntrance);
+    _greet();
+  }
+
+  void _greet() {
+    if (!mounted) return;
+    final empty = ref.read(assistantChatProvider).turns.isEmpty;
+    setState(() => empty ? _introGreetings++ : _titleGreetings++);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -106,6 +136,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with SingleTicker
 
   @override
   void dispose() {
+    _entrance?.removeStatusListener(_onEntrance);
     _ticker.dispose();
     _input.dispose();
     _focus.dispose();
@@ -245,7 +276,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with SingleTicker
           onAction: () => AssistantSettingsPage.open(context),
         )
       else if (chat.turns.isEmpty)
-        _Intro(onAsk: _send)
+        _Intro(onAsk: _send, greetings: _introGreetings)
       else
         for (final (i, turn) in chat.turns.indexed)
           _Appear(
@@ -289,7 +320,15 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with SingleTicker
                       return false;
                     },
                     child: RucPage(
-                      title: l10n.assistantTitle,
+                      title: l10n.assistantName,
+                      titleLeading: Remi(size: 24, greetings: _titleGreetings),
+                      largeTitle: Row(
+                        children: [
+                          Remi(size: 24, greetings: _titleGreetings),
+                          const SizedBox(width: Gap.s),
+                          Flexible(child: Text(l10n.assistantName, style: context.type.pageTitle)),
+                        ],
+                      ),
                       controller: _scroll,
                       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                       actions: [
@@ -568,11 +607,14 @@ class _GlassChip extends StatelessWidget {
   }
 }
 
-/// 空状态：一句说明，下面一组「可以这样问」，点了就问。
+/// 空状态：居中一个大的 Remi 和一句招呼，下面一组「可以这样问」，点了就问。
 class _Intro extends StatelessWidget {
-  const _Intro({required this.onAsk});
+  const _Intro({required this.onAsk, required this.greetings});
 
   final ValueChanged<String> onAsk;
+
+  /// 交给大 Remi：每加一打一次招呼。
+  final int greetings;
 
   @override
   Widget build(BuildContext context) {
@@ -592,7 +634,15 @@ class _Intro extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: pageInset),
-          child: Text(l10n.assistantIntro, style: t.body),
+          child: Column(
+            children: [
+              Remi(size: 64, greetings: greetings),
+              const SizedBox(height: Gap.m),
+              Text(l10n.assistantHello, style: t.heading, textAlign: TextAlign.center),
+              const SizedBox(height: Gap.xs),
+              Text(l10n.assistantHelloDetail, style: t.body, textAlign: TextAlign.center),
+            ],
+          ),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.xl, pageInset, Gap.s),

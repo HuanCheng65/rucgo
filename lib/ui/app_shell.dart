@@ -23,6 +23,7 @@ import '../update/update_provider.dart';
 import '../update/update_state.dart';
 import 'activities/activity_page.dart';
 import 'assistant/assistant_page.dart';
+import 'assistant/remi.dart';
 import 'booking/my_reservations_page.dart';
 import 'browser/browser_pill.dart';
 import 'async_view.dart';
@@ -399,6 +400,7 @@ class _AppShellState extends ConsumerState<AppShell>
 }
 
 /// 底栏右侧的助手圆钮：直径等于底栏高度，与底栏同一种玻璃（见 [floatingGlassSettings]）。
+/// 里面是待命的 [Remi]。
 ///
 /// 按压用全应用统一的缩到 0.92（[RucPressScale]），库自带的按压放大与拉伸关掉，免得
 /// 两套反馈叠在一起。
@@ -410,7 +412,6 @@ class _AssistantButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
     final label = L10n.of(context).assistantTitle;
     return RucPressScale(
       child: GlassButton(
@@ -427,7 +428,7 @@ class _AssistantButton extends StatelessWidget {
           final box = context.findRenderObject()! as RenderBox;
           onTap(box.localToGlobal(Offset.zero) & box.size);
         },
-        icon: Icon(Icons.auto_awesome_outlined, size: 24, color: c.textPrimary),
+        icon: const Remi(size: 38),
       ),
     );
   }
