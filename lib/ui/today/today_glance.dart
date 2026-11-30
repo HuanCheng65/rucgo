@@ -16,7 +16,8 @@ import 'tiles/tile_specs.dart';
 ///
 /// **高度永远是一行**：有事没事都不挪动下面的网格——位置是人自己排的，挤下去就是
 /// 打断。放了磁贴的不在这里重复：磁贴自己会变成「紧急」的样子；插进了智能叠放的
-/// 也不重复。
+/// 也不重复。例外是评教这类整段时间都要记着的事，放没放都在这里说，见
+/// [TileSpec.alwaysGlance]。
 class TodayGlance extends ConsumerWidget {
   const TodayGlance({super.key, required this.nav});
 

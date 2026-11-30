@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/state/evaluation.dart';
 import 'package:rucgo/systems/json.dart';
 import 'package:rucgo/systems/undergraduate/evaluation.dart';
 import 'package:rucgo/systems/undergraduate/transcript.dart';
@@ -37,6 +38,15 @@ void main() {
       expect(fall.isOpen(DateTime(2026, 12, 28)), isFalse);
       expect(fall.daysLeft(DateTime(2026, 12, 22, 9)), 5);
       expect(fall.daysLeft(DateTime(2026, 12, 27, 9)), 0);
+    });
+
+    test('提醒：剩几天跟着批次，最后三天算紧急', () {
+      final reminder = EvaluationReminder(
+          round: EvaluationRound(batch: fall, forbidden: false, courses: courses));
+      expect(reminder.daysLeft(DateTime(2026, 12, 7, 9)), 20);
+      expect(reminder.urgent(DateTime(2026, 12, 24, 9)), isFalse);
+      expect(reminder.urgent(DateTime(2026, 12, 25, 9)), isTrue);
+      expect(reminder.urgent(DateTime(2026, 12, 27, 9)), isTrue);
     });
 
     test('rowCount 比取到的多就报错，不当成取全了', () {

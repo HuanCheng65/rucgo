@@ -72,7 +72,7 @@ TileLevel balanceLevel(WidgetRef ref, TileConfig config) {
 TileLevel evaluationLevel(WidgetRef ref, TileConfig config) {
   final reminder = ref.watch(evaluationReminderProvider).value;
   if (reminder == null) return TileLevel.calm;
-  return reminder.batch.daysLeft(DateTime.now()) <= 2 ? TileLevel.urgent : TileLevel.attention;
+  return reminder.urgent(DateTime.now()) ? TileLevel.urgent : TileLevel.attention;
 }
 
 /// 新成绩：有新出分就提醒，不会紧急。
@@ -130,11 +130,12 @@ String? powerGlance(WidgetRef ref, L10n l10n) {
   return l10n.glancePower(NumberFormat('0.#').format(kwh));
 }
 
-/// 「还剩 2 天 · 评教 3 门未提交」，最后一天写「今天截止」。
+/// 「还剩 5 天 · 评教 3 门未提交」，最后一天写「今天截止」。整个评教期都说，不只
+/// 最后三天，见 [TileSpec.alwaysGlance]。
 String? evaluationGlance(WidgetRef ref, L10n l10n) {
-  if (evaluationLevel(ref, TileConfig.none) != TileLevel.urgent) return null;
-  final reminder = ref.watch(evaluationReminderProvider).requireValue!;
-  return '${evaluationDaysText(l10n, reminder.batch.daysLeft(DateTime.now()))} · '
+  final reminder = ref.watch(evaluationReminderProvider).value;
+  if (reminder == null) return null;
+  return '${evaluationDaysText(l10n, reminder.daysLeft(DateTime.now()))} · '
       '${l10n.glanceEvaluation(reminder.pending.length)}';
 }
 

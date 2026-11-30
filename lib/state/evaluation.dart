@@ -61,6 +61,8 @@ final evaluationFormProvider = FutureProvider.autoDispose
 }, name: 'evaluationForm');
 
 /// 「今天」页要提醒的评教：此刻开着的批次里还有没提交的课。
+///
+/// 只是数据，不管画在哪：一览、磁贴都从这里读剩几天、几门、紧不紧急。
 class EvaluationReminder {
   const EvaluationReminder({required this.round});
 
@@ -68,6 +70,12 @@ class EvaluationReminder {
 
   EvaluationBatch get batch => round.batch;
   List<EvaluationCourse> get pending => round.pending;
+
+  /// 离截止还有几天，截止当天是 0。
+  int daysLeft(DateTime now) => batch.daysLeft(now);
+
+  /// 最后三天算紧急。
+  bool urgent(DateTime now) => daysLeft(now) <= 2;
 }
 
 /// 没有要提醒的（不是本科身份、没有开着的批次、被禁评、都提交了）是 null。

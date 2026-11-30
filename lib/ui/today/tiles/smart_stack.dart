@@ -33,7 +33,9 @@ MissedUrgent missedUrgent(WidgetRef ref, L10n l10n) {
 
   final missed = [
     for (final spec in tileSpecs)
-      if (!placed.contains(spec.id) && spec.level?.call(ref, TileConfig.none) == TileLevel.urgent)
+      if (!spec.alwaysGlance &&
+          !placed.contains(spec.id) &&
+          spec.level?.call(ref, TileConfig.none) == TileLevel.urgent)
         if (spec.glance?.call(ref, l10n) case final text?) (spec, text),
   ];
 
@@ -42,7 +44,12 @@ MissedUrgent missedUrgent(WidgetRef ref, L10n l10n) {
       if (s.members.length > 1 && options.of(s.key).suggest) s,
   ];
   final byStack = <String, List<TileSpec>>{};
-  final glance = <(TileSpec, String)>[];
+  // 一直要说的事不看放没放、紧不紧急，也不插进叠放，见 [TileSpec.alwaysGlance]。
+  final glance = <(TileSpec, String)>[
+    for (final spec in tileSpecs)
+      if (spec.alwaysGlance)
+        if (spec.glance?.call(ref, l10n) case final text?) (spec, text),
+  ];
   for (final (spec, text) in missed) {
     // 插进第一块放得下它的叠放：叠放的大小不变，这一层得在它的上下限里。
     final limits = TileLimits.of([spec.id]);
