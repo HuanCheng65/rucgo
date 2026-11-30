@@ -2,6 +2,7 @@ import '../../systems/hall/guide.dart';
 import '../../systems/hall/hall.dart';
 import '../results.dart';
 import '../tool.dart';
+import '../views.dart';
 import 'format.dart';
 
 /// 网上办事大厅里的事项：能不能在 App 里办、办事指南说了什么。
@@ -43,13 +44,15 @@ class HallSearchTool extends AgentTool {
     final query = args.string('query') ?? (throw const ToolArgumentError('query 必填'));
     final matters = await context.data.hallMatters();
     final hits = rankMatters(matters, query).take(maxResults).toList();
+    final ids = [for (final m in hits) context.refs.put('m', '${m.ref.reserve}:${m.id}', m)];
     return ToolOutput(
+      items: {for (final (i, m) in hits.indexed) ids[i]: MatterItem(m)},
       data: {
         'query': query,
         'matters': [
-          for (final m in hits)
+          for (final (i, m) in hits.indexed)
             {
-              'id': context.refs.put('m', '${m.ref.reserve}:${m.id}', m),
+              'id': ids[i],
               'name': m.name,
               if (m.departments.isNotEmpty) 'departments': m.departments.join('、'),
               'how': _how(m),

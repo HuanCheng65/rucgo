@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../agent/followups.dart';
+import '../../agent/views.dart';
 import '../../design/components.dart';
 import '../../design/floating.dart';
 import '../../design/motion.dart';
@@ -25,6 +26,7 @@ import 'assistant_labels.dart';
 import 'assistant_settings_page.dart';
 import 'composer.dart';
 import 'result_cards.dart';
+import 'view_components.dart';
 import 'step_trace.dart';
 import 'streaming_text.dart';
 
@@ -223,6 +225,13 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with SingleTicker
       _ => const <String>[],
     };
     final lastUser = chat.turns.lastIndexWhere((t) => t is UserTurn);
+    // 每一问之前的回答里给了编号的数据：标签也能引用前几问查到的。
+    final earlier = <Map<String, ViewItem>>[];
+    var seen = <String, ViewItem>{};
+    for (final turn in chat.turns) {
+      earlier.add(seen);
+      if (turn is ReplyTurn) seen = mergeItems(seen, turn.items);
+    }
 
     final children = <Widget>[
       if (config case AsyncError(:final error))
@@ -247,6 +256,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with SingleTicker
                 UserTurn(:final text) => _UserBubble(text),
                 final ReplyTurn reply => _Reply(
                     reply: reply,
+                    earlier: earlier[i],
                     nav: widget.nav,
                     onRetry: chat.busy ? null : (id) => ref.read(assistantChatProvider.notifier).retry(id),
                     onAnswer: _send,
@@ -647,6 +657,7 @@ class _UserBubble extends StatelessWidget {
 class _Reply extends StatelessWidget {
   const _Reply({
     required this.reply,
+    required this.earlier,
     required this.nav,
     required this.onRetry,
     required this.onAnswer,
@@ -655,6 +666,9 @@ class _Reply extends StatelessWidget {
 
   final ReplyTurn reply;
   final TodayNav nav;
+
+  /// 前几问给了编号的数据，见 [layoutAnswer]。
+  final Map<String, ViewItem> earlier;
 
   /// 点了问题下面的一个选项：作为回答发出。
   final ValueChanged<String> onAnswer;
@@ -686,15 +700,51 @@ class _Reply extends StatelessWidget {
       ReplyStatus.running || ReplyStatus.done || ReplyStatus.stopped => null,
     };
     final text = running ? visibleAnswer(reply.text) : reply.text;
+    final own = reply.items;
+    final known = mergeItems(earlier, own);
+    final layout = layoutAnswer(
+      text,
+      lookup: (id) => known[id],
+      own: own.values.toList(),
+      // 答完以外（进行中、停下、出错、轮数到顶）末尾那行半截标签都不露出来。
+      streaming: reply.status != ReplyStatus.done,
+    );
+    // 一个组件都没有时照旧：整段文字，下方放结果卡。有组件时文字与组件按模型写的
+    // 先后排，组件一写完就出来；带操作而没摆进去的接在最后，与结果卡一样等答完。
+    // 回退时也用拆过的文字：流式里还没写完的半截标签行不露出来。
+    final parts = layout.fallback
+        ? [TextPart([for (final p in layout.parts) if (p is TextPart) p.text].join('\n'))]
+        : layout.parts;
+    final lastText = parts.lastIndexWhere((p) => p is TextPart);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (trace) Padding(padding: inset, child: StepTrace(trace: reply.trace, status: reply.status)),
-        // 与上面的过程行隔开一点：过程是小字，正文紧贴着它就分不出层次。
-        Padding(
-          padding: inset.copyWith(top: trace ? Gap.s : 0),
-          child: _Answer(text: text.trim(), streaming: running),
-        ),
+        for (final (i, part) in parts.indexed)
+          switch (part) {
+            // 与上面的过程行隔开一点：过程是小字，正文紧贴着它就分不出层次。
+            TextPart(:final text) => Padding(
+                key: ValueKey('text$i'),
+                padding: inset.copyWith(top: i == 0 ? (trace ? Gap.s : 0) : Gap.m),
+                child: _Answer(text: text.trim(), streaming: running && i == lastText),
+              ),
+            final ComponentPart component => _Appear(
+                key: ValueKey('part$i'),
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(pageInset, i == 0 && !trace ? 0 : Gap.m, pageInset, 0),
+                  child: ViewComponent(part: component, openTimetable: nav.openTimetable),
+                ),
+              ),
+          },
+        if (!running && !layout.fallback)
+          for (final (i, item) in layout.trailing.indexed)
+            _Appear(
+              key: ValueKey('trailing$i'),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
+                child: ViewComponent(part: ComponentPart(layout: ViewLayout.group, title: null, items: [item])),
+              ),
+            ),
         // 模型问的问题：下面一排选项，答了以后这一排收起。
         if (reply.ask case final AskView ask)
           RucExpand(
@@ -705,7 +755,7 @@ class _Reply extends StatelessWidget {
             ),
           ),
         // 结果卡等这一问答完再出来：一边打字一边往下插卡片，正文会被顶得乱跳。
-        if (!running)
+        if (!running && layout.fallback)
           for (final (i, card) in cards.indexed)
             _Appear(
               key: ValueKey('card$i'),

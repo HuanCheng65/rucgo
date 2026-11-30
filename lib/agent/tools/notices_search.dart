@@ -3,6 +3,7 @@ import 'package:html/parser.dart' as html;
 import '../../systems/portal/notice.dart';
 import '../results.dart';
 import '../tool.dart';
+import '../views.dart';
 import 'format.dart';
 
 /// 搜门户里的通知。
@@ -71,9 +72,12 @@ class NoticesSearchTool extends AgentTool {
 
     final page = await data.notices(NoticeQuery(keyword: query ?? '', from: since, org: org), rows: rows);
     final items = <Map<String, Object?>>[];
+    final views = <String, ViewItem>{};
     for (final (i, n) in page.items.indexed) {
+      final id = context.refs.put('n', n.id, n);
+      if (i < cardCount) views[id] = NoticeItem(n);
       final entry = <String, Object?>{
-        'id': context.refs.put('n', n.id, n),
+        'id': id,
         'title': n.title,
         'org': n.org,
         'date': ymd(n.publishedAt),
@@ -95,7 +99,9 @@ class NoticesSearchTool extends AgentTool {
       items.add(entry);
     }
     return ToolOutput(
+      items: views,
       data: {
+        if (views.isNotEmpty) 'view': viewLine(ViewLayout.list, views.keys.toList()),
         'total': page.total,
         'notices': items,
         if (page.items.isEmpty) 'note': '没有符合条件的通知',

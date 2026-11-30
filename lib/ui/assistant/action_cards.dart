@@ -39,6 +39,10 @@ Future<void> _report(BuildContext context, WidgetRef ref, Object error, {require
   await showRucNotice(context, title: title, body: body, close: l10n.actionClose);
 }
 
+/// 组件里的操作出错时也这样报，见 view_components.dart。
+Future<void> reportCardError(BuildContext context, WidgetRef ref, Object error, {required String title}) =>
+    _report(context, ref, error, title: title);
+
 String _range(Duration from, Duration to) => '${clockText(from)}–${clockText(to)}';
 
 /// 状态一行：图标加文字。已预约、已提交用绿色，撤销、取消以后用最弱一级的灰。

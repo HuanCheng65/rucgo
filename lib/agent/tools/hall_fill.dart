@@ -3,6 +3,7 @@ import '../../systems/hall/hall.dart';
 import '../hall_filling.dart';
 import '../results.dart';
 import '../tool.dart';
+import '../views.dart';
 
 /// 把用户说的内容填进办事大厅的申请表，只存草稿，不提交。
 class HallFillTool extends AgentTool {
@@ -113,6 +114,8 @@ class HallFillTool extends AgentTool {
     final tables = filling.tables;
     final rules = await _problems(filling);
     filling.listed = true;
+    final card = HallFillCard(filling, filling.version);
+    final id = context.refs.name('ap', matter.id);
     return ToolOutput(
       data: {
         'matter': matter.name,
@@ -139,9 +142,11 @@ class HallFillTool extends AgentTool {
         if (rules.isNotEmpty) 'problems': rules,
         if (problems.isNotEmpty) 'not_filled': problems,
         if (notes.isNotEmpty) 'form_messages': notes,
+        'view': viewLine(ViewLayout.group, [id]),
         'next': '回复下方已放好申请卡，各栏和各行的取值卡上都列着，回答里不要再逐项复述，只说卡上没有的（还缺什么、要用户定什么）。用户确认内容后在卡片上按「提交申请」才会提交；缺的栏可以在卡片上补，重复表只能由你按用户的话填。',
       },
-      cards: [HallFillCard(filling, filling.version)],
+      cards: [card],
+      items: {id: FillingItem(card)},
     );
   }
 }
@@ -288,15 +293,19 @@ class HallSubmitTool extends AgentTool {
     ];
     final problems = await _problems(filling);
     filling.version++;
+    final card = HallFillCard(filling, filling.version);
+    final id = context.refs.name('ap', matter.id);
     return ToolOutput(
+      items: {id: FillingItem(card)},
       data: {
+        'view': viewLine(ViewLayout.group, [id]),
         if (missing.isNotEmpty) 'missing': missing,
         if (problems.isNotEmpty) 'problems': problems,
         'waiting_for_user': missing.isEmpty
             ? '申请卡已放在回复下方，用户核对后按「提交申请」才会提交。不要说已经提交。'
             : '还有必填栏空着，「提交申请」按钮暂不可用。请用户补齐（普通栏可在卡片上点那一栏补填，重复表不行），或告诉你内容后用 hall_fill 填上。',
       },
-      cards: [HallFillCard(filling, filling.version)],
+      cards: [card],
     );
   }
 }

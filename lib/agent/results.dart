@@ -5,6 +5,7 @@ library;
 
 import '../systems/booking/booking.dart';
 import 'actions.dart';
+import 'views.dart';
 import 'hall_filling.dart';
 import '../systems/hall/hall.dart';
 import '../systems/portal/notice.dart';
@@ -150,6 +151,7 @@ class ToolOutput {
     this.missing = const {},
     this.cards = const [],
     this.links = const [],
+    this.items = const {},
   });
 
   /// 发回模型的那份，会编成 JSON。
@@ -163,6 +165,9 @@ class ToolOutput {
 
   final List<AssistantCard> cards;
   final List<AppLink> links;
+
+  /// 这次给了编号的数据，回答里的组件标签按编号引用（见 views.dart）。
+  final Map<String, ViewItem> items;
 }
 
 // ---------------------------------------------------------------------------

@@ -1,5 +1,6 @@
 import '../results.dart';
 import '../tool.dart';
+import '../views.dart';
 import 'format.dart';
 
 /// 我在办事大厅的申请办到了哪一步，加上未读消息与待办。
@@ -39,13 +40,19 @@ class HallStatusTool extends AgentTool {
     final missing = <Map<String, Object?>>[];
     final missingKinds = <DataKind>{};
     final counts = <DataKind, int>{};
+    final items = <String, ViewItem>{};
 
     try {
       final all = await data.hallApplications();
       final hits = [for (final a in all) if (query == null || a.name.contains(query)) a];
+      final shown = hits.take(maxApplications).toList();
+      for (final a in shown) {
+        items[context.refs.name('a', a.instId)] = ApplicationItem(a);
+      }
       result['applications'] = [
-        for (final a in hits.take(maxApplications))
+        for (final a in shown)
           {
+            'id': context.refs.name('a', a.instId),
             'name': a.name,
             'status': a.statusText,
             if (a.ongoing) 'ongoing': true,
@@ -81,6 +88,7 @@ class HallStatusTool extends AgentTool {
     }
 
     if (missing.isNotEmpty) result['missing'] = missing;
-    return ToolOutput(data: result, counts: counts, missing: missingKinds);
+    if (items.isNotEmpty) result['view'] = viewLine(ViewLayout.list, items.keys.toList());
+    return ToolOutput(data: result, counts: counts, missing: missingKinds, items: items);
   }
 }

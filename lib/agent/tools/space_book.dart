@@ -4,6 +4,7 @@ import '../actions.dart';
 import '../results.dart';
 import '../assistant_data.dart';
 import '../tool.dart';
+import '../views.dart';
 import 'format.dart';
 
 /// 约下一处空间的一段时间。约了能撤，所以直接约，结果卡上给「撤销」。
@@ -209,18 +210,103 @@ class SpaceBookTool extends AgentTool {
               rebook: (purpose) => _rebook(data, room, date, from, to, purpose, participants, extras),
             ),
     );
+    final id = record == null
+        ? context.refs.name('bk', 'booked:${slot.describe}')
+        : context.refs.put('bk', 'room:${record.reservation.site.system.id.name}:${record.reservation.id}', record);
+    // 同一时段还能换去的几处：只在认出了这一单（能撤）时算。
+    final swaps = record == null
+        ? const <(String, SpaceItem)>[]
+        : await _swapTargets(context, room, date, from, to, people, useType, participants, booking);
     return ToolOutput(
+      items: {id: BookedItem(booking), for (final (sp, item) in swaps) sp: item},
       data: {
         'booked': true,
+        'id': id,
         'place': slot.place,
         'time': '${ymd(date)}（${weekdayName(date)}）${clockOf(from)}-${clockOf(to)}',
         'people': '$people 人',
         'purpose': useType.name,
+        if (swaps.isNotEmpty)
+          'same_time_elsewhere': {
+            'note': '这些地方同一时段也空着、能直接换过去，卡片上给「换成这间」',
+            'items': [for (final (sp, item) in swaps) {'id': sp, 'place': item.place}],
+          },
+        'view': [
+          viewLine(ViewLayout.group, [id]),
+          if (swaps.isNotEmpty) viewLine(ViewLayout.list, [for (final (sp, _) in swaps) sp], title: '同一时段还能约'),
+        ].join('\n'),
         'follow_up': '换一个',
         if (booking.record == null) 'note': '已约成，但没在预约记录里认出这一条，卡片上不给撤销。用户要撤销请到「我的预约」里取消。',
       },
       cards: [SpaceBookedCard(booking)],
     );
+  }
+
+  /// 最多给几处能换去的：每处要先取一次它的预约表单（用途与另填栏目），jyc 那份部署
+  /// 同一接口约 1.4 秒放行一次。
+  static const maxSwaps = 3;
+
+  /// 本次对话里 space_search 查到的、同一天的其他房间里，这一段也能约下的几处：按查到
+  /// 时的占用这一段空着、对得上时段格、人数与时长合规定、有同名的用途、不用另填栏目。
+  /// 取表单失败的那处跳过（不给换），不影响已约成的这一单。
+  static Future<List<(String, SpaceItem)>> _swapTargets(
+    ToolContext context,
+    Room booked,
+    DateTime date,
+    Duration from,
+    Duration to,
+    int people,
+    UseType useType,
+    List<BookingUser> participants,
+    SpaceBooking booking,
+  ) async {
+    final data = context.data;
+    final out = <(String, SpaceItem)>[];
+    for (final (sp, link) in context.refs.all<RoomLink>()) {
+      if (out.length >= maxSwaps) break;
+      final room = link.room;
+      // 参与人是按原来那处的站点认的，只在同一站点里换。
+      if (link.date != date || room.type.site != booked.type.site || room.id == booked.id) continue;
+      final a = room.availability;
+      final p = room.policy;
+      final slice = a.slice.inMinutes > 0 ? a.slice.inMinutes : 30;
+      if (from < a.opensAt || to > a.closesAt || !a.isFree(from, to)) continue;
+      if ((from - a.opensAt).inMinutes % slice != 0 || (to - a.opensAt).inMinutes % slice != 0) continue;
+      if (people < p.minUsers || people > p.maxUsers || to - from < p.minDuration || to - from > p.maxDuration) continue;
+      final ({List<UseType> useTypes, List<ExtraField> extraFields}) form;
+      try {
+        form = await data.roomForm(room);
+      } on Object {
+        continue;
+      }
+      if (form.extraFields.any((f) => f.required || f.kind == ExtraFieldKind.unsupported)) continue;
+      final use = form.useTypes.where((u) => u.name == useType.name).firstOrNull;
+      if (use == null) continue;
+      final place = '${room.type.venue.name} · ${room.name}';
+      out.add((
+        sp,
+        SpaceItem(
+          place: place,
+          date: date,
+          free: [(from, to)],
+          people: p.minUsers == p.maxUsers ? '${p.minUsers} 人' : '${p.minUsers}-${p.maxUsers} 人',
+          address: room.address,
+          swapFrom: booking,
+          swap: SwapTarget(
+            place: place,
+            book: () => _rebook(data, room, date, from, to, use, participants, const {}),
+            stillFree: () async => (await data.rooms(room.type, date))
+                .any((r) => r.id == room.id && r.availability.isFree(from, to)),
+            purpose: PurposeChoice(
+              options: form.useTypes,
+              current: use,
+              rebook: (u) => _rebook(data, room, date, from, to, u, participants, const {}),
+            ),
+          ),
+        ),
+      ));
+    }
+    return out;
   }
 
   /// 按新的用途重约同一段：学校系统改不了已有预约的用途，只能撤销后重约（撤销由
@@ -306,9 +392,16 @@ class SpaceBookTool extends AgentTool {
       record: added?.length == 1 ? CommunityRecord(added!.single) : null,
       data: data,
     );
+    final record = booking.record;
+    final id = record is CommunityRecord
+        ? context.refs.put('bk', 'community:${record.order.id}', record)
+        : context.refs.name('bk', 'booked:${slot.describe}');
     return ToolOutput(
+      items: {id: BookedItem(booking)},
       data: {
         'booked': true,
+        'id': id,
+        'view': viewLine(ViewLayout.group, [id]),
         'place': link.name,
         'time': '${ymd(date)}（${weekdayName(date)}）${clockOf(from)}-${clockOf(to)}',
         if (booking.record == null) 'note': '已约成，但没在预约记录里认出这一条，卡片上不给撤销。用户要撤销请到成长空间的预约记录里取消。',

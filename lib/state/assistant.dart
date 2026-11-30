@@ -26,6 +26,7 @@ import '../agent/sse.dart';
 import '../agent/tools/ask_user.dart';
 import '../agent/tools/format.dart' show two;
 import '../agent/tool.dart';
+import '../agent/views.dart';
 import '../agent/terms.dart';
 import '../systems/booking/booking.dart';
 import '../systems/booking/booking_site.dart';
@@ -655,6 +656,13 @@ class ReplyTurn extends ChatTurn {
           card,
     ];
   }
+
+  /// 本次回答里给了编号的数据，后来的覆盖先前的（同一编号再查一次是新的那份），见
+  /// [mergeItems]。
+  Map<String, ViewItem> get items => [
+        for (final s in steps)
+          if (s.run?.output case final ToolOutput output) output.items,
+      ].fold(const {}, mergeItems);
 
   List<AppLink> get links => [
         for (final s in steps)

@@ -23,7 +23,7 @@ class CardActed {
   final String modelNote;
 }
 
-enum CardActionKind { undoBooking, cancelBooking, submitApplication, changePurpose }
+enum CardActionKind { undoBooking, cancelBooking, submitApplication, changePurpose, swapRoom }
 
 /// 卡片背后那个能按的东西。
 abstract class CardAction extends ChangeNotifier {
@@ -95,19 +95,51 @@ class RebookFailed implements Exception {
   String toString() => '原预约已撤销，按新用途重约没有成功：$cause';
 }
 
+/// 换成这间：先约新的、再撤旧的时，新的约上了、旧的没撤掉。两条都在。
+class SwapOldKept implements Exception {
+  const SwapOldKept(this.cause);
+
+  final Object cause;
+
+  @override
+  String toString() => '新的已约上，原来那条没有撤掉：$cause';
+}
+
+/// 刚约下的那一段能换去的另一处（同一天同一时段），由约的那个工具算好：空着、人数
+/// 合得上、有同样的用途、不用另填。
+class SwapTarget {
+  SwapTarget({required this.place, required this.book, required this.stillFree, required this.purpose});
+
+  final String place;
+
+  /// 按原来的用途约下这一处的同一段，返回新的记录；约成了却认不出时为空。
+  final Future<BookingRecord?> Function() book;
+
+  /// 重新取一次占用：这一段在这一处是不是还空着。
+  final Future<bool> Function() stillFree;
+
+  /// 换过去以后这处的用途与重约办法。
+  final PurposeChoice? purpose;
+}
+
 /// 助手刚约下的一段。能撤回，所以先约、再在卡片上给「撤销」。
 class SpaceBooking extends CardAction {
   SpaceBooking({required this.slot, required this.record, required this.data, this.purpose});
 
-  final BookedSlot slot;
+  /// 约的是哪里、哪一段。「换成这间」以后换成新的那处。
+  BookedSlot slot;
 
   /// 撤销要用的那条记录。约成了却没在记录里认出来时为空：那时不给撤销，由用户去
   /// 「我的预约」里取消。改过用途以后换成重约的那一条。
   BookingRecord? record;
   final AssistantData data;
 
-  /// 用途。成长空间没有用途；认不出记录的也不给改（改要先撤销）。
-  final PurposeChoice? purpose;
+  /// 用途。成长空间没有用途；认不出记录的也不给改（改要先撤销）。换了房间以后换成
+  /// 新房间的那一份（重约要约新的那间）。
+  PurposeChoice? purpose;
+
+  /// 已经换去过的几处：列表里不再给「换成这间」。
+  final swapped = <SwapTarget>{};
 
   SpaceBookingState state = SpaceBookingState.booked;
 
@@ -120,6 +152,91 @@ class SpaceBooking extends CardAction {
 
   @override
   bool get busy => state == SpaceBookingState.undoing || changing;
+
+  bool canSwapTo(SwapTarget target) => canUndo && !swapped.contains(target) && target.place != slot.place;
+
+  /// 换成同一时段的另一处。
+  ///
+  /// 先约新的、再撤旧的：新的没约上时原来那条还在。学校系统不让同一账号同一时段
+  /// 约两条时，新的那一单会被拒（[BookingRejected]，别的错误原样抛出，什么都不动）；
+  /// 这时再查一次新的那处，仍空着就认定是被原来那条挡
+  /// 住了，退回先撤旧的、再约新的（与改用途同一个做法），新的仍没约上就是两头落空，
+  /// 卡片变成「已撤销」，抛 [RebookFailed]。新的那处已经不空了，原样抛出，什么都没
+  /// 变。先约新的成了、撤旧的失败时两条都在，抛 [SwapOldKept]，卡片换成新的那条。
+  Future<void> swapTo(SwapTarget target) async {
+    final old = record;
+    if (old == null || !canSwapTo(target)) return;
+    changing = true;
+    notifyListeners();
+    final from = slot.place;
+    BookingRecord? fresh;
+    try {
+      fresh = await target.book();
+    } on BookingRejected catch (first, stack) {
+      final bool free;
+      try {
+        free = await target.stillFree();
+      } on Object {
+        changing = false;
+        notifyListeners();
+        rethrow;
+      }
+      if (!free) {
+        changing = false;
+        notifyListeners();
+        Error.throwWithStackTrace(first, stack);
+      }
+      try {
+        await _cancel(data, old);
+      } on Object {
+        changing = false;
+        notifyListeners();
+        rethrow;
+      }
+      try {
+        fresh = await target.book();
+      } on Object catch (error) {
+        changing = false;
+        record = null;
+        state = SpaceBookingState.undone;
+        notifyListeners();
+        onActed?.call(CardActed(
+          kind: CardActionKind.undoBooking,
+          modelNote: '用户在卡片上要把 ${slot.describe} 换成 ${target.place}：原来的预约已撤销，新的没有约成（$error），该时段已释放。',
+        ));
+        throw RebookFailed(error);
+      }
+      _moved(target, fresh, from);
+      return;
+    } on Object {
+      changing = false;
+      notifyListeners();
+      rethrow;
+    }
+    // 新的已约上，再撤旧的。
+    try {
+      await _cancel(data, old);
+    } on Object catch (error) {
+      _moved(target, fresh, from, oldKept: true);
+      throw SwapOldKept(error);
+    }
+    _moved(target, fresh, from);
+  }
+
+  void _moved(SwapTarget target, BookingRecord? fresh, String from, {bool oldKept = false}) {
+    slot = BookedSlot(place: target.place, date: slot.date, from: slot.from, to: slot.to, people: slot.people);
+    record = fresh;
+    purpose = target.purpose;
+    swapped.add(target);
+    changing = false;
+    notifyListeners();
+    onActed?.call(CardActed(
+      kind: CardActionKind.swapRoom,
+      modelNote: '用户在卡片上把 ${slot.describe} 从 $from 换成了 ${target.place}。'
+          '${oldKept ? '原来 $from 那条没有撤掉，两条都还在，需要用户到「我的预约」里取消原来那条。' : ''}'
+          '${fresh == null ? '新的这条约成了，但没在记录里认出来，卡片上不再给撤销。' : ''}',
+    ));
+  }
 
   /// 换用途：先撤销，再按新用途重约同一段。撤销失败时什么都没变，原样抛出；撤销成了、
   /// 重约失败时这一段已经放掉，卡片变成「已撤销」，抛 [RebookFailed]，并照样告诉模型。

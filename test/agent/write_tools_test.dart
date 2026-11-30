@@ -6,6 +6,7 @@ import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/hall_filling.dart';
 import 'package:rucgo/agent/results.dart';
 import 'package:rucgo/agent/tool.dart';
+import 'package:rucgo/agent/views.dart';
 import 'package:rucgo/agent/tools/booking_cancel.dart';
 import 'package:rucgo/agent/tools/hall_fill.dart';
 import 'package:rucgo/agent/tools/space_book.dart';
@@ -186,6 +187,115 @@ void main() {
       await expectLater(booking.changePurpose(_useTypes.useTypes[0]), throwsA(isA<RebookFailed>()));
       expect(booking.state, SpaceBookingState.undone);
       expect(acted.last.modelNote, contains('重约没有成功'));
+    });
+
+    group('换成这间', () {
+      Room other({List<({Duration from, Duration to})> blocked = const []}) => Room(
+            type: _type,
+            id: 'r2',
+            name: 'B307',
+            address: '三层',
+            floor: '3',
+            capacity: 6,
+            policy: const BookPolicy(minDuration: Duration(minutes: 30), maxDuration: Duration(hours: 4), minUsers: 1, maxUsers: 6, openDays: 3),
+            availability: DayAvailability(date: _day, opensAt: const Duration(hours: 8), closesAt: const Duration(hours: 22), slice: const Duration(minutes: 30), blocked: blocked),
+          );
+
+      /// 约下 B301 14:00-15:00；B307 同一时段空着，可以换。[overlap] 为假时学校不让
+      /// 同一账号同一时段约两条。[b307Taken] 为真时 B307 在约之前就被人约走了。
+      Future<(SpaceBooking, SwapTarget, List<String>, ToolRun)> setUp({
+        bool overlap = true,
+        bool b307Taken = false,
+        bool cancelFails = false,
+        bool offline = false,
+      }) async {
+        final calls = <String>[];
+        var records = <Reservation>[];
+        var serial = 0;
+        late ToolContext context;
+        final data = FakeData(
+          reservationList: () async => records,
+          onRooms: (_, _) async => [
+            _room(),
+            other(blocked: b307Taken ? [(from: const Duration(hours: 14), to: const Duration(hours: 15))] : const []),
+          ],
+          onRoomForm: (_) async => _useTypes,
+          onBookRoom: (room, date, from, to, useType, people, extras) async {
+            if (room.id == 'r2' && b307Taken) throw const BookingRejected(message: '该时段已被预约');
+            if (room.id == 'r2' && offline) throw StateError('网络断开');
+            if (!overlap && records.any((r) => r.from == from)) throw const BookingRejected(message: '同一时段已有预约');
+            calls.add('book ${room.name}');
+            records = [...records, _reservation('n${++serial}')];
+          },
+          onCancelReservation: (r) async {
+            if (cancelFails) throw const BookingRejected(message: '不能取消');
+            calls.add('cancel ${r.id}');
+            records = [for (final x in records) if (x.id != r.id) x];
+          },
+        );
+        context = contextWith(data);
+        final first = context.refs.put('sp', 'room:r1', RoomLink(_room(), _day));
+        final second = context.refs.put('sp', 'room:r2', RoomLink(other(), _day));
+        final run = await _run(const SpaceBookTool(), context,
+            {'space': first, 'date': '2026-12-01', 'from': '14:00', 'to': '15:00', 'purpose': '学习讨论'});
+        final item = run.output!.items[second] as SpaceItem;
+        return (item.swapFrom!, item.swap!, calls, run);
+      }
+
+      test('约成后给出同一时段还能换的几处，默认写法是预约在前、候选在后', () async {
+        final (booking, target, _, run) = await setUp();
+        final out = _json(run);
+        expect(out['id'], 'bk_1');
+        expect(out['view'], '<group refs="bk_1"/>\n<list title="同一时段还能约" refs="sp_2"/>');
+        expect(run.output!.items['bk_1'], isA<BookedItem>());
+        expect(target.place, '图书馆 · B307');
+        expect(booking.canSwapTo(target), true);
+      });
+
+      test('能同时段约两条：先约新的、再撤旧的，卡片换成新的那间', () async {
+        final (booking, target, calls, _) = await setUp();
+        final acted = <CardActed>[];
+        booking.onActed = acted.add;
+        await booking.swapTo(target);
+        expect(calls, ['book B301', 'book B307', 'cancel n1']);
+        expect(booking.slot.place, '图书馆 · B307');
+        expect(booking.canUndo, true);
+        expect(booking.canSwapTo(target), false);
+        expect(acted.single.kind, CardActionKind.swapRoom);
+      });
+
+      test('学校不让同时段约两条：新的那间仍空着，就先撤旧的、再约新的', () async {
+        final (booking, target, calls, _) = await setUp(overlap: false);
+        await booking.swapTo(target);
+        expect(calls, ['book B301', 'cancel n1', 'book B307']);
+        expect(booking.slot.place, '图书馆 · B307');
+        expect(booking.state, SpaceBookingState.booked);
+      });
+
+      test('新的那间已被人约走：原样报错，原来那条还在', () async {
+        final (booking, target, calls, _) = await setUp(b307Taken: true);
+        await expectLater(booking.swapTo(target), throwsA(isA<BookingRejected>()));
+        expect(calls, ['book B301']);
+        expect(booking.slot.place, '图书馆 · B301');
+        expect(booking.canUndo, true);
+      });
+
+      test('约新的时出了别的错（不是学校拒绝）：原样报错，不去撤原来那条', () async {
+        final (booking, target, calls, _) = await setUp(offline: true);
+        await expectLater(booking.swapTo(target), throwsA(isA<StateError>()));
+        expect(calls, ['book B301']);
+        expect(booking.slot.place, '图书馆 · B301');
+        expect(booking.canUndo, true);
+      });
+
+      test('新的约上了、旧的撤不掉：两条都在，明说', () async {
+        final (booking, target, _, _) = await setUp(cancelFails: true);
+        final acted = <CardActed>[];
+        booking.onActed = acted.add;
+        await expectLater(booking.swapTo(target), throwsA(isA<SwapOldKept>()));
+        expect(booking.slot.place, '图书馆 · B307');
+        expect(acted.single.modelNote, contains('两条都还在'));
+      });
     });
 
     test('约成了却认不出是哪条：不给撤销，并告诉模型', () async {

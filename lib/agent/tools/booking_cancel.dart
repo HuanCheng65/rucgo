@@ -2,6 +2,7 @@ import '../../systems/reserve/reserve.dart';
 import '../actions.dart';
 import '../results.dart';
 import '../tool.dart';
+import '../views.dart';
 import 'format.dart';
 
 /// 取消用户原有的预约。取消撤不回，所以这个工具不取消：它把那条预约放进一张卡片，
@@ -53,24 +54,30 @@ class BookingCancelTool extends AgentTool {
           data: context.data,
         ),
     };
+    final card = CancelBookingCard(cancellation);
     return ToolOutput(
       data: {
         'waiting_for_user': '已在回复下方放好这条预约的卡片，用户按「取消预约」后才会取消。不要说已经取消。',
+        'view': viewLine(ViewLayout.group, [ref]),
       },
-      cards: [CancelBookingCard(cancellation)],
+      cards: [card],
+      items: {ref: CancelItem(card)},
     );
   }
 
   Future<ToolOutput> _list(ToolContext context) async {
     final data = context.data;
     final items = <Map<String, Object?>>[];
+    final views = <String, ViewItem>{};
     final missing = <Map<String, Object?>>[];
     final missingKinds = <DataKind>{};
     try {
       for (final r in await data.reservations()) {
         if (!r.active || r.date.isBefore(context.today)) continue;
+        final id = context.refs.put('bk', 'room:${r.site.system.id.name}:${r.id}', RoomRecord(r));
+        views[id] = ReservationItem(place: r.roomName, status: r.statusText, date: r.date, from: r.from, to: r.to);
         items.add({
-          'id': context.refs.put('bk', 'room:${r.site.system.id.name}:${r.id}', RoomRecord(r)),
+          'id': id,
           'place': r.roomName,
           'time': '${ymd(r.date)}（${weekdayName(r.date)}）${clockOf(r.from)}-${clockOf(r.to)}',
           'status': r.statusText,
@@ -83,8 +90,10 @@ class BookingCancelTool extends AgentTool {
     try {
       for (final ReserveOrder o in await data.communityOrders()) {
         if (!o.cancellable) continue;
+        final id = context.refs.put('bk', 'community:${o.id}', CommunityRecord(o));
+        views[id] = ReservationItem(place: o.resourceName, status: o.statusText, periodText: o.periodText);
         items.add({
-          'id': context.refs.put('bk', 'community:${o.id}', CommunityRecord(o)),
+          'id': id,
           'place': o.resourceName,
           'time': o.periodText,
           'status': o.statusText,
@@ -95,7 +104,9 @@ class BookingCancelTool extends AgentTool {
       missingKinds.add(DataKind.communityReservations);
     }
     return ToolOutput(
+      items: views,
       data: {
+        if (views.isNotEmpty) 'view': viewLine(ViewLayout.list, views.keys.toList()),
         'bookings': items,
         if (items.isEmpty && missing.isEmpty) 'note': '没有能取消的预约',
         if (missing.isNotEmpty) 'missing': missing,

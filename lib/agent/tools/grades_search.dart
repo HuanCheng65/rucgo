@@ -3,6 +3,7 @@ import '../../systems/portal/identity.dart';
 import '../results.dart';
 import '../terms.dart';
 import '../tool.dart';
+import '../views.dart';
 
 /// 成绩与绩点。本科生查本科教务，研究生查研究生系统，按身份自动选。
 class GradesSearchTool extends AgentTool {
@@ -180,13 +181,23 @@ class GradesSearchTool extends AgentTool {
       [] => '本学期课表里的课都已登分',
       _ => '本学期课表里 pending 这几门还没登分${hidden == 0 ? '' : '；其中可能有已经登分、但要先评教才给看的课'}',
     };
+    final items = <String, ViewItem>{};
+    final ids = [
+      for (final r in picked.rows)
+        context.refs.name('g', '${picked.code ?? picked.name} ${r.course}'),
+    ];
+    for (final (i, r) in picked.rows.indexed) {
+      items[ids[i]] = GradeItem(term: picked.name, row: GradeRow(course: r.course, credits: r.credits, score: r.score));
+    }
     return ToolOutput(
+      items: items,
       data: {
+        if (ids.isNotEmpty) 'view': viewLine(ViewLayout.list, ids, title: picked.name),
         'term': picked.code,
         'term_name': picked.name,
         'gpa': ?picked.gpa,
         'overall_gpa': ?overall,
-        'courses': [for (final r in picked.rows) r.json],
+        'courses': [for (final (i, r) in picked.rows.indexed) {'id': ids[i], ...r.json}],
         'pending': ?pending,
         'note': ?note,
         'withheld': ?withheld,

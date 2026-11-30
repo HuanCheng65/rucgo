@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/results.dart';
 import 'package:rucgo/agent/tool.dart';
+import 'package:rucgo/agent/views.dart';
 import 'package:rucgo/agent/tools/app_open.dart';
 import 'package:rucgo/agent/tools/card_overview.dart';
 import 'package:rucgo/agent/tools/classroom_free.dart';
@@ -97,9 +98,19 @@ void main() {
       expect(day['date'], '2026-11-30');
       expect(day['weekday'], '周一');
       expect(day['courses'], [
-        {'time': '14:00-15:35', 'name': '网络与通信', 'place': '明德主楼 0302', 'teacher': '鄂金龙'},
+        {'id': 'c_1', 'time': '14:00-15:35', 'name': '网络与通信', 'place': '明德主楼 0302', 'teacher': '鄂金龙'},
       ]);
       expect(day['calendar'], ['调休：按周三课表上课']);
+      // 课、日程、有日期的考试、预约都有编号，默认写法是这一天的时间线，按时刻排，
+      // 课在下午的预约之前；预约的编号与 booking_cancel 的一样，能直接交给它。
+      final reservation = (day['reservations'] as List).single['id'] as String;
+      expect(reservation, startsWith('bk_'));
+      final view = json(out)['view'] as String;
+      expect(view, startsWith('<timeline title="11月30日 周一" refs="'));
+      expect(view.indexOf('c_1'), lessThan(view.indexOf(reservation)));
+      expect(out.items['c_1'], isA<CourseItem>());
+      expect(out.items[reservation], isA<ReservationItem>());
+      expect(out.items[(day['exams'] as List).single['id']], isA<ExamItem>());
       expect((day['events'] as List).single['title'], '组会');
       expect((day['exams'] as List).single['course'], '数据结构');
       expect((day['reservations'] as List).single['place'], '图书馆 B305');
@@ -184,7 +195,9 @@ void main() {
       expect(result['term_name'], '2026-2027学年秋季学期');
       expect(result['gpa'], '3.70');
       expect(result['overall_gpa'], isNotNull);
-      expect((result['courses'] as List).first, {'course': '数据结构', 'credits': 3, 'score': '93', 'grade_point': 4.0, 'category': '必修'});
+      expect((result['courses'] as List).first, {'id': 'g_1', 'course': '数据结构', 'credits': 3, 'score': '93', 'grade_point': 4.0, 'category': '必修'});
+      expect(result['view'], startsWith('<list title="'));
+      expect((out.items['g_1'] as GradeItem).row.score, '93');
       expect(result['pending'], ['操作系统', '毕业实习']);
       expect(result['note'], contains('pending'));
       final card = out.cards.single as GradesCard;
@@ -381,10 +394,11 @@ void main() {
         )),
       );
       final result = json(out);
-      expect(result['balance'], '86.40');
+      expect(result['balance'], {'id': 'bal_1', 'amount': '86.40'});
+      expect(result['view'], '<compare refs="bal_1 pw_1"/>');
       expect(result['this_month']['spent'], '12.50');
       expect((result['this_month']['recent'] as List).first['amount'], '-12.50');
-      expect(result['power'], {'dorm': '品园3楼 412', 'kwh': 23.6});
+      expect(result['power'], {'id': 'pw_1', 'dorm': '品园3楼 412', 'kwh': 23.6});
       final card = out.cards.single as BalanceCard;
       expect((card.balance, card.kwh, card.dorm), (8640, 23.6, '品园3楼 412'));
     });
@@ -629,8 +643,9 @@ void main() {
       );
       final result = json(out);
       expect(result['applications'], [
-        {'name': '在读证明', 'status': '办理中', 'ongoing': true, 'step': '学院审核', 'submitted': '2026-11-20'},
+        {'id': 'a_1', 'name': '在读证明', 'status': '办理中', 'ongoing': true, 'step': '学院审核', 'submitted': '2026-11-20'},
       ]);
+      expect(result['view'], '<list refs="a_1"/>');
       expect(result['unread_messages'], 1);
       expect((result['latest_unread'] as List).single['text'], contains('学院审核'));
     });

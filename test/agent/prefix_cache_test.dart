@@ -191,7 +191,7 @@ void main() {
       for (final memory in [true, false]) {
         final prompt = systemPrompt(memory: memory);
         expect(prompt, isNot(contains('2026')));
-        for (final tag in ['<role>', '<input_format>', '<capabilities>', '<tool_use>', '<defaults>', '<response_style>']) {
+        for (final tag in ['<role>', '<input_format>', '<capabilities>', '<tool_use>', '<defaults>', '<components>', '<response_style>']) {
           expect(prompt, contains(tag));
         }
         expect(prompt.contains('<memory_use>'), memory);
