@@ -21,6 +21,7 @@ import '../hall/hall_page.dart';
 import '../hall/reserve_pages.dart';
 import '../news/news_feed_page.dart';
 import '../notices/notice_list_page.dart';
+import '../repair/repair_page.dart';
 import '../sports/sports_page.dart';
 import '../visitor/visitor_page.dart';
 
@@ -135,6 +136,13 @@ final features = <AppFeature>[
     icon: Icons.water_drop_outlined,
     label: (l10n) => l10n.cardWaterCode,
     open: WaterCodeSheet.open,
+  ),
+  AppFeature(
+    id: 'repair',
+    group: FeatureGroup.life,
+    icon: Icons.build_outlined,
+    label: (l10n) => l10n.repairTitle,
+    open: (context) => _push(context, const RepairPage()),
   ),
   AppFeature(
     id: 'canteen',

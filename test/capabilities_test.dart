@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/systems/json.dart';
 import 'package:rucgo/systems/portal/service_app.dart';
+import 'package:rucgo/systems/repair/repair.dart';
 import 'package:rucgo/ui/services/capabilities.dart';
 
 void main() {
@@ -28,6 +29,13 @@ void main() {
       expect(capability.entriesIn(services), isNotEmpty,
           reason: '${capability.id.name} 下没有本人可办的条目');
     }
+  });
+
+  test('「生活」里的网络报修指向表单中心那一张，点了进原生页', () {
+    // 清单里同名的有两项（微人大旧表与表单中心新表），按名字取到的是后一项。
+    final life = capabilities.firstWhere((c) => c.id == CapabilityId.life);
+    final network = life.entriesIn(services).firstWhere((s) => s.name == '网络问题咨询与报修');
+    expect(RepairKind.ofUrl(network.url), RepairKind.network);
   });
 
   test('入口下的条目按名单顺序排，不按点击量', () {

@@ -86,6 +86,10 @@ dependencies:
   # 不同，用社区的标准插件，不自己接。
   file_picker: ^13.4.1
 
+  # 报修的照片：从相册选或直接拍。拍照要调相机，file_picker 只能选已有的文件。
+  # 官方插件。
+  image_picker: ^1.2.1
+
   # 办事大厅表单的规则（显隐、转化、验证，以及表单作者手写的函数）是网页上执行的
   # JavaScript，原样执行最可靠，见 lib/systems/hall/engine.dart。用它的 QuickJS
   # 运行时；安卓那一份引擎库随插件打包。

@@ -31,6 +31,7 @@ import 'courses/grades_page.dart';
 import 'card/electricity_page.dart';
 import 'card/fee_sheets.dart';
 import 'hall/hall_applications_page.dart';
+import 'repair/repair_page.dart';
 import 'reminder_prompt.dart';
 import 'services/services_page.dart';
 import 'timetable/timetable_page.dart';
@@ -166,6 +167,8 @@ class _AppShellState extends ConsumerState<AppShell>
         unawaited(WaterCodeSheet.open(context));
       case OpenApplications():
         push(const HallApplicationsPage());
+      case OpenRepairs():
+        push(const RepairPage());
       case OpenTopUp():
         tab(2);
         unawaited(TopUpSheet.open(context));

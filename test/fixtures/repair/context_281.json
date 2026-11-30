@@ -1,0 +1,38 @@
+{
+ "code": "success",
+ "msg": "操作成功",
+ "result": {
+  "data": {
+   "currentAct": {
+    "activityId": "creator",
+    "activityName": "填写申请表单",
+    "activityType": "task",
+    "isMultiInstance": false
+   },
+   "connectors": [
+    {
+     "id": "t2",
+     "srcAct": "creator",
+     "targetAct": "task_d4l36cgt",
+     "decision": "PASSED",
+     "defaultOpinion": ""
+    }
+   ],
+   "currentTask": null,
+   "childrenAct": [
+    {
+     "activityId": "task_d4l36cgt",
+     "activityName": "服务受理",
+     "activityType": "task",
+     "isMultiInstance": false
+    }
+   ],
+   "processInst": null,
+   "entity": null,
+   "allowTakeBack": false,
+   "allowCancelApply": false
+  }
+ },
+ "total": 0,
+ "permissionDetails": null
+}

@@ -11,8 +11,10 @@ import '../l10n/l10n.dart';
 import '../systems/activities/activity.dart';
 import '../systems/booking/booking.dart';
 import '../systems/portal/schedule.dart';
+import '../systems/repair/repair.dart';
 import '../systems/undergraduate/exams.dart';
 import '../ui/card/card_format.dart';
+import '../ui/repair/repair_common.dart';
 
 /// 几类提醒。上课、预约、活动、考试按时刻排成闹钟；余额、电量在取到数据时越过阈值
 /// 就发；新成绩、申请有结果在后台取到时发。
@@ -68,6 +70,7 @@ sealed class ReminderTarget {
         ['waterCode'] => const OpenWaterCode(),
         ['signIn'] => const OpenSignIn(),
         ['applications'] => const OpenApplications(),
+        ['repairs'] => const OpenRepairs(),
         ['payElectricity'] => const OpenPayElectricity(),
         ['topUp'] => const OpenTopUp(),
         _ => throw FormatException('认不出的通知去向：$payload'),
@@ -134,6 +137,13 @@ class OpenApplications extends ReminderTarget {
   const OpenApplications();
   @override
   List<Object> get _parts => const ['applications'];
+}
+
+/// 报修页。
+class OpenRepairs extends ReminderTarget {
+  const OpenRepairs();
+  @override
+  List<Object> get _parts => const ['repairs'];
 }
 
 /// 电费页，并直接弹出缴电费。电量低的通知上那个按钮。
@@ -424,6 +434,21 @@ Reminder applicationsReminder(L10n l10n,
           ? results.single.status
           : [for (final r in results) r.name].join(l10n.listSeparator),
       target: const OpenApplications(),
+    );
+
+/// 报修有了结果（办结、退回或取消）。与办事大厅的申请同属「申请有结果」这一类，
+/// 编号取这一段里的下一个，两条通知各占一个位置、互不顶掉。
+Reminder repairsReminder(L10n l10n, {required List<RepairTicket> tickets, required DateTime now}) => Reminder(
+      id: ReminderKind.applications.idBase + 1,
+      kind: ReminderKind.applications,
+      at: now,
+      title: tickets.length == 1
+          ? repairFormTitle(l10n, tickets.single.kind)
+          : l10n.repairNotificationsTitle(tickets.length),
+      body: tickets.length == 1
+          ? repairStateLabel(l10n, tickets.single.state)
+          : [for (final t in tickets) repairFormTitle(l10n, t.kind)].join(l10n.listSeparator),
+      target: const OpenRepairs(),
     );
 
 /// 后台取数时登录失效或要二次验证。只用一个编号：两种情况不会同时在。

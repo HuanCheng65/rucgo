@@ -1,0 +1,29 @@
+{
+ "_note": "样本：形状照 2026-11-30 实测的「已办结」记录（表 274），值全是编的；「办理中」一行是照同一形状合成的，没见过真实的。",
+ "code": "success",
+ "msg": "操作成功",
+ "result": {
+  "data": [
+   {
+    "activityId": 281,
+    "activityName": "网络问题咨询与报修",
+    "entityId": "6b0000000000000000000001",
+    "processInstId": "00000000-0000-0000-0000-000000000001",
+    "taskId": null,
+    "formNo": "28111290001",
+    "creatorId": "2099000001",
+    "creatorName": "测试同学",
+    "state": "processing",
+    "createTime": "2026-11-29T14:41:00.000000",
+    "category": "74",
+    "taskCenterId": 100001,
+    "title": "网络问题咨询与报修-测试同学",
+    "url": "https://my.ruc.edu.cn/easyform3/api/page/static/281?processInstId=00000000-0000-0000-0000-000000000001&m=m",
+    "doneUrl": "https://my.ruc.edu.cn/easyform3/api/page/static/281?processInstId=00000000-0000-0000-0000-000000000001&m=m",
+    "processTraceUrl": "https://my.ruc.edu.cn/easyform3/api/page/static/281?processInstId=00000000-0000-0000-0000-000000000001&m=m"
+   }
+  ]
+ },
+ "total": 1,
+ "permissionDetails": null
+}

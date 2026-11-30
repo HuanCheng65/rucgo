@@ -15,6 +15,7 @@ import '../l10n/l10n.dart';
 import '../systems/activities/activity.dart';
 import '../systems/booking/booking.dart';
 import '../systems/portal/schedule.dart';
+import '../systems/repair/repair.dart';
 import '../systems/undergraduate/exams.dart';
 import 'notification_port.dart';
 import 'reminder_plan.dart';
@@ -167,6 +168,16 @@ class ReminderScheduler {
         if (!await port.enabled()) return false;
         final l10n = _l10n;
         await port.show(applicationsReminder(l10n, results: results, now: _clock()), l10n);
+        return true;
+      });
+
+  /// 报修有了结果：发一条，规矩同 [notifyApplications]。
+  Future<bool> notifyRepairs(List<RepairTicket> tickets) => _serial(ReminderKind.applications, () async {
+        if (tickets.isEmpty) throw ArgumentError('没有有结果的报修，不该来发通知');
+        if (!settings.isOn(ReminderKind.applications)) return true;
+        if (!await port.enabled()) return false;
+        final l10n = _l10n;
+        await port.show(repairsReminder(l10n, tickets: tickets, now: _clock()), l10n);
         return true;
       });
 

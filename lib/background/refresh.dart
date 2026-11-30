@@ -18,6 +18,7 @@ import '../state/graduate.dart';
 import '../state/hall.dart';
 import '../state/identity.dart';
 import '../state/portal.dart';
+import '../state/repair.dart';
 import '../state/smartcard.dart';
 import '../systems/portal/identity.dart';
 import '../widgets/widget_snapshot.dart';
@@ -76,6 +77,9 @@ Future<RefreshOutcome> refreshAll(ProviderContainer c, {bool Function()? yieldTo
           // 这个身份用不了预约，也就没有预约要提醒、要显示。
         }
       },
+      // 报修：办结、退回时告诉一声。放在最后：它是新接的，形状还没在真机上见全，出错
+      // 不该连累前面那些已有的提醒。
+      () => _repairs(c),
     ];
     for (final step in steps) {
       if (yieldTo?.call() ?? false) return RefreshOutcome.yielded;
@@ -125,5 +129,19 @@ Future<void> _applications(ProviderContainer c) async {
   final results = [for (final a in news) (name: a.name, status: a.statusText)];
   if (await c.read(reminderSchedulerProvider).notifyApplications(results)) {
     await source.advance(applications, hallNotifiedCursor);
+  }
+}
+
+/// 与「推送过的」游标比，有了结果的报修发一条。第一次没有游标，把现在的样子当起点。
+Future<void> _repairs(ProviderContainer c) async {
+  final tickets = await _fresh(c, repairTicketsProvider);
+  final source = c.read(repairSourceProvider);
+  final news = repairNews(await source.changes(tickets, repairNotifiedCursor));
+  if (news.isEmpty) {
+    await source.advance(tickets, repairNotifiedCursor);
+    return;
+  }
+  if (await c.read(reminderSchedulerProvider).notifyRepairs(news)) {
+    await source.advance(tickets, repairNotifiedCursor);
   }
 }

@@ -370,17 +370,22 @@ class RucCompactRow extends StatelessWidget {
 /// 选中与否换底色、字色，按即时反馈那一档过渡：[Material] 的 color 不做补间，直接
 /// 给它新颜色是硬切。字重不过渡，直接换：粗细一补间，字宽跟着一路变，胶囊会抖。
 /// 点下去配一下轻触感，规范要求选择类操作的触感与视觉反馈一起出现。
+///
+/// 放在白色表面上（表单的一栏里）时给 [muted]：未选中的用浅灰底，白底叠白底看不出
+/// 是能点的东西。
 class RucChip extends StatelessWidget {
   const RucChip({
     super.key,
     required this.label,
     required this.selected,
     required this.onPressed,
+    this.muted = false,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onPressed;
+  final bool muted;
 
   @override
   Widget build(BuildContext context) {
@@ -392,7 +397,7 @@ class RucChip extends StatelessWidget {
       duration: Motion.press,
       curve: Motion.pressCurve,
       builder: (context, on, _) => Material(
-        color: Color.lerp(c.surface, c.textPrimary, on),
+        color: Color.lerp(muted ? c.surfaceMuted : c.surface, c.textPrimary, on),
         shape: const StadiumBorder(),
         clipBehavior: Clip.antiAlias,
         child: InkWell(

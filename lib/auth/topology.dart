@@ -137,6 +137,7 @@ enum SystemId {
   webvpn,
   finance,
   visitor,
+  easyform,
 }
 
 class RemoteSystem {
@@ -695,6 +696,24 @@ final visitorSystem = RemoteSystem(
   ],
 );
 
+/// 表单中心（easyform3）：报修等学校表单的填写、提交与「我申请的」。
+///
+/// 与门户同在 my.ruc.edu.cn，会话也是同一个 Cookie（`_sop_session_`，挂在根路径）。
+/// 单列一个系统，是因为它的探针与失效判据要落在它自己的接口上：未登录时接口 302
+/// 到 CAS，`service` 是 `my.ruc.edu.cn/commoncallback/<原路径>`，带着票据回来那一跳
+/// 再 301 回原路径（2026-11-30 浏览器里实测，原路径不带查询串）。
+final easyformSystem = RemoteSystem(
+  id: SystemId.easyform,
+  provider: casProvider,
+  // 本人的学工号、姓名与联系方式，不带查询串，表单页预填本来就要取它。
+  probe: Uri.parse('https://my.ruc.edu.cn/easyform3/api/user/userInfo'),
+  isUnauthenticated: terminatesAt('cas.ruc.edu.cn', '/cas/login'),
+  cookiePaths: [
+    Uri.parse('https://my.ruc.edu.cn/'),
+    Uri.parse('https://my.ruc.edu.cn/easyform3/'),
+  ],
+);
+
 final systems = [
   portalSystem,
   graduateSystem,
@@ -713,6 +732,7 @@ final systems = [
   webvpnSystem,
   financeSystem,
   visitorSystem,
+  easyformSystem,
 ];
 
 // ---------------------------------------------------------------------------
@@ -745,5 +765,6 @@ extension SystemLabel on RemoteSystem {
         SystemId.webvpn => l10n.systemWebvpn,
         SystemId.finance => l10n.systemFinance,
         SystemId.visitor => l10n.systemVisitor,
+        SystemId.easyform => l10n.systemEasyform,
       };
 }

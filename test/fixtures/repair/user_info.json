@@ -1,0 +1,18 @@
+{
+ "code": "success",
+ "msg": "操作成功",
+ "result": {
+  "data": {
+   "code": "2099000001",
+   "name": "测试同学",
+   "identity": 2,
+   "email": "test@ruc.edu.cn",
+   "fullName": "测试同学",
+   "idCode": "2099000001",
+   "mobilePhone": "13800138000",
+   "officePhone": null
+  }
+ },
+ "total": -1,
+ "permissionDetails": null
+}

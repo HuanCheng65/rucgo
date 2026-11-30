@@ -7,6 +7,8 @@ import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../systems/portal/service_app.dart';
+import '../../systems/repair/repair.dart';
+import '../repair/repair_form_page.dart';
 import '../today/tiles/tile_specs.dart';
 import '../browser/browser.dart';
 import 'capabilities.dart';
@@ -95,7 +97,12 @@ class ServiceRow extends StatelessWidget {
       id: serviceTileId(service.id),
       name: service.name,
       builder: (context, open) => InkWell(
-        onTap: () => openInApp(context, service.url, service.name),
+        // 三张报修表做成了原生的，学校服务清单里的那几项（含「生活」里的「网络问题
+        // 咨询与报修」）点了进原生的表单页。
+        onTap: () => switch (RepairKind.ofUrl(service.url)) {
+          final kind? => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => RepairFormPage(kind: kind))),
+          null => openInApp(context, service.url, service.name),
+        },
         onLongPress: open,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s),

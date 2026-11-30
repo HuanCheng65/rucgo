@@ -1,0 +1,110 @@
+{
+ "code": "success",
+ "msg": "操作成功",
+ "result": {
+  "data": [
+   {
+    "activityId": "creator",
+    "activityName": "填写申请表单",
+    "handled": false,
+    "participants": [
+     {
+      "code": "2099000001",
+      "name": "测试同学",
+      "type": "user",
+      "children": null
+     }
+    ]
+   },
+   {
+    "activityId": "task_d4l36cgt",
+    "activityName": "服务受理",
+    "handled": false,
+    "participants": [
+     {
+      "code": "90000001",
+      "name": "受理人1",
+      "type": "user",
+      "children": [],
+      "gender": "1",
+      "photo": "",
+      "orgId": "000000000000001",
+      "orgCode": "706600",
+      "orgName": "信息技术中心"
+     },
+     {
+      "code": "90000002",
+      "name": "受理人2",
+      "type": "user",
+      "children": [],
+      "gender": "1",
+      "photo": "",
+      "orgId": "000000000000001",
+      "orgCode": "706600",
+      "orgName": "信息技术中心"
+     },
+     {
+      "code": "90000003",
+      "name": "受理人3",
+      "type": "user",
+      "children": [],
+      "gender": "1",
+      "photo": "",
+      "orgId": "000000000000001",
+      "orgCode": "706600",
+      "orgName": "信息技术中心"
+     }
+    ],
+    "participantRules": [
+     {
+      "ruleIndex": 0,
+      "assigneeFilter": "default",
+      "participants": [
+       {
+        "code": "90000001",
+        "name": "受理人1",
+        "type": "user",
+        "children": [],
+        "gender": "1",
+        "photo": "",
+        "orgId": "000000000000001",
+        "orgCode": "706600",
+        "orgName": "信息技术中心"
+       },
+       {
+        "code": "90000002",
+        "name": "受理人2",
+        "type": "user",
+        "children": [],
+        "gender": "1",
+        "photo": "",
+        "orgId": "000000000000001",
+        "orgCode": "706600",
+        "orgName": "信息技术中心"
+       }
+      ]
+     },
+     {
+      "ruleIndex": 1,
+      "assigneeFilter": "default",
+      "participants": [
+       {
+        "code": "90000003",
+        "name": "受理人3",
+        "type": "user",
+        "children": [],
+        "gender": "1",
+        "photo": "",
+        "orgId": "000000000000001",
+        "orgCode": "706600",
+        "orgName": "信息技术中心"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "total": 0,
+ "permissionDetails": null
+}

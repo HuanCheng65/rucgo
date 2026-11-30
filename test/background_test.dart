@@ -13,6 +13,7 @@ import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/hall.dart';
 import 'package:rucgo/state/identity.dart';
 import 'package:rucgo/state/portal.dart';
+import 'package:rucgo/state/repair.dart';
 import 'package:rucgo/state/smartcard.dart';
 import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/systems/portal/portal_repository.dart';
@@ -118,6 +119,7 @@ void main() {
           dormPowerProvider.overrideWith((ref) async => const DormPower(null, null)),
           myReservationsProvider.overrideWith((ref) async => const []),
           hallApplicationsProvider.overrideWith((ref) async => const []),
+          repairTicketsProvider.overrideWith((ref) async => const []),
         ]);
 
     test('都取到了就是 done', () async {

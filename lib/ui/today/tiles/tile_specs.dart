@@ -410,6 +410,7 @@ final List<TileSpec> tileSpecs = [
     open: (context, _) => ScanFlow.open(context),
   ),
   _featureTile('waterCode', TileCategory.card),
+  _featureTile('repair', TileCategory.campus),
 ];
 
 /// 学校服务的快捷方式，名字是「service:编号」。服务有六百多项，不逐一登记，
