@@ -725,7 +725,7 @@ String _rowLine(L10n l10n, HallFilling filling, FormRepeat repeat, Map<String, O
       .firstOrNull;
   final states = [
     for (final c in columns)
-      if (writable(c))
+      if (writable(c) && !coded(c))
         if (HallFilling.isTick(c))
           filling.cellText(c, row) == null ? l10n.assistantNotTicked : l10n.assistantTicked
         else if (filling.cellText(c, row) case final String text)

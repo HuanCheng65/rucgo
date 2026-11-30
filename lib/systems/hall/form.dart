@@ -841,7 +841,10 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
         // 表头那一行是一格一段文字，只给电脑上看；列名取栏自己的说明。
         if (c['type'] == 'dOneInput') continue;
         final f = field(c);
-        if (f != null) columns.add(f.copyWith(label: f.label?.replaceAll(RegExp(r'[:：]$'), '')));
+        // 不显示的列与顶层不显示的栏一样不列（行里的值照旧保留、照旧提交）。
+        if (f != null && f.access != FieldAccess.hidden) {
+          columns.add(f.copyWith(label: f.label?.replaceAll(RegExp(r'[:：]$'), '')));
+        }
       }
       final a = access(p);
       final info = (p['attr'] as Map<String, dynamic>)['setInfo'];

@@ -6,6 +6,8 @@ import 'package:rucgo/systems/hall/form.dart';
 import 'package:rucgo/systems/json.dart';
 import 'package:rucgo/systems/reserve/reserve.dart';
 
+import 'support/hall_forms.dart';
+
 /// 研讨室预约那张表（1565）的定义，2026-11-28 抓取，去掉了样式与创建人；填写值是
 /// 照真实形状编的。
 Map<String, dynamic> _d(String name) =>
@@ -18,6 +20,7 @@ HallForm _parse(Map<String, dynamic> auth) => parseHallForm(_definition, auth) a
 
 void main() {
   _rulesTests();
+  _repeatColumnTests();
 
   final readAuth = (_deal['auth'] as Map)['1565'] as Map<String, dynamic>;
   final values = (_deal['data'] as Map)['1565'] as Map<String, dynamic>;
@@ -79,6 +82,14 @@ void main() {
     final repeat = _parse(readAuth).blocks.whereType<FormRepeat>().single;
     expect(formValueText(repeat.columns.first, 1), '1');
     expect(() => formValueText(fields['Ximage_23']!, [{'url': 'x'}]), throwsFormatException);
+  });
+}
+
+void _repeatColumnTests() {
+  test('重复表里不显示的列不列出，与顶层的栏一样', () {
+    final form = parseHallForm(syntheticRepeatForm(const {}), const {'Input_2': 'forbidden'}) as HallForm;
+    final repeat = form.blocks.whereType<FormRepeat>().single;
+    expect(repeat.columns.map((c) => c.key), ['Input_1']);
   });
 }
 
