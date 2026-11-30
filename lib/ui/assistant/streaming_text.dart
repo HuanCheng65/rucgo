@@ -1,14 +1,22 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../../design/motion.dart';
+import '../../design/tokens.dart';
+import '../browser/browser.dart';
+import 'answer_markdown.dart';
 
 /// 流式到来的回答：新来的字按词一组（中文一到三个字，英文一个词）依次淡入，每组用
 /// [Motion.enter]，代替一个字一个字地跳出来。
 ///
+/// 回答按 Markdown 的加粗、列表、链接排（见 answer_markdown.dart）。淡入按排出来的
+/// 文字算，不按原文：标记本身不占位置，写了一半的标记先照写完的样子排，所以排出来
+/// 的文字只往后长。
+///
 /// 还没轮到的字已经排进版面、只是透明：每一组都在自己最终的位置上出现，折行不会在
 /// 半路变。模型常常一下吐出一大段，排队等着的组越多，相邻两组的间隔越短，不会越落
-/// 越远。答完、全都显示出来以后换成可选中的文字。减少动态效果时直接显示。
+/// 越远。答完、全都显示出来以后可以选中文字、点链接。减少动态效果时直接显示。
 class StreamingText extends StatefulWidget {
   const StreamingText({super.key, required this.text, required this.style, required this.streaming});
 
@@ -26,43 +34,62 @@ class StreamingText extends StatefulWidget {
 const _gap = Duration(milliseconds: 36);
 const _minGap = Duration(milliseconds: 8);
 
+/// 列表记号占的宽度，也是每一级缩进的宽度：项里接着的段落与项的字对齐。
+const _markerWidth = 22.0;
+
 class _StreamingTextState extends State<StreamingText> with SingleTickerProviderStateMixin {
-  /// 已经排进来的文字被切成的组：到第几个字为止、什么时候开始淡入。
+  /// 已经排进来的文字被切成的组：到排出来的文字的第几个字为止、什么时候开始淡入。
   final _groups = <({int end, Duration at})>[];
 
-  /// 以下各组已经完全显示，合成一段。
+  /// 以下各组已经完全显示。
   int _settled = 0;
+
+  late List<AnswerBlock> _blocks;
+
+  /// 排出来的文字：各块的文字接在一起。淡入的位置都按它算。
+  late String _plain;
 
   late final Ticker _ticker = createTicker(_tick);
   Duration _now = Duration.zero;
 
+  /// 链接的点按识别器，跟着重画与页面释放。
+  final _taps = <TapGestureRecognizer>[];
+
   @override
   void initState() {
     super.initState();
+    _parse();
     // 进来时已有的字（翻回旧对话、页面重建）直接显示，不再淡一遍。
-    _settled = widget.text.length;
+    _settled = _plain.length;
+  }
+
+  void _parse() {
+    _blocks = parseAnswer(widget.text, streaming: widget.streaming);
+    _plain = _blocks.map((b) => b.text).join();
   }
 
   @override
   void didUpdateWidget(StreamingText old) {
     super.didUpdateWidget(old);
-    final text = widget.text;
+    final before = _plain;
+    _parse();
+    final plain = _plain;
     final known = _groups.isEmpty ? _settled : _groups.last.end;
-    if (text.length < known || !text.startsWith(old.text.substring(0, known.clamp(0, old.text.length)))) {
+    if (plain.length < known || !plain.startsWith(before.substring(0, known.clamp(0, before.length)))) {
       // 不是在原来后面接着长（正文被挪走、换了一段）：不再逐组淡入，整段照现在的显示。
       _groups.clear();
-      _settled = text.length;
+      _settled = plain.length;
       _ticker.stop();
       return;
     }
-    if (text.length == known) return;
+    if (plain.length == known) return;
     if (Motion.reduced(context)) {
       _groups.clear();
-      _settled = text.length;
+      _settled = plain.length;
       return;
     }
     var at = _groups.isEmpty ? _now : _groups.last.at;
-    for (final end in _split(text, known)) {
+    for (final end in _split(plain, known)) {
       final backlog = _groups.where((g) => g.at > _now).length;
       final gap = _gap - Duration(milliseconds: backlog * 2);
       at = at + (gap < _minGap ? _minGap : gap);
@@ -90,29 +117,113 @@ class _StreamingTextState extends State<StreamingText> with SingleTickerProvider
     if (_groups.isEmpty) _ticker.stop();
   }
 
+  void _releaseTaps() {
+    for (final tap in _taps) {
+      tap.dispose();
+    }
+    _taps.clear();
+  }
+
   @override
   void dispose() {
     _ticker.dispose();
+    _releaseTaps();
     super.dispose();
+  }
+
+  /// 排出来的文字里第 [at] 个字此刻的不透明度。
+  double _alphaAt(int at) {
+    if (at < _settled) return 1;
+    for (final g in _groups) {
+      if (at < g.end) return _alphaOf(g);
+    }
+    return 1;
+  }
+
+  double _alphaOf(({int end, Duration at}) g) {
+    final t = ((_now - g.at).inMicroseconds / Motion.enter.inMicroseconds).clamp(0.0, 1.0);
+    return Motion.enterCurve.transform(t);
+  }
+
+  /// 排出来的文字 [from, to) 按淡入的组切开，各段的不透明度。
+  Iterable<(int, int, double)> _pieces(int from, int to) sync* {
+    var at = from;
+    if (at < _settled) {
+      final end = to < _settled ? to : _settled;
+      yield (at, end, 1);
+      at = end;
+    }
+    for (final g in _groups) {
+      if (at >= to) return;
+      if (g.end <= at) continue;
+      final end = to < g.end ? to : g.end;
+      yield (at, end, _alphaOf(g));
+      at = end;
+    }
+    if (at < to) yield (at, to, 1);
   }
 
   @override
   Widget build(BuildContext context) {
-    final text = widget.text;
-    if (!widget.streaming && _groups.isEmpty) return SelectableText(text, style: widget.style);
-    final color = widget.style.color!;
-    final spans = <TextSpan>[TextSpan(text: text.substring(0, _settled))];
-    var from = _settled;
-    for (final g in _groups) {
-      final t = ((_now - g.at).inMicroseconds / Motion.enter.inMicroseconds).clamp(0.0, 1.0);
-      final alpha = Motion.enterCurve.transform(t);
-      spans.add(TextSpan(
-        text: text.substring(from, g.end),
-        style: TextStyle(color: color.withValues(alpha: color.a * alpha)),
+    final done = !widget.streaming && _groups.isEmpty;
+    _releaseTaps();
+    final base = widget.style;
+    final color = base.color!;
+    final link = context.colors.brand;
+    final children = <Widget>[];
+    var offset = 0;
+    for (final (i, block) in _blocks.indexed) {
+      final start = offset;
+      final spans = <InlineSpan>[];
+      for (final run in block.runs) {
+        final runStart = offset;
+        offset += run.text.length;
+        final ink = run.link == null ? color : link;
+        final style = TextStyle(
+          fontWeight: run.bold ? FontWeight.w700 : null,
+          decoration: run.link == null ? null : TextDecoration.underline,
+        );
+        if (done) {
+          final url = run.link;
+          final tap = url == null ? null : (TapGestureRecognizer()..onTap = () => openInApp(context, url, run.text));
+          if (tap != null) _taps.add(tap);
+          spans.add(TextSpan(text: run.text, style: style.copyWith(color: ink, decorationColor: ink), recognizer: tap));
+          continue;
+        }
+        for (final (from, to, alpha) in _pieces(runStart, offset)) {
+          final faded = ink.withValues(alpha: ink.a * alpha);
+          spans.add(TextSpan(
+            text: _plain.substring(from, to),
+            style: style.copyWith(color: faded, decorationColor: faded),
+          ));
+        }
+      }
+      Widget line = Text.rich(TextSpan(style: base, children: spans));
+      if (block.marker case final String marker) {
+        final alpha = done ? 1.0 : _alphaAt(start);
+        line = Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: _markerWidth,
+              child: Text(marker, style: base.copyWith(color: color.withValues(alpha: color.a * alpha))),
+            ),
+            Expanded(child: line),
+          ],
+        );
+      }
+      final listy = block.marker != null || block.indent > 0;
+      final previousListy = i > 0 && (_blocks[i - 1].marker != null || _blocks[i - 1].indent > 0);
+      children.add(Padding(
+        padding: EdgeInsets.only(
+          top: i == 0 ? 0 : (listy && previousListy ? Gap.s : Gap.m),
+          left: block.indent * _markerWidth,
+        ),
+        child: line,
       ));
-      from = g.end;
     }
-    return Text.rich(TextSpan(style: widget.style, children: spans));
+    final column = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children);
+    return done ? SelectionArea(child: column) : column;
   }
 }
 
