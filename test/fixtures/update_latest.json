@@ -1,0 +1,26 @@
+{
+  "versionName": "0.1.0-alpha.3",
+  "versionCode": 10003,
+  "publishedAt": "2026-11-30T05:32:43Z",
+  "notes": [
+    "新增应用内检查更新",
+    "修正若干问题"
+  ],
+  "apk": {
+    "arm64-v8a": {
+      "path": "apk/0.1.0-alpha.3/rucgo-0.1.0-alpha.3-arm64-v8a.apk",
+      "size": 19042529,
+      "sha256": "d540529e1d79166ca7f8951c713d29947ba5eaacdb28f951d3bbe9ba19879177"
+    },
+    "armeabi-v7a": {
+      "path": "apk/0.1.0-alpha.3/rucgo-0.1.0-alpha.3-armeabi-v7a.apk",
+      "size": 18525769,
+      "sha256": "48c50f20d1a3552b0628c575d6dc2e78e7379596f08b83e2518833e38784455e"
+    },
+    "x86_64": {
+      "path": "apk/0.1.0-alpha.3/rucgo-0.1.0-alpha.3-x86_64.apk",
+      "size": 19638245,
+      "sha256": "45977e7a28ec05208df9b0101f64861c3c9a8bd104faa3cf5172e7c7a7a879e0"
+    }
+  }
+}

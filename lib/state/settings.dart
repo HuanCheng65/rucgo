@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../background/refresh_log.dart' show backgroundKeys;
 import '../calendar/calendar_sync.dart' show CalendarKeys;
 import '../reminders/reminder_settings.dart' show ReminderKeys;
+import '../update/update_policy.dart' show UpdateKeys;
 import '../widgets/widget_snapshot.dart';
 import 'activities.dart' show activityCampusKey;
 import 'assistant.dart' show AssistantKeys;
@@ -118,6 +119,7 @@ abstract final class SettingKeys {
     activityCampusKey,
     ...AssistantKeys.all,
     ...RepairKeys.all,
+    ...UpdateKeys.all,
   };
 }
 

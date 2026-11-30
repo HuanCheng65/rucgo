@@ -16,6 +16,9 @@
          已有的日程才能做差量更新，所以读写都要。 -->
     <uses-permission android:name="android.permission.READ_CALENDAR"/>
     <uses-permission android:name="android.permission.WRITE_CALENDAR"/>
+    <!-- 应用内更新：把下载的新版安装包交给系统安装器（lib/update/）。安卓 8 起还要用户
+         在「安装未知应用」里给本应用单独授权。 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
 
     <application
         android:label="RUCGo"

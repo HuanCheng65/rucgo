@@ -49,5 +49,6 @@ class MainActivity : FlutterFragmentActivity() {
                     else -> result.notImplemented()
                 }
             }
+        InstallChannel.register(this, flutterEngine.dartExecutor.binaryMessenger)
     }
 }
