@@ -108,7 +108,7 @@ void main() {
     final messages = [
       for (final b in server.bodies) [for (final m in b['messages'] as List) jsonEncode(m)],
     ];
-    expect({for (final m in messages) m.first}, {jsonEncode({'role': 'system', 'content': systemPrompt(memory: true)})});
+    expect({for (final m in messages) m.first}, {jsonEncode({'role': 'system', 'content': systemPrompt(memory: true, features: const {'booking': '空间预约'})})});
     for (var i = 1; i < messages.length; i++) {
       final before = messages[i - 1], after = messages[i];
       expect(after.length, greaterThan(before.length));
@@ -168,7 +168,7 @@ void main() {
     expect(jsonEncode(asks[0]['tools']), jsonEncode(server.bodies[0]['tools']));
     final before = [for (final m in asks[0]['messages'] as List) jsonEncode(m)];
     final after = [for (final m in asks[1]['messages'] as List) jsonEncode(m)];
-    expect(before.first, jsonEncode({'role': 'system', 'content': systemPrompt(memory: true)}));
+    expect(before.first, jsonEncode({'role': 'system', 'content': systemPrompt(memory: true, features: const {'booking': '空间预约'})}));
     expect((asks[0]['messages'] as List)[1]['content'], startsWith('<conversation_summary>\n摘要\n</conversation_summary>\n'));
     expect(after.sublist(0, before.length), before);
   });

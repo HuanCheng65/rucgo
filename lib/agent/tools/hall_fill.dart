@@ -38,7 +38,7 @@ class HallFillTool extends AgentTool {
       '分两步的事项（step 写明第几步）：第一步只是选办理类型（如选学生组织、选住宿或退宿），按用户的话选好后带 step 为 next 交上第一步，'
       '结果换成第二步的整张表，照常填，由用户在卡片上提交。交第一步不会发起申请。推进前先在回复里用一句话说明第一步选了什么；'
       '用户要改第一步的选择时带 step 为 back 退回第一步（同一次调用里的 fields 填在退回后的第一步上），再带 next 推进。'
-      '第一步不只是选择的、只能在电脑上办的事项填不了，结果会说明，那时用 app_open（target 为 matter）交给用户。';
+      '第一步不只是选择的、只能在电脑上办的事项填不了，结果会说明，那时在回答里用 <open refs="m_…"/> 交给用户。';
 
   @override
   Map<String, Object?> get parameters => {
@@ -84,7 +84,7 @@ class HallFillTool extends AgentTool {
     final ref = args.string('matter') ?? (throw const ToolArgumentError('matter 必填'));
     final matter = context.refs.get<HallMatter>(ref, '事项');
     if (matter is! HallFormMatter) {
-      throw const ToolUnavailable('这个事项不是填表办理的（是预约或外部链接）。请用 app_open（target 为 matter）交给用户。');
+      throw const ToolUnavailable('这个事项不是填表办理的（是预约或外部链接）。请在回答里用 <open refs="m_…"/> 交给用户。');
     }
     Map<String, dynamic> object(String name, String shape) => switch (args.raw[name]) {
           null => const <String, Object?>{},

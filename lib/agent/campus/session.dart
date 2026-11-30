@@ -62,6 +62,23 @@ class CampusDocument {
   final String title;
 }
 
+/// 学校的一个网站从用户现在的网络连不上：域名解析失败、连接超时、拒绝连接。
+///
+/// http 的地址已经换 https 试过（[triedHttps]）。同一次对话里再读这个站点直接报这
+/// 个错，不再每次等十几秒的连接超时。
+class SiteUnreachable implements Exception {
+  const SiteUnreachable({required this.host, required this.reason, this.triedHttps = false});
+
+  final String host;
+
+  /// 连不上的原因，一个短语，见 `connectFailure`。
+  final String reason;
+  final bool triedHttps;
+
+  @override
+  String toString() => '连不上 $host（$reason）';
+}
+
 /// 一次对话的校园检索状态，和短编号表一起随对话新建、随对话丢弃。
 class CampusSession {
   /// 每个站点同时最多几个请求。
@@ -71,6 +88,19 @@ class CampusSession {
   final _cache = <String, Future<Object>>{};
   final _running = <String, int>{};
   final _waiting = <String, Queue<Completer<void>>>{};
+  final _unreachable = <String, SiteUnreachable>{};
+
+  /// 这次对话里已经连不上的站点，见 [SiteUnreachable]。
+  SiteUnreachable? unreachable(Uri url) => _unreachable[url.host.toLowerCase()];
+
+  void markUnreachable(SiteUnreachable error) => _unreachable[error.host.toLowerCase()] = error;
+
+  final _httpsOnly = <String>{};
+
+  /// 这次对话里 http 连不上、换成 https 才连上的站点：再读它的 http 地址直接走 https。
+  bool httpsOnly(Uri url) => _httpsOnly.contains(url.host.toLowerCase());
+
+  void markHttpsOnly(Uri url) => _httpsOnly.add(url.host.toLowerCase());
 
   /// 网址规范化：去掉片段，主机小写。只用来比对，不用来请求。
   static String key(Uri url) => url.removeFragment().replace(host: url.host.toLowerCase()).toString();

@@ -236,7 +236,7 @@ class HallFilling extends CardAction {
   List<FormNotice> get notices => [for (final f in forms) ...f.notices];
 
   /// 起一份草稿。办不了时（表单认不全、第一步是整张申请表之类）抛
-  /// [ToolUnavailable]，原话告诉模型改用 app_open。
+  /// [ToolUnavailable]，原话告诉模型改用 `<open>` 入口。
   ///
   /// 只有一步的「分步骤」事项就是普通的表：提交一次就办完（语料里 391–395、356）。
   /// 真正分两步的，服务端记着走到了哪一步，取到的就是那一步：多半是第一步，上回
@@ -258,7 +258,7 @@ class HallFilling extends CardAction {
     return filling;
   }
 
-  static const _toPage = '请用 app_open（target 为 matter）把事项交给用户。';
+  static const _toPage = '请在回答里用 <open refs="m_…"/> 把事项交给用户。';
 
   static void _checkForms(HallLaunch launch) {
     for (final f in launch.forms) {
@@ -815,7 +815,7 @@ class HallFilling extends CardAction {
     }
     if (_draft.violations.isNotEmpty) {
       throw const ToolUnavailable('这个事项的表单 App 内填不了，要在网页办理。'
-          '请用 app_open（target 为 matter）把事项交给用户。');
+          '请在回答里用 <open refs="m_…"/> 把事项交给用户。');
     }
   }
 
@@ -833,7 +833,7 @@ class HallFilling extends CardAction {
     ];
     if (out.isNotEmpty) {
       throw ToolUnavailable('这个事项要在填写页里上传或选择「${out.join('、')}」，助手代填不了。'
-          '请用 app_open（target 为 matter）把事项交给用户。');
+          '请在回答里用 <open refs="m_…"/> 把事项交给用户。');
     }
   }
 

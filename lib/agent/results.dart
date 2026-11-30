@@ -91,10 +91,6 @@ class HallStatusTopic extends StepTopic {
   const HallStatusTopic();
 }
 
-class OpenTopic extends StepTopic {
-  const OpenTopic();
-}
-
 /// 预约一处空间。[place] 取不到（编号不对）时为空。
 class SpaceBookTopic extends StepTopic {
   const SpaceBookTopic(this.place);
@@ -162,7 +158,6 @@ class ToolOutput {
     this.counts = const {},
     this.missing = const {},
     this.cards = const [],
-    this.links = const [],
     this.items = const {},
   });
 
@@ -176,7 +171,6 @@ class ToolOutput {
   final Set<DataKind> missing;
 
   final List<AssistantCard> cards;
-  final List<AppLink> links;
 
   /// 这次给了编号的数据，回答里的组件标签按编号引用（见 views.dart）。
   final Map<String, ViewItem> items;
@@ -262,14 +256,6 @@ class BalanceCard extends AssistantCard {
   final double? kwh;
 }
 
-/// 校园检索的结果：门户通知与学校各网站的网页混在一起，按给的顺序。
-class SearchResultsCard extends AssistantCard {
-  const SearchResultsCard(this.items);
-
-  /// [NoticeItem] 或 [PageItem]。
-  final List<ViewItem> items;
-}
-
 /// 助手刚约下的一段空间，卡上能撤销。
 class SpaceBookedCard extends AssistantCard {
   const SpaceBookedCard(this.booking);
@@ -297,7 +283,7 @@ class HallFillCard extends AssistantCard {
 // 入口
 // ---------------------------------------------------------------------------
 
-/// `app_open` 生成的入口：助手回复下方的一行，点了才打开，不自动跳转。
+/// 回答里 `<open>` 组件的一行入口，点了才打开，不自动跳转。
 sealed class AppLink {
   const AppLink();
 }

@@ -24,6 +24,7 @@ List<Object> _shape(List<AnswerSegment> segments) => [
         switch (s) {
           TextSegment(:final text) => text,
           TagSegment(:final tag) => (tag.layout, tag.title, tag.refs.join(' ')),
+          OpenSegment(:final tag) => ('open', tag.refs.join(' '), tag.to, tag.week),
         },
     ];
 
@@ -57,7 +58,9 @@ void main() {
 
     test('流式：认出不是标签就照文字放出来，不一直压着', () {
       expect(_shape(splitAnswer('人数\n<3 人', streaming: true)), ['人数\n<3 人']);
-      expect(_shape(splitAnswer('看\n<b>', streaming: true)), ['看\n<b>']);
+      expect(_shape(splitAnswer('看\n<b>粗</b>', streaming: true)), ['看\n<b>粗</b>']);
+      // 一整行是一个认不出的标签：不露出来。
+      expect(_shape(splitAnswer('看\n<b>', streaming: true)), ['看']);
       // 换了行还没合上：上一行是文字。
       expect(_shape(splitAnswer('<list refs="a\n后面', streaming: true)), ['<list refs="a\n后面']);
     });

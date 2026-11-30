@@ -4,6 +4,8 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:dio/dio.dart';
+
 import '../net/http_client.dart';
 import '../systems/booking/booking.dart';
 import '../systems/reserve/reserve.dart';
@@ -230,6 +232,9 @@ class RefTable {
     return id;
   }
 
+  /// [put] 给过的编号，没给过为空。
+  String? idOf(String prefix, Object key) => _byKey['$prefix:$key'];
+
   /// 只要一个编号、不存对象：只供界面引用、不交给别的工具的数据（一节课、一门成绩）。
   /// 交给 [get] 时报「没有编号」。
   String name(String prefix, Object key) {
@@ -277,7 +282,13 @@ String describeFailure(Object error) => switch (error) {
       BookingRejected(:final message) => '预约系统拒绝了请求：$message',
       JwRejected(:final message) => '教务系统拒绝了请求：$message',
       ReserveRejected(:final message) => '办事大厅拒绝了请求：$message',
-      _ when isOffline(error) => '无法连接学校系统。请用户检查网络（部分系统需要校园网）后重试。',
+      SiteUnreachable(:final host, :final reason, :final triedHttps) => '连不上 $host（$reason${triedHttps ? '，http 与 https 都试过' : ''}）。'
+          '从用户现在的网络访问不了这个网站：可能它只在校园网里开放，也可能用户的网络断了；'
+          '同一次里别的学校网站取得到时，问题在这个网站，重试没用，不要再读它的页面。'
+          '跟用户说「连不上这个网站」，不要说成网络不可用；这一页有编号的，在回答里用 <open refs="编号"/> 交给用户自己打开。',
+      DioException(:final requestOptions) when isOffline(error) =>
+        '连不上 ${requestOptions.uri.host}（${connectFailure(error)}）。可能这个系统只在校园网里开放，也可能用户的网络断了。'
+            '请用户检查网络后重试；同一次里别的系统取得到时，问题在这个系统。',
       _ => '出错了：$error',
     };
 

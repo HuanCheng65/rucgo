@@ -119,7 +119,7 @@ void main() {
   // 组件上。
   test('假数据：查明天、找研讨间、约下，编号与用例一致', () async {
     final context = ToolContext(data: _data(existing: false), refs: RefTable(), now: _now);
-    final box = ToolBox(assistantTools(const {'booking': '空间预约'}, memory: false, directory: testDirectory), context: context);
+    final box = ToolBox(assistantTools(memory: false, directory: testDirectory), context: context);
     Future<Map<String, dynamic>> call(String name, Map<String, Object?> args) async =>
         jsonDecode((await box.run(ToolCall(id: name, name: name, arguments: jsonEncode(args)))).content) as Map<String, dynamic>;
     final day = await call('day_overview', {'date': '2026-12-01'});
@@ -140,7 +140,7 @@ void main() {
 
   test('假数据：我约了哪些，已有的那条是 bk_1', () async {
     final context = ToolContext(data: _data(existing: true), refs: RefTable(), now: _now);
-    final box = ToolBox(assistantTools(const {'booking': '空间预约'}, memory: false, directory: testDirectory), context: context);
+    final box = ToolBox(assistantTools(memory: false, directory: testDirectory), context: context);
     final out = jsonDecode((await box.run(ToolCall(id: 'c', name: 'booking_cancel', arguments: '{}'))).content) as Map<String, dynamic>;
     expect(out['view'], '<list refs="bk_1"/>');
   });
@@ -150,10 +150,10 @@ void main() {
     test('「$say」', () async {
       final client = LlmClient(LlmConfig(baseUrl: base!, apiKey: key!, model: model!));
       final context = ToolContext(data: _data(existing: say.contains('约了')), refs: RefTable(), now: _now);
-      final box = ToolBox(assistantTools(const {'booking': '空间预约'}, memory: false, directory: testDirectory), context: context);
+      final box = ToolBox(assistantTools(memory: false, directory: testDirectory), context: context);
       final loop = AgentLoop(model: client, tools: box);
       final history = [
-        ChatMessage.system(systemPrompt(memory: false)),
+        ChatMessage.system(systemPrompt(memory: false, features: const {'booking': '空间预约'})),
         ChatMessage.user(userMessage(now: _now, level: StudyLevel.undergraduate, events: const [], text: say)),
       ];
       final text = StringBuffer();

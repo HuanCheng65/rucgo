@@ -87,7 +87,7 @@ class CardOverviewTool extends AgentTool {
         final power = await data.dormPower();
         final room = power.dorm;
         if (room == null) {
-          result['power'] = {'note': 'App 里还没有绑定宿舍。可以用 app_open 打开电费页让用户绑定。'};
+          result['power'] = {'note': 'App 里还没有绑定宿舍。可以在回答里用 <open to="power"/> 放电费页，让用户去绑定。'};
         } else {
           dorm = '${room.building.name} ${room.room.number}';
           kwh = power.power!.kwh;

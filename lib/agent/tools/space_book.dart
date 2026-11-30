@@ -142,7 +142,7 @@ class SpaceBookTool extends AgentTool {
     final form = await data.roomForm(room);
     final unsupported = [for (final f in form.extraFields) if (f.kind == ExtraFieldKind.unsupported) f.label];
     if (unsupported.isNotEmpty) {
-      throw ToolUnavailable('本空间需填写附加信息（${unsupported.join('、')}），要在预约页里填。请用 app_open（target 为 space）打开它的预约页。');
+      throw ToolUnavailable('本空间需填写附加信息（${unsupported.join('、')}），要在预约页里填。请在回答里用 <open refs="sp_…"/> 放它的预约页。');
     }
     final given = <String, String>{
       for (final e in (args.raw['extras'] as Map? ?? const {}).entries) '${e.key}'.trim(): '${e.value}'.trim(),
@@ -291,6 +291,7 @@ class SpaceBookTool extends AgentTool {
           free: [(from, to)],
           people: p.minUsers == p.maxUsers ? '${p.minUsers} 人' : '${p.minUsers}-${p.maxUsers} 人',
           address: room.address,
+          page: RoomLink(room, date),
           swapFrom: booking,
           swap: SwapTarget(
             place: place,
@@ -350,7 +351,7 @@ class SpaceBookTool extends AgentTool {
     final detail = await data.communityDetail(link.resourceId);
     if (detail.webOnlyReasons.isNotEmpty || detail.relatedMatterId != null) {
       throw ToolUnavailable('${link.name} 预约时要另填信息${detail.relatedMatterName == null ? '' : '（${detail.relatedMatterName}）'}，'
-          '助手约不了。请用 app_open（target 为 space）打开它的预约页。');
+          '助手约不了。请在回答里用 <open refs="sp_…"/> 放它的预约页。');
     }
     if (missing.isNotEmpty) return _missing(missing);
     final slots = await data.communitySlots(link.resourceId, date);
@@ -373,11 +374,11 @@ class SpaceBookTool extends AgentTool {
     final booked = await data.bookCommunity(link.resourceId, picked);
     switch (booked) {
       case ReservePendingApplication():
-        throw const ToolUnavailable('这处空间有一条约了还没填申请表的预约，要先去填完或取消。请用 app_open（target 为 space）打开它。');
+        throw const ToolUnavailable('这处空间有一条约了还没填申请表的预约，要先去填完或取消。请在回答里用 <open refs="sp_…"/> 放它的预约页。');
       case ReserveNeedsApplication():
         return const ToolOutput(data: {
           'booked': true,
-          'note': '时段已占下，但还要填一张申请表才算约成。请用 app_open（target 为 space）打开这处空间，由用户去填。',
+          'note': '时段已占下，但还要填一张申请表才算约成。请在回答里用 <open refs="sp_…"/> 放这处空间的预约页，由用户去填。',
         });
       case ReserveDone():
         break;

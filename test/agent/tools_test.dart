@@ -3,9 +3,9 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/results.dart';
+import 'package:rucgo/agent/campus/session.dart';
 import 'package:rucgo/agent/tool.dart';
 import 'package:rucgo/agent/views.dart';
-import 'package:rucgo/agent/tools/app_open.dart';
 import 'package:rucgo/agent/tools/card_overview.dart';
 import 'package:rucgo/agent/tools/classroom_free.dart';
 import 'package:rucgo/agent/tools/day_overview.dart';
@@ -23,7 +23,6 @@ import 'package:rucgo/systems/graduate/grades.dart';
 import 'package:rucgo/systems/graduate/timetable.dart';
 import 'package:rucgo/systems/hall/hall.dart';
 import 'package:rucgo/systems/portal/identity.dart';
-import 'package:rucgo/systems/portal/notice.dart';
 import 'package:rucgo/systems/portal/schedule.dart';
 import 'package:rucgo/systems/reserve/reserve.dart';
 import 'package:rucgo/systems/smartcard/smartcard.dart';
@@ -46,17 +45,6 @@ final _expired = SessionExpired(portalSystem, Uri.parse('https://my.ruc.edu.cn/'
 
 ScheduleEvent _event(String title, int category, DateTime from, DateTime to, {String location = '', String note = ''}) =>
     ScheduleEvent(title: title, location: location, note: note, category: '', categoryId: category, from: from, to: to);
-
-Notice _notice(int id, String title, {bool read = true}) => Notice(
-      id: id,
-      articleId: id + 1000,
-      title: title,
-      org: '教务处',
-      publishedAt: DateTime(2026, 11, 28, 9),
-      pinned: false,
-      read: read,
-      external: null,
-    );
 
 void main() {
   group('day_overview', () {
@@ -597,35 +585,17 @@ void main() {
     });
   });
 
-  group('app_open', () {
-    const tool = AppOpenTool(features: {'grades': '成绩', 'reservations': '我的预约'});
-
-    test('编号换回真实对象；功能、课表周次、网页各成一个入口', () async {
-      final refs = RefTable()..put('n', 7, _notice(7, '通知'));
-      final ctx = contextWith(FakeData(), refs: refs);
-      expect((await tool.run(args({'target': 'notice', 'ref': 'n_1'}), ctx)).links.single,
-          isA<NoticeLink>().having((l) => l.notice.id, 'id', 7));
-      expect((await tool.run(args({'target': 'feature', 'feature': 'grades'}), ctx)).links.single,
-          isA<FeatureLink>().having((l) => l.feature, 'feature', 'grades'));
-      expect((await tool.run(args({'target': 'timetable', 'week': 12}), ctx)).links.single,
-          isA<TimetableLink>().having((l) => l.week, 'week', 12));
-      expect((await tool.run(args({'target': 'web', 'url': 'https://jw.ruc.edu.cn/', 'title': '教务'}), ctx)).links.single,
-          isA<WebLink>());
-    });
-
-    test('编号不存在、功能不认得、网址不是 https 时说清楚', () async {
-      final data = FakeData();
-      expect((await runThrough(tool, data, {'target': 'matter', 'ref': 'm_3'})).failure, contains('请先用查询工具取得'));
-      expect((await runThrough(tool, data, {'target': 'feature', 'feature': 'canteen'})).failure, contains('可选：grades、reservations'));
-      expect((await runThrough(tool, data, {'target': 'web', 'url': 'http://x.cn', 'title': 'x'})).failure, contains('https'));
-      expect((await runThrough(tool, data, {'target': 'notice'})).failure, contains('要给 ref'));
-    });
-  });
-
   test('describeFailure：登录失效、二次验证、教务拒绝、预约被拒各有各的下一步', () {
     expect(describeFailure(_expired), contains('重新登录'));
     expect(describeFailure(SecondFactorRequired(portalSystem, Uri(), Uri())), contains('二次身份验证'));
     expect(describeFailure(const JwRejected(message: '不在网上操作时间范围内', code: 'x')), contains('不在网上操作时间范围内'));
     expect(describeFailure(const BookingRejected(message: '访问过于频繁 请稍后再试')), contains('访问过于频繁'));
+  });
+
+  test('describeFailure：连不上一个学校网站，说清是这个网站、不让模型说成没网', () {
+    final text = describeFailure(const SiteUnreachable(host: 'info.ruc.edu.cn', reason: '连接超时', triedHttps: true));
+    expect(text, contains('连不上 info.ruc.edu.cn（连接超时，http 与 https 都试过）'));
+    expect(text, contains('不要说成网络不可用'));
+    expect(text, contains('<open refs='));
   });
 }

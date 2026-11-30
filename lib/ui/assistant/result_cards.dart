@@ -7,9 +7,8 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../card/card_format.dart';
 import 'action_cards.dart';
-import 'view_components.dart';
 
-/// 助手回复下方的原生卡片。只做四种：课程、成绩、校园卡与电量、通知；其余用文字答。
+/// 助手回复下方的原生卡片：课程、成绩、校园卡与电量，以及预约、取消、填表这几步的卡片；其余用文字答。
 class ResultCard extends StatelessWidget {
   const ResultCard({super.key, required this.card});
 
@@ -20,7 +19,6 @@ class ResultCard extends StatelessWidget {
         final CoursesCard card => _CoursesCard(card),
         final GradesCard card => _GradesCard(card),
         final BalanceCard card => _BalanceTiles(card),
-        final SearchResultsCard card => _SearchResultsCard(card),
         final SpaceBookedCard card => SpaceBookedView(card),
         final CancelBookingCard card => CancelBookingView(card),
         final HallFillCard card => HallFillView(card),
@@ -228,17 +226,4 @@ class _BalanceTiles extends StatelessWidget {
       ],
     );
   }
-}
-
-/// 校园检索的几条结果：门户通知与网页，一行一条，点了打开。
-class _SearchResultsCard extends StatelessWidget {
-  const _SearchResultsCard(this.card);
-
-  final SearchResultsCard card;
-
-  @override
-  Widget build(BuildContext context) => _Shell(
-        title: L10n.of(context).assistantCardSearchResults,
-        child: Column(children: [for (final item in card.items) ItemRow(item: item)]),
-      );
 }

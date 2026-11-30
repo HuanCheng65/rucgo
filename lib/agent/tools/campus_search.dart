@@ -23,8 +23,8 @@ class CampusSearchTool extends AgentTool {
   /// 门户通知取几条。
   static const portalRows = 10;
 
-  /// 结果卡上放几条。
-  static const cardCount = 5;
+  /// 默认写法（view）里放几条。
+  static const viewCount = 5;
 
   @override
   String get name => 'campus_search';
@@ -37,7 +37,8 @@ class CampusSearchTool extends AgentTool {
       'since 只要这天及以后发布的（YYYY-MM-DD）；不给时只搜近一年；给 all 不限时间。'
       '用户问往年、以前、历年的事，或近一年的结果太少时，放宽 since 或用 all 不限时间再搜一次；'
       'site 只搜某个单位，取值是下面目录里的 id。'
-      '每条有编号 n_1、n_2……，用 campus_read 读正文，用 app_open 的 page 交给用户打开。'
+      '每条有编号 n_1、n_2……，用 campus_read 读正文；要交给用户打开时，在回答里用 <open refs="n_1"/>。'
+      '回答里用到某条的内容时，在那句话末尾标上它的编号，如 [n_1]；只看了搜索摘要、没读正文的也可以标。'
       '标了 open_only 的（公众号文章、校外网站）读不了，只能交给用户打开。\n'
       '打法：先 campus_search；结果不够时看下面的目录，找到管这件事的单位，用 site 只搜它，'
       '或者用 campus_read 读「目录:<id>」拿到它的通知列表、栏目和电话，再读通知列表页、栏目页。'
@@ -163,7 +164,7 @@ class CampusSearchTool extends AgentTool {
     return ToolOutput(
       items: views,
       data: {
-        if (shown.isNotEmpty) 'view': viewLine(ViewLayout.list, shown.take(cardCount).toList()),
+        if (shown.isNotEmpty) 'view': viewLine(ViewLayout.list, shown.take(viewCount).toList()),
         'results': entries,
         if (entries.isEmpty)
           'note': '没有搜到。可以换个说法再搜；或者按目录找到管这件事的单位，用 site 只搜它，或用 campus_read 读它的通知列表。',
@@ -175,12 +176,11 @@ class CampusSearchTool extends AgentTool {
         if (query != null) DataKind.pages: hits.length,
       },
       missing: missing,
-      cards: [if (views.isNotEmpty) SearchResultsCard(views.values.take(cardCount).toList())],
     );
   }
 
   static String _openOnly(Uri url) =>
-      url.host == 'mp.weixin.qq.com' ? '公众号文章，读不了，用 app_open 交给用户打开' : '不是学校网站，读不了，用 app_open 交给用户打开';
+      url.host == 'mp.weixin.qq.com' ? '公众号文章，读不了，用 <open> 交给用户打开' : '不是学校网站，读不了，用 <open> 交给用户打开';
 
   /// 一页全站搜索。挂搜索页的几个站轮换：一个连不上、出错或者回来的页面认不出，换下一个。
   Future<List<SearchHit>> _search(

@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 
 import '../../agent/actions.dart';
+import '../../agent/campus/session.dart';
 import '../../agent/llm_client.dart';
 import '../../agent/results.dart';
 import '../../agent/sse.dart';
@@ -35,7 +36,6 @@ String stepDone(L10n l10n, StepTopic topic) => switch (topic) {
       ClassroomsTopic(:final date) => l10n.assistantStepClassroomsDone(_day(l10n, date)),
       HallSearchTopic(:final query) => l10n.assistantStepMatterDone(query),
       HallStatusTopic() => l10n.assistantStepApplicationsDone,
-      OpenTopic() => l10n.assistantStepOpenDone,
       SpaceBookTopic(place: final String p) => l10n.assistantStepBookPlaceDone(p),
       SpaceBookTopic() => l10n.assistantStepBookDone,
       BookingCancelTopic(listing: true) => l10n.assistantStepBookingsDone,
@@ -52,7 +52,7 @@ String stepDone(L10n l10n, StepTopic topic) => switch (topic) {
     };
 
 /// 改动了学校系统里的东西的那几步：标题只写一个动作时先挑它们。
-bool _writes(StepTopic topic) => switch (topic) {
+bool writesTo(StepTopic topic) => switch (topic) {
       SpaceBookTopic() || HallFillTopic() || HallSubmitTopic() => true,
       BookingCancelTopic(:final listing) => !listing,
       _ => false,
@@ -61,7 +61,7 @@ bool _writes(StepTopic topic) => switch (topic) {
 /// 这一问结束后标题上写的那一个动作：有写操作取第一个写操作，其次是记下一条记忆，
 /// 否则取第一个查询。
 StepView? headlineStep(List<StepView> steps) =>
-    steps.where((s) => _writes(s.topic)).firstOrNull ??
+    steps.where((s) => writesTo(s.topic)).firstOrNull ??
     steps.where((s) => s.topic is MemorySaveTopic).firstOrNull ??
     steps.firstOrNull;
 
@@ -79,7 +79,9 @@ String stepFailure(L10n l10n, StepView step) {
   return switch (run.error) {
     null => l10n.assistantStepFailed,
     SessionExpired() || SecondFactorRequired() => l10n.assistantStepNeedsLogin,
-    final Object e when isOffline(e) => l10n.stateOffline,
+    // 连不上的是那一个网站，手机本身未必断网：写站点，不写「网络不可用」。
+    SiteUnreachable(:final host) => l10n.assistantStepUnreachable(host),
+    final Object e when isOffline(e) => l10n.assistantStepConnectFailed,
     final BookingRejected e => errorReason(l10n, e),
     final ReserveRejected e => errorReason(l10n, e),
     _ => l10n.stateFailed,

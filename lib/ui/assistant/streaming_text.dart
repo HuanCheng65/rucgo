@@ -4,8 +4,10 @@ import 'package:flutter/scheduler.dart';
 
 import '../../design/motion.dart';
 import '../../design/tokens.dart';
+import '../../agent/citations.dart';
 import '../browser/browser.dart';
 import 'answer_markdown.dart';
+import 'citation_views.dart';
 
 /// 流式到来的回答：新来的字按词一组（中文一到三个字，英文一个词）依次淡入，每组用
 /// [Motion.enter]，代替一个字一个字地跳出来。
@@ -17,14 +19,30 @@ import 'answer_markdown.dart';
 /// 还没轮到的字已经排进版面、只是透明：每一组都在自己最终的位置上出现，折行不会在
 /// 半路变。模型常常一下吐出一大段，排队等着的组越多，相邻两组的间隔越短，不会越落
 /// 越远。答完、全都显示出来以后可以选中文字、点链接。减少动态效果时直接显示。
+///
+/// 来源标注（`[n_3]`）画成句末的数字角标（[CiteMark]），号由 [citations] 给；不是来
+/// 源、找不到的编号不画。角标与它前面的字一起淡入。
 class StreamingText extends StatefulWidget {
-  const StreamingText({super.key, required this.text, required this.style, required this.streaming});
+  const StreamingText({
+    super.key,
+    required this.text,
+    required this.style,
+    required this.streaming,
+    this.citations,
+    this.onCite,
+  });
 
   final String text;
   final TextStyle style;
 
   /// 还在往后长。
   final bool streaming;
+
+  /// 这次回答引用到的来源；为空时标注一个都不画。
+  final Citations? citations;
+
+  /// 点了第几号角标。
+  final ValueChanged<int>? onCite;
 
   @override
   State<StreamingText> createState() => _StreamingTextState();
@@ -178,6 +196,22 @@ class _StreamingTextState extends State<StreamingText> with SingleTickerProvider
       for (final run in block.runs) {
         final runStart = offset;
         offset += run.text.length;
+        if (run.cite case final String ref) {
+          final n = widget.citations?.number(ref);
+          if (n == null) continue;
+          final onCite = widget.onCite;
+          // 连接符让角标不会单独掉到下一行；角标与它所在的那一组一起淡入。
+          spans
+            ..add(TextSpan(text: AnswerRun.citeText.substring(0, 1)))
+            ..add(WidgetSpan(
+              alignment: PlaceholderAlignment.middle,
+              child: Opacity(
+                opacity: done ? 1 : _alphaAt(runStart + 1),
+                child: CiteMark(number: n, onTap: onCite == null ? null : () => onCite(n)),
+              ),
+            ));
+          continue;
+        }
         final ink = run.link == null ? color : link;
         final style = TextStyle(
           fontWeight: run.bold ? FontWeight.w700 : null,

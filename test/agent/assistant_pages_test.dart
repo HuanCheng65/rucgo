@@ -174,8 +174,9 @@ void main() {
       expect(find.text('查询校园卡'), findsOneWidget);
       expect(find.text('校园卡余额 ¥86.40。'), findsOneWidget);
       expect(find.text('¥86.40'), findsOneWidget);
-      // 系统提示固定不变；今天的日期与身份在这一问的 <context> 里。
-      expect(model.requests.first.first.content, systemPrompt(memory: true));
+      // 系统提示只随身份能开的功能变；今天的日期与身份在这一问的 <context> 里。
+      expect(model.requests.first.first.content, startsWith(systemPrompt(memory: true).substring(0, 200)));
+      expect(model.requests.first.first.content, contains('服务页里的一项功能'));
       expect(model.requests.first.last.content, contains('身份：本科生'));
       // 点过程行展开每一步的摘要。
       await tester.tap(find.text('查询校园卡'));
@@ -262,15 +263,18 @@ void main() {
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    // 预览收起；第二轮的思考不到一秒，合计仍按 3 秒写。
+    // 预览收起；标题写这一件事和这一问一共用的 3 秒。
     expect(find.text('用户问余额。要查校园卡。'), findsNothing);
-    expect(find.text('思考 3 秒 · 查询校园卡'), findsOneWidget);
+    expect(find.text('查询校园卡'), findsOneWidget);
+    expect(find.text(' · 3 秒'), findsOneWidget);
     expect(find.text('校园卡余额 ¥86.40。'), findsOneWidget);
     expect(find.text('我先查一下校园卡。'), findsNothing);
 
-    await tester.tap(find.text('思考 3 秒 · 查询校园卡'));
+    await tester.tap(find.text('查询校园卡'));
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('思考'), findsNWidgets(2));
+    // 两段思考是灯泡，开头那句话是对话气泡，各画各的。
+    expect(find.byIcon(Icons.lightbulb_outline_rounded), findsNWidgets(2));
+    expect(find.byIcon(Icons.chat_bubble_outline_rounded), findsOneWidget);
     final order = ['用户问余额。要查校园卡。', '我先查一下校园卡。', '查询校园卡', '查到了。'];
     final ys = [for (final text in order) tester.getTopLeft(find.text(text).last).dy];
     expect(ys, orderedEquals([...ys]..sort()));

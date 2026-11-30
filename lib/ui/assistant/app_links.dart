@@ -15,7 +15,8 @@ import '../services/features.dart';
 import '../timetable/timetable_page.dart';
 import '../today/tiles/tile_specs.dart';
 
-/// `app_open` 生成的入口，排成一块白底分组，一行一个。点了才打开。
+/// 回答里 `<open>` 组件给的入口（见 views.dart），排成一块白底分组，一行一个，排在模型写
+/// 它的地方。点了才打开。
 class AppLinks extends ConsumerWidget {
   const AppLinks({super.key, required this.links, required this.nav});
 

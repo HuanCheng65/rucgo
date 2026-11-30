@@ -8,7 +8,15 @@
 ///
 /// 操作跟着数据走，由数据的种类与上下文决定（刚约下的预约有「撤销」，同一时段的其
 /// 他候选有「换成这间」），模型不写操作。
+///
+/// 另有一个入口组件 `<open>`：把数据对应的页面（通知原文、事项页、预约页）或 App 里
+/// 的一页（课表、校园卡、付款码、服务页的功能）放成一行入口，用户点了才打开：
+///
+///     <open refs="n_3 m_2"/>
+///     <open to="timetable" week="13"/>
 library;
+
+import 'dart:convert';
 
 import '../systems/hall/hall.dart';
 import '../systems/portal/notice.dart';
@@ -111,7 +119,11 @@ class SpaceItem extends ViewItem {
     this.address = '',
     this.swap,
     this.swapFrom,
+    this.page,
   });
+
+  /// 它的预约页，`<open>` 组件用。
+  final AppLink? page;
 
   final String place;
   final DateTime date;
@@ -225,6 +237,18 @@ class ViewTag {
   final List<String> refs;
 }
 
+/// 回答里的一个入口标签：按编号（[refs]）给数据对应的页面，或按 [to] 给 App 里的
+/// 一页（timetable、card、pay_code，或服务页的一项功能的标识）。
+class OpenTag {
+  const OpenTag({this.refs = const [], this.to, this.week});
+
+  final List<String> refs;
+  final String? to;
+
+  /// [to] 为 timetable 时的第几周。
+  final int? week;
+}
+
 /// 回答拆开的一段：一段 Markdown 文字，或一个标签。
 sealed class AnswerSegment {
   const AnswerSegment();
@@ -242,44 +266,111 @@ class TagSegment extends AnswerSegment {
   final ViewTag tag;
 }
 
-final _names = {for (final l in ViewLayout.values) l.name: l};
+class OpenSegment extends AnswerSegment {
+  const OpenSegment(this.tag);
 
-/// 一整行是一个标签：`<名字 属性…/>`，前后可以有空白。
-final _tagLine = RegExp(r'^\s*<([a-z]+)((?:\s+[a-z]+="[^"]*")*)\s*/>\s*$');
-final _attribute = RegExp(r'([a-z]+)="([^"]*)"');
-
-/// 读一行标签。不是标签、名字不认得的为空：那一行照普通文字处理不了（会露出尖括号），
-/// 所以由 [splitAnswer] 丢掉。
-ViewTag? _tag(RegExpMatch m) {
-  final layout = _names[m[1]];
-  if (layout == null) return null;
-  final attributes = {for (final a in _attribute.allMatches(m[2] ?? '')) a[1]!: a[2]!};
-  final title = attributes['title']?.trim();
-  return ViewTag(
-    layout: layout,
-    title: title == null || title.isEmpty ? null : title,
-    refs: (attributes['refs'] ?? '').split(RegExp(r'[\s,，]+')).where((r) => r.isNotEmpty).toList(),
-  );
+  final OpenTag tag;
 }
 
-/// 这一行像是标签的开头（`<`，后面跟着的字母是某个组件名的开头，或者名字已完整、
+final _names = {for (final l in ViewLayout.values) l.name: l};
+
+/// 认得的标签名：四种排布、入口，以及入口的旧写法 `app_open`（以前是一个工具，模型
+/// 有时照着写成文字）。
+final _known = {..._names.keys, 'open', 'app_open'};
+
+/// 一整行是一个自闭合标签：`<名字 属性…/>`，前后可以有空白。
+final _tagLine = RegExp(r'^\s*<([a-z][a-z_]*)((?:\s+[a-z_]+\s*=\s*"[^"]*")*)\s*/?>\s*$');
+final _attribute = RegExp(r'([a-z_]+)\s*=\s*"([^"]*)"');
+
+/// 一整行像是一个标签（尖括号里以字母开头，可能写坏了）：认不出的整行不显示，免得把
+/// 尖括号与属性露给用户。
+final _anyTagLine = RegExp(r'^\s*</?[a-z][a-z_]*(?:\s[^<>]*)?/?>\s*$');
+
+/// 旧写法的入口：`<app_open>{"target": …}</app_open>`，可能跨几行。
+final _jsonOpen = RegExp(r'<app_open>\s*(\{[\s\S]*?\})\s*</app_open>');
+
+List<String> _refList(String? text) =>
+    (text ?? '').split(RegExp(r'[\s,，、]+')).where((r) => r.isNotEmpty).toList();
+
+/// 读一行标签。名字不认得、写法对不上的为空：那一行由 [splitAnswer] 丢掉。
+AnswerSegment? _segment(String name, Map<String, String> attributes) {
+  if (_names[name] case final ViewLayout layout) {
+    final title = attributes['title']?.trim();
+    return TagSegment(ViewTag(
+      layout: layout,
+      title: title == null || title.isEmpty ? null : title,
+      refs: _refList(attributes['refs']),
+    ));
+  }
+  if (name == 'open') {
+    final to = attributes['to']?.trim();
+    final refs = _refList(attributes['refs'] ?? attributes['ref']);
+    if (refs.isEmpty && (to == null || to.isEmpty)) return null;
+    return OpenSegment(OpenTag(refs: refs, to: to == null || to.isEmpty ? null : to, week: int.tryParse(attributes['week'] ?? '')));
+  }
+  if (name == 'app_open') return _legacyOpen(attributes);
+  return null;
+}
+
+/// 旧的 app_open 参数换成入口标签。网页（web）没有编号，不给。
+OpenSegment? _legacyOpen(Map<String, Object?> args) {
+  final target = args['target']?.toString();
+  final ref = args['ref']?.toString();
+  return switch (target) {
+    'timetable' => OpenSegment(OpenTag(to: 'timetable', week: int.tryParse('${args['week']}'))),
+    'card' || 'pay_code' => OpenSegment(OpenTag(to: target)),
+    'feature' when args['feature'] != null => OpenSegment(OpenTag(to: args['feature'].toString())),
+    'notice' || 'page' || 'matter' || 'space' when ref != null && ref.isNotEmpty => OpenSegment(OpenTag(refs: [ref])),
+    _ => null,
+  };
+}
+
+/// 把跨行的 JSON 旧写法换成一行入口标签，认不出的整段去掉。[streaming] 时末尾还没
+/// 合上的那段先不给。
+String _normalizeOpen(String text, {required bool streaming}) {
+  var s = text.replaceAllMapped(_jsonOpen, (m) {
+    Object? args;
+    try {
+      args = jsonDecode(m[1]!);
+    } on FormatException {
+      args = null;
+    }
+    final open = args is Map ? _legacyOpen(args.cast<String, Object?>()) : null;
+    if (open == null) return '\n';
+    final tag = open.tag;
+    final attrs = [
+      if (tag.refs.isNotEmpty) 'refs="${tag.refs.join(' ')}"',
+      if (tag.to != null) 'to="${tag.to}"',
+      if (tag.week != null) 'week="${tag.week}"',
+    ];
+    return '\n<open ${attrs.join(' ')}/>\n';
+  });
+  final open = s.lastIndexOf('<app_open>');
+  if (open >= 0 && !s.substring(open).contains('</app_open>')) {
+    // 没合上：流式时还在写，先不给；写完了也没合上，就是写坏了，同样不给。
+    s = s.substring(0, open);
+  }
+  return s;
+}
+
+/// 这一行像是标签的开头（`<`，后面跟着的字母是某个认得的名字的开头，或者名字已完整、
 /// 属性还没写完），而且还没写完：流式时先不显示，等 `/>` 到了再说。
 bool _pendingTag(String line) {
-  final m = RegExp(r'^\s*<([a-z]*)(.*)$').firstMatch(line);
+  final m = RegExp(r'^\s*<([a-z_]*)(.*)$').firstMatch(line);
   if (m == null) return false;
   final name = m[1]!;
   final rest = m[2]!;
-  if (rest.isEmpty) return _names.keys.any((n) => n.startsWith(name));
-  if (!_names.containsKey(name)) return false;
+  if (rest.isEmpty) return _known.any((n) => n.startsWith(name));
+  if (!_known.contains(name)) return false;
   return !rest.contains('>');
 }
 
-/// 把回答拆成文字段与标签段。一整行是标签才算标签；不认得的标签整行丢掉。
+/// 把回答拆成文字段与标签段。一整行是标签才算标签；不认得、写坏了的标签整行丢掉。
 ///
 /// [streaming] 为真时，最后一行若还是半截标签就先不给，免得露出半截尖括号；认出不是
 /// 标签（名字对不上，或换了行还没合上）就照文字放出来。
 List<AnswerSegment> splitAnswer(String text, {bool streaming = false}) {
-  final lines = text.split('\n');
+  final lines = _normalizeOpen(text, streaming: streaming).split('\n');
   if (streaming && lines.isNotEmpty && _pendingTag(lines.last)) lines.removeLast();
   final out = <AnswerSegment>[];
   final buffer = <String>[];
@@ -291,13 +382,17 @@ List<AnswerSegment> splitAnswer(String text, {bool streaming = false}) {
   }
 
   for (final line in lines) {
-    final m = _tagLine.firstMatch(line);
-    if (m == null) {
-      buffer.add(line);
+    if (_tagLine.firstMatch(line) case final m?) {
+      flush();
+      final attributes = {for (final a in _attribute.allMatches(m[2] ?? '')) a[1]!: a[2]!};
+      if (_segment(m[1]!, attributes) case final AnswerSegment segment) out.add(segment);
       continue;
     }
-    flush();
-    if (_tag(m) case final ViewTag tag) out.add(TagSegment(tag));
+    if (_anyTagLine.hasMatch(line)) {
+      flush();
+      continue;
+    }
+    buffer.add(line);
   }
   flush();
   return out;
@@ -337,6 +432,13 @@ class TextPart extends AnswerPart {
   final String text;
 }
 
+/// 一组入口，排成一块分组，一行一个。
+class LinksPart extends AnswerPart {
+  const LinksPart(this.links);
+
+  final List<AppLink> links;
+}
+
 class ComponentPart extends AnswerPart {
   const ComponentPart({required this.layout, required this.title, required this.items});
 
@@ -349,7 +451,7 @@ class ComponentPart extends AnswerPart {
 class AnswerLayout {
   const AnswerLayout({required this.parts, required this.trailing});
 
-  /// 一个能认出的组件都没有：整段照原样作文字，下方仍放结果卡（回退到组件之前的做法）。
+  /// 一个能认出的组件都没有：下方仍放结果卡（回退到组件之前的做法）。入口不算组件。
   bool get fallback => !parts.any((p) => p is ComponentPart);
 
   final List<AnswerPart> parts;
@@ -367,23 +469,71 @@ Object _identity(ViewItem item) => switch (item) {
       _ => item,
     };
 
+/// 一条数据对应的页面，`<open>` 用。没有页面的（课、成绩）为空。
+AppLink? pageOf(ViewItem item) => switch (item) {
+      NoticeItem(:final notice) => NoticeLink(notice),
+      PageItem(:final page) => WebLink(page.url, page.title),
+      MatterItem(:final matter) => MatterLink(matter),
+      SpaceItem(:final page) => page,
+      _ => null,
+    };
+
+/// `<open to=…>` 的 App 页面。[features] 是服务页登记的功能标识，认不出的为空。
+AppLink? appPage(OpenTag tag, Set<String> features) => switch (tag.to) {
+      'timetable' => TimetableLink(tag.week != null && tag.week! >= 1 && tag.week! <= 30 ? tag.week : null),
+      'card' => const CardLink(),
+      'pay_code' => const PayCodeLink(),
+      final String id when features.contains(id) => FeatureLink(id),
+      _ => null,
+    };
+
+/// 两个入口是不是同一处：同一条通知、同一个网址、同一个事项算一个。
+Object _linkKey(AppLink link) => switch (link) {
+      NoticeLink(:final notice) => 'notice:${notice.id}',
+      WebLink(:final url) => 'web:${CampusSession.key(url)}',
+      MatterLink(:final matter) => 'matter:${matter.runtimeType}:${matter.id}',
+      RoomLink(:final room, :final date) => 'room:${room.id}:$date',
+      CommunityLink(:final resourceId) => 'community:$resourceId',
+      FeatureLink(:final feature) => 'feature:$feature',
+      TimetableLink(:final week) => 'timetable:$week',
+      CardLink() => 'card',
+      PayCodeLink() => 'pay_code',
+    };
+
 /// 按标签排一次回答。[lookup] 按编号找数据：先找这次回答里的，再找对话里更早的；
 /// 找不到的编号丢掉，一个都找不到的标签整个丢掉。[own] 是这次回答里给了编号的数据，
 /// 按出现的先后，带操作而没被摆进去的接在最后。同一份申请填了几次只认最后那张。
+/// [features] 见 [appPage]。
 AnswerLayout layoutAnswer(
   String text, {
   required ViewItem? Function(String id) lookup,
   required List<ViewItem> own,
+  Set<String> features = const {},
   bool streaming = false,
 }) {
   final latest = <Object, ViewItem>{for (final item in own) _identity(item): item};
   ViewItem current(ViewItem item) => latest[_identity(item)] ?? item;
   final parts = <AnswerPart>[];
   final placed = <Object>{};
+  final opened = <Object>{};
   for (final segment in splitAnswer(text, streaming: streaming)) {
     switch (segment) {
       case TextSegment(:final text):
         parts.add(TextPart(text));
+      case OpenSegment(:final tag):
+        final links = <AppLink>[
+          if (appPage(tag, features) case final AppLink link) link,
+          for (final id in tag.refs)
+            if (lookup(id) case final ViewItem item)
+              if (pageOf(item) case final AppLink link) link,
+        ].where((l) => opened.add(_linkKey(l))).toList();
+        // 紧挨着的几个入口标签并成一块。
+        if (links.isEmpty) continue;
+        if (parts.lastOrNull case LinksPart(links: final before)) {
+          parts[parts.length - 1] = LinksPart([...before, ...links]);
+        } else {
+          parts.add(LinksPart(links));
+        }
       case TagSegment(:final tag):
         final items = <ViewItem>[];
         for (final id in tag.refs) {

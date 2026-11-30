@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../agent/agent_loop.dart' show AgentLimit;
+import '../../agent/citations.dart';
 import '../../agent/followups.dart';
 import '../../agent/views.dart';
 import '../../design/components.dart';
@@ -25,6 +26,7 @@ import '../today/tiles/tile_specs.dart';
 import 'app_links.dart';
 import 'assistant_labels.dart';
 import 'assistant_settings_page.dart';
+import 'citation_views.dart';
 import 'composer.dart';
 import 'remi.dart';
 import 'result_cards.dart';
@@ -259,6 +261,8 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with SingleTicker
     final lastUser = chat.turns.lastIndexWhere((t) => t is UserTurn);
     // 每一问之前的回答里给了编号的数据：标签也能引用前几问查到的。
     final earlier = <Map<String, ViewItem>>[];
+    // 回答里 `<open to="…"/>` 能开的功能：只认这位用户的服务页上有的。
+    final features = {for (final f in featuresFor(ref.watch(accountProvider).value?.current.level)) f.id};
     var seen = <String, ViewItem>{};
     for (final turn in chat.turns) {
       earlier.add(seen);
@@ -289,6 +293,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with SingleTicker
                 final ReplyTurn reply => _Reply(
                     reply: reply,
                     earlier: earlier[i],
+                    features: features,
                     nav: widget.nav,
                     onRetry: chat.busy ? null : (id) => ref.read(assistantChatProvider.notifier).retry(id),
                     onAnswer: _send,
@@ -704,11 +709,13 @@ class _UserBubble extends StatelessWidget {
   }
 }
 
-/// 助手的一次回答：过程行、正文（直接排在页面底色上）、结果卡、入口、结尾的状态。
+/// 助手的一次回答：过程行、正文（直接排在页面底色上）与其中的组件和入口、结果卡、
+/// 来源、结尾的状态。
 class _Reply extends StatelessWidget {
   const _Reply({
     required this.reply,
     required this.earlier,
+    required this.features,
     required this.nav,
     required this.onRetry,
     required this.onAnswer,
@@ -720,6 +727,9 @@ class _Reply extends StatelessWidget {
 
   /// 前几问给了编号的数据，见 [layoutAnswer]。
   final Map<String, ViewItem> earlier;
+
+  /// 入口能开的功能，见 [layoutAnswer]。
+  final Set<String> features;
 
   /// 点了问题下面的一个选项：作为回答发出。
   final ValueChanged<String> onAnswer;
@@ -739,7 +749,6 @@ class _Reply extends StatelessWidget {
     // 还没有任何动静（模型没开口、没在想）时也给一行「正在思考」，不让人对着空白等。
     final trace = reply.trace.isNotEmpty || (running && reply.text.isEmpty) || reply.status == ReplyStatus.stopped;
     final cards = reply.cards;
-    final links = reply.links;
     final retries = [
       for (final s in reply.steps)
         if (s.failed && s.retryable) s,
@@ -757,31 +766,55 @@ class _Reply extends StatelessWidget {
     final text = running ? visibleAnswer(reply.text) : reply.text;
     final own = reply.items;
     final known = mergeItems(earlier, own);
+    final citations = Citations.of(text, (id) => known[id]);
     final layout = layoutAnswer(
       text,
       lookup: (id) => known[id],
       own: own.values.toList(),
+      features: features,
       // 答完以外（进行中、停下、出错）末尾那行半截标签都不露出来。
       streaming: reply.status != ReplyStatus.done,
     );
-    // 一个组件都没有时照旧：整段文字，下方放结果卡。有组件时文字与组件按模型写的
-    // 先后排，组件一写完就出来；带操作而没摆进去的接在最后，与结果卡一样等答完。
-    // 回退时也用拆过的文字：流式里还没写完的半截标签行不露出来。
-    final parts = layout.fallback
-        ? [TextPart([for (final p in layout.parts) if (p is TextPart) p.text].join('\n'))]
-        : layout.parts;
+    // 一个组件都没有时照旧：文字连成整段（入口仍排在写它的地方），下方放结果卡。有
+    // 组件时文字与组件按模型写的先后排，组件一写完就出来；带操作而没摆进去的接在最
+    // 后，与结果卡一样等答完。回退时也用拆过的文字：流式里还没写完的半截标签行不露
+    // 出来。
+    final parts = layout.fallback ? _joinText(layout.parts) : layout.parts;
     final lastText = parts.lastIndexWhere((p) => p is TextPart);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (trace) Padding(padding: inset, child: StepTrace(trace: reply.trace, status: reply.status)),
+        if (trace)
+          Padding(
+            padding: inset,
+            child: StepTrace(
+              trace: reply.trace,
+              status: reply.status,
+              started: reply.started,
+              elapsed: reply.elapsed,
+              answering: text.trim().isNotEmpty,
+              citations: citations,
+            ),
+          ),
         for (final (i, part) in parts.indexed)
           switch (part) {
             // 与上面的过程行隔开一点：过程是小字，正文紧贴着它就分不出层次。
             TextPart(:final text) => Padding(
                 key: ValueKey('text$i'),
                 padding: inset.copyWith(top: i == 0 ? (trace ? Gap.s : 0) : Gap.m),
-                child: _Answer(text: text.trim(), streaming: running && i == lastText),
+                child: _Answer(
+                  text: text.trim(),
+                  streaming: running && i == lastText,
+                  citations: citations,
+                  onCite: (n) => showSources(context, citations, focus: n),
+                ),
+              ),
+            LinksPart(:final links) => _Appear(
+                key: ValueKey('links$i'),
+                child: Padding(
+                  padding: EdgeInsets.only(top: i == 0 && !trace ? 0 : Gap.m),
+                  child: AppLinks(links: links, nav: nav),
+                ),
               ),
             final ComponentPart component => _Appear(
                 key: ValueKey('part$i'),
@@ -828,10 +861,11 @@ class _Reply extends StatelessWidget {
                 child: _RetryCard(step: step, onRetry: onRetry),
               ),
             ),
-        if (!running && links.isNotEmpty)
+        // 答完才出来：进行中号还在长，点开的面板会缺几条。
+        if (!running && !citations.isEmpty)
           _Appear(
-            key: const ValueKey('links'),
-            child: Padding(padding: const EdgeInsets.only(top: Gap.m), child: AppLinks(links: links, nav: nav)),
+            key: const ValueKey('sources'),
+            child: Padding(padding: inset.copyWith(top: Gap.xs), child: SourcesRow(citations: citations)),
           ),
         if (status != null)
           Padding(
@@ -841,6 +875,30 @@ class _Reply extends StatelessWidget {
       ],
     );
   }
+}
+
+/// 回退时的排法：相邻的几段文字连成一段，入口照旧排在写它的地方。
+List<AnswerPart> _joinText(List<AnswerPart> parts) {
+  final out = <AnswerPart>[];
+  final text = <String>[];
+  void flush() {
+    if (text.isNotEmpty) out.add(TextPart(text.join('\n')));
+    text.clear();
+  }
+
+  for (final part in parts) {
+    switch (part) {
+      case TextPart(text: final t):
+        text.add(t);
+      case LinksPart():
+        flush();
+        out.add(part);
+      case ComponentPart():
+        break;
+    }
+  }
+  flush();
+  return out;
 }
 
 /// 问题下面的一排选项：40 高，最后一个是描边的「其他」。
@@ -953,10 +1011,12 @@ class _RetryCard extends StatelessWidget {
 /// 正文被挪走（那一轮接着调了工具，见 [ReplyTurn.text]）时原地淡出、收起，不是一下子
 /// 不见；收起的途中还显示挪走前的那段话。
 class _Answer extends StatefulWidget {
-  const _Answer({required this.text, required this.streaming});
+  const _Answer({required this.text, required this.streaming, required this.citations, required this.onCite});
 
   final String text;
   final bool streaming;
+  final Citations citations;
+  final ValueChanged<int> onCite;
 
   @override
   State<_Answer> createState() => _AnswerState();
@@ -984,6 +1044,8 @@ class _AnswerState extends State<_Answer> {
           text: _last,
           streaming: widget.streaming,
           style: t.body.copyWith(color: c.textPrimary),
+          citations: widget.citations,
+          onCite: widget.onCite,
         ),
       ),
     );
