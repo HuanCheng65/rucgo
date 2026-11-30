@@ -1,0 +1,143 @@
+/// 前缀缓存：系统提示与工具定义逐字节固定，历史只追加不改写。
+///
+/// 模型服务按请求的前缀缓存。连续两次请求里，前一次发过的每一条消息都要原样出现在
+/// 后一次的开头，系统提示与工具定义一个字节都不能变。
+library;
+
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/llm_client.dart';
+import 'package:rucgo/agent/prompt.dart';
+import 'package:rucgo/state/assistant.dart';
+import 'package:rucgo/systems/portal/identity.dart';
+import 'package:rucgo/systems/smartcard/smartcard.dart';
+
+import 'fake_data.dart';
+
+class _Fixed extends AssistantConfigNotifier {
+  @override
+  Future<AssistantConfig> build() async => const AssistantConfig(
+        provider: LlmProvider.deepseek,
+        llm: LlmConfig(baseUrl: 'https://api.deepseek.com', apiKey: 'sk-test', model: 'deepseek-flash'),
+      );
+}
+
+String _chunk(Map<String, Object?> delta, {String? finish}) => 'data: ${jsonEncode({
+      'choices': [
+        {'index': 0, 'delta': delta, 'finish_reason': finish},
+      ],
+    })}\n\n';
+
+/// 按顺序回话，每次请求的请求体都记下来。
+class _Server implements HttpClientAdapter {
+  _Server(this.replies);
+
+  final List<String> replies;
+  final bodies = <Map<String, dynamic>>[];
+
+  @override
+  Future<ResponseBody> fetch(RequestOptions options, Stream<List<int>>? requestStream, Future<void>? cancelFuture) async {
+    bodies.add(jsonDecode(options.data as String) as Map<String, dynamic>);
+    return ResponseBody.fromString(replies[bodies.length - 1], 200);
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+void main() {
+  test('连续几次请求：系统提示与工具定义逐字节相同，前一次的消息原样排在后一次开头', () async {
+    final server = _Server([
+      // 第一问第一轮：先想一下，再调工具。
+      '${_chunk({'reasoning_content': '要查余额。'})}'
+          '${_chunk({'tool_calls': [{'index': 0, 'id': 'c1', 'function': {'name': 'card_overview', 'arguments': '{"include":["balance"]}'}}]}, finish: 'tool_calls')}'
+          'data: [DONE]\n\n',
+      // 第一问第二轮：回答，带建议。
+      '${_chunk({'reasoning_content': '整理。'})}${_chunk({'content': '余额 ¥86.40。\n<suggestions>["充值"]</suggestions>'}, finish: 'stop')}data: [DONE]\n\n',
+      // 第二问。
+      '${_chunk({'content': '好的。'}, finish: 'stop')}data: [DONE]\n\n',
+    ]);
+    var now = DateTime(2026, 11, 30, 10);
+    final container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        assistantConfigProvider.overrideWith(_Fixed.new),
+        assistantClockProvider.overrideWithValue(() => now),
+        chatModelFactoryProvider.overrideWithValue((config) => LlmClient(config, dio: Dio()..httpClientAdapter = server)),
+        assistantDataProvider.overrideWithValue((_) => FakeData(
+              level: () async => StudyLevel.undergraduate,
+              account: () async => CardAccount(
+                  balance: 8640, statusLabel: '', validUntil: DateTime(2030), lastTradeAt: null, serial: '', holder: '', kind: ''),
+            )),
+      ],
+    );
+    addTearDown(container.dispose);
+    final chat = container.read(assistantChatProvider.notifier);
+    Future<void> ask(String text) async {
+      chat.send(text, features: const {'booking': '空间预约'}, mainCampus: '中关村');
+      while (container.read(assistantChatProvider).busy) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    }
+
+    await ask('余额');
+    now = now.add(const Duration(minutes: 7));
+    await ask('谢谢');
+    expect(server.bodies, hasLength(3));
+
+    final tools = [for (final b in server.bodies) jsonEncode(b['tools'])];
+    expect(tools.toSet(), hasLength(1));
+    final messages = [
+      for (final b in server.bodies) [for (final m in b['messages'] as List) jsonEncode(m)],
+    ];
+    expect({for (final m in messages) m.first}, {jsonEncode({'role': 'system', 'content': systemPrompt})});
+    for (var i = 1; i < messages.length; i++) {
+      final before = messages[i - 1], after = messages[i];
+      expect(after.length, greaterThan(before.length));
+      expect(after.sublist(0, before.length), before, reason: '第 ${i + 1} 次请求改写了前面的消息');
+    }
+    // 会变的只在每一问的用户消息里：两问的时刻各是各的。
+    final asks = [
+      for (final m in server.bodies.last['messages'] as List)
+        if (m['role'] == 'user') m['content'] as String,
+    ];
+    expect(asks[0], contains('时刻：10:00'));
+    expect(asks[1], contains('时刻：10:07'));
+    // 推理过程随历史原样回传；建议那一段也照原样留在历史里。
+    final replies = [
+      for (final m in server.bodies.last['messages'] as List)
+        if (m['role'] == 'assistant') m,
+    ];
+    expect([for (final r in replies) r['reasoning_content']], ['要查余额。', '整理。']);
+    expect(replies.last['content'], contains('<suggestions>'));
+  });
+
+  group('用户消息的拼装', () {
+    final now = DateTime(2026, 11, 30, 9, 5);
+
+    test('没有卡片操作：只有 context 与 user_message', () {
+      expect(
+        userMessage(now: now, level: StudyLevel.graduate, events: const [], text: '明天有课吗'),
+        '<context>\n日期：2026-11-30（周一）\n时刻：09:05\n身份：研究生\n</context>\n'
+        '<user_message>\n明天有课吗\n</user_message>',
+      );
+    });
+
+    test('有卡片操作：app_events 排在用户原话前面，一条一行', () {
+      final text = userMessage(now: now, level: null, events: const ['撤销了 A。', '提交了 B。'], text: '好');
+      expect(text, contains('身份：身份未知'));
+      expect(text, contains('<app_events>\n- 撤销了 A。\n- 提交了 B。\n</app_events>\n<user_message>'));
+    });
+
+    test('系统提示里没有会变的东西', () {
+      expect(systemPrompt, isNot(contains('2026')));
+      for (final tag in ['<role>', '<input_format>', '<capabilities>', '<tool_use>', '<defaults>', '<response_style>']) {
+        expect(systemPrompt, contains(tag));
+      }
+    });
+  });
+}

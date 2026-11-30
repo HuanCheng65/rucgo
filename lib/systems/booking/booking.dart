@@ -130,6 +130,7 @@ class Reservation {
     required this.status,
     required this.statusText,
     required this.signText,
+    this.useTypeId,
   });
 
   /// 这条记录出自哪个站点。取消要发回同一个站，标识在别处不认。
@@ -157,6 +158,11 @@ class Reservation {
   /// 签到状态文字，同样照抄服务端。
   final String signText;
 
+  /// 下单时选的用途（[UseType.id]）。记录里同时有 `useTypeName`，实测是空串，名字要拿
+  /// 标识去本站的用途清单里对。只在一份记录里见过这个字段，没有它时不知道当时选的
+  /// 什么，为空。
+  final String? useTypeId;
+
   /// 还能不能取消。状态码非 0 的记录一律不给取消入口，由服务端做最终判断。
   bool get active => status == 0;
 
@@ -171,6 +177,7 @@ class Reservation {
         status: json['status'] as int,
         statusText: (json['statusDes'] as String? ?? '').trim(),
         signText: (json['signDesc'] as String? ?? '').trim(),
+        useTypeId: json['useType'] == null ? null : readId(json['useType']),
       );
 }
 

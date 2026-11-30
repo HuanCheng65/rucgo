@@ -246,6 +246,8 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with SingleTicker
                     reply: reply,
                     nav: widget.nav,
                     onRetry: chat.busy ? null : (id) => ref.read(assistantChatProvider.notifier).retry(id),
+                    onAnswer: _send,
+                    onOther: _focus.requestFocus,
                   ),
               },
             ),
@@ -640,10 +642,22 @@ class _UserBubble extends StatelessWidget {
 
 /// 助手的一次回答：过程行、正文（直接排在页面底色上）、结果卡、入口、结尾的状态。
 class _Reply extends StatelessWidget {
-  const _Reply({required this.reply, required this.nav, required this.onRetry});
+  const _Reply({
+    required this.reply,
+    required this.nav,
+    required this.onRetry,
+    required this.onAnswer,
+    required this.onOther,
+  });
 
   final ReplyTurn reply;
   final TodayNav nav;
+
+  /// 点了问题下面的一个选项：作为回答发出。
+  final ValueChanged<String> onAnswer;
+
+  /// 点了「其他」：聚焦输入框，由用户自己写。
+  final VoidCallback onOther;
 
   /// 重新取没查到的那一步。回答进行中为空。
   final Future<void> Function(String stepId)? onRetry;
@@ -678,6 +692,15 @@ class _Reply extends StatelessWidget {
           padding: inset.copyWith(top: trace ? Gap.s : 0),
           child: _Answer(text: text.trim(), streaming: running),
         ),
+        // 模型问的问题：下面一排选项，答了以后这一排收起。
+        if (reply.ask case final AskView ask)
+          RucExpand(
+            open: !ask.answered,
+            builder: (context) => Padding(
+              padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
+              child: _AskOptions(ask: ask, onAnswer: onAnswer, onOther: onOther),
+            ),
+          ),
         // 结果卡等这一问答完再出来：一边打字一边往下插卡片，正文会被顶得乱跳。
         if (!running)
           for (final (i, card) in cards.indexed)
@@ -708,6 +731,69 @@ class _Reply extends StatelessWidget {
             child: Text(status, style: t.rowMeta.copyWith(color: c.textTertiary)),
           ),
       ],
+    );
+  }
+}
+
+/// 问题下面的一排选项：40 高，最后一个是描边的「其他」。
+class _AskOptions extends StatelessWidget {
+  const _AskOptions({required this.ask, required this.onAnswer, required this.onOther});
+
+  final AskView ask;
+  final ValueChanged<String> onAnswer;
+  final VoidCallback onOther;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    return Wrap(
+      spacing: Gap.s,
+      runSpacing: Gap.s,
+      children: [
+        for (final (i, o) in ask.options.indexed)
+          _Staggered(index: i, child: _OptionChip(label: o, onTap: () => onAnswer(o))),
+        _Staggered(
+          index: ask.options.length,
+          child: _OptionChip(label: l10n.assistantAskOther, outlined: true, onTap: onOther),
+        ),
+      ],
+    );
+  }
+}
+
+class _OptionChip extends StatelessWidget {
+  const _OptionChip({required this.label, required this.onTap, this.outlined = false});
+
+  final String label;
+  final VoidCallback onTap;
+  final bool outlined;
+
+  /// 选项的高度：比筛选标签高一档，是这一问里要点的主角。
+  static const height = 40.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    return RucPressScale(
+      child: Material(
+        color: outlined ? Colors.transparent : c.surface,
+        shape: StadiumBorder(side: outlined ? BorderSide(color: c.border) : BorderSide.none),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(
+            height: height,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Gap.l),
+              child: Center(
+                widthFactor: 1,
+                child: Text(label, style: t.rowTitle.copyWith(color: outlined ? c.textSecondary : c.textPrimary)),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

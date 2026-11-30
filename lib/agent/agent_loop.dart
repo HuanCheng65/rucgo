@@ -5,6 +5,7 @@ import 'llm_client.dart';
 import 'results.dart';
 import 'sse.dart';
 import 'tool.dart';
+import 'tools/ask_user.dart';
 
 /// 对话循环交给界面的事件。
 sealed class AgentEvent {
@@ -54,6 +55,16 @@ class AgentCommitted extends AgentEvent {
   const AgentCommitted(this.messages);
 
   final List<ChatMessage> messages;
+}
+
+/// 模型问了用户一个问题（`ask_user`），等用户回答。这一问到此停下；用户的回答作为
+/// 这次调用的结果，随下一次请求发回去。
+class AgentAsked extends AgentEvent {
+  const AgentAsked({required this.callId, required this.question, required this.options});
+
+  final String callId;
+  final String question;
+  final List<String> options;
 }
 
 /// 这一问结束。
@@ -129,6 +140,19 @@ class AgentLoop {
         return;
       }
 
+      // 单独一个 ask_user：停下来等用户。这条带着调用、还没有结果的回复先记进历史，
+      // 用户回答时由对话补上结果（见 AssistantChat.send），之前不会再发请求。参数不
+      // 对的照常执行，由工具把错误报回模型。
+      if (calls case [final ToolCall ask] when ask.name == AskUserTool.toolName) {
+        final asked = _readAsk(ask);
+        if (asked != null) {
+          yield AgentCommitted([ChatMessage.assistant(text.toString(), toolCalls: calls, reasoning: reasoning.toString())]);
+          yield AgentAsked(callId: ask.id, question: asked.question, options: asked.options);
+          yield const AgentFinished();
+          return;
+        }
+      }
+
       for (final call in calls) {
         yield StepStarted(call, tools.topic(call));
       }
@@ -161,5 +185,15 @@ class AgentLoop {
       yield AgentCommitted(committed);
     }
     yield const AgentFinished(roundLimit: true);
+  }
+}
+
+({String question, List<String> options})? _readAsk(ToolCall call) {
+  final args = ToolArgs.parse(call.arguments);
+  if (args.invalid != null) return null;
+  try {
+    return AskUserTool.read(args);
+  } on ToolArgumentError {
+    return null;
   }
 }

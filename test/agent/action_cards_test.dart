@@ -103,6 +103,8 @@ void main() {
       onRooms: (_, d) async => [_room(d)],
       resources: () async => const [],
       orders: () async => const [],
+      onSchedule: (_, _) async => const [],
+      onUseTypes: (_) async => const [UseType(id: 'u1', name: '学习讨论', order: 0)],
       onRoomForm: (_) async => (useTypes: const [UseType(id: 'u1', name: '学习讨论', order: 0)], extraFields: const <ExtraField>[]),
       onBookRoom: (room, d, from, to, _, _, _) async {
         records = [Reservation(site: librarySite, id: 'n1', roomName: room.name, date: d, from: from, to: to, status: 0, statusText: '', signText: '')];
@@ -111,7 +113,7 @@ void main() {
     );
     final model = ScriptedModel([
       [calls([('c1', 'space_search', {'date': date, 'from': '14:00', 'to': '16:00', 'kind': '研讨'})])],
-      [calls([('c2', 'space_book', {'space': 'sp_1', 'date': date, 'from': '14:00', 'to': '15:00'})])],
+      [calls([('c2', 'space_book', {'space': 'sp_1', 'date': date, 'from': '14:00', 'to': '15:00', 'purpose': '学习讨论'})])],
       [const TextDelta('已约下图书馆 B301。'), done],
       [const TextDelta('好的。'), done],
     ]);
@@ -121,6 +123,9 @@ void main() {
     expect(find.text('图书馆 · B301 · 1 人'), findsOneWidget);
     expect(find.text('已预约'), findsOneWidget);
 
+    // 卡片上有用途一行，取下单时选的那个。
+    expect(find.text('用途'), findsOneWidget);
+    expect(find.text('学习讨论'), findsOneWidget);
     await tester.tap(find.text('撤销'));
     await _settle(tester, 5);
     expect(cancelled, ['n1']);
@@ -132,8 +137,8 @@ void main() {
     expect(find.text('撤销预约'), findsOneWidget);
 
     await _ask(tester, '谢谢');
-    expect(model.requests.last.last.content, startsWith('（App 记录：用户在卡片上按了「撤销」'));
-    expect(model.requests.last.last.content, endsWith('谢谢'));
+    expect(model.requests.last.last.content, contains('<app_events>\n- 用户在卡片上按了「撤销」'));
+    expect(model.requests.last.last.content, endsWith('<user_message>\n谢谢\n</user_message>'));
     expect(find.text('谢谢'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

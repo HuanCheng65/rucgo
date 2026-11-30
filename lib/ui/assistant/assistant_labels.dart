@@ -40,6 +40,7 @@ String stepDone(L10n l10n, StepTopic topic) => switch (topic) {
       HallFillTopic(matter: final String m) => l10n.assistantStepFillMatterDone(m),
       HallFillTopic() => l10n.assistantStepFillDone,
       HallSubmitTopic() => l10n.assistantStepSubmitDone,
+      AskTopic() => l10n.assistantStepAsk,
       UnknownTopic() => l10n.assistantStepOtherDone,
     };
 
@@ -74,6 +75,7 @@ String actionDone(L10n l10n, CardActionKind kind) => switch (kind) {
       CardActionKind.undoBooking => l10n.assistantActionUndo,
       CardActionKind.cancelBooking => l10n.assistantActionCancel,
       CardActionKind.submitApplication => l10n.assistantActionSubmit,
+      CardActionKind.changePurpose => l10n.assistantActionPurpose,
     };
 
 String _day(L10n l10n, DateTime? date) {

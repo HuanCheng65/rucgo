@@ -1,4 +1,5 @@
 import '../../systems/booking/booking.dart';
+import '../../systems/booking/booking_site.dart';
 import '../results.dart';
 import '../tool.dart';
 import 'format.dart';
@@ -22,10 +23,12 @@ class SpaceSearchTool extends AgentTool {
 
   @override
   String get description => '查能预约的研讨间、自习室等空间和学生社区空间在某天的空闲时段，返回候选（编号 sp_1、sp_2……）。'
-      '只查空闲，不预约。问「明天下午有没有空的研讨室」「周五晚上能约哪个讨论间」时用。'
-      'date 必填（空间预约通常只开放含当天在内的三天）；from、to 是想用的时间范围（HH:MM）；minutes 是要用多久，默认 60；'
-      'people 是人数，默认 1，人数不符合房间要求的会排除；kind 是空间名称里的关键字，如「研讨」「讨论」「自习」「静音」「社区」。'
-      '用户约过的空间排在前面（booked_before 是约过的次数）。'
+      '只查空闲，不预约。问「明天下午有没有空的研讨室」「周五晚上能约哪个讨论间」时用，要约之前也先用它。'
+      'date 必填（空间预约通常只开放含当天在内的三天）；from、to 是想用的时间范围（HH:MM），用户没说就不给，查全天；'
+      'minutes 是要连续用多久，用户没说就不给，按每处空间单次可约的最短时长查；'
+      'people 是人数，用户没说就不给，不按人数筛，每个候选写着容纳人数；kind 是空间名称里的关键字，如「研讨」「讨论」「自习」「静音」「社区」。'
+      '空闲时段已经避开了用户这一天的课（avoided_classes 列出避开的课）。'
+      '用户约过的空间排在前面，history 写着约过几次；研讨间等空间的候选带 purposes（这处空间可选的用途）与 last_purpose（用户上次在这个站点选的用途）。'
       '用户要约时，把候选编号交给 space_book 约下；space_book 约不了的再交给 app_open 打开预约页。'
       '结果里 not_checked 列出这次没查的空间类别，需要时用更具体的 kind 再查。';
 
@@ -36,8 +39,8 @@ class SpaceSearchTool extends AgentTool {
           'date': {'type': 'string', 'description': '哪一天，YYYY-MM-DD'},
           'from': {'type': 'string', 'description': '最早从几点开始，HH:MM'},
           'to': {'type': 'string', 'description': '最晚到几点结束，HH:MM'},
-          'minutes': {'type': 'integer', 'description': '要连续用多少分钟'},
-          'people': {'type': 'integer', 'description': '几个人用'},
+          'minutes': {'type': 'integer', 'description': '要连续用多少分钟；用户没说就不给'},
+          'people': {'type': 'integer', 'description': '几个人用；用户没说就不给'},
           'kind': {'type': 'string', 'description': '空间名称里的关键字'},
         },
         'required': ['date'],
@@ -52,11 +55,11 @@ class SpaceSearchTool extends AgentTool {
   @override
   Future<ToolOutput> run(ToolArgs args, ToolContext context) async {
     final date = args.date('date') ?? (throw const ToolArgumentError('date 必填'));
-    final minutes = args.integer('minutes') ?? 60;
-    final people = args.integer('people') ?? 1;
+    final minutes = args.integer('minutes');
+    final people = args.integer('people');
     final kind = args.string('kind');
-    if (minutes <= 0) throw const ToolArgumentError('minutes 应大于 0');
-    if (people <= 0) throw const ToolArgumentError('people 应大于 0');
+    if (minutes != null && minutes <= 0) throw const ToolArgumentError('minutes 应大于 0');
+    if (people != null && people <= 0) throw const ToolArgumentError('people 应大于 0');
     if (date.isBefore(context.today)) throw const ToolArgumentError('不能查已经过去的日子');
     var from = args.clock('from') ?? Duration.zero;
     final to = args.clock('to') ?? const Duration(hours: 24);
@@ -65,7 +68,6 @@ class SpaceSearchTool extends AgentTool {
       if (now > from) from = now;
     }
     if (to <= from) throw const ToolArgumentError('时间范围不对：to 要晚于 from，而且今天已经过去的时间不算');
-    final need = Duration(minutes: minutes);
 
     final data = context.data;
     final missing = <Map<String, Object?>>[];
@@ -75,13 +77,40 @@ class SpaceSearchTool extends AgentTool {
 
     // 约过几次：空间预约按房间名记，社区空间按资源记。取不到历史不影响查空闲，只是不排序。
     var booked = <String, int>{};
+    var history = <Reservation>[];
     try {
-      for (final r in await data.reservations()) {
+      history = await data.reservations();
+      for (final r in history) {
         booked[r.roomName] = (booked[r.roomName] ?? 0) + 1;
       }
     } on Object catch (error) {
-      missing.add(failureEntry('预约历史（候选未按常用排序）', error));
+      missing.add(failureEntry('预约历史（候选未按常用排序，也没有上次的用途）', error));
       booked = {};
+    }
+
+    // 这一天的课：空闲时段避开它们。取不到课表照样查，只是没避开，在 missing 里说明。
+    final classes = <(Duration, Duration, String)>[];
+    try {
+      for (final day in await data.schedule(date, date)) {
+        for (final e in day.events) {
+          if (e.categoryId != _courseCategory || e.allDay) continue;
+          classes.add((e.from.difference(date), e.to.difference(date), e.title));
+        }
+      }
+    } on Object catch (error) {
+      missing.add(failureEntry('课表（空闲时段没有避开课）', error));
+    }
+
+    // 各站点的用途清单，一站取一次。
+    final purposes = <BookingSite, List<UseType>>{};
+    Future<List<UseType>?> purposesOf(BookingSite site) async {
+      if (purposes[site] case final list?) return list;
+      try {
+        return purposes[site] = await data.useTypes(site);
+      } on Object catch (error) {
+        missing.add(failureEntry('${site.system.id.name} 的可选用途', error));
+        return purposes[site] = const [];
+      }
     }
 
     // 「社区」指学生社区空间；去掉它剩下的才是对研讨间等空间的筛选词。
@@ -124,10 +153,14 @@ class SpaceSearchTool extends AgentTool {
           try {
             for (final room in await data.rooms(type, date)) {
               final policy = room.policy;
-              if (people < policy.minUsers || people > policy.maxUsers) continue;
+              if (people != null && (people < policy.minUsers || people > policy.maxUsers)) continue;
+              final need = minutes == null ? policy.minDuration : Duration(minutes: minutes);
               if (need < policy.minDuration || need > policy.maxDuration) continue;
-              final free = _freeWindows(room.availability, from, to, need);
+              final a = room.availability;
+              final free = _avoid(_freeWindows(a, from, to, need), classes, need, a.opensAt, _slice(a));
               if (free.isEmpty) continue;
+              final options = await purposesOf(type.site) ?? const <UseType>[];
+              final last = _lastPurpose(history, type.site, room.name, options);
               candidates.add(_Candidate(
                 key: 'room:${type.site.system.id.name}:${room.id}',
                 value: RoomLink(room, date),
@@ -139,6 +172,8 @@ class SpaceSearchTool extends AgentTool {
                       ? '${policy.minUsers} 人'
                       : '${policy.minUsers}-${policy.maxUsers} 人',
                   'duration': '${policy.minDuration.inMinutes}-${policy.maxDuration.inMinutes} 分钟',
+                  if (options.isNotEmpty) 'purposes': [for (final u in options) u.name],
+                  'last_purpose': ?last,
                 },
                 free: [for (final w in free) '${clockOf(w.$1)}-${clockOf(w.$2)}'],
                 start: free.first.$1,
@@ -179,12 +214,15 @@ class SpaceSearchTool extends AgentTool {
             final windows = <(Duration, Duration)>[];
             for (final slot in slots) {
               if (!slot.bookable || slot.from < from || slot.to > to) continue;
+              // 社区空间按整格约：和课撞上的那一格整格不要。
+              if (classes.any((c) => c.$1 < slot.to && c.$2 > slot.from)) continue;
               if (windows.isNotEmpty && windows.last.$2 == slot.from) {
                 windows.last = (windows.last.$1, slot.to);
               } else {
                 windows.add((slot.from, slot.to));
               }
             }
+            final need = Duration(minutes: minutes ?? 0);
             final open = [for (final w in windows) if (w.$2 - w.$1 >= need) w];
             if (open.isEmpty) continue;
             candidates.add(_Candidate(
@@ -219,8 +257,10 @@ class SpaceSearchTool extends AgentTool {
       data: {
         'date': '${ymd(date)}（${weekdayName(date)}）',
         'window': '${clockOf(from)}-${clockOf(to)}',
-        'minutes': minutes,
-        'people': people,
+        'minutes': ?minutes,
+        'people': ?people,
+        if (classes.isNotEmpty)
+          'avoided_classes': [for (final (a, b, title) in classes) '${clockOf(a)}-${clockOf(b)} $title'],
         'candidates': [
           for (final c in shown)
             {
@@ -228,7 +268,7 @@ class SpaceSearchTool extends AgentTool {
               'place': c.place,
               ...c.detail,
               'free': c.free,
-              if (c.bookedBefore > 0) 'booked_before': c.bookedBefore,
+              if (c.bookedBefore > 0) 'history': '你约过 ${c.bookedBefore} 次',
             },
         ],
         if (candidates.length > shown.length) 'more': '另有 ${candidates.length - shown.length} 处有空，可缩小范围再查',
@@ -239,6 +279,52 @@ class SpaceSearchTool extends AgentTool {
       counts: {DataKind.spaces: shown.length},
       missing: missingKinds,
     );
+  }
+
+  /// 门户日程里课表那一类的标识。
+  static const _courseCategory = -2;
+
+  static Duration _slice(DayAvailability a) => a.slice.inMinutes > 0 ? a.slice : const Duration(minutes: 30);
+
+  /// 从几段空闲里扣掉上课的时间，留下仍有 [need] 长的。切开的地方对齐到时段格上（从
+  /// [origin] 起每 [slice] 一格）：只能从整格开始、到整格结束地约。
+  static List<(Duration, Duration)> _avoid(
+    List<(Duration, Duration)> windows,
+    List<(Duration, Duration, String)> classes,
+    Duration need,
+    Duration origin,
+    Duration slice,
+  ) {
+    Duration up(Duration t) {
+      final k = ((t - origin).inMinutes / slice.inMinutes).ceil();
+      return origin + slice * k;
+    }
+
+    Duration down(Duration t) {
+      final k = ((t - origin).inMinutes / slice.inMinutes).floor();
+      return origin + slice * k;
+    }
+
+    var left = windows;
+    for (final (a, b, _) in classes) {
+      left = [
+        for (final (s, e) in left) ...[
+          if (b <= s || a >= e) (s, e) else ...[
+            if (a > s) (s, down(a)),
+            if (b < e) (up(b), e),
+          ],
+        ],
+      ];
+    }
+    return [for (final w in left) if (w.$2 > w.$1 && w.$2 - w.$1 >= need) w];
+  }
+
+  /// 用户上次在这个站点选的用途：同一间房的最近一次优先，否则这个站点最近一次。
+  /// 记录新的在前。认不出（记录里没有用途、或者用途已不在清单里）为空。
+  static String? _lastPurpose(List<Reservation> history, BookingSite site, String room, List<UseType> options) {
+    String? nameOf(Reservation r) => options.where((u) => u.id == r.useTypeId).firstOrNull?.name;
+    final same = [for (final r in history) if (r.site == site) r];
+    return same.where((r) => r.roomName == room).map(nameOf).nonNulls.firstOrNull ?? same.map(nameOf).nonNulls.firstOrNull;
   }
 
   /// 一间房在 [from]–[to] 里连续空着、至少 [need] 长的几段。

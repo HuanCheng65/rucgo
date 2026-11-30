@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/assistant_data.dart';
 import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/llm_client.dart';
+import 'package:rucgo/agent/prompt.dart';
 import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/design/page_transitions.dart';
 import 'package:rucgo/design/theme.dart';
@@ -119,8 +120,9 @@ void main() {
       expect(find.text('查询校园卡'), findsOneWidget);
       expect(find.text('校园卡余额 ¥86.40。'), findsOneWidget);
       expect(find.text('¥86.40'), findsOneWidget);
-      // 发给模型的第一条是系统提示，带着今天的日期与身份。
-      expect(model.requests.first.first.content, contains('本科生'));
+      // 系统提示固定不变；今天的日期与身份在这一问的 <context> 里。
+      expect(model.requests.first.first.content, systemPrompt);
+      expect(model.requests.first.last.content, contains('身份：本科生'));
       // 点过程行展开每一步的摘要。
       await tester.tap(find.text('查询校园卡'));
       await tester.pump(const Duration(milliseconds: 400));
@@ -481,6 +483,50 @@ void main() {
     await pumpFor(tester, 10);
     expect(find.bySemanticsLabel('回到最新'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('追问：问题作为回答显示，下面一排选项与「其他」；点了选项作为那次调用的结果发回，接着答', (tester) async {
+    final model = ScriptedModel([
+      [calls([('a1', 'ask_user', {'question': '约哪个时段？', 'options': ['14:00-15:00', '16:00-17:00']})])],
+      [const TextDelta('已约好 16:00-17:00。'), done],
+    ]);
+    await _show(tester, AssistantPage(nav: _nav), model: model);
+    await tester.enterText(find.byType(TextField), '帮我约明天下午的研讨间');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await pumpFor(tester, 10);
+    expect(find.text('约哪个时段？'), findsOneWidget);
+    expect(find.text('14:00-15:00'), findsOneWidget);
+    expect(find.text('其他'), findsOneWidget);
+    await tester.tap(find.text('16:00-17:00'));
+    await pumpFor(tester, 10);
+    // 选项那一排收起，点的那一项成了一条用户的话。
+    expect(find.text('16:00-17:00'), findsOneWidget);
+    expect(find.text('其他'), findsNothing);
+    final sent = model.requests.last;
+    expect(sent.last.role, ChatRole.tool);
+    expect(sent.last.toolCallId, 'a1');
+    expect(sent.last.content, contains('"answer":"16:00-17:00"'));
+    expect(find.text('已约好 16:00-17:00。'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('追问：点「其他」聚焦输入框，自己写的那句同样作为结果发回', (tester) async {
+    final model = ScriptedModel([
+      [calls([('a1', 'ask_user', {'question': '约哪个时段？', 'options': ['14:00-15:00', '16:00-17:00']})])],
+      [const TextDelta('好。'), done],
+    ]);
+    await _show(tester, AssistantPage(nav: _nav), model: model);
+    await tester.enterText(find.byType(TextField), '帮我约');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await pumpFor(tester, 10);
+    await tester.tap(find.text('其他'));
+    await tester.pump();
+    expect(tester.widget<TextField>(find.byType(TextField)).focusNode!.hasFocus, isTrue);
+    await tester.enterText(find.byType(TextField), '晚上七点');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await pumpFor(tester, 10);
+    expect(model.requests.last.last.toolCallId, 'a1');
+    expect(model.requests.last.last.content, contains('晚上七点'));
   });
 }
 

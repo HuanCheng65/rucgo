@@ -325,11 +325,13 @@ void main() {
           availability: DayAvailability(date: DateTime(2026, 12, 1), opensAt: const Duration(hours: 8), closesAt: const Duration(hours: 22), slice: const Duration(minutes: 30), blocked: blocked),
         );
 
-    FakeData data() => FakeData(
+    FakeData data({List<ScheduleDay> schedule = const []}) => FakeData(
           reservationList: () async => [
             for (var i = 0; i < 3; i++)
-              Reservation(site: librarySite, id: '$i', roomName: 'B305', date: DateTime(2026, 11, 1), from: Duration.zero, to: Duration.zero, status: 1, statusText: '', signText: ''),
+              Reservation(site: librarySite, id: '$i', roomName: 'B305', date: DateTime(2026, 11, 1), from: Duration.zero, to: Duration.zero, status: 1, statusText: '', signText: '', useTypeId: i == 0 ? 'u2' : 'u1'),
           ],
+          onSchedule: (from, to) async => schedule,
+          onUseTypes: (_) async => const [UseType(id: 'u1', name: '学习讨论', order: 0), UseType(id: 'u2', name: '自习', order: 1)],
           catalog: () async => SpaceCatalog(campuses: [CampusGroup(name: '中关村校区', venues: [venue])], failures: const {}),
           onRoomTypes: (v) async => [type],
           onRooms: (t, d) async => [
@@ -350,17 +352,39 @@ void main() {
     test('按时间、时长、人数筛出空闲时段，约过的排前面，候选给短编号', () async {
       final refs = RefTable();
       final out = await const SpaceSearchTool().run(
-        args({'date': '2026-12-01', 'from': '12:00', 'to': '18:00', 'minutes': 120}),
+        args({'date': '2026-12-01', 'from': '12:00', 'to': '18:00', 'minutes': 120, 'people': 2}),
         contextWith(data(), refs: refs),
       );
       final candidates = json(out)['candidates'] as List;
       // B310 要 3 人以上，排除；社区空间只有一小时空着，不够两小时。
       expect([for (final c in candidates) c['place']], ['图书馆 · B305', '图书馆 · B301']);
-      expect(candidates.first['booked_before'], 3);
+      expect(candidates.first['history'], '你约过 3 次');
+      // 可选用途是这个站点的真实清单；上次选的取最近一条记录的。
+      expect(candidates.first['purposes'], ['学习讨论', '自习']);
+      expect(candidates.first['last_purpose'], '自习');
       expect(candidates.first['free'], ['14:00-18:00']);
       expect(candidates[1]['free'], ['15:00-18:00']);
       expect(candidates.first['id'], 'sp_1');
       expect(refs.get<AppLink>('sp_1', '空间'), isA<RoomLink>());
+    });
+
+    test('没说人数不按人数筛；没说时长按最短可约时长；空闲时段避开这一天的课', () async {
+      final day = DateTime(2026, 12, 1);
+      final out = await const SpaceSearchTool().run(
+        args({'date': '2026-12-01', 'kind': '研讨'}),
+        contextWith(data(schedule: [
+          ScheduleDay(day: day, events: [
+            ScheduleEvent(title: '高等数学', location: '教一 101', note: '', category: '课表', categoryId: -2,
+                from: day.add(const Duration(hours: 8)), to: day.add(const Duration(hours: 9, minutes: 40))),
+          ]),
+        ])),
+      );
+      final result = json(out);
+      expect(result.containsKey('people'), isFalse);
+      expect(result['avoided_classes'], ['08:00-09:40 高等数学']);
+      final b310 = (result['candidates'] as List).firstWhere((c) => c['place'] == '图书馆 · B310');
+      expect(b310['people'], '3-6 人');
+      expect(b310['free'], ['10:00-22:00']);
     });
 
     test('社区空间按可约的时段给出', () async {
@@ -382,6 +406,7 @@ void main() {
     test('某一类取不到写进 missing，其余照常；不能查过去的日子', () async {
       final failing = FakeData(
         reservationList: () async => const [],
+        onSchedule: (from, to) async => const [],
         catalog: () async => throw _expired,
         resources: () async => const [],
         orders: () async => const [],

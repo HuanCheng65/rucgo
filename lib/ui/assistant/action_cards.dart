@@ -15,6 +15,7 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
 import '../../systems/hall/form.dart';
+import '../../systems/booking/booking.dart' show UseType;
 import '../../systems/hall/hall.dart';
 import '../async_view.dart';
 import '../booking/room_timeline.dart' show clockText;
@@ -142,22 +143,80 @@ class SpaceBookedView extends ConsumerWidget {
               ),
             _ => null,
           },
-          child: _SlotBody(
-            slot: booking.slot,
-            place: booking.slot.place,
-            faded: undone,
-            bottom: RucSwitcher(
-              alignment: Alignment.centerLeft,
-              child: _Status(
-                key: ValueKey(undone),
-                text: undone ? l10n.assistantBookingUndone : l10n.assistantBooked,
-                positive: !undone,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _SlotBody(
+                slot: booking.slot,
+                place: booking.slot.place,
+                faded: undone,
+                bottom: RucSwitcher(
+                  alignment: Alignment.centerLeft,
+                  child: _Status(
+                    key: ValueKey(undone),
+                    text: undone ? l10n.assistantBookingUndone : l10n.assistantBooked,
+                    positive: !undone,
+                  ),
+                ),
               ),
-            ),
+              if (booking.purpose case final PurposeChoice purpose when !undone)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(Gap.xs, 0, Gap.xs, Gap.s),
+                  child: RucFieldRow(
+                    label: l10n.assistantPurpose,
+                    value: purpose.current.name,
+                    onTap: booking.canChangePurpose ? () => _pickPurpose(context, ref, booking, purpose) : null,
+                  ),
+                ),
+            ],
           ),
         );
       },
     );
+  }
+}
+
+/// 改用途：底部面板里一排 chip，点了就关、就改。学校系统改不了已有预约的用途，改是
+/// 撤销后按新用途重约同一段，面板底部写明这一点。
+Future<void> _pickPurpose(BuildContext context, WidgetRef ref, SpaceBooking booking, PurposeChoice purpose) async {
+  final l10n = L10n.of(context);
+  final picked = await showRucSheet<UseType>(
+    context: context,
+    builder: (sheet) => RucSheetFrame(
+      title: l10n.assistantPurpose,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Gap.xl),
+          child: Wrap(
+            spacing: Gap.s,
+            runSpacing: Gap.s,
+            children: [
+              for (final u in purpose.options)
+                RucChip(
+                  label: u.name,
+                  selected: u.id == purpose.current.id,
+                  onPressed: () => Navigator.of(sheet).pop(u),
+                ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.l, Gap.xl, Gap.s),
+          child: Text(
+            l10n.assistantPurposeNote,
+            style: sheet.type.rowMeta.copyWith(color: sheet.colors.textTertiary),
+          ),
+        ),
+      ],
+    ),
+  );
+  if (picked == null || picked.id == purpose.current.id || !context.mounted) return;
+  try {
+    await booking.changePurpose(picked);
+  } on Object catch (error) {
+    if (!context.mounted) return;
+    final shown = error is RebookFailed ? error.cause : error;
+    await _report(context, ref, shown, title: error is RebookFailed ? l10n.assistantRebookFailed : l10n.assistantPurposeFailed);
   }
 }
 

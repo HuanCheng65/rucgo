@@ -72,6 +72,8 @@ void main() {
         'from：从几点开始',
         'to：到几点结束',
         'participants：本空间需 3 人及以上，还要 2 位参与人的学号或工号',
+        // 用途不替用户挑，缺了照样列出来，连同可选的几种。
+        'purpose：用途，可选 学习讨论、小组作业',
       ]);
       expect(booked, 0);
     });
@@ -115,6 +117,45 @@ void main() {
       expect(acted?.modelNote, contains('2026-12-01 14:00-15:00 图书馆 · B301'));
     });
 
+    test('改用途：撤销后按新用途重约同一段，记一笔；重约失败时原预约已放掉，明说', () async {
+      final calls = <String>[];
+      var records = <Reservation>[];
+      var refuse = false;
+      final data = FakeData(
+        reservationList: () async => records,
+        onRooms: (_, _) async => [_room()],
+        onRoomForm: (_) async => _useTypes,
+        onBookRoom: (room, date, from, to, useType, people, extras) async {
+          if (refuse) throw const BookingRejected(message: '该时段已被预约');
+          calls.add('book $useType');
+          records = [_reservation('n${calls.length}')];
+        },
+        onCancelReservation: (r) async {
+          calls.add('cancel ${r.id}');
+          records = [];
+        },
+      );
+      final context = contextWith(data);
+      final ref = context.refs.put('sp', 'room', RoomLink(_room(), _day));
+      final run = await _run(const SpaceBookTool(), context,
+          {'space': ref, 'date': '2026-12-01', 'from': '14:00', 'to': '15:00', 'purpose': '学习讨论'});
+      expect(_json(run)['follow_up'], '换一个');
+      final booking = (run.output!.cards.single as SpaceBookedCard).booking;
+      expect(booking.purpose!.current.name, '学习讨论');
+      final acted = <CardActed>[];
+      booking.onActed = acted.add;
+      await booking.changePurpose(_useTypes.useTypes[1]);
+      expect(calls, ['book u1', 'cancel n1', 'book u2']);
+      expect(booking.purpose!.current.name, '小组作业');
+      expect(booking.canUndo, true);
+      expect(acted.single.kind, CardActionKind.changePurpose);
+
+      refuse = true;
+      await expectLater(booking.changePurpose(_useTypes.useTypes[0]), throwsA(isA<RebookFailed>()));
+      expect(booking.state, SpaceBookingState.undone);
+      expect(acted.last.modelNote, contains('重约没有成功'));
+    });
+
     test('约成了却认不出是哪条：不给撤销，并告诉模型', () async {
       final data = FakeData(
         reservationList: () async => const [],
@@ -124,7 +165,7 @@ void main() {
       );
       final context = contextWith(data);
       final ref = context.refs.put('sp', 'room', RoomLink(_room(), _day));
-      final run = await _run(const SpaceBookTool(), context, {'space': ref, 'date': '2026-12-01', 'from': '14:00', 'to': '15:00'});
+      final run = await _run(const SpaceBookTool(), context, {'space': ref, 'date': '2026-12-01', 'from': '14:00', 'to': '15:00', 'purpose': '学习讨论'});
       expect(_json(run)['note'], contains('不给撤销'));
       expect((run.output!.cards.single as SpaceBookedCard).booking.canUndo, false);
     });
@@ -139,7 +180,7 @@ void main() {
       );
       final context = contextWith(data);
       final ref = context.refs.put('sp', 'room', RoomLink(_room(), _day));
-      final run = await _run(const SpaceBookTool(), context, {'space': ref, 'date': '2026-12-01', 'from': '14:00', 'to': '15:00'});
+      final run = await _run(const SpaceBookTool(), context, {'space': ref, 'date': '2026-12-01', 'from': '14:00', 'to': '15:00', 'purpose': '学习讨论'});
       expect(run.failure, isNull);
       expect(_json(run)['booked'], true);
       expect((run.output!.cards.single as SpaceBookedCard).booking.canUndo, false);
@@ -153,7 +194,7 @@ void main() {
       final context = contextWith(data);
       final ref = context.refs.put('sp', 'room', RoomLink(_room(), _day));
       Future<String> fail(String from, String to) async =>
-          (await _run(const SpaceBookTool(), context, {'space': ref, 'date': '2026-12-01', 'from': from, 'to': to})).failure!;
+          (await _run(const SpaceBookTool(), context, {'space': ref, 'date': '2026-12-01', 'from': from, 'to': to, 'purpose': '学习讨论'})).failure!;
       expect(await fail('14:00', '15:00'), contains('不是空着的'));
       expect(await fail('16:10', '17:00'), contains('对齐'));
       expect(await fail('09:00', '17:00'), contains('30-240 分钟'));
@@ -199,7 +240,7 @@ void main() {
       );
       final context = contextWith(data);
       final ref = context.refs.put('sp', 'community', const CommunityLink(9, '品园三楼讨论室'));
-      final run = await _run(const SpaceBookTool(), context, {'space': ref, 'date': '2026-12-01', 'from': '14:00', 'to': '15:00'});
+      final run = await _run(const SpaceBookTool(), context, {'space': ref, 'date': '2026-12-01', 'from': '14:00', 'to': '15:00', 'purpose': '学习讨论'});
       expect(_json(run)['booked'], true);
       expect((run.output!.cards.single as SpaceBookedCard).booking.record, isNull);
     });
@@ -208,7 +249,7 @@ void main() {
       final data = FakeData(onCommunityDetail: (_) async => _detail(related: 543));
       final context = contextWith(data);
       final ref = context.refs.put('sp', 'community', const CommunityLink(9, '大型研讨室'));
-      final run = await _run(const SpaceBookTool(), context, {'space': ref, 'date': '2026-12-01', 'from': '14:00', 'to': '15:00'});
+      final run = await _run(const SpaceBookTool(), context, {'space': ref, 'date': '2026-12-01', 'from': '14:00', 'to': '15:00', 'purpose': '学习讨论'});
       expect(run.failure, contains('app_open'));
     });
   });

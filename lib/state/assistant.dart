@@ -279,6 +279,9 @@ class ProviderAssistantData implements AssistantData {
   // 写操作：直接用仓库，做完把各页面缓存着的那份作废，回到那些页面看到的是新的。
 
   @override
+  Future<List<UseType>> useTypes(BookingSite site) => _container.read(bookingRepositoryProvider).useTypes(site);
+
+  @override
   Future<({List<UseType> useTypes, List<ExtraField> extraFields})> roomForm(Room room) async {
     final repo = _container.read(bookingRepositoryProvider);
     final extra = await repo.extraFields(room);
@@ -473,6 +476,20 @@ class ActionItem extends TraceItem {
   final CardActionKind kind;
 }
 
+/// 模型问用户的一个问题与几个选项（`ask_user`）。
+class AskView {
+  const AskView({required this.callId, required this.question, required this.options, this.answered = false});
+
+  final String callId;
+  final String question;
+  final List<String> options;
+
+  /// 用户已经答了（点了选项或者自己写了一句）。
+  final bool answered;
+
+  AskView get done => AskView(callId: callId, question: question, options: options, answered: true);
+}
+
 sealed class ChatTurn {
   const ChatTurn();
 }
@@ -492,6 +509,7 @@ class ReplyTurn extends ChatTurn {
     this.status = ReplyStatus.running,
     this.error,
     this.suggestions = const [],
+    this.ask,
   });
 
   /// 回答的正文。流式显示时先放在这里；这一轮要是接着调了工具，这段话就挪进过程
@@ -507,6 +525,9 @@ class ReplyTurn extends ChatTurn {
 
   /// 模型在回答末尾给的接着问建议，见 `followups.dart`。答完才有。
   final List<String> suggestions;
+
+  /// 这一问停在一个问题上，等用户回答。
+  final AskView? ask;
 
   List<StepView> get steps => trace.whereType<StepView>().toList();
 
@@ -539,6 +560,7 @@ class ReplyTurn extends ChatTurn {
     ReplyStatus? status,
     Object? error,
     List<String>? suggestions,
+    AskView? ask,
   }) =>
       ReplyTurn(
         text: text ?? this.text,
@@ -546,6 +568,7 @@ class ReplyTurn extends ChatTurn {
         status: status ?? this.status,
         error: error ?? this.error,
         suggestions: suggestions ?? this.suggestions,
+        ask: ask ?? this.ask,
       );
 }
 
@@ -597,16 +620,12 @@ class AssistantChat extends Notifier<ChatState> {
     if (state.busy) return;
     final question = text.trim();
     if (question.isEmpty) return;
-    // 卡片上的操作不在对话历史里，模型不知道。在用户这句话前面补一段记录：另插一条
-    // 消息会打断「工具调用—结果」的配对，或者成了两条相连的用户消息，有的服务不收。
-    final told = _unreported.isEmpty ? question : '（App 记录：${_unreported.join('')}）\n\n$question';
-    _unreported.clear();
-    state = ChatState(
-      turns: [...state.turns, UserTurn(question), const ReplyTurn()],
-      history: [...state.history, ChatMessage.user(told)],
-    );
+    // 上一问停在一个问题上：这句话就是回答，作为那次 ask_user 的结果发回去，不另起
+    // 一条用户消息（带着调用、没有结果的回复后面不能直接接用户消息）。
+    final pending = _pendingAsk();
+    state = ChatState(turns: [...state.turns, UserTurn(question), const ReplyTurn()], history: state.history);
     final cancel = _cancel = Completer<void>();
-    _run = _ask(features, mainCampus, cancel.future).listen(
+    _run = _ask(question, pending?.$2.ask, features, mainCampus, cancel.future).listen(
       _apply,
       onError: (Object error) =>
           _reply((r) => r.copyWith(trace: _closeThought(r.trace), status: ReplyStatus.failed, error: error)),
@@ -614,7 +633,23 @@ class AssistantChat extends Notifier<ChatState> {
     );
   }
 
-  Stream<AgentEvent> _ask(Map<String, String> features, String mainCampus, Future<void> cancelled) async* {
+  /// 最后一问停在一个还没答的问题上：它在第几条、是哪一问。
+  (int, ReplyTurn)? _pendingAsk() {
+    for (var i = state.turns.length - 1; i >= 0; i--) {
+      if (state.turns[i] case final ReplyTurn r) {
+        return r.ask != null && !r.ask!.answered ? (i, r) : null;
+      }
+    }
+    return null;
+  }
+
+  Stream<AgentEvent> _ask(
+    String question,
+    AskView? answering,
+    Map<String, String> features,
+    String mainCampus,
+    Future<void> cancelled,
+  ) async* {
     final config = (await ref.read(assistantConfigProvider.future)).llm;
     if (!config.complete) throw StateError('助手的模型服务没有设置完整');
     final data = ref.read(assistantDataProvider)(mainCampus);
@@ -622,17 +657,36 @@ class AssistantChat extends Notifier<ChatState> {
     try {
       level = await data.studyLevel();
     } on Object {
-      // 身份只用来在提示里说一句「你是本科生」；取不到就写身份未知，问到成绩时由
+      // 身份只用来在 <context> 里写一句「本科生」；取不到就写身份未知，问到成绩时由
       // 成绩工具把真实的错误报出来，不在这里拦下整个问题。
       level = null;
     }
-    final now = DateTime.now();
+    final now = ref.read(assistantClockProvider)();
+    // 卡片上的操作不在对话历史里，模型不知道，随这一问一起告诉它。
+    final events = [..._unreported];
+    _unreported.clear();
+    final ChatMessage message;
+    if (answering != null) {
+      message = ChatMessage.tool(
+        callId: answering.callId,
+        content: encodeToolResult({'answer': question, if (events.isNotEmpty) 'app_events': events}),
+      );
+    } else {
+      message = ChatMessage.user(userMessage(now: now, level: level, events: events, text: question));
+    }
+    // 这条消息定下来就不再改：下一问时它是前缀的一部分。问题在结果补上的同时算答了：
+    // 在那之前出错（设置不全），问题还留着，下一句话还是回答它。
+    final turns = [
+      for (final t in state.turns)
+        if (t is ReplyTurn && answering != null && t.ask?.callId == answering.callId) t.copyWith(ask: answering.done) else t,
+    ];
+    state = ChatState(turns: turns, history: [...state.history, message]);
     final box = _box = ToolBox(
       assistantTools(features),
       context: ToolContext(data: data, refs: _refs, now: now, fillings: _fillings),
     );
     final loop = AgentLoop(model: ref.read(chatModelFactoryProvider)(config), tools: box);
-    yield* loop.run([ChatMessage.system(systemPrompt(now: now, level: level)), ...state.history], cancelled: cancelled);
+    yield* loop.run([const ChatMessage.system(systemPrompt), ...state.history], cancelled: cancelled);
   }
 
   void _apply(AgentEvent event) {
@@ -672,6 +726,16 @@ class AssistantChat extends Notifier<ChatState> {
               for (final i in r.trace)
                 if (i is StepView && i.id == callId) i.finish(run) else i,
             ]));
+      case AgentAsked(:final callId, :final question, :final options):
+        // 这一轮先说的话收进过程，问题本身当作这一问的回答显示。
+        _reply((r) {
+          final note = r.text.trim();
+          return r.copyWith(
+            text: question,
+            trace: [..._closeThought(r.trace), if (note.isNotEmpty) NoteItem(note)],
+            ask: AskView(callId: callId, question: question, options: options),
+          );
+        });
       case AgentCommitted(:final messages):
         state = ChatState(turns: state.turns, history: [...state.history, ...messages]);
       case AgentFinished(:final stopped, :final roundLimit):
@@ -686,6 +750,7 @@ class AssistantChat extends Notifier<ChatState> {
               status: ReplyStatus.stopped,
             );
           }
+          if (r.ask != null) return r.copyWith(trace: _closeThought(r.trace), status: ReplyStatus.done);
           final split = splitSuggestions(r.text);
           return r.copyWith(
             text: split.text,

@@ -8,6 +8,7 @@ import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/results.dart';
 import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/agent/tool.dart';
+import 'package:rucgo/agent/tools/ask_user.dart';
 
 import 'fake_data.dart';
 import 'scripted_model.dart';
@@ -43,6 +44,43 @@ class EchoTool extends AgentTool {
 ToolBox box(List<AgentTool> tools) => ToolBox(tools, context: contextWith(FakeData()));
 
 void main() {
+
+  test('单独一个 ask_user：记下这条回复、交出问题与选项，这一问停下，不再请求', () async {
+    final model = ScriptedModel([
+      [calls([('a1', 'ask_user', {'question': '约哪个时段？', 'options': ['14:00-15:00', '16:00-17:00']})])],
+    ]);
+    final events = await AgentLoop(model: model, tools: box([const AskUserTool()]))
+        .run(const [ChatMessage.system('s'), ChatMessage.user('q')], cancelled: Completer<void>().future)
+        .toList();
+    expect(model.requests, hasLength(1));
+    final asked = events.whereType<AgentAsked>().single;
+    expect(asked.question, '约哪个时段？');
+    expect(asked.options, ['14:00-15:00', '16:00-17:00']);
+    final committed = events.whereType<AgentCommitted>().single.messages.single;
+    expect(committed.toolCalls.single.name, 'ask_user');
+    expect(events.last, isA<AgentFinished>());
+  });
+
+  test('ask_user 和别的工具同一轮、或者选项不够：照常报错给模型，接着答', () async {
+    final tool = EchoTool('echo');
+    final model = ScriptedModel([
+      [
+        calls([
+          ('c1', 'echo', {'x': 'a'}),
+          ('a1', 'ask_user', {'question': '哪个？', 'options': ['甲', '乙']}),
+        ]),
+      ],
+      [calls([('a2', 'ask_user', {'question': '哪个？', 'options': ['甲']})])],
+      [const TextDelta('好。'), done],
+    ]);
+    final events = await AgentLoop(model: model, tools: box([tool, const AskUserTool()]))
+        .run(const [ChatMessage.system('s'), ChatMessage.user('q')], cancelled: Completer<void>().future)
+        .toList();
+    expect(events.whereType<AgentAsked>(), isEmpty);
+    expect(model.requests, hasLength(3));
+    expect(model.requests[1].last.content, contains('要单独调用'));
+    expect(model.requests[2].last.content, contains('options 要给 2 到 4 个'));
+  });
   test('调工具、把结果作为 role:tool 发回去，直到给出最终回复', () async {
     final tool = EchoTool('echo');
     final model = ScriptedModel([

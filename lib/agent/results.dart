@@ -108,6 +108,12 @@ class HallSubmitTopic extends StepTopic {
   final String? matter;
 }
 
+/// 问用户一个问题。正常情况下不成为一步（见 `AskUserTool`），只在它和别的工具同一
+/// 轮调用、报错时出现。
+class AskTopic extends StepTopic {
+  const AskTopic();
+}
+
 /// 模型要了一个不存在的工具。
 class UnknownTopic extends StepTopic {
   const UnknownTopic();

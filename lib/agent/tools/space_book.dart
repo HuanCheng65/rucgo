@@ -2,6 +2,7 @@ import '../../systems/booking/booking.dart';
 import '../../systems/reserve/reserve.dart';
 import '../actions.dart';
 import '../results.dart';
+import '../assistant_data.dart';
 import '../tool.dart';
 import 'format.dart';
 
@@ -20,12 +21,16 @@ class SpaceBookTool extends AgentTool {
 
   @override
   String get description => '替用户预约 space_search 找到的一处空间（编号 sp_）。'
-      '用户明确说要约哪一处、哪个时段时用；只是问有没有空，用 space_search。'
-      'space 给 sp_ 编号；date 给日期；from、to 给起止时刻（HH:MM），要落在 space_search 给的空闲时段里。'
-      'participants 是除用户本人以外的参与人学号或工号（空间要求多人时必须给够）；purpose 是用途名称，不给用默认的；'
-      'extras 是空间要另填的字段，按字段名给值。'
-      '参数不全时不会下单，结果里的 missing 写着缺什么，问清楚用户后再调用。'
-      '约成后回复下方有预约卡，卡上有「撤销」，回复里不必再问是否确认。';
+      '用户要约某处、某个时段时用；只是问有没有空，用 space_search。各参数的来源：'
+      'space（可推断）：space_search 给的 sp_ 编号，用户没指定哪一处时取排在前面的（用户约过的排在前面）；'
+      'date（用户给）：用户说的日子，「明天」等按 <context> 换算；'
+      'from（用户给）：开始时刻 HH:MM，要落在这处空间的空闲时段里；用户没说任何时间时不填；'
+      'to（可推断）：结束时刻 HH:MM；用户只说了开始、没说多久时，取这处空间单次可约的最短时长；'
+      'participants（用户给）：除本人以外的参与人学号或工号，空间要求多人时必须给够，不能编；'
+      'purpose（可推断）：用途，只能取 space_search 里这处空间的 purposes 之一，按用户的原话选（说「自习」就选自习），用户没说时取 last_purpose，没有 last_purpose 就不填；'
+      'extras（用户给）：空间要另填的字段，按字段名给值。'
+      '缺了只能由用户给的内容时不会下单，结果里的 missing 写着缺什么，用 ask_user 问用户后再调用。'
+      '约成后回复下方有预约卡，卡上有「撤销」和可改的用途，回复里不必再问是否确认。';
 
   @override
   Map<String, Object?> get parameters => {
@@ -40,7 +45,7 @@ class SpaceBookTool extends AgentTool {
             'items': {'type': 'string'},
             'description': '除本人以外的参与人学号或工号',
           },
-          'purpose': {'type': 'string', 'description': '用途名称'},
+          'purpose': {'type': 'string', 'description': '用途，取 space_search 里这处空间的 purposes 之一'},
           'extras': {
             'type': 'object',
             'additionalProperties': {'type': 'string'},
@@ -141,12 +146,15 @@ class SpaceBookTool extends AgentTool {
         missing.add('extras.${f.label}：本空间要填写');
       }
     }
+    if (form.useTypes.isEmpty) throw const ToolUnavailable('这个预约系统没有给出可选的用途，无法下单');
+    final options = [for (final u in form.useTypes) u.name].join('、');
     final purposeName = args.string('purpose');
     final useType = purposeName == null
-        ? form.useTypes.firstOrNull
+        ? null
         : form.useTypes.where((u) => u.name == purposeName).firstOrNull ??
-            (throw ToolArgumentError('用途只能是：${[for (final u in form.useTypes) u.name].join('、')}'));
-    if (useType == null) throw const ToolUnavailable('这个预约系统没有给出可选的用途，无法下单');
+            (throw ToolArgumentError('用途只能是：$options'));
+    // 用途不替用户挑：学校系统要求必选，选哪个由用户的话或他上次的选择定。
+    if (useType == null) missing.add('purpose：用途，可选 $options');
     if (missing.isNotEmpty) return _missing(missing);
 
     final length = to! - from!;
@@ -168,7 +176,7 @@ class SpaceBookTool extends AgentTool {
       date: date,
       from: from,
       to: to,
-      useTypeId: useType.id,
+      useTypeId: useType!.id,
       participants: participants,
       extras: extras,
     );
@@ -179,10 +187,18 @@ class SpaceBookTool extends AgentTool {
             if (!before.contains(r.id) && r.date == date && r.from == from && r.to == to) r,
         ]);
     final slot = BookedSlot(place: '${room.type.venue.name} · ${room.name}', date: date, from: from, to: to, people: people);
+    final record = added?.length == 1 ? RoomRecord(added!.single) : null;
     final booking = SpaceBooking(
       slot: slot,
-      record: added?.length == 1 ? RoomRecord(added!.single) : null,
+      record: record,
       data: data,
+      purpose: record == null
+          ? null
+          : PurposeChoice(
+              options: form.useTypes,
+              current: useType,
+              rebook: (purpose) => _rebook(data, room, date, from, to, purpose, participants, extras),
+            ),
     );
     return ToolOutput(
       data: {
@@ -191,10 +207,40 @@ class SpaceBookTool extends AgentTool {
         'time': '${ymd(date)}（${weekdayName(date)}）${clockOf(from)}-${clockOf(to)}',
         'people': '$people 人',
         'purpose': useType.name,
+        'follow_up': '换一个',
         if (booking.record == null) 'note': '已约成，但没在预约记录里认出这一条，卡片上不给撤销。用户要撤销请到「我的预约」里取消。',
       },
       cards: [SpaceBookedCard(booking)],
     );
+  }
+
+  /// 按新的用途重约同一段：学校系统改不了已有预约的用途，只能撤销后重约（撤销由
+  /// [SpaceBooking.changePurpose] 先做）。返回新的那条记录；约成了却认不出时为空。
+  static Future<BookingRecord?> _rebook(
+    AssistantData data,
+    Room room,
+    DateTime date,
+    Duration from,
+    Duration to,
+    UseType useType,
+    List<BookingUser> participants,
+    Map<String, String> extras,
+  ) async {
+    final before = {for (final r in await data.reservations()) r.id};
+    await data.bookRoom(
+      room: room,
+      date: date,
+      from: from,
+      to: to,
+      useTypeId: useType.id,
+      participants: participants,
+      extras: extras,
+    );
+    final added = await _afterWrite(() async => [
+          for (final r in await data.reservations())
+            if (!before.contains(r.id) && r.date == date && r.from == from && r.to == to) r,
+        ]);
+    return added?.length == 1 ? RoomRecord(added!.single) : null;
   }
 
   Future<ToolOutput> _community(
