@@ -378,23 +378,29 @@ void main() {
     expect(find.text('研究生请假'), findsOneWidget);
   });
 
-  VisitorBooking visitorToday() => VisitorBooking(
-      orderId: 'o1',
+  VisitorBooking visitorOn(int day, {String name = '王思远', String id = 'o1'}) => VisitorBooking(
+      orderId: id,
       visitBatch: 'b1',
-      name: '王思远',
+      name: name,
       phone: '',
       purpose: '参访游玩',
-      start: DateTime(2026, 12, 2, 14),
-      end: DateTime(2026, 12, 2, 23, 55),
+      start: DateTime(2026, 12, day, 14),
+      end: DateTime(2026, 12, day, 23, 55),
       status: VisitorStatus.valid,
       campus: '',
       gates: '',
     );
+  VisitorBooking visitorToday() => visitorOn(2);
 
-  testWidgets('用过访客预约：今天的访客出一张卡', (tester) async {
-    await _show(tester, visitors: [visitorToday()], inHand: const {}, prefs: {visitorUsedKey: true});
-    expect(find.text('访客 · 14:00'), findsOneWidget);
+  testWidgets('用过访客预约：今天、明天的访客各出一张卡，第一行带状态；后天的不说', (tester) async {
+    await _show(tester,
+        visitors: [visitorToday(), visitorOn(3, name: '李明', id: 'o2'), visitorOn(4, name: '赵六', id: 'o3')],
+        inHand: const {},
+        prefs: {visitorUsedKey: true});
+    expect(find.text('访客 · 已生效 · 14:00'), findsOneWidget);
     expect(find.text('王思远'), findsOneWidget);
+    expect(find.text('访客 · 已生效 · 明天 14:00'), findsOneWidget);
+    expect(find.text('赵六'), findsNothing);
   });
 
   testWidgets('没用过访客预约：不去取', (tester) async {
@@ -421,6 +427,24 @@ void main() {
 
     expect(find.text('报修 · 已办结'), findsOneWidget);
     expect(find.text('网络'), findsOneWidget);
+  });
+
+  testWidgets('还在处理的报修一直在，第一行写处理中（学校不给预计时间，不写）', (tester) async {
+    final processing = RepairTicket(
+      kind: RepairKind.card,
+      entityId: 'e2',
+      processId: 'p2',
+      formNo: 'f2',
+      state: RepairState.processing,
+      created: DateTime(2026, 11, 30),
+      webUrl: Uri.parse('https://example.invalid/p2'),
+    );
+    await _show(tester, repairs: [processing], inHand: const {}, prefs: {
+      RepairKeys.submitted: true,
+      PrefsWatchStore.key('repair', repairSeenCursor): jsonEncode(cursorOf([processing])),
+    });
+
+    expect(find.text('报修 · 处理中'), findsOneWidget);
   });
 
   testWidgets('此刻替没放的余额说话时不订阅它：过期以后回到页面，不为它重取', (tester) async {

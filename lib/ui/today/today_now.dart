@@ -8,8 +8,8 @@
 /// - 今天、明天的考试：一小时内（含进行中）紧急。
 /// - 办事大厅的申请有了结果：打开「我的申请」就不再说。
 /// - 余额、电量低到紧急。
-/// - 今天的访客：开始前半小时内（含进行中）紧急。
-/// - 报修有了结果：打开报修页就不再说。
+/// - 今天、明天的访客：开始前半小时内（含进行中）紧急；第一行带状态。
+/// - 报修：处理中的一直在；有了结果的，打开报修页就不再说。第一行带状态。
 ///
 /// **一件事只在一处出现：**放了对应磁贴的由磁贴自己说，这里不重复。评教例外，放没
 /// 放评教磁贴都在这里说。
@@ -51,7 +51,8 @@ import '../booking/room_timeline.dart';
 import '../card/card_format.dart';
 import '../repair/repair_common.dart';
 import '../repair/repair_detail_page.dart';
-import '../visitor/visitor_page.dart';
+import '../../systems/repair/repair.dart';
+import '../visitor/visitor_page.dart' show VisitorPage, visitorStatusText;
 import 'tiles/tile_contents.dart' show tileGap;
 import 'tiles/tile_levels.dart';
 import 'tiles/tile_options.dart';
@@ -68,6 +69,8 @@ class NowItem {
     required this.title,
     required this.open,
     required this.refresh,
+    this.status,
+    this.after,
     this.urgent = false,
     this.at,
   });
@@ -76,8 +79,15 @@ class NowItem {
   final String key;
   final IconData icon;
 
-  /// 第一行：是什么、什么时候，如「上课 · 8 分钟后」。
+  /// 第一行：是什么、什么时候，如「上课 · 8 分钟后」。有 [status] 时只写是什么（「访客」），
+  /// 状态与时间跟在后面。
   final String line;
+
+  /// 学校系统给的状态（「处理中」「正常」），在第一行里用强调色标出来。
+  final String? status;
+
+  /// 状态后面再跟的一段（「明天 14:00」），没有就不写。
+  final String? after;
 
   /// 第二行，卡的主角：如「网络与通信 · 立德807」。
   final String title;
@@ -261,17 +271,22 @@ List<NowItem> nowItems(WidgetRef ref, L10n l10n, DateTime now) {
     }
   }
 
-  // 今天的访客：只对用过访客预约的人去取。
+  // 今天、明天的访客：只对用过访客预约的人去取。
   if (ref.watch(visitorUsedProvider)) {
     final bookings = ref.watch(visitorBookingsProvider).value ?? const <VisitorBooking>[];
     for (final b in bookings) {
       final day = DateTime(b.start.year, b.start.month, b.start.day);
-      if (!b.status.upcoming || day != today || !b.end.isAfter(now)) continue;
+      if (!b.status.upcoming || (day != today && day != tomorrow) || !b.end.isAfter(now)) continue;
       items.add(NowItem(
         key: 'visitor:${b.orderId}',
         icon: Icons.badge_outlined,
-        line: line(l10n.nowVisitor,
-            b.start.difference(now) <= const Duration(hours: 1) ? until(b.start) : clock(b.start)),
+        line: l10n.nowVisitor,
+        status: visitorStatusText(l10n, b.status),
+        after: day == tomorrow
+            ? l10n.nowTomorrow(clock(b.start))
+            : b.start.difference(now) <= const Duration(hours: 1)
+                ? until(b.start)
+                : clock(b.start),
         title: b.name,
         urgent: b.start.difference(now) <= const Duration(minutes: 30),
         at: b.start,
@@ -282,15 +297,22 @@ List<NowItem> nowItems(WidgetRef ref, L10n l10n, DateTime now) {
     }
   }
 
-  // 报修有了结果：只对在 App 里提交过报修的人去取。
+  // 报修：还在处理的，和上次在报修页看过以来有了结果的。只对在 App 里提交过报修的人
+  // 去取。学校系统不给预计完成时间，第一行只写状态。
   if (ref.watch(repairSubmittedProvider)) {
     final tickets = ref.watch(repairTicketsProvider).value;
     if (tickets != null) {
-      for (final t in repairNews(ref.read(repairSourceProvider).peek(tickets, repairSeenCursor))) {
+      final results = repairNews(ref.read(repairSourceProvider).peek(tickets, repairSeenCursor));
+      for (final t in [
+        for (final t in tickets)
+          if (t.state == RepairState.processing) t,
+        ...results,
+      ]) {
         items.add(NowItem(
           key: 'repair:${t.processId}',
           icon: Icons.build_outlined,
-          line: line(l10n.nowRepair, repairStateLabel(l10n, t.state)),
+          line: l10n.nowRepair,
+          status: repairStateLabel(l10n, t.state),
           title: repairKindName(l10n, t.kind),
           open: (context, _) => Navigator.of(context)
               .push(MaterialPageRoute<void>(builder: (_) => RepairDetailPage(ticket: t))),
@@ -446,10 +468,23 @@ class _Card extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.center,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(item.line,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: t.cellTitle.copyWith(color: c.textSecondary)),
+                        Text.rich(
+                          TextSpan(text: item.line, children: [
+                            if (item.status case final status?) ...[
+                              const TextSpan(text: ' · '),
+                              // 状态用强调色：紧急的卡反色时取反色主题里的次级色，同原型。
+                              TextSpan(
+                                  text: status,
+                                  style: TextStyle(
+                                      color: item.urgent ? c.textSecondary : c.brand,
+                                      fontWeight: FontWeight.w600)),
+                            ],
+                            if (item.after case final after?) TextSpan(text: ' · $after'),
+                          ]),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.cellTitle.copyWith(color: c.textSecondary),
+                        ),
                         const SizedBox(height: 2),
                         Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.button),
                       ],
