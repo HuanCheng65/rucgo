@@ -5,6 +5,8 @@
 /// 读完须知，按「提交申请」才真正提交。
 library;
 
+import 'dart:convert';
+
 import '../systems/hall/engine.dart';
 import '../systems/hall/form.dart';
 import '../systems/hall/form_draft.dart';
@@ -13,7 +15,8 @@ import 'actions.dart';
 import 'assistant_data.dart';
 import 'tool.dart';
 
-/// 助手能填的栏。附件、图片要在填写页里选文件，交给页面。
+/// 助手能填的栏。附件由用户在卡片上选文件（见 [HallFillAttachment]）；图片栏只在
+/// 支付类事项里出现，交给填写页。
 const assistantFillable = {
   FieldKind.text,
   FieldKind.multiline,
@@ -78,6 +81,75 @@ class HallFillTable {
   bool get editable => repeat.columns.any(writable);
 }
 
+/// 卡片上的一个文件位：一个附件栏，或重复表某一行的附件列。
+class HallFillAttachment {
+  const HallFillAttachment({
+    required this.id,
+    required this.form,
+    required this.field,
+    required this.required,
+    this.table,
+    this.row,
+    this.buttonText,
+  });
+
+  /// 选的文件按它记。普通栏就是栏的编号；重复表的是「表编号.行号.列键」。
+  final String id;
+
+  final HallForm form;
+
+  /// 附件栏，或重复表的附件列。
+  final HallFormField field;
+
+  final bool required;
+
+  /// 在重复表里时，是哪张表、第几行（从 0 起）。
+  final HallFillTable? table;
+  final int? row;
+
+  /// 规则按行改过的按钮文字（如落户申请按人员类别写的「上传出生医学证明」）。
+  final String? buttonText;
+
+  String get label => field.label ?? field.key;
+
+  FileLimits get limits => field.files!;
+}
+
+/// 用户在卡片上选的一个文件。按「提交申请」时才上传；传过的记下结果，提交没成
+/// 再按一次时不重传。
+class HallPickedFile {
+  HallPickedFile({required this.path, required this.name, required this.size});
+
+  final String path;
+  final String name;
+
+  /// 字节数；读不出为 null，交给服务端判断。
+  final int? size;
+
+  /// 上传后附件栏里存的 `{name, url, id}`。
+  Map<String, Object>? uploaded;
+}
+
+/// 选的文件不合附件栏的限制。
+sealed class AttachmentRefusal implements Exception {
+  const AttachmentRefusal();
+}
+
+class AttachmentTooMany extends AttachmentRefusal {
+  const AttachmentTooMany(this.max);
+  final int max;
+}
+
+class AttachmentWrongType extends AttachmentRefusal {
+  const AttachmentWrongType(this.extension);
+  final String extension;
+}
+
+class AttachmentTooLarge extends AttachmentRefusal {
+  const AttachmentTooLarge(this.megabytes);
+  final int megabytes;
+}
+
 enum HallFillState { filling, submitting, submitted }
 
 /// 一份正在填的申请。一段对话里同一个事项只有一份，模型再调 hall_fill 时接着填。
@@ -106,6 +178,12 @@ class HallFilling extends CardAction {
 
   /// 模型或用户填过的栏（编号）。没填过而有值的是系统带出或默认的。
   final _touched = <String>{};
+
+  /// 用户在卡片上选的文件：文件位编号 → 文件。
+  final _picks = <String, List<HallPickedFile>>{};
+
+  /// 整表替换时没跟上行的文件位（「表名第 n 行的列名」），要用户重新选。取走后清空。
+  final List<String> _droppedPicks = [];
 
   /// 已经把整张表交给过模型。第一次调用中途出错（取数据源失败之类）时还没交出，
   /// 重试的那次照样给整张表，否则模型拿不到各栏的编号。
@@ -198,6 +276,89 @@ class HallFilling extends CardAction {
 
   Object? valueOf(HallFillField f) => _draft.valueOf(f.form, f.field.key);
 
+  /// 附件栏：卡片上画成文件位（见 [attachments]），不在 [missing] 里、也不由助手填。
+  static bool isAttachment(HallFillField f) => f.field.kind == FieldKind.files;
+
+  /// 此刻显示着、用户能选文件的文件位，按表上的先后：附件栏，加上各重复表每一行
+  /// 的附件列。只读的附件栏（如由经办人上传的「上传附件」）不算。
+  List<HallFillAttachment> get attachments => [
+        for (final form in forms)
+          for (final b in form.blocks)
+            if (b is HallFormField &&
+                b.kind == FieldKind.files &&
+                _draft.visible(form, b.key) &&
+                !_draft.readonly(form, b.key))
+              HallFillAttachment(id: _idOf(form, b.key), form: form, field: b, required: _draft.required(form, b.key))
+            else if (b is FormRepeat && _draft.visible(form, b.key))
+              ..._rowAttachments(
+                  HallFillTable(id: _idOf(form, b.key), form: form, repeat: b, required: _draft.required(form, b.key))),
+      ];
+
+  /// 重复表各行的附件列。按行改过的显示、必填与按钮文字照规则（`resetRtable`）。
+  List<HallFillAttachment> _rowAttachments(HallFillTable t) => [
+        for (final (i, _) in rowsOf(t).indexed)
+          for (final c in t.repeat.columns)
+            if (c.kind == FieldKind.files &&
+                (c.access == FieldAccess.editable || c.access == FieldAccess.required) &&
+                (_draft.rowStatus(t.form, t.repeat.key, i, c.key)?.visible ?? true))
+              HallFillAttachment(
+                id: '${t.id}.${i + 1}.${c.key}',
+                form: t.form,
+                field: c,
+                required: _draft.rowStatus(t.form, t.repeat.key, i, c.key)?.required ?? c.access == FieldAccess.required,
+                table: t,
+                row: i,
+                buttonText: switch (_draft.rowAttr(t.form, t.repeat.key, i, c.key)?['buttontext']) {
+                  final String s when s.trim().isNotEmpty => s.trim(),
+                  _ => null,
+                },
+              ),
+      ];
+
+  /// [slot] 里已选的文件。
+  List<HallPickedFile> filesOf(HallFillAttachment slot) => List.unmodifiable(_picks[slot.id] ?? const []);
+
+  /// 记下用户为 [slot] 选的一个文件，不发任何请求：上传在按「提交申请」时。
+  /// 个数、格式、大小不合限制时抛 [AttachmentRefusal]（读不出大小的交给服务端）。
+  void pick(HallFillAttachment slot, HallPickedFile file) {
+    if (state != HallFillState.filling) throw StateError('申请已在提交或已提交，不能再选文件');
+    final limits = slot.limits;
+    final have = _picks[slot.id] ?? const [];
+    final extension = file.name.contains('.') ? file.name.split('.').last.toLowerCase() : '';
+    if (limits.maxCount > 0 && have.length >= limits.maxCount) throw AttachmentTooMany(limits.maxCount);
+    if (limits.extensions.isNotEmpty && !limits.extensions.contains(extension)) throw AttachmentWrongType(extension);
+    if (limits.maxMegabytes > 0 && (file.size ?? 0) > limits.maxMegabytes * 1024 * 1024) {
+      throw AttachmentTooLarge(limits.maxMegabytes);
+    }
+    (_picks[slot.id] ??= []).add(file);
+    notifyListeners();
+  }
+
+  void unpick(HallFillAttachment slot, HallPickedFile file) {
+    if (state != HallFillState.filling) throw StateError('申请已在提交或已提交，不能再改文件');
+    if (_picks[slot.id]?.remove(file) != true) throw StateError('${slot.id} 里没有 ${file.name}');
+    notifyListeners();
+  }
+
+  /// 必填而还没选文件的文件位。
+  List<HallFillAttachment> get missingAttachments => [
+        for (final a in attachments)
+          if (a.required && filesOf(a).isEmpty) a,
+      ];
+
+  /// 文件位给人看的名字：普通栏是栏目名；重复表的是「表名第 n 行的列名」，规则给了
+  /// 按钮文字的再括上（「上传进京批件」）。
+  String attachmentLabel(HallFillAttachment a) => switch (a.table) {
+        null => a.label,
+        final t => '${t.label}第 ${a.row! + 1} 行的${a.label}${a.buttonText == null || a.buttonText == a.label ? '' : '（${a.buttonText}）'}',
+      };
+
+  List<String> takeDroppedPicks() {
+    final out = [..._droppedPicks];
+    _droppedPicks.clear();
+    return out;
+  }
+
   /// 给人看的取值；空着为 null。
   String? textOf(HallFillField f) {
     try {
@@ -246,10 +407,10 @@ class HallFilling extends CardAction {
     return option == f.label || option.length <= 4 ? f.label : '${f.label}：$option';
   }
 
-  /// 必填而空着的栏，声明除外。
+  /// 必填而空着的栏，声明与附件除外（附件见 [missingAttachments]）。
   List<HallFillField> get missing => [
         for (final f in fields)
-          if (f.required && !isConfirmation(f) && textOf(f) == null) f,
+          if (f.required && !isConfirmation(f) && !isAttachment(f) && textOf(f) == null) f,
       ];
 
   /// 必填而一行都没有的重复表。
@@ -307,9 +468,11 @@ class HallFilling extends CardAction {
   /// [ToolArgumentError]，说清该怎么给。
   Future<void> fill(HallFillField f, Object? raw) async {
     if (!f.editable) {
-      throw ToolArgumentError(_draft.readonly(f.form, f.field.key)
-          ? '「${f.label}」由系统填写，不能改。'
-          : '「${f.label}」要用户在 App 里选择或上传，助手填不了。');
+      throw ToolArgumentError(switch (f) {
+        _ when _draft.readonly(f.form, f.field.key) => '「${f.label}」由系统填写，不能改。',
+        _ when isAttachment(f) => '「${f.label}」是附件，由用户在卡片上选文件，按「提交申请」时上传。助手不用填，也不要向用户要文件内容。',
+        _ => '「${f.label}」要用户在 App 里选择或上传，助手填不了。',
+      });
     }
     if (isConfirmation(f)) {
       throw ToolArgumentError('「${f.label}」是本人声明，用户按「提交申请」时确认，不用填。');
@@ -350,6 +513,9 @@ class HallFilling extends CardAction {
       for (final MapEntry(:key, :value) in item.entries) {
         if (key == '行') continue;
         final c = column('$key'.trim());
+        if (c.kind == FieldKind.files) {
+          throw ToolArgumentError('「${t.label}」的「${c.label}」是附件，由用户在卡片上为每一行选文件，助手不用填。');
+        }
         if (!t.writable(c)) throw ToolArgumentError('「${t.label}」的「${c.label}」由系统填写，不能改。');
         final cell = HallFillField(id: t.id, form: t.form, field: c, editable: true, required: c.access == FieldAccess.required);
         row[c.key] = value == null || (value is String && value.trim().isEmpty) ? row[c.key] : await _valueFor(cell, value, label: '第 ${index + 1} 行的「${c.label}」');
@@ -382,10 +548,40 @@ class HallFilling extends CardAction {
         rows[at - 1] = await cells(rows[at - 1], item, at - 1);
       }
     }
+    if (t.growable) _carryPicks(t, rowsOf(t), rows);
     _touched.add(t.id);
     await _draft.set(t.form, t.repeat.key, rows);
     await _settle();
     notifyListeners();
+  }
+
+  /// 整表替换以后，让选过的文件跟着行走：新的一行与某个旧行（附件列、行号列以外）
+  /// 完全一样，就带过去；对不上的（这一行改过、删了，或有两行一模一样）丢掉，记进
+  /// [_droppedPicks]。宁可让用户重选，也不能把一个人的材料挂到另一个人那一行。
+  void _carryPicks(HallFillTable t, List<Map<String, Object?>> before, List<Map<String, Object?>> after) {
+    final prefix = '${t.id}.';
+    final old = {
+      for (final e in _picks.entries)
+        if (e.key.startsWith(prefix) && e.value.isNotEmpty) e.key: e.value,
+    };
+    _picks.removeWhere((key, _) => key.startsWith(prefix));
+    String signature(Map<String, Object?> row) => jsonEncode([
+          for (final c in t.repeat.columns)
+            if (c.kind != FieldKind.files && c.key != t.repeat.numberColumn) row[c.key],
+        ]);
+    final was = [for (final r in before) signature(r)];
+    final now = [for (final r in after) signature(r)];
+    for (final MapEntry(:key, :value) in old.entries) {
+      final [row, column] = key.substring(prefix.length).split('.');
+      final from = int.parse(row) - 1;
+      final to = [for (final (i, s) in now.indexed) if (s == was[from]) i];
+      if (to.length == 1 && was.where((s) => s == was[from]).length == 1) {
+        _picks['${t.id}.${to.single + 1}.$column'] = value;
+      } else {
+        final c = t.repeat.columns.firstWhere((c) => c.key == column);
+        _droppedPicks.add('${t.label}第 $row 行的${c.label ?? c.key}');
+      }
+    }
   }
 
   /// 选上全部声明。只由卡片在用户按「提交申请」时调用：卡片上已列出它们的原文。
@@ -565,11 +761,12 @@ class HallFilling extends CardAction {
   void _checkOutOfReach() {
     final out = [
       for (final f in fields)
-        if (f.required && !assistantFillable.contains(f.field.kind) && textOf(f) == null) f.label,
+        if (f.required && !assistantFillable.contains(f.field.kind) && !isAttachment(f) && textOf(f) == null) f.label,
       for (final t in tables)
         if (t.growable)
           for (final c in t.repeat.columns)
-            if (c.access == FieldAccess.required && !assistantFillable.contains(c.kind)) '${t.label}的${c.label}',
+            if (c.access == FieldAccess.required && !assistantFillable.contains(c.kind) && c.kind != FieldKind.files)
+              '${t.label}的${c.label}',
     ];
     if (out.isNotEmpty) {
       throw ToolUnavailable('这个事项要在填写页里上传或选择「${out.join('、')}」，助手代填不了。'
@@ -618,13 +815,30 @@ class HallFilling extends CardAction {
   }
 
   /// 提交前的检查（必填、验证规则、字数），话由调用方给。
+  ///
+  /// 选了文件的附件栏在草稿里还是空的（按提交时才上传、才挂上），它们的「必填
+  /// 未填」不算。
   Future<List<DraftProblem>> problems({
     required String Function(String label) missing,
     required String Function(int row, String label) missingInRow,
     required String Function(String label, int count) tooShort,
     required String Function(String label, int count) tooLong,
-  }) =>
-      _draft.problems(missing: missing, missingInRow: missingInRow, tooShort: tooShort, tooLong: tooLong);
+  }) async {
+    final found =
+        await _draft.problems(missing: missing, missingInRow: missingInRow, tooShort: tooShort, tooLong: tooLong);
+    final picked = {
+      for (final a in attachments)
+        if (filesOf(a).isNotEmpty)
+          switch (a.table) {
+            null => (a.form.id, a.field.key, null, null),
+            final t => (a.form.id, t.repeat.key, a.row, a.field.key),
+          },
+    };
+    return [
+      for (final p in found)
+        if (!(p.missing && picked.contains((p.formId, p.key, p.row, p.column)))) p,
+    ];
+  }
 
   /// 提交。只由卡片上的按钮调用。
   ///
@@ -637,7 +851,9 @@ class HallFilling extends CardAction {
     final Set<int> before;
     try {
       before = {for (final a in await _data.hallApplications()) a.instId};
-      final outcome = await _data.hallSubmit(launch, await _draft.payload());
+      final payload = await _draft.payload();
+      await _attach(payload);
+      final outcome = await _data.hallSubmit(launch, payload);
       if (outcome == HallSubmitOutcome.nextStep) {
         throw StateError('${matter.name} 按单步事项提交，服务端却说还有下一步');
       }
@@ -665,6 +881,44 @@ class HallFilling extends CardAction {
           '等待${matter.departments.isEmpty ? '' : matter.departments.join('、')}审核。',
     ));
   }
+
+  /// 把选的文件传上去，挂到提交数据里：附件栏的值是 `{name, url, id}` 的数组，
+  /// 重复表的挂在那一行的那一格。传过的不重传。
+  ///
+  /// 挂在提交数据上而不写回草稿：表上没有规则读附件的值（语料里显隐、转化只把
+  /// 附件栏当作目标），写回草稿只会多跑一遍规则。
+  Future<void> _attach(Map<int, Map<String, Object?>> payload) async {
+    for (final a in attachments) {
+      final files = _picks[a.id];
+      if (files == null || files.isEmpty) continue;
+      for (final f in files) {
+        f.uploaded ??= await _data.hallUploadAttachment(f.path, f.name);
+      }
+      final values = [for (final f in files) f.uploaded!];
+      final form = payload[a.form.id] ?? (throw StateError('提交数据里没有表 ${a.form.id}'));
+      switch (a.table) {
+        case null:
+          if (!form.containsKey(a.field.key)) throw StateError('${a.field.key} 提交时不带（issave 为假），附件挂不上');
+          if (_hasFiles(form[a.field.key])) throw StateError('${a.field.key} 在草稿里已有附件');
+          form[a.field.key] = values;
+        case final t:
+          final rows = form[t.repeat.key];
+          if (rows is! List || a.row! >= rows.length) {
+            throw StateError('提交数据里 ${t.repeat.key} 没有第 ${a.row! + 1} 行');
+          }
+          final row = {...(rows[a.row!] as Map).cast<String, Object?>()};
+          if (_hasFiles(row[a.field.key])) throw StateError('${t.repeat.key} 第 ${a.row! + 1} 行的 ${a.field.key} 已有附件');
+          row[a.field.key] = values;
+          form[t.repeat.key] = [...rows]..[a.row!] = row;
+      }
+    }
+  }
+
+  static bool _hasFiles(Object? value) => switch (value) {
+        null || '' => false,
+        final List l => l.isNotEmpty,
+        _ => throw StateError('附件栏的值是 ${value.runtimeType}'),
+      };
 }
 
 /// 一段对话里的各份申请。换新对话时全部释放（引擎跑在后台 isolate）。
