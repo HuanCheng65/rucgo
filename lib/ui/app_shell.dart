@@ -400,22 +400,15 @@ class _AppShellState extends ConsumerState<AppShell>
 }
 
 /// 底栏右侧的助手圆钮：直径等于底栏高度，与底栏同一种玻璃（见 [floatingGlassSettings]）。
-/// 里面是待命的 [Remi]，点一下它打个招呼，同时展开助手页。
+/// 里面是待命的 [Remi]。
 ///
 /// 按压用全应用统一的缩到 0.92（[RucPressScale]），库自带的按压放大与拉伸关掉，免得
 /// 两套反馈叠在一起。
-class _AssistantButton extends StatefulWidget {
+class _AssistantButton extends StatelessWidget {
   const _AssistantButton({required this.onTap});
 
   /// 带上圆钮此刻在屏幕上的位置：助手页从这里展开，返回时收回这里。
   final ValueChanged<Rect> onTap;
-
-  @override
-  State<_AssistantButton> createState() => _AssistantButtonState();
-}
-
-class _AssistantButtonState extends State<_AssistantButton> {
-  int _greetings = 0;
 
   @override
   Widget build(BuildContext context) {
@@ -432,11 +425,10 @@ class _AssistantButtonState extends State<_AssistantButton> {
         stretch: 0,
         label: label,
         onTap: () {
-          setState(() => _greetings++);
           final box = context.findRenderObject()! as RenderBox;
-          widget.onTap(box.localToGlobal(Offset.zero) & box.size);
+          onTap(box.localToGlobal(Offset.zero) & box.size);
         },
-        icon: Remi(size: 38, greetings: _greetings),
+        icon: const Remi(size: 38),
       ),
     );
   }

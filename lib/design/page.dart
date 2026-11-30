@@ -38,6 +38,7 @@ class RucPage extends StatefulWidget {
     this.large = true,
     this.longTitle = false,
     this.largeTitle,
+    this.titleLeading,
     this.header,
     this.actions = const [],
     this.pinned,
@@ -61,6 +62,9 @@ class RucPage extends StatefulWidget {
   /// 换掉大标题那一行文字，如「我」页的头像与姓名。[title] 仍是收起后顶栏里的
   /// 那个小标题。
   final Widget? largeTitle;
+
+  /// 收起后顶栏小标题前面的一小块，如助手页的 Remi。默认没有。
+  final Widget? titleLeading;
 
   /// 大标题下面、跟着大标题一起滚走的内容，如「今天」页日期下那一行、课表的更新时间。
   final Widget? header;
@@ -257,6 +261,7 @@ class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
           right: 0,
           child: _TopBar(
             title: widget.title,
+            leading: widget.titleLeading,
             actions: widget.actions,
             offset: _offset,
             shift: _bar,
@@ -417,6 +422,7 @@ class RucBarAction extends StatelessWidget {
 class _TopBar extends StatelessWidget {
   const _TopBar({
     required this.title,
+    required this.leading,
     required this.actions,
     required this.offset,
     required this.shift,
@@ -424,6 +430,7 @@ class _TopBar extends StatelessWidget {
   });
 
   final String title;
+  final Widget? leading;
   final List<Widget> actions;
   final ValueNotifier<double> offset;
   final ValueListenable<double> shift;
@@ -456,6 +463,7 @@ class _TopBar extends StatelessWidget {
                                 (large.value * 0.25))
                             .clamp(0.0, 1.0),
                     title: title,
+                    leading: leading,
                     actions: actions,
                     statusInset: false,
                   ),
@@ -473,12 +481,14 @@ class _TopBar extends StatelessWidget {
 class _BarRow extends StatelessWidget {
   const _BarRow({
     required this.title,
+    this.leading,
     required this.titleOpacity,
     required this.actions,
     this.statusInset = true,
   });
 
   final String title;
+  final Widget? leading;
   final double titleOpacity;
   final List<Widget> actions;
 
@@ -518,11 +528,18 @@ class _BarRow extends StatelessWidget {
                   ? const SizedBox.shrink()
                   : Opacity(
                       opacity: titleOpacity,
-                      child: Text(
-                        title,
-                        style: context.type.barTitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      child: Row(
+                        children: [
+                          if (leading != null) ...[leading!, const SizedBox(width: Gap.s)],
+                          Flexible(
+                            child: Text(
+                              title,
+                              style: context.type.barTitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
             ),
