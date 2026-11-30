@@ -48,6 +48,7 @@ class AppFeature {
     required this.label,
     required this.open,
     this.undergraduateOnly = false,
+    this.pinnable = true,
   });
 
   /// 认它用的名字。也是「今天」页上同一个功能那块磁贴的名字，见 [tileSpecs]。
@@ -62,6 +63,10 @@ class AppFeature {
 
   /// 只有本科身份有（评教）。别的身份在服务页、搜索、磁贴库与助手里都看不到它。
   final bool undergraduateOnly;
+
+  /// 能不能在服务页长按固定到「今天」。为 true 的，[tileSpecs] 里必须有同名的
+  /// 磁贴，测试逐个查。没有磁贴的写 false，长按就不出菜单。
+  final bool pinnable;
 
   bool availableTo(StudyLevel? level) => !undergraduateOnly || level == StudyLevel.undergraduate;
 }
@@ -101,6 +106,7 @@ final features = <AppFeature>[
     icon: Icons.manage_search_rounded,
     label: (l10n) => l10n.featureCourseSearch,
     open: (context) => _push(context, const CourseSearchPage()),
+    pinnable: false,
   ),
   AppFeature(
     id: 'freeRooms',
@@ -115,6 +121,7 @@ final features = <AppFeature>[
     icon: Icons.donut_large_rounded,
     label: (l10n) => l10n.featureCreditProgress,
     open: (context) => _push(context, const CreditProgressPage()),
+    pinnable: false,
   ),
   AppFeature(
     id: 'power',
@@ -129,6 +136,7 @@ final features = <AppFeature>[
     icon: Icons.wifi_rounded,
     label: (l10n) => l10n.netFeeTitle,
     open: NetFeeSheet.open,
+    pinnable: false,
   ),
   AppFeature(
     id: 'waterCode',
@@ -150,6 +158,7 @@ final features = <AppFeature>[
     icon: Icons.restaurant_rounded,
     label: (l10n) => l10n.canteenTitle,
     open: (context) => _push(context, const CanteenPage()),
+    pinnable: false,
   ),
   AppFeature(
     id: 'booking',
@@ -167,6 +176,7 @@ final features = <AppFeature>[
     icon: Icons.groups_outlined,
     label: (l10n) => l10n.featureCommunitySpace,
     open: (context) => _push(context, ReserveHallPage(hallId: 3, title: L10n.of(context).featureCommunitySpace)),
+    pinnable: false,
   ),
   AppFeature(
     id: 'sports',
@@ -195,6 +205,7 @@ final features = <AppFeature>[
     icon: Icons.newspaper_rounded,
     label: (l10n) => l10n.newsTitle,
     open: (context) => _push(context, const NewsFeedPage()),
+    pinnable: false,
   ),
   AppFeature(
     id: 'activities',
@@ -202,6 +213,7 @@ final features = <AppFeature>[
     icon: Icons.local_activity_outlined,
     label: (l10n) => l10n.featureActivities,
     open: (context) => _push(context, const ActivitiesPage()),
+    pinnable: false,
   ),
   AppFeature(
     id: 'hall',
@@ -223,6 +235,7 @@ final features = <AppFeature>[
     icon: Icons.badge_outlined,
     label: (l10n) => l10n.visitorTitle,
     open: (context) => _push(context, const VisitorPage()),
+    pinnable: false,
   ),
   AppFeature(
     id: 'fees',
@@ -230,6 +243,7 @@ final features = <AppFeature>[
     icon: Icons.receipt_long_outlined,
     label: (l10n) => l10n.feesTitle,
     open: (context) => _push(context, const FeesPage()),
+    pinnable: false,
   ),
   AppFeature(
     id: 'income',
@@ -237,6 +251,7 @@ final features = <AppFeature>[
     icon: Icons.payments_outlined,
     label: (l10n) => l10n.incomeTitle,
     open: (context) => _push(context, const IncomePage()),
+    pinnable: false,
   ),
 ];
 

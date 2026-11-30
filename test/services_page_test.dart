@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/gestures.dart' show kLongPressTimeout;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -9,13 +10,17 @@ import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/evaluation.dart';
 import 'package:rucgo/state/identity.dart';
+import 'package:rucgo/state/today_tiles.dart';
 import 'package:rucgo/systems/json.dart';
 import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/systems/portal/portal_repository.dart';
 import 'package:rucgo/systems/portal/service_app.dart';
 import 'package:rucgo/systems/undergraduate/evaluation.dart';
+import 'package:rucgo/ui/services/features.dart';
 import 'package:rucgo/ui/services/services_page.dart';
 import 'package:rucgo/ui/today/tiles/tile_specs.dart';
+
+import 'support/reminders.dart' show MemoryPrefs;
 
 /// 服务页用真实的服务清单渲染一遍：手机宽度下不溢出，入口与可办项数摆出来，搜索
 /// 能把清单筛下来，「全部」能按分类筛。
@@ -169,5 +174,35 @@ void main() {
     // 评教排在考试安排之后、课程查询之前。
     double x(String name) => tester.getCenter(find.text(name)).dx;
     expect(x('考试安排') < x('评教') && x('评教') < x('课程查询'), isTrue);
+  });
+
+  test('能固定到「今天」的功能都有同名磁贴，标了不能固定的都没有', () {
+    for (final f in features) {
+      final hasTile = tileSpecs.any((s) => s.id == f.id);
+      expect(hasTile, f.pinnable,
+          reason: f.pinnable
+              ? '「${f.id}」可以固定，却没有磁贴：补一块磁贴，或标 pinnable: false'
+              : '「${f.id}」有磁贴，却标了不能固定');
+    }
+  });
+
+  testWidgets('长按有磁贴的功能能固定到「今天」，没有磁贴的长按不出菜单', (tester) async {
+    await _show(tester,
+        overrides: [preferencesProvider.overrideWithValue(MemoryPrefs())]);
+
+    // 按住不放：没有长按的项松手就算点了，会进那一页。
+    final hold = await tester.startGesture(tester.getCenter(_label('食堂热度')));
+    await tester.pump(kLongPressTimeout + const Duration(milliseconds: 100));
+    await tester.pumpAndSettle();
+    expect(find.text('固定到「今天」'), findsNothing);
+    await hold.cancel();
+    await tester.pumpAndSettle();
+
+    await tester.longPress(_label('成绩'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('固定到「今天」'));
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(tester.element(find.byType(ServicesPage)));
+    expect(container.read(todayTilesProvider).any((s) => s.members.contains('grades')), isTrue);
   });
 }

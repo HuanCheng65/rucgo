@@ -284,6 +284,26 @@ class _RucLongPressMenuState extends State<RucLongPressMenu> with _BackCloses {
   }
 }
 
+/// 同一页上长按不出菜单的项：别的项菜单开着时跟着变淡，与 [RucLongPressMenu]
+/// 的其余各项一样。
+class RucMenuBystander extends StatelessWidget {
+  const RucMenuBystander({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<Object?>(
+        valueListenable: RucMenuFocus.of(context),
+        builder: (context, focused, child) => AnimatedOpacity(
+          opacity: focused == null ? 1 : _dimmed,
+          duration: Motion.enter,
+          curve: Motion.enterCurve,
+          child: child,
+        ),
+        child: child,
+      );
+}
+
 /// 一页上可以长按出菜单的那些项共用的状态：此刻哪一项的菜单开着。
 class RucMenuFocus extends StatefulWidget {
   const RucMenuFocus({super.key, required this.child});

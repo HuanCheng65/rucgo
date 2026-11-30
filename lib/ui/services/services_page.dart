@@ -248,7 +248,8 @@ class _SectionLabel extends StatelessWidget {
 ///
 /// 不足四个时空出位置，不拉伸：各组的图标列对得齐，一眼扫下去是一张网格。
 ///
-/// 长按一枚：固定到「今天」，成为那里的一块磁贴。
+/// 长按一枚：固定到「今天」，成为那里的一块磁贴。没有磁贴的功能长按不出菜单，见
+/// [AppFeature.pinnable]。
 class _FeatureGrid extends StatelessWidget {
   const _FeatureGrid({required this.features, required this.badges});
 
@@ -271,17 +272,26 @@ class _FeatureGrid extends StatelessWidget {
           for (final feature in features)
             FractionallySizedBox(
               widthFactor: 0.25,
-              child: PinMenu(
-                id: feature.id,
-                name: feature.label(l10n),
-                builder: (context, open) => _FeatureIcon(
-                  icon: feature.icon,
-                  label: feature.label(l10n),
-                  badge: badges[feature.id],
-                  onTap: () => feature.open(context),
-                  onLongPress: open,
-                ),
-              ),
+              child: feature.pinnable
+                  ? PinMenu(
+                      id: feature.id,
+                      name: feature.label(l10n),
+                      builder: (context, open) => _FeatureIcon(
+                        icon: feature.icon,
+                        label: feature.label(l10n),
+                        badge: badges[feature.id],
+                        onTap: () => feature.open(context),
+                        onLongPress: open,
+                      ),
+                    )
+                  : RucMenuBystander(
+                      child: _FeatureIcon(
+                        icon: feature.icon,
+                        label: feature.label(l10n),
+                        badge: badges[feature.id],
+                        onTap: () => feature.open(context),
+                      ),
+                    ),
             ),
         ],
       ),
@@ -295,7 +305,7 @@ class _FeatureIcon extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.onTap,
-    required this.onLongPress,
+    this.onLongPress,
     this.badge,
   });
 
@@ -306,7 +316,8 @@ class _FeatureIcon extends StatelessWidget {
   /// 右上角的数；没有就不标。
   final int? badge;
 
-  final VoidCallback onLongPress;
+  /// 弹出固定菜单；不能固定的没有。
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
