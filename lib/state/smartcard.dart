@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../systems/smartcard/smartcard.dart';
 import '../systems/smartcard/smartcard_repository.dart';
 import 'dependencies.dart';
+import 'snapshots.dart';
 import 'sources.dart';
 
 /// 校园卡的数据。
@@ -20,7 +21,7 @@ SmartcardRepository _repo(Ref ref) {
 }
 
 final cardAccountProvider = FutureProvider<CardAccount>(
-  (ref) => ref.source(Sources.cardAccount, () => _repo(ref).account()),
+  (ref) => ref.source(Sources.cardAccount, () => _repo(ref).account(), snapshot: cardAccountCodec),
   name: Sources.cardAccount.name,
 );
 
@@ -43,7 +44,15 @@ final dormPowerProvider = FutureProvider<DormPower>((ref) => ref.source(Sources.
   final dorm = await repo.myDorm();
   if (dorm == null) return const DormPower(null, null);
   return DormPower(dorm, await repo.electricity(dorm.building, dorm.room));
-}), name: Sources.dormPower.name);
+}, snapshot: _dormPowerSnapshot), name: Sources.dormPower.name);
+
+final _dormPowerSnapshot = SnapshotCodec<DormPower>(
+  encode: (p) => dormPowerCodec.encode((p.dorm, p.power)),
+  decode: (json) {
+    final (dorm, power) = dormPowerCodec.decode(json);
+    return DormPower(dorm, power);
+  },
+);
 
 /// 某个月的流水，键是那个月的头一天与类别。当月只取到今天。
 ///

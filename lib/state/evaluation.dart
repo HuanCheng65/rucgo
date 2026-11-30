@@ -7,13 +7,14 @@ import '../systems/portal/identity.dart';
 import '../systems/undergraduate/evaluation.dart';
 import 'dependencies.dart';
 import 'identity.dart';
+import 'snapshots.dart';
 import 'sources.dart';
 
 /// 全部评教批次，学期新的在前。「今天」页的评教磁贴也读它，所以不随页面丢。
 final evaluationBatchesProvider = FutureProvider<List<EvaluationBatch>>((ref) => ref.source(Sources.evaluationBatches, () {
   ref.watch(signInEpochProvider);
   return ref.watch(undergraduateRepositoryProvider).evaluationBatches();
-}), name: Sources.evaluationBatches.name);
+}, snapshot: evaluationBatchesCodec), name: Sources.evaluationBatches.name);
 
 /// 评教页默认看的批次：此刻开着的；没有开着的，就是还没开始的里最早的；都过了，
 /// 就是最近一个。一个批次都没有时为 null。
@@ -52,7 +53,16 @@ final evaluationRoundProvider =
     return EvaluationRound(batch: batch, forbidden: true, courses: const []);
   }
   return EvaluationRound(batch: batch, forbidden: false, courses: await repo.evaluationCourses(batch));
-}, argument: batch), name: Sources.evaluationRound.name);
+},
+        argument: batch,
+        snapshot: SnapshotCodec(
+          encode: (round) => evaluationRoundCodec.encode((round.forbidden, round.courses)),
+          decode: (json) {
+            final (forbidden, courses) = evaluationRoundCodec.decode(json);
+            return EvaluationRound(batch: batch, forbidden: forbidden, courses: courses);
+          },
+        ),
+        snapshotKey: 'evaluationRound-${batch.id}'), name: Sources.evaluationRound.name);
 
 /// 一门课的问卷，与它保存过的答案（没保存过是 null）。打开那门课时取，离开就丢。
 final evaluationFormProvider = FutureProvider.autoDispose

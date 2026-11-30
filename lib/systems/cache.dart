@@ -73,6 +73,12 @@ class JsonCache {
     await temp.rename(_file(key).path);
   }
 
+  /// 删掉一份。没存过就什么都不做。
+  Future<void> remove(String key) async {
+    final file = _file(key);
+    if (await file.exists()) await file.delete();
+  }
+
   /// 删掉这个目录下存的全部内容。换了身份时用：上一个身份的课表、校历留在
   /// 磁盘上，新身份打开时会先被当成「旧的」画出来。
   Future<void> clear() async {

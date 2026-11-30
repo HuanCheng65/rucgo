@@ -23,6 +23,7 @@ import 'reminders/reminder_settings.dart';
 import 'agent/memory.dart';
 import 'state/assistant.dart' show assistantMemoryProvider, conversationLogProvider;
 import 'state/dependencies.dart';
+import 'state/snapshots.dart';
 import 'state/settings.dart';
 import 'systems/activities/activities_repository.dart';
 import 'systems/booking/booking_repository.dart';
@@ -65,6 +66,7 @@ class AppServices {
     required this.notifications,
     required this.reminders,
     required this.calendar,
+    required this.snapshots,
   });
 
   final SharedPreferencesWithCache preferences;
@@ -85,6 +87,9 @@ class AppServices {
   final LocalNotifications notifications;
   final ReminderScheduler reminders;
   final CalendarSync calendar;
+
+  /// 数据源落盘的快照，见 `state/snapshots.dart`。
+  final DiskSnapshots snapshots;
 
   /// [webView] 为 false 时是后台：会话失效不去 WebView 里重采，见
   /// [SessionManager.webView]。
@@ -145,12 +150,14 @@ class AppServices {
       notifications: notifications,
       reminders: reminders,
       calendar: CalendarSync(port: DeviceCalendarPort(), prefs: preferences),
+      snapshots: DiskSnapshots(await JsonCache.open('sources')),
     );
   }
 
   /// 填进 ProviderScope（前台）或 ProviderContainer（后台）的那些。
   List<Override> get overrides => [
         preferencesProvider.overrideWithValue(preferences),
+        snapshotStoreProvider.overrideWithValue(snapshots),
         localDataUsageProvider.overrideWithValue(LocalDataUsage(Directory(support))),
         assistantMemoryProvider.overrideWithValue(FileMemoryStore(Directory('$support/assistant/memory'))),
         conversationLogProvider.overrideWithValue(FileConversationLog(Directory('$support/assistant/conversations'))),

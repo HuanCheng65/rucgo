@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../systems/activities/activities_repository.dart';
 import '../systems/activities/activity.dart';
 import 'dependencies.dart';
+import 'snapshots.dart';
 import 'sources.dart';
 
 ActivitiesRepository _repo(Ref ref) {
@@ -101,7 +102,12 @@ final scoreBreakdownProvider = FutureProvider.autoDispose<ScoreBreakdown>((ref) 
   return ScoreBreakdown([
     for (final r in records..sort((a, b) => b.time.compareTo(a.time))) (record: r, kind: types[r.activityId]!.kind),
   ]);
-}), name: Sources.scoreBreakdown.name);
+}, snapshot: _scoresSnapshot), name: Sources.scoreBreakdown.name);
+
+final _scoresSnapshot = SnapshotCodec<ScoreBreakdown>(
+  encode: (s) => scoresCodec.encode(s.records),
+  decode: (json) => ScoreBreakdown(scoresCodec.decode(json)),
+);
 
 /// 活动列表的筛选条件。
 class ActivityFilter {

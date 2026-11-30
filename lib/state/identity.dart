@@ -24,6 +24,7 @@ import '../systems/undergraduate/undergraduate_repository.dart';
 import '../widgets/widget_snapshot.dart';
 import 'assistant.dart' show assistantMemoryProvider, conversationLogProvider;
 import 'dependencies.dart';
+import 'snapshots.dart';
 import 'usage_log.dart';
 
 /// 这个人名下的全部身份与现在登录的那一个，各带培养层次。存在本机，见
@@ -72,6 +73,7 @@ final identitySwitchProvider = Provider<IdentitySwitch>(
     conversations: ref.watch(conversationLogProvider),
     calendar: ref.watch(calendarEngineProvider),
     preferences: ref.watch(preferencesProvider),
+    snapshots: ref.watch(snapshotStoreProvider),
   ),
   name: 'identitySwitch',
 );
@@ -98,6 +100,7 @@ class IdentitySwitch {
     required this.conversations,
     required this.calendar,
     required this.preferences,
+    required this.snapshots,
   });
 
   final SessionStore store;
@@ -113,6 +116,10 @@ class IdentitySwitch {
 
   /// 本机的使用记录（见 [UsageLog]）存在这里。是这个人的习惯：退出、换身份都清掉。
   final SharedPreferencesWithCache preferences;
+
+  /// 数据源落盘的快照（余额、成绩……）：是这个人的，退出、换身份都清掉。没有注入时是
+  /// null（测试里）。
+  final SnapshotStore? snapshots;
 
   /// 助手记下的事与以前的对话。是这个人的，退出时删掉；换身份（同一个人的另一个学
   /// 号）不删。
@@ -151,6 +158,7 @@ class IdentitySwitch {
     await assistantMemory.clear();
     await conversations.clear();
     await forgetUsage(preferences);
+    await snapshots?.clear();
   }
 
   /// 清掉能从学校系统再取回来的本机数据，即「存储空间」页列的那几类
@@ -188,8 +196,9 @@ class IdentitySwitch {
     await undergraduate.clearCache();
     await portal.clearCache();
     await finance.forget();
-    // 打开过什么、常去哪个食堂，是上一个学号的。
+    // 打开过什么、常去哪个食堂，是上一个学号的；盘上的余额、成绩也是。
     await forgetUsage(preferences);
+    await snapshots?.clear();
   }
 
   /// 在不可见的 WebView 里打开 [url]，等它落回门户。

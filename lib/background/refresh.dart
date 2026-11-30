@@ -33,13 +33,20 @@ import 'refresh_log.dart';
 /// 听着等。
 Future<T> _fresh<T>(ProviderContainer c, FutureProvider<T> provider) async {
   final ledger = c.read(sourceLedgerProvider.notifier);
-  if (!ledger.isFresh(provider) && !ledger.isLoading(provider)) c.invalidate(provider);
-  final sub = c.listen(provider.future, (_, _) {});
-  try {
-    return await sub.read();
-  } finally {
-    sub.close();
+  Future<T> settle() async {
+    if (!ledger.isFresh(provider) && !ledger.isLoading(provider)) c.invalidate(provider);
+    final sub = c.listen(provider.future, (_, _) {});
+    try {
+      return await sub.read();
+    } finally {
+      sub.close();
+    }
   }
+
+  final value = await settle();
+  // 头一回取，给出来的可能是盘上的旧快照（过期了的先给旧的，见 [SourceRef.source]）：
+  // 要的是新的，再取一次。
+  return ledger.staleFromDisk(provider) ? settle() : value;
 }
 
 /// 冷启动首帧之后的轻量一遍：只取「今天」页的「此刻」替没放的磁贴说话要用的源（日程、

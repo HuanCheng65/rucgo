@@ -10,6 +10,7 @@ import '../systems/undergraduate/exams.dart';
 import '../systems/undergraduate/free_rooms.dart';
 import 'dependencies.dart';
 import 'identity.dart';
+import 'snapshots.dart';
 import 'sources.dart';
 
 /// 查空闲教室的底子：当前学期、校历、作息。一天之内不变，见 [Sources.roomTerm]。
@@ -41,7 +42,7 @@ final examsProvider =
     FutureProvider.autoDispose<List<(ExamBatch, List<Exam>)>>((ref) => ref.source(Sources.exams, () {
   ref.watch(signInEpochProvider);
   return ref.watch(undergraduateRepositoryProvider).exams();
-}), name: Sources.exams.name);
+}, snapshot: examsCodec), name: Sources.exams.name);
 
 /// 此刻的空闲教室：今天还没结束的第一个大节里，全校一共空着几间，哪栋楼最多。
 ///

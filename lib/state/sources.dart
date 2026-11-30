@@ -13,7 +13,9 @@
 /// - **失败了退避。**失败后隔 30 秒、1 分钟、2 分钟……（不超过新鲜期）才会因为
 ///   「有人重新看」而再试；点「重试」、下拉刷新不受限制。
 ///
-/// 只记在内存里：进程没了就从头取。磁盘缓存另有门槛，见 `systems/cache.dart`。
+/// 变化不快的几样（日程、余额、电量、成绩、考试、评教、申请、活动积分）连同取到的
+/// 时刻落盘，冷启动先读盘：没过期就不发请求，过期了先给旧的再补，见 `snapshots.dart`。
+/// 其余只在内存里，进程没了就从头取。
 ///
 /// 「过期的比没有更坏」的（通知、预约、食堂热度、空教室，见 [Source.staleIsWorse]）
 /// 过期以后：原来的页面里照旧先画旧的再补；替别处说话的地方（「今天」页的此刻与建议）
@@ -26,6 +28,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderBase;
 
 import 'dependencies.dart';
+import 'snapshots.dart';
 
 /// 一个数据源：叫什么、多久算旧。
 class Source {
@@ -100,6 +103,12 @@ class _Entry {
   /// 正在取。
   bool loading = false;
 
+  /// 这个进程里读过它的快照没有。只在头一回读：之后手上的比盘上的新。
+  bool restored = false;
+
+  /// 手上的是盘上读出来的，还没联网取过。
+  bool fromDisk = false;
+
   /// 当前这一次取数的 ref。provider 重建或销毁以后换掉或清空。
   Ref? ref;
 }
@@ -154,6 +163,12 @@ class SourceLedger extends Notifier<int> {
   /// 正在取。
   bool isLoading(ProviderBase<Object?> provider) => _of(provider)?.loading ?? false;
 
+  /// 手上的是从盘上读出来的、已经过期的快照：还要联网补一次。
+  bool staleFromDisk(ProviderBase<Object?> provider) => switch (_of(provider)) {
+        final e? => e.fromDisk && _stale(e),
+        null => false,
+      };
+
   /// 手上有、可以替别处当事实说的：[provider] 已经建出来、有值，而且如果它是
   /// 「过期的比没有更坏」的源，还没过期。
   ///
@@ -199,8 +214,23 @@ final sourceLedgerProvider = NotifierProvider<SourceLedger, int>(SourceLedger.ne
 extension SourceRef on Ref {
   /// 照 [source] 的新鲜度取数。数据源的 provider 一开头就调它（在任何 await 之前），
   /// family 的把参数传进 [argument]。
-  Future<T> source<T>(Source source, Future<T> Function() fetch, {Object? argument}) async {
+  ///
+  /// 给了 [snapshot] 的落盘（见 `snapshots.dart`），磁盘上的名字是 [snapshotKey]，
+  /// 默认是源的名字。冷启动时这个源第一次取：先读盘，没过期就直接用，不发请求；过期
+  /// 了先把旧的给出去，画完再补一次。取到新的就写回盘上。
+  Future<T> source<T>(
+    Source source,
+    Future<T> Function() fetch, {
+    Object? argument,
+    SnapshotCodec<T>? snapshot,
+    String? snapshotKey,
+  }) async {
     final ledger = read(sourceLedgerProvider.notifier);
+    final store = snapshot == null ? null : read(snapshotStoreProvider);
+    final diskKey = snapshotKey ?? source.name;
+    // 读盘的那一趟不调 [fetch]，也就不会 watch 到登录代次：这里替它 watch，重新登录
+    // 以后照样重取。
+    if (store != null) watch(signInEpochProvider);
     final entry = ledger._enter(source, argument);
     final self = this;
     entry.ref = self;
@@ -235,12 +265,31 @@ extension SourceRef on Ref {
 
     entry.loading = true;
     try {
+      if (store != null && !entry.restored) {
+        entry.restored = true;
+        final cached = await readSnapshot(store, diskKey, snapshot!);
+        if (cached != null && mounted) {
+          entry
+            ..fetchedAt = cached.fetchedAt
+            ..fromDisk = true;
+          if (ledger._stale(entry)) {
+            // 先把旧的给出去；等这一帧把它画上，再补一次。重取时旧值一直留着。
+            Timer.run(() {
+              if (self.mounted && entry.ref == self) self.invalidateSelf();
+            });
+          }
+          return cached.value;
+        }
+      }
       final value = await fetch();
       if (mounted) {
+        final at = ledger._now();
         entry
-          ..fetchedAt = ledger._now()
+          ..fetchedAt = at
+          ..fromDisk = false
           ..failures = 0
           ..failedAt = null;
+        if (store != null) unawaited(writeSnapshot(store, diskKey, snapshot!, value, at));
       }
       return value;
     } catch (_) {

@@ -11,6 +11,7 @@ import '../systems/portal/schedule.dart';
 import '../systems/portal/service_app.dart';
 import 'dependencies.dart';
 import 'identity.dart';
+import 'snapshots.dart';
 import 'sources.dart';
 
 /// 门户的数据：日程、通知、服务清单。
@@ -54,17 +55,23 @@ class ScheduleOutlook {
 /// 下周总是一起取，即使本周还有课：上课提醒按 [ScheduleOutlook.days] 整批重排，
 /// 前台与后台取的必须是同一段日子，否则前台一打开就把后台排到下周的提醒撤掉。后台
 /// 0–6 点不跑，周日晚上那次也要把周一早上的课排上。
-final scheduleOutlookProvider = FutureProvider<ScheduleOutlook>((ref) => ref.source(Sources.schedule, () async {
-  final repo = _repo(ref);
+///
+/// 取回来的那段日子落盘（见 `snapshots.dart`），「今天剩下的」每次按此刻现算。
+final scheduleOutlookProvider = FutureProvider<ScheduleOutlook>((ref) async {
   final now = DateTime.now();
   final today = DateTime(now.year, now.month, now.day);
   final sunday = today.add(Duration(days: DateTime.daysPerWeek - today.weekday));
   final monday = sunday.add(const Duration(days: 1));
-  // 一前一后地取，不并发：并发的 `.wait` 出错时抛的是包了一层的 ParallelWaitError，
-  // 会话失效就认不出来了，界面上不会给出登录入口。
-  final week = await repo.schedule(from: today, to: sunday);
-  final next = await repo.schedule(from: monday, to: monday.add(const Duration(days: 6)));
-  final days = [...week, ...next];
+  final days = await ref.source(Sources.schedule, () async {
+    final repo = _repo(ref);
+    // 一前一后地取，不并发：并发的 `.wait` 出错时抛的是包了一层的 ParallelWaitError，
+    // 会话失效就认不出来了，界面上不会给出登录入口。
+    final week = await repo.schedule(from: today, to: sunday);
+    final next = await repo.schedule(from: monday, to: monday.add(const Duration(days: 6)));
+    return [...week, ...next];
+  }, snapshot: scheduleCodec(today));
+  final week = [for (final d in days) if (!d.day.isAfter(sunday)) d];
+  final next = [for (final d in days) if (d.day.isAfter(sunday)) d];
 
   final todayDay = week.where((d) => d.day == today).firstOrNull;
   if (todayDay == null) {
@@ -95,22 +102,24 @@ final scheduleOutlookProvider = FutureProvider<ScheduleOutlook>((ref) => ref.sou
     nextWeek: true,
     days: days,
   );
-}), name: Sources.schedule.name);
+}, name: Sources.schedule.name);
 
 /// 这一周（周一到周日）每天的日程，给「本周课表」磁贴。
 ///
 /// 同样按周取：一周的区间里课与校历都在。用的是门户日程而不是课表缓存——调课只在
 /// 日程里看得见，而且本科生、研究生都有。
-final weekScheduleProvider = FutureProvider<List<ScheduleDay>>((ref) => ref.source(Sources.weekSchedule, () async {
+final weekScheduleProvider = FutureProvider<List<ScheduleDay>>((ref) {
   final now = DateTime.now();
   final monday = DateTime(now.year, now.month, now.day - (now.weekday - 1));
-  final days = await _repo(ref).schedule(from: monday, to: monday.add(const Duration(days: 6)));
-  if (days.length != DateTime.daysPerWeek) {
-    // 问一周，每天都该在返回里，哪怕那天没事。少了说明接口的形状变了。
-    throw StateError('问 $monday 起的一周，日程接口回了 ${days.length} 天');
-  }
-  return days..sort((a, b) => a.day.compareTo(b.day));
-}), name: Sources.weekSchedule.name);
+  return ref.source(Sources.weekSchedule, () async {
+    final days = await _repo(ref).schedule(from: monday, to: monday.add(const Duration(days: 6)));
+    if (days.length != DateTime.daysPerWeek) {
+      // 问一周，每天都该在返回里，哪怕那天没事。少了说明接口的形状变了。
+      throw StateError('问 $monday 起的一周，日程接口回了 ${days.length} 天');
+    }
+    return days..sort((a, b) => a.day.compareTo(b.day));
+  }, snapshot: scheduleCodec(monday));
+}, name: Sources.weekSchedule.name);
 
 /// 日程里课的颜色：班级名（如「网络与通信01」）→ 课程名与色板序号。
 ///
