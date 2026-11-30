@@ -23,12 +23,12 @@ class HallFillTool extends AgentTool {
       '日期写 YYYY-MM-DD，带时刻的写 YYYY-MM-DD HH:MM，年月写 YYYY-MM；人员写姓名或学号工号（hint 说只能按工号搜的只给工号）。'
       'rows 按重复表的 id 给各行：mode 为「整表替换」的，给全部行，每行是「列名 → 值」；mode 为「按行修改」的，'
       '每项写明「行」（第几行，从 1 起）和要改的列。'
-      '各栏的来源：source 为 system 的由系统带出，不能改；source 为 default 的是表上的默认值，用户没说不用改；'
-      '其余栏只填用户说过的内容，不要编，事由、电话、日期这类用户没说的就空着。'
+      '各栏的来源：source 为 system 的由系统带出（可推断），不能改；source 为 default 的是表上的默认值，用户没说不用改；'
+      '其余栏（用户给）只填用户说过的内容，不要编，事由、电话、日期这类用户没说的就空着。'
       '选项后面的 reveals 是选了它会多出来的栏，可以据此一并问清。'
       'confirmations 是「本人承诺」这类声明，不用填也不用问：卡片上会列出原文，用户按「提交申请」即确认。'
       'missing 是还空着的必填栏：ask 为 ask_user 的有固定选项，用 ask_user 拿这些选项问；ask 为 ask 的要用户写，'
-      '直接在回答里问，也可以留给用户在卡片上补。problems 是表上规则给出的问题（如某行缺项、字数不够），要改正。'
+      '直接在回答里问，也可以留给用户在卡片上补（重复表在卡片上改不了，要问用户）。problems 是表上规则给出的问题（如某行缺项、字数不够），要改正。'
       '回复下方会显示申请卡，提交要用户在卡片上按「提交申请」。'
       '要上传附件、分几步填写、只能在电脑上办的事项填不了，结果会说明，那时用 app_open（target 为 matter）交给用户。';
 
@@ -82,11 +82,11 @@ class HallFillTool extends AgentTool {
     final givenRows = object('rows', '重复表的 id → 各行');
     final fillings = context.fillings;
     var filling = fillings.open(matter.id);
-    final first = filling == null;
     if (filling == null) {
       filling = await HallFilling.start(matter, context.data);
       fillings.add(filling);
     }
+    final first = !filling.listed;
     final before = _snapshot(filling);
     final reveals = first ? await filling.reveals() : const <String, Map<String, List<String>>>{};
     final problems = <String>[];
@@ -111,6 +111,8 @@ class HallFillTool extends AgentTool {
     final after = _snapshot(filling);
     final fields = [for (final f in filling.fields) if (!filling.isConfirmation(f)) f];
     final tables = filling.tables;
+    final rules = await _problems(filling);
+    filling.listed = true;
     return ToolOutput(
       data: {
         'matter': matter.name,
@@ -134,10 +136,10 @@ class HallFillTool extends AgentTool {
             {'id': f.id, 'name': f.label, 'ask': f.field.options.isNotEmpty || filling.optionsOf(f).isNotEmpty ? 'ask_user' : 'ask'},
           for (final t in filling.missingTables) {'id': t.id, 'name': t.label, 'ask': 'ask'},
         ],
-        if (await _problems(filling) case final rules when rules.isNotEmpty) 'problems': rules,
+        if (rules.isNotEmpty) 'problems': rules,
         if (problems.isNotEmpty) 'not_filled': problems,
         if (notes.isNotEmpty) 'form_messages': notes,
-        'next': '回复下方已放好申请卡。用户确认内容后在卡片上按「提交申请」才会提交；缺的栏也可以在卡片上补。',
+        'next': '回复下方已放好申请卡。用户确认内容后在卡片上按「提交申请」才会提交；缺的栏可以在卡片上补，重复表只能由你按用户的话填。',
       },
       cards: [HallFillCard(filling, filling.version)],
     );
@@ -151,7 +153,7 @@ Map<String, String> _snapshot(HallFilling filling) => {
         t.id: [for (final r in filling.rowsOf(t)) [for (final c in t.repeat.columns) filling.cellText(c, r)].join('|')].join('\n'),
     };
 
-String _kind(HallFormField f) => switch (f.kind) {
+String _kind(HallFormField f) => HallFilling.isTick(f) ? '勾选（true 或 false）' : switch (f.kind) {
       FieldKind.text => '文字',
       FieldKind.multiline => '多行文字',
       FieldKind.number => '数字',
@@ -213,7 +215,7 @@ Map<String, Object?> _table(HallFilling filling, HallFillTable t) => {
             'kind': _kind(c),
             if (c.access == FieldAccess.required) 'required': true,
             if (!t.writable(c)) 'source': 'system',
-            if (c.options.isNotEmpty && t.writable(c)) 'options': [for (final o in c.options) o.name],
+            if (c.options.isNotEmpty && t.writable(c) && !HallFilling.isTick(c)) 'options': [for (final o in c.options) o.name],
           },
       ],
       'rows': [
@@ -292,7 +294,7 @@ class HallSubmitTool extends AgentTool {
         if (problems.isNotEmpty) 'problems': problems,
         'waiting_for_user': missing.isEmpty
             ? '申请卡已放在回复下方，用户核对后按「提交申请」才会提交。不要说已经提交。'
-            : '还有必填栏空着，「提交申请」按钮暂不可用。请用户补齐（可在卡片上点那一栏补填），或告诉你内容后用 hall_fill 填上。',
+            : '还有必填栏空着，「提交申请」按钮暂不可用。请用户补齐（普通栏可在卡片上点那一栏补填，重复表不行），或告诉你内容后用 hall_fill 填上。',
       },
       cards: [HallFillCard(filling, filling.version)],
     );

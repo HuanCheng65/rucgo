@@ -1105,8 +1105,7 @@ class _RepeatEditor extends StatelessWidget {
   }
 }
 
-/// 打开表单时的须知：读完（有倒计时的等倒计时走完）、勾选确认，才能继续。助手的
-/// 申请卡在提交前也用它。
+/// 打开表单时的须知：读完（有倒计时的等倒计时走完）、勾选确认，才能继续。
 class HallNoticeSheet extends StatefulWidget {
   const HallNoticeSheet({super.key, required this.notice});
 

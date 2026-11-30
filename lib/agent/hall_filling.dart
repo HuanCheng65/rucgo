@@ -105,6 +105,10 @@ class HallFilling extends CardAction {
   /// 模型或用户填过的栏（编号）。没填过而有值的是系统带出或默认的。
   final _touched = <String>{};
 
+  /// 已经把整张表交给过模型。第一次调用中途出错（取数据源失败之类）时还没交出，
+  /// 重试的那次照样给整张表，否则模型拿不到各栏的编号。
+  bool listed = false;
+
   @override
   bool get busy => state == HallFillState.submitting;
 
@@ -206,8 +210,9 @@ class HallFilling extends CardAction {
         for (final r in (_draft.valueOf(t.form, t.repeat.key) as List?) ?? const []) (r as Map).cast<String, Object?>(),
       ];
 
-  /// 一行里一格给人看的取值；空着为 null。
+  /// 一行里一格给模型看的取值；空着为 null。勾上的勾写成「是」，界面另有说法。
   String? cellText(HallFormField column, Map<String, Object?> row) {
+    if (isTick(column)) return switch (row[column.key]) { final List l when l.isNotEmpty => '是', _ => null };
     try {
       return formValueText(column, row[column.key], images: (n) => '$n');
     } on FormatException {
@@ -215,16 +220,21 @@ class HallFilling extends CardAction {
     }
   }
 
-  /// 声明：只有一个选项的单选、复选、下拉（「本人承诺」「我已知晓」这类）。不选
-  /// 就交不了，选只有一个可选。助手不填、也不问；卡片上列出原文，用户按「提交申请」
+  /// 声明：必填而只有一个选项的单选、复选、下拉（「本人承诺」这类）。不选就交
+  /// 不了，选只有一个可选。选填的单选项（如「销假登记-确认」）是一个动作，不算。助手不填、也不问；卡片上列出原文，用户按「提交申请」
   /// 就是确认，提交前由 [confirmAll] 选上。
   ///
   /// 两个以上选项的（「是否同意」有「是」「否」）照普通选项栏：用户说了才填，没说
   /// 就问。
   bool isConfirmation(HallFillField f) =>
       f.editable &&
+      f.required &&
       const {FieldKind.radio, FieldKind.checkbox, FieldKind.select}.contains(f.field.kind) &&
       optionsOf(f).length == 1;
+
+  /// 一个勾：只有一个选项、选项没有名字的复选。
+  static bool isTick(HallFormField field) =>
+      field.kind == FieldKind.checkbox && field.options.length == 1 && field.options.single.name.isEmpty;
 
   List<HallFillField> get confirmations => [for (final f in fields) if (isConfirmation(f)) f];
 
@@ -408,6 +418,15 @@ class HallFilling extends CardAction {
           [final only] when only.isNotEmpty => only,
           _ => throw ToolArgumentError('$name只能填一个值'),
         };
+    // 只有一个没有名字的选项的复选是一个勾（「课程信息勾选」）：给 true／false。
+    if (isTick(field)) {
+      final o = field.options.single;
+      return switch (raw) {
+        true || '是' || '勾选' || 'true' => [{'name': o.name, 'value': o.value}],
+        false || '否' || '不勾选' || 'false' => <Object?>[],
+        _ => throw ToolArgumentError('$name是一个勾，给 true 或 false'),
+      };
+    }
     switch (field.kind) {
       case FieldKind.text || FieldKind.multiline || FieldKind.user:
         return one();

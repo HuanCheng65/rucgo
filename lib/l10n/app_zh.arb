@@ -1597,6 +1597,7 @@
   "@assistantFillNoteSystem": {"placeholders": {"fields": {"type": "String"}}},
   "assistantConfirmOnSubmit": "提交即表示你确认以下 {count} 条",
   "@assistantConfirmOnSubmit": {"placeholders": {"count": {"type": "int"}}},
+  "assistantTicked": "已勾选",
   "assistantFillNote": "表中内容按你的描述填写。",
   "assistantFillReviewer": "提交后由{department}审核。",
   "@assistantFillReviewer": {"placeholders": {"department": {"type": "String"}}},

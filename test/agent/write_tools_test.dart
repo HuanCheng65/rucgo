@@ -11,6 +11,7 @@ import 'package:rucgo/agent/tools/hall_fill.dart';
 import 'package:rucgo/agent/tools/space_book.dart';
 import 'package:rucgo/systems/booking/booking.dart';
 import 'package:rucgo/systems/booking/booking_site.dart';
+import 'package:rucgo/systems/hall/engine.dart';
 import 'package:rucgo/systems/hall/form.dart';
 import 'package:rucgo/systems/hall/form_draft.dart';
 import 'package:rucgo/systems/hall/hall.dart';
@@ -494,6 +495,11 @@ void main() {
           'key': 'Radio_9', 'type': 'dRadio', 'label': '本人承诺', 'init': [], 'required': true,
           'data': {'options': [{'name': '本人确认所填信息属实', 'value': '1'}]},
         },
+        // 选填的单选项是一个动作，不是声明：照普通栏列出，提交时不替用户选。
+        {
+          'key': 'Radio_8', 'type': 'dRadio', 'label': '销假登记-确认', 'init': [],
+          'data': {'options': [{'name': '确认', 'value': '1'}]},
+        },
       ]);
       final context = contextWith(data(l, submitted: (p) => payload = p), fillings: fillings);
       final ref = context.refs.put('m', 'false:354', matter);
@@ -502,6 +508,7 @@ void main() {
       expect(out['missing'], isEmpty);
       expect(out['confirmations'], ['本人承诺：本人确认所填信息属实']);
       expect([for (final f in out['fields'] as List) f['name']], isNot(contains('本人承诺')));
+      expect([for (final f in out['fields'] as List) f['name']], contains('销假登记-确认'));
       // 模型填它会被挡回去。
       final again = _json(await _run(const HallFillTool(), context, {'matter': ref, 'fields': {'本人承诺': '本人确认所填信息属实'}}));
       expect(again['not_filled'], [contains('用户按「提交申请」时确认')]);
@@ -510,6 +517,38 @@ void main() {
       await filling.confirmAll();
       await filling.submit();
       expect(payload![1]!['Radio_9'], {'name': '本人确认所填信息属实', 'value': '1'});
+      expect(payload![1]!['Radio_8'], anyOf(isNull, isEmpty));
+    });
+
+    test('第一次调用中途出错，重试时照样给整张表', () async {
+      final fillings = HallFillings();
+      addTearDown(fillings.dispose);
+      // 第二份草稿（试选项用的）起不来：这一次调用报错，申请已经记下。
+      var drafts = 0;
+      final l = launch(fields);
+      final context = contextWith(
+        FakeData(
+          matters: () async => const [matter],
+          onHallLaunch: (_) async => l,
+          onHallDraft: (l) async {
+            if (drafts++ == 1) throw HallEngineError('引擎没起来');
+            return HallDraft.start(
+              await startTestEngine(),
+              [for (final f in l.forms) f.form as HallForm],
+              {for (final f in l.forms) (f.form as HallForm).id: f.prefill},
+              appId: l.appId,
+            );
+          },
+        ),
+        fillings: fillings,
+      );
+      final ref = context.refs.put('m', 'false:354', matter);
+      final broken = await _run(const HallFillTool(), context, {'matter': ref});
+      expect(broken.failure ?? broken.content, isNotEmpty);
+      expect(_json(broken)['fields'], isNull, reason: broken.content);
+      expect(fillings.open(354), isNotNull);
+      final retry = _json(await _run(const HallFillTool(), context, {'matter': ref}));
+      expect(retry['fields'], isNotNull);
     });
 
     test('能增删行的重复表整表替换；列名对不上的写进 not_filled', () async {
@@ -606,6 +645,57 @@ void main() {
         'rows': {id: [{'行': 1, '序号': '概率论'}]},
       }));
       expect(locked['not_filled'], [contains('由系统填写')]);
+    });
+
+    test('没有名字的单个复选是一个勾，给 true／false', () async {
+      final fillings = HallFillings();
+      addTearDown(fillings.dispose);
+      Map<int, Map<String, Object?>>? payload;
+      final definition = syntheticRepeatForm({'buttons': {'add': true}});
+      final plugins = jsonDecode(definition['plugins'] as String) as Map<String, dynamic>;
+      (plugins['rtplugins'] as Map)['Input_2'] = {
+        ...(plugins['rtplugins'] as Map)['Input_2'] as Map,
+        'type': 'dCheckbox',
+        'description': '勾选',
+        'data': [],
+        'initdata': [],
+        'attr': {'data': {'options': [{'name': '  ', 'value': '1'}]}, 'style': {}},
+      };
+      final l = HallLaunch(
+        appId: 354,
+        name: matter.name,
+        forms: [
+          HallLaunchForm(
+            form: parseHallForm({...definition, 'plugins': jsonEncode(plugins)},
+                const {'RepeatTable_1': 'front_readonly', 'Input_1': 'front_readonly', 'Input_2': 'writable'}),
+            prefill: const {
+              'RepeatTable_1': [
+                {'Input_1': '高等数学', 'Input_2': []},
+                {'Input_1': '线性代数', 'Input_2': []},
+              ],
+            },
+          ),
+        ],
+        submitText: '',
+        successText: '',
+        departId: 1,
+        entry: matter.entry,
+      );
+      final context = contextWith(data(l, submitted: (p) => payload = p), fillings: fillings);
+      final ref = context.refs.put('m', 'false:354', matter);
+      final first = _json(await _run(const HallFillTool(), context, {'matter': ref}));
+      final table = (first['tables'] as List).single as Map;
+      expect((table['columns'] as List).last, {'name': '勾选', 'kind': '勾选（true 或 false）'});
+      final out = _json(await _run(const HallFillTool(), context, {
+        'matter': ref,
+        'rows': {table['id']: [{'行': 2, '勾选': true}]},
+      }));
+      expect(((out['changed'] as List).single as Map)['rows'], [
+        {'行': 1, '序号': '高等数学'},
+        {'行': 2, '序号': '线性代数', '勾选': '是'},
+      ]);
+      await fillings.open(354)!.submit();
+      expect((payload![1]!['RepeatTable_1'] as List)[1], {'Input_1': '线性代数', 'Input_2': [{'name': '', 'value': '1'}]});
     });
 
     test('能增删行的重复表里有必填附件列时交给 app_open', () async {

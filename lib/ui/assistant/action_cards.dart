@@ -386,7 +386,8 @@ class _HallFillViewState extends ConsumerState<HallFillView> {
                         l10n.hallRepeatRow(i + 1),
                         [
                           for (final c in table.repeat.columns)
-                            if (filling.cellText(c, row) case final String text) '${c.label ?? c.key} $text',
+                            if (filling.cellText(c, row) case final String text)
+                              '${c.label ?? c.key} ${HallFilling.isTick(c) ? l10n.assistantTicked : text}',
                         ].join('，'),
                       ].join('：'),
                   ].join('\n'),
