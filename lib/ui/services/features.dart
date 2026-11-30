@@ -33,7 +33,11 @@ import '../visitor/visitor_page.dart';
 /// 已在别处有入口的（电费、用水码在校园卡页，通知在「今天」页）这里也列：搜索时
 /// 找得到、点了直接进，与支付宝「全部应用」的做法一样。各标签页本身（课表、校园卡）
 /// 不列，底栏已经是它们的入口。
-enum FeatureGroup { study, affairs, spaces, life }
+///
+/// **分组回答同一个问题：这是校园里哪一块的事。**六组按用得多少排：学业、生活、
+/// 场地、资讯、事务、财务。新功能先问它属于哪一块，就知道放哪组；不为凑满一行把
+/// 别组的功能挪进来（财务组只有两个，那一行就空着一半）。组内按列表顺序排。
+enum FeatureGroup { study, life, spaces, news, affairs, finance }
 
 class AppFeature {
   const AppFeature({
@@ -76,19 +80,19 @@ final features = <AppFeature>[
     open: (context) => _push(context, const GradesPage()),
   ),
   AppFeature(
+    id: 'exams',
+    group: FeatureGroup.study,
+    icon: Icons.edit_calendar_outlined,
+    label: (l10n) => l10n.examsTitle,
+    open: (context) => _push(context, const ExamsPage()),
+  ),
+  AppFeature(
     id: 'evaluation',
     group: FeatureGroup.study,
     icon: Icons.rate_review_outlined,
     label: (l10n) => l10n.evaluationTitle,
     open: (context) => _push(context, const EvaluationPage()),
     undergraduateOnly: true,
-  ),
-  AppFeature(
-    id: 'creditProgress',
-    group: FeatureGroup.study,
-    icon: Icons.donut_large_rounded,
-    label: (l10n) => l10n.featureCreditProgress,
-    open: (context) => _push(context, const CreditProgressPage()),
   ),
   AppFeature(
     id: 'courseSearch',
@@ -98,13 +102,6 @@ final features = <AppFeature>[
     open: (context) => _push(context, const CourseSearchPage()),
   ),
   AppFeature(
-    id: 'exams',
-    group: FeatureGroup.study,
-    icon: Icons.edit_calendar_outlined,
-    label: (l10n) => l10n.examsTitle,
-    open: (context) => _push(context, const ExamsPage()),
-  ),
-  AppFeature(
     id: 'freeRooms',
     group: FeatureGroup.study,
     icon: Icons.meeting_room_outlined,
@@ -112,70 +109,11 @@ final features = <AppFeature>[
     open: (context) => _push(context, const FreeRoomsPage()),
   ),
   AppFeature(
-    id: 'hall',
-    group: FeatureGroup.affairs,
-    icon: Icons.account_balance_outlined,
-    label: (l10n) => l10n.featureHall,
-    open: (context) => _push(context, const HallPage()),
-  ),
-  AppFeature(
-    id: 'applications',
-    group: FeatureGroup.affairs,
-    icon: Icons.assignment_outlined,
-    label: (l10n) => l10n.hallApplications,
-    open: (context) => _push(context, const HallApplicationsPage()),
-  ),
-  AppFeature(
-    id: 'income',
-    group: FeatureGroup.affairs,
-    icon: Icons.payments_outlined,
-    label: (l10n) => l10n.incomeTitle,
-    open: (context) => _push(context, const IncomePage()),
-  ),
-  AppFeature(
-    id: 'fees',
-    group: FeatureGroup.affairs,
-    icon: Icons.receipt_long_outlined,
-    label: (l10n) => l10n.feesTitle,
-    open: (context) => _push(context, const FeesPage()),
-  ),
-  AppFeature(
-    id: 'booking',
-    group: FeatureGroup.spaces,
-    icon: Icons.event_seat_outlined,
-    label: (l10n) => l10n.featureBooking,
-    open: (context) => _push(context, const BookingPage()),
-  ),
-  AppFeature(
-    id: 'visitor',
-    group: FeatureGroup.spaces,
-    icon: Icons.badge_outlined,
-    label: (l10n) => l10n.visitorTitle,
-    open: (context) => _push(context, const VisitorPage()),
-  ),
-  AppFeature(
-    id: 'reservations',
-    group: FeatureGroup.spaces,
-    icon: Icons.event_note_outlined,
-    label: (l10n) => l10n.bookingMine,
-    open: (context) => _push(context, const MyReservationsPage()),
-  ),
-  // 学生社区成长空间的研讨室、活动室等，在办事大厅的预约模块里，与「预约空间」背后
-  // 的几套系统不是一处，单列一个入口。大厅标识 3 取自办事大厅里指向它的那项事项
-  // （「中关村校区学生社区成长空间预约」）的链接。
-  AppFeature(
-    id: 'communitySpace',
-    group: FeatureGroup.spaces,
-    icon: Icons.groups_outlined,
-    label: (l10n) => l10n.featureCommunitySpace,
-    open: (context) => _push(context, ReserveHallPage(hallId: 3, title: L10n.of(context).featureCommunitySpace)),
-  ),
-  AppFeature(
-    id: 'activities',
-    group: FeatureGroup.life,
-    icon: Icons.local_activity_outlined,
-    label: (l10n) => l10n.featureActivities,
-    open: (context) => _push(context, const ActivitiesPage()),
+    id: 'creditProgress',
+    group: FeatureGroup.study,
+    icon: Icons.donut_large_rounded,
+    label: (l10n) => l10n.featureCreditProgress,
+    open: (context) => _push(context, const CreditProgressPage()),
   ),
   AppFeature(
     id: 'power',
@@ -192,11 +130,11 @@ final features = <AppFeature>[
     open: NetFeeSheet.open,
   ),
   AppFeature(
-    id: 'sports',
+    id: 'waterCode',
     group: FeatureGroup.life,
-    icon: Icons.fitness_center_rounded,
-    label: (l10n) => l10n.sportsTitle,
-    open: (context) => _push(context, const SportsPage()),
+    icon: Icons.water_drop_outlined,
+    label: (l10n) => l10n.cardWaterCode,
+    open: WaterCodeSheet.open,
   ),
   AppFeature(
     id: 'canteen',
@@ -206,31 +144,99 @@ final features = <AppFeature>[
     open: (context) => _push(context, const CanteenPage()),
   ),
   AppFeature(
-    id: 'waterCode',
-    group: FeatureGroup.life,
-    icon: Icons.water_drop_outlined,
-    label: (l10n) => l10n.cardWaterCode,
-    open: WaterCodeSheet.open,
+    id: 'booking',
+    group: FeatureGroup.spaces,
+    icon: Icons.event_seat_outlined,
+    label: (l10n) => l10n.featureBooking,
+    open: (context) => _push(context, const BookingPage()),
+  ),
+  // 成长空间是学生社区里的研讨室、活动室等，在办事大厅的预约模块里，与「预约空间」
+  // 背后的几套系统不是一处，单列一个入口。大厅标识 3 取自办事大厅里指向它的那项事项
+  // （「中关村校区学生社区成长空间预约」）的链接。
+  AppFeature(
+    id: 'communitySpace',
+    group: FeatureGroup.spaces,
+    icon: Icons.groups_outlined,
+    label: (l10n) => l10n.featureCommunitySpace,
+    open: (context) => _push(context, ReserveHallPage(hallId: 3, title: L10n.of(context).featureCommunitySpace)),
+  ),
+  AppFeature(
+    id: 'sports',
+    group: FeatureGroup.spaces,
+    icon: Icons.fitness_center_rounded,
+    label: (l10n) => l10n.sportsTitle,
+    open: (context) => _push(context, const SportsPage()),
+  ),
+  AppFeature(
+    id: 'reservations',
+    group: FeatureGroup.spaces,
+    icon: Icons.event_note_outlined,
+    label: (l10n) => l10n.bookingMine,
+    open: (context) => _push(context, const MyReservationsPage()),
   ),
   AppFeature(
     id: 'notices',
-    group: FeatureGroup.life,
+    group: FeatureGroup.news,
     icon: Icons.campaign_outlined,
     label: (l10n) => l10n.cardNotices,
     open: (context) => _push(context, const NoticeListPage()),
   ),
   AppFeature(
     id: 'news',
-    group: FeatureGroup.life,
+    group: FeatureGroup.news,
     icon: Icons.newspaper_rounded,
     label: (l10n) => l10n.newsTitle,
     open: (context) => _push(context, const NewsFeedPage()),
+  ),
+  AppFeature(
+    id: 'activities',
+    group: FeatureGroup.news,
+    icon: Icons.local_activity_outlined,
+    label: (l10n) => l10n.featureActivities,
+    open: (context) => _push(context, const ActivitiesPage()),
+  ),
+  AppFeature(
+    id: 'hall',
+    group: FeatureGroup.affairs,
+    icon: Icons.account_balance_outlined,
+    label: (l10n) => l10n.featureHall,
+    open: (context) => _push(context, const HallPage()),
+  ),
+  AppFeature(
+    id: 'applications',
+    group: FeatureGroup.affairs,
+    icon: Icons.assignment_outlined,
+    label: (l10n) => l10n.hallApplications,
+    open: (context) => _push(context, const HallApplicationsPage()),
+  ),
+  AppFeature(
+    id: 'visitor',
+    group: FeatureGroup.affairs,
+    icon: Icons.badge_outlined,
+    label: (l10n) => l10n.visitorTitle,
+    open: (context) => _push(context, const VisitorPage()),
+  ),
+  AppFeature(
+    id: 'fees',
+    group: FeatureGroup.finance,
+    icon: Icons.receipt_long_outlined,
+    label: (l10n) => l10n.feesTitle,
+    open: (context) => _push(context, const FeesPage()),
+  ),
+  AppFeature(
+    id: 'income',
+    group: FeatureGroup.finance,
+    icon: Icons.payments_outlined,
+    label: (l10n) => l10n.incomeTitle,
+    open: (context) => _push(context, const IncomePage()),
   ),
 ];
 
 String featureGroupLabel(L10n l10n, FeatureGroup group) => switch (group) {
       FeatureGroup.study => l10n.featureGroupStudy,
-      FeatureGroup.affairs => l10n.featureGroupAffairs,
-      FeatureGroup.spaces => l10n.featureGroupSpaces,
       FeatureGroup.life => l10n.featureGroupLife,
+      FeatureGroup.spaces => l10n.featureGroupSpaces,
+      FeatureGroup.news => l10n.featureGroupNews,
+      FeatureGroup.affairs => l10n.featureGroupAffairs,
+      FeatureGroup.finance => l10n.featureGroupFinance,
     };

@@ -279,7 +279,13 @@ class _AppShellState extends ConsumerState<AppShell>
                       ),
                       TimetablePage(controller: _controllers[1]),
                       CardPage(active: _index == 2, controller: _controllers[2]),
-                      ServicesPage(controller: _controllers[3]),
+                      ServicesPage(
+                        controller: _controllers[3],
+                        nav: TodayNav(
+                          openTimetable: () => _select(1),
+                          openCard: () => _select(2),
+                        ),
+                      ),
                     ].indexed)
                       TickerMode(enabled: i == _index, child: page),
                   ],

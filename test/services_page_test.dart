@@ -2,17 +2,23 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/state/dependencies.dart';
+import 'package:rucgo/state/evaluation.dart';
+import 'package:rucgo/state/identity.dart';
 import 'package:rucgo/systems/json.dart';
+import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/systems/portal/portal_repository.dart';
 import 'package:rucgo/systems/portal/service_app.dart';
+import 'package:rucgo/systems/undergraduate/evaluation.dart';
 import 'package:rucgo/ui/services/services_page.dart';
+import 'package:rucgo/ui/today/tiles/tile_specs.dart';
 
 /// 服务页用真实的服务清单渲染一遍：手机宽度下不溢出，入口与可办项数摆出来，搜索
-/// 能把清单筛下来。
+/// 能把清单筛下来，「全部」能按分类筛。
 
 class _Portal implements PortalRepository {
   @override
@@ -24,40 +30,52 @@ class _Portal implements PortalRepository {
       throw StateError('服务页不该用到 ${invocation.memberName}');
 }
 
-Future<void> _show(WidgetTester tester) async {
+Future<void> _show(WidgetTester tester, {List<Override> overrides = const []}) async {
   // 高一些：这里清点的是整页有哪些东西，列表按需建行，屏幕外的取不到。
-  tester.view.physicalSize = const Size(390 * 3, 1100 * 3);
+  tester.view.physicalSize = const Size(390 * 3, 1600 * 3);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(ProviderScope(
     retry: (_, _) => null,
-    overrides: [portalRepositoryProvider.overrideWithValue(_Portal())],
+    overrides: [portalRepositoryProvider.overrideWithValue(_Portal()), ...overrides],
     child: MaterialApp(
       localizationsDelegates: L10n.localizationsDelegates,
       supportedLocales: L10n.supportedLocales,
       locale: const Locale('zh'),
       theme: rucTheme(Brightness.light),
-      home: const Scaffold(body: ServicesPage()),
+      home: Scaffold(
+          body: ServicesPage(nav: TodayNav(openCard: () {}, openTimetable: () {}))),
     ),
   ));
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 100));
 }
 
+/// 只认屏幕上的这段字：find.text 也会算上搜索框里输入的字。
+Finder _label(String text) =>
+    find.byWidgetPredicate((w) => w is Text && w.data == text);
+
 void main() {
-  testWidgets('上半按组列原生功能，下半是学校服务的分类与全部', (tester) async {
+  testWidgets('上半按六组列原生功能，下半学校服务只有标题与全部', (tester) async {
     await _show(tester);
     final apps = await _Portal().serviceApps();
     final allowed = apps.where((app) => app.allowed).length;
 
-    for (final name in ['学业', '空间', '成绩', '空闲教室', '办事大厅', '我的申请', '预约空间',
-        '我的预约', '电费', '用水码', '通知公告', '学校服务', '课程', '预约', '财务']) {
+    final groups = ['学业', '生活', '场地', '资讯', '事务', '财务'];
+    for (final name in [...groups, '成绩', '空闲教室', '办事大厅', '我的申请', '预约空间',
+        '成长空间', '我的预约', '电费', '用水码', '通知公告', '缴费', '收入', '学校服务']) {
       expect(find.text(name), findsOneWidget, reason: name);
     }
-    // 「办事」「生活」既是应用的组名，也是学校服务的分类。
-    expect(find.text('办事'), findsNWidgets(2));
-    expect(find.text('生活'), findsNWidgets(2));
+    // 组按这个顺序从上往下排。
+    final tops = [for (final g in groups) tester.getTopLeft(find.text(g)).dy];
+    expect(tops, [...tops]..sort());
+    // 学校服务的分类标签挪进了「全部」页。
+    for (final name in ['课程', '预约', '办事']) {
+      expect(find.text(name), findsNothing, reason: name);
+    }
     expect(find.text('全部 $allowed'), findsOneWidget);
+    // 身份没取到时只列人人都有的功能。
+    expect(find.text('评教'), findsNothing);
   });
 
   testWidgets('搜索先列名字对得上的应用', (tester) async {
@@ -67,8 +85,32 @@ void main() {
     await tester.pump();
 
     expect(find.text('应用'), findsOneWidget);
-    // 只认应用名：find.text 也会算上搜索框里那两个字。
-    expect(find.byWidgetPredicate((w) => w is Text && w.data == '电费'), findsOneWidget);
+    expect(_label('电费'), findsOneWidget);
+  });
+
+  testWidgets('搜「提醒」列出在别处的提醒，并说明在哪', (tester) async {
+    await _show(tester);
+
+    await tester.enterText(find.byType(TextField), '提醒');
+    await tester.pump();
+
+    expect(find.text('在别处'), findsOneWidget);
+    expect(_label('考试提醒'), findsOneWidget);
+    expect(_label('提醒设置'), findsOneWidget);
+    expect(find.text('设置 › 提醒'), findsNWidgets(2));
+    expect(_label('助手'), findsNothing);
+  });
+
+  testWidgets('在别处的条目按说明与别名也能搜到', (tester) async {
+    await _show(tester);
+
+    await tester.enterText(find.byType(TextField), '付款码');
+    await tester.pump();
+    expect(_label('校园码'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), '底栏');
+    await tester.pump();
+    expect(_label('助手'), findsOneWidget);
   });
 
   testWidgets('搜索把清单筛下来', (tester) async {
@@ -77,7 +119,54 @@ void main() {
     await tester.enterText(find.byType(TextField), '图书馆');
     await tester.pump();
 
-    expect(find.text('预约'), findsNothing);
+    expect(find.text('在别处'), findsNothing);
     expect(find.textContaining('图书馆'), findsWidgets);
+  });
+
+  testWidgets('「全部」页按分类筛，默认全部', (tester) async {
+    await _show(tester);
+    final apps = await _Portal().serviceApps();
+    final allowed = apps.where((app) => app.allowed).length;
+
+    await tester.tap(find.text('全部 $allowed'));
+    await tester.pumpAndSettle();
+    for (final name in ['全部', '课程', '预约', '办事', '财务', '生活']) {
+      expect(find.text(name), findsOneWidget, reason: name);
+    }
+    expect(find.text('财务综合门户'), findsOneWidget);
+    expect(find.text('研究生教育信息系统'), findsOneWidget);
+
+    await tester.tap(find.text('财务'));
+    await tester.pumpAndSettle();
+    expect(find.text('财务综合门户'), findsOneWidget);
+    expect(find.text('研究生教育信息系统'), findsNothing);
+  });
+
+  testWidgets('本科身份在评教期：学业组有评教，图标上标未提交的门数', (tester) async {
+    Map<String, dynamic> fixture(String name) => asJsonObject(
+        File('test/fixtures/evaluation_$name.json').readAsStringSync());
+    final round = EvaluationRound(
+      batch: parseEvaluationBatches(fixture('batches')).first,
+      forbidden: false,
+      courses: parseEvaluationCourses(fixture('courses')),
+    );
+    expect(round.pending, isNotEmpty);
+    await _show(tester, overrides: [
+      accountProvider.overrideWith((ref) async => Account(
+            identities: [
+              Identity(code: '1', name: '甲', category: '学生', alumni: false,
+                  orgCode: '', orgName: '', levelText: '本科'),
+            ],
+            currentCode: '1',
+          )),
+      evaluationReminderProvider
+          .overrideWith((ref) async => EvaluationReminder(round: round)),
+    ]);
+
+    expect(find.text('评教'), findsOneWidget);
+    expect(find.text('${round.pending.length}'), findsOneWidget);
+    // 评教排在考试安排之后、课程查询之前。
+    double x(String name) => tester.getCenter(find.text(name)).dx;
+    expect(x('考试安排') < x('评教') && x('评教') < x('课程查询'), isTrue);
   });
 }

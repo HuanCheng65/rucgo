@@ -6,13 +6,17 @@ import '../../design/menu.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../state/evaluation.dart';
 import '../../state/identity.dart';
 import '../../state/portal.dart';
 import '../../systems/portal/identity.dart';
 import '../../systems/portal/service_app.dart';
+import '../assistant/assistant_page.dart';
 import '../async_view.dart';
-import 'capabilities.dart';
-import 'capability_page.dart';
+import '../card/pay_code_page.dart';
+import '../settings/calendar_sync_page.dart';
+import '../settings/reminders_page.dart';
+import '../today/tiles/tile_specs.dart';
 import 'features.dart';
 import 'pin_menu.dart';
 import 'service_list_page.dart';
@@ -21,17 +25,22 @@ import 'service_list_page.dart';
 ///
 /// - **应用**：本应用自己做成原生的功能，每项一枚图标，按领域分组，点了直接进。
 ///   清单在 [features]，新做好一个功能在那里加一行，这里自动多一枚。
-/// - **学校服务**：门户里的网页服务。分类标签（课程、预约、办事……）、用户自己
-///   收藏的常用、全部清单。行尾的 ↗ 说明点了是打开网页。
+/// - **学校服务**：门户里的网页服务。这一页只放用户自己收藏的常用，完整清单在
+///   「全部」里，按课程、预约等分类筛。行尾的 ↗ 说明点了是打开网页。
 ///
-/// 上一版一级是五个「能力」，混了原生页与网页链接清单两种东西：点开之前不知道会
-/// 进哪种，新做的原生功能也没有自己的位置。搜索两半一起搜，应用排在前面。
+/// 分类标签不放在这一页：「办事」「生活」与上面的组名同名，点之前分不清进的是
+/// 原生页还是网页清单。
+///
+/// 搜索两半一起搜，应用排在前面；中间一节「在别处」列不占图标、但有人会搜的东西
+/// （提醒、日历同步、助手、校园码），说明它在哪，点了直接打开。
 class ServicesPage extends ConsumerStatefulWidget {
-  const ServicesPage({super.key, this.controller});
+  const ServicesPage({super.key, this.controller, required this.nav});
 
   /// 外壳给的滚动控制器：再点一次当前标签时由它滚回顶部。
   final ScrollController? controller;
 
+  /// 搜到「助手」时打开它要用，见 [AssistantPage.nav]。
+  final TodayNav nav;
 
   @override
   ConsumerState<ServicesPage> createState() => _ServicesPageState();
@@ -89,18 +98,25 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
   /// 当前身份的培养层次：有的功能只给本科身份，见 [AppFeature.undergraduateOnly]。
   StudyLevel? get _level => ref.watch(accountProvider).value?.current.level;
 
+  /// 图标右上角的数：评教期里还没提交的门数。不在评教期、不是本科身份时没有；取
+  /// 失败也不标——评教的错误由评教页与「今天」页的评教磁贴报，这里只是提示。
+  Map<String, int> get _badges {
+    final pending = ref.watch(evaluationReminderProvider).value?.pending.length;
+    return {'evaluation': ?pending};
+  }
+
   List<Widget> _body(BuildContext context, List<ServiceApp> all) {
     // 办不了的不显示。带着它们只会让人白点一次再看到「无权限访问」。
     final mine = [for (final app in all) if (app.allowed) app]
       ..sort((a, b) => b.clicks.compareTo(a.clicks));
 
     return _query.isEmpty
-        ? _hub(context, all, mine)
+        ? _hub(context, mine)
         : _results(context, all, mine);
   }
 
-  /// 搜索横跨两半：先列名字对得上的应用，再列学校服务——用户搜的是名字，不是
-  /// 我们的分层。
+  /// 搜索横跨两半：先列名字对得上的应用，再列「在别处」，最后是学校服务——用户
+  /// 搜的是名字，不是我们的分层。
   List<Widget> _results(
       BuildContext context, List<ServiceApp> all, List<ServiceApp> mine) {
     final l10n = L10n.of(context);
@@ -114,17 +130,30 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
       for (final feature in featuresFor(_level))
         if (feature.label(l10n).contains(_query)) feature,
     ];
-    if (hits.isEmpty && apps.isEmpty) {
+    final elsewhere = [
+      for (final entry in _elsewhere(l10n, widget.nav))
+        if (entry.matches(_query)) entry,
+    ];
+    if (hits.isEmpty && apps.isEmpty && elsewhere.isEmpty) {
       return [
         SliverToBoxAdapter(child: RucMessage(text: l10n.servicesNoMatch(_query))),
       ];
     }
 
-    // 前面的固定几块：应用（有就列）、学校服务的条数。
+    // 前面的固定几块：应用、在别处（有就列）、学校服务的条数。
     final head = <Widget>[
       if (apps.isNotEmpty) ...[
         _SectionLabel(text: l10n.servicesApps),
-        _FeatureGrid(features: apps),
+        _FeatureGrid(features: apps, badges: _badges),
+      ],
+      if (elsewhere.isNotEmpty) ...[
+        _SectionLabel(text: l10n.servicesElsewhere),
+        for (var i = 0; i < elsewhere.length; i++)
+          RucGroupedItem(
+            first: i == 0,
+            last: i == elsewhere.length - 1,
+            child: _ElsewhereRow(entry: elsewhere[i]),
+          ),
       ],
       if (hits.isNotEmpty)
         _SectionLabel(text: l10n.servicesSchoolMatchCount(hits.length)),
@@ -145,9 +174,8 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
     ];
   }
 
-  /// 上半「应用」按组列图标；下半「学校服务」是分类标签、收藏与全部。
-  List<Widget> _hub(
-      BuildContext context, List<ServiceApp> all, List<ServiceApp> mine) {
+  /// 上半「应用」按组列图标；下半「学校服务」是收藏与全部。
+  List<Widget> _hub(BuildContext context, List<ServiceApp> mine) {
     final l10n = L10n.of(context);
     final favorites = [for (final app in mine) if (app.favorite) app];
 
@@ -161,7 +189,8 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
           for (final group in FeatureGroup.values) ...[
             _SectionLabel(text: featureGroupLabel(l10n, group)),
             _FeatureGrid(
-                features: [for (final f in featuresFor(_level)) if (f.group == group) f]),
+                features: [for (final f in featuresFor(_level)) if (f.group == group) f],
+                badges: _badges),
           ],
           _SectionLabel(
             text: l10n.servicesSchool,
@@ -170,33 +199,24 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
               onPressed: () => push(ServiceListPage(services: mine)),
             ),
           ),
-          // 门户条目按我们手挑的分类分组，点开是一张网页清单。
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: pageInset),
-            child: Wrap(
-              spacing: Gap.s,
-              runSpacing: Gap.s,
-              children: [
-                for (final capability in capabilities)
-                  RucChip(
-                    label: capability.label(l10n),
-                    selected: false,
-                    onPressed: () => push(
-                        CapabilityPage(capability: capability, services: all)),
-                  ),
-              ],
-            ),
-          ),
           // 收藏是用户自己在门户上挑的，比任何我们猜的排序都准。没收藏过就不显示
-          // 这一节——拿全校点击量凑一个「常用」，那不是他的常用。
+          // 这一块——拿全校点击量凑一个「常用」，那不是他的常用。
           if (favorites.isNotEmpty) ...[
-            _SectionLabel(text: l10n.servicesFrequent),
             for (var i = 0; i < favorites.length; i++)
               RucGroupedItem(
                 first: i == 0,
                 last: i == favorites.length - 1,
                 child: ServiceRow(service: favorites[i]),
               ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  pageInset + Gap.xs, Gap.l, pageInset + Gap.xs, 0),
+              child: Text(
+                l10n.servicesFavoritesNote,
+                style: context.type.rowMeta.copyWith(color: context.colors.textTertiary),
+                textAlign: TextAlign.center,
+              ),
+            ),
           ],
         ]),
       ),
@@ -230,9 +250,12 @@ class _SectionLabel extends StatelessWidget {
 ///
 /// 长按一枚：固定到「今天」，成为那里的一块磁贴。
 class _FeatureGrid extends StatelessWidget {
-  const _FeatureGrid({required this.features});
+  const _FeatureGrid({required this.features, required this.badges});
 
   final List<AppFeature> features;
+
+  /// 按功能 id 标在图标右上角的数，见 [_ServicesPageState._badges]。
+  final Map<String, int> badges;
 
   @override
   Widget build(BuildContext context) {
@@ -254,6 +277,7 @@ class _FeatureGrid extends StatelessWidget {
                 builder: (context, open) => _FeatureIcon(
                   icon: feature.icon,
                   label: feature.label(l10n),
+                  badge: badges[feature.id],
                   onTap: () => feature.open(context),
                   onLongPress: open,
                 ),
@@ -272,11 +296,15 @@ class _FeatureIcon extends StatelessWidget {
     required this.label,
     required this.onTap,
     required this.onLongPress,
+    this.badge,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
+
+  /// 右上角的数；没有就不标。
+  final int? badge;
 
   final VoidCallback onLongPress;
 
@@ -291,18 +319,151 @@ class _FeatureIcon extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: Gap.s),
         child: Column(
           children: [
-            Container(
-              width: 48,
-              height: 48,
-              decoration:
-                  BoxDecoration(color: c.surfaceMuted, shape: BoxShape.circle),
-              child: Icon(icon, size: 22, color: c.textPrimary),
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                      color: c.surfaceMuted, shape: BoxShape.circle),
+                  child: Icon(icon, size: 22, color: c.textPrimary),
+                ),
+                // 骑在圆的右上沿：左边从圆心往右 12，上边比圆高出 4。
+                if (badge case final int count)
+                  Positioned(
+                    left: 36,
+                    top: -4,
+                    child: Container(
+                      constraints:
+                          const BoxConstraints(minWidth: 18, minHeight: 18),
+                      padding: const EdgeInsets.symmetric(horizontal: 5),
+                      alignment: Alignment.center,
+                      decoration: ShapeDecoration(
+                          color: c.brand, shape: const StadiumBorder()),
+                      // 字用页面底色而不是白：深色主题下 brand 提亮成了粉色，压白字
+                      // 读不清。
+                      child: Text('$count',
+                          style: context.type.figureS.copyWith(
+                              fontSize: 11, height: 1, color: c.surface)),
+                    ),
+                  ),
+              ],
             ),
             const SizedBox(height: Gap.s - 1),
             Text(label,
                 style: context.type.rowMeta.copyWith(color: c.textPrimary),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 「在别处」的一项：不占图标，但有人会搜的东西。说明写它平时在哪，点了直接打开。
+class _Elsewhere {
+  const _Elsewhere({
+    required this.icon,
+    required this.name,
+    required this.where,
+    this.alias,
+    required this.open,
+  });
+
+  final IconData icon;
+  final String name;
+
+  /// 平时从哪里进，如「设置 › 提醒」。
+  final String where;
+
+  /// 不显示、只用来搜的别名：校园码也常被叫作付款码。
+  final String? alias;
+
+  /// 打开它。[origin] 是这一行在屏幕上的位置，助手从这里展开。
+  final void Function(BuildContext context, Rect origin) open;
+
+  bool matches(String query) =>
+      name.contains(query) ||
+      where.contains(query) ||
+      (alias?.contains(query) ?? false);
+}
+
+List<_Elsewhere> _elsewhere(L10n l10n, TodayNav nav) {
+  void reminders(BuildContext context, Rect _) => Navigator.of(context)
+      .push(MaterialPageRoute<void>(builder: (_) => const RemindersPage()));
+  return [
+    _Elsewhere(
+      icon: Icons.notifications_none_rounded,
+      name: l10n.servicesExamReminders,
+      where: l10n.servicesWhereReminders,
+      open: reminders,
+    ),
+    _Elsewhere(
+      icon: Icons.notifications_none_rounded,
+      name: l10n.servicesReminderSettings,
+      where: l10n.servicesWhereReminders,
+      open: reminders,
+    ),
+    _Elsewhere(
+      icon: Icons.event_outlined,
+      name: l10n.calendarSettingsTitle,
+      where: l10n.servicesWhereCalendar,
+      open: (context, _) => Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => const CalendarSyncPage())),
+    ),
+    _Elsewhere(
+      icon: Icons.auto_awesome_outlined,
+      name: l10n.assistantTitle,
+      where: l10n.servicesWhereAssistant,
+      open: (context, origin) => AssistantPage.open(context, nav, origin: origin),
+    ),
+    _Elsewhere(
+      icon: Icons.qr_code_2_rounded,
+      name: l10n.cardPayCode,
+      where: l10n.servicesWhereCard,
+      alias: l10n.servicesPayCodeAlias,
+      open: (context, _) => PayCodePage.open(context),
+    ),
+  ];
+}
+
+class _ElsewhereRow extends StatelessWidget {
+  const _ElsewhereRow({required this.entry});
+
+  final _Elsewhere entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return InkWell(
+      onTap: () {
+        final box = context.findRenderObject()! as RenderBox;
+        entry.open(context, box.localToGlobal(Offset.zero) & box.size);
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s),
+        child: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration:
+                  BoxDecoration(color: c.surfaceMuted, shape: BoxShape.circle),
+              child: Icon(entry.icon, size: 18, color: c.textPrimary),
+            ),
+            const SizedBox(width: Gap.m),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(entry.name, style: context.type.rowTitle),
+                  const SizedBox(height: 2),
+                  Text(entry.where, style: context.type.rowMeta),
+                ],
+              ),
+            ),
           ],
         ),
       ),

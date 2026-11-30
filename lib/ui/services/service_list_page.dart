@@ -9,40 +9,67 @@ import '../../l10n/l10n.dart';
 import '../../systems/portal/service_app.dart';
 import '../today/tiles/tile_specs.dart';
 import '../browser/browser.dart';
+import 'capabilities.dart';
 import 'pin_menu.dart';
 
-/// 「全部服务」：门户完整的服务清单。
+/// 「全部」：门户完整的服务清单，顶上一排分类筛选。
 ///
-/// 这是兜底的一层，不是第一入口。上一层按能力组织、终点逐步换成原生界面；这里
-/// 保留门户原样的三百多项，直接打开它自己的网页——我们还没做到的东西都能从这里
-/// 找到。
+/// 这是兜底的一层，不是第一入口。原生做好的功能在服务页上半；这里保留门户原样的
+/// 三百多项，直接打开它自己的网页——我们还没做到的东西都能从这里找到。
 ///
 /// **不建分类树。**学校自己的三十八个分类里，本人可办的三百多项中「其他事项」
-/// 一类就占了近半，照搬只会得到一个装不下东西的抽屉。这里按全校点击量排序，
-/// 找具体某一项靠上一层的搜索。
-class ServiceListPage extends StatelessWidget {
+/// 一类就占了近半，照搬只会得到一个装不下东西的抽屉。「全部」按全校点击量排序；
+/// 筛选用的是我们手挑的几个分类（[capabilities]），每类只列名单上的几项，长尾靠
+/// 服务页的搜索。
+class ServiceListPage extends StatefulWidget {
   const ServiceListPage({super.key, required this.services});
-
 
   /// 已经筛过 `allowed` 并排好序的清单。
   final List<ServiceApp> services;
 
   @override
+  State<ServiceListPage> createState() => _ServiceListPageState();
+}
+
+class _ServiceListPageState extends State<ServiceListPage> {
+  /// 选中的分类；为空是「全部」。
+  Capability? _filter;
+
+  @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
+    final shown = _filter?.entriesIn(widget.services) ?? widget.services;
     return Scaffold(
       body: RucMenuFocus(
         child: RucPage(
-          title: l10n.servicesAllEntry,
+          title: l10n.servicesSchool,
           slivers: [
+            SliverToBoxAdapter(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.m),
+                child: Row(
+                  children: [
+                    for (final capability in [null, ...capabilities]) ...[
+                      if (capability != null) const SizedBox(width: Gap.s),
+                      RucChip(
+                        label: capability?.label(l10n) ?? l10n.capabilityAll,
+                        selected: capability == _filter,
+                        onPressed: () => setState(() => _filter = capability),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
             SliverPadding(
               padding: const EdgeInsets.only(bottom: Gap.xxl),
               sliver: SliverList.builder(
-                itemCount: services.length,
+                itemCount: shown.length,
                 itemBuilder: (context, index) => RucGroupedItem(
                   first: index == 0,
-                  last: index == services.length - 1,
-                  child: ServiceRow(service: services[index]),
+                  last: index == shown.length - 1,
+                  child: ServiceRow(service: shown[index]),
                 ),
               ),
             ),
@@ -53,7 +80,7 @@ class ServiceListPage extends StatelessWidget {
   }
 }
 
-/// 学校服务清单里的一行。分类页、搜索结果、常用与「全部服务」共用。
+/// 学校服务清单里的一行。搜索结果、常用与「全部」共用。
 ///
 /// 长按：固定到「今天」，成为那里的一块快捷方式。
 class ServiceRow extends StatelessWidget {
