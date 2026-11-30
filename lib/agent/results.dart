@@ -204,13 +204,25 @@ class CourseEntry {
 
 /// 一个学期的成绩。
 class GradesCard extends AssistantCard {
-  const GradesCard({required this.term, required this.rows, required this.gpa});
+  const GradesCard({
+    required this.term,
+    required this.rows,
+    required this.gpa,
+    this.pending = const [],
+    this.mayBeWithheld = false,
+  });
 
   final String term;
   final List<GradeRow> rows;
 
   /// 学校系统给的这学期平均学分绩点；系统不给就是空。
   final String? gpa;
+
+  /// 本学期课表里有、还没登分的课。不是本学期或没取到课表时为空。
+  final List<String> pending;
+
+  /// 有没评教的课：[pending] 里可能有已经登分、只是评教前不给看的。
+  final bool mayBeWithheld;
 }
 
 class GradeRow {

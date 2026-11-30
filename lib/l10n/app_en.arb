@@ -1267,6 +1267,8 @@
   "assistantCardDay": "{weekday}, {d}",
   "assistantCardCredits": "{credits} credits",
   "assistantCardGpa": "Term GPA {gpa}",
+  "assistantCardPending": "Not graded yet: {courses}",
+  "assistantCardPendingWithheld": "Not graded yet or awaiting evaluation: {courses}",
   "assistantCardBalance": "Campus card",
   "assistantCardPower": "Dorm electricity",
   "assistantCardNotices": "Notices",

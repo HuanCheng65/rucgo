@@ -155,6 +155,15 @@ class _GradesCard extends StatelessWidget {
                 padding: const EdgeInsets.only(top: Gap.xs),
                 child: Text(l10n.assistantCardGpa(gpa), style: t.rowMeta),
               ),
+            if (card.pending.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: Gap.xs),
+                child: Text(
+                  (card.mayBeWithheld ? l10n.assistantCardPendingWithheld : l10n.assistantCardPending)(
+                      card.pending.join(l10n.listSeparator)),
+                  style: t.rowMeta,
+                ),
+              ),
           ],
         ),
       ),

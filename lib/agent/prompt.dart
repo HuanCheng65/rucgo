@@ -1,4 +1,5 @@
 import '../systems/portal/identity.dart';
+import 'terms.dart';
 import 'tool.dart';
 import 'tools/app_open.dart';
 import 'tools/ask_user.dart';
@@ -58,7 +59,7 @@ const _role = '''
 const _inputHead = '''
 <input_format>
 用户的每一条消息由几段标签组成：
-- <context>：发这条消息时的日期、星期、时刻和用户的身份。「明天」「周五」「这周」按这里的日期换算成具体日期。
+- <context>：发这条消息时的日期、星期、时刻和用户的身份。「明天」「周五」「这周」按这里的日期换算成具体日期。在读时还有本学期与今天是第几教学周；学期在各工具里都用这里的写法（写成「起始年-次年-序号」，序号 1 秋季学期或研究生第一学期，2 春季学期或研究生第二学期，3 寒假，4 国际小学期）。
 ''';
 
 const _inputMemory = '''
@@ -133,6 +134,7 @@ String identityName(StudyLevel? level) => switch (level) {
     };
 
 /// 一问的用户消息：会变的东西各用一个标签包好，用户原话放在 `<user_message>` 里。
+/// [term] 是本学期，取不到（不在读、没缓存过课表）就不写那一行。
 ///
 /// 这条消息随历史保存、原样再发，不再改写：下一问时它是前缀的一部分。[memory] 是
 /// 「关于你」索引（见 `memoryIndex`），关了记忆时为空、不出现 `<memory>`；开着但还没
@@ -143,9 +145,16 @@ String userMessage({
   required List<String> events,
   required String text,
   String? memory,
+  CurrentTerm? term,
 }) {
+  final week = term?.week == null ? '' : '，第 ${term!.week} 周';
+  final termLine = switch (term) {
+    null => '',
+    CurrentTerm(:final String code) => '本学期：$code（${term.term.name}）$week\n',
+    _ => '本学期：${term.term.name}$week\n',
+  };
   final parts = [
-    '<context>\n日期：${ymd(now)}（${weekdayName(now)}）\n时刻：${hm(now)}\n身份：${identityName(level)}\n</context>',
+    '<context>\n日期：${ymd(now)}（${weekdayName(now)}）\n时刻：${hm(now)}\n身份：${identityName(level)}\n$termLine</context>',
     if (memory != null) '<memory>\n${memory.isEmpty ? '（还没有记下关于这位用户的事）' : memory}\n</memory>',
     if (events.isNotEmpty) '<app_events>\n${events.map((e) => '- $e').join('\n')}\n</app_events>',
     '<user_message>\n$text\n</user_message>',

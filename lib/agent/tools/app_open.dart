@@ -32,7 +32,7 @@ class AppOpenTool extends AgentTool {
         'properties': {
           'target': {'type': 'string', 'enum': _targets.toList()},
           'ref': {'type': 'string', 'description': '查询工具给的编号，如 n_1、m_2、sp_3'},
-          'week': {'type': 'integer', 'description': '课表第几周'},
+          'week': {'type': 'integer', 'description': '课表第几周；「这周」「下周」按 <context> 里的教学周推'},
           'feature': {'type': 'string', 'enum': features.keys.toList()},
           'url': {'type': 'string', 'description': '网页地址，https 开头'},
           'title': {'type': 'string', 'description': '网页的名称'},

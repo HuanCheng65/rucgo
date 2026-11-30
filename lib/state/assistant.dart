@@ -23,11 +23,13 @@ import '../agent/results.dart';
 import '../agent/tools/ask_user.dart';
 import '../agent/tools/format.dart' show two;
 import '../agent/tool.dart';
+import '../agent/terms.dart';
 import '../systems/booking/booking.dart';
 import '../systems/booking/booking_site.dart';
 import '../systems/booking/space_catalog.dart';
 import '../systems/graduate/grades.dart';
 import '../systems/graduate/timetable.dart';
+import '../systems/graduate/timetable_source.dart';
 import '../systems/hall/engine.dart';
 import '../systems/hall/form.dart';
 import '../systems/hall/form_draft.dart';
@@ -239,6 +241,60 @@ class ProviderAssistantData implements AssistantData {
 
   @override
   Future<List<ReserveOrder>> communityOrders() => _get(reserveOrdersProvider.future);
+
+  @override
+  Future<({List<Term> terms, Term? current})> timetableTerms() async {
+    switch (await studyLevel()) {
+      case StudyLevel.undergraduate:
+        final repo = _container.read(undergraduateRepositoryProvider);
+        final terms = await repo.terms();
+        final code = repo.currentTermCode;
+        return (terms: terms, current: code == null ? null : terms.firstWhere((t) => t.code == code));
+      case StudyLevel.graduate:
+        // 研究生系统没有「本学期」的标记，课表页默认显示的第一个就是本学期。
+        final terms = await _container.read(graduateRepositoryProvider).terms();
+        return (terms: terms, current: terms.firstOrNull);
+      case final level:
+        throw StateError('当前身份（${level?.name ?? '未知'}）没有课表');
+    }
+  }
+
+  @override
+  Future<List<String>> termCourses(Term term) async {
+    final TimetableSource source = switch (await studyLevel()) {
+      StudyLevel.undergraduate => _container.read(undergraduateRepositoryProvider),
+      StudyLevel.graduate => _container.read(graduateRepositoryProvider),
+      final level => throw StateError('当前身份（${level?.name ?? '未知'}）没有课表'),
+    };
+    final timetable = (await source.timetable(term)).timetable;
+    return {for (final c in timetable.courses) c.courseName.trim()}.toList();
+  }
+
+  @override
+  Future<CurrentTerm?> cachedCurrentTerm(DateTime today) async {
+    final Term? current;
+    final TimetableSource source;
+    final String? Function(Term) code;
+    switch (await studyLevel()) {
+      case StudyLevel.undergraduate:
+        final repo = _container.read(undergraduateRepositoryProvider);
+        final terms = (await repo.cachedTerms())?.value;
+        final now = repo.currentTermCode;
+        current = terms == null || now == null ? null : terms.where((t) => t.code == now).firstOrNull;
+        source = repo;
+        code = undergradTermCode;
+      case StudyLevel.graduate:
+        final repo = _container.read(graduateRepositoryProvider);
+        current = (await repo.cachedTerms())?.value.firstOrNull;
+        source = repo;
+        code = graduateTermCode;
+      case _:
+        return null;
+    }
+    if (current == null) return null;
+    final timetable = (await source.cachedTimetable(current))?.value.timetable;
+    return CurrentTerm(term: current, code: code(current), week: timetable?.weekOf(today));
+  }
 
   @override
   Future<List<(Term, List<Grade>)>> graduateGrades() => _get(gradesProvider.future);
@@ -706,6 +762,14 @@ class AssistantChat extends Notifier<ChatState> {
       level = null;
     }
     final now = ref.read(assistantClockProvider)();
+    CurrentTerm? term;
+    try {
+      term = await data.cachedCurrentTerm(now);
+    } on Object {
+      // 本学期只是 <context> 里的一行，帮模型写对学期与周次；读不出缓存就不写，问到
+      // 学期相关的事时由工具现取、把真实的错误报出来。
+      term = null;
+    }
     // 卡片上的操作不在对话历史里，模型不知道，随这一问一起告诉它。
     final events = [..._unreported];
     _unreported.clear();
@@ -716,7 +780,7 @@ class AssistantChat extends Notifier<ChatState> {
         content: encodeToolResult({'answer': question, if (events.isNotEmpty) 'app_events': events}),
       );
     } else {
-      message = ChatMessage.user(userMessage(now: now, level: level, events: events, text: question, memory: index));
+      message = ChatMessage.user(userMessage(now: now, level: level, events: events, text: question, memory: index, term: term));
     }
     // 这条消息定下来就不再改：下一问时它是前缀的一部分。问题在结果补上的同时算答了：
     // 在那之前出错（设置不全），问题还留着，下一句话还是回答它。

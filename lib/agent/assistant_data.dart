@@ -16,6 +16,7 @@ import '../systems/smartcard/smartcard.dart';
 import '../systems/undergraduate/exams.dart';
 import '../systems/undergraduate/free_rooms.dart';
 import '../systems/undergraduate/transcript.dart';
+import 'terms.dart';
 
 /// 工具取数的口子。
 ///
@@ -38,6 +39,17 @@ abstract interface class AssistantData {
 
   /// 成长空间（办事大厅预约模块）的记录。
   Future<List<ReserveOrder>> communityOrders();
+
+  /// 课表的学期清单（新的在前）与本学期，学期代码是学校的写法。毕业了没有本学期时
+  /// [current] 为空。每次现取。
+  Future<({List<Term> terms, Term? current})> timetableTerms();
+
+  /// [term] 这学期课表里的课程名，去重。每次现取。
+  Future<List<String>> termCourses(Term term);
+
+  /// 本学期与 [today] 是第几教学周，只读本机缓存：拼每一问的 `<context>` 用，不为它
+  /// 发请求。没缓存过课表的学期清单、或者不在读，为空。
+  Future<CurrentTerm?> cachedCurrentTerm(DateTime today);
 
   Future<List<(Term, List<Grade>)>> graduateGrades();
   Future<UndergradTranscript> undergraduateTranscript();

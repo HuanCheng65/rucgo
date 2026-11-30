@@ -1,5 +1,6 @@
 import 'package:rucgo/agent/assistant_data.dart';
 import 'package:rucgo/agent/hall_filling.dart';
+import 'package:rucgo/agent/terms.dart';
 import 'package:rucgo/agent/tool.dart';
 import 'package:rucgo/state/smartcard.dart';
 import 'package:rucgo/systems/booking/booking.dart';
@@ -39,6 +40,9 @@ class FakeData implements AssistantData {
     this.reservationList,
     this.orders,
     this.gradList,
+    this.onTimetableTerms,
+    this.onTermCourses,
+    this.onCachedCurrentTerm,
     this.transcript,
     this.onNotices,
     this.filters,
@@ -97,6 +101,9 @@ class FakeData implements AssistantData {
   final Future<List<Reservation>> Function()? reservationList;
   final Future<List<ReserveOrder>> Function()? orders;
   final Future<List<(Term, List<Grade>)>> Function()? gradList;
+  final Future<({List<Term> terms, Term? current})> Function()? onTimetableTerms;
+  final Future<List<String>> Function(Term)? onTermCourses;
+  final Future<CurrentTerm?> Function(DateTime)? onCachedCurrentTerm;
   final Future<UndergradTranscript> Function()? transcript;
   final Future<NoticePage> Function(NoticeQuery, int)? onNotices;
   final Future<NoticeFilters> Function()? filters;
@@ -131,6 +138,12 @@ class FakeData implements AssistantData {
   Future<List<Reservation>> reservations() => _need(reservationList, 'reservations')();
   @override
   Future<List<ReserveOrder>> communityOrders() => _need(orders, 'communityOrders')();
+  @override
+  Future<({List<Term> terms, Term? current})> timetableTerms() => _need(onTimetableTerms, 'timetableTerms')();
+  @override
+  Future<List<String>> termCourses(Term term) => _need(onTermCourses, 'termCourses')(term);
+  @override
+  Future<CurrentTerm?> cachedCurrentTerm(DateTime today) => _need(onCachedCurrentTerm, 'cachedCurrentTerm')(today);
   @override
   Future<List<(Term, List<Grade>)>> graduateGrades() => _need(gradList, 'graduateGrades')();
   @override

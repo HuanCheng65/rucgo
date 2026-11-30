@@ -150,58 +150,140 @@ void main() {
   });
 
   group('grades_search', () {
-    final undergrad = FakeData(
-      level: () async => StudyLevel.undergraduate,
-      transcript: () async => const UndergradTranscript([
-        UndergradTerm(name: '2026-2027学年秋季学期', earnedCredits: 5, gpa: '3.70', gradedCredits: 5, gradedPoints: 18.5, courses: [
-          UndergradCourse(name: '数据结构', category: '', nature: '必修', credits: 3, score: '93', gradePoint: 4.0),
-          UndergradCourse(name: '体育', category: '', nature: '必修', credits: 2, score: '优', gradePoint: null),
-        ]),
-        UndergradTerm(name: '2025-2026学年春季学期', earnedCredits: 2, gpa: '3.30', gradedCredits: 2, gradedPoints: 6.6, courses: [
-          UndergradCourse(name: '线性代数', category: '', nature: '必修', credits: 2, score: '85', gradePoint: 3.3),
-        ]),
+    // 教务学期字典：代码就是统一写法，名字与成绩里的一致。
+    const fall = Term(code: '2026-2027-1', name: '2026-2027学年秋季学期');
+    const spring = Term(code: '2025-2026-2', name: '2025-2026学年春季学期');
+    const dictionary = [fall, spring];
+    const transcript = UndergradTranscript([
+      UndergradTerm(name: '2026-2027学年秋季学期', earnedCredits: 5, gpa: '3.70', gradedCredits: 5, gradedPoints: 18.5, courses: [
+        UndergradCourse(name: '数据结构', category: '', nature: '必修', credits: 3, score: '93', gradePoint: 4.0),
+        UndergradCourse(name: '体育', category: '', nature: '必修', credits: 2, score: '优', gradePoint: null),
       ]),
-    );
+      UndergradTerm(name: '2025-2026学年春季学期', earnedCredits: 2, gpa: '3.30', gradedCredits: 2, gradedPoints: 6.6, courses: [
+        UndergradCourse(name: '线性代数', category: '', nature: '必修', credits: 2, score: '85', gradePoint: 3.3),
+      ]),
+    ]);
+    FakeData undergradWith({
+      Term? current = fall,
+      UndergradTranscript grades = transcript,
+      Future<List<String>> Function(Term)? courses,
+      Future<({List<Term> terms, Term? current})> Function()? book,
+    }) =>
+        FakeData(
+          level: () async => StudyLevel.undergraduate,
+          transcript: () async => grades,
+          onTimetableTerms: book ?? () async => (terms: dictionary, current: current),
+          onTermCourses: courses ?? (_) async => ['数据结构', '体育', '操作系统', '毕业实习'],
+        );
+    final undergrad = undergradWith();
 
-    test('不给学期就给最近一个，带学期绩点与总绩点，配成绩卡', () async {
+    test('不给学期就是本学期：带学期代码、绩点与总绩点，pending 是本学期课表里还没登分的课', () async {
       final out = await const GradesSearchTool().run(args({}), contextWith(undergrad));
       final result = json(out);
-      expect(result['term'], '2026-2027学年秋季学期');
+      expect(result['term'], '2026-2027-1');
+      expect(result['term_name'], '2026-2027学年秋季学期');
       expect(result['gpa'], '3.70');
       expect(result['overall_gpa'], isNotNull);
       expect((result['courses'] as List).first, {'course': '数据结构', 'credits': 3, 'score': '93', 'grade_point': 4.0, 'category': '必修'});
+      expect(result['pending'], ['操作系统', '毕业实习']);
+      expect(result['note'], contains('pending'));
       final card = out.cards.single as GradesCard;
       expect(card.rows, hasLength(2));
+      expect(card.pending, ['操作系统', '毕业实习']);
+      expect(card.mayBeWithheld, isFalse);
     });
 
-    test('按课程名在所有学期里找；「全部」给逐学期汇总', () async {
-      final byCourse = json(await const GradesSearchTool().run(args({'course': '线性'}), contextWith(undergrad)));
-      expect((byCourse['matches'] as List).single['term'], '2025-2026学年春季学期');
-      final all = json(await const GradesSearchTool().run(args({'term': '全部'}), contextWith(undergrad)));
-      expect((all['terms'] as List).map((t) => t['courses']), [2, 1]);
+    test('本学期的课都登了分：pending 为空，说明都出了', () async {
+      final out = json(await const GradesSearchTool().run(args({}),
+          contextWith(undergradWith(courses: (_) async => ['数据结构', '体育']))));
+      expect(out['pending'], isEmpty);
+      expect(out['note'], '本学期课表里的课都已登分');
     });
 
-    test('研究生查研究生系统，不给平均绩点', () async {
-      final out = await const GradesSearchTool().run(
-        args({}),
-        contextWith(FakeData(
-          level: () async => StudyLevel.graduate,
-          gradList: () async => [
-            (
-              const Term(code: '20261', name: '2026-2027学年 第一学期'),
-              const [Grade(term: Term(code: '20261', name: ''), code: 'X', course: '高级计算机网络', category: '专业必修课', credits: 3, score: '93', scale: '百分制', passed: true, attempt: '首修', gradePoint: 4)],
-            ),
-          ],
-        )),
+    test('本学期一门都没登分：如实给 0 门，课都在 pending 里，不回落到上学期', () async {
+      const next = Term(code: '2026-2027-2', name: '2026-2027学年春季学期');
+      final data = undergradWith(
+        book: () async => (terms: const [next, fall, spring], current: next),
+        courses: (_) async => ['编译原理', '计算机网络'],
       );
+      final out = await const GradesSearchTool().run(args({}), contextWith(data));
       final result = json(out);
-      expect(result.containsKey('gpa'), isFalse);
-      expect((result['courses'] as List).single['course'], '高级计算机网络');
+      expect(result['term'], '2026-2027-2');
+      expect(result['courses'], isEmpty);
+      expect(result['pending'], ['编译原理', '计算机网络']);
+      final card = out.cards.single as GradesCard;
+      expect(card.rows, isEmpty);
+      expect(card.pending, ['编译原理', '计算机网络']);
+    });
+
+    test('有没评教的课：pending 里可能有已登分的，结果与卡片都说明', () async {
+      final data = undergradWith(grades: UndergradTranscript(transcript.terms, withheld: 1));
+      final out = await const GradesSearchTool().run(args({}), contextWith(data));
+      expect(json(out)['note'], contains('要先评教'));
+      expect((out.cards.single as GradesCard).mayBeWithheld, isTrue);
+    });
+
+    test('取不到本学期的课表：照常给成绩，missing 说明判断不了哪些课还没出', () async {
+      final out = json(await const GradesSearchTool().run(args({}),
+          contextWith(undergradWith(courses: (_) async => throw StateError('断网')))));
+      expect(out['term'], '2026-2027-1');
+      expect(out.containsKey('pending'), isFalse);
+      expect(out.containsKey('note'), isFalse);
+      expect((out['missing'] as List).single['what'], contains('本学期课表'));
+    });
+
+    test('取不到学期清单：成绩照给，本科学期没有代码，用学期名指；不算 pending', () async {
+      final out = json(await const GradesSearchTool().run(args({}),
+          contextWith(undergradWith(book: () async => throw StateError('断网')))));
+      expect(out['term'], isNull);
+      expect(out['term_name'], '2026-2027学年秋季学期');
+      expect(out.containsKey('pending'), isFalse);
+      expect((out['missing'] as List).single['what'], contains('学期清单'));
+    });
+
+    test('毕业了没有本学期：不给学期就是最近一个有成绩的学期，不算 pending', () async {
+      final out = json(await const GradesSearchTool().run(args({}), contextWith(undergradWith(current: null))));
+      expect(out['term'], '2026-2027-1');
+      expect(out.containsKey('pending'), isFalse);
+    });
+
+    test('按学期代码查别的学期；按课程名在所有学期里找；「全部」给逐学期汇总', () async {
+      final last = json(await const GradesSearchTool().run(args({'term': '2025-2026-2'}), contextWith(undergrad)));
+      expect(last['term_name'], '2025-2026学年春季学期');
+      expect(last.containsKey('pending'), isFalse);
+      final byCourse = json(await const GradesSearchTool().run(args({'course': '线性'}), contextWith(undergrad)));
+      expect((byCourse['matches'] as List).single['term'], '2025-2026-2');
+      final all = json(await const GradesSearchTool().run(args({'term': '全部'}), contextWith(undergrad)));
+      expect([for (final t in all['terms'] as List) (t['term'], t['courses'])], [('2026-2027-1', 2), ('2025-2026-2', 1)]);
+    });
+
+    test('研究生：学期代码换成统一写法，没见过的学期留原名、代码为 null，照样能按原名查', () async {
+      const third = Term(code: '20263', name: '2026-2027学年 第三学期');
+      const first = Term(code: '20261', name: '2026-2027学年 第一学期');
+      Grade grade(Term t, String course) => Grade(term: t, code: 'X', course: course, category: '专业必修课', credits: 3, score: '93', scale: '百分制', passed: true, attempt: '首修', gradePoint: 4);
+      final data = FakeData(
+        level: () async => StudyLevel.graduate,
+        gradList: () async => [
+          (third, [grade(third, '暑期调研')]),
+          (first, [grade(first, '高级计算机网络')]),
+        ],
+        onTimetableTerms: () async => (terms: const [first], current: first),
+        onTermCourses: (_) async => ['高级计算机网络', '机器学习'],
+      );
+      final out = json(await const GradesSearchTool().run(args({}), contextWith(data)));
+      expect(out['term'], '2026-2027-1');
+      expect(out.containsKey('gpa'), isFalse);
+      expect((out['courses'] as List).single['course'], '高级计算机网络');
+      expect(out['pending'], ['机器学习']);
+      final all = json(await const GradesSearchTool().run(args({'term': '全部'}), contextWith(data)));
+      expect([for (final t in all['terms'] as List) t['term']], [null, '2026-2027-1']);
+      final byName = json(await const GradesSearchTool().run(args({'term': '2026-2027学年第三学期'}), contextWith(data)));
+      expect((byName['courses'] as List).single['course'], '暑期调研');
     });
 
     test('没有这个学期、或者身份查不了成绩时说清楚', () async {
-      final miss = await runThrough(const GradesSearchTool(), undergrad, {'term': '2019'});
-      expect(miss.failure, contains('有成绩的学期是'));
+      final miss = await runThrough(const GradesSearchTool(), undergrad, {'term': '2019-2020-1'});
+      expect(miss.failure, contains('有成绩的学期是：2026-2027-1、2025-2026-2'));
       final other = await runThrough(const GradesSearchTool(), FakeData(level: () async => StudyLevel.other), {});
       expect(other.failure, contains('切换到学生身份'));
     });

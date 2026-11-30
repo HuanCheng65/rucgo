@@ -85,6 +85,10 @@ class UndergraduateRepository implements TimetableSource, CourseCatalog {
   @override
   Term defaultTerm(List<Term> terms) => defaultJwTerm(terms, _currentTerm);
 
+  /// 本学期的代码，读过学期清单（[terms] 或 [cachedTerms]）以后才有。毕业了是 null：
+  /// 这时 [defaultTerm] 给的是最后一个春季或秋季学期，不是本学期。
+  String? get currentTermCode => _currentTerm;
+
   /// 一个学期的整份课表：作息时间、排课、没排课的课、校历，四样一起存。
   @override
   Future<TermTimetable> timetable(Term term) async {
