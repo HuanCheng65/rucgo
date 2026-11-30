@@ -270,4 +270,5 @@ Future<void> markHallSeen(WidgetRef ref) async {
   await source.advance(applications, hallSeenCursor);
   await source.advance(applications, hallNotifiedCursor);
   ref.invalidate(hallChangesProvider);
+  ref.read(seenRevisionProvider.notifier).bump();
 }

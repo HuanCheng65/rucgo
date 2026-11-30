@@ -618,6 +618,7 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
     switch (result) {
       case AsyncData():
         _done = true;
+        await rememberRepairSubmitted(ref);
         await ref.read(repairDraftsProvider.notifier).remove(widget.kind);
         final place = form.body.where(isPlaceField).firstOrNull;
         if (place != null) await rememberRepairPlace(ref, _values.textOf(place).trim());

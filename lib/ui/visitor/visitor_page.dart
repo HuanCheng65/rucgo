@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' show DateFormat;
@@ -28,6 +30,10 @@ class VisitorPage extends ConsumerWidget {
     final l10n = L10n.of(context);
     final t = context.type;
     final now = DateTime.now();
+    // 打开过这一页的人，「今天」页才去看今天有没有访客。
+    ref.listen(visitorBookingsProvider, (_, next) {
+      if (next is AsyncData) unawaited(rememberVisitorUsed(ref));
+    });
 
     Widget label(String text) => Padding(
           padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.l, pageInset, Gap.m - 2),

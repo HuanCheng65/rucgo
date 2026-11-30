@@ -90,6 +90,25 @@ class Exam {
   final bool conflict;
 }
 
+/// 一场考试在哪天、几点到几点（相对那天零点）。
+typedef ExamSlot = ({DateTime day, Duration from, Duration to});
+
+/// 「2027-01-05 08:00-10:00」。服务端拼好的展示文字，只认这一种写法。
+final _examTime = RegExp(r'^(\d{4})-(\d{2})-(\d{2})\s+(\d{1,2}):(\d{2})\s*[-–~]\s*(\d{1,2}):(\d{2})$');
+
+/// 从 [Exam.time] 读出日子与起止。别的写法、日期或时刻不成立的读不懂，是 null：
+/// 那是展示文字，学校改了写法也照样能显示，用到时刻的地方各自决定读不懂怎么办。
+ExamSlot? examSlot(String time) {
+  final m = _examTime.firstMatch(time.trim());
+  if (m == null) return null;
+  int n(int i) => int.parse(m[i]!);
+  final day = DateTime(n(1), n(2), n(3));
+  final from = Duration(hours: n(4), minutes: n(5));
+  final to = Duration(hours: n(6), minutes: n(7));
+  if (day.month != n(2) || day.day != n(3) || to <= from || n(4) > 23 || n(6) > 23) return null;
+  return (day: day, from: from, to: to);
+}
+
 /// `findXsksapNew` 回的「场次 × 星期」表，摊成一串考试。
 ///
 /// 表本身就是时间顺序：行是「第一周上午、第一周下午、第二周上午……」，列是星期一

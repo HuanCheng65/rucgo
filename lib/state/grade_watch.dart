@@ -58,6 +58,19 @@ class PrefsWatchStore implements WatchStore {
       _prefs.setString(key(source, cursor), jsonEncode(value));
 }
 
+/// 「看过的」游标前移过几次（打开了我的申请、报修页）。
+///
+/// 替别处说「有了新结果」的地方（「今天」页的此刻）只看一眼手上的数据、不订阅数据
+/// 源（订阅了就会因为它而重取），游标前移了靠 watch 这个得知。
+final seenRevisionProvider = NotifierProvider<SeenRevision, int>(SeenRevision.new, name: 'seenRevision');
+
+class SeenRevision extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void bump() => state++;
+}
+
 /// 成绩的两个游标。设置存储要求事先列出所有键，见 [SettingKeys.all]。
 const gradesSeenCursor = 'seen';
 const gradesNotifiedCursor = 'notified';

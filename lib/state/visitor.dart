@@ -16,6 +16,20 @@ VisitorRepository _repo(Ref ref) {
   return ref.watch(visitorRepositoryProvider);
 }
 
+/// 用过访客预约（打开过访客页、提交过预约）。用过的人，「今天」页才去取访客预约。
+const visitorUsedKey = 'visitor.used';
+
+final visitorUsedProvider = Provider<bool>(
+  (ref) => ref.watch(preferencesProvider).getBool(visitorUsedKey) ?? false,
+  name: 'visitorUsed',
+);
+
+Future<void> rememberVisitorUsed(WidgetRef ref) async {
+  if (ref.read(visitorUsedProvider)) return;
+  await ref.read(preferencesProvider).setBool(visitorUsedKey, true);
+  ref.invalidate(visitorUsedProvider);
+}
+
 /// 自己发起的预约。访客会自己去网页上改：过了新鲜期，再打开时先画旧的、再重取，
 /// 见 [Sources.visitorBookings]。
 final visitorBookingsProvider = FutureProvider.autoDispose<List<VisitorBooking>>(

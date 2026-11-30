@@ -235,9 +235,6 @@ class ExamPlan {
   final List<({String key, String course, String time})> unreadable;
 }
 
-/// 「2027-01-05 08:00-10:00」。服务端拼好的展示文字，只认这一种写法。
-final _examTime = RegExp(r'^(\d{4})-(\d{2})-(\d{2})\s+(\d{1,2}):(\d{2})\s*[-–~]\s*(\d{1,2}):(\d{2})$');
-
 ExamPlan planExams(List<(ExamBatch, List<Exam>)> batches, L10n l10n) {
   final events = <PlannedEvent>[];
   final unreadable = <({String key, String course, String time})>[];
@@ -250,19 +247,12 @@ ExamPlan planExams(List<(ExamBatch, List<Exam>)> batches, L10n l10n) {
       if (!seen.add(key)) {
         throw StateError('「${batch.name}」里「${exam.className ?? exam.course}」有两场考试，认不出哪一场是哪一场');
       }
-      final m = _examTime.firstMatch(exam.time.trim());
-      if (m == null) {
+      final slot = examSlot(exam.time);
+      if (slot == null) {
         unreadable.add((key: key, course: exam.course, time: exam.time));
         continue;
       }
-      int n(int i) => int.parse(m[i]!);
-      final day = DateTime(n(1), n(2), n(3));
-      final from = Duration(hours: n(4), minutes: n(5));
-      final to = Duration(hours: n(6), minutes: n(7));
-      if (day.month != n(2) || day.day != n(3) || to <= from || n(4) > 23 || n(6) > 23) {
-        unreadable.add((key: key, course: exam.course, time: exam.time));
-        continue;
-      }
+      final (:day, :from, :to) = slot;
       events.add(PlannedEvent(
         key: key,
         title: l10n.calendarExamTitle(exam.course),

@@ -89,6 +89,21 @@ class WatchedSource<T extends Watched> {
     return diff(items, saved);
   }
 
+  /// 还没有游标时，把 [items] 现在的样子记成起点；有了就不动。
+  ///
+  /// 平时由 [changes] 在第一次比较时顺手记下。只看不写的地方（[peek]）要靠别处
+  /// 先记下起点，不然打开对应页面之前什么变化都看不出来。
+  Future<void> start(List<T> items, String cursor) async {
+    if (store.read(name, cursor) == null) await store.write(name, cursor, cursorOf(items));
+  }
+
+  /// 同 [changes]，但只看不写：没有游标时当作没有变化，也不把现在的样子记成起点。
+  /// 给建造途中要用、不能等的地方。
+  Changes<T> peek(List<T> items, String cursor) => switch (store.read(name, cursor)) {
+        final saved? => diff(items, saved),
+        null => const Changes.none(),
+      };
+
   /// 把游标前移到 [items] 现在的样子（看过了、推送过了）。
   Future<void> advance(List<T> items, String cursor) =>
       store.write(name, cursor, cursorOf(items));

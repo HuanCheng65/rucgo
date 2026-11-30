@@ -1258,7 +1258,7 @@ class IconTile extends StatelessWidget {
 
 /// 学期进度：第几周、下一个节点还有几天。数据见 [TermCalendar]。
 ///
-/// 「一览」平时已经写了第几周，这块侧重学期还剩多少、离考试周和放假多远。
+/// 日期下那一行平时已经写了第几周，这块侧重学期还剩多少、离考试周和放假多远。
 class WeekTile extends ConsumerWidget {
   const WeekTile({super.key, required this.extent});
 

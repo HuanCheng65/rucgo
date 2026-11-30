@@ -54,8 +54,6 @@ class TileSpec {
     required this.build,
     required this.open,
     this.level,
-    this.glance,
-    this.alwaysGlance = false,
     this.options = const [],
     this.refresh,
   });
@@ -77,13 +75,6 @@ class TileSpec {
   /// 这块此刻有多要紧，见 [TileLevel]。没有就一直是平常。数据还没到时也是平常：
   /// 不知道的事不该显得要紧。
   final TileLevel Function(Watch watch, TileConfig config)? level;
-
-  /// 页面上没放这块、它又紧急时，「一览」那一行写什么。不紧急返回 null。
-  final String? Function(Watch watch, L10n l10n)? glance;
-
-  /// 为 true 时，[glance] 有话就在一览里说：不管页面上放没放这块、紧不紧急，也不
-  /// 插进智能叠放。给整段时间都要记着的事，比如评教期。
-  final bool alwaysGlance;
 
   /// 这种磁贴能设置什么，见 [TileConfig]。没有就是空的，编辑时点它不弹设置。
   final List<TileOption> options;
@@ -166,8 +157,6 @@ TileSpec _infoTile(
   required Widget Function(TileExtent) build,
   required TileRefresh Function() refresh,
   TileLevel Function(Watch watch, TileConfig config)? level,
-  String? Function(Watch watch, L10n l10n)? glance,
-  bool alwaysGlance = false,
   List<TileOption> options = const [],
 }) {
   final f = _feature(id);
@@ -182,8 +171,6 @@ TileSpec _infoTile(
     build: build,
     open: (context, _) => f.open(context),
     level: level,
-    glance: glance,
-    alwaysGlance: alwaysGlance,
     options: options,
     refresh: refresh,
   );
@@ -202,7 +189,6 @@ final List<TileSpec> tileSpecs = [
     build: (extent) => ScheduleTile(extent: extent),
     open: (_, nav) async => nav.openTimetable(),
     level: scheduleLevel,
-    glance: scheduleGlance,
     // 课的颜色只读本机缓存的课表，不联网，不在这里。
     refresh: () => TileRefresh([scheduleOutlookProvider]),
   ),
@@ -272,7 +258,6 @@ final List<TileSpec> tileSpecs = [
     size: (4, 1),
     build: (extent) => ReservationsTile(extent: extent),
     level: reservationsLevel,
-    glance: reservationsGlance,
     refresh: () => TileRefresh([myReservationsProvider]),
   ),
   TileSpec(
@@ -286,7 +271,6 @@ final List<TileSpec> tileSpecs = [
     build: (extent) => BalanceTile(extent: extent),
     open: (_, nav) async => nav.openCard(),
     level: balanceLevel,
-    glance: balanceGlance,
     options: [balanceAlertOption],
     // 高两格时余额下面写着本月支出，那一份跟着重取。
     refresh: () => TileRefresh([
@@ -302,7 +286,6 @@ final List<TileSpec> tileSpecs = [
     size: (2, 2),
     build: (extent) => PowerTile(extent: extent),
     level: powerLevel,
-    glance: powerGlance,
     options: [powerAlertOption],
     refresh: () => TileRefresh([dormPowerProvider]),
   ),
@@ -327,7 +310,7 @@ final List<TileSpec> tileSpecs = [
     refresh: () => TileRefresh([examsProvider]),
   ),
   // 评教只在期末那三周有事，适合叠在别的磁贴下面：批次开着、还有没提交的课时进入
-  // 「注意」，最后三天算紧急。整个评教期一览都提醒，放没放这块都一样。
+  // 「注意」，最后三天算紧急。整个评教期「此刻」都提醒，放没放这块都一样。
   _infoTile(
     'evaluation',
     category: TileCategory.classes,
@@ -336,8 +319,6 @@ final List<TileSpec> tileSpecs = [
     size: (2, 2),
     build: (extent) => EvaluationTile(extent: extent),
     level: evaluationLevel,
-    glance: evaluationGlance,
-    alwaysGlance: true,
     refresh: () => TileRefresh([evaluationReminderProvider],
         roots: [evaluationBatchesProvider, evaluationRoundProvider]),
   ),

@@ -62,7 +62,7 @@ class RucPage extends StatefulWidget {
   /// 那个小标题。
   final Widget? largeTitle;
 
-  /// 大标题下面、跟着大标题一起滚走的内容，如「今天」页的一览、课表的更新时间。
+  /// 大标题下面、跟着大标题一起滚走的内容，如「今天」页日期下那一行、课表的更新时间。
   final Widget? header;
 
   /// 顶栏右侧的动作，用 [RucBarAction]。大标题展开与收起时都在同一个位置。

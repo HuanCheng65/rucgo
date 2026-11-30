@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -192,6 +194,7 @@ class _VisitorFormPageState extends ConsumerState<VisitorFormPage> {
     switch (result) {
       case AsyncData():
         ref.invalidate(visitorBookingsProvider);
+        unawaited(rememberVisitorUsed(ref));
         final messenger = ScaffoldMessenger.of(context);
         Navigator.of(context).pop();
         messenger.showRucSnackBar(l10n.visitorSubmitted);

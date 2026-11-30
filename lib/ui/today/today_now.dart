@@ -1,0 +1,505 @@
+/// 「今天」页日期下面的「此刻」：有始有终、到点要做的事，一件一张卡，横着排。
+///
+/// 有事才出现（展开），没事时页面与没有它一样。放什么：
+///
+/// - 下一节课：一小时内，十分钟内紧急。
+/// - 今天的预约：开始前半小时内（含进行中）紧急。
+/// - 评教：整个评教期都在，最后三天紧急。
+/// - 今天、明天的考试：一小时内（含进行中）紧急。
+/// - 办事大厅的申请有了结果：打开「我的申请」就不再说。
+/// - 余额、电量低到紧急。
+/// - 今天的访客：开始前半小时内（含进行中）紧急。
+/// - 报修有了结果：打开报修页就不再说。
+///
+/// **一件事只在一处出现：**放了对应磁贴的由磁贴自己说，这里不重复。评教例外，放没
+/// 放评教磁贴都在这里说。
+///
+/// **取数的规矩**（见 `state/sources.dart`）：替没放的磁贴说的那几样（课、预约、考试、
+/// 申请、余额、电量）只看手上已有的，不为此刻发请求，也不订阅（订阅了，过期以后回到
+/// 页面时会因为此刻而重取）。手上的东西多新才算数：课 12 小时（下一节按此刻现算）、
+/// 预约 15 分钟、考试 6 小时、申请 1 小时、余额与电量 3 小时（变化慢，旧值仍可信）。
+/// 评教照常去取；考试只在考试周前后去取（见 [examsDue]）；访客只对用过的人取，报修
+/// 只对在 App 里提交过的人取。
+library;
+
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+
+import '../../design/motion_kit.dart';
+import '../../design/tokens.dart';
+import '../../l10n/l10n.dart';
+import '../../state/academic.dart';
+import '../../state/booking.dart';
+import '../../state/evaluation.dart';
+import '../../state/grade_watch.dart';
+import '../../state/hall.dart';
+import '../../state/identity.dart';
+import '../../state/portal.dart';
+import '../../state/repair.dart';
+import '../../state/smartcard.dart';
+import '../../state/sources.dart';
+import '../../state/term_calendar.dart';
+import '../../state/today_tiles.dart';
+import '../../state/visitor.dart';
+import '../../systems/portal/identity.dart';
+import '../../systems/undergraduate/exams.dart';
+import '../../systems/visitor/visitor.dart';
+import '../booking/room_timeline.dart';
+import '../card/card_format.dart';
+import '../repair/repair_common.dart';
+import '../repair/repair_detail_page.dart';
+import '../visitor/visitor_page.dart';
+import 'tiles/tile_contents.dart' show tileGap;
+import 'tiles/tile_levels.dart';
+import 'tiles/tile_options.dart';
+import 'tiles/tile_specs.dart';
+import 'tiles/tile_surface.dart';
+import 'upcoming_reservations.dart';
+
+/// 此刻里的一件事。
+class NowItem {
+  const NowItem({
+    required this.key,
+    required this.icon,
+    required this.line,
+    required this.title,
+    required this.open,
+    required this.refresh,
+    this.urgent = false,
+    this.at,
+  });
+
+  /// 认人用：同一件事前后两次画出来是同一张卡。
+  final String key;
+  final IconData icon;
+
+  /// 第一行：是什么、什么时候，如「上课 · 8 分钟后」。
+  final String line;
+
+  /// 第二行，卡的主角：如「网络与通信 · 立德807」。
+  final String title;
+
+  /// 紧急：整张反色，排在最前。
+  final bool urgent;
+
+  /// 按它排先后；没有具体时刻的（有了结果、余额低）排在有时刻的后面。
+  final DateTime? at;
+
+  final Future<void> Function(BuildContext context, TodayNav nav) open;
+
+  /// 下拉刷新时重取什么：这件事背后的源。
+  final TileRefresh refresh;
+}
+
+/// 课、考试在手上的数据多久以内还算数。
+const _scheduleWithin = Duration(hours: 12);
+
+/// 余额、电量在手上的数据多久以内还算数：变化慢，比新鲜期放宽。
+const _slowWithin = Duration(hours: 3);
+
+/// 此刻要说的事，紧急的在前，其余按时间。[watch] 给要为此刻去取的源（评教、访客、
+/// 报修）；其余只看一眼，见库的说明。
+List<NowItem> nowItems(WidgetRef ref, L10n l10n, DateTime now) {
+  final placed = {for (final s in ref.watch(todayTilesProvider)) ...s.members};
+  // 手上的东西变了（取到了、失败了）、「看过的」前移了，就重新判断。
+  ref.watch(sourceLedgerProvider);
+  ref.watch(seenRevisionProvider);
+  final ledger = ref.read(sourceLedgerProvider.notifier);
+  T? peek<T>(FutureProvider<T> provider, {Duration? within}) =>
+      ledger.inHand(provider, within: within) ? ref.read(provider).value : null;
+
+  String line(String kind, String when) => l10n.nowLine(kind, when);
+  String clock(DateTime at) => DateFormat.Hm().format(at);
+  String until(DateTime start) {
+    final minutes = start.difference(now).inMinutes;
+    if (!start.isAfter(now)) return l10n.nowOngoing;
+    return minutes < 1 ? l10n.nowStarting : l10n.nowInMinutes(minutes);
+  }
+
+  final today = DateTime(now.year, now.month, now.day);
+  final tomorrow = today.add(const Duration(days: 1));
+  final items = <NowItem>[];
+
+  // 下一节课。课表磁贴自己会说。
+  if (!placed.contains('schedule')) {
+    final outlook = peek(scheduleOutlookProvider, within: _scheduleWithin);
+    // 「今天剩下的」是取的时候算的，这里按此刻从当天的全部课里重新找。
+    final todayDay = outlook?.days.where((d) => d.day == today).firstOrNull;
+    final next = (todayDay?.events.where((e) => !e.allDay && e.from.isAfter(now)).toList()
+          ?..sort((a, b) => a.from.compareTo(b.from)))
+        ?.firstOrNull;
+    if (next != null && next.from.difference(now) <= const Duration(hours: 1)) {
+      final name = ref.read(scheduleCoursesProvider).value?[next.title]?.course ?? next.title;
+      items.add(NowItem(
+        key: 'class:${next.from}',
+        icon: Icons.schedule_rounded,
+        line: line(l10n.nowClass, until(next.from)),
+        title: [name, if (next.location.isNotEmpty) next.location].join(' · '),
+        urgent: next.from.difference(now) <= const Duration(minutes: 10),
+        at: next.from,
+        open: (_, nav) async => nav.openTimetable(),
+        refresh: TileRefresh([scheduleOutlookProvider]),
+      ));
+    }
+  }
+
+  // 今天的预约。
+  if (!placed.contains('reservations')) {
+    final records = peek(myReservationsProvider);
+    for (final (r, isTomorrow) in upcomingReservations(records ?? const [], now: now)) {
+      if (isTomorrow) continue;
+      final start = r.date.add(r.from);
+      final soon = start.difference(now) <= const Duration(minutes: 30);
+      items.add(NowItem(
+        key: 'reservation:${r.site.system.id.name}:${r.id}',
+        icon: Icons.meeting_room_outlined,
+        line: line(l10n.nowReservation,
+            start.difference(now) <= const Duration(hours: 1) ? until(start) : clockText(r.from)),
+        title: r.roomName,
+        urgent: soon,
+        at: start,
+        open: tileSpec('reservations').open,
+        refresh: tileSpec('reservations').refresh!(),
+      ));
+    }
+  }
+
+  // 评教：放没放磁贴都说。
+  if (ref.watch(evaluationReminderProvider).value case final reminder?) {
+    final days = reminder.daysLeft(now);
+    items.add(NowItem(
+      key: 'evaluation:${reminder.batch.id}',
+      icon: Icons.rate_review_outlined,
+      line: line(l10n.nowEvaluation, evaluationDaysText(l10n, days)),
+      title: l10n.nowPending(reminder.pending.length),
+      urgent: reminder.urgent(now),
+      at: today.add(Duration(days: days + 1)),
+      open: tileSpec('evaluation').open,
+      refresh: tileSpec('evaluation').refresh!(),
+    ));
+  }
+
+  // 今天、明天的考试。考试周前后才去取，其余时候只看手上的。
+  if (!placed.contains('exams')) {
+    final batches = examsDue(ref, now)
+        ? ref.watch(examsProvider).value
+        : peek(examsProvider, within: Sources.exams.maxAge);
+    for (final (batch, exams) in batches ?? const <(ExamBatch, List<Exam>)>[]) {
+      for (final exam in exams) {
+        final slot = examSlot(exam.time);
+        if (slot == null || (slot.day != today && slot.day != tomorrow)) continue;
+        final start = slot.day.add(slot.from);
+        if (!slot.day.add(slot.to).isAfter(now)) continue;
+        items.add(NowItem(
+          key: 'exam:${batch.id}:${exam.className ?? exam.course}',
+          icon: Icons.edit_note_rounded,
+          line: line(
+              l10n.nowExam,
+              start.difference(now) <= const Duration(hours: 1)
+                  ? until(start)
+                  : slot.day == today
+                      ? l10n.nowToday(clock(start))
+                      : l10n.nowTomorrow(clock(start))),
+          title: [exam.course, ?exam.room].join(' · '),
+          urgent: start.difference(now) <= const Duration(hours: 1),
+          at: start,
+          open: tileSpec('exams').open,
+          refresh: tileSpec('exams').refresh!(),
+        ));
+      }
+    }
+  }
+
+  // 办事大厅的申请有了结果。
+  if (!placed.contains('applications')) {
+    final applications = peek(hallApplicationsProvider, within: Sources.hallApplications.maxAge);
+    if (applications != null) {
+      for (final a in worthTelling(ref.read(hallSourceProvider).peek(applications, hallSeenCursor))) {
+        items.add(NowItem(
+          key: 'application:${a.instId}',
+          icon: Icons.assignment_turned_in_outlined,
+          line: line(l10n.nowApplication, a.statusText),
+          title: a.name,
+          open: tileSpec('applications').open,
+          refresh: TileRefresh([hallApplicationsProvider]),
+        ));
+      }
+    }
+  }
+
+  // 余额、电量低到紧急。用磁贴的默认阈值判断。
+  Watch read = ref.read;
+  if (!placed.contains('balance')) {
+    final account = peek(cardAccountProvider, within: _slowWithin);
+    if (account != null && balanceLevel(read, TileConfig.none) == TileLevel.urgent) {
+      items.add(NowItem(
+        key: 'balance',
+        icon: Icons.account_balance_wallet_outlined,
+        line: line(l10n.nowBalance, l10n.nowLow),
+        title: yuanSign(account.balance),
+        urgent: true,
+        open: (_, nav) async => nav.openCard(),
+        refresh: TileRefresh([cardAccountProvider]),
+      ));
+    }
+  }
+  if (!placed.contains('power')) {
+    final kwh = peek(dormPowerProvider, within: _slowWithin)?.power?.kwh;
+    if (kwh != null && powerLevel(read, TileConfig.none) == TileLevel.urgent) {
+      items.add(NowItem(
+        key: 'power',
+        icon: Icons.bolt_rounded,
+        line: line(l10n.nowPower, l10n.nowLow),
+        title: l10n.tileOptKwh(NumberFormat('0.#').format(kwh)),
+        urgent: true,
+        open: tileSpec('power').open,
+        refresh: TileRefresh([dormPowerProvider]),
+      ));
+    }
+  }
+
+  // 今天的访客：只对用过访客预约的人去取。
+  if (ref.watch(visitorUsedProvider)) {
+    final bookings = ref.watch(visitorBookingsProvider).value ?? const <VisitorBooking>[];
+    for (final b in bookings) {
+      final day = DateTime(b.start.year, b.start.month, b.start.day);
+      if (!b.status.upcoming || day != today || !b.end.isAfter(now)) continue;
+      items.add(NowItem(
+        key: 'visitor:${b.orderId}',
+        icon: Icons.badge_outlined,
+        line: line(l10n.nowVisitor,
+            b.start.difference(now) <= const Duration(hours: 1) ? until(b.start) : clock(b.start)),
+        title: b.name,
+        urgent: b.start.difference(now) <= const Duration(minutes: 30),
+        at: b.start,
+        open: (context, _) =>
+            Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const VisitorPage())),
+        refresh: TileRefresh([visitorBookingsProvider]),
+      ));
+    }
+  }
+
+  // 报修有了结果：只对在 App 里提交过报修的人去取。
+  if (ref.watch(repairSubmittedProvider)) {
+    final tickets = ref.watch(repairTicketsProvider).value;
+    if (tickets != null) {
+      for (final t in repairNews(ref.read(repairSourceProvider).peek(tickets, repairSeenCursor))) {
+        items.add(NowItem(
+          key: 'repair:${t.processId}',
+          icon: Icons.build_outlined,
+          line: line(l10n.nowRepair, repairStateLabel(l10n, t.state)),
+          title: repairKindName(l10n, t.kind),
+          open: (context, _) => Navigator.of(context)
+              .push(MaterialPageRoute<void>(builder: (_) => RepairDetailPage(ticket: t))),
+          refresh: TileRefresh([repairTicketsProvider]),
+        ));
+      }
+    }
+  }
+
+  // 紧急的在前；其余按时间，没有时刻的在后。排序是稳定的，同一档里保持上面的次序。
+  int rank(NowItem i) => i.urgent ? 0 : (i.at == null ? 2 : 1);
+  final order = {for (final (i, item) in items.indexed) item: i};
+  return items
+    ..sort((a, b) {
+      final r = rank(a).compareTo(rank(b));
+      if (r != 0) return r;
+      final at = switch ((a.at, b.at)) {
+        (final x?, final y?) => x.compareTo(y),
+        _ => 0,
+      };
+      return at != 0 ? at : order[a]!.compareTo(order[b]!);
+    });
+}
+
+/// 考试快到了：本科身份，校历上的考试周还有 7 天以内开始，或者正在考试周。这时「今天」
+/// 页才为考试去取数，见 [Sources.exams]。校历本来就在取（日期下那一行要用），这一问
+/// 不花钱。
+bool examsDue(WidgetRef ref, DateTime now) {
+  if (ref.watch(accountProvider).value?.current.level != StudyLevel.undergraduate) return false;
+  final term = ref.watch(termCalendarProvider).value;
+  if (term == null) return false;
+  final today = DateTime(now.year, now.month, now.day);
+  final horizon = today.add(const Duration(days: 7));
+  return term.milestones
+      .any((m) => m.kind == MilestoneKind.exams && !m.end.isBefore(today) && !m.start.isAfter(horizon));
+}
+
+/// 此刻那一排卡。有事才展开，没事时不占地方。
+class TodayNow extends ConsumerStatefulWidget {
+  const TodayNow({super.key, required this.nav, required this.onShown});
+
+  final TodayNav nav;
+
+  /// 每画一次报一次此刻在说哪几件事（下拉刷新要重取它们背后的源）。
+  final ValueChanged<List<NowItem>> onShown;
+
+  /// 卡高。
+  static const cardHeight = 64.0;
+
+  /// 卡与卡之间。
+  static const spacing = Gap.s;
+
+  /// 不止一张时，每张比内容宽窄这么多，让右边露出下一张的一截。
+  static const peek = 40.0;
+
+  @override
+  ConsumerState<TodayNow> createState() => _TodayNowState();
+}
+
+class _TodayNowState extends ConsumerState<TodayNow> {
+  /// 「8 分钟后」随时间变，数据本身不变：每分钟重新算一次。
+  late final Timer _clock = Timer.periodic(const Duration(minutes: 1), (_) => setState(() {}));
+
+  @override
+  void initState() {
+    super.initState();
+    _clock;
+  }
+
+  @override
+  void dispose() {
+    _clock.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final items = nowItems(ref, L10n.of(context), ref.watch(sourceClockProvider)());
+    widget.onShown(items);
+    return RucExpand(
+      open: items.isNotEmpty,
+      builder: (context) => Padding(
+        padding: const EdgeInsets.only(bottom: tileGap),
+        child: _Row(items: items, nav: widget.nav),
+      ),
+    );
+  }
+}
+
+class _Row extends StatelessWidget {
+  const _Row({required this.items, required this.nav});
+
+  final List<NowItem> items;
+  final TodayNav nav;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+        final content = box.maxWidth - pageInset * 2;
+        final single = items.length == 1;
+        final width = single ? content : content - TodayNow.peek;
+        return SizedBox(
+          height: TodayNow.cardHeight,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: pageInset),
+            physics: single
+                ? const NeverScrollableScrollPhysics()
+                : _SnapPhysics(step: width + TodayNow.spacing),
+            itemCount: items.length,
+            separatorBuilder: (_, _) => const SizedBox(width: TodayNow.spacing),
+            itemBuilder: (context, i) => SizedBox(
+              key: ValueKey(items[i].key),
+              width: width,
+              child: _Card(item: items[i], nav: nav),
+            ),
+          ),
+        );
+      });
+}
+
+class _Card extends StatelessWidget {
+  const _Card({required this.item, required this.nav});
+
+  final NowItem item;
+  final TodayNav nav;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget card = Builder(builder: (context) {
+      final c = context.colors;
+      final t = context.type;
+      return Semantics(
+        button: true,
+        child: Material(
+          color: c.surface,
+          shape: rucShape(Radii.card),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => item.open(context, nav),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Gap.m + 2),
+              child: Row(
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(color: c.surfaceMuted, shape: BoxShape.circle),
+                    child: Icon(item.icon, size: 18, color: c.textPrimary),
+                  ),
+                  const SizedBox(width: Gap.m),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(item.line,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: t.cellTitle.copyWith(color: c.textSecondary)),
+                        const SizedBox(height: 2),
+                        Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.button),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    });
+    // 紧急的整张反色，同磁贴的紧急。
+    if (item.urgent) {
+      final inverse = context.colors.inverse;
+      card = Theme(
+        data: Theme.of(context).copyWith(extensions: [inverse, RucTypography.of(inverse)]),
+        child: card,
+      );
+    }
+    return card;
+  }
+}
+
+/// 横着滑时停在每张卡的起点（留着页面边距）。最后一张停在右边对齐。
+class _SnapPhysics extends ScrollPhysics {
+  const _SnapPhysics({required this.step, super.parent});
+
+  final double step;
+
+  @override
+  _SnapPhysics applyTo(ScrollPhysics? ancestor) => _SnapPhysics(step: step, parent: buildParent(ancestor));
+
+  @override
+  Simulation? createBallisticSimulation(ScrollMetrics position, double velocity) {
+    if ((velocity <= 0 && position.pixels <= position.minScrollExtent) ||
+        (velocity >= 0 && position.pixels >= position.maxScrollExtent)) {
+      return super.createBallisticSimulation(position, velocity);
+    }
+    var page = position.pixels / step;
+    if (velocity < -toleranceFor(position).velocity) {
+      page -= 0.5;
+    } else if (velocity > toleranceFor(position).velocity) {
+      page += 0.5;
+    }
+    final target = (page.roundToDouble() * step).clamp(position.minScrollExtent, position.maxScrollExtent);
+    if (target == position.pixels) return null;
+    return ScrollSpringSimulation(spring, position.pixels, target, velocity, tolerance: toleranceFor(position));
+  }
+
+  @override
+  bool get allowImplicitScrolling => false;
+}

@@ -3,11 +3,10 @@
 /// 只看已经取到的数据：还在取、取失败时一律是平常——不知道的事不该显得要紧。
 ///
 /// 电量、余额的阈值是磁贴自己的设置（[powerAlertOption]、[balanceAlertOption]）：
-/// 低于它提醒，低于它的一半算紧急。一览替没放的磁贴说话时用默认值。
+/// 低于它提醒，低于它的一半算紧急。「此刻」替没放的磁贴说话时用默认值。
 library;
 
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
-import 'package:intl/intl.dart';
 
 import '../../../l10n/l10n.dart';
 import '../../../state/booking.dart';
@@ -16,8 +15,6 @@ import '../../../state/grade_watch.dart';
 import '../../../state/hall.dart';
 import '../../../state/portal.dart';
 import '../../../state/smartcard.dart';
-import '../../booking/room_timeline.dart';
-import '../../card/card_format.dart';
 import '../upcoming_reservations.dart';
 import 'tile_options.dart';
 import 'tile_surface.dart';
@@ -98,49 +95,6 @@ TileLevel noticesLevel(Watch watch, TileConfig config) {
   final items = watch(noticePreviewProvider).value?.items;
   if (items == null) return TileLevel.calm;
   return items.any((n) => !n.read) ? TileLevel.attention : TileLevel.calm;
-}
-
-// ---------------------------------------------------------------------------
-// 一览：没放磁贴、又到了紧急的事，日期下面那一行说的话
-// ---------------------------------------------------------------------------
-
-/// 「8 分钟后 · 并行计算 · 公教二 2101」。不紧急就是 null。
-String? scheduleGlance(Watch watch, L10n l10n) {
-  if (scheduleLevel(watch, TileConfig.none) != TileLevel.urgent) return null;
-  final next = watch(scheduleOutlookProvider).requireValue.remaining.first;
-  final name = watch(scheduleCoursesProvider).value?[next.title]?.course ?? next.title;
-  final minutes = next.from.difference(DateTime.now()).inMinutes;
-  return [l10n.glanceInMinutes(minutes), name, if (next.location.isNotEmpty) next.location]
-      .join(' · ');
-}
-
-/// 「25 分钟后 · 图书馆研讨室 A302」，已经开始的写「进行中」。
-String? reservationsGlance(Watch watch, L10n l10n) {
-  if (reservationsLevel(watch, TileConfig.none) != TileLevel.urgent) return null;
-  final (first, _) = upcomingReservations(watch(myReservationsProvider).requireValue).first;
-  final minutes = first.date.add(first.from).difference(DateTime.now()).inMinutes;
-  final when = minutes > 0 ? l10n.glanceInMinutes(minutes) : l10n.glanceOngoing;
-  return '$when · ${clockText(first.from)} ${first.roomName}';
-}
-
-String? balanceGlance(Watch watch, L10n l10n) {
-  if (balanceLevel(watch, TileConfig.none) != TileLevel.urgent) return null;
-  return l10n.glanceBalance(yuanSign(watch(cardAccountProvider).requireValue.balance));
-}
-
-String? powerGlance(Watch watch, L10n l10n) {
-  if (powerLevel(watch, TileConfig.none) != TileLevel.urgent) return null;
-  final kwh = watch(dormPowerProvider).requireValue.power!.kwh;
-  return l10n.glancePower(NumberFormat('0.#').format(kwh));
-}
-
-/// 「还剩 5 天 · 评教 3 门未提交」，最后一天写「今天截止」。整个评教期都说，不只
-/// 最后三天，见 [TileSpec.alwaysGlance]。
-String? evaluationGlance(Watch watch, L10n l10n) {
-  final reminder = watch(evaluationReminderProvider).value;
-  if (reminder == null) return null;
-  return '${evaluationDaysText(l10n, reminder.daysLeft(DateTime.now()))} · '
-      '${l10n.glanceEvaluation(reminder.pending.length)}';
 }
 
 /// 「还剩 5 天」，最后一天「今天截止」。

@@ -19,6 +19,7 @@ import '../../state/today_tiles.dart';
 import '../me/me_page.dart';
 import 'tile_tip.dart';
 import 'today_glance.dart';
+import 'today_now.dart';
 import 'tiles/tile_board.dart';
 import 'tiles/tile_contents.dart' show tileGap;
 import 'tiles/tile_gallery.dart';
@@ -52,8 +53,8 @@ class _TodayPageState extends ConsumerState<TodayPage> {
   /// 正在改磁贴。返回键先退出编辑，不离开页面。
   bool _editing = false;
 
-  /// 一览此刻在替哪几块磁贴说话。一览每画一次报一次，下拉刷新时一起重取。
-  var _glance = const <String>[];
+  /// 「此刻」正在说的事。它每画一次报一次，下拉刷新时一起重取它们背后的源。
+  var _now = const <NowItem>[];
 
   /// 刚加的那一块，网格画出来后滚到它。
   String? _added;
@@ -109,8 +110,8 @@ class _TodayPageState extends ConsumerState<TodayPage> {
 
   /// 下拉刷新：看得见的东西强制重取一遍，不管过没过期。
   ///
-  /// 范围是放在页面上的每一块（叠放里没翻到的也算），加上一览此刻替没放的磁贴说着
-  /// 的事，再加一览那一行的校历。别的不碰：没放的磁贴不为一览去取。
+  /// 范围是放在页面上的每一块（叠放里没翻到的也算），加上「此刻」正在说的事，再加
+  /// 日期下那一行的校历。别的不碰：没放的磁贴不为「此刻」去取。
   ///
   /// 先把源头一齐丢掉，再等磁贴画的那几份：几块磁贴共用一个源头时，一个一个地
   /// refresh 会让它连着重取几次。旧值在新值到之前一直显示。
@@ -120,7 +121,8 @@ class _TodayPageState extends ConsumerState<TodayPage> {
     };
     final refreshes = [
       TileRefresh([termCalendarProvider]),
-      for (final id in {...placed, ..._glance}) ?tileSpec(id).refresh?.call(),
+      for (final id in placed) ?tileSpec(id).refresh?.call(),
+      for (final item in _now) item.refresh,
     ];
     for (final root in {for (final r in refreshes) ...r.roots}) {
       ref.invalidate(root);
@@ -159,7 +161,7 @@ class _TodayPageState extends ConsumerState<TodayPage> {
       child: RucPage(
         controller: widget.controller,
         title: l10n.todayDate(now),
-        header: TodayGlance(nav: widget.nav, onShown: (ids) => _glance = ids),
+        header: const TodayGlance(),
         onRefresh: _refresh,
         actions: [
           if (_editing)
@@ -183,7 +185,21 @@ class _TodayPageState extends ConsumerState<TodayPage> {
             ),
           ],
         ],
-        padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.xxl),
+        // 「此刻」那一排左右出血到屏幕边，页面边距由下面各块自己留。
+        padding: const EdgeInsets.only(bottom: Gap.xxl),
+        children: [
+          TodayNow(nav: widget.nav, onShown: (items) => _now = items),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: pageInset),
+            child: _board(l10n),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _board(L10n l10n) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _WithTip(
             shown: ref.watch(tileTipProvider) && !_editing,
@@ -222,9 +238,7 @@ class _TodayPageState extends ConsumerState<TodayPage> {
               ),
             ),
         ],
-      ),
-    );
-  }
+      );
 }
 
 /// 网格上浮着那条就地提示：挂在第一块（最上、最左的那块）磁贴下面，压在下面几块

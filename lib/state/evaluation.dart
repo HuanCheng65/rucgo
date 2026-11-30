@@ -63,7 +63,7 @@ final evaluationFormProvider = FutureProvider.autoDispose
 
 /// 「今天」页要提醒的评教：此刻开着的批次里还有没提交的课。
 ///
-/// 只是数据，不管画在哪：一览、磁贴都从这里读剩几天、几门、紧不紧急。
+/// 只是数据，不管画在哪：「此刻」、磁贴都从这里读剩几天、几门、紧不紧急。
 class EvaluationReminder {
   const EvaluationReminder({required this.round});
 

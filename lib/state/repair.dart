@@ -71,7 +71,16 @@ abstract final class RepairKeys {
   /// 上次提交时填的地点。
   static const lastPlace = 'repair.lastPlace';
 
-  static final all = {drafts, lastPlace, PrefsWatchStore.key('repair', repairNotifiedCursor)};
+  /// 在 App 里提交过报修。提交过的人，「今天」页才去取报修单。
+  static const submitted = 'repair.submitted';
+
+  static final all = {
+    drafts,
+    lastPlace,
+    submitted,
+    PrefsWatchStore.key('repair', repairNotifiedCursor),
+    PrefsWatchStore.key('repair', repairSeenCursor),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -80,6 +89,10 @@ abstract final class RepairKeys {
 
 /// 报修单的「推送过的」游标：后台发过通知、或在报修页上看到过，就前移。
 const repairNotifiedCursor = 'notified';
+
+/// 报修单的「看过的」游标：在报修页上看到过就前移。「今天」页说的「报修有了结果」
+/// 跟它比，后台发过通知的照样说，直到人打开报修页。
+const repairSeenCursor = 'seen';
 
 final repairSourceProvider = Provider<WatchedSource<RepairTicket>>(
   (ref) => WatchedSource('repair', PrefsWatchStore(ref.watch(preferencesProvider))),
@@ -92,9 +105,25 @@ List<RepairTicket> repairNews(Changes<RepairTicket> changes) => [
         if (t.state != RepairState.processing) t,
     ];
 
-/// 在报修页上看到了现在的样子：后台不必再为它们发通知。
-Future<void> markRepairsSeen(WidgetRef ref, List<RepairTicket> tickets) =>
-    ref.read(repairSourceProvider).advance(tickets, repairNotifiedCursor);
+/// 在报修页上看到了现在的样子：后台不必再为它们发通知，「今天」页也不再说。
+Future<void> markRepairsSeen(WidgetRef ref, List<RepairTicket> tickets) async {
+  final source = ref.read(repairSourceProvider);
+  await source.advance(tickets, repairNotifiedCursor);
+  await source.advance(tickets, repairSeenCursor);
+  ref.read(seenRevisionProvider.notifier).bump();
+}
+
+/// 在 App 里提交过报修。
+final repairSubmittedProvider = Provider<bool>(
+  (ref) => ref.watch(preferencesProvider).getBool(RepairKeys.submitted) ?? false,
+  name: 'repairSubmitted',
+);
+
+Future<void> rememberRepairSubmitted(WidgetRef ref) async {
+  if (ref.read(repairSubmittedProvider)) return;
+  await ref.read(preferencesProvider).setBool(RepairKeys.submitted, true);
+  ref.invalidate(repairSubmittedProvider);
+}
 
 /// 本机的草稿。中途返回时存下，提交成功后删掉。
 class RepairDrafts extends Notifier<Map<RepairKind, RepairValues>> {

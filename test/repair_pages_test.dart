@@ -90,6 +90,15 @@ class _Prefs implements SharedPreferencesWithCache {
   @override
   Future<void> remove(String key) async => values.remove(key);
 
+  /// 提交过报修的标记。
+  final flags = <String, bool>{};
+
+  @override
+  bool? getBool(String key) => flags[key];
+
+  @override
+  Future<void> setBool(String key, bool value) async => flags[key] = value;
+
   @override
   dynamic noSuchMethod(Invocation invocation) => throw StateError('报修页不该用到 ${invocation.memberName}');
 }

@@ -8,6 +8,7 @@ import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/booking.dart';
 import 'package:rucgo/state/evaluation.dart';
 import 'package:rucgo/state/graduate.dart';
+import 'package:rucgo/state/grade_watch.dart';
 import 'package:rucgo/state/hall.dart';
 import 'package:rucgo/state/identity.dart';
 import 'package:rucgo/state/portal.dart';
@@ -109,6 +110,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     final loads = _Loads();
+    final prefs = _Prefs();
     final visible = ValueNotifier(true);
     var now = DateTime.now();
     // 各数据源照常走新鲜度，取数本身换成立刻给一份空的。
@@ -117,7 +119,7 @@ void main() {
       retry: (_, _) => null,
       observers: [loads],
       overrides: [
-        preferencesProvider.overrideWithValue(_Prefs()),
+        preferencesProvider.overrideWithValue(prefs),
         sourceClockProvider.overrideWithValue(() => now),
         scheduleOutlookProvider.overrideWith(
             (ref) => fake(ref, Sources.schedule, const ScheduleOutlook(allDay: [], remaining: []))),
@@ -157,6 +159,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
     final cold = loads.take();
+    // 冷启动那一遍取到申请时记下「看过的」起点：此刻只看不写，没有起点就看不出变化。
+    expect(prefs.values, contains(PrefsWatchStore.key('hall', hallSeenCursor)));
 
     Future<Map<String, int>> away(Duration gone) async {
       visible.value = false;

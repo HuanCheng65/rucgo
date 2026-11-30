@@ -54,10 +54,14 @@ void warmUp(ProviderContainer c) {
     cardAccountProvider,
     dormPowerProvider,
     myReservationsProvider,
-    hallApplicationsProvider,
   ]) {
     _fresh(c, provider).ignore();
   }
+  // 「此刻」看申请有没有新结果时只看不写，起点在这里记：没放「我的申请」磁贴、也没
+  // 打开过那一页的人，第一次取到时就把现在的样子当起点。
+  _fresh(c, hallApplicationsProvider)
+      .then((applications) => c.read(hallSourceProvider).start(applications, hallSeenCursor))
+      .ignore();
 }
 
 /// 取一遍。会话失效、要二次验证、连不上这三种是预料之中的，各自收在这里、返回结果；
