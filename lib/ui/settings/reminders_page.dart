@@ -95,6 +95,7 @@ class RemindersPage extends ConsumerWidget {
             label: l10n.reminderTimedLabel,
             children: [
               timed(ReminderKind.classes, l10n.reminderClasses),
+              timed(ReminderKind.exams, l10n.reminderExams),
               timed(ReminderKind.reservations, l10n.reminderReservations),
               timed(ReminderKind.activities, l10n.reminderActivities),
             ],

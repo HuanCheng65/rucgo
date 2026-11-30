@@ -83,8 +83,8 @@ void main() {
     }
     expect(find.text('跟随系统'), findsNWidgets(2));
     expect(find.text('3.0 MB'), findsOneWidget);
-    // 提醒默认开着上课、预约、活动、电量四项，余额低默认关。
-    expect(find.text('已开启 5 项'), findsOneWidget);
+    // 提醒默认开着上课、考试、预约、活动、电量、申请有结果六项，余额低默认关。
+    expect(find.text('已开启 6 项'), findsOneWidget);
     expect(find.text('1.0.0'), findsOneWidget);
     expect(find.byType(Switch), findsNothing);
   });

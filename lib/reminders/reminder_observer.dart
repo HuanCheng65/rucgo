@@ -9,6 +9,7 @@
 ///   了连同下周）。没放日程磁贴就取不到，上课提醒也就不排。
 /// - 预约：[myReservationsProvider]，「今天」页的预约磁贴与「我的预约」页。
 /// - 活动：[joinedActivitiesProvider]，只在活动页取，「今天」页上没有。
+/// - 考试：[examsProvider]，考试安排页，以及前台的定时取数（见 `background/refresh.dart`）。
 /// - 余额、电量：[cardAccountProvider]、[dormPowerProvider]。
 library;
 
@@ -16,6 +17,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../state/academic.dart';
 import '../state/activities.dart';
 import '../state/booking.dart';
 import '../state/portal.dart';
@@ -24,6 +26,7 @@ import '../state/smartcard.dart';
 import '../systems/activities/activity.dart';
 import '../systems/booking/booking.dart';
 import '../systems/smartcard/smartcard.dart';
+import '../systems/undergraduate/exams.dart';
 import 'reminder_scheduler.dart';
 
 final class ReminderObserver extends ProviderObserver {
@@ -72,6 +75,9 @@ final class ReminderObserver extends ProviderObserver {
       later(() => scheduler.syncReservations(value.value as List<Reservation>));
     } else if (provider == joinedActivitiesProvider) {
       later(() => scheduler.syncActivities(value.value as List<JoinedActivity>));
+    } else if (provider == examsProvider) {
+      final batches = value.value as List<(ExamBatch, List<Exam>)>;
+      later(() => scheduler.syncExams([for (final (_, exams) in batches) ...exams]));
     } else if (provider == cardAccountProvider) {
       final account = value.value as CardAccount;
       later(() => scheduler.checkBalance(

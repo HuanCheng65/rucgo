@@ -11,10 +11,11 @@ import '../l10n/l10n.dart';
 import '../systems/activities/activity.dart';
 import '../systems/booking/booking.dart';
 import '../systems/portal/schedule.dart';
+import '../systems/undergraduate/exams.dart';
 import '../ui/card/card_format.dart';
 
-/// 几类提醒。前三类按时刻排成闹钟；余额、电量在取到数据时越过阈值就发；新成绩、
-/// 申请有结果在后台取到时发。
+/// 几类提醒。上课、预约、活动、考试按时刻排成闹钟；余额、电量在取到数据时越过阈值
+/// 就发；新成绩、申请有结果在后台取到时发。
 ///
 /// 只往后加：编号段按序号算，改了顺序，已经排好的闹钟就认不出是哪一类了。
 enum ReminderKind {
@@ -24,12 +25,21 @@ enum ReminderKind {
   balance,
   power,
   grades,
-  applications;
+  applications,
+  exams;
 
-  /// 按时刻提醒的那几类。
-  bool get timed => index <= activities.index;
+  /// 按时刻提醒的那几类。考试排在阈值类之后（只能往后加），所以逐个列出，不按序号
+  /// 划界。
+  bool get timed => switch (this) {
+        ReminderKind.classes || ReminderKind.reservations || ReminderKind.activities || ReminderKind.exams =>
+          true,
+        ReminderKind.balance || ReminderKind.power || ReminderKind.grades || ReminderKind.applications => false,
+      };
 
   /// 这一类的通知编号从这里起。按编号段认类：取消一类时只取消这一段里的。
+  ///
+  /// 考试是第八类，编号段 800000 起。**再加第九类会落在 900000，与 [signInNoticeId]
+  /// 撞上**：到时要先把那条通知的编号挪出这套编号段。
   int get idBase => (index + 1) * 100000;
 
   bool owns(int id) => id >= idBase && id < idBase + 100000;
@@ -52,6 +62,7 @@ sealed class ReminderTarget {
         ['electricity'] => const OpenElectricity(),
         ['activity', final int id, final String name] => OpenActivity(id, name),
         ['grades'] => const OpenGrades(),
+        ['exams'] => const OpenExams(),
         ['payCode'] => const OpenPayCode(),
         ['scan'] => const OpenScan(),
         ['waterCode'] => const OpenWaterCode(),
@@ -91,6 +102,12 @@ class OpenGrades extends ReminderTarget {
   const OpenGrades();
   @override
   List<Object> get _parts => const ['grades'];
+}
+
+class OpenExams extends ReminderTarget {
+  const OpenExams();
+  @override
+  List<Object> get _parts => const ['exams'];
 }
 
 /// 以下三个只从桌面小组件点进来。
@@ -283,6 +300,79 @@ List<Reminder> planActivities({
       ),
   ]);
 }
+
+/// 从考试时间的文字里读出开考时刻：日期加其后第一个「时:分」。读不出返回 null。
+///
+/// 考试时间是服务端拼好的展示文字（`newformatkssj`），有考试的真实回包还没见过，
+/// 格式只能猜：「2026-12-25 08:30-10:30」「2026/12/25 08:30~10:30」
+/// 「2026年12月25日(星期四) 08:30-10:30」「2026-12-25(周四)08:30-10:30」都认。
+/// 读不出时不抛：一场考试的时间格式出乎意料，不该让其余考试的提醒都排不上。这一场
+/// 不排提醒，并记一条日志（见 `ReminderScheduler.syncExams`），等见到真实回包再补。
+DateTime? examStart(String time) {
+  final date = _examDate.firstMatch(time);
+  if (date == null) return null;
+  final clock = _examClock.firstMatch(time.substring(date.end));
+  if (clock == null) return null;
+  final year = int.parse(date.group(1)!);
+  final month = int.parse(date.group(2)!);
+  final day = int.parse(date.group(3)!);
+  final hour = int.parse(clock.group(1)!);
+  final minute = int.parse(clock.group(2)!);
+  if (hour > 23 || minute > 59) return null;
+  final at = DateTime(year, month, day, hour, minute);
+  // DateTime 会把 2 月 30 日悄悄进位成 3 月 2 日，进了位就是日期本身不成立。
+  if (at.month != month || at.day != day) return null;
+  return at;
+}
+
+/// 年、月、日，分隔符是「-」「/」「.」或「年」「月」（「日」可有可无）。
+final _examDate = RegExp(r'(\d{4})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})');
+
+/// 时:分，冒号可以是全角的。
+final _examClock = RegExp(r'(\d{1,2})\s*[:：]\s*(\d{2})');
+
+/// 考试：每场两条。考前一晚 20:00 一条，标题「明天 08:30 数值分析」，正文是考场与
+/// 座位；开考前 [lead] 一条，标题「08:30 数值分析」，正文「明德楼 0302 · 座位 23 ·
+/// 1 小时后开考」。考场、座位缺哪项省哪项。点开去考试安排页。
+///
+/// 时间读不出（[examStart] 为 null）的那几场不排，日志由调用方记。提前量至多两小时，
+/// 开考前那条总在前一晚 20:00 之后，两条时刻不会重合。
+///
+/// 考场、座位是排的时候写进通知的：之后改了考场，要等下次取到考试安排重排才会更新。
+List<Reminder> planExams({
+  required L10n l10n,
+  required List<Exam> exams,
+  required Duration lead,
+  required DateTime now,
+}) {
+  final leadBody = l10n.reminderExamBody(reminderLeadText(l10n, lead));
+  return _number(ReminderKind.exams, now, [
+    for (final e in exams)
+      if (examStart(e.time) case final start?) ...[
+        (
+          at: DateTime(start.year, start.month, start.day - 1, 20),
+          title: l10n.reminderExamEveTitle(_clock(start), e.course),
+          body: switch (_examPlace(l10n, e)) {
+            [] => l10n.reminderExamNoRoom,
+            final place => place.join(' · '),
+          },
+          target: const OpenExams(),
+        ),
+        (
+          at: start.subtract(lead),
+          title: '${_clock(start)} ${e.course}',
+          body: [..._examPlace(l10n, e), leadBody].join(' · '),
+          target: const OpenExams(),
+        ),
+      ],
+  ]);
+}
+
+/// 考场与座位，有哪项写哪项。
+List<String> _examPlace(L10n l10n, Exam e) => [
+      ?e.room,
+      if (e.seat case final seat?) l10n.reminderExamSeat(seat),
+    ];
 
 /// 余额低：「余额 ¥12.40」「低于 ¥20.00」。
 Reminder balanceReminder(L10n l10n, {required int cents, required int below, required DateTime now}) =>

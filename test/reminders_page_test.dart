@@ -35,19 +35,23 @@ void main() {
     return scheduler;
   }
 
-  testWidgets('默认值照方案：三类按时刻的开着，余额关、电量开，阈值随磁贴；申请有结果开着', (tester) async {
+  testWidgets('默认值照方案：四类按时刻的开着，余额关、电量开，阈值随磁贴；申请有结果开着', (tester) async {
     await show(tester, FakeNotifications(), MemoryPrefs());
 
-    for (final text in ['上课前', '预约开始前', '参与的活动开始前', '一卡通余额低于', '宿舍电量低于']) {
+    for (final text in ['上课前', '考试前', '预约开始前', '参与的活动开始前', '一卡通余额低于', '宿舍电量低于']) {
       expect(find.text(text), findsOneWidget);
     }
     expect(find.text('10 分钟'), findsOneWidget);
     expect(find.text('30 分钟'), findsOneWidget);
-    expect(find.text('1 小时'), findsOneWidget);
+    // 考试与活动的提前量默认都是 1 小时。
+    expect(find.text('1 小时'), findsNWidgets(2));
     expect(find.text('¥20.00'), findsOneWidget);
     expect(find.text('10 kWh'), findsOneWidget);
+    // 考试排在上课之后。
+    expect(tester.getTopLeft(find.text('考试前')).dy, greaterThan(tester.getTopLeft(find.text('上课前')).dy));
+    expect(tester.getTopLeft(find.text('考试前')).dy, lessThan(tester.getTopLeft(find.text('预约开始前')).dy));
     final switches = tester.widgetList<Switch>(find.byType(Switch)).map((s) => s.value).toList();
-    expect(switches, [true, true, true, false, true, true]);
+    expect(switches, [true, true, true, true, false, true, true]);
     expect(find.text('申请有结果'), findsOneWidget);
     expect(find.text('通知未开启'), findsNothing);
   });

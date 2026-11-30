@@ -8,7 +8,9 @@ library;
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../auth/topology.dart';
 import '../net/http_client.dart';
+import '../state/academic.dart';
 import '../state/booking.dart';
 import '../state/dependencies.dart';
 import '../state/grade_watch.dart';
@@ -51,6 +53,21 @@ Future<RefreshOutcome> refreshAll(ProviderContainer c, {bool Function()? yieldTo
       if (level == StudyLevel.graduate) () => _grades(c),
       // 办事大厅的申请：状态变了就告诉一声。
       () => _applications(c),
+      // 考试安排：考试提醒。考试页平时不常开，只在那里取的话多半排不上。
+      //
+      // 只在前台取：教务的凭据在 WebView 的本地存储里，后台不碰 WebView，取不到（与
+      // 本科成绩同理）。研究生的考试不在本科教务里排，不取。
+      if (level == StudyLevel.undergraduate && c.read(sessionManagerProvider).webView)
+        () async {
+          try {
+            await _fresh(c, examsProvider);
+          } on SessionExpired catch (e) {
+            // 教务自己的登录态没了（门户还在，前面几步都取到了）：考试这次不更新，已排
+            // 的提醒留着，下次打开教务时会重新登录。不发「需要重新登录」：那条通知
+            // 点开去登录门户，帮不上教务。
+            if (e.system != undergraduateSystem) rethrow;
+          }
+        },
       // 预约放在最后：校友身份进不了预约系统（AccessDenied），那时没有预约可提醒。
       () async {
         try {

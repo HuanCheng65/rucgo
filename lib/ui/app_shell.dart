@@ -26,6 +26,7 @@ import 'card/card_page.dart';
 import 'card/pay_code_page.dart';
 import 'card/scan_flow.dart';
 import 'card/water_code_sheet.dart';
+import 'courses/exams_page.dart';
 import 'courses/grades_page.dart';
 import 'card/electricity_page.dart';
 import 'card/fee_sheets.dart';
@@ -154,6 +155,8 @@ class _AppShellState extends ConsumerState<AppShell>
         push(ActivityPage(id: id, name: name));
       case OpenGrades():
         push(const GradesPage());
+      case OpenExams():
+        push(const ExamsPage());
       // 付款码、扫一扫照常过验证：从桌面点进来与在 App 里点一样。
       case OpenPayCode():
         unawaited(PayCodePage.open(context));

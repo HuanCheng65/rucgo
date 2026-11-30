@@ -15,6 +15,7 @@ import '../l10n/l10n.dart';
 import '../systems/activities/activity.dart';
 import '../systems/booking/booking.dart';
 import '../systems/portal/schedule.dart';
+import '../systems/undergraduate/exams.dart';
 import 'notification_port.dart';
 import 'reminder_plan.dart';
 import 'reminder_settings.dart';
@@ -99,6 +100,19 @@ class ReminderScheduler {
     _latest[ReminderKind.activities] = (l10n, lead, now) =>
         planActivities(l10n: l10n, joined: joined, lead: lead, now: now);
     return _replan(ReminderKind.activities);
+  }
+
+  /// 取到考试安排时，[exams] 是各批次摊平的全部考试。
+  ///
+  /// 考试时间的格式还没见过真实回包（见 [examStart]），读不出的那几场不排提醒，在这里
+  /// 记一条日志，好对着原文补上格式。
+  Future<void> syncExams(List<Exam> exams) {
+    for (final e in exams) {
+      if (examStart(e.time) == null) debugPrint('考试「${e.course}」的时间读不出，不排提醒：${e.time}');
+    }
+    _latest[ReminderKind.exams] = (l10n, lead, now) =>
+        planExams(l10n: l10n, exams: exams, lead: lead, now: now);
+    return _replan(ReminderKind.exams);
   }
 
   /// 取到余额时。[below] 为 null 是磁贴上关了提醒。
