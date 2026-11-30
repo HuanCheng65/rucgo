@@ -83,6 +83,7 @@ Future<_FixedConfig> _show(
       conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
       assistantConfigProvider.overrideWith(() => notifier),
       assistantDataProvider.overrideWithValue((_) => data ?? _card),
+      siteDirectoryProvider.overrideWith((ref) async => testDirectory),
       if (model != null) chatModelFactoryProvider.overrideWithValue((_) => model),
       if (clock != null) assistantClockProvider.overrideWithValue(clock),
       // 默认拉不到模型清单：设置页照填的显示。

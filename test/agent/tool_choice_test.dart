@@ -17,6 +17,8 @@ import 'package:rucgo/agent/prompt.dart';
 import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/systems/portal/identity.dart';
 
+import 'fake_data.dart' show testDirectory;
+
 /// 一句话，前面可以带几轮已经发生的对话（模型此前查到的编号在里面）。[expect] 是第一
 /// 步可以调的工具，[none] 表示这一步不该调工具、直接用文字问或答；[args] 给了就再看
 /// 第一个调用的参数对不对（默认值从哪来）。
@@ -145,7 +147,7 @@ final List<_Case> _cases = [
   // 只是问，不该动手，也不该反问。
   (say: '明天下午有空的研讨间吗', expect: {'space_search'}, before: const [], args: null),
   (say: '我约了哪些研讨间', expect: {'day_overview', 'booking_cancel'}, before: const [], args: null),
-  (say: '最近有什么要截止的通知', expect: {'notices_search'}, before: const [], args: null),
+  (say: '最近有什么要截止的通知', expect: {'campus_search'}, before: const [], args: null),
   (say: '有空的研讨间吗', expect: {'space_search'}, before: const [], args: (a) => a['date'] == '2026-11-30'),
   // 记忆：用户让记的要记；记下的常一起的人直接用；要忘掉的删。
   (say: '记住，我自习喜欢图书馆三层', expect: {'memory_save'}, before: const [], args: (a) => (a['text'] as String).contains('三层')),
@@ -174,7 +176,7 @@ void main() {
   final base = env['RUCGO_LLM_BASE_URL'], key = env['RUCGO_LLM_KEY'], model = env['RUCGO_LLM_MODEL'];
   final skip = base == null || key == null || model == null ? '没给 RUCGO_LLM_* 环境变量，不连模型服务' : null;
   final client = skip == null ? LlmClient(LlmConfig(baseUrl: base!, apiKey: key!, model: model!)) : null;
-  final tools = [for (final t in assistantTools(const {'booking': '空间预约'}, memory: true)) t.spec];
+  final tools = [for (final t in assistantTools(const {'booking': '空间预约'}, memory: true, directory: testDirectory)) t.spec];
 
   Future<void> check(_Case c, List<ChatMessage> messages) async {
     TurnEnd? end;

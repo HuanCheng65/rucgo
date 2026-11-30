@@ -16,6 +16,7 @@ import '../systems/smartcard/smartcard.dart';
 import '../systems/undergraduate/exams.dart';
 import '../systems/undergraduate/free_rooms.dart';
 import '../systems/undergraduate/transcript.dart';
+import 'campus/session.dart';
 import 'terms.dart';
 
 /// 工具取数的口子。
@@ -59,6 +60,10 @@ abstract interface class AssistantData {
 
   /// 一条通知的正文。**门户会把它标成已读。**
   Future<NoticeDetail> noticeDetail(int id);
+
+  /// 取学校网站上的一页或一个附件，跟完跳转，原样给出字节。不登录、不判断会话：这些
+  /// 网站都是公开的。校外经 WebVPN 透明代理，地址不改写。
+  Future<CampusResponse> campusFetch(Uri url);
 
   Future<CardAccount> cardAccount();
 

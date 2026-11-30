@@ -13,6 +13,7 @@ library;
 import '../systems/hall/hall.dart';
 import '../systems/portal/notice.dart';
 import 'actions.dart';
+import 'campus/session.dart';
 import 'results.dart';
 
 // ---------------------------------------------------------------------------
@@ -153,6 +154,13 @@ class NoticeItem extends ViewItem {
   const NoticeItem(this.notice);
 
   final Notice notice;
+}
+
+/// 学校网站上的一页（全站搜索的一条结果），点了在内置浏览器里打开。
+class PageItem extends ViewItem {
+  const PageItem(this.page);
+
+  final CampusPage page;
 }
 
 /// 办事大厅的一个事项。

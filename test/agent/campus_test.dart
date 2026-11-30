@@ -1,0 +1,591 @@
+/// 校园检索：全站搜索的解析与去重、网页大纲、正文、附件、可读网址、站点目录。
+///
+/// 样本是 2026-12-01 用 curl 抓的真实页面（test/fixtures/campus/），list.xlsx 与
+/// no_text.pdf 是手工做的小文件。
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/campus/directory.dart';
+import 'package:rucgo/agent/campus/lines.dart';
+import 'package:rucgo/agent/campus/search.dart';
+import 'package:rucgo/agent/campus/session.dart';
+import 'package:rucgo/agent/chat.dart';
+import 'package:rucgo/agent/results.dart';
+import 'package:rucgo/agent/tool.dart';
+import 'package:rucgo/agent/tools/app_open.dart';
+import 'package:rucgo/agent/tools/campus_read.dart';
+import 'package:rucgo/agent/tools/campus_search.dart';
+import 'package:rucgo/systems/portal/notice.dart';
+
+import 'fake_data.dart';
+
+const _dir = 'test/fixtures/campus';
+
+List<int> _bytes(String name) => File('$_dir/$name').readAsBytesSync();
+
+/// 网址 → 样本文件与内容类型。
+final _site = <String, (String, String)>{
+  'https://ai.ruc.edu.cn/': ('ai_home.html', 'text/html'),
+  'https://ai.ruc.edu.cn/xwgg/xygg/index.htm': ('ai_xygg.html', 'text/html'),
+  'http://grs.ruc.edu.cn/xxfb/tzkx.htm': ('grs_tzkx.html', 'text/html'),
+  'http://grs.ruc.edu.cn/info/1033/3422.htm': ('vsb_article.html', 'text/html'),
+  'http://grs.ruc.edu.cn/system/_content/download.jsp?urltype=news.DownloadAttachUrl&owner=1420949611&wbfileid=7557213':
+      ('vsb_download.html', 'text/html;charset=UTF-8'),
+  'http://jiaowu.ruc.edu.cn/xsym/ksycjxs/tzgg/2345e8a047b444909ba9ed034796acb2.htm': ('gp_article.html', 'text/html'),
+  'http://jiaowu.ruc.edu.cn/docs/2026-11/c480284d1525419a97e54d51ba32ee95.docx':
+      ('jiaowu_attach.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'),
+  'http://jiaowu.ruc.edu.cn/docs/2026-11/991918dd13e248abaed35107dac0c4a7.pdf': ('no_text.pdf', 'application/pdf'),
+  'http://jiaowu.ruc.edu.cn/docs/2026-07/14e3bb9ec2a749d2931704022005bcc4.pdf': ('jiaowu_attach.pdf', 'application/pdf'),
+  'http://jiaowu.ruc.edu.cn/gnsz/sylb/tzggconfig/index.htm': ('jiaowu_tzgg.html', 'text/html'),
+  'http://zz.ruc.edu.cn/': ('zz_home.html', 'text/html'),
+  'http://zhbz.ruc.edu.cn/zhxx/index.htm': ('zhbz_redirect.html', 'text/html'),
+  'http://zhbz.ruc.edu.cn/zhxx/zhyw/index.htm': ('zhbz_zhyw.html', 'text/html'),
+  'http://grs.ruc.edu.cn/list.xlsx': ('list.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+};
+
+/// 一套能跑两个工具的上下文。[searchPage] 是全站搜索回的那一页；[fetched] 记下请求过的地址。
+({ToolBox box, ToolContext context, List<Uri> fetched}) _setup({
+  String searchPage = 'search_jiangxuejin.html',
+  List<Notice> portal = const [],
+  Map<String, String> extraPages = const {},
+  Future<NoticeDetail> Function(int)? detail,
+  Set<String> offline = const {},
+}) {
+  final fetched = <Uri>[];
+  final data = FakeData(
+    onCampusFetch: (url) async {
+      fetched.add(url);
+      if (offline.contains(url.host)) {
+        throw DioException(requestOptions: RequestOptions(path: '$url'), type: DioExceptionType.connectionError);
+      }
+      if (url.path == '/cms/web/search/index.jsp') {
+        return CampusResponse(url: url, status: 200, contentType: 'text/html;charset=UTF-8', bytes: _bytes(searchPage));
+      }
+      if (extraPages[url.toString()] case final String html) {
+        return CampusResponse(url: url, status: 200, contentType: 'text/html', bytes: utf8.encode(html));
+      }
+      final f = _site[url.toString()] ?? (throw StateError('测试没有准备 $url'));
+      return CampusResponse(url: url, status: 200, contentType: f.$2, bytes: _bytes(f.$1));
+    },
+    onNotices: (q, rows) async => NoticePage(items: portal, total: portal.length),
+    onDetail: detail,
+  );
+  final context = ToolContext(data: data, refs: RefTable(), now: DateTime(2026, 12, 1, 10));
+  final box = ToolBox([
+    CampusSearchTool(directory: testDirectory),
+    CampusReadTool(directory: testDirectory),
+    const AppOpenTool(features: {}),
+  ], context: context);
+  return (box: box, context: context, fetched: fetched);
+}
+
+Future<Map<String, dynamic>> _call(ToolBox box, String name, Map<String, Object?> args) async {
+  final run = await box.run(ToolCall(id: name, name: name, arguments: jsonEncode(args)));
+  return jsonDecode(run.content) as Map<String, dynamic>;
+}
+
+Future<Map<String, dynamic>> _read(ToolBox box, Map<String, Object?> args) => _call(box, 'campus_read', args);
+
+/// 先读一页（网址要在对话里出现过）。
+Future<Map<String, dynamic>> _open(({ToolBox box, ToolContext context, List<Uri> fetched}) s, String url,
+    [Map<String, Object?> more = const {}]) {
+  s.context.campus.allow(Uri.parse(url));
+  return _read(s.box, {'target': url, ...more});
+}
+
+Notice _notice(int id, String title, DateTime at, {Uri? external}) => Notice(
+      id: id,
+      articleId: id,
+      title: title,
+      org: '本科生院',
+      publishedAt: at,
+      pinned: false,
+      read: true,
+      external: external,
+    );
+
+void main() {
+  group('全站搜索', () {
+    test('解析一页结果：标题、站名、日期、地址、摘要与总页数', () {
+      final page = parseSearchPage(File('$_dir/search_jiangxuejin.html').readAsStringSync());
+      expect(page.hits, hasLength(10));
+      expect(page.pages, greaterThan(1));
+      final first = page.hits.first;
+      expect(first.title, '高瓴人工智能学院董冠霆获腾讯“青云奖学金”');
+      expect(first.site, '中国人民大学高瓴人工智能学院');
+      expect(first.date, DateTime(2026, 2, 3));
+      expect(first.url, Uri.parse('https://ai.ruc.edu.cn/xwgg/xyxw/20260203.html'));
+      expect(first.summary, startsWith('1 月 30 日'));
+    });
+
+    test('没有结果的页面给空表；认不出结果区时报错', () {
+      expect(parseSearchPage(File('$_dir/search_empty.html').readAsStringSync()).hits, isEmpty);
+      expect(() => parseSearchPage('<html><body>维护中</body></html>'), throwsFormatException);
+    });
+
+    test('新旧两站同一篇（地址不同、标题日期相同）只留一条', () {
+      final hits = parseSearchPage(File('$_dir/search_jiangxuejin.html').readAsStringSync()).hits;
+      final kept = dedupe([...hits, ...hits]);
+      expect(kept, hasLength(6));
+      expect(kept.where((h) => h.url.host == 'aiold.ruc.edu.cn'), isEmpty);
+    });
+
+    test('只沾了查询里一个字的结果去掉', () {
+      SearchHit hit(String title, String summary) =>
+          SearchHit(url: Uri.parse('http://x.ruc.edu.cn/$title'), title: title, site: '', date: null, summary: summary);
+      expect(relevant(hit('刘国光：在改革的实践中发展马克思主义经济理论', '学习'), '奖学金'), isFalse);
+      expect(relevant(hit('关于2026年下半年全国大学英语四、六级考试准考证打印', ''), '四六级准考证'), isTrue);
+      expect(deleted(hit('此文章已被删除', '')), isTrue);
+    });
+
+    test('请求按相关度、模糊匹配；since 换算成 3、6、12 个月或不限', () {
+      final url = searchUri(searchHosts.first, query: '奖学金', siteId: '0', months: 12, page: 2);
+      expect(url.queryParameters, containsPair('matchType', '1'));
+      expect(url.queryParameters, containsPair('sortField', 'relate'));
+      expect(url.queryParameters, containsPair('date', '12'));
+      expect(url.queryParameters, containsPair('page', '2'));
+      final today = DateTime(2026, 12, 1);
+      expect(monthsSince(null, today), 12);
+      expect(monthsSince(DateTime(2026, 11, 1), today), 3);
+      expect(monthsSince(DateTime(2026, 7, 1), today), 6);
+      expect(monthsSince(DateTime(2024, 1, 1), today), isNull);
+    });
+  });
+
+  group('campus_search', () {
+    test('门户通知在前，网页带站名与 n_ 编号；与门户同题同日的网页去掉', () async {
+      final s = _setup(portal: [
+        _notice(7, '高瓴人工智能学院2026年本科生综合类奖学金评审通知', DateTime(2026, 9, 15)),
+      ]);
+      final out = await _call(s.box, 'campus_search', {'query': '奖学金'});
+      final results = (out['results'] as List).cast<Map<String, dynamic>>();
+      expect(results.first, containsPair('site', '门户通知 · 本科生院'));
+      expect(results.first['id'], 'n_1');
+      expect(results.where((r) => r['title'] == '高瓴人工智能学院2026年本科生综合类奖学金评审通知'), hasLength(1));
+      expect(results, hasLength(6));
+      expect(results[1], containsPair('site', '中国人民大学高瓴人工智能学院'));
+      expect(out['view'], '<list refs="n_1 n_2 n_3 n_4 n_5"/>');
+      expect(s.context.refs.peek<CampusPage>('n_2')!.url.host, 'ai.ruc.edu.cn');
+      // 搜索结果的网址记为可读。
+      expect(s.context.campus.allowed(Uri.parse('https://ai.ruc.edu.cn/xwgg/xyxw/20260203.html')), isTrue);
+    });
+
+    test('site 用目录里的站点编号，新旧两站都搜，不再搜门户', () async {
+      final s = _setup();
+      await _call(s.box, 'campus_search', {'query': '奖学金', 'site': 'ai'});
+      final ids = {for (final u in s.fetched) u.queryParameters['siteID']};
+      expect(ids, {'9c8735631eaa4673aa1fdccfeb5674b5', '899f394ab4dd4a3eb491dae626e7d6ad'});
+    });
+
+    test('不在全站搜索里的单位：说明原因，给通知列表', () async {
+      final s = _setup();
+      final out = await _call(s.box, 'campus_search', {'query': '奖学金', 'site': 'grs'});
+      expect(out['note'], contains('不在全站搜索里'));
+      expect(out['read'], 'http://grs.ruc.edu.cn/xxfb/tzkx.htm');
+      expect(s.fetched, isEmpty);
+    });
+
+    test('挂搜索页的站连不上时换下一个', () async {
+      final s = _setup(offline: {'info.ruc.edu.cn'});
+      final out = await _call(s.box, 'campus_search', {'query': '奖学金'});
+      expect(out['results'], isNotEmpty);
+      expect(s.fetched.map((u) => u.host), contains('jiaowu.ruc.edu.cn'));
+    });
+
+    test('全站搜索取不到时照样给门户通知，写明缺了哪一路', () async {
+      final s = _setup(
+        offline: {for (final h in searchHosts) h.host},
+        portal: [_notice(1, '关于奖学金的通知', DateTime(2026, 11, 20))],
+      );
+      final run = await s.box.run(ToolCall(id: 'x', name: 'campus_search', arguments: '{"query":"奖学金"}'));
+      final out = jsonDecode(run.content) as Map<String, dynamic>;
+      expect(out['results'], hasLength(1));
+      expect((out['missing'] as List).single, containsPair('what', '学校网站'));
+      expect(run.output!.missing, {DataKind.pages});
+    });
+
+    test('since 之前发布的去掉；不给 query 时只列门户最新的通知，不搜网站', () async {
+      final s = _setup(portal: [_notice(1, '关于期末考试的通知', DateTime(2026, 11, 20))]);
+      final out = await _call(s.box, 'campus_search', {'query': '奖学金', 'since': '2026-07-01'});
+      final dates = [for (final r in (out['results'] as List).cast<Map<String, dynamic>>()) r['date'] as String];
+      expect(dates.where((d) => d.compareTo('2026-07-01') < 0), isEmpty);
+      expect(out['range'], '只搜了近 6 个月');
+      final latest = _setup(portal: [_notice(1, '关于期末考试的通知', DateTime(2026, 11, 20))]);
+      final listed = await _call(latest.box, 'campus_search', {});
+      expect((listed['results'] as List).single, containsPair('title', '关于期末考试的通知'));
+      expect(latest.fetched, isEmpty);
+      final bad = await _call(latest.box, 'campus_search', {'site': 'ai'});
+      expect(bad['error'], contains('只搜某个单位时要给 query'));
+    });
+
+    test('没有结果时提示怎么接着找', () async {
+      final s = _setup(searchPage: 'search_empty.html');
+      final out = await _call(s.box, 'campus_search', {'query': '不存在的东西'});
+      expect(out['note'], contains('site'));
+    });
+
+    test('工具说明里带着目录简版，逐字节稳定', () {
+      final a = CampusSearchTool(directory: testDirectory).description;
+      final b = CampusSearchTool(directory: SiteDirectory.parse(File('assets/agent/site_directory.json').readAsStringSync()))
+          .description;
+      expect(a, b);
+      expect(a, contains('jiaowu 本科生院（教务处、本科生考试办公室、教学发展中心）：本科教学的总管'));
+    });
+  });
+
+  group('网页大纲', () {
+    test('菜单折成一行，手机版那份近似的菜单只说一句；链接写成编号加路径提示', () async {
+      final s = _setup();
+      final out = await _open(s, 'https://ai.ruc.edu.cn/');
+      final text = out['content'] as String;
+      expect(out['mode'], '大纲');
+      expect(text, startsWith('[菜单 35 个链接：首页、学院概况、学院简介'));
+      expect(text, contains('](展开 m_1)'));
+      expect(text, contains('（菜单，和 m_1 基本相同，略）'));
+      expect(text, contains('[查看全部](l_15 xwgg/xygg)'));
+      // 栏目名是没写 alt 的图片，显示文件名。
+      expect(text, contains('# [图 tit-xygg]'));
+    });
+
+    test('太长时分段，末尾写明截在哪、后面还有什么、怎么翻', () async {
+      final s = _setup();
+      final first = await _open(s, 'https://ai.ruc.edu.cn/');
+      expect(first['content'], contains('（第 1 段，共 2 段。截在「'));
+      expect(first['content'], contains('用 part=2 看下一段'));
+      final second = await _read(s.box, {'target': 'https://ai.ruc.edu.cn/', 'part': 2});
+      expect(second['content'], contains('这是最后一段'));
+      expect(s.fetched, hasLength(1), reason: '翻段用缓存，不再请求');
+      final beyond = await _read(s.box, {'target': 'https://ai.ruc.edu.cn/', 'part': 3});
+      expect(beyond['error'], contains('part 应在 1 到 2 之间'));
+    });
+
+    test('scope 展开折起来的菜单，不再折叠', () async {
+      final s = _setup();
+      await _open(s, 'https://ai.ruc.edu.cn/');
+      final menu = await _read(s.box, {'target': 'm_1'});
+      expect(menu['mode'], startsWith('一块：菜单'));
+      expect(menu['content'], contains('[学院简介](l_'));
+      expect(menu['content'], isNot(contains('[菜单')));
+    });
+
+    test('同一页的链接再出现时编号不变', () async {
+      final s = _setup();
+      final home = await _open(s, 'https://ai.ruc.edu.cn/');
+      final list = await _open(s, 'https://ai.ruc.edu.cn/xwgg/xygg/index.htm');
+      expect(home['content'], contains('[2026-11-21 中国人民大学高瓴人工智能学院“X+人工智能”'));
+      final id = RegExp(r'“X\+人工智能”“博士\+硕士”双学位项目2026年遴选报名通知\]\((l_\d+)').firstMatch(home['content'] as String)![1];
+      expect(list['content'], contains('报名通知 近期'));
+      expect(list['content'], contains('($id)'));
+    });
+
+    test('超过 30 项的列表留前 25 项，剩下的用 b_ 展开；重复的块只出一次', () async {
+      final items = [for (var i = 1; i <= 40; i++) '<li>第 $i 项内容</li>'].join();
+      const block = '<div><p>这一段说明文字足够长，用来检验重复出现的整块只给一次，第二次只写一句略过，不再重复输出全部的内容。</p><p>第二段也有一些字，让整块超过六十个字。</p></div>';
+      final s = _setup(extraPages: {'http://test.ruc.edu.cn/a.htm': '<body><ul>$items</ul>$block$block</body>'});
+      final out = await _open(s, 'http://test.ruc.edu.cn/a.htm');
+      final text = out['content'] as String;
+      expect(text, contains('- 第 25 项内容'));
+      expect(text, isNot(contains('第 26 项内容')));
+      expect(text, contains('…还有 15 项（展开 b_1）'));
+      expect('这一段说明文字'.allMatches(text), hasLength(1), reason: text);
+      expect(text, contains('（和前面一块重复，略）'));
+      final all = await _read(s.box, {'target': 'b_1'});
+      expect(all['content'], contains('- 第 40 项内容'));
+    });
+
+    test('find 只回命中的行，表格行带表头', () async {
+      final s = _setup();
+      final out = await _open(s, 'http://jiaowu.ruc.edu.cn/xsym/ksycjxs/tzgg/2345e8a047b444909ba9ed034796acb2.htm',
+          {'find': '六级 入场时间'});
+      final rows = await _read(s.box, {'target': out['url'], 'find': '英语四级'});
+      expect(rows['content'], startsWith('表头：| 考试科目 | 入场时间 | 考试时间 |\n| 英语四级 | 8:10-9:00 | 9:00-11:20 |'));
+      final text = out['content'] as String;
+      expect(text, contains('| 考试科目 | 入场时间 | 考试时间 |\n| 英语六级 | 14:10-15:00 | 15:00-17:25 |'));
+      expect('考试科目'.allMatches(text), hasLength(1), reason: '表头只出一次');
+      expect(text, isNot(contains('考试地点安排')));
+      expect(out['find'], contains('只列出含「六级 入场时间」的'));
+      final none = await _read(s.box, {'target': out['url'], 'find': '不存在的词'});
+      expect(none['find'], '没有含「不存在的词」的行');
+    });
+
+    test('分段按行切，不从一行中间切开', () {
+      final lines = [for (var i = 0; i < 300; i++) TextLine('第 $i 行，${'字' * 20}')];
+      final parts = splitParts(lines);
+      expect(parts.length, greaterThan(1));
+      expect(parts.expand((p) => p), hasLength(300));
+      for (final p in parts) {
+        expect(p.map((l) => l.rendered.length + 1).reduce((a, b) => a + b), lessThanOrEqualTo(partChars));
+      }
+    });
+  });
+
+  group('正文', () {
+    test('博达文章：取 vsb_content，标题、日期，正文块外面的附件也列出来', () async {
+      final s = _setup();
+      final out = await _open(s, 'http://grs.ruc.edu.cn/info/1033/3422.htm');
+      expect(out['notice'], startsWith('以下是网页内容'));
+      expect(out['mode'], '正文');
+      expect(out['title'], '关于组织2025年度中国人民大学“求是学术－栋梁”项目结项工作的通知');
+      expect(out['date'], '2026-11-06');
+      expect(out['content'], startsWith('各项目负责人、学院（系）、书院：'));
+      // 拆在几个 span 里的字连起来，不插空格。
+      expect(out['content'], contains('2025年度'));
+      final attachments = (out['attachments'] as List).cast<Map<String, dynamic>>();
+      expect(attachments, hasLength(3));
+      expect(attachments.first['id'], 'a_1');
+      expect(attachments[1]['name'], endsWith('结项工作名单.xlsx'));
+      expect(out.containsKey('content_block'), isFalse);
+    });
+
+    test('Gpowersoft 文章：认 ArticleTitle 等标记，正文块按字数取并写明取的是哪块', () async {
+      final s = _setup();
+      final out = await _open(s, 'http://jiaowu.ruc.edu.cn/xsym/ksycjxs/tzgg/2345e8a047b444909ba9ed034796acb2.htm');
+      expect(out['title'], '关于2026年下半年全国大学英语四、六级考试准考证打印及有关要求的通知');
+      expect(out['column'], '通知公告');
+      expect(out['date'], '2026-11-30 15:48:00');
+      expect(out['content_block'], startsWith('正文是按字数取的：div.content'));
+      expect(out['content'], startsWith('2026年下半年北京地区全国大学英语四、六级考试定于'));
+      expect(out['content'], isNot(contains('辅修')), reason: '不带导航');
+    });
+
+    test('没有标记的页面从搜索结果读时，取文字最多的一块并给出其他候选', () async {
+      final article = '<div class="main">${'<p>这是正文的一段，讲清楚了申请的条件、材料和截止时间。</p>' * 8}</div>';
+      final nav = '<div class="nav">${[for (var i = 0; i < 10; i++) '<a href="/c$i.htm">栏目$i</a>'].join()}</div>';
+      final side = '<div class="side"><p>${'联系我们：电话 62510000，地址某楼某室。' * 6}</p></div>';
+      final page = '<html><head><title>某通知-某学院</title></head><body>$nav$article$side</body></html>';
+      final hit = Uri.parse('http://x.ruc.edu.cn/a.htm');
+      final s = _setup(extraPages: {'$hit': page});
+      s.context.refs.put('n', CampusSession.key(hit), CampusPage(url: hit, title: '某通知'));
+      s.context.campus.allow(hit);
+      final out = await _read(s.box, {'target': 'n_1'});
+      expect(out['mode'], '正文');
+      expect(out['content_block'], contains('div.main'));
+      expect(out['content_block'], contains('b_1 div.side'));
+      final other = await _read(s.box, {'target': 'n_1', 'scope': 'b_1'});
+      expect(other['content'], contains('联系我们'));
+    });
+
+    test('脚本跳转的栏目首页跟过去', () async {
+      final s = _setup();
+      final out = await _open(s, 'http://zhbz.ruc.edu.cn/zhxx/index.htm');
+      expect(out['url'], 'http://zhbz.ruc.edu.cn/zhxx/zhyw/index.htm');
+      expect(s.fetched.last.toString(), 'http://zhbz.ruc.edu.cn/zhxx/zhyw/index.htm');
+    });
+
+    test('按浏览器类型拼地址的跳转不跟（本科生院列表页）', () async {
+      final s = _setup();
+      final out = await _open(s, 'http://jiaowu.ruc.edu.cn/gnsz/sylb/tzggconfig/index.htm');
+      expect(out['url'], 'http://jiaowu.ruc.edu.cn/gnsz/sylb/tzggconfig/index.htm');
+      expect(out['content'], contains('关于2023级本科生申请辅修成绩认证的通知'));
+    });
+
+    test('门户通知：取详情接口的正文，附件给 a_ 编号', () async {
+      final s = _setup(
+        portal: [_notice(9, '寒假离校安排', DateTime(2026, 11, 28))],
+        detail: (id) async => NoticeDetail(
+          id: id,
+          articleId: id,
+          title: '寒假离校安排',
+          org: '学生工作部',
+          publishedAt: DateTime(2026, 11, 28),
+          categories: const [],
+          visitCount: 0,
+          contentHtml: '<p>请于 <b>1月10日</b>前完成离校登记。</p>',
+          attachments: [NoticeAttachment(name: '登记表.docx', url: Uri.parse('https://my.ruc.edu.cn/f/1.docx'))],
+        ),
+      );
+      await _call(s.box, 'campus_search', {'query': '离校'});
+      final out = await _read(s.box, {'target': 'n_1'});
+      expect(out['content'], '请于 1月10日前完成离校登记。');
+      expect(out['attachments'], [
+        {'id': 'a_1', 'name': '登记表.docx'},
+      ]);
+    });
+  });
+
+  group('附件', () {
+    test('docx 取段落与表格', () async {
+      final s = _setup();
+      await _open(s, 'http://jiaowu.ruc.edu.cn/xsym/ksycjxs/tzgg/2345e8a047b444909ba9ed034796acb2.htm');
+      final out = await _read(s.box, {'target': 'a_1'});
+      expect(out['mode'], '附件');
+      expect(out['title'], '附件1：考生守则');
+      expect(out['content'], contains('考生'));
+    });
+
+    test('带文字的 PDF 取出文字；取不出字的说明是扫描件', () async {
+      final s = _setup();
+      final pdf = Uri.parse('http://jiaowu.ruc.edu.cn/docs/2026-07/14e3bb9ec2a749d2931704022005bcc4.pdf');
+      s.context.campus.allow(pdf);
+      final out = await _read(s.box, {'target': '$pdf'});
+      expect(out['content'], contains('# 第 1 页'));
+      expect(out['content'], contains('各学院（系）教务老师联系方式'));
+      await _open(s, 'http://jiaowu.ruc.edu.cn/xsym/ksycjxs/tzgg/2345e8a047b444909ba9ed034796acb2.htm');
+      final scanned = await _read(s.box, {'target': 'a_2'});
+      expect(scanned['open_only'], contains('扫描件'));
+    });
+
+    test('xlsx 配合 find 只回命中行并带表头；不给 find 只列前几行', () async {
+      final s = _setup();
+      final url = Uri.parse('http://grs.ruc.edu.cn/list.xlsx');
+      s.context.campus.allow(url);
+      final hit = await _read(s.box, {'target': '$url', 'find': '2024104123'});
+      expect(hit['content'], '表头：| 序号 | 姓名 | 学号 | 学院 | 项目名称 |\n| 1 | 张同学 | 2024104123 | 信息学院 | 大模型检索偏差 |');
+      final all = await _read(s.box, {'target': '$url'});
+      expect(all['hint'], contains('find'));
+      expect(all['content'], contains('# 工作表 延期（2 行）'));
+      // 空格子占位，列对得上。
+      expect(all['content'], contains('| 1 | 王同学 |  | 信息学院 |'));
+    });
+
+    test('博达附件要验证码：说明原因，交给用户打开，不代填', () async {
+      final s = _setup();
+      await _open(s, 'http://grs.ruc.edu.cn/info/1033/3422.htm');
+      final out = await _read(s.box, {'target': 'a_1'});
+      expect(out['open_only'], contains('验证码'));
+      expect(out['url'], contains('download.jsp'));
+    });
+
+    test('旧版 doc、压缩包不下载，只给打开', () async {
+      final s = _setup(extraPages: {
+        'http://x.ruc.edu.cn/n.htm': '<body><a href="/f/申请表.doc">申请表.doc</a><a href="/f/材料.zip">材料.zip</a></body>',
+      });
+      await _open(s, 'http://x.ruc.edu.cn/n.htm');
+      final out = await _read(s.box, {'target': 'a_1'});
+      expect(out['open_only'], contains('读不了'));
+      expect(s.fetched, hasLength(1));
+    });
+
+    test('app_open 的 page 把网页或附件交给用户打开', () async {
+      final s = _setup();
+      await _open(s, 'http://grs.ruc.edu.cn/info/1033/3422.htm');
+      final run = await s.box.run(const ToolCall(id: 'o', name: 'app_open', arguments: '{"target":"page","ref":"a_1"}'));
+      final link = run.output!.links.single as WebLink;
+      expect(link.url.path, '/system/_content/download.jsp');
+      expect(link.title, startsWith('附件1：'));
+    });
+  });
+
+  group('能读哪些网址', () {
+    test('对话里没出现过的学校网址不读', () async {
+      final s = _setup();
+      final out = await _read(s.box, {'target': 'http://grs.ruc.edu.cn/info/1033/3412.htm'});
+      expect(out['error'], contains('没有在对话里出现过'));
+      expect(s.fetched, isEmpty);
+    });
+
+    test('校外网址与公众号文章不读', () async {
+      final s = _setup();
+      final out = await _read(s.box, {'target': 'https://mp.weixin.qq.com/s/abc'});
+      expect(out['error'], contains('不是学校网站'));
+      expect(out['error'], contains('公众号'));
+    });
+
+    test('目录里的网址可以直接读', () async {
+      final s = _setup();
+      final out = await _read(s.box, {'target': 'http://grs.ruc.edu.cn/xxfb/tzkx.htm'});
+      expect(out['content'], contains('关于组织2025年度中国人民大学“求是学术－栋梁”项目结项工作的通知'));
+    });
+
+    test('读过的页面里的链接、用户发来的链接可以读', () async {
+      final s = _setup();
+      await _open(s, 'http://grs.ruc.edu.cn/xxfb/tzkx.htm');
+      final viaLink = await _read(s.box, {'target': 'http://grs.ruc.edu.cn/info/1033/3422.htm'});
+      expect(viaLink['mode'], '正文');
+      final session = CampusSession()..allowFromText('帮我看看 https://ai.ruc.edu.cn/xwgg/xygg/index.htm 这个页面');
+      expect(session.allowed(Uri.parse('https://ai.ruc.edu.cn/xwgg/xygg/index.htm')), isTrue);
+    });
+
+    test('编号与跳转指向校外的也不读，只给打开', () async {
+      final s = _setup(extraPages: {
+        'http://x.ruc.edu.cn/go.htm': "<html><body><script>window.location.href='https://example.com/a';</script></body></html>",
+      });
+      await _open(s, 'http://jiaowu.ruc.edu.cn/gnsz/sylb/tzggconfig/index.htm');
+      final id = RegExp(r'暑假值班表\]\((l_\d+) mp\.weixin\.qq\.com\)')
+          .firstMatch((await _read(s.box, {'target': 'http://jiaowu.ruc.edu.cn/gnsz/sylb/tzggconfig/index.htm'}))['content'] as String)![1];
+      final wechat = await _read(s.box, {'target': id});
+      expect(wechat['open_only'], contains('公众号'));
+      expect(s.fetched.where((u) => u.host == 'mp.weixin.qq.com'), isEmpty);
+      final away = await _open(s, 'http://x.ruc.edu.cn/go.htm');
+      expect(away['open_only'], contains('example.com 不是学校网站'));
+      expect(s.fetched.where((u) => u.host == 'example.com'), isEmpty);
+    });
+
+    test('GBK 编码的旧页面说明读不了；没有文字的页面说明原因', () async {
+      final s = _setup(extraPages: {
+        'http://old.ruc.edu.cn/a.htm': '<html><head><meta http-equiv="Content-Type" content="text/html; charset=gb2312"></head><body>x</body></html>',
+        'http://app.ruc.edu.cn/': '<html><body><div id="app"></div><script src="/app.js"></script></body></html>',
+      });
+      final gbk = await _open(s, 'http://old.ruc.edu.cn/a.htm');
+      expect(gbk['error'], contains('GBK'));
+      final empty = await _open(s, 'http://app.ruc.edu.cn/');
+      expect(empty['open_only'], contains('脚本生成'));
+    });
+
+    test('编号不认得时说清楚', () async {
+      final s = _setup();
+      final out = await _read(s.box, {'target': 'l_99'});
+      expect(out['error'], contains('没有编号为 l_99 的内容'));
+    });
+  });
+
+  group('站点目录', () {
+    test('读出全部单位；简版一行一个', () {
+      expect(testDirectory.entries, hasLength(103));
+      final lines = testDirectory.brief.split('\n');
+      expect(lines, hasLength(103));
+      expect(lines.first, 'jiaowu 本科生院（教务处、本科生考试办公室、教学发展中心）：本科教学的总管：本科招生录取、培养方案、选课、考试与成绩、学籍、辅修与双学位、教室借用、教学日历。');
+    });
+
+    test('目录:<id> 给详细条目', () async {
+      final s = _setup();
+      final out = await _read(s.box, {'target': '目录:zz'});
+      final text = out['directory'] as String;
+      expect(text, startsWith('学生资助管理中心 · 管理服务 · http://zz.ruc.edu.cn/'));
+      expect(text, contains('通知列表：http://zz.ruc.edu.cn/tzgg/index.htm'));
+      expect(text, contains('常用表格：助学金申请表'));
+      expect(text, contains('上级单位：xsc 党委学生工作部'));
+      final grs = await _read(s.box, {'target': '目录：grs'});
+      expect(grs['directory'], contains('不在全站搜索里'));
+      final missing = await _read(s.box, {'target': '目录:nope'});
+      expect(missing['error'], contains('目录里没有 id 为「nope」的单位'));
+    });
+
+    test('字段不对时报错并写明是哪一条', () {
+      expect(
+        () => SiteDirectory.parse('[{"id":"x","name":"某单位","kind":"院系","home":"http://x.ruc.edu.cn/","search":{"siteIDs":[]}}]'),
+        throwsA(isA<FormatException>().having((e) => e.message, 'message', contains('第 1 条（x）的 does'))),
+      );
+    });
+  });
+
+  test('同一站点同时最多两个请求', () async {
+    final session = CampusSession();
+    final url = Uri.parse('http://a.ruc.edu.cn/');
+    var running = 0;
+    var peak = 0;
+    final gates = [for (var i = 0; i < 5; i++) Completer<void>()];
+    final tasks = [
+      for (final g in gates)
+        session.limit(url, () async {
+          running++;
+          peak = running > peak ? running : peak;
+          await g.future;
+          running--;
+        }),
+    ];
+    await Future<void>.delayed(Duration.zero);
+    expect(running, 2);
+    for (final g in gates) {
+      g.complete();
+      await Future<void>.delayed(Duration.zero);
+    }
+    await Future.wait(tasks);
+    expect(peak, 2);
+  });
+}

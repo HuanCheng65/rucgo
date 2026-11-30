@@ -20,6 +20,9 @@ enum DataKind {
   communityReservations,
   grades,
   notices,
+
+  /// 学校各网站上的网页（全站搜索的结果）。
+  pages,
   balance,
   trades,
   power,
@@ -47,10 +50,19 @@ class GradesTopic extends StepTopic {
   const GradesTopic();
 }
 
-class NoticesTopic extends StepTopic {
-  const NoticesTopic(this.query);
+/// 搜学校各网站与门户通知。[site] 是只搜某个单位时它的名称。
+class CampusSearchTopic extends StepTopic {
+  const CampusSearchTopic(this.query, {this.site});
 
   final String? query;
+  final String? site;
+}
+
+/// 读学校网站上的一页、一个附件或目录里的一个单位。[title] 取不到（编号不对）时为空。
+class CampusReadTopic extends StepTopic {
+  const CampusReadTopic(this.title);
+
+  final String? title;
 }
 
 class CardTopic extends StepTopic {
@@ -250,11 +262,12 @@ class BalanceCard extends AssistantCard {
   final double? kwh;
 }
 
-/// 几条通知，点了打开通知详情。
-class NoticesCard extends AssistantCard {
-  const NoticesCard(this.notices);
+/// 校园检索的结果：门户通知与学校各网站的网页混在一起，按给的顺序。
+class SearchResultsCard extends AssistantCard {
+  const SearchResultsCard(this.items);
 
-  final List<Notice> notices;
+  /// [NoticeItem] 或 [PageItem]。
+  final List<ViewItem> items;
 }
 
 /// 助手刚约下的一段空间，卡上能撤销。

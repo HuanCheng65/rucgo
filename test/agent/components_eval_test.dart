@@ -14,6 +14,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/agent_loop.dart';
+import 'package:rucgo/agent/campus/session.dart';
 import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/followups.dart';
 import 'package:rucgo/agent/llm_client.dart';
@@ -95,6 +96,12 @@ FakeData _data({required bool existing}) {
       MyDorm(building: DormBuilding(name: '品园3楼', group: '1'), floor: '4', room: DormRoom(id: '3-412')),
       Electricity(kwh: 23.6, pricePerKwh: 0.5),
     ),
+    onCampusFetch: (url) async => CampusResponse(
+      url: url,
+      status: 200,
+      contentType: 'text/html',
+      bytes: utf8.encode('<div class="searchInfoList"><ul></ul></div>'),
+    ),
     onNotices: (q, rows) async => NoticePage(items: [
       _notice(1, '关于开展 2026–2027 学年研究生学业奖学金评定工作的通知'),
       _notice(2, '寒假学生离校安全提醒'),
@@ -112,7 +119,7 @@ void main() {
   // 组件上。
   test('假数据：查明天、找研讨间、约下，编号与用例一致', () async {
     final context = ToolContext(data: _data(existing: false), refs: RefTable(), now: _now);
-    final box = ToolBox(assistantTools(const {'booking': '空间预约'}, memory: false), context: context);
+    final box = ToolBox(assistantTools(const {'booking': '空间预约'}, memory: false, directory: testDirectory), context: context);
     Future<Map<String, dynamic>> call(String name, Map<String, Object?> args) async =>
         jsonDecode((await box.run(ToolCall(id: name, name: name, arguments: jsonEncode(args)))).content) as Map<String, dynamic>;
     final day = await call('day_overview', {'date': '2026-12-01'});
@@ -127,13 +134,13 @@ void main() {
     expect(booked['view'], contains('<list title="同一时段还能约" refs="sp_2"/>'));
     final card = await call('card_overview', {});
     expect(card['view'], '<compare refs="bal_1 pw_1"/>');
-    final notices = await call('notices_search', {});
+    final notices = await call('campus_search', {'query': '离校'});
     expect(notices['view'], '<list refs="n_1 n_2"/>');
   });
 
   test('假数据：我约了哪些，已有的那条是 bk_1', () async {
     final context = ToolContext(data: _data(existing: true), refs: RefTable(), now: _now);
-    final box = ToolBox(assistantTools(const {'booking': '空间预约'}, memory: false), context: context);
+    final box = ToolBox(assistantTools(const {'booking': '空间预约'}, memory: false, directory: testDirectory), context: context);
     final out = jsonDecode((await box.run(ToolCall(id: 'c', name: 'booking_cancel', arguments: '{}'))).content) as Map<String, dynamic>;
     expect(out['view'], '<list refs="bk_1"/>');
   });
@@ -143,7 +150,7 @@ void main() {
     test('「$say」', () async {
       final client = LlmClient(LlmConfig(baseUrl: base!, apiKey: key!, model: model!));
       final context = ToolContext(data: _data(existing: say.contains('约了')), refs: RefTable(), now: _now);
-      final box = ToolBox(assistantTools(const {'booking': '空间预约'}, memory: false), context: context);
+      final box = ToolBox(assistantTools(const {'booking': '空间预约'}, memory: false, directory: testDirectory), context: context);
       final loop = AgentLoop(model: client, tools: box);
       final history = [
         ChatMessage.system(systemPrompt(memory: false)),

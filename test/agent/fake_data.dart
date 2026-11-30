@@ -1,4 +1,8 @@
+import 'dart:io';
+
 import 'package:rucgo/agent/assistant_data.dart';
+import 'package:rucgo/agent/campus/directory.dart';
+import 'package:rucgo/agent/campus/session.dart';
 import 'package:rucgo/agent/hall_filling.dart';
 import 'package:rucgo/agent/terms.dart';
 import 'package:rucgo/agent/tool.dart';
@@ -20,6 +24,9 @@ import 'package:rucgo/systems/smartcard/smartcard.dart';
 import 'package:rucgo/systems/undergraduate/exams.dart';
 import 'package:rucgo/systems/undergraduate/free_rooms.dart';
 import 'package:rucgo/systems/undergraduate/transcript.dart';
+
+/// 打包在应用里的那份站点目录。
+final testDirectory = SiteDirectory.parse(File('assets/agent/site_directory.json').readAsStringSync());
 
 /// 没给的那一项被取到时抛这个：测试里看得出是哪一项没准备。
 class NotProvided implements Exception {
@@ -45,6 +52,7 @@ class FakeData implements AssistantData {
     this.onCachedCurrentTerm,
     this.transcript,
     this.onNotices,
+    this.onCampusFetch,
     this.filters,
     this.onDetail,
     this.account,
@@ -117,6 +125,7 @@ class FakeData implements AssistantData {
   final Future<CurrentTerm?> Function(DateTime)? onCachedCurrentTerm;
   final Future<UndergradTranscript> Function()? transcript;
   final Future<NoticePage> Function(NoticeQuery, int)? onNotices;
+  final Future<CampusResponse> Function(Uri)? onCampusFetch;
   final Future<NoticeFilters> Function()? filters;
   final Future<NoticeDetail> Function(int)? onDetail;
   final Future<CardAccount> Function()? account;
@@ -161,6 +170,8 @@ class FakeData implements AssistantData {
   Future<UndergradTranscript> undergraduateTranscript() => _need(transcript, 'transcript')();
   @override
   Future<NoticePage> notices(NoticeQuery query, {required int rows}) => _need(onNotices, 'notices')(query, rows);
+  @override
+  Future<CampusResponse> campusFetch(Uri url) => _need(onCampusFetch, 'campusFetch')(url);
   @override
   Future<NoticeFilters> noticeFilters() => _need(filters, 'noticeFilters')();
   @override

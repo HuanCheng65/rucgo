@@ -12,7 +12,6 @@ import 'package:rucgo/agent/tools/day_overview.dart';
 import 'package:rucgo/agent/tools/grades_search.dart';
 import 'package:rucgo/agent/tools/hall_search.dart';
 import 'package:rucgo/agent/tools/hall_status.dart';
-import 'package:rucgo/agent/tools/notices_search.dart';
 import 'package:rucgo/agent/tools/space_search.dart';
 import 'package:rucgo/auth/topology.dart';
 import 'package:rucgo/net/http_client.dart';
@@ -311,69 +310,6 @@ void main() {
       expect(miss.failure, contains('有成绩的学期是：2026-2027-1、2025-2026-2'));
       final other = await runThrough(const GradesSearchTool(), FakeData(level: () async => StudyLevel.other), {});
       expect(other.failure, contains('切换到学生身份'));
-    });
-  });
-
-  group('notices_search', () {
-    test('返回短编号、单位、日期与标题里的截止日期，不放原始标识', () async {
-      NoticeQuery? asked;
-      final refs = RefTable();
-      final out = await const NoticesSearchTool().run(
-        args({'query': '奖学金', 'since': '2026-11-01'}),
-        contextWith(
-          FakeData(onNotices: (q, rows) async {
-            asked = q;
-            return NoticePage(items: [_notice(7, '关于学业奖学金评定的通知（12月5日前提交）', read: false)], total: 1);
-          }),
-          refs: refs,
-        ),
-      );
-      expect(asked!.keyword, '奖学金');
-      expect(asked!.from, DateTime(2026, 11, 1));
-      final n = (json(out)['notices'] as List).single as Map<String, dynamic>;
-      expect(n, {
-        'id': 'n_1',
-        'title': '关于学业奖学金评定的通知（12月5日前提交）',
-        'org': '教务处',
-        'date': '2026-11-28',
-        'unread': true,
-        'deadline': '12月5日',
-      });
-      expect(refs.get<Notice>('n_1', '通知').id, 7);
-      expect((out.cards.single as NoticesCard).notices, hasLength(1));
-    });
-
-    test('detail 为真时带正文摘要，正文里的截止日期也取出来', () async {
-      final out = await const NoticesSearchTool().run(
-        args({'detail': true}),
-        contextWith(FakeData(
-          onNotices: (q, rows) async => NoticePage(items: [_notice(1, '寒假离校安排')], total: 1),
-          onDetail: (id) async => NoticeDetail(
-            id: id, articleId: 0, title: '', org: '', publishedAt: DateTime(2026), categories: const [], visitCount: 0,
-            contentHtml: '<p class="MsoNormal">请各位同学于 <b>2027年1月10日</b>前完成离校登记。</p>', attachments: const [],
-          ),
-        )),
-      );
-      final n = (json(out)['notices'] as List).single as Map<String, dynamic>;
-      expect(n['summary'], '请各位同学于 2027年1月10日前完成离校登记。');
-      expect(n['deadline'], '2027年1月10日');
-    });
-
-    test('发布单位有好几个对得上时，列出来让模型挑一个', () async {
-      final run = await runThrough(
-        const NoticesSearchTool(),
-        FakeData(filters: () async => const NoticeFilters(categories: [], orgs: [
-          NoticeOrg(id: 1, name: '研究生院'),
-          NoticeOrg(id: 2, name: '研究生院培养办'),
-        ])),
-        {'org': '研究生'},
-      );
-      expect(run.failure, contains('研究生院、研究生院培养办'));
-    });
-
-    test('截止日期只认紧挨着「截止」「前」的日期', () {
-      expect(findDeadline('11月30日召开动员会'), isNull);
-      expect(findDeadline('报名截止时间：12月3日 17:00'), '12月3日 17:00');
     });
   });
 

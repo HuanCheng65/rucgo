@@ -1,5 +1,6 @@
 import '../../systems/hall/hall.dart';
 import '../../systems/portal/notice.dart';
+import '../campus/session.dart';
 import '../results.dart';
 import '../tool.dart';
 
@@ -10,7 +11,7 @@ class AppOpenTool extends AgentTool {
 
   final Map<String, String> features;
 
-  static const _targets = {'timetable', 'card', 'pay_code', 'notice', 'matter', 'space', 'feature', 'web'};
+  static const _targets = {'timetable', 'card', 'pay_code', 'notice', 'page', 'matter', 'space', 'feature', 'web'};
 
   @override
   String get name => 'app_open';
@@ -19,7 +20,8 @@ class AppOpenTool extends AgentTool {
   String get description => '在你的回复下方放一个入口，用户点了才打开，不会自动跳转。'
       '用户要付款、看原文，或要办的事 space_book、hall_fill 办不了时，用它把对应页面交给用户。target 可选：'
       'timetable 课表（week 指定第几周）；card 校园卡；pay_code 付款码；'
-      'notice 某条通知（ref 给 notices_search 返回的 n_ 编号）；'
+      'notice 某条门户通知（ref 给 campus_search 返回的 n_ 编号）；'
+      'page 学校网站上的一页或一个附件（ref 给 campus_search、campus_read 返回的 n_、l_、a_ 编号），在内置浏览器里打开；'
       'matter 办事事项（ref 给 hall_search 返回的 m_ 编号）；'
       'space 某处空间的预约页（ref 给 space_search 返回的 sp_ 编号）；'
       'feature App 里的某项功能（feature 给下列标识之一：${[for (final e in features.entries) '${e.key} ${e.value}'].join('，')}）；'
@@ -31,7 +33,7 @@ class AppOpenTool extends AgentTool {
         'type': 'object',
         'properties': {
           'target': {'type': 'string', 'enum': _targets.toList()},
-          'ref': {'type': 'string', 'description': '查询工具给的编号，如 n_1、m_2、sp_3'},
+          'ref': {'type': 'string', 'description': '查询工具给的编号，如 n_1、l_2、m_2、sp_3'},
           'week': {'type': 'integer', 'description': '课表第几周；「这周」「下周」按 <context> 里的教学周推'},
           'feature': {'type': 'string', 'enum': features.keys.toList()},
           'url': {'type': 'string', 'description': '网页地址，https 开头'},
@@ -55,7 +57,11 @@ class AppOpenTool extends AgentTool {
       'timetable' => TimetableLink(_week(args.integer('week'))),
       'card' => const CardLink(),
       'pay_code' => const PayCodeLink(),
-      'notice' => NoticeLink(context.refs.get<Notice>(ref(), '通知')),
+      'notice' || 'page' => switch (context.refs.get<Object>(ref(), '通知或网页')) {
+          final Notice n => NoticeLink(n),
+          final CampusPage p => WebLink(p.url, p.title),
+          _ => throw ToolArgumentError('${ref()} 不是通知或网页的编号'),
+        },
       'matter' => MatterLink(context.refs.get<HallMatter>(ref(), '事项')),
       'space' => context.refs.get<AppLink>(ref(), '空间'),
       'feature' => FeatureLink(_feature(args.string('feature'))),

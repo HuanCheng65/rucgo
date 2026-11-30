@@ -34,6 +34,7 @@ void main() {
       overrides: [
         assistantConfigProvider.overrideWith(_Switchable.new),
         chatModelFactoryProvider.overrideWithValue((_) => m),
+        siteDirectoryProvider.overrideWith((ref) async => testDirectory),
         assistantDataProvider.overrideWithValue((_) => data),
         assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
         conversationLogProvider.overrideWithValue(InMemoryConversationLog()),

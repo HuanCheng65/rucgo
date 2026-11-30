@@ -236,6 +236,7 @@ void main() {
             windowAsked++;
             return window;
           }),
+          siteDirectoryProvider.overrideWith((ref) async => testDirectory),
           assistantDataProvider.overrideWithValue((_) => FakeData(level: () async => StudyLevel.undergraduate)),
           assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
           conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
@@ -386,7 +387,8 @@ void main() {
 
     test('前缀缓存：压缩后的新历史定下来，下一问原样排在开头', () async {
       container = make(_Model([_say('a1'), _say('a2'), _say('a3'), _say('摘要'), _say('a4'), _say('a5')]));
-      for (final q in [_long(16000), _long(16000), _long(16000), 'q4']) {
+      // 留下的两问加上工具定义（站点目录简版占了一大块）不能再超阈值，否则 q5 之前又压一次。
+      for (final q in [_long(13000), _long(13000), _long(13000), 'q4']) {
         await say(q);
       }
       final before = model.requests.last;

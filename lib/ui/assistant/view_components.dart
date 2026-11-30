@@ -18,6 +18,7 @@ import '../../l10n/l10n.dart';
 import '../booking/room_timeline.dart' show clockText;
 import '../card/card_format.dart';
 import '../format.dart';
+import '../browser/browser.dart';
 import '../notices/open_notice.dart';
 import 'action_cards.dart';
 import 'result_cards.dart';
@@ -108,6 +109,7 @@ class ViewComponent extends StatelessWidget {
         CourseItem(:final course) => l10n.assistantCardDay(course.from, course.from),
         GradeItem(:final term) => term,
         NoticeItem() => l10n.assistantCardNotices,
+        PageItem() => l10n.assistantCardSearchResults,
         ReservationItem() || BookedItem() || SpaceItem() => l10n.assistantCardBooking,
         BalanceItem() => l10n.assistantCardBalance,
         PowerItem() => l10n.assistantCardPower,
@@ -175,6 +177,11 @@ class ItemRow extends ConsumerWidget {
           marked: !notice.read,
           trailing: formatMomentShort(l10n, notice.publishedAt),
           onTap: () => openNotice(context, notice),
+        ),
+      PageItem(:final page) => RucCompactRow(
+          title: page.title,
+          trailing: page.date == null ? (page.site ?? '') : formatMomentShort(l10n, page.date!),
+          onTap: () => openInApp(context, page.url, page.title),
         ),
       MatterItem(:final matter) => _Row(title: matter.name, meta: matter.departments.join(l10n.listSeparator)),
       ApplicationItem(:final application) =>

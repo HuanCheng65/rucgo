@@ -6,9 +6,8 @@ import '../../design/components.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../card/card_format.dart';
-import '../format.dart';
-import '../notices/open_notice.dart';
 import 'action_cards.dart';
+import 'view_components.dart';
 
 /// 助手回复下方的原生卡片。只做四种：课程、成绩、校园卡与电量、通知；其余用文字答。
 class ResultCard extends StatelessWidget {
@@ -21,7 +20,7 @@ class ResultCard extends StatelessWidget {
         final CoursesCard card => _CoursesCard(card),
         final GradesCard card => _GradesCard(card),
         final BalanceCard card => _BalanceTiles(card),
-        final NoticesCard card => _NoticesCard(card),
+        final SearchResultsCard card => _SearchResultsCard(card),
         final SpaceBookedCard card => SpaceBookedView(card),
         final CancelBookingCard card => CancelBookingView(card),
         final HallFillCard card => HallFillView(card),
@@ -231,29 +230,15 @@ class _BalanceTiles extends StatelessWidget {
   }
 }
 
-/// 几条通知，一行一条，点了打开通知详情。
-class _NoticesCard extends StatelessWidget {
-  const _NoticesCard(this.card);
+/// 校园检索的几条结果：门户通知与网页，一行一条，点了打开。
+class _SearchResultsCard extends StatelessWidget {
+  const _SearchResultsCard(this.card);
 
-  final NoticesCard card;
+  final SearchResultsCard card;
 
   @override
-  Widget build(BuildContext context) {
-    final l10n = L10n.of(context);
-    return _Shell(
-      title: l10n.assistantCardNotices,
-      child: Column(
-        children: [
-          for (final n in card.notices)
-            RucCompactRow(
-              title: n.title,
-              badge: n.pinned ? l10n.noticePinned : null,
-              marked: !n.read,
-              trailing: formatMomentShort(l10n, n.publishedAt),
-              onTap: () => openNotice(context, n),
-            ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => _Shell(
+        title: L10n.of(context).assistantCardSearchResults,
+        child: Column(children: [for (final item in card.items) ItemRow(item: item)]),
+      );
 }

@@ -59,6 +59,18 @@ release 包用正式证书签，证书与密码不进仓库，放在本机 `~/.a
 
 打包的机器（各个工作目录共用本机这一份；构建服务器另放一份）都要有这两个文件。没有时 release 构建在签名这一步失败，不会悄悄改用调试证书：调试证书签的包与正式包不能互相覆盖安装。
 
+## PDFium
+
+助手读 PDF 附件用 PDFium（`pdfium_dart` 的构建钩子在构建时从 GitHub 的 bblanchon/pdfium-binaries 下载 `chromium/8125` 版）。校内服务器连 GitHub 常常握手就断，钩子重试几次后构建失败（`Building assets for package:pdfium_dart failed`，`build.dart returned with exit code: -15`）。
+
+钩子在目标文件已存在时不再下载。下载失败时，在能连 GitHub 的机器上下好对应平台的 `pdfium-<平台>-<架构>.tgz`，核对 SHA-256（与 `pdfium_dart` 的 `lib/src/pdfium_archive_integrity.dart` 里的一致），取出 `lib/libpdfium.so`，放到工程的
+
+```
+.dart_tool/hooks_runner/shared/pdfium_dart/build/chromium_8125/<平台>-<架构>/libpdfium.so
+```
+
+`flutter test` 要 `linux-x64`，打安卓包要 `android-arm64`（真机）与 `android-x64`（模拟器）。RUC_dev 上 `~/pdfium-cache/chromium_8125/` 已备好这三份，换了工程目录或清掉 `.dart_tool` 后照此拷过去。
+
 ## 发版
 
 1. 改 `pubspec.yaml` 的 `version`，单独提交（`chore(release): 0.1.0-alpha.2`）。

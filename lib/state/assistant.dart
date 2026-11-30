@@ -6,7 +6,8 @@ library;
 
 import 'dart:async';
 
-import 'package:dio/dio.dart' show DioException;
+import 'package:dio/dio.dart' show DioException, ResponseType;
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -14,6 +15,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../agent/actions.dart';
 import '../agent/agent_loop.dart';
 import '../agent/assistant_data.dart';
+import '../agent/campus/directory.dart';
+import '../agent/campus/session.dart';
 import '../agent/chat.dart';
 import '../agent/context_budget.dart';
 import '../agent/followups.dart';
@@ -324,6 +327,18 @@ class ProviderAssistantData implements AssistantData {
 
   @override
   Future<NoticeDetail> noticeDetail(int id) => _get(noticeDetailProvider(id).future);
+
+  @override
+  Future<CampusResponse> campusFetch(Uri url) async {
+    final (landed, response) =
+        await _container.read(sessionManagerProvider).http.trace(url, responseType: ResponseType.bytes);
+    return CampusResponse(
+      url: landed,
+      status: response.statusCode!,
+      contentType: response.headers.value('content-type') ?? '',
+      bytes: response.data as List<int>,
+    );
+  }
 
   @override
   Future<CardAccount> cardAccount() => _get(cardAccountProvider.future);
@@ -716,6 +731,12 @@ class ChatState {
 /// 取当前时刻，算思考了几秒用。测试里换成假的：testWidgets 的假时钟管不到 DateTime.now。
 final assistantClockProvider = Provider<DateTime Function()>((ref) => DateTime.now, name: 'assistantClock');
 
+/// 站点目录，打包在应用里。以后由更新渠道下发新版时换这里的来源。
+final siteDirectoryProvider = FutureProvider<SiteDirectory>(
+  (ref) async => SiteDirectory.parse(await rootBundle.loadString('assets/agent/site_directory.json')),
+  name: 'siteDirectory',
+);
+
 final assistantChatProvider = NotifierProvider<AssistantChat, ChatState>(AssistantChat.new, name: 'assistantChat');
 
 class AssistantChat extends Notifier<ChatState> {
@@ -724,6 +745,9 @@ class AssistantChat extends Notifier<ChatState> {
 
   /// 本段对话里代填的申请。换新对话时释放（每份各占一个规则引擎）。
   HallFillings _fillings = HallFillings();
+
+  /// 本段对话里读过的学校网页、允许读的网址。
+  CampusSession _campus = CampusSession();
 
   /// 用户在卡片上做过、模型还不知道的事。下一问时放在问题前面一起发过去。
   final _unreported = <String>[];
@@ -838,7 +862,10 @@ class AssistantChat extends Notifier<ChatState> {
     final prior = state.history;
     state = ChatState(turns: turns, history: [...prior, message]);
     final model = ref.read(chatModelFactoryProvider)(config);
-    final tools = assistantTools(features, memory: settings.memory);
+    final directory = await ref.read(siteDirectoryProvider.future);
+    // 用户发来的学校网址可以读（campus_read 只读对话里出现过的网址）。
+    if (answering == null) _campus.allowFromText(question);
+    final tools = assistantTools(features, memory: settings.memory, directory: directory);
     final system = ChatMessage.system(systemPrompt(memory: settings.memory));
     // 新一问开始前看一下历史是不是太长了。回答一个问题（ask_user）时不压：那时历史
     // 停在那次调用上，问题还悬着。
@@ -872,6 +899,7 @@ class AssistantChat extends Notifier<ChatState> {
         refs: _refs,
         now: now,
         fillings: _fillings,
+        campus: _campus,
         memory: memory,
         conversations: log,
       ),
@@ -1115,6 +1143,7 @@ class AssistantChat extends Notifier<ChatState> {
       }
     }
     _refs = RefTable();
+    _campus = CampusSession();
     _box = null;
     _measured = null;
     _conversation = null;

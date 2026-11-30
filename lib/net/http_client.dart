@@ -358,12 +358,16 @@ class RucHttp {
   /// 与 [fetch] 的区别是不套用任何系统的判据，只把链条走完、把终点交出来。调试
   /// 页用它逐跳看流程；换令牌的握手也用它——那里要的正是链条终点的地址本身，
   /// 一次性票据就挂在上面。
+  ///
+  /// [responseType] 给 [ResponseType.bytes] 时终点的响应体原样是字节：取附件、自己判
+  /// 断编码的网页用。
   Future<(Uri, Response<dynamic>)> trace(
     Uri url, {
     Map<String, String> headers = const {},
     List<String>? hops,
+    ResponseType? responseType,
   }) =>
-      _follow(url, headers: headers, hops: hops);
+      _follow(url, headers: headers, hops: hops, responseType: responseType);
 
   /// 逐跳跟随重定向，返回链条终点的地址与响应。
   ///
@@ -379,6 +383,7 @@ class RucHttp {
     Map<String, String> headers = const {},
     List<String>? hops,
     bool gated = true,
+    ResponseType? responseType,
   }) async {
     var current = url;
     // 首个请求的来源页取目标站点自身的根地址；其后每一跳都以上一跳的地址为来源，
@@ -399,7 +404,7 @@ class RucHttp {
               // 只补 Referer 与调用方给的凭据头。**不要在这里加 X-Requested-With**：
               // 实测同一个未登录请求，不带该头返回 302 跳认证方，带上则返回 401 且不
               // 跳转。整个换票流程依赖跟随那个 302，统一附加会直接废掉登录链路。
-              options: Options(headers: {'Referer': hopReferer, ...headers}),
+              options: Options(headers: {'Referer': hopReferer, ...headers}, responseType: responseType),
             );
         final response = gated ? await _throughGateway(send) : await send();
         final status = response.statusCode!;
@@ -413,7 +418,7 @@ class RucHttp {
             // 别人正在替这个站点领会话。等它领完，这个请求多半直接就能拿到数据；
             // 仍要跳转就从头再来，那时轮到自己走。
             await running;
-            return await _follow(url, headers: headers, hops: hops, gated: gated);
+            return await _follow(url, headers: headers, hops: hops, gated: gated, responseType: responseType);
           }
           chain = Completer<void>();
           _chains[url.origin] = chain.future;

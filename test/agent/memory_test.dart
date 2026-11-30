@@ -114,6 +114,7 @@ void main() {
         overrides: [
           assistantConfigProvider.overrideWith(() => _Fixed(config)),
           chatModelFactoryProvider.overrideWithValue((_) => model),
+          siteDirectoryProvider.overrideWith((ref) async => testDirectory),
           assistantDataProvider.overrideWithValue((_) => FakeData(level: () async => StudyLevel.undergraduate)),
           assistantMemoryProvider.overrideWithValue(memory),
           conversationLogProvider.overrideWithValue(log),

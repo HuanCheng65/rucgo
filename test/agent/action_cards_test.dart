@@ -50,6 +50,7 @@ Future<void> _show(WidgetTester tester, Widget page, {required FakeData data, Sc
       conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
       assistantConfigProvider.overrideWith(_Fixed.new),
       assistantDataProvider.overrideWithValue((_) => data),
+      siteDirectoryProvider.overrideWith((ref) async => testDirectory),
       if (model != null) chatModelFactoryProvider.overrideWithValue((_) => model),
       modelListProvider.overrideWithValue((_) async => throw const LlmError('offline')),
     ],

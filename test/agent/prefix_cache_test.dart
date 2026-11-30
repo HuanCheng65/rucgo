@@ -81,6 +81,7 @@ void main() {
         assistantConfigProvider.overrideWith(_Fixed.new),
         assistantClockProvider.overrideWithValue(() => now),
         chatModelFactoryProvider.overrideWithValue((config) => LlmClient(config, dio: Dio()..httpClientAdapter = server)),
+        siteDirectoryProvider.overrideWith((ref) async => testDirectory),
         assistantDataProvider.overrideWithValue((_) => FakeData(
               level: () async => StudyLevel.undergraduate,
               account: () async => CardAccount(
@@ -141,6 +142,7 @@ void main() {
         assistantClockProvider.overrideWithValue(() => DateTime(2026, 11, 30, 10)),
         chatModelFactoryProvider.overrideWithValue((config) => LlmClient(config, dio: Dio()..httpClientAdapter = server)),
         contextWindowProvider.overrideWithValue((_) async => null),
+        siteDirectoryProvider.overrideWith((ref) async => testDirectory),
         assistantDataProvider.overrideWithValue((_) => FakeData(level: () async => StudyLevel.undergraduate)),
       ],
     );
@@ -153,7 +155,8 @@ void main() {
       }
     }
 
-    for (final q in ['长' * 16000, '长' * 16000, '长' * 16000, 'q4', 'q5']) {
+    // 留下的两问加上工具定义（站点目录简版占了一大块）不能再超阈值，否则 q5 之前又压一次。
+    for (final q in ['长' * 13000, '长' * 13000, '长' * 13000, 'q4', 'q5']) {
       await ask(q);
     }
     expect(server.bodies, hasLength(6));

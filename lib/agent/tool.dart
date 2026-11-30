@@ -9,6 +9,7 @@ import '../systems/booking/booking.dart';
 import '../systems/reserve/reserve.dart';
 import '../systems/undergraduate/evaluation.dart';
 import 'assistant_data.dart';
+import 'campus/session.dart';
 import 'chat.dart';
 import 'hall_filling.dart';
 import 'memory.dart';
@@ -55,7 +56,9 @@ class ToolContext {
     HallFillings? fillings,
     this.memory,
     this.conversations,
-  }) : fillings = fillings ?? HallFillings();
+    CampusSession? campus,
+  })  : fillings = fillings ?? HallFillings(),
+        campus = campus ?? CampusSession();
 
   final AssistantData data;
 
@@ -68,6 +71,9 @@ class ToolContext {
 
   /// 本次对话里正在填的申请。
   final HallFillings fillings;
+
+  /// 本次对话里读过的学校网页、允许读的网址。
+  final CampusSession campus;
 
   final DateTime now;
 
