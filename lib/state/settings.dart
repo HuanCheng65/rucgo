@@ -16,6 +16,7 @@ import 'hall.dart' show hallWatchKeys;
 import 'repair.dart' show RepairKeys;
 import 'news.dart' show newsKeys;
 import 'onboarding.dart' show OnboardingKeys;
+import 'usage_log.dart' show UsageKeys;
 import 'visitor.dart' show visitorUsedKey;
 import 'today_tiles.dart'
     show todayStacksKey, todayTileConfigKey, todayTilesKey;
@@ -121,6 +122,7 @@ abstract final class SettingKeys {
     ...AssistantKeys.all,
     ...RepairKeys.all,
     visitorUsedKey,
+    ...UsageKeys.all,
     ...UpdateKeys.all,
     ...OnboardingKeys.all,
   };

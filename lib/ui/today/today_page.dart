@@ -22,6 +22,7 @@ import 'today_glance.dart';
 import 'today_now.dart';
 import 'tiles/tile_board.dart';
 import 'tiles/tile_contents.dart' show tileGap;
+import 'tiles/suggestions_tile.dart';
 import 'tiles/tile_gallery.dart';
 import 'tiles/tile_specs.dart';
 
@@ -123,6 +124,7 @@ class _TodayPageState extends ConsumerState<TodayPage> {
       TileRefresh([termCalendarProvider]),
       for (final id in placed) ?tileSpec(id).refresh?.call(),
       for (final item in _now) item.refresh,
+      for (final card in ref.read(shownSuggestions).cards) TileRefresh(card.refresh),
     ];
     for (final root in {for (final r in refreshes) ...r.roots}) {
       ref.invalidate(root);

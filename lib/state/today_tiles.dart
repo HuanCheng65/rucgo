@@ -52,17 +52,20 @@ class TileSlot {
   }
 }
 
-/// 第一次打开时的布局：大体是改成磁贴之前「今天」页的样子，加一条智能叠放。
+/// 第一次打开时的布局：大体是改成磁贴之前「今天」页的样子，加一条智能叠放与课表
+/// 下面的「建议」。
 ///
 /// 预约只占一行：多数时候没有预约，那时它是去订的入口，不必占两行。智能叠放平时
-/// 停在「周次」（离考试周、放假还有几天），出分时翻到「新成绩」。
+/// 停在「周次」（离考试周、放假还有几天），出分时翻到「新成绩」。只影响新装、恢复
+/// 默认时的布局，已经排过的人不动。
 const defaultTodayTiles = [
   TileSlot(key: 'schedule', members: ['schedule'], rect: GridRect('schedule', 0, 0, 4, 3)),
-  TileSlot(key: 'reservations', members: ['reservations'], rect: GridRect('reservations', 0, 3, 4, 1)),
-  TileSlot(key: 'balance', members: ['balance'], rect: GridRect('balance', 0, 4, 2, 2)),
-  TileSlot(key: 'power', members: ['power'], rect: GridRect('power', 2, 4, 2, 2)),
-  TileSlot(key: 'smart', members: ['week', 'newGrades', 'evaluation'], rect: GridRect('smart', 0, 6, 4, 1)),
-  TileSlot(key: 'notices', members: ['notices'], rect: GridRect('notices', 0, 7, 4, 3)),
+  TileSlot(key: 'suggestions', members: ['suggestions'], rect: GridRect('suggestions', 0, 3, 4, 2)),
+  TileSlot(key: 'reservations', members: ['reservations'], rect: GridRect('reservations', 0, 5, 4, 1)),
+  TileSlot(key: 'balance', members: ['balance'], rect: GridRect('balance', 0, 6, 2, 2)),
+  TileSlot(key: 'power', members: ['power'], rect: GridRect('power', 2, 6, 2, 2)),
+  TileSlot(key: 'smart', members: ['week', 'newGrades', 'evaluation'], rect: GridRect('smart', 0, 8, 4, 1)),
+  TileSlot(key: 'notices', members: ['notices'], rect: GridRect('notices', 0, 9, 4, 3)),
 ];
 
 /// 存布局的键，与设置项在同一个 [SharedPreferencesWithCache] 里。

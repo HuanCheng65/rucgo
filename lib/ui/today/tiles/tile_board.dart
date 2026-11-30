@@ -12,6 +12,7 @@ import '../../../l10n/l10n.dart';
 import '../../../state/identity.dart';
 import '../../../state/tile_grid.dart';
 import '../../../state/today_tiles.dart';
+import '../../../state/usage_log.dart';
 import 'spring_positioned.dart';
 import 'stack_sheet.dart';
 import 'tile_options.dart';
@@ -478,7 +479,7 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
     };
     WidgetsBinding.instance.addPostFrameCallback((_) => _shown = _next);
 
-    return LayoutBuilder(builder: (context, box) {
+    return TodayNavScope(nav: widget.nav, child: LayoutBuilder(builder: (context, box) {
       _cell = (box.maxWidth - tileGap * (gridColumns - 1)) / gridColumns;
       double offset(int cells) => cells * _step;
       // 拖着的时候多留一行，好往最下面放。
@@ -569,7 +570,7 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
         ),
         ),
       );
-    });
+    }));
   }
 
   /// 记下这一块画成的样子，移除时给影子用；刚出现的块包一层长出来的动画。
@@ -767,7 +768,12 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
                 : const [],
           ),
           child: TileTap(
-            onTap: editing ? null : () => spec.open(context, widget.nav),
+            onTap: editing
+                ? null
+                : () {
+                    recordOpen(context, spec.id);
+                    spec.open(context, widget.nav);
+                  },
             // 编辑时磁贴里的按钮（通知的一行、重试）都不响应，按下去就是拖。
             child: IgnorePointer(ignoring: editing, child: content),
           ),

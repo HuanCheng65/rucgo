@@ -7,6 +7,7 @@ import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../state/usage_log.dart';
 import '../../state/settings.dart' show AuthScope;
 import '../../state/smartcard.dart';
 import '../../systems/smartcard/smartcard.dart';
@@ -179,7 +180,10 @@ class _CardPageState extends ConsumerState<CardPage> {
                   label: l10n.cardPayCode,
                   icon: Icons.qr_code_2_rounded,
                   primary: true,
-                  onPressed: () => PayCodePage.open(context),
+                  onPressed: () {
+                    recordOpen(context, 'payCode');
+                    PayCodePage.open(context);
+                  },
                 ),
               ),
               const SizedBox(width: Gap.m - 2),
@@ -204,7 +208,10 @@ class _CardPageState extends ConsumerState<CardPage> {
                   icon: Icons.water_drop_outlined,
                   label: l10n.cardWaterCode,
                   iconColor: c.water,
-                  onTap: () => WaterCodeSheet.open(context),
+                  onTap: () {
+                    recordOpen(context, 'waterCode');
+                    WaterCodeSheet.open(context);
+                  },
                 ),
               ),
               Expanded(

@@ -6,6 +6,7 @@ import '../../design/menu.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../state/usage_log.dart';
 import '../../state/evaluation.dart';
 import '../../state/identity.dart';
 import '../../state/portal.dart';
@@ -280,7 +281,10 @@ class _FeatureGrid extends StatelessWidget {
                         icon: feature.icon,
                         label: feature.label(l10n),
                         badge: badges[feature.id],
-                        onTap: () => feature.open(context),
+                        onTap: () {
+                          recordOpen(context, feature.id);
+                          feature.open(context);
+                        },
                         onLongPress: open,
                       ),
                     )
@@ -289,7 +293,10 @@ class _FeatureGrid extends StatelessWidget {
                         icon: feature.icon,
                         label: feature.label(l10n),
                         badge: badges[feature.id],
-                        onTap: () => feature.open(context),
+                        onTap: () {
+                          recordOpen(context, feature.id);
+                          feature.open(context);
+                        },
                       ),
                     ),
             ),

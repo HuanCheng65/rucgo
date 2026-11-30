@@ -248,7 +248,7 @@ class _PlaceRow extends StatelessWidget {
                   ),
                   const SizedBox(width: Gap.xs),
                   Text(
-                    _crowdingLabel(l10n, level),
+                    crowdingLabel(l10n, level),
                     style: t.rowMeta.copyWith(color: c.textSecondary),
                   ),
                 ],
@@ -281,7 +281,7 @@ Color _crowdingColor(RucColors c, Crowding level) => switch (level) {
   Crowding.packed => c.brand,
 };
 
-String _crowdingLabel(L10n l10n, Crowding level) => switch (level) {
+String crowdingLabel(L10n l10n, Crowding level) => switch (level) {
   Crowding.relaxed => l10n.crowdingRelaxed,
   Crowding.moderate => l10n.crowdingModerate,
   Crowding.crowded => l10n.crowdingCrowded,

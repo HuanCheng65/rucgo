@@ -85,6 +85,7 @@ List<(int, int)> _sizesOf(TileSpec spec) {
 }
 
 String tileDescription(L10n l10n, String id) => switch (id) {
+      'suggestions' => l10n.tileDescSuggestions,
       'schedule' => l10n.tileDescSchedule,
       'week' => l10n.tileDescWeek,
       'newGrades' => l10n.tileDescNewGrades,

@@ -23,6 +23,7 @@ import '../../services/features.dart';
 import '../../browser/browser.dart';
 import 'tile_contents.dart';
 import 'tile_levels.dart';
+import 'suggestions_tile.dart';
 import 'tile_options.dart';
 import 'tile_surface.dart';
 
@@ -37,6 +38,20 @@ class TodayNav {
 
   final VoidCallback openCard;
   final VoidCallback openTimetable;
+}
+
+/// 网格给磁贴里面用的 [TodayNav]：一块磁贴里有几处各自能点、要去别的标签页时（建议
+/// 磁贴的两张卡）从这里拿。磁贴库的预览里没有。
+class TodayNavScope extends InheritedWidget {
+  const TodayNavScope({super.key, required this.nav, required super.child});
+
+  final TodayNav nav;
+
+  static TodayNav? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<TodayNavScope>()?.nav;
+
+  @override
+  bool updateShouldNotify(TodayNavScope old) => nav != old.nav;
 }
 
 /// 一种磁贴：是什么、能放多大、怎么画、点了去哪。
@@ -178,6 +193,19 @@ TileSpec _infoTile(
 
 /// 所有能放到「今天」页的磁贴。
 final List<TileSpec> tileSpecs = [
+  // 两张卡各自能点，整块没有自己要去的地方；下拉刷新重取的是卡背后的源，由页面
+  // 按此刻露面的卡去要，见 [shownSuggestions]。
+  TileSpec(
+    id: 'suggestions',
+    category: TileCategory.classes,
+    icon: Icons.auto_awesome_outlined,
+    label: (l10n) => l10n.tileSuggestions,
+    min: (4, 2),
+    max: (4, 2),
+    size: (4, 2),
+    build: (extent) => SuggestionsTile(extent: extent),
+    open: (_, _) async {},
+  ),
   TileSpec(
     id: 'schedule',
     category: TileCategory.classes,

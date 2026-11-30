@@ -1,4 +1,4 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 
@@ -22,6 +22,8 @@ import '../../../systems/undergraduate/evaluation.dart';
 import '../../../systems/undergraduate/exams.dart';
 import '../../../systems/undergraduate/free_rooms.dart';
 import '../../../systems/watch.dart';
+import '../suggestions.dart';
+import 'suggestions_tile.dart';
 
 /// 「添加磁贴」里的磁贴用示例数据画：每块都是填满的样子。
 ///
@@ -262,5 +264,22 @@ List<Override> tileSampleOverrides(DateTime now) {
         ]),
       );
     }),
+    // 建议：下节课那栋楼空着的教室，加一张付款码。
+    suggestionsSampleProvider.overrideWithValue((l10n) => [
+          Suggestion(
+            kind: SuggestionKind.freeRooms,
+            reason: l10n.suggestFreeUntil('15:50'),
+            body: FigureBody(name: '公共教学二楼', figure: '31', unit: l10n.suggestRoomsFree),
+            urgency: 1,
+            open: (_, _) async {},
+          ),
+          Suggestion(
+            kind: SuggestionKind.payCode,
+            reason: l10n.suggestMealTime,
+            body: QuickBody(icon: Icons.qr_code_2_rounded, name: l10n.cardPayCode),
+            urgency: 1,
+            open: (_, _) async {},
+          ),
+        ]),
   ];
 }

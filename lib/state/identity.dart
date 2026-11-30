@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../agent/memory.dart';
 import '../auth/session_manager.dart';
@@ -23,6 +24,7 @@ import '../systems/undergraduate/undergraduate_repository.dart';
 import '../widgets/widget_snapshot.dart';
 import 'assistant.dart' show assistantMemoryProvider, conversationLogProvider;
 import 'dependencies.dart';
+import 'usage_log.dart';
 
 /// 这个人名下的全部身份与现在登录的那一个，各带培养层次。存在本机，见
 /// [PortalRepository.account]；仍 watch 登录代次，是为了第一次取的时候没登录、
@@ -69,6 +71,7 @@ final identitySwitchProvider = Provider<IdentitySwitch>(
     assistantMemory: ref.watch(assistantMemoryProvider),
     conversations: ref.watch(conversationLogProvider),
     calendar: ref.watch(calendarEngineProvider),
+    preferences: ref.watch(preferencesProvider),
   ),
   name: 'identitySwitch',
 );
@@ -94,6 +97,7 @@ class IdentitySwitch {
     required this.assistantMemory,
     required this.conversations,
     required this.calendar,
+    required this.preferences,
   });
 
   final SessionStore store;
@@ -106,6 +110,9 @@ class IdentitySwitch {
   final FinanceRepository finance;
   final ReminderScheduler reminders;
   final CalendarSync calendar;
+
+  /// 本机的使用记录（见 [UsageLog]）存在这里。是这个人的习惯：退出、换身份都清掉。
+  final SharedPreferencesWithCache preferences;
 
   /// 助手记下的事与以前的对话。是这个人的，退出时删掉；换身份（同一个人的另一个学
   /// 号）不删。
@@ -143,6 +150,7 @@ class IdentitySwitch {
     await WidgetSnapshot.clear();
     await assistantMemory.clear();
     await conversations.clear();
+    await forgetUsage(preferences);
   }
 
   /// 清掉能从学校系统再取回来的本机数据，即「存储空间」页列的那几类
@@ -180,6 +188,8 @@ class IdentitySwitch {
     await undergraduate.clearCache();
     await portal.clearCache();
     await finance.forget();
+    // 打开过什么、常去哪个食堂，是上一个学号的。
+    await forgetUsage(preferences);
   }
 
   /// 在不可见的 WebView 里打开 [url]，等它落回门户。

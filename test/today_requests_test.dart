@@ -5,6 +5,7 @@ import 'package:rucgo/background/refresh.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/state/dependencies.dart';
+import 'package:rucgo/state/activities.dart';
 import 'package:rucgo/state/booking.dart';
 import 'package:rucgo/state/evaluation.dart';
 import 'package:rucgo/state/graduate.dart';
@@ -15,6 +16,7 @@ import 'package:rucgo/state/portal.dart';
 import 'package:rucgo/state/smartcard.dart';
 import 'package:rucgo/state/sources.dart';
 import 'package:rucgo/state/term_calendar.dart';
+import 'package:rucgo/systems/activities/activity.dart';
 import 'package:rucgo/systems/booking/booking.dart';
 import 'package:rucgo/systems/hall/hall.dart';
 import 'package:rucgo/systems/portal/notice.dart';
@@ -132,6 +134,8 @@ void main() {
         evaluationBatchesProvider.overrideWith((ref) => fake(ref, Sources.evaluationBatches, const <EvaluationBatch>[])),
         undergradTranscriptProvider.overrideWith((ref) => fake(ref, Sources.undergradTranscript, const UndergradTranscript([]))),
         hallApplicationsProvider.overrideWith((ref) => fake(ref, Sources.hallApplications, const <HallApplication>[])),
+        scoreBreakdownProvider.overrideWith((ref) => fake(ref, Sources.scoreBreakdown, const ScoreBreakdown([]))),
+        upcomingActivitiesProvider.overrideWith((ref) => fake(ref, Sources.upcomingActivities, const <ActivitySummary>[])),
         // 身份本来就存在本机，不算一次取数。
         accountProvider.overrideWith((ref) async => const Account(identities: [
               Identity(
