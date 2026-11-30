@@ -46,8 +46,9 @@ class SpaceSearchTool extends AgentTool {
         'required': ['date'],
       };
 
+  /// 门户：避开课要取当天的日程。
   @override
-  Set<String> get sites => {Sites.booking, Sites.hall};
+  Set<String> get sites => {Sites.booking, Sites.hall, Sites.portal};
 
   @override
   StepTopic topic(ToolArgs args, ToolContext context) => SpacesTopic(args.date('date'));

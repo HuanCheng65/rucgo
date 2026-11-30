@@ -20,6 +20,7 @@ import '../agent/llm_client.dart';
 import '../agent/memory.dart';
 import '../agent/prompt.dart';
 import '../agent/results.dart';
+import '../agent/tools/ask_user.dart';
 import '../agent/tools/format.dart' show two;
 import '../agent/tool.dart';
 import '../systems/booking/booking.dart';
@@ -477,18 +478,16 @@ class StepView extends TraceItem {
 
   String get id => call.id;
 
-  /// 整个调用没做成，或者做成了但缺了几类：过程行上算「没查到」，结果里给重试。
-  bool get failed => switch (run) {
-        null => false,
-        ToolRun(:final output?) => output.missing.isNotEmpty,
-        ToolRun() => true,
-      };
+  /// 学校系统那边没取到（整个调用出错，或者做成了但缺了几类）：过程行上算「没查
+  /// 到」，结果里给重试。参数不对、这件事办不了这类是模型自己的事，它会改了再调，不
+  /// 算没查到，也不给重试（重试只会把同样的参数再发一遍）。
+  bool get failed => failures > 0;
 
-  /// 没查到的有几项：整个没做成算一项，缺了几类就算几项。
+  /// 没查到的有几项：整个调用出错算一项，缺了几类就算几项。
   int get failures => switch (run) {
-        ToolRun(:final output?) => output.missing.length,
-        ToolRun() => 1,
         null => 0,
+        ToolRun(:final output?) => output.missing.length,
+        ToolRun(:final error) => error == null ? 0 : 1,
       };
 
   StepView finish(ToolRun run) => StepView(call: call, topic: topic, retryable: retryable, run: run);
@@ -662,7 +661,7 @@ class AssistantChat extends Notifier<ChatState> {
     _conversation ??= _conversationName(ref.read(assistantClockProvider)());
     state = ChatState(turns: [...state.turns, UserTurn(question), const ReplyTurn()], history: state.history);
     final cancel = _cancel = Completer<void>();
-    _run = _ask(question, pending?.$2.ask, features, mainCampus, cancel.future).listen(
+    _run = _ask(question, pending, features, mainCampus, cancel.future).listen(
       _apply,
       onError: (Object error) =>
           _reply((r) => r.copyWith(trace: _closeThought(r.trace), status: ReplyStatus.failed, error: error)),
@@ -670,19 +669,19 @@ class AssistantChat extends Notifier<ChatState> {
     );
   }
 
-  /// 最后一问停在一个还没答的问题上：它在第几条、是哪一问。
-  (int, ReplyTurn)? _pendingAsk() {
-    for (var i = state.turns.length - 1; i >= 0; i--) {
-      if (state.turns[i] case final ReplyTurn r) {
-        return r.ask != null && !r.ask!.answered ? (i, r) : null;
-      }
-    }
-    return null;
+  /// 历史停在一个还没答的 ask_user 上：那次调用的标识。按历史认，不按界面上的回答
+  /// 认：补上结果之前出了错（设置不全），最后一条回答是那条错误，问题却还悬着，下一
+  /// 句话仍要作为它的结果发回去，否则带着调用、没有结果的那条回复会让之后每次请求都
+  /// 被拒。
+  String? _pendingAsk() {
+    final last = state.history.lastOrNull;
+    if (last == null || last.role != ChatRole.assistant) return null;
+    return last.toolCalls.where((c) => c.name == AskUserTool.toolName).firstOrNull?.id;
   }
 
   Stream<AgentEvent> _ask(
     String question,
-    AskView? answering,
+    String? answering,
     Map<String, String> features,
     String mainCampus,
     Future<void> cancelled,
@@ -710,7 +709,7 @@ class AssistantChat extends Notifier<ChatState> {
     final ChatMessage message;
     if (answering != null) {
       message = ChatMessage.tool(
-        callId: answering.callId,
+        callId: answering,
         content: encodeToolResult({'answer': question, if (events.isNotEmpty) 'app_events': events}),
       );
     } else {
@@ -720,7 +719,7 @@ class AssistantChat extends Notifier<ChatState> {
     // 在那之前出错（设置不全），问题还留着，下一句话还是回答它。
     final turns = [
       for (final t in state.turns)
-        if (t is ReplyTurn && answering != null && t.ask?.callId == answering.callId) t.copyWith(ask: answering.done) else t,
+        if (t is ReplyTurn && answering != null && t.ask?.callId == answering) t.copyWith(ask: t.ask!.done) else t,
     ];
     state = ChatState(turns: turns, history: [...state.history, message]);
     final box = _box = ToolBox(
@@ -800,7 +799,11 @@ class AssistantChat extends Notifier<ChatState> {
               status: ReplyStatus.stopped,
             );
           }
-          if (r.ask != null) return r.copyWith(trace: _closeThought(r.trace), status: ReplyStatus.done);
+          if (r.ask case final AskView ask) {
+            // 停在问题上的这一问也记进原文：以后翻得到用户当时要办的事。
+            _archive(ask.question);
+            return r.copyWith(trace: _closeThought(r.trace), status: ReplyStatus.done);
+          }
           final split = splitSuggestions(r.text);
           _archive(split.text);
           return r.copyWith(
