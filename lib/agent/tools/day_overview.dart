@@ -1,6 +1,8 @@
 import '../../systems/portal/schedule.dart';
+import '../actions.dart';
 import '../results.dart';
 import '../tool.dart';
+import '../views.dart';
 import 'format.dart';
 
 /// 某一天或几天要做什么：课、校历里的调课与放假、个人日程、考试、已有的预约。
@@ -82,6 +84,14 @@ class DayOverviewTool extends AgentTool {
     final counts = <DataKind, int>{};
     void count(DataKind kind) => counts[kind] = (counts[kind] ?? 0) + 1;
     final cards = <AssistantCard>[];
+    final items = <String, ViewItem>{};
+    // 每天上了时间线的几条，按时刻排成默认写法。
+    final placed = <DateTime, List<(String, ViewItem)>>{};
+    String give(String id, ViewItem item, DateTime day) {
+      items[id] = item;
+      (placed[dayOf(day)] ??= []).add((id, item));
+      return id;
+    }
 
     // 日程：课、校历、个人日程都在这一份里，按周取（区间长了课会整类消失）。
     if (parts.contains('courses') || parts.contains('calendar') || parts.contains('events')) {
@@ -109,15 +119,17 @@ class DayOverviewTool extends AgentTool {
             switch (e.categoryId) {
               case -2 when parts.contains('courses'):
                 final name = tints[e.title]?.course ?? e.title;
+                final course = CourseEntry(
+                    name: name, location: e.location, from: e.from, to: e.to, tint: tints[e.title]?.tint);
                 listOf(day.day, 'courses').add({
+                  'id': give(context.refs.name('c', '${e.from.toIso8601String()} $name'), CourseItem(course), day.day),
                   'time': '${hm(e.from)}-${hm(e.to)}',
                   'name': name,
                   if (e.location.isNotEmpty) 'place': e.location,
                   if (_teacher(e.note) case final String teacher) 'teacher': teacher,
                 });
                 count(DataKind.courses);
-                courses.add(CourseEntry(
-                    name: name, location: e.location, from: e.from, to: e.to, tint: tints[e.title]?.tint));
+                courses.add(course);
               case CalendarNotes.category when parts.contains('calendar'):
                 listOf(day.day, 'calendar').add(e.title);
                 notes.add(e.title);
@@ -127,6 +139,11 @@ class DayOverviewTool extends AgentTool {
               default:
                 if (!parts.contains('events')) break;
                 listOf(day.day, 'events').add({
+                  'id': give(
+                    context.refs.name('ev', '${e.from.toIso8601String()} ${e.title}'),
+                    EventItem(title: e.title, place: e.location, from: e.from, to: e.to, allDay: e.allDay),
+                    day.day,
+                  ),
                   'time': e.allDay ? '全天' : '${hm(e.from)}-${hm(e.to)}',
                   'title': e.title,
                   if (e.location.isNotEmpty) 'place': e.location,
@@ -149,7 +166,10 @@ class DayOverviewTool extends AgentTool {
       try {
         for (final (batch, exams) in await data.exams()) {
           for (final exam in exams) {
+            final id = context.refs.name('ex', '${exam.course} ${exam.time}');
+            items[id] = ExamItem(course: exam.course, time: exam.time, place: exam.room, seat: exam.seat);
             final entry = {
+              'id': id,
               'course': exam.course,
               'time': exam.time,
               'batch': batch.name,
@@ -161,6 +181,7 @@ class DayOverviewTool extends AgentTool {
             if (day == null) {
               undated.add(entry);
             } else if (days.containsKey(day)) {
+              (placed[day] ??= []).add((id, items[id]!));
               listOf(day, 'exams').add(entry);
               count(DataKind.exams);
             }
@@ -177,7 +198,11 @@ class DayOverviewTool extends AgentTool {
       try {
         for (final r in await data.reservations()) {
           if (!r.active || !days.containsKey(r.date)) continue;
+          // 与 booking_cancel 同一种编号：要取消时直接交给它。
+          final id = context.refs.put('bk', 'room:${r.site.system.id.name}:${r.id}', RoomRecord(r));
+          give(id, ReservationItem(place: r.roomName, status: r.statusText, date: r.date, from: r.from, to: r.to), r.date);
           listOf(r.date, 'reservations').add({
+            'id': id,
             'time': '${clockOf(r.from)}-${clockOf(r.to)}',
             'place': r.roomName,
             'status': r.statusText,
@@ -193,7 +218,9 @@ class DayOverviewTool extends AgentTool {
         // 成长空间的记录只有一句拼好的时段，不带日期，分不到某一天，单列。
         for (final o in await data.communityOrders()) {
           if (!o.cancellable) continue;
-          community.add({'place': o.resourceName, 'period': o.periodText, 'status': o.statusText});
+          final id = context.refs.put('bk', 'community:${o.id}', CommunityRecord(o));
+          items[id] = ReservationItem(place: o.resourceName, status: o.statusText, periodText: o.periodText);
+          community.add({'id': id, 'place': o.resourceName, 'period': o.periodText, 'status': o.statusText});
           count(DataKind.communityReservations);
         }
       } on Object catch (error) {
@@ -202,8 +229,22 @@ class DayOverviewTool extends AgentTool {
       }
     }
 
+    // 默认写法：范围不长时每天一条时间线，按时刻排；没有确切时刻的（全天日程、认不
+    // 出时刻的考试）排在最后。
+    final view = [
+      if (days.length <= cardDays)
+        for (final day in days.keys)
+          if (placed[day] case final List<(String, ViewItem)> list when list.isNotEmpty)
+            viewLine(
+              ViewLayout.timeline,
+              [for (final (id, _) in ([...list]..sort(_byStart))) id],
+              title: dayTitle(day),
+            ),
+    ];
     return ToolOutput(
+      items: items,
       data: {
+        if (view.isNotEmpty) 'view': view.join('\n'),
         'days': days.values.toList(),
         if (undated.isNotEmpty) 'exams_without_date': {'note': '学校系统给的考试时间里认不出日期，原样列出', 'items': undated},
         if (community.isNotEmpty)
@@ -214,6 +255,13 @@ class DayOverviewTool extends AgentTool {
       missing: missingKinds,
       cards: cards,
     );
+  }
+
+  static int _byStart((String, ViewItem) a, (String, ViewItem) b) {
+    final x = a.$2.start, y = b.$2.start;
+    if (x == null) return y == null ? 0 : 1;
+    if (y == null) return -1;
+    return x.compareTo(y);
   }
 
   /// 课表同步过来的说明形如「课程:网络与通信01;上课时间：星期1 第7～9节;老师:鄂金龙」。

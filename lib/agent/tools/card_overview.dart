@@ -1,5 +1,6 @@
 import '../results.dart';
 import '../tool.dart';
+import '../views.dart';
 import 'format.dart';
 
 /// 校园卡余额、近期消费、绑定宿舍的电量。
@@ -53,7 +54,7 @@ class CardOverviewTool extends AgentTool {
       try {
         final account = await data.cardAccount();
         balance = account.balance;
-        result['balance'] = yuan(account.balance);
+        result['balance'] = {'id': context.refs.name('bal', 'card'), 'amount': yuan(account.balance)};
         if (account.statusLabel.isNotEmpty) result['card_status'] = account.statusLabel;
         counts[DataKind.balance] = 1;
       } on Object catch (error) {
@@ -90,7 +91,7 @@ class CardOverviewTool extends AgentTool {
         } else {
           dorm = '${room.building.name} ${room.room.number}';
           kwh = power.power!.kwh;
-          result['power'] = {'dorm': dorm, 'kwh': kwh};
+          result['power'] = {'id': context.refs.name('pw', 'dorm'), 'dorm': dorm, 'kwh': kwh};
           counts[DataKind.power] = 1;
         }
       } on Object catch (error) {
@@ -100,7 +101,13 @@ class CardOverviewTool extends AgentTool {
     }
 
     if (missing.isNotEmpty) result['missing'] = missing;
+    final items = <String, ViewItem>{
+      if (balance != null) context.refs.name('bal', 'card'): BalanceItem(balance),
+      if (dorm != null && kwh != null) context.refs.name('pw', 'dorm'): PowerItem(dorm: dorm, kwh: kwh),
+    };
+    if (items.isNotEmpty) result['view'] = viewLine(ViewLayout.compare, items.keys.toList());
     return ToolOutput(
+      items: items,
       data: result,
       counts: counts,
       missing: missingKinds,

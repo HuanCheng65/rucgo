@@ -562,6 +562,40 @@ void main() {
     expect(find.text(day(20)), findsNWidgets(2));
   });
 
+  testWidgets('只读的重复表：不能增删行、只读列不能改，可写的列照样能勾并提交', (tester) async {
+    // 545「课程信息」：表是 front_readonly，行由数据源带出；「课程信息勾选」列
+    // writable，网页上能勾。
+    final definition = courseTableForm();
+    final hall = _Hall()
+      ..synthetic = definition
+      ..syntheticPrefill = () => {
+            'RepeatTable_1': [
+              {'Input_1': '1', 'Input_2': '高等数学', 'Checkbox_3': []},
+            ],
+          };
+    await openApply(tester, hall, notices: false);
+
+    expect(find.text('高等数学'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('添加一行'), findsNothing);
+    expect(find.byIcon(Icons.remove_circle_outline_rounded), findsNothing);
+
+    await tester.tap(find.byIcon(Icons.check_box_outline_blank_rounded));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.check_box_rounded), findsOneWidget);
+    await tester.tap(find.text('提交').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('提交').last);
+    await tester.pumpAndSettle();
+
+    final rows = hall.submitted![1]!['RepeatTable_1'] as List;
+    expect(rows.single['Input_2'], '高等数学');
+    // 选项名按各处一样去掉首尾空白（网页存的是原样的两个空格）。
+    expect(rows.single['Checkbox_3'], [
+      {'name': '', 'value': '1'},
+    ]);
+  });
+
   testWidgets('流水号被别人先用了：换成新号，已填的不动，再提交就带新号', (tester) async {
     var serial = 20261129001;
     final hall = _Hall()

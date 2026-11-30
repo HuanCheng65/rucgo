@@ -2,6 +2,7 @@ import '../../systems/booking/booking.dart';
 import '../../systems/booking/booking_site.dart';
 import '../results.dart';
 import '../tool.dart';
+import '../views.dart';
 import 'format.dart';
 
 /// 找能预约的研讨间与成长空间的空闲时段。只查，约由 space_book 做。
@@ -188,6 +189,9 @@ class SpaceSearchTool extends AgentTool {
                   'last_purpose': ?last,
                 },
                 free: [for (final w in free) '${clockOf(w.$1)}-${clockOf(w.$2)}'],
+                windows: free,
+                people: policy.minUsers == policy.maxUsers ? '${policy.minUsers} 人' : '${policy.minUsers}-${policy.maxUsers} 人',
+                address: room.address,
                 start: free.first.$1,
                 bookedBefore: booked[room.name] ?? 0,
               ));
@@ -247,6 +251,9 @@ class SpaceSearchTool extends AgentTool {
                 if (resource.capacity > 0) 'capacity': '${resource.capacity} 人',
               },
               free: [for (final w in open) '${clockOf(w.$1)}-${clockOf(w.$2)}'],
+              windows: open,
+              people: resource.capacity > 0 ? '${resource.capacity} 人' : null,
+              address: resource.address,
               start: open.first.$1,
               bookedBefore: used[resource.id] ?? 0,
             ));
@@ -273,8 +280,14 @@ class SpaceSearchTool extends AgentTool {
         missing.add(failureEntry('${c.place} 要另填的栏目', error));
       }
     }
+    final ids = [for (final c in shown) context.refs.put('sp', c.key, c.value)];
     return ToolOutput(
+      items: {
+        for (final (i, c) in shown.indexed)
+          ids[i]: SpaceItem(place: c.place, date: date, free: c.windows, people: c.people, address: c.address),
+      },
       data: {
+        if (ids.isNotEmpty) 'view': viewLine(ViewLayout.list, ids, title: '${dayTitle(date)} 可约'),
         'date': '${ymd(date)}（${weekdayName(date)}）',
         'window': '${clockOf(from)}-${clockOf(to)}',
         'minutes': ?minutes,
@@ -282,9 +295,9 @@ class SpaceSearchTool extends AgentTool {
         if (classes.isNotEmpty)
           'avoided_classes': [for (final (a, b, title) in classes) '${clockOf(a)}-${clockOf(b)} $title'],
         'candidates': [
-          for (final c in shown)
+          for (final (i, c) in shown.indexed)
             {
-              'id': context.refs.put('sp', c.key, c.value),
+              'id': ids[i],
               'place': c.place,
               ...c.detail,
               'free': c.free,
@@ -397,6 +410,9 @@ class _Candidate {
     required this.place,
     required this.detail,
     required this.free,
+    required this.windows,
+    required this.people,
+    required this.address,
     required this.start,
     required this.bookedBefore,
   });
@@ -406,6 +422,9 @@ class _Candidate {
   final String place;
   final Map<String, Object?> detail;
   final List<String> free;
+  final List<(Duration, Duration)> windows;
+  final String? people;
+  final String address;
   final Duration start;
   final int bookedBefore;
 }

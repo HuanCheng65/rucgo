@@ -39,6 +39,10 @@ Future<void> _report(BuildContext context, WidgetRef ref, Object error, {require
   await showRucNotice(context, title: title, body: body, close: l10n.actionClose);
 }
 
+/// 组件里的操作出错时也这样报，见 view_components.dart。
+Future<void> reportCardError(BuildContext context, WidgetRef ref, Object error, {required String title}) =>
+    _report(context, ref, error, title: title);
+
 String _range(Duration from, Duration to) => '${clockText(from)}–${clockText(to)}';
 
 /// 状态一行：图标加文字。已预约、已提交用绿色，撤销、取消以后用最弱一级的灰。
@@ -381,15 +385,7 @@ class _HallFillViewState extends ConsumerState<HallFillView> {
                 RucFieldRow(
                   label: table.label,
                   value: [
-                    for (final (i, row) in filling.rowsOf(table).indexed)
-                      [
-                        l10n.hallRepeatRow(i + 1),
-                        [
-                          for (final c in table.repeat.columns)
-                            if (filling.cellText(c, row) case final String text)
-                              '${c.label ?? c.key} ${HallFilling.isTick(c) ? l10n.assistantTicked : text}',
-                        ].join('，'),
-                      ].join('：'),
+                    for (final row in filling.rowsOf(table)) _rowLine(l10n, filling, table.repeat, row),
                   ].join('\n'),
                   placeholder: l10n.assistantNotFilled,
                   wrap: true,
@@ -717,4 +713,27 @@ class _FillSheetState extends State<_FillSheet> {
       ],
     );
   }
+}
+
+/// 重复表的一行在卡片上的样子：认得出是哪一行的那一格（如课程名称），加上可写
+/// 各列的取值，如「高等数学（三） · 已勾选」。行号、编号一类的系统列，以及只读的
+/// 其余各列（周次、地点、工号）不列：卡片是给人核对填了什么的。
+String _rowLine(L10n l10n, HallFilling filling, FormRepeat repeat, Map<String, Object?> row) {
+  final columns = repeat.columns;
+  bool writable(HallFormField c) => c.access == FieldAccess.editable || c.access == FieldAccess.required;
+  bool coded(HallFormField c) => c.key == repeat.numberColumn || RegExp(r'(号|序号|编号)$').hasMatch(c.label ?? '');
+  final name = columns
+      .where((c) => !writable(c) && !coded(c) && c.kind == FieldKind.text)
+      .map((c) => filling.cellText(c, row))
+      .whereType<String>()
+      .firstOrNull;
+  final states = [
+    for (final c in columns)
+      if (writable(c) && !coded(c))
+        if (HallFilling.isTick(c))
+          filling.cellText(c, row) == null ? l10n.assistantNotTicked : l10n.assistantTicked
+        else if (filling.cellText(c, row) case final String text)
+          text,
+  ];
+  return [?name, ...states].join(' · ');
 }

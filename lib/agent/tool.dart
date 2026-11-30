@@ -224,6 +224,22 @@ class RefTable {
     return id;
   }
 
+  /// 只要一个编号、不存对象：只供界面引用、不交给别的工具的数据（一节课、一门成绩）。
+  /// 交给 [get] 时报「没有编号」。
+  String name(String prefix, Object key) {
+    final full = '$prefix:$key';
+    if (_byKey[full] case final String existing) return existing;
+    final n = (_counters[prefix] ?? 0) + 1;
+    _counters[prefix] = n;
+    return _byKey[full] = '${prefix}_$n';
+  }
+
+  /// 存着的某一类对象，按编号先后。
+  List<(String, T)> all<T extends Object>() => [
+        for (final MapEntry(:key, :value) in _values.entries)
+          if (value is T) (key, value),
+      ];
+
   /// 查编号，查不到或类型不对时为 null。只给过程行取名字用，执行时用 [get]。
   T? peek<T extends Object>(String id) => switch (_values[id]) {
         final T value => value,

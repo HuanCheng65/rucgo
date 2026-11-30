@@ -89,6 +89,7 @@ String actionDone(L10n l10n, CardActionKind kind) => switch (kind) {
       CardActionKind.cancelBooking => l10n.assistantActionCancel,
       CardActionKind.submitApplication => l10n.assistantActionSubmit,
       CardActionKind.changePurpose => l10n.assistantActionPurpose,
+      CardActionKind.swapRoom => l10n.assistantActionSwap,
     };
 
 String _day(L10n l10n, DateTime? date) {

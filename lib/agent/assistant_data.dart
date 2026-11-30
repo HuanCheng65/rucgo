@@ -128,5 +128,11 @@ abstract interface class AssistantData {
   /// 人员搜索栏搜人，见 [HallRepository.searchPeople]。
   Future<List<Map<String, dynamic>>> hallSearchPeople(HallLaunch launch, HallForm form, String key, String keyword);
 
+  /// 地区栏的省市区字典，见 [HallRepository.regions]。
+  Future<List<RegionNode>> hallRegions();
+
+  /// 国家栏的国家列表，见 [HallRepository.countries]。
+  Future<List<Map<String, dynamic>>> hallCountries();
+
   Future<HallSubmitOutcome> hallSubmit(HallLaunch launch, Map<int, Map<String, Object?>> formData);
 }

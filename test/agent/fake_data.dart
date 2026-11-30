@@ -75,6 +75,8 @@ class FakeData implements AssistantData {
     this.onHallDraft,
     this.onHallDataSource,
     this.onSearchPeople,
+    this.regions,
+    this.countries,
     this.onHallSubmit,
   });
 
@@ -92,6 +94,8 @@ class FakeData implements AssistantData {
   final Future<HallDraft> Function(HallLaunch)? onHallDraft;
   final Future<Map<String, Object?>> Function(DataSourceRequest, HallLaunch)? onHallDataSource;
   final Future<List<Map<String, dynamic>>> Function(String key, String keyword)? onSearchPeople;
+  final Future<List<RegionNode>> Function()? regions;
+  final Future<List<Map<String, dynamic>>> Function()? countries;
   final Future<HallSubmitOutcome> Function(HallLaunch, Map<int, Map<String, Object?>>)? onHallSubmit;
 
   final Future<StudyLevel?> Function()? level;
@@ -239,6 +243,12 @@ class FakeData implements AssistantData {
   @override
   Future<List<Map<String, dynamic>>> hallSearchPeople(HallLaunch launch, HallForm form, String key, String keyword) =>
       _need(onSearchPeople, 'hallSearchPeople')(key, keyword);
+
+  @override
+  Future<List<RegionNode>> hallRegions() => _need(regions, 'hallRegions')();
+
+  @override
+  Future<List<Map<String, dynamic>>> hallCountries() => _need(countries, 'hallCountries')();
 
   @override
   Future<HallSubmitOutcome> hallSubmit(HallLaunch launch, Map<int, Map<String, Object?>> formData) =>

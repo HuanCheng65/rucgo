@@ -14,6 +14,7 @@ import 'package:rucgo/systems/hall/form.dart';
 import 'package:rucgo/systems/hall/form_draft.dart';
 import 'package:rucgo/systems/hall/hall.dart';
 import 'package:rucgo/systems/portal/identity.dart';
+import 'package:rucgo/systems/portal/schedule.dart';
 import 'package:rucgo/systems/reserve/reserve.dart';
 import 'package:rucgo/ui/assistant/assistant_page.dart';
 import 'package:rucgo/ui/assistant/assistant_settings_page.dart';
@@ -144,6 +145,111 @@ void main() {
     expect(model.requests.last.last.content, contains('<app_events>\n- 用户在卡片上按了「撤销」'));
     expect(model.requests.last.last.content, endsWith('<user_message>\n谢谢\n</user_message>'));
     expect(find.text('谢谢'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('组件：课和刚约的研讨室排在同一条时间线上；同一时段还能约的点「换成这间」就换', (tester) async {
+    var records = <Reservation>[];
+    final booked = <String>[];
+    final cancelled = <String>[];
+    Room b307(DateTime d) => Room(
+          type: _type,
+          id: 'r2',
+          name: 'B307',
+          address: '三层',
+          floor: '3',
+          capacity: 6,
+          policy: const BookPolicy(minDuration: Duration(minutes: 30), maxDuration: Duration(hours: 4), minUsers: 1, maxUsers: 6, openDays: 3),
+          availability: DayAvailability(date: d, opensAt: const Duration(hours: 8), closesAt: const Duration(hours: 22), slice: const Duration(minutes: 30), blocked: const []),
+        );
+    const useTypes = [UseType(id: 'u1', name: '学习讨论', order: 0)];
+    final data = FakeData(
+      level: () async => StudyLevel.undergraduate,
+      reservationList: () async => records,
+      catalog: () async => SpaceCatalog(campuses: [CampusGroup(name: '中关村校区', venues: [_venue])], failures: const {}),
+      onRoomTypes: (_) async => [_type],
+      onRooms: (_, d) async => [_room(d), b307(d)],
+      resources: () async => const [],
+      orders: () async => const [],
+      examList: () async => const [],
+      onSchedule: (from, _) async => [
+        ScheduleDay(day: day, events: [
+          ScheduleEvent(title: '高级计算机网络', location: '公教二 2203', note: '', category: '课表', categoryId: -2,
+              from: day.add(const Duration(hours: 8)), to: day.add(const Duration(hours: 9, minutes: 35))),
+        ]),
+      ],
+      onUseTypes: (_) async => useTypes,
+      onExtraFields: (_) async => const [],
+      onRoomForm: (_) async => (useTypes: useTypes, extraFields: const <ExtraField>[]),
+      onBookRoom: (room, d, from, to, _, _, _) async {
+        booked.add(room.name);
+        records = [...records, Reservation(site: librarySite, id: 'n${booked.length}', roomName: room.name, date: d, from: from, to: to, status: 0, statusText: '', signText: '')];
+      },
+      onCancelReservation: (r) async {
+        cancelled.add(r.id);
+        records = [for (final x in records) if (x.id != r.id) x];
+      },
+    );
+    final model = ScriptedModel([
+      [calls([('c1', 'day_overview', {'date': date}), ('c2', 'space_search', {'date': date, 'from': '14:00', 'to': '18:00', 'kind': '研讨'})])],
+      [calls([('c3', 'space_book', {'space': 'sp_1', 'date': date, 'from': '14:00', 'to': '15:00', 'purpose': '学习讨论'})])],
+      [const TextDelta('明天有 **1 节课**。研讨室约在下午：\n<timeline title="明天" refs="c_1 bk_1"/>\n<list title="同一时段还能约" refs="sp_2 sp_9"/>'), done],
+    ]);
+    await _show(tester, AssistantPage(nav: _nav), data: data, model: model);
+    await _ask(tester, '明天有什么安排，下午顺便约个研讨室');
+    await _settle(tester, 10);
+
+    expect(find.text('明天'), findsOneWidget);
+    expect(find.text('高级计算机网络'), findsOneWidget);
+    expect(find.text('图书馆 · B301'), findsOneWidget);
+    expect(find.text('到 15:00 · 学习讨论'), findsOneWidget);
+    expect(find.text('同一时段还能约'), findsOneWidget);
+    // 组件代替了结果卡：大号时段的预约卡不再另放一张。
+    expect(find.text('14:00–15:00'), findsNothing);
+    expect(find.textContaining('<'), findsNothing);
+
+    await tester.tap(find.text('换成这间'));
+    await _settle(tester, 10);
+    expect(booked, ['B301', 'B307']);
+    expect(cancelled, ['n1']);
+    expect(find.text('图书馆 · B307'), findsOneWidget);
+    expect(find.text('图书馆 · B301'), findsNothing);
+    expect(find.text('换成这间'), findsNothing);
+    // 唯一的候选换过了，整张「同一时段还能约」收起。
+    expect(find.text('同一时段还能约'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('组件：带操作的预约模型没摆进去，接在回答最后', (tester) async {
+    var records = <Reservation>[];
+    final data = FakeData(
+      level: () async => StudyLevel.undergraduate,
+      reservationList: () async => records,
+      catalog: () async => SpaceCatalog(campuses: [CampusGroup(name: '中关村校区', venues: [_venue])], failures: const {}),
+      onRoomTypes: (_) async => [_type],
+      onRooms: (_, d) async => [_room(d)],
+      resources: () async => const [],
+      orders: () async => const [],
+      onSchedule: (_, _) async => const [],
+      onUseTypes: (_) async => const [UseType(id: 'u1', name: '学习讨论', order: 0)],
+      onExtraFields: (_) async => const [],
+      onRoomForm: (_) async => (useTypes: const [UseType(id: 'u1', name: '学习讨论', order: 0)], extraFields: const <ExtraField>[]),
+      onBookRoom: (room, d, from, to, _, _, _) async {
+        records = [Reservation(site: librarySite, id: 'n1', roomName: room.name, date: d, from: from, to: to, status: 0, statusText: '', signText: '')];
+      },
+    );
+    final model = ScriptedModel([
+      [calls([('c1', 'space_search', {'date': date, 'from': '14:00', 'to': '16:00'})])],
+      [calls([('c2', 'space_book', {'space': 'sp_1', 'date': date, 'from': '14:00', 'to': '15:00', 'purpose': '学习讨论'})])],
+      [const TextDelta('约好了。还查到这些：\n<list refs="sp_1"/>'), done],
+    ]);
+    await _show(tester, AssistantPage(nav: _nav), data: data, model: model);
+    await _ask(tester, '明天下午约个研讨间');
+    await _settle(tester, 10);
+    expect(find.text('约好了。还查到这些：'), findsOneWidget);
+    // 预约没被摆进组件，接在最后，照原来的预约卡画（能撤销、能改用途）。
+    expect(find.text('14:00–15:00'), findsOneWidget);
+    expect(find.text('用途'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -293,6 +399,53 @@ void main() {
     expect(sent![1]!['Radio_9'], {'name': '本人确认所填信息属实，若离京离校将按期返校销假。', 'value': '1'});
     expect(sent![1]!['Input_1'], '发烧就医');
     expect(find.text('提交即表示你确认以下 2 条'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('申请卡：同一问里填了两次只留最后一张；只读重复表每行一条，只列课程名与勾选', (tester) async {
+    const matter = HallFormMatter(id: 545, name: '学生教学活动请假', departments: ['信息学院'], views: 10, guide: '', pcOnly: false);
+    final launch = HallLaunch(
+      appId: 545,
+      name: matter.name,
+      forms: [
+        HallLaunchForm(
+          form: parseHallForm(courseTableForm(), const {}),
+          prefill: const {
+            'RepeatTable_1': [
+              {'Input_1': '1', 'Input_2': '高等数学（三）', 'Checkbox_3': []},
+              {'Input_1': '2', 'Input_2': '线性代数', 'Checkbox_3': []},
+            ],
+          },
+        ),
+      ],
+      submitText: '',
+      successText: '',
+      departId: 1,
+      entry: matter.entry,
+    );
+    final data = FakeData(
+      level: () async => StudyLevel.undergraduate,
+      matters: () async => const [matter],
+      onHallLaunch: (_) async => launch,
+      onHallDraft: (l) async => HallDraft.start(
+        await LocalHallEngine.start(testEngineSources()),
+        [for (final f in l.forms) f.form as HallForm],
+        {for (final f in l.forms) (f.form as HallForm).id: f.prefill},
+        appId: l.appId,
+      ),
+      applications: () async => const [],
+    );
+    final model = ScriptedModel([
+      [calls([('c1', 'hall_search', {'query': '请假'})])],
+      [calls([('c2', 'hall_fill', {'matter': 'm_1'})])],
+      [calls([('c3', 'hall_fill', {'matter': 'm_1', 'rows': {'课程信息': [{'行': 1, '课程信息勾选': '是'}]}})])],
+      [const TextDelta('已勾选高等数学（三）。'), done],
+    ]);
+    await _show(tester, AssistantPage(nav: _nav), data: data, model: model);
+    await _ask(tester, '帮我请高数的假');
+    expect(find.text('这份申请已在下方更新'), findsNothing);
+    expect(find.text('学生教学活动请假'), findsOneWidget);
+    expect(find.text('高等数学（三） · 已勾选\n线性代数 · 未勾选'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

@@ -871,6 +871,24 @@ class _Choices extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = context.type;
+    // 只有一个没有名字的选项（545「课程信息勾选」）：网页画成一个方框，这里也
+    // 画成勾选框，不画一个空白的胶囊。
+    if (multiple && field.options.length == 1 && field.options.single.name.trim().isEmpty) {
+      final only = field.options.single;
+      final on = picked.contains(only.value);
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: IconButton(
+          tooltip: field.label,
+          icon: Icon(on ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
+              color: on ? c.textPrimary : c.textTertiary),
+          onPressed: () {
+            HapticFeedback.selectionClick();
+            onChanged(on ? const <Object?>[] : [_optionValue(only)]);
+          },
+        ),
+      );
+    }
     return Wrap(
       spacing: Gap.s,
       runSpacing: Gap.s,
@@ -1029,6 +1047,8 @@ class _RepeatEditor extends StatelessWidget {
     final l10n = L10n.of(context);
     final t = context.type;
     final c = context.colors;
+    // 表只读只是不能增删行；各列能不能改看列自己的权限。网页 `isShowAddButton`
+    // 只拿表的只读管增删按钮，545「课程信息」表只读而「课程信息勾选」列可勾。
     final editable = repeat.access != FieldAccess.readonly;
 
     void update(int index, String key, Object? value) {
@@ -1070,7 +1090,7 @@ class _RepeatEditor extends StatelessWidget {
                 ),
                 for (final column in repeat.columns)
                   _FieldRow(
-                    field: editable ? column : column.copyWith(access: FieldAccess.readonly),
+                    field: column,
                     required: column.access == FieldAccess.required,
                     value: row[column.key],
                     problem: null,

@@ -6,6 +6,7 @@ import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/hall_filling.dart';
 import 'package:rucgo/agent/results.dart';
 import 'package:rucgo/agent/tool.dart';
+import 'package:rucgo/agent/views.dart';
 import 'package:rucgo/agent/tools/booking_cancel.dart';
 import 'package:rucgo/agent/tools/hall_fill.dart';
 import 'package:rucgo/agent/tools/space_book.dart';
@@ -186,6 +187,115 @@ void main() {
       await expectLater(booking.changePurpose(_useTypes.useTypes[0]), throwsA(isA<RebookFailed>()));
       expect(booking.state, SpaceBookingState.undone);
       expect(acted.last.modelNote, contains('重约没有成功'));
+    });
+
+    group('换成这间', () {
+      Room other({List<({Duration from, Duration to})> blocked = const []}) => Room(
+            type: _type,
+            id: 'r2',
+            name: 'B307',
+            address: '三层',
+            floor: '3',
+            capacity: 6,
+            policy: const BookPolicy(minDuration: Duration(minutes: 30), maxDuration: Duration(hours: 4), minUsers: 1, maxUsers: 6, openDays: 3),
+            availability: DayAvailability(date: _day, opensAt: const Duration(hours: 8), closesAt: const Duration(hours: 22), slice: const Duration(minutes: 30), blocked: blocked),
+          );
+
+      /// 约下 B301 14:00-15:00；B307 同一时段空着，可以换。[overlap] 为假时学校不让
+      /// 同一账号同一时段约两条。[b307Taken] 为真时 B307 在约之前就被人约走了。
+      Future<(SpaceBooking, SwapTarget, List<String>, ToolRun)> setUp({
+        bool overlap = true,
+        bool b307Taken = false,
+        bool cancelFails = false,
+        bool offline = false,
+      }) async {
+        final calls = <String>[];
+        var records = <Reservation>[];
+        var serial = 0;
+        late ToolContext context;
+        final data = FakeData(
+          reservationList: () async => records,
+          onRooms: (_, _) async => [
+            _room(),
+            other(blocked: b307Taken ? [(from: const Duration(hours: 14), to: const Duration(hours: 15))] : const []),
+          ],
+          onRoomForm: (_) async => _useTypes,
+          onBookRoom: (room, date, from, to, useType, people, extras) async {
+            if (room.id == 'r2' && b307Taken) throw const BookingRejected(message: '该时段已被预约');
+            if (room.id == 'r2' && offline) throw StateError('网络断开');
+            if (!overlap && records.any((r) => r.from == from)) throw const BookingRejected(message: '同一时段已有预约');
+            calls.add('book ${room.name}');
+            records = [...records, _reservation('n${++serial}')];
+          },
+          onCancelReservation: (r) async {
+            if (cancelFails) throw const BookingRejected(message: '不能取消');
+            calls.add('cancel ${r.id}');
+            records = [for (final x in records) if (x.id != r.id) x];
+          },
+        );
+        context = contextWith(data);
+        final first = context.refs.put('sp', 'room:r1', RoomLink(_room(), _day));
+        final second = context.refs.put('sp', 'room:r2', RoomLink(other(), _day));
+        final run = await _run(const SpaceBookTool(), context,
+            {'space': first, 'date': '2026-12-01', 'from': '14:00', 'to': '15:00', 'purpose': '学习讨论'});
+        final item = run.output!.items[second] as SpaceItem;
+        return (item.swapFrom!, item.swap!, calls, run);
+      }
+
+      test('约成后给出同一时段还能换的几处，默认写法是预约在前、候选在后', () async {
+        final (booking, target, _, run) = await setUp();
+        final out = _json(run);
+        expect(out['id'], 'bk_1');
+        expect(out['view'], '<group refs="bk_1"/>\n<list title="同一时段还能约" refs="sp_2"/>');
+        expect(run.output!.items['bk_1'], isA<BookedItem>());
+        expect(target.place, '图书馆 · B307');
+        expect(booking.canSwapTo(target), true);
+      });
+
+      test('能同时段约两条：先约新的、再撤旧的，卡片换成新的那间', () async {
+        final (booking, target, calls, _) = await setUp();
+        final acted = <CardActed>[];
+        booking.onActed = acted.add;
+        await booking.swapTo(target);
+        expect(calls, ['book B301', 'book B307', 'cancel n1']);
+        expect(booking.slot.place, '图书馆 · B307');
+        expect(booking.canUndo, true);
+        expect(booking.canSwapTo(target), false);
+        expect(acted.single.kind, CardActionKind.swapRoom);
+      });
+
+      test('学校不让同时段约两条：新的那间仍空着，就先撤旧的、再约新的', () async {
+        final (booking, target, calls, _) = await setUp(overlap: false);
+        await booking.swapTo(target);
+        expect(calls, ['book B301', 'cancel n1', 'book B307']);
+        expect(booking.slot.place, '图书馆 · B307');
+        expect(booking.state, SpaceBookingState.booked);
+      });
+
+      test('新的那间已被人约走：原样报错，原来那条还在', () async {
+        final (booking, target, calls, _) = await setUp(b307Taken: true);
+        await expectLater(booking.swapTo(target), throwsA(isA<BookingRejected>()));
+        expect(calls, ['book B301']);
+        expect(booking.slot.place, '图书馆 · B301');
+        expect(booking.canUndo, true);
+      });
+
+      test('约新的时出了别的错（不是学校拒绝）：原样报错，不去撤原来那条', () async {
+        final (booking, target, calls, _) = await setUp(offline: true);
+        await expectLater(booking.swapTo(target), throwsA(isA<StateError>()));
+        expect(calls, ['book B301']);
+        expect(booking.slot.place, '图书馆 · B301');
+        expect(booking.canUndo, true);
+      });
+
+      test('新的约上了、旧的撤不掉：两条都在，明说', () async {
+        final (booking, target, _, _) = await setUp(cancelFails: true);
+        final acted = <CardActed>[];
+        booking.onActed = acted.add;
+        await expectLater(booking.swapTo(target), throwsA(isA<SwapOldKept>()));
+        expect(booking.slot.place, '图书馆 · B307');
+        expect(acted.single.modelNote, contains('两条都还在'));
+      });
     });
 
     test('约成了却认不出是哪条：不给撤销，并告诉模型', () async {
@@ -398,6 +508,92 @@ void main() {
       final card = run.output!.cards.single as HallFillCard;
       expect(card.filling.prefilled.map((f) => f.label), ['姓名']);
       expect(card.filling.missing.map((f) => f.label), ['借用户口办理事项']);
+    });
+
+    test('地区按字典认、国家按列表认；人员只能按工号搜的直接要工号，几个人对得上时交给 ask_user', () async {
+      final fillings = HallFillings();
+      addTearDown(fillings.dispose);
+      final placeFields = <Map<String, Object?>>[
+        {'key': 'Region_1', 'type': 'dRegion', 'label': '出发地', 'init': {}, 'required': true, 'data': {'limitval': '4', 'verifyFull': true}},
+        {'key': 'Region_2', 'type': 'dRegion', 'label': '生源所在地', 'init': {}, 'data': {'limitval': '2'}},
+        {'key': 'CountryV2_1', 'type': 'dCountryV2', 'label': '访问国家/地区', 'init': [], 'data': {'multiple': true, 'hideCountry': [1]}},
+        {'key': 'UserSearch_1', 'type': 'dUserSearch', 'label': '审批人', 'init': {}, 'data': {'search_field': ['number'], 'selectShow': '3'}},
+        {'key': 'UserSearch_2', 'type': 'dUserSearch', 'label': '导师', 'init': {}, 'data': {'search_field': ['name', 'number'], 'selectShow': '3'}},
+      ];
+      const regions = [
+        RegionNode(label: '北京市', value: '11', children: [
+          RegionNode(label: '海淀区', value: '1108', children: []),
+          RegionNode(label: '朝阳区', value: '1105', children: []),
+        ]),
+        RegionNode(label: '河北省', value: '13', children: [
+          RegionNode(label: '石家庄市', value: '1301', children: [RegionNode(label: '长安区', value: '130102', children: [])]),
+        ]),
+      ];
+      final searched = <String>[];
+      final l = HallLaunch(
+        appId: 354,
+        name: matter.name,
+        forms: [HallLaunchForm(form: parseHallForm(syntheticForm(placeFields), const {}), prefill: const {})],
+        submitText: '',
+        successText: '',
+        departId: 1,
+        entry: matter.entry,
+      );
+      final fake = FakeData(
+        matters: () async => const [matter],
+        onHallLaunch: (_) async => l,
+        onHallDraft: (l) async => HallDraft.start(
+          await startTestEngine(),
+          [for (final f in l.forms) f.form as HallForm],
+          {for (final f in l.forms) (f.form as HallForm).id: f.prefill},
+          appId: l.appId,
+        ),
+        regions: () async => regions,
+        countries: () async => [
+          {'id': 1, 'name': '中国'},
+          {'id': 2, 'name': '日本'},
+          {'id': 3, 'name': '新加坡'},
+          {'id': 4, 'name': '美国'},
+        ],
+        onSearchPeople: (key, keyword) async {
+          searched.add('$key $keyword');
+          return [
+            {'id': 1, 'name': '王芳', 'number': '20001', 'college': '信息学院'},
+            {'id': 2, 'name': '王芳', 'number': '20002', 'college': '文学院'},
+          ];
+        },
+      );
+      final context = contextWith(fake, fillings: fillings);
+      final ref = context.refs.put('m', 'false:354', matter);
+      final run = await _run(const HallFillTool(), context, {
+        'matter': ref,
+        'fields': {
+          '出发地': '北京海淀区中关村大街59号',
+          '生源所在地': '河北省/石家庄市/长安区',
+          '访问国家/地区': ['美国', '日本'],
+        },
+      });
+      expect(run.failure, isNull, reason: run.content);
+      final byName = {for (final f in _json(run)['fields'] as List) f['name']: f};
+      expect(byName['出发地']['value'], '北京市/海淀区/中关村大街59号');
+      expect(byName['出发地']['hint'], '写到详细地址，必须写全');
+      // 只要到市一级：区县不要。
+      expect(byName['生源所在地']['value'], '河北省/石家庄市');
+      // 按国家列表的顺序存。
+      expect(byName['访问国家/地区']['value'], '日本、美国');
+      expect(byName['审批人']['hint'], contains('直接问工号'));
+
+      final asked = _json(await _run(const HallFillTool(), context, {'matter': ref, 'fields': {'审批人': '王芳', '导师': '王芳', '出发地': '北京市'}}));
+      final notFilled = (asked['not_filled'] as List).join('\n');
+      expect(notFilled, contains('「王芳」不是工号。请直接问用户要这位老师的工号'));
+      expect(notFilled, contains('用 ask_user 问用户是哪一位'));
+      expect(notFilled, contains('王芳（信息学院，20001）、王芳（文学院，20002）'));
+      expect(notFilled, contains('「北京市」下面还要再写一级（如「北京市/海淀区」）'));
+      // 只能按工号搜的那栏没去搜。
+      expect(searched, ['UserSearch_2 王芳']);
+
+      final bad = _json(await _run(const HallFillTool(), context, {'matter': ref, 'fields': {'访问国家/地区': '中国', '生源所在地': '火星'}}));
+      expect((bad['not_filled'] as List).join('\n'), allOf(contains('没有「中国」'), contains('认不出「火星」里的省份')));
     });
 
     test('认不出的栏目、不在选项里的值写进 not_filled，其余照填', () async {

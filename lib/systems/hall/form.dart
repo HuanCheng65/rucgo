@@ -841,7 +841,10 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
         // 表头那一行是一格一段文字，只给电脑上看；列名取栏自己的说明。
         if (c['type'] == 'dOneInput') continue;
         final f = field(c);
-        if (f != null) columns.add(f.copyWith(label: f.label?.replaceAll(RegExp(r'[:：]$'), '')));
+        // 不显示的列与顶层不显示的栏一样不列（行里的值照旧保留、照旧提交）。
+        if (f != null && f.access != FieldAccess.hidden) {
+          columns.add(f.copyWith(label: f.label?.replaceAll(RegExp(r'[:：]$'), '')));
+        }
       }
       final a = access(p);
       final info = (p['attr'] as Map<String, dynamic>)['setInfo'];
@@ -959,8 +962,10 @@ HallFormParse parseHallForm(Map<String, dynamic> definition, Map<String, dynamic
     switch (block) {
       case HallFormField() when block.access != FieldAccess.readonly:
         blockers.addAll(_fieldBlockers(block, all[block.key]!));
-      case FormRepeat(:final columns, :final access) when access != FieldAccess.readonly:
+      case FormRepeat(:final columns):
+        // 只读表的行不能增删，但可写的列照样要填，与顶层的栏一样查。
         for (final column in columns) {
+          if (column.access == FieldAccess.readonly) continue;
           // 重复表里的起止联动按行找另一栏，还没见过。
           if (column.date?.bindKey != null) blockers.add('重复表里的起止时间');
           if (column.kind == FieldKind.region || column.kind == FieldKind.country) blockers.add('重复表里的地区');
