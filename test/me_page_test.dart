@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/memory.dart';
+import 'package:rucgo/state/assistant.dart';
 import 'package:rucgo/auth/session_manager.dart';
 import 'package:rucgo/auth/topology.dart';
 import 'package:rucgo/design/theme.dart';
@@ -67,6 +69,8 @@ void main() {
           key: key,
           retry: (_, _) => null,
           overrides: [
+      assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
+      conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
             portalRepositoryProvider.overrideWithValue(_Portal()),
             sessionManagerProvider.overrideWithValue(_Sessions()),
             identitySwitchProvider.overrideWithValue(switcher),

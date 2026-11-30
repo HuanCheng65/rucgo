@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../agent/memory.dart';
 import '../auth/session_manager.dart';
 import '../auth/session_store.dart';
 import '../auth/topology.dart';
@@ -19,6 +20,7 @@ import '../systems/portal/portal_repository.dart';
 import '../systems/smartcard/smartcard_repository.dart';
 import '../systems/undergraduate/undergraduate_repository.dart';
 import '../widgets/widget_snapshot.dart';
+import 'assistant.dart' show assistantMemoryProvider, conversationLogProvider;
 import 'dependencies.dart';
 
 /// 这个人名下的全部身份与现在登录的那一个，各带培养层次。存在本机，见
@@ -63,6 +65,8 @@ final identitySwitchProvider = Provider<IdentitySwitch>(
     downloads: ref.watch(downloadsProvider),
     finance: ref.watch(financeRepositoryProvider),
     reminders: ref.watch(reminderSchedulerProvider),
+    assistantMemory: ref.watch(assistantMemoryProvider),
+    conversations: ref.watch(conversationLogProvider),
   ),
   name: 'identitySwitch',
 );
@@ -85,6 +89,8 @@ class IdentitySwitch {
     required this.downloads,
     required this.finance,
     required this.reminders,
+    required this.assistantMemory,
+    required this.conversations,
   });
 
   final SessionStore store;
@@ -96,6 +102,11 @@ class IdentitySwitch {
   final Downloads downloads;
   final FinanceRepository finance;
   final ReminderScheduler reminders;
+
+  /// 助手记下的事与以前的对话。是这个人的，退出时删掉；换身份（同一个人的另一个学
+  /// 号）不删。
+  final MemoryStore assistantMemory;
+  final ConversationLog conversations;
 
   /// 换成 [identity]。
   ///
@@ -125,6 +136,8 @@ class IdentitySwitch {
     await portal.forgetAccount();
     await reminders.forgetIdentity();
     await WidgetSnapshot.clear();
+    await assistantMemory.clear();
+    await conversations.clear();
   }
 
   /// 清掉能从学校系统再取回来的本机数据，即「存储空间」页列的那几类

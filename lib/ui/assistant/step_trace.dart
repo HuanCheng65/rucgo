@@ -70,7 +70,7 @@ class _StepTraceState extends State<StepTrace> {
       label = [
         // 不足一秒也写 1 秒：写 0 秒像是没想。
         if (thoughts.isNotEmpty) l10n.assistantThoughtFor(ms < 1000 ? 1 : (ms / 1000).round()),
-        if (headlineStep(steps) case final StepView s) stepDone(l10n, s.topic),
+        if (headlineStep(steps) case final StepView s) headlineLabel(l10n, s),
         if (failures > 0) l10n.assistantStepsMissing(failures),
       ].join(' · ');
     }

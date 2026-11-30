@@ -11,6 +11,7 @@ import '../systems/undergraduate/transcript.dart';
 import 'assistant_data.dart';
 import 'chat.dart';
 import 'hall_filling.dart';
+import 'memory.dart';
 import 'results.dart';
 
 /// 一个工具。按「要办的事」设计，不照着接口一个个包。
@@ -43,10 +44,20 @@ abstract class AgentTool {
 
 /// 一次执行能用的东西。
 class ToolContext {
-  ToolContext({required this.data, required this.refs, required this.now, HallFillings? fillings})
-      : fillings = fillings ?? HallFillings();
+  ToolContext({
+    required this.data,
+    required this.refs,
+    required this.now,
+    HallFillings? fillings,
+    this.memory,
+    this.conversations,
+  }) : fillings = fillings ?? HallFillings();
 
   final AssistantData data;
+
+  /// 记忆与以前的对话。关掉「使用记忆」时为空，记忆的几个工具也不给模型。
+  final MemoryStore? memory;
+  final ConversationLog? conversations;
 
   /// 本次对话的短编号表。
   final RefTable refs;

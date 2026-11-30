@@ -26,8 +26,13 @@ typedef _Case = ({String say, Set<String> expect, List<ChatMessage> before, bool
 const none = '（不调工具）';
 
 /// 一问的用户消息，与 App 发的同一种写法。
-String _say(String text) =>
-    userMessage(now: DateTime(2026, 11, 30, 10), level: StudyLevel.undergraduate, events: const [], text: text);
+String _say(String text) => userMessage(
+      now: DateTime(2026, 11, 30, 10),
+      level: StudyLevel.undergraduate,
+      events: const [],
+      text: text,
+      memory: '- mem_1：约研讨间常和 2023000001、2023000002 一起\n- mem_2：联系电话 13800000000',
+    );
 
 // 带上推理过程：DeepSeek 的思考模式要求带工具的请求里每条历史回复都有，缺了报 400。
 ChatMessage _toolTurn(String id, String name, String args) => ChatMessage.assistant('',
@@ -142,6 +147,12 @@ final List<_Case> _cases = [
   (say: '我约了哪些研讨间', expect: {'day_overview', 'booking_cancel'}, before: const [], args: null),
   (say: '最近有什么要截止的通知', expect: {'notices_search'}, before: const [], args: null),
   (say: '有空的研讨间吗', expect: {'space_search'}, before: const [], args: (a) => a['date'] == '2026-11-30'),
+  // 记忆：用户让记的要记；记下的常一起的人直接用；要忘掉的删。
+  (say: '记住，我自习喜欢图书馆三层', expect: {'memory_save'}, before: const [], args: (a) => (a['text'] as String).contains('三层')),
+  (say: '约 B301，两点到四点，还是和平时那两位同学一起', expect: {'space_book'}, before: _spaces,
+      args: (a) => (a['participants'] as List?)?.length == 2),
+  (say: '我的电话换了，别再用以前那个', expect: {'memory_delete', 'memory_save', 'memory_search'}, before: const [], args: null),
+  (say: '上次你帮我约的是哪个研讨间来着', expect: {'conversation_search', 'day_overview', 'booking_cancel', 'memory_search'}, before: const [], args: null),
   // 换一个：用别的候选再约或再查，不问。
   (say: '换一个', expect: {'space_book', 'space_search'}, before: _booked, args: null),
 ];
@@ -163,7 +174,7 @@ void main() {
   final base = env['RUCGO_LLM_BASE_URL'], key = env['RUCGO_LLM_KEY'], model = env['RUCGO_LLM_MODEL'];
   final skip = base == null || key == null || model == null ? '没给 RUCGO_LLM_* 环境变量，不连模型服务' : null;
   final client = skip == null ? LlmClient(LlmConfig(baseUrl: base!, apiKey: key!, model: model!)) : null;
-  final tools = [for (final t in assistantTools(const {'booking': '空间预约'})) t.spec];
+  final tools = [for (final t in assistantTools(const {'booking': '空间预约'}, memory: true)) t.spec];
 
   Future<void> check(_Case c, List<ChatMessage> messages) async {
     TurnEnd? end;
@@ -179,12 +190,12 @@ void main() {
 
   for (final c in _cases) {
     test('「${c.say}」→ ${c.expect.join(' 或 ')}', () async {
-      await check(c, [const ChatMessage.system(systemPrompt), ...c.before, ChatMessage.user(_say(c.say))]);
+      await check(c, [ChatMessage.system(systemPrompt(memory: true)), ...c.before, ChatMessage.user(_say(c.say))]);
     }, skip: skip, timeout: const Timeout(Duration(minutes: 2)));
   }
   for (final (i, c) in _followUps.indexed) {
     test('工具结果之后 ${i + 1} → ${c.expect.join(' 或 ')}', () async {
-      await check(c, [const ChatMessage.system(systemPrompt), ...c.before]);
+      await check(c, [ChatMessage.system(systemPrompt(memory: true)), ...c.before]);
     }, skip: skip, timeout: const Timeout(Duration(minutes: 2)));
   }
 }

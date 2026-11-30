@@ -26,7 +26,7 @@ class SpaceBookTool extends AgentTool {
       'date（用户给）：用户说的日子，「明天」等按 <context> 换算；'
       'from（用户给）：开始时刻 HH:MM，要落在这处空间的空闲时段里；用户没说任何时间时不填；'
       'to（可推断）：结束时刻 HH:MM；用户只说了开始、没说多久时，取这处空间单次可约的最短时长；'
-      'participants（用户给）：除本人以外的参与人学号或工号，空间要求多人时必须给够，不能编；'
+      'participants（用户给，或 <memory> 里记着的常一起约的人）：除本人以外的参与人学号或工号，空间要求多人时必须给够，不能编；'
       'purpose（可推断）：用途，只能取 space_search 里这处空间的 purposes 之一，按用户的原话选（说「自习」就选自习），用户没说时取 last_purpose，没有 last_purpose 就不填；'
       'extras（用户给）：空间要另填的字段，按字段名给值。'
       '缺了只能由用户给的内容时不会下单，结果里的 missing 写着缺什么，用 ask_user 问用户后再调用。'

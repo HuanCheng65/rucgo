@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/design/theme.dart';
@@ -41,6 +42,8 @@ Future<void> _show(WidgetTester tester, Widget page, {required FakeData data, Sc
   await tester.pumpWidget(ProviderScope(
     retry: (_, _) => null,
     overrides: [
+      assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
+      conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
       assistantConfigProvider.overrideWith(_Fixed.new),
       assistantDataProvider.overrideWithValue((_) => data),
       if (model != null) chatModelFactoryProvider.overrideWithValue((_) => model),

@@ -108,6 +108,29 @@ class HallSubmitTopic extends StepTopic {
   final String? matter;
 }
 
+/// 记下（或改写）一条记忆，[text] 是记下的内容。
+class MemorySaveTopic extends StepTopic {
+  const MemorySaveTopic(this.text);
+
+  final String? text;
+}
+
+class MemorySearchTopic extends StepTopic {
+  const MemorySearchTopic(this.query);
+
+  final String? query;
+}
+
+class MemoryDeleteTopic extends StepTopic {
+  const MemoryDeleteTopic();
+}
+
+class ConversationSearchTopic extends StepTopic {
+  const ConversationSearchTopic(this.query);
+
+  final String? query;
+}
+
 /// 问用户一个问题。正常情况下不成为一步（见 `AskUserTool`），只在它和别的工具同一
 /// 轮调用、报错时出现。
 class AskTopic extends StepTopic {

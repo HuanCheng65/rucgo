@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/agent/assistant_data.dart';
 import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/llm_client.dart';
@@ -66,6 +67,7 @@ Future<_FixedConfig> _show(
   Future<List<String>> Function(LlmConfig)? models,
   DateTime Function()? clock,
   AssistantData? data,
+  MemoryStore? memory,
 }) async {
   tester.view.physicalSize = const Size(390 * 3, 844 * 3);
   tester.view.devicePixelRatio = 3;
@@ -74,6 +76,8 @@ Future<_FixedConfig> _show(
   await tester.pumpWidget(ProviderScope(
     retry: (_, _) => null,
     overrides: [
+      assistantMemoryProvider.overrideWithValue(memory ?? InMemoryMemoryStore()),
+      conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
       assistantConfigProvider.overrideWith(() => notifier),
       assistantDataProvider.overrideWithValue((_) => data ?? _card),
       if (model != null) chatModelFactoryProvider.overrideWithValue((_) => model),
@@ -121,7 +125,7 @@ void main() {
       expect(find.text('校园卡余额 ¥86.40。'), findsOneWidget);
       expect(find.text('¥86.40'), findsOneWidget);
       // 系统提示固定不变；今天的日期与身份在这一问的 <context> 里。
-      expect(model.requests.first.first.content, systemPrompt);
+      expect(model.requests.first.first.content, systemPrompt(memory: true));
       expect(model.requests.first.last.content, contains('身份：本科生'));
       // 点过程行展开每一步的摘要。
       await tester.tap(find.text('查询校园卡'));
@@ -527,6 +531,23 @@ void main() {
     await pumpFor(tester, 10);
     expect(model.requests.last.last.toolCallId, 'a1');
     expect(model.requests.last.last.content, contains('晚上七点'));
+  });
+
+  testWidgets('记住一条：标题写「记住偏好」，时间线里一步「记住」，下面是记住的内容', (tester) async {
+    final model = ScriptedModel([
+      [calls([('m1', 'memory_save', {'text': '自习喜欢图书馆三层'})])],
+      [const TextDelta('记住了。'), done],
+    ]);
+    await _show(tester, AssistantPage(nav: _nav), model: model);
+    await tester.enterText(find.byType(TextField), '记住我自习喜欢图书馆三层');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await pumpFor(tester, 10);
+    expect(find.text('记住偏好'), findsOneWidget);
+    await tester.tap(find.text('记住偏好'));
+    await pumpFor(tester, 4);
+    expect(find.text('记住'), findsOneWidget);
+    expect(find.text('自习喜欢图书馆三层'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
 

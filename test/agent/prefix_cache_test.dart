@@ -10,6 +10,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/prompt.dart';
 import 'package:rucgo/state/assistant.dart';
@@ -65,6 +66,8 @@ void main() {
     final container = ProviderContainer(
       retry: (_, _) => null,
       overrides: [
+      assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
+      conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
         assistantConfigProvider.overrideWith(_Fixed.new),
         assistantClockProvider.overrideWithValue(() => now),
         chatModelFactoryProvider.overrideWithValue((config) => LlmClient(config, dio: Dio()..httpClientAdapter = server)),
@@ -94,7 +97,7 @@ void main() {
     final messages = [
       for (final b in server.bodies) [for (final m in b['messages'] as List) jsonEncode(m)],
     ];
-    expect({for (final m in messages) m.first}, {jsonEncode({'role': 'system', 'content': systemPrompt})});
+    expect({for (final m in messages) m.first}, {jsonEncode({'role': 'system', 'content': systemPrompt(memory: true)})});
     for (var i = 1; i < messages.length; i++) {
       final before = messages[i - 1], after = messages[i];
       expect(after.length, greaterThan(before.length));
@@ -134,9 +137,14 @@ void main() {
     });
 
     test('系统提示里没有会变的东西', () {
-      expect(systemPrompt, isNot(contains('2026')));
-      for (final tag in ['<role>', '<input_format>', '<capabilities>', '<tool_use>', '<defaults>', '<response_style>']) {
-        expect(systemPrompt, contains(tag));
+      for (final memory in [true, false]) {
+        final prompt = systemPrompt(memory: memory);
+        expect(prompt, isNot(contains('2026')));
+        for (final tag in ['<role>', '<input_format>', '<capabilities>', '<tool_use>', '<defaults>', '<response_style>']) {
+          expect(prompt, contains(tag));
+        }
+        expect(prompt.contains('<memory_use>'), memory);
+        expect(prompt.contains('<memory>'), memory);
       }
     });
   });

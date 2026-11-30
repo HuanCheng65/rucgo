@@ -18,6 +18,8 @@ import 'net/http_client.dart';
 import 'reminders/notification_port.dart';
 import 'reminders/reminder_scheduler.dart';
 import 'reminders/reminder_settings.dart';
+import 'agent/memory.dart';
+import 'state/assistant.dart' show assistantMemoryProvider, conversationLogProvider;
 import 'state/dependencies.dart';
 import 'state/settings.dart';
 import 'systems/activities/activities_repository.dart';
@@ -145,6 +147,8 @@ class AppServices {
   List<Override> get overrides => [
         preferencesProvider.overrideWithValue(preferences),
         localDataUsageProvider.overrideWithValue(LocalDataUsage(Directory(support))),
+        assistantMemoryProvider.overrideWithValue(FileMemoryStore(Directory('$support/assistant/memory'))),
+        conversationLogProvider.overrideWithValue(FileConversationLog(Directory('$support/assistant/conversations'))),
         sessionStoreProvider.overrideWithValue(store),
         sessionManagerProvider.overrideWithValue(sessions),
         downloadsProvider.overrideWithValue(downloads),

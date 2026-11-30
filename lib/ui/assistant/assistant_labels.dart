@@ -41,6 +41,10 @@ String stepDone(L10n l10n, StepTopic topic) => switch (topic) {
       HallFillTopic() => l10n.assistantStepFillDone,
       HallSubmitTopic() => l10n.assistantStepSubmitDone,
       AskTopic() => l10n.assistantStepAsk,
+      MemorySaveTopic() => l10n.assistantStepRemember,
+      MemorySearchTopic() => l10n.assistantStepRecall,
+      MemoryDeleteTopic() => l10n.assistantStepForget,
+      ConversationSearchTopic() => l10n.assistantStepHistory,
       UnknownTopic() => l10n.assistantStepOtherDone,
     };
 
@@ -51,8 +55,17 @@ bool _writes(StepTopic topic) => switch (topic) {
       _ => false,
     };
 
-/// 这一问结束后标题上写的那一个动作：有写操作取第一个写操作，否则取第一个查询。
-StepView? headlineStep(List<StepView> steps) => steps.where((s) => _writes(s.topic)).firstOrNull ?? steps.firstOrNull;
+/// 这一问结束后标题上写的那一个动作：有写操作取第一个写操作，其次是记下一条记忆，
+/// 否则取第一个查询。
+StepView? headlineStep(List<StepView> steps) =>
+    steps.where((s) => _writes(s.topic)).firstOrNull ??
+    steps.where((s) => s.topic is MemorySaveTopic).firstOrNull ??
+    steps.firstOrNull;
+
+/// 标题上那个动作的说法。记忆在时间线里写「记住」，标题里写「记住偏好」：单独一个
+/// 「记住」读不出记住了什么。
+String headlineLabel(L10n l10n, StepView step) =>
+    step.topic is MemorySaveTopic ? l10n.assistantStepRememberHeadline : stepDone(l10n, step.topic);
 
 /// 一步没查到的原因，写在时间线里这一步下面。
 String stepFailure(L10n l10n, StepView step) {
@@ -90,6 +103,8 @@ String? stepSummary(L10n l10n, StepView step) {
   if (run == null) return null;
   final output = run.output;
   if (output == null) return l10n.assistantStepFailed;
+  // 记住的那一步，下面一行就是记住的内容。
+  if (step.topic case MemorySaveTopic(text: final String text)) return text;
   final parts = [
     for (final MapEntry(key: kind, value: n) in output.counts.entries) ?_count(l10n, kind, n),
     if (output.missing.isNotEmpty) l10n.assistantStepMissing(output.missing.map((k) => kindName(l10n, k)).join('、')),

@@ -1,6 +1,7 @@
 /// 助手：模型服务的设置、工具取数的口子、当前这段对话。
 ///
-/// 对话只在内存里：关掉应用就没了，不落盘，也不上传到模型服务以外的任何地方。
+/// 进行中的这段对话在内存里，关掉应用就没了。开着记忆时，记下的事与每一问一答的
+/// 原文存在本机（见 `agent/memory.dart`），供以后查；都不上传到模型服务以外的任何地方。
 library;
 
 import 'dart:async';
@@ -16,8 +17,10 @@ import '../agent/chat.dart';
 import '../agent/followups.dart';
 import '../agent/hall_filling.dart';
 import '../agent/llm_client.dart';
+import '../agent/memory.dart';
 import '../agent/prompt.dart';
 import '../agent/results.dart';
+import '../agent/tools/format.dart' show two;
 import '../agent/tool.dart';
 import '../systems/booking/booking.dart';
 import '../systems/booking/booking_site.dart';
@@ -73,18 +76,23 @@ abstract final class AssistantKeys {
   static const baseUrl = 'assistant.baseUrl';
   static const model = 'assistant.model';
   static const thinking = 'assistant.thinking';
+  static const memory = 'assistant.memory';
 
   /// 安全存储里的键。
   static const apiKey = 'assistant.apiKey';
 
-  static const all = {provider, baseUrl, model, thinking};
+  static const all = {provider, baseUrl, model, thinking, memory};
 }
 
 class AssistantConfig {
-  const AssistantConfig({required this.provider, required this.llm});
+  const AssistantConfig({required this.provider, required this.llm, this.memory = true});
 
   final LlmProvider provider;
   final LlmConfig llm;
+
+  /// 使用记忆：每一问带上「关于你」索引，给模型记忆与对话检索的工具，记下对话原文。
+  /// 关掉以后这些都没有，已经记下的留着，再打开还在。
+  final bool memory;
 }
 
 /// 放 API Key 的地方。测试里换成内存里的一张表。
@@ -128,6 +136,7 @@ class AssistantConfigNotifier extends AsyncNotifier<AssistantConfig> {
     final key = await ref.watch(secretStoreProvider).read(AssistantKeys.apiKey);
     return AssistantConfig(
       provider: provider,
+      memory: prefs.getBool(AssistantKeys.memory) ?? true,
       llm: LlmConfig(
         baseUrl: prefs.getString(AssistantKeys.baseUrl) ?? provider.baseUrl,
         apiKey: key ?? '',
@@ -143,10 +152,29 @@ class AssistantConfigNotifier extends AsyncNotifier<AssistantConfig> {
     await prefs.setString(AssistantKeys.baseUrl, config.llm.baseUrl.trim());
     await prefs.setString(AssistantKeys.model, config.llm.model.trim());
     await prefs.setString(AssistantKeys.thinking, config.llm.thinking.name);
+    await prefs.setBool(AssistantKeys.memory, config.memory);
     await ref.read(secretStoreProvider).write(AssistantKeys.apiKey, config.llm.apiKey.trim());
     state = AsyncData(config);
   }
 }
+
+/// 记忆存在哪，在 `AppServices` 里按应用数据目录给。测试里换成内存里的。
+final assistantMemoryProvider = Provider<MemoryStore>(
+  (ref) => throw UnimplementedError('assistantMemoryProvider 要在 AppServices 里给'),
+  name: 'assistantMemory',
+);
+
+/// 以前的对话存在哪，同上。
+final conversationLogProvider = Provider<ConversationLog>(
+  (ref) => throw UnimplementedError('conversationLogProvider 要在 AppServices 里给'),
+  name: 'conversationLog',
+);
+
+/// 全部记忆，设置页列出来用。记忆的工具改过以后由对话作废它。
+final memoryEntriesProvider = FutureProvider.autoDispose<List<MemoryEntry>>(
+  (ref) => ref.watch(assistantMemoryProvider).all(),
+  name: 'memoryEntries',
+);
 
 /// 按设置造一个模型客户端。测试里换成假的。
 final chatModelFactoryProvider = Provider<ChatModel Function(LlmConfig)>(
@@ -606,6 +634,13 @@ class AssistantChat extends Notifier<ChatState> {
   /// 最近一问用的那套工具，重试时拿它再跑一次。
   ToolBox? _box;
 
+  /// 这段对话的名字（开始的时刻），对话原文按它归档。
+  String? _conversation;
+
+  /// 这一问用户的原话与此时记忆开没开，答完时记进对话原文。
+  String? _question;
+  bool _memoryOn = false;
+
   @override
   ChatState build() {
     ref.onDispose(() {
@@ -623,6 +658,8 @@ class AssistantChat extends Notifier<ChatState> {
     // 上一问停在一个问题上：这句话就是回答，作为那次 ask_user 的结果发回去，不另起
     // 一条用户消息（带着调用、没有结果的回复后面不能直接接用户消息）。
     final pending = _pendingAsk();
+    _question = question;
+    _conversation ??= _conversationName(ref.read(assistantClockProvider)());
     state = ChatState(turns: [...state.turns, UserTurn(question), const ReplyTurn()], history: state.history);
     final cancel = _cancel = Completer<void>();
     _run = _ask(question, pending?.$2.ask, features, mainCampus, cancel.future).listen(
@@ -650,8 +687,13 @@ class AssistantChat extends Notifier<ChatState> {
     String mainCampus,
     Future<void> cancelled,
   ) async* {
-    final config = (await ref.read(assistantConfigProvider.future)).llm;
+    final settings = await ref.read(assistantConfigProvider.future);
+    final config = settings.llm;
     if (!config.complete) throw StateError('助手的模型服务没有设置完整');
+    final memory = settings.memory ? ref.read(assistantMemoryProvider) : null;
+    final log = settings.memory ? ref.read(conversationLogProvider) : null;
+    _memoryOn = settings.memory;
+    final index = memory == null ? null : memoryIndex(await memory.all()) ?? '';
     final data = ref.read(assistantDataProvider)(mainCampus);
     StudyLevel? level;
     try {
@@ -672,7 +714,7 @@ class AssistantChat extends Notifier<ChatState> {
         content: encodeToolResult({'answer': question, if (events.isNotEmpty) 'app_events': events}),
       );
     } else {
-      message = ChatMessage.user(userMessage(now: now, level: level, events: events, text: question));
+      message = ChatMessage.user(userMessage(now: now, level: level, events: events, text: question, memory: index));
     }
     // 这条消息定下来就不再改：下一问时它是前缀的一部分。问题在结果补上的同时算答了：
     // 在那之前出错（设置不全），问题还留着，下一句话还是回答它。
@@ -682,11 +724,18 @@ class AssistantChat extends Notifier<ChatState> {
     ];
     state = ChatState(turns: turns, history: [...state.history, message]);
     final box = _box = ToolBox(
-      assistantTools(features),
-      context: ToolContext(data: data, refs: _refs, now: now, fillings: _fillings),
+      assistantTools(features, memory: settings.memory),
+      context: ToolContext(
+        data: data,
+        refs: _refs,
+        now: now,
+        fillings: _fillings,
+        memory: memory,
+        conversations: log,
+      ),
     );
     final loop = AgentLoop(model: ref.read(chatModelFactoryProvider)(config), tools: box);
-    yield* loop.run([const ChatMessage.system(systemPrompt), ...state.history], cancelled: cancelled);
+    yield* loop.run([ChatMessage.system(systemPrompt(memory: settings.memory)), ...state.history], cancelled: cancelled);
   }
 
   void _apply(AgentEvent event) {
@@ -722,6 +771,7 @@ class AssistantChat extends Notifier<ChatState> {
         });
       case StepFinished(:final callId, :final run):
         _hook(run);
+        if (run.output != null && _changesMemory(callId)) ref.invalidate(memoryEntriesProvider);
         _reply((r) => r.copyWith(trace: [
               for (final i in r.trace)
                 if (i is StepView && i.id == callId) i.finish(run) else i,
@@ -752,6 +802,7 @@ class AssistantChat extends Notifier<ChatState> {
           }
           if (r.ask != null) return r.copyWith(trace: _closeThought(r.trace), status: ReplyStatus.done);
           final split = splitSuggestions(r.text);
+          _archive(split.text);
           return r.copyWith(
             text: split.text,
             suggestions: split.suggestions,
@@ -760,6 +811,25 @@ class AssistantChat extends Notifier<ChatState> {
           );
         });
     }
+  }
+
+  bool _changesMemory(String callId) => switch (state.turns.last) {
+        ReplyTurn(:final steps) =>
+          steps.any((s) => s.id == callId && (s.topic is MemorySaveTopic || s.topic is MemoryDeleteTopic)),
+        _ => false,
+      };
+
+  static String _conversationName(DateTime at) =>
+      '${at.year}${two(at.month)}${two(at.day)}-${two(at.hour)}${two(at.minute)}${two(at.second)}';
+
+  /// 答完的一问记进对话原文（开着记忆时）。写不进去不能挡住回答，但也不能当没发生：
+  /// 交给 Zone 的错误处理报出来。
+  void _archive(String answer) {
+    final question = _question;
+    final name = _conversation;
+    if (!_memoryOn || question == null || name == null) return;
+    final exchange = ConversationExchange(at: ref.read(assistantClockProvider)(), question: question, answer: answer.trim());
+    unawaited(ref.read(conversationLogProvider).append(name, exchange));
   }
 
   /// 卡片上能按的东西接到对话上：按下做成了，记进过程。
@@ -870,6 +940,7 @@ class AssistantChat extends Notifier<ChatState> {
     }
     _refs = RefTable();
     _box = null;
+    _conversation = null;
     _fillings.dispose();
     _fillings = HallFillings();
     _unreported.clear();
