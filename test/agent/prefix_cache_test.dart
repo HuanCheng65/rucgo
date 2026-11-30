@@ -147,5 +147,9 @@ void main() {
         expect(prompt.contains('<memory>'), memory);
       }
     });
+
+    test('接着问的建议不重复刚做完的事', () {
+      expect(systemPrompt(memory: true), contains('不重复刚做完的事（刚查完成绩就不建议再看一遍成绩'));
+    });
   });
 }
