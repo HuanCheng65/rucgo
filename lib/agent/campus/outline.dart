@@ -13,10 +13,10 @@ import 'session.dart';
 
 /// 大纲里给链接、附件、块编号的口子，由工具接到对话的短编号表上。
 abstract interface class OutlineRefs {
-  /// 一个链接的编号：附件给 `a_`，其余给 `l_`。
+  /// 一个链接的编号：附件给 `f_`，其余给 `l_`。
   String link(Uri url, String text);
 
-  /// 一块的编号：菜单 `m_`，其余 `b_`。
+  /// 一块的编号：菜单 `mn_`，其余 `b_`。
   String block(String prefix, List<int> path, String label);
 }
 
@@ -299,7 +299,7 @@ class Outliner {
       }
     }
     final names = texts.take(8).join('、');
-    final id = refs.block('m', path, '菜单：${texts.take(3).join('、')}');
+    final id = refs.block('mn', path, '菜单：${texts.take(3).join('、')}');
     _menus.add((id, hrefs));
     return TextLine('[菜单 ${links.length} 个链接：$names${links.length > 8 ? '…' : ''}](展开 $id)');
   }

@@ -7,7 +7,7 @@ import 'dart:collection';
 import 'package:html/dom.dart';
 
 /// 学校网站上的一个地址，连同它在对话里出现时的名字：搜索结果（`n_`）、页面里的链接
-/// （`l_`）、附件（`a_`）。
+/// （`l_`）、附件（`f_`）。
 class CampusPage {
   const CampusPage({
     required this.url,
@@ -26,7 +26,7 @@ class CampusPage {
   final bool attachment;
 }
 
-/// 页面里的一块：折起来的菜单（`m_`）、长列表或正文候选（`b_`）。[path] 是这块元素在
+/// 页面里的一块：折起来的菜单（`mn_`）、长列表或正文候选（`b_`）。[path] 是这块元素在
 /// 清理过的文档里的位置（从 body 起，各层子元素的序号），scope 按它找回这一块。
 class CampusBlock {
   const CampusBlock({required this.url, required this.path, required this.label});

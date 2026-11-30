@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../agent/actions.dart';
+import '../../agent/campus/session.dart';
 import '../../agent/results.dart';
 import '../../agent/views.dart';
 import '../../design/components.dart';
@@ -178,11 +179,7 @@ class ItemRow extends ConsumerWidget {
           trailing: formatMomentShort(l10n, notice.publishedAt),
           onTap: () => openNotice(context, notice),
         ),
-      PageItem(:final page) => RucCompactRow(
-          title: page.title,
-          trailing: page.date == null ? (page.site ?? '') : formatMomentShort(l10n, page.date!),
-          onTap: () => openInApp(context, page.url, page.title),
-        ),
+      PageItem(:final page) => _PageRow(page: page),
       MatterItem(:final matter) => _Row(title: matter.name, meta: matter.departments.join(l10n.listSeparator)),
       ApplicationItem(:final application) =>
         _Row(title: application.name, meta: join([application.statusText, application.node])),
@@ -227,6 +224,45 @@ class _Row extends StatelessWidget {
           ),
           if (trailing != null) ...[const SizedBox(width: Gap.m), trailing!],
         ],
+      ),
+    );
+  }
+}
+
+/// 学校网站上的一页：标题下面一行，站名在左、日期在右；站名放不下时省略，日期不让。
+class _PageRow extends StatelessWidget {
+  const _PageRow({required this.page});
+
+  final CampusPage page;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.type;
+    final date = page.date;
+    return InkWell(
+      onTap: () => openInApp(context, page.url, page.title),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.xs + 2, Gap.l, Gap.xs + 2),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(page.title, style: t.rowTitle, maxLines: 2, overflow: TextOverflow.ellipsis),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(page.site ?? '', style: t.rowMeta, maxLines: 1, overflow: TextOverflow.ellipsis),
+                ),
+                if (date != null) ...[
+                  const SizedBox(width: Gap.s),
+                  Text(
+                    formatMomentShort(L10n.of(context), date),
+                    style: t.rowMeta.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

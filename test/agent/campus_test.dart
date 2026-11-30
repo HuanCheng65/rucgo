@@ -214,13 +214,25 @@ void main() {
       final out = await _call(s.box, 'campus_search', {'query': '奖学金', 'since': '2026-07-01'});
       final dates = [for (final r in (out['results'] as List).cast<Map<String, dynamic>>()) r['date'] as String];
       expect(dates.where((d) => d.compareTo('2026-07-01') < 0), isEmpty);
-      expect(out['range'], '只搜了近 6 个月');
+      expect(out['range'], startsWith('只搜了近 6 个月'));
       final latest = _setup(portal: [_notice(1, '关于期末考试的通知', DateTime(2026, 11, 20))]);
       final listed = await _call(latest.box, 'campus_search', {});
       expect((listed['results'] as List).single, containsPair('title', '关于期末考试的通知'));
       expect(latest.fetched, isEmpty);
       final bad = await _call(latest.box, 'campus_search', {'site': 'ai'});
       expect(bad['error'], contains('只搜某个单位时要给 query'));
+    });
+
+    test('since 给 all 时不限时间：请求里 date 为空，往年的结果留着', () async {
+      final s = _setup();
+      final out = await _call(s.box, 'campus_search', {'query': '奖学金', 'since': 'all'});
+      expect(s.fetched.map((u) => u.queryParameters['date']).toSet(), {''});
+      expect(out.containsKey('range'), isFalse);
+      expect((out['results'] as List).map((r) => (r as Map)['date']), contains('2026-02-03'));
+      final dated = _setup();
+      await _call(dated.box, 'campus_search', {'query': '奖学金'});
+      expect(dated.fetched.map((u) => u.queryParameters['date']).toSet(), {'12'});
+      expect(CampusSearchTool(directory: testDirectory).description, contains('给 all 不限时间'));
     });
 
     test('没有结果时提示怎么接着找', () async {
@@ -245,8 +257,8 @@ void main() {
       final text = out['content'] as String;
       expect(out['mode'], '大纲');
       expect(text, startsWith('[菜单 35 个链接：首页、学院概况、学院简介'));
-      expect(text, contains('](展开 m_1)'));
-      expect(text, contains('（菜单，和 m_1 基本相同，略）'));
+      expect(text, contains('](展开 mn_1)'));
+      expect(text, contains('（菜单，和 mn_1 基本相同，略）'));
       expect(text, contains('[查看全部](l_15 xwgg/xygg)'));
       // 栏目名是没写 alt 的图片，显示文件名。
       expect(text, contains('# [图 tit-xygg]'));
@@ -267,7 +279,7 @@ void main() {
     test('scope 展开折起来的菜单，不再折叠', () async {
       final s = _setup();
       await _open(s, 'https://ai.ruc.edu.cn/');
-      final menu = await _read(s.box, {'target': 'm_1'});
+      final menu = await _read(s.box, {'target': 'mn_1'});
       expect(menu['mode'], startsWith('一块：菜单'));
       expect(menu['content'], contains('[学院简介](l_'));
       expect(menu['content'], isNot(contains('[菜单')));
@@ -337,7 +349,7 @@ void main() {
       expect(out['content'], contains('2025年度'));
       final attachments = (out['attachments'] as List).cast<Map<String, dynamic>>();
       expect(attachments, hasLength(3));
-      expect(attachments.first['id'], 'a_1');
+      expect(attachments.first['id'], 'f_1');
       expect(attachments[1]['name'], endsWith('结项工作名单.xlsx'));
       expect(out.containsKey('content_block'), isFalse);
     });
@@ -403,7 +415,7 @@ void main() {
       final out = await _read(s.box, {'target': 'n_1'});
       expect(out['content'], '请于 1月10日前完成离校登记。');
       expect(out['attachments'], [
-        {'id': 'a_1', 'name': '登记表.docx'},
+        {'id': 'f_1', 'name': '登记表.docx'},
       ]);
     });
   });
@@ -412,7 +424,7 @@ void main() {
     test('docx 取段落与表格', () async {
       final s = _setup();
       await _open(s, 'http://jiaowu.ruc.edu.cn/xsym/ksycjxs/tzgg/2345e8a047b444909ba9ed034796acb2.htm');
-      final out = await _read(s.box, {'target': 'a_1'});
+      final out = await _read(s.box, {'target': 'f_1'});
       expect(out['mode'], '附件');
       expect(out['title'], '附件1：考生守则');
       expect(out['content'], contains('考生'));
@@ -426,7 +438,7 @@ void main() {
       expect(out['content'], contains('# 第 1 页'));
       expect(out['content'], contains('各学院（系）教务老师联系方式'));
       await _open(s, 'http://jiaowu.ruc.edu.cn/xsym/ksycjxs/tzgg/2345e8a047b444909ba9ed034796acb2.htm');
-      final scanned = await _read(s.box, {'target': 'a_2'});
+      final scanned = await _read(s.box, {'target': 'f_2'});
       expect(scanned['open_only'], contains('扫描件'));
     });
 
@@ -446,7 +458,7 @@ void main() {
     test('博达附件要验证码：说明原因，交给用户打开，不代填', () async {
       final s = _setup();
       await _open(s, 'http://grs.ruc.edu.cn/info/1033/3422.htm');
-      final out = await _read(s.box, {'target': 'a_1'});
+      final out = await _read(s.box, {'target': 'f_1'});
       expect(out['open_only'], contains('验证码'));
       expect(out['url'], contains('download.jsp'));
     });
@@ -456,7 +468,7 @@ void main() {
         'http://x.ruc.edu.cn/n.htm': '<body><a href="/f/申请表.doc">申请表.doc</a><a href="/f/材料.zip">材料.zip</a></body>',
       });
       await _open(s, 'http://x.ruc.edu.cn/n.htm');
-      final out = await _read(s.box, {'target': 'a_1'});
+      final out = await _read(s.box, {'target': 'f_1'});
       expect(out['open_only'], contains('读不了'));
       expect(s.fetched, hasLength(1));
     });
@@ -464,7 +476,7 @@ void main() {
     test('app_open 的 page 把网页或附件交给用户打开', () async {
       final s = _setup();
       await _open(s, 'http://grs.ruc.edu.cn/info/1033/3422.htm');
-      final run = await s.box.run(const ToolCall(id: 'o', name: 'app_open', arguments: '{"target":"page","ref":"a_1"}'));
+      final run = await s.box.run(const ToolCall(id: 'o', name: 'app_open', arguments: '{"target":"page","ref":"f_1"}'));
       final link = run.output!.links.single as WebLink;
       expect(link.url.path, '/system/_content/download.jsp');
       expect(link.title, startsWith('附件1：'));

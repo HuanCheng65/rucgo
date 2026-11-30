@@ -21,7 +21,7 @@ class AppOpenTool extends AgentTool {
       '用户要付款、看原文，或要办的事 space_book、hall_fill 办不了时，用它把对应页面交给用户。target 可选：'
       'timetable 课表（week 指定第几周）；card 校园卡；pay_code 付款码；'
       'notice 某条门户通知（ref 给 campus_search 返回的 n_ 编号）；'
-      'page 学校网站上的一页或一个附件（ref 给 campus_search、campus_read 返回的 n_、l_、a_ 编号），在内置浏览器里打开；'
+      'page 学校网站上的一页或一个附件（ref 给 campus_search、campus_read 返回的 n_、l_、f_ 编号），在内置浏览器里打开；'
       'matter 办事事项（ref 给 hall_search 返回的 m_ 编号）；'
       'space 某处空间的预约页（ref 给 space_search 返回的 sp_ 编号）；'
       'feature App 里的某项功能（feature 给下列标识之一：${[for (final e in features.entries) '${e.key} ${e.value}'].join('，')}）；'

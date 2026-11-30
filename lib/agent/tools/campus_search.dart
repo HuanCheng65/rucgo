@@ -34,7 +34,8 @@ class CampusSearchTool extends AgentTool {
       '通知、公示、讲座、办事指南、规章、部门介绍都能搜到。'
       'query 是关键词，几个词用空格隔开（如「研究生 学业奖学金」），会拆词匹配，按相关度排；'
       '不给 query 时只列门户最新的通知（问「最近有什么通知」时用）；'
-      'since 只要这天及以后发布的，不给时只搜近一年，要找往年的就给一个更早的日期；'
+      'since 只要这天及以后发布的（YYYY-MM-DD）；不给时只搜近一年；给 all 不限时间。'
+      '用户问往年、以前、历年的事，或近一年的结果太少时，放宽 since 或用 all 不限时间再搜一次；'
       'site 只搜某个单位，取值是下面目录里的 id。'
       '每条有编号 n_1、n_2……，用 campus_read 读正文，用 app_open 的 page 交给用户打开。'
       '标了 open_only 的（公众号文章、校外网站）读不了，只能交给用户打开。\n'
@@ -48,7 +49,7 @@ class CampusSearchTool extends AgentTool {
         'type': 'object',
         'properties': {
           'query': {'type': 'string', 'description': '关键词，几个词用空格隔开'},
-          'since': {'type': 'string', 'description': '只要这天及以后发布的，YYYY-MM-DD'},
+          'since': {'type': 'string', 'description': '只要这天及以后发布的，YYYY-MM-DD；all 不限时间；不给时只搜近一年'},
           'site': {'type': 'string', 'description': '只搜目录里的这个单位，给它的 id'},
         },
       };
@@ -65,7 +66,8 @@ class CampusSearchTool extends AgentTool {
   @override
   Future<ToolOutput> run(ToolArgs args, ToolContext context) async {
     final query = args.string('query');
-    final since = args.date('since');
+    final anyTime = args.string('since') == 'all';
+    final since = anyTime ? null : args.date('since');
     final siteId = args.string('site');
     if (query == null && siteId != null) throw const ToolArgumentError('只搜某个单位时要给 query');
     final session = context.campus;
@@ -80,7 +82,7 @@ class CampusSearchTool extends AgentTool {
       });
     }
 
-    final months = query == null ? null : monthsSince(since, context.today);
+    final months = query == null || anyTime ? null : monthsSince(since, context.today);
     final siteIds = entry?.siteIds ?? const ['0'];
     final missing = <DataKind>{};
     final missingEntries = <Map<String, Object?>>[];
@@ -165,7 +167,7 @@ class CampusSearchTool extends AgentTool {
         'results': entries,
         if (entries.isEmpty)
           'note': '没有搜到。可以换个说法再搜；或者按目录找到管这件事的单位，用 site 只搜它，或用 campus_read 读它的通知列表。',
-        if (months != null) 'range': '只搜了近 $months 个月',
+        if (months != null) 'range': '只搜了近 $months 个月；要更早的，放宽 since 或给 all 不限时间',
         if (missingEntries.isNotEmpty) 'missing': missingEntries,
       },
       counts: {
