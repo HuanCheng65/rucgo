@@ -486,6 +486,12 @@ class ProviderAssistantData implements AssistantData {
       _container.read(hallRepositoryProvider).searchPeople(launch, form, key, keyword);
 
   @override
+  Future<List<RegionNode>> hallRegions() => _get(hallRegionsProvider.future);
+
+  @override
+  Future<List<Map<String, dynamic>>> hallCountries() => _get(hallCountriesProvider.future);
+
+  @override
   Future<HallSubmitOutcome> hallSubmit(HallLaunch launch, Map<int, Map<String, Object?>> formData) async {
     try {
       return await _container.read(hallRepositoryProvider).submit(launch, formData);

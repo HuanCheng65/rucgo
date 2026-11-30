@@ -510,6 +510,92 @@ void main() {
       expect(card.filling.missing.map((f) => f.label), ['借用户口办理事项']);
     });
 
+    test('地区按字典认、国家按列表认；人员只能按工号搜的直接要工号，几个人对得上时交给 ask_user', () async {
+      final fillings = HallFillings();
+      addTearDown(fillings.dispose);
+      final placeFields = <Map<String, Object?>>[
+        {'key': 'Region_1', 'type': 'dRegion', 'label': '出发地', 'init': {}, 'required': true, 'data': {'limitval': '4', 'verifyFull': true}},
+        {'key': 'Region_2', 'type': 'dRegion', 'label': '生源所在地', 'init': {}, 'data': {'limitval': '2'}},
+        {'key': 'CountryV2_1', 'type': 'dCountryV2', 'label': '访问国家/地区', 'init': [], 'data': {'multiple': true, 'hideCountry': [1]}},
+        {'key': 'UserSearch_1', 'type': 'dUserSearch', 'label': '审批人', 'init': {}, 'data': {'search_field': ['number'], 'selectShow': '3'}},
+        {'key': 'UserSearch_2', 'type': 'dUserSearch', 'label': '导师', 'init': {}, 'data': {'search_field': ['name', 'number'], 'selectShow': '3'}},
+      ];
+      const regions = [
+        RegionNode(label: '北京市', value: '11', children: [
+          RegionNode(label: '海淀区', value: '1108', children: []),
+          RegionNode(label: '朝阳区', value: '1105', children: []),
+        ]),
+        RegionNode(label: '河北省', value: '13', children: [
+          RegionNode(label: '石家庄市', value: '1301', children: [RegionNode(label: '长安区', value: '130102', children: [])]),
+        ]),
+      ];
+      final searched = <String>[];
+      final l = HallLaunch(
+        appId: 354,
+        name: matter.name,
+        forms: [HallLaunchForm(form: parseHallForm(syntheticForm(placeFields), const {}), prefill: const {})],
+        submitText: '',
+        successText: '',
+        departId: 1,
+        entry: matter.entry,
+      );
+      final fake = FakeData(
+        matters: () async => const [matter],
+        onHallLaunch: (_) async => l,
+        onHallDraft: (l) async => HallDraft.start(
+          await startTestEngine(),
+          [for (final f in l.forms) f.form as HallForm],
+          {for (final f in l.forms) (f.form as HallForm).id: f.prefill},
+          appId: l.appId,
+        ),
+        regions: () async => regions,
+        countries: () async => [
+          {'id': 1, 'name': '中国'},
+          {'id': 2, 'name': '日本'},
+          {'id': 3, 'name': '新加坡'},
+          {'id': 4, 'name': '美国'},
+        ],
+        onSearchPeople: (key, keyword) async {
+          searched.add('$key $keyword');
+          return [
+            {'id': 1, 'name': '王芳', 'number': '20001', 'college': '信息学院'},
+            {'id': 2, 'name': '王芳', 'number': '20002', 'college': '文学院'},
+          ];
+        },
+      );
+      final context = contextWith(fake, fillings: fillings);
+      final ref = context.refs.put('m', 'false:354', matter);
+      final run = await _run(const HallFillTool(), context, {
+        'matter': ref,
+        'fields': {
+          '出发地': '北京海淀区中关村大街59号',
+          '生源所在地': '河北省/石家庄市/长安区',
+          '访问国家/地区': ['美国', '日本'],
+        },
+      });
+      expect(run.failure, isNull, reason: run.content);
+      final byName = {for (final f in _json(run)['fields'] as List) f['name']: f};
+      expect(byName['出发地']['value'], '北京市/海淀区/中关村大街59号');
+      expect(byName['出发地']['hint'], '写到详细地址，必须写全');
+      // 只要到市一级：区县不要。
+      expect(byName['生源所在地']['value'], '河北省/石家庄市');
+      // 按国家列表的顺序存。
+      expect(byName['访问国家/地区']['value'], '日本、美国');
+      expect(byName['审批人']['hint'], contains('直接问工号'));
+
+      final asked = _json(await _run(const HallFillTool(), context, {'matter': ref, 'fields': {'审批人': '王芳', '导师': '王芳', '出发地': '北京市'}}));
+      final notFilled = (asked['not_filled'] as List).join('\n');
+      expect(notFilled, contains('「王芳」不是工号。请直接问用户要这位老师的工号'));
+      expect(notFilled, contains('用 ask_user 问用户是哪一位'));
+      expect(notFilled, contains('王芳（信息学院，20001）、王芳（文学院，20002）'));
+      expect(notFilled, contains('「北京市」下面还要再写一级（如「北京市/海淀区」）'));
+      // 只能按工号搜的那栏没去搜。
+      expect(searched, ['UserSearch_2 王芳']);
+
+      final bad = _json(await _run(const HallFillTool(), context, {'matter': ref, 'fields': {'访问国家/地区': '中国', '生源所在地': '火星'}}));
+      expect((bad['not_filled'] as List).join('\n'), allOf(contains('没有「中国」'), contains('认不出「火星」里的省份')));
+    });
+
     test('认不出的栏目、不在选项里的值写进 not_filled，其余照填', () async {
       final fillings = HallFillings();
       addTearDown(fillings.dispose);

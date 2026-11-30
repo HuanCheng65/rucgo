@@ -21,7 +21,8 @@ class HallFillTool extends AgentTool {
       'tables 是重复表（各列与现有的行），confirmations 是本人声明。之后再调用是接着填，已填的不会丢，'
       '结果只列有变化的栏（changed）、被规则藏起来的栏（hidden），以及 missing 与 problems。'
       'fields 按栏的 id 给值：文字直接写；单选、下拉写选项名称（多选给数组）；'
-      '日期写 YYYY-MM-DD，带时刻的写 YYYY-MM-DD HH:MM，年月写 YYYY-MM；人员写姓名或学号工号（hint 说只能按工号搜的只给工号）。'
+      '日期写 YYYY-MM-DD，带时刻的写 YYYY-MM-DD HH:MM，年月写 YYYY-MM；人员写姓名或学号工号（hint 说只能按工号搜的只给工号，用户没说工号就直接问）；'
+      '地区写成「省/市/区县/详细地址」，写到 hint 说的那一级；国家或地区写中文名称，可多选的给数组。'
       'rows 按重复表的 id 给各行：mode 为「整表替换」的，给全部行，每行是「列名 → 值」；mode 为「按行修改」的，'
       '每项写明「行」（第几行，从 1 起）和要改的列。'
       '各栏的来源：source 为 system 的由系统带出（可推断），不能改；source 为 default 的是表上的默认值，用户没说不用改；'
@@ -188,7 +189,9 @@ Map<String, Object?> _field(HallFilling filling, HallFillField f, Map<String, Li
   final hint = [
     if (field.minWords case final int n) '至少 $n 字',
     if (field.maxWords case final int n) '至多 $n 字',
-    if (field.person case final PersonSearch p when p.fields.every((s) => s == 'number')) '只能按工号或学号搜',
+    if (field.person case final PersonSearch p when p.fields.every((s) => s == 'number')) '只能按工号或学号搜，用户没给工号就直接问工号',
+    if (field.region case final RegionPick r) '写到${const ['', '省', '市', '区县', '详细地址'][r.levels.clamp(1, 4)]}${r.requireFull ? '，必须写全' : ''}',
+    if (field.country case final CountryPick c) c.multiple ? '可以写几个' : '只写一个',
     if (field.kind == FieldKind.files || field.kind == FieldKind.images) '助手填不了，可以空着',
   ];
   return {

@@ -13,7 +13,7 @@ import 'actions.dart';
 import 'assistant_data.dart';
 import 'tool.dart';
 
-/// 助手能填的栏。附件、图片、地区、国家、重复表要在填写页里一项项选，交给页面。
+/// 助手能填的栏。附件、图片要在填写页里选文件，交给页面。
 const assistantFillable = {
   FieldKind.text,
   FieldKind.multiline,
@@ -24,6 +24,8 @@ const assistantFillable = {
   FieldKind.checkbox,
   FieldKind.date,
   FieldKind.person,
+  FieldKind.region,
+  FieldKind.country,
 };
 
 /// 栏目在卡片上的一行。
@@ -461,13 +463,19 @@ class HallFilling extends CardAction {
         return _date(f, one(), name).toUtc().toIso8601String();
       case FieldKind.person:
         return _person(f, one(), name);
+      case FieldKind.region:
+        return matchRegion(field, await _data.hallRegions(), one(), name);
+      case FieldKind.country:
+        final picked = [for (final n in texts()) matchCountry(field, await _data.hallCountries(), n, name)];
+        if (!field.country!.multiple && picked.length != 1) throw ToolArgumentError('$name只能填一个国家或地区');
+        // 照网页 `setSelectData`：按国家列表的顺序存，重复的只留一个。
+        final ids = {for (final r in picked) '${r['id']}'};
+        return [for (final r in await _data.hallCountries()) if (ids.contains('${r['id']}')) r];
       case FieldKind.serial ||
             FieldKind.quote ||
             FieldKind.count ||
             FieldKind.images ||
-            FieldKind.files ||
-            FieldKind.region ||
-            FieldKind.country:
+            FieldKind.files:
         throw StateError('${field.kind} 不在 assistantFillable 里，不该走到这里');
     }
   }
@@ -509,19 +517,25 @@ class HallFilling extends CardAction {
   /// 人员搜索栏：按姓名或学号工号搜，正好一人才填；不止一人时把候选列出来，请用户说
   /// 是哪一位（给学号工号）。
   Future<Map<String, Object?>> _person(HallFillField f, String keyword, String name) async {
+    final byNumber = f.field.person!.fields.every((s) => s == 'number');
+    // 只能按工号搜的栏，给了名字也搜不到：不去搜，直接要工号。
+    if (byNumber && !RegExp(r'^[0-9A-Za-z]+$').hasMatch(keyword)) {
+      throw ToolArgumentError('$name只能按工号或学号搜，「$keyword」不是工号。请直接问用户要这位老师的工号。');
+    }
     final rows = await _data.hallSearchPeople(launch, f.form, f.field.key, keyword);
     final exact = [for (final r in rows) if ('${r['name']}' == keyword || '${r['number']}' == keyword) r];
     final hits = exact.isNotEmpty ? exact : rows;
     if (hits.length == 1) return personValue(f.field.person!, hits.single);
     if (hits.isEmpty) {
-      final byNumber = f.field.person!.fields.every((s) => s == 'number');
       throw ToolArgumentError(byNumber
           ? '$name只能按工号或学号搜，「$keyword」搜不到人。请向用户要工号或学号。'
           : '$name里搜不到「$keyword」。请向用户确认姓名或学号工号。');
     }
-    throw ToolArgumentError('$name里「$keyword」对得上 ${hits.length} 人：'
-        '${[for (final r in hits.take(8)) '${r['name']}（${[r['college'], r['number']].where((v) => '${v ?? ''}'.isNotEmpty).join('，')}）'].join('、')}。'
-        '请让用户说是哪一位，再用学号工号填。');
+    final shown = hits.take(8).toList();
+    throw ToolArgumentError('$name里「$keyword」对得上 ${hits.length} 人。用 ask_user 问用户是哪一位，'
+        '选项照下面这几行原样写；用户选了以后，用括号里的学号工号再填这一栏：'
+        '${[for (final r in shown) '${r['name']}（${[r['college'], r['number']].where((v) => '${v ?? ''}'.isNotEmpty).join('，')}）'].join('、')}'
+        '${hits.length > shown.length ? '。另有 ${hits.length - shown.length} 人没列出，都不是时请用户给学号工号' : ''}。');
   }
 
   /// 把规则要的数据源取回来、填回去，取到没有为止；规则的提示收进 [_notes]。
@@ -669,4 +683,79 @@ class HallFillings {
     }
     _all.clear();
   }
+}
+
+
+/// 去掉行政区划的通名后缀，用来比「北京」与「北京市」、「海淀」与「海淀区」。
+String _bare(String s) => s.replaceAll(RegExp(r'(特别行政区|维吾尔自治区|壮族自治区|回族自治区|自治区|自治州|地区|省|市|区|县|盟|旗)$'), '');
+
+/// 按字典认出一段地区文字，换成地区栏的值（见 [regionValue]）。
+///
+/// 认两种写法：用「/」分开的「省/市/区县/详细地址」，或连写的「北京市海淀区中关村大街
+/// 59 号」（逐级从开头认）。每一级先比全名，再比去掉「省」「市」「区」这类后缀的
+/// 名字。栏目只要到某一级的，多给的下级与详细地址不要；要选全而没给到那一级，或
+/// 要详细地址而没给，报给模型。
+Map<String, Object?> matchRegion(HallFormField field, List<RegionNode> dictionary, String text, String name) {
+  final pick = field.region!;
+  final segments = text.contains('/') ? text.split('/').map((s) => s.trim()).where((s) => s.isNotEmpty).toList() : null;
+  var rest = segments == null ? text.replaceAll(RegExp(r'\s+'), '') : '';
+  final chosen = <RegionNode>[];
+  var options = [for (final p in dictionary) if (!pick.hidden.contains(p.value)) p];
+  var details = '';
+  for (var level = 1; level <= 3 && level <= pick.levels && options.isNotEmpty; level++) {
+    RegionNode? hit;
+    if (segments != null) {
+      if (segments.isEmpty) break;
+      final given = segments.first;
+      final exact = options.where((o) => o.label == given || _bare(o.label) == _bare(given)).toList();
+      if (exact.length > 1) throw ToolArgumentError('$name的「$given」对得上不止一处');
+      hit = exact.singleOrNull;
+      if (hit != null) segments.removeAt(0);
+    } else {
+      final starts = options.where((o) => rest.startsWith(o.label)).toList();
+      final loose = starts.isNotEmpty
+          ? starts
+          : options.where((o) => _bare(o.label).isNotEmpty && rest.startsWith(_bare(o.label))).toList();
+      if (loose.length > 1) throw ToolArgumentError('$name的「$rest」开头对得上不止一处');
+      hit = loose.singleOrNull;
+      if (hit != null) rest = rest.substring(rest.startsWith(hit.label) ? hit.label.length : _bare(hit.label).length);
+    }
+    if (hit == null) {
+      if (level == 1) {
+        throw ToolArgumentError('$name认不出「$text」里的省份。写成「省/市/区县」，如「北京市/海淀区」或「河北省/石家庄市/长安区」');
+      }
+      break;
+    }
+    chosen.add(hit);
+    options = hit.children;
+  }
+  if (chosen.isEmpty) throw StateError('地区字典是空的');
+  if (pick.levels >= 4) details = segments == null ? rest : segments.join('');
+  final deepest = chosen.length;
+  final reachable = deepest < 3 && deepest < pick.levels && chosen.last.children.isNotEmpty;
+  if (pick.requireFull && reachable) {
+    final path = chosen.map((n) => n.label).join('/');
+    throw ToolArgumentError('$name要写全，「$path」下面还要再写一级（如「$path/${chosen.last.children.first.label}」），问用户具体是哪里');
+  }
+  if (pick.requireFull && pick.levels >= 4 && details.isEmpty) {
+    throw ToolArgumentError('$name还要详细地址（街道门牌），问用户');
+  }
+  return regionValue(
+    field.initial,
+    province: chosen.elementAtOrNull(0),
+    city: chosen.elementAtOrNull(1),
+    area: chosen.elementAtOrNull(2),
+    details: details,
+  );
+}
+
+/// 按国家列表认出一个国家或地区：先比全名，再比包含；隐藏的不算。
+Map<String, dynamic> matchCountry(HallFormField field, List<Map<String, dynamic>> countries, String text, String name) {
+  final hidden = field.country!.hidden;
+  final shown = [for (final c in countries) if (!hidden.contains(int.tryParse('${c['id']}'))) c];
+  final exact = shown.where((c) => '${c['name']}'.trim() == text).toList();
+  final near = exact.isNotEmpty ? exact : shown.where((c) => '${c['name']}'.contains(text)).toList();
+  if (near.length == 1) return near.single;
+  if (near.isEmpty) throw ToolArgumentError('$name里没有「$text」，请写国家或地区的中文全称');
+  throw ToolArgumentError('$name里「$text」对得上 ${near.length} 个：${[for (final c in near.take(8)) c['name']].join('、')}，请写全称');
 }
