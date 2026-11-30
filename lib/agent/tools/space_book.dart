@@ -302,7 +302,7 @@ class SpaceBookTool extends AgentTool {
         'booked': true,
         'place': link.name,
         'time': '${ymd(date)}（${weekdayName(date)}）${clockOf(from)}-${clockOf(to)}',
-        if (booking.record == null) 'note': '已约成，但没在预约记录里认出这一条，卡片上不给撤销。用户要撤销请到社区空间的预约记录里取消。',
+        if (booking.record == null) 'note': '已约成，但没在预约记录里认出这一条，卡片上不给撤销。用户要撤销请到成长空间的预约记录里取消。',
       },
       cards: [SpaceBookedCard(booking)],
     );

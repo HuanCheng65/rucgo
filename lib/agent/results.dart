@@ -314,7 +314,7 @@ class RoomLink extends AppLink {
   final DateTime date;
 }
 
-/// 一处社区空间，打开它的时段页。
+/// 一处成长空间，打开它的时段页。
 class CommunityLink extends AppLink {
   const CommunityLink(this.resourceId, this.name);
 

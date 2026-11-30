@@ -36,7 +36,7 @@ abstract interface class AssistantData {
   /// 空间预约的记录，两份部署合在一起。
   Future<List<Reservation>> reservations();
 
-  /// 社区空间（办事大厅预约模块）的记录。
+  /// 成长空间（办事大厅预约模块）的记录。
   Future<List<ReserveOrder>> communityOrders();
 
   Future<List<(Term, List<Grade>)>> graduateGrades();
