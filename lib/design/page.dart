@@ -558,9 +558,11 @@ class _LargeTitle extends StatelessWidget {
       listenable: Listenable.merge([offset, height]),
       builder: (context, child) {
         final h = height.value;
-        // 往上滚时一边走一边淡出；不做字号插值，中文在缩放过程中容易发糊。
+        // 往上滚时随位移淡出；不做字号插值，中文在缩放过程中容易发糊。大标题一往上走
+        // 就钻进顶栏的玻璃底下，到它钻进去一半左右时要已经淡没：淡得比走得慢，玻璃
+        // 底下会透出半截字。
         final opacity =
-            h == 0 ? 1.0 : (1 - offset.value / (h * 0.7)).clamp(0.0, 1.0);
+            h == 0 ? 1.0 : (1 - offset.value / (h * 0.4)).clamp(0.0, 1.0);
         return Opacity(opacity: opacity, child: child);
       },
       child: Padding(

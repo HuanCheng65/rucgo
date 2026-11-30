@@ -387,3 +387,71 @@ class _RucPressScaleState extends State<RucPressScale> {
         ),
       );
 }
+
+/// 进行中的一行字：底色是 [base]，一道 [highlight] 的光从左往右扫过，一遍
+/// [Motion.shimmer]，循环到它被换掉为止。说的是「这件事正在做」，代替转圈。
+///
+/// 减少动态效果时不扫，整行停在 [base]。
+class RucShimmerText extends StatefulWidget {
+  const RucShimmerText(
+    this.text, {
+    super.key,
+    required this.style,
+    required this.base,
+    required this.highlight,
+  });
+
+  final String text;
+  final TextStyle style;
+  final Color base;
+  final Color highlight;
+
+  @override
+  State<RucShimmerText> createState() => _RucShimmerTextState();
+}
+
+class _RucShimmerTextState extends State<RucShimmerText>
+    with SingleTickerProviderStateMixin {
+  late final _controller =
+      AnimationController(vsync: this, duration: Motion.shimmer)..repeat();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Text(
+      widget.text,
+      style: widget.style.copyWith(color: widget.base),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+    if (Motion.reduced(context)) return text;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        // 光带宽约四成，从整行左外侧走到右外侧：两头都有一段完全是底色的时候，看得
+        // 出是一遍一遍扫过去的，不是一直亮着。
+        final v = rtl ? 1 - _controller.value : _controller.value;
+        final x = -0.6 + 2.2 * v;
+        return ShaderMask(
+          blendMode: BlendMode.srcIn,
+          shaderCallback: (bounds) => LinearGradient(
+            colors: [widget.base, widget.highlight, widget.base],
+            stops: [
+              (x - 0.2).clamp(0.0, 1.0),
+              x.clamp(0.0, 1.0),
+              (x + 0.2).clamp(0.0, 1.0),
+            ],
+          ).createShader(bounds),
+          child: child,
+        );
+      },
+      child: text,
+    );
+  }
+}

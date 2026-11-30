@@ -1,11 +1,14 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/assistant_data.dart';
 import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/sse.dart';
+import 'package:rucgo/design/page_transitions.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/state/assistant.dart';
@@ -61,6 +64,7 @@ Future<_FixedConfig> _show(
   Brightness brightness = Brightness.light,
   Future<List<String>> Function(LlmConfig)? models,
   DateTime Function()? clock,
+  AssistantData? data,
 }) async {
   tester.view.physicalSize = const Size(390 * 3, 844 * 3);
   tester.view.devicePixelRatio = 3;
@@ -70,7 +74,7 @@ Future<_FixedConfig> _show(
     retry: (_, _) => null,
     overrides: [
       assistantConfigProvider.overrideWith(() => notifier),
-      assistantDataProvider.overrideWithValue((_) => _card),
+      assistantDataProvider.overrideWithValue((_) => data ?? _card),
       if (model != null) chatModelFactoryProvider.overrideWithValue((_) => model),
       if (clock != null) assistantClockProvider.overrideWithValue(clock),
       // 默认拉不到模型清单：设置页照填的显示。
@@ -309,6 +313,174 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.textContaining('该模型未调用工具'), findsOneWidget);
+  });
+
+  Future<void> pumpFor(WidgetTester tester, int frames) async {
+    for (var i = 0; i < frames; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  ReplyTurn lastReply(WidgetTester tester) =>
+      ProviderScope.containerOf(tester.element(find.byType(AssistantPage))).read(assistantChatProvider).turns.last
+          as ReplyTurn;
+
+  testWidgets('答完：标题只写一个动作；回答末尾的建议不进正文，成了输入框上方的建议，点了直接发出', (tester) async {
+    final model = ScriptedModel([
+      [
+        calls([
+          ('c1', 'card_overview', {'include': ['balance']}),
+          ('c2', 'card_overview', {'include': ['power']}),
+        ]),
+      ],
+      [const TextDelta('校园卡余额 ¥86.40。\n<suggestions>["本月花了多少","充值"]</suggestions>'), done],
+      [const TextDelta('本月花了 ¥0。'), done],
+    ]);
+    await _show(tester, AssistantPage(nav: _nav), model: model);
+    await tester.enterText(find.byType(TextField), '余额');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await pumpFor(tester, 15);
+    expect(find.text('查询校园卡'), findsOneWidget);
+    expect(find.textContaining('suggestions'), findsNothing);
+    expect(find.text('本月花了多少'), findsOneWidget);
+    expect(find.text('充值'), findsOneWidget);
+    // 历史里照原样留着，发回模型时一字不差。
+    expect(model.requests.length, 2);
+    await tester.tap(find.text('本月花了多少'));
+    await pumpFor(tester, 15);
+    expect(model.requests.last.last.content, contains('本月花了多少'));
+    expect(model.requests.last.reversed.elementAt(1).content, contains('<suggestions>'));
+    expect(find.text('充值'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('停止：保留做完的步骤与已输出的字，没回来的那步拿掉，标题「已停止」', (tester) async {
+    final never = Completer<DormPower>();
+    final data = FakeData(
+      level: () async => StudyLevel.undergraduate,
+      account: () async => CardAccount(balance: 8640, statusLabel: '', validUntil: DateTime(2030), lastTradeAt: null, serial: '', holder: '', kind: ''),
+      trades: () async => const [],
+      power: () => never.future,
+    );
+    final model = ScriptedModel([
+      [
+        const TextDelta('我先查一下。'),
+        calls([
+          ('c1', 'card_overview', {'include': ['balance']}),
+          ('c2', 'card_overview', {'include': ['power']}),
+        ]),
+      ],
+    ]);
+    await _show(tester, AssistantPage(nav: _nav), model: model, data: data);
+    await tester.enterText(find.byType(TextField), '余额和电量');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await pumpFor(tester, 5);
+    await tester.tap(find.byIcon(Icons.stop_rounded));
+    await pumpFor(tester, 5);
+    final reply = lastReply(tester);
+    expect(reply.status, ReplyStatus.stopped);
+    expect([for (final s in reply.steps) s.id], ['c1']);
+    expect(find.text('已停止'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('没查到：提醒色、标题写几项没查到，结果里给重试；重试取到了恢复正常，下一问告诉模型', (tester) async {
+    var fail = true;
+    final data = FakeData(
+      level: () async => StudyLevel.undergraduate,
+      account: () async {
+        if (fail) throw const SocketException('down');
+        return CardAccount(balance: 8640, statusLabel: '', validUntil: DateTime(2030), lastTradeAt: null, serial: '', holder: '', kind: '');
+      },
+    );
+    final model = ScriptedModel([
+      [calls([('c1', 'card_overview', {'include': ['balance']})])],
+      [const TextDelta('余额没取到。'), done],
+      [const TextDelta('好的。'), done],
+    ]);
+    await _show(tester, AssistantPage(nav: _nav), model: model, data: data);
+    await tester.enterText(find.byType(TextField), '余额');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await pumpFor(tester, 15);
+    expect(find.text('查询校园卡 · 1 项没查到'), findsOneWidget);
+    expect(find.byIcon(Icons.error_outline_rounded), findsWidgets);
+    expect(find.text('重试'), findsOneWidget);
+
+    fail = false;
+    await tester.tap(find.text('重试'));
+    await pumpFor(tester, 10);
+    expect(find.text('查询校园卡'), findsOneWidget);
+    expect(find.text('重试'), findsNothing);
+    expect(find.text('¥86.40'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), '谢谢');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await pumpFor(tester, 10);
+    expect(model.requests.last.last.content, contains('这次取到了'));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('从圆钮展开：圆形裁切从圆钮长到全屏，底下那页缩小压暗；返回时收回', (tester) async {
+    final origin = const Rect.fromLTWH(300, 760, 62, 62);
+    await tester.pumpWidget(MaterialApp(
+      theme: rucTheme(Brightness.light),
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: Center(
+            child: TextButton(
+              onPressed: () => Navigator.of(context).push(RucRevealRoute<void>(
+                origin: origin,
+                builder: (_) => const Scaffold(body: Text('上面')),
+              )),
+              child: const Text('底下'),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('底下'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+    final clip = tester.widget<ClipPath>(find.ancestor(of: find.text('上面'), matching: find.byType(ClipPath)).first);
+    expect(clip.clipBehavior, Clip.antiAlias);
+    final shrunk = tester.widgetList<Transform>(find.ancestor(of: find.text('底下'), matching: find.byType(Transform)));
+    expect(shrunk.any((t) => t.transform.entry(0, 0) < 1), isTrue);
+    await tester.pumpAndSettle();
+    expect(tester.widget<ClipPath>(find.ancestor(of: find.text('上面'), matching: find.byType(ClipPath)).first).clipBehavior,
+        Clip.none);
+    Navigator.of(tester.element(find.text('上面'))).pop();
+    await tester.pumpAndSettle();
+    expect(find.text('上面'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('滚动：发出的问题停在顶栏下面，回答在下面展开；往上翻时给「回到最新」', (tester) async {
+    final long = List.filled(60, '这是很长的一段回答，用来把页面撑过一屏。').join();
+    final model = ScriptedModel([
+      [const TextDelta('短。'), done],
+      [TextDelta('$long末尾。'), done],
+    ]);
+    await _show(tester, AssistantPage(nav: _nav), model: model);
+    await tester.enterText(find.byType(TextField), '第一问');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await pumpFor(tester, 15);
+    // 问题滚到顶栏下面停住，回答在它下面；末尾补了留白，所以停得住。
+    final top = tester.view.padding.top / tester.view.devicePixelRatio + 52 + 8;
+    expect(tester.getTopLeft(find.text('第一问')).dy, closeTo(top + 10, 12));
+    await tester.enterText(find.byType(TextField), '第二问');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await pumpFor(tester, 30);
+    // 回答长过可见区：跟着往下走到能看见末尾，没有「回到最新」。
+    expect(tester.getBottomLeft(find.textContaining('末尾。')).dy, lessThan(844 - 56));
+    expect(find.bySemanticsLabel('回到最新'), findsNothing);
+
+    await tester.drag(find.textContaining('末尾。'), const Offset(0, 300));
+    await pumpFor(tester, 10);
+    expect(find.bySemanticsLabel('回到最新'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('回到最新'));
+    await pumpFor(tester, 10);
+    expect(find.bySemanticsLabel('回到最新'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 }
 

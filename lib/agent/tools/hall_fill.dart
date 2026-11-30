@@ -8,6 +8,9 @@ class HallFillTool extends AgentTool {
   const HallFillTool();
 
   @override
+  bool get writes => true;
+
+  @override
   String get name => 'hall_fill';
 
   @override
@@ -102,6 +105,9 @@ class HallFillTool extends AgentTool {
 /// 的提交由卡片上的「提交申请」按钮触发。
 class HallSubmitTool extends AgentTool {
   const HallSubmitTool();
+
+  @override
+  bool get writes => true;
 
   @override
   String get name => 'hall_submit';

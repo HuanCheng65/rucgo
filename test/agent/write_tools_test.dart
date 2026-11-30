@@ -366,7 +366,6 @@ void main() {
       expect(payload![1]!['Input_1'], '13800000000');
       expect(payload![1]!['Radio_1'], {'name': '家庭户', 'value': '2'});
       expect(filling.state, HallFillState.submitted);
-      expect(acted?.number, '9001');
       expect(acted?.modelNote, contains('申请号 9001'));
       // 提交过的不再接着填：再填同一个事项另起一份。
       expect(fillings.open(354), isNull);

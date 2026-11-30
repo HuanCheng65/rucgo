@@ -50,6 +50,10 @@ abstract final class Radii {
 
   static const pill = 999.0;
 
+  /// 长成多行的输入框（助手的输入条）：一行时是胶囊，长高以后改用它，免得高高的一块
+  /// 还是两头圆。
+  static const field = 22.0;
+
   /// 套在圆角为 [outer] 的块里、离它边缘 [inset] 的块该用的圆角。
   static double concentric(double outer, double inset) =>
       (outer - inset).clamp(mark, outer);

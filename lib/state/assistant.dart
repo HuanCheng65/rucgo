@@ -13,6 +13,7 @@ import '../agent/actions.dart';
 import '../agent/agent_loop.dart';
 import '../agent/assistant_data.dart';
 import '../agent/chat.dart';
+import '../agent/followups.dart';
 import '../agent/hall_filling.dart';
 import '../agent/llm_client.dart';
 import '../agent/prompt.dart';
@@ -423,26 +424,53 @@ class NoteItem extends TraceItem {
 
 /// 一次工具调用在界面上的样子。
 class StepView extends TraceItem {
-  const StepView({required this.id, required this.topic, this.run});
+  const StepView({
+    required this.call,
+    required this.topic,
+    required this.retryable,
+    this.run,
+    this.retrying = false,
+  });
 
-  final String id;
+  final ToolCall call;
   final StepTopic topic;
+
+  /// 没取到时能不能在界面上重试，见 [AgentTool.writes]。
+  final bool retryable;
 
   /// 还在执行时为空。
   final ToolRun? run;
 
-  StepView finish(ToolRun run) => StepView(id: id, topic: topic, run: run);
+  /// 用户按了重试，正在重新取。
+  final bool retrying;
+
+  String get id => call.id;
+
+  /// 整个调用没做成，或者做成了但缺了几类：过程行上算「没查到」，结果里给重试。
+  bool get failed => switch (run) {
+        null => false,
+        ToolRun(:final output?) => output.missing.isNotEmpty,
+        ToolRun() => true,
+      };
+
+  /// 没查到的有几项：整个没做成算一项，缺了几类就算几项。
+  int get failures => switch (run) {
+        ToolRun(:final output?) => output.missing.length,
+        ToolRun() => 1,
+        null => 0,
+      };
+
+  StepView finish(ToolRun run) => StepView(call: call, topic: topic, retryable: retryable, run: run);
+
+  StepView get retried => StepView(call: call, topic: topic, retryable: retryable, run: run, retrying: true);
 }
 
 /// 用户在卡片上按下以后做成的一步（撤销预约、取消预约、提交申请），接在这一问的过程
 /// 后面。
 class ActionItem extends TraceItem {
-  const ActionItem(this.kind, {this.number});
+  const ActionItem(this.kind);
 
   final CardActionKind kind;
-
-  /// 申请号；没有为空。
-  final String? number;
 }
 
 sealed class ChatTurn {
@@ -463,6 +491,7 @@ class ReplyTurn extends ChatTurn {
     this.trace = const [],
     this.status = ReplyStatus.running,
     this.error,
+    this.suggestions = const [],
   });
 
   /// 回答的正文。流式显示时先放在这里；这一轮要是接着调了工具，这段话就挪进过程
@@ -475,6 +504,9 @@ class ReplyTurn extends ChatTurn {
 
   /// [ReplyStatus.failed] 时的错误。
   final Object? error;
+
+  /// 模型在回答末尾给的接着问建议，见 `followups.dart`。答完才有。
+  final List<String> suggestions;
 
   List<StepView> get steps => trace.whereType<StepView>().toList();
 
@@ -501,11 +533,19 @@ class ReplyTurn extends ChatTurn {
           if (s.run?.output case final ToolOutput output) ...output.links,
       ];
 
-  ReplyTurn copyWith({String? text, List<TraceItem>? trace, ReplyStatus? status, Object? error}) => ReplyTurn(
+  ReplyTurn copyWith({
+    String? text,
+    List<TraceItem>? trace,
+    ReplyStatus? status,
+    Object? error,
+    List<String>? suggestions,
+  }) =>
+      ReplyTurn(
         text: text ?? this.text,
         trace: trace ?? this.trace,
         status: status ?? this.status,
         error: error ?? this.error,
+        suggestions: suggestions ?? this.suggestions,
       );
 }
 
@@ -539,6 +579,9 @@ class AssistantChat extends Notifier<ChatState> {
   final _unreported = <String>[];
   Completer<void>? _cancel;
   StreamSubscription<AgentEvent>? _run;
+
+  /// 最近一问用的那套工具，重试时拿它再跑一次。
+  ToolBox? _box;
 
   @override
   ChatState build() {
@@ -584,13 +627,11 @@ class AssistantChat extends Notifier<ChatState> {
       level = null;
     }
     final now = DateTime.now();
-    final loop = AgentLoop(
-      model: ref.read(chatModelFactoryProvider)(config),
-      tools: ToolBox(
-        assistantTools(features),
-        context: ToolContext(data: data, refs: _refs, now: now, fillings: _fillings),
-      ),
+    final box = _box = ToolBox(
+      assistantTools(features),
+      context: ToolContext(data: data, refs: _refs, now: now, fillings: _fillings),
     );
+    final loop = AgentLoop(model: ref.read(chatModelFactoryProvider)(config), tools: box);
     yield* loop.run([ChatMessage.system(systemPrompt(now: now, level: level)), ...state.history], cancelled: cancelled);
   }
 
@@ -611,20 +652,22 @@ class AssistantChat extends Notifier<ChatState> {
         _reply((r) => r.copyWith(trace: _closeThought(r.trace)));
       case AgentText(:final text):
         _reply((r) => r.copyWith(text: r.text + text));
-      case StepStarted(:final callId, :final topic):
+      case StepStarted(:final call, :final topic):
         // 这一轮先说了话再调工具：那段话是开场白，不是回答，挪进过程，排在这一步前
         // 面。同一轮里后面几步开始时正文已经清空，不会重复挪。
         _reply((r) {
           final note = r.text.trim();
           return r.copyWith(
             text: '',
-            trace: [...r.trace, if (note.isNotEmpty) NoteItem(note), StepView(id: callId, topic: topic)],
+            trace: [
+              ...r.trace,
+              if (note.isNotEmpty) NoteItem(note),
+              StepView(call: call, topic: topic, retryable: _box!.retryable(call)),
+            ],
           );
         });
       case StepFinished(:final callId, :final run):
-        for (final card in run.output?.cards ?? const <AssistantCard>[]) {
-          if (_actionOf(card) case final CardAction action) action.onActed = (acted) => _acted(action, acted);
-        }
+        _hook(run);
         _reply((r) => r.copyWith(trace: [
               for (final i in r.trace)
                 if (i is StepView && i.id == callId) i.finish(run) else i,
@@ -632,14 +675,70 @@ class AssistantChat extends Notifier<ChatState> {
       case AgentCommitted(:final messages):
         state = ChatState(turns: state.turns, history: [...state.history, ...messages]);
       case AgentFinished(:final stopped, :final roundLimit):
-        _reply((r) => r.copyWith(
+        _reply((r) {
+          if (stopped) {
+            // 停下时还没回来的那几步不会再有结果了：从过程里拿掉，只留做完的。
+            return r.copyWith(
+              trace: [
+                for (final i in _closeThought(r.trace))
+                  if (i is! StepView || i.run != null) i,
+              ],
+              status: ReplyStatus.stopped,
+            );
+          }
+          final split = splitSuggestions(r.text);
+          return r.copyWith(
+            text: split.text,
+            suggestions: split.suggestions,
             trace: _closeThought(r.trace),
-            status: stopped
-                ? ReplyStatus.stopped
-                : roundLimit
-                    ? ReplyStatus.roundLimit
-                    : ReplyStatus.done));
+            status: roundLimit ? ReplyStatus.roundLimit : ReplyStatus.done,
+          );
+        });
     }
+  }
+
+  /// 卡片上能按的东西接到对话上：按下做成了，记进过程。
+  void _hook(ToolRun run) {
+    for (final card in run.output?.cards ?? const <AssistantCard>[]) {
+      if (_actionOf(card) case final CardAction action) action.onActed = (acted) => _acted(action, acted);
+    }
+  }
+
+  /// 把没查到的那一步再跑一次。取到了，过程行恢复正常、结果卡补上；下一问时告诉模型
+  /// 这一次取到了什么（历史里那次失败的结果不改写）。
+  Future<void> retry(String stepId) async {
+    if (state.busy) throw StateError('回答进行中，不能重试');
+    final box = _box ?? (throw StateError('这段对话还没有调用过工具'));
+    StepView? step;
+    int? at;
+    for (final (i, turn) in state.turns.indexed) {
+      if (turn is! ReplyTurn) continue;
+      for (final item in turn.steps) {
+        if (item.id == stepId) (step, at) = (item, i);
+      }
+    }
+    if (step == null || at == null) throw StateError('没有编号为 $stepId 的步骤');
+    if (!step.retryable || !step.failed || step.retrying) throw StateError('这一步不能重试');
+    _replace(at, stepId, step.retried);
+    final run = await box.run(step.call);
+    // 重试途中换了新对话：那一步已经不在了。
+    if (!identical(_box, box)) return;
+    _hook(run);
+    final done = step.finish(run);
+    _replace(at, stepId, done);
+    if (!done.failed) {
+      _unreported.add('用户在过程里重试了 ${step.call.name}（参数 ${step.call.arguments}），这次取到了，结果：${run.content}。');
+    }
+  }
+
+  void _replace(int at, String stepId, StepView step) {
+    final turns = [...state.turns];
+    final reply = turns[at] as ReplyTurn;
+    turns[at] = reply.copyWith(trace: [
+      for (final i in reply.trace)
+        if (i is StepView && i.id == stepId) step else i,
+    ]);
+    state = ChatState(turns: turns, history: state.history);
   }
 
   /// 把还没结束的那段思考记上时长。
@@ -664,7 +763,7 @@ class AssistantChat extends Notifier<ChatState> {
     if (at == null) throw StateError('按下的卡片不在当前对话里');
     final turns = [...state.turns];
     final reply = turns[at] as ReplyTurn;
-    turns[at] = reply.copyWith(trace: [...reply.trace, ActionItem(acted.kind, number: acted.number)]);
+    turns[at] = reply.copyWith(trace: [...reply.trace, ActionItem(acted.kind)]);
     state = ChatState(turns: turns, history: state.history);
   }
 
@@ -705,6 +804,7 @@ class AssistantChat extends Notifier<ChatState> {
       }
     }
     _refs = RefTable();
+    _box = null;
     _fillings.dispose();
     _fillings = HallFillings();
     _unreported.clear();

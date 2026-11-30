@@ -213,3 +213,152 @@ class _PredictiveBackState extends State<_PredictiveBack>
   @override
   Widget build(BuildContext context) => widget.child;
 }
+
+/// 从一个圆钮展开成整页：新页面从圆钮的圆心起，以圆形裁切长到盖满全屏；底下那页同
+/// 时以圆钮为中心缩到 [_revealScale] 并压暗。返回时原路收回圆钮。
+///
+/// 交代「这一页就是那颗圆钮打开的」，与横推进来的二级页区分开：助手不是某一页的下
+/// 一级，是随时叫得出来的一层。底下那页怎么动由这一页给（[delegatedTransition]），
+/// 它自己的横推让位换掉。盖在这一页上面的二级页（设置）照常横推，这一页照常往左
+/// 让、压暗，交给主题里的转场。减少动态效果时直接切换。
+class RucRevealRoute<T> extends PageRoute<T> {
+  RucRevealRoute({required this.builder, required this.origin, super.settings});
+
+  final WidgetBuilder builder;
+
+  /// 圆钮在屏幕上的位置。返回时收回这里，所以取的是按下那一刻、它停在底栏里的位置。
+  final Rect origin;
+
+  @override
+  Color? get barrierColor => null;
+
+  @override
+  String? get barrierLabel => null;
+
+  @override
+  bool get maintainState => true;
+
+  @override
+  Duration get transitionDuration => Motion.reveal;
+
+  @override
+  Duration get reverseTransitionDuration => Motion.reveal;
+
+  @override
+  Widget buildPage(BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation) =>
+      builder(context);
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    final revealed = Motion.reduced(context)
+        ? child
+        : _CircleReveal(animation: animation, center: origin.center, from: origin.shortestSide / 2, child: child);
+    // 只借主题转场里「被盖住时」的那一半：进来的那一半已经是展开，给它一个停在终点的动画。
+    return Theme.of(context)
+        .pageTransitionsTheme
+        .buildTransitions(this, context, kAlwaysCompleteAnimation, secondaryAnimation, revealed);
+  }
+
+  @override
+  DelegatedTransitionBuilder? get delegatedTransition => _recede;
+
+  Widget? _recede(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    bool allowSnapshotting,
+    Widget? child,
+  ) {
+    if (Motion.reduced(context)) return child;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final center = origin.center;
+    return AnimatedBuilder(
+      animation: secondaryAnimation,
+      builder: (context, child) {
+        final t = _paced(secondaryAnimation);
+        final scale = 1 - (1 - _revealScale) * t;
+        return Stack(
+          fit: StackFit.passthrough,
+          children: [
+            Transform(
+              transform: Matrix4.identity()
+                ..translateByDouble(center.dx, center.dy, 0, 1)
+                ..scaleByDouble(scale, scale, 1, 1)
+                ..translateByDouble(-center.dx, -center.dy, 0, 1),
+              child: child,
+            ),
+            Positioned.fill(
+              child: IgnorePointer(
+                child: ColoredBox(color: Colors.black.withValues(alpha: (dark ? _dimDark : _dimLight) * t)),
+              ),
+            ),
+          ],
+        );
+      },
+      child: child,
+    );
+  }
+}
+
+/// 底下那页缩到多大。
+const _revealScale = 0.94;
+
+/// 按转场曲线走：展开时起步快、落点前慢下来；收回时同样一出手就快，倒放曲线。手势
+/// 进行中（预测性返回）线性跟手。
+double _paced(Animation<double> animation) {
+  final v = animation.value;
+  return switch (animation.status) {
+    AnimationStatus.reverse => Motion.pageCurve.flipped.transform(v),
+    _ => Motion.pageCurve.transform(v),
+  };
+}
+
+/// 以 [center] 为圆心的圆形裁切，半径从 [from] 长到盖住整个区域的最远一角。
+class _CircleReveal extends StatelessWidget {
+  const _CircleReveal({required this.animation, required this.center, required this.from, required this.child});
+
+  final Animation<double> animation;
+  final Offset center;
+  final double from;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: animation,
+        builder: (context, child) {
+          // 停在终点时不裁：裁切层每帧都要合成，展开完了就不要它。层级不变，只换裁切
+          // 方式：换成别的父级，整页会被拆掉重建。
+          final done = animation.isCompleted;
+          return ClipPath(
+            clipper: done ? null : _CircleClipper(center: center, from: from, t: _paced(animation)),
+            clipBehavior: done ? Clip.none : Clip.antiAlias,
+            child: child,
+          );
+        },
+        child: child,
+      );
+}
+
+class _CircleClipper extends CustomClipper<Path> {
+  const _CircleClipper({required this.center, required this.from, required this.t});
+
+  final Offset center;
+  final double from;
+  final double t;
+
+  @override
+  Path getClip(Size size) {
+    final corners = [Offset.zero, Offset(size.width, 0), Offset(0, size.height), Offset(size.width, size.height)];
+    final to = corners.map((c) => (c - center).distance).reduce((a, b) => a > b ? a : b);
+    final r = from + (to - from) * t;
+    return Path()..addOval(Rect.fromCircle(center: center, radius: r));
+  }
+
+  @override
+  bool shouldReclip(_CircleClipper old) => old.t != t || old.center != center || old.from != from;
+}

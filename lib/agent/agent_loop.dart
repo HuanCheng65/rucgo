@@ -32,10 +32,13 @@ class AgentThoughtEnded extends AgentEvent {
 
 /// 开始一次工具调用。
 class StepStarted extends AgentEvent {
-  const StepStarted(this.callId, this.topic);
+  const StepStarted(this.call, this.topic);
 
-  final String callId;
+  /// 模型要的那次调用，原样留着：结果没取到时界面上能拿它重试。
+  final ToolCall call;
   final StepTopic topic;
+
+  String get callId => call.id;
 }
 
 /// 一次工具调用完成。
@@ -127,7 +130,7 @@ class AgentLoop {
       }
 
       for (final call in calls) {
-        yield StepStarted(call.id, tools.topic(call));
+        yield StepStarted(call, tools.topic(call));
       }
       final finished = StreamController<StepFinished>();
       final runs = <String, ToolRun>{};

@@ -15,12 +15,9 @@ import 'tools/format.dart';
 
 /// 卡片上由用户按下才做的一步，做完了。
 class CardActed {
-  const CardActed({required this.kind, this.number, required this.modelNote});
+  const CardActed({required this.kind, required this.modelNote});
 
   final CardActionKind kind;
-
-  /// 申请号这类要写进过程里的编号；没有为空。
-  final String? number;
 
   /// 下一问时告诉模型的那句话。
   final String modelNote;

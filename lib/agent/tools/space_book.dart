@@ -13,6 +13,9 @@ class SpaceBookTool extends AgentTool {
   const SpaceBookTool();
 
   @override
+  bool get writes => true;
+
+  @override
   String get name => 'space_book';
 
   @override

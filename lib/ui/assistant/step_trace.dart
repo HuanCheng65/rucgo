@@ -9,20 +9,24 @@ import 'assistant_labels.dart';
 
 /// 一次回答的过程，压成一行小字。
 ///
-/// 进行中：转圈（晚一点才出现）加「正在……」，换步时原地淡入淡出；模型在想的时候，
-/// 标题下面跟着显示它最新想到的两行，想完收起。停下来以后：转圈换成一个勾，从 0.92
-/// 长出来，文字换成这次想了多久、查了什么。点这一行展开时间线：思考、模型调工具前
-/// 说的话、每一步与它的结果摘要，按发生的先后。界面上不出现函数名与 JSON。
+/// 进行中：这一步的说法上一道光从左往右扫过（[RucShimmerText]），换步时原地淡入淡
+/// 出；模型在想的时候，标题下面跟着显示它最新想到的两行，想完收起。答完以后：行首
+/// 换成一个勾，从 0.92 长出来，标题写这次想了多久和最要紧的一个动作（有写操作取写
+/// 操作，否则取第一个查询），不把每一步都拼上。有没查到的：勾换成提醒色的圆圈感叹
+/// 号，整行用提醒色，末尾加「N 项没查到」。用户停下的：行首一个灰色小方块，标题
+/// 「已停止」。点这一行展开时间线：思考、模型调工具前说的话、每一步与它的结果摘要，
+/// 按发生的先后。界面上不出现函数名与 JSON。
 class StepTrace extends StatefulWidget {
-  const StepTrace({super.key, required this.trace});
+  const StepTrace({super.key, required this.trace, required this.status});
 
   final List<TraceItem> trace;
+  final ReplyStatus status;
 
   @override
   State<StepTrace> createState() => _StepTraceState();
 }
 
-/// 行首那个转圈、勾占的方块。
+/// 行首那个勾、方块占的方块。
 const _lead = 16.0;
 
 /// 时间线与思考预览的正文从这里开始，与标题文字对齐。
@@ -47,72 +51,95 @@ class _StepTraceState extends State<StepTrace> {
       _ => null,
     };
     if (thinking != null) _lastThought = thinking.text;
-    // 停在一处了：没有在想、没有在查的。这时才能展开。
-    final settled = trace.isNotEmpty && thinking == null && pending.isEmpty;
+    final running = widget.status == ReplyStatus.running;
+    final stopped = widget.status == ReplyStatus.stopped;
+    // 停在一处了：这一问结束了，或者答到一半、此刻没有在想也没有在查的。这时才能展开。
+    final settled = !running || (trace.isNotEmpty && thinking == null && pending.isEmpty);
+    final failures = steps.fold(0, (n, s) => n + s.failures);
+    final warn = !running && !stopped && failures > 0;
+    final style = t.rowMeta.copyWith(color: warn ? c.warning : c.textSecondary);
+
     final String label;
-    if (settled) {
+    if (stopped) {
+      label = l10n.assistantStopped;
+    } else if (running) {
+      label = thinking != null || pending.isEmpty ? l10n.assistantThinking : stepDone(l10n, pending.last.topic);
+    } else {
       final thoughts = trace.whereType<ThoughtItem>().toList();
       final ms = thoughts.fold(Duration.zero, (sum, t) => sum + (t.elapsed ?? Duration.zero)).inMilliseconds;
       label = [
         // 不足一秒也写 1 秒：写 0 秒像是没想。
         if (thoughts.isNotEmpty) l10n.assistantThoughtFor(ms < 1000 ? 1 : (ms / 1000).round()),
-        if (steps.isNotEmpty) {for (final s in steps) stepDone(l10n, s.topic)}.join('、'),
+        if (headlineStep(steps) case final StepView s) stepDone(l10n, s.topic),
+        if (failures > 0) l10n.assistantStepsMissing(failures),
       ].join(' · ');
-    } else if (pending.isNotEmpty) {
-      label = stepRunning(l10n, pending.last.topic);
-    } else {
-      label = l10n.assistantThinking;
     }
-    final style = t.rowMeta.copyWith(color: c.textSecondary);
+
+    final Widget lead;
+    if (running) {
+      lead = const SizedBox.shrink(key: ValueKey('busy'));
+    } else if (stopped) {
+      // 小方块与停止键上那一块是同一个意思。
+      lead = Center(
+        key: const ValueKey('stopped'),
+        child: Container(
+          width: 8,
+          height: 8,
+          decoration: ShapeDecoration(color: c.textTertiary, shape: rucShape(Radii.mark / 2)),
+        ),
+      );
+    } else if (warn) {
+      lead = Icon(Icons.error_outline_rounded, key: const ValueKey('warn'), size: _lead, color: c.warning);
+    } else {
+      lead = Icon(Icons.check_rounded, key: const ValueKey('done'), size: _lead, color: c.positive);
+    }
 
     final head = Row(
       children: [
         SizedBox.square(
           dimension: _lead,
-          child: RucSwitcher(
-            scale: true,
-            alignment: Alignment.center,
-            child: settled
-                ? Icon(Icons.check_rounded, key: const ValueKey('done'), size: _lead, color: c.positive)
-                : RucDelayedSpinner(
-                    key: const ValueKey('busy'),
-                    size: 14,
-                    color: c.textSecondary,
-                    delay: const Duration(milliseconds: 200),
-                  ),
-          ),
+          child: RucSwitcher(scale: true, alignment: Alignment.center, child: lead),
         ),
         const SizedBox(width: Gap.s),
         Flexible(
           child: RucSwitcher(
             alignment: AlignmentDirectional.centerStart.resolve(Directionality.of(context)),
-            child: Text(label, key: ValueKey(label), style: style, maxLines: 1, overflow: TextOverflow.ellipsis),
+            child: running
+                ? RucShimmerText(
+                    label,
+                    key: ValueKey(label),
+                    style: t.rowMeta,
+                    base: c.textTertiary,
+                    highlight: c.textPrimary,
+                  )
+                : Text(label, key: ValueKey(label), style: style, maxLines: 1, overflow: TextOverflow.ellipsis),
           ),
         ),
         const SizedBox(width: Gap.s),
         // 停下来了才能展开，箭头随勾一起淡入。
         AnimatedOpacity(
-          opacity: settled ? 1 : 0,
+          opacity: settled && trace.isNotEmpty ? 1 : 0,
           duration: Motion.enter,
           curve: Motion.enterCurve,
           child: AnimatedRotation(
             turns: _open ? 0.25 : 0,
             duration: Motion.of(context, Motion.enter),
             curve: Motion.enterCurve,
-            child: Icon(Icons.chevron_right_rounded, size: 14, color: c.textTertiary),
+            child: Icon(Icons.chevron_right_rounded, size: 14, color: warn ? c.warning : c.textTertiary),
           ),
         ),
       ],
     );
+    final expandable = settled && trace.isNotEmpty;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Semantics(
-          button: settled,
-          expanded: settled ? _open : null,
+          button: expandable,
+          expanded: expandable ? _open : null,
           child: InkWell(
-            onTap: settled ? () => setState(() => _open = !_open) : null,
+            onTap: expandable ? () => setState(() => _open = !_open) : null,
             customBorder: rucShape(Radii.inner),
             child: ConstrainedBox(
               // 能点的东西点击区不小于 44 高。
@@ -130,7 +157,7 @@ class _StepTraceState extends State<StepTrace> {
           ),
         ),
         RucExpand(
-          open: _open && settled,
+          open: _open && expandable,
           // 撑满整行：展开区外面是一层放宽了约束的对齐，不撑满就缩到中间去了。
           builder: (context) => Stack(
             children: [
@@ -155,26 +182,25 @@ class _StepTraceState extends State<StepTrace> {
                         padding: EdgeInsets.only(top: i == 0 ? 0 : Gap.s),
                         child: switch (item) {
                           ThoughtItem(:final text) => _Thought(text: text),
-                          NoteItem(:final text) => Text(text, style: style),
-                          ActionItem(:final kind, :final number) => Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(actionDone(l10n, kind), style: t.rowMeta.copyWith(color: c.textPrimary)),
-                                if (number != null)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 2),
-                                    child: Text(l10n.assistantApplicationNumber(number), style: style),
-                                  ),
-                              ],
+                          NoteItem(:final text) => Text(text, style: t.rowMeta.copyWith(color: c.textSecondary)),
+                          ActionItem(:final kind) => Text(
+                              actionDone(l10n, kind),
+                              style: t.rowMeta.copyWith(color: c.textPrimary),
                             ),
                           final StepView s => Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(stepDone(l10n, s.topic), style: t.rowMeta.copyWith(color: c.textPrimary)),
-                                if (stepSummary(l10n, s) case final String summary)
+                                Text(
+                                  stepDone(l10n, s.topic),
+                                  style: t.rowMeta.copyWith(color: s.failed ? c.warning : c.textPrimary),
+                                ),
+                                if (s.failed ? stepFailure(l10n, s) : stepSummary(l10n, s) case final String meta)
                                   Padding(
                                     padding: const EdgeInsets.only(top: 2),
-                                    child: Text(summary, style: style),
+                                    child: Text(
+                                      meta,
+                                      style: t.rowMeta.copyWith(color: s.failed ? c.warning : c.textSecondary),
+                                    ),
                                   ),
                               ],
                             ),

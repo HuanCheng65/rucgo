@@ -386,7 +386,6 @@ class HallFilling extends CardAction {
     notifyListeners();
     onActed?.call(CardActed(
       kind: CardActionKind.submitApplication,
-      number: number,
       modelNote: '用户在卡片上按了「提交申请」，「${matter.name}」已提交${number == null ? '' : '，申请号 $number'}，'
           '等待${matter.departments.isEmpty ? '' : matter.departments.join('、')}审核。',
     ));

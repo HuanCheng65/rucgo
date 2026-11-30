@@ -29,6 +29,10 @@ abstract class AgentTool {
   /// 会访问的后端站点。同一站点的调用排队执行，见 [SiteQueue]。
   Set<String> get sites;
 
+  /// 会改动学校系统或本机数据（下单、改表、记下一条）。这类调用没做成时不给重试：
+  /// 失败也可能已经做了一半，再来一次可能做两遍。
+  bool get writes => false;
+
   /// 这一步在查什么。参数不对时也要给得出来：过程行先于执行出现。
   StepTopic topic(ToolArgs args, ToolContext context);
 
@@ -276,13 +280,17 @@ class SiteQueue {
 
 /// 一次工具调用的结果：发回模型的文本，以及交给界面的东西（失败时为空）。
 class ToolRun {
-  const ToolRun({required this.content, this.output, this.failure});
+  const ToolRun({required this.content, this.output, this.failure, this.error});
 
   final String content;
   final ToolOutput? output;
 
-  /// 整个调用没做成时给界面看的原因，与发回模型的那句话相同。
+  /// 整个调用没做成时发回模型的那句话。
   final String? failure;
+
+  /// 取数时学校系统那边出的错，界面据此写给用户看的原因。参数不对、这件事办不了这
+  /// 类模型自己的问题为空：用户看到的只是「未完成」。
+  final Object? error;
 }
 
 /// 按名字找工具、读参数、排队执行。
@@ -296,6 +304,9 @@ class ToolBox {
   List<ToolSpec> get specs => [for (final t in tools) t.spec];
 
   AgentTool? _find(String name) => tools.where((t) => t.name == name).firstOrNull;
+
+  /// 这次调用没做成时能不能在界面上重试，见 [AgentTool.writes]。
+  bool retryable(ToolCall call) => _find(call.name)?.writes == false;
 
   StepTopic topic(ToolCall call) {
     final tool = _find(call.name);
@@ -328,9 +339,10 @@ class ToolBox {
     } on ToolUnavailable catch (error) {
       return _failed(error.message);
     } catch (error) {
-      return _failed(describeFailure(error));
+      return _failed(describeFailure(error), error: error);
     }
   }
 
-  ToolRun _failed(String message) => ToolRun(content: encodeToolResult({'error': message}), failure: message);
+  ToolRun _failed(String message, {Object? error}) =>
+      ToolRun(content: encodeToolResult({'error': message}), failure: message, error: error);
 }

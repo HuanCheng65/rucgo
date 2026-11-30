@@ -353,9 +353,10 @@ class _AppShellState extends ConsumerState<AppShell>
             ),
             const SizedBox(width: Gap.m),
             _AssistantButton(
-              onTap: () => AssistantPage.open(
+              onTap: (origin) => AssistantPage.open(
                 context,
                 TodayNav(openTimetable: () => _select(1), openCard: () => _select(2)),
+                origin: origin,
               ),
             ),
           ],
@@ -372,7 +373,8 @@ class _AppShellState extends ConsumerState<AppShell>
 class _AssistantButton extends StatelessWidget {
   const _AssistantButton({required this.onTap});
 
-  final VoidCallback onTap;
+  /// 带上圆钮此刻在屏幕上的位置：助手页从这里展开，返回时收回这里。
+  final ValueChanged<Rect> onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -389,7 +391,10 @@ class _AssistantButton extends StatelessWidget {
         interactionScale: 1,
         stretch: 0,
         label: label,
-        onTap: onTap,
+        onTap: () {
+          final box = context.findRenderObject()! as RenderBox;
+          onTap(box.localToGlobal(Offset.zero) & box.size);
+        },
         icon: Icon(Icons.auto_awesome_outlined, size: 24, color: c.textPrimary),
       ),
     );

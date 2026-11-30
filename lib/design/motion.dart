@@ -30,6 +30,13 @@ abstract final class Motion {
   static const page = Duration(milliseconds: 360);
   static const pageCurve = Cubic(0.2, 0, 0, 1);
 
+  /// 从一个圆钮展开成整页（进入助手）、再收回圆钮。与 [page] 同一条曲线，慢一档：
+  /// 圆要从圆钮那么大一直长到盖住整屏，走的路比横推长。
+  static const reveal = Duration(milliseconds: 420);
+
+  /// 进行中的一行字上那道光扫过一遍的时长（助手的过程行）。循环播放，不是进出。
+  static const shimmer = Duration(milliseconds: 1800);
+
   /// 跟手的东西松手以后、被推开的东西让位时用的弹簧。
   ///
   /// 阻尼比略低于 1：落位时有一点点收住的感觉，但不越过终点来回晃（规范里的

@@ -215,7 +215,8 @@ void main() {
     await tester.tap(find.textContaining('填写「户籍材料扫描件线上办理申请」'));
     await _settle(tester, 5);
     expect(find.text('提交申请'), findsOneWidget);
-    expect(find.text('申请号 9001'), findsOneWidget);
+    // 时间线里只写「提交申请」，不写流程号。
+    expect(find.textContaining('9001'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

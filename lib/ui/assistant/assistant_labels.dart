@@ -7,6 +7,9 @@ import '../../agent/sse.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
 import '../../state/assistant.dart';
+import '../../systems/booking/booking.dart';
+import '../../systems/reserve/reserve.dart';
+import '../failure.dart';
 
 /// 工具与模型交来的标识换成界面上的话。助手的过程行、错误提示只从这里取字。
 
@@ -17,29 +20,8 @@ String _when(L10n l10n, DateTime from, DateTime to) {
   return l10n.assistantStepRange(from, to);
 }
 
-/// 一步进行中时那一行写什么。
-String stepRunning(L10n l10n, StepTopic topic) => switch (topic) {
-      DayTopic(:final from, :final to) => l10n.assistantStepDayRunning(_when(l10n, from, to)),
-      GradesTopic() => l10n.assistantStepGradesRunning,
-      NoticesTopic(query: final String q) => l10n.assistantStepNoticeQueryRunning(q),
-      NoticesTopic() => l10n.assistantStepNoticesRunning,
-      CardTopic() => l10n.assistantStepCardRunning,
-      SpacesTopic(:final date) => l10n.assistantStepSpacesRunning(_day(l10n, date)),
-      ClassroomsTopic(:final date) => l10n.assistantStepClassroomsRunning(_day(l10n, date)),
-      HallSearchTopic(:final query) => l10n.assistantStepMatterRunning(query),
-      HallStatusTopic() => l10n.assistantStepApplicationsRunning,
-      OpenTopic() => l10n.assistantStepOpenRunning,
-      SpaceBookTopic(place: final String p) => l10n.assistantStepBookPlaceRunning(p),
-      SpaceBookTopic() => l10n.assistantStepBookRunning,
-      BookingCancelTopic(listing: true) => l10n.assistantStepBookingsRunning,
-      BookingCancelTopic() => l10n.assistantStepCancelRunning,
-      HallFillTopic(matter: final String m) => l10n.assistantStepFillMatterRunning(m),
-      HallFillTopic() => l10n.assistantStepFillRunning,
-      HallSubmitTopic() => l10n.assistantStepSubmitRunning,
-      UnknownTopic() => l10n.assistantStepOtherRunning,
-    };
-
-/// 一步完成后那一行写什么。
+/// 一步那一行写什么。进行中与完成后是同一句：进行中时这一句上有扫光（见
+/// [RucShimmerText]），不另写一句「正在……」。
 String stepDone(L10n l10n, StepTopic topic) => switch (topic) {
       DayTopic(:final from, :final to) => l10n.assistantStepDayDone(_when(l10n, from, to)),
       GradesTopic() => l10n.assistantStepGradesDone,
@@ -60,6 +42,32 @@ String stepDone(L10n l10n, StepTopic topic) => switch (topic) {
       HallSubmitTopic() => l10n.assistantStepSubmitDone,
       UnknownTopic() => l10n.assistantStepOtherDone,
     };
+
+/// 改动了学校系统里的东西的那几步：标题只写一个动作时先挑它们。
+bool _writes(StepTopic topic) => switch (topic) {
+      SpaceBookTopic() || HallFillTopic() || HallSubmitTopic() => true,
+      BookingCancelTopic(:final listing) => !listing,
+      _ => false,
+    };
+
+/// 这一问结束后标题上写的那一个动作：有写操作取第一个写操作，否则取第一个查询。
+StepView? headlineStep(List<StepView> steps) => steps.where((s) => _writes(s.topic)).firstOrNull ?? steps.firstOrNull;
+
+/// 一步没查到的原因，写在时间线里这一步下面。
+String stepFailure(L10n l10n, StepView step) {
+  final run = step.run!;
+  if (run.output case final ToolOutput output) {
+    return l10n.assistantStepMissing(output.missing.map((k) => kindName(l10n, k)).join('、'));
+  }
+  return switch (run.error) {
+    null => l10n.assistantStepFailed,
+    SessionExpired() || SecondFactorRequired() => l10n.assistantStepNeedsLogin,
+    final Object e when isOffline(e) => l10n.stateOffline,
+    final BookingRejected e => errorReason(l10n, e),
+    final ReserveRejected e => errorReason(l10n, e),
+    _ => l10n.stateFailed,
+  };
+}
 
 /// 用户在卡片上做成的那一步，过程里写什么。
 String actionDone(L10n l10n, CardActionKind kind) => switch (kind) {

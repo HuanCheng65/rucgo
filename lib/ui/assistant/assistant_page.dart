@@ -1,12 +1,18 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import '../../agent/followups.dart';
 import '../../design/components.dart';
 import '../../design/floating.dart';
 import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
+import '../../design/page_transitions.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/assistant.dart';
@@ -16,50 +22,100 @@ import '../today/tiles/tile_specs.dart';
 import 'app_links.dart';
 import 'assistant_labels.dart';
 import 'assistant_settings_page.dart';
+import 'composer.dart';
 import 'result_cards.dart';
 import 'step_trace.dart';
+import 'streaming_text.dart';
 
-/// 输入条的高度。
-const _composerHeight = 56.0;
+/// 接着问的建议、「回到最新」这类浮在输入条上方的玻璃小件的高度。
+const _chipHeight = 36.0;
 
-/// 助手。只查询，要办理的事把对应页面打开交给用户。
+/// 助手。
 ///
-/// 对话只在内存里，退出这一页再进来还在，「新对话」清空。
+/// 发出一问以后，这一问滚到顶栏下面停住，回答在它下面展开；回答长过可见区时才跟着往
+/// 下走一点。往上翻着看的时候不打扰，最新的内容在视线以下时，输入条上方给一颗「回到
+/// 最新」。
 class AssistantPage extends ConsumerStatefulWidget {
   const AssistantPage({super.key, required this.nav});
 
   /// 入口里要切到课表、校园卡标签页时用。
   final TodayNav nav;
 
-  static Future<void> open(BuildContext context, TodayNav nav) =>
-      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AssistantPage(nav: nav)));
+  /// 从底栏的圆钮 [origin] 展开进来，见 [RucRevealRoute]。
+  static Future<void> open(BuildContext context, TodayNav nav, {required Rect origin}) =>
+      Navigator.of(context).push(RucRevealRoute<void>(origin: origin, builder: (_) => AssistantPage(nav: nav)));
 
   @override
   ConsumerState<AssistantPage> createState() => _AssistantPageState();
 }
 
-class _AssistantPageState extends ConsumerState<AssistantPage> {
+class _AssistantPageState extends ConsumerState<AssistantPage> with SingleTickerProviderStateMixin {
   final _input = TextEditingController();
+  final _focus = FocusNode();
   final _scroll = ScrollController();
 
-  /// 内容在长、人停在底部附近时跟着滚到底；人往上翻着看的时候不打扰。
-  bool _follow = true;
+  /// 最后一问那块，发出后要把它停在顶栏下面。
+  final _anchorKey = GlobalKey();
+
+  /// 列表末尾补的那段留白，它的上沿就是内容的下沿。
+  final _endKey = GlobalKey();
+
+  /// 末尾补多少留白：最后一问连同回答不够一屏时，补足到这一问能停在顶栏下面。
+  final _spacer = ValueNotifier<double>(0);
+
+  /// 最新的内容在视线以下、而且没在跟着走：显示「回到最新」。
+  final _behind = ValueNotifier<bool>(false);
+
+  /// 输入条此刻多高（随行数长高）。
+  final _composerHeight = ValueNotifier<double>(composerMinHeight);
+
+  /// 停在最新一问上：回答长过可见区时跟着往下走。用户自己一拖就不再跟。
+  bool _follow = false;
+
+  /// 刚发出一问，等量好留白以后把它滚到顶上。
+  bool _anchorPending = false;
+
+  /// 刚进来，滚到最新的地方。
+  bool _endPending = false;
+
+  /// 正在跟着往下走的那一段还没走完。
+  bool _following = false;
+
+  /// 列表底部要让出的高度：输入条、它上方的建议行与手势条或键盘。每次 build 时算好。
+  double _reserved = 0;
+
+  /// 量位置靠每帧看一眼；没事可量了就停，页面不能一直闲不下来。量在这一帧排完版以
+  /// 后：帧开头的时候，刚发出的那一问还没建出来。
+  late final Ticker _ticker = createTicker((_) {
+    SchedulerBinding.instance.addPostFrameCallback((_) => _measure());
+  });
+  int _quietFrames = 0;
 
   @override
   void initState() {
     super.initState();
-    _scroll.addListener(() {
-      if (!_scroll.hasClients) return;
-      final p = _scroll.position;
-      _follow = p.maxScrollExtent - p.pixels < 80;
-    });
+    _scroll.addListener(_measure);
+    if (ref.read(assistantChatProvider).turns.isNotEmpty) {
+      _endPending = true;
+      _wake();
+    }
   }
 
   @override
   void dispose() {
+    _ticker.dispose();
     _input.dispose();
+    _focus.dispose();
     _scroll.dispose();
+    _spacer.dispose();
+    _behind.dispose();
+    _composerHeight.dispose();
     super.dispose();
+  }
+
+  void _wake() {
+    _quietFrames = 0;
+    if (!_ticker.isActive) _ticker.start();
   }
 
   void _send(String text) {
@@ -67,6 +123,8 @@ class _AssistantPageState extends ConsumerState<AssistantPage> {
     if (text.trim().isEmpty) return;
     _input.clear();
     _follow = true;
+    _anchorPending = true;
+    _wake();
     ref.read(assistantChatProvider.notifier).send(
           text,
           features: {for (final f in features) f.id: f.label(l10n)},
@@ -74,12 +132,73 @@ class _AssistantPageState extends ConsumerState<AssistantPage> {
         );
   }
 
-  void _toBottom() {
-    if (!_follow) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scroll.hasClients) return;
-      _scroll.jumpTo(_scroll.position.maxScrollExtent);
-    });
+  double? _topOf(GlobalKey key) {
+    final box = key.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
+    return box.localToGlobal(Offset.zero).dy;
+  }
+
+  void _animate(double to, Duration duration) {
+    final p = _scroll.position;
+    final target = to.clamp(p.minScrollExtent, p.maxScrollExtent);
+    if (Motion.reduced(context) || duration == Duration.zero) {
+      p.jumpTo(target);
+      return;
+    }
+    _following = true;
+    p.animateTo(target, duration: duration, curve: Motion.pageCurve).whenComplete(() => _following = false);
+  }
+
+  /// 量一遍：补多少留白、要不要跟着往下走、要不要给「回到最新」。
+  void _measure() {
+    if (!mounted || !_scroll.hasClients) return;
+    final end = _topOf(_endKey);
+    if (end == null) return;
+    final media = MediaQuery.of(context);
+    final top = media.padding.top + barHeight + Gap.s;
+    final bottom = media.size.height - _reserved;
+    var changed = false;
+    final anchor = _topOf(_anchorKey);
+    if (anchor != null) {
+      final need = math.max(0.0, bottom - top - (end - anchor));
+      if ((need - _spacer.value).abs() > 0.5) {
+        _spacer.value = need;
+        changed = true;
+      }
+    }
+    if (changed) {
+      // 留白变了，等这一帧排好再滚。
+      _quietFrames = 0;
+      return;
+    }
+    final p = _scroll.position;
+    if (_endPending) {
+      _endPending = false;
+      p.jumpTo(p.maxScrollExtent);
+      return;
+    }
+    if (_anchorPending && anchor != null) {
+      _anchorPending = false;
+      _animate(p.pixels + anchor - top, Motion.page);
+      return;
+    }
+    final overflow = end - bottom;
+    if (_follow && overflow > 1 && !_following && !_anchorPending) {
+      _animate(p.pixels + overflow, Motion.enter);
+    }
+    _behind.value = !_follow && overflow > Gap.xl;
+    final busy = ref.read(assistantChatProvider).busy;
+    if (!busy && !_following && !_anchorPending && ++_quietFrames > 30) _ticker.stop();
+  }
+
+  void _toLatest() {
+    final end = _topOf(_endKey);
+    if (end == null) return;
+    final bottom = MediaQuery.sizeOf(context).height - _reserved;
+    _follow = true;
+    _behind.value = false;
+    _wake();
+    _animate(_scroll.position.pixels + end - bottom, Motion.page);
   }
 
   @override
@@ -88,13 +207,19 @@ class _AssistantPageState extends ConsumerState<AssistantPage> {
     final media = MediaQuery.of(context);
     final config = ref.watch(assistantConfigProvider);
     final chat = ref.watch(assistantChatProvider);
-    ref.listen(assistantChatProvider, (_, _) => _toBottom());
+    ref.listen(assistantChatProvider, (_, _) => _wake());
 
-    // 键盘弹起时输入条贴在键盘上方，否则在手势条上方。
+    // 键盘弹起时输入条贴在键盘上方，否则在手势条上方。键盘的升降本身是逐帧的动画，
+    // 输入条跟着它的每一帧走。
     final keyboard = media.viewInsets.bottom;
     final barBottom = (keyboard > 0 ? keyboard : media.padding.bottom) + floatGap;
-    final reserved = barBottom + _composerHeight + Gap.l;
     final ready = config.value?.llm.complete ?? false;
+    final last = chat.turns.lastOrNull;
+    final suggestions = switch (last) {
+      ReplyTurn(status: ReplyStatus.done, :final suggestions) when suggestions.isNotEmpty => suggestions,
+      _ => const <String>[],
+    };
+    final lastUser = chat.turns.lastIndexWhere((t) => t is UserTurn);
 
     final children = <Widget>[
       if (config case AsyncError(:final error))
@@ -113,66 +238,316 @@ class _AssistantPageState extends ConsumerState<AssistantPage> {
         for (final (i, turn) in chat.turns.indexed)
           _Appear(
             key: ValueKey(i),
-            child: switch (turn) {
-              UserTurn(:final text) => _UserBubble(text),
-              final ReplyTurn reply => _Reply(reply: reply, nav: widget.nav),
-            },
+            child: KeyedSubtree(
+              key: i == lastUser ? _anchorKey : null,
+              child: switch (turn) {
+                UserTurn(:final text) => _UserBubble(text),
+                final ReplyTurn reply => _Reply(
+                    reply: reply,
+                    nav: widget.nav,
+                    onRetry: chat.busy ? null : (id) => ref.read(assistantChatProvider.notifier).retry(id),
+                  ),
+              },
+            ),
           ),
     ];
 
-    return Scaffold(
-      resizeToAvoidBottomInset: false,
-      body: Stack(
-        children: [
-          Positioned.fill(
-            child: MediaQuery(
-              data: media.copyWith(padding: media.padding.copyWith(bottom: reserved)),
-              child: RucPage(
-                title: l10n.assistantTitle,
-                controller: _scroll,
-                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                actions: [
-                  RucBarAction(
-                    icon: Icons.add_rounded,
-                    tooltip: l10n.assistantNewChat,
-                    onPressed: chat.turns.isEmpty ? null : () => ref.read(assistantChatProvider.notifier).reset(),
+    return ValueListenableBuilder(
+      valueListenable: _composerHeight,
+      builder: (context, composer, _) {
+        final above = suggestions.isEmpty ? 0.0 : _chipHeight + Gap.s;
+        _reserved = barBottom + composer + Gap.l + above;
+        return Scaffold(
+          resizeToAvoidBottomInset: false,
+          body: Stack(
+            children: [
+              Positioned.fill(
+                child: MediaQuery(
+                  data: media.copyWith(padding: media.padding.copyWith(bottom: _reserved)),
+                  child: NotificationListener<ScrollStartNotification>(
+                    // 用户自己拖了一下：不再跟着最新的走。程序滚动不带拖动信息。
+                    onNotification: (n) {
+                      if (n.dragDetails != null) {
+                        _follow = false;
+                        _anchorPending = false;
+                      }
+                      return false;
+                    },
+                    child: RucPage(
+                      title: l10n.assistantTitle,
+                      controller: _scroll,
+                      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                      actions: [
+                        RucBarAction(
+                          icon: Icons.add_rounded,
+                          tooltip: l10n.assistantNewChat,
+                          onPressed: chat.turns.isEmpty
+                              ? null
+                              : () {
+                                  _follow = false;
+                                  _spacer.value = 0;
+                                  ref.read(assistantChatProvider.notifier).reset();
+                                },
+                        ),
+                        RucBarAction(
+                          icon: Icons.tune_rounded,
+                          tooltip: l10n.assistantSettingsTitle,
+                          onPressed: () => AssistantSettingsPage.open(context),
+                        ),
+                      ],
+                      // 整段对话排成一列、一次排完，不按需懒加载：量最后一问与内容下沿的位置
+                      // 要它们都排过版，滚出可见区的也一样。各条自己是重绘边界，流式长字时
+                      // 只重画在长的那一条。
+                      children: [
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (final child in children)
+                              RepaintBoundary(
+                                child: Padding(padding: const EdgeInsets.only(bottom: Gap.l), child: child),
+                              ),
+                            ValueListenableBuilder(
+                              valueListenable: _spacer,
+                              builder: (context, h, _) => SizedBox(key: _endKey, height: chat.turns.isEmpty ? 0 : h),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
-                  RucBarAction(
-                    icon: Icons.tune_rounded,
-                    tooltip: l10n.assistantSettingsTitle,
-                    onPressed: () => AssistantSettingsPage.open(context),
-                  ),
-                ],
-                children: [
-                  for (final child in children)
-                    Padding(padding: const EdgeInsets.only(bottom: Gap.l), child: child),
-                ],
+                ),
               ),
-            ),
+              // 输入条上方一段由淡到浓的底色加模糊：内容滚到它下面时慢慢没进去。与底栏
+              // 后面那一段是同一个。
+              if (ready)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: _reserved + Gap.xl,
+                  child: const RucBottomFade(),
+                ),
+              if (ready)
+                Positioned(
+                  left: floatInset,
+                  right: floatInset,
+                  bottom: barBottom + composer + Gap.s,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ValueListenableBuilder(
+                        valueListenable: _behind,
+                        builder: (context, behind, _) => RucSwitcher(
+                          scale: true,
+                          alignment: Alignment.bottomCenter,
+                          child: behind
+                              ? Padding(
+                                  key: const ValueKey(true),
+                                  padding: const EdgeInsets.only(bottom: Gap.s),
+                                  child: _BackToLatest(onTap: _toLatest),
+                                )
+                              : const SizedBox(key: ValueKey(false), width: double.infinity),
+                        ),
+                      ),
+                      // 新一轮开始时淡出；答完以后的这一排换一个 key，逐个淡入。
+                      RucSwitcher(
+                        alignment: Alignment.bottomLeft,
+                        child: suggestions.isEmpty
+                            ? const SizedBox(key: ValueKey('none'), width: double.infinity)
+                            : _Suggestions(
+                                key: ValueKey(chat.turns.length),
+                                suggestions: suggestions,
+                                onTap: _send,
+                              ),
+                      ),
+                    ],
+                  ),
+                ),
+              if (ready)
+                Positioned(
+                  left: floatInset,
+                  right: floatInset,
+                  bottom: barBottom,
+                  child: _MeasureHeight(
+                    onHeight: (h) => _composerHeight.value = h,
+                    child: AssistantComposer(
+                      controller: _input,
+                      focus: _focus,
+                      busy: chat.busy,
+                      onSend: _send,
+                      onStop: () => ref.read(assistantChatProvider.notifier).stop(),
+                    ),
+                  ),
+                ),
+            ],
           ),
-          // 输入条上方一段由淡到浓的底色加模糊：内容滚到它下面时慢慢没进去。与底栏
-          // 后面那一段是同一个。
-          if (ready)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              height: barBottom + _composerHeight + Gap.xxl,
-              child: const RucBottomFade(),
-            ),
-          if (ready)
-            Positioned(
-              left: floatInset,
-              right: floatInset,
-              bottom: barBottom,
-              child: _Composer(
-                controller: _input,
-                busy: chat.busy,
-                onSend: _send,
-                onStop: () => ref.read(assistantChatProvider.notifier).stop(),
-              ),
+        );
+      },
+    );
+  }
+}
+
+/// 量出子树排好后的高度，交给 [onHeight]。
+class _MeasureHeight extends SingleChildRenderObjectWidget {
+  const _MeasureHeight({required this.onHeight, required super.child});
+
+  final ValueChanged<double> onHeight;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderMeasureHeight(onHeight);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderMeasureHeight renderObject) => renderObject.onHeight = onHeight;
+}
+
+class _RenderMeasureHeight extends RenderProxyBox {
+  _RenderMeasureHeight(this.onHeight);
+
+  ValueChanged<double> onHeight;
+  double? _last;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    final h = size.height;
+    if (h == _last) return;
+    _last = h;
+    // 排版途中不能改状态：等这一帧排完。
+    SchedulerBinding.instance.addPostFrameCallback((_) => onHeight(h));
+  }
+}
+
+/// 「回到最新」：36 的玻璃圆钮，向下的箭头。
+class _BackToLatest extends StatelessWidget {
+  const _BackToLatest({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final label = L10n.of(context).assistantBackToLatest;
+    return Center(
+      child: Semantics(
+        button: true,
+        label: label,
+        excludeSemantics: true,
+        child: RucPressScale(
+        child: GlassButton(
+          useOwnLayer: true,
+          settings: floatingGlassSettings(context),
+          quality: floatingGlassQuality,
+          width: _chipHeight,
+          height: _chipHeight,
+          interactionScale: 1,
+          stretch: 0,
+          label: label,
+          onTap: onTap,
+          icon: Icon(Icons.arrow_downward_rounded, size: 20, color: c.textPrimary),
+        ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 答完以后的一两条接着问：玻璃小块横排，逐个淡入、往上浮一点。点了直接发出。
+class _Suggestions extends StatelessWidget {
+  const _Suggestions({super.key, required this.suggestions, required this.onTap});
+
+  final List<String> suggestions;
+  final ValueChanged<String> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: Wrap(
+        spacing: Gap.s,
+        children: [
+          for (final (i, s) in suggestions.indexed)
+            _Staggered(
+              index: i,
+              child: _GlassChip(label: s, onTap: () => onTap(s)),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// 第 [index] 个晚一点进来：一排东西一个接一个地出现，看得出是几样。
+class _Staggered extends StatefulWidget {
+  const _Staggered({required this.index, required this.child});
+
+  final int index;
+  final Widget child;
+
+  @override
+  State<_Staggered> createState() => _StaggeredState();
+}
+
+class _StaggeredState extends State<_Staggered> with SingleTickerProviderStateMixin {
+  late final _controller = AnimationController(vsync: this, duration: Motion.enter);
+  late final _curve = CurvedAnimation(parent: _controller, curve: Motion.enterCurve);
+
+  @override
+  void initState() {
+    super.initState();
+    // 错开的这一点取即时反馈那一档的一半：够分出先后，又不让最后一个等得太久。
+    Future<void>.delayed(Motion.press * widget.index * 0.5, () {
+      if (mounted) _controller.forward();
+    });
+  }
+
+  @override
+  void dispose() {
+    _curve.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduced = Motion.reduced(context);
+    return AnimatedBuilder(
+      animation: _curve,
+      builder: (context, child) => Opacity(
+        opacity: _curve.value,
+        child: reduced ? child : Transform.translate(offset: Offset(0, 8 * (1 - _curve.value)), child: child),
+      ),
+      child: widget.child,
+    );
+  }
+}
+
+/// 浮在内容上的一枚玻璃小块，一句话。
+class _GlassChip extends StatelessWidget {
+  const _GlassChip({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.type;
+    return RucPressScale(
+      child: GestureDetector(
+        onTap: onTap,
+        child: GlassContainer(
+          useOwnLayer: true,
+          settings: floatingGlassSettings(context),
+          quality: floatingGlassQuality,
+          height: _chipHeight,
+          shape: const LiquidRoundedSuperellipse(borderRadius: _chipHeight / 2),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Gap.l),
+            child: Center(
+              widthFactor: 1,
+              child: Text(label, style: t.rowMeta.copyWith(color: context.colors.textPrimary), maxLines: 1),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -265,10 +640,13 @@ class _UserBubble extends StatelessWidget {
 
 /// 助手的一次回答：过程行、正文（直接排在页面底色上）、结果卡、入口、结尾的状态。
 class _Reply extends StatelessWidget {
-  const _Reply({required this.reply, required this.nav});
+  const _Reply({required this.reply, required this.nav, required this.onRetry});
 
   final ReplyTurn reply;
   final TodayNav nav;
+
+  /// 重新取没查到的那一步。回答进行中为空。
+  final Future<void> Function(String stepId)? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -277,24 +655,28 @@ class _Reply extends StatelessWidget {
     final t = context.type;
     final running = reply.status == ReplyStatus.running;
     // 还没有任何动静（模型没开口、没在想）时也给一行「正在思考」，不让人对着空白等。
-    final trace = reply.trace.isNotEmpty || (running && reply.text.isEmpty);
+    final trace = reply.trace.isNotEmpty || (running && reply.text.isEmpty) || reply.status == ReplyStatus.stopped;
     final cards = reply.cards;
     final links = reply.links;
+    final retries = [
+      for (final s in reply.steps)
+        if (s.failed && s.retryable) s,
+    ];
     const inset = EdgeInsets.symmetric(horizontal: pageInset + Gap.xs);
     final status = switch (reply.status) {
-      ReplyStatus.stopped => l10n.assistantStopped,
       ReplyStatus.roundLimit => l10n.assistantRoundLimit,
       ReplyStatus.failed => replyFailure(l10n, reply.error!),
-      ReplyStatus.running || ReplyStatus.done => null,
+      ReplyStatus.running || ReplyStatus.done || ReplyStatus.stopped => null,
     };
+    final text = running ? visibleAnswer(reply.text) : reply.text;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (trace) Padding(padding: inset, child: StepTrace(trace: reply.trace)),
+        if (trace) Padding(padding: inset, child: StepTrace(trace: reply.trace, status: reply.status)),
         // 与上面的过程行隔开一点：过程是小字，正文紧贴着它就分不出层次。
         Padding(
           padding: inset.copyWith(top: trace ? Gap.s : 0),
-          child: _Answer(text: reply.text.trim()),
+          child: _Answer(text: text.trim(), streaming: running),
         ),
         // 结果卡等这一问答完再出来：一边打字一边往下插卡片，正文会被顶得乱跳。
         if (!running)
@@ -304,6 +686,15 @@ class _Reply extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
                 child: ResultCard(card: card),
+              ),
+            ),
+        if (!running)
+          for (final step in retries)
+            _Appear(
+              key: ValueKey('retry${step.id}'),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
+                child: _RetryCard(step: step, onRetry: onRetry),
               ),
             ),
         if (!running && links.isNotEmpty)
@@ -321,14 +712,57 @@ class _Reply extends StatelessWidget {
   }
 }
 
+/// 没查到的一步：标题是这一步查的东西，下面一句原因，右上角「重试」。重试成功，这张
+/// 卡片换成取到的结果卡，过程行恢复正常。
+class _RetryCard extends StatelessWidget {
+  const _RetryCard({required this.step, required this.onRetry});
+
+  final StepView step;
+  final Future<void> Function(String stepId)? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final c = context.colors;
+    final t = context.type;
+    final retry = onRetry;
+    return RucCard(
+      title: stepDone(l10n, step.topic),
+      action: step.retrying
+          ? const Padding(
+              padding: EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s + 2),
+              child: RucDelayedSpinner(size: 16),
+            )
+          : retry == null
+              ? null
+              : RucTextButton(label: l10n.actionRetry, onPressed: () => retry(step.id)),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(Gap.xl, 0, Gap.xl, Gap.l),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: Icon(Icons.error_outline_rounded, size: 18, color: c.warning),
+            ),
+            const SizedBox(width: Gap.xs + 2),
+            Expanded(child: Text(stepFailure(l10n, step), style: t.rowMeta.copyWith(color: c.warning))),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// 回答的正文，直接排在页面底色上。
 ///
 /// 正文被挪走（那一轮接着调了工具，见 [ReplyTurn.text]）时原地淡出、收起，不是一下子
 /// 不见；收起的途中还显示挪走前的那段话。
 class _Answer extends StatefulWidget {
-  const _Answer({required this.text});
+  const _Answer({required this.text, required this.streaming});
 
   final String text;
+  final bool streaming;
 
   @override
   State<_Answer> createState() => _AnswerState();
@@ -352,7 +786,11 @@ class _AnswerState extends State<_Answer> {
       // 撑满整行：展开区里是放宽了约束的对齐，不撑满就缩到中间去了。
       builder: (context) => SizedBox(
         width: double.infinity,
-        child: SelectableText(_last, style: t.body.copyWith(color: c.textPrimary)),
+        child: StreamingText(
+          text: _last,
+          streaming: widget.streaming,
+          style: t.body.copyWith(color: c.textPrimary),
+        ),
       ),
     );
   }
@@ -381,119 +819,3 @@ class _Appear extends StatelessWidget {
   }
 }
 
-/// 底部的输入条。浮在内容上，所以用玻璃；发送键是黑色圆钮，进行中原地换成停止键。
-class _Composer extends StatelessWidget {
-  const _Composer({required this.controller, required this.busy, required this.onSend, required this.onStop});
-
-  final TextEditingController controller;
-  final bool busy;
-  final ValueChanged<String> onSend;
-  final VoidCallback onStop;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = L10n.of(context);
-    final c = context.colors;
-    final t = context.type;
-    return GlassContainer(
-      useOwnLayer: true,
-      settings: floatingGlassSettings(context),
-      quality: floatingGlassQuality,
-      height: _composerHeight,
-      shape: const LiquidRoundedSuperellipse(borderRadius: _composerHeight / 2),
-      child: Padding(
-        padding: const EdgeInsets.only(left: Gap.l + 2, right: (_composerHeight - 44) / 2),
-        child: Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: controller,
-                style: t.rowTitle,
-                textInputAction: TextInputAction.send,
-                onSubmitted: busy ? null : onSend,
-                minLines: 1,
-                maxLines: 1,
-                decoration: InputDecoration.collapsed(
-                  hintText: l10n.assistantInputHint,
-                  hintStyle: t.rowTitle.copyWith(color: c.textTertiary),
-                ),
-              ),
-            ),
-            const SizedBox(width: Gap.s),
-            ListenableBuilder(
-              listenable: controller,
-              builder: (context, _) {
-                final empty = controller.text.trim().isEmpty;
-                final enabled = busy || !empty;
-                return _SendButton(
-                  busy: busy,
-                  enabled: enabled,
-                  label: busy ? l10n.assistantStop : l10n.assistantSend,
-                  onTap: busy ? onStop : () => onSend(controller.text),
-                );
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// 发送键：44 的实心圆，主色底。没有内容时淡到 0.25；进行中箭头原地淡出、缩到 0.8，
-/// 停止方块同时淡入、从 0.8 长到原大。减少动态效果时只淡入淡出。
-class _SendButton extends StatelessWidget {
-  const _SendButton({required this.busy, required this.enabled, required this.label, required this.onTap});
-
-  final bool busy;
-  final bool enabled;
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final reduced = Motion.reduced(context);
-    Widget icon(IconData data, bool shown) => AnimatedOpacity(
-          opacity: shown ? 1 : 0,
-          duration: Motion.enter,
-          curve: Motion.enterCurve,
-          child: AnimatedScale(
-            scale: shown || reduced ? 1 : 0.8,
-            duration: Motion.enter,
-            curve: Motion.enterCurve,
-            child: Icon(data, size: 22, color: c.surface),
-          ),
-        );
-    return Semantics(
-      button: true,
-      enabled: enabled,
-      label: label,
-      excludeSemantics: true,
-      child: AnimatedOpacity(
-        opacity: enabled ? 1 : 0.25,
-        duration: Motion.enter,
-        curve: Motion.enterCurve,
-        child: RucPressScale(
-          enabled: enabled,
-          child: GestureDetector(
-            onTap: enabled ? onTap : null,
-            child: DecoratedBox(
-              decoration: BoxDecoration(color: c.textPrimary, shape: BoxShape.circle),
-              child: SizedBox.square(
-                dimension: 44,
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    icon(Icons.arrow_upward_rounded, !busy),
-                    icon(Icons.stop_rounded, busy),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
