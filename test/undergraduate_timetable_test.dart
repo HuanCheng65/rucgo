@@ -94,6 +94,64 @@ void main() {
     expect(t.meetingsOf(practice), isEmpty);
   });
 
+  group('排课节次', () {
+    test('两位一节，三节连上也认', () {
+      expect(parseJwSlot('20910', null), [(weekday: 2, from: 9, to: 10)]);
+      // 2026-12-01 内测同学的真回包：星期五第 11–13 节。
+      expect(parseJwSlot('5111213', '511,512,513'), [(weekday: 5, from: 11, to: 13)]);
+      expect(parseJwSlot('10102030405', null), [(weekday: 1, from: 1, to: 5)]);
+    });
+
+    test('节次不连续时拆成几段', () {
+      expect(parseJwSlot('30102050607', null), [
+        (weekday: 3, from: 1, to: 2),
+        (weekday: 3, from: 5, to: 7),
+      ]);
+    });
+
+    test('pksj 读不懂时用 pksjmx 兜底，都读不懂给 null', () {
+      expect(parseJwSlot('', '405,406'), [(weekday: 4, from: 5, to: 6)]);
+      expect(parseJwSlot(null, '612,613,614'), [(weekday: 6, from: 12, to: 14)]);
+      expect(parseJwSlot('8', ''), isNull);
+      expect(parseJwSlot('20910x', 'abc'), isNull);
+      expect(parseJwSlot('20000', null), isNull, reason: '没有第 0 节');
+    });
+
+    test('一行读不懂不拖垮整张表，那门课仍在清单里', () {
+      final f = _fixture();
+      final rows = [...(f['list']['data'] as List)];
+      Map<String, dynamic> row(Map<String, dynamic> patch) =>
+          {...(rows.first as Map<String, dynamic>), ...patch};
+      final t = buildJwTimetable(
+        const Term(code: '2025-2026-1', name: '2025-2026学年秋季学期'),
+        arrangements: {
+          'errorCode': 'success',
+          'data': [
+            ...rows,
+            row({'ktmc_name': '数据库系统01班', 'kc_name': '数据库系统',
+                'pksj': '5111213', 'pksjmx': '511,512,513'}),
+            row({'ktmc_name': '怪时段01班', 'pksj': '9', 'pksjmx': ''}),
+            row({'ktmc_name': '怪状态01班', 'pkztcode': '5'}),
+            row({'ktmc_name': '超出作息01班', 'pksj': '41516', 'pksjmx': ''}),
+          ],
+        },
+        unscheduled: f['nokb'],
+        periods: parseJwPeriods(f['modes']),
+        firstMonday: DateTime(2025, 9, 8),
+        weekCount: 18,
+      );
+      final database = t.courses.firstWhere((c) => c.className == '数据库系统01班');
+      expect(t.meetingsOf(database).map((m) => (m.weekday, m.fromPeriod, m.toPeriod)),
+          [(5, 11, 13)]);
+      for (final name in ['怪时段01班', '怪状态01班', '超出作息01班']) {
+        final course = t.courses.firstWhere((c) => c.className == name);
+        expect(t.meetingsOf(course), isEmpty, reason: name);
+      }
+      final parallel = t.courses.firstWhere((c) => c.className == '并行计算01班');
+      expect(t.meetingsOf(parallel), isNotEmpty);
+    });
+  });
+
   testWidgets('本科身份的课表页画出本科教务的课', (tester) async {
     tester.view.physicalSize = const Size(390 * 3, 844 * 3);
     tester.view.devicePixelRatio = 3;

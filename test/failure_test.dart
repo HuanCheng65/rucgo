@@ -1,9 +1,12 @@
+import 'dart:io';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
+import 'package:rucgo/net/http_client.dart';
 import 'package:rucgo/ui/failure.dart';
 
 Widget _host(Widget child) => MaterialApp(
@@ -70,5 +73,32 @@ void main() {
 
     await tester.pumpWidget(_host(RucFailure(error: _offline(), onRetry: () {})));
     expect(find.text('重试'), findsOneWidget);
+  });
+
+  group('连接半路断了', () {
+    DioException dropped() => DioException(
+          requestOptions: RequestOptions(path: '/'),
+          error: const HttpException('Software caused connection abort'),
+        );
+
+    test('认得安卓的原话，也不把没网和别的错算进来', () {
+      expect(isConnectionDropped(dropped()), isTrue);
+      expect(isConnectionDropped(DioException(
+        requestOptions: RequestOptions(path: '/'),
+        error: const SocketException('Connection reset by peer', osError: OSError('', 104)),
+      )), isTrue);
+      expect(isConnectionDropped(_offline()), isFalse);
+      expect(isConnectionDropped(const FormatException('字段变了')), isFalse);
+      expect(isConnectionDropped(DioException(
+        requestOptions: RequestOptions(path: '/'),
+        error: const FormatException('Unexpected character'),
+      )), isFalse);
+    });
+
+    testWidgets('界面上说连接中断，不说加载失败', (tester) async {
+      await tester.pumpWidget(_host(RucFailure(error: dropped(), onRetry: () {})));
+      expect(find.text('连接中断了，再试一次'), findsOneWidget);
+      expect(find.text('加载失败'), findsNothing);
+    });
   });
 }

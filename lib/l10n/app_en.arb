@@ -70,6 +70,7 @@
   "@stateNeedsSecondFactor": {"placeholders": {"provider": {"type": "String"}}},
   "stateFailed": "Could not load",
   "stateOffline": "No network",
+  "stateConnectionDropped": "Connection dropped. Try again",
   "actionCopyError": "Copy error",
   "errorCopied": "Error copied",
   "schoolRefusedNoReason": "The university system gave no reason (code {code})",

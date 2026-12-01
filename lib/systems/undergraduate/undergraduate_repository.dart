@@ -1,5 +1,8 @@
+import 'package:dio/dio.dart';
+
 import '../../auth/session_manager.dart';
 import '../../auth/topology.dart';
+import '../../net/http_client.dart';
 import '../cache.dart';
 import '../course_catalog.dart';
 import '../graduate/course_tints.dart';
@@ -34,7 +37,20 @@ class UndergraduateRepository implements TimetableSource, CourseCatalog {
       Uri.parse('$_resService/$path')
           .replace(queryParameters: {'resourceCode': resource, 'apiCode': api});
 
-  Future<Map<String, dynamic>> _post(Uri url, Object body) async =>
+  /// 发一个查询。连接半路断了（[isConnectionDropped]）就立刻再发一次：这里的接口
+  /// 除了评教的保存与提交（走 [_write]）都只读不写，重发没有副作用。2026-12-01
+  /// 内测同学查课程时撞上「Software caused connection abort」，整页报加载失败。
+  Future<Map<String, dynamic>> _post(Uri url, Object body) async {
+    try {
+      return await _write(url, body);
+    } on DioException catch (error) {
+      if (!isConnectionDropped(error)) rethrow;
+      return _write(url, body);
+    }
+  }
+
+  /// 发一个会改动东西的请求。断了不重发，交给用户决定。
+  Future<Map<String, dynamic>> _write(Uri url, Object body) async =>
       asJsonObject((await _sessions.post(undergraduateSystem, url, body)).data);
 
   static const _termsKey = 'terms';
@@ -341,7 +357,7 @@ class UndergraduateRepository implements TimetableSource, CourseCatalog {
   /// 保存一门课的答案。可以反复保存，提交前都能改。
   Future<void> saveEvaluation(EvaluationBatch batch, EvaluationCourse course, Questionnaire form,
       EvaluationAnswers answers) async {
-    jwData(await _post(_evaluation('addUpdateXspkAnswer'), saveBody(batch, course, form, answers)));
+    jwData(await _write(_evaluation('addUpdateXspkAnswer'), saveBody(batch, course, form, answers)));
   }
 
   /// 此刻是否在网上操作的时间范围内。网页提交前先问这个。
@@ -350,7 +366,7 @@ class UndergraduateRepository implements TimetableSource, CourseCatalog {
 
   /// 提交几门已保存的课。提交后不能再改。
   Future<void> submitEvaluations(EvaluationBatch batch, List<EvaluationCourse> courses) async {
-    jwData(await _post(_evaluation('PjjgSubmit'), submitBody(batch, courses)));
+    jwData(await _write(_evaluation('PjjgSubmit'), submitBody(batch, courses)));
   }
 
   /// 丢掉本机存的课表与学期清单。换身份时用。

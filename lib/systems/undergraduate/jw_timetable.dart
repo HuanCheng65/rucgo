@@ -1,3 +1,5 @@
+import 'dart:developer' show log;
+
 import '../graduate/timetable.dart';
 
 /// 本科教务（强智 Njw2017）的课表，装配成与研究生系统同一种 [Timetable]。
@@ -129,12 +131,16 @@ String jwModeId(Map<String, dynamic> body) =>
 
 /// 把整学期的排课与没排课的课装配成 [Timetable]。
 ///
-/// 一行排课是一个时段：`pksj` 是「星期 + 起节 + 止节」（`20910` = 星期二第 9–10
-/// 节），`pkzcmx` 是全部上课周次（`1,2,3,4,6,…`），`pkzc` 是给人看的写法
-/// （`1-4,6-16`）。课程以教学班（`ktmc_name`，如「并行计算01班」）为单位。
+/// 一行排课是一个时段，节次见 [parseJwSlot]。`pkzcmx` 是全部上课周次
+/// （`1,2,3,4,6,…`），`pkzc` 是给人看的写法（`1-4,6-16`）。课程以教学班
+/// （`ktmc_name`，如「并行计算01班」）为单位。
 ///
 /// `pkztcode` 只见过 `1`（上课）；网页把 `8` 画成一个「M」标记而不是课，这里也不
-/// 当课。别的取值没见过，抛出。
+/// 当课。
+///
+/// **一行读不懂不能拖垮整张课表。**状态没见过、节次或周次解析不了、节次不在作息
+/// 表里的那一行不上表，课仍列进本学期课程清单（和没排课的课一样），人至少知道有
+/// 这门课。2026-12-01 内测同学的课表因为一个三节连上的时段整页加载失败。
 Timetable buildJwTimetable(
   Term term, {
   required Map<String, dynamic> arrangements,
@@ -150,33 +156,39 @@ Timetable buildJwTimetable(
   }
   String text(Object? value) => value == null ? '' : '$value'.trim();
 
+  final known = {for (final p in periods) p.index};
   final courses = <String, CourseTask>{};
   final meetings = <Meeting>[];
   for (final row in (arrangements['data'] as List).cast<Map<String, dynamic>>()) {
     final state = '${row['pkztcode']}';
     if (state == '8') continue;
-    if (state != '1') throw FormatException('排课状态 pkztcode=$state 没见过');
-
-    final slot = '${row['pksj']}';
-    if (!RegExp(r'^[1-7]\d{4}$').hasMatch(slot)) {
-      throw FormatException('排课时段 pksj「$slot」不是「星期+起节+止节」');
-    }
-    final weeks = {
-      for (final w in '${row['pkzcmx']}'.split(',')) int.parse(w),
-    };
     final klass = text(row['ktmc_name']);
-    meetings.add(Meeting(
-      classCode: klass,
-      weekday: int.parse(slot[0]),
-      fromPeriod: int.parse(slot.substring(1, 3)),
-      toPeriod: int.parse(slot.substring(3, 5)),
-      room: text(row['js_name']),
-      roomCode: '',
-      weeksLabel: text(row['pkzc']),
-      weeks: [for (var w = 1; w <= weekCount; w++) weeks.contains(w) ? '1' : '0']
-          .join(),
-      planCode: jwPlan,
-    ));
+    final slots = state == '1' ? parseJwSlot(row['pksj'], row['pksjmx']) : null;
+    final weeks = {
+      for (final w in '${row['pkzcmx']}'.split(','))
+        if (int.tryParse(w.trim()) case final int n) n,
+    };
+    if (slots != null &&
+        weeks.isNotEmpty &&
+        slots.every((s) => known.contains(s.from) && known.contains(s.to))) {
+      for (final slot in slots) {
+        meetings.add(Meeting(
+          classCode: klass,
+          weekday: slot.weekday,
+          fromPeriod: slot.from,
+          toPeriod: slot.to,
+          room: text(row['js_name']),
+          roomCode: '',
+          weeksLabel: text(row['pkzc']),
+          weeks: [for (var w = 1; w <= weekCount; w++) weeks.contains(w) ? '1' : '0']
+              .join(),
+          planCode: jwPlan,
+        ));
+      }
+    } else {
+      log('跳过读不懂的一行排课（$klass）：pkztcode=$state，'
+          'pksj=${row['pksj']}，pksjmx=${row['pksjmx']}，pkzcmx=${row['pkzcmx']}', name: 'timetable');
+    }
     courses[klass] ??= CourseTask(
       classCode: klass,
       courseCode: text(row['kcbh']),
@@ -221,4 +233,44 @@ Timetable buildJwTimetable(
     periodPlans: {jwPlan: periods},
     firstMonday: firstMonday,
   );
+}
+
+/// 一行排课占的时段：星期几，第几节到第几节。
+typedef JwSlot = ({int weekday, int from, int to});
+
+/// 读一行排课的节次。读不懂返回 null，由调用方决定怎么办。
+///
+/// `pksj` 是星期一位，后面每节两位：`20910` 是星期二第 9、10 节，`5111213` 是星期
+/// 五第 11、12、13 节（2026-12-01 内测同学的真回包；先前只认五位，三节连上的课让
+/// 整张课表报错）。`pksjmx` 是同一件事的逐节写法（`209,210`），`pksj` 读不懂时拿
+/// 它兜底。
+///
+/// 节次不连续时拆成几段，各画各的，不把中间空着的节也涂上。
+List<JwSlot>? parseJwSlot(Object? pksj, Object? pksjmx) {
+  final compact = '${pksj ?? ''}'.trim();
+  final cells = <(int, int)>[];
+  if (RegExp(r'^[1-7](\d\d)+$').hasMatch(compact)) {
+    final weekday = int.parse(compact[0]);
+    for (var i = 1; i < compact.length; i += 2) {
+      cells.add((weekday, int.parse(compact.substring(i, i + 2))));
+    }
+  } else {
+    for (final part in '${pksjmx ?? ''}'.split(',')) {
+      final cell = part.trim();
+      if (!RegExp(r'^[1-7]\d\d$').hasMatch(cell)) return null;
+      cells.add((int.parse(cell[0]), int.parse(cell.substring(1))));
+    }
+  }
+  if (cells.any((c) => c.$2 == 0)) return null;
+  cells.sort((a, b) => a.$1 != b.$1 ? a.$1.compareTo(b.$1) : a.$2.compareTo(b.$2));
+  final slots = <JwSlot>[];
+  for (final (weekday, period) in cells) {
+    final last = slots.lastOrNull;
+    if (last != null && last.weekday == weekday && period <= last.to + 1) {
+      slots[slots.length - 1] = (weekday: weekday, from: last.from, to: period > last.to ? period : last.to);
+    } else {
+      slots.add((weekday: weekday, from: period, to: period));
+    }
+  }
+  return slots.isEmpty ? null : slots;
 }

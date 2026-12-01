@@ -21,6 +21,8 @@ import '../systems/visitor/visitor.dart';
 ///
 /// **没网与出错分开说。**没网是日常，说「加载失败」会让人以为是应用坏了；而真出了
 /// 错说成没网，人会去反复检查信号。判据只认连接层的两种错，见 [isOffline]。
+/// 连上以后半路断开（[isConnectionDropped]）单说一句「连接中断了」：网多半是通
+/// 的，再试一次通常就好，说成「加载失败」会让人以为是应用坏了。
 ///
 /// 会话失效不走这里——`RucAsync` 把它分了出去，对应的是 [RucNeedsLogin]。
 class RucFailure extends StatelessWidget {
@@ -33,9 +35,14 @@ class RucFailure extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     final offline = isOffline(error);
+    final dropped = !offline && isConnectionDropped(error);
     return RucMessage(
-      icon: offline ? Icons.wifi_off_rounded : Icons.error_outline_rounded,
-      text: offline ? l10n.stateOffline : l10n.stateFailed,
+      icon: offline || dropped ? Icons.wifi_off_rounded : Icons.error_outline_rounded,
+      text: offline
+          ? l10n.stateOffline
+          : dropped
+              ? l10n.stateConnectionDropped
+              : l10n.stateFailed,
       actionLabel: onRetry == null ? null : l10n.actionRetry,
       onAction: onRetry,
       secondaryLabel: l10n.actionCopyError,

@@ -90,6 +90,34 @@ bool isOffline(Object error) =>
     (error.type == DioExceptionType.connectionError ||
         error.type == DioExceptionType.connectionTimeout);
 
+/// 连接在半路断了：连上了，请求发出去了，响应还没读完，连接就没了。
+///
+/// 安卓上的原话是 `HttpException: Software caused connection abort`（ECONNABORTED），
+/// 2026-12-01 内测同学在课程查询里撞上。常见的起因是手机这一侧：切网络（Wi-Fi 与
+/// 移动数据互换）、应用退到后台时系统收走了连接、或者复用了一条服务端已经关掉的
+/// 空闲连接。它和 [isOffline] 不同：网多半是通的，立刻再发一次通常就好。
+///
+/// 只认这几种原话，认不出的不算。**是否重发由调用方决定**：只有不改动任何东西的
+/// 查询才能放心重发，提交一类的请求重发可能会做两遍。
+bool isConnectionDropped(Object error) {
+  if (error is! DioException) return false;
+  if (error.type != DioExceptionType.unknown &&
+      error.type != DioExceptionType.connectionError) {
+    return false;
+  }
+  final cause = error.error;
+  if (cause is! HttpException && cause is! SocketException) return false;
+  final code = cause is SocketException ? cause.osError?.errorCode : null;
+  final text = '$cause'.toLowerCase();
+  return text.contains('connection abort') ||
+      text.contains('connection reset') ||
+      text.contains('connection closed before full header') ||
+      text.contains('connection closed while receiving data') ||
+      text.contains('broken pipe') ||
+      // ECONNABORTED、ECONNRESET、EPIPE：Linux/安卓与 macOS/iOS 各一套编号。
+      const {103, 53, 104, 54, 32}.contains(code);
+}
+
 /// 连不上的具体原因，一个短语：域名解析失败、连接超时、对方拒绝连接……认不出的给
 /// 底层的原话。只对 [isOffline] 认的错误有意义。
 String connectFailure(Object error) {
@@ -107,6 +135,7 @@ String connectFailure(Object error) {
   if (text.contains('network is unreachable') || code == 101 || code == 51) return '网络不可达';
   if (text.contains('connection reset') || code == 104 || code == 54) return '连接被重置';
   if (text.contains('closed before full header')) return '连接被提前关闭';
+  if (text.contains('connection abort') || code == 103 || code == 53) return '连接中断';
   return (cause is SocketException ? cause.message : error.message) ?? '$cause';
 }
 
