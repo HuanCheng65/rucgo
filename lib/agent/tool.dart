@@ -19,6 +19,7 @@ import 'hall_filling.dart';
 import 'memory.dart';
 import 'repair_filling.dart';
 import 'results.dart';
+import 'tasks/task_store.dart';
 
 /// 一个工具。按「要办的事」设计，不照着接口一个个包。
 abstract class AgentTool {
@@ -82,6 +83,7 @@ class ToolContext {
     required this.now,
     HallFillings? fillings,
     RepairFillings? repairs,
+    TaskStore? tasks,
     this.memory,
     this.conversations,
     CampusSession? campus,
@@ -89,6 +91,7 @@ class ToolContext {
     this.said = const [],
   })  : fillings = fillings ?? HallFillings(),
         repairs = repairs ?? RepairFillings(),
+        tasks = tasks ?? MemoryTaskStore(),
         campus = campus ?? CampusSession(),
         auth = auth ?? MemoryAuthStore();
 
@@ -106,6 +109,9 @@ class ToolContext {
 
   /// 本次对话里正在填的报修单。
   final RepairFillings repairs;
+
+  /// 自动任务存在哪。
+  final TaskStore tasks;
 
   /// 本次对话里读过的学校网页、允许读的网址。
   final CampusSession campus;

@@ -1,0 +1,579 @@
+/// 跑自动任务：后台每两小时、打开 App 时各跑一遍（见 `background/refresh.dart`）。
+///
+/// 每个任务：到点了没有 → 跑一次检查 → 与上次比，没有新的就结束（不调模型）→ 有新的
+/// 按执行方式：仅通知直接发；由助手查看先看今日额度、再调模型；自动办理由代码比对授权
+/// 范围，范围内就办、范围外做成待确认卡。办理只经这里的比对，不经授权关：后台只能做
+/// 任务授权里的事，范围外的任何办理方式下都转待确认卡。
+library;
+
+import 'dart:async';
+
+import '../../l10n/l10n.dart';
+import '../../net/http_client.dart' show SessionExpired;
+import '../../systems/booking/booking.dart' show Reservation;
+import '../actions.dart';
+import '../authorization.dart';
+import '../chat.dart' show encodeToolResult;
+import '../results.dart';
+import '../tool.dart';
+import '../tools/activities.dart';
+import '../tools/evaluation.dart';
+import '../tools/format.dart';
+import '../tools/space_book.dart';
+import 'checks.dart';
+import 'scope_match.dart';
+import 'task.dart';
+import 'task_log.dart';
+import 'task_store.dart';
+
+/// 一条要发的通知。[at] 不为空时排到那一刻（上课期间推迟到下课）。
+class TaskNotice {
+  const TaskNotice({required this.task, required this.title, required this.body, this.at, this.undoable = false});
+
+  final AgentTask task;
+  final String title;
+  final String body;
+  final DateTime? at;
+
+  /// 带「撤销」按钮（自动预约成了）。按钮与点开通知都是打开这段任务对话。
+  final bool undoable;
+}
+
+/// 每日后台模型调用的额度。
+abstract interface class TaskBudget {
+  /// 今天还能调。
+  Future<bool> available(DateTime now);
+
+  /// 记一次。
+  Future<void> spend(DateTime now);
+}
+
+/// 跑任务要的东西。
+class TaskEnv {
+  TaskEnv({
+    required this.store,
+    required this.context,
+    required this.campusSearch,
+    required this.notify,
+    required this.budget,
+    required this.review,
+    required this.now,
+    required this.l10n,
+    required this.classEnd,
+    required this.quietInClass,
+  });
+
+  final TaskStore store;
+
+  /// 每个任务一份新的上下文（编号表从头算）。
+  final ToolContext Function() context;
+  final AgentTool Function() campusSearch;
+  final Future<void> Function(TaskNotice notice) notify;
+  final TaskBudget budget;
+
+  /// 由助手查看：给模型这段 `<task_run>`，返回要说的话；不值得说返回空。出错抛出。
+  final Future<String?> Function(AgentTask task, String note) review;
+  final DateTime Function() now;
+  final L10n l10n;
+
+  /// [at] 这一刻在上课的话，那节课几点下课；不在上课为空。
+  final Future<DateTime?> Function(DateTime at) classEnd;
+
+  /// 上课期间不通知。
+  final bool Function() quietInClass;
+}
+
+class TaskRunner {
+  TaskRunner(this.env);
+
+  final TaskEnv env;
+
+  /// 一个接一个地跑：打开 App 时的那遍与后台的那遍、闹钟的那遍可能挨在一起。
+  static Future<void> _tail = Future.value();
+
+  Future<void> runAll() {
+    final result = _tail.then((_) async {
+      for (final task in await env.store.all()) {
+        if (task.active) await run(task.id);
+      }
+    });
+    _tail = result.then((_) {}, onError: (Object _) {});
+    return result;
+  }
+
+  /// 跑一个任务。每次从盘上重读：前台与后台换手以后，内存里的可能是旧的。
+  Future<void> run(String id) async {
+    var task = await env.store.get(id);
+    if (task == null || !task.active) return;
+    final now = env.now();
+    final until = task.until;
+    final expired = until != null && !now.isBefore(until);
+    // 过了结束时刻：定时办理的那一刻若在结束之前、却还没跑（后台没醒），先补跑这一次。
+    final missed = expired &&
+        task.check == null &&
+        task.action != TaskAction.notify &&
+        (task.schedule?.next(task.lastCheck ?? task.created)?.isBefore(until) ?? false);
+    if (expired && !missed) return _expire(task, now);
+    // 到点只发通知的：不等到点再跑（后台不一定那时醒着），提前排好精确闹钟。
+    if (task.schedule case final TaskSchedule s when task.check == null && task.action == TaskAction.notify) {
+      return _preschedule(task, s, now);
+    }
+    if (task.schedule case final TaskSchedule s) {
+      final due = s.next(task.lastCheck ?? task.created);
+      if (due == null || due.isAfter(now)) return;
+    }
+    final reconciled = await _reconcile(task, now);
+    if (reconciled == null) return;
+    task = reconciled;
+    final check = task.check;
+    if (check == null) {
+      await _scheduled(task, now);
+      if (expired) {
+        final after = await env.store.get(task.id);
+        if (after != null && after.active) await _expire(after, now);
+      }
+      return;
+    }
+
+    final context = env.context();
+    final List<Candidate> candidates;
+    final ToolOutput output;
+    try {
+      (:candidates, :output) = await runCheck(check, context, campusSearch: env.campusSearch);
+    } on SessionExpired {
+      // 登录态没了：交给这一遍的调用方（后台那遍会提示重新登录），不算这个任务的失败。
+      rethrow;
+    } on Exception catch (error) {
+      return _failed(task, now, '$error');
+    }
+    task = task.copyWith(failures: 0, failureNoticed: false, lastCheck: now);
+    final seen = {...task.baseline, ...task.surfaced, for (final a in task.attempts) if (a.done == true && !a.undone) a.key};
+    final fresh = [for (final c in candidates) if (!seen.contains(c.key)) c];
+    if (fresh.isEmpty) {
+      await env.store.put(task);
+      return;
+    }
+    switch (task.action) {
+      case TaskAction.notify:
+        await _say(task, now, fresh, headline: env.l10n.taskRunFound, text: _list(fresh));
+      case TaskAction.review:
+        if (!await env.budget.available(now)) {
+          // 额度用完：这一次不看，也不记为说过，明天还会再看到。
+          await env.store.put(task);
+          return;
+        }
+        await env.budget.spend(now);
+        final note = _note(task, now, fresh, encodeToolResult(output.data));
+        String? text;
+        try {
+          text = await env.review(task, note);
+        } on Exception catch (error) {
+          return _failed(task, now, '$error');
+        }
+        task = task.copyWith(surfaced: [...task.surfaced, for (final c in fresh) c.key]);
+        await env.store.put(task);
+        if (text == null || text.trim().isEmpty) return;
+        await env.store.append(task.id, TaskRunEntry(now, headline: env.l10n.taskRunReviewed, steps: const [], text: text, note: note));
+        await _notice(task, now, text);
+      case TaskAction.auto:
+        try {
+          await _auto(task, now, fresh, context);
+        } on SessionExpired {
+          rethrow;
+        } on Exception catch (error) {
+          // 办理前的查实（比对、拿「始终允许」的范围）没成：这一次不办，按失败记。办的
+          // 那一步自己收拾（退回次数）后再抛到这里。
+          final current = await env.store.get(task.id) ?? task;
+          return _failed(current, now, '$error');
+        }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+
+  /// 定时、不带检查的：到点通知、到点由助手看、或到点办（提交评教）。
+  Future<void> _scheduled(AgentTask task, DateTime now) async {
+    final message = task.message ?? task.name;
+    switch (task.action) {
+      case TaskAction.notify:
+        await _finishTimed(task, now);
+        await env.store.append(task.id, TaskRunEntry(now, headline: env.l10n.taskRunTimed, steps: const [], text: message, note: _timedNote(task, now)));
+        await _notice(task, now, message);
+      case TaskAction.review:
+        if (!await env.budget.available(now)) return;
+        await env.budget.spend(now);
+        final note = _timedNote(task, now);
+        String? text;
+        try {
+          text = await env.review(task, note);
+        } on Exception catch (error) {
+          return _failed(task, now, '$error');
+        }
+        await _finishTimed(task, now);
+        if (text == null || text.trim().isEmpty) return;
+        await env.store.append(task.id, TaskRunEntry(now, headline: env.l10n.taskRunReviewed, steps: const [], text: text, note: note));
+        await _notice(task, now, text);
+      case TaskAction.auto:
+        await _submitEvaluations(task, now);
+    }
+  }
+
+  /// 到点只发通知的：排下一次的通知（[AgentTask.lastCheck] 记到排到的那一刻），排过
+  /// 的那一刻没过之前不再排。只一次的、排过又过了的，结束。
+  Future<void> _preschedule(AgentTask task, TaskSchedule s, DateTime now) async {
+    final scheduledUntil = task.lastCheck;
+    if (scheduledUntil != null && scheduledUntil.isAfter(now)) return;
+    final next = s.next(scheduledUntil != null && scheduledUntil.isAfter(task.created) ? scheduledUntil : now);
+    if (next == null || (task.until != null && next.isAfter(task.until!))) {
+      await env.store.put(task.copyWith(state: TaskState.ended));
+      return;
+    }
+    final message = task.message ?? task.name;
+    await env.store.put(task.copyWith(lastCheck: next));
+    await env.store.append(task.id, TaskRunEntry(next, headline: env.l10n.taskRunTimed, steps: const [], text: message, note: _timedNote(task, next)));
+    final end = env.quietInClass() ? await env.classEnd(next) : null;
+    await env.notify(TaskNotice(task: task, title: task.name, body: message, at: end ?? next));
+  }
+
+  /// 定时的跑过一次：只一次的结束，重复的记下这一次。
+  Future<void> _finishTimed(AgentTask task, DateTime now) =>
+      env.store.put(task.copyWith(lastCheck: now, state: task.schedule?.once ?? false ? TaskState.ended : null));
+
+  /// 到点自动提交评教：只交授权里的那一批、那几门（按课名比，不按说明文字）。
+  Future<void> _submitEvaluations(AgentTask task, DateTime now) async {
+    final scope = task.scope;
+    if (scope is! EvaluationScope) throw StateError('任务 ${task.id} 到点自动办理，却不是评教授权');
+    final Prepared prepared;
+    try {
+      prepared = await const EvaluationSubmitTool().prepareScoped(env.context(), batchName: scope.batch, courses: scope.courses);
+    } on SessionExpired {
+      rethrow;
+    } on Exception catch (error) {
+      return _failed(task, now, '$error');
+    }
+    if (prepared is NoAction) {
+      await _finishTimed(task, now);
+      final data = prepared.output.data as Map;
+      if (data['out_of_scope'] case final String why) {
+        final reason = env.l10n.taskEvaluationOutOfScope(scope.batch);
+        await env.store.append(task.id, TaskRunEntry(now,
+            headline: env.l10n.taskRunOutOfScope,
+            steps: [(text: why, denied: reason)],
+            text: reason,
+            note: _timedNote(task, now),
+            ok: false));
+        await _notice(task, now, reason);
+        return;
+      }
+      final text = env.l10n.taskEvaluationNothing;
+      await env.store.append(task.id, TaskRunEntry(now, headline: env.l10n.taskRunTimed, steps: const [], text: text, note: _timedNote(task, now)));
+      await _notice(task, now, text);
+      return;
+    }
+    final step = prepared as WriteStep;
+    final ToolOutput output;
+    try {
+      output = await step.execute();
+    } on SessionExpired {
+      rethrow;
+    } on Exception catch (error) {
+      // 交没交上说不准：下次到点前 prepareScoped 会看到已提交的课，不会重交。
+      return _failed(task, now, '$error');
+    }
+    await env.store.put(task.copyWith(lastCheck: now, state: TaskState.ended, usesLeft: 0));
+    final lines = [for (final c in output.cards) if (c case ActionResultCard(:final result)) ...result.lines];
+    final text = env.l10n.taskEvaluationSubmitted(scope.batch);
+    await env.store.append(task.id, TaskRunEntry(now,
+        headline: env.l10n.taskRunDone,
+        steps: const [],
+        text: text,
+        note: _timedNote(task, now),
+        card: DoneRecord(title: scope.batch, lines: lines, action: 'evaluation')));
+    await _notice(task, now, text);
+  }
+
+  /// 自动办理：比对、办、记。
+  Future<void> _auto(AgentTask task, DateTime now, List<Candidate> fresh, ToolContext context) async {
+    final scope = task.scope;
+    switch (scope) {
+      case BookScope():
+        for (final c in fresh) {
+          final space = c.space;
+          if (space == null) continue;
+          switch (matchBooking(scope, space)) {
+            case NotRelevant():
+              continue;
+            case InScope(:final from, :final to) when task.usesLeft > 0:
+              return _book(task, now, c, space, scope, from, to, context);
+            case InScope():
+              continue;
+            case OutOfScope(:final reason, :final from, :final to):
+              return _outOfScope(task, now, c, space, scope, from, to, reason, context);
+          }
+        }
+        // 有新的，但都与任务无关：记下来，下次不再比。
+        await env.store.put(task.copyWith(surfaced: [...task.surfaced, for (final c in fresh) c.key]));
+      case JoinScope():
+        for (final c in fresh) {
+          final activity = c.activity;
+          if (activity == null) continue;
+          switch (matchJoin(scope, activity)) {
+            case InScope() when task.usesLeft > 0:
+              return _join(task, now, c, activity, context);
+            case OutOfScope(:final reason):
+              await env.store.put(task.copyWith(surfaced: [...task.surfaced, c.key]));
+              await env.store.append(task.id, TaskRunEntry(now,
+                  headline: env.l10n.taskRunOutOfScope,
+                  steps: [(text: c.title, denied: reason)],
+                  text: env.l10n.taskOutOfScopeText(c.title),
+                  note: _note(task, now, [c], reason),
+                  ok: false));
+              await _notice(task, now, env.l10n.taskOutOfScopeText(c.title));
+              return;
+            case NotRelevant() || InScope():
+              continue;
+          }
+        }
+        await env.store.put(task.copyWith(surfaced: [...task.surfaced, for (final c in fresh) c.key]));
+      case EvaluationScope() || null:
+        throw StateError('任务 ${task.id} 是数据变化类的自动办理，授权却是 ${scope.runtimeType}');
+    }
+  }
+
+  /// 约下范围内的一段。先记下这次尝试、扣掉一次（写在前头），再约；约完补上结果。
+  Future<void> _book(AgentTask task, DateTime now, Candidate c, SpaceCandidate space, BookScope scope, Duration from,
+      Duration to, ToolContext context) async {
+    final attempt = TaskAttempt(key: c.key, at: now);
+    task = task.copyWith(usesLeft: task.usesLeft - 1, attempts: [...task.attempts, attempt]);
+    await env.store.put(task);
+    ToolOutput output;
+    try {
+      final step = await const SpaceBookTool().prepare(ToolArgs(_bookArgs(space, scope, from, to)), context);
+      if (step is! WriteStep) throw StateError('预约缺参数：${encodeToolResult((step as NoAction).output.data)}');
+      output = await step.execute();
+    } on Exception catch (error) {
+      // 约没约上说不准（请求发出去后断了也算）：尝试留着不结，下次先按预约记录核对，
+      // 没约上的退回次数。这一处记为说过，不再重试同一处同一段。
+      task = task.copyWith(surfaced: [...task.surfaced, c.key]);
+      await env.store.put(task);
+      if (error is SessionExpired) rethrow;
+      return _failed(task, now, '$error');
+    }
+    final booking = [for (final card in output.cards) if (card case SpaceBookedCard(:final booking)) booking].firstOrNull;
+    final record = booking?.record;
+    task = task.copyWith(
+      attempts: [for (final a in task.attempts) if (a.key == attempt.key && a.at == attempt.at) a.copyWith(done: true) else a],
+      state: task.usesLeft <= 0 ? TaskState.ended : null,
+    );
+    await env.store.put(task);
+    final text = env.l10n.taskBookedText(space.place);
+    await env.store.append(task.id, TaskRunEntry(now,
+        headline: env.l10n.taskRunBooked,
+        steps: [(text: env.l10n.taskStepFreed(space.place, '${clockOf(from)}–${clockOf(to)}'), denied: null), (text: env.l10n.taskStepBooked, denied: null)],
+        text: text,
+        note: _note(task, now, [c], encodeToolResult(output.data)),
+        card: BookedRecord(
+          place: space.place,
+          date: space.date,
+          from: from,
+          to: to,
+          people: scope.participants.length + 1,
+          reservationId: switch (record) {
+            RoomRecord(:final reservation) => reservation.id,
+            _ => null,
+          },
+          meta: _meta(scope),
+        )));
+    await _notice(task, now, text, undoable: record != null);
+  }
+
+  /// 超出授权的一处：不办，做成待确认卡；原范围继续检查。
+  Future<void> _outOfScope(AgentTask task, DateTime now, Candidate c, SpaceCandidate space, BookScope scope,
+      Duration from, Duration to, String reason, ToolContext context) async {
+    // 查实这一处能不能这样约，顺便拿到「始终允许」的范围；约不了的（缺参数、这一处
+    // 不收这样的预约）照样放卡片，按下时再报原因。取数出错往上抛，按失败记。
+    AllowScope? allow;
+    try {
+      final step = await const SpaceBookTool().prepare(ToolArgs(_bookArgs(space, scope, from, to)), context);
+      if (step is WriteStep) allow = step.scope;
+    } on ToolUnavailable {
+      allow = null;
+    }
+    await env.store.put(task.copyWith(surfaced: [...task.surfaced, c.key], pending: task.pending + 1));
+    final when = '${space.date.month}月${space.date.day}日 ${clockOf(from)}–${clockOf(to)}';
+    final places = scope.places.join(env.l10n.listSeparator);
+    final text = env.l10n.taskSpaceOutOfScopeText(places, '${space.place} $when');
+    await env.store.append(task.id, TaskRunEntry(now,
+        headline: env.l10n.taskRunOutOfScope,
+        steps: [
+          (text: env.l10n.taskStepFreed(space.place, '${clockOf(from)}–${clockOf(to)}'), denied: null),
+          (text: env.l10n.taskStepWouldBook(space.place), denied: null),
+          (text: '', denied: reason),
+          (text: env.l10n.taskStepPending(places), denied: null),
+        ],
+        text: text,
+        note: _note(task, now, [c], reason),
+        card: PendingRecord(
+          place: space.place,
+          building: space.building,
+          date: space.date,
+          from: from,
+          to: to,
+          meta: _meta(scope),
+          allow: allow,
+        ),
+        ok: false));
+    await _notice(task, now, text);
+  }
+
+  /// 报上范围内的一个活动。
+  Future<void> _join(AgentTask task, DateTime now, Candidate c, ActivityCandidate activity, ToolContext context) async {
+    final attempt = TaskAttempt(key: c.key, at: now);
+    task = task.copyWith(usesLeft: task.usesLeft - 1, attempts: [...task.attempts, attempt], surfaced: [...task.surfaced, c.key]);
+    await env.store.put(task);
+    final Prepared prepared;
+    try {
+      prepared = await const ActivityJoinTool().prepare(ToolArgs({'activity': activity.ref}), context);
+    } on ToolUnavailable {
+      // 这个活动现在报不了（满了、要团队报名、已经报过）：不算失败，次数退回。
+      await env.store.put(task.copyWith(
+        usesLeft: task.usesLeft + 1,
+        attempts: [for (final a in task.attempts) if (a.key == attempt.key && a.at == attempt.at) a.copyWith(done: false) else a],
+      ));
+      return;
+    } on Exception catch (error) {
+      task = task.copyWith(
+        usesLeft: task.usesLeft + 1,
+        attempts: [for (final a in task.attempts) if (a.key == attempt.key && a.at == attempt.at) a.copyWith(done: false) else a],
+      );
+      await env.store.put(task);
+      if (error is SessionExpired) rethrow;
+      return _failed(task, now, '$error');
+    }
+    if (prepared is! WriteStep) {
+      await env.store.put(task.copyWith(
+        usesLeft: task.usesLeft + 1,
+        attempts: [for (final a in task.attempts) if (a.key == attempt.key && a.at == attempt.at) a.copyWith(done: false) else a],
+      ));
+      return;
+    }
+    final ToolOutput output;
+    try {
+      output = await prepared.execute();
+    } on Exception catch (error) {
+      // 报没报上说不准：尝试留着不结，下次核对时退回次数；这个活动已记为说过，不再报。
+      if (error is SessionExpired) rethrow;
+      return _failed(task, now, '$error');
+    }
+    await env.store.put(task.copyWith(
+      attempts: [for (final a in task.attempts) if (a.key == attempt.key && a.at == attempt.at) a.copyWith(done: true) else a],
+      state: task.usesLeft <= 0 ? TaskState.ended : null,
+    ));
+    final text = env.l10n.taskJoinedText(activity.name);
+    await env.store.append(task.id, TaskRunEntry(now,
+        headline: env.l10n.taskRunDone,
+        steps: const [],
+        text: text,
+        note: _note(task, now, [c], encodeToolResult(output.data)),
+        card: DoneRecord(title: activity.name, lines: [c.title], action: 'join')));
+    await _notice(task, now, text);
+  }
+
+  /// 上次没回来的尝试（进程在约的中途没了）：按预约记录核对，约上了算办成，没有就退回
+  /// 次数。不重约。
+  /// 核对不成时这一次不跑（返回空），免得约两次；按失败记。
+  Future<AgentTask?> _reconcile(AgentTask task, DateTime now) async {
+    final open = [for (final a in task.attempts) if (a.done == null) a];
+    if (open.isEmpty) return task;
+    var done = <String>{};
+    if (task.scope is BookScope) {
+      final List<Reservation> records;
+      try {
+        records = await env.context().data.reservations();
+      } on SessionExpired {
+        rethrow;
+      } on Exception catch (error) {
+        await _failed(task, now, '$error');
+        return null;
+      }
+      done = {
+        for (final a in open)
+          if (records.any((r) => a.key.contains(' · ${r.roomName}:${ymd(r.date)}:') || a.key.contains(':${r.roomName}:${ymd(r.date)}:'))) a.key,
+      };
+    }
+    final restored = open.where((a) => !done.contains(a.key)).length;
+    final next = task.copyWith(
+      usesLeft: task.usesLeft + restored,
+      attempts: [for (final a in task.attempts) if (a.done == null) a.copyWith(done: done.contains(a.key)) else a],
+    );
+    await env.store.put(next);
+    return next;
+  }
+
+  /// 过了结束时刻：结束。自动办理的还没办成就告诉一声（不然任务悄悄没了）。
+  Future<void> _expire(AgentTask task, DateTime now) async {
+    await env.store.put(task.copyWith(state: TaskState.ended));
+    if (task.action != TaskAction.auto || task.usesLeft <= 0) return;
+    final text = env.l10n.taskExpiredText;
+    await env.store.append(task.id, TaskRunEntry(now, headline: env.l10n.taskRunExpired, steps: const [], text: text, note: _timedNote(task, now), ok: false));
+    await _notice(task, now, text);
+  }
+
+  Future<void> _failed(AgentTask task, DateTime now, String reason) async {
+    final failures = task.failures + 1;
+    final notice = failures >= AgentTask.failureLimit && !task.failureNoticed;
+    await env.store.put(task.copyWith(failures: failures, failureNoticed: task.failureNoticed || notice, lastCheck: now));
+    if (!notice) return;
+    final text = env.l10n.taskFailedText(failures, reason);
+    await env.store.append(task.id, TaskRunEntry(now, headline: env.l10n.taskRunFailed, steps: const [], text: text, note: text, ok: false));
+    await _notice(task, now, text);
+  }
+
+  /// 仅通知：列出新的几条，记为说过。
+  Future<void> _say(AgentTask task, DateTime now, List<Candidate> fresh, {required String headline, required String text}) async {
+    await env.store.put(task.copyWith(surfaced: [...task.surfaced, for (final c in fresh) c.key]));
+    await env.store.append(task.id, TaskRunEntry(now, headline: headline, steps: const [], text: text, note: _note(task, now, fresh, '')));
+    await _notice(task, now, text);
+  }
+
+  /// 发通知。上课期间（开着「上课期间不通知」）推迟到下课。
+  Future<void> _notice(AgentTask task, DateTime now, String body, {bool undoable = false}) async {
+    final end = env.quietInClass() ? await env.classEnd(now) : null;
+    await env.notify(TaskNotice(task: task, title: task.name, body: body, at: end, undoable: undoable));
+  }
+
+  String _list(List<Candidate> fresh) => [for (final c in fresh.take(5)) c.title].join('\n');
+
+  Map<String, Object?> _bookArgs(SpaceCandidate space, BookScope scope, Duration from, Duration to) => {
+        'space': space.ref,
+        'date': ymd(space.date),
+        'from': clockOf(from),
+        'to': clockOf(to),
+        'participants': scope.participants,
+        'purpose': ?scope.purpose,
+      };
+
+  String _meta(BookScope scope) => [
+        if (scope.participants.isNotEmpty) env.l10n.assistantWith(scope.participants.join('、')),
+        if (scope.purpose case final p?) env.l10n.assistantPurposeIs(p),
+      ].join(' · ');
+
+  /// 发回模型的 `<task_run>` 块：由代码写，格式固定。
+  static String _note(AgentTask task, DateTime now, List<Candidate> fresh, String detail) => [
+        '<task_run>',
+        '任务：${task.name}',
+        '时刻：${ymd(now)}（${weekdayName(now)}）${hm(now)}',
+        '新出现：',
+        for (final c in fresh) '- ${c.title}',
+        if (detail.isNotEmpty) '查询结果：$detail',
+        '</task_run>',
+      ].join('\n');
+
+  static String _timedNote(AgentTask task, DateTime now) => [
+        '<task_run>',
+        '任务：${task.name}',
+        '时刻：${ymd(now)}（${weekdayName(now)}）${hm(now)}',
+        if (task.message case final m?) '到点要做：$m',
+        '</task_run>',
+      ].join('\n');
+}

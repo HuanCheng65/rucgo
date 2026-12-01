@@ -4,6 +4,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/tasks/task_store.dart';
+import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
 import 'package:rucgo/auth/topology.dart';
 import 'package:rucgo/background/refresh.dart';
 import 'package:rucgo/background/refresh_log.dart';
@@ -113,6 +115,7 @@ void main() {
         ProviderContainer(retry: (_, _) => null, overrides: [
           preferencesProvider.overrideWithValue(MemoryPrefs()),
           reminderSchedulerProvider.overrideWithValue(_scheduler(port, MemoryPrefs())),
+          taskStoreProvider.overrideWithValue(MemoryTaskStore()),
           accountProvider.overrideWith((ref) async => _account0),
           scheduleOutlookProvider.overrideWith((ref) async => const ScheduleOutlook(allDay: [], remaining: [])),
           cardAccountProvider.overrideWith((ref) async => card() as CardAccount),
@@ -143,6 +146,7 @@ void main() {
       final c = ProviderContainer(retry: (_, _) => null, overrides: [
         preferencesProvider.overrideWithValue(MemoryPrefs()),
         reminderSchedulerProvider.overrideWithValue(_scheduler(port, MemoryPrefs())),
+        taskStoreProvider.overrideWithValue(MemoryTaskStore()),
         accountProvider.overrideWith((ref) async => _account0),
         portalRepositoryProvider.overrideWithValue(_ExpiredPortal()),
       ]);

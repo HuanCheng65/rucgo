@@ -15,6 +15,8 @@ import 'assistant_data.dart';
 import 'authorization.dart';
 import 'chat.dart';
 import 'results.dart';
+import 'tasks/task.dart';
+import 'tasks/task_store.dart';
 import 'tools/format.dart';
 
 /// 卡片上由用户按下才做的一步，做完了。
@@ -54,10 +56,13 @@ enum CardActionKind {
 
   /// 在结果卡上撤回了刚办的那件（取消报名、取消访客预约、解挂、重新挂失）。
   undoAction,
+
+  /// 在任务卡上删除了自动任务。
+  deleteTask,
 }
 
 /// 第 2 期各写操作办的是哪一件，界面据此查 l10n 写按钮与状态。
-enum ActionKind { activityJoin, visitorBook, cardLoss, cardUnloss, evaluationSubmit }
+enum ActionKind { activityJoin, visitorBook, cardLoss, cardUnloss, evaluationSubmit, taskCreate, taskCancel, taskBooking }
 
 /// 卡片上能按、按了以后会换上结果的东西（待确认的预约与其他待确认的操作）。约成、
 /// 办成以后换上的卡由对话另行接上。
@@ -607,5 +612,35 @@ class BookingCancellation extends CardAction {
       kind: CardActionKind.declined,
       modelNote: '用户在待确认卡片上按了「暂不取消」，$describe 的预约保留。',
     ));
+  }
+}
+
+/// 卡片上的一个自动任务：删除、去自动任务页修改。删除只改任务的状态，后台不再查。
+class TaskHandle extends CardAction {
+  TaskHandle({required this.task, required this.store});
+
+  AgentTask task;
+  final TaskStore store;
+
+  bool deleting = false;
+
+  @override
+  bool get busy => deleting;
+
+  bool get deleted => task.state == TaskState.cancelled;
+
+  Future<void> delete() async {
+    if (deleted || deleting) return;
+    deleting = true;
+    notifyListeners();
+    try {
+      final current = await store.get(task.id) ?? task;
+      task = current.copyWith(state: TaskState.cancelled);
+      await store.put(task);
+    } finally {
+      deleting = false;
+      notifyListeners();
+    }
+    onActed?.call(CardActed(kind: CardActionKind.deleteTask, modelNote: '用户在卡片上删除了自动任务「${task.name}」。'));
   }
 }

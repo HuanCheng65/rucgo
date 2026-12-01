@@ -61,6 +61,21 @@ class FakeNotifications implements NotificationPort {
   @override
   Future<void> show(Reminder reminder, L10n l10n) async => shown.add(reminder);
 
+  /// 自动任务的通知：（任务、正文、排到的时刻、带不带撤销）。
+  final tasks = <({String task, String body, DateTime? at, bool undoable})>[];
+
+  @override
+  Future<void> showTask({
+    required int id,
+    required String taskId,
+    required String title,
+    required String body,
+    required bool undoable,
+    required L10n l10n,
+    DateTime? at,
+  }) async =>
+      tasks.add((task: taskId, body: body, at: at, undoable: undoable));
+
   /// 「需要重新登录」这类，记标题与正文。
   final notices = <(String, String)>[];
 

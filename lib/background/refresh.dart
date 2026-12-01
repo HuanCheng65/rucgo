@@ -8,6 +8,8 @@
 /// 的等它取完。后台的容器每次都是新的，什么都没取过，照样全取。
 library;
 
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -23,6 +25,7 @@ import '../state/identity.dart';
 import '../state/portal.dart';
 import '../state/repair.dart';
 import '../state/smartcard.dart';
+import '../state/tasks.dart';
 import '../state/sources.dart';
 import '../systems/portal/identity.dart';
 import '../widgets/widget_snapshot.dart';
@@ -64,6 +67,9 @@ void warmUp(ProviderContainer c) {
   ]) {
     _fresh(c, provider).ignore();
   }
+  // 打开 App 时查一遍自动任务（说明：打开 App 时也会检查）。登录态没了是预料之中的：
+  // 前台别处会提示重新登录，任务下一遍再查。别的错交给 Zone 的错误处理。
+  unawaited(runTaskBatch(c).catchError((Object _) {}, test: (e) => e is SessionExpired));
   // 「此刻」看申请有没有新结果时只看不写，起点在这里记：没放「我的申请」磁贴、也没
   // 打开过那一页的人，第一次取到时就把现在的样子当起点。
   _fresh(c, hallApplicationsProvider)
@@ -115,6 +121,9 @@ Future<RefreshOutcome> refreshAll(ProviderContainer c, {bool Function()? yieldTo
       // 报修：办结、退回时告诉一声。放在最后：它是新接的，形状还没在真机上见全，出错
       // 不该连累前面那些已有的提醒。
       () => _repairs(c),
+      // 自动任务：各自的检查、办理与通知。每个任务的失败由任务自己记（连续几次就告诉
+      // 用户），不连累这一遍。
+      () => runTaskBatch(c),
     ];
     for (final step in steps) {
       if (yieldTo?.call() ?? false) return RefreshOutcome.yielded;
@@ -178,4 +187,25 @@ Future<void> _repairs(ProviderContainer c) async {
   if (await c.read(reminderSchedulerProvider).notifyRepairs(news)) {
     await source.advance(tickets, repairNotifiedCursor);
   }
+}
+
+/// 跑一遍自动任务，通知经提醒的通知口子发（自动任务的渠道）。
+Future<void> runTaskBatch(ProviderContainer c) async {
+  // 没有进行中的任务就什么也不碰：不取通知口子、站点目录与取数接口。
+  if (!(await c.read(taskStoreProvider).all()).any((t) => t.active)) return;
+  final scheduler = c.read(reminderSchedulerProvider);
+  final l10n = scheduler.l10n;
+  return runTasks(
+    c,
+    l10n: l10n,
+    notify: (n) => scheduler.port.showTask(
+      id: taskNoticeId(n.task.id),
+      taskId: n.task.id,
+      title: n.title,
+      body: n.body,
+      undoable: n.undoable,
+      at: n.at,
+      l10n: l10n,
+    ),
+  );
 }

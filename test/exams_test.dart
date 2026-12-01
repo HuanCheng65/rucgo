@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/tasks/task_store.dart';
+import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/reminders/reminder_plan.dart';
@@ -53,6 +55,7 @@ Future<ReminderScheduler> _show(WidgetTester tester, String table) async {
       undergraduateRepositoryProvider.overrideWithValue(_FakeRepo(table)),
       preferencesProvider.overrideWithValue(prefs),
       reminderSchedulerProvider.overrideWithValue(scheduler),
+      taskStoreProvider.overrideWithValue(MemoryTaskStore()),
     ],
     child: MaterialApp(
       localizationsDelegates: L10n.localizationsDelegates,

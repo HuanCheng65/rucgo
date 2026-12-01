@@ -21,6 +21,7 @@ import '../../design/page_transitions.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/assistant.dart';
+import '../../state/tasks.dart';
 import '../failure.dart';
 import '../../state/identity.dart';
 import '../../state/voice.dart';
@@ -38,6 +39,7 @@ import 'fade_in_text.dart';
 import 'intro_examples.dart';
 import 'remi.dart';
 import 'result_cards.dart';
+import 'task_run_view.dart';
 import 'view_components.dart';
 import 'step_trace.dart';
 import 'streaming_text.dart';
@@ -55,10 +57,17 @@ const _heroSize = 88.0;
 /// 下走一点。往上翻着看的时候不打扰，最新的内容在视线以下时，输入条上方给一颗「回到
 /// 最新」。
 class AssistantPage extends ConsumerStatefulWidget {
-  const AssistantPage({super.key, required this.nav, this.listen = false});
+  const AssistantPage({super.key, required this.nav, this.listen = false, this.task});
 
   /// 入口里要切到课表、校园卡标签页时用。
   final TodayNav nav;
+
+  /// 一个自动任务的那段对话（原型第 3、4 屏）；主对话为空。
+  final String? task;
+
+  /// 打开一个自动任务的对话（点通知、自动任务页点一行）。
+  static Future<void> openTask(BuildContext context, TodayNav nav, String task) => Navigator.of(context)
+      .push(MaterialPageRoute<void>(builder: (_) => AssistantPage(nav: nav, task: task)));
 
   /// 一进来就开始轻点录音：读屏在底栏圆钮上选了「语音提问」（读屏没法长按）。
   final bool listen;
@@ -77,6 +86,10 @@ class AssistantPage extends ConsumerStatefulWidget {
 
 class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProviderStateMixin {
   final _input = FadeInTextController();
+
+  /// 这一页的对话：主对话，或某个自动任务的。
+  NotifierProvider<AssistantChat, ChatState> get _chat =>
+      widget.task == null ? assistantChatProvider : taskChatProvider(widget.task!);
 
   /// 语音输入：与底栏圆钮共用一个，见 [VoiceSession]。
   late final VoiceSession _voice = ref.read(voiceSessionProvider);
@@ -161,7 +174,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
 
   void _greet() {
     if (!mounted) return;
-    final empty = ref.read(assistantChatProvider).turns.isEmpty;
+    final empty = ref.read(_chat).turns.isEmpty;
     setState(() => empty ? _introGreetings++ : _titleGreetings++);
   }
 
@@ -175,7 +188,17 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
       });
     }
     _scroll.addListener(_measure);
-    if (ref.read(assistantChatProvider).turns.isNotEmpty) {
+    if (widget.task != null) {
+      SchedulerBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        final notifier = ref.read(_chat.notifier)..mainCampus = L10n.of(context).campusMain;
+        await notifier.loadTask();
+        if (!mounted) return;
+        _endPending = true;
+        _wake();
+      });
+    }
+    if (ref.read(_chat).turns.isNotEmpty) {
       _endPending = true;
       _wake();
     }
@@ -248,14 +271,14 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
   void _send(String text) {
     final l10n = L10n.of(context);
     if (text.trim().isEmpty) return;
-    final first = ref.read(assistantChatProvider).turns.isEmpty;
+    final first = ref.read(_chat).turns.isEmpty;
     if (first) _fly();
     _input.clear();
     _follow = true;
     // 第一问不往上推：大标题留在原处，大 Remi 飞进去。往后各问推到顶上。
     _anchorPending = !first;
     _wake();
-    ref.read(assistantChatProvider.notifier).send(
+    ref.read(_chat.notifier).send(
           text,
           features: {
             for (final f in featuresFor(ref.read(accountProvider).value?.current.level)) f.id: f.label(l10n),
@@ -364,7 +387,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
       _animate(p.pixels + overflow, Motion.enter);
     }
     _behind.value = !_follow && overflow > Gap.xl;
-    final busy = ref.read(assistantChatProvider).busy;
+    final busy = ref.read(_chat).busy;
     if (!busy && !_following && !_anchorPending && ++_quietFrames > 30) _ticker.stop();
   }
 
@@ -383,8 +406,11 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
     final l10n = L10n.of(context);
     final media = MediaQuery.of(context);
     final config = ref.watch(assistantConfigProvider);
-    final chat = ref.watch(assistantChatProvider);
-    ref.listen(assistantChatProvider, (_, _) => _wake());
+    final chat = ref.watch(_chat);
+    ref.listen(_chat, (_, _) => _wake());
+    final taskName = widget.task == null
+        ? null
+        : ref.watch(tasksProvider).value?.where((t) => t.id == widget.task).firstOrNull?.name ?? '';
 
     // 键盘弹起时输入条贴在键盘上方，否则在手势条上方。键盘的升降本身是逐帧的动画，
     // 输入条跟着它的每一帧走。
@@ -398,7 +424,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
     };
     // 空页的示例：只用已经在内存里的校历，不为它去取。
     final level = ref.watch(accountProvider).value?.current.level;
-    final examples = chat.turns.isNotEmpty
+    final examples = chat.turns.isNotEmpty || widget.task != null
         ? const <String>[]
         : [
             for (final e in introExamples(
@@ -440,12 +466,20 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
               key: i == lastUser ? _anchorKey : null,
               child: switch (turn) {
                 UserTurn(:final text) => _UserBubble(text),
+                TaskHeadTurn(:final card) => Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: pageInset),
+                    child: ResultCard(card: card),
+                  ),
+                TaskRunTurn(:final entry, :final card) => Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: pageInset),
+                    child: TaskRunView(entry: entry, card: card),
+                  ),
                 final ReplyTurn reply => _Reply(
                     reply: reply,
                     earlier: earlier[i],
                     features: features,
                     nav: widget.nav,
-                    onRetry: chat.busy ? null : (id) => ref.read(assistantChatProvider.notifier).retry(id),
+                    onRetry: chat.busy ? null : (id) => ref.read(_chat.notifier).retry(id),
                     onAnswer: _send,
                     onOther: _focus.requestFocus,
                   ),
@@ -476,7 +510,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
                       return false;
                     },
                     child: RucPage(
-                      title: l10n.assistantName,
+                      title: taskName ?? l10n.assistantName,
                       titleLeading: _VoiceRemi(size: 24, greetings: _titleGreetings, voice: _voice, meter: _meter),
                       // 空对话不放大标题：空页的主角是中间的大 Remi。问出第一句，标题淡入，
                       // 大 Remi 飞进来。
@@ -496,21 +530,21 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
                               ),
                             ),
                             const SizedBox(width: Gap.s),
-                            Flexible(child: Text(l10n.assistantName, style: context.type.pageTitle)),
+                            Flexible(child: Text(taskName ?? l10n.assistantName, style: context.type.pageTitle)),
                           ],
                         ),
                       ),
                       controller: _scroll,
                       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                       actions: [
-                        if (chat.turns.isNotEmpty)
+                        if (chat.turns.isNotEmpty && widget.task == null)
                           RucBarAction(
                             icon: Icons.add_rounded,
                             tooltip: l10n.assistantNewChat,
                             onPressed: () {
                               _follow = false;
                               _spacer.value = 0;
-                              ref.read(assistantChatProvider.notifier).reset();
+                              ref.read(_chat.notifier).reset();
                             },
                           ),
                         RucBarAction(
@@ -543,7 +577,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
               ),
               // 空页：大 Remi 与一句招呼，在顶栏与示例之间居中。对话开始后招呼淡出，
               // Remi 飞进标题（见 [_fly]）。
-              if (ready)
+              if (ready && widget.task == null)
                 Positioned(
                   left: pageInset,
                   right: pageInset,
@@ -677,7 +711,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
                       focus: _focus,
                       busy: chat.busy,
                       onSend: _send,
-                      onStop: () => ref.read(assistantChatProvider.notifier).stop(),
+                      onStop: () => ref.read(_chat.notifier).stop(),
                       voice: _voice,
                       meter: _meter,
                     ),

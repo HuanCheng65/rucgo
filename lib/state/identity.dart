@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../agent/authorization.dart' show AuthLog;
 import '../agent/memory.dart';
+import '../agent/tasks/task_store.dart';
 import '../auth/session_manager.dart';
 import '../auth/session_store.dart';
 import '../auth/topology.dart';
@@ -25,6 +26,7 @@ import '../systems/undergraduate/undergraduate_repository.dart';
 import '../widgets/widget_snapshot.dart';
 import 'assistant.dart' show assistantMemoryProvider, conversationLogProvider;
 import 'authorization.dart' show authLogProvider, forgetAuthorization;
+import 'tasks.dart' show taskStoreProvider;
 import 'dependencies.dart';
 import 'snapshots.dart';
 import 'usage_log.dart';
@@ -74,6 +76,7 @@ final identitySwitchProvider = Provider<IdentitySwitch>(
     assistantMemory: ref.watch(assistantMemoryProvider),
     conversations: ref.watch(conversationLogProvider),
     authLog: ref.watch(authLogProvider),
+    tasks: ref.watch(taskStoreProvider),
     calendar: ref.watch(calendarEngineProvider),
     preferences: ref.watch(preferencesProvider),
     snapshots: ref.watch(snapshotStoreProvider),
@@ -102,6 +105,7 @@ class IdentitySwitch {
     required this.assistantMemory,
     required this.conversations,
     required this.authLog,
+    required this.tasks,
     required this.calendar,
     required this.preferences,
     required this.snapshots,
@@ -133,6 +137,10 @@ class IdentitySwitch {
   /// 助手的授权记录（始终允许的规则、确认过的声明、提交过的事项）与判断日志：是这个
   /// 人的同意，退出时删掉；与记忆一样，换身份不删。办理方式与核对模型是偏好，留着。
   final AuthLog authLog;
+
+  /// 自动任务：会以这个学号替人预约、报名，退出、换身份都清掉，不能在另一个学号下
+  /// 接着办。
+  final TaskStore tasks;
 
   /// 换成 [identity]。
   ///
@@ -167,6 +175,7 @@ class IdentitySwitch {
     await conversations.clear();
     await forgetAuthorization(preferences);
     await authLog.clear();
+    await tasks.clear();
     await forgetUsage(preferences);
     await snapshots?.clear();
   }
@@ -209,6 +218,8 @@ class IdentitySwitch {
     await finance.forget();
     // 打开过什么、常去哪个食堂，是上一个学号的；盘上的余额、成绩也是。
     await forgetUsage(preferences);
+    // 自动任务按上一个学号的授权办事，换了学号不能接着办。
+    await tasks.clear();
     await snapshots?.clear();
   }
 

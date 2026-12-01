@@ -297,6 +297,16 @@ class DeclarationItem extends ViewItem {
   bool get acts => true;
 }
 
+/// 一个自动任务。
+class TaskItem extends ViewItem {
+  const TaskItem(this.card);
+
+  final TaskCard card;
+
+  @override
+  bool get acts => true;
+}
+
 /// 一张代填的报修单。
 class RepairFillItem extends ViewItem {
   const RepairFillItem(this.card);
@@ -597,6 +607,7 @@ Object _identity(ViewItem item) => switch (item) {
       DeclarationItem(:final card) => card.declaration,
       PendingActionItem(:final card) => card.action,
       RepairFillItem(:final card) => card.filling,
+      TaskItem(:final card) => card.handle,
       ActionResultItem(:final card) => card.result,
       _ => item,
     };

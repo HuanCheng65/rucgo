@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/tasks/task_store.dart';
+import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
 import 'package:rucgo/agent/authorization.dart';
 import 'package:rucgo/agent/intent_check.dart';
 import 'package:rucgo/agent/hall_filling.dart';
@@ -62,6 +64,7 @@ Future<void> _show(
       assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
       conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
       authLogProvider.overrideWithValue(MemoryAuthLog()),
+      taskStoreProvider.overrideWithValue(MemoryTaskStore()),
       authSettingsProvider.overrideWith(() => auth ?? FixedAuthSettings()),
       checkModelFactoryProvider.overrideWithValue((_) => check ?? const NoCheckModel()),
       assistantConfigProvider.overrideWith(_Fixed.new),

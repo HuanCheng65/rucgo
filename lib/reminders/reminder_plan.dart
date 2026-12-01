@@ -73,8 +73,23 @@ sealed class ReminderTarget {
         ['repairs'] => const OpenRepairs(),
         ['payElectricity'] => const OpenPayElectricity(),
         ['topUp'] => const OpenTopUp(),
+        ['task', final String id] => OpenTask(id),
+        ['task', final String id, 'undo'] => OpenTask(id, undo: true),
         _ => throw FormatException('认不出的通知去向：$payload'),
       };
+}
+
+/// 一个自动任务的对话。[undo] 是通知上的「撤销」：同样打开那段对话，在卡片上撤销
+/// （不在通知里直接撤，免得后台与 App 同时改登录信息与任务记录）。两个按钮要不同的
+/// 编号，所以带上它。
+class OpenTask extends ReminderTarget {
+  const OpenTask(this.id, {this.undo = false});
+
+  final String id;
+  final bool undo;
+
+  @override
+  List<Object> get _parts => ['task', id, if (undo) 'undo'];
 }
 
 class OpenTimetable extends ReminderTarget {

@@ -22,6 +22,18 @@ abstract interface class NotificationPort {
   /// 「需要重新登录」这类关于账号的通知，单独一个渠道，不属于哪一类提醒。
   Future<void> showSignInNotice(String title, String body, L10n l10n);
 
+  /// 自动任务的通知：点开进那段任务对话。[at] 不为空时排到那一刻（上课期间推迟到下课）。
+  /// [undoable] 时带「撤销」「查看」两个按钮。
+  Future<void> showTask({
+    required int id,
+    required String taskId,
+    required String title,
+    required String body,
+    required bool undoable,
+    required L10n l10n,
+    DateTime? at,
+  });
+
   /// 已经排好、还没到点的那些的编号。
   Future<List<int>> pendingIds();
 
@@ -161,6 +173,47 @@ class LocalNotifications implements NotificationPort, ReminderTaps {
           ),
         ),
       );
+
+  @override
+  Future<void> showTask({
+    required int id,
+    required String taskId,
+    required String title,
+    required String body,
+    required bool undoable,
+    required L10n l10n,
+    DateTime? at,
+  }) {
+    final details = NotificationDetails(
+      android: AndroidNotificationDetails(
+        'tasks',
+        l10n.reminderChannelTasks,
+        subText: l10n.reminderChannelTasks,
+        importance: Importance.high,
+        priority: Priority.high,
+        category: AndroidNotificationCategory.status,
+        actions: [
+          if (undoable) ...[
+            AndroidNotificationAction(OpenTask(taskId, undo: true).encode(), l10n.taskNoticeUndo, showsUserInterface: true),
+            AndroidNotificationAction(OpenTask(taskId).encode(), l10n.taskNoticeView, showsUserInterface: true),
+          ],
+        ],
+      ),
+    );
+    final payload = OpenTask(taskId).encode();
+    if (at == null) {
+      return _plugin.show(id: id, title: title, body: body, payload: payload, notificationDetails: details);
+    }
+    return _plugin.zonedSchedule(
+      id: id,
+      title: title,
+      body: body,
+      payload: payload,
+      scheduledDate: tz.TZDateTime.from(at, tz.local),
+      notificationDetails: details,
+      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+    );
+  }
 
   @override
   Future<List<int>> pendingIds() async =>

@@ -15,6 +15,7 @@ import 'dependencies.dart';
 import 'grade_watch.dart' show gradeWatchKeys;
 import 'hall.dart' show hallWatchKeys;
 import 'repair.dart' show RepairKeys;
+import 'tasks.dart' show TaskKeys;
 import 'news.dart' show newsKeys;
 import 'onboarding.dart' show OnboardingKeys;
 import 'today_settings.dart' show TodaySettingsKeys;
@@ -126,6 +127,7 @@ abstract final class SettingKeys {
     ...AuthKeys.all,
     ...VoiceKeys.all,
     ...RepairKeys.all,
+    ...TaskKeys.all,
     visitorUsedKey,
     ...UsageKeys.all,
     ...TodaySettingsKeys.all,

@@ -10,6 +10,8 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/tasks/task_store.dart';
+import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
 import 'package:rucgo/agent/context_budget.dart';
 import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/agent/llm_client.dart';
@@ -80,6 +82,7 @@ void main() {
       assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
       conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
       authLogProvider.overrideWithValue(MemoryAuthLog()),
+      taskStoreProvider.overrideWithValue(MemoryTaskStore()),
       authSettingsProvider.overrideWith(FixedAuthSettings.new),
       checkModelFactoryProvider.overrideWithValue((_) => const NoCheckModel()),
         assistantConfigProvider.overrideWith(_Fixed.new),
@@ -143,6 +146,7 @@ void main() {
         assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
         conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
         authLogProvider.overrideWithValue(MemoryAuthLog()),
+        taskStoreProvider.overrideWithValue(MemoryTaskStore()),
         authSettingsProvider.overrideWith(FixedAuthSettings.new),
         checkModelFactoryProvider.overrideWithValue((_) => const NoCheckModel()),
         assistantConfigProvider.overrideWith(_Unlisted.new),
@@ -163,7 +167,7 @@ void main() {
     }
 
     // 留下的两问加上工具定义（站点目录简版占了一大块）不能再超阈值，否则 q5 之前又压一次。
-    for (final q in ['长' * 11000, '长' * 11000, '长' * 11000, 'q4', 'q5']) {
+    for (final q in ['长' * 10000, '长' * 10000, '长' * 10000, 'q4', 'q5']) {
       await ask(q);
     }
     expect(server.bodies, hasLength(6));

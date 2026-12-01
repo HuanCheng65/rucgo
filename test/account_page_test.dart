@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/tasks/task_store.dart';
+import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
 import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/state/assistant.dart';
 import 'package:rucgo/state/authorization.dart';
@@ -75,6 +77,7 @@ void main() {
       assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
       conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
       authLogProvider.overrideWithValue(MemoryAuthLog()),
+      taskStoreProvider.overrideWithValue(MemoryTaskStore()),
       authSettingsProvider.overrideWith(FixedAuthSettings.new),
       checkModelFactoryProvider.overrideWithValue((_) => const NoCheckModel()),
             portalRepositoryProvider.overrideWithValue(_Portal()),

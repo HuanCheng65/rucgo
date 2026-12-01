@@ -7,6 +7,7 @@ import '../../agent/actions.dart';
 import '../../agent/authorization.dart';
 import '../../agent/hall_filling.dart';
 import '../../agent/repair_filling.dart';
+import '../../agent/tasks/task.dart';
 import '../../agent/results.dart';
 import '../../agent/tool.dart';
 import '../../design/components.dart';
@@ -26,6 +27,7 @@ import '../failure.dart';
 import '../format.dart';
 import '../hall/hall_date_field.dart';
 import 'result_cards.dart';
+import 'tasks_page.dart';
 
 /// 卡片上的一步出错：要登录的去登录，其余把学校系统的原话以对话框给出（不可逆操作
 /// 的结果必须读到）。
@@ -411,6 +413,30 @@ class PendingBookingView extends ConsumerWidget {
           undone: l10n.assistantCardLost,
           failed: l10n.assistantCardUnlossFailed,
         ),
+      ActionKind.taskBooking => (
+          confirm: l10n.assistantBook,
+          decline: l10n.assistantNotNowBook,
+          done: l10n.assistantBooked,
+          undo: l10n.assistantUndo,
+          undone: l10n.taskBookingUndone,
+          failed: l10n.assistantBookFailed,
+        ),
+      ActionKind.taskCreate => (
+          confirm: l10n.taskCreateConfirm,
+          decline: l10n.taskCreateNotNow,
+          done: l10n.taskCreated,
+          undo: null,
+          undone: null,
+          failed: l10n.taskCreateFailed,
+        ),
+      ActionKind.taskCancel => (
+          confirm: l10n.taskDelete,
+          decline: l10n.taskKeep,
+          done: l10n.taskDeleted,
+          undo: null,
+          undone: null,
+          failed: l10n.taskDeleteFailed,
+        ),
       ActionKind.evaluationSubmit => (
           confirm: l10n.assistantEvaluationSubmit,
           decline: l10n.assistantEvaluationNotNow,
@@ -525,6 +551,8 @@ String _actionCardTitle(L10n l10n, ActionKind kind) => switch (kind) {
       ActionKind.visitorBook => l10n.assistantCardVisitor,
       ActionKind.cardLoss || ActionKind.cardUnloss => l10n.assistantCardCampusCard,
       ActionKind.evaluationSubmit => l10n.assistantCardEvaluation,
+      ActionKind.taskCreate || ActionKind.taskCancel => l10n.taskCardTitle,
+      ActionKind.taskBooking => l10n.assistantCardBooking,
     };
 
 /// 办成的一件事：标题、几行、状态；能撤回的，标题行右侧给撤回键（文字按钮），撤回后
@@ -688,6 +716,168 @@ class RepairFillView extends ConsumerWidget {
     );
   }
 }
+
+/// 已创建的自动任务（原型第 1 屏）：状态「已创建自动任务」、任务名，检查时间、执行、
+/// 授权、结束四行，底部「修改」「删除任务」。
+class TaskCardView extends ConsumerWidget {
+  const TaskCardView(this.card, {super.key, this.onEdit});
+
+  final TaskCard card;
+
+  /// 「修改」：去自动任务页。由页面给（卡片不知道导航）。
+  final VoidCallback? onEdit;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = L10n.of(context);
+    final c = context.colors;
+    final t = context.type;
+    final handle = card.handle;
+    return ListenableBuilder(
+      listenable: handle,
+      builder: (context, _) {
+        final task = handle.task;
+        final deleted = handle.deleted;
+        final rows = taskRows(l10n, task);
+        return RucCard(
+          title: l10n.taskCardTitle,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.xs, Gap.xl, 0),
+                child: Row(
+                  children: [
+                    Icon(deleted ? Icons.remove_circle_outline_rounded : Icons.schedule_rounded,
+                        size: 16, color: deleted ? c.textTertiary : c.positive),
+                    const SizedBox(width: Gap.xs + 2),
+                    Text(deleted ? l10n.taskDeleted : l10n.taskCreated,
+                        style: t.rowMeta.copyWith(color: deleted ? c.textTertiary : c.positive)),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.s, Gap.xl, Gap.xs),
+                child: Text(task.name, style: t.heading.copyWith(color: deleted ? c.textTertiary : c.textPrimary)),
+              ),
+              for (final (i, r) in rows.indexed)
+                Container(
+                  decoration: BoxDecoration(
+                    border: i == 0 ? null : Border(top: BorderSide(color: c.border, width: 0.5)),
+                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: Gap.xl, vertical: Gap.s + 2),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(width: 76, child: Text(r.label, style: t.body.copyWith(color: c.textSecondary))),
+                      const SizedBox(width: Gap.m),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(r.value, style: t.body.copyWith(fontWeight: FontWeight.w500)),
+                            if (r.note case final String note when note.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: Text(note, style: t.rowMeta.copyWith(color: c.textSecondary)),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              if (!deleted)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.xs),
+                  child: Row(
+                    children: [
+                      Expanded(child: RucButton(label: l10n.taskEdit, muted: true, onPressed: onEdit ?? () => TasksPage.open(context))),
+                      const SizedBox(width: Gap.s),
+                      Expanded(
+                        child: RucButton(
+                          label: l10n.taskDelete,
+                          muted: true,
+                          busy: handle.busy,
+                          onPressed: handle.busy
+                              ? null
+                              : () async {
+                                  try {
+                                    await handle.delete();
+                                  } on Object catch (error) {
+                                    if (context.mounted) await _report(context, ref, error, title: l10n.taskDeleteFailed);
+                                  }
+                                },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// 任务卡与自动任务页共用的四行：检查时间、执行、授权、结束。
+List<({String label, String value, String? note})> taskRows(L10n l10n, AgentTask task) {
+  String day(DateTime d) => l10n.taskDay(d);
+  String clock(Duration d) => clockText(d);
+  final check = switch ((task.check, task.schedule)) {
+    (_, final TaskSchedule s) => (
+        value: switch ((s.date, s.weekday)) {
+          (final DateTime d, _) => '${day(d)} ${clock(s.at)}',
+          (null, final int w) => l10n.taskWeekly(weekdayLabel(l10n, w), clock(s.at)),
+          (null, null) => l10n.taskDaily(clock(s.at)),
+        },
+        note: null as String?,
+      ),
+    (_, null) => (value: l10n.taskCheckBackground, note: l10n.taskCheckBackgroundNote as String?),
+  };
+  final action = switch ((task.action, task.scope)) {
+    (TaskAction.notify, _) => (value: l10n.taskActionNotify, note: task.message),
+    (TaskAction.review, _) => (value: l10n.taskActionReview, note: null),
+    (TaskAction.auto, final BookScope s) => (
+        value: l10n.taskActionBook(
+          [for (final d in s.dates) day(d)].join('、'),
+          '${clock(s.from)}–${clock(s.to)}',
+          s.minutes % 60 == 0 ? l10n.taskHours(s.minutes ~/ 60) : l10n.taskMinutes(s.minutes),
+        ),
+        note: [
+          l10n.taskAnyRoom(s.places.join('、')),
+          if (s.participants.isNotEmpty) l10n.assistantWith(s.participants.join('、')),
+          if (s.purpose case final p?) l10n.assistantPurposeIs(p),
+        ].join(' · '),
+      ),
+    (TaskAction.auto, final JoinScope s) => (value: l10n.taskActionJoin(s.keyword), note: s.kindName),
+    (TaskAction.auto, final EvaluationScope s) =>
+      (value: l10n.taskActionEvaluation(s.batch), note: s.courses.isEmpty ? null : s.courses.join('、')),
+    (TaskAction.auto, null) => throw StateError('自动办理的任务没有授权范围'),
+  };
+  final grant = switch (task.scope) {
+    BookScope(:final uses) => (value: l10n.taskGrantBook(uses), note: l10n.taskGrantUndoable),
+    JoinScope(:final uses) => (value: l10n.taskGrantJoin(uses), note: l10n.taskGrantUndoable),
+    EvaluationScope() => (value: l10n.taskGrantEvaluation, note: l10n.taskGrantFinal),
+    null => (value: l10n.taskGrantNone, note: null),
+  };
+  final until = task.until;
+  final end = switch (task.scope) {
+    BookScope() || JoinScope() =>
+      until == null ? l10n.taskEndDone : l10n.taskEndDoneOr('${day(until)} ${clockText(Duration(hours: until.hour, minutes: until.minute))}'),
+    _ => until == null ? l10n.taskEndManual : '${day(until)} ${clockText(Duration(hours: until.hour, minutes: until.minute))}',
+  };
+  return [
+    (label: l10n.taskCheckLabel, value: check.value, note: check.note),
+    (label: l10n.taskActionLabel, value: action.value, note: action.note),
+    (label: l10n.taskGrantLabel, value: grant.value, note: grant.note),
+    (label: l10n.taskEndLabel, value: end, note: null),
+  ];
+}
+
+/// 「周一」……「周日」。
+String weekdayLabel(L10n l10n, int weekday) => l10n.taskWeekday(DateTime(2024, 1, weekday));
 
 /// 一个事项的须知与本人声明：逐条列出（点开看正文），底部「确认」。确认后收成一行状态。
 class DeclarationView extends ConsumerWidget {

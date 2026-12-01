@@ -89,9 +89,11 @@ class ActivitySearchTool extends AgentTool {
         ], empty: query == null ? '还没有报名参加过活动' : '报过的活动里没有名称含「$query」的');
       default:
         final upcoming = [for (final a in await data.upcomingActivities()) if (matches(a.name)) a].take(maxItems).toList();
+        final names = upcoming.isEmpty ? const <ActivityKind, String>{} : await data.activityTypeNames();
         return _list(context, [
           for (final a in upcoming)
             (ActivityRef(id: a.id, name: a.name, begin: a.begin, end: a.end, location: a.location), <String, Object?>{
+              'kind': ?names[a.type.kind],
               'registration': a.registration,
               'points': a.awardsPoints,
             }),

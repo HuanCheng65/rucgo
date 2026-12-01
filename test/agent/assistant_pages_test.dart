@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/tasks/task_store.dart';
+import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
 import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/agent/assistant_data.dart';
 import 'package:rucgo/agent/agent_loop.dart' show AgentLimit;
@@ -95,6 +97,7 @@ Future<_FixedConfig> _show(
       assistantMemoryProvider.overrideWithValue(memory ?? InMemoryMemoryStore()),
       conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
       authLogProvider.overrideWithValue(MemoryAuthLog()),
+      taskStoreProvider.overrideWithValue(MemoryTaskStore()),
       authSettingsProvider.overrideWith(FixedAuthSettings.new),
       checkModelFactoryProvider.overrideWithValue((_) => const NoCheckModel()),
       // 真的读写设置（对话与语音两边都是）：看对话一侧存设置时，语音这一侧会不会跟着

@@ -50,6 +50,9 @@ class ReminderScheduler {
   /// 最近取到的日程里接下来的第一节课。问通知权限的面板拿它举例。
   ({DateTime at, String course})? nextClass;
 
+  /// 通知用的语言，自动任务的通知也用它。
+  L10n get l10n => _l10n;
+
   L10n get _l10n {
     final wanted = locale() ?? PlatformDispatcher.instance.locale;
     final supported = L10n.supportedLocales

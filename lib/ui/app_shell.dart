@@ -265,6 +265,12 @@ class _AppShellState extends ConsumerState<AppShell>
       case OpenPayElectricity():
         push(const ElectricityPage());
         unawaited(_payElectricity());
+      case OpenTask(:final id):
+        unawaited(AssistantPage.openTask(
+          context,
+          TodayNav(openTimetable: () => _select(1), openCard: () => _select(2)),
+          id,
+        ));
       case OpenSignIn():
         // 余额、电量、日程都在统一身份认证之后，按门户登录。
         unawaited(signIn(context, ref, portalSystem));

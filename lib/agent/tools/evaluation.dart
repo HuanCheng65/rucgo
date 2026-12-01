@@ -286,6 +286,30 @@ class EvaluationSubmitTool extends WriteTool {
               byId['${context.refs.get<EvaluationRef>(ref, '待评的课').course.id}'] ??
                   (throw ToolArgumentError('$ref 不在这一批的课里')),
           ];
+    return _step(context, batch, targets);
+  }
+
+  /// 自动任务到点提交：只交 [batchName] 这一批里 [courses] 这几门（空是这一批所有已
+  /// 保存的）。开着的批次不是这一批、要交的课不在这一批里，返回 [NoAction]，`out_of_scope`
+  /// 写明哪里对不上。
+  Future<Prepared> prepareScoped(ToolContext context, {required String batchName, required List<String> courses}) async {
+    final data = context.data;
+    final batch = await _openBatch(context);
+    if (batch.name != batchName) {
+      return NoAction(ToolOutput(data: {'submitted': false, 'out_of_scope': '开着的是「${batch.name}」'}));
+    }
+    if (!await data.evaluationWindowOpen(batch)) throw const ToolUnavailable('评教系统此刻不收提交（不在提交时间内）。');
+    final round = await data.evaluationRound(batch);
+    if (courses.isEmpty) return _step(context, batch, round.submittable);
+    final missing = [for (final name in courses) if (!round.courses.any((c) => c.name == name)) name];
+    if (missing.isNotEmpty) {
+      return NoAction(ToolOutput(data: {'submitted': false, 'out_of_scope': '这一批里没有 ${missing.join('、')}'}));
+    }
+    return _step(context, batch, [for (final c in round.courses) if (courses.contains(c.name)) c]);
+  }
+
+  Future<Prepared> _step(ToolContext context, EvaluationBatch batch, List<EvaluationCourse> targets) async {
+    final data = context.data;
     final unsaved = [for (final c in targets) if (!c.saved) EvaluationRef(batch, c).label];
     final done = [for (final c in targets) if (c.submitted) EvaluationRef(batch, c).label];
     if (targets.isEmpty || unsaved.isNotEmpty || done.isNotEmpty) {

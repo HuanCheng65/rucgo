@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/tasks/task_store.dart';
+import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
 import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/memory.dart';
@@ -122,6 +124,7 @@ void main() {
           assistantMemoryProvider.overrideWithValue(memory),
           conversationLogProvider.overrideWithValue(log),
           authLogProvider.overrideWithValue(MemoryAuthLog()),
+          taskStoreProvider.overrideWithValue(MemoryTaskStore()),
           authSettingsProvider.overrideWith(FixedAuthSettings.new),
           checkModelFactoryProvider.overrideWithValue((_) => const NoCheckModel()),
         ],
@@ -174,6 +177,7 @@ void main() {
         assistantMemoryProvider.overrideWithValue(memory),
         conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
         authLogProvider.overrideWithValue(MemoryAuthLog()),
+        taskStoreProvider.overrideWithValue(MemoryTaskStore()),
         authSettingsProvider.overrideWith(FixedAuthSettings.new),
         checkModelFactoryProvider.overrideWithValue((_) => const NoCheckModel()),
         modelListProvider.overrideWithValue((_) async => throw const LlmError('offline')),

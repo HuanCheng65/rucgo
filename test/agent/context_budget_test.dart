@@ -6,6 +6,8 @@ import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/tasks/task_store.dart';
+import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
 import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/context_budget.dart';
 import 'package:rucgo/agent/llm_client.dart';
@@ -242,6 +244,7 @@ void main() {
           assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
           conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
           authLogProvider.overrideWithValue(MemoryAuthLog()),
+          taskStoreProvider.overrideWithValue(MemoryTaskStore()),
           authSettingsProvider.overrideWith(FixedAuthSettings.new),
           checkModelFactoryProvider.overrideWithValue((_) => const NoCheckModel()),
         ],
@@ -392,7 +395,7 @@ void main() {
     test('前缀缓存：压缩后的新历史定下来，下一问原样排在开头', () async {
       container = make(_Model([_say('a1'), _say('a2'), _say('a3'), _say('摘要'), _say('a4'), _say('a5')]));
       // 留下的两问加上工具定义（站点目录简版占了一大块）不能再超阈值，否则 q5 之前又压一次。
-      for (final q in [_long(11000), _long(11000), _long(11000), 'q4']) {
+      for (final q in [_long(10000), _long(10000), _long(10000), 'q4']) {
         await say(q);
       }
       final before = model.requests.last;

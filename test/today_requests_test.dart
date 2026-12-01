@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/tasks/task_store.dart';
+import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
 import 'package:rucgo/background/refresh.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
@@ -125,6 +127,7 @@ void main() {
       retry: (_, _) => null,
       observers: [loads],
       overrides: [
+        taskStoreProvider.overrideWithValue(MemoryTaskStore()),
         preferencesProvider.overrideWithValue(prefs),
         sourceClockProvider.overrideWithValue(() => now),
         scheduleOutlookProvider.overrideWith(

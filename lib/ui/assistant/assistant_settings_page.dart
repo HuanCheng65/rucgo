@@ -8,12 +8,14 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/assistant.dart';
 import '../../state/authorization.dart';
+import '../../state/tasks.dart';
 import '../../state/voice.dart';
 import '../async_view.dart';
 import '../settings/settings_widgets.dart';
 import 'assistant_model_page.dart';
 import 'assistant_voice_page.dart';
 import 'authorization_page.dart';
+import 'tasks_page.dart';
 import 'remi.dart';
 
 /// Remi 的设置总览：对话（模型、思考）、语音输入、记忆、授权，各自一行进下一级。
@@ -122,6 +124,15 @@ class _Groups extends ConsumerWidget {
                 _ => null,
               },
               onTap: () => AuthorizationPage.open(context),
+            ),
+            SettingsTile(
+              title: l10n.tasksTitle,
+              value: switch (ref.watch(tasksProvider)) {
+                AsyncData(:final value) when value.any((t) => t.active) =>
+                  l10n.tasksActiveCount(value.where((t) => t.active).length),
+                _ => null,
+              },
+              onTap: () => TasksPage.open(context),
             ),
           ],
         ),

@@ -55,6 +55,10 @@ String stepDone(L10n l10n, StepTopic topic) => switch (topic) {
       EvaluationFillTopic(listing: true) => l10n.assistantStepEvaluationList,
       EvaluationFillTopic() => l10n.assistantStepEvaluationSave,
       EvaluationSubmitTopic() => l10n.assistantStepEvaluationSubmit,
+      TaskCreateTopic(name: final String n) => l10n.assistantStepTaskCreateNamed(n),
+      TaskCreateTopic() => l10n.assistantStepTaskCreate,
+      TaskCancelTopic(listing: true) => l10n.assistantStepTasks,
+      TaskCancelTopic() => l10n.assistantStepTaskCancel,
       SpacesTopic(:final date) => l10n.assistantStepSpacesDone(_day(l10n, date)),
       ClassroomsTopic(:final date) => l10n.assistantStepClassroomsDone(_day(l10n, date)),
       HallSearchTopic(:final query) => l10n.assistantStepMatterDone(query),
@@ -77,8 +81,10 @@ String stepDone(L10n l10n, StepTopic topic) => switch (topic) {
 /// 改动了学校系统里的东西的那几步：标题只写一个动作时先挑它们。
 bool writesTo(StepTopic topic) => switch (topic) {
       SpaceBookTopic() || HallFillTopic() || HallSubmitTopic() || ActivityJoinTopic() || CardLossTopic() ||
-      EvaluationSubmitTopic() =>
+      EvaluationSubmitTopic() ||
+      TaskCreateTopic() =>
         true,
+      TaskCancelTopic(:final listing) => !listing,
       VisitorBookTopic(:final listing) || EvaluationFillTopic(:final listing) => !listing,
       BookingCancelTopic(:final listing) => !listing,
       _ => false,
@@ -129,6 +135,7 @@ String actionDone(L10n l10n, CardActionKind kind) => switch (kind) {
       CardActionKind.revokeApplication => l10n.assistantActionRevoke,
       CardActionKind.confirmAction => l10n.assistantActionConfirmed,
       CardActionKind.undoAction => l10n.assistantActionUndone,
+      CardActionKind.deleteTask => l10n.assistantActionDeleteTask,
     };
 
 /// 授权关拦下一步时，时间线里这一步下面那一行（警示色）。

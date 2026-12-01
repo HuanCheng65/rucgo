@@ -425,6 +425,7 @@ class _Entry extends StatelessWidget {
         VisitorBookTopic() => Icons.badge_outlined,
         CardLossTopic() => Icons.credit_card_off_outlined,
         EvaluationFillTopic() || EvaluationSubmitTopic() => Icons.rate_review_outlined,
+        TaskCreateTopic() || TaskCancelTopic() => Icons.schedule_rounded,
         SpacesTopic() || ClassroomsTopic() => Icons.meeting_room_outlined,
         HallSearchTopic() || HallStatusTopic() || HallFillTopic() || HallSubmitTopic() => Icons.assignment_outlined,
         SpaceBookTopic() => Icons.event_available_outlined,

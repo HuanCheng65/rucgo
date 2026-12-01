@@ -26,6 +26,7 @@ class ResultCard extends StatelessWidget {
         final PendingActionCard card => PendingActionView(card),
         final ActionResultCard card => ActionResultView(card),
         final RepairFillCard card => RepairFillView(card),
+        final TaskCard card => TaskCardView(card),
         final HallFillCard card => HallFillView(card),
       };
 }

@@ -3,6 +3,8 @@ import 'dart:ui';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/tasks/task_store.dart';
+import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
 import 'package:rucgo/auth/session_manager.dart';
 import 'package:rucgo/auth/topology.dart';
 import 'package:rucgo/background/refresh.dart';
@@ -298,6 +300,7 @@ void main() {
           overrides: [
             preferencesProvider.overrideWithValue(MemoryPrefs()),
             reminderSchedulerProvider.overrideWithValue(scheduler),
+            taskStoreProvider.overrideWithValue(MemoryTaskStore()),
             sessionManagerProvider.overrideWithValue(_Sessions(webView: webView)),
             accountProvider.overrideWith((ref) async => _account(level)),
             scheduleOutlookProvider.overrideWith((ref) async => const ScheduleOutlook(allDay: [], remaining: [])),

@@ -237,6 +237,19 @@ class EvaluationSubmitTopic extends StepTopic {
   const EvaluationSubmitTopic();
 }
 
+/// 建一个自动任务。
+class TaskCreateTopic extends StepTopic {
+  const TaskCreateTopic(this.name);
+
+  final String? name;
+}
+
+class TaskCancelTopic extends StepTopic {
+  const TaskCancelTopic({required this.listing});
+
+  final bool listing;
+}
+
 /// 模型要了一个不存在的工具。
 class UnknownTopic extends StepTopic {
   const UnknownTopic();
@@ -395,6 +408,14 @@ class RepairFillCard extends AssistantCard {
 
   final RepairFilling filling;
   final int version;
+}
+
+/// 一个自动任务（原型第 1 屏「已创建自动任务」）：检查时间、执行、授权、结束，底部
+/// 「修改」「删除任务」。
+class TaskCard extends AssistantCard {
+  const TaskCard(this.handle);
+
+  final TaskHandle handle;
 }
 
 /// 一份代填的申请。同一份申请可能出现在几次回答里，只有 [version] 是最新的那张画

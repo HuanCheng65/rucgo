@@ -71,6 +71,17 @@ class AllowScope {
   /// 空间所在的楼或站点，申请没有。
   final String? place;
 
+  Map<String, Object?> toJson() =>
+      {'tool': tool, 'key': key, 'action': action.name, 'subject': subject, 'place': ?place};
+
+  factory AllowScope.fromJson(Map<String, dynamic> json) => AllowScope(
+        tool: json['tool'] as String,
+        key: json['key'] as String,
+        action: AllowAction.values.byName(json['action'] as String),
+        subject: json['subject'] as String,
+        place: json['place'] as String?,
+      );
+
   @override
   bool operator ==(Object other) => other is AllowScope && other.tool == tool && other.key == key;
 
