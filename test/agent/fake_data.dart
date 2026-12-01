@@ -41,6 +41,7 @@ class NotProvided implements Exception {
 class FakeData implements AssistantData {
   FakeData({
     this.level,
+    this.org,
     this.onSchedule,
     this.tints,
     this.examList,
@@ -115,6 +116,9 @@ class FakeData implements AssistantData {
       onHallBack;
 
   final Future<StudyLevel?> Function()? level;
+
+  /// 学院。没给时当作取不到，不抛：它只是 `<context>` 里可有可无的一行。
+  final String? org;
   final Future<List<ScheduleDay>> Function(DateTime, DateTime)? onSchedule;
   final Future<Map<String, ({String course, int tint})>> Function()? tints;
   final Future<List<(ExamBatch, List<Exam>)>> Function()? examList;
@@ -150,6 +154,8 @@ class FakeData implements AssistantData {
 
   @override
   Future<StudyLevel?> studyLevel() => _need(level, 'studyLevel')();
+  @override
+  Future<String?> organization() async => org;
   @override
   Future<List<ScheduleDay>> schedule(DateTime from, DateTime to) => _need(onSchedule, 'schedule')(from, to);
   @override

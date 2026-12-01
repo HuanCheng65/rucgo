@@ -27,6 +27,9 @@ abstract interface class AssistantData {
   /// 当前身份的培养层次，决定课表与成绩去哪查。
   Future<StudyLevel?> studyLevel();
 
+  /// 当前身份的主属组织：学生是所在学院，教职工是所在单位。门户原话。
+  Future<String?> organization();
+
   /// 门户日程：课、校历、我的日历。区间不超过一周（见 [PortalRepository.schedule]）。
   Future<List<ScheduleDay>> schedule(DateTime from, DateTime to);
 

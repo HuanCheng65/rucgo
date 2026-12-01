@@ -243,6 +243,9 @@ class ProviderAssistantData implements AssistantData {
   Future<StudyLevel?> studyLevel() async => (await _get(accountProvider.future)).current.level;
 
   @override
+  Future<String?> organization() async => (await _get(accountProvider.future)).current.orgName;
+
+  @override
   Future<List<ScheduleDay>> schedule(DateTime from, DateTime to) =>
       _container.read(portalRepositoryProvider).schedule(from: from, to: to);
 
@@ -862,6 +865,13 @@ class AssistantChat extends Notifier<ChatState> {
       // 成绩工具把真实的错误报出来，不在这里拦下整个问题。
       level = null;
     }
+    String? organization;
+    try {
+      organization = await data.organization();
+    } on Object {
+      // 学院也只是 <context> 里的一行，取不到就不写。
+      organization = null;
+    }
     final now = ref.read(assistantClockProvider)();
     CurrentTerm? term;
     try {
@@ -881,7 +891,7 @@ class AssistantChat extends Notifier<ChatState> {
         content: encodeToolResult({'answer': question, if (events.isNotEmpty) 'app_events': events}),
       );
     } else {
-      message = ChatMessage.user(userMessage(now: now, level: level, events: events, text: question, memory: index, term: term));
+      message = ChatMessage.user(userMessage(now: now, level: level, organization: organization, events: events, text: question, memory: index, term: term));
     }
     // 这条消息定下来就不再改：下一问时它是前缀的一部分。问题在结果补上的同时算答了：
     // 在那之前出错（设置不全），问题还留着，下一句话还是回答它。

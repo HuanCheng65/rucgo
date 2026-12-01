@@ -184,6 +184,14 @@ void main() {
       );
     });
 
+    test('学院跟在身份后面；不是学生的写所在单位，取不到不写', () {
+      String context(StudyLevel? level, String? org) =>
+          userMessage(now: now, level: level, organization: org, events: const [], text: '好');
+      expect(context(StudyLevel.undergraduate, '信息学院'), contains('身份：本科生\n学院：信息学院\n</context>'));
+      expect(context(StudyLevel.other, '图书馆'), contains('所在单位：图书馆\n'));
+      expect(context(StudyLevel.graduate, null), isNot(contains('学院：')));
+    });
+
     test('有卡片操作：app_events 排在用户原话前面，一条一行', () {
       final text = userMessage(now: now, level: null, events: const ['撤销了 A。', '提交了 B。'], text: '好');
       expect(text, contains('身份：身份未知'));
