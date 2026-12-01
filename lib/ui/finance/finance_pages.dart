@@ -421,7 +421,12 @@ class _Trend extends StatelessWidget {
         for (final month in months)
           Expanded(
             child: _Bar(
-              label: l10n.incomeMonthShort(month.month),
+              // 一年十二根柱子时一根只有二十来宽，「12月」放不下，会被折成竖排逐字
+              // 换行，柱子也跟着高低错开（2026-12-01 内测截图）。多于半年只写数字，
+              // 上面那行「2026年9月实发」已经说了这是月份；读屏照旧念全称。
+              label: months.length > 6
+                  ? '${month.month}'
+                  : l10n.incomeMonthShort(month.month),
               semantics: '${l10n.incomeMonthNet(month.year, month.month)} '
                   '${yuanSign(month.net)}',
               height: max <= 0
@@ -473,13 +478,13 @@ class _Bar extends StatelessWidget {
           onTap();
         },
         customBorder: rucShape(Radii.inner),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 5),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 5),
               // 月份少时一根柱子会被撑成一大块，宽度封顶。
-              AnimatedContainer(
+              child: AnimatedContainer(
                 duration: Motion.enter,
                 curve: Motion.enterCurve,
                 height: height,
@@ -491,13 +496,18 @@ class _Bar extends StatelessWidget {
                   borderRadius: BorderRadius.circular(8),
                 ),
               ),
-              const SizedBox(height: Gap.s),
-              Text(label,
-                  style: type.rowMeta.copyWith(
-                      color: strong,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500)),
-            ],
-          ),
+            ),
+            const SizedBox(height: Gap.s),
+            // 标签不受柱子两侧留白的挤占，且永远只占一行：放不下也不折行。折了行
+            // 各列高度不一，柱子的底边就对不齐了。
+            Text(label,
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.visible,
+                style: type.rowMeta.copyWith(
+                    color: strong,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500)),
+          ],
         ),
       ),
     );

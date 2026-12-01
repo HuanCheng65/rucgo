@@ -232,6 +232,44 @@ void main() {
       expect(find.text('示例科研项目'), findsOneWidget);
     });
 
+    testWidgets('一年十二根柱子在窄屏上：标签一行写得下，柱子底边对齐', (tester) async {
+      // 2026-12-01 内测截图：「11月」「12月」被折成竖排逐字换行，柱子跟着高低错开。
+      final months = [
+        for (var i = 0; i < 12; i++)
+          if (DateTime(2025, 12 + i) case final d)
+            PayoutMonth(d.year, d.month, [
+              Payout(
+                year: d.year,
+                month: d.month,
+                category: '助学金',
+                project: '本科生副食补贴',
+                summary: '',
+                gross: 6000 * (1 + i % 3),
+                tax: 0,
+                deduction: 0,
+                net: 6000 * (1 + i % 3),
+                recordedOn: DateTime(d.year, d.month, 3),
+              ),
+            ]),
+      ].reversed.toList();
+      final fake = _FakeRepo(
+          fresh: FinanceRecord(fees: const [], payouts: months, fetchedAt: DateTime.now()));
+      await _show(tester, fake, const IncomePage(), width: 360);
+
+      final oneLine = tester.getSize(find.text('2')).height;
+      for (final m in months) {
+        expect(tester.getSize(find.text('${m.month}')).height, oneLine,
+            reason: '「${m.month}」折行了');
+      }
+      final bottoms = {
+        for (final e in find.byType(AnimatedContainer).evaluate())
+          tester.getRect(find.byWidget(e.widget)).bottom,
+      };
+      expect(bottoms, hasLength(1), reason: '柱子底边没对齐');
+      expect(find.text('12月'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('点一笔看详情：实发为主，再列应发、税额与出处', (tester) async {
       final fake = _FakeRepo(fresh: _record(DateTime.now()));
       await _show(tester, fake, const IncomePage());
@@ -311,8 +349,9 @@ class _FakeRepo implements FinanceRepository {
       throw StateError('替身里没有 ${invocation.memberName}');
 }
 
-Future<void> _show(WidgetTester tester, FinanceRepository repo, Widget page) async {
-  tester.view.physicalSize = const Size(390 * 3, 844 * 3);
+Future<void> _show(WidgetTester tester, FinanceRepository repo, Widget page,
+    {double width = 390}) async {
+  tester.view.physicalSize = Size(width * 3, 844 * 3);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(ProviderScope(
