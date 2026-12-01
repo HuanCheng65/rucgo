@@ -13,8 +13,8 @@ import '../async_view.dart';
 import '../settings/settings_widgets.dart';
 import 'assistant_labels.dart';
 
-/// 「授权」：办理方式四档，自动模式下的核对模型，始终允许的列表，底部一行不办理的事。
-/// 入口在助手设置里。改了就存。
+/// 「办理方式」：四档，自动模式下的核对模型，始终允许的列表，底部一行不办理的事。
+/// 入口在 Remi 设置的「授权」一组里。改了就存。
 class AuthorizationPage extends ConsumerWidget {
   const AuthorizationPage({super.key});
 
@@ -29,7 +29,7 @@ class AuthorizationPage extends ConsumerWidget {
     final settings = ref.watch(authSettingsProvider);
     return Scaffold(
       body: RucPage(
-        title: l10n.authTitle,
+        title: l10n.authModeGroup,
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
           RucAsync(
@@ -42,7 +42,6 @@ class AuthorizationPage extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   SettingsGroup(
-                    label: l10n.authModeGroup,
                     children: [
                       for (final mode in AuthMode.values)
                         SettingsChoiceTile(

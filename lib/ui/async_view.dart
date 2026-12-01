@@ -10,7 +10,7 @@ import '../l10n/l10n.dart';
 import '../net/http_client.dart';
 import '../state/dependencies.dart';
 import 'failure.dart';
-import 'me/me_page.dart';
+import 'settings/account_page.dart';
 import 'web_page.dart';
 
 /// 唤起 [system] 的登录；登录成功后让全应用的数据一起重取。
@@ -138,8 +138,7 @@ class RucDenied extends StatelessWidget {
       icon: Icons.block_rounded,
       text: l10n.accessDenied,
       actionLabel: l10n.actionSwitchIdentity,
-      onAction: () => Navigator.of(context)
-          .push(MaterialPageRoute<void>(builder: (_) => const MePage())),
+      onAction: () => AccountPage.open(context),
       secondaryLabel: l10n.actionCopyError,
       onSecondary: () async {
         final messenger = ScaffoldMessenger.of(context);

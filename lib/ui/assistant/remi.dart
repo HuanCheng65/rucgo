@@ -38,9 +38,22 @@ enum RemiMood {
 /// （用定时器到点再开），所以底栏上常驻一个、一长串已答完的回答各带一个也不费电。一开始就是完成或出错的，直接画落定的样子，不补放那一下。开了系统
 /// 的「减少动态效果」时只画各状态的静态样子，不转、不变形、不眨眼。
 class Remi extends StatefulWidget {
-  const Remi({super.key, required this.size, this.mood = RemiMood.idle, this.greetings = 0, this.level});
+  const Remi({
+    super.key,
+    required this.size,
+    this.mood = RemiMood.idle,
+    this.greetings = 0,
+    this.level,
+    this.face,
+    this.eyes,
+  });
 
   final double size;
+
+  /// 外形与眼睛的颜色，默认是文字主色与页面底色。放在深色方底上（设置首页那一
+  /// 行）时反过来取。
+  final Color? face;
+  final Color? eyes;
   final RemiMood mood;
 
   /// 在听时的音量，0 到 1：外形随它放大 0～3%。没有给的在听时不缩放。
@@ -118,7 +131,7 @@ class _RemiState extends State<Remi> with SingleTickerProviderStateMixin {
     return RepaintBoundary(
       child: CustomPaint(
         size: Size.square(widget.size),
-        painter: _RemiPainter(_motion, face: c.textPrimary, eyes: c.background),
+        painter: _RemiPainter(_motion, face: widget.face ?? c.textPrimary, eyes: widget.eyes ?? c.background),
       ),
     );
   }

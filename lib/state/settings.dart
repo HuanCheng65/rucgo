@@ -183,7 +183,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
     state = state.copyWith(brightenPayCode: value);
   }
 
-  /// 只改开关本身。开、关之前的那次验证由调用方（安全与隐私页）负责。
+  /// 只改开关本身。开、关之前的那次验证由调用方（校园卡设置页）负责。
   Future<void> setGuarded(AuthScope scope, bool on) async {
     await _prefs.setBool(SettingKeys.guard(scope), on);
     state = state.copyWith(

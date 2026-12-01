@@ -1,0 +1,595 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart' show CancelToken;
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../agent/chat.dart';
+import '../../agent/llm_client.dart';
+import '../../agent/sse.dart';
+import '../../design/components.dart';
+import '../../design/motion_kit.dart';
+import '../../design/page.dart';
+import '../../design/sheet.dart';
+import '../../design/tokens.dart';
+import '../../l10n/l10n.dart';
+import '../../state/assistant.dart';
+import '../../state/authorization.dart';
+import '../../state/voice.dart';
+import '../../voice/speech_client.dart';
+import '../settings/settings_widgets.dart';
+import 'assistant_labels.dart';
+import 'assistant_settings_page.dart' show llmProviderName;
+import 'voice_widgets.dart' show voiceFailure;
+
+/// Remi › 模型：服务商、接口地址、API Key、模型，底部测试连接。
+///
+/// 改了就存：选服务商、选模型时立刻存，输入框在离开这一页或测试连接前存。测试连接
+/// 同时识别一段内置的短录音，测的是语音输入此刻实际用的服务，两项结果分两行。
+class AssistantModelPage extends ConsumerStatefulWidget {
+  const AssistantModelPage({super.key, required this.initial});
+
+  /// 进来时的设置。思考与记忆不在这一页改，存的时候原样带上。
+  final AssistantConfig initial;
+
+  @override
+  ConsumerState<AssistantModelPage> createState() => _ModelPageState();
+}
+
+/// 测试连接的结果。
+sealed class _Test {
+  const _Test();
+}
+
+class _TestOk extends _Test {
+  const _TestOk(this.ms);
+  final int ms;
+}
+
+class _TestNoTools extends _Test {
+  const _TestNoTools();
+}
+
+/// 模型只能通过 Responses 接口调工具（OpenAI 的 GPT-6 Astra 等），这个客户端用的是
+/// Chat Completions。
+class _TestNeedsResponses extends _Test {
+  const _TestNeedsResponses(this.message);
+  final String message;
+}
+
+class _TestFailed extends _Test {
+  const _TestFailed(this.message);
+  final String message;
+}
+
+/// 语音识别那一项的测试结果：识别内置的一段短录音。
+sealed class _VoiceTest {
+  const _VoiceTest();
+}
+
+class _VoiceOk extends _VoiceTest {
+  const _VoiceOk(this.ms);
+  final int ms;
+}
+
+/// 通了，但那段录音没认出字。
+class _VoiceEmpty extends _VoiceTest {
+  const _VoiceEmpty();
+}
+
+/// 没填全（单独选的服务没填 Key、没选模型）。
+class _VoiceIncomplete extends _VoiceTest {
+  const _VoiceIncomplete();
+}
+
+class _VoiceFailed extends _VoiceTest {
+  const _VoiceFailed(this.error);
+  final Object error;
+}
+
+class _ModelPageState extends ConsumerState<AssistantModelPage> {
+  late LlmProvider _provider = widget.initial.provider;
+  late final _baseUrl = TextEditingController(text: widget.initial.llm.baseUrl);
+  late final _apiKey = TextEditingController(text: widget.initial.llm.apiKey);
+  late String _model = widget.initial.llm.model;
+  bool _showKey = false;
+  bool _testing = false;
+  _Test? _result;
+  _VoiceTest? _voiceResult;
+
+  /// 从服务端拉到的模型清单。没拉过、或者拉失败了是空：那时模型那一行照填的显示。
+  List<String>? _models;
+
+  /// 上一次去拉清单用的地址与 Key：没改就不重拉。
+  (String, String)? _fetchedFor;
+
+  /// 离开这一页时存：那时 ref 已经不能用了，先拿住。
+  late final _notifier = ref.read(assistantConfigProvider.notifier);
+  late final _voiceNotifier = ref.read(voiceConfigProvider.notifier);
+
+  AssistantConfig get _config => AssistantConfig(
+        provider: _provider,
+        memory: widget.initial.memory,
+        llm: LlmConfig(
+            baseUrl: _baseUrl.text, apiKey: _apiKey.text, model: _model, thinking: widget.initial.llm.thinking),
+      );
+
+  @override
+  void initState() {
+    super.initState();
+    _notifier;
+    _voiceNotifier;
+    _fetchModels();
+  }
+
+  /// 拉一遍服务端的模型清单。地址和 Key 都填了才拉；同一组地址与 Key 不重拉。
+  Future<void> _fetchModels() async {
+    final config = _config.llm;
+    final key = (config.baseUrl.trim(), config.apiKey.trim());
+    if (key.$1.isEmpty || key.$2.isEmpty || key == _fetchedFor) return;
+    _fetchedFor = key;
+    final List<String> models;
+    try {
+      models = await ref.read(modelListProvider)(config);
+    } on Object {
+      // 拉不到清单只是少了核对的依据，不是这一页的错误：照填的显示，不提示。真不
+      // 通的话「测试连接」会把服务端的原话报出来。
+      return;
+    }
+    // 拉的途中地址或 Key 又改了：这份清单已经不对应现在的服务。
+    if (!mounted || _fetchedFor != key) return;
+    setState(() => _models = models);
+  }
+
+  /// 地址或 Key 改完（离开输入框、按了完成）：换了服务就重拉清单。
+  void _connectionEdited() {
+    // 离开这一页时输入框也会失去焦点，那时已经由 dispose 存过了。
+    if (!mounted) return;
+    _notifier.save(_config);
+    _fetchModels();
+  }
+
+  @override
+  void dispose() {
+    _notifier.save(_config);
+    _baseUrl.dispose();
+    _apiKey.dispose();
+    super.dispose();
+  }
+
+  void _pickProvider(LlmProvider provider) {
+    setState(() {
+      _provider = provider;
+      _result = null;
+      // 自定义保留已经填的，由人自己改。
+      if (provider != LlmProvider.custom) {
+        _baseUrl.text = provider.baseUrl;
+        _model = provider.model;
+      }
+    });
+    _notifier.save(_config);
+    // 语音输入与对话相同时，识别模型跟着换成新服务商默认的那个。
+    final voice = ref.read(voiceConfigProvider).requireValue;
+    if (voice.service == VoiceService.same) {
+      setState(() => _voiceResult = null);
+      _voiceNotifier.save(VoiceConfig(service: voice.service, baseUrl: voice.baseUrl, apiKey: voice.apiKey));
+    }
+    // 另选的核对模型是原来那家的，换了服务商就回到与助手相同。
+    ref.read(authSettingsProvider.notifier).setCheckModel(null);
+    _fetchModels();
+  }
+
+  Future<void> _pickModel() async {
+    final l10n = L10n.of(context);
+    final picked = await showRucSheet<String>(
+      context: context,
+      builder: (_) => ModelSheet(config: _config.llm, current: _model, title: l10n.assistantModelSheetTitle),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _model = picked;
+      _result = null;
+    });
+    _notifier.save(_config);
+  }
+
+  Future<void> _test() async {
+    final config = _config.llm;
+    if (!config.complete) {
+      setState(() {
+        _result = const _TestFailed('');
+        _voiceResult = null;
+      });
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _testing = true;
+      _result = null;
+      _voiceResult = null;
+    });
+    await _notifier.save(_config);
+    // 语音识别与对话同时测，结果分两行。测的是语音输入此刻实际发往的服务。
+    final voice = _testVoice(ref.read(voiceConfigProvider).requireValue.resolve(_config));
+    final watch = Stopwatch()..start();
+    _Test result;
+    try {
+      result = await testConnection(ref.read(chatModelFactoryProvider)(config))
+          ? _TestOk(watch.elapsedMilliseconds)
+          : const _TestNoTools();
+    } on Object catch (error) {
+      // 测试连接要把任何失败原样告诉人：这一页存在的意义就是看清楚哪里不通。
+      if (!mounted) return;
+      result = error is LlmError && needsResponsesApi(error)
+          ? _TestNeedsResponses(error.message)
+          : _TestFailed(replyFailure(L10n.of(context), error));
+    }
+    final voiceResult = await voice;
+    if (!mounted) return;
+    setState(() {
+      _testing = false;
+      _result = result;
+      _voiceResult = voiceResult;
+    });
+  }
+
+  /// 识别内置的一段短录音（「明天有什么课」，1.4 秒）。
+  Future<_VoiceTest> _testVoice(SpeechConfig speech) async {
+    if (!speech.complete) return const _VoiceIncomplete();
+    final clip = await rootBundle.load('assets/agent/voice_test.wav');
+    final watch = Stopwatch()..start();
+    try {
+      final text = await ref.read(speechTranscriberProvider)(speech, clip.buffer.asUint8List(), CancelToken());
+      return text.isEmpty ? const _VoiceEmpty() : _VoiceOk(watch.elapsedMilliseconds);
+    } on Object catch (error) {
+      // 与对话那一项一样，把任何失败原样告诉人。
+      return _VoiceFailed(error);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final c = context.colors;
+    final t = context.type;
+    final result = _result;
+    return Scaffold(
+      body: RucPage(
+        title: l10n.assistantSettingsModel,
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        bottomBar: Padding(
+          padding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, Gap.l),
+          // 结果在按钮正上方原地展开：刚点完的人眼睛就在这里。
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              RucExpand(
+                open: result != null,
+                builder: (context) => Padding(
+                  padding: const EdgeInsets.fromLTRB(Gap.xs, 0, Gap.xs, Gap.m),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                  switch (result) {
+                    _TestOk(:final ms) => Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(Icons.check_rounded, size: 18, color: c.positive),
+                          const SizedBox(width: Gap.xs + 2),
+                          Expanded(child: Text(l10n.assistantTestOk(ms), style: t.rowMeta.copyWith(color: c.positive))),
+                        ],
+                      ),
+                    _TestNeedsResponses(:final message) => Text(
+                        l10n.assistantTestNeedsResponses(message),
+                        style: t.rowMeta.copyWith(color: c.brand),
+                      ),
+                    _TestNoTools() => Text(l10n.assistantTestNoTools, style: t.rowMeta.copyWith(color: c.warning)),
+                    _TestFailed(:final message) => Text(
+                        message.isEmpty ? l10n.assistantTestIncomplete : l10n.assistantTestFailed(message),
+                        style: t.rowMeta.copyWith(color: c.brand),
+                      ),
+                    null => const SizedBox.shrink(),
+                  },
+                  if (_voiceResult case final voice?)
+                    Padding(
+                      padding: const EdgeInsets.only(top: Gap.xs),
+                      child: switch (voice) {
+                        _VoiceOk(:final ms) => Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(Icons.check_rounded, size: 18, color: c.positive),
+                              const SizedBox(width: Gap.xs + 2),
+                              Expanded(child: Text(l10n.voiceTestOk(ms), style: t.rowMeta.copyWith(color: c.positive))),
+                            ],
+                          ),
+                        _VoiceEmpty() => Text(l10n.voiceTestEmpty, style: t.rowMeta.copyWith(color: c.warning)),
+                        _VoiceIncomplete() => Text(l10n.voiceTestIncomplete, style: t.rowMeta.copyWith(color: c.brand)),
+                        _VoiceFailed(:final error) => Text(
+                            l10n.voiceTestFailed(voiceFailure(l10n, error)),
+                            style: t.rowMeta.copyWith(color: c.brand),
+                          ),
+                      },
+                    ),
+                    ],
+                  ),
+                ),
+              ),
+              RucButton(label: l10n.assistantSettingsTest, primary: true, busy: _testing, onPressed: _test),
+            ],
+          ),
+        ),
+        padding: const EdgeInsets.only(bottom: Gap.xl),
+        children: [
+          SettingsHighlight(
+            searchKey: l10n.assistantSettingsProvider,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.s),
+              child: Text(l10n.assistantSettingsProvider, style: t.label),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: pageInset),
+            child: Wrap(
+              spacing: Gap.s,
+              runSpacing: Gap.s,
+              children: [
+                for (final p in LlmProvider.values)
+                  RucChip(label: llmProviderName(l10n, p), selected: p == _provider, onPressed: () => _pickProvider(p)),
+              ],
+            ),
+          ),
+          SettingsGroup(
+            label: l10n.assistantSettingsConnection,
+            footer: l10n.assistantSettingsNote,
+            children: [
+              SettingsInputRow(
+                label: l10n.assistantSettingsBaseUrl,
+                controller: _baseUrl,
+                keyboard: TextInputType.url,
+                onChanged: () => setState(() => _result = null),
+                onDone: _connectionEdited,
+              ),
+              SettingsInputRow(
+                label: l10n.assistantSettingsApiKey,
+                controller: _apiKey,
+                obscure: !_showKey,
+                onChanged: () => setState(() => _result = null),
+                onDone: _connectionEdited,
+                trailing: IconButton(
+                  tooltip: _showKey ? l10n.assistantSettingsHideKey : l10n.assistantSettingsShowKey,
+                  onPressed: () => setState(() => _showKey = !_showKey),
+                  icon: RucSwitcher(
+                    fast: true,
+                    alignment: Alignment.center,
+                    child: Icon(
+                      _showKey ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                      key: ValueKey(_showKey),
+                      size: 20,
+                      color: c.textTertiary,
+                    ),
+                  ),
+                ),
+              ),
+              SettingsHighlight(
+                searchKey: l10n.assistantSettingsModel,
+                child: RucFieldRow(
+                label: l10n.assistantSettingsModel,
+                // 拉到了清单而填的模型不在里面（改名、下线了）：当作没选，不替人挑。
+                value: _models?.contains(_model) ?? true ? _model : '',
+                placeholder: l10n.assistantSettingsModelNone,
+                onTap: _pickModel,
+              ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 服务端拒绝的原因是这个模型只能通过 Responses 接口调工具。
+///
+/// OpenAI 的文档写明 GPT-6 Astra、GPT-6.1 Sol 在 Chat Completions 里不能调工具，但没有
+/// 给出拒绝时的错误码与原话；这里按 400 且原话提到 Responses 来认。认不出的照常按
+/// 一般的失败显示原话，不会被吞掉。
+bool needsResponsesApi(LlmError error) =>
+    error.status == 400 && error.message.toLowerCase().contains('responses');
+
+/// 发一个带测试工具的请求：通了而且模型调用了那个工具，返回真；通了但模型只回了
+/// 文字，返回假；不通就把错误抛出来。
+Future<bool> testConnection(ChatModel model) async {
+  const ping = ToolSpec(
+    name: 'ping',
+    description: '测试连接时必须调用的工具。',
+    parameters: {'type': 'object', 'properties': {}},
+  );
+  final events = model.stream(
+    const [
+      ChatMessage.system('这是一次连接测试。请直接调用 ping 工具，不要回复文字。'),
+      ChatMessage.user('测试'),
+    ],
+    const [ping],
+    // 测试不会被中途停下。
+    cancelled: Completer<void>().future,
+  );
+  await for (final event in events) {
+    if (event case TurnEnd(:final toolCalls)) return toolCalls.any((c) => c.name == ping.name);
+  }
+  throw const LlmError('模型服务的回复没有结束就断开了');
+}
+
+/// 一行输入：左边名字，右边输入框（等宽字），可带一个尾巴（显示 API Key）。
+class SettingsInputRow extends StatelessWidget {
+  const SettingsInputRow({
+    super.key,
+    required this.label,
+    required this.controller,
+    required this.onChanged,
+    required this.onDone,
+    this.obscure = false,
+    this.keyboard,
+    this.trailing,
+  });
+
+  final String label;
+  final TextEditingController controller;
+  final VoidCallback onChanged;
+
+  /// 改完了：离开输入框或按了键盘上的完成。
+  final VoidCallback onDone;
+  final bool obscure;
+  final TextInputType? keyboard;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.type;
+    final c = context.colors;
+    return SettingsHighlight(
+      searchKey: label,
+      child: ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 52),
+      child: Padding(
+        padding: EdgeInsets.only(left: Gap.l, right: trailing == null ? Gap.l : Gap.xs),
+        child: Row(
+          children: [
+            Text(label, style: t.rowTitle),
+            const SizedBox(width: Gap.l),
+            Expanded(
+              child: Focus(
+                onFocusChange: (focused) {
+                  if (!focused) onDone();
+                },
+                child: TextField(
+                  controller: controller,
+                  obscureText: obscure,
+                  keyboardType: keyboard,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  textAlign: TextAlign.right,
+                  inputFormatters: [FilteringTextInputFormatter.deny(RegExp(r'\s'))],
+                  onChanged: (_) => onChanged(),
+                  style: t.body.copyWith(color: c.textSecondary),
+                  decoration: const InputDecoration.collapsed(hintText: ''),
+                  onSubmitted: (_) => onDone(),
+                ),
+              ),
+            ),
+            ?trailing,
+          ],
+        ),
+      ),
+      ),
+    );
+  }
+}
+
+/// 选模型：列出服务端的模型清单；取不到或是空的，就让人自己填。
+class ModelSheet extends ConsumerStatefulWidget {
+  const ModelSheet({super.key, required this.config, required this.current, required this.title, this.only});
+
+  final LlmConfig config;
+  final String current;
+  final String title;
+
+  /// 只列出这些（识别模型）。为空列出全部。
+  final bool Function(String model)? only;
+
+  @override
+  ConsumerState<ModelSheet> createState() => _ModelSheetState();
+}
+
+class _ModelSheetState extends ConsumerState<ModelSheet> {
+  late final Future<List<String>> _models = widget.config.baseUrl.trim().isEmpty || widget.config.apiKey.trim().isEmpty
+      ? Future.error(const LlmError(''))
+      : ref.read(modelListProvider)(widget.config).then((all) => [
+            for (final m in all)
+              if (widget.only?.call(m) ?? true) m,
+          ]);
+  late final _manual = TextEditingController(text: widget.current);
+
+  @override
+  void dispose() {
+    _manual.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final c = context.colors;
+    final t = context.type;
+    return FutureBuilder<List<String>>(
+      future: _models,
+      builder: (context, snapshot) {
+        final models = snapshot.data;
+        if (snapshot.connectionState != ConnectionState.done) {
+          return RucSheetFrame(title: widget.title, children: [RucMessage.loading()]);
+        }
+        if (models != null && models.isNotEmpty) {
+          return RucSheetFrame(
+            title: widget.title,
+            body: ListView.builder(
+              shrinkWrap: true,
+              padding: const EdgeInsets.fromLTRB(Gap.m, 0, Gap.m, Gap.xs),
+              itemCount: models.length,
+              itemBuilder: (context, i) => RucSheetGroupItem(
+                first: i == 0,
+                last: i == models.length - 1,
+                child: RucSheetOption(
+                  label: models[i],
+                  selected: models[i] == widget.current,
+                  onTap: () => Navigator.of(context).pop(models[i]),
+                ),
+              ),
+            ),
+          );
+        }
+        final error = snapshot.error;
+        final note = switch (error) {
+          LlmError(message: '') || null => l10n.assistantModelEmpty,
+          final error => l10n.assistantModelListFailed(replyFailure(l10n, error)),
+        };
+        return RucSheetFrame(
+          title: widget.title,
+          action: ListenableBuilder(
+            listenable: _manual,
+            builder: (context, _) => RucButton(
+              label: l10n.actionDone,
+              primary: true,
+              onPressed: _manual.text.trim().isEmpty ? null : () => Navigator.of(context).pop(_manual.text.trim()),
+            ),
+          ),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.s, Gap.m),
+              child: Text(note, style: t.rowMeta),
+            ),
+            Container(
+              height: 52,
+              padding: const EdgeInsets.symmetric(horizontal: Gap.l),
+              alignment: Alignment.centerLeft,
+              decoration: ShapeDecoration(
+                color: c.surfaceMuted,
+                shape: rucShape(Radii.concentric(Radii.sheet, Gap.m)),
+              ),
+              child: TextField(
+                controller: _manual,
+                autofocus: true,
+                autocorrect: false,
+                style: t.rowTitle,
+                decoration: InputDecoration.collapsed(
+                  hintText: l10n.assistantModelManual,
+                  hintStyle: t.rowTitle.copyWith(color: c.textTertiary),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}

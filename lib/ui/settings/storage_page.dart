@@ -55,7 +55,7 @@ class StoragePage extends ConsumerWidget {
                     children: [
                       for (final kind in LocalDataKind.values)
                         SettingsTile(
-                          title: _kindLabel(l10n, kind),
+                          title: storageKindLabel(l10n, kind),
                           onTap: kind == LocalDataKind.offline && usage[kind]! > 0
                               ? () => _clearOffline(context, ref)
                               : null,
@@ -75,12 +75,15 @@ class StoragePage extends ConsumerWidget {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(
                         pageInset, Gap.xxl, pageInset, 0),
-                    child: RucButton(
+                    child: SettingsHighlight(
+                      searchKey: l10n.storageClear,
+                      child: RucButton(
                       label: l10n.storageClear,
                       primary: true,
                       onPressed: total == 0
                           ? null
                           : () => _clear(context, ref, total),
+                    ),
                     ),
                   ),
                 ],
@@ -116,7 +119,7 @@ class StoragePage extends ConsumerWidget {
   }
 }
 
-String _kindLabel(L10n l10n, LocalDataKind kind) => switch (kind) {
+String storageKindLabel(L10n l10n, LocalDataKind kind) => switch (kind) {
       LocalDataKind.photos => l10n.storagePhotos,
       LocalDataKind.attachments => l10n.storageAttachments,
       LocalDataKind.timetables => l10n.storageTimetables,

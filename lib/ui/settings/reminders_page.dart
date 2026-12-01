@@ -4,7 +4,6 @@ import 'package:intl/intl.dart';
 
 import '../../design/components.dart';
 import '../../design/menu.dart';
-import '../../design/motion.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -13,7 +12,6 @@ import '../../reminders/reminder_settings.dart';
 import '../../state/dependencies.dart';
 import '../../state/reminders.dart';
 import '../card/card_format.dart';
-import 'home_widgets_sheet.dart';
 import 'settings_widgets.dart';
 
 /// 提醒：各类提醒的开关，按时刻的几类还有提前量。
@@ -68,7 +66,7 @@ class RemindersPage extends ConsumerWidget {
           ],
         ),
       );
-      return kind == focus ? _Spotlight(child: tile) : tile;
+      return kind == focus ? SettingsSpotlight(child: tile) : tile;
     }
 
     Widget threshold(ReminderKind kind, String title, String? below) {
@@ -138,54 +136,8 @@ class RemindersPage extends ConsumerWidget {
               ),
             ],
           ),
-          SettingsGroup(
-            label: l10n.widgetSectionLabel,
-            children: [
-              SettingsTile(
-                title: l10n.widgetAddTitle,
-                onTap: () => showHomeWidgetsSheet(context),
-              ),
-            ],
-          ),
         ],
       ),
-    );
-  }
-}
-
-/// 进页面时底色亮起、再慢慢褪掉的一行，指出从别处要找的那一项。
-class _Spotlight extends StatefulWidget {
-  const _Spotlight({required this.child});
-
-  final Widget child;
-
-  @override
-  State<_Spotlight> createState() => _SpotlightState();
-}
-
-class _SpotlightState extends State<_Spotlight> with SingleTickerProviderStateMixin {
-  // 前一段亮着不动（页面推进来、用户看到它），后一段褪掉。
-  late final AnimationController _fade = AnimationController(
-    vsync: this,
-    duration: Motion.page + const Duration(milliseconds: 2000),
-  )..forward();
-
-  @override
-  void dispose() {
-    _fade.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final tint = context.colors.brand.withValues(alpha: 0.12);
-    return AnimatedBuilder(
-      animation: _fade,
-      builder: (context, child) => ColoredBox(
-        color: Color.lerp(tint, tint.withValues(alpha: 0), const Interval(0.45, 1, curve: Curves.easeOut).transform(_fade.value))!,
-        child: child,
-      ),
-      child: widget.child,
     );
   }
 }

@@ -79,7 +79,7 @@ class TodaySettingsPage extends ConsumerWidget {
               SettingsTile(
                 title: l10n.todaySetCampus,
                 value: campusName(l10n, settings.campus),
-                onTap: () => push(const _CampusPage()),
+                onTap: () => push(const CampusPage()),
               ),
               SettingsSwitchTile(
                 title: l10n.todaySetShowScores,
@@ -219,8 +219,9 @@ enum _Group {
       };
 }
 
-class _CampusPage extends ConsumerWidget {
-  const _CampusPage();
+/// 设置 › 今天 › 校区。
+class CampusPage extends ConsumerWidget {
+  const CampusPage({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

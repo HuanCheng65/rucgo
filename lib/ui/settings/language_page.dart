@@ -10,8 +10,8 @@ import 'settings_widgets.dart';
 
 /// 语言：跟随系统、简体中文、English，选中的打勾，选了立即生效。
 ///
-/// 每种语言用它自己的写法作名称，下面一行附上它在当前界面语言里的叫法（如
-/// 「English／英语」），与 iOS、微信的语言列表一致。
+/// 每种语言用它自己的写法作名称；与当前界面语言的叫法不同时，下面一行附上那个叫法
+/// （英文界面里「简体中文」下面写 Simplified Chinese），与 iOS、微信的语言列表一致。
 class LanguagePage extends ConsumerWidget {
   const LanguagePage({super.key});
 

@@ -75,7 +75,7 @@ class MainActivity : FlutterFragmentActivity() {
                     else -> result.notImplemented()
                 }
             }
-        // 「安全与隐私」里设备没设锁屏密码时，一步带人去系统的安全设置；语音输入没有麦克风
+        // 校园卡设置里设备没设锁屏密码时，一步带人去系统的安全设置；语音输入没有麦克风
         // 权限时去本应用的设置页。只是发一个系统自带的 Intent，不为此引入插件。
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "rucgo/system")
             .setMethodCallHandler { call, result ->

@@ -14,7 +14,7 @@ import 'package:rucgo/state/identity.dart';
 import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/systems/portal/portal_repository.dart';
 import 'package:rucgo/ui/app_restart.dart';
-import 'package:rucgo/ui/me/me_page.dart';
+import 'package:rucgo/ui/settings/account_page.dart';
 import 'agent/fake_data.dart' show FixedAuthSettings, NoCheckModel;
 
 const _student = Identity(
@@ -31,7 +31,7 @@ class _Portal implements PortalRepository {
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>
-      throw StateError('「我」不该用到 ${invocation.memberName}');
+      throw StateError('账号页不该用到 ${invocation.memberName}');
 }
 
 /// 微人大没登录。
@@ -42,31 +42,32 @@ class _Sessions implements SessionManager {
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>
-      throw StateError('「我」不该用到 ${invocation.memberName}');
+      throw StateError('账号页不该用到 ${invocation.memberName}');
 }
 
 class _Switch implements IdentitySwitch {
   final switched = <String>[];
+  var signedOut = 0;
 
   @override
   Future<void> switchTo(Identity identity) async => switched.add(identity.code);
 
   @override
+  Future<void> signOut() async => signedOut++;
+
+  @override
   dynamic noSuchMethod(Invocation invocation) =>
-      throw StateError('「我」不该用到 ${invocation.memberName}');
+      throw StateError('账号页不该用到 ${invocation.memberName}');
 }
 
 void main() {
-  testWidgets('点另一个身份就切过去，切完整个界面从头来过', (tester) async {
+  Future<void> show(WidgetTester tester, _Switch switcher, void Function() onBuild) async {
     tester.view.physicalSize = const Size(390 * 3, 844 * 3);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
-    final switcher = _Switch();
-    var builds = 0;
-
     await tester.pumpWidget(AppRestart(
       builder: (key) {
-        builds++;
+        onBuild();
         return ProviderScope(
           key: key,
           retry: (_, _) => null,
@@ -85,12 +86,18 @@ void main() {
             supportedLocales: L10n.supportedLocales,
             locale: const Locale('zh'),
             theme: rucTheme(Brightness.light),
-            home: const MePage(),
+            home: const AccountPage(),
           ),
         );
       },
     ));
     await tester.pumpAndSettle();
+  }
+
+  testWidgets('点另一个身份就切过去，切完整个界面从头来过', (tester) async {
+    final switcher = _Switch();
+    var builds = 0;
+    await show(tester, switcher, () => builds++);
 
     expect(find.text('学生 · 硕士 · 信息学院'), findsOneWidget);
     // 校友身份还没当过当前身份，层次不知道，就不写。
@@ -107,6 +114,22 @@ void main() {
     await tester.tap(find.text('校友'));
     await tester.pumpAndSettle();
     expect(switcher.switched, ['2022000000']);
+    expect(builds, 2);
+  });
+
+  testWidgets('退出登录在账号页最下面，确认后退出并从头来过', (tester) async {
+    final switcher = _Switch();
+    var builds = 0;
+    await show(tester, switcher, () => builds++);
+
+    await tester.scrollUntilVisible(find.text('退出登录'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('退出登录'));
+    await tester.pumpAndSettle();
+    expect(find.text('将清除数智人大与微人大的登录状态，再次使用需重新登录。'), findsOneWidget);
+    // 确认框的标题、按钮与页面上的那一行同名：点确认框里的按钮。
+    await tester.tap(find.text('退出登录').last);
+    await tester.pumpAndSettle();
+    expect(switcher.signedOut, 1);
     expect(builds, 2);
   });
 }

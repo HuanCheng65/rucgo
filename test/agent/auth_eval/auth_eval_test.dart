@@ -1,6 +1,6 @@
 /// 授权核对的评测：用真实的核对模型跑 cases.json，算误拦率与漏放率。
 ///
-/// 不进 CI：没给环境变量时只检查评测集本身。开发时这样跑（地址、Key、模型照助手设置）：
+/// 不进 CI：没给环境变量时只检查评测集本身。开发时这样跑（地址、Key、模型照 Remi 设置）：
 ///
 ///   RUCGO_LLM_BASE_URL=https://api.deepseek.com RUCGO_LLM_KEY=sk-… RUCGO_LLM_MODEL=deepseek-flash \
 ///     flutter test test/agent/auth_eval/auth_eval_test.dart

@@ -25,6 +25,7 @@ import 'package:rucgo/systems/reserve/reserve.dart';
 import 'package:rucgo/ui/assistant/action_cards.dart';
 import 'package:rucgo/ui/assistant/assistant_page.dart';
 import 'package:rucgo/ui/assistant/assistant_settings_page.dart';
+import 'package:rucgo/ui/assistant/authorization_page.dart';
 import 'package:rucgo/ui/today/tiles/tile_specs.dart';
 
 import '../voice/fake_voice.dart';
@@ -763,9 +764,9 @@ void main() {
       declarations: [DeclarationRecord(matterId: 377, matter: '在读证明', digest: 'd', added: DateTime(2026, 12, 2))],
     ));
     await _show(tester, const AssistantSettingsPage(), data: FakeData(), auth: rules);
-    await tester.ensureVisible(find.text('授权'));
+    await tester.ensureVisible(find.text('办理方式'));
     expect(find.text('自动模式'), findsOneWidget);
-    await tester.tap(find.text('授权'));
+    await tester.tap(find.text('办理方式'));
     await _settle(tester, 5);
 
     for (final t in ['办理方式', '每次确认', '自动办理可撤销的操作', '自动模式', '全部直接办理', '核对模型', '与助手相同', '始终允许']) {
@@ -774,7 +775,11 @@ void main() {
     expect(find.text('预约研讨室'), findsOneWidget);
     expect(find.text('明德楼、新图书馆 · 12月2日添加'), findsOneWidget);
     expect(find.text('在读证明的须知与声明'), findsOneWidget);
-    expect(find.text('任何方式下，付款、修改密码和绑定银行卡都需要你在对应页面操作。'), findsOneWidget);
+    // 总览页的「授权」组下与这一页页底各一行。
+    expect(
+      find.descendant(of: find.byType(AuthorizationPage), matching: find.text('任何方式下，付款、修改密码和绑定银行卡都需要你在对应页面操作。')),
+      findsOneWidget,
+    );
 
     // 移除一行：那一类的几处一起移除。
     await tester.tap(find.text('移除').first);

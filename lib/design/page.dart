@@ -59,7 +59,7 @@ class RucPage extends StatefulWidget {
   /// 如办事大厅的事项与申请：用页面标题的字号要占三四行。
   final bool longTitle;
 
-  /// 换掉大标题那一行文字，如「我」页的头像与姓名。[title] 仍是收起后顶栏里的
+  /// 换掉大标题那一行文字，如账号页的头像与姓名。[title] 仍是收起后顶栏里的
   /// 那个小标题。
   final Widget? largeTitle;
 

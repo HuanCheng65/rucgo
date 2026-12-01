@@ -14,11 +14,10 @@ import '../../systems/portal/identity.dart';
 import '../app_restart.dart';
 import '../async_view.dart';
 import '../failure.dart';
-import '../settings/settings_page.dart';
-import '../settings/settings_widgets.dart';
+import 'settings_widgets.dart';
 
 /// 圆形头像：用户在门户里设的头像；还没取到时是姓名的第一个字，深底白字。
-/// 「今天」页右上角与「我」页顶上共用。
+/// 「今天」页右上角、设置首页的账号卡与账号页顶上共用。
 class ProfileAvatar extends ConsumerWidget {
   const ProfileAvatar({super.key, this.size = 44});
 
@@ -57,21 +56,66 @@ class ProfileAvatar extends ConsumerWidget {
   }
 }
 
-/// 「我」：当前身份、换身份、两套账号的登录状态，底下一行进「设置」。
-///
-/// 这页只回答「我是谁、登着哪些账号」。App 怎么工作（外观、存储、调试、退出登录）
-/// 归「设置」。
-///
-/// 从「今天」页右上角的头像进来。换身份是整个应用的事，换完整个界面从头来过，
-/// 见 [IdentitySwitch]。
-class MePage extends ConsumerStatefulWidget {
-  const MePage({super.key});
+/// 设置首页的账号卡：头像、姓名、身份类别 · 学院，点进账号页。
+class AccountCard extends ConsumerWidget {
+  const AccountCard({super.key});
 
   @override
-  ConsumerState<MePage> createState() => _MePageState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.colors;
+    final t = context.type;
+    final current = ref.watch(accountProvider).value?.current;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(pageInset, Gap.l, pageInset, 0),
+      child: Material(
+        color: c.surface,
+        shape: rucShape(Radii.card),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => AccountPage.open(context),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.m + 2),
+            child: Row(
+              children: [
+                const ProfileAvatar(size: 56),
+                const SizedBox(width: Gap.m + 2),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(current?.name ?? '', style: t.barTitle),
+                      if (current != null)
+                        Text([current.category, current.orgName].join(' · '),
+                            style: t.rowMeta.copyWith(color: c.textSecondary)),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: Gap.s),
+                Icon(Icons.chevron_right_rounded, size: 22, color: c.textTertiary),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
-class _MePageState extends ConsumerState<MePage> {
+/// 账号：当前身份、换身份、两套账号的登录状态，最下面退出登录。
+///
+/// 从设置首页顶上的账号卡进来。换身份是整个应用的事，换完整个界面从头来过，见
+/// [IdentitySwitch]。
+class AccountPage extends ConsumerStatefulWidget {
+  const AccountPage({super.key});
+
+  static Future<void> open(BuildContext context) => Navigator.of(context)
+      .push(MaterialPageRoute<void>(builder: (_) => const AccountPage()));
+
+  @override
+  ConsumerState<AccountPage> createState() => _AccountPageState();
+}
+
+class _AccountPageState extends ConsumerState<AccountPage> {
   /// 正在切过去的那个身份。切换期间整组不能再点。
   String? _switching;
 
@@ -101,18 +145,27 @@ class _MePageState extends ConsumerState<MePage> {
     }
   }
 
+  Future<void> _signOut() async {
+    final l10n = L10n.of(context);
+    final ok = await showRucConfirm(
+      context,
+      title: l10n.meSignOutTitle,
+      body: l10n.meSignOutBody,
+      confirm: l10n.meSignOut,
+      dismiss: l10n.actionCancel,
+      destructive: true,
+    );
+    if (!ok || !mounted) return;
+    await ref.read(identitySwitchProvider).signOut();
+    if (mounted) AppRestart.restart(context);
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     final t = context.type;
     final account = ref.watch(accountProvider);
     final current = account.value?.current;
-
-    Widget label(String text) => Padding(
-          padding: const EdgeInsets.fromLTRB(
-              pageInset + Gap.xs, Gap.xl, pageInset, Gap.s),
-          child: Text(text, style: t.label),
-        );
 
     Widget grouped(List<Widget> rows) => Column(children: [
           for (final (i, row) in rows.indexed)
@@ -150,100 +203,59 @@ class _MePageState extends ConsumerState<MePage> {
         },
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
-          label(l10n.meIdentities),
+          SettingsHighlight(
+            searchKey: l10n.meIdentities,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  pageInset + Gap.xs, Gap.xl, pageInset, Gap.s),
+              child: Text(l10n.meIdentities, style: t.label),
+            ),
+          ),
           RucAsync(
             value: account,
             onRetry: () => ref.invalidate(accountProvider),
             data: (account) => grouped([
               for (final identity in account.identities)
-                _IdentityRow(
-                  identity: identity,
-                  current: identity.code == account.currentCode,
+                SettingsChoiceTile(
+                  title: identity.category,
+                  // 层次只有当过当前身份的才知道，不知道就不写。
+                  subtitle: [?identity.levelText, identity.code, identity.orgName]
+                      .join(' · '),
+                  selected: identity.code == account.currentCode,
                   busy: _switching == identity.code,
-                  onTap: identity.code == account.currentCode ||
-                          _switching != null
-                      ? null
-                      : () => _switchTo(identity),
+                  // 当前那个点了没用；切换期间整组不能再点，但不灰掉。
+                  onTap: () {
+                    if (identity.code != account.currentCode && _switching == null) {
+                      _switchTo(identity);
+                    }
+                  },
                 ),
             ]),
           ),
-          label(l10n.meSignIn),
-          grouped([
-            _LoginRow(
-              title: casProvider.label(l10n),
-              state: account.whenData((_) => true),
-              system: portalSystem,
-            ),
-            _LoginRow(
-              title: tiupProvider.label(l10n),
-              state: ref.watch(campusSignedInProvider),
-              system: campusSystem,
-            ),
-          ]),
-          const SizedBox(height: Gap.l),
-          grouped([
-            SettingsCategoryRow(
-              icon: Icons.settings_outlined,
-              title: l10n.settingsTitle,
-              onTap: () => SettingsPage.open(context),
-            ),
-          ]),
-        ],
-      ),
-    );
-  }
-}
-
-class _IdentityRow extends StatelessWidget {
-  const _IdentityRow({
-    required this.identity,
-    required this.current,
-    required this.busy,
-    required this.onTap,
-  });
-
-  final Identity identity;
-  final bool current;
-  final bool busy;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final t = context.type;
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding:
-            const EdgeInsets.symmetric(horizontal: Gap.l + 2, vertical: Gap.m),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(identity.category, style: t.rowTitle),
-                  const SizedBox(height: 2),
-                  // 层次只有当过当前身份的才知道，不知道就不写。
-                  Text(
-                      [?identity.levelText, identity.code, identity.orgName]
-                          .join(' · '),
-                      style: t.rowMeta.copyWith(color: c.textSecondary)),
-                ],
+          SettingsGroup(
+            label: l10n.meSignIn,
+            children: [
+              _LoginRow(
+                title: casProvider.label(l10n),
+                state: account.whenData((_) => true),
+                system: portalSystem,
               ),
+              _LoginRow(
+                title: tiupProvider.label(l10n),
+                state: ref.watch(campusSignedInProvider),
+                system: campusSystem,
+              ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(pageInset, Gap.xxl, pageInset, 0),
+            // 整行宽的白底按钮，与各组同宽。不用人大红：红色留给钱。
+            child: SettingsHighlight(
+              searchKey: l10n.meSignOut,
+              child: RucButton(label: l10n.meSignOut, onPressed: _signOut),
             ),
-            SizedBox(
-              width: 22,
-              height: 22,
-              child: busy
-                  ? const CircularProgressIndicator(strokeWidth: 2)
-                  : current
-                      ? Icon(Icons.check_circle_rounded, color: c.textPrimary)
-                      : Icon(Icons.radio_button_unchecked_rounded,
-                          color: c.textTertiary),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -272,7 +284,7 @@ class _LoginRow extends ConsumerWidget {
     final expired = state.error is SessionExpired || state.value == false;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(Gap.l + 2, Gap.s, Gap.s, Gap.s),
+      padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.s, Gap.s),
       child: SizedBox(
         height: 36,
         child: Row(

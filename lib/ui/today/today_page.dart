@@ -16,7 +16,8 @@ import '../../state/onboarding.dart';
 import '../../state/term_calendar.dart';
 import '../../state/tile_grid.dart';
 import '../../state/today_tiles.dart';
-import '../me/me_page.dart';
+import '../settings/account_page.dart';
+import '../settings/settings_page.dart';
 import 'tile_tip.dart';
 import 'today_glance.dart';
 import 'today_now.dart';
@@ -172,13 +173,12 @@ class _TodayPageState extends ConsumerState<TodayPage> {
               onPressed: () => _setEditing(false),
             )
           else ...[
-            // 「我」：身份、登录状态、退出。原型里一开始就在这个位置。
+            // 头像进设置：账号在设置首页最上面一张卡里。
             Tooltip(
-              message: l10n.meEntry,
+              message: l10n.settingsTitle,
               child: InkWell(
                 customBorder: const CircleBorder(),
-                onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(builder: (_) => const MePage())),
+                onTap: () => SettingsPage.open(context),
                 child: const Padding(
                   padding: EdgeInsets.symmetric(horizontal: Gap.xs),
                   child: ProfileAvatar(size: 36),

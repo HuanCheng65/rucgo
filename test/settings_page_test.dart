@@ -13,13 +13,31 @@ import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/settings.dart';
 import 'package:rucgo/state/snapshots.dart';
 import 'package:rucgo/systems/local_data.dart';
+import 'package:rucgo/agent/llm_client.dart';
+import 'package:rucgo/agent/sse.dart' show LlmError;
+import 'package:rucgo/agent/memory.dart';
+import 'package:rucgo/auth/session_manager.dart';
+import 'package:rucgo/auth/topology.dart';
+import 'package:rucgo/net/http_client.dart';
+import 'package:rucgo/state/assistant.dart';
+import 'package:rucgo/state/auth.dart';
+import 'package:rucgo/state/authorization.dart';
+import 'package:rucgo/state/voice.dart';
+import 'package:rucgo/systems/portal/identity.dart';
+import 'package:rucgo/systems/portal/portal_repository.dart';
+import 'package:rucgo/ui/settings/account_page.dart';
 import 'package:rucgo/ui/settings/settings_page.dart';
+import 'package:rucgo/ui/settings/settings_search.dart';
+import 'package:rucgo/ui/settings/settings_widgets.dart';
 import 'package:rucgo/ui/settings/storage_page.dart';
 
+import 'agent/fake_data.dart' show FixedAuthSettings, NoCheckModel;
+import 'support/auth.dart';
 import 'support/calendar.dart';
 import 'support/reminders.dart';
 import 'support/settings.dart';
 import 'support/update.dart';
+import 'voice/fake_voice.dart';
 
 /// 设置页渲染一遍，并守住几件事：外观、语言改了立即生效；存储空间按目录量出来的
 /// 大小显示。
@@ -48,6 +66,38 @@ class _FixedUsage implements LocalDataUsage {
       };
 }
 
+const _student = Identity(
+  code: '2026000000', name: '某某', category: '学生', alumni: false,
+  orgCode: '101700', orgName: '信息学院', levelText: '硕士');
+
+class _Portal implements PortalRepository {
+  @override
+  Future<Account> account() async => const Account(identities: [_student], currentCode: '2026000000');
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw StateError('设置页不该用到 ${invocation.memberName}');
+}
+
+class _Sessions implements SessionManager {
+  @override
+  Future<Never> probe(RemoteSystem system, {List<String>? hops, bool refresh = true}) async =>
+      throw SessionExpired(system, system.probe, system.probe);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw StateError('设置页不该用到 ${invocation.memberName}');
+}
+
+class _Chat extends AssistantConfigNotifier {
+  @override
+  Future<AssistantConfig> build() async => const AssistantConfig(
+        provider: LlmProvider.deepseek,
+        llm: LlmConfig(baseUrl: 'https://api.deepseek.com', apiKey: 'sk-test', model: 'deepseek-flash'),
+      );
+
+  @override
+  Future<void> save(AssistantConfig config) async => state = AsyncData(config);
+}
+
 void main() {
 
   late _Snapshots snapshots;
@@ -60,6 +110,18 @@ void main() {
     await tester.pumpWidget(ProviderScope(
       retry: (_, _) => null,
       overrides: [
+        preferencesProvider.overrideWithValue(MemoryPrefs()),
+        portalRepositoryProvider.overrideWithValue(_Portal()),
+        sessionManagerProvider.overrideWithValue(_Sessions()),
+        authGateProvider.overrideWithValue(AuthGate(FakeAuth())),
+        assistantConfigProvider.overrideWith(_Chat.new),
+        voiceConfigProvider.overrideWith(() => FixedVoiceConfig(sameAsChat)),
+        assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
+        conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
+        authLogProvider.overrideWithValue(MemoryAuthLog()),
+        authSettingsProvider.overrideWith(FixedAuthSettings.new),
+        checkModelFactoryProvider.overrideWithValue((_) => const NoCheckModel()),
+        modelListProvider.overrideWithValue((_) async => throw const LlmError('offline')),
         settingsProvider.overrideWith(MemorySettings.new),
         fixedUpdate(),
         localDataUsageProvider.overrideWithValue(_FixedUsage()),
@@ -97,34 +159,123 @@ void main() {
     return ProviderScope.containerOf(tester.element(find.byType(SettingsPage)));
   }
 
-  testWidgets('一级只有类别，右侧给出当前取值', (tester) async {
+  testWidgets('首页：搜索框、账号卡、四组类别，右侧给出当前取值', (tester) async {
     await show(tester);
 
-    for (final title in ['今天', '提醒', '日历同步', '外观', '语言', '存储空间', '校园卡', '调试', '关于 RUCGo']) {
-      expect(find.text(title), findsOneWidget);
+    expect(find.text('搜索'), findsOneWidget);
+    expect(find.text('某某'), findsOneWidget);
+    expect(find.text('学生 · 信息学院'), findsOneWidget);
+    for (final title in ['提醒', '日历同步', '桌面小组件', '今天', 'Remi', '校园卡', '外观', '语言', '存储空间', '关于 RUCGo']) {
+      expect(find.text(title), findsOneWidget, reason: title);
     }
+    // 退出登录、调试、安全与隐私都不在首页了。
+    for (final title in ['退出登录', '调试', '安全与隐私']) {
+      expect(find.text(title), findsNothing, reason: title);
+    }
+    expect(find.text('DeepSeek · deepseek-flash'), findsOneWidget);
     expect(find.text('跟随系统'), findsNWidgets(2));
     expect(find.text('3.8 MB'), findsOneWidget);
-    // 提醒默认开着上课、考试、预约、活动、电量、申请有结果六项，余额低默认关。
-    expect(find.text('已开启 6 项'), findsOneWidget);
+    // 提醒默认开着上课、考试、预约、活动、电量、申请有结果六项，余额低默认关；这个
+    // 身份是研究生，还有新成绩一项。
+    expect(find.text('已开启 7 项'), findsOneWidget);
     expect(find.text('1.0.0'), findsOneWidget);
     expect(find.byType(Switch), findsNothing);
   });
 
-  testWidgets('关掉跟随系统就固定成眼下的样子，再点深色立即变深', (tester) async {
+  testWidgets('点账号卡进账号页：身份、登录，最下面退出登录', (tester) async {
+    await show(tester);
+    await tester.tap(find.text('某某'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AccountPage), findsOneWidget);
+    expect(find.text('身份'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('退出登录'), 200, scrollable: find.byType(Scrollable).last);
+    expect(find.text('退出登录'), findsOneWidget);
+  });
+
+  testWidgets('校园卡开了验证时取值写「验证 N 项」', (tester) async {
+    final container = await show(tester);
+    await container.read(settingsProvider.notifier).setGuarded(AuthScope.payCode, true);
+    await tester.pumpAndSettle();
+    expect(find.text('验证 1 项'), findsOneWidget);
+  });
+
+  testWidgets('外观三档单选，选深色立即变深', (tester) async {
     final container = await show(tester);
     await tester.tap(find.text('外观'));
     await tester.pumpAndSettle();
-
-    await tester.tap(find.text('跟随系统'));
-    await tester.pumpAndSettle();
-    expect(container.read(settingsProvider).theme, ThemeMode.light);
 
     await tester.tap(find.text('深色'));
     await tester.pumpAndSettle();
     expect(container.read(settingsProvider).theme, ThemeMode.dark);
     expect(Theme.of(tester.element(find.text('深色'))).brightness,
         Brightness.dark);
+
+    await tester.tap(find.text('跟随系统'));
+    await tester.pumpAndSettle();
+    expect(container.read(settingsProvider).theme, ThemeMode.system);
+  });
+
+  group('搜索', () {
+    testWidgets('输入时分组收起，列出设置项与所在位置；点了跳过去并指出那一行', (tester) async {
+      await show(tester);
+      await tester.enterText(find.byType(TextField), '显示内容');
+      await tester.pumpAndSettle();
+      expect(find.text('提醒'), findsNothing);
+      expect(find.text('某某'), findsNothing);
+      expect(find.text('显示内容'), findsWidgets);
+      expect(find.text('今天'), findsOneWidget);
+
+      await tester.tap(find.text('今天'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(SettingsSpotlight), findsOneWidget);
+      expect(find.descendant(of: find.byType(SettingsSpotlight), matching: find.text('显示内容')), findsOneWidget);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('按所在位置也搜得到：「调试」列出调试页里的各项', (tester) async {
+      await show(tester);
+      await tester.enterText(find.byType(TextField), '调试');
+      await tester.pumpAndSettle();
+      expect(find.text('会话调试'), findsOneWidget);
+      expect(find.text('关于 RUCGo › 调试'), findsWidgets);
+    });
+
+    testWidgets('没有对得上的写「无匹配的设置项」；清空后分组回来', (tester) async {
+      await show(tester);
+      await tester.enterText(find.byType(TextField), '不存在的设置');
+      await tester.pumpAndSettle();
+      expect(find.text('无匹配的设置项'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), '');
+      await tester.pumpAndSettle();
+      expect(find.text('提醒'), findsOneWidget);
+    });
+
+    testWidgets('索引里的每一项都能跳到所在的页并找到那一行', (tester) async {
+      final container = await show(tester);
+      // 有效期、日历的同步内容只在开着时显示，也一并核对。
+      await container.read(settingsProvider.notifier).setGuarded(AuthScope.cardFace, true);
+      await tester.pumpAndSettle();
+      final context = tester.element(find.byType(SettingsPage));
+      final entries = settingsIndex(L10n.of(context), container.read);
+      expect(entries.length, greaterThan(60));
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      for (final e in entries) {
+        if (e.page == null) continue;
+        e.go(context);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        final where = '${e.path.join(' › ')} › ${e.title}';
+        expect(find.byType(SettingsSpotlight), findsOneWidget, reason: where);
+        expect(
+          find.descendant(of: find.byType(SettingsSpotlight), matching: find.textContaining(e.title)),
+          findsWidgets,
+          reason: where,
+        );
+        navigator.pop();
+        await tester.pumpAndSettle();
+      }
+    });
   });
 
   testWidgets('选了 English，界面立即换成英文', (tester) async {

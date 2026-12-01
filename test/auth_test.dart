@@ -6,7 +6,7 @@ import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/state/auth.dart';
 import 'package:rucgo/state/settings.dart';
-import 'package:rucgo/ui/settings/security_page.dart';
+import 'package:rucgo/ui/settings/card_settings_page.dart';
 
 import 'support/auth.dart';
 import 'support/settings.dart';
@@ -78,7 +78,7 @@ void main() {
     });
   });
 
-  group('安全与隐私页', () {
+  group('校园卡设置页', () {
     Future<ProviderContainer> show(WidgetTester tester, FakeAuth auth) async {
       tester.view.physicalSize = const Size(390 * 3, 844 * 3);
       tester.view.devicePixelRatio = 3;
@@ -94,11 +94,11 @@ void main() {
           supportedLocales: L10n.supportedLocales,
           locale: const Locale('zh'),
           theme: rucTheme(Brightness.light),
-          home: const SecurityPage(),
+          home: const CardSettingsPage(),
         ),
       ));
       await tester.pumpAndSettle();
-      return ProviderScope.containerOf(tester.element(find.byType(SecurityPage)));
+      return ProviderScope.containerOf(tester.element(find.byType(CardSettingsPage)));
     }
 
     testWidgets('开一项要先过验证；取消就还是关着', (tester) async {
@@ -116,12 +116,23 @@ void main() {
       expect(container.read(settingsProvider).guarded, {AuthScope.payCode});
     });
 
-    testWidgets('一项都没开时，有效期选不了', (tester) async {
-      final container = await show(tester, FakeAuth());
+    testWidgets('一项都没开时不显示有效期；开了一项才出现，选了就存', (tester) async {
+      final container = await show(tester, FakeAuth()..answer = true);
+      expect(find.text('每次都验证'), findsNothing);
 
+      await tester.tap(find.text('出示卡面'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('每次都验证'));
       await tester.pumpAndSettle();
-      expect(container.read(settingsProvider).grace, AuthGrace.oneMinute);
+      expect(container.read(settingsProvider).grace, AuthGrace.always);
+    });
+
+    testWidgets('出示校园码时调高亮度在「校园码」一组里', (tester) async {
+      final container = await show(tester, FakeAuth());
+      expect(find.text('校园码'), findsOneWidget);
+      await tester.tap(find.text('出示校园码时调高亮度'));
+      await tester.pumpAndSettle();
+      expect(container.read(settingsProvider).brightenPayCode, isFalse);
     });
 
     testWidgets('设备没设锁屏密码：说明原因，开关全灰', (tester) async {

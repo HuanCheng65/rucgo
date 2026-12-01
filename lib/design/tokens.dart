@@ -106,6 +106,7 @@ class RucColors extends ThemeExtension<RucColors> {
     required this.onElectricity,
     required this.water,
     required this.courses,
+    required this.settings,
   });
 
   /// 页面底色。
@@ -160,6 +161,9 @@ class RucColors extends ThemeExtension<RucColors> {
   /// [CoursePalette]，是为了让组件照旧「取到的就是当前主题那一套」，不必自己判断。
   final List<CourseTint> courses;
 
+  /// 设置首页各类的方底颜色，见 [SettingsHues]。与 [courses] 同理放在这里。
+  final SettingsHues settings;
+
   /// 底色比磁贴深一档，磁贴靠这一档色差浮起来，不用阴影也不用描边。
   static const light = RucColors(
     background: Color(0xFFEEECE8),
@@ -183,6 +187,7 @@ class RucColors extends ThemeExtension<RucColors> {
     onElectricity: Color(0xFF3F2C08),
     water: Color(0xFF1F7C75),
     courses: CoursePalette.light,
+    settings: SettingsHues.light,
   );
 
   static const dark = RucColors(
@@ -207,6 +212,7 @@ class RucColors extends ThemeExtension<RucColors> {
     onElectricity: Color(0xFFF2DFC2),
     water: Color(0xFF7AD8CF),
     courses: CoursePalette.dark,
+    settings: SettingsHues.dark,
   );
 
   /// 反色：表面用正文色，字用表面色。「今天」页磁贴进入「紧急」时整块换成它，
@@ -231,6 +237,7 @@ class RucColors extends ThemeExtension<RucColors> {
         onElectricity: onElectricity,
         water: water,
         courses: courses,
+        settings: settings,
       );
 
   @override
@@ -240,6 +247,72 @@ class RucColors extends ThemeExtension<RucColors> {
   @override
   RucColors lerp(ThemeExtension<RucColors>? other, double t) =>
       t < 0.5 ? this : (other as RucColors? ?? this);
+}
+
+// ---------------------------------------------------------------------------
+// 设置分类色
+// ---------------------------------------------------------------------------
+
+/// 设置首页每一类的圆角方底颜色，上面压白色实心图标。
+///
+/// 一级页是用来找的：颜色比图标形状更快被认出来，iOS 设置也是这么做的。颜色只分
+/// 类别、不表示状态，所以不与 [RucColors.brand]、[RucColors.warning] 这些语义色
+/// 共用；校园卡借人大红，是因为卡面本来就是这个颜色。外观、存储空间、关于这几类
+/// 没有可借的颜色，用灰。
+///
+/// 两条要求两套都满足：白色图标压在方底上不低于 3:1（非文字图形的下限），方底
+/// 与所在分组的 [RucColors.surface] 之间也不低于 3:1，否则深色主题下灰色方底会
+/// 融进分组。深色一套因此把人大红与几种灰提亮了一档。
+@immutable
+class SettingsHues {
+  const SettingsHues({
+    required this.reminders,
+    required this.calendar,
+    required this.widgets,
+    required this.today,
+    required this.card,
+    required this.appearance,
+    required this.language,
+    required this.storage,
+    required this.about,
+  });
+
+  final Color reminders;
+  final Color calendar;
+  final Color widgets;
+  final Color today;
+  final Color card;
+  final Color appearance;
+  final Color language;
+  final Color storage;
+  final Color about;
+
+  /// 方底上的图标色，两套相同。
+  static const glyph = Color(0xFFFFFFFF);
+
+  static const light = SettingsHues(
+    reminders: Color(0xFFC9742A),
+    calendar: Color(0xFF3D6FB5),
+    widgets: Color(0xFF5E5BC4),
+    today: Color(0xFF2E7A4E),
+    card: Color(0xFF8C1D24),
+    appearance: Color(0xFF4D4A47),
+    language: Color(0xFF2F7E9A),
+    storage: Color(0xFF77706A),
+    about: Color(0xFF77706A),
+  );
+
+  static const dark = SettingsHues(
+    reminders: Color(0xFFC8732B),
+    calendar: Color(0xFF4479C4),
+    widgets: Color(0xFF6865D0),
+    today: Color(0xFF2F8152),
+    card: Color(0xFFBE3B46),
+    appearance: Color(0xFF6E6A66),
+    language: Color(0xFF2F86A3),
+    storage: Color(0xFF7A746E),
+    about: Color(0xFF7A746E),
+  );
 }
 
 // ---------------------------------------------------------------------------

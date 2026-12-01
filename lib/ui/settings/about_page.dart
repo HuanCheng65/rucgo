@@ -10,9 +10,11 @@ import '../../state/settings.dart';
 import '../../update/update_provider.dart';
 import '../../update/update_state.dart';
 import '../update/update_sheet.dart';
+import 'debug_page.dart';
 import 'settings_widgets.dart';
 
-/// 关于：图标、名称、版本，下面是「数据说明」与「开源许可」。
+/// 关于：图标、名称、版本，下面是检查更新、「数据说明」与「开源许可」；最下面单独
+/// 一组「调试」，平时用不上，不占设置首页的位置。
 class AboutPage extends ConsumerWidget {
   const AboutPage({super.key});
 
@@ -66,6 +68,13 @@ class AboutPage extends ConsumerWidget {
                   ),
                 ),
               ),
+            ),
+          ]),
+          SettingsGroup(children: [
+            SettingsTile(
+              title: l10n.settingsDebug,
+              onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const DebugPage())),
             ),
           ]),
         ],

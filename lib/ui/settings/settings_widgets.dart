@@ -53,9 +53,10 @@ class SettingsGroup extends StatelessWidget {
   }
 }
 
-/// 设置首页的一类：图标、名称、当前取值、›。
+/// 设置首页的一类：彩色圆角方底上的白色实心图标、名称、当前取值、›。
 ///
-/// 只有首页这一层带图标，帮人一眼找到类别；进了二级页全是设置项，不再带图标。
+/// 只有首页这一层带图标，帮人一眼找到类别；进了二级页全是设置项，不再带图标。方
+/// 底的颜色按类别取 [SettingsHues]，一类一色。
 class SettingsCategoryRow extends StatelessWidget {
   const SettingsCategoryRow({
     super.key,
@@ -66,7 +67,8 @@ class SettingsCategoryRow extends StatelessWidget {
     required this.onTap,
   });
 
-  final IconData icon;
+  /// 方底与里面的东西，通常是 [SettingsCategoryIcon]。
+  final Widget icon;
   final String title;
   final String? value;
 
@@ -75,18 +77,110 @@ class SettingsCategoryRow extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  Widget build(BuildContext context) => _Row(
+        onTap: onTap,
+        leading: icon,
+        title: title,
+        // 类别名都很短：名称按自己的宽度排，取值占满其余的地方，长了再省略。
+        compactTitle: true,
+        trailing: _ValueChevron(value: value, dot: dot, fill: true),
+      );
+}
+
+/// 设置首页一类的图标：32 见方的圆角方底，压一个白色实心图标；或者直接放一个
+/// 别的形象（Remi）在 [child] 里。
+class SettingsCategoryIcon extends StatelessWidget {
+  const SettingsCategoryIcon({super.key, required this.color, this.icon, this.child})
+      : assert((icon == null) != (child == null), '图标与形象二选一');
+
+  final Color color;
+  final IconData? icon;
+  final Widget? child;
+
+  static const size = 32.0;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: size,
+        height: size,
+        alignment: Alignment.center,
+        decoration: ShapeDecoration(color: color, shape: rucShape(Radii.inner)),
+        child: child ?? Icon(icon, size: 20, color: SettingsHues.glyph, fill: 1),
+      );
+}
+
+/// 从设置首页的搜索进来时要指给人看的那一项：它的标题（或 [SettingsTile.searchKey]）。
+/// 同一页里标题对得上的那一行滚到中间，底色亮一下再褪掉。
+class SettingsFocus extends InheritedWidget {
+  const SettingsFocus({super.key, required this.target, required super.child});
+
+  final String target;
+
+  static String? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<SettingsFocus>()?.target;
+
+  @override
+  bool updateShouldNotify(SettingsFocus old) => target != old.target;
+}
+
+/// 一行若是 [SettingsFocus] 要找的那一项，就把它指出来；否则原样。设置项各组件
+/// 自己套了这一层，自己画的行（输入框、按钮）在外面套。
+class SettingsHighlight extends StatelessWidget {
+  const SettingsHighlight({super.key, required this.searchKey, required this.child});
+
+  final String searchKey;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      SettingsFocus.of(context) == searchKey ? SettingsSpotlight(child: child) : child;
+}
+
+/// 进页面时滚到中间、底色亮起再慢慢褪掉的一行，指出从别处要找的那一项。
+class SettingsSpotlight extends StatefulWidget {
+  const SettingsSpotlight({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<SettingsSpotlight> createState() => _SpotlightState();
+}
+
+class _SpotlightState extends State<SettingsSpotlight> with SingleTickerProviderStateMixin {
+  // 前一段亮着不动（页面推进来、用户看到它），后一段褪掉。
+  late final AnimationController _fade = AnimationController(
+    vsync: this,
+    duration: Motion.page + const Duration(milliseconds: 2000),
+  )..forward();
+
+  @override
+  void initState() {
+    super.initState();
+    // 在一屏以外的（关于页最下面的调试）先滚过来，再让它亮。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Scrollable.ensureVisible(context,
+          alignment: 0.5, duration: Motion.reduced(context) ? Duration.zero : Motion.page, curve: Motion.pageCurve);
+    });
+  }
+
+  @override
+  void dispose() {
+    _fade.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final c = context.colors;
-    return _Row(
-      onTap: onTap,
-      leading: Container(
-        width: 36,
-        height: 36,
-        decoration: BoxDecoration(color: c.surfaceMuted, shape: BoxShape.circle),
-        child: Icon(icon, size: 20, color: c.textPrimary),
+    // 用正文色的一层淡底：这是「在这里」，不是提醒或警告，不用人大红。
+    final tint = context.colors.textPrimary.withValues(alpha: 0.10);
+    return AnimatedBuilder(
+      animation: _fade,
+      builder: (context, child) => ColoredBox(
+        color: Color.lerp(tint, tint.withValues(alpha: 0), const Interval(0.45, 1, curve: Curves.easeOut).transform(_fade.value))!,
+        child: child,
       ),
-      title: title,
-      trailing: _ValueChevron(value: value, dot: dot),
+      child: widget.child,
     );
   }
 }
@@ -101,10 +195,15 @@ class SettingsTile extends StatelessWidget {
     this.trailing,
     this.onTap,
     this.enabled = true,
+    this.searchKey,
   });
 
   final String title;
   final String? subtitle;
+
+  /// 设置搜索找这一行用的名字，默认是 [title]。标题里带着变化的数字时（「记住的
+  /// 内容 · 6 条」）给出不变的那部分。
+  final String? searchKey;
 
   /// 右侧的当前取值，后面跟 ›。
   final String? value;
@@ -120,10 +219,15 @@ class SettingsTile extends StatelessWidget {
   Widget build(BuildContext context) => _Row(
         onTap: enabled ? onTap : null,
         title: title,
+        searchKey: searchKey,
+        // 只有名称与取值的一行：名称都短，取值长了（模型名）也让它尽量写全。
+        compactTitle: value != null && subtitle == null && trailing == null,
         subtitle: subtitle,
         enabled: enabled,
         trailing: trailing ??
-            (onTap == null ? null : _ValueChevron(value: value)),
+            (onTap == null
+                ? null
+                : _ValueChevron(value: value, fill: value != null && subtitle == null)),
       );
 }
 
@@ -162,11 +266,15 @@ class SettingsChoiceTile extends StatelessWidget {
     this.subtitle,
     required this.selected,
     required this.onTap,
+    this.busy = false,
   });
 
   final String title;
   final String? subtitle;
   final bool selected;
+
+  /// 选它要等一会儿（切换身份）：勾的位置换成转圈。
+  final bool busy;
 
   /// null 表示不可用，整行变灰。
   final VoidCallback? onTap;
@@ -179,13 +287,21 @@ class SettingsChoiceTile extends StatelessWidget {
           title: title,
           subtitle: subtitle,
           enabled: onTap != null,
-          trailing: AnimatedOpacity(
-            opacity: selected ? 1 : 0,
-            duration: selected ? Motion.press : Motion.exit,
-            curve: selected ? Motion.pressCurve : Motion.exitCurve,
-            child: Icon(Icons.check_rounded,
-                size: 22, color: context.colors.textPrimary),
-          ),
+          trailing: busy
+              ? const SizedBox.square(
+                  dimension: 22,
+                  child: Padding(
+                    padding: EdgeInsets.all(3),
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                )
+              : AnimatedOpacity(
+                  opacity: selected ? 1 : 0,
+                  duration: selected ? Motion.press : Motion.exit,
+                  curve: selected ? Motion.pressCurve : Motion.exitCurve,
+                  child: Icon(Icons.check_rounded,
+                      size: 22, color: context.colors.textPrimary),
+                ),
         ),
       );
 }
@@ -215,10 +331,13 @@ class RucSwitch extends StatelessWidget {
 }
 
 class _ValueChevron extends StatelessWidget {
-  const _ValueChevron({this.value, this.dot = false});
+  const _ValueChevron({this.value, this.dot = false, this.fill = false});
 
   final String? value;
   final bool dot;
+
+  /// 放在占满其余宽度的地方（类别行）：取值能用多少用多少，不另设上限。
+  final bool fill;
 
   @override
   Widget build(BuildContext context) {
@@ -231,8 +350,17 @@ class _ValueChevron extends StatelessWidget {
           const SizedBox(width: Gap.s - 2),
         ],
         if (value case final value?)
-          Text(value,
-              style: context.type.rowMeta.copyWith(color: c.textSecondary)),
+          // 取值可能很长（自己填的模型名）：多的省略，不挤掉名称。二级页的行里名称
+          // 可能很长，取值至多占半行。
+          Flexible(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: fill ? double.infinity : MediaQuery.sizeOf(context).width * 0.45),
+              child: Text(value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.type.rowMeta.copyWith(color: c.textSecondary)),
+            ),
+          ),
         const SizedBox(width: 2),
         Icon(Icons.chevron_right_rounded, size: 22, color: c.textTertiary),
       ],
@@ -248,10 +376,17 @@ class _Row extends StatelessWidget {
     this.trailing,
     this.onTap,
     this.enabled = true,
+    this.searchKey,
+    this.compactTitle = false,
   });
 
   final String title;
   final String? subtitle;
+  final String? searchKey;
+
+  /// 名称按自己的宽度排（至多半屏），[trailing] 占满其余的宽度、靠右。名称短、
+  /// 取值可能长（模型名）的行用。
+  final bool compactTitle;
   final Widget? leading;
   final Widget? trailing;
   final VoidCallback? onTap;
@@ -261,42 +396,54 @@ class _Row extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.type;
     final c = context.colors;
-    return Opacity(
-      opacity: enabled ? 1 : 0.4,
-      child: InkWell(
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 56),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-                horizontal: Gap.l, vertical: Gap.s + 2),
-            child: Row(
-              children: [
-                if (leading case final leading?) ...[
-                  leading,
-                  const SizedBox(width: Gap.m + 2),
+    return SettingsHighlight(
+      searchKey: searchKey ?? title,
+      child: Opacity(
+        opacity: enabled ? 1 : 0.4,
+        child: InkWell(
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 56),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                  horizontal: Gap.l, vertical: Gap.s + 2),
+              child: Row(
+                children: [
+                  if (leading case final leading?) ...[
+                    leading,
+                    const SizedBox(width: Gap.m + 2),
+                  ],
+                  if (compactTitle)
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.5),
+                      child: Text(title, style: t.rowTitle),
+                    )
+                  else
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(title, style: t.rowTitle),
+                          if (subtitle case final subtitle?)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: Text(subtitle,
+                                  style:
+                                      t.rowMeta.copyWith(color: c.textTertiary)),
+                            ),
+                        ],
+                      ),
+                    ),
+                  if (trailing case final trailing?) ...[
+                    const SizedBox(width: Gap.s),
+                    if (compactTitle)
+                      Expanded(child: Align(alignment: Alignment.centerRight, child: trailing))
+                    else
+                      trailing,
+                  ],
                 ],
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(title, style: t.rowTitle),
-                      if (subtitle case final subtitle?)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 2),
-                          child: Text(subtitle,
-                              style:
-                                  t.rowMeta.copyWith(color: c.textTertiary)),
-                        ),
-                    ],
-                  ),
-                ),
-                if (trailing case final trailing?) ...[
-                  const SizedBox(width: Gap.s),
-                  trailing,
-                ],
-              ],
+              ),
             ),
           ),
         ),
