@@ -7,6 +7,7 @@ import '../systems/booking/booking.dart';
 import 'actions.dart';
 import 'views.dart';
 import 'hall_filling.dart';
+import 'repair_filling.dart';
 import '../systems/hall/hall.dart';
 import '../systems/portal/notice.dart';
 
@@ -386,6 +387,14 @@ class CancelBookingCard extends AssistantCard {
   const CancelBookingCard(this.cancellation);
 
   final BookingCancellation cancellation;
+}
+
+/// 一张代填的报修单。同一张可能出现在几次回答里，只有 [version] 是最新的那张画按钮。
+class RepairFillCard extends AssistantCard {
+  const RepairFillCard(this.filling, this.version);
+
+  final RepairFilling filling;
+  final int version;
 }
 
 /// 一份代填的申请。同一份申请可能出现在几次回答里，只有 [version] 是最新的那张画

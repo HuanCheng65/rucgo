@@ -1,7 +1,9 @@
 import '../../systems/hall/form.dart';
 import '../../systems/hall/hall.dart';
+import '../../systems/repair/repair.dart';
 import '../authorization.dart';
 import '../hall_filling.dart';
+import '../repair_filling.dart';
 import '../results.dart';
 import '../tool.dart';
 import '../views.dart';
@@ -81,11 +83,14 @@ class HallFillTool extends AgentTool {
 
   @override
   StepTopic topic(ToolArgs args, ToolContext context) =>
-      HallFillTopic(switch (args.string('matter')) { final String ref => context.refs.peek<HallMatter>(ref)?.name, null => null });
+      HallFillTopic(_matterName(args, context));
 
   @override
   Future<ToolOutput> run(ToolArgs args, ToolContext context) async {
     final ref = args.string('matter') ?? (throw const ToolArgumentError('matter 必填'));
+    if (context.refs.peek<RepairMatterRef>(ref) case final RepairMatterRef repair) {
+      return _fillRepair(repair, ref, args, context);
+    }
     final matter = context.refs.get<HallMatter>(ref, '事项');
     if (matter is! HallFormMatter) {
       throw const ToolUnavailable('这个事项不是填表办理的（是预约或外部链接）。请在回答里用 <open refs="m_…"/> 交给用户。');
@@ -345,6 +350,117 @@ Future<List<String>> _problems(HallFilling filling) async {
   }.toList();
 }
 
+/// 报修单：按栏目名填，选项给选项上的字。照片栏助手填不了（必填的整张交给报修页）。
+Future<ToolOutput> _fillRepair(RepairMatterRef repair, String ref, ToolArgs args, ToolContext context) async {
+  final given = switch (args.raw['fields']) {
+    null => const <String, dynamic>{},
+    final Map<String, dynamic> map => map,
+    _ => throw const ToolArgumentError('fields 应是「栏目名 → 值」的对象'),
+  };
+  var filling = context.repairs.open(repair.kind);
+  if (filling == null) {
+    filling = await RepairFilling.start(repair.form, context.data);
+    context.repairs.add(filling);
+  }
+  final problems = <String>[];
+  for (final MapEntry(:key, :value) in given.entries) {
+    try {
+      filling.fill(filling.fieldNamed(key.trim()), '$value');
+    } on ToolArgumentError catch (error) {
+      problems.add(error.message);
+    }
+  }
+  filling.version++;
+  final card = RepairFillCard(filling, filling.version);
+  return ToolOutput(
+    items: {ref: RepairFillItem(card)},
+    cards: [card],
+    data: {
+      'matter': repair.form.name,
+      'department': repair.form.department,
+      'fields': [
+        for (final f in filling.fillable)
+          {
+            'name': f.label,
+            'kind': _repairKind(f.type),
+            if (f.required) 'required': true,
+            'value': ?filling.textOf(f),
+            if (f.options.isNotEmpty) 'options': [for (final o in f.options) o.label],
+            if (f.help.isNotEmpty) 'hint': f.help,
+          },
+      ],
+      'missing': [for (final f in filling.missing) f.label],
+      if (problems.isNotEmpty) 'not_filled': problems,
+      'view': viewLine(ViewLayout.group, [ref]),
+      'next': '回复下方已放好报修单，各栏卡上都列着。只填用户说过的内容（故障情况、地点、时间），不要编；联系方式已按个人信息填好。'
+          '这一步只是填写；用户要求提交时调用 hall_submit。',
+    },
+  );
+}
+
+String _repairKind(RepairFieldType t) => switch (t) {
+      RepairFieldType.choice => '单选',
+      RepairFieldType.text => '文字',
+      RepairFieldType.longText => '多行文字',
+      RepairFieldType.dateTime => '日期时间（YYYY-MM-DD HH:MM）',
+      RepairFieldType.contact => '联系方式',
+      RepairFieldType.identity || RepairFieldType.files => '',
+    };
+
+/// 提交报修单。报修的提交接口没有在真实账号上走通过：一律先给预览卡，由用户按。
+Prepared _submitRepair(RepairMatterRef repair, String ref, ToolContext context) {
+  final filling = context.repairs.open(repair.kind) ?? (throw const ToolArgumentError('这张报修单还没有填过，先用 hall_fill 填写'));
+  RepairFillCard card() {
+    filling.version++;
+    return RepairFillCard(filling, filling.version);
+  }
+
+  final missing = [for (final f in filling.missing) f.label];
+  if (missing.isNotEmpty) {
+    final c = card();
+    return NoAction(ToolOutput(
+      items: {ref: RepairFillItem(c)},
+      cards: [c],
+      data: {'submitted': false, 'missing': missing, 'not_submitted': '还有必填栏空着，没有提交。问用户补齐后用 hall_fill 填上。'},
+    ));
+  }
+  final form = repair.form;
+  final fields = [
+    for (final f in filling.fillable)
+      if (filling.textOf(f) case final String v) '${f.label}=$v',
+  ];
+  return WriteStep(
+    intent: '提交报修「${form.name}」（交给${form.department}受理），提交后撤不回；各栏：${fields.join('；')}',
+    needsUser: true,
+    execute: () async {
+      await filling.submit(pressed: false);
+      final c = card();
+      return ToolOutput(
+        items: {ref: RepairFillItem(c)},
+        cards: [c],
+        data: {
+          'submitted': true,
+          'receipt': '「${form.name}」已提交，等待${form.department}受理。进度用 hall_status 查。',
+          'view': viewLine(ViewLayout.group, [ref]),
+        },
+      );
+    },
+    card: (confirm) {
+      filling.pending = confirm;
+      final c = card();
+      return ToolOutput(
+        items: {ref: RepairFillItem(c)},
+        cards: [c],
+        data: {
+          'submitted': false,
+          'waiting_for_user': '报修单已放在回复下方的待确认卡片上，用户核对后按「提交报修」才会提交。不要说已经提交。',
+          'view': viewLine(ViewLayout.group, [ref]),
+        },
+      );
+    },
+  );
+}
+
 /// 提交 hall_fill 填好的申请。提交撤不回，授权关按撤不回的操作处理：放行就直接提交、
 /// 结果卡是回执；否则做成待确认卡片，用户按「提交申请」才交。
 ///
@@ -382,11 +498,14 @@ class HallSubmitTool extends WriteTool {
 
   @override
   StepTopic topic(ToolArgs args, ToolContext context) =>
-      HallSubmitTopic(switch (args.string('matter')) { final String ref => context.refs.peek<HallMatter>(ref)?.name, null => null });
+      HallSubmitTopic(_matterName(args, context));
 
   @override
   Future<Prepared> prepare(ToolArgs args, ToolContext context) async {
     final ref = args.string('matter') ?? (throw const ToolArgumentError('matter 必填'));
+    if (context.refs.peek<RepairMatterRef>(ref) case final RepairMatterRef repair) {
+      return _submitRepair(repair, ref, context);
+    }
     final matter = context.refs.get<HallMatter>(ref, '事项');
     final filling = context.fillings.open(matter.id) ??
         (throw const ToolArgumentError('这个事项还没有填过，先用 hall_fill 填写'));
@@ -512,3 +631,9 @@ Future<List<({String message, bool blocking})>> _found(HallFilling filling) asyn
       if (p.message.isNotEmpty && !declared.contains(p.key)) (message: p.message, blocking: p.blocking),
   ];
 }
+
+/// 过程行上写的事项名：办事大厅事项或报修表，编号不对时为空。
+String? _matterName(ToolArgs args, ToolContext context) => switch (args.string('matter')) {
+      final String ref => context.refs.peek<HallMatter>(ref)?.name ?? context.refs.peek<RepairMatterRef>(ref)?.form.name,
+      null => null,
+    };

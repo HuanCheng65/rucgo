@@ -1,5 +1,7 @@
 import '../../systems/hall/guide.dart';
 import '../../systems/hall/hall.dart';
+import '../../systems/repair/repair.dart';
+import '../repair_filling.dart';
 import '../results.dart';
 import '../tool.dart';
 import '../views.dart';
@@ -22,6 +24,7 @@ class HallSearchTool extends AgentTool {
   @override
   String get description => '在网上办事大厅里找办事事项，返回能否在 App 内办理和办事指南摘要。'
       '问「怎么开在读证明」「成绩单去哪办」「请假怎么申请」时用。query 是事项名称里的关键字，越短越好，如「在读证明」「成绩单」「请假」。'
+      '报修（校园网、校园卡、缴费的故障）的 query 写「报修」，结果里会列出报修单。'
       '每个事项有编号 m_1、m_2……。用户要办理时：能代填的（how 里写着可以用 hall_fill 代填）用 hall_fill 按用户的话填写；'
       '代填不了的，在回答里用 <open refs="m_…"/> 放事项页，由用户自己办理。';
 
@@ -46,11 +49,30 @@ class HallSearchTool extends AgentTool {
     final matters = await context.data.hallMatters();
     final hits = rankMatters(matters, query).take(maxResults).toList();
     final ids = [for (final m in hits) context.refs.put('m', '${m.ref.reserve}:${m.id}', m)];
+    // 报修的三张表在表单中心，不在办事大厅的目录里：问到报修、维修时一并列出（只在
+    // 这时去取表单定义）。
+    final repairs = <Map<String, Object?>>[];
+    final missing = <Map<String, Object?>>[];
+    final q = query.replaceAll(RegExp(r'\s+'), '');
+    for (final kind in q.contains('修') ? RepairKind.values : const <RepairKind>[]) {
+      try {
+        final form = await context.data.repairForm(kind);
+        repairs.add({
+          'id': context.refs.put('m', 'repair:${form.id}', RepairMatterRef(form)),
+          'name': form.name,
+          'departments': form.department,
+          'how': '报修单，可以用 hall_fill 代填',
+        });
+      } on Object catch (error) {
+        missing.add(failureEntry('报修表', error));
+      }
+    }
     return ToolOutput(
       items: {for (final (i, m) in hits.indexed) ids[i]: MatterItem(m)},
       data: {
         'query': query,
         'matters': [
+          ...repairs,
           for (final (i, m) in hits.indexed)
             {
               'id': ids[i],
@@ -60,9 +82,10 @@ class HallSearchTool extends AgentTool {
               'guide': ?_guide(m),
             },
         ],
-        if (hits.isEmpty) 'note': '没有找到名称相近的事项。可以换一个更短的关键字再查。',
+        if (hits.isEmpty && repairs.isEmpty) 'note': '没有找到名称相近的事项。可以换一个更短的关键字再查。',
+        if (missing.isNotEmpty) 'missing': missing.take(1).toList(),
       },
-      counts: {DataKind.matters: hits.length},
+      counts: {DataKind.matters: hits.length + repairs.length},
     );
   }
 

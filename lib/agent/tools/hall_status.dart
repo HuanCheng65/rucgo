@@ -1,3 +1,4 @@
+import '../../systems/repair/repair.dart';
 import '../results.dart';
 import '../tool.dart';
 import '../views.dart';
@@ -14,7 +15,7 @@ class HallStatusTool extends AgentTool {
   String get name => 'hall_status';
 
   @override
-  String get description => '查自己在网上办事大厅提交的申请办到了哪一步，以及办事大厅的未读消息与待办数。'
+  String get description => '查自己在网上办事大厅提交的申请与报修单办到了哪一步，以及办事大厅的未读消息与待办数。'
       '问「我的申请批了吗」「在读证明办好了没有」「办事大厅有什么新消息」时用。'
       'query 是申请名称里的关键字，不给就列出最近的申请。';
 
@@ -85,6 +86,34 @@ class HallStatusTool extends AgentTool {
     } on Object catch (error) {
       missing.add(failureEntry('未读消息与待办', error));
       missingKinds.add(DataKind.messages);
+    }
+
+    // 报修单在表单中心，进度另取。名字取表单定义（取过的有缓存）。
+    try {
+      final tickets = await data.repairTickets();
+      final names = <RepairKind, String>{};
+      for (final kind in {for (final t in tickets) t.kind}) {
+        names[kind] = (await data.repairForm(kind)).name;
+      }
+      final shown = [for (final t in tickets) if (query == null || names[t.kind]!.contains(query)) t].take(maxApplications);
+      if (shown.isNotEmpty) {
+        result['repairs'] = [
+          for (final t in shown)
+            {
+              'name': names[t.kind],
+              'status': switch (t.state) {
+                RepairState.processing => '处理中',
+                RepairState.done => '已办结',
+                RepairState.returned => '已退回',
+                RepairState.canceled => '已取消',
+              },
+              'submitted': ymd(t.created),
+            },
+        ];
+      }
+    } on Object catch (error) {
+      missing.add(failureEntry('报修单', error));
+      missingKinds.add(DataKind.applications);
     }
 
     if (missing.isNotEmpty) result['missing'] = missing;

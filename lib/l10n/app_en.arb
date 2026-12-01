@@ -1951,5 +1951,7 @@
   "assistantKindEvaluationCourses": "evaluation courses",
   "assistantEvaluationUnsaved": "Not rated",
   "assistantEvaluationSaved": "Saved, not submitted",
-  "assistantEvaluationDone": "Submitted"
+  "assistantEvaluationDone": "Submitted",
+  "assistantRepairSubmit": "Submit repair request",
+  "assistantRepairSubmitted": "Submitted, awaiting {department}"
 }

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../agent/actions.dart';
 import '../../agent/authorization.dart';
 import '../../agent/hall_filling.dart';
+import '../../agent/repair_filling.dart';
 import '../../agent/results.dart';
 import '../../agent/tool.dart';
 import '../../design/components.dart';
@@ -574,6 +575,110 @@ class ActionResultView extends ConsumerWidget {
                     text: undone ? labels.undone! : labels.done,
                     positive: !undone,
                   ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// 代填的报修单：受理部门、表名、各栏与联系方式，缺的写在下面；底部「提交报修」。
+/// 授权关转来的带「待确认」与「暂不提交」。提交接口还没在真实账号上走通过，标题旁标
+/// 「测试中」。
+class RepairFillView extends ConsumerWidget {
+  const RepairFillView(this.card, {super.key});
+
+  final RepairFillCard card;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = L10n.of(context);
+    final c = context.colors;
+    final t = context.type;
+    final filling = card.filling;
+    return ListenableBuilder(
+      listenable: filling,
+      builder: (context, _) {
+        if (card.version != filling.version) {
+          return Text(l10n.assistantCardSuperseded, style: t.rowMeta.copyWith(color: c.textTertiary));
+        }
+        final submitted = filling.state == RepairFillState.submitted;
+        final pending = filling.pending;
+        final missing = [for (final f in filling.missing) f.label];
+        Future<void> submit() async {
+          try {
+            await filling.submit();
+          } on Object catch (error) {
+            if (context.mounted) await _report(context, ref, error, title: l10n.assistantSubmitFailed);
+          }
+        }
+
+        return RucCard(
+          title: filling.form.department,
+          action: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (pending != null && !submitted) const _PendingTag(),
+              Padding(
+                padding: EdgeInsets.only(left: Gap.s, right: pending != null && !submitted ? Gap.l : Gap.xl - Gap.s),
+                child: RucBadge(label: l10n.assistantTesting),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.xs, Gap.xl, Gap.s),
+                child: Text(filling.form.name, style: t.heading),
+              ),
+              if (pending != null && !submitted)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(Gap.xl, 0, Gap.xl, Gap.s),
+                  child: Text(l10n.assistantSubmitAsYou, style: t.rowMeta.copyWith(color: c.textSecondary)),
+                ),
+              for (final f in filling.fillable)
+                RucFieldRow(label: f.label, value: filling.textOf(f) ?? '', placeholder: l10n.assistantNotFilled, wrap: true),
+              RucExpand(
+                open: missing.isNotEmpty && !submitted,
+                builder: (context) => Padding(
+                  padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.s, Gap.xl, 0),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: Text(l10n.assistantStillMissing(missing.join(l10n.listSeparator)),
+                        style: t.rowMeta.copyWith(color: c.textSecondary)),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.xs),
+                child: RucSwitcher(
+                  alignment: Alignment.centerLeft,
+                  child: submitted
+                      ? Padding(
+                          key: const ValueKey('done'),
+                          padding: const EdgeInsets.symmetric(horizontal: Gap.xs),
+                          child: _Status(text: l10n.assistantRepairSubmitted(filling.form.department), positive: true),
+                        )
+                      : pending == null
+                      ? RucButton(
+                          key: const ValueKey('button'),
+                          label: l10n.assistantRepairSubmit,
+                          primary: true,
+                          busy: filling.busy,
+                          onPressed: missing.isEmpty && !filling.busy ? submit : null,
+                        )
+                      : _ConfirmButtons(
+                          key: const ValueKey('buttons'),
+                          confirm: l10n.assistantRepairSubmit,
+                          decline: l10n.assistantNotNowSubmit,
+                          busy: filling.busy,
+                          onConfirm: missing.isEmpty ? submit : null,
+                          onDecline: filling.decline,
+                        ),
                 ),
               ),
             ],

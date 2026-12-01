@@ -28,6 +28,7 @@ import '../agent/intent_check.dart';
 import '../agent/llm_client.dart';
 import '../agent/memory.dart';
 import '../agent/prompt.dart';
+import '../agent/repair_filling.dart';
 import '../agent/results.dart';
 import '../agent/sse.dart';
 import '../agent/tools/ask_user.dart';
@@ -54,6 +55,7 @@ import '../systems/hall/hall.dart';
 import '../systems/portal/identity.dart';
 import '../systems/portal/notice.dart';
 import '../systems/portal/schedule.dart';
+import '../systems/repair/repair.dart';
 import '../systems/reserve/reserve.dart';
 import '../systems/smartcard/smartcard.dart';
 import '../systems/activities/activity.dart';
@@ -75,6 +77,7 @@ import 'hall.dart';
 import 'authorization.dart';
 import 'identity.dart';
 import 'portal.dart';
+import 'repair.dart';
 import 'reserve.dart';
 import 'smartcard.dart';
 
@@ -744,6 +747,27 @@ class ProviderAssistantData implements AssistantData {
   }
 
   @override
+  Future<RepairForm> repairForm(RepairKind kind) => _get(repairFormProvider(kind).future);
+
+  @override
+  Future<RepairIdentity> repairIdentity() => _container.read(repairRepositoryProvider).identity();
+
+  @override
+  Future<RepairRoute> repairRoute(RepairKind kind) => _container.read(repairRepositoryProvider).route(kind);
+
+  @override
+  Future<List<RepairTicket>> repairTickets() => _container.read(repairRepositoryProvider).tickets();
+
+  @override
+  Future<void> submitRepair(RepairKind kind, Map<String, Object> body) async {
+    try {
+      await _container.read(repairRepositoryProvider).submit(kind, body);
+    } finally {
+      _container.invalidate(repairTicketsProvider);
+    }
+  }
+
+  @override
   Future<void> hallRevoke(int instId) async {
     try {
       await _container.read(hallRepositoryProvider).revoke(instId);
@@ -992,6 +1016,9 @@ class AssistantChat extends Notifier<ChatState> {
   /// 本段对话里代填的申请。换新对话时释放（每份各占一个规则引擎）。
   HallFillings _fillings = HallFillings();
 
+  /// 本段对话里代填的报修单。
+  RepairFillings _repairs = RepairFillings();
+
   /// 本段对话里读过的学校网页、允许读的网址。
   CampusSession _campus = CampusSession();
 
@@ -1191,6 +1218,7 @@ class AssistantChat extends Notifier<ChatState> {
         refs: _refs,
         now: now,
         fillings: _fillings,
+        repairs: _repairs,
         campus: _campus,
         memory: memory,
         conversations: log,
@@ -1390,6 +1418,7 @@ class AssistantChat extends Notifier<ChatState> {
         PendingActionCard(:final action) => action.confirm,
         CancelBookingCard(:final cancellation) => cancellation.pending,
         HallFillCard(:final filling) => filling.pending,
+        RepairFillCard(:final filling) => filling.pending,
         CoursesCard() || GradesCard() || BalanceCard() || SpaceBookedCard() || ActionResultCard() || DeclarationCard() =>
           null,
       };
@@ -1484,6 +1513,7 @@ class AssistantChat extends Notifier<ChatState> {
         SpaceBookedCard(:final booking) => booking,
         CancelBookingCard(:final cancellation) => cancellation,
         HallFillCard(:final filling) => filling,
+        RepairFillCard(:final filling) => filling,
         PendingBookingCard(:final booking) => booking,
         PendingActionCard(:final action) => action,
         ActionResultCard(:final result) => result,
@@ -1537,6 +1567,7 @@ class AssistantChat extends Notifier<ChatState> {
     _conversation = null;
     _fillings.dispose();
     _fillings = HallFillings();
+    _repairs = RepairFillings();
     _unreported.clear();
     state = const ChatState();
   }

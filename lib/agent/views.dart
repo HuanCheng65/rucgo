@@ -297,6 +297,16 @@ class DeclarationItem extends ViewItem {
   bool get acts => true;
 }
 
+/// 一张代填的报修单。
+class RepairFillItem extends ViewItem {
+  const RepairFillItem(this.card);
+
+  final RepairFillCard card;
+
+  @override
+  bool get acts => true;
+}
+
 /// 等用户按「取消预约」的一条预约。
 class CancelItem extends ViewItem {
   const CancelItem(this.card);
@@ -586,6 +596,7 @@ Object _identity(ViewItem item) => switch (item) {
       PendingBookingItem(:final card) => card.booking,
       DeclarationItem(:final card) => card.declaration,
       PendingActionItem(:final card) => card.action,
+      RepairFillItem(:final card) => card.filling,
       ActionResultItem(:final card) => card.result,
       _ => item,
     };

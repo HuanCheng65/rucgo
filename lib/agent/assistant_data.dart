@@ -19,6 +19,7 @@ import '../systems/hall/hall.dart';
 import '../systems/portal/identity.dart';
 import '../systems/portal/notice.dart';
 import '../systems/portal/schedule.dart';
+import '../systems/repair/repair.dart';
 import '../systems/reserve/reserve.dart';
 import '../systems/smartcard/smartcard.dart';
 import '../systems/undergraduate/evaluation.dart';
@@ -278,4 +279,18 @@ abstract interface class AssistantData {
   Future<bool> evaluationWindowOpen(EvaluationBatch batch);
 
   Future<void> submitEvaluations(EvaluationBatch batch, List<EvaluationCourse> courses);
+
+  // 报修（表单中心的三张表，见 RepairRepository）。
+
+  Future<RepairForm> repairForm(RepairKind kind);
+
+  Future<RepairIdentity> repairIdentity();
+
+  /// 提交时的去向与受理人，提交前现取。
+  Future<RepairRoute> repairRoute(RepairKind kind);
+
+  /// 本人的报修单，新的在前。
+  Future<List<RepairTicket>> repairTickets();
+
+  Future<void> submitRepair(RepairKind kind, Map<String, Object> body);
 }

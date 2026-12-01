@@ -70,6 +70,7 @@ class ViewComponent extends StatelessWidget {
         DeclarationItem(:final card) => DeclarationView(card),
         PendingActionItem(:final card) => PendingActionView(card),
         ActionResultItem(:final card) => ActionResultView(card),
+        RepairFillItem(:final card) => RepairFillView(card),
         BookedItem(:final booking) when part.layout != ViewLayout.timeline && part.items.length == 1 =>
           SpaceBookedView(SpaceBookedCard(booking)),
         _ => null,
@@ -217,7 +218,8 @@ class ItemRow extends ConsumerWidget {
       PendingBookingItem() ||
       DeclarationItem() ||
       PendingActionItem() ||
-      ActionResultItem() =>
+      ActionResultItem() ||
+      RepairFillItem() =>
         const SizedBox.shrink(),
     };
   }

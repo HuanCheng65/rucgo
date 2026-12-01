@@ -31,6 +31,7 @@ import 'package:rucgo/systems/hall/hall.dart';
 import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/systems/portal/notice.dart';
 import 'package:rucgo/systems/portal/schedule.dart';
+import 'package:rucgo/systems/repair/repair.dart';
 import 'package:rucgo/systems/reserve/reserve.dart';
 import 'package:rucgo/systems/smartcard/smartcard.dart';
 import 'package:rucgo/systems/undergraduate/evaluation.dart';
@@ -462,6 +463,25 @@ class FakeData implements AssistantData {
   @override
   Future<void> submitEvaluations(EvaluationBatch batch, List<EvaluationCourse> courses) =>
       _need(onSubmitEvaluations, 'submitEvaluations')(batch, courses);
+
+  Future<RepairForm> Function(RepairKind kind)? onRepairForm;
+  Future<RepairIdentity> Function()? onRepairIdentity;
+  Future<RepairRoute> Function(RepairKind kind)? onRepairRoute;
+
+  /// 不给时当作没有报修单：查申请进度的测试大多与报修无关。
+  Future<List<RepairTicket>> Function()? onRepairTickets;
+  Future<void> Function(RepairKind kind, Map<String, Object> body)? onSubmitRepair;
+
+  @override
+  Future<RepairForm> repairForm(RepairKind kind) => _need(onRepairForm, 'repairForm')(kind);
+  @override
+  Future<RepairIdentity> repairIdentity() => _need(onRepairIdentity, 'repairIdentity')();
+  @override
+  Future<RepairRoute> repairRoute(RepairKind kind) => _need(onRepairRoute, 'repairRoute')(kind);
+  @override
+  Future<List<RepairTicket>> repairTickets() => onRepairTickets?.call() ?? Future.value(const []);
+  @override
+  Future<void> submitRepair(RepairKind kind, Map<String, Object> body) => _need(onSubmitRepair, 'submitRepair')(kind, body);
 }
 
 /// 测试里的「现在」：2026年11月30日（周一）10:00。

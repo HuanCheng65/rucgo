@@ -2472,5 +2472,8 @@
   "assistantKindEvaluationCourses": "评教课程",
   "assistantEvaluationUnsaved": "未评",
   "assistantEvaluationSaved": "已保存，未提交",
-  "assistantEvaluationDone": "已提交"
+  "assistantEvaluationDone": "已提交",
+  "assistantRepairSubmit": "提交报修",
+  "assistantRepairSubmitted": "已提交，等待{department}受理",
+  "@assistantRepairSubmitted": {"placeholders": {"department": {"type": "String"}}}
 }
