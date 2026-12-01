@@ -834,9 +834,10 @@ void main() {
       final again = _json(await _run(const HallFillTool(), context, {'matter': ref, 'fields': {'本人承诺': '本人确认所填信息属实'}}));
       expect(again['not_filled'], [contains('用户按「提交申请」时确认')]);
 
-      // 声明没确认过：另放一张确认卡。
-      expect(run.output!.cards.whereType<DeclarationCard>().single.declaration.items, [(title: '本人承诺', content: '本人确认所填信息属实')]);
-      expect(out['declarations'], contains('确认卡'));
+      // 声明没确认过：只列在申请卡上，按「提交申请」即确认，不另放确认卡。
+      expect(run.output!.cards.whereType<DeclarationCard>(), isEmpty);
+      expect(run.output!.cards.whereType<HallFillCard>().single.filling.declarationItems, [(title: '本人承诺', content: '本人确认所填信息属实')]);
+      expect(out['declarations'], contains('列在申请卡上'));
       final filling = run.output!.cards.whereType<HallFillCard>().single.filling;
       await filling.confirmAll();
       await filling.submit();

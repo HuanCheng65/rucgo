@@ -643,11 +643,11 @@ void main() {
     ]);
     await _show(tester, AssistantPage(nav: _nav), data: data, model: model);
     await _ask(tester, '帮我请个病假，发烧就医');
-    // 申请卡上一块，另有一张确认卡（没确认过的须知与声明）。
+    // 须知与声明只在申请卡上列一块，不另放确认卡。
     expect(find.text('提交即表示你确认以下 2 条'), findsOneWidget);
-    expect(find.text('办理需确认以下 2 条'), findsOneWidget);
-    expect(find.text('阅读请假须知'), findsNWidgets(2));
-    expect(find.text('本人承诺'), findsNWidgets(2));
+    expect(find.text('办理需确认以下 2 条'), findsNothing);
+    expect(find.text('阅读请假须知'), findsOneWidget);
+    expect(find.text('本人承诺'), findsOneWidget);
     // 原文收着，点开才看到。
     expect(find.text('学生因病不能参加教学活动时须事先请假。'), findsNothing);
     await tester.tap(find.text('阅读请假须知').first);
@@ -659,10 +659,9 @@ void main() {
     await _settle(tester, 5);
     expect(sent![1]!['Radio_9'], {'name': '本人确认所填信息属实，若离京离校将按期返校销假。', 'value': '1'});
     expect(sent![1]!['Input_1'], '发烧就医');
-    // 按「提交申请」即确认：申请卡写已确认，确认卡也收成已确认。
+    // 按「提交申请」即确认：申请卡写已确认。
     expect(find.text('提交即表示你确认以下 2 条'), findsNothing);
     expect(find.text('已确认以下 2 条'), findsOneWidget);
-    expect(find.text('已确认'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

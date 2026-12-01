@@ -32,7 +32,7 @@ class HallFillTool extends AgentTool {
       '各栏的来源：source 为 system 的由系统带出（可推断），不能改；source 为 default 的是表上的默认值，用户没说不用改；'
       '其余栏（用户给）只填用户说过的内容，不要编，事由、电话、日期这类用户没说的就空着。'
       '选项后面的 reveals 是选了它会多出来的栏，可以据此一并问清。'
-      'confirmations 是「本人承诺」这类声明，不用填也不用问。须知与声明没确认过的，App 会在回复下方放一张确认卡，由用户按「确认」，不挡着你接着填；提交要等用户确认以后。'
+      'confirmations 是「本人承诺」这类声明，不用填也不用问。须知与声明列在申请卡上，用户按「提交申请」即确认，不挡着你接着填。'
       'attachments 是要上传的附件（picked 是用户已选的文件数）：由用户在卡片上选文件，按「提交申请」时才上传，'
       '助手不能填、也看不到文件内容，不要向用户要文件。告诉用户要准备哪些文件（required 的不选交不了），格式和大小照 format、size 说；'
       'attachments_cleared 是因重复表的行改过而要重新选文件的位置。'
@@ -170,13 +170,9 @@ class HallFillTool extends AgentTool {
     filling.listed = true;
     final card = HallFillCard(filling, filling.version);
     final id = context.refs.name('ap', matter.id);
-    // 须知与声明没确认过（或条件须知出现、原文变了）：放一张确认卡，同一份原文只放一次。
+    // 须知与声明列在申请卡上，用户按「提交申请」即确认，这里不另放确认卡。只有助手要
+    // 自己提交（hall_submit）而用户还没确认过这一份原文时，才另放一张挡住提交。
     await filling.refreshDeclared();
-    final declaration = !filling.declared && filling.declarationShown != filling.declarationDigest
-        ? DeclarationCard(HallDeclaration(filling: filling, auth: context.auth))
-        : null;
-    if (declaration != null) filling.declarationShown = filling.declarationDigest;
-    final declarationId = declaration == null ? null : context.refs.name('dc', filling.declarationDigest);
     return ToolOutput(
       data: {
         'matter': matter.name,
@@ -206,16 +202,16 @@ class HallFillTool extends AgentTool {
         if (rules.isNotEmpty) 'problems': rules,
         if (problems.isNotEmpty) 'not_filled': problems,
         if (notes.isNotEmpty) 'form_messages': notes,
-        if (declaration != null)
-          'declarations': '这个事项的须知与本人声明（${filling.declarationItems.length} 条）已放进回复下方的确认卡，由用户按「确认」。不用问，也不用等，接着填；提交要等用户确认以后。'
-        else if (filling.declarationItems.isNotEmpty && filling.declared)
+        if (filling.declarationItems.isNotEmpty && !filling.declared)
+          'declarations': '这个事项的须知与本人声明（${filling.declarationItems.length} 条）列在申请卡上，用户按「提交申请」即确认。不用问，接着填。'
+        else if (filling.declarationItems.isNotEmpty)
           'declarations': '须知与本人声明用户已经确认过。',
-        'view': viewLine(ViewLayout.group, [id, ?declarationId]),
+        'view': viewLine(ViewLayout.group, [id]),
         'next': '回复下方已放好申请卡，各栏和各行的取值卡上都列着，回答里不要再逐项复述，只说卡上没有的（还缺什么、要用户定什么）。'
             '这一步只是填写，没有提交；用户要求提交时调用 hall_submit。缺的栏可以在卡片上补，重复表只能由你按用户的话填${attachments.isEmpty ? '' : '；附件由用户在卡片上选文件，你只需说明要准备哪些'}。',
       },
-      cards: [card, ?declaration],
-      items: {id: FillingItem(card), if (declaration != null) declarationId!: DeclarationItem(declaration)},
+      cards: [card],
+      items: {id: FillingItem(card)},
     );
   }
 }
@@ -445,7 +441,6 @@ class HallSubmitTool extends WriteTool {
     await filling.refreshDeclared();
     if (!filling.declared) {
       final declaration = DeclarationCard(HallDeclaration(filling: filling, auth: context.auth));
-      filling.declarationShown = filling.declarationDigest;
       final declarationId = context.refs.name('dc', filling.declarationDigest);
       return hold(
         {
