@@ -6,6 +6,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:developer' show log;
 
 /// 一个「预约大厅」。每处学生社区的每一层各算一个。
 class ReserveHall {
@@ -73,9 +74,10 @@ class ReserveResource {
     final address = json['json_address'];
     String at(String key) =>
         address is Map ? '${address[key] ?? ''}'.trim() : '';
+    // 类别只用来提示审批规则与排序，读不懂不该让整份清单失败：记一条日志，当作没给。
     final hardware = json['arr_hardware_name'];
     if (hardware != null && hardware is! List) {
-      throw FormatException('资源 ${json['id']} 的 arr_hardware_name 是 ${hardware.runtimeType}，不是数组');
+      log('资源 ${json['id']} 的 arr_hardware_name 是 ${hardware.runtimeType}，不是数组：$hardware', name: 'reserve');
     }
     final category = hardware is List && hardware.isNotEmpty ? '${hardware.first}'.trim() : null;
 
@@ -94,16 +96,22 @@ class ReserveResource {
   }
 
   /// 清单里的 `json_allow_range` 是 JSON 字符串（详情里是对象），两种都认；没给或给了
-  /// 空的为空，给了却读不出范围就抛。
+  /// 空的为空。给了却读不出范围也为空，只记一条日志：这个范围只用来提前说「还没开放」，
+  /// 读不懂时照常去查时段格，格子自己会说哪天开放，不该让整份清单失败。
   static (int, int)? _rangeOf(Map<String, dynamic> json) {
     final raw = json['json_allow_range'];
     // 这个后端把空对象写成空数组，字符串里也一样。
     if (raw == null || raw == '' || raw == '[]' || (raw is List && raw.isEmpty)) return null;
-    final decoded = raw is String ? jsonDecode(raw) : raw;
-    if (decoded is! Map || decoded['normal'] is! Map) {
-      throw FormatException('资源 ${json['id']} 的 json_allow_range 写法没见过：$raw');
+    try {
+      final decoded = raw is String ? jsonDecode(raw) : raw;
+      if (decoded is! Map || decoded['normal'] is! Map) {
+        throw FormatException('资源 ${json['id']} 的 json_allow_range 写法没见过：$raw');
+      }
+      return parseDayRange((decoded['normal'] as Map)['range'], json['id']);
+    } on FormatException catch (error) {
+      log('读不出资源 ${json['id']} 的可约范围，当作没给', name: 'reserve', error: error);
+      return null;
     }
-    return parseDayRange((decoded['normal'] as Map)['range'], json['id']);
   }
 }
 
@@ -401,38 +409,95 @@ class ReserveOrder {
   /// **`remake` 是服务端的拼写**（remark 写错了），`is_cancle` 同理。照抄，不要
   /// 「顺手改对」——改了就取不到值。
   ///
-  /// `period_text` 实测（2026-12-02）是对象：日期 → `{sub_name, date, text: [时段…]}`；
+  /// `period_text` 实测（2026-12-02）是对象：日期 → `{sub_name, date, text: [时段…]}`，
+  /// 键、`date`、`text` 每项前后都可能带空格与 `\r\n`（真机回包的键是「 2026-12-05\r\n」）；
   /// 旧的记录是一句话。空的写成 `[]`（这个后端把空对象都写成空数组）或空串、null。
-  /// 其余形状读不出就抛：时段读错，人就会在错误的时间去。
+  ///
+  /// 其余形状读不出时不抛：一条读不懂的时段不该让整份预约记录或整个工具失败。这时
+  /// [periods] 为空、不去猜日期与起止，[periodText] 是把能读到的文字原样拼起来，人看了
+  /// 自己判断；同时记一条日志。
   factory ReserveOrder.fromJson(Map<String, dynamic> json) {
     final raw = json['period_text'];
-    final periods = switch (raw) {
-      Map() => parsePeriods(raw, json['id']),
-      null || String() || List(isEmpty: true) => const <ReservePeriod>[],
-      _ => throw FormatException('预约 ${json['id']} 的 period_text 写法没见过：$raw'),
-    };
+    final (periods, periodText) = _readPeriodText(raw, json['id']);
     return ReserveOrder(
       id: json['id'] as int,
       resourceId: json['resource_id'] as int,
       resourceName: '${json['resource_name'] ?? ''}'.trim(),
       address: '${json['resource_address'] ?? ''}'.trim(),
-      periodText: raw is String ? raw.trim() : periods.map((p) => p.text).join('、'),
+      periodText: periodText,
       periods: periods,
       statusText: '${json['status_name'] ?? ''}'.trim(),
       cancellable: json['is_cancle'] == 1 || json['is_cancel'] == 1,
     );
   }
 
+  /// 读 `period_text`，给出逐段的时段与显示用的那句话。读不懂的退回原文拼接，见 [fromJson]。
+  static (List<ReservePeriod>, String) _readPeriodText(Object? raw, Object? id) {
+    switch (raw) {
+      case null || List(isEmpty: true):
+        return (const [], '');
+      case String():
+        return (const [], raw.trim());
+      case Map():
+        try {
+          final periods = parsePeriods(raw, id);
+          return (periods, periods.map((p) => p.text).join('、'));
+        } on FormatException catch (error) {
+          log('预约 $id 的时段读不懂，照原文显示', name: 'reserve', error: error);
+        }
+      default:
+        log('预约 $id 的 period_text 写法没见过，照原文显示：$raw', name: 'reserve');
+    }
+    return (const [], _plainText(raw));
+  }
+
+  /// 把读不懂的 `period_text` 里的文字按出现顺序拼起来，各段去掉首尾空白，空的与重复的
+  /// 不要（对象形的键和 `date` 是同一个日期）。最外层的键是日期要留着，里层的键是
+  /// `sub_name`、`text` 这类字段名，不要。
+  static String _plainText(Object? raw) {
+    final pieces = <String>{};
+    void collect(Object? node, {bool keys = false}) {
+      switch (node) {
+        case Map():
+          for (final MapEntry(:key, :value) in node.entries) {
+            if (keys) collect(key);
+            collect(value);
+          }
+        case List():
+          node.forEach(collect);
+        case null:
+          break;
+        default:
+          final text = '$node'.trim();
+          if (text.isNotEmpty) pieces.add(text);
+      }
+    }
+
+    collect(raw, keys: true);
+    return pieces.join(' ');
+  }
+
   /// 对象形的 `period_text`：日期升序，每天的时段按起点排好，首尾相接的合成一段。
+  ///
+  /// 键、`date`、`text` 每项先去掉首尾空白（`\r\n`、全角空格都算）；日期取值里的 `date`，
+  /// 没有或读不出再用键。仍读不出就抛 [FormatException]，由 [fromJson] 退回原文。
   static List<ReservePeriod> parsePeriods(Map<dynamic, dynamic> raw, Object? id) {
-    final out = <ReservePeriod>[];
-    final days = raw.entries.toList()..sort((a, b) => '${a.key}'.compareTo('${b.key}'));
-    for (final MapEntry(key: day, value: entry) in days) {
-      final date = DateTime.tryParse('$day');
+    final days = <(DateTime, List<(Duration, Duration)>)>[];
+    for (final MapEntry(key: day, value: entry) in raw.entries) {
+      final date = entry is Map ? _dateOf(entry['date']) ?? _dateOf(day) : null;
       if (date == null || entry is! Map || entry['text'] is! List) {
         throw FormatException('预约 $id 的 period_text 里「$day」写法没见过：$entry');
       }
-      final spans = [for (final t in entry['text'] as List) parseSlotLabel('$t')]..sort((a, b) => a.$1.compareTo(b.$1));
+      days.add((date, [
+        for (final t in entry['text'] as List)
+          if ('$t'.trim() case final label when label.isNotEmpty) parseSlotLabel(label),
+      ]));
+    }
+    days.sort((a, b) => a.$1.compareTo(b.$1));
+
+    final out = <ReservePeriod>[];
+    for (final (date, spans) in days) {
+      spans.sort((a, b) => a.$1.compareTo(b.$1));
       final merged = <ReservePeriod>[];
       for (final (from, to) in spans) {
         if (merged.isNotEmpty && merged.last.to == from) {
@@ -445,6 +510,8 @@ class ReserveOrder {
     }
     return out;
   }
+
+  static DateTime? _dateOf(Object? text) => text == null ? null : DateTime.tryParse('$text'.trim());
 }
 
 /// 一条预约里连着的一段：哪天、从几点到几点（距零点）。
