@@ -1,3 +1,4 @@
+import 'dart:developer' show log;
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -136,7 +137,8 @@ Future<Timetable?> _storedTimetable(Ref ref) async {
     final terms = (await source.cachedTerms())?.value;
     if (terms == null || terms.isEmpty) return null;
     return (await source.cachedTimetable(source.defaultTerm(terms)))?.value.timetable;
-  } on Object {
+  } on Object catch (error, stack) {
+    log('读不出存着的课表，日程这次不补课', name: 'schedule', error: error, stackTrace: stack);
     return null;
   }
 }
