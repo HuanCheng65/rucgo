@@ -1,5 +1,10 @@
 import '../state/smartcard.dart';
 import '../systems/booking/booking_site.dart';
+import '../systems/canteen/canteen.dart' as canteen;
+import '../systems/course_catalog.dart';
+import '../systems/finance/finance_repository.dart';
+import '../systems/graduate/study_plan.dart';
+import '../systems/sports/traffic.dart';
 import '../systems/hall/engine.dart';
 import '../systems/hall/form.dart';
 import '../systems/hall/form_draft.dart';
@@ -77,7 +82,37 @@ abstract interface class AssistantData {
 
   /// 本月的流水，新的在前。
   Future<List<Trade>> monthTrades();
+
+  /// [month]（那个月的头一天）的流水，新的在前。当月只到今天。
+  Future<List<Trade>> tradesIn(DateTime month);
+
+  /// [month]（那个月的头一天）按类别分的账单。
+  Future<MonthlyBill> monthlyBill(DateTime month);
   Future<DormPower> dormPower();
+
+  /// 研究生的学分进度：培养方案、成绩、本学期课表合起来算。本科没有可取的接口。
+  Future<CreditProgress> creditProgress();
+
+  /// 全校课程查询的学期清单（新的在前）与默认学期，本科查教务，其余查研究生系统。
+  Future<({List<Term> terms, Term initial})> courseTerms();
+
+  /// 全校课程查询的一页，[page] 从 1 起，一页 [coursePageSize] 门。
+  Future<CoursePage> searchCourses(Term term, String keyword, {int page = 1});
+
+  /// 关键字是否也匹配教师、课程代码与教室（研究生系统是，本科只匹配课程名）。
+  Future<bool> courseKeywordMatchesTeacher();
+
+  /// 缴费与发放，现取。财务系统只在校园网里开放，校外抛 [CampusNetworkOnly]。
+  Future<FinanceRecord> finance();
+
+  /// 上次取回、存在本机的缴费与发放，没有为空。
+  Future<FinanceRecord?> cachedFinance();
+
+  /// [campus] 各食堂此刻的人数。不用登录。
+  Future<canteen.CanteenBoard> canteens(canteen.Campus campus);
+
+  /// 装了闸机的几个体育场地此刻的人流。不用登录。
+  Future<List<SiteTraffic>> venueTraffic();
 
   Future<SpaceCatalog> spaceCatalog();
   Future<List<RoomType>> roomTypes(Venue venue);

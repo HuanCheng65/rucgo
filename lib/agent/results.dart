@@ -32,6 +32,17 @@ enum DataKind {
   matters,
   applications,
   messages,
+
+  /// 学分进度里的课程类别。
+  creditRows,
+
+  /// 全校课程查询查到的开课（教学班）。
+  offerings,
+  fees,
+  payouts,
+
+  /// 食堂或体育场地，人流用。
+  crowdPlaces,
 }
 
 /// 一步在查什么，界面据此写「正在……」与完成后的那句话。
@@ -44,6 +55,14 @@ class DayTopic extends StepTopic {
 
   final DateTime from;
   final DateTime to;
+}
+
+/// 只查考试。[from]、[to] 都为空是全部考试。
+class ExamsTopic extends StepTopic {
+  const ExamsTopic(this.from, this.to);
+
+  final DateTime? from;
+  final DateTime? to;
 }
 
 class GradesTopic extends StepTopic {
@@ -65,8 +84,30 @@ class CampusReadTopic extends StepTopic {
   final String? title;
 }
 
+/// 查校园卡。[month] 是查某个月的流水时那个月的头一天，查本月为空。
 class CardTopic extends StepTopic {
-  const CardTopic();
+  const CardTopic({this.month});
+
+  final DateTime? month;
+}
+
+class CreditProgressTopic extends StepTopic {
+  const CreditProgressTopic();
+}
+
+/// 查全校开课，[query] 是关键字。
+class CourseSearchTopic extends StepTopic {
+  const CourseSearchTopic(this.query);
+
+  final String? query;
+}
+
+class FinanceTopic extends StepTopic {
+  const FinanceTopic();
+}
+
+class CrowdTopic extends StepTopic {
+  const CrowdTopic();
 }
 
 class SpacesTopic extends StepTopic {

@@ -37,6 +37,11 @@ import '../net/page_render.dart';
 import '../systems/booking/booking.dart';
 import '../systems/booking/booking_site.dart';
 import '../systems/booking/space_catalog.dart';
+import '../systems/canteen/canteen.dart' as canteen;
+import '../systems/course_catalog.dart';
+import '../systems/finance/finance_repository.dart';
+import '../systems/graduate/study_plan.dart';
+import '../systems/sports/traffic.dart';
 import '../systems/graduate/grades.dart';
 import '../systems/graduate/timetable.dart';
 import '../systems/graduate/timetable_source.dart';
@@ -53,6 +58,8 @@ import '../systems/undergraduate/exams.dart';
 import '../systems/undergraduate/free_rooms.dart';
 import '../systems/undergraduate/transcript.dart';
 import 'academic.dart';
+import 'canteen.dart';
+import 'sports.dart';
 import 'booking.dart';
 import 'dependencies.dart';
 import 'graduate.dart';
@@ -364,7 +371,39 @@ class ProviderAssistantData implements AssistantData {
   Future<List<Trade>> monthTrades() => _get(monthTradesProvider((thisMonth(), TradeKind.all)).future);
 
   @override
+  Future<List<Trade>> tradesIn(DateTime month) => _get(monthTradesProvider((month, TradeKind.all)).future);
+
+  @override
+  Future<MonthlyBill> monthlyBill(DateTime month) =>
+      _get(monthlyBillProvider('${month.year}-${two(month.month)}').future);
+
+  @override
   Future<DormPower> dormPower() => _get(dormPowerProvider.future);
+
+  @override
+  Future<CreditProgress> creditProgress() => _get(creditProgressProvider.future);
+
+  @override
+  Future<({List<Term> terms, Term initial})> courseTerms() => _get(courseTermsProvider.future);
+
+  @override
+  Future<CoursePage> searchCourses(Term term, String keyword, {int page = 1}) async =>
+      (await _get(courseCatalogProvider.future)).searchCourses(term, keyword, page: page);
+
+  @override
+  Future<bool> courseKeywordMatchesTeacher() async => (await _get(courseCatalogProvider.future)).keywordMatchesTeacher;
+
+  @override
+  Future<FinanceRecord> finance() => _container.read(financeRepositoryProvider).fetch();
+
+  @override
+  Future<FinanceRecord?> cachedFinance() => _container.read(financeRepositoryProvider).cached();
+
+  @override
+  Future<canteen.CanteenBoard> canteens(canteen.Campus campus) => _get(canteenCampusProvider(campus).future);
+
+  @override
+  Future<List<SiteTraffic>> venueTraffic() => _get(venueTrafficProvider.future);
 
   @override
   Future<SpaceCatalog> spaceCatalog() => _get(spaceCatalogProvider(mainCampus).future);

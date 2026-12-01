@@ -13,6 +13,11 @@ import 'package:rucgo/systems/hall/engine.dart';
 import 'package:rucgo/systems/hall/form.dart';
 import 'package:rucgo/systems/hall/form_draft.dart';
 import 'package:rucgo/systems/booking/space_catalog.dart';
+import 'package:rucgo/systems/canteen/canteen.dart' as canteen;
+import 'package:rucgo/systems/course_catalog.dart';
+import 'package:rucgo/systems/finance/finance_repository.dart';
+import 'package:rucgo/systems/graduate/study_plan.dart';
+import 'package:rucgo/systems/sports/traffic.dart';
 import 'package:rucgo/systems/graduate/grades.dart';
 import 'package:rucgo/systems/graduate/timetable.dart';
 import 'package:rucgo/systems/hall/hall.dart';
@@ -90,7 +95,50 @@ class FakeData implements AssistantData {
     this.onHallSubmit,
     this.onHallUpload,
     this.onHallBack,
+    this.onTradesIn,
+    this.onMonthlyBill,
+    this.progress,
+    this.onCourseTerms,
+    this.onSearchCourses,
+    this.keywordMatchesTeacher = false,
+    this.onFinance,
+    this.onCachedFinance,
+    this.onCanteens,
+    this.traffic,
   });
+
+  final Future<List<Trade>> Function(DateTime month)? onTradesIn;
+  final Future<MonthlyBill> Function(DateTime month)? onMonthlyBill;
+  final Future<CreditProgress> Function()? progress;
+  final Future<({List<Term> terms, Term initial})> Function()? onCourseTerms;
+  final Future<CoursePage> Function(Term term, String keyword, int page)? onSearchCourses;
+  final bool keywordMatchesTeacher;
+  final Future<FinanceRecord> Function()? onFinance;
+  final Future<FinanceRecord?> Function()? onCachedFinance;
+  final Future<canteen.CanteenBoard> Function(canteen.Campus)? onCanteens;
+  final Future<List<SiteTraffic>> Function()? traffic;
+
+  @override
+  Future<List<Trade>> tradesIn(DateTime month) => _need(onTradesIn, 'tradesIn')(month);
+  @override
+  Future<MonthlyBill> monthlyBill(DateTime month) => _need(onMonthlyBill, 'monthlyBill')(month);
+  @override
+  Future<CreditProgress> creditProgress() => _need(progress, 'creditProgress')();
+  @override
+  Future<({List<Term> terms, Term initial})> courseTerms() => _need(onCourseTerms, 'courseTerms')();
+  @override
+  Future<CoursePage> searchCourses(Term term, String keyword, {int page = 1}) =>
+      _need(onSearchCourses, 'searchCourses')(term, keyword, page);
+  @override
+  Future<bool> courseKeywordMatchesTeacher() async => keywordMatchesTeacher;
+  @override
+  Future<FinanceRecord> finance() => _need(onFinance, 'finance')();
+  @override
+  Future<FinanceRecord?> cachedFinance() => onCachedFinance == null ? Future.value(null) : onCachedFinance!();
+  @override
+  Future<canteen.CanteenBoard> canteens(canteen.Campus campus) => _need(onCanteens, 'canteens')(campus);
+  @override
+  Future<List<SiteTraffic>> venueTraffic() => _need(traffic, 'venueTraffic')();
 
   final Future<({List<UseType> useTypes, List<ExtraField> extraFields})> Function(Room)? onRoomForm;
   final Future<List<ExtraField>> Function(Room)? onExtraFields;
