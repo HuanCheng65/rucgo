@@ -53,7 +53,10 @@ class BookingCancelTool extends WriteTool {
             ),
           CommunityRecord(:final order) => BookingCancellation(
               place: order.resourceName,
-              slot: null,
+              slot: switch (order.periods) {
+                [final p] => BookedSlot(place: order.resourceName, date: p.date, from: p.from, to: p.to),
+                _ => null,
+              },
               periodText: order.periodText,
               record: record,
               data: context.data,
@@ -114,11 +117,17 @@ class BookingCancelTool extends WriteTool {
       for (final ReserveOrder o in await data.communityOrders()) {
         if (!o.cancellable) continue;
         final id = context.refs.put('bk', 'community:${o.id}', CommunityRecord(o));
-        views[id] = ReservationItem(place: o.resourceName, status: o.statusText, periodText: o.periodText);
+        views[id] = switch (o.periods) {
+          [final p] => ReservationItem(place: o.resourceName, status: o.statusText, date: p.date, from: p.from, to: p.to),
+          _ => ReservationItem(place: o.resourceName, status: o.statusText, periodText: o.periodText),
+        };
         items.add({
           'id': id,
           'place': o.resourceName,
-          'time': o.periodText,
+          'time': switch (o.periods) {
+            [final p] => '${ymd(p.date)}（${weekdayName(p.date)}）${clockOf(p.from)}-${clockOf(p.to)}',
+            _ => o.periodText,
+          },
           'status': o.statusText,
         });
       }

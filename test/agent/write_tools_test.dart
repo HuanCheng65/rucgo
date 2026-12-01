@@ -526,6 +526,24 @@ void main() {
       expect(acted?.kind, CardActionKind.cancelBooking);
     });
 
+    test('成长空间的时段是对象形：列表与取消卡上写日期与起止，不露原始数据', () async {
+      final order = ReserveOrder.fromJson({
+        'id': 6, 'resource_id': 237, 'resource_name': '研讨室-立德公寓310', 'resource_address': '', 'status_name': '待使用', 'is_cancle': 1,
+        'period_text': {
+          '2026-12-05': {'sub_name': '', 'date': '2026-12-05', 'text': ['21:00-22:00', '22:00-23:00']},
+        },
+      });
+      final data = FakeData(reservationList: () async => const [], orders: () async => [order]);
+      final context = contextWith(data);
+      final list = _json(await _run(const BookingCancelTool(), context, {}));
+      expect((list['bookings'] as List).single['time'], '2026-12-05（周六）21:00-23:00');
+      final run = await _run(const BookingCancelTool(), context, {'booking': 'bk_1'});
+      final cancellation = (run.output!.cards.single as CancelBookingCard).cancellation;
+      expect(cancellation.slot?.date, DateTime(2026, 12, 5));
+      expect((cancellation.slot?.from, cancellation.slot?.to), (const Duration(hours: 21), const Duration(hours: 23)));
+      expect(cancellation.describe, isNot(contains('{')));
+    });
+
     test('取消失败时回到可按的状态，错误交给界面', () async {
       final data = FakeData(onCancelReservation: (_) async => throw const BookingRejected(message: '已开始使用，不能取消'));
       final context = contextWith(data);

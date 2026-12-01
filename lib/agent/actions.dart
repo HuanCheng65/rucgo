@@ -408,8 +408,8 @@ class BookingCancellation extends CardAction {
   /// 授权关转来的待确认卡片：有「暂不取消」。直接取消的为空。
   final PendingConfirm? pending;
 
-  /// 研讨间这类空间的记录有日期与起止；成长空间的记录不带，那时为空，只有地点与
-  /// 服务端拼好的 [periodText]。
+  /// 研讨间这类空间的记录有日期与起止；成长空间的一单不止一段、或服务端只给了一句话
+  /// 时为空，只有地点与拼好的 [periodText]。
   final BookedSlot? slot;
   final String place;
   final String periodText;

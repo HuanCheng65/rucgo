@@ -169,4 +169,38 @@ void main() {
       expect(slots.first.from, const Duration(hours: 8));
     });
   });
+
+  group('预约记录的时段', () {
+    Map<String, dynamic> order(Object? period) => {
+          'id': 9, 'resource_id': 237, 'resource_name': '研讨室-立德公寓310', 'resource_address': '',
+          'status_name': '待使用', 'is_cancle': 1, 'period_text': period,
+        };
+
+    test('对象形：按日期合并相邻时段，不露原始数据', () {
+      // 2026-12-02 截图里预约卡上露出的那条。
+      final o = ReserveOrder.fromJson(order({
+        '2026-12-05': {'sub_name': '', 'date': '2026-12-05', 'text': ['22:00-23:00', '21:00-22:00']},
+      }));
+      expect(o.periodText, '12月5日 21:00-23:00');
+      expect(o.periods.single.date, DateTime(2026, 12, 5));
+      expect((o.periods.single.from, o.periods.single.to), (const Duration(hours: 21), const Duration(hours: 23)));
+    });
+
+    test('对象形多天、不相邻的分开写', () {
+      final o = ReserveOrder.fromJson(order({
+        '2026-12-06': {'sub_name': '', 'date': '2026-12-06', 'text': ['9:00-10:00']},
+        '2026-12-05': {'sub_name': '', 'date': '2026-12-05', 'text': ['8:00-9:00', '10:00-11:00']},
+      }));
+      expect(o.periodText, '12月5日 08:00-09:00、12月5日 10:00-11:00、12月6日 09:00-10:00');
+      expect(o.periods, hasLength(3));
+    });
+
+    test('字符串形照抄；空的写成空数组也认；别的形状抛', () {
+      expect(ReserveOrder.fromJson(order(' 12月2日 9:00-10:00 ')).periodText, '12月2日 9:00-10:00');
+      expect(ReserveOrder.fromJson(order(' 12月2日 9:00-10:00 ')).periods, isEmpty);
+      expect(ReserveOrder.fromJson(order([])).periodText, '');
+      expect(() => ReserveOrder.fromJson(order(5)), throwsFormatException);
+      expect(() => ReserveOrder.fromJson(order({'2026-12-05': {'text': '21:00-22:00'}})), throwsFormatException);
+    });
+  });
 }

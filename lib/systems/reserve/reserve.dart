@@ -301,6 +301,7 @@ class ReserveOrder {
     required this.periodText,
     required this.statusText,
     required this.cancellable,
+    this.periods = const [],
   });
 
   /// 取消时要用的标识（服务端字段名是 `appointment_id`）。
@@ -312,9 +313,13 @@ class ReserveOrder {
   /// 详细地点，服务端给好的一句话。
   final String address;
 
-  /// 约的是哪些时段，服务端拼好的一句话。逐段的结构在 `period_list` 里，那个要按
-  /// 时段取消时才用得上，本客户端不做。
+  /// 约的是哪些时段，写成一句话，如「12月5日 21:00-23:00」。服务端的 `period_text`
+  /// 是字符串时照抄；是对象（日期 → `{sub_name, date, text: [时段…]}`）时由 [periods]
+  /// 拼成。
   final String periodText;
+
+  /// 逐段的日期与起止，相邻时段已合并，按时间先后。服务端只给了一句话时为空。
+  final List<ReservePeriod> periods;
 
   /// 状态文字，照抄服务端。
   final String statusText;
@@ -328,15 +333,65 @@ class ReserveOrder {
   ///
   /// **`remake` 是服务端的拼写**（remark 写错了），`is_cancle` 同理。照抄，不要
   /// 「顺手改对」——改了就取不到值。
-  factory ReserveOrder.fromJson(Map<String, dynamic> json) => ReserveOrder(
-        id: json['id'] as int,
-        resourceId: json['resource_id'] as int,
-        resourceName: '${json['resource_name'] ?? ''}'.trim(),
-        address: '${json['resource_address'] ?? ''}'.trim(),
-        periodText: '${json['period_text'] ?? ''}'.trim(),
-        statusText: '${json['status_name'] ?? ''}'.trim(),
-        cancellable: json['is_cancle'] == 1 || json['is_cancel'] == 1,
-      );
+  ///
+  /// `period_text` 实测（2026-12-02）是对象：日期 → `{sub_name, date, text: [时段…]}`；
+  /// 旧的记录是一句话。空的写成 `[]`（这个后端把空对象都写成空数组）或空串、null。
+  /// 其余形状读不出就抛：时段读错，人就会在错误的时间去。
+  factory ReserveOrder.fromJson(Map<String, dynamic> json) {
+    final raw = json['period_text'];
+    final periods = switch (raw) {
+      Map() => parsePeriods(raw, json['id']),
+      null || String() || List(isEmpty: true) => const <ReservePeriod>[],
+      _ => throw FormatException('预约 ${json['id']} 的 period_text 写法没见过：$raw'),
+    };
+    return ReserveOrder(
+      id: json['id'] as int,
+      resourceId: json['resource_id'] as int,
+      resourceName: '${json['resource_name'] ?? ''}'.trim(),
+      address: '${json['resource_address'] ?? ''}'.trim(),
+      periodText: raw is String ? raw.trim() : periods.map((p) => p.text).join('、'),
+      periods: periods,
+      statusText: '${json['status_name'] ?? ''}'.trim(),
+      cancellable: json['is_cancle'] == 1 || json['is_cancel'] == 1,
+    );
+  }
+
+  /// 对象形的 `period_text`：日期升序，每天的时段按起点排好，首尾相接的合成一段。
+  static List<ReservePeriod> parsePeriods(Map<dynamic, dynamic> raw, Object? id) {
+    final out = <ReservePeriod>[];
+    final days = raw.entries.toList()..sort((a, b) => '${a.key}'.compareTo('${b.key}'));
+    for (final MapEntry(key: day, value: entry) in days) {
+      final date = DateTime.tryParse('$day');
+      if (date == null || entry is! Map || entry['text'] is! List) {
+        throw FormatException('预约 $id 的 period_text 里「$day」写法没见过：$entry');
+      }
+      final spans = [for (final t in entry['text'] as List) parseSlotLabel('$t')]..sort((a, b) => a.$1.compareTo(b.$1));
+      final merged = <ReservePeriod>[];
+      for (final (from, to) in spans) {
+        if (merged.isNotEmpty && merged.last.to == from) {
+          merged.last = ReservePeriod(date: date, from: merged.last.from, to: to);
+        } else {
+          merged.add(ReservePeriod(date: date, from: from, to: to));
+        }
+      }
+      out.addAll(merged);
+    }
+    return out;
+  }
+}
+
+/// 一条预约里连着的一段：哪天、从几点到几点（距零点）。
+class ReservePeriod {
+  const ReservePeriod({required this.date, required this.from, required this.to});
+
+  final DateTime date;
+  final Duration from;
+  final Duration to;
+
+  /// 「12月5日 21:00-23:00」。
+  String get text => '${date.month}月${date.day}日 ${_hm(from)}-${_hm(to)}';
+
+  static String _hm(Duration d) => '${d.inHours.toString().padLeft(2, '0')}:${(d.inMinutes % 60).toString().padLeft(2, '0')}';
 }
 
 /// 办事大厅明确拒绝了这次请求。
