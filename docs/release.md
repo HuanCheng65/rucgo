@@ -73,12 +73,21 @@ release 包用正式证书签，证书与密码不进仓库，放在本机 `~/.a
 
 ## 发版
 
-1. 改 `pubspec.yaml` 的 `version`，单独提交（`chore(release): 0.1.0-alpha.2`）。
-2. 给这个提交打标签 `v` 加版本名（`v0.1.0-alpha.2`），推到 GitHub。
+1. 改 `pubspec.yaml` 的 `version`，写好更新说明 `docs/release-notes/<版本名>.txt`（一行一条，中文，应用的更新面板里原样显示），一起单独提交（`chore(release): 0.1.0-beta.1`）。
+2. 给这个提交打标签 `v` 加版本名（`v0.1.0-beta.1`），推到 GitHub。
 
-推标签触发 `.github/workflows/release.yml`：核对标签与版本名一致，跑静态分析与测试，用 `tool/build_release.sh` 打全架构的包，核对签名证书是正式那张，再建一个同名的 Release、附上 `rucgo-<版本名>.apk`。版本名带预发布段的，Release 标成预发布。任何一步不过就停，不发包。
+推标签触发 `.github/workflows/release.yml`：
 
-本机打包照旧用 `tool/build_release.sh`，自己装或临时给人时用。
+1. 核对标签与版本名一致、更新说明文件在、R2 的机密齐全，跑静态分析与测试。
+2. 三台机器各打一个架构的包（`tool/build_release.sh --split-per-abi --target-platform …`），逐个核对签名证书是正式那张。
+3. 用 `tool/publish_update.sh` 把三个包传到 R2 的 `rucgo-releases` 桶，最后传 `latest.json`。传完已装的应用检查更新就能看到新版。
+4. 核对 `https://rucgo.huanchengfly.top/latest.json` 已是新版本，再建一个同名的 GitHub Release 存档（附三个包与 `latest.json`），版本名带预发布段的标成预发布。
+
+任何一步不过就停：前面不过不打包，打包不过不上传。
+
+发版的包必须分 ABI 打：版本号另加架构偏移（arm64 +2000，armeabi-v7a +1000，x86_64 +4000），与此前发给测试者的包一致。`ci.yml` 日常打的包没有这个偏移（`0.1.0-beta.1` 是 10030，分包 arm64 是 12030），装着分包的手机装不上它，只适合在干净的机器上试。
+
+本机打包照旧用 `tool/build_release.sh`，自己装或临时给人时用；本机发到更新渠道见 `tool/publish_update.sh` 开头的说明。
 
 ### 仓库机密
 
@@ -93,3 +102,10 @@ CI 上没有 `~/.android/`，证书与密码从仓库的 Actions 机密现写出
 别名固定是 `rucgo`。缺一项时工作流在放证书这一步就报出缺哪项。换了证书要同步改工作流里核对用的 SHA-256。
 
 Flutter 版本写在工作流里，与构建服务器保持一致；服务器升级了这里一起改。
+
+R2 上传用的两项：
+
+| 机密 | 内容 |
+|---|---|
+| `CLOUDFLARE_API_TOKEN` | Cloudflare 的 API 令牌，权限 Account → Workers R2 Storage → Edit |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare 账户 ID（控制台 R2 概览页右侧） |
