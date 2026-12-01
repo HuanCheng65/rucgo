@@ -173,6 +173,8 @@ void main() {
     expect(find.text('故障类型'), findsOneWidget);
     expect(find.text('请注明楼名、楼层及房间号，如明德商学楼-2层-201。'), findsOneWidget);
     expect(find.text('学工号'), findsNothing);
+    // 报修还没用真实账号提交过：提交键上方写明测试中。
+    expect(find.text('测试中，提交前请核对'), findsOneWidget);
     // 地点建议：电费里绑的宿舍。
     expect(find.text('知行1号楼 532'), findsOneWidget);
 

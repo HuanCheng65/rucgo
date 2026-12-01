@@ -372,6 +372,11 @@ class _HallFillViewState extends ConsumerState<HallFillView> {
         final system = [for (final f in filling.prefilled) f.label];
         return RucCard(
           title: departments.isEmpty ? l10n.assistantCardApplication : departments,
+          // 代填后提交还没用真实账号走通过：标题旁标「测试中」。卡片标题行右边距按文字按钮留的，角标补齐到正文边距。
+          action: Padding(
+            padding: const EdgeInsets.only(left: Gap.s, right: Gap.xl - Gap.s),
+            child: RucBadge(label: l10n.assistantTesting),
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

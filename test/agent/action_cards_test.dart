@@ -313,6 +313,8 @@ void main() {
     await _show(tester, AssistantPage(nav: _nav), data: data, model: model);
     await _ask(tester, '帮我申请户籍材料扫描件');
     expect(find.text('保卫处'), findsOneWidget);
+    // 代填后提交还没用真实账号走通过：卡片标题旁标「测试中」。
+    expect(find.text('测试中'), findsOneWidget);
     expect(find.text('户籍材料扫描件线上办理申请'), findsOneWidget);
     expect(find.text('张三'), findsOneWidget);
     expect(find.text('13800000000'), findsOneWidget);

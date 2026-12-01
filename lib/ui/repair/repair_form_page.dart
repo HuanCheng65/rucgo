@@ -192,6 +192,15 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            // 报修还没用真实账号提交过：只在提交这一步提醒一句，平时浏览看不到。
+            Padding(
+              padding: const EdgeInsets.only(bottom: Gap.xs),
+              child: Text(
+                l10n.repairTesting,
+                style: t.rowMeta.copyWith(color: c.textTertiary),
+                textAlign: TextAlign.center,
+              ),
+            ),
             // 平时写受理时间；按过提交、还有没填的，换成还差哪几项。
             if (_missing != null || form.department.isNotEmpty)
               Padding(
