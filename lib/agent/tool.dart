@@ -84,6 +84,7 @@ class ToolContext {
     this.conversations,
     CampusSession? campus,
     AuthStore? auth,
+    this.said = const [],
   })  : fillings = fillings ?? HallFillings(),
         campus = campus ?? CampusSession(),
         auth = auth ?? MemoryAuthStore();
@@ -106,6 +107,10 @@ class ToolContext {
   /// 授权设置：申请要看声明确认过没有、事项提交过没有。
   final AuthStore auth;
 
+  /// 这段对话里用户本人说过的话（每问的原话、对追问的回答），按先后。别人的手机号、
+  /// 证件号这类不能编的信息，要能在这里原样找到。
+  final List<String> said;
+
   final DateTime now;
 
   DateTime get today => DateTime(now.year, now.month, now.day);
@@ -123,6 +128,12 @@ abstract final class Sites {
 
   /// 食堂热度与体育场馆人流，不用登录的公开看板。
   static const crowd = 'crowd';
+
+  /// 学务中心（活动报名、素拓积分）。
+  static const activities = 'activities';
+
+  /// 人大通（访客预约）。
+  static const visitor = 'visitor';
 }
 
 // ---------------------------------------------------------------------------
@@ -490,7 +501,7 @@ class ToolBox {
       case final WriteStep prepared:
         step = prepared;
     }
-    final verdict = await authorizer.decide(tool: tool.name, consequence: tool.consequence, step: step);
+    final verdict = await authorizer.decide(tool: tool.name, consequence: step.consequence ?? tool.consequence, step: step);
     if (stopped) return _failed('用户停下了这一问，这一步没有办理。');
     switch (verdict) {
       case Allowed():

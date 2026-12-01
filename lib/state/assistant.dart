@@ -56,10 +56,16 @@ import '../systems/portal/notice.dart';
 import '../systems/portal/schedule.dart';
 import '../systems/reserve/reserve.dart';
 import '../systems/smartcard/smartcard.dart';
+import '../systems/activities/activity.dart';
+import '../systems/undergraduate/evaluation.dart';
 import '../systems/undergraduate/exams.dart';
 import '../systems/undergraduate/free_rooms.dart';
 import '../systems/undergraduate/transcript.dart';
+import '../systems/visitor/visitor.dart';
 import 'academic.dart';
+import 'activities.dart';
+import 'evaluation.dart';
+import 'visitor.dart';
 import 'canteen.dart';
 import 'sports.dart';
 import 'booking.dart';
@@ -598,6 +604,146 @@ class ProviderAssistantData implements AssistantData {
   }
 
   @override
+  Future<List<ActivitySummary>> upcomingActivities() => _get(upcomingActivitiesProvider.future);
+
+  @override
+  Future<ActivityDetail> activityDetail(int id) => _get(activityDetailProvider(id).future);
+
+  @override
+  Future<RegistrationState> activityRegistration(int id) =>
+      _container.read(activitiesRepositoryProvider).registration(id);
+
+  @override
+  Future<String?> activityContactPhone() => _container.read(activitiesRepositoryProvider).contactPhone();
+
+  @override
+  Future<String> registerActivity(int id) async {
+    try {
+      return await _container.read(activitiesRepositoryProvider).register(id);
+    } finally {
+      _container
+        ..invalidate(activityRegistrationProvider(id))
+        ..invalidate(joinedActivitiesProvider);
+    }
+  }
+
+  @override
+  Future<String> cancelActivityRegistration(int registrationId) async {
+    try {
+      return await _container.read(activitiesRepositoryProvider).cancel(registrationId);
+    } finally {
+      _container
+        ..invalidate(activityRegistrationProvider)
+        ..invalidate(joinedActivitiesProvider);
+    }
+  }
+
+  @override
+  Future<List<JoinedActivity>> joinedActivities() => _get(joinedActivitiesProvider.future);
+
+  @override
+  Future<ScoreBreakdown> activityScores() => _get(scoreBreakdownProvider.future);
+
+  @override
+  Future<Map<ActivityKind, String>> activityTypeNames() => _get(activityTypeNamesProvider.future);
+
+  @override
+  Future<List<VisitorCampus>> visitorCampuses() => _get(visitorCampusesProvider.future);
+
+  @override
+  Future<CampusRules> visitorRules(VisitorCampus campus) => _get(campusRulesProvider(campus).future);
+
+  @override
+  Future<List<String>> visitorPurposes() => _get(visitorPurposesProvider.future);
+
+  @override
+  Future<List<VisitorApprover>> visitorApprovers() => _get(visitorApproversProvider.future);
+
+  @override
+  Future<List<PastVisitor>> pastVisitors() => _get(pastVisitorsProvider.future);
+
+  @override
+  Future<List<VisitorBooking>> visitorBookings() => _container.read(visitorRepositoryProvider).bookings();
+
+  @override
+  Future<void> submitVisitor(VisitorRequest request) async {
+    try {
+      await _container.read(visitorRepositoryProvider).submit(request);
+    } finally {
+      _container
+        ..invalidate(visitorBookingsProvider)
+        ..invalidate(pastVisitorsProvider);
+    }
+  }
+
+  @override
+  Future<void> cancelVisitor(VisitorBooking booking) async {
+    try {
+      await _container.read(visitorRepositoryProvider).cancel(booking);
+    } finally {
+      _container.invalidate(visitorBookingsProvider);
+    }
+  }
+
+  @override
+  Future<CardHolder> cardHolder() => _container.read(smartcardRepositoryProvider).cardHolder();
+
+  @override
+  Future<void> reportCardLoss(CardHolder holder) async {
+    try {
+      await _container.read(smartcardRepositoryProvider).reportLoss(holder);
+    } finally {
+      _container.invalidate(cardHolderProvider);
+    }
+  }
+
+  @override
+  Future<void> cancelCardLoss(CardHolder holder) async {
+    try {
+      await _container.read(smartcardRepositoryProvider).cancelLoss(holder);
+    } finally {
+      _container.invalidate(cardHolderProvider);
+    }
+  }
+
+  @override
+  Future<List<EvaluationBatch>> evaluationBatches() => _get(evaluationBatchesProvider.future);
+
+  @override
+  Future<EvaluationRound> evaluationRound(EvaluationBatch batch) async {
+    final repo = _container.read(undergraduateRepositoryProvider);
+    if (await repo.evaluationForbidden(batch)) return EvaluationRound(batch: batch, forbidden: true, courses: const []);
+    return EvaluationRound(batch: batch, forbidden: false, courses: await repo.evaluationCourses(batch));
+  }
+
+  @override
+  Future<(Questionnaire, EvaluationAnswers?)> evaluationForm(EvaluationBatch batch, EvaluationCourse course) =>
+      _container.read(undergraduateRepositoryProvider).evaluationForm(batch, course);
+
+  @override
+  Future<void> saveEvaluation(
+      EvaluationBatch batch, EvaluationCourse course, Questionnaire form, EvaluationAnswers answers) async {
+    try {
+      await _container.read(undergraduateRepositoryProvider).saveEvaluation(batch, course, form, answers);
+    } finally {
+      _container.invalidate(evaluationRoundProvider(batch));
+    }
+  }
+
+  @override
+  Future<bool> evaluationWindowOpen(EvaluationBatch batch) =>
+      _container.read(undergraduateRepositoryProvider).evaluationWindowOpen(batch);
+
+  @override
+  Future<void> submitEvaluations(EvaluationBatch batch, List<EvaluationCourse> courses) async {
+    try {
+      await _container.read(undergraduateRepositoryProvider).submitEvaluations(batch, courses);
+    } finally {
+      _container.invalidate(evaluationRoundProvider(batch));
+    }
+  }
+
+  @override
   Future<void> hallRevoke(int instId) async {
     try {
       await _container.read(hallRepositoryProvider).revoke(instId);
@@ -857,6 +1003,9 @@ class AssistantChat extends Notifier<ChatState> {
 
   /// 最近一问用的模型设置：核对模型「与助手相同」时用它。
   LlmConfig? _llm;
+
+  /// 这段对话里用户本人说过的话，工具核对不能编的信息时用（见 [ToolContext.said]）。
+  List<String> _said = [];
   Completer<void>? _cancel;
   StreamSubscription<AgentEvent>? _run;
 
@@ -971,6 +1120,7 @@ class AssistantChat extends Notifier<ChatState> {
       now: ref.read(assistantClockProvider),
       log: ref.read(authLogProvider),
     );
+    _said.add(question);
     if (answering == null) {
       authorizer.checker.record.userSaid(question, at: now);
     } else {
@@ -1045,6 +1195,7 @@ class AssistantChat extends Notifier<ChatState> {
         memory: memory,
         conversations: log,
         auth: authorizer.store,
+        said: _said,
       ),
     );
     final loop = AgentLoop(
@@ -1233,11 +1384,14 @@ class AssistantChat extends Notifier<ChatState> {
     }
   }
 
+  /// 卡片上的「始终允许」确认部分。逐类写全，不留缺省：新加一种卡要在这里决定它有没有。
   static PendingConfirm? _pendingOf(AssistantCard card) => switch (card) {
         PendingBookingCard(:final booking) => booking.confirm,
+        PendingActionCard(:final action) => action.confirm,
         CancelBookingCard(:final cancellation) => cancellation.pending,
         HallFillCard(:final filling) => filling.pending,
-        _ => null,
+        CoursesCard() || GradesCard() || BalanceCard() || SpaceBookedCard() || ActionResultCard() || DeclarationCard() =>
+          null,
       };
 
   /// 把没查到的那一步再跑一次。取到了，过程行恢复正常、结果卡补上；下一问时告诉模型
@@ -1292,7 +1446,7 @@ class AssistantChat extends Notifier<ChatState> {
   void _acted(CardAction action, CardActed acted) {
     _unreported.add(acted.modelNote);
     // 待确认卡片上按了「预约」：约成后换上的卡（能撤销、要接着填的申请）也要接上。
-    if (action case PendingBooking(:final ToolOutput result)) _hookCards(result.cards);
+    if (action case ResultingAction(:final ToolOutput result)) _hookCards(result.cards);
     // 办成了的记进核对记录：之后的核对知道已经办过什么。「暂不」与确认声明不是办理。
     switch (acted.kind) {
       case CardActionKind.declined || CardActionKind.declare:
@@ -1314,21 +1468,27 @@ class AssistantChat extends Notifier<ChatState> {
 
   /// 一张卡背后能按的东西，连同待确认的预约约成后换上的那几张卡里的。
   Iterable<CardAction> _actionsOf(AssistantCard card) sync* {
-    if (_actionOf(card) case final CardAction action) yield action;
-    if (card case PendingBookingCard(booking: PendingBooking(:final ToolOutput result))) {
+    final action = _actionOf(card);
+    if (action == null) return;
+    yield action;
+    if (action case ResultingAction(:final ToolOutput result)) {
       for (final inner in result.cards) {
         yield* _actionsOf(inner);
       }
     }
   }
 
+  /// 卡片背后能按的东西。逐类写全，不留缺省：新加一种卡要在这里接上，否则它的按键
+  /// 到不了模型、过程与核对记录。
   CardAction? _actionOf(AssistantCard card) => switch (card) {
         SpaceBookedCard(:final booking) => booking,
         CancelBookingCard(:final cancellation) => cancellation,
         HallFillCard(:final filling) => filling,
         PendingBookingCard(:final booking) => booking,
+        PendingActionCard(:final action) => action,
+        ActionResultCard(:final result) => result,
         DeclarationCard(:final declaration) => declaration,
-        _ => null,
+        CoursesCard() || GradesCard() || BalanceCard() => null,
       };
 
   void _reply(ReplyTurn Function(ReplyTurn) update) {
@@ -1372,6 +1532,7 @@ class AssistantChat extends Notifier<ChatState> {
     _campus = CampusSession();
     _box = null;
     _authorizer = null;
+    _said = [];
     _measured = null;
     _conversation = null;
     _fillings.dispose();

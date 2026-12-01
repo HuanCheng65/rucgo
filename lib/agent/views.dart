@@ -20,6 +20,7 @@ import 'dart:convert';
 
 import '../systems/hall/hall.dart';
 import '../systems/portal/notice.dart';
+import '../systems/visitor/visitor.dart' show VisitorStatus;
 import 'actions.dart';
 import 'campus/session.dart';
 import 'results.dart';
@@ -214,11 +215,73 @@ class FillingItem extends ViewItem {
   bool get acts => true;
 }
 
+/// 学务中心的一个活动：名称、起止、地点。
+class ActivityItem extends ViewItem {
+  const ActivityItem(this.name, {required this.begin, required this.end, required this.place});
+
+  final String name;
+  final DateTime begin;
+  final DateTime end;
+  final String place;
+
+  @override
+  DateTime get start => begin;
+}
+
+/// 一条访客预约：访客、日子、校区与状态。
+class VisitorItem extends ViewItem {
+  const VisitorItem({required this.visitors, required this.from, required this.to, required this.campus, required this.status});
+
+  final String visitors;
+  final DateTime from;
+  final DateTime to;
+  final String campus;
+  final VisitorStatus status;
+
+  @override
+  DateTime get start => from;
+}
+
+/// 一门课评到哪了。
+enum EvaluationProgress { unsaved, saved, submitted }
+
+/// 一门待评的课：课名、教师、评到哪了。
+class EvaluationItem extends ViewItem {
+  const EvaluationItem({required this.course, required this.teacher, required this.progress, this.score});
+
+  final String course;
+  final String teacher;
+  final EvaluationProgress progress;
+
+  /// 保存过的总评分，没保存为空。
+  final String? score;
+}
+
 /// 等用户按「预约」的一段。
 class PendingBookingItem extends ViewItem {
   const PendingBookingItem(this.card);
 
   final PendingBookingCard card;
+
+  @override
+  bool get acts => true;
+}
+
+/// 等用户确认的一件事（报名、访客预约、挂失、提交评教）。
+class PendingActionItem extends ViewItem {
+  const PendingActionItem(this.card);
+
+  final PendingActionCard card;
+
+  @override
+  bool get acts => true;
+}
+
+/// 办成的一件事，卡上能撤回。
+class ActionResultItem extends ViewItem {
+  const ActionResultItem(this.card);
+
+  final ActionResultCard card;
 
   @override
   bool get acts => true;
@@ -522,6 +585,8 @@ Object _identity(ViewItem item) => switch (item) {
       CancelItem(:final card) => card.cancellation,
       PendingBookingItem(:final card) => card.booking,
       DeclarationItem(:final card) => card.declaration,
+      PendingActionItem(:final card) => card.action,
+      ActionResultItem(:final card) => card.result,
       _ => item,
     };
 

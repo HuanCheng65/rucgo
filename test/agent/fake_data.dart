@@ -9,8 +9,11 @@ import 'package:rucgo/agent/hall_filling.dart';
 import 'package:rucgo/agent/intent_check.dart';
 import 'package:rucgo/agent/terms.dart';
 import 'package:rucgo/agent/tool.dart';
+import 'package:rucgo/state/activities.dart' show ScoreBreakdown;
 import 'package:rucgo/state/authorization.dart';
+import 'package:rucgo/state/evaluation.dart' show EvaluationRound;
 import 'package:rucgo/state/smartcard.dart';
+import 'package:rucgo/systems/activities/activity.dart';
 import 'package:rucgo/systems/booking/booking.dart';
 import 'package:rucgo/systems/booking/booking_site.dart';
 import 'package:rucgo/systems/hall/engine.dart';
@@ -30,9 +33,11 @@ import 'package:rucgo/systems/portal/notice.dart';
 import 'package:rucgo/systems/portal/schedule.dart';
 import 'package:rucgo/systems/reserve/reserve.dart';
 import 'package:rucgo/systems/smartcard/smartcard.dart';
+import 'package:rucgo/systems/undergraduate/evaluation.dart';
 import 'package:rucgo/systems/undergraduate/exams.dart';
 import 'package:rucgo/systems/undergraduate/free_rooms.dart';
 import 'package:rucgo/systems/undergraduate/transcript.dart';
+import 'package:rucgo/systems/visitor/visitor.dart';
 
 /// 打包在应用里的那份站点目录。
 final testDirectory = SiteDirectory.parse(File('assets/agent/site_directory.json').readAsStringSync());
@@ -372,6 +377,91 @@ class FakeData implements AssistantData {
 
   @override
   Future<void> hallRevoke(int instId) => _need(onHallRevoke, 'hallRevoke')(instId);
+
+  // 第 2 期写操作要的几样，按需给。
+  Future<List<ActivitySummary>> Function()? onUpcomingActivities;
+  Future<ActivityDetail> Function(int id)? onActivityDetail;
+  Future<RegistrationState> Function(int id)? onActivityRegistration;
+  Future<String?> Function()? onActivityContactPhone;
+  Future<String> Function(int id)? onRegisterActivity;
+  Future<String> Function(int registrationId)? onCancelActivity;
+  Future<List<JoinedActivity>> Function()? onJoinedActivities;
+  Future<ScoreBreakdown> Function()? onActivityScores;
+  Future<Map<ActivityKind, String>> Function()? onActivityTypeNames;
+  Future<List<VisitorCampus>> Function()? onVisitorCampuses;
+  Future<CampusRules> Function(VisitorCampus campus)? onVisitorRules;
+  Future<List<String>> Function()? onVisitorPurposes;
+  Future<List<VisitorApprover>> Function()? onVisitorApprovers;
+  Future<List<PastVisitor>> Function()? onPastVisitors;
+  Future<List<VisitorBooking>> Function()? onVisitorBookings;
+  Future<void> Function(VisitorRequest request)? onSubmitVisitor;
+  Future<void> Function(VisitorBooking booking)? onCancelVisitor;
+  Future<CardHolder> Function()? onCardHolder;
+  Future<void> Function(CardHolder holder)? onReportCardLoss;
+  Future<void> Function(CardHolder holder)? onCancelCardLoss;
+  Future<List<EvaluationBatch>> Function()? onEvaluationBatches;
+  Future<EvaluationRound> Function(EvaluationBatch batch)? onEvaluationRound;
+  Future<(Questionnaire, EvaluationAnswers?)> Function(EvaluationBatch batch, EvaluationCourse course)? onEvaluationForm;
+  Future<void> Function(EvaluationBatch batch, EvaluationCourse course, Questionnaire form, EvaluationAnswers answers)?
+      onSaveEvaluation;
+  Future<bool> Function(EvaluationBatch batch)? onEvaluationWindowOpen;
+  Future<void> Function(EvaluationBatch batch, List<EvaluationCourse> courses)? onSubmitEvaluations;
+
+  @override
+  Future<List<ActivitySummary>> upcomingActivities() => _need(onUpcomingActivities, 'upcomingActivities')();
+  @override
+  Future<ActivityDetail> activityDetail(int id) => _need(onActivityDetail, 'activityDetail')(id);
+  @override
+  Future<RegistrationState> activityRegistration(int id) => _need(onActivityRegistration, 'activityRegistration')(id);
+  @override
+  Future<String?> activityContactPhone() => _need(onActivityContactPhone, 'activityContactPhone')();
+  @override
+  Future<String> registerActivity(int id) => _need(onRegisterActivity, 'registerActivity')(id);
+  @override
+  Future<String> cancelActivityRegistration(int registrationId) => _need(onCancelActivity, 'cancelActivity')(registrationId);
+  @override
+  Future<List<JoinedActivity>> joinedActivities() => _need(onJoinedActivities, 'joinedActivities')();
+  @override
+  Future<ScoreBreakdown> activityScores() => _need(onActivityScores, 'activityScores')();
+  @override
+  Future<Map<ActivityKind, String>> activityTypeNames() => _need(onActivityTypeNames, 'activityTypeNames')();
+  @override
+  Future<List<VisitorCampus>> visitorCampuses() => _need(onVisitorCampuses, 'visitorCampuses')();
+  @override
+  Future<CampusRules> visitorRules(VisitorCampus campus) => _need(onVisitorRules, 'visitorRules')(campus);
+  @override
+  Future<List<String>> visitorPurposes() => _need(onVisitorPurposes, 'visitorPurposes')();
+  @override
+  Future<List<VisitorApprover>> visitorApprovers() => _need(onVisitorApprovers, 'visitorApprovers')();
+  @override
+  Future<List<PastVisitor>> pastVisitors() => _need(onPastVisitors, 'pastVisitors')();
+  @override
+  Future<List<VisitorBooking>> visitorBookings() => _need(onVisitorBookings, 'visitorBookings')();
+  @override
+  Future<void> submitVisitor(VisitorRequest request) => _need(onSubmitVisitor, 'submitVisitor')(request);
+  @override
+  Future<void> cancelVisitor(VisitorBooking booking) => _need(onCancelVisitor, 'cancelVisitor')(booking);
+  @override
+  Future<CardHolder> cardHolder() => _need(onCardHolder, 'cardHolder')();
+  @override
+  Future<void> reportCardLoss(CardHolder holder) => _need(onReportCardLoss, 'reportCardLoss')(holder);
+  @override
+  Future<void> cancelCardLoss(CardHolder holder) => _need(onCancelCardLoss, 'cancelCardLoss')(holder);
+  @override
+  Future<List<EvaluationBatch>> evaluationBatches() => _need(onEvaluationBatches, 'evaluationBatches')();
+  @override
+  Future<EvaluationRound> evaluationRound(EvaluationBatch batch) => _need(onEvaluationRound, 'evaluationRound')(batch);
+  @override
+  Future<(Questionnaire, EvaluationAnswers?)> evaluationForm(EvaluationBatch batch, EvaluationCourse course) =>
+      _need(onEvaluationForm, 'evaluationForm')(batch, course);
+  @override
+  Future<void> saveEvaluation(EvaluationBatch batch, EvaluationCourse course, Questionnaire form, EvaluationAnswers answers) =>
+      _need(onSaveEvaluation, 'saveEvaluation')(batch, course, form, answers);
+  @override
+  Future<bool> evaluationWindowOpen(EvaluationBatch batch) => _need(onEvaluationWindowOpen, 'evaluationWindowOpen')(batch);
+  @override
+  Future<void> submitEvaluations(EvaluationBatch batch, List<EvaluationCourse> courses) =>
+      _need(onSubmitEvaluations, 'submitEvaluations')(batch, courses);
 }
 
 /// 测试里的「现在」：2026年11月30日（周一）10:00。

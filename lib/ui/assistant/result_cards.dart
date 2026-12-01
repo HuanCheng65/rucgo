@@ -23,6 +23,8 @@ class ResultCard extends StatelessWidget {
         final CancelBookingCard card => CancelBookingView(card),
         final PendingBookingCard card => PendingBookingView(card),
         final DeclarationCard card => DeclarationView(card),
+        final PendingActionCard card => PendingActionView(card),
+        final ActionResultCard card => ActionResultView(card),
         final HallFillCard card => HallFillView(card),
       };
 }

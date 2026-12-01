@@ -43,6 +43,15 @@ enum DataKind {
 
   /// 食堂或体育场地，人流用。
   crowdPlaces,
+
+  /// 学务中心的活动与积分记录。
+  activities,
+
+  /// 访客预约。
+  visitorBookings,
+
+  /// 评教的课程。
+  evaluationCourses,
 }
 
 /// 一步在查什么，界面据此写「正在……」与完成后的那句话。
@@ -187,6 +196,46 @@ class AskTopic extends StepTopic {
   const AskTopic();
 }
 
+/// 查活动：[scope] 是 upcoming、joined、scores 之一。
+class ActivitySearchTopic extends StepTopic {
+  const ActivitySearchTopic({required this.scope, this.query});
+
+  final String scope;
+  final String? query;
+}
+
+/// 报名一个活动。[name] 取不到（编号不对）时为空。
+class ActivityJoinTopic extends StepTopic {
+  const ActivityJoinTopic(this.name);
+
+  final String? name;
+}
+
+/// 访客预约：只是查往期访客与规则时 [listing] 为真。
+class VisitorBookTopic extends StepTopic {
+  const VisitorBookTopic({required this.listing});
+
+  final bool listing;
+}
+
+/// 校园卡挂失或解挂；[unloss] 为真是解挂。
+class CardLossTopic extends StepTopic {
+  const CardLossTopic({required this.unloss});
+
+  final bool unloss;
+}
+
+/// 评教：列出待评的课，或按用户的话保存。
+class EvaluationFillTopic extends StepTopic {
+  const EvaluationFillTopic({required this.listing});
+
+  final bool listing;
+}
+
+class EvaluationSubmitTopic extends StepTopic {
+  const EvaluationSubmitTopic();
+}
+
 /// 模型要了一个不存在的工具。
 class UnknownTopic extends StepTopic {
   const UnknownTopic();
@@ -309,6 +358,20 @@ class PendingBookingCard extends AssistantCard {
   const PendingBookingCard(this.booking);
 
   final PendingBooking booking;
+}
+
+/// 待确认的一件事（报名、访客预约、挂失、提交评教）。
+class PendingActionCard extends AssistantCard {
+  const PendingActionCard(this.action);
+
+  final PendingAction action;
+}
+
+/// 办成的一件事，能撤回的带撤回键。
+class ActionResultCard extends AssistantCard {
+  const ActionResultCard(this.result);
+
+  final ActionResult result;
 }
 
 /// 一个事项的须知与本人声明，等用户按「确认」。

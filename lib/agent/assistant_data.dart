@@ -1,4 +1,7 @@
+import '../state/activities.dart' show ScoreBreakdown;
+import '../state/evaluation.dart' show EvaluationRound;
 import '../state/smartcard.dart';
+import '../systems/activities/activity.dart';
 import '../systems/booking/booking_site.dart';
 import '../systems/canteen/canteen.dart' as canteen;
 import '../systems/course_catalog.dart';
@@ -18,9 +21,11 @@ import '../systems/portal/notice.dart';
 import '../systems/portal/schedule.dart';
 import '../systems/reserve/reserve.dart';
 import '../systems/smartcard/smartcard.dart';
+import '../systems/undergraduate/evaluation.dart';
 import '../systems/undergraduate/exams.dart';
 import '../systems/undergraduate/free_rooms.dart';
 import '../systems/undergraduate/transcript.dart';
+import '../systems/visitor/visitor.dart';
 import 'campus/session.dart';
 import 'terms.dart';
 
@@ -199,4 +204,78 @@ abstract interface class AssistantData {
 
   /// 撤回一条还在审批中的申请（[HallApplication.revocable] 为真的）。
   Future<void> hallRevoke(int instId);
+
+  // 学务中心的活动（见 ActivitiesRepository）。
+
+  /// 还没结束的活动，按开始时间排。
+  Future<List<ActivitySummary>> upcomingActivities();
+
+  Future<ActivityDetail> activityDetail(int id);
+
+  /// 详情页按钮的状态：能不能报、报过没有、报名记录标识。每次现取。
+  Future<RegistrationState> activityRegistration(int id);
+
+  /// 报名用的联系手机号；没登记为空（要先在网页上填写并验证）。
+  Future<String?> activityContactPhone();
+
+  /// 报名，返回学校的原话。
+  Future<String> registerActivity(int id);
+
+  /// 取消报名，返回学校的原话。
+  Future<String> cancelActivityRegistration(int registrationId);
+
+  /// 自己参与过的活动，从晚到早。
+  Future<List<JoinedActivity>> joinedActivities();
+
+  /// 素拓积分，按类别分项。
+  Future<ScoreBreakdown> activityScores();
+
+  /// 活动类别的名字。
+  Future<Map<ActivityKind, String>> activityTypeNames();
+
+  // 人大通的访客预约（见 VisitorRepository）。
+
+  Future<List<VisitorCampus>> visitorCampuses();
+
+  Future<CampusRules> visitorRules(VisitorCampus campus);
+
+  Future<List<String>> visitorPurposes();
+
+  Future<List<VisitorApprover>> visitorApprovers();
+
+  /// 以前约过的访客，手机号与证件号已解密。
+  Future<List<PastVisitor>> pastVisitors();
+
+  /// 自己发起的预约，近的在前。每次现取。
+  Future<List<VisitorBooking>> visitorBookings();
+
+  Future<void> submitVisitor(VisitorRequest request);
+
+  /// 取消一次提交（同一批的几天、几位一起）。
+  Future<void> cancelVisitor(VisitorBooking booking);
+
+  // 校园卡挂失。
+
+  /// 这张卡的状态，每次现取。
+  Future<CardHolder> cardHolder();
+
+  Future<void> reportCardLoss(CardHolder holder);
+
+  Future<void> cancelCardLoss(CardHolder holder);
+
+  // 本科评教（见 UndergraduateRepository 的评教部分）。
+
+  Future<List<EvaluationBatch>> evaluationBatches();
+
+  /// 一个批次里本人的情况：是否被禁评、各门课评到哪了。每次现取。
+  Future<EvaluationRound> evaluationRound(EvaluationBatch batch);
+
+  Future<(Questionnaire, EvaluationAnswers?)> evaluationForm(EvaluationBatch batch, EvaluationCourse course);
+
+  Future<void> saveEvaluation(EvaluationBatch batch, EvaluationCourse course, Questionnaire form, EvaluationAnswers answers);
+
+  /// 学校此刻允许提交（`findXswsczsjkz`）。
+  Future<bool> evaluationWindowOpen(EvaluationBatch batch);
+
+  Future<void> submitEvaluations(EvaluationBatch batch, List<EvaluationCourse> courses);
 }

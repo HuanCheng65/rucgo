@@ -157,6 +157,7 @@ class _AlwaysAllow extends StatelessWidget {
 String allowLabel(L10n l10n, AllowScope scope) => switch (scope.action) {
       AllowAction.book => l10n.assistantAlwaysAllowBook('${scope.place ?? ''}${scope.subject}'),
       AllowAction.submit => l10n.assistantAlwaysAllowSubmit(scope.subject),
+      AllowAction.joinActivity => l10n.assistantAlwaysAllowJoin(scope.subject),
     };
 
 /// 待确认卡片底部的两个键：主键写动作，次键「暂不……」。
@@ -363,6 +364,216 @@ class PendingBookingView extends ConsumerWidget {
                           },
                           onDecline: booking.decline,
                         ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// 第 2 期各写操作在卡片上的字：主键、次键、办成后的状态、撤回键、撤回后的状态。
+({String confirm, String decline, String done, String? undo, String? undone, String failed}) actionLabels(
+        L10n l10n, ActionKind kind) =>
+    switch (kind) {
+      ActionKind.activityJoin => (
+          confirm: l10n.assistantActivityJoin,
+          decline: l10n.assistantActivityNotNow,
+          done: l10n.assistantActivityJoined,
+          undo: l10n.assistantActivityCancel,
+          undone: l10n.assistantActivityCancelled,
+          failed: l10n.assistantActivityJoinFailed,
+        ),
+      ActionKind.visitorBook => (
+          confirm: l10n.assistantVisitorBook,
+          decline: l10n.assistantVisitorNotNow,
+          done: l10n.assistantVisitorBooked,
+          undo: l10n.assistantVisitorCancel,
+          undone: l10n.assistantVisitorCancelled,
+          failed: l10n.assistantVisitorFailed,
+        ),
+      ActionKind.cardLoss => (
+          confirm: l10n.assistantCardLoss,
+          decline: l10n.assistantCardLossNotNow,
+          done: l10n.assistantCardLost,
+          undo: l10n.assistantCardUnloss,
+          undone: l10n.assistantCardUnlost,
+          failed: l10n.assistantCardLossFailed,
+        ),
+      ActionKind.cardUnloss => (
+          confirm: l10n.assistantCardUnloss,
+          decline: l10n.assistantCardUnlossNotNow,
+          done: l10n.assistantCardUnlost,
+          undo: l10n.assistantCardLoss,
+          undone: l10n.assistantCardLost,
+          failed: l10n.assistantCardUnlossFailed,
+        ),
+      ActionKind.evaluationSubmit => (
+          confirm: l10n.assistantEvaluationSubmit,
+          decline: l10n.assistantEvaluationNotNow,
+          done: l10n.assistantEvaluationSubmitted,
+          undo: null,
+          undone: null,
+          failed: l10n.assistantEvaluationSubmitFailed,
+        ),
+    };
+
+/// 标题下的几行：各一行 `rowMeta`。
+class _Lines extends StatelessWidget {
+  const _Lines({required this.title, required this.lines, required this.faded});
+
+  final String title;
+  final List<String> lines;
+  final bool faded;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.xs, Gap.xl, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: t.heading.copyWith(color: faded ? c.textTertiary : c.textPrimary)),
+          for (final line in lines)
+            Padding(
+              padding: const EdgeInsets.only(top: Gap.xs),
+              child: Text(line, style: t.rowMeta.copyWith(color: faded ? c.textTertiary : c.textSecondary)),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 待确认的一件事：标题行「待确认」，底部主键与「暂不……」，有始终允许时带勾选行。
+/// 办成以后整张换成结果卡。
+class PendingActionView extends ConsumerWidget {
+  const PendingActionView(this.card, {super.key});
+
+  final PendingActionCard card;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = L10n.of(context);
+    final action = card.action;
+    final labels = actionLabels(l10n, action.kind);
+    return ListenableBuilder(
+      listenable: action,
+      builder: (context, _) {
+        if (action.result case final ToolOutput output) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (i, inner) in output.cards.indexed) ...[
+                if (i > 0) const SizedBox(height: Gap.m),
+                ResultCard(card: inner),
+              ],
+            ],
+          );
+        }
+        final declined = action.state == PendingActionState.declined;
+        return RucCard(
+          title: _actionCardTitle(l10n, action.kind),
+          action: declined ? null : const _PendingTag(),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _Lines(title: action.title, lines: action.lines, faded: declined),
+              if (action.confirm.scope != null && !declined) _AlwaysAllow(pending: action.confirm, enabled: !action.busy),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.xs),
+                child: RucSwitcher(
+                  alignment: Alignment.centerLeft,
+                  child: declined
+                      ? Padding(
+                          key: const ValueKey('declined'),
+                          padding: const EdgeInsets.symmetric(horizontal: Gap.xs),
+                          child: _Status(text: l10n.assistantActionNotDone, positive: false),
+                        )
+                      : _ConfirmButtons(
+                          key: const ValueKey('buttons'),
+                          confirm: action.confirmLabel ?? labels.confirm,
+                          decline: labels.decline,
+                          busy: action.busy,
+                          onConfirm: () async {
+                            try {
+                              await action.run();
+                            } on Object catch (error) {
+                              if (context.mounted) await _report(context, ref, error, title: labels.failed);
+                            }
+                          },
+                          onDecline: action.decline,
+                        ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// 卡片标题行写的是哪一类事。
+String _actionCardTitle(L10n l10n, ActionKind kind) => switch (kind) {
+      ActionKind.activityJoin => l10n.assistantCardActivity,
+      ActionKind.visitorBook => l10n.assistantCardVisitor,
+      ActionKind.cardLoss || ActionKind.cardUnloss => l10n.assistantCardCampusCard,
+      ActionKind.evaluationSubmit => l10n.assistantCardEvaluation,
+    };
+
+/// 办成的一件事：标题、几行、状态；能撤回的，标题行右侧给撤回键（文字按钮），撤回后
+/// 整张变灰、状态换成撤回后的说法。
+class ActionResultView extends ConsumerWidget {
+  const ActionResultView(this.card, {super.key});
+
+  final ActionResultCard card;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = L10n.of(context);
+    final result = card.result;
+    final labels = actionLabels(l10n, result.kind);
+    return ListenableBuilder(
+      listenable: result,
+      builder: (context, _) {
+        final undone = result.state == ActionResultState.undone;
+        return RucCard(
+          title: _actionCardTitle(l10n, result.kind),
+          action: switch (result.state) {
+            ActionResultState.done when result.canUndo => RucTextButton(
+                label: labels.undo!,
+                onPressed: () async {
+                  try {
+                    await result.undoIt();
+                  } on Object catch (error) {
+                    if (context.mounted) await _report(context, ref, error, title: l10n.assistantUndoFailed);
+                  }
+                },
+              ),
+            ActionResultState.undoing => const Padding(
+                padding: EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s + 2),
+                child: RucDelayedSpinner(size: 16),
+              ),
+            _ => null,
+          },
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _Lines(title: result.title, lines: result.lines, faded: undone),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.m, Gap.xl, Gap.s),
+                child: RucSwitcher(
+                  alignment: Alignment.centerLeft,
+                  child: _Status(
+                    key: ValueKey(undone),
+                    text: undone ? labels.undone! : labels.done,
+                    positive: !undone,
+                  ),
                 ),
               ),
             ],
