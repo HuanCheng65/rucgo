@@ -1,11 +1,14 @@
 import '../../systems/booking/booking.dart';
+import '../../systems/hall/hall.dart';
 import '../../systems/reserve/reserve.dart';
 import '../actions.dart';
+import '../hall_filling.dart';
 import '../results.dart';
 import '../assistant_data.dart';
 import '../tool.dart';
 import '../views.dart';
 import 'format.dart';
+import 'hall_fill.dart';
 
 /// 约下一处空间的一段时间。约了能撤，所以直接约，结果卡上给「撤销」。
 ///
@@ -33,7 +36,9 @@ class SpaceBookTool extends AgentTool {
       '主题、事由、活动名称这类自由文本栏，用户说过要做什么就直接用那几个字（说「面试用」就填「面试」），可以与 purpose 相同，不要为了更具体而追问；'
       '用户从头到尾没说过要做什么时才不填。手机号这类用户没说过的信息不能编，没有就不填。'
       '缺了只能由用户给的内容时不会下单，结果里的 missing 写着缺什么，用 ask_user 问用户后再调用。'
-      '约成后回复下方有预约卡，卡上有「撤销」和可改的用途，回复里不必再问是否确认。';
+      '约成后回复下方有预约卡，卡上有「撤销」和可改的用途，回复里不必再问是否确认。'
+      '有的成长空间（如学生社区的研讨室）约下时段后还要交一张申请表才算约成：这时结果里 booked 为 false，held 是已占下的时段，'
+      'application 是那张表（同 hall_fill 第一次调用的结果），照 hall_fill 的规则接着填，参与人姓名学号这类用户没说过的问用户，不要让用户自己去网页填。';
 
   @override
   Map<String, Object?> get parameters => {
@@ -349,11 +354,34 @@ class SpaceBookTool extends AgentTool {
   ) async {
     final data = context.data;
     final detail = await data.communityDetail(link.resourceId);
-    if (detail.webOnlyReasons.isNotEmpty || detail.relatedMatterId != null) {
-      throw ToolUnavailable('${link.name} 预约时要另填信息${detail.relatedMatterName == null ? '' : '（${detail.relatedMatterName}）'}，'
+    if (detail.webOnlyReasons.isNotEmpty) {
+      throw ToolUnavailable('${link.name} 预约时要另填${detail.webOnlyReasons.join('、')}，'
           '助手约不了。请在回答里用 <open refs="sp_…"/> 放它的预约页。');
     }
     if (missing.isNotEmpty) return _missing(missing);
+    // 约好后还要填申请表的（研讨室那几张「一站式学生社区空间预约申请表」）：先看表助手
+    // 填不填得了，填不了就不去占时段；填得了的，约下以后接着代填，见 [_application]。
+    final application = switch (detail.relatedMatterId) {
+      final int id => HallFormMatter(
+        id: id,
+        name: detail.relatedMatterName ?? '${link.name}预约申请表',
+        departments: const [],
+        views: 0,
+        guide: '',
+        pcOnly: false,
+      ),
+      null => null,
+    };
+    if (application != null) {
+      try {
+        await HallFilling.precheck(application, data);
+      } on ToolUnavailable catch (e) {
+        throw ToolUnavailable(
+          '${link.name} 约好后要填「${application.name}」，${e.message.replaceAll(RegExp(r'请在回答里用 <open[^。]*。'), '')}'
+          '请在回答里用 <open refs="sp_…"/> 放它的预约页，由用户去约。',
+        );
+      }
+    }
     final slots = await data.communitySlots(link.resourceId, date);
     final picked = [for (final s in slots) if (s.from >= from! && s.to <= to!) s]..sort((a, b) => a.from.compareTo(b.from));
     final covered = picked.isNotEmpty &&
@@ -374,12 +402,10 @@ class SpaceBookTool extends AgentTool {
     final booked = await data.bookCommunity(link.resourceId, picked);
     switch (booked) {
       case ReservePendingApplication():
-        throw const ToolUnavailable('这处空间有一条约了还没填申请表的预约，要先去填完或取消。请在回答里用 <open refs="sp_…"/> 放它的预约页。');
-      case ReserveNeedsApplication():
-        return const ToolOutput(data: {
-          'booked': true,
-          'note': '时段已占下，但还要填一张申请表才算约成。请在回答里用 <open refs="sp_…"/> 放这处空间的预约页，由用户去填。',
-        });
+        throw const ToolUnavailable('学校系统里有一条约了还没交申请表的成长空间预约，要先交上或取消才能再约。'
+            '可以用 booking_cancel（不给 booking）列出能取消的预约，问用户要不要取消那条；用户想自己去填就用 <open refs="sp_…"/> 放预约页。');
+      case ReserveNeedsApplication(:final appointmentId):
+        return _application(link, date, from!, to!, before, appointmentId, application, context);
       case ReserveDone():
         break;
     }
@@ -408,6 +434,82 @@ class SpaceBookTool extends AgentTool {
         if (booking.record == null) 'note': '已约成，但没在预约记录里认出这一条，卡片上不给撤销。用户要撤销请到成长空间的预约记录里取消。',
       },
       cards: [SpaceBookedCard(booking)],
+    );
+  }
+
+  /// 时段已占下、还要交一张申请表才算约成：带上预约号起一份申请，结果照 hall_fill
+  /// 第一次调用那样给出整张表，由模型按用户的话接着填（参与人这类用户没说过的问用户），
+  /// 用户在申请卡上按「提交申请」才交。
+  ///
+  /// 起不来（表上有填不了的必填栏等）就把刚占下的时段取消掉：这一段是这次调用自己
+  /// 占的，用户还没见过，留着只会挡住他在预约页重新约。
+  Future<ToolOutput> _application(
+    CommunityLink link,
+    DateTime date,
+    Duration from,
+    Duration to,
+    Set<int> before,
+    int appointmentId,
+    HallFormMatter? matter,
+    ToolContext context,
+  ) async {
+    final data = context.data;
+    final added = await _afterWrite(
+      () async => [
+        for (final o in await data.communityOrders())
+          if (!before.contains(o.id) && o.resourceId == link.resourceId) o,
+      ],
+    );
+    final order = added?.where((o) => o.id == appointmentId).firstOrNull ?? (added?.length == 1 ? added!.single : null);
+    final time = '${ymd(date)}（${weekdayName(date)}）${clockOf(from)}-${clockOf(to)}';
+    Future<Never> giveUp(String why) async {
+      var released = false;
+      if (order != null) {
+        try {
+          await data.cancelCommunity(order);
+          released = true;
+        } on Object {
+          released = false;
+        }
+      }
+      throw ToolUnavailable(
+        '${link.name} 约好后要填的申请表助手填不了（$why）。'
+        '${released ? '刚才占下的时段已经取消。' : '刚才已占下 $time，但没能自动取消，请用户在预约记录里交上申请表或取消。'}'
+        '请在回答里用 <open refs="sp_…"/> 放它的预约页，由用户去约。',
+      );
+    }
+
+    if (matter == null) return giveUp('学校系统要求填表，却没说是哪张表');
+    final HallFilling filling;
+    try {
+      filling = await HallFilling.start(matter, data, reserveId: appointmentId);
+    } on ToolUnavailable catch (e) {
+      return giveUp(e.message.replaceAll(RegExp(r'请在回答里用 <open[^。]*。'), '').trim());
+    }
+    // 同一个表此前没交的那份（上一次占的时段）不再接着填：申请要跟这一次的预约号走。
+    context.fillings.open(matter.id)?.stale = true;
+    context.fillings.add(filling);
+    final matterRef = context.refs.put('m', 'false:${matter.id}', matter);
+    final bookingRef = order == null ? null : context.refs.put('bk', 'community:${order.id}', CommunityRecord(order));
+    final form = await const HallFillTool().run(ToolArgs({'matter': matterRef}), context);
+    return ToolOutput(
+      data: {
+        'booked': false,
+        'held': {'place': link.name, 'time': time, 'booking': ?bookingRef, 'note': '时段已占下，但「${matter.name}」交上之后才算约成。'},
+        'application': {
+          ...(form.data as Map<String, Object?>),
+          // hall_fill 的结果里 matter 是表名；这里换成编号，之后 hall_fill 按它接着填。
+          'matter': matterRef,
+          'name': matter.name,
+        },
+        'next':
+            '申请表已带着这次预约打开，就是下面的 application（事项 $matterRef）。'
+            '照 hall_fill 的规则接着填：用户说过的直接填，参与人姓名学号、电话这类用户没说过的问用户，不能编；'
+            '问到后用 hall_fill（matter 为 $matterRef）填上。都填好后，用户在申请卡上按「提交申请」才算约成，不要说已经约好。'
+            '${bookingRef == null ? '' : '用户不约了，用 booking_cancel 取消 $bookingRef 放出时段。'}',
+      },
+      cards: form.cards,
+      items: form.items,
     );
   }
 }

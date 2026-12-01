@@ -286,6 +286,21 @@ final _attribute = RegExp(r'([a-z_]+)\s*=\s*"([^"]*)"');
 /// 尖括号与属性露给用户。
 final _anyTagLine = RegExp(r'^\s*</?[a-z][a-z_]*(?:\s[^<>]*)?/?>\s*$');
 
+/// 思考与调工具前的话里夹着的组件标签（如「用 `<open refs="sp_1"/>` 交给用户」）：这些
+/// 话原样显示在过程行里，标签只对模型有意义，去掉。只认组件名，「`<5` 人」这类不动；
+/// 还在流式输出、没写完的那个尾巴也去掉。
+String hideComponentTags(String text) {
+  final names = _known.join('|');
+  var out = text
+      .replaceAll(RegExp('</?(?:$names)(?:\\s+[a-z_]+\\s*=\\s*"[^"]*")*\\s*/?>'), '')
+      .replaceFirst(RegExp('</?(?:$names)\\s[^<>]*\$'), '');
+  // 名字还没写全的尾巴（「`<ope`」）：是某个组件名的开头才去掉，「`a<b`」不动。
+  if (RegExp(r'</?([a-z_]*)$').firstMatch(out) case final m?) {
+    if (_known.any((n) => n.startsWith(m[1]!))) out = out.substring(0, m.start);
+  }
+  return out.replaceAll(RegExp(r'[ \t]{2,}'), ' ').replaceAllMapped(RegExp(r' ([,.;:，。；：])'), (m) => m[1]!);
+}
+
 /// 旧写法的入口：`<app_open>{"target": …}</app_open>`，可能跨几行。
 final _jsonOpen = RegExp(r'<app_open>\s*(\{[\s\S]*?\})\s*</app_open>');
 

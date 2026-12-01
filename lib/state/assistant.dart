@@ -495,8 +495,8 @@ class ProviderAssistantData implements AssistantData {
   }
 
   @override
-  Future<HallLaunch> hallLaunch(HallFormMatter matter, {bool back = false}) =>
-      _container.read(hallRepositoryProvider).launch(matter, back: back);
+  Future<HallLaunch> hallLaunch(HallFormMatter matter, {bool back = false, int? reserveId}) =>
+      _container.read(hallRepositoryProvider).launch(matter, back: back, reserveId: reserveId);
 
   @override
   Future<HallDraft> hallDraft(HallLaunch launch) async {
@@ -507,6 +507,8 @@ class ProviderAssistantData implements AssistantData {
       forms,
       {for (final f in launch.forms) (f.form as HallForm).id: f.prefill},
       appId: launch.appId,
+      // 与填写页一样：从预约进来的，数据源要凭预约号取回约下的资源与时段。
+      env: {if (launch.reserveId case final int id) 'reserve_id': '$id'},
     );
   }
 

@@ -131,8 +131,9 @@ abstract interface class AssistantData {
   Future<void> cancelCommunity(ReserveOrder order);
 
   /// 发起一个表单事项要的东西，见 [HallRepository.launch]。
-  /// [back] 为真时退回上一步再取（先要 [hallSubmit] 一次 `back`）。
-  Future<HallLaunch> hallLaunch(HallFormMatter matter, {bool back = false});
+  /// [back] 为真时退回上一步再取（先要 [hallSubmit] 一次 `back`）。[reserveId] 是
+  /// 从预约进来的预约号，表单的数据源凭它取回约下的资源与时段。
+  Future<HallLaunch> hallLaunch(HallFormMatter matter, {bool back = false, int? reserveId});
 
   /// 为 [launch] 起一份草稿（连同规则引擎）。**调用方负责 [HallDraft.dispose]。**
   Future<HallDraft> hallDraft(HallLaunch launch);

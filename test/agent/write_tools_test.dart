@@ -387,12 +387,110 @@ void main() {
       expect((run.output!.cards.single as SpaceBookedCard).booking.record, isNull);
     });
 
-    test('成长空间要另填申请表的，交给预约页', () async {
-      final data = FakeData(onCommunityDetail: (_) async => _detail(related: 543));
-      final context = contextWith(data);
-      final ref = context.refs.put('sp', 'community', const CommunityLink(9, '大型研讨室'));
-      final run = await _run(const SpaceBookTool(), context, {'space': ref, 'date': '2026-12-01', 'from': '14:00', 'to': '15:00', 'purpose': '学习讨论'});
-      expect(run.failure, contains('<open refs="sp_'));
+    group('成长空间约好后要交申请表', () {
+      ReserveSlot slot(int id, int h) => ReserveSlot(timeId: id, date: _day, label: '$h:00-${h + 1}:00', from: Duration(hours: h), to: Duration(hours: h + 1), status: 1, margin: 1, total: 1, opensOn: null);
+      const order = ReserveOrder(id: 88, resourceId: 9, resourceName: '立德公寓305', address: '', periodText: '', statusText: '', cancellable: true);
+
+      HallLaunch application(List<Map<String, Object?>> fields) => HallLaunch(
+            appId: 546,
+            name: '一站式学生社区空间预约申请表',
+            forms: [HallLaunchForm(form: parseHallForm(syntheticForm(fields, id: 2001), const {}), prefill: const {})],
+            submitText: '',
+            successText: '',
+            departId: 1,
+            entry: Uri.parse('https://service.ruc.edu.cn/v2/matter/m_start?id=546'),
+          );
+
+      final fillable = [
+        {'key': 'Input_1', 'type': 'dInput', 'label': '联系电话', 'init': '', 'required': true, 'data': {'value': '0'}},
+        {'key': 'Input_2', 'type': 'dInput', 'label': '参与人姓名学号', 'init': '', 'required': true, 'data': {'value': '0'}},
+      ];
+
+      ({FakeData data, List<Map<int, Map<String, Object?>>> submitted, List<ReserveOrder> cancelled}) setup(
+        HallLaunch launch, {
+        ReserveBooked booked = const ReserveNeedsApplication(88),
+      }) {
+        var orders = <ReserveOrder>[];
+        final submitted = <Map<int, Map<String, Object?>>>[];
+        final cancelled = <ReserveOrder>[];
+        final data = FakeData(
+          onCommunityDetail: (_) async => _detail(related: 546),
+          onSlots: (_, _) async => [slot(1, 21), slot(2, 22)],
+          orders: () async => orders,
+          onBookCommunity: (_, _) async {
+            if (booked is ReserveNeedsApplication) orders = [order];
+            return booked;
+          },
+          onCancelCommunity: (o) async => cancelled.add(o),
+          onHallLaunch: (_) async => launch,
+          onHallDraft: (l) async => HallDraft.start(
+            await startTestEngine(),
+            [for (final f in l.forms) f.form as HallForm],
+            {for (final f in l.forms) (f.form as HallForm).id: f.prefill},
+            appId: l.appId,
+          ),
+          applications: () async => const [],
+          onHallSubmit: (_, payload) async {
+            submitted.add(payload);
+            return HallSubmitOutcome.done;
+          },
+        );
+        return (data: data, submitted: submitted, cancelled: cancelled);
+      }
+
+      test('约下以后带着预约号起申请表，缺的交给模型问，接着用 hall_fill 填', () async {
+        final s = setup(application(fillable));
+        final fillings = HallFillings();
+        addTearDown(fillings.dispose);
+        final context = contextWith(s.data, fillings: fillings);
+        final ref = context.refs.put('sp', 'community', const CommunityLink(9, '立德公寓305'));
+        final run = await _run(const SpaceBookTool(), context, {'space': ref, 'date': '2026-12-01', 'from': '21:00', 'to': '23:00'});
+        final out = _json(run);
+        expect(out['booked'], false);
+        expect((out['held'] as Map)['booking'], startsWith('bk_'));
+        final form = out['application'] as Map;
+        expect(form['matter'], startsWith('m_'));
+        expect([for (final f in form['missing'] as List) (f as Map)['name']], ['联系电话', '参与人姓名学号']);
+        // 先不带预约号看一眼表，约下以后带上预约号起草稿。
+        expect(s.data.launchReserveIds, [null, 88]);
+        expect(run.output!.cards.single, isA<HallFillCard>());
+        expect(fillings.open(546)?.reserveId, 88);
+
+        final fill = await _run(const HallFillTool(), context, {
+          'matter': form['matter'],
+          'fields': {'联系电话': '13800000000', '参与人姓名学号': '李四 2023000001'},
+        });
+        expect(_json(fill)['missing'], isEmpty);
+        expect(s.cancelled, isEmpty);
+      });
+
+      test('表填不了的不去占时段，交给预约页', () async {
+        final s = setup(application([
+          {'key': 'Unknown_1', 'type': 'dSomethingNew', 'label': '怪栏', 'init': '', 'data': {}},
+        ]));
+        var booked = false;
+        final data = FakeData(
+          onCommunityDetail: s.data.onCommunityDetail,
+          onHallLaunch: s.data.onHallLaunch,
+          onBookCommunity: (_, _) async {
+            booked = true;
+            return const ReserveDone();
+          },
+        );
+        final context = contextWith(data);
+        final ref = context.refs.put('sp', 'community', const CommunityLink(9, '立德公寓305'));
+        final run = await _run(const SpaceBookTool(), context, {'space': ref, 'date': '2026-12-01', 'from': '21:00', 'to': '22:00'});
+        expect(run.failure, allOf(contains('<open refs="sp_'), isNot(contains('m_…'))));
+        expect(booked, isFalse);
+      });
+
+      test('有一条没交申请表的旧预约时，提示可以用 booking_cancel 取消', () async {
+        final s = setup(application(fillable), booked: const ReservePendingApplication());
+        final context = contextWith(s.data);
+        final ref = context.refs.put('sp', 'community', const CommunityLink(9, '立德公寓305'));
+        final run = await _run(const SpaceBookTool(), context, {'space': ref, 'date': '2026-12-01', 'from': '21:00', 'to': '22:00'});
+        expect(run.failure, contains('booking_cancel'));
+      });
     });
   });
 

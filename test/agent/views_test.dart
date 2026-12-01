@@ -133,4 +133,18 @@ void main() {
           '<timeline title="12月1日 周二" refs="c_1 bk_2"/>');
     });
   });
+
+  group('过程行里去掉组件标签', () {
+    test('写完的标签去掉，标点前不留空格；不是组件的尖括号不动', () {
+      expect(hideComponentTags('So I need to hand it to the user via <open refs="sp_1"/>. And tell them'),
+          'So I need to hand it to the user via. And tell them');
+      expect(hideComponentTags('放上 <group title="今天" refs="c_1"/> 就行'), '放上 就行');
+      expect(hideComponentTags('人数 < 5 人，且 a<b'), '人数 < 5 人，且 a<b');
+    });
+
+    test('流式输出中没写完的标签尾巴也去掉', () {
+      expect(hideComponentTags('用 <open refs="sp_'), '用 ');
+      expect(hideComponentTags('用 <ope'), '用 ');
+    });
+  });
 }

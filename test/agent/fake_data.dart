@@ -259,8 +259,13 @@ class FakeData implements AssistantData {
   Future<void> cancelCommunity(ReserveOrder order) => _need(onCancelCommunity, 'cancelCommunity')(order);
 
   @override
-  Future<HallLaunch> hallLaunch(HallFormMatter matter, {bool back = false}) =>
-      back ? _need(onHallBack, 'hallLaunch back').launch(matter) : _need(onHallLaunch, 'hallLaunch')(matter);
+  Future<HallLaunch> hallLaunch(HallFormMatter matter, {bool back = false, int? reserveId}) {
+    launchReserveIds.add(reserveId);
+    return back ? _need(onHallBack, 'hallLaunch back').launch(matter) : _need(onHallLaunch, 'hallLaunch')(matter);
+  }
+
+  /// 每次 [hallLaunch] 带的预约号，按先后。
+  final launchReserveIds = <int?>[];
 
   @override
   Future<HallDraft> hallDraft(HallLaunch launch) => _need(onHallDraft, 'hallDraft')(launch);

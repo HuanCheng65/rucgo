@@ -362,12 +362,12 @@ class _Entry extends StatelessWidget {
       ThoughtItem(:final text, :final open) => (
           Icons.lightbulb_outline_rounded,
           open
-              ? _ThoughtTail(text, style: t.rowMeta.copyWith(color: c.textTertiary))
-              : _Folded(text: text.trim(), style: t.rowMeta.copyWith(color: c.textTertiary)),
+              ? _ThoughtTail(hideComponentTags(text), style: t.rowMeta.copyWith(color: c.textTertiary))
+              : _Folded(text: hideComponentTags(text).trim(), style: t.rowMeta.copyWith(color: c.textTertiary)),
         ),
       NoteItem(:final text) => (
           Icons.chat_bubble_outline_rounded,
-          _Folded(text: text.trim(), style: t.rowMeta.copyWith(color: c.textSecondary)),
+          _Folded(text: hideComponentTags(text).trim(), style: t.rowMeta.copyWith(color: c.textSecondary)),
         ),
       ActionItem(:final kind) => (
           Icons.touch_app_outlined,

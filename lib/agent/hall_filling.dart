@@ -171,10 +171,14 @@ enum HallAdvance {
 
 /// 一份正在填的申请。一段对话里同一个事项只有一份，模型再调 hall_fill 时接着填。
 class HallFilling extends CardAction {
-  HallFilling._(this.matter, this._launch, this._draft, this._data);
+  HallFilling._(this.matter, this._launch, this._draft, this._data, this.reserveId);
 
   final HallFormMatter matter;
   final AssistantData _data;
+
+  /// 约空间后要填的申请表：那次预约的预约号。表单的数据源凭它取回约下的资源与时段，
+  /// 提交时一并带上；单独办的事项为空。
+  final int? reserveId;
 
   /// 当前这一步的发起数据与草稿。分步骤的事项推进、退回时一起换掉。
   HallLaunch _launch;
@@ -241,14 +245,14 @@ class HallFilling extends CardAction {
   /// 只有一步的「分步骤」事项就是普通的表：提交一次就办完（语料里 391–395、356）。
   /// 真正分两步的，服务端记着走到了哪一步，取到的就是那一步：多半是第一步，上回
   /// 推进了没办完的直接是后面的步骤，照样接着填、也能退回。
-  static Future<HallFilling> start(HallFormMatter matter, AssistantData data) async {
+  static Future<HallFilling> start(HallFormMatter matter, AssistantData data, {int? reserveId}) async {
     if (matter.pcOnly) {
       throw const ToolUnavailable('这个事项只能在电脑端网页发起。请告诉用户在电脑上办理。');
     }
-    final launch = await data.hallLaunch(matter);
+    final launch = await data.hallLaunch(matter, reserveId: reserveId);
     _checkForms(launch);
     final draft = await data.hallDraft(launch);
-    final filling = HallFilling._(matter, launch, draft, data);
+    final filling = HallFilling._(matter, launch, draft, data, reserveId);
     try {
       await filling._ready();
     } on Object {
@@ -256,6 +260,16 @@ class HallFilling extends CardAction {
       rethrow;
     }
     return filling;
+  }
+
+  /// 约空间之前先看一眼约好后要填的那张申请表助手能不能填（只读：取发起数据与表单
+  /// 定义，不带预约号）：填不了就不去占时段，免得占下了又交不上。办不了时抛
+  /// [ToolUnavailable]。只看表单认不认得，数据源要等带上预约号才取得到。
+  static Future<void> precheck(HallFormMatter matter, AssistantData data) async {
+    if (matter.pcOnly) throw const ToolUnavailable('约好后要填的申请表只能在电脑端网页发起。');
+    final launch = await data.hallLaunch(matter);
+    _checkForms(launch);
+    if (launch.stepNames.length > 1) throw const ToolUnavailable('约好后要填的申请表分几步填写，助手代填不了。');
   }
 
   static const _toPage = '请在回答里用 <open refs="m_…"/> 把事项交给用户。';
@@ -979,7 +993,7 @@ class HallFilling extends CardAction {
         release();
         return HallAdvance.submitted;
       }
-      final next = await _data.hallLaunch(matter);
+      final next = await _data.hallLaunch(matter, reserveId: reserveId);
       if (next.step != launch.step + 1) {
         throw StateError('${matter.name} 交了第 ${launch.step + 1} 步，服务端却在第 ${next.step + 1} 步');
       }
@@ -1010,7 +1024,7 @@ class HallFilling extends CardAction {
       if (outcome == HallSubmitOutcome.done) {
         throw StateError('${matter.name} 退回上一步时服务端说已办完');
       }
-      final prev = await _data.hallLaunch(matter, back: true);
+      final prev = await _data.hallLaunch(matter, back: true, reserveId: reserveId);
       if (prev.step != launch.step - 1) {
         throw StateError('${matter.name} 从第 ${launch.step + 1} 步退回，服务端却在第 ${prev.step + 1} 步');
       }
@@ -1027,7 +1041,7 @@ class HallFilling extends CardAction {
   /// （[stale]），抛 [ToolUnavailable] 让模型重新调 hall_fill。
   Future<void> _checkProgress() async {
     if (!stepped) return;
-    final now = await _data.hallLaunch(matter);
+    final now = await _data.hallLaunch(matter, reserveId: reserveId);
     List<int> ids(HallLaunch l) => [for (final f in l.forms) (f.form as HallForm).id];
     if (now.step != launch.step || ids(now).join(',') != ids(launch).join(',')) {
       stale = true;
