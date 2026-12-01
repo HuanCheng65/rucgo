@@ -169,4 +169,74 @@ void main() {
       expect(slots.first.from, const Duration(hours: 8));
     });
   });
+  // 成长空间（hall 3）的资源清单。按 2026-12-02 只读查到的分类表构造，不是原样抓下的
+  // 响应：清单里 json_allow_range 是 JSON 字符串，范围里数字与字符串混着。
+  group('成长空间清单', () {
+    test('类别取 arr_hardware_name 第一项，可约天数取 json_allow_range', () {
+      final list = reserveObject(_fixture('reserve_list_hall3'))['list'] as List;
+      final rs = [for (final r in list) ReserveResource.fromJson(r as Map<String, dynamic>, 3)];
+      expect([for (final r in rs) r.category], ['小型研讨室', '大型活动室', '党建活动室', '大型活动室', '小型研讨室']);
+      expect([for (final r in rs) r.daysAhead], [(0, 2), (0, 13), (0, 13), (0, 13), (0, 2)]);
+      expect((rs.first.building, rs.first.address), ('东南社区', '立德公寓310'));
+    });
+
+    test('别的大厅没给类别与范围时为空，给了却读不出就抛', () {
+      final base = {'id': 1, 'name': '面试间', 'capacity': 1, 'json_address': <String, dynamic>{}};
+      final r = ReserveResource.fromJson(base, 7);
+      expect((r.category, r.daysAhead), (null, null));
+      expect(ReserveResource.fromJson({...base, 'json_allow_range': '[]', 'arr_hardware_name': []}, 7).daysAhead, isNull);
+      expect(ReserveResource.fromJson({...base, 'json_allow_range': []}, 7).daysAhead, isNull);
+      expect(() => ReserveResource.fromJson({...base, 'json_allow_range': '{"normal":{}}'}, 7), throwsFormatException);
+      expect(() => ReserveResource.fromJson({...base, 'arr_hardware_name': '小型研讨室'}, 7), throwsFormatException);
+    });
+
+    ReserveResourceDetail detail({int? related, String? name}) => ReserveResourceDetail(
+          id: 1, name: '', campus: '', building: '', address: '', capacity: 8, notice: '', subType: 0,
+          needsReason: false, needsTeamSize: false, needsCaptcha: false, rangeType: 'd', daysAhead: (0, 2),
+          slotLimit: 2, relatedMatterId: related, relatedMatterName: name);
+
+    test('审批还是备案：先看表名，表名为空按类别', () {
+      expect(approvalOf(detail(), '小型研讨室'), ReserveApproval.none);
+      expect(approvalOf(detail(related: 546, name: '申请表-小型研讨室（备案制）'), '大型活动室'), ReserveApproval.filing);
+      expect(approvalOf(detail(related: 543, name: '申请表-大型研讨室（审批制）'), '小型研讨室'), ReserveApproval.approval);
+      // 237、266 只有 related_id，表名为空。
+      expect(approvalOf(detail(related: 546), '小型研讨室'), ReserveApproval.filing);
+      expect(approvalOf(detail(related: 543), '党建活动室'), ReserveApproval.approval);
+      expect(approvalOf(detail(related: 543), '大型活动室'), ReserveApproval.approval);
+    });
+  });
+
+  group('预约记录的时段', () {
+    Map<String, dynamic> order(Object? period) => {
+          'id': 9, 'resource_id': 237, 'resource_name': '研讨室-立德公寓310', 'resource_address': '',
+          'status_name': '待使用', 'is_cancle': 1, 'period_text': period,
+        };
+
+    test('对象形：按日期合并相邻时段，不露原始数据', () {
+      // 2026-12-02 截图里预约卡上露出的那条。
+      final o = ReserveOrder.fromJson(order({
+        '2026-12-05': {'sub_name': '', 'date': '2026-12-05', 'text': ['22:00-23:00', '21:00-22:00']},
+      }));
+      expect(o.periodText, '12月5日 21:00-23:00');
+      expect(o.periods.single.date, DateTime(2026, 12, 5));
+      expect((o.periods.single.from, o.periods.single.to), (const Duration(hours: 21), const Duration(hours: 23)));
+    });
+
+    test('对象形多天、不相邻的分开写', () {
+      final o = ReserveOrder.fromJson(order({
+        '2026-12-06': {'sub_name': '', 'date': '2026-12-06', 'text': ['9:00-10:00']},
+        '2026-12-05': {'sub_name': '', 'date': '2026-12-05', 'text': ['8:00-9:00', '10:00-11:00']},
+      }));
+      expect(o.periodText, '12月5日 08:00-09:00、12月5日 10:00-11:00、12月6日 09:00-10:00');
+      expect(o.periods, hasLength(3));
+    });
+
+    test('字符串形照抄；空的写成空数组也认；别的形状抛', () {
+      expect(ReserveOrder.fromJson(order(' 12月2日 9:00-10:00 ')).periodText, '12月2日 9:00-10:00');
+      expect(ReserveOrder.fromJson(order(' 12月2日 9:00-10:00 ')).periods, isEmpty);
+      expect(ReserveOrder.fromJson(order([])).periodText, '');
+      expect(() => ReserveOrder.fromJson(order(5)), throwsFormatException);
+      expect(() => ReserveOrder.fromJson(order({'2026-12-05': {'text': '21:00-22:00'}})), throwsFormatException);
+    });
+  });
 }

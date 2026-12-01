@@ -84,6 +84,7 @@ FakeData _data({required bool existing}) {
     resources: () async => const [],
     catalog: () async => SpaceCatalog(campuses: [CampusGroup(name: '中关村校区', venues: [_venue])], failures: const {}),
     onRoomTypes: (_) async => [_type],
+    onOpenDates: (_) async => [_tomorrow.subtract(const Duration(days: 1)), _tomorrow],
     onRooms: (_, d) async => [_room('r1', 'B305', d), _room('r2', 'B307', d)],
     onUseTypes: (_) async => useTypes,
     onExtraFields: (_) async => const [],

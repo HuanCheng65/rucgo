@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart';
 
 import '../systems/booking/booking.dart';
 import '../systems/reserve/reserve.dart';
+import '../systems/visitor/visitor.dart';
 import 'assistant_data.dart';
 import 'authorization.dart';
 import 'chat.dart';
@@ -47,6 +48,134 @@ enum CardActionKind {
 
   /// 撤回了刚提交的申请。
   revokeApplication,
+
+  /// 在待确认卡片上按了主键（报名、预约访客、挂失、解挂、提交评教）。
+  confirmAction,
+
+  /// 在结果卡上撤回了刚办的那件（取消报名、取消访客预约、解挂、重新挂失）。
+  undoAction,
+}
+
+/// 第 2 期各写操作办的是哪一件，界面据此查 l10n 写按钮与状态。
+enum ActionKind { activityJoin, visitorBook, cardLoss, cardUnloss, evaluationSubmit }
+
+/// 卡片上能按、按了以后会换上结果的东西（待确认的预约与其他待确认的操作）。约成、
+/// 办成以后换上的卡由对话另行接上。
+abstract interface class ResultingAction {
+  ToolOutput? get result;
+}
+
+/// 直接办成的一件事（报名、访客预约、挂失、提交评教），卡上写已办的状态；能撤回的给
+/// 一个撤回键。
+enum ActionResultState { done, undoing, undone }
+
+class ActionResult extends CardAction {
+  ActionResult({required this.kind, required this.title, required this.lines, required this.describe, this.undo});
+
+  final ActionKind kind;
+
+  /// 卡片标题：活动名、访客、校园卡、评教批次。
+  final String title;
+
+  /// 标题下的几行：时间地点、访客名单、卡号尾号、各门课。
+  final List<String> lines;
+
+  /// 写给模型的那一句：办的是哪一件。
+  final String describe;
+
+  /// 撤回；撤不回的为空。
+  final Future<void> Function()? undo;
+
+  ActionResultState state = ActionResultState.done;
+
+  bool get canUndo => undo != null && state == ActionResultState.done;
+
+  @override
+  bool get busy => state == ActionResultState.undoing;
+
+  Future<void> undoIt() async {
+    final run = undo;
+    if (run == null || state != ActionResultState.done) return;
+    state = ActionResultState.undoing;
+    notifyListeners();
+    try {
+      await run();
+    } on Object {
+      state = ActionResultState.done;
+      notifyListeners();
+      rethrow;
+    }
+    state = ActionResultState.undone;
+    notifyListeners();
+    onActed?.call(CardActed(kind: CardActionKind.undoAction, modelNote: '用户在卡片上撤回了：$describe。'));
+  }
+}
+
+/// 待确认的一件事：授权关没有放行，用户按主键才办。办成以后整张换成结果卡。
+enum PendingActionState { pending, running, done, declined }
+
+class PendingAction extends CardAction implements ResultingAction {
+  PendingAction({
+    required this.kind,
+    required this.title,
+    required this.lines,
+    required this.confirm,
+    required this.describe,
+    required this._run,
+    this.confirmLabel,
+  });
+
+  final ActionKind kind;
+  final String title;
+  final List<String> lines;
+  final PendingConfirm confirm;
+
+  /// 写给模型的那一句：要办的是哪一件。
+  final String describe;
+
+  /// 主键上的字由服务端给的时候（活动的「候补报名」），照用；否则界面按 [kind] 查。
+  final String? confirmLabel;
+
+  final Future<ToolOutput> Function() _run;
+
+  PendingActionState state = PendingActionState.pending;
+
+  @override
+  ToolOutput? result;
+
+  @override
+  bool get busy => state == PendingActionState.running;
+
+  Future<void> run() async {
+    if (state != PendingActionState.pending) return;
+    state = PendingActionState.running;
+    notifyListeners();
+    final ToolOutput output;
+    try {
+      output = await _run();
+    } on Object {
+      state = PendingActionState.pending;
+      notifyListeners();
+      rethrow;
+    }
+    result = output;
+    state = PendingActionState.done;
+    notifyListeners();
+    confirm.confirmed();
+    onActed?.call(CardActed(
+      kind: CardActionKind.confirmAction,
+      modelNote: '用户在待确认卡片上确认了：$describe。已办理，结果：${encodeToolResult(output.data)}',
+      done: '${confirm.intent}（用户在待确认卡片上确认）',
+    ));
+  }
+
+  void decline() {
+    if (state != PendingActionState.pending) return;
+    state = PendingActionState.declined;
+    confirm.decline();
+    notifyListeners();
+    onActed?.call(CardActed(kind: CardActionKind.declined, modelNote: '用户在待确认卡片上选择暂不办理：$describe。'));
+  }
 }
 
 /// 卡片背后那个能按的东西。
@@ -90,9 +219,34 @@ class CommunityRecord extends BookingRecord {
   final ReserveOrder order;
 }
 
+/// 报过名的一个活动；[registrationId] 取自报名状态，取消报名要用。
+class ActivityRecord extends BookingRecord {
+  const ActivityRecord({required this.activityId, required this.name, required this.time, required this.registrationId});
+
+  final int activityId;
+  final String name;
+
+  /// 「2026-12-04（周五）14:00-16:00」。
+  final String time;
+  final int registrationId;
+}
+
+/// 一次访客预约（同一批的几天、几位一起）。[booking] 是这一批里的任一条，取消按批。
+class VisitorRecord extends BookingRecord {
+  const VisitorRecord(this.booking, {required this.visitors, required this.days});
+
+  final VisitorBooking booking;
+
+  /// 这一批的访客与日子，列出来、写进卡片用。
+  final List<String> visitors;
+  final List<DateTime> days;
+}
+
 Future<void> _cancel(AssistantData data, BookingRecord record) => switch (record) {
       RoomRecord(:final reservation) => data.cancelReservation(reservation),
       CommunityRecord(:final order) => data.cancelCommunity(order),
+      ActivityRecord(:final registrationId) => data.cancelActivityRegistration(registrationId),
+      VisitorRecord(:final booking) => data.cancelVisitor(booking),
     };
 
 enum SpaceBookingState { booked, undoing, undone }
@@ -328,7 +482,7 @@ class SpaceBooking extends CardAction {
 /// 待确认卡片上的预约：授权关没有放行，由用户按「预约」才约。
 enum PendingBookingState { pending, booking, booked, declined }
 
-class PendingBooking extends CardAction {
+class PendingBooking extends CardAction implements ResultingAction {
   PendingBooking({
     required this.slot,
     required this.participants,
@@ -350,6 +504,7 @@ class PendingBooking extends CardAction {
   PendingBookingState state = PendingBookingState.pending;
 
   /// 约成以后的结果：约下的那张卡（能撤销），或约下后要接着填的申请表。
+  @override
   ToolOutput? result;
 
   @override
@@ -408,8 +563,8 @@ class BookingCancellation extends CardAction {
   /// 授权关转来的待确认卡片：有「暂不取消」。直接取消的为空。
   final PendingConfirm? pending;
 
-  /// 研讨间这类空间的记录有日期与起止；成长空间的记录不带，那时为空，只有地点与
-  /// 服务端拼好的 [periodText]。
+  /// 研讨间这类空间的记录有日期与起止；成长空间的一单不止一段、或服务端只给了一句话
+  /// 时为空，只有地点与拼好的 [periodText]。
   final BookedSlot? slot;
   final String place;
   final String periodText;

@@ -163,7 +163,7 @@ void main() {
     }
 
     // 留下的两问加上工具定义（站点目录简版占了一大块）不能再超阈值，否则 q5 之前又压一次。
-    for (final q in ['长' * 13000, '长' * 13000, '长' * 13000, 'q4', 'q5']) {
+    for (final q in ['长' * 11000, '长' * 11000, '长' * 11000, 'q4', 'q5']) {
       await ask(q);
     }
     expect(server.bodies, hasLength(6));

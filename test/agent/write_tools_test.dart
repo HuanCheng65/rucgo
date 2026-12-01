@@ -362,6 +362,8 @@ void main() {
       final ref = context.refs.put('sp', 'community', const CommunityLink(9, '品园三楼讨论室'));
       final run = await _run(const SpaceBookTool(), context, {'space': ref, 'date': '2026-12-01', 'from': '14:00', 'to': '16:00'});
       expect(_json(run)['booked'], true);
+      // 不用交表的约下即成。
+      expect(_json(run)['approval'], '约下即成');
       expect([for (final s in sent!) s.timeId], [1, 2]);
       expect((run.output!.cards.single as SpaceBookedCard).booking.record, isA<CommunityRecord>());
       // 对不上时段边界的不约。
@@ -445,11 +447,14 @@ void main() {
         final fillings = HallFillings();
         addTearDown(fillings.dispose);
         final context = contextWith(s.data, fillings: fillings);
-        final ref = context.refs.put('sp', 'community', const CommunityLink(9, '立德公寓305'));
+        final ref = context.refs.put('sp', 'community', const CommunityLink(9, '立德公寓305', category: '小型研讨室'));
         final run = await _run(const SpaceBookTool(), context, {'space': ref, 'date': '2026-12-01', 'from': '21:00', 'to': '23:00'});
         final out = _json(run);
         expect(out['booked'], false);
         expect((out['held'] as Map)['booking'], startsWith('bk_'));
+        // 表名为空，按类别认作备案制。
+        expect((out['held'] as Map)['category'], '小型研讨室');
+        expect((out['held'] as Map)['approval'], startsWith('备案制'));
         final form = out['application'] as Map;
         expect(form['matter'], startsWith('m_'));
         expect([for (final f in form['missing'] as List) (f as Map)['name']], ['联系电话', '参与人姓名学号']);
@@ -524,6 +529,24 @@ void main() {
       expect(cancelled, ['a']);
       expect(cancellation.state, CancellationState.cancelled);
       expect(acted?.kind, CardActionKind.cancelBooking);
+    });
+
+    test('成长空间的时段是对象形：列表与取消卡上写日期与起止，不露原始数据', () async {
+      final order = ReserveOrder.fromJson({
+        'id': 6, 'resource_id': 237, 'resource_name': '研讨室-立德公寓310', 'resource_address': '', 'status_name': '待使用', 'is_cancle': 1,
+        'period_text': {
+          '2026-12-05': {'sub_name': '', 'date': '2026-12-05', 'text': ['21:00-22:00', '22:00-23:00']},
+        },
+      });
+      final data = FakeData(reservationList: () async => const [], orders: () async => [order]);
+      final context = contextWith(data);
+      final list = _json(await _run(const BookingCancelTool(), context, {}));
+      expect((list['bookings'] as List).single['time'], '2026-12-05（周六）21:00-23:00');
+      final run = await _run(const BookingCancelTool(), context, {'booking': 'bk_1'});
+      final cancellation = (run.output!.cards.single as CancelBookingCard).cancellation;
+      expect(cancellation.slot?.date, DateTime(2026, 12, 5));
+      expect((cancellation.slot?.from, cancellation.slot?.to), (const Duration(hours: 21), const Duration(hours: 23)));
+      expect(cancellation.describe, isNot(contains('{')));
     });
 
     test('取消失败时回到可按的状态，错误交给界面', () async {
@@ -816,9 +839,10 @@ void main() {
       final again = _json(await _run(const HallFillTool(), context, {'matter': ref, 'fields': {'本人承诺': '本人确认所填信息属实'}}));
       expect(again['not_filled'], [contains('用户按「提交申请」时确认')]);
 
-      // 声明没确认过：另放一张确认卡。
-      expect(run.output!.cards.whereType<DeclarationCard>().single.declaration.items, [(title: '本人承诺', content: '本人确认所填信息属实')]);
-      expect(out['declarations'], contains('确认卡'));
+      // 声明没确认过：只列在申请卡上，按「提交申请」即确认，不另放确认卡。
+      expect(run.output!.cards.whereType<DeclarationCard>(), isEmpty);
+      expect(run.output!.cards.whereType<HallFillCard>().single.filling.declarationItems, [(title: '本人承诺', content: '本人确认所填信息属实')]);
+      expect(out['declarations'], contains('列在申请卡上'));
       final filling = run.output!.cards.whereType<HallFillCard>().single.filling;
       await filling.confirmAll();
       await filling.submit();

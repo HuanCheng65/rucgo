@@ -367,6 +367,7 @@ void main() {
           onUseTypes: (_) async => const [UseType(id: 'u1', name: '学习讨论', order: 0), UseType(id: 'u2', name: '自习', order: 1)],
           catalog: () async => SpaceCatalog(campuses: [CampusGroup(name: '中关村校区', venues: [venue])], failures: const {}),
           onRoomTypes: (v) async => [type],
+          onOpenDates: (_) async => [DateTime(2026, 11, 30), DateTime(2026, 12, 1), DateTime(2026, 12, 2)],
           onExtraFields: (r) async => r.name == 'B305'
               ? const [
                   ExtraField(field: 'theme', label: '主题', kind: ExtraFieldKind.line, required: true),
@@ -445,7 +446,9 @@ void main() {
         args({'date': '2026-12-01', 'kind': '社区', 'minutes': 120}),
         contextWith(data()),
       );
-      expect(json(long)['candidates'], isEmpty);
+      // 查过、没够长的：写「都约满了」，不给可能被误读的空列表。
+      expect(json(long).containsKey('candidates'), isFalse);
+      expect(json(long)['note'], '查过的空间这段时间都约满了');
     });
 
     test('kind 写「成长空间」「成长」也查成长空间，不把剩下的「空间」当研讨间的筛选词', () async {
@@ -456,7 +459,7 @@ void main() {
         );
         final c = (json(out)['candidates'] as List).single;
         expect(c['place'], '品园三楼讨论室', reason: kind);
-        expect(c['type'], '成长空间', reason: kind);
+        expect(c['platform'], '成长空间', reason: kind);
       }
     });
 
@@ -597,5 +600,206 @@ void main() {
     expect(text, contains('连不上 info.ruc.edu.cn（连接超时，http 与 https 都试过）'));
     expect(text, contains('不要说成网络不可用'));
     expect(text, contains('句末标上它的编号'));
+  });
+  // 成长空间 9 处，分布在立德、品园、知行，三类都有；今天是 11 月 30 日（周一）。
+  group('space_search 两个平台、几天', () {
+    ReserveResource res(int id, String name, String category, String building, (int, int) range) => ReserveResource(
+          hallId: 3, id: id, name: name, campus: '中关村校区', building: building,
+          address: name.split('-').last, capacity: category == '小型研讨室' ? 8 : 30, department: '',
+          category: category, daysAhead: range);
+    final resources = [
+      res(237, '研讨室-立德公寓310', '小型研讨室', '东南社区', (0, 2)),
+      res(238, '研讨室-立德公寓305', '小型研讨室', '东南社区', (0, 2)),
+      res(285, '团体活动室-立德公寓224', '大型活动室', '东南社区', (0, 13)),
+      res(266, '党建活动室-立德公寓209', '党建活动室', '东南社区', (0, 13)),
+      res(290, '研学工坊-立德公寓101', '大型活动室', '东南社区', (0, 13)),
+      res(301, '研讨室-品园三楼01', '小型研讨室', '品园社区', (0, 2)),
+      res(302, '悦读工坊-品园四楼', '大型活动室', '品园社区', (0, 13)),
+      res(320, '研讨室-知行四楼103', '小型研讨室', '知行社区', (0, 2)),
+      res(321, '团体活动室-知行四楼', '大型活动室', '知行社区', (0, 13)),
+    ];
+    ReserveResourceDetail detail(int id) {
+      final small = resources.firstWhere((r) => r.id == id).category == '小型研讨室';
+      return ReserveResourceDetail(
+        id: id, name: '', campus: '', building: '', address: '', capacity: 8, notice: '', subType: 0,
+        needsReason: false, needsTeamSize: false, needsCaptcha: false, rangeType: 'd', daysAhead: (0, 13), slotLimit: 2,
+        relatedMatterId: small ? 546 : 543,
+        // 266 照实测：只有 related_id，表名为空。
+        relatedMatterName: id == 266 ? null : small ? '申请表-小型研讨室（备案制）' : '申请表-大型研讨室（审批制）',
+      );
+    }
+
+    ReserveSlot slot(DateTime d, int hour, {int status = 1, DateTime? opensOn}) => ReserveSlot(
+          timeId: hour, date: d, label: '$hour:00-${hour + 1}:00', from: Duration(hours: hour), to: Duration(hours: hour + 1),
+          status: status, margin: status == 1 ? 1 : 0, total: 1, opensOn: opensOn);
+
+    final sunday = DateTime(2026, 12, 6);
+    final venue = Venue(site: campusSite, id: 'ld', name: '立德楼', floors: 9, opensAt: const Duration(hours: 8), closesAt: const Duration(hours: 22), order: 0, campusId: '');
+    final pod = RoomType(venue: venue, id: 'jy', name: '静音舱', order: 0);
+
+    FakeData data({bool full = false, List<(RoomType, DateTime)>? roomCalls, List<int>? catalogCalls, bool openDatesFail = false}) => FakeData(
+          reservationList: () async => const [],
+          onSchedule: (from, to) async => const [],
+          onUseTypes: (_) async => const [UseType(id: 'u1', name: '自习', order: 0)],
+          catalog: () async {
+            catalogCalls?.add(1);
+            return SpaceCatalog(campuses: [CampusGroup(name: '中关村校区', venues: [venue])], failures: const {});
+          },
+          onRoomTypes: (_) async => [pod],
+          onOpenDates: (_) async => openDatesFail
+              ? throw const BookingRejected(message: '系统繁忙')
+              : [DateTime(2026, 11, 30), DateTime(2026, 12, 1), DateTime(2026, 12, 2)],
+          onRooms: (t, d) async {
+            roomCalls?.add((t, d));
+            return [
+              Room(
+                type: t, id: 'p1', name: '静音舱 1', address: '', floor: '1', capacity: 1,
+                policy: BookPolicy(minDuration: const Duration(minutes: 30), maxDuration: const Duration(hours: 4), minUsers: 1, maxUsers: 1, openDays: 3),
+                availability: DayAvailability(date: d, opensAt: const Duration(hours: 8), closesAt: const Duration(hours: 22), slice: const Duration(minutes: 30), blocked: const []),
+              ),
+            ];
+          },
+          onExtraFields: (_) async => const [],
+          resources: () async => resources,
+          orders: () async => const [],
+          onSlotsRange: (id, from, to) async => {
+            for (var d = from; !d.isAfter(to); d = DateTime(d.year, d.month, d.day + 1))
+              d: [
+                for (final h in [21, 22])
+                  if (full)
+                    slot(d, h, status: 3)
+                  else if (id == 285 && d == sunday)
+                    // 周日这一处还没开放。
+                    slot(d, h, status: 5, opensOn: DateTime(2026, 12, 2))
+                  else
+                    slot(d, h),
+              ],
+          },
+          onCommunityDetail: (id) async => detail(id),
+        );
+
+    test('kind=立德：查到立德公寓的成长空间，每个候选写着平台；周六周日一次查完，各带日期', () async {
+      final fake = data(roomCalls: []);
+      final out = await const SpaceSearchTool().run(
+        args({'date': '2026-12-05', 'until': '2026-12-06', 'from': '21:00', 'to': '23:00', 'kind': '立德'}),
+        contextWith(fake),
+      );
+      final result = json(out);
+      final candidates = result['candidates'] as List;
+      expect({for (final c in candidates) c['place']}, {'团体活动室-立德公寓224', '党建活动室-立德公寓209', '研学工坊-立德公寓101'});
+      expect({for (final c in candidates) c['platform']}, {'成长空间'});
+      expect(candidates.first['building'], '中关村校区 · 东南社区');
+      expect({for (final c in candidates) c['date']}, {'2026-12-05（周六）', '2026-12-06（周日）'});
+      // 224 周日还没开放：只有周六那一个。
+      expect([for (final c in candidates) if (c['place'] == '团体活动室-立德公寓224') c['date']], ['2026-12-05（周六）']);
+      // 一处空间的一天一个编号，周六、周日各一行。
+      expect(candidates.map((c) => c['id']).toSet(), hasLength(candidates.length));
+      final view = result['view'] as String;
+      expect(view, contains('title="12月5日 周六 可约"'));
+      expect(view, contains('title="12月6日 周日 可约"'));
+      // 一处一次请求，取整段日期；小型研讨室这两天都还没开放，不去问。
+      expect({for (final r in fake.slotRangeRequests) r.$1}, {285, 266, 290});
+      expect(fake.slotRangeRequests.every((r) => r.$2 == DateTime(2026, 12, 5) && r.$3 == sunday), isTrue);
+      // 还没开放的写进 not_open，不当成没空。
+      final notOpen = result['not_open'] as Map;
+      expect(notOpen['2026-12-05'], contains('成长空间小型研讨室：12月3日起可约'));
+      expect(notOpen['2026-12-05'], contains('空间预约只开放含今天在内的 3 天，12月3日起可约'));
+      expect(notOpen['2026-12-06'], contains('成长空间大型活动室：12月2日起可约'));
+      expect(result.containsKey('note'), isFalse);
+    });
+
+    test('空间预约按开放日期查，没开放的日子不逐天请求', () async {
+      final calls = <(RoomType, DateTime)>[];
+      final out = await const SpaceSearchTool().run(
+        args({'date': '2026-12-05', 'until': '2026-12-06', 'platform': '空间预约'}),
+        contextWith(data(roomCalls: calls)),
+      );
+      expect(calls, isEmpty);
+      final result = json(out);
+      expect(result.containsKey('candidates'), isFalse);
+      expect(result.containsKey('note'), isFalse, reason: '没开放不是约满');
+      expect((result['not_open'] as Map).keys, ['2026-12-05', '2026-12-06']);
+      expect((result['not_open'] as Map)['2026-12-06'], '空间预约只开放含今天在内的 3 天，12月4日起可约');
+    });
+
+    test('platform=成长空间 不去请求空间预约；超过 4 处时全部查到', () async {
+      final catalogCalls = <int>[];
+      final fake = data(catalogCalls: catalogCalls);
+      final out = await const SpaceSearchTool().run(
+        args({'date': '2026-12-01', 'from': '21:00', 'platform': '成长空间'}),
+        contextWith(fake),
+      );
+      expect(catalogCalls, isEmpty);
+      final result = json(out);
+      expect(fake.slotRangeRequests, hasLength(9));
+      expect(result.containsKey('not_checked'), isFalse);
+      expect(result.containsKey('missing'), isFalse, reason: '${result['missing']}');
+      expect(result['candidates'] as List, hasLength(9));
+    });
+
+    test('成长空间候选带类别与审批制还是备案制；表名为空按类别判断', () async {
+      final refs = RefTable();
+      final out = await const SpaceSearchTool().run(
+        args({'date': '2026-12-01', 'from': '21:00', 'kind': '成长空间'}),
+        contextWith(data(), refs: refs),
+      );
+      final byPlace = {for (final c in json(out)['candidates'] as List) c['place']: c};
+      expect(byPlace['研讨室-立德公寓310']['category'], '小型研讨室');
+      expect(byPlace['研讨室-立德公寓310']['approval'], startsWith('备案制'));
+      expect(byPlace['团体活动室-立德公寓224']['approval'], startsWith('审批制'));
+      expect(byPlace['党建活动室-立德公寓209']['category'], '党建活动室');
+      expect(byPlace['党建活动室-立德公寓209']['approval'], startsWith('审批制'));
+      // 卡片上的行：平台名，审批制再标「需审批」。
+      final items = out.items.values.whereType<SpaceItem>().toList();
+      expect(items.every((i) => i.platform == SpacePlatform.community), isTrue);
+      expect([for (final i in items) if (i.needsApproval) i.place], isNot(contains('研讨室-立德公寓310')));
+      expect([for (final i in items) if (i.needsApproval) i.place], contains('党建活动室-立德公寓209'));
+      final link = refs.get<AppLink>(byPlace['党建活动室-立德公寓209']['id'] as String, '空间') as CommunityLink;
+      expect(link.category, '党建活动室');
+    });
+
+    test('开放日期取不到：这类空间写进 missing，不当成没空', () async {
+      final calls = <(RoomType, DateTime)>[];
+      final out = await const SpaceSearchTool().run(
+        args({'date': '2026-12-01', 'until': '2026-12-02', 'platform': '空间预约'}),
+        contextWith(data(roomCalls: calls, openDatesFail: true)),
+      );
+      final result = json(out);
+      expect(calls, isEmpty);
+      expect((result['missing'] as List).single['what'], '立德楼 · 静音舱 的开放日期');
+      expect(result.containsKey('note'), isFalse);
+      expect(result.containsKey('candidates'), isFalse);
+    });
+
+    test('开放的日子逐天查，空间预约的候选写着平台与场馆', () async {
+      final calls = <(RoomType, DateTime)>[];
+      final out = await const SpaceSearchTool().run(
+        args({'date': '2026-12-01', 'until': '2026-12-02', 'from': '19:00', 'to': '21:00', 'platform': '空间预约'}),
+        contextWith(data(roomCalls: calls)),
+      );
+      expect([for (final c in calls) c.$2], [DateTime(2026, 12, 1), DateTime(2026, 12, 2)]);
+      final candidates = json(out)['candidates'] as List;
+      expect([for (final c in candidates) c['date']], ['2026-12-01（周二）', '2026-12-02（周三）']);
+      expect({for (final c in candidates) c['platform']}, {'空间预约'});
+      expect(candidates.first['building'], '立德楼');
+      expect(out.items.values.whereType<SpaceItem>().every((i) => i.platform == SpacePlatform.rooms), isTrue);
+    });
+
+    test('查过的全约满了才写「都约满了」', () async {
+      final out = await const SpaceSearchTool().run(
+        args({'date': '2026-12-01', 'from': '21:00', 'platform': '成长空间'}),
+        contextWith(data(full: true)),
+      );
+      final result = json(out);
+      expect(result.containsKey('candidates'), isFalse);
+      expect(result['note'], '查过的空间这段时间都约满了');
+    });
+
+    test('until 与 date 最多跨 7 天，不能早于 date', () async {
+      final fake = data();
+      expect((await runThrough(const SpaceSearchTool(), fake, {'date': '2026-12-01', 'until': '2026-12-08'})).failure, contains('7 天'));
+      expect((await runThrough(const SpaceSearchTool(), fake, {'date': '2026-12-02', 'until': '2026-12-01'})).failure, contains('until'));
+      expect((await runThrough(const SpaceSearchTool(), fake, {'date': '2026-12-01', 'platform': '图书馆'})).failure, contains('platform'));
+    });
   });
 }

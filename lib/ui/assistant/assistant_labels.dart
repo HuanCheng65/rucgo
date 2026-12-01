@@ -42,6 +42,19 @@ String stepDone(L10n l10n, StepTopic topic) => switch (topic) {
       CourseSearchTopic() => l10n.assistantStepCourseSearch,
       FinanceTopic() => l10n.assistantStepFinanceDone,
       CrowdTopic() => l10n.assistantStepCrowdDone,
+      ActivitySearchTopic(scope: 'scores') => l10n.assistantStepActivityScores,
+      ActivitySearchTopic(scope: 'joined') => l10n.assistantStepActivityJoined,
+      ActivitySearchTopic(query: final String q) => l10n.assistantStepActivitySearch(q),
+      ActivitySearchTopic() => l10n.assistantStepActivities,
+      ActivityJoinTopic(name: final String n) => l10n.assistantStepJoinActivity(n),
+      ActivityJoinTopic() => l10n.assistantStepJoin,
+      VisitorBookTopic(listing: true) => l10n.assistantStepVisitorInfo,
+      VisitorBookTopic() => l10n.assistantStepVisitorBook,
+      CardLossTopic(unloss: true) => l10n.assistantStepCardUnloss,
+      CardLossTopic() => l10n.assistantStepCardLoss,
+      EvaluationFillTopic(listing: true) => l10n.assistantStepEvaluationList,
+      EvaluationFillTopic() => l10n.assistantStepEvaluationSave,
+      EvaluationSubmitTopic() => l10n.assistantStepEvaluationSubmit,
       SpacesTopic(:final date) => l10n.assistantStepSpacesDone(_day(l10n, date)),
       ClassroomsTopic(:final date) => l10n.assistantStepClassroomsDone(_day(l10n, date)),
       HallSearchTopic(:final query) => l10n.assistantStepMatterDone(query),
@@ -63,7 +76,10 @@ String stepDone(L10n l10n, StepTopic topic) => switch (topic) {
 
 /// 改动了学校系统里的东西的那几步：标题只写一个动作时先挑它们。
 bool writesTo(StepTopic topic) => switch (topic) {
-      SpaceBookTopic() || HallFillTopic() || HallSubmitTopic() => true,
+      SpaceBookTopic() || HallFillTopic() || HallSubmitTopic() || ActivityJoinTopic() || CardLossTopic() ||
+      EvaluationSubmitTopic() =>
+        true,
+      VisitorBookTopic(:final listing) || EvaluationFillTopic(:final listing) => !listing,
       BookingCancelTopic(:final listing) => !listing,
       _ => false,
     };
@@ -111,6 +127,8 @@ String actionDone(L10n l10n, CardActionKind kind) => switch (kind) {
       CardActionKind.declined => l10n.assistantActionDeclined,
       CardActionKind.declare => l10n.assistantActionDeclare,
       CardActionKind.revokeApplication => l10n.assistantActionRevoke,
+      CardActionKind.confirmAction => l10n.assistantActionConfirmed,
+      CardActionKind.undoAction => l10n.assistantActionUndone,
     };
 
 /// 授权关拦下一步时，时间线里这一步下面那一行（警示色）。
@@ -167,6 +185,9 @@ String? _count(L10n l10n, DataKind kind, int n) => switch (kind) {
       DataKind.fees => l10n.assistantCountFees(n),
       DataKind.payouts => l10n.assistantCountPayouts(n),
       DataKind.crowdPlaces => l10n.assistantCountCrowdPlaces(n),
+      DataKind.activities => l10n.assistantCountActivities(n),
+      DataKind.visitorBookings => l10n.assistantCountVisitorBookings(n),
+      DataKind.evaluationCourses => l10n.assistantCountEvaluationCourses(n),
       // 余额与电量只有一个数，数本身在结果卡上，摘要里写名字就够了。
       DataKind.balance || DataKind.power => kindName(l10n, kind),
     };
@@ -195,6 +216,9 @@ String kindName(L10n l10n, DataKind kind) => switch (kind) {
       DataKind.fees => l10n.assistantKindFees,
       DataKind.payouts => l10n.assistantKindPayouts,
       DataKind.crowdPlaces => l10n.assistantKindCrowdPlaces,
+      DataKind.activities => l10n.assistantKindActivities,
+      DataKind.visitorBookings => l10n.assistantKindVisitorBookings,
+      DataKind.evaluationCourses => l10n.assistantKindEvaluationCourses,
     };
 
 /// 一问没答完时写什么：模型服务的原话照样带上。

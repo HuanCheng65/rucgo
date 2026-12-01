@@ -21,6 +21,7 @@ import '../card/card_format.dart';
 import '../format.dart';
 import '../browser/browser.dart';
 import '../notices/open_notice.dart';
+import '../visitor/visitor_page.dart' show visitorStatusText;
 import 'action_cards.dart';
 import 'result_cards.dart';
 
@@ -41,7 +42,7 @@ class ViewComponent extends StatelessWidget {
     // 排不上线，另起一张列表接在后面。
     final timeline = part.layout == ViewLayout.timeline;
     bool onLine(ViewItem i) =>
-        i is CourseItem || i is EventItem || i is ExamItem || i is ReservationItem || i is BookedItem;
+        i is CourseItem || i is EventItem || i is ExamItem || i is ReservationItem || i is BookedItem || i is ActivityItem;
     final line = [for (final i in rest) if (!timeline || onLine(i)) i];
     final off = [for (final i in rest) if (timeline && !onLine(i)) i];
     final cards = <Widget>[
@@ -67,6 +68,9 @@ class ViewComponent extends StatelessWidget {
         CancelItem(:final card) => CancelBookingView(card),
         PendingBookingItem(:final card) => PendingBookingView(card),
         DeclarationItem(:final card) => DeclarationView(card),
+        PendingActionItem(:final card) => PendingActionView(card),
+        ActionResultItem(:final card) => ActionResultView(card),
+        RepairFillItem(:final card) => RepairFillView(card),
         BookedItem(:final booking) when part.layout != ViewLayout.timeline && part.items.length == 1 =>
           SpaceBookedView(SpaceBookedCard(booking)),
         _ => null,
@@ -114,6 +118,9 @@ class ViewComponent extends StatelessWidget {
         NoticeItem() => l10n.assistantCardNotices,
         PageItem() => l10n.assistantCardSearchResults,
         ReservationItem() || BookedItem() || SpaceItem() => l10n.assistantCardBooking,
+        ActivityItem() => l10n.assistantCardActivities,
+        VisitorItem() => l10n.assistantCardVisitor,
+        EvaluationItem() => l10n.assistantCardEvaluation,
         BalanceItem() => l10n.assistantCardBalance,
         PowerItem() => l10n.assistantCardPower,
         ApplicationItem() || MatterItem() || FillingItem() => l10n.assistantCardApplication,
@@ -165,6 +172,26 @@ class ItemRow extends ConsumerWidget {
           },
         ),
       final SpaceItem space => _SpaceRow(space: space),
+      ActivityItem(:final name, :final begin, :final end, :final place) => _Row(
+          title: name,
+          meta: join([formatDate(l10n, begin), _span(begin, end), place]),
+        ),
+      VisitorItem(:final visitors, :final from, :final campus, :final status) => _Row(
+          title: visitors,
+          meta: join([formatDate(l10n, from), campus, visitorStatusText(l10n, status)]),
+        ),
+      EvaluationItem(:final course, :final teacher, :final progress, :final score) => _Row(
+          title: course,
+          meta: join([
+            teacher,
+            switch (progress) {
+              EvaluationProgress.unsaved => l10n.assistantEvaluationUnsaved,
+              EvaluationProgress.saved => l10n.assistantEvaluationSaved,
+              EvaluationProgress.submitted => l10n.assistantEvaluationDone,
+            },
+          ]),
+          trailing: score == null ? null : Text(score, style: t.figureM),
+        ),
       GradeItem(:final row) => _Row(
           title: row.course,
           meta: l10n.assistantCardCredits(_credits(row.credits)),
@@ -186,7 +213,14 @@ class ItemRow extends ConsumerWidget {
       ApplicationItem(:final application) =>
         _Row(title: application.name, meta: join([application.statusText, application.node])),
       // 单独成卡，见 [ViewComponent._ownCard]；不会排到这里。
-      FillingItem() || CancelItem() || PendingBookingItem() || DeclarationItem() => const SizedBox.shrink(),
+      FillingItem() ||
+      CancelItem() ||
+      PendingBookingItem() ||
+      DeclarationItem() ||
+      PendingActionItem() ||
+      ActionResultItem() ||
+      RepairFillItem() =>
+        const SizedBox.shrink(),
     };
   }
 
@@ -304,6 +338,11 @@ class _SpaceRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = L10n.of(context);
     final meta = [
+      switch (space.platform) {
+        SpacePlatform.community => l10n.assistantPlatformCommunity,
+        SpacePlatform.rooms => l10n.assistantPlatformRooms,
+      },
+      if (space.needsApproval) l10n.assistantNeedsApproval,
       [for (final (a, b) in space.free) '${clockText(a)}–${clockText(b)}'].join(l10n.listSeparator),
       ?space.people,
       if (space.address.isNotEmpty) space.address,
@@ -431,6 +470,12 @@ class _TimelineEntry extends StatelessWidget {
             if (booking.state == SpaceBookingState.undone) l10n.assistantUndone,
           ].join(' · '),
           c.brand,
+        ),
+      ActivityItem(:final name, :final begin, :final end, :final place) => (
+          _clock(begin),
+          name,
+          [place, until(end)].where((s) => s.isNotEmpty).join(' · '),
+          c.textTertiary,
         ),
       _ => ('', '', '', c.textTertiary),
     };

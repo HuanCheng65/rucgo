@@ -264,12 +264,13 @@ void main() {
       final ref = context.refs.put('m', 'false:354', matter);
 
       final fill = await call('hall_fill', {'matter': ref, 'fields': {'联系电话': '13800000000'}});
-      final declaration = fill.output!.cards.whereType<DeclarationCard>().single.declaration;
+      // 须知与声明只列在申请卡上，不另放确认卡。
+      expect(fill.output!.cards.whereType<DeclarationCard>(), isEmpty);
 
-      // 声明没确认：不提交，确认卡再放一次。
+      // 声明没确认、助手自己要提交：不提交，另放一张确认卡挡住。
       final held = await call('hall_submit', {'matter': ref});
       expect(_json(held)['not_submitted'], contains('确认这个事项的须知与本人声明'));
-      expect(held.output!.cards.whereType<DeclarationCard>(), hasLength(1));
+      final declaration = held.output!.cards.whereType<DeclarationCard>().single.declaration;
       await declaration.confirm();
       expect((await store.read()).declared(354, declaration.record.digest), isTrue);
 
@@ -301,6 +302,52 @@ void main() {
         model.requests.single.last.content,
         contains('提交「户籍材料扫描件线上办理申请」申请（交给保卫处审核），提交后撤不回；各栏：姓名=张三；联系电话=13800000001'),
       );
+    });
+
+    test('在申请卡上按「提交申请」即记下确认：原文不变，之后助手再提交不再放确认卡', () async {
+      final fillings = HallFillings();
+      addTearDown(fillings.dispose);
+      var submits = 0;
+      final data = FakeData(
+        matters: () async => const [matter],
+        onHallLaunch: (_) async => launch,
+        onHallDraft: (l) async => HallDraft.start(
+          await startTestEngine(),
+          [for (final f in l.forms) f.form as HallForm],
+          {for (final f in l.forms) (f.form as HallForm).id: f.prefill},
+          appId: l.appId,
+        ),
+        applications: () async => const [],
+        onHallSubmit: (_, _) async {
+          submits++;
+          return HallSubmitOutcome.done;
+        },
+      );
+      final store = MemoryAuthStore();
+      final context = contextWith(data, fillings: fillings, auth: store);
+      final box = ToolBox(const [HallFillTool(), HallSubmitTool()], context: context, authorizer: testAuthorizer(store, model: ScriptedCheckModel(['是'])));
+      Future<ToolRun> call(String name, Map<String, Object?> args) =>
+          box.run(ToolCall(id: 'c', name: name, arguments: jsonEncode(args)));
+      final ref = context.refs.put('m', 'false:354', matter);
+
+      final fill = await call('hall_fill', {'matter': ref, 'fields': {'联系电话': '13800000000'}});
+      expect(fill.output!.cards.whereType<DeclarationCard>(), isEmpty);
+      expect(_json(fill)['declarations'], contains('按「提交申请」即确认'));
+      final filling = fill.output!.cards.whereType<HallFillCard>().single.filling;
+      await filling.confirmAll();
+      await filling.submit();
+      expect(submits, 1);
+      final digest = filling.declarationDigest;
+      // 记下是不等待的：让它落地。
+      await pumpEventQueue();
+      expect((await store.read()).declared(354, digest), isTrue);
+
+      final refill = await call('hall_fill', {'matter': ref, 'fields': {'联系电话': '13800000001'}});
+      expect(_json(refill)['declarations'], '须知与本人声明用户已经确认过。');
+      final second = await call('hall_submit', {'matter': ref});
+      expect(second.output!.cards.whereType<DeclarationCard>(), isEmpty);
+      expect(_json(second)['submitted'], true, reason: second.content);
+      expect(submits, 2);
     });
   });
 }

@@ -1,0 +1,84 @@
+{
+ "e": 0,
+ "m": "操作成功",
+ "d": {
+  "list": [
+   {
+    "id": 237,
+    "name": "研讨室-立德公寓310",
+    "capacity": 8,
+    "duty_depart_name": "学生工作部",
+    "json_address": {
+     "campus_name": "中关村校区",
+     "build_name": "东南社区",
+     "detailed_address": "立德公寓310"
+    },
+    "arr_hardware_name": [
+     "小型研讨室"
+    ],
+    "json_allow_range": "{\"normal\": {\"type\": \"d\", \"range\": [0, \"2\"], \"single\": {\"number\": \"2\", \"is_enable\": 1}}}"
+   },
+   {
+    "id": 285,
+    "name": "团体活动室-立德公寓207",
+    "capacity": 20,
+    "duty_depart_name": "学生工作部",
+    "json_address": {
+     "campus_name": "中关村校区",
+     "build_name": "东南社区",
+     "detailed_address": "立德公寓207"
+    },
+    "arr_hardware_name": [
+     "大型活动室"
+    ],
+    "json_allow_range": "{\"normal\": {\"type\": \"d\", \"range\": [0, \"13\"], \"single\": {\"number\": \"2\", \"is_enable\": 1}}}"
+   },
+   {
+    "id": 266,
+    "name": "党建活动室-立德公寓209",
+    "capacity": 40,
+    "duty_depart_name": "学生工作部",
+    "json_address": {
+     "campus_name": "中关村校区",
+     "build_name": "东南社区",
+     "detailed_address": "立德公寓209"
+    },
+    "arr_hardware_name": [
+     "党建活动室"
+    ],
+    "json_allow_range": "{\"normal\": {\"type\": \"d\", \"range\": [0, 13], \"single\": {\"number\": \"2\", \"is_enable\": 1}}}"
+   },
+   {
+    "id": 301,
+    "name": "研学工坊-品园三楼",
+    "capacity": 30,
+    "duty_depart_name": "学生工作部",
+    "json_address": {
+     "campus_name": "中关村校区",
+     "build_name": "品园社区",
+     "detailed_address": "品园三楼"
+    },
+    "arr_hardware_name": [
+     "大型活动室"
+    ],
+    "json_allow_range": "{\"normal\": {\"type\": \"d\", \"range\": [0, \"13\"], \"single\": {\"number\": \"2\", \"is_enable\": 1}}}"
+   },
+   {
+    "id": 320,
+    "name": "研讨室-知行四楼103",
+    "capacity": 12,
+    "duty_depart_name": "学生工作部",
+    "json_address": {
+     "campus_name": "中关村校区",
+     "build_name": "知行社区",
+     "detailed_address": "知行四楼103"
+    },
+    "arr_hardware_name": [
+     "小型研讨室"
+    ],
+    "json_allow_range": "{\"normal\": {\"type\": \"d\", \"range\": [0, \"2\"], \"single\": {\"number\": \"2\", \"is_enable\": 1}}}"
+   }
+  ],
+  "total": 5
+ }
+}

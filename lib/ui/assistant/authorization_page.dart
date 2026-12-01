@@ -131,6 +131,7 @@ class _RuleGroup {
   String title(L10n l10n) => switch (action) {
         AllowAction.book => l10n.authRuleBook(subject),
         AllowAction.submit => l10n.authRuleSubmit(subject),
+        AllowAction.joinActivity => l10n.authRuleJoin(subject),
       };
 }
 

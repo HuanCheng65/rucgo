@@ -5,6 +5,8 @@
 /// 时段是「日期 × 时段模板」的二维表，标识叫 `time_id`，跨日期复用。
 library;
 
+import 'dart:convert';
+
 /// 一个「预约大厅」。每处学生社区的每一层各算一个。
 class ReserveHall {
   const ReserveHall({
@@ -41,6 +43,8 @@ class ReserveResource {
     required this.address,
     required this.capacity,
     required this.department,
+    this.category,
+    this.daysAhead,
   });
 
   final int hallId;
@@ -57,10 +61,23 @@ class ReserveResource {
   /// 归口部门。资源按部门与身份控可见，看不到的会明确拒绝而不是静默消失。
   final String department;
 
+  /// 资源的类别（`arr_hardware_name` 第一项），成长空间是「小型研讨室」「大型活动室」
+  /// 「党建活动室」。服务端没给为空。
+  final String? category;
+
+  /// 可约的天数范围：今天起第几天到第几天（清单里 `json_allow_range.normal.range`）。
+  /// 服务端没给为空。
+  final (int, int)? daysAhead;
+
   factory ReserveResource.fromJson(Map<String, dynamic> json, int hallId) {
     final address = json['json_address'];
     String at(String key) =>
         address is Map ? '${address[key] ?? ''}'.trim() : '';
+    final hardware = json['arr_hardware_name'];
+    if (hardware != null && hardware is! List) {
+      throw FormatException('资源 ${json['id']} 的 arr_hardware_name 是 ${hardware.runtimeType}，不是数组');
+    }
+    final category = hardware is List && hardware.isNotEmpty ? '${hardware.first}'.trim() : null;
 
     return ReserveResource(
       hallId: hallId,
@@ -71,8 +88,58 @@ class ReserveResource {
       address: at('detailed_address'),
       capacity: json['capacity'] as int,
       department: '${json['duty_depart_name'] ?? ''}'.trim(),
+      category: category == null || category.isEmpty ? null : category,
+      daysAhead: _rangeOf(json),
     );
   }
+
+  /// 清单里的 `json_allow_range` 是 JSON 字符串（详情里是对象），两种都认；没给或给了
+  /// 空的为空，给了却读不出范围就抛。
+  static (int, int)? _rangeOf(Map<String, dynamic> json) {
+    final raw = json['json_allow_range'];
+    // 这个后端把空对象写成空数组，字符串里也一样。
+    if (raw == null || raw == '' || raw == '[]' || (raw is List && raw.isEmpty)) return null;
+    final decoded = raw is String ? jsonDecode(raw) : raw;
+    if (decoded is! Map || decoded['normal'] is! Map) {
+      throw FormatException('资源 ${json['id']} 的 json_allow_range 写法没见过：$raw');
+    }
+    return parseDayRange((decoded['normal'] as Map)['range'], json['id']);
+  }
+}
+
+/// `range` 是两项，数字或数字字符串混着来（实测 `[0, "13"]`）。
+(int, int) parseDayRange(Object? range, Object? id) {
+  if (range is! List || range.length != 2) throw FormatException('资源 $id 的可约范围写法没见过：$range');
+  final a = int.tryParse('${range[0]}');
+  final b = int.tryParse('${range[1]}');
+  if (a == null || b == null) throw FormatException('资源 $id 的可约范围写法没见过：$range');
+  return (a, b);
+}
+
+/// 约下以后怎样才算数。
+enum ReserveApproval {
+  /// 约下即成，不用交表。
+  none,
+
+  /// 备案制：约下后交申请表备案，不用等审批。
+  filing,
+
+  /// 审批制：约下后交申请表，审批通过才算约成。
+  approval,
+}
+
+/// 按资源详情与类别认出约下后怎样才算数。
+///
+/// 先看要交的表：没有就是约下即成；表名里写着「审批」「备案」按表名。表名为空（实测
+/// 237、266 的 `rule.related` 是空数组，只有 `related_id`）或两样都没写时按类别：
+/// 小型研讨室是备案制，其余都按审批制（2026-12-02 读成长空间 34 间，大型活动室与党建
+/// 活动室都挂审批制的表）。
+ReserveApproval approvalOf(ReserveResourceDetail detail, String? category) {
+  if (detail.relatedMatterId == null) return ReserveApproval.none;
+  final name = detail.relatedMatterName ?? '';
+  if (name.contains('审批')) return ReserveApproval.approval;
+  if (name.contains('备案')) return ReserveApproval.filing;
+  return category == '小型研讨室' ? ReserveApproval.filing : ReserveApproval.approval;
 }
 
 /// 一处资源的详情（`resource-info`），决定预约这一页要填什么、能不能在应用内约。
@@ -168,7 +235,7 @@ class ReserveResourceDetail {
       needsTeamSize: '${json['is_group']}' == '1',
       needsCaptcha: '${json['is_verify']}' == '1',
       rangeType: '${normal['type']}',
-      daysAhead: (int.parse('${range[0]}'), int.parse('${range[1]}')),
+      daysAhead: parseDayRange(range, json['id']),
       slotLimit: single is Map && '${single['is_enable']}' == '1' ? int.tryParse('${single['number']}') : null,
       relatedMatterId: relatedId,
       relatedMatterName: related.firstOrNull,
@@ -301,6 +368,7 @@ class ReserveOrder {
     required this.periodText,
     required this.statusText,
     required this.cancellable,
+    this.periods = const [],
   });
 
   /// 取消时要用的标识（服务端字段名是 `appointment_id`）。
@@ -312,9 +380,13 @@ class ReserveOrder {
   /// 详细地点，服务端给好的一句话。
   final String address;
 
-  /// 约的是哪些时段，服务端拼好的一句话。逐段的结构在 `period_list` 里，那个要按
-  /// 时段取消时才用得上，本客户端不做。
+  /// 约的是哪些时段，写成一句话，如「12月5日 21:00-23:00」。服务端的 `period_text`
+  /// 是字符串时照抄；是对象（日期 → `{sub_name, date, text: [时段…]}`）时由 [periods]
+  /// 拼成。
   final String periodText;
+
+  /// 逐段的日期与起止，相邻时段已合并，按时间先后。服务端只给了一句话时为空。
+  final List<ReservePeriod> periods;
 
   /// 状态文字，照抄服务端。
   final String statusText;
@@ -328,15 +400,65 @@ class ReserveOrder {
   ///
   /// **`remake` 是服务端的拼写**（remark 写错了），`is_cancle` 同理。照抄，不要
   /// 「顺手改对」——改了就取不到值。
-  factory ReserveOrder.fromJson(Map<String, dynamic> json) => ReserveOrder(
-        id: json['id'] as int,
-        resourceId: json['resource_id'] as int,
-        resourceName: '${json['resource_name'] ?? ''}'.trim(),
-        address: '${json['resource_address'] ?? ''}'.trim(),
-        periodText: '${json['period_text'] ?? ''}'.trim(),
-        statusText: '${json['status_name'] ?? ''}'.trim(),
-        cancellable: json['is_cancle'] == 1 || json['is_cancel'] == 1,
-      );
+  ///
+  /// `period_text` 实测（2026-12-02）是对象：日期 → `{sub_name, date, text: [时段…]}`；
+  /// 旧的记录是一句话。空的写成 `[]`（这个后端把空对象都写成空数组）或空串、null。
+  /// 其余形状读不出就抛：时段读错，人就会在错误的时间去。
+  factory ReserveOrder.fromJson(Map<String, dynamic> json) {
+    final raw = json['period_text'];
+    final periods = switch (raw) {
+      Map() => parsePeriods(raw, json['id']),
+      null || String() || List(isEmpty: true) => const <ReservePeriod>[],
+      _ => throw FormatException('预约 ${json['id']} 的 period_text 写法没见过：$raw'),
+    };
+    return ReserveOrder(
+      id: json['id'] as int,
+      resourceId: json['resource_id'] as int,
+      resourceName: '${json['resource_name'] ?? ''}'.trim(),
+      address: '${json['resource_address'] ?? ''}'.trim(),
+      periodText: raw is String ? raw.trim() : periods.map((p) => p.text).join('、'),
+      periods: periods,
+      statusText: '${json['status_name'] ?? ''}'.trim(),
+      cancellable: json['is_cancle'] == 1 || json['is_cancel'] == 1,
+    );
+  }
+
+  /// 对象形的 `period_text`：日期升序，每天的时段按起点排好，首尾相接的合成一段。
+  static List<ReservePeriod> parsePeriods(Map<dynamic, dynamic> raw, Object? id) {
+    final out = <ReservePeriod>[];
+    final days = raw.entries.toList()..sort((a, b) => '${a.key}'.compareTo('${b.key}'));
+    for (final MapEntry(key: day, value: entry) in days) {
+      final date = DateTime.tryParse('$day');
+      if (date == null || entry is! Map || entry['text'] is! List) {
+        throw FormatException('预约 $id 的 period_text 里「$day」写法没见过：$entry');
+      }
+      final spans = [for (final t in entry['text'] as List) parseSlotLabel('$t')]..sort((a, b) => a.$1.compareTo(b.$1));
+      final merged = <ReservePeriod>[];
+      for (final (from, to) in spans) {
+        if (merged.isNotEmpty && merged.last.to == from) {
+          merged.last = ReservePeriod(date: date, from: merged.last.from, to: to);
+        } else {
+          merged.add(ReservePeriod(date: date, from: from, to: to));
+        }
+      }
+      out.addAll(merged);
+    }
+    return out;
+  }
+}
+
+/// 一条预约里连着的一段：哪天、从几点到几点（距零点）。
+class ReservePeriod {
+  const ReservePeriod({required this.date, required this.from, required this.to});
+
+  final DateTime date;
+  final Duration from;
+  final Duration to;
+
+  /// 「12月5日 21:00-23:00」。
+  String get text => '${date.month}月${date.day}日 ${_hm(from)}-${_hm(to)}';
+
+  static String _hm(Duration d) => '${d.inHours.toString().padLeft(2, '0')}:${(d.inMinutes % 60).toString().padLeft(2, '0')}';
 }
 
 /// 办事大厅明确拒绝了这次请求。

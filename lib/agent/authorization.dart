@@ -47,8 +47,9 @@ enum AuthMode {
   all,
 }
 
-/// 「始终允许」覆盖哪一类操作。界面按它查 l10n 写成「预约研讨室」「提交 在读证明」。
-enum AllowAction { book, submit }
+/// 「始终允许」覆盖哪一类操作。界面按它查 l10n 写成「预约研讨室」「提交 在读证明」
+/// 「报名讲座类活动」。
+enum AllowAction { book, submit, joinActivity }
 
 /// 一条「始终允许」规则的范围：哪个工具、哪一处或哪个事项。由代码从这一步的参数推出，
 /// 不让模型写。
@@ -64,7 +65,7 @@ class AllowScope {
 
   final AllowAction action;
 
-  /// 操作的对象：空间类型（研讨室）或事项名（在读证明）。
+  /// 操作的对象：空间类型（研讨室）、事项名（在读证明）或活动类别（讲座）。
   final String subject;
 
   /// 空间所在的楼或站点，申请没有。
@@ -245,7 +246,12 @@ class WriteStep extends Prepared {
     required this.card,
     this.scope,
     this.needsUser = false,
+    this.consequence,
   });
+
+  /// 这一步的后果比工具声明的重时给出（访客预约遇上要审批的日子，交出去就到了审批人
+  /// 那里，撤不回）。为空按工具声明的算。
+  final Consequence? consequence;
 
   /// 这一步要做的事，由代码用真实数据写成的一句话，给核对模型看，也记进核对记录。
   /// 如「预约 明德楼 302，12月2日（周三）14:00-17:00，参与人 2023000001，用途：讨论」。

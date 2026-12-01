@@ -20,6 +20,7 @@ import 'dart:convert';
 
 import '../systems/hall/hall.dart';
 import '../systems/portal/notice.dart';
+import '../systems/visitor/visitor.dart' show VisitorStatus;
 import 'actions.dart';
 import 'campus/session.dart';
 import 'results.dart';
@@ -73,8 +74,8 @@ class ExamItem extends ViewItem {
   final String? seat;
 }
 
-/// 已有的一条预约（研讨间这类空间的一条，或成长空间的一单）。成长空间的记录不带
-/// 日期与起止，那时 [date] 等为空，只有服务端拼好的 [periodText]。
+/// 已有的一条预约（研讨间这类空间的一条，或成长空间的一单）。成长空间的一单不止一段、
+/// 或服务端只给了一句话时，[date] 等为空，只有拼好的 [periodText]。
 class ReservationItem extends ViewItem {
   const ReservationItem({
     required this.place,
@@ -109,12 +110,23 @@ class BookedItem extends ViewItem {
   DateTime get start => booking.slot.date.add(booking.slot.from);
 }
 
+/// 空间属于哪个平台：两套系统数据不相通，用户的说法可能指任一边。
+enum SpacePlatform {
+  /// 办事大厅的成长空间（学生社区宿舍楼里）。
+  community,
+
+  /// 空间预约（图书馆、藏书馆、立德楼等）。
+  rooms,
+}
+
 /// 一处能约的空间与它这一天的空闲时段。
 class SpaceItem extends ViewItem {
   const SpaceItem({
     required this.place,
     required this.date,
     required this.free,
+    required this.platform,
+    this.needsApproval = false,
     this.people,
     this.address = '',
     this.swap,
@@ -128,6 +140,10 @@ class SpaceItem extends ViewItem {
   final String place;
   final DateTime date;
   final List<(Duration, Duration)> free;
+  final SpacePlatform platform;
+
+  /// 审批制：约下后要交申请表，审批通过才算约成。
+  final bool needsApproval;
 
   /// 容纳人数的写法，如「1-6 人」。成长空间不按人数约时为空。
   final String? people;
@@ -199,6 +215,48 @@ class FillingItem extends ViewItem {
   bool get acts => true;
 }
 
+/// 学务中心的一个活动：名称、起止、地点。
+class ActivityItem extends ViewItem {
+  const ActivityItem(this.name, {required this.begin, required this.end, required this.place});
+
+  final String name;
+  final DateTime begin;
+  final DateTime end;
+  final String place;
+
+  @override
+  DateTime get start => begin;
+}
+
+/// 一条访客预约：访客、日子、校区与状态。
+class VisitorItem extends ViewItem {
+  const VisitorItem({required this.visitors, required this.from, required this.to, required this.campus, required this.status});
+
+  final String visitors;
+  final DateTime from;
+  final DateTime to;
+  final String campus;
+  final VisitorStatus status;
+
+  @override
+  DateTime get start => from;
+}
+
+/// 一门课评到哪了。
+enum EvaluationProgress { unsaved, saved, submitted }
+
+/// 一门待评的课：课名、教师、评到哪了。
+class EvaluationItem extends ViewItem {
+  const EvaluationItem({required this.course, required this.teacher, required this.progress, this.score});
+
+  final String course;
+  final String teacher;
+  final EvaluationProgress progress;
+
+  /// 保存过的总评分，没保存为空。
+  final String? score;
+}
+
 /// 等用户按「预约」的一段。
 class PendingBookingItem extends ViewItem {
   const PendingBookingItem(this.card);
@@ -209,11 +267,41 @@ class PendingBookingItem extends ViewItem {
   bool get acts => true;
 }
 
+/// 等用户确认的一件事（报名、访客预约、挂失、提交评教）。
+class PendingActionItem extends ViewItem {
+  const PendingActionItem(this.card);
+
+  final PendingActionCard card;
+
+  @override
+  bool get acts => true;
+}
+
+/// 办成的一件事，卡上能撤回。
+class ActionResultItem extends ViewItem {
+  const ActionResultItem(this.card);
+
+  final ActionResultCard card;
+
+  @override
+  bool get acts => true;
+}
+
 /// 等用户确认的须知与声明。
 class DeclarationItem extends ViewItem {
   const DeclarationItem(this.card);
 
   final DeclarationCard card;
+
+  @override
+  bool get acts => true;
+}
+
+/// 一张代填的报修单。
+class RepairFillItem extends ViewItem {
+  const RepairFillItem(this.card);
+
+  final RepairFillCard card;
 
   @override
   bool get acts => true;
@@ -507,6 +595,9 @@ Object _identity(ViewItem item) => switch (item) {
       CancelItem(:final card) => card.cancellation,
       PendingBookingItem(:final card) => card.booking,
       DeclarationItem(:final card) => card.declaration,
+      PendingActionItem(:final card) => card.action,
+      RepairFillItem(:final card) => card.filling,
+      ActionResultItem(:final card) => card.result,
       _ => item,
     };
 

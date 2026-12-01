@@ -195,9 +195,6 @@ class HallFilling extends CardAction {
   /// 上次 hall_submit 报给模型的只提醒的问题：模型补不了、再调一次时照现状提交。
   String? warned;
 
-  /// 已经放过确认卡的那份须知与声明（摘要）：同一份不再放第二张。
-  String? declarationShown;
-
   /// 提交后在「我的申请」里认出的那一条；认不出为空。
   HallApplication? application;
 
