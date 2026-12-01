@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderOrFamily;
 
+import '../calendar/schedule_fill.dart';
+import '../systems/graduate/timetable.dart';
 import '../systems/graduate/timetable_source.dart';
 import '../systems/portal/identity.dart';
 import '../systems/portal/notice.dart';
@@ -62,7 +64,7 @@ final scheduleOutlookProvider = FutureProvider<ScheduleOutlook>((ref) async {
   final today = DateTime(now.year, now.month, now.day);
   final sunday = today.add(Duration(days: DateTime.daysPerWeek - today.weekday));
   final monday = sunday.add(const Duration(days: 1));
-  final days = await ref.source(Sources.schedule, () async {
+  final fetched = await ref.source(Sources.schedule, () async {
     final repo = _repo(ref);
     // 一前一后地取，不并发：并发的 `.wait` 出错时抛的是包了一层的 ParallelWaitError，
     // 会话失效就认不出来了，界面上不会给出登录入口。
@@ -70,6 +72,7 @@ final scheduleOutlookProvider = FutureProvider<ScheduleOutlook>((ref) async {
     final next = await repo.schedule(from: monday, to: monday.add(const Duration(days: 6)));
     return [...week, ...next];
   }, snapshot: scheduleCodec(today));
+  final days = fillFromTimetable(fetched, await _storedTimetable(ref));
   final week = [for (final d in days) if (!d.day.isAfter(sunday)) d];
   final next = [for (final d in days) if (d.day.isAfter(sunday)) d];
 
@@ -118,8 +121,25 @@ final weekScheduleProvider = FutureProvider<List<ScheduleDay>>((ref) {
       throw StateError('问 $monday 起的一周，日程接口回了 ${days.length} 天');
     }
     return days..sort((a, b) => a.day.compareTo(b.day));
-  }, snapshot: scheduleCodec(monday));
+  }, snapshot: scheduleCodec(monday)).then((days) async => fillFromTimetable(days, await _storedTimetable(ref)));
 }, name: Sources.weekSchedule.name);
+
+/// 本机存着的本学期课表，给日程补漏用（见 [fillFromTimetable]）。
+///
+/// 只读缓存，不为此联网；没开过课表页、缓存读坏了都当作没有——补课只是兜底。
+Future<Timetable?> _storedTimetable(Ref ref) async {
+  try {
+    final level = (await ref.watch(accountProvider.future)).current.level;
+    final TimetableSource source = level == StudyLevel.undergraduate
+        ? ref.read(undergraduateRepositoryProvider)
+        : ref.read(graduateRepositoryProvider);
+    final terms = (await source.cachedTerms())?.value;
+    if (terms == null || terms.isEmpty) return null;
+    return (await source.cachedTimetable(source.defaultTerm(terms)))?.value.timetable;
+  } on Object {
+    return null;
+  }
+}
 
 /// 日程里课的颜色：班级名（如「网络与通信01」）→ 课程名与色板序号。
 ///

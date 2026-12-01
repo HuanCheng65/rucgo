@@ -165,21 +165,27 @@ DateTime? _makeupSource(DateTime day, String title, Set<DateTime> holidays) {
   return null;
 }
 
-/// 课表展开成一次一次的课。
+/// 课表里排在某一天的一次课。[follows] 是调课时被替换的那天，平常为 null。
+typedef DatedMeeting = ({DateTime day, Meeting meeting, DateTime? follows});
+
+/// 课表展开成一天一天的课，已按校历去掉放假、换上调课。
 ///
 /// 每个教学周的每一天：放假不写；调课那天写被替换那天所在周、那个星期几的课，它
-/// 自己原来的课不写。推不出第一周的日期就无从展开，直接抛，不写一份错位的日历。
-List<PlannedEvent> planCourses(Timetable timetable, TermAdjustments adjustments, L10n l10n) {
+/// 自己原来的课不写。给了 [from]、[to] 就只展开这几天（含两端）。推不出第一周的
+/// 日期就无从展开，直接抛。
+List<DatedMeeting> expandMeetings(Timetable timetable, TermAdjustments adjustments,
+    {DateTime? from, DateTime? to}) {
   final monday = timetable.firstMonday;
   if (monday == null) {
     throw StateError('${timetable.term.code} 学期的课表推不出第一周的日期，展开不成日程');
   }
-  final dateFormat = DateFormat.MMMEd(l10n.localeName);
-  final events = <PlannedEvent>[];
+  final out = <DatedMeeting>[];
   for (var week = 1; week <= timetable.weekCount; week++) {
     for (var weekday = 1; weekday <= DateTime.daysPerWeek; weekday++) {
       // 按年月日数，不加 Duration：手机在有夏令时的时区里，加 24 小时可能落到前一天。
       final day = DateTime(monday.year, monday.month, monday.day + (week - 1) * 7 + weekday - 1);
+      if (from != null && day.isBefore(_date(from))) continue;
+      if (to != null && day.isAfter(_date(to))) continue;
       if (adjustments.holidays.contains(day)) continue;
       final follows = adjustments.makeups[day];
       final source = follows ?? day;
@@ -189,28 +195,44 @@ List<PlannedEvent> planCourses(Timetable timetable, TermAdjustments adjustments,
           ? timetable.on(week: sourceWeek, weekday: source.weekday)
           : _makeupMeetings(timetable, sourceWeek, source);
       for (final meeting in meetings) {
-        final course = timetable.courseOf(meeting);
-        final periods = timetable.periodsOf(meeting);
-        Period period(int index) => periods.firstWhere((p) => p.index == index,
-            orElse: () => throw FormatException('节次方案 ${meeting.planCode} 里没有第 $index 节'));
-        events.add(PlannedEvent(
-          key: '${CalendarScope.courses.prefix}${timetable.term.code}:${meeting.classCode}:'
-              '${_ymd(day)}:${meeting.fromPeriod}',
-          title: course.courseName,
-          location: meeting.room.isEmpty ? null : meeting.room,
-          notes: [
-            if (follows != null) l10n.calendarMakeupNote(dateFormat.format(follows)),
-            if (course.teachers.isNotEmpty) '${l10n.timetableFieldTeachers}：${course.teachers}',
-            '${l10n.timetablePeriods(meeting.fromPeriod, meeting.toPeriod)} · '
-                '${formatWeeks(l10n, meeting.weeksLabel)}',
-          ].join('\n'),
-          start: beijingTime(day, period(meeting.fromPeriod).from),
-          end: beijingTime(day, period(meeting.toPeriod).to),
-        ));
+        out.add((day: day, meeting: meeting, follows: follows));
       }
     }
   }
-  return events;
+  return out;
+}
+
+/// 一次课在 [day] 那天的起止时刻（北京时间的钟点，不带时区）。节次方案里没有那一
+/// 节就抛。
+(Duration, Duration) meetingClock(Timetable timetable, Meeting meeting) {
+  final periods = timetable.periodsOf(meeting);
+  Period period(int index) => periods.firstWhere((p) => p.index == index,
+      orElse: () => throw FormatException('节次方案 ${meeting.planCode} 里没有第 $index 节'));
+  return (period(meeting.fromPeriod).from, period(meeting.toPeriod).to);
+}
+
+/// 课表展开成一次一次的课，写进日历用。见 [expandMeetings]。
+List<PlannedEvent> planCourses(Timetable timetable, TermAdjustments adjustments, L10n l10n) {
+  final dateFormat = DateFormat.MMMEd(l10n.localeName);
+  return [
+    for (final (:day, :meeting, :follows) in expandMeetings(timetable, adjustments))
+      if (timetable.courseOf(meeting) case final course)
+        if (meetingClock(timetable, meeting) case (final start, final end))
+          PlannedEvent(
+            key: '${CalendarScope.courses.prefix}${timetable.term.code}:${meeting.classCode}:'
+                '${_ymd(day)}:${meeting.fromPeriod}',
+            title: course.courseName,
+            location: meeting.room.isEmpty ? null : meeting.room,
+            notes: [
+              if (follows != null) l10n.calendarMakeupNote(dateFormat.format(follows)),
+              if (course.teachers.isNotEmpty) '${l10n.timetableFieldTeachers}：${course.teachers}',
+              '${l10n.timetablePeriods(meeting.fromPeriod, meeting.toPeriod)} · '
+                  '${formatWeeks(l10n, meeting.weeksLabel)}',
+            ].join('\n'),
+            start: beijingTime(day, start),
+            end: beijingTime(day, end),
+          ),
+  ];
 }
 
 /// 调课日要上的课：被替换那天（星期几、第几周）的课。
