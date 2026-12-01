@@ -14,9 +14,11 @@ import 'package:rucgo/agent/tools/memory_tools.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/state/assistant.dart';
+import 'package:rucgo/state/voice.dart';
 import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/ui/assistant/assistant_settings_page.dart';
 
+import '../voice/fake_voice.dart';
 import 'fake_data.dart';
 import 'scripted_model.dart';
 
@@ -164,6 +166,7 @@ void main() {
       retry: (_, _) => null,
       overrides: [
         assistantConfigProvider.overrideWith(() => notifier),
+        voiceConfigProvider.overrideWith(() => FixedVoiceConfig(sameAsChat)),
         assistantMemoryProvider.overrideWithValue(memory),
         conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
         modelListProvider.overrideWithValue((_) async => throw const LlmError('offline')),

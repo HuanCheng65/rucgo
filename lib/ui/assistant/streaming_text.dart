@@ -30,8 +30,9 @@ class StreamingText extends StatefulWidget {
   State<StreamingText> createState() => _StreamingTextState();
 }
 
-/// 相邻两组开始淡入的间隔：没有积压时这么长，积压多了逐步缩短到 [_minGap]。
-const _gap = Duration(milliseconds: 36);
+/// 相邻两组开始淡入的间隔：没有积压时这么长，积压多了逐步缩短到 [_minGap]。语音识
+/// 出的字填进输入框时也按这个间隔（见 `fade_in_text.dart`）。
+const streamingGroupGap = Duration(milliseconds: 36);
 const _minGap = Duration(milliseconds: 8);
 
 /// 列表记号占的宽度，也是每一级缩进的宽度：项里接着的段落与项的字对齐。
@@ -89,9 +90,9 @@ class _StreamingTextState extends State<StreamingText> with SingleTickerProvider
       return;
     }
     var at = _groups.isEmpty ? _now : _groups.last.at;
-    for (final end in _split(plain, known)) {
+    for (final end in splitWordGroups(plain, known)) {
       final backlog = _groups.where((g) => g.at > _now).length;
-      final gap = _gap - Duration(milliseconds: backlog * 2);
+      final gap = streamingGroupGap - Duration(milliseconds: backlog * 2);
       at = at + (gap < _minGap ? _minGap : gap);
       if (at < _now) at = _now;
       _groups.add((end: end, at: at));
@@ -229,7 +230,7 @@ class _StreamingTextState extends State<StreamingText> with SingleTickerProvider
 
 /// 从第 [from] 个字起切组，返回每组的结束位置。中文一到三个字一组（按二、三、一轮
 /// 着来，读起来不机械），英文与数字一个词一组；标点与空白跟在前一组后面。
-List<int> _split(String text, int from) {
+List<int> splitWordGroups(String text, int from) {
   final ends = <int>[];
   var pos = from;
   var cjk = 0;

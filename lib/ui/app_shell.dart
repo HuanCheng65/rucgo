@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:home_widget/home_widget.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -10,20 +11,24 @@ import '../auth/topology.dart';
 import '../background/refresh.dart';
 import '../background/worker.dart';
 import '../design/floating.dart';
-import '../design/motion_kit.dart';
 import '../design/page.dart';
+import '../design/page_transitions.dart';
 import '../design/tokens.dart';
 import '../design/motion.dart';
 import '../l10n/l10n.dart';
 import '../reminders/reminder_plan.dart';
 import '../state/dependencies.dart';
 import '../state/smartcard.dart';
+import '../state/voice.dart';
+import '../voice/voice_session.dart';
 import '../state/sources.dart';
 import '../update/update_provider.dart';
 import '../update/update_state.dart';
 import 'activities/activity_page.dart';
 import 'assistant/assistant_page.dart';
-import 'assistant/remi.dart';
+import 'assistant/assistant_settings_page.dart';
+import 'assistant/voice_dock.dart';
+import 'assistant/voice_widgets.dart';
 import 'booking/my_reservations_page.dart';
 import 'browser/browser_pill.dart';
 import 'async_view.dart';
@@ -95,6 +100,18 @@ class _AppShellState extends ConsumerState<AppShell>
   /// 回到前台时，看得见的数据里过期的各补一次，见 [SourceLedger.revalidate]。
   late final AppLifecycleListener _lifecycle;
 
+  /// 语音输入：底栏圆钮长按与助手页的输入条共用一个，见 [VoiceSession]。
+  late final VoiceSession _voice = ref.read(voiceSessionProvider);
+
+  /// 底栏长按录下的那一段已经交给助手页了几次：多了一次就从圆钮展开助手页。
+  int _handoffs = 0;
+
+  /// 底栏上的录音条在助手页展开、盖住它之前一直留着，展开完再收。
+  final _pillHeld = ValueNotifier<bool>(false);
+
+  /// 圆钮的位置：助手页从这里展开。量的是没跟手位移的那一层。
+  final _buttonKey = GlobalKey();
+
   @override
   void initState() {
     super.initState();
@@ -104,7 +121,13 @@ class _AppShellState extends ConsumerState<AppShell>
     _foregroundRefresh =
         ForegroundRefresh.start(() => ProviderScope.containerOf(context, listen: false));
     _lifecycle = AppLifecycleListener(
-        onResume: () => ref.read(sourceLedgerProvider.notifier).revalidate());
+        onResume: () => ref.read(sourceLedgerProvider.notifier).revalidate(),
+        // 切走了：在录的不要了（后台也录不了）；在识别的照常识别。
+        onHide: () {
+          if (_voice.listening) _voice.cancel();
+        });
+    _handoffs = _voice.handoffs;
+    _voice.addListener(_onVoice);
     _promptDue = ref.read(reminderSchedulerProvider).permissionPromptDue
       ..addListener(_maybePrompt);
     // 每天第一次进前台时静默检查更新（见 UpdateNotifier）；查到没被「稍后」过的新版本
@@ -142,12 +165,55 @@ class _AppShellState extends ConsumerState<AppShell>
     _widgetTaps.cancel();
     _foregroundRefresh.stop();
     _lifecycle.dispose();
+    _voice.removeListener(_onVoice);
+    _pillHeld.dispose();
     _promptDue.removeListener(_maybePrompt);
     for (final c in _controllers) {
       c.dispose();
     }
     _bar.dispose();
     super.dispose();
+  }
+
+  /// 底栏长按松手、录音交给了助手页：助手页从圆钮展开，输入条一出现就是「正在识
+  /// 别」；底栏的录音条等展开盖住以后再收。
+  void _onVoice() {
+    if (_voice.handoffs == _handoffs || !mounted) return;
+    _handoffs = _voice.handoffs;
+    _pillHeld.value = true;
+    final route = _openAssistant();
+    // 展开完了，或者展开途中就按了返回（收回到底）：都要收起录音条，否则标签栏一直藏着。
+    void done(AnimationStatus status) {
+      if (!status.isCompleted && !status.isDismissed) return;
+      route.animation?.removeStatusListener(done);
+      _pillHeld.value = false;
+    }
+
+    route.animation?.addStatusListener(done);
+  }
+
+  RucRevealRoute<void> _openAssistant({bool listen = false}) {
+    final box = _buttonKey.currentContext!.findRenderObject()! as RenderBox;
+    return AssistantPage.open(
+      context,
+      TodayNav(openTimetable: () => _select(1), openCard: () => _select(2)),
+      origin: box.localToGlobal(Offset.zero) & box.size,
+      listen: listen,
+    );
+  }
+
+  static const _system = MethodChannel('rucgo/system');
+
+  void _onHintAction(VoiceHint hint) {
+    _voice.dismissHint();
+    switch (hint) {
+      case VoicePermissionHint():
+        _system.invokeMethod<void>('openAppSettings');
+      case VoiceNotConfiguredHint():
+        AssistantSettingsPage.open(context);
+      case _:
+        break;
+    }
   }
 
   void _maybePrompt() {
@@ -335,6 +401,21 @@ class _AppShellState extends ConsumerState<AppShell>
             ),
             child: const Center(child: BrowserPill()),
           ),
+          // 底栏长按时的提示：底栏上方居中一颗玻璃胶囊。松手交给助手页以后由那边显示。
+          Positioned(
+            left: floatInset,
+            right: floatInset,
+            bottom: media.padding.bottom + floatGap + _barHeight + Gap.m,
+            child: Center(
+              child: ListenableBuilder(
+                listenable: _voice,
+                builder: (context, _) => VoiceHintPill(
+                  hint: _voice.origin == VoiceOrigin.dock ? _voice.hint : null,
+                  onAction: _onHintAction,
+                ),
+              ),
+            ),
+          ),
         ],
       ),
       bottomNavigationBar: _FloatingBar(
@@ -344,91 +425,49 @@ class _AppShellState extends ConsumerState<AppShell>
         // 液态玻璃只用在这一层浮在内容上的东西上，列表与卡片保持实色。选中
         // 靠实心图标、加粗的字与那块滑动的透镜表示，不用人大红：红色留给钱。
         // 助手圆钮与底栏并排，在同一层里一起跟着滚动让开、键盘弹起时一起藏起来。
-        child: Row(
-          children: [
-            Expanded(
-              child: GlassTabBar.bottom(
-                selectedIndex: _index,
-                // 点下就报，点的是当前那个也报：再点一次回顶部靠的就是它。
-                onTabSelected: _select,
-                horizontalPadding: 0,
-                verticalPadding: 0,
-                barHeight: _barHeight,
-                iconSize: 23,
-                labelFontSize: 11.5,
-                selectedIconColor: c.textPrimary,
-                unselectedIconColor: c.textTertiary,
-                selectedLabelColor: c.textPrimary,
-                unselectedLabelColor: c.textTertiary,
-                tabs: [
-                  GlassTab(
-                    icon: const Icon(Icons.today_outlined),
-                    activeIcon: const Icon(Icons.today),
-                    label: l10n.tabToday,
-                  ),
-                  GlassTab(
-                    icon: const Icon(Icons.calendar_view_week_outlined),
-                    activeIcon: const Icon(Icons.calendar_view_week),
-                    label: l10n.tabTimetable,
-                  ),
-                  GlassTab(
-                    icon: const Icon(Icons.credit_card_outlined),
-                    activeIcon: const Icon(Icons.credit_card),
-                    label: l10n.tabCard,
-                  ),
-                  GlassTab(
-                    icon: const Icon(Icons.apps_outlined),
-                    activeIcon: const Icon(Icons.apps),
-                    label: l10n.tabServices,
-                  ),
-                ],
+        child: AssistantDock(
+          height: _barHeight,
+          voice: _voice,
+          held: _pillHeld,
+          buttonKey: _buttonKey,
+          onOpen: ({bool listen = false}) => _openAssistant(listen: listen),
+          tabBar: GlassTabBar.bottom(
+            selectedIndex: _index,
+            // 点下就报，点的是当前那个也报：再点一次回顶部靠的就是它。
+            onTabSelected: _select,
+            horizontalPadding: 0,
+            verticalPadding: 0,
+            barHeight: _barHeight,
+            iconSize: 23,
+            labelFontSize: 11.5,
+            selectedIconColor: c.textPrimary,
+            unselectedIconColor: c.textTertiary,
+            selectedLabelColor: c.textPrimary,
+            unselectedLabelColor: c.textTertiary,
+            tabs: [
+              GlassTab(
+                icon: const Icon(Icons.today_outlined),
+                activeIcon: const Icon(Icons.today),
+                label: l10n.tabToday,
               ),
-            ),
-            const SizedBox(width: Gap.m),
-            _AssistantButton(
-              onTap: (origin) => AssistantPage.open(
-                context,
-                TodayNav(openTimetable: () => _select(1), openCard: () => _select(2)),
-                origin: origin,
+              GlassTab(
+                icon: const Icon(Icons.calendar_view_week_outlined),
+                activeIcon: const Icon(Icons.calendar_view_week),
+                label: l10n.tabTimetable,
               ),
-            ),
-          ],
+              GlassTab(
+                icon: const Icon(Icons.credit_card_outlined),
+                activeIcon: const Icon(Icons.credit_card),
+                label: l10n.tabCard,
+              ),
+              GlassTab(
+                icon: const Icon(Icons.apps_outlined),
+                activeIcon: const Icon(Icons.apps),
+                label: l10n.tabServices,
+              ),
+            ],
+          ),
         ),
-      ),
-    );
-  }
-}
-
-/// 底栏右侧的助手圆钮：直径等于底栏高度，与底栏同一种玻璃（见 [floatingGlassSettings]）。
-/// 里面是待命的 [Remi]。
-///
-/// 按压用全应用统一的缩到 0.92（[RucPressScale]），库自带的按压放大与拉伸关掉，免得
-/// 两套反馈叠在一起。
-class _AssistantButton extends StatelessWidget {
-  const _AssistantButton({required this.onTap});
-
-  /// 带上圆钮此刻在屏幕上的位置：助手页从这里展开，返回时收回这里。
-  final ValueChanged<Rect> onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final label = L10n.of(context).assistantTitle;
-    return RucPressScale(
-      child: GlassButton(
-        useOwnLayer: true,
-        settings: floatingGlassSettings(context),
-        quality: floatingGlassQuality,
-        isStationary: true,
-        width: _barHeight,
-        height: _barHeight,
-        interactionScale: 1,
-        stretch: 0,
-        label: label,
-        onTap: () {
-          final box = context.findRenderObject()! as RenderBox;
-          onTap(box.localToGlobal(Offset.zero) & box.size);
-        },
-        icon: const Remi(size: 38),
       ),
     );
   }

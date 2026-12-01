@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
@@ -13,7 +14,7 @@ enum RemiMood {
   /// 待命：隔一会儿眨眼、左右看一眼。只在这几下动的时候出帧。
   idle,
 
-  /// 在听：眼睛睁大，外形跟着节奏起伏。
+  /// 在听：眼睛睁大，外形跟着说话的音量起伏。
   listening,
 
   /// 想：九瓣饼干慢转，眼睛看向右上。
@@ -37,10 +38,13 @@ enum RemiMood {
 /// （用定时器到点再开），所以底栏上常驻一个、一长串已答完的回答各带一个也不费电。一开始就是完成或出错的，直接画落定的样子，不补放那一下。开了系统
 /// 的「减少动态效果」时只画各状态的静态样子，不转、不变形、不眨眼。
 class Remi extends StatefulWidget {
-  const Remi({super.key, required this.size, this.mood = RemiMood.idle, this.greetings = 0});
+  const Remi({super.key, required this.size, this.mood = RemiMood.idle, this.greetings = 0, this.level});
 
   final double size;
   final RemiMood mood;
+
+  /// 在听时的音量，0 到 1：外形随它放大 0～3%。没有给的在听时不缩放。
+  final ValueListenable<double>? level;
 
   /// 打招呼的次数。每加一，播放一遍打招呼：右眼眨一下、整体歪一下头。
   final int greetings;
@@ -94,6 +98,7 @@ class _RemiState extends State<Remi> with SingleTickerProviderStateMixin {
   }
 
   void _tick(Duration elapsed) {
+    _motion.level = widget.level?.value ?? 0;
     _motion.advance((elapsed - _last).inMicroseconds / Duration.microsecondsPerSecond);
     _last = elapsed;
     if (!_motion.moving) _run();
@@ -180,6 +185,9 @@ class RemiMotion extends ChangeNotifier {
   RemiMood _mood;
   bool _reduced = false;
   double now = 0;
+
+  /// 在听时的音量，0 到 1，由外面每帧给。
+  double level = 0;
 
   final _from = Float64List(remiSamples);
   final _to = Float64List(remiSamples);
@@ -344,7 +352,7 @@ class RemiMotion extends ChangeNotifier {
 
     // 缩放。
     scale = switch (_mood) {
-      RemiMood.listening => 1 + 0.03 * (math.sin(now * 7) * math.sin(now * 2.3)).abs(),
+      RemiMood.listening => 1 + 0.03 * level.clamp(0.0, 1.0),
       _ => 1.0,
     };
     final popped = (now - _popAt) / pop;

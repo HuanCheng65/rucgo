@@ -151,9 +151,15 @@ dependencies:
   archive: ^4.0.0
   xml: ^7.0.0
 
+  # 助手的语音输入：录成 16 kHz 单声道 16 位 PCM 流，留在内存里拼成 WAV 发给识别
+  # 服务，不落盘。实时音量从 PCM 自己算。
+  record: ^7.2.0
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  # 语音输入的状态机靠定时器（按住 250 毫秒、两分钟上限），单测里拨假时钟。
+  fake_async: ^1.3.0
 
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is

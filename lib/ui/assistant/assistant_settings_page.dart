@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -14,11 +15,14 @@ import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/assistant.dart';
+import '../../state/voice.dart';
+import '../../voice/speech_client.dart';
 import '../async_view.dart';
 import '../settings/settings_widgets.dart';
 import 'assistant_labels.dart';
+import 'voice_widgets.dart' show voiceFailure;
 
-/// 「助手设置」：服务商、接口地址、API Key、模型，底部测试连接。
+/// 「助手设置」：服务商、接口地址、API Key、模型，语音输入，底部测试连接。
 ///
 /// 改了就存：选服务商、选模型时立刻存，输入框在离开这一页或测试连接前存。
 class AssistantSettingsPage extends ConsumerWidget {
@@ -31,13 +35,17 @@ class AssistantSettingsPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = L10n.of(context);
     final config = ref.watch(assistantConfigProvider);
-    return switch (config) {
-      AsyncData(:final value) => _Form(initial: value),
+    final voice = ref.watch(voiceConfigProvider);
+    return switch ((config, voice)) {
+      (AsyncData(:final value), AsyncData(value: final voice)) => _Form(initial: value, initialVoice: voice),
       _ => Scaffold(
           body: RucPage(
             title: l10n.assistantSettingsTitle,
             children: [
-              RucAsync(value: config, onRetry: () => ref.invalidate(assistantConfigProvider), data: (_) => const SizedBox()),
+              if (config is! AsyncData)
+                RucAsync(value: config, onRetry: () => ref.invalidate(assistantConfigProvider), data: (_) => const SizedBox())
+              else
+                RucAsync(value: voice, onRetry: () => ref.invalidate(voiceConfigProvider), data: (_) => const SizedBox()),
             ],
           ),
         ),
@@ -46,9 +54,10 @@ class AssistantSettingsPage extends ConsumerWidget {
 }
 
 class _Form extends ConsumerStatefulWidget {
-  const _Form({required this.initial});
+  const _Form({required this.initial, required this.initialVoice});
 
   final AssistantConfig initial;
+  final VoiceConfig initialVoice;
 
   @override
   ConsumerState<_Form> createState() => _FormState();
@@ -80,6 +89,31 @@ class _TestFailed extends _Test {
   final String message;
 }
 
+/// 语音识别那一项的测试结果：识别内置的一段短录音。
+sealed class _VoiceTest {
+  const _VoiceTest();
+}
+
+class _VoiceOk extends _VoiceTest {
+  const _VoiceOk(this.ms);
+  final int ms;
+}
+
+/// 通了，但那段录音没认出字。
+class _VoiceEmpty extends _VoiceTest {
+  const _VoiceEmpty();
+}
+
+/// 没填全（单独选的服务没填 Key、没选模型）。
+class _VoiceIncomplete extends _VoiceTest {
+  const _VoiceIncomplete();
+}
+
+class _VoiceFailed extends _VoiceTest {
+  const _VoiceFailed(this.error);
+  final Object error;
+}
+
 class _FormState extends ConsumerState<_Form> {
   late LlmProvider _provider = widget.initial.provider;
   late final _baseUrl = TextEditingController(text: widget.initial.llm.baseUrl);
@@ -90,6 +124,14 @@ class _FormState extends ConsumerState<_Form> {
   bool _showKey = false;
   bool _testing = false;
   _Test? _result;
+  _VoiceTest? _voiceResult;
+
+  late VoiceService _voiceService = widget.initialVoice.service;
+  late final _voiceUrl = TextEditingController(text: widget.initialVoice.baseUrl);
+  late final _voiceKey = TextEditingController(text: widget.initialVoice.apiKey);
+  /// 为空是那一家默认的识别模型，见 [VoiceConfig.model]。
+  late String? _voiceModel = widget.initialVoice.model;
+  bool _showVoiceKey = false;
 
   /// 从服务端拉到的模型清单。没拉过、或者拉失败了是空：那时模型那一行照填的显示。
   List<String>? _models;
@@ -99,6 +141,14 @@ class _FormState extends ConsumerState<_Form> {
 
   /// 离开这一页时存：那时 ref 已经不能用了，先拿住。
   late final _notifier = ref.read(assistantConfigProvider.notifier);
+  late final _voiceNotifier = ref.read(voiceConfigProvider.notifier);
+
+  VoiceConfig get _voice => VoiceConfig(
+        service: _voiceService,
+        baseUrl: _voiceUrl.text,
+        apiKey: _voiceKey.text,
+        model: _voiceModel,
+      );
 
   AssistantConfig get _config => AssistantConfig(
         provider: _provider,
@@ -110,6 +160,7 @@ class _FormState extends ConsumerState<_Form> {
   void initState() {
     super.initState();
     _notifier;
+    _voiceNotifier;
     _fetchModels();
   }
 
@@ -143,8 +194,11 @@ class _FormState extends ConsumerState<_Form> {
   @override
   void dispose() {
     _notifier.save(_config);
+    _voiceNotifier.save(_voice);
     _baseUrl.dispose();
     _apiKey.dispose();
+    _voiceUrl.dispose();
+    _voiceKey.dispose();
     super.dispose();
   }
 
@@ -157,10 +211,62 @@ class _FormState extends ConsumerState<_Form> {
         _baseUrl.text = provider.baseUrl;
         _model = provider.model;
       }
+      // 语音输入与对话相同时，识别模型跟着换成新服务商默认的那个。
+      if (_voiceService == VoiceService.same) {
+        _voiceModel = null;
+        _voiceResult = null;
+      }
     });
     _notifier.save(_config);
+    _voiceNotifier.save(_voice);
     _fetchModels();
   }
+
+  void _pickVoice(VoiceService service) {
+    setState(() {
+      _voiceService = service;
+      _voiceResult = null;
+      // 自定义保留已经填的，由人自己改；别的换成那一家的地址与默认模型。
+      if (service != VoiceService.custom) {
+        if (service.llm case final provider?) _voiceUrl.text = provider.baseUrl;
+        _voiceModel = null;
+      }
+      // 单独选的正好是对话那一家、还没填 Key：先填上对话的 Key。
+      if (service.llm == _provider && _voiceKey.text.trim().isEmpty) _voiceKey.text = _apiKey.text;
+    });
+    _voiceNotifier.save(_voice);
+  }
+
+  void _voiceEdited() {
+    if (!mounted) return;
+    _voiceNotifier.save(_voice);
+  }
+
+  /// 此刻语音输入实际发往的服务。
+  SpeechConfig get _speech => _voice.resolve(_config);
+
+  Future<void> _pickVoiceModel() async {
+    final l10n = L10n.of(context);
+    final speech = _speech;
+    final picked = await showRucSheet<String>(
+      context: context,
+      builder: (_) => _ModelSheet(
+        config: LlmConfig(baseUrl: speech.baseUrl, apiKey: speech.apiKey, model: speech.model),
+        current: _voice.modelFor(_provider),
+        title: l10n.voiceSettingsModel,
+        only: _speechModel.hasMatch,
+      ),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _voiceModel = picked;
+      _voiceResult = null;
+    });
+    _voiceNotifier.save(_voice);
+  }
+
+  /// 模型清单里哪些是识别模型：清单里对话、识别、画图的模型混在一起，按名字挑出来。
+  static final _speechModel = RegExp(r'transcri|whisper|asr|speech|audio|paraformer|sensevoice', caseSensitive: false);
 
   Future<void> _pickModel() async {
     final l10n = L10n.of(context);
@@ -189,15 +295,22 @@ class _FormState extends ConsumerState<_Form> {
   Future<void> _test() async {
     final config = _config.llm;
     if (!config.complete) {
-      setState(() => _result = const _TestFailed(''));
+      setState(() {
+        _result = const _TestFailed('');
+        _voiceResult = null;
+      });
       return;
     }
     FocusScope.of(context).unfocus();
     setState(() {
       _testing = true;
       _result = null;
+      _voiceResult = null;
     });
     await _notifier.save(_config);
+    await _voiceNotifier.save(_voice);
+    // 语音识别与对话同时测，结果分两行。
+    final voice = _testVoice(_speech);
     final watch = Stopwatch()..start();
     _Test result;
     try {
@@ -211,11 +324,127 @@ class _FormState extends ConsumerState<_Form> {
           ? _TestNeedsResponses(error.message)
           : _TestFailed(replyFailure(L10n.of(context), error));
     }
+    final voiceResult = await voice;
     if (!mounted) return;
     setState(() {
       _testing = false;
       _result = result;
+      _voiceResult = voiceResult;
     });
+  }
+
+  /// 识别内置的一段短录音（「明天有什么课」，1.4 秒）。
+  Future<_VoiceTest> _testVoice(SpeechConfig speech) async {
+    if (!speech.complete) return const _VoiceIncomplete();
+    final clip = await rootBundle.load('assets/agent/voice_test.wav');
+    final watch = Stopwatch()..start();
+    try {
+      final text = await ref.read(speechTranscriberProvider)(speech, clip.buffer.asUint8List(), CancelToken());
+      return text.isEmpty ? const _VoiceEmpty() : _VoiceOk(watch.elapsedMilliseconds);
+    } on Object catch (error) {
+      // 与对话那一项一样，把任何失败原样告诉人。
+      return _VoiceFailed(error);
+    }
+  }
+
+  /// 「语音输入」一组：选识别服务；与对话相同时写明用的是哪一家的接口与 Key，单独选时
+  /// 填接口地址与 Key；有模型可选的给「识别模型」（DeepSeek 没有）。各行的出现与收起
+  /// 用 [RucExpand]。
+  List<Widget> _voiceGroup(BuildContext context, String Function(LlmProvider) providerName) {
+    final l10n = L10n.of(context);
+    final c = context.colors;
+    final t = context.type;
+    final same = _voiceService == VoiceService.same;
+    final hasModel = _speech.api != SpeechApi.deepseek;
+    return [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.xl, pageInset, Gap.s),
+        child: Text(l10n.voiceSettingsGroup, style: t.label),
+      ),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: pageInset),
+        child: Wrap(
+          spacing: Gap.s,
+          runSpacing: Gap.s,
+          children: [
+            for (final v in VoiceService.values)
+              RucChip(
+                label: switch (v.llm) {
+                  null => l10n.voiceServiceSame,
+                  final p => providerName(p),
+                },
+                selected: v == _voiceService,
+                onPressed: () => _pickVoice(v),
+              ),
+          ],
+        ),
+      ),
+      const SizedBox(height: Gap.s),
+      RucGroupedItem(
+        first: true,
+        last: true,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            RucExpand(
+              open: same,
+              builder: (context) => RucFieldRow(
+                label: l10n.voiceSameLabel,
+                value: l10n.voiceSameValue(providerName(_provider)),
+              ),
+            ),
+            RucExpand(
+              open: !same,
+              builder: (context) => Column(
+                children: [
+                  _InputRow(
+                    label: l10n.assistantSettingsBaseUrl,
+                    controller: _voiceUrl,
+                    keyboard: TextInputType.url,
+                    onChanged: () => setState(() => _voiceResult = null),
+                    onDone: _voiceEdited,
+                  ),
+                  _InputRow(
+                    label: l10n.assistantSettingsApiKey,
+                    controller: _voiceKey,
+                    obscure: !_showVoiceKey,
+                    onChanged: () => setState(() => _voiceResult = null),
+                    onDone: _voiceEdited,
+                    trailing: IconButton(
+                      tooltip: _showVoiceKey ? l10n.assistantSettingsHideKey : l10n.assistantSettingsShowKey,
+                      onPressed: () => setState(() => _showVoiceKey = !_showVoiceKey),
+                      icon: RucSwitcher(
+                        fast: true,
+                        alignment: Alignment.center,
+                        child: Icon(
+                          _showVoiceKey ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                          key: ValueKey(_showVoiceKey),
+                          size: 20,
+                          color: c.textTertiary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            RucExpand(
+              open: hasModel,
+              builder: (context) => RucFieldRow(
+                label: l10n.voiceSettingsModel,
+                value: _voice.modelFor(_provider),
+                placeholder: l10n.assistantSettingsModelNone,
+                onTap: _pickVoiceModel,
+              ),
+            ),
+          ],
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.s, pageInset + Gap.xs, 0),
+        child: Text(l10n.voiceSettingsNote, style: t.rowMeta.copyWith(color: c.textTertiary)),
+      ),
+    ];
   }
 
   @override
@@ -245,7 +474,10 @@ class _FormState extends ConsumerState<_Form> {
                 open: result != null,
                 builder: (context) => Padding(
                   padding: const EdgeInsets.fromLTRB(Gap.xs, 0, Gap.xs, Gap.m),
-                  child: switch (result) {
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                  switch (result) {
                     _TestOk(:final ms) => Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -265,6 +497,28 @@ class _FormState extends ConsumerState<_Form> {
                       ),
                     null => const SizedBox.shrink(),
                   },
+                  if (_voiceResult case final voice?)
+                    Padding(
+                      padding: const EdgeInsets.only(top: Gap.xs),
+                      child: switch (voice) {
+                        _VoiceOk(:final ms) => Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(Icons.check_rounded, size: 18, color: c.positive),
+                              const SizedBox(width: Gap.xs + 2),
+                              Expanded(child: Text(l10n.voiceTestOk(ms), style: t.rowMeta.copyWith(color: c.positive))),
+                            ],
+                          ),
+                        _VoiceEmpty() => Text(l10n.voiceTestEmpty, style: t.rowMeta.copyWith(color: c.warning)),
+                        _VoiceIncomplete() => Text(l10n.voiceTestIncomplete, style: t.rowMeta.copyWith(color: c.brand)),
+                        _VoiceFailed(:final error) => Text(
+                            l10n.voiceTestFailed(voiceFailure(l10n, error)),
+                            style: t.rowMeta.copyWith(color: c.brand),
+                          ),
+                      },
+                    ),
+                    ],
+                  ),
                 ),
               ),
               RucButton(label: l10n.assistantSettingsTest, primary: true, busy: _testing, onPressed: _test),
@@ -329,6 +583,7 @@ class _FormState extends ConsumerState<_Form> {
               ),
             ],
           ),
+          ..._voiceGroup(context, providerName),
           Padding(
             padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.xl, pageInset, Gap.s),
             child: Text(l10n.assistantSettingsThinking, style: t.label),
@@ -540,11 +795,14 @@ class _InputRow extends StatelessWidget {
 
 /// 选模型：列出服务端的模型清单；取不到或是空的，就让人自己填。
 class _ModelSheet extends ConsumerStatefulWidget {
-  const _ModelSheet({required this.config, required this.current, required this.title});
+  const _ModelSheet({required this.config, required this.current, required this.title, this.only});
 
   final LlmConfig config;
   final String current;
   final String title;
+
+  /// 只列出这些（识别模型）。为空列出全部。
+  final bool Function(String model)? only;
 
   @override
   ConsumerState<_ModelSheet> createState() => _ModelSheetState();
@@ -553,7 +811,10 @@ class _ModelSheet extends ConsumerStatefulWidget {
 class _ModelSheetState extends ConsumerState<_ModelSheet> {
   late final Future<List<String>> _models = widget.config.baseUrl.trim().isEmpty || widget.config.apiKey.trim().isEmpty
       ? Future.error(const LlmError(''))
-      : ref.read(modelListProvider)(widget.config);
+      : ref.read(modelListProvider)(widget.config).then((all) => [
+            for (final m in all)
+              if (widget.only?.call(m) ?? true) m,
+          ]);
   late final _manual = TextEditingController(text: widget.current);
 
   @override

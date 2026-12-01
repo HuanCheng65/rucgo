@@ -1,7 +1,9 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -20,17 +22,21 @@ import '../../l10n/l10n.dart';
 import '../../state/assistant.dart';
 import '../failure.dart';
 import '../../state/identity.dart';
+import '../../state/voice.dart';
+import '../../voice/voice_session.dart';
 import '../services/features.dart';
 import '../today/tiles/tile_specs.dart';
 import 'app_links.dart';
 import 'assistant_labels.dart';
 import 'assistant_settings_page.dart';
 import 'composer.dart';
+import 'fade_in_text.dart';
 import 'remi.dart';
 import 'result_cards.dart';
 import 'view_components.dart';
 import 'step_trace.dart';
 import 'streaming_text.dart';
+import 'voice_widgets.dart';
 
 /// 接着问的建议、「回到最新」这类浮在输入条上方的玻璃小件的高度。
 const _chipHeight = 36.0;
@@ -41,21 +47,35 @@ const _chipHeight = 36.0;
 /// 下走一点。往上翻着看的时候不打扰，最新的内容在视线以下时，输入条上方给一颗「回到
 /// 最新」。
 class AssistantPage extends ConsumerStatefulWidget {
-  const AssistantPage({super.key, required this.nav});
+  const AssistantPage({super.key, required this.nav, this.listen = false});
 
   /// 入口里要切到课表、校园卡标签页时用。
   final TodayNav nav;
 
-  /// 从底栏的圆钮 [origin] 展开进来，见 [RucRevealRoute]。
-  static Future<void> open(BuildContext context, TodayNav nav, {required Rect origin}) =>
-      Navigator.of(context).push(RucRevealRoute<void>(origin: origin, builder: (_) => AssistantPage(nav: nav)));
+  /// 一进来就开始轻点录音：读屏在底栏圆钮上选了「语音提问」（读屏没法长按）。
+  final bool listen;
+
+  /// 从底栏的圆钮 [origin] 展开进来，见 [RucRevealRoute]。返回展开用的路由，外壳要等
+  /// 它展开完再收起底栏上的录音条。
+  static RucRevealRoute<void> open(BuildContext context, TodayNav nav, {required Rect origin, bool listen = false}) {
+    final route = RucRevealRoute<void>(origin: origin, builder: (_) => AssistantPage(nav: nav, listen: listen));
+    Navigator.of(context).push(route);
+    return route;
+  }
 
   @override
   ConsumerState<AssistantPage> createState() => _AssistantPageState();
 }
 
-class _AssistantPageState extends ConsumerState<AssistantPage> with SingleTickerProviderStateMixin {
-  final _input = TextEditingController();
+class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProviderStateMixin {
+  final _input = FadeInTextController();
+
+  /// 语音输入：与底栏圆钮共用一个，见 [VoiceSession]。
+  late final VoiceSession _voice = ref.read(voiceSessionProvider);
+  late final _meter = VoiceMeter(this, _voice);
+
+  /// 识别出的字淡入时逐帧推进。
+  late final Ticker _fade = createTicker(_onFade);
   final _focus = FocusNode();
   final _scroll = ScrollController();
 
@@ -128,6 +148,12 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with SingleTicker
   @override
   void initState() {
     super.initState();
+    _voice.addListener(_onVoice);
+    if (widget.listen) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _voice.press(VoiceOrigin.composer, locked: true);
+      });
+    }
     _scroll.addListener(_measure);
     if (ref.read(assistantChatProvider).turns.isNotEmpty) {
       _endPending = true;
@@ -137,6 +163,11 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with SingleTicker
 
   @override
   void dispose() {
+    _voice.removeListener(_onVoice);
+    // 离开助手页：这里在说的、在识别的都不要了。
+    if (_voice.active && _voice.origin == VoiceOrigin.composer) _voice.cancel();
+    _meter.dispose();
+    _fade.dispose();
     _entrance?.removeStatusListener(_onEntrance);
     _ticker.dispose();
     _input.dispose();
@@ -151,6 +182,44 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with SingleTicker
   void _wake() {
     _quietFrames = 0;
     if (!_ticker.isActive) _ticker.start();
+  }
+
+  /// 识别出了字：填进输入框，按词一组淡入；淡完把光标交给输入框，接着改或直接发。
+  void _onVoice() {
+    if (!_voice.hasTranscript || !mounted) return;
+    final text = _voice.takeTranscript()!;
+    final animate = !Motion.reduced(context);
+    _input.fadeIn(text, animate: animate);
+    _fade.stop();
+    if (animate) {
+      _fade.start();
+    } else {
+      _focus.requestFocus();
+    }
+  }
+
+  void _onFade(Duration elapsed) {
+    _input.advance(elapsed);
+    if (_input.fading) return;
+    _fade.stop();
+    _focus.requestFocus();
+  }
+
+  static const _system = MethodChannel('rucgo/system');
+
+  void _onHintAction(VoiceHint hint) {
+    switch (hint) {
+      case VoiceFailedHint():
+        _voice.retry();
+      case VoicePermissionHint():
+        _voice.dismissHint();
+        _system.invokeMethod<void>('openAppSettings');
+      case VoiceNotConfiguredHint():
+        _voice.dismissHint();
+        AssistantSettingsPage.open(context);
+      case _:
+        break;
+    }
   }
 
   void _send(String text) {
@@ -277,7 +346,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with SingleTicker
           onAction: () => AssistantSettingsPage.open(context),
         )
       else if (chat.turns.isEmpty)
-        _Intro(onAsk: _send, greetings: _introGreetings)
+        _Intro(onAsk: _send, greetings: _introGreetings, voice: _voice, meter: _meter)
       else
         for (final (i, turn) in chat.turns.indexed)
           _Appear(
@@ -322,10 +391,10 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with SingleTicker
                     },
                     child: RucPage(
                       title: l10n.assistantName,
-                      titleLeading: Remi(size: 24, greetings: _titleGreetings),
+                      titleLeading: _VoiceRemi(size: 24, greetings: _titleGreetings, voice: _voice, meter: _meter),
                       largeTitle: Row(
                         children: [
-                          Remi(size: 24, greetings: _titleGreetings),
+                          _VoiceRemi(size: 24, greetings: _titleGreetings, voice: _voice, meter: _meter),
                           const SizedBox(width: Gap.s),
                           Flexible(child: Text(l10n.assistantName, style: context.type.pageTitle)),
                         ],
@@ -404,18 +473,39 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with SingleTicker
                               : const SizedBox(key: ValueKey(false), width: double.infinity),
                         ),
                       ),
-                      // 新一轮开始时淡出；答完以后的这一排换一个 key，逐个淡入。
-                      RucSwitcher(
-                        alignment: Alignment.bottomLeft,
-                        child: suggestions.isEmpty
-                            ? const SizedBox(key: ValueKey('none'), width: double.infinity)
-                            : _Suggestions(
-                                key: ValueKey(chat.turns.length),
-                                suggestions: suggestions,
-                                onTap: _send,
-                              ),
+                      // 新一轮开始时淡出；答完以后的这一排换一个 key，逐个淡入。说话时也收起：
+                      // 那时上方是语音的提示。
+                      ListenableBuilder(
+                        listenable: _voice,
+                        builder: (context, _) => RucSwitcher(
+                          alignment: Alignment.bottomLeft,
+                          child: suggestions.isEmpty ||
+                                  (_voice.origin == VoiceOrigin.composer && (_voice.active || _voice.hint != null))
+                              ? const SizedBox(key: ValueKey('none'), width: double.infinity)
+                              : _Suggestions(
+                                  key: ValueKey(chat.turns.length),
+                                  suggestions: suggestions,
+                                  onTap: _send,
+                                ),
+                        ),
                       ),
                     ],
+                  ),
+                ),
+              // 语音的提示：输入条上方居中一颗玻璃胶囊。底栏长按的那一段由外壳那边显示。
+              if (ready)
+                Positioned(
+                  left: floatInset,
+                  right: floatInset,
+                  bottom: barBottom + composer + Gap.l,
+                  child: Center(
+                    child: ListenableBuilder(
+                      listenable: _voice,
+                      builder: (context, _) => VoiceHintPill(
+                        hint: _voice.origin == VoiceOrigin.composer ? _voice.hint : null,
+                        onAction: _onHintAction,
+                      ),
+                    ),
                   ),
                 ),
               if (ready)
@@ -431,6 +521,8 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with SingleTicker
                       busy: chat.busy,
                       onSend: _send,
                       onStop: () => ref.read(assistantChatProvider.notifier).stop(),
+                      voice: _voice,
+                      meter: _meter,
                     ),
                   ),
                 ),
@@ -610,12 +702,16 @@ class _GlassChip extends StatelessWidget {
 
 /// 空状态：居中一个大的 Remi 和一句招呼，下面一组「可以这样问」，点了就问。
 class _Intro extends StatelessWidget {
-  const _Intro({required this.onAsk, required this.greetings});
+  const _Intro({required this.onAsk, required this.greetings, required this.voice, required this.meter});
 
   final ValueChanged<String> onAsk;
 
   /// 交给大 Remi：每加一打一次招呼。
   final int greetings;
+
+  /// 说话时大 Remi 在听。
+  final VoiceSession voice;
+  final ValueListenable<double> meter;
 
   @override
   Widget build(BuildContext context) {
@@ -637,7 +733,7 @@ class _Intro extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: pageInset),
           child: Column(
             children: [
-              Remi(size: 64, greetings: greetings),
+              _VoiceRemi(size: 64, greetings: greetings, voice: voice, meter: meter),
               const SizedBox(height: Gap.m),
               Text(l10n.assistantHello, style: t.heading, textAlign: TextAlign.center),
               const SizedBox(height: Gap.xs),
@@ -674,6 +770,22 @@ class _Intro extends StatelessWidget {
       ],
     );
   }
+}
+
+/// 跟着语音输入换状态的 Remi：说话时在听（随音量缩放），识别时在想。
+class _VoiceRemi extends StatelessWidget {
+  const _VoiceRemi({required this.size, required this.greetings, required this.voice, required this.meter});
+
+  final double size;
+  final int greetings;
+  final VoiceSession voice;
+  final ValueListenable<double> meter;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: voice,
+        builder: (context, _) => Remi(size: size, greetings: greetings, mood: voiceMood(voice), level: meter),
+      );
 }
 
 /// 用户的话：右侧一块白底。

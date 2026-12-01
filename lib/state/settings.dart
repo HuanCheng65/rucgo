@@ -19,6 +19,7 @@ import 'onboarding.dart' show OnboardingKeys;
 import 'today_settings.dart' show TodaySettingsKeys;
 import 'usage_log.dart' show UsageKeys;
 import 'visitor.dart' show visitorUsedKey;
+import 'voice.dart' show VoiceKeys;
 import 'today_tiles.dart'
     show todayStacksKey, todayTileConfigKey, todayTilesKey;
 
@@ -121,6 +122,7 @@ abstract final class SettingKeys {
     ...CalendarKeys.all,
     activityCampusKey,
     ...AssistantKeys.all,
+    ...VoiceKeys.all,
     ...RepairKeys.all,
     visitorUsedKey,
     ...UsageKeys.all,

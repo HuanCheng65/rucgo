@@ -1,6 +1,7 @@
 package me.starrydream.rucgo
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -74,13 +75,20 @@ class MainActivity : FlutterFragmentActivity() {
                     else -> result.notImplemented()
                 }
             }
-        // 「安全与隐私」里设备没设锁屏密码时，一步带人去系统的安全设置。只是发一个
-        // 系统自带的 Intent，不为此引入插件。
+        // 「安全与隐私」里设备没设锁屏密码时，一步带人去系统的安全设置；语音输入没有麦克风
+        // 权限时去本应用的设置页。只是发一个系统自带的 Intent，不为此引入插件。
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "rucgo/system")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "openSecuritySettings" -> {
                         startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
+                        result.success(null)
+                    }
+                    // 语音输入被拒了麦克风权限：直接到本应用的系统设置页，授权在里面。
+                    "openAppSettings" -> {
+                        startActivity(
+                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+                        )
                         result.success(null)
                     }
                     else -> result.notImplemented()

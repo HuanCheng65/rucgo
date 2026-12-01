@@ -9,6 +9,7 @@ import 'package:rucgo/design/components.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/state/assistant.dart';
+import 'package:rucgo/state/voice.dart';
 import 'package:rucgo/systems/booking/booking.dart';
 import 'package:rucgo/systems/booking/booking_site.dart';
 import 'package:rucgo/systems/booking/space_catalog.dart';
@@ -23,6 +24,7 @@ import 'package:rucgo/ui/assistant/assistant_page.dart';
 import 'package:rucgo/ui/assistant/assistant_settings_page.dart';
 import 'package:rucgo/ui/today/tiles/tile_specs.dart';
 
+import '../voice/fake_voice.dart';
 import '../support/hall_engine.dart';
 import '../support/hall_forms.dart';
 import 'fake_data.dart';
@@ -49,6 +51,7 @@ Future<void> _show(WidgetTester tester, Widget page, {required FakeData data, Sc
       assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
       conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
       assistantConfigProvider.overrideWith(_Fixed.new),
+      voiceConfigProvider.overrideWith(() => FixedVoiceConfig(sameAsChat)),
       assistantDataProvider.overrideWithValue((_) => data),
       siteDirectoryProvider.overrideWith((ref) async => testDirectory),
       if (model != null) chatModelFactoryProvider.overrideWithValue((_) => model),

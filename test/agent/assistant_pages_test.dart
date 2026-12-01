@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,7 +17,9 @@ import 'package:rucgo/design/page_transitions.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/state/assistant.dart';
+import 'package:rucgo/state/dependencies.dart' show preferencesProvider;
 import 'package:rucgo/state/smartcard.dart';
+import 'package:rucgo/state/voice.dart';
 import 'package:rucgo/systems/graduate/timetable.dart';
 import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/systems/smartcard/smartcard.dart';
@@ -25,7 +28,10 @@ import 'package:rucgo/ui/assistant/assistant_page.dart';
 import 'package:rucgo/ui/assistant/assistant_settings_page.dart';
 import 'package:rucgo/ui/assistant/remi.dart';
 import 'package:rucgo/ui/today/tiles/tile_specs.dart';
+import 'package:rucgo/voice/voice_session.dart';
 
+import '../support/reminders.dart' show MemoryPrefs;
+import '../voice/fake_voice.dart';
 import 'scripted_model.dart';
 import 'fake_data.dart';
 
@@ -73,6 +79,10 @@ Future<_FixedConfig> _show(
   DateTime Function()? clock,
   AssistantData? data,
   MemoryStore? memory,
+  VoiceConfig voice = sameAsChat,
+  bool realVoice = false,
+  FakeRecorder? recorder,
+  SpeechTranscriber? transcribe,
 }) async {
   tester.view.physicalSize = const Size(390 * 3, 844 * 3);
   tester.view.devicePixelRatio = 3;
@@ -83,7 +93,33 @@ Future<_FixedConfig> _show(
     overrides: [
       assistantMemoryProvider.overrideWithValue(memory ?? InMemoryMemoryStore()),
       conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
-      assistantConfigProvider.overrideWith(() => notifier),
+      // 真的读写设置（对话与语音两边都是）：看对话一侧存设置时，语音这一侧会不会跟着
+      // 重读、把设置页整页换掉。
+      if (realVoice) ...[
+        preferencesProvider.overrideWithValue(MemoryPrefs({
+          AssistantKeys.provider: config.provider.name,
+          AssistantKeys.baseUrl: config.llm.baseUrl,
+          AssistantKeys.model: config.llm.model,
+        })),
+        secretStoreProvider.overrideWithValue(MemorySecrets()..values[AssistantKeys.apiKey] = config.llm.apiKey),
+      ] else ...[
+        assistantConfigProvider.overrideWith(() => notifier),
+        voiceConfigProvider.overrideWith(() => FixedVoiceConfig(voice)),
+      ],
+      voiceRecorderProvider.overrideWithValue(recorder ?? FakeRecorder()),
+      if (transcribe != null) speechTranscriberProvider.overrideWithValue(transcribe),
+      // 录音的时长按测试的假时钟算：秒表走的是真时间。
+      voiceSessionProvider.overrideWith((ref) {
+        final start = tester.binding.clock.now();
+        final session = VoiceSession(
+          recorder: ref.watch(voiceRecorderProvider),
+          config: () => ref.read(speechConfigProvider.future),
+          transcribe: ref.watch(speechTranscriberProvider),
+          clock: () => tester.binding.clock.now().difference(start),
+        );
+        ref.onDispose(session.dispose);
+        return session;
+      }),
       assistantDataProvider.overrideWithValue((_) => data ?? _card),
       siteDirectoryProvider.overrideWith((ref) async => testDirectory),
       if (model != null) chatModelFactoryProvider.overrideWithValue((_) => model),
@@ -293,6 +329,12 @@ void main() {
 
   testWidgets('设置页：思考强度四档，默认自动，点了就存', (tester) async {
     final notifier = await _show(tester, const AssistantSettingsPage());
+    // 语音输入一组在前面，思考一组要往下滚才排出来。
+    await tester.scrollUntilVisible(
+      find.text('只对支持思考的模型生效。思考越多，回答越准，也越慢。'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('只对支持思考的模型生效。思考越多，回答越准，也越慢。'), findsOneWidget);
     for (final label in ['自动', '低', '中', '高']) {
       expect(find.text(label), findsOneWidget);
@@ -333,17 +375,18 @@ void main() {
     ]);
     final notifier = await _show(tester, const AssistantSettingsPage(), model: model);
     expect(find.text('兼容 OpenAI 接口的服务均可使用。API Key 仅保存在本机，对话内容会发送至该服务。'), findsOneWidget);
-    await tester.tap(find.text('通义千问'));
+    // 对话的服务商在前，语音输入的那一排在后。
+    await tester.tap(find.text('通义千问').first);
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('https://dashscope.aliyuncs.com/compatible-mode/v1'), findsOneWidget);
     expect(find.text('qwen-plus'), findsOneWidget);
     expect(notifier.saved?.provider, LlmProvider.qwen);
     // DeepSeek 的预设照官方文档：地址不带 /v1，模型是 deepseek-flash。
-    await tester.tap(find.text('DeepSeek'));
+    await tester.tap(find.text('DeepSeek').first);
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('https://api.deepseek.com'), findsOneWidget);
     expect(find.text('deepseek-flash'), findsOneWidget);
-    await tester.tap(find.text('通义千问'));
+    await tester.tap(find.text('通义千问').first);
     await tester.pump(const Duration(milliseconds: 300));
 
     await tester.tap(find.text('测试连接'));
@@ -364,7 +407,7 @@ void main() {
     expect(find.text('请选择模型'), findsOneWidget);
     expect(find.text('deepseek-flash'), findsNothing);
     // 换服务商再拉一次；预设的模型在清单里就照常显示。
-    await tester.tap(find.text('通义千问'));
+    await tester.tap(find.text('通义千问').first);
     await tester.pump(const Duration(milliseconds: 300));
     expect(asked.last, 'https://dashscope.aliyuncs.com/compatible-mode/v1');
     expect(find.text('请选择模型'), findsOneWidget);
@@ -619,6 +662,174 @@ void main() {
     await pumpFor(tester, 10);
     expect(model.requests.last.last.toolCallId, 'a1');
     expect(model.requests.last.last.content, contains('晚上七点'));
+  });
+
+  group('语音输入', () {
+    Future<void> frames(WidgetTester tester, int ms) async {
+      for (var t = 0; t < ms; t += 50) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    Offset mic(WidgetTester tester) => tester.getCenter(find.bySemanticsLabel('语音输入'));
+
+    testWidgets('按住说、松手识别：提示、正在识别、字填进输入框，不直接发出', (tester) async {
+      final sent = <Uint8List>[];
+      final reply = Completer<String>();
+      final recorder = FakeRecorder();
+      final model = ScriptedModel([]);
+      await _show(tester, AssistantPage(nav: _nav), model: model, recorder: recorder, transcribe: (config, wav, cancel) {
+        sent.add(wav);
+        return reply.future;
+      });
+      final g = await tester.startGesture(mic(tester));
+      await frames(tester, 300);
+      expect(find.text('松开转成文字，上滑取消'), findsOneWidget);
+      recorder.feed(Uint8List(32000));
+      await frames(tester, 1000);
+      expect(find.text('0:01'), findsOneWidget);
+      await g.up();
+      await frames(tester, 300);
+      expect(find.text('正在识别'), findsOneWidget);
+      expect(find.bySemanticsLabel('停止识别'), findsOneWidget);
+      expect(sent.single.length, 44 + 32000);
+      reply.complete('明天有什么课');
+      await frames(tester, 1000);
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, '明天有什么课');
+      expect(find.bySemanticsLabel('发送'), findsOneWidget);
+      expect(model.requests, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('按住上滑过线：提示松开取消，松手不识别', (tester) async {
+      var calls = 0;
+      await _show(tester, AssistantPage(nav: _nav), transcribe: (config, wav, cancel) async {
+        calls++;
+        return 'x';
+      });
+      final g = await tester.startGesture(mic(tester));
+      await frames(tester, 1000);
+      await g.moveBy(const Offset(0, -40));
+      await g.moveBy(const Offset(0, -60));
+      await frames(tester, 300);
+      expect(find.text('松开取消'), findsOneWidget);
+      await g.up();
+      await frames(tester, 600);
+      expect(calls, 0);
+      expect(find.text('松开取消'), findsNothing);
+      expect(find.bySemanticsLabel('语音输入'), findsOneWidget);
+    });
+
+    testWidgets('轻点：左边取消、右边完成；点完成才识别', (tester) async {
+      var calls = 0;
+      await _show(tester, AssistantPage(nav: _nav), transcribe: (config, wav, cancel) async {
+        calls++;
+        return '好';
+      });
+      await tester.tap(find.bySemanticsLabel('语音输入'));
+      await frames(tester, 1500);
+      expect(find.bySemanticsLabel('取消录音'), findsOneWidget);
+      expect(find.bySemanticsLabel('完成'), findsOneWidget);
+      expect(calls, 0);
+      await tester.tap(find.bySemanticsLabel('完成'));
+      await frames(tester, 1000);
+      expect(calls, 1);
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, '好');
+    });
+
+    testWidgets('识别失败：胶囊里是服务端原话与重试，重试用同一段录音', (tester) async {
+      final wavs = <Uint8List>[];
+      await _show(tester, AssistantPage(nav: _nav), transcribe: (config, wav, cancel) async {
+        wavs.add(wav);
+        if (wavs.length == 1) throw const LlmError('服务繁忙', status: 503);
+        return '重试成功';
+      });
+      await tester.tap(find.bySemanticsLabel('语音输入'));
+      await frames(tester, 1500);
+      await tester.tap(find.bySemanticsLabel('完成'));
+      await frames(tester, 400);
+      expect(find.text('识别失败：503 服务繁忙'), findsOneWidget);
+      await tester.tap(find.text('重试'));
+      await frames(tester, 1000);
+      expect(wavs, hasLength(2));
+      expect(wavs[1], same(wavs[0]));
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, '重试成功');
+    });
+
+    testWidgets('说话太短：提示一下就收起', (tester) async {
+      await _show(tester, AssistantPage(nav: _nav), transcribe: (config, wav, cancel) async => 'x');
+      final g = await tester.startGesture(mic(tester));
+      await frames(tester, 500);
+      await g.up();
+      await frames(tester, 300);
+      expect(find.text('说话时间太短'), findsOneWidget);
+      await frames(tester, 2500);
+      expect(find.text('说话时间太短'), findsNothing);
+    });
+
+    testWidgets('没有麦克风权限：提示前往设置，不录', (tester) async {
+      final recorder = FakeRecorder()..granted = false;
+      await _show(tester, AssistantPage(nav: _nav), recorder: recorder);
+      await tester.tap(find.bySemanticsLabel('语音输入'));
+      await frames(tester, 300);
+      expect(find.text('语音输入需要麦克风权限'), findsOneWidget);
+      expect(find.text('前往设置'), findsOneWidget);
+      expect(recorder.live, isNull);
+    });
+
+    testWidgets('设置页：默认与对话相同，写明用哪一家；DeepSeek 没有模型行；单独选 OpenAI 填地址与模型', (tester) async {
+      await _show(tester, const AssistantSettingsPage());
+      await tester.scrollUntilVisible(find.text('与对话相同'), 200, scrollable: find.byType(Scrollable).first);
+      expect(find.text('DeepSeek 的接口与 API Key'), findsOneWidget);
+      expect(find.text('识别模型'), findsNothing);
+      await tester.tap(find.text('OpenAI').last);
+      await frames(tester, 400);
+      expect(find.text('https://api.openai.com/v1'), findsOneWidget);
+      expect(find.text('识别模型'), findsOneWidget);
+      expect(find.text('gpt-transcribe'), findsOneWidget);
+    });
+
+    testWidgets('设置页：对话一侧存设置时语音那组不重读，测试结果留在原处', (tester) async {
+      final model = ScriptedModel([
+        [calls([('t', 'ping', {})])],
+      ]);
+      await _show(tester, const AssistantSettingsPage(), model: model, realVoice: true,
+          transcribe: (config, wav, cancel) async => '明天有什么课');
+      expect(find.text('与对话相同'), findsOneWidget);
+      await tester.tap(find.text('测试连接'));
+      await tester.pump();
+      await frames(tester, 400);
+      expect(find.textContaining('连接正常，支持工具调用'), findsOneWidget);
+      expect(find.textContaining('语音识别正常'), findsOneWidget);
+      // 换对话的服务商（立即存），语音那组照常，与对话相同时默认模型跟着换。
+      await tester.tap(find.text('OpenAI').first);
+      await frames(tester, 400);
+      expect(find.text('OpenAI 的接口与 API Key'), findsOneWidget);
+      expect(find.text('gpt-transcribe'), findsOneWidget);
+      // 离开这一页时存设置：要在 ProviderScope 还在的时候离开。
+      tester.state<NavigatorState>(find.byType(Navigator)).pushReplacement(MaterialPageRoute<void>(builder: (_) => const SizedBox()));
+      await frames(tester, 600);
+    });
+
+    testWidgets('设置页：测试连接顺带测语音识别，结果分两行', (tester) async {
+      final model = ScriptedModel([
+        [calls([('t', 'ping', {})])],
+      ]);
+      Uint8List? clip;
+      await _show(tester, const AssistantSettingsPage(), model: model, transcribe: (config, wav, cancel) async {
+        clip = wav;
+        expect(config.endpoint.toString(), 'https://api.deepseek.com/v1/tools/asr');
+        return '明天有什么课';
+      });
+      await tester.tap(find.text('测试连接'));
+      await tester.pump();
+      await frames(tester, 400);
+      expect(find.textContaining('连接正常，支持工具调用'), findsOneWidget);
+      expect(find.textContaining('语音识别正常'), findsOneWidget);
+      // 内置的那段录音：16 kHz 单声道 16 位 WAV。
+      expect(String.fromCharCodes(clip!.sublist(0, 4)), 'RIFF');
+      expect(ByteData.sublistView(clip!).getUint32(24, Endian.little), 16000);
+    });
   });
 
   testWidgets('记住一条：标题写「记住偏好」，时间线里一步「记住」，下面是记住的内容', (tester) async {
