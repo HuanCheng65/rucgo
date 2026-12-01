@@ -180,14 +180,16 @@ void main() {
       expect((rs.first.building, rs.first.address), ('东南社区', '立德公寓310'));
     });
 
-    test('别的大厅没给类别与范围时为空，给了却读不出就抛', () {
+    test('别的大厅没给类别与范围时为空，给了却读不出也为空、不抛', () {
       final base = {'id': 1, 'name': '面试间', 'capacity': 1, 'json_address': <String, dynamic>{}};
       final r = ReserveResource.fromJson(base, 7);
       expect((r.category, r.daysAhead), (null, null));
       expect(ReserveResource.fromJson({...base, 'json_allow_range': '[]', 'arr_hardware_name': []}, 7).daysAhead, isNull);
       expect(ReserveResource.fromJson({...base, 'json_allow_range': []}, 7).daysAhead, isNull);
-      expect(() => ReserveResource.fromJson({...base, 'json_allow_range': '{"normal":{}}'}, 7), throwsFormatException);
-      expect(() => ReserveResource.fromJson({...base, 'arr_hardware_name': '小型研讨室'}, 7), throwsFormatException);
+      expect(ReserveResource.fromJson({...base, 'json_allow_range': '{"normal":{}}'}, 7).daysAhead, isNull);
+      expect(ReserveResource.fromJson({...base, 'json_allow_range': '{not json'}, 7).daysAhead, isNull);
+      expect(ReserveResource.fromJson({...base, 'json_allow_range': {'normal': {'range': [0, 'x']}}}, 7).daysAhead, isNull);
+      expect(ReserveResource.fromJson({...base, 'arr_hardware_name': '小型研讨室'}, 7).category, isNull);
     });
 
     ReserveResourceDetail detail({int? related, String? name}) => ReserveResourceDetail(
@@ -231,12 +233,44 @@ void main() {
       expect(o.periods, hasLength(3));
     });
 
-    test('字符串形照抄；空的写成空数组也认；别的形状抛', () {
+    test('真机回包：键、date、时段前后带空格与回车换行', () {
+      // 2026-12-02 真机报错的那条（预约 283019）。
+      final o = ReserveOrder.fromJson(order({
+        ' 2026-12-05\r\n': {'sub_name': '', 'date': '2026-12-05', 'text': ['21:00-22:00\r\n', '22:00-23:00\r\n']},
+      }));
+      expect(o.periodText, '12月5日 21:00-23:00');
+      expect(o.periods.single.date, DateTime(2026, 12, 5));
+    });
+
+    test('日期先取值里的 date，读不出再用键；全角空格也去掉', () {
+      final byValue = ReserveOrder.fromJson(order({
+        'x': {'sub_name': '', 'date': '\u30002026-12-05 \r\n', 'text': [' 21:00-22:00']},
+      }));
+      expect(byValue.periodText, '12月5日 21:00-22:00');
+      final byKey = ReserveOrder.fromJson(order({
+        '\r\n2026-12-06 ': {'sub_name': '', 'text': ['9:00-10:00']},
+      }));
+      expect(byKey.periodText, '12月6日 09:00-10:00');
+    });
+
+    test('字符串形照抄；空的写成空数组也认', () {
       expect(ReserveOrder.fromJson(order(' 12月2日 9:00-10:00 ')).periodText, '12月2日 9:00-10:00');
       expect(ReserveOrder.fromJson(order(' 12月2日 9:00-10:00 ')).periods, isEmpty);
       expect(ReserveOrder.fromJson(order([])).periodText, '');
-      expect(() => ReserveOrder.fromJson(order(5)), throwsFormatException);
-      expect(() => ReserveOrder.fromJson(order({'2026-12-05': {'text': '21:00-22:00'}})), throwsFormatException);
+    });
+
+    test('读不懂时不抛，把能读到的文字拼起来显示', () {
+      final o = ReserveOrder.fromJson(order({
+        ' 2026-12-05\r\n': {'sub_name': '', 'date': '2026-12-05', 'text': '晚上\r\n'},
+      }));
+      expect(o.periods, isEmpty);
+      expect(o.periodText, '2026-12-05 晚上');
+      final slot = ReserveOrder.fromJson(order({
+        '2026-12-05': {'date': '2026-12-05', 'text': ['21点到22点\r\n']},
+      }));
+      expect(slot.periods, isEmpty);
+      expect(slot.periodText, '2026-12-05 21点到22点');
+      expect(ReserveOrder.fromJson(order(5)).periodText, '5');
     });
   });
 }
