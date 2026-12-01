@@ -202,6 +202,10 @@
   "@stateOffline": {
     "description": "只在连不上（域名解析不了、连接超时）时用；别的失败一律用 stateFailed"
   },
+  "stateTimedOut": "学校系统太久没有回应，再试一次",
+  "@stateTimedOut": {
+    "description": "页面等联网结果超过总时限时用（TimeoutException）"
+  },
   "stateConnectionDropped": "连接中断了，再试一次",
   "@stateConnectionDropped": {
     "description": "连上以后半路断开（切网络、退到后台、空闲连接被关）时用，见 isConnectionDropped"

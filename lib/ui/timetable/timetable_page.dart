@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:developer' show log;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -157,7 +158,7 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
     _load();
     // 在别处登录完成后，课表与校历一起重取。
     ref.listenManual(
-        signInEpochProvider, (_, _) => _load(_shown?.timetable.term));
+        signInEpochProvider, (_, _) => _load(_shown?.timetable.term, true));
     // 课表已经画出来时立刻翻过去；还没有的，等课表到了由 [_weekFor] 接着办。
     ref.listenManual(timetableWeekRequestProvider, (_, week) {
       final shown = _shown;
@@ -186,21 +187,92 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
   /// 又把它翻回今天所在的那一周。这一次加载结束就不再作数。
   int? _heldWeek;
 
-  Future<void> _load([Term? term]) async {
+  /// 正在跑的那一次加载，以及它要的是哪个学期（null 是默认学期）。
+  ///
+  /// 加载没跑完时再要同一个学期（下拉刷新、登录完成、点重试），**接着等这一次**，
+  /// 不再另起一条：两条链各发一遍请求，先回来的会被后回来的覆盖，而且两条都卡住时
+  /// 屏幕上就是两个圈（2026-12-01 内测截图）。
+  Future<void>? _inFlight;
+  String? _inFlightTerm;
+
+  /// 第几次加载。换学期会另起一次，旧的那次回来时已经不是最新的，结果不能再上屏。
+  int _generation = 0;
+
+  /// 联网那一步最多等多久。
+  ///
+  /// 正常要七八个请求（学期清单两个、课表四个，凭据过期时还要无头 WebView 去教务
+  /// 重新领一次），慢网下二三十秒是有的；再久就是卡住了。等不到时如实说，屏幕上有
+  /// 缓存的继续显示缓存。
+  static const _deadline = Duration(seconds: 45);
+
+  /// 下拉刷新正转着圈。这时正文里不再另摆一个加载圈。
+  bool _pulling = false;
+
+  Future<void> _pull(Term? term) async {
+    setState(() => _pulling = true);
+    try {
+      await _load(term);
+    } finally {
+      if (mounted) setState(() => _pulling = false);
+    }
+  }
+
+  /// [restart] 为 true 时不接着等正在跑的那次，另起一次：登录刚完成，正在跑的那次
+  /// 多半就卡在等登录上。
+  Future<void> _load([Term? term, bool restart = false]) {
+    final running = _inFlight;
+    if (!restart &&
+        running != null &&
+        (term == null || term.code == _inFlightTerm)) {
+      return running;
+    }
+    final generation = ++_generation;
+    _inFlightTerm = term?.code;
+    final future = _loadOnce(term, generation).catchError((Object error, StackTrace stack) {
+      // 哪一步意外抛了都要把圈收起来、把错摆出来；漏掉一处，页面就永远转圈。
+      if (mounted && _generation == generation) {
+        setState(() {
+          _refreshing = false;
+          _refresh = AsyncError(error, stack);
+        });
+      }
+    }).whenComplete(() {
+      if (_generation == generation) _inFlight = null;
+    });
+    _inFlight = future;
+    return future;
+  }
+
+  Future<void> _loadOnce(Term? term, int generation) async {
     final source = widget.source;
     setState(() => _refreshing = true);
+    bool current() => mounted && _generation == generation;
 
     // 第一步：把存着的那份先画出来。没网时这就是全部；有网时它顶到新的回来为止，
-    // 省掉一次空屏。缓存本身读不出来不算「没有缓存」，那是真出了错，照常抛。
-    final cachedTerms = await source.cachedTerms();
+    // 省掉一次空屏。
+    //
+    // 缓存读不出来（存的那份按现在的解析读不懂了）就当没有缓存，接着联网。先前是
+    // 照常抛出，可抛出去就没人把 [_refreshing] 放下，页面永远转圈，联网那一步也
+    // 根本没发。
+    Future<T?> stored<T>(Future<T?> read) async {
+      try {
+        return await read;
+      } on Object catch (error, stack) {
+        log('读不出存着的课表，当作没有', name: 'timetable', error: error, stackTrace: stack);
+        return null;
+      }
+    }
+
+    final cachedTerms = await stored(source.cachedTerms());
+    if (!current()) return;
     final terms = cachedTerms?.value ?? _shown?.terms;
     final chosen = term ??
         (terms == null || terms.isEmpty ? null : source.defaultTerm(terms));
     if (chosen != null &&
         terms != null &&
         _shown?.timetable.term.code != chosen.code) {
-      final cached = await source.cachedTimetable(chosen);
-      if (!mounted) return;
+      final cached = await stored(source.cachedTimetable(chosen));
+      if (!current()) return;
       setState(() {
         // 换学期时，上一个学期的表必须先撤下来。留着它，万一新学期既没缓存又取不
         // 到，屏幕上就是一份挂着别的学期名字的课表——那比空白坏得多。
@@ -219,7 +291,7 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
     if (onScreen != null) unawaited(_loadNotes(onScreen.timetable));
 
     // 第二步：联网要新的。
-    final fresh = await AsyncValue.guard(() async {
+    final fresh = await AsyncValue.guard(() => () async {
       final terms = await source.terms();
       if (terms.isEmpty) {
         throw StateError('课表来源没有给出任何学期');
@@ -228,9 +300,9 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
       // 学期」并没有一个算得出来的答案，两个系统的网页也都是取服务端说的当前学期。
       final pick = term ?? source.defaultTerm(terms);
       return _Shown(terms, await source.timetable(pick), DateTime.now());
-    });
+    }().timeout(_deadline));
 
-    if (!mounted) return;
+    if (!current()) return;
     setState(() {
       _refreshing = false;
       switch (fresh) {
@@ -345,7 +417,7 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
               onWeek: (week) => setState(() => _week = week),
             )
           : null,
-      onRefresh: () => _load(shown?.timetable.term),
+      onRefresh: () => _pull(shown?.timetable.term),
       padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.xxl),
       children: [
         RucSwitcher(
@@ -364,7 +436,8 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
 
   /// 一份都没有的时候：直接把刷新的状态摆出来。
   Widget _blank(L10n l10n) {
-    if (_refreshing) return RucMessage.loading();
+    // 下拉刷新的圈已经在转，正文里再摆一个就是两个圈。
+    if (_refreshing) return _pulling ? const SizedBox.shrink() : RucMessage.loading();
     return switch (_refresh) {
         null || AsyncLoading() => RucMessage.loading(),
         AsyncData() => RucMessage(text: l10n.timetableEmpty),

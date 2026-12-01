@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -153,21 +154,29 @@ Future<StorageRead> readWebStorage(
   final headless = HeadlessInAppWebView(
     initialUrlRequest: URLRequest(url: WebUri(origin.toString())),
   );
-  await headless.run();
+  final deadline = DateTime.now().add(timeout);
+
+  // **每一次与 WebView 的往返都要有时限。**页面正在跳转时（单页应用跳去认证方再
+  // 跳回来），evaluateJavascript 偶尔一直不返回；没有时限的话，循环卡在这一步，
+  // 上面那个总时限根本轮不到检查，课表页就一直转圈（2026-12-01 内测：转了一分钟
+  // 以上，切网络也没用）。单次超时只当这一轮没读到，下一轮再来。
+  const step = Duration(seconds: 3);
+  Future<T?> bounded<T>(Future<T> call) =>
+      call.then<T?>((v) => v).timeout(step, onTimeout: () => null);
 
   try {
-    final deadline = DateTime.now().add(timeout);
+    await headless.run().timeout(timeout);
     Uri? page;
     while (DateTime.now().isBefore(deadline)) {
       final controller = headless.webViewController;
       if (controller != null) {
-        final result = await controller.evaluateJavascript(
+        final result = await bounded(controller.evaluateJavascript(
           source: 'window.localStorage.getItem(${jsonEncode(key)})',
-        );
+        ));
         if (result is String && result.isNotEmpty && result != rejected) {
           return StorageRead.found(result);
         }
-        final at = await controller.getUrl();
+        final at = await bounded(controller.getUrl());
         if (at != null) page = Uri.parse(at.toString());
       }
       await Future<void>.delayed(interval);
@@ -176,7 +185,7 @@ Future<StorageRead> readWebStorage(
     throw StateError('等了 ${timeout.inSeconds} 秒，$key 还没写进 $origin 的本地存储；'
         '页面停在 $page');
   } finally {
-    await headless.dispose();
+    await bounded(headless.dispose());
   }
 }
 
