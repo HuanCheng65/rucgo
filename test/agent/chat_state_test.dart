@@ -5,6 +5,7 @@ import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/state/assistant.dart';
+import 'package:rucgo/state/authorization.dart';
 import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/systems/smartcard/smartcard.dart';
 
@@ -38,6 +39,9 @@ void main() {
         assistantDataProvider.overrideWithValue((_) => data),
         assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
         conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
+        authLogProvider.overrideWithValue(MemoryAuthLog()),
+        authSettingsProvider.overrideWith(FixedAuthSettings.new),
+        checkModelFactoryProvider.overrideWithValue((_) => const NoCheckModel()),
       ],
     );
     addTearDown(c.dispose);

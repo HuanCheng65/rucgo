@@ -14,6 +14,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/agent_loop.dart';
+import 'package:rucgo/agent/authorization.dart';
 import 'package:rucgo/agent/campus/session.dart';
 import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/followups.dart';
@@ -118,8 +119,13 @@ void main() {
   // 不连模型：假数据本身走得通（约得上、编号与用例里写的一样），用例失败时才能怪到
   // 组件上。
   test('假数据：查明天、找研讨间、约下，编号与用例一致', () async {
-    final context = ToolContext(data: _data(existing: false), refs: RefTable(), now: _now);
-    final box = ToolBox(assistantTools(memory: false, directory: testDirectory), context: context);
+    final context = ToolContext(
+      data: _data(existing: false),
+      refs: RefTable(),
+      now: _now,
+      auth: MemoryAuthStore(const AuthSettings(mode: AuthMode.reversible)),
+    );
+    final box = ToolBox(assistantTools(memory: false, directory: testDirectory), context: context, authorizer: testAuthorizer(context.auth));
     Future<Map<String, dynamic>> call(String name, Map<String, Object?> args) async =>
         jsonDecode((await box.run(ToolCall(id: name, name: name, arguments: jsonEncode(args)))).content) as Map<String, dynamic>;
     final day = await call('day_overview', {'date': '2026-12-01'});
@@ -139,8 +145,13 @@ void main() {
   });
 
   test('假数据：我约了哪些，已有的那条是 bk_1', () async {
-    final context = ToolContext(data: _data(existing: true), refs: RefTable(), now: _now);
-    final box = ToolBox(assistantTools(memory: false, directory: testDirectory), context: context);
+    final context = ToolContext(
+      data: _data(existing: true),
+      refs: RefTable(),
+      now: _now,
+      auth: MemoryAuthStore(const AuthSettings(mode: AuthMode.reversible)),
+    );
+    final box = ToolBox(assistantTools(memory: false, directory: testDirectory), context: context, authorizer: testAuthorizer(context.auth));
     final out = jsonDecode((await box.run(ToolCall(id: 'c', name: 'booking_cancel', arguments: '{}'))).content) as Map<String, dynamic>;
     expect(out['view'], '<list refs="bk_1"/>');
   });
@@ -149,8 +160,13 @@ void main() {
     final say = c['say'] as String;
     test('「$say」', () async {
       final client = LlmClient(LlmConfig(baseUrl: base!, apiKey: key!, model: model!));
-      final context = ToolContext(data: _data(existing: say.contains('约了')), refs: RefTable(), now: _now);
-      final box = ToolBox(assistantTools(memory: false, directory: testDirectory), context: context);
+      final context = ToolContext(
+        data: _data(existing: say.contains('约了')),
+        refs: RefTable(),
+        now: _now,
+        auth: MemoryAuthStore(const AuthSettings(mode: AuthMode.reversible)),
+      );
+      final box = ToolBox(assistantTools(memory: false, directory: testDirectory), context: context, authorizer: testAuthorizer(context.auth));
       final loop = AgentLoop(model: client, tools: box);
       final history = [
         ChatMessage.system(systemPrompt(memory: false, features: const {'booking': '空间预约'})),

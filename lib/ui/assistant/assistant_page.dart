@@ -948,6 +948,7 @@ class _Reply extends StatelessWidget {
       ReplyStatus.done => switch (reply.limit) {
           AgentLimit.rounds => l10n.assistantRoundLimit,
           AgentLimit.repeated => l10n.assistantRepeatLimit,
+          AgentLimit.checks => l10n.assistantCheckLimit,
           null => null,
         },
       ReplyStatus.running || ReplyStatus.stopped => null,

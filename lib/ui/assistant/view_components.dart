@@ -65,6 +65,8 @@ class ViewComponent extends StatelessWidget {
   Widget? _ownCard(ViewItem item) => switch (item) {
         FillingItem(:final card) => HallFillView(card),
         CancelItem(:final card) => CancelBookingView(card),
+        PendingBookingItem(:final card) => PendingBookingView(card),
+        DeclarationItem(:final card) => DeclarationView(card),
         BookedItem(:final booking) when part.layout != ViewLayout.timeline && part.items.length == 1 =>
           SpaceBookedView(SpaceBookedCard(booking)),
         _ => null,
@@ -184,7 +186,7 @@ class ItemRow extends ConsumerWidget {
       ApplicationItem(:final application) =>
         _Row(title: application.name, meta: join([application.statusText, application.node])),
       // 单独成卡，见 [ViewComponent._ownCard]；不会排到这里。
-      FillingItem() || CancelItem() => const SizedBox.shrink(),
+      FillingItem() || CancelItem() || PendingBookingItem() || DeclarationItem() => const SizedBox.shrink(),
     };
   }
 

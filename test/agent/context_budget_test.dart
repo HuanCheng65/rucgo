@@ -13,6 +13,7 @@ import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/agent/prompt.dart';
 import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/state/assistant.dart';
+import 'package:rucgo/state/authorization.dart';
 import 'package:rucgo/systems/portal/identity.dart';
 
 import 'fake_data.dart';
@@ -240,6 +241,9 @@ void main() {
           assistantDataProvider.overrideWithValue((_) => FakeData(level: () async => StudyLevel.undergraduate)),
           assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
           conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
+          authLogProvider.overrideWithValue(MemoryAuthLog()),
+          authSettingsProvider.overrideWith(FixedAuthSettings.new),
+          checkModelFactoryProvider.overrideWithValue((_) => const NoCheckModel()),
         ],
       );
       addTearDown(c.dispose);

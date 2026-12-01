@@ -418,4 +418,17 @@ class HallRepository {
     );
     parseReserveEnvelope(asJsonObject(response.data));
   }
+
+  /// 撤回一条还在审批中的申请。网页「我的申请」里行上 `allow_revoke` 为 1 时给「撤销申请」，
+  /// 按下发 `$appFetch({method:'post', url:'revokeMatter', data:{inst_id}})`（从网页脚本读出，
+  /// 2026-12-02），短名对应的地址是 `site/activiti/revoke`（2026-11-28 桩住 XHR 解出）。
+  /// 没有在真实账号上撤回过。
+  Future<void> revoke(int instId) async {
+    final response = await _sessions.postForm(
+      serviceHallSystem,
+      _base.resolve('site/activiti/revoke'),
+      {'inst_id': '$instId'},
+    );
+    parseReserveEnvelope(asJsonObject(response.data));
+  }
 }

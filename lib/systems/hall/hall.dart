@@ -213,6 +213,7 @@ class HallApplication implements Watched {
     required this.finished,
     required this.viewPage,
     required this.thirdParty,
+    this.revocable = false,
   });
 
   /// 流程实例标识，各接口都用它认一条申请。
@@ -240,6 +241,9 @@ class HallApplication implements Watched {
   final Uri viewPage;
 
   final bool thirdParty;
+
+  /// 申请人能撤回（网页在行上给「撤销申请」）：服务端的 `allow_revoke` 为 1。
+  final bool revocable;
 
   bool get ongoing => status == 0 || status == 7;
 
@@ -273,6 +277,8 @@ class HallApplication implements Watched {
           : Uri.parse('https://service.ruc.edu.cn/v2/matter/m_examine'
               '?type=launch&inst_id=$instId&app_id=$appId'),
       thirdParty: thirdParty,
+      // 网页只按真假判断（`r.allow_revoke ? 撤销申请 : 无`），实测取值是 0 与 1。
+      revocable: json['allow_revoke'] == 1,
     );
   }
 }

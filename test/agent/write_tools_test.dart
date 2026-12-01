@@ -23,8 +23,10 @@ import '../support/hall_forms.dart';
 import 'fake_data.dart';
 
 /// 经过执行器跑一次。
+/// 经过执行器跑一次。授权设置取上下文里的那份（默认自动办理可撤销的操作）。
 Future<ToolRun> _run(AgentTool tool, ToolContext context, Map<String, Object?> raw) =>
-    ToolBox([tool], context: context).run(ToolCall(id: 'c', name: tool.name, arguments: jsonEncode(raw)));
+    ToolBox([tool], context: context, authorizer: testAuthorizer(context.auth))
+        .run(ToolCall(id: 'c', name: tool.name, arguments: jsonEncode(raw)));
 
 Map<String, dynamic> _json(ToolRun run) => jsonDecode(run.content) as Map<String, dynamic>;
 
@@ -814,7 +816,10 @@ void main() {
       final again = _json(await _run(const HallFillTool(), context, {'matter': ref, 'fields': {'本人承诺': '本人确认所填信息属实'}}));
       expect(again['not_filled'], [contains('用户按「提交申请」时确认')]);
 
-      final filling = (run.output!.cards.single as HallFillCard).filling;
+      // 声明没确认过：另放一张确认卡。
+      expect(run.output!.cards.whereType<DeclarationCard>().single.declaration.items, [(title: '本人承诺', content: '本人确认所填信息属实')]);
+      expect(out['declarations'], contains('确认卡'));
+      final filling = run.output!.cards.whereType<HallFillCard>().single.filling;
       await filling.confirmAll();
       await filling.submit();
       expect(payload![1]!['Radio_9'], {'name': '本人确认所填信息属实', 'value': '1'});
@@ -1030,7 +1035,7 @@ void main() {
         final submit = _json(await _run(const HallSubmitTool(), context, {'matter': ref}));
         expect(submit['missing'], isNull);
         expect(submit['missing_attachments'], ['签章文件']);
-        expect(submit['waiting_for_user'], contains('附件没选'));
+        expect(submit['not_submitted'], contains('附件没选'));
       });
 
       test('选文件只记下、不发请求；不合限制的拒掉；按提交才上传，挂成 {name, url, id}', () async {

@@ -1,14 +1,18 @@
 import '../../systems/reserve/reserve.dart';
 import '../actions.dart';
+import '../authorization.dart';
 import '../results.dart';
 import '../tool.dart';
 import '../views.dart';
 import 'format.dart';
 
-/// 取消用户原有的预约。取消撤不回，所以这个工具不取消：它把那条预约放进一张卡片，
-/// 卡片上有「取消预约」，用户按了才取消。
-class BookingCancelTool extends AgentTool {
+/// 取消用户原有的预约。取消撤不回，授权关按撤不回的操作处理：放行就直接取消，否则把
+/// 那条预约放进待确认卡片，用户按「取消预约」才取消。
+class BookingCancelTool extends WriteTool {
   const BookingCancelTool();
+
+  @override
+  Consequence get consequence => Consequence.irreversible;
 
   @override
   String get name => 'booking_cancel';
@@ -16,8 +20,8 @@ class BookingCancelTool extends AgentTool {
   @override
   String get description => '取消用户自己的空间预约（研讨间、自习室、成长空间）。'
       '不给 booking 时列出还能取消的预约，每条一个编号 bk_1、bk_2……；'
-      '给了 booking 时在回复下方放一张卡片，卡片上有「取消预约」按钮，用户按了才会取消。'
-      '你不能直接取消，也不要说已经取消；告诉用户在卡片上确认即可。';
+      '给了 booking 时取消那一条。用户要求取消时才给 booking。是否要用户先确认由 App 决定：'
+      '结果里 cancelled 为 true 是已取消；有 waiting_for_user 是放到了待确认卡片上、用户按「取消预约」才取消，照结果如实说，不要说已经取消。';
 
   @override
   Map<String, Object?> get parameters => {
@@ -34,34 +38,53 @@ class BookingCancelTool extends AgentTool {
   StepTopic topic(ToolArgs args, ToolContext context) => BookingCancelTopic(listing: args.string('booking') == null);
 
   @override
-  Future<ToolOutput> run(ToolArgs args, ToolContext context) async {
+  Future<Prepared> prepare(ToolArgs args, ToolContext context) async {
     final ref = args.string('booking');
-    if (ref == null) return _list(context);
+    if (ref == null) return NoAction(await _list(context));
     final record = context.refs.get<BookingRecord>(ref, '预约');
-    final cancellation = switch (record) {
-      RoomRecord(:final reservation) => BookingCancellation(
-          place: reservation.roomName,
-          slot: BookedSlot(place: reservation.roomName, date: reservation.date, from: reservation.from, to: reservation.to),
-          periodText: '',
-          record: record,
-          data: context.data,
-        ),
-      CommunityRecord(:final order) => BookingCancellation(
-          place: order.resourceName,
-          slot: null,
-          periodText: order.periodText,
-          record: record,
-          data: context.data,
-        ),
-    };
-    final card = CancelBookingCard(cancellation);
-    return ToolOutput(
-      data: {
-        'waiting_for_user': '已在回复下方放好这条预约的卡片，用户按「取消预约」后才会取消。不要说已经取消。',
-        'view': viewLine(ViewLayout.group, [ref]),
+    BookingCancellation cancellation({PendingConfirm? pending}) => switch (record) {
+          RoomRecord(:final reservation) => BookingCancellation(
+              place: reservation.roomName,
+              slot: BookedSlot(place: reservation.roomName, date: reservation.date, from: reservation.from, to: reservation.to),
+              periodText: '',
+              record: record,
+              data: context.data,
+              pending: pending,
+            ),
+          CommunityRecord(:final order) => BookingCancellation(
+              place: order.resourceName,
+              slot: null,
+              periodText: order.periodText,
+              record: record,
+              data: context.data,
+              pending: pending,
+            ),
+        };
+    final describe = cancellation().describe;
+    return WriteStep(
+      intent: '取消 $describe 的预约（取消后该时段释放，撤不回）',
+      execute: () async {
+        final done = cancellation();
+        await done.cancel();
+        final card = CancelBookingCard(done);
+        return ToolOutput(
+          data: {'cancelled': true, 'booking': describe, 'view': viewLine(ViewLayout.group, [ref])},
+          cards: [card],
+          items: {ref: CancelItem(card)},
+        );
       },
-      cards: [card],
-      items: {ref: CancelItem(card)},
+      card: (confirm) {
+        final card = CancelBookingCard(cancellation(pending: confirm));
+        return ToolOutput(
+          data: {
+            'cancelled': false,
+            'waiting_for_user': '已在回复下方放好待确认卡片，用户按「取消预约」后才会取消。不要说已经取消。',
+            'view': viewLine(ViewLayout.group, [ref]),
+          },
+          cards: [card],
+          items: {ref: CancelItem(card)},
+        );
+      },
     );
   }
 

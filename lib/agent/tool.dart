@@ -12,6 +12,7 @@ import '../systems/booking/booking.dart';
 import '../systems/reserve/reserve.dart';
 import '../systems/undergraduate/evaluation.dart';
 import 'assistant_data.dart';
+import 'authorization.dart';
 import 'campus/session.dart';
 import 'chat.dart';
 import 'hall_filling.dart';
@@ -35,8 +36,13 @@ abstract class AgentTool {
   Set<String> get sites;
 
   /// 会改动学校系统或本机数据（下单、改表、记下一条）。这类调用没做成时不给重试：
-  /// 失败也可能已经做了一半，再来一次可能做两遍。
+  /// 失败也可能已经做了一半，再来一次可能做两遍。与 [consequence] 是两回事：记下一条
+  /// 记忆是写，但只改本机，不过授权关。
   bool get writes => false;
+
+  /// 后果等级，决定要不要过授权关（见 `authorization.dart`）。reversible 与 irreversible
+  /// 的工具要继承 [WriteTool]，由授权关决定怎么办。
+  Consequence get consequence => Consequence.read;
 
   /// 这一步在查什么。参数不对时也要给得出来：过程行先于执行出现。
   StepTopic topic(ToolArgs args, ToolContext context);
@@ -50,6 +56,23 @@ abstract class AgentTool {
   ToolSpec get spec => ToolSpec(name: name, description: description, parameters: parameters);
 }
 
+/// 会办理的工具（预约、取消、提交）：先查实参数（[prepare]），由授权关决定直接办理、
+/// 退回给助手还是做成待确认卡片，见 [ToolBox.run]。
+abstract class WriteTool extends AgentTool {
+  const WriteTool();
+
+  @override
+  bool get writes => true;
+
+  /// 查实参数。不用办理（参数不全、只是列出来）时给 [NoAction]，要办理时给 [WriteStep]。
+  Future<Prepared> prepare(ToolArgs args, ToolContext context);
+
+  /// 写操作只经授权关执行，不直接调这里。
+  @override
+  Future<ToolOutput> run(ToolArgs args, ToolContext context) =>
+      throw StateError('$name 要经授权关执行（ToolBox.run），不能直接调用 run');
+}
+
 /// 一次执行能用的东西。
 class ToolContext {
   ToolContext({
@@ -60,8 +83,10 @@ class ToolContext {
     this.memory,
     this.conversations,
     CampusSession? campus,
+    AuthStore? auth,
   })  : fillings = fillings ?? HallFillings(),
-        campus = campus ?? CampusSession();
+        campus = campus ?? CampusSession(),
+        auth = auth ?? MemoryAuthStore();
 
   final AssistantData data;
 
@@ -77,6 +102,9 @@ class ToolContext {
 
   /// 本次对话里读过的学校网页、允许读的网址。
   final CampusSession campus;
+
+  /// 授权设置：申请要看声明确认过没有、事项提交过没有。
+  final AuthStore auth;
 
   final DateTime now;
 
@@ -334,7 +362,7 @@ class SiteQueue {
 
 /// 一次工具调用的结果：发回模型的文本，以及交给界面的东西（失败时为空）。
 class ToolRun {
-  const ToolRun({required this.content, this.output, this.failure, this.error});
+  const ToolRun({required this.content, this.output, this.failure, this.error, this.auth, this.halt = false});
 
   final String content;
   final ToolOutput? output;
@@ -345,6 +373,13 @@ class ToolRun {
   /// 取数时学校系统那边出的错，界面据此写给用户看的原因。参数不对、这件事办不了这
   /// 类模型自己的问题为空：用户看到的只是「未完成」。
   final Object? error;
+
+  /// 授权关拦下了这一步（没通过核对、核对没完成、次数到了上限）：过程行上以警示色写
+  /// 出原因。放行的、按办理方式做成卡片的为空。
+  final AuthNote? auth;
+
+  /// 这一轮到此为止（核对没通过的次数到了上限），见 `AgentLimit.checks`。
+  final bool halt;
 }
 
 Object? _clean(Object? v) => switch (v) {
@@ -366,10 +401,13 @@ bool _empty(Object v) => switch (v) {
 
 /// 按名字找工具、读参数、排队执行。
 class ToolBox {
-  ToolBox(this.tools, {required this.context});
+  ToolBox(this.tools, {required this.context, this.authorizer});
 
   final List<AgentTool> tools;
   final ToolContext context;
+
+  /// 写操作的授权关。有 [WriteTool] 时必须给。
+  final Authorizer? authorizer;
   final _queue = SiteQueue();
 
   List<ToolSpec> get specs => [for (final t in tools) t.spec];
@@ -415,7 +453,13 @@ class ToolBox {
   /// **这是工具出错的唯一归宿**：参数不对、取数失败、工具自己的缺陷，都在这里变成
   /// 一句发回模型的话，由模型告诉用户；同一句话也交给界面，在过程行上显示出来。
   /// 只有部分子系统失败的，由工具自己写进结果里，不走这里。
-  Future<ToolRun> run(ToolCall call) async {
+  ///
+  /// 写操作（[WriteTool]）先查实参数，再过授权关（[Authorizer]），整个过程占着它的
+  /// 站点：同一轮里先填的表填完了，才轮到提交去描述与核对。
+  ///
+  /// [cancelled] 完成（用户按了停止）以后，写操作不再办理：核对可能还在路上，结论回来时
+  /// 用户已经看不到这一步了。
+  Future<ToolRun> run(ToolCall call, {Future<void>? cancelled}) async {
     final tool = _find(call.name);
     if (tool == null) {
       return _failed('没有名为 ${call.name} 的工具。可用的有：${[for (final t in tools) t.name].join('、')}');
@@ -423,6 +467,7 @@ class ToolBox {
     final args = ToolArgs.parse(call.arguments);
     if (args.invalid case final String invalid) return _failed(invalid);
     try {
+      if (tool is WriteTool) return await _queue.run(tool.sites, () => _write(tool, args, cancelled));
       final output = await _queue.run(tool.sites, () => tool.run(args, context));
       return ToolRun(content: encodeToolResult(output.data), output: output);
     } on ToolArgumentError catch (error) {
@@ -431,6 +476,73 @@ class ToolBox {
       return _failed(error.message);
     } catch (error) {
       return _failed(describeFailure(error), error: error);
+    }
+  }
+
+  Future<ToolRun> _write(WriteTool tool, ToolArgs args, Future<void>? cancelled) async {
+    final authorizer = this.authorizer ?? (throw StateError('${tool.name} 是写操作，ToolBox 没有授权关'));
+    var stopped = false;
+    unawaited(cancelled?.then((_) => stopped = true));
+    final WriteStep step;
+    switch (await tool.prepare(args, context)) {
+      case NoAction(:final output):
+        return ToolRun(content: encodeToolResult(output.data), output: output);
+      case final WriteStep prepared:
+        step = prepared;
+    }
+    final verdict = await authorizer.decide(tool: tool.name, consequence: tool.consequence, step: step);
+    if (stopped) return _failed('用户停下了这一问，这一步没有办理。');
+    switch (verdict) {
+      case Allowed():
+        final output = await step.execute();
+        authorizer.executed(step.intent);
+        return ToolRun(content: encodeToolResult(output.data), output: output);
+      case ToCard(:final reason, :final detail):
+        final card = step.card(PendingConfirm(intent: step.intent, scope: step.scope));
+        final note = switch (reason) {
+          CardReason.limit => '这段对话里核对已多次没有通过，这一步已转为待确认卡片，由用户决定。'
+              '不要再调用会办理的工具，向用户说明还差什么。',
+          CardReason.checkFailed => '这一步没能完成核对，已转为待确认卡片，由用户决定。',
+          CardReason.repeated => '核对没有通过的这一步已转为待确认卡片，由用户决定。',
+          CardReason.mode || CardReason.needsUser => null,
+        };
+        final output = note == null
+            ? card
+            : ToolOutput(
+                data: {...(card.data as Map<String, Object?>), 'authorization': note},
+                counts: card.counts,
+                missing: card.missing,
+                cards: card.cards,
+                items: card.items,
+              );
+        return ToolRun(
+          content: encodeToolResult(output.data),
+          output: output,
+          auth: switch (reason) {
+            CardReason.checkFailed => AuthNote(AuthNoteKind.checkFailed, detail: detail),
+            CardReason.limit => AuthNote(AuthNoteKind.limit, detail: detail),
+            _ => null,
+          },
+          halt: reason == CardReason.limit,
+        );
+      case Denied(:final reason, :final fix):
+        return ToolRun(
+          content: encodeToolResult({
+            'done': false,
+            'not_authorized': '核对没有通过，这一步没有办理：$reason',
+            'how_to_pass': ?fix,
+            'next': '按 how_to_pass 改了参数再调用；拿不准用户的意思就用 ask_user 问用户。'
+                '用户确实要这样办、而参数不能改的，原样再调用一次，App 会把它做成待确认卡片，由用户确认。'
+                '不要说已经办理。',
+          }),
+          auth: AuthNote(AuthNoteKind.denied, detail: reason),
+        );
+      case Refused():
+        return ToolRun(
+          content: encodeToolResult({'error': '这一操作需要用户在对应页面自己办理，助手不能办理。'}),
+          failure: '这一操作需要用户在对应页面自己办理',
+          auth: const AuthNote(AuthNoteKind.refused),
+        );
     }
   }
 

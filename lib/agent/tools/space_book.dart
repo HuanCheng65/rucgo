@@ -2,6 +2,7 @@ import '../../systems/booking/booking.dart';
 import '../../systems/hall/hall.dart';
 import '../../systems/reserve/reserve.dart';
 import '../actions.dart';
+import '../authorization.dart';
 import '../hall_filling.dart';
 import '../results.dart';
 import '../assistant_data.dart';
@@ -10,15 +11,16 @@ import '../views.dart';
 import 'format.dart';
 import 'hall_fill.dart';
 
-/// 约下一处空间的一段时间。约了能撤，所以直接约，结果卡上给「撤销」。
+/// 约下一处空间的一段时间。约了能撤（结果卡上给「撤销」），授权关按可撤销的操作处理：
+/// 放行就直接约，否则做成待确认卡片，用户按「预约」才约。
 ///
 /// 参数不全（缺时段、人数不够要邀请别人、空间要另填的字段）时不下单，先把缺的告诉
 /// 模型，由它问用户。
-class SpaceBookTool extends AgentTool {
+class SpaceBookTool extends WriteTool {
   const SpaceBookTool();
 
   @override
-  bool get writes => true;
+  Consequence get consequence => Consequence.reversible;
 
   @override
   String get name => 'space_book';
@@ -36,7 +38,8 @@ class SpaceBookTool extends AgentTool {
       '主题、事由、活动名称这类自由文本栏，用户说过要做什么就直接用那几个字（说「面试用」就填「面试」），可以与 purpose 相同，不要为了更具体而追问；'
       '用户从头到尾没说过要做什么时才不填。手机号这类用户没说过的信息不能编，没有就不填。'
       '缺了只能由用户给的内容时不会下单，结果里的 missing 写着缺什么，用 ask_user 问用户后再调用。'
-      '约成后回复下方有预约卡，卡上有「撤销」和可改的用途，回复里不必再问是否确认。'
+      '是否要用户先确认由 App 决定，你照用户的要求调用即可，不必先问用户是否确认：结果里 booked 为 true 是已约下（回复下方的预约卡上有「撤销」和可改的用途），'
+      '有 waiting_for_user 是放到了待确认卡片上、用户按「预约」才约，照结果如实说，不要说已经约好。'
       '有的成长空间（如学生社区的研讨室）约下时段后还要交一张申请表才算约成：这时结果里 booked 为 false，held 是已占下的时段，'
       'application 是那张表（同 hall_fill 第一次调用的结果），照 hall_fill 的规则接着填，参与人姓名学号这类用户没说过的问用户，不要让用户自己去网页填。';
 
@@ -78,7 +81,7 @@ class SpaceBookTool extends AgentTool {
   }
 
   @override
-  Future<ToolOutput> run(ToolArgs args, ToolContext context) async {
+  Future<Prepared> prepare(ToolArgs args, ToolContext context) async {
     final ref = args.string('space') ?? (throw const ToolArgumentError('space 必填'));
     final date = args.date('date') ?? (throw const ToolArgumentError('date 必填'));
     final link = context.refs.get<AppLink>(ref, '空间');
@@ -114,13 +117,47 @@ class SpaceBookTool extends AgentTool {
       'extras.$label：必填，自由文本。用户说过的话里有对应的内容就直接用原话（如事由类的栏目填用户说的用途「面试」，可以与 purpose 相同）；'
       '用户的话里没有才问用户，不能编。';
 
-  static ToolOutput _missing(List<String> missing) => ToolOutput(data: {
+  static NoAction _missing(List<String> missing) => NoAction(ToolOutput(data: {
         'booked': false,
         'missing': missing,
         'note': '参数不全，没有下单。问清楚用户后带上这些再调用。',
-      });
+      }));
 
-  Future<ToolOutput> _room(
+  /// 这一段写成给核对模型看的一句话。
+  static String _intent(String place, DateTime date, Duration from, Duration to, {int? people, List<String> participants = const [], String? purpose, Map<String, String> extras = const {}}) => [
+        '预约 $place，${ymd(date)}（${weekdayName(date)}）${clockOf(from)}-${clockOf(to)}',
+        if (people != null) '共 $people 人',
+        participants.isEmpty ? (people == null ? null : '除本人外没有参与人') : '参与人 ${participants.join('、')}',
+        if (purpose != null) '用途：$purpose',
+        for (final MapEntry(:key, :value) in extras.entries) '$key：$value',
+      ].whereType<String>().join('，');
+
+  /// 待确认卡片：用户按「预约」才执行 [book]。
+  static ToolOutput _pending(
+    ToolContext context,
+    PendingConfirm confirm, {
+    required BookedSlot slot,
+    required List<String> participants,
+    required String? purpose,
+    required Future<ToolOutput> Function() book,
+  }) {
+    final pending = PendingBooking(slot: slot, participants: participants, purpose: purpose, confirm: confirm, book: book);
+    final card = PendingBookingCard(pending);
+    final id = context.refs.name('bk', 'pending:${slot.describe}');
+    return ToolOutput(
+      items: {id: PendingBookingItem(card)},
+      cards: [card],
+      data: {
+        'booked': false,
+        'waiting_for_user': '已在回复下方放好待确认卡片，用户按「预约」后才会预约。不要说已经约好。',
+        'place': slot.place,
+        'time': '${ymd(slot.date)}（${weekdayName(slot.date)}）${clockOf(slot.from)}-${clockOf(slot.to)}',
+        'view': viewLine(ViewLayout.group, [id]),
+      },
+    );
+  }
+
+  Future<Prepared> _room(
     RoomLink link,
     DateTime date,
     Duration? from,
@@ -185,13 +222,56 @@ class SpaceBookTool extends AgentTool {
     }
 
     final participants = [for (final n in numbers) await data.bookingUser(room.site, n.trim())];
+    final place = '${room.type.venue.name} · ${room.name}';
+    final slot = BookedSlot(place: place, date: date, from: from, to: to, people: people);
+    final given0 = [for (final f in form.extraFields) if (extras[f.field] case final String v) (f.label, v)];
+    Future<ToolOutput> book() => _bookRoom(context, room, form, date, from, to, people, useType!, participants, extras);
+    return WriteStep(
+      intent: _intent(place, date, from, to,
+          people: people,
+          participants: [for (final n in numbers) n.trim()],
+          purpose: useType!.name,
+          extras: {for (final (label, v) in given0) label: v}),
+      scope: AllowScope(
+        tool: name,
+        key: 'room:${room.type.venue.site.system.id.name}:${room.type.venue.id}:${room.type.id}',
+        action: AllowAction.book,
+        subject: room.type.name,
+        place: room.type.venue.name,
+      ),
+      execute: book,
+      card: (confirm) => _pending(
+        context,
+        confirm,
+        slot: slot,
+        participants: [for (final n in numbers) n.trim()],
+        purpose: useType.name,
+        book: book,
+      ),
+    );
+  }
+
+  /// 约下这一段（授权关放行以后，或用户在待确认卡片上按了「预约」）。
+  static Future<ToolOutput> _bookRoom(
+    ToolContext context,
+    Room room,
+    ({List<UseType> useTypes, List<ExtraField> extraFields}) form,
+    DateTime date,
+    Duration from,
+    Duration to,
+    int people,
+    UseType useType,
+    List<BookingUser> participants,
+    Map<String, String> extras,
+  ) async {
+    final data = context.data;
     final before = {for (final r in await data.reservations()) r.id};
     await data.bookRoom(
       room: room,
       date: date,
       from: from,
       to: to,
-      useTypeId: useType!.id,
+      useTypeId: useType.id,
       participants: participants,
       extras: extras,
     );
@@ -344,7 +424,7 @@ class SpaceBookTool extends AgentTool {
     return added?.length == 1 ? RoomRecord(added!.single) : null;
   }
 
-  Future<ToolOutput> _community(
+  Future<Prepared> _community(
     CommunityLink link,
     DateTime date,
     Duration? from,
@@ -398,6 +478,30 @@ class SpaceBookTool extends AgentTool {
       throw ToolArgumentError('${link.name} 一次最多约 $limit 个时段');
     }
 
+    final slot = BookedSlot(place: link.name, date: date, from: from!, to: to!);
+    Future<ToolOutput> book() => _bookCommunity(context, link, date, from, to, picked, application);
+    return WriteStep(
+      intent: [
+        _intent(link.name, date, from, to),
+        if (application != null) '约下后还要填写并提交「${application.name}」才算约成（填写与提交另行核对）',
+      ].join('；'),
+      scope: AllowScope(tool: name, key: 'community:${link.resourceId}', action: AllowAction.book, subject: link.name),
+      execute: book,
+      card: (confirm) => _pending(context, confirm, slot: slot, participants: const [], purpose: null, book: book),
+    );
+  }
+
+  /// 约下成长空间的这几个时段（授权关放行以后，或用户在待确认卡片上按了「预约」）。
+  Future<ToolOutput> _bookCommunity(
+    ToolContext context,
+    CommunityLink link,
+    DateTime date,
+    Duration from,
+    Duration to,
+    List<ReserveSlot> picked,
+    HallFormMatter? application,
+  ) async {
+    final data = context.data;
     final before = {for (final o in await data.communityOrders()) o.id};
     final booked = await data.bookCommunity(link.resourceId, picked);
     switch (booked) {
@@ -405,7 +509,7 @@ class SpaceBookTool extends AgentTool {
         throw const ToolUnavailable('学校系统里有一条约了还没交申请表的成长空间预约，要先交上或取消才能再约。'
             '可以用 booking_cancel（不给 booking）列出能取消的预约，问用户要不要取消那条；用户想自己去填就用 <open refs="sp_…"/> 放预约页。');
       case ReserveNeedsApplication(:final appointmentId):
-        return _application(link, date, from!, to!, before, appointmentId, application, context);
+        return _application(link, date, from, to, before, appointmentId, application, context);
       case ReserveDone():
         break;
     }
@@ -413,7 +517,7 @@ class SpaceBookTool extends AgentTool {
           for (final o in await data.communityOrders())
             if (!before.contains(o.id) && o.resourceId == link.resourceId) o,
         ]);
-    final slot = BookedSlot(place: link.name, date: date, from: from!, to: to!);
+    final slot = BookedSlot(place: link.name, date: date, from: from, to: to);
     final booking = SpaceBooking(
       slot: slot,
       record: added?.length == 1 ? CommunityRecord(added!.single) : null,
@@ -482,7 +586,7 @@ class SpaceBookTool extends AgentTool {
     if (matter == null) return giveUp('学校系统要求填表，却没说是哪张表');
     final HallFilling filling;
     try {
-      filling = await HallFilling.start(matter, data, reserveId: appointmentId);
+      filling = await HallFilling.start(matter, data, reserveId: appointmentId, auth: context.auth);
     } on ToolUnavailable catch (e) {
       return giveUp(e.message.replaceAll(RegExp(r'请在回答里用 <open[^。]*。'), '').trim());
     }

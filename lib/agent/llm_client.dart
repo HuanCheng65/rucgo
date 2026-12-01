@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 
 import 'chat.dart';
+import 'intent_check.dart';
 import 'sse.dart';
 
 /// 让模型想多少。[auto] 不传任何参数，由服务按模型的默认来。
@@ -100,6 +101,48 @@ class LlmConfig {
     };
   }
 
+  /// 核对请求（见 `intent_check.dart`）加进请求体的参数：关掉思考、温度 0、限制答复长度。
+  /// 各家写法以 2026-12-01 的官方文档为准：
+  ///
+  /// - DeepSeek（api-docs.deepseek.com/api/create-chat-completion、guides/thinking_mode）：
+  ///   不传时思考默认开着；`thinking: {type: disabled}` 关掉。长度用 `max_tokens`，
+  ///   `temperature` 在非思考模式下生效。
+  /// - 阿里云百炼（help.aliyun.com/zh/model-studio/deep-thinking）：混合思考的型号用
+  ///   `enable_thinking: false` 关掉（qwen-plus、qwen-flash 本就默认不开，新一代 qwen3.6、
+  ///   3.7 系列默认开）。只思考的型号关不掉，不传。
+  /// - OpenAI（developers.openai.com/api/reference/resources/chat）：长度用
+  ///   `max_completion_tokens`（`max_tokens` 已弃用、o 系列不收）。推理模型的
+  ///   `reasoning_effort` 能取哪几档随型号而定，文档没写 gpt-5.4-mini 收不收 none、minimal，
+  ///   就不传，按模型默认想；推理的 token 也算在这个上限里，所以推理模型的上限放宽到
+  ///   [reasoningHeadroom]，温度也不传。
+  /// - 其余兼容服务：`max_tokens` 与 `temperature: 0`，OpenAI 格式的通用参数。
+  Map<String, Object?> checkParams(int maxTokens) {
+    final host = _host;
+    final name = model.trim().toLowerCase();
+    if (host == 'api.deepseek.com') {
+      return {
+        if (name.startsWith('deepseek-')) 'thinking': {'type': 'disabled'},
+        'max_tokens': maxTokens,
+        'temperature': 0,
+      };
+    }
+    if (host.endsWith('.aliyuncs.com')) {
+      return {
+        if (_bailianThinking.hasMatch(name)) 'enable_thinking': false,
+        'max_tokens': maxTokens,
+        'temperature': 0,
+      };
+    }
+    if (host == 'api.openai.com') {
+      if (_openaiReasoning.hasMatch(name)) return {'max_completion_tokens': maxTokens + reasoningHeadroom};
+      return {'max_completion_tokens': maxTokens, 'temperature': 0};
+    }
+    return {'max_tokens': maxTokens, 'temperature': 0};
+  }
+
+  /// 推理模型核对时多给的长度：它先想再答，想的部分也算在上限里。
+  static const reasoningHeadroom = 4096;
+
   /// 百炼「深度思考」文档里能开关思考的型号：qwen-plus、qwen-flash，qwen3.5 起的各代、
   /// qwen4，百炼上的 deepseek-v4 系列与 glm-5 系列。
   static final _bailianThinking = RegExp(r'^(qwen-plus|qwen-flash|qwen3\.[5-9]|qwen4|deepseek-v4|glm-5)');
@@ -134,7 +177,7 @@ class ChatCancelled implements Exception {
 ///
 /// **用一个单独的 Dio，不用应用访问学校系统的那个**：那个挂着 Cookie 罐，借用它会
 /// 把学校的会话 Cookie 带到模型服务那边去。
-class LlmClient implements ChatModel {
+class LlmClient implements ChatModel, CheckModel {
   LlmClient(this.config, {Dio? dio})
       : _dio = dio ??
             Dio(BaseOptions(
@@ -199,6 +242,46 @@ class LlmClient implements ChatModel {
       rethrow;
     }
     if (token.isCancelled) throw const ChatCancelled();
+  }
+
+  /// 核对请求：不带工具，按 [LlmConfig.checkParams] 关掉思考、限制长度，流式取回后
+  /// 拼成一段文字。用流式是与对话走同一条路：有的服务（百炼的部分型号）只收流式。
+  @override
+  Future<String> answer(List<ChatMessage> messages, {required int maxTokens}) async {
+    final response = await _dio.postUri<ResponseBody>(
+      config.endpoint('chat/completions'),
+      data: jsonEncode({
+        'model': config.model.trim(),
+        'messages': [for (final m in messages) m.toJson()],
+        'stream': true,
+        ...config.checkParams(maxTokens),
+      }),
+      options: Options(
+        headers: {..._headers, 'Accept': 'text/event-stream'},
+        responseType: ResponseType.stream,
+        validateStatus: (_) => true,
+      ),
+    );
+    final body = response.data!;
+    final status = response.statusCode ?? 0;
+    if (status != 200) {
+      final text = await _readAll(body.stream);
+      throw LlmError(errorMessageOf(text), status: status, code: errorCodeOf(text));
+    }
+    final text = StringBuffer();
+    var ended = false;
+    await for (final delta in parseChatStream(sseData(body.stream))) {
+      switch (delta) {
+        case TextDelta(text: final piece):
+          text.write(piece);
+        case TurnEnd():
+          ended = true;
+        case ReasoningDelta() || ToolCallsBegun():
+          break;
+      }
+    }
+    if (!ended) throw const LlmError('模型服务的回复没有结束就断开了');
+    return text.toString();
   }
 
   /// 服务端的模型清单，按名字排。

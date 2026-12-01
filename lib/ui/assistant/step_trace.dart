@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../agent/authorization.dart' show AuthNote;
 import '../../agent/campus/session.dart';
 import '../../agent/citations.dart';
 import '../../agent/results.dart';
@@ -478,6 +479,12 @@ class _StepBody extends StatelessWidget {
                 WidgetSpan(alignment: PlaceholderAlignment.middle, child: CiteMark(number: readNumber)),
             ]),
             style: t.rowMeta.copyWith(color: step.failed ? c.warning : c.textPrimary),
+          ),
+        // 授权关拦下了这一步：警示色写原因。放行的不写。
+        if (step.run?.auth case final AuthNote note)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(authNote(l10n, note), style: t.rowMeta.copyWith(color: c.warning)),
           ),
         if (meta != null && (onRetry == null && !step.retrying))
           Padding(padding: const EdgeInsets.only(top: 2), child: Text(meta, style: metaStyle))

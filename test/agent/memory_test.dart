@@ -14,6 +14,7 @@ import 'package:rucgo/agent/tools/memory_tools.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/state/assistant.dart';
+import 'package:rucgo/state/authorization.dart';
 import 'package:rucgo/state/voice.dart';
 import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/ui/assistant/assistant_settings_page.dart';
@@ -120,6 +121,9 @@ void main() {
           assistantDataProvider.overrideWithValue((_) => FakeData(level: () async => StudyLevel.undergraduate)),
           assistantMemoryProvider.overrideWithValue(memory),
           conversationLogProvider.overrideWithValue(log),
+          authLogProvider.overrideWithValue(MemoryAuthLog()),
+          authSettingsProvider.overrideWith(FixedAuthSettings.new),
+          checkModelFactoryProvider.overrideWithValue((_) => const NoCheckModel()),
         ],
       );
       container.read(assistantChatProvider.notifier).send('记住我自习喜欢图书馆三层', features: const {}, mainCampus: '中关村');
@@ -155,7 +159,7 @@ void main() {
     });
   });
 
-  testWidgets('设置页：「思考」与「执行前确认」之间有「记忆」组；开关存下，点开列出记住的内容，能删', (tester) async {
+  testWidgets('设置页：「思考」与「授权」之间有「记忆」组；开关存下，点开列出记住的内容，能删', (tester) async {
     tester.view.physicalSize = const Size(390 * 3, 1400 * 3);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
@@ -169,6 +173,9 @@ void main() {
         voiceConfigProvider.overrideWith(() => FixedVoiceConfig(sameAsChat)),
         assistantMemoryProvider.overrideWithValue(memory),
         conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
+        authLogProvider.overrideWithValue(MemoryAuthLog()),
+        authSettingsProvider.overrideWith(FixedAuthSettings.new),
+        checkModelFactoryProvider.overrideWithValue((_) => const NoCheckModel()),
         modelListProvider.overrideWithValue((_) async => throw const LlmError('offline')),
       ],
       child: MaterialApp(
@@ -181,7 +188,7 @@ void main() {
     ));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    final ys = [for (final t in ['思考', '记忆', '执行前确认']) tester.getTopLeft(find.text(t).first).dy];
+    final ys = [for (final t in ['思考', '记忆', '授权']) tester.getTopLeft(find.text(t).first).dy];
     expect(ys, orderedEquals([...ys]..sort()));
     expect(find.text('对话里提到的偏好和习惯会被记住，下次直接用。课表、预约这类随时查得到的不记。只保存在本机。'), findsOneWidget);
     expect(find.text('记住的内容 · 1 条'), findsOneWidget);

@@ -17,6 +17,7 @@ import 'package:rucgo/design/page_transitions.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/state/assistant.dart';
+import 'package:rucgo/state/authorization.dart';
 import 'package:rucgo/state/dependencies.dart' show preferencesProvider;
 import 'package:rucgo/state/smartcard.dart';
 import 'package:rucgo/state/voice.dart';
@@ -93,6 +94,9 @@ Future<_FixedConfig> _show(
     overrides: [
       assistantMemoryProvider.overrideWithValue(memory ?? InMemoryMemoryStore()),
       conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
+      authLogProvider.overrideWithValue(MemoryAuthLog()),
+      authSettingsProvider.overrideWith(FixedAuthSettings.new),
+      checkModelFactoryProvider.overrideWithValue((_) => const NoCheckModel()),
       // 真的读写设置（对话与语音两边都是）：看对话一侧存设置时，语音这一侧会不会跟着
       // 重读、把设置页整页换掉。
       if (realVoice) ...[

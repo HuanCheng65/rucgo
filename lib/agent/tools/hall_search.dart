@@ -22,7 +22,8 @@ class HallSearchTool extends AgentTool {
   @override
   String get description => '在网上办事大厅里找办事事项，返回能否在 App 内办理和办事指南摘要。'
       '问「怎么开在读证明」「成绩单去哪办」「请假怎么申请」时用。query 是事项名称里的关键字，越短越好，如「在读证明」「成绩单」「请假」。'
-      '每个事项有编号 m_1、m_2……；用户要办理时，在回答里用 <open refs="m_…"/> 放事项页，由用户自己填写提交。';
+      '每个事项有编号 m_1、m_2……。用户要办理时：能代填的（how 里写着可以用 hall_fill 代填）用 hall_fill 按用户的话填写；'
+      '代填不了的，在回答里用 <open refs="m_…"/> 放事项页，由用户自己办理。';
 
   @override
   Map<String, Object?> get parameters => {

@@ -15,6 +15,7 @@ import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/prompt.dart';
 import 'package:rucgo/state/assistant.dart';
+import 'package:rucgo/state/authorization.dart';
 import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/systems/smartcard/smartcard.dart';
 
@@ -78,6 +79,9 @@ void main() {
       overrides: [
       assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
       conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
+      authLogProvider.overrideWithValue(MemoryAuthLog()),
+      authSettingsProvider.overrideWith(FixedAuthSettings.new),
+      checkModelFactoryProvider.overrideWithValue((_) => const NoCheckModel()),
         assistantConfigProvider.overrideWith(_Fixed.new),
         assistantClockProvider.overrideWithValue(() => now),
         chatModelFactoryProvider.overrideWithValue((config) => LlmClient(config, dio: Dio()..httpClientAdapter = server)),
@@ -138,6 +142,9 @@ void main() {
       overrides: [
         assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
         conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
+        authLogProvider.overrideWithValue(MemoryAuthLog()),
+        authSettingsProvider.overrideWith(FixedAuthSettings.new),
+        checkModelFactoryProvider.overrideWithValue((_) => const NoCheckModel()),
         assistantConfigProvider.overrideWith(_Unlisted.new),
         assistantClockProvider.overrideWithValue(() => DateTime(2026, 11, 30, 10)),
         chatModelFactoryProvider.overrideWithValue((config) => LlmClient(config, dio: Dio()..httpClientAdapter = server)),

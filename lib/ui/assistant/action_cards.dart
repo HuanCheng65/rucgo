@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../agent/actions.dart';
+import '../../agent/authorization.dart';
 import '../../agent/hall_filling.dart';
 import '../../agent/results.dart';
 import '../../agent/tool.dart';
@@ -23,6 +24,7 @@ import '../booking/room_timeline.dart' show clockText;
 import '../failure.dart';
 import '../format.dart';
 import '../hall/hall_date_field.dart';
+import 'result_cards.dart';
 
 /// 卡片上的一步出错：要登录的去登录，其余把学校系统的原话以对话框给出（不可逆操作
 /// 的结果必须读到）。
@@ -66,6 +68,115 @@ class _Status extends StatelessWidget {
       ],
     );
   }
+}
+
+/// 待确认卡片标题行右侧的状态：警示色的「待确认」。
+class _PendingTag extends StatelessWidget {
+  const _PendingTag();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    return Padding(
+      padding: const EdgeInsets.only(left: Gap.s, right: Gap.xl - Gap.s),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.error_outline_rounded, size: 16, color: c.warning),
+          const SizedBox(width: Gap.xs),
+          Text(L10n.of(context).assistantPending, style: t.rowMeta.copyWith(color: c.warning)),
+        ],
+      ),
+    );
+  }
+}
+
+/// 「始终允许……」勾选行：浅底圆角块，左边方框，右边两行字。勾上以后，这一步办成时
+/// 记一条规则。
+class _AlwaysAllow extends StatelessWidget {
+  const _AlwaysAllow({required this.pending, required this.enabled});
+
+  final PendingConfirm pending;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final c = context.colors;
+    final t = context.type;
+    final scope = pending.scope!;
+    return ListenableBuilder(
+      listenable: pending,
+      builder: (context, _) => Padding(
+        padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, 0),
+        child: Material(
+          color: c.surfaceMuted,
+          shape: rucShape(Radii.inner),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: enabled ? pending.toggleAllow : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Gap.m, vertical: Gap.s + 2),
+              child: Row(
+                children: [
+                  AnimatedContainer(
+                    duration: Motion.of(context, Motion.press),
+                    width: 20,
+                    height: 20,
+                    decoration: ShapeDecoration(
+                      color: pending.allow ? c.textPrimary : Colors.transparent,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(6),
+                        side: pending.allow ? BorderSide.none : BorderSide(color: c.textTertiary, width: 1.5),
+                      ),
+                    ),
+                    child: pending.allow ? Icon(Icons.check_rounded, size: 14, color: c.surface) : null,
+                  ),
+                  const SizedBox(width: Gap.m),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(allowLabel(l10n, scope), style: t.body),
+                        Text(l10n.assistantAlwaysAllowNote, style: t.rowMeta.copyWith(color: c.textSecondary)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 卡片上「始终允许」那一句：始终允许预约新图书馆研讨室、始终允许提交在读证明。
+String allowLabel(L10n l10n, AllowScope scope) => switch (scope.action) {
+      AllowAction.book => l10n.assistantAlwaysAllowBook('${scope.place ?? ''}${scope.subject}'),
+      AllowAction.submit => l10n.assistantAlwaysAllowSubmit(scope.subject),
+    };
+
+/// 待确认卡片底部的两个键：主键写动作，次键「暂不……」。
+class _ConfirmButtons extends StatelessWidget {
+  const _ConfirmButtons({super.key, required this.confirm, required this.decline, required this.busy, this.onConfirm, this.onDecline});
+
+  final String confirm;
+  final String decline;
+  final bool busy;
+  final VoidCallback? onConfirm;
+  final VoidCallback? onDecline;
+
+  @override
+  Widget build(BuildContext context) => Row(
+        children: [
+          Expanded(child: RucButton(label: confirm, primary: true, busy: busy, onPressed: busy ? null : onConfirm)),
+          const SizedBox(width: Gap.s),
+          Expanded(child: RucButton(label: decline, muted: true, onPressed: busy ? null : onDecline)),
+        ],
+      );
 }
 
 /// 一段预约：大号的起止时刻、日期、地点与人数，底部状态。[void_] 为真时整张变灰。
@@ -180,6 +291,152 @@ class SpaceBookedView extends ConsumerWidget {
   }
 }
 
+/// 授权关没放行的一段预约：标题行「待确认」，底部「预约」「暂不预约」，有始终允许时
+/// 带勾选行。按了「预约」约成以后，整张换成约下的那张卡（能撤销），或约下后要接着
+/// 填的申请卡。
+class PendingBookingView extends ConsumerWidget {
+  const PendingBookingView(this.card, {super.key});
+
+  final PendingBookingCard card;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = L10n.of(context);
+    final c = context.colors;
+    final t = context.type;
+    final booking = card.booking;
+    return ListenableBuilder(
+      listenable: booking,
+      builder: (context, _) {
+        if (booking.result case final ToolOutput output) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (i, card) in output.cards.indexed) ...[
+                if (i > 0) const SizedBox(height: Gap.m),
+                ResultCard(card: card),
+              ],
+            ],
+          );
+        }
+        final declined = booking.state == PendingBookingState.declined;
+        final meta = [
+          if (booking.participants.isNotEmpty) l10n.assistantWith(booking.participants.join(l10n.listSeparator)),
+          if (booking.purpose case final String purpose) l10n.assistantPurposeIs(purpose),
+        ].join(' · ');
+        return RucCard(
+          title: _dayLabel(l10n, booking.slot)!,
+          action: declined ? null : const _PendingTag(),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _SlotBody(
+                slot: booking.slot,
+                place: booking.slot.place,
+                faded: declined,
+                bottom: meta.isEmpty
+                    ? const SizedBox.shrink()
+                    : Text(meta, style: t.rowMeta.copyWith(color: declined ? c.textTertiary : c.textSecondary)),
+              ),
+              if (booking.confirm.scope != null && !declined) _AlwaysAllow(pending: booking.confirm, enabled: !booking.busy),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.xs),
+                child: RucSwitcher(
+                  alignment: Alignment.centerLeft,
+                  child: declined
+                      ? Padding(
+                          key: const ValueKey('declined'),
+                          padding: const EdgeInsets.symmetric(horizontal: Gap.xs),
+                          child: _Status(text: l10n.assistantNotBooked, positive: false),
+                        )
+                      : _ConfirmButtons(
+                          key: const ValueKey('buttons'),
+                          confirm: l10n.assistantBook,
+                          decline: l10n.assistantNotNowBook,
+                          busy: booking.busy,
+                          onConfirm: () async {
+                            try {
+                              await booking.book();
+                            } on Object catch (error) {
+                              if (context.mounted) await _report(context, ref, error, title: l10n.assistantBookFailed);
+                            }
+                          },
+                          onDecline: booking.decline,
+                        ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// 一个事项的须知与本人声明：逐条列出（点开看正文），底部「确认」。确认后收成一行状态。
+class DeclarationView extends ConsumerWidget {
+  const DeclarationView(this.card, {super.key});
+
+  final DeclarationCard card;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = L10n.of(context);
+    final t = context.type;
+    final declaration = card.declaration;
+    final filling = declaration.filling;
+    return ListenableBuilder(
+      listenable: Listenable.merge([declaration, filling]),
+      builder: (context, _) {
+        // 用户在申请卡上直接按了「提交申请」也算确认了这一份。
+        final done = declaration.state == DeclarationState.confirmed ||
+            (filling.declared && filling.declarationDigest == declaration.record.digest);
+        return RucCard(
+          title: declaration.filling.matter.name,
+          action: done ? null : const _PendingTag(),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.xs, Gap.xl, 0),
+                child: Text(l10n.assistantDeclarationTitle(declaration.items.length), style: t.heading),
+              ),
+              _Confirmations(items: declaration.items, heading: null),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.xs),
+                child: RucSwitcher(
+                  alignment: Alignment.centerLeft,
+                  child: done
+                      ? Padding(
+                          key: const ValueKey('done'),
+                          padding: const EdgeInsets.symmetric(horizontal: Gap.xs),
+                          child: _Status(text: l10n.assistantDeclared, positive: true),
+                        )
+                      : RucButton(
+                          key: const ValueKey('button'),
+                          label: l10n.assistantDeclare,
+                          primary: true,
+                          busy: declaration.busy,
+                          onPressed: declaration.busy
+                              ? null
+                              : () async {
+                                  try {
+                                    await declaration.confirm();
+                                  } on Object catch (error) {
+                                    if (context.mounted) await _report(context, ref, error, title: l10n.assistantDeclareFailed);
+                                  }
+                                },
+                        ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
 /// 改用途：底部面板里一排 chip，点了就关、就改。学校系统改不了已有预约的用途，改是
 /// 撤销后按新用途重约同一段，面板底部写明这一点。
 Future<void> _pickPurpose(BuildContext context, WidgetRef ref, SpaceBooking booking, PurposeChoice purpose) async {
@@ -239,8 +496,19 @@ class CancelBookingView extends ConsumerWidget {
       listenable: cancellation,
       builder: (context, _) {
         final done = cancellation.state == CancellationState.cancelled;
+        final declined = cancellation.state == CancellationState.declined;
+        final waiting = !done && !declined;
+        Future<void> cancel() async {
+          try {
+            await cancellation.cancel();
+          } on Object catch (error) {
+            if (context.mounted) await _report(context, ref, error, title: l10n.assistantCancelFailed);
+          }
+        }
+
         return RucCard(
           title: _dayLabel(l10n, cancellation.slot) ?? l10n.assistantCardBooking,
+          action: waiting ? const _PendingTag() : null,
           child: _SlotBody(
             slot: cancellation.slot,
             place: cancellation.place,
@@ -250,20 +518,23 @@ class CancelBookingView extends ConsumerWidget {
               alignment: Alignment.centerLeft,
               child: done
                   ? _Status(key: const ValueKey('done'), text: l10n.assistantBookingCancelled, positive: false)
-                  : RucButton(
+                  : declined
+                  ? _Status(key: const ValueKey('kept'), text: l10n.assistantBookingKept, positive: true)
+                  : cancellation.pending == null
+                  ? RucButton(
                       key: const ValueKey('button'),
                       label: l10n.assistantCancelBooking,
                       primary: true,
                       busy: cancellation.busy,
-                      onPressed: cancellation.busy
-                          ? null
-                          : () async {
-                              try {
-                                await cancellation.cancel();
-                              } on Object catch (error) {
-                                if (context.mounted) await _report(context, ref, error, title: l10n.assistantCancelFailed);
-                              }
-                            },
+                      onPressed: cancellation.busy ? null : cancel,
+                    )
+                  : _ConfirmButtons(
+                      key: const ValueKey('buttons'),
+                      confirm: l10n.assistantCancelBooking,
+                      decline: l10n.assistantNotNowCancel,
+                      busy: cancellation.busy,
+                      onConfirm: cancel,
+                      onDecline: cancellation.decline,
                     ),
             ),
           ),
@@ -316,27 +587,35 @@ class _HallFillViewState extends ConsumerState<HallFillView> {
     );
     if (!mounted) return;
     final blocking = [for (final p in problems) if (p.blocking && p.message.isNotEmpty) p.message];
-    final warnings = [for (final p in problems) if (!p.blocking && p.message.isNotEmpty) p.message];
     setState(() => _problems = blocking);
     if (blocking.isNotEmpty) {
       HapticFeedback.lightImpact();
       return;
     }
-    // 只提醒、不拦的验证（网页的 errorlevel 1）由用户决定。
-    if (warnings.isNotEmpty) {
-      final go = await showRucConfirm(
-        context,
-        title: l10n.hallSubmitConfirmTitle,
-        body: warnings.join('\n\n'),
-        confirm: l10n.hallSubmit,
-        dismiss: l10n.hallCancel,
-      );
-      if (!go || !mounted) return;
-    }
+    // 只提醒、不拦的问题不再另弹确认框：助手提交前已经补过或问过用户，用户在卡片上
+    // 按下就是照现状提交。
     try {
       await _filling.submit();
     } on Object catch (error) {
       if (mounted) await _report(context, ref, error, title: l10n.assistantSubmitFailed);
+    }
+  }
+
+  Future<void> _revoke() async {
+    final l10n = L10n.of(context);
+    final go = await showRucConfirm(
+      context,
+      title: l10n.assistantRevokeTitle,
+      body: l10n.assistantRevokeBody,
+      confirm: l10n.assistantRevoke,
+      dismiss: l10n.actionCancel,
+      destructive: true,
+    );
+    if (!go || !mounted) return;
+    try {
+      await _filling.revoke();
+    } on Object catch (error) {
+      if (mounted) await _report(context, ref, error, title: l10n.assistantRevokeFailed);
     }
   }
 
@@ -353,7 +632,8 @@ class _HallFillViewState extends ConsumerState<HallFillView> {
         if (widget.card.version != filling.version) {
           return Text(l10n.assistantCardSuperseded, style: t.rowMeta.copyWith(color: c.textTertiary));
         }
-        final submitted = filling.state == HallFillState.submitted;
+        // 已提交（含撤回中、已撤回）：各栏只读。
+        final submitted = filling.state.index >= HallFillState.submitted.index;
         final fields = [for (final f in filling.fields) if (!filling.isConfirmation(f)) f];
         final tables = filling.tables;
         final attachments = filling.attachments;
@@ -363,19 +643,23 @@ class _HallFillViewState extends ConsumerState<HallFillView> {
           for (final t in filling.missingTables) t.label,
           for (final a in filling.missingAttachments) filling.attachmentLabel(a),
         ];
-        final confirms = [
-          for (final n in filling.notices) (title: n.title, content: n.content),
-          for (final f in filling.confirmations)
-            (title: f.label, content: filling.confirmationText(f) == f.label ? '' : filling.optionsOf(f).single.name),
-        ];
+        final confirms = filling.declarationItems;
+        final pending = filling.pending;
+        final revoked = filling.state == HallFillState.revoked;
         final departments = filling.matter.departments.join('、');
         final system = [for (final f in filling.prefilled) f.label];
         return RucCard(
           title: departments.isEmpty ? l10n.assistantCardApplication : departments,
           // 代填后提交还没用真实账号走通过：标题旁标「测试中」。卡片标题行右边距按文字按钮留的，角标补齐到正文边距。
-          action: Padding(
-            padding: const EdgeInsets.only(left: Gap.s, right: Gap.xl - Gap.s),
-            child: RucBadge(label: l10n.assistantTesting),
+          action: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (pending != null && !submitted) const _PendingTag(),
+              Padding(
+                padding: EdgeInsets.only(left: Gap.s, right: pending != null && !submitted ? Gap.l : Gap.xl - Gap.s),
+                child: RucBadge(label: l10n.assistantTesting),
+              ),
+            ],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -384,6 +668,12 @@ class _HallFillViewState extends ConsumerState<HallFillView> {
                 padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.xs, Gap.xl, Gap.s),
                 child: Text(filling.matter.name, style: t.heading),
               ),
+              // 第一次提交、或授权关转来的：写明这是以用户的名义提交。
+              if (pending != null && !submitted)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(Gap.xl, 0, Gap.xl, Gap.s),
+                  child: Text(l10n.assistantSubmitAsYou, style: t.rowMeta.copyWith(color: c.textSecondary)),
+                ),
               if (filling.stepped)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(Gap.xl, 0, Gap.xl, Gap.s),
@@ -429,7 +719,14 @@ class _HallFillViewState extends ConsumerState<HallFillView> {
                       locked: submitted || filling.busy,
                     ),
               ],
-              if (confirms.isNotEmpty && !submitted) _Confirmations(items: confirms),
+              if (confirms.isNotEmpty && (!submitted || filling.declared))
+                _Confirmations(
+                  items: confirms,
+                  heading: submitted || filling.declared
+                      ? l10n.assistantDeclaredItems(confirms.length)
+                      : l10n.assistantConfirmOnSubmit(confirms.length),
+                ),
+              if (pending?.scope != null && !submitted) _AlwaysAllow(pending: pending!, enabled: !filling.busy),
               Padding(
                 padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.s, Gap.xl, 0),
                 child: Text(
@@ -464,23 +761,51 @@ class _HallFillViewState extends ConsumerState<HallFillView> {
                   alignment: Alignment.centerLeft,
                   child: !filling.lastStep && !submitted
                       ? const SizedBox(key: ValueKey('step'), width: double.infinity)
-                      : submitted
+                      : revoked
                       ? Padding(
-                          key: const ValueKey('done'),
+                          key: const ValueKey('revoked'),
                           padding: const EdgeInsets.symmetric(horizontal: Gap.xs),
-                          child: _Status(
-                            text: departments.isEmpty
-                                ? l10n.assistantSubmitted
-                                : l10n.assistantSubmittedReviewer(departments),
-                            positive: true,
-                          ),
+                          child: _Status(text: l10n.assistantRevoked, positive: false),
                         )
-                      : RucButton(
+                      : submitted || filling.state == HallFillState.revoking
+                      ? Row(
+                          key: const ValueKey('done'),
+                          children: [
+                            Expanded(
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: Gap.xs),
+                                child: _Status(
+                                  text: departments.isEmpty
+                                      ? l10n.assistantSubmitted
+                                      : l10n.assistantSubmittedReviewer(departments),
+                                  positive: true,
+                                ),
+                              ),
+                            ),
+                            if (filling.canRevoke)
+                              RucTextButton(label: l10n.assistantRevoke, onPressed: _revoke)
+                            else if (filling.state == HallFillState.revoking)
+                              const Padding(
+                                padding: EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s + 2),
+                                child: RucDelayedSpinner(size: 16),
+                              ),
+                          ],
+                        )
+                      : pending == null
+                      ? RucButton(
                           key: const ValueKey('button'),
                           label: l10n.assistantSubmitApplication,
                           primary: true,
                           busy: filling.busy,
                           onPressed: missing.isEmpty && !filling.busy ? _submit : null,
+                        )
+                      : _ConfirmButtons(
+                          key: const ValueKey('buttons'),
+                          confirm: l10n.assistantSubmitApplication,
+                          decline: l10n.assistantNotNowSubmit,
+                          busy: filling.busy,
+                          onConfirm: missing.isEmpty ? _submit : null,
+                          onDecline: filling.decline,
                         ),
                 ),
               ),
@@ -622,9 +947,12 @@ class _AttachmentSlot extends StatelessWidget {
 /// 每条一行标题，点开看原文。学校要本人知情确认，用户又不必一条条点：按「提交
 /// 申请」就是确认，卡片上没列出原文的不会替用户选。
 class _Confirmations extends StatefulWidget {
-  const _Confirmations({required this.items});
+  const _Confirmations({required this.items, required this.heading});
 
   final List<({String title, String content})> items;
+
+  /// 列表上方那一句；为空不写（卡片自己的标题已经说了）。
+  final String? heading;
 
   @override
   State<_Confirmations> createState() => _ConfirmationsState();
@@ -635,7 +963,6 @@ class _ConfirmationsState extends State<_Confirmations> {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = L10n.of(context);
     final c = context.colors;
     final t = context.type;
     return Container(
@@ -645,10 +972,11 @@ class _ConfirmationsState extends State<_Confirmations> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Gap.l, Gap.xs, Gap.l, Gap.xs),
-            child: Text(l10n.assistantConfirmOnSubmit(widget.items.length), style: t.label),
-          ),
+          if (widget.heading case final String heading)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(Gap.l, Gap.xs, Gap.l, Gap.xs),
+              child: Text(heading, style: t.label),
+            ),
           for (final (i, item) in widget.items.indexed) ...[
             InkWell(
               onTap: item.content.isEmpty ? null : () => setState(() => _open.contains(i) ? _open.remove(i) : _open.add(i)),

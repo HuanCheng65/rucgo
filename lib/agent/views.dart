@@ -199,6 +199,26 @@ class FillingItem extends ViewItem {
   bool get acts => true;
 }
 
+/// 等用户按「预约」的一段。
+class PendingBookingItem extends ViewItem {
+  const PendingBookingItem(this.card);
+
+  final PendingBookingCard card;
+
+  @override
+  bool get acts => true;
+}
+
+/// 等用户确认的须知与声明。
+class DeclarationItem extends ViewItem {
+  const DeclarationItem(this.card);
+
+  final DeclarationCard card;
+
+  @override
+  bool get acts => true;
+}
+
 /// 等用户按「取消预约」的一条预约。
 class CancelItem extends ViewItem {
   const CancelItem(this.card);
@@ -485,6 +505,8 @@ Object _identity(ViewItem item) => switch (item) {
       BookedItem(:final booking) => booking,
       FillingItem(:final card) => card.filling,
       CancelItem(:final card) => card.cancellation,
+      PendingBookingItem(:final card) => card.booking,
+      DeclarationItem(:final card) => card.declaration,
       _ => item,
     };
 

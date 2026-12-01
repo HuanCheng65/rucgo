@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/authorization.dart';
+import 'package:rucgo/agent/intent_check.dart';
 import 'package:rucgo/agent/hall_filling.dart';
 import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/agent/llm_client.dart';
@@ -9,6 +11,7 @@ import 'package:rucgo/design/components.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/state/assistant.dart';
+import 'package:rucgo/state/authorization.dart';
 import 'package:rucgo/state/voice.dart';
 import 'package:rucgo/systems/booking/booking.dart';
 import 'package:rucgo/systems/booking/booking_site.dart';
@@ -41,7 +44,14 @@ class _Fixed extends AssistantConfigNotifier {
   Future<void> save(AssistantConfig config) async => state = AsyncData(config);
 }
 
-Future<void> _show(WidgetTester tester, Widget page, {required FakeData data, ScriptedModel? model}) async {
+Future<void> _show(
+  WidgetTester tester,
+  Widget page, {
+  required FakeData data,
+  ScriptedModel? model,
+  FixedAuthSettings? auth,
+  CheckModel? check,
+}) async {
   tester.view.physicalSize = const Size(390 * 3, 1400 * 3);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
@@ -50,6 +60,9 @@ Future<void> _show(WidgetTester tester, Widget page, {required FakeData data, Sc
     overrides: [
       assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
       conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
+      authLogProvider.overrideWithValue(MemoryAuthLog()),
+      authSettingsProvider.overrideWith(() => auth ?? FixedAuthSettings()),
+      checkModelFactoryProvider.overrideWithValue((_) => check ?? const NoCheckModel()),
       assistantConfigProvider.overrideWith(_Fixed.new),
       voiceConfigProvider.overrideWith(() => FixedVoiceConfig(sameAsChat)),
       assistantDataProvider.overrideWithValue((_) => data),
@@ -152,6 +165,91 @@ void main() {
     expect(model.requests.last.last.content, contains('<app_events>\n- 用户在卡片上按了「撤销」'));
     expect(model.requests.last.last.content, endsWith('<user_message>\n谢谢\n</user_message>'));
     expect(find.text('谢谢'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  FakeData bookingData(List<String> booked) {
+    var records = <Reservation>[];
+    return FakeData(
+      level: () async => StudyLevel.undergraduate,
+      reservationList: () async => records,
+      catalog: () async => SpaceCatalog(campuses: [CampusGroup(name: '中关村校区', venues: [_venue])], failures: const {}),
+      onRoomTypes: (_) async => [_type],
+      onRooms: (_, d) async => [_room(d)],
+      resources: () async => const [],
+      orders: () async => const [],
+      onSchedule: (_, _) async => const [],
+      onUseTypes: (_) async => const [UseType(id: 'u1', name: '学习讨论', order: 0)],
+      onExtraFields: (_) async => const [],
+      onRoomForm: (_) async => (useTypes: const [UseType(id: 'u1', name: '学习讨论', order: 0)], extraFields: const <ExtraField>[]),
+      onBookRoom: (room, d, from, to, _, _, _) async {
+        booked.add('${room.name} ${from.inHours}-${to.inHours}');
+        records = [Reservation(site: librarySite, id: 'n1', roomName: room.name, date: d, from: from, to: to, status: 0, statusText: '', signText: '')];
+      },
+    );
+  }
+
+  testWidgets('待确认卡片：每次确认时预约放在卡片上，勾「始终允许」再按「预约」，约下并记一条规则', (tester) async {
+    final booked = <String>[];
+    final auth = FixedAuthSettings(const AuthSettings(mode: AuthMode.ask));
+    final model = ScriptedModel([
+      [calls([('c1', 'space_search', {'date': date, 'from': '14:00', 'to': '16:00', 'kind': '研讨'})])],
+      [calls([('c2', 'space_book', {'space': 'sp_1', 'date': date, 'from': '14:00', 'to': '15:00', 'purpose': '学习讨论'})])],
+      [const TextDelta('已放在下方，确认后预约。'), done],
+    ]);
+    await _show(tester, AssistantPage(nav: _nav), data: bookingData(booked), model: model, auth: auth);
+    await _ask(tester, '明天下午两点约个研讨间');
+    expect(find.text('待确认'), findsOneWidget);
+    expect(find.text('14:00–15:00'), findsOneWidget);
+    expect(find.text('用途：学习讨论'), findsOneWidget);
+    expect(find.text('始终允许预约图书馆研讨间'), findsOneWidget);
+    expect(find.text('可在授权设置中移除'), findsOneWidget);
+    expect(find.text('暂不预约'), findsOneWidget);
+    expect(booked, isEmpty);
+    // 按办理方式放到卡片上，不是拦下：过程行不出警示。
+    expect(find.textContaining('未通过核对'), findsNothing);
+
+    await tester.tap(find.text('始终允许预约图书馆研讨间'));
+    await _settle(tester, 3);
+    await tester.ensureVisible(find.text('预约'));
+    await tester.tap(find.text('预约'));
+    await _settle(tester, 5);
+    expect(booked, ['B301 14-15']);
+    expect(find.text('已预约'), findsOneWidget);
+    expect(find.text('待确认'), findsNothing);
+    final rules = (await auth.future).rules;
+    expect(rules.single.scope.place, '图书馆');
+    expect(rules.single.scope.subject, '研讨间');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('自动模式：核对只看用户的话；没通过时不约，过程行以警示色写原因，理由退回给模型', (tester) async {
+    final booked = <String>[];
+    final check = ScriptedCheckModel(['否', '理由：用户说两点开始，这一步是三点开始\n改法：改成 14:00 开始\n结论：否']);
+    final model = ScriptedModel([
+      [calls([('c1', 'space_search', {'date': date, 'from': '14:00', 'to': '16:00', 'kind': '研讨'})])],
+      [const TextDelta('我先约三点的。'), calls([('c2', 'space_book', {'space': 'sp_1', 'date': date, 'from': '15:00', 'to': '16:00', 'purpose': '学习讨论'})])],
+      [const TextDelta('三点的没有约，要改成两点吗？'), done],
+    ]);
+    await _show(
+      tester,
+      AssistantPage(nav: _nav),
+      data: bookingData(booked),
+      model: model,
+      auth: FixedAuthSettings(const AuthSettings()),
+      check: check,
+    );
+    await _ask(tester, '明天下午两点约个研讨间');
+    expect(booked, isEmpty);
+    final request = check.requests.first.last.content;
+    expect(request, contains('明天下午两点约个研讨间'));
+    expect(request, isNot(contains('我先约三点的')));
+    expect(request, contains('15:00-16:00'));
+    expect(model.requests.last[model.requests.last.length - 1].content, contains('用户说两点开始，这一步是三点开始'));
+
+    await tester.tap(find.textContaining('预约B301'));
+    await _settle(tester, 5);
+    expect(find.text('未通过核对：用户说两点开始，这一步是三点开始'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -545,20 +643,26 @@ void main() {
     ]);
     await _show(tester, AssistantPage(nav: _nav), data: data, model: model);
     await _ask(tester, '帮我请个病假，发烧就医');
+    // 申请卡上一块，另有一张确认卡（没确认过的须知与声明）。
     expect(find.text('提交即表示你确认以下 2 条'), findsOneWidget);
-    expect(find.text('阅读请假须知'), findsOneWidget);
-    expect(find.text('本人承诺'), findsOneWidget);
+    expect(find.text('办理需确认以下 2 条'), findsOneWidget);
+    expect(find.text('阅读请假须知'), findsNWidgets(2));
+    expect(find.text('本人承诺'), findsNWidgets(2));
     // 原文收着，点开才看到。
     expect(find.text('学生因病不能参加教学活动时须事先请假。'), findsNothing);
-    await tester.tap(find.text('阅读请假须知'));
+    await tester.tap(find.text('阅读请假须知').first);
     await _settle(tester, 5);
     expect(find.text('学生因病不能参加教学活动时须事先请假。'), findsOneWidget);
 
+    await tester.ensureVisible(find.text('提交申请'));
     await tester.tap(find.text('提交申请'));
     await _settle(tester, 5);
     expect(sent![1]!['Radio_9'], {'name': '本人确认所填信息属实，若离京离校将按期返校销假。', 'value': '1'});
     expect(sent![1]!['Input_1'], '发烧就医');
+    // 按「提交申请」即确认：申请卡写已确认，确认卡也收成已确认。
     expect(find.text('提交即表示你确认以下 2 条'), findsNothing);
+    expect(find.text('已确认以下 2 条'), findsOneWidget);
+    expect(find.text('已确认'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -643,11 +747,52 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('设置页：执行前确认两行只读，写明说明', (tester) async {
-    await _show(tester, const AssistantSettingsPage(), data: FakeData());
-    await tester.ensureVisible(find.text('执行前确认'));
-    expect(find.text('每次确认'), findsNWidgets(2));
-    expect(find.text('取消预约'), findsOneWidget);
-    expect(find.text('查询直接执行；预约等可撤回的操作直接执行，结果中提供撤销。对话内容会发送至上方的服务。'), findsOneWidget);
+  testWidgets('设置页：「授权」一行写当前办理方式；授权页四档，核对模型只在自动模式，始终允许可移除，全部直接办理时隐藏', (tester) async {
+    final rules = FixedAuthSettings(AuthSettings(
+      mode: AuthMode.auto,
+      rules: [
+        AllowRule(
+          scope: const AllowScope(tool: 'space_book', key: 'a', action: AllowAction.book, subject: '研讨室', place: '明德楼'),
+          added: DateTime(2026, 12, 1),
+        ),
+        AllowRule(
+          scope: const AllowScope(tool: 'space_book', key: 'b', action: AllowAction.book, subject: '研讨室', place: '新图书馆'),
+          added: DateTime(2026, 12, 2),
+        ),
+      ],
+      declarations: [DeclarationRecord(matterId: 377, matter: '在读证明', digest: 'd', added: DateTime(2026, 12, 2))],
+    ));
+    await _show(tester, const AssistantSettingsPage(), data: FakeData(), auth: rules);
+    await tester.ensureVisible(find.text('授权'));
+    expect(find.text('自动模式'), findsOneWidget);
+    await tester.tap(find.text('授权'));
+    await _settle(tester, 5);
+
+    for (final t in ['办理方式', '每次确认', '自动办理可撤销的操作', '自动模式', '全部直接办理', '核对模型', '与助手相同', '始终允许']) {
+      expect(find.text(t), findsWidgets, reason: t);
+    }
+    expect(find.text('预约研讨室'), findsOneWidget);
+    expect(find.text('明德楼、新图书馆 · 12月2日添加'), findsOneWidget);
+    expect(find.text('在读证明的须知与声明'), findsOneWidget);
+    expect(find.text('任何方式下，付款、修改密码和绑定银行卡都需要你在对应页面操作。'), findsOneWidget);
+
+    // 移除一行：那一类的几处一起移除。
+    await tester.tap(find.text('移除').first);
+    await _settle(tester, 3);
+    expect(find.text('预约研讨室'), findsNothing);
+    expect((await rules.future).rules, isEmpty);
+
+    // 每次确认：核对模型收起，始终允许还在。
+    await tester.tap(find.text('每次确认'));
+    await _settle(tester, 3);
+    expect(find.text('核对模型'), findsNothing);
+    expect(find.text('在读证明的须知与声明'), findsOneWidget);
+
+    // 全部直接办理：始终允许也收起。
+    await tester.tap(find.text('全部直接办理'));
+    await _settle(tester, 3);
+    expect(find.text('在读证明的须知与声明'), findsNothing);
+    expect((await rules.future).mode, AuthMode.all);
+    expect(tester.takeException(), isNull);
   });
 }

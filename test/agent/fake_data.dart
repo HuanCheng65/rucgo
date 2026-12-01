@@ -1,11 +1,15 @@
 import 'dart:io';
 
 import 'package:rucgo/agent/assistant_data.dart';
+import 'package:rucgo/agent/authorization.dart';
 import 'package:rucgo/agent/campus/directory.dart';
 import 'package:rucgo/agent/campus/session.dart';
+import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/hall_filling.dart';
+import 'package:rucgo/agent/intent_check.dart';
 import 'package:rucgo/agent/terms.dart';
 import 'package:rucgo/agent/tool.dart';
+import 'package:rucgo/state/authorization.dart';
 import 'package:rucgo/state/smartcard.dart';
 import 'package:rucgo/systems/booking/booking.dart';
 import 'package:rucgo/systems/booking/booking_site.dart';
@@ -343,12 +347,73 @@ class FakeData implements AssistantData {
     await _need(onHallBack, 'hallSubmit back').save(launch, formData);
     return HallSubmitOutcome.nextStep;
   }
+
+  Future<void> Function(int instId)? onHallRevoke;
+
+  @override
+  Future<void> hallRevoke(int instId) => _need(onHallRevoke, 'hallRevoke')(instId);
 }
 
 /// 测试里的「现在」：2026年11月30日（周一）10:00。
 final testNow = DateTime(2026, 11, 30, 10);
 
-ToolContext contextWith(FakeData data, {RefTable? refs, HallFillings? fillings}) =>
-    ToolContext(data: data, refs: refs ?? RefTable(), now: testNow, fillings: fillings);
+/// 测试里的工具上下文。授权设置默认是「自动办理可撤销的操作」：可撤销的直接办，撤不回
+/// 的放卡片，与授权关出现以前的行为相同，不调核对模型。
+ToolContext contextWith(FakeData data, {RefTable? refs, HallFillings? fillings, AuthStore? auth}) => ToolContext(
+      data: data,
+      refs: refs ?? RefTable(),
+      now: testNow,
+      fillings: fillings,
+      auth: auth ?? MemoryAuthStore(const AuthSettings(mode: AuthMode.reversible)),
+    );
+
+/// 测试里的授权关：[model] 是核对模型，不给就是一调用就报错的那个（不该走到核对）。
+Authorizer testAuthorizer(AuthStore store, {CheckModel? model, AuthLog? log}) => Authorizer(
+      store: store,
+      checker: IntentChecker(connect: (_) => model ?? const NoCheckModel(), defaultModel: () => 'test-model'),
+      now: () => testNow,
+      log: log,
+    );
+
+/// 不该被调到的核对模型。
+class NoCheckModel implements CheckModel {
+  const NoCheckModel();
+
+  @override
+  Future<String> answer(List<ChatMessage> messages, {required int maxTokens}) =>
+      throw StateError('这一步不该调用核对模型');
+}
+
+/// 照给定的答复一次次回话的核对模型，请求都记下来。
+class ScriptedCheckModel implements CheckModel {
+  ScriptedCheckModel(this.replies);
+
+  /// 依次的答复；是 Exception 的就抛出来。
+  final List<Object> replies;
+  final requests = <List<ChatMessage>>[];
+
+  @override
+  Future<String> answer(List<ChatMessage> messages, {required int maxTokens}) async {
+    requests.add(messages);
+    if (requests.length > replies.length) throw StateError('核对模型被多调了一次：${messages.last.content}');
+    final reply = replies[requests.length - 1];
+    if (reply is Exception) throw reply;
+    return reply as String;
+  }
+}
 
 ToolArgs args(Map<String, Object?> raw) => ToolArgs(Map<String, dynamic>.from(raw));
+
+/// 测试里的授权设置：从给定的一份起，改了只留在内存里。默认「自动办理可撤销的操作」，
+/// 与授权关出现以前的行为相同。
+class FixedAuthSettings extends AuthSettingsNotifier {
+  FixedAuthSettings([this.initial = const AuthSettings(mode: AuthMode.reversible)]);
+
+  final AuthSettings initial;
+
+  @override
+  Future<AuthSettings> build() async => initial;
+
+  @override
+  Future<void> persist(AuthSettings settings) async {}
+}

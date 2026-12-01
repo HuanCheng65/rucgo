@@ -11,19 +11,43 @@ import 'package:flutter/foundation.dart';
 import '../systems/booking/booking.dart';
 import '../systems/reserve/reserve.dart';
 import 'assistant_data.dart';
+import 'authorization.dart';
+import 'chat.dart';
+import 'results.dart';
 import 'tools/format.dart';
 
 /// 卡片上由用户按下才做的一步，做完了。
 class CardActed {
-  const CardActed({required this.kind, required this.modelNote});
+  const CardActed({required this.kind, required this.modelNote, this.done});
 
   final CardActionKind kind;
 
   /// 下一问时告诉模型的那句话。
   final String modelNote;
+
+  /// 记进核对记录的那一行（已办理了什么）；为空用 [modelNote]。
+  final String? done;
 }
 
-enum CardActionKind { undoBooking, cancelBooking, submitApplication, changePurpose, swapRoom }
+enum CardActionKind {
+  undoBooking,
+  cancelBooking,
+  submitApplication,
+  changePurpose,
+  swapRoom,
+
+  /// 在待确认卡片上按了「预约」。
+  confirmBooking,
+
+  /// 在待确认卡片上按了「暂不……」。
+  declined,
+
+  /// 确认了一个事项的须知与本人声明。
+  declare,
+
+  /// 撤回了刚提交的申请。
+  revokeApplication,
+}
 
 /// 卡片背后那个能按的东西。
 abstract class CardAction extends ChangeNotifier {
@@ -301,7 +325,73 @@ class SpaceBooking extends CardAction {
   }
 }
 
-enum CancellationState { pending, cancelling, cancelled }
+/// 待确认卡片上的预约：授权关没有放行，由用户按「预约」才约。
+enum PendingBookingState { pending, booking, booked, declined }
+
+class PendingBooking extends CardAction {
+  PendingBooking({
+    required this.slot,
+    required this.participants,
+    required this.purpose,
+    required this.confirm,
+    required this._book,
+  });
+
+  /// 约哪里、哪一段。成长空间不问人数。
+  final BookedSlot slot;
+
+  /// 除本人以外的参与人学号或工号。
+  final List<String> participants;
+  final String? purpose;
+
+  final PendingConfirm confirm;
+  final Future<ToolOutput> Function() _book;
+
+  PendingBookingState state = PendingBookingState.pending;
+
+  /// 约成以后的结果：约下的那张卡（能撤销），或约下后要接着填的申请表。
+  ToolOutput? result;
+
+  @override
+  bool get busy => state == PendingBookingState.booking;
+
+  /// 约。失败时回到待确认，把错误抛给界面。
+  Future<void> book() async {
+    if (state != PendingBookingState.pending) return;
+    state = PendingBookingState.booking;
+    notifyListeners();
+    final ToolOutput output;
+    try {
+      output = await _book();
+    } on Object {
+      state = PendingBookingState.pending;
+      notifyListeners();
+      rethrow;
+    }
+    result = output;
+    state = PendingBookingState.booked;
+    notifyListeners();
+    confirm.confirmed();
+    onActed?.call(CardActed(
+      kind: CardActionKind.confirmBooking,
+      modelNote: '用户在待确认卡片上按了「预约」，${slot.describe} 已办理，结果：${encodeToolResult(output.data)}',
+      done: '${confirm.intent}（用户在待确认卡片上按了「预约」）',
+    ));
+  }
+
+  void decline() {
+    if (state != PendingBookingState.pending) return;
+    state = PendingBookingState.declined;
+    confirm.decline();
+    notifyListeners();
+    onActed?.call(CardActed(
+      kind: CardActionKind.declined,
+      modelNote: '用户在待确认卡片上按了「暂不预约」，没有预约 ${slot.describe}。',
+    ));
+  }
+}
+
+enum CancellationState { pending, cancelling, cancelled, declined }
 
 /// 用户原有的一条预约，等用户在卡片上按「取消预约」。取消撤不回，所以模型只能把它
 /// 放到这一步，不能自己取消。
@@ -312,7 +402,11 @@ class BookingCancellation extends CardAction {
     required this.periodText,
     required this.record,
     required this.data,
+    this.pending,
   });
+
+  /// 授权关转来的待确认卡片：有「暂不取消」。直接取消的为空。
+  final PendingConfirm? pending;
 
   /// 研讨间这类空间的记录有日期与起止；成长空间的记录不带，那时为空，只有地点与
   /// 服务端拼好的 [periodText]。
@@ -340,9 +434,23 @@ class BookingCancellation extends CardAction {
     }
     state = CancellationState.cancelled;
     notifyListeners();
+    pending?.confirmed();
     onActed?.call(CardActed(
       kind: CardActionKind.cancelBooking,
-      modelNote: '用户在卡片上按了「取消预约」，${slot?.describe ?? '$place $periodText'} 的预约已取消。',
+      modelNote: '用户在卡片上按了「取消预约」，$describe 的预约已取消。',
+    ));
+  }
+
+  String get describe => slot?.describe ?? '$place $periodText';
+
+  void decline() {
+    if (state != CancellationState.pending) return;
+    state = CancellationState.declined;
+    pending?.decline();
+    notifyListeners();
+    onActed?.call(CardActed(
+      kind: CardActionKind.declined,
+      modelNote: '用户在待确认卡片上按了「暂不取消」，$describe 的预约保留。',
     ));
   }
 }

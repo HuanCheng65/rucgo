@@ -190,4 +190,7 @@ abstract interface class AssistantData {
 
   /// 提交当前这一步；[back] 为真时是退回上一步前把这一步存一下，不发起。
   Future<HallSubmitOutcome> hallSubmit(HallLaunch launch, Map<int, Map<String, Object?>> formData, {bool back = false});
+
+  /// 撤回一条还在审批中的申请（[HallApplication.revocable] 为真的）。
+  Future<void> hallRevoke(int instId);
 }

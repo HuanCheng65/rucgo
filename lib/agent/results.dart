@@ -304,6 +304,20 @@ class SpaceBookedCard extends AssistantCard {
   final SpaceBooking booking;
 }
 
+/// 等用户按「预约」的一段：授权关没有放行，做成了待确认卡片。
+class PendingBookingCard extends AssistantCard {
+  const PendingBookingCard(this.booking);
+
+  final PendingBooking booking;
+}
+
+/// 一个事项的须知与本人声明，等用户按「确认」。
+class DeclarationCard extends AssistantCard {
+  const DeclarationCard(this.declaration);
+
+  final HallDeclaration declaration;
+}
+
 /// 等用户按「取消预约」的一条预约。
 class CancelBookingCard extends AssistantCard {
   const CancelBookingCard(this.cancellation);

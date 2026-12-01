@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/state/assistant.dart';
+import 'package:rucgo/state/authorization.dart';
 import 'package:rucgo/auth/session_manager.dart';
 import 'package:rucgo/auth/topology.dart';
 import 'package:rucgo/design/theme.dart';
@@ -14,6 +15,7 @@ import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/systems/portal/portal_repository.dart';
 import 'package:rucgo/ui/app_restart.dart';
 import 'package:rucgo/ui/me/me_page.dart';
+import 'agent/fake_data.dart' show FixedAuthSettings, NoCheckModel;
 
 const _student = Identity(
   code: '2026000000', name: '某某', category: '学生', alumni: false,
@@ -71,6 +73,9 @@ void main() {
           overrides: [
       assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
       conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
+      authLogProvider.overrideWithValue(MemoryAuthLog()),
+      authSettingsProvider.overrideWith(FixedAuthSettings.new),
+      checkModelFactoryProvider.overrideWithValue((_) => const NoCheckModel()),
             portalRepositoryProvider.overrideWithValue(_Portal()),
             sessionManagerProvider.overrideWithValue(_Sessions()),
             identitySwitchProvider.overrideWithValue(switcher),

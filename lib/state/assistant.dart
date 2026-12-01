@@ -16,6 +16,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../agent/actions.dart';
 import '../agent/agent_loop.dart';
 import '../agent/assistant_data.dart';
+import '../agent/authorization.dart';
 import '../agent/campus/directory.dart';
 import '../agent/campus/session.dart';
 import '../agent/chat.dart';
@@ -23,6 +24,7 @@ import '../agent/citations.dart';
 import '../agent/context_budget.dart';
 import '../agent/followups.dart';
 import '../agent/hall_filling.dart';
+import '../agent/intent_check.dart';
 import '../agent/llm_client.dart';
 import '../agent/memory.dart';
 import '../agent/prompt.dart';
@@ -64,6 +66,7 @@ import 'booking.dart';
 import 'dependencies.dart';
 import 'graduate.dart';
 import 'hall.dart';
+import 'authorization.dart';
 import 'identity.dart';
 import 'portal.dart';
 import 'reserve.dart';
@@ -200,6 +203,12 @@ final memoryEntriesProvider = FutureProvider.autoDispose<List<MemoryEntry>>(
 final chatModelFactoryProvider = Provider<ChatModel Function(LlmConfig)>(
   (ref) => LlmClient.new,
   name: 'chatModelFactory',
+);
+
+/// 按设置造一个核对模型的客户端（见 `intent_check.dart`）。测试里换成假的。
+final checkModelFactoryProvider = Provider<CheckModel Function(LlmConfig)>(
+  (ref) => LlmClient.new,
+  name: 'checkModelFactory',
 );
 
 /// 取设置里那个模型的上下文窗口（模型清单里没写为空）。测试里换成假的。
@@ -580,6 +589,17 @@ class ProviderAssistantData implements AssistantData {
         ..invalidate(hallCountsProvider);
     }
   }
+
+  @override
+  Future<void> hallRevoke(int instId) async {
+    try {
+      await _container.read(hallRepositoryProvider).revoke(instId);
+    } finally {
+      _container
+        ..invalidate(hallApplicationsProvider)
+        ..invalidate(hallCountsProvider);
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -824,6 +844,12 @@ class AssistantChat extends Notifier<ChatState> {
 
   /// 用户在卡片上做过、模型还不知道的事。下一问时放在问题前面一起发过去。
   final _unreported = <String>[];
+
+  /// 这段对话的授权关：核对记录与没通过的计数跟着对话走，换新对话时换掉。
+  Authorizer? _authorizer;
+
+  /// 最近一问用的模型设置：核对模型「与助手相同」时用它。
+  LlmConfig? _llm;
   Completer<void>? _cancel;
   StreamSubscription<AgentEvent>? _run;
 
@@ -922,6 +948,33 @@ class AssistantChat extends Notifier<ChatState> {
       // 学期相关的事时由工具现取、把真实的错误报出来。
       term = null;
     }
+    // 核对记录只收用户本人的话：这一问的原话，或对助手提问的回答（连同那个问题）。
+    _llm = config;
+    final authorizer = _authorizer ??= Authorizer(
+      store: ProviderAuthStore(ref),
+      checker: IntentChecker(
+        connect: (model) {
+          final llm = _llm!;
+          return ref.read(checkModelFactoryProvider)(
+            model == null ? llm : LlmConfig(baseUrl: llm.baseUrl, apiKey: llm.apiKey, model: model),
+          );
+        },
+        defaultModel: () => _llm!.model.trim(),
+      ),
+      now: ref.read(assistantClockProvider),
+      log: ref.read(authLogProvider),
+    );
+    if (answering == null) {
+      authorizer.checker.record.userSaid(question, at: now);
+    } else {
+      final asked = [
+        for (final t in state.turns)
+          if (t is ReplyTurn && t.ask?.callId == answering) t.ask!.question,
+      ].lastOrNull;
+      // 悬着的问题由历史认出来（见 [_pendingAsk]），界面上一定有它那一问。
+      if (asked == null) throw StateError('历史里悬着的问题 $answering 不在界面上');
+      authorizer.checker.record.answered(question: asked, answer: question, at: now);
+    }
     // 卡片上的操作不在对话历史里，模型不知道，随这一问一起告诉它。
     final events = [..._unreported];
     _unreported.clear();
@@ -975,6 +1028,7 @@ class AssistantChat extends Notifier<ChatState> {
     }
     final box = _box = ToolBox(
       tools,
+      authorizer: authorizer,
       context: ToolContext(
         data: data,
         refs: _refs,
@@ -983,6 +1037,7 @@ class AssistantChat extends Notifier<ChatState> {
         campus: _campus,
         memory: memory,
         conversations: log,
+        auth: authorizer.store,
       ),
     );
     final loop = AgentLoop(
@@ -1157,11 +1212,26 @@ class AssistantChat extends Notifier<ChatState> {
   }
 
   /// 卡片上能按的东西接到对话上：按下做成了，记进过程。
-  void _hook(ToolRun run) {
-    for (final card in run.output?.cards ?? const <AssistantCard>[]) {
+  void _hook(ToolRun run) => _hookCards(run.output?.cards ?? const []);
+
+  void _hookCards(List<AssistantCard> cards) {
+    for (final card in cards) {
       if (_actionOf(card) case final CardAction action) action.onActed = (acted) => _acted(action, acted);
+      // 待确认卡片上勾了「始终允许」、办成了：记一条规则。
+      if (_pendingOf(card) case final PendingConfirm pending) {
+        pending.onConfirmed = (p) {
+          if (p.allow && p.scope != null) unawaited(ref.read(authSettingsProvider.notifier).addRule(p.scope!));
+        };
+      }
     }
   }
+
+  static PendingConfirm? _pendingOf(AssistantCard card) => switch (card) {
+        PendingBookingCard(:final booking) => booking.confirm,
+        CancelBookingCard(:final cancellation) => cancellation.pending,
+        HallFillCard(:final filling) => filling.pending,
+        _ => null,
+      };
 
   /// 把没查到的那一步再跑一次。取到了，过程行恢复正常、结果卡补上；下一问时告诉模型
   /// 这一次取到了什么（历史里那次失败的结果不改写）。
@@ -1214,9 +1284,18 @@ class AssistantChat extends Notifier<ChatState> {
   /// 同一个对象（一份申请）可能出现在几问的卡片里，接到最后一次出现它的那一问上。
   void _acted(CardAction action, CardActed acted) {
     _unreported.add(acted.modelNote);
+    // 待确认卡片上按了「预约」：约成后换上的卡（能撤销、要接着填的申请）也要接上。
+    if (action case PendingBooking(:final ToolOutput result)) _hookCards(result.cards);
+    // 办成了的记进核对记录：之后的核对知道已经办过什么。「暂不」与确认声明不是办理。
+    switch (acted.kind) {
+      case CardActionKind.declined || CardActionKind.declare:
+        break;
+      default:
+        _authorizer?.executed(acted.done ?? acted.modelNote);
+    }
     int? at;
     for (final (i, turn) in state.turns.indexed) {
-      if (turn is ReplyTurn && turn.cards.any((c) => identical(_actionOf(c), action))) at = i;
+      if (turn is ReplyTurn && turn.cards.any((c) => _actionsOf(c).any((a) => identical(a, action)))) at = i;
     }
     // 卡片都在对话里，找不到就是对话已经换过：那张卡片不该还能按。
     if (at == null) throw StateError('按下的卡片不在当前对话里');
@@ -1226,10 +1305,22 @@ class AssistantChat extends Notifier<ChatState> {
     state = ChatState(turns: turns, history: state.history);
   }
 
+  /// 一张卡背后能按的东西，连同待确认的预约约成后换上的那几张卡里的。
+  Iterable<CardAction> _actionsOf(AssistantCard card) sync* {
+    if (_actionOf(card) case final CardAction action) yield action;
+    if (card case PendingBookingCard(booking: PendingBooking(:final ToolOutput result))) {
+      for (final inner in result.cards) {
+        yield* _actionsOf(inner);
+      }
+    }
+  }
+
   CardAction? _actionOf(AssistantCard card) => switch (card) {
         SpaceBookedCard(:final booking) => booking,
         CancelBookingCard(:final cancellation) => cancellation,
         HallFillCard(:final filling) => filling,
+        PendingBookingCard(:final booking) => booking,
+        DeclarationCard(:final declaration) => declaration,
         _ => null,
       };
 
@@ -1264,13 +1355,16 @@ class AssistantChat extends Notifier<ChatState> {
     for (final turn in state.turns) {
       if (turn is ReplyTurn) {
         for (final card in turn.cards) {
-          _actionOf(card)?.onActed = null;
+          for (final action in _actionsOf(card)) {
+            action.onActed = null;
+          }
         }
       }
     }
     _refs = RefTable();
     _campus = CampusSession();
     _box = null;
+    _authorizer = null;
     _measured = null;
     _conversation = null;
     _fillings.dispose();

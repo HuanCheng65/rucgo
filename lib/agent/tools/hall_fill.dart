@@ -1,5 +1,6 @@
 import '../../systems/hall/form.dart';
 import '../../systems/hall/hall.dart';
+import '../authorization.dart';
 import '../hall_filling.dart';
 import '../results.dart';
 import '../tool.dart';
@@ -11,6 +12,9 @@ class HallFillTool extends AgentTool {
 
   @override
   bool get writes => true;
+
+  @override
+  Consequence get consequence => Consequence.draft;
 
   @override
   String get name => 'hall_fill';
@@ -28,13 +32,13 @@ class HallFillTool extends AgentTool {
       '各栏的来源：source 为 system 的由系统带出（可推断），不能改；source 为 default 的是表上的默认值，用户没说不用改；'
       '其余栏（用户给）只填用户说过的内容，不要编，事由、电话、日期这类用户没说的就空着。'
       '选项后面的 reveals 是选了它会多出来的栏，可以据此一并问清。'
-      'confirmations 是「本人承诺」这类声明，不用填也不用问：卡片上会列出原文，用户按「提交申请」即确认。'
+      'confirmations 是「本人承诺」这类声明，不用填也不用问。须知与声明没确认过的，App 会在回复下方放一张确认卡，由用户按「确认」，不挡着你接着填；提交要等用户确认以后。'
       'attachments 是要上传的附件（picked 是用户已选的文件数）：由用户在卡片上选文件，按「提交申请」时才上传，'
       '助手不能填、也看不到文件内容，不要向用户要文件。告诉用户要准备哪些文件（required 的不选交不了），格式和大小照 format、size 说；'
       'attachments_cleared 是因重复表的行改过而要重新选文件的位置。'
       'missing 是还空着的必填栏（不含附件）：ask 为 ask_user 的有固定选项，用 ask_user 拿这些选项问；ask 为 ask 的要用户写，'
       '直接在回答里问，也可以留给用户在卡片上补（重复表在卡片上改不了，要问用户）。problems 是表上规则给出的问题（如某行缺项、字数不够），要改正。'
-      '回复下方会显示申请卡，提交要用户在卡片上按「提交申请」。'
+      '回复下方会显示申请卡。只填不交：用户要求提交时再调用 hall_submit。'
       '分两步的事项（step 写明第几步）：第一步只是选办理类型（如选学生组织、选住宿或退宿），按用户的话选好后带 step 为 next 交上第一步，'
       '结果换成第二步的整张表，照常填，由用户在卡片上提交。交第一步不会发起申请。推进前先在回复里用一句话说明第一步选了什么；'
       '用户要改第一步的选择时带 step 为 back 退回第一步（同一次调用里的 fields 填在退回后的第一步上），再带 next 推进。'
@@ -96,7 +100,7 @@ class HallFillTool extends AgentTool {
     final fillings = context.fillings;
     var filling = fillings.open(matter.id);
     if (filling == null) {
-      filling = await HallFilling.start(matter, context.data);
+      filling = await HallFilling.start(matter, context.data, auth: context.auth);
       fillings.add(filling);
     }
     final step = switch (args.raw['step']) {
@@ -166,6 +170,13 @@ class HallFillTool extends AgentTool {
     filling.listed = true;
     final card = HallFillCard(filling, filling.version);
     final id = context.refs.name('ap', matter.id);
+    // 须知与声明没确认过（或条件须知出现、原文变了）：放一张确认卡，同一份原文只放一次。
+    await filling.refreshDeclared();
+    final declaration = !filling.declared && filling.declarationShown != filling.declarationDigest
+        ? DeclarationCard(HallDeclaration(filling: filling, auth: context.auth))
+        : null;
+    if (declaration != null) filling.declarationShown = filling.declarationDigest;
+    final declarationId = declaration == null ? null : context.refs.name('dc', filling.declarationDigest);
     return ToolOutput(
       data: {
         'matter': matter.name,
@@ -195,11 +206,16 @@ class HallFillTool extends AgentTool {
         if (rules.isNotEmpty) 'problems': rules,
         if (problems.isNotEmpty) 'not_filled': problems,
         if (notes.isNotEmpty) 'form_messages': notes,
-        'view': viewLine(ViewLayout.group, [id]),
-        'next': '回复下方已放好申请卡，各栏和各行的取值卡上都列着，回答里不要再逐项复述，只说卡上没有的（还缺什么、要用户定什么）。用户确认内容后在卡片上按「提交申请」才会提交；缺的栏可以在卡片上补，重复表只能由你按用户的话填${attachments.isEmpty ? '' : '；附件由用户在卡片上选文件，你只需说明要准备哪些'}。',
+        if (declaration != null)
+          'declarations': '这个事项的须知与本人声明（${filling.declarationItems.length} 条）已放进回复下方的确认卡，由用户按「确认」。不用问，也不用等，接着填；提交要等用户确认以后。'
+        else if (filling.declarationItems.isNotEmpty && filling.declared)
+          'declarations': '须知与本人声明用户已经确认过。',
+        'view': viewLine(ViewLayout.group, [id, ?declarationId]),
+        'next': '回复下方已放好申请卡，各栏和各行的取值卡上都列着，回答里不要再逐项复述，只说卡上没有的（还缺什么、要用户定什么）。'
+            '这一步只是填写，没有提交；用户要求提交时调用 hall_submit。缺的栏可以在卡片上补，重复表只能由你按用户的话填${attachments.isEmpty ? '' : '；附件由用户在卡片上选文件，你只需说明要准备哪些'}。',
       },
-      cards: [card],
-      items: {id: FillingItem(card)},
+      cards: [card, ?declaration],
+      items: {id: FillingItem(card), if (declaration != null) declarationId!: DeclarationItem(declaration)},
     );
   }
 }
@@ -333,21 +349,27 @@ Future<List<String>> _problems(HallFilling filling) async {
   }.toList();
 }
 
-/// 把申请交给用户提交。模型不能自己提交：这里只检查能不能交、把卡片再放一次，真正
-/// 的提交由卡片上的「提交申请」按钮触发。
-class HallSubmitTool extends AgentTool {
+/// 提交 hall_fill 填好的申请。提交撤不回，授权关按撤不回的操作处理：放行就直接提交、
+/// 结果卡是回执；否则做成待确认卡片，用户按「提交申请」才交。
+///
+/// 授权之前先挡下几种情况（不算一步办理，不过授权关）：还有空着的必填栏或拦提交的
+/// 问题；须知与声明还没确认；第一次报出只提醒的问题（让助手先补）。同一事项第一次通过
+/// 助手提交，一律先给预览卡，由用户按。
+class HallSubmitTool extends WriteTool {
   const HallSubmitTool();
 
   @override
-  bool get writes => true;
+  Consequence get consequence => Consequence.irreversible;
 
   @override
   String get name => 'hall_submit';
 
   @override
-  String get description => '用户说要提交 hall_fill 填好的申请时调用。它不会直接提交：'
-      '会在回复下方放出申请卡，由用户核对后按「提交申请」。还有空着的必填栏或表上的问题时会列出来，先问用户补齐。'
-      '不要说已经提交。';
+  String get description => '提交 hall_fill 填好的申请。用户明确要求提交（「提交吧」「直接交」）时才调用；用户只说填一下的，不要调用。'
+      '是否要用户先在卡片上确认由 App 决定，你照用户的要求调用即可：结果里 submitted 为 true 是已提交（回复下方是回执卡）；'
+      '有 waiting_for_user 是放到了待确认卡片上，用户按「提交申请」才提交，照结果如实说，不要说已经提交。'
+      '还有空着的必填栏、表上的问题、没确认的须知与声明时不会提交，结果会列出来：必填栏问用户补齐，'
+      'warnings 是只提醒、不拦提交的问题，按用户说过的话能补的用 hall_fill 补好再调用，要用户提供信息的问用户，用户要照现状提交的再调用一次。';
 
   @override
   Map<String, Object?> get parameters => {
@@ -367,39 +389,131 @@ class HallSubmitTool extends AgentTool {
       HallSubmitTopic(switch (args.string('matter')) { final String ref => context.refs.peek<HallMatter>(ref)?.name, null => null });
 
   @override
-  Future<ToolOutput> run(ToolArgs args, ToolContext context) async {
+  Future<Prepared> prepare(ToolArgs args, ToolContext context) async {
     final ref = args.string('matter') ?? (throw const ToolArgumentError('matter 必填'));
     final matter = context.refs.get<HallMatter>(ref, '事项');
     final filling = context.fillings.open(matter.id) ??
         (throw const ToolArgumentError('这个事项还没有填过，先用 hall_fill 填写'));
     if (!filling.lastStep) {
       throw ToolArgumentError('「${matter.name}」还在「${filling.stepName}」这一步，不能提交。'
-          '先用 hall_fill 带 step 为 next 交上这一步，在最后一步填好后再让用户提交。');
+          '先用 hall_fill 带 step 为 next 交上这一步，在最后一步填好后再提交。');
     }
+    final id = context.refs.name('ap', matter.id);
+    HallFillCard card() {
+      filling.version++;
+      return HallFillCard(filling, filling.version);
+    }
+
+    NoAction hold(Map<String, Object?> data, {List<AssistantCard> extra = const [], Map<String, ViewItem> items = const {}}) {
+      final c = card();
+      return NoAction(ToolOutput(
+        items: {id: FillingItem(c), ...items},
+        data: {'submitted': false, 'view': viewLine(ViewLayout.group, [id, ...items.keys]), ...data},
+        cards: [c, ...extra],
+      ));
+    }
+
     final missing = [
       for (final f in filling.missing) f.label,
       for (final t in filling.missingTables) t.label,
     ];
     final files = [for (final a in filling.missingAttachments) filling.attachmentLabel(a)];
-    final problems = await _problems(filling);
-    filling.version++;
-    final card = HallFillCard(filling, filling.version);
-    final id = context.refs.name('ap', matter.id);
-    return ToolOutput(
-      items: {id: FillingItem(card)},
-      data: {
-        'view': viewLine(ViewLayout.group, [id]),
+    final found = await _found(filling);
+    final blocking = [for (final p in found) if (p.blocking) p.message];
+    if (missing.isNotEmpty || files.isNotEmpty || blocking.isNotEmpty) {
+      return hold({
         if (missing.isNotEmpty) 'missing': missing,
         if (files.isNotEmpty) 'missing_attachments': files,
-        if (problems.isNotEmpty) 'problems': problems,
-        'waiting_for_user': switch ((missing.isEmpty, files.isEmpty)) {
-          (true, true) => '申请卡已放在回复下方，用户核对后按「提交申请」才会提交。不要说已经提交。',
-          (true, false) => '还有必选的附件没选，「提交申请」按钮暂不可用。请用户在卡片上为这些附件选文件，选好后按「提交申请」。',
-          _ => '还有必填栏空着，「提交申请」按钮暂不可用。请用户补齐（普通栏可在卡片上点那一栏补填，重复表不行），'
+        if (blocking.isNotEmpty) 'problems': blocking,
+        'not_submitted': switch ((missing.isEmpty && blocking.isEmpty, files.isEmpty)) {
+          (true, false) => '还有必选的附件没选，没有提交。请用户在卡片上为这些附件选文件，选好后再提交。',
+          _ => '还有必填栏空着或表上的问题没改，没有提交。请用户补齐（普通栏可在卡片上点那一栏补填，重复表不行），'
               '或告诉你内容后用 hall_fill 填上${files.isEmpty ? '' : '；必选的附件由用户在卡片上选文件'}。',
         },
+      });
+    }
+    final warnings = [for (final p in found) if (!p.blocking) p.message];
+    final warned = warnings.join('\n');
+    if (warnings.isNotEmpty && filling.warned != warned) {
+      filling.warned = warned;
+      return hold({
+        'warnings': warnings,
+        'not_submitted': '表上有只提醒、不拦提交的问题，这次没有提交。能按用户说过的话补好的，用 hall_fill 补好再调用 hall_submit；'
+            '要用户提供信息的问用户；用户要照现状提交的，再调用一次 hall_submit。',
+      });
+    }
+    await filling.refreshDeclared();
+    if (!filling.declared) {
+      final declaration = DeclarationCard(HallDeclaration(filling: filling, auth: context.auth));
+      filling.declarationShown = filling.declarationDigest;
+      final declarationId = context.refs.name('dc', filling.declarationDigest);
+      return hold(
+        {
+          'not_submitted': '提交前要用户先确认这个事项的须知与本人声明，确认卡已放在回复下方。用户按「确认」以后再调用 hall_submit。',
+        },
+        extra: [declaration],
+        items: {declarationId: DeclarationItem(declaration)},
+      );
+    }
+    final settings = await context.auth.read();
+    final fields = [
+      for (final f in filling.fields)
+        if (!filling.isConfirmation(f) && !HallFilling.isAttachment(f))
+          if (filling.textOf(f) case final String value) '${f.label}=$value${f.editable ? '' : '（系统带出）'}',
+      for (final t in filling.tables)
+        if (filling.rowsOf(t).isNotEmpty) '${t.label} ${filling.rowsOf(t).length} 行',
+      for (final a in filling.attachments)
+        if (filling.filesOf(a).isNotEmpty) '${filling.attachmentLabel(a)}：${filling.filesOf(a).length} 个文件',
+    ];
+    final departments = matter.departments.join('、');
+    return WriteStep(
+      intent: '提交「${matter.name}」申请${departments.isEmpty ? '' : '（交给$departments审核）'}，提交后撤不回；各栏：${fields.join('；')}',
+      scope: AllowScope(tool: name, key: 'matter:${matter.id}', action: AllowAction.submit, subject: matter.name),
+      // 同一事项第一次通过助手提交：先给预览卡，由用户按。
+      needsUser: !settings.submitted.contains(matter.id),
+      execute: () async {
+        await filling.confirmAll();
+        await filling.submit(pressed: false);
+        final c = card();
+        return ToolOutput(
+          items: {id: FillingItem(c)},
+          data: {
+            'submitted': true,
+            'receipt': '「${matter.name}」已提交${filling.number == null ? '' : '，申请号 ${filling.number}'}'
+                '${departments.isEmpty ? '' : '，等待$departments审核'}。回复下方是回执卡${filling.canRevoke ? '，卡上可以撤回' : ''}。',
+            'view': viewLine(ViewLayout.group, [id]),
+          },
+          cards: [c],
+        );
       },
-      cards: [card],
+      card: (confirm) {
+        filling.pending = confirm;
+        final c = card();
+        return ToolOutput(
+          items: {id: FillingItem(c)},
+          data: {
+            'submitted': false,
+            'waiting_for_user': '申请已放在回复下方的待确认卡片上，用户核对后按「提交申请」才会提交。不要说已经提交。',
+            'view': viewLine(ViewLayout.group, [id]),
+          },
+          cards: [c],
+        );
+      },
     );
   }
+}
+
+/// 表上规则给出的问题（声明在卡片上确认，不算）。空着的必填栏另外列，不在这里。
+Future<List<({String message, bool blocking})>> _found(HallFilling filling) async {
+  final declared = {for (final f in filling.confirmations) f.field.key};
+  final found = await filling.problems(
+    missing: (_) => '',
+    missingInRow: (row, label) => '第 $row 行的「$label」还空着',
+    tooShort: (label, count) => '「$label」至少 $count 个字',
+    tooLong: (label, count) => '「$label」至多 $count 个字',
+  );
+  return [
+    for (final p in found)
+      if (p.message.isNotEmpty && !declared.contains(p.key)) (message: p.message, blocking: p.blocking),
+  ];
 }

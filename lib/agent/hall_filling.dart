@@ -1,11 +1,15 @@
-/// 助手代填的一份办事大厅申请：草稿在规则引擎里，提交要用户在卡片上按。
+/// 助手代填的一份办事大厅申请：草稿在规则引擎里；提交由授权关决定直接交还是放到卡片上
+/// 由用户按（见 `HallSubmitTool`）。
 ///
 /// 走的是原生填写页的那一套（start-data 预填、规则引擎、数据源），只是不画整张表：
 /// 模型按栏目名给值，这里换成各种控件的取值写进草稿；用户在卡片上补填缺的几栏，
-/// 读完须知，按「提交申请」才真正提交。
+/// 读完须知后提交。
 library;
 
+import 'dart:async';
 import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 
 import '../systems/hall/engine.dart';
 import '../systems/hall/form.dart';
@@ -13,6 +17,7 @@ import '../systems/hall/form_draft.dart';
 import '../systems/hall/hall.dart';
 import 'actions.dart';
 import 'assistant_data.dart';
+import 'authorization.dart';
 import 'tool.dart';
 
 /// 助手能填的栏。附件由用户在卡片上选文件（见 [HallFillAttachment]）；图片栏只在
@@ -150,7 +155,8 @@ class AttachmentTooLarge extends AttachmentRefusal {
   final int megabytes;
 }
 
-enum HallFillState { filling, submitting, submitted }
+/// 一份申请到了哪一步。先后有序：[HallFillings.open] 只认提交完成以前的。
+enum HallFillState { filling, submitting, submitted, revoking, revoked }
 
 /// 分步骤事项里已经走过的一步：步骤名，加上这一步选了什么（栏目名 → 取值）。
 class HallFillStep {
@@ -171,10 +177,29 @@ enum HallAdvance {
 
 /// 一份正在填的申请。一段对话里同一个事项只有一份，模型再调 hall_fill 时接着填。
 class HallFilling extends CardAction {
-  HallFilling._(this.matter, this._launch, this._draft, this._data, this.reserveId);
+  HallFilling._(this.matter, this._launch, this._draft, this._data, this.reserveId, this._auth);
 
   final HallFormMatter matter;
   final AssistantData _data;
+
+  /// 授权设置：提交后记下这个事项提交过、确认过的声明。
+  final AuthStore _auth;
+
+  /// 授权关把提交做成了待确认卡片：卡上有「暂不提交」与「始终允许」。用户按了提交或
+  /// 暂不提交以后清掉。
+  PendingConfirm? pending;
+
+  /// 须知与本人声明已经确认过（这一份原文）。
+  bool declared = false;
+
+  /// 上次 hall_submit 报给模型的只提醒的问题：模型补不了、再调一次时照现状提交。
+  String? warned;
+
+  /// 已经放过确认卡的那份须知与声明（摘要）：同一份不再放第二张。
+  String? declarationShown;
+
+  /// 提交后在「我的申请」里认出的那一条；认不出为空。
+  HallApplication? application;
 
   /// 约空间后要填的申请表：那次预约的预约号。表单的数据源凭它取回约下的资源与时段，
   /// 提交时一并带上；单独办的事项为空。
@@ -225,7 +250,64 @@ class HallFilling extends CardAction {
   bool listed = false;
 
   @override
-  bool get busy => state == HallFillState.submitting || _stepping;
+  bool get busy => state == HallFillState.submitting || state == HallFillState.revoking || _stepping;
+
+  /// 须知与本人声明的原文：须知的标题与正文、声明的文字，按表上的先后。
+  List<({String title, String content})> get declarationItems => [
+        for (final n in notices) (title: n.title, content: n.content),
+        for (final f in confirmations)
+          (title: f.label, content: confirmationText(f) == f.label ? '' : optionsOf(f).single.name),
+      ];
+
+  /// 须知与声明原文的摘要：用户确认过的按事项与它记下，原文变了要重新确认。
+  String get declarationDigest =>
+      sha256.convert(utf8.encode(jsonEncode([for (final i in declarationItems) [i.title, i.content]]))).toString();
+
+  DeclarationRecord get declarationRecord =>
+      DeclarationRecord(matterId: matter.id, matter: matter.name, digest: declarationDigest, added: DateTime.now());
+
+  /// 按存着的确认记录更新 [declared]。条件须知出现、原文变了，就又是没确认过的。
+  Future<void> refreshDeclared() async {
+    final settings = await _auth.read();
+    declared = declarationItems.isEmpty || settings.declared(matter.id, declarationDigest);
+  }
+
+  /// 提交成功后撤回：申请在「我的申请」里认出来了、服务端允许撤回、还在审批中。
+  bool get canRevoke => state == HallFillState.submitted && (application?.revocable ?? false) && application!.ongoing;
+
+  /// 撤回刚提交的申请。失败时回到已提交，把错误抛给界面。
+  Future<void> revoke() async {
+    final app = application;
+    if (app == null || !canRevoke) return;
+    state = HallFillState.revoking;
+    notifyListeners();
+    try {
+      await _data.hallRevoke(app.instId);
+    } on Object {
+      state = HallFillState.submitted;
+      notifyListeners();
+      rethrow;
+    }
+    state = HallFillState.revoked;
+    notifyListeners();
+    onActed?.call(CardActed(
+      kind: CardActionKind.revokeApplication,
+      modelNote: '用户在卡片上按了「撤回」，「${matter.name}」的申请（申请号 ${app.instId}）已撤回。',
+    ));
+  }
+
+  /// 待确认卡片上按了「暂不提交」：申请留着，可以接着改。
+  void decline() {
+    final confirm = pending;
+    if (confirm == null || state != HallFillState.filling) return;
+    pending = null;
+    confirm.decline();
+    notifyListeners();
+    onActed?.call(CardActed(
+      kind: CardActionKind.declined,
+      modelNote: '用户在待确认卡片上按了「暂不提交」，「${matter.name}」没有提交，申请表还在，可以接着改。',
+    ));
+  }
 
   /// 分两步以上填写。只有一步的「分步骤」就是普通的表。
   bool get stepped => launch.stepNames.length > 1;
@@ -245,14 +327,15 @@ class HallFilling extends CardAction {
   /// 只有一步的「分步骤」事项就是普通的表：提交一次就办完（语料里 391–395、356）。
   /// 真正分两步的，服务端记着走到了哪一步，取到的就是那一步：多半是第一步，上回
   /// 推进了没办完的直接是后面的步骤，照样接着填、也能退回。
-  static Future<HallFilling> start(HallFormMatter matter, AssistantData data, {int? reserveId}) async {
+  static Future<HallFilling> start(HallFormMatter matter, AssistantData data,
+      {int? reserveId, required AuthStore auth}) async {
     if (matter.pcOnly) {
       throw const ToolUnavailable('这个事项只能在电脑端网页发起。请告诉用户在电脑上办理。');
     }
     final launch = await data.hallLaunch(matter, reserveId: reserveId);
     _checkForms(launch);
     final draft = await data.hallDraft(launch);
-    final filling = HallFilling._(matter, launch, draft, data, reserveId);
+    final filling = HallFilling._(matter, launch, draft, data, reserveId, auth);
     try {
       await filling._ready();
     } on Object {
@@ -917,11 +1000,12 @@ class HallFilling extends CardAction {
     ];
   }
 
-  /// 提交。只由卡片上的按钮调用。
+  /// 提交。卡片上的按钮按下时 [pressed] 为真：做成后经 [onActed] 记进过程、告诉模型；
+  /// 授权关放行、由 hall_submit 直接提交时为假，结果由那次调用交给模型。
   ///
   /// 提交前先记下「我的申请」里已有的那些：提交接口不回流程号，提交后多出来的那一条
   /// 才是这一份。记不下（取不到列表）就不提交，把错误交给界面：用户再按一次即可。
-  Future<void> submit() async {
+  Future<void> submit({bool pressed = true}) async {
     if (state != HallFillState.filling) return;
     if (!lastStep) throw StateError('${matter.name} 还在第 ${launch.step + 1} 步，不能提交');
     state = HallFillState.submitting;
@@ -947,13 +1031,26 @@ class HallFilling extends CardAction {
         for (final a in await _data.hallApplications())
           if (a.appId == matter.id && !before.contains(a.instId)) a,
       ];
-      if (added.length == 1) number = '${added.single.instId}';
+      if (added.length == 1) {
+        application = added.single;
+        number = '${added.single.instId}';
+      }
     } on Object {
       number = null;
     }
     state = HallFillState.submitted;
     release();
     notifyListeners();
+    // 提交时卡片上列着须知与声明，按下即确认：记下来，下次同一份原文不再单独确认。
+    // 也记下这个事项提交过：之后同一事项不必先给预览卡。已经交上去了，这两笔记不下也
+    // 不能说提交失败：不等它们，出错交给 Zone 的错误处理报出来。
+    if (declarationItems.isNotEmpty) unawaited(_auth.declare(declarationRecord));
+    declared = true;
+    unawaited(_auth.markSubmitted(matter.id));
+    final confirm = pending;
+    pending = null;
+    confirm?.confirmed();
+    if (!pressed) return;
     onActed?.call(CardActed(
       kind: CardActionKind.submitApplication,
       modelNote: '用户在卡片上按了「提交申请」，「${matter.name}」已提交${number == null ? '' : '，申请号 $number'}，'
@@ -1125,7 +1222,7 @@ class HallFillings {
 
   /// 这个事项还没提交的那一份。提交了的不再接着填：再填同一个事项就重新起一份。
   HallFilling? open(int matterId) =>
-      _all.where((f) => f.matter.id == matterId && f.state != HallFillState.submitted && !f.stale).lastOrNull;
+      _all.where((f) => f.matter.id == matterId && f.state.index <= HallFillState.submitting.index && !f.stale).lastOrNull;
 
   void add(HallFilling filling) => _all.add(filling);
 
@@ -1210,4 +1307,46 @@ Map<String, dynamic> matchCountry(HallFormField field, List<Map<String, dynamic>
   if (near.length == 1) return near.single;
   if (near.isEmpty) throw ToolArgumentError('$name里没有「$text」，请写国家或地区的中文全称');
   throw ToolArgumentError('$name里「$text」对得上 ${near.length} 个：${[for (final c in near.take(8)) c['name']].join('、')}，请写全称');
+}
+
+enum DeclarationState { pending, confirming, confirmed }
+
+/// 一个事项的须知与本人声明，放在对话里的确认卡上等用户按「确认」。不挡着助手接着填
+/// 表，只有提交要等它确认完。确认后按事项与原文摘要记在本机，原文不变就不再问。
+class HallDeclaration extends CardAction {
+  HallDeclaration({required this.filling, required this._auth})
+      : items = filling.declarationItems,
+        record = filling.declarationRecord;
+
+  final HallFilling filling;
+  final AuthStore _auth;
+
+  /// 放卡片时的原文。之后表上又出现条件须知的，另放一张。
+  final List<({String title, String content})> items;
+  final DeclarationRecord record;
+
+  DeclarationState state = DeclarationState.pending;
+
+  @override
+  bool get busy => state == DeclarationState.confirming;
+
+  Future<void> confirm() async {
+    if (state != DeclarationState.pending) return;
+    state = DeclarationState.confirming;
+    notifyListeners();
+    try {
+      await _auth.declare(record);
+    } on Object {
+      state = DeclarationState.pending;
+      notifyListeners();
+      rethrow;
+    }
+    state = DeclarationState.confirmed;
+    if (filling.declarationDigest == record.digest) filling.declared = true;
+    notifyListeners();
+    onActed?.call(CardActed(
+      kind: CardActionKind.declare,
+      modelNote: '用户在卡片上确认了「${filling.matter.name}」的须知与本人声明（${items.length} 条）。',
+    ));
+  }
 }

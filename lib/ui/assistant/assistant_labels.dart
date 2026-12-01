@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 
 import '../../agent/actions.dart';
+import '../../agent/authorization.dart';
 import '../../agent/campus/session.dart';
 import '../../agent/llm_client.dart';
 import '../../agent/results.dart';
@@ -106,6 +107,20 @@ String actionDone(L10n l10n, CardActionKind kind) => switch (kind) {
       CardActionKind.submitApplication => l10n.assistantActionSubmit,
       CardActionKind.changePurpose => l10n.assistantActionPurpose,
       CardActionKind.swapRoom => l10n.assistantActionSwap,
+      CardActionKind.confirmBooking => l10n.assistantActionBook,
+      CardActionKind.declined => l10n.assistantActionDeclined,
+      CardActionKind.declare => l10n.assistantActionDeclare,
+      CardActionKind.revokeApplication => l10n.assistantActionRevoke,
+    };
+
+/// 授权关拦下一步时，时间线里这一步下面那一行（警示色）。
+String authNote(L10n l10n, AuthNote note) => switch (note) {
+      AuthNote(kind: AuthNoteKind.denied, detail: final String d) => l10n.assistantAuthDenied(d),
+      AuthNote(kind: AuthNoteKind.denied) => l10n.assistantAuthDeniedPlain,
+      AuthNote(kind: AuthNoteKind.checkFailed, detail: final String d) => l10n.assistantAuthCheckFailed(d),
+      AuthNote(kind: AuthNoteKind.checkFailed) => l10n.assistantAuthCheckFailedPlain,
+      AuthNote(kind: AuthNoteKind.limit) => l10n.assistantAuthLimit,
+      AuthNote(kind: AuthNoteKind.refused) => l10n.assistantAuthRefused,
     };
 
 String _day(L10n l10n, DateTime? date) {
@@ -118,6 +133,8 @@ String _day(L10n l10n, DateTime? date) {
 String? stepSummary(L10n l10n, StepView step) {
   final run = step.run;
   if (run == null) return null;
+  // 被授权关拦下的一步另有警示色的一行（[authNote]），这里不再写「未完成」。
+  if (run.auth != null && run.output == null) return null;
   final output = run.output;
   if (output == null) return l10n.assistantStepFailed;
   // 记住的那一步，下面一行就是记住的内容。

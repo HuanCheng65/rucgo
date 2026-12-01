@@ -93,6 +93,10 @@ enum AgentLimit {
 
   /// 同一个工具、同样的参数连着 [AgentLoop.repeatLimit] 轮都要调。
   repeated,
+
+  /// 授权关的核对连续或累计没通过的次数到了上限，最后那一步已做成待确认卡片（见
+  /// `Authorizer`）。
+  checks,
 }
 
 /// 这一问结束。
@@ -283,7 +287,7 @@ class AgentLoop {
       final runs = <String, ToolRun>{};
       final all = Future.wait([
         for (final call in unique)
-          tools.run(call).then((run) {
+          tools.run(call, cancelled: cancelled).then((run) {
             runs[call.id] = run;
             if (!finished.isClosed) finished.add(StepFinished(call.id, run));
           }),
@@ -306,7 +310,11 @@ class AgentLoop {
       ];
       working.addAll(committed);
       yield AgentCommitted(committed, usage: end.usage);
-      if (round + 1 >= maxRounds) limit = AgentLimit.rounds;
+      if (runs.values.any((r) => r.halt)) {
+        limit = AgentLimit.checks;
+      } else if (round + 1 >= maxRounds) {
+        limit = AgentLimit.rounds;
+      }
     }
   }
 
@@ -315,6 +323,7 @@ class AgentLoop {
     final reason = switch (limit) {
       AgentLimit.rounds => '这一问已经调用了 $maxRounds 轮工具，达到上限',
       AgentLimit.repeated => '同一个工具已连续 $repeatLimit 次以完全相同的参数调用，最后一次未执行',
+      AgentLimit.checks => '要办理的操作多次没有通过核对，最后一步已转为待确认卡片，由用户决定',
     };
     return '（应用提示，不是用户说的）$reason，不能再调用工具。'
         '请根据上面已经查到的内容回答用户的问题，并说明还有哪些没有查到、为什么。';

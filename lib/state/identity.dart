@@ -6,6 +6,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../agent/authorization.dart' show AuthLog;
 import '../agent/memory.dart';
 import '../auth/session_manager.dart';
 import '../auth/session_store.dart';
@@ -23,6 +24,7 @@ import '../systems/smartcard/smartcard_repository.dart';
 import '../systems/undergraduate/undergraduate_repository.dart';
 import '../widgets/widget_snapshot.dart';
 import 'assistant.dart' show assistantMemoryProvider, conversationLogProvider;
+import 'authorization.dart' show authLogProvider, forgetAuthorization;
 import 'dependencies.dart';
 import 'snapshots.dart';
 import 'usage_log.dart';
@@ -71,6 +73,7 @@ final identitySwitchProvider = Provider<IdentitySwitch>(
     reminders: ref.watch(reminderSchedulerProvider),
     assistantMemory: ref.watch(assistantMemoryProvider),
     conversations: ref.watch(conversationLogProvider),
+    authLog: ref.watch(authLogProvider),
     calendar: ref.watch(calendarEngineProvider),
     preferences: ref.watch(preferencesProvider),
     snapshots: ref.watch(snapshotStoreProvider),
@@ -98,6 +101,7 @@ class IdentitySwitch {
     required this.reminders,
     required this.assistantMemory,
     required this.conversations,
+    required this.authLog,
     required this.calendar,
     required this.preferences,
     required this.snapshots,
@@ -125,6 +129,10 @@ class IdentitySwitch {
   /// 号）不删。
   final MemoryStore assistantMemory;
   final ConversationLog conversations;
+
+  /// 助手的授权记录（始终允许的规则、确认过的声明、提交过的事项）与判断日志：是这个
+  /// 人的同意，退出时删掉；与记忆一样，换身份不删。办理方式与核对模型是偏好，留着。
+  final AuthLog authLog;
 
   /// 换成 [identity]。
   ///
@@ -157,6 +165,8 @@ class IdentitySwitch {
     await WidgetSnapshot.clear();
     await assistantMemory.clear();
     await conversations.clear();
+    await forgetAuthorization(preferences);
+    await authLog.clear();
     await forgetUsage(preferences);
     await snapshots?.clear();
   }

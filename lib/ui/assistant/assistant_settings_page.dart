@@ -15,11 +15,13 @@ import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/assistant.dart';
+import '../../state/authorization.dart';
 import '../../state/voice.dart';
 import '../../voice/speech_client.dart';
 import '../async_view.dart';
 import '../settings/settings_widgets.dart';
 import 'assistant_labels.dart';
+import 'authorization_page.dart';
 import 'voice_widgets.dart' show voiceFailure;
 
 /// 「助手设置」：服务商、接口地址、API Key、模型，语音输入，底部测试连接。
@@ -219,6 +221,8 @@ class _FormState extends ConsumerState<_Form> {
     });
     _notifier.save(_config);
     _voiceNotifier.save(_voice);
+    // 另选的核对模型是原来那家的，换了服务商就回到与助手相同。
+    ref.read(authSettingsProvider.notifier).setCheckModel(null);
     _fetchModels();
   }
 
@@ -626,13 +630,17 @@ class _FormState extends ConsumerState<_Form> {
               ),
             ],
           ),
-          // 撤不回的两样每次都要在卡片上按一下，这是定死的，只说明、不能改。
+          // 办理方式、始终允许、核对模型在「授权」一页里。
           SettingsGroup(
-            label: l10n.assistantSettingsConfirm,
-            footer: l10n.assistantSettingsConfirmNote,
             children: [
-              RucFieldRow(label: l10n.assistantConfirmCancelRow, value: l10n.assistantConfirmEvery),
-              RucFieldRow(label: l10n.assistantConfirmSubmitRow, value: l10n.assistantConfirmEvery),
+              SettingsTile(
+                title: l10n.authTitle,
+                value: switch (ref.watch(authSettingsProvider)) {
+                  AsyncData(:final value) => authModeName(l10n, value.mode),
+                  _ => null,
+                },
+                onTap: () => AuthorizationPage.open(context),
+              ),
             ],
           ),
         ],
