@@ -178,7 +178,7 @@ class ActivityJoinTool extends WriteTool {
     final kind = detail.type.kind;
     final kindName = names[kind];
     final tail = phone.length > 4 ? phone.substring(phone.length - 4) : phone;
-    final lines = [activity.time, if (activity.location.isNotEmpty) activity.location];
+    final lines = [cardSpan(activity.begin, activity.end), if (activity.location.isNotEmpty) activity.location];
     // 按钮上的字照学校给的写：「候补报名」不是「报名」。
     final label = state.label;
     Future<ToolOutput> join() async {

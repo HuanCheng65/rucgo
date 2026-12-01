@@ -28,3 +28,12 @@ Iterable<DateTime> daysBetween(DateTime from, DateTime to) sync* {
 
 /// 一段文字太长时截断，给模型的摘要用。
 String clip(String text, int max) => text.length <= max ? text : '${text.substring(0, max)}…';
+
+/// 卡片上给人看的日子：「12月3日 周四」（设计规范第七章的写法），不是给模型的 [ymd]。
+String cardDay(DateTime d) => '${d.month}月${d.day}日 ${weekdayName(d)}';
+
+/// 卡片上给人看的一段时间：「12月3日 周四 14:00–16:00」，跨天的两头都写日子。
+String cardSpan(DateTime from, DateTime to) {
+  final sameDay = from.year == to.year && from.month == to.month && from.day == to.day;
+  return sameDay ? '${cardDay(from)} ${hm(from)}–${hm(to)}' : '${cardDay(from)} ${hm(from)} – ${cardDay(to)} ${hm(to)}';
+}

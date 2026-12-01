@@ -236,7 +236,7 @@ class VisitorBookTool extends WriteTool {
     final dayText = [for (final d in days) '${ymd(d)}（${weekdayName(d)}）'].join('、');
     final purposeText = purpose == otherPurpose ? '其他：$detail' : purpose;
     final lines = [
-      dayText,
+      [for (final d in days) cardDay(d)].join('、'),
       '${campus.name}${gates.isEmpty ? '' : ' · ${[for (final g in gates) g.name].join('、')}'}',
       '事由：$purposeText',
       if (chosenApprovers.isNotEmpty) '审批人：${[for (final a in chosenApprovers) a.name].join('、')}',
