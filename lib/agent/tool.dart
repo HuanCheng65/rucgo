@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 
 import '../net/http_client.dart';
+import '../systems/finance/finance_repository.dart';
 import '../systems/booking/booking.dart';
 import '../systems/reserve/reserve.dart';
 import '../systems/undergraduate/evaluation.dart';
@@ -90,6 +91,10 @@ abstract final class Sites {
   static const booking = 'booking';
   static const hall = 'hall';
   static const smartcard = 'smartcard';
+  static const finance = 'finance';
+
+  /// 食堂热度与体育场馆人流，不用登录的公开看板。
+  static const crowd = 'crowd';
 }
 
 // ---------------------------------------------------------------------------
@@ -282,6 +287,7 @@ String describeFailure(Object error) => switch (error) {
       BookingRejected(:final message) => '预约系统拒绝了请求：$message',
       JwRejected(:final message) => '教务系统拒绝了请求：$message',
       ReserveRejected(:final message) => '办事大厅拒绝了请求：$message',
+      CampusNetworkOnly() => '财务系统只在校园网里开放，现在连不上。请用户连上校园网后再问。',
       SiteUnreachable(:final host, :final reason, :final triedHttps) => '连不上 $host（$reason${triedHttps ? '，http 与 https 都试过' : ''}）。'
           '从用户现在的网络访问不了这个网站：可能它只在校园网里开放，也可能用户的网络断了；'
           '同一次里别的学校网站取得到时，问题在这个网站，重试没用，不要再读它的页面。'

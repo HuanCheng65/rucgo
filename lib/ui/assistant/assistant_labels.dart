@@ -9,6 +9,7 @@ import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
 import '../../state/assistant.dart';
 import '../../systems/booking/booking.dart';
+import '../../systems/finance/finance_repository.dart';
 import '../../systems/reserve/reserve.dart';
 import '../failure.dart';
 
@@ -31,7 +32,15 @@ String stepDone(L10n l10n, StepTopic topic) => switch (topic) {
       CampusSearchTopic() => l10n.assistantStepCampusSearch,
       CampusReadTopic(title: final String t) => l10n.assistantStepCampusReadDone(t),
       CampusReadTopic() => l10n.assistantStepCampusRead,
+      ExamsTopic(from: final DateTime f, to: final DateTime t) => l10n.assistantStepExamsRangeDone(_when(l10n, f, t)),
+      ExamsTopic() => l10n.assistantStepExamsDone,
+      CardTopic(month: final DateTime m) => l10n.assistantStepCardMonthDone(m),
       CardTopic() => l10n.assistantStepCardDone,
+      CreditProgressTopic() => l10n.assistantStepCreditDone,
+      CourseSearchTopic(query: final String q) => l10n.assistantStepCourseSearchDone(q),
+      CourseSearchTopic() => l10n.assistantStepCourseSearch,
+      FinanceTopic() => l10n.assistantStepFinanceDone,
+      CrowdTopic() => l10n.assistantStepCrowdDone,
       SpacesTopic(:final date) => l10n.assistantStepSpacesDone(_day(l10n, date)),
       ClassroomsTopic(:final date) => l10n.assistantStepClassroomsDone(_day(l10n, date)),
       HallSearchTopic(:final query) => l10n.assistantStepMatterDone(query),
@@ -79,6 +88,7 @@ String stepFailure(L10n l10n, StepView step) {
   return switch (run.error) {
     null => l10n.assistantStepFailed,
     SessionExpired() || SecondFactorRequired() => l10n.assistantStepNeedsLogin,
+    CampusNetworkOnly() => l10n.financeCampusOnly,
     // 连不上的是那一个网站，手机本身未必断网：写站点，不写「网络不可用」。后面带上
     // 底层给的原因（域名解析失败、连接超时……），分得清是哪一种连不上。
     SiteUnreachable(:final host, :final reason) => '${l10n.assistantStepUnreachable(host)} · $reason',
@@ -135,6 +145,11 @@ String? _count(L10n l10n, DataKind kind, int n) => switch (kind) {
       DataKind.matters => l10n.assistantCountMatters(n),
       DataKind.applications => l10n.assistantCountApplications(n),
       DataKind.messages => l10n.assistantCountMessages(n),
+      DataKind.creditRows => l10n.assistantCountCreditRows(n),
+      DataKind.offerings => l10n.assistantCountOfferings(n),
+      DataKind.fees => l10n.assistantCountFees(n),
+      DataKind.payouts => l10n.assistantCountPayouts(n),
+      DataKind.crowdPlaces => l10n.assistantCountCrowdPlaces(n),
       // 余额与电量只有一个数，数本身在结果卡上，摘要里写名字就够了。
       DataKind.balance || DataKind.power => kindName(l10n, kind),
     };
@@ -158,6 +173,11 @@ String kindName(L10n l10n, DataKind kind) => switch (kind) {
       DataKind.matters => l10n.assistantKindMatters,
       DataKind.applications => l10n.assistantKindApplications,
       DataKind.messages => l10n.assistantKindMessages,
+      DataKind.creditRows => l10n.assistantKindCreditRows,
+      DataKind.offerings => l10n.assistantKindOfferings,
+      DataKind.fees => l10n.assistantKindFees,
+      DataKind.payouts => l10n.assistantKindPayouts,
+      DataKind.crowdPlaces => l10n.assistantKindCrowdPlaces,
     };
 
 /// 一问没答完时写什么：模型服务的原话照样带上。

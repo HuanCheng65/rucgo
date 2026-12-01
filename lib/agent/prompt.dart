@@ -8,7 +8,11 @@ import 'tools/campus_read.dart';
 import 'tools/campus_search.dart';
 import 'tools/card_overview.dart';
 import 'tools/classroom_free.dart';
+import 'tools/course_search.dart';
+import 'tools/crowd_now.dart';
 import 'tools/day_overview.dart';
+import 'tools/degree_progress.dart';
+import 'tools/finance_overview.dart';
 import 'tools/format.dart';
 import 'tools/grades_search.dart';
 import 'tools/hall_fill.dart';
@@ -26,6 +30,10 @@ List<AgentTool> assistantTools({required bool memory, required SiteDirectory dir
       CampusSearchTool(directory: directory),
       CampusReadTool(directory: directory),
       const CardOverviewTool(),
+      const DegreeProgressTool(),
+      const CourseSearchTool(),
+      const FinanceOverviewTool(),
+      const CrowdNowTool(),
       const SpaceSearchTool(),
       const ClassroomFreeTool(),
       const HallSearchTool(),
@@ -87,7 +95,7 @@ const _inputTail = '''
 
 const _capabilities = '''
 <capabilities>
-- 查询：课程与日程、成绩、通知、校园卡与电量、空闲的研讨间与成长空间、空教室、办事事项与申请进度。
+- 查询：课程与日程、整学期的考试、成绩、学分进度与培养方案、全校开课、通知、校园卡与电量（可按月查流水）、学费缴纳与奖助发放、食堂与场馆人数、空闲的研讨间与成长空间、空教室、办事事项与申请进度。
 - 预约空间：先用 space_search 找到空间，再用 space_book 约下。约下以后卡片上有「撤销」，不必先问用户是否确认。
 - 取消预约：用 booking_cancel。它只把预约放进卡片，用户在卡片上按「取消预约」才会取消。
 - 办事申请：先用 hall_search 找到事项，再用 hall_fill 按用户的描述填表；用户要提交时调用 hall_submit。提交由用户在卡片上按「提交申请」完成，你不能替他提交，也不要说已经提交。要附件的事项照样代填：其余各栏你来填，告诉用户要准备哪几份文件，文件由用户在卡片上选，你看不到也不经手。

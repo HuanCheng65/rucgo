@@ -1,4 +1,5 @@
 import '../../systems/portal/schedule.dart';
+import '../../systems/undergraduate/exams.dart';
 import '../actions.dart';
 import '../results.dart';
 import '../tool.dart';
@@ -25,6 +26,8 @@ class DayOverviewTool extends AgentTool {
       '个人日程、考试、已有的预约（空间预约与成长空间）。'
       '问「今天有什么课」「明天几点上课」「这周有没有调课」「周五有考试吗」「我约了什么」时用。'
       '只给 date 查一天；给 from 和 to 查一段（最多 14 天）。都不给就查今天。'
+      '只查考试时（include 只给 exams）不限天数：问「这学期有哪些考试」「期末考试安排」时只给 include，不给日期，'
+      '列出学校已排的全部考试；给了日期就只列这段里的。'
       '某一类取不到时其余照样返回，缺的那类写在 missing 里。';
 
   @override
@@ -46,7 +49,10 @@ class DayOverviewTool extends AgentTool {
   @override
   Set<String> get sites => {Sites.portal, Sites.undergraduate, Sites.booking, Sites.hall};
 
-  (DateTime, DateTime) _range(ToolArgs args, DateTime today) {
+  /// 只要考试：考试一次就取回全部，不按天取，范围不设上限。
+  static bool _examsOnly(Set<String> parts) => parts.length == 1 && parts.single == 'exams';
+
+  (DateTime, DateTime) _range(ToolArgs args, DateTime today, {bool examsOnly = false}) {
     final date = args.date('date');
     final from = args.date('from');
     final to = args.date('to');
@@ -55,22 +61,34 @@ class DayOverviewTool extends AgentTool {
     final start = from ?? to!;
     final end = to ?? from!;
     if (end.isBefore(start)) throw const ToolArgumentError('to 不能早于 from');
-    if (end.difference(start).inDays >= maxDays) {
-      throw const ToolArgumentError('一次最多查 $maxDays 天，请把范围缩小或分几次查');
+    if (!examsOnly && end.difference(start).inDays >= maxDays) {
+      throw const ToolArgumentError('一次最多查 $maxDays 天，请把范围缩小或分几次查；只查考试时 include 只给 exams，不限天数');
     }
     return (start, end);
   }
 
+  /// 只查考试时的范围：给了日期按日期，都没给为空（全部）。
+  (DateTime, DateTime)? _examRange(ToolArgs args, DateTime today) =>
+      args.raw['date'] == null && args.raw['from'] == null && args.raw['to'] == null
+          ? null
+          : _range(args, today, examsOnly: true);
+
   @override
   StepTopic topic(ToolArgs args, ToolContext context) {
+    final parts = args.choices('include', _parts) ?? _parts;
+    if (_examsOnly(parts)) {
+      final range = _examRange(args, context.today);
+      return ExamsTopic(range?.$1, range?.$2);
+    }
     final (from, to) = _range(args, context.today);
     return DayTopic(from, to);
   }
 
   @override
   Future<ToolOutput> run(ToolArgs args, ToolContext context) async {
-    final (from, to) = _range(args, context.today);
     final parts = args.choices('include', _parts) ?? _parts;
+    if (_examsOnly(parts)) return _exams(context, _examRange(args, context.today));
+    final (from, to) = _range(args, context.today);
     final data = context.data;
     final missing = <Map<String, Object?>>[];
     final missingKinds = <DataKind>{};
@@ -254,6 +272,65 @@ class DayOverviewTool extends AgentTool {
       counts: counts,
       missing: missingKinds,
       cards: cards,
+    );
+  }
+
+  /// 只查考试：按日期排成一列，认不出日期的排在后面。[range] 为空是全部。
+  Future<ToolOutput> _exams(ToolContext context, (DateTime, DateTime)? range) async {
+    final List<(ExamBatch, List<Exam>)> batches;
+    try {
+      batches = await context.data.exams();
+    } on Object catch (error) {
+      return ToolOutput(
+        data: {'missing': [failureEntry('考试', error)]},
+        missing: {DataKind.exams},
+      );
+    }
+    final dated = <(DateTime, String, Map<String, Object?>)>[];
+    final undated = <Map<String, Object?>>[];
+    final items = <String, ViewItem>{};
+    for (final (batch, exams) in batches) {
+      for (final exam in exams) {
+        final day = _examDay(exam.time);
+        if (day != null && range != null && (day.isBefore(range.$1) || day.isAfter(range.$2))) continue;
+        final id = context.refs.name('ex', '${exam.course} ${exam.time}');
+        items[id] = ExamItem(course: exam.course, time: exam.time, place: exam.room, seat: exam.seat);
+        final entry = {
+          'id': id,
+          'course': exam.course,
+          if (day != null) 'date': '${ymd(day)}（${weekdayName(day)}）',
+          'time': exam.time,
+          'batch': batch.name,
+          'place': ?exam.room,
+          'seat': ?exam.seat,
+          if (exam.conflict) 'conflict': '与其他考试时间冲突',
+        };
+        if (day == null) {
+          undated.add(entry);
+        } else {
+          dated.add((day, exam.time, entry));
+        }
+      }
+    }
+    dated.sort((a, b) {
+      final byDay = a.$1.compareTo(b.$1);
+      return byDay != 0 ? byDay : a.$2.compareTo(b.$2);
+    });
+    final ids = [for (final (_, _, e) in dated) e['id']! as String, for (final e in undated) e['id']! as String];
+    final total = dated.length + undated.length;
+    return ToolOutput(
+      items: items,
+      data: {
+        if (range != null) 'range': '${ymd(range.$1)} 至 ${ymd(range.$2)}',
+        if (ids.isNotEmpty) 'view': viewLine(ViewLayout.list, ids, title: '考试安排'),
+        'exams': [for (final (_, _, e) in dated) e],
+        if (undated.isNotEmpty) 'exams_without_date': {'note': '学校系统给的考试时间里认不出日期，原样列出', 'items': undated},
+        if (total == 0)
+          'note': range == null
+              ? '学校系统里还没有排出考试'
+              : '这段时间里没有考试',
+      },
+      counts: {DataKind.exams: total},
     );
   }
 
