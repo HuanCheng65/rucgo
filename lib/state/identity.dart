@@ -184,7 +184,7 @@ class IdentitySwitch {
       keepHosts: {'cas.ruc.edu.cn', 'my.ruc.edu.cn', 'v.ruc.edu.cn'},
       storageOrigins: [Uri.parse('https://jw.ruc.edu.cn/')],
     );
-    sessions.forgetCredentials();
+    await sessions.forgetCredentials();
     smartcard.forgetLanding();
     // 上一个人的课、预约、活动的提醒不能在新身份下照响。
     await reminders.forgetIdentity();

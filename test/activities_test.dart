@@ -33,7 +33,7 @@ class _Sessions implements SessionManager {
   }
 
   @override
-  Future<Response<dynamic>> get(RemoteSystem system, Uri url, {List<String>? hops}) async {
+  Future<Response<dynamic>> get(RemoteSystem system, Uri url, {List<String>? hops, bool refresh = true}) async {
     expect(system, same(studentAffairsSystem));
     return _answer('GET', url);
   }

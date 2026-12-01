@@ -6,6 +6,7 @@ import '../net/http_client.dart';
 import 'credentials.dart';
 import 'request_signing.dart';
 import 'session_store.dart';
+import 'token_vault.dart';
 import 'topology.dart';
 
 /// 取数的唯一入口。
@@ -19,7 +20,12 @@ class SessionManager {
     required this.http,
     this.readStorage = readWebStorage,
     this.webView = true,
-  });
+    TokenVault? tokens,
+    this.walkWeb = walkInWebView,
+  }) : tokens = tokens ?? MemoryTokenVault();
+
+  /// 让 WebView 走一遍某个入口的办法，默认即 [walkInWebView]。见 [_rescue]。
+  final WebWalker walkWeb;
 
   final SessionStore store;
   final RucHttp http;
@@ -33,6 +39,9 @@ class SessionManager {
   /// 不必起 WebView。
   final StorageReader readStorage;
 
+  /// 从本地存储读到的凭据留一份在这里，见 [TokenVault]。
+  final TokenVault tokens;
+
   /// 已解析出的凭据请求头，按系统缓存。凭据失效时清掉，下次重新读取。
   final _headers = <SystemId, Map<String, String>>{};
 
@@ -43,14 +52,21 @@ class SessionManager {
   /// 已预置过 Cookie 的系统。
   final _seeded = <SystemId>{};
 
+  /// 正在取的凭据，按系统。并发的请求共用同一次，见 [_headersFor]。
+  final _pending = <SystemId, Future<Map<String, String>>>{};
+
+  /// 每次 [forgetCredentials] 加一。取凭据途中换了身份，取回来的是上一个人的，不能
+  /// 存下。
+  var _generation = 0;
+
   Future<Response<dynamic>> get(
     RemoteSystem system,
     Uri url, {
     List<String>? hops,
+    bool refresh = true,
   }) async {
     await _seed(system);
-    return _refreshOnce(system, () async {
-      final credential = await _headersFor(system);
+    return _refreshOnce(system, refresh: refresh, (credential) async {
       final signed = system.signer?.call(url, null);
       return http.fetch(
         signed?.url ?? url,
@@ -77,8 +93,7 @@ class SessionManager {
     Object body,
   ) async {
     await _seed(system);
-    return _refreshOnce(system, () async {
-      final credential = await _headersFor(system);
+    return _refreshOnce(system, (credential) async {
       final signed = _signBody(system, url, body);
       return http.postJson(
         signed?.url ?? url,
@@ -104,8 +119,7 @@ class SessionManager {
           '${system.id.name} 的请求要签名，表单编码这条路不签名');
     }
     await _seed(system);
-    return _refreshOnce(system, () async {
-      final credential = await _headersFor(system);
+    return _refreshOnce(system, (credential) async {
       return http.postForm(url, fields, system, headers: credential);
     });
   }
@@ -120,8 +134,7 @@ class SessionManager {
       throw ArgumentError.value('$url', 'url', '${system.id.name} 的请求要签名，上传这条路不签名');
     }
     await _seed(system);
-    return _refreshOnce(system, () async {
-      final credential = await _headersFor(system);
+    return _refreshOnce(system, (credential) async {
       return http.postMultipart(url, body, system, headers: credential);
     });
   }
@@ -150,42 +163,138 @@ class SessionManager {
   /// 只重试一次，且第二次失败照原样抛出：那才是真的没登录过，得让用户去登录。
   Future<T> _refreshOnce<T>(
     RemoteSystem system,
-    Future<T> Function() send,
-  ) async {
-    if (!webView) {
+    Future<T> Function(Map<String, String> credential) send, {
+    bool credential = true,
+    bool refresh = true,
+  }) async {
+    Future<T> attempt() async {
+      final used = credential ? await _headersFor(system) : const <String, String>{};
       try {
-        return await send();
-      } on SessionExpired {
-        _forgetRejected(system);
+        return await send(used);
+      } on SessionExpired catch (expired) {
+        await _forgetRejected(system, used, expired);
         rethrow;
       }
     }
 
+    if (!webView || !refresh) return attempt();
+
     try {
-      return await send();
+      return await attempt();
     } on SessionExpired catch (expired) {
-      // 缓存的凭据头是从旧登录态换来的，一并丢掉，重试时重新握手。
-      _forgetRejected(system);
       // 采集的是**失效的那一方**，不一定是本系统的认证方：微人大在校外先要过
       // WebVPN 网关，网关靠的是 CAS。只采微人大的，CAS 那份旧会话补不回来。
       await store.harvest(expired.provider.cookieOrigins);
     }
 
+    // 重试用的凭据若同样被拒，[attempt] 里一样作废，不会留在缓存里等下一次请求拿去用。
     try {
-      return await send();
-    } on SessionExpired {
-      // 重试用的凭据同样作废，不能留在缓存里等下一次请求拿去用。
-      _forgetRejected(system);
-      rethrow;
+      return await attempt();
+    } on SessionExpired catch (expired) {
+      if (!refresh || !await _rescue(expired.system)) rethrow;
     }
+    return attempt();
   }
 
-  /// 丢掉缓存的凭据头。凭据存在本地存储里的，还要记下被拒的那个值：本地存储
-  /// 里多半还是它，重读时不跳过就又拿回来了。
-  void _forgetRejected(RemoteSystem system) {
-    final headers = _headers.remove(system.id);
+  /// 登录页正停在统一身份认证的登录表单上，由登录页自己设。这时不让无头 WebView
+  /// 去走入口：它会打开同一个登录页、领一份新的会话 Cookie，两个 WebView 共用 Cookie，
+  /// 用户正在填的那张表单就对不上了。
+  bool loginFormOpen = false;
+
+  /// 正在进行的 [_rescue]，按系统。并发的请求共用一次。
+  final _rescues = <SystemId, Future<bool>>{};
+
+  /// 原生这边换不来会话时，让 WebView 自己走一遍这个系统的入口，把结果拿过来。
+  ///
+  /// **为什么还有这一步。**[_refreshOnce] 的头一次重试只是把 WebView 里的 CAS 登录态
+  /// 搬过来，再由原生自己去换票。可是 CAS 对原生发起的换票有时并不放行，而同一时刻
+  /// WebView 里明明登着：2026-12-01 内测，「我的预约」磁贴说需要登录，点进去数智人大
+  /// 网页里显示着姓名，登录页却一直说「尚未登录」。原生链停在哪里看不到，但 WebView
+  /// 是登录态的正本，让它替原生走这一趟最稳：
+  ///
+  /// - 握手换令牌的系统（空间预约、场馆）：WebView 带回一次性票据的那一跳被拦下、
+  ///   不让页面自己用掉，票据交给原生去换令牌。
+  /// - Cookie 凭据的系统与 WebVPN 网关：WebView 走完入口链，把 CAS 与这个系统根路径
+  ///   上的 Cookie 搬过来。
+  ///
+  /// WebView 自己也停在登录页，才是真的要用户登录，返回 false。本科教务不走这里，它
+  /// 的凭据本来就是从 WebView 读的，见 [readWebStorage]。
+  Future<bool> _rescue(RemoteSystem target) {
+    if (!webView || loginFormOpen || target.credential is StorageTokenTransport) {
+      return Future.value(false);
+    }
+    final running = _rescues[target.id];
+    if (running != null) return running;
+    final generation = _generation;
+    late final Future<bool> rescue;
+    rescue = _rescueOnce(target, generation).catchError((Object _) => false).whenComplete(() {
+      if (identical(_rescues[target.id], rescue)) _rescues.remove(target.id);
+    });
+    return _rescues[target.id] = rescue;
+  }
+
+  Future<bool> _rescueOnce(RemoteSystem target, int generation) async {
+    final transport = target.credential;
+    final entry = webEntry(target);
+    final ticketParam = switch (transport) {
+      HandshakeTokenTransport(:final ticketParam) => ticketParam,
+      OAuthTicketTransport(:final ticketParam) => ticketParam,
+      _ => null,
+    };
+    final landed = await walkWeb(
+      entry,
+      intercept: ticketParam == null
+          ? null
+          : (page) => page.queryParameters[ticketParam]?.isNotEmpty ?? false,
+      atLogin: atLoginPage,
+    );
+    if (landed == null || generation != _generation) return false;
+
+    await store.harvest(target.provider.cookieOrigins);
+    switch (transport) {
+      case HandshakeTokenTransport():
+        final token =
+            await _handshakeExchange(target, transport, landed.queryParameters[ticketParam]!);
+        _headers[target.id] = {transport.headerName: token};
+      case OAuthTicketTransport():
+        final token =
+            await _oauthExchange(target, transport, landed.queryParameters[ticketParam]!);
+        _headers[target.id] = {transport.headerName: token};
+      case CookieTransport():
+        // 只搬根路径上的：WebView 给的是不带路径的裸键值对，深路径上的同名 Cookie
+        // 写到根上会盖掉别的模块那份，见 [SessionStore.harvest]。
+        await store.harvest([Uri.parse('${target.cookiePaths.first.origin}/')]);
+      case StorageTokenTransport():
+        return false;
+    }
+    return generation == _generation;
+  }
+
+  /// 请求被判为未登录之后，丢掉这次用的凭据。
+  ///
+  /// 三条规矩，每一条都对应一种「明明登着却要重新登录，或者一直转圈」：
+  ///
+  /// - **只认本系统自己说的不行。**校外请求先过 WebVPN 网关，网关登不上抛的
+  ///   [SessionExpired] 指向网关，本科教务的凭据根本没送到教务那里。以前照样把它记
+  ///   成「被拒」，重读时跳过本地存储里那个好好的值，等一个永远不会来的新值，等满
+  ///   时限报错。
+  /// - **只丢这次用的那一份。**并发的几个请求拿着同一个旧凭据先后失败：第一个失败
+  ///   后已经重读到新凭据并缓存，第二个失败时若不看是哪一份就照删，删的是新的，还会
+  ///   把新的记成被拒——之后每次重读都在等一个更新的值。
+  /// - 凭据存在本地存储里的，记下被拒的那个值：本地存储里多半还是它，重读时不跳过
+  ///   就又拿回来了。落盘的那份一并删掉。
+  Future<void> _forgetRejected(
+    RemoteSystem system,
+    Map<String, String> used,
+    SessionExpired expired,
+  ) async {
+    if (expired.system.id != system.id) return;
+    if (identical(_headers[system.id], used)) _headers.remove(system.id);
     if (system.credential case StorageTokenTransport(:final headerName)) {
-      if (headers?[headerName] case final token?) _rejected[system.id] = token;
+      final token = used[headerName];
+      if (token == null) return;
+      _rejected[system.id] = token;
+      if (await tokens.read(system.id) == token) await tokens.remove(system.id);
     }
   }
 
@@ -197,7 +306,7 @@ class SessionManager {
   ///
   /// [hops] 给了就逐跳记下「状态码 地址」，供调用方在出错时附上。
   Future<Uri> land(RemoteSystem system, Uri entry, {List<String>? hops}) =>
-      _refreshOnce(system, () async {
+      _refreshOnce(system, credential: false, (_) async {
         hops?.clear();
         final (terminal, response) = await http.trace(entry, hops: hops);
         if (system.isUnauthenticated(terminal, response)) {
@@ -207,8 +316,12 @@ class SessionManager {
       });
 
   /// 探测该系统的会话是否可用。
-  Future<Response<dynamic>> probe(RemoteSystem system, {List<String>? hops}) =>
-      get(system, system.probe, hops: hops);
+  ///
+  /// [refresh] 为 false 时失效了不去 WebView 里重采、重读，直接抛：登录页自己就开着
+  /// 一个 WebView，再开一个只会和它抢着换票。
+  Future<Response<dynamic>> probe(RemoteSystem system,
+          {List<String>? hops, bool refresh = true}) =>
+      get(system, system.probe, hops: hops, refresh: refresh);
 
   /// 单独走一遍模块初始化地址。
   ///
@@ -250,18 +363,40 @@ class SessionManager {
 
   /// 丢掉缓存的凭据请求头与预置记录，Cookie 不动。换身份时用：凭据是从上一个身份
   /// 的登录态换来的，留着就会拿旧身份去请求。
-  void forgetCredentials() {
+  Future<void> forgetCredentials() async {
+    _generation++;
     _headers.clear();
     _rejected.clear();
     _seeded.clear();
+    await tokens.clear();
   }
 
   /// 丢弃全部登录态与缓存的凭据。
   Future<void> clear() async {
-    _headers.clear();
-    _rejected.clear();
-    _seeded.clear();
+    await forgetCredentials();
     await store.clear();
+  }
+
+  /// 服务端拒掉过的那个本地存储凭据，没有就是 null。登录页要在页面读到它之前删掉
+  /// 它，见 [dropDeadTokenScript]。
+  String? rejectedToken(RemoteSystem system) => _rejected[system.id];
+
+  /// 登录页里看着用户登完、亲手从那个 WebView 读到的凭据，直接收下。
+  ///
+  /// 以前登录页每加载完一次就让 [probe] 去取凭据，而取凭据要另开一个无头 WebView
+  /// 打开教务——用户这边的教务页面正在走 CAS 换票，那边又走一遍。两条换票链共用
+  /// 一份 CAS 会话，互相覆盖，常见的结局是一边停在 CAS 的错误页，等满时限才报错，
+  /// 登录页就一直停着。读用户眼前这一页的本地存储，就只有一条链。
+  ///
+  /// 被拒过的那个值不收，见 [readWebStorage] 的 `rejected`。
+  Future<bool> adoptToken(RemoteSystem system, String token) async {
+    final transport = system.credential;
+    if (transport is! StorageTokenTransport) return false;
+    if (token.isEmpty || token == _rejected[system.id] || jwtExpired(token)) return false;
+    await store.harvest([transport.origin]);
+    _headers[system.id] = {transport.headerName: token, ...transport.extraHeaders};
+    await tokens.write(system.id, token);
+    return true;
   }
 
   Future<void> _seed(RemoteSystem system) async {
@@ -275,15 +410,47 @@ class SessionManager {
     );
   }
 
-  Future<Map<String, String>> _headersFor(RemoteSystem system) async {
+  /// 本系统要带的凭据请求头。
+  ///
+  /// **并发的请求共用一次读取。**课表、今天页、考试、提醒在冷启动时几乎同时要教务
+  /// 的凭据；各取各的，就是同时开好几个无头 WebView 打开教务，各自去 CAS 换票。CAS
+  /// 把 OAuth 回调记在同一份服务端会话里，几条链互相覆盖，有的停在 CAS 的错误页等满
+  /// 时限；最后写进本地存储的凭据与 Cookie 罐里的 `SESSION` 还可能出自不同的两条
+  /// 链，配不上对，服务端当作没登录。握手换令牌的系统同理。
+  Future<Map<String, String>> _headersFor(RemoteSystem system) {
     final cached = _headers[system.id];
-    if (cached != null) return cached;
+    if (cached != null) return Future.value(cached);
+    final running = _pending[system.id];
+    if (running != null) return running;
+    final generation = _generation;
+    late final Future<Map<String, String>> pending;
+    pending = _resolveHeaders(system).then((headers) async {
+      if (generation != _generation) {
+        throw StateError('取 ${system.id.name} 凭据途中换了身份');
+      }
+      _headers[system.id] = headers;
+      if (system.credential case StorageTokenTransport(:final headerName)) {
+        await tokens.write(system.id, headers[headerName]!);
+      }
+      return headers;
+    }).whenComplete(() {
+      if (identical(_pending[system.id], pending)) _pending.remove(system.id);
+    });
+    return _pending[system.id] = pending;
+  }
 
+  /// 取一份凭据请求头。存进缓存由 [_headersFor] 统一做。
+  Future<Map<String, String>> _resolveHeaders(RemoteSystem system) async {
     final transport = system.credential;
     switch (transport) {
       case CookieTransport():
         return const {};
       case StorageTokenTransport():
+        // 先看落盘的那份。与它配对的 `SESSION` Cookie 在 Cookie 罐里，也落着盘。
+        final saved = await tokens.read(system.id);
+        if (saved != null && saved != _rejected[system.id] && !jwtExpired(saved)) {
+          return {transport.headerName: saved, ...transport.extraHeaders};
+        }
         if (!webView) {
           throw StateError('${system.id.name} 的凭据在 WebView 本地存储里，不碰 WebView 时取不到');
         }
@@ -308,20 +475,11 @@ class SessionManager {
           transport.headerName: token,
           ...transport.extraHeaders,
         };
-        _headers[system.id] = headers;
         return headers;
       case HandshakeTokenTransport():
-        final headers = {
-          transport.headerName: await _handshake(system, transport),
-        };
-        _headers[system.id] = headers;
-        return headers;
+        return {transport.headerName: await _handshake(system, transport)};
       case OAuthTicketTransport():
-        final headers = {
-          transport.headerName: await _oauthHandshake(system, transport),
-        };
-        _headers[system.id] = headers;
-        return headers;
+        return {transport.headerName: await _oauthHandshake(system, transport)};
     }
   }
 
@@ -339,7 +497,7 @@ class SessionManager {
     final ticket = terminal.queryParameters[transport.ticketParam];
     if (ticket == null || ticket.isEmpty) {
       if (transport.stalledAtLogin(terminal, response)) {
-        throw SessionExpired(system, transport.entry, terminal, response);
+        throw sessionExpiredAt(system, transport.entry, terminal, response);
       }
       // 带上落地页的开头。停在认证方而不跳转有好几种可能——授权确认页、应用未
       // 注册、回跳地址对不上——光看地址分不出是哪一种，而三者的下一步完全不同。
@@ -350,7 +508,15 @@ class SessionManager {
           '落地页 HTTP ${response.statusCode}：'
           '${landing.length > 200 ? '${landing.substring(0, 200)}…' : landing}');
     }
+    return _oauthExchange(system, transport, ticket);
+  }
 
+  /// [_oauthHandshake] 的第二步：拿票据换令牌。
+  Future<String> _oauthExchange(
+    RemoteSystem system,
+    OAuthTicketTransport transport,
+    String ticket,
+  ) async {
     // 换取的请求体是空对象，票据全靠请求头。空归空，签名照签——这个接口一样认
     // 签名，少了只回一句「请求参数错误」，看不出与票据无关。
     final signed = _signBody(system, transport.exchange, const <String, Object?>{})!;
@@ -400,11 +566,20 @@ class SessionManager {
     final ticket = terminal.queryParameters[transport.ticketParam];
     if (ticket == null || ticket.isEmpty) {
       if (transport.stalledAtLogin(terminal, response)) {
-        throw SessionExpired(system, transport.entry, terminal, response);
+        throw sessionExpiredAt(system, transport.entry, terminal, response);
       }
       throw StateError('${system.id.name} 的握手停在 $terminal，'
           '没有带回 ${transport.ticketParam}——回跳流程可能已经变了');
     }
+    return _handshakeExchange(system, transport, ticket);
+  }
+
+  /// [_handshake] 的第二步：拿票据换令牌。
+  Future<String> _handshakeExchange(
+    RemoteSystem system,
+    HandshakeTokenTransport transport,
+    String ticket,
+  ) async {
 
     // 换令牌是 GET，票据挂在查询串上。
     //
@@ -439,6 +614,14 @@ class SessionManager {
     }
     return token;
   }
+
+  /// 在网页里走一遍就能替这个系统建起会话的地址：握手的系统是握手起点，其余是登录
+  /// 入口，没有就是探针。
+  static Uri webEntry(RemoteSystem system) => switch (system.credential) {
+        HandshakeTokenTransport(:final entry) => entry,
+        OAuthTicketTransport(:final entry) => entry,
+        _ => system.loginEntry ?? system.probe,
+      };
 
   /// 认证方的登录页：CAS 的，或微人大的。无头 WebView 停在这里就是没登录。
   static bool atLoginPage(Uri page) =>

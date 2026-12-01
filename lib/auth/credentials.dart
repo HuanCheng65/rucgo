@@ -1,7 +1,11 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+
+import '../net/webvpn.dart';
+import 'token_vault.dart';
 
 /// 凭据随请求发出的方式。
 ///
@@ -143,6 +147,17 @@ class OAuthTicketTransport extends CredentialTransport {
 /// 十二小时，过期后旧值仍留在本地存储里，页面一打开就读得到；要等单页应用发现它
 /// 失效、去认证方换回新值写进来，才算取到。不跳过它，重试拿到的还是同一个死凭据，
 /// 用户明明登着却被要求登录。
+///
+/// **被拒的值要在页面读到它之前删掉。**光跳过不够：单页应用拿着本地存储里的旧值，
+/// 要先发请求、被拒、再决定去换新的，这段时间页面看上去已经「到了」，取值却一直
+/// 是旧的；若被拒的原因其实是 Cookie 没配上对，页面那边用着还好好的，就永远不会换，
+/// 只能等满时限报错。删掉之后页面打开时手里没有凭据，直接去 CAS 换一对新的凭据与
+/// 会话（换身份时就是靠删掉它换成新身份的，2026-11-28 实测）。按 JWT 自带的过期
+/// 时间已经过期的，同样删掉。
+///
+/// **校外被 WebVPN 网关拦下时替它按一次登录**，与可见的网页一样（见 `WebVpnPass`）。
+/// 网关的 Cookie 有效期是滑动的一小时，WebView 里那份一旧，无头页面就停在网关的
+/// 登录页，以前要等满时限才报错。
 Future<StorageRead> readWebStorage(
   Uri origin,
   String key, {
@@ -153,6 +168,13 @@ Future<StorageRead> readWebStorage(
 }) async {
   final headless = HeadlessInAppWebView(
     initialUrlRequest: URLRequest(url: WebUri(origin.toString())),
+    initialUserScripts: UnmodifiableListView([
+      UserScript(
+        source: dropDeadTokenScript(key, rejected),
+        injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+        allowedOriginRules: {'${origin.scheme}://${origin.host}'},
+      ),
+    ]),
   );
   final deadline = DateTime.now().add(timeout);
 
@@ -167,17 +189,34 @@ Future<StorageRead> readWebStorage(
   try {
     await headless.run().timeout(timeout);
     Uri? page;
+    var gatewayPressed = false;
+    var atLoginRounds = 0;
     while (DateTime.now().isBefore(deadline)) {
       final controller = headless.webViewController;
       if (controller != null) {
         final result = await bounded(controller.evaluateJavascript(
           source: 'window.localStorage.getItem(${jsonEncode(key)})',
         ));
-        if (result is String && result.isNotEmpty && result != rejected) {
+        if (result is String &&
+            result.isNotEmpty &&
+            result != rejected &&
+            !jwtExpired(result)) {
           return StorageRead.found(result);
         }
         final at = await bounded(controller.getUrl());
         if (at != null) page = Uri.parse(at.toString());
+        // 停在登录页就是没登录，不必等满时限。CAS 登着的时候登录页是服务端 302
+        // 直接放行的，页面不会停在那里；连着三轮都在，就是真停下了。
+        if (page != null && atLogin(page)) {
+          if (++atLoginRounds >= 3) return StorageRead.signedOut(page);
+        } else {
+          atLoginRounds = 0;
+        }
+        if (page != null && WebVpn.isLoginPage(page) && !gatewayPressed) {
+          gatewayPressed = true;
+          await bounded(controller.loadUrl(
+              urlRequest: URLRequest(url: WebUri(WebVpn.signIn.toString()))));
+        }
       }
       await Future<void>.delayed(interval);
     }
@@ -188,6 +227,27 @@ Future<StorageRead> readWebStorage(
     await bounded(headless.dispose());
   }
 }
+
+/// 页面开始加载时跑的一段脚本：本地存储里的 [key] 若是 [rejected]，或者按 JWT 自带
+/// 的时间已经过期，就删掉。见 [readWebStorage]。
+String dropDeadTokenScript(String key, String? rejected) => '''
+(function () {
+  try {
+    var key = ${jsonEncode(key)}, rejected = ${jsonEncode(rejected)};
+    var token = window.localStorage.getItem(key);
+    if (!token) return;
+    var dead = token === rejected;
+    if (!dead) {
+      var part = token.split('.')[1];
+      if (part) {
+        var claims = JSON.parse(atob(part.replace(/-/g, '+').replace(/_/g, '/')));
+        dead = typeof claims.exp === 'number' && claims.exp * 1000 < Date.now() + 30000;
+      }
+    }
+    if (dead) window.localStorage.removeItem(key);
+  } catch (e) {}
+})();
+''';
 
 /// [readWebStorage] 的签名。测试借它换掉取值的办法，不必起 WebView。
 typedef StorageReader = Future<StorageRead> Function(
@@ -206,4 +266,74 @@ class StorageRead {
 
   /// 没取到时页面停在哪里。
   final Uri? page;
+}
+
+/// [walkInWebView] 的签名。测试借它换掉，不必起 WebView。
+typedef WebWalker = Future<Uri?> Function(
+  Uri entry, {
+  bool Function(Uri page)? intercept,
+  required bool Function(Uri page) atLogin,
+});
+
+/// 在无头 WebView 里打开 [entry]，让它用自己的登录态走完跳转链，返回停下的地址。
+///
+/// 给 `SessionManager` 在原生换不来会话时兜底用。两种停法：
+///
+/// - [intercept] 认得的地址：在要跳过去的那一刻拦下，不让页面加载。一次性票据挂在
+///   这一跳的地址上，页面一加载就会自己拿去换掉，原生就换不到了。
+/// - 加载结束在认证方与网关以外的任何一页：链条走完了，会话已经落在 WebView 里。
+///
+/// 停在认证方的登录页（[atLogin]）就是 WebView 里也没登录，返回 null。被 WebVPN 网关
+/// 拦下时替它按一次登录，与 [readWebStorage] 一样。超过 [timeout] 也返回 null。
+Future<Uri?> walkInWebView(
+  Uri entry, {
+  bool Function(Uri page)? intercept,
+  required bool Function(Uri page) atLogin,
+  Duration timeout = const Duration(seconds: 20),
+}) async {
+  final done = Completer<Uri?>();
+  void finish(Uri? page) {
+    if (!done.isCompleted) done.complete(page);
+  }
+
+  var gatewayPressed = false;
+  final headless = HeadlessInAppWebView(
+    initialUrlRequest: URLRequest(url: WebUri(entry.toString())),
+    initialSettings: InAppWebViewSettings(useShouldOverrideUrlLoading: intercept != null),
+    shouldOverrideUrlLoading: intercept == null
+        ? null
+        : (controller, action) async {
+            final url = action.request.url;
+            if (url != null && intercept(Uri.parse(url.toString()))) {
+              finish(Uri.parse(url.toString()));
+              return NavigationActionPolicy.CANCEL;
+            }
+            return NavigationActionPolicy.ALLOW;
+          },
+    onLoadStop: (controller, url) async {
+      if (url == null) return;
+      final page = Uri.parse(url.toString());
+      if (intercept?.call(page) ?? false) return finish(page);
+      if (atLogin(page)) return finish(null);
+      if (WebVpn.isLoginPage(page)) {
+        if (gatewayPressed) return finish(null);
+        gatewayPressed = true;
+        await controller.loadUrl(
+            urlRequest: URLRequest(url: WebUri(WebVpn.signIn.toString())));
+        return;
+      }
+      // 握手的系统要等票据那一跳，中途停下的页面（比如单页应用的壳）不算。
+      if (intercept == null && page.host != 'cas.ruc.edu.cn') finish(page);
+    },
+  );
+
+  try {
+    await headless.run().timeout(timeout);
+    return await done.future.timeout(timeout, onTimeout: () => null);
+  } finally {
+    await headless
+        .dispose()
+        .then<void>((_) {})
+        .timeout(const Duration(seconds: 3), onTimeout: () {});
+  }
 }

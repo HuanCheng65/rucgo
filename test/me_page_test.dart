@@ -35,7 +35,7 @@ class _Portal implements PortalRepository {
 /// 微人大没登录。
 class _Sessions implements SessionManager {
   @override
-  Future<Never> probe(RemoteSystem system, {List<String>? hops}) async =>
+  Future<Never> probe(RemoteSystem system, {List<String>? hops, bool refresh = true}) async =>
       throw SessionExpired(system, system.probe, system.probe);
 
   @override
