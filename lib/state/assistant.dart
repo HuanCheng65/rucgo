@@ -424,6 +424,9 @@ class ProviderAssistantData implements AssistantData {
   Future<List<Room>> rooms(RoomType type, DateTime date) => _get(roomsProvider((type, date)).future);
 
   @override
+  Future<List<DateTime>> openDates(RoomType type) => _get(openDatesProvider(type).future);
+
+  @override
   Future<List<ReserveResource>> communityResources() => _get(reserveResourcesProvider(communitySpaceHallId).future);
 
   @override
@@ -431,6 +434,10 @@ class ProviderAssistantData implements AssistantData {
     final byDay = await _get(reserveSlotsProvider((resource: resourceId, from: date, to: date)).future);
     return byDay[date] ?? const [];
   }
+
+  @override
+  Future<Map<DateTime, List<ReserveSlot>>> communitySlotsRange(int resourceId, DateTime from, DateTime to) =>
+      _get(reserveSlotsProvider((resource: resourceId, from: from, to: to)).future);
 
   @override
   Future<RoomTerm> roomTerm() => _get(roomTermProvider.future);

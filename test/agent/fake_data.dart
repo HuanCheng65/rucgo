@@ -72,8 +72,10 @@ class FakeData implements AssistantData {
     this.catalog,
     this.onRoomTypes,
     this.onRooms,
+    this.onOpenDates,
     this.resources,
     this.onSlots,
+    this.onSlotsRange,
     this.term,
     this.onVacancies,
     this.onFreeRooms,
@@ -192,8 +194,15 @@ class FakeData implements AssistantData {
   final Future<SpaceCatalog> Function()? catalog;
   final Future<List<RoomType>> Function(Venue)? onRoomTypes;
   final Future<List<Room>> Function(RoomType, DateTime)? onRooms;
+  final Future<List<DateTime>> Function(RoomType)? onOpenDates;
   final Future<List<ReserveResource>> Function()? resources;
   final Future<List<ReserveSlot>> Function(int, DateTime)? onSlots;
+
+  /// 一段日期的时段格。不给时按天调 [onSlots] 拼出来。
+  final Future<Map<DateTime, List<ReserveSlot>>> Function(int, DateTime, DateTime)? onSlotsRange;
+
+  /// 每次 [communitySlotsRange] 问的资源与起止，按先后。
+  final slotRangeRequests = <(int, DateTime, DateTime)>[];
   final Future<RoomTerm> Function()? term;
   final Future<List<BuildingVacancy>> Function(DateTime, int)? onVacancies;
   final Future<List<FreeRoom>> Function(DateTime, int, BuildingVacancy)? onFreeRooms;
@@ -251,10 +260,21 @@ class FakeData implements AssistantData {
   @override
   Future<List<Room>> rooms(RoomType type, DateTime date) => _need(onRooms, 'rooms')(type, date);
   @override
+  Future<List<DateTime>> openDates(RoomType type) => _need(onOpenDates, 'openDates')(type);
+  @override
   Future<List<ReserveResource>> communityResources() => _need(resources, 'communityResources')();
   @override
   Future<List<ReserveSlot>> communitySlots(int resourceId, DateTime date) =>
       _need(onSlots, 'communitySlots')(resourceId, date);
+  @override
+  Future<Map<DateTime, List<ReserveSlot>>> communitySlotsRange(int resourceId, DateTime from, DateTime to) async {
+    slotRangeRequests.add((resourceId, from, to));
+    if (onSlotsRange case final f?) return f(resourceId, from, to);
+    final slots = _need(onSlots, 'communitySlotsRange');
+    return {
+      for (var d = from; !d.isAfter(to); d = DateTime(d.year, d.month, d.day + 1)) d: await slots(resourceId, d),
+    };
+  }
   @override
   Future<RoomTerm> roomTerm() => _need(term, 'roomTerm')();
   @override

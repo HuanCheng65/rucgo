@@ -118,8 +118,14 @@ abstract interface class AssistantData {
   Future<List<RoomType>> roomTypes(Venue venue);
   Future<List<Room>> rooms(RoomType type, DateTime date);
 
+  /// 这类空间现在能约的那几天（含今天）。
+  Future<List<DateTime>> openDates(RoomType type);
+
   Future<List<ReserveResource>> communityResources();
   Future<List<ReserveSlot>> communitySlots(int resourceId, DateTime date);
+
+  /// 一处成长空间在 [from]–[to]（含）每天的时段格，一次请求，按日期分组。
+  Future<Map<DateTime, List<ReserveSlot>>> communitySlotsRange(int resourceId, DateTime from, DateTime to);
 
   Future<RoomTerm> roomTerm();
   Future<List<BuildingVacancy>> vacancies(DateTime day, int period);

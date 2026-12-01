@@ -10,6 +10,7 @@ import '../tool.dart';
 import '../views.dart';
 import 'format.dart';
 import 'hall_fill.dart';
+import 'space_search.dart';
 
 /// 约下一处空间的一段时间。约了能撤（结果卡上给「撤销」），授权关按可撤销的操作处理：
 /// 放行就直接约，否则做成待确认卡片，用户按「预约」才约。
@@ -41,7 +42,8 @@ class SpaceBookTool extends WriteTool {
       '是否要用户先确认由 App 决定，你照用户的要求调用即可，不必先问用户是否确认：结果里 booked 为 true 是已约下（回复下方的预约卡上有「撤销」和可改的用途），'
       '有 waiting_for_user 是放到了待确认卡片上、用户按「预约」才约，照结果如实说，不要说已经约好。'
       '有的成长空间（如学生社区的研讨室）约下时段后还要交一张申请表才算约成：这时结果里 booked 为 false，held 是已占下的时段，'
-      'application 是那张表（同 hall_fill 第一次调用的结果），照 hall_fill 的规则接着填，参与人姓名学号这类用户没说过的问用户，不要让用户自己去网页填。';
+      'application 是那张表（同 hall_fill 第一次调用的结果），照 hall_fill 的规则接着填，参与人姓名学号这类用户没说过的问用户，不要让用户自己去网页填。'
+      '成长空间的结果带 category（类别）与 approval（审批制还是备案制）：审批制的交表后还要等审批通过才算约成，回答里要说明。';
 
   @override
   Map<String, Object?> get parameters => {
@@ -374,6 +376,7 @@ class SpaceBookTool extends WriteTool {
           place: place,
           date: date,
           free: [(from, to)],
+          platform: SpacePlatform.rooms,
           people: p.minUsers == p.maxUsers ? '${p.minUsers} 人' : '${p.minUsers}-${p.maxUsers} 人',
           address: room.address,
           page: RoomLink(room, date),
@@ -479,7 +482,8 @@ class SpaceBookTool extends WriteTool {
     }
 
     final slot = BookedSlot(place: link.name, date: date, from: from!, to: to!);
-    Future<ToolOutput> book() => _bookCommunity(context, link, date, from, to, picked, application);
+    final rule = {'category': ?link.category, 'approval': SpaceSearchTool.approvalText(approvalOf(detail, link.category))};
+    Future<ToolOutput> book() => _bookCommunity(context, link, date, from, to, picked, application, rule);
     return WriteStep(
       intent: [
         _intent(link.name, date, from, to),
@@ -500,6 +504,7 @@ class SpaceBookTool extends WriteTool {
     Duration to,
     List<ReserveSlot> picked,
     HallFormMatter? application,
+    Map<String, Object?> rule,
   ) async {
     final data = context.data;
     final before = {for (final o in await data.communityOrders()) o.id};
@@ -509,7 +514,7 @@ class SpaceBookTool extends WriteTool {
         throw const ToolUnavailable('学校系统里有一条约了还没交申请表的成长空间预约，要先交上或取消才能再约。'
             '可以用 booking_cancel（不给 booking）列出能取消的预约，问用户要不要取消那条；用户想自己去填就用 <open refs="sp_…"/> 放预约页。');
       case ReserveNeedsApplication(:final appointmentId):
-        return _application(link, date, from, to, before, appointmentId, application, context);
+        return _application(link, date, from, to, before, appointmentId, application, rule, context);
       case ReserveDone():
         break;
     }
@@ -535,6 +540,7 @@ class SpaceBookTool extends WriteTool {
         'view': viewLine(ViewLayout.group, [id]),
         'place': link.name,
         'time': '${ymd(date)}（${weekdayName(date)}）${clockOf(from)}-${clockOf(to)}',
+        ...rule,
         if (booking.record == null) 'note': '已约成，但没在预约记录里认出这一条，卡片上不给撤销。用户要撤销请到成长空间的预约记录里取消。',
       },
       cards: [SpaceBookedCard(booking)],
@@ -555,6 +561,7 @@ class SpaceBookTool extends WriteTool {
     Set<int> before,
     int appointmentId,
     HallFormMatter? matter,
+    Map<String, Object?> rule,
     ToolContext context,
   ) async {
     final data = context.data;
@@ -599,7 +606,13 @@ class SpaceBookTool extends WriteTool {
     return ToolOutput(
       data: {
         'booked': false,
-        'held': {'place': link.name, 'time': time, 'booking': ?bookingRef, 'note': '时段已占下，但「${matter.name}」交上之后才算约成。'},
+        'held': {
+          'place': link.name,
+          'time': time,
+          ...rule,
+          'booking': ?bookingRef,
+          'note': '时段已占下，但「${matter.name}」交上之后才算约成。',
+        },
         'application': {
           ...(form.data as Map<String, Object?>),
           // hall_fill 的结果里 matter 是表名；这里换成编号，之后 hall_fill 按它接着填。

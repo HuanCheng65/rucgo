@@ -73,8 +73,8 @@ class ExamItem extends ViewItem {
   final String? seat;
 }
 
-/// 已有的一条预约（研讨间这类空间的一条，或成长空间的一单）。成长空间的记录不带
-/// 日期与起止，那时 [date] 等为空，只有服务端拼好的 [periodText]。
+/// 已有的一条预约（研讨间这类空间的一条，或成长空间的一单）。成长空间的一单不止一段、
+/// 或服务端只给了一句话时，[date] 等为空，只有拼好的 [periodText]。
 class ReservationItem extends ViewItem {
   const ReservationItem({
     required this.place,
@@ -109,12 +109,23 @@ class BookedItem extends ViewItem {
   DateTime get start => booking.slot.date.add(booking.slot.from);
 }
 
+/// 空间属于哪个平台：两套系统数据不相通，用户的说法可能指任一边。
+enum SpacePlatform {
+  /// 办事大厅的成长空间（学生社区宿舍楼里）。
+  community,
+
+  /// 空间预约（图书馆、藏书馆、立德楼等）。
+  rooms,
+}
+
 /// 一处能约的空间与它这一天的空闲时段。
 class SpaceItem extends ViewItem {
   const SpaceItem({
     required this.place,
     required this.date,
     required this.free,
+    required this.platform,
+    this.needsApproval = false,
     this.people,
     this.address = '',
     this.swap,
@@ -128,6 +139,10 @@ class SpaceItem extends ViewItem {
   final String place;
   final DateTime date;
   final List<(Duration, Duration)> free;
+  final SpacePlatform platform;
+
+  /// 审批制：约下后要交申请表，审批通过才算约成。
+  final bool needsApproval;
 
   /// 容纳人数的写法，如「1-6 人」。成长空间不按人数约时为空。
   final String? people;

@@ -387,10 +387,13 @@ class RoomLink extends AppLink {
 
 /// 一处成长空间，打开它的时段页。
 class CommunityLink extends AppLink {
-  const CommunityLink(this.resourceId, this.name);
+  const CommunityLink(this.resourceId, this.name, {this.category});
 
   final int resourceId;
   final String name;
+
+  /// 资源清单里的类别（小型研讨室、大型活动室、党建活动室）；没给为空。
+  final String? category;
 }
 
 class WebLink extends AppLink {

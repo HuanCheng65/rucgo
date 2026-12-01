@@ -304,6 +304,11 @@ class _SpaceRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = L10n.of(context);
     final meta = [
+      switch (space.platform) {
+        SpacePlatform.community => l10n.assistantPlatformCommunity,
+        SpacePlatform.rooms => l10n.assistantPlatformRooms,
+      },
+      if (space.needsApproval) l10n.assistantNeedsApproval,
       [for (final (a, b) in space.free) '${clockText(a)}–${clockText(b)}'].join(l10n.listSeparator),
       ?space.people,
       if (space.address.isNotEmpty) space.address,

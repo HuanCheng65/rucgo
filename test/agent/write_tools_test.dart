@@ -362,6 +362,8 @@ void main() {
       final ref = context.refs.put('sp', 'community', const CommunityLink(9, '品园三楼讨论室'));
       final run = await _run(const SpaceBookTool(), context, {'space': ref, 'date': '2026-12-01', 'from': '14:00', 'to': '16:00'});
       expect(_json(run)['booked'], true);
+      // 不用交表的约下即成。
+      expect(_json(run)['approval'], '约下即成');
       expect([for (final s in sent!) s.timeId], [1, 2]);
       expect((run.output!.cards.single as SpaceBookedCard).booking.record, isA<CommunityRecord>());
       // 对不上时段边界的不约。
@@ -445,11 +447,14 @@ void main() {
         final fillings = HallFillings();
         addTearDown(fillings.dispose);
         final context = contextWith(s.data, fillings: fillings);
-        final ref = context.refs.put('sp', 'community', const CommunityLink(9, '立德公寓305'));
+        final ref = context.refs.put('sp', 'community', const CommunityLink(9, '立德公寓305', category: '小型研讨室'));
         final run = await _run(const SpaceBookTool(), context, {'space': ref, 'date': '2026-12-01', 'from': '21:00', 'to': '23:00'});
         final out = _json(run);
         expect(out['booked'], false);
         expect((out['held'] as Map)['booking'], startsWith('bk_'));
+        // 表名为空，按类别认作备案制。
+        expect((out['held'] as Map)['category'], '小型研讨室');
+        expect((out['held'] as Map)['approval'], startsWith('备案制'));
         final form = out['application'] as Map;
         expect(form['matter'], startsWith('m_'));
         expect([for (final f in form['missing'] as List) (f as Map)['name']], ['联系电话', '参与人姓名学号']);

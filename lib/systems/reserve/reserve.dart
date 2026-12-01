@@ -5,6 +5,8 @@
 /// 时段是「日期 × 时段模板」的二维表，标识叫 `time_id`，跨日期复用。
 library;
 
+import 'dart:convert';
+
 /// 一个「预约大厅」。每处学生社区的每一层各算一个。
 class ReserveHall {
   const ReserveHall({
@@ -41,6 +43,8 @@ class ReserveResource {
     required this.address,
     required this.capacity,
     required this.department,
+    this.category,
+    this.daysAhead,
   });
 
   final int hallId;
@@ -57,10 +61,23 @@ class ReserveResource {
   /// 归口部门。资源按部门与身份控可见，看不到的会明确拒绝而不是静默消失。
   final String department;
 
+  /// 资源的类别（`arr_hardware_name` 第一项），成长空间是「小型研讨室」「大型活动室」
+  /// 「党建活动室」。服务端没给为空。
+  final String? category;
+
+  /// 可约的天数范围：今天起第几天到第几天（清单里 `json_allow_range.normal.range`）。
+  /// 服务端没给为空。
+  final (int, int)? daysAhead;
+
   factory ReserveResource.fromJson(Map<String, dynamic> json, int hallId) {
     final address = json['json_address'];
     String at(String key) =>
         address is Map ? '${address[key] ?? ''}'.trim() : '';
+    final hardware = json['arr_hardware_name'];
+    if (hardware != null && hardware is! List) {
+      throw FormatException('资源 ${json['id']} 的 arr_hardware_name 是 ${hardware.runtimeType}，不是数组');
+    }
+    final category = hardware is List && hardware.isNotEmpty ? '${hardware.first}'.trim() : null;
 
     return ReserveResource(
       hallId: hallId,
@@ -71,8 +88,58 @@ class ReserveResource {
       address: at('detailed_address'),
       capacity: json['capacity'] as int,
       department: '${json['duty_depart_name'] ?? ''}'.trim(),
+      category: category == null || category.isEmpty ? null : category,
+      daysAhead: _rangeOf(json),
     );
   }
+
+  /// 清单里的 `json_allow_range` 是 JSON 字符串（详情里是对象），两种都认；没给或给了
+  /// 空的为空，给了却读不出范围就抛。
+  static (int, int)? _rangeOf(Map<String, dynamic> json) {
+    final raw = json['json_allow_range'];
+    // 这个后端把空对象写成空数组，字符串里也一样。
+    if (raw == null || raw == '' || raw == '[]' || (raw is List && raw.isEmpty)) return null;
+    final decoded = raw is String ? jsonDecode(raw) : raw;
+    if (decoded is! Map || decoded['normal'] is! Map) {
+      throw FormatException('资源 ${json['id']} 的 json_allow_range 写法没见过：$raw');
+    }
+    return parseDayRange((decoded['normal'] as Map)['range'], json['id']);
+  }
+}
+
+/// `range` 是两项，数字或数字字符串混着来（实测 `[0, "13"]`）。
+(int, int) parseDayRange(Object? range, Object? id) {
+  if (range is! List || range.length != 2) throw FormatException('资源 $id 的可约范围写法没见过：$range');
+  final a = int.tryParse('${range[0]}');
+  final b = int.tryParse('${range[1]}');
+  if (a == null || b == null) throw FormatException('资源 $id 的可约范围写法没见过：$range');
+  return (a, b);
+}
+
+/// 约下以后怎样才算数。
+enum ReserveApproval {
+  /// 约下即成，不用交表。
+  none,
+
+  /// 备案制：约下后交申请表备案，不用等审批。
+  filing,
+
+  /// 审批制：约下后交申请表，审批通过才算约成。
+  approval,
+}
+
+/// 按资源详情与类别认出约下后怎样才算数。
+///
+/// 先看要交的表：没有就是约下即成；表名里写着「审批」「备案」按表名。表名为空（实测
+/// 237、266 的 `rule.related` 是空数组，只有 `related_id`）或两样都没写时按类别：
+/// 小型研讨室是备案制，其余都按审批制（2026-12-02 读成长空间 34 间，大型活动室与党建
+/// 活动室都挂审批制的表）。
+ReserveApproval approvalOf(ReserveResourceDetail detail, String? category) {
+  if (detail.relatedMatterId == null) return ReserveApproval.none;
+  final name = detail.relatedMatterName ?? '';
+  if (name.contains('审批')) return ReserveApproval.approval;
+  if (name.contains('备案')) return ReserveApproval.filing;
+  return category == '小型研讨室' ? ReserveApproval.filing : ReserveApproval.approval;
 }
 
 /// 一处资源的详情（`resource-info`），决定预约这一页要填什么、能不能在应用内约。
@@ -168,7 +235,7 @@ class ReserveResourceDetail {
       needsTeamSize: '${json['is_group']}' == '1',
       needsCaptcha: '${json['is_verify']}' == '1',
       rangeType: '${normal['type']}',
-      daysAhead: (int.parse('${range[0]}'), int.parse('${range[1]}')),
+      daysAhead: parseDayRange(range, json['id']),
       slotLimit: single is Map && '${single['is_enable']}' == '1' ? int.tryParse('${single['number']}') : null,
       relatedMatterId: relatedId,
       relatedMatterName: related.firstOrNull,
