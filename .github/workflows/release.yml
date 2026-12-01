@@ -153,10 +153,17 @@ jobs:
           apk=build/app/outputs/flutter-apk/app-${{ matrix.abi }}-release.apk
           apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           expected=a4ae763760f8cb19a164878307d0f67b85dc4ba57f693dbd23bd30ade918f740
-          actual=$("$apksigner" verify --print-certs "$apk" \
-            | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          # 新版 apksigner 按签名方案分段输出，行首可能是「Signer #1」，也可能是
+          # 「Signer (minSdkVersion=…)」，只认「certificate SHA-256 digest」。
+          out=$("$apksigner" verify --print-certs "$apk" 2>&1) || {
+            echo "$out"
+            echo "::error::apksigner 校验 $apk 失败"
+            exit 1
+          }
+          actual=$(sed -n 's/^Signer.* certificate SHA-256 digest: //p' <<<"$out" | sort -u)
           if [[ "$actual" != "$expected" ]]; then
-            echo "::error::签名证书的 SHA-256 是 $actual，不是正式证书"
+            echo "$out"
+            echo "::error::签名证书的 SHA-256 是 ${actual:-（没读到）}，不是正式证书"
             exit 1
           fi
 
