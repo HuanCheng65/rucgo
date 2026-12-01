@@ -27,6 +27,9 @@ abstract interface class AssistantData {
   /// 当前身份的培养层次，决定课表与成绩去哪查。
   Future<StudyLevel?> studyLevel();
 
+  /// 当前身份的主属组织：学生是所在学院，教职工是所在单位。门户原话。
+  Future<String?> organization();
+
   /// 门户日程：课、校历、我的日历。区间不超过一周（见 [PortalRepository.schedule]）。
   Future<List<ScheduleDay>> schedule(DateTime from, DateTime to);
 
@@ -64,6 +67,11 @@ abstract interface class AssistantData {
   /// 取学校网站上的一页或一个附件，跟完跳转，原样给出字节。不登录、不判断会话：这些
   /// 网站都是公开的。校外经 WebVPN 透明代理，地址不改写。
   Future<CampusResponse> campusFetch(Uri url);
+
+  /// 在不可见的浏览器里打开学校网站上的一页，等脚本把内容画出来，给出画好的整页
+  /// HTML（UTF-8）与最后落在的地址。只给内容由脚本生成、[campusFetch] 取回来没有
+  /// 字的页面用：要起一个 WebView，慢。
+  Future<CampusResponse> campusRender(Uri url);
 
   Future<CardAccount> cardAccount();
 

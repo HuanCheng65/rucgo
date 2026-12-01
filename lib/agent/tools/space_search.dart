@@ -40,7 +40,7 @@ class SpaceSearchTool extends AgentTool {
       '空闲时段已经避开了用户这一天的课（avoided_classes 列出避开的课）。'
       '用户约过的空间排在前面，history 写着约过几次；研讨间等空间的候选带 purposes（这处空间可选的用途）与 last_purpose（用户上次在这个站点选的用途）。'
       '排在前面的几处研讨间等空间还带 extras：预约时要另填的栏目，每栏写着名字、是否必填、类型；自由文本栏按 space_book 的说明从用户原话填，标着要在预约页填的栏目助手填不了。'
-      '用户要约时，把候选编号交给 space_book 约下；space_book 约不了的再交给 app_open 打开预约页。'
+      '用户要约时，把候选编号交给 space_book 约下；space_book 约不了的，在回答里用 <open refs="sp_…"/> 放它的预约页。'
       '结果里 not_checked 列出这次没查的空间类别，需要时用更具体的 kind 再查。';
 
   @override
@@ -284,7 +284,14 @@ class SpaceSearchTool extends AgentTool {
     return ToolOutput(
       items: {
         for (final (i, c) in shown.indexed)
-          ids[i]: SpaceItem(place: c.place, date: date, free: c.windows, people: c.people, address: c.address),
+          ids[i]: SpaceItem(
+            place: c.place,
+            date: date,
+            free: c.windows,
+            people: c.people,
+            address: c.address,
+            page: c.value,
+          ),
       },
       data: {
         if (ids.isNotEmpty) 'view': viewLine(ViewLayout.list, ids, title: '${dayTitle(date)} 可约'),

@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/actions.dart';
 import 'package:rucgo/agent/results.dart';
+import 'package:rucgo/agent/campus/session.dart';
+import 'package:rucgo/agent/citations.dart';
 import 'package:rucgo/agent/views.dart';
 
 import 'fake_data.dart';
@@ -24,6 +26,7 @@ List<Object> _shape(List<AnswerSegment> segments) => [
         switch (s) {
           TextSegment(:final text) => text,
           TagSegment(:final tag) => (tag.layout, tag.title, tag.refs.join(' ')),
+          OpenSegment(:final tag) => ('open', tag.refs.join(' '), tag.to, tag.week),
         },
     ];
 
@@ -57,7 +60,9 @@ void main() {
 
     test('流式：认出不是标签就照文字放出来，不一直压着', () {
       expect(_shape(splitAnswer('人数\n<3 人', streaming: true)), ['人数\n<3 人']);
-      expect(_shape(splitAnswer('看\n<b>', streaming: true)), ['看\n<b>']);
+      expect(_shape(splitAnswer('看\n<b>粗</b>', streaming: true)), ['看\n<b>粗</b>']);
+      // 一整行是一个认不出的标签：不露出来。
+      expect(_shape(splitAnswer('看\n<b>', streaming: true)), ['看']);
       // 换了行还没合上：上一行是文字。
       expect(_shape(splitAnswer('<list refs="a\n后面', streaming: true)), ['<list refs="a\n后面']);
     });
@@ -95,6 +100,19 @@ void main() {
       expect(placed.trailing, isEmpty);
       // 不写组件时由结果卡兜底，不另接。
       expect(layoutAnswer('约好了。', lookup: (id) => items[id], own: items.values.toList()).fallback, true);
+    });
+
+    test('<open> 里的网页与通知不排成入口，列进来源；App 里的页照常是入口', () {
+      final page = PageItem(CampusPage(url: Uri.parse('http://info.ruc.edu.cn/a.htm'), title: '张延松'));
+      final items = <String, ViewItem>{'l_4': page};
+      final layout = layoutAnswer('完整简介见原文。\n<open refs="l_4" to="card"/>', lookup: (id) => items[id], own: const []);
+      expect(layout.sources, ['l_4']);
+      final links = layout.parts.whereType<LinksPart>().single.links;
+      expect(links, [isA<CardLink>()]);
+      final only = layoutAnswer('见原文。\n<open refs="l_4"/>', lookup: (id) => items[id], own: const []);
+      expect(only.parts.whereType<LinksPart>(), isEmpty);
+      final citations = Citations.of('见原文。', (id) => items[id], also: only.sources);
+      expect(citations.number('l_4'), 1);
     });
 
     test('同一条数据在两个标签里只出现一次', () {

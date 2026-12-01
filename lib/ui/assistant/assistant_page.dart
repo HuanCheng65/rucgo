@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../agent/agent_loop.dart' show AgentLimit;
+import '../../agent/citations.dart';
 import '../../agent/followups.dart';
 import '../../agent/views.dart';
 import '../../design/components.dart';
@@ -24,13 +25,17 @@ import '../failure.dart';
 import '../../state/identity.dart';
 import '../../state/voice.dart';
 import '../../voice/voice_session.dart';
+import '../../state/term_calendar.dart';
+import '../../systems/portal/identity.dart';
 import '../services/features.dart';
 import '../today/tiles/tile_specs.dart';
 import 'app_links.dart';
 import 'assistant_labels.dart';
 import 'assistant_settings_page.dart';
+import 'citation_views.dart';
 import 'composer.dart';
 import 'fade_in_text.dart';
+import 'intro_examples.dart';
 import 'remi.dart';
 import 'result_cards.dart';
 import 'view_components.dart';
@@ -40,6 +45,9 @@ import 'voice_widgets.dart';
 
 /// 接着问的建议、「回到最新」这类浮在输入条上方的玻璃小件的高度。
 const _chipHeight = 36.0;
+
+/// 空页大 Remi 的边长。
+const _heroSize = 88.0;
 
 /// 助手。
 ///
@@ -119,6 +127,18 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
   /// 页面展开完了，Remi 打一次招呼：空对话由空页的大 Remi 打，已有对话由标题里的打。
   int _titleGreetings = 0;
   int _introGreetings = 0;
+
+  /// 空页的大 Remi 与标题里的 Remi。问出第一句时大的缩小飞进标题，见 [_fly]。
+  final _heroKey = GlobalKey();
+  final _titleRemiKey = GlobalKey();
+
+  /// 正在飞：两处的 Remi 都藏起来，只画飞着的那一个。
+  bool _flying = false;
+  AnimationController? _flight;
+  OverlayEntry? _flightEntry;
+
+  /// 空页上示例那一块有多高：大 Remi 在顶栏与它之间居中。
+  final _introChipsHeight = ValueNotifier<double>(0);
   Animation<double>? _entrance;
 
   @override
@@ -176,6 +196,9 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
     _spacer.dispose();
     _behind.dispose();
     _composerHeight.dispose();
+    _introChipsHeight.dispose();
+    _flightEntry?.remove();
+    _flight?.dispose();
     super.dispose();
   }
 
@@ -225,9 +248,12 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
   void _send(String text) {
     final l10n = L10n.of(context);
     if (text.trim().isEmpty) return;
+    final first = ref.read(assistantChatProvider).turns.isEmpty;
+    if (first) _fly();
     _input.clear();
     _follow = true;
-    _anchorPending = true;
+    // 第一问不往上推：大标题留在原处，大 Remi 飞进去。往后各问推到顶上。
+    _anchorPending = !first;
     _wake();
     ref.read(assistantChatProvider.notifier).send(
           text,
@@ -236,6 +262,51 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
           },
           mainCampus: l10n.campusMain,
         );
+  }
+
+  /// 大 Remi 缩小飞进标题：在原处盖上一个一样的，量到标题里那个的位置以后飞过去，
+  /// 落地再把标题里的露出来。减少动态效果时不飞，标题里的直接出现。
+  void _fly() {
+    final from = _rectOf(_heroKey);
+    if (from == null || Motion.reduced(context)) return;
+    final controller = _flight = AnimationController(vsync: this, duration: Motion.page);
+    final curve = CurvedAnimation(parent: controller, curve: Motion.pageCurve);
+    Rect? to;
+    final entry = OverlayEntry(
+      builder: (_) => AnimatedBuilder(
+        animation: curve,
+        builder: (_, _) {
+          // 落点每帧重量一次：标题跟着内容走，飞的途中也可能挪动。
+          to = _rectOf(_titleRemiKey) ?? to;
+          final r = Rect.lerp(from, to ?? from, curve.value)!;
+          return Positioned.fromRect(rect: r, child: IgnorePointer(child: Remi(size: r.width)));
+        },
+      ),
+    );
+    Overlay.of(context).insert(_flightEntry = entry);
+    setState(() => _flying = true);
+    void land() {
+      if (_flight != controller) return;
+      entry.remove();
+      curve.dispose();
+      controller.dispose();
+      _flight = null;
+      _flightEntry = null;
+      if (mounted) setState(() => _flying = false);
+    }
+
+    // 标题这时刚开始淡入，等它排好版再量。
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      to = mounted ? _rectOf(_titleRemiKey) : null;
+      if (to == null) return land();
+      controller.forward().whenComplete(land);
+    });
+  }
+
+  Rect? _rectOf(GlobalKey key) {
+    final box = key.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
+    return box.localToGlobal(Offset.zero) & box.size;
   }
 
   double? _topOf(GlobalKey key) {
@@ -325,9 +396,25 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
       ReplyTurn(status: ReplyStatus.done, :final suggestions) when suggestions.isNotEmpty => suggestions,
       _ => const <String>[],
     };
+    // 空页的示例：只用已经在内存里的校历，不为它去取。
+    final level = ref.watch(accountProvider).value?.current.level;
+    final examples = chat.turns.isNotEmpty
+        ? const <String>[]
+        : [
+            for (final e in introExamples(
+              ref.read(assistantClockProvider)(),
+              // 提示说的 provider.exist 在 3.5 里还没有。
+              // ignore: deprecated_member_use
+              ref.exists(termCalendarProvider) ? ref.watch(termCalendarProvider).value : null,
+              student: level != StudyLevel.other,
+            ))
+              e.label(l10n),
+          ];
     final lastUser = chat.turns.lastIndexWhere((t) => t is UserTurn);
     // 每一问之前的回答里给了编号的数据：标签也能引用前几问查到的。
     final earlier = <Map<String, ViewItem>>[];
+    // 回答里 `<open to="…"/>` 能开的功能：只认这位用户的服务页上有的。
+    final features = {for (final f in featuresFor(ref.watch(accountProvider).value?.current.level)) f.id};
     var seen = <String, ViewItem>{};
     for (final turn in chat.turns) {
       earlier.add(seen);
@@ -345,8 +432,6 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
           actionLabel: l10n.assistantConfigure,
           onAction: () => AssistantSettingsPage.open(context),
         )
-      else if (chat.turns.isEmpty)
-        _Intro(onAsk: _send, greetings: _introGreetings, voice: _voice, meter: _meter)
       else
         for (final (i, turn) in chat.turns.indexed)
           _Appear(
@@ -358,6 +443,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
                 final ReplyTurn reply => _Reply(
                     reply: reply,
                     earlier: earlier[i],
+                    features: features,
                     nav: widget.nav,
                     onRetry: chat.busy ? null : (id) => ref.read(assistantChatProvider.notifier).retry(id),
                     onAnswer: _send,
@@ -392,27 +478,41 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
                     child: RucPage(
                       title: l10n.assistantName,
                       titleLeading: _VoiceRemi(size: 24, greetings: _titleGreetings, voice: _voice, meter: _meter),
-                      largeTitle: Row(
-                        children: [
-                          _VoiceRemi(size: 24, greetings: _titleGreetings, voice: _voice, meter: _meter),
-                          const SizedBox(width: Gap.s),
-                          Flexible(child: Text(l10n.assistantName, style: context.type.pageTitle)),
-                        ],
+                      // 空对话不放大标题：空页的主角是中间的大 Remi。问出第一句，标题淡入，
+                      // 大 Remi 飞进来。
+                      largeTitle: AnimatedOpacity(
+                        opacity: chat.turns.isEmpty ? 0 : 1,
+                        duration: Motion.enter,
+                        child: Row(
+                          children: [
+                            Opacity(
+                              opacity: _flying ? 0 : 1,
+                              child: _VoiceRemi(
+                                key: _titleRemiKey,
+                                size: 24,
+                                greetings: _titleGreetings,
+                                voice: _voice,
+                                meter: _meter,
+                              ),
+                            ),
+                            const SizedBox(width: Gap.s),
+                            Flexible(child: Text(l10n.assistantName, style: context.type.pageTitle)),
+                          ],
+                        ),
                       ),
                       controller: _scroll,
                       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                       actions: [
-                        RucBarAction(
-                          icon: Icons.add_rounded,
-                          tooltip: l10n.assistantNewChat,
-                          onPressed: chat.turns.isEmpty
-                              ? null
-                              : () {
-                                  _follow = false;
-                                  _spacer.value = 0;
-                                  ref.read(assistantChatProvider.notifier).reset();
-                                },
-                        ),
+                        if (chat.turns.isNotEmpty)
+                          RucBarAction(
+                            icon: Icons.add_rounded,
+                            tooltip: l10n.assistantNewChat,
+                            onPressed: () {
+                              _follow = false;
+                              _spacer.value = 0;
+                              ref.read(assistantChatProvider.notifier).reset();
+                            },
+                          ),
                         RucBarAction(
                           icon: Icons.tune_rounded,
                           tooltip: l10n.assistantSettingsTitle,
@@ -441,6 +541,47 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
                   ),
                 ),
               ),
+              // 空页：大 Remi 与一句招呼，在顶栏与示例之间居中。对话开始后招呼淡出，
+              // Remi 飞进标题（见 [_fly]）。
+              if (ready)
+                Positioned(
+                  left: pageInset,
+                  right: pageInset,
+                  top: media.padding.top + barHeight,
+                  bottom: barBottom + composer + Gap.s,
+                  child: IgnorePointer(
+                    child: ValueListenableBuilder(
+                      valueListenable: _introChipsHeight,
+                      builder: (context, chips, child) => Padding(
+                        padding: EdgeInsets.only(bottom: chips),
+                        child: child,
+                      ),
+                      child: Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            // 对话开始后不留一个看不见的 Remi：它眨眼也要出帧。
+                            if (chat.turns.isEmpty && !_flying)
+                              _VoiceRemi(key: _heroKey, size: _heroSize, greetings: _introGreetings, voice: _voice, meter: _meter)
+                            else
+                              const SizedBox.square(dimension: _heroSize),
+                            const SizedBox(height: Gap.l),
+                            RucSwitcher(
+                              child: chat.turns.isEmpty
+                                  ? Text(
+                                      key: const ValueKey('hello'),
+                                      l10n.assistantHello,
+                                      style: context.type.heading,
+                                      textAlign: TextAlign.center,
+                                    )
+                                  : const SizedBox(key: ValueKey('none')),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               // 输入条上方一段由淡到浓的底色加模糊：内容滚到它下面时慢慢没进去。与底栏
               // 后面那一段是同一个。
               if (ready)
@@ -473,21 +614,37 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
                               : const SizedBox(key: ValueKey(false), width: double.infinity),
                         ),
                       ),
-                      // 新一轮开始时淡出；答完以后的这一排换一个 key，逐个淡入。说话时也收起：
-                      // 那时上方是语音的提示。
+                      // 新一轮开始时淡出；答完以后的这一排换一个 key，逐个淡入。空页上是示例，
+                      // 一样的玻璃小块。说话时也收起：那时上方是语音的提示；收起时不改记下的高度，
+                      // 免得空页的大 Remi 跟着跳。
                       ListenableBuilder(
                         listenable: _voice,
-                        builder: (context, _) => RucSwitcher(
-                          alignment: Alignment.bottomLeft,
-                          child: suggestions.isEmpty ||
-                                  (_voice.origin == VoiceOrigin.composer && (_voice.active || _voice.hint != null))
-                              ? const SizedBox(key: ValueKey('none'), width: double.infinity)
-                              : _Suggestions(
-                                  key: ValueKey(chat.turns.length),
-                                  suggestions: suggestions,
-                                  onTap: _send,
-                                ),
-                        ),
+                        builder: (context, _) {
+                          final speaking =
+                              _voice.origin == VoiceOrigin.composer && (_voice.active || _voice.hint != null);
+                          return _MeasureHeight(
+                            onHeight: (h) {
+                              if (!speaking) _introChipsHeight.value = examples.isEmpty ? 0 : h;
+                            },
+                            child: RucSwitcher(
+                              alignment: Alignment.bottomLeft,
+                              child: switch ((examples, suggestions)) {
+                                _ when speaking => const SizedBox(key: ValueKey('none'), width: double.infinity),
+                                (final l, _) when l.isNotEmpty => _Suggestions(
+                                    key: const ValueKey('examples'),
+                                    suggestions: l,
+                                    onTap: _send,
+                                  ),
+                                (_, final l) when l.isNotEmpty => _Suggestions(
+                                    key: ValueKey(chat.turns.length),
+                                    suggestions: l,
+                                    onTap: _send,
+                                  ),
+                                _ => const SizedBox(key: ValueKey('none'), width: double.infinity),
+                              },
+                            ),
+                          );
+                        },
                       ),
                     ],
                   ),
@@ -598,7 +755,7 @@ class _BackToLatest extends StatelessWidget {
   }
 }
 
-/// 答完以后的一两条接着问：玻璃小块横排，逐个淡入、往上浮一点。点了直接发出。
+/// 答完以后的一两条接着问、空页的示例：玻璃小块横排、排不下折行，逐个淡入、往上浮一点。点了直接发出。
 class _Suggestions extends StatelessWidget {
   const _Suggestions({super.key, required this.suggestions, required this.onTap});
 
@@ -611,6 +768,7 @@ class _Suggestions extends StatelessWidget {
       alignment: AlignmentDirectional.centerStart,
       child: Wrap(
         spacing: Gap.s,
+        runSpacing: Gap.s,
         children: [
           for (final (i, s) in suggestions.indexed)
             _Staggered(
@@ -700,81 +858,9 @@ class _GlassChip extends StatelessWidget {
   }
 }
 
-/// 空状态：居中一个大的 Remi 和一句招呼，下面一组「可以这样问」，点了就问。
-class _Intro extends StatelessWidget {
-  const _Intro({required this.onAsk, required this.greetings, required this.voice, required this.meter});
-
-  final ValueChanged<String> onAsk;
-
-  /// 交给大 Remi：每加一打一次招呼。
-  final int greetings;
-
-  /// 说话时大 Remi 在听。
-  final VoiceSession voice;
-  final ValueListenable<double> meter;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = L10n.of(context);
-    final c = context.colors;
-    final t = context.type;
-    final examples = [
-      l10n.assistantExample1,
-      l10n.assistantExample2,
-      l10n.assistantExample3,
-      l10n.assistantExample4,
-      l10n.assistantExample5,
-      l10n.assistantExample6,
-    ];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: pageInset),
-          child: Column(
-            children: [
-              _VoiceRemi(size: 64, greetings: greetings, voice: voice, meter: meter),
-              const SizedBox(height: Gap.m),
-              Text(l10n.assistantHello, style: t.heading, textAlign: TextAlign.center),
-              const SizedBox(height: Gap.xs),
-              Text(l10n.assistantHelloDetail, style: t.body, textAlign: TextAlign.center),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.xl, pageInset, Gap.s),
-          child: Text(l10n.assistantExamplesLabel, style: t.label),
-        ),
-        for (final (i, q) in examples.indexed)
-          RucGroupedItem(
-            first: i == 0,
-            last: i == examples.length - 1,
-            // 每行至少 52 高、文字竖直居中：这是一列点了就问的按钮，不是两行的列表行。
-            child: InkWell(
-              onTap: () => onAsk(q),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 52),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.m),
-                  child: Row(
-                    children: [
-                      Expanded(child: Text(q, style: t.rowTitle)),
-                      const SizedBox(width: Gap.m),
-                      Icon(Icons.chevron_right_rounded, size: 18, color: c.textTertiary),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
 /// 跟着语音输入换状态的 Remi：说话时在听（随音量缩放），识别时在想。
 class _VoiceRemi extends StatelessWidget {
-  const _VoiceRemi({required this.size, required this.greetings, required this.voice, required this.meter});
+  const _VoiceRemi({super.key, required this.size, required this.greetings, required this.voice, required this.meter});
 
   final double size;
   final int greetings;
@@ -816,11 +902,13 @@ class _UserBubble extends StatelessWidget {
   }
 }
 
-/// 助手的一次回答：过程行、正文（直接排在页面底色上）、结果卡、入口、结尾的状态。
+/// 助手的一次回答：过程行、正文（直接排在页面底色上）与其中的组件和入口、结果卡、
+/// 来源、结尾的状态。
 class _Reply extends StatelessWidget {
   const _Reply({
     required this.reply,
     required this.earlier,
+    required this.features,
     required this.nav,
     required this.onRetry,
     required this.onAnswer,
@@ -832,6 +920,9 @@ class _Reply extends StatelessWidget {
 
   /// 前几问给了编号的数据，见 [layoutAnswer]。
   final Map<String, ViewItem> earlier;
+
+  /// 入口能开的功能，见 [layoutAnswer]。
+  final Set<String> features;
 
   /// 点了问题下面的一个选项：作为回答发出。
   final ValueChanged<String> onAnswer;
@@ -851,11 +942,6 @@ class _Reply extends StatelessWidget {
     // 还没有任何动静（模型没开口、没在想）时也给一行「正在思考」，不让人对着空白等。
     final trace = reply.trace.isNotEmpty || (running && reply.text.isEmpty) || reply.status == ReplyStatus.stopped;
     final cards = reply.cards;
-    final links = reply.links;
-    final retries = [
-      for (final s in reply.steps)
-        if (s.failed && s.retryable) s,
-    ];
     const inset = EdgeInsets.symmetric(horizontal: pageInset + Gap.xs);
     final status = switch (reply.status) {
       ReplyStatus.failed => replyFailure(l10n, reply.error!),
@@ -873,27 +959,52 @@ class _Reply extends StatelessWidget {
       text,
       lookup: (id) => known[id],
       own: own.values.toList(),
+      features: features,
       // 答完以外（进行中、停下、出错）末尾那行半截标签都不露出来。
       streaming: reply.status != ReplyStatus.done,
     );
-    // 一个组件都没有时照旧：整段文字，下方放结果卡。有组件时文字与组件按模型写的
-    // 先后排，组件一写完就出来；带操作而没摆进去的接在最后，与结果卡一样等答完。
-    // 回退时也用拆过的文字：流式里还没写完的半截标签行不露出来。
-    final parts = layout.fallback
-        ? [TextPart([for (final p in layout.parts) if (p is TextPart) p.text].join('\n'))]
-        : layout.parts;
+    final citations = Citations.of(text, (id) => known[id], also: layout.sources);
+    // 一个组件都没有时照旧：文字连成整段（入口仍排在写它的地方），下方放结果卡。有
+    // 组件时文字与组件按模型写的先后排，组件一写完就出来；带操作而没摆进去的接在最
+    // 后，与结果卡一样等答完。回退时也用拆过的文字：流式里还没写完的半截标签行不露
+    // 出来。
+    final parts = layout.fallback ? _joinText(layout.parts) : layout.parts;
     final lastText = parts.lastIndexWhere((p) => p is TextPart);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (trace) Padding(padding: inset, child: StepTrace(trace: reply.trace, status: reply.status)),
+        if (trace)
+          Padding(
+            padding: inset,
+            child: StepTrace(
+              trace: reply.trace,
+              status: reply.status,
+              started: reply.started,
+              elapsed: reply.elapsed,
+              answering: text.trim().isNotEmpty,
+              citations: citations,
+              onRetry: onRetry,
+            ),
+          ),
         for (final (i, part) in parts.indexed)
           switch (part) {
             // 与上面的过程行隔开一点：过程是小字，正文紧贴着它就分不出层次。
             TextPart(:final text) => Padding(
                 key: ValueKey('text$i'),
                 padding: inset.copyWith(top: i == 0 ? (trace ? Gap.s : 0) : Gap.m),
-                child: _Answer(text: text.trim(), streaming: running && i == lastText),
+                child: _Answer(
+                  text: text.trim(),
+                  streaming: running && i == lastText,
+                  citations: citations,
+                  onCite: (n) => showSources(context, citations, focus: n),
+                ),
+              ),
+            LinksPart(:final links) => _Appear(
+                key: ValueKey('links$i'),
+                child: Padding(
+                  padding: EdgeInsets.only(top: i == 0 && !trace ? 0 : Gap.m),
+                  child: AppLinks(links: links, nav: nav),
+                ),
               ),
             final ComponentPart component => _Appear(
                 key: ValueKey('part$i'),
@@ -931,19 +1042,11 @@ class _Reply extends StatelessWidget {
                 child: ResultCard(card: card),
               ),
             ),
-        if (!running)
-          for (final step in retries)
-            _Appear(
-              key: ValueKey('retry${step.id}'),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
-                child: _RetryCard(step: step, onRetry: onRetry),
-              ),
-            ),
-        if (!running && links.isNotEmpty)
+        // 答完才出来：进行中号还在长，点开的面板会缺几条。
+        if (!running && !citations.isEmpty)
           _Appear(
-            key: const ValueKey('links'),
-            child: Padding(padding: const EdgeInsets.only(top: Gap.m), child: AppLinks(links: links, nav: nav)),
+            key: const ValueKey('sources'),
+            child: Padding(padding: inset.copyWith(top: Gap.xs), child: SourcesRow(citations: citations)),
           ),
         if (status != null)
           Padding(
@@ -953,6 +1056,30 @@ class _Reply extends StatelessWidget {
       ],
     );
   }
+}
+
+/// 回退时的排法：相邻的几段文字连成一段，入口照旧排在写它的地方。
+List<AnswerPart> _joinText(List<AnswerPart> parts) {
+  final out = <AnswerPart>[];
+  final text = <String>[];
+  void flush() {
+    if (text.isNotEmpty) out.add(TextPart(text.join('\n')));
+    text.clear();
+  }
+
+  for (final part in parts) {
+    switch (part) {
+      case TextPart(text: final t):
+        text.add(t);
+      case LinksPart():
+        flush();
+        out.add(part);
+      case ComponentPart():
+        break;
+    }
+  }
+  flush();
+  return out;
 }
 
 /// 问题下面的一排选项：40 高，最后一个是描边的「其他」。
@@ -1018,57 +1145,17 @@ class _OptionChip extends StatelessWidget {
   }
 }
 
-/// 没查到的一步：标题是这一步查的东西，下面一句原因，右上角「重试」。重试成功，这张
-/// 卡片换成取到的结果卡，过程行恢复正常。
-class _RetryCard extends StatelessWidget {
-  const _RetryCard({required this.step, required this.onRetry});
-
-  final StepView step;
-  final Future<void> Function(String stepId)? onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = L10n.of(context);
-    final c = context.colors;
-    final t = context.type;
-    final retry = onRetry;
-    return RucCard(
-      title: stepDone(l10n, step.topic),
-      action: step.retrying
-          ? const Padding(
-              padding: EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s + 2),
-              child: RucDelayedSpinner(size: 16),
-            )
-          : retry == null
-              ? null
-              : RucTextButton(label: l10n.actionRetry, onPressed: () => retry(step.id)),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(Gap.xl, 0, Gap.xl, Gap.l),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 1),
-              child: Icon(Icons.error_outline_rounded, size: 18, color: c.warning),
-            ),
-            const SizedBox(width: Gap.xs + 2),
-            Expanded(child: Text(stepFailure(l10n, step), style: t.rowMeta.copyWith(color: c.warning))),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// 回答的正文，直接排在页面底色上。
 ///
 /// 正文被挪走（那一轮接着调了工具，见 [ReplyTurn.text]）时原地淡出、收起，不是一下子
 /// 不见；收起的途中还显示挪走前的那段话。
 class _Answer extends StatefulWidget {
-  const _Answer({required this.text, required this.streaming});
+  const _Answer({required this.text, required this.streaming, required this.citations, required this.onCite});
 
   final String text;
   final bool streaming;
+  final Citations citations;
+  final ValueChanged<int> onCite;
 
   @override
   State<_Answer> createState() => _AnswerState();
@@ -1096,6 +1183,8 @@ class _AnswerState extends State<_Answer> {
           text: _last,
           streaming: widget.streaming,
           style: t.body.copyWith(color: c.textPrimary),
+          citations: widget.citations,
+          onCite: widget.onCite,
         ),
       ),
     );

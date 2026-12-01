@@ -123,7 +123,8 @@ Future<_FixedConfig> _show(
       assistantDataProvider.overrideWithValue((_) => data ?? _card),
       siteDirectoryProvider.overrideWith((ref) async => testDirectory),
       if (model != null) chatModelFactoryProvider.overrideWithValue((_) => model),
-      if (clock != null) assistantClockProvider.overrideWithValue(clock),
+      // 空页的示例按时刻挑；默认定在周二上午，示例里有「校园卡还剩多少钱」。
+      assistantClockProvider.overrideWithValue(clock ?? () => DateTime(2026, 12, 1, 11, 30)),
       // 默认拉不到模型清单：设置页照填的显示。
       modelListProvider.overrideWithValue(models ?? (_) async => throw const LlmError('offline')),
     ],
@@ -195,23 +196,24 @@ void main() {
   });
 
   for (final brightness in Brightness.values) {
-    testWidgets('点一条「可以这样问」：查校园卡，过程行、正文与余额卡（${brightness.name}）', (tester) async {
+    testWidgets('点一条示例：查校园卡，过程行、正文与余额卡（${brightness.name}）', (tester) async {
       final model = ScriptedModel([
         [calls([('c1', 'card_overview', {'include': ['balance']})])],
         [const TextDelta('校园卡余额 ¥86.40。'), done],
       ]);
       await _show(tester, AssistantPage(nav: _nav), model: model, brightness: brightness);
-      expect(find.text('可以这样问'), findsOneWidget);
-      await tester.tap(find.text('校园卡和宿舍电量还剩多少'));
+      expect(find.text('嗨，我是 Remi'), findsOneWidget);
+      await tester.tap(find.text('校园卡还剩多少钱'));
       for (var i = 0; i < 10; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
-      expect(find.text('校园卡和宿舍电量还剩多少'), findsOneWidget);
+      expect(find.text('校园卡还剩多少钱'), findsOneWidget);
       expect(find.text('查询校园卡'), findsOneWidget);
       expect(find.text('校园卡余额 ¥86.40。'), findsOneWidget);
       expect(find.text('¥86.40'), findsOneWidget);
-      // 系统提示固定不变；今天的日期与身份在这一问的 <context> 里。
-      expect(model.requests.first.first.content, systemPrompt(memory: true));
+      // 系统提示只随身份能开的功能变；今天的日期与身份在这一问的 <context> 里。
+      expect(model.requests.first.first.content, startsWith(systemPrompt(memory: true).substring(0, 200)));
+      expect(model.requests.first.first.content, contains('服务页里的一项功能'));
       expect(model.requests.first.last.content, contains('身份：本科生'));
       // 点过程行展开每一步的摘要。
       await tester.tap(find.text('查询校园卡'));
@@ -227,7 +229,7 @@ void main() {
       [const TextDelta('校园卡余额 ¥86.40。'), done],
     ]);
     await _show(tester, AssistantPage(nav: _nav), model: model);
-    await tester.tap(find.text('校园卡和宿舍电量还剩多少'));
+    await tester.tap(find.text('校园卡还剩多少钱'));
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
@@ -255,7 +257,7 @@ void main() {
       [const TextDelta('校园卡余额 ¥86.40。'), done],
     ]);
     await _show(tester, AssistantPage(nav: _nav), model: model);
-    await tester.tap(find.text('校园卡和宿舍电量还剩多少'));
+    await tester.tap(find.text('校园卡还剩多少钱'));
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
@@ -286,7 +288,7 @@ void main() {
       ..hold = gate
       ..holdWhen = (d) => d is ReasoningDelta && d.text == '要查校园卡。';
     await _show(tester, AssistantPage(nav: _nav), model: model, clock: () => now);
-    await tester.tap(find.text('校园卡和宿舍电量还剩多少'));
+    await tester.tap(find.text('校园卡还剩多少钱'));
     for (var i = 0; i < 5; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
@@ -298,15 +300,18 @@ void main() {
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    // 预览收起；第二轮的思考不到一秒，合计仍按 3 秒写。
+    // 预览收起；标题写这一件事和这一问一共用的 3 秒。
     expect(find.text('用户问余额。要查校园卡。'), findsNothing);
-    expect(find.text('思考 3 秒 · 查询校园卡'), findsOneWidget);
+    expect(find.text('查询校园卡'), findsOneWidget);
+    expect(find.text(' · 3 秒'), findsOneWidget);
     expect(find.text('校园卡余额 ¥86.40。'), findsOneWidget);
     expect(find.text('我先查一下校园卡。'), findsNothing);
 
-    await tester.tap(find.text('思考 3 秒 · 查询校园卡'));
+    await tester.tap(find.text('查询校园卡'));
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('思考'), findsNWidgets(2));
+    // 两段思考是灯泡，开头那句话是对话气泡，各画各的。
+    expect(find.byIcon(Icons.lightbulb_outline_rounded), findsNWidgets(2));
+    expect(find.byIcon(Icons.chat_bubble_outline_rounded), findsOneWidget);
     final order = ['用户问余额。要查校园卡。', '我先查一下校园卡。', '查询校园卡', '查到了。'];
     final ys = [for (final text in order) tester.getTopLeft(find.text(text).last).dy];
     expect(ys, orderedEquals([...ys]..sort()));
@@ -508,7 +513,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('没查到：提醒色、标题写几项没查到，结果里给重试；重试取到了恢复正常，下一问告诉模型', (tester) async {
+  testWidgets('没查到：提醒色、标题写几项没查到，过程里给重试；重试取到了恢复正常，下一问告诉模型', (tester) async {
     var fail = true;
     final data = FakeData(
       level: () async => StudyLevel.undergraduate,
@@ -527,13 +532,18 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.send);
     await pumpFor(tester, 15);
     expect(find.text('查询校园卡 · 1 项没查到'), findsOneWidget);
-    expect(find.byIcon(Icons.error_outline_rounded), findsWidgets);
+    // 回答末尾不放没查到的卡片：重试在过程里，点开过程才看得到。
+    expect(find.text('重试'), findsNothing);
+    await tester.tap(find.text('查询校园卡 · 1 项没查到'));
+    await pumpFor(tester, 5);
     expect(find.text('重试'), findsOneWidget);
 
     fail = false;
     await tester.tap(find.text('重试'));
     await pumpFor(tester, 10);
-    expect(find.text('查询校园卡'), findsOneWidget);
+    // 标题与展开的过程里各有一处。
+    expect(find.text('查询校园卡'), findsNWidgets(2));
+    expect(find.text('查询校园卡 · 1 项没查到'), findsNothing);
     expect(find.text('重试'), findsNothing);
     expect(find.text('¥86.40'), findsOneWidget);
 
@@ -549,12 +559,41 @@ void main() {
       [const TextDelta('好。'), done],
     ]));
     Remi remi(double size) => tester.widget<Remi>(find.byWidgetPredicate((w) => w is Remi && w.size == size).first);
-    expect(remi(64).greetings, 1);
+    expect(remi(88).greetings, 1);
     expect(remi(24).greetings, 0);
     await tester.enterText(find.byType(TextField), '你好');
     await tester.testTextInput.receiveAction(TextInputAction.send);
     await pumpFor(tester, 10);
     expect(remi(24).greetings, 0);
+  });
+
+  testWidgets('空页：没有大标题和新对话，输入条上方四条示例；问出第一句，大 Remi 飞进标题', (tester) async {
+    await _show(tester, AssistantPage(nav: _nav), model: ScriptedModel([
+      [const TextDelta('好。'), done],
+    ]));
+    for (final q in ['今天还有课吗', '下午有空的研讨间吗', '校园卡还剩多少钱', '最近有什么要截止的']) {
+      expect(find.text(q), findsOneWidget);
+    }
+    expect(find.byTooltip('新对话'), findsNothing);
+    double titleOpacity() => tester.widget<AnimatedOpacity>(
+        find.ancestor(of: find.byWidgetPredicate((w) => w is Remi && w.size == 24), matching: find.byType(AnimatedOpacity)).first).opacity;
+    expect(titleOpacity(), 0);
+
+    await tester.tap(find.text('今天还有课吗'));
+    await tester.pump();
+    // 起飞：空页的大 Remi 换成盖在上面的那一个，同样大，只有一个。
+    expect(find.byWidgetPredicate((w) => w is Remi && w.size == 88), findsOneWidget);
+    // 量好落点的下一帧动画才开始走。
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 150));
+    final flying = tester.widgetList<Remi>(find.byType(Remi)).where((r) => r.size > 24 && r.size < 88);
+    expect(flying, isNotEmpty);
+    await pumpFor(tester, 10);
+    expect(titleOpacity(), 1);
+    expect(tester.widgetList<Remi>(find.byType(Remi)).where((r) => r.size > 24 && r.size < 88), isEmpty);
+    expect(find.byTooltip('新对话'), findsOneWidget);
+    expect(find.text('下午有空的研讨间吗'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('从圆钮展开：圆形裁切从圆钮长到全屏，底下那页缩小压暗；返回时收回', (tester) async {
@@ -591,7 +630,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('滚动：发出的问题停在顶栏下面，回答在下面展开；往上翻时给「回到最新」', (tester) async {
+  testWidgets('滚动：第一问留在大标题下面，往后的问题停在顶栏下面，回答在下面展开；往上翻时给「回到最新」', (tester) async {
     final long = List.filled(60, '这是很长的一段回答，用来把页面撑过一屏。').join();
     final model = ScriptedModel([
       [const TextDelta('短。'), done],
@@ -601,9 +640,9 @@ void main() {
     await tester.enterText(find.byType(TextField), '第一问');
     await tester.testTextInput.receiveAction(TextInputAction.send);
     await pumpFor(tester, 15);
-    // 问题滚到顶栏下面停住，回答在它下面；末尾补了留白，所以停得住。
+    // 第一问不往上推：大标题留着，问题排在它下面。
     final top = tester.view.padding.top / tester.view.devicePixelRatio + 52 + 8;
-    expect(tester.getTopLeft(find.text('第一问')).dy, closeTo(top + 10, 12));
+    expect(tester.getTopLeft(find.text('第一问')).dy, greaterThan(top + 40));
     await tester.enterText(find.byType(TextField), '第二问');
     await tester.testTextInput.receiveAction(TextInputAction.send);
     await pumpFor(tester, 30);

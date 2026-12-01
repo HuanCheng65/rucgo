@@ -392,7 +392,7 @@ void main() {
       final context = contextWith(data);
       final ref = context.refs.put('sp', 'community', const CommunityLink(9, '大型研讨室'));
       final run = await _run(const SpaceBookTool(), context, {'space': ref, 'date': '2026-12-01', 'from': '14:00', 'to': '15:00', 'purpose': '学习讨论'});
-      expect(run.failure, contains('app_open'));
+      expect(run.failure, contains('<open refs="sp_'));
     });
   });
 
@@ -670,7 +670,7 @@ void main() {
       expect(out['missing'], ['联系电话', '个人户口类型', '借用户口办理事项']);
     });
 
-    test('分步骤、只能电脑办的事项交给 app_open', () async {
+    test('分步骤、只能电脑办的事项交给入口', () async {
       Future<String?> failure(HallLaunch l, {HallFormMatter m = matter}) async {
         final fillings = HallFillings();
         addTearDown(fillings.dispose);
@@ -1274,7 +1274,7 @@ void main() {
         expect(fillings.open(394), isNull);
       });
 
-      test('第一步就要填写文字的（如在学证明）交给 app_open', () async {
+      test('第一步就要填写文字的（如在学证明）交给入口', () async {
         final fillings = HallFillings();
         addTearDown(fillings.dispose);
         final s = server(
@@ -1289,7 +1289,7 @@ void main() {
         final context = contextWith(s.data, fillings: fillings);
         final ref = context.refs.put('m', 'false:394', twoStep);
         final run = await _run(const HallFillTool(), context, {'matter': ref});
-        expect(run.failure, allOf(contains('英文名第一行'), contains('app_open')));
+        expect(run.failure, allOf(contains('英文名第一行'), contains('<open refs="m_')));
       });
     });
 

@@ -5,6 +5,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert' show utf8;
 
 import 'package:dio/dio.dart' show DioException, ResponseType;
 import 'package:flutter/services.dart' show rootBundle;
@@ -18,6 +19,7 @@ import '../agent/assistant_data.dart';
 import '../agent/campus/directory.dart';
 import '../agent/campus/session.dart';
 import '../agent/chat.dart';
+import '../agent/citations.dart';
 import '../agent/context_budget.dart';
 import '../agent/followups.dart';
 import '../agent/hall_filling.dart';
@@ -31,6 +33,7 @@ import '../agent/tools/format.dart' show two;
 import '../agent/tool.dart';
 import '../agent/views.dart';
 import '../agent/terms.dart';
+import '../net/page_render.dart';
 import '../systems/booking/booking.dart';
 import '../systems/booking/booking_site.dart';
 import '../systems/booking/space_catalog.dart';
@@ -240,6 +243,9 @@ class ProviderAssistantData implements AssistantData {
   Future<StudyLevel?> studyLevel() async => (await _get(accountProvider.future)).current.level;
 
   @override
+  Future<String?> organization() async => (await _get(accountProvider.future)).current.orgName;
+
+  @override
   Future<List<ScheduleDay>> schedule(DateTime from, DateTime to) =>
       _container.read(portalRepositoryProvider).schedule(from: from, to: to);
 
@@ -337,6 +343,17 @@ class ProviderAssistantData implements AssistantData {
       status: response.statusCode!,
       contentType: response.headers.value('content-type') ?? '',
       bytes: response.data as List<int>,
+    );
+  }
+
+  @override
+  Future<CampusResponse> campusRender(Uri url) async {
+    final page = await renderPage(url);
+    return CampusResponse(
+      url: page.url,
+      status: 200,
+      contentType: 'text/html; charset=utf-8',
+      bytes: utf8.encode(page.html),
     );
   }
 
@@ -546,7 +563,8 @@ class ThoughtItem extends TraceItem {
   bool get open => elapsed == null;
 }
 
-/// 模型调工具之前先说的那句话（「我先查一下明天的课」）。它不是回答，收进过程里。
+/// 模型调工具之前先说的那句话（「我先查一下明天的课」）。它不是回答，收进过程里，
+/// 在时间线上与思考分开画。
 class NoteItem extends TraceItem {
   const NoteItem(this.text);
 
@@ -637,10 +655,14 @@ class ReplyTurn extends ChatTurn {
     this.suggestions = const [],
     this.ask,
     this.limit,
+    this.started,
+    this.elapsed,
   });
 
   /// 回答的正文。流式显示时先放在这里；这一轮要是接着调了工具，这段话就挪进过程
   /// （[NoteItem]），这里清空：只有最后一轮（不再调工具的那一轮）的话才是回答。
+  /// 例外见 [AssistantChat] 答完时的处理：模型先写完回答、再调了一个工具，最后一轮
+  /// 又没写什么，那段话挪回来当回答。
   final String text;
 
   /// 过程，按发生的先后。
@@ -658,6 +680,12 @@ class ReplyTurn extends ChatTurn {
 
   /// 这一问碰到了防失控的兜底，回答是凭已经查到的内容整理的（见 [AgentLoop]）。
   final AgentLimit? limit;
+
+  /// 用户发问的时刻。
+  final DateTime? started;
+
+  /// 从发问到这一问结束（答完、停下或出错）用了多久。进行中为空。
+  final Duration? elapsed;
 
   List<StepView> get steps => trace.whereType<StepView>().toList();
 
@@ -695,11 +723,6 @@ class ReplyTurn extends ChatTurn {
           if (s.run?.output case final ToolOutput output) output.items,
       ].fold(const {}, mergeItems);
 
-  List<AppLink> get links => [
-        for (final s in steps)
-          if (s.run?.output case final ToolOutput output) ...output.links,
-      ];
-
   ReplyTurn copyWith({
     String? text,
     List<TraceItem>? trace,
@@ -708,6 +731,7 @@ class ReplyTurn extends ChatTurn {
     List<String>? suggestions,
     AskView? ask,
     AgentLimit? limit,
+    Duration? elapsed,
   }) =>
       ReplyTurn(
         text: text ?? this.text,
@@ -717,6 +741,8 @@ class ReplyTurn extends ChatTurn {
         suggestions: suggestions ?? this.suggestions,
         ask: ask ?? this.ask,
         limit: limit ?? this.limit,
+        started: started,
+        elapsed: elapsed ?? this.elapsed,
       );
 }
 
@@ -785,7 +811,8 @@ class AssistantChat extends Notifier<ChatState> {
     return const ChatState();
   }
 
-  /// 问一句。[features] 见 [AppOpenTool.features]，[mainCampus] 见 [assistantDataProvider]。
+  /// 问一句。[features] 是服务页登记的功能，见 [systemPrompt]；[mainCampus] 见
+  /// [assistantDataProvider]。
   void send(String text, {required Map<String, String> features, required String mainCampus}) {
     if (state.busy) return;
     final question = text.trim();
@@ -795,7 +822,7 @@ class AssistantChat extends Notifier<ChatState> {
     final pending = _pendingAsk();
     _question = question;
     _conversation ??= _conversationName(ref.read(assistantClockProvider)());
-    state = ChatState(turns: [...state.turns, UserTurn(question), const ReplyTurn()], history: state.history);
+    state = ChatState(turns: [...state.turns, UserTurn(question), ReplyTurn(started: ref.read(assistantClockProvider)())], history: state.history);
     final cancel = _cancel = Completer<void>();
     _run = _ask(question, pending, features, mainCampus, cancel.future).listen(
       _apply,
@@ -838,6 +865,13 @@ class AssistantChat extends Notifier<ChatState> {
       // 成绩工具把真实的错误报出来，不在这里拦下整个问题。
       level = null;
     }
+    String? organization;
+    try {
+      organization = await data.organization();
+    } on Object {
+      // 学院也只是 <context> 里的一行，取不到就不写。
+      organization = null;
+    }
     final now = ref.read(assistantClockProvider)();
     CurrentTerm? term;
     try {
@@ -857,7 +891,7 @@ class AssistantChat extends Notifier<ChatState> {
         content: encodeToolResult({'answer': question, if (events.isNotEmpty) 'app_events': events}),
       );
     } else {
-      message = ChatMessage.user(userMessage(now: now, level: level, events: events, text: question, memory: index, term: term));
+      message = ChatMessage.user(userMessage(now: now, level: level, organization: organization, events: events, text: question, memory: index, term: term));
     }
     // 这条消息定下来就不再改：下一问时它是前缀的一部分。问题在结果补上的同时算答了：
     // 在那之前出错（设置不全），问题还留着，下一句话还是回答它。
@@ -871,8 +905,8 @@ class AssistantChat extends Notifier<ChatState> {
     final directory = await ref.read(siteDirectoryProvider.future);
     // 用户发来的学校网址可以读（campus_read 只读对话里出现过的网址）。
     if (answering == null) _campus.allowFromText(question);
-    final tools = assistantTools(features, memory: settings.memory, directory: directory);
-    final system = ChatMessage.system(systemPrompt(memory: settings.memory));
+    final tools = assistantTools(memory: settings.memory, directory: directory);
+    final system = ChatMessage.system(systemPrompt(memory: settings.memory, features: features));
     // 新一问开始前看一下历史是不是太长了。回答一个问题（ask_user）时不压：那时历史
     // 停在那次调用上，问题还悬着。
     if (answering == null) {
@@ -1017,18 +1051,50 @@ class AssistantChat extends Notifier<ChatState> {
             _archive(ask.question);
             return r.copyWith(trace: _closeThought(r.trace), status: ReplyStatus.done);
           }
-          final split = splitSuggestions(r.text);
-          _archive(split.text);
+          final (text, trace) = _recoverAnswer(r.text, _closeThought(r.trace));
+          final split = splitSuggestions(text);
+          _archive(stripCites(split.text));
           return r.copyWith(
             text: split.text,
             suggestions: split.suggestions,
-            trace: _closeThought(r.trace),
+            trace: trace,
             status: ReplyStatus.done,
             limit: limit,
           );
         });
     }
   }
+
+  /// 答完时认一认最后那段开场白是不是其实就是回答。
+  ///
+  /// 模型偶尔先把回答整个写完，再在同一轮里调一个工具（记一条记忆、放一个入口），
+  /// 最后一轮就没什么可说的了。这时那段话在调工具时按开场白挪进了过程，回答反倒空着
+  /// （2026-11-30 Echo 的截图：整段回答显示在思考下面）。所以：最后一轮什么都没写，
+  /// 或者只写了一句短话、而那段开场白一看就是回答（带组件标签、来源标注，或者够长），
+  /// 就把它挪回来当回答，短话接在后面。
+  static (String, List<TraceItem>) _recoverAnswer(String text, List<TraceItem> trace) {
+    final at = trace.lastIndexWhere((i) => i is NoteItem);
+    if (at < 0) return (text, trace);
+    final note = (trace[at] as NoteItem).text;
+    final rest = text.trim();
+    if (rest.isNotEmpty && !(rest.length < _shortTail && _answerLike(note))) return (text, trace);
+    return (
+      [note, if (rest.isNotEmpty) rest].join('\n\n'),
+      [...trace]..removeAt(at),
+    );
+  }
+
+  /// 答完时最后一轮这么短（字数）以内的，算「只写了一句短话」。
+  static const _shortTail = 40;
+
+  /// 开场白至少这么长（字数）就像是回答了：真开场白只有一句「我先查一下」。
+  static const _answerLength = 160;
+
+  static bool _answerLike(String note) =>
+      note.length >= _answerLength ||
+      citeMark.hasMatch(note) ||
+      splitAnswer(note).any((s) => s is! TextSegment) ||
+      note.contains('<suggestions>');
 
   bool _changesMemory(String callId) => switch (state.turns.last) {
         ReplyTurn(:final steps) =>
@@ -1128,7 +1194,13 @@ class AssistantChat extends Notifier<ChatState> {
 
   void _reply(ReplyTurn Function(ReplyTurn) update) {
     final turns = [...state.turns];
-    turns[turns.length - 1] = update(turns.last as ReplyTurn);
+    var after = update(turns.last as ReplyTurn);
+    // 这一问结束的那一下记下用了多久，过程行的标题要写。
+    final from = after.started;
+    if (from != null && after.status != ReplyStatus.running && after.elapsed == null) {
+      after = after.copyWith(elapsed: ref.read(assistantClockProvider)().difference(from));
+    }
+    turns[turns.length - 1] = after;
     state = ChatState(turns: turns, history: state.history);
   }
 

@@ -176,7 +176,7 @@ void main() {
   final base = env['RUCGO_LLM_BASE_URL'], key = env['RUCGO_LLM_KEY'], model = env['RUCGO_LLM_MODEL'];
   final skip = base == null || key == null || model == null ? '没给 RUCGO_LLM_* 环境变量，不连模型服务' : null;
   final client = skip == null ? LlmClient(LlmConfig(baseUrl: base!, apiKey: key!, model: model!)) : null;
-  final tools = [for (final t in assistantTools(const {'booking': '空间预约'}, memory: true, directory: testDirectory)) t.spec];
+  final tools = [for (final t in assistantTools(memory: true, directory: testDirectory)) t.spec];
 
   Future<void> check(_Case c, List<ChatMessage> messages) async {
     TurnEnd? end;
@@ -192,12 +192,12 @@ void main() {
 
   for (final c in _cases) {
     test('「${c.say}」→ ${c.expect.join(' 或 ')}', () async {
-      await check(c, [ChatMessage.system(systemPrompt(memory: true)), ...c.before, ChatMessage.user(_say(c.say))]);
+      await check(c, [ChatMessage.system(systemPrompt(memory: true, features: const {'booking': '空间预约'})), ...c.before, ChatMessage.user(_say(c.say))]);
     }, skip: skip, timeout: const Timeout(Duration(minutes: 2)));
   }
   for (final (i, c) in _followUps.indexed) {
     test('工具结果之后 ${i + 1} → ${c.expect.join(' 或 ')}', () async {
-      await check(c, [ChatMessage.system(systemPrompt(memory: true)), ...c.before]);
+      await check(c, [ChatMessage.system(systemPrompt(memory: true, features: const {'booking': '空间预约'})), ...c.before]);
     }, skip: skip, timeout: const Timeout(Duration(minutes: 2)));
   }
 }

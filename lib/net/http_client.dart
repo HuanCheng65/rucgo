@@ -90,6 +90,26 @@ bool isOffline(Object error) =>
     (error.type == DioExceptionType.connectionError ||
         error.type == DioExceptionType.connectionTimeout);
 
+/// 连不上的具体原因，一个短语：域名解析失败、连接超时、对方拒绝连接……认不出的给
+/// 底层的原话。只对 [isOffline] 认的错误有意义。
+String connectFailure(Object error) {
+  if (error is! DioException) return '$error';
+  if (error.type == DioExceptionType.connectionTimeout) return '连接超时';
+  final cause = error.error;
+  final text = [error.message, if (cause is SocketException) ...[cause.message, cause.osError?.message], '$cause']
+      .whereType<String>()
+      .join(' ')
+      .toLowerCase();
+  final code = cause is SocketException ? cause.osError?.errorCode : null;
+  if (text.contains('failed host lookup') || text.contains('no address associated')) return '域名解析失败';
+  if (text.contains('timed out')) return '连接超时';
+  if (text.contains('connection refused') || code == 111 || code == 61) return '对方拒绝连接';
+  if (text.contains('network is unreachable') || code == 101 || code == 51) return '网络不可达';
+  if (text.contains('connection reset') || code == 104 || code == 54) return '连接被重置';
+  if (text.contains('closed before full header')) return '连接被提前关闭';
+  return (cause is SocketException ? cause.message : error.message) ?? '$cause';
+}
+
 class RucHttp {
   RucHttp({
     required this.jar,

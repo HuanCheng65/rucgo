@@ -20,9 +20,9 @@ import 'package:rucgo/agent/campus/session.dart';
 import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/results.dart';
 import 'package:rucgo/agent/tool.dart';
-import 'package:rucgo/agent/tools/app_open.dart';
 import 'package:rucgo/agent/tools/campus_read.dart';
 import 'package:rucgo/agent/tools/campus_search.dart';
+import 'package:rucgo/agent/views.dart';
 import 'package:rucgo/net/http_client.dart';
 import 'package:rucgo/systems/portal/notice.dart';
 
@@ -59,12 +59,14 @@ final _site = <String, (String, String)>{
   Map<String, String> extraPages = const {},
   Future<NoticeDetail> Function(int)? detail,
   Set<String> offline = const {},
+  Set<String> down = const {},
+  Map<String, String> rendered = const {},
 }) {
   final fetched = <Uri>[];
   final data = FakeData(
     onCampusFetch: (url) async {
       fetched.add(url);
-      if (offline.contains(url.host)) {
+      if (offline.contains(url.host) || down.contains('$url')) {
         throw DioException(requestOptions: RequestOptions(path: '$url'), type: DioExceptionType.connectionError);
       }
       if (url.path == '/cms/web/search/index.jsp') {
@@ -78,12 +80,15 @@ final _site = <String, (String, String)>{
     },
     onNotices: (q, rows) async => NoticePage(items: portal, total: portal.length),
     onDetail: detail,
+    onCampusRender: (url) async {
+      final html = rendered['$url'] ?? (throw StateError('浏览器里打开超时'));
+      return CampusResponse(url: url, status: 200, contentType: 'text/html; charset=utf-8', bytes: utf8.encode(html));
+    },
   );
   final context = ToolContext(data: data, refs: RefTable(), now: DateTime(2026, 12, 1, 10));
   final box = ToolBox([
     CampusSearchTool(directory: testDirectory),
     CampusReadTool(directory: testDirectory),
-    const AppOpenTool(features: {}),
   ], context: context);
   return (box: box, context: context, fetched: fetched);
 }
@@ -279,7 +284,7 @@ void main() {
       expect(text, startsWith('[菜单 35 个链接：首页、学院概况、学院简介'));
       expect(text, contains('](展开 mn_1)'));
       expect(text, contains('（菜单，和 mn_1 基本相同，略）'));
-      expect(text, contains('[查看全部](l_15 xwgg/xygg)'));
+      expect(text, contains('[查看全部](l_16 xwgg/xygg)'));
       // 栏目名是没写 alt 的图片，显示文件名。
       expect(text, contains('# [图 tit-xygg]'));
     });
@@ -458,7 +463,7 @@ void main() {
       expect(out['content'], contains('# 第 1 页'));
       expect(out['content'], contains('各学院（系）教务老师联系方式'));
       await _open(s, 'http://jiaowu.ruc.edu.cn/xsym/ksycjxs/tzgg/2345e8a047b444909ba9ed034796acb2.htm');
-      final scanned = await _read(s.box, {'target': 'f_2'});
+      final scanned = await _read(s.box, {'target': 'f_3'});
       expect(scanned['open_only'], contains('扫描件'));
     });
 
@@ -493,11 +498,15 @@ void main() {
       expect(s.fetched, hasLength(1));
     });
 
-    test('app_open 的 page 把网页或附件交给用户打开', () async {
+    test('页面里的附件有编号，标上编号就能列进来源、点开原文', () async {
       final s = _setup();
-      await _open(s, 'http://grs.ruc.edu.cn/info/1033/3422.htm');
-      final run = await s.box.run(const ToolCall(id: 'o', name: 'app_open', arguments: '{"target":"page","ref":"f_1"}'));
-      final link = run.output!.links.single as WebLink;
+      s.context.campus.allow(Uri.parse('http://grs.ruc.edu.cn/info/1033/3422.htm'));
+      final run = await s.box.run(ToolCall(
+        id: 'r',
+        name: 'campus_read',
+        arguments: jsonEncode({'target': 'http://grs.ruc.edu.cn/info/1033/3422.htm'}),
+      ));
+      final link = pageOf(run.output!.items['f_1']!) as WebLink;
       expect(link.url.path, '/system/_content/download.jsp');
       expect(link.title, startsWith('附件1：'));
     });
@@ -556,7 +565,57 @@ void main() {
       final gbk = await _open(s, 'http://old.ruc.edu.cn/a.htm');
       expect(gbk['error'], contains('GBK'));
       final empty = await _open(s, 'http://app.ruc.edu.cn/');
-      expect(empty['open_only'], contains('脚本生成'));
+      expect(empty['open_only'], allOf(contains('脚本生成'), contains('浏览器里打开超时')));
+    });
+
+    test('内容由脚本生成的页面：在浏览器里跑一遍脚本再读', () async {
+      const shell = '<html><body><div id="app"></div><script src="/app.js"></script></body></html>';
+      final s = _setup(
+        extraPages: {'http://info2025.ruc.edu.cn/szdw.htm': shell},
+        rendered: {
+          'http://info2025.ruc.edu.cn/szdw.htm': '<html><head><title>师资队伍</title></head><body><div id="app">'
+              '<h2>计算机科学与技术系</h2><ul><li><a href="/js/zys.htm">张延松 副教授</a></li>'
+              '<li><a href="/js/ws.htm">王珊 教授</a></li></ul></div></body></html>',
+        },
+      );
+      final out = await _open(s, 'http://info2025.ruc.edu.cn/szdw.htm');
+      expect(out['open_only'], isNull);
+      expect('$out', allOf(contains('张延松 副教授'), contains('王珊 教授')));
+      // 画出来的链接有编号，可以接着读。
+      expect(s.context.campus.allowed(Uri.parse('http://info2025.ruc.edu.cn/js/zys.htm')), isTrue);
+    });
+
+    test('http 连不上时换 https 再试；连上了以后这个站点直接走 https', () async {
+      final s = _setup(
+        down: {'http://x.ruc.edu.cn/a.htm', 'http://x.ruc.edu.cn/b.htm'},
+        extraPages: {
+          'https://x.ruc.edu.cn/a.htm': '<body><p>甲页的正文，讲奖学金评审的安排。</p></body>',
+          'https://x.ruc.edu.cn/b.htm': '<body><p>乙页的正文，讲评审结果的公示。</p></body>',
+        },
+      );
+      final a = await _open(s, 'http://x.ruc.edu.cn/a.htm');
+      expect(a['content'], contains('甲页的正文'));
+      final b = await _open(s, 'http://x.ruc.edu.cn/b.htm');
+      expect(b['content'], contains('乙页的正文'));
+      expect(s.fetched.map((u) => '$u'), [
+        'http://x.ruc.edu.cn/a.htm',
+        'https://x.ruc.edu.cn/a.htm',
+        'https://x.ruc.edu.cn/b.htm',
+      ]);
+    });
+
+    test('一个网站 http、https 都连不上：说清是连不上这个网站，之后不再去连', () async {
+      final s = _setup(offline: {'x.ruc.edu.cn'});
+      s.context.campus.allow(Uri.parse('http://x.ruc.edu.cn/a.htm'));
+      final run = await s.box.run(ToolCall(id: 'r', name: 'campus_read', arguments: jsonEncode({'target': 'http://x.ruc.edu.cn/a.htm'})));
+      expect(run.error, isA<SiteUnreachable>());
+      expect(run.failure, contains('连不上 x.ruc.edu.cn'));
+      expect(run.failure, contains('http 与 https 都试过'));
+      expect(run.failure, isNot(contains('网络不可用。')));
+      expect(s.fetched, hasLength(2));
+      final again = await _open(s, 'http://x.ruc.edu.cn/b.htm');
+      expect(again['error'], contains('连不上 x.ruc.edu.cn'));
+      expect(s.fetched, hasLength(2));
     });
 
     test('编号不认得时说清楚', () async {

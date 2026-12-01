@@ -1,7 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/campus/session.dart';
+import 'package:rucgo/agent/citations.dart';
+import 'package:rucgo/agent/views.dart';
 import 'package:rucgo/design/theme.dart';
+import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/ui/assistant/answer_markdown.dart';
+import 'package:rucgo/ui/assistant/citation_views.dart';
 import 'package:rucgo/ui/assistant/streaming_text.dart';
 
 String plain(List<AnswerBlock> blocks) => blocks.map((b) => b.text).join();
@@ -90,6 +95,40 @@ void main() {
       expectGrowsOnly('明天有两节课：\n\n- **高等数学** 8:00\n- 线性代数 10:00\n\n详见[课表](https://a.cn/x)。');
       expectGrowsOnly('需要准备：\n1. 身份证\n2. 学生证\n3. **两张**照片');
       expectGrowsOnly('先看[办事指南](https://service.ruc.edu.cn/v2/matter/start?id=377)，再按**提交申请**。');
+      expectGrowsOnly('12 月 5 日前交材料[n_3]。名单另见附件[n_3, f_2]，**周五**公示【l_5】。');
+    });
+  });
+
+  group('来源标注', () {
+    test('句末的编号成一处标注，前面的空格去掉；Markdown 链接不算', () {
+      final runs = parseAnswer('12 月 5 日截止 [n_3][l_5]。详见[指南](https://a.cn/g)，或[n_3，f_2]。').single.runs;
+      expect([for (final r in runs) r.cite ?? r.text], ['12 月 5 日截止', 'n_3', 'l_5', '。详见', '指南', '，或', 'n_3', 'f_2', '。']);
+      expect(runs[1].text, AnswerRun.citeText);
+      expect(runs[4].link, Uri.parse('https://a.cn/g'));
+    });
+
+    test('全角括号与脚注写法也认', () {
+      final runs = parseAnswer('见通知【n_1】与原文[^l_2]。').single.runs;
+      expect([for (final r in runs) if (r.cite != null) r.cite], ['n_1', 'l_2']);
+    });
+
+    test('流式时写了一半的标注先不排', () {
+      for (final tail in ['[', '[n', '[n_', '[n_3', '[n_3, l', '【n_']) {
+        expect(plain(parseAnswer('周五截止$tail', streaming: true)), '周五截止', reason: tail);
+      }
+    });
+
+    test('按第一次出现编号；同一个网址不论用哪个编号写都是同一个号；不是来源、找不到的丢掉', () {
+      final page = Uri.parse('http://grs.ruc.edu.cn/info/1033/3422.htm');
+      final items = <String, ViewItem>{
+        'l_5': PageItem(CampusPage(url: page, title: '结项通知')),
+        'n_2': PageItem(CampusPage(url: page.replace(fragment: 'top'), title: '结项通知')),
+        'f_1': PageItem(CampusPage(url: Uri.parse('http://grs.ruc.edu.cn/f/1.pdf'), title: '附件', attachment: true)),
+      };
+      final c = Citations.of('先看[l_5]。再看[m_1][n_9]。同一页[n_2]，附件[f_1]。', (id) => items[id]);
+      expect(c.sources, hasLength(2));
+      expect([c.number('l_5'), c.number('n_2'), c.number('f_1'), c.number('m_1'), c.number('n_9')], [1, 1, 2, null, null]);
+      expect(stripCites('先看[l_5]。附件[f_1, n_2]。'), '先看。附件。');
     });
   });
 
@@ -116,6 +155,40 @@ void main() {
       expect(spans.firstWhere((s) => s.text == '办事指南').recognizer, isNotNull);
       expect(spans.firstWhere((s) => s.text == '今天').style?.fontWeight, FontWeight.w700);
       expect(spans.any((s) => s.text?.contains('**') ?? false), isFalse);
+    });
+
+    testWidgets('来源标注画成带号的角标，找不到的不画；点角标给出号', (tester) async {
+      final items = <String, ViewItem>{
+        'n_3': PageItem(CampusPage(url: Uri.parse('http://a.ruc.edu.cn/1.htm'), title: '甲')),
+        'l_5': PageItem(CampusPage(url: Uri.parse('http://a.ruc.edu.cn/2.htm'), title: '乙')),
+      };
+      const text = '周五截止[l_5]。另见[n_3][m_9]。';
+      final citations = Citations.of(text, (id) => items[id]);
+      int? tapped;
+      await tester.pumpWidget(MaterialApp(
+        localizationsDelegates: L10n.localizationsDelegates,
+        supportedLocales: L10n.supportedLocales,
+        locale: const Locale('zh'),
+        theme: rucTheme(Brightness.light),
+        home: Scaffold(
+          body: StreamingText(
+            text: text,
+            streaming: false,
+            style: const TextStyle(fontSize: 16, color: Colors.black),
+            citations: citations,
+            onCite: (n) => tapped = n,
+          ),
+        ),
+      ));
+      expect(tester.widgetList<CiteMark>(find.byType(CiteMark)).map((m) => m.number), [1, 2]);
+      // 角标只有数字那么宽，跟在字后面，不撑满一行。
+      for (final mark in find.byType(CiteMark).evaluate()) {
+        expect(tester.getSize(find.byWidget(mark.widget)).width, lessThan(30));
+      }
+      final plainText = tester.widgetList<RichText>(find.byType(RichText)).map((r) => r.text.toPlainText()).join();
+      expect(plainText, isNot(contains('[')));
+      await tester.tap(find.byType(CiteMark).last);
+      expect(tapped, 2);
     });
 
     testWidgets('流式途中按词淡入，不露出星号', (tester) async {

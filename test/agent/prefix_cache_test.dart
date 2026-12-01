@@ -108,7 +108,7 @@ void main() {
     final messages = [
       for (final b in server.bodies) [for (final m in b['messages'] as List) jsonEncode(m)],
     ];
-    expect({for (final m in messages) m.first}, {jsonEncode({'role': 'system', 'content': systemPrompt(memory: true)})});
+    expect({for (final m in messages) m.first}, {jsonEncode({'role': 'system', 'content': systemPrompt(memory: true, features: const {'booking': '空间预约'})})});
     for (var i = 1; i < messages.length; i++) {
       final before = messages[i - 1], after = messages[i];
       expect(after.length, greaterThan(before.length));
@@ -168,7 +168,7 @@ void main() {
     expect(jsonEncode(asks[0]['tools']), jsonEncode(server.bodies[0]['tools']));
     final before = [for (final m in asks[0]['messages'] as List) jsonEncode(m)];
     final after = [for (final m in asks[1]['messages'] as List) jsonEncode(m)];
-    expect(before.first, jsonEncode({'role': 'system', 'content': systemPrompt(memory: true)}));
+    expect(before.first, jsonEncode({'role': 'system', 'content': systemPrompt(memory: true, features: const {'booking': '空间预约'})}));
     expect((asks[0]['messages'] as List)[1]['content'], startsWith('<conversation_summary>\n摘要\n</conversation_summary>\n'));
     expect(after.sublist(0, before.length), before);
   });
@@ -182,6 +182,14 @@ void main() {
         '<context>\n日期：2026-11-30（周一）\n时刻：09:05\n身份：研究生\n</context>\n'
         '<user_message>\n明天有课吗\n</user_message>',
       );
+    });
+
+    test('学院跟在身份后面；不是学生的写所在单位，取不到不写', () {
+      String context(StudyLevel? level, String? org) =>
+          userMessage(now: now, level: level, organization: org, events: const [], text: '好');
+      expect(context(StudyLevel.undergraduate, '信息学院'), contains('身份：本科生\n学院：信息学院\n</context>'));
+      expect(context(StudyLevel.other, '图书馆'), contains('所在单位：图书馆\n'));
+      expect(context(StudyLevel.graduate, null), isNot(contains('学院：')));
     });
 
     test('有卡片操作：app_events 排在用户原话前面，一条一行', () {
