@@ -180,8 +180,19 @@ class FileAuthLog implements AuthLog {
     // 不吞掉：交给 Zone 的错误处理报出来。
     _tail = _tail.then((_) async {
       await file.parent.create(recursive: true);
-      await file.writeAsString('${jsonEncode(entry.toJson())}\n', mode: FileMode.append, flush: true);
+      await file.writeAsString('${jsonEncode(maskNumbers(entry.toJson()))}\n', mode: FileMode.append, flush: true);
     });
+  }
+
+  /// 导出用的一份：每行再打一遍码，写进 [into]。这一版以前写下的行落盘时没打码。
+  /// 还没有日志为 null。
+  Future<File?> exportMasked(Directory into) async {
+    await _tail;
+    if (!await file.exists()) return null;
+    final lines = await file.readAsLines();
+    final out = File('${into.path}/auth_log.jsonl');
+    await out.writeAsString(lines.map((l) => '${maskNumbersIn(l)}\n').join(), flush: true);
+    return out;
   }
 
   @override
@@ -193,6 +204,19 @@ class FileAuthLog implements AuthLog {
     await _tail;
   }
 }
+
+/// 落盘前把手机号、身份证号打码，只留末四位：这份日志会导出来发给开发者，申请表各栏
+/// 与访客信息写在这一步的话里（[AuthLogEntry.intent]）。
+Map<String, Object?> maskNumbers(Map<String, Object?> json) => {
+      for (final MapEntry(:key, :value) in json.entries) key: value is String ? maskNumbersIn(value) : value,
+    };
+
+final _idNumber = RegExp(r'(?<![0-9])[0-9]{17}[0-9Xx](?![0-9])');
+final _phone = RegExp(r'(?<![0-9])1[3-9][0-9]{9}(?![0-9])');
+
+String maskNumbersIn(String text) => text
+    .replaceAllMapped(_idNumber, (m) => '${'*' * 14}${m[0]!.substring(14)}')
+    .replaceAllMapped(_phone, (m) => '${'*' * 7}${m[0]!.substring(7)}');
 
 class MemoryAuthLog implements AuthLog {
   final entries = <AuthLogEntry>[];

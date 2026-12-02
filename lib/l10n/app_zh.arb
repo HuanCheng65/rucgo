@@ -2661,5 +2661,8 @@
   "@taskReconciledCommunity": {"placeholders": {"place": {"type": "String"}, "status": {"type": "String"}}},
   "taskApplicationReopenFailed": "申请表打不开：{reason}",
   "@taskApplicationReopenFailed": {"placeholders": {"reason": {"type": "String"}}},
-  "taskExpiredText": "任务已到结束时间，没有办成，已停止检查。"
+  "taskExpiredText": "任务已到结束时间，没有办成，已停止检查。",
+  "debugAuthLogExport": "导出授权日志",
+  "debugAuthLogExportHint": "Remi 办理时每一步的核对结果，手机号与证件号已打码",
+  "debugAuthLogEmpty": "还没有授权日志"
 }

@@ -170,6 +170,7 @@ List<SettingsEntry> settingsIndex(L10n l10n, T Function<T>(ProviderListenable<T>
     ...page([...about, l10n.settingsDebug], DebugPage.new, [
       l10n.actionSessionDebug,
       l10n.exchangesTitle,
+      l10n.debugAuthLogExport,
       l10n.debugReplayOpening,
       l10n.debugBackgroundTitle,
     ]),

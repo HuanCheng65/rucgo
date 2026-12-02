@@ -2,11 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:intl/intl.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../background/refresh_log.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../state/authorization.dart' show FileAuthLog, authLogProvider;
 import '../../state/dependencies.dart';
 import '../card/exchange_log_page.dart';
 import '../session_page.dart';
@@ -46,6 +50,11 @@ class DebugPage extends ConsumerWidget {
                 onTap: () => push(const ExchangeLogPage()),
               ),
               SettingsTile(
+                title: l10n.debugAuthLogExport,
+                subtitle: l10n.debugAuthLogExportHint,
+                onTap: () => _exportAuthLog(context, ref),
+              ),
+              SettingsTile(
                 title: l10n.debugReplayOpening,
                 onTap: () => Navigator.of(context).push(WelcomePage.replay()),
               ),
@@ -65,5 +74,19 @@ class DebugPage extends ConsumerWidget {
         ],
       ),
     );
+  }
+
+  /// 把打过码的一份授权日志交给系统的分享面板（见 [FileAuthLog.exportMasked]）。
+  Future<void> _exportAuthLog(BuildContext context, WidgetRef ref) async {
+    final l10n = L10n.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    // App 里给的一定是落盘的那份（见 `AppServices`）。
+    final log = ref.read(authLogProvider) as FileAuthLog;
+    final file = await log.exportMasked(await getTemporaryDirectory());
+    if (file == null) {
+      messenger.showRucSnackBar(l10n.debugAuthLogEmpty);
+      return;
+    }
+    await SharePlus.instance.share(ShareParams(files: [XFile(file.path)]));
   }
 }

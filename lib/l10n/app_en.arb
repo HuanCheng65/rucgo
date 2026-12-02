@@ -2084,5 +2084,8 @@
   "taskAppliedText": "{approval, select, yes{Booked {place} and submitted the application; it counts once approved.} other{Booked {place}; the application has been filed.}}",
   "taskReconciledCommunity": "The last booking of {place} was interrupted, and it is in your bookings ({status}). If the application was not submitted, submit or cancel it in your community space bookings.",
   "taskApplicationReopenFailed": "Could not open the application: {reason}",
-  "taskExpiredText": "The task reached its end time without completing and has stopped checking."
+  "taskExpiredText": "The task reached its end time without completing and has stopped checking.",
+  "debugAuthLogExport": "Export authorization log",
+  "debugAuthLogExportHint": "Check results for each step Remi takes; phone and ID numbers are masked",
+  "debugAuthLogEmpty": "No authorization log yet"
 }
