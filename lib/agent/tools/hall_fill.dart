@@ -675,12 +675,12 @@ class HallSubmitTool extends WriteTool {
 /// 重复表逐行写出可写的各列（同行的人是谁要能核对），行由系统带出的表只写行数。
 String submitIntent(HallFilling filling) {
   final matter = filling.matter;
-  String from(DateTime? at) => at == null ? '' : '（沿用 ${pastDay(at)} 那次）';
+  String from(DateTime? at, bool byUser) => at != null ? '（沿用 ${pastDay(at)} 那次）' : byUser ? '（用户在卡片上填写）' : '';
   final fields = [
     for (final f in filling.fields)
       if (!filling.isConfirmation(f) && !HallFilling.isAttachment(f))
         if (filling.textOf(f) case final String value)
-          '${f.label}=$value${f.editable ? '' : '（系统带出）'}${from(filling.fieldFrom(f))}',
+          '${f.label}=$value${f.editable ? '' : '（系统带出）'}${from(filling.fieldFrom(f), f.editable && filling.fieldByUser(f))}',
     for (final t in filling.tables)
       if (!t.editable)
         ...[if (filling.rowsOf(t).isNotEmpty) '${t.label} ${filling.rowsOf(t).length} 行（系统带出）']
@@ -692,7 +692,7 @@ String submitIntent(HallFilling filling) {
                 if (filling.cellText(c, r) case final String text) '${c.label ?? c.key}=$text',
           ]
               case final cells when cells.isNotEmpty)
-            '${t.label}第 ${i + 1} 行：${cells.join('，')}${from(filling.rowFrom(t, r))}',
+            '${t.label}第 ${i + 1} 行：${cells.join('，')}${from(filling.rowFrom(t, r), filling.rowByUser(t, r))}',
     for (final a in filling.attachments)
       if (filling.filesOf(a).isNotEmpty) '${filling.attachmentLabel(a)}：${filling.filesOf(a).length} 个文件',
   ];

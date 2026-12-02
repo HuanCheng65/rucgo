@@ -248,6 +248,11 @@ class HallFilling extends CardAction {
   final _reusedFields = <String, ({DateTime at, String text})>{};
   final _reusedRows = <(String, String), DateTime>{};
 
+  /// 用户自己在卡片上填的栏（栏编号 → 当时的文字）与行（表编号、行的样子）。核对时注明，
+  /// 免得把用户亲手添的人当成助手编的。之后又被改成别的就不算。
+  final _byUserFields = <String, String>{};
+  final _byUserRows = <(String, String)>{};
+
   /// 用户在卡片上选的文件：文件位编号 → 文件。
   final _picks = <String, List<HallPickedFile>>{};
 
@@ -828,6 +833,27 @@ class HallFilling extends CardAction {
         _ => null,
       };
 
+  /// 这一栏此刻的值是用户在卡片上填的（之后没被改过）。
+  bool fieldByUser(HallFillField f) => switch (textOf(f)) {
+        final String text => _byUserFields[f.id] == text,
+        null => false,
+      };
+
+  /// 记下用户在卡片上填了这一栏。
+  void markFieldByUser(HallFillField f) {
+    if (textOf(f) case final String text) _byUserFields[f.id] = text;
+  }
+
+  /// 这一行此刻的样子是用户在卡片上填的。
+  bool rowByUser(HallFillTable t, Map<String, Object?> row) =>
+      _byUserRows.contains((t.id, _rowKey(t, (c) => cellText(c, row))));
+
+  /// 记下用户在卡片上填了第 [index] 行。从往次带入而没改过的照旧算沿用（[markRowFrom]）。
+  void markRowByUser(HallFillTable t, int index) {
+    final row = rowsOf(t)[index];
+    if (rowFrom(t, row) == null) _byUserRows.add((t.id, _rowKey(t, (c) => cellText(c, row))));
+  }
+
   /// 这一行是哪次交过的表里带进来的；不是带进来的、带进来以后改过的为 null。
   DateTime? rowFrom(HallFillTable t, Map<String, Object?> row) => _reusedRows[(t.id, _rowKey(t, (c) => cellText(c, row)))];
 
@@ -1404,6 +1430,8 @@ class HallFilling extends CardAction {
     _touched.clear();
     _reusedFields.clear();
     _reusedRows.clear();
+    _byUserFields.clear();
+    _byUserRows.clear();
     listed = false;
     try {
       await _ready();

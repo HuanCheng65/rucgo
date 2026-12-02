@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart' show mapEquals;
+import 'package:flutter/foundation.dart' show listEquals, mapEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1646,6 +1646,19 @@ class _FillSheet extends StatefulWidget {
 }
 
 class _FillSheetState extends State<_FillSheet> {
+  /// 打开时这一栏的样子：按「完成」时没改过就不算用户填的（只是点开看了看）。
+  late final String? _before;
+
+  @override
+  void initState() {
+    super.initState();
+    _before = widget.filling.textOf(widget.field);
+  }
+
+  void _markIfChanged() {
+    if (widget.filling.textOf(widget.field) != _before) widget.filling.markFieldByUser(widget.field);
+  }
+
   late final _input = TextEditingController(text: _initialText);
 
   /// 选项栏选中的名字。
@@ -1702,12 +1715,14 @@ class _FillSheetState extends State<_FillSheet> {
       } else {
         await widget.filling.fill(widget.field, value);
       }
+      _markIfChanged();
       if (mounted) Navigator.of(context).pop(true);
     } on Object catch (error) {
       if (!mounted) return;
       // 填上以后规则显示出 App 认不出的控件：值已经写进去了，关掉这一层，全表上给
       // 转网页的入口。
       if (error is ToolUnavailable) {
+        _markIfChanged();
         Navigator.of(context).pop(false);
         return;
       }
@@ -1733,6 +1748,7 @@ class _FillSheetState extends State<_FillSheet> {
   Future<void> _pickPerson(Map<String, dynamic> row) async {
     setState(() => _busy = true);
     await widget.filling.setRaw(widget.field, personValue(_f.person!, row));
+    _markIfChanged();
     if (mounted) Navigator.of(context).pop(true);
   }
 

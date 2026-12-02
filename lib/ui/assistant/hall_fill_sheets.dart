@@ -468,6 +468,17 @@ class _RowSheetState extends State<_RowSheet> {
 
   Map<String, Object?> get _row => _filling.rowsOf(_table)[_index];
 
+  List<String?> _texts() => [for (final c in _filling.rowColumns(_table)) _filling.cellText(c, _row)];
+
+  /// 打开时这一行的样子：按「完成」时没改过就不算用户填的（只是点开看了看）。
+  late final List<String?> _before;
+
+  @override
+  void initState() {
+    super.initState();
+    _before = _texts();
+  }
+
   static bool _typed(HallFormField c) => const {
         FieldKind.text,
         FieldKind.multiline,
@@ -570,6 +581,7 @@ class _RowSheetState extends State<_RowSheet> {
     }
     if (!mounted) return;
     if (_past case final PastRow past) _filling.markRowFrom(_table, _index, past, _pastKey!);
+    if (!listEquals(_texts(), _before)) _filling.markRowByUser(_table, _index);
     Navigator.of(context).pop(true);
   }
 

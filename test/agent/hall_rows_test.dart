@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/hall_filling.dart';
 import 'package:rucgo/agent/hall_history.dart';
 import 'package:rucgo/agent/tool.dart';
+import 'package:rucgo/agent/tools/hall_fill.dart' show submitIntent;
 import 'package:rucgo/systems/hall/form.dart';
 import 'package:rucgo/systems/hall/form_draft.dart';
 import 'package:rucgo/systems/hall/hall.dart';
@@ -136,5 +137,21 @@ void main() {
   test('转网页填写：从预约转来的表带上同一个预约号', () async {
     final filling = await _start();
     expect(filling.webEntry.toString(), 'https://service.ruc.edu.cn/v2/matter/m_start?id=543&reserve_id=42');
+  });
+
+  test('用户在卡片上填的栏和行，核对时注明；之后被改成别的就不再注明', () async {
+    final filling = await _start();
+    final t = filling.tables.single;
+    final phone = filling.fields.singleWhere((f) => f.field.key == 'Input_51');
+    await filling.fill(phone, '13800000000');
+    filling.markFieldByUser(phone);
+    final at = await _add(filling, '赵六', number: '2023000014', school: '文学院');
+    filling.markRowByUser(t, at);
+    expect(submitIntent(filling), contains('=13800000000（用户在卡片上填写）'));
+    expect(submitIntent(filling), contains('其他申请人所属学院=文学院（用户在卡片上填写）'));
+
+    await filling.fill(phone, '13800000001');
+    await filling.setCell(t, at, _column(filling, 'Input_75'), '新闻学院');
+    expect(submitIntent(filling), isNot(contains('用户在卡片上填写')));
   });
 }

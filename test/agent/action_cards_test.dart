@@ -773,6 +773,19 @@ void main() {
     final filling = tester.widget<HallFillView>(find.byType(HallFillView)).card.filling;
     expect(submitIntent(filling), contains('其他申请人姓名=王悦，其他申请人学号=2023000011，其他申请人所属学院=法学院（沿用 11月28日 那次）'));
 
+    // 模型填的栏点开看了看、没改就按「完成」：不算用户填的。改了才算。
+    await tester.tap(find.text('申请人1手机号').last);
+    await _settle(tester, 5);
+    await tester.tap(find.text('完成').last);
+    await _settle(tester, 5);
+    expect(submitIntent(filling), isNot(contains('用户在卡片上填写')));
+    await tester.tap(find.text('申请人1手机号').last);
+    await _settle(tester, 5);
+    await tester.enterText(find.byType(TextField).last, '13900000000');
+    await tester.tap(find.text('完成').last);
+    await _settle(tester, 5);
+    expect(submitIntent(filling), contains('申请人1手机号=13900000000（用户在卡片上填写）'));
+
     await tester.tap(find.text('完成'));
     await _settle(tester, 5);
     expect(find.text('王悦'), findsOneWidget);
