@@ -25,6 +25,11 @@ class ToolCall {
         'type': 'function',
         'function': {'name': name, 'arguments': arguments},
       };
+
+  factory ToolCall.fromJson(Map<String, dynamic> json) {
+    final function = json['function'] as Map<String, dynamic>;
+    return ToolCall(id: json['id'] as String, name: function['name'] as String, arguments: function['arguments'] as String);
+  }
 }
 
 enum ChatRole { system, user, assistant, tool }
@@ -61,6 +66,16 @@ class ChatMessage {
         'tool_call_id': ?toolCallId,
         if (withReasoning && reasoning.isNotEmpty) 'reasoning_content': reasoning,
       };
+
+  /// 读存下的一条（`toJson(withReasoning: true)` 写的）：自动任务的对话存在本机，下一次
+  /// 唤醒原样接着发，前缀缓存才命中。
+  factory ChatMessage.fromJson(Map<String, dynamic> json) => ChatMessage._(
+        ChatRole.values.byName(json['role'] as String),
+        json['content'] as String? ?? '',
+        toolCalls: [for (final c in json['tool_calls'] as List? ?? const []) ToolCall.fromJson(c as Map<String, dynamic>)],
+        toolCallId: json['tool_call_id'] as String?,
+        reasoning: json['reasoning_content'] as String? ?? '',
+      );
 }
 
 /// 发给模型的一个工具的说明。

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../agent/tasks/task.dart';
+import '../../agent/tasks/task_runner.dart' show TaskRunner;
 import '../../design/components.dart';
 import '../../design/page.dart';
 import '../../design/sheet.dart';
@@ -40,7 +41,8 @@ class TasksPage extends ConsumerWidget {
             onRetry: () => ref.invalidate(tasksProvider),
             data: (all) {
               final active = [for (final t in all) if (t.active) t];
-              final ended = [for (final t in all) if (!t.active && t.state == TaskState.ended) t];
+              // 结束的与失效的（旧方式建的）都在「已结束」里；用户删掉的不再列出。
+              final ended = [for (final t in all) if (t.state == TaskState.ended || t.state == TaskState.invalid && !t.legacyEnded) t];
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -69,7 +71,7 @@ class TasksPage extends ConsumerWidget {
                         for (final t in ended.reversed)
                           SettingsTile(
                             title: t.name,
-                            subtitle: l10n.taskEndedOn(t.lastCheck ?? t.created),
+                            subtitle: t.state == TaskState.invalid ? l10n.taskInvalidShort : l10n.taskEndedOn(t.lastWake ?? t.created),
                             onTap: () => AssistantPage.openTask(context, nav, t.id),
                           ),
                       ],
@@ -94,27 +96,20 @@ class TasksPage extends ConsumerWidget {
     );
   }
 
-  /// 「自动预约 · 下次检查 18:40 · 12月4日 12:00 结束」。
+  /// 「只查询并通知 · 下次 18:40 · 1月8日 23:59 结束」。
   static String _meta(L10n l10n, AgentTask t) {
-    final action = switch (t.action) {
-      TaskAction.notify => l10n.taskActionNotifyShort,
-      TaskAction.review => l10n.taskActionReviewShort,
-      TaskAction.auto => switch (t.scope) {
-          BookScope() => l10n.taskActionBookShort,
-          JoinScope() => l10n.taskActionJoinShort,
-          EvaluationScope() || null => l10n.taskActionAutoShort,
-        },
-    };
     final now = DateTime.now();
-    final next = switch (t.schedule) {
-      final TaskSchedule s => s.next(t.lastCheck ?? t.created),
-      // 相对课表的：排好通知的写下一次通知；到点查的时刻要课表，这里不算。
-      null when t.classTrigger != null => t.planned.where((p) => p.at.isAfter(now)).firstOrNull?.at,
-      null => (t.lastCheck ?? now).add(const Duration(hours: 2)),
-    };
+    // 相对课表的下一次要课表，这里不取：只提醒的写排好的下一次通知，照原话办的不写。
+    final next = t.isReminder
+        ? [t.scheduled, ...t.planned.map((p) => p.at)].whereType<DateTime>().where((d) => d.isAfter(now)).fold<DateTime?>(
+              null, (a, b) => a == null || b.isBefore(a) ? b : a)
+        : TaskRunner.nextWake(t.wakes, t.lastWake ?? t.created, null);
     String clock(DateTime d) => clockText(Duration(hours: d.hour, minutes: d.minute));
     return [
-      action,
+      if (t.isReminder) l10n.taskReminderShort else switch (t.acts) {
+        TaskActs.notify => l10n.taskActsNotify,
+        TaskActs.reversible || TaskActs.irreversible => l10n.taskActionAutoShort,
+      },
       if (next != null) l10n.taskNextCheck(next.day == now.day ? clock(next) : '${l10n.taskDay(next)} ${clock(next)}'),
       if (t.until case final u?) l10n.taskEndsAt('${l10n.taskDay(u)} ${clock(u)}'),
     ].join(' · ');

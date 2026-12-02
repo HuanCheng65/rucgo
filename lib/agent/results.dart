@@ -244,6 +244,16 @@ class TaskCreateTopic extends StepTopic {
   final String? name;
 }
 
+/// 自动任务的对话里，Remi 给下一次的自己记一句。
+class TaskNoteTopic extends StepTopic {
+  const TaskNoteTopic();
+}
+
+/// 自动任务的对话里，Remi 结束这个任务。
+class TaskDoneTopic extends StepTopic {
+  const TaskDoneTopic();
+}
+
 class TaskCancelTopic extends StepTopic {
   const TaskCancelTopic({required this.listing});
 
@@ -379,6 +389,13 @@ class PendingActionCard extends AssistantCard {
   const PendingActionCard(this.action);
 
   final PendingAction action;
+}
+
+/// 自动任务后台没办成、等用户按「办理」的一步。
+class TaskConfirmCard extends AssistantCard {
+  const TaskConfirmCard(this.confirm);
+
+  final TaskConfirm confirm;
 }
 
 /// 办成的一件事，能撤回的带撤回键。

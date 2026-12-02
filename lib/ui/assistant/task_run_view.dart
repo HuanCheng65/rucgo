@@ -13,10 +13,10 @@ import 'result_cards.dart';
 /// （办成的打勾、拦下的警示色圆点，点开看几步；超出授权的那步以警示色写原因），一段话，
 /// 一张卡。
 class TaskRunView extends StatefulWidget {
-  const TaskRunView({super.key, required this.entry, required this.card});
+  const TaskRunView({super.key, required this.entry, required this.cards});
 
   final TaskRunEntry entry;
-  final AssistantCard? card;
+  final List<AssistantCard> cards;
 
   @override
   State<TaskRunView> createState() => _TaskRunViewState();
@@ -84,8 +84,8 @@ class _TaskRunViewState extends State<TaskRunView> {
                         : Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(l10n.taskOutOfScopeLabel, style: t.label.copyWith(color: c.warning)),
-                              Text(s.denied!, style: t.rowMeta.copyWith(color: c.textPrimary)),
+                              Text(s.text, style: t.rowMeta.copyWith(color: c.textPrimary)),
+                              Text(s.denied!, style: t.rowMeta.copyWith(color: c.warning)),
                             ],
                           ),
                   ),
@@ -94,8 +94,8 @@ class _TaskRunViewState extends State<TaskRunView> {
           ),
         ),
         const SizedBox(height: Gap.s),
-        Text(e.text, style: t.body.copyWith(color: c.textPrimary)),
-        if (widget.card case final AssistantCard card) ...[
+        if (e.text.isNotEmpty) Text(e.text, style: t.body.copyWith(color: c.textPrimary)),
+        for (final card in widget.cards) ...[
           const SizedBox(height: Gap.m),
           ResultCard(card: card),
         ],

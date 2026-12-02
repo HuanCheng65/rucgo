@@ -66,6 +66,7 @@ class FakeData implements AssistantData {
     this.onTimetableTerms,
     this.onTermCourses,
     this.onCachedCurrentTerm,
+    this.onSemesterEnd,
     this.transcript,
     this.onNotices,
     this.onCampusFetch,
@@ -188,6 +189,7 @@ class FakeData implements AssistantData {
   final Future<({List<Term> terms, Term? current})> Function()? onTimetableTerms;
   final Future<List<String>> Function(Term)? onTermCourses;
   final Future<CurrentTerm?> Function(DateTime)? onCachedCurrentTerm;
+  final Future<DateTime?> Function(DateTime)? onSemesterEnd;
   final Future<UndergradTranscript> Function()? transcript;
   final Future<NoticePage> Function(NoticeQuery, int)? onNotices;
   final Future<CampusResponse> Function(Uri)? onCampusFetch;
@@ -239,6 +241,8 @@ class FakeData implements AssistantData {
   Future<List<String>> termCourses(Term term) => _need(onTermCourses, 'termCourses')(term);
   @override
   Future<CurrentTerm?> cachedCurrentTerm(DateTime today) => _need(onCachedCurrentTerm, 'cachedCurrentTerm')(today);
+  @override
+  Future<DateTime?> semesterEnd(DateTime today) => _need(onSemesterEnd, 'semesterEnd')(today);
   @override
   Future<List<(Term, List<Grade>)>> graduateGrades() => _need(gradList, 'graduateGrades')();
   @override

@@ -1,24 +1,18 @@
 import '../actions.dart';
 import '../authorization.dart';
-import '../chat.dart' show encodeToolResult;
 import '../results.dart';
-import '../tasks/checks.dart';
-import '../tasks/scope_match.dart';
 import '../tasks/task.dart';
 import '../tool.dart';
 import '../views.dart';
 import 'format.dart';
 
-/// 建一个自动任务。建好能删，后果按它授权的那个写操作的等级算：授权自动提交评教的
-/// 任务撤不回，建任务这一步就照撤不回的过授权关。
+/// 建一个自动任务：存下用户的原话、何时唤醒、何时结束。到点由后台 Remi 照原话自己查、
+/// 判断、办理，每一步照常过授权关。只发一句固定提醒的不调模型，到点由系统发通知。
 ///
-/// 建之前先实际查一次：已经满足的不建任务，交回给助手直接办；还没满足的，把这一次
-/// 查到的当作起点，后台只说新出现的。
+/// 建任务这一步本身也过授权关，后果按原话里要办的最高一类（[TaskActs]）：要自动提交
+/// 的按撤不回算。
 class TaskCreateTool extends WriteTool {
-  const TaskCreateTool({required this.campusSearch});
-
-  /// campus_search 要站点目录，由造工具的一方给。
-  final AgentTool Function() campusSearch;
+  const TaskCreateTool();
 
   @override
   Consequence get consequence => Consequence.reversible;
@@ -27,67 +21,44 @@ class TaskCreateTool extends WriteTool {
   String get name => 'task_create';
 
   @override
-  String get description => '建一个自动任务：后台按条件检查，命中后通知用户或替用户办理。'
-      '用户说「有空出来就帮我约」「成绩出了告诉我」「每周一 8:00 提醒我看调课」「到周五直接帮我把评教交了」时用。'
-      '建之前先用对应的查询工具实际查一次，已经满足的直接办或直接告诉用户，不建任务（这里也会再查一次，满足了不建）。'
-      '参数全部结构化，不收自由文本条件：'
-      'name（可推断）：任务名，十几个字，如「明德楼研讨室空位预约」；'
-      'check（可推断）：检查用的查询，{"tool": 工具名, "args": 参数}，工具只能是 space_search、grades_search、hall_status、campus_search、activity_search，参数照那个工具的写法；'
-      'schedule（用户给）：定时的，{"at": "HH:MM", "weekday": 1-7（每周几，不给是每天）, "date": "YYYY-MM-DD"（只一次）}；'
-      'class_trigger（用户给）：相对课表的时刻，与 schedule 只给一个，{"edge": "before" 上课前 或 "after" 下课后, "minutes": 提前或推后几分钟, "course": 课程名里的字（只这门课；不给是每节课）, "weekday": 1-7（只每周这一天）, "first": true（只每天第一节）}，'
-      '如「每节课前 10 分钟」{"edge": "before", "minutes": 10}、「数据结构下课后」{"edge": "after", "minutes": 0, "course": "数据结构"}、「周三第一节课前」{"edge": "before", "minutes": 0, "weekday": 3, "first": true}；'
-      '时刻按 App 缓存的课表（含调课）算，课表变了自动重算；带 check 时在这些时刻检查；不能用于自动提交评教；'
-      'action（用户给）：notify 仅通知、review 由你查看后再决定说不说、auto 自动办理。只有用户明确说了要直接办（「帮我约」「直接交」）才是 auto；「告诉我」「提醒我」是 notify 或 review；'
-      'message：notify 到点时通知里写的话，按用户的原意；'
-      'scope：auto 的授权范围，一种办理一种写法——预约空间 {"kind": "book", "platform": "空间预约" 或 "成长空间", "places": [楼名], "dates": [YYYY-MM-DD], "from": "HH:MM", "to": "HH:MM", "minutes": 时长, "participants": [学号], "purpose": 用途, "uses": 次数}，'
-      'platform 必填，照 space_search 的两个平台区分（立德公寓是成长空间，立德楼是空间预约），判断不了先问用户；participants、purpose 只用于空间预约。'
-      '成长空间另有 "categories": [类别]（小型研讨室、大型活动室、党建活动室；不给就不限类别，但审批制的大型活动室、党建活动室只有用户原话明确要约这类才写进来）'
-      '与 "form": {栏目名: 值}（约下后申请表上要填的，如用途、参与人；重复表给各行「列名 → 值」的数组），minutes 最多 120。'
-      '成长空间约下后都要交申请表，任务会在约下后替用户提交，所以建这样的任务按撤不回的操作确认，回答里要说明「约下后会提交申请表」。'
-      'form 里的值只能来自用户的原话或上次填写（这段对话或 <memory> 里有的），不要编；缺的不用问，约下后会转待确认卡由用户补。'
-      '报名活动 {"kind": "join", "keyword": 活动名里的字, "kind_name": 类别名, "uses": 次数}，提交评教 {"kind": "evaluation", "batch": 批次名, "courses": [课名]}（要带 schedule）；各项只能来自用户的话或查到的数据，与 space_book、activity_join、evaluation_submit 各参数的来源相同；'
-      'until（可推断）：结束时刻 YYYY-MM-DD HH:MM。用户没说时预约类取所约那天的开始前、通知类取 30 天后，并在回答里说明；'
+  String get description => '建一个自动任务：到点由你在后台照用户的原话查询、判断、办理，或到点发一句固定的提醒。'
+      '用户说「以后每周五能约的时候帮我约」「成绩出了告诉我」「每周一 8:00 提醒我看调课」「每节课前提醒我带水杯」时用。'
+      '参数：'
+      'name（可推断）：任务名，十几个字，如「立德成长空间周五研讨室」；'
+      'instruction（用户给）：用户的原话，数组，每项逐字摘自用户在这段对话里说的话（包括回答你提问的话），不改写、不概括、不补充；'
+      '把与这个任务有关的几句都摘进来，如 ["以后每周五晚上的立德成长空间能约的时候帮我自动预约一个研讨室", "到本学期末"]。后台办事时以这段原话为准；'
+      'reminder（可推断）：只发一句固定提醒、不用查数据也不办事的任务给它，写通知里的那句话（如「带上水杯」），与 instruction 只给一个；'
+      '要查数据（成绩出了没有、有没有空位）或要办事的，一律给 instruction；'
+      'wake（可推断）：何时唤醒，数组，可给几条：固定钟点 {"at": "HH:MM", "weekday": 1-7 或几天的数组（不给是每天）, "date": "YYYY-MM-DD"（只一次）}；'
+      '每隔几小时 {"every_hours": 小时数, "between": {"from": "HH:MM", "to": "HH:MM"}（可不给）}；'
+      '相对课表 {"edge": "before" 上课前 或 "after" 下课后, "minutes": 提前或推后几分钟, "course": 课程名里的字（只这门课）, "weekday": 1-7（只每周这一天）, "first": true（只每天第一节）}。'
+      '用户说「每节课前」「某门课下课后」「周三第一节课前」时用相对课表，不要换算成钟点：课表调了会跟着变。'
+      '按事情的规律定唤醒，不要过密：如成长空间只能提前 3 天约周五，就每周二至周五各醒一两次；成绩、通知类每天一两次；'
+      'until（用户给）：何时结束，"YYYY-MM-DD" 或 "YYYY-MM-DD HH:MM"；用户说「到学期末」「到期末」写 "semester_end"，由 App 按校历换算；用户没说就不给，由你在后台判断办完后调用 task_done 结束；'
+      'acts（可推断）：后台会办到哪一类，"notify" 只查询并通知，"undoable" 会办能撤销的事（预约、报名），"final" 会办撤不回的事（提交申请、提交评教）。按原话里要办的最高一类给，只发提醒的不给；'
       'replaces（用户要改已有的任务时给）：被改的那个任务的 tk_ 编号（手上没有就先用 task_cancel 不给 task 列出），新任务建好时原任务一并删除；没建成时原任务照旧。'
-      '本科生的成绩与考试后台取不到，这类任务只在打开 App 时检查。'
-      '是否要用户先确认由 App 决定：created 为 true 是建好了（卡上有「修改」「删除任务」）；有 waiting_for_user 是放到了待确认卡片上。';
+      '建任务前不用先查一遍：后台第一次唤醒就会查。是否要用户先确认由 App 决定：created 为 true 是建好了；有 waiting_for_user 是放到了待确认卡片上。';
 
   @override
   Map<String, Object?> get parameters => {
         'type': 'object',
         'properties': {
           'name': {'type': 'string'},
-          'check': {
-            'type': 'object',
-            'properties': {
-              'tool': {'type': 'string', 'enum': TaskCheck.tools.toList()},
-              'args': {'type': 'object'},
-            },
+          'instruction': {
+            'type': 'array',
+            'items': {'type': 'string'},
+            'description': '用户的原话，逐字摘抄',
           },
-          'schedule': {
-            'type': 'object',
-            'properties': {
-              'at': {'type': 'string'},
-              'weekday': {'type': 'integer'},
-              'date': {'type': 'string'},
-            },
+          'reminder': {'type': 'string'},
+          'wake': {
+            'type': 'array',
+            'items': {'type': 'object'},
           },
-          'class_trigger': {
-            'type': 'object',
-            'properties': {
-              'edge': {'type': 'string', 'enum': ['before', 'after']},
-              'minutes': {'type': 'integer'},
-              'course': {'type': 'string'},
-              'weekday': {'type': 'integer'},
-              'first': {'type': 'boolean'},
-            },
-          },
-          'action': {'type': 'string', 'enum': ['notify', 'review', 'auto']},
-          'message': {'type': 'string'},
-          'scope': {'type': 'object'},
-          'until': {'type': 'string', 'description': 'YYYY-MM-DD HH:MM'},
+          'until': {'type': 'string', 'description': 'YYYY-MM-DD、YYYY-MM-DD HH:MM 或 semester_end'},
+          'acts': {'type': 'string', 'enum': ['notify', 'undoable', 'final']},
           'replaces': {'type': 'string', 'description': '要改的那个任务的 tk_ 编号'},
         },
-        'required': ['name', 'action'],
+        'required': ['name', 'wake'],
       };
 
   @override
@@ -99,107 +70,46 @@ class TaskCreateTool extends WriteTool {
   @override
   Future<Prepared> prepare(ToolArgs args, ToolContext context) async {
     final name = args.string('name') ?? (throw const ToolArgumentError('name 必填'));
-    final action = switch (args.string('action')) {
-      'notify' => TaskAction.notify,
-      'review' => TaskAction.review,
-      'auto' => TaskAction.auto,
-      final other => throw ToolArgumentError('action 只能是 notify、review、auto，收到的是「$other」'),
+    final reminder = args.string('reminder');
+    final quotes = args.strings('instruction') ?? const <String>[];
+    if ((reminder == null) == quotes.isEmpty) {
+      throw const ToolArgumentError('instruction 与 reminder 只给一个：只发固定提醒的给 reminder，要查数据或办事的给 instruction');
+    }
+    final instruction = [for (final q in quotes) _verbatim(q, context.words)];
+    final wakes = _wakes(args.raw['wake']);
+    if (reminder != null && args.raw['acts'] != null) throw const ToolArgumentError('只发提醒的任务不给 acts');
+    final acts = switch (args.string('acts')) {
+      null || 'notify' => TaskActs.notify,
+      'undoable' => TaskActs.reversible,
+      'final' => TaskActs.irreversible,
+      final other => throw ToolArgumentError('acts 只能是 notify、undoable、final，收到的是「$other」'),
     };
-    final check = switch (args.raw['check']) {
-      null => null,
-      final Map<String, dynamic> m => TaskCheck(
-          tool: m['tool'] is String && TaskCheck.tools.contains(m['tool'])
-              ? m['tool'] as String
-              : throw ToolArgumentError('check.tool 只能是 ${TaskCheck.tools.join('、')}'),
-          args: Map<String, Object?>.from(m['args'] as Map? ?? const {}),
-        ),
-      _ => throw const ToolArgumentError('check 应是 {"tool", "args"}'),
-    };
-    final schedule = _schedule(args);
-    final classTrigger = _classTrigger(args);
-    if (schedule != null && classTrigger != null) throw const ToolArgumentError('schedule 与 class_trigger 只给一个');
-    if (check == null && schedule == null && classTrigger == null) {
-      throw const ToolArgumentError('check、schedule、class_trigger 至少给一个');
+    final untilText = args.string('until');
+    final DateTime? until;
+    if (untilText == 'semester_end') {
+      until = await context.data.semesterEnd(context.now) ??
+          (throw const ToolUnavailable('读不到校历里本学期的结束日期，问用户到哪天结束，按日期给 until'));
+    } else {
+      until = untilText == null ? null : _when(untilText);
     }
-    final scope = action == TaskAction.auto ? _scope(args) : null;
-    if (action == TaskAction.auto) {
-      switch (scope!) {
-        case BookScope() when check?.tool != 'space_search':
-          throw const ToolArgumentError('自动预约的任务要用 space_search 检查');
-        case BookScope(:final platform?)
-            when check!.args['platform'] != null && check.args['platform'] != _platformName(platform):
-          throw const ToolArgumentError('检查查的平台与授权的平台不是同一个');
-        case JoinScope() when check?.tool != 'activity_search':
-          throw const ToolArgumentError('自动报名的任务要用 activity_search 检查');
-        case EvaluationScope() when classTrigger != null:
-          throw const ToolArgumentError('自动提交评教的任务只按 schedule 定时办，不按课表');
-        case EvaluationScope() when schedule == null || check != null:
-          throw const ToolArgumentError('自动提交评教的任务只按 schedule 到点办，不带 check');
-        case _:
-          break;
-      }
-    } else if (args.raw['scope'] != null) {
-      throw const ToolArgumentError('只有 action 为 auto 时才给 scope');
-    }
-    final message = args.string('message');
-    if (action == TaskAction.notify && check == null && message == null) {
-      throw const ToolArgumentError('到点通知的任务要给 message：通知里写的话');
-    }
+    if (until != null && !until.isAfter(context.now)) throw ToolArgumentError('until（${ymd(until)} ${hm(until)}）已经过了');
     // 改任务：新的建好时删掉旧的，两个不会同时在跑（自动办理的会各约一次）。
     final replaces = switch (args.string('replaces')) {
       null => null,
       final ref => context.refs.get<AgentTask>(ref, '自动任务'),
     };
-    final until = switch (args.string('until')) {
-      null => _defaultUntil(scope, context.now),
-      final text => _when(text),
-    };
-
-    // 先实际查一次：已经满足的不建任务，交回给助手直接办。空位类的，范围内有空着的就算
-    // 满足；别的（成绩、申请、通知、活动）现有的当作起点，后台只说新出现的。
-    final baseline = <String>[];
-    if (check != null) {
-      final ({List<Candidate> candidates, ToolOutput output}) first;
-      first = await runCheck(check, context, campusSearch: campusSearch);
-      final satisfied = [
-        for (final c in first.candidates)
-          if (switch (scope) {
-            BookScope() => c.space != null && matchBooking(scope, c.space!) is InScope,
-            JoinScope() => c.activity != null && matchJoin(scope, c.activity!) is InScope,
-            // 「有空告诉我」：现在就空着的，现在就该说，不当作起点藏起来。
-            null => check.tool == 'space_search',
-            EvaluationScope() => false,
-          })
-            c,
-      ];
-      if (satisfied.isNotEmpty) {
-        return NoAction(ToolOutput(
-          data: {
-            'created': false,
-            'already': [for (final c in satisfied) {'id': c.space?.ref ?? c.activity?.ref, 'title': c.title}],
-            'note': '现在就有满足条件的，不建任务：照用户的要求直接办（space_book、activity_join），或告诉用户。',
-            if (replaces != null) 'replaces': '原任务「${replaces.name}」没有删除，还在执行。用户不要它了就用 task_cancel 删除。',
-          },
-          items: first.output.items,
-        ));
-      }
-      baseline.addAll([for (final c in first.candidates) c.key]);
-    }
 
     final now = context.now;
     final task = AgentTask(
       id: '${now.millisecondsSinceEpoch}',
       name: name,
       created: now,
-      action: action,
-      check: check,
-      schedule: schedule,
-      classTrigger: classTrigger,
-      scope: scope,
-      message: message,
+      wakes: wakes,
+      instruction: instruction,
+      reminder: reminder,
+      acts: acts,
       until: until,
-      usesLeft: scope?.uses ?? 0,
-      baseline: baseline,
+      untilSemesterEnd: untilText == 'semester_end',
     );
     final id = context.refs.put('tk', task.id, task);
     Future<ToolOutput> create() async {
@@ -216,6 +126,8 @@ class TaskCreateTool extends WriteTool {
           'created': true,
           'id': id,
           'name': name,
+          'wake': describeWakes(wakes),
+          'until': describeUntil(task),
           if (replaces != null) 'replaced': '原任务「${replaces.name}」已删除',
           'view': viewLine(ViewLayout.group, [id]),
         },
@@ -223,19 +135,19 @@ class TaskCreateTool extends WriteTool {
     }
 
     return WriteStep(
-      intent: [_intent(task), if (replaces != null) '建好后删除原任务「${replaces.name}」'].join('；'),
-      // 后果按授权的那个写操作算：自动提交评教撤不回，成长空间约下后提交的申请表也撤不回。
-      consequence: switch (scope) {
-        EvaluationScope() => Consequence.irreversible,
-        BookScope(submitsApplication: true) => Consequence.irreversible,
-        _ => null,
-      },
+      intent: [describeTaskCreate(task), if (replaces != null) '建好后删除原任务「${replaces.name}」'].join('；'),
+      consequence: acts == TaskActs.irreversible ? Consequence.irreversible : null,
       execute: create,
       card: (confirm) {
         final pending = PendingAction(
           kind: ActionKind.taskCreate,
           title: name,
-          lines: [..._lines(task), if (replaces != null) '替换：建好后删除原任务「${replaces.name}」'],
+          lines: [
+            if (reminder != null) '提醒：$reminder' else '原话：${task.instructionText}',
+            '时间：${describeWakes(wakes)}',
+            describeUntil(task),
+            if (replaces != null) '替换：建好后删除原任务「${replaces.name}」',
+          ],
           confirm: confirm,
           describe: '建自动任务「$name」',
           run: create,
@@ -254,220 +166,198 @@ class TaskCreateTool extends WriteTool {
     );
   }
 
-  static TaskSchedule? _schedule(ToolArgs args) => switch (args.raw['schedule']) {
-        null => null,
-        final Map<String, dynamic> m => () {
-            final at = ToolArgs({'at': m['at']}).clock('at') ?? (throw const ToolArgumentError('schedule.at 必填，HH:MM'));
-            final weekday = m['weekday'];
-            if (weekday != null && (weekday is! int || weekday < 1 || weekday > 7)) {
-              throw const ToolArgumentError('schedule.weekday 是 1（周一）到 7（周日）');
-            }
-            return TaskSchedule(
-              at: at,
-              weekday: weekday as int?,
-              date: m['date'] == null ? null : ToolArgs({'d': m['date']}).date('d'),
-            );
-          }(),
-        _ => throw const ToolArgumentError('schedule 应是 {"at", "weekday", "date"}'),
-      };
-
-  static ClassTrigger? _classTrigger(ToolArgs args) => switch (args.raw['class_trigger']) {
-        null => null,
-        final Map<String, dynamic> m => () {
-            final after = switch (m['edge']) {
-              'before' => false,
-              'after' => true,
-              _ => throw const ToolArgumentError('class_trigger.edge 只能是 before（上课前）或 after（下课后）'),
-            };
-            final minutes = m['minutes'] ?? 0;
-            if (minutes is! int || minutes < 0 || minutes > 180) {
-              throw const ToolArgumentError('class_trigger.minutes 是 0 到 180 的整数');
-            }
-            final weekday = m['weekday'];
-            if (weekday != null && (weekday is! int || weekday < 1 || weekday > 7)) {
-              throw const ToolArgumentError('class_trigger.weekday 是 1（周一）到 7（周日）');
-            }
-            final course = switch (m['course']) {
-              null => null,
-              final String c when c.trim().isNotEmpty => c.trim(),
-              _ => throw const ToolArgumentError('class_trigger.course 是课程名里的字'),
-            };
-            final first = switch (m['first']) {
-              null => false,
-              final bool b => b,
-              _ => throw const ToolArgumentError('class_trigger.first 是 true 或 false'),
-            };
-            return ClassTrigger(after: after, minutes: minutes, course: course, weekday: weekday as int?, first: first);
-          }(),
-        _ => throw const ToolArgumentError('class_trigger 应是 {"edge", "minutes", "course", "weekday", "first"}'),
-      };
-
-  static TaskScope _scope(ToolArgs args) {
-    final raw = args.raw['scope'];
-    if (raw is! Map<String, dynamic>) throw const ToolArgumentError('action 为 auto 时要给 scope');
-    final s = ToolArgs(raw);
-    switch (s.string('kind')) {
-      case 'book':
-        final platform = switch (s.string('platform')) {
-          '成长空间' => SpacePlatform.community,
-          '空间预约' => SpacePlatform.rooms,
-          null => throw const ToolArgumentError('自动预约的授权要给 platform：「空间预约」或「成长空间」，判断不了先问用户'),
-          final other => throw ToolArgumentError('platform 只能是「空间预约」或「成长空间」，收到的是「$other」'),
-        };
-        final community = platform == SpacePlatform.community;
-        final categories = s.strings('categories') ?? const <String>[];
-        final unknown = [for (final c in categories) if (!communityCategories.contains(c)) c];
-        if (unknown.isNotEmpty) throw ToolArgumentError('categories 只能是 ${communityCategories.join('、')}，收到了 ${unknown.join('、')}');
-        final form = switch (raw['form']) {
-          null => const <String, Object?>{},
-          final Map<String, dynamic> m => Map<String, Object?>.from(m),
-          _ => throw const ToolArgumentError('form 应是「栏目名 → 值」的对象'),
-        };
-        if (!community && (categories.isNotEmpty || form.isNotEmpty)) {
-          throw const ToolArgumentError('categories 与 form 只用于成长空间');
-        }
-        if (community && (s.strings('participants')?.isNotEmpty == true || s.string('purpose') != null)) {
-          throw const ToolArgumentError('成长空间没有参与人、用途这两项，申请表上要填的写在 form 里');
-        }
-        if (community && (s.integer('minutes') ?? 0) > 120) throw const ToolArgumentError('成长空间一次最多约 2 小时');
-        final dates = [for (final d in s.strings('dates') ?? const <String>[]) ToolArgs({'d': d}).date('d')!];
-        final from = s.clock('from'), to = s.clock('to');
-        final minutes = s.integer('minutes');
-        final places = s.strings('places') ?? const [];
-        final missing = [
-          if (places.isEmpty) 'places',
-          if (dates.isEmpty) 'dates',
-          if (from == null) 'from',
-          if (to == null) 'to',
-          if (minutes == null) 'minutes',
-        ];
-        if (missing.isNotEmpty) throw ToolArgumentError('自动预约的授权缺 ${missing.join('、')}：问清用户后再建');
-        if (to! <= from! || minutes! <= 0 || Duration(minutes: minutes) > to - from) {
-          throw const ToolArgumentError('授权的时间窗放不下要约的时长');
-        }
-        return BookScope(
-          places: places,
-          dates: dates,
-          from: from,
-          to: to,
-          minutes: minutes,
-          participants: s.strings('participants') ?? const [],
-          purpose: s.string('purpose'),
-          uses: s.integer('uses') ?? 1,
-          platform: platform,
-          categories: categories,
-          form: form,
-        );
-      case 'join':
-        return JoinScope(
-          keyword: s.string('keyword') ?? (throw const ToolArgumentError('自动报名的授权要给 keyword')),
-          kindName: s.string('kind_name'),
-          uses: s.integer('uses') ?? 1,
-        );
-      case 'evaluation':
-        return EvaluationScope(
-          batch: s.string('batch') ?? (throw const ToolArgumentError('自动提交评教的授权要给 batch')),
-          courses: s.strings('courses') ?? const [],
-        );
-      case final other:
-        throw ToolArgumentError('scope.kind 只能是 book、join、evaluation，收到的是「$other」');
+  /// 一句原话要能在用户说过的话里原样找到（空白不计）：它之后就是核对模型眼里「用户
+  /// 的话」，不能让 Remi 把自己写的话当成用户的授权。
+  static UserWords _verbatim(String quote, List<UserWords> words) {
+    String bare(String s) => s.replaceAll(RegExp(r'\s'), '');
+    final q = bare(quote);
+    if (q.isEmpty) throw const ToolArgumentError('instruction 里有一项是空的');
+    for (final w in words.reversed) {
+      if (bare(w.text).contains(q)) return UserWords(text: quote.trim(), at: w.at, question: w.question);
     }
+    throw ToolArgumentError('instruction 要逐字摘自用户说过的话，这一句在用户的话里找不到：「$quote」。照用户的原话摘，不要改写');
   }
 
+  static List<TaskWake> _wakes(Object? raw) {
+    if (raw is! List || raw.isEmpty) throw const ToolArgumentError('wake 是至少一条唤醒时机的数组');
+    return [
+      for (final w in raw)
+        if (w is! Map<String, dynamic>)
+          throw const ToolArgumentError('wake 的每一项是一个对象')
+        else if (w.containsKey('edge'))
+          ClassWake(_classTrigger(w))
+        else if (w.containsKey('every_hours'))
+          _every(w)
+        else if (w.containsKey('at'))
+          _at(w)
+        else
+          throw ToolArgumentError('认不出这条唤醒时机：$w。固定钟点给 at，每隔几小时给 every_hours，相对课表给 edge'),
+    ];
+  }
+
+  static AtWake _at(Map<String, dynamic> m) {
+    final at = ToolArgs({'at': m['at']}).clock('at') ?? (throw const ToolArgumentError('wake 的 at 写成 HH:MM'));
+    final weekdays = switch (m['weekday']) {
+      null => const <int>[],
+      final int d => [d],
+      final List<dynamic> ds => [for (final d in ds) d is int ? d : throw const ToolArgumentError('weekday 是 1 到 7 的整数')],
+      _ => throw const ToolArgumentError('weekday 是 1（周一）到 7（周日），或几天的数组'),
+    };
+    if (weekdays.any((d) => d < 1 || d > 7)) throw const ToolArgumentError('weekday 是 1（周一）到 7（周日）');
+    final date = m['date'] == null ? null : ToolArgs({'d': m['date']}).date('d');
+    if (date != null && weekdays.isNotEmpty) throw const ToolArgumentError('只一次的（date）不给 weekday');
+    return AtWake(at: at, weekdays: weekdays, date: date);
+  }
+
+  static EveryWake _every(Map<String, dynamic> m) {
+    final hours = m['every_hours'];
+    if (hours is! int || hours < 1 || hours > 24) throw const ToolArgumentError('every_hours 是 1 到 24 的整数');
+    final between = m['between'];
+    if (between == null) return EveryWake(hours: hours);
+    if (between is! Map<String, dynamic>) throw const ToolArgumentError('between 是 {"from": "HH:MM", "to": "HH:MM"}');
+    final b = ToolArgs(between);
+    final from = b.clock('from'), to = b.clock('to');
+    if (from == null || to == null || to <= from) throw const ToolArgumentError('between 的 from 要早于 to，写成 HH:MM');
+    return EveryWake(hours: hours, from: from, to: to);
+  }
+
+  static ClassTrigger _classTrigger(Map<String, dynamic> m) {
+    final after = switch (m['edge']) {
+      'before' => false,
+      'after' => true,
+      _ => throw const ToolArgumentError('edge 只能是 before（上课前）或 after（下课后）'),
+    };
+    final minutes = m['minutes'] ?? 0;
+    if (minutes is! int || minutes < 0 || minutes > 180) throw const ToolArgumentError('minutes 是 0 到 180 的整数');
+    final weekday = m['weekday'];
+    if (weekday != null && (weekday is! int || weekday < 1 || weekday > 7)) {
+      throw const ToolArgumentError('相对课表的 weekday 是 1（周一）到 7（周日）');
+    }
+    final course = switch (m['course']) {
+      null => null,
+      final String c when c.trim().isNotEmpty => c.trim(),
+      _ => throw const ToolArgumentError('course 是课程名里的字'),
+    };
+    final first = switch (m['first']) {
+      null => false,
+      final bool b => b,
+      _ => throw const ToolArgumentError('first 是 true 或 false'),
+    };
+    return ClassTrigger(after: after, minutes: minutes, course: course, weekday: weekday as int?, first: first);
+  }
+
+  /// 「2027-01-08」到那天结束；「2027-01-08 21:00」到那一刻。
   static DateTime _when(String text) {
-    final m = RegExp(r'^(\d{4})-(\d{1,2})-(\d{1,2}) (\d{1,2}):(\d{2})$').firstMatch(text.trim()) ??
-        (throw ToolArgumentError('until 写成 YYYY-MM-DD HH:MM，收到的是「$text」'));
-    return DateTime(int.parse(m[1]!), int.parse(m[2]!), int.parse(m[3]!), int.parse(m[4]!), int.parse(m[5]!));
+    final m = RegExp(r'^(\d{4})-(\d{1,2})-(\d{1,2})(?: (\d{1,2}):(\d{2}))?$').firstMatch(text.trim()) ??
+        (throw ToolArgumentError('until 写成 YYYY-MM-DD、YYYY-MM-DD HH:MM 或 semester_end，收到的是「$text」'));
+    final day = DateTime(int.parse(m[1]!), int.parse(m[2]!), int.parse(m[3]!));
+    if (m[4] == null) return day.add(const Duration(hours: 23, minutes: 59));
+    return day.add(Duration(hours: int.parse(m[4]!), minutes: int.parse(m[5]!)));
   }
+}
 
-  /// 用户没说结束时：预约类到所约那天的开始前，其余 30 天。
-  static DateTime _defaultUntil(TaskScope? scope, DateTime now) => switch (scope) {
-        BookScope(:final dates, :final from) => (dates.toList()..sort()).last.add(from),
-        _ => now.add(const Duration(days: 30)),
-      };
+/// 写给核对模型的「建自动任务」一句：原话逐字、唤醒、结束、后台会办到哪一类，分开
+/// 写清，不给原始 JSON。
+String describeTaskCreate(AgentTask t) {
+  final until = describeUntil(t);
+  if (t.reminder case final String r) return '建提醒：到点通知「$r」，时刻：${describeWakes(t.wakes)}，$until';
+  final quotes = [for (final w in t.instruction) '『${w.text}』'].join();
+  final acts = switch (t.acts) {
+    TaskActs.notify => '只查询并通知，不办理',
+    TaskActs.reversible => '办理原话要办的事，只做能撤销的（预约、报名这类）',
+    TaskActs.irreversible => '办理原话要办的事，含撤不回的提交',
+  };
+  return '建自动任务：$quotes，唤醒：${describeWakes(t.wakes)}，$until，后台会：$acts。后台每一步办理另行核对';
+}
 
-  /// 待确认卡上的几行：检查、执行、结束（授权在执行一行里）。给人看，不带工具名与参数。
-  static List<String> _lines(AgentTask t) => [
-        switch ((t.check, t.classTrigger)) {
-          (final TaskCheck c, final ClassTrigger k) => '检查：${_checkText(c)}，${k.describe()}',
-          (final TaskCheck c, null) => '检查：${_checkText(c)}，约每 2 小时一次',
-          (null, final ClassTrigger k) => '时间：${k.describe()}（按课表，调课后自动重算）',
-          (null, null) => '时间：${t.schedule!.describe()}',
+/// 「至 2027年1月8日（学期末）」「至 2026年12月4日 19:00」「结束：由 Remi 判断办完后结束」。
+String describeUntil(AgentTask t) {
+  final u = t.until;
+  if (u == null) return '结束：由 Remi 判断办完后结束';
+  final day = '${u.year}年${u.month}月${u.day}日';
+  final clock = u.hour == 23 && u.minute == 59 ? '' : ' ${hm(u)}';
+  return '至 $day$clock${t.untilSemesterEnd ? '（学期末）' : ''}';
+}
+
+/// Remi 在任务对话里给下一次的自己记一句。只改本机的任务，不过授权关。
+class TaskNoteTool extends AgentTool {
+  const TaskNoteTool();
+
+  @override
+  String get name => 'task_note';
+
+  @override
+  bool get writes => true;
+
+  @override
+  String get description => '在自动任务的对话里，给下一次唤醒的自己记一句（如「12月4日 已预约 309」「成绩已出 3 门，下次只说新出的」）。'
+      '下次唤醒时这句会放在 <task_run> 里。只在自动任务的对话里能用；新记的一句替换旧的。';
+
+  @override
+  Map<String, Object?> get parameters => {
+        'type': 'object',
+        'properties': {
+          'text': {'type': 'string'},
         },
-        '执行：${_action(t)}',
-        if (t.until case final u?) '结束：${u.month}月${u.day}日 ${hm(u)}',
-      ];
-
-  static String _checkText(TaskCheck c) {
-    String? arg(String k) => c.args[k] is String && (c.args[k] as String).isNotEmpty ? c.args[k] as String : null;
-    return switch (c.tool) {
-      'space_search' => '查${[_day(arg('date')), if (arg('from') != null) '${arg('from')}–${arg('to') ?? ''}', arg('kind')].nonNulls.join(' ')}的空位',
-      'grades_search' => '查成绩',
-      'hall_status' => '查网上办事大厅的申请进度',
-      'campus_search' => '查学校网站${arg('query') == null ? '' : '「${arg('query')}」'}',
-      'activity_search' => '查活动${arg('keyword') == null ? '' : '「${arg('keyword')}」'}',
-      final other => throw StateError('不认识的检查工具 $other'),
-    };
-  }
-
-  static String _platformName(SpacePlatform p) => switch (p) {
-        SpacePlatform.community => '成长空间',
-        SpacePlatform.rooms => '空间预约',
+        'required': ['text'],
       };
 
-  /// 「成长空间 立德公寓（小型研讨室）」「空间预约 明德楼」。
-  static String _where(BookScope s) => [
-        if (s.platform case final p?) _platformName(p),
-        '${s.places.join('、')}${s.categories.isEmpty ? '' : '（${s.categories.join('、')}）'}',
-      ].join(' ');
+  @override
+  Set<String> get sites => const {};
 
-  /// 申请表上要填的：「，用途：排练」；没给为空。
-  static String _form(BookScope s) => s.form.isEmpty
-      ? ''
-      : '，${[for (final MapEntry(:key, :value) in s.form.entries) '$key：${value is List ? '${value.length} 行' : value}'].join('，')}';
+  @override
+  StepTopic topic(ToolArgs args, ToolContext context) => const TaskNoteTopic();
 
-  /// 「2026-12-04」写成「12月4日」；别的写法照原样。
-  static String? _day(String? ymdText) {
-    final m = ymdText == null ? null : RegExp(r'^\d{4}-(\d{1,2})-(\d{1,2})$').firstMatch(ymdText);
-    return m == null ? ymdText : '${int.parse(m[1]!)}月${int.parse(m[2]!)}日';
+  @override
+  Future<ToolOutput> run(ToolArgs args, ToolContext context) async {
+    final text = args.string('text') ?? (throw const ToolArgumentError('text 必填'));
+    final task = await _current(context);
+    await context.tasks.put(task.copyWith(note: clip(text, 200)));
+    return ToolOutput(data: {'saved': true});
   }
+}
 
-  static String _action(AgentTask t) => switch ((t.action, t.scope)) {
-        (TaskAction.notify, _) => '仅通知${t.message == null ? '' : '：${t.message}'}',
-        (TaskAction.review, _) => '由助手查看后通知',
-        (TaskAction.auto, final BookScope s) =>
-          '自动预约 ${s.uses} 次，${_where(s)}，${s.describeWindow()}'
-              '${s.participants.isEmpty ? '' : '，和 ${s.participants.join('、')}'}${s.purpose == null ? '' : '，用途：${s.purpose}'}'
-              '${s.submitsApplication ? '，约下后提交申请表${_form(s)}，提交后不能撤回' : ''}',
-        (TaskAction.auto, final JoinScope s) => '自动报名 ${s.uses} 次：名称含「${s.keyword}」的活动${s.kindName == null ? '' : '（${s.kindName}类）'}',
-        (TaskAction.auto, final EvaluationScope s) =>
-          '到点提交「${s.batch}」${s.courses.isEmpty ? '所有已保存的课' : s.courses.join('、')}的评教，提交后不能撤回',
-        (TaskAction.auto, null) => throw StateError('自动办理的任务没有授权范围'),
+/// Remi 判断任务办完了，结束它。
+class TaskDoneTool extends AgentTool {
+  const TaskDoneTool();
+
+  @override
+  String get name => 'task_done';
+
+  @override
+  bool get writes => true;
+
+  @override
+  String get description => '结束这个自动任务：原话要办的事已经办完（成绩出了并已告诉用户、只约一次的已约成），或再办也没有意义（活动已结束）。'
+      '只在自动任务的对话里能用。用户要删的任务用 task_cancel。';
+
+  @override
+  Map<String, Object?> get parameters => {
+        'type': 'object',
+        'properties': {
+          'reason': {'type': 'string', 'description': '为什么结束，一句话'},
+        },
       };
 
-  /// 写给核对模型的一句：检查什么、办什么、授权多大、何时结束。
-  static String _intent(AgentTask t) {
-    final check = switch ((t.check, t.classTrigger)) {
-      (final TaskCheck c, final ClassTrigger k) => '${k.describe()}检查 ${c.tool} ${encodeToolResult(c.args)}',
-      (final TaskCheck c, null) => '检查 ${c.tool} ${encodeToolResult(c.args)}',
-      (null, final ClassTrigger k) => '相对课表 ${k.describe()}',
-      (null, null) => '定时 ${t.schedule!.describe()}',
-    };
-    final action = switch ((t.action, t.scope)) {
-      (TaskAction.notify, _) => '命中后仅通知${t.message == null ? '' : '：${t.message}'}',
-      (TaskAction.review, _) => '命中后由助手查看再决定是否通知',
-      (TaskAction.auto, final BookScope s) =>
-        '授权后台自动预约 ${s.uses} 次：${_where(s)}；${s.describeWindow()}；'
-            '${s.submitsApplication ? '约下后提交申请表（撤不回）${_form(s)}' : '参与人 ${s.participants.isEmpty ? '无' : s.participants.join('、')}；用途 ${s.purpose ?? '无'}'}',
-      (TaskAction.auto, final JoinScope s) =>
-        '授权后台自动报名 ${s.uses} 次：活动名含「${s.keyword}」${s.kindName == null ? '' : '，${s.kindName}类'}',
-      (TaskAction.auto, final EvaluationScope s) =>
-        '授权到点自动提交「${s.batch}」${s.courses.isEmpty ? '所有已保存的课' : s.courses.join('、')}的评教（撤不回）',
-      (TaskAction.auto, null) => throw StateError('自动办理的任务没有授权范围'),
-    };
-    final end = t.until == null ? '' : '；到 ${ymd(t.until!)} ${hm(t.until!)} 结束';
-    return '建自动任务「${t.name}」：$check；$action$end';
+  @override
+  Set<String> get sites => const {};
+
+  @override
+  StepTopic topic(ToolArgs args, ToolContext context) => const TaskDoneTopic();
+
+  @override
+  Future<ToolOutput> run(ToolArgs args, ToolContext context) async {
+    final task = await _current(context);
+    await context.tasks.put(task.copyWith(state: TaskState.ended));
+    return ToolOutput(data: {'ended': true, 'name': task.name});
   }
+}
+
+Future<AgentTask> _current(ToolContext context) async {
+  final id = context.taskId ?? (throw const ToolUnavailable('这不是自动任务的对话，不能用这个工具'));
+  final task = await context.tasks.get(id) ?? (throw StateError('没有编号为 $id 的自动任务'));
+  if (!task.active) throw const ToolUnavailable('这个任务已经结束或删除了');
+  return task;
 }
 
 /// 删除一个自动任务。删了不能恢复，但任务本身没有办理任何事，按可撤销算。
@@ -509,13 +399,15 @@ class TaskCancelTool extends WriteTool {
       }));
     }
     final task = context.refs.get<AgentTask>(ref, '自动任务');
+    Future<ToolOutput> cancel() async {
+      final current = await context.tasks.get(task.id);
+      if (current != null) await context.tasks.put(current.copyWith(state: TaskState.cancelled));
+      return ToolOutput(data: {'cancelled': true, 'name': task.name});
+    }
+
     return WriteStep(
       intent: '删除自动任务「${task.name}」',
-      execute: () async {
-        final current = await context.tasks.get(task.id);
-        if (current != null) await context.tasks.put(current.copyWith(state: TaskState.cancelled));
-        return ToolOutput(data: {'cancelled': true, 'name': task.name});
-      },
+      execute: cancel,
       card: (confirm) {
         final pending = PendingAction(
           kind: ActionKind.taskCancel,
@@ -523,11 +415,7 @@ class TaskCancelTool extends WriteTool {
           lines: const [],
           confirm: confirm,
           describe: '删除自动任务「${task.name}」',
-          run: () async {
-            final current = await context.tasks.get(task.id);
-            if (current != null) await context.tasks.put(current.copyWith(state: TaskState.cancelled));
-            return ToolOutput(data: {'cancelled': true});
-          },
+          run: cancel,
         );
         final card = PendingActionCard(pending);
         return ToolOutput(cards: [card], data: {'cancelled': false, 'waiting_for_user': '已放到待确认卡片上，用户按「删除任务」后才会删。'});

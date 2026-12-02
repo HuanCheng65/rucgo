@@ -356,10 +356,13 @@ sealed class Verdict {
 
 /// 放行：直接办理。[byRule] 是命中了始终允许，[checked] 是核对模型通过了。
 class Allowed extends Verdict {
-  const Allowed({this.byRule = false, this.checked = false});
+  const Allowed({this.byRule = false, this.checked = false, this.confirmed = false});
 
   final bool byRule;
   final bool checked;
+
+  /// 用户在待确认卡上按「办理」确认过这一步。
+  final bool confirmed;
 }
 
 /// 为什么做成了待确认卡片。
@@ -378,6 +381,9 @@ enum CardReason {
 
   /// 这段对话里核对连续或累计没通过的次数到了上限。
   limit,
+
+  /// 用户按「办理」确认的是同一个工具的另一步：重查后参数变了，再交给用户确认。
+  changed,
 }
 
 /// 做成待确认卡片。[detail] 是要显示在过程行上的原因（核对出的错、没通过的理由），
@@ -485,6 +491,7 @@ class Authorizer {
     required this.checker,
     required this.now,
     this.log,
+    this.onExecuted,
   });
 
   /// 授权设置，每次判断时现取：用户在对话中途改了办理方式，下一步就按新的。
@@ -494,6 +501,19 @@ class Authorizer {
   final IntentChecker checker;
   final DateTime Function() now;
   final AuthLog? log;
+
+  /// 一步办成以后接着做的事：自动任务的后台把它立刻记进任务记录，进程中途没了也不会
+  /// 再办一次。
+  final void Function(String intent)? onExecuted;
+
+  /// 用户在自动任务的待确认卡上按了「办理」：那一步的工具与写给核对的那句。下一步是
+  /// 同一个工具、同一句的，直接放行（每次确认档也一样）；同一个工具、话不一样的，再
+  /// 做成卡片。只管一次，用户再说话就作废。
+  ({String tool, String intent})? _confirmed;
+
+  void confirmOnce({required String tool, required String intent}) => _confirmed = (tool: tool, intent: intent);
+
+  void clearConfirmed() => _confirmed = null;
 
   /// 连续没通过几次就停下这一轮、做成卡片。
   static const streakLimit = 3;
@@ -537,6 +557,13 @@ class Authorizer {
     final settings = await store.read();
     final mode = settings.mode;
     if (step.needsUser) return _logged(tool, step, mode, const ToCard(CardReason.needsUser));
+    // 按「办理」确认过的那一步：一字不差的放行，同一个工具却变了的再交给用户。比的是
+    // 代码写的那句，不交给模型判断。
+    if (_confirmed case final confirmed? when confirmed.tool == tool) {
+      _confirmed = null;
+      if (confirmed.intent == step.intent) return _logged(tool, step, mode, const Allowed(confirmed: true));
+      return _logged(tool, step, mode, ToCard(CardReason.changed, detail: confirmed.intent));
+    }
     if (mode == AuthMode.all) return _logged(tool, step, mode, const Allowed());
     if (settings.allows(step.scope)) return _logged(tool, step, mode, const Allowed(byRule: true), ruleHit: true);
     switch (mode) {
@@ -579,7 +606,10 @@ class Authorizer {
 
   /// 这一步办成了（直接办理，或用户在卡片上按了）：记进核对记录，之后的核对知道已经
   /// 办过什么。
-  void executed(String intent) => checker.record.done(intent);
+  void executed(String intent) {
+    checker.record.done(intent);
+    onExecuted?.call(intent);
+  }
 
   Verdict _logged(
     String tool,

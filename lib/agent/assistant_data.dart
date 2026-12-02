@@ -66,6 +66,9 @@ abstract interface class AssistantData {
   /// 发请求。没缓存过课表的学期清单、或者不在读，为空。
   Future<CurrentTerm?> cachedCurrentTerm(DateTime today);
 
+  /// 校历上本学期的最后一天（寒暑假开始的前一天）的 23:59。已经放假、读不到校历为空。
+  Future<DateTime?> semesterEnd(DateTime today);
+
   Future<List<(Term, List<Grade>)>> graduateGrades();
   Future<UndergradTranscript> undergraduateTranscript();
 

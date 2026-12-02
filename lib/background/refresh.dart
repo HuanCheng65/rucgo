@@ -13,6 +13,7 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../agent/tasks/task.dart' show ClassWake;
 import '../auth/topology.dart';
 import '../net/http_client.dart';
 import '../reminders/reminder_scheduler.dart';
@@ -201,7 +202,7 @@ Future<void> runTaskBatch(ProviderContainer c) async {
 
 /// 日程取到了：相对课表的任务按新课表重排，到点了的补跑。没有这样的任务就什么也不碰。
 Future<void> planClassTaskBatch(ProviderContainer c) async {
-  if (!(await c.read(taskStoreProvider).all()).any((t) => t.active && t.classTrigger != null)) return;
+  if (!(await c.read(taskStoreProvider).all()).any((t) => t.active && t.wakes.any((w) => w is ClassWake))) return;
   final scheduler = c.read(reminderSchedulerProvider);
   // 到点的会去查、去办，登录态可能没了：与打开 App 时那一遍一样，前台别处会提示重新
   // 登录，后台那一遍随后的 runTaskBatch 会照常报出来。

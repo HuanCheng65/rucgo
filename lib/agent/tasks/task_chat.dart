@@ -1,7 +1,5 @@
-/// 任务对话：由记录重建界面上的几条与发给模型的历史。
-///
-/// 记录里只有文字与重建卡片要的数据；卡片背后的动作（撤销、按「预约」）在这里重新
-/// 接上：撤销按记下的预约号现取记录、取消，并把次数退回给任务；待确认的现查现约。
+/// 任务对话的卡片：后台那一次放出的卡记成数据（[recordOf]），打开任务对话时由数据重建
+/// （[rebuildCard]），并把按下以后的结局记回记录。
 library;
 
 import 'dart:async';
@@ -9,56 +7,90 @@ import 'dart:async';
 import '../../l10n/l10n.dart';
 import '../../systems/hall/hall.dart' show HallFormMatter;
 import '../actions.dart';
-import '../authorization.dart';
-import '../chat.dart';
 import '../hall_filling.dart';
+import '../intent_check.dart';
 import '../results.dart';
 import '../tool.dart';
 import '../tools/format.dart';
-import '../tools/space_book.dart';
-import '../tools/space_search.dart';
-import '../views.dart';
 import 'task.dart';
 import 'task_application.dart';
 import 'task_log.dart';
 import 'task_store.dart';
 
-/// 发给模型的历史：每次后台检查一问（`<task_run>`）一答（写给用户的话），接着问的一问
-/// 一答。只留文字。
-List<ChatMessage> taskHistory(List<TaskLogEntry> log) => [
-      for (final e in log)
-        ...switch (e) {
-          TaskRunEntry(:final note, :final text) => [ChatMessage.user(note), ChatMessage.assistant(text)],
-          TaskAskEntry(:final question, :final answer) => [ChatMessage.user(question), ChatMessage.assistant(answer)],
-          // 卡片的结局由卡片自己在对话里报给模型（按的那一刻）；历史里不另记。
-          TaskCardEntry() => const <ChatMessage>[],
-        },
-    ];
-
-/// 由一次后台检查的记录重建它的卡片。[task] 是所属的任务（撤销要把次数退回给它）；
-/// [outcome] 是这张卡后来的结局（见 [TaskCardEntry]），没有为空。卡片上再按的，结局记进
-/// 记录。
+/// 后台一步放出的一张卡记成什么。[tool] 是放出它的工具。只供看的（课表、成绩、余额）
+/// 与随申请卡一起的须知不记，为空。
 ///
-/// 成长空间申请表待补的那张要带着预约号重新打开表，所以是异步的；打开的表放进
-/// [ToolContext.fillings]，这段对话里助手也能接着填。
-Future<AssistantCard?> rebuildCard(
-  TaskRunEntry entry, {
+/// 报修单不在后台办：任务原话里要报修的，后台放出了报修单就是出了错，直接报出来。
+TaskCardRecord? recordOf(AssistantCard card, {required String tool}) => switch (card) {
+      SpaceBookedCard(:final booking) => BookedRecord(
+          place: booking.slot.place,
+          date: booking.slot.date,
+          from: booking.slot.from,
+          to: booking.slot.to,
+          people: booking.slot.people,
+          reservationId: switch (booking.record) {
+            RoomRecord(:final reservation) => reservation.id,
+            _ => null,
+          },
+        ),
+      ActionResultCard(:final result) => DoneRecord(title: result.title, lines: result.lines, action: result.kind.name),
+      PendingActionCard(:final action) =>
+        ConfirmRecord(tool: tool, intent: action.confirm.intent, title: action.title, lines: action.lines),
+      PendingBookingCard(:final booking) => ConfirmRecord(
+          tool: tool,
+          intent: booking.confirm.intent,
+          title: booking.slot.place,
+          lines: [cardSpan(dayOf(booking.slot.date).add(booking.slot.from), dayOf(booking.slot.date).add(booking.slot.to))],
+        ),
+      CancelBookingCard(:final cancellation) => switch (cancellation.pending) {
+          final pending? => ConfirmRecord(tool: tool, intent: pending.intent, title: cancellation.place, lines: [cancellation.periodText]),
+          null => DoneRecord(title: cancellation.place, lines: [cancellation.periodText], action: ActionKind.bookingCancel.name),
+        },
+      HallFillCard(:final filling) => filling.state == HallFillState.submitted
+          ? DoneRecord(title: filling.matter.name, lines: const [], action: ActionKind.applicationSubmit.name)
+          : ApplicationRecord(
+              matterId: filling.matter.id,
+              matter: filling.matter.name,
+              appointmentId: filling.reserveId,
+              form: snapshotForm(filling),
+            ),
+      TaskCard(:final handle) => DoneRecord(title: handle.task.name, lines: const [], action: ActionKind.taskCreate.name),
+      RepairFillCard() => throw StateError('后台放出了报修单：报修不在自动任务里办'),
+      TaskConfirmCard() => throw StateError('后台放出了任务待确认卡：它只由记录重建'),
+      CoursesCard() || GradesCard() || BalanceCard() || DeclarationCard() => null,
+    };
+
+/// 由一条记录重建卡片。[of] 与 [index] 认出这张卡（结局记回记录时用），[outcome] 是它
+/// 后来的结局，没有为空。
+///
+/// 申请表那张要带着预约号重新打开表，所以是异步的；打开的表放进
+/// [ToolContext.fillings]，这段对话里 Remi 也能接着填。
+Future<AssistantCard> rebuildCard(
+  TaskCardRecord record, {
   required AgentTask task,
+  required DateTime of,
+  required int index,
   required TaskStore store,
   required ToolContext context,
   required CardOutcome? outcome,
   required L10n l10n,
 }) async {
-  Future<void> settle(CardOutcome o) => store.append(task.id, TaskCardEntry(context.now, of: entry.at, outcome: o));
-  switch (entry.card) {
-    case null:
-      return null;
-    case BookedRecord(:final place, :final date, :final from, :final to, :final meta, :final reservationId):
-      final lines = ['${date.month}月${date.day}日 ${clockOf(from)}–${clockOf(to)}', if (meta.isNotEmpty) meta];
+  Future<void> settle(CardOutcome o) => store.append(task.id, TaskCardEntry(context.now, of: of, index: index, outcome: o));
+  Future<void> resolved(CardOutcome o) async {
+    final current = await store.get(task.id);
+    if (current != null && current.pending > 0) await store.put(current.copyWith(pending: current.pending - 1));
+    await settle(o);
+  }
+
+  switch (record) {
+    case BookedRecord(:final place, :final date, :final from, :final to, :final people, :final reservationId):
       final result = ActionResult(
         kind: ActionKind.taskBooking,
         title: place,
-        lines: lines,
+        lines: [
+          cardSpan(dayOf(date).add(from), dayOf(date).add(to)),
+          if (people case final int n) l10n.taskPeople(n),
+        ],
         describe: '自动任务「${task.name}」约下的 $place ${ymd(date)} ${clockOf(from)}-${clockOf(to)}',
         undo: reservationId == null
             ? null
@@ -66,98 +98,41 @@ Future<AssistantCard?> rebuildCard(
                 final reservation = (await context.data.reservations()).where((r) => r.id == reservationId).firstOrNull ??
                     (throw StateError('预约记录里已经没有这一条，可能已在别处取消'));
                 await context.data.cancelReservation(reservation);
-                // 撤销后任务继续执行：次数退回，结束了的重新开始。撤下的这一处记为说过：
-                // 用户撤销是因为不合适，同一处同一段不再约。
-                final current = await store.get(task.id) ?? task;
-                final undone = [
-                  for (final a in current.attempts)
-                    if (a.key.contains('$place:${ymd(date)}') && a.done == true && !a.undone) a,
-                ];
-                await store.put(current.copyWith(
-                  usesLeft: current.usesLeft + 1,
-                  state: current.state == TaskState.ended ? TaskState.active : null,
-                  attempts: [for (final a in current.attempts) if (undone.contains(a)) a.copyWith(undone: true) else a],
-                  surfaced: [...current.surfaced, for (final a in undone) a.key],
-                ));
                 await settle(CardOutcome.undone);
               },
       );
       if (outcome == CardOutcome.undone) result.state = ActionResultState.undone;
       return ActionResultCard(result);
-    case PendingRecord(:final place, :final building, :final date, :final from, :final to, :final meta, :final allow, :final community):
-      final scope = task.scope;
-      if (scope is! BookScope) throw StateError('待确认的预约所属的任务不是自动预约');
-      final pending = PendingAction(
-        kind: ActionKind.taskBooking,
-        title: place,
-        lines: ['${date.month}月${date.day}日 ${clockOf(from)}–${clockOf(to)}', if (meta.isNotEmpty) meta],
-        confirm: PendingConfirm(intent: '预约 $place，${ymd(date)} ${clockOf(from)}-${clockOf(to)}', scope: allow),
-        describe: '预约 $place ${ymd(date)} ${clockOf(from)}-${clockOf(to)}',
-        run: () async {
-          // 现查现约：从放卡片到按下可能过了很久，空位可能没了。
-          final search = await const SpaceSearchTool().run(
-            ToolArgs({
-              'date': ymd(date),
-              'from': clockOf(from),
-              'to': clockOf(to),
-              'platform': community ? '成长空间' : '空间预约',
-              'kind': community ? place : building,
-            }),
-            context,
-          );
-          final ref = [
-            for (final MapEntry(:key, :value) in search.items.entries)
-              if (value case SpaceItem(place: final p) when p == place) key,
-          ].firstOrNull;
-          if (ref == null) throw StateError('$place 这一段已经不空了');
-          final step = await const SpaceBookTool().prepare(
-            ToolArgs({
-              'space': ref,
-              'date': ymd(date),
-              'from': clockOf(from),
-              'to': clockOf(to),
-              'participants': scope.participants,
-              'purpose': ?scope.purpose,
-            }),
-            context,
-          );
-          if (step is! WriteStep) throw StateError('预约缺参数：${encodeToolResult((step as NoAction).output.data)}');
-          final output = await step.execute();
-          await _resolvePending(store, task.id);
-          await settle(CardOutcome.done);
-          return output;
-        },
-      );
+    case ConfirmRecord(:final tool, :final intent, :final title, :final lines):
+      final confirm = TaskConfirm(tool: tool, intent: intent, title: title, lines: lines);
       switch (outcome) {
         case CardOutcome.done:
-          // 当时按「预约」约下了：重开时只显示结果（撤销到「我的预约」里去）。
-          return ActionResultCard(ActionResult(kind: ActionKind.taskBooking, title: place, lines: pending.lines, describe: pending.describe));
+          confirm.state = TaskConfirmState.pressed;
         case CardOutcome.declined:
-          pending.state = PendingActionState.declined;
+          confirm.state = TaskConfirmState.declined;
         case CardOutcome.undone || null:
-          // 按「暂不预约」：待确认的少一项，记下结局。按钮只在待确认时能按，只会来一次。
-          void declined() {
-            if (pending.state != PendingActionState.declined) return;
-            pending.removeListener(declined);
-            unawaited(_resolvePending(store, task.id).then((_) => settle(CardOutcome.declined)));
+          // 按下的结局记回记录：按钮只在待确认时能按，只会来一次。
+          void settled() {
+            final o = switch (confirm.state) {
+              TaskConfirmState.pressed => CardOutcome.done,
+              TaskConfirmState.declined => CardOutcome.declined,
+              TaskConfirmState.pending => null,
+            };
+            if (o == null) return;
+            confirm.removeListener(settled);
+            unawaited(resolved(o));
           }
-          pending.addListener(declined);
+          confirm.addListener(settled);
       }
-      return PendingActionCard(pending);
-    case ApplicationRecord(
-        :final place,
-        :final date,
-        :final from,
-        :final to,
-        :final matterId,
-        :final matter,
-        :final appointmentId,
-        :final form,
-      ):
-      final lines = ['${date.month}月${date.day}日 ${clockOf(from)}–${clockOf(to)}', matter];
-      final describe = '自动任务「${task.name}」占下的 $place ${ymd(date)} ${clockOf(from)}-${clockOf(to)}，申请表「$matter」';
+      return TaskConfirmCard(confirm);
+    case ApplicationRecord(:final matterId, :final matter, :final appointmentId, :final form):
       if (outcome == CardOutcome.done) {
-        return ActionResultCard(ActionResult(kind: ActionKind.taskBooking, title: place, lines: lines, describe: describe));
+        return ActionResultCard(ActionResult(
+          kind: ActionKind.applicationSubmit,
+          title: matter,
+          lines: const [],
+          describe: '自动任务「${task.name}」的申请表「$matter」',
+        ));
       }
       final hallMatter = HallFormMatter(id: matterId, name: matter, departments: const [], views: 0, guide: '', pcOnly: false);
       final HallFilling filling;
@@ -168,10 +143,10 @@ Future<AssistantCard?> rebuildCard(
       } on Exception catch (error) {
         // 打不开（那一单已取消或过期、连不上）：任务对话照样打开，这张卡写明原因。
         return ActionResultCard(ActionResult(
-          kind: ActionKind.taskBooking,
-          title: place,
-          lines: [...lines, l10n.taskApplicationReopenFailed('$error')],
-          describe: describe,
+          kind: ActionKind.applicationSubmit,
+          title: matter,
+          lines: [l10n.taskApplicationReopenFailed('$error')],
+          describe: '自动任务「${task.name}」的申请表「$matter」',
         ));
       }
       context.fillings.open(matterId)?.stale = true;
@@ -181,13 +156,13 @@ Future<AssistantCard?> rebuildCard(
       void submitted() {
         if (filling.state != HallFillState.submitted) return;
         filling.removeListener(submitted);
-        unawaited(_resolvePending(store, task.id).then((_) => settle(CardOutcome.done)));
+        unawaited(resolved(CardOutcome.done));
       }
       filling.addListener(submitted);
       return HallFillCard(filling, ++filling.version);
     case DoneRecord(:final title, :final lines, :final action):
       return ActionResultCard(ActionResult(
-        kind: action == 'join' ? ActionKind.activityJoin : ActionKind.evaluationSubmit,
+        kind: ActionKind.values.byName(action),
         title: title,
         lines: lines,
         describe: '自动任务「${task.name}」办的：$title',
@@ -195,8 +170,31 @@ Future<AssistantCard?> rebuildCard(
   }
 }
 
-/// 待确认的处理掉一项（按了确认或暂不）。
-Future<void> _resolvePending(TaskStore store, String id) async {
-  final current = await store.get(id);
-  if (current != null && current.pending > 0) await store.put(current.copyWith(pending: current.pending - 1));
+/// 核对记录里最多带上最近这么多步【已办理】：再早的办过就办过了，不再影响这一步该不该办。
+const taskDoneKept = 30;
+
+/// 任务对话的核对记录：任务的原话（回答 Remi 提问的连同那个问题）、用户在任务对话里
+/// 接着说的话、最近办成的几步，按先后。后台每次唤醒与打开任务对话时都重建一份。
+CheckRecord taskCheckRecord(AgentTask task, List<TaskLogEntry> log) {
+  final record = CheckRecord();
+  for (final w in task.instruction) {
+    if (w.question case final String q) {
+      record.answered(question: q, answer: w.text, at: w.at);
+    } else {
+      record.userSaid(w.text, at: w.at);
+    }
+  }
+  final dones = [for (final e in log) if (e is TaskDoneEntry) e];
+  final kept = dones.skip(dones.length > taskDoneKept ? dones.length - taskDoneKept : 0).toSet();
+  for (final e in log) {
+    switch (e) {
+      case TaskAskEntry(:final question, :final at):
+        record.userSaid(question, at: at);
+      case TaskDoneEntry(:final intent) when kept.contains(e):
+        record.done(intent);
+      case _:
+        break;
+    }
+  }
+  return record;
 }

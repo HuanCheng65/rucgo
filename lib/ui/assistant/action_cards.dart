@@ -436,6 +436,22 @@ class PendingBookingView extends ConsumerWidget {
           undone: null,
           failed: l10n.taskDeleteFailed,
         ),
+      ActionKind.applicationSubmit => (
+          confirm: l10n.assistantSubmitApplication,
+          decline: l10n.assistantNotNowSubmit,
+          done: l10n.assistantSubmitted,
+          undo: null,
+          undone: null,
+          failed: l10n.assistantSubmitFailed,
+        ),
+      ActionKind.bookingCancel => (
+          confirm: l10n.assistantCancelBooking,
+          decline: l10n.assistantNotNowCancel,
+          done: l10n.assistantBookingCancelled,
+          undo: null,
+          undone: null,
+          failed: l10n.assistantCancelFailed,
+        ),
       ActionKind.evaluationSubmit => (
           confirm: l10n.assistantEvaluationSubmit,
           decline: l10n.assistantEvaluationNotNow,
@@ -544,6 +560,62 @@ class PendingActionView extends ConsumerWidget {
   }
 }
 
+/// 自动任务后台没办成、等用户按的一步：标题行「待确认」，底部「办理」与「暂不办理」。
+/// 按了「办理」由 Remi 在任务对话里接着办，卡片收成一行状态。
+class TaskConfirmView extends StatelessWidget {
+  const TaskConfirmView(this.card, {super.key});
+
+  final TaskConfirmCard card;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final confirm = card.confirm;
+    return ListenableBuilder(
+      listenable: confirm,
+      builder: (context, _) {
+        final state = confirm.state;
+        return RucCard(
+          title: l10n.taskCardTitle,
+          action: state == TaskConfirmState.pending ? const _PendingTag() : null,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _Lines(title: confirm.title, lines: confirm.lines, faded: state == TaskConfirmState.declined),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.xs),
+                child: RucSwitcher(
+                  alignment: Alignment.centerLeft,
+                  child: switch (state) {
+                    TaskConfirmState.pending => _ConfirmButtons(
+                        key: const ValueKey('buttons'),
+                        confirm: l10n.taskConfirmAct,
+                        decline: l10n.taskConfirmDecline,
+                        busy: false,
+                        onConfirm: confirm.press,
+                        onDecline: confirm.decline,
+                      ),
+                    TaskConfirmState.pressed => Padding(
+                        key: const ValueKey('pressed'),
+                        padding: const EdgeInsets.symmetric(horizontal: Gap.xs),
+                        child: _Status(text: l10n.taskConfirmPressed, positive: true),
+                      ),
+                    TaskConfirmState.declined => Padding(
+                        key: const ValueKey('declined'),
+                        padding: const EdgeInsets.symmetric(horizontal: Gap.xs),
+                        child: _Status(text: l10n.assistantActionNotDone, positive: false),
+                      ),
+                  },
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
 /// 卡片标题行写的是哪一类事。
 String _actionCardTitle(L10n l10n, ActionKind kind) => switch (kind) {
       ActionKind.activityJoin => l10n.assistantCardActivity,
@@ -551,7 +623,8 @@ String _actionCardTitle(L10n l10n, ActionKind kind) => switch (kind) {
       ActionKind.cardLoss || ActionKind.cardUnloss => l10n.assistantCardCampusCard,
       ActionKind.evaluationSubmit => l10n.assistantCardEvaluation,
       ActionKind.taskCreate || ActionKind.taskCancel => l10n.taskCardTitle,
-      ActionKind.taskBooking => l10n.assistantCardBooking,
+      ActionKind.taskBooking || ActionKind.bookingCancel => l10n.assistantCardBooking,
+      ActionKind.applicationSubmit => l10n.assistantCardApplication,
     };
 
 /// 办成的一件事：标题、几行、状态；能撤回的，标题行右侧给撤回键（文字按钮），撤回后
@@ -832,62 +905,62 @@ class TaskCardView extends ConsumerWidget {
   }
 }
 
-/// 任务卡与自动任务页共用的四行：检查时间、执行、授权、结束。
+/// 任务卡与任务对话顶上共用的几行：原话（只提醒的是提醒的话）、时间、办理、结束。
 List<({String label, String value, String? note})> taskRows(L10n l10n, AgentTask task) {
-  String day(DateTime d) => l10n.taskDay(d);
-  String clock(Duration d) => clockText(d);
-  final check = switch ((task.check, task.schedule)) {
-    _ when task.classTrigger != null => (value: classTriggerText(l10n, task.classTrigger!), note: l10n.taskClassNote as String?),
-    (_, final TaskSchedule s) => (
-        value: switch ((s.date, s.weekday)) {
-          (final DateTime d, _) => '${day(d)} ${clock(s.at)}',
-          (null, final int w) => l10n.taskWeekly(weekdayLabel(l10n, w), clock(s.at)),
-          (null, null) => l10n.taskDaily(clock(s.at)),
-        },
-        note: null as String?,
-      ),
-    (_, null) => (value: l10n.taskCheckBackground, note: l10n.taskCheckBackgroundNote as String?),
-  };
-  final action = switch ((task.action, task.scope)) {
-    (TaskAction.notify, _) => (value: l10n.taskActionNotify, note: task.message),
-    (TaskAction.review, _) => (value: l10n.taskActionReview, note: null),
-    (TaskAction.auto, final BookScope s) => (
-        value: l10n.taskActionBook(
-          [for (final d in s.dates) day(d)].join('、'),
-          '${clock(s.from)}–${clock(s.to)}',
-          s.minutes % 60 == 0 ? l10n.taskHours(s.minutes ~/ 60) : l10n.taskMinutes(s.minutes),
-        ),
-        note: [
-          l10n.taskAnyRoom(s.places.join('、')),
-          if (s.participants.isNotEmpty) l10n.assistantWith(s.participants.join('、')),
-          if (s.purpose case final p?) l10n.assistantPurposeIs(p),
-        ].join(' · '),
-      ),
-    (TaskAction.auto, final JoinScope s) => (value: l10n.taskActionJoin(s.keyword), note: s.kindName),
-    (TaskAction.auto, final EvaluationScope s) =>
-      (value: l10n.taskActionEvaluation(s.batch), note: s.courses.isEmpty ? null : s.courses.join('、')),
-    (TaskAction.auto, null) => throw StateError('自动办理的任务没有授权范围'),
-  };
-  final grant = switch (task.scope) {
-    // 成长空间约下后要交申请表，交了撤不回。
-    BookScope(:final uses, submitsApplication: true) => (value: l10n.taskGrantBook(uses), note: l10n.taskGrantApplication),
-    BookScope(:final uses) => (value: l10n.taskGrantBook(uses), note: l10n.taskGrantUndoable),
-    JoinScope(:final uses) => (value: l10n.taskGrantJoin(uses), note: l10n.taskGrantUndoable),
-    EvaluationScope() => (value: l10n.taskGrantEvaluation, note: l10n.taskGrantFinal),
-    null => (value: l10n.taskGrantNone, note: null),
-  };
-  final until = task.until;
-  final end = switch (task.scope) {
-    BookScope() || JoinScope() =>
-      until == null ? l10n.taskEndDone : l10n.taskEndDoneOr('${day(until)} ${clockText(Duration(hours: until.hour, minutes: until.minute))}'),
-    _ => until == null ? l10n.taskEndManual : '${day(until)} ${clockText(Duration(hours: until.hour, minutes: until.minute))}',
+  final classes = task.wakes.any((w) => w is ClassWake);
+  final acts = switch (task.acts) {
+    TaskActs.notify => (value: l10n.taskActsNotify, note: null as String?),
+    TaskActs.reversible => (value: l10n.taskActsReversible, note: l10n.taskActsReversibleNote as String?),
+    TaskActs.irreversible => (value: l10n.taskActsIrreversible, note: l10n.taskActsIrreversibleNote as String?),
   };
   return [
-    (label: l10n.taskCheckLabel, value: check.value, note: check.note),
-    (label: l10n.taskActionLabel, value: action.value, note: action.note),
-    (label: l10n.taskGrantLabel, value: grant.value, note: grant.note),
-    (label: l10n.taskEndLabel, value: end, note: null),
+    if (task.reminder case final String r)
+      (label: l10n.taskReminderLabel, value: r, note: null)
+    else
+      (label: l10n.taskInstructionLabel, value: [for (final w in task.instruction) '「${w.text}」'].join('\n'), note: null),
+    (label: l10n.taskWakeLabel, value: wakesText(l10n, task.wakes), note: classes ? l10n.taskClassNote : null),
+    if (!task.isReminder) (label: l10n.taskActsLabel, value: acts.value, note: acts.note),
+    (label: l10n.taskEndLabel, value: endText(l10n, task), note: task.untilSemesterEnd ? l10n.taskSemesterEnd : null),
   ];
+}
+
+/// 「某日 HH:MM」，今天只写钟点用不着：任务卡上的时刻都在以后，写全。
+String _dayClock(L10n l10n, DateTime d) => '${l10n.taskDay(d)} ${clockText(Duration(hours: d.hour, minutes: d.minute))}';
+
+/// 结束那一行：定了时刻写时刻，没定写「办完后由 Remi 结束」。
+String endText(L10n l10n, AgentTask task) => switch (task.until) {
+      final DateTime u => _dayClock(l10n, u),
+      null => l10n.taskEndAuto,
+    };
+
+/// 唤醒时机，几条用「；」接起来。固定钟点按星期归组：「每周二、周三 08:00、20:00」。
+String wakesText(L10n l10n, List<TaskWake> wakes) {
+  final parts = <String>[];
+  final groups = <String, List<AtWake>>{};
+  for (final w in wakes) {
+    if (w is AtWake && w.date == null) (groups[w.weekdays.join(',')] ??= []).add(w);
+  }
+  final grouped = <String>{};
+  for (final w in wakes) {
+    switch (w) {
+      case AtWake(date: final DateTime d):
+        parts.add(_dayClock(l10n, d.add(w.at)));
+      case AtWake(:final weekdays):
+        final key = weekdays.join(',');
+        if (!grouped.add(key)) continue;
+        final times = [for (final g in groups[key]!..sort((a, b) => a.at.compareTo(b.at))) clockText(g.at)].join('、');
+        parts.add(weekdays.isEmpty || weekdays.length == 7
+            ? l10n.taskDaily(times)
+            : l10n.taskWeekly([for (final d in [...weekdays]..sort()) weekdayLabel(l10n, d)].join('、'), times));
+      case EveryWake(:final hours, from: final Duration f, to: final Duration t):
+        parts.add(l10n.taskEveryHoursBetween(hours, clockText(f), clockText(t)));
+      case EveryWake(:final hours):
+        parts.add(l10n.taskEveryHours(hours));
+      case ClassWake(:final trigger):
+        parts.add(classTriggerText(l10n, trigger));
+    }
+  }
+  return parts.join(l10n.taskReasonSeparator);
 }
 
 /// 「每节课上课前 10 分钟」「每周三第一节课上课前」「「数据结构」下课后」。

@@ -19,6 +19,7 @@ import 'hall_filling.dart';
 import 'memory.dart';
 import 'repair_filling.dart';
 import 'results.dart';
+import 'tasks/task.dart' show UserWords;
 import 'tasks/task_store.dart';
 
 /// 一个工具。按「要办的事」设计，不照着接口一个个包。
@@ -89,6 +90,8 @@ class ToolContext {
     CampusSession? campus,
     AuthStore? auth,
     this.said = const [],
+    this.words = const [],
+    this.taskId,
   })  : fillings = fillings ?? HallFillings(),
         repairs = repairs ?? RepairFillings(),
         tasks = tasks ?? MemoryTaskStore(),
@@ -122,6 +125,13 @@ class ToolContext {
   /// 这段对话里用户本人说过的话（每问的原话、对追问的回答），按先后。别人的手机号、
   /// 证件号这类不能编的信息，要能在这里原样找到。
   final List<String> said;
+
+  /// 用户本人说过的话连同时刻（回答提问的连同问题），按先后。建自动任务时原话要从
+  /// 这里逐字摘。
+  final List<UserWords> words;
+
+  /// 在自动任务的对话里时，那个任务的编号（task_note、task_done 用）；别的对话为空。
+  final String? taskId;
 
   final DateTime now;
 
@@ -527,6 +537,8 @@ class ToolBox {
               '不要再调用会办理的工具，向用户说明还差什么。',
           CardReason.checkFailed => '这一步没能完成核对，已转为待确认卡片，由用户决定。',
           CardReason.repeated => '核对没有通过的这一步已转为待确认卡片，由用户决定。',
+          CardReason.changed => '这一步与用户按「办理」确认的那一步不一样（确认的是：$detail），已转为待确认卡片。'
+              '在回答里说明哪里变了。',
           CardReason.mode || CardReason.needsUser => null,
         };
         final output = note == null

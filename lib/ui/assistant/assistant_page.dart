@@ -480,9 +480,9 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
                     padding: const EdgeInsets.symmetric(horizontal: pageInset),
                     child: ResultCard(card: card),
                   ),
-                TaskRunTurn(:final entry, :final card) => Padding(
+                TaskRunTurn(:final entry, :final cards) => Padding(
                     padding: const EdgeInsets.symmetric(horizontal: pageInset),
-                    child: TaskRunView(entry: entry, card: card),
+                    child: TaskRunView(entry: entry, cards: cards),
                   ),
                 final ReplyTurn reply => _Reply(
                     reply: reply,

@@ -1,4 +1,8 @@
-/// 一段任务对话的记录：建任务、每次后台检查办了什么、用户接着问的问答。只追加。
+/// 一段任务对话的记录：给模型的消息（每次后台唤醒与用户接着问的，原样存下）、界面上的
+/// 几条（后台那一次说了什么、放了哪些卡、用户问了什么），以及卡片后来的结局。只追加。
+///
+/// 给模型的消息原样存、原样接着发：后台每次唤醒只在末尾追加，系统提示、工具与之前的
+/// 消息一字不变，前缀缓存才命中。
 ///
 /// 卡片背后的对象（能撤销的预约、待确认的那一步）带着闭包，存不下来；这里存的是重建
 /// 它们要的数据（见 [TaskCardRecord]），打开任务对话时再造。
@@ -6,7 +10,11 @@ library;
 
 import 'package:flutter/foundation.dart';
 
-import '../authorization.dart' show AllowScope;
+import '../chat.dart';
+import '../tools/format.dart';
+
+/// 记录的格式版本。改成 agentic 以前的记录不读（那些任务已失效，不打开记录）。
+const taskLogFormat = 2;
 
 /// 记录里的一条。
 sealed class TaskLogEntry {
@@ -14,75 +22,127 @@ sealed class TaskLogEntry {
 
   final DateTime at;
 
-  Map<String, Object?> toJson();
+  Map<String, Object?> body();
+
+  Map<String, Object?> toJson() => {'v': taskLogFormat, 'at': at.toIso8601String(), ...body()};
 
   factory TaskLogEntry.fromJson(Map<String, dynamic> json) {
+    if (json['v'] != taskLogFormat) throw FormatException('任务记录的格式不是第 $taskLogFormat 版：${json['kind']}');
     final at = DateTime.parse(json['at'] as String);
+    List<ChatMessage> messages() => [for (final m in json['messages'] as List) ChatMessage.fromJson(m as Map<String, dynamic>)];
     return switch (json['kind']) {
+      'messages' => TaskMessagesEntry(at, messages()),
+      'compacted' => TaskCompactedEntry(at, messages()),
       'run' => TaskRunEntry(
           at,
+          run: json['run'] as int,
           headline: json['headline'] as String,
           steps: [
             for (final s in json['steps'] as List)
               (text: (s as Map)['text'] as String, denied: s['denied'] as String?),
           ],
           text: json['text'] as String,
-          card: json['card'] == null ? null : TaskCardRecord.fromJson(json['card'] as Map<String, dynamic>),
-          note: json['note'] as String,
+          cards: [for (final c in json['cards'] as List) TaskCardRecord.fromJson(c as Map<String, dynamic>)],
           ok: json['ok'] as bool? ?? true,
         ),
       'ask' => TaskAskEntry(at, question: json['question'] as String, answer: json['answer'] as String),
-      'card' => TaskCardEntry(at, of: DateTime.parse(json['of'] as String), outcome: CardOutcome.values.byName(json['outcome'] as String)),
+      'card' => TaskCardEntry(
+          at,
+          of: DateTime.parse(json['of'] as String),
+          index: json['index'] as int,
+          outcome: CardOutcome.values.byName(json['outcome'] as String),
+        ),
+      'done' => TaskDoneEntry(at, json['intent'] as String),
       final other => throw FormatException('不认识的任务记录：$other'),
     };
   }
 }
 
-/// 后台检查的一次：过程行的标题与几步、写给用户的一段话、一张卡（可以没有），以及
-/// 发回模型的那段 `<task_run>`（[note]）。
+/// 发给模型的几条消息，接在之前的后面：后台唤醒的一轮（`<task_run>`、Remi 的回复、工具
+/// 调用与结果），或用户在任务对话里接着问的一轮。每一轮定下来就记一条。
+@immutable
+class TaskMessagesEntry extends TaskLogEntry {
+  const TaskMessagesEntry(super.at, this.messages);
+
+  final List<ChatMessage> messages;
+
+  @override
+  Map<String, Object?> body() => {
+        'kind': 'messages',
+        'messages': [for (final m in messages) m.toJson(withReasoning: true)],
+      };
+}
+
+/// 对话太长压缩过：之前的消息全部换成这几条。
+@immutable
+class TaskCompactedEntry extends TaskLogEntry {
+  const TaskCompactedEntry(super.at, this.messages);
+
+  final List<ChatMessage> messages;
+
+  @override
+  Map<String, Object?> body() => {
+        'kind': 'compacted',
+        'messages': [for (final m in messages) m.toJson(withReasoning: true)],
+      };
+}
+
+/// 后台办成的一步，办完立刻记下：进程在这一轮当中没了，下一次唤醒时核对记录里仍有
+/// 它（【已办理】），不会再办一次。
+@immutable
+class TaskDoneEntry extends TaskLogEntry {
+  const TaskDoneEntry(super.at, this.intent);
+
+  final String intent;
+
+  @override
+  Map<String, Object?> body() => {'kind': 'done', 'intent': intent};
+}
+
+/// 后台唤醒的一次在界面上的样子：过程行的标题与几步、写给用户的一段话、几张卡。
+/// 什么都没说、也没有卡的一次不记。
 @immutable
 class TaskRunEntry extends TaskLogEntry {
   const TaskRunEntry(
     super.at, {
+    required this.run,
     required this.headline,
     required this.steps,
     required this.text,
-    required this.note,
-    this.card,
+    this.cards = const [],
     this.ok = true,
   });
 
-  /// 过程行的标题（「发现空位，已预约」「有空位，但超出任务授权」）。
+  /// 第几次唤醒。
+  final int run;
+
+  /// 过程行的标题（「已办理」「待你确认」「已查看」）。
   final String headline;
 
-  /// 过程行展开后的几步；[denied] 不为空的那步以警示色写「超出授权」与原因。
+  /// 过程行展开后的几步；[denied] 不为空的那步以警示色写没通过核对的原因。
   final List<({String text, String? denied})> steps;
 
   /// 写给用户的话，也是通知的正文。
   final String text;
 
-  /// 发回模型的 `<task_run>` 块的正文（由代码写，不含网页原文以外的指令）。
-  final String note;
+  final List<TaskCardRecord> cards;
 
-  final TaskCardRecord? card;
-
-  /// 这一次办成了、或没出问题；警示（超出授权、连续失败）为假。
+  /// 这一次办成了、或没出问题；要用户处理的（待确认、连续失败）为假。
   final bool ok;
 
   @override
-  Map<String, Object?> toJson() => {
+  Map<String, Object?> body() => {
         'kind': 'run',
-        'at': at.toIso8601String(),
+        'run': run,
         'headline': headline,
         'steps': [for (final s in steps) {'text': s.text, 'denied': ?s.denied}],
         'text': text,
-        'note': note,
-        if (card case final c?) 'card': c.toJson(),
+        'cards': [for (final c in cards) c.toJson()],
         if (!ok) 'ok': false,
       };
 }
 
-/// 用户在任务对话里接着问的一问一答（只留文字）。
+/// 用户在任务对话里接着问的一问一答，界面重建用（给模型的在 [TaskMessagesEntry] 里）。
 @immutable
 class TaskAskEntry extends TaskLogEntry {
   const TaskAskEntry(super.at, {required this.question, required this.answer});
@@ -91,25 +151,24 @@ class TaskAskEntry extends TaskLogEntry {
   final String answer;
 
   @override
-  Map<String, Object?> toJson() =>
-      {'kind': 'ask', 'at': at.toIso8601String(), 'question': question, 'answer': answer};
+  Map<String, Object?> body() => {'kind': 'ask', 'question': question, 'answer': answer};
 }
 
-/// 卡片后来怎样了：撤销了、按了确认、按了暂不。重建卡片时照这个设好状态，不然重开
+/// 卡片后来怎样了：撤销了、按了办理、按了暂不。重建卡片时照这个设好状态，不然重开
 /// 任务对话，撤销过的又显示成能撤销、处理过的又显示成待确认。
 enum CardOutcome { undone, done, declined }
 
-/// 一张卡的结局。[of] 是那张卡所在的后台检查那一次的时刻（[TaskRunEntry.at]）。
+/// 一张卡的结局。[of] 是那张卡所在的那一次（[TaskRunEntry.at]），[index] 是第几张。
 @immutable
 class TaskCardEntry extends TaskLogEntry {
-  const TaskCardEntry(super.at, {required this.of, required this.outcome});
+  const TaskCardEntry(super.at, {required this.of, required this.index, required this.outcome});
 
   final DateTime of;
+  final int index;
   final CardOutcome outcome;
 
   @override
-  Map<String, Object?> toJson() =>
-      {'kind': 'card', 'at': at.toIso8601String(), 'of': of.toIso8601String(), 'outcome': outcome.name};
+  Map<String, Object?> body() => {'kind': 'card', 'of': of.toIso8601String(), 'index': index, 'outcome': outcome.name};
 }
 
 /// 重建卡片要的数据。
@@ -126,28 +185,18 @@ sealed class TaskCardRecord {
             to: Duration(minutes: json['to'] as int),
             people: json['people'] as int?,
             reservationId: json['reservation'] as String?,
-            meta: json['meta'] as String,
           ),
-        'pending' => PendingRecord(
-            place: json['place'] as String,
-            building: json['building'] as String,
-            date: DateTime.parse(json['date'] as String),
-            from: Duration(minutes: json['from'] as int),
-            to: Duration(minutes: json['to'] as int),
-            meta: json['meta'] as String,
-            allow: json['allow'] == null ? null : AllowScope.fromJson(json['allow'] as Map<String, dynamic>),
-            community: json['community'] as bool? ?? false,
+        'confirm' => ConfirmRecord(
+            tool: json['tool'] as String,
+            intent: json['intent'] as String,
+            title: json['title'] as String,
+            lines: (json['lines'] as List).cast<String>(),
           ),
         'application' => ApplicationRecord(
-            place: json['place'] as String,
-            date: DateTime.parse(json['date'] as String),
-            from: Duration(minutes: json['from'] as int),
-            to: Duration(minutes: json['to'] as int),
             matterId: json['matter_id'] as int,
             matter: json['matter'] as String,
-            appointmentId: json['appointment'] as int,
+            appointmentId: json['appointment'] as int?,
             form: Map<String, Object?>.from(json['form'] as Map),
-            reasons: (json['reasons'] as List).cast<String>(),
           ),
         'done' => DoneRecord(
             title: json['title'] as String,
@@ -158,7 +207,7 @@ sealed class TaskCardRecord {
       };
 }
 
-/// 自动约下的一段：卡上给「撤销」。撤销时按 [reservationId] 现取预约记录认出那一条。
+/// 后台约下的一段：卡上给「撤销」。撤销时按 [reservationId] 现取预约记录认出那一条。
 @immutable
 class BookedRecord extends TaskCardRecord {
   const BookedRecord({
@@ -166,7 +215,6 @@ class BookedRecord extends TaskCardRecord {
     required this.date,
     required this.from,
     required this.to,
-    required this.meta,
     this.people,
     this.reservationId,
   });
@@ -177,11 +225,8 @@ class BookedRecord extends TaskCardRecord {
   final Duration to;
   final int? people;
 
-  /// 约成后认出的那条预约；认不出为空（那时不给撤销）。
+  /// 约成后认出的那条预约；认不出（成长空间的一单）为空，那时不给撤销。
   final String? reservationId;
-
-  /// 「和 2023000001、2023000002 · 用途：讨论」。
-  final String meta;
 
   @override
   Map<String, Object?> toJson() => {
@@ -192,101 +237,52 @@ class BookedRecord extends TaskCardRecord {
         'to': to.inMinutes,
         'people': ?people,
         'reservation': ?reservationId,
-        'meta': meta,
       };
 }
 
-/// 超出授权的一处：待确认卡，用户按「预约」才约（那时现查现约）。
+/// 后台没办成、要用户按的一步（核对没通过、每次确认档、撤不回而原话没明确授权的）。
+/// 按「办理」等于用户在任务对话里说「办理：<这一步>」，Remi 重查后照办；重查出的这一步
+/// 与 [intent] 一字不差时由代码直接放行，不一样就再出一张卡并说明哪里变了。
 @immutable
-class PendingRecord extends TaskCardRecord {
-  const PendingRecord({
-    required this.place,
-    required this.building,
-    required this.date,
-    required this.from,
-    required this.to,
-    required this.meta,
-    this.allow,
-    this.community = false,
-  });
+class ConfirmRecord extends TaskCardRecord {
+  const ConfirmRecord({required this.tool, required this.intent, required this.title, required this.lines});
 
-  /// 成长空间的：按「预约」时现查要按房间名查（成长空间的楼名带着校区，不能当关键字）。
-  final bool community;
-
-  /// 卡片上「始终允许」能勾的范围（这一处的楼与空间类型）；放卡片时没能查实的为空。
-  final AllowScope? allow;
-
-  final String place;
-  final String building;
-  final DateTime date;
-  final Duration from;
-  final Duration to;
-  final String meta;
+  /// 这一步的工具名与写给核对模型的那句（[WriteStep.intent]）。
+  final String tool;
+  final String intent;
+  final String title;
+  final List<String> lines;
 
   @override
-  Map<String, Object?> toJson() => {
-        'kind': 'pending',
-        'place': place,
-        'building': building,
-        'date': date.toIso8601String(),
-        'from': from.inMinutes,
-        'to': to.inMinutes,
-        'meta': meta,
-        if (allow case final a?) 'allow': a.toJson(),
-        if (community) 'community': true,
-      };
+  Map<String, Object?> toJson() => {'kind': 'confirm', 'tool': tool, 'intent': intent, 'title': title, 'lines': lines};
 }
 
-/// 成长空间已占下时段、申请表要用户补的：打开任务对话时带着预约号重新打开那张表，
-/// 填上任务里记着的内容，放成申请卡，用户补好按「提交申请」。
+/// 申请表要用户看过、补好再交的：打开任务对话时带着预约号（成长空间占下的那一单）
+/// 重新打开那张表，填上后台填过的内容，放成申请卡。
 @immutable
 class ApplicationRecord extends TaskCardRecord {
-  const ApplicationRecord({
-    required this.place,
-    required this.date,
-    required this.from,
-    required this.to,
-    required this.matterId,
-    required this.matter,
-    required this.appointmentId,
-    required this.form,
-    required this.reasons,
-  });
+  const ApplicationRecord({required this.matterId, required this.matter, required this.form, this.appointmentId});
 
-  final String place;
-  final DateTime date;
-  final Duration from;
-  final Duration to;
-
-  /// 申请表的事项编号与名字。
   final int matterId;
   final String matter;
 
-  /// 占下的那一单（成长空间的 `appointment_id`）：申请表凭它带出约下的时段，取消也用它。
-  final int appointmentId;
+  /// 成长空间占下的那一单（`appointment_id`）：申请表凭它带出约下的时段。别的事项为空。
+  final int? appointmentId;
 
-  /// 任务里记着的申请表内容（[BookScope.form]）。
+  /// 后台填过的各栏：栏目名 → 值；重复表是各行「列名 → 值」的数组。
   final Map<String, Object?> form;
-
-  /// 为什么没自动提交，写给用户看的几句。
-  final List<String> reasons;
 
   @override
   Map<String, Object?> toJson() => {
         'kind': 'application',
-        'place': place,
-        'date': date.toIso8601String(),
-        'from': from.inMinutes,
-        'to': to.inMinutes,
         'matter_id': matterId,
         'matter': matter,
-        'appointment': appointmentId,
+        'appointment': ?appointmentId,
         'form': form,
-        'reasons': reasons,
       };
 }
 
-/// 自动办成的别的事（报名、提交评教）：只显示结果。
+/// 后台办成的别的事（报名、提交）：只显示结果。
 @immutable
 class DoneRecord extends TaskCardRecord {
   const DoneRecord({required this.title, required this.lines, required this.action});
@@ -294,9 +290,53 @@ class DoneRecord extends TaskCardRecord {
   final String title;
   final List<String> lines;
 
-  /// 办的是哪一类：join、evaluation。
+  /// 办的是哪一类（[ActionKind] 的名字）。
   final String action;
 
   @override
   Map<String, Object?> toJson() => {'kind': 'done', 'title': title, 'lines': lines, 'action': action};
 }
+
+/// 发给模型的历史：各轮的消息按先后接起来，压缩过的从压缩那里算起。
+List<ChatMessage> taskHistory(List<TaskLogEntry> log) {
+  var history = <ChatMessage>[];
+  for (final e in log) {
+    switch (e) {
+      case TaskMessagesEntry(:final messages):
+        history.addAll(messages);
+      case TaskCompactedEntry(:final messages):
+        history = [...messages];
+      case TaskRunEntry() || TaskAskEntry() || TaskCardEntry() || TaskDoneEntry():
+        break;
+    }
+  }
+  return history;
+}
+
+/// 对话里还没说过的卡片操作：最后一批消息之后，用户在任务对话的卡片上撤销了的、暂不
+/// 办理的、交上的，各一句。下次唤醒（或打开任务对话后的第一问）随消息告诉 Remi，免得它
+/// 重约刚撤销的那一段。按「办理」的不在这里：那一下就是一句发给 Remi 的话。
+List<String> unreportedCardNotes(List<TaskLogEntry> log) {
+  final runs = {for (final e in log) if (e is TaskRunEntry) e.at: e.cards};
+  final notes = <String>[];
+  for (final e in log) {
+    switch (e) {
+      case TaskMessagesEntry() || TaskCompactedEntry():
+        notes.clear();
+      case TaskCardEntry(:final of, :final index, :final outcome):
+        final record = runs[of]?[index] ?? (throw StateError('卡片记录指向不存在的一张：$of 第 $index 张'));
+        if (_cardNote(record, outcome) case final String note) notes.add(note);
+      case TaskRunEntry() || TaskAskEntry() || TaskDoneEntry():
+        break;
+    }
+  }
+  return notes;
+}
+
+String? _cardNote(TaskCardRecord record, CardOutcome outcome) => switch ((record, outcome)) {
+      (BookedRecord(:final place, :final date, :final from, :final to), CardOutcome.undone) =>
+        '用户撤销了约下的 $place ${ymd(date)}（${weekdayName(date)}）${clockOf(from)}-${clockOf(to)}',
+      (ConfirmRecord(:final intent), CardOutcome.declined) => '用户对这一步选了暂不办理：$intent',
+      (ApplicationRecord(:final matter), CardOutcome.done) => '用户在卡片上交上了申请表「$matter」',
+      _ => null,
+    };

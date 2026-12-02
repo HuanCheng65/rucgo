@@ -62,7 +62,20 @@ enum CardActionKind {
 }
 
 /// 第 2 期各写操作办的是哪一件，界面据此查 l10n 写按钮与状态。
-enum ActionKind { activityJoin, visitorBook, cardLoss, cardUnloss, evaluationSubmit, taskCreate, taskCancel, taskBooking }
+enum ActionKind {
+  activityJoin,
+  visitorBook,
+  cardLoss,
+  cardUnloss,
+  evaluationSubmit,
+  taskCreate,
+  taskCancel,
+  taskBooking,
+
+  /// 自动任务后台交上的申请、取消的预约：只在任务对话里显示结果。
+  applicationSubmit,
+  bookingCancel,
+}
 
 /// 卡片上能按、按了以后会换上结果的东西（待确认的预约与其他待确认的操作）。约成、
 /// 办成以后换上的卡由对话另行接上。
@@ -204,7 +217,7 @@ class BookedSlot {
   /// 几人用；成长空间不问人数，为空。
   final int? people;
 
-  String get describe => '${ymd(date)} ${clockOf(from)}-${clockOf(to)} $place';
+  String get describe => '${ymd(date)}（${weekdayName(date)}）${clockOf(from)}-${clockOf(to)} $place';
 }
 
 /// 预约之后能撤回的那条记录：研讨间这类空间的一条，或成长空间的一单。
@@ -612,6 +625,43 @@ class BookingCancellation extends CardAction {
       kind: CardActionKind.declined,
       modelNote: '用户在待确认卡片上按了「暂不取消」，$describe 的预约保留。',
     ));
+  }
+}
+
+enum TaskConfirmState { pending, pressed, declined }
+
+/// 自动任务后台没办成、等用户按的一步。按「办理」等于用户在任务对话里说「办理：这一步」，
+/// 由 Remi 重查后照办（见 `Authorizer.confirmOnce`）；按了就不再能按。
+class TaskConfirm extends CardAction {
+  TaskConfirm({required this.tool, required this.intent, required this.title, required this.lines});
+
+  /// 那一步的工具名与写给核对的那句。
+  final String tool;
+  final String intent;
+  final String title;
+  final List<String> lines;
+
+  TaskConfirmState state = TaskConfirmState.pending;
+
+  /// 由任务对话接上：把「办理：这一步」发出去。正在回答、发不出去时为假，卡片照旧待确认。
+  bool Function(TaskConfirm)? onPress;
+
+  @override
+  bool get busy => false;
+
+  void press() {
+    if (state != TaskConfirmState.pending) return;
+    final send = onPress ?? (throw StateError('待确认卡没有接到任务对话上'));
+    if (!send(this)) return;
+    state = TaskConfirmState.pressed;
+    notifyListeners();
+  }
+
+  void decline() {
+    if (state != TaskConfirmState.pending) return;
+    state = TaskConfirmState.declined;
+    notifyListeners();
+    onActed?.call(CardActed(kind: CardActionKind.declined, modelNote: '用户在待确认卡片上选择暂不办理：$intent。'));
   }
 }
 

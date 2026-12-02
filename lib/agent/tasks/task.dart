@@ -1,5 +1,9 @@
-/// 自动任务：检查条件 + 执行 + 授权 + 结束。用户在对话里说出来，助手调 task_create
-/// 建；后台按检查条件查，命中后照执行方式通知或办理（见 `task_runner.dart`）。
+/// 自动任务：用户的原话 + 何时唤醒 + 何时结束。用户在对话里说出来，Remi 调 task_create
+/// 建；到点后在这个任务自己的对话里起后台 Remi，由它照原话自己查、判断、办理（见
+/// `task_runner.dart`）。每一步办理照常过授权关，核对模型看到的用户的话就是这段原话。
+///
+/// 只发固定一句提醒、不用查数据的（「每节课前提醒我带水杯」），不调模型：提醒的话由
+/// Remi 建任务时写好，到点由系统的精确闹钟发出（[AgentTask.reminder]）。
 ///
 /// 任务存成一份 JSON（见 `task_store.dart`），后台与前台各读各写，所以这里只放数据，
 /// 不放闭包与界面对象。
@@ -8,86 +12,9 @@ library;
 import 'package:flutter/foundation.dart';
 
 import '../tools/format.dart';
-import '../views.dart' show SpacePlatform;
 
-/// 命中以后做什么。
-enum TaskAction {
-  /// 仅通知：程序判断、直接发通知，不调模型。
-  notify,
-
-  /// 由助手查看后通知：调助手读结果，由它决定说不说、怎么说。计入每日模型调用上限。
-  review,
-
-  /// 自动办理：按授权范围调写操作工具，办完通知。
-  auto,
-}
-
-/// 检查用的只读查询：一个只读工具与它的参数。不收自由文本条件，见 [TaskCheck.tools]。
-@immutable
-class TaskCheck {
-  const TaskCheck({required this.tool, required this.args});
-
-  /// 能拿来检查的只读工具，各有一份由代码写的「从结果里取候选」的办法。
-  static const tools = {'space_search', 'grades_search', 'hall_status', 'campus_search', 'activity_search'};
-
-  final String tool;
-  final Map<String, Object?> args;
-
-  Map<String, Object?> toJson() => {'tool': tool, 'args': args};
-
-  factory TaskCheck.fromJson(Map<String, dynamic> json) =>
-      TaskCheck(tool: json['tool'] as String, args: Map<String, Object?>.from(json['args'] as Map));
-}
-
-/// 定时：某一刻，或每天、每周的固定时刻。
-@immutable
-class TaskSchedule {
-  const TaskSchedule({required this.at, this.weekday, this.date});
-
-  /// 一天里的时刻。
-  final Duration at;
-
-  /// 每周哪天（1 周一……7 周日）；为空且 [date] 为空是每天。
-  final int? weekday;
-
-  /// 只在这一天；为空是重复的。
-  final DateTime? date;
-
-  bool get once => date != null;
-
-  /// [after] 之后（不含）的下一次。只一次的过了就是空。
-  DateTime? next(DateTime after) {
-    if (date case final DateTime d) {
-      final t = d.add(at);
-      return t.isAfter(after) ? t : null;
-    }
-    for (var i = 0; i < 8; i++) {
-      final day = DateTime(after.year, after.month, after.day + i);
-      final t = day.add(at);
-      if (!t.isAfter(after)) continue;
-      if (weekday == null || day.weekday == weekday) return t;
-    }
-    throw StateError('一周内找不到下一次：$this');
-  }
-
-  /// 「每周一 8:00」「每天 21:00」「12月4日 8:00」。
-  String describe() => switch ((date, weekday)) {
-        (final DateTime d, _) => '${d.month}月${d.day}日 ${clockOf(at)}',
-        (null, final int w) => '每${weekdayName(DateTime(2024, 1, w))} ${clockOf(at)}',
-        (null, null) => '每天 ${clockOf(at)}',
-      };
-
-  Map<String, Object?> toJson() => {'at': clockOf(at), 'weekday': ?weekday, if (date case final d?) 'date': ymd(d)};
-
-  factory TaskSchedule.fromJson(Map<String, dynamic> json) {
-    final parts = (json['at'] as String).split(':');
-    return TaskSchedule(
-      at: Duration(hours: int.parse(parts[0]), minutes: int.parse(parts[1])),
-      weekday: json['weekday'] as int?,
-      date: json['date'] == null ? null : DateTime.parse(json['date'] as String),
-    );
-  }
-}
+/// 存盘格式的版本。读到别的版本（改成 agentic 以前建的任务）不迁移，标「已失效」。
+const taskFormat = 2;
 
 /// 课表里的一节课（已按校历换上调课、补上门户日程漏的课）。
 @immutable
@@ -178,6 +105,144 @@ class ClassTrigger {
       );
 }
 
+/// 何时唤醒。一个任务可以有几条，取最早的下一次。
+sealed class TaskWake {
+  const TaskWake();
+
+  Map<String, Object?> toJson();
+
+  factory TaskWake.fromJson(Map<String, dynamic> json) => switch (json['kind']) {
+        'at' => AtWake(
+            at: _clock(json['at'] as String),
+            weekdays: (json['weekdays'] as List? ?? const []).cast<int>(),
+            date: json['date'] == null ? null : DateTime.parse(json['date'] as String),
+          ),
+        'every' => EveryWake(
+            hours: json['hours'] as int,
+            from: json['from'] == null ? null : _clock(json['from'] as String),
+            to: json['to'] == null ? null : _clock(json['to'] as String),
+          ),
+        'class' => ClassWake(ClassTrigger.fromJson(json['trigger'] as Map<String, dynamic>)),
+        final other => throw FormatException('不认识的唤醒时机：$other'),
+      };
+
+  static Duration _clock(String s) {
+    final p = s.split(':');
+    return Duration(hours: int.parse(p[0]), minutes: int.parse(p[1]));
+  }
+}
+
+/// 固定钟点：某一天、每天，或每周的某几天。
+@immutable
+class AtWake extends TaskWake {
+  const AtWake({required this.at, this.weekdays = const [], this.date});
+
+  /// 一天里的时刻。
+  final Duration at;
+
+  /// 每周哪几天（1 周一……7 周日）；为空且 [date] 为空是每天。
+  final List<int> weekdays;
+
+  /// 只在这一天；为空是重复的。
+  final DateTime? date;
+
+  /// [after] 之后（不含）的下一次。只一次的过了就是空。
+  DateTime? next(DateTime after) {
+    if (date case final DateTime d) {
+      final t = dayOf(d).add(at);
+      return t.isAfter(after) ? t : null;
+    }
+    for (var i = 0; i < 8; i++) {
+      final day = DateTime(after.year, after.month, after.day + i);
+      final t = day.add(at);
+      if (!t.isAfter(after)) continue;
+      if (weekdays.isEmpty || weekdays.contains(day.weekday)) return t;
+    }
+    throw StateError('一周内找不到下一次：${toJson()}');
+  }
+
+  @override
+  Map<String, Object?> toJson() => {
+        'kind': 'at',
+        'at': clockOf(at),
+        if (weekdays.isNotEmpty) 'weekdays': weekdays,
+        if (date case final d?) 'date': ymd(d),
+      };
+}
+
+/// 每隔几小时，可限在一天里的一段时间内（「8:00–22:00 之间每 2 小时」）。
+@immutable
+class EveryWake extends TaskWake {
+  const EveryWake({required this.hours, this.from, this.to});
+
+  final int hours;
+  final Duration? from;
+  final Duration? to;
+
+  /// [after] 之后的下一次：隔 [hours] 小时；落在时段外的挪到下一个时段的开头。
+  DateTime next(DateTime after) {
+    final t = after.add(Duration(hours: hours));
+    final (start, end) = (from, to);
+    if (start == null || end == null) return t;
+    final day = dayOf(t);
+    final since = t.difference(day);
+    if (since < start) return day.add(start);
+    if (since > end) return DateTime(day.year, day.month, day.day + 1).add(start);
+    return t;
+  }
+
+  @override
+  Map<String, Object?> toJson() => {
+        'kind': 'every',
+        'hours': hours,
+        if (from case final f?) 'from': clockOf(f),
+        if (to case final t?) 'to': clockOf(t),
+      };
+}
+
+/// 相对课表。
+@immutable
+class ClassWake extends TaskWake {
+  const ClassWake(this.trigger);
+
+  final ClassTrigger trigger;
+
+  @override
+  Map<String, Object?> toJson() => {'kind': 'class', 'trigger': trigger.toJson()};
+}
+
+/// 用户的一句原话：说的时刻，回答 Remi 的提问时还有那个问题（核对时用来读懂回答）。
+@immutable
+class UserWords {
+  const UserWords({required this.text, required this.at, this.question});
+
+  final String text;
+  final DateTime at;
+
+  /// 这句是对 Remi 一个提问的回答时，那个问题。
+  final String? question;
+
+  Map<String, Object?> toJson() => {'text': text, 'at': at.toIso8601String(), 'question': ?question};
+
+  factory UserWords.fromJson(Map<String, dynamic> json) => UserWords(
+        text: json['text'] as String,
+        at: DateTime.parse(json['at'] as String),
+        question: json['question'] as String?,
+      );
+}
+
+/// 后台会办到哪一类，决定建任务这一步按什么后果过授权关。
+enum TaskActs {
+  /// 只查询、通知。
+  notify,
+
+  /// 会办能撤销的事（预约、报名）。
+  reversible,
+
+  /// 会办撤不回的事（提交申请、提交评教）。
+  irreversible,
+}
+
 /// 排好了的一条通知：哪一刻、编号。课表变了按编号撤掉重排。
 @immutable
 class PlannedNotice {
@@ -191,376 +256,262 @@ class PlannedNotice {
   factory PlannedNotice.fromJson(Map<String, dynamic> json) => PlannedNotice(DateTime.parse(json['at'] as String), json['id'] as int);
 }
 
-/// 自动办理的授权范围：由代码从 task_create 的参数生成，后台每次办理前逐项比对。
-/// 一种写操作一种范围。
-sealed class TaskScope {
-  const TaskScope();
+enum TaskState {
+  active,
+  ended,
+  cancelled,
 
-  /// 授权的那个写操作工具。
-  String get tool;
-
-  /// 最多办几次。
-  int get uses;
-
-  Map<String, Object?> toJson();
-
-  factory TaskScope.fromJson(Map<String, dynamic> json) => switch (json['kind']) {
-        'book' => BookScope.fromJson(json),
-        'join' => JoinScope.fromJson(json),
-        'evaluation' => EvaluationScope.fromJson(json),
-        final other => throw FormatException('不认识的授权范围：$other'),
-      };
+  /// 旧格式的任务：读不懂，不再执行，只留着名字给用户看。
+  invalid,
 }
 
-/// 成长空间的三类（2026-12-02 读成长空间 34 间时的分类名，与 space_search 的说明一致）。
-/// 授权里的类别只能取这几个：写错的永远对不上，任务就白建了。
-const communityCategories = {'小型研讨室', '大型活动室', '党建活动室'};
-
-/// 自动预约空间（space_book）。
-@immutable
-class BookScope extends TaskScope {
-  const BookScope({
-    required this.places,
-    required this.dates,
-    required this.from,
-    required this.to,
-    required this.minutes,
-    required this.participants,
-    required this.purpose,
-    required this.uses,
-    this.platform,
-    this.categories = const [],
-    this.form = const {},
-  });
-
-  /// 允许的楼或成长空间（名字，与 space_search 候选的 building、place 比）。
-  final List<String> places;
-
-  /// 哪个平台：两边的楼名有重叠（立德公寓、立德楼），授权要说清是哪边。为空的是平台
-  /// 分开以前建的任务，不限平台，成长空间约下后也不替用户交申请表。
-  final SpacePlatform? platform;
-
-  /// 成长空间允许的类别（小型研讨室、大型活动室、党建活动室）；为空不限类别，但审批制
-  /// 的类别只有列在这里才约（用户原话明确要约这类时才列）。
-  final List<String> categories;
-
-  /// 成长空间约下后申请表上要填的：栏目名 → 值（重复表是各行「列名 → 值」的数组）。
-  /// 只来自用户的原话或上次填写；缺的约下后转待确认卡由用户补。
-  final Map<String, Object?> form;
-
-  /// 约下后替用户提交申请表：成长空间约下后都要交表，授权时已写明。
-  bool get submitsApplication => platform == SpacePlatform.community;
-
-  /// 允许的日子。
-  final List<DateTime> dates;
-
-  /// 时间窗：约下的那一段要整个落在里面。
-  final Duration from;
-  final Duration to;
-
-  /// 一次约多久（分钟）。
-  final int minutes;
-
-  /// 除本人以外的参与人学号，与预约时给的要一模一样。
-  final List<String> participants;
-
-  /// 用途；为空是这处空间没有用途可选（成长空间）。
-  final String? purpose;
-
-  @override
-  String get tool => 'space_book';
-
-  @override
-  final int uses;
-
-  /// 「12月4日 14:00–18:00 内的 2 小时」。
-  String describeWindow() =>
-      '${[for (final d in dates) '${d.month}月${d.day}日'].join('、')} ${clockOf(from)}–${clockOf(to)} 内的 ${_length(minutes)}';
-
-  static String _length(int minutes) =>
-      minutes % 60 == 0 ? '${minutes ~/ 60} 小时' : (minutes > 60 ? '${minutes ~/ 60} 小时 ${minutes % 60} 分钟' : '$minutes 分钟');
-
-  @override
-  Map<String, Object?> toJson() => {
-        'kind': 'book',
-        'places': places,
-        'dates': [for (final d in dates) ymd(d)],
-        'from': clockOf(from),
-        'to': clockOf(to),
-        'minutes': minutes,
-        'participants': participants,
-        'purpose': ?purpose,
-        'uses': uses,
-        if (platform case final p?) 'platform': p.name,
-        if (categories.isNotEmpty) 'categories': categories,
-        if (form.isNotEmpty) 'form': form,
-      };
-
-  factory BookScope.fromJson(Map<String, dynamic> json) {
-    Duration clock(String s) {
-      final p = s.split(':');
-      return Duration(hours: int.parse(p[0]), minutes: int.parse(p[1]));
-    }
-
-    return BookScope(
-      places: (json['places'] as List).cast<String>(),
-      dates: [for (final d in json['dates'] as List) DateTime.parse(d as String)],
-      from: clock(json['from'] as String),
-      to: clock(json['to'] as String),
-      minutes: json['minutes'] as int,
-      participants: (json['participants'] as List).cast<String>(),
-      purpose: json['purpose'] as String?,
-      uses: json['uses'] as int,
-      platform: json['platform'] == null ? null : SpacePlatform.values.byName(json['platform'] as String),
-      categories: (json['categories'] as List? ?? const []).cast<String>(),
-      form: Map<String, Object?>.from(json['form'] as Map? ?? const {}),
-    );
-  }
-}
-
-/// 自动报名活动（activity_join）：名称含关键字、属于这一类的活动出现、能报名时报上。
-@immutable
-class JoinScope extends TaskScope {
-  const JoinScope({required this.keyword, required this.uses, this.kindName});
-
-  /// 活动名称里要有的字。
-  final String keyword;
-
-  /// 活动类别名（「形势与政策讲座」）；为空不限类别。
-  final String? kindName;
-
-  @override
-  final int uses;
-
-  @override
-  String get tool => 'activity_join';
-
-  @override
-  Map<String, Object?> toJson() => {'kind': 'join', 'keyword': keyword, 'kind_name': ?kindName, 'uses': uses};
-
-  factory JoinScope.fromJson(Map<String, dynamic> json) =>
-      JoinScope(keyword: json['keyword'] as String, kindName: json['kind_name'] as String?, uses: json['uses'] as int);
-}
-
-/// 自动提交评教（evaluation_submit）：到点把这一批里已经保存、还没提交的课交上。撤不回。
-@immutable
-class EvaluationScope extends TaskScope {
-  const EvaluationScope({required this.batch, required this.courses});
-
-  /// 批次名，与开着的那一批对得上才交。
-  final String batch;
-
-  /// 只交这几门（课名）；为空是这一批里所有已保存的。
-  final List<String> courses;
-
-  @override
-  int get uses => 1;
-
-  @override
-  String get tool => 'evaluation_submit';
-
-  @override
-  Map<String, Object?> toJson() => {'kind': 'evaluation', 'batch': batch, 'courses': courses};
-
-  factory EvaluationScope.fromJson(Map<String, dynamic> json) =>
-      EvaluationScope(batch: json['batch'] as String, courses: (json['courses'] as List).cast<String>());
-}
-
-enum TaskState { active, ended, cancelled }
-
-/// 一次自动办理的记录：先记下再办（写在前头），办完补上结果。下次检查看到没有结果的，
-/// 按预约记录核对，不重办。
-@immutable
-class TaskAttempt {
-  const TaskAttempt({required this.key, required this.at, this.done, this.undone = false});
-
-  /// 候选的指纹：哪一处、哪一天、哪一段。
-  final String key;
-  final DateTime at;
-
-  /// 办成了没有；还没回来为空。
-  final bool? done;
-
-  /// 用户撤销了：次数已退回。
-  final bool undone;
-
-  TaskAttempt copyWith({bool? done, bool? undone}) =>
-      TaskAttempt(key: key, at: at, done: done ?? this.done, undone: undone ?? this.undone);
-
-  Map<String, Object?> toJson() => {'key': key, 'at': at.toIso8601String(), 'done': ?done, if (undone) 'undone': true};
-
-  factory TaskAttempt.fromJson(Map<String, dynamic> json) => TaskAttempt(
-        key: json['key'] as String,
-        at: DateTime.parse(json['at'] as String),
-        done: json['done'] as bool?,
-        undone: json['undone'] as bool? ?? false,
-      );
-}
-
-/// 一个自动任务。
+/// 一个自动任务。[instruction] 与 [reminder] 恰好有一个。
 @immutable
 class AgentTask {
   const AgentTask({
     required this.id,
     required this.name,
     required this.created,
-    required this.action,
-    this.check,
-    this.schedule,
-    this.classTrigger,
-    this.scope,
-    this.message,
+    required this.wakes,
+    this.instruction = const [],
+    this.reminder,
+    this.acts = TaskActs.notify,
     this.until,
+    this.untilSemesterEnd = false,
     this.state = TaskState.active,
-    this.usesLeft = 0,
-    this.baseline = const [],
-    this.surfaced = const [],
-    this.attempts = const [],
+    this.note,
+    this.runs = 0,
+    this.lastWake,
+    this.scheduled,
+    this.planned = const [],
+    this.pending = 0,
     this.failures = 0,
     this.failureNoticed = false,
-    this.pending = 0,
-    this.lastCheck,
+    this.invalidNoticed = false,
+  }) : legacyEnded = false;
+
+  /// 读不懂的旧任务：只留编号、名字，与它排过的相对课表通知（撤掉用）。
+  const AgentTask.invalid({
+    required this.id,
+    required this.name,
+    required this.created,
     this.planned = const [],
-  });
+    this.invalidNoticed = false,
+    this.legacyEnded = false,
+  })
+      : wakes = const [],
+        instruction = const [],
+        reminder = null,
+        acts = TaskActs.notify,
+        until = null,
+        untilSemesterEnd = false,
+        state = TaskState.invalid,
+        note = null,
+        runs = 0,
+        lastWake = null,
+        scheduled = null,
+        pending = 0,
+        failures = 0,
+        failureNoticed = false;
 
   /// 编号，也是这个任务那段对话的名字。
   final String id;
 
-  /// 「明德楼研讨室空位预约」。
+  /// 「立德成长空间周五研讨室」。
   final String name;
   final DateTime created;
-  final TaskAction action;
 
-  /// 数据变化类的检查；定时类为空或也带一个（到点查一次再说）。
-  final TaskCheck? check;
+  final List<TaskWake> wakes;
 
-  /// 定时类的时刻。
-  final TaskSchedule? schedule;
+  /// 用户的原话，逐字：建任务那段对话里用户说的相关几句。后台 Remi 照它办，核对模型
+  /// 拿它当用户的话。
+  final List<UserWords> instruction;
 
-  /// 相对课表的时刻（与 [schedule] 只有一个）。
-  final ClassTrigger? classTrigger;
+  /// 只发提醒的：通知里写的那句话。不调模型。
+  final String? reminder;
 
-  /// 自动办理的授权范围；只有 [TaskAction.auto] 有。
-  final TaskScope? scope;
+  final TaskActs acts;
 
-  /// 仅通知、到点提醒时通知里写的话（用户的原意，由助手给出）；数据变化类可以为空，
-  /// 由程序按候选写。
-  final String? message;
-
-  /// 到这一刻结束；为空是办成一次就结束，或一直到用户删除。
+  /// 到这一刻结束；为空是由 Remi 判断办完了自己结束（task_done），或用户删除。
   final DateTime? until;
+
+  /// [until] 是按校历换算的学期末。
+  final bool untilSemesterEnd;
 
   final TaskState state;
 
-  /// 自动办理还能办几次。撤销一次退回一次。
-  final int usesLeft;
+  /// Remi 给下一次的自己记的一句（task_note）。
+  final String? note;
 
-  /// 建任务时查到的候选指纹：这些不算「出现了」。
-  final List<String> baseline;
+  /// 后台跑过几次。
+  final int runs;
 
-  /// 已经通知过或做成待确认卡的候选指纹：同一个不重复说。
-  final List<String> surfaced;
+  /// 照唤醒时机处理过的最后一刻：下一次从它往后算。
+  final DateTime? lastWake;
 
-  final List<TaskAttempt> attempts;
+  /// 只提醒、固定钟点的：已经交给系统的那一次通知排到的时刻。
+  final DateTime? scheduled;
 
-  /// 连续失败几次（登录失效、连不上）。成功一次清零。
+  /// 只提醒、相对课表的：已经排好的各次通知。
+  final List<PlannedNotice> planned;
+
+  /// 待确认的有几项。
+  final int pending;
+
+  /// 连续失败几次（模型服务出错、取数出错）。成功一次清零。
   final int failures;
 
   /// 连续失败到上限、已通知过一次。
   final bool failureNoticed;
 
-  /// 待确认的有几项。
-  final int pending;
+  /// 旧格式失效、已通知过一次。
+  final bool invalidNoticed;
 
-  final DateTime? lastCheck;
-
-  /// 相对课表、只通知的：已经排好的各次通知。
-  final List<PlannedNotice> planned;
+  /// 刚读出的旧格式任务在旧版里已经结束或取消：不再列出、不通知，直接删去。不存盘。
+  final bool legacyEnded;
 
   bool get active => state == TaskState.active;
+
+  bool get isReminder => reminder != null;
 
   /// 连续失败几次就标出、通知一次。
   static const failureLimit = 3;
 
+  /// 用户原话连成一段，给卡片与通知用。
+  String get instructionText => [for (final w in instruction) w.text].join(' ');
+
   AgentTask copyWith({
     String? name,
     TaskState? state,
-    int? usesLeft,
-    List<String>? baseline,
-    List<String>? surfaced,
-    List<TaskAttempt>? attempts,
+    String? note,
+    int? runs,
+    DateTime? lastWake,
+    DateTime? scheduled,
+    List<PlannedNotice>? planned,
+    int? pending,
     int? failures,
     bool? failureNoticed,
-    int? pending,
-    DateTime? lastCheck,
-    List<PlannedNotice>? planned,
+    bool? invalidNoticed,
+    bool unschedule = false,
   }) =>
       AgentTask(
         id: id,
         name: name ?? this.name,
         created: created,
-        action: action,
-        check: check,
-        schedule: schedule,
-        classTrigger: classTrigger,
-        scope: scope,
-        message: message,
+        wakes: wakes,
+        instruction: instruction,
+        reminder: reminder,
+        acts: acts,
         until: until,
+        untilSemesterEnd: untilSemesterEnd,
         state: state ?? this.state,
-        usesLeft: usesLeft ?? this.usesLeft,
-        baseline: baseline ?? this.baseline,
-        surfaced: surfaced ?? this.surfaced,
-        attempts: attempts ?? this.attempts,
+        note: note ?? this.note,
+        runs: runs ?? this.runs,
+        lastWake: lastWake ?? this.lastWake,
+        scheduled: unschedule ? null : scheduled ?? this.scheduled,
+        planned: planned ?? this.planned,
+        pending: pending ?? this.pending,
         failures: failures ?? this.failures,
         failureNoticed: failureNoticed ?? this.failureNoticed,
-        pending: pending ?? this.pending,
-        lastCheck: lastCheck ?? this.lastCheck,
-        planned: planned ?? this.planned,
+        invalidNoticed: invalidNoticed ?? this.invalidNoticed,
       );
 
   Map<String, Object?> toJson() => {
+        'v': taskFormat,
         'id': id,
         'name': name,
         'created': created.toIso8601String(),
-        'action': action.name,
-        if (check case final c?) 'check': c.toJson(),
-        if (schedule case final s?) 'schedule': s.toJson(),
-        if (classTrigger case final t?) 'class_trigger': t.toJson(),
-        if (scope case final s?) 'scope': s.toJson(),
-        'message': ?message,
+        'wakes': [for (final w in wakes) w.toJson()],
+        if (instruction.isNotEmpty) 'instruction': [for (final w in instruction) w.toJson()],
+        'reminder': ?reminder,
+        'acts': acts.name,
         if (until case final u?) 'until': u.toIso8601String(),
+        if (untilSemesterEnd) 'until_semester_end': true,
         'state': state.name,
-        'uses_left': usesLeft,
-        'baseline': baseline,
-        'surfaced': surfaced,
-        'attempts': [for (final a in attempts) a.toJson()],
+        'note': ?note,
+        'runs': runs,
+        if (lastWake case final t?) 'last_wake': t.toIso8601String(),
+        if (scheduled case final t?) 'scheduled': t.toIso8601String(),
+        if (planned.isNotEmpty) 'planned': [for (final p in planned) p.toJson()],
+        'pending': pending,
         'failures': failures,
         if (failureNoticed) 'failure_noticed': true,
-        'pending': pending,
-        if (lastCheck case final t?) 'last_check': t.toIso8601String(),
-        if (planned.isNotEmpty) 'planned': [for (final p in planned) p.toJson()],
+        if (invalidNoticed) 'invalid_noticed': true,
       };
 
-  factory AgentTask.fromJson(Map<String, dynamic> json) => AgentTask(
+  /// 读一份存盘的任务。没有版本号的（agentic 以前的旧格式）读成 [AgentTask.invalid]，
+  /// 带上它排过的通知编号，失效时一并撤掉；失效后再存，存的就是这一版。
+  factory AgentTask.fromJson(Map<String, dynamic> json) {
+    if (json['v'] == null) {
+      return AgentTask.invalid(
         id: json['id'] as String,
         name: json['name'] as String,
         created: DateTime.parse(json['created'] as String),
-        action: TaskAction.values.byName(json['action'] as String),
-        check: json['check'] == null ? null : TaskCheck.fromJson(json['check'] as Map<String, dynamic>),
-        schedule: json['schedule'] == null ? null : TaskSchedule.fromJson(json['schedule'] as Map<String, dynamic>),
-        classTrigger: json['class_trigger'] == null ? null : ClassTrigger.fromJson(json['class_trigger'] as Map<String, dynamic>),
-        scope: json['scope'] == null ? null : TaskScope.fromJson(json['scope'] as Map<String, dynamic>),
-        message: json['message'] as String?,
-        until: json['until'] == null ? null : DateTime.parse(json['until'] as String),
-        state: TaskState.values.byName(json['state'] as String),
-        usesLeft: json['uses_left'] as int,
-        baseline: (json['baseline'] as List).cast<String>(),
-        surfaced: (json['surfaced'] as List).cast<String>(),
-        attempts: [for (final a in json['attempts'] as List) TaskAttempt.fromJson(a as Map<String, dynamic>)],
-        failures: json['failures'] as int,
-        failureNoticed: json['failure_noticed'] as bool? ?? false,
-        pending: json['pending'] as int,
-        lastCheck: json['last_check'] == null ? null : DateTime.parse(json['last_check'] as String),
-        planned: [for (final p in json['planned'] as List? ?? const []) PlannedNotice.fromJson(p as Map<String, dynamic>)],
+        planned: [
+          for (final p in json['planned'] as List? ?? const [])
+            PlannedNotice(DateTime.parse((p as Map)['at'] as String), p['id'] as int),
+        ],
+        legacyEnded: json['state'] != 'active',
       );
+    }
+    if (json['v'] != taskFormat) throw FormatException('不认识的任务格式：第 ${json['v']} 版');
+    return AgentTask(
+      id: json['id'] as String,
+      name: json['name'] as String,
+      created: DateTime.parse(json['created'] as String),
+      wakes: [for (final w in json['wakes'] as List) TaskWake.fromJson(w as Map<String, dynamic>)],
+      instruction: [for (final w in json['instruction'] as List? ?? const []) UserWords.fromJson(w as Map<String, dynamic>)],
+      reminder: json['reminder'] as String?,
+      acts: TaskActs.values.byName(json['acts'] as String),
+      until: json['until'] == null ? null : DateTime.parse(json['until'] as String),
+      untilSemesterEnd: json['until_semester_end'] as bool? ?? false,
+      state: TaskState.values.byName(json['state'] as String),
+      note: json['note'] as String?,
+      runs: json['runs'] as int,
+      lastWake: json['last_wake'] == null ? null : DateTime.parse(json['last_wake'] as String),
+      scheduled: json['scheduled'] == null ? null : DateTime.parse(json['scheduled'] as String),
+      planned: [for (final p in json['planned'] as List? ?? const []) PlannedNotice.fromJson(p as Map<String, dynamic>)],
+      pending: json['pending'] as int,
+      failures: json['failures'] as int,
+      failureNoticed: json['failure_noticed'] as bool? ?? false,
+      invalidNoticed: json['invalid_noticed'] as bool? ?? false,
+    );
+  }
+}
+
+/// 写给核对模型与卡片的唤醒时机：同一组星期的固定钟点合成一句（「每周二至周五
+/// 08:00、20:00（固定钟点）」），相对课表的写明随课表变。
+String describeWakes(List<TaskWake> wakes) {
+  final parts = <String>[];
+  final atGroups = <String, List<AtWake>>{};
+  for (final w in wakes) {
+    if (w case AtWake(date: null)) (atGroups[w.weekdays.join(',')] ??= []).add(w);
+  }
+  for (final group in atGroups.values) {
+    final sorted = [...group]..sort((a, b) => a.at.compareTo(b.at));
+    parts.add('${weekdaysText(group.first.weekdays)} ${[for (final w in sorted) clockOf(w.at)].join('、')}（固定钟点）');
+  }
+  for (final w in wakes) {
+    switch (w) {
+      case AtWake(:final DateTime date):
+        parts.add('${date.month}月${date.day}日 ${clockOf(w.at)}（只一次）');
+      case AtWake():
+        break;
+      case EveryWake(:final hours, :final from, :final to):
+        parts.add('每 $hours 小时${from == null || to == null ? '' : '（${clockOf(from)}–${clockOf(to)} 之间）'}');
+      case ClassWake(:final trigger):
+        parts.add('相对课表，${trigger.describe()}（随课表与调课变）');
+    }
+  }
+  return parts.join('；');
+}
+
+/// 「每天」「每周三」「每周二至周五」「每周一、三、五」。
+String weekdaysText(List<int> weekdays) {
+  if (weekdays.isEmpty) return '每天';
+  final sorted = [...weekdays]..sort();
+  String name(int d) => weekdayName(DateTime(2024, 1, d));
+  final consecutive = sorted.length >= 3 && sorted.last - sorted.first == sorted.length - 1;
+  if (consecutive) return '每${name(sorted.first)}至${name(sorted.last)}';
+  return '每${name(sorted.first)}${[for (final d in sorted.skip(1)) '、${name(d).substring(1)}'].join()}';
 }

@@ -149,7 +149,7 @@ void main() {
       expect(calls.last, 'cancel new');
       expect(booking.state, SpaceBookingState.undone);
       expect(acted?.kind, CardActionKind.undoBooking);
-      expect(acted?.modelNote, contains('2026-12-01 14:00-15:00 图书馆 · B301'));
+      expect(acted?.modelNote, contains('2026-12-01（周二）14:00-15:00 图书馆 · B301'));
     });
 
     test('改用途：撤销后按新用途重约同一段，记一笔；重约失败时原预约已放掉，明说', () async {

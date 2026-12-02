@@ -1,27 +1,33 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:rucgo/agent/authorization.dart';
+import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/agent/tasks/task.dart';
+import 'package:rucgo/agent/tasks/task_log.dart';
 import 'package:rucgo/agent/tasks/task_runner.dart';
 import 'package:rucgo/agent/tasks/task_store.dart';
-import 'package:rucgo/agent/tool.dart';
-import 'package:rucgo/agent/views.dart' show SpacePlatform;
+import 'package:rucgo/agent/tools/ask_user.dart';
+import 'package:rucgo/auth/topology.dart' show undergraduateSystem;
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
+import 'package:rucgo/net/http_client.dart' show SessionExpired;
 import 'package:rucgo/reminders/reminder_scheduler.dart';
 import 'package:rucgo/reminders/reminder_settings.dart';
 import 'package:rucgo/state/assistant.dart';
 import 'package:rucgo/state/authorization.dart';
 import 'package:rucgo/state/dependencies.dart';
+import 'package:rucgo/state/portal.dart';
 import 'package:rucgo/state/tasks.dart';
 import 'package:rucgo/state/voice.dart';
-import 'package:rucgo/systems/booking/booking.dart';
-import 'package:rucgo/systems/booking/booking_site.dart';
-import 'package:rucgo/systems/booking/space_catalog.dart';
 import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/ui/assistant/action_cards.dart' show classTriggerText, taskRows;
 import 'package:rucgo/ui/assistant/assistant_page.dart';
@@ -33,77 +39,14 @@ import '../voice/fake_voice.dart';
 import 'fake_data.dart';
 import 'scripted_model.dart';
 
-/// 原型里的时刻：12月2日（周三）16:42，约的是 12月4日（周五）。
-final _now = DateTime(2026, 12, 2, 16, 42);
-final _day = DateTime(2026, 12, 4);
-
-Venue _venue(String name, int order) => Venue(
-      site: librarySite,
-      id: 'v$order',
-      name: name,
-      floors: 4,
-      opensAt: const Duration(hours: 8),
-      closesAt: const Duration(hours: 22),
-      order: order,
-      campusId: '',
-    );
-
-final _mingde = _venue('明德楼', 0);
-final _library = _venue('新图书馆', 1);
-
-Room _room(Venue venue, String name, {Duration? freeFrom, Duration? freeTo}) => Room(
-      type: RoomType(venue: venue, id: 't${venue.order}', name: '研讨间', order: 0),
-      id: 'r-$name',
-      name: name,
-      address: '',
-      floor: '3',
-      capacity: 6,
-      policy: const BookPolicy(minDuration: Duration(minutes: 30), maxDuration: Duration(hours: 4), minUsers: 1, maxUsers: 6, openDays: 3),
-      availability: DayAvailability(
-        date: _day,
-        opensAt: const Duration(hours: 8),
-        closesAt: const Duration(hours: 22),
-        slice: const Duration(minutes: 30),
-        blocked: freeFrom == null
-            ? const [(from: Duration(hours: 8), to: Duration(hours: 22))]
-            : [(from: const Duration(hours: 8), to: freeFrom), (from: freeTo!, to: const Duration(hours: 22))],
-      ),
-    );
-
-class _Spaces {
-  List<Room> mingde = [_room(_mingde, '305')];
-  List<Room> library = [_room(_library, '研讨间 B')];
-  List<Reservation> records = [];
-  final booked = <String>[];
-  final cancelled = <String>[];
-
-  FakeData data() => FakeData(
-        level: () async => StudyLevel.undergraduate,
-        reservationList: () async => records,
-        catalog: () async => SpaceCatalog(campuses: [CampusGroup(name: '中关村校区', venues: [_mingde, _library])], failures: const {}),
-        onRoomTypes: (v) async => [RoomType(venue: v, id: 't${v.order}', name: '研讨间', order: 0)],
-        onOpenDates: (_) async => [_now, _day],
-        onRooms: (type, _) async => type.venue == _mingde ? mingde : library,
-        resources: () async => const [],
-        orders: () async => const [],
-        onSchedule: (_, _) async => const [],
-        onUseTypes: (_) async => const [UseType(id: 'u1', name: '讨论', order: 0)],
-        onExtraFields: (_) async => const [],
-        onRoomForm: (_) async => (useTypes: const [UseType(id: 'u1', name: '讨论', order: 0)], extraFields: const <ExtraField>[]),
-        onBookingUser: (site, n) async => BookingUser(username: n, fullName: '同学', id: 'id-$n'),
-        onBookRoom: (room, d, from, to, _, _, _) async {
-          booked.add('${room.name} ${from.inHours}-${to.inHours}');
-          records = [
-            ...records,
-            Reservation(site: librarySite, id: 'n${booked.length}', roomName: room.name, date: d, from: from, to: to, status: 0, statusText: '', signText: ''),
-          ];
-        },
-        onCancelReservation: (r) async {
-          cancelled.add(r.id);
-          records = [for (final x in records) if (x.id != r.id) x];
-        },
-      );
+/// 旧版写下的记录这一版读不懂。
+class _LegacyLogStore extends MemoryTaskStore {
+  @override
+  Future<List<TaskLogEntry>> log(String id) => throw const FormatException('不认识的任务记录');
 }
+
+/// 12月2日（周三）16:42。
+final _now = DateTime(2026, 12, 2, 16, 42);
 
 class _Fixed extends AssistantConfigNotifier {
   @override
@@ -118,95 +61,62 @@ class _Fixed extends AssistantConfigNotifier {
 
 final _nav = TodayNav(openCard: () {}, openTimetable: () {});
 
-const _scopeArgs = {
-  'kind': 'book',
-  'platform': '空间预约',
-  'places': ['明德楼'],
-  'dates': ['2026-12-04'],
-  'from': '14:00',
-  'to': '18:00',
-  'minutes': 120,
-  'participants': ['2023000001', '2023000002'],
-  'purpose': '讨论',
-};
+final _said = UserWords(text: '以后每周五晚上立德的研讨室能约的时候帮我约一个，最好是310', at: DateTime(2026, 12, 2, 10));
 
-/// 建好的任务（原型第 1 屏建下的那个）。
-AgentTask _task() => AgentTask(
-      id: '1764664920000',
-      name: '明德楼研讨室空位预约',
+AgentTask _task({String id = '1764664920000', String name = '立德研讨室', int pending = 0}) => AgentTask(
+      id: id,
+      name: name,
       created: DateTime(2026, 12, 2, 10, 2),
-      action: TaskAction.auto,
-      check: const TaskCheck(tool: 'space_search', args: {'date': '2026-12-04', 'from': '14:00', 'to': '18:00', 'kind': '研讨'}),
-      scope: BookScope(
-        places: const ['明德楼'],
-        dates: [_day],
-        from: const Duration(hours: 14),
-        to: const Duration(hours: 18),
-        minutes: 120,
-        participants: const ['2023000001', '2023000002'],
-        purpose: '讨论',
-        uses: 1,
-      ),
-      until: DateTime(2026, 12, 4, 12),
-      usesLeft: 1,
+      wakes: const [
+        AtWake(at: Duration(hours: 8), weekdays: [2, 3, 4, 5]),
+        AtWake(at: Duration(hours: 20), weekdays: [2, 3, 4, 5]),
+      ],
+      instruction: [_said],
+      acts: TaskActs.reversible,
+      untilSemesterEnd: true,
+      until: DateTime(2027, 1, 8, 23, 59),
+      pending: pending,
     );
 
-/// 在 [at] 这一刻后台跑一遍。
-Future<List<TaskNotice>> _run(TaskStore store, _Spaces spaces, DateTime at) async {
-  final notices = <TaskNotice>[];
-  await TaskRunner(TaskEnv(
-    store: store,
-    context: () => ToolContext(data: spaces.data(), refs: RefTable(), now: at, tasks: store),
-    campusSearch: () => throw StateError('不该用到'),
-    notify: (n) async => notices.add(n),
-    budget: _NoBudget(),
-    review: (_, _) => throw StateError('不该调模型'),
-    now: () => at,
-    l10n: lookupL10n(const Locale('zh')),
-    classEnd: (_) async => null,
-    quietInClass: () => true,
-    classes: () async => null,
-    pendingNotices: () async => const [],
-    cancelNotice: (_) => throw StateError('不该撤通知'),
-    wakeAt: (_) => throw StateError('不该排叫醒'),
-  )).runAll();
-  return notices;
+FakeData _data() => FakeData(level: () async => StudyLevel.undergraduate);
+
+List<Override> _overrides({
+  required TaskStore store,
+  required DateTime Function() clock,
+  ScriptedModel? model,
+  AuthSettings auth = const AuthSettings(mode: AuthMode.reversible),
+  FakeData? data,
+}) {
+  final prefs = MemoryPrefs();
+  return [
+    preferencesProvider.overrideWithValue(prefs),
+    reminderSchedulerProvider.overrideWithValue(
+        ReminderScheduler(port: FakeNotifications(), settings: ReminderSettings(prefs), locale: () => null)),
+    taskStoreProvider.overrideWithValue(store),
+    assistantClockProvider.overrideWithValue(clock),
+    assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
+    conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
+    authLogProvider.overrideWithValue(MemoryAuthLog()),
+    authSettingsProvider.overrideWith(() => FixedAuthSettings(auth)),
+    checkModelFactoryProvider.overrideWithValue((_) => const NoCheckModel()),
+    assistantConfigProvider.overrideWith(_Fixed.new),
+    voiceConfigProvider.overrideWith(() => FixedVoiceConfig(sameAsChat)),
+    assistantDataProvider.overrideWithValue((_) => data ?? _data()),
+    siteDirectoryProvider.overrideWith((ref) async => testDirectory),
+    // 日程还没取到：不为课表去取数。
+    scheduleOutlookProvider.overrideWith((ref) => Completer<ScheduleOutlook>().future),
+    if (model != null) chatModelFactoryProvider.overrideWithValue((_) => model),
+    modelListProvider.overrideWithValue((_) async => throw const LlmError('offline')),
+  ];
 }
 
-class _NoBudget implements TaskBudget {
-  @override
-  Future<bool> available(DateTime now) async => false;
-
-  @override
-  Future<void> spend(DateTime now) => throw StateError('不该扣额度');
-}
-
-Future<void> _show(WidgetTester tester, Widget page,
-    {required _Spaces spaces, required TaskStore store, ScriptedModel? model, FixedAuthSettings? auth}) async {
+Future<void> _show(WidgetTester tester, Widget page, {required TaskStore store, ScriptedModel? model, AuthSettings? auth}) async {
   tester.view.physicalSize = const Size(390 * 3, 1400 * 3);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
-  final prefs = MemoryPrefs();
   await tester.pumpWidget(ProviderScope(
     retry: (_, _) => null,
-    overrides: [
-      preferencesProvider.overrideWithValue(prefs),
-      reminderSchedulerProvider.overrideWithValue(
-          ReminderScheduler(port: FakeNotifications(), settings: ReminderSettings(prefs), locale: () => null)),
-      taskStoreProvider.overrideWithValue(store),
-      assistantClockProvider.overrideWithValue(() => _now),
-      assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
-      conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
-      authLogProvider.overrideWithValue(MemoryAuthLog()),
-      authSettingsProvider.overrideWith(() => auth ?? FixedAuthSettings()),
-      checkModelFactoryProvider.overrideWithValue((_) => const NoCheckModel()),
-      assistantConfigProvider.overrideWith(_Fixed.new),
-      voiceConfigProvider.overrideWith(() => FixedVoiceConfig(sameAsChat)),
-      assistantDataProvider.overrideWithValue((_) => spaces.data()),
-      siteDirectoryProvider.overrideWith((ref) async => testDirectory),
-      if (model != null) chatModelFactoryProvider.overrideWithValue((_) => model),
-      modelListProvider.overrideWithValue((_) async => throw const LlmError('offline')),
-    ],
+    overrides: _overrides(store: store, clock: () => _now, model: model, auth: auth ?? const AuthSettings(mode: AuthMode.reversible)),
     child: MaterialApp(
       localizationsDelegates: L10n.localizationsDelegates,
       supportedLocales: L10n.supportedLocales,
@@ -224,158 +134,187 @@ Future<void> _settle(WidgetTester tester, [int n = 10]) async {
   }
 }
 
+/// 后台跑一遍：通知记下来。
+Future<List<TaskNotice>> _runInBackground(ProviderContainer c) async {
+  final notices = <TaskNotice>[];
+  await runTasks(
+    c,
+    outlet: TaskOutlet(
+      notify: (n) async => notices.add(n),
+      pendingNotices: () async => const [],
+      cancelNotice: (_) async {},
+      wakeAt: (_) async {},
+    ),
+    l10n: lookupL10n(const Locale('zh')),
+  );
+  return notices;
+}
+
 void main() {
-  test('相对课表的时刻写成人话', () async {
+  test('任务卡的几行：原话、时间、办理、结束；只提醒的写提醒的话', () async {
     await initializeDateFormatting();
     final zh = lookupL10n(const Locale('zh'));
-    final en = lookupL10n(const Locale('en'));
-    const every = ClassTrigger(after: false, minutes: 10);
-    const firstWed = ClassTrigger(after: false, minutes: 0, weekday: 3, first: true);
-    const course = ClassTrigger(after: true, minutes: 5, course: '数据结构');
-    expect([for (final t in [every, firstWed, course]) classTriggerText(zh, t)], ['每节课上课前 10 分钟', '每周三第一节课上课前', '「数据结构」下课后 5 分钟']);
-    expect(classTriggerText(en, every), '10 minutes before every class');
-  });
-
-  test('成长空间任务的授权一行写明约下后交申请表、撤不回', () {
-    final zh = lookupL10n(const Locale('zh'));
-    final task = AgentTask(
-      id: '1',
-      name: '立德公寓研讨室预约',
-      created: DateTime(2026, 12, 2),
-      action: TaskAction.auto,
-      check: const TaskCheck(tool: 'space_search', args: {}),
-      scope: BookScope(
-        places: const ['立德公寓'],
-        dates: [DateTime(2026, 12, 4)],
-        from: const Duration(hours: 20),
-        to: const Duration(hours: 23),
-        minutes: 120,
-        participants: const [],
-        purpose: null,
-        uses: 1,
-        platform: SpacePlatform.community,
-      ),
-      usesLeft: 1,
+    final rows = taskRows(zh, _task());
+    expect([for (final r in rows) r.label], ['原话', '时间', '办理', '结束']);
+    expect(rows[0].value, '「${_said.text}」');
+    expect(rows[1].value, '每周二、周三、周四、周五 08:00、20:00');
+    expect(rows[2].value, '可办理能撤销的事');
+    expect(rows[3].note, '学期末');
+    final reminder = AgentTask(
+      id: '2',
+      name: '课前提醒',
+      created: _now,
+      wakes: const [ClassWake(ClassTrigger(after: false, minutes: 10))],
+      reminder: '带上实验报告',
     );
-    expect(taskRows(zh, task)[2].note, '约下后提交申请表，提交后不能撤回');
+    final reminderRows = taskRows(zh, reminder);
+    expect([for (final r in reminderRows) r.label], ['提醒', '时间', '结束']);
+    expect(reminderRows[1].value, '每节课上课前 10 分钟');
+    expect(reminderRows[2].value, '办完后由 Remi 结束');
+    expect(classTriggerText(zh, const ClassTrigger(after: true, minutes: 5, course: '数据结构')), '「数据结构」下课后 5 分钟');
   });
 
-  testWidgets('建任务（原型第 1 屏）：先查一次均已约满，再建；卡上四行与「修改」「删除任务」', (tester) async {
-    final spaces = _Spaces();
+  test('后台两次唤醒：消息只在末尾追加，系统提示、工具与之前的消息一字不变；问用户的问题当场收尾', () async {
     final store = MemoryTaskStore();
+    await store.put(_task());
     final model = ScriptedModel([
-      [calls([('c1', 'space_search', {'date': '2026-12-04', 'from': '14:00', 'to': '18:00', 'kind': '研讨'})])],
+      [const TextDelta('立德 310 周五晚上还约不了，开放后再看。'), done],
       [
         calls([
-          (
-            'c2',
-            'task_create',
-            {
-              'name': '明德楼研讨室空位预约',
-              'action': 'auto',
-              'check': {'tool': 'space_search', 'args': {'date': '2026-12-04', 'from': '14:00', 'to': '18:00', 'kind': '研讨'}},
-              'scope': _scopeArgs,
-              'until': '2026-12-04 12:00',
-            },
-          ),
+          ('a1', AskUserTool.toolName, {'question': '310 已满，约 312 还是 315？', 'options': ['312', '315']}),
         ]),
       ],
-      [const TextDelta('周五下午明德楼研讨室均已约满。有空位时将按以下条件自动预约，预约后通知你。'), done],
     ]);
-    await _show(tester, AssistantPage(nav: _nav), spaces: spaces, store: store, model: model);
-    await tester.enterText(find.byType(TextField), '周五下午明德楼研讨室要是有空出来的，就帮我约两小时，还是上次那两个同学');
-    await tester.testTextInput.receiveAction(TextInputAction.send);
+    var clock = DateTime(2026, 12, 3, 8);
+    final c = ProviderContainer(overrides: _overrides(store: store, clock: () => clock, model: model));
+    addTearDown(c.dispose);
+
+    final first = await _runInBackground(c);
+    expect(first.single.body, '立德 310 周五晚上还约不了，开放后再看。');
+    clock = DateTime(2026, 12, 3, 20);
+    final second = await _runInBackground(c);
+    expect(second.single.body, '310 已满，约 312 还是 315？');
+
+    final [a, b] = model.requests;
+    String json(List<ChatMessage> ms) => jsonEncode([for (final m in ms) m.toJson(withReasoning: true)]);
+    expect(json(b.take(a.length).toList()), json(a));
+    expect(b[a.length].role, ChatRole.assistant);
+    expect(b.last.content, startsWith('<task_run time="2026-12-03（周四）20:00" run="2">'));
+    expect(model.toolCounts[0], model.toolCounts[1]);
+
+    final history = taskHistory(await store.log(_task().id));
+    expect(history.last.role, ChatRole.tool);
+    expect(history.last.toolCallId, 'a1');
+    final runs = [for (final e in await store.log(_task().id)) if (e is TaskRunEntry) e];
+    expect([for (final r in runs) r.headline], ['已查看', '已查看']);
+    expect((await store.get(_task().id))!.runs, 2);
+  });
+
+  test('后台唤醒失败一次：记录里不留那条没有回复的消息，下次请求没有相连的两条用户消息', () async {
+    final store = MemoryTaskStore();
+    await store.put(_task());
+    // 第一次回复没有结束就断开。
+    final model = ScriptedModel([
+      [const TextDelta('立德')],
+      [const TextDelta('立德 310 周五晚上还约不了。'), done],
+    ]);
+    var clock = DateTime(2026, 12, 3, 8);
+    final c = ProviderContainer(overrides: _overrides(store: store, clock: () => clock, model: model));
+    addTearDown(c.dispose);
+
+    expect(await _runInBackground(c), isEmpty);
+    expect((await store.get(_task().id))!.failures, 1);
+    expect(taskHistory(await store.log(_task().id)), isEmpty);
+    clock = DateTime(2026, 12, 3, 20);
+    expect((await _runInBackground(c)).single.body, '立德 310 周五晚上还约不了。');
+    expect([for (final m in model.requests.last) m.role], [ChatRole.system, ChatRole.user]);
+    expect([for (final m in taskHistory(await store.log(_task().id))) m.role], [ChatRole.user, ChatRole.assistant]);
+  });
+
+  test('后台查数时登录态没了：这一遍抛给调用方提示重新登录，不写成结论、不算任务失败', () async {
+    final store = MemoryTaskStore();
+    await store.put(_task());
+    final model = ScriptedModel([
+      [calls([('g1', 'grades_search', {})])],
+      [const TextDelta('登录已失效，请重新登录。'), done],
+    ]);
+    final expired = FakeData(level: () async => throw SessionExpired(undergraduateSystem, undergraduateSystem.probe, undergraduateSystem.probe));
+    final c = ProviderContainer(overrides: _overrides(store: store, clock: () => DateTime(2026, 12, 3, 8), model: model, data: expired));
+    addTearDown(c.dispose);
+
+    await expectLater(_runInBackground(c), throwsA(isA<SessionExpired>()));
+    expect(model.requests, hasLength(1));
+    final task = (await store.get(_task().id))!;
+    expect(task.failures, 0);
+    expect(await store.log(_task().id), isEmpty);
+  });
+
+  testWidgets('旧格式的任务：打开只显示任务卡，不读旧记录', (tester) async {
+    final store = _LegacyLogStore();
+    await store.put(AgentTask.invalid(id: '9', name: '旧任务', created: DateTime(2026, 11, 1), invalidNoticed: true));
+    await _show(tester, AssistantPage(nav: _nav, task: '9'), store: store);
+    expect(find.text('旧任务'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('任务对话：按「办理」等于说「办理：这一步」，重查出一字不差的那一步直接办，每次确认档也是', (tester) async {
+    final store = MemoryTaskStore();
+    final other = _task(id: '2', name: '旧的提醒任务');
+    await store.put(_task(pending: 1));
+    await store.put(other);
+    await store.append(
+      _task().id,
+      TaskRunEntry(
+        DateTime(2026, 12, 2, 12),
+        run: 1,
+        headline: '待你确认',
+        steps: const [(text: '删除自动任务', denied: '每次确认')],
+        text: '旧的提醒任务和这个重复了，删掉它要你确认。',
+        cards: const [ConfirmRecord(tool: 'task_cancel', intent: '删除自动任务「旧的提醒任务」', title: '旧的提醒任务', lines: [])],
+        ok: false,
+      ),
+    );
+    final model = ScriptedModel([
+      [calls([('c1', 'task_cancel', {})])],
+      [calls([('c2', 'task_cancel', {'task': 'tk_2'})])],
+      [const TextDelta('已删除「旧的提醒任务」。'), done],
+    ]);
+    await _show(tester, AssistantPage(nav: _nav, task: _task().id),
+        store: store, model: model, auth: const AuthSettings(mode: AuthMode.ask));
+    expect(find.text('旧的提醒任务和这个重复了，删掉它要你确认。'), findsOneWidget);
+    // 任务卡上那一行也叫「办理」：按钮是后面那个。
+    await tester.tap(find.text('办理').last);
     await _settle(tester);
 
-    expect(find.text('已创建自动任务'), findsOneWidget);
-    expect(find.text('明德楼研讨室空位预约'), findsOneWidget);
-    for (final label in ['检查时间', '执行', '授权', '结束']) {
-      expect(find.text(label), findsOneWidget);
-    }
-    expect(find.text('后台刷新时'), findsOneWidget);
-    expect(find.text('自动预约 1 次'), findsOneWidget);
-    expect(find.text('修改'), findsOneWidget);
-    expect(find.text('删除任务'), findsOneWidget);
-    expect((await store.all()).single.baseline, isEmpty);
-
-    // 「修改」：在对话里说一句，由助手重建。输入框写好开头，交给用户接着说。
-    await tester.tap(find.text('修改'));
-    await tester.pump();
-    final field = tester.widget<TextField>(find.byType(TextField));
-    expect(field.controller!.text, '修改任务「明德楼研讨室空位预约」：');
-    expect(field.controller!.selection.baseOffset, field.controller!.text.length);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('任务对话（原型第 3 屏）：后台约下的一段带撤销；撤销后任务继续', (tester) async {
-    final spaces = _Spaces()..mingde = [_room(_mingde, '305', freeFrom: const Duration(hours: 14), freeTo: const Duration(hours: 16))];
-    final store = MemoryTaskStore();
-    await store.put(_task());
-    final notices = (await tester.runAsync(() => _run(store, spaces, _now)))!;
-    expect(notices.single.undoable, true);
-    expect(spaces.booked, ['305 14-16']);
-
-    await _show(tester, AssistantPage(nav: _nav, task: _task().id), spaces: spaces, store: store);
-    expect(find.text('明德楼研讨室空位预约'), findsWidgets);
-    expect(find.text('发现空位，已预约'), findsOneWidget);
-    expect(find.textContaining('已预约明德楼 · 305'), findsOneWidget);
-    await tester.tap(find.text('撤销'));
-    await _settle(tester, 5);
-    expect(spaces.cancelled, ['n1']);
-    final task = (await store.get(_task().id))!;
-    expect(task.usesLeft, 1);
-    expect(task.state, TaskState.active);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('超出授权（原型第 4 屏）：别的楼的空位做成待确认卡，过程行写原因；勾「始终允许」再预约，记一条全局规则', (tester) async {
-    final spaces = _Spaces()..library = [_room(_library, '研讨间 B', freeFrom: const Duration(hours: 14), freeTo: const Duration(hours: 17))];
-    final store = MemoryTaskStore();
-    await store.put(_task());
-    await tester.runAsync(() => _run(store, spaces, DateTime(2026, 12, 2, 12, 40)));
-    expect(spaces.booked, isEmpty);
-
-    final auth = FixedAuthSettings();
-    await _show(tester, AssistantPage(nav: _nav, task: _task().id), spaces: spaces, store: store, auth: auth);
-    expect(find.text('有空位，但超出任务授权'), findsOneWidget);
-    expect(find.text('超出授权'), findsOneWidget);
-    expect(find.text('任务限定明德楼，该空间位于新图书馆'), findsOneWidget);
-    await tester.tap(find.text('始终允许预约新图书馆研讨间'));
-    await _settle(tester, 3);
-    // 卡片顶上一行是办理的种类，按钮是最后一个「预约」。
-    await tester.tap(find.text('预约').last);
-    await _settle(tester, 5);
-    expect(spaces.booked, ['研讨间 B 14-16']);
+    expect(find.text('办理：删除自动任务「旧的提醒任务」'), findsOneWidget);
+    expect(find.text('已交给 Remi 办理'), findsOneWidget);
+    expect(find.text('已删除「旧的提醒任务」。'), findsOneWidget);
+    expect((await tester.runAsync(() => store.get('2')))!.state, TaskState.cancelled);
     expect((await tester.runAsync(() => store.get(_task().id)))!.pending, 0);
-    // 规则是全局的，出现在授权页；任务自己的范围不变。
-    final rules = (await auth.future).rules;
-    expect(rules.single.scope.place, '新图书馆');
-    expect((await tester.runAsync(() => store.get(_task().id)))!.scope, isA<BookScope>().having((s) => s.places, 'places', ['明德楼']));
+    // 用户的话与助手的回复记进任务记录，下次后台唤醒接着发。
+    final log = (await tester.runAsync(() => store.log(_task().id)))!;
+    expect(log.whereType<TaskDoneEntry>().single.intent, '删除自动任务「旧的提醒任务」');
+    expect(taskHistory(log).first.content, contains('办理：删除自动任务「旧的提醒任务」'));
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('自动任务页：只放 Remi 建的任务与调用上限；没有提醒、没有「上课期间不通知」', (tester) async {
-    final spaces = _Spaces();
+  testWidgets('自动任务页：进行中的带待确认数；旧方式建的列在已结束里，写明要重新建立', (tester) async {
     final store = MemoryTaskStore();
-    await store.put(_task().copyWith(pending: 1));
-    await _show(tester, const TasksPage(), spaces: spaces, store: store);
-    expect(find.text('自动任务'), findsWidgets);
-    expect(find.text('进行中'), findsOneWidget);
-    expect(find.text('明德楼研讨室空位预约'), findsOneWidget);
+    await store.put(_task(pending: 1));
+    await store.put(AgentTask.invalid(id: '9', name: '旧任务', created: DateTime(2026, 11, 1)));
+    await _show(tester, const TasksPage(), store: store);
+    expect(find.text('立德研讨室'), findsOneWidget);
     expect(find.text('1 项待确认'), findsOneWidget);
-    expect(find.text('上课提醒'), findsNothing);
-    expect(find.text('系统'), findsNothing);
-    expect(find.text('上课期间不通知'), findsNothing);
+    expect(find.textContaining('可办理能撤销的事'), findsNothing);
+    expect(find.text('旧任务'), findsOneWidget);
+    expect(find.text('已停止，需重新建立'), findsOneWidget);
     expect(find.text('每日后台模型调用上限'), findsOneWidget);
-    expect(find.text('20 次'), findsOneWidget);
-    expect(find.text('暂无自动任务'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('自动任务页：没有任务时写一句怎么建', (tester) async {
-    await _show(tester, const TasksPage(), spaces: _Spaces(), store: MemoryTaskStore());
+    await _show(tester, const TasksPage(), store: MemoryTaskStore());
     expect(find.text('暂无自动任务'), findsOneWidget);
-    expect(find.textContaining('任务会显示在这里'), findsOneWidget);
     expect(find.text('每日后台模型调用上限'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

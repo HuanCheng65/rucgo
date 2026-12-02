@@ -59,6 +59,8 @@ String stepDone(L10n l10n, StepTopic topic) => switch (topic) {
       TaskCreateTopic() => l10n.assistantStepTaskCreate,
       TaskCancelTopic(listing: true) => l10n.assistantStepTasks,
       TaskCancelTopic() => l10n.assistantStepTaskCancel,
+      TaskNoteTopic() => l10n.assistantStepTaskNote,
+      TaskDoneTopic() => l10n.assistantStepTaskDone,
       SpacesTopic(:final date) => l10n.assistantStepSpacesDone(_day(l10n, date)),
       ClassroomsTopic(:final date) => l10n.assistantStepClassroomsDone(_day(l10n, date)),
       HallSearchTopic(:final query) => l10n.assistantStepMatterDone(query),
@@ -82,7 +84,8 @@ String stepDone(L10n l10n, StepTopic topic) => switch (topic) {
 bool writesTo(StepTopic topic) => switch (topic) {
       SpaceBookTopic() || HallFillTopic() || HallSubmitTopic() || ActivityJoinTopic() || CardLossTopic() ||
       EvaluationSubmitTopic() ||
-      TaskCreateTopic() =>
+      TaskCreateTopic() ||
+      TaskDoneTopic() =>
         true,
       TaskCancelTopic(:final listing) => !listing,
       VisitorBookTopic(:final listing) || EvaluationFillTopic(:final listing) => !listing,
