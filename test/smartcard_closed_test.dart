@@ -1,10 +1,16 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/auth/topology.dart';
+import 'package:rucgo/auth/session_manager.dart';
 import 'package:rucgo/net/http_client.dart';
+import 'package:rucgo/systems/cache.dart';
+import 'package:rucgo/systems/smartcard/datajson.dart';
+import 'package:rucgo/systems/smartcard/exchange_log.dart';
+import 'package:rucgo/systems/smartcard/smartcard_repository.dart';
 
 /// 校园卡在缴费时段之外把请求跳到 `/noPayTime`，那一页再跳回自己。
 ///
@@ -45,6 +51,27 @@ void main() {
     );
   });
 
+  group('取数被跳到 noPayTime', () {
+    SmartcardRepository repo(_ClosedSessions sessions) {
+      final dir = Directory.systemTemp.createTempSync('closed');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      return SmartcardRepository(sessions, ExchangeLog(JsonCache(dir)), dir);
+    }
+
+    test('先当会话过期：重走入口链再发一次，通了就照常返回', () async {
+      final sessions = _ClosedSessions(1);
+      await repo(sessions).payCode();
+      expect(sessions.landed, 2);
+    });
+
+    test('新会话仍被跳走：照学校原话抛出', () async {
+      final sessions = _ClosedSessions(2);
+      await expectLater(repo(sessions).payCode(),
+          throwsA(isA<SystemClosed>().having((e) => e.message, 'message', '不在缴费期间，请稍后重试')));
+      expect(sessions.landed, 2);
+    });
+  });
+
   test('只认校园卡自己的 noPayTime', () {
     expect(smartcardSystem.closedNotice!(Uri.parse(noPayTime)), message);
     expect(smartcardSystem.closedNotice!(Uri.parse('https://smartcard.ruc.edu.cn/noPayTime')), '');
@@ -75,3 +102,39 @@ ResponseBody _redirect(String location) =>
     ResponseBody.fromString('', 302, headers: {
       'location': [location],
     });
+
+/// 前 [closedTimes] 次 POST 被跳到 noPayTime，之后正常回包。
+class _ClosedSessions implements SessionManager {
+  _ClosedSessions(this.closedTimes);
+
+  int closedTimes;
+  int landed = 0;
+  final codec = Datajson();
+
+  @override
+  Future<Uri> land(RemoteSystem system, Uri entry, {List<String>? hops}) async {
+    landed++;
+    return Uri.parse('https://smartcard.ruc.edu.cn/#/pages/homepage/index/index?openid=${'a' * 64}&usertype=8');
+  }
+
+  @override
+  Future<Response<dynamic>> post(RemoteSystem system, Uri url, Object body) async {
+    if (closedTimes > 0) {
+      closedTimes--;
+      throw SystemClosed('不在缴费期间，请稍后重试', Uri.parse('https://smartcard.ruc.edu.cn/noPayTime'));
+    }
+    return Response(
+      requestOptions: RequestOptions(path: url.path),
+      data: {
+        'datajson': codec.encode({
+          'success': true,
+          'data': {'code': '5638abcd', 'cardbal': '36.72'},
+        }),
+      },
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw StateError('测试没用到 ${invocation.memberName}');
+}
+

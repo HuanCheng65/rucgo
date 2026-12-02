@@ -654,6 +654,12 @@ class SmartcardRepository {
       return _open(await send(first), envelope: envelope);
     } on SessionExpired {
       _landing = null;
+    } on SystemClosed {
+      // 「不在缴费期间」也可能是会话过期的另一副面孔：2026-12-03 深夜接口跳到
+      // noPayTime 的同时，内置浏览器里同一个网页弹「登录已过期」（网页只在 401／403
+      // 时弹这句）。所以先当会话过期处理，重走入口链再发一次；新会话仍被跳走，才
+      // 是真的不在时段，原话交给界面。
+      _landing = null;
     }
 
     final landing = await _enter();
