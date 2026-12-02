@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
-import '../../background/refresh.dart' show planClassTaskBatch;
+import '../../background/refresh.dart' show planTaskNoticeBatch;
 import '../../design/components.dart';
 import '../../design/menu.dart';
 import '../../design/page.dart';
@@ -61,12 +61,12 @@ class RemindersPage extends ConsumerWidget {
         ref.invalidate(notificationsAllowedProvider);
       }
       await notifier.setTasksOn(on);
-      if (on) await planClassTaskBatch(container);
+      if (on) await planTaskNoticeBatch(container);
     }
 
     Future<void> toggleQuiet(bool on) async {
       await notifier.setQuietInClass(on);
-      await planClassTaskBatch(container);
+      await planTaskNoticeBatch(container);
     }
 
     Widget timed(ReminderKind kind, String title) {

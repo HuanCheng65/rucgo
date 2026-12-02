@@ -209,6 +209,14 @@ Future<void> planClassTaskBatch(ProviderContainer c) async {
       .catchError((Object _) {}, test: (e) => e is SessionExpired);
 }
 
+/// 设置 › 通知里开了自动任务、改了「上课期间不通知」：任务通知按现在的设置重排。
+Future<void> planTaskNoticeBatch(ProviderContainer c) async {
+  final scheduler = c.read(reminderSchedulerProvider);
+  // 相对课表的到点要查、要办的会在这里补跑，登录态可能没了，同 [planClassTaskBatch]。
+  return planTaskNotices(c, outlet: _taskOutlet(c, scheduler), l10n: scheduler.l10n)
+      .catchError((Object _) {}, test: (e) => e is SessionExpired);
+}
+
 /// 到点叫醒一遍后台。前台直接登记；后台那一遍换成记下、跑完再登记（见 `worker.dart`）。
 final taskWakeProvider = Provider<Future<void> Function(DateTime at)>((ref) => scheduleTaskWake, name: 'taskWake');
 

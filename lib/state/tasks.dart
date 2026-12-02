@@ -133,6 +133,12 @@ Future<void> planClassTasks(ProviderContainer container, {required TaskOutlet ou
   container.invalidate(tasksProvider);
 }
 
+/// 通知设置变了：已排给系统的任务通知按现在的设置重排。
+Future<void> planTaskNotices(ProviderContainer container, {required TaskOutlet outlet, required L10n l10n}) async {
+  await TaskRunner(await _env(container, outlet, l10n)).planNotices();
+  container.invalidate(tasksProvider);
+}
+
 Future<TaskEnv> _env(ProviderContainer container, TaskOutlet outlet, L10n l10n) async {
   final prefs = container.read(preferencesProvider);
   final store = container.read(taskStoreProvider);

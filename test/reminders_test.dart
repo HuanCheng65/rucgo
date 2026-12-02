@@ -105,6 +105,18 @@ ReminderScheduler _scheduler(FakeNotifications port, MemoryPrefs prefs) => Remin
     );
 
 void main() {
+  test('旧版的「上课期间不通知」：新键没写过就沿用旧值，旧键删掉；新键写过的不覆盖', () async {
+    final prefs = MemoryPrefs({ReminderKeys.legacyQuietInClass: false});
+    await ReminderSettings(prefs).migrate();
+    expect(ReminderSettings(prefs).quietInClass, false);
+    expect(prefs.values.containsKey(ReminderKeys.legacyQuietInClass), false);
+
+    final written = MemoryPrefs({ReminderKeys.legacyQuietInClass: false, ReminderKeys.quietInClass: true});
+    await ReminderSettings(written).migrate();
+    expect(ReminderSettings(written).quietInClass, true);
+    expect(written.values.containsKey(ReminderKeys.legacyQuietInClass), false);
+  });
+
   group('上课前', () {
     final days = [
       ScheduleDay(day: DateTime(2026, 11, 30), events: [

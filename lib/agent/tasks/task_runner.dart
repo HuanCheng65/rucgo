@@ -138,6 +138,29 @@ class TaskRunner {
     return result;
   }
 
+  /// 通知开关或「上课期间不通知」变了：已交给系统的通知按现在的设置重排。相对课表的
+  /// 同 [planClasses]；提前排好的定时通知，排到的那一刻还没到的，重新交一次（关着时
+  /// 那一次没交出去，或被撤掉了）。
+  Future<void> planNotices() {
+    final result = _tail.then((_) async {
+      final now = env.now();
+      for (final task in await env.store.all()) {
+        if (!task.active) continue;
+        if (task.classTrigger != null) {
+          await run(task.id);
+        } else if (_prescheduled(task) && (task.lastCheck?.isAfter(now) ?? false)) {
+          await _notifyTimed(task, task.lastCheck!);
+        }
+      }
+      await _wake();
+    });
+    _tail = result.then((_) {}, onError: (Object _) {});
+    return result;
+  }
+
+  static bool _prescheduled(AgentTask task) =>
+      task.schedule != null && task.check == null && task.action == TaskAction.notify;
+
   /// 相对课表的通知编号段：300 万起的 100 万个，与提醒各段、任务各自那一个（200 万段）
   /// 分开。
   static const classNoticeBase = 3000000;
@@ -304,11 +327,16 @@ class TaskRunner {
       await env.store.put(task.copyWith(state: TaskState.ended));
       return;
     }
-    final message = task.message ?? task.name;
     await env.store.put(task.copyWith(lastCheck: next));
-    await env.store.append(task.id, TaskRunEntry(next, headline: env.l10n.taskRunTimed, steps: const [], text: message, note: _timedNote(task, next)));
-    final end = env.quietInClass() ? await env.classEnd(next) : null;
-    await env.notify(TaskNotice(task: task, title: task.name, body: message, at: end ?? next));
+    await env.store.append(task.id,
+        TaskRunEntry(next, headline: env.l10n.taskRunTimed, steps: const [], text: task.message ?? task.name, note: _timedNote(task, next)));
+    await _notifyTimed(task, next);
+  }
+
+  /// 把定时通知的 [at] 那一次交给系统；在上课的话推到下课。
+  Future<void> _notifyTimed(AgentTask task, DateTime at) async {
+    final end = env.quietInClass() ? await env.classEnd(at) : null;
+    await env.notify(TaskNotice(task: task, title: task.name, body: task.message ?? task.name, at: end ?? at));
   }
 
   /// 相对课表、只通知的：已经响过的记进任务对话（按响的那一刻），还没响的撤掉，按最新

@@ -69,6 +69,10 @@ abstract final class ReminderKeys {
   /// 上课期间不通知：对 App 发的全部通知（各类提醒与自动任务）都生效。
   static const quietInClass = 'reminder.quietInClass';
 
+  /// 此前「上课期间不通知」只管自动任务、存在这里。打开设置时迁到 [quietInClass]，
+  /// 见 [ReminderSettings.migrate]。
+  static const legacyQuietInClass = 'tasks.quietInClass';
+
   /// 自动任务（Remi 建的任务）发不发通知。
   static const tasksOn = 'reminder.tasks.on';
 
@@ -77,6 +81,7 @@ abstract final class ReminderKeys {
     permissionAsked,
     signInNoticed,
     quietInClass,
+    legacyQuietInClass,
     tasksOn,
   };
 }
@@ -100,6 +105,14 @@ class ReminderSettings {
   }
 
   bool get permissionAsked => _prefs.getBool(ReminderKeys.permissionAsked) ?? false;
+
+  /// 旧版存下的「上课期间不通知」：新键从没写过的话沿用旧值；旧键随即删掉。
+  Future<void> migrate() async {
+    final legacy = _prefs.getBool(ReminderKeys.legacyQuietInClass);
+    if (legacy == null) return;
+    if (!_prefs.containsKey(ReminderKeys.quietInClass)) await setQuietInClass(legacy);
+    await _prefs.remove(ReminderKeys.legacyQuietInClass);
+  }
 
   bool get quietInClass => _prefs.getBool(ReminderKeys.quietInClass) ?? true;
 

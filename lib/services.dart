@@ -44,11 +44,15 @@ import 'systems/smartcard/exchange_log.dart';
 import 'systems/smartcard/smartcard_repository.dart';
 import 'systems/undergraduate/undergraduate_repository.dart';
 
-/// 设置存储。[SharedPreferencesWithCache] 只读写名单里的键，打开时要给全。
-Future<SharedPreferencesWithCache> openPreferences() =>
-    SharedPreferencesWithCache.create(
-      cacheOptions: SharedPreferencesWithCacheOptions(allowList: SettingKeys.all),
-    );
+/// 设置存储。[SharedPreferencesWithCache] 只读写名单里的键，打开时要给全。界面与
+/// 后台都从这里打开，旧键的迁移放在这里。
+Future<SharedPreferencesWithCache> openPreferences() async {
+  final preferences = await SharedPreferencesWithCache.create(
+    cacheOptions: SharedPreferencesWithCacheOptions(allowList: SettingKeys.all),
+  );
+  await ReminderSettings(preferences).migrate();
+  return preferences;
+}
 
 class AppServices {
   AppServices._({

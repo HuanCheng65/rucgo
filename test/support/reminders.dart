@@ -37,6 +37,9 @@ class MemoryPrefs implements SharedPreferencesWithCache {
   Future<void> remove(String key) async => values.remove(key);
 
   @override
+  bool containsKey(String key) => values.containsKey(key);
+
+  @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw StateError('提醒的测试不该用到 ${invocation.memberName}');
 }

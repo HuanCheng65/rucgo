@@ -707,6 +707,30 @@ void main() {
       expect(env.notices.single.body, '看看有没有调课');
     });
 
+    test('通知设置变了：排过还没到的定时通知重新交一次，不跳过；改了上课免打扰按新设置推迟', () async {
+      final env = _Env(_Spaces());
+      await env.store.put(AgentTask(
+        id: '1',
+        name: '调课检查',
+        created: testNow,
+        action: TaskAction.notify,
+        schedule: const TaskSchedule(at: Duration(hours: 8), weekday: 1),
+        message: '看看有没有调课',
+      ));
+      await env.runner().run('1');
+      // 关着通知时这一次被撤掉了；重新打开，还是 12月7日 8 点那一次，不往后挪。
+      env.notices.clear();
+      await env.runner().planNotices();
+      expect(env.notices.single.at, DateTime(2026, 12, 7, 8));
+      expect((await env.store.get('1'))!.lastCheck, DateTime(2026, 12, 7, 8));
+      expect((await env.store.log('1')).length, 1);
+
+      env.notices.clear();
+      env.classEnd = DateTime(2026, 12, 7, 9, 35);
+      await env.runner().planNotices();
+      expect(env.notices.single.at, DateTime(2026, 12, 7, 9, 35));
+    });
+
     EvaluationCourse course(String id, String name, {bool saved = true}) =>
         EvaluationCourse({'ids': id, 'kc_name': name, 'teacher_name': '', 'sfsavecode': saved ? '1' : '0', 'sfsubmitcode': '0'});
     final batch = EvaluationBatch({'id': 'b1', 'pjpc_name': '2026-2027学年秋季学期期末评教', 'kssj': '2026-11-20 00:00:00', 'jssj': '2026-12-27 00:00:00', 'pjdffscode': '1', 'sfxxbt': '0'});
