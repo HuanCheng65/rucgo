@@ -136,6 +136,9 @@ class AuthSettingsNotifier extends AsyncNotifier<AuthSettings> {
   }
 }
 
+/// 后台跑自动任务时用的那一份（手上只有容器，没有 Ref）。
+final authStoreProvider = Provider<AuthStore>(ProviderAuthStore.new, name: 'authStore');
+
 /// 对话与工具用的那一份：读写都经 [authSettingsProvider]，设置页同时看得到变化。
 class ProviderAuthStore implements AuthStore {
   ProviderAuthStore(this._ref);

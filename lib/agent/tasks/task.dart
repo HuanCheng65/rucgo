@@ -8,6 +8,7 @@ library;
 import 'package:flutter/foundation.dart';
 
 import '../tools/format.dart';
+import '../views.dart' show SpacePlatform;
 
 /// 命中以后做什么。
 enum TaskAction {
@@ -109,6 +110,10 @@ sealed class TaskScope {
       };
 }
 
+/// 成长空间的三类（2026-12-02 读成长空间 34 间时的分类名，与 space_search 的说明一致）。
+/// 授权里的类别只能取这几个：写错的永远对不上，任务就白建了。
+const communityCategories = {'小型研讨室', '大型活动室', '党建活动室'};
+
 /// 自动预约空间（space_book）。
 @immutable
 class BookScope extends TaskScope {
@@ -121,10 +126,28 @@ class BookScope extends TaskScope {
     required this.participants,
     required this.purpose,
     required this.uses,
+    this.platform,
+    this.categories = const [],
+    this.form = const {},
   });
 
   /// 允许的楼或成长空间（名字，与 space_search 候选的 building、place 比）。
   final List<String> places;
+
+  /// 哪个平台：两边的楼名有重叠（立德公寓、立德楼），授权要说清是哪边。为空的是平台
+  /// 分开以前建的任务，不限平台，成长空间约下后也不替用户交申请表。
+  final SpacePlatform? platform;
+
+  /// 成长空间允许的类别（小型研讨室、大型活动室、党建活动室）；为空不限类别，但审批制
+  /// 的类别只有列在这里才约（用户原话明确要约这类时才列）。
+  final List<String> categories;
+
+  /// 成长空间约下后申请表上要填的：栏目名 → 值（重复表是各行「列名 → 值」的数组）。
+  /// 只来自用户的原话或上次填写；缺的约下后转待确认卡由用户补。
+  final Map<String, Object?> form;
+
+  /// 约下后替用户提交申请表：成长空间约下后都要交表，授权时已写明。
+  bool get submitsApplication => platform == SpacePlatform.community;
 
   /// 允许的日子。
   final List<DateTime> dates;
@@ -166,6 +189,9 @@ class BookScope extends TaskScope {
         'participants': participants,
         'purpose': ?purpose,
         'uses': uses,
+        if (platform case final p?) 'platform': p.name,
+        if (categories.isNotEmpty) 'categories': categories,
+        if (form.isNotEmpty) 'form': form,
       };
 
   factory BookScope.fromJson(Map<String, dynamic> json) {
@@ -183,6 +209,9 @@ class BookScope extends TaskScope {
       participants: (json['participants'] as List).cast<String>(),
       purpose: json['purpose'] as String?,
       uses: json['uses'] as int,
+      platform: json['platform'] == null ? null : SpacePlatform.values.byName(json['platform'] as String),
+      categories: (json['categories'] as List? ?? const []).cast<String>(),
+      form: Map<String, Object?>.from(json['form'] as Map? ?? const {}),
     );
   }
 }

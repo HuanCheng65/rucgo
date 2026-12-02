@@ -136,6 +136,18 @@ sealed class TaskCardRecord {
             to: Duration(minutes: json['to'] as int),
             meta: json['meta'] as String,
             allow: json['allow'] == null ? null : AllowScope.fromJson(json['allow'] as Map<String, dynamic>),
+            community: json['community'] as bool? ?? false,
+          ),
+        'application' => ApplicationRecord(
+            place: json['place'] as String,
+            date: DateTime.parse(json['date'] as String),
+            from: Duration(minutes: json['from'] as int),
+            to: Duration(minutes: json['to'] as int),
+            matterId: json['matter_id'] as int,
+            matter: json['matter'] as String,
+            appointmentId: json['appointment'] as int,
+            form: Map<String, Object?>.from(json['form'] as Map),
+            reasons: (json['reasons'] as List).cast<String>(),
           ),
         'done' => DoneRecord(
             title: json['title'] as String,
@@ -195,7 +207,11 @@ class PendingRecord extends TaskCardRecord {
     required this.to,
     required this.meta,
     this.allow,
+    this.community = false,
   });
+
+  /// 成长空间的：按「预约」时现查要按房间名查（成长空间的楼名带着校区，不能当关键字）。
+  final bool community;
 
   /// 卡片上「始终允许」能勾的范围（这一处的楼与空间类型）；放卡片时没能查实的为空。
   final AllowScope? allow;
@@ -217,6 +233,56 @@ class PendingRecord extends TaskCardRecord {
         'to': to.inMinutes,
         'meta': meta,
         if (allow case final a?) 'allow': a.toJson(),
+        if (community) 'community': true,
+      };
+}
+
+/// 成长空间已占下时段、申请表要用户补的：打开任务对话时带着预约号重新打开那张表，
+/// 填上任务里记着的内容，放成申请卡，用户补好按「提交申请」。
+@immutable
+class ApplicationRecord extends TaskCardRecord {
+  const ApplicationRecord({
+    required this.place,
+    required this.date,
+    required this.from,
+    required this.to,
+    required this.matterId,
+    required this.matter,
+    required this.appointmentId,
+    required this.form,
+    required this.reasons,
+  });
+
+  final String place;
+  final DateTime date;
+  final Duration from;
+  final Duration to;
+
+  /// 申请表的事项编号与名字。
+  final int matterId;
+  final String matter;
+
+  /// 占下的那一单（成长空间的 `appointment_id`）：申请表凭它带出约下的时段，取消也用它。
+  final int appointmentId;
+
+  /// 任务里记着的申请表内容（[BookScope.form]）。
+  final Map<String, Object?> form;
+
+  /// 为什么没自动提交，写给用户看的几句。
+  final List<String> reasons;
+
+  @override
+  Map<String, Object?> toJson() => {
+        'kind': 'application',
+        'place': place,
+        'date': date.toIso8601String(),
+        'from': from.inMinutes,
+        'to': to.inMinutes,
+        'matter_id': matterId,
+        'matter': matter,
+        'appointment': appointmentId,
+        'form': form,
+        'reasons': reasons,
       };
 }
 

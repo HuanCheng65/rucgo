@@ -11,6 +11,8 @@ import 'dart:async';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart' show SessionExpired;
 import '../../systems/booking/booking.dart' show Reservation;
+import '../../systems/hall/hall.dart' show HallMatter;
+import '../../systems/reserve/reserve.dart' show ReserveApproval, ReserveOrder;
 import '../actions.dart';
 import '../authorization.dart';
 import '../chat.dart' show encodeToolResult;
@@ -19,9 +21,12 @@ import '../tool.dart';
 import '../tools/activities.dart';
 import '../tools/evaluation.dart';
 import '../tools/format.dart';
+import '../tools/hall_fill.dart' show HallSubmitTool;
 import '../tools/space_book.dart';
+import '../views.dart' show SpacePlatform;
 import 'checks.dart';
 import 'scope_match.dart';
+import 'task_application.dart';
 import 'task.dart';
 import 'task_log.dart';
 import 'task_store.dart';
@@ -304,11 +309,16 @@ class TaskRunner {
             case NotRelevant():
               continue;
             case InScope(:final from, :final to) when task.usesLeft > 0:
-              return _book(task, now, c, space, scope, from, to, context);
+              // 成长空间按整格约：在空闲时段与时间窗里挑出整格的一段，挑不出就不约这一处。
+              final slot = space.platform == SpacePlatform.community ? await _communitySlot(scope, space, context) : (from, to);
+              if (slot == null) continue;
+              return _book(task, now, c, space, scope, slot.$1, slot.$2, context);
             case InScope():
               continue;
             case OutOfScope(:final reason, :final from, :final to):
-              return _outOfScope(task, now, c, space, scope, from, to, reason, context);
+              final slot = space.platform == SpacePlatform.community ? await _communitySlot(scope, space, context) : (from, to);
+              if (slot == null) continue;
+              return _outOfScope(task, now, c, space, scope, slot.$1, slot.$2, reason, context);
           }
         }
         // 有新的，但都与任务无关：记下来，下次不再比。
@@ -340,7 +350,17 @@ class TaskRunner {
     }
   }
 
+  /// 成长空间的候选在授权的时间窗里能约的整格一段；凑不出为空。
+  Future<(Duration, Duration)?> _communitySlot(BookScope scope, SpaceCandidate space, ToolContext context) async {
+    final link = context.refs.get<AppLink>(space.ref, '空间');
+    if (link is! CommunityLink) throw StateError('${space.place} 是成长空间的候选，编号 ${space.ref} 却不是成长空间');
+    final detail = await context.data.communityDetail(link.resourceId);
+    final slots = await context.data.communitySlots(link.resourceId, space.date);
+    return alignCommunity(scope, slots, space.free, slotLimit: detail.slotLimit);
+  }
+
   /// 约下范围内的一段。先记下这次尝试、扣掉一次（写在前头），再约；约完补上结果。
+  /// 成长空间约下后要交申请表的，接着见 [_application]。
   Future<void> _book(AgentTask task, DateTime now, Candidate c, SpaceCandidate space, BookScope scope, Duration from,
       Duration to, ToolContext context) async {
     final attempt = TaskAttempt(key: c.key, at: now);
@@ -360,36 +380,135 @@ class TaskRunner {
       return _failed(task, now, '$error');
     }
     final booking = [for (final card in output.cards) if (card case SpaceBookedCard(:final booking)) booking].firstOrNull;
-    final record = booking?.record;
     task = task.copyWith(
       attempts: [for (final a in task.attempts) if (a.key == attempt.key && a.at == attempt.at) a.copyWith(done: true) else a],
       state: task.usesLeft <= 0 ? TaskState.ended : null,
     );
     await env.store.put(task);
+    if (booking == null) {
+      // 没有约成的卡：成长空间占下了时段，还要交申请表。
+      if ((output.data as Map)['held'] == null) throw StateError('预约的结果既不是约下也不是占下：${encodeToolResult(output.data)}');
+      return _application(task, now, c, space, scope, from, to, output, context);
+    }
+    final record = booking.record;
+    final steps = [(text: env.l10n.taskStepFreed(space.place, '${clockOf(from)}–${clockOf(to)}'), denied: null), (text: env.l10n.taskStepBooked, denied: null)];
     final text = env.l10n.taskBookedText(space.place);
+    final note = _note(task, now, [c], encodeToolResult(output.data));
+    final card = BookedRecord(
+      place: space.place,
+      date: space.date,
+      from: from,
+      to: to,
+      people: space.platform == SpacePlatform.community ? null : scope.participants.length + 1,
+      reservationId: switch (record) {
+        RoomRecord(:final reservation) => reservation.id,
+        _ => null,
+      },
+      meta: _meta(scope),
+    );
+    await env.store.append(task.id, TaskRunEntry(now, headline: env.l10n.taskRunBooked, steps: steps, text: text, note: note, card: card));
+    // 锁屏上一眼看清办成了什么（原型）：标题写结果，正文写时间与人数。成长空间不按人数约。
+    await _notice(task, now, switch (card.people) {
+          final int people => env.l10n.taskBookedBody('${space.date.month}', space.date.day, '${space.date.weekday}', clockOf(from), clockOf(to), people),
+          null => _slot(space.date, from, to),
+        },
+        title: env.l10n.taskBookedTitle(space.place),
+        undoable: card.reservationId != null);
+  }
+
+  /// 成长空间占下了时段：填上任务里记着的申请表内容，授权里写明了约下后交表的就交。
+  /// 交不了（缺栏、须知没确认过、这个事项第一次经助手交）转待确认：任务对话里放一张
+  /// 申请卡，用户补好按「提交申请」。
+  Future<void> _application(AgentTask task, DateTime now, Candidate c, SpaceCandidate space, BookScope scope,
+      Duration from, Duration to, ToolOutput output, ToolContext context) async {
+    final l10n = env.l10n;
+    final matterRef = ((output.data as Map)['application'] as Map)['matter'] as String;
+    final matter = context.refs.get<HallMatter>(matterRef, '事项');
+    final filling = context.fillings.open(matter.id) ?? (throw StateError('占下 ${space.place} 以后没有打开「${matter.name}」'));
+    final appointment = filling.reserveId ?? (throw StateError('「${matter.name}」没带预约号'));
+    final reasons = <String>[];
+    Object? interrupted;
+    // 时段已经占下：此后出什么错都要给用户留一张申请卡（补交或取消），不能只记一次失败。
+    try {
+      final unfilled = await fillFromTask(filling, scope.form);
+      if (unfilled.isNotEmpty) reasons.add(l10n.taskHeldUnfilled(unfilled.join('；')));
+      if (!scope.submitsApplication) reasons.add(l10n.taskHeldNoAuth);
+      if (reasons.isEmpty) {
+        // 只问一次：同一份表第二次 prepare 会照现状交上（只提醒的问题第二次不再拦）。
+        switch (await const HallSubmitTool().prepare(ToolArgs({'matter': matterRef}), context)) {
+          case NoAction(:final output):
+            reasons.addAll(_heldReasons(output));
+          case WriteStep(needsUser: true):
+            reasons.add(l10n.taskHeldFirst);
+          case final WriteStep step:
+            await step.execute();
+            return await _applied(task, now, c, space, from, to, matter.name);
+        }
+      }
+    } on Exception catch (error) {
+      interrupted = error;
+      reasons.add(l10n.taskHeldInterrupted('$error'));
+    } finally {
+      filling.release();
+    }
+    final current = await env.store.get(task.id) ?? task;
+    await env.store.put(current.copyWith(pending: current.pending + 1));
+    final slot = _slot(space.date, from, to);
+    final why = reasons.join(l10n.taskReasonSeparator);
     await env.store.append(task.id, TaskRunEntry(now,
-        headline: env.l10n.taskRunBooked,
-        steps: [(text: env.l10n.taskStepFreed(space.place, '${clockOf(from)}–${clockOf(to)}'), denied: null), (text: env.l10n.taskStepBooked, denied: null)],
-        text: text,
-        note: _note(task, now, [c], encodeToolResult(output.data)),
-        card: BookedRecord(
+        headline: l10n.taskRunHeld,
+        steps: [(text: l10n.taskStepFreed(space.place, '${clockOf(from)}–${clockOf(to)}'), denied: null), (text: l10n.taskStepHeld, denied: null)],
+        text: l10n.taskHeldText(space.place, slot, why),
+        note: _note(task, now, [c], '已占下，申请表「${matter.name}」没有提交：$why'),
+        card: ApplicationRecord(
           place: space.place,
           date: space.date,
           from: from,
           to: to,
-          people: scope.participants.length + 1,
-          reservationId: switch (record) {
-            RoomRecord(:final reservation) => reservation.id,
-            _ => null,
-          },
-          meta: _meta(scope),
-        )));
-    // 锁屏上一眼看清办成了什么（原型）：标题写结果，正文写时间与人数。
-    await _notice(task, now,
-        env.l10n.taskBookedBody('${space.date.month}', space.date.day, '${space.date.weekday}', clockOf(from), clockOf(to), scope.participants.length + 1),
-        title: env.l10n.taskBookedTitle(space.place),
-        undoable: record != null);
+          matterId: matter.id,
+          matter: matter.name,
+          appointmentId: appointment,
+          form: scope.form,
+          reasons: reasons,
+        ),
+        ok: false));
+    await _notice(task, now, l10n.taskHeldBody(why), title: l10n.taskHeldTitle(space.place));
+    if (interrupted is SessionExpired) throw interrupted;
   }
+
+  /// 申请表没交上的原因（hall_submit 挡下的），写给用户。
+  List<String> _heldReasons(ToolOutput output) {
+    final data = output.data as Map;
+    final l10n = env.l10n;
+    final missing = [...?(data['missing'] as List?)?.cast<String>(), ...?(data['missing_attachments'] as List?)?.cast<String>()];
+    final problems = [...?(data['problems'] as List?)?.cast<String>(), ...?(data['warnings'] as List?)?.cast<String>()];
+    final reasons = [
+      if (missing.isNotEmpty) l10n.taskHeldMissing(missing.join(l10n.listSeparator)),
+      if (problems.isNotEmpty) l10n.taskHeldProblems(problems.join(l10n.taskReasonSeparator)),
+      if (output.cards.any((c) => c is DeclarationCard)) l10n.taskHeldDeclare,
+    ];
+    if (reasons.isEmpty) throw StateError('hall_submit 没有提交，也没说缺什么：${encodeToolResult(data)}');
+    return reasons;
+  }
+
+  /// 约下并交上了申请表。备案制的到此约成；审批制的还要等审批。成长空间的预约不给撤销。
+  Future<void> _applied(AgentTask task, DateTime now, Candidate c, SpaceCandidate space, Duration from, Duration to, String matter) async {
+    final l10n = env.l10n;
+    final approval = space.approval == ReserveApproval.approval ? 'yes' : 'no';
+    final slot = _slot(space.date, from, to);
+    await env.store.append(task.id, TaskRunEntry(now,
+        headline: l10n.taskRunApplied,
+        steps: [(text: l10n.taskStepFreed(space.place, '${clockOf(from)}–${clockOf(to)}'), denied: null), (text: l10n.taskStepSubmitted, denied: null)],
+        text: l10n.taskAppliedText(approval, space.place),
+        note: _note(task, now, [c], '已约下并提交「$matter」'),
+        card: BookedRecord(place: space.place, date: space.date, from: from, to: to, meta: matter)));
+    await _notice(task, now, l10n.taskAppliedBody(slot, approval),
+        title: approval == 'yes' ? l10n.taskAppliedTitle(space.place) : l10n.taskBookedTitle(space.place));
+  }
+
+  /// 「12月4日 周五 14:00–16:00」。后台没有载入各语言的日期格式，按数字拼。
+  String _slot(DateTime date, Duration from, Duration to) =>
+      env.l10n.taskSlotBody('${date.month}', date.day, '${date.weekday}', clockOf(from), clockOf(to));
 
   /// 超出授权的一处：不办，做成待确认卡；原范围继续检查。
   Future<void> _outOfScope(AgentTask task, DateTime now, Candidate c, SpaceCandidate space, BookScope scope,
@@ -425,6 +544,7 @@ class TaskRunner {
           to: to,
           meta: _meta(scope),
           allow: allow,
+          community: space.platform == SpacePlatform.community,
         ),
         ok: false));
     await _notice(task, now, text);
@@ -490,20 +610,32 @@ class TaskRunner {
     final open = [for (final a in task.attempts) if (a.done == null) a];
     if (open.isEmpty) return task;
     var done = <String>{};
-    if (task.scope is BookScope) {
+    // 成长空间那一单：约到一半断了，申请表交没交说不准，告诉用户去预约记录里看。
+    final orphans = <ReserveOrder>[];
+    if (task.scope case final BookScope scope) {
       final List<Reservation> records;
+      final List<ReserveOrder> orders;
       try {
-        records = await env.context().data.reservations();
+        final data = env.context().data;
+        records = await data.reservations();
+        orders = scope.platform == SpacePlatform.rooms ? const [] : await data.communityOrders();
       } on SessionExpired {
         rethrow;
       } on Exception catch (error) {
         await _failed(task, now, '$error');
         return null;
       }
-      done = {
-        for (final a in open)
-          if (records.any((r) => a.key.contains(' · ${r.roomName}:${ymd(r.date)}:') || a.key.contains(':${r.roomName}:${ymd(r.date)}:'))) a.key,
-      };
+      for (final a in open) {
+        if (records.any((r) => a.key.contains(' · ${r.roomName}:${ymd(r.date)}:') || a.key.contains(':${r.roomName}:${ymd(r.date)}:'))) {
+          done.add(a.key);
+        }
+        for (final o in orders) {
+          if (o.periods.any((p) => a.key.startsWith('space:${o.resourceName}:${ymd(p.date)}:'))) {
+            done.add(a.key);
+            orphans.add(o);
+          }
+        }
+      }
     }
     final restored = open.where((a) => !done.contains(a.key)).length;
     final next = task.copyWith(
@@ -511,6 +643,11 @@ class TaskRunner {
       attempts: [for (final a in task.attempts) if (a.done == null) a.copyWith(done: done.contains(a.key)) else a],
     );
     await env.store.put(next);
+    for (final o in orphans) {
+      final text = env.l10n.taskReconciledCommunity(o.resourceName, o.statusText);
+      await env.store.append(task.id, TaskRunEntry(now, headline: env.l10n.taskRunReconciled, steps: const [], text: text, note: text, ok: false));
+      await _notice(task, now, text);
+    }
     return next;
   }
 

@@ -194,7 +194,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
       SchedulerBinding.instance.addPostFrameCallback((_) async {
         if (!mounted) return;
         final notifier = ref.read(_chat.notifier)..mainCampus = L10n.of(context).campusMain;
-        await notifier.loadTask();
+        await notifier.loadTask(L10n.of(context));
         if (!mounted) return;
         _endPending = true;
         _wake();

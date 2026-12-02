@@ -500,7 +500,11 @@ class SpaceSearchTool extends AgentTool {
             date: c.date,
             free: c.windows,
             platform: c.platform,
-            needsApproval: approvals[c.resourceId] == ReserveApproval.approval,
+            approval: approvals[c.resourceId],
+            category: switch (c.value) {
+              CommunityLink(:final category) => category,
+              _ => null,
+            },
             people: c.people,
             address: c.address,
             page: c.value,

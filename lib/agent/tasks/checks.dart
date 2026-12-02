@@ -75,7 +75,8 @@ List<Candidate> candidatesOf(String tool, ToolOutput output) {
       };
       return [
         for (final MapEntry(key: ref, :value) in output.items.entries)
-          if (value case SpaceItem(:final place, :final date, :final free) when free.isNotEmpty)
+          if (value case SpaceItem(:final place, :final date, :final free, :final platform, :final category, :final approval)
+              when free.isNotEmpty)
             () {
               final space = SpaceCandidate(
                 ref: ref,
@@ -83,6 +84,9 @@ List<Candidate> candidatesOf(String tool, ToolOutput output) {
                 building: buildings[ref] ?? (throw StateError('space_search 的 candidates 里没有 $ref 的 building')),
                 date: date,
                 free: free,
+                platform: platform,
+                category: category,
+                approval: approval,
               );
               return Candidate(
                 key: space.key,

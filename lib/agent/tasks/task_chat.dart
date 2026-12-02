@@ -6,9 +6,12 @@ library;
 
 import 'dart:async';
 
+import '../../l10n/l10n.dart';
+import '../../systems/hall/hall.dart' show HallFormMatter;
 import '../actions.dart';
 import '../authorization.dart';
 import '../chat.dart';
+import '../hall_filling.dart';
 import '../results.dart';
 import '../tool.dart';
 import '../tools/format.dart';
@@ -16,6 +19,7 @@ import '../tools/space_book.dart';
 import '../tools/space_search.dart';
 import '../views.dart';
 import 'task.dart';
+import 'task_application.dart';
 import 'task_log.dart';
 import 'task_store.dart';
 
@@ -34,13 +38,17 @@ List<ChatMessage> taskHistory(List<TaskLogEntry> log) => [
 /// 由一次后台检查的记录重建它的卡片。[task] 是所属的任务（撤销要把次数退回给它）；
 /// [outcome] 是这张卡后来的结局（见 [TaskCardEntry]），没有为空。卡片上再按的，结局记进
 /// 记录。
-AssistantCard? rebuildCard(
+///
+/// 成长空间申请表待补的那张要带着预约号重新打开表，所以是异步的；打开的表放进
+/// [ToolContext.fillings]，这段对话里助手也能接着填。
+Future<AssistantCard?> rebuildCard(
   TaskRunEntry entry, {
   required AgentTask task,
   required TaskStore store,
   required ToolContext context,
   required CardOutcome? outcome,
-}) {
+  required L10n l10n,
+}) async {
   Future<void> settle(CardOutcome o) => store.append(task.id, TaskCardEntry(context.now, of: entry.at, outcome: o));
   switch (entry.card) {
     case null:
@@ -76,7 +84,7 @@ AssistantCard? rebuildCard(
       );
       if (outcome == CardOutcome.undone) result.state = ActionResultState.undone;
       return ActionResultCard(result);
-    case PendingRecord(:final place, :final building, :final date, :final from, :final to, :final meta, :final allow):
+    case PendingRecord(:final place, :final building, :final date, :final from, :final to, :final meta, :final allow, :final community):
       final scope = task.scope;
       if (scope is! BookScope) throw StateError('待确认的预约所属的任务不是自动预约');
       final pending = PendingAction(
@@ -88,7 +96,13 @@ AssistantCard? rebuildCard(
         run: () async {
           // 现查现约：从放卡片到按下可能过了很久，空位可能没了。
           final search = await const SpaceSearchTool().run(
-            ToolArgs({'date': ymd(date), 'from': clockOf(from), 'to': clockOf(to), 'kind': building}),
+            ToolArgs({
+              'date': ymd(date),
+              'from': clockOf(from),
+              'to': clockOf(to),
+              'platform': community ? '成长空间' : '空间预约',
+              'kind': community ? place : building,
+            }),
             context,
           );
           final ref = [
@@ -130,6 +144,47 @@ AssistantCard? rebuildCard(
           pending.addListener(declined);
       }
       return PendingActionCard(pending);
+    case ApplicationRecord(
+        :final place,
+        :final date,
+        :final from,
+        :final to,
+        :final matterId,
+        :final matter,
+        :final appointmentId,
+        :final form,
+      ):
+      final lines = ['${date.month}月${date.day}日 ${clockOf(from)}–${clockOf(to)}', matter];
+      final describe = '自动任务「${task.name}」占下的 $place ${ymd(date)} ${clockOf(from)}-${clockOf(to)}，申请表「$matter」';
+      if (outcome == CardOutcome.done) {
+        return ActionResultCard(ActionResult(kind: ActionKind.taskBooking, title: place, lines: lines, describe: describe));
+      }
+      final hallMatter = HallFormMatter(id: matterId, name: matter, departments: const [], views: 0, guide: '', pcOnly: false);
+      final HallFilling filling;
+      try {
+        filling = await HallFilling.start(hallMatter, context.data, reserveId: appointmentId, auth: context.auth);
+        // 填不上的栏照样空着，卡片上标着必填，用户补。
+        await fillFromTask(filling, form);
+      } on Exception catch (error) {
+        // 打不开（那一单已取消或过期、连不上）：任务对话照样打开，这张卡写明原因。
+        return ActionResultCard(ActionResult(
+          kind: ActionKind.taskBooking,
+          title: place,
+          lines: [...lines, l10n.taskApplicationReopenFailed('$error')],
+          describe: describe,
+        ));
+      }
+      context.fillings.open(matterId)?.stale = true;
+      context.fillings.add(filling);
+      context.refs.put('m', 'false:$matterId', hallMatter);
+      // 用户在卡片上交上了：待确认的少一项，记下结局。
+      void submitted() {
+        if (filling.state != HallFillState.submitted) return;
+        filling.removeListener(submitted);
+        unawaited(_resolvePending(store, task.id).then((_) => settle(CardOutcome.done)));
+      }
+      filling.addListener(submitted);
+      return HallFillCard(filling, ++filling.version);
     case DoneRecord(:final title, :final lines, :final action):
       return ActionResultCard(ActionResult(
         kind: action == 'join' ? ActionKind.activityJoin : ActionKind.evaluationSubmit,

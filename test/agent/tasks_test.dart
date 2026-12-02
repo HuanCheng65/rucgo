@@ -23,7 +23,15 @@ import 'package:rucgo/systems/booking/booking.dart';
 import 'package:rucgo/systems/booking/booking_site.dart';
 import 'package:rucgo/systems/booking/space_catalog.dart';
 import 'package:rucgo/systems/portal/identity.dart';
+import 'package:rucgo/systems/reserve/reserve.dart';
+import 'package:rucgo/systems/hall/form.dart';
+import 'package:rucgo/systems/hall/form_draft.dart';
+import 'package:rucgo/systems/hall/hall.dart';
+import 'package:rucgo/agent/hall_filling.dart';
+import 'package:rucgo/agent/views.dart' show SpacePlatform;
 
+import '../support/hall_engine.dart';
+import '../support/hall_forms.dart';
 import 'fake_data.dart';
 
 final _day = DateTime(2026, 12, 1);
@@ -125,9 +133,14 @@ class _Budget implements TaskBudget {
 
 /// 跑任务的环境：通知、模型调用都记下来。
 class _Env {
-  _Env(this.spaces, {int budget = 20, this.classEnd}) : budget = _Budget(budget);
+  _Env(this.spaces, {int budget = 20, this.classEnd, FakeData Function()? data, AuthStore? auth})
+      : budget = _Budget(budget),
+        _data = data,
+        auth = auth ?? MemoryAuthStore(const AuthSettings(mode: AuthMode.reversible));
 
   final _Spaces spaces;
+  final FakeData Function()? _data;
+  final AuthStore auth;
   final _Budget budget;
   final store = MemoryTaskStore();
   final notices = <TaskNotice>[];
@@ -140,7 +153,7 @@ class _Env {
 
   TaskRunner runner() => TaskRunner(TaskEnv(
         store: store,
-        context: () => contextWith(spaces.data()),
+        context: () => contextWith((_data ?? spaces.data)(), auth: auth),
         campusSearch: () => throw StateError('不该用到 campus_search'),
         notify: (n) async => notices.add(n),
         budget: budget,
@@ -180,12 +193,23 @@ AgentTask _task({TaskAction action = TaskAction.auto, BookScope? scope, List<Str
       baseline: baseline,
     );
 
-SpaceCandidate _candidate({String building = '明德楼', DateTime? date, List<(Duration, Duration)>? free}) => SpaceCandidate(
+SpaceCandidate _candidate({
+  String building = '明德楼',
+  DateTime? date,
+  List<(Duration, Duration)>? free,
+  SpacePlatform platform = SpacePlatform.rooms,
+  String? category,
+  ReserveApproval? approval,
+}) =>
+    SpaceCandidate(
       ref: 'sp1',
       place: '$building · 305',
       building: building,
       date: date ?? _day,
       free: free ?? const [(Duration(hours: 14), Duration(hours: 17))],
+      platform: platform,
+      category: category,
+      approval: approval,
     );
 
 void main() {
@@ -292,7 +316,7 @@ void main() {
       final run = (await env.store.log('1')).single as TaskRunEntry;
       expect(run.card, isA<BookedRecord>());
       expect(jsonDecode(jsonEncode(run.toJson())), run.toJson());
-      final card = rebuildCard(run, task: task, store: env.store, context: contextWith(spaces.data()), outcome: null) as ActionResultCard;
+      final card = await rebuildCard(run, task: task, store: env.store, context: contextWith(spaces.data()), outcome: null, l10n: env.l10n) as ActionResultCard;
       await card.result.undo!();
       expect(spaces.cancelled, ['n1']);
       final after = (await env.store.get('1'))!;
@@ -320,7 +344,7 @@ void main() {
       // 待确认卡上按「预约」：现查现约，待确认的少一项；授权关的「始终允许」范围来自这一处。
       final record = run.card as PendingRecord;
       expect(record.allow, isNotNull);
-      final card = rebuildCard(run, task: task, store: env.store, context: contextWith(spaces.data()), outcome: null) as PendingActionCard;
+      final card = await rebuildCard(run, task: task, store: env.store, context: contextWith(spaces.data()), outcome: null, l10n: env.l10n) as PendingActionCard;
       await card.action.run();
       expect(spaces.booked, ['1203 14-16']);
       expect((await env.store.get('1'))!.pending, 0);
@@ -407,14 +431,14 @@ void main() {
       await env.runner().run('1');
       final task = (await env.store.get('1'))!;
       final run = (await env.store.log('1')).single as TaskRunEntry;
-      final card = rebuildCard(run, task: task, store: env.store, context: contextWith(spaces.data()), outcome: null) as ActionResultCard;
+      final card = await rebuildCard(run, task: task, store: env.store, context: contextWith(spaces.data()), outcome: null, l10n: env.l10n) as ActionResultCard;
       await card.result.undo!();
       await env.runner().run('1');
       expect(spaces.booked, hasLength(1));
       // 撤销记进记录：重开任务对话时卡片照撤销过的样子重建。
       final outcome = (await env.store.log('1')).whereType<TaskCardEntry>().single;
       expect((outcome.of, outcome.outcome), (run.at, CardOutcome.undone));
-      final rebuilt = rebuildCard(run, task: task, store: env.store, context: contextWith(spaces.data()), outcome: outcome.outcome) as ActionResultCard;
+      final rebuilt = await rebuildCard(run, task: task, store: env.store, context: contextWith(spaces.data()), outcome: outcome.outcome, l10n: env.l10n) as ActionResultCard;
       expect(rebuilt.result.canUndo, false);
     });
 
@@ -424,8 +448,7 @@ void main() {
       await env.store.put(_task());
       await env.runner().run('1');
       final run = (await env.store.log('1')).single as TaskRunEntry;
-      final card = rebuildCard(run, task: (await env.store.get('1'))!, store: env.store, context: contextWith(spaces.data()), outcome: null)
-          as PendingActionCard;
+      final card = await rebuildCard(run, task: (await env.store.get('1'))!, store: env.store, context: contextWith(spaces.data()), outcome: null, l10n: env.l10n) as PendingActionCard;
       card.action.decline();
       await pumpEventQueue();
       expect((await env.store.get('1'))!.pending, 0);
@@ -452,6 +475,199 @@ void main() {
       await env.runner().run('1');
       expect(spaces.booked, isEmpty);
       expect((await env.store.get('1'))!.attempts.single.done, true);
+    });
+  });
+
+  group('成长空间自动预约', () {
+    // 立德公寓 310（小型研讨室，备案制）与 224（团体活动室，审批制），12月1日 20–23 点三格空着。
+    ReserveResource res(int id, String name, String category) => ReserveResource(
+        hallId: 3, id: id, name: name, campus: '中关村校区', building: '东南社区', address: name.split('-').last,
+        capacity: 8, department: '', category: category, daysAhead: (0, 2));
+    ReserveSlot slot(int h) => ReserveSlot(
+        timeId: h, date: _day, label: '$h:00-${h + 1}:00', from: Duration(hours: h), to: Duration(hours: h + 1),
+        status: 1, margin: 1, total: 1, opensOn: null);
+    ReserveResourceDetail detail(int id) => ReserveResourceDetail(
+        id: id, name: '', campus: '', building: '', address: '', capacity: 8, notice: '', subType: 0,
+        needsReason: false, needsTeamSize: false, needsCaptcha: false, rangeType: 'd', daysAhead: (0, 2), slotLimit: 2,
+        relatedMatterId: id == 237 ? 546 : 543,
+        relatedMatterName: id == 237 ? '申请表-小型研讨室（备案制）' : '申请表-大型研讨室（审批制）');
+    HallLaunch launch(HallFormMatter m) => HallLaunch(
+          appId: m.id,
+          name: m.name,
+          forms: [
+            HallLaunchForm(
+              form: parseHallForm(
+                  syntheticForm([
+                    {'key': 'Input_1', 'type': 'dInput', 'label': '用途', 'init': '', 'required': true, 'data': {'value': '0'}},
+                    {'key': 'Input_2', 'type': 'dInput', 'label': '参与人姓名学号', 'init': '', 'required': true, 'data': {'value': '0'}},
+                  ], id: 2001),
+                  const {}),
+              prefill: const {},
+            ),
+          ],
+          submitText: '',
+          successText: '',
+          departId: 1,
+          entry: Uri.parse('https://service.ruc.edu.cn/v2/matter/m_start?id=${m.id}'),
+        );
+
+    late List<ReserveResource> free;
+    late List<String> booked;
+    late List<Map<int, Map<String, Object?>>> submitted;
+    late List<ReserveOrder> orders;
+    setUp(() {
+      free = [res(237, '研讨室-立德公寓310', '小型研讨室')];
+      booked = [];
+      submitted = [];
+      orders = [];
+    });
+
+    FakeData data() => FakeData(
+          reservationList: () async => const [],
+          onSchedule: (_, _) async => const [],
+          resources: () async => free,
+          onSlots: (_, _) async => [slot(20), slot(21), slot(22)],
+          onCommunityDetail: (id) async => detail(id),
+          orders: () async => orders,
+          onBookCommunity: (id, slots) async {
+            booked.add('$id ${[for (final s in slots) s.from.inHours].join(',')}');
+            orders = [ReserveOrder(id: 88, resourceId: id, resourceName: free.firstWhere((r) => r.id == id).name, address: '', periodText: '', statusText: '待提交申请', cancellable: true)];
+            return const ReserveNeedsApplication(88);
+          },
+          onHallLaunch: (m) async => launch(m),
+          onHallDraft: (l) async => HallDraft.start(
+            await startTestEngine(),
+            [for (final f in l.forms) f.form as HallForm],
+            {for (final f in l.forms) (f.form as HallForm).id: f.prefill},
+            appId: l.appId,
+          ),
+          applications: () async => const [],
+          onHallSubmit: (_, payload) async {
+            submitted.add(payload);
+            return HallSubmitOutcome.done;
+          },
+        );
+
+    const check = TaskCheck(tool: 'space_search', args: {'date': '2026-12-01', 'from': '20:00', 'to': '23:00', 'platform': '成长空间'});
+    BookScope scope({Map<String, Object?> form = const {}, List<String> categories = const []}) => BookScope(
+          places: const ['立德公寓'],
+          dates: [_day],
+          from: const Duration(hours: 20, minutes: 30),
+          to: const Duration(hours: 23),
+          minutes: 120,
+          participants: const [],
+          purpose: null,
+          uses: 1,
+          platform: SpacePlatform.community,
+          categories: categories,
+          form: form,
+        );
+    AgentTask task(BookScope s) => AgentTask(
+          id: '1', name: '立德公寓研讨室预约', created: testNow, action: TaskAction.auto, check: check, scope: s,
+          until: _day.add(const Duration(hours: 20)), usesLeft: 1);
+    AuthStore submittedBefore() => MemoryAuthStore(const AuthSettings(mode: AuthMode.reversible, submitted: {546, 543}));
+
+    test('授权里写明约下后交表、内容齐全：约下整格的两小时，交上申请表，通知写结果', () async {
+      final env = _Env(_Spaces(), data: data, auth: submittedBefore());
+      await env.store.put(task(scope(form: {'用途': '排练', '参与人姓名学号': '李四 2023000001'})));
+      await env.runner().run('1');
+      // 时间窗从 20:30 起：按整格约，取 21–23 点。
+      expect(booked, ['237 21,22']);
+      expect(submitted, hasLength(1));
+      expect('${submitted.single}', allOf(contains('排练'), contains('李四 2023000001')));
+      final after = (await env.store.get('1'))!;
+      expect((after.state, after.usesLeft, after.pending), (TaskState.ended, 0, 0));
+      expect(env.notices.single.title, '已预约研讨室-立德公寓310');
+      expect(env.notices.single.body, '12月1日 周二 21:00–23:00 · 已提交申请表');
+      expect(env.notices.single.undoable, false);
+      final run = (await env.store.log('1')).single as TaskRunEntry;
+      expect(run.headline, '发现空位，已约下并提交申请表');
+      expect((run.card as BookedRecord).reservationId, isNull);
+    });
+
+    test('申请表缺栏：占下后不交，转待确认卡；重开任务对话时带着预约号打开那张表，补好按提交', () async {
+      final env = _Env(_Spaces(), data: data, auth: submittedBefore());
+      await env.store.put(task(scope(form: {'用途': '排练'})));
+      await env.runner().run('1');
+      expect(booked, hasLength(1));
+      expect(submitted, isEmpty);
+      final after = (await env.store.get('1'))!;
+      expect(after.pending, 1);
+      expect(env.notices.single.title, '已占下研讨室-立德公寓310');
+      expect(env.notices.single.body, '申请表还缺参与人姓名学号。补好并提交后才算约成。');
+      final run = (await env.store.log('1')).single as TaskRunEntry;
+      final record = run.card as ApplicationRecord;
+      expect((record.matterId, record.appointmentId), (546, 88));
+      expect(record.form, {'用途': '排练'});
+      expect(jsonDecode(jsonEncode(run.toJson())), run.toJson());
+
+      final fillings = HallFillings();
+      addTearDown(fillings.dispose);
+      final context = contextWith(data(), fillings: fillings, auth: env.auth);
+      final card = await rebuildCard(run, task: after, store: env.store, context: context, outcome: null, l10n: env.l10n) as HallFillCard;
+      final filling = card.filling;
+      expect(filling.reserveId, 88);
+      expect(filling.textOf(filling.fieldNamed('用途')), '排练');
+      expect(fillings.open(546), same(filling));
+      expect(context.refs.idOf('m', 'false:546'), isNotNull);
+      await filling.fill(filling.fieldNamed('参与人姓名学号'), '李四 2023000001');
+      await filling.submit();
+      await pumpEventQueue();
+      expect(submitted, hasLength(1));
+      expect((await env.store.get('1'))!.pending, 0);
+      expect((await env.store.log('1')).whereType<TaskCardEntry>().single.outcome, CardOutcome.done);
+    });
+
+    test('这个事项从没经助手交过：照样占下，申请表转待确认，不在后台第一次就交', () async {
+      final env = _Env(_Spaces(), data: data);
+      await env.store.put(task(scope(form: {'用途': '排练', '参与人姓名学号': '李四 2023000001'})));
+      await env.runner().run('1');
+      expect(submitted, isEmpty);
+      expect(env.notices.single.body, startsWith('这个事项第一次由助手提交，要你看过再交'));
+    });
+
+    test('审批制的类别没写进授权不约；写进了才约，通知写「等待审批」', () async {
+      free = [res(285, '团体活动室-立德公寓224', '大型活动室')];
+      final env = _Env(_Spaces(), data: data, auth: submittedBefore());
+      await env.store.put(task(scope(form: {'用途': '排练', '参与人姓名学号': '李四 2023000001'})));
+      await env.runner().run('1');
+      expect(booked, isEmpty);
+      expect(env.notices, isEmpty);
+
+      final env2 = _Env(_Spaces(), data: data, auth: submittedBefore());
+      await env2.store.put(task(scope(form: {'用途': '排练', '参与人姓名学号': '李四 2023000001'}, categories: ['大型活动室'])));
+      await env2.runner().run('1');
+      expect(booked, ['285 21,22']);
+      expect(env2.notices.single.title, '已申请团体活动室-立德公寓224');
+      expect(env2.notices.single.body, '12月1日 周二 21:00–23:00 · 申请表已提交，等待审批');
+    });
+
+    test('平台不对的不约：只授权空间预约时，成长空间空出来与任务无关', () async {
+      final env = _Env(_Spaces(), data: data, auth: submittedBefore());
+      final rooms = BookScope(
+          places: const ['立德公寓'], dates: [_day], from: const Duration(hours: 20), to: const Duration(hours: 23), minutes: 120,
+          participants: const [], purpose: null, uses: 1, platform: SpacePlatform.rooms);
+      await env.store.put(task(rooms));
+      await env.runner().run('1');
+      expect(booked, isEmpty);
+      expect(env.notices, isEmpty);
+    });
+
+    test('整格对齐：从时间窗里最早的整格起，够时长、不超过一次可约的格数；避开课的那格不算', () {
+      final s = scope();
+      final slots = [slot(20), slot(21), slot(22)];
+      const all = [(Duration(hours: 20), Duration(hours: 23))];
+      expect(alignCommunity(s, slots, all, slotLimit: 2), (const Duration(hours: 21), const Duration(hours: 23)));
+      expect(alignCommunity(s, slots, all, slotLimit: 1), isNull);
+      // 21 点那格有课（不在候选的空闲时段里）：凑不出连着的两小时。
+      expect(alignCommunity(s, slots, const [(Duration(hours: 20), Duration(hours: 21)), (Duration(hours: 22), Duration(hours: 23))], slotLimit: 2), isNull);
+    });
+
+    test('认不出审批制还是备案制：这一次不约，按失败记，不当作说过', () {
+      expect(
+        () => matchBooking(scope(), _candidate(building: '立德公寓', platform: SpacePlatform.community, category: '小型研讨室', free: const [(Duration(hours: 20), Duration(hours: 23))])),
+        throwsA(isA<ApprovalUnknown>()),
+      );
     });
   });
 
@@ -566,6 +782,7 @@ void main() {
       'check': {'tool': 'space_search', 'args': _check.args},
       'scope': {
         'kind': 'book',
+        'platform': '空间预约',
         'places': ['明德楼'],
         'dates': ['2026-12-01'],
         'from': '14:00',
@@ -605,7 +822,7 @@ void main() {
       final pending = step.card(PendingConfirm(intent: step.intent)).cards.single as PendingActionCard;
       expect(pending.action.lines, [
         '检查：查12月1日 14:00–17:00的空位，约每 2 小时一次',
-        '执行：自动预约 1 次，明德楼，12月1日 14:00–17:00 内的 2 小时，用途：学习讨论',
+        '执行：自动预约 1 次，空间预约 明德楼，12月1日 14:00–17:00 内的 2 小时，用途：学习讨论',
         '结束：12月1日 14:00',
       ]);
       final out = await step.execute();
@@ -656,6 +873,44 @@ void main() {
       expect(step.consequence, Consequence.irreversible);
       await expectLater(prepare(spaces, {...args, 'check': {'tool': 'grades_search', 'args': {}}}), throwsA(isA<ToolArgumentError>()));
       await expectLater(prepare(spaces, {...args, 'schedule': null}), throwsA(isA<ToolArgumentError>()));
+    });
+
+    test('成长空间：授权写明约下后提交申请表，按撤不回确认；平台必填，用途、参与人写在 form 里', () async {
+      final spaces = _Spaces();
+      final community = {
+        'name': '立德公寓研讨室预约',
+        'action': 'auto',
+        'check': {'tool': 'space_search', 'args': {'date': '2026-12-01', 'from': '20:00', 'to': '23:00', 'platform': '成长空间'}},
+        'scope': {
+          'kind': 'book',
+          'platform': '成长空间',
+          'places': ['立德公寓'],
+          'categories': ['小型研讨室'],
+          'dates': ['2026-12-01'],
+          'from': '20:00',
+          'to': '23:00',
+          'minutes': 120,
+          'form': {'用途': '排练'},
+        },
+      };
+      final step = await prepare(spaces, community) as WriteStep;
+      expect(step.consequence, Consequence.irreversible);
+      expect(step.intent, allOf(contains('成长空间 立德公寓（小型研讨室）'), contains('约下后提交申请表（撤不回）'), contains('用途：排练')));
+      final pending = step.card(PendingConfirm(intent: step.intent)).cards.single as PendingActionCard;
+      expect(pending.action.lines[1], '执行：自动预约 1 次，成长空间 立德公寓（小型研讨室），12月1日 20:00–23:00 内的 2 小时，约下后提交申请表，用途：排练，提交后不能撤回');
+      final scope = community['scope']! as Map;
+      Future<void> refused(Map<String, Object?> change) =>
+          expectLater(prepare(spaces, {...community, 'scope': {...scope, ...change}}), throwsA(isA<ToolArgumentError>()));
+      await refused({'platform': null});
+      await refused({'purpose': '讨论'});
+      await refused({'minutes': 180, 'to': '23:30', 'from': '20:00'});
+      await refused({'categories': ['研讨室']});
+      await expectLater(
+          prepare(spaces, {
+            ...community,
+            'check': {'tool': 'space_search', 'args': {'date': '2026-12-01', 'platform': '空间预约'}},
+          }),
+          throwsA(isA<ToolArgumentError>()));
     });
 
     test('参数不对：检查工具不在名单里、仅通知却给授权范围、预约授权的时间窗放不下时长', () async {

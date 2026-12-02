@@ -117,6 +117,7 @@ final _nav = TodayNav(openCard: () {}, openTimetable: () {});
 
 const _scopeArgs = {
   'kind': 'book',
+  'platform': '空间预约',
   'places': ['明德楼'],
   'dates': ['2026-12-04'],
   'from': '14:00',

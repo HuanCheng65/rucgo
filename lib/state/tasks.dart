@@ -22,6 +22,7 @@ import '../agent/sse.dart';
 import '../l10n/l10n.dart';
 import '../reminders/reminder_plan.dart' show scheduleClassCategory;
 import 'assistant.dart';
+import 'authorization.dart' show authStoreProvider;
 import 'dependencies.dart';
 import 'portal.dart';
 
@@ -128,7 +129,8 @@ Future<void> runTasks(
   final clock = container.read(assistantClockProvider);
   final env = TaskEnv(
     store: store,
-    context: () => ToolContext(data: data, refs: RefTable(), now: clock(), tasks: store),
+    // 授权设置要真的那份：后台交申请表前看须知确认过没有、事项经助手交过没有。
+    context: () => ToolContext(data: data, refs: RefTable(), now: clock(), tasks: store, auth: container.read(authStoreProvider)),
     campusSearch: () => CampusSearchTool(directory: directory),
     notify: notify,
     budget: PrefsTaskBudget(prefs),

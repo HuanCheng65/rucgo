@@ -36,7 +36,12 @@ class TaskCreateTool extends WriteTool {
       'schedule（用户给）：定时的，{"at": "HH:MM", "weekday": 1-7（每周几，不给是每天）, "date": "YYYY-MM-DD"（只一次）}；'
       'action（用户给）：notify 仅通知、review 由你查看后再决定说不说、auto 自动办理。只有用户明确说了要直接办（「帮我约」「直接交」）才是 auto；「告诉我」「提醒我」是 notify 或 review；'
       'message：notify 到点时通知里写的话，按用户的原意；'
-      'scope：auto 的授权范围，一种办理一种写法——预约空间 {"kind": "book", "places": [楼名], "dates": [YYYY-MM-DD], "from": "HH:MM", "to": "HH:MM", "minutes": 时长, "participants": [学号], "purpose": 用途, "uses": 次数}，'
+      'scope：auto 的授权范围，一种办理一种写法——预约空间 {"kind": "book", "platform": "空间预约" 或 "成长空间", "places": [楼名], "dates": [YYYY-MM-DD], "from": "HH:MM", "to": "HH:MM", "minutes": 时长, "participants": [学号], "purpose": 用途, "uses": 次数}，'
+      'platform 必填，照 space_search 的两个平台区分（立德公寓是成长空间，立德楼是空间预约），判断不了先问用户；participants、purpose 只用于空间预约。'
+      '成长空间另有 "categories": [类别]（小型研讨室、大型活动室、党建活动室；不给就不限类别，但审批制的大型活动室、党建活动室只有用户原话明确要约这类才写进来）'
+      '与 "form": {栏目名: 值}（约下后申请表上要填的，如用途、参与人；重复表给各行「列名 → 值」的数组），minutes 最多 120。'
+      '成长空间约下后都要交申请表，任务会在约下后替用户提交，所以建这样的任务按撤不回的操作确认，回答里要说明「约下后会提交申请表」。'
+      'form 里的值只能来自用户的原话或上次填写（这段对话或 <memory> 里有的），不要编；缺的不用问，约下后会转待确认卡由用户补。'
       '报名活动 {"kind": "join", "keyword": 活动名里的字, "kind_name": 类别名, "uses": 次数}，提交评教 {"kind": "evaluation", "batch": 批次名, "courses": [课名]}（要带 schedule）；各项只能来自用户的话或查到的数据，与 space_book、activity_join、evaluation_submit 各参数的来源相同；'
       'until（可推断）：结束时刻 YYYY-MM-DD HH:MM。用户没说时预约类取所约那天的开始前、通知类取 30 天后，并在回答里说明；'
       'replaces（用户要改已有的任务时给）：被改的那个任务的 tk_ 编号（手上没有就先用 task_cancel 不给 task 列出），新任务建好时原任务一并删除；没建成时原任务照旧。'
@@ -104,6 +109,9 @@ class TaskCreateTool extends WriteTool {
       switch (scope!) {
         case BookScope() when check?.tool != 'space_search':
           throw const ToolArgumentError('自动预约的任务要用 space_search 检查');
+        case BookScope(:final platform?)
+            when check!.args['platform'] != null && check.args['platform'] != _platformName(platform):
+          throw const ToolArgumentError('检查查的平台与授权的平台不是同一个');
         case JoinScope() when check?.tool != 'activity_search':
           throw const ToolArgumentError('自动报名的任务要用 activity_search 检查');
         case EvaluationScope() when schedule == null || check != null:
@@ -196,8 +204,12 @@ class TaskCreateTool extends WriteTool {
 
     return WriteStep(
       intent: [_intent(task), if (replaces != null) '建好后删除原任务「${replaces.name}」'].join('；'),
-      // 后果按授权的那个写操作算：自动提交评教撤不回。
-      consequence: scope is EvaluationScope ? Consequence.irreversible : null,
+      // 后果按授权的那个写操作算：自动提交评教撤不回，成长空间约下后提交的申请表也撤不回。
+      consequence: switch (scope) {
+        EvaluationScope() => Consequence.irreversible,
+        BookScope(submitsApplication: true) => Consequence.irreversible,
+        _ => null,
+      },
       execute: create,
       card: (confirm) {
         final pending = PendingAction(
@@ -245,6 +257,28 @@ class TaskCreateTool extends WriteTool {
     final s = ToolArgs(raw);
     switch (s.string('kind')) {
       case 'book':
+        final platform = switch (s.string('platform')) {
+          '成长空间' => SpacePlatform.community,
+          '空间预约' => SpacePlatform.rooms,
+          null => throw const ToolArgumentError('自动预约的授权要给 platform：「空间预约」或「成长空间」，判断不了先问用户'),
+          final other => throw ToolArgumentError('platform 只能是「空间预约」或「成长空间」，收到的是「$other」'),
+        };
+        final community = platform == SpacePlatform.community;
+        final categories = s.strings('categories') ?? const <String>[];
+        final unknown = [for (final c in categories) if (!communityCategories.contains(c)) c];
+        if (unknown.isNotEmpty) throw ToolArgumentError('categories 只能是 ${communityCategories.join('、')}，收到了 ${unknown.join('、')}');
+        final form = switch (raw['form']) {
+          null => const <String, Object?>{},
+          final Map<String, dynamic> m => Map<String, Object?>.from(m),
+          _ => throw const ToolArgumentError('form 应是「栏目名 → 值」的对象'),
+        };
+        if (!community && (categories.isNotEmpty || form.isNotEmpty)) {
+          throw const ToolArgumentError('categories 与 form 只用于成长空间');
+        }
+        if (community && (s.strings('participants')?.isNotEmpty == true || s.string('purpose') != null)) {
+          throw const ToolArgumentError('成长空间没有参与人、用途这两项，申请表上要填的写在 form 里');
+        }
+        if (community && (s.integer('minutes') ?? 0) > 120) throw const ToolArgumentError('成长空间一次最多约 2 小时');
         final dates = [for (final d in s.strings('dates') ?? const <String>[]) ToolArgs({'d': d}).date('d')!];
         final from = s.clock('from'), to = s.clock('to');
         final minutes = s.integer('minutes');
@@ -269,6 +303,9 @@ class TaskCreateTool extends WriteTool {
           participants: s.strings('participants') ?? const [],
           purpose: s.string('purpose'),
           uses: s.integer('uses') ?? 1,
+          platform: platform,
+          categories: categories,
+          form: form,
         );
       case 'join':
         return JoinScope(
@@ -320,6 +357,22 @@ class TaskCreateTool extends WriteTool {
     };
   }
 
+  static String _platformName(SpacePlatform p) => switch (p) {
+        SpacePlatform.community => '成长空间',
+        SpacePlatform.rooms => '空间预约',
+      };
+
+  /// 「成长空间 立德公寓（小型研讨室）」「空间预约 明德楼」。
+  static String _where(BookScope s) => [
+        if (s.platform case final p?) _platformName(p),
+        '${s.places.join('、')}${s.categories.isEmpty ? '' : '（${s.categories.join('、')}）'}',
+      ].join(' ');
+
+  /// 申请表上要填的：「，用途：排练」；没给为空。
+  static String _form(BookScope s) => s.form.isEmpty
+      ? ''
+      : '，${[for (final MapEntry(:key, :value) in s.form.entries) '$key：${value is List ? '${value.length} 行' : value}'].join('，')}';
+
   /// 「2026-12-04」写成「12月4日」；别的写法照原样。
   static String? _day(String? ymdText) {
     final m = ymdText == null ? null : RegExp(r'^\d{4}-(\d{1,2})-(\d{1,2})$').firstMatch(ymdText);
@@ -330,8 +383,9 @@ class TaskCreateTool extends WriteTool {
         (TaskAction.notify, _) => '仅通知${t.message == null ? '' : '：${t.message}'}',
         (TaskAction.review, _) => '由助手查看后通知',
         (TaskAction.auto, final BookScope s) =>
-          '自动预约 ${s.uses} 次，${s.places.join('、')}，${s.describeWindow()}'
-              '${s.participants.isEmpty ? '' : '，和 ${s.participants.join('、')}'}${s.purpose == null ? '' : '，用途：${s.purpose}'}',
+          '自动预约 ${s.uses} 次，${_where(s)}，${s.describeWindow()}'
+              '${s.participants.isEmpty ? '' : '，和 ${s.participants.join('、')}'}${s.purpose == null ? '' : '，用途：${s.purpose}'}'
+              '${s.submitsApplication ? '，约下后提交申请表${_form(s)}，提交后不能撤回' : ''}',
         (TaskAction.auto, final JoinScope s) => '自动报名 ${s.uses} 次：名称含「${s.keyword}」的活动${s.kindName == null ? '' : '（${s.kindName}类）'}',
         (TaskAction.auto, final EvaluationScope s) =>
           '到点提交「${s.batch}」${s.courses.isEmpty ? '所有已保存的课' : s.courses.join('、')}的评教，提交后不能撤回',
@@ -348,8 +402,8 @@ class TaskCreateTool extends WriteTool {
       (TaskAction.notify, _) => '命中后仅通知${t.message == null ? '' : '：${t.message}'}',
       (TaskAction.review, _) => '命中后由助手查看再决定是否通知',
       (TaskAction.auto, final BookScope s) =>
-        '授权后台自动预约 ${s.uses} 次：楼 ${s.places.join('、')}；${s.describeWindow()}；'
-            '参与人 ${s.participants.isEmpty ? '无' : s.participants.join('、')}；用途 ${s.purpose ?? '无'}',
+        '授权后台自动预约 ${s.uses} 次：${_where(s)}；${s.describeWindow()}；'
+            '${s.submitsApplication ? '约下后提交申请表（撤不回）${_form(s)}' : '参与人 ${s.participants.isEmpty ? '无' : s.participants.join('、')}；用途 ${s.purpose ?? '无'}'}',
       (TaskAction.auto, final JoinScope s) =>
         '授权后台自动报名 ${s.uses} 次：活动名含「${s.keyword}」${s.kindName == null ? '' : '，${s.kindName}类'}',
       (TaskAction.auto, final EvaluationScope s) =>

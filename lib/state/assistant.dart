@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../l10n/l10n.dart';
 import '../agent/actions.dart';
 import '../agent/agent_loop.dart';
 import '../agent/assistant_data.dart';
@@ -1042,7 +1043,7 @@ class AssistantChat extends Notifier<ChatState> {
   bool _loaded = false;
 
   /// 任务对话：从记录重建界面与发给模型的历史。打开任务对话时调一次。
-  Future<void> loadTask() async {
+  Future<void> loadTask(L10n l10n) async {
     final id = task;
     if (id == null || _loaded) return;
     _loaded = true;
@@ -1056,21 +1057,29 @@ class AssistantChat extends Notifier<ChatState> {
       refs: _refs,
       now: now,
       tasks: store,
+      fillings: _fillings,
+      auth: ProviderAuthStore(ref),
     );
     final head = TaskCard(TaskHandle(task: found, store: store));
     final outcomes = {for (final e in log) if (e is TaskCardEntry) e.of: e.outcome};
-    final turns = <ChatTurn>[
-      TaskHeadTurn(head),
-      for (final e in log)
-        ...switch (e) {
-          TaskRunEntry() => [TaskRunTurn(e, rebuildCard(e, task: found, store: store, context: context, outcome: outcomes[e.at]))],
-          TaskCardEntry() => const <ChatTurn>[],
-          TaskAskEntry(:final question, :final answer) => [
-              UserTurn(question),
-              ReplyTurn(text: answer, status: ReplyStatus.done),
-            ],
-        },
-    ];
+    final turns = <ChatTurn>[TaskHeadTurn(head)];
+    for (final e in log) {
+      switch (e) {
+        case TaskRunEntry():
+          final card = await rebuildCard(e, task: found, store: store, context: context, outcome: outcomes[e.at], l10n: l10n);
+          turns.add(TaskRunTurn(e, card));
+          // 重新打开的申请表：告诉助手它的编号，用户在这段对话里让补填时接着填这一份。
+          if (card case HallFillCard(:final filling)) {
+            final matter = _refs.idOf('m', 'false:${filling.matter.id}');
+            _unreported.add('任务对话里放着「${filling.matter.name}」的申请卡（事项 $matter，已带着占下的那一单打开）。'
+                '用户要补填时用 hall_fill（matter 为 $matter）填，用户在卡片上按「提交申请」才交；用户不约了，用 booking_cancel 取消那一单。');
+          }
+        case TaskCardEntry():
+          break;
+        case TaskAskEntry(:final question, :final answer):
+          turns.addAll([UserTurn(question), ReplyTurn(text: answer, status: ReplyStatus.done)]);
+      }
+    }
     _hookCards([head, for (final t in turns) if (t case TaskRunTurn(:final AssistantCard card)) card]);
     state = ChatState(turns: turns, history: taskHistory(log));
   }

@@ -20,6 +20,7 @@ import 'dart:convert';
 
 import '../systems/hall/hall.dart';
 import '../systems/portal/notice.dart';
+import '../systems/reserve/reserve.dart' show ReserveApproval;
 import '../systems/visitor/visitor.dart' show VisitorStatus;
 import 'actions.dart';
 import 'campus/session.dart';
@@ -126,7 +127,8 @@ class SpaceItem extends ViewItem {
     required this.date,
     required this.free,
     required this.platform,
-    this.needsApproval = false,
+    this.approval,
+    this.category,
     this.people,
     this.address = '',
     this.swap,
@@ -142,8 +144,15 @@ class SpaceItem extends ViewItem {
   final List<(Duration, Duration)> free;
   final SpacePlatform platform;
 
+  /// 成长空间约下后怎样才算数；空间预约与没取到规则的为空。自动任务按它判断审批制
+  /// 的在不在授权范围里，不认文字。
+  final ReserveApproval? approval;
+
   /// 审批制：约下后要交申请表，审批通过才算约成。
-  final bool needsApproval;
+  bool get needsApproval => approval == ReserveApproval.approval;
+
+  /// 成长空间的类别（小型研讨室、大型活动室、党建活动室）；空间预约为空。
+  final String? category;
 
   /// 容纳人数的写法，如「1-6 人」。成长空间不按人数约时为空。
   final String? people;
