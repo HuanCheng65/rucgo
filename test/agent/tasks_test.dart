@@ -15,6 +15,7 @@ import 'package:rucgo/agent/tasks/task_store.dart';
 import 'package:rucgo/agent/tool.dart';
 import 'package:rucgo/agent/tools/tasks.dart';
 import 'package:rucgo/l10n/l10n.dart';
+import 'package:rucgo/reminders/reminder_plan.dart' show classEndAt;
 import 'package:rucgo/auth/topology.dart' show undergraduateSystem;
 import 'package:rucgo/net/http_client.dart' show SessionExpired;
 import 'package:rucgo/state/evaluation.dart' show EvaluationRound;
@@ -169,7 +170,8 @@ class _Env {
         },
         now: () => now,
         l10n: l10n,
-        classEnd: (_) async => classEnd,
+        // 给了固定的下课时刻就用它；否则按课表，与 App 里同一条规则。
+        classEnd: (at) async => classEnd ?? (sessions == null ? null : classEndAt([for (final s in sessions!) (from: s.from, to: s.to)], at)),
         quietInClass: () => quiet,
         classes: () async => sessions,
         pendingNotices: () async => pending.toList(),

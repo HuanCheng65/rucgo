@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../background/refresh.dart' show planClassTaskBatch;
 import '../../design/components.dart';
 import '../../design/menu.dart';
 import '../../design/page.dart';
@@ -14,7 +15,8 @@ import '../../state/reminders.dart';
 import '../card/card_format.dart';
 import 'settings_widgets.dart';
 
-/// 提醒：各类提醒的开关，按时刻的几类还有提前量。
+/// 通知：App 发的全部通知。最上面「上课期间不通知」对全部通知生效；下面按来源列出各类
+/// 提醒的开关（按时刻的几类还有提前量）与自动任务的通知。
 ///
 /// 余额、电量的阈值不在这里设：它们是磁贴自己的设置，这里只写出此刻用的是多少。
 ///
@@ -45,6 +47,26 @@ class RemindersPage extends ConsumerWidget {
         ref.invalidate(notificationsAllowedProvider);
       }
       await notifier.setOn(kind, on);
+    }
+
+    // 自动任务的通知由任务自己排，开关或「上课期间不通知」变了，相对课表的那些按新
+    // 设置重排。
+    final container = ProviderScope.containerOf(context);
+
+    Future<void> toggleTasks(bool on) async {
+      final scheduler = ref.read(reminderSchedulerProvider);
+      if (on && !scheduler.settings.permissionAsked) {
+        await scheduler.settings.setPermissionAsked();
+        if (!await scheduler.port.enabled()) await scheduler.port.request();
+        ref.invalidate(notificationsAllowedProvider);
+      }
+      await notifier.setTasksOn(on);
+      if (on) await planClassTaskBatch(container);
+    }
+
+    Future<void> toggleQuiet(bool on) async {
+      await notifier.setQuietInClass(on);
+      await planClassTaskBatch(container);
     }
 
     Widget timed(ReminderKind kind, String title) {
@@ -95,6 +117,14 @@ class RemindersPage extends ConsumerWidget {
           if (!allowed)
             _NotificationsOffBanner(
                 asked: ref.read(reminderSchedulerProvider).settings.permissionAsked),
+          SettingsGroup(children: [
+            SettingsSwitchTile(
+              title: l10n.reminderQuietInClass,
+              subtitle: l10n.reminderQuietInClassNote,
+              value: choices.quietInClass,
+              onChanged: toggleQuiet,
+            ),
+          ]),
           SettingsGroup(
             label: l10n.reminderTimedLabel,
             children: [
@@ -133,6 +163,11 @@ class RemindersPage extends ConsumerWidget {
                   value: choices.on[ReminderKind.applications]!,
                   onChanged: (v) => toggle(ReminderKind.applications, v),
                 ),
+              ),
+              SettingsSwitchTile(
+                title: l10n.reminderTasks,
+                value: choices.tasksOn,
+                onChanged: toggleTasks,
               ),
             ],
           ),

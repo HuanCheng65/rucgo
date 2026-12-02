@@ -2,23 +2,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../agent/tasks/task.dart';
+import '../../design/components.dart';
 import '../../design/page.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
-import '../../reminders/reminder_plan.dart';
-import '../../state/reminders.dart';
 import '../../state/tasks.dart';
 import '../async_view.dart';
 import '../booking/room_timeline.dart' show clockText;
-import '../settings/reminders_page.dart';
 import '../settings/settings_widgets.dart';
 import '../today/tiles/tile_specs.dart';
 import 'assistant_page.dart';
 
-/// 「自动任务」（原型第 5 屏）：进行中（用户建的）、默认（原有的提醒，标「系统」，点开
-/// 是原来的提醒页，在那里开关、改提前量）、已结束，以及两项设置。入口在助手设置里，
-/// 与「授权」并列；任务卡上的「修改」也到这里。
+/// 「自动任务」：Remi 建的任务（进行中、已结束）与每日后台模型调用上限。入口在 Remi
+/// 的设置里。原有的提醒与「上课期间不通知」在设置 › 通知。
 class TasksPage extends ConsumerWidget {
   const TasksPage({super.key});
 
@@ -30,14 +27,8 @@ class TasksPage extends ConsumerWidget {
     final l10n = L10n.of(context);
     final tasks = ref.watch(tasksProvider);
     final settings = ref.watch(taskSettingsProvider);
-    final choices = ref.watch(reminderChoicesProvider);
-    final shown = ref.watch(shownReminderKindsProvider);
     // 从设置进来时没有外壳的标签页可切；任务对话里的课表、校园卡入口那时不切标签页。
     final nav = TodayNavScope.maybeOf(context) ?? TodayNav(openCard: () {}, openTimetable: () {});
-    void reminders([ReminderKind? focus]) =>
-        Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => RemindersPage(focus: focus)));
-    String onOff(ReminderKind kind, String on) => choices.on[kind]! ? on : l10n.taskReminderOff;
-    final others = [for (final k in shown) if (!_featured.contains(k)) k];
 
     return Scaffold(
       body: RucPage(
@@ -53,6 +44,11 @@ class TasksPage extends ConsumerWidget {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (active.isEmpty && ended.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: Gap.xxl),
+                      child: RucMessage(text: l10n.tasksEmpty, detail: l10n.tasksEmptyNote),
+                    ),
                   if (active.isNotEmpty)
                     SettingsGroup(
                       label: l10n.tasksActive,
@@ -66,39 +62,6 @@ class TasksPage extends ConsumerWidget {
                           ),
                       ],
                     ),
-                  SettingsGroup(
-                    label: l10n.tasksDefault,
-                    children: [
-                      if (shown.contains(ReminderKind.classes))
-                        SettingsTile(
-                          title: l10n.taskReminderClasses,
-                          subtitle: onOff(ReminderKind.classes, l10n.taskReminderLead(_lead(l10n, choices.lead[ReminderKind.classes]!))),
-                          trailing: const _SystemPill(),
-                          onTap: () => reminders(ReminderKind.classes),
-                        ),
-                      if (shown.contains(ReminderKind.grades))
-                        SettingsTile(
-                          title: l10n.taskReminderGrades,
-                          subtitle: onOff(ReminderKind.grades, l10n.taskReminderOn),
-                          trailing: const _SystemPill(),
-                          onTap: () => reminders(ReminderKind.grades),
-                        ),
-                      SettingsTile(
-                        title: l10n.taskReminderMoney,
-                        subtitle: choices.on[ReminderKind.balance]! || choices.on[ReminderKind.power]!
-                            ? l10n.taskReminderOn
-                            : l10n.taskReminderOff,
-                        trailing: const _SystemPill(),
-                        onTap: () => reminders(ReminderKind.power),
-                      ),
-                      if (others.isNotEmpty)
-                        SettingsTile(
-                          title: l10n.taskRemindersMore(others.length),
-                          subtitle: [for (final k in others) _kindName(l10n, k)].join(l10n.listSeparator),
-                          onTap: reminders,
-                        ),
-                    ],
-                  ),
                   if (ended.isNotEmpty)
                     SettingsGroup(
                       label: l10n.tasksEnded,
@@ -114,12 +77,6 @@ class TasksPage extends ConsumerWidget {
                   SettingsGroup(
                     label: l10n.tasksSettings,
                     children: [
-                      SettingsSwitchTile(
-                        title: l10n.tasksQuietInClass,
-                        subtitle: l10n.tasksQuietInClassNote,
-                        value: settings.quietInClass,
-                        onChanged: ref.read(taskSettingsProvider.notifier).setQuietInClass,
-                      ),
                       SettingsTile(
                         title: l10n.tasksBudget,
                         subtitle: l10n.tasksBudgetNote(settings.usedToday),
@@ -136,22 +93,6 @@ class TasksPage extends ConsumerWidget {
       ),
     );
   }
-
-  /// 默认组里单独列一行的几类，其余合进「其他 N 项」。
-  static const _featured = {ReminderKind.classes, ReminderKind.grades, ReminderKind.balance, ReminderKind.power};
-
-  static String _lead(L10n l10n, Duration d) =>
-      d.inHours >= 1 && d.inMinutes % 60 == 0 ? l10n.reminderLeadHours(d.inHours) : l10n.reminderLeadMinutes(d.inMinutes);
-
-  static String _kindName(L10n l10n, ReminderKind k) => switch (k) {
-        ReminderKind.classes => l10n.taskReminderClasses,
-        ReminderKind.reservations => l10n.taskReminderReservations,
-        ReminderKind.activities => l10n.taskReminderActivities,
-        ReminderKind.balance || ReminderKind.power => l10n.taskReminderMoney,
-        ReminderKind.grades => l10n.taskReminderGrades,
-        ReminderKind.applications => l10n.taskReminderApplications,
-        ReminderKind.exams => l10n.taskReminderExams,
-      };
 
   /// 「自动预约 · 下次检查 18:40 · 12月4日 12:00 结束」。
   static String _meta(L10n l10n, AgentTask t) {
@@ -220,14 +161,6 @@ class _Pill extends StatelessWidget {
             : (l10n.taskRunning, c.positive, c.positive.withValues(alpha: 0.14));
     return _PillBox(text: text, fg: fg, bg: bg);
   }
-}
-
-class _SystemPill extends StatelessWidget {
-  const _SystemPill();
-
-  @override
-  Widget build(BuildContext context) =>
-      _PillBox(text: L10n.of(context).taskSystem, fg: context.colors.textSecondary, bg: context.colors.surfaceMuted);
 }
 
 class _PillBox extends StatelessWidget {

@@ -66,10 +66,18 @@ abstract final class ReminderKeys {
   /// 哪一天发过「需要重新登录」「需要完成身份验证」（形如 2026-11-30），一天只发一次。
   static const signInNoticed = 'reminder.signInNoticed';
 
+  /// 上课期间不通知：对 App 发的全部通知（各类提醒与自动任务）都生效。
+  static const quietInClass = 'reminder.quietInClass';
+
+  /// 自动任务（Remi 建的任务）发不发通知。
+  static const tasksOn = 'reminder.tasks.on';
+
   static final all = {
     for (final kind in ReminderKind.values) ...[on(kind), lead(kind), alerted(kind)],
     permissionAsked,
     signInNoticed,
+    quietInClass,
+    tasksOn,
   };
 }
 
@@ -92,6 +100,14 @@ class ReminderSettings {
   }
 
   bool get permissionAsked => _prefs.getBool(ReminderKeys.permissionAsked) ?? false;
+
+  bool get quietInClass => _prefs.getBool(ReminderKeys.quietInClass) ?? true;
+
+  Future<void> setQuietInClass(bool on) => _prefs.setBool(ReminderKeys.quietInClass, on);
+
+  bool get tasksOn => _prefs.getBool(ReminderKeys.tasksOn) ?? true;
+
+  Future<void> setTasksOn(bool on) => _prefs.setBool(ReminderKeys.tasksOn, on);
 
   bool alerted(ReminderKind kind) => _prefs.getBool(ReminderKeys.alerted(kind)) ?? false;
 

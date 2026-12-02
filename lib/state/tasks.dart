@@ -1,4 +1,5 @@
-/// 自动任务：存哪、设置（上课期间不通知、每日后台模型调用上限）、怎么跑。
+/// 自动任务：存哪、设置（每日后台模型调用上限）、怎么跑。「上课期间不通知」与任务通知的
+/// 开关在提醒的设置里（设置 › 通知）。
 ///
 /// 前台打开 App 时与后台每两小时各跑一遍（见 `background/refresh.dart`），两边用同一
 /// 段 [runTasks]。
@@ -20,7 +21,7 @@ import '../agent/tools/campus_search.dart';
 import '../agent/tools/format.dart';
 import '../agent/sse.dart';
 import '../l10n/l10n.dart';
-import '../reminders/reminder_plan.dart' show scheduleClassCategory;
+import '../reminders/reminder_plan.dart' show classEndAt, classSpans, scheduleClassCategory;
 import 'assistant.dart';
 import 'authorization.dart' show authStoreProvider;
 import 'dependencies.dart';
@@ -28,13 +29,12 @@ import 'portal.dart';
 
 /// 存在设置里的几项。
 abstract final class TaskKeys {
-  static const quietInClass = 'tasks.quietInClass';
   static const budget = 'tasks.budget';
 
   /// 今天用了几次：存成「2026-12-02 3」。
   static const used = 'tasks.used';
 
-  static const all = {quietInClass, budget, used};
+  static const all = {budget, used};
 }
 
 /// 每日后台模型调用上限的默认值。
@@ -57,9 +57,8 @@ final tasksProvider = FutureProvider.autoDispose<List<AgentTask>>(
 
 /// 自动任务页的设置。
 class TaskSettings {
-  const TaskSettings({required this.quietInClass, required this.budget, required this.usedToday});
+  const TaskSettings({required this.budget, required this.usedToday});
 
-  final bool quietInClass;
   final int budget;
   final int usedToday;
 }
@@ -73,21 +72,15 @@ class TaskSettingsNotifier extends Notifier<TaskSettings> {
   TaskSettings build() {
     final prefs = ref.watch(preferencesProvider);
     return TaskSettings(
-      quietInClass: prefs.getBool(TaskKeys.quietInClass) ?? true,
       budget: prefs.getInt(TaskKeys.budget) ?? defaultTaskBudget,
       usedToday: PrefsTaskBudget(prefs).usedOn(DateTime.now()),
     );
   }
 
-  Future<void> setQuietInClass(bool on) async {
-    await _prefs.setBool(TaskKeys.quietInClass, on);
-    state = TaskSettings(quietInClass: on, budget: state.budget, usedToday: state.usedToday);
-  }
-
   Future<void> setBudget(int budget) async {
     if (!taskBudgets.contains(budget)) throw ArgumentError('$budget 不是可选的上限');
     await _prefs.setInt(TaskKeys.budget, budget);
-    state = TaskSettings(quietInClass: state.quietInClass, budget: budget, usedToday: state.usedToday);
+    state = TaskSettings(budget: budget, usedToday: state.usedToday);
   }
 }
 
@@ -114,6 +107,9 @@ class PrefsTaskBudget implements TaskBudget {
 /// 自动任务的通知编号：2000000 起，与提醒的各段（到 900000 为止）分开。同一个任务的
 /// 新通知盖掉旧的。
 int taskNoticeId(String taskId) => 2000000 + (int.parse(taskId) ~/ 1000) % 1000000;
+
+/// 自动任务的通知：各任务那一个（200 万段）与相对课表的各次（300 万段）。
+bool isTaskNoticeId(int id) => id >= 2000000 && id < TaskRunner.classNoticeBase + TaskRunner.classNoticeRange;
 
 /// 自动任务对外的几个口子：发通知、看排着的通知、撤通知、到点叫醒。前台后台各给各的。
 class TaskOutlet {
@@ -154,7 +150,8 @@ Future<TaskEnv> _env(ProviderContainer container, TaskOutlet outlet, L10n l10n) 
     now: clock,
     l10n: l10n,
     classEnd: (at) => _classEnd(container, at),
-    quietInClass: () => prefs.getBool(TaskKeys.quietInClass) ?? true,
+    // 与提醒共用一个开关，存在提醒的设置里。
+    quietInClass: () => container.read(reminderSchedulerProvider).settings.quietInClass,
     classes: () => _classes(container),
     pendingNotices: outlet.pendingNotices,
     cancelNotice: outlet.cancelNotice,
@@ -176,18 +173,11 @@ Future<List<ClassSession>?> _classes(ProviderContainer c) async {
   ];
 }
 
-/// 这一刻在上课的话，那节课几点下课。课表取缓存（不为这个去取数）；取不到就当不在上课。
+/// 这一刻在上课的话，那节课几点下课（与提醒同一条规则，见 [classEndAt]）。课表取缓存
+/// （不为这个去取数）；取不到就当不在上课。
 Future<DateTime?> _classEnd(ProviderContainer c, DateTime at) async {
   final outlook = c.read(scheduleOutlookProvider).value;
-  if (outlook == null) return null;
-  for (final day in outlook.days) {
-    for (final e in day.events) {
-      if (e.categoryId == scheduleClassCategory && !e.allDay && !at.isBefore(e.from) && at.isBefore(e.to)) {
-        return e.to;
-      }
-    }
-  }
-  return null;
+  return outlook == null ? null : classEndAt(classSpans(outlook.days), at);
 }
 
 /// 由助手查看：用这个任务的对话（只留文字）加一段 `<task_run>` 问模型，只给只读工具。

@@ -102,8 +102,8 @@ void main() {
     expect(find.text('在别处'), findsOneWidget);
     expect(_label('考试提醒'), findsOneWidget);
     expect(_label('提醒设置'), findsOneWidget);
-    expect(find.text('考试安排页右上角 · 设置 › 提醒'), findsOneWidget);
-    expect(find.text('设置 › 提醒'), findsOneWidget);
+    expect(find.text('考试安排页右上角 · 设置 › 通知'), findsOneWidget);
+    expect(find.text('设置 › 通知'), findsOneWidget);
     expect(_label('助手'), findsNothing);
   });
 

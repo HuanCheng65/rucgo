@@ -284,6 +284,46 @@ void main() {
           DateTime(2026, 12, 2, 9, 30));
     });
 
+    test('上课期间不通知：落在课上的推到下课，改了设置按时刻的全部重排', () async {
+      final port = FakeNotifications();
+      final scheduler = _scheduler(port, MemoryPrefs());
+      await scheduler.setOn(ReminderKind.classes, false);
+      // 12月1日 13:30–15:10 有课；14:00 的预约提前 30 分钟是 13:30——上课那一刻不算课上；
+      // 15:00 的预约提前 30 分钟是 14:30，在课上，推到 15:10。
+      await scheduler.syncClasses([
+        ScheduleDay(day: DateTime(2026, 12, 1), events: [
+          _event('并行计算01', DateTime(2026, 12, 1, 13, 30), DateTime(2026, 12, 1, 15, 10)),
+        ]),
+      ], const {});
+      await scheduler.syncReservations([
+        _reservation('a', DateTime(2026, 12, 1), 14),
+        _reservation('b', DateTime(2026, 12, 1), 15),
+      ]);
+      expect([for (final r in port.pending.values) r.at]..sort(),
+          [DateTime(2026, 12, 1, 13, 30), DateTime(2026, 12, 1, 15, 10)]);
+
+      await scheduler.setQuietInClass(false);
+      expect([for (final r in port.pending.values) r.at]..sort(),
+          [DateTime(2026, 12, 1, 13, 30), DateTime(2026, 12, 1, 14, 30)]);
+    });
+
+    test('上课期间不通知：立即发的此刻在上课就排到下课；关掉那一类连同撤掉', () async {
+      final port = FakeNotifications();
+      final scheduler = _scheduler(port, MemoryPrefs());
+      await scheduler.syncClasses([
+        ScheduleDay(day: now, events: [
+          _event('并行计算01', now.subtract(const Duration(minutes: 20)), now.add(const Duration(minutes: 30))),
+        ]),
+      ], const {});
+      await scheduler.checkPower(6, 10);
+      expect(port.shown, isEmpty);
+      final deferred = port.pending.values.where((r) => r.kind == ReminderKind.power).single;
+      expect(deferred.at, now.add(const Duration(minutes: 30)));
+
+      await scheduler.setOn(ReminderKind.power, false);
+      expect(port.pending.values.where((r) => r.kind == ReminderKind.power), isEmpty);
+    });
+
     test('挨着的两次取数不交错：最后剩下的是后一次的', () async {
       final port = FakeNotifications();
       final scheduler = _scheduler(port, MemoryPrefs());

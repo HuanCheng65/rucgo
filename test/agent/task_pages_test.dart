@@ -354,7 +354,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('自动任务页（原型第 5 屏）：进行中、默认（标「系统」）、设置', (tester) async {
+  testWidgets('自动任务页：只放 Remi 建的任务与调用上限；没有提醒、没有「上课期间不通知」', (tester) async {
     final spaces = _Spaces();
     final store = MemoryTaskStore();
     await store.put(_task().copyWith(pending: 1));
@@ -363,11 +363,20 @@ void main() {
     expect(find.text('进行中'), findsOneWidget);
     expect(find.text('明德楼研讨室空位预约'), findsOneWidget);
     expect(find.text('1 项待确认'), findsOneWidget);
-    expect(find.text('上课提醒'), findsOneWidget);
-    expect(find.text('系统'), findsWidgets);
-    expect(find.text('上课期间不通知'), findsOneWidget);
+    expect(find.text('上课提醒'), findsNothing);
+    expect(find.text('系统'), findsNothing);
+    expect(find.text('上课期间不通知'), findsNothing);
     expect(find.text('每日后台模型调用上限'), findsOneWidget);
     expect(find.text('20 次'), findsOneWidget);
+    expect(find.text('暂无自动任务'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('自动任务页：没有任务时写一句怎么建', (tester) async {
+    await _show(tester, const TasksPage(), spaces: _Spaces(), store: MemoryTaskStore());
+    expect(find.text('暂无自动任务'), findsOneWidget);
+    expect(find.textContaining('任务会显示在这里'), findsOneWidget);
+    expect(find.text('每日后台模型调用上限'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

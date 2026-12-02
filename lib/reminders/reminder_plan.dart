@@ -217,12 +217,31 @@ class Reminder {
   final String body;
   final ReminderTarget target;
 
+  /// 同一条，改到 [at] 响（上课期间推到下课）。
+  Reminder movedTo(DateTime at) =>
+      Reminder(id: id, kind: kind, at: at, title: title, body: body, target: target, actions: actions);
+
   @override
   String toString() => 'Reminder($id, $kind, $at, $title / $body)';
 }
 
 /// 课表在日程里的分类，见 [ScheduleEvent.categoryId]。
 const scheduleClassCategory = -2;
+
+/// 一节课的起止。
+typedef ClassSpan = ({DateTime from, DateTime to});
+
+/// 日程里的课（不含全天的）。
+List<ClassSpan> classSpans(Iterable<ScheduleDay> days) => [
+      for (final day in days)
+        for (final e in day.events)
+          if (e.categoryId == scheduleClassCategory && !e.allDay) (from: e.from, to: e.to),
+    ];
+
+/// 「上课期间不通知」：[at] 落在某节课当中时，那节课下课的时刻；不在课上为空。上课
+/// 那一刻不算在课上——「课前 0 分钟」就是那一刻，推到下课就错过了。
+DateTime? classEndAt(Iterable<ClassSpan> classes, DateTime at) =>
+    classes.where((c) => at.isAfter(c.from) && at.isBefore(c.to)).firstOrNull?.to;
 
 String _clock(DateTime at) => DateFormat('HH:mm').format(at);
 

@@ -50,6 +50,22 @@ class ReminderScheduler {
   /// 最近取到的日程里接下来的第一节课。问通知权限的面板拿它举例。
   ({DateTime at, String course})? nextClass;
 
+  /// 最近取到的日程里的课，「上课期间不通知」按它推迟。还没取到时不推迟。
+  List<ClassSpan> _classes = const [];
+
+  /// 开着「上课期间不通知」时，落在课上的推到那节课下课。
+  Reminder _quiet(Reminder r, DateTime at) {
+    final end = settings.quietInClass ? classEndAt(_classes, at) : null;
+    return end == null ? r.movedTo(at) : r.movedTo(end);
+  }
+
+  /// 现在就该发的：此刻在上课（且开着「上课期间不通知」）就排到下课，否则立即弹出。
+  Future<void> _deliver(Reminder r, L10n l10n) {
+    final now = _clock();
+    final end = settings.quietInClass ? classEndAt(_classes, now) : null;
+    return end == null ? port.show(r, l10n) : port.schedule(r.movedTo(end), l10n);
+  }
+
   /// 通知用的语言，自动任务的通知也用它。
   L10n get l10n => _l10n;
 
@@ -84,13 +100,14 @@ class ReminderScheduler {
         if (!on) return;
         final l10n = _l10n;
         for (final r in plan!(l10n, settings.lead(kind), _clock())) {
-          await port.schedule(r, l10n);
+          await port.schedule(_quiet(r, r.at), l10n);
         }
       });
 
   Future<void> syncClasses(List<ScheduleDay> days, Map<String, String> courseNames) {
     _latest[ReminderKind.classes] = (l10n, lead, now) =>
         planClasses(l10n: l10n, days: days, courseNames: courseNames, lead: lead, now: now);
+    _classes = classSpans(days);
     final now = _clock();
     nextClass = days
         .expand((d) => d.events)
@@ -100,7 +117,20 @@ class ReminderScheduler {
     if (!settings.permissionAsked && ReminderKind.values.any(settings.isOn)) {
       permissionPromptDue.value = true;
     }
-    return _replan(ReminderKind.classes);
+    // 课变了，别的几类推到哪节下课也跟着变：按时刻的全部重排。
+    return _replanTimed();
+  }
+
+  Future<void> _replanTimed() async {
+    for (final kind in ReminderKind.values) {
+      if (kind.timed) await _replan(kind);
+    }
+  }
+
+  /// 改了「上课期间不通知」：按时刻的提醒全部按新设置重排。自动任务的由调用方重排。
+  Future<void> setQuietInClass(bool on) async {
+    await settings.setQuietInClass(on);
+    await _replanTimed();
   }
 
   Future<void> syncReservations(List<Reservation> records) {
@@ -151,7 +181,7 @@ class ReminderScheduler {
         // 取到时还低，照样该提醒。
         if (step.notify && await port.enabled()) {
           final l10n = _l10n;
-          await port.show(reminder(l10n, _clock()), l10n);
+          await _deliver(reminder(l10n, _clock()), l10n);
           await settings.setAlerted(kind, true);
         } else if (step.alerted != settings.alerted(kind)) {
           await settings.setAlerted(kind, step.alerted);
@@ -168,7 +198,7 @@ class ReminderScheduler {
         if (!settings.isOn(ReminderKind.grades)) return true;
         if (!await port.enabled()) return false;
         final l10n = _l10n;
-        await port.show(gradesReminder(l10n, courses: courses, now: _clock()), l10n);
+        await _deliver(gradesReminder(l10n, courses: courses, now: _clock()), l10n);
         return true;
       });
 
@@ -179,7 +209,7 @@ class ReminderScheduler {
         if (!settings.isOn(ReminderKind.applications)) return true;
         if (!await port.enabled()) return false;
         final l10n = _l10n;
-        await port.show(applicationsReminder(l10n, results: results, now: _clock()), l10n);
+        await _deliver(applicationsReminder(l10n, results: results, now: _clock()), l10n);
         return true;
       });
 
@@ -189,7 +219,7 @@ class ReminderScheduler {
         if (!settings.isOn(ReminderKind.applications)) return true;
         if (!await port.enabled()) return false;
         final l10n = _l10n;
-        await port.show(repairsReminder(l10n, tickets: tickets, now: _clock()), l10n);
+        await _deliver(repairsReminder(l10n, tickets: tickets, now: _clock()), l10n);
         return true;
       });
 
@@ -211,7 +241,13 @@ class ReminderScheduler {
   /// 提醒页改了开关或提前量。
   Future<void> setOn(ReminderKind kind, bool on) async {
     await settings.setOn(kind, on);
-    if (kind.timed) await _replan(kind);
+    if (kind.timed) return _replan(kind);
+    // 立即发的几类在课上时排到了下课：关掉时那些也撤掉。
+    if (!on) {
+      for (final id in await port.pendingIds()) {
+        if (kind.owns(id)) await port.cancel(id);
+      }
+    }
   }
 
   /// 又能取到数据了（重新登录、验证过了）：下次再失效当天也照样提醒。

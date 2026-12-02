@@ -168,7 +168,7 @@ void main() {
     expect(find.text('搜索'), findsOneWidget);
     expect(find.text('某某'), findsOneWidget);
     expect(find.text('学生 · 信息学院'), findsOneWidget);
-    for (final title in ['提醒', '日历同步', '桌面小组件', '今天', 'Remi', '校园卡', '外观', '语言', '存储空间', '关于 RUCGo']) {
+    for (final title in ['通知', '日历同步', '桌面小组件', '今天', 'Remi', '校园卡', '外观', '语言', '存储空间', '关于 RUCGo']) {
       expect(find.text(title), findsOneWidget, reason: title);
     }
     // 退出登录、调试、安全与隐私都不在首页了。
@@ -178,9 +178,9 @@ void main() {
     expect(find.text('DeepSeek · deepseek-flash'), findsOneWidget);
     expect(find.text('跟随系统'), findsNWidgets(2));
     expect(find.text('3.8 MB'), findsOneWidget);
-    // 提醒默认开着上课、考试、预约、活动、电量、申请有结果六项，余额低默认关；这个
-    // 身份是研究生，还有新成绩一项。
-    expect(find.text('已开启 7 项'), findsOneWidget);
+    // 通知默认开着上课、考试、预约、活动、电量、申请有结果、自动任务七项，余额低默认
+    // 关；这个身份是研究生，还有新成绩一项。
+    expect(find.text('已开启 8 项'), findsOneWidget);
     expect(find.text('1.0.0'), findsOneWidget);
     expect(find.byType(Switch), findsNothing);
   });
@@ -223,7 +223,7 @@ void main() {
       await show(tester);
       await tester.enterText(find.byType(TextField), '显示内容');
       await tester.pumpAndSettle();
-      expect(find.text('提醒'), findsNothing);
+      expect(find.text('通知'), findsNothing);
       expect(find.text('某某'), findsNothing);
       expect(find.text('显示内容'), findsWidgets);
       expect(find.text('今天'), findsOneWidget);
@@ -251,7 +251,7 @@ void main() {
       expect(find.text('无匹配的设置项'), findsOneWidget);
       await tester.enterText(find.byType(TextField), '');
       await tester.pumpAndSettle();
-      expect(find.text('提醒'), findsOneWidget);
+      expect(find.text('通知'), findsOneWidget);
     });
 
     testWidgets('索引里的每一项都能跳到所在的页并找到那一行', (tester) async {

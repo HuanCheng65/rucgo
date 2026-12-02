@@ -90,6 +90,7 @@ List<SettingsEntry> settingsIndex(L10n l10n, T Function<T>(ProviderListenable<T>
     SettingsEntry(l10n.meIdentities, [l10n.settingsAccount], page: AccountPage.new),
     SettingsEntry(l10n.meSignOut, [l10n.settingsAccount], page: AccountPage.new),
     ...page(reminders, RemindersPage.new, [
+      l10n.reminderQuietInClass,
       l10n.reminderClasses,
       l10n.reminderExams,
       l10n.reminderReservations,
@@ -98,6 +99,7 @@ List<SettingsEntry> settingsIndex(L10n l10n, T Function<T>(ProviderListenable<T>
       l10n.reminderPower,
       if (graduate) l10n.reminderGrades,
       l10n.reminderApplications,
+      l10n.reminderTasks,
     ]),
     ...page([l10n.calendarSettingsTitle], CalendarSyncPage.new, [
       l10n.calendarSyncSwitch,

@@ -89,7 +89,7 @@ class TaskEnv {
   final DateTime Function() now;
   final L10n l10n;
 
-  /// [at] 这一刻在上课的话，那节课几点下课；不在上课为空。
+  /// [at] 这一刻在上课的话，那节课几点下课；不在上课为空。上课那一刻不算在课上。
   final Future<DateTime?> Function(DateTime at) classEnd;
 
   /// 上课期间不通知。
@@ -331,9 +331,7 @@ class TaskRunner {
       while (!taken.add(id)) {
         id = classNoticeBase + (id - classNoticeBase + 1) % classNoticeRange;
       }
-      // 上课期间不通知：按手上这份课表看，正好上课那一刻不算在课上（「课前」0 分钟就是
-      // 那一刻，推到下课就错过了）。
-      final end = env.quietInClass() ? sessions.where((s) => at.isAfter(s.from) && at.isBefore(s.to)).firstOrNull?.to : null;
+      final end = env.quietInClass() ? await env.classEnd(at) : null;
       await env.notify(TaskNotice(task: task, title: task.name, body: message, at: end ?? at, id: id));
       planned.add(PlannedNotice(at, id));
     }

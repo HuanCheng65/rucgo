@@ -213,15 +213,19 @@ Future<void> planClassTaskBatch(ProviderContainer c) async {
 final taskWakeProvider = Provider<Future<void> Function(DateTime at)>((ref) => scheduleTaskWake, name: 'taskWake');
 
 TaskOutlet _taskOutlet(ProviderContainer c, ReminderScheduler scheduler) => TaskOutlet(
-      notify: (n) => scheduler.port.showTask(
-        id: n.id ?? taskNoticeId(n.task.id),
-        taskId: n.task.id,
-        title: n.title,
-        body: n.body,
-        undoable: n.undoable,
-        at: n.at,
-        l10n: scheduler.l10n,
-      ),
+      // 设置 › 通知里关了自动任务：任务照跑、照记进任务对话，只是不发通知。
+      notify: (n) async {
+        if (!scheduler.settings.tasksOn) return;
+        await scheduler.port.showTask(
+          id: n.id ?? taskNoticeId(n.task.id),
+          taskId: n.task.id,
+          title: n.title,
+          body: n.body,
+          undoable: n.undoable,
+          at: n.at,
+          l10n: scheduler.l10n,
+        );
+      },
       pendingNotices: scheduler.port.pendingIds,
       cancelNotice: scheduler.port.cancel,
       wakeAt: c.read(taskWakeProvider),

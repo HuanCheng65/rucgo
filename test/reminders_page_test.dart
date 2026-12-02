@@ -53,10 +53,38 @@ void main() {
     // 考试排在上课之后。
     expect(tester.getTopLeft(find.text('考试前')).dy, greaterThan(tester.getTopLeft(find.text('上课前')).dy));
     expect(tester.getTopLeft(find.text('考试前')).dy, lessThan(tester.getTopLeft(find.text('预约开始前')).dy));
+    // 最上面「上课期间不通知」，最下面「自动任务」，都默认开着。
     final switches = tester.widgetList<Switch>(find.byType(Switch)).map((s) => s.value).toList();
-    expect(switches, [true, true, true, true, false, true, true]);
+    expect(switches, [true, true, true, true, true, false, true, true, true]);
+    expect(find.text('上课期间不通知'), findsOneWidget);
+    expect(find.text('自动任务'), findsOneWidget);
     expect(find.text('申请有结果'), findsOneWidget);
     expect(find.text('通知未开启'), findsNothing);
+  });
+
+  testWidgets('关掉自动任务的通知：撤掉已排的任务通知，别的提醒不动；「上课期间不通知」只存一份', (tester) async {
+    final port = FakeNotifications();
+    final prefs = MemoryPrefs();
+    Reminder r(int id) => Reminder(
+        id: id, kind: ReminderKind.classes, at: DateTime(2026, 12, 1, 8), title: '', body: '', target: const OpenTimetable());
+    for (final id in [ReminderKind.classes.idBase, 2000001, 3000005]) {
+      port.pending[id] = r(id);
+    }
+    final scheduler = await show(tester, port, prefs);
+
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -400));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('自动任务'));
+    await tester.pumpAndSettle();
+    expect(scheduler.settings.tasksOn, false);
+    expect(port.pending.keys, [ReminderKind.classes.idBase]);
+
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, 400));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('上课期间不通知'));
+    await tester.pumpAndSettle();
+    expect(prefs.values[ReminderKeys.quietInClass], false);
+    expect(scheduler.settings.quietInClass, false);
   });
 
   testWidgets('第一次打开开关时申请通知权限；被拒后给去系统设置的入口', (tester) async {
