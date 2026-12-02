@@ -16,6 +16,7 @@ import 'authorization.dart';
 import 'hall_history.dart';
 import 'campus/session.dart';
 import 'chat.dart';
+import 'chat_store.dart';
 import 'hall_filling.dart';
 import 'memory.dart';
 import 'repair_filling.dart';
@@ -105,7 +106,7 @@ class ToolContext {
 
   /// 记忆与以前的对话。关掉「使用记忆」时为空，记忆的几个工具也不给模型。
   final MemoryStore? memory;
-  final ConversationLog? conversations;
+  final ChatStore? conversations;
 
   /// 本次对话的短编号表。
   final RefTable refs;
@@ -302,6 +303,21 @@ class RefTable {
     _byKey[full] = id;
     _values[id] = value;
     return id;
+  }
+
+  /// 重开旧对话时：[text]（存着的历史）里出现过的编号都不再发。旧编号指的东西没有
+  /// 跟着存下来，新查到的要是拿到同一个号，模型照旧对话里的号一用就错到别处去。
+  ///
+  /// 工具结果是编码过的 JSON，「`\nm_1`」里的编号读出来是「nm_1」：字母部分的每个
+  /// 后缀都算一种前缀，多跳过几个号无妨。
+  void skipPast(String text) {
+    for (final m in RegExp(r'\b([a-z]+)_(\d+)\b').allMatches(text)) {
+      final (letters, n) = (m.group(1)!, int.parse(m.group(2)!));
+      for (var i = 0; i < letters.length; i++) {
+        final prefix = letters.substring(i);
+        if (n > (_counters[prefix] ?? 0)) _counters[prefix] = n;
+      }
+    }
   }
 
   /// [put] 给过的编号，没给过为空。

@@ -128,6 +128,8 @@ List<SettingsEntry> settingsIndex(L10n l10n, T Function<T>(ProviderListenable<T>
         l10n.voiceSettingsService,
         l10n.assistantMemoryUse,
         l10n.assistantMemoryListTitle,
+        l10n.chatSettingsSave,
+        l10n.chatSettingsKeep,
         l10n.authModeGroup,
       ]),
       ...page([...remi, l10n.assistantSettingsModel], () => AssistantModelPage(initial: chat), [
@@ -165,6 +167,8 @@ List<SettingsEntry> settingsIndex(L10n l10n, T Function<T>(ProviderListenable<T>
     ...page([l10n.settingsStorage], StoragePage.new, [
       for (final k in LocalDataKind.values) storageKindLabel(l10n, k),
       l10n.storageClear,
+      l10n.storageChats,
+      l10n.storageChatsDelete,
     ]),
     ...page(about, AboutPage.new, [l10n.updateCheck, l10n.aboutDataNotes, l10n.aboutLicenses, l10n.settingsDebug]),
     ...page([...about, l10n.settingsDebug], DebugPage.new, [

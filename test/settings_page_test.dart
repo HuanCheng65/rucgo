@@ -23,7 +23,9 @@ import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/auth/session_manager.dart';
 import 'package:rucgo/auth/topology.dart';
 import 'package:rucgo/net/http_client.dart';
+import 'package:rucgo/agent/chat_store.dart';
 import 'package:rucgo/state/assistant.dart';
+import 'package:rucgo/state/chat_history.dart';
 import 'package:rucgo/state/auth.dart';
 import 'package:rucgo/state/authorization.dart';
 import 'package:rucgo/state/voice.dart';
@@ -121,7 +123,7 @@ void main() {
         assistantConfigProvider.overrideWith(_Chat.new),
         voiceConfigProvider.overrideWith(() => FixedVoiceConfig(sameAsChat)),
         assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
-        conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
+        chatStoreProvider.overrideWithValue(MemoryChatStore()),
         authLogProvider.overrideWithValue(MemoryAuthLog()),
         hallHistoryProvider.overrideWithValue(MemoryHallHistory()),
         taskStoreProvider.overrideWithValue(MemoryTaskStore()),

@@ -11,6 +11,7 @@ import '../widgets/widget_snapshot.dart';
 import 'activities.dart' show activityCampusKey;
 import 'assistant.dart' show AssistantKeys;
 import 'authorization.dart' show AuthKeys;
+import 'chat_history.dart' show ChatHistoryKeys;
 import 'dependencies.dart';
 import 'grade_watch.dart' show gradeWatchKeys;
 import 'hall.dart' show hallWatchKeys;
@@ -124,6 +125,7 @@ abstract final class SettingKeys {
     ...CalendarKeys.all,
     activityCampusKey,
     ...AssistantKeys.all,
+    ...ChatHistoryKeys.all,
     ...AuthKeys.all,
     ...VoiceKeys.all,
     ...RepairKeys.all,

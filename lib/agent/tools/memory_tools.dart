@@ -1,5 +1,7 @@
 import '../memory.dart';
 import '../results.dart';
+import '../tasks/task_log.dart' show ChatTurnEntry;
+import '../views.dart' show hideComponentTags;
 import '../tool.dart';
 import 'format.dart';
 
@@ -169,15 +171,18 @@ class ConversationSearchTool extends AgentTool {
   @override
   Future<ToolOutput> run(ToolArgs args, ToolContext context) async {
     final query = args.string('query') ?? (throw const ToolArgumentError('query 必填'));
-    final log = context.conversations ?? (throw StateError('记忆已关闭，不该给模型对话检索'));
-    final hits = [
-      for (final (_, e) in await log.all())
-        if (matchesAll('${e.question}\n${e.answer}', query)) e,
-    ];
+    final store = context.conversations ?? (throw StateError('记忆已关闭，不该给模型对话检索'));
+    final hits = <ChatTurnEntry>[];
+    for (final chat in await store.all()) {
+      for (final e in await store.log(chat.id)) {
+        if (e is ChatTurnEntry && matchesAll('${e.question}\n${hideComponentTags(e.answer)}', query)) hits.add(e);
+      }
+    }
+    hits.sort((a, b) => b.at.compareTo(a.at));
     return ToolOutput(data: {
       'exchanges': [
         for (final e in hits.take(maxResults))
-          {'at': '${ymd(e.at)} ${hm(e.at)}', 'user': clip(e.question, 200), 'answer': clip(e.answer, 400)},
+          {'at': '${ymd(e.at)} ${hm(e.at)}', 'user': clip(e.question, 200), 'answer': clip(hideComponentTags(e.answer), 400)},
       ],
       if (hits.length > maxResults) 'more': '另有 ${hits.length - maxResults} 处，换更具体的关键词再查',
       if (hits.isEmpty) 'note': '以前的对话里没有找到',

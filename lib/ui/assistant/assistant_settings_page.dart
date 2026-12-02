@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../agent/chat_store.dart' show ChatKeep;
 import '../../agent/llm_client.dart';
+import '../../design/menu.dart';
 import '../../design/page.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/assistant.dart';
 import '../../state/authorization.dart';
+import '../../state/chat_history.dart';
 import '../../state/tasks.dart';
 import '../../state/voice.dart';
 import '../async_view.dart';
@@ -65,6 +68,7 @@ class _Groups extends ConsumerWidget {
     final notifier = ref.read(assistantConfigProvider.notifier);
     void push(Widget page) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
     final memories = ref.watch(memoryEntriesProvider);
+    final chats = ref.watch(chatHistorySettingsProvider);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -109,6 +113,36 @@ class _Groups extends ConsumerWidget {
               },
               searchKey: l10n.assistantMemoryListTitle,
               onTap: () => showRucSheet<void>(context: context, builder: (_) => const _MemorySheet()),
+            ),
+          ],
+        ),
+        SettingsGroup(
+          label: l10n.chatSettingsGroup,
+          footer: l10n.chatSettingsNote,
+          children: [
+            SettingsSwitchTile(
+              title: l10n.chatSettingsSave,
+              value: chats.save,
+              onChanged: (on) => ref.read(chatHistorySettingsProvider.notifier).setSave(on),
+            ),
+            RucMenu(
+              header: l10n.chatSettingsKeep,
+              semanticLabel: l10n.chatSettingsKeep,
+              groups: [
+                [
+                  for (final keep in ChatKeep.values)
+                    RucMenuItem(
+                      label: chatKeepName(l10n, keep),
+                      selected: chats.keep == keep,
+                      onTap: () => ref.read(chatHistorySettingsProvider.notifier).setKeep(keep),
+                    ),
+                ],
+              ],
+              triggerBuilder: (context, toggle) => SettingsTile(
+                title: l10n.chatSettingsKeep,
+                value: chatKeepName(l10n, chats.keep),
+                onTap: toggle,
+              ),
             ),
           ],
         ),
@@ -263,3 +297,8 @@ class _MemorySheet extends ConsumerWidget {
     );
   }
 }
+
+String chatKeepName(L10n l10n, ChatKeep keep) => switch (keep.days) {
+      null => l10n.chatKeepForever,
+      final int days => l10n.chatKeepDays(days),
+    };

@@ -4,6 +4,8 @@
 /// 后一次的开头，系统提示与工具定义一个字节都不能变。
 library;
 
+import 'package:flutter/widgets.dart' show Locale;
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -18,12 +20,17 @@ import 'package:rucgo/agent/context_budget.dart';
 import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/prompt.dart';
+import 'package:rucgo/agent/chat_store.dart';
+import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/state/assistant.dart';
+import 'package:rucgo/state/chat_history.dart';
 import 'package:rucgo/state/authorization.dart';
 import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/systems/smartcard/smartcard.dart';
 
 import 'fake_data.dart';
+import '../support/reminders.dart';
+import 'package:rucgo/state/dependencies.dart';
 
 class _Fixed extends AssistantConfigNotifier {
   @override
@@ -82,7 +89,8 @@ void main() {
       retry: (_, _) => null,
       overrides: [
       assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
-      conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
+      chatStoreProvider.overrideWithValue(MemoryChatStore()),
+      preferencesProvider.overrideWithValue(MemoryPrefs()),
       authLogProvider.overrideWithValue(MemoryAuthLog()),
       hallHistoryProvider.overrideWithValue(MemoryHallHistory()),
       taskStoreProvider.overrideWithValue(MemoryTaskStore()),
@@ -102,7 +110,7 @@ void main() {
     addTearDown(container.dispose);
     final chat = container.read(assistantChatProvider.notifier);
     Future<void> ask(String text) async {
-      chat.send(text, features: const {'booking': '空间预约'}, mainCampus: '中关村');
+      chat.send(text, features: const {'booking': '空间预约'}, mainCampus: '中关村', l10n: lookupL10n(const Locale('zh')));
       while (container.read(assistantChatProvider).busy) {
         await Future<void>.delayed(const Duration(milliseconds: 10));
       }
@@ -147,7 +155,8 @@ void main() {
       retry: (_, _) => null,
       overrides: [
         assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
-        conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
+        chatStoreProvider.overrideWithValue(MemoryChatStore()),
+        preferencesProvider.overrideWithValue(MemoryPrefs()),
         authLogProvider.overrideWithValue(MemoryAuthLog()),
         hallHistoryProvider.overrideWithValue(MemoryHallHistory()),
         taskStoreProvider.overrideWithValue(MemoryTaskStore()),
@@ -164,7 +173,7 @@ void main() {
     addTearDown(container.dispose);
     final chat = container.read(assistantChatProvider.notifier);
     Future<void> ask(String text) async {
-      chat.send(text, features: const {'booking': '空间预约'}, mainCampus: '中关村');
+      chat.send(text, features: const {'booking': '空间预约'}, mainCampus: '中关村', l10n: lookupL10n(const Locale('zh')));
       while (container.read(assistantChatProvider).busy) {
         await Future<void>.delayed(const Duration(milliseconds: 10));
       }

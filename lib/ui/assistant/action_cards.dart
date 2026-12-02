@@ -427,12 +427,21 @@ class PendingBookingView extends ConsumerWidget {
           undone: l10n.taskBookingUndone,
           failed: l10n.assistantBookFailed,
         ),
+      ActionKind.spaceBooking => (
+          confirm: l10n.assistantBook,
+          decline: l10n.assistantNotNowBook,
+          done: l10n.assistantBooked,
+          undo: l10n.assistantUndo,
+          undone: l10n.assistantBookingUndone,
+          failed: l10n.assistantBookFailed,
+        ),
       ActionKind.taskCreate => (
           confirm: l10n.taskCreateConfirm,
           decline: l10n.taskCreateNotNow,
           done: l10n.taskCreated,
           undo: null,
-          undone: null,
+          // 重开的旧对话里建过、后来删了的任务。
+          undone: l10n.taskDeleted,
           failed: l10n.taskCreateFailed,
         ),
       ActionKind.taskCancel => (
@@ -448,7 +457,8 @@ class PendingBookingView extends ConsumerWidget {
           decline: l10n.assistantNotNowSubmit,
           done: l10n.assistantSubmitted,
           undo: null,
-          undone: null,
+          // 重开的旧对话里交过、后来撤回了的申请。
+          undone: l10n.assistantRevoked,
           failed: l10n.assistantSubmitFailed,
         ),
       ActionKind.bookingCancel => (
@@ -583,12 +593,23 @@ class TaskConfirmView extends StatelessWidget {
       builder: (context, _) {
         final state = confirm.state;
         return RucCard(
-          title: l10n.taskCardTitle,
-          action: state == TaskConfirmState.pending ? const _PendingTag() : null,
+          title: confirm.inTask ? l10n.taskCardTitle : _confirmCardTitle(l10n, confirm.tool),
+          action: switch (state) {
+            TaskConfirmState.pending => const _PendingTag(),
+            TaskConfirmState.expired => Padding(
+                padding: const EdgeInsets.only(right: Gap.xl - Gap.s),
+                child: Text(l10n.assistantExpired, style: context.type.rowMeta.copyWith(color: context.colors.textTertiary)),
+              ),
+            _ => null,
+          },
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _Lines(title: confirm.title, lines: confirm.lines, faded: state == TaskConfirmState.declined),
+              _Lines(
+                title: confirm.title,
+                lines: confirm.lines,
+                faded: state == TaskConfirmState.declined || state == TaskConfirmState.expired,
+              ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.xs),
                 child: RucSwitcher(
@@ -601,6 +622,15 @@ class TaskConfirmView extends StatelessWidget {
                         busy: false,
                         onConfirm: confirm.press,
                         onDecline: confirm.decline,
+                      ),
+                    // 当时没按的：按钮还在、按不了，要办就重新问 Remi。
+                    TaskConfirmState.expired => _ConfirmButtons(
+                        key: const ValueKey('expired'),
+                        confirm: l10n.taskConfirmAct,
+                        decline: l10n.taskConfirmDecline,
+                        busy: false,
+                        onConfirm: null,
+                        onDecline: null,
                       ),
                     TaskConfirmState.pressed => Padding(
                         key: const ValueKey('pressed'),
@@ -623,6 +653,18 @@ class TaskConfirmView extends StatelessWidget {
   }
 }
 
+/// 重开的旧对话里一张待确认卡的标题：按放出它的工具写是哪一类事。
+String _confirmCardTitle(L10n l10n, String tool) => switch (tool) {
+      'space_book' || 'booking_cancel' => l10n.assistantCardBooking,
+      'hall_fill' || 'hall_submit' => l10n.assistantCardApplication,
+      'activity_join' => l10n.assistantCardActivity,
+      'visitor_book' => l10n.assistantCardVisitor,
+      'card_loss' => l10n.assistantCardCampusCard,
+      'evaluation_fill' || 'evaluation_submit' => l10n.assistantCardEvaluation,
+      'task_create' || 'task_cancel' => l10n.taskCardTitle,
+      _ => throw StateError('不认识放出待确认卡的工具：$tool'),
+    };
+
 /// 卡片标题行写的是哪一类事。
 String _actionCardTitle(L10n l10n, ActionKind kind) => switch (kind) {
       ActionKind.activityJoin => l10n.assistantCardActivity,
@@ -630,7 +672,7 @@ String _actionCardTitle(L10n l10n, ActionKind kind) => switch (kind) {
       ActionKind.cardLoss || ActionKind.cardUnloss => l10n.assistantCardCampusCard,
       ActionKind.evaluationSubmit => l10n.assistantCardEvaluation,
       ActionKind.taskCreate || ActionKind.taskCancel => l10n.taskCardTitle,
-      ActionKind.taskBooking || ActionKind.bookingCancel => l10n.assistantCardBooking,
+      ActionKind.taskBooking || ActionKind.spaceBooking || ActionKind.bookingCancel => l10n.assistantCardBooking,
       ActionKind.applicationSubmit => l10n.assistantCardApplication,
     };
 

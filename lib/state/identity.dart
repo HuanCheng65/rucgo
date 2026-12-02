@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../agent/authorization.dart' show AuthLog;
+import '../agent/chat_store.dart' show ChatStore;
 import '../agent/hall_history.dart';
 import '../agent/memory.dart';
 import '../agent/tasks/task_store.dart';
@@ -25,7 +26,8 @@ import '../systems/portal/portal_repository.dart';
 import '../systems/smartcard/smartcard_repository.dart';
 import '../systems/undergraduate/undergraduate_repository.dart';
 import '../widgets/widget_snapshot.dart';
-import 'assistant.dart' show assistantMemoryProvider, conversationLogProvider;
+import 'assistant.dart' show assistantMemoryProvider;
+import 'chat_history.dart' show chatStoreProvider;
 import 'authorization.dart' show authLogProvider, forgetAuthorization;
 import 'hall_history.dart';
 import 'tasks.dart' show taskStoreProvider;
@@ -76,7 +78,7 @@ final identitySwitchProvider = Provider<IdentitySwitch>(
     finance: ref.watch(financeRepositoryProvider),
     reminders: ref.watch(reminderSchedulerProvider),
     assistantMemory: ref.watch(assistantMemoryProvider),
-    conversations: ref.watch(conversationLogProvider),
+    conversations: ref.watch(chatStoreProvider),
     authLog: ref.watch(authLogProvider),
     tasks: ref.watch(taskStoreProvider),
     hallHistory: ref.watch(hallHistoryProvider),
@@ -133,10 +135,10 @@ class IdentitySwitch {
   /// null（测试里）。
   final SnapshotStore? snapshots;
 
-  /// 助手记下的事与以前的对话。是这个人的，退出时删掉；换身份（同一个人的另一个学
-  /// 号）不删。
+  /// 助手记下的事与对话记录。是这个人的，退出时删掉；换身份（同一个人的另一个学号）
+  /// 不删。
   final MemoryStore assistantMemory;
-  final ConversationLog conversations;
+  final ChatStore conversations;
 
   /// 助手的授权记录（始终允许的规则、确认过的声明、提交过的事项）与判断日志：是这个
   /// 人的同意，退出时删掉；与记忆一样，换身份不删。办理方式与核对模型是偏好，留着。

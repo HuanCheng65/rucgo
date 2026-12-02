@@ -1,0 +1,283 @@
+/// 主对话的对话记录：一段对话一个文件，只追加，只在本机。每问记一条 [ChatTurnEntry]
+/// （原话、回答、过程行、卡片），发给模型的消息与任务对话一样逐条记（[TaskMessagesEntry]、
+/// [TaskCompactedEntry]），办成的一步记 [TaskDoneEntry]。自动任务的对话不在这里。
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'actions.dart' show ActionKind;
+import 'chat.dart';
+import 'intent_check.dart';
+import 'tasks/task.dart' show UserWords;
+import 'tasks/task_log.dart';
+import 'views.dart' show hideComponentTags;
+
+/// 列表上的一段对话。
+class ChatSummary {
+  const ChatSummary({
+    required this.id,
+    required this.title,
+    required this.started,
+    required this.updated,
+    required this.result,
+    required this.text,
+  });
+
+  final String id;
+
+  /// 用户改过的名字，没改过是第一问。
+  final String title;
+  final DateTime started;
+
+  /// 最后一条记录（改名不算）的时刻：列表按它分组、排序，保存期限也按它算。
+  final DateTime updated;
+
+  /// 最后一张卡的结果；没有卡、最后一张是暂不办理的为空。
+  final ChatResult? result;
+
+  /// 各问的原话与回答连在一起，搜索用。
+  final String text;
+}
+
+/// 列表上一段对话标的结果，取最后一张卡。
+enum ChatResult {
+  booked,
+  submitted,
+  cancelled,
+  done,
+
+  /// 没按的待确认卡：只在开着的那段对话里还能按，别的已过期。
+  pending,
+
+  /// 从预约转来、还没交的申请表：重新打开仍可交。
+  unsubmitted,
+}
+
+/// 由一段对话的记录算出列表上的那一行。一问都没有的（只有消息的残缺记录）为空。
+ChatSummary? summarize(String id, List<TaskLogEntry> log) {
+  final turns = [for (final e in log) if (e is ChatTurnEntry) e];
+  if (turns.isEmpty) return null;
+  final title = [for (final e in log) if (e is ChatTitleEntry) e.title].lastOrNull ?? turns.first.question;
+  final cards = latestCards(log);
+  final last = [for (final t in turns) ...cards[t.at]!].lastOrNull;
+  return ChatSummary(
+    id: id,
+    title: title,
+    started: turns.first.at,
+    // 改名不算对话有了新进展。
+    updated: log.lastWhere((e) => e is! ChatTitleEntry).at,
+    result: last == null ? null : resultOf(last),
+    text: [for (final t in turns) '${t.question}\n${hideComponentTags(t.answer)}'].join('\n'),
+  );
+}
+
+ChatResult? resultOf(CardSnapshot card) => switch (card) {
+      (record: BookedRecord(), outcome: CardOutcome.undone) => ChatResult.cancelled,
+      (record: BookedRecord(), outcome: _) => ChatResult.booked,
+      (record: ConfirmRecord(), outcome: null) => ChatResult.pending,
+      (record: ConfirmRecord(), outcome: CardOutcome.declined) => null,
+      (record: ConfirmRecord(), outcome: CardOutcome.done || CardOutcome.undone) => ChatResult.done,
+      (record: ApplicationRecord(), outcome: CardOutcome.done) => ChatResult.submitted,
+      (record: ApplicationRecord(), outcome: _) => ChatResult.unsubmitted,
+      (record: DoneRecord(), outcome: CardOutcome.undone) => ChatResult.cancelled,
+      (record: DoneRecord(:final action), outcome: _) => switch (ActionKind.values.byName(action)) {
+          ActionKind.applicationSubmit => ChatResult.submitted,
+          ActionKind.bookingCancel || ActionKind.taskCancel => ChatResult.cancelled,
+          ActionKind.taskBooking || ActionKind.spaceBooking || ActionKind.visitorBook || ActionKind.activityJoin => ChatResult.booked,
+          ActionKind.cardLoss || ActionKind.cardUnloss || ActionKind.evaluationSubmit || ActionKind.taskCreate => ChatResult.done,
+        },
+    };
+
+abstract interface class ChatStore {
+  /// 存着的各段对话，最近的在前。
+  Future<List<ChatSummary>> all();
+
+  Future<List<TaskLogEntry>> log(String id);
+  Future<void> append(String id, TaskLogEntry entry);
+  Future<void> delete(String id);
+
+  /// 删光（退出登录、用户在存储空间页删除）。
+  Future<void> clear();
+
+  /// 占了多少字节。
+  Future<int> size();
+}
+
+class MemoryChatStore implements ChatStore {
+  final _logs = <String, List<TaskLogEntry>>{};
+
+  @override
+  Future<List<ChatSummary>> all() async => _sorted([for (final MapEntry(:key, :value) in _logs.entries) ?summarize(key, value)]);
+
+  @override
+  Future<List<TaskLogEntry>> log(String id) async => [...?_logs[id]];
+
+  @override
+  Future<void> append(String id, TaskLogEntry entry) async => (_logs[id] ??= []).add(entry);
+
+  @override
+  Future<void> delete(String id) async => _logs.remove(id);
+
+  @override
+  Future<void> clear() async => _logs.clear();
+
+  @override
+  Future<int> size() async => _logs.values.fold<int>(
+      0, (sum, log) => sum + log.fold<int>(0, (s, e) => s + utf8.encode(jsonEncode(e.toJson())).length + 1));
+}
+
+List<ChatSummary> _sorted(List<ChatSummary> all) => all..sort((a, b) => b.updated.compareTo(a.updated));
+
+/// 存在应用数据目录下 `assistant/chats/`，一段对话一个 `<编号>.jsonl`，一行一条。
+class FileChatStore implements ChatStore {
+  FileChatStore(this.directory);
+
+  final Directory directory;
+
+  Future<void> _tail = Future.value();
+
+  /// 一个接一个：卡片上的改动与回答前后脚写，不交错。
+  Future<T> _serial<T>(Future<T> Function() job) {
+    final result = _tail.then((_) => job());
+    _tail = result.then((_) {}, onError: (Object _) {});
+    return result;
+  }
+
+  File _file(String id) => File('${directory.path}/$id.jsonl');
+
+  Future<List<TaskLogEntry>> _read(File f) async => [
+        for (final line in await f.readAsLines())
+          if (line.isNotEmpty) TaskLogEntry.fromJson(jsonDecode(line) as Map<String, dynamic>),
+      ];
+
+  Iterable<File> _files() => directory.existsSync()
+      ? directory.listSync().whereType<File>().where((f) => f.path.endsWith('.jsonl'))
+      : const [];
+
+  @override
+  Future<List<ChatSummary>> all() => _serial(() async => _sorted([
+        for (final f in _files())
+          ?summarize(f.uri.pathSegments.last.replaceFirst(RegExp(r'\.jsonl$'), ''), await _read(f)),
+      ]));
+
+  @override
+  Future<List<TaskLogEntry>> log(String id) => _serial(() async {
+        final f = _file(id);
+        return await f.exists() ? _read(f) : const <TaskLogEntry>[];
+      });
+
+  @override
+  Future<void> append(String id, TaskLogEntry entry) => _serial(() async {
+        await directory.create(recursive: true);
+        await _file(id).writeAsString('${jsonEncode(entry.toJson())}\n', mode: FileMode.append, flush: true);
+      });
+
+  @override
+  Future<void> delete(String id) => _serial(() async {
+        final f = _file(id);
+        if (await f.exists()) await f.delete();
+      });
+
+  @override
+  Future<void> clear() => _serial(() async {
+        if (await directory.exists()) await directory.delete(recursive: true);
+      });
+
+  @override
+  Future<int> size() => _serial(() async {
+        var total = 0;
+        for (final f in _files()) {
+          total += await f.length();
+        }
+        return total;
+      });
+}
+
+/// 保存期限。
+enum ChatKeep {
+  forever(null),
+  days90(90),
+  days30(30);
+
+  const ChatKeep(this.days);
+
+  final int? days;
+}
+
+/// 删掉超过保存期限的对话（按最后一条记录的时刻算），[except] 那段（正开着的）不删。
+Future<void> pruneChats(ChatStore store, ChatKeep keep, {required DateTime now, String? except}) async {
+  final days = keep.days;
+  if (days == null) return;
+  final cutoff = now.subtract(Duration(days: days));
+  for (final c in await store.all()) {
+    if (c.id != except && c.updated.isBefore(cutoff)) await store.delete(c.id);
+  }
+}
+
+/// 把以前「使用记忆」记下的问答存档（`assistant/conversations/`，一段一个 jsonl，每行
+/// `{at, q, a}`）迁进对话记录：每问一条只有文字的 [ChatTurnEntry]。迁完删掉
+/// 旧目录。只在旧目录还在时做。
+Future<void> migrateOldConversations(Directory old, ChatStore store) async {
+  if (!await old.exists()) return;
+  for (final f in old.listSync().whereType<File>().where((f) => f.path.endsWith('.jsonl'))) {
+    final id = f.uri.pathSegments.last.replaceFirst(RegExp(r'\.jsonl$'), '');
+    for (final line in await f.readAsLines()) {
+      if (line.isEmpty) continue;
+      final json = jsonDecode(line) as Map<String, dynamic>;
+      await store.append(
+        id,
+        ChatTurnEntry(
+          DateTime.parse(json['at'] as String),
+          question: json['q'] as String,
+          answer: json['a'] as String,
+          steps: const [],
+          cards: const [],
+          status: ChatTurnStatus.done,
+        ),
+      );
+    }
+  }
+  await old.delete(recursive: true);
+}
+
+/// 各问此刻的卡：记下那一问时的，后来变了的换成最后一次重记的（[ChatCardsEntry]）。
+Map<DateTime, List<CardSnapshot>> latestCards(List<TaskLogEntry> log) => {
+      for (final e in log)
+        if (e is ChatTurnEntry) e.at: e.cards else if (e is ChatCardsEntry) e.of: e.cards,
+    };
+
+/// 重开旧对话时由记录重建的核对记录与用户原话：各问的原话（回答提问的连同那个问题）
+/// 与办成的几步，按发生的先后（一问的记录在答完时才写，比那一问里办成的几步晚）。
+({CheckRecord record, List<UserWords> words}) chatCheckRecord(List<TaskLogEntry> log) {
+  final record = CheckRecord();
+  final words = <UserWords>[];
+  final events = [for (final e in log) if (e is ChatTurnEntry || e is TaskDoneEntry) e]
+    ..sort((a, b) => a.at.compareTo(b.at));
+  for (final e in events) {
+    switch (e) {
+      case ChatTurnEntry(:final question, :final asked?, :final at):
+        record.answered(question: asked, answer: question, at: at);
+        words.add(UserWords(text: question, at: at, question: asked));
+      case ChatTurnEntry(:final question, :final at):
+        record.userSaid(question, at: at);
+        words.add(UserWords(text: question, at: at));
+      case TaskDoneEntry(:final intent):
+        record.done(intent);
+      case _:
+        throw StateError('只挑了一问与办成的一步');
+    }
+  }
+  return (record: record, words: words);
+}
+
+/// 重开旧对话时发给模型的历史。存着消息的照原样接着发；从以前「使用记忆」的存档迁来
+/// 的只有文字，一问一答连成用户与助手的几条。
+List<ChatMessage> chatHistory(List<TaskLogEntry> log) {
+  if (log.any((e) => e is TaskMessagesEntry || e is TaskCompactedEntry)) return taskHistory(log);
+  return [
+    for (final e in log)
+      if (e is ChatTurnEntry) ...[ChatMessage.user(e.question), ChatMessage.assistant(hideComponentTags(e.answer))],
+  ];
+}

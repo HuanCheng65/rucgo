@@ -21,6 +21,8 @@ import '../agent/authorization.dart';
 import '../agent/campus/directory.dart';
 import '../agent/campus/session.dart';
 import '../agent/chat.dart';
+import '../agent/chat_cards.dart';
+import '../agent/chat_store.dart';
 import '../agent/citations.dart';
 import '../agent/context_budget.dart';
 import '../agent/followups.dart';
@@ -41,6 +43,8 @@ import '../agent/tool.dart';
 import '../agent/views.dart';
 import '../agent/terms.dart';
 import '../net/page_render.dart';
+import '../ui/assistant/assistant_labels.dart' show stepDone;
+import '../ui/assistant/step_trace.dart' show traceHeadline;
 import '../systems/booking/booking.dart';
 import '../systems/booking/booking_site.dart';
 import '../systems/booking/space_catalog.dart';
@@ -73,6 +77,7 @@ import 'activities.dart';
 import 'evaluation.dart';
 import 'visitor.dart';
 import 'canteen.dart';
+import 'chat_history.dart';
 import 'sports.dart';
 import 'booking.dart';
 import 'dependencies.dart';
@@ -129,8 +134,8 @@ class AssistantConfig {
   final LlmProvider provider;
   final LlmConfig llm;
 
-  /// 使用记忆：每一问带上「关于你」索引，给模型记忆与对话检索的工具，记下对话原文。
-  /// 关掉以后这些都没有，已经记下的留着，再打开还在。
+  /// 使用记忆：每一问带上「关于你」索引，给模型记忆与检索对话记录的工具。关掉以后
+  /// 这些都没有，已经记下的留着，再打开还在。对话记录存不存另由对话记录设置管。
   final bool memory;
 }
 
@@ -201,12 +206,6 @@ class AssistantConfigNotifier extends AsyncNotifier<AssistantConfig> {
 final assistantMemoryProvider = Provider<MemoryStore>(
   (ref) => throw UnimplementedError('assistantMemoryProvider 要在 AppServices 里给'),
   name: 'assistantMemory',
-);
-
-/// 以前的对话存在哪，同上。
-final conversationLogProvider = Provider<ConversationLog>(
-  (ref) => throw UnimplementedError('conversationLogProvider 要在 AppServices 里给'),
-  name: 'conversationLog',
 );
 
 /// 全部记忆，设置页列出来用。记忆的工具改过以后由对话作废它。
@@ -957,16 +956,23 @@ class ReplyTurn extends ChatTurn {
 
   /// 本次回答的结果卡，按各步完成的先后。同一份申请这一问里填了几次，只留最后
   /// 一张：前面那几张已经过时，留着只会多出「已在下方更新」的空行。
-  List<AssistantCard> get cards {
+  List<AssistantCard> get cards => [for (final (card, _) in toolCards) card];
+
+  /// 同上，连同放出每张卡的工具名（记进对话记录要用，见 [chatSnapshots]）。
+  List<(AssistantCard, String)> get toolCards {
     final all = [
       for (final s in steps)
-        if (s.run?.output case final ToolOutput output) ...output.cards,
+        if (s.run?.output case final ToolOutput output)
+          for (final card in output.cards) (card, s.call.name),
     ];
     return [
-      for (final (i, card) in all.indexed)
+      for (final (i, (card, tool)) in all.indexed)
         if (card is! HallFillCard ||
-            !all.skip(i + 1).any((later) => later is HallFillCard && identical(later.filling, card.filling)))
-          card,
+            !all.skip(i + 1).any((later) => switch (later.$1) {
+                  HallFillCard(:final filling) => identical(filling, card.filling),
+                  _ => false,
+                }))
+          (card, tool),
     ];
   }
 
@@ -1044,6 +1050,21 @@ class TaskRunTurn extends ChatTurn {
   final List<AssistantCard> cards;
 }
 
+/// 重新打开的旧对话里的一问：照对话记录画，不再有过程的细节与回答里的组件。卡片
+/// 停在最后的样子（[cards] 与 [snapshots] 一一对应）；最后一问停在 Remi 的提问上、
+/// 还没答的，[ask] 给出选项，用户还能接着答。
+class PastReplyTurn extends ChatTurn {
+  const PastReplyTurn({required this.entry, required this.cards, required this.snapshots, this.ask});
+
+  final ChatTurnEntry entry;
+  final List<AssistantCard> cards;
+  final List<CardSnapshot> snapshots;
+  final AskView? ask;
+
+  PastReplyTurn copyWith({List<CardSnapshot>? snapshots, AskView? ask}) =>
+      PastReplyTurn(entry: entry, cards: cards, snapshots: snapshots ?? this.snapshots, ask: ask ?? this.ask);
+}
+
 class AssistantChat extends Notifier<ChatState> {
   AssistantChat() : task = null;
 
@@ -1098,11 +1119,125 @@ class AssistantChat extends Notifier<ChatState> {
           turns.addAll([UserTurn(question), ReplyTurn(text: answer, status: ReplyStatus.done)]);
         case TaskCardEntry() || TaskMessagesEntry() || TaskCompactedEntry() || TaskDoneEntry():
           break;
+        case ChatTurnEntry() || ChatCardsEntry() || ChatTitleEntry():
+          throw StateError('任务记录里不该有主对话的条目');
       }
     }
     _unreported.addAll(unreportedCardNotes(log));
     _hookCards([head, for (final t in turns) if (t is TaskRunTurn) ...t.cards]);
     state = ChatState(turns: turns, history: taskHistory(log));
+  }
+
+  /// 重新打开对话记录里的一段，接着问。各问照记录画（[PastReplyTurn]），卡片停在最后
+  /// 的样子；发给模型的历史、核对记录、用户原话由记录重建。旧编号指的东西没有存下来：
+  /// 新编号跳过它们，并告诉模型旧编号已失效。
+  Future<void> openChat(String id, {required L10n l10n, required String mainCampus}) async {
+    if (task != null) throw StateError('任务对话不从对话记录打开');
+    reset();
+    final opening = _opening;
+    _l10n = l10n;
+    _mainCampus = mainCampus;
+    final log = await ref.read(chatStoreProvider).log(id);
+    final entries = [for (final e in log) if (e is ChatTurnEntry) e];
+    if (entries.isEmpty) throw StateError('对话记录里没有编号为 $id 的对话');
+    final history = chatHistory(log);
+    // 重建要等网络（申请表重开），这期间用户可能已经问了一句、点了新对话或别的记录：
+    // 编号与申请表先建在这里，确定还是这一段再换上。
+    final refs = RefTable();
+    final fillings = HallFillings();
+    for (final m in history) {
+      refs.skipPast(m.content);
+      for (final c in m.toolCalls) {
+        refs.skipPast(c.arguments);
+      }
+    }
+    final context = ToolContext(
+      data: ref.read(assistantDataProvider)(mainCampus),
+      refs: refs,
+      now: ref.read(assistantClockProvider)(),
+      fillings: fillings,
+      auth: ProviderAuthStore(ref),
+      history: ref.read(hallHistoryProvider),
+    );
+    final notes = ['这段对话是用户从对话记录里重新打开的。之前各问里的编号已失效，要用时重新查。'];
+    final cards = latestCards(log);
+    // 最后一问停在 Remi 的提问上、用户还没答：按历史认（见 [_pendingAsk]），重开后还能答。
+    final last = history.lastOrNull;
+    final pending = last != null && last.role == ChatRole.assistant
+        ? last.toolCalls.where((c) => c.name == AskUserTool.toolName).firstOrNull?.id
+        : null;
+    // 那个问题在最后一条带着提问的记录上（之后答它的一问出错了，也还在那里）。
+    final askedAt = entries.lastIndexWhere((e) => e.ask != null);
+    final turns = <ChatTurn>[];
+    for (final (i, e) in entries.indexed) {
+      final snapshots = cards[e.at]!;
+      final rebuilt = [for (final s in snapshots) await rebuildChatCard(s, context: context, l10n: l10n)];
+      for (final card in rebuilt) {
+        if (card case HallFillCard(:final filling)) {
+          final matter = refs.idOf('m', 'false:${filling.matter.id}');
+          notes.add('「${filling.matter.name}」的申请卡已带着占下的那一单重新打开（事项 $matter）。'
+              '用户要补填时用 hall_fill（matter 为 $matter）填，用户在卡片上按「提交申请」才交；用户不约了，用 booking_cancel 取消那一单。');
+        }
+      }
+      turns.addAll([
+        UserTurn(e.question),
+        PastReplyTurn(
+          entry: e,
+          cards: rebuilt,
+          snapshots: snapshots,
+          ask: switch (e.ask) {
+            (:final question, :final options) when pending != null && i == askedAt =>
+              AskView(callId: pending, question: question, options: options),
+            _ => null,
+          },
+        ),
+      ]);
+    }
+    if (opening != _opening || _conversation != null) {
+      fillings.dispose();
+      return;
+    }
+    _refs = refs;
+    _fillings.dispose();
+    _fillings = fillings;
+    _unreported.addAll(notes);
+    final restored = chatCheckRecord(log);
+    _restored = restored.record;
+    _words = restored.words;
+    _said = [for (final w in restored.words) w.text];
+    _conversation = id;
+    _saving = ref.read(chatHistorySettingsProvider).save;
+    // 从以前「使用记忆」的存档迁来的只有文字，发给模型的历史是拼出来的：存下来，接着问
+    // 记下的消息才接得上（不然再重开只剩新问的几条）。时刻取最后一问的，列表上不挪位。
+    if (!log.any((e) => e is TaskMessagesEntry || e is TaskCompactedEntry) && history.isNotEmpty) {
+      _save(TaskCompactedEntry(entries.last.at, history));
+    }
+    _hookCards([for (final t in turns) ..._cardsOf(t)]);
+    state = ChatState(turns: turns, history: history);
+  }
+
+  /// 给对话记录里的一段改名。
+  Future<void> renameChat(String id, String title) async {
+    final name = title.trim();
+    if (name.isEmpty) throw ArgumentError.value(title, 'title', '名字不能为空');
+    await ref.read(chatStoreProvider).append(id, ChatTitleEntry(ref.read(assistantClockProvider)(), name));
+    ref.invalidate(chatListProvider);
+  }
+
+  /// 删掉对话记录里的一段。正开着的那段先换成新对话。
+  Future<void> deleteChat(String id) async {
+    if (id == _conversation) reset();
+    await ref.read(chatStoreProvider).delete(id);
+    ref.invalidate(chatListProvider);
+  }
+
+  /// 删掉全部对话记录（存储空间页）。开着的那段一起没了，换成新对话：接着写只会留下
+  /// 一段缺了开头的记录。
+  Future<void> deleteAllChats() async {
+    if (_conversation != null) reset();
+    await ref.read(chatStoreProvider).clear();
+    ref.invalidate(chatListProvider);
+    ref.invalidate(chatStorageProvider);
   }
 
   /// 打开任务对话时读到的任务与记录：第一问时由它重建核对记录（见 [taskAuthorizer]）。
@@ -1157,12 +1292,28 @@ class AssistantChat extends Notifier<ChatState> {
   /// 最近一问用的那套工具，重试时拿它再跑一次。
   ToolBox? _box;
 
-  /// 这段对话的名字（开始的时刻），对话原文按它归档。
+  /// 这段对话的名字（开始的时刻），对话记录按它存。
   String? _conversation;
 
-  /// 这一问用户的原话与此时记忆开没开，答完时记进对话原文。
+  /// 开着的这段对话在对话记录里的编号；还没问过为空。
+  String? get conversation => _conversation;
+
+  /// 这段对话记不记进对话记录：第一问（或重新打开）时按设置定下，中途改了设置从下一
+  /// 段起算。只记一半的记录接不上（缺了前面的消息）。
+  bool _saving = false;
+
+  /// 记过程行、卡片用的界面语言：对话记录里存的是写好的文字。主对话随每一问给。
+  L10n? _l10n;
+
+  /// 这一问用户的原话、回答的是 Remi 的哪个提问，答完时记下来。
   String? _question;
-  bool _memoryOn = false;
+  String? _asked;
+
+  /// 重新打开的旧对话：由记录重建的核对记录，建授权关时交给它。
+  CheckRecord? _restored;
+
+  /// 每次 [reset] 加一：[openChat] 等完记录后看它变没变，变了就是用户已经换了对话。
+  int _opening = 0;
 
   /// 服务端量过的那段历史前缀，估上下文用量用。压缩、换新对话时作废。
   MeasuredPrefix? _measured;
@@ -1181,9 +1332,10 @@ class AssistantChat extends Notifier<ChatState> {
 
   /// 问一句。[features] 是服务页登记的功能，见 [systemPrompt]；[mainCampus] 见
   /// [assistantDataProvider]。
-  void send(String text, {required Map<String, String> features, required String mainCampus}) {
+  void send(String text, {required Map<String, String> features, required String mainCampus, required L10n l10n}) {
     if (state.busy) return;
     _pressed = null;
+    _l10n = l10n;
     _send(text, features: features, mainCampus: mainCampus);
   }
 
@@ -1194,13 +1346,19 @@ class AssistantChat extends Notifier<ChatState> {
     // 一条用户消息（带着调用、没有结果的回复后面不能直接接用户消息）。
     final pending = _pendingAsk();
     _question = question;
-    _conversation ??= _conversationName(ref.read(assistantClockProvider)());
+    _asked = pending == null ? null : _askedIn(pending);
+    if (_conversation == null) {
+      _conversation = _conversationName(ref.read(assistantClockProvider)());
+      _saving = task == null && ref.read(chatHistorySettingsProvider).save;
+    }
     state = ChatState(turns: [...state.turns, UserTurn(question), ReplyTurn(started: ref.read(assistantClockProvider)())], history: state.history);
     final cancel = _cancel = Completer<void>();
     _run = _ask(question, pending, features, mainCampus, cancel.future).listen(
       _apply,
-      onError: (Object error) =>
-          _reply((r) => r.copyWith(trace: _closeThought(r.trace), status: ReplyStatus.failed, error: error)),
+      onError: (Object error) {
+        _reply((r) => r.copyWith(trace: _closeThought(r.trace), status: ReplyStatus.failed, error: error));
+        _recordTurn();
+      },
       cancelOnError: true,
     );
   }
@@ -1213,6 +1371,13 @@ class AssistantChat extends Notifier<ChatState> {
     final last = state.history.lastOrNull;
     if (last == null || last.role != ChatRole.assistant) return null;
     return last.toolCalls.where((c) => c.name == AskUserTool.toolName).firstOrNull?.id;
+  }
+
+  /// 悬着的那次 ask_user 问的话，从历史里的调用读：重新打开的对话里，界面上没有那一问
+  /// 的提问卡。
+  String _askedIn(String callId) {
+    final call = state.history.last.toolCalls.singleWhere((c) => c.id == callId);
+    return (jsonDecode(call.arguments) as Map<String, dynamic>)['question'] as String;
   }
 
   Stream<AgentEvent> _ask(
@@ -1228,8 +1393,7 @@ class AssistantChat extends Notifier<ChatState> {
     // 任务对话不读写「关于你」：后台与前台的系统提示、工具一字不差（见 [taskPrompt]）。
     final memoryOn = settings.memory && task == null;
     final memory = memoryOn ? ref.read(assistantMemoryProvider) : null;
-    final log = memoryOn ? ref.read(conversationLogProvider) : null;
-    _memoryOn = memoryOn;
+    final log = memoryOn ? ref.read(chatStoreProvider) : null;
     final index = memory == null ? null : memoryIndex(await memory.all()) ?? '';
     final data = ref.read(assistantDataProvider)(mainCampus);
     StudyLevel? level;
@@ -1281,9 +1445,11 @@ class AssistantChat extends Notifier<ChatState> {
           );
         },
         defaultModel: () => _llm!.model.trim(),
+        record: _restored,
       ),
       now: ref.read(assistantClockProvider),
       log: ref.read(authLogProvider),
+      onExecuted: (intent) => _save(TaskDoneEntry(ref.read(assistantClockProvider)(), intent)),
     );
     if (_pressed case final pressed?) {
       authorizer.confirmOnce(tool: pressed.tool, intent: pressed.intent);
@@ -1296,10 +1462,8 @@ class AssistantChat extends Notifier<ChatState> {
       _words.add(UserWords(text: question, at: now));
       authorizer.checker.record.userSaid(question, at: now);
     } else {
-      // 悬着的问题由历史认出来（见 [_pendingAsk]），问的话也从那次调用里读：重新打开的
-      // 任务对话里，界面上没有那一问的提问卡。
-      final call = state.history.last.toolCalls.singleWhere((c) => c.id == answering);
-      final asked = (jsonDecode(call.arguments) as Map<String, dynamic>)['question'] as String;
+      // 悬着的问题由历史认出来（见 [_pendingAsk]），问的话也从那次调用里读。
+      final asked = _asked!;
       _words.add(UserWords(text: question, at: now, question: asked));
       authorizer.checker.record.answered(question: asked, answer: question, at: now);
     }
@@ -1319,7 +1483,11 @@ class AssistantChat extends Notifier<ChatState> {
     // 在那之前出错（设置不全），问题还留着，下一句话还是回答它。
     final turns = [
       for (final t in state.turns)
-        if (t is ReplyTurn && answering != null && t.ask?.callId == answering) t.copyWith(ask: t.ask!.done) else t,
+        switch (t) {
+          ReplyTurn(:final ask?) when ask.callId == answering => t.copyWith(ask: ask.done),
+          PastReplyTurn(:final ask?) when ask.callId == answering => t.copyWith(ask: ask.done),
+          _ => t,
+        },
     ];
     final prior = state.history;
     state = ChatState(turns: turns, history: [...prior, message]);
@@ -1485,16 +1653,7 @@ class AssistantChat extends Notifier<ChatState> {
         _unsaved = null;
       case AgentFinished(:final stopped, :final limit):
         _reply((r) {
-          if (stopped) {
-            // 停下时还没回来的那几步不会再有结果了：从过程里拿掉，只留做完的。
-            return r.copyWith(
-              trace: [
-                for (final i in _closeThought(r.trace))
-                  if (i is! StepView || i.run != null) i,
-              ],
-              status: ReplyStatus.stopped,
-            );
-          }
+          if (stopped) return _stopped(r);
           if (r.ask case final AskView ask) {
             // 停在问题上的这一问也记进原文：以后翻得到用户当时要办的事。
             _archive(ask.question);
@@ -1511,8 +1670,18 @@ class AssistantChat extends Notifier<ChatState> {
             limit: limit,
           );
         });
+        _recordTurn();
     }
   }
+
+  /// 停下的这一问：还没回来的那几步不会再有结果了，从过程里拿掉，只留做完的。
+  ReplyTurn _stopped(ReplyTurn r) => r.copyWith(
+        trace: [
+          for (final i in _closeThought(r.trace))
+            if (i is! StepView || i.run != null) i,
+        ],
+        status: ReplyStatus.stopped,
+      );
 
   /// 答完时认一认最后那段开场白是不是其实就是回答。
   ///
@@ -1554,37 +1723,77 @@ class AssistantChat extends Notifier<ChatState> {
   static String _conversationName(DateTime at) =>
       '${at.year}${two(at.month)}${two(at.day)}-${two(at.hour)}${two(at.minute)}${two(at.second)}';
 
-  /// 这一问发出的那条消息，随第一批定下来的回复一起记进任务记录：在那之前出错或停下，
-  /// 记录停在上次的回复上，不留一条没有回复的用户消息（与下一条相连，DeepSeek 的推理
-  /// 模型报 400）。
+  /// 这一问发出的那条消息，随第一批定下来的回复一起记下：在那之前出错或停下，记录停在
+  /// 上次的回复上，不留一条没有回复的用户消息（与下一条相连，DeepSeek 的推理模型报
+  /// 400）。
   ChatMessage? _unsaved;
 
-  /// 任务对话：发给模型的消息定下一条记一条，下次（后台或前台）原样接着发。写不进去
-  /// 交给 Zone 的错误处理报出来。
+  /// 发给模型的消息定下一条记一条，下次原样接着发：任务对话记进任务记录（后台与前台
+  /// 都接着它），主对话记进对话记录（重新打开时接着它）。写不进去交给 Zone 的错误处理
+  /// 报出来。
   void _persist(ChatMessage message) {
+    final entry = TaskMessagesEntry(ref.read(assistantClockProvider)(), [message]);
     if (task case final String id) {
-      unawaited(ref.read(taskStoreProvider).append(id, TaskMessagesEntry(ref.read(assistantClockProvider)(), [message])));
+      unawaited(ref.read(taskStoreProvider).append(id, entry));
+    } else {
+      _save(entry);
     }
   }
 
   void _persistCompacted(List<ChatMessage> history) {
+    final entry = TaskCompactedEntry(ref.read(assistantClockProvider)(), history);
     if (task case final String id) {
-      unawaited(ref.read(taskStoreProvider).append(id, TaskCompactedEntry(ref.read(assistantClockProvider)(), history)));
+      unawaited(ref.read(taskStoreProvider).append(id, entry));
+    } else {
+      _save(entry);
     }
   }
 
-  /// 答完的一问记进对话原文（开着记忆时）。写不进去不能挡住回答，但也不能当没发生：
-  /// 交给 Zone 的错误处理报出来。
+  /// 任务对话：答完的一问记进任务记录。写不进去不能挡住回答，但也不能当没发生：交给
+  /// Zone 的错误处理报出来。
   void _archive(String answer) {
     final question = _question;
     if (task case final String id when question != null) {
       unawaited(ref.read(taskStoreProvider).append(
           id, TaskAskEntry(ref.read(assistantClockProvider)(), question: question, answer: answer.trim())));
     }
-    final name = _conversation;
-    if (!_memoryOn || question == null || name == null) return;
-    final exchange = ConversationExchange(at: ref.read(assistantClockProvider)(), question: question, answer: answer.trim());
-    unawaited(ref.read(conversationLogProvider).append(name, exchange));
+  }
+
+  /// 主对话：记一条进对话记录（这段对话记的话）。写不进去同上，交给 Zone 报出来。
+  void _save(TaskLogEntry entry) {
+    final id = _conversation;
+    if (!_saving || id == null) return;
+    unawaited(ref.read(chatStoreProvider).append(id, entry));
+  }
+
+  /// 主对话：这一问结束了（答完、停在提问上、停下或出错），连同过程行与卡片记进对话
+  /// 记录，列表上就有了它。
+  void _recordTurn() {
+    if (!_saving) return;
+    final reply = state.turns.last as ReplyTurn;
+    final l10n = _l10n ?? (throw StateError('主对话每一问都带着界面语言'));
+    final steps = [for (final s in reply.steps) if (s.run != null) s];
+    final toolCards = reply.toolCards;
+    _save(ChatTurnEntry(
+      reply.started!,
+      question: _question!,
+      asked: _asked,
+      answer: stripCites(reply.text).trim(),
+      headline: traceHeadline(l10n, steps),
+      steps: [for (final s in steps) stepDone(l10n, s.topic)],
+      cards: chatSnapshots([for (final (c, _) in toolCards) c], [for (final (_, t) in toolCards) t]),
+      status: switch (reply.status) {
+        ReplyStatus.done => ChatTurnStatus.done,
+        ReplyStatus.stopped => ChatTurnStatus.stopped,
+        ReplyStatus.failed => ChatTurnStatus.failed,
+        ReplyStatus.running => throw StateError('这一问还没结束'),
+      },
+      ask: switch (reply.ask) {
+        AskView(:final question, :final options) => (question: question, options: options),
+        null => null,
+      },
+    ));
+    ref.invalidate(chatListProvider);
   }
 
   /// 卡片上能按的东西接到对话上：按下做成了，记进过程。
@@ -1679,31 +1888,70 @@ class AssistantChat extends Notifier<ChatState> {
       case CardActionKind.declined || CardActionKind.declare:
         break;
       default:
-        _authorizer?.executed(acted.done ?? acted.modelNote);
+        final intent = acted.done ?? acted.modelNote;
+        if (_authorizer case final authorizer?) {
+          authorizer.executed(intent);
+        } else {
+          // 重开旧对话后、问第一句之前按的：还没有核对器，直接记进重建的核对记录与对话记录。
+          _restored?.done(intent);
+          _save(TaskDoneEntry(ref.read(assistantClockProvider)(), intent));
+        }
     }
     int? at;
-    var inTaskTurn = false;
     for (final (i, turn) in state.turns.indexed) {
-      final cards = switch (turn) {
+      if (_cardsOf(turn).any((c) => _actionsOf(c).any((a) => identical(a, action)))) at = i;
+    }
+    // 卡片都在对话里，找不到就是对话已经换过：那张卡片不该还能按。
+    if (at == null) throw StateError('按下的卡片不在当前对话里');
+    final turns = [...state.turns];
+    switch (turns[at]) {
+      case final ReplyTurn reply:
+        turns[at] = reply.copyWith(trace: [...reply.trace, ActionItem(acted.kind)]);
+        // 卡片变了，那一问的卡在对话记录里重记一遍。任务对话与不保存的对话不记。
+        if (_saving) {
+          final toolCards = reply.toolCards;
+          _save(ChatCardsEntry(
+            ref.read(assistantClockProvider)(),
+            of: reply.started!,
+            cards: chatSnapshots([for (final (c, _) in toolCards) c], [for (final (_, t) in toolCards) t]),
+          ));
+        }
+      case final PastReplyTurn past:
+        // 旧对话里的一问没有过程时间线，只重记按下的那一张。重建出来的卡一张对一条记录。
+        final snapshots = [
+          for (final (i, card) in past.cards.indexed)
+            if (_actionsOf(card).any((a) => identical(a, action)))
+              ...chatSnapshots([card], [_toolOf(past.snapshots[i])])
+            else
+              past.snapshots[i],
+        ];
+        turns[at] = past.copyWith(snapshots: snapshots);
+        _save(ChatCardsEntry(ref.read(assistantClockProvider)(), of: past.entry.at, cards: snapshots));
+      // 后台那几条没有过程时间线，按下的事只告诉模型、记进核对记录。
+      case TaskHeadTurn() || TaskRunTurn():
+        return;
+      case UserTurn():
+        throw StateError('用户的话里没有卡片');
+    }
+    state = ChatState(turns: turns, history: state.history);
+    ref.invalidate(chatListProvider);
+  }
+
+  static List<AssistantCard> _cardsOf(ChatTurn turn) => switch (turn) {
         ReplyTurn(:final cards) => cards,
+        PastReplyTurn(:final cards) => cards,
         TaskHeadTurn(:final card) => [card],
         TaskRunTurn(:final cards) => cards,
         UserTurn() => const <AssistantCard>[],
       };
-      if (cards.any((c) => _actionsOf(c).any((a) => identical(a, action)))) {
-        at = i;
-        inTaskTurn = turn is! ReplyTurn;
-      }
-    }
-    // 卡片都在对话里，找不到就是对话已经换过：那张卡片不该还能按。
-    if (at == null) throw StateError('按下的卡片不在当前对话里');
-    // 后台那几条没有过程时间线，按下的事只告诉模型、记进核对记录。
-    if (inTaskTurn) return;
-    final turns = [...state.turns];
-    final reply = turns[at] as ReplyTurn;
-    turns[at] = reply.copyWith(trace: [...reply.trace, ActionItem(acted.kind)]);
-    state = ChatState(turns: turns, history: state.history);
-  }
+
+  /// 重建的卡原来是哪个工具放的：只有待确认卡要它（见 [chatSnapshots]），重建出来的
+  /// 待确认卡已过期、按不了；申请表重开后还能交，记成交表的工具。
+  static String _toolOf(CardSnapshot snapshot) => switch (snapshot.record) {
+        ConfirmRecord(:final tool) => tool,
+        ApplicationRecord() => 'hall_fill',
+        BookedRecord() || DoneRecord() => '',
+      };
 
   /// 一张卡背后能按的东西，连同待确认的预约约成后换上的那几张卡里的。
   Iterable<CardAction> _actionsOf(AssistantCard card) sync* {
@@ -1759,11 +2007,18 @@ class AssistantChat extends Notifier<ChatState> {
 
   /// 新对话：丢下进行中的那一问，清空记录与短编号。
   void reset() {
+    _opening++;
     _abandon();
+    // 答到一半换了对话：这一问照按了停止记进对话记录。不记的话，第一问就停下的那段在
+    // 列表上没有、保存期限也管不到它。
+    if (state.turns.lastOrNull case ReplyTurn(status: ReplyStatus.running)) {
+      _reply(_stopped);
+      _recordTurn();
+    }
     // 换掉的对话里还有按到一半的卡片（撤销还在路上）：做完了也不再记。
     for (final turn in state.turns) {
-      if (turn is ReplyTurn) {
-        for (final card in turn.cards) {
+      if (turn is ReplyTurn || turn is PastReplyTurn) {
+        for (final card in _cardsOf(turn)) {
           for (final action in _actionsOf(card)) {
             action.onActed = null;
           }
@@ -1779,6 +2034,9 @@ class AssistantChat extends Notifier<ChatState> {
     _pressed = null;
     _measured = null;
     _conversation = null;
+    _saving = false;
+    _asked = null;
+    _restored = null;
     _fillings.dispose();
     _fillings = HallFillings();
     _repairs = RepairFillings();

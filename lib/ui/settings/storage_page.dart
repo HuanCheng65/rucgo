@@ -7,6 +7,8 @@ import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../state/assistant.dart' show assistantChatProvider;
+import '../../state/chat_history.dart' show chatStorageProvider;
 import '../../state/storage.dart';
 import '../../systems/local_data.dart';
 import '../async_view.dart';
@@ -26,6 +28,7 @@ class StoragePage extends ConsumerWidget {
     final l10n = L10n.of(context);
     final t = context.type;
     final usage = ref.watch(localDataUsageMeasureProvider);
+    final chats = ref.watch(chatStorageProvider);
 
     return Scaffold(
       body: RucPage(
@@ -86,6 +89,31 @@ class StoragePage extends ConsumerWidget {
                     ),
                     ),
                   ),
+                  // 对话记录取不回来，不算缓存：单独一组，单独删。
+                  if (chats case AsyncData(value: final size)) ...[
+                    SettingsGroup(
+                      children: [
+                        SettingsTile(
+                          title: l10n.storageChats,
+                          trailing: Text(formatBytes(size),
+                              style: t.rowMeta.copyWith(
+                                  color: context.colors.textSecondary)),
+                        ),
+                      ],
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
+                      child: SettingsHighlight(
+                        searchKey: l10n.storageChatsDelete,
+                        child: RucButton(
+                          label: l10n.storageChatsDelete,
+                          onPressed: size == 0
+                              ? null
+                              : () => _deleteChats(context, ref, size),
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               );
             },
@@ -117,6 +145,22 @@ class StoragePage extends ConsumerWidget {
     await clearLocalData(ref);
     messenger.showRucSnackBar(l10n.storageCleared);
   }
+}
+
+Future<void> _deleteChats(BuildContext context, WidgetRef ref, int size) async {
+  final l10n = L10n.of(context);
+  final ok = await showRucConfirm(
+    context,
+    title: l10n.storageChatsDelete,
+    body: l10n.storageChatsDeleteBody(formatBytes(size)),
+    confirm: l10n.chatDelete,
+    dismiss: l10n.actionCancel,
+    destructive: true,
+  );
+  if (!ok || !context.mounted) return;
+  final messenger = ScaffoldMessenger.of(context);
+  await ref.read(assistantChatProvider.notifier).deleteAllChats();
+  messenger.showRucSnackBar(l10n.storageChatsDeleted);
 }
 
 String storageKindLabel(L10n l10n, LocalDataKind kind) => switch (kind) {

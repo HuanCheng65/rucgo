@@ -20,7 +20,9 @@ import 'package:rucgo/agent/terms.dart';
 import 'package:rucgo/design/page_transitions.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
+import 'package:rucgo/agent/chat_store.dart';
 import 'package:rucgo/state/assistant.dart';
+import 'package:rucgo/state/chat_history.dart';
 import 'package:rucgo/state/authorization.dart';
 import 'package:rucgo/state/dependencies.dart' show preferencesProvider;
 import 'package:rucgo/state/smartcard.dart';
@@ -97,7 +99,7 @@ Future<_FixedConfig> _show(
     retry: (_, _) => null,
     overrides: [
       assistantMemoryProvider.overrideWithValue(memory ?? InMemoryMemoryStore()),
-      conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
+      chatStoreProvider.overrideWithValue(MemoryChatStore()),
       authLogProvider.overrideWithValue(MemoryAuthLog()),
       hallHistoryProvider.overrideWithValue(MemoryHallHistory()),
       taskStoreProvider.overrideWithValue(MemoryTaskStore()),
@@ -113,6 +115,7 @@ Future<_FixedConfig> _show(
         })),
         secretStoreProvider.overrideWithValue(MemorySecrets()..values[AssistantKeys.apiKey] = config.llm.apiKey),
       ] else ...[
+        preferencesProvider.overrideWithValue(MemoryPrefs()),
         assistantConfigProvider.overrideWith(() => notifier),
         voiceConfigProvider.overrideWith(() => FixedVoiceConfig(voice)),
       ],

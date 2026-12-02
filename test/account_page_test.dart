@@ -6,7 +6,9 @@ import 'package:rucgo/state/hall_history.dart';
 import 'package:rucgo/agent/tasks/task_store.dart';
 import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
 import 'package:rucgo/agent/memory.dart';
+import 'package:rucgo/agent/chat_store.dart';
 import 'package:rucgo/state/assistant.dart';
+import 'package:rucgo/state/chat_history.dart';
 import 'package:rucgo/state/authorization.dart';
 import 'package:rucgo/auth/session_manager.dart';
 import 'package:rucgo/auth/topology.dart';
@@ -20,6 +22,7 @@ import 'package:rucgo/systems/portal/portal_repository.dart';
 import 'package:rucgo/ui/app_restart.dart';
 import 'package:rucgo/ui/settings/account_page.dart';
 import 'agent/fake_data.dart' show FixedAuthSettings, NoCheckModel;
+import 'support/reminders.dart';
 
 const _student = Identity(
   code: '2026000000', name: '某某', category: '学生', alumni: false,
@@ -77,7 +80,8 @@ void main() {
           retry: (_, _) => null,
           overrides: [
       assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
-      conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
+      chatStoreProvider.overrideWithValue(MemoryChatStore()),
+      preferencesProvider.overrideWithValue(MemoryPrefs()),
       authLogProvider.overrideWithValue(MemoryAuthLog()),
       hallHistoryProvider.overrideWithValue(MemoryHallHistory()),
       taskStoreProvider.overrideWithValue(MemoryTaskStore()),

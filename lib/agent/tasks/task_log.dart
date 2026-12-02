@@ -1,4 +1,4 @@
-/// 一段任务对话的记录：给模型的消息（每次后台唤醒与用户接着问的，原样存下）、界面上的
+/// 一段任务对话的记录，也是主对话的对话记录（见 `chat_store.dart`）：给模型的消息（每次后台唤醒与用户接着问的，原样存下）、界面上的
 /// 几条（后台那一次说了什么、放了哪些卡、用户问了什么），以及卡片后来的结局。只追加。
 ///
 /// 给模型的消息原样存、原样接着发：后台每次唤醒只在末尾追加，系统提示、工具与之前的
@@ -53,6 +53,26 @@ sealed class TaskLogEntry {
           outcome: CardOutcome.values.byName(json['outcome'] as String),
         ),
       'done' => TaskDoneEntry(at, json['intent'] as String),
+      'turn' => ChatTurnEntry(
+          at,
+          question: json['question'] as String,
+          asked: json['asked'] as String?,
+          answer: json['answer'] as String,
+          headline: json['headline'] as String?,
+          steps: (json['steps'] as List).cast<String>(),
+          cards: [for (final c in json['cards'] as List) cardSnapshotFromJson(c as Map<String, dynamic>)],
+          status: ChatTurnStatus.values.byName(json['status'] as String),
+          ask: switch (json['ask']) {
+            final Map<String, dynamic> a => (question: a['question'] as String, options: (a['options'] as List).cast<String>()),
+            _ => null,
+          },
+        ),
+      'cards' => ChatCardsEntry(
+          at,
+          of: DateTime.parse(json['of'] as String),
+          cards: [for (final c in json['cards'] as List) cardSnapshotFromJson(c as Map<String, dynamic>)],
+        ),
+      'title' => ChatTitleEntry(at, json['title'] as String),
       final other => throw FormatException('不认识的任务记录：$other'),
     };
   }
@@ -170,6 +190,100 @@ class TaskCardEntry extends TaskLogEntry {
   @override
   Map<String, Object?> body() => {'kind': 'card', 'of': of.toIso8601String(), 'index': index, 'outcome': outcome.name};
 }
+
+/// 主对话的一问（只在对话记录里）：用户的原话、Remi 的回答、过程行、几张卡。[at] 是
+/// 发问的时刻。重开旧对话时照它画出来；核对记录也用它的原话重建。
+@immutable
+class ChatTurnEntry extends TaskLogEntry {
+  const ChatTurnEntry(
+    super.at, {
+    required this.question,
+    required this.answer,
+    required this.steps,
+    required this.cards,
+    required this.status,
+    this.asked,
+    this.headline,
+    this.ask,
+  });
+
+  /// 用户的原话。
+  final String question;
+
+  /// 这句话回答的是 Remi 的哪个提问（ask_user）；新起的一问为空。
+  final String? asked;
+
+  /// 回答正文，去掉了来源标注。
+  final String answer;
+
+  /// 过程行的标题与展开后的几步，按当时的界面写好的文字。没调工具的为空。
+  final String? headline;
+  final List<String> steps;
+
+  /// 这一问放出的卡（只供看的不记），见 [chatSnapshots]。
+  final List<CardSnapshot> cards;
+
+  final ChatTurnStatus status;
+
+  /// 这一问停在 Remi 的提问上：问题与选项。重开后还能接着答。
+  final ({String question, List<String> options})? ask;
+
+  @override
+  Map<String, Object?> body() => {
+        'kind': 'turn',
+        'question': question,
+        'asked': ?asked,
+        'answer': answer,
+        'headline': ?headline,
+        'steps': steps,
+        'cards': [for (final c in cards) cardSnapshotToJson(c)],
+        'status': status.name,
+        if (ask case (:final question, :final options)) 'ask': {'question': question, 'options': options},
+      };
+}
+
+enum ChatTurnStatus { done, stopped, failed }
+
+/// 主对话里某一问的卡后来变了（撤销了、交上了、暂不办理）：那一问的卡换成这几张。
+/// [of] 是那一问的 [ChatTurnEntry.at]。
+@immutable
+class ChatCardsEntry extends TaskLogEntry {
+  const ChatCardsEntry(super.at, {required this.of, required this.cards});
+
+  final DateTime of;
+  final List<CardSnapshot> cards;
+
+  @override
+  Map<String, Object?> body() => {
+        'kind': 'cards',
+        'of': of.toIso8601String(),
+        'cards': [for (final c in cards) cardSnapshotToJson(c)],
+      };
+}
+
+/// 用户给这段对话改的名字。
+@immutable
+class ChatTitleEntry extends TaskLogEntry {
+  const ChatTitleEntry(super.at, this.title);
+
+  final String title;
+
+  @override
+  Map<String, Object?> body() => {'kind': 'title', 'title': title};
+}
+
+/// 主对话里一张卡此刻的样子：重建要的数据与结局（没有结局的待确认卡重开时已过期）。
+typedef CardSnapshot = ({TaskCardRecord record, CardOutcome? outcome});
+
+Map<String, Object?> cardSnapshotToJson(CardSnapshot c) => {...c.record.toJson(), 'outcome': ?c.outcome?.name};
+
+CardSnapshot cardSnapshotFromJson(Map<String, dynamic> json) => (
+      record: TaskCardRecord.fromJson(json),
+      outcome: switch (json['outcome']) {
+        final String name => CardOutcome.values.byName(name),
+        _ => null,
+      },
+    );
 
 /// 重建卡片要的数据。
 sealed class TaskCardRecord {
@@ -306,7 +420,8 @@ List<ChatMessage> taskHistory(List<TaskLogEntry> log) {
         history.addAll(messages);
       case TaskCompactedEntry(:final messages):
         history = [...messages];
-      case TaskRunEntry() || TaskAskEntry() || TaskCardEntry() || TaskDoneEntry():
+      case TaskRunEntry() || TaskAskEntry() || TaskCardEntry() || TaskDoneEntry() || ChatTurnEntry() || ChatCardsEntry() ||
+            ChatTitleEntry():
         break;
     }
   }
@@ -328,6 +443,8 @@ List<String> unreportedCardNotes(List<TaskLogEntry> log) {
         if (_cardNote(record, outcome) case final String note) notes.add(note);
       case TaskRunEntry() || TaskAskEntry() || TaskDoneEntry():
         break;
+      case ChatTurnEntry() || ChatCardsEntry() || ChatTitleEntry():
+        throw StateError('任务记录里不该有主对话的条目');
     }
   }
   return notes;

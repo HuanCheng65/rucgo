@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/hall_history.dart';
@@ -8,13 +9,18 @@ import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/agent/sse.dart';
+import 'package:rucgo/agent/chat_store.dart';
+import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/state/assistant.dart';
+import 'package:rucgo/state/chat_history.dart';
 import 'package:rucgo/state/authorization.dart';
 import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/systems/smartcard/smartcard.dart';
 
 import 'fake_data.dart';
 import 'scripted_model.dart';
+import '../support/reminders.dart';
+import 'package:rucgo/state/dependencies.dart';
 
 class _Switchable extends AssistantConfigNotifier {
   @override
@@ -42,7 +48,8 @@ void main() {
         siteDirectoryProvider.overrideWith((ref) async => testDirectory),
         assistantDataProvider.overrideWithValue((_) => data),
         assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
-        conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
+        chatStoreProvider.overrideWithValue(MemoryChatStore()),
+        preferencesProvider.overrideWithValue(MemoryPrefs()),
         authLogProvider.overrideWithValue(MemoryAuthLog()),
         hallHistoryProvider.overrideWithValue(MemoryHallHistory()),
         taskStoreProvider.overrideWithValue(MemoryTaskStore()),
@@ -55,7 +62,7 @@ void main() {
   }
 
   Future<void> say(String text) async {
-    container.read(assistantChatProvider.notifier).send(text, features: const {}, mainCampus: '中关村');
+    container.read(assistantChatProvider.notifier).send(text, features: const {}, mainCampus: '中关村', l10n: lookupL10n(const Locale('zh')));
     await Future<void>.delayed(Duration.zero);
     while (container.read(assistantChatProvider).busy) {
       await Future<void>.delayed(const Duration(milliseconds: 10));

@@ -62,7 +62,11 @@ class AssistantComposer extends StatelessWidget {
     required this.onStop,
     required this.voice,
     required this.meter,
+    this.hint,
   });
+
+  /// 输入框里的提示，默认「问 Remi」。
+  final String? hint;
 
   final FadeInTextController controller;
   final FocusNode focus;
@@ -152,7 +156,7 @@ class AssistantComposer extends StatelessWidget {
                                   minLines: 1,
                                   maxLines: speaking ? 1 : _maxLines,
                                   decoration: InputDecoration.collapsed(
-                                    hintText: l10n.assistantInputHint,
+                                    hintText: hint ?? l10n.assistantInputHint,
                                     hintStyle: style.copyWith(color: c.textTertiary),
                                   ),
                                 ),

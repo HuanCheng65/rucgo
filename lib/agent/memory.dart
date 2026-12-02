@@ -1,8 +1,8 @@
-/// 助手的记忆：记下的关于这位用户的事，以及以前的对话原文。只存在本机，不上传。
+/// 助手的记忆：记下的关于这位用户的事。只存在本机，不上传。
 ///
-/// 两层：一条条的记忆（偏好、习惯、常用的人和地方），由模型自己判断记什么、改什么；
-/// 对话原文，按段存，供以后按关键词翻查。每一问都在用户消息里带上全部记忆的一行摘要
-/// （「关于你」索引，见 [memoryIndex]），细节由模型用工具查。
+/// 一条条的记忆（偏好、习惯、常用的人和地方），由模型自己判断记什么、改什么。每一问
+/// 都在用户消息里带上全部记忆的一行摘要（「关于你」索引，见 [memoryIndex]），细节由
+/// 模型用工具查。以前的对话按关键词翻查的是对话记录（见 `chat_store.dart`）。
 ///
 /// 每条记忆一个小文件：改一条只写那一条，几处同时写也不会互相覆盖。
 library;
@@ -161,85 +161,4 @@ bool matchesAll(String text, String query) {
   final words = query.split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
   final lower = text.toLowerCase();
   return words.every((w) => lower.contains(w.toLowerCase()));
-}
-
-// ---------------------------------------------------------------------------
-// 对话原文
-// ---------------------------------------------------------------------------
-
-/// 一段对话里的一问一答：用户的原话与最后的回答（不含过程）。
-class ConversationExchange {
-  const ConversationExchange({required this.at, required this.question, required this.answer});
-
-  final DateTime at;
-  final String question;
-  final String answer;
-
-  Map<String, Object?> toJson() => {'at': at.toIso8601String(), 'q': question, 'a': answer};
-
-  factory ConversationExchange.fromJson(Map<String, dynamic> json) => ConversationExchange(
-        at: DateTime.parse(json['at'] as String),
-        question: json['q'] as String,
-        answer: json['a'] as String,
-      );
-}
-
-/// 以前的对话存在哪。测试里换成 [InMemoryConversationLog]。
-abstract interface class ConversationLog {
-  /// 记下一问一答，归到 [conversation] 那一段里。
-  Future<void> append(String conversation, ConversationExchange exchange);
-
-  /// 全部的一问一答，新的在前，带着所属的那一段。
-  Future<List<(String, ConversationExchange)>> all();
-
-  Future<void> clear();
-}
-
-class InMemoryConversationLog implements ConversationLog {
-  final _items = <(String, ConversationExchange)>[];
-
-  @override
-  Future<void> append(String conversation, ConversationExchange exchange) async => _items.add((conversation, exchange));
-
-  @override
-  Future<List<(String, ConversationExchange)>> all() async =>
-      [..._items]..sort((a, b) => b.$2.at.compareTo(a.$2.at));
-
-  @override
-  Future<void> clear() async => _items.clear();
-}
-
-/// 存在应用数据目录下 `assistant/conversations/`，一段对话一个文件，每行一问一答
-/// （JSON Lines，只追加）。
-class FileConversationLog implements ConversationLog {
-  FileConversationLog(this.directory);
-
-  final Directory directory;
-
-  @override
-  Future<void> append(String conversation, ConversationExchange exchange) async {
-    await directory.create(recursive: true);
-    await File('${directory.path}/$conversation.jsonl')
-        .writeAsString('${jsonEncode(exchange.toJson())}\n', mode: FileMode.append, flush: true);
-  }
-
-  @override
-  Future<List<(String, ConversationExchange)>> all() async {
-    if (!await directory.exists()) return const [];
-    final items = <(String, ConversationExchange)>[];
-    await for (final f in directory.list()) {
-      if (f is! File || !f.path.endsWith('.jsonl')) continue;
-      final name = f.uri.pathSegments.last.replaceFirst('.jsonl', '');
-      for (final line in await f.readAsLines()) {
-        if (line.trim().isEmpty) continue;
-        items.add((name, ConversationExchange.fromJson(jsonDecode(line) as Map<String, dynamic>)));
-      }
-    }
-    return items..sort((a, b) => b.$2.at.compareTo(a.$2.at));
-  }
-
-  @override
-  Future<void> clear() async {
-    if (await directory.exists()) await directory.delete(recursive: true);
-  }
 }

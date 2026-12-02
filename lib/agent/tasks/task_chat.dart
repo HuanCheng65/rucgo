@@ -117,6 +117,7 @@ Future<AssistantCard> rebuildCard(
               TaskConfirmState.pressed => CardOutcome.done,
               TaskConfirmState.declined => CardOutcome.declined,
               TaskConfirmState.pending => null,
+              TaskConfirmState.expired => throw StateError('任务对话里的待确认卡不会过期'),
             };
             if (o == null) return;
             confirm.removeListener(settled);

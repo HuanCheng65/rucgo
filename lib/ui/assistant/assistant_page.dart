@@ -22,6 +22,7 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/assistant.dart';
 import '../../agent/tasks/task.dart' show AgentTask;
+import '../../agent/tasks/task_log.dart' show ChatTurnStatus;
 import '../../state/tasks.dart';
 import '../failure.dart';
 import '../../state/identity.dart';
@@ -34,6 +35,7 @@ import '../today/tiles/tile_specs.dart';
 import 'app_links.dart';
 import 'assistant_labels.dart';
 import 'assistant_settings_page.dart';
+import 'chat_history_sheet.dart';
 import 'citation_views.dart';
 import 'composer.dart';
 import 'fade_in_text.dart';
@@ -278,6 +280,25 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
     _focus.requestFocus();
   }
 
+  /// 对话记录：点一段回到那段对话，接着问；点「新对话」换成新的。
+  Future<void> _openHistory() async {
+    final l10n = L10n.of(context);
+    final picked = await showChatHistory(context);
+    if (picked == null || !mounted) return;
+    _follow = false;
+    _spacer.value = 0;
+    final notifier = ref.read(_chat.notifier);
+    switch (picked) {
+      case NewChat():
+        notifier.reset();
+      case OpenChat(:final id):
+        await notifier.openChat(id, l10n: l10n, mainCampus: l10n.campusMain);
+        if (!mounted) return;
+        _endPending = true;
+        _wake();
+    }
+  }
+
   void _send(String text) {
     final l10n = L10n.of(context);
     if (text.trim().isEmpty) return;
@@ -294,6 +315,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
             for (final f in featuresFor(ref.read(accountProvider).value?.current.level)) f.id: f.label(l10n),
           },
           mainCampus: l10n.campusMain,
+          l10n: l10n,
         );
   }
 
@@ -484,6 +506,13 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
                     padding: const EdgeInsets.symmetric(horizontal: pageInset),
                     child: TaskRunView(entry: entry, cards: cards),
                   ),
+                final PastReplyTurn past => _PastReply(
+                    turn: past,
+                    features: features,
+                    nav: widget.nav,
+                    onAnswer: _send,
+                    onOther: _focus.requestFocus,
+                  ),
                 final ReplyTurn reply => _Reply(
                     reply: reply,
                     earlier: earlier[i],
@@ -549,6 +578,12 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
                       controller: _scroll,
                       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                       actions: [
+                        if (widget.task == null)
+                          RucBarAction(
+                            icon: Icons.history_rounded,
+                            tooltip: l10n.chatHistoryTitle,
+                            onPressed: _openHistory,
+                          ),
                         if (chat.turns.isNotEmpty && widget.task == null)
                           RucBarAction(
                             icon: Icons.add_rounded,
@@ -719,6 +754,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
                   child: _MeasureHeight(
                     onHeight: (h) => _composerHeight.value = h,
                     child: AssistantComposer(
+                      hint: chat.turns.any((t) => t is PastReplyTurn) ? l10n.assistantContinueHint : null,
                       controller: _input,
                       focus: _focus,
                       busy: chat.busy,
@@ -1095,6 +1131,124 @@ class _Reply extends StatelessWidget {
           _Appear(
             key: const ValueKey('sources'),
             child: Padding(padding: inset.copyWith(top: Gap.xs), child: SourcesRow(citations: citations)),
+          ),
+        if (status != null)
+          Padding(
+            padding: inset.copyWith(top: Gap.s),
+            child: Text(status, style: t.rowMeta.copyWith(color: c.textTertiary)),
+          ),
+      ],
+    );
+  }
+}
+
+/// 重新打开的旧对话里的一问：过程行只有标题与几步的名字，点开看；回答里的组件随
+/// 查到的数据一起没有存下，只排文字与入口；卡片停在最后的样子。
+class _PastReply extends StatefulWidget {
+  const _PastReply({
+    required this.turn,
+    required this.features,
+    required this.nav,
+    required this.onAnswer,
+    required this.onOther,
+  });
+
+  final PastReplyTurn turn;
+  final Set<String> features;
+  final TodayNav nav;
+  final ValueChanged<String> onAnswer;
+  final VoidCallback onOther;
+
+  @override
+  State<_PastReply> createState() => _PastReplyState();
+}
+
+class _PastReplyState extends State<_PastReply> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final c = context.colors;
+    final t = context.type;
+    final e = widget.turn.entry;
+    const inset = EdgeInsets.symmetric(horizontal: pageInset + Gap.xs);
+    final parts = _joinText(layoutAnswer(e.answer, lookup: (_) => null, own: const [], features: widget.features).parts);
+    final none = Citations.of('', (_) => null);
+    final status = switch (e.status) {
+      ChatTurnStatus.done => null,
+      ChatTurnStatus.stopped => l10n.chatTurnStopped,
+      ChatTurnStatus.failed => l10n.chatTurnFailed,
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (e.headline case final String headline)
+          Padding(
+            padding: inset,
+            child: Semantics(
+              button: e.steps.isNotEmpty,
+              expanded: e.steps.isNotEmpty ? _open : null,
+              child: InkWell(
+                onTap: e.steps.isEmpty ? null : () => setState(() => _open = !_open),
+                customBorder: rucShape(Radii.inner),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 44),
+                  child: Row(
+                    children: [
+                      Flexible(child: Text(headline, style: t.rowMeta.copyWith(color: c.textSecondary))),
+                      if (e.steps.isNotEmpty)
+                        AnimatedRotation(
+                          turns: _open ? 0.25 : 0,
+                          duration: Motion.of(context, Motion.enter),
+                          child: Icon(Icons.chevron_right_rounded, size: 16, color: c.textTertiary),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        RucExpand(
+          open: _open,
+          builder: (context) => Padding(
+            padding: inset.copyWith(bottom: Gap.xs),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final step in e.steps)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: Gap.s),
+                    child: Text(step, style: t.rowMeta.copyWith(color: c.textPrimary)),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        for (final (i, part) in parts.indexed)
+          switch (part) {
+            TextPart(:final text) => Padding(
+                padding: inset.copyWith(top: i == 0 ? (e.headline != null ? Gap.s : 0) : Gap.m),
+                child: _Answer(text: text.trim(), streaming: false, citations: none, onCite: (_) {}),
+              ),
+            LinksPart(:final links) => Padding(
+                padding: EdgeInsets.only(top: i == 0 && e.headline == null ? 0 : Gap.m),
+                child: AppLinks(links: links, nav: widget.nav),
+              ),
+            ComponentPart() => throw StateError('旧对话没有组件可排'),
+          },
+        if (widget.turn.ask case final AskView ask)
+          RucExpand(
+            open: !ask.answered,
+            builder: (context) => Padding(
+              padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
+              child: _AskOptions(ask: ask, onAnswer: widget.onAnswer, onOther: widget.onOther),
+            ),
+          ),
+        for (final card in widget.turn.cards)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
+            child: ResultCard(card: card),
           ),
         if (status != null)
           Padding(

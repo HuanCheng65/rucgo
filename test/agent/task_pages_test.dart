@@ -24,7 +24,9 @@ import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/net/http_client.dart' show SessionExpired;
 import 'package:rucgo/reminders/reminder_scheduler.dart';
 import 'package:rucgo/reminders/reminder_settings.dart';
+import 'package:rucgo/agent/chat_store.dart';
 import 'package:rucgo/state/assistant.dart';
+import 'package:rucgo/state/chat_history.dart';
 import 'package:rucgo/state/authorization.dart';
 import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/portal.dart';
@@ -97,7 +99,7 @@ List<Override> _overrides({
     taskStoreProvider.overrideWithValue(store),
     assistantClockProvider.overrideWithValue(clock),
     assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
-    conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
+    chatStoreProvider.overrideWithValue(MemoryChatStore()),
     authLogProvider.overrideWithValue(MemoryAuthLog()),
     hallHistoryProvider.overrideWithValue(MemoryHallHistory()),
     authSettingsProvider.overrideWith(() => FixedAuthSettings(auth)),

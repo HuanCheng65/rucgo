@@ -11,13 +11,16 @@ import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
 import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/memory.dart';
+import 'package:rucgo/agent/tasks/task_log.dart';
 import 'package:rucgo/agent/prompt.dart';
 import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/agent/tool.dart';
 import 'package:rucgo/agent/tools/memory_tools.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
+import 'package:rucgo/agent/chat_store.dart';
 import 'package:rucgo/state/assistant.dart';
+import 'package:rucgo/state/chat_history.dart';
 import 'package:rucgo/state/authorization.dart';
 import 'package:rucgo/state/voice.dart';
 import 'package:rucgo/systems/portal/identity.dart';
@@ -26,6 +29,8 @@ import 'package:rucgo/ui/assistant/assistant_settings_page.dart';
 import '../voice/fake_voice.dart';
 import 'fake_data.dart';
 import 'scripted_model.dart';
+import '../support/reminders.dart';
+import 'package:rucgo/state/dependencies.dart';
 
 Map<String, dynamic> _json(ToolRun run) => jsonDecode(run.content) as Map<String, dynamic>;
 
@@ -53,7 +58,7 @@ AssistantConfig _config({bool memory = true}) => AssistantConfig(
 
 void main() {
   group('记忆工具', () {
-    ToolBox box(MemoryStore memory, ConversationLog log) => ToolBox(
+    ToolBox box(MemoryStore memory, ChatStore log) => ToolBox(
           const [MemorySaveTool(), MemorySearchTool(), MemoryDeleteTool(), ConversationSearchTool()],
           context: ToolContext(data: FakeData(), refs: RefTable(), now: testNow, memory: memory, conversations: log),
         );
@@ -61,7 +66,7 @@ void main() {
 
     test('记下、改写、按关键词查、删掉；编号对不上时报给模型', () async {
       final memory = InMemoryMemoryStore();
-      final tools = box(memory, InMemoryConversationLog());
+      final tools = box(memory, MemoryChatStore());
       expect(_json(await tools.run(call('memory_save', {'text': '自习喜欢图书馆三层'})))['saved'], 'mem_1');
       await tools.run(call('memory_save', {'text': '约研讨间常和 2023000001 一起'}));
       await tools.run(call('memory_save', {'id': 'mem_1', 'text': '自习喜欢图书馆四层'}));
@@ -75,9 +80,11 @@ void main() {
     });
 
     test('翻以前的对话：每个词都出现在同一问一答里才算', () async {
-      final log = InMemoryConversationLog();
-      await log.append('a', ConversationExchange(at: DateTime(2026, 11, 20, 9), question: '约 B301', answer: '已约好 B301 14:00'));
-      await log.append('b', ConversationExchange(at: DateTime(2026, 11, 21, 9), question: '余额', answer: '¥86.40'));
+      ChatTurnEntry turn(DateTime at, String q, String a) =>
+          ChatTurnEntry(at, question: q, answer: a, steps: const [], cards: const [], status: ChatTurnStatus.done);
+      final log = MemoryChatStore();
+      await log.append('a', turn(DateTime(2026, 11, 20, 9), '约 B301', '已约好 B301 14:00'));
+      await log.append('b', turn(DateTime(2026, 11, 21, 9), '余额', '¥86.40'));
       final out = _json(await box(InMemoryMemoryStore(), log).run(call('conversation_search', {'query': 'B301 14:00'})));
       expect([for (final e in out['exchanges'] as List) e['user']], ['约 B301']);
     });
@@ -105,13 +112,10 @@ void main() {
     await store.delete('mem_1');
     await store.delete('mem_2');
     expect((await store.save(text: '丙', now: DateTime(2026, 11, 30, 11))).id, 'mem_3');
-    final log = FileConversationLog(Directory('${dir.path}/conversations'));
-    await log.append('x', ConversationExchange(at: DateTime(2026, 11, 30), question: '问', answer: '答'));
-    expect((await log.all()).single.$2.answer, '答');
   });
 
   group('对话里的记忆', () {
-    Future<(ScriptedModel, ProviderContainer)> ask(AssistantConfig config, MemoryStore memory, ConversationLog log) async {
+    Future<(ScriptedModel, ProviderContainer)> ask(AssistantConfig config, MemoryStore memory, ChatStore log) async {
       final model = ScriptedModel([
         [calls([('m1', 'memory_save', {'text': '自习喜欢图书馆三层'})])],
         [const TextDelta('记住了。'), done],
@@ -124,7 +128,8 @@ void main() {
           siteDirectoryProvider.overrideWith((ref) async => testDirectory),
           assistantDataProvider.overrideWithValue((_) => FakeData(level: () async => StudyLevel.undergraduate)),
           assistantMemoryProvider.overrideWithValue(memory),
-          conversationLogProvider.overrideWithValue(log),
+          chatStoreProvider.overrideWithValue(log),
+          preferencesProvider.overrideWithValue(MemoryPrefs()),
           authLogProvider.overrideWithValue(MemoryAuthLog()),
           hallHistoryProvider.overrideWithValue(MemoryHallHistory()),
           taskStoreProvider.overrideWithValue(MemoryTaskStore()),
@@ -132,28 +137,29 @@ void main() {
           checkModelFactoryProvider.overrideWithValue((_) => const NoCheckModel()),
         ],
       );
-      container.read(assistantChatProvider.notifier).send('记住我自习喜欢图书馆三层', features: const {}, mainCampus: '中关村');
+      container.read(assistantChatProvider.notifier).send('记住我自习喜欢图书馆三层', features: const {}, mainCampus: '中关村', l10n: lookupL10n(const Locale('zh')));
       while (container.read(assistantChatProvider).busy) {
         await Future<void>.delayed(const Duration(milliseconds: 10));
       }
       return (model, container);
     }
 
-    test('开着：带索引、给记忆工具，记下以后这一问的原文存进本机', () async {
+    test('开着：带索引、给记忆工具与对话检索', () async {
       final memory = InMemoryMemoryStore();
       await memory.save(text: '联系电话 13800000000', now: DateTime(2026, 11, 1));
-      final log = InMemoryConversationLog();
+      final log = MemoryChatStore();
       final (model, container) = await ask(_config(), memory, log);
       addTearDown(container.dispose);
       expect(model.requests.first.first.content, systemPrompt(memory: true));
       expect(model.requests.first.last.content, contains('<memory>\n- mem_1：联系电话 13800000000\n</memory>'));
       expect([for (final e in await memory.all()) e.text], contains('自习喜欢图书馆三层'));
-      expect((await log.all()).single.$2.answer, '记住了。');
+      expect(model.toolNames.first, contains('conversation_search'));
+      expect((await log.all()).single.title, '记住我自习喜欢图书馆三层');
     });
 
-    test('关着：不带索引、不给记忆工具、不存原文', () async {
+    test('关着：不带索引、不给记忆工具与对话检索；对话记录照存（与记忆分开）', () async {
       final memory = InMemoryMemoryStore();
-      final log = InMemoryConversationLog();
+      final log = MemoryChatStore();
       final (model, container) = await ask(_config(memory: false), memory, log);
       addTearDown(container.dispose);
       expect(model.requests.first.first.content, systemPrompt(memory: false));
@@ -161,7 +167,8 @@ void main() {
       // 模型照样调了 memory_save，可工具清单里没有它：报回去，什么也没记。
       expect(model.requests[1].last.content, contains('没有名为 memory_save 的工具'));
       expect(await memory.all(), isEmpty);
-      expect(await log.all(), isEmpty);
+      expect(model.toolNames.first, isNot(contains('conversation_search')));
+      expect(await log.all(), hasLength(1));
     });
   });
 
@@ -178,7 +185,8 @@ void main() {
         assistantConfigProvider.overrideWith(() => notifier),
         voiceConfigProvider.overrideWith(() => FixedVoiceConfig(sameAsChat)),
         assistantMemoryProvider.overrideWithValue(memory),
-        conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
+        chatStoreProvider.overrideWithValue(MemoryChatStore()),
+        preferencesProvider.overrideWithValue(MemoryPrefs()),
         authLogProvider.overrideWithValue(MemoryAuthLog()),
         hallHistoryProvider.overrideWithValue(MemoryHallHistory()),
         taskStoreProvider.overrideWithValue(MemoryTaskStore()),

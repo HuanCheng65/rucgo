@@ -16,6 +16,9 @@ class ScriptedModel implements ChatModel {
   final toolCounts = <int>[];
   final toolChoices = <Object?>[];
 
+  /// 每次请求带的工具名。
+  final toolNames = <List<String>>[];
+
   /// 这几次请求（从 0 数）一上来就因超长被拒，不消耗剧本。
   final overflowAt = <int>{};
 
@@ -32,6 +35,7 @@ class ScriptedModel implements ChatModel {
   }) async* {
     requests.add([...messages]);
     toolCounts.add(tools.length);
+    toolNames.add([for (final t in tools) t.name]);
     toolChoices.add(toolChoice);
     if (overflowAt.contains(requests.length - 1)) {
       throw const LlmError('too long', code: 'context_length_exceeded');

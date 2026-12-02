@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'agent/chat_store.dart';
 import 'agent/hall_history.dart';
 import 'agent/tasks/task_store.dart';
 import 'auth/session_manager.dart';
@@ -24,7 +25,8 @@ import 'reminders/notification_port.dart';
 import 'reminders/reminder_scheduler.dart';
 import 'reminders/reminder_settings.dart';
 import 'agent/memory.dart';
-import 'state/assistant.dart' show assistantMemoryProvider, conversationLogProvider;
+import 'state/assistant.dart' show assistantMemoryProvider;
+import 'state/chat_history.dart' show ChatHistorySettings, chatStoreProvider;
 import 'state/authorization.dart';
 import 'state/hall_history.dart';
 import 'state/tasks.dart';
@@ -59,6 +61,7 @@ Future<SharedPreferencesWithCache> openPreferences() async {
 class AppServices {
   AppServices._({
     required this.preferences,
+    required this.chats,
     required this.store,
     required this.sessions,
     required this.downloads,
@@ -80,6 +83,7 @@ class AppServices {
   });
 
   final SharedPreferencesWithCache preferences;
+  final ChatStore chats;
   final SessionStore store;
   final SessionManager sessions;
   final Downloads downloads;
@@ -143,8 +147,17 @@ class AppServices {
       },
     );
 
+    // 对话记录一个进程只开一份：写入一条接一条，不交错。以前「使用记忆」记下的问答
+    // 存档迁进来；到期的删掉。后台只用任务对话，不动它。
+    final chats = FileChatStore(Directory('$support/assistant/chats'));
+    if (webView) {
+      await migrateOldConversations(Directory('$support/assistant/conversations'), chats);
+      await pruneChats(chats, ChatHistorySettings.read(preferences).keep, now: DateTime.now());
+    }
+
     return AppServices._(
       preferences: preferences,
+      chats: chats,
       store: store,
       sessions: sessions,
       downloads: downloads,
@@ -176,7 +189,7 @@ class AppServices {
         snapshotStoreProvider.overrideWithValue(snapshots),
         localDataUsageProvider.overrideWithValue(LocalDataUsage(Directory(support))),
         assistantMemoryProvider.overrideWithValue(FileMemoryStore(Directory('$support/assistant/memory'))),
-        conversationLogProvider.overrideWithValue(FileConversationLog(Directory('$support/assistant/conversations'))),
+        chatStoreProvider.overrideWithValue(chats),
         authLogProvider.overrideWithValue(FileAuthLog(File('$support/assistant/auth_log.jsonl'))),
         hallHistoryProvider.overrideWithValue(FileHallHistory(File('$support/assistant/hall_history.json'))),
         taskStoreProvider.overrideWithValue(NoticeCancellingTaskStore(

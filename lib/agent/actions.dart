@@ -72,7 +72,10 @@ enum ActionKind {
   taskCancel,
   taskBooking,
 
-  /// 自动任务后台交上的申请、取消的预约：只在任务对话里显示结果。
+  /// 重开的旧对话里约下的空间（见 `rebuildChatCard`）。
+  spaceBooking,
+
+  /// 自动任务后台交上的申请、取消的预约，与重开的旧对话里交过、取消过的：只显示结果。
   applicationSubmit,
   bookingCancel,
 }
@@ -628,12 +631,16 @@ class BookingCancellation extends CardAction {
   }
 }
 
-enum TaskConfirmState { pending, pressed, declined }
+/// [expired]：主对话里当时没按、重开旧对话时的待确认卡，按不了。
+enum TaskConfirmState { pending, pressed, declined, expired }
 
 /// 自动任务后台没办成、等用户按的一步。按「办理」等于用户在任务对话里说「办理：这一步」，
 /// 由 Remi 重查后照办（见 `Authorizer.confirmOnce`）；按了就不再能按。
 class TaskConfirm extends CardAction {
-  TaskConfirm({required this.tool, required this.intent, required this.title, required this.lines});
+  TaskConfirm({required this.tool, required this.intent, required this.title, required this.lines, this.inTask = true});
+
+  /// 自动任务对话里的；为假的是重开的主对话里由记录重建的（标题按 [tool] 写是哪一类事）。
+  final bool inTask;
 
   /// 那一步的工具名与写给核对的那句。
   final String tool;

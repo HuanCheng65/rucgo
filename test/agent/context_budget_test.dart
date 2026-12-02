@@ -1,6 +1,8 @@
 /// 上下文预算：估算、切分、压缩的时机与超长时的重试。
 library;
 
+import 'package:flutter/widgets.dart' show Locale;
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -16,11 +18,16 @@ import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/agent/prompt.dart';
 import 'package:rucgo/agent/sse.dart';
+import 'package:rucgo/agent/chat_store.dart';
+import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/state/assistant.dart';
+import 'package:rucgo/state/chat_history.dart';
 import 'package:rucgo/state/authorization.dart';
 import 'package:rucgo/systems/portal/identity.dart';
 
 import 'fake_data.dart';
+import '../support/reminders.dart';
+import 'package:rucgo/state/dependencies.dart';
 
 /// 按剧本回话：每一段要么是几块增量，要么是一个要抛的错。每次请求的消息与工具都记下。
 class _Model implements ChatModel {
@@ -244,7 +251,8 @@ void main() {
           siteDirectoryProvider.overrideWith((ref) async => testDirectory),
           assistantDataProvider.overrideWithValue((_) => FakeData(level: () async => StudyLevel.undergraduate)),
           assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
-          conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
+          chatStoreProvider.overrideWithValue(MemoryChatStore()),
+          preferencesProvider.overrideWithValue(MemoryPrefs()),
           authLogProvider.overrideWithValue(MemoryAuthLog()),
           hallHistoryProvider.overrideWithValue(MemoryHallHistory()),
           taskStoreProvider.overrideWithValue(MemoryTaskStore()),
@@ -257,7 +265,7 @@ void main() {
     }
 
     Future<void> say(String text) async {
-      container.read(assistantChatProvider.notifier).send(text, features: const {}, mainCampus: '中关村');
+      container.read(assistantChatProvider.notifier).send(text, features: const {}, mainCampus: '中关村', l10n: lookupL10n(const Locale('zh')));
       await Future<void>.delayed(Duration.zero);
       while (container.read(assistantChatProvider).busy) {
         await Future<void>.delayed(const Duration(milliseconds: 10));

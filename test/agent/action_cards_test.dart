@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,7 +17,12 @@ import 'package:rucgo/agent/tools/hall_fill.dart' show submitIntent;
 import 'package:rucgo/design/components.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
+import 'package:rucgo/agent/actions.dart';
+import 'package:rucgo/agent/chat_store.dart';
+import 'package:rucgo/agent/results.dart';
+import 'package:rucgo/agent/tasks/task_log.dart';
 import 'package:rucgo/state/assistant.dart';
+import 'package:rucgo/state/chat_history.dart';
 import 'package:rucgo/state/authorization.dart';
 import 'package:rucgo/state/voice.dart';
 import 'package:rucgo/systems/booking/booking.dart';
@@ -38,6 +45,8 @@ import '../support/hall_engine.dart';
 import '../support/hall_forms.dart';
 import 'fake_data.dart';
 import 'scripted_model.dart';
+import '../support/reminders.dart';
+import 'package:rucgo/state/dependencies.dart';
 
 class _Fixed extends AssistantConfigNotifier {
   @override
@@ -66,7 +75,8 @@ Future<void> _show(
     retry: (_, _) => null,
     overrides: [
       assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
-      conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
+      chatStoreProvider.overrideWithValue(_JsonChatStore()),
+      preferencesProvider.overrideWithValue(MemoryPrefs()),
       authLogProvider.overrideWithValue(MemoryAuthLog()),
       hallHistoryProvider.overrideWithValue(history ?? MemoryHallHistory()),
       taskStoreProvider.overrideWithValue(MemoryTaskStore()),
@@ -89,6 +99,32 @@ Future<void> _show(
   ));
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 300));
+}
+
+/// 对话记录照文件里那样过一遍 JSON：重开时读到的是存下来的样子，不是内存里的对象。
+class _JsonChatStore extends MemoryChatStore {
+  @override
+  Future<void> append(String id, TaskLogEntry entry) =>
+      super.append(id, TaskLogEntry.fromJson(jsonDecode(jsonEncode(entry.toJson())) as Map<String, dynamic>));
+}
+
+/// 把开着的这段对话从对话记录里重新打开，返回重开后各问的卡。卡片照记录重建，
+/// 画得出来、不报错。
+Future<List<AssistantCard>> _reopen(WidgetTester tester) async {
+  final container = ProviderScope.containerOf(tester.element(find.byType(AssistantPage)));
+  final notifier = container.read(assistantChatProvider.notifier);
+  final id = notifier.conversation!;
+  notifier.reset();
+  await tester.pump();
+  return _reopenId(tester, id);
+}
+
+Future<List<AssistantCard>> _reopenId(WidgetTester tester, String id) async {
+  final container = ProviderScope.containerOf(tester.element(find.byType(AssistantPage)));
+  await container.read(assistantChatProvider.notifier).openChat(id, l10n: lookupL10n(const Locale('zh')), mainCampus: '中关村');
+  await _settle(tester, 5);
+  expect(tester.takeException(), isNull);
+  return [for (final t in container.read(assistantChatProvider).turns) if (t is PastReplyTurn) ...t.cards];
 }
 
 Future<void> _settle(WidgetTester tester, [int n = 10]) async {
@@ -176,6 +212,11 @@ void main() {
     expect(model.requests.last.last.content, endsWith('<user_message>\n谢谢\n</user_message>'));
     expect(find.text('谢谢'), findsOneWidget);
     expect(tester.takeException(), isNull);
+
+    // 重开：撤销过的仍是撤销后的样子。
+    final cards = await _reopen(tester);
+    expect((cards.single as ActionResultCard).result.state, ActionResultState.undone);
+    expect(find.text('已撤销，该时段已释放'), findsOneWidget);
   });
 
   FakeData bookingData(List<String> booked) {
@@ -232,6 +273,11 @@ void main() {
     expect(rules.single.scope.place, '图书馆');
     expect(rules.single.scope.subject, '研讨间');
     expect(tester.takeException(), isNull);
+
+    // 重开：按「预约」后约下的那一单，还能撤销。
+    final cards = await _reopen(tester);
+    expect((cards.single as ActionResultCard).result.canUndo, isTrue);
+    expect(find.text('撤销'), findsOneWidget);
   });
 
   testWidgets('自动模式：核对只看用户的话；没通过时不约，过程行以警示色写原因，理由退回给模型', (tester) async {
@@ -463,6 +509,129 @@ void main() {
     expect(find.text('提交申请'), findsOneWidget);
     // 时间线里只写「提交申请」，不写流程号。
     expect(find.textContaining('9001'), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    // 重开：交过的只显示结果。
+    final cards = await _reopen(tester);
+    expect((cards.single as ActionResultCard).result.kind, ActionKind.applicationSubmit);
+  });
+
+  testWidgets('重开：各种办过的结果（含撤销过的）与各工具的待确认卡都画得出来', (tester) async {
+    const tools = [
+      'space_book', 'booking_cancel', 'hall_fill', 'hall_submit', 'activity_join', 'visitor_book', //
+      'card_loss', 'evaluation_fill', 'evaluation_submit', 'task_create', 'task_cancel',
+    ];
+    final cards = <CardSnapshot>[
+      for (final kind in ActionKind.values)
+        for (final undone in [false, true])
+          (record: DoneRecord(title: kind.name, lines: const [], action: kind.name), outcome: undone ? CardOutcome.undone : null),
+      for (final tool in tools)
+        for (final outcome in [null, CardOutcome.declined, CardOutcome.done])
+          (record: ConfirmRecord(tool: tool, intent: tool, title: tool, lines: const []), outcome: outcome),
+    ];
+    // 取消预约、删任务、交评教没有撤销这一步，不会有撤销过的。
+    cards.removeWhere((c) =>
+        c.outcome == CardOutcome.undone &&
+        {ActionKind.bookingCancel.name, ActionKind.taskCancel.name, ActionKind.evaluationSubmit.name}.contains((c.record as DoneRecord).action));
+    await _show(tester, AssistantPage(nav: _nav), data: FakeData(level: () async => StudyLevel.undergraduate));
+    final container = ProviderScope.containerOf(tester.element(find.byType(AssistantPage)));
+    await container.read(chatStoreProvider).append(
+          'x',
+          ChatTurnEntry(DateTime(2026, 12, 1, 9), question: '办几件事', answer: '好。', steps: const [], cards: cards, status: ChatTurnStatus.done),
+        );
+    final rebuilt = await _reopenId(tester, 'x');
+    expect(rebuilt, hasLength(cards.length));
+    for (final card in rebuilt) {
+      await tester.ensureVisible(find.byWidgetPredicate((w) => switch (w) {
+            ActionResultView(card: final AssistantCard c) || TaskConfirmView(card: final AssistantCard c) => identical(c, card),
+            _ => false,
+          }));
+      await tester.pump();
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('重开：从预约转来、没交的申请表带着那一单重新打开，照记下的填回去，仍可提交', (tester) async {
+    const matter = HallFormMatter(id: 543, name: '一站式学生社区空间预约申请表', departments: ['学生处'], views: 0, guide: '', pcOnly: false);
+    final form = parseHallForm(form1565WithRowLimits(), form1565Launch) as HallForm;
+    String label(String key) => form.blocks.whereType<HallFormField>().singleWhere((f) => f.key == key).label!;
+    final repeat = form.blocks.whereType<FormRepeat>().single;
+    String column(String key) => repeat.columns.singleWhere((c) => c.key == key).label!;
+    final phone = label('Input_51');
+    Map<int, Map<String, Object?>>? sent;
+    final launch = HallLaunch(
+      appId: 543,
+      name: matter.name,
+      forms: [HallLaunchForm(form: form, prefill: const {'User_30': '某某'})],
+      submitText: '',
+      successText: '',
+      departId: 1,
+      entry: Uri.parse('https://service.ruc.edu.cn/v2/matter/m_start?id=543'),
+      reserveId: 42,
+    );
+    final data = FakeData(
+      level: () async => StudyLevel.undergraduate,
+      onHallLaunch: (_) async => launch,
+      onHallDraft: (l) async => HallDraft.start(
+        await LocalHallEngine.start(testEngineSources()),
+        [form],
+        {form.id: l.forms.single.prefill},
+        appId: l.appId,
+        env: const {'reserve_id': '42'},
+      ),
+      onHallDataSource: (_, _) async => {
+        'e': 0,
+        'm': '操作成功',
+        'd': {'list': {'name': '立德公寓 310', 'json_address': '立德公寓', 'time': '2026-12-11 19:00-21:00'}},
+      },
+      applications: () async => const [],
+      onHallSubmit: (_, payload) async {
+        sent = payload;
+        return HallSubmitOutcome.done;
+      },
+    );
+    await _show(tester, AssistantPage(nav: _nav), data: data);
+    final container = ProviderScope.containerOf(tester.element(find.byType(AssistantPage)));
+    await container.read(chatStoreProvider).append(
+          'x',
+          ChatTurnEntry(
+            DateTime(2026, 12, 1, 9),
+            question: '约立德的社区空间',
+            answer: '已占下，请在申请表上补全后提交。',
+            steps: const [],
+            cards: [
+              (
+                record: ApplicationRecord(matterId: 543, matter: matter.name, appointmentId: 42, form: {
+                  phone: '13800000000',
+                  label('MultiInput_21'): '社团会议 例会 共五人参加',
+                  repeat.label!: [
+                    {column('Input_70'): '王悦', column('Input_71'): '2023000011', column('Input_75'): '法学院'},
+                    {column('Input_70'): '陈一凡', column('Input_71'): '2023000012', column('Input_75'): '信息学院'},
+                    {column('Input_70'): '李明', column('Input_71'): '2023000013', column('Input_75'): '经济学院'},
+                    {column('Input_70'): '赵琪', column('Input_71'): '2023000014', column('Input_75'): '新闻学院'},
+                  ],
+                }),
+                outcome: null,
+              ),
+            ],
+            status: ChatTurnStatus.done,
+          ),
+        );
+    await container.read(assistantChatProvider.notifier).openChat('x', l10n: lookupL10n(const Locale('zh')), mainCampus: '中关村');
+    await _settle(tester, 5);
+    expect(data.launchReserveIds, [42]);
+    final turn = container.read(assistantChatProvider).turns.last as PastReplyTurn;
+    expect(turn.cards.single, isA<HallFillCard>());
+    expect(find.text('13800000000'), findsOneWidget);
+
+    // 还没问就交：办成的一步记进对话记录，那一问的卡重记成交过的。
+    await tester.ensureVisible(find.text('提交申请'));
+    await tester.tap(find.text('提交申请'));
+    await _settle(tester, 5);
+    expect(sent, isNotNull);
+    final log = await container.read(chatStoreProvider).log('x');
+    expect(log.whereType<TaskDoneEntry>(), hasLength(1));
+    expect((log.last as ChatCardsEntry).cards.single.record, isA<DoneRecord>());
     expect(tester.takeException(), isNull);
   });
 
@@ -872,6 +1041,12 @@ void main() {
     expect(find.text('已取消，该时段已释放'), findsOneWidget);
     expect(find.text('取消预约'), findsOneWidget);
     expect(tester.takeException(), isNull);
+
+    // 重开：取消了的只显示结果，没按的那张已过期、按不了。
+    final cards = await _reopen(tester);
+    expect(cards, [isA<ActionResultCard>(), isA<TaskConfirmCard>()]);
+    expect(find.text('已过期'), findsOneWidget);
+    expect(find.text('取消预约'), findsNothing);
   });
 
   testWidgets('设置页：「授权」一行写当前办理方式；授权页四档，核对模型只在自动模式，始终允许可移除，全部直接办理时隐藏', (tester) async {

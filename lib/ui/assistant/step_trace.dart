@@ -155,7 +155,7 @@ class _StepTraceState extends State<StepTrace> {
       seconds = null;
     } else {
       label = [
-        ?_headline(l10n, steps),
+        ?traceHeadline(l10n, steps),
         if (failures > 0) l10n.assistantStepsMissing(failures),
       ].join(' · ');
       final total = widget.elapsed ?? _thoughtTime(trace);
@@ -271,22 +271,22 @@ class _StepTraceState extends State<StepTrace> {
     );
   }
 
-  /// 答完以后标题上写的那件事。
-  String? _headline(L10n l10n, List<StepView> steps) {
-    final first = headlineStep(steps);
-    if (first == null) return null;
-    final reads = _readCount(steps);
-    // 改了东西、记下了一条的，写那一件；只是查的，读过网页就写读了几个来源。
-    final acted = writesTo(first.topic) || first.topic is MemorySaveTopic;
-    if (reads > 0 && !acted) return l10n.assistantTraceRead(reads);
-    return headlineLabel(l10n, first);
-  }
-
   /// 不足一秒也写 1 秒：写 0 秒像是什么都没做。
   static int _seconds(Duration d) => d.inMilliseconds < 1000 ? 1 : (d.inMilliseconds / 1000).round();
 
   static Duration _thoughtTime(List<TraceItem> trace) =>
       trace.whereType<ThoughtItem>().fold(Duration.zero, (sum, t) => sum + (t.elapsed ?? Duration.zero));
+}
+
+/// 答完以后过程行标题上写的那件事。对话记录里存的也是这一句。
+String? traceHeadline(L10n l10n, List<StepView> steps) {
+  final first = headlineStep(steps);
+  if (first == null) return null;
+  final reads = _readCount(steps);
+  // 改了东西、记下了一条的，写那一件；只是查的，读过网页就写读了几个来源。
+  final acted = writesTo(first.topic) || first.topic is MemorySaveTopic;
+  if (reads > 0 && !acted) return l10n.assistantTraceRead(reads);
+  return headlineLabel(l10n, first);
 }
 
 /// 读到了的学校网页有几个（同一页读了几次算一个）。
