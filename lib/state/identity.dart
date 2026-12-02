@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../agent/authorization.dart' show AuthLog;
+import '../agent/hall_history.dart';
 import '../agent/memory.dart';
 import '../agent/tasks/task_store.dart';
 import '../auth/session_manager.dart';
@@ -26,6 +27,7 @@ import '../systems/undergraduate/undergraduate_repository.dart';
 import '../widgets/widget_snapshot.dart';
 import 'assistant.dart' show assistantMemoryProvider, conversationLogProvider;
 import 'authorization.dart' show authLogProvider, forgetAuthorization;
+import 'hall_history.dart';
 import 'tasks.dart' show taskStoreProvider;
 import 'dependencies.dart';
 import 'snapshots.dart';
@@ -77,6 +79,7 @@ final identitySwitchProvider = Provider<IdentitySwitch>(
     conversations: ref.watch(conversationLogProvider),
     authLog: ref.watch(authLogProvider),
     tasks: ref.watch(taskStoreProvider),
+    hallHistory: ref.watch(hallHistoryProvider),
     calendar: ref.watch(calendarEngineProvider),
     preferences: ref.watch(preferencesProvider),
     snapshots: ref.watch(snapshotStoreProvider),
@@ -106,6 +109,7 @@ class IdentitySwitch {
     required this.conversations,
     required this.authLog,
     required this.tasks,
+    required this.hallHistory,
     required this.calendar,
     required this.preferences,
     required this.snapshots,
@@ -142,6 +146,9 @@ class IdentitySwitch {
   /// 接着办。
   final TaskStore tasks;
 
+  /// 交上去的申请表（各栏与同行的人）：是这个学号填过的，退出、换身份都清掉。
+  final HallHistory hallHistory;
+
   /// 换成 [identity]。
   ///
   /// 次序照抄网页：先让门户把它设为主身份，再在 WebView 里走一遍 CAS 的校验地址，
@@ -176,6 +183,7 @@ class IdentitySwitch {
     await forgetAuthorization(preferences);
     await authLog.clear();
     await tasks.clear();
+    await hallHistory.clear();
     await forgetUsage(preferences);
     await snapshots?.clear();
   }
@@ -220,6 +228,8 @@ class IdentitySwitch {
     await forgetUsage(preferences);
     // 自动任务按上一个学号的授权办事，换了学号不能接着办。
     await tasks.clear();
+    // 交过的申请表里是上一个学号的信息与同行的人。
+    await hallHistory.clear();
     await snapshots?.clear();
   }
 

@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:rucgo/agent/hall_history.dart';
+import 'package:rucgo/state/hall_history.dart';
 import 'package:rucgo/agent/tasks/task_store.dart';
 import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
 import 'package:rucgo/design/theme.dart';
@@ -121,6 +123,7 @@ void main() {
         assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
         conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
         authLogProvider.overrideWithValue(MemoryAuthLog()),
+        hallHistoryProvider.overrideWithValue(MemoryHallHistory()),
         taskStoreProvider.overrideWithValue(MemoryTaskStore()),
         authSettingsProvider.overrideWith(FixedAuthSettings.new),
         checkModelFactoryProvider.overrideWithValue((_) => const NoCheckModel()),

@@ -4,11 +4,13 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/hall_history.dart';
 import 'package:rucgo/design/components.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/hall.dart';
+import 'package:rucgo/state/hall_history.dart';
 import 'package:rucgo/systems/hall/engine.dart';
 import 'package:rucgo/systems/hall/form.dart';
 import 'package:rucgo/systems/hall/hall.dart';
@@ -408,6 +410,7 @@ void main() {
     bool notices = true,
     HallEngineSources? sources,
     ValueNotifier<bool>? remount,
+    HallHistory? history,
   }) async {
     final matter = (await hall.matters()).whereType<HallFormMatter>().first;
     tester.view.physicalSize = const Size(390 * 3, 844 * 3);
@@ -418,6 +421,7 @@ void main() {
       overrides: [
         hallRepositoryProvider.overrideWithValue(hall),
         preferencesProvider.overrideWithValue(_Prefs()),
+        hallHistoryProvider.overrideWithValue(history ?? MemoryHallHistory()),
         hallEngineSourcesProvider.overrideWith((ref) async => sources ?? testEngineSources()),
         hallEngineStarterProvider.overrideWithValue(LocalHallEngine.start),
       ],
@@ -457,7 +461,8 @@ void main() {
 
   testWidgets('原生办理：读须知、必填拦下、填好提交', (tester) async {
     final hall = _Hall();
-    await openApply(tester, hall);
+    final history = MemoryHallHistory();
+    await openApply(tester, hall, history: history);
 
     expect(hall.dataSourceRequests.map((r) => r.key), ['DataSource_83']);
     expect(find.text('团体活动室-某公寓101'), findsOneWidget);
@@ -487,6 +492,11 @@ void main() {
     expect(data.containsKey('DataSource_83'), isFalse);
     expect(data['Input_78'], '团体活动室-某公寓101');
     expect(find.text('发起成功'), findsOneWidget);
+    // 交上去的这份记下来，助手代填时「往次填写」从这里取；系统带出的不记。
+    final matter = (await hall.matters()).whereType<HallFormMatter>().first;
+    final recorded = (await history.of(matter.id)).single;
+    expect(recorded.fields, containsPair('申请人1手机号', '13800000000'));
+    expect(recorded.fields.values, isNot(contains('团体活动室-某公寓101')));
   });
 
   testWidgets('数据源没取成：说明原因，提交换成重新加载，取到后才能提交', (tester) async {
@@ -684,6 +694,7 @@ void main() {
         hallRepositoryProvider.overrideWithValue(hall),
         reserveRepositoryProvider.overrideWithValue(reserve),
         preferencesProvider.overrideWithValue(_Prefs()),
+        hallHistoryProvider.overrideWithValue(MemoryHallHistory()),
         hallEngineSourcesProvider.overrideWith((ref) async => testEngineSources()),
         hallEngineStarterProvider.overrideWithValue(LocalHallEngine.start),
       ],

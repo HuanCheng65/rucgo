@@ -105,7 +105,7 @@ class HallFillTool extends AgentTool {
     final fillings = context.fillings;
     var filling = fillings.open(matter.id);
     if (filling == null) {
-      filling = await HallFilling.start(matter, context.data, auth: context.auth);
+      filling = await HallFilling.start(matter, context.data, auth: context.auth, history: context.history);
       fillings.add(filling);
     }
     final step = switch (args.raw['step']) {

@@ -13,6 +13,7 @@ import '../systems/reserve/reserve.dart';
 import '../systems/undergraduate/evaluation.dart';
 import 'assistant_data.dart';
 import 'authorization.dart';
+import 'hall_history.dart';
 import 'campus/session.dart';
 import 'chat.dart';
 import 'hall_filling.dart';
@@ -89,6 +90,7 @@ class ToolContext {
     this.conversations,
     CampusSession? campus,
     AuthStore? auth,
+    HallHistory? history,
     this.said = const [],
     this.words = const [],
     this.taskId,
@@ -96,7 +98,8 @@ class ToolContext {
         repairs = repairs ?? RepairFillings(),
         tasks = tasks ?? MemoryTaskStore(),
         campus = campus ?? CampusSession(),
-        auth = auth ?? MemoryAuthStore();
+        auth = auth ?? MemoryAuthStore(),
+        history = history ?? MemoryHallHistory();
 
   final AssistantData data;
 
@@ -121,6 +124,9 @@ class ToolContext {
 
   /// 授权设置：申请要看声明确认过没有、事项提交过没有。
   final AuthStore auth;
+
+  /// 交上去的申请表：申请卡的「往次填写」、沿用上次的都从这里取。
+  final HallHistory history;
 
   /// 这段对话里用户本人说过的话（每问的原话、对追问的回答），按先后。别人的手机号、
   /// 证件号这类不能编的信息，要能在这里原样找到。

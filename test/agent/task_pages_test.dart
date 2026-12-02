@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:rucgo/agent/hall_history.dart';
+import 'package:rucgo/state/hall_history.dart';
 import 'package:rucgo/agent/authorization.dart';
 import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/llm_client.dart';
@@ -97,6 +99,7 @@ List<Override> _overrides({
     assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
     conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
     authLogProvider.overrideWithValue(MemoryAuthLog()),
+    hallHistoryProvider.overrideWithValue(MemoryHallHistory()),
     authSettingsProvider.overrideWith(() => FixedAuthSettings(auth)),
     checkModelFactoryProvider.overrideWithValue((_) => const NoCheckModel()),
     assistantConfigProvider.overrideWith(_Fixed.new),

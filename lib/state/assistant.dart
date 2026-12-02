@@ -80,6 +80,7 @@ import 'term_calendar.dart';
 import 'graduate.dart';
 import 'hall.dart';
 import 'authorization.dart';
+import 'hall_history.dart';
 import 'identity.dart';
 import 'portal.dart';
 import 'repair.dart';
@@ -1070,6 +1071,7 @@ class AssistantChat extends Notifier<ChatState> {
       tasks: store,
       fillings: _fillings,
       auth: ProviderAuthStore(ref),
+      history: ref.read(hallHistoryProvider),
       taskId: id,
     );
     final head = TaskCard(TaskHandle(task: found, store: store));
@@ -1378,6 +1380,7 @@ class AssistantChat extends Notifier<ChatState> {
         memory: memory,
         conversations: log,
         auth: authorizer.store,
+        history: ref.read(hallHistoryProvider),
         said: _said,
         words: _words,
         tasks: ref.read(taskStoreProvider),

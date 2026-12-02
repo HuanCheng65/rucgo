@@ -137,7 +137,7 @@ Future<AssistantCard> rebuildCard(
       final hallMatter = HallFormMatter(id: matterId, name: matter, departments: const [], views: 0, guide: '', pcOnly: false);
       final HallFilling filling;
       try {
-        filling = await HallFilling.start(hallMatter, context.data, reserveId: appointmentId, auth: context.auth);
+        filling = await HallFilling.start(hallMatter, context.data, reserveId: appointmentId, auth: context.auth, history: context.history);
         // 填不上的栏照样空着，卡片上标着必填，用户补。
         await fillFromTask(filling, form);
       } on Exception catch (error) {

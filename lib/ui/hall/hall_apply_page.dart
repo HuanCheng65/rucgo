@@ -13,9 +13,11 @@ import '../../design/motion_kit.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../agent/hall_history.dart';
 import '../../net/http_client.dart';
 import '../../state/dependencies.dart';
 import '../../state/hall.dart';
+import '../../state/hall_history.dart';
 import '../../systems/hall/engine.dart';
 import '../../systems/hall/form.dart';
 import '../../systems/hall/form_draft.dart';
@@ -482,6 +484,8 @@ class _FillingState extends ConsumerState<_Filling> {
     setState(() => _submitting = true);
     final payload = await _draft.payload();
     if (!mounted) return;
+    // 照交上去的这一份记：交上以后本页随结果换掉。
+    final record = recordOf(_draft, matter: widget.matter.id, at: DateTime.now());
     final result = await AsyncValue.guard(
         () => ref
             .read(hallLaunchProvider((matter: widget.matter, reserveId: widget.launch.reserveId)).notifier)
@@ -494,6 +498,8 @@ class _FillingState extends ConsumerState<_Filling> {
       case AsyncData(value: HallSubmitOutcome.nextStep):
         break;
       case AsyncData(value: HallSubmitOutcome.done):
+        // 已经交上去了，记不下不能说提交失败：不等它，出错交给 Zone 的错误处理报出来。
+        unawaited(ref.read(hallHistoryProvider).record(record));
         ref
           ..invalidate(hallApplicationsProvider)
           ..invalidate(hallCountsProvider);

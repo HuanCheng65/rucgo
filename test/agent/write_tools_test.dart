@@ -781,6 +781,11 @@ void main() {
       expect(acted?.modelNote, contains('申请号 9001'));
       // 提交过的不再接着填：再填同一个事项另起一份。
       expect(fillings.open(354), isNull);
+      // 交上去的这份记下来：「往次填写」与沿用上次都从这里取。
+      final recorded = (await context.history.of(354)).single;
+      expect(recorded.fields, containsPair('联系电话', '13800000000'));
+      expect(recorded.fields, containsPair('个人户口类型', '家庭户'));
+      expect(recorded.fields, containsPair('借用户口办理事项', '办理护照'));
     });
 
     test('还有必填栏空着时 hall_submit 列出来', () async {
@@ -1399,6 +1404,8 @@ void main() {
         expect(_json(run)['submitted'], contains('申请已直接发起'));
         expect((run.output!.cards.single as HallFillCard).filling.state, HallFillState.submitted);
         expect(fillings.open(394), isNull);
+        // 第一步交上去就办完了：交的这一步照样记下。
+        expect((await context.history.of(394)).single.fields, containsPair('选择学生组织', '校团委'));
       });
 
       test('第一步就要填写文字的（如在学证明）交给入口', () async {

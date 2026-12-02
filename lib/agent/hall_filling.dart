@@ -18,6 +18,7 @@ import '../systems/hall/hall.dart';
 import 'actions.dart';
 import 'assistant_data.dart';
 import 'authorization.dart';
+import 'hall_history.dart';
 import 'tool.dart';
 
 /// 助手能填的栏。附件由用户在卡片上选文件（见 [HallFillAttachment]）；图片栏只在
@@ -177,13 +178,16 @@ enum HallAdvance {
 
 /// 一份正在填的申请。一段对话里同一个事项只有一份，模型再调 hall_fill 时接着填。
 class HallFilling extends CardAction {
-  HallFilling._(this.matter, this._launch, this._draft, this._data, this.reserveId, this._auth);
+  HallFilling._(this.matter, this._launch, this._draft, this._data, this.reserveId, this._auth, this._history);
 
   final HallFormMatter matter;
   final AssistantData _data;
 
   /// 授权设置：提交后记下这个事项提交过、确认过的声明。
   final AuthStore _auth;
+
+  /// 交上去的申请表记在这里（见 [HallRecord]）。
+  final HallHistory _history;
 
   /// 授权关把提交做成了待确认卡片：卡上有「暂不提交」与「始终允许」。用户按了提交或
   /// 暂不提交以后清掉。
@@ -325,14 +329,14 @@ class HallFilling extends CardAction {
   /// 真正分两步的，服务端记着走到了哪一步，取到的就是那一步：多半是第一步，上回
   /// 推进了没办完的直接是后面的步骤，照样接着填、也能退回。
   static Future<HallFilling> start(HallFormMatter matter, AssistantData data,
-      {int? reserveId, required AuthStore auth}) async {
+      {int? reserveId, required AuthStore auth, required HallHistory history}) async {
     if (matter.pcOnly) {
       throw const ToolUnavailable('这个事项只能在电脑端网页发起。请告诉用户在电脑上办理。');
     }
     final launch = await data.hallLaunch(matter, reserveId: reserveId);
     _checkForms(launch);
     final draft = await data.hallDraft(launch);
-    final filling = HallFilling._(matter, launch, draft, data, reserveId, auth);
+    final filling = HallFilling._(matter, launch, draft, data, reserveId, auth, history);
     try {
       await filling._ready();
     } on Object {
@@ -1036,6 +1040,7 @@ class HallFilling extends CardAction {
       number = null;
     }
     state = HallFillState.submitted;
+    _remember();
     release();
     notifyListeners();
     // 提交时卡片上列着须知与声明，按下即确认：记下来，下次同一份原文不再单独确认。
@@ -1054,6 +1059,11 @@ class HallFilling extends CardAction {
           '等待${matter.departments.isEmpty ? '' : matter.departments.join('、')}审核。',
     ));
   }
+
+  /// 记下刚交上去的这份（释放草稿之前，照草稿当场记）。已经交上去了，记不下不能说
+  /// 提交失败：不等它，出错（连同记的时候抛的）交给 Zone 的错误处理报出来。
+  void _remember() =>
+      unawaited(Future.sync(() => _history.record(recordOf(_draft, matter: matter.id, at: DateTime.now()))));
 
   /// 交上当前这一步（只有选项的一步，见 [_checkChoiceStep]），换成下一步的表。
   ///
@@ -1084,6 +1094,7 @@ class HallFilling extends CardAction {
       final outcome = await _data.hallSubmit(launch, await _draft.payload());
       if (outcome == HallSubmitOutcome.done) {
         state = HallFillState.submitted;
+        _remember();
         release();
         return HallAdvance.submitted;
       }

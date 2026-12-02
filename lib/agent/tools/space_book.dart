@@ -593,7 +593,7 @@ class SpaceBookTool extends WriteTool {
     if (matter == null) return giveUp('学校系统要求填表，却没说是哪张表');
     final HallFilling filling;
     try {
-      filling = await HallFilling.start(matter, data, reserveId: appointmentId, auth: context.auth);
+      filling = await HallFilling.start(matter, data, reserveId: appointmentId, auth: context.auth, history: context.history);
     } on ToolUnavailable catch (e) {
       return giveUp(e.message.replaceAll(RegExp(r'请在回答里用 <open[^。]*。'), '').trim());
     }

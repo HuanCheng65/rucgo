@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'agent/hall_history.dart';
 import 'agent/tasks/task_store.dart';
 import 'auth/session_manager.dart';
 import 'auth/session_store.dart';
@@ -25,6 +26,7 @@ import 'reminders/reminder_settings.dart';
 import 'agent/memory.dart';
 import 'state/assistant.dart' show assistantMemoryProvider, conversationLogProvider;
 import 'state/authorization.dart';
+import 'state/hall_history.dart';
 import 'state/tasks.dart';
 import 'state/dependencies.dart';
 import 'state/snapshots.dart';
@@ -176,6 +178,7 @@ class AppServices {
         assistantMemoryProvider.overrideWithValue(FileMemoryStore(Directory('$support/assistant/memory'))),
         conversationLogProvider.overrideWithValue(FileConversationLog(Directory('$support/assistant/conversations'))),
         authLogProvider.overrideWithValue(FileAuthLog(File('$support/assistant/auth_log.jsonl'))),
+        hallHistoryProvider.overrideWithValue(FileHallHistory(File('$support/assistant/hall_history.json'))),
         taskStoreProvider.overrideWithValue(NoticeCancellingTaskStore(
           FileTaskStore(Directory('$support/assistant/tasks')),
           cancel: (task) async {
