@@ -384,7 +384,11 @@ class TaskRunner {
           },
           meta: _meta(scope),
         )));
-    await _notice(task, now, text, undoable: record != null);
+    // 锁屏上一眼看清办成了什么（原型）：标题写结果，正文写时间与人数。
+    await _notice(task, now,
+        env.l10n.taskBookedBody('${space.date.month}', space.date.day, '${space.date.weekday}', clockOf(from), clockOf(to), scope.participants.length + 1),
+        title: env.l10n.taskBookedTitle(space.place),
+        undoable: record != null);
   }
 
   /// 超出授权的一处：不办，做成待确认卡；原范围继续检查。
@@ -537,9 +541,10 @@ class TaskRunner {
   }
 
   /// 发通知。上课期间（开着「上课期间不通知」）推迟到下课。
-  Future<void> _notice(AgentTask task, DateTime now, String body, {bool undoable = false}) async {
+  /// 标题不给时是任务名。
+  Future<void> _notice(AgentTask task, DateTime now, String body, {String? title, bool undoable = false}) async {
     final end = env.quietInClass() ? await env.classEnd(now) : null;
-    await env.notify(TaskNotice(task: task, title: task.name, body: body, at: end, undoable: undoable));
+    await env.notify(TaskNotice(task: task, title: title ?? task.name, body: body, at: end, undoable: undoable));
   }
 
   String _list(List<Candidate> fresh) => [for (final c in fresh.take(5)) c.title].join('\n');

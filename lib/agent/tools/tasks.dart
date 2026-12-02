@@ -38,7 +38,8 @@ class TaskCreateTool extends WriteTool {
       'message：notify 到点时通知里写的话，按用户的原意；'
       'scope：auto 的授权范围，一种办理一种写法——预约空间 {"kind": "book", "places": [楼名], "dates": [YYYY-MM-DD], "from": "HH:MM", "to": "HH:MM", "minutes": 时长, "participants": [学号], "purpose": 用途, "uses": 次数}，'
       '报名活动 {"kind": "join", "keyword": 活动名里的字, "kind_name": 类别名, "uses": 次数}，提交评教 {"kind": "evaluation", "batch": 批次名, "courses": [课名]}（要带 schedule）；各项只能来自用户的话或查到的数据，与 space_book、activity_join、evaluation_submit 各参数的来源相同；'
-      'until（可推断）：结束时刻 YYYY-MM-DD HH:MM。用户没说时预约类取所约那天的开始前、通知类取 30 天后，并在回答里说明。'
+      'until（可推断）：结束时刻 YYYY-MM-DD HH:MM。用户没说时预约类取所约那天的开始前、通知类取 30 天后，并在回答里说明；'
+      'replaces（用户要改已有的任务时给）：被改的那个任务的 tk_ 编号（手上没有就先用 task_cancel 不给 task 列出），新任务建好时原任务一并删除；没建成时原任务照旧。'
       '本科生的成绩与考试后台取不到，这类任务只在打开 App 时检查。'
       '是否要用户先确认由 App 决定：created 为 true 是建好了（卡上有「修改」「删除任务」）；有 waiting_for_user 是放到了待确认卡片上。';
 
@@ -66,6 +67,7 @@ class TaskCreateTool extends WriteTool {
           'message': {'type': 'string'},
           'scope': {'type': 'object'},
           'until': {'type': 'string', 'description': 'YYYY-MM-DD HH:MM'},
+          'replaces': {'type': 'string', 'description': '要改的那个任务的 tk_ 编号'},
         },
         'required': ['name', 'action'],
       };
@@ -116,6 +118,11 @@ class TaskCreateTool extends WriteTool {
     if (action == TaskAction.notify && check == null && message == null) {
       throw const ToolArgumentError('到点通知的任务要给 message：通知里写的话');
     }
+    // 改任务：新的建好时删掉旧的，两个不会同时在跑（自动办理的会各约一次）。
+    final replaces = switch (args.string('replaces')) {
+      null => null,
+      final ref => context.refs.get<AgentTask>(ref, '自动任务'),
+    };
     final until = switch (args.string('until')) {
       null => _defaultUntil(scope, context.now),
       final text => _when(text),
@@ -144,6 +151,7 @@ class TaskCreateTool extends WriteTool {
             'created': false,
             'already': [for (final c in satisfied) {'id': c.space?.ref ?? c.activity?.ref, 'title': c.title}],
             'note': '现在就有满足条件的，不建任务：照用户的要求直接办（space_book、activity_join），或告诉用户。',
+            if (replaces != null) 'replaces': '原任务「${replaces.name}」没有删除，还在执行。用户不要它了就用 task_cancel 删除。',
           },
           items: first.output.items,
         ));
@@ -168,16 +176,26 @@ class TaskCreateTool extends WriteTool {
     final id = context.refs.put('tk', task.id, task);
     Future<ToolOutput> create() async {
       await context.tasks.put(task);
+      if (replaces != null) {
+        final old = await context.tasks.get(replaces.id);
+        if (old != null && old.active) await context.tasks.put(old.copyWith(state: TaskState.cancelled));
+      }
       final card = TaskCard(TaskHandle(task: task, store: context.tasks));
       return ToolOutput(
         items: {id: TaskItem(card)},
         cards: [card],
-        data: {'created': true, 'id': id, 'name': name, 'view': viewLine(ViewLayout.group, [id])},
+        data: {
+          'created': true,
+          'id': id,
+          'name': name,
+          if (replaces != null) 'replaced': '原任务「${replaces.name}」已删除',
+          'view': viewLine(ViewLayout.group, [id]),
+        },
       );
     }
 
     return WriteStep(
-      intent: _intent(task),
+      intent: [_intent(task), if (replaces != null) '建好后删除原任务「${replaces.name}」'].join('；'),
       // 后果按授权的那个写操作算：自动提交评教撤不回。
       consequence: scope is EvaluationScope ? Consequence.irreversible : null,
       execute: create,
@@ -185,7 +203,7 @@ class TaskCreateTool extends WriteTool {
         final pending = PendingAction(
           kind: ActionKind.taskCreate,
           title: name,
-          lines: _lines(task),
+          lines: [..._lines(task), if (replaces != null) '替换：建好后删除原任务「${replaces.name}」'],
           confirm: confirm,
           describe: '建自动任务「$name」',
           run: create,

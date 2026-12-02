@@ -21,6 +21,7 @@ import '../../design/page_transitions.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/assistant.dart';
+import '../../agent/tasks/task.dart' show AgentTask;
 import '../../state/tasks.dart';
 import '../failure.dart';
 import '../../state/identity.dart';
@@ -39,6 +40,7 @@ import 'fade_in_text.dart';
 import 'intro_examples.dart';
 import 'remi.dart';
 import 'result_cards.dart';
+import 'action_cards.dart' show TaskEditScope;
 import 'task_run_view.dart';
 import 'view_components.dart';
 import 'step_trace.dart';
@@ -268,6 +270,14 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
     }
   }
 
+  /// 任务卡上按了「修改」：改任务是对助手说一句、由它重建，输入框里先写好开头，
+  /// 光标放在末尾交给用户接着说。
+  void _editTask(AgentTask task) {
+    final text = L10n.of(context).taskEditPrefill(task.name);
+    _input.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+    _focus.requestFocus();
+  }
+
   void _send(String text) {
     final l10n = L10n.of(context);
     if (text.trim().isEmpty) return;
@@ -488,7 +498,9 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
           ),
     ];
 
-    return ValueListenableBuilder(
+    return TaskEditScope(
+      onEdit: _editTask,
+      child: ValueListenableBuilder(
       valueListenable: _composerHeight,
       builder: (context, composer, _) {
         final above = suggestions.isEmpty ? 0.0 : _chipHeight + Gap.s;
@@ -721,6 +733,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
           ),
         );
       },
+    ),
     );
   }
 }

@@ -254,6 +254,13 @@ void main() {
     expect(find.text('修改'), findsOneWidget);
     expect(find.text('删除任务'), findsOneWidget);
     expect((await store.all()).single.baseline, isEmpty);
+
+    // 「修改」：在对话里说一句，由助手重建。输入框写好开头，交给用户接着说。
+    await tester.tap(find.text('修改'));
+    await tester.pump();
+    final field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.controller!.text, '修改任务「明德楼研讨室空位预约」：');
+    expect(field.controller!.selection.baseOffset, field.controller!.text.length);
     expect(tester.takeException(), isNull);
   });
 

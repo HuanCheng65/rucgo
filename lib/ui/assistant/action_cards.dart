@@ -27,7 +27,6 @@ import '../failure.dart';
 import '../format.dart';
 import '../hall/hall_date_field.dart';
 import 'result_cards.dart';
-import 'tasks_page.dart';
 
 /// 卡片上的一步出错：要登录的去登录，其余把学校系统的原话以对话框给出（不可逆操作
 /// 的结果必须读到）。
@@ -717,15 +716,27 @@ class RepairFillView extends ConsumerWidget {
   }
 }
 
+/// 任务卡上的「修改」怎么办：改任务是在对话里说一句、由助手重建，所以由放着卡片的
+/// 那段对话给（把输入框填上开头、交给用户接着说）。
+class TaskEditScope extends InheritedWidget {
+  const TaskEditScope({super.key, required this.onEdit, required super.child});
+
+  final void Function(AgentTask task) onEdit;
+
+  static void Function(AgentTask task) of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<TaskEditScope>()?.onEdit ??
+      (throw StateError('任务卡要放在对话页里：外面没有 TaskEditScope'));
+
+  @override
+  bool updateShouldNotify(TaskEditScope oldWidget) => onEdit != oldWidget.onEdit;
+}
+
 /// 已创建的自动任务（原型第 1 屏）：状态「已创建自动任务」、任务名，检查时间、执行、
 /// 授权、结束四行，底部「修改」「删除任务」。
 class TaskCardView extends ConsumerWidget {
-  const TaskCardView(this.card, {super.key, this.onEdit});
+  const TaskCardView(this.card, {super.key});
 
   final TaskCard card;
-
-  /// 「修改」：去自动任务页。由页面给（卡片不知道导航）。
-  final VoidCallback? onEdit;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -792,7 +803,7 @@ class TaskCardView extends ConsumerWidget {
                   padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.xs),
                   child: Row(
                     children: [
-                      Expanded(child: RucButton(label: l10n.taskEdit, muted: true, onPressed: onEdit ?? () => TasksPage.open(context))),
+                      Expanded(child: RucButton(label: l10n.taskEdit, muted: true, onPressed: () => TaskEditScope.of(context)(task))),
                       const SizedBox(width: Gap.s),
                       Expanded(
                         child: RucButton(

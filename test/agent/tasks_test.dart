@@ -285,7 +285,9 @@ void main() {
       expect(task.usesLeft, 0);
       expect(task.state, TaskState.ended);
       expect(env.notices.single.undoable, true);
-      expect(env.notices.single.body, contains('明德楼 · 305'));
+      // 原型：标题写结果，正文写时间与人数。
+      expect(env.notices.single.title, '已预约明德楼 · 305');
+      expect(env.notices.single.body, endsWith(' 14:00–16:00 · 1 人'));
 
       final run = (await env.store.log('1')).single as TaskRunEntry;
       expect(run.card, isA<BookedRecord>());
@@ -613,6 +615,33 @@ void main() {
       expect(task.until, DateTime(2026, 12, 1, 14));
       expect(task.usesLeft, 1);
       expect(out.cards.single, isA<TaskCard>());
+    });
+
+    test('改任务（replaces）：新任务建好时删掉原任务；现在就满足、不建时原任务照旧', () async {
+      final spaces = _Spaces()..gongjiao = [_room(_gongjiao, '1203', blocked: _onlyFree(const Duration(hours: 14), const Duration(hours: 17)))];
+      final context = contextWith(spaces.data());
+      final old = _task();
+      await context.tasks.put(old);
+      final ref = context.refs.put('tk', old.id, old);
+      final tool = TaskCreateTool(campusSearch: () => throw StateError('不该用到'));
+      final step = await tool.prepare(ToolArgs({...autoArgs, 'replaces': ref}), context) as WriteStep;
+      expect(step.intent, contains('建好后删除原任务「${old.name}」'));
+      final pending = step.card(PendingConfirm(intent: step.intent)).cards.single as PendingActionCard;
+      expect(pending.action.lines.last, '替换：建好后删除原任务「${old.name}」');
+      // 放卡片时还没删：用户按「建立任务」才删。
+      expect((await context.tasks.get(old.id))!.state, TaskState.active);
+      final out = await step.execute();
+      expect((out.data as Map)['replaced'], contains(old.name));
+      expect((await context.tasks.get(old.id))!.state, TaskState.cancelled);
+      expect([for (final t in await context.tasks.all()) if (t.active) t.name], [autoArgs['name']]);
+
+      final free = _Spaces()..mingde = [_room(_mingde, '305', blocked: _onlyFree(const Duration(hours: 14), const Duration(hours: 17)))];
+      final context2 = contextWith(free.data());
+      await context2.tasks.put(old);
+      final ref2 = context2.refs.put('tk', old.id, old);
+      final none = await tool.prepare(ToolArgs({...autoArgs, 'replaces': ref2}), context2) as NoAction;
+      expect((none.output.data as Map)['replaces'], contains('没有删除'));
+      expect((await context2.tasks.get(old.id))!.state, TaskState.active);
     });
 
     test('自动提交评教：后果按撤不回算；要带 schedule、不带 check', () async {
