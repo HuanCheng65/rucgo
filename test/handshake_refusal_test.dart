@@ -10,7 +10,7 @@ import 'package:rucgo/net/http_client.dart';
 class _Http implements RucHttp {
   @override
   Future<(Uri, Response<dynamic>)> trace(Uri url,
-      {Map<String, String> headers = const {}, List<String>? hops, ResponseType? responseType, bool Function(Uri target)? stopAt}) async {
+      {Map<String, String> headers = const {}, List<String>? hops, ResponseType? responseType, String? Function(Uri target)? closed}) async {
     Response<dynamic> ok(Object? data) => Response(
         requestOptions: RequestOptions(path: url.toString()),
         statusCode: 200,

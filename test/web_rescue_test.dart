@@ -23,7 +23,7 @@ class _Http implements RucHttp {
       {Map<String, String> headers = const {},
       List<String>? hops,
       ResponseType? responseType,
-      bool Function(Uri target)? stopAt}) async {
+      String? Function(Uri target)? closed}) async {
     final ticket = url.queryParameters['token'];
     if (ticket != null) {
       exchanged.add(ticket);

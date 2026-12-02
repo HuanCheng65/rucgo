@@ -153,17 +153,17 @@ class RemoteSystem {
     this.seedCookies = const {},
     this.signer,
     this.loginEntry,
-    this.stopAt,
+    this.closedNotice,
   });
 
   final SystemId id;
 
-  /// 跟随重定向时遇到这样的地址就停下，不去请求它，把它当链条终点交给
-  /// [isUnauthenticated] 等判据。
+  /// 学校系统用一次跳转说「现在不办理」时，取出跳转地址里给人看的原话；别的跳转
+  /// 返回 null。
   ///
-  /// 给那些「跳去的那一页还会接着跳回自己」的系统用：校园卡会话过期后把原生请求
-  /// 跳到 `/noPayTime`，跟下去二十跳之后只会被当成重定向循环。传 null 表示没有。
-  final bool Function(Uri target)? stopAt;
+  /// 跟随重定向时每一跳都先问它，认出来就停下，抛 [SystemClosed]。不停的话，校园卡
+  /// 的 `/noPayTime` 会接着跳回自己，二十跳之后被当成重定向循环报出来。
+  final String? Function(Uri target)? closedNotice;
   final IdentityProvider provider;
 
   /// 登录时在 WebView 里打开的地址。不给就用认证方自己的登录入口。
@@ -578,31 +578,26 @@ final smartcardEntry = Uri.parse('https://m.ruc.edu.cn/uc/api/oauth/index'
 /// 一跳若带着 `cas.ruc.edu.cn` 的 Origin／Referer（浏览器里在 CAS 登录页提交表单
 /// 后直接跳过去就是这样），`openV8HomePage` 回 HTTP 200 加这句话。本客户端逐跳
 /// 跟随，最后一跳的来源是 `m.ruc.edu.cn`，实测放行。
-///
-/// **`/noPayTime` 也是会话过期。**2026-12-03 00:01 真机：会话过期后接口回 302 到
-/// `/noPayTime?openid=…&message=不在缴费期间，请稍后重试`，那一页再跳回自己。字面说
-/// 的是缴费时段，实际是会话没了：同一时刻内置浏览器里的校园卡网页弹「登录已过期」，
-/// 而网页只在接口回 401／403 时弹这句（网页的请求带 `X-Requested-With`，本客户端不
-/// 带，见 `RucHttp._follow`，所以拿到的是跳转）。停在它上面，按失效处理：
-/// [SmartcardRepository] 重走入口链换新会话再发一次。
 final smartcardSystem = RemoteSystem(
   id: SystemId.smartcard,
   provider: casProvider,
   probe: smartcardEntry,
   isUnauthenticated: (terminal, response) =>
       casLoginPage(terminal, response) ||
-      _smartcardNoPayTime(terminal) ||
       response.statusCode == 401 ||
       response.statusCode == 403,
-  stopAt: _smartcardNoPayTime,
+  // 缴费时段之外，接口回 302 到 `/noPayTime?openid=…&message=不在缴费期间，请稍后重试`，
+  // 那一页再跳回自己（2026-12-03 00:01 真机撞上，电费页报「重定向超过 20 跳」）。
+  // 网页里同一时刻弹的是「登录已过期」，那是它把这一跳读成了没登录，不可信。
+  closedNotice: (target) =>
+      target.host == 'smartcard.ruc.edu.cn' && target.path == '/noPayTime'
+          ? (target.queryParameters['message'] ?? '').trim()
+          : null,
   cookiePaths: [
     Uri.parse('https://smartcard.ruc.edu.cn/'),
     Uri.parse('https://m.ruc.edu.cn/'),
   ],
 );
-
-bool _smartcardNoPayTime(Uri url) =>
-    url.host == 'smartcard.ruc.edu.cn' && url.path == '/noPayTime';
 
 /// 学务中心（xwzx，页面标题「微人大」）：第二课堂的活动、报名与积分。
 ///

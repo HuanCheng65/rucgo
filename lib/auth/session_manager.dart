@@ -309,7 +309,7 @@ class SessionManager {
       _refreshOnce(system, credential: false, (_) async {
         hops?.clear();
         final (terminal, response) =
-            await http.trace(entry, hops: hops, stopAt: system.stopAt);
+            await http.trace(entry, hops: hops, closed: system.closedNotice);
         if (system.isUnauthenticated(terminal, response)) {
           throw sessionExpiredAt(system, entry, terminal, response);
         }
