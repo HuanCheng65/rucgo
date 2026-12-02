@@ -6,7 +6,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 
 # 只写语义化版本名，不带「+构建号」：安卓版本号由它算出，提交号在打包时注入。
 # 规则见 docs/release.md。
-version: 0.1.0-beta.3
+version: 0.1.0-beta.4
 
 environment:
   sdk: ^3.13.2
