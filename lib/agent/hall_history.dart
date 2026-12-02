@@ -41,6 +41,18 @@ class HallRecord {
       };
 }
 
+/// 以前交过的一行：哪张表（表名）、哪次交的、各列（列名 → 文字）。
+class PastRow {
+  const PastRow({required this.table, required this.at, required this.cells});
+
+  final String table;
+  final DateTime at;
+  final Map<String, String> cells;
+}
+
+/// 「沿用 12月1日 那次」里的日子。
+String pastDay(DateTime at) => '${at.month}月${at.day}日';
+
 /// 照草稿此刻的样子记下一次提交（见 [HallRecord]）。只记最后交上去的那一步。
 HallRecord recordOf(HallDraft draft, {required int matter, required DateTime at}) {
   // 与申请卡一样：权限可填、而且是助手填得了的种类（附件不在其中）。

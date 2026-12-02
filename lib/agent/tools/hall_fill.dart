@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import '../../systems/hall/form.dart';
 import '../../systems/hall/hall.dart';
 import '../../systems/repair/repair.dart';
 import '../authorization.dart';
+import '../hall_history.dart';
 import '../hall_filling.dart';
 import '../repair_filling.dart';
 import '../results.dart';
@@ -31,6 +34,10 @@ class HallFillTool extends AgentTool {
       '地区写成「省/市/区县/详细地址」，写到 hint 说的那一级；国家或地区写中文名称，可多选的给数组。'
       'rows 按重复表的 id 给各行：mode 为「整表替换」的，给全部行，每行是「列名 → 值」；mode 为「按行修改」的，'
       '每项写明「行」（第几行，从 1 起）和要改的列。'
+      '用户以前交过这个事项的，第一次调用的结果有 past（上次是哪天），重复表有 past_rows（以前交过的各行，pr_ 编号、名字、哪天）：'
+      '用户说「和上次一样」「还照上次填」时带 reuse 为 last，用上次交的各栏和各行填上还空着的（同一次给的 fields、rows 照给的填）；'
+      '用户只说以前同行过的某几个人时，rows 里那一行直接写他的 pr_ 编号（字符串），其余行照常写。'
+      '用户没说要沿用的，不要带 reuse，也不要自己挑 pr_ 编号填。'
       '各栏的来源：source 为 system 的由系统带出（可推断），不能改；source 为 default 的是表上的默认值，用户没说不用改；'
       '其余栏（用户给）只填用户说过的内容，不要编，事由、电话、日期这类用户没说的就空着。'
       '选项后面的 reveals 是选了它会多出来的栏，可以据此一并问清。'
@@ -68,11 +75,21 @@ class HallFillTool extends AgentTool {
           },
           'rows': {
             'type': 'object',
-            'description': '重复表的 id → 各行',
+            'description': '重复表的 id → 各行；沿用以前交过的一行时，那一行写它的 pr_ 编号',
             'additionalProperties': {
               'type': 'array',
-              'items': {'type': 'object', 'additionalProperties': true},
+              'items': {
+                'anyOf': [
+                  {'type': 'object', 'additionalProperties': true},
+                  {'type': 'string'},
+                ],
+              },
             },
+          },
+          'reuse': {
+            'type': 'string',
+            'enum': ['last'],
+            'description': '用户说和上次一样时给 last：用上次交的各栏和各行填上还空着的',
           },
         },
         'required': ['matter'],
@@ -121,6 +138,18 @@ class HallFillTool extends AgentTool {
       }
     }
     final before = _snapshot(filling);
+    switch (args.raw['reuse']) {
+      case null:
+        break;
+      case 'last':
+        if (filling.past.firstOrNull case final HallRecord last) {
+          problems.addAll(await filling.reuse(last));
+        } else {
+          problems.add('用户没有交过「${matter.name}」，没有上次可以沿用，要问用户。');
+        }
+      case final other:
+        throw ToolArgumentError('reuse 只能是 last，收到的是 $other');
+    }
     for (final MapEntry(:key, :value) in given.entries) {
       try {
         await filling.fill(filling.fieldNamed(key.trim()), value);
@@ -130,7 +159,19 @@ class HallFillTool extends AgentTool {
     }
     for (final MapEntry(:key, :value) in givenRows.entries) {
       try {
-        await filling.fillRows(filling.tableNamed(key.trim()), value);
+        final table = filling.tableNamed(key.trim());
+        // 写成 pr_ 编号的行换成以前交过的那一行，记下来源。
+        final past = <int, PastRow>{};
+        final rows = value is List
+            ? [
+                for (final (i, item) in value.indexed)
+                  if (item is String)
+                    (past[i] = _pastRow(context, item, table)).cells
+                  else
+                    item,
+              ]
+            : value;
+        await filling.fillRows(table, rows, past: past);
       } on ToolArgumentError catch (error) {
         problems.add(error.message);
       }
@@ -183,8 +224,9 @@ class HallFillTool extends AgentTool {
         'matter': matter.name,
         if (filling.stepped) 'step': _step(filling),
         if (first) ...{
+          if (filling.past.firstOrNull case final HallRecord last) 'past': '用户 ${pastDay(last.at)} 交过这个事项',
           'fields': [for (final f in fields) _field(filling, f, reveals[f.id])],
-          if (tables.isNotEmpty) 'tables': [for (final t in tables) _table(filling, t)],
+          if (tables.isNotEmpty) 'tables': [for (final t in tables) _table(filling, t, past: _pastRows(context, filling, t))],
           if (filling.confirmations.isNotEmpty)
             'confirmations': [for (final f in filling.confirmations) filling.confirmationText(f)],
         } else ...{
@@ -269,6 +311,7 @@ Map<String, Object?> _field(HallFilling filling, HallFillField f, Map<String, Li
     'kind': _kind(field),
     if (f.required) 'required': true,
     'value': ?filling.textOf(f),
+    if (filling.fieldFrom(f) case final DateTime at) 'from': '沿用 ${pastDay(at)} 那次',
     if (!f.editable && field.kind != FieldKind.images)
       'source': 'system'
     else if (filling.isDefault(f))
@@ -279,7 +322,25 @@ Map<String, Object?> _field(HallFilling filling, HallFillField f, Map<String, Li
   };
 }
 
-Map<String, Object?> _table(HallFilling filling, HallFillTable t) => {
+/// 以前交过的各行给模型的样子：编号、名字、哪天。别的列不给，用编号带入时由 App 照原样填。
+List<Map<String, Object?>> _pastRows(ToolContext context, HallFilling filling, HallFillTable t) => [
+      if (t.growable && t.editable)
+        for (final p in filling.pastRows(t))
+          {
+            'ref': context.refs.put('pr', '${filling.matter.id}|${t.label}|${jsonEncode(p.cells)}', p),
+            'name': filling.pastRowName(t, p),
+            'date': pastDay(p.at),
+          },
+    ];
+
+/// 模型写在 rows 里的 pr_ 编号：要是这张表以前交过的行。
+PastRow _pastRow(ToolContext context, String ref, HallFillTable t) {
+  final row = context.refs.get<PastRow>(ref.trim(), '以前交过的行');
+  if (row.table != t.label) throw ToolArgumentError('$ref 是「${row.table}」的行，不是「${t.label}」的');
+  return row;
+}
+
+Map<String, Object?> _table(HallFilling filling, HallFillTable t, {List<Map<String, Object?>> past = const []}) => {
       'id': t.id,
       'name': t.label,
       'kind': '重复表',
@@ -301,8 +362,10 @@ Map<String, Object?> _table(HallFilling filling, HallFillTable t) => {
             '行': i + 1,
             for (final c in t.repeat.columns)
               if (filling.cellText(c, r) case final String text) c.label ?? c.key: text,
+            if (filling.rowFrom(t, r) case final DateTime at) 'from': '沿用 ${pastDay(at)} 那次',
           },
       ],
+      if (past.isNotEmpty) 'past_rows': past,
     };
 
 /// 分步骤事项现在在哪一步、前面选了什么、接下来怎么做。
@@ -570,18 +633,9 @@ class HallSubmitTool extends WriteTool {
       );
     }
     final settings = await context.auth.read();
-    final fields = [
-      for (final f in filling.fields)
-        if (!filling.isConfirmation(f) && !HallFilling.isAttachment(f))
-          if (filling.textOf(f) case final String value) '${f.label}=$value${f.editable ? '' : '（系统带出）'}',
-      for (final t in filling.tables)
-        if (filling.rowsOf(t).isNotEmpty) '${t.label} ${filling.rowsOf(t).length} 行',
-      for (final a in filling.attachments)
-        if (filling.filesOf(a).isNotEmpty) '${filling.attachmentLabel(a)}：${filling.filesOf(a).length} 个文件',
-    ];
     final departments = matter.departments.join('、');
     return WriteStep(
-      intent: '提交「${matter.name}」申请${departments.isEmpty ? '' : '（交给$departments审核）'}，提交后撤不回；各栏：${fields.join('；')}',
+      intent: submitIntent(filling),
       scope: AllowScope(tool: name, key: 'matter:${matter.id}', action: AllowAction.submit, subject: matter.name),
       // 同一事项第一次通过助手提交：先给预览卡，由用户按。
       needsUser: !settings.submitted.contains(matter.id),
@@ -615,6 +669,35 @@ class HallSubmitTool extends WriteTool {
       },
     );
   }
+}
+
+/// 交给授权关核对的这一步：交给哪、各栏与各行填了什么、哪些是从以前交过的表带进来的。
+/// 重复表逐行写出可写的各列（同行的人是谁要能核对），行由系统带出的表只写行数。
+String submitIntent(HallFilling filling) {
+  final matter = filling.matter;
+  String from(DateTime? at) => at == null ? '' : '（沿用 ${pastDay(at)} 那次）';
+  final fields = [
+    for (final f in filling.fields)
+      if (!filling.isConfirmation(f) && !HallFilling.isAttachment(f))
+        if (filling.textOf(f) case final String value)
+          '${f.label}=$value${f.editable ? '' : '（系统带出）'}${from(filling.fieldFrom(f))}',
+    for (final t in filling.tables)
+      if (!t.editable)
+        ...[if (filling.rowsOf(t).isNotEmpty) '${t.label} ${filling.rowsOf(t).length} 行（系统带出）']
+      else
+        for (final (i, r) in filling.rowsOf(t).indexed)
+          if ([
+            for (final c in t.repeat.columns)
+              if (t.writable(c) && c.key != t.repeat.numberColumn)
+                if (filling.cellText(c, r) case final String text) '${c.label ?? c.key}=$text',
+          ]
+              case final cells when cells.isNotEmpty)
+            '${t.label}第 ${i + 1} 行：${cells.join('，')}${from(filling.rowFrom(t, r))}',
+    for (final a in filling.attachments)
+      if (filling.filesOf(a).isNotEmpty) '${filling.attachmentLabel(a)}：${filling.filesOf(a).length} 个文件',
+  ];
+  final departments = matter.departments.join('、');
+  return '提交「${matter.name}」申请${departments.isEmpty ? '' : '（交给$departments审核）'}，提交后撤不回；各栏：${fields.join('；')}';
 }
 
 /// 表上规则给出的问题（声明在卡片上确认，不算）。空着的必填栏另外列，不在这里。

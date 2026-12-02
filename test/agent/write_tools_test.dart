@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/actions.dart';
 import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/hall_filling.dart';
+import 'package:rucgo/agent/hall_history.dart';
 import 'package:rucgo/agent/results.dart';
 import 'package:rucgo/agent/tool.dart';
 import 'package:rucgo/agent/views.dart';
@@ -1446,6 +1447,38 @@ void main() {
       final out = _json(await _run(const HallFillTool(), context, {'matter': ref}));
       final radio = (out['fields'] as List).firstWhere((f) => f['name'] == '是否本人办理') as Map;
       expect(radio['reveals'], {'否': ['代办人姓名（必填）']});
+    });
+
+    test('和上次一样：按记下的先后填，前一栏的值显示出来的栏照样填上', () async {
+      final fillings = HallFillings();
+      addTearDown(fillings.dispose);
+      final l = launch([
+        {
+          'key': 'Radio_1', 'type': 'dRadio', 'label': '是否本人办理', 'init': [], 'required': true,
+          'data': {'options': [{'name': '是', 'value': '1'}, {'name': '否', 'value': '2'}]},
+        },
+        {'key': 'Input_1', 'type': 'dInput', 'label': '代办人姓名', 'init': '', 'required': true, 'data': {'value': '0'}},
+        {
+          'key': 'ShowHide_1', 'type': 'dShowHide', 'label': '显隐', 'init': '',
+          'data': showHide('Radio_1', '2', ['Input_1']),
+        },
+      ], auth: const {'Input_1': 'require'});
+      final history = MemoryHallHistory();
+      await history.record(HallRecord(
+        at: DateTime(2026, 11, 20),
+        matter: 354,
+        fields: const {'是否本人办理': '否', '代办人姓名': '王某'},
+        tables: const {},
+      ));
+      final context = contextWith(data(l), fillings: fillings, history: history);
+      final ref = context.refs.put('m', 'false:354', matter);
+      await _run(const HallFillTool(), context, {'matter': ref});
+      final run = await _run(const HallFillTool(), context, {'matter': ref, 'reuse': 'last'});
+      expect(run.failure, isNull, reason: run.content);
+      final filling = fillings.open(354)!;
+      expect(filling.textOf(filling.fieldNamed('代办人姓名')), '王某');
+      expect(filling.fieldFrom(filling.fieldNamed('代办人姓名')), DateTime(2026, 11, 20));
+      expect(_json(run)['missing'], isEmpty);
     });
   });
 }

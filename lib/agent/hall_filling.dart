@@ -240,6 +240,14 @@ class HallFilling extends CardAction {
   /// 模型或用户填过的栏（编号）。没填过而有值的是系统带出或默认的。
   final _touched = <String>{};
 
+  /// 这个事项以前交过的申请表，新的在前；起草时取一次。
+  List<HallRecord> past = const [];
+
+  /// 从以前交过的表带进来的栏（编号 → 哪次、带进来时的文字）与行（表编号与那一行的
+  /// 样子 → 哪次）。改过以后对不上，就不再算沿用。
+  final _reusedFields = <String, ({DateTime at, String text})>{};
+  final _reusedRows = <(String, String), DateTime>{};
+
   /// 用户在卡片上选的文件：文件位编号 → 文件。
   final _picks = <String, List<HallPickedFile>>{};
 
@@ -338,6 +346,7 @@ class HallFilling extends CardAction {
     final draft = await data.hallDraft(launch);
     final filling = HallFilling._(matter, launch, draft, data, reserveId, auth, history);
     try {
+      filling.past = await history.of(matter.id);
       await filling._ready();
     } on Object {
       draft.dispose();
@@ -653,9 +662,75 @@ class HallFilling extends CardAction {
     notifyListeners();
   }
 
+  /// 一行可写各列的样子，认「同一行」用：带进来的行与以前交过的行按它对。
+  String _rowKey(HallFillTable t, String? Function(HallFormField column) cell) =>
+      jsonEncode([for (final c in t.repeat.columns) if (t.writable(c)) cell(c)]);
+
+  /// [t] 在以前各次交过的行（按表名对），一模一样的只留最近那次，新的在前。表改过版、
+  /// 现在的可写列一列也对不上的行不算（带不进来）。
+  List<PastRow> pastRows(HallFillTable t) {
+    final seen = <String>{};
+    return [
+      for (final r in past)
+        for (final cells in r.tables[t.label] ?? const <Map<String, String>>[])
+          if (_nameOf(t, cells) != null && seen.add(_rowKey(t, (c) => cells[c.label ?? c.key])))
+            PastRow(table: t.label, at: r.at, cells: cells),
+    ];
+  }
+
+  /// 以前交过的一行叫什么：第一个填了的可写列（多半是姓名）。
+  String pastRowName(HallFillTable t, PastRow p) => _nameOf(t, p.cells)!;
+
+  String? _nameOf(HallFillTable t, Map<String, String> cells) => [
+        for (final c in t.repeat.columns)
+          if (t.writable(c) && c.key != t.repeat.numberColumn)
+            if (cells[c.label ?? c.key] case final String text) text,
+      ].firstOrNull;
+
+  /// 这一栏是哪次交过的表里带进来的；不是带进来的、带进来以后改过的为 null。
+  DateTime? fieldFrom(HallFillField f) => switch (_reusedFields[f.id]) {
+        (:final at, :final text) when textOf(f) == text => at,
+        _ => null,
+      };
+
+  /// 这一行是哪次交过的表里带进来的；不是带进来的、带进来以后改过的为 null。
+  DateTime? rowFrom(HallFillTable t, Map<String, Object?> row) => _reusedRows[(t.id, _rowKey(t, (c) => cellText(c, row)))];
+
+  /// 照以前交过的 [record] 填：还没人填过的栏，与还没人填过的能增删行的表（行数不到
+  /// 最少行数的补空行）。填不上的（选项变了之类）按栏目返回原因，由调用方转告。
+  Future<List<String>> reuse(HallRecord record) async {
+    final problems = <String>[];
+    // 按记下的先后逐栏找现在的栏：前面的值会让规则显示出后面的栏（选了「否」才有代办人）。
+    for (final MapEntry(key: label, value: text) in record.fields.entries) {
+      final f = fields.where((f) => f.label == label).firstOrNull;
+      if (f == null || !f.editable || isConfirmation(f) || isAttachment(f) || _touched.contains(f.id)) continue;
+      try {
+        await fill(f, text);
+        if (textOf(f) case final String now) _reusedFields[f.id] = (at: record.at, text: now);
+      } on ToolArgumentError catch (e) {
+        problems.add('${f.label}：${e.message}');
+      }
+    }
+    for (final t in tables) {
+      final rows = record.tables[t.label];
+      if (!t.growable || !t.editable || rows == null || _touched.contains(t.id)) continue;
+      final past = [for (final cells in rows) PastRow(table: t.label, at: record.at, cells: cells)];
+      try {
+        await fillRows(t, [
+          for (final p in past) p.cells,
+          for (var i = past.length; i < (t.repeat.minRows ?? 0); i++) const <String, Object?>{},
+        ], past: {for (final (i, p) in past.indexed) i: p});
+      } on ToolArgumentError catch (e) {
+        problems.add('${t.label}：${e.message}');
+      }
+    }
+    return problems;
+  }
+
   /// 填重复表。能增删行的表，[raw] 是各行（列名 → 值），整表换成这些行；行由系统
-  /// 带出的表，每项要带「行」（第几行，从 1 起），只改给出的列。
-  Future<void> fillRows(HallFillTable t, Object? raw) async {
+  /// 带出的表，每项要带「行」（第几行，从 1 起），只改给出的列。[past] 是其中从以前
+  /// 交过的表带进来的行（第几项，从 0 起 → 那一行），记下来源。
+  Future<void> fillRows(HallFillTable t, Object? raw, {Map<int, PastRow> past = const {}}) async {
     if (!t.editable) throw ToolArgumentError('「${t.label}」由系统填写，不能改。');
     if (raw is! List || raw.any((r) => r is! Map)) {
       throw ToolArgumentError('「${t.label}」的值应是各行的数组，每行是「列名 → 值」的对象');
@@ -713,6 +788,11 @@ class HallFilling extends CardAction {
     _touched.add(t.id);
     await _draft.set(t.form, t.repeat.key, rows);
     await _settle();
+    // 按规则算过以后的样子记：之后拿现在的行来对。
+    final now = rowsOf(t);
+    for (final MapEntry(key: i, value: p) in past.entries) {
+      _reusedRows[(t.id, _rowKey(t, (c) => cellText(c, now[i])))] = p.at;
+    }
     notifyListeners();
   }
 
@@ -1176,6 +1256,8 @@ class HallFilling extends CardAction {
     _droppedPicks.addAll(picked);
     _picks.clear();
     _touched.clear();
+    _reusedFields.clear();
+    _reusedRows.clear();
     listed = false;
     try {
       await _ready();

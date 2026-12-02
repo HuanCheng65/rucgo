@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:rucgo/agent/hall_history.dart';
 import 'package:rucgo/agent/assistant_data.dart';
 import 'package:rucgo/agent/authorization.dart';
 import 'package:rucgo/agent/campus/directory.dart';
@@ -493,12 +494,14 @@ final testNow = DateTime(2026, 11, 30, 10);
 
 /// 测试里的工具上下文。授权设置默认是「自动办理可撤销的操作」：可撤销的直接办，撤不回
 /// 的放卡片，与授权关出现以前的行为相同，不调核对模型。
-ToolContext contextWith(FakeData data, {RefTable? refs, HallFillings? fillings, AuthStore? auth}) => ToolContext(
+ToolContext contextWith(FakeData data, {RefTable? refs, HallFillings? fillings, AuthStore? auth, HallHistory? history}) =>
+    ToolContext(
       data: data,
       refs: refs ?? RefTable(),
       now: testNow,
       fillings: fillings,
       auth: auth ?? MemoryAuthStore(const AuthSettings(mode: AuthMode.reversible)),
+      history: history,
     );
 
 /// 测试里的授权关：[model] 是核对模型，不给就是一调用就报错的那个（不该走到核对）。
