@@ -1,19 +1,35 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
+import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/settings.dart';
+import '../../update/release_notes.dart';
 import '../../update/update_provider.dart';
 import '../../update/update_state.dart';
+import '../update/release_notes_view.dart';
 import '../update/update_sheet.dart';
 import 'debug_page.dart';
 import 'settings_widgets.dart';
 
-/// 关于：图标、名称、版本，下面是检查更新、「数据说明」与「开源许可」；最下面单独
+/// 打进包里的这一版的分组更新说明（`docs/release-notes/<版本名>.md`）。没有这份文件
+/// 或一组也读不出来时是空表，关于页就不放「本次更新」。
+final currentReleaseNotesProvider = FutureProvider<List<ReleaseNoteSection>>((ref) async {
+  final info = await ref.watch(appVersionProvider.future);
+  try {
+    return ReleaseNoteSection.parseMarkdown(
+        await rootBundle.loadString(releaseNotesAsset(info.version)));
+  } on FlutterError {
+    return const [];
+  }
+}, name: 'currentReleaseNotes');
+
+/// 关于：图标、名称、版本，下面是检查更新、「本次更新」、「数据说明」与「开源许可」；最下面单独
 /// 一组「调试」，平时用不上，不占设置首页的位置。
 class AboutPage extends ConsumerWidget {
   const AboutPage({super.key});
@@ -24,6 +40,7 @@ class AboutPage extends ConsumerWidget {
     final t = context.type;
     final c = context.colors;
     final info = ref.watch(appVersionProvider).value;
+    final notes = ref.watch(currentReleaseNotesProvider).value ?? const [];
     // 版本名带着提交号（0.1.0-alpha.1+3f2a1c9）；版本号由版本名算出，不再显示。
     final version = info == null ? null : l10n.aboutVersion(info.version);
 
@@ -49,6 +66,21 @@ class AboutPage extends ConsumerWidget {
           const SizedBox(height: Gap.l),
           SettingsGroup(children: [
             const _UpdateRow(),
+            if (notes.isNotEmpty && info != null)
+              SettingsTile(
+                title: l10n.aboutReleaseNotes,
+                onTap: () => showRucSheet<void>(
+                  context: context,
+                  builder: (_) => RucSheetFrame(
+                    title: l10n.aboutReleaseNotes,
+                    titleSuffix: TextSpan(children: [
+                      const WidgetSpan(child: SizedBox(width: Gap.s)),
+                      TextSpan(text: info.version.split('+').first, style: t.figureS),
+                    ]),
+                    children: [ReleaseNotesView(sections: notes)],
+                  ),
+                ),
+              ),
             SettingsTile(
               title: l10n.aboutDataNotes,
               onTap: () => Navigator.of(context).push(

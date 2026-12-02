@@ -6,7 +6,9 @@
 # 再：
 #   tool/publish_update.sh --notes notes.txt [--min-supported 0.1.0-beta.1] [--dry-run]
 #
-# notes.txt 一行一条更新说明（中文），空行忽略。--min-supported 给出最低仍可用的
+# notes.txt 一行一条更新说明（中文），空行忽略，是给旧版应用看的逐行简版。同目录下
+# 同名的 .md（docs/release-notes/0.1.0-beta.3.md）是分组的完整版，有就一并写进
+# latest.json 的 sections，写法见 lib/update/release_notes.dart。--min-supported 给出最低仍可用的
 # 版本名，低于它的版本会被强制提示更新。--dry-run 只生成 latest.json、打印上传命令，
 # 不上传。
 #
@@ -67,6 +69,26 @@ fi
 
 notes_json=$(grep -v '^[[:space:]]*$' "$notes_file" | jq -R . | jq -s .)
 [[ $(jq length <<<"$notes_json") -gt 0 ]] || die "更新说明文件 $notes_file 是空的。"
+
+# 分组的完整版：与 lib/update/release_notes.dart 的 parseMarkdown 读法相同。
+sections_json='[]'
+sections_file=${notes_file%.*}.md
+if [[ -f "$sections_file" ]]; then
+  sections_json=$(jq -R -s '
+    reduce (split("\n")[] | gsub("^\\s+|\\s+$"; "")) as $line ([];
+      if ($line | startswith("## ")) then
+        . + [{title: ($line[3:] | gsub("^\\s+|\\s+$"; "")), items: []}]
+      elif ($line | startswith("- ")) and length > 0 then
+        ($line[2:] | gsub("^\\s+"; "")) as $rest
+        | (($rest | capture("^\\*\\*(?<t>.+?)\\*\\*\\s*(?<b>.*)$")) // null) as $m
+        | if $m then .[-1].items += [{title: ($m.t | gsub("^\\s+|\\s+$"; "")), body: $m.b}]
+          elif $rest != "" then .[-1].items += [{body: $rest}]
+          else . end
+      else . end)
+    | map(select(.items | length > 0))' "$sections_file")
+  [[ $(jq length <<<"$sections_json") -gt 0 ]] || die "$sections_file 里一组也没读出来。"
+  echo "分组的更新说明：$sections_file"
+fi
 
 aapt2=
 for dir in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "$HOME/Library/Android/sdk" "$HOME/android-sdk"; do
@@ -131,10 +153,13 @@ jq -n \
   --arg publishedAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   --arg minSupported "$min_supported" \
   --argjson notes "$notes_json" \
+  --argjson sections "$sections_json" \
   --argjson apk "$apks_json" \
   '{versionName: $versionName, versionCode: $versionCode, publishedAt: $publishedAt}
    + (if $minSupported == "" then {} else {minSupported: $minSupported} end)
-   + {notes: $notes, apk: $apk}' >"$manifest"
+   + {notes: $notes}
+   + (if ($sections | length) == 0 then {} else {sections: $sections} end)
+   + {apk: $apk}' >"$manifest"
 echo "已生成 $manifest："
 cat "$manifest"
 

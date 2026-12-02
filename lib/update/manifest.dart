@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import 'release_notes.dart';
 import 'version.dart';
 
 /// 发布渠道（Cloudflare R2 的 rucgo-releases 桶）的公开地址，`latest.json` 与各个
@@ -55,6 +56,7 @@ class ApkAsset {
 ///   "publishedAt": "2026-12-01T10:00:00+08:00",
 ///   "minSupported": "0.1.0-beta.1",
 ///   "notes": ["新增……", "修正……"],
+///   "sections": [{"title": "Remi", "items": [{"title": "代办更多事项", "body": "……"}]}],
 ///   "apk": {
 ///     "arm64-v8a": {"path": "apk/0.2.0-beta.1/rucgo-0.2.0-beta.1-arm64-v8a.apk",
 ///                   "size": 20123456, "sha256": "…"}
@@ -64,6 +66,9 @@ class ApkAsset {
 ///
 /// `minSupported` 可省；低于它的版本要强制提示更新。`apk` 按 ABI 给，每一种各有
 /// 大小与摘要，至少要有 arm64-v8a。
+///
+/// `sections` 可省，是分组的更新说明（见 [ReleaseNoteSection]），有就按组显示；
+/// `notes` 是同一份说明的逐行简版，0.1.0-beta.3 以前的应用只认它，所以一直要给。
 @immutable
 class UpdateInfo {
   const UpdateInfo({
@@ -73,6 +78,7 @@ class UpdateInfo {
     required this.notes,
     required this.apks,
     this.minSupported,
+    this.sections = const [],
   });
 
   final String versionName;
@@ -81,6 +87,9 @@ class UpdateInfo {
 
   /// 更新说明，一条一句。
   final List<String> notes;
+
+  /// 分组的更新说明；没给或格式不对时为空，退回 [notes]。
+  final List<ReleaseNoteSection> sections;
 
   /// ABI（如 `arm64-v8a`）→ 安装包。
   final Map<String, ApkAsset> apks;
@@ -172,6 +181,7 @@ class UpdateInfo {
       versionCode: versionCode,
       publishedAt: publishedAt,
       notes: notes,
+      sections: ReleaseNoteSection.fromJson(json['sections']) ?? const [],
       apks: apks,
       minSupported: minSupported as String?,
     );

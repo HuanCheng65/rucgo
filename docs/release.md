@@ -73,7 +73,7 @@ release 包用正式证书签，证书与密码不进仓库，放在本机 `~/.a
 
 ## 发版
 
-1. 改 `pubspec.yaml` 的 `version`，写好更新说明 `docs/release-notes/<版本名>.txt`（一行一条，中文，应用的更新面板里原样显示），一起单独提交（`chore(release): 0.1.0-beta.1`）。
+1. 改 `pubspec.yaml` 的 `version`，写好更新说明：`docs/release-notes/<版本名>.md` 是分组的完整版（`## 分组`、`- **要点** 一句说明`），0.1.0-beta.3 起的更新面板与关于页「本次更新」按组显示；`docs/release-notes/<版本名>.txt` 是逐行的简版（一行一条），留给还不认分组的旧版应用。一起单独提交（`chore(release): 0.1.0-beta.1`）。
 2. 给这个提交打标签 `v` 加版本名（`v0.1.0-beta.1`），推到 GitHub。
 
 推标签触发 `.github/workflows/release.yml`：

@@ -95,6 +95,24 @@ void main() {
     expect(find.text('稍后'), findsOneWidget);
   });
 
+  testWidgets('有分组的说明：一组一块，组名在上，每条短标题加一行说明，不再显示逐行简版', (tester) async {
+    channel = FakeChannel(
+      manifest: () => fakeManifest(
+          sections: '[{"title":"Remi","items":[{"title":"代办更多事项","body":"报名活动、评教"}]},'
+              '{"title":"修复","items":[{"body":"修正若干显示问题"}]}]'),
+      apk: fakeApk,
+    );
+    await host(tester);
+    await open(tester);
+
+    expect(find.text('Remi'), findsOneWidget);
+    expect(find.text('代办更多事项'), findsOneWidget);
+    expect(find.text('报名活动、评教'), findsOneWidget);
+    expect(find.text('修复'), findsOneWidget);
+    expect(find.text('修正若干显示问题'), findsOneWidget);
+    expect(find.text('新增应用内检查更新'), findsNothing);
+  });
+
   testWidgets('下载中：按钮变成进度，没有稍后，拖不走；下完交给安装器并关上', (tester) async {
     await host(tester);
     await open(tester);

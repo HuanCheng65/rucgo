@@ -99,11 +99,13 @@ String fakeManifest({
   String versionName = '0.2.0-beta.1',
   int versionCode = 20030,
   String? minSupported,
+  String? sections,
 }) =>
     '{"versionName":"$versionName","versionCode":$versionCode,'
     '"publishedAt":"2026-11-30T02:00:00Z",'
     '${minSupported == null ? '' : '"minSupported":"$minSupported",'}'
     '"notes":["新增应用内检查更新","修正若干问题"],'
+    '${sections == null ? '' : '"sections":$sections,'}'
     '"apk":{"arm64-v8a":{"path":"apk/$versionName/rucgo-$versionName-arm64-v8a.apk",'
     '"size":${fakeApk.length},"sha256":"$fakeApkSha"}}}';
 

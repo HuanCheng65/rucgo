@@ -818,6 +818,7 @@
   "aboutVersion": "版本 {version}",
   "@aboutVersion": {"placeholders": {"version": {"type": "String"}}},
   "aboutDataNotes": "数据说明",
+  "aboutReleaseNotes": "本次更新",
   "aboutLicenses": "开源许可",
   "dataNotesDirectTitle": "直接连接学校系统",
   "dataNotesDirectBody": "学校的数据直接从数智人大、教务、研究生、校园卡与预约等学校系统取得，不经过第三方。",

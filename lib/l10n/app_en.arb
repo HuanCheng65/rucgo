@@ -536,6 +536,7 @@
   "aboutVersion": "Version {version}",
   "@aboutVersion": {"placeholders": {"version": {"type": "String"}}},
   "aboutDataNotes": "How data is handled",
+  "aboutReleaseNotes": "What's new",
   "aboutLicenses": "Open source licenses",
   "dataNotesDirectTitle": "Direct connection to university systems",
   "dataNotesDirectBody": "University data comes straight from the university's systems: RUC sign-in, academic affairs, graduate studies, campus card and booking. It does not pass through third parties.",

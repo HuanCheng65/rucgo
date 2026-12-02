@@ -15,6 +15,7 @@ import '../../update/update_provider.dart';
 import '../../update/update_state.dart';
 import '../format.dart';
 import '../settings/storage_page.dart' show formatBytes;
+import 'release_notes_view.dart';
 
 /// 正开着的那张面板。进前台的静默检查与关于页的手动检查可能前后脚，只弹一张。
 _UpdateSheetState? _shown;
@@ -53,10 +54,6 @@ class _UpdateSheet extends ConsumerStatefulWidget {
   @override
   ConsumerState<_UpdateSheet> createState() => _UpdateSheetState();
 }
-
-/// 块的圆角与内边距：与面板里的选项块同一种（离面板边缘 [Gap.m]，圆角同心）。
-final _blockRadius = Radii.concentric(Radii.sheet, Gap.m);
-const _blockPadding = EdgeInsets.symmetric(horizontal: 14, vertical: Gap.m);
 
 class _UpdateSheetState extends ConsumerState<_UpdateSheet> {
   /// 打开时的那一版。状态一时没有版本信息（又在静默检查）时照旧显示它。
@@ -236,34 +233,7 @@ class _UpdateSheetState extends ConsumerState<_UpdateSheet> {
         ],
       ),
       children: [
-        if (info.notes.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(bottom: Gap.m),
-            child: DecoratedBox(
-              decoration: ShapeDecoration(color: c.surfaceMuted, shape: rucShape(_blockRadius)),
-              child: Padding(
-                padding: _blockPadding,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (final (i, note) in info.notes.indexed)
-                      Padding(
-                        padding: EdgeInsets.only(top: i == 0 ? 0 : Gap.xs),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('·  ', style: t.body.copyWith(color: c.textPrimary)),
-                            Expanded(
-                              child: Text(note, style: t.body.copyWith(color: c.textPrimary)),
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+        ReleaseNotesView(sections: info.sections, notes: info.notes),
         RucSheetGroup(children: [
           RucSheetFact(
             label: l10n.updateSize,
