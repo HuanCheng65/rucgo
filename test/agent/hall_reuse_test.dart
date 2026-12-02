@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/chat.dart';
@@ -10,20 +9,10 @@ import 'package:rucgo/agent/tools/hall_fill.dart';
 import 'package:rucgo/systems/hall/form.dart';
 import 'package:rucgo/systems/hall/form_draft.dart';
 import 'package:rucgo/systems/hall/hall.dart';
-import 'package:rucgo/systems/json.dart';
-import 'package:rucgo/systems/reserve/reserve.dart';
 
 import '../support/hall_engine.dart';
+import '../support/hall_forms.dart';
 import 'fake_data.dart';
-
-/// 研讨室预约那张表（1565）发起环节的权限，与 hall_engine_test 的一样。
-const _launch = {
-  'User_30': 'front_readonly', 'User_32': 'front_readonly', 'User_54': 'forbidden', 'User_73': 'front_readonly',
-  'Alert_27': 'writable', 'Input_51': 'require', 'Input_78': 'front_readonly', 'Input_80': 'front_readonly',
-  'Input_82': 'front_readonly', 'Radio_25': 'require', 'Ximage_23': 'writable', 'Calendar_56': 'forbidden',
-  'Validate_84': 'writable', 'DataSource_83': 'writable', 'MultiInput_21': 'require', 'MultiInput_53': 'forbidden',
-  'RepeatTable_65': 'writable', 'Input_69': 'front_readonly', 'Input_70': 'require', 'Input_71': 'require', 'Input_75': 'require',
-};
 
 const _matter = HallFormMatter(id: 543, name: '一站式学生社区空间预约申请表', departments: ['学生处'], views: 0, guide: '', pcOnly: false);
 
@@ -33,21 +22,6 @@ Future<ToolRun> _run(AgentTool tool, ToolContext context, Map<String, Object?> r
 
 Map<String, dynamic> _json(ToolRun run) => jsonDecode(run.content) as Map<String, dynamic>;
 
-/// 1565 的定义，补上重复表的设置：样本里去掉了，这里照语料（2026-11-28 抓取）里同结构
-/// 的 1568：至少 4 行、序号列 Input_69、可增删。
-Map<String, dynamic> _withRowLimits() {
-  final definition = reserveObject(asJsonObject(File('test/fixtures/hall_form_1565.json').readAsStringSync()));
-  final plugins = jsonDecode(definition['plugins'] as String) as Map<String, dynamic>;
-  ((plugins['plugins'] as Map)['RepeatTable_65']['attr'] as Map)['setInfo'] = {
-    'minline': '4',
-    'maxline': '',
-    'showIndex': true,
-    'indexAssembly': 'Input_69',
-    'buttons': {'add': true, 'del': true},
-  };
-  return {...definition, 'plugins': jsonEncode(plugins)};
-}
-
 void main() {
   late HallForm form;
   late String phone, content, table, name, number, school;
@@ -55,7 +29,7 @@ void main() {
   late HallFilling filling;
 
   setUp(() async {
-    form = parseHallForm(_withRowLimits(), _launch) as HallForm;
+    form = parseHallForm(form1565WithRowLimits(), form1565Launch) as HallForm;
     String label(String key) => form.blocks.whereType<HallFormField>().singleWhere((f) => f.key == key).label!;
     final repeat = form.blocks.whereType<FormRepeat>().single;
     String column(String key) => repeat.columns.singleWhere((c) => c.key == key).label!;

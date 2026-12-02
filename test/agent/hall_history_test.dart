@@ -8,15 +8,7 @@ import 'package:rucgo/systems/json.dart';
 import 'package:rucgo/systems/reserve/reserve.dart';
 
 import '../support/hall_engine.dart';
-
-/// 研讨室预约那张表（1565）发起环节的权限，与 hall_engine_test 的一样。
-const _launch = {
-  'User_30': 'front_readonly', 'User_32': 'front_readonly', 'User_54': 'forbidden', 'User_73': 'front_readonly',
-  'Alert_27': 'writable', 'Input_51': 'require', 'Input_78': 'front_readonly', 'Input_80': 'front_readonly',
-  'Input_82': 'front_readonly', 'Radio_25': 'require', 'Ximage_23': 'writable', 'Calendar_56': 'forbidden',
-  'Validate_84': 'writable', 'DataSource_83': 'writable', 'MultiInput_21': 'require', 'MultiInput_53': 'forbidden',
-  'RepeatTable_65': 'writable', 'Input_69': 'front_readonly', 'Input_70': 'require', 'Input_71': 'require', 'Input_75': 'require',
-};
+import '../support/hall_forms.dart';
 
 HallRecord _record(int matter, DateTime at, String phone) =>
     HallRecord(at: at, matter: matter, fields: {'联系电话': phone}, tables: const {});
@@ -24,7 +16,7 @@ HallRecord _record(int matter, DateTime at, String phone) =>
 void main() {
   test('记下交上去的研讨室申请：可填的各栏与填了的各行；系统带出的、本人承诺、序号、空行不记', () async {
     final form = parseHallForm(
-        reserveObject(asJsonObject(File('test/fixtures/hall_form_1565.json').readAsStringSync())), _launch) as HallForm;
+        reserveObject(asJsonObject(File('test/fixtures/hall_form_1565.json').readAsStringSync())), form1565Launch) as HallForm;
     final draft = await HallDraft.start(await startTestEngine(), [form], {form.id: {'User_30': '某某'}},
         appId: 1, env: const {'reserve_id': '42'});
     addTearDown(draft.dispose);

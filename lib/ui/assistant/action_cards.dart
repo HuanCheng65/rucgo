@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../agent/actions.dart';
 import '../../agent/authorization.dart';
 import '../../agent/hall_filling.dart';
+import '../../agent/hall_history.dart';
 import '../../agent/repair_filling.dart';
 import '../../agent/tasks/task.dart';
 import '../../agent/results.dart';
@@ -23,10 +27,13 @@ import '../../systems/booking/booking.dart' show UseType;
 import '../../systems/hall/hall.dart';
 import '../async_view.dart';
 import '../booking/room_timeline.dart' show clockText;
+import '../browser/browser.dart' show openInApp;
 import '../failure.dart';
 import '../format.dart';
 import '../hall/hall_date_field.dart';
 import 'result_cards.dart';
+
+part 'hall_fill_sheets.dart';
 
 /// 卡片上的一步出错：要登录的去登录，其余把学校系统的原话以对话框给出（不可逆操作
 /// 的结果必须读到）。
@@ -1170,17 +1177,18 @@ class _HallFillViewState extends ConsumerState<HallFillView> {
 
   HallFilling get _filling => widget.card.filling;
 
-  Future<void> _edit(HallFillField field) async {
-    final filled = await showRucSheet<bool>(
+  /// 打开全表（[_HallFormSheet]）。卡片上任一行都开它：卡片只是摘要。
+  Future<void> _openForm() async {
+    final submitted = _filling.state.index >= HallFillState.submitted.index;
+    await showRucSheet<void>(
       context: context,
-      builder: (_) => _FillSheet(filling: _filling, field: field),
+      builder: (_) => _HallFormSheet(filling: _filling, locked: submitted),
     );
-    if (filled == true && mounted) {
-      setState(() => _problems = const []);
-      // 规则给的提示（「请先关注公众号」这类）与填写页一样以提示条给出。
-      final notes = _filling.takeNotes();
-      if (notes.isNotEmpty) ScaffoldMessenger.of(context).showRucSnackBar(notes.join('\n'), replace: true);
-    }
+    if (!mounted) return;
+    setState(() => _problems = const []);
+    // 规则给的提示（「请先关注公众号」这类）与填写页一样以提示条给出。
+    final notes = _filling.takeNotes();
+    if (notes.isNotEmpty) ScaffoldMessenger.of(context).showRucSnackBar(notes.join('\n'), replace: true);
   }
 
   Future<void> _submit() async {
@@ -1244,22 +1252,20 @@ class _HallFillViewState extends ConsumerState<HallFillView> {
         }
         // 已提交（含撤回中、已撤回）：各栏只读。
         final submitted = filling.state.index >= HallFillState.submitted.index;
-        final fields = [for (final f in filling.fields) if (!filling.isConfirmation(f)) f];
-        final tables = filling.tables;
-        final attachments = filling.attachments;
-        final fieldSlots = {for (final a in attachments) if (a.table == null) a.id: a};
-        final missing = [
-          for (final f in filling.missing) f.label,
-          for (final t in filling.missingTables) t.label,
-          for (final a in filling.missingAttachments) filling.attachmentLabel(a),
-        ];
+        final facts = _facts(filling);
+        final inputs = _inputs(filling);
+        final gaps = _gaps(l10n, filling);
+        final web = filling.needsWeb && !submitted;
         final confirms = filling.declarationItems;
         final pending = filling.pending;
         final revoked = filling.state == HallFillState.revoked;
         final departments = filling.matter.departments.join('、');
-        final system = [for (final f in filling.prefilled) f.label];
+        final all = _systemFields(filling).length +
+            inputs.length +
+            filling.tables.length +
+            [for (final a in filling.attachments) if (a.table == null) a].length;
         return RucCard(
-          title: departments.isEmpty ? l10n.assistantCardApplication : departments,
+          title: l10n.assistantCardApplication,
           // 代填后提交还没用真实账号走通过：标题旁标「测试中」。卡片标题行右边距按文字按钮留的，角标补齐到正文边距。
           action: Row(
             mainAxisSize: MainAxisSize.min,
@@ -1278,11 +1284,14 @@ class _HallFillViewState extends ConsumerState<HallFillView> {
                 padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.xs, Gap.xl, Gap.s),
                 child: Text(filling.matter.name, style: t.heading),
               ),
-              // 第一次提交、或授权关转来的：写明这是以用户的名义提交。
-              if (pending != null && !submitted)
+              // 还没提交：写明以用户的名义交给哪个部门。
+              if (!submitted)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(Gap.xl, 0, Gap.xl, Gap.s),
-                  child: Text(l10n.assistantSubmitAsYou, style: t.rowMeta.copyWith(color: c.textSecondary)),
+                  child: Text(
+                    departments.isEmpty ? l10n.assistantSubmitAsYou : l10n.assistantSubmitTo(departments),
+                    style: t.rowMeta.copyWith(color: c.textSecondary),
+                  ),
                 ),
               if (filling.stepped)
                 Padding(
@@ -1298,66 +1307,42 @@ class _HallFillViewState extends ConsumerState<HallFillView> {
               if (filling.previous.isEmpty)
                 for (final name in filling.launch.stepNames.take(filling.launch.step))
                   RucFieldRow(label: name, value: l10n.assistantStepDoneEarlier, wrap: true),
-              for (final f in fields)
-                if (fieldSlots[f.id] case final slot?)
-                  _AttachmentSlot(filling: filling, slot: slot, title: f.label, locked: submitted || filling.busy)
-                else
-                  RucFieldRow(
-                    label: f.label,
-                    value: filling.textOf(f) ?? '',
-                    placeholder: l10n.assistantNotFilled,
-                    // 提交前要能逐字核对，长的换行显示全。
-                    wrap: true,
-                    onTap: f.editable && !submitted && !filling.busy ? () => _edit(f) : null,
-                  ),
-              for (final table in tables) ...[
+              // 摘要：系统带出的事实（空间、时段），主要两栏，各张重复表。点任一行进全表。
+              for (final f in facts) RucFieldRow(label: f.label, value: filling.textOf(f)!, wrap: true),
+              for (final f in inputs.take(2))
                 RucFieldRow(
-                  label: table.label,
-                  value: [
-                    for (final row in filling.rowsOf(table)) _rowLine(l10n, filling, table.repeat, row),
-                  ].join('\n'),
+                  label: f.label,
+                  value: filling.textOf(f) ?? '',
                   placeholder: l10n.assistantNotFilled,
+                  // 提交前要能逐字核对，长的换行显示全。
                   wrap: true,
+                  onTap: _openForm,
                 ),
-                for (final slot in attachments)
-                  if (slot.table?.id == table.id)
-                    _AttachmentSlot(
-                      filling: filling,
-                      slot: slot,
-                      title: slot.buttonText ?? slot.label,
-                      where: l10n.assistantFileRow(table.label, slot.row! + 1),
-                      locked: submitted || filling.busy,
-                    ),
-              ],
+              for (final table in filling.tables)
+                if (table.editable || filling.rowsOf(table).isNotEmpty)
+                  _TableSummary(filling: filling, table: table, onTap: _openForm),
+              if (gaps.isNotEmpty && !submitted)
+                _SummaryRow(
+                  label: l10n.assistantToFill,
+                  onTap: _openForm,
+                  child: Text(gaps.join(l10n.listSeparator), textAlign: TextAlign.end, style: t.rowTitle.copyWith(color: c.brand)),
+                ),
               if (confirms.isNotEmpty && (!submitted || filling.declared))
                 _Confirmations(
                   items: confirms,
                   heading: submitted || filling.declared
-                      ? l10n.assistantDeclaredItems(confirms.length)
-                      : l10n.assistantConfirmOnSubmit(confirms.length),
+                      ? l10n.assistantNoticesConfirmed(confirms.length)
+                      : l10n.assistantNoticesOnSubmit(confirms.length),
+                  collapsed: true,
+                ),
+              if (all > 0)
+                Center(child: RucTextButton(label: l10n.assistantViewAll(all), onPressed: _openForm)),
+              if (web)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, 0),
+                  child: _WebExit(filling: filling),
                 ),
               if (pending?.scope != null && !submitted) _AlwaysAllow(pending: pending!, enabled: !filling.busy),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.s, Gap.xl, 0),
-                child: Text(
-                  [
-                    if (system.isNotEmpty) l10n.assistantFillNoteSystem(system.join('、')) else l10n.assistantFillNote,
-                    if (departments.isNotEmpty) l10n.assistantFillReviewer(departments),
-                  ].join(''),
-                  style: t.rowMeta.copyWith(color: c.textTertiary),
-                ),
-              ),
-              RucExpand(
-                open: missing.isNotEmpty && !submitted,
-                builder: (context) => Padding(
-                  padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.s, Gap.xl, 0),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: Text(l10n.assistantStillMissing(missing.join(l10n.listSeparator)),
-                        style: t.rowMeta.copyWith(color: c.textSecondary)),
-                  ),
-                ),
-              ),
               RucExpand(
                 open: _problems.isNotEmpty && !submitted,
                 builder: (context) => Padding(
@@ -1407,14 +1392,14 @@ class _HallFillViewState extends ConsumerState<HallFillView> {
                           label: l10n.assistantSubmitApplication,
                           primary: true,
                           busy: filling.busy,
-                          onPressed: missing.isEmpty && !filling.busy ? _submit : null,
+                          onPressed: gaps.isEmpty && !web && !filling.busy ? _submit : null,
                         )
                       : _ConfirmButtons(
                           key: const ValueKey('buttons'),
                           confirm: l10n.assistantSubmitApplication,
                           decline: l10n.assistantNotNowSubmit,
                           busy: filling.busy,
-                          onConfirm: missing.isEmpty ? _submit : null,
+                          onConfirm: gaps.isEmpty && !web ? _submit : null,
                           onDecline: filling.decline,
                         ),
                 ),
@@ -1435,15 +1420,11 @@ class _AttachmentSlot extends StatelessWidget {
     required this.slot,
     required this.title,
     required this.locked,
-    this.where,
   });
 
   final HallFilling filling;
   final HallFillAttachment slot;
   final String title;
-
-  /// 重复表里的哪一行（「落户人员信息第 2 行」）。
-  final String? where;
 
   /// 在提交或已提交：不能再选、再删。
   final bool locked;
@@ -1495,7 +1476,6 @@ class _AttachmentSlot extends StatelessWidget {
     final files = filling.filesOf(slot);
     final full = limits.maxCount > 0 && files.length >= limits.maxCount;
     final rule = [
-      ?where,
       if (limits.extensions.isNotEmpty) _formats(l10n, limits.extensions),
       if (limits.maxMegabytes > 0) l10n.assistantFileMaxSize(limits.maxMegabytes),
       if (limits.maxCount > 0) l10n.assistantFileMaxCount(limits.maxCount),
@@ -1557,12 +1537,15 @@ class _AttachmentSlot extends StatelessWidget {
 /// 每条一行标题，点开看原文。学校要本人知情确认，用户又不必一条条点：按「提交
 /// 申请」就是确认，卡片上没列出原文的不会替用户选。
 class _Confirmations extends StatefulWidget {
-  const _Confirmations({required this.items, required this.heading});
+  const _Confirmations({required this.items, required this.heading, this.collapsed = false});
 
   final List<({String title, String content})> items;
 
   /// 列表上方那一句；为空不写（卡片自己的标题已经说了）。
   final String? heading;
+
+  /// 先收成 [heading] 一行，点了才列出各条（申请卡：须知不挡着核对各栏）。
+  final bool collapsed;
 
   @override
   State<_Confirmations> createState() => _ConfirmationsState();
@@ -1570,6 +1553,7 @@ class _Confirmations extends StatefulWidget {
 
 class _ConfirmationsState extends State<_Confirmations> {
   final _open = <int>{};
+  late bool _listed = !widget.collapsed;
 
   @override
   Widget build(BuildContext context) {
@@ -1583,10 +1567,40 @@ class _ConfirmationsState extends State<_Confirmations> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (widget.heading case final String heading)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(Gap.l, Gap.xs, Gap.l, Gap.xs),
-              child: Text(heading, style: t.label),
+            InkWell(
+              onTap: widget.collapsed ? () => setState(() => _listed = !_listed) : null,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(Gap.l, Gap.xs, Gap.l, Gap.xs),
+                child: Text.rich(
+                  TextSpan(text: heading, children: [
+                    if (widget.collapsed)
+                      TextSpan(
+                        text: '  ${_listed ? L10n.of(context).actionCollapse : L10n.of(context).actionExpand}',
+                        style: TextStyle(color: c.textTertiary),
+                      ),
+                  ]),
+                  style: t.label,
+                ),
+              ),
             ),
+          RucExpand(
+            open: _listed,
+            builder: (context) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [_items(context)],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _items(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
           for (final (i, item) in widget.items.indexed) ...[
             InkWell(
               onTap: item.content.isEmpty ? null : () => setState(() => _open.contains(i) ? _open.remove(i) : _open.add(i)),
@@ -1614,8 +1628,7 @@ class _ConfirmationsState extends State<_Confirmations> {
               ),
             ),
           ],
-        ],
-      ),
+      ],
     );
   }
 }
@@ -1692,6 +1705,12 @@ class _FillSheetState extends State<_FillSheet> {
       if (mounted) Navigator.of(context).pop(true);
     } on Object catch (error) {
       if (!mounted) return;
+      // 填上以后规则显示出 App 认不出的控件：值已经写进去了，关掉这一层，全表上给
+      // 转网页的入口。
+      if (error is ToolUnavailable) {
+        Navigator.of(context).pop(false);
+        return;
+      }
       // 人员搜出不止一位：把候选列出来点选。
       if (_f.kind == FieldKind.person) {
         final rows = await widget.filling.searchPeople(widget.field, _input.text.trim());

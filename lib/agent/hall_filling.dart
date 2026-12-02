@@ -662,6 +662,141 @@ class HallFilling extends CardAction {
     notifyListeners();
   }
 
+  // ---- 卡片上逐行改重复表 ----
+  //
+  // 草稿按最少行数补出空行，所以「填了几行」不等于「有几行」：卡片上数人、算还差
+  // 几人、决定能不能删，都按 [rowFilled] 数。增删改都直接写控件取值，不经模型那条
+  // 由文字认值的路（[fillRows]），只有从「往次填写」带入的那一行按文字认。
+
+  /// 一行里卡片上要填的列：可写，行号与附件以外。附件在卡片上另有文件位。
+  List<HallFormField> rowColumns(HallFillTable t) => [
+        for (final c in t.repeat.columns)
+          if (t.writable(c) && c.key != t.repeat.numberColumn && c.kind != FieldKind.files) c,
+      ];
+
+  /// 这一行填了：要填的列有一格有值。
+  bool rowFilled(HallFillTable t, Map<String, Object?> row) => rowColumns(t).any((c) => cellText(c, row) != null);
+
+  /// 填了的行的下标。
+  List<int> filledRows(HallFillTable t) => [
+        for (final (i, r) in rowsOf(t).indexed)
+          if (rowFilled(t, r)) i,
+      ];
+
+  /// 至少几行：表上写的最少行数；没写而必填的至少一行。
+  int minRows(HallFillTable t) => t.repeat.minRows ?? (t.required ? 1 : 0);
+
+  /// 还差几行才够最少行数。
+  int rowsNeeded(HallFillTable t) => (minRows(t) - filledRows(t).length).clamp(0, minRows(t));
+
+  /// 还能再加一行：能增删行，填了的行没到最多行数。
+  bool canAddRow(HallFillTable t) =>
+      t.growable && (t.repeat.maxRows == null || filledRows(t).length < t.repeat.maxRows!);
+
+  /// 能删掉一行填了的：能增删行，删了以后不少于最少行数。
+  bool canRemoveRow(HallFillTable t) => t.growable && t.repeat.canDelete && filledRows(t).length > minRows(t);
+
+  /// 第 [index] 行的 [column] 显示着：规则按行改过的照改过的。
+  bool rowStatusVisible(HallFillTable t, int index, HallFormField column) =>
+      _draft.rowStatus(t.form, t.repeat.key, index, column.key)?.visible ?? true;
+
+  /// 第 [index] 行的 [column] 必填：规则按行改过的照改过的。
+  bool rowStatusRequired(HallFillTable t, int index, HallFormField column) =>
+      _draft.rowStatus(t.form, t.repeat.key, index, column.key)?.required ?? column.access == FieldAccess.required;
+
+  /// 第 [index] 行还空着的必填列（列名）。
+  List<String> rowGaps(HallFillTable t, int index) {
+    final row = rowsOf(t)[index];
+    return [
+      for (final c in rowColumns(t))
+        if (rowStatusVisible(t, index, c) && rowStatusRequired(t, index, c) && cellText(c, row) == null) c.label ?? c.key,
+    ];
+  }
+
+  /// 一行叫什么：第一个填了的要填列（多半是姓名）；都空着为 null。
+  String? rowName(HallFillTable t, Map<String, Object?> row) =>
+      [for (final c in rowColumns(t)) ?cellText(c, row)].firstOrNull;
+
+  /// 把一列当成一栏，供按文字认值、搜人用。
+  HallFillField cellField(HallFillTable t, HallFormField c) =>
+      HallFillField(id: t.id, form: t.form, field: c, editable: true, required: c.access == FieldAccess.required);
+
+  Future<void> _setRows(HallFillTable t, List<Map<String, Object?>> rows) async {
+    _touched.add(t.id);
+    await _draft.set(t.form, t.repeat.key, rows);
+    await _settle();
+    notifyListeners();
+  }
+
+  /// 要添一行时写在哪一行：第一个空行（按最少行数补出来的），没有就在末尾添一个空行。
+  /// 返回那一行的下标。
+  Future<int> openRow(HallFillTable t) async {
+    if (!canAddRow(t)) throw StateError('「${t.label}」不能再添行');
+    final rows = rowsOf(t);
+    final blank = rows.indexWhere((r) => !rowFilled(t, r));
+    if (blank >= 0) return blank;
+    await _setRows(t, [for (final r in rows) {...r}, {...t.repeat.blankRow}]);
+    return rows.length;
+  }
+
+  /// 第 [index] 行的 [column] 写成控件取值 [value]（选择器、人员候选给的就是现成的值）。
+  Future<void> setCell(HallFillTable t, int index, HallFormField column, Object? value) async {
+    final rows = [for (final r in rowsOf(t)) {...r}];
+    rows[index][column.key] = value;
+    await _setRows(t, rows);
+  }
+
+  /// 第 [index] 行的 [column] 按文字认值（选项名、日期、人名）。认不出时抛
+  /// [ToolArgumentError]。
+  Future<void> fillCell(HallFillTable t, int index, HallFormField column, Object? raw) async =>
+      setCell(t, index, column, await _valueFor(cellField(t, column), raw, label: '「${column.label}」'));
+
+  /// 用以前交过的一行填第 [index] 行：各列按文字认值，认不出的列空着、原因返回。
+  /// 返回带入后这一行的样子（交给 [markRowFrom] 对：之后改过就不算沿用）。
+  Future<({String key, List<String> problems})> takePastRow(HallFillTable t, int index, PastRow past) async {
+    final rows = [for (final r in rowsOf(t)) {...r}];
+    final row = {...t.repeat.blankRow, ...rows[index]};
+    final problems = <String>[];
+    for (final c in rowColumns(t)) {
+      final text = past.cells[c.label ?? c.key];
+      try {
+        row[c.key] = text == null ? t.repeat.blankRow[c.key] : await _valueFor(cellField(t, c), text, label: '「${c.label}」');
+      } on ToolArgumentError catch (e) {
+        row[c.key] = t.repeat.blankRow[c.key];
+        problems.add(e.message);
+      }
+    }
+    rows[index] = row;
+    await _setRows(t, rows);
+    return (key: _rowKey(t, (c) => cellText(c, rowsOf(t)[index])), problems: problems);
+  }
+
+  /// [past] 这一行已经在表上了（[except] 那一行不算）：「往次填写」里不再列。
+  bool hasRow(HallFillTable t, PastRow past, {int? except}) {
+    final key = _rowKey(t, (c) => past.cells[c.label ?? c.key]);
+    return [
+      for (final (i, r) in rowsOf(t).indexed)
+        if (i != except && _rowKey(t, (c) => cellText(c, r)) == key) i,
+    ].isNotEmpty;
+  }
+
+  /// 第 [index] 行是从 [past] 带入的，而且还是带入时的样子（[key]）：记下来源。
+  void markRowFrom(HallFillTable t, int index, PastRow past, String key) {
+    if (_rowKey(t, (c) => cellText(c, rowsOf(t)[index])) == key) _reusedRows[(t.id, key)] = past.at;
+  }
+
+  /// 放弃改动：整表换回 [rows]（打开行面板前的样子）。
+  Future<void> restoreRows(HallFillTable t, List<Map<String, Object?>> rows) => _setRows(t, rows);
+
+  /// 删掉第 [index] 行。选过文件的行跟着行走（见 [_carryPicks]）。
+  Future<void> removeRow(HallFillTable t, int index) async {
+    if (!canRemoveRow(t)) throw StateError('「${t.label}」不能再删行');
+    final before = rowsOf(t);
+    final after = [for (final (i, r) in before.indexed) if (i != index) {...r}];
+    _carryPicks(t, before, after);
+    await _setRows(t, after);
+  }
+
   /// 一行可写各列的样子，认「同一行」用：带进来的行与以前交过的行按它对。
   String _rowKey(HallFillTable t, String? Function(HallFormField column) cell) =>
       jsonEncode([for (final c in t.repeat.columns) if (t.writable(c)) cell(c)]);
@@ -1000,7 +1135,23 @@ class HallFilling extends CardAction {
   /// 显示着的必填栏里有助手填不了的（附件之类），或者能增删行的重复表里有这样的
   /// 必填列，整件交给填写页。
   void _checkOutOfReach() {
-    final out = [
+    final out = _unreachable();
+    if (out.isNotEmpty) {
+      throw ToolUnavailable('这个事项要在填写页里上传或选择「${out.join('、')}」，助手代填不了。'
+          '请在回答里用 <open refs="m_…"/> 把事项交给用户。');
+    }
+  }
+
+  /// 此刻 App 里填不了：规则显示出认不出的控件，或有填不了的必填栏。卡片上转网页。
+  bool get needsWeb => _draft.violations.isNotEmpty || _unreachable().isNotEmpty;
+
+  /// 网页上填这件事项的地址：从预约转来的带上同一个预约号，网页凭它取回资源与时段。
+  Uri get webEntry => switch (reserveId) {
+        final int id => launch.entry.replace(queryParameters: {...launch.entry.queryParameters, 'reserve_id': '$id'}),
+        null => launch.entry,
+      };
+
+  List<String> _unreachable() => [
       for (final f in fields)
         if (f.required && !assistantFillable.contains(f.field.kind) && !isAttachment(f) && textOf(f) == null) f.label,
       for (final t in tables)
@@ -1008,12 +1159,7 @@ class HallFilling extends CardAction {
           for (final c in t.repeat.columns)
             if (c.access == FieldAccess.required && !assistantFillable.contains(c.kind) && c.kind != FieldKind.files)
               '${t.label}的${c.label}',
-    ];
-    if (out.isNotEmpty) {
-      throw ToolUnavailable('这个事项要在填写页里上传或选择「${out.join('、')}」，助手代填不了。'
-          '请在回答里用 <open refs="m_…"/> 把事项交给用户。');
-    }
-  }
+      ];
 
   /// 填完以后再查一遍：模型填的值可能让规则显示出新的必填栏。
   void checkReach() => _checkOutOfReach();

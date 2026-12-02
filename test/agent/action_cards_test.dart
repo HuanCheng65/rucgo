@@ -11,6 +11,7 @@ import 'package:rucgo/agent/hall_filling.dart';
 import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/sse.dart';
+import 'package:rucgo/agent/tools/hall_fill.dart' show submitIntent;
 import 'package:rucgo/design/components.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
@@ -56,6 +57,7 @@ Future<void> _show(
   ScriptedModel? model,
   FixedAuthSettings? auth,
   CheckModel? check,
+  HallHistory? history,
 }) async {
   tester.view.physicalSize = const Size(390 * 3, 1400 * 3);
   tester.view.devicePixelRatio = 3;
@@ -66,7 +68,7 @@ Future<void> _show(
       assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
       conversationLogProvider.overrideWithValue(InMemoryConversationLog()),
       authLogProvider.overrideWithValue(MemoryAuthLog()),
-      hallHistoryProvider.overrideWithValue(MemoryHallHistory()),
+      hallHistoryProvider.overrideWithValue(history ?? MemoryHallHistory()),
       taskStoreProvider.overrideWithValue(MemoryTaskStore()),
       authSettingsProvider.overrideWith(() => auth ?? FixedAuthSettings()),
       checkModelFactoryProvider.overrideWithValue((_) => check ?? const NoCheckModel()),
@@ -421,25 +423,36 @@ void main() {
     ]);
     await _show(tester, AssistantPage(nav: _nav), data: data, model: model);
     await _ask(tester, '帮我申请户籍材料扫描件');
-    expect(find.text('保卫处'), findsOneWidget);
+    expect(find.text('将以你的名义提交至保卫处'), findsOneWidget);
     // 代填后提交还没用真实账号走通过：卡片标题旁标「测试中」。
     expect(find.text('测试中'), findsOneWidget);
     expect(find.text('户籍材料扫描件线上办理申请'), findsOneWidget);
-    expect(find.text('张三'), findsOneWidget);
+    // 卡片只是摘要：姓名这类个人信息只在全表里列。
+    expect(find.text('张三'), findsNothing);
     expect(find.text('13800000000'), findsOneWidget);
     expect(find.text('未填写'), findsOneWidget);
-    expect(find.text('姓名由系统带出，其余按你的描述填写。提交后由保卫处审核。'), findsOneWidget);
+    expect(find.text('待补充'), findsOneWidget);
     final submit = find.widgetWithText(InkWell, '提交申请');
     expect(tester.widget<InkWell>(submit.first).onTap, isNull);
 
+    // 点任一行打开全表；缺的栏在全表里点开补填。
     await tester.tap(find.text('未填写'));
     await _settle(tester, 5);
-    expect(find.text('个人户口类型'), findsNWidgets(2));
+    expect(find.text('基本信息'), findsOneWidget);
+    expect(find.text('张三'), findsOneWidget);
+    expect(find.text('必填'), findsOneWidget);
+    await tester.tap(find.text('个人户口类型').last);
+    await _settle(tester, 5);
     await tester.tap(find.text('家庭户'));
     await tester.pump();
+    await tester.tap(find.text('完成').last);
+    await _settle(tester, 5);
+    // 全表与卡片各一处。
+    expect(find.text('家庭户'), findsNWidgets(2));
     await tester.tap(find.text('完成'));
     await _settle(tester, 5);
     expect(find.text('家庭户'), findsOneWidget);
+    expect(find.text('待补充'), findsNothing);
 
     await tester.tap(find.text('提交申请'));
     await _settle(tester, 5);
@@ -504,20 +517,27 @@ void main() {
     ]);
     await _show(tester, AssistantPage(nav: _nav), data: data, model: model);
     await _ask(tester, '帮我申请就业协议用印');
+    // 卡片上「待补充」写缺哪份；文件位在全表里。
+    expect(find.text('待补充'), findsOneWidget);
     expect(find.text('签章文件'), findsOneWidget);
-    expect(find.text('图片、Word、PDF、压缩包 · 单个不超过 10 MB · 最多 1 个'), findsOneWidget);
-    expect(find.text('选择文件'), findsOneWidget);
-    expect(find.text('还缺：签章文件'), findsOneWidget);
+    expect(find.text('选择文件'), findsNothing);
     final submit = find.widgetWithText(InkWell, '提交申请');
     expect(tester.widget<InkWell>(submit.first).onTap, isNull);
 
+    await tester.tap(find.text('待补充'));
+    await _settle(tester, 5);
+    expect(find.text('附件'), findsOneWidget);
+    expect(find.text('图片、Word、PDF、压缩包 · 单个不超过 10 MB · 最多 1 个'), findsOneWidget);
+    expect(find.text('选择文件'), findsOneWidget);
     final filling = tester.widget<HallFillView>(find.byType(HallFillView)).card.filling;
     filling.pick(filling.attachments.single, HallPickedFile(path: '/x/三方协议.pdf', name: '三方协议.pdf', size: 2048));
     await _settle(tester, 3);
     expect(find.text('三方协议.pdf'), findsOneWidget);
     // 只能传一个：选够了不再给「再选一个」。
     expect(find.text('再选一个'), findsNothing);
-    expect(find.text('还缺：签章文件'), findsNothing);
+    await tester.tap(find.text('完成'));
+    await _settle(tester, 5);
+    expect(find.text('待补充'), findsNothing);
     expect(uploads, isEmpty);
 
     await tester.tap(find.text('提交申请'));
@@ -655,11 +675,15 @@ void main() {
     await _show(tester, AssistantPage(nav: _nav), data: data, model: model);
     await _ask(tester, '帮我请个病假，发烧就医');
     // 须知与声明只在申请卡上列一块，不另放确认卡。
-    expect(find.text('提交即表示你确认以下 2 条'), findsOneWidget);
+    expect(find.textContaining('提交即表示确认 2 条须知'), findsOneWidget);
     expect(find.text('办理需确认以下 2 条'), findsNothing);
+    // 各条先收着，不挡着核对各栏；点开才列出。
+    expect(find.text('阅读请假须知'), findsNothing);
+    await tester.tap(find.textContaining('提交即表示确认 2 条须知'));
+    await _settle(tester, 5);
     expect(find.text('阅读请假须知'), findsOneWidget);
     expect(find.text('本人承诺'), findsOneWidget);
-    // 原文收着，点开才看到。
+    // 原文也收着，点开才看到。
     expect(find.text('学生因病不能参加教学活动时须事先请假。'), findsNothing);
     await tester.tap(find.text('阅读请假须知').first);
     await _settle(tester, 5);
@@ -671,8 +695,88 @@ void main() {
     expect(sent![1]!['Radio_9'], {'name': '本人确认所填信息属实，若离京离校将按期返校销假。', 'value': '1'});
     expect(sent![1]!['Input_1'], '发烧就医');
     // 按「提交申请」即确认：申请卡写已确认。
-    expect(find.text('提交即表示你确认以下 2 条'), findsNothing);
-    expect(find.text('已确认以下 2 条'), findsOneWidget);
+    expect(find.textContaining('提交即表示确认 2 条须知'), findsNothing);
+    expect(find.textContaining('已确认 2 条须知'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('申请卡：其他申请人在全表里逐个添；往次填写点一下带入整行，提交时注明沿用哪次；够了最少人数才能交', (tester) async {
+    const matter = HallFormMatter(id: 543, name: '一站式学生社区空间预约申请表', departments: ['学生处'], views: 10, guide: '', pcOnly: false);
+    final form = parseHallForm(form1565WithRowLimits(), form1565Launch) as HallForm;
+    final repeat = form.blocks.whereType<FormRepeat>().single;
+    String column(String key) => repeat.columns.singleWhere((c) => c.key == key).label!;
+    final launch = HallLaunch(
+      appId: 543,
+      name: matter.name,
+      forms: [HallLaunchForm(form: form, prefill: const {'User_30': '某某'})],
+      submitText: '',
+      successText: '',
+      departId: 1,
+      entry: Uri.parse('https://service.ruc.edu.cn/v2/matter/m_start?id=543'),
+      reserveId: 42,
+    );
+    final data = FakeData(
+      level: () async => StudyLevel.undergraduate,
+      matters: () async => const [matter],
+      onHallLaunch: (_) async => launch,
+      onHallDraft: (l) async => HallDraft.start(await LocalHallEngine.start(testEngineSources()), [form], {form.id: l.forms.single.prefill},
+          appId: l.appId, env: const {'reserve_id': '42'}),
+      onHallDataSource: (_, _) async => {
+        'e': 0,
+        'm': '操作成功',
+        'd': {'list': {'name': '立德公寓 310', 'json_address': '立德公寓', 'time': '2026-12-11 19:00-21:00'}},
+      },
+      applications: () async => const [],
+    );
+    final history = MemoryHallHistory();
+    await history.record(HallRecord(at: DateTime(2026, 11, 28, 20), matter: 543, fields: const {}, tables: {
+      repeat.label!: [
+        {column('Input_70'): '王悦', column('Input_71'): '2023000011', column('Input_75'): '法学院'},
+      ],
+    }));
+    final model = ScriptedModel([
+      [calls([('c1', 'hall_search', {'query': '空间预约申请'})])],
+      [calls([('c2', 'hall_fill', {'matter': 'm_1', 'fields': {'申请人1手机号': '13800000000', '活动内容（需包括活动主题+主办单位+参与人数）': '读书会 共五人参加'}})])],
+      [const TextDelta('请在卡片上添上其他申请人。'), done],
+    ]);
+    await _show(tester, AssistantPage(nav: _nav), data: data, model: model, history: history);
+    await _ask(tester, '帮我交研讨室的申请表');
+    // 摘要：系统带出的空间与时段；其他申请人先列「本人」；待补充写还差几人。
+    expect(find.text('立德公寓 310'), findsOneWidget);
+    expect(find.text('本人'), findsOneWidget);
+    expect(find.text('其他申请人（还需 4 人）'), findsOneWidget);
+    expect(tester.widget<InkWell>(find.widgetWithText(InkWell, '提交申请').first).onTap, isNull);
+
+    await tester.tap(find.text('其他申请人（还需 4 人）'));
+    await _settle(tester, 5);
+    // 不是从预约转来的：系统带出的一组叫「基本信息」。
+    expect(find.text('基本信息'), findsOneWidget);
+    expect(find.text('其他申请人 · 0 人，至少 4 人'), findsOneWidget);
+    await tester.tap(find.text('添加申请人'));
+    await _settle(tester, 5);
+    expect(find.text('往次填写'), findsOneWidget);
+    // 还没填：「添加」按不了。
+    await tester.tap(find.text('添加').last);
+    await _settle(tester, 3);
+    expect(find.text('往次填写'), findsOneWidget);
+    await tester.tap(find.text('王悦'));
+    await _settle(tester, 5);
+    expect(find.widgetWithText(TextField, '2023000011'), findsOneWidget);
+    await tester.tap(find.text('添加').last);
+    await _settle(tester, 5);
+    expect(find.text('往次填写'), findsNothing);
+    expect(find.text('其他申请人 · 1 人，至少 4 人'), findsOneWidget);
+    expect(find.text('2023000011 · 法学院'), findsOneWidget);
+    // 到了最少人数以前不能删。
+    expect(find.byTooltip('删除'), findsNothing);
+
+    final filling = tester.widget<HallFillView>(find.byType(HallFillView)).card.filling;
+    expect(submitIntent(filling), contains('其他申请人姓名=王悦，其他申请人学号=2023000011，其他申请人所属学院=法学院（沿用 11月28日 那次）'));
+
+    await tester.tap(find.text('完成'));
+    await _settle(tester, 5);
+    expect(find.text('王悦'), findsOneWidget);
+    expect(find.text('其他申请人（还需 3 人）'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

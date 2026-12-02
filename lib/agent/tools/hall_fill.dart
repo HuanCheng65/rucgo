@@ -46,7 +46,7 @@ class HallFillTool extends AgentTool {
       '助手不能填、也看不到文件内容，不要向用户要文件。告诉用户要准备哪些文件（required 的不选交不了），格式和大小照 format、size 说；'
       'attachments_cleared 是因重复表的行改过而要重新选文件的位置。'
       'missing 是还空着的必填栏（不含附件）：ask 为 ask_user 的有固定选项，用 ask_user 拿这些选项问；ask 为 ask 的要用户写，'
-      '直接在回答里问，也可以留给用户在卡片上补（重复表在卡片上改不了，要问用户）。problems 是表上规则给出的问题（如某行缺项、字数不够），要改正。'
+      '直接在回答里问，也可以留给用户在卡片上补（各栏与重复表各行都能在卡片上改）。problems 是表上规则给出的问题（如某行缺项、字数不够），要改正。'
       '回复下方会显示申请卡。只填不交：用户要求提交时再调用 hall_submit。'
       '分两步的事项（step 写明第几步）：第一步只是选办理类型（如选学生组织、选住宿或退宿），按用户的话选好后带 step 为 next 交上第一步，'
       '结果换成第二步的整张表，照常填，由用户在卡片上提交。交第一步不会发起申请。推进前先在回复里用一句话说明第一步选了什么；'
@@ -255,7 +255,7 @@ class HallFillTool extends AgentTool {
           'declarations': '须知与本人声明用户已经确认过。',
         'view': viewLine(ViewLayout.group, [id]),
         'next': '回复下方已放好申请卡，各栏和各行的取值卡上都列着，回答里不要再逐项复述，只说卡上没有的（还缺什么、要用户定什么）。'
-            '这一步只是填写，没有提交；用户要求提交时调用 hall_submit。缺的栏可以在卡片上补，重复表只能由你按用户的话填${attachments.isEmpty ? '' : '；附件由用户在卡片上选文件，你只需说明要准备哪些'}。',
+            '这一步只是填写，没有提交；用户要求提交时调用 hall_submit。缺的栏和重复表的行用户都可以在卡片上补${attachments.isEmpty ? '' : '；附件由用户在卡片上选文件，你只需说明要准备哪些'}。',
       },
       cards: [card],
       items: {id: FillingItem(card)},
@@ -605,7 +605,7 @@ class HallSubmitTool extends WriteTool {
         if (blocking.isNotEmpty) 'problems': blocking,
         'not_submitted': switch ((missing.isEmpty && blocking.isEmpty, files.isEmpty)) {
           (true, false) => '还有必选的附件没选，没有提交。请用户在卡片上为这些附件选文件，选好后再提交。',
-          _ => '还有必填栏空着或表上的问题没改，没有提交。请用户补齐（普通栏可在卡片上点那一栏补填，重复表不行），'
+          _ => '还有必填栏空着或表上的问题没改，没有提交。请用户在卡片上补齐，'
               '或告诉你内容后用 hall_fill 填上${files.isEmpty ? '' : '；必选的附件由用户在卡片上选文件'}。',
         },
       });
