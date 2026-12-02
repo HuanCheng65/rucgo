@@ -40,18 +40,6 @@ class RucFailure extends StatelessWidget {
     final offline = isOffline(error);
     final dropped = !offline && isConnectionDropped(error);
     final slow = error is TimeoutException;
-    // 学校说了现在不办理（如校园卡在缴费时段之外）：照它的原话，配时钟图标。
-    // 「重试」照留，过了时段点一下就好。
-    if (error case SystemClosed() && final closed) {
-      return RucMessage(
-        icon: Icons.schedule_rounded,
-        text: closedReason(l10n, closed),
-        actionLabel: onRetry == null ? null : l10n.actionRetry,
-        onAction: onRetry,
-        secondaryLabel: l10n.actionCopyError,
-        onSecondary: () => _copy(context, l10n),
-      );
-    }
     return RucMessage(
       icon: offline || dropped || slow ? Icons.wifi_off_rounded : Icons.error_outline_rounded,
       text: offline
@@ -85,13 +73,8 @@ String errorReason(L10n l10n, Object error) => switch (error) {
   ReserveRejected(message: '', :final code) => l10n.schoolRefusedNoReason(code),
   CampusRefusal(message: '', :final code) => l10n.schoolRefusedNoReason(code),
   VisitorFailure(:final message) => message,
-  SystemClosed() && final closed => closedReason(l10n, closed),
   _ => '$error',
 };
-
-/// 学校「现在不办理」的原话；没给原话时用一句通用的。
-String closedReason(L10n l10n, SystemClosed closed) =>
-    closed.message.isEmpty ? l10n.stateSystemClosed : closed.message;
 
 /// 该系统的会话不可用，需要用户登录一次。
 ///

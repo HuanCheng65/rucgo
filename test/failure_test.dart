@@ -32,18 +32,6 @@ void main() {
     expect(find.textContaining('yjs2'), findsNothing);
   });
 
-  testWidgets('学校说现在不办理：照原话显示，不说加载失败', (tester) async {
-    // 校园卡深夜不在缴费时段，2026-12-03 真机上被报成「加载失败」。
-    final closed = SystemClosed('不在缴费期间，请稍后重试',
-        Uri.parse('https://smartcard.ruc.edu.cn/noPayTime?openid=abc'));
-    await tester.pumpWidget(_host(RucFailure(error: closed, onRetry: () {})));
-
-    expect(find.text('不在缴费期间，请稍后重试'), findsOneWidget);
-    expect(find.text('加载失败'), findsNothing);
-    expect(find.text('重试'), findsOneWidget);
-    expect(find.byIcon(Icons.schedule_rounded), findsOneWidget);
-  });
-
   testWidgets('没网与出错分开说', (tester) async {
     // 说反了两头都糟：没网时说「加载失败」，人会以为应用坏了；真出错时说没网，
     // 人会去反复检查信号。

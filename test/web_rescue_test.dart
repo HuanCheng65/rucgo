@@ -22,7 +22,8 @@ class _Http implements RucHttp {
   Future<(Uri, Response<dynamic>)> trace(Uri url,
       {Map<String, String> headers = const {},
       List<String>? hops,
-      ResponseType? responseType}) async {
+      ResponseType? responseType,
+      bool Function(Uri target)? stopAt}) async {
     final ticket = url.queryParameters['token'];
     if (ticket != null) {
       exchanged.add(ticket);
