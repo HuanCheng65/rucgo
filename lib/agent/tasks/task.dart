@@ -89,6 +89,108 @@ class TaskSchedule {
   }
 }
 
+/// 课表里的一节课（已按校历换上调课、补上门户日程漏的课）。
+@immutable
+class ClassSession {
+  const ClassSession({required this.from, required this.to, required this.course});
+
+  final DateTime from;
+  final DateTime to;
+
+  /// 课程名（日程里是班级名的，已换成课程名）。
+  final String course;
+}
+
+/// 相对课表的时刻：每节课前、某门课下课后、周三第一节课前……按缓存的课表算出具体
+/// 时刻，课表变了重算。
+@immutable
+class ClassTrigger {
+  const ClassTrigger({required this.after, required this.minutes, this.course, this.weekday, this.first = false});
+
+  /// 下课后；为假是上课前。
+  final bool after;
+
+  /// 提前或推后几分钟。
+  final int minutes;
+
+  /// 只这门课（课程名里有这几个字）；为空是每节课。
+  final String? course;
+
+  /// 只在每周这一天（1 周一……7 周日）。
+  final int? weekday;
+
+  /// 只每天的第一节课（[course] 给了时是那门课当天的第一节）。
+  final bool first;
+
+  /// 这几节课里各次的时刻，早的在前。
+  List<DateTime> times(List<ClassSession> sessions) {
+    final picked = [
+      for (final s in sessions)
+        if ((course == null || s.course.contains(course!)) && (weekday == null || s.from.weekday == weekday)) s,
+    ]..sort((a, b) => a.from.compareTo(b.from));
+    final kept = <ClassSession>[];
+    for (final s in picked) {
+      if (first && kept.any((k) => _sameDay(k.from, s.from))) continue;
+      kept.add(s);
+    }
+    return [
+      for (final s in kept) after ? s.to.add(Duration(minutes: minutes)) : s.from.subtract(Duration(minutes: minutes)),
+    ];
+  }
+
+  /// [after] 之后（不含）的下一次；课表里没有了为空。
+  DateTime? next(List<ClassSession> sessions, DateTime after) =>
+      times(sessions).where((t) => t.isAfter(after)).firstOrNull;
+
+  static bool _sameDay(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
+
+  /// 「每周三第一节课前 10 分钟」「「数据结构」下课后 5 分钟」「每节课前 10 分钟」。
+  String describe() {
+    final day = weekday == null ? (first ? '每天' : '') : '每${weekdayName(DateTime(2024, 1, weekday!))}';
+    final subject = switch ((course, first)) {
+      (final String c, true) => '「$c」当天第一节',
+      (final String c, false) => '「$c」',
+      (null, true) => '第一节课',
+      (null, false) => day.isEmpty ? '每节课' : '的课',
+    };
+    final edge = after ? '下课后' : (course == null ? '前' : '上课前');
+    return '$day$subject$edge${minutes == 0 ? '' : ' $minutes 分钟'}';
+  }
+
+  Map<String, Object?> toJson() => {
+        'edge': after ? 'after' : 'before',
+        'minutes': minutes,
+        'course': ?course,
+        'weekday': ?weekday,
+        if (first) 'first': true,
+      };
+
+  factory ClassTrigger.fromJson(Map<String, dynamic> json) => ClassTrigger(
+        after: switch (json['edge']) {
+          'after' => true,
+          'before' => false,
+          final other => throw FormatException('不认识的课表时刻：$other'),
+        },
+        minutes: json['minutes'] as int,
+        course: json['course'] as String?,
+        weekday: json['weekday'] as int?,
+        first: json['first'] as bool? ?? false,
+      );
+}
+
+/// 排好了的一条通知：哪一刻、编号。课表变了按编号撤掉重排。
+@immutable
+class PlannedNotice {
+  const PlannedNotice(this.at, this.id);
+
+  final DateTime at;
+  final int id;
+
+  Map<String, Object?> toJson() => {'at': at.toIso8601String(), 'id': id};
+
+  factory PlannedNotice.fromJson(Map<String, dynamic> json) => PlannedNotice(DateTime.parse(json['at'] as String), json['id'] as int);
+}
+
 /// 自动办理的授权范围：由代码从 task_create 的参数生成，后台每次办理前逐项比对。
 /// 一种写操作一种范围。
 sealed class TaskScope {
@@ -305,6 +407,7 @@ class AgentTask {
     required this.action,
     this.check,
     this.schedule,
+    this.classTrigger,
     this.scope,
     this.message,
     this.until,
@@ -317,6 +420,7 @@ class AgentTask {
     this.failureNoticed = false,
     this.pending = 0,
     this.lastCheck,
+    this.planned = const [],
   });
 
   /// 编号，也是这个任务那段对话的名字。
@@ -332,6 +436,9 @@ class AgentTask {
 
   /// 定时类的时刻。
   final TaskSchedule? schedule;
+
+  /// 相对课表的时刻（与 [schedule] 只有一个）。
+  final ClassTrigger? classTrigger;
 
   /// 自动办理的授权范围；只有 [TaskAction.auto] 有。
   final TaskScope? scope;
@@ -367,6 +474,9 @@ class AgentTask {
 
   final DateTime? lastCheck;
 
+  /// 相对课表、只通知的：已经排好的各次通知。
+  final List<PlannedNotice> planned;
+
   bool get active => state == TaskState.active;
 
   /// 连续失败几次就标出、通知一次。
@@ -383,6 +493,7 @@ class AgentTask {
     bool? failureNoticed,
     int? pending,
     DateTime? lastCheck,
+    List<PlannedNotice>? planned,
   }) =>
       AgentTask(
         id: id,
@@ -391,6 +502,7 @@ class AgentTask {
         action: action,
         check: check,
         schedule: schedule,
+        classTrigger: classTrigger,
         scope: scope,
         message: message,
         until: until,
@@ -403,6 +515,7 @@ class AgentTask {
         failureNoticed: failureNoticed ?? this.failureNoticed,
         pending: pending ?? this.pending,
         lastCheck: lastCheck ?? this.lastCheck,
+        planned: planned ?? this.planned,
       );
 
   Map<String, Object?> toJson() => {
@@ -412,6 +525,7 @@ class AgentTask {
         'action': action.name,
         if (check case final c?) 'check': c.toJson(),
         if (schedule case final s?) 'schedule': s.toJson(),
+        if (classTrigger case final t?) 'class_trigger': t.toJson(),
         if (scope case final s?) 'scope': s.toJson(),
         'message': ?message,
         if (until case final u?) 'until': u.toIso8601String(),
@@ -424,6 +538,7 @@ class AgentTask {
         if (failureNoticed) 'failure_noticed': true,
         'pending': pending,
         if (lastCheck case final t?) 'last_check': t.toIso8601String(),
+        if (planned.isNotEmpty) 'planned': [for (final p in planned) p.toJson()],
       };
 
   factory AgentTask.fromJson(Map<String, dynamic> json) => AgentTask(
@@ -433,6 +548,7 @@ class AgentTask {
         action: TaskAction.values.byName(json['action'] as String),
         check: json['check'] == null ? null : TaskCheck.fromJson(json['check'] as Map<String, dynamic>),
         schedule: json['schedule'] == null ? null : TaskSchedule.fromJson(json['schedule'] as Map<String, dynamic>),
+        classTrigger: json['class_trigger'] == null ? null : ClassTrigger.fromJson(json['class_trigger'] as Map<String, dynamic>),
         scope: json['scope'] == null ? null : TaskScope.fromJson(json['scope'] as Map<String, dynamic>),
         message: json['message'] as String?,
         until: json['until'] == null ? null : DateTime.parse(json['until'] as String),
@@ -445,5 +561,6 @@ class AgentTask {
         failureNoticed: json['failure_noticed'] as bool? ?? false,
         pending: json['pending'] as int,
         lastCheck: json['last_check'] == null ? null : DateTime.parse(json['last_check'] as String),
+        planned: [for (final p in json['planned'] as List? ?? const []) PlannedNotice.fromJson(p as Map<String, dynamic>)],
       );
 }

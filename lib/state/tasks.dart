@@ -115,33 +115,65 @@ class PrefsTaskBudget implements TaskBudget {
 /// 新通知盖掉旧的。
 int taskNoticeId(String taskId) => 2000000 + (int.parse(taskId) ~/ 1000) % 1000000;
 
-/// 跑一遍全部任务。[container] 是前台或后台的容器；[notify] 发通知（前后台各自的
-/// 通知口子）。
-Future<void> runTasks(
-  ProviderContainer container, {
-  required Future<void> Function(TaskNotice notice) notify,
-  required L10n l10n,
-}) async {
+/// 自动任务对外的几个口子：发通知、看排着的通知、撤通知、到点叫醒。前台后台各给各的。
+class TaskOutlet {
+  const TaskOutlet({required this.notify, required this.pendingNotices, required this.cancelNotice, required this.wakeAt});
+
+  final Future<void> Function(TaskNotice notice) notify;
+  final Future<List<int>> Function() pendingNotices;
+  final Future<void> Function(int id) cancelNotice;
+  final Future<void> Function(DateTime at) wakeAt;
+}
+
+/// 跑一遍全部任务。[container] 是前台或后台的容器。
+Future<void> runTasks(ProviderContainer container, {required TaskOutlet outlet, required L10n l10n}) async {
+  await TaskRunner(await _env(container, outlet, l10n)).runAll();
+  container.invalidate(tasksProvider);
+}
+
+/// 课表更新了：相对课表的任务按新课表重排。
+Future<void> planClassTasks(ProviderContainer container, {required TaskOutlet outlet, required L10n l10n}) async {
+  await TaskRunner(await _env(container, outlet, l10n)).planClasses();
+  container.invalidate(tasksProvider);
+}
+
+Future<TaskEnv> _env(ProviderContainer container, TaskOutlet outlet, L10n l10n) async {
   final prefs = container.read(preferencesProvider);
   final store = container.read(taskStoreProvider);
   final directory = await container.read(siteDirectoryProvider.future);
   final data = container.read(assistantDataProvider)(l10n.campusMain);
   final clock = container.read(assistantClockProvider);
-  final env = TaskEnv(
+  return TaskEnv(
     store: store,
     // 授权设置要真的那份：后台交申请表前看须知确认过没有、事项经助手交过没有。
     context: () => ToolContext(data: data, refs: RefTable(), now: clock(), tasks: store, auth: container.read(authStoreProvider)),
     campusSearch: () => CampusSearchTool(directory: directory),
-    notify: notify,
+    notify: outlet.notify,
     budget: PrefsTaskBudget(prefs),
     review: (task, note) => _review(container, task, note),
     now: clock,
     l10n: l10n,
     classEnd: (at) => _classEnd(container, at),
     quietInClass: () => prefs.getBool(TaskKeys.quietInClass) ?? true,
+    classes: () => _classes(container),
+    pendingNotices: outlet.pendingNotices,
+    cancelNotice: outlet.cancelNotice,
+    wakeAt: outlet.wakeAt,
   );
-  await TaskRunner(env).runAll();
-  container.invalidate(tasksProvider);
+}
+
+/// 缓存的日程里的课（与上课提醒同一份：已换上调课、补上门户日程漏的课），班级名换成
+/// 课程名。日程还没取到为空：不为这个去取数，取到时观察者会叫 [planClassTasks]。
+Future<List<ClassSession>?> _classes(ProviderContainer c) async {
+  final outlook = c.read(scheduleOutlookProvider).value;
+  if (outlook == null) return null;
+  final courses = await c.read(scheduleCoursesProvider.future);
+  return [
+    for (final day in outlook.days)
+      for (final e in day.events)
+        if (e.categoryId == scheduleClassCategory && !e.allDay)
+          ClassSession(from: e.from, to: e.to, course: courses[e.title]?.course ?? e.title),
+  ];
 }
 
 /// 这一刻在上课的话，那节课几点下课。课表取缓存（不为这个去取数）；取不到就当不在上课。

@@ -34,6 +34,9 @@ class TaskCreateTool extends WriteTool {
       'name（可推断）：任务名，十几个字，如「明德楼研讨室空位预约」；'
       'check（可推断）：检查用的查询，{"tool": 工具名, "args": 参数}，工具只能是 space_search、grades_search、hall_status、campus_search、activity_search，参数照那个工具的写法；'
       'schedule（用户给）：定时的，{"at": "HH:MM", "weekday": 1-7（每周几，不给是每天）, "date": "YYYY-MM-DD"（只一次）}；'
+      'class_trigger（用户给）：相对课表的时刻，与 schedule 只给一个，{"edge": "before" 上课前 或 "after" 下课后, "minutes": 提前或推后几分钟, "course": 课程名里的字（只这门课；不给是每节课）, "weekday": 1-7（只每周这一天）, "first": true（只每天第一节）}，'
+      '如「每节课前 10 分钟」{"edge": "before", "minutes": 10}、「数据结构下课后」{"edge": "after", "minutes": 0, "course": "数据结构"}、「周三第一节课前」{"edge": "before", "minutes": 0, "weekday": 3, "first": true}；'
+      '时刻按 App 缓存的课表（含调课）算，课表变了自动重算；带 check 时在这些时刻检查；不能用于自动提交评教；'
       'action（用户给）：notify 仅通知、review 由你查看后再决定说不说、auto 自动办理。只有用户明确说了要直接办（「帮我约」「直接交」）才是 auto；「告诉我」「提醒我」是 notify 或 review；'
       'message：notify 到点时通知里写的话，按用户的原意；'
       'scope：auto 的授权范围，一种办理一种写法——预约空间 {"kind": "book", "platform": "空间预约" 或 "成长空间", "places": [楼名], "dates": [YYYY-MM-DD], "from": "HH:MM", "to": "HH:MM", "minutes": 时长, "participants": [学号], "purpose": 用途, "uses": 次数}，'
@@ -66,6 +69,16 @@ class TaskCreateTool extends WriteTool {
               'at': {'type': 'string'},
               'weekday': {'type': 'integer'},
               'date': {'type': 'string'},
+            },
+          },
+          'class_trigger': {
+            'type': 'object',
+            'properties': {
+              'edge': {'type': 'string', 'enum': ['before', 'after']},
+              'minutes': {'type': 'integer'},
+              'course': {'type': 'string'},
+              'weekday': {'type': 'integer'},
+              'first': {'type': 'boolean'},
             },
           },
           'action': {'type': 'string', 'enum': ['notify', 'review', 'auto']},
@@ -103,7 +116,11 @@ class TaskCreateTool extends WriteTool {
       _ => throw const ToolArgumentError('check 应是 {"tool", "args"}'),
     };
     final schedule = _schedule(args);
-    if (check == null && schedule == null) throw const ToolArgumentError('check 与 schedule 至少给一个');
+    final classTrigger = _classTrigger(args);
+    if (schedule != null && classTrigger != null) throw const ToolArgumentError('schedule 与 class_trigger 只给一个');
+    if (check == null && schedule == null && classTrigger == null) {
+      throw const ToolArgumentError('check、schedule、class_trigger 至少给一个');
+    }
     final scope = action == TaskAction.auto ? _scope(args) : null;
     if (action == TaskAction.auto) {
       switch (scope!) {
@@ -114,6 +131,8 @@ class TaskCreateTool extends WriteTool {
           throw const ToolArgumentError('检查查的平台与授权的平台不是同一个');
         case JoinScope() when check?.tool != 'activity_search':
           throw const ToolArgumentError('自动报名的任务要用 activity_search 检查');
+        case EvaluationScope() when classTrigger != null:
+          throw const ToolArgumentError('自动提交评教的任务只按 schedule 定时办，不按课表');
         case EvaluationScope() when schedule == null || check != null:
           throw const ToolArgumentError('自动提交评教的任务只按 schedule 到点办，不带 check');
         case _:
@@ -175,6 +194,7 @@ class TaskCreateTool extends WriteTool {
       action: action,
       check: check,
       schedule: schedule,
+      classTrigger: classTrigger,
       scope: scope,
       message: message,
       until: until,
@@ -249,6 +269,37 @@ class TaskCreateTool extends WriteTool {
             );
           }(),
         _ => throw const ToolArgumentError('schedule 应是 {"at", "weekday", "date"}'),
+      };
+
+  static ClassTrigger? _classTrigger(ToolArgs args) => switch (args.raw['class_trigger']) {
+        null => null,
+        final Map<String, dynamic> m => () {
+            final after = switch (m['edge']) {
+              'before' => false,
+              'after' => true,
+              _ => throw const ToolArgumentError('class_trigger.edge 只能是 before（上课前）或 after（下课后）'),
+            };
+            final minutes = m['minutes'] ?? 0;
+            if (minutes is! int || minutes < 0 || minutes > 180) {
+              throw const ToolArgumentError('class_trigger.minutes 是 0 到 180 的整数');
+            }
+            final weekday = m['weekday'];
+            if (weekday != null && (weekday is! int || weekday < 1 || weekday > 7)) {
+              throw const ToolArgumentError('class_trigger.weekday 是 1（周一）到 7（周日）');
+            }
+            final course = switch (m['course']) {
+              null => null,
+              final String c when c.trim().isNotEmpty => c.trim(),
+              _ => throw const ToolArgumentError('class_trigger.course 是课程名里的字'),
+            };
+            final first = switch (m['first']) {
+              null => false,
+              final bool b => b,
+              _ => throw const ToolArgumentError('class_trigger.first 是 true 或 false'),
+            };
+            return ClassTrigger(after: after, minutes: minutes, course: course, weekday: weekday as int?, first: first);
+          }(),
+        _ => throw const ToolArgumentError('class_trigger 应是 {"edge", "minutes", "course", "weekday", "first"}'),
       };
 
   static TaskScope _scope(ToolArgs args) {
@@ -337,9 +388,11 @@ class TaskCreateTool extends WriteTool {
 
   /// 待确认卡上的几行：检查、执行、结束（授权在执行一行里）。给人看，不带工具名与参数。
   static List<String> _lines(AgentTask t) => [
-        switch (t.check) {
-          final TaskCheck c => '检查：${_checkText(c)}，约每 2 小时一次',
-          null => '时间：${t.schedule!.describe()}',
+        switch ((t.check, t.classTrigger)) {
+          (final TaskCheck c, final ClassTrigger k) => '检查：${_checkText(c)}，${k.describe()}',
+          (final TaskCheck c, null) => '检查：${_checkText(c)}，约每 2 小时一次',
+          (null, final ClassTrigger k) => '时间：${k.describe()}（按课表，调课后自动重算）',
+          (null, null) => '时间：${t.schedule!.describe()}',
         },
         '执行：${_action(t)}',
         if (t.until case final u?) '结束：${u.month}月${u.day}日 ${hm(u)}',
@@ -394,9 +447,11 @@ class TaskCreateTool extends WriteTool {
 
   /// 写给核对模型的一句：检查什么、办什么、授权多大、何时结束。
   static String _intent(AgentTask t) {
-    final check = switch (t.check) {
-      final TaskCheck c => '检查 ${c.tool} ${encodeToolResult(c.args)}',
-      null => '定时 ${t.schedule!.describe()}',
+    final check = switch ((t.check, t.classTrigger)) {
+      (final TaskCheck c, final ClassTrigger k) => '${k.describe()}检查 ${c.tool} ${encodeToolResult(c.args)}',
+      (final TaskCheck c, null) => '检查 ${c.tool} ${encodeToolResult(c.args)}',
+      (null, final ClassTrigger k) => '相对课表 ${k.describe()}',
+      (null, null) => '定时 ${t.schedule!.describe()}',
     };
     final action = switch ((t.action, t.scope)) {
       (TaskAction.notify, _) => '命中后仅通知${t.message == null ? '' : '：${t.message}'}',

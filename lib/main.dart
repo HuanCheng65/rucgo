@@ -5,6 +5,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import 'background/refresh.dart' show planClassTaskBatch;
 import 'background/worker.dart';
 import 'design/motion.dart';
 import 'design/theme.dart';
@@ -65,7 +66,7 @@ Future<void> main() async {
         // 取到课表、预约、活动、余额、电量时排提醒，见 ReminderObserver；同时写给
         // 桌面小组件，见 WidgetSnapshotObserver。
         observers: [
-          ReminderObserver(services.reminders),
+          ReminderObserver(services.reminders, classesChanged: planClassTaskBatch),
           const WidgetSnapshotObserver(),
           // 打开 App、取到考试安排时同步系统日历，见 CalendarSyncObserver。
           const CalendarSyncObserver(),

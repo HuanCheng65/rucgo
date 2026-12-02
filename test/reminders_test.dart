@@ -420,7 +420,7 @@ void main() {
     final scheduler = _scheduler(port, prefs);
     await scheduler.setOn(ReminderKind.balance, true);
     final container = ProviderContainer(
-      observers: [ReminderObserver(scheduler)],
+      observers: [ReminderObserver(scheduler, classesChanged: (_) async {})],
       retry: (_, _) => null,
       overrides: [
         preferencesProvider.overrideWithValue(prefs),

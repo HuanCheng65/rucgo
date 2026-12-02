@@ -33,9 +33,13 @@ import 'task_store.dart';
 
 /// 一条要发的通知。[at] 不为空时排到那一刻（上课期间推迟到下课）。
 class TaskNotice {
-  const TaskNotice({required this.task, required this.title, required this.body, this.at, this.undoable = false});
+  const TaskNotice({required this.task, required this.title, required this.body, this.at, this.undoable = false, this.id});
 
   final AgentTask task;
+
+  /// 通知编号：相对课表的各次各占一个（见 [TaskRunner.classNoticeBase]）；为空是这个任务
+  /// 那一个（新的盖掉旧的）。
+  final int? id;
   final String title;
   final String body;
   final DateTime? at;
@@ -66,6 +70,10 @@ class TaskEnv {
     required this.l10n,
     required this.classEnd,
     required this.quietInClass,
+    required this.classes,
+    required this.pendingNotices,
+    required this.cancelNotice,
+    required this.wakeAt,
   });
 
   final TaskStore store;
@@ -86,6 +94,16 @@ class TaskEnv {
 
   /// 上课期间不通知。
   final bool Function() quietInClass;
+
+  /// 缓存的课表（今天到下周日，已换上调课、补上漏的课）；还没取到为空。不为这个去取数。
+  final Future<List<ClassSession>?> Function() classes;
+
+  /// 排着的通知编号，相对课表的各次挑编号时避开。
+  final Future<List<int>> Function() pendingNotices;
+  final Future<void> Function(int id) cancelNotice;
+
+  /// 到 [at] 叫醒一遍：定时、相对课表的「由助手查看」「自动办理」到点要跑。
+  final Future<void> Function(DateTime at) wakeAt;
 }
 
 class TaskRunner {
@@ -101,9 +119,53 @@ class TaskRunner {
       for (final task in await env.store.all()) {
         if (task.active) await run(task.id);
       }
+      await _wake();
     });
     _tail = result.then((_) {}, onError: (Object _) {});
     return result;
+  }
+
+  /// 课表更新了：相对课表的任务按新课表再过一遍。只通知的重排各次通知；到点查、办的
+  /// 若已到点（打开 App 时课表还没回来那一遍跳过了）就跑，没到点的不动。下一次叫醒重算。
+  Future<void> planClasses() {
+    final result = _tail.then((_) async {
+      for (final task in await env.store.all()) {
+        if (task.active && task.classTrigger != null) await run(task.id);
+      }
+      await _wake();
+    });
+    _tail = result.then((_) {}, onError: (Object _) {});
+    return result;
+  }
+
+  /// 相对课表的通知编号段：300 万起的 100 万个，与提醒各段、任务各自那一个（200 万段）
+  /// 分开。
+  static const classNoticeBase = 3000000;
+  static const classNoticeRange = 1000000;
+
+  /// 定时、相对课表的任务里，到点要跑的（不是提前排好通知的）最早的下一次：排一次叫醒。
+  /// 后台每两小时一遍赶不上「课前 10 分钟」。
+  Future<void> _wake() async {
+    final now = env.now();
+    List<ClassSession>? sessions;
+    var loaded = false;
+    DateTime? earliest;
+    for (final task in await env.store.all()) {
+      if (!task.active || (task.check == null && task.action == TaskAction.notify)) continue;
+      DateTime? due;
+      if (task.schedule case final TaskSchedule s) due = s.next(task.lastCheck ?? task.created);
+      if (task.classTrigger case final ClassTrigger t) {
+        if (!loaded) {
+          sessions = await env.classes();
+          loaded = true;
+        }
+        due = sessions == null ? null : t.next(sessions, task.lastCheck ?? task.created);
+      }
+      if (due == null || !due.isAfter(now)) continue;
+      if (task.until case final DateTime u when due.isAfter(u)) continue;
+      if (earliest == null || due.isBefore(earliest)) earliest = due;
+    }
+    if (earliest != null) await env.wakeAt(earliest);
   }
 
   /// 跑一个任务。每次从盘上重读：前台与后台换手以后，内存里的可能是旧的。
@@ -125,6 +187,15 @@ class TaskRunner {
     }
     if (task.schedule case final TaskSchedule s) {
       final due = s.next(task.lastCheck ?? task.created);
+      if (due == null || due.isAfter(now)) return;
+    }
+    if (task.classTrigger case final ClassTrigger t) {
+      final sessions = await env.classes();
+      // 课表还没取到（打开 App 时日程还没回来）：这一遍不动，取到时再排、再跑（见
+      // [planClasses]）。
+      if (sessions == null) return;
+      if (task.check == null && task.action == TaskAction.notify) return _planClassNotices(task, t, sessions, now);
+      final due = t.next(sessions, task.lastCheck ?? task.created);
       if (due == null || due.isAfter(now)) return;
     }
     final reconciled = await _reconcile(task, now);
@@ -238,6 +309,35 @@ class TaskRunner {
     await env.store.append(task.id, TaskRunEntry(next, headline: env.l10n.taskRunTimed, steps: const [], text: message, note: _timedNote(task, next)));
     final end = env.quietInClass() ? await env.classEnd(next) : null;
     await env.notify(TaskNotice(task: task, title: task.name, body: message, at: end ?? next));
+  }
+
+  /// 相对课表、只通知的：已经响过的记进任务对话（按响的那一刻），还没响的撤掉，按最新
+  /// 的课表把往后各次重新排上。课表只到下周日，更远的等下次取到课表时再排。
+  Future<void> _planClassNotices(AgentTask task, ClassTrigger trigger, List<ClassSession> sessions, DateTime now) async {
+    final message = task.message ?? task.name;
+    final fired = [for (final p in task.planned) if (!p.at.isAfter(now)) p];
+    for (final p in fired) {
+      await env.store.append(task.id, TaskRunEntry(p.at, headline: env.l10n.taskRunTimed, steps: const [], text: message, note: _timedNote(task, p.at)));
+    }
+    for (final p in task.planned) {
+      if (p.at.isAfter(now)) await env.cancelNotice(p.id);
+    }
+    final until = task.until;
+    final taken = {...await env.pendingNotices()};
+    final planned = <PlannedNotice>[];
+    for (final at in trigger.times(sessions)) {
+      if (!at.isAfter(now) || (until != null && at.isAfter(until))) continue;
+      var id = classNoticeBase + (Object.hash(task.id, at) & 0x7fffffff) % classNoticeRange;
+      while (!taken.add(id)) {
+        id = classNoticeBase + (id - classNoticeBase + 1) % classNoticeRange;
+      }
+      // 上课期间不通知：按手上这份课表看，正好上课那一刻不算在课上（「课前」0 分钟就是
+      // 那一刻，推到下课就错过了）。
+      final end = env.quietInClass() ? sessions.where((s) => at.isAfter(s.from) && at.isBefore(s.to)).firstOrNull?.to : null;
+      await env.notify(TaskNotice(task: task, title: task.name, body: message, at: end ?? at, id: id));
+      planned.add(PlannedNotice(at, id));
+    }
+    await env.store.put(task.copyWith(planned: planned, lastCheck: fired.lastOrNull?.at));
   }
 
   /// 定时的跑过一次：只一次的结束，重复的记下这一次。

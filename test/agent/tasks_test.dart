@@ -133,13 +133,12 @@ class _Budget implements TaskBudget {
 
 /// 跑任务的环境：通知、模型调用都记下来。
 class _Env {
-  _Env(this.spaces, {int budget = 20, this.classEnd, FakeData Function()? data, AuthStore? auth})
+  _Env(this.spaces, {int budget = 20, this.classEnd, this.data, AuthStore? auth})
       : budget = _Budget(budget),
-        _data = data,
         auth = auth ?? MemoryAuthStore(const AuthSettings(mode: AuthMode.reversible));
 
   final _Spaces spaces;
-  final FakeData Function()? _data;
+  final FakeData Function()? data;
   final AuthStore auth;
   final _Budget budget;
   final store = MemoryTaskStore();
@@ -147,13 +146,20 @@ class _Env {
   final reviews = <String>[];
   DateTime? classEnd;
   bool quiet = true;
+  DateTime now = testNow;
+
+  /// 缓存的课表；为空是还没取到。
+  List<ClassSession>? sessions;
+  final pending = <int>{};
+  final cancelled = <int>[];
+  final wakes = <DateTime>[];
   String? reviewAnswer = '值得一说。';
 
   late final l10n = lookupL10n(const Locale('zh'));
 
   TaskRunner runner() => TaskRunner(TaskEnv(
         store: store,
-        context: () => contextWith((_data ?? spaces.data)(), auth: auth),
+        context: () => contextWith((data ?? spaces.data)(), auth: auth),
         campusSearch: () => throw StateError('不该用到 campus_search'),
         notify: (n) async => notices.add(n),
         budget: budget,
@@ -161,10 +167,17 @@ class _Env {
           reviews.add(note);
           return reviewAnswer;
         },
-        now: () => testNow,
+        now: () => now,
         l10n: l10n,
         classEnd: (_) async => classEnd,
         quietInClass: () => quiet,
+        classes: () async => sessions,
+        pendingNotices: () async => pending.toList(),
+        cancelNotice: (id) async {
+          cancelled.add(id);
+          pending.remove(id);
+        },
+        wakeAt: (at) async => wakes.add(at),
       ));
 }
 
@@ -372,6 +385,10 @@ void main() {
         l10n: env.l10n,
         classEnd: (_) async => null,
         quietInClass: () => false,
+        classes: () async => null,
+        pendingNotices: () async => const [],
+        cancelNotice: (_) => throw StateError('不该撤通知'),
+        wakeAt: (_) async {},
       )).run('1');
       expect(spaces.booked, isEmpty);
       expect((await env.store.get('1'))!.pending, 1);
@@ -720,6 +737,10 @@ void main() {
           l10n: env.l10n,
           classEnd: (_) async => null,
           quietInClass: () => false,
+          classes: () async => null,
+          pendingNotices: () async => const [],
+          cancelNotice: (_) => throw StateError('不该撤通知'),
+          wakeAt: (_) async {},
         ));
 
     test('到点提交评教：只交授权里的那几门，已保存的别的课不交', () async {
@@ -936,6 +957,205 @@ void main() {
     await store.append('1', TaskAskEntry(testNow, question: '约到了吗', answer: '约到了'));
     final history = taskHistory(await store.log('1'));
     expect([for (final m in history) m.content], ['约到了吗', '约到了']);
+  });
+
+  group('相对课表', () {
+    // testNow 是 11 月 30 日周一 10:00。
+    ClassSession lesson(int day, int h, int m, int h2, int m2, String course) =>
+        ClassSession(from: DateTime(2026, 11, day, h, m), to: DateTime(2026, 11, day, h2, m2), course: course);
+    ClassSession december(int day, int h, int m, int h2, int m2, String course) =>
+        ClassSession(from: DateTime(2026, 12, day, h, m), to: DateTime(2026, 12, day, h2, m2), course: course);
+    final week = [
+      lesson(30, 13, 30, 15, 10, '数据结构'),
+      december(1, 8, 0, 9, 35, '高等数学'),
+      december(1, 10, 0, 11, 35, '数据结构'),
+      december(2, 8, 0, 9, 35, '大学英语'),
+      december(2, 13, 30, 15, 10, '高等数学'),
+    ];
+
+    test('按课表算时刻：每节课前、某门课下课后、周三第一节课前、每天第一节', () {
+      expect(const ClassTrigger(after: false, minutes: 10).times(week), [
+        DateTime(2026, 11, 30, 13, 20),
+        DateTime(2026, 12, 1, 7, 50),
+        DateTime(2026, 12, 1, 9, 50),
+        DateTime(2026, 12, 2, 7, 50),
+        DateTime(2026, 12, 2, 13, 20),
+      ]);
+      expect(const ClassTrigger(after: true, minutes: 0, course: '数据结构').times(week),
+          [DateTime(2026, 11, 30, 15, 10), DateTime(2026, 12, 1, 11, 35)]);
+      expect(const ClassTrigger(after: false, minutes: 0, weekday: 3, first: true).times(week), [DateTime(2026, 12, 2, 8)]);
+      expect(const ClassTrigger(after: false, minutes: 5, first: true).times(week),
+          [DateTime(2026, 11, 30, 13, 25), DateTime(2026, 12, 1, 7, 55), DateTime(2026, 12, 2, 7, 55)]);
+    });
+
+    test('写给人看的一句与存取', () {
+      const triggers = [
+        ClassTrigger(after: false, minutes: 10),
+        ClassTrigger(after: true, minutes: 0, course: '数据结构'),
+        ClassTrigger(after: false, minutes: 0, weekday: 3, first: true),
+      ];
+      expect([for (final t in triggers) t.describe()], ['每节课前 10 分钟', '「数据结构」下课后', '每周三第一节课前']);
+      for (final t in triggers) {
+        expect(ClassTrigger.fromJson(jsonDecode(jsonEncode(t.toJson())) as Map<String, dynamic>).toJson(), t.toJson());
+      }
+    });
+
+    AgentTask classTask(TaskAction action, ClassTrigger trigger, {TaskCheck? check}) => AgentTask(
+          id: '1',
+          name: '课前提醒',
+          created: testNow,
+          action: action,
+          check: check,
+          classTrigger: trigger,
+          message: action == TaskAction.notify ? '带上实验报告' : null,
+          until: DateTime(2026, 12, 30),
+        );
+
+    test('只通知：按课表提前排好各次，编号各不相同、避开排着的', () async {
+      final env = _Env(_Spaces())
+        ..sessions = week
+        ..quiet = false
+        ..pending.add(3000000);
+      await env.store.put(classTask(TaskAction.notify, const ClassTrigger(after: false, minutes: 10)));
+      await env.runner().run('1');
+      expect([for (final n in env.notices) n.at], const ClassTrigger(after: false, minutes: 10).times(week));
+      final ids = [for (final n in env.notices) n.id!];
+      expect(ids.toSet(), hasLength(5));
+      expect(ids, everyElement(allOf(greaterThanOrEqualTo(TaskRunner.classNoticeBase), lessThan(TaskRunner.classNoticeBase + TaskRunner.classNoticeRange))));
+      expect(ids, isNot(contains(3000000)));
+      expect(env.notices.first.body, '带上实验报告');
+      expect((await env.store.get('1'))!.planned.map((p) => p.id), ids);
+      expect(env.wakes, isEmpty);
+    });
+
+    test('课表变了（调课）：撤掉没响的、按新课表重排；响过的记进任务对话', () async {
+      final env = _Env(_Spaces())
+        ..sessions = week
+        ..quiet = false;
+      await env.store.put(classTask(TaskAction.notify, const ClassTrigger(after: false, minutes: 10)));
+      await env.runner().run('1');
+      final first = [for (final n in env.notices) n.id!];
+      for (final n in env.notices) {
+        env.pending.add(n.id!);
+      }
+      env.notices.clear();
+
+      // 周三下午的高等数学调到周四；时间过了周一那节。
+      env
+        ..sessions = [...week.take(4), december(3, 13, 30, 15, 10, '高等数学')]
+        ..now = DateTime(2026, 11, 30, 16);
+      await env.runner().planClasses();
+      expect(env.cancelled, first.skip(1));
+      expect([for (final n in env.notices) n.at],
+          [DateTime(2026, 12, 1, 7, 50), DateTime(2026, 12, 1, 9, 50), DateTime(2026, 12, 2, 7, 50), DateTime(2026, 12, 3, 13, 20)]);
+      final log = await env.store.log('1');
+      expect(log.whereType<TaskRunEntry>().single.at, DateTime(2026, 11, 30, 13, 20));
+    });
+
+    test('上课期间不通知：落在别的课上的推到那节下课；正好上课那一刻不推', () async {
+      final env = _Env(_Spaces())..sessions = week;
+      // 周二 10:00 的数据结构前 30 分钟是 9:30，还在 8:00–9:35 的高等数学上。
+      await env.store.put(classTask(TaskAction.notify, const ClassTrigger(after: false, minutes: 30, course: '数据结构')));
+      await env.runner().run('1');
+      expect([for (final n in env.notices) n.at], [DateTime(2026, 11, 30, 13), DateTime(2026, 12, 1, 9, 35)]);
+
+      final start = _Env(_Spaces())..sessions = week;
+      await start.store.put(classTask(TaskAction.notify, const ClassTrigger(after: false, minutes: 0, weekday: 3, first: true)));
+      await start.runner().run('1');
+      expect(start.notices.single.at, DateTime(2026, 12, 2, 8));
+    });
+
+    test('打开 App 时课表还没回来、跳过了到点的：课表取到时补跑', () async {
+      final env = _Env(_Spaces())..now = DateTime(2026, 11, 30, 13, 21);
+      await env.store.put(classTask(TaskAction.review, const ClassTrigger(after: false, minutes: 10)));
+      await env.runner().runAll();
+      expect(env.reviews, isEmpty);
+      env.sessions = week;
+      await env.runner().planClasses();
+      expect(env.reviews, hasLength(1));
+    });
+
+    test('课表还没取到：不排、不跑，等取到再说', () async {
+      final env = _Env(_Spaces());
+      await env.store.put(classTask(TaskAction.notify, const ClassTrigger(after: false, minutes: 10)));
+      await env.runner().runAll();
+      expect(env.notices, isEmpty);
+      expect((await env.store.get('1'))!.planned, isEmpty);
+    });
+
+    test('由助手查看：没到点不看、排叫醒；到点看一次，叫醒挪到下一次', () async {
+      final env = _Env(_Spaces())..sessions = week;
+      await env.store.put(classTask(TaskAction.review, const ClassTrigger(after: false, minutes: 10)));
+      await env.runner().runAll();
+      expect(env.reviews, isEmpty);
+      expect(env.wakes, [DateTime(2026, 11, 30, 13, 20)]);
+
+      env.now = DateTime(2026, 11, 30, 13, 21);
+      await env.runner().runAll();
+      expect(env.reviews, hasLength(1));
+      expect(env.notices.single.body, '值得一说。');
+      expect(env.wakes.last, DateTime(2026, 12, 1, 7, 50));
+
+      await env.runner().runAll();
+      expect(env.reviews, hasLength(1));
+    });
+
+    test('带检查的：在课表时刻查，不按两小时一次', () async {
+      final spaces = _Spaces()..gongjiao = [_room(_gongjiao, '1203', blocked: _onlyFree(const Duration(hours: 14), const Duration(hours: 17)))];
+      final env = _Env(spaces)..sessions = week;
+      await env.store.put(classTask(TaskAction.notify, const ClassTrigger(after: true, minutes: 0, course: '数据结构'), check: _check));
+      await env.runner().runAll();
+      expect((await env.store.get('1'))!.lastCheck, isNull);
+      expect(env.wakes, [DateTime(2026, 11, 30, 15, 10)]);
+      env.now = DateTime(2026, 11, 30, 15, 12);
+      await env.runner().run('1');
+      expect((await env.store.get('1'))!.lastCheck, env.now);
+    });
+
+    test('任务结束时撤掉排好的各次', () async {
+      final cancelled = <AgentTask>[];
+      final store = NoticeCancellingTaskStore(MemoryTaskStore(), cancel: (t) async => cancelled.add(t));
+      final task = classTask(TaskAction.notify, const ClassTrigger(after: false, minutes: 10))
+          .copyWith(planned: [PlannedNotice(DateTime(2026, 12, 1, 7, 50), 3000007)]);
+      await store.put(task);
+      await store.delete('1');
+      expect(cancelled.single.planned.single.id, 3000007);
+    });
+
+    Future<Prepared> prepare(Map<String, Object?> args) =>
+        TaskCreateTool(campusSearch: () => throw StateError('不该用到')).prepare(ToolArgs(args), contextWith(_Spaces().data()));
+
+    test('task_create：相对课表的时刻，卡上写成人话', () async {
+      final step = await prepare({
+        'name': '课前提醒',
+        'action': 'notify',
+        'message': '带上实验报告',
+        'class_trigger': {'edge': 'before', 'minutes': 10},
+      }) as WriteStep;
+      final pending = step.card(PendingConfirm(intent: step.intent)).cards.single as PendingActionCard;
+      expect(pending.action.lines.first, '时间：每节课前 10 分钟（按课表，调课后自动重算）');
+      expect(step.intent, contains('相对课表 每节课前 10 分钟'));
+      await step.execute();
+    });
+
+    test('task_create：与 schedule 只给一个；评教不按课表；参数不对的不收', () async {
+      const trigger = {'edge': 'before', 'minutes': 10};
+      await expectLater(
+          prepare({'name': 'x', 'action': 'notify', 'message': 'm', 'class_trigger': trigger, 'schedule': {'at': '08:00'}}),
+          throwsA(isA<ToolArgumentError>()));
+      await expectLater(
+          prepare({
+            'name': 'x',
+            'action': 'auto',
+            'class_trigger': trigger,
+            'scope': {'kind': 'evaluation', 'batch': 'b', 'courses': ['数据结构']},
+          }),
+          throwsA(isA<ToolArgumentError>()));
+      await expectLater(prepare({'name': 'x', 'action': 'notify', 'message': 'm', 'class_trigger': {'edge': 'during'}}),
+          throwsA(isA<ToolArgumentError>()));
+      await expectLater(prepare({'name': 'x', 'action': 'notify', 'message': 'm', 'class_trigger': {'edge': 'after', 'weekday': 8}}),
+          throwsA(isA<ToolArgumentError>()));
+    });
   });
 
   test('任务卡的删除：任务记为已取消', () async {

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/agent/sse.dart';
@@ -21,6 +22,7 @@ import 'package:rucgo/systems/booking/booking.dart';
 import 'package:rucgo/systems/booking/booking_site.dart';
 import 'package:rucgo/systems/booking/space_catalog.dart';
 import 'package:rucgo/systems/portal/identity.dart';
+import 'package:rucgo/ui/assistant/action_cards.dart' show classTriggerText;
 import 'package:rucgo/ui/assistant/assistant_page.dart';
 import 'package:rucgo/ui/assistant/tasks_page.dart';
 import 'package:rucgo/ui/today/tiles/tile_specs.dart';
@@ -162,6 +164,10 @@ Future<List<TaskNotice>> _run(TaskStore store, _Spaces spaces, DateTime at) asyn
     l10n: lookupL10n(const Locale('zh')),
     classEnd: (_) async => null,
     quietInClass: () => true,
+    classes: () async => null,
+    pendingNotices: () async => const [],
+    cancelNotice: (_) => throw StateError('不该撤通知'),
+    wakeAt: (_) => throw StateError('不该排叫醒'),
   )).runAll();
   return notices;
 }
@@ -218,6 +224,17 @@ Future<void> _settle(WidgetTester tester, [int n = 10]) async {
 }
 
 void main() {
+  test('相对课表的时刻写成人话', () async {
+    await initializeDateFormatting();
+    final zh = lookupL10n(const Locale('zh'));
+    final en = lookupL10n(const Locale('en'));
+    const every = ClassTrigger(after: false, minutes: 10);
+    const firstWed = ClassTrigger(after: false, minutes: 0, weekday: 3, first: true);
+    const course = ClassTrigger(after: true, minutes: 5, course: '数据结构');
+    expect([for (final t in [every, firstWed, course]) classTriggerText(zh, t)], ['每节课上课前 10 分钟', '每周三第一节课上课前', '「数据结构」下课后 5 分钟']);
+    expect(classTriggerText(en, every), '10 minutes before every class');
+  });
+
   testWidgets('建任务（原型第 1 屏）：先查一次均已约满，再建；卡上四行与「修改」「删除任务」', (tester) async {
     final spaces = _Spaces();
     final store = MemoryTaskStore();

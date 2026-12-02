@@ -45,22 +45,40 @@ Future<void> scheduleBackgroundRefresh() async {
   );
 }
 
+/// 到 [at] 另跑一遍后台取数：自动任务里「课前 10 分钟」这类到点要查、要办的，两小时
+/// 一遍赶不上。只留最近的一次（新的盖掉旧的）。
+///
+/// WorkManager 的一次性任务不是精确闹钟：系统打盹（Doze）时会推到下一个维护窗口，
+/// 晚几分钟到十几分钟都可能。只通知的不走这里，提前排给系统的通知是准的。
+Future<void> scheduleTaskWake(DateTime at) => Workmanager().registerOneOffTask(
+      'task-wake',
+      _task,
+      initialDelay: at.difference(DateTime.now()),
+      constraints: Constraints(networkType: NetworkType.connected),
+      existingWorkPolicy: ExistingWorkPolicy.replace,
+    );
+
 @pragma('vm:entry-point')
 void backgroundDispatcher() {
   Workmanager().executeTask((task, _) async {
     if (task != _task) throw ArgumentError('不认识的后台任务：$task');
     DartPluginRegistrant.ensureInitialized();
     final preferences = await openPreferences();
-    final outcome = await _run(preferences);
+    DateTime? wake;
+    final outcome = await _run(preferences, wakeAt: (at) async => wake = at);
     // 交给前台的那次由前台自己记。
     if (outcome != RefreshOutcome.handedOff) {
       await RefreshRecord(DateTime.now(), outcome).write(preferences);
     }
+    // 叫醒放到最后才登记：这一次可能正是上一个叫醒，同名替换会连正在跑的这一个一起
+    // 撤掉。每一遍算的都是全部任务里最早的下一次，取最后算的那个。
+    if (wake case final at? when at.isAfter(DateTime.now())) await scheduleTaskWake(at);
     return true;
   });
 }
 
-Future<RefreshOutcome> _run(SharedPreferencesWithCache preferences) async {
+Future<RefreshOutcome> _run(SharedPreferencesWithCache preferences,
+    {required Future<void> Function(DateTime at) wakeAt}) async {
   // 0–6 点不取：这时发出的通知只会把人吵醒，而早上第一节课的提醒前一晚已经排好。
   if (DateTime.now().hour < 6) return RefreshOutcome.night;
   if (await ForegroundRefresh.handOff()) return RefreshOutcome.handedOff;
@@ -77,10 +95,10 @@ Future<RefreshOutcome> _run(SharedPreferencesWithCache preferences) async {
   final container = ProviderContainer(
     retry: (_, _) => null,
     observers: [
-      ReminderObserver(services.reminders, track: jobs.add),
+      ReminderObserver(services.reminders, classesChanged: planClassTaskBatch, track: jobs.add),
       WidgetSnapshotObserver(track: jobs.add),
     ],
-    overrides: services.overrides,
+    overrides: [...services.overrides, taskWakeProvider.overrideWithValue(wakeAt)],
   );
   try {
     // 取到一半 App 被打开了：界面那边从磁盘读的罐子与设置，这边再写就会互相盖掉。

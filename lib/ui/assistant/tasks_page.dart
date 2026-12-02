@@ -167,6 +167,8 @@ class TasksPage extends ConsumerWidget {
     final now = DateTime.now();
     final next = switch (t.schedule) {
       final TaskSchedule s => s.next(t.lastCheck ?? t.created),
+      // 相对课表的：排好通知的写下一次通知；到点查的时刻要课表，这里不算。
+      null when t.classTrigger != null => t.planned.where((p) => p.at.isAfter(now)).firstOrNull?.at,
       null => (t.lastCheck ?? now).add(const Duration(hours: 2)),
     };
     String clock(DateTime d) => clockText(Duration(hours: d.hour, minutes: d.minute));

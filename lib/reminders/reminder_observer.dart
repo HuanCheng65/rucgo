@@ -30,9 +30,12 @@ import '../systems/undergraduate/exams.dart';
 import 'reminder_scheduler.dart';
 
 final class ReminderObserver extends ProviderObserver {
-  const ReminderObserver(this.scheduler, {this.track});
+  const ReminderObserver(this.scheduler, {required this.classesChanged, this.track});
 
   final ReminderScheduler scheduler;
+
+  /// 日程取到了：相对课表的自动任务按新课表重排（见 `background/refresh.dart`）。
+  final Future<void> Function(ProviderContainer container) classesChanged;
 
   /// 后台取数时收下每一件排程的活，等它们做完再结束，出错也由那边接。前台为 null：
   /// 活照常在微任务里做，出错交给区域的未捕获错误。
@@ -71,6 +74,7 @@ final class ReminderObserver extends ProviderObserver {
           for (final MapEntry(:key, :value) in courses.entries) key: value.course,
         });
       });
+      later(() => classesChanged(container));
     } else if (provider == myReservationsProvider) {
       later(() => scheduler.syncReservations(value.value as List<Reservation>));
     } else if (provider == joinedActivitiesProvider) {

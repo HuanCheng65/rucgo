@@ -837,6 +837,7 @@ List<({String label, String value, String? note})> taskRows(L10n l10n, AgentTask
   String day(DateTime d) => l10n.taskDay(d);
   String clock(Duration d) => clockText(d);
   final check = switch ((task.check, task.schedule)) {
+    _ when task.classTrigger != null => (value: classTriggerText(l10n, task.classTrigger!), note: l10n.taskClassNote as String?),
     (_, final TaskSchedule s) => (
         value: switch ((s.date, s.weekday)) {
           (final DateTime d, _) => '${day(d)} ${clock(s.at)}',
@@ -888,6 +889,23 @@ List<({String label, String value, String? note})> taskRows(L10n l10n, AgentTask
 }
 
 /// 「周一」……「周日」。
+/// 「每节课上课前 10 分钟」「每周三第一节课上课前」「「数据结构」下课后」。
+String classTriggerText(L10n l10n, ClassTrigger t) {
+  final base = switch ((t.course, t.first)) {
+    (null, false) => l10n.taskClassEvery,
+    (null, true) => l10n.taskClassFirst,
+    (final String c, false) => l10n.taskClassCourse(c),
+    (final String c, true) => l10n.taskClassFirstCourse(c),
+  };
+  final which = switch (t.weekday) {
+    final int w when t.course == null && !t.first => l10n.taskClassOnDay(weekdayLabel(l10n, w)),
+    final int w => l10n.taskClassWeekly(weekdayLabel(l10n, w), base),
+    null when t.first => l10n.taskClassDaily(base),
+    null => base,
+  };
+  return t.after ? l10n.taskClassAfter(which, t.minutes) : l10n.taskClassBefore(which, t.minutes);
+}
+
 String weekdayLabel(L10n l10n, int weekday) => l10n.taskWeekday(DateTime(2024, 1, weekday));
 
 /// 一个事项的须知与本人声明：逐条列出（点开看正文），底部「确认」。确认后收成一行状态。

@@ -174,7 +174,12 @@ class AppServices {
         authLogProvider.overrideWithValue(FileAuthLog(File('$support/assistant/auth_log.jsonl'))),
         taskStoreProvider.overrideWithValue(NoticeCancellingTaskStore(
           FileTaskStore(Directory('$support/assistant/tasks')),
-          cancel: (id) => notifications.cancel(taskNoticeId(id)),
+          cancel: (task) async {
+            await notifications.cancel(taskNoticeId(task.id));
+            for (final p in task.planned) {
+              await notifications.cancel(p.id);
+            }
+          },
         )),
         sessionStoreProvider.overrideWithValue(store),
         sessionManagerProvider.overrideWithValue(sessions),

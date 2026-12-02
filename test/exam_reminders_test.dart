@@ -261,7 +261,7 @@ void main() {
       final port = FakeNotifications();
       final scheduler = _scheduler(port, MemoryPrefs());
       final container = ProviderContainer(
-        observers: [ReminderObserver(scheduler)],
+        observers: [ReminderObserver(scheduler, classesChanged: (_) async {})],
         retry: (_, _) => null,
         overrides: [
           examsProvider.overrideWith((ref) async => [

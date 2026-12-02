@@ -139,8 +139,8 @@ class NoticeCancellingTaskStore implements TaskStore {
 
   final TaskStore inner;
 
-  /// 撤掉这个任务排着的通知。
-  final Future<void> Function(String taskId) cancel;
+  /// 撤掉这个任务排着的通知：它自己那一个，加上相对课表排好的各次（[AgentTask.planned]）。
+  final Future<void> Function(AgentTask task) cancel;
 
   @override
   Future<List<AgentTask>> all() => inner.all();
@@ -151,21 +151,22 @@ class NoticeCancellingTaskStore implements TaskStore {
   @override
   Future<void> put(AgentTask task) async {
     await inner.put(task);
-    if (!task.active) await cancel(task.id);
+    if (!task.active) await cancel(task);
   }
 
   @override
   Future<void> delete(String id) async {
+    final task = await inner.get(id);
     await inner.delete(id);
-    await cancel(id);
+    if (task != null) await cancel(task);
   }
 
   @override
   Future<void> clear() async {
-    final ids = [for (final t in await inner.all()) t.id];
+    final tasks = await inner.all();
     await inner.clear();
-    for (final id in ids) {
-      await cancel(id);
+    for (final task in tasks) {
+      await cancel(task);
     }
   }
 

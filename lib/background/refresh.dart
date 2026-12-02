@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../auth/topology.dart';
 import '../net/http_client.dart';
+import '../reminders/reminder_scheduler.dart';
 import '../state/academic.dart';
 import '../state/booking.dart';
 import '../state/dependencies.dart';
@@ -30,6 +31,7 @@ import '../state/sources.dart';
 import '../systems/portal/identity.dart';
 import '../widgets/widget_snapshot.dart';
 import 'refresh_log.dart';
+import 'worker.dart' show scheduleTaskWake;
 
 /// 要一份新鲜的 [provider]：没过期、或者正在取，就用手上的（等它取完）；否则作废、
 /// 再等它取完。autoDispose 的那些（预约）要有人听着才不会取到一半就被丢掉，所以
@@ -194,18 +196,33 @@ Future<void> runTaskBatch(ProviderContainer c) async {
   // 没有进行中的任务就什么也不碰：不取通知口子、站点目录与取数接口。
   if (!(await c.read(taskStoreProvider).all()).any((t) => t.active)) return;
   final scheduler = c.read(reminderSchedulerProvider);
-  final l10n = scheduler.l10n;
-  return runTasks(
-    c,
-    l10n: l10n,
-    notify: (n) => scheduler.port.showTask(
-      id: taskNoticeId(n.task.id),
-      taskId: n.task.id,
-      title: n.title,
-      body: n.body,
-      undoable: n.undoable,
-      at: n.at,
-      l10n: l10n,
-    ),
-  );
+  return runTasks(c, outlet: _taskOutlet(c, scheduler), l10n: scheduler.l10n);
 }
+
+/// 日程取到了：相对课表的任务按新课表重排，到点了的补跑。没有这样的任务就什么也不碰。
+Future<void> planClassTaskBatch(ProviderContainer c) async {
+  if (!(await c.read(taskStoreProvider).all()).any((t) => t.active && t.classTrigger != null)) return;
+  final scheduler = c.read(reminderSchedulerProvider);
+  // 到点的会去查、去办，登录态可能没了：与打开 App 时那一遍一样，前台别处会提示重新
+  // 登录，后台那一遍随后的 runTaskBatch 会照常报出来。
+  return planClassTasks(c, outlet: _taskOutlet(c, scheduler), l10n: scheduler.l10n)
+      .catchError((Object _) {}, test: (e) => e is SessionExpired);
+}
+
+/// 到点叫醒一遍后台。前台直接登记；后台那一遍换成记下、跑完再登记（见 `worker.dart`）。
+final taskWakeProvider = Provider<Future<void> Function(DateTime at)>((ref) => scheduleTaskWake, name: 'taskWake');
+
+TaskOutlet _taskOutlet(ProviderContainer c, ReminderScheduler scheduler) => TaskOutlet(
+      notify: (n) => scheduler.port.showTask(
+        id: n.id ?? taskNoticeId(n.task.id),
+        taskId: n.task.id,
+        title: n.title,
+        body: n.body,
+        undoable: n.undoable,
+        at: n.at,
+        l10n: scheduler.l10n,
+      ),
+      pendingNotices: scheduler.port.pendingIds,
+      cancelNotice: scheduler.port.cancel,
+      wakeAt: c.read(taskWakeProvider),
+    );
