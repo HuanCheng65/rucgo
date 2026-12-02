@@ -541,7 +541,11 @@ class _TopUpSheetState extends ConsumerState<TopUpSheet> with _FeeFlow {
       case AsyncError(error: SessionExpired(:final system)):
         await signIn(this.context, ref, system);
       case AsyncError(:final error):
-        messenger.showRucSnackBar(error is SmartcardRefused ? error.message : l10n.stateFailed);
+        messenger.showRucSnackBar(switch (error) {
+          SmartcardRefused(:final message) => message,
+          SystemClosed() => closedReason(l10n, error),
+          _ => l10n.stateFailed,
+        });
       case AsyncLoading():
         throw StateError('AsyncValue.guard 不会返回加载中');
     }
@@ -619,6 +623,8 @@ mixin _FeeFlow<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       result = const _Paid();
     } on SmartcardRefused catch (e) {
       result = _Refused(e.message);
+    } on SystemClosed catch (e) {
+      result = _Refused(closedReason(l10n, e));
     } on FeeOutcomeUnknown {
       result = const _Unknown();
     } on SessionExpired catch (e) {

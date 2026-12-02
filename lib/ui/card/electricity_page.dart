@@ -11,6 +11,7 @@ import '../../state/dependencies.dart';
 import '../../state/smartcard.dart';
 import '../../systems/smartcard/smartcard.dart';
 import '../async_view.dart';
+import '../failure.dart';
 import 'card_format.dart';
 import 'fee_sheets.dart';
 
@@ -167,7 +168,12 @@ class _DormPickerPageState extends ConsumerState<DormPickerPage> {
       case AsyncError(error: SessionExpired(:final system)):
         await signIn(context, ref, system);
       case AsyncError(:final error):
-        ScaffoldMessenger.of(context).showRucSnackBar(error is SmartcardRefused ? error.message : L10n.of(context).stateFailed);
+        final l10n = L10n.of(context);
+        ScaffoldMessenger.of(context).showRucSnackBar(switch (error) {
+          SmartcardRefused(:final message) => message,
+          SystemClosed() => closedReason(l10n, error),
+          _ => l10n.stateFailed,
+        });
       case AsyncLoading():
         throw StateError('AsyncValue.guard 不会返回加载中');
     }

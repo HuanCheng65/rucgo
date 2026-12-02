@@ -71,6 +71,7 @@
   "stateFailed": "Could not load",
   "stateOffline": "No network",
   "stateTimedOut": "The school system took too long. Try again",
+  "stateSystemClosed": "The school system is closed for now. Try again later",
   "stateConnectionDropped": "Connection dropped. Try again",
   "actionCopyError": "Copy error",
   "errorCopied": "Error copied",

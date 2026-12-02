@@ -26,6 +26,23 @@ class AccessDenied implements Exception {
   String toString() => 'AccessDenied(${system.id.name}: $reason)';
 }
 
+/// 学校系统用一次跳转说「现在不办理」，比如校园卡在缴费时段之外。
+///
+/// 不是程序出错，也不是没登录：重新登录没用，过一会儿再来就好。界面照 [message]
+/// 原话显示。见 [RemoteSystem.closedNotice]。
+class SystemClosed implements Exception {
+  SystemClosed(this.message, this.at);
+
+  /// 学校给的原话；跳转里没带原话时为空字符串。
+  final String message;
+
+  /// 跳去的地址。查询串里可能有 `openid`，[toString] 只给站点与路径。
+  final Uri at;
+
+  @override
+  String toString() => 'SystemClosed($message) ${at.origin}${at.path}';
+}
+
 /// 某个认证方的凭据已失效，需要用户重新登录。
 ///
 /// 不在拦截器里自动重试：自动重试意味着要围绕一个需要用户操作的 WebView 给并发
@@ -185,7 +202,7 @@ class RucHttp {
       _settle(
         system,
         url,
-        () => _follow(url, headers: headers, hops: hops),
+        () => _follow(url, headers: headers, hops: hops, closed: system.closedNotice),
         headers: headers,
         hops: hops,
       );
@@ -218,7 +235,7 @@ class RucHttp {
         //
         // 沿着链条走的是 GET，不是把表单重发给认证方；链条走完再把这个 POST 原样
         // 发一次。真的没登录，第二次仍会停在登录页，由判据在外层认定失效。
-        await _follow(terminal, headers: headers);
+        await _follow(terminal, headers: headers, closed: system.closedNotice);
         return _postFormOnce(url, fields, headers);
       });
 
@@ -246,7 +263,7 @@ class RucHttp {
         final (terminal, response) = await once();
         if (!_redirects(response)) return (terminal, response);
         // 与 [postForm] 同理：先沿 GET 把子系统的会话领回来，再重发。
-        await _follow(terminal, headers: headers);
+        await _follow(terminal, headers: headers, closed: system.closedNotice);
         return once();
       });
 
@@ -374,7 +391,8 @@ class RucHttp {
     final status = response.statusCode ?? 0;
     final location = response.headers.value('location');
     if (status >= 300 && status < 400 && location != null) {
-      final (terminal, landed) = await trace(url.resolve(location));
+      final (terminal, landed) =
+          await trace(url.resolve(location), closed: system.closedNotice);
       if (system.isUnauthenticated(terminal, landed)) {
         throw sessionExpiredAt(system, url, terminal, landed);
       }
@@ -415,8 +433,9 @@ class RucHttp {
     Map<String, String> headers = const {},
     List<String>? hops,
     ResponseType? responseType,
+    String? Function(Uri target)? closed,
   }) =>
-      _follow(url, headers: headers, hops: hops, responseType: responseType);
+      _follow(url, headers: headers, hops: hops, responseType: responseType, closed: closed);
 
   /// 逐跳跟随重定向，返回链条终点的地址与响应。
   ///
@@ -433,7 +452,16 @@ class RucHttp {
     List<String>? hops,
     bool gated = true,
     ResponseType? responseType,
+    String? Function(Uri target)? closed,
   }) async {
+    // 系统说「现在不办理」的那一页不去请求：它会接着跳回自己，见
+    // [RemoteSystem.closedNotice]。起点也要查，postForm 拿 POST 的跳转目标当起点。
+    void stopIfClosed(Uri target) {
+      final notice = closed?.call(target);
+      if (notice != null) throw SystemClosed(notice, target);
+    }
+
+    stopIfClosed(url);
     var current = url;
     // 首个请求的来源页取目标站点自身的根地址；其后每一跳都以上一跳的地址为来源，
     // 与浏览器的行为一致。
@@ -467,7 +495,8 @@ class RucHttp {
             // 别人正在替这个站点领会话。等它领完，这个请求多半直接就能拿到数据；
             // 仍要跳转就从头再来，那时轮到自己走。
             await running;
-            return await _follow(url, headers: headers, hops: hops, gated: gated, responseType: responseType);
+            return await _follow(url,
+                headers: headers, hops: hops, gated: gated, responseType: responseType, closed: closed);
           }
           chain = Completer<void>();
           _chains[url.origin] = chain.future;
@@ -479,6 +508,7 @@ class RucHttp {
         }
         referer = current.toString();
         current = _keepHttps(current, current.resolve(location));
+        stopIfClosed(current);
       }
 
       throw StateError('$url 的重定向超过 $_maxHops 跳，疑似循环');

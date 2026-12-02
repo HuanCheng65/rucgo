@@ -153,9 +153,17 @@ class RemoteSystem {
     this.seedCookies = const {},
     this.signer,
     this.loginEntry,
+    this.closedNotice,
   });
 
   final SystemId id;
+
+  /// 学校系统用一次跳转说「现在不办理」时，取出跳转地址里给人看的原话；别的跳转
+  /// 返回 null。
+  ///
+  /// 跟随重定向时每一跳都先问它，认出来就停下，抛 [SystemClosed]。不停的话，校园卡
+  /// 的 `/noPayTime` 会接着跳回自己，二十跳之后被当成重定向循环报出来。
+  final String? Function(Uri target)? closedNotice;
   final IdentityProvider provider;
 
   /// 登录时在 WebView 里打开的地址。不给就用认证方自己的登录入口。
@@ -578,6 +586,13 @@ final smartcardSystem = RemoteSystem(
       casLoginPage(terminal, response) ||
       response.statusCode == 401 ||
       response.statusCode == 403,
+  // 缴费时段之外，接口回 302 到 `/noPayTime?openid=…&message=不在缴费期间，请稍后重试`，
+  // 那一页再跳回自己（2026-12-03 00:01 真机撞上，电费页报「重定向超过 20 跳」）。
+  // 网页里同一时刻弹的是「登录已过期」，那是它把这一跳读成了没登录，不可信。
+  closedNotice: (target) =>
+      target.host == 'smartcard.ruc.edu.cn' && target.path == '/noPayTime'
+          ? (target.queryParameters['message'] ?? '').trim()
+          : null,
   cookiePaths: [
     Uri.parse('https://smartcard.ruc.edu.cn/'),
     Uri.parse('https://m.ruc.edu.cn/'),

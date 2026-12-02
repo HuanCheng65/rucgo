@@ -308,7 +308,8 @@ class SessionManager {
   Future<Uri> land(RemoteSystem system, Uri entry, {List<String>? hops}) =>
       _refreshOnce(system, credential: false, (_) async {
         hops?.clear();
-        final (terminal, response) = await http.trace(entry, hops: hops);
+        final (terminal, response) =
+            await http.trace(entry, hops: hops, closed: system.closedNotice);
         if (system.isUnauthenticated(terminal, response)) {
           throw sessionExpiredAt(system, entry, terminal, response);
         }

@@ -439,6 +439,9 @@ class SmartcardRepository {
       );
     } on SessionExpired {
       rethrow;
+    } on SystemClosed {
+      // 学校在缴费时段之外把请求跳走，没有受理，确定没扣钱。
+      rethrow;
     } catch (e) {
       throw FeeOutcomeUnknown(e);
     }
@@ -563,6 +566,9 @@ class SmartcardRepository {
     try {
       body = await _recorded(path, fields, secrets: secrets);
     } on SessionExpired {
+      rethrow;
+    } on SystemClosed {
+      // 学校在缴费时段之外把请求跳走，没有受理，确定没扣钱。
       rethrow;
     } catch (e) {
       throw FeeOutcomeUnknown(e);

@@ -206,6 +206,10 @@
   "@stateTimedOut": {
     "description": "页面等联网结果超过总时限时用（TimeoutException）"
   },
+  "stateSystemClosed": "学校系统暂停办理，请稍后重试",
+  "@stateSystemClosed": {
+    "description": "学校系统用跳转说现在不办理、却没给原话时用（SystemClosed 的 message 为空）；给了原话就照原话显示"
+  },
   "stateConnectionDropped": "连接中断了，再试一次",
   "@stateConnectionDropped": {
     "description": "连上以后半路断开（切网络、退到后台、空闲连接被关）时用，见 isConnectionDropped"
