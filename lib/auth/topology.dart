@@ -586,9 +586,10 @@ final smartcardSystem = RemoteSystem(
       casLoginPage(terminal, response) ||
       response.statusCode == 401 ||
       response.statusCode == 403,
-  // 缴费时段之外，接口回 302 到 `/noPayTime?openid=…&message=不在缴费期间，请稍后重试`，
-  // 那一页再跳回自己（2026-12-03 00:01 真机撞上，电费页报「重定向超过 20 跳」）。
-  // 网页里同一时刻弹的是「登录已过期」，那是它把这一跳读成了没登录，不可信。
+  // 零点前后的夜间时段，接口回 302 到 `/noPayTime?openid=…&message=不在缴费期间，请稍后重试`，
+  // 那一页再跳回自己（2026-12-03 00:01 真机撞上，电费页报「重定向超过 20 跳」）。过了
+  // 时段不重新登录即恢复（00:22 实测）。同一时段网页与官方小程序弹「登录已过期」，
+  // 那是它们前端对各种拒绝的统一说法，与登录无关。
   closedNotice: (target) =>
       target.host == 'smartcard.ruc.edu.cn' && target.path == '/noPayTime'
           ? (target.queryParameters['message'] ?? '').trim()

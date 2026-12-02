@@ -58,17 +58,11 @@ void main() {
       return SmartcardRepository(sessions, ExchangeLog(JsonCache(dir)), dir);
     }
 
-    test('先当会话过期：重走入口链再发一次，通了就照常返回', () async {
+    test('照学校原话抛出，不重走入口链', () async {
       final sessions = _ClosedSessions(1);
-      await repo(sessions).payCode();
-      expect(sessions.landed, 2);
-    });
-
-    test('新会话仍被跳走：照学校原话抛出', () async {
-      final sessions = _ClosedSessions(2);
       await expectLater(repo(sessions).payCode(),
           throwsA(isA<SystemClosed>().having((e) => e.message, 'message', '不在缴费期间，请稍后重试')));
-      expect(sessions.landed, 2);
+      expect(sessions.landed, 1);
     });
   });
 
