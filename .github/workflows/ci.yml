@@ -1,9 +1,9 @@
 # 日常构建：推到 main、开 PR、手动触发时跑静态分析与测试，再按安卓架构各打一个
 # 正式签名的包，作为 Actions 产物保留 14 天，方便直接装来试。发版仍走 release.yml。
 #
-# 分架构用 --target-platform 各打一次，不用 --split-per-abi：后者会把版本号改成
-# 「架构号 × 1000 + 版本号」，和 docs/release.md 里由版本名算出的版本号撞车
-# （例如 0.1.0-alpha.3 的 arm64 包会变成 12003，等于 0.1.20-alpha.3）。
+# 与 release.yml 一样按架构分包（--split-per-abi --target-platform）：只带本架构的
+# 原生库（只给 --target-platform 时插件自带的 .so 三种架构全打进去，包大 5 MB），
+# 版本号也带同样的架构偏移，能直接覆盖装在发版包与本机测试包上。
 name: ci
 
 on:
@@ -142,14 +142,14 @@ jobs:
           cat ~/.gradle/gradle.properties
 
       - name: 打包
-        run: tool/build_release.sh --target-platform ${{ matrix.platform }}
+        run: tool/build_release.sh --split-per-abi --target-platform ${{ matrix.platform }}
 
       - name: 起名
         run: |
           version=$(sed -n 's/^version: *//p' pubspec.yaml)
           sha=$(git rev-parse --short=7 HEAD)
           name="rucgo-$version+$sha-${{ matrix.abi }}"
-          mv build/app/outputs/flutter-apk/app-release.apk "$name.apk"
+          mv build/app/outputs/flutter-apk/app-${{ matrix.abi }}-release.apk "$name.apk"
           echo "APK_NAME=$name" >> "$GITHUB_ENV"
 
       - uses: actions/upload-artifact@v4
