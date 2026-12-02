@@ -5,7 +5,7 @@
 library;
 
 import 'dart:async';
-import 'dart:convert' show utf8;
+import 'dart:convert' show jsonDecode, utf8;
 
 import 'package:dio/dio.dart' show DioException, ResponseType;
 import 'package:flutter/services.dart' show rootBundle;
@@ -1294,12 +1294,10 @@ class AssistantChat extends Notifier<ChatState> {
       _words.add(UserWords(text: question, at: now));
       authorizer.checker.record.userSaid(question, at: now);
     } else {
-      final asked = [
-        for (final t in state.turns)
-          if (t is ReplyTurn && t.ask?.callId == answering) t.ask!.question,
-      ].lastOrNull;
-      // 悬着的问题由历史认出来（见 [_pendingAsk]），界面上一定有它那一问。
-      if (asked == null) throw StateError('历史里悬着的问题 $answering 不在界面上');
+      // 悬着的问题由历史认出来（见 [_pendingAsk]），问的话也从那次调用里读：重新打开的
+      // 任务对话里，界面上没有那一问的提问卡。
+      final call = state.history.last.toolCalls.singleWhere((c) => c.id == answering);
+      final asked = (jsonDecode(call.arguments) as Map<String, dynamic>)['question'] as String;
       _words.add(UserWords(text: question, at: now, question: asked));
       authorizer.checker.record.answered(question: asked, answer: question, at: now);
     }
@@ -1323,7 +1321,13 @@ class AssistantChat extends Notifier<ChatState> {
     ];
     final prior = state.history;
     state = ChatState(turns: turns, history: [...prior, message]);
-    _unsaved = message;
+    // 回答一个问题的那条（ask_user 的结果）当场记下：没有它，那次调用悬着，之后每次
+    // 请求都被拒。新起的一问才等回复一起记。
+    if (answering != null) {
+      _persist(message);
+    } else {
+      _unsaved = message;
+    }
     final model = ref.read(chatModelFactoryProvider)(config);
     final directory = await ref.read(siteDirectoryProvider.future);
     // 用户发来的学校网址可以读（campus_read 只读对话里出现过的网址）。

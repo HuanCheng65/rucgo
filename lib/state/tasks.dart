@@ -245,6 +245,14 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
   final directory = await c.read(siteDirectoryProvider.future);
   final (:system, :tools) = taskPrompt(directory);
   var history = taskHistory(log);
+  // 用户在任务对话里没回答 Remi 的提问就走了：那次调用在这里收尾，否则带着调用、没有
+  // 结果的回复后面接不了这一条。
+  final last = history.lastOrNull;
+  final closing = [
+    if (last != null && last.role == ChatRole.assistant)
+      for (final call in last.toolCalls)
+        ChatMessage.tool(callId: call.id, content: encodeToolResult({'answer': null, 'note': '用户没有回答，这次是后台唤醒。'})),
+  ];
   final message = ChatMessage.user(block);
   int estimate() => estimateHistory(
         history: history,
@@ -255,15 +263,18 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
         withReasoning: llm.echoesReasoning,
       );
   final never = Completer<void>().future;
+  history = [...history, ...closing];
+  // 收尾的几条与这一条随第一批定下来的消息一起记：在那之前出错，记录就停在上次的回复
+  // 上，不会留下一条没有回复的用户消息，与下次的那条相连（DeepSeek 的推理模型对此报
+  // 400）。压缩了的，收尾的那几条已在压缩后的历史里。
+  var unsaved = <ChatMessage>[...closing, message];
   if (overBudget(estimate(), presetWindow(llm.model) ?? defaultContextWindow)) {
     if (await compactHistory(model, history, cancelled: never) case final shorter?) {
       history = shorter;
+      unsaved = [message];
       await store.append(task.id, TaskCompactedEntry(now, shorter));
     }
   }
-  // 这一条随第一批定下来的消息一起记：在那之前出错，记录就停在上次的回复上，不会留下
-  // 一条没有回复的用户消息，与下次的那条相连（DeepSeek 的推理模型对此报 400）。
-  var unsaved = <ChatMessage>[message];
   final authorizer = taskAuthorizer(
     task: task,
     log: log,

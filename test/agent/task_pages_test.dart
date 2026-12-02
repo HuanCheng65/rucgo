@@ -249,6 +249,64 @@ void main() {
     expect(await store.log(_task().id), isEmpty);
   });
 
+  List<TaskLogEntry> asked() => [
+        TaskMessagesEntry(DateTime(2026, 12, 2, 12), [
+          ChatMessage.user('帮我看看'),
+          ChatMessage.assistant('', toolCalls: [
+            ToolCall(id: 'a1', name: AskUserTool.toolName, arguments: jsonEncode({'question': '约 312 还是 315？'})),
+          ]),
+        ]),
+      ];
+
+  test('任务对话里的提问没人回答：后台唤醒时那次调用先收尾，与这次的消息一起记', () async {
+    final store = MemoryTaskStore();
+    await store.put(_task());
+    for (final e in asked()) {
+      await store.append(_task().id, e);
+    }
+    final model = ScriptedModel([
+      [const TextDelta('312 和 315 都满了。'), done],
+    ]);
+    final c = ProviderContainer(overrides: _overrides(store: store, clock: () => DateTime(2026, 12, 3, 8), model: model));
+    addTearDown(c.dispose);
+
+    await _runInBackground(c);
+    final sent = model.requests.single;
+    expect([for (final m in sent) m.role],
+        [ChatRole.system, ChatRole.user, ChatRole.assistant, ChatRole.tool, ChatRole.user]);
+    expect(sent[3].toolCallId, 'a1');
+    final history = taskHistory(await store.log(_task().id));
+    expect([for (final m in history) m.role],
+        [ChatRole.user, ChatRole.assistant, ChatRole.tool, ChatRole.user, ChatRole.assistant]);
+  });
+
+  testWidgets('回答 Remi 的提问后出错：回答已记下，下一句话接在它后面', (tester) async {
+    final store = MemoryTaskStore();
+    await store.put(_task());
+    for (final e in asked()) {
+      await store.append(_task().id, e);
+    }
+    // 第一次回复没有结束就断开。
+    final model = ScriptedModel([
+      [const TextDelta('好')],
+      [const TextDelta('已改约 315。'), done],
+    ]);
+    await _show(tester, AssistantPage(nav: _nav, task: _task().id), store: store, model: model);
+    await tester.enterText(find.byType(TextField), '315');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await _settle(tester, 20);
+    var history = taskHistory((await tester.runAsync(() => store.log(_task().id)))!);
+    expect(history.last.role, ChatRole.tool);
+    expect(history.last.toolCallId, 'a1');
+    await tester.enterText(find.byType(TextField), '就约 315');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await _settle(tester, 20);
+    history = taskHistory((await tester.runAsync(() => store.log(_task().id)))!);
+    expect([for (final m in history) m.role],
+        [ChatRole.user, ChatRole.assistant, ChatRole.tool, ChatRole.user, ChatRole.assistant]);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('旧格式的任务：打开只显示任务卡，不读旧记录', (tester) async {
     final store = _LegacyLogStore();
     await store.put(AgentTask.invalid(id: '9', name: '旧任务', created: DateTime(2026, 11, 1), invalidNoticed: true));
