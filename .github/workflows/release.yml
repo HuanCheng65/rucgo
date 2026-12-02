@@ -1,6 +1,7 @@
-# 推一个版本标签（如 v0.1.0-beta.1）就打正式签名的分 ABI 包，传到 Cloudflare R2
-# 的更新渠道（应用内检查更新读这里），再建一个同名的 GitHub Release 存档。
-# 规则、更新说明文件与所需的仓库机密见 docs/release.md。
+# 推一个版本标签（如 v0.1.0-beta.1）就发版：不另打包，取 ci.yml 为同一提交打好的
+# 三个分 ABI 包，核对签名后传到 Cloudflare R2 的更新渠道（应用内检查更新读这里），
+# 再建一个同名的 GitHub Release 存档。规则、更新说明文件与所需的仓库机密见
+# docs/release.md。
 name: release
 
 on:
@@ -9,9 +10,11 @@ on:
 
 permissions:
   contents: write
+  # 读 ci.yml 的运行结果与产物。
+  actions: read
 
 jobs:
-  check:
+  publish:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -38,154 +41,70 @@ jobs:
             fi
           done
 
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - uses: subosito/flutter-action@v2
-        with:
-          # 与 ci.yml、构建服务器保持一致。
-          flutter-version: 3.47.2
-          channel: stable
-          cache: true
-
-      - name: 取依赖、生成本地化
-        run: |
-          flutter pub get --enforce-lockfile
-          flutter gen-l10n
-
-      - name: 静态分析
-        run: flutter analyze
-
-      - name: 测试
-        run: |
-          # 规则引擎的测试要加载 QuickJS 的动态库，它在 flutter_js 包里。
-          shared=$(ls -d "${PUB_CACHE:-$HOME/.pub-cache}"/hosted/pub.dev/flutter_js-*/linux/shared)
-          LD_LIBRARY_PATH="$shared" flutter test
-
-  build:
-    needs: check
-    runs-on: ubuntu-latest
-    strategy:
-      # 一个架构失败就整体不发：更新渠道里的包要来自同一次构建。
-      fail-fast: true
-      matrix:
-        include:
-          - platform: android-arm64
-            abi: arm64-v8a
-          - platform: android-arm
-            abi: armeabi-v7a
-          - platform: android-x64
-            abi: x86_64
-    steps:
-      - uses: actions/checkout@v5
-
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '17'
-          cache: gradle
-
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: 3.47.2
-          channel: stable
-          cache: true
-          # 与 ci.yml 的打包任务共用补齐了安卓引擎产物的 SDK 缓存。
-          cache-key: flutter-:os:-:channel:-:version:-:arch:-:hash:-android
-
-      - name: 取依赖、生成本地化
-        run: |
-          flutter pub get --enforce-lockfile
-          flutter gen-l10n
-
-      - name: 放好签名证书
+      - name: 等 ci.yml 打完这个提交
+        # ci.yml 的检查（静态分析、测试）通过后才打包，所以它成功就说明这个提交检查过、
+        # 三个包都在。标签与 main 一起推时，两边的运行几乎同时建立，这边查的时候
+        # ci.yml 的运行可能还没登记上：只为这一种情况等它出现，至多两分钟。
         env:
-          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          for name in KEYSTORE_BASE64 STORE_PASSWORD KEY_PASSWORD; do
-            if [[ -z "${!name}" ]]; then
-              echo "::error::仓库机密缺 $name 对应的那一项，见 docs/release.md"
+          run=
+          for _ in $(seq 12); do
+            run=$(gh run list --workflow ci.yml --commit "$GITHUB_SHA" --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+            [[ -n "$run" ]] && break
+            sleep 10
+          done
+          if [[ -z "$run" ]]; then
+            echo "::error::ci.yml 没有为 ${GITHUB_SHA::7} 运行过。这个提交没推到 main，或只改了 docs、*.md（ci.yml 不跑）。在 Actions 里对这个提交手动运行 ci，成功后删掉标签重推。"
+            exit 1
+          fi
+          echo "ci.yml 的运行：$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run"
+          if ! gh run watch "$run" --exit-status --interval 30 >/dev/null; then
+            echo "::error::ci.yml 的运行 $run 没有成功（失败或被同分支后来的推送取消）。重跑成功后删掉标签重推。"
+            exit 1
+          fi
+          echo "CI_RUN=$run" >> "$GITHUB_ENV"
+
+      - name: 取 ci.yml 打的包
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^version: *//p' pubspec.yaml)
+          sha=${GITHUB_SHA::7}
+          mkdir -p ci-apk build/app/outputs/flutter-apk
+          gh run download "$CI_RUN" --pattern "rucgo-$version+$sha-*" --dir ci-apk
+          # 更新渠道要三个架构来自同一次构建，缺一个就不发。
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            apk="ci-apk/rucgo-$version+$sha-$abi/rucgo-$version+$sha-$abi.apk"
+            if [[ ! -f "$apk" ]]; then
+              echo "::error::ci.yml 的运行 $CI_RUN 里没有 $abi 的包（产物保留 14 天）"
               exit 1
             fi
+            mv "$apk" "build/app/outputs/flutter-apk/app-$abi-release.apk"
           done
-          mkdir -p ~/.android
-          echo "$KEYSTORE_BASE64" | base64 --decode > ~/.android/rucgo-release.jks
-          {
-            echo "storeFile=rucgo-release.jks"
-            echo "storePassword=$STORE_PASSWORD"
-            echo "keyAlias=rucgo"
-            echo "keyPassword=$KEY_PASSWORD"
-          } > ~/.android/rucgo-release.properties
-
-      # 与 ci.yml 相同：Flutter 3.47.2 要的 NDK r28c 托管机上没有。
-      - uses: actions/cache@v4
-        with:
-          path: /usr/local/lib/android/sdk/ndk/28.2.13676358
-          key: android-ndk-28.2.13676358
-
-      - name: 按机器内存设 Gradle
-        # 原因见 ci.yml 的同名步骤。
-        run: |
-          mem_gb=$(awk '/MemTotal/ { print int($2 / 1048576) }' /proc/meminfo)
-          mkdir -p ~/.gradle
-          if (( mem_gb >= 14 )); then
-            echo "org.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1536m -XX:+HeapDumpOnOutOfMemoryError" >> ~/.gradle/gradle.properties
-          else
-            {
-              echo "org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=768m -XX:+HeapDumpOnOutOfMemoryError"
-              echo "org.gradle.workers.max=2"
-              echo "kotlin.compiler.execution.strategy=in-process"
-            } >> ~/.gradle/gradle.properties
-          fi
-
-      - name: 打包
-        # 更新渠道只收分 ABI 的包（版本号带架构偏移，arm64 是 +2000），否则装着
-        # 分包的手机会把新包当成降级。每个架构单独一台机器打，三个一起打会卡在 Gradle。
-        run: tool/build_release.sh --split-per-abi --target-platform ${{ matrix.platform }}
 
       - name: 核对签名证书
         run: |
           # 机密里放错了证书时，包照样能签出来，但装不上已有的版本。在这里拦下。
-          apk=build/app/outputs/flutter-apk/app-${{ matrix.abi }}-release.apk
-          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
-          expected=a4ae763760f8cb19a164878307d0f67b85dc4ba57f693dbd23bd30ade918f740
           # apksigner 按签名方案分行输出，实测是「V2 Signer: certificate SHA-256 digest: …」，
           # 别的版本也有「Signer #1 certificate …」。只认「certificate SHA-256 digest」，
           # 各行取出的指纹去重后必须只有正式证书这一个。
-          out=$("$apksigner" verify --print-certs "$apk" 2>&1) || {
-            echo "$out"
-            echo "::error::apksigner 校验 $apk 失败"
-            exit 1
-          }
-          actual=$(sed -n 's/^.*[Ss]igner.*certificate SHA-256 digest: //p' <<<"$out" | sort -u)
-          if [[ "$actual" != "$expected" ]]; then
-            echo "$out"
-            echo "::error::签名证书的 SHA-256 是 ${actual:-（没读到）}，不是正式证书"
-            exit 1
-          fi
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: apk-${{ matrix.abi }}
-          path: build/app/outputs/flutter-apk/app-${{ matrix.abi }}-release.apk
-          retention-days: 30
-          if-no-files-found: error
-
-  publish:
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: apk-*
-          merge-multiple: true
-          path: build/app/outputs/flutter-apk
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          expected=a4ae763760f8cb19a164878307d0f67b85dc4ba57f693dbd23bd30ade918f740
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            apk=build/app/outputs/flutter-apk/app-$abi-release.apk
+            out=$("$apksigner" verify --print-certs "$apk" 2>&1) || {
+              echo "$out"
+              echo "::error::apksigner 校验 $apk 失败"
+              exit 1
+            }
+            actual=$(sed -n 's/^.*[Ss]igner.*certificate SHA-256 digest: //p' <<<"$out" | sort -u)
+            if [[ "$actual" != "$expected" ]]; then
+              echo "$out"
+              echo "::error::$abi 包签名证书的 SHA-256 是 ${actual:-（没读到）}，不是正式证书"
+              exit 1
+            fi
+          done
 
       - uses: actions/setup-node@v4
         with:
@@ -195,7 +114,8 @@ jobs:
         run: npm install --global wrangler@4
 
       - name: 传到 R2 的更新渠道
-        # 先传三个包，最后传 latest.json，传完已装的应用就能检查到新版。
+        # 先传三个包，最后传 latest.json，传完已装的应用就能检查到新版。包里的版本名、
+        # 提交号与版本号由脚本逐个核对。
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

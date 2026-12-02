@@ -1,5 +1,6 @@
 # 日常构建：推到 main、开 PR、手动触发时跑静态分析与测试，再按安卓架构各打一个
-# 正式签名的包，作为 Actions 产物保留 14 天，方便直接装来试。发版仍走 release.yml。
+# 正式签名的包，作为 Actions 产物保留 14 天，方便直接装来试。发版时 release.yml
+# 不再另打，直接取这里为同一提交打的包。
 #
 # 与 release.yml 一样按架构分包（--split-per-abi --target-platform）：只带本架构的
 # 原生库（只给 --target-platform 时插件自带的 .so 三种架构全打进去，包大 5 MB），
@@ -145,6 +146,7 @@ jobs:
         run: tool/build_release.sh --split-per-abi --target-platform ${{ matrix.platform }}
 
       - name: 起名
+        # release.yml 按这个名字取包，改名要一起改。
         run: |
           version=$(sed -n 's/^version: *//p' pubspec.yaml)
           sha=$(git rev-parse --short=7 HEAD)

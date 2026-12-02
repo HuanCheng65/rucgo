@@ -74,16 +74,20 @@ release 包用正式证书签，证书与密码不进仓库，放在本机 `~/.a
 ## 发版
 
 1. 改 `pubspec.yaml` 的 `version`，写好更新说明：`docs/release-notes/<版本名>.md` 是分组的完整版（`## 分组`、`- **要点** 一句说明`），0.1.0-beta.3 起的更新面板与关于页「本次更新」按组显示；`docs/release-notes/<版本名>.txt` 是逐行的简版（一行一条），留给还不认分组的旧版应用。一起单独提交（`chore(release): 0.1.0-beta.1`）。
-2. 给这个提交打标签 `v` 加版本名（`v0.1.0-beta.1`），推到 GitHub。
+2. 给这个提交打标签 `v` 加版本名（`v0.1.0-beta.1`），与 main 一起推到 GitHub（`git push origin main v0.1.0-beta.1`）。
 
-推标签触发 `.github/workflows/release.yml`：
+推到 main 触发 `.github/workflows/ci.yml`：跑静态分析与测试，通过后三台机器各打一个架构的包（`tool/build_release.sh --split-per-abi --target-platform …`），留作产物 14 天。
 
-1. 核对标签与版本名一致、更新说明文件在、R2 的机密齐全，跑静态分析与测试。
-2. 三台机器各打一个架构的包（`tool/build_release.sh --split-per-abi --target-platform …`），逐个核对签名证书是正式那张。
-3. 用 `tool/publish_update.sh` 把三个包传到 R2 的 `rucgo-releases` 桶，最后传 `latest.json`。传完已装的应用检查更新就能看到新版。
+推标签触发 `.github/workflows/release.yml`，不再另打一遍包：
+
+1. 核对标签与版本名一致、更新说明文件在、R2 的机密齐全。
+2. 等 `ci.yml` 为同一提交的运行结束，必须成功；取它打的三个包，逐个核对签名证书是正式那张。
+3. 用 `tool/publish_update.sh` 把三个包传到 R2 的 `rucgo-releases` 桶（逐个核对包里的版本名、提交号与版本号），最后传 `latest.json`。传完已装的应用检查更新就能看到新版。
 4. 核对 `https://rucgo.huanchengfly.top/latest.json` 已是新版本，再建一个同名的 GitHub Release 存档（附三个包与 `latest.json`），版本名带预发布段的标成预发布。
 
-任何一步不过就停：前面不过不打包，打包不过不上传。
+`ci.yml` 没为这个提交运行（提交没推到 main，或只改了 `docs/`、`*.md`），或运行失败、被同分支后来的推送取消时，发版直接失败：在 Actions 里对这个提交重跑或手动运行 `ci`，成功后删掉标签重推。所以发版提交推上去以后，等它的 `ci` 跑完再往 main 推别的。
+
+任何一步不过就停：检查不过不打包，打包或核对不过不上传。
 
 发版的包必须分 ABI 打：版本号另加架构偏移（arm64 +2000，armeabi-v7a +1000，x86_64 +4000），与此前发给测试者的包一致。`ci.yml` 日常打的包同样分 ABI（`0.1.0-beta.1` 的 arm64 包是 12030），能直接覆盖装在发版包上。本机打包也要加 `--split-per-abi`：只给 `--target-platform` 时版本号没有偏移（装不上），插件自带的原生库还会三种架构全带。
 
