@@ -2568,6 +2568,7 @@
   "taskGrantEvaluation": "自动提交 1 次",
   "taskGrantUndoable": "预约后可撤销",
   "taskGrantFinal": "提交后不能撤回",
+  "taskGrantApplication": "约下后提交申请表，提交后不能撤回",
   "taskGrantNone": "不办理",
   "taskEndDone": "办成一次后",
   "taskEndDoneOr": "预约成功或 {when}",

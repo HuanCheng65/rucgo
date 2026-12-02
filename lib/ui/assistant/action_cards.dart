@@ -869,6 +869,8 @@ List<({String label, String value, String? note})> taskRows(L10n l10n, AgentTask
     (TaskAction.auto, null) => throw StateError('自动办理的任务没有授权范围'),
   };
   final grant = switch (task.scope) {
+    // 成长空间约下后要交申请表，交了撤不回。
+    BookScope(:final uses, submitsApplication: true) => (value: l10n.taskGrantBook(uses), note: l10n.taskGrantApplication),
     BookScope(:final uses) => (value: l10n.taskGrantBook(uses), note: l10n.taskGrantUndoable),
     JoinScope(:final uses) => (value: l10n.taskGrantJoin(uses), note: l10n.taskGrantUndoable),
     EvaluationScope() => (value: l10n.taskGrantEvaluation, note: l10n.taskGrantFinal),
@@ -888,7 +890,6 @@ List<({String label, String value, String? note})> taskRows(L10n l10n, AgentTask
   ];
 }
 
-/// 「周一」……「周日」。
 /// 「每节课上课前 10 分钟」「每周三第一节课上课前」「「数据结构」下课后」。
 String classTriggerText(L10n l10n, ClassTrigger t) {
   final base = switch ((t.course, t.first)) {
@@ -906,6 +907,7 @@ String classTriggerText(L10n l10n, ClassTrigger t) {
   return t.after ? l10n.taskClassAfter(which, t.minutes) : l10n.taskClassBefore(which, t.minutes);
 }
 
+/// 「周一」……「周日」。
 String weekdayLabel(L10n l10n, int weekday) => l10n.taskWeekday(DateTime(2024, 1, weekday));
 
 /// 一个事项的须知与本人声明：逐条列出（点开看正文），底部「确认」。确认后收成一行状态。

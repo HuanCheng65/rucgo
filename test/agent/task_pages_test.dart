@@ -9,6 +9,7 @@ import 'package:rucgo/agent/tasks/task.dart';
 import 'package:rucgo/agent/tasks/task_runner.dart';
 import 'package:rucgo/agent/tasks/task_store.dart';
 import 'package:rucgo/agent/tool.dart';
+import 'package:rucgo/agent/views.dart' show SpacePlatform;
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/reminders/reminder_scheduler.dart';
@@ -22,7 +23,7 @@ import 'package:rucgo/systems/booking/booking.dart';
 import 'package:rucgo/systems/booking/booking_site.dart';
 import 'package:rucgo/systems/booking/space_catalog.dart';
 import 'package:rucgo/systems/portal/identity.dart';
-import 'package:rucgo/ui/assistant/action_cards.dart' show classTriggerText;
+import 'package:rucgo/ui/assistant/action_cards.dart' show classTriggerText, taskRows;
 import 'package:rucgo/ui/assistant/assistant_page.dart';
 import 'package:rucgo/ui/assistant/tasks_page.dart';
 import 'package:rucgo/ui/today/tiles/tile_specs.dart';
@@ -233,6 +234,30 @@ void main() {
     const course = ClassTrigger(after: true, minutes: 5, course: '数据结构');
     expect([for (final t in [every, firstWed, course]) classTriggerText(zh, t)], ['每节课上课前 10 分钟', '每周三第一节课上课前', '「数据结构」下课后 5 分钟']);
     expect(classTriggerText(en, every), '10 minutes before every class');
+  });
+
+  test('成长空间任务的授权一行写明约下后交申请表、撤不回', () {
+    final zh = lookupL10n(const Locale('zh'));
+    final task = AgentTask(
+      id: '1',
+      name: '立德公寓研讨室预约',
+      created: DateTime(2026, 12, 2),
+      action: TaskAction.auto,
+      check: const TaskCheck(tool: 'space_search', args: {}),
+      scope: BookScope(
+        places: const ['立德公寓'],
+        dates: [DateTime(2026, 12, 4)],
+        from: const Duration(hours: 20),
+        to: const Duration(hours: 23),
+        minutes: 120,
+        participants: const [],
+        purpose: null,
+        uses: 1,
+        platform: SpacePlatform.community,
+      ),
+      usesLeft: 1,
+    );
+    expect(taskRows(zh, task)[2].note, '约下后提交申请表，提交后不能撤回');
   });
 
   testWidgets('建任务（原型第 1 屏）：先查一次均已约满，再建；卡上四行与「修改」「删除任务」', (tester) async {

@@ -2015,6 +2015,7 @@
   "taskGrantEvaluation": "Submit automatically once",
   "taskGrantUndoable": "Can be undone afterwards",
   "taskGrantFinal": "Cannot be undone after submitting",
+  "taskGrantApplication": "Submits the application form after booking; cannot be withdrawn",
   "taskGrantNone": "No actions",
   "taskEndDone": "After it is done once",
   "taskEndDoneOr": "When booked or {when}",
