@@ -38,7 +38,8 @@ class ActivitySearchTool extends AgentTool {
   @override
   String get description => '查学务中心的活动与素拓积分。scope：upcoming 近期还没结束的活动（默认），joined 自己报名参加过的，scores 素拓积分按类别的分数。'
       '问「最近有什么讲座」「有没有能加素拓分的活动」「我报了哪些活动」「我素拓分多少」时用。'
-      'query 是活动名称里的关键字，越短越好，只在用户说了名称时给。'
+      '问某几天的活动时给 from、to。query 只放用户说的具体名称，「讲座」这类泛称不放（很多讲座名称里没有这两个字）。'
+      '最多列 $maxItems 个；有 truncated 说明还有没列出的，用日期缩小再查。'
       '每个活动有编号 ac_1、ac_2……，报名用 activity_join，取消报名用 booking_cancel。'
       'registration 是学校列表上的报名情况（进行中、已满员……），只作参考，能不能报以 activity_join 的结果为准；points 为 true 的参加能拿素拓积分。';
 
@@ -48,6 +49,8 @@ class ActivitySearchTool extends AgentTool {
         'properties': {
           'scope': {'type': 'string', 'enum': _scopes.toList(), 'description': '查哪一样，默认 upcoming'},
           'query': {'type': 'string', 'description': '活动名称里的关键字'},
+          'from': {'type': 'string', 'description': '第一天，YYYY-MM-DD'},
+          'to': {'type': 'string', 'description': '最后一天（含），只看一天时同 from'},
         },
       };
 
@@ -63,7 +66,14 @@ class ActivitySearchTool extends AgentTool {
     final scope = args.string('scope') ?? 'upcoming';
     if (!_scopes.contains(scope)) throw ToolArgumentError('scope 只能是 ${_scopes.join('、')}，收到的是「$scope」');
     final query = args.string('query');
-    bool matches(String name) => query == null || name.contains(query);
+    final range = _range(args);
+    bool matches(String name, DateTime begin, DateTime end) =>
+        (query == null || name.contains(query)) &&
+        (range == null || (begin.isBefore(range.$2) && end.isAfter(range.$1)));
+    final empty = [
+      if (range != null) _rangeText(range),
+      if (query != null) '名称含「$query」',
+    ].join('、');
     final data = context.data;
     switch (scope) {
       case 'scores':
@@ -80,28 +90,46 @@ class ActivitySearchTool extends AgentTool {
           counts: {DataKind.activities: breakdown.records.length},
         );
       case 'joined':
-        final joined = [for (final a in await data.joinedActivities()) if (matches(a.name)) a].take(maxItems).toList();
-        return _list(context, [
+        final all = [for (final a in await data.joinedActivities()) if (matches(a.name, a.begin, a.end)) a];
+        final joined = all.take(maxItems).toList();
+        return _list(context, total: all.length, [
           for (final a in joined)
             (ActivityRef(id: a.id, name: a.name, begin: a.begin, end: a.end, location: a.location), <String, Object?>{
               'over': !a.end.isAfter(context.now),
             }),
-        ], empty: query == null ? '还没有报名参加过活动' : '报过的活动里没有名称含「$query」的');
+        ], empty: empty.isEmpty ? '还没有报名参加过活动' : '报过的活动里没有$empty的');
       default:
-        final upcoming = [for (final a in await data.upcomingActivities()) if (matches(a.name)) a].take(maxItems).toList();
+        final all = [for (final a in await data.upcomingActivities()) if (matches(a.name, a.begin, a.end)) a];
+        final upcoming = all.take(maxItems).toList();
         final names = upcoming.isEmpty ? const <ActivityKind, String>{} : await data.activityTypeNames();
-        return _list(context, [
+        return _list(context, total: all.length, [
           for (final a in upcoming)
             (ActivityRef(id: a.id, name: a.name, begin: a.begin, end: a.end, location: a.location), <String, Object?>{
               'kind': ?names[a.type.kind],
               'registration': a.registration,
               'points': a.awardsPoints,
             }),
-        ], empty: query == null ? '近期没有还没结束的活动' : '近期没有名称含「$query」的活动');
+        ], empty: empty.isEmpty ? '近期没有还没结束的活动' : '还没结束的活动里没有$empty的');
     }
   }
 
-  static ToolOutput _list(ToolContext context, List<(ActivityRef, Map<String, Object?>)> rows, {required String empty}) {
+  /// from 与 to 换成左闭右开的一段：[第一天零点, 最后一天的次日零点)。只给一个就只看那天，都没给为空。
+  static (DateTime, DateTime)? _range(ToolArgs args) {
+    final from = args.date('from');
+    final to = args.date('to');
+    if (from == null && to == null) return null;
+    final start = from ?? to!;
+    final last = to ?? from!;
+    if (last.isBefore(start)) throw const ToolArgumentError('to 不能早于 from');
+    return (start, DateTime(last.year, last.month, last.day + 1));
+  }
+
+  static String _rangeText((DateTime, DateTime) range) {
+    final last = DateTime(range.$2.year, range.$2.month, range.$2.day - 1);
+    return last == range.$1 ? '${ymd(range.$1)} 当天' : '${ymd(range.$1)} 至 ${ymd(last)}';
+  }
+
+  static ToolOutput _list(ToolContext context, List<(ActivityRef, Map<String, Object?>)> rows, {required int total, required String empty}) {
     final items = <String, ViewItem>{};
     final out = <Map<String, Object?>>[];
     for (final (ref, extra) in rows) {
@@ -115,6 +143,11 @@ class ActivitySearchTool extends AgentTool {
         'activities': out,
         if (items.isNotEmpty) 'view': viewLine(ViewLayout.list, items.keys.toList()),
         if (out.isEmpty) 'note': empty,
+        if (total > out.length) ...{
+          'truncated': true,
+          'total': total,
+          'note': '共 $total 个，只列了最早的 ${out.length} 个，后面的没列出；要找某几天的，给 from、to 再查',
+        },
       },
       counts: {DataKind.activities: out.length},
     );

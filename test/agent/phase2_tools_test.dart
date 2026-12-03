@@ -121,6 +121,49 @@ void main() {
       expect((joined['activities'] as List).single['over'], false);
     });
 
+    test('activity_search：按日期筛在截条数之前；超过上限时写明还有没列出的', () async {
+      ActivitySummary at(int id, String name, DateTime begin, DateTime end) => ActivitySummary(
+            id: id,
+            name: name,
+            begin: begin,
+            end: end,
+            location: '立德楼811',
+            poster: null,
+            type: _lecture.type,
+            campus: null,
+            awardsPoints: false,
+            progress: '报名中',
+            registration: '进行中',
+            capacity: 100,
+            registered: 0,
+          );
+      final list = [
+        at(1, '苏州校区行程', DateTime(2026, 11, 30, 8), DateTime(2026, 12, 9, 17)),
+        for (var i = 0; i < 24; i++) at(10 + i, '读书会 $i', DateTime(2026, 12, 3 + i ~/ 4, 9 + i % 4), DateTime(2026, 12, 3 + i ~/ 4, 10 + i % 4)),
+        at(2, '尼采《查拉图斯特拉如是说》哲学与创作第二讲', DateTime(2026, 12, 9, 9), DateTime(2026, 12, 9, 12, 30)),
+        at(3, '科普启航｜2026年12月9日科普宣讲', DateTime(2026, 12, 9, 13, 30), DateTime(2026, 12, 9, 16)),
+        at(4, '第三讲', DateTime(2026, 12, 10, 9), DateTime(2026, 12, 10, 12, 30)),
+      ];
+      final data = _activities(calls: [])..onUpcomingActivities = (() async => list);
+
+      final all = _json(await _call(_context(data), const ActivitySearchTool(), {}));
+      expect((all['activities'] as List).length, ActivitySearchTool.maxItems);
+      expect(all['truncated'], true);
+      expect(all['total'], list.length);
+      expect(all['note'], contains('后面的没列出'));
+
+      final day = _json(await _call(_context(data), const ActivitySearchTool(), {'from': '2026-12-09', 'to': '2026-12-09'}));
+      expect([for (final a in day['activities'] as List) a['name']], ['苏州校区行程', list[25].name, list[26].name]);
+      expect(day.containsKey('truncated'), false);
+
+      final span = _json(await _call(_context(data), const ActivitySearchTool(), {'from': '2026-12-09', 'to': '2026-12-10'}));
+      expect((span['activities'] as List).length, 4);
+
+      final none = _json(await _call(_context(data), const ActivitySearchTool(), {'from': '2026-12-20'}));
+      expect(none['activities'], isEmpty);
+      expect(none['note'], '还没结束的活动里没有2026-12-20 当天的');
+    });
+
     test('activity_join：可撤销档直接报，卡上能取消；按的是学校给的按钮字；始终允许按类别', () async {
       final calls = <String>[];
       final context = _context(_activities(calls: calls));
