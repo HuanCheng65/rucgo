@@ -162,7 +162,7 @@ class AgentLoop {
     for (var round = 0;; round++) {
       final closing = limit != null;
       final sendImages = !withheld && (images?.sends ?? true);
-      final sent = sendImages ? working : [for (final m in working) m.withoutImages()];
+      final sent = joinUserRuns(sendImages ? working : [for (final m in working) m.withoutImages()]);
       final request = switch (limit) {
         null => sent,
         final limit => _withNote(sent, _closingNote(limit)),

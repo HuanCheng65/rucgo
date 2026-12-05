@@ -159,6 +159,26 @@ class ChatMessage {
   }
 }
 
+/// 发出去的样子：相连的几条用户身份的消息并成一条。附图的那条（[ChatMessage.attached]）
+/// 刚记下这一问就被停下或出错时，下一问会紧接在它后面；两条用户消息相连，DeepSeek
+/// 一类的服务报 400。只改发出去的请求，存下的记录不动；同一份记录每次并出来一样，
+/// 前缀缓存照样命中。
+List<ChatMessage> joinUserRuns(List<ChatMessage> messages) {
+  final out = <ChatMessage>[];
+  for (final m in messages) {
+    final last = out.lastOrNull;
+    if (last == null || last.role != ChatRole.user || m.role != ChatRole.user) {
+      out.add(m);
+      continue;
+    }
+    List<ChatPart> parts(ChatMessage x) => x.attached ? x.parts : [TextPart(x.content)];
+    out.last = last.attached || m.attached
+        ? ChatMessage.attached([...parts(last), ...parts(m)])
+        : ChatMessage.user('${last.content}\n\n${m.content}');
+  }
+  return out;
+}
+
 /// 发给模型的一个工具的说明。
 class ToolSpec {
   const ToolSpec({required this.name, required this.description, required this.parameters});

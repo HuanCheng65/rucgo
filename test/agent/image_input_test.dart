@@ -184,6 +184,43 @@ void main() {
       expect(support.rejections, 0);
     });
 
+    test('附图那条之后紧接着下一问：发出去并成一条，记录不动，每次并出来一样', () async {
+      final shot = ChatMessage.attached([const TextPart('以下是 App 附上的 img_1 图片'), const ImagePart('data:image/jpeg;base64,AQID')]);
+      final history = [
+        const ChatMessage.system('s'),
+        const ChatMessage.user('放假安排'),
+        const ChatMessage.assistant('', toolCalls: [ToolCall(id: 'c1', name: 'shot', arguments: '{}')]),
+        const ChatMessage.tool(callId: 'c1', content: '{}'),
+        shot,
+        const ChatMessage.user('元旦呢'),
+      ];
+      final model = ScriptedModel([
+        [const TextDelta('好。'), done],
+        [const TextDelta('好。'), done],
+      ]);
+      final loop = AgentLoop(model: model, tools: ToolBox([_ShotTool()], context: contextWith(FakeData())), images: _Support(true));
+      await loop.run(history, cancelled: Completer<void>().future).toList();
+      await loop.run(history, cancelled: Completer<void>().future).toList();
+      final sent = model.requests.first;
+      expect(sent, hasLength(5));
+      expect([for (final m in sent) m.role], [ChatRole.system, ChatRole.user, ChatRole.assistant, ChatRole.tool, ChatRole.user]);
+      expect(sent.last.images, 1);
+      expect((sent.last.parts.last as TextPart).text, '元旦呢');
+      String encode(List<ChatMessage> ms) => jsonEncode([for (final m in ms) m.toJson()]);
+      expect(encode(model.requests[1]), encode(sent));
+      // 看不了图时去掉图片再并，照样是一条。
+      final blind = ScriptedModel([
+        [const TextDelta('好。'), done],
+      ]);
+      await AgentLoop(model: blind, tools: ToolBox([_ShotTool()], context: contextWith(FakeData())), images: _Support(false))
+          .run(history, cancelled: Completer<void>().future)
+          .toList();
+      expect(blind.requests.single, hasLength(5));
+      expect(blind.requests.single.last.toJson()['content'], allOf(isA<String>(), contains('元旦呢'), contains(ChatMessage.imageWithheld)));
+      // 两条纯文字的用户消息并成一条文字。
+      expect(joinUserRuns(const [ChatMessage.user('一'), ChatMessage.user('二')]).single.content, '一\n\n二');
+    });
+
     test('没给 ImageSupport 时照发，被拒也不重发', () async {
       final model = ScriptedModel([
         [calls([('c1', 'shot', {})])],
