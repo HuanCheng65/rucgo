@@ -12,6 +12,7 @@ import 'dart:typed_data';
 import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:rucgo/agent/campus/directory.dart';
 import 'package:rucgo/agent/campus/guard.dart';
 import 'package:rucgo/agent/campus/lines.dart';
@@ -63,6 +64,8 @@ final _site = <String, (String, String)>{
   Map<String, String> rendered = const {},
   Set<String> failingWords = const {},
   List<String>? portalQueries,
+  Map<String, (String, List<int>)> files = const {},
+  ImageSupport? images,
 }) {
   final fetched = <Uri>[];
   final data = FakeData(
@@ -76,6 +79,9 @@ final _site = <String, (String, String)>{
       }
       if (extraPages[url.toString()] case final String html) {
         return CampusResponse(url: url, status: 200, contentType: 'text/html', bytes: utf8.encode(html));
+      }
+      if (files[url.toString()] case (final String type, final List<int> bytes)) {
+        return CampusResponse(url: url, status: 200, contentType: type, bytes: bytes);
       }
       final f = _site[url.toString()] ?? (throw StateError('测试没有准备 $url'));
       return CampusResponse(url: url, status: 200, contentType: f.$2, bytes: _bytes(f.$1));
@@ -93,7 +99,7 @@ final _site = <String, (String, String)>{
       return CampusResponse(url: url, status: 200, contentType: 'text/html; charset=utf-8', bytes: utf8.encode(html));
     },
   );
-  final context = ToolContext(data: data, refs: RefTable(), now: DateTime(2026, 12, 1, 10));
+  final context = ToolContext(data: data, refs: RefTable(), now: DateTime(2026, 12, 1, 10), images: images);
   final box = ToolBox([
     CampusSearchTool(directory: testDirectory),
     CampusReadTool(directory: testDirectory),
@@ -340,8 +346,9 @@ void main() {
       expect(text, contains('](展开 mn_1)'));
       expect(text, contains('（菜单，和 mn_1 基本相同，略）'));
       expect(text, contains('[查看全部](l_16 xwgg/xygg)'));
-      // 栏目名是没写 alt 的图片，显示文件名。
-      expect(text, contains('# [图 tit-xygg]'));
+      // 栏目名是没写 alt 的图片，显示编号与文件名；轮播这类链接上的图不给编号。
+      expect(text, contains(RegExp(r'# \[图 img_\d+ tit-xygg\]')));
+      expect(text, isNot(contains('27a158e5918c472599184e7e615efe9c')));
     });
 
     test('太长时分段，末尾写明截在哪、后面还有什么、怎么翻', () async {
@@ -497,6 +504,133 @@ void main() {
       expect(out['attachments'], [
         {'id': 'f_1', 'name': '登记表.docx'},
       ]);
+    });
+  });
+
+  group('图片', () {
+    NoticeDetail detail(int id, String html) => NoticeDetail(
+          id: id,
+          articleId: id,
+          title: '寒假放假安排',
+          org: '校长办公室',
+          publishedAt: DateTime(2026, 11, 28),
+          categories: const [],
+          visitCount: 0,
+          contentHtml: html,
+          attachments: const [],
+        );
+    const body = '<p>放假安排见下图。</p><p><img src="/upload/2026/a.png" width="800" height="1200"></p>'
+        '<p><img src="/static/icon.gif" width="16" height="16">附件下载</p>'
+        '<a href="/notice/x.htm"><img src="/upload/b.jpg" alt="校历"></a>';
+    final png = img.encodePng(img.Image(width: 800, height: 4000)..clear(img.ColorRgb8(255, 255, 255)));
+
+    test('正文里的图给 img_ 编号，写上说明与宽高；小图标不写；链接里的图不套方括号', () async {
+      final s = _setup(
+        portal: [_notice(9, '寒假放假安排', DateTime(2026, 11, 28))],
+        detail: (id) async => detail(id, body),
+      );
+      await _call(s.box, 'campus_search', {'query': '放假'});
+      final out = await _read(s.box, {'target': 'n_1'});
+      expect(out['content'], contains('[图 img_1 a 800×1200]'));
+      expect(out['content'], contains('[图 img_2 校历](l_1 notice/x)'));
+      expect(out['content'], isNot(contains('icon')));
+      expect(s.context.refs.peek<CampusImage>('img_1')!.source, '寒假放假安排');
+    });
+
+    test('页眉、页脚、导航里的图和标志、二维码不写', () async {
+      final s = _setup(extraPages: {
+        'http://zz.ruc.edu.cn/a.htm': '<html><body><div class="headerBg"><img src="/images/banner.jpg"></div>'
+            '<nav><img src="/images/nav.jpg"></nav><div class="content"><p>${'正文' * 30}</p>'
+            '<img src="/images/2026/pic.jpg"><img src="/images/logo2.png"></div>'
+            '<div class="foot-link"><img src="/images/code.jpg"></div></body></html>',
+      });
+      final out = await _open(s, 'http://zz.ruc.edu.cn/a.htm');
+      expect(RegExp(r'img_\d+').allMatches(out['content'] as String).length, 1);
+      expect(out['content'], contains('[图 img_1 pic]'));
+    });
+
+    test('读 img_：取回图片，长图切段附给模型；门户上的图照样取', () async {
+      final s = _setup(
+        portal: [_notice(9, '寒假放假安排', DateTime(2026, 11, 28))],
+        detail: (id) async => detail(id, body),
+        files: {'https://my.ruc.edu.cn/upload/2026/a.png': ('image/png', png)},
+        images: _Images(true),
+      );
+      await _call(s.box, 'campus_search', {'query': '放假'});
+      await _read(s.box, {'target': 'n_1'});
+      final run = await s.box.run(const ToolCall(id: 'r', name: 'campus_read', arguments: '{"target":"img_1"}'));
+      final out = jsonDecode(run.content) as Map<String, dynamic>;
+      expect(out['image'], contains('切成 3 段'));
+      expect(out['size'], '800×4000');
+      final shots = run.output!.images;
+      expect(shots, hasLength(3));
+      expect(shots.first.source, '寒假放假安排');
+      expect(shots.first.piece, '第 1/3 段');
+      expect(img.decodeJpg(shots.first.jpeg)!.width, 800);
+      expect(run.output!.items['img_1'], isA<PageItem>());
+      expect(s.box.topic(const ToolCall(id: 'r', name: 'campus_read', arguments: '{"target":"img_1"}')),
+          isA<CampusImageTopic>().having((t) => t.title, 'title', 'a'));
+    });
+
+    test('写在页面里的图（data: 地址）也给编号，读时不下载；回来的类型不是图片的照样解码', () async {
+      final small = img.encodePng(img.Image(width: 60, height: 60)..clear(img.ColorRgb8(0, 0, 0)));
+      final s = _setup(
+        portal: [_notice(9, '寒假放假安排', DateTime(2026, 11, 28))],
+        detail: (id) async => detail(
+            id,
+            '<p>见下图。</p><p><img src="data:image/png;base64,${base64Encode(small)}"></p>'
+            '<p><img src="/s.gif" data-original="/upload/real.png"></p>'),
+        files: {'https://my.ruc.edu.cn/upload/real.png': ('application/octet-stream', small)},
+        images: _Images(true),
+      );
+      await _call(s.box, 'campus_search', {'query': '放假'});
+      final page = await _read(s.box, {'target': 'n_1'});
+      expect(page['content'], contains('[图 img_1]'));
+      expect(page['content'], contains('[图 img_2 real]'));
+      final inline = await s.box.run(const ToolCall(id: 'a', name: 'campus_read', arguments: '{"target":"img_1"}'));
+      expect(inline.output!.images, hasLength(1));
+      final lazy = await s.box.run(const ToolCall(id: 'b', name: 'campus_read', arguments: '{"target":"img_2"}'));
+      expect(lazy.output!.images, hasLength(1));
+      expect(s.fetched.map((u) => u.path), isNot(contains('/s.gif')));
+    });
+
+    test('正文块外面的页面框架不算：正文所在的大块叫 top-main 也照样给编号', () async {
+      final s = _setup(extraPages: {
+        'http://grs.ruc.edu.cn/info/1/1.htm': '<html><body><div class="top-main"><div id="vsb_content">'
+            '<p>${'正文' * 30}</p><p><img src="/__local/0/F8/14/C75BCF27CF2DA1C4FD607A05684_863253B6_B972D.jpg" width="500"></p>'
+            '</div></div></body></html>',
+      });
+      final out = await _open(s, 'http://grs.ruc.edu.cn/info/1/1.htm');
+      expect(out['mode'], '正文');
+      // 长编号似的文件名不写。
+      expect(out['content'], contains('[图 img_1]'));
+    });
+
+    test('当前模型看不了图：不取图，交给用户看', () async {
+      final s = _setup(
+        portal: [_notice(9, '寒假放假安排', DateTime(2026, 11, 28))],
+        detail: (id) async => detail(id, body),
+        images: _Images(false),
+      );
+      await _call(s.box, 'campus_search', {'query': '放假'});
+      await _read(s.box, {'target': 'n_1'});
+      final out = await _read(s.box, {'target': 'img_1'});
+      expect(out['open_only'], contains('当前模型看不了图片'));
+      expect(out['open_only'], contains('[img_1]'));
+      expect(s.fetched.where((u) => u.path.endsWith('.png')), isEmpty);
+    });
+
+    test('取回来的不是图片（跳到了登录页）：不交出内容，说明原因', () async {
+      final s = _setup(
+        portal: [_notice(9, '寒假放假安排', DateTime(2026, 11, 28))],
+        detail: (id) async => detail(id, body),
+        files: {'https://my.ruc.edu.cn/upload/2026/a.png': ('text/html', utf8.encode('<html>登录</html>'))},
+        images: _Images(true),
+      );
+      await _call(s.box, 'campus_search', {'query': '放假'});
+      await _read(s.box, {'target': 'n_1'});
+      final out = await _read(s.box, {'target': 'img_1'});
+      expect(out['error'], contains('不是图片'));
     });
   });
 
@@ -793,4 +927,14 @@ void main() {
     await Future.wait(tasks);
     expect(peak, 2);
   });
+}
+
+class _Images implements ImageSupport {
+  _Images(this.sends);
+
+  @override
+  final bool sends;
+
+  @override
+  void rejected() => throw StateError('campus_read 不会记这个');
 }

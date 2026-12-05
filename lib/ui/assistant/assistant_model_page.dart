@@ -1,10 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
 
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../agent/campus/images.dart';
 import '../../agent/chat.dart';
 import '../../agent/llm_client.dart';
 import '../../agent/sse.dart';
@@ -23,10 +26,11 @@ import 'assistant_labels.dart';
 import 'assistant_settings_page.dart' show llmProviderName;
 import 'voice_widgets.dart' show voiceFailure;
 
-/// Remi › 模型：服务商、接口地址、API Key、模型，底部测试连接。
+/// Remi › 模型：服务商、接口地址、API Key、模型、图片理解，底部测试连接。
 ///
 /// 改了就存：选服务商、选模型时立刻存，输入框在离开这一页或测试连接前存。测试连接
-/// 同时识别一段内置的短录音，测的是语音输入此刻实际用的服务，两项结果分两行。
+/// 同时识别一段内置的短录音，测的是语音输入此刻实际用的服务；连上了再发一张写着数字
+/// 的小图检测图片理解，记下结果。各项结果分行。
 class AssistantModelPage extends ConsumerStatefulWidget {
   const AssistantModelPage({super.key, required this.initial});
 
@@ -60,6 +64,24 @@ class _TestNeedsResponses extends _Test {
 
 class _TestFailed extends _Test {
   const _TestFailed(this.message);
+  final String message;
+}
+
+/// 图片理解那一项的测试结果。
+sealed class _ImageTest {
+  const _ImageTest();
+}
+
+class _ImageOk extends _ImageTest {
+  const _ImageOk();
+}
+
+class _ImageNo extends _ImageTest {
+  const _ImageNo();
+}
+
+class _ImageFailed extends _ImageTest {
+  const _ImageFailed(this.message);
   final String message;
 }
 
@@ -97,6 +119,7 @@ class _ModelPageState extends ConsumerState<AssistantModelPage> {
   bool _testing = false;
   _Test? _result;
   _VoiceTest? _voiceResult;
+  _ImageTest? _imageResult;
 
   /// 从服务端拉到的模型清单。没拉过、或者拉失败了是空：那时模型那一行照填的显示。
   List<String>? _models;
@@ -200,6 +223,7 @@ class _ModelPageState extends ConsumerState<AssistantModelPage> {
       setState(() {
         _result = const _TestFailed('');
         _voiceResult = null;
+        _imageResult = null;
       });
       return;
     }
@@ -208,16 +232,16 @@ class _ModelPageState extends ConsumerState<AssistantModelPage> {
       _testing = true;
       _result = null;
       _voiceResult = null;
+      _imageResult = null;
     });
     await _notifier.save(_config);
     // 语音识别与对话同时测，结果分两行。测的是语音输入此刻实际发往的服务。
     final voice = _testVoice(ref.read(voiceConfigProvider).requireValue.resolve(_config));
+    final model = ref.read(chatModelFactoryProvider)(config);
     final watch = Stopwatch()..start();
     _Test result;
     try {
-      result = await testConnection(ref.read(chatModelFactoryProvider)(config))
-          ? _TestOk(watch.elapsedMilliseconds)
-          : const _TestNoTools();
+      result = await testConnection(model) ? _TestOk(watch.elapsedMilliseconds) : const _TestNoTools();
     } on Object catch (error) {
       // 测试连接要把任何失败原样告诉人：这一页存在的意义就是看清楚哪里不通。
       if (!mounted) return;
@@ -225,13 +249,57 @@ class _ModelPageState extends ConsumerState<AssistantModelPage> {
           ? _TestNeedsResponses(error.message)
           : _TestFailed(replyFailure(L10n.of(context), error));
     }
+    // 连上了才测图片理解；测出来的记下，对话里按它决定发不发图。
+    _ImageTest? imageResult;
+    if (result is _TestOk || result is _TestNoTools) {
+      final store = ref.read(imageInputStoreProvider);
+      try {
+        final sees = await testImageInput(model);
+        await store.set(config, sees ? ImageInput.supported : ImageInput.unsupported);
+        imageResult = sees ? const _ImageOk() : const _ImageNo();
+      } on Object catch (error) {
+        if (!mounted) return;
+        imageResult = _ImageFailed(replyFailure(L10n.of(context), error));
+      }
+    }
     final voiceResult = await voice;
     if (!mounted) return;
     setState(() {
       _testing = false;
       _result = result;
+      _imageResult = imageResult;
       _voiceResult = voiceResult;
     });
+  }
+
+  /// 手动改图片理解：检测不准时（服务端不报错却看不到图，或者反过来）由人自己定。
+  Future<void> _pickImageInput() async {
+    final l10n = L10n.of(context);
+    final store = ref.read(imageInputStoreProvider);
+    final config = _config.llm;
+    final current = store.of(config);
+    final picked = await showRucSheet<ImageInput>(
+      context: context,
+      builder: (context) => RucSheetFrame(
+        title: l10n.assistantSettingsImageInput,
+        children: [
+          for (final (i, option) in const [ImageInput.supported, ImageInput.unsupported].indexed)
+            RucSheetGroupItem(
+              first: i == 0,
+              last: i == 1,
+              child: RucSheetOption(
+                label: imageInputName(l10n, option),
+                selected: option == current,
+                onTap: () => Navigator.of(context).pop(option),
+              ),
+            ),
+        ],
+      ),
+    );
+    if (picked == null || !mounted) return;
+    await store.set(config, picked);
+    if (!mounted) return;
+    setState(() => _imageResult = null);
   }
 
   /// 识别内置的一段短录音（「明天有什么课」，1.4 秒）。
@@ -292,6 +360,23 @@ class _ModelPageState extends ConsumerState<AssistantModelPage> {
                       ),
                     null => const SizedBox.shrink(),
                   },
+                  if (_imageResult case final image?)
+                    Padding(
+                      padding: const EdgeInsets.only(top: Gap.xs),
+                      child: switch (image) {
+                        _ImageOk() => Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(Icons.check_rounded, size: 18, color: c.positive),
+                              const SizedBox(width: Gap.xs + 2),
+                              Expanded(child: Text(l10n.assistantTestImageOk, style: t.rowMeta.copyWith(color: c.positive))),
+                            ],
+                          ),
+                        _ImageNo() => Text(l10n.assistantTestImageNo, style: t.rowMeta.copyWith(color: c.warning)),
+                        _ImageFailed(:final message) =>
+                          Text(l10n.assistantTestImageFailed(message), style: t.rowMeta.copyWith(color: c.brand)),
+                      },
+                    ),
                   if (_voiceResult case final voice?)
                     Padding(
                       padding: const EdgeInsets.only(top: Gap.xs),
@@ -382,6 +467,14 @@ class _ModelPageState extends ConsumerState<AssistantModelPage> {
                 onTap: _pickModel,
               ),
               ),
+              SettingsHighlight(
+                searchKey: l10n.assistantSettingsImageInput,
+                child: RucFieldRow(
+                  label: l10n.assistantSettingsImageInput,
+                  value: imageInputName(l10n, ref.read(imageInputStoreProvider).of(_config.llm)),
+                  onTap: _pickImageInput,
+                ),
+              ),
             ],
           ),
         ],
@@ -420,6 +513,48 @@ Future<bool> testConnection(ChatModel model) async {
   }
   throw const LlmError('模型服务的回复没有结束就断开了');
 }
+
+/// 发一张写着随机两位数的小图，请模型只回答那个数：答对了返回真；答错了、或者服务端
+/// 以 400 拒收图片，返回假；别的错误抛出来。
+Future<bool> testImageInput(ChatModel model, {Random? random}) async {
+  final number = 10 + (random ?? Random()).nextInt(90);
+  final events = model.stream(
+    [
+      ChatMessage.attached([
+        const TextPart('这是一次连接测试。图片里写着一个两位数，只回答这个数字。'),
+        ImagePart('data:image/png;base64,${base64Encode(numberImage(number))}'),
+      ]),
+    ],
+    const [],
+    // 测试不会被中途停下。
+    cancelled: Completer<void>().future,
+  );
+  final text = StringBuffer();
+  try {
+    await for (final event in events) {
+      switch (event) {
+        case TextDelta(text: final piece):
+          text.write(piece);
+        case TurnEnd():
+          return text.toString().contains('$number');
+        case ReasoningDelta() || ToolCallsBegun():
+          break;
+      }
+    }
+  } on LlmError catch (error) {
+    // 同一个服务刚刚连通，这次只多了一张图：400 就是不收图片。
+    if (error.status == 400) return false;
+    rethrow;
+  }
+  throw const LlmError('模型服务的回复没有结束就断开了');
+}
+
+/// 图片理解的取值在界面上的叫法。
+String imageInputName(L10n l10n, ImageInput value) => switch (value) {
+      ImageInput.supported => l10n.assistantImageInputYes,
+      ImageInput.unsupported => l10n.assistantImageInputNo,
+      ImageInput.unknown => l10n.assistantImageInputUnknown,
+    };
 
 /// 一行输入：左边名字，右边输入框（等宽字），可带一个尾巴（显示 API Key）。
 class SettingsInputRow extends StatelessWidget {

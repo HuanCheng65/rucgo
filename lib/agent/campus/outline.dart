@@ -18,6 +18,9 @@ abstract interface class OutlineRefs {
 
   /// 一块的编号：菜单 `mn_`，其余 `b_`。
   String block(String prefix, List<int> path, String label);
+
+  /// 一张图的编号 `img_`。[label] 是说明文字或文件名，可能为空。
+  String image(Uri url, String label);
 }
 
 const _blockTags = {
@@ -135,10 +138,14 @@ class Outliner {
   static const _sameMenu = 0.8;
 
   final _seen = <String, Element>{};
+
+  /// 正在写的那个元素：认装饰图时只看它里面的祖先，它外面的页面框架不算。
+  Element? _root;
   final _menus = <(String, Set<String>)>[];
   final _hasBlock = Expando<bool>();
 
   List<TextLine> outline(Element root) {
+    _root = root;
     final lines = _node(root, rootPath);
     if (lines.isEmpty) return lines;
     final min = lines.map((l) => l.depth).reduce((a, b) => a < b ? a : b);
@@ -163,37 +170,92 @@ class Outliner {
     return '[$text]($id${hint.isEmpty ? '' : ' $hint'})';
   }
 
-  String _image(Element img) {
-    final alt = clean(img.attributes['alt'] ?? '');
-    if (alt.isNotEmpty) return ' [图 $alt] ';
-    var inHeading = false;
-    for (Element? p = img.parent; p != null; p = p.parent) {
-      if (RegExp(r'^h[1-6]$').hasMatch(p.localName ?? '')) inHeading = true;
+  /// 一张图写成 `[图 img_3 说明 宽×高]`，能用 campus_read 读编号看图。说明取 alt、title，
+  /// 没有就取文件名（长编号似的文件名不写）；宽高是页面上写明的。装饰性的图（见
+  /// [_decorative]）不写。[inLink] 为真时不带方括号，免得和链接的方括号套在一起。
+  String _image(Element img, {bool inLink = false}) {
+    if (_decorative(img)) return '';
+    // 整页大纲里链接上的图（轮播、图片入口）只是入口的样子，给编号只添乱：照旧只写 alt。
+    if (fold && inLink) {
+      final alt = clean(img.attributes['alt'] ?? '');
+      return alt.isEmpty ? '' : ' 图 $alt ';
     }
-    if (!inHeading) return '';
-    final file = (img.attributes['src'] ?? '').split('/').last.replaceFirst(RegExp(r'\.\w+$'), '');
-    return file.isEmpty ? '' : ' [图 $file] ';
+    // 懒加载的图 src 里是占位图，真图在 data-original、data-src 里。
+    final src = (img.attributes['data-original'] ?? img.attributes['data-src'] ?? img.attributes['src'] ?? '').trim();
+    final alt = clean(img.attributes['alt'] ?? img.attributes['title'] ?? '');
+    // 富文本编辑器常把图直接写成 data: 地址，照样给编号，读的时候不用下载。
+    Uri? url;
+    if (src.isNotEmpty) {
+      try {
+        url = base.resolve(src);
+      } on FormatException {
+        url = null;
+      }
+    }
+    if (url == null) return alt.isEmpty ? '' : (inLink ? ' 图 $alt ' : ' [图 $alt] ');
+    final file = url.scheme == 'data' ? '' : url.pathSegments.lastOrNull?.replaceFirst(RegExp(r'\.\w+$'), '') ?? '';
+    final label = alt.isNotEmpty ? alt : (RegExp(r'^[0-9a-fA-F_]{16,}$|^\d{8,}').hasMatch(file) ? '' : file);
+    final id = refs.image(url, label);
+    final w = _pixels(img, 'width');
+    final h = _pixels(img, 'height');
+    final text = ['图 $id', if (label.isNotEmpty) label, if (w != null && h != null) '$w×$h'].join(' ');
+    return inLink ? ' $text ' : ' [$text] ';
   }
 
-  String _inline(Element el) {
+  /// 小于这么多像素（页面上写明的宽或高）的图当作图标。
+  static const _iconSize = 50;
+
+  /// 页面框架上的类名、编号：页眉、页脚、导航、标志。只认整个词或词头（`header`、
+  /// `headerBg`、`foot-link`、`fd-logo`），不认 `topic` 这种碰巧以它开头的词。
+  static final _chrome = RegExp(r'^(header|head|footer|foot|fd|nav|navbar|menu|logo|top|topbar)([-_A-Z0-9]|$)');
+
+  /// 文件名里带这些的是标志、图标、二维码。
+  static final _chromeFile = RegExp(r'logo|icon|qrcode|erweima', caseSensitive: false);
+
+  /// 装饰性的图：写明了很小的尺寸（图标、分隔线），文件名一看就是标志、图标、二维码，
+  /// 或者在导航、页眉、页脚里。
+  bool _decorative(Element img) {
+    final w = _pixels(img, 'width');
+    final h = _pixels(img, 'height');
+    if ((w != null && w < _iconSize) || (h != null && h < _iconSize)) return true;
+    final src = img.attributes['src'] ?? '';
+    if (_chromeFile.hasMatch(src.split('/').last)) return true;
+    for (Element? p = img.parent; p != null; p = p.parent) {
+      if (const {'nav', 'header', 'footer'}.contains(p.localName)) return true;
+      if ([...p.classes, if (p.id.isNotEmpty) p.id].any(_chrome.hasMatch)) return true;
+      if (identical(p, _root)) break;
+    }
+    return false;
+  }
+
+  /// 页面上写明的宽或高（属性或行内样式里的 px），没写为空。
+  static int? _pixels(Element img, String side) {
+    final attr = img.attributes[side]?.trim();
+    if (attr != null && RegExp(r'^\d+(px)?$').hasMatch(attr)) return int.parse(attr.replaceAll('px', ''));
+    final style = img.attributes['style'] ?? '';
+    final m = RegExp('(?:^|[;\\s])$side\\s*:\\s*(\\d+)px').firstMatch(style);
+    return m == null ? null : int.parse(m[1]!);
+  }
+
+  String _inline(Element el, {bool inLink = false}) {
     final b = StringBuffer();
     for (final n in el.nodes) {
       if (n is Text) {
         b.write(n.text);
       } else if (n is Element) {
         if (_isLink(n)) {
-          final t = clean(_inline(n));
+          final t = clean(_inline(n, inLink: true));
           if (t.isNotEmpty) b.write(' ${_linkLine(n, t)} ');
         } else if (n.localName == 'img') {
-          b.write(_image(n));
+          b.write(_image(n, inLink: inLink));
         } else if (n.localName == 'br') {
           b.write(' / ');
         } else if (_inlineTags.contains(n.localName)) {
           // 行内的排版标签不加空格：Word 转来的正文常把一个词拆进好几个 span（「202」「5」），
           // 加了空格就成了「202 5 年」。
-          b.write(_inline(n));
+          b.write(_inline(n, inLink: inLink));
         } else {
-          b.write(' ${_inline(n)} ');
+          b.write(' ${_inline(n, inLink: inLink)} ');
         }
       }
     }
@@ -202,8 +264,13 @@ class Outliner {
 
   List<TextLine> _node(Element el, List<int> path) {
     final tag = el.localName ?? '';
+    // 和段落并列的图（不在哪一段文字里）单独一行。
+    if (tag == 'img') {
+      final t = clean(_image(el));
+      return t.isEmpty ? const [] : [TextLine(t)];
+    }
     if (_isLink(el)) {
-      final t = clean(_inline(el));
+      final t = clean(_inline(el, inLink: true));
       return t.isEmpty ? const [] : [TextLine(_linkLine(el, t))];
     }
     if (!_blocky(el)) {

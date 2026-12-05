@@ -458,6 +458,27 @@ void main() {
     expect(find.textContaining('该模型需通过 Responses 接口调用工具，暂不支持'), findsOneWidget);
   });
 
+  testWidgets('设置页：测试连接顺带测图片理解并记下；图片理解可以手动改', (tester) async {
+    final model = ScriptedModel([
+      [calls([('t', 'ping', {})])],
+    ])..rejectsImages = true;
+    await _show(tester, const AssistantSettingsPage(), model: model);
+    await _open(tester, '模型');
+    expect(find.text('未检测'), findsOneWidget);
+    await tester.tap(find.text('测试连接'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('不支持图片理解，网页中的图片需自行查看'), findsOneWidget);
+    expect(find.text('不支持'), findsOneWidget);
+    await _open(tester, '图片理解');
+    await tester.tap(find.text('支持').last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('支持'), findsOneWidget);
+    expect(find.text('不支持图片理解，网页中的图片需自行查看'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('设置页：模型只回文字时说明不支持工具调用', (tester) async {
     final model = ScriptedModel([
       [const TextDelta('你好'), done],

@@ -119,10 +119,15 @@ class AgentFinished extends AgentEvent {
 ///
 /// 同一轮里的几个调用并行执行，同一站点的由 [ToolBox] 排队。
 class AgentLoop {
-  AgentLoop({required this.model, required this.tools, this.maxRounds = 100, this.compact});
+  AgentLoop({required this.model, required this.tools, this.maxRounds = 100, this.compact, this.images});
 
   final ChatModel model;
   final ToolBox tools;
+
+  /// 当前模型能不能看图。历史里的图（工具读到的，见 [ToolOutput.images]）只在发出时按
+  /// 它去掉，历史本身不动：存下的字节不变，换回能看图的模型时图还在。为空时一律照发、
+  /// 被拒也不重发。
+  final ImageSupport? images;
 
   /// 调工具的轮数上限，到了就收尾。
   final int maxRounds;
@@ -150,11 +155,17 @@ class AgentLoop {
     AgentLimit? limit;
     // 上一轮每个调用（工具名＋参数）连着出现了几轮。
     var streaks = <String, int>{};
+    // 这一问里带图的请求被拒过：之后都不发图。
+    var withheld = false;
+    // 这一轮是去掉图片后的重发：成功了就记下这个模型看不了图。
+    var retryingWithoutImages = false;
     for (var round = 0;; round++) {
       final closing = limit != null;
+      final sendImages = !withheld && (images?.sends ?? true);
+      final sent = sendImages ? working : [for (final m in working) m.withoutImages()];
       final request = switch (limit) {
-        null => working,
-        final limit => [...working, ChatMessage.user(_closingNote(limit))],
+        null => sent,
+        final limit => _withNote(sent, _closingNote(limit)),
       };
       final text = StringBuffer();
       // 推理过程交给界面显示，也留进历史，按服务的要求发回去。
@@ -192,6 +203,19 @@ class AgentLoop {
         yield const AgentFinished(stopped: true);
         return;
       } on LlmError catch (error) {
+        // 带图的请求还什么都没收到就被以 400 拒绝：多半是这个模型不收图片。去掉图片重发
+        // 这一轮；重发成功才记下它看不了图，重发也失败的照常报那次的错。
+        if (images != null &&
+            sendImages &&
+            !received &&
+            error.status == 400 &&
+            !error.contextOverflow &&
+            request.any((m) => m.images > 0)) {
+          withheld = true;
+          retryingWithoutImages = true;
+          round--;
+          continue;
+        }
         // 这一轮还什么都没收到就因超长被拒：压缩以后重发这一轮。已经收到了东西（界面
         // 上有了字）的不重发，照常报错。
         final compact = this.compact;
@@ -214,6 +238,10 @@ class AgentLoop {
       }
       if (end == null) throw const LlmError('模型服务的回复没有结束就断开了');
       compacted = false;
+      if (retryingWithoutImages) {
+        retryingWithoutImages = false;
+        images!.rejected();
+      }
 
       // 收尾轮不许调工具；服务端不认 `none` 照样给了调用的，也不执行，说过的话就
       // 是回答。
@@ -304,9 +332,12 @@ class AgentLoop {
         yield const AgentFinished(stopped: true);
         return;
       }
+      // 工具读到的图附在全部结果后面的一条消息里：结果之间不能插别的消息。
+      final shots = [for (final call in unique) ...?runs[call.id]!.output?.images];
       final committed = [
         ChatMessage.assistant(text.toString(), toolCalls: calls, reasoning: reasoning.toString()),
         for (final call in calls) ChatMessage.tool(callId: call.id, content: runs[sameAs[call.id] ?? call.id]!.content),
+        if (shots.isNotEmpty) ChatMessage.attached(imageParts(shots)),
       ];
       working.addAll(committed);
       yield AgentCommitted(committed, usage: end.usage);
@@ -317,6 +348,14 @@ class AgentLoop {
       }
     }
   }
+
+  /// 收尾轮的请求：末尾补上那句话。末尾已经是一条用户身份的消息（附图的那条）时并进
+  /// 它里面：两条用户消息相连，DeepSeek 的推理模型报 400。
+  static List<ChatMessage> _withNote(List<ChatMessage> messages, String note) => switch (messages.last) {
+        final ChatMessage last when last.attached =>
+          [...messages.take(messages.length - 1), ChatMessage.attached([...last.parts, TextPart(note)])],
+        _ => [...messages, ChatMessage.user(note)],
+      };
 
   /// 收尾轮附在请求末尾的那句话。只随这一次请求发出，不记进历史。
   String _closingNote(AgentLimit limit) {
@@ -329,6 +368,14 @@ class AgentLoop {
         '请根据上面已经查到的内容回答用户的问题，并说明还有哪些没有查到、为什么。';
   }
 }
+
+/// 工具读到的图写成附图消息的各段：每张先一句说明（编号、来源，不是用户发的），再是图。
+List<ChatPart> imageParts(List<ToolImage> shots) => [
+      for (final s in shots) ...[
+        TextPart('以下是 App 附上的 ${s.id} 图片${s.piece ?? ''}（来自「${s.source}」），不是用户发的。'),
+        ImagePart('data:image/jpeg;base64,${base64Encode(s.jpeg)}'),
+      ],
+    ];
 
 /// 认同一个调用的键：工具名加参数。参数能解析就按键排序后重新编码，只是写法不同
 /// 的算同一个；解析不了的照原文比。不做规范化（那可能要取数）。

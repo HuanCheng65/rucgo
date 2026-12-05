@@ -38,6 +38,11 @@ String? refusal(Uri url) {
   if (blockedHosts[host] case final String what) {
     return '$host 是$what，要登录的业务系统，助手不读它的网页。这类信息用对应的工具查；工具查不到的，在提到这一页的句末标上它的编号，用户点标注就能打开。';
   }
+  return sideEffect(url);
+}
+
+/// [url] 看起来会改动什么时的原因（写给模型），否则为空。
+String? sideEffect(Uri url) {
   final rest = '${url.path}?${url.query}';
   if (_sideEffect.hasMatch(rest)) {
     return '这个链接看起来会改动什么（退出登录、删除、提交、取消、确认、申请一类），助手不打开它。需要的话请用户自己去操作。';

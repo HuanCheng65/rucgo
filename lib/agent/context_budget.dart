@@ -68,12 +68,16 @@ int estimateTokens(String text) {
   return wide + (narrow + 3) ~/ 4;
 }
 
+/// 一张图按这么多 token 算。图片的长边缩到 1568 以内再发，按各家的算法这样一张在
+/// 一千到三千多之间（Qwen-VL 每 28×28 像素一个，1568×1568 约 3136），取偏大的。
+const imageTokens = 3200;
+
 /// 估几条消息发出去有多长。[withReasoning] 与 [LlmConfig.echoesReasoning] 一致：推理
-/// 过程只在发回去时才算。
+/// 过程只在发回去时才算。图片按张数算，不按 base64 的长度：那样一张就要算成十几万。
 int estimateMessages(List<ChatMessage> messages, {required bool withReasoning}) {
   var total = 0;
   for (final m in messages) {
-    total += estimateTokens(jsonEncode(m.toJson(withReasoning: withReasoning)));
+    total += estimateTokens(jsonEncode(m.withoutImages().toJson(withReasoning: withReasoning))) + m.images * imageTokens;
   }
   return total;
 }
@@ -110,12 +114,12 @@ int estimateHistory({
 }
 
 /// 把历史切成要压的较早部分与原样留下的最近 [keep] 问。从用户消息处切：一问从一条
-/// 用户消息开始，工具调用与它的结果、ask_user 与用户的回答都在同一问里，切不开。
-/// 没有比最近 [keep] 问更早的东西时为空。
+/// 用户消息开始，工具调用与它的结果、ask_user 与用户的回答、App 附的图都在同一问
+/// 里，切不开。没有比最近 [keep] 问更早的东西时为空。
 ({List<ChatMessage> older, List<ChatMessage> recent})? splitHistory(List<ChatMessage> history, {int keep = keptQuestions}) {
   final starts = [
     for (final (i, m) in history.indexed)
-      if (m.role == ChatRole.user) i,
+      if (m.role == ChatRole.user && !m.attached) i,
   ];
   if (starts.length <= keep) return null;
   final cut = starts[starts.length - keep];
@@ -147,6 +151,8 @@ String renderTranscript(List<ChatMessage> messages) {
     switch (m.role) {
       case ChatRole.system:
         continue;
+      case ChatRole.user when m.attached:
+        out.writeln('[App 附上的图片，图片略]\n${m.content}\n');
       case ChatRole.user:
         out.writeln('[用户]\n${m.content}\n');
       case ChatRole.assistant:

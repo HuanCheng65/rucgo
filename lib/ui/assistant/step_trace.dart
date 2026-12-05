@@ -409,6 +409,7 @@ class _Entry extends StatelessWidget {
 
   static IconData _icon(StepView step) => switch (step.topic) {
         CampusSearchTopic() => Icons.search_rounded,
+        CampusImageTopic() => Icons.image_outlined,
         CampusReadTopic() => switch (step.run?.output?.items[_readId(step)]) {
             PageItem(page: CampusPage(attachment: true)) => Icons.description_outlined,
             _ => Icons.article_outlined,

@@ -34,11 +34,59 @@ class ToolCall {
 
 enum ChatRole { system, user, assistant, tool }
 
+/// 一条消息里的一段：文字或图片。只有 App 附图的那条（[ChatMessage.attached]）分段。
+sealed class ChatPart {
+  const ChatPart();
+
+  Map<String, Object?> toJson();
+
+  static ChatPart fromJson(Map<String, dynamic> json) => switch (json['type']) {
+        'text' => TextPart(json['text'] as String),
+        'image_url' => ImagePart((json['image_url'] as Map<String, dynamic>)['url'] as String),
+        final type => throw FormatException('消息里有认不出的一段：$type'),
+      };
+}
+
+class TextPart extends ChatPart {
+  const TextPart(this.text);
+
+  final String text;
+
+  @override
+  Map<String, Object?> toJson() => {'type': 'text', 'text': text};
+}
+
+/// 一张图，[url] 是 `data:image/jpeg;base64,…`。
+class ImagePart extends ChatPart {
+  const ImagePart(this.url);
+
+  final String url;
+
+  @override
+  Map<String, Object?> toJson() => {
+        'type': 'image_url',
+        'image_url': {'url': url},
+      };
+}
+
 class ChatMessage {
-  const ChatMessage._(this.role, this.content, {this.toolCalls = const [], this.toolCallId, this.reasoning = ''});
+  const ChatMessage._(
+    this.role,
+    this.content, {
+    this.toolCalls = const [],
+    this.toolCallId,
+    this.reasoning = '',
+    this.parts = const [],
+  });
 
   const ChatMessage.system(String content) : this._(ChatRole.system, content);
   const ChatMessage.user(String content) : this._(ChatRole.user, content);
+
+  /// App 附图的一条：工具读到的图片，补在工具结果后面（工具结果只能是文字）；设置页
+  /// 测试看图能力时也用它发那张小图。以用户的身份发出，但不是用户说的话，文字段里写明
+  /// 了；切分对话、算「一问」时不算它。
+  ChatMessage.attached(List<ChatPart> parts)
+      : this._(ChatRole.user, [for (final p in parts) if (p is TextPart) p.text].join('\n'), parts: parts);
 
   /// 模型的一次回复：一段话，或者一组工具调用，或者两者都有。思考模式的模型还带着
   /// 这一次的推理过程 [reasoning]。
@@ -50,6 +98,8 @@ class ChatMessage {
       : this._(ChatRole.tool, content, toolCallId: callId);
 
   final ChatRole role;
+
+  /// 文字。分段的消息是各文字段连起来。
   final String content;
   final List<ToolCall> toolCalls;
   final String? toolCallId;
@@ -57,11 +107,35 @@ class ChatMessage {
   /// 模型这一次回复的推理过程，没有就是空串。
   final String reasoning;
 
-  /// [withReasoning] 为真时带上推理过程（有的话）。
+  /// 分段的内容，只有 [ChatMessage.attached] 有；其余为空，内容就是 [content]。
+  final List<ChatPart> parts;
+
+  /// App 附图的那条，见 [ChatMessage.attached]。
+  bool get attached => parts.isNotEmpty;
+
+  /// 带着几张图。
+  int get images => parts.whereType<ImagePart>().length;
+
+  /// 去掉图片的样子：模型看不了图时发它。图片的位置换成一句说明，文字段原样。
+  ChatMessage withoutImages() => images == 0
+      ? this
+      : ChatMessage.attached([
+          for (final p in parts) p is ImagePart ? const TextPart(imageWithheld) : p,
+        ]);
+
+  /// 模型看不了图时，图片的位置写的那句话。
+  static const imageWithheld = '（当前模型看不了图片，这张图没有附上。要用户自己看时，在句末标上它的编号。）';
+
+  /// [withReasoning] 为真时带上推理过程（有的话）。带图的那条 content 是分段的数组，
+  /// 只有文字的那条照常是一个字符串（有的服务不收数组）。
   Map<String, Object?> toJson({bool withReasoning = false}) => {
         'role': role.name,
         // 只有工具调用、没有正文的回复，content 按规范给 null；有的服务不收空串。
-        'content': role == ChatRole.assistant && content.isEmpty && toolCalls.isNotEmpty ? null : content,
+        'content': images > 0
+            ? [for (final p in parts) p.toJson()]
+            : role == ChatRole.assistant && content.isEmpty && toolCalls.isNotEmpty
+                ? null
+                : content,
         if (toolCalls.isNotEmpty) 'tool_calls': [for (final c in toolCalls) c.toJson()],
         'tool_call_id': ?toolCallId,
         if (withReasoning && reasoning.isNotEmpty) 'reasoning_content': reasoning,
@@ -69,13 +143,20 @@ class ChatMessage {
 
   /// 读存下的一条（`toJson(withReasoning: true)` 写的）：自动任务的对话存在本机，下一次
   /// 唤醒原样接着发，前缀缓存才命中。
-  factory ChatMessage.fromJson(Map<String, dynamic> json) => ChatMessage._(
-        ChatRole.values.byName(json['role'] as String),
-        json['content'] as String? ?? '',
-        toolCalls: [for (final c in json['tool_calls'] as List? ?? const []) ToolCall.fromJson(c as Map<String, dynamic>)],
-        toolCallId: json['tool_call_id'] as String?,
-        reasoning: json['reasoning_content'] as String? ?? '',
-      );
+  factory ChatMessage.fromJson(Map<String, dynamic> json) {
+    final role = ChatRole.values.byName(json['role'] as String);
+    if (json['content'] case final List<dynamic> parts) {
+      if (role != ChatRole.user) throw FormatException('只有 App 附图的那条消息是分段的，这条是 ${role.name}');
+      return ChatMessage.attached([for (final p in parts) ChatPart.fromJson(p as Map<String, dynamic>)]);
+    }
+    return ChatMessage._(
+      role,
+      json['content'] as String? ?? '',
+      toolCalls: [for (final c in json['tool_calls'] as List? ?? const []) ToolCall.fromJson(c as Map<String, dynamic>)],
+      toolCallId: json['tool_call_id'] as String?,
+      reasoning: json['reasoning_content'] as String? ?? '',
+    );
+  }
 }
 
 /// 发给模型的一个工具的说明。

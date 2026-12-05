@@ -10,6 +10,7 @@ class ScriptedModel implements ChatModel {
   ScriptedModel(this.script);
 
   final List<List<ChatDelta>> script;
+  var _rejected = 0;
   final requests = <List<ChatMessage>>[];
 
   /// 每次请求带的工具数与 `tool_choice`，与 [requests] 一一对应。
@@ -21,6 +22,9 @@ class ScriptedModel implements ChatModel {
 
   /// 这几次请求（从 0 数）一上来就因超长被拒，不消耗剧本。
   final overflowAt = <int>{};
+
+  /// 为真时带图的请求一上来就以 400 被拒（看不了图的模型），不消耗剧本。
+  bool rejectsImages = false;
 
   /// 给了就在第一段正文（或 [holdWhen] 认的那种）之后停住，等它完成再往下。
   Completer<void>? hold;
@@ -40,7 +44,11 @@ class ScriptedModel implements ChatModel {
     if (overflowAt.contains(requests.length - 1)) {
       throw const LlmError('too long', code: 'context_length_exceeded');
     }
-    final turn = script[requests.length - 1 - overflowAt.where((i) => i < requests.length - 1).length];
+    if (rejectsImages && messages.any((m) => m.images > 0)) {
+      _rejected++;
+      throw const LlmError('unknown variant `image_url`, expected `text`', status: 400);
+    }
+    final turn = script[requests.length - 1 - _rejected - overflowAt.where((i) => i < requests.length - 1).length];
     var stopped = false;
     unawaited(cancelled.then((_) => stopped = true));
     for (final delta in turn) {

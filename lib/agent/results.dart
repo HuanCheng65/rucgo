@@ -3,6 +3,8 @@
 /// 这里只放数据与标识，不放文字：界面上的话一律由界面层按 l10n 拼出来。
 library;
 
+import 'dart:typed_data';
+
 import '../systems/booking/booking.dart';
 import 'actions.dart';
 import 'views.dart';
@@ -90,6 +92,13 @@ class CampusSearchTopic extends StepTopic {
 /// 读学校网站上的一页、一个附件或目录里的一个单位。[title] 取不到（编号不对）时为空。
 class CampusReadTopic extends StepTopic {
   const CampusReadTopic(this.title);
+
+  final String? title;
+}
+
+/// 看网页里的一张图。[title] 是图的说明或所在页面的标题，取不到（编号不对）时为空。
+class CampusImageTopic extends StepTopic {
+  const CampusImageTopic(this.title);
 
   final String? title;
 }
@@ -273,6 +282,7 @@ class ToolOutput {
     this.missing = const {},
     this.cards = const [],
     this.items = const {},
+    this.images = const [],
   });
 
   /// 发回模型的那份，会编成 JSON。
@@ -288,6 +298,27 @@ class ToolOutput {
 
   /// 这次给了编号的数据，回答里的组件标签按编号引用（见 views.dart）。
   final Map<String, ViewItem> items;
+
+  /// 要给模型看的图。工具结果只能是文字，图由对话循环附在结果后面的一条消息里（见
+  /// `AgentLoop`）。
+  final List<ToolImage> images;
+}
+
+/// 工具读到、要附给模型看的一张图。
+class ToolImage {
+  const ToolImage({required this.id, required this.source, required this.jpeg, this.piece});
+
+  /// 图的编号（img_ 开头）。
+  final String id;
+
+  /// 图从哪来：所在网页的标题。
+  final String source;
+
+  /// 缩过、转成 JPEG 的图。
+  final Uint8List jpeg;
+
+  /// 长图切成几段时，这是第几段（如「第 1/3 段」）；整张为空。
+  final String? piece;
 }
 
 // ---------------------------------------------------------------------------

@@ -78,6 +78,18 @@ abstract class WriteTool extends AgentTool {
       throw StateError('$name 要经授权关执行（ToolBox.run），不能直接调用 run');
 }
 
+/// 当前模型能不能看图（图片输入），按接口地址与模型记在设置里。
+///
+/// 没检测过的当作能看：真看不了的，带图的请求会被服务端以 400 拒绝，对话循环去掉图片
+/// 重发，成功了就记下（[rejected]）。
+abstract interface class ImageSupport {
+  /// 发不发图：能看或没检测过为真，记为看不了为假。
+  bool get sends;
+
+  /// 带图的请求被拒，去掉图片重发成功了：记下这个模型看不了图。
+  void rejected();
+}
+
 /// 一次执行能用的东西。
 class ToolContext {
   ToolContext({
@@ -95,6 +107,7 @@ class ToolContext {
     this.said = const [],
     this.words = const [],
     this.taskId,
+    this.images,
   })  : fillings = fillings ?? HallFillings(),
         repairs = repairs ?? RepairFillings(),
         tasks = tasks ?? MemoryTaskStore(),
@@ -139,6 +152,9 @@ class ToolContext {
 
   /// 在自动任务的对话里时，那个任务的编号（task_note、task_done 用）；别的对话为空。
   final String? taskId;
+
+  /// 当前模型能不能看图。为空时当作看不了：工具不去取图。
+  final ImageSupport? images;
 
   final DateTime now;
 

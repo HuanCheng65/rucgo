@@ -286,6 +286,7 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
     tasks: store,
     now: clock,
   );
+  final images = c.read(imageInputStoreProvider).support(llm);
   final box = ToolBox(
     tools,
     authorizer: authorizer,
@@ -299,9 +300,15 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
       said: [for (final w in task.instruction) w.text],
       words: task.instruction,
       taskId: task.id,
+      images: images,
     ),
   );
-  final loop = AgentLoop(model: model, tools: box, compact: (h, cancelled) => compactHistory(model, h, cancelled: cancelled));
+  final loop = AgentLoop(
+    model: model,
+    tools: box,
+    images: images,
+    compact: (h, cancelled) => compactHistory(model, h, cancelled: cancelled),
+  );
   final text = StringBuffer();
   final steps = <({String text, String? denied})>[];
   final calls = <String, (ToolCall, StepTopic)>{};

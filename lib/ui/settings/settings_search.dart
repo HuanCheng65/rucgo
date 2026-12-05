@@ -137,6 +137,7 @@ List<SettingsEntry> settingsIndex(L10n l10n, T Function<T>(ProviderListenable<T>
         l10n.assistantSettingsBaseUrl,
         l10n.assistantSettingsApiKey,
         l10n.assistantSettingsModel,
+        l10n.assistantSettingsImageInput,
       ]),
       ...page([...remi, l10n.assistantSettingsThinking], ThinkingPage.new,
           [for (final e in ThinkingEffort.values) thinkingName(l10n, e)]),

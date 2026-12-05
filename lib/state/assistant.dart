@@ -12,6 +12,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:shared_preferences/shared_preferences.dart' show SharedPreferencesWithCache;
 
 import '../l10n/l10n.dart';
 import '../agent/actions.dart';
@@ -230,6 +231,49 @@ final checkModelFactoryProvider = Provider<CheckModel Function(LlmConfig)>(
 final contextWindowProvider = Provider<Future<int?> Function(LlmConfig)>(
   (ref) => (config) => LlmClient(config).contextWindow(),
   name: 'contextWindow',
+);
+
+/// 一个模型能不能看图（图片输入）。
+enum ImageInput { unknown, supported, unsupported }
+
+/// 各模型能不能看图，按接口地址与模型记在设置里：设置页「测试连接」时检测、可以手动改；
+/// 对话里带图的请求被拒时记为不能（见 `AgentLoop`）。
+class ImageInputStore {
+  const ImageInputStore(this._prefs);
+
+  final SharedPreferencesWithCache _prefs;
+
+  static String _key(LlmConfig config) => 'assistant.imageInput.${config.baseUrl.trim()}|${config.model.trim()}';
+
+  ImageInput of(LlmConfig config) => switch (_prefs.getString(_key(config))) {
+        null => ImageInput.unknown,
+        final saved => ImageInput.values.firstWhere((v) => v.name == saved,
+            orElse: () => throw StateError('存的图片理解是「$saved」，不认得')),
+      };
+
+  Future<void> set(LlmConfig config, ImageInput value) =>
+      value == ImageInput.unknown ? _prefs.remove(_key(config)) : _prefs.setString(_key(config), value.name);
+
+  /// 交给对话循环与工具的那一份。
+  ImageSupport support(LlmConfig config) => _StoredImageSupport(this, config);
+}
+
+class _StoredImageSupport implements ImageSupport {
+  _StoredImageSupport(this._store, this._config);
+
+  final ImageInputStore _store;
+  final LlmConfig _config;
+
+  @override
+  bool get sends => _store.of(_config) != ImageInput.unsupported;
+
+  @override
+  void rejected() => unawaited(_store.set(_config, ImageInput.unsupported));
+}
+
+final imageInputStoreProvider = Provider<ImageInputStore>(
+  (ref) => ImageInputStore(ref.watch(preferencesProvider)),
+  name: 'imageInputStore',
 );
 
 /// 取服务端的模型清单。测试里换成假的。
@@ -1535,6 +1579,7 @@ class AssistantChat extends Notifier<ChatState> {
         }
       }
     }
+    final images = ref.read(imageInputStoreProvider).support(config);
     final box = _box = ToolBox(
       tools,
       authorizer: authorizer,
@@ -1553,11 +1598,13 @@ class AssistantChat extends Notifier<ChatState> {
         words: _words,
         tasks: ref.read(taskStoreProvider),
         taskId: task,
+        images: images,
       ),
     );
     final loop = AgentLoop(
       model: model,
       tools: box,
+      images: images,
       compact: (history, cancelled) => compactHistory(model, history, cancelled: cancelled),
     );
     yield* loop.run([system, ...state.history], cancelled: cancelled);
@@ -1853,7 +1900,10 @@ class AssistantChat extends Notifier<ChatState> {
     final done = step.finish(run);
     _replace(at, stepId, done);
     if (!done.failed) {
-      _unreported.add('用户在过程里重试了 ${step.call.name}（参数 ${step.call.arguments}），这次取到了，结果：${run.content}。');
+      // 读到的图只在对话循环里附给模型，这里附不上：说明一句，要看再读。
+      final images = run.output?.images.isNotEmpty ?? false;
+      _unreported.add('用户在过程里重试了 ${step.call.name}（参数 ${step.call.arguments}），这次取到了，结果：${run.content}。'
+          '${images ? '这次读到的图片没有附上，要看时再读一次它的编号。' : ''}');
     }
   }
 
