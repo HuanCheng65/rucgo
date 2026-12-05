@@ -61,6 +61,8 @@ final _site = <String, (String, String)>{
   Set<String> offline = const {},
   Set<String> down = const {},
   Map<String, String> rendered = const {},
+  Set<String> failingWords = const {},
+  List<String>? portalQueries,
 }) {
   final fetched = <Uri>[];
   final data = FakeData(
@@ -78,7 +80,13 @@ final _site = <String, (String, String)>{
       final f = _site[url.toString()] ?? (throw StateError('测试没有准备 $url'));
       return CampusResponse(url: url, status: 200, contentType: f.$2, bytes: _bytes(f.$1));
     },
-    onNotices: (q, rows) async => NoticePage(items: portal, total: portal.length),
+    onNotices: (q, rows) async {
+      // 门户只在标题里按字面子串匹配（不拆词，空格也算字面）。
+      portalQueries?.add(q.keyword);
+      if (failingWords.contains(q.keyword)) throw StateError('门户取「${q.keyword}」失败');
+      final hits = [for (final n in portal) if (n.title.contains(q.keyword)) n];
+      return NoticePage(items: hits.take(rows).toList(), total: hits.length);
+    },
     onDetail: detail,
     onCampusRender: (url) async {
       final html = rendered['$url'] ?? (throw StateError('浏览器里打开超时'));
@@ -98,6 +106,9 @@ Future<Map<String, dynamic>> _call(ToolBox box, String name, Map<String, Object?
   return jsonDecode(run.content) as Map<String, dynamic>;
 }
 
+List<Map<String, dynamic>> _group(Map<String, dynamic> out, String key) =>
+    ((out[key] as Map<String, dynamic>)['results'] as List).cast<Map<String, dynamic>>();
+
 Future<Map<String, dynamic>> _read(ToolBox box, Map<String, Object?> args) => _call(box, 'campus_read', args);
 
 /// 先读一页（网址要在对话里出现过）。
@@ -107,13 +118,13 @@ Future<Map<String, dynamic>> _open(({ToolBox box, ToolContext context, List<Uri>
   return _read(s.box, {'target': url, ...more});
 }
 
-Notice _notice(int id, String title, DateTime at, {Uri? external}) => Notice(
+Notice _notice(int id, String title, DateTime at, {Uri? external, bool pinned = false}) => Notice(
       id: id,
       articleId: id,
       title: title,
       org: '本科生院',
       publishedAt: at,
-      pinned: false,
+      pinned: pinned,
       read: true,
       external: external,
     );
@@ -183,17 +194,23 @@ void main() {
   });
 
   group('campus_search', () {
-    test('门户通知在前，网页带站名与 n_ 编号；与门户同题同日的网页去掉', () async {
+    test('门户与全站搜索分两组给，各带条数；网页带站名与 n_ 编号；与门户同题同日的网页去掉', () async {
       final s = _setup(portal: [
-        _notice(7, '高瓴人工智能学院2026年本科生综合类奖学金评审通知', DateTime(2026, 9, 15)),
+        _notice(7, '高瓴人工智能学院2026年本科生综合类奖学金评审通知', DateTime(2026, 9, 15), pinned: true),
       ]);
       final out = await _call(s.box, 'campus_search', {'query': '奖学金'});
-      final results = (out['results'] as List).cast<Map<String, dynamic>>();
-      expect(results.first, containsPair('site', '门户通知 · 本科生院'));
-      expect(results.first['id'], 'n_1');
-      expect(results.where((r) => r['title'] == '高瓴人工智能学院2026年本科生综合类奖学金评审通知'), hasLength(1));
-      expect(results, hasLength(6));
-      expect(results[1], containsPair('site', '中国人民大学高瓴人工智能学院'));
+      final portal = _group(out, 'portal');
+      final web = _group(out, 'web');
+      expect(out.containsKey('results'), isFalse);
+      expect(out['portal'], containsPair('count', 1));
+      expect(portal.single, containsPair('site', '本科生院'));
+      expect(portal.single, containsPair('pinned', true));
+      expect(portal.single['id'], 'n_1');
+      expect(web.where((r) => r['title'] == '高瓴人工智能学院2026年本科生综合类奖学金评审通知'), isEmpty);
+      expect(out['web'], containsPair('count', 5));
+      expect(web, hasLength(5));
+      expect(web.first, containsPair('site', '中国人民大学高瓴人工智能学院'));
+      expect(web.first.containsKey('pinned'), isFalse);
       expect(out['view'], '<list refs="n_1 n_2 n_3 n_4 n_5"/>');
       expect(s.context.refs.peek<CampusPage>('n_2')!.url.host, 'ai.ruc.edu.cn');
       // 搜索结果的网址记为可读。
@@ -202,9 +219,10 @@ void main() {
 
     test('site 用目录里的站点编号，新旧两站都搜，不再搜门户', () async {
       final s = _setup();
-      await _call(s.box, 'campus_search', {'query': '奖学金', 'site': 'ai'});
+      final out = await _call(s.box, 'campus_search', {'query': '奖学金', 'site': 'ai'});
       final ids = {for (final u in s.fetched) u.queryParameters['siteID']};
       expect(ids, {'9c8735631eaa4673aa1fdccfeb5674b5', '899f394ab4dd4a3eb491dae626e7d6ad'});
+      expect(out.containsKey('portal'), isFalse);
     });
 
     test('不在全站搜索里的单位：说明原因，给通知列表', () async {
@@ -218,7 +236,7 @@ void main() {
     test('挂搜索页的站连不上时换下一个', () async {
       final s = _setup(offline: {'info.ruc.edu.cn'});
       final out = await _call(s.box, 'campus_search', {'query': '奖学金'});
-      expect(out['results'], isNotEmpty);
+      expect(_group(out, 'web'), isNotEmpty);
       expect(s.fetched.map((u) => u.host), contains('jiaowu.ruc.edu.cn'));
     });
 
@@ -229,7 +247,9 @@ void main() {
       );
       final run = await s.box.run(ToolCall(id: 'x', name: 'campus_search', arguments: '{"query":"奖学金"}'));
       final out = jsonDecode(run.content) as Map<String, dynamic>;
-      expect(out['results'], hasLength(1));
+      expect(_group(out, 'portal'), hasLength(1));
+      // 取不到的一路不写 count：count 为 0 只表示真没搜到。
+      expect(out.containsKey('web'), isFalse);
       expect((out['missing'] as List).single, containsPair('what', '学校网站'));
       expect(run.output!.missing, {DataKind.pages});
     });
@@ -237,12 +257,15 @@ void main() {
     test('since 之前发布的去掉；不给 query 时只列门户最新的通知，不搜网站', () async {
       final s = _setup(portal: [_notice(1, '关于期末考试的通知', DateTime(2026, 11, 20))]);
       final out = await _call(s.box, 'campus_search', {'query': '奖学金', 'since': '2026-07-01'});
-      final dates = [for (final r in (out['results'] as List).cast<Map<String, dynamic>>()) r['date'] as String];
+      final dates = [for (final r in _group(out, 'web')) r['date'] as String];
       expect(dates.where((d) => d.compareTo('2026-07-01') < 0), isEmpty);
-      expect(out['range'], startsWith('只搜了近 6 个月'));
+      expect(out['portal'], {'count': 0, 'results': <Object?>[]});
+      expect(out['range'], startsWith('全站搜索只搜了近 6 个月'));
       final latest = _setup(portal: [_notice(1, '关于期末考试的通知', DateTime(2026, 11, 20))]);
       final listed = await _call(latest.box, 'campus_search', {});
-      expect((listed['results'] as List).single, containsPair('title', '关于期末考试的通知'));
+      expect(_group(listed, 'portal').single, containsPair('title', '关于期末考试的通知'));
+      // 没给 query 时不搜网站，也不写 web 这一组。
+      expect(listed.containsKey('web'), isFalse);
       expect(latest.fetched, isEmpty);
       final bad = await _call(latest.box, 'campus_search', {'site': 'ai'});
       expect(bad['error'], contains('只搜某个单位时要给 query'));
@@ -253,11 +276,43 @@ void main() {
       final out = await _call(s.box, 'campus_search', {'query': '奖学金', 'since': 'all'});
       expect(s.fetched.map((u) => u.queryParameters['date']).toSet(), {''});
       expect(out.containsKey('range'), isFalse);
-      expect((out['results'] as List).map((r) => (r as Map)['date']), contains('2026-02-03'));
+      expect(_group(out, 'web').map((r) => r['date']), contains('2026-02-03'));
       final dated = _setup();
       await _call(dated.box, 'campus_search', {'query': '奖学金'});
       expect(dated.fetched.map((u) => u.queryParameters['date']).toSet(), {'12'});
       expect(CampusSearchTool(directory: testDirectory).description, contains('给 all 不限时间'));
+    });
+
+    test('门户按词分查：每个词各查一次，按命中的词数、再按发布时间排', () async {
+      final queried = <String>[];
+      final s = _setup(portal: [
+        _notice(1, '关于2027年寒假放假的通知', DateTime(2026, 11, 1)),
+        _notice(2, '关于元旦放假安排的通知', DateTime(2026, 12, 1)),
+        _notice(3, '期末考试安排', DateTime(2026, 12, 3)),
+        _notice(4, '图书馆开放时间调整', DateTime(2026, 12, 4)),
+      ], portalQueries: queried);
+      final out = await _call(s.box, 'campus_search', {'query': '放假  安排 放假'});
+      expect(queried..sort(), ['安排', '放假']);
+      expect([for (final r in _group(out, 'portal')) r['title']], ['关于元旦放假安排的通知', '期末考试安排', '关于2027年寒假放假的通知']);
+      expect(out['portal'], containsPair('count', 3));
+    });
+
+    test('门户按词分查：有的词取不到照样给，全部取不到才写明缺了门户', () async {
+      final s = _setup(portal: [_notice(1, '关于寒假放假的通知', DateTime(2026, 11, 1))], failingWords: {'安排'});
+      final out = await _call(s.box, 'campus_search', {'query': '放假 安排'});
+      expect(_group(out, 'portal').single, containsPair('title', '关于寒假放假的通知'));
+      expect(out.containsKey('missing'), isFalse);
+      final none = _setup(portal: [_notice(1, '关于寒假放假的通知', DateTime(2026, 11, 1))], failingWords: {'放假', '安排'});
+      final failed = await _call(none.box, 'campus_search', {'query': '放假 安排'});
+      expect(failed.containsKey('portal'), isFalse);
+      expect((failed['missing'] as List).single, containsPair('what', '门户通知'));
+    });
+
+    test('门户只查前 4 个词', () async {
+      final queried = <String>[];
+      final s = _setup(portalQueries: queried);
+      await _call(s.box, 'campus_search', {'query': '一 二 三 四 五'});
+      expect(queried..sort(), ['一', '三', '二', '四']);
     });
 
     test('没有结果时提示怎么接着找', () async {
