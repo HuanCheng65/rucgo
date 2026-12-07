@@ -12,6 +12,7 @@ import '../systems/activities/activity.dart';
 import '../systems/booking/booking.dart';
 import '../systems/reserve/reserve.dart';
 import '../systems/sports/sports.dart';
+import '../systems/undergraduate/evaluation.dart';
 import '../systems/visitor/visitor.dart';
 
 /// 取数失败时的提示。所有卡片、所有页面共用这一种。
@@ -85,6 +86,7 @@ String errorReason(L10n l10n, Object error) => switch (error) {
   ReserveRejected(message: '', :final code) => l10n.schoolRefusedNoReason(code),
   CampusRefusal(message: '', :final code) => l10n.schoolRefusedNoReason(code),
   VisitorFailure(:final message) => message,
+  EmptyQuestionnaire() => l10n.evaluationNoQuestionnaire,
   SystemClosed() && final closed => closedReason(l10n, closed),
   _ => '$error',
 };

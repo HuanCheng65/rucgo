@@ -25,9 +25,12 @@ String _stamp(DateTime d) =>
 
 /// 教务的替身：秋季批次挪到「此刻开着、还剩五天」，记下保存与提交，不联网。
 class _Jw implements UndergraduateRepository {
-  _Jw({this.withheld = 0});
+  _Jw({this.withheld = 0, this.emptyCourse = false});
 
   final int withheld;
+
+  /// 多一门学校没配问卷的课（问卷 data 为 null），像卢卫老师那门荣誉课。
+  final bool emptyCourse;
   final saved = <Map<String, Object?>>[];
   final submitted = <Map<String, Object?>>[];
   var windowChecks = 0;
@@ -47,12 +50,22 @@ class _Jw implements UndergraduateRepository {
   Future<bool> evaluationForbidden(EvaluationBatch batch) async => false;
 
   @override
-  Future<List<EvaluationCourse>> evaluationCourses(EvaluationBatch batch) async =>
-      parseEvaluationCourses(_fixture('courses'));
+  Future<List<EvaluationCourse>> evaluationCourses(EvaluationBatch batch) async {
+    final body = _fixture('courses');
+    if (emptyCourse) {
+      final data = body['data'] as Map<String, dynamic>;
+      final rows = (data['items'] as List).cast<Map<String, dynamic>>();
+      rows.add({...rows.first, 'ids': '91999', 'kc_name': '数据库系统概论荣誉课程', 'teacher_name': '卢卫'});
+      data['rowCount'] = rows.length;
+    }
+    return parseEvaluationCourses(body);
+  }
 
   @override
   Future<(Questionnaire, EvaluationAnswers?)> evaluationForm(EvaluationBatch batch, EvaluationCourse course) async =>
-      (parseQuestionnaire(_fixture('questionnaire')), null);
+      '${course.id}' == '91999'
+          ? (parseQuestionnaire({'errorCode': 'success', 'data': null}), null)
+          : (parseQuestionnaire(_fixture('questionnaire')), null);
 
   @override
   Future<void> saveEvaluation(EvaluationBatch batch, EvaluationCourse course, Questionnaire form,
@@ -154,6 +167,30 @@ void main() {
     final answers = (jw.saved.single['optionAnswer'] as List).cast<Map>();
     expect(answers.where((a) => '${a['answer']}'.endsWith('A')), hasLength(11));
     expect(find.text('已保存 1 门'), findsOneWidget);
+  });
+
+  testWidgets('全部好评并保存：学校没配问卷的那门单独说明，其余照常保存', (tester) async {
+    final jw = _Jw(emptyCourse: true);
+    await show(tester, jw, const EvaluationPage());
+
+    await tester.tap(find.text('全部好评并保存（2 门）'));
+    await tester.pumpAndSettle();
+
+    expect(jw.saved.single['pjgl018ids'], '91942');
+    expect(find.text('已保存 1 门'), findsOneWidget);
+    expect(find.text('以下课程暂无评价问卷，学校配置后即可评价：数据库系统概论荣誉课程。'), findsOneWidget);
+    expect(find.textContaining('FormatException'), findsNothing);
+  });
+
+  testWidgets('表单：学校没配问卷时说明原因，不显示报错', (tester) async {
+    await show(tester, _Jw(emptyCourse: true), const EvaluationPage());
+
+    await tester.ensureVisible(find.text('数据库系统概论荣誉课程'));
+    await tester.tap(find.text('数据库系统概论荣誉课程'));
+    await tester.pumpAndSettle();
+    expect(find.text('本课程暂无评价问卷'), findsOneWidget);
+    expect(find.text('学校尚未配置本课程的问卷题目，配置后即可评价。'), findsOneWidget);
+    expect(find.text('保存'), findsNothing);
   });
 
   testWidgets('提交：勾选已保存的，先查时间，再确认，确认后才发', (tester) async {

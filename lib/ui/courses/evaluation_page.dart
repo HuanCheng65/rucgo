@@ -210,11 +210,14 @@ class _EvaluationPageState extends ConsumerState<EvaluationPage> {
     setState(() => _savingAll = false);
     switch (result) {
       case AsyncData(value: final done):
-        if (done.skipped.isNotEmpty) {
+        if (done.skipped.isNotEmpty || done.empty.isNotEmpty) {
           await showRucNotice(
             context,
             title: done.saved.isEmpty ? l10n.evaluationNoneSaved : l10n.evaluationSavedCount(done.saved.length),
-            body: l10n.evaluationSkipped(done.skipped.map((c) => c.name).join('、')),
+            body: [
+              if (done.skipped.isNotEmpty) l10n.evaluationSkipped(_names(done.skipped)),
+              if (done.empty.isNotEmpty) l10n.evaluationNoQuestionnaireCourses(_names(done.empty)),
+            ].join('\n'),
             close: l10n.actionGotIt,
           );
         } else {
@@ -233,6 +236,12 @@ class _EvaluationPageState extends ConsumerState<EvaluationPage> {
         throw StateError('AsyncValue.guard 不会返回加载中');
     }
   }
+
+  /// 「数据库系统概论（卢卫）」：同名的课（如一门课两位老师）靠老师分开。
+  static String _names(List<EvaluationCourse> courses) => [
+        for (final c in courses)
+          courses.where((o) => o.name == c.name).length > 1 && c.teacher.isNotEmpty ? '${c.name}（${c.teacher}）' : c.name,
+      ].join('、');
 
   /// 照网页：先问是否在网上操作的时间范围内，再确认，再提交。
   Future<void> _submit(EvaluationBatch batch, List<EvaluationCourse> courses) async {

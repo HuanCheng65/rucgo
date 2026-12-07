@@ -166,7 +166,13 @@ class EvaluationFillTool extends AgentTool {
           skipped.add('$label：已保存过，用户要求改时带 overwrite 为 true');
           continue;
         }
-        final (form, _) = await data.evaluationForm(batch, course);
+        final Questionnaire form;
+        try {
+          (form, _) = await data.evaluationForm(batch, course);
+        } on EmptyQuestionnaire {
+          skipped.add('$label：学校没有给这门课配置问卷题目，暂时无法评价，等学校配好再评');
+          continue;
+        }
         final answers = EvaluationAnswers();
         String? blocker;
         for (final q in form.questions) {

@@ -335,13 +335,28 @@ class Questionnaire {
   num get fullScore => questions.fold<num>(0, (sum, q) => sum + (q.answerable ? q.best?.score ?? 0 : 0));
 }
 
+/// 学校没给这门课配问卷：`findXspkZbdataInfo` 的 data 是 null，或者一道题也没有。
+/// 网页里点开这门课也只有一行「请选择您对（某某）老师的评价」，没有题、保存不了。
+/// 这不是本应用读错了，重试也没用，要等学校配好。
+class EmptyQuestionnaire implements Exception {
+  const EmptyQuestionnaire();
+
+  @override
+  String toString() => 'EmptyQuestionnaire: 学校没有给这门课配置评价问卷（问卷 data 为空或没有题目）';
+}
+
 Questionnaire parseQuestionnaire(Map<String, dynamic> body) {
   final data = jwData(body);
+  if (data == null) throw const EmptyQuestionnaire();
   if (data is! Map<String, dynamic>) {
     throw FormatException('问卷的 data 不是对象：${data.runtimeType}');
   }
-  if (data['tmdata'] is! List) throw const FormatException('问卷里没有题目（tmdata）');
-  return Questionnaire(data);
+  final tmdata = data['tmdata'];
+  if (tmdata == null || (tmdata is List && tmdata.isEmpty)) throw const EmptyQuestionnaire();
+  if (tmdata is! List) throw const FormatException('问卷里的题目（tmdata）不是列表');
+  final form = Questionnaire(data);
+  if (!form.questions.any((q) => q.answerable)) throw const EmptyQuestionnaire();
+  return form;
 }
 
 // ---------------------------------------------------------------------------

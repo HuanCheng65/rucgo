@@ -19,6 +19,17 @@ void main() {
   final courses = parseEvaluationCourses(_fixture('courses'));
   final form = parseQuestionnaire(_fixture('questionnaire'));
 
+  group('学校没配问卷', () {
+    test('data 为 null、没有题目都算没配，不当成读错', () {
+      expect(() => parseQuestionnaire({'errorCode': 'success', 'data': null}),
+          throwsA(isA<EmptyQuestionnaire>()));
+      expect(() => parseQuestionnaire({'errorCode': 'success', 'data': {'wjdy': '', 'tmdata': []}}),
+          throwsA(isA<EmptyQuestionnaire>()));
+      expect(() => parseQuestionnaire({'errorCode': 'success', 'data': {'wjdy': ''}}),
+          throwsA(isA<EmptyQuestionnaire>()));
+    });
+  });
+
   group('批次', () {
     test('读出名称、起止与打分方式', () {
       expect(batches, hasLength(2));

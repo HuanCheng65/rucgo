@@ -109,17 +109,21 @@ final evaluationReminderProvider = FutureProvider<EvaluationReminder?>((ref) asy
 
 /// 「全部好评并保存」做完的情况。
 class BulkSaveResult {
-  const BulkSaveResult({required this.saved, required this.skipped});
+  const BulkSaveResult({required this.saved, required this.skipped, this.empty = const []});
 
   /// 已按默认答案保存的。
   final List<EvaluationCourse> saved;
 
   /// 问卷里有默认答案给不出的题（见 [defaultBlocker]），要本人逐门填的。
   final List<EvaluationCourse> skipped;
+
+  /// 学校没给配问卷的（见 [EmptyQuestionnaire]），现在评不了。
+  final List<EvaluationCourse> empty;
 }
 
 /// 一门一门地按默认答案保存 [courses]，不并发：学校系统对频繁请求会限流。
 ///
+/// 学校没配问卷的那几门记在 [BulkSaveResult.empty]，照常往下走。其余情况
 /// 中途哪一门保存失败就停在那里、把错误抛出去；已经保存的不撤回，列表刷新后看
 /// 得到。
 Future<BulkSaveResult> saveAllWithDefaults(
@@ -127,9 +131,17 @@ Future<BulkSaveResult> saveAllWithDefaults(
   final repo = ref.read(undergraduateRepositoryProvider);
   final saved = <EvaluationCourse>[];
   final skipped = <EvaluationCourse>[];
+  final empty = <EvaluationCourse>[];
   try {
     for (final course in courses) {
-      final (form, _) = await repo.evaluationForm(batch, course);
+      final Questionnaire form;
+      try {
+        (form, _) = await repo.evaluationForm(batch, course);
+      } on EmptyQuestionnaire {
+        // 这一门评不了，不耽误其余的。
+        empty.add(course);
+        continue;
+      }
       if (defaultBlocker(batch, form) != null) {
         skipped.add(course);
         continue;
@@ -142,7 +154,7 @@ Future<BulkSaveResult> saveAllWithDefaults(
   } finally {
     ref.invalidate(evaluationRoundProvider(batch));
   }
-  return BulkSaveResult(saved: saved, skipped: skipped);
+  return BulkSaveResult(saved: saved, skipped: skipped, empty: empty);
 }
 
 /// 改了还没保存的答案，按「批次/课」存在内存里：从表单退回列表再点进来，填过的还在。

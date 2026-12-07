@@ -167,14 +167,23 @@ class _EvaluationFormPageState extends ConsumerState<EvaluationFormPage> {
                 ),
               ),
         children: [
-          RucAsync(
-            value: value,
-            onRetry: () => ref.invalidate(evaluationFormProvider((widget.batch, widget.course))),
-            data: (_) => Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: _body(context, form!),
+          if (value case AsyncError(error: EmptyQuestionnaire()) when !value.isLoading)
+            RucMessage(
+              icon: Icons.assignment_late_outlined,
+              text: l10n.evaluationNoQuestionnaire,
+              detail: l10n.evaluationNoQuestionnaireDetail,
+              actionLabel: l10n.actionRetry,
+              onAction: () => ref.invalidate(evaluationFormProvider((widget.batch, widget.course))),
+            )
+          else
+            RucAsync(
+              value: value,
+              onRetry: () => ref.invalidate(evaluationFormProvider((widget.batch, widget.course))),
+              data: (_) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: _body(context, form!),
+              ),
             ),
-          ),
         ],
       ),
     );
