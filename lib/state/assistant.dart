@@ -5,7 +5,7 @@
 library;
 
 import 'dart:async';
-import 'dart:convert' show jsonDecode, utf8;
+import 'dart:convert' show jsonDecode, jsonEncode, utf8;
 
 import 'package:dio/dio.dart' show DioException, ResponseType;
 import 'package:flutter/services.dart' show rootBundle;
@@ -123,10 +123,14 @@ abstract final class AssistantKeys {
   static const thinking = 'assistant.thinking';
   static const memory = 'assistant.memory';
 
+  /// 各模型能不能看图，一个键存整张表（见 [ImageInputStore]）。设置存储只认名单里的
+  /// 键，所以不能按接口地址与模型拼键。
+  static const imageInput = 'assistant.imageInput';
+
   /// 安全存储里的键。
   static const apiKey = 'assistant.apiKey';
 
-  static const all = {provider, baseUrl, model, thinking, memory};
+  static const all = {provider, baseUrl, model, thinking, memory, imageInput};
 }
 
 class AssistantConfig {
@@ -243,16 +247,42 @@ class ImageInputStore {
 
   final SharedPreferencesWithCache _prefs;
 
-  static String _key(LlmConfig config) => 'assistant.imageInput.${config.baseUrl.trim()}|${config.model.trim()}';
+  /// 表里的键：接口地址与模型。
+  static String _entry(LlmConfig config) => '${config.baseUrl.trim()}|${config.model.trim()}';
 
-  ImageInput of(LlmConfig config) => switch (_prefs.getString(_key(config))) {
-        null => ImageInput.unknown,
-        final saved => ImageInput.values.firstWhere((v) => v.name == saved,
-            orElse: () => throw StateError('存的图片理解是「$saved」，不认得')),
+  /// 存的整张表。读不懂的当没存过：这只是个检测结果，丢了下次测试连接或被拒时会重记。
+  Map<String, String> _table() {
+    final raw = _prefs.getString(AssistantKeys.imageInput);
+    if (raw == null) return {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return {};
+      return {
+        for (final MapEntry(:key, :value) in decoded.entries)
+          if (key is String && value is String) key: value,
       };
+    } on FormatException {
+      return {};
+    }
+  }
 
-  Future<void> set(LlmConfig config, ImageInput value) =>
-      value == ImageInput.unknown ? _prefs.remove(_key(config)) : _prefs.setString(_key(config), value.name);
+  ImageInput of(LlmConfig config) {
+    final saved = _table()[_entry(config)];
+    return ImageInput.values.firstWhere((v) => v.name == saved && v != ImageInput.unknown,
+        orElse: () => ImageInput.unknown);
+  }
+
+  Future<void> set(LlmConfig config, ImageInput value) {
+    final table = _table();
+    if (value == ImageInput.unknown) {
+      table.remove(_entry(config));
+    } else {
+      table[_entry(config)] = value.name;
+    }
+    return table.isEmpty
+        ? _prefs.remove(AssistantKeys.imageInput)
+        : _prefs.setString(AssistantKeys.imageInput, jsonEncode(table));
+  }
 
   /// 交给对话循环与工具的那一份。
   ImageSupport support(LlmConfig config) => _StoredImageSupport(this, config);

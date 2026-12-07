@@ -233,7 +233,16 @@ String kindName(L10n l10n, DataKind kind) => switch (kind) {
       DataKind.evaluationCourses => l10n.assistantKindEvaluationCourses,
     };
 
-/// 一问没答完时写什么：模型服务的原话照样带上。
+/// 对话里一问没答完时写什么：模型服务的原话照样带上；应用自己出的错不把异常原文
+/// 摆给人看，只说回答中断、可以重试。
+String chatFailure(L10n l10n, Object error) => switch (error) {
+      LlmError(:final message) => l10n.assistantFailedService(message),
+      _ when isOffline(error) => l10n.assistantFailedOffline,
+      ChatCancelled() => l10n.assistantStopped,
+      _ => l10n.assistantFailedUnexpected,
+    };
+
+/// 测试连接、取模型列表失败时写什么：这几处要看清哪里不通，原话都带上。
 String replyFailure(L10n l10n, Object error) => switch (error) {
       LlmError(:final message) => l10n.assistantFailedService(message),
       _ when isOffline(error) => l10n.assistantFailedOffline,

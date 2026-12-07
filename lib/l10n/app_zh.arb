@@ -1590,6 +1590,7 @@
   "assistantFailedService": "模型服务返回错误：{message}",
   "@assistantFailedService": {"placeholders": {"message": {"type": "String"}}},
   "assistantFailedOffline": "无法连接模型服务，请检查网络后重试。",
+  "assistantFailedUnexpected": "回答中断，请重试。",
   "assistantFailedOther": "回答中断：{message}",
   "@assistantFailedOther": {"placeholders": {"message": {"type": "String"}}},
   "assistantStepToday": "今天",

@@ -1027,7 +1027,7 @@ class _Reply extends StatelessWidget {
     final cards = reply.cards;
     const inset = EdgeInsets.symmetric(horizontal: pageInset + Gap.xs);
     final status = switch (reply.status) {
-      ReplyStatus.failed => replyFailure(l10n, reply.error!),
+      ReplyStatus.failed => chatFailure(l10n, reply.error!),
       ReplyStatus.done => switch (reply.limit) {
           AgentLimit.rounds => l10n.assistantRoundLimit,
           AgentLimit.repeated => l10n.assistantRepeatLimit,

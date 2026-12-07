@@ -1217,6 +1217,7 @@
   "assistantRepeatLimit": "Repeated lookup stopped. The answer is based on what was found.",
   "assistantFailedService": "The model service returned an error: {message}",
   "assistantFailedOffline": "Can't reach the model service. Check your network and try again.",
+  "assistantFailedUnexpected": "The answer was interrupted. Try again.",
   "assistantFailedOther": "The answer was interrupted: {message}",
   "assistantStepToday": "today",
   "assistantStepDay": "{d}",
