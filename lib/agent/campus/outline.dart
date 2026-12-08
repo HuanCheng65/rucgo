@@ -457,7 +457,7 @@ Article? findArticle(CampusDocument page) {
   int score(Element e) => scores[e] ??= _score(e);
   final candidates = [
     for (final e in body.querySelectorAll('div,td,article,section,main,p,ul,table'))
-      if (score(e) >= 80) e,
+      if (score(e) >= 80 && !_inPageFooter(e, body)) e,
   ]..sort((a, b) => score(b).compareTo(score(a)));
   if (candidates.isEmpty) return null;
   var best = candidates.first;
@@ -478,14 +478,62 @@ Article? findArticle(CampusDocument page) {
   return Article(content: best, title: title, date: date, column: column, guessed: true, alternatives: alternatives);
 }
 
-/// 一块的正文字数：总字数减去链接文字，链接文字占三成以上的不算。
+/// 一块的正文分量：总字数减去链接文字，链接文字占三成以上的不算。正文里的大图也算
+/// 分量：有的通知（校历、放假安排）正文就是一张图加一行出处，只数字数会输给页脚。
+/// 写成网址本身的链接（「原文地址：https://…」）是正文里的字，不当导航算。
 int _score(Element e) {
-  final all = e.text.replaceAll(_space, '').length;
-  if (all == 0) return 0;
-  final links = e.querySelectorAll('a').fold<int>(0, (n, a) => n + a.text.replaceAll(_space, '').length);
+  var all = 0;
+  var links = 0;
+  var images = 0;
+  void walk(Element el, bool inLink) {
+    for (final n in el.nodes) {
+      if (n is Text) {
+        final len = n.text.replaceAll(_space, '').length;
+        all += len;
+        if (inLink) links += len;
+      } else if (n is Element) {
+        if (_isPageFooter(n)) continue;
+        if (n.localName == 'img' && !inLink && _contentImage(n)) images += _imageWeight;
+        // 写成网址本身的链接是正文里的字。
+        final link = n.localName == 'a' && !_urlText.hasMatch(n.text.replaceAll(_space, ''));
+        walk(n, inLink || link);
+      }
+    }
+  }
+
+  walk(e, false);
+  if (all == 0) return images;
   if (links / all >= 0.3) return 0;
-  return all - links;
+  return all - links + images;
 }
+
+/// 一张大图在 [_score] 里抵多少字。
+const _imageWeight = 200;
+
+final _urlText = RegExp(r'^(https?://|www\.)\S+$', caseSensitive: false);
+
+/// 像正文配图的图：页面上写明的宽高至少有一边到 300 像素，文件名不像标志、图标、
+/// 二维码。没写宽高的不算，免得把栏目页的图标算进去。链接里的图（入口、轮播）由调用方排除。
+bool _contentImage(Element img) {
+  final w = Outliner._pixels(img, 'width');
+  final h = Outliner._pixels(img, 'height');
+  if ((w ?? 0) < 300 && (h ?? 0) < 300) return false;
+  return !Outliner._chromeFile.hasMatch((img.attributes['src'] ?? '').split('/').last);
+}
+
+/// 在页脚里（`<footer>` 或类名、编号是 footer、foot 开头）的块不当正文候选，算字数时
+/// 也不算页脚里的字：页脚常有一大段地址、电话、版权，比只有一张图的正文字还多。
+bool _inPageFooter(Element e, Element body) {
+  for (Element? p = e; p != null && !identical(p, body); p = p.parent) {
+    if (_isPageFooter(p)) return true;
+  }
+  return false;
+}
+
+bool _isPageFooter(Element e) =>
+    e.localName == 'footer' || [...e.classes, if (e.id.isNotEmpty) e.id].any(_footerName.hasMatch);
+
+final _footerName = RegExp(r'^(footer|foot)([-_A-Z0-9]|$)');
 
 String? _heading(Document doc) {
   final h = doc.querySelector('h1');

@@ -47,6 +47,7 @@ final _site = <String, (String, String)>{
   'http://jiaowu.ruc.edu.cn/docs/2026-11/991918dd13e248abaed35107dac0c4a7.pdf': ('no_text.pdf', 'application/pdf'),
   'http://jiaowu.ruc.edu.cn/docs/2026-07/14e3bb9ec2a749d2931704022005bcc4.pdf': ('jiaowu_attach.pdf', 'application/pdf'),
   'http://jiaowu.ruc.edu.cn/gnsz/sylb/tzggconfig/index.htm': ('jiaowu_tzgg.html', 'text/html'),
+  'http://jiaowu.ruc.edu.cn/jxrlhome/0a976cee0dbf4a8da02094b85a70206e.htm': ('jiaowu_xiaoli.html', 'text/html'),
   'http://zz.ruc.edu.cn/': ('zz_home.html', 'text/html'),
   'http://zhbz.ruc.edu.cn/zhxx/index.htm': ('zhbz_redirect.html', 'text/html'),
   'http://zhbz.ruc.edu.cn/zhxx/zhyw/index.htm': ('zhbz_zhyw.html', 'text/html'),
@@ -450,6 +451,16 @@ void main() {
       expect(out['content_block'], startsWith('正文是按字数取的：div.content'));
       expect(out['content'], startsWith('2026年下半年北京地区全国大学英语四、六级考试定于'));
       expect(out['content'], isNot(contains('辅修')), reason: '不带导航');
+    });
+
+    test('正文只有一张大图和一行出处（本科生院校历）：取图所在的块，不取文字更多的页脚', () async {
+      final s = _setup();
+      final out = await _open(s, 'http://jiaowu.ruc.edu.cn/jxrlhome/0a976cee0dbf4a8da02094b85a70206e.htm');
+      expect(out['title'], '中国人民大学2026-2027学年校历');
+      expect(out['content_block'], startsWith('正文是按字数取的：div.content'));
+      expect(out['content'], contains('[图 img_1 ruccalendar2027.jpg 880×636]'));
+      expect(out['content'], contains('https://www.ruc.edu.cn/xiaoli.html'));
+      expect(out['content'], isNot(contains('62515217')), reason: '不带页脚');
     });
 
     test('没有标记的页面从搜索结果读时，取文字最多的一块并给出其他候选', () async {
