@@ -25,7 +25,7 @@ class SavedPlacesNotifier extends Notifier<List<SavedPlace>> {
   /// 新加或改写（按 id）。
   Future<void> save(SavedPlace place) async {
     final i = state.indexWhere((p) => p.id == place.id);
-    await _write(i < 0 ? [...state, place] : [...state]..[i] = place);
+    await _write(i < 0 ? [...state, place] : ([...state]..[i] = place));
   }
 
   Future<void> delete(String id) => _write([for (final p in state) if (p.id != id) p]);
