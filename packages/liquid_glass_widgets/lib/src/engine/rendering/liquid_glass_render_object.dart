@@ -508,17 +508,24 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
       // The first rebuild after a quiet paint is at full resolution; every
       // consecutive one is capped, since a shape that rebuilds on every paint
       // is animating and the matte is only on screen for one frame.
-      _updateGeometrySync(
-        _shapesWithGeometry,
-        boundingBox,
-        capped: _rebuiltGeometryLastPaint,
-      );
+      //
+      // A single shape that rebuilds on consecutive paints skips the matte
+      // altogether: the render shader computes it in place.
+      if (!_rebuiltGeometryLastPaint ||
+          !_useAnalyticGeometry(_shapesWithGeometry, boundingBox)) {
+        _updateGeometrySync(
+          _shapesWithGeometry,
+          boundingBox,
+          capped: _rebuiltGeometryLastPaint,
+        );
+      }
 
       // The image is now current — no latency. On the very first frame there
       // is no previous image — fall through to the early-return below via the
       // null check on _geometryImage.
-    } else if (_geometryImageCapped) {
-      // The shape came to rest on a capped matte: settle at full resolution.
+    } else if (_geometryImageCapped || _analyticUniforms != null) {
+      // The shape came to rest on a capped or in-place matte: settle at full
+      // resolution, which the shader then only samples.
       _updateGeometrySync(_shapesWithGeometry, boundingBox, capped: false);
     }
     _rebuiltGeometryLastPaint = rebuildGeometry;
@@ -632,6 +639,7 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
               ...lensWarpUniforms(settings.lensWarp, dpr),
             ]);
           })
+          ..setFloatUniforms(initialIndex: 54, _writeAnalyticUniforms)
           ..setImageSampler(
             1,
             geometryImage,
@@ -764,6 +772,120 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
     _geometryImage?.dispose();
     _geometryImage = null;
     _geometryImageCapped = false;
+    _analyticUniforms = null;
+  }
+
+  // MARK: In-place geometry
+
+  /// Whether glass whose single shape changes on every paint (a tab bar lens
+  /// sliding and stretching) has the render shader compute its geometry in
+  /// place, instead of rasterizing a new matte with
+  /// [ui.Picture.toImageSync] for every frame. The shader runs the geometry
+  /// pass's own code (geometry_texel.glsl) for the four matte texels around
+  /// each sample and filters them as the texture would be, so the glass looks
+  /// the same either way; once the shape rests, a matte is rasterized again.
+  /// For profiling.
+  static bool analyticGeometry = true;
+
+  /// How many paints computed the geometry in place, by all glass; for
+  /// profiling.
+  static int analyticPaints = 0;
+
+  /// Whether this glass can draw without a geometry matte to read: false when
+  /// something besides the render shader samples [geometryImage].
+  @protected
+  bool get supportsAnalyticGeometry => true;
+
+  /// Slots 54-77 of the render shader while the geometry is computed in place
+  /// (without the leading switch), or null while it reads [_geometryImage].
+  List<double>? _analyticUniforms;
+
+  static ui.Image? _placeholderImage;
+
+  /// A 1×1 image bound in place of the matte the shader doesn't read.
+  static ui.Image _placeholder() {
+    // Kept for good; each user holds and disposes a clone.
+    var image = _placeholderImage;
+    if (image == null) {
+      final recorder = ui.PictureRecorder();
+      Canvas(recorder);
+      final picture = recorder.endRecording();
+      image = _placeholderImage = picture.toImageSync(1, 1);
+      picture.dispose();
+    }
+    return image.clone();
+  }
+
+  void _writeAnalyticUniforms(UniformValues value) {
+    final uniforms = _analyticUniforms;
+    if (uniforms == null) {
+      value.setFloats(List.filled(24, 0.0));
+    } else {
+      value
+        ..setFloat(1.0)
+        ..setFloats(uniforms);
+    }
+  }
+
+  /// Sets up the geometry to be computed in place for [geometries] in
+  /// [bounds], as [_updateGeometrySync] would have rasterized it. False, and
+  /// nothing changed, when it can't be.
+  bool _useAnalyticGeometry(
+    List<(RenderLiquidGlassGeometry, GeometryCache, Matrix4)> geometries,
+    Rect bounds,
+  ) {
+    if (!analyticGeometry || !supportsAnalyticGeometry) return false;
+    if (geometries.length != 1) return false;
+    final dpr = devicePixelRatio;
+    // A capped matte has fewer texels than this would compute.
+    if (_matteDevicePixelRatio(bounds.size, capped: true) != dpr) return false;
+    final (geometryRo, cache, transform) = geometries.single;
+    final shape = geometryRo.analyticGeometryUniforms(cache);
+    if (shape == null) return false;
+    // Matte texel → geometry pass pixel goes through the inverse of
+    // [transform], a 2D affine one or none.
+    final t = transform.storage;
+    if (t[3] != 0 || t[7] != 0 || t[15] != 1) return false;
+    final inverse = Matrix4.tryInvert(transform);
+    if (inverse == null) return false;
+    final m = inverse.storage;
+
+    // As _recordGeometryPicture: texel p of the matte is the layer's
+    // p / dpr + localBounds.topLeft, the group's inverse(transform) of that,
+    // and the geometry pass's dpr times it plus the picture's offset.
+    final localBounds = bounds.snapToPixels(dpr).inflate(2.0);
+    final imageWidth = max(1, (localBounds.width * dpr).ceil()).toDouble();
+    final imageHeight = max(1, (localBounds.height * dpr).ceil()).toDouble();
+    final groupDpr = shape[0];
+    final scale = groupDpr / dpr;
+    final lx = localBounds.left;
+    final ly = localBounds.top;
+    final tx = groupDpr * (m[0] * lx + m[4] * ly + m[12]) + shape[15];
+    final ty = groupDpr * (m[1] * lx + m[5] * ly + m[13]) + shape[16];
+
+    _geometryImageTransforms
+      ..clear()
+      ..addAll([for (final (_, _, transform) in geometries) transform]);
+    final placeholder = _placeholder();
+    _clearGeometryImage();
+    _geometryImage = placeholder;
+    _geometryLocalBounds = localBounds;
+    _geometryImageDevicePixelRatio = dpr;
+    _analyticUniforms = [
+      // uAnalyticGeo.yzw
+      shape[0], shape[1], shape[2],
+      // uAnalyticShapeA, uAnalyticShapeB
+      ...shape.sublist(3, 11),
+      // uAnalyticMap
+      m[0] * scale, m[4] * scale, m[1] * scale, m[5] * scale,
+      // uAnalyticMapT
+      tx, ty, imageWidth, imageHeight,
+      // uAnalyticClip
+      ...shape.sublist(11, 15),
+    ];
+    analyticPaints++;
+    _scheduleGeometrySettle();
+    return true;
   }
 
   /// Subclasses implement the actual glass rendering
@@ -921,6 +1043,8 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
         ]);
       })
       // Slot 0: captured background image (replaces the BackdropFilter read).
+      // Slots 54-77: the in-place matte.
+      ..setFloatUniforms(initialIndex: 54, _writeAnalyticUniforms)
       ..setImageSampler(0, capture)
       ..setImageSampler(1, geometryImage!, filterQuality: FilterQuality.medium);
 
@@ -1069,7 +1193,9 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
     _settleGeometryScheduled = true;
     SchedulerBinding.instance.addPostFrameCallback((_) {
       _settleGeometryScheduled = false;
-      if (attached && _geometryImageCapped) markNeedsPaint();
+      if (attached && (_geometryImageCapped || _analyticUniforms != null)) {
+        markNeedsPaint();
+      }
     });
   }
 

@@ -43,10 +43,11 @@ class _Config {
     this.matteFade = true,
     this.freezeMattes = false,
     this.optics = true,
+    this.analytic = true,
   });
 
   final String name;
-  final bool blur, premium, ghost, sharing, clip, recede, scale, dim, lens, masking, matteFade, freezeMattes, optics;
+  final bool blur, premium, ghost, sharing, clip, recede, scale, dim, lens, masking, matteFade, freezeMattes, optics, analytic;
 
   void apply() {
     DebugRender.blur.value = blur;
@@ -62,6 +63,7 @@ class _Config {
     debugMatteIgnoresVisibility = !matteFade;
     debugFreezeMattes = freezeMattes;
     DebugRender.lensOptics.value = optics;
+    LiquidGlassRenderObject.analyticGeometry = analytic;
     GlassBackdropGroup.distinctFilters = sharing;
     void repaint(RenderObject o) {
       o.markNeedsPaint();
@@ -110,11 +112,13 @@ class FrameBench extends ChangeNotifier {
   // 淡出时厚度跟着变，库每帧重画形状贴图；这一组看不重画能省多少（不重画时淡入
   // 淡出那几帧画得略有出入，只用来量）。
   // 第五组（96012e6）：只拦厚度变化不够，透镜动的时候大小也在变，形状贴图照样每帧
-  // 重画。这一组整个冻住形状贴图（画面会错，只用来量），再看透镜的原生光学。
+  // 重画。冻住形状贴图（画面会错，只用来量）切标签 9.0→5.7ms，关透镜光学无差。
+  // 第六组：透镜动的时候不再重画形状贴图，着色器就地算形状（画面与重画贴图一致）。
+  // 对照：改前（每帧重画）、冻住贴图（能省到的下限）、透镜标准。
   static const _configs = [
     _Config('默认'),
+    _Config('每帧重画形状贴图', analytic: false),
     _Config('冻住形状贴图', freezeMattes: true),
-    _Config('关透镜光学', optics: false),
     _Config('透镜标准', lens: false),
   ];
   static const _rounds = 5;
@@ -172,6 +176,8 @@ class FrameBench extends ChangeNotifier {
       dim: DebugRender.recedeDim.value,
       lens: DebugRender.premiumLens.value,
       masking: DebugRender.tabMasking.value,
+      optics: DebugRender.lensOptics.value,
+      analytic: LiquidGlassRenderObject.analyticGeometry,
     );
     d.navigator.popUntil((r) => r.isFirst);
     SchedulerBinding.instance.addTimingsCallback(_onTimings);

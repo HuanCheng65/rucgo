@@ -205,6 +205,15 @@ abstract class RenderLiquidGlassGeometry extends RenderProxyBox {
     return path;
   }
 
+  /// What the render shader needs to compute [cache]'s matte in place
+  /// (`uAnalyticGeo`, `uAnalyticShapeA/B` and `uAnalyticClip` of
+  /// liquid_glass_render.frag), or null when it can't: 17 floats, the
+  /// geometry pass's native edge mode and thickness, its single shape's 7
+  /// floats and whether that shape is symmetric non-ellipse, the rect the
+  /// geometry picture covers in the pass's pixels, and the offset from the
+  /// matte's group pixels ([GeometryCache.matteBounds]) to the pass's pixels.
+  List<double>? analyticGeometryUniforms(GeometryCache cache) => null;
+
   /// Whether the cached [geometry] still matches the current shapes and their
   /// transforms relative to this render object.
   @protected

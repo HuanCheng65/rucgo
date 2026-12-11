@@ -654,6 +654,10 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
 
   List<BoxShadow> shadows;
 
+  // The shadows are blurred from the geometry matte itself.
+  @override
+  bool get supportsAnalyticGeometry => shadows.isEmpty;
+
   @override
   Size get desiredMatteSize => switch (owner?.rootNode) {
         final RenderView rv => rv.size,

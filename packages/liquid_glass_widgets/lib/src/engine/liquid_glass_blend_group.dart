@@ -22,6 +22,7 @@ import 'multi_shader_builder.dart';
 import 'render_liquid_glass_geometry.dart';
 import 'rendering/liquid_glass_render_object.dart';
 import 'shaders.dart';
+import 'snap_rect_to_pixels.dart';
 
 /// A widget that groups multiple liquid glass shapes for blending.
 ///
@@ -393,16 +394,63 @@ class RenderLiquidGlassBlendGroup extends RenderLiquidGlassGeometry
     //   2.0 = clear native lens edge (wider AA ramp for jelly-scaled indicators)
     geometryShader.setFloatUniforms(
       initialIndex: 8 + LiquidGlassBlendGroup.maxShapesPerLayer * 7,
-      (value) => value.setFloat(
-        settings.frost > 0
-            ? 1.0
-            : ((settings.rimShade > 0 ||
-                    (settings.lensModel == GlassLensModel.paraxial &&
-                        settings.rimLight > 0))
-                ? 2.0
-                : 0.0),
-      ),
+      (value) => value.setFloat(_nativeEdge(settings)),
     );
+  }
+
+  /// The geometry pass's uNativeEdge for [settings]: 0 classic smooth edge
+  /// (1.5 * uDpr ramp), 1 frosted native platter edge, 2 clear native lens
+  /// edge (wider AA ramp for jelly-scaled indicators).
+  static double _nativeEdge(LiquidGlassSettings settings) => settings.frost > 0
+      ? 1.0
+      : ((settings.rimShade > 0 ||
+              (settings.lensModel == GlassLensModel.paraxial &&
+                  settings.rimLight > 0))
+          ? 2.0
+          : 0.0);
+
+  @override
+  List<double>? analyticGeometryUniforms(GeometryCache cache) {
+    if (cache.shapes.length != 1) return null;
+    final dpr = devicePixelRatio;
+    // The rect _buildGeometryPicture draws, in the geometry pass's pixels.
+    final bounds = cache.bounds.snapToPixels(dpr);
+    if (bounds.isEmpty || !bounds.isFinite) return null;
+    final width = (bounds.width * dpr).ceil();
+    final height = (bounds.height * dpr).ceil();
+    final leftPixel = (cache.bounds.left * dpr).roundToDouble();
+    final topPixel = (cache.bounds.top * dpr).roundToDouble();
+
+    final shape = cache.shapes.single;
+    final center = shape.shapeBounds.center;
+    final size = shape.shapeBounds.size;
+    final type = shape.rawShapeType.shaderIndex;
+    final rTop = shape.rawCornerRadius * dpr;
+    final rBottom = shape.rawBottomCornerRadius * dpr;
+    return [
+      // uAnalyticGeo (its x, the switch, is the caller's).
+      dpr,
+      _nativeEdge(settings),
+      settings.effectiveThickness * (dpr / 3.0),
+      // uAnalyticShapeA/B.
+      type,
+      center.dx * dpr,
+      center.dy * dpr,
+      size.width * dpr,
+      size.height * dpr,
+      rTop,
+      rBottom,
+      type != 2.0 && rTop == rBottom ? 1.0 : 0.0,
+      // uAnalyticClip.
+      leftPixel,
+      topPixel,
+      leftPixel + width,
+      topPixel + height,
+      // The layer draws the picture at matteBounds.topLeft; its pixel q is
+      // the pass's q + (leftPixel, topPixel).
+      leftPixel - cache.matteBounds.left,
+      topPixel - cache.matteBounds.top,
+    ];
   }
 
   @override
