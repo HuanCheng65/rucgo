@@ -13,6 +13,12 @@ abstract final class DebugRender {
   /// 像素约 45 次采样。
   static final frostGhost = ValueNotifier(true);
 
+  /// 底栏选中标签那块会移动的透镜用高画质。关掉时透镜降为标准，底栏本身不变。
+  static final premiumLens = ValueNotifier(true);
+
+  /// 底栏图标在透镜下放大、双层遮罩的效果。关掉时只换颜色。
+  static final tabMasking = ValueNotifier(true);
+
   /// 打开助手时的圆形展开裁切。关掉时助手页直接整页出现（只用于量开销）。
   static final revealClip = ValueNotifier(true);
 

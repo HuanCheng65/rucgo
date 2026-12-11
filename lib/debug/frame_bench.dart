@@ -32,10 +32,12 @@ class _Config {
     this.recede = true,
     this.scale = true,
     this.dim = true,
+    this.lens = true,
+    this.masking = true,
   });
 
   final String name;
-  final bool blur, premium, ghost, sharing, clip, recede, scale, dim;
+  final bool blur, premium, ghost, sharing, clip, recede, scale, dim, lens, masking;
 
   void apply() {
     DebugRender.blur.value = blur;
@@ -46,6 +48,8 @@ class _Config {
     DebugRender.recede.value = recede;
     DebugRender.recedeScale.value = scale;
     DebugRender.recedeDim.value = dim;
+    DebugRender.premiumLens.value = lens;
+    DebugRender.tabMasking.value = masking;
     GlassBackdropGroup.distinctFilters = sharing;
     void repaint(RenderObject o) {
       o.markNeedsPaint();
@@ -88,13 +92,15 @@ class FrameBench extends ChangeNotifier {
   // 打开助手那段转场本身的几项。
   // 第二组（462d39b）：关掉底下那页的缩小压暗，打开助手从 17-18ms 降到 3.5-4ms，
   // 圆形裁切无关。这一组拆开缩小和压暗，再看缩小时玻璃和模糊占多少。
+  // 第三组（7c6eb8f）：打开助手慢在底下那页的缩小（交给 Remi 改一级页的线程）。
+  // 这一组看切标签：高画质的开销在底栏本身、移动的透镜还是透镜下的双层遮罩。
   static const _configs = [
     _Config('默认'),
-    _Config('只关缩小', scale: false),
-    _Config('只关压暗', dim: false),
-    _Config('缩小但关玻璃模糊', premium: false, blur: false),
-    _Config('关缩小压暗', recede: false),
-    _Config('全关', blur: false, premium: false, recede: false),
+    _Config('透镜标准', lens: false),
+    _Config('关遮罩', masking: false),
+    _Config('透镜标准关遮罩', lens: false, masking: false),
+    _Config('关高画质', premium: false),
+    _Config('全关', blur: false, premium: false, masking: false),
   ];
   static const _rounds = 3;
 
@@ -148,6 +154,8 @@ class FrameBench extends ChangeNotifier {
       recede: DebugRender.recede.value,
       scale: DebugRender.recedeScale.value,
       dim: DebugRender.recedeDim.value,
+      lens: DebugRender.premiumLens.value,
+      masking: DebugRender.tabMasking.value,
     );
     d.navigator.popUntil((r) => r.isFirst);
     SchedulerBinding.instance.addTimingsCallback(_onTimings);

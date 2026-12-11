@@ -41,7 +41,7 @@ void main() {
     expect(DebugRender.frostGhost.value, isFalse);
     expect(DebugRender.blur.value, isTrue);
     expect(FrameBench.instance.result, contains('【开关助手】'));
-    expect(FrameBench.instance.result, contains('只关缩小'));
+    expect(FrameBench.instance.result, contains('透镜标准'));
     DebugRender.frostGhost.value = true;
   });
 }
