@@ -5,10 +5,15 @@
 /// 这里直接调 REST：v3 输入提示能搜到教学楼、校门，v5 周边搜索一次就带坐标和电话。
 library;
 
+import 'dart:math' as math;
+
 import 'package:dio/dio.dart';
 
 import '../../net/request_log.dart';
+import 'amap_route.dart';
 import 'campus_places.dart';
+
+export 'amap_route.dart' show AmapPath, AmapWeather, TransitRoute, TravelMode;
 
 /// 高德回了 status 0。[info] 是高德的原话（INVALID_USER_KEY 这类），[code] 是 infocode。
 class AmapError implements Exception {
@@ -131,6 +136,64 @@ class AmapClient {
     ];
   }
 
+  /// 步行、骑行、驾车路线（v5/direction/*），取第一条。驾车另给打车费。
+  Future<(AmapPath?, String?)> path(TravelMode mode, LngLat from, LngLat to) async {
+    final kind = switch (mode) {
+      TravelMode.walk => 'walking',
+      TravelMode.bike => 'bicycling',
+      TravelMode.drive => 'driving',
+      TravelMode.transit => throw ArgumentError('公交用 transit()'),
+    };
+    final json = await _get('/v5/direction/$kind', {
+      'origin': from.text,
+      'destination': to.text,
+      // 驾车只要时长与打车费，不要轨迹。
+      'show_fields': mode == TravelMode.drive ? 'cost' : 'cost,polyline',
+    });
+    return parsePath(json, mode);
+  }
+
+  /// 公交、地铁（v5/direction/transit/integrated），北京市内。[at] 是出发时刻，影响首末班。
+  Future<TransitRoute> transit(LngLat from, LngLat to, {required DateTime at}) async {
+    String two(int n) => n.toString().padLeft(2, '0');
+    final json = await _get('/v5/direction/transit/integrated', {
+      'origin': from.text,
+      'destination': to.text,
+      'city1': '010',
+      'city2': '010',
+      'date': '${at.year}-${two(at.month)}-${two(at.day)}',
+      'time': '${two(at.hour)}:${two(at.minute)}',
+      'show_fields': 'cost,polyline',
+    });
+    return parseTransit(json);
+  }
+
+  /// 天气（v3/weather/weatherInfo），[adcode] 是区县编码。实况与预报各取一次。
+  Future<AmapWeather> weather(String adcode) async {
+    final base = await _get('/v3/weather/weatherInfo', {'city': adcode, 'extensions': 'base'});
+    final all = await _get('/v3/weather/weatherInfo', {'city': adcode, 'extensions': 'all'});
+    return parseWeather(base, all);
+  }
+
+  /// 坐标在哪个区县（v3/geocode/regeo）：区县编码与名字。
+  Future<(String, String)?> district(LngLat at) async {
+    final json = await _get('/v3/geocode/regeo', {'location': at.text});
+    final c = switch (json['regeocode']) {
+      {'addressComponent': final Map<String, dynamic> c} => c,
+      _ => null,
+    };
+    final code = _text(c?['adcode']);
+    return code == null ? null : (code, _text(c?['district']) ?? _text(c?['city']) ?? _text(c?['province']) ?? '');
+  }
+
+  /// 地名换成区县编码（v3/geocode/geo），如「上海」「杭州西湖」。
+  Future<(String, String)?> districtOf(String place) async {
+    final json = await _get('/v3/geocode/geo', {'address': place});
+    final g = (json['geocodes'] as List<dynamic>? ?? const []).whereType<Map<String, dynamic>>().firstOrNull;
+    final code = _text(g?['adcode']);
+    return code == null ? null : (code, _text(g?['district']) ?? _text(g?['city']) ?? _text(g?['province']) ?? place);
+  }
+
   /// 测试连接：用输入提示搜一次「中国人民大学」。Key 不对抛 [AmapError]。
   Future<void> check() => inputTips('中国人民大学', near: const LngLat(116.3105, 39.9705));
 
@@ -164,11 +227,42 @@ Uri amapStaticMap(String key, LngLat center, {int width = 400, int height = 200,
       'key': key,
     });
 
+/// 画着路线的静态地图。起点画「起」、终点画「终」。
+Uri amapRouteMap(String key, List<LngLat> points, {int width = 400, int height = 200}) {
+  final line = thin(points).map((p) => p.text).join(';');
+  // 自己取景：中心取外框中点，缩放取能把外框放进图里（留两成边）的最大一级。
+  final lngs = points.map((p) => p.lng);
+  final lats = points.map((p) => p.lat);
+  final west = lngs.reduce(math.min), east = lngs.reduce(math.max);
+  final south = lats.reduce(math.min), north = lats.reduce(math.max);
+  final center = LngLat((west + east) / 2, (south + north) / 2);
+  final across = math.max(LngLat(west, center.lat).distanceTo(LngLat(east, center.lat)) / width,
+      LngLat(center.lng, south).distanceTo(LngLat(center.lng, north)) / height);
+  final metersPerPixel = 156543.03 * math.cos(center.lat * math.pi / 180);
+  final zoom = across <= 0 ? 17 : (math.log(metersPerPixel * 0.8 / across) / math.ln2).floor().clamp(3, 17);
+  return Uri.https('restapi.amap.com', '/v3/staticmap', {
+    'location': center.text,
+    'zoom': '$zoom',
+    'size': '$width*$height',
+    'scale': '2',
+    'paths': '6,0x2F6FDE,1,,:$line',
+    'markers': 'mid,0x2F6FDE,A:${points.first.text}|mid,0x8C1D24,B:${points.last.text}',
+    'key': key,
+  });
+}
+
 /// 高德的路线页：终点是 [to]，起点是手机当前位置，默认步行（校内多是走路）。页面上
 /// 能换出行方式、一键开始导航。装了高德 App 时 [amapAppRoute] 直接拉起；没装开这个网页。
-Uri amapRoute(LngLat to, String name) => Uri.https('uri.amap.com', '/navigation', {
+Uri amapRoute(LngLat to, String name, {TravelMode mode = TravelMode.walk, (LngLat, String)? from}) =>
+    Uri.https('uri.amap.com', '/navigation', {
+      if (from case (final at, final n)) 'from': '${at.text},$n',
       'to': '${to.text},$name',
-      'mode': 'walk',
+      'mode': switch (mode) {
+        TravelMode.walk => 'walk',
+        TravelMode.bike => 'ride',
+        TravelMode.transit => 'bus',
+        TravelMode.drive => 'car',
+      },
       'coordinate': 'gaode',
       'callnative': '1',
       'src': 'RUCGo',
@@ -177,11 +271,13 @@ Uri amapRoute(LngLat to, String name) => Uri.https('uri.amap.com', '/navigation'
 /// 拉起高德 App 的路线规划（安卓）。只开 App 不定位的 androidamap://viewMap 新版高德不
 /// 认参数（2026-12-11 Echo 真机），改用 amapuri://route/plan，不给起点就从当前位置出发；
 /// t=2 是步行，dev=0 表示坐标已是高德坐标。
-Uri amapAppRoute(LngLat to, String name) => Uri(scheme: 'amapuri', host: 'route', path: '/plan/', queryParameters: {
+Uri amapAppRoute(LngLat to, String name, {TravelMode mode = TravelMode.walk, (LngLat, String)? from}) =>
+    Uri(scheme: 'amapuri', host: 'route', path: '/plan/', queryParameters: {
       'sourceApplication': 'RUCGo',
+      if (from case (final at, final n)) ...{'slat': '${at.lat}', 'slon': '${at.lng}', 'sname': n},
       'dlat': '${to.lat}',
       'dlon': '${to.lng}',
       'dname': name,
       'dev': '0',
-      't': '2',
+      't': '${mode.amapT}',
     });

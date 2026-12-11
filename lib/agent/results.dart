@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import '../systems/booking/booking.dart';
 import 'actions.dart';
+import 'places/amap_route.dart' show TravelMode;
 import 'views.dart';
 import 'hall_filling.dart';
 import 'repair_filling.dart';
@@ -145,6 +146,20 @@ class PlaceSearchTopic extends StepTopic {
   const PlaceSearchTopic(this.query);
 
   final String? query;
+}
+
+class RouteTopic extends StepTopic {
+  const RouteTopic(this.to, this.mode);
+
+  final String? to;
+  final TravelMode mode;
+}
+
+class WeatherTopic extends StepTopic {
+  const WeatherTopic(this.where);
+
+  /// 查哪里；没说（学校所在的区）为空。
+  final String? where;
 }
 
 class SpacesTopic extends StepTopic {

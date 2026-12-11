@@ -1,0 +1,4 @@
+{"status":"1","info":"OK","infocode":"10000","count":"1","route":{"origin":"116.307991,39.971801","destination":"116.314964,39.968712","paths":[{"distance":"953","cost":{"duration":"762"},"steps":[
+{"instruction":"向东步行98米右转","orientation":"东","road_name":"","step_distance":"98","cost":{"duration":"78"},"polyline":"116.307956,39.972014;116.30829,39.97204;116.309119,39.972083"},
+{"instruction":"沿谨勤路向南步行399米左转","orientation":"南","road_name":"谨勤路","step_distance":"399","cost":{"duration":"319"},"polyline":"116.309119,39.972083;116.309158,39.971793;116.309583,39.968511"},
+{"instruction":"沿春华路向东步行456米到达目的地","orientation":"东","road_name":"春华路","step_distance":"456","cost":{"duration":"365"},"polyline":"116.309583,39.968511;116.310061,39.968516;116.314964,39.968712"}]}]}}

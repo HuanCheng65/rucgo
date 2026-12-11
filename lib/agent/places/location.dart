@@ -158,6 +158,12 @@ class Locator {
 
   Future<bool> onCampus(LngLat at) async => (await places()).nearest(at).$2 <= campusWithin;
 
+  /// 用户在哪，大致位置也算（查天气只要知道在哪个区县）。没有权限、没取到为空。
+  Future<LngLat?> here() async => switch (await _locate()) {
+        Located(:final at) => at,
+        _ => null,
+      };
+
   /// 用户明说「我」「从这儿」「附近」时。
   Future<Me> me() async {
     switch (await _locate()) {

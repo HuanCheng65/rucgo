@@ -90,6 +90,19 @@ void main() {
     });
   });
 
+  test('GPS 坐标换成高德坐标：与高德坐标转换接口的真返回相差 1 米以内', () {
+    // 2026-12-11 在 Echo 电脑上调 v3/assistant/coordinate/convert?coordsys=gps 的结果。
+    const pairs = [
+      (LngLat(116.3, 39.97), LngLat(116.306081271702, 39.971262749566)),
+      (LngLat(116.31, 39.96), LngLat(116.31609998915, 39.961279296875)),
+      (LngLat(121.47, 31.23), LngLat(121.474535047744, 31.22806749132)),
+    ];
+    for (final (gps, amap) in pairs) {
+      expect(wgsToGcj(gps).distanceTo(amap), lessThan(1));
+    }
+    expect(wgsToGcj(const LngLat(-0.12, 51.5)), const LngLat(-0.12, 51.5), reason: '国外不偏移');
+  });
+
   test('距离的写法', () {
     expect(distanceText(4), '10 米');
     expect(distanceText(124), '120 米');

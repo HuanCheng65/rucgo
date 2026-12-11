@@ -25,6 +25,7 @@ import '../visitor/visitor_page.dart' show visitorStatusText;
 import 'action_cards.dart';
 import 'figure_view.dart';
 import 'place_view.dart';
+import 'route_view.dart';
 import 'result_cards.dart';
 
 /// 一个组件。[openTimetable] 给时间线标题行上的「课表」。
@@ -76,6 +77,8 @@ class ViewComponent extends StatelessWidget {
         TaskItem(:final card) => TaskCardView(card),
         final FigureItem figure => FigureView(item: figure, title: part.items.length == 1 ? part.title : null),
         final PlaceItem place when part.items.length == 1 => PlaceView(item: place),
+        final RouteItem route => RouteView(item: route),
+        final WeatherItem weather => WeatherView(item: weather, today: DateUtils.dateOnly(DateTime.now())),
         BookedItem(:final booking) when part.layout != ViewLayout.timeline && part.items.length == 1 =>
           SpaceBookedView(SpaceBookedCard(booking)),
         _ => null,
@@ -228,6 +231,8 @@ class ItemRow extends ConsumerWidget {
       ActionResultItem() ||
       RepairFillItem() ||
       TaskItem() ||
+      RouteItem() ||
+      WeatherItem() ||
       FigureItem() =>
         const SizedBox.shrink(),
     };

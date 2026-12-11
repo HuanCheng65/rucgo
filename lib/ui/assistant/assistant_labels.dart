@@ -4,6 +4,7 @@ import '../../agent/actions.dart';
 import '../../agent/authorization.dart';
 import '../../agent/campus/session.dart';
 import '../../agent/llm_client.dart';
+import '../../agent/places/amap_route.dart' show TravelMode;
 import '../../agent/results.dart';
 import '../../agent/sse.dart';
 import '../../l10n/l10n.dart';
@@ -47,6 +48,10 @@ String stepDone(L10n l10n, StepTopic topic) => switch (topic) {
       ExternalTopic(:final service, :final tool) => l10n.assistantStepExternal(service, tool),
       PlaceSearchTopic(query: final String q) => l10n.assistantStepPlaceDone(q),
       PlaceSearchTopic() => l10n.assistantStepPlace,
+      RouteTopic(to: final String t, :final mode) => l10n.assistantStepRouteDone(t, travelModeName(l10n, mode)),
+      RouteTopic(:final mode) => l10n.assistantStepRoute(travelModeName(l10n, mode)),
+      WeatherTopic(where: final String w) => l10n.assistantStepWeatherAt(w),
+      WeatherTopic() => l10n.assistantStepWeather,
       ActivitySearchTopic(scope: 'scores') => l10n.assistantStepActivityScores,
       ActivitySearchTopic(scope: 'joined') => l10n.assistantStepActivityJoined,
       ActivitySearchTopic(query: final String q) => l10n.assistantStepActivitySearch(q),
@@ -260,4 +265,12 @@ String replyFailure(L10n l10n, Object error) => switch (error) {
       DioException(:final message?) => l10n.assistantFailedOther(message),
       ChatCancelled() => l10n.assistantStopped,
       _ => l10n.assistantFailedOther('$error'),
+    };
+
+/// 出行方式的说法：步行、骑行、公交、驾车。
+String travelModeName(L10n l10n, TravelMode mode) => switch (mode) {
+      TravelMode.walk => l10n.travelWalk,
+      TravelMode.bike => l10n.travelBike,
+      TravelMode.transit => l10n.travelTransit,
+      TravelMode.drive => l10n.travelDrive,
     };

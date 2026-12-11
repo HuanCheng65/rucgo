@@ -1,0 +1,5 @@
+{"status":"1","count":"1","info":"OK","infocode":"10000","forecasts":[{"city":"海淀区","adcode":"110108","province":"北京","reporttime":"2026-12-11 18:34:09","casts":[
+{"date":"2026-12-11","week":"5","dayweather":"多云","nightweather":"阴","daytemp":"-1","nighttemp":"-8","daywind":"北","nightwind":"北","daypower":"1-3","nightpower":"1-3"},
+{"date":"2026-12-12","week":"6","dayweather":"多云","nightweather":"多云","daytemp":"0","nighttemp":"-7","daywind":"东南","nightwind":"东南","daypower":"1-3","nightpower":"1-3"},
+{"date":"2026-12-13","week":"7","dayweather":"小雪","nightweather":"阴","daytemp":"-2","nighttemp":"-9","daywind":"北","nightwind":"北","daypower":"4","nightpower":"1-3"},
+{"date":"2026-12-14","week":"1","dayweather":"晴","nightweather":"晴","daytemp":"0","nighttemp":"-7","daywind":"西","nightwind":"西","daypower":"1-3","nightpower":"1-3"}]}]}

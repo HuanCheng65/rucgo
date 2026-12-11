@@ -25,6 +25,7 @@ import '../systems/reserve/reserve.dart' show ReserveApproval;
 import '../systems/visitor/visitor.dart' show VisitorStatus;
 import 'actions.dart';
 import 'campus/session.dart';
+import 'places/amap_route.dart' show AmapPath, AmapWeather, TransitRoute;
 import 'places/campus_places.dart' show LngLat;
 import 'results.dart';
 
@@ -240,6 +241,36 @@ class PlaceItem extends ViewItem {
 
   /// 离用户多远（「180 米」，推测的写「约 180 米」）。没用位置时为空。
   final String? distance;
+}
+
+/// 一条路线（`rt_`）：步行、骑行、驾车给一条或几条路径，公交给几个方案。
+class RouteItem extends ViewItem {
+  const RouteItem({
+    required this.to,
+    required this.toName,
+    required this.from,
+    this.fromName,
+    this.paths = const [],
+    this.transit,
+  });
+
+  final LngLat to;
+  final String toName;
+  final LngLat from;
+
+  /// 起点的名字。从用户当前位置出发为空：导航时不给起点，高德自己定位。
+  final String? fromName;
+
+  /// 步行、骑行、驾车，第一条是用户要的那种。
+  final List<AmapPath> paths;
+  final TransitRoute? transit;
+}
+
+/// 一处的天气（`wx_`）。
+class WeatherItem extends ViewItem {
+  const WeatherItem(this.weather);
+
+  final AmapWeather weather;
 }
 
 /// 办事大厅的一个事项。
