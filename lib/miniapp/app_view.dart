@@ -128,7 +128,8 @@ class _MiniAppViewState extends State<MiniAppView> {
         ),
       );
     }
-    if (root == null) {
+    // 应用还在读存储（根组件挂起）时，根是 Empty。
+    if (root == null || root.type == 'Empty') {
       return Scaffold(body: RucPage(title: widget.title, children: [RucMessage.loading()]));
     }
     return Scaffold(body: _renderer.page(root));

@@ -23,6 +23,8 @@
   var pending = {};
   var nextCall = 1;
   var fatal = null;
+  var afterHooks = [];
+  var suspended = new Set();
 
   // ---- 元素 ----
 
@@ -131,10 +133,21 @@
     current = inst;
     inst.hookIndex = 0;
     var el;
-    try { el = inst.type(inst.props); } finally { current = prev; }
+    suspended.delete(inst);
+    try {
+      el = inst.type(inst.props);
+    } catch (e) {
+      // 组件要的数据还没到（比如 useStored 在读存储）：抛出的是 Promise。先画空，到了再重画。
+      if (!e || typeof e.then !== 'function') throw e;
+      e.then(function () { markDirty(inst); }, function () { markDirty(inst); });
+      suspended.add(inst);
+      el = null;
+    } finally { current = prev; }
     var list = [];
     flat(el, list);
-    if (list.length !== 1) list = [h('Stack', { dir: 'v' }, list)];
+    // 什么都不画的组件（如 Notification）交一个 Empty，宿主不占位置。
+    if (list.length === 0) list = [h('Empty')];
+    else if (list.length !== 1) list = [h('Stack', { dir: 'column' }, list)];
     inst.rootId = emit(inst, list[0], oldKids, 'r', true);
     for (var k in oldKids) unmount(oldKids[k]);
   }
@@ -203,6 +216,7 @@
 
   function unmount(inst) {
     inst.alive = false;
+    suspended.delete(inst);
     for (var i = 0; i < inst.nodes.length; i++) drop.push(inst.nodes[i]);
     for (var j = 0; j < inst.handlers.length; j++) delete handlers[inst.handlers[j]];
     for (var h2 = 0; h2 < inst.hooks.length; h2++) {
@@ -257,9 +271,15 @@
           dirty = [];
           for (var i = 0; i < list.length; i++) if (list[i].dirty && list[i].alive) renderInst(list[i]);
         }
-        if (!effects.length) break;
-        var run = effects; effects = [];
-        for (var j = 0; j < run.length; j++) { try { run[j](); } catch (e) { report(e); } }
+        if (effects.length) {
+          var run = effects; effects = [];
+          for (var j = 0; j < run.length; j++) { try { run[j](); } catch (e) { report(e); } }
+          continue;
+        }
+        if (dirty.length) continue;
+        // 界面稳定了：给 SDK 收尾（对通知、写存储）。收尾里改了状态就再来一轮。
+        for (var a = 0; a < afterHooks.length; a++) { try { afterHooks[a](); } catch (e) { report(e); } }
+        if (!dirty.length && !effects.length) break;
       }
     } catch (e) {
       report(e);
@@ -330,5 +350,11 @@
   global.useRef = useRef;
   global.useEffect = useEffect;
   global.VirtualList = VirtualList;
-  global.rucgo = { call: call, onNotificationAction: onNotificationAction };
+  global.rucgo = {
+    call: call,
+    onNotificationAction: onNotificationAction,
+    afterStep: function (fn) { afterHooks.push(fn); },
+    // 有组件在等数据（还没画全）。
+    suspended: function () { return suspended.size > 0; }
+  };
 })(globalThis);

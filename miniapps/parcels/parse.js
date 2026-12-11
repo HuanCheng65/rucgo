@@ -26,7 +26,7 @@ function normalizeCode(code) {
  *   {kind: 'picked', code}                               已取（code 可能为 null）
  *   {kind: 'returned', code}
  *   null                                                 不是快递短信或认不出
- * at 是短信时间（Date），用来补截止日期的年份。
+ * at 是短信时间（Date），用来补截止日期的年份。deadline 是 Date。
  */
 export function parseSms(text, at = new Date()) {
   if (!text) return null;
@@ -47,7 +47,7 @@ export function parseSms(text, at = new Date()) {
     let when = new Date(year, Number(d[1]) - 1, Number(d[2]), hour, minute);
     // 12 月收到写着 1 月 3 日前的，是明年。
     if (when.getTime() < at.getTime() - 180 * 86400e3) when = new Date(year + 1, Number(d[1]) - 1, Number(d[2]), hour, minute);
-    deadline = when.toISOString();
+    deadline = when;
   }
   return { kind: 'arrived', code, station, carrier, deadline };
 }
