@@ -184,7 +184,7 @@ void main() {
     testWidgets('成绩：同一轮两次一样的调用只出一步一张卡，卡上写还没出的课；下一问照常（没评教 $withheld 门）', (tester) async {
       final model = ScriptedModel([
         [calls([('c1', 'grades_search', {'term': '2026-2027-1'}), ('c2', 'grades_search', {'term': ' 2026-2027-1 ', 'course': ''})])],
-        [const TextDelta('本学期出了 1 门。'), done],
+        [const TextDelta('本学期出了 1 门。\n<list refs="g_1"/>'), done],
         [const TextDelta('好。'), done],
       ]);
       await _show(tester, AssistantPage(nav: _nav), model: model, data: _grades(withheld: withheld));
@@ -196,7 +196,9 @@ void main() {
       // 本学期与第几周写在这一问的 <context> 里。
       expect(model.requests.first.last.content, contains('本学期：2026-2027-1（2026-2027学年秋季学期），第 13 周'));
       expect(find.text('数据结构'), findsOneWidget);
-      expect(find.text(withheld == 0 ? '还没出：操作系统、编译原理' : '还没出或待评教：操作系统、编译原理'), findsOneWidget);
+      // 还没出的课写在给模型的结果里，由模型在正文里说；只读的结果卡不再自动接在回答下面。
+      expect(model.requests[1].last.content, contains('操作系统'));
+      expect(find.text(withheld == 0 ? '还没出：操作系统、编译原理' : '还没出或待评教：操作系统、编译原理'), findsNothing);
       final tools = model.requests[1].where((m) => m.role == ChatRole.tool).toList();
       expect([for (final m in tools) m.toolCallId], ['c1', 'c2']);
       await tester.enterText(find.byType(TextField), '好的');
@@ -221,7 +223,7 @@ void main() {
     testWidgets('点一条示例：查校园卡，过程行、正文与余额卡（${brightness.name}）', (tester) async {
       final model = ScriptedModel([
         [calls([('c1', 'card_overview', {'include': ['balance']})])],
-        [const TextDelta('校园卡余额 ¥86.40。'), done],
+        [const TextDelta('校园卡余额 ¥86.40。\n<group refs="bal_1"/>'), done],
       ]);
       await _show(tester, AssistantPage(nav: _nav), model: model, brightness: brightness);
       expect(find.text('嗨，我是 Remi'), findsOneWidget);
@@ -571,7 +573,7 @@ void main() {
     );
     final model = ScriptedModel([
       [calls([('c1', 'card_overview', {'include': ['balance']})])],
-      [const TextDelta('余额没取到。'), done],
+      [const TextDelta('余额没取到。\n<group refs="bal_1"/>'), done],
       [const TextDelta('好的。'), done],
     ]);
     await _show(tester, AssistantPage(nav: _nav), model: model, data: data);
