@@ -126,7 +126,7 @@ Future<List<AssistantCard>> _reopenId(WidgetTester tester, String id) async {
   expect(tester.takeException(), isNull);
   return [
     for (final t in container.read(assistantChatProvider).turns)
-      if (t is PastReplyTurn) ...t.cards else if (t is ReplyTurn) ...t.cards,
+      if (t is ReplyTurn) ...t.cards,
   ];
 }
 
@@ -628,7 +628,7 @@ void main() {
     await container.read(assistantChatProvider.notifier).openChat('x', l10n: lookupL10n(const Locale('zh')), mainCampus: '中关村');
     await _settle(tester, 5);
     expect(data.launchReserveIds, [42]);
-    final turn = container.read(assistantChatProvider).turns.last as PastReplyTurn;
+    final turn = container.read(assistantChatProvider).turns.last as ReplyTurn;
     expect(turn.cards.single, isA<HallFillCard>());
     expect(find.text('13800000000'), findsOneWidget);
 

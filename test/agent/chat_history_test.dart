@@ -314,7 +314,7 @@ void main() {
       );
       final notifier = container.read(assistantChatProvider.notifier);
       await notifier.openChat('x', l10n: _zh, mainCampus: '中关村');
-      final past = container.read(assistantChatProvider).turns.last as PastReplyTurn;
+      final past = container.read(assistantChatProvider).turns.last as ReplyTurn;
       final result = (past.cards.first as ActionResultCard).result;
       final confirm = (past.cards.last as TaskConfirmCard).confirm;
       expect(confirm.state, TaskConfirmState.expired);
@@ -445,7 +445,7 @@ void main() {
       notifier.send('新的一问', features: const {}, mainCampus: '中关村', l10n: _zh);
       await opening;
       expect(notifier.conversation, isNot('old'));
-      expect(container.read(assistantChatProvider).turns.whereType<PastReplyTurn>(), isEmpty);
+      expect(container.read(assistantChatProvider).turns.where((t) => t is ReplyTurn && t.restored != null), isEmpty);
       expect((container.read(assistantChatProvider).turns.first as UserTurn).text, '新的一问');
       while (container.read(assistantChatProvider).busy) {
         await Future<void>.delayed(const Duration(milliseconds: 10));

@@ -49,6 +49,18 @@ class LngLat {
 
   @override
   String toString() => text;
+
+  Map<String, Object?> toJson() => {'lng': lng, 'lat': lat};
+
+  factory LngLat.fromJson(Map<String, dynamic> j) => LngLat((j['lng'] as num).toDouble(), (j['lat'] as num).toDouble());
+
+  /// 一串点：两个一组的数，省地方。
+  static List<double> listToJson(List<LngLat> points) => [for (final p in points) ...[p.lng, p.lat]];
+
+  static List<LngLat> listFromJson(Object? json) {
+    final v = (json as List? ?? const []).cast<num>();
+    return [for (var i = 0; i + 1 < v.length; i += 2) LngLat(v[i].toDouble(), v[i + 1].toDouble())];
+  }
 }
 
 class CampusPlace {

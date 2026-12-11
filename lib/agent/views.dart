@@ -19,6 +19,8 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
+
 import '../systems/hall/hall.dart';
 import '../systems/portal/notice.dart';
 import '../systems/reserve/reserve.dart' show ReserveApproval;
@@ -37,6 +39,108 @@ import 'results.dart';
 sealed class ViewItem {
   const ViewItem();
 
+  /// 记进对话记录的写法（见 `state/reply_archive.dart`），[ViewItem.fromJson] 读回。
+  /// 能按的（[acts]）不在这里记：它们背后的卡按快照记、重建，见 `chat_cards.dart`。
+  Map<String, Object?>? toJson();
+
+  /// 读回 [toJson] 写的。[image] 按文件名取另存的图（见 [FigureItem.file]），取不到的
+  /// 图与认不出的为空。
+  static ViewItem? fromJson(Map<String, dynamic> j, {required Uint8List? Function(String file) image}) {
+    String s(String key) => j[key] as String;
+    String? o(String key) => j[key] as String?;
+    DateTime at(String key) => DateTime.parse(j[key] as String);
+    DateTime? maybe(String key) => switch (j[key]) {
+          final String v => DateTime.parse(v),
+          _ => null,
+        };
+    Duration? minutes(String key) => switch (j[key]) {
+          final int m => Duration(minutes: m),
+          _ => null,
+        };
+    return switch (j['type']) {
+      'course' => CourseItem(CourseEntry.fromJson(j)),
+      'event' => EventItem(title: s('title'), place: s('place'), from: at('from'), to: at('to'), allDay: j['allDay'] as bool),
+      'exam' => ExamItem(course: s('course'), time: s('time'), place: o('place'), seat: o('seat')),
+      'reservation' => ReservationItem(
+          place: s('place'),
+          status: s('status'),
+          date: maybe('date'),
+          from: minutes('from'),
+          to: minutes('to'),
+          periodText: o('periodText') ?? '',
+        ),
+      'space' => SpaceItem(
+          place: s('place'),
+          date: at('date'),
+          free: [
+            for (final w in (j['free'] as List).cast<List<dynamic>>())
+              (Duration(minutes: w[0] as int), Duration(minutes: w[1] as int)),
+          ],
+          platform: SpacePlatform.values.byName(s('platform')),
+          approval: switch (o('approval')) {
+            final String a => ReserveApproval.values.byName(a),
+            _ => null,
+          },
+          category: o('category'),
+          people: o('people'),
+          address: o('address') ?? '',
+          page: AppLink.fromJson(j['page']),
+        ),
+      'grade' => GradeItem(term: s('term'), row: GradeRow.fromJson(j)),
+      'balance' => BalanceItem(j['cents'] as int),
+      'power' => PowerItem(dorm: s('dorm'), kwh: (j['kwh'] as num).toDouble()),
+      'notice' => NoticeItem(Notice.fromRecord(j)),
+      'page' => PageItem(CampusPage.fromJson(j)),
+      'figure' => switch (image(s('file'))) {
+          final Uint8List bytes => FigureItem(
+              image: CampusImage.fromJson(j),
+              bytes: bytes,
+              width: j['width'] as int,
+              height: j['height'] as int,
+            ),
+          null => null,
+        },
+      'place' => PlaceItem(
+          name: s('name'),
+          location: LngLat.fromJson(j['location'] as Map<String, dynamic>),
+          kind: o('kind'),
+          detail: o('detail'),
+          tel: o('tel'),
+          openToday: o('openToday'),
+          distance: o('distance'),
+        ),
+      'route' => RouteItem(
+          to: LngLat.fromJson(j['to'] as Map<String, dynamic>),
+          toName: s('toName'),
+          from: LngLat.fromJson(j['from'] as Map<String, dynamic>),
+          fromName: o('fromName'),
+          paths: [for (final p in (j['paths'] as List).cast<Map<String, dynamic>>()) AmapPath.fromJson(p)],
+          transit: switch (j['transit']) {
+            final Map<String, dynamic> t => TransitRoute.fromJson(t),
+            _ => null,
+          },
+        ),
+      'weather' => WeatherItem(AmapWeather.fromJson(j)),
+      'matter' => MatterItem(HallMatter.fromRecord(j)),
+      'application' => ApplicationItem(HallApplication.fromRecord(j)),
+      'activity' => ActivityItem(s('name'), begin: at('begin'), end: at('end'), place: s('place')),
+      'visitor' => VisitorItem(
+          visitors: s('visitors'),
+          from: at('from'),
+          to: at('to'),
+          campus: s('campus'),
+          status: VisitorStatus.values.byName(s('status')),
+        ),
+      'evaluation' => EvaluationItem(
+          course: s('course'),
+          teacher: s('teacher'),
+          progress: EvaluationProgress.values.byName(s('progress')),
+          score: o('score'),
+        ),
+      _ => null,
+    };
+  }
+
   /// 带操作（撤销、提交、取消）：模型没摆进任何标签时也要接在回答最后。
   bool get acts => false;
 
@@ -52,6 +156,9 @@ class CourseItem extends ViewItem {
 
   @override
   DateTime get start => course.from;
+
+  @override
+  Map<String, Object?> toJson() => {'type': 'course', ...course.toJson()};
 }
 
 /// 个人日程里的一件事。
@@ -66,6 +173,9 @@ class EventItem extends ViewItem {
 
   @override
   DateTime? get start => allDay ? null : from;
+
+  @override
+  Map<String, Object?> toJson() => {'type': 'event', 'title': title, 'place': place, 'from': from.toIso8601String(), 'to': to.toIso8601String(), 'allDay': allDay};
 }
 
 /// 一场考试。时间是学校系统拼好的一句话，原样显示。
@@ -76,6 +186,9 @@ class ExamItem extends ViewItem {
   final String time;
   final String? place;
   final String? seat;
+
+  @override
+  Map<String, Object?> toJson() => {'type': 'exam', 'course': course, 'time': time, 'place': ?place, 'seat': ?seat};
 }
 
 /// 已有的一条预约（研讨间这类空间的一条，或成长空间的一单）。成长空间的一单不止一段、
@@ -99,6 +212,17 @@ class ReservationItem extends ViewItem {
 
   @override
   DateTime? get start => date == null || from == null ? null : date!.add(from!);
+
+  @override
+  Map<String, Object?> toJson() => {
+        'type': 'reservation',
+        'place': place,
+        'status': status,
+        'date': ?date?.toIso8601String(),
+        'from': ?from?.inMinutes,
+        'to': ?to?.inMinutes,
+        'periodText': periodText,
+      };
 }
 
 /// 助手刚约下的一段，能撤销。
@@ -112,6 +236,10 @@ class BookedItem extends ViewItem {
 
   @override
   DateTime get start => booking.slot.date.add(booking.slot.from);
+
+  /// 能按：不在这里记，见 [ViewItem.toJson]。
+  @override
+  Map<String, Object?>? toJson() => null;
 }
 
 /// 空间属于哪个平台：两套系统数据不相通，用户的说法可能指任一边。
@@ -165,6 +293,21 @@ class SpaceItem extends ViewItem {
   /// 不用另填。
   final SwapTarget? swap;
   final SpaceBooking? swapFrom;
+
+  /// 换间（[swap]）只在当时那一问里有用：不记。
+  @override
+  Map<String, Object?> toJson() => {
+        'type': 'space',
+        'place': place,
+        'date': date.toIso8601String(),
+        'free': [for (final (a, b) in free) [a.inMinutes, b.inMinutes]],
+        'platform': platform.name,
+        'approval': ?approval?.name,
+        'category': ?category,
+        'people': ?people,
+        'address': address,
+        'page': ?page?.toJson(),
+      };
 }
 
 /// 一门课这学期的成绩。
@@ -173,6 +316,9 @@ class GradeItem extends ViewItem {
 
   final String term;
   final GradeRow row;
+
+  @override
+  Map<String, Object?> toJson() => {'type': 'grade', 'term': term, ...row.toJson()};
 }
 
 /// 校园卡余额，单位分。
@@ -180,6 +326,9 @@ class BalanceItem extends ViewItem {
   const BalanceItem(this.cents);
 
   final int cents;
+
+  @override
+  Map<String, Object?> toJson() => {'type': 'balance', 'cents': cents};
 }
 
 /// 宿舍电量。
@@ -188,12 +337,18 @@ class PowerItem extends ViewItem {
 
   final String dorm;
   final double kwh;
+
+  @override
+  Map<String, Object?> toJson() => {'type': 'power', 'dorm': dorm, 'kwh': kwh};
 }
 
 class NoticeItem extends ViewItem {
   const NoticeItem(this.notice);
 
   final Notice notice;
+
+  @override
+  Map<String, Object?> toJson() => {'type': 'notice', ...notice.toRecord()};
 }
 
 /// 学校网站上的一页（全站搜索的一条结果），点了在内置浏览器里打开。
@@ -201,6 +356,9 @@ class PageItem extends ViewItem {
   const PageItem(this.page);
 
   final CampusPage page;
+
+  @override
+  Map<String, Object?> toJson() => {'type': 'page', ...page.toJson()};
 }
 
 /// 助手看过的一张图（`img_`），可以用 `<figure>` 放进回答。[bytes] 是原图，宽高是原图的。
@@ -213,6 +371,13 @@ class FigureItem extends ViewItem {
   final Uint8List bytes;
   final int width;
   final int height;
+
+  /// 图另存成对话附带的文件，按内容起名，同一张图只存一份。
+  String get file => '${sha1.convert(bytes)}.img';
+
+  /// 只记文件名与图的来处；字节由存档的一方按 [file] 另存。
+  @override
+  Map<String, Object?> toJson() => {'type': 'figure', 'file': file, 'width': width, 'height': height, ...image.toJson()};
 }
 
 /// 一处地点（`pl_`）：校内地点表里的，或高德搜到的。卡片上有小地图（填了高德 Key 时）
@@ -241,6 +406,18 @@ class PlaceItem extends ViewItem {
 
   /// 离用户多远（「180 米」，推测的写「约 180 米」）。没用位置时为空。
   final String? distance;
+
+  @override
+  Map<String, Object?> toJson() => {
+        'type': 'place',
+        'name': name,
+        'location': location.toJson(),
+        'kind': ?kind,
+        'detail': ?detail,
+        'tel': ?tel,
+        'openToday': ?openToday,
+        'distance': ?distance,
+      };
 }
 
 /// 一条路线（`rt_`）：步行、骑行、驾车给一条或几条路径，公交给几个方案。
@@ -264,6 +441,17 @@ class RouteItem extends ViewItem {
   /// 步行、骑行、驾车，第一条是用户要的那种。
   final List<AmapPath> paths;
   final TransitRoute? transit;
+
+  @override
+  Map<String, Object?> toJson() => {
+        'type': 'route',
+        'to': to.toJson(),
+        'toName': toName,
+        'from': from.toJson(),
+        'fromName': ?fromName,
+        'paths': [for (final p in paths) p.toJson()],
+        'transit': ?transit?.toJson(),
+      };
 }
 
 /// 一处的天气（`wx_`）。
@@ -271,6 +459,9 @@ class WeatherItem extends ViewItem {
   const WeatherItem(this.weather);
 
   final AmapWeather weather;
+
+  @override
+  Map<String, Object?> toJson() => {'type': 'weather', ...weather.toJson()};
 }
 
 /// 办事大厅的一个事项。
@@ -278,6 +469,9 @@ class MatterItem extends ViewItem {
   const MatterItem(this.matter);
 
   final HallMatter matter;
+
+  @override
+  Map<String, Object?> toJson() => {'type': 'matter', ...matter.toRecord()};
 }
 
 /// 自己提交过的一条申请与它的进度。
@@ -285,6 +479,9 @@ class ApplicationItem extends ViewItem {
   const ApplicationItem(this.application);
 
   final HallApplication application;
+
+  @override
+  Map<String, Object?> toJson() => {'type': 'application', ...application.toRecord()};
 }
 
 /// 一份代填的申请，卡上能补栏、能提交。
@@ -295,6 +492,10 @@ class FillingItem extends ViewItem {
 
   @override
   bool get acts => true;
+
+  /// 能按：不在这里记，见 [ViewItem.toJson]。
+  @override
+  Map<String, Object?>? toJson() => null;
 }
 
 /// 学务中心的一个活动：名称、起止、地点。
@@ -308,6 +509,9 @@ class ActivityItem extends ViewItem {
 
   @override
   DateTime get start => begin;
+
+  @override
+  Map<String, Object?> toJson() => {'type': 'activity', 'name': name, 'begin': begin.toIso8601String(), 'end': end.toIso8601String(), 'place': place};
 }
 
 /// 一条访客预约：访客、日子、校区与状态。
@@ -322,6 +526,16 @@ class VisitorItem extends ViewItem {
 
   @override
   DateTime get start => from;
+
+  @override
+  Map<String, Object?> toJson() => {
+        'type': 'visitor',
+        'visitors': visitors,
+        'from': from.toIso8601String(),
+        'to': to.toIso8601String(),
+        'campus': campus,
+        'status': status.name,
+      };
 }
 
 /// 一门课评到哪了。
@@ -337,6 +551,9 @@ class EvaluationItem extends ViewItem {
 
   /// 保存过的总评分，没保存为空。
   final String? score;
+
+  @override
+  Map<String, Object?> toJson() => {'type': 'evaluation', 'course': course, 'teacher': teacher, 'progress': progress.name, 'score': ?score};
 }
 
 /// 等用户按「预约」的一段。
@@ -347,6 +564,10 @@ class PendingBookingItem extends ViewItem {
 
   @override
   bool get acts => true;
+
+  /// 能按：不在这里记，见 [ViewItem.toJson]。
+  @override
+  Map<String, Object?>? toJson() => null;
 }
 
 /// 等用户确认的一件事（报名、访客预约、挂失、提交评教）。
@@ -357,6 +578,10 @@ class PendingActionItem extends ViewItem {
 
   @override
   bool get acts => true;
+
+  /// 能按：不在这里记，见 [ViewItem.toJson]。
+  @override
+  Map<String, Object?>? toJson() => null;
 }
 
 /// 办成的一件事，卡上能撤回。
@@ -367,6 +592,10 @@ class ActionResultItem extends ViewItem {
 
   @override
   bool get acts => true;
+
+  /// 能按：不在这里记，见 [ViewItem.toJson]。
+  @override
+  Map<String, Object?>? toJson() => null;
 }
 
 /// 等用户确认的须知与声明。
@@ -377,6 +606,10 @@ class DeclarationItem extends ViewItem {
 
   @override
   bool get acts => true;
+
+  /// 能按：不在这里记，见 [ViewItem.toJson]。
+  @override
+  Map<String, Object?>? toJson() => null;
 }
 
 /// 一个自动任务。
@@ -387,6 +620,10 @@ class TaskItem extends ViewItem {
 
   @override
   bool get acts => true;
+
+  /// 能按：不在这里记，见 [ViewItem.toJson]。
+  @override
+  Map<String, Object?>? toJson() => null;
 }
 
 /// 一张代填的报修单。
@@ -397,6 +634,10 @@ class RepairFillItem extends ViewItem {
 
   @override
   bool get acts => true;
+
+  /// 能按：不在这里记，见 [ViewItem.toJson]。
+  @override
+  Map<String, Object?>? toJson() => null;
 }
 
 /// 重开的旧对话里一张待确认卡（已过期、已办或暂不办理），见 `reply_archive.dart`。
@@ -407,6 +648,10 @@ class ConfirmItem extends ViewItem {
 
   @override
   bool get acts => true;
+
+  /// 能按：不在这里记，见 [ViewItem.toJson]。
+  @override
+  Map<String, Object?>? toJson() => null;
 }
 
 /// 等用户按「取消预约」的一条预约。
@@ -417,6 +662,10 @@ class CancelItem extends ViewItem {
 
   @override
   bool get acts => true;
+
+  /// 能按：不在这里记，见 [ViewItem.toJson]。
+  @override
+  Map<String, Object?>? toJson() => null;
 }
 
 // ---------------------------------------------------------------------------

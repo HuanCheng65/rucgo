@@ -894,6 +894,18 @@ class ThoughtItem extends TraceItem {
   final Duration? elapsed;
 
   bool get open => elapsed == null;
+
+  Map<String, Object?> toJson() =>
+      {'t': 'thought', 'text': text, 'started': started.toIso8601String(), 'elapsed': ?elapsed?.inMilliseconds};
+
+  factory ThoughtItem.fromJson(Map<String, dynamic> j) => ThoughtItem(
+        text: j['text'] as String,
+        started: DateTime.parse(j['started'] as String),
+        elapsed: switch (j['elapsed']) {
+          final int ms => Duration(milliseconds: ms),
+          _ => null,
+        },
+      );
 }
 
 /// 模型调工具之前先说的那句话（「我先查一下明天的课」）。它不是回答，收进过程里，
@@ -902,6 +914,10 @@ class NoteItem extends TraceItem {
   const NoteItem(this.text);
 
   final String text;
+
+  Map<String, Object?> toJson() => {'t': 'note', 'text': text};
+
+  factory NoteItem.fromJson(Map<String, dynamic> j) => NoteItem(j['text'] as String);
 }
 
 /// 一次工具调用在界面上的样子。
@@ -951,6 +967,10 @@ class ActionItem extends TraceItem {
   const ActionItem(this.kind);
 
   final CardActionKind kind;
+
+  Map<String, Object?> toJson() => {'t': 'action', 'kind': kind.name};
+
+  factory ActionItem.fromJson(Map<String, dynamic> j) => ActionItem(CardActionKind.values.byName(j['kind'] as String));
 }
 
 /// 模型问用户的一个问题与几个选项（`ask_user`）。
@@ -1155,21 +1175,6 @@ class TaskRunTurn extends ChatTurn {
   final List<AssistantCard> cards;
 }
 
-/// 重新打开的旧对话里的一问：照对话记录画，不再有过程的细节与回答里的组件。卡片
-/// 停在最后的样子（[cards] 与 [snapshots] 一一对应）；最后一问停在 Remi 的提问上、
-/// 还没答的，[ask] 给出选项，用户还能接着答。
-class PastReplyTurn extends ChatTurn {
-  const PastReplyTurn({required this.entry, required this.cards, required this.snapshots, this.ask});
-
-  final ChatTurnEntry entry;
-  final List<AssistantCard> cards;
-  final List<CardSnapshot> snapshots;
-  final AskView? ask;
-
-  PastReplyTurn copyWith({List<CardSnapshot>? snapshots, AskView? ask}) =>
-      PastReplyTurn(entry: entry, cards: cards, snapshots: snapshots ?? this.snapshots, ask: ask ?? this.ask);
-}
-
 class AssistantChat extends Notifier<ChatState> {
   AssistantChat() : task = null;
 
@@ -1234,7 +1239,7 @@ class AssistantChat extends Notifier<ChatState> {
     state = ChatState(turns: turns, history: taskHistory(log));
   }
 
-  /// 重新打开对话记录里的一段，接着问。各问照记录画（[PastReplyTurn]），卡片停在最后
+  /// 重新打开对话记录里的一段，接着问。各问照记录还原成 [ReplyTurn]（见 `reply_archive.dart`），卡片停在最后
   /// 的样子；发给模型的历史、核对记录、用户原话由记录重建。旧编号指的东西没有存下来：
   /// 新编号跳过它们，并告诉模型旧编号已失效。
   Future<void> openChat(String id, {required L10n l10n, required String mainCampus}) async {
@@ -1301,29 +1306,30 @@ class AssistantChat extends Notifier<ChatState> {
       };
       // 记着当时完整样子的：照原样还原成一问回答，与当时同一套画法。以前的记录只有文字
       // 与过程行的几句话，照旧简画。
+      // 记着当时完整样子的照原样还原；以前的记录只有文字、过程行的几句话与卡片
+      // （[legacyReply]）。两种都还原成 [ReplyTurn]，与当场同一套画法。
       final restored = switch ((e.reply, groups)) {
-        (final Map<String, dynamic> reply, final List<int> groups) when groups.fold(0, (a, b) => a + b) == rebuilt.length =>
-          restoreReply(reply, cards: _split(rebuilt, groups), images: images, acted: acted),
-        _ => null,
-      };
+            (final Map<String, dynamic> reply, final List<int> groups) when groups.fold(0, (a, b) => a + b) == rebuilt.length =>
+              restoreReply(reply, cards: _split(rebuilt, groups), images: images, acted: acted),
+            _ => null,
+          } ??
+          legacyReply(e, rebuilt, failed: l10n.chatTurnFailed);
+      final restoredGroups = e.reply != null && groups != null ? groups : [for (final _ in rebuilt) 1];
       turns.addAll([
         UserTurn(e.question),
-        if (restored != null)
-          ReplyTurn(
-            text: restored.text,
-            trace: restored.trace,
-            status: restored.status,
-            error: restored.error,
-            suggestions: restored.suggestions,
-            ask: ask,
-            limit: restored.limit,
-            started: e.at,
-            elapsed: restored.elapsed,
-            restored: snapshots,
-            groups: groups,
-          )
-        else
-          PastReplyTurn(entry: e, cards: rebuilt, snapshots: snapshots, ask: ask),
+        ReplyTurn(
+          text: restored.text,
+          trace: restored.trace,
+          status: restored.status,
+          error: restored.error,
+          suggestions: restored.suggestions,
+          ask: ask,
+          limit: restored.limit,
+          started: e.at,
+          elapsed: restored.elapsed,
+          restored: snapshots,
+          groups: restoredGroups,
+        ),
       ]);
     }
     if (opening != _opening || _conversation != null) {
@@ -1639,7 +1645,6 @@ class AssistantChat extends Notifier<ChatState> {
       for (final t in state.turns)
         switch (t) {
           ReplyTurn(:final ask?) when ask.callId == answering => t.copyWith(ask: ask.done),
-          PastReplyTurn(:final ask?) when ask.callId == answering => t.copyWith(ask: ask.done),
           _ => t,
         },
     ];
@@ -2119,17 +2124,6 @@ class AssistantChat extends Notifier<ChatState> {
           ));
         }
         turns[at] = after;
-      case final PastReplyTurn past:
-        // 旧对话里的一问没有过程时间线，只重记按下的那一张。重建出来的卡一张对一条记录。
-        final snapshots = [
-          for (final (i, card) in past.cards.indexed)
-            if (_actionsOf(card).any((a) => identical(a, action)))
-              ...chatSnapshots([card], [_toolOf(past.snapshots[i])])
-            else
-              past.snapshots[i],
-        ];
-        turns[at] = past.copyWith(snapshots: snapshots);
-        _save(ChatCardsEntry(ref.read(assistantClockProvider)(), of: past.entry.at, cards: snapshots));
       // 后台那几条没有过程时间线，按下的事只告诉模型、记进核对记录。
       case TaskHeadTurn() || TaskRunTurn():
         return;
@@ -2142,7 +2136,6 @@ class AssistantChat extends Notifier<ChatState> {
 
   static List<AssistantCard> _cardsOf(ChatTurn turn) => switch (turn) {
         ReplyTurn(:final cards) => cards,
-        PastReplyTurn(:final cards) => cards,
         TaskHeadTurn(:final card) => [card],
         TaskRunTurn(:final cards) => cards,
         UserTurn() => const <AssistantCard>[],
@@ -2220,7 +2213,7 @@ class AssistantChat extends Notifier<ChatState> {
     }
     // 换掉的对话里还有按到一半的卡片（撤销还在路上）：做完了也不再记。
     for (final turn in state.turns) {
-      if (turn is ReplyTurn || turn is PastReplyTurn) {
+      if (turn is ReplyTurn) {
         for (final card in _cardsOf(turn)) {
           for (final action in _actionsOf(card)) {
             action.onActed = null;

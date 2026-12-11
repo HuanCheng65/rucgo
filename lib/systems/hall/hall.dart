@@ -99,6 +99,49 @@ sealed class HallMatter {
     }
     return null;
   }
+
+  /// 本应用自己记下的写法（对话记录），与 [HallMatter.fromJson] 解析的目录回包不是一回事。
+  Map<String, Object?> toRecord() => {
+        'id': id,
+        'name': name,
+        'departments': departments,
+        'views': views,
+        'guide': guide,
+        ..._variantRecord(),
+      };
+
+  Map<String, Object?> _variantRecord();
+
+  static HallMatter fromRecord(Map<String, dynamic> j) {
+    final id = j['id'] as int;
+    final name = j['name'] as String;
+    final departments = (j['departments'] as List).cast<String>();
+    final views = j['views'] as int;
+    final guide = j['guide'] as String;
+    return switch (j['kind']) {
+      'link' => HallLinkMatter(
+          id: id,
+          name: name,
+          departments: departments,
+          views: views,
+          guide: guide,
+          url: switch (j['url']) {
+            final String url => Uri.parse(url),
+            _ => null,
+          },
+        ),
+      'reserve' => HallReserveMatter(
+          id: id,
+          name: name,
+          departments: departments,
+          views: views,
+          guide: guide,
+          sourceType: j['sourceType'] as int,
+          listed: j['listed'] as bool,
+        ),
+      _ => HallFormMatter(id: id, name: name, departments: departments, views: views, guide: guide, pcOnly: j['pcOnly'] as bool? ?? false),
+    };
+  }
 }
 
 /// 在办事大厅里填表办理的事项。
@@ -123,6 +166,9 @@ class HallFormMatter extends HallMatter {
   @override
   Uri get entry =>
       Uri.parse('https://service.ruc.edu.cn/v2/matter/m_start?id=$id');
+
+  @override
+  Map<String, Object?> _variantRecord() => {'kind': 'form', 'pcOnly': pcOnly};
 }
 
 /// 指向别的系统的事项。
@@ -168,6 +214,9 @@ class HallLinkMatter extends HallMatter {
     }
     return int.tryParse(u.queryParameters['id'] ?? '');
   }
+
+  @override
+  Map<String, Object?> _variantRecord() => {'kind': 'link', 'url': ?url?.toString()};
 }
 
 /// 预约大厅。
@@ -193,6 +242,9 @@ class HallReserveMatter extends HallMatter {
   Uri get entry => sourceType == 1
       ? Uri.parse('https://service.ruc.edu.cn/v2/reserve/m_hallView?id=$id')
       : Uri.parse('https://service.ruc.edu.cn/v2/reserve/m_reserveDetail?id=$id');
+
+  @override
+  Map<String, Object?> _variantRecord() => {'kind': 'reserve', 'sourceType': sourceType, 'listed': listed};
 }
 
 /// 我的一条申请。
@@ -281,6 +333,38 @@ class HallApplication implements Watched {
       revocable: json['allow_revoke'] == 1,
     );
   }
+
+  /// 本应用自己记下的写法（对话记录），与 [HallApplication.fromJson] 解析的回包不是一回事。
+  Map<String, Object?> toRecord() => {
+        'instId': instId,
+        'appId': appId,
+        'name': name,
+        'status': status,
+        'statusText': statusText,
+        'node': ?node,
+        'created': created.toIso8601String(),
+        'finished': ?finished?.toIso8601String(),
+        'viewPage': viewPage.toString(),
+        'thirdParty': thirdParty,
+        'revocable': revocable,
+      };
+
+  factory HallApplication.fromRecord(Map<String, dynamic> j) => HallApplication(
+        instId: j['instId'] as int,
+        appId: j['appId'] as int,
+        name: j['name'] as String,
+        status: j['status'] as int,
+        statusText: j['statusText'] as String,
+        node: j['node'] as String?,
+        created: DateTime.parse(j['created'] as String),
+        finished: switch (j['finished']) {
+          final String at => DateTime.parse(at),
+          _ => null,
+        },
+        viewPage: Uri.parse(j['viewPage'] as String),
+        thirdParty: j['thirdParty'] as bool,
+        revocable: j['revocable'] as bool? ?? false,
+      );
 }
 
 /// 处理记录里的一步：谁、在哪个节点、做了什么、留了什么意见。

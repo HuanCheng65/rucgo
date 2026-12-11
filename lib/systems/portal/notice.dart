@@ -53,6 +53,32 @@ class Notice {
       external: url.isEmpty ? null : Uri.parse(url),
     );
   }
+
+  /// 本应用自己记下的写法（对话记录），与 [Notice.fromJson] 解析的门户回包不是一回事。
+  Map<String, Object?> toRecord() => {
+        'id': id,
+        'articleId': articleId,
+        'title': title,
+        'org': org,
+        'publishedAt': publishedAt.toIso8601String(),
+        'pinned': pinned,
+        'read': read,
+        'external': ?external?.toString(),
+      };
+
+  factory Notice.fromRecord(Map<String, dynamic> j) => Notice(
+        id: j['id'] as int,
+        articleId: j['articleId'] as int,
+        title: j['title'] as String,
+        org: j['org'] as String,
+        publishedAt: DateTime.parse(j['publishedAt'] as String),
+        pinned: j['pinned'] as bool,
+        read: j['read'] as bool,
+        external: switch (j['external']) {
+          final String url => Uri.parse(url),
+          _ => null,
+        },
+      );
 }
 
 /// 一页通知，连同总条数——翻页要靠它判断还有没有下一页。
