@@ -549,6 +549,8 @@
   "webDownloads": "下载",
   "webDownloadsEmpty": "暂无下载",
   "webDownloaded": "已下载",
+  "webSavedToDownloads": "已存到「下载」· {name}",
+  "@webSavedToDownloads": { "placeholders": {"name": {"type": "String"}} },
   "webOpenFile": "打开",
   "webOpenInBrowser": "在浏览器中打开",
   "webOpenLink": "打开",

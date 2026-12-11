@@ -330,6 +330,8 @@
   "webDownloads": "Downloads",
   "webDownloadsEmpty": "No downloads",
   "webDownloaded": "Downloaded",
+  "webSavedToDownloads": "Saved to Downloads · {name}",
+  "@webSavedToDownloads": { "placeholders": {"name": {"type": "String"}} },
   "webOpenFile": "Open",
   "webOpenInBrowser": "Open in browser",
   "webOpenLink": "Open",

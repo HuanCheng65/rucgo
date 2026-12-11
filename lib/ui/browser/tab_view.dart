@@ -171,6 +171,7 @@ class _TabViewState extends ConsumerState<TabView> {
             ref,
             Uri.parse(request.url.toString()),
             request.suggestedFilename,
+            mimeType: request.mimeType,
           );
           return null;
         },

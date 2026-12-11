@@ -17,6 +17,7 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/dependencies.dart';
 import '../../systems/downloads.dart';
+import '../../systems/public_downloads.dart';
 import 'browser.dart';
 import 'tabs.dart';
 
@@ -95,11 +96,17 @@ Future<void> _launch(BuildContext context, Uri url) async {
 // 下载
 
 /// 这次打开应用以来从网页里下载的文件，「下载」面板里列出来。
+///
+/// 一般已经放进系统「下载」目录（[saved]），文件管理器里找得到；安卓 10 以下或
+/// 放不进去时留在应用自己的目录里（[file]），只能从这里打开。
 class DownloadedFile {
-  const DownloadedFile(this.name, this.file, this.host);
+  const DownloadedFile(this.name, this.host, {this.saved, this.file});
   final String name;
-  final File file;
   final String host;
+  final PublicDownload? saved;
+  final File? file;
+
+  String get key => saved?.uri ?? file!.path;
 }
 
 final browserDownloadsProvider =
@@ -113,20 +120,23 @@ class BrowserDownloads extends Notifier<List<DownloadedFile>> {
   List<DownloadedFile> build() => const [];
 
   void add(DownloadedFile file) =>
-      state = [file, ...state.where((f) => f.file.path != file.file.path)];
+      state = [file, ...state.where((f) => f.key != file.key)];
 }
 
 /// 网页里点了下载：用本应用的客户端取回来（Cookie 罐是同一个，要登录才给的附件
-/// 也取得到），提示条里显示进度，下完可以直接打开。
+/// 也取得到），再放进系统的「下载」目录，提示条里显示进度，下完可以直接打开。
 Future<void> downloadFile(
   BuildContext context,
   WidgetRef ref,
   Uri url,
-  String? suggestedName,
-) async {
+  String? suggestedName, {
+  String? mimeType,
+}) async {
   final l10n = L10n.of(context);
   final messenger = ScaffoldMessenger.of(context);
-  final name = suggestedName ?? url.pathSegments.lastOrNull ?? url.host;
+  final name = PublicDownloads.safeName(
+    suggestedName ?? url.pathSegments.lastOrNull ?? url.host,
+  );
   final progress = ValueNotifier<(int, int)>((0, -1));
   final bar = messenger.showRucSnackBarOf(
     duration: const Duration(days: 1),
@@ -162,14 +172,26 @@ Future<void> downloadFile(
           name: Downloads.diskNameFor(url, suggestedName),
           onProgress: (received, total) => progress.value = (received, total),
         );
-    ref
-        .read(browserDownloadsProvider.notifier)
-        .add(DownloadedFile(name, file, url.host));
+    // 先下进应用自己的目录（取文件要带登录态），再复制进「下载」，复制成功就删掉
+    // 自己这份，不占两份空间。
+    PublicDownload? saved;
+    try {
+      saved = await PublicDownloads.save(file, name: name, mime: mimeType);
+    } on PlatformException {
+      saved = null;
+    }
+    if (saved != null && await file.exists()) await file.delete();
+    final downloaded = saved == null
+        ? DownloadedFile(name, url.host, file: file)
+        : DownloadedFile(saved.name, url.host, saved: saved);
+    ref.read(browserDownloadsProvider.notifier).add(downloaded);
     messenger.showRucSnackBar(
-      '${l10n.webDownloaded} · $name',
+      saved == null
+          ? '${l10n.webDownloaded} · ${downloaded.name}'
+          : l10n.webSavedToDownloads(downloaded.name),
       action: SnackBarAction(
         label: l10n.webOpenFile,
-        onPressed: () => _openFile(messenger, l10n, name, file),
+        onPressed: () => _openFile(messenger, l10n, downloaded),
       ),
     );
   } on DioException catch (error) {
@@ -186,12 +208,14 @@ Future<void> downloadFile(
 Future<void> _openFile(
   ScaffoldMessengerState messenger,
   L10n l10n,
-  String name,
-  File file,
+  DownloadedFile downloaded,
 ) async {
-  final result = await OpenFilex.open(file.path);
-  if (result.type != ResultType.done) {
-    messenger.showRucSnackBar(l10n.attachmentCannotOpen(name));
+  final saved = downloaded.saved;
+  final opened = saved != null
+      ? await PublicDownloads.open(saved)
+      : (await OpenFilex.open(downloaded.file!.path)).type == ResultType.done;
+  if (!opened) {
+    messenger.showRucSnackBar(l10n.attachmentCannotOpen(downloaded.name));
   }
 }
 
@@ -223,7 +247,7 @@ class _DownloadsSheet extends ConsumerWidget {
                 icon: Icons.insert_drive_file_outlined,
                 label: f.name,
                 meta: f.host,
-                onTap: () => _openFile(messenger, l10n, f.name, f.file),
+                onTap: () => _openFile(messenger, l10n, f),
               ),
           ]),
       ],

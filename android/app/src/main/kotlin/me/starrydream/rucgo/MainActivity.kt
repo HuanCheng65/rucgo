@@ -95,6 +95,7 @@ class MainActivity : FlutterFragmentActivity() {
                 }
             }
         InstallChannel.register(this, flutterEngine.dartExecutor.binaryMessenger)
+        DownloadsChannel.register(this, flutterEngine.dartExecutor.binaryMessenger)
     }
 
     private companion object {
