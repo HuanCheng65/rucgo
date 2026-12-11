@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PredictiveBackEvent;
 
 import 'motion.dart';
+import '../debug/render_switches.dart';
 
 /// 页面转场：从右边推进来、退回右边，底下那页往左让出三分之一。
 ///
@@ -255,7 +256,7 @@ class RucRevealRoute<T> extends PageRoute<T> {
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
-    final revealed = Motion.reduced(context)
+    final revealed = Motion.reduced(context) || !DebugRender.revealClip.value
         ? child
         : _CircleReveal(animation: animation, center: origin.center, from: origin.shortestSide / 2, child: child);
     // 只借主题转场里「被盖住时」的那一半：进来的那一半已经是展开，给它一个停在终点的动画。
@@ -274,7 +275,7 @@ class RucRevealRoute<T> extends PageRoute<T> {
     bool allowSnapshotting,
     Widget? child,
   ) {
-    if (Motion.reduced(context)) return child;
+    if (Motion.reduced(context) || !DebugRender.recede.value) return child;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final center = origin.center;
     return AnimatedBuilder(

@@ -13,6 +13,12 @@ abstract final class DebugRender {
   /// 像素约 45 次采样。
   static final frostGhost = ValueNotifier(true);
 
+  /// 打开助手时的圆形展开裁切。关掉时助手页直接整页出现（只用于量开销）。
+  static final revealClip = ValueNotifier(true);
+
+  /// 打开助手时底下那页的缩小与压暗。关掉时底下那页不动。
+  static final recede = ValueNotifier(true);
+
   /// 同一组玻璃各算各的磨砂、助手页的玻璃编组共用一次读取。关掉时回到改之前。
   static final glassSharing = ValueNotifier(true);
 }

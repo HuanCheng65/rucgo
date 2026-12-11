@@ -22,16 +22,26 @@ abstract interface class ShellDriver {
 
 /// 一种开关组合。
 class _Config {
-  const _Config(this.name, {this.blur = true, this.premium = true, this.ghost = true, this.sharing = true});
+  const _Config(
+    this.name, {
+    this.blur = true,
+    this.premium = true,
+    this.ghost = true,
+    this.sharing = true,
+    this.clip = true,
+    this.recede = true,
+  });
 
   final String name;
-  final bool blur, premium, ghost, sharing;
+  final bool blur, premium, ghost, sharing, clip, recede;
 
   void apply() {
     DebugRender.blur.value = blur;
     DebugRender.premiumGlass.value = premium;
     DebugRender.frostGhost.value = ghost;
     DebugRender.glassSharing.value = sharing;
+    DebugRender.revealClip.value = clip;
+    DebugRender.recede.value = recede;
     GlassBackdropGroup.distinctFilters = sharing;
     void repaint(RenderObject o) {
       o.markNeedsPaint();
@@ -70,13 +80,15 @@ class FrameBench extends ChangeNotifier {
   /// 外壳登记的驱动；没有外壳时为空，不能跑。
   ShellDriver? driver;
 
+  // 关幻影、关模糊、关共用在模拟器上两遍都和默认没有差别（2026-12-11），换成看
+  // 打开助手那段转场本身的几项。
   static const _configs = [
     _Config('默认'),
-    _Config('关幻影', ghost: false),
     _Config('关高画质', premium: false),
-    _Config('关模糊', blur: false),
-    _Config('关共用', sharing: false),
-    _Config('全关', blur: false, premium: false),
+    _Config('关圆形裁切', clip: false),
+    _Config('关缩小压暗', recede: false),
+    _Config('裁切缩小都关', clip: false, recede: false),
+    _Config('全关', blur: false, premium: false, clip: false, recede: false),
   ];
   static const _rounds = 3;
 
@@ -126,6 +138,8 @@ class FrameBench extends ChangeNotifier {
       premium: DebugRender.premiumGlass.value,
       ghost: DebugRender.frostGhost.value,
       sharing: DebugRender.glassSharing.value,
+      clip: DebugRender.revealClip.value,
+      recede: DebugRender.recede.value,
     );
     d.navigator.popUntil((r) => r.isFirst);
     SchedulerBinding.instance.addTimingsCallback(_onTimings);
