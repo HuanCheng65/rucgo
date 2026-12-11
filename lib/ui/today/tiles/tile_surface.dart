@@ -39,6 +39,9 @@ class TileLevelScope extends InheritedWidget {
 
   final TileLevel level;
 
+  static TileLevel? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<TileLevelScope>()?.level;
+
   static TileLevel of(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<TileLevelScope>();
     if (scope == null) throw StateError('磁贴要放在网格（TileBoard）里，网格给出它的轻重');

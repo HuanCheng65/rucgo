@@ -1,5 +1,5 @@
 // 把每个应用（miniapps/<id>/App.jsx）编译成一个 JS 文件，放到 assets/miniapp/apps/<id>.js。
-// JSX 编译成 h()（运行时在 assets/miniapp/runtime.js 里定义），应用导出的 App 挂到全局。
+// JSX 编译成 __h()（运行时在 assets/miniapp/runtime.js 里定义），应用导出的 App 挂到全局。
 // target es2020：QuickJS 认得到这一版。
 import { build } from 'esbuild';
 import { readdirSync, existsSync } from 'node:fs';
@@ -27,8 +27,9 @@ for (const id of apps) {
     format: 'iife',
     globalName: '__app',
     footer: { js: 'globalThis.App = __app.default;' },
-    jsxFactory: 'h',
-    jsxFragment: 'Fragment',
+    // 用不常见的名字：应用里常有叫 h 的变量（磁贴的 ({ w, h })），挡住了 h() 就全错。
+    jsxFactory: '__h',
+    jsxFragment: '__Fragment',
     target: 'es2020',
     charset: 'utf8',
     legalComments: 'none',

@@ -8,8 +8,8 @@
     "strict": true,
     "noEmit": true,
     "jsx": "react",
-    "jsxFactory": "h",
-    "jsxFragmentFactory": "Fragment",
+    "jsxFactory": "__h",
+    "jsxFragmentFactory": "__Fragment",
     "allowImportingTsExtensions": true,
     "types": [],
     "paths": {

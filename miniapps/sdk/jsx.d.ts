@@ -28,4 +28,7 @@ declare global {
 
   function h(type: unknown, props: Record<string, unknown> | null, ...children: Child[]): RucElement;
   function Fragment(props: { children?: Child }): Child;
+  /** JSX 编译成它（与 h 同一个），应用里叫 h 的变量挡不住它。 */
+  function __h(type: unknown, props: Record<string, unknown> | null, ...children: Child[]): RucElement;
+  function __Fragment(props: { children?: Child }): Child;
 }

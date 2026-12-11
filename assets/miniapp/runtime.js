@@ -466,6 +466,9 @@
 
   global.h = h;
   global.Fragment = Fragment;
+  // JSX 编译成 __h：应用里叫 h 的变量（磁贴的 ({ w, h })）挡不住它。
+  global.__h = h;
+  global.__Fragment = Fragment;
   global.useState = useState;
   global.useMemo = useMemo;
   global.useCallback = useCallback;

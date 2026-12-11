@@ -140,14 +140,15 @@ class MiniAppForeground {
       if (message case (final String? caller, final String? scope, final String? action, final SendPort answer)) {
         answer.send(true);
         for (final app in _targets(caller, scope)) {
-          unawaited(_deliver(app, action, registry));
+          unawaited(deliver(app, action, registry));
         }
       }
     });
     return MiniAppForeground._(port);
   }
 
-  static Future<void> _deliver(MiniAppManifest app, String? action, CapabilityRegistry Function() registry) async {
+  /// 把通知按钮、磁贴按钮交给应用：开着就交给开着的那份，没开着就不出界面跑一遍。
+  static Future<void> deliver(MiniAppManifest app, String? action, CapabilityRegistry Function() registry) async {
     if (deliverToOpenMiniApp(app, action)) return;
     // 上一遍还在跑：跑完再来一遍（新短信可能是在它读完收件箱之后到的）。
     final previous = runningInBackground[app.id];

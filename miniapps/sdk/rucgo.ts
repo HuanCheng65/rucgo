@@ -6,6 +6,7 @@
 //   sms.on(筛选, 处理)               收到短信时
 //   channels({ key: {name, kind} })  这个应用的通知渠道（系统通知设置里可以一条条关）
 //   notifications(() => [...])       通知栏此刻该有的通知，数据变了自动重算
+//   tile(({ w, h }) => <Tile>…)       「今天」页上的磁贴，每种尺寸算一份，数据变了自动重算
 //   export default function Home()   首页；其他页面也是组件，open(Settings) 打开
 //
 // 底下的能力（store、notify、sms、clipboard、places）也可以直接调，都返回 Promise。失败时
@@ -400,16 +401,95 @@ function reconcile() {
   for (const [id, sig] of Object.entries(next)) if (sentNotifications[id] !== sig) sentNotifications[id] = sig;
 }
 
+// ---------------------------------------------------------------- 磁贴
+
+/** 磁贴的大小，以格计：宽 1–4、高 1–2。 */
+export interface TileSize {
+  w: number;
+  h: number;
+}
+
+const TILE_SIZES: TileSize[] = [1, 2, 3, 4].flatMap((w) => [1, 2].map((h) => ({ w, h })));
+let tileFn: ((size: TileSize) => JSX.Element | null) | null = null;
+let tileDirty = true;
+let tileButtons: Record<string, () => void> = {};
+const publishedTile = persisted<{ sig: string }>('$tile', { sig: '' });
+
+/**
+ * 「今天」页上这个应用的磁贴。按尺寸写结构（w、h 是格数），组件自己会按放得下的
+ * 多少排：Text fit 缩字号、List 放几行算几行再加一句「还有 N 件」。用到的数据变了
+ * 自动重算，有变化才交给 App 存下；App 没开着时后台跑出来的也一样。
+ *
+ *   tile(({ w, h }) => <Tile level="calm">{w === 1 ? <Stat … /> : …}</Tile>)
+ */
+export function tile(fn: (size: TileSize) => JSX.Element | null): void {
+  tileFn = fn;
+  tileDirty = true;
+}
+
+/** 把磁贴的元素树展开成纯数据：函数组件调掉，按钮换成编号，别的函数去掉。 */
+function expand(el: any, buttons: Record<string, () => void>): any[] {
+  if (el == null || el === false || el === true) return [];
+  if (Array.isArray(el)) return el.flatMap((x) => expand(x, buttons));
+  if (typeof el === 'string' || typeof el === 'number') return [{ t: 'Text', p: { text: String(el) }, c: [] }];
+  if (typeof el.type === 'function') {
+    const props = el.children.length ? { ...el.props, children: el.children } : el.props;
+    return expand(el.type(props), buttons);
+  }
+  const p: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(el.props ?? {})) {
+    if (k === 'children' || v === undefined) continue;
+    if (typeof v === 'function') {
+      if (k === 'onPress') {
+        const id = `tile#${Object.keys(buttons).length}`;
+        buttons[id] = v as () => void;
+        p.action = id;
+      }
+      continue;
+    }
+    p[k] = v;
+  }
+  return [{ t: el.type, p, c: expand(el.children, buttons) }];
+}
+
+function reconcileTile() {
+  if (!tileFn || !tileDirty || rt.suspended()) return;
+  const buttons: Record<string, () => void> = {};
+  let sizes: Record<string, unknown>;
+  try {
+    tileDirty = false;
+    sizes = rt.observe(() => {
+      const out: Record<string, unknown> = {};
+      for (const size of TILE_SIZES) {
+        const [tree] = expand(tileFn!(size), buttons);
+        if (tree) out[`${size.w}x${size.h}`] = tree;
+      }
+      return out;
+    }, () => (tileDirty = true));
+  } catch (e) {
+    if (e && typeof (e as Promise<unknown>).then === 'function') {
+      tileDirty = true;
+      return;
+    }
+    throw e;
+  }
+  tileButtons = buttons;
+  const sig = JSON.stringify(sizes);
+  if (sig === publishedTile.sig) return;
+  publishedTile.sig = sig;
+  call('tile.publish@1', { sizes });
+}
+
 // 通知按钮的编号是「id#第几个」：重算后找到那个 onPress。应用还没准备好时先排着。
 rt.onNotificationAction((id) => pendingActions.push({ id, tries: 0 }));
 
 function runActions() {
-  if (!pendingActions.length || rt.suspended() || notificationsDirty) return;
+  if (!pendingActions.length || rt.suspended() || notificationsDirty || (tileFn && tileDirty)) return;
   const left: typeof pendingActions = [];
   for (const a of pendingActions) {
     const [id, i] = a.id.split('#');
-    const action = current[id]?.actions?.[Number(i)];
-    if (action) action.onPress();
+    const action = id === 'tile' ? { onPress: tileButtons[a.id] } : current[id]?.actions?.[Number(i)];
+    if (action?.onPress) action.onPress();
     else if (++a.tries < 20) left.push(a);
   }
   pendingActions = left;
@@ -433,9 +513,11 @@ rt.afterStep(() => {
       scanSms();
     }
     reconcile();
+    reconcileTile();
     runActions();
-    // 按钮改了数据（比如标为已取）：通知跟着改。App 没开着时没有组件会再触发一步。
+    // 按钮改了数据（比如标为已取）：通知、磁贴跟着改。App 没开着时没有组件会再触发一步。
     reconcile();
+    reconcileTile();
   }
   for (const [key, data] of unsaved) store.set(key, data());
   unsaved.clear();

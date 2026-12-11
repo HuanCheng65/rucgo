@@ -46,7 +46,7 @@ const parcelsApp = MiniAppManifest(
   name: '取快递',
   icon: Icons.inventory_2_outlined,
   activeIcon: Icons.inventory_2,
-  scopes: {'store', 'notify', 'sms:read', 'clipboard'},
+  scopes: {'store', 'notify', 'sms:read', 'clipboard', 'tile'},
 );
 
 /// 内置的迷你应用。
