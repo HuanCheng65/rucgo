@@ -213,6 +213,15 @@ final features = <AppFeature>[
     open: (context) => _push(context, ReserveHallPage(hallId: 3, title: L10n.of(context).featureCommunitySpace)),
     pinnable: false,
   ),
+  // 迷你应用：盯成长空间的时段（miniapps/studyrooms/）。
+  AppFeature(
+    id: 'studyRooms',
+    group: FeatureGroup.spaces,
+    icon: Icons.meeting_room_outlined,
+    label: (l10n) => l10n.featureStudyRooms,
+    open: (context) => openMiniApp(context, studyRoomsApp),
+    pinnable: false,
+  ),
   AppFeature(
     id: 'sports',
     group: FeatureGroup.spaces,

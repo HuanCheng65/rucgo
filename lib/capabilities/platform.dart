@@ -37,12 +37,13 @@ class LocalCallerNotifier implements CallerNotifier {
           ChannelKind.update => AndroidNotificationCategory.event,
           ChannelKind.ongoing => AndroidNotificationCategory.status,
         },
-        // 按钮编号就是去向（同内置提醒）。点了不打开 App：在后台把编号交给应用（见
-        // miniapp/background.dart），常驻通知由应用自己更新或撤掉。
+        // 按钮编号就是去向（同内置提醒）。一般点了不打开 App：在后台把编号交给应用（见
+        // miniapp/background.dart），常驻通知由应用自己更新或撤掉。要用户确认的按钮
+        // （open）打开应用再交。
         actions: [
           for (final a in actions)
             AndroidNotificationAction(OpenMiniApp(caller, action: a.id).encode(), a.label,
-                showsUserInterface: false, cancelNotification: !pinned),
+                showsUserInterface: a.open, cancelNotification: !pinned),
         ],
       ),
     );

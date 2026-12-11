@@ -259,7 +259,7 @@ var __app = (() => {
     notificationsFn = fn;
     notificationsDirty = true;
   }
-  var signature = (n) => JSON.stringify([n.title, n.body ?? "", !!n.pinned, n.at ? +n.at : 0, (n.actions ?? []).map((a) => a.label), n.channel ?? ""]);
+  var signature = (n) => JSON.stringify([n.title, n.body ?? "", !!n.pinned, n.at ? +n.at : 0, (n.actions ?? []).map((a) => [a.label, !!a.open]), n.channel ?? ""]);
   function reconcile() {
     if (!notificationsFn || !notificationsDirty || rt.suspended()) return;
     let list;
@@ -286,7 +286,7 @@ var __app = (() => {
       }
       next[n.id] = sig;
       if (sentNotifications[n.id] === sig) continue;
-      const buttons = (n.actions ?? []).map((a, i) => ({ id: `${n.id}#${i}`, label: a.label }));
+      const buttons = (n.actions ?? []).map((a, i) => ({ id: `${n.id}#${i}`, label: a.label, open: !!a.open }));
       const channel = channelRef(n.channel);
       if (n.at) notify.schedule(n.id, n.at, n.title, n.body ?? "", buttons, channel);
       else if (n.pinned) notify.pin(n.id, n.title, n.body ?? "", buttons, channel);
@@ -295,6 +295,27 @@ var __app = (() => {
     for (const id of Object.keys(sentNotifications)) if (!(id in next)) notify.cancel(id);
     for (const id of Object.keys(sentNotifications)) if (!(id in next)) delete sentNotifications[id];
     for (const [id, sig] of Object.entries(next)) if (sentNotifications[id] !== sig) sentNotifications[id] = sig;
+  }
+  var everyJobs = [];
+  var lastRun = persisted("$every", {});
+  var runningJobs = /* @__PURE__ */ new Set();
+  async function runJob(i) {
+    if (runningJobs.has(i)) return;
+    runningJobs.add(i);
+    lastRun[i] = Date.now();
+    try {
+      await everyJobs[i].run();
+    } catch (e) {
+      console.warn(`定时任务出错：${e?.message ?? e}`);
+    } finally {
+      runningJobs.delete(i);
+    }
+  }
+  function runDueJobs() {
+    const now = Date.now();
+    everyJobs.forEach((job, i) => {
+      if (now - (lastRun[i] ?? 0) >= job.minutes * 6e4 - 6e4) runJob(i);
+    });
   }
   var TILE_SIZES = [1, 2, 3, 4].flatMap((w) => [1, 2].map((h2) => ({ w, h: h2 })));
   var tileFn = null;
@@ -440,6 +461,7 @@ var __app = (() => {
         smsStarted = true;
         scanSms();
       }
+      runDueJobs();
       reconcile();
       reconcileTile();
       reconcileViews();

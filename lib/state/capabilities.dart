@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../agent/places/campus_places.dart' show CampusPlaces;
 import '../capabilities/campus/places.dart';
+import '../capabilities/campus/spaces.dart';
 import '../capabilities/device/clipboard.dart';
 import '../capabilities/device/sms.dart';
 import '../capabilities/general/notify.dart';
@@ -17,15 +18,24 @@ import '../capabilities/general/tile.dart';
 import '../capabilities/platform.dart';
 import '../capabilities/registry.dart';
 import '../miniapp/exports.dart';
+import '../systems/reserve/reserve_repository.dart';
+import 'dependencies.dart';
 import 'places.dart';
 
 final capabilityRegistryProvider = Provider<CapabilityRegistry>(
-  (ref) => appCapabilities(places: () => ref.read(campusPlacesProvider.future)),
+  (ref) => appCapabilities(
+    places: () => ref.read(campusPlacesProvider.future),
+    spaces: () async => ref.read(reserveRepositoryProvider),
+  ),
   name: 'capabilityRegistry',
 );
 
-/// 能力目录。后台（App 没开着时跑迷你应用）没有 Riverpod 容器，也从这里建；那边没有地点表。
-CapabilityRegistry appCapabilities({Future<CampusPlaces> Function()? places}) {
+/// 能力目录。后台（App 没开着时跑迷你应用）没有 Riverpod 容器，也从这里建；那边没有地点表，
+/// 学校系统用到时才开（见 miniapp/background.dart）。
+CapabilityRegistry appCapabilities({
+  Future<CampusPlaces> Function()? places,
+  Future<ReserveRepository> Function()? spaces,
+}) {
   late final CapabilityRegistry registry;
   Future<Directory> root() async => Directory('${(await getApplicationSupportDirectory()).path}/capabilities');
   final stores = CallerStores(root);
@@ -37,6 +47,7 @@ CapabilityRegistry appCapabilities({Future<CampusPlaces> Function()? places}) {
     ...tileCapabilities(TileStore(root)),
     ...exportCapabilities(ExportStore(root), MiniAppActions(() => registry)),
     if (places != null) ...placeCapabilities(places),
+    if (spaces != null) ...spaceCapabilities(spaces),
   ]);
 }
 

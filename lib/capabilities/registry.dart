@@ -46,7 +46,7 @@ class CapabilityRegistry {
       _ => throw CapabilityError(CapabilityError.invalid, '参数要是一个对象'),
     };
     if (capability.consequence.needsConfirm) {
-      final summary = capability.summarize?.call(map) ?? capability.description;
+      final summary = await capability.summarize?.call(map) ?? capability.description;
       if (!await caller.confirm(capability, summary)) throw const CapabilityError(CapabilityError.declined);
     }
     return capability.run(caller, map);

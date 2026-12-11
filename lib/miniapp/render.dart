@@ -271,14 +271,35 @@ class _NodeView extends StatelessWidget {
         return _Section(n, r);
       case 'Row':
         final value = n.str('value');
+        final valueText = value == null
+            ? null
+            : Text(value, style: t.body.copyWith(color: miniColor(c, n.str('valueTone')) ?? c.textSecondary));
+        // 给了 selected（真或假）就是可选的一行：行尾一个勾选圈，同 Checklist。
+        final selectable = n.props.containsKey('selected');
+        final selected = n.flag('selected');
         Widget row = RucListRow(
           title: n.str('title') ?? miniText(n),
           meta: n.str('meta'),
           badge: n.str('badge'),
           marked: n.flag('marked'),
-          trailing: value == null
-              ? null
-              : Text(value, style: t.body.copyWith(color: miniColor(c, n.str('valueTone')) ?? c.textSecondary)),
+          trailing: !selectable
+              ? valueText
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: Gap.m,
+                  children: [
+                    ?valueText,
+                    RucSwitcher(
+                      fast: true,
+                      child: Icon(
+                        selected ? Icons.check_circle : Icons.radio_button_unchecked,
+                        key: ValueKey(selected),
+                        size: 22,
+                        color: selected ? c.textPrimary : c.textTertiary,
+                      ),
+                    ),
+                  ],
+                ),
           onTap: r.tap(n),
         );
         if (r.tap(n, 'onLongPress') case final VoidCallback long) {

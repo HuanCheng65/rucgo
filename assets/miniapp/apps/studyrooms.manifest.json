@@ -1,0 +1,43 @@
+{
+  "id": "studyrooms",
+  "name": "研讨间",
+  "icon": "room",
+  "description": "盯成长空间的时段，空出来就提醒，确认后直接约",
+  "scopes": [
+    "store",
+    "notify",
+    "tile",
+    "spaces:read",
+    "spaces:book"
+  ],
+  "uses": [],
+  "channels": {
+    "free": {
+      "name": "空出来了",
+      "kind": "reminder"
+    }
+  },
+  "tile": true,
+  "every": 15,
+  "exports": {
+    "watching": {
+      "kind": "view",
+      "describe": "盯着的成长空间时段",
+      "type": {
+        "list": {
+          "room": "string",
+          "date": {
+            "string": "YYYY-MM-DD"
+          },
+          "start": {
+            "string": "HH:mm"
+          },
+          "end": {
+            "string": "HH:mm"
+          },
+          "free": "boolean"
+        }
+      }
+    }
+  }
+}
