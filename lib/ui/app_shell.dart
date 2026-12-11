@@ -52,6 +52,7 @@ import 'today/today_page.dart';
 import 'update/update_sheet.dart';
 import '../debug/frame_recorder.dart';
 import '../debug/frame_bench.dart';
+import '../miniapp/apps.dart';
 import '../debug/render_switches.dart';
 import '../widgets/widget_snapshot.dart';
 
@@ -278,6 +279,8 @@ class _AppShellState extends ConsumerState<AppShell>
     }
 
     switch (target) {
+      case OpenMiniApp(:final caller):
+        if (miniAppByCaller(caller) case final app?) unawaited(openMiniApp(context, app));
       case OpenTimetable():
         tab(1);
       case OpenCard():

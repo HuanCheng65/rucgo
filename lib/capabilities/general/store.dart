@@ -1,0 +1,97 @@
+/// store.*：每个调用方一份本机键值库，值是任意 JSON。
+library;
+
+import 'dart:convert';
+import 'dart:io';
+
+import '../capability.dart';
+
+/// 按调用方分开的 JSON 文件。写入先写临时文件再改名，断电不会留下半个文件。
+class CallerStores {
+  CallerStores(this._root);
+
+  /// 放各调用方文件夹的目录，如应用支持目录下的 capabilities/。
+  final Future<Directory> Function() _root;
+  final _cache = <String, Map<String, Object?>>{};
+  final _writing = <String, Future<void>>{};
+
+  static String _safe(String id) => id.replaceAll(RegExp(r'[^A-Za-z0-9_.-]'), '_');
+
+  Future<File> _file(String caller) async {
+    final dir = Directory('${(await _root()).path}/${_safe(caller)}');
+    await dir.create(recursive: true);
+    return File('${dir.path}/store.json');
+  }
+
+  Future<Map<String, Object?>> read(String caller) async {
+    if (_cache[caller] case final Map<String, Object?> m) return m;
+    final file = await _file(caller);
+    final map = file.existsSync() ? (jsonDecode(await file.readAsString()) as Map<String, Object?>) : <String, Object?>{};
+    return _cache[caller] = map;
+  }
+
+  Future<void> write(String caller, void Function(Map<String, Object?> map) change) async {
+    final map = await read(caller);
+    change(map);
+    final text = jsonEncode(map);
+    // 同一个调用方的写入排队，后一次覆盖前一次。
+    final previous = _writing[caller] ?? Future.value();
+    final next = previous.then((_) async {
+      final file = await _file(caller);
+      final tmp = File('${file.path}.tmp');
+      await tmp.writeAsString(text, flush: true);
+      await tmp.rename(file.path);
+    });
+    _writing[caller] = next;
+    await next;
+  }
+}
+
+/// 每个调用方最多存多少字节（序列化后）。
+const storeLimitBytes = 2 * 1024 * 1024;
+
+List<Capability> storeCapabilities(CallerStores stores) => [
+      Capability(
+        name: 'store.get',
+        version: 1,
+        consequence: Consequence.read,
+        scope: 'store',
+        description: '读一个键的值，没有就是 null。',
+        run: (caller, args) async => (await stores.read(caller.id))[args.need<String>('key')],
+      ),
+      Capability(
+        name: 'store.set',
+        version: 1,
+        consequence: Consequence.local,
+        scope: 'store',
+        description: '写一个键，值是任意 JSON。',
+        run: (caller, args) async {
+          final key = args.need<String>('key');
+          final value = args['value'];
+          final size = jsonEncode(await stores.read(caller.id)).length + jsonEncode(value).length;
+          if (size > storeLimitBytes) throw const CapabilityError(CapabilityError.limited, '存储超过 2 MB');
+          await stores.write(caller.id, (m) => m[key] = value);
+          return null;
+        },
+      ),
+      Capability(
+        name: 'store.delete',
+        version: 1,
+        consequence: Consequence.local,
+        scope: 'store',
+        description: '删一个键。',
+        run: (caller, args) async {
+          final key = args.need<String>('key');
+          await stores.write(caller.id, (m) => m.remove(key));
+          return null;
+        },
+      ),
+      Capability(
+        name: 'store.keys',
+        version: 1,
+        consequence: Consequence.read,
+        scope: 'store',
+        description: '列出全部键。',
+        run: (caller, args) async => (await stores.read(caller.id)).keys.toList(),
+      ),
+    ];

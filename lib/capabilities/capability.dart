@@ -1,0 +1,133 @@
+/// RUCGo 能力层：给程序用的正式接口，夹在学校系统层（lib/systems）与使用方之间。
+///
+/// 迷你应用、Remi、以后的内置页面都只调这里，互相不依赖（2026-12-11 Echo 定：能力
+/// 绝不能复用或绑定 Remi 的工具，否则改工具时应用全坏）。规则见「RUCGo 能力层接口
+/// 草案」：
+/// - 名字是「领域.名词.动作」，调用时写版本 `@1`。加字段不升版本，删字段、改含义、
+///   改参数才升；旧版本至少保留一个学期。
+/// - 返回结构化 JSON：时间是 ISO 字符串，金额是分，地点给编号和名字。拼句子是使用方
+///   的事。
+/// - 后果等级与权限范围写在能力上，确认卡与授权都读这一份。
+library;
+
+/// 一个能力会造成什么后果。
+enum Consequence {
+  /// 只读。
+  read,
+
+  /// 只改本机：记一条、设提醒。
+  local,
+
+  /// 改学校系统但能撤销，如预约。
+  reversible,
+
+  /// 撤不回或会送到别人那里，如提交申请、报修。
+  irreversible,
+
+  /// 付款、改密码、绑卡：任何使用方都不开放。
+  forbidden;
+
+  /// 每次调用都要用户在确认卡上点头。
+  bool get needsConfirm => this == reversible || this == irreversible;
+}
+
+/// 能力调用失败。错误码只用下面这几个，使用方据此分支；[message] 带上原文。
+class CapabilityError implements Exception {
+  const CapabilityError(this.code, [this.message = '']);
+
+  /// 用户没登录或登录失效。
+  static const notSignedIn = 'not_signed_in';
+
+  /// 这个身份没有这项，或这台设备做不到。
+  static const notAvailable = 'not_available';
+
+  /// 学校系统报错或维护中。
+  static const schoolError = 'school_error';
+
+  /// 用户在确认卡或系统授权框上拒绝。
+  static const declined = 'declined';
+
+  /// 调用方没声明这个权限，或用户收回了。
+  static const denied = 'denied';
+
+  /// 调用太频。
+  static const limited = 'limited';
+
+  /// 这个版本已下线。
+  static const retired = 'retired';
+
+  /// 没有这个能力，或参数不对。
+  static const invalid = 'invalid';
+
+  /// 能力自己出了意外（不是学校系统的错）。
+  static const failed = 'failed';
+
+  final String code;
+  final String message;
+
+  Map<String, Object?> toJson() => {'code': code, 'message': message};
+
+  @override
+  String toString() => message.isEmpty ? code : '$code: $message';
+}
+
+/// 谁在调：迷你应用、Remi 或内置页面。能力据此分开存储、计次、核对权限。
+abstract interface class CapabilityCaller {
+  /// 稳定的编号，如 `app:parcels`、`remi`。存储按它分开。
+  String get id;
+
+  /// 给人看的名字，确认卡上用。
+  String get name;
+
+  /// 声明过且用户同意的权限范围，如 `sms:read`、`store`。
+  Set<String> get scopes;
+
+  /// 办理类每次调用前问用户。[summary] 是能力自己写的一句「要做什么」。
+  Future<bool> confirm(Capability capability, String summary);
+}
+
+typedef CapabilityRun = Future<Object?> Function(CapabilityCaller caller, Map<String, Object?> args);
+
+class Capability {
+  const Capability({
+    required this.name,
+    required this.version,
+    required this.consequence,
+    required this.scope,
+    required this.description,
+    required this.run,
+    this.summarize,
+  });
+
+  /// 如 `store.get`，不带版本。
+  final String name;
+  final int version;
+  final Consequence consequence;
+
+  /// 权限范围，如 `store`、`sms:read`、`academic:read`。
+  final String scope;
+
+  /// 一句话说明，进开发文档与 Remi 做应用时看的能力说明。
+  final String description;
+
+  final CapabilityRun run;
+
+  /// 办理类在确认卡上写的那句「要做什么」。
+  final String Function(Map<String, Object?> args)? summarize;
+
+  String get id => '$name@$version';
+}
+
+/// 参数取值的小工具：类型不对统一报 [CapabilityError.invalid]。
+extension CapabilityArgs on Map<String, Object?> {
+  T need<T>(String key) => switch (this[key]) {
+        final T v => v,
+        _ => throw CapabilityError(CapabilityError.invalid, '缺少参数 $key 或类型不对'),
+      };
+
+  T? maybe<T>(String key) => switch (this[key]) {
+        null => null,
+        final T v => v,
+        _ => throw CapabilityError(CapabilityError.invalid, '参数 $key 类型不对'),
+      };
+}

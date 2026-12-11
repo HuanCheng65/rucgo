@@ -16,22 +16,12 @@ import 'dart:isolate';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_js/flutter_js.dart';
 
+import '../capabilities/capability.dart';
 import 'tree.dart';
 
-/// 能力调用失败。[code] 照能力层草案的错误码，如 `denied`、`unavailable`。
-class CapabilityError implements Exception {
-  const CapabilityError(this.code, this.message);
+export '../capabilities/capability.dart' show CapabilityError;
 
-  final String code;
-  final String message;
-
-  Map<String, Object?> toJson() => {'code': code, 'message': message};
-
-  @override
-  String toString() => '$code: $message';
-}
-
-/// 办一个能力调用。不认识的名字抛 `CapabilityError('unknown', …)`。
+/// 办一个能力调用，失败抛 [CapabilityError]。
 typedef CapabilityHandler = Future<Object?> Function(String name, Object? args);
 
 typedef MiniLog = void Function(String level, String message);
@@ -140,7 +130,7 @@ class MiniAppHost extends ChangeNotifier {
       result = e.toJson();
     } catch (e) {
       ok = false;
-      result = CapabilityError('failed', '$e').toJson();
+      result = CapabilityError(CapabilityError.failed, '$e').toJson();
     }
     if (_disposed) return;
     _worker?.send(('resolve', id, ok, jsonEncode(result)));

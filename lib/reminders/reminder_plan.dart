@@ -75,6 +75,7 @@ sealed class ReminderTarget {
         ['topUp'] => const OpenTopUp(),
         ['task', final String id] => OpenTask(id),
         ['task', final String id, 'undo'] => OpenTask(id, undo: true),
+        ['miniapp', final String caller] => OpenMiniApp(caller),
         _ => throw FormatException('认不出的通知去向：$payload'),
       };
 }
@@ -90,6 +91,16 @@ class OpenTask extends ReminderTarget {
 
   @override
   List<Object> get _parts => ['task', id, if (undo) 'undo'];
+}
+
+/// 迷你应用发的通知：打开那个应用。[caller] 是能力层里的调用方编号，如 `app:parcels`。
+class OpenMiniApp extends ReminderTarget {
+  const OpenMiniApp(this.caller);
+
+  final String caller;
+
+  @override
+  List<Object> get _parts => ['miniapp', caller];
 }
 
 class OpenTimetable extends ReminderTarget {

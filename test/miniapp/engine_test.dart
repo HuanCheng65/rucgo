@@ -51,7 +51,7 @@ void main() {
         storage[a!['key']! as String] = a['value'];
         return null;
       default:
-        throw CapabilityError('unknown', name);
+        throw const CapabilityError(CapabilityError.invalid, 'unknown');
     }
   }
 
@@ -76,7 +76,7 @@ void main() {
 
     final bad = host.root!.find((n) => n.str('label') == '坏')!;
     host.event(bad.handler('onTap')!);
-    await _until(host, (n) => _text(n, '存 错 unknown'));
+    await _until(host, (n) => _text(n, '存 错 invalid'));
     expect(host.error, isNull, reason: logs.join('\n'));
   });
 
