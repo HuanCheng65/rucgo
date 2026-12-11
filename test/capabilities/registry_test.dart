@@ -32,13 +32,16 @@ class _Notifier implements CallerNotifier {
 
   @override
   Future<void> show(int id, String title, String body,
-          {required bool pinned, required String payload, List<NotifyAction> actions = const []}) async =>
-      log.add('show $id $title ${pinned ? 'pinned' : ''}');
+          {required bool pinned,
+          required String payload,
+          required NotifyChannel channel,
+          List<NotifyAction> actions = const []}) async =>
+      log.add('show $id $title ${pinned ? 'pinned' : ''} ${channel.id}');
 
   @override
   Future<void> schedule(int id, DateTime at, String title, String body,
-          {required String payload, List<NotifyAction> actions = const []}) async =>
-      log.add('schedule $id $title');
+          {required String payload, required NotifyChannel channel, List<NotifyAction> actions = const []}) async =>
+      log.add('schedule $id $title ${channel.id}');
 
   @override
   Future<void> cancel(int id) async => log.add('cancel $id');
@@ -122,8 +125,21 @@ void main() {
     await r.call('notify.cancel@1', {'key': 'code'}, me);
     final id = notificationId('app:parcels', 'code');
     expect(id, greaterThanOrEqualTo(1000000));
-    expect(n.log, ['show $id 6-2-3017 pinned', 'schedule ${notificationId('app:parcels', 'due')} 快递今天到期', 'cancel $id']);
+    expect(n.log, [
+      'show $id 6-2-3017 pinned app.parcels.ongoing',
+      'schedule ${notificationId('app:parcels', 'due')} 快递今天到期 app.parcels.default',
+      'cancel $id',
+    ]);
     await expectLater(r.call('notify.schedule@1', {'key': 'x', 'at': '2020-01-01T00:00:00', 'title': 't'}, me),
+        throwsA(isA<CapabilityError>()));
+    // 应用声明的渠道：每个应用一组；常驻只能走 ongoing。
+    const due = {'key': 'due', 'name': '截止提醒', 'kind': 'reminder'};
+    await r.call('notify.send@1', {'key': 'a', 'title': 't', 'channel': due}, me);
+    expect(n.log.last, endsWith('app.parcels.due'));
+    await expectLater(r.call('notify.pin@1', {'key': 'b', 'title': 't', 'channel': due}, me),
+        throwsA(isA<CapabilityError>()));
+    await expectLater(
+        r.call('notify.send@1', {'key': 'c', 'title': 't', 'channel': {'key': 'x', 'name': 'x', 'kind': 'loud'}}, me),
         throwsA(isA<CapabilityError>()));
   });
 

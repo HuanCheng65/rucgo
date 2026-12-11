@@ -62,24 +62,38 @@ export interface SectionProps extends WithChildren {
   moreLabel?: string;
   /** 没有行时显示的话（这时不画空卡片）。 */
   empty?: string;
+  /** 给了就能长按一行拖动排序。松手时收到原来的位置和新位置。 */
+  onMove?: (from: number, to: number) => void;
 }
 /** 分组卡片，里面放 Row、Field、Toggle 等。 */
-export function Section({ empty, children, ...props }: SectionProps): JSX.Element | null {
+export function Section({ empty, onMove, children, ...props }: SectionProps): JSX.Element | null {
   const kids = ([] as Child[]).concat(children ?? []).flat(Infinity as 1).filter((c) => c != null && c !== false && c !== true);
   if (kids.length === 0) return empty ? h('Message', { kind: 'empty', text: empty }) : null;
-  return h('Section', props, kids);
+  return h('Section', { ...props, onMove: onMove && (([from, to]: [number, number]) => onMove(from, to)) }, kids);
 }
 
 export interface RowProps extends Pressable, WithChildren {
   title: string;
   /** 第二行的小字。给数组时空的项自动去掉。 */
-  meta?: string | Maybe<string>[];
+  meta?: string | null | Maybe<string>[];
   /** 右边的值。 */
   value?: string;
   badge?: string | null;
   marked?: boolean;
+  /** 右边的值用什么颜色（比如今天截止用 warning）。 */
+  valueTone?: Tone;
+  /** 左滑露出的按钮，从左到右。划过一大半松手直接做第一个。 */
+  swipe?: SwipeAction[];
+  onLongPress?: Press;
   /** 展开时在这一行下面显示孩子（通常是几个按钮，默认平分宽度）。 */
   expanded?: boolean;
+}
+export interface SwipeAction {
+  label: string;
+  icon?: IconName;
+  /** 底色，默认 secondary。 */
+  tone?: 'positive' | 'warning' | 'accent' | 'secondary';
+  onPress: Press;
 }
 type Maybe<T> = T | null | undefined | false;
 /** 列表里的一行。 */
@@ -166,6 +180,15 @@ export const Icon = native<{ name: IconName; size?: number; tone?: Tone }>('Icon
 export const Image = native<{ src: string; height?: number; radius?: Radius }>('Image');
 export const Spacer = native<{ size?: Gap }>('Spacer');
 export const Scroll = native<{ dir?: 'row' | 'column'; gap?: Gap; children?: Child }>('Scroll');
+
+/**
+ * 底层手势：只报离散事件，不报逐帧的位置（跟手的部分用 Row 的 swipe、Section 的 onMove）。
+ * onSwipe 收到划的方向。
+ */
+export const Gesture = native<{
+  onTap?: Press; onDoubleTap?: Press; onLongPress?: Press;
+  onSwipe?: (dir: 'left' | 'right' | 'up' | 'down') => void; children?: Child;
+}>('Gesture');
 
 /** 长列表：只画屏幕附近的行。 */
 export const VirtualList: <T>(props: { items: T[]; renderItem: (item: T, i: number) => JSX.Element }) => JSX.Element =

@@ -6,10 +6,61 @@ import '../capability.dart';
 /// 通知的落地方式。App 里用 flutter_local_notifications，测试里用假的。
 abstract interface class CallerNotifier {
   Future<void> show(int id, String title, String body,
-      {required bool pinned, required String payload, List<NotifyAction> actions = const []});
+      {required bool pinned, required String payload, required NotifyChannel channel, List<NotifyAction> actions = const []});
   Future<void> schedule(int id, DateTime at, String title, String body,
-      {required String payload, List<NotifyAction> actions = const []});
+      {required String payload, required NotifyChannel channel, List<NotifyAction> actions = const []});
   Future<void> cancel(int id);
+}
+
+/// 通知渠道的三类：提醒（有提示音、会弹出）、动态（只进通知栏，不响）、常驻（划不掉，
+/// 放取件码这类要放在手边的）。应用只能在这三类里选，响不响、弹不弹由类决定。
+enum ChannelKind { reminder, update, ongoing }
+
+/// 一条通知走的渠道。每个应用在系统通知设置里是一组（组名是应用名），组里是它自己
+/// 声明的渠道，用户可以一条条关。
+class NotifyChannel {
+  const NotifyChannel({
+    required this.id,
+    required this.name,
+    required this.kind,
+    required this.groupId,
+    required this.groupName,
+  });
+
+  final String id;
+  final String name;
+  final ChannelKind kind;
+  final String groupId;
+  final String groupName;
+
+  /// 应用 [caller] 的渠道 [key]。没声明渠道的应用用默认的「通知」（提醒）和「常驻」。
+  factory NotifyChannel.of(CapabilityCaller caller, Map<String, Object?>? spec, {required bool pinned}) {
+    final app = caller.id.startsWith('app:') ? caller.id.substring(4) : caller.id;
+    String id(String key) => 'app.$app.$key';
+    if (spec == null) {
+      return NotifyChannel(
+        id: id(pinned ? 'ongoing' : 'default'),
+        name: pinned ? '常驻' : '通知',
+        kind: pinned ? ChannelKind.ongoing : ChannelKind.reminder,
+        groupId: 'app.$app',
+        groupName: caller.name,
+      );
+    }
+    final key = spec['key'];
+    final name = spec['name'];
+    final kind = ChannelKind.values.asNameMap()[spec['kind']];
+    if (key is! String || !RegExp(r'^[A-Za-z0-9_-]{1,32}$').hasMatch(key)) {
+      throw const CapabilityError(CapabilityError.invalid, '渠道的 key 只能用字母、数字、_、-，不超过 32 个');
+    }
+    if (name is! String || name.trim().isEmpty || name.trim().length > 20) {
+      throw const CapabilityError(CapabilityError.invalid, '渠道要有名字，不超过 20 个字');
+    }
+    if (kind == null) throw const CapabilityError(CapabilityError.invalid, '渠道的 kind 只能是 reminder、update、ongoing');
+    if (pinned != (kind == ChannelKind.ongoing)) {
+      throw const CapabilityError(CapabilityError.invalid, '常驻通知只能走 ongoing 渠道，ongoing 渠道也只放常驻通知');
+    }
+    return NotifyChannel(id: id(key), name: name.trim(), kind: kind, groupId: 'app.$app', groupName: caller.name);
+  }
 }
 
 /// 通知上的按钮。点了打开应用，把 [id] 交给应用（SDK 的 onNotificationAction）。
@@ -47,6 +98,9 @@ int notificationId(String caller, String key) {
   return 1000000 + h % 1000000000;
 }
 
+NotifyChannel _channel(CapabilityCaller caller, Map<String, Object?> a, {required bool pinned}) =>
+    NotifyChannel.of(caller, a['channel'] as Map<String, Object?>?, pinned: pinned);
+
 List<Capability> notifyCapabilities(CallerNotifier notifier) {
   String text(Map<String, Object?> a, String k, int max) {
     final s = a.need<String>(k).trim();
@@ -60,11 +114,11 @@ List<Capability> notifyCapabilities(CallerNotifier notifier) {
       version: 1,
       consequence: Consequence.local,
       scope: 'notify',
-      description: '立即发一条通知，点开进应用。给了 key 就会顶替同 key 的上一条。actions 是按钮（最多三个）。',
+      description: '立即发一条通知，点开进应用。给了 key 就会顶替同 key 的上一条。actions 是按钮（最多三个）；channel 是应用声明的渠道 {key, name, kind}。',
       run: (caller, a) async {
         final key = a.maybe<String>('key') ?? DateTime.now().microsecondsSinceEpoch.toString();
         await notifier.show(notificationId(caller.id, key), text(a, 'title', 60), a.maybe<String>('body') ?? '',
-            pinned: false, payload: caller.id, actions: _actions(a));
+            pinned: false, payload: caller.id, channel: _channel(caller, a, pinned: false), actions: _actions(a));
         return null;
       },
     ),
@@ -77,7 +131,7 @@ List<Capability> notifyCapabilities(CallerNotifier notifier) {
       run: (caller, a) async {
         await notifier.show(notificationId(caller.id, a.need<String>('key')), text(a, 'title', 60),
             a.maybe<String>('body') ?? '',
-            pinned: true, payload: caller.id, actions: _actions(a));
+            pinned: true, payload: caller.id, channel: _channel(caller, a, pinned: true), actions: _actions(a));
         return null;
       },
     ),
@@ -93,7 +147,7 @@ List<Capability> notifyCapabilities(CallerNotifier notifier) {
         if (at.isBefore(DateTime.now())) throw const CapabilityError(CapabilityError.invalid, 'at 已经过去了');
         await notifier.schedule(notificationId(caller.id, a.need<String>('key')), at, text(a, 'title', 60),
             a.maybe<String>('body') ?? '',
-            payload: caller.id, actions: _actions(a));
+            payload: caller.id, channel: _channel(caller, a, pinned: false), actions: _actions(a));
         return null;
       },
     ),

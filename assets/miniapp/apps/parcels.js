@@ -44,9 +44,9 @@ var __app = (() => {
     keys: () => call("store.keys@1")
   };
   var notify = {
-    send: (title, body, key, actions) => call("notify.send@1", { title, body, key, actions }),
-    pin: (key, title, body, actions) => call("notify.pin@1", { key, title, body, actions }),
-    schedule: (key, at, title, body, actions) => call("notify.schedule@1", { key, at: iso(at), title, body, actions }),
+    send: (title, body, key, actions, channel) => call("notify.send@1", { title, body, key, actions, channel }),
+    pin: (key, title, body, actions, channel) => call("notify.pin@1", { key, title, body, actions, channel }),
+    schedule: (key, at, title, body, actions, channel) => call("notify.schedule@1", { key, at: iso(at), title, body, actions, channel }),
     cancel: (key) => call("notify.cancel@1", { key })
   };
   var clipboard = {
@@ -189,6 +189,16 @@ var __app = (() => {
       }
     }
   }
+  var declaredChannels = {};
+  function channels(spec) {
+    declaredChannels = spec;
+  }
+  function channelRef(key) {
+    if (key == null) return void 0;
+    const c = declaredChannels[key];
+    if (!c) throw new Error(`通知渠道 ${key} 没有在 channels() 里声明`);
+    return { key, ...c };
+  }
   var notificationsFn = null;
   var notificationsDirty = true;
   var current = {};
@@ -198,7 +208,7 @@ var __app = (() => {
     notificationsFn = fn;
     notificationsDirty = true;
   }
-  var signature = (n) => JSON.stringify([n.title, n.body ?? "", !!n.pinned, n.at ? +n.at : 0, (n.actions ?? []).map((a) => a.label)]);
+  var signature = (n) => JSON.stringify([n.title, n.body ?? "", !!n.pinned, n.at ? +n.at : 0, (n.actions ?? []).map((a) => a.label), n.channel ?? ""]);
   function reconcile() {
     if (!notificationsFn || !notificationsDirty || rt.suspended()) return;
     let list;
@@ -226,9 +236,10 @@ var __app = (() => {
       next[n.id] = sig;
       if (sentNotifications[n.id] === sig) continue;
       const buttons = (n.actions ?? []).map((a, i) => ({ id: `${n.id}#${i}`, label: a.label }));
-      if (n.at) notify.schedule(n.id, n.at, n.title, n.body ?? "", buttons);
-      else if (n.pinned) notify.pin(n.id, n.title, n.body ?? "", buttons);
-      else notify.send(n.title, n.body ?? "", n.id, buttons);
+      const channel = channelRef(n.channel);
+      if (n.at) notify.schedule(n.id, n.at, n.title, n.body ?? "", buttons, channel);
+      else if (n.pinned) notify.pin(n.id, n.title, n.body ?? "", buttons, channel);
+      else notify.send(n.title, n.body ?? "", n.id, buttons, channel);
     }
     for (const id of Object.keys(sentNotifications)) if (!(id in next)) notify.cancel(id);
     for (const id of Object.keys(sentNotifications)) if (!(id in next)) delete sentNotifications[id];
@@ -274,10 +285,10 @@ var __app = (() => {
   function Page({ actions, children, ...props }) {
     return h2("Page", { ...props, actions: actions?.map(press) }, children);
   }
-  function Section({ empty, children, ...props }) {
+  function Section({ empty, onMove, children, ...props }) {
     const kids = [].concat(children ?? []).flat(Infinity).filter((c) => c != null && c !== false && c !== true);
     if (kids.length === 0) return empty ? h2("Message", { kind: "empty", text: empty }) : null;
-    return h2("Section", props, kids);
+    return h2("Section", { ...props, onMove: onMove && (([from, to]) => onMove(from, to)) }, kids);
   }
   function Row({ meta, expanded, children, ...props }) {
     const row = h2("Row", { ...press(props), meta: Array.isArray(meta) ? meta.filter(Boolean).join("  ") || void 0 : meta });
@@ -318,6 +329,7 @@ var __app = (() => {
   var Image = native("Image");
   var Spacer = native("Spacer");
   var Scroll = native("Scroll");
+  var Gesture = native("Gesture");
   var VirtualList = globalThis.VirtualList;
 
   // parcels/parse.ts
@@ -361,7 +373,7 @@ var __app = (() => {
 
   // parcels/App.tsx
   var parcels = persisted("parcels", []);
-  var settings = persisted("settings", { pin: true, remindAt: "18:00" });
+  var settings = persisted("settings", { remindAt: "18:00" });
   var stale = (p) => p.deadline ? days.since(p.deadline) > 1 : days.since(p.arrivedAt) > 7;
   var pending = () => parcels.filter((p) => p.status === "todo" && !stale(p)).sort(by((p) => p.deadline));
   var history = () => parcels.filter((p) => !pending().includes(p)).sort(by((p) => -(p.doneAt ?? p.arrivedAt)));
@@ -389,59 +401,83 @@ var __app = (() => {
     return at < due ? at : new Date(+due - 2 * 36e5);
   }
   sms.on({ contains: KEYWORDS }, (msg) => add(parseSms(msg.body, msg.at), "sms" + msg.id));
-  notifications(() => {
-    const list = pending();
-    const [first] = list;
-    return [
-      settings.pin && first && {
-        id: "codes",
-        pinned: true,
-        title: list.length === 1 ? first.code : `${list.length} 件待取`,
-        body: list.map((p) => [p.code, p.station].filter(Boolean).join("  ")).join("\n"),
-        actions: [{ label: list.length === 1 ? "已取" : "都取了", onPress: () => list.forEach(pick) }]
-      },
-      ...list.filter((p) => p.deadline).map((p) => ({
-        id: "due-" + p.id,
-        at: remindAt(p.deadline),
-        title: `${p.code} ${days.due(p.deadline)}取`,
-        body: p.station ?? "",
-        actions: [{ label: "已取", onPress: () => pick(p) }]
-      }))
-    ];
+  channels({
+    arrived: { name: "新快递", kind: "update" },
+    due: { name: "截止提醒", kind: "reminder" }
   });
+  var where = (p) => [p.station, days.due(p.deadline)].filter(Boolean).join("，");
+  notifications(
+    () => pending().flatMap((p) => [
+      {
+        id: "new-" + p.id,
+        channel: "arrived",
+        title: p.code,
+        body: where(p),
+        actions: [
+          { label: "已取", onPress: () => pick(p) },
+          { label: "复制", onPress: () => clipboard.write(p.code) }
+        ]
+      },
+      p.deadline && {
+        id: "due-" + p.id,
+        channel: "due",
+        at: remindAt(p.deadline),
+        title: p.code,
+        body: where(p),
+        actions: [{ label: "已取", onPress: () => pick(p) }]
+      }
+    ])
+  );
   function Home() {
     const [tab, setTab] = useState("todo");
-    const [open2, setOpen] = useState(null);
+    const [copied, setCopied] = useState(null);
     const [hint, setHint] = useState(null);
-    const [first] = pending();
+    const todo = pending();
+    const [first, ...rest] = todo;
     const paste = (text) => {
       const r = parseSms(text);
       setHint(r?.kind === "arrived" ? null : "没认出取件码");
       add(r, `p${Date.now()}`);
     };
-    return /* @__PURE__ */ h(Page, { title: "取快递", actions: [{ icon: "settings", label: "设置", to: Settings }] }, first && /* @__PURE__ */ h(Box, { bg: "accent", radius: "card", pad: "l", onPress: () => clipboard.write(first.code) }, /* @__PURE__ */ h(Text, { role: "labelMedium", text: days.due(first.deadline) ?? "待取" }), /* @__PURE__ */ h(Text, { role: "displaySmall", numeric: true, text: first.code }), /* @__PURE__ */ h(Text, { role: "bodySmall", text: first.station })), /* @__PURE__ */ h(
+    const copy = (code) => {
+      clipboard.write(code);
+      setCopied(code);
+    };
+    const dueTone = (p) => p.deadline && days.from(p.deadline) <= 0 ? "warning" : "tertiary";
+    return /* @__PURE__ */ h(Page, { title: "取快递", actions: [{ icon: "settings", label: "设置", to: Settings }] }, first && /* @__PURE__ */ h(Box, { bg: "accent", radius: "card", pad: "l", onPress: () => copy(first.code) }, /* @__PURE__ */ h(Stack, { dir: "row", justify: "between" }, /* @__PURE__ */ h(Text, { role: "labelMedium", text: days.due(first.deadline) ?? "待取" }), /* @__PURE__ */ h(Text, { role: "labelMedium", text: copied === first.code ? "已复制" : null })), /* @__PURE__ */ h(Text, { role: "displaySmall", numeric: true, text: first.code }), /* @__PURE__ */ h(Text, { role: "bodySmall", text: first.station })), /* @__PURE__ */ h(
       Chips,
       {
         value: tab,
         onChange: setTab,
-        options: { todo: pending().length ? `待取 ${pending().length}` : "待取", history: "历史" }
+        options: { todo: todo.length ? `待取 ${todo.length}` : "待取", history: "历史" }
       }
-    ), /* @__PURE__ */ h(Section, { empty: tab === "todo" ? "没有待取的快递" : "还没有记录" }, (tab === "todo" ? pending() : history().slice(0, 30)).map((p) => /* @__PURE__ */ h(
+    ), tab === "todo" ? /* @__PURE__ */ h(Section, { empty: first ? void 0 : "没有待取的快递" }, rest.map((p) => /* @__PURE__ */ h(
       Row,
       {
         key: p.id,
         title: p.code,
-        meta: [p.station, p.status === "todo" && days.due(p.deadline)],
-        onPress: () => setOpen(open2 === p.id ? null : p.id),
-        expanded: open2 === p.id
-      },
-      p.status === "todo" ? /* @__PURE__ */ h(Button, { primary: true, onPress: () => pick(p) }, "已取") : /* @__PURE__ */ h(Button, { onPress: () => putBack(p) }, "放回待取"),
-      /* @__PURE__ */ h(Button, { onPress: () => clipboard.write(p.code) }, "复制"),
-      /* @__PURE__ */ h(Menu, { items: [{ label: "删除", icon: "delete", destructive: true, onPress: () => remove(p) }] })
+        meta: p.station,
+        value: days.due(p.deadline) ?? void 0,
+        valueTone: dueTone(p),
+        onPress: () => copy(p.code),
+        swipe: [{ label: "已取", icon: "check", tone: "positive", onPress: () => pick(p) }]
+      }
+    ))) : /* @__PURE__ */ h(Section, { empty: "还没有记录" }, history().slice(0, 30).map((p) => /* @__PURE__ */ h(
+      Row,
+      {
+        key: p.id,
+        title: p.code,
+        meta: [p.station, p.status === "done" ? "已取" : "没标已取"],
+        onPress: () => copy(p.code),
+        swipe: [
+          { label: "放回待取", tone: "secondary", onPress: () => putBack(p) },
+          { label: "删除", icon: "delete", tone: "accent", onPress: () => remove(p) }
+        ]
+      }
     ))), sms.error === "declined" && /* @__PURE__ */ h(Message, { kind: "error", text: "没有读短信的权限", detail: "可以把取件短信粘贴到下面" }), sms.error === "not_available" && /* @__PURE__ */ h(Message, { kind: "empty", text: "这台设备读不了短信" }), /* @__PURE__ */ h(Section, null, /* @__PURE__ */ h(Field, { label: "粘贴短信", type: "text", placeholder: hint ?? "收到的取件短信", onSubmit: paste })));
   }
   function Settings() {
-    return /* @__PURE__ */ h(Page, { title: "设置" }, /* @__PURE__ */ h(Section, null, /* @__PURE__ */ h(Toggle, { label: "通知栏显示取件码", value: settings.pin, onChange: (v) => settings.pin = v }), /* @__PURE__ */ h(Field, { label: "到期当天提醒", type: "time", value: settings.remindAt, onChange: (v) => settings.remindAt = v })));
+    return /* @__PURE__ */ h(Page, { title: "设置" }, /* @__PURE__ */ h(Section, null, /* @__PURE__ */ h(Field, { label: "到期当天提醒", type: "time", value: settings.remindAt, onChange: (v) => settings.remindAt = v })));
   }
   return __toCommonJS(App_exports);
 })();

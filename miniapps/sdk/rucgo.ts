@@ -4,6 +4,7 @@
 //   persisted('key', 初始值)        存在本机的数据，深层响应式：直接改，用到的地方自动刷新
 //   普通函数                         改数据（页面、通知按钮、短信、以后的 Remi 都调它们）
 //   sms.on(筛选, 处理)               收到短信时
+//   channels({ key: {name, kind} })  这个应用的通知渠道（系统通知设置里可以一条条关）
 //   notifications(() => [...])       通知栏此刻该有的通知，数据变了自动重算
 //   export default function Home()   首页；其他页面也是组件，open(Settings) 打开
 //
@@ -74,13 +75,20 @@ export const store = {
   keys: (): Promise<string[]> => call('store.keys@1'),
 };
 
+/** 发通知时带上的渠道：{ key, name, kind }，不给就走应用的默认渠道。 */
+export interface ChannelRef {
+  key: string;
+  name: string;
+  kind: ChannelKind;
+}
+
 export const notify = {
-  send: (title: string, body?: string, key?: string, actions?: NotifyButton[]): Promise<void> =>
-    call('notify.send@1', { title, body, key, actions }),
-  pin: (key: string, title: string, body?: string, actions?: NotifyButton[]): Promise<void> =>
-    call('notify.pin@1', { key, title, body, actions }),
-  schedule: (key: string, at: Date, title: string, body?: string, actions?: NotifyButton[]): Promise<void> =>
-    call('notify.schedule@1', { key, at: iso(at), title, body, actions }),
+  send: (title: string, body?: string, key?: string, actions?: NotifyButton[], channel?: ChannelRef): Promise<void> =>
+    call('notify.send@1', { title, body, key, actions, channel }),
+  pin: (key: string, title: string, body?: string, actions?: NotifyButton[], channel?: ChannelRef): Promise<void> =>
+    call('notify.pin@1', { key, title, body, actions, channel }),
+  schedule: (key: string, at: Date, title: string, body?: string, actions?: NotifyButton[], channel?: ChannelRef): Promise<void> =>
+    call('notify.schedule@1', { key, at: iso(at), title, body, actions, channel }),
   cancel: (key: string): Promise<void> => call('notify.cancel@1', { key }),
 };
 
@@ -294,9 +302,36 @@ async function scanOnce() {
 
 // ---------------------------------------------------------------- 通知
 
+/**
+ * 渠道的三类：reminder 提醒（响、会弹出），update 动态（只进通知栏，不响），
+ * ongoing 常驻（划不掉，只放 pinned 的通知）。
+ */
+export type ChannelKind = 'reminder' | 'update' | 'ongoing';
+
+let declaredChannels: Record<string, { name: string; kind: ChannelKind }> = {};
+
+/**
+ * 声明这个应用的通知渠道。系统通知设置里，每个应用一组，组里就是这几条，用户可以
+ * 一条条关、改响不响。通知用 channel: 'key' 指定走哪条；不声明就只有默认的一条。
+ *
+ *   channels({ arrived: { name: '新快递', kind: 'update' }, due: { name: '截止提醒', kind: 'reminder' } })
+ */
+export function channels(spec: Record<string, { name: string; kind: ChannelKind }>): void {
+  declaredChannels = spec;
+}
+
+function channelRef(key: string | undefined): ChannelRef | undefined {
+  if (key == null) return undefined;
+  const c = declaredChannels[key];
+  if (!c) throw new Error(`通知渠道 ${key} 没有在 channels() 里声明`);
+  return { key, ...c };
+}
+
 export interface NotificationSpec {
   /** 同一个 id 就是同一条通知：再算出来内容变了就是更新。 */
   id: string;
+  /** 走哪个渠道（channels() 里的 key）。不给走默认的。 */
+  channel?: string;
   title: string;
   body?: string;
   /** 常驻，划不掉。 */
@@ -324,7 +359,7 @@ export function notifications(fn: () => Maybe<NotificationSpec>[]): void {
 }
 
 const signature = (n: NotificationSpec) =>
-  JSON.stringify([n.title, n.body ?? '', !!n.pinned, n.at ? +n.at : 0, (n.actions ?? []).map((a) => a.label)]);
+  JSON.stringify([n.title, n.body ?? '', !!n.pinned, n.at ? +n.at : 0, (n.actions ?? []).map((a) => a.label), n.channel ?? '']);
 
 function reconcile() {
   if (!notificationsFn || !notificationsDirty || rt.suspended()) return;
@@ -355,9 +390,10 @@ function reconcile() {
     next[n.id] = sig;
     if (sentNotifications[n.id] === sig) continue;
     const buttons = (n.actions ?? []).map((a, i) => ({ id: `${n.id}#${i}`, label: a.label }));
-    if (n.at) notify.schedule(n.id, n.at, n.title, n.body ?? '', buttons);
-    else if (n.pinned) notify.pin(n.id, n.title, n.body ?? '', buttons);
-    else notify.send(n.title, n.body ?? '', n.id, buttons);
+    const channel = channelRef(n.channel);
+    if (n.at) notify.schedule(n.id, n.at, n.title, n.body ?? '', buttons, channel);
+    else if (n.pinned) notify.pin(n.id, n.title, n.body ?? '', buttons, channel);
+    else notify.send(n.title, n.body ?? '', n.id, buttons, channel);
   }
   for (const id of Object.keys(sentNotifications)) if (!(id in next)) notify.cancel(id);
   for (const id of Object.keys(sentNotifications)) if (!(id in next)) delete sentNotifications[id];

@@ -26,6 +26,7 @@ import '../design/page.dart';
 import '../design/sheet.dart';
 import '../design/tokens.dart';
 import '../ui/settings/settings_widgets.dart' show RucSwitch;
+import 'gestures.dart';
 import 'tree.dart';
 
 typedef MiniEventSink = void Function(int handler, [Object? value]);
@@ -270,13 +271,29 @@ class _NodeView extends StatelessWidget {
         return _Section(n, r);
       case 'Row':
         final value = n.str('value');
-        return RucListRow(
+        Widget row = RucListRow(
           title: n.str('title') ?? miniText(n),
           meta: n.str('meta'),
           badge: n.str('badge'),
           marked: n.flag('marked'),
-          trailing: value == null ? null : Text(value, style: t.body.copyWith(color: c.textSecondary)),
+          trailing: value == null
+              ? null
+              : Text(value, style: t.body.copyWith(color: miniColor(c, n.str('valueTone')) ?? c.textSecondary)),
           onTap: r.tap(n),
+        );
+        if (r.tap(n, 'onLongPress') case final VoidCallback long) {
+          row = GestureDetector(onLongPress: long, child: row);
+        }
+        final swipe = MiniSwipeAction.of(n);
+        if (swipe.isNotEmpty) row = MiniSwipeRow(actions: swipe, onAction: (id) => r.send(id), child: row);
+        return row;
+      case 'Gesture':
+        return MiniGesture(
+          n: n,
+          send: r.send,
+          child: n.children.length == 1
+              ? r.build(n.children.single)
+              : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: r.children(n)),
         );
       case 'Field':
         return _Field(n, r);
@@ -428,9 +445,85 @@ class _Section extends StatelessWidget {
                 ],
               ),
             ),
-          for (var i = 0; i < kids.length; i++)
-            RucGroupedItem(first: i == 0, last: i == kids.length - 1, child: r.build(kids[i])),
+          if (r.change<Object?>(n, 'onMove') case final ValueChanged<Object?> move)
+            _Reorder(kids: kids, r: r, onMove: move)
+          else
+            for (var i = 0; i < kids.length; i++) _item(kids[i], i == 0, i == kids.length - 1, r),
         ],
+      ),
+    );
+  }
+}
+
+/// 分组卡片里的一项。左滑的行自己吃掉首末行的留白（见 [MiniRowPad]）。
+Widget _item(MiniNode n, bool first, bool last, MiniRenderer r) {
+  if (n.type != 'Row' || MiniSwipeAction.of(n).isEmpty) {
+    return RucGroupedItem(first: first, last: last, child: r.build(n));
+  }
+  return Builder(builder: (context) {
+    const radius = Radius.circular(Radii.card);
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: pageInset),
+      decoration: ShapeDecoration(
+        color: context.colors.surface,
+        shape: RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.vertical(top: first ? radius : Radius.zero, bottom: last ? radius : Radius.zero),
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: MiniRowPad(padding: EdgeInsets.only(top: first ? Gap.s : 0, bottom: last ? Gap.s : 0), child: r.build(n)),
+    );
+  });
+}
+
+/// Section 给了 onMove：长按一行拖动排序。拖的时候全在原生这边，松手把 [从, 到] 交给
+/// JS；JS 交回新的树之前先按拖完的顺序摆着，不闪回去。
+class _Reorder extends StatefulWidget {
+  const _Reorder({required this.kids, required this.r, required this.onMove});
+
+  final List<MiniNode> kids;
+  final MiniRenderer r;
+  final ValueChanged<Object?> onMove;
+
+  @override
+  State<_Reorder> createState() => _ReorderState();
+}
+
+class _ReorderState extends State<_Reorder> {
+  late List<MiniNode> _order = widget.kids;
+
+  @override
+  void didUpdateWidget(_Reorder old) {
+    super.didUpdateWidget(old);
+    if (old.kids != widget.kids) _order = widget.kids;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ReorderableListView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      padding: EdgeInsets.zero,
+      buildDefaultDragHandles: false,
+      itemCount: _order.length,
+      proxyDecorator: (child, _, _) => Material(
+        color: Colors.transparent,
+        elevation: 6,
+        borderRadius: BorderRadius.circular(Radii.card),
+        child: child,
+      ),
+      onReorderItem: (from, to) {
+        if (to == from) return;
+        setState(() {
+          _order = [..._order];
+          _order.insert(to, _order.removeAt(from));
+        });
+        widget.onMove([from, to]);
+      },
+      itemBuilder: (context, i) => ReorderableDelayedDragStartListener(
+        key: ValueKey(_order[i].key ?? _order[i].id),
+        index: i,
+        child: _item(_order[i], i == 0, i == _order.length - 1, widget.r),
       ),
     );
   }
