@@ -350,139 +350,169 @@ class _AppShellState extends ConsumerState<AppShell>
     // 自己算。
     final reserved = media.padding.bottom + floatGap + _barHeight + Gap.s;
 
-    return Scaffold(
-      // 底栏放在 bottomNavigationBar 的位置、内容延伸到它后面：提示条（复制错误、
-      // 固定到「今天」）这样才浮在底栏上方，而不是压在它上面。
-      extendBody: true,
-      body: Stack(
-        children: [
-          Positioned.fill(
-            child: MediaQuery(
-              data: media.copyWith(
-                padding: media.padding.copyWith(bottom: reserved),
-              ),
-              child: NotificationListener<ScrollNotification>(
-                onNotification: _onScroll,
-                // 用 IndexedStack 而非按下标重建：切回来时滚动位置与已取到的数据都
-                // 还在，否则每次切页都要重新请求一遍各系统。
-                child: IndexedStack(
-                  index: _index,
-                  // 看不见的标签页停掉动画：IndexedStack 只是不画它们，转圈、过渡
-                  // 照样每帧重建，应用一直闲不下来。
-                  children: [
-                    for (final (i, page) in [
-                      TodayPage(
-                        controller: _controllers[0],
-                        nav: TodayNav(
-                          openTimetable: () => _select(1),
-                          openCard: () => _select(2),
+    // 底栏连同与底边的距离一起滑出屏幕，再多走一小段，阴影也不留在屏幕边上。
+    _bar.extent = media.padding.bottom + floatGap + _barHeight + Gap.m;
+
+    // 顶部吸顶区后面和底栏后面的两块渐进模糊共用一次背景读取，每帧少拷一遍整屏
+    // （见 [ProgressiveBlurGroup]）。两块不重叠，中间画的东西（顶栏的字和按钮）
+    // 也不落在底部那块里；浮在底栏上方的浏览器胶囊、语音提示画在底部模糊之后。
+    return ProgressiveBlurGroup(
+      child: Scaffold(
+        // 底栏放在 bottomNavigationBar 的位置、内容延伸到它后面：提示条（复制错误、
+        // 固定到「今天」）这样才浮在底栏上方，而不是压在它上面。
+        extendBody: true,
+        body: Stack(
+          children: [
+            Positioned.fill(
+              child: MediaQuery(
+                data: media.copyWith(
+                  padding: media.padding.copyWith(bottom: reserved),
+                ),
+                child: NotificationListener<ScrollNotification>(
+                  onNotification: _onScroll,
+                  // 用 IndexedStack 而非按下标重建：切回来时滚动位置与已取到的数据都
+                  // 还在，否则每次切页都要重新请求一遍各系统。
+                  child: IndexedStack(
+                    index: _index,
+                    // 看不见的标签页停掉动画：IndexedStack 只是不画它们，转圈、过渡
+                    // 照样每帧重建，应用一直闲不下来。
+                    children: [
+                      for (final (i, page) in [
+                        TodayPage(
+                          controller: _controllers[0],
+                          nav: TodayNav(
+                            openTimetable: () => _select(1),
+                            openCard: () => _select(2),
+                          ),
                         ),
-                      ),
-                      TimetablePage(controller: _controllers[1]),
-                      CardPage(active: _index == 2, controller: _controllers[2]),
-                      ServicesPage(
-                        controller: _controllers[3],
-                        nav: TodayNav(
-                          openTimetable: () => _select(1),
-                          openCard: () => _select(2),
+                        TimetablePage(controller: _controllers[1]),
+                        CardPage(active: _index == 2, controller: _controllers[2]),
+                        ServicesPage(
+                          controller: _controllers[3],
+                          nav: TodayNav(
+                            openTimetable: () => _select(1),
+                            openCard: () => _select(2),
+                          ),
                         ),
-                      ),
-                    ].indexed)
-                      TickerMode(enabled: i == _index, child: page),
-                  ],
+                      ].indexed)
+                        TickerMode(enabled: i == _index, child: page),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
-          // 收起的浏览器浮在底栏上方，底栏让开时跟着往下走。
-          ListenableBuilder(
-            listenable: _bar,
-            builder: (context, child) => Positioned(
-              left: pageInset,
-              right: pageInset,
-              // 底栏整个让开以后停在导航条上方，不跟着沉到屏幕底边。
-              bottom: math.max(
-                media.padding.bottom + Gap.s,
-                reserved + Gap.xs - _bar.value,
-              ),
-              child: child!,
-            ),
-            child: const Center(child: BrowserPill()),
-          ),
-          // 底栏长按时的提示：底栏上方居中一颗玻璃胶囊。松手交给助手页以后由那边显示。
-          Positioned(
-            left: floatInset,
-            right: floatInset,
-            bottom: media.padding.bottom + floatGap + _barHeight + Gap.m,
-            child: Center(
+            // 底栏后面那一段渐隐的底：内容滚到底栏后面时不是被一条直线切开。画在
+            // 浮层下面、和顶部模糊共用读取，所以放在这里，不放进底栏那一层。
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: media.padding.bottom + floatGap + _barHeight + Gap.xxl,
               child: ListenableBuilder(
-                listenable: _voice,
-                builder: (context, _) => VoiceHintPill(
-                  hint: _voice.origin == VoiceOrigin.dock ? _voice.hint : null,
-                  onAction: _onHintAction,
+                listenable: _bar,
+                builder: (context, _) {
+                  // 1 是完全露出。渐隐的底跟着底栏一起淡出：底栏让开以后，内容一直
+                  // 读到屏幕底边。
+                  final away = switch (forced) {
+                    true => _bar.extent,
+                    false => 0.0,
+                    null => _bar.value,
+                  };
+                  final t = 1 - away / _bar.extent;
+                  return t > 0 ? RucBottomFade(t: t) : const SizedBox.shrink();
+                },
+              ),
+            ),
+            // 收起的浏览器浮在底栏上方，底栏让开时跟着往下走。
+            ListenableBuilder(
+              listenable: _bar,
+              builder: (context, child) => Positioned(
+                left: pageInset,
+                right: pageInset,
+                // 底栏整个让开以后停在导航条上方，不跟着沉到屏幕底边。
+                bottom: math.max(
+                  media.padding.bottom + Gap.s,
+                  reserved + Gap.xs - _bar.value,
+                ),
+                child: child!,
+              ),
+              child: const Center(child: BrowserPill()),
+            ),
+            // 底栏长按时的提示：底栏上方居中一颗玻璃胶囊。松手交给助手页以后由那边显示。
+            Positioned(
+              left: floatInset,
+              right: floatInset,
+              bottom: media.padding.bottom + floatGap + _barHeight + Gap.m,
+              child: Center(
+                child: ListenableBuilder(
+                  listenable: _voice,
+                  builder: (context, _) => VoiceHintPill(
+                    hint: _voice.origin == VoiceOrigin.dock ? _voice.hint : null,
+                    onAction: _onHintAction,
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
-      ),
-      bottomNavigationBar: _FloatingBar(
-        shift: _bar,
-        forced: forced,
-        bottom: media.padding.bottom + floatGap,
-        // 液态玻璃只用在这一层浮在内容上的东西上，列表与卡片保持实色。选中
-        // 靠实心图标、加粗的字与那块滑动的透镜表示，不用人大红：红色留给钱。
-        // 助手圆钮与底栏并排，在同一层里一起跟着滚动让开、键盘弹起时一起藏起来。
-        child: AssistantDock(
-          height: _barHeight,
-          voice: _voice,
-          held: _pillHeld,
-          buttonKey: _buttonKey,
-          onOpen: ({bool listen = false}) => _openAssistant(listen: listen),
-          tabBar: GlassTabBar.bottom(
-            selectedIndex: _index,
-            // 点下就报，点的是当前那个也报：再点一次回顶部靠的就是它。
-            onTabSelected: _select,
-            horizontalPadding: 0,
-            verticalPadding: 0,
-            barHeight: _barHeight,
-            iconSize: 23,
-            labelFontSize: 11.5,
-            selectedIconColor: c.textPrimary,
-            unselectedIconColor: c.textTertiary,
-            selectedLabelColor: c.textPrimary,
-            unselectedLabelColor: c.textTertiary,
-            tabs: [
-              GlassTab(
-                icon: const Icon(Icons.today_outlined),
-                activeIcon: const Icon(Icons.today),
-                label: l10n.tabToday,
-              ),
-              GlassTab(
-                icon: const Icon(Icons.calendar_view_week_outlined),
-                activeIcon: const Icon(Icons.calendar_view_week),
-                label: l10n.tabTimetable,
-              ),
-              GlassTab(
-                icon: const Icon(Icons.credit_card_outlined),
-                activeIcon: const Icon(Icons.credit_card),
-                label: l10n.tabCard,
-              ),
-              GlassTab(
-                icon: const Icon(Icons.apps_outlined),
-                activeIcon: const Icon(Icons.apps),
-                label: l10n.tabServices,
-              ),
-            ],
+          ],
+        ),
+        bottomNavigationBar: _FloatingBar(
+          shift: _bar,
+          forced: forced,
+          bottom: media.padding.bottom + floatGap,
+          // 液态玻璃只用在这一层浮在内容上的东西上，列表与卡片保持实色。选中
+          // 靠实心图标、加粗的字与那块滑动的透镜表示，不用人大红：红色留给钱。
+          // 助手圆钮与底栏并排，在同一层里一起跟着滚动让开、键盘弹起时一起藏起来。
+          child: AssistantDock(
+            height: _barHeight,
+            voice: _voice,
+            held: _pillHeld,
+            buttonKey: _buttonKey,
+            onOpen: ({bool listen = false}) => _openAssistant(listen: listen),
+            tabBar: GlassTabBar.bottom(
+              selectedIndex: _index,
+              // 点下就报，点的是当前那个也报：再点一次回顶部靠的就是它。
+              onTabSelected: _select,
+              horizontalPadding: 0,
+              verticalPadding: 0,
+              barHeight: _barHeight,
+              iconSize: 23,
+              labelFontSize: 11.5,
+              selectedIconColor: c.textPrimary,
+              unselectedIconColor: c.textTertiary,
+              selectedLabelColor: c.textPrimary,
+              unselectedLabelColor: c.textTertiary,
+              tabs: [
+                GlassTab(
+                  icon: const Icon(Icons.today_outlined),
+                  activeIcon: const Icon(Icons.today),
+                  label: l10n.tabToday,
+                ),
+                GlassTab(
+                  icon: const Icon(Icons.calendar_view_week_outlined),
+                  activeIcon: const Icon(Icons.calendar_view_week),
+                  label: l10n.tabTimetable,
+                ),
+                GlassTab(
+                  icon: const Icon(Icons.credit_card_outlined),
+                  activeIcon: const Icon(Icons.credit_card),
+                  label: l10n.tabCard,
+                ),
+                GlassTab(
+                  icon: const Icon(Icons.apps_outlined),
+                  activeIcon: const Icon(Icons.apps),
+                  label: l10n.tabServices,
+                ),
+              ],
+            ),
           ),
         ),
-      ),
+    ),
     );
   }
 }
 
-/// 底栏外面那一圈：底边一段由淡到浓的页面底色与模糊，内容滚到底栏后面时不是被一
-/// 条直线切开；以及底栏随滚动滑出、滑回。
+/// 底栏外面那一圈：底栏随滚动滑出、滑回。底栏后面那段渐隐的底在外壳的正文层里
+/// 画（和顶部模糊共用读取），见 [_AppShellState.build]。
 class _FloatingBar extends StatelessWidget {
   const _FloatingBar({
     required this.shift,
@@ -504,8 +534,6 @@ class _FloatingBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fade = bottom + _barHeight + Gap.xxl;
-    // 连同与底边的距离一起滑出屏幕，再多走一小段，阴影也不留在屏幕边上。
-    shift.extent = bottom + _barHeight + Gap.m;
     return SizedBox(
       height: fade,
       child: ListenableBuilder(
@@ -516,13 +544,9 @@ class _FloatingBar extends StatelessWidget {
             false => 0.0,
             null => shift.value,
           };
-          // 1 是完全露出。渐隐的底跟着底栏一起淡出：底栏让开以后，内容一直读到
-          // 屏幕底边。
-          final t = 1 - away / shift.extent;
           return Stack(
             clipBehavior: Clip.none,
             children: [
-              if (t > 0) Positioned.fill(child: RucBottomFade(t: t)),
               Positioned(
                 left: floatInset,
                 right: floatInset,
