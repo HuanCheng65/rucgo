@@ -58,9 +58,12 @@ class MiniNode {
 typedef MiniEvent = void Function(int handler, Object? value);
 
 class MiniRenderer {
-  MiniRenderer(this.onEvent, {this.controller, this.bottomInset = 0});
+  MiniRenderer(this.onEvent, {required this.onRange, this.controller, this.bottomInset = 0});
 
   final MiniEvent onEvent;
+
+  /// 列表要行。与用户操作分开：自动测量时用户操作不收，要行照收。
+  final MiniEvent onRange;
   final ScrollController? controller;
   final double bottomInset;
 
@@ -108,7 +111,7 @@ class MiniRenderer {
       final e = epoch;
       // 换了应用就不发：编号在新的引擎里指的是别的函数。
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (e == epoch) onEvent(handler, i);
+        if (e == epoch) onRange(handler, i);
       });
     }
 
@@ -121,7 +124,7 @@ class MiniRenderer {
           blanks++;
           return const SizedBox(height: 64);
         }
-        if ((k >= rows.length - 10 && from + rows.length < count) || (k < 10 && from > 0)) ask(i);
+        if ((k >= rows.length - 15 && from + rows.length < count) || (k < 15 && from > 0)) ask(i);
         return build(rows[k]);
       },
     );
