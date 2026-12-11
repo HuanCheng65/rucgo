@@ -2,6 +2,7 @@
 // JS 与解析的耗时（只作相对参考，真机数字看调试页的「自动测量」）。
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -133,6 +134,22 @@ void main() {
     }
     expect(find.textContaining('到期'), findsWidgets);
     await _shot(tester, '3b-parcels-scrolled');
+
+    // 自动测量那样快速滚：每帧都看屏幕里有没有真的行。
+    final scrollable = tester.state<ScrollableState>(find.byType(Scrollable).first);
+    final position = scrollable.position;
+    position.jumpTo(0);
+    await _settle(tester);
+    var emptyFrames = 0;
+    for (var f = 0; f < 90; f++) {
+      position.jumpTo(math.min(position.maxScrollExtent, f * 110.0));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 4)));
+      await tester.pump(const Duration(milliseconds: 8));
+      if (find.textContaining('到期').hitTestable().evaluate().isEmpty) emptyFrames++;
+    }
+    // ignore: avoid_print
+    print('快速滚动 90 帧，整屏空白 $emptyFrames 帧');
+    expect(emptyFrames, 0);
 
     await tester.tap(find.text('搜课'));
     await _settle(tester);

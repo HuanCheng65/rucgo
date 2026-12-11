@@ -123,17 +123,17 @@ function __unmount(inst) {
   for (var k in inst.kids) __unmount(inst.kids[k]);
 }
 
-// 内置的长列表：只渲染屏幕附近的一段（默认 60 行）。宿主建到这一段边上时发 onRange，
-// 这里把这一段挪过去。行用 renderItem 画，行组件参数没变就不重算。
+// 内置的长列表：只渲染屏幕附近的一段（100 行）。宿主建到这一段边上时发 onRange，
+// 这里把这一段挪到以它为中心。行用 renderItem 画，行组件参数没变就不重算。
 function VirtualList(props) {
   var start = useState(0);
-  var items = props.items, size = 60;
+  var items = props.items, size = 100;
   var from = Math.max(0, Math.min(start[0], items.length - size));
   var to = Math.min(items.length, from + size);
   var rows = [];
   for (var i = from; i < to; i++) rows.push(props.renderItem(items[i], i));
   return h('VList', { count: items.length, from: from,
-    onRange: function (i) { start[1](Math.max(0, i - 20)); } }, rows);
+    onRange: function (i) { start[1](Math.max(0, i - 50)); } }, rows);
 }
 
 function __flush() {

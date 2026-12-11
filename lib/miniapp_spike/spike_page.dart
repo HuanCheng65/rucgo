@@ -53,7 +53,7 @@ class _MiniAppSpikePageState extends State<MiniAppSpikePage> {
   MiniTree? _store;
   late final _renderer = MiniRenderer((h, v) {
     if (!_busy) _onEvent(h, v);
-  }, controller: _scroll, bottomInset: 160);
+  }, onRange: _onEvent, controller: _scroll, bottomInset: 160);
   MiniRuntime? _runtime;
   var _app = 'counter';
   var _background = false;
