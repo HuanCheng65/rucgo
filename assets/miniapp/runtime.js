@@ -446,6 +446,18 @@
     });
   };
 
+  // 不挂界面地跑（App 没开着时收到短信、点了通知按钮）：只执行应用的顶层代码（短信监听、
+  // 通知）和每步收尾，不画组件。
+  global.__boot = function () { return step(function () {}); };
+
+  // 宿主叫醒：有新短信等。开着的应用也会收到。
+  var wakeListeners = [];
+  global.__wake = function () {
+    return step(function () {
+      for (var i = 0; i < wakeListeners.length; i++) wakeListeners[i]();
+    });
+  };
+
   global.console = {
     log: function () { logs.push(['log', Array.prototype.join.call(arguments, ' ')]); },
     warn: function () { logs.push(['warn', Array.prototype.join.call(arguments, ' ')]); },
@@ -464,6 +476,7 @@
     call: call,
     onNotificationAction: onNotificationAction,
     afterStep: function (fn) { afterHooks.push(fn); },
+    onWake: function (fn) { wakeListeners.push(fn); },
     reactive: reactive,
     observe: observe,
     open: open,

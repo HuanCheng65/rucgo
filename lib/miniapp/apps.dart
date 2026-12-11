@@ -44,6 +44,10 @@ const builtinMiniApps = [parcelsApp];
 MiniAppManifest? miniAppByCaller(String caller) =>
     builtinMiniApps.where((a) => a.caller == caller).firstOrNull;
 
+/// 运行时与应用编译好的代码。
+Future<(String, String)> loadMiniAppCode(MiniAppManifest app) async =>
+    (await rootBundle.loadString('assets/miniapp/runtime.js'), await rootBundle.loadString(app.bundleAsset));
+
 /// 打开一个迷你应用。[action] 是通知按钮的编号。这个应用已经开着时回到它那一页、把按钮
 /// 交给它，不再开第二份（两份同时改一个存储会互相覆盖）。
 Future<void> openMiniApp(BuildContext context, MiniAppManifest app, {String? action}) async {
@@ -59,7 +63,19 @@ Future<void> openMiniApp(BuildContext context, MiniAppManifest app, {String? act
 }
 
 /// 开着的应用：它的页面和交按钮的口子。
-final _live = <String, (Route<Object?>, StreamController<String>)>{};
+final _live = <String, (Route<Object?>, StreamController<String?>)>{};
+
+/// 在前台不出界面地跑着的应用（见 background.dart）。这时打开它要等那一遍跑完，免得两份
+/// 同时写存储。
+final runningInBackground = <String, Future<void>>{};
+
+/// 这个应用开着界面时把按钮编号（null 是叫醒）交给它，返回 true；没开着返回 false。
+bool deliverToOpenMiniApp(MiniAppManifest app, String? action) {
+  final live = _live[app.id];
+  if (live == null || !live.$1.isActive) return false;
+  live.$2.add(action);
+  return true;
+}
 
 class _Caller implements CapabilityCaller {
   _Caller(this.app, this.context);
@@ -96,11 +112,13 @@ class MiniAppScreen extends ConsumerStatefulWidget {
 
 class _MiniAppScreenState extends ConsumerState<MiniAppScreen> {
   late final _code = _load(widget.app.bundleAsset);
-  final _actions = StreamController<String>.broadcast();
+  final _actions = StreamController<String?>.broadcast();
   Route<Object?>? _route;
 
-  static Future<(String, String)> _load(String bundle) async =>
-      (await rootBundle.loadString('assets/miniapp/runtime.js'), await rootBundle.loadString(bundle));
+  Future<(String, String)> _load(String bundle) async {
+    await runningInBackground[widget.app.id];
+    return loadMiniAppCode(widget.app);
+  }
 
   @override
   void didChangeDependencies() {

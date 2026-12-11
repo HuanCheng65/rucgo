@@ -47,6 +47,11 @@ class MiniAppHost extends ChangeNotifier {
   Isolate? _isolate;
   bool _disposed = false;
 
+  /// 交给后台、还没回来的步数，与还在办的能力调用数。都为 0 就是这个应用没事做了。
+  int _awaitingSteps = 0;
+  int _inFlight = 0;
+  final _idle = <Completer<void>>[];
+
   /// 当前的界面树。挂载完成前是 null。
   MiniNode? get root => _tree.root;
 
@@ -59,11 +64,15 @@ class MiniAppHost extends ChangeNotifier {
   MiniStepTiming? _lastStep;
 
   /// 起引擎、加载运行时与应用、挂载。应用代码有语法错误时 [error] 有值，不抛出。
+  ///
+  /// [mount] 为 false 时不画界面：只跑应用的顶层代码（短信监听、通知）和收尾，App 没开着
+  /// 时收到短信、点了通知按钮用这个，跑完（见 [whenIdle]）就关。
   static Future<MiniAppHost> start({
     required String runtime,
     required String bundle,
     required CapabilityHandler capabilities,
     MiniLog? onLog,
+    bool mount = true,
   }) async {
     final host = MiniAppHost._(capabilities, onLog);
     final ready = Completer<void>();
@@ -74,9 +83,13 @@ class MiniAppHost extends ChangeNotifier {
           host._worker = worker;
           ready.complete();
         case ('step', final String json, final int jsUs):
+          host._awaitingSteps--;
           host._onStep(json, jsUs);
+          host._checkIdle();
         case ('fatal', final String text):
+          host._awaitingSteps--;
           host._fail(text);
+          host._checkIdle();
           if (!ready.isCompleted) ready.complete();
       }
     });
@@ -88,20 +101,45 @@ class MiniAppHost extends ChangeNotifier {
     host._isolate = await Isolate.spawn(_work, (host._inbox.sendPort, runtime, bundle),
         debugName: 'miniapp', onError: host._errors.sendPort);
     await ready.future;
-    host._worker?.send(('mount',));
+    host._send(mount ? ('mount',) : ('boot',));
     return host;
   }
 
-  /// 用户点了这个应用通知上的按钮。
-  void action(String id) {
-    if (_error != null) return;
-    _worker?.send(('action', id));
+  void _send(Object message) {
+    if (_error != null || _disposed) return;
+    final worker = _worker;
+    if (worker == null) return;
+    _awaitingSteps++;
+    worker.send(message);
   }
 
+  /// 用户点了这个应用通知上的按钮。
+  void action(String id) => _send(('action', id));
+
+  /// 有新短信等：叫应用再看一眼。
+  void wake() => _send(('wake',));
+
   /// 用户操作或列表要行。
-  void event(int handler, [Object? value]) {
-    if (_error != null) return;
-    _worker?.send(('event', handler, value == null ? null : jsonEncode(value)));
+  void event(int handler, [Object? value]) =>
+      _send(('event', handler, value == null ? null : jsonEncode(value)));
+
+  /// 等到应用没事可做（没有待跑的步、没有在办的能力调用），最多等 [timeout]。出错也算完。
+  Future<void> whenIdle({Duration timeout = const Duration(seconds: 20)}) {
+    if (_isIdle) return Future.value();
+    final c = Completer<void>();
+    _idle.add(c);
+    return c.future.timeout(timeout, onTimeout: () => _idle.remove(c));
+  }
+
+  bool get _isIdle => _error != null || _disposed || (_awaitingSteps <= 0 && _inFlight == 0);
+
+  void _checkIdle() {
+    if (!_isIdle) return;
+    final waiting = [..._idle];
+    _idle.clear();
+    for (final c in waiting) {
+      if (!c.isCompleted) c.complete();
+    }
   }
 
   void _onStep(String json, int jsUs) {
@@ -127,6 +165,7 @@ class MiniAppHost extends ChangeNotifier {
   }
 
   Future<void> _run(int id, String name, Object? args) async {
+    _inFlight++;
     Object? result;
     var ok = true;
     try {
@@ -138,14 +177,17 @@ class MiniAppHost extends ChangeNotifier {
       ok = false;
       result = CapabilityError(CapabilityError.failed, '$e').toJson();
     }
-    if (_disposed) return;
-    _worker?.send(('resolve', id, ok, jsonEncode(result)));
+    // 先记下要回来的一步，再减在办的数，免得中间看起来像没事了。
+    _send(('resolve', id, ok, jsonEncode(result)));
+    _inFlight--;
+    _checkIdle();
   }
 
   void _fail(String text) {
     _error = text;
     _onLog?.call('error', text);
     notifyListeners();
+    _checkIdle();
   }
 
   @override
@@ -156,6 +198,7 @@ class MiniAppHost extends ChangeNotifier {
     _errors.close();
     // 应用卡在死循环里时，上面那条消息永远收不到。
     _isolate?.kill(priority: Isolate.beforeNextEvent);
+    _checkIdle();
     super.dispose();
   }
 }
@@ -192,6 +235,10 @@ void _work((SendPort, String, String) args) {
     switch (message) {
       case ('mount',):
         step('__mount()');
+      case ('boot',):
+        step('__boot()');
+      case ('wake',):
+        step('__wake()');
       case ('event', final int id, final String? value):
         step(value == null ? '__event($id)' : '__event($id, ${jsonEncode(value)})');
       case ('action', final String id):

@@ -1,0 +1,19 @@
+name: rucgo_device
+description: RUCGo 自己的安卓原生能力（读短信、收到短信时叫醒后台）。做成插件是为了后台引擎里也注册得上。
+version: 0.0.1
+publish_to: none
+
+environment:
+  sdk: ^3.13.0
+  flutter: ">=3.38.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: me.starrydream.rucgo_device
+        pluginClass: RucgoDevicePlugin

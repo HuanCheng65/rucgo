@@ -17,6 +17,7 @@ interface Runtime {
   call(name: string, args?: unknown): Promise<any>;
   onNotificationAction(fn: (id: string) => void): () => void;
   afterStep(fn: () => void): void;
+  onWake(fn: () => void): void;
   suspended(): boolean;
   reactive<T extends object>(initial: T, opts?: { gate?: () => Promise<unknown> | null; onChange?: () => void }): {
     proxy: T;
@@ -242,7 +243,7 @@ let smsStarted = false;
 export const sms = {
   /**
    * 收到符合条件的短信时调 handle，每条只调一次（以后不会再交同一条）。
-   * 现在是每次打开应用时回看最近几天；以后应用没开时收到也会调。
+   * 打开应用时回看最近几天；应用没开着时收到也会调（App 在后台跑一下这个应用，不出界面）。
    */
   on(filter: SmsFilter, handle: (sms: Sms) => void): void {
     smsListeners.push({ filter, handle });
@@ -259,7 +260,21 @@ export const sms = {
 
 const seenSms = persisted<Record<string, number>>('$sms', {});
 
+let scanning = false;
+
+// 叫醒（来了新短信）时再扫一遍。正在扫就等这一遍完了再来。
+rt.onWake(() => (smsStarted = false));
+
 async function scanSms() {
+  scanning = true;
+  try {
+    await scanOnce();
+  } finally {
+    scanning = false;
+  }
+}
+
+async function scanOnce() {
   for (const { filter, handle } of smsListeners) {
     const since = new Date(Date.now() - (filter.days ?? 14) * DAY);
     try {
@@ -377,12 +392,14 @@ rt.afterStep(() => {
       Promise.all(loading).then(() => (ready = true));
     }
   } else {
-    if (!smsStarted && smsListeners.length) {
+    if (!smsStarted && !scanning && smsListeners.length) {
       smsStarted = true;
       scanSms();
     }
     reconcile();
     runActions();
+    // 按钮改了数据（比如标为已取）：通知跟着改。App 没开着时没有组件会再触发一步。
+    reconcile();
   }
   for (const [key, data] of unsaved) store.set(key, data());
   unsaved.clear();

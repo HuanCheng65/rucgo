@@ -1,0 +1,17 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 迷你应用读取件短信（能力 device.sms.list），第一次用时才申请；RECEIVE_SMS 用来在
+         新短信到时叫醒后台，与 READ_SMS 同组，一起申请不多弹框。 -->
+    <uses-permission android:name="android.permission.READ_SMS"/>
+    <uses-permission android:name="android.permission.RECEIVE_SMS"/>
+    <application>
+        <!-- SMS_RECEIVED 在隐式广播的豁免名单里，清单里登记就收得到（应用没开也行）。 -->
+        <receiver
+            android:name="me.starrydream.rucgo_device.SmsReceiver"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter>
+                <action android:name="android.provider.Telephony.SMS_RECEIVED"/>
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

@@ -29,11 +29,12 @@ class LocalCallerNotifier implements CallerNotifier {
           autoCancel: !pinned,
           onlyAlertOnce: pinned,
           category: pinned ? AndroidNotificationCategory.status : AndroidNotificationCategory.reminder,
-          // 按钮编号就是去向（同内置提醒），点了打开应用并带上应用起的编号。
+          // 按钮编号就是去向（同内置提醒）。点了不打开 App：在后台把编号交给应用（见
+          // miniapp/background.dart），常驻通知由应用自己更新或撤掉。
           actions: [
             for (final a in actions)
               AndroidNotificationAction(OpenMiniApp(caller, action: a.id).encode(), a.label,
-                  showsUserInterface: true, cancelNotification: !pinned),
+                  showsUserInterface: false, cancelNotification: !pinned),
           ],
         ),
       );
@@ -67,7 +68,7 @@ class LocalCallerNotifier implements CallerNotifier {
   Future<void> cancel(int id) => _plugin.cancel(id: id);
 }
 
-/// 安卓收件箱，见 SmsChannel.kt。
+/// 安卓收件箱，见 packages/rucgo_device。
 class ChannelSmsInbox implements SmsInbox {
   static const _channel = MethodChannel('rucgo/sms');
 
@@ -75,6 +76,9 @@ class ChannelSmsInbox implements SmsInbox {
 
   @override
   Future<bool> ensurePermission() async => await _channel.invokeMethod<bool>('ensurePermission') ?? false;
+
+  @override
+  Future<void> watch(List<String> keywords) => _channel.invokeMethod('watch', {'keywords': keywords});
 
   @override
   Future<List<SmsMessage>> list({DateTime? since, required int limit}) async {
