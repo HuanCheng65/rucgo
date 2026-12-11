@@ -30,7 +30,7 @@ class _Caller implements CapabilityCaller {
 }
 
 class _Notifier implements CallerNotifier {
-  final pinned = <int, String>{};
+  final shown = <int, String>{};
   final buttons = <int, List<String>>{};
   final scheduled = <int, DateTime>{};
 
@@ -41,9 +41,10 @@ class _Notifier implements CallerNotifier {
     String body, {
     required bool pinned,
     required String payload,
+    required NotifyChannel channel,
     List<NotifyAction> actions = const [],
   }) async {
-    if (pinned) this.pinned[id] = '$title|$body';
+    shown[id] = '${channel.name}|$title|$body';
     buttons[id] = [for (final a in actions) '${a.id} ${a.label}'];
   }
 
@@ -54,6 +55,7 @@ class _Notifier implements CallerNotifier {
     String title,
     String body, {
     required String payload,
+    required NotifyChannel channel,
     List<NotifyAction> actions = const [],
   }) async {
     scheduled[id] = at;
@@ -62,7 +64,7 @@ class _Notifier implements CallerNotifier {
 
   @override
   Future<void> cancel(int id) async {
-    pinned.remove(id);
+    shown.remove(id);
     scheduled.remove(id);
   }
 }
@@ -186,29 +188,28 @@ void main() {
     expect(find.text('12345678'), findsWidgets);
     expect(find.text('6-2-3017'), findsWidgets);
     expect(find.text('3-1-0442'), findsNothing);
-    final pin = notifier.pinned[notificationId('app:parcels', 'codes')];
-    expect(pin, startsWith('2 件待取|'));
+    expect(notifier.shown.values, unorderedEquals(['新快递|12345678|知行楼3号丰巢柜，明天 18:00前', '新快递|6-2-3017|东门菜鸟驿站']));
     expect(notifier.scheduled, hasLength(1));
-    final codes = notificationId('app:parcels', 'codes');
-    expect(notifier.buttons[codes], ['codes#0 都取了']);
     expect(notifier.buttons[notificationId('app:parcels', 'due-sms2')], ['due-sms2#0 已取']);
     await _shot(tester, 'parcels');
 
-    await tester.tap(find.text('6-2-3017').last);
-    await _settle(tester);
+    // 左滑一点停在露出「已取」的位置，点它。
+    await tester.drag(find.text('6-2-3017').last, const Offset(-80, 0));
+    for (var i = 0; i < 30; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      if (i % 6 == 0) await _shot(tester, 'parcels-swipe-$i');
+    }
     await _shot(tester, 'parcels-open');
-    // 筛选条和操作键都叫「已取」，操作键在后面。
     await tester.tap(find.text('已取').last);
     await _settle(tester);
     expect(find.text('待取 1'), findsOneWidget);
-    expect(notifier.pinned[codes], startsWith('12345678|'));
-    expect(notifier.buttons[codes], ['codes#0 已取']);
+    expect(notifier.shown.values, ['新快递|12345678|知行楼3号丰巢柜，明天 18:00前']);
 
-    // 在通知上点「已取」。
+    // 在截止提醒上点「已取」。
     actions.add('due-sms2#0');
     await _settle(tester);
     expect(find.text('没有待取的快递'), findsOneWidget);
-    expect(notifier.pinned, isEmpty);
+    expect(notifier.shown, isEmpty);
     expect(notifier.scheduled, isEmpty);
 
     await tester.tap(find.text('历史'));
@@ -220,15 +221,15 @@ void main() {
     // 设置是压上去的下一页：点右上角进去，改了再用返回退出来。
     await tester.tap(find.byTooltip('设置'));
     await _settle(tester);
-    expect(find.text('通知栏显示取件码'), findsOneWidget);
+    expect(find.text('到期当天提醒'), findsOneWidget);
     await _shot(tester, 'parcels-settings');
     await tester.pageBack();
     await _settle(tester);
-    expect(find.text('通知栏显示取件码'), findsNothing);
+    expect(find.text('到期当天提醒'), findsNothing);
     expect(find.text('粘贴短信'), findsOneWidget);
     await tester.tap(find.byTooltip('设置'));
     await _settle(tester);
-    expect(find.text('通知栏显示取件码'), findsOneWidget);
+    expect(find.text('到期当天提醒'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 }

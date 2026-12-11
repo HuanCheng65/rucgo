@@ -10,7 +10,7 @@ import 'package:rucgo/miniapp/apps.dart';
 import 'package:rucgo/miniapp/background.dart';
 
 class _Notifier implements CallerNotifier {
-  final pinned = <int, String>{};
+  final shown = <int, String>{};
   final buttons = <int, List<String>>{};
   final scheduled = <int, DateTime>{};
 
@@ -21,9 +21,10 @@ class _Notifier implements CallerNotifier {
     String body, {
     required bool pinned,
     required String payload,
+    required NotifyChannel channel,
     List<NotifyAction> actions = const [],
   }) async {
-    if (pinned) this.pinned[id] = '$title|$body';
+    shown[id] = '${channel.name}|$title|$body';
     buttons[id] = [for (final a in actions) '${a.id} ${a.label}'];
   }
 
@@ -34,6 +35,7 @@ class _Notifier implements CallerNotifier {
     String title,
     String body, {
     required String payload,
+    required NotifyChannel channel,
     List<NotifyAction> actions = const [],
   }) async {
     scheduled[id] = at;
@@ -42,7 +44,7 @@ class _Notifier implements CallerNotifier {
 
   @override
   Future<void> cancel(int id) async {
-    pinned.remove(id);
+    shown.remove(id);
     scheduled.remove(id);
   }
 }
@@ -105,21 +107,22 @@ void main() {
           ...smsCapabilities(inbox),
         ]);
 
-    // 来了短信：回看收件箱，取件码进常驻通知，明天截止的排提醒。
+    // 来了短信：回看收件箱，两件待取各发一条「新快递」，明天截止的排提醒。
     await runMiniAppWithoutUi(parcelsApp, registry(), code: code);
-    expect(notifier.pinned.values.single, startsWith('2 件待取'));
+    expect(notifier.shown, hasLength(2));
+    expect(notifier.shown.values, everyElement(startsWith('新快递|')));
     expect(notifier.scheduled, hasLength(1));
     expect(inbox.watched, isNotEmpty);
-    final pin = notifier.pinned.keys.single;
-    expect(notifier.buttons[pin], ['codes#0 都取了']);
+    final fengchao = notificationId('app:parcels', 'new-sms2');
+    expect(notifier.buttons[fengchao], ['new-sms2#0 已取', 'new-sms2#1 复制']);
 
     // 再跑一遍：短信都看过了，不会再加。
     await runMiniAppWithoutUi(parcelsApp, registry(), code: code);
-    expect(notifier.pinned.values.single, startsWith('2 件待取'));
+    expect(notifier.shown, hasLength(2));
 
-    // 点「都取了」：常驻通知和提醒都撤掉。
-    await runMiniAppWithoutUi(parcelsApp, registry(), code: code, action: 'codes#0');
-    expect(notifier.pinned, isEmpty);
+    // 在丰巢那条上点「已取」：它的通知和截止提醒都撤掉，另一件还在。
+    await runMiniAppWithoutUi(parcelsApp, registry(), code: code, action: 'new-sms2#0');
+    expect(notifier.shown.keys, [notificationId('app:parcels', 'new-sms1')]);
     expect(notifier.scheduled, isEmpty);
   });
 }

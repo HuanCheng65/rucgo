@@ -18,51 +18,86 @@ class LocalCallerNotifier implements CallerNotifier {
 
   // 插件在 App 启动时已经初始化过（见 LocalNotifications.open），时区也设好了。
 
-  static NotificationDetails _details(String caller, {required bool pinned, List<NotifyAction> actions = const []}) =>
-      NotificationDetails(
-        android: AndroidNotificationDetails(
-          pinned ? 'miniapp.pinned' : 'miniapp',
-          pinned ? '应用常驻' : '应用',
-          importance: pinned ? Importance.low : Importance.high,
-          priority: pinned ? Priority.low : Priority.high,
-          ongoing: pinned,
-          autoCancel: !pinned,
-          onlyAlertOnce: pinned,
-          category: pinned ? AndroidNotificationCategory.status : AndroidNotificationCategory.reminder,
-          // 按钮编号就是去向（同内置提醒）。点了不打开 App：在后台把编号交给应用（见
-          // miniapp/background.dart），常驻通知由应用自己更新或撤掉。
-          actions: [
-            for (final a in actions)
-              AndroidNotificationAction(OpenMiniApp(caller, action: a.id).encode(), a.label,
-                  showsUserInterface: false, cancelNotification: !pinned),
-          ],
-        ),
-      );
+  static NotificationDetails _details(String caller, NotifyChannel channel, {List<NotifyAction> actions = const []}) {
+    final pinned = channel.kind == ChannelKind.ongoing;
+    final loud = channel.kind == ChannelKind.reminder;
+    return NotificationDetails(
+      android: AndroidNotificationDetails(
+        channel.id,
+        channel.name,
+        importance: loud ? Importance.high : Importance.low,
+        priority: loud ? Priority.high : Priority.low,
+        playSound: loud,
+        enableVibration: loud,
+        ongoing: pinned,
+        autoCancel: !pinned,
+        onlyAlertOnce: !loud,
+        category: switch (channel.kind) {
+          ChannelKind.reminder => AndroidNotificationCategory.reminder,
+          ChannelKind.update => AndroidNotificationCategory.event,
+          ChannelKind.ongoing => AndroidNotificationCategory.status,
+        },
+        // 按钮编号就是去向（同内置提醒）。点了不打开 App：在后台把编号交给应用（见
+        // miniapp/background.dart），常驻通知由应用自己更新或撤掉。
+        actions: [
+          for (final a in actions)
+            AndroidNotificationAction(OpenMiniApp(caller, action: a.id).encode(), a.label,
+                showsUserInterface: false, cancelNotification: !pinned),
+        ],
+      ),
+    );
+  }
 
   static String _payload(String caller) => OpenMiniApp(caller).encode();
 
-  @override
-  Future<void> show(int id, String title, String body,
-          {required bool pinned, required String payload, List<NotifyAction> actions = const []}) =>
-      _plugin.show(
-          id: id,
-          title: title,
-          body: body,
-          payload: _payload(payload),
-          notificationDetails: _details(payload, pinned: pinned, actions: actions));
+  /// 建过的渠道：每次进程只建一次。渠道的组要先建好，系统设置里才按应用分组。
+  final _made = <String>{};
+
+  Future<void> _ensure(NotifyChannel channel) async {
+    if (!Platform.isAndroid || !_made.add(channel.id)) return;
+    final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+    if (android == null) return;
+    await android.createNotificationChannelGroup(AndroidNotificationChannelGroup(channel.groupId, channel.groupName));
+    final loud = channel.kind == ChannelKind.reminder;
+    await android.createNotificationChannel(AndroidNotificationChannel(
+      channel.id,
+      channel.name,
+      groupId: channel.groupId,
+      importance: loud ? Importance.high : Importance.low,
+      playSound: loud,
+      enableVibration: loud,
+    ));
+  }
 
   @override
-  Future<void> schedule(int id, DateTime at, String title, String body,
-          {required String payload, List<NotifyAction> actions = const []}) =>
-      _plugin.zonedSchedule(
+  Future<void> show(int id, String title, String body,
+      {required bool pinned,
+      required String payload,
+      required NotifyChannel channel,
+      List<NotifyAction> actions = const []}) async {
+    await _ensure(channel);
+    await _plugin.show(
         id: id,
         title: title,
         body: body,
         payload: _payload(payload),
-        scheduledDate: tz.TZDateTime.from(at, tz.local),
-        notificationDetails: _details(payload, pinned: false, actions: actions),
-        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-      );
+        notificationDetails: _details(payload, channel, actions: actions));
+  }
+
+  @override
+  Future<void> schedule(int id, DateTime at, String title, String body,
+      {required String payload, required NotifyChannel channel, List<NotifyAction> actions = const []}) async {
+    await _ensure(channel);
+    await _plugin.zonedSchedule(
+      id: id,
+      title: title,
+      body: body,
+      payload: _payload(payload),
+      scheduledDate: tz.TZDateTime.from(at, tz.local),
+      notificationDetails: _details(payload, channel, actions: actions),
+      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+    );
+  }
 
   @override
   Future<void> cancel(int id) => _plugin.cancel(id: id);
