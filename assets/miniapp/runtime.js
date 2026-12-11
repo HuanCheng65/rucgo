@@ -300,6 +300,22 @@
 
   global.__settle = function () { return step(function () {}); };
 
+  // 通知上的按钮。应用还没注册监听（比如还在读存储）时先排着，注册时补交。
+  var actionListeners = [];
+  var actionQueue = [];
+  function onNotificationAction(fn) {
+    actionListeners.push(fn);
+    var queued = actionQueue; actionQueue = [];
+    for (var i = 0; i < queued.length; i++) { try { fn(queued[i]); } catch (e) { report(e); } }
+    return function () { actionListeners = actionListeners.filter(function (f) { return f !== fn; }); };
+  }
+  global.__action = function (id) {
+    return step(function () {
+      if (!actionListeners.length) { actionQueue.push(id); return; }
+      for (var i = 0; i < actionListeners.length; i++) actionListeners[i](id);
+    });
+  };
+
   global.console = {
     log: function () { logs.push(['log', Array.prototype.join.call(arguments, ' ')]); },
     warn: function () { logs.push(['warn', Array.prototype.join.call(arguments, ' ')]); },
@@ -314,5 +330,5 @@
   global.useRef = useRef;
   global.useEffect = useEffect;
   global.VirtualList = VirtualList;
-  global.rucgo = { call: call };
+  global.rucgo = { call: call, onNotificationAction: onNotificationAction };
 })(globalThis);

@@ -18,7 +18,8 @@ class LocalCallerNotifier implements CallerNotifier {
 
   // 插件在 App 启动时已经初始化过（见 LocalNotifications.open），时区也设好了。
 
-  static NotificationDetails _details({required bool pinned}) => NotificationDetails(
+  static NotificationDetails _details(String caller, {required bool pinned, List<NotifyAction> actions = const []}) =>
+      NotificationDetails(
         android: AndroidNotificationDetails(
           pinned ? 'miniapp.pinned' : 'miniapp',
           pinned ? '应用常驻' : '应用',
@@ -28,25 +29,37 @@ class LocalCallerNotifier implements CallerNotifier {
           autoCancel: !pinned,
           onlyAlertOnce: pinned,
           category: pinned ? AndroidNotificationCategory.status : AndroidNotificationCategory.reminder,
+          // 按钮编号就是去向（同内置提醒），点了打开应用并带上应用起的编号。
+          actions: [
+            for (final a in actions)
+              AndroidNotificationAction(OpenMiniApp(caller, action: a.id).encode(), a.label,
+                  showsUserInterface: true, cancelNotification: !pinned),
+          ],
         ),
       );
 
   static String _payload(String caller) => OpenMiniApp(caller).encode();
 
   @override
-  Future<void> show(int id, String title, String body, {required bool pinned, required String payload}) =>
+  Future<void> show(int id, String title, String body,
+          {required bool pinned, required String payload, List<NotifyAction> actions = const []}) =>
       _plugin.show(
-          id: id, title: title, body: body, payload: _payload(payload), notificationDetails: _details(pinned: pinned));
+          id: id,
+          title: title,
+          body: body,
+          payload: _payload(payload),
+          notificationDetails: _details(payload, pinned: pinned, actions: actions));
 
   @override
-  Future<void> schedule(int id, DateTime at, String title, String body, {required String payload}) =>
+  Future<void> schedule(int id, DateTime at, String title, String body,
+          {required String payload, List<NotifyAction> actions = const []}) =>
       _plugin.zonedSchedule(
         id: id,
         title: title,
         body: body,
         payload: _payload(payload),
         scheduledDate: tz.TZDateTime.from(at, tz.local),
-        notificationDetails: _details(pinned: false),
+        notificationDetails: _details(payload, pinned: false, actions: actions),
         androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
       );
 

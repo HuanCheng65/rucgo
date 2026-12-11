@@ -3,6 +3,8 @@
 /// 第一期只有内置的（打包在 assets/miniapp/apps/ 下，用 JSX 写、编译成一个 JS 文件）。
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -42,9 +44,22 @@ const builtinMiniApps = [parcelsApp];
 MiniAppManifest? miniAppByCaller(String caller) =>
     builtinMiniApps.where((a) => a.caller == caller).firstOrNull;
 
-/// 打开一个迷你应用。
-Future<void> openMiniApp(BuildContext context, MiniAppManifest app) =>
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => MiniAppScreen(app: app)));
+/// 打开一个迷你应用。[action] 是通知按钮的编号。这个应用已经开着时回到它那一页、把按钮
+/// 交给它，不再开第二份（两份同时改一个存储会互相覆盖）。
+Future<void> openMiniApp(BuildContext context, MiniAppManifest app, {String? action}) async {
+  final nav = Navigator.of(context);
+  if (_live[app.id] case (final route, final actions)) {
+    if (route.isActive) {
+      nav.popUntil((r) => r == route);
+      if (action != null) actions.add(action);
+      return;
+    }
+  }
+  await nav.push(MaterialPageRoute<void>(builder: (_) => MiniAppScreen(app: app, action: action)));
+}
+
+/// 开着的应用：它的页面和交按钮的口子。
+final _live = <String, (Route<Object?>, StreamController<String>)>{};
 
 class _Caller implements CapabilityCaller {
   _Caller(this.app, this.context);
@@ -69,26 +84,55 @@ class _Caller implements CapabilityCaller {
   }
 }
 
-class MiniAppScreen extends ConsumerWidget {
-  const MiniAppScreen({super.key, required this.app});
+class MiniAppScreen extends ConsumerStatefulWidget {
+  const MiniAppScreen({super.key, required this.app, this.action});
 
   final MiniAppManifest app;
+  final String? action;
+
+  @override
+  ConsumerState<MiniAppScreen> createState() => _MiniAppScreenState();
+}
+
+class _MiniAppScreenState extends ConsumerState<MiniAppScreen> {
+  late final _code = _load(widget.app.bundleAsset);
+  final _actions = StreamController<String>.broadcast();
+  Route<Object?>? _route;
 
   static Future<(String, String)> _load(String bundle) async =>
       (await rootBundle.loadString('assets/miniapp/runtime.js'), await rootBundle.loadString(bundle));
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route != null && route != _route) {
+      _route = route;
+      _live[widget.app.id] = (route, _actions);
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_live[widget.app.id]?.$2 == _actions) _live.remove(widget.app.id);
+    unawaited(_actions.close());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final registry = ref.watch(capabilityRegistryProvider);
-    final caller = _Caller(app, () => context);
+    final caller = _Caller(widget.app, () => context);
     return FutureBuilder(
-      future: _load(app.bundleAsset),
+      future: _code,
       builder: (context, snap) => switch (snap.data) {
         (final runtime, final bundle) => MiniAppView(
-            title: app.name,
+            title: widget.app.name,
             runtime: runtime,
             bundle: bundle,
             capabilities: (name, args) => registry.call(name, args, caller),
+            action: widget.action,
+            actions: _actions.stream,
           ),
         null => Scaffold(body: RucMessage.loading()),
       },

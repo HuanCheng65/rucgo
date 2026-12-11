@@ -35,11 +35,12 @@ var __app = (() => {
     keys: () => call("store.keys@1")
   };
   var notify = {
-    send: (title, body, key) => call("notify.send@1", { title, body, key }),
-    pin: (key, title, body) => call("notify.pin@1", { key, title, body }),
-    schedule: (key, at, title, body) => call("notify.schedule@1", { key, at: at instanceof Date ? at.toISOString() : at, title, body }),
+    send: (title, body, key, actions) => call("notify.send@1", { title, body, key, actions }),
+    pin: (key, title, body, actions) => call("notify.pin@1", { key, title, body, actions }),
+    schedule: (key, at, title, body, actions) => call("notify.schedule@1", { key, at: at instanceof Date ? at.toISOString() : at, title, body, actions }),
     cancel: (key) => call("notify.cancel@1", { key })
   };
+  var onNotificationAction = (fn) => globalThis.rucgo.onNotificationAction(fn);
   var sms = {
     list: ({ since, contains, limit } = {}) => call("device.sms.list@1", { since: since instanceof Date ? since.toISOString() : since, contains, limit })
   };
@@ -102,6 +103,29 @@ var __app = (() => {
     return { kind: "arrived", code, station, carrier, deadline };
   }
 
+  // parcels/logic.js
+  function archiveStale(list, now = /* @__PURE__ */ new Date()) {
+    let changed = false;
+    const next = list.map((p) => {
+      if (p.status !== "todo") return p;
+      const limit = p.deadline ? new Date(p.deadline).getTime() + 864e5 : new Date(p.arrivedAt).getTime() + 7 * 864e5;
+      if (now.getTime() < limit) return p;
+      changed = true;
+      return { ...p, status: "stale", doneAt: new Date(limit).toISOString() };
+    });
+    return changed ? next : list;
+  }
+  function pinActions(todo) {
+    if (todo.length === 1) return [{ id: "done:" + todo[0].id, label: "已取" }];
+    return [{ id: "done:all", label: "都取了" }];
+  }
+  function applyAction(list, id, now = /* @__PURE__ */ new Date()) {
+    if (!id.startsWith("done:")) return list;
+    const target = id.slice(5);
+    const doneAt = now.toISOString();
+    return list.map((p) => p.status === "todo" && (target === "all" || p.id === target) ? { ...p, status: "done", doneAt } : p);
+  }
+
   // parcels/App.jsx
   var DEFAULTS = { pin: true, remindAt: "18:00" };
   function dayDiff(a, b) {
@@ -160,15 +184,23 @@ var __app = (() => {
       await notify.pin(
         "codes",
         todo.length === 1 ? todo[0].code : `${todo.length} 件待取`,
-        todo.map((p) => [p.code, p.station].filter(Boolean).join("  ")).join("\n")
+        todo.map((p) => [p.code, p.station].filter(Boolean).join("  ")).join("\n"),
+        pinActions(todo)
       );
     } else {
       await notify.cancel("codes");
     }
     for (const p of parcels) {
       const at = p.status === "todo" && p.deadline ? remindTime(p.deadline, settings.remindAt) : null;
-      if (at) await notify.schedule("due-" + p.id, at, `${p.code} ${dueLabel(p.deadline, at)}取`, p.station || "");
-      else await notify.cancel("due-" + p.id);
+      if (at) {
+        await notify.schedule(
+          "due-" + p.id,
+          at,
+          `${p.code} ${dueLabel(p.deadline, at)}取`,
+          p.station || "",
+          [{ id: "done:" + p.id, label: "已取" }]
+        );
+      } else await notify.cancel("due-" + p.id);
     }
   }
   function App() {
@@ -192,20 +224,31 @@ var __app = (() => {
         ]);
         const s = { ...DEFAULTS, ...savedSettings || {} };
         setSettings(s);
-        let list = saved || [];
+        let list = archiveStale(saved || []);
         setParcels(list);
         try {
           const now = (/* @__PURE__ */ new Date()).toISOString();
           const since = scannedAt || new Date(Date.now() - 14 * 864e5).toISOString();
           const messages = await sms.list({ since, contains: KEYWORDS, limit: 100 });
-          list = merge(list, messages);
+          list = archiveStale(merge(list, messages));
           store.set("scannedAt", now);
           save(list, s);
         } catch (e) {
           setProblem(e.code);
+          save(list, s);
         }
       })();
     }, []);
+    const latest = useRef(null);
+    latest.current = { parcels, settings };
+    const loaded = parcels !== null;
+    useEffect(() => {
+      if (!loaded) return void 0;
+      return onNotificationAction((id) => {
+        const { parcels: list, settings: s } = latest.current;
+        save(applyAction(list, id), s);
+      });
+    }, [loaded]);
     if (parcels === null) return /* @__PURE__ */ h(Page, { title: "取快递" });
     const todo = parcels.filter((p) => p.status === "todo").sort((a, b) => (a.deadline || "9") < (b.deadline || "9") ? -1 : 1);
     const done = parcels.filter((p) => p.status !== "todo").sort((a, b) => (a.doneAt || "") > (b.doneAt || "") ? -1 : 1).slice(0, 30);
@@ -213,7 +256,9 @@ var __app = (() => {
     const first = todo[0];
     const mark = (p, status) => {
       setOpen(null);
-      save(parcels.map((q) => q.id === p.id ? { ...q, status, doneAt: (/* @__PURE__ */ new Date()).toISOString() } : q), settings);
+      const now = (/* @__PURE__ */ new Date()).toISOString();
+      const back = status === "todo" ? { arrivedAt: now, deadline: p.deadline && p.deadline > now ? p.deadline : null } : {};
+      save(parcels.map((q) => q.id === p.id ? { ...q, ...back, status, doneAt: now } : q), settings);
     };
     const remove = (p) => {
       setOpen(null);
@@ -237,20 +282,20 @@ var __app = (() => {
     };
     return /* @__PURE__ */ h(Page, { title: "取快递" }, first && /* @__PURE__ */ h(Stack, null, /* @__PURE__ */ h(Box, { bg: "accent", radius: "card", pad: "l", onPress: () => clipboard.write(first.code) }, /* @__PURE__ */ h(Stack, { gap: "s" }, /* @__PURE__ */ h(Text, { role: "labelMedium", tone: "onAccent", text: dueLabel(first.deadline) || "待取" }), /* @__PURE__ */ h(Stack, { dir: "row", align: "baseline" }, /* @__PURE__ */ h(Text, { role: "displaySmall", tone: "onAccent", numeric: true, text: first.code }), /* @__PURE__ */ h(Spacer, null), /* @__PURE__ */ h(Text, { role: "bodySmall", tone: "onAccent", text: first.station || "" }))))), /* @__PURE__ */ h(Chips, { value: tab, onChange: setTab, options: [
       { value: "todo", label: todo.length ? `待取 ${todo.length}` : "待取" },
-      { value: "done", label: "已取" }
+      { value: "done", label: "历史" }
     ] }), shown.length > 0 && /* @__PURE__ */ h(Section, null, shown.map((p) => [
       /* @__PURE__ */ h(
         Row,
         {
           key: p.id,
           title: p.code,
-          meta: [p.station, p.status === "todo" ? dueLabel(p.deadline) : p.status === "returned" ? "已退回" : null].filter(Boolean).join("  "),
+          meta: [p.station, p.status === "todo" ? dueLabel(p.deadline) : p.status === "returned" ? "已退回" : p.status === "stale" ? "过期" : null].filter(Boolean).join("  "),
           badge: p.status === "todo" && p.deadline && dayDiff(new Date(p.deadline), /* @__PURE__ */ new Date()) <= 0 ? "急" : null,
           onPress: () => setOpen(open === p.id ? null : p.id)
         }
       ),
-      open === p.id && /* @__PURE__ */ h(Stack, { key: p.id + "-act", dir: "row", gap: "s", pad: "m" }, p.status === "todo" ? /* @__PURE__ */ h(Button, { primary: true, flex: 1, onPress: () => mark(p, "done") }, "已取") : /* @__PURE__ */ h(Button, { flex: 1, onPress: () => mark(p, "todo") }, "还没取"), /* @__PURE__ */ h(Button, { flex: 1, onPress: () => clipboard.write(p.code) }, "复制"), /* @__PURE__ */ h(Menu, { items: [{ label: "删除", icon: "delete", destructive: true, onPress: () => remove(p) }] }))
-    ])), shown.length === 0 && problem === null && /* @__PURE__ */ h(Message, { kind: "empty", text: tab === "todo" ? "没有待取的快递" : "还没有取过的" }), problem === "declined" && /* @__PURE__ */ h(Message, { kind: "error", text: "没有读短信的权限", detail: "可以把取件短信粘贴到下面" }), problem === "not_available" && /* @__PURE__ */ h(Message, { kind: "empty", text: "这台设备读不了短信" }), /* @__PURE__ */ h(Section, { title: "设置" }, /* @__PURE__ */ h(Field, { label: "粘贴短信", type: "text", value: "", placeholder: hint || "收到的取件短信", onChange: paste }), /* @__PURE__ */ h(Toggle, { label: "通知栏显示取件码", value: settings.pin, onChange: (v) => change({ pin: v }) }), /* @__PURE__ */ h(Field, { label: "到期当天提醒", type: "time", value: settings.remindAt, onChange: (v) => change({ remindAt: v }) })));
+      open === p.id && /* @__PURE__ */ h(Stack, { key: p.id + "-act", dir: "row", gap: "s", pad: "m" }, p.status === "todo" ? /* @__PURE__ */ h(Button, { primary: true, flex: 1, onPress: () => mark(p, "done") }, "已取") : /* @__PURE__ */ h(Button, { flex: 1, onPress: () => mark(p, "todo") }, "放回待取"), /* @__PURE__ */ h(Button, { flex: 1, onPress: () => clipboard.write(p.code) }, "复制"), /* @__PURE__ */ h(Menu, { items: [{ label: "删除", icon: "delete", destructive: true, onPress: () => remove(p) }] }))
+    ])), shown.length === 0 && problem === null && /* @__PURE__ */ h(Message, { kind: "empty", text: tab === "todo" ? "没有待取的快递" : "还没有记录" }), problem === "declined" && /* @__PURE__ */ h(Message, { kind: "error", text: "没有读短信的权限", detail: "可以把取件短信粘贴到下面" }), problem === "not_available" && /* @__PURE__ */ h(Message, { kind: "empty", text: "这台设备读不了短信" }), /* @__PURE__ */ h(Section, { title: "设置" }, /* @__PURE__ */ h(Field, { label: "粘贴短信", type: "text", value: "", placeholder: hint || "收到的取件短信", onChange: paste }), /* @__PURE__ */ h(Toggle, { label: "通知栏显示取件码", value: settings.pin, onChange: (v) => change({ pin: v }) }), /* @__PURE__ */ h(Field, { label: "到期当天提醒", type: "time", value: settings.remindAt, onChange: (v) => change({ remindAt: v }) })));
   }
   return __toCommonJS(App_exports);
 })();

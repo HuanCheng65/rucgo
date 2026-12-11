@@ -31,11 +31,13 @@ class _Notifier implements CallerNotifier {
   final log = <String>[];
 
   @override
-  Future<void> show(int id, String title, String body, {required bool pinned, required String payload}) async =>
+  Future<void> show(int id, String title, String body,
+          {required bool pinned, required String payload, List<NotifyAction> actions = const []}) async =>
       log.add('show $id $title ${pinned ? 'pinned' : ''}');
 
   @override
-  Future<void> schedule(int id, DateTime at, String title, String body, {required String payload}) async =>
+  Future<void> schedule(int id, DateTime at, String title, String body,
+          {required String payload, List<NotifyAction> actions = const []}) async =>
       log.add('schedule $id $title');
 
   @override

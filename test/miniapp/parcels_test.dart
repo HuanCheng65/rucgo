@@ -1,4 +1,5 @@
 // 取快递（第一个迷你应用）：用假的短信、通知、存储跑一遍。
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -30,16 +31,22 @@ class _Caller implements CapabilityCaller {
 
 class _Notifier implements CallerNotifier {
   final pinned = <int, String>{};
+  final buttons = <int, List<String>>{};
   final scheduled = <int, DateTime>{};
 
   @override
-  Future<void> show(int id, String title, String body, {required bool pinned, required String payload}) async {
+  Future<void> show(int id, String title, String body,
+      {required bool pinned, required String payload, List<NotifyAction> actions = const []}) async {
     if (pinned) this.pinned[id] = '$title|$body';
+    buttons[id] = [for (final a in actions) '${a.id} ${a.label}'];
   }
 
   @override
-  Future<void> schedule(int id, DateTime at, String title, String body, {required String payload}) async =>
-      scheduled[id] = at;
+  Future<void> schedule(int id, DateTime at, String title, String body,
+      {required String payload, List<NotifyAction> actions = const []}) async {
+    scheduled[id] = at;
+    buttons[id] = [for (final a in actions) '${a.id} ${a.label}'];
+  }
 
   @override
   Future<void> cancel(int id) async {
@@ -127,6 +134,8 @@ void main() {
           run: (_, _) async => null),
     ]);
     final caller = _Caller();
+    final actions = StreamController<String>();
+    addTearDown(actions.close);
     tester.view.physicalSize = const Size(390 * 2, 844 * 2);
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
@@ -140,6 +149,7 @@ void main() {
           bundle: File('assets/miniapp/apps/parcels.js').readAsStringSync(),
           capabilities: (name, args) => registry.call(name, args, caller),
           onLog: (level, message) => debugPrint('[$level] $message'),
+          actions: actions.stream,
         ),
       ),
     ));
@@ -153,6 +163,9 @@ void main() {
     final pin = notifier.pinned[notificationId('app:parcels', 'codes')];
     expect(pin, startsWith('2 件待取|'));
     expect(notifier.scheduled, hasLength(1));
+    final codes = notificationId('app:parcels', 'codes');
+    expect(notifier.buttons[codes], ['done:all 都取了']);
+    expect(notifier.buttons[notificationId('app:parcels', 'due-sms2')], ['done:sms2 已取']);
     await _shot(tester, 'parcels');
 
     await tester.tap(find.text('6-2-3017').last);
@@ -162,11 +175,20 @@ void main() {
     await tester.tap(find.text('已取').last);
     await _settle(tester);
     expect(find.text('待取 1'), findsOneWidget);
-    expect(notifier.pinned[notificationId('app:parcels', 'codes')], startsWith('12345678|'));
+    expect(notifier.pinned[codes], startsWith('12345678|'));
+    expect(notifier.buttons[codes], ['done:sms2 已取']);
 
-    await tester.tap(find.text('已取').first);
+    // 在通知上点「已取」。
+    actions.add('done:sms2');
+    await _settle(tester);
+    expect(find.text('没有待取的快递'), findsOneWidget);
+    expect(notifier.pinned, isEmpty);
+    expect(notifier.scheduled, isEmpty);
+
+    await tester.tap(find.text('历史'));
     await _settle(tester);
     expect(find.text('6-2-3017'), findsOneWidget);
+    expect(find.text('12345678'), findsOneWidget);
     await _shot(tester, 'parcels-done');
     await tester.pumpWidget(const SizedBox());
   });
