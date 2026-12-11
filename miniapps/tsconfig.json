@@ -1,0 +1,22 @@
+{
+  // 只做类型检查（npm run check）；编译由 esbuild 做，它只去掉类型。
+  "compilerOptions": {
+    "target": "es2020",
+    "lib": ["es2022"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noEmit": true,
+    "jsx": "react",
+    "jsxFactory": "h",
+    "jsxFragmentFactory": "Fragment",
+    "allowImportingTsExtensions": true,
+    "types": [],
+    "paths": {
+      "rucgo": ["./sdk/rucgo.ts"],
+      "rucgo/ui": ["./sdk/ui.ts"]
+    }
+  },
+  "include": ["sdk", "*/App.tsx", "*/*.ts"],
+  "exclude": ["**/*.test.ts", "node_modules"]
+}

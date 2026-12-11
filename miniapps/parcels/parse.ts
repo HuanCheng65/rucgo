@@ -11,14 +11,18 @@ const DEADLINE = /(\d{1,2})月(\d{1,2})[日号](?:\s*(\d{1,2})(?:[:：点](\d{2}
 // 认得出是快递短信的关键词。读短信时先用它们在本机筛。
 export const KEYWORDS = ['取件码', '提货码', '取货码', '驿站', '丰巢', '快递柜', '已签收', '已取件', '包裹'];
 
-function brand(text) {
+function brand(text: string): string | null {
   const m = text.match(/^\s*【([^】]{2,12})】/) || text.match(/【([^】]{2,12})】\s*$/);
   return m ? m[1] : null;
 }
 
-function normalizeCode(code) {
+function normalizeCode(code: string): string {
   return code.replace(/[－—]/g, '-').toUpperCase();
 }
+
+export type Parsed =
+  | { kind: 'arrived'; code: string; station: string | null; carrier: string | null; deadline: Date | null }
+  | { kind: 'picked' | 'returned'; code: string | null };
 
 /**
  * 认一条短信。返回：
@@ -28,7 +32,7 @@ function normalizeCode(code) {
  *   null                                                 不是快递短信或认不出
  * at 是短信时间（Date），用来补截止日期的年份。deadline 是 Date。
  */
-export function parseSms(text, at = new Date()) {
+export function parseSms(text: string, at = new Date()): Parsed | null {
   if (!text) return null;
   const codeMatch = text.match(CODE_AFTER) || text.match(CODE_DASHED);
   const code = codeMatch ? normalizeCode(codeMatch[1]) : null;
@@ -38,7 +42,7 @@ export function parseSms(text, at = new Date()) {
   const place = text.match(PLACE);
   const station = place ? place[1].replace(/^(中国人民大学|人民大学|人大)/, '') : brand(text);
   const carrier = CARRIERS.find((c) => text.includes(c)) || null;
-  let deadline = null;
+  let deadline: Date | null = null;
   const d = text.match(DEADLINE);
   if (d) {
     const year = at.getFullYear();

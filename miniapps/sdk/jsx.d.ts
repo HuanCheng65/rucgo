@@ -1,0 +1,31 @@
+// JSX 的类型：编译成运行时的 h()。组件都是函数，参数由各组件的类型检查。
+export {};
+
+declare global {
+  interface RucElement {
+    type: unknown;
+    props: Record<string, unknown>;
+    children: RucElement[];
+  }
+
+  namespace JSX {
+    type Element = RucElement;
+    // eslint-disable-next-line @typescript-eslint/no-empty-interface
+    interface IntrinsicElements {}
+    interface ElementChildrenAttribute {
+      children: unknown;
+    }
+    interface IntrinsicAttributes {
+      key?: string | number;
+    }
+  }
+
+  /** 组件可以放进去的孩子。 */
+  type Child = RucElement | string | number | null | undefined | false | true | Child[];
+
+  /** 运行时的日志，开发时在 App 的调试输出里看。 */
+  const console: { log(...a: unknown[]): void; warn(...a: unknown[]): void; error(...a: unknown[]): void };
+
+  function h(type: unknown, props: Record<string, unknown> | null, ...children: Child[]): RucElement;
+  function Fragment(props: { children?: Child }): Child;
+}

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseSms } from './parse.js';
+import { parseSms } from './parse.ts';
 
 const at = new Date(2026, 11, 11, 10);
 

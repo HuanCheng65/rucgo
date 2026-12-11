@@ -20,8 +20,10 @@ import 'package:flutter/material.dart';
 
 import 'tree.dart';
 
-/// 从根往下顺着 Page 里的 Page 走，得到压着的各页（不含根）。
+/// 压着的各页（不含首页）。根是页面栈（Pages）时就是它除第一个外的孩子；否则从根往下
+/// 顺着 Page 里的 Page 走。
 List<MiniNode> stackedPages(MiniNode root) {
+  if (root.type == 'Pages') return root.children.skip(1).toList();
   final out = <MiniNode>[];
   var page = root;
   while (true) {
@@ -41,7 +43,7 @@ class MiniPages {
   final Listenable listenable;
   final MiniNode? Function() root;
   final Widget Function(MiniNode page) build;
-  final void Function(int handler) send;
+  final void Function(int handler, [Object? value]) send;
 
   /// 已经压上去的页：节点编号 → 路由，按压的先后。
   final _routes = <int, Route<void>>{};
@@ -70,8 +72,14 @@ class MiniPages {
       // 用户退的：路由还在表里，告诉 JS。
       unawaited(route.popped.then((_) {
         if (_routes.remove(id) == null) return;
-        final node = _find(id);
-        if (node?.handler('onBack') case final int h) send(h);
+        final root = this.root();
+        if (root?.type == 'Pages') {
+          // 告诉页面栈退到这一层之下。
+          final index = root!.children.indexWhere((p) => p.id == id);
+          if (root.handler('onBack') case final int h when index > 0) send(h, index);
+          return;
+        }
+        if (_find(id)?.handler('onBack') case final int h) send(h);
       }));
     }
   }
@@ -113,7 +121,7 @@ class _StackedPageState extends State<_StackedPage> {
           if (node == null) return const Scaffold();
           _last = node;
           return PopScope(
-            canPop: node.handler('onBack') != null,
+            canPop: widget.pages.root()?.type == 'Pages' || node.handler('onBack') != null,
             child: Scaffold(body: widget.pages.build(node)),
           );
         },
