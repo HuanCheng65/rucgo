@@ -754,7 +754,9 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
                   child: _MeasureHeight(
                     onHeight: (h) => _composerHeight.value = h,
                     child: AssistantComposer(
-                      hint: chat.turns.any((t) => t is PastReplyTurn) ? l10n.assistantContinueHint : null,
+                      hint: chat.turns.any((t) => t is PastReplyTurn || (t is ReplyTurn && t.restored != null))
+                          ? l10n.assistantContinueHint
+                          : null,
                       controller: _input,
                       focus: _focus,
                       busy: chat.busy,

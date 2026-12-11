@@ -6,6 +6,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'actions.dart' show ActionKind;
 import 'chat.dart';
@@ -101,6 +102,12 @@ abstract interface class ChatStore {
 
   Future<List<TaskLogEntry>> log(String id);
   Future<void> append(String id, TaskLogEntry entry);
+
+  /// 一段对话附带的文件（回答里放过的图），按 [name] 存取；同名的已在就不再写。
+  /// 与 [append] 按先后写：先写图，再写引用它的那条记录。
+  Future<void> putFile(String id, String name, Uint8List bytes);
+  Future<Uint8List?> file(String id, String name);
+
   Future<void> delete(String id);
 
   /// 删光（退出登录、用户在存储空间页删除）。
@@ -112,6 +119,13 @@ abstract interface class ChatStore {
 
 class MemoryChatStore implements ChatStore {
   final _logs = <String, List<TaskLogEntry>>{};
+  final _files = <String, Map<String, Uint8List>>{};
+
+  @override
+  Future<void> putFile(String id, String name, Uint8List bytes) async => (_files[id] ??= {})[name] ??= bytes;
+
+  @override
+  Future<Uint8List?> file(String id, String name) async => _files[id]?[name];
 
   @override
   Future<List<ChatSummary>> all() async => _sorted([for (final MapEntry(:key, :value) in _logs.entries) ?summarize(key, value)]);
@@ -120,22 +134,33 @@ class MemoryChatStore implements ChatStore {
   Future<List<TaskLogEntry>> log(String id) async => [...?_logs[id]];
 
   @override
-  Future<void> append(String id, TaskLogEntry entry) async => (_logs[id] ??= []).add(entry);
+  Future<void> append(String id, TaskLogEntry entry) async =>
+      // 与存进文件一样过一遍 JSON：读回来的与文件里读出的一样。
+      (_logs[id] ??= []).add(TaskLogEntry.fromJson(jsonDecode(jsonEncode(entry.toJson())) as Map<String, dynamic>));
 
   @override
-  Future<void> delete(String id) async => _logs.remove(id);
+  Future<void> delete(String id) async {
+    _logs.remove(id);
+    _files.remove(id);
+  }
 
   @override
-  Future<void> clear() async => _logs.clear();
+  Future<void> clear() async {
+    _logs.clear();
+    _files.clear();
+  }
 
   @override
-  Future<int> size() async => _logs.values.fold<int>(
-      0, (sum, log) => sum + log.fold<int>(0, (s, e) => s + utf8.encode(jsonEncode(e.toJson())).length + 1));
+  Future<int> size() async =>
+      _logs.values.fold<int>(
+          0, (sum, log) => sum + log.fold<int>(0, (s, e) => s + utf8.encode(jsonEncode(e.toJson())).length + 1)) +
+      _files.values.fold<int>(0, (sum, files) => sum + files.values.fold<int>(0, (s, b) => s + b.length));
 }
 
 List<ChatSummary> _sorted(List<ChatSummary> all) => all..sort((a, b) => b.updated.compareTo(a.updated));
 
-/// 存在应用数据目录下 `assistant/chats/`，一段对话一个 `<编号>.jsonl`，一行一条。
+/// 存在应用数据目录下 `assistant/chats/`，一段对话一个 `<编号>.jsonl`，一行一条；附带的
+/// 图放在 `<编号>.files/` 下。
 class FileChatStore implements ChatStore {
   FileChatStore(this.directory);
 
@@ -151,6 +176,14 @@ class FileChatStore implements ChatStore {
   }
 
   File _file(String id) => File('${directory.path}/$id.jsonl');
+
+  Directory _filesOf(String id) => Directory('${directory.path}/$id.files');
+
+  /// 文件名只认字母、数字、下划线与点，免得记录里的名字指到目录外面去。
+  File _attached(String id, String name) {
+    if (!RegExp(r'^[A-Za-z0-9_.]+$').hasMatch(name) || name.startsWith('.')) throw ArgumentError.value(name, 'name');
+    return File('${_filesOf(id).path}/$name');
+  }
 
   Future<List<TaskLogEntry>> _read(File f) async => [
         for (final line in await f.readAsLines())
@@ -180,9 +213,25 @@ class FileChatStore implements ChatStore {
       });
 
   @override
+  Future<void> putFile(String id, String name, Uint8List bytes) => _serial(() async {
+        final f = _attached(id, name);
+        if (await f.exists()) return;
+        await f.parent.create(recursive: true);
+        await f.writeAsBytes(bytes, flush: true);
+      });
+
+  @override
+  Future<Uint8List?> file(String id, String name) => _serial(() async {
+        final f = _attached(id, name);
+        return await f.exists() ? f.readAsBytes() : null;
+      });
+
+  @override
   Future<void> delete(String id) => _serial(() async {
         final f = _file(id);
         if (await f.exists()) await f.delete();
+        final files = _filesOf(id);
+        if (await files.exists()) await files.delete(recursive: true);
       });
 
   @override
@@ -192,9 +241,10 @@ class FileChatStore implements ChatStore {
 
   @override
   Future<int> size() => _serial(() async {
+        if (!await directory.exists()) return 0;
         var total = 0;
-        for (final f in _files()) {
-          total += await f.length();
+        await for (final f in directory.list(recursive: true)) {
+          if (f is File) total += await f.length();
         }
         return total;
       });
@@ -252,6 +302,21 @@ Map<DateTime, List<CardSnapshot>> latestCards(List<TaskLogEntry> log) => {
       for (final e in log)
         if (e is ChatTurnEntry) e.at: e.cards else if (e is ChatCardsEntry) e.of: e.cards,
     };
+
+/// 同上，连同卡怎么分组（[ChatTurnEntry.groups]）与那一问后来在卡片上做成的几步
+/// （[ChatCardsEntry.acted]，没重记过的为空）。
+Map<DateTime, ({List<CardSnapshot> cards, List<int>? groups, List<String>? acted})> latestCardState(
+    List<TaskLogEntry> log) {
+  final out = <DateTime, ({List<CardSnapshot> cards, List<int>? groups, List<String>? acted})>{};
+  for (final e in log) {
+    if (e is ChatTurnEntry) {
+      out[e.at] = (cards: e.cards, groups: e.groups, acted: null);
+    } else if (e is ChatCardsEntry) {
+      out[e.of] = (cards: e.cards, groups: e.groups ?? out[e.of]?.groups, acted: e.acted ?? out[e.of]?.acted);
+    }
+  }
+  return out;
+}
 
 /// 重开旧对话时由记录重建的核对记录与用户原话：各问的原话（回答提问的连同那个问题）
 /// 与办成的几步，按发生的先后（一问的记录在答完时才写，比那一问里办成的几步晚）。

@@ -124,7 +124,10 @@ Future<List<AssistantCard>> _reopenId(WidgetTester tester, String id) async {
   await container.read(assistantChatProvider.notifier).openChat(id, l10n: lookupL10n(const Locale('zh')), mainCampus: '中关村');
   await _settle(tester, 5);
   expect(tester.takeException(), isNull);
-  return [for (final t in container.read(assistantChatProvider).turns) if (t is PastReplyTurn) ...t.cards];
+  return [
+    for (final t in container.read(assistantChatProvider).turns)
+      if (t is PastReplyTurn) ...t.cards else if (t is ReplyTurn) ...t.cards,
+  ];
 }
 
 Future<void> _settle(WidgetTester tester, [int n = 10]) async {

@@ -16,6 +16,7 @@ import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/agent/tasks/task_log.dart';
 import 'package:rucgo/agent/tasks/task_store.dart';
 import 'package:rucgo/agent/tool.dart';
+import 'package:rucgo/agent/views.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/state/assistant.dart';
 import 'package:rucgo/state/authorization.dart';
@@ -26,6 +27,7 @@ import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
 import 'package:rucgo/systems/booking/booking.dart';
 import 'package:rucgo/systems/booking/booking_site.dart';
 import 'package:rucgo/systems/portal/identity.dart';
+import 'package:rucgo/systems/smartcard/smartcard.dart';
 
 import '../support/reminders.dart';
 import 'fake_data.dart';
@@ -195,12 +197,52 @@ void main() {
       await notifier.openChat(id, l10n: _zh, mainCampus: '中关村');
       final turns = container.read(assistantChatProvider).turns;
       expect(turns.first, isA<UserTurn>());
-      expect((turns.last as PastReplyTurn).entry.answer, '没有记下的偏好。');
+      // 记着当时完整样子的：还原成一问普通的回答，过程照旧。
+      final restored = turns.last as ReplyTurn;
+      expect(restored.text, '没有记下的偏好。');
+      expect(restored.steps.single.topic, isA<MemorySearchTopic>());
+      expect(restored.status, ReplyStatus.done);
       await say('谢谢');
       final sent = model.requests.last;
       expect(sent.skip(1).take(before.length).map((m) => m.content), before.map((m) => m.content));
       expect(sent.last.content, contains('之前各问里的编号已失效'));
       expect((await store.log(id)).whereType<ChatTurnEntry>(), hasLength(2));
+    });
+
+    test('重开后与当时一样：思考、调工具前的话、过程、回答原文、组件引用的数据与结果卡都照原样', () async {
+      container = make(ScriptedModel([
+        [
+          const ReasoningDelta('用户问余额。'),
+          const TextDelta('我先查一下校园卡。'),
+          calls([('c1', 'card_overview', {'include': ['balance']})]),
+        ],
+        [const ReasoningDelta('查到了。'), const TextDelta('余额如下。\n<compare title="校园卡" refs="bal_1"/>\n够用一阵。'), done],
+      ]), data: FakeData(
+        level: () async => StudyLevel.undergraduate,
+        account: () async => CardAccount(balance: 8640, statusLabel: '', validUntil: DateTime(2030), lastTradeAt: null, serial: '', holder: '', kind: ''),
+        trades: () async => const [],
+      ));
+      await say('校园卡还剩多少');
+      final live = container.read(assistantChatProvider).turns.last as ReplyTurn;
+      final notifier = container.read(assistantChatProvider.notifier);
+      final id = notifier.conversation!;
+      notifier.reset();
+      await notifier.openChat(id, l10n: _zh, mainCampus: '中关村');
+      final restored = container.read(assistantChatProvider).turns.last as ReplyTurn;
+      expect(restored.text, live.text);
+      expect(restored.text, contains('<compare'));
+      expect([for (final i in restored.trace) i.runtimeType], [for (final i in live.trace) i.runtimeType]);
+      expect([for (final t in restored.trace.whereType<ThoughtItem>()) t.text], [for (final t in live.trace.whereType<ThoughtItem>()) t.text]);
+      expect(restored.trace.whereType<NoteItem>().single.text, '我先查一下校园卡。');
+      expect(restored.steps.single.topic, isA<CardTopic>());
+      expect(restored.steps.single.run?.output?.counts, live.steps.single.run?.output?.counts);
+      expect(live.items.keys, ['bal_1']);
+      expect(restored.items.keys, live.items.keys);
+      expect((restored.items['bal_1'] as BalanceItem).cents, (live.items['bal_1'] as BalanceItem).cents);
+      expect(restored.cards.map((c) => c.runtimeType), live.cards.map((c) => c.runtimeType));
+      expect(restored.elapsed, live.elapsed);
+      // 重开以后不再给重试：那一次的参数与编号都已失效。
+      expect(restored.steps.single.retryable, isFalse);
     });
 
     test('关掉「保存对话记录」：这段对话什么都不记', () async {
@@ -222,7 +264,7 @@ void main() {
       final id = notifier.conversation!;
       notifier.reset();
       await notifier.openChat(id, l10n: _zh, mainCampus: '中关村');
-      final past = container.read(assistantChatProvider).turns.last as PastReplyTurn;
+      final past = container.read(assistantChatProvider).turns.last as ReplyTurn;
       expect(past.ask?.callId, 'a1');
       expect(past.ask?.options, ['14:00', '16:00']);
       await say('14:00');
@@ -231,7 +273,7 @@ void main() {
       expect(sent.last.toolCallId, 'a1');
       final turns = (await store.log(id)).whereType<ChatTurnEntry>().toList();
       expect(turns.last.asked, '哪个时段？');
-      expect((container.read(assistantChatProvider).turns[1] as PastReplyTurn).ask?.answered, isTrue);
+      expect((container.read(assistantChatProvider).turns[1] as ReplyTurn).ask?.answered, isTrue);
     });
 
     test('旧对话里没按的待确认卡已过期；约下的还能撤销，撤销后重记那一问的卡', () async {
@@ -290,6 +332,88 @@ void main() {
       expect(last.cards.first.outcome, CardOutcome.undone);
       expect(last.cards.last.record, isA<ConfirmRecord>());
       expect((await store.all()).single.result, ChatResult.pending);
+    });
+
+    test('照原样重开的一问：约下的换成能撤销的卡，摆在回答里原来的位置；撤销后重记，再重开过程后面有这一步', () async {
+      Reservation? cancelled;
+      final reservation = Reservation(
+        site: librarySite,
+        id: 'r1',
+        roomName: '立德 309',
+        date: DateTime(2026, 12, 4),
+        from: const Duration(hours: 19),
+        to: const Duration(hours: 21),
+        status: 0,
+        statusText: '',
+        signText: '',
+      );
+      container = make(
+        ScriptedModel(const []),
+        data: FakeData(
+          level: () async => StudyLevel.undergraduate,
+          reservationList: () async => [reservation],
+          onCancelReservation: (r) async => cancelled = r,
+        ),
+      );
+      final at = DateTime(2026, 12, 1, 9);
+      await store.append(
+        'y',
+        ChatTurnEntry(
+          at,
+          question: '约立德 309',
+          answer: '已约好。',
+          steps: const ['预约立德 309'],
+          status: ChatTurnStatus.done,
+          cards: [
+            (
+              record: BookedRecord(place: '立德 309', date: DateTime(2026, 12, 4), from: const Duration(hours: 19), to: const Duration(hours: 21), people: 3, reservationId: 'r1'),
+              outcome: null,
+            ),
+          ],
+          groups: const [1],
+          reply: const {
+            'v': 1,
+            'text': '已约好。\n<group refs="bk_1"/>',
+            'status': 'done',
+            'trace': [
+              {
+                't': 'step',
+                'call': {'id': 'c1', 'name': 'space_book', 'arguments': '{}'},
+                'topic': {'k': 'spaceBook', 'place': '立德 309'},
+                'run': {
+                  'output': {
+                    'items': {
+                      'bk_1': {'type': 'card', 'card': 0},
+                    },
+                    'cards': [
+                      {'card': 0},
+                    ],
+                  },
+                },
+              },
+            ],
+          },
+        ),
+      );
+      final notifier = container.read(assistantChatProvider.notifier);
+      await notifier.openChat('y', l10n: _zh, mainCampus: '中关村');
+      final reply = container.read(assistantChatProvider).turns.last as ReplyTurn;
+      final item = reply.items['bk_1'] as ActionResultItem;
+      expect(identical(item.card, reply.cards.single), isTrue);
+      expect(item.card.result.canUndo, isTrue);
+      await item.card.result.undoIt();
+      await Future<void>.delayed(Duration.zero);
+      expect(cancelled?.id, 'r1');
+      final last = (await store.log('y')).last as ChatCardsEntry;
+      expect(last.cards.single.outcome, CardOutcome.undone);
+      expect(last.groups, [1]);
+      expect(last.acted, [CardActionKind.undoAction.name]);
+
+      notifier.reset();
+      await notifier.openChat('y', l10n: _zh, mainCampus: '中关村');
+      final again = container.read(assistantChatProvider).turns.last as ReplyTurn;
+      expect(again.trace.whereType<ActionItem>().single.kind, CardActionKind.undoAction);
+      expect((again.items['bk_1'] as ActionResultItem).card.result.state, ActionResultState.undone);
     });
 
     test('迁来的只有文字的对话：重开接着问后再重开，前面拼出来的历史还在', () async {

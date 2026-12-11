@@ -5,6 +5,7 @@
 library;
 
 import 'dart:async';
+import 'dart:typed_data';
 import 'dart:convert' show jsonDecode, jsonEncode, utf8;
 
 import 'package:dio/dio.dart' show DioException, ResponseType;
@@ -24,6 +25,7 @@ import '../agent/campus/session.dart';
 import '../agent/chat.dart';
 import '../agent/chat_cards.dart';
 import '../agent/chat_store.dart';
+import 'reply_archive.dart';
 import '../agent/citations.dart';
 import '../agent/context_budget.dart';
 import '../agent/followups.dart';
@@ -988,7 +990,16 @@ class ReplyTurn extends ChatTurn {
     this.limit,
     this.started,
     this.elapsed,
+    this.restored,
+    this.groups,
   });
+
+  /// 从对话记录重开的一问：卡片的快照，与 [toolCards] 一一对应（重建出来的卡一张对一条）。
+  /// 按下一张卡时，别的卡照这里的重记。当场问的为空。
+  final List<CardSnapshot>? restored;
+
+  /// 同上，[restored] 当初按放出它们的卡怎么分组（[ChatTurnEntry.groups]），重记时照抄。
+  final List<int>? groups;
 
   /// 回答的正文。流式显示时先放在这里；这一轮要是接着调了工具，这段话就挪进过程
   /// （[NoteItem]），这里清空：只有最后一轮（不再调工具的那一轮）的话才是回答。
@@ -1081,6 +1092,22 @@ class ReplyTurn extends ChatTurn {
         limit: limit ?? this.limit,
         started: started,
         elapsed: elapsed ?? this.elapsed,
+        restored: restored,
+        groups: groups,
+      );
+
+  ReplyTurn withRestored(List<CardSnapshot> snapshots) => ReplyTurn(
+        text: text,
+        trace: trace,
+        status: status,
+        error: error,
+        suggestions: suggestions,
+        ask: ask,
+        limit: limit,
+        started: started,
+        elapsed: elapsed,
+        restored: snapshots,
+        groups: groups,
       );
 }
 
@@ -1240,7 +1267,15 @@ class AssistantChat extends Notifier<ChatState> {
       places: ref.read(placeSourceProvider),
     );
     final notes = ['这段对话是用户从对话记录里重新打开的。之前各问里的编号已失效，要用时重新查。'];
-    final cards = latestCards(log);
+    final cards = latestCardState(log);
+    final store = ref.read(chatStoreProvider);
+    // 回答里放过的图另存着：先读出来，读不到的那张不画。
+    final images = <String, Uint8List>{
+      for (final e in entries)
+        if (e.reply case final Map<String, dynamic> reply)
+          for (final name in archivedImages(reply))
+            if (await store.file(id, name) case final Uint8List bytes) name: bytes,
+    };
     // 最后一问停在 Remi 的提问上、用户还没答：按历史认（见 [_pendingAsk]），重开后还能答。
     final last = history.lastOrNull;
     final pending = last != null && last.role == ChatRole.assistant
@@ -1250,7 +1285,7 @@ class AssistantChat extends Notifier<ChatState> {
     final askedAt = entries.lastIndexWhere((e) => e.ask != null);
     final turns = <ChatTurn>[];
     for (final (i, e) in entries.indexed) {
-      final snapshots = cards[e.at]!;
+      final (cards: snapshots, :groups, :acted) = cards[e.at]!;
       final rebuilt = [for (final s in snapshots) await rebuildChatCard(s, context: context, l10n: l10n)];
       for (final card in rebuilt) {
         if (card case HallFillCard(:final filling)) {
@@ -1259,18 +1294,36 @@ class AssistantChat extends Notifier<ChatState> {
               '用户要补填时用 hall_fill（matter 为 $matter）填，用户在卡片上按「提交申请」才交；用户不约了，用 booking_cancel 取消那一单。');
         }
       }
+      final ask = switch (e.ask) {
+        (:final question, :final options) when pending != null && i == askedAt =>
+          AskView(callId: pending, question: question, options: options),
+        _ => null,
+      };
+      // 记着当时完整样子的：照原样还原成一问回答，与当时同一套画法。以前的记录只有文字
+      // 与过程行的几句话，照旧简画。
+      final restored = switch ((e.reply, groups)) {
+        (final Map<String, dynamic> reply, final List<int> groups) when groups.fold(0, (a, b) => a + b) == rebuilt.length =>
+          restoreReply(reply, cards: _split(rebuilt, groups), images: images, acted: acted),
+        _ => null,
+      };
       turns.addAll([
         UserTurn(e.question),
-        PastReplyTurn(
-          entry: e,
-          cards: rebuilt,
-          snapshots: snapshots,
-          ask: switch (e.ask) {
-            (:final question, :final options) when pending != null && i == askedAt =>
-              AskView(callId: pending, question: question, options: options),
-            _ => null,
-          },
-        ),
+        if (restored != null)
+          ReplyTurn(
+            text: restored.text,
+            trace: restored.trace,
+            status: restored.status,
+            error: restored.error,
+            suggestions: restored.suggestions,
+            ask: ask,
+            limit: restored.limit,
+            started: e.at,
+            elapsed: restored.elapsed,
+            restored: snapshots,
+            groups: groups,
+          )
+        else
+          PastReplyTurn(entry: e, cards: rebuilt, snapshots: snapshots, ask: ask),
       ]);
     }
     if (opening != _opening || _conversation != null) {
@@ -1294,6 +1347,13 @@ class AssistantChat extends Notifier<ChatState> {
     }
     _hookCards([for (final t in turns) ..._cardsOf(t)]);
     state = ChatState(turns: turns, history: history);
+  }
+
+  static List<List<AssistantCard>> _split(List<AssistantCard> cards, List<int> groups) {
+    var at = 0;
+    return [
+      for (final n in groups) cards.sublist(at, at += n),
+    ];
   }
 
   /// 给对话记录里的一段改名。
@@ -1875,6 +1935,21 @@ class AssistantChat extends Notifier<ChatState> {
     final l10n = _l10n ?? (throw StateError('主对话每一问都带着界面语言'));
     final steps = [for (final s in reply.steps) if (s.run != null) s];
     final toolCards = reply.toolCards;
+    final grouped = [for (final (c, t) in toolCards) chatSnapshots([c], [t])];
+    final images = <String, Uint8List>{};
+    final archive = archiveReply(
+      reply,
+      l10n: l10n,
+      cards: [for (final (c, _) in toolCards) c],
+      putImage: (name, bytes) => images[name] = bytes,
+    );
+    final id = _conversation;
+    if (id != null) {
+      // 先写图，再写引用它的那条：同一个存储按先后写。
+      for (final MapEntry(:key, :value) in images.entries) {
+        unawaited(ref.read(chatStoreProvider).putFile(id, key, value));
+      }
+    }
     _save(ChatTurnEntry(
       reply.started!,
       question: _question!,
@@ -1882,7 +1957,9 @@ class AssistantChat extends Notifier<ChatState> {
       answer: stripCites(reply.text).trim(),
       headline: traceHeadline(l10n, steps),
       steps: [for (final s in steps) stepDone(l10n, s.topic)],
-      cards: chatSnapshots([for (final (c, _) in toolCards) c], [for (final (_, t) in toolCards) t]),
+      cards: [for (final g in grouped) ...g],
+      groups: [for (final g in grouped) g.length],
+      reply: archive,
       status: switch (reply.status) {
         ReplyStatus.done => ChatTurnStatus.done,
         ReplyStatus.stopped => ChatTurnStatus.stopped,
@@ -2011,16 +2088,37 @@ class AssistantChat extends Notifier<ChatState> {
     final turns = [...state.turns];
     switch (turns[at]) {
       case final ReplyTurn reply:
-        turns[at] = reply.copyWith(trace: [...reply.trace, ActionItem(acted.kind)]);
+        var after = reply.copyWith(trace: [...reply.trace, ActionItem(acted.kind)]);
         // 卡片变了，那一问的卡在对话记录里重记一遍。任务对话与不保存的对话不记。
         if (_saving) {
           final toolCards = reply.toolCards;
+          final List<CardSnapshot> snapshots;
+          final List<int> groups;
+          if (reply.restored case final restored?) {
+            // 重开的一问：卡都是重建的，一张对一条；只重记按下的那一张。
+            snapshots = [
+              for (final (i, (card, _)) in toolCards.indexed)
+                if (_actionsOf(card).any((a) => identical(a, action)))
+                  ...chatSnapshots([card], [_toolOf(restored[i])])
+                else
+                  restored[i],
+            ];
+            groups = reply.groups!;
+            after = after.withRestored(snapshots);
+          } else {
+            final grouped = [for (final (c, t) in toolCards) chatSnapshots([c], [t])];
+            snapshots = [for (final g in grouped) ...g];
+            groups = [for (final g in grouped) g.length];
+          }
           _save(ChatCardsEntry(
             ref.read(assistantClockProvider)(),
             of: reply.started!,
-            cards: chatSnapshots([for (final (c, _) in toolCards) c], [for (final (_, t) in toolCards) t]),
+            cards: snapshots,
+            groups: groups,
+            acted: [for (final i in after.trace) if (i is ActionItem) i.kind.name],
           ));
         }
+        turns[at] = after;
       case final PastReplyTurn past:
         // 旧对话里的一问没有过程时间线，只重记按下的那一张。重建出来的卡一张对一条记录。
         final snapshots = [
