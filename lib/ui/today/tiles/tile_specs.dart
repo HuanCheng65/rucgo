@@ -35,10 +35,13 @@ enum TileCategory { classes, card, campus, affairs }
 
 /// 「今天」页上一块磁贴点了以后要去的、页面之外的地方：切到别的标签页。
 class TodayNav {
-  const TodayNav({required this.openCard, required this.openTimetable});
+  const TodayNav({required this.openCard, required this.openTimetable, this.openAssistant});
 
   final VoidCallback openCard;
   final VoidCallback openTimetable;
+
+  /// 切到 Remi 那一页。磁贴库的预览、自动任务的对话里没有。
+  final VoidCallback? openAssistant;
 }
 
 /// 网格给磁贴里面用的 [TodayNav]：一块磁贴里有几处各自能点、要去别的标签页时（建议

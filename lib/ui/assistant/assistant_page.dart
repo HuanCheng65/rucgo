@@ -19,7 +19,6 @@ import '../../design/floating.dart';
 import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
-import '../../design/page_transitions.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/assistant.dart';
@@ -62,7 +61,14 @@ const _heroSize = 88.0;
 /// 下走一点。往上翻着看的时候不打扰，最新的内容在视线以下时，输入条上方给一颗「回到
 /// 最新」。
 class AssistantPage extends ConsumerStatefulWidget {
-  const AssistantPage({super.key, required this.nav, this.listen = false, this.task});
+  const AssistantPage({
+    super.key,
+    required this.nav,
+    this.listen = false,
+    this.task,
+    this.active = true,
+    this.listenRequests,
+  });
 
   /// 入口里要切到课表、校园卡标签页时用。
   final TodayNav nav;
@@ -77,13 +83,11 @@ class AssistantPage extends ConsumerStatefulWidget {
   /// 一进来就开始轻点录音：读屏在底栏圆钮上选了「语音提问」（读屏没法长按）。
   final bool listen;
 
-  /// 从底栏的圆钮 [origin] 展开进来，见 [RucRevealRoute]。返回展开用的路由，外壳要等
-  /// 它展开完再收起底栏上的录音条。
-  static RucRevealRoute<void> open(BuildContext context, TodayNav nav, {required Rect origin, bool listen = false}) {
-    final route = RucRevealRoute<void>(origin: origin, builder: (_) => AssistantPage(nav: nav, listen: listen));
-    Navigator.of(context).push(route);
-    return route;
-  }
+  /// 主对话是外壳的第五页（底栏右边的圆钮），一直建着：切走时为 false。
+  final bool active;
+
+  /// 外壳每加一，这一页就开始轻点录音（读屏在圆钮上选了「语音提问」）。
+  final ValueListenable<int>? listenRequests;
 
   @override
   ConsumerState<AssistantPage> createState() => _AssistantPageState();
@@ -178,14 +182,37 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
   }
 
   void _greet() {
-    if (!mounted) return;
+    if (!mounted || !widget.active) return;
     final empty = ref.read(_chat).turns.isEmpty;
     setState(() => empty ? _introGreetings++ : _titleGreetings++);
   }
 
   @override
+  void didUpdateWidget(AssistantPage old) {
+    super.didUpdateWidget(old);
+    if (widget.active == old.active) return;
+    if (widget.active) {
+      // 切回来：打个招呼，滚到最新。
+      SchedulerBinding.instance.addPostFrameCallback((_) => _greet());
+      if (ref.read(_chat).turns.isNotEmpty) {
+        _endPending = true;
+        _wake();
+      }
+    } else {
+      // 切走了：在说的、在识别的都不要了，收起键盘。
+      if (_voice.active && _voice.origin == VoiceOrigin.composer) _voice.cancel();
+      _focus.unfocus();
+    }
+  }
+
+  void _onListenRequest() {
+    if (mounted) _voice.press(VoiceOrigin.composer, locked: true);
+  }
+
+  @override
   void initState() {
     super.initState();
+    widget.listenRequests?.addListener(_onListenRequest);
     _voice.addListener(_onVoice);
     if (widget.listen) {
       SchedulerBinding.instance.addPostFrameCallback((_) {
@@ -211,6 +238,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
 
   @override
   void dispose() {
+    widget.listenRequests?.removeListener(_onListenRequest);
     _voice.removeListener(_onVoice);
     // 离开助手页：这里在说的、在识别的都不要了。
     if (_voice.active && _voice.origin == VoiceOrigin.composer) _voice.cancel();

@@ -15,13 +15,17 @@ class _Driver implements ShellDriver {
   @override
   void selectTab(int index) => tab = index;
 
+  int last = 0;
+
   @override
-  Route<void> openAssistant() {
+  void openAssistant() {
     opened++;
-    final route = MaterialPageRoute<void>(builder: (_) => const SizedBox());
-    navigator.push(route);
-    return route;
+    last = tab;
+    tab = 4;
   }
+
+  @override
+  void closeAssistant() => tab = last;
 }
 
 void main() {

@@ -435,7 +435,7 @@ List<_Elsewhere> _elsewhere(L10n l10n, TodayNav nav) {
       icon: Icons.auto_awesome_outlined,
       name: l10n.assistantTitle,
       where: l10n.servicesWhereAssistant,
-      open: (context, origin) => AssistantPage.open(context, nav, origin: origin),
+      open: (context, _) => nav.openAssistant?.call(),
     ),
     _Elsewhere(
       icon: Icons.qr_code_2_rounded,
