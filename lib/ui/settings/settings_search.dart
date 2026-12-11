@@ -134,6 +134,7 @@ List<SettingsEntry> settingsIndex(L10n l10n, T Function<T>(ProviderListenable<T>
         l10n.chatSettingsSave,
         l10n.chatSettingsKeep,
         l10n.amapTitle,
+        l10n.mcpAdd,
         l10n.authModeGroup,
       ]),
       ...page([...remi, l10n.amapTitle], () => AmapSettingsPage(initial: amapKey), [l10n.amapKeyLabel, l10n.amapOpenConsole]),

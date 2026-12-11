@@ -423,6 +423,7 @@ class _Entry extends StatelessWidget {
         FinanceTopic() => Icons.payments_outlined,
         CrowdTopic() => Icons.groups_outlined,
         PlaceSearchTopic() => Icons.place_outlined,
+        ExternalTopic() => Icons.extension_outlined,
         ActivitySearchTopic() || ActivityJoinTopic() => Icons.local_activity_outlined,
         VisitorBookTopic() => Icons.badge_outlined,
         CardLossTopic() => Icons.credit_card_off_outlined,

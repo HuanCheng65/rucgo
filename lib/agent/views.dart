@@ -666,7 +666,8 @@ Object _identity(ViewItem item) => switch (item) {
 AppLink? pageOf(ViewItem item) => switch (item) {
       NoticeItem(:final notice) => NoticeLink(notice),
       PageItem(:final page) => WebLink(page.url, page.title),
-      FigureItem(:final image) => WebLink(image.page ?? image.url, image.source ?? image.label),
+      FigureItem(:final image) when (image.page ?? image.url).scheme.startsWith('http') =>
+        WebLink(image.page ?? image.url, image.source ?? image.label),
       MatterItem(:final matter) => MatterLink(matter),
       SpaceItem(:final page) => page,
       _ => null,

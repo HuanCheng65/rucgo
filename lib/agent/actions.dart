@@ -78,6 +78,9 @@ enum ActionKind {
   /// 自动任务后台交上的申请、取消的预约，与重开的旧对话里交过、取消过的：只显示结果。
   applicationSubmit,
   bookingCancel,
+
+  /// 调用外部服务（MCP）里没声明只读的工具。
+  externalTool,
 }
 
 /// 卡片上能按、按了以后会换上结果的东西（待确认的预约与其他待确认的操作）。约成、

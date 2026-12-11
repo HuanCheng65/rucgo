@@ -158,6 +158,7 @@ dependencies:
   # 助手的语音输入：录成 16 kHz 单声道 16 位 PCM 流，留在内存里拼成 WAV 发给识别
   # 服务，不落盘。实时音量从 PCM 自己算。
   record: ^7.2.0
+  mcp_dart: ^2.4.5
 
 dev_dependencies:
   flutter_test:

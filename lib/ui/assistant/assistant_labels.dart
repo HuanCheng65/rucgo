@@ -44,6 +44,7 @@ String stepDone(L10n l10n, StepTopic topic) => switch (topic) {
       CourseSearchTopic() => l10n.assistantStepCourseSearch,
       FinanceTopic() => l10n.assistantStepFinanceDone,
       CrowdTopic() => l10n.assistantStepCrowdDone,
+      ExternalTopic(:final service, :final tool) => l10n.assistantStepExternal(service, tool),
       PlaceSearchTopic(query: final String q) => l10n.assistantStepPlaceDone(q),
       PlaceSearchTopic() => l10n.assistantStepPlace,
       ActivitySearchTopic(scope: 'scores') => l10n.assistantStepActivityScores,

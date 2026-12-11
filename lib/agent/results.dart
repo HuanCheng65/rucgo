@@ -132,6 +132,14 @@ class CrowdTopic extends StepTopic {
   const CrowdTopic();
 }
 
+/// 调用户接进来的外部服务（MCP）的一个工具。
+class ExternalTopic extends StepTopic {
+  const ExternalTopic(this.service, this.tool);
+
+  final String service;
+  final String tool;
+}
+
 /// 找地方，[query] 是地点名或一类地方。
 class PlaceSearchTopic extends StepTopic {
   const PlaceSearchTopic(this.query);

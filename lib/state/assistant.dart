@@ -30,6 +30,7 @@ import '../agent/followups.dart';
 import '../agent/hall_filling.dart';
 import '../agent/intent_check.dart';
 import '../agent/llm_client.dart';
+import '../agent/mcp/mcp.dart' show McpServer;
 import '../agent/memory.dart';
 import '../agent/prompt.dart';
 import '../agent/tasks/task.dart';
@@ -79,6 +80,7 @@ import 'evaluation.dart';
 import 'visitor.dart';
 import 'canteen.dart';
 import 'chat_history.dart';
+import 'mcp.dart';
 import 'places.dart';
 import 'sports.dart';
 import 'booking.dart';
@@ -1404,6 +1406,8 @@ class AssistantChat extends Notifier<ChatState> {
       _abandon();
       _fillings.dispose();
     });
+    // 外部服务的清单先读起来，第一问时就有，问的时候不用等。
+    ref.read(mcpServersProvider);
     return const ChatState();
   }
 
@@ -1455,6 +1459,18 @@ class AssistantChat extends Notifier<ChatState> {
   String _askedIn(String callId) {
     final call = state.history.last.toolCalls.singleWhere((c) => c.id == callId);
     return (jsonDecode(call.arguments) as Map<String, dynamic>)['question'] as String;
+  }
+
+  /// 用户接进来的外部服务（MCP）的工具。没加过服务时不连网、不等；清单还没读出来、
+  /// 连不上的都当作没有，不挡这一问。
+  Future<List<AgentTool>> _externalTools() async {
+    try {
+      final List<McpServer> servers = ref.read(mcpServersProvider).value ?? const [];
+      if (!servers.any((s) => s.enabled)) return const [];
+      return await ref.read(mcpHubProvider).agentTools(servers);
+    } on Object {
+      return const [];
+    }
   }
 
   Stream<AgentEvent> _ask(
@@ -1577,12 +1593,14 @@ class AssistantChat extends Notifier<ChatState> {
     }
     final model = ref.read(chatModelFactoryProvider)(config);
     final directory = await ref.read(siteDirectoryProvider.future);
+    // 用户接进来的外部服务（MCP）的工具，排在内置工具后面。自动任务的对话不带。
+    final external = task == null ? await _externalTools() : const <AgentTool>[];
     // 用户发来的学校网址可以读（campus_read 只读对话里出现过的网址）。
     if (answering == null) _campus.allowFromText(question);
     final (:system, :tools) = task == null
         ? (
             system: ChatMessage.system(systemPrompt(memory: settings.memory, features: features)),
-            tools: assistantTools(memory: settings.memory, directory: directory),
+            tools: [...assistantTools(memory: settings.memory, directory: directory), ...external],
           )
         : taskPrompt(directory);
     // 新一问开始前看一下历史是不是太长了。回答一个问题（ask_user）时不压：那时历史

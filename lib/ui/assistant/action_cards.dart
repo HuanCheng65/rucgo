@@ -477,6 +477,14 @@ class PendingBookingView extends ConsumerWidget {
           undone: null,
           failed: l10n.assistantEvaluationSubmitFailed,
         ),
+      ActionKind.externalTool => (
+          confirm: l10n.externalRun,
+          decline: l10n.externalNotNow,
+          done: l10n.externalDone,
+          undo: null,
+          undone: null,
+          failed: l10n.externalFailed,
+        ),
     };
 
 /// 标题下的几行：各一行 `rowMeta`。
@@ -674,6 +682,7 @@ String _actionCardTitle(L10n l10n, ActionKind kind) => switch (kind) {
       ActionKind.taskCreate || ActionKind.taskCancel => l10n.taskCardTitle,
       ActionKind.taskBooking || ActionKind.spaceBooking || ActionKind.bookingCancel => l10n.assistantCardBooking,
       ActionKind.applicationSubmit => l10n.assistantCardApplication,
+      ActionKind.externalTool => l10n.externalToolsGroup,
     };
 
 /// 办成的一件事：标题、几行、状态；能撤回的，标题行右侧给撤回键（文字按钮），撤回后

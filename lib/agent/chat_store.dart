@@ -86,7 +86,12 @@ ChatResult? resultOf(CardSnapshot card) => switch (card) {
           ActionKind.applicationSubmit => ChatResult.submitted,
           ActionKind.bookingCancel || ActionKind.taskCancel => ChatResult.cancelled,
           ActionKind.taskBooking || ActionKind.spaceBooking || ActionKind.visitorBook || ActionKind.activityJoin => ChatResult.booked,
-          ActionKind.cardLoss || ActionKind.cardUnloss || ActionKind.evaluationSubmit || ActionKind.taskCreate => ChatResult.done,
+          ActionKind.cardLoss ||
+          ActionKind.cardUnloss ||
+          ActionKind.evaluationSubmit ||
+          ActionKind.taskCreate ||
+          ActionKind.externalTool =>
+            ChatResult.done,
         },
     };
 

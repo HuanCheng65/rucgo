@@ -529,10 +529,15 @@ void main() {
         for (final outcome in [null, CardOutcome.declined, CardOutcome.done])
           (record: ConfirmRecord(tool: tool, intent: tool, title: tool, lines: const []), outcome: outcome),
     ];
-    // 取消预约、删任务、交评教没有撤销这一步，不会有撤销过的。
+    // 取消预约、删任务、交评教、调用外部服务没有撤销这一步，不会有撤销过的。
     cards.removeWhere((c) =>
         c.outcome == CardOutcome.undone &&
-        {ActionKind.bookingCancel.name, ActionKind.taskCancel.name, ActionKind.evaluationSubmit.name}.contains((c.record as DoneRecord).action));
+        {
+          ActionKind.bookingCancel.name,
+          ActionKind.taskCancel.name,
+          ActionKind.evaluationSubmit.name,
+          ActionKind.externalTool.name,
+        }.contains((c.record as DoneRecord).action));
     await _show(tester, AssistantPage(nav: _nav), data: FakeData(level: () async => StudyLevel.undergraduate));
     final container = ProviderScope.containerOf(tester.element(find.byType(AssistantPage)));
     await container.read(chatStoreProvider).append(
