@@ -159,6 +159,7 @@ void main() {
       RepaintBoundary(
         key: const ValueKey('shot'),
         child: MaterialApp(
+          debugShowCheckedModeBanner: false,
           theme: rucTheme(Brightness.light),
           home: MiniAppView(
             title: '取快递',
@@ -182,8 +183,8 @@ void main() {
     expect(pin, startsWith('2 件待取|'));
     expect(notifier.scheduled, hasLength(1));
     final codes = notificationId('app:parcels', 'codes');
-    expect(notifier.buttons[codes], ['done:all 都取了']);
-    expect(notifier.buttons[notificationId('app:parcels', 'due-sms2')], ['done:sms2 已取']);
+    expect(notifier.buttons[codes], ['codes#0 都取了']);
+    expect(notifier.buttons[notificationId('app:parcels', 'due-sms2')], ['due-sms2#0 已取']);
     await _shot(tester, 'parcels');
 
     await tester.tap(find.text('6-2-3017').last);
@@ -194,10 +195,10 @@ void main() {
     await _settle(tester);
     expect(find.text('待取 1'), findsOneWidget);
     expect(notifier.pinned[codes], startsWith('12345678|'));
-    expect(notifier.buttons[codes], ['done:sms2 已取']);
+    expect(notifier.buttons[codes], ['codes#0 已取']);
 
     // 在通知上点「已取」。
-    actions.add('done:sms2');
+    actions.add('due-sms2#0');
     await _settle(tester);
     expect(find.text('没有待取的快递'), findsOneWidget);
     expect(notifier.pinned, isEmpty);

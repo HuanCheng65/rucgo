@@ -1,5 +1,6 @@
 // 把每个应用（miniapps/<id>/App.jsx）编译成一个 JS 文件，放到 assets/miniapp/apps/<id>.js。
 // JSX 编译成 h()（运行时在 assets/miniapp/runtime.js 里定义），应用导出的 App 挂到全局。
+// target es2020：QuickJS 认得到这一版。
 import { build } from 'esbuild';
 import { readdirSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -9,10 +10,19 @@ const here = dirname(fileURLToPath(import.meta.url));
 const out = join(here, '..', 'assets', 'miniapp', 'apps');
 const apps = readdirSync(here).filter((d) => existsSync(join(here, d, 'App.jsx')));
 
+// 应用里写 import … from 'rucgo' / 'rucgo/ui'，指到 sdk/ 下。
+const sdk = {
+  name: 'rucgo-sdk',
+  setup(b) {
+    b.onResolve({ filter: /^rucgo(\/ui)?$/ }, (a) => ({ path: join(here, 'sdk', a.path === 'rucgo' ? 'rucgo.js' : 'ui.js') }));
+  },
+};
+
 for (const id of apps) {
   await build({
     entryPoints: [join(here, id, 'App.jsx')],
     bundle: true,
+    plugins: [sdk],
     format: 'iife',
     globalName: '__app',
     footer: { js: 'globalThis.App = __app.default;' },

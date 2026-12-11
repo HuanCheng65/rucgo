@@ -95,7 +95,7 @@ class MiniRenderer {
       ],
       slivers: [
         for (final c in root.children)
-          if (c.type == 'Page')
+          if (c.type == 'Page' || c.type == 'Empty')
             const SliverToBoxAdapter()
           else if (c.type == 'VList')
             _virtual(c)
@@ -327,6 +327,10 @@ class _NodeView extends StatelessWidget {
           onPressed: () => ask(n.str('prompt') ?? '', n.props['context']),
         );
 
+      // 什么都不画的组件（Notification、Reminder 等）。
+      case 'Empty':
+        return const SizedBox.shrink();
+
       // ---- 布局积木 ----
       case 'Stack':
         return _Stack(n, r);
@@ -336,7 +340,11 @@ class _NodeView extends StatelessWidget {
         return _Box(n, r);
       case 'Text':
         var style = miniRole(t, n.str('role'));
-        if (miniColor(c, n.str('tone')) case final Color color) style = style.copyWith(color: color);
+        if (miniColor(c, n.str('tone')) case final Color color) {
+          style = style.copyWith(color: color);
+        } else if (_OnAccent.of(context)) {
+          style = style.copyWith(color: c.surface);
+        }
         if (n.flag('numeric')) style = style.copyWith(fontFeatures: _tabular);
         if (n.flag('strike')) style = style.copyWith(decoration: TextDecoration.lineThrough);
         final lines = n.number('maxLines')?.toInt();
@@ -399,7 +407,8 @@ class _Section extends StatelessWidget {
     final t = context.type;
     final title = n.str('title');
     final more = r.tap(n, 'more');
-    final kids = n.children;
+    final kids = [for (final k in n.children) if (k.type != 'Empty') k];
+    if (kids.isEmpty && title == null) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(top: Gap.l),
       child: Column(
@@ -1103,12 +1112,17 @@ class _Box extends StatelessWidget {
       padding: EdgeInsets.all(miniGap(n.str('pad'))),
       child: kids.length == 1
           ? kids.single
-          : Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: kids),
+          : Column(
+              spacing: miniGap(n.str('gap') ?? 'xs'),
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: kids,
+            ),
     );
     // 放在强调色上的字默认用反色。
     final onAccent = n.str('bg') == 'accent';
-    return DefaultTextStyle.merge(
-      style: onAccent ? TextStyle(color: c.surface) : null,
+    return _OnAccent(
+      on: onAccent,
       child: Material(
         color: bg ?? Colors.transparent,
         shape: rucShape(radius),
@@ -1117,4 +1131,16 @@ class _Box extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 强调色底上：里面没写 tone 的字用反色。
+class _OnAccent extends InheritedWidget {
+  const _OnAccent({required this.on, required super.child});
+
+  final bool on;
+
+  static bool of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_OnAccent>()?.on ?? false;
+
+  @override
+  bool updateShouldNotify(_OnAccent old) => on != old.on;
 }
