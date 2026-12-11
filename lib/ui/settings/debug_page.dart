@@ -165,7 +165,7 @@ class FrameTimingsPage extends ConsumerWidget {
             // 临时关掉某样效果再记一次，比出它在这台手机上占多少帧时间。只在这里改，
             // 不存，App 重开就恢复；开关状态写进报告。
             ListenableBuilder(
-              listenable: Listenable.merge([DebugRender.blur, DebugRender.premiumGlass, DebugRender.frostGhost, DebugRender.glassSharing]),
+              listenable: Listenable.merge([DebugRender.blur, DebugRender.premiumGlass, DebugRender.premiumLens, DebugRender.frostGhost, DebugRender.glassSharing]),
               builder: (context, _) => SettingsGroup(
                 children: [
                   SettingsSwitchTile(
@@ -177,6 +177,11 @@ class FrameTimingsPage extends ConsumerWidget {
                     title: l10n.debugFramesPremiumGlass,
                     value: DebugRender.premiumGlass.value,
                     onChanged: (v) => DebugRender.premiumGlass.value = v,
+                  ),
+                  SettingsSwitchTile(
+                    title: l10n.debugFramesPremiumLens,
+                    value: DebugRender.premiumLens.value,
+                    onChanged: (v) => DebugRender.premiumLens.value = v,
                   ),
                   SettingsSwitchTile(
                     title: l10n.debugFramesFrostGhost,

@@ -2248,6 +2248,7 @@
   "debugFramesFooter": "Keep recording while you use the app, then share it with the developer after a stutter. Only frame times and page changes are recorded, no content.",
   "debugFramesBlur": "Progressive blur",
   "debugFramesPremiumGlass": "Premium glass",
+  "debugFramesPremiumLens": "Premium tab bar lens",
   "debugFramesFrostGhost": "Glass frost ghost",
   "debugBenchRun": "Run benchmark",
   "debugBenchShare": "Share benchmark result",
