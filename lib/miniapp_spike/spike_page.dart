@@ -21,7 +21,10 @@ import 'runtime.dart';
 const _apps = {'counter': '计数', 'parcels': '取快递', 'search': '搜课'};
 
 class _Sample {
-  _Sample(this.roundTripUs, this.jsUs, this.decodeUs, this.toFrameUs, this.nodes);
+  _Sample(this.roundTripUs, this.jsUs, this.decodeUs, this.toFrameUs, this.nodes, this.patch);
+
+  /// 这次交回来的节点数（第一轮是整棵树）。
+  final int patch;
 
   final int roundTripUs;
   final int jsUs;
@@ -42,6 +45,15 @@ class MiniAppSpikePage extends StatefulWidget {
 class _MiniAppSpikePageState extends State<MiniAppSpikePage> {
   String? _sdk;
   String? _appsJs;
+  String? _sdk2;
+  String? _apps2Js;
+
+  /// 1：每次整棵树重算重传；2：组件只重算变了的，交回补丁。
+  var _round = 2;
+  MiniTree? _store;
+  late final _renderer = MiniRenderer((h, v) {
+    if (!_busy) _onEvent(h, v);
+  }, controller: _scroll, bottomInset: 160);
   MiniRuntime? _runtime;
   var _app = 'counter';
   var _background = false;
@@ -62,6 +74,8 @@ class _MiniAppSpikePageState extends State<MiniAppSpikePage> {
   Future<void> _init() async {
     _sdk = await rootBundle.loadString('assets/miniapp_spike/sdk.js');
     _appsJs = await rootBundle.loadString('assets/miniapp_spike/apps.js');
+    _sdk2 = await rootBundle.loadString('assets/miniapp_spike/sdk2.js');
+    _apps2Js = await rootBundle.loadString('assets/miniapp_spike/apps2.js');
     await _load(_app, _background);
   }
 
@@ -82,17 +96,33 @@ class _MiniAppSpikePageState extends State<MiniAppSpikePage> {
     return done.future;
   }
 
+  /// 把 JS 交回来的文本变成树。返回树、整棵树的节点数、这次交回的节点数。
+  (MiniNode, int, int) _apply(String json) {
+    final map = jsonDecode(json) as Map<String, Object?>;
+    if (_round == 1) {
+      final count = [0];
+      final tree = MiniNode.parse(map['tree'], count);
+      _version = map['v']! as int;
+      return (tree, count[0], count[0]);
+    }
+    final store = _store ??= MiniTree();
+    final patch = store.apply(map);
+    return (store.root, store.size, patch);
+  }
+
   /// 换应用或换跑法：重起引擎、挂上应用、画第一屏。返回一行说明。
-  Future<String> _load(String app, bool background) async {
+  Future<String> _load(String app, bool background, [int? round]) async {
     _runtime?.dispose();
     _runtime = null;
+    _round = round ?? _round;
+    _store = null;
     final sw = Stopwatch()..start();
-    final rt = await MiniRuntime.start(_sdk!, _appsJs!, background: background);
+    final rt = await MiniRuntime.start(_round == 1 ? _sdk! : _sdk2!, _round == 1 ? _appsJs! : _apps2Js!,
+        background: background);
     final r = await rt.mount(app);
     final d = Stopwatch()..start();
-    final count = [0];
-    final map = jsonDecode(r.json) as Map<String, Object?>;
-    final tree = MiniNode.parse(map['tree'], count);
+    final (tree, nodes, _) = _apply(r.json);
+    final count = [nodes];
     final decodeUs = d.elapsedMicroseconds;
     final before = sw.elapsedMicroseconds;
     if (!mounted) {
@@ -100,15 +130,16 @@ class _MiniAppSpikePageState extends State<MiniAppSpikePage> {
       return '';
     }
     if (_scroll.hasClients) _scroll.jumpTo(0);
+    _renderer.epoch++;
     setState(() {
       _runtime = rt;
       _app = app;
       _background = background;
       _tree = tree;
-      _version = map['v']! as int;
     });
     await _nextFrame();
     final total = sw.elapsedMicroseconds;
+    if (_scroll.hasClients && _scroll.offset != 0) _scroll.jumpTo(0);
     final line = '启动引擎 ${_f(rt.startUs)}  首屏 JS ${_f(r.jsUs)} 解析 ${_f(decodeUs)} '
         '建界面 ${_f(total - before)}  合计 ${_f(total)} ms  节点 ${count[0]}';
     setState(() => _hud = line);
@@ -129,19 +160,14 @@ class _MiniAppSpikePageState extends State<MiniAppSpikePage> {
     final r = await rt.dispatch(_version, handler, value);
     if (r.json.isEmpty || !mounted) return null;
     final d = Stopwatch()..start();
-    final count = [0];
-    final map = jsonDecode(r.json) as Map<String, Object?>;
-    final tree = MiniNode.parse(map['tree'], count);
+    final (tree, nodes, patch) = _apply(r.json);
     final decodeUs = d.elapsedMicroseconds;
-    setState(() {
-      _tree = tree;
-      _version = map['v']! as int;
-    });
+    setState(() => _tree = tree);
     await _nextFrame();
-    final s = _Sample(r.roundTripUs, r.jsUs, decodeUs, sw.elapsedMicroseconds, count[0]);
+    final s = _Sample(r.roundTripUs, r.jsUs, decodeUs, sw.elapsedMicroseconds, nodes, patch);
     if (mounted && !_busy) {
       setState(() => _hud = 'JS ${_f(s.jsUs)}  往返 ${_f(s.roundTripUs)}  解析 ${_f(s.decodeUs)}  '
-          '到出帧 ${_f(s.toFrameUs)} ms  节点 ${s.nodes}');
+          '到出帧 ${_f(s.toFrameUs)} ms  节点 ${s.patch}/${s.nodes}');
     }
     return s;
   }
@@ -158,12 +184,12 @@ class _MiniAppSpikePageState extends State<MiniAppSpikePage> {
     final budgetUs = 1e6 / hz;
     out.writeln('刷新率 ${hz.toStringAsFixed(0)} Hz，每帧 ${_f(budgetUs)} ms');
     try {
-      for (final bg in [false, true]) {
-        out.writeln(bg ? '\n【JS 在后台线程】' : '\n【JS 在界面线程】');
+      for (final (round, bg) in [(2, false), (2, true), (1, false), (1, true)]) {
+        out.writeln('\n【第$round轮  JS 在${bg ? '后台线程' : '界面线程'}】');
         for (final app in _apps.keys) {
-          setState(() => _progress = '${bg ? '后台' : '界面线程'}  ${_apps[app]}');
+          setState(() => _progress = '第$round轮  ${bg ? '后台' : '界面线程'}  ${_apps[app]}');
           out.writeln('\n${_apps[app]}');
-          out.writeln('  ${await _load(app, bg)}');
+          out.writeln('  ${await _load(app, bg, round)}');
           await Future<void>.delayed(const Duration(milliseconds: 300));
           timings.clear();
           final samples = await _script(app);
@@ -173,14 +199,16 @@ class _MiniAppSpikePageState extends State<MiniAppSpikePage> {
           if (bg) out.writeln('    往返      ${_stats([for (final s in samples) s.roundTripUs])}');
           out.writeln('    解析      ${_stats([for (final s in samples) s.decodeUs])}');
           out.writeln('    到出帧    ${_stats([for (final s in samples) s.toFrameUs])}');
+          out.writeln('    交回节点  ${_counts([for (final s in samples) s.patch])}');
           out.writeln('    ${_frames(timings, budgetUs)}');
           if (app != 'counter') {
-            await _load(app, bg);
+            await _load(app, bg, round);
             await Future<void>.delayed(const Duration(milliseconds: 300));
             timings.clear();
+            _renderer.blanks = 0;
             await _scrollTest();
             await Future<void>.delayed(const Duration(milliseconds: 300));
-            out.writeln('  滚动（JS 不参与）');
+            out.writeln(round == 1 ? '  滚动（JS 不参与）' : '  滚动（JS 按需交行，空白占位 ${_renderer.blanks} 次）');
             out.writeln('    ${_frames(timings, budgetUs)}');
           }
         }
@@ -204,6 +232,12 @@ class _MiniAppSpikePageState extends State<MiniAppSpikePage> {
     final s = [...us]..sort();
     int p(double q) => s[math.min(s.length - 1, (q * s.length).floor())];
     return '${_f(p(.5))} / ${_f(p(.95))} / ${_f(s.last)}';
+  }
+
+  String _counts(List<int> n) {
+    if (n.isEmpty) return '-';
+    final s = [...n]..sort();
+    return '${s[s.length ~/ 2]} / ${s.last}';
   }
 
   String _frames(List<FrameTiming> t, double budgetUs) {
@@ -239,7 +273,7 @@ class _MiniAppSpikePageState extends State<MiniAppSpikePage> {
         }
       case 'parcels':
         for (var i = 0; i < 40; i++) {
-          final list = _need((n) => n.type == 'List', '列表');
+          final list = _need((n) => (n.type == 'List' || n.type == 'VList'), '列表');
           await tap(list.children[(i * 7) % list.children.length]);
         }
         for (var i = 0; i < 12; i++) {
@@ -309,7 +343,7 @@ class _MiniAppSpikePageState extends State<MiniAppSpikePage> {
       body: Stack(
         children: [
           if (tree != null)
-            MiniRenderer(_busy ? (_, _) {} : _onEvent, controller: _scroll, bottomInset: 160).page(tree)
+            _renderer.page(tree)
           else
             const Center(child: CircularProgressIndicator()),
           Positioned(
@@ -331,6 +365,11 @@ class _MiniAppSpikePageState extends State<MiniAppSpikePage> {
                         selected: _app == e.key,
                         onPressed: _busy ? () {} : () => _load(e.key, _background),
                       ),
+                    RucChip(
+                      label: '第二轮',
+                      selected: _round == 2,
+                      onPressed: _busy ? () {} : () => _load(_app, _background, 3 - _round),
+                    ),
                     RucChip(
                       label: '后台线程',
                       selected: _background,

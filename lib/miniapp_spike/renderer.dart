@@ -76,7 +76,9 @@ class MiniRenderer {
       controller: controller,
       slivers: [
         for (final c in n.children)
-          if (c.type == 'List')
+          if (c.type == 'VList')
+            _virtual(c)
+          else if (c.type == 'List')
             SliverList.builder(
               itemCount: c.children.length,
               itemBuilder: (context, i) => build(c.children[i]),
@@ -88,7 +90,52 @@ class MiniRenderer {
     );
   }
 
-  Widget build(MiniNode n) {
+  /// 同一个节点对象建过的 widget。只在第二轮有用：第一轮每次都是新对象。
+  final _cache = Expando<Widget>();
+
+  Widget build(MiniNode n) => _cache[n] ??= _build(n);
+
+  /// 第二轮的长列表：JS 只给了 from 起的一段行。建到这段边上（或段外）时请 JS 挪窗口；
+  /// 段外的行先用同高的空白占位，JS 交回来就换上。
+  Widget _virtual(MiniNode n) {
+    final count = n.props['count']! as int;
+    final from = n.props['from']! as int;
+    final rows = n.children;
+    final handler = n.handler('onRange');
+    void ask(int i) {
+      if (handler == null || _asked == (handler, from)) return;
+      _asked = (handler, from);
+      final e = epoch;
+      // 换了应用就不发：编号在新的引擎里指的是别的函数。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (e == epoch) onEvent(handler, i);
+      });
+    }
+
+    return SliverList.builder(
+      itemCount: count,
+      itemBuilder: (context, i) {
+        final k = i - from;
+        if (k < 0 || k >= rows.length) {
+          ask(i);
+          blanks++;
+          return const SizedBox(height: 64);
+        }
+        if ((k >= rows.length - 10 && from + rows.length < count) || (k < 10 && from > 0)) ask(i);
+        return build(rows[k]);
+      },
+    );
+  }
+
+  (int, int)? _asked;
+
+  /// 建过多少个空白占位行（JS 还没交来的行）。
+  int blanks = 0;
+
+  /// 换应用、重起引擎时加一。
+  int epoch = 0;
+
+  Widget _build(MiniNode n) {
     final key = n.key;
     switch (n.type) {
       case 'Card':
@@ -243,4 +290,47 @@ class _SearchNodeState extends State<_SearchNode> {
   @override
   Widget build(BuildContext context) =>
       RucSearchField(controller: _controller, hint: widget.hint, onSubmitted: (_) {}, onPage: true);
+}
+
+/// 第二轮：宿主这边留着全部节点（按编号），每次只收补丁。没变的节点保持同一个
+/// [MiniNode] 对象，渲染器就能原样复用它上次建的 widget，Flutter 不再往下比。
+class MiniTree {
+  final _raw = <int, (String, Map<String, Object?>, List<int>)>{};
+  final _parent = <int, int>{};
+  final _built = <int, MiniNode>{};
+  int _root = 0;
+
+  int get size => _raw.length;
+
+  /// 收一份补丁，返回补丁里的节点数。
+  int apply(Map<String, Object?> patch) {
+    for (final id in (patch['drop']! as List<Object?>).cast<int>()) {
+      _raw.remove(id);
+      _parent.remove(id);
+      _built.remove(id);
+    }
+    final nodes = patch['nodes']! as List<Object?>;
+    for (final n in nodes) {
+      final m = n! as Map<String, Object?>;
+      final id = m['i']! as int;
+      final children = ((m['c'] as List<Object?>?) ?? const []).cast<int>();
+      _raw[id] = (m['t']! as String, (m['p'] as Map<String, Object?>?) ?? const {}, children);
+      for (final c in children) {
+        _parent[c] = id;
+      }
+      // 自己和所有祖先都要换成新对象。
+      for (int? x = id; x != null; x = _parent[x]) {
+        _built.remove(x);
+      }
+    }
+    _root = patch['root']! as int;
+    return nodes.length;
+  }
+
+  MiniNode get root => _resolve(_root);
+
+  MiniNode _resolve(int id) => _built[id] ??= () {
+        final (t, p, c) = _raw[id]!;
+        return MiniNode(t, p, [for (final x in c) _resolve(x)]);
+      }();
 }

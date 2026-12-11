@@ -43,43 +43,54 @@ Future<void> _settle(WidgetTester tester) async {
 }
 
 void main() {
-  test('三个应用在 QuickJS 里的耗时（本机）', () async {
-    final sdk = File('assets/miniapp_spike/sdk.js').readAsStringSync();
-    final apps = File('assets/miniapp_spike/apps.js').readAsStringSync();
-    for (final background in [false, true]) {
-      final rt = await MiniRuntime.start(sdk, apps, background: background);
-      final lines = ['${background ? '后台' : '界面线程'}：启动 ${(rt.startUs / 1000).toStringAsFixed(1)} ms'];
-      for (final app in ['counter', 'parcels', 'search']) {
-        var r = await rt.mount(app);
-        var map = jsonDecode(r.json) as Map<String, Object?>;
-        final count = [0];
-        MiniNode.parse(map['tree'], count);
-        final js = <int>[], rtt = <int>[], dec = <int>[];
-        for (var i = 0; i < 60; i++) {
-          final tree = MiniNode.parse(map['tree'], [0]);
-          final (target, value) = switch (app) {
-            'counter' => (tree.find((n) => n.str('label') == '加')!, null),
-            'parcels' => (tree.find((n) => n.type == 'List')!.children[(i * 7) % 50], null),
-            _ => (tree.find((n) => n.type == 'Search')!, '数据结构'.substring(0, i % 4 + 1)),
-          };
-          r = await rt.dispatch(map['v']! as int, target.handler(app == 'search' ? 'onChange' : 'onTap')!, value);
-          expect(r.json, isNotEmpty);
-          final sw = Stopwatch()..start();
-          map = jsonDecode(r.json) as Map<String, Object?>;
-          MiniNode.parse(map['tree'], [0]);
-          dec.add(sw.elapsedMicroseconds);
-          js.add(r.jsUs);
-          rtt.add(r.roundTripUs);
+  for (final round in [1, 2]) {
+    test('第$round轮：三个应用在 QuickJS 里的耗时（本机）', () async {
+      final sdk = File('assets/miniapp_spike/${round == 1 ? 'sdk' : 'sdk2'}.js').readAsStringSync();
+      final apps = File('assets/miniapp_spike/${round == 1 ? 'apps' : 'apps2'}.js').readAsStringSync();
+      for (final background in [false, true]) {
+        final rt = await MiniRuntime.start(sdk, apps, background: background);
+        final lines = ['第$round轮 ${background ? '后台' : '界面线程'}：启动 ${(rt.startUs / 1000).toStringAsFixed(1)} ms'];
+        for (final app in ['counter', 'parcels', 'search']) {
+          final store = MiniTree();
+          var version = 0;
+          MiniNode apply(String json) {
+            final map = jsonDecode(json) as Map<String, Object?>;
+            if (round == 1) {
+              version = map['v']! as int;
+              return MiniNode.parse(map['tree'], [0]);
+            }
+            store.apply(map);
+            return store.root;
+          }
+
+          var r = await rt.mount(app);
+          var tree = apply(r.json);
+          final js = <int>[], rtt = <int>[], dec = <int>[], size = <int>[];
+          for (var i = 0; i < 60; i++) {
+            final (target, value) = switch (app) {
+              'counter' => (tree.find((n) => n.str('label') == '加')!, null),
+              'parcels' => (tree.find((n) => (n.type == 'List' || n.type == 'VList'))!.children[(i * 7) % 50], null),
+              _ => (tree.find((n) => n.type == 'Search')!, '数据结构'.substring(0, i % 4 + 1)),
+            };
+            r = await rt.dispatch(version, target.handler(app == 'search' ? 'onChange' : 'onTap')!, value);
+            expect(r.json, isNotEmpty);
+            final sw = Stopwatch()..start();
+            tree = apply(r.json);
+            dec.add(sw.elapsedMicroseconds);
+            js.add(r.jsUs);
+            rtt.add(r.roundTripUs);
+            size.add(r.json.length);
+          }
+          String med(List<int> x) => ((x..sort())[x.length ~/ 2] / 1000).toStringAsFixed(2);
+          lines.add('  $app  JS ${med(js)}  往返 ${med(rtt)}  解析 ${med(dec)} ms  '
+              '文本 ${((size..sort())[30] / 1024).toStringAsFixed(1)} KB');
         }
-        String med(List<int> x) => ((x..sort())[x.length ~/ 2] / 1000).toStringAsFixed(2);
-        lines.add('  $app 节点 ${count[0]}  文本 ${(r.json.length / 1024).toStringAsFixed(0)} KB  '
-            'JS ${med(js)}  往返 ${med(rtt)}  解析 ${med(dec)} ms');
+        rt.dispose();
+        // ignore: avoid_print
+        print(lines.join('\n'));
       }
-      rt.dispose();
-      // ignore: avoid_print
-      print(lines.join('\n'));
-    }
-  });
+    });
+  }
 
   testWidgets('画出来、点了会更新', (tester) async {
     await tester.runAsync(_fonts);
@@ -115,8 +126,17 @@ void main() {
     final after = tester.widget<Text>(find.textContaining('件待取')).data!;
     expect(after, isNot(before));
 
+    // 第二轮只渲染屏幕附近一段：往下拖很远，空白占位要被换成真的行。
+    for (var i = 0; i < 6; i++) {
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -2000));
+      await _settle(tester);
+    }
+    expect(find.textContaining('到期'), findsWidgets);
+    await _shot(tester, '3b-parcels-scrolled');
+
     await tester.tap(find.text('搜课'));
     await _settle(tester);
+    await _shot(tester, '3c-after-switch');
     await tester.enterText(find.byType(TextField), '数据');
     await _settle(tester);
     expect(find.textContaining('门'), findsWidgets);
