@@ -17,7 +17,7 @@ import '../../l10n/l10n.dart';
 import '../../state/places.dart';
 
 /// 小地图的高度。
-const _mapHeight = 148.0;
+const _mapHeight = 160.0;
 
 class PlaceView extends ConsumerWidget {
   const PlaceView({super.key, required this.item});
@@ -151,7 +151,7 @@ class _MiniMap extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              RucSwitcher(child: frame == null ? ColoredBox(key: const ValueKey(0), color: c.surfaceMuted) : child),
+              RucSwitcher(child: frame == null ? ColoredBox(key: const ValueKey(0), color: c.surfaceMuted) : dimInDark(context, child)),
               if (frame != null)
                 // 针尖落在正中：图标底部对准地图中心。
                 Align(
@@ -169,6 +169,11 @@ class _MiniMap extends StatelessWidget {
     });
   }
 }
+
+/// 高德静态图只有浅色一种，深色模式下压暗一些，免得在深色卡片上刺眼。
+Widget dimInDark(BuildContext context, Widget map) => Theme.of(context).brightness == Brightness.dark
+    ? ColorFiltered(colorFilter: const ColorFilter.mode(Color(0x33000000), BlendMode.srcATop), child: map)
+    : map;
 
 /// 在高德里看去那儿的路线：安卓上先直接拉起高德 App 的路线页，没装再开高德的网页。
 Future<void> openPlaceInMap(BuildContext context, PlaceItem item) async {

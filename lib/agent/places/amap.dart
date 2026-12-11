@@ -227,10 +227,10 @@ Uri amapStaticMap(String key, LngLat center, {int width = 400, int height = 200,
       'key': key,
     });
 
-/// 画着路线的静态地图。起点画「起」、终点画「终」。
+/// 画着路线的静态地图，起点标 A、终点标 B。
 Uri amapRouteMap(String key, List<LngLat> points, {int width = 400, int height = 200}) {
   final line = thin(points).map((p) => p.text).join(';');
-  // 自己取景：中心取外框中点，缩放取能把外框放进图里（留两成边）的最大一级。
+  // 自己取景：中心取外框中点，缩放取能把外框放进图里的最大一级。
   final lngs = points.map((p) => p.lng);
   final lats = points.map((p) => p.lat);
   final west = lngs.reduce(math.min), east = lngs.reduce(math.max);
@@ -238,8 +238,11 @@ Uri amapRouteMap(String key, List<LngLat> points, {int width = 400, int height =
   final center = LngLat((west + east) / 2, (south + north) / 2);
   final across = math.max(LngLat(west, center.lat).distanceTo(LngLat(east, center.lat)) / width,
       LngLat(center.lng, south).distanceTo(LngLat(center.lng, north)) / height);
-  final metersPerPixel = 156543.03 * math.cos(center.lat * math.pi / 180);
-  final zoom = across <= 0 ? 17 : (math.log(metersPerPixel * 0.8 / across) / math.ln2).floor().clamp(3, 17);
+  // 高德静态图的级别与标准 256 像素瓦片对不上。2026-12-11 实测 335×160 的图：校内 870 米的
+  // 步行路线 14 级合适、15 级两端出框；人大到北京西站 8 公里的公交 9 级合适、10 级起终点压边。
+  // 按这两组取的系数，相当于标准公式再留六成边。
+  final metersPerPixel = 156543.03 * math.cos(center.lat * math.pi / 180) * 0.4;
+  final zoom = across <= 0 ? 17 : (math.log(metersPerPixel / across) / math.ln2).floor().clamp(3, 17);
   return Uri.https('restapi.amap.com', '/v3/staticmap', {
     'location': center.text,
     'zoom': '$zoom',
