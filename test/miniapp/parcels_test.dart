@@ -1,0 +1,173 @@
+// 取快递（第一个迷你应用）：用假的短信、通知、存储跑一遍。
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/capabilities/capability.dart';
+import 'package:rucgo/capabilities/device/sms.dart';
+import 'package:rucgo/capabilities/general/notify.dart';
+import 'package:rucgo/capabilities/general/store.dart';
+import 'package:rucgo/capabilities/registry.dart';
+import 'package:rucgo/design/theme.dart';
+import 'package:rucgo/miniapp/app_view.dart';
+import 'package:rucgo/miniapp/apps.dart';
+
+final _shots = Platform.environment['MINIAPP_SHOTS'];
+
+class _Caller implements CapabilityCaller {
+  @override
+  String get id => parcelsApp.caller;
+  @override
+  String get name => parcelsApp.name;
+  @override
+  Set<String> get scopes => parcelsApp.scopes;
+  @override
+  Future<bool> confirm(Capability capability, String summary) async => true;
+}
+
+class _Notifier implements CallerNotifier {
+  final pinned = <int, String>{};
+  final scheduled = <int, DateTime>{};
+
+  @override
+  Future<void> show(int id, String title, String body, {required bool pinned, required String payload}) async {
+    if (pinned) this.pinned[id] = '$title|$body';
+  }
+
+  @override
+  Future<void> schedule(int id, DateTime at, String title, String body, {required String payload}) async =>
+      scheduled[id] = at;
+
+  @override
+  Future<void> cancel(int id) async {
+    pinned.remove(id);
+    scheduled.remove(id);
+  }
+}
+
+class _Inbox implements SmsInbox {
+  @override
+  Future<bool> ensurePermission() async => true;
+
+  @override
+  Future<List<SmsMessage>> list({DateTime? since, required int limit}) async {
+    final now = DateTime.now();
+    final tomorrow = now.add(const Duration(days: 1));
+    return [
+      SmsMessage(id: '3', from: '106', body: '【菜鸟驿站】您的包裹3-1-0442已取件，感谢使用。', at: now.subtract(const Duration(hours: 1))),
+      SmsMessage(
+          id: '2',
+          from: '106',
+          body: '【丰巢】您的快递已存入知行楼3号丰巢柜，取件码12345678，请于${tomorrow.month}月${tomorrow.day}日18:00前取件。',
+          at: now.subtract(const Duration(hours: 2))),
+      SmsMessage(
+          id: '1',
+          from: '106',
+          body: '【菜鸟驿站】您的中通包裹已到中国人民大学东门菜鸟驿站，请凭6-2-3017及时取件。',
+          at: now.subtract(const Duration(hours: 3))),
+      SmsMessage(
+          id: '0',
+          from: '106',
+          body: '【京东快递】您的订单已到达品园京东派送点，取件码：3-1-0442。',
+          at: now.subtract(const Duration(hours: 5))),
+      SmsMessage(id: '9', from: '955', body: '您的验证码是 123456', at: now),
+    ].take(limit).toList();
+  }
+}
+
+Future<void> _fonts() async {
+  Future<void> load(String family, String path) async {
+    final f = File(path);
+    if (!f.existsSync()) return;
+    await (FontLoader(family)..addFont(Future.value(ByteData.sublistView(f.readAsBytesSync())))).load();
+  }
+
+  await load('Roboto', '/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc');
+  await load('Manrope', 'assets/fonts/Manrope.ttf');
+  final sdk = Platform.environment['FLUTTER_ROOT'];
+  if (sdk != null) await load('MaterialIcons', '$sdk/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf');
+}
+
+Future<void> _shot(WidgetTester tester, String name) async {
+  if (_shots == null) return;
+  final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(const ValueKey('shot')));
+  await tester.runAsync(() async {
+    final image = await boundary.toImage(pixelRatio: 2);
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    File('$_shots/$name.png').writeAsBytesSync(data!.buffer.asUint8List());
+  });
+}
+
+Future<void> _settle(WidgetTester tester) async {
+  for (var i = 0; i < 12; i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
+void main() {
+  testWidgets('读短信、置顶取件码、标记已取', (tester) async {
+    await tester.runAsync(_fonts);
+    final dir = await tester.runAsync(() => Directory.systemTemp.createTemp('parcels'));
+    addTearDown(() => dir!.delete(recursive: true));
+    final notifier = _Notifier();
+    final registry = CapabilityRegistry([
+      ...storeCapabilities(CallerStores(() async => dir!)),
+      ...notifyCapabilities(notifier),
+      ...smsCapabilities(_Inbox()),
+      Capability(
+          name: 'device.clipboard.write',
+          version: 1,
+          consequence: Consequence.local,
+          scope: 'clipboard',
+          description: '',
+          run: (_, _) async => null),
+    ]);
+    final caller = _Caller();
+    tester.view.physicalSize = const Size(390 * 2, 844 * 2);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      theme: rucTheme(Brightness.light),
+      home: RepaintBoundary(
+        key: const ValueKey('shot'),
+        child: MiniAppView(
+          title: '取快递',
+          runtime: File('assets/miniapp/runtime.js').readAsStringSync(),
+          bundle: File('assets/miniapp/apps/parcels.js').readAsStringSync(),
+          capabilities: (name, args) => registry.call(name, args, caller),
+          onLog: (level, message) => debugPrint('[$level] $message'),
+        ),
+      ),
+    ));
+    await _settle(tester);
+
+    // 3-1-0442 到了又取了，剩两件；先到期的丰巢排在最上面。
+    expect(find.text('待取 2'), findsOneWidget);
+    expect(find.text('12345678'), findsWidgets);
+    expect(find.text('6-2-3017'), findsWidgets);
+    expect(find.text('3-1-0442'), findsNothing);
+    final pin = notifier.pinned[notificationId('app:parcels', 'codes')];
+    expect(pin, startsWith('2 件待取|'));
+    expect(notifier.scheduled, hasLength(1));
+    await _shot(tester, 'parcels');
+
+    await tester.tap(find.text('6-2-3017').last);
+    await _settle(tester);
+    await _shot(tester, 'parcels-open');
+    // 筛选条和操作键都叫「已取」，操作键在后面。
+    await tester.tap(find.text('已取').last);
+    await _settle(tester);
+    expect(find.text('待取 1'), findsOneWidget);
+    expect(notifier.pinned[notificationId('app:parcels', 'codes')], startsWith('12345678|'));
+
+    await tester.tap(find.text('已取').first);
+    await _settle(tester);
+    expect(find.text('6-2-3017'), findsOneWidget);
+    await _shot(tester, 'parcels-done');
+    await tester.pumpWidget(const SizedBox());
+  });
+}

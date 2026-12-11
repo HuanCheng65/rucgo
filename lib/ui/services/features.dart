@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../l10n/l10n.dart';
+import '../../miniapp/apps.dart';
 import '../../systems/portal/identity.dart';
 import '../activities/activities_page.dart';
 import '../booking/booking_page.dart';
@@ -129,6 +130,15 @@ final features = <AppFeature>[
     icon: Icons.bolt_rounded,
     label: (l10n) => l10n.featureElectricity,
     open: (context) => _push(context, const ElectricityPage()),
+  ),
+  // 第一个迷你应用：JS 写的，跑在迷你应用运行时里（lib/miniapp/）。
+  AppFeature(
+    id: 'parcels',
+    group: FeatureGroup.life,
+    icon: Icons.inventory_2_outlined,
+    label: (l10n) => l10n.featureParcels,
+    open: (context) => openMiniApp(context, parcelsApp),
+    pinnable: false,
   ),
   AppFeature(
     id: 'netFee',
