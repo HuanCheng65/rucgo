@@ -7,6 +7,9 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' show GlassBackdropGroup;
 // ignore: implementation_imports
+import 'package:liquid_glass_widgets/src/engine/render_liquid_glass_geometry.dart'
+    show debugMatteIgnoresVisibility;
+// ignore: implementation_imports
 import 'package:liquid_glass_widgets/src/engine/rendering/liquid_glass_render_object.dart'
     show LiquidGlassRenderObject;
 
@@ -34,10 +37,11 @@ class _Config {
     this.dim = true,
     this.lens = true,
     this.masking = true,
+    this.matteFade = true,
   });
 
   final String name;
-  final bool blur, premium, ghost, sharing, clip, recede, scale, dim, lens, masking;
+  final bool blur, premium, ghost, sharing, clip, recede, scale, dim, lens, masking, matteFade;
 
   void apply() {
     DebugRender.blur.value = blur;
@@ -50,6 +54,7 @@ class _Config {
     DebugRender.recedeDim.value = dim;
     DebugRender.premiumLens.value = lens;
     DebugRender.tabMasking.value = masking;
+    debugMatteIgnoresVisibility = !matteFade;
     GlassBackdropGroup.distinctFilters = sharing;
     void repaint(RenderObject o) {
       o.markNeedsPaint();
@@ -94,15 +99,15 @@ class FrameBench extends ChangeNotifier {
   // 圆形裁切无关。这一组拆开缩小和压暗，再看缩小时玻璃和模糊占多少。
   // 第三组（7c6eb8f）：打开助手慢在底下那页的缩小（交给 Remi 改一级页的线程）。
   // 这一组看切标签：高画质的开销在底栏本身、移动的透镜还是透镜下的双层遮罩。
+  // 第四组（59ca556）：切标签的开销在高画质透镜（透镜标准≈全底栏标准）。透镜淡入
+  // 淡出时厚度跟着变，库每帧重画形状贴图；这一组看不重画能省多少（不重画时淡入
+  // 淡出那几帧画得略有出入，只用来量）。
   static const _configs = [
     _Config('默认'),
+    _Config('透镜不重画形状', matteFade: false),
     _Config('透镜标准', lens: false),
-    _Config('关遮罩', masking: false),
-    _Config('透镜标准关遮罩', lens: false, masking: false),
-    _Config('关高画质', premium: false),
-    _Config('全关', blur: false, premium: false, masking: false),
   ];
-  static const _rounds = 3;
+  static const _rounds = 6;
 
   bool _running = false;
   bool get running => _running;
@@ -150,6 +155,7 @@ class FrameBench extends ChangeNotifier {
       premium: DebugRender.premiumGlass.value,
       ghost: DebugRender.frostGhost.value,
       sharing: DebugRender.glassSharing.value,
+      matteFade: !debugMatteIgnoresVisibility,
       clip: DebugRender.revealClip.value,
       recede: DebugRender.recede.value,
       scale: DebugRender.recedeScale.value,

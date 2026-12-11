@@ -493,6 +493,12 @@ class RenderedGeometryCache extends GeometryCache {
   }
 }
 
+/// Profiling only: when true, a change of visibility alone doesn't rebuild
+/// the geometry matte, so a fading surface keeps the matte of the thickness it
+/// had. Measures what the per-frame rebuild costs; the glass is drawn slightly
+/// off while it fades.
+bool debugMatteIgnoresVisibility = false;
+
 extension on LiquidGlassSettings {
   bool requiresGeometryRebuild(LiquidGlassSettings? other) {
     if (other == null) return false;
@@ -503,7 +509,9 @@ extension on LiquidGlassSettings {
     // liquid_glass_geometry_blended.frag encodes pure surface normals/height
     // and never reads uOpticalProps.x (refractiveIndex is applied in the
     // render shader only).
-    return effectiveThickness != other.effectiveThickness ||
+    return (!debugMatteIgnoresVisibility
+            ? effectiveThickness != other.effectiveThickness
+            : thickness != other.thickness) ||
         // A rim outline or a frost switches the matte's edge (uNativeEdge).
         (frost > 0) != (other.frost > 0) ||
         (rimShade > 0) != (other.rimShade > 0) ||
