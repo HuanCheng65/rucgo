@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../background/refresh_log.dart';
+import '../../debug/frame_bench.dart';
 import '../../debug/frame_recorder.dart';
 import '../../debug/render_switches.dart';
 import '../../design/motion_kit.dart';
@@ -139,6 +140,27 @@ class FrameTimingsPage extends ConsumerWidget {
                   onTap: recorder.frameCount == 0 ? null : recorder.clear,
                 ),
               ],
+            ),
+            // 自动跑分：按脚本切标签、开关助手，几种开关组合轮流跑三轮。
+            ListenableBuilder(
+              listenable: FrameBench.instance,
+              builder: (context, _) {
+                final bench = FrameBench.instance;
+                return SettingsGroup(
+                  footer: l10n.debugBenchFooter,
+                  children: [
+                    SettingsTile(
+                      title: bench.running ? bench.progress : l10n.debugBenchRun,
+                      onTap: bench.running || bench.driver == null ? null : bench.run,
+                    ),
+                    if (bench.result case final result?)
+                      SettingsTile(
+                        title: l10n.debugBenchShare,
+                        onTap: () => SharePlus.instance.share(ShareParams(text: result)),
+                      ),
+                  ],
+                );
+              },
             ),
             // 临时关掉某样效果再记一次，比出它在这台手机上占多少帧时间。只在这里改，
             // 不存，App 重开就恢复；开关状态写进报告。

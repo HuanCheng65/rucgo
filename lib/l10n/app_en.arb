@@ -2249,5 +2249,8 @@
   "debugFramesBlur": "Progressive blur",
   "debugFramesPremiumGlass": "Premium glass",
   "debugFramesFrostGhost": "Glass frost ghost",
+  "debugBenchRun": "Run benchmark",
+  "debugBenchShare": "Share benchmark result",
+  "debugBenchFooter": "Goes to the home screen and switches tabs and opens the assistant by script, six switch combinations in turn, three rounds, about three minutes. Do not touch the phone while it runs.",
   "debugFramesGlassSharing": "Glass shares backdrop reads"
 }
