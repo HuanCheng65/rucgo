@@ -49,6 +49,7 @@ import 'today/tiles/tile_specs.dart';
 import 'today/today_page.dart';
 import 'update/update_sheet.dart';
 import '../debug/frame_recorder.dart';
+import '../debug/render_switches.dart';
 import '../widgets/widget_snapshot.dart';
 
 /// 四个标签页：今天 / 课表 / 校园卡 / 服务。
@@ -116,6 +117,7 @@ class _AppShellState extends ConsumerState<AppShell>
   @override
   void initState() {
     super.initState();
+    DebugRender.premiumGlass.addListener(_onDebugRender);
     final taps = ref.read(reminderTapsProvider);
     _taps = taps.taps.listen(_openReminder);
     _widgetTaps = HomeWidget.widgetClicked.listen(_openWidget);
@@ -160,8 +162,11 @@ class _AppShellState extends ConsumerState<AppShell>
     _openReminder(widgetTarget(uri));
   }
 
+  void _onDebugRender() => setState(() {});
+
   @override
   void dispose() {
+    DebugRender.premiumGlass.removeListener(_onDebugRender);
     _taps.cancel();
     _widgetTaps.cancel();
     _foregroundRefresh.stop();
@@ -469,6 +474,7 @@ class _AppShellState extends ConsumerState<AppShell>
             buttonKey: _buttonKey,
             onOpen: ({bool listen = false}) => _openAssistant(listen: listen),
             tabBar: GlassTabBar.bottom(
+              quality: DebugRender.premiumGlass.value ? null : GlassQuality.standard,
               selectedIndex: _index,
               // 点下就报，点的是当前那个也报：再点一次回顶部靠的就是它。
               onTabSelected: _select,

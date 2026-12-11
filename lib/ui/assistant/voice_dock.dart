@@ -7,6 +7,7 @@ import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import '../../debug/render_switches.dart';
 import '../../design/floating.dart';
 import '../../design/motion.dart';
 import '../../design/tokens.dart';
@@ -230,7 +231,7 @@ class _AssistantDockState extends ConsumerState<AssistantDock> with TickerProvid
                                   GlassContainer(
                                     useOwnLayer: true,
                                     settings: floatingGlassSettings(context),
-                                    quality: floatingGlassQuality,
+                                    quality: DebugRender.premiumGlass.value ? floatingGlassQuality : GlassQuality.standard,
                                     width: widget.height,
                                     height: widget.height,
                                     shape: const LiquidOval(),

@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
+import 'render_switches.dart';
+
 /// 记录每一帧的构建、栅格化耗时，和页面推入、退出、切换标签这些事件，排查卡顿用。
 ///
 /// 只在调试页打开以后才记；不落盘，App 关掉就没了。帧时间用 [FrameTiming]，release
@@ -109,6 +111,7 @@ class FrameRecorder extends ChangeNotifier {
       ..writeln('屏幕 ${display?.size.width.round()}x${display?.size.height.round()} '
           'dpr ${view?.devicePixelRatio.toStringAsFixed(2)} 刷新率 ${hz.toStringAsFixed(0)}Hz '
           '每帧预算 ${(budgetUs / 1000).toStringAsFixed(1)}ms')
+      ..writeln('渐进模糊 ${DebugRender.blur.value ? '开' : '关'}，高画质玻璃 ${DebugRender.premiumGlass.value ? '开' : '关'}')
       ..writeln('时长 $seconds 秒，${_frames.length} 帧，事件 ${_events.length} 个')
       ..writeln('（时间单位 ms；超预算＝构建或栅格化任一超过每帧预算；时钟校验 ${_callbackLagUs == null ? '-' : _ms(_callbackLagUs!)}）')
       ..writeln();

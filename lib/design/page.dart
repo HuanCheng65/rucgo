@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import '../debug/render_switches.dart';
 import 'motion.dart';
 import 'motion_kit.dart';
 import 'tokens.dart';
@@ -685,7 +686,12 @@ class _ChromeBlur extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                ProgressiveBlur(maxSigma: 14 * t, falloff: 2.2),
+                ValueListenableBuilder(
+                  valueListenable: DebugRender.blur,
+                  builder: (context, on, _) => on
+                      ? ProgressiveBlur(maxSigma: 14 * t, falloff: 2.2)
+                      : const SizedBox.expand(),
+                ),
                 DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(

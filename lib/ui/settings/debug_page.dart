@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../background/refresh_log.dart';
 import '../../debug/frame_recorder.dart';
+import '../../debug/render_switches.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
@@ -136,6 +137,25 @@ class FrameTimingsPage extends ConsumerWidget {
                   onTap: recorder.frameCount == 0 ? null : recorder.clear,
                 ),
               ],
+            ),
+            // 临时关掉某样效果再记一次，比出它在这台手机上占多少帧时间。只在这里改，
+            // 不存，App 重开就恢复；开关状态写进报告。
+            ListenableBuilder(
+              listenable: Listenable.merge([DebugRender.blur, DebugRender.premiumGlass]),
+              builder: (context, _) => SettingsGroup(
+                children: [
+                  SettingsSwitchTile(
+                    title: l10n.debugFramesBlur,
+                    value: DebugRender.blur.value,
+                    onChanged: (v) => DebugRender.blur.value = v,
+                  ),
+                  SettingsSwitchTile(
+                    title: l10n.debugFramesPremiumGlass,
+                    value: DebugRender.premiumGlass.value,
+                    onChanged: (v) => DebugRender.premiumGlass.value = v,
+                  ),
+                ],
+              ),
             ),
           ],
         ),

@@ -6,6 +6,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:liquid_glass_widgets/src/widgets/surfaces/tab_bar_bottom_internal.dart'
     show resolveBarGlassSettings;
 
+import '../debug/render_switches.dart';
 import 'tokens.dart';
 
 /// 浮在页面底部、和底栏并排或替代底栏的玻璃件（助手圆钮、输入条）用的玻璃参数：与
@@ -32,9 +33,14 @@ class RucBottomFade extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          ProgressiveBlur(
-            maxSigma: 6 * t,
-            direction: ProgressiveBlurDirection.bottomToTop,
+          ValueListenableBuilder(
+            valueListenable: DebugRender.blur,
+            builder: (context, on, _) => on
+                ? ProgressiveBlur(
+                    maxSigma: 6 * t,
+                    direction: ProgressiveBlurDirection.bottomToTop,
+                  )
+                : const SizedBox.expand(),
           ),
           DecoratedBox(
             decoration: BoxDecoration(

@@ -2836,5 +2836,7 @@
   "@debugFramesCount": {"placeholders": {"frames": {"type": "int"}, "seconds": {"type": "int"}}},
   "debugFramesShare": "分享记录",
   "debugFramesClear": "清空",
-  "debugFramesFooter": "开着记录正常使用，遇到卡顿后分享给开发者。只记每一帧的耗时和页面切换，不记内容。"
+  "debugFramesFooter": "开着记录正常使用，遇到卡顿后分享给开发者。只记每一帧的耗时和页面切换，不记内容。",
+  "debugFramesBlur": "渐进模糊",
+  "debugFramesPremiumGlass": "高画质玻璃"
 }
