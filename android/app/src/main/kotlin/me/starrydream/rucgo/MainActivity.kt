@@ -98,6 +98,11 @@ class MainActivity : FlutterFragmentActivity() {
         DownloadsChannel.register(this, flutterEngine.dartExecutor.binaryMessenger)
     }
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        DownloadsChannel.onPermissionResult(requestCode, grantResults)
+    }
+
     private companion object {
         // 别的启动里启动画面淡出的时长，与系统默认的退场差不多快。
         const val SPLASH_FADE_MS = 200L

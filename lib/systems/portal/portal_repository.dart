@@ -305,12 +305,17 @@ class PortalRepository {
   /// 不用服务端给的文件名做磁盘文件名：那串名字里有全角冒号一类的字符（实测
   /// 「附件1：2026年暑假值班表.docx」），而响应头里的那份还是乱码。磁盘上用
   /// 生成的名字，界面上显示服务端给的名字。
-  Future<File> downloadAttachment(
+  ///
+  /// [fresh] 为 true 表示这次是真的下载了，不是取的已有文件：只有这时才把它另存进
+  /// 系统「下载」，免得每点一次就多一份。
+  Future<({File file, bool fresh})> downloadAttachment(
     NoticeAttachment attachment, {
     required int noticeId,
     required int index,
   }) async {
-    return _downloads.fetch(attachment.url,
-        name: '$noticeId-$index${attachment.extension}');
+    final name = '$noticeId-$index${attachment.extension}';
+    final fresh = !await _downloads.has(name);
+    final file = await _downloads.fetch(attachment.url, name: name);
+    return (file: file, fresh: fresh);
   }
 }

@@ -32,6 +32,10 @@ class Downloads {
     return target;
   }
 
+  /// [name] 这个文件是否已经下过。
+  Future<bool> has(String name) async =>
+      File('${(await _dir()).path}/$name').exists();
+
   /// 删掉下载过的全部文件。清理缓存、退出登录时用。
   Future<void> clear() async {
     final dir = await _dir();

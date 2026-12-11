@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:open_filex/open_filex.dart';
@@ -11,6 +12,7 @@ import '../../l10n/l10n.dart';
 import '../../state/dependencies.dart';
 import '../../state/portal.dart';
 import '../../systems/portal/notice.dart';
+import '../../systems/public_downloads.dart';
 import '../async_view.dart';
 import '../format.dart';
 import '../browser/browser.dart';
@@ -172,11 +174,28 @@ class _AttachmentsState extends ConsumerState<_Attachments> {
     final l10n = L10n.of(context);
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final file = await ref.read(portalRepositoryProvider).downloadAttachment(
-        attachment,
-        noticeId: widget.detail.id,
-        index: index,
-      );
+      final (:file, :fresh) = await ref
+          .read(portalRepositoryProvider)
+          .downloadAttachment(
+            attachment,
+            noticeId: widget.detail.id,
+            index: index,
+          );
+      // 第一次下载时另存一份进系统「下载」，以后在文件管理器里也找得到；应用里这份
+      // 留作缓存，再点直接打开。另存失败不影响打开。
+      if (fresh) {
+        try {
+          final saved = await PublicDownloads.save(
+            file,
+            name: PublicDownloads.safeName(attachment.name),
+          );
+          if (saved != null) {
+            messenger.showRucSnackBar(l10n.webSavedToDownloads(saved.name));
+          }
+        } on PlatformException {
+          // 留在应用目录里照样能打开。
+        }
+      }
       final result = await OpenFilex.open(file.path);
       // 装不下这个格式时系统不会有任何反应，得自己说一声，否则看起来像没点上。
       if (result.type != ResultType.done) {

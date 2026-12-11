@@ -21,6 +21,8 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <!-- 助手的语音输入（record）。第一次按麦克风时才申请。 -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <!-- 安卓 9 及以下把下载的文件写进「下载」文件夹要它；10 起走 MediaStore，不需要。 -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28"/>
 
     <application
         android:label="RUCGo"

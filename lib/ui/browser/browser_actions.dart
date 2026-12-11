@@ -97,8 +97,8 @@ Future<void> _launch(BuildContext context, Uri url) async {
 
 /// 这次打开应用以来从网页里下载的文件，「下载」面板里列出来。
 ///
-/// 一般已经放进系统「下载」目录（[saved]），文件管理器里找得到；安卓 10 以下或
-/// 放不进去时留在应用自己的目录里（[file]），只能从这里打开。
+/// 一般已经放进系统「下载」目录（[saved]），文件管理器里找得到；安卓 9 及以下没给
+/// 存储权限、或放不进去时留在应用自己的目录里（[file]），只能从这里打开。
 class DownloadedFile {
   const DownloadedFile(this.name, this.host, {this.saved, this.file});
   final String name;
@@ -106,7 +106,7 @@ class DownloadedFile {
   final PublicDownload? saved;
   final File? file;
 
-  String get key => saved?.uri ?? file!.path;
+  String get key => saved?.key ?? file!.path;
 }
 
 final browserDownloadsProvider =
