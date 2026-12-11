@@ -24,6 +24,7 @@ import '../notices/open_notice.dart';
 import '../visitor/visitor_page.dart' show visitorStatusText;
 import 'action_cards.dart';
 import 'figure_view.dart';
+import 'place_view.dart';
 import 'result_cards.dart';
 
 /// 一个组件。[openTimetable] 给时间线标题行上的「课表」。
@@ -74,6 +75,7 @@ class ViewComponent extends StatelessWidget {
         RepairFillItem(:final card) => RepairFillView(card),
         TaskItem(:final card) => TaskCardView(card),
         final FigureItem figure => FigureView(item: figure, title: part.items.length == 1 ? part.title : null),
+        final PlaceItem place when part.items.length == 1 => PlaceView(item: place),
         BookedItem(:final booking) when part.layout != ViewLayout.timeline && part.items.length == 1 =>
           SpaceBookedView(SpaceBookedCard(booking)),
         _ => null,
@@ -120,6 +122,7 @@ class ViewComponent extends StatelessWidget {
         GradeItem(:final term) => term,
         NoticeItem() => l10n.assistantCardNotices,
         PageItem() => l10n.assistantCardSearchResults,
+        PlaceItem() => l10n.assistantCardPlaces,
         ReservationItem() || BookedItem() || SpaceItem() => l10n.assistantCardBooking,
         ActivityItem() => l10n.assistantCardActivities,
         VisitorItem() => l10n.assistantCardVisitor,
@@ -212,6 +215,7 @@ class ItemRow extends ConsumerWidget {
           onTap: () => openNotice(context, notice),
         ),
       PageItem(:final page) => _PageRow(page: page),
+      final PlaceItem place => PlaceRow(item: place),
       MatterItem(:final matter) => _Row(title: matter.name, meta: matter.departments.join(l10n.listSeparator)),
       ApplicationItem(:final application) =>
         _Row(title: application.name, meta: join([application.statusText, application.node])),

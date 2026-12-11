@@ -79,6 +79,7 @@ import 'evaluation.dart';
 import 'visitor.dart';
 import 'canteen.dart';
 import 'chat_history.dart';
+import 'places.dart';
 import 'sports.dart';
 import 'booking.dart';
 import 'dependencies.dart';
@@ -1168,6 +1169,7 @@ class AssistantChat extends Notifier<ChatState> {
       auth: ProviderAuthStore(ref),
       history: ref.read(hallHistoryProvider),
       taskId: id,
+      places: ref.read(placeSourceProvider),
     );
     final head = TaskCard(TaskHandle(task: found, store: store));
     final outcomes = {for (final e in log) if (e is TaskCardEntry) (e.of, e.index): e.outcome};
@@ -1232,6 +1234,7 @@ class AssistantChat extends Notifier<ChatState> {
       fillings: fillings,
       auth: ProviderAuthStore(ref),
       history: ref.read(hallHistoryProvider),
+      places: ref.read(placeSourceProvider),
     );
     final notes = ['这段对话是用户从对话记录里重新打开的。之前各问里的编号已失效，要用时重新查。'];
     final cards = latestCards(log);
@@ -1629,6 +1632,7 @@ class AssistantChat extends Notifier<ChatState> {
         tasks: ref.read(taskStoreProvider),
         taskId: task,
         images: images,
+        places: ref.read(placeSourceProvider),
       ),
     );
     final loop = AgentLoop(

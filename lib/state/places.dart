@@ -1,0 +1,48 @@
+/// 查地点用的：校内地点表与用户填的高德 Key。
+library;
+
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../agent/places/campus_places.dart';
+import 'assistant.dart' show secretStoreProvider;
+
+/// 安全存储里的键。高德 Key 由用户自己填，不打包开发者的：免费额度不够，也不合规。
+abstract final class AmapKeys {
+  static const key = 'amap.key';
+}
+
+/// 校内地点表，打包在应用里。
+final campusPlacesProvider = FutureProvider<CampusPlaces>(
+  (ref) async => CampusPlaces.parse(await rootBundle.loadString('assets/agent/campus_places.json')),
+  name: 'campusPlaces',
+);
+
+final amapKeyProvider = AsyncNotifierProvider<AmapKeyNotifier, String?>(AmapKeyNotifier.new, name: 'amapKey');
+
+class AmapKeyNotifier extends AsyncNotifier<String?> {
+  @override
+  Future<String?> build() async {
+    final key = await ref.watch(secretStoreProvider).read(AmapKeys.key);
+    return key == null || key.isEmpty ? null : key;
+  }
+
+  Future<void> save(String? key) async {
+    final value = key?.trim();
+    await ref.read(secretStoreProvider).write(AmapKeys.key, value);
+    state = AsyncData(value == null || value.isEmpty ? null : value);
+  }
+}
+
+/// 给 place_search 的：每次用时现取，设置里改了 Key 下一问就生效。
+final placeSourceProvider = Provider<PlaceSource>((ref) {
+  final secrets = ref.watch(secretStoreProvider);
+  final table = ref.watch(campusPlacesProvider.future);
+  return PlaceSource(
+    table: () => table,
+    amapKey: () async {
+      final key = await secrets.read(AmapKeys.key);
+      return key == null || key.isEmpty ? null : key;
+    },
+  );
+}, name: 'placeSource');

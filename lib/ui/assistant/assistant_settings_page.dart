@@ -11,17 +11,19 @@ import '../../l10n/l10n.dart';
 import '../../state/assistant.dart';
 import '../../state/authorization.dart';
 import '../../state/chat_history.dart';
+import '../../state/places.dart';
 import '../../state/tasks.dart';
 import '../../state/voice.dart';
 import '../async_view.dart';
 import '../settings/settings_widgets.dart';
+import 'amap_settings_page.dart';
 import 'assistant_model_page.dart';
 import 'assistant_voice_page.dart';
 import 'authorization_page.dart';
 import 'tasks_page.dart';
 import 'remi.dart';
 
-/// Remi 的设置总览：对话（模型、思考）、语音输入、记忆、授权，各自一行进下一级。
+/// Remi 的设置总览：对话（模型、思考）、语音输入、记忆、外部工具、授权，各自一行进下一级。
 ///
 /// 设置首页的「Remi」一行与对话页右上角、语音输入的提示都进这一页。这一页只读设置、
 /// 只改开关；改连接、改语音的页面各管各的字段，存的时候只写自己那几项。
@@ -143,6 +145,21 @@ class _Groups extends ConsumerWidget {
                 value: chatKeepName(l10n, chats.keep),
                 onTap: toggle,
               ),
+            ),
+          ],
+        ),
+        // 接在 Remi 外面的服务：现在只有高德地图，以后的 MCP 服务也放这一组。
+        SettingsGroup(
+          label: l10n.externalToolsGroup,
+          footer: l10n.externalToolsNote,
+          children: [
+            SettingsTile(
+              title: l10n.amapTitle,
+              value: switch (ref.watch(amapKeyProvider)) {
+                AsyncData(:final value) => value == null ? l10n.amapOff : l10n.amapOn,
+                _ => null,
+              },
+              onTap: () => push(AmapSettingsPage(initial: ref.read(amapKeyProvider).value)),
             ),
           ],
         ),

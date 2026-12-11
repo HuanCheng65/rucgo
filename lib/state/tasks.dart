@@ -36,6 +36,7 @@ import '../ui/assistant/assistant_labels.dart' show authNote, stepDone;
 import 'assistant.dart';
 import 'authorization.dart' show authLogProvider, authStoreProvider;
 import 'hall_history.dart';
+import 'places.dart';
 import 'dependencies.dart';
 import 'portal.dart';
 
@@ -301,6 +302,7 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
       words: task.instruction,
       taskId: task.id,
       images: images,
+      places: c.read(placeSourceProvider),
     ),
   );
   final loop = AgentLoop(

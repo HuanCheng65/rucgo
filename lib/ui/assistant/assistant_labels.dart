@@ -44,6 +44,8 @@ String stepDone(L10n l10n, StepTopic topic) => switch (topic) {
       CourseSearchTopic() => l10n.assistantStepCourseSearch,
       FinanceTopic() => l10n.assistantStepFinanceDone,
       CrowdTopic() => l10n.assistantStepCrowdDone,
+      PlaceSearchTopic(query: final String q) => l10n.assistantStepPlaceDone(q),
+      PlaceSearchTopic() => l10n.assistantStepPlace,
       ActivitySearchTopic(scope: 'scores') => l10n.assistantStepActivityScores,
       ActivitySearchTopic(scope: 'joined') => l10n.assistantStepActivityJoined,
       ActivitySearchTopic(query: final String q) => l10n.assistantStepActivitySearch(q),
@@ -200,6 +202,7 @@ String? _count(L10n l10n, DataKind kind, int n) => switch (kind) {
       DataKind.activities => l10n.assistantCountActivities(n),
       DataKind.visitorBookings => l10n.assistantCountVisitorBookings(n),
       DataKind.evaluationCourses => l10n.assistantCountEvaluationCourses(n),
+      DataKind.places => l10n.assistantCountPlaces(n),
       // 余额与电量只有一个数，数本身在结果卡上，摘要里写名字就够了。
       DataKind.balance || DataKind.power => kindName(l10n, kind),
     };
@@ -231,6 +234,7 @@ String kindName(L10n l10n, DataKind kind) => switch (kind) {
       DataKind.activities => l10n.assistantKindActivities,
       DataKind.visitorBookings => l10n.assistantKindVisitorBookings,
       DataKind.evaluationCourses => l10n.assistantKindEvaluationCourses,
+      DataKind.places => l10n.assistantKindPlaces,
     };
 
 /// 对话里一问没答完时写什么：模型服务的原话照样带上；应用自己出的错不把异常原文

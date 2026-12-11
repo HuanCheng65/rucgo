@@ -55,6 +55,9 @@ enum DataKind {
 
   /// 评教的课程。
   evaluationCourses,
+
+  /// 找到的地点。
+  places,
 }
 
 /// 一步在查什么，界面据此写「正在……」与完成后的那句话。
@@ -127,6 +130,13 @@ class FinanceTopic extends StepTopic {
 
 class CrowdTopic extends StepTopic {
   const CrowdTopic();
+}
+
+/// 找地方，[query] 是地点名或一类地方。
+class PlaceSearchTopic extends StepTopic {
+  const PlaceSearchTopic(this.query);
+
+  final String? query;
 }
 
 class SpacesTopic extends StepTopic {

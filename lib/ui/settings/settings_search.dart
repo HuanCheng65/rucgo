@@ -9,6 +9,7 @@ import '../../reminders/reminder_plan.dart';
 import '../../state/assistant.dart';
 import '../../state/authorization.dart';
 import '../../state/calendar_sync.dart';
+import '../../state/places.dart';
 import '../../state/reminders.dart';
 import '../../state/settings.dart';
 import '../../state/today_settings.dart';
@@ -16,6 +17,7 @@ import '../../state/voice.dart';
 import '../../systems/canteen/canteen.dart';
 import '../../systems/local_data.dart';
 import '../../voice/speech_client.dart';
+import '../assistant/amap_settings_page.dart';
 import '../assistant/assistant_model_page.dart';
 import '../assistant/assistant_settings_page.dart';
 import '../assistant/assistant_voice_page.dart';
@@ -78,6 +80,7 @@ List<SettingsEntry> settingsIndex(L10n l10n, T Function<T>(ProviderListenable<T>
   final chat = watch(assistantConfigProvider).value;
   final voice = watch(voiceConfigProvider).value;
   final authMode = watch(authSettingsProvider).value?.mode;
+  final amapKey = watch(amapKeyProvider).value;
 
   List<SettingsEntry> page(List<String> path, Widget Function() build, List<String> titles) =>
       [for (final t in titles) SettingsEntry(t, path, page: build)];
@@ -130,8 +133,10 @@ List<SettingsEntry> settingsIndex(L10n l10n, T Function<T>(ProviderListenable<T>
         l10n.assistantMemoryListTitle,
         l10n.chatSettingsSave,
         l10n.chatSettingsKeep,
+        l10n.amapTitle,
         l10n.authModeGroup,
       ]),
+      ...page([...remi, l10n.amapTitle], () => AmapSettingsPage(initial: amapKey), [l10n.amapKeyLabel, l10n.amapOpenConsole]),
       ...page([...remi, l10n.assistantSettingsModel], () => AssistantModelPage(initial: chat), [
         l10n.assistantSettingsProvider,
         l10n.assistantSettingsBaseUrl,

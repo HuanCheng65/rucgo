@@ -25,6 +25,7 @@ import '../systems/reserve/reserve.dart' show ReserveApproval;
 import '../systems/visitor/visitor.dart' show VisitorStatus;
 import 'actions.dart';
 import 'campus/session.dart';
+import 'places/campus_places.dart' show LngLat;
 import 'results.dart';
 
 // ---------------------------------------------------------------------------
@@ -211,6 +212,23 @@ class FigureItem extends ViewItem {
   final Uint8List bytes;
   final int width;
   final int height;
+}
+
+/// 一处地点（`pl_`）：校内地点表里的，或高德搜到的。卡片上有小地图（填了高德 Key 时）
+/// 和「在地图中打开」。
+class PlaceItem extends ViewItem {
+  const PlaceItem({required this.name, required this.location, this.kind, this.detail, this.tel, this.openToday});
+
+  final String name;
+  final LngLat location;
+
+  /// 什么地方：表里的分类（教学楼、宿舍）或高德的分类（打印店）。
+  final String? kind;
+
+  /// 一行附注：表里的备注、高德的地址、离最近的校门多远。
+  final String? detail;
+  final String? tel;
+  final String? openToday;
 }
 
 /// 办事大厅的一个事项。

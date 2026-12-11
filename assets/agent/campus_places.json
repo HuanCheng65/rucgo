@@ -1,0 +1,1582 @@
+{
+ "campus": "中国人民大学中关村校区（含北校区）",
+ "coordinates": "GCJ-02",
+ "places": [
+  {
+   "id": "mingde",
+   "name": "明德楼",
+   "aliases": [
+    "明德"
+   ],
+   "category": "教学楼",
+   "location": [
+    116.307839,
+    39.971811
+   ]
+  },
+  {
+   "id": "mingde_main",
+   "name": "明德主楼",
+   "category": "教学楼",
+   "location": [
+    116.307991,
+    39.971801
+   ],
+   "note": "在明德楼附近"
+  },
+  {
+   "id": "mingde_law",
+   "name": "明德法学楼",
+   "aliases": [
+    "法学楼"
+   ],
+   "category": "教学楼",
+   "location": [
+    116.30886,
+    39.971538
+   ],
+   "note": "在明德楼附近"
+  },
+  {
+   "id": "mingde_biz",
+   "name": "明德商学楼",
+   "aliases": [
+    "商学楼"
+   ],
+   "category": "教学楼",
+   "location": [
+    116.307282,
+    39.971367
+   ],
+   "note": "在明德楼附近"
+  },
+  {
+   "id": "mingde_intl",
+   "name": "明德国际楼",
+   "aliases": [
+    "国际楼"
+   ],
+   "category": "教学楼",
+   "location": [
+    116.307223,
+    39.972197
+   ],
+   "note": "在明德楼附近"
+  },
+  {
+   "id": "mingde_news",
+   "name": "明德新闻楼",
+   "aliases": [
+    "新闻楼"
+   ],
+   "category": "教学楼",
+   "location": [
+    116.308886,
+    39.97226
+   ],
+   "note": "在明德楼附近"
+  },
+  {
+   "id": "mingde_hall",
+   "name": "明德堂",
+   "category": "教学楼",
+   "location": [
+    116.308194,
+    39.972286
+   ]
+  },
+  {
+   "id": "renwen",
+   "name": "人文楼",
+   "category": "教学楼",
+   "location": [
+    116.313659,
+    39.969197
+   ]
+  },
+  {
+   "id": "gj1",
+   "name": "公共教学一楼",
+   "aliases": [
+    "公共教学1楼",
+    "公一",
+    "公教一"
+   ],
+   "category": "教学楼",
+   "location": [
+    116.316316,
+    39.968751
+   ]
+  },
+  {
+   "id": "gj2",
+   "name": "公共教学二楼",
+   "aliases": [
+    "公共教学2号楼",
+    "公二",
+    "公教二"
+   ],
+   "category": "教学楼",
+   "location": [
+    116.314964,
+    39.968712
+   ]
+  },
+  {
+   "id": "gj3",
+   "name": "公共教学三楼",
+   "aliases": [
+    "公共教学3号楼",
+    "公三",
+    "公教三"
+   ],
+   "category": "教学楼",
+   "location": [
+    116.313471,
+    39.968635
+   ]
+  },
+  {
+   "id": "gj4",
+   "name": "公共教学四楼",
+   "aliases": [
+    "公共教学4号楼",
+    "公四",
+    "公教四"
+   ],
+   "category": "教学楼",
+   "location": [
+    116.317121,
+    39.973615
+   ],
+   "note": "东北门东侧"
+  },
+  {
+   "id": "lide",
+   "name": "立德楼",
+   "category": "教学楼",
+   "location": [
+    116.319859,
+    39.968971
+   ],
+   "note": "高瓴人工智能楼北侧"
+  },
+  {
+   "id": "qiushi",
+   "name": "求是楼",
+   "category": "教学楼",
+   "location": [
+    116.3164,
+    39.969417
+   ]
+  },
+  {
+   "id": "xianjin",
+   "name": "贤进楼",
+   "category": "教学楼",
+   "location": [
+    116.30802,
+    39.970523
+   ]
+  },
+  {
+   "id": "chongde",
+   "name": "崇德楼",
+   "aliases": [
+    "崇德西楼",
+    "崇德东楼"
+   ],
+   "category": "教学楼",
+   "location": [
+    116.316209,
+    39.970421
+   ]
+  },
+  {
+   "id": "ligong",
+   "name": "理工楼",
+   "category": "教学楼",
+   "location": [
+    116.314576,
+    39.97072
+   ]
+  },
+  {
+   "id": "ligong_annex",
+   "name": "理工配楼",
+   "aliases": [
+    "理工楼配楼"
+   ],
+   "category": "教学楼",
+   "location": [
+    116.314111,
+    39.970891
+   ],
+   "note": "学生活动中心东侧"
+  },
+  {
+   "id": "info",
+   "name": "信息楼",
+   "category": "教学楼",
+   "location": [
+    116.314959,
+    39.973417
+   ],
+   "note": "东北门附近"
+  },
+  {
+   "id": "guoxue",
+   "name": "国学馆",
+   "category": "教学楼",
+   "location": [
+    116.314988,
+    39.972132
+   ]
+  },
+  {
+   "id": "yifu",
+   "name": "逸夫会议中心",
+   "aliases": [
+    "逸夫楼",
+    "逸夫会堂"
+   ],
+   "category": "教学楼",
+   "location": [
+    116.316196,
+    39.970175
+   ]
+  },
+  {
+   "id": "hillhouse_ai",
+   "name": "高瓴人工智能楼",
+   "aliases": [
+    "高瓴楼"
+   ],
+   "category": "教学楼",
+   "location": [
+    116.319863,
+    39.968786
+   ]
+  },
+  {
+   "id": "yuxian",
+   "name": "育贤楼",
+   "category": "教学楼",
+   "location": [
+    116.308591,
+    39.968334
+   ]
+  },
+  {
+   "id": "xuezhi",
+   "name": "学知楼",
+   "category": "教学楼",
+   "location": [
+    116.306563,
+    39.968848
+   ]
+  },
+  {
+   "id": "north_physics",
+   "name": "北校区物理楼",
+   "category": "教学楼",
+   "location": [
+    116.311608,
+    39.974292
+   ]
+  },
+  {
+   "id": "huixian",
+   "name": "汇贤大厦",
+   "aliases": [
+    "汇贤"
+   ],
+   "category": "办公楼",
+   "location": [
+    116.307842,
+    39.97025
+   ]
+  },
+  {
+   "id": "wenhua",
+   "name": "文化大厦",
+   "category": "办公楼",
+   "location": [
+    116.318816,
+    39.971154
+   ],
+   "note": "东门内侧；出版/书报资料中心在此"
+  },
+  {
+   "id": "grad_school",
+   "name": "研究生院",
+   "aliases": [
+    "研究生院楼"
+   ],
+   "category": "办公楼",
+   "location": [
+    116.316659,
+    39.970452
+   ]
+  },
+  {
+   "id": "student_affairs",
+   "name": "学生处",
+   "aliases": [
+    "党委学生工作部"
+   ],
+   "category": "办公楼",
+   "location": [
+    116.309412,
+    39.972371
+   ]
+  },
+  {
+   "id": "career",
+   "name": "招生就业处",
+   "aliases": [
+    "就业指导中心"
+   ],
+   "category": "办公楼",
+   "location": [
+    116.309412,
+    39.972371
+   ]
+  },
+  {
+   "id": "logistics",
+   "name": "综合保障部",
+   "category": "办公楼",
+   "location": [
+    116.312992,
+    39.971133
+   ]
+  },
+  {
+   "id": "psy",
+   "name": "心理健康教育与咨询中心",
+   "aliases": [
+    "心理中心"
+   ],
+   "category": "办公楼",
+   "location": [
+    116.312503,
+    39.971025
+   ]
+  },
+  {
+   "id": "library",
+   "name": "图书馆",
+   "aliases": [
+    "新图"
+   ],
+   "category": "其他",
+   "location": [
+    116.316129,
+    39.972046
+   ]
+  },
+  {
+   "id": "library_old",
+   "name": "图书馆旧址",
+   "aliases": [
+    "老图"
+   ],
+   "category": "其他",
+   "location": [
+    116.313195,
+    39.971122
+   ]
+  },
+  {
+   "id": "archives",
+   "name": "档案馆",
+   "category": "其他",
+   "location": [
+    116.314849,
+    39.969914
+   ]
+  },
+  {
+   "id": "museum",
+   "name": "博物馆",
+   "aliases": [
+    "校史馆"
+   ],
+   "category": "其他",
+   "location": [
+    116.313706,
+    39.970204
+   ]
+  },
+  {
+   "id": "rulun",
+   "name": "如论讲堂",
+   "aliases": [
+    "如论"
+   ],
+   "category": "场馆",
+   "location": [
+    116.308094,
+    39.972454
+   ]
+  },
+  {
+   "id": "sac",
+   "name": "学生活动中心",
+   "aliases": [
+    "学活"
+   ],
+   "category": "场馆",
+   "location": [
+    116.31315,
+    39.970955
+   ]
+  },
+  {
+   "id": "canteen_w",
+   "name": "西区食堂",
+   "aliases": [
+    "西区"
+   ],
+   "category": "食堂",
+   "location": [
+    116.307641,
+    39.969168
+   ]
+  },
+  {
+   "id": "canteen_e",
+   "name": "东区食堂",
+   "aliases": [
+    "东区"
+   ],
+   "category": "食堂",
+   "location": [
+    116.317261,
+    39.968839
+   ]
+  },
+  {
+   "id": "canteen_c",
+   "name": "中区食堂",
+   "aliases": [
+    "中区"
+   ],
+   "category": "食堂",
+   "location": [
+    116.315183,
+    39.971221
+   ]
+  },
+  {
+   "id": "canteen_n",
+   "name": "北区食堂",
+   "aliases": [
+    "北区"
+   ],
+   "category": "食堂",
+   "location": [
+    116.309383,
+    39.972495
+   ]
+  },
+  {
+   "id": "canteen_prof",
+   "name": "教授餐厅",
+   "category": "食堂",
+   "location": [
+    116.308237,
+    39.970271
+   ],
+   "note": "汇贤大厦B座2层"
+  },
+  {
+   "id": "canteen_intl",
+   "name": "留学生第一餐厅",
+   "aliases": [
+    "留学生餐厅"
+   ],
+   "category": "食堂",
+   "location": [
+    116.315532,
+    39.968186
+   ]
+  },
+  {
+   "id": "canteen_halal",
+   "name": "清真餐厅",
+   "aliases": [
+    "清真食堂"
+   ],
+   "category": "食堂",
+   "location": [
+    116.315183,
+    39.971221
+   ],
+   "note": "中区食堂一楼，坐标用中区食堂"
+  },
+  {
+   "id": "pinyuan",
+   "name": "品园",
+   "category": "宿舍",
+   "location": [
+    116.309002,
+    39.969515
+   ]
+  },
+  {
+   "id": "yiyuan",
+   "name": "宜园",
+   "category": "宿舍",
+   "location": [
+    116.309745,
+    39.971196
+   ]
+  },
+  {
+   "id": "zhixing",
+   "name": "知行",
+   "aliases": [
+    "知行楼"
+   ],
+   "category": "宿舍",
+   "location": [
+    116.310337,
+    39.972615
+   ]
+  },
+  {
+   "id": "jingyuan",
+   "name": "静园",
+   "category": "宿舍",
+   "location": [
+    116.312704,
+    39.972341
+   ]
+  },
+  {
+   "id": "linyuan",
+   "name": "林园",
+   "category": "宿舍",
+   "location": [
+    116.317443,
+    39.972129
+   ]
+  },
+  {
+   "id": "intl_dorm",
+   "name": "留学生公寓",
+   "category": "宿舍",
+   "location": [
+    116.315245,
+    39.968166
+   ]
+  },
+  {
+   "id": "lide_dorm",
+   "name": "立德公寓",
+   "category": "宿舍",
+   "location": [
+    116.319193,
+    39.968642
+   ]
+  },
+  {
+   "id": "gate_e",
+   "name": "东门",
+   "category": "校门",
+   "location": [
+    116.319522,
+    39.969685
+   ],
+   "note": "中关村大街一侧"
+  },
+  {
+   "id": "gate_w",
+   "name": "西门",
+   "category": "校门",
+   "location": [
+    116.307125,
+    39.970726
+   ]
+  },
+  {
+   "id": "gate_ne",
+   "name": "东北门",
+   "category": "校门",
+   "location": [
+    116.316706,
+    39.9736
+   ]
+  },
+  {
+   "id": "gate_sw",
+   "name": "西南门",
+   "aliases": [
+    "西2门"
+   ],
+   "category": "校门",
+   "location": [
+    116.307459,
+    39.968855
+   ],
+   "note": "也叫西2门"
+  },
+  {
+   "id": "gate_small_n",
+   "name": "小北门",
+   "aliases": [
+    "西北4门",
+    "西北门"
+   ],
+   "category": "校门",
+   "location": [
+    116.311059,
+    39.973131
+   ],
+   "note": "即西北4门"
+  },
+  {
+   "id": "century",
+   "name": "世纪馆",
+   "aliases": [
+    "体育馆"
+   ],
+   "category": "场馆",
+   "location": [
+    116.310788,
+    39.969628
+   ],
+   "note": "校内说体育馆一般指这里"
+  },
+  {
+   "id": "century_badminton",
+   "name": "世纪馆羽毛球馆",
+   "category": "场馆",
+   "location": [
+    116.311096,
+    39.969406
+   ]
+  },
+  {
+   "id": "pool",
+   "name": "游泳馆",
+   "category": "场馆",
+   "location": [
+    116.312569,
+    39.967876
+   ]
+  },
+  {
+   "id": "track",
+   "name": "运动场",
+   "aliases": [
+    "田径场",
+    "操场"
+   ],
+   "category": "场馆",
+   "location": [
+    116.31202,
+    39.969533
+   ]
+  },
+  {
+   "id": "football",
+   "name": "足球场",
+   "category": "场馆",
+   "location": [
+    116.315814,
+    39.973166
+   ],
+   "note": "北侧，信息学院旁"
+  },
+  {
+   "id": "tennis",
+   "name": "网球场",
+   "category": "场馆",
+   "location": [
+    116.312245,
+    39.968388
+   ]
+  },
+  {
+   "id": "basketball",
+   "name": "篮球场",
+   "category": "场馆",
+   "location": [
+    116.310017,
+    39.969553
+   ]
+  },
+  {
+   "id": "taekwondo",
+   "name": "跆拳道馆",
+   "category": "场馆",
+   "location": [
+    116.318093,
+    39.968998
+   ]
+  },
+  {
+   "id": "hospital",
+   "name": "校医院",
+   "aliases": [
+    "中国人民大学医院",
+    "人大医院"
+   ],
+   "category": "医疗",
+   "location": [
+    116.311385,
+    39.967692
+   ]
+  },
+  {
+   "id": "hospital_er",
+   "name": "校医院急诊",
+   "category": "医疗",
+   "location": [
+    116.31166,
+    39.96771
+   ]
+  },
+  {
+   "id": "express",
+   "name": "校园快递服务中心",
+   "aliases": [
+    "快递站"
+   ],
+   "category": "生活服务",
+   "location": [
+    116.310075,
+    39.973025
+   ]
+  },
+  {
+   "id": "icbc",
+   "name": "工商银行人民大学支行",
+   "aliases": [
+    "工行"
+   ],
+   "category": "生活服务",
+   "location": [
+    116.3074,
+    39.970423
+   ]
+  },
+  {
+   "id": "boc",
+   "name": "中国银行人大支行",
+   "aliases": [
+    "中行"
+   ],
+   "category": "生活服务",
+   "location": [
+    116.319001,
+    39.971235
+   ]
+  },
+  {
+   "id": "service_hall",
+   "name": "综合服务大厅",
+   "aliases": [
+    "综合服务中心",
+    "学生服务中心",
+    "学生服务大厅",
+    "校园卡服务中心",
+    "卡务中心"
+   ],
+   "category": "生活服务",
+   "location": [
+    116.316447,
+    39.970816
+   ],
+   "note": "校园卡等多项学生业务集中在这里办，校内没有单独的校园卡服务中心"
+  },
+  {
+   "id": "zitengyuan",
+   "name": "紫藤园学生服务区",
+   "aliases": [
+    "紫藤园"
+   ],
+   "category": "生活服务",
+   "location": [
+    116.318418,
+    39.970471
+   ]
+  },
+  {
+   "id": "pinyuan_service",
+   "name": "品园大学生服务区",
+   "category": "生活服务",
+   "location": [
+    116.309459,
+    39.968447
+   ]
+  },
+  {
+   "id": "mingde_square",
+   "name": "明德广场",
+   "category": "其他",
+   "location": [
+    116.308126,
+    39.971433
+   ]
+  },
+  {
+   "id": "confucius",
+   "name": "孔子像",
+   "category": "其他",
+   "location": [
+    116.31313,
+    39.969738
+   ]
+  },
+  {
+   "id": "baijialang",
+   "name": "百家廊",
+   "category": "其他",
+   "location": [
+    116.311114,
+    39.970822
+   ]
+  },
+  {
+   "id": "north_campus",
+   "name": "北校区",
+   "category": "其他",
+   "location": [
+    116.310932,
+    39.974299
+   ],
+   "note": "人民大学北路北侧，海淀南路24号"
+  },
+  {
+   "id": "metro",
+   "name": "地铁人民大学站A1口",
+   "aliases": [
+    "人大地铁站"
+   ],
+   "category": "其他",
+   "location": [
+    116.320461,
+    39.968036
+   ],
+   "note": "4号线，东门南侧"
+  },
+  {
+   "id": "bus_e",
+   "name": "人民大学公交站",
+   "category": "其他",
+   "location": [
+    116.319748,
+    39.97047
+   ],
+   "note": "东门外中关村大街"
+  },
+  {
+   "id": "bus_w",
+   "name": "人民大学西门公交站",
+   "category": "其他",
+   "location": [
+    116.306783,
+    39.971487
+   ],
+   "note": "西门外苏州街"
+  },
+  {
+   "id": "pinyuan_1",
+   "name": "品园1号楼",
+   "aliases": [
+    "品园1楼"
+   ],
+   "category": "宿舍",
+   "parent": "pinyuan",
+   "location": [
+    116.308164,
+    39.968623
+   ]
+  },
+  {
+   "id": "pinyuan_2",
+   "name": "品园2号楼",
+   "aliases": [
+    "品园2楼"
+   ],
+   "category": "宿舍",
+   "parent": "pinyuan",
+   "location": [
+    116.309019,
+    39.968699
+   ]
+  },
+  {
+   "id": "pinyuan_3",
+   "name": "品园3号楼",
+   "aliases": [
+    "品园3楼"
+   ],
+   "category": "宿舍",
+   "parent": "pinyuan",
+   "location": [
+    116.308988,
+    39.969169
+   ]
+  },
+  {
+   "id": "pinyuan_4",
+   "name": "品园4号楼",
+   "aliases": [
+    "品园4楼"
+   ],
+   "category": "宿舍",
+   "parent": "pinyuan",
+   "location": [
+    116.308869,
+    39.969693
+   ]
+  },
+  {
+   "id": "pinyuan_5",
+   "name": "品园5号楼",
+   "aliases": [
+    "品园5楼"
+   ],
+   "category": "宿舍",
+   "parent": "pinyuan",
+   "location": [
+    116.308922,
+    39.970109
+   ]
+  },
+  {
+   "id": "pinyuan_6",
+   "name": "品园6号楼",
+   "aliases": [
+    "品园6楼"
+   ],
+   "category": "宿舍",
+   "parent": "pinyuan",
+   "location": [
+    116.310031,
+    39.968796
+   ]
+  },
+  {
+   "id": "yiyuan_1",
+   "name": "宜园1号楼",
+   "aliases": [
+    "宜园1楼"
+   ],
+   "category": "宿舍",
+   "parent": "yiyuan",
+   "location": [
+    116.309867,
+    39.971231
+   ]
+  },
+  {
+   "id": "yiyuan_2",
+   "name": "宜园2号楼",
+   "aliases": [
+    "宜园2楼"
+   ],
+   "category": "宿舍",
+   "parent": "yiyuan",
+   "location": [
+    116.309543,
+    39.971494
+   ]
+  },
+  {
+   "id": "yiyuan_3",
+   "name": "宜园3号楼",
+   "aliases": [
+    "宜园3楼"
+   ],
+   "category": "宿舍",
+   "parent": "yiyuan",
+   "location": [
+    116.310017,
+    39.971514
+   ]
+  },
+  {
+   "id": "yiyuan_5",
+   "name": "宜园5号楼",
+   "aliases": [
+    "宜园5楼"
+   ],
+   "category": "宿舍",
+   "parent": "yiyuan",
+   "location": [
+    116.30882,
+    39.971213
+   ]
+  },
+  {
+   "id": "zhixing_1",
+   "name": "知行1号楼",
+   "aliases": [
+    "知行1楼"
+   ],
+   "category": "宿舍",
+   "parent": "zhixing",
+   "location": [
+    116.310696,
+    39.972401
+   ]
+  },
+  {
+   "id": "zhixing_2",
+   "name": "知行2号楼",
+   "aliases": [
+    "知行2楼"
+   ],
+   "category": "宿舍",
+   "parent": "zhixing",
+   "location": [
+    116.309959,
+    39.972328
+   ]
+  },
+  {
+   "id": "zhixing_3",
+   "name": "知行3号楼",
+   "aliases": [
+    "知行3楼"
+   ],
+   "category": "宿舍",
+   "parent": "zhixing",
+   "location": [
+    116.310877,
+    39.972892
+   ]
+  },
+  {
+   "id": "zhixing_4",
+   "name": "知行4号楼",
+   "aliases": [
+    "知行4楼"
+   ],
+   "category": "宿舍",
+   "parent": "zhixing",
+   "location": [
+    116.310324,
+    39.972819
+   ]
+  },
+  {
+   "id": "zhixing_5",
+   "name": "知行5号楼",
+   "aliases": [
+    "知行5楼"
+   ],
+   "category": "宿舍",
+   "parent": "zhixing",
+   "location": [
+    116.309849,
+    39.972727
+   ]
+  },
+  {
+   "id": "dongfeng_1",
+   "name": "东风1号楼",
+   "aliases": [
+    "东风1楼"
+   ],
+   "category": "宿舍",
+   "location": [
+    116.315192,
+    39.968144
+   ]
+  },
+  {
+   "id": "dongfeng_2",
+   "name": "东风2号楼",
+   "aliases": [
+    "东风2楼"
+   ],
+   "category": "宿舍",
+   "location": [
+    116.314477,
+    39.968219
+   ]
+  },
+  {
+   "id": "dongfeng_3",
+   "name": "东风3号楼",
+   "aliases": [
+    "东风3楼"
+   ],
+   "category": "宿舍",
+   "location": [
+    116.318264,
+    39.968462
+   ]
+  },
+  {
+   "id": "dongfeng_6",
+   "name": "东风6号楼",
+   "aliases": [
+    "东风6楼"
+   ],
+   "category": "宿舍",
+   "location": [
+    116.318971,
+    39.970155
+   ]
+  },
+  {
+   "id": "dongfeng_7",
+   "name": "东风7号楼",
+   "aliases": [
+    "东风7楼"
+   ],
+   "category": "宿舍",
+   "location": [
+    116.318579,
+    39.970587
+   ]
+  },
+  {
+   "id": "hong_1",
+   "name": "红1号楼",
+   "aliases": [
+    "红1楼"
+   ],
+   "category": "宿舍",
+   "location": [
+    116.317915,
+    39.970279
+   ]
+  },
+  {
+   "id": "hong_2",
+   "name": "红2号楼",
+   "aliases": [
+    "红2楼"
+   ],
+   "category": "宿舍",
+   "location": [
+    116.31781,
+    39.970757
+   ]
+  },
+  {
+   "id": "hong_3",
+   "name": "红3号楼",
+   "aliases": [
+    "红3楼"
+   ],
+   "category": "宿舍",
+   "location": [
+    116.317705,
+    39.971219
+   ]
+  },
+  {
+   "id": "jingyuan_1",
+   "name": "静园1号楼",
+   "aliases": [
+    "静园1楼"
+   ],
+   "category": "宿舍",
+   "parent": "jingyuan",
+   "location": [
+    116.313594,
+    39.971497
+   ]
+  },
+  {
+   "id": "jingyuan_2",
+   "name": "静园2号楼",
+   "aliases": [
+    "静园2楼"
+   ],
+   "category": "宿舍",
+   "parent": "jingyuan",
+   "location": [
+    116.313458,
+    39.97177
+   ]
+  },
+  {
+   "id": "jingyuan_3",
+   "name": "静园3号楼",
+   "aliases": [
+    "静园3楼"
+   ],
+   "category": "宿舍",
+   "parent": "jingyuan",
+   "location": [
+    116.313355,
+    39.972096
+   ]
+  },
+  {
+   "id": "jingyuan_4",
+   "name": "静园4号楼",
+   "aliases": [
+    "静园4楼"
+   ],
+   "category": "宿舍",
+   "parent": "jingyuan",
+   "location": [
+    116.313322,
+    39.972341
+   ]
+  },
+  {
+   "id": "jingyuan_7",
+   "name": "静园7号楼",
+   "aliases": [
+    "静园7楼"
+   ],
+   "category": "宿舍",
+   "parent": "jingyuan",
+   "location": [
+    116.314151,
+    39.973358
+   ]
+  },
+  {
+   "id": "jingyuan_8",
+   "name": "静园8号楼",
+   "aliases": [
+    "静园8楼"
+   ],
+   "category": "宿舍",
+   "parent": "jingyuan",
+   "location": [
+    116.312754,
+    39.971435
+   ]
+  },
+  {
+   "id": "jingyuan_9",
+   "name": "静园9号楼",
+   "aliases": [
+    "静园9楼"
+   ],
+   "category": "宿舍",
+   "parent": "jingyuan",
+   "location": [
+    116.312632,
+    39.971731
+   ]
+  },
+  {
+   "id": "jingyuan_10",
+   "name": "静园10号楼",
+   "aliases": [
+    "静园10楼"
+   ],
+   "category": "宿舍",
+   "parent": "jingyuan",
+   "location": [
+    116.31262,
+    39.972016
+   ]
+  },
+  {
+   "id": "jingyuan_12",
+   "name": "静园12号楼",
+   "aliases": [
+    "静园12楼"
+   ],
+   "category": "宿舍",
+   "parent": "jingyuan",
+   "location": [
+    116.312643,
+    39.97268
+   ]
+  },
+  {
+   "id": "jingyuan_14",
+   "name": "静园14号楼",
+   "aliases": [
+    "静园14楼"
+   ],
+   "category": "宿舍",
+   "parent": "jingyuan",
+   "location": [
+    116.312767,
+    39.97327
+   ]
+  },
+  {
+   "id": "jingyuan_15",
+   "name": "静园15号楼",
+   "aliases": [
+    "静园15楼"
+   ],
+   "category": "宿舍",
+   "parent": "jingyuan",
+   "location": [
+    116.311924,
+    39.971389
+   ]
+  },
+  {
+   "id": "jingyuan_16",
+   "name": "静园16号楼",
+   "aliases": [
+    "静园16楼"
+   ],
+   "category": "宿舍",
+   "parent": "jingyuan",
+   "location": [
+    116.311874,
+    39.97168
+   ]
+  },
+  {
+   "id": "jingyuan_17",
+   "name": "静园17号楼",
+   "aliases": [
+    "静园17楼"
+   ],
+   "category": "宿舍",
+   "parent": "jingyuan",
+   "location": [
+    116.311803,
+    39.971947
+   ]
+  },
+  {
+   "id": "jingyuan_18",
+   "name": "静园18号楼",
+   "aliases": [
+    "静园18楼"
+   ],
+   "category": "宿舍",
+   "parent": "jingyuan",
+   "location": [
+    116.311767,
+    39.972274
+   ]
+  },
+  {
+   "id": "jingyuan_19",
+   "name": "静园19号楼",
+   "aliases": [
+    "静园19楼"
+   ],
+   "category": "宿舍",
+   "parent": "jingyuan",
+   "location": [
+    116.311721,
+    39.972626
+   ]
+  },
+  {
+   "id": "jingyuan_20",
+   "name": "静园20号楼",
+   "aliases": [
+    "静园20楼"
+   ],
+   "category": "宿舍",
+   "parent": "jingyuan",
+   "location": [
+    116.311696,
+    39.972889
+   ]
+  },
+  {
+   "id": "jingyuan_22",
+   "name": "静园22号楼",
+   "aliases": [
+    "静园22楼"
+   ],
+   "category": "宿舍",
+   "parent": "jingyuan",
+   "location": [
+    116.310734,
+    39.972168
+   ]
+  },
+  {
+   "id": "jingyuan_5",
+   "name": "静园5号楼",
+   "aliases": [
+    "静园5楼"
+   ],
+   "category": "宿舍",
+   "parent": "jingyuan",
+   "location": [
+    116.313351,
+    39.972731
+   ]
+  },
+  {
+   "id": "linyuan_1",
+   "name": "林园1号楼",
+   "aliases": [
+    "林园1楼"
+   ],
+   "category": "宿舍",
+   "parent": "linyuan",
+   "location": [
+    116.317509,
+    39.971633
+   ]
+  },
+  {
+   "id": "linyuan_2",
+   "name": "林园2号楼",
+   "aliases": [
+    "林园2楼"
+   ],
+   "category": "宿舍",
+   "parent": "linyuan",
+   "location": [
+    116.317435,
+    39.97199
+   ]
+  },
+  {
+   "id": "linyuan_3",
+   "name": "林园3号楼",
+   "aliases": [
+    "林园3楼"
+   ],
+   "category": "宿舍",
+   "parent": "linyuan",
+   "location": [
+    116.317398,
+    39.972355
+   ]
+  },
+  {
+   "id": "linyuan_4",
+   "name": "林园4号楼",
+   "aliases": [
+    "林园4楼"
+   ],
+   "category": "宿舍",
+   "parent": "linyuan",
+   "location": [
+    116.317362,
+    39.972644
+   ]
+  },
+  {
+   "id": "linyuan_12",
+   "name": "林园12号楼",
+   "aliases": [
+    "林园12楼"
+   ],
+   "category": "宿舍",
+   "parent": "linyuan",
+   "location": [
+    116.315245,
+    39.972803
+   ]
+  },
+  {
+   "id": "linyuan_5",
+   "name": "林园5号楼",
+   "aliases": [
+    "林园5楼"
+   ],
+   "category": "宿舍",
+   "parent": "linyuan",
+   "location": [
+    116.316315,
+    39.971909
+   ]
+  },
+  {
+   "id": "linyuan_9",
+   "name": "林园9号楼",
+   "aliases": [
+    "林园9楼"
+   ],
+   "category": "宿舍",
+   "parent": "linyuan",
+   "location": [
+    116.315348,
+    39.971976
+   ]
+  },
+  {
+   "id": "linyuan_11",
+   "name": "林园11号楼",
+   "aliases": [
+    "林园11楼"
+   ],
+   "category": "宿舍",
+   "parent": "linyuan",
+   "location": [
+    116.314996,
+    39.972455
+   ]
+  },
+  {
+   "id": "beiyuan_1",
+   "name": "北园1号楼",
+   "aliases": [
+    "北园1楼"
+   ],
+   "category": "宿舍",
+   "parent": "north_campus",
+   "location": [
+    116.310372,
+    39.973518
+   ]
+  },
+  {
+   "id": "beiyuan_2",
+   "name": "北园2号楼",
+   "aliases": [
+    "北园2楼"
+   ],
+   "category": "宿舍",
+   "parent": "north_campus",
+   "location": [
+    116.311567,
+    39.973893
+   ]
+  },
+  {
+   "id": "beiyuan_4",
+   "name": "北园4号楼",
+   "aliases": [
+    "北园4楼"
+   ],
+   "category": "宿舍",
+   "parent": "north_campus",
+   "location": [
+    116.311374,
+    39.974769
+   ]
+  },
+  {
+   "id": "beiyuan_5",
+   "name": "北园5号楼",
+   "aliases": [
+    "北园5楼"
+   ],
+   "category": "宿舍",
+   "parent": "north_campus",
+   "location": [
+    116.31037,
+    39.974761
+   ]
+  },
+  {
+   "id": "beiyuan_6",
+   "name": "北园6号楼",
+   "aliases": [
+    "北园6楼"
+   ],
+   "category": "宿舍",
+   "parent": "north_campus",
+   "location": [
+    116.310029,
+    39.974169
+   ]
+  }
+ ]
+}

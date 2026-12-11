@@ -19,6 +19,8 @@ import 'chat.dart';
 import 'chat_store.dart';
 import 'hall_filling.dart';
 import 'memory.dart';
+import 'places/amap.dart';
+import 'places/campus_places.dart';
 import 'repair_filling.dart';
 import 'results.dart';
 import 'tasks/task.dart' show UserWords;
@@ -108,7 +110,10 @@ class ToolContext {
     this.words = const [],
     this.taskId,
     this.images,
-  })  : fillings = fillings ?? HallFillings(),
+    this.places,
+    AmapClient Function(String key)? amapClient,
+  })  : _amapClient = amapClient ?? AmapClient.new,
+        fillings = fillings ?? HallFillings(),
         repairs = repairs ?? RepairFillings(),
         tasks = tasks ?? MemoryTaskStore(),
         campus = campus ?? CampusSession(),
@@ -155,6 +160,14 @@ class ToolContext {
 
   /// 当前模型能不能看图。为空时当作看不了：工具不去取图。
   final ImageSupport? images;
+
+  /// 校内地点表与高德 Key，place_search 用。为空时查不了地点。
+  final PlaceSource? places;
+
+  final AmapClient Function(String key) _amapClient;
+
+  /// 用 [key] 调高德的客户端。测试里换成假的。
+  AmapClient amap(String key) => _amapClient(key);
 
   final DateTime now;
 
