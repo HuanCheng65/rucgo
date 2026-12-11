@@ -23,6 +23,7 @@ import '../browser/browser.dart';
 import '../notices/open_notice.dart';
 import '../visitor/visitor_page.dart' show visitorStatusText;
 import 'action_cards.dart';
+import 'figure_view.dart';
 import 'result_cards.dart';
 
 /// 一个组件。[openTimetable] 给时间线标题行上的「课表」。
@@ -72,6 +73,7 @@ class ViewComponent extends StatelessWidget {
         ActionResultItem(:final card) => ActionResultView(card),
         RepairFillItem(:final card) => RepairFillView(card),
         TaskItem(:final card) => TaskCardView(card),
+        final FigureItem figure => FigureView(item: figure, title: part.items.length == 1 ? part.title : null),
         BookedItem(:final booking) when part.layout != ViewLayout.timeline && part.items.length == 1 =>
           SpaceBookedView(SpaceBookedCard(booking)),
         _ => null,
@@ -221,7 +223,8 @@ class ItemRow extends ConsumerWidget {
       PendingActionItem() ||
       ActionResultItem() ||
       RepairFillItem() ||
-      TaskItem() =>
+      TaskItem() ||
+      FigureItem() =>
         const SizedBox.shrink(),
     };
   }

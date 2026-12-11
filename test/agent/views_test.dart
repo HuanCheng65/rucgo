@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/actions.dart';
 import 'package:rucgo/agent/results.dart';
@@ -126,6 +128,34 @@ void main() {
       const listed = ReservationItem(place: '图书馆 · B305', status: '已预约');
       expect(mergeItems({'bk_1': booked}, {'bk_1': listed})['bk_1'], booked);
       expect(mergeItems({'bk_1': listed}, {'bk_1': booked})['bk_1'], booked);
+    });
+
+    test('<figure> 只放看过的图：没看过的（只是链接）和别的数据丢掉；说明照写', () {
+      final seen = FigureItem(
+        image: CampusImage(url: Uri.parse('http://www.ruc.edu.cn/a.jpg'), label: '', source: '交通指南', page: Uri.parse('http://www.ruc.edu.cn/jt.htm')),
+        bytes: Uint8List(4),
+        width: 3509,
+        height: 2481,
+      );
+      final unseen = PageItem(CampusPage(url: Uri.parse('http://www.ruc.edu.cn/logo.png'), title: 'logo'));
+      final c1 = _course('高级计算机网络', 8);
+      final items = <String, ViewItem>{'img_1': seen, 'img_2': unseen, 'c_1': c1};
+      final layout = layoutAnswer('校医院在校园西侧。\n<figure title="校园全景图，标红处为校医院" refs="img_1 img_2 c_1"/>',
+          lookup: (id) => items[id], own: const []);
+      final part = layout.parts.whereType<ComponentPart>().single;
+      expect(part.title, '校园全景图，标红处为校医院');
+      expect(part.items, [seen]);
+      // 只有没看过的图：整个丢掉，不留空卡。
+      final none = layoutAnswer('<figure refs="img_2"/>', lookup: (id) => items[id], own: const []);
+      expect(none.parts.whereType<ComponentPart>(), isEmpty);
+      // 看过的图写进别的排布也照样画成图。
+      expect(layoutAnswer('<group refs="img_1"/>', lookup: (id) => items[id], own: const []).parts.whereType<ComponentPart>().single.items,
+          [seen]);
+      // 图打开的是所在页面。
+      expect((pageOf(seen) as WebLink).url, Uri.parse('http://www.ruc.edu.cn/jt.htm'));
+      // 流式输出时半截 <figure 先不露出来。
+      expect(splitAnswer('看图：\n<figu', streaming: true).whereType<TagSegment>(), isEmpty);
+      expect(_shape(splitAnswer('看图：\n<figu', streaming: true)), ['看图：']);
     });
 
     test('默认写法', () {

@@ -578,7 +578,13 @@ void main() {
       expect(shots.first.source, '寒假放假安排');
       expect(shots.first.piece, '第 1/3 段');
       expect(img.decodeJpg(shots.first.jpeg)!.width, 800);
-      expect(run.output!.items['img_1'], isA<PageItem>());
+      // 看过的图能放进回答：交给界面的是原图，带所在页面与来源。
+      final figure = run.output!.items['img_1'] as FigureItem;
+      expect(figure.bytes, png);
+      expect((figure.width, figure.height), (800, 4000));
+      expect(figure.image.source, '寒假放假安排');
+      expect(figure.image.page, isNotNull);
+      expect(out['figure'], contains('<figure'));
       expect(s.box.topic(const ToolCall(id: 'r', name: 'campus_read', arguments: '{"target":"img_1"}')),
           isA<CampusImageTopic>().having((t) => t.title, 'title', 'a'));
     });
@@ -600,6 +606,8 @@ void main() {
       expect(page['content'], contains('[图 img_2 real]'));
       final inline = await s.box.run(const ToolCall(id: 'a', name: 'campus_read', arguments: '{"target":"img_1"}'));
       expect(inline.output!.images, hasLength(1));
+      // 写在页面里的图没有地址，照样能放进回答。
+      expect(inline.output!.items['img_1'], isA<FigureItem>());
       final lazy = await s.box.run(const ToolCall(id: 'b', name: 'campus_read', arguments: '{"target":"img_2"}'));
       expect(lazy.output!.images, hasLength(1));
       expect(s.fetched.map((u) => u.path), isNot(contains('/s.gif')));

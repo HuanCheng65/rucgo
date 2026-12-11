@@ -36,15 +36,16 @@ class CampusBlock {
   final String label;
 }
 
-/// 读过的页面里的一张图（`img_`）。[source] 是所在页面的标题。
+/// 读过的页面里的一张图（`img_`）。[source] 是所在页面的标题，[page] 是所在页面的地址。
 class CampusImage {
-  const CampusImage({required this.url, required this.label, this.source});
+  const CampusImage({required this.url, required this.label, this.source, this.page});
 
   final Uri url;
 
   /// 说明文字或文件名，可能为空。
   final String label;
   final String? source;
+  final Uri? page;
 }
 
 /// 取回来的一份内容：最终地址、类型与原始字节。

@@ -17,6 +17,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:typed_data';
 
 import '../systems/hall/hall.dart';
 import '../systems/portal/notice.dart';
@@ -200,6 +201,18 @@ class PageItem extends ViewItem {
   final CampusPage page;
 }
 
+/// 助手看过的一张图（`img_`），可以用 `<figure>` 放进回答。[bytes] 是原图，宽高是原图的。
+/// 只有看过（附给了模型）的图才有这一条：没看过的只是一个链接（[PageItem]），放不进
+/// 回答，免得把校徽、横幅这类图放上来。
+class FigureItem extends ViewItem {
+  const FigureItem({required this.image, required this.bytes, required this.width, required this.height});
+
+  final CampusImage image;
+  final Uint8List bytes;
+  final int width;
+  final int height;
+}
+
 /// 办事大厅的一个事项。
 class MatterItem extends ViewItem {
   const MatterItem(this.matter);
@@ -357,11 +370,14 @@ enum ViewLayout {
 
 /// 回答里的一个组件标签，编号原样保留，查不到的在排版时丢掉。
 class ViewTag {
-  const ViewTag({required this.layout, required this.title, required this.refs});
+  const ViewTag({required this.layout, required this.title, required this.refs, this.figure = false});
 
   final ViewLayout layout;
   final String? title;
   final List<String> refs;
+
+  /// `<figure>`：只放看过的图，别的编号丢掉。
+  final bool figure;
 }
 
 /// 回答里的一个入口标签：按编号（[refs]）给数据对应的页面，或按 [to] 给 App 里的
@@ -401,9 +417,9 @@ class OpenSegment extends AnswerSegment {
 
 final _names = {for (final l in ViewLayout.values) l.name: l};
 
-/// 认得的标签名：四种排布、入口，以及入口的旧写法 `app_open`（以前是一个工具，模型
+/// 认得的标签名：四种排布、图、入口，以及入口的旧写法 `app_open`（以前是一个工具，模型
 /// 有时照着写成文字）。
-final _known = {..._names.keys, 'open', 'app_open'};
+final _known = {..._names.keys, 'figure', 'open', 'app_open'};
 
 /// 一整行是一个自闭合标签：`<名字 属性…/>`，前后可以有空白。
 final _tagLine = RegExp(r'^\s*<([a-z][a-z_]*)((?:\s+[a-z_]+\s*=\s*"[^"]*")*)\s*/?>\s*$');
@@ -443,6 +459,13 @@ AnswerSegment? _segment(String name, Map<String, String> attributes) {
       title: title == null || title.isEmpty ? null : title,
       refs: _refList(attributes['refs']),
     ));
+  }
+  // 图：照分组排，只收看过的图（[FigureItem]），见 [layoutAnswer]。
+  if (name == 'figure') {
+    final title = attributes['title']?.trim();
+    final refs = _refList(attributes['refs'] ?? attributes['ref']);
+    if (refs.isEmpty) return null;
+    return TagSegment(ViewTag(layout: ViewLayout.group, title: title == null || title.isEmpty ? null : title, refs: refs, figure: true));
   }
   if (name == 'open') {
     final to = attributes['to']?.trim();
@@ -625,6 +648,7 @@ Object _identity(ViewItem item) => switch (item) {
 AppLink? pageOf(ViewItem item) => switch (item) {
       NoticeItem(:final notice) => NoticeLink(notice),
       PageItem(:final page) => WebLink(page.url, page.title),
+      FigureItem(:final image) => WebLink(image.page ?? image.url, image.source ?? image.label),
       MatterItem(:final matter) => MatterLink(matter),
       SpaceItem(:final page) => page,
       _ => null,
@@ -699,6 +723,7 @@ AnswerLayout layoutAnswer(
         for (final id in tag.refs) {
           final found = lookup(id);
           if (found == null) continue;
+          if (tag.figure && found is! FigureItem) continue;
           final item = current(found);
           if (!placed.add(_identity(item))) continue;
           items.add(item);
