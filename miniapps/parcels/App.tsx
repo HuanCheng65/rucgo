@@ -1,7 +1,7 @@
 // 取快递：读取件短信，新到的发一条通知，到期当天提醒。
 // 取完一般不会再来短信，所以「已取」靠人点（通知上就有按钮）；忘了点的，过截止一天、
 // 或没写截止放了 7 天，算进历史。
-import { persisted, sms, channels, notifications, tile, clipboard, days, by, useState } from 'rucgo';
+import { persisted, sms, channels, notifications, tile, view, action, s, clipboard, days, by, useState } from 'rucgo';
 import { Page, Section, Row, Chips, Message, Field, Box, Stack, Text, Tile, Stat, List, Line } from 'rucgo/ui';
 import { parseSms, KEYWORDS, type Parsed } from './parse.ts';
 
@@ -116,6 +116,21 @@ tile(({ w, h }) => {
     </Tile>
   );
 });
+
+// ---------------------------------------------------------------- 对外接口
+
+// 只有 view / action 包过的才公开：别的应用 import { waiting, pick } from 'app:parcels'。
+export const waiting = view(
+  () => pending().map(({ code, station, deadline }) => ({ code, station, deadline })),
+  {
+    describe: '待取快递',
+    type: s.list({ code: s.string(), station: s.string().optional(), deadline: s.date().optional() }),
+  },
+);
+
+export const markPicked = action({ describe: '将快递标为已取', input: s.string('取件码') }, (code) =>
+  parcels.filter((p) => p.status === 'todo' && p.code === code).forEach(pick),
+);
 
 // ---------------------------------------------------------------- 页面
 

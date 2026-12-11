@@ -72,7 +72,8 @@ class TileStore {
 
   Future<void> write(String caller, Map<String, Object?> sizes) async {
     final file = await _file(caller);
-    final tmp = File('${file.path}.tmp');
+    // 同一个应用可能连着交两次：各写各的临时文件，后改名的为准。
+    final tmp = File('${file.path}.${DateTime.now().microsecondsSinceEpoch}.tmp');
     await tmp.writeAsString(jsonEncode({'sizes': sizes, 'at': DateTime.now().toIso8601String()}), flush: true);
     await tmp.rename(file.path);
     changes.add(caller);

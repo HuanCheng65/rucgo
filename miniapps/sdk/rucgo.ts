@@ -35,6 +35,18 @@ const g = globalThis as any;
 const rt: Runtime = g.rucgo;
 const call = (name: string, args?: unknown) => rt.call(name, args);
 
+import type { Schema } from './schema.ts';
+export { s, type Schema, type Infer } from './schema.ts';
+
+/**
+ * 应用顶层声明了什么：生成清单（manifest.json）时读它，App 里不用。
+ * 渠道、短信条件、有没有磁贴；对外接口从应用的导出里找。
+ */
+const declarations: { channels?: unknown; sms: string[][]; tile: boolean } = (g.__rucgoDeclarations = {
+  sms: [],
+  tile: false,
+});
+
 // ---------------------------------------------------------------- 组件与 hooks
 
 export type Component<P = {}> = (props: P) => JSX.Element | null;
@@ -256,6 +268,7 @@ export const sms = {
    */
   on(filter: SmsFilter, handle: (sms: Sms) => void): void {
     smsListeners.push({ filter, handle });
+    declarations.sms.push(filter.contains);
   },
   /** 读短信的情况：没权限是 'declined'，设备读不了是 'not_available'。 */
   get error(): ErrorCode | null {
@@ -319,6 +332,7 @@ let declaredChannels: Record<string, { name: string; kind: ChannelKind }> = {};
  */
 export function channels(spec: Record<string, { name: string; kind: ChannelKind }>): void {
   declaredChannels = spec;
+  declarations.channels = spec;
 }
 
 function channelRef(key: string | undefined): ChannelRef | undefined {
@@ -424,6 +438,7 @@ const publishedTile = persisted<{ sig: string }>('$tile', { sig: '' });
  */
 export function tile(fn: (size: TileSize) => JSX.Element | null): void {
   tileFn = fn;
+  declarations.tile = true;
   tileDirty = true;
 }
 
@@ -477,7 +492,123 @@ function reconcileTile() {
   const sig = JSON.stringify(sizes);
   if (sig === publishedTile.sig) return;
   publishedTile.sig = sig;
-  call('tile.publish@1', { sizes });
+  call('tile.publish@1', { sizes }).catch((e) => {
+    publishedTile.sig = '';
+    console.warn(`磁贴没交上：${e?.message ?? e}`);
+  });
+}
+
+// ---------------------------------------------------------------- 对外接口
+
+/**
+ * 对外公开的数据。别的应用 `import { waiting } from 'app:parcels'` 读它，Remi 也能查。
+ * 应用每跑完一步算一次，有变化才交给 App 存下：读的时候不用把这个应用跑起来。
+ * 时间交出去是绝对时间（ISO），别交「明天」这种说法。
+ */
+export interface View<T> {
+  readonly kind: 'view';
+  readonly describe: string;
+  readonly type: Schema<T>;
+  readonly get: () => T;
+}
+export function view<T>(get: () => T, options: { describe: string; type: Schema<T> }): View<T> {
+  return { kind: 'view', get, ...options };
+}
+
+/**
+ * 对外公开的动作。别的应用、Remi 调它时，App 把这个应用叫起来（不出界面）跑 run。
+ * consequence：local 只改本机（默认），write 改了别处的东西（调之前要用户确认）。
+ */
+export interface Action<I> {
+  readonly kind: 'action';
+  readonly describe: string;
+  readonly input: Schema<I>;
+  readonly consequence: 'local' | 'write';
+  readonly run: (input: I) => void | Promise<void>;
+  (input: I): Promise<void>;
+}
+export function action<I>(
+  options: { describe: string; input: Schema<I>; consequence?: 'local' | 'write' },
+  run: (input: I) => void | Promise<void>,
+): Action<I> {
+  // 在自己应用里直接调就是调函数本身。
+  const fn = (async (input: I) => run(options.input.parse(input, '参数'))) as Action<I>;
+  return Object.assign(fn, { kind: 'action' as const, consequence: options.consequence ?? 'local', run, ...options });
+}
+
+/** 应用导出的 view / action（打包时挂在 globalThis.__app 上）。 */
+function exported(): Record<string, View<unknown> | Action<unknown>> {
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(g.__app ?? {})) {
+    if (v && ((v as any).kind === 'view' || (v as any).kind === 'action')) out[k] = v;
+  }
+  return out;
+}
+
+const toJson = (v: unknown): unknown => JSON.parse(JSON.stringify(v ?? null));
+
+let viewsDirty = true;
+const publishedViews = persisted<{ sig: string }>('$views', { sig: '' });
+
+function reconcileViews() {
+  if (!viewsDirty || rt.suspended()) return;
+  const views = Object.entries(exported()).filter(([, v]) => v.kind === 'view') as [string, View<unknown>][];
+  if (!views.length) {
+    viewsDirty = false;
+    return;
+  }
+  let values: Record<string, unknown>;
+  try {
+    viewsDirty = false;
+    values = rt.observe(() => Object.fromEntries(views.map(([k, v]) => [k, toJson(v.get())])), () => (viewsDirty = true));
+  } catch (e) {
+    if (e && typeof (e as Promise<unknown>).then === 'function') {
+      viewsDirty = true;
+      return;
+    }
+    throw e;
+  }
+  const sig = JSON.stringify(values);
+  if (sig === publishedViews.sig) return;
+  publishedViews.sig = sig;
+  call('app.publish@1', { views: values }).catch((e) => {
+    publishedViews.sig = '';
+    console.warn(`公开的数据没交上：${e?.message ?? e}`);
+  });
+}
+
+/** 别人调了这个应用的动作：编号是 `export:名字`，参数跟在第一个换行后面。 */
+function runExport(id: string): boolean {
+  const nl = id.indexOf('\n');
+  const name = id.slice('export:'.length, nl < 0 ? undefined : nl);
+  const a = exported()[name];
+  if (!a || a.kind !== 'action') return false;
+  const input = nl < 0 ? undefined : JSON.parse(id.slice(nl + 1));
+  Promise.resolve(a(input)).catch((e) => console.error(`动作 ${name} 出错：${e?.message ?? e}`));
+  return true;
+}
+
+/**
+ * 别的应用（`import … from 'app:parcels'` 由打包工具换成这个）。view 是响应式的：读到
+ * 的值变了，用到它的界面自动刷新；应用叫醒时重读一次。
+ */
+export function remoteApp(id: string) {
+  return {
+    view<T extends object>(name: string): T {
+      const cell = rt.reactive<any>([]);
+      const load = () =>
+        call('app.read@1', { app: id, name }).then(
+          (v) => cell.replace(v ?? []),
+          (e) => console.warn(`读 ${id}.${name} 失败：${e?.message ?? e}`),
+        );
+      load();
+      rt.onWake(load);
+      return cell.proxy as T;
+    },
+    action<I>(name: string): (input: I) => Promise<void> {
+      return (input: I) => call('app.action@1', { app: id, name, input });
+    },
+  };
 }
 
 // 通知按钮的编号是「id#第几个」：重算后找到那个 onPress。应用还没准备好时先排着。
@@ -487,6 +618,10 @@ function runActions() {
   if (!pendingActions.length || rt.suspended() || notificationsDirty || (tileFn && tileDirty)) return;
   const left: typeof pendingActions = [];
   for (const a of pendingActions) {
+    if (a.id.startsWith('export:')) {
+      runExport(a.id);
+      continue;
+    }
     const [id, i] = a.id.split('#');
     const action = id === 'tile' ? { onPress: tileButtons[a.id] } : current[id]?.actions?.[Number(i)];
     if (action?.onPress) action.onPress();
@@ -514,10 +649,13 @@ rt.afterStep(() => {
     }
     reconcile();
     reconcileTile();
+    reconcileViews();
     runActions();
-    // 按钮改了数据（比如标为已取）：通知、磁贴跟着改。App 没开着时没有组件会再触发一步。
+    // 按钮改了数据（比如标为已取）：通知、磁贴、对外数据跟着改。App 没开着时没有组件会再
+    // 触发一步。
     reconcile();
     reconcileTile();
+    reconcileViews();
   }
   for (const [key, data] of unsaved) store.set(key, data());
   unsaved.clear();

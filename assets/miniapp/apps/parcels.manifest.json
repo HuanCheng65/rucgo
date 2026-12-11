@@ -1,0 +1,59 @@
+{
+  "id": "parcels",
+  "name": "取快递",
+  "icon": "package",
+  "description": "读取取件短信，汇总待取快递，截止当天提醒",
+  "scopes": [
+    "store",
+    "notify",
+    "sms:read",
+    "clipboard",
+    "tile"
+  ],
+  "uses": [],
+  "channels": {
+    "arrived": {
+      "name": "新快递",
+      "kind": "update"
+    },
+    "due": {
+      "name": "截止提醒",
+      "kind": "reminder"
+    }
+  },
+  "sms": {
+    "contains": [
+      "取件码",
+      "提货码",
+      "取货码",
+      "驿站",
+      "丰巢",
+      "快递柜",
+      "已签收",
+      "已取件",
+      "包裹"
+    ]
+  },
+  "tile": true,
+  "exports": {
+    "markPicked": {
+      "kind": "action",
+      "describe": "将快递标为已取",
+      "input": {
+        "string": "取件码"
+      },
+      "consequence": "local"
+    },
+    "waiting": {
+      "kind": "view",
+      "describe": "待取快递",
+      "type": {
+        "list": {
+          "code": "string",
+          "station": "string?",
+          "deadline": "date?"
+        }
+      }
+    }
+  }
+}
