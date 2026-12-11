@@ -26,7 +26,10 @@ abstract final class LocationKeys {
   /// 「此刻」显示步行时间，默认关。
   static const walkInNow = 'location.walkInNow';
 
-  static const all = {asked, rank, walkInNow};
+  /// 常用地点，整张表一个 JSON（见 `saved_places.dart`）。
+  static const saved = 'location.savedPlaces';
+
+  static const all = {asked, rank, walkInNow, saved};
 }
 
 class LocationPrefs {

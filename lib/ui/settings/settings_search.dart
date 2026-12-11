@@ -172,7 +172,8 @@ List<SettingsEntry> settingsIndex(L10n l10n, T Function<T>(ProviderListenable<T>
       ],
       l10n.settingsBrightenPayCode,
     ]),
-    ...page([l10n.locationTitle], LocationPage.new, [l10n.locationPermission, l10n.locationRank, l10n.locationWalkInNow]),
+    ...page([l10n.locationTitle], LocationPage.new,
+        [l10n.locationPermission, l10n.savedPlaceAdd, l10n.locationRank, l10n.locationWalkInNow]),
     ...page([l10n.settingsAppearance], AppearancePage.new, [for (final m in ThemeMode.values) themeLabel(l10n, m)]),
     ...page([l10n.settingsLanguage], LanguagePage.new, [l10n.settingsFollowSystem, '简体中文', 'English']),
     ...page([l10n.settingsStorage], StoragePage.new, [

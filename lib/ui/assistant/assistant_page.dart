@@ -1111,9 +1111,9 @@ class _Reply extends StatelessWidget {
             ),
           ),
         // 只读的结果卡不再自动接在下面，放什么由模型用组件决定。没有对应组件、又带按钮的
-        // 卡（位置权限、任务待确认）照旧接在最后；等答完再出来，免得正文被顶得乱跳。
+        // 卡（位置权限，旧记录里的办理结果）照旧接在最后；等答完再出来，免得正文被顶得乱跳。
         if (!running)
-          for (final (i, card) in cards.where(_standalone).indexed)
+          for (final (i, card) in cards.where((c) => _standalone(c) || (own.isEmpty && !_readOnly(c))).indexed)
             _Appear(
               key: ValueKey('card$i'),
               child: Padding(
@@ -1293,9 +1293,15 @@ class _Appear extends StatelessWidget {
   }
 }
 
-/// 没有对应组件、又带按钮的卡：模型放不进组件，答完接在最后。
+/// 只读的结果卡：放不放由模型用组件决定，不再自动接在回答下面。
+bool _readOnly(AssistantCard card) => card is CoursesCard || card is GradesCard || card is BalanceCard;
+
+/// 没有对应组件、又带按钮的卡：模型放不进组件，答完接在最后。其余带按钮的卡都有对应
+/// 组件，没摆进去的由 trailing 接上；只有旧记录重开时（没有组件数据，见 reply_archive）
+/// 才直接画卡。
 bool _standalone(AssistantCard card) => switch (card) {
-      LocationOffCard() || TaskConfirmCard() => true,
+      LocationOffCard() => true,
+      TaskConfirmCard() ||
       CoursesCard() ||
       GradesCard() ||
       BalanceCard() ||

@@ -85,6 +85,8 @@ import 'chat_history.dart';
 import 'mcp.dart';
 import 'location.dart';
 import 'places.dart';
+import 'saved_places.dart';
+import '../agent/places/saved_places.dart' show savedPlacesLine;
 import 'sports.dart';
 import 'booking.dart';
 import 'dependencies.dart';
@@ -1637,7 +1639,15 @@ class AssistantChat extends Notifier<ChatState> {
         content: encodeToolResult({'answer': question, if (events.isNotEmpty) 'app_events': events}),
       );
     } else {
-      message = ChatMessage.user(userMessage(now: now, level: level, organization: organization, events: events, text: question, memory: index, term: term));
+      // 常用地点只给名字与地点名，坐标留在本机。取不到（没绑宿舍、电费没取到）就不写。
+      String? places;
+      try {
+        places = savedPlacesLine(await ref.read(resolvedPlacesProvider.future));
+      } on Object {
+        places = null;
+      }
+      message = ChatMessage.user(userMessage(
+          now: now, level: level, organization: organization, events: events, text: question, memory: index, term: term, places: places));
     }
     // 这条消息定下来就不再改：下一问时它是前缀的一部分。问题在结果补上的同时算答了：
     // 在那之前出错（设置不全），问题还留着，下一句话还是回答它。

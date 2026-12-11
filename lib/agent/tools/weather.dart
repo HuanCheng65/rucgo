@@ -1,5 +1,6 @@
 import '../places/amap.dart';
 import '../places/nearby.dart';
+import '../places/saved_places.dart';
 import '../results.dart';
 import '../tool.dart';
 import '../views.dart';
@@ -50,7 +51,7 @@ class WeatherTool extends AgentTool {
     final key = await source.amapKey();
     if (key == null || key.isEmpty) {
       return ToolOutput(data: {
-        'note': '用户还没填高德 Key，查不了天气。告诉用户可以到「设置 › Remi › 高德地图」填一个高德开放平台的 Web 服务 Key。',
+        'note': '用户还没填高德 Key，查不了天气。告诉用户可以到「设置 › Remi › 外部工具 › 高德地图」填一个高德开放平台的 Web 服务 Key。',
       });
     }
     final amap = context.amap(key);
@@ -73,6 +74,9 @@ class WeatherTool extends AgentTool {
           area = await amap.district(fix) ?? campusArea;
           located = LocationUse.from;
         }
+      } else if (findSaved(await source.saved(), where) case SavedPlace(spot: final spot?)) {
+        // 常用地点：校内的就是海淀区，校外的按坐标查区县。
+        area = spot.campusId != null ? campusArea : await amap.district(spot.location) ?? campusArea;
       } else {
         area = await amap.districtOf(where) ?? (throw ToolArgumentError('找不到「$where」这个地方，写城市或区县名。'));
       }
@@ -114,7 +118,7 @@ class WeatherTool extends AgentTool {
     } on AmapError catch (error) {
       return ToolOutput(data: {
         'missing': [
-          {'what': '高德天气', 'reason': '${error.reason}。请用户到「设置 › Remi › 高德地图」检查 Key。'},
+          {'what': '高德天气', 'reason': '${error.reason}。请用户到「设置 › Remi › 外部工具 › 高德地图」检查 Key。'},
         ],
       });
     }

@@ -2,6 +2,7 @@ import '../places/amap.dart';
 import '../places/campus_places.dart';
 import '../places/location.dart';
 import '../places/nearby.dart';
+import '../places/saved_places.dart';
 import '../results.dart';
 import '../tool.dart';
 import '../views.dart';
@@ -73,7 +74,7 @@ class RoutePlanTool extends AgentTool {
     final key = await source.amapKey();
     if (key == null || key.isEmpty) {
       return ToolOutput(data: {
-        'note': '用户还没填高德 Key，规划不了路线。告诉用户可以到「设置 › Remi › 高德地图」填一个高德开放平台的 Web 服务 Key。',
+        'note': '用户还没填高德 Key，规划不了路线。告诉用户可以到「设置 › Remi › 外部工具 › 高德地图」填一个高德开放平台的 Web 服务 Key。',
       });
     }
     final amap = context.amap(key);
@@ -164,7 +165,7 @@ class RoutePlanTool extends AgentTool {
     } on AmapError catch (error) {
       return ToolOutput(data: {
         'missing': [
-          {'what': '高德地图', 'reason': '${error.reason}。请用户到「设置 › Remi › 高德地图」检查 Key。'},
+          {'what': '高德地图', 'reason': '${error.reason}。请用户到「设置 › Remi › 外部工具 › 高德地图」检查 Key。'},
         ],
       }, missing: const {DataKind.places});
     }
@@ -181,6 +182,10 @@ class RoutePlanTool extends AgentTool {
     if (RegExp(r'^pl_\d+$').hasMatch(text)) {
       final item = context.refs.get<PlaceItem>(text, '地点');
       return _Point((item.location, item.name));
+    }
+    // 常用地点（「宿舍」「实验室」）：卡片上写用户起的名字。
+    if (findSaved(await context.places!.saved(), text) case SavedPlace(:final label, spot: final spot?)) {
+      return _Point((spot.location, label));
     }
     if (const {'学校', '人大', '人民大学', '中国人民大学', '校内', '学校里'}.contains(text.trim())) {
       // 说的是学校本身：从东门（地铁、公交都在这边）。

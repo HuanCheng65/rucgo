@@ -10,6 +10,8 @@ import 'package:rucgo/agent/places/campus_places.dart';
 import 'package:rucgo/agent/places/location.dart';
 import 'package:rucgo/agent/results.dart';
 import 'package:rucgo/agent/tool.dart';
+import 'package:rucgo/agent/places/saved_places.dart';
+import 'package:rucgo/agent/tools/place_save.dart';
 import 'package:rucgo/agent/tools/route_plan.dart';
 import 'package:rucgo/agent/tools/weather.dart';
 import 'package:rucgo/agent/views.dart';
@@ -126,13 +128,14 @@ void main() {
   });
 
   group('route_plan', () {
-    Future<(ToolOutput, Map<String, Object?>, _Amap)> run(Map<String, Object?> args, {Fix? fix, String? key = 'k'}) async {
+    Future<(ToolOutput, Map<String, Object?>, _Amap)> run(Map<String, Object?> args,
+        {Fix? fix, String? key = 'k', List<SavedPlace> saved = const []}) async {
       final amap = _Amap();
       final context = ToolContext(
         data: FakeData(),
         refs: RefTable(),
         now: DateTime(2026, 12, 11, 13, 40),
-        places: PlaceSource(table: () async => table, amapKey: () async => key),
+        places: PlaceSource(table: () async => table, amapKey: () async => key, saved: () async => saved),
         locator: fix == null
             ? null
             : Locator(source: _Source(fix), places: () async => table, rankOnCampus: () async => true),
@@ -175,9 +178,17 @@ void main() {
       expect(amap.requested, isEmpty);
     });
 
+    test('常用地点：「从宿舍」按绑定的楼出发，卡片上写用户起的名字', () async {
+      final dorm = dormPlace(null, building: '知行3号楼', room: '532', table: table);
+      final (out, _, amap) = await run({'to': '公二', 'from': '我的宿舍'}, saved: [dorm]);
+      final item = out.items['rt_1']! as RouteItem;
+      expect(item.fromName, '宿舍');
+      expect(amap.requested.first.queryParameters['origin'], dorm.spot!.location.text);
+    });
+
     test('没填高德 Key：说明去哪填', () async {
       final (_, data, _) = await run({'to': '公二'}, key: null);
-      expect(data['note'], contains('设置 › Remi › 高德地图'));
+      expect(data['note'], contains('设置 › Remi › 外部工具 › 高德地图'));
     });
   });
 
@@ -222,5 +233,60 @@ void main() {
     expect(zoom(const [LngLat(116.309453, 39.968455), LngLat(116.319679, 39.96954)]), 14);
     // 东门到北京西站，南北约 8 公里。
     expect(zoom(const [LngLat(116.319519, 39.969723), LngLat(116.326175, 39.894706)]), 9);
+  });
+
+  group('常用地点', () {
+    test('认名字：「我的实验室」「实验室那儿」；没地点的不认', () {
+      const lab = SavedPlace(id: 'sp1', label: '实验室', icon: PlaceIcon.lab, hue: 5,
+          spot: SavedSpot(name: '立德楼', location: LngLat(116.3198, 39.969)), note: '7 层');
+      const empty = SavedPlace(id: 'dorm', label: '宿舍', icon: PlaceIcon.home, hue: 0);
+      expect(findSaved([lab, empty], '我的实验室'), same(lab));
+      expect(findSaved([lab, empty], '实验室那儿'), same(lab));
+      expect(findSaved([lab, empty], '宿舍'), isNull);
+      expect(findSaved([lab], '实验'), isNull);
+      expect(savedPlacesLine([lab, empty]), '实验室：立德楼（7 层）');
+    });
+
+    test('存取：宿舍只存外观，地点与房间号用时填上', () {
+      final dorm = dormPlace(SavedPlace.dormDefault.copyWith(hue: 4), building: '知行3号楼', room: '532', table: table);
+      expect(dorm.hue, 4);
+      expect(dorm.note, '532');
+      expect(dorm.spot!.campusId, isNotNull);
+      final back = decodeSavedPlaces(encodeSavedPlaces([dorm]));
+      expect(back.single.spot, isNull);
+      expect(back.single.note, isNull);
+      expect(back.single.hue, 4);
+      expect(decodeSavedPlaces('不是 JSON'), isEmpty);
+    });
+
+    test('place_save：校内的记地点表编号，按名字给默认外观；同名改写', () async {
+      var saved = <SavedPlace>[];
+      final context = ToolContext(
+        data: FakeData(),
+        refs: RefTable(),
+        now: DateTime(2026, 12, 11, 21),
+        places: PlaceSource(
+          table: () async => table,
+          amapKey: () async => null,
+          saved: () async => saved,
+          remember: (p) async {
+            final stored = p.id.isEmpty ? p.copyWithId('sp${saved.length + 1}') : p;
+            saved = [for (final o in saved) if (o.id != stored.id) o, stored];
+            return stored;
+          },
+        ),
+      );
+      var out = await const PlaceSaveTool().run(ToolArgs(const {'label': '实验室', 'place': '立德楼', 'note': '7 层'}), context);
+      expect((out.data! as Map)['saved'], '实验室');
+      expect(saved.single.spot!.campusId, 'lide');
+      expect(saved.single.icon, PlaceIcon.lab);
+      out = await const PlaceSaveTool().run(ToolArgs(const {'label': '实验室', 'place': '公二'}), context);
+      expect(saved.single.id, 'sp1');
+      expect((out.data! as Map)['replaced'], contains('立德楼'));
+      expect(
+        () => const PlaceSaveTool().run(ToolArgs(const {'label': '住处', 'place': '世纪城'}), context),
+        throwsA(isA<ToolArgumentError>().having((e) => e.message, 'message', contains('高德 Key'))),
+      );
+    });
   });
 }

@@ -92,6 +92,7 @@ sealed class StepTopic {
       'place' => PlaceSearchTopic(s('query')),
       'route' => RouteTopic(s('to'), TravelMode.values.byName(s('mode')!)),
       'weather' => WeatherTopic(s('where')),
+      'placeSave' => PlaceSaveTopic(s('label')),
       'spaces' => SpacesTopic(d('date')),
       'classrooms' => ClassroomsTopic(d('date')),
       'hallSearch' => HallSearchTopic(s('query')!),
@@ -260,6 +261,16 @@ class WeatherTopic extends StepTopic {
 
   @override
   Map<String, Object?> toJson() => {'k': 'weather', 'where': ?where};
+}
+
+/// 存一项常用地点。
+class PlaceSaveTopic extends StepTopic {
+  const PlaceSaveTopic(this.label);
+
+  final String? label;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'placeSave', 'label': ?label};
 }
 
 class SpacesTopic extends StepTopic {

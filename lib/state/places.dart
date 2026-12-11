@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../agent/places/campus_places.dart';
 import 'assistant.dart' show secretStoreProvider;
+import 'saved_places.dart';
 
 /// 安全存储里的键。高德 Key 由用户自己填，不打包开发者的：免费额度不够，也不合规。
 abstract final class AmapKeys {
@@ -43,6 +44,13 @@ final placeSourceProvider = Provider<PlaceSource>((ref) {
     amapKey: () async {
       final key = await secrets.read(AmapKeys.key);
       return key == null || key.isEmpty ? null : key;
+    },
+    saved: () => ref.read(resolvedPlacesProvider.future),
+    remember: (place) async {
+      final notifier = ref.read(savedPlacesProvider.notifier);
+      final stored = place.id.isEmpty ? place.copyWithId(notifier.nextId()) : place;
+      await notifier.save(stored);
+      return stored;
     },
   );
 }, name: 'placeSource');

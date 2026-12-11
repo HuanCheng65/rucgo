@@ -9,6 +9,8 @@ library;
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'saved_places.dart';
+
 /// 一个经纬度（GCJ-02）。
 class LngLat {
   const LngLat(this.lng, this.lat);
@@ -213,8 +215,16 @@ class CampusPlaces {
 /// 查地点要用的：校内地点表，与用户填的高德 Key（没填为空）。每次用时现取，用户在设置
 /// 里改了 Key 下一问就生效。
 class PlaceSource {
-  const PlaceSource({required this.table, required this.amapKey});
+  const PlaceSource({required this.table, required this.amapKey, this.saved = _none, this.remember});
 
   final Future<CampusPlaces> Function() table;
   final Future<String?> Function() amapKey;
+
+  /// 用户的常用地点（宿舍已按绑定的房间填好）。
+  final Future<List<SavedPlace>> Function() saved;
+
+  /// 存一项常用地点（新加或按 id 改写），返回存下的那一项。为空时不能存。
+  final Future<SavedPlace> Function(SavedPlace place)? remember;
+
+  static Future<List<SavedPlace>> _none() async => const [];
 }

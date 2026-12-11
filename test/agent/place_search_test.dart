@@ -133,7 +133,7 @@ void main() {
     test('表里没有又没填 Key：说清去哪填，不报错', () async {
       final (out, data) = await run({'query': '打印店', 'near': '人民大学'});
       expect(data['places'], isEmpty);
-      expect(data['note'], contains('设置 › Remi › 高德地图'));
+      expect(data['note'], contains('设置 › Remi › 外部工具 › 高德地图'));
       expect(out.items, isEmpty);
     });
 
@@ -203,7 +203,7 @@ void main() {
       final (out, data) = await run({'query': '打印店', 'near': '人民大学'}, key: 'bad', amap: amap);
       final missing = (data['missing']! as List).single as Map;
       expect(missing['reason'], contains('Key 不对'));
-      expect(missing['reason'], contains('设置 › Remi › 高德地图'));
+      expect(missing['reason'], contains('设置 › Remi › 外部工具 › 高德地图'));
       expect(out.missing, {DataKind.places});
     });
 

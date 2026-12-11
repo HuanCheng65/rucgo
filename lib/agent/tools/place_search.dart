@@ -2,6 +2,7 @@ import '../places/amap.dart';
 import '../places/campus_places.dart';
 import '../places/location.dart';
 import '../places/nearby.dart';
+import '../places/saved_places.dart';
 import '../results.dart';
 import '../tool.dart';
 import '../views.dart';
@@ -21,7 +22,7 @@ class PlaceSearchTool extends AgentTool {
       '找一类店铺、设施时给 near：在哪附近找，写校内地点名或 pl_ 编号；用户说「附近」「离我最近」「我这儿」时写「我」，'
       '用的是用户此刻的位置（第一次会请用户允许）；用户没说在哪就写「人民大学」。'
       '校内的楼、宿舍、食堂、校门、场馆先查 App 里的校内地点表（中关村校区与北校区），结果带备注和最近的校门。'
-      '表里没有的、校外的地点和店铺要用高德搜，用户在设置里填了高德 Key 才搜得了；没填时结果会写明，请用户到「设置 › Remi › 高德地图」填。'
+      '表里没有的、校外的地点和店铺要用高德搜，用户在设置里填了高德 Key 才搜得了；没填时结果会写明，请用户到「设置 › Remi › 外部工具 › 高德地图」填。'
       '结果的编号 pl_ 用组件放进回答，卡片上有地图和「查看路线」（在高德里从当前位置走过去的路线）；高德来的店铺可能已搬走或关门，回答时说「高德上显示」。';
 
   @override
@@ -184,7 +185,7 @@ class PlaceSearchTool extends AgentTool {
       }
     } on AmapError catch (error) {
       result['missing'] = [
-        {'what': '高德地图', 'reason': '${error.reason}。请用户到「设置 › Remi › 高德地图」检查 Key。'},
+        {'what': '高德地图', 'reason': '${error.reason}。请用户到「设置 › Remi › 外部工具 › 高德地图」检查 Key。'},
       ];
     }
 
@@ -218,6 +219,9 @@ class PlaceSearchTool extends AgentTool {
       final item = context.refs.get<PlaceItem>(near, '地点');
       return (item.location, item.name);
     }
+    if (findSaved(await context.places!.saved(), near) case SavedPlace(:final label, spot: final spot?)) {
+      return (spot.location, '$label（${spot.name}）');
+    }
     if (CampusPlaces.normalize(near).isEmpty || const {'学校', '校内', '人大', '校园', '中关村'}.contains(near)) {
       return (table.center, '校内');
     }
@@ -232,7 +236,7 @@ class PlaceSearchTool extends AgentTool {
       await context.locator?.me() ?? const MeUnavailable();
 
   static String _noKey(String query) => '校内地点表里没有「$query」。表里只有校内的楼、宿舍、食堂、校门、场馆；店铺和校外的地点要用高德搜，'
-      '用户还没填高德 Key。告诉用户可以到「设置 › Remi › 高德地图」填一个高德开放平台的 Web 服务 Key，填了就能搜。';
+      '用户还没填高德 Key。告诉用户可以到「设置 › Remi › 外部工具 › 高德地图」填一个高德开放平台的 Web 服务 Key，填了就能搜。';
 
   static String _meters(double m) => m < 1000 ? '${(m / 10).round() * 10} 米' : '${(m / 100).round() / 10} 公里';
 }

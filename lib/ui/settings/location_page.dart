@@ -7,6 +7,9 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/dependencies.dart';
 import '../../state/location.dart';
+import '../../state/saved_places.dart';
+import '../../state/smartcard.dart';
+import 'saved_place_page.dart';
 import 'settings_widgets.dart';
 
 /// 设置 › 位置：和位置有关的设置都在这里。系统权限、Remi 按距离排序、「此刻」步行时间。
@@ -49,6 +52,11 @@ class _LocationPageState extends ConsumerState<LocationPage> {
     final access = ref.watch(locationAccessProvider).value;
     final prefs = ref.watch(locationSettingsProvider);
     final notifier = ref.read(locationSettingsProvider.notifier);
+    // 宿舍那一项要等电费绑定取到；没取到先列存下的其余几项。
+    final places = ref.watch(resolvedPlacesProvider).value ??
+        [for (final p in ref.watch(savedPlacesProvider)) if (!p.isDorm) p];
+    final dormRoom = ref.watch(dormPowerProvider).value?.dorm?.room.id;
+    void push(Widget page) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
 
     return Scaffold(
       body: RucPage(
@@ -56,7 +64,6 @@ class _LocationPageState extends ConsumerState<LocationPage> {
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
           SettingsGroup(
-            footer: l10n.locationFooter,
             children: [
               SettingsTile(
                 title: l10n.locationPermission,
@@ -72,6 +79,24 @@ class _LocationPageState extends ConsumerState<LocationPage> {
             ],
           ),
           SettingsGroup(
+            label: l10n.savedPlacesGroup,
+            footer: l10n.savedPlacesFooter,
+            children: [
+              for (final place in places)
+                SettingsCategoryRow(
+                  icon: placeBadge(context, place),
+                  title: place.label,
+                  value: placeSummary(place),
+                  onTap: () => push(SavedPlacePage(initial: place, dormRoom: place.isDorm ? dormRoom : null)),
+                ),
+              SettingsCategoryRow(
+                icon: SettingsCategoryIcon(color: context.colors.surfaceMuted, child: Icon(Icons.add_rounded, size: 20, color: context.colors.textPrimary)),
+                title: l10n.savedPlaceAdd,
+                onTap: () => push(const SavedPlacePage()),
+              ),
+            ],
+          ),
+          SettingsGroup(
             label: l10n.assistantName,
             children: [
               SettingsSwitchTile(title: l10n.locationRank, value: prefs.rank, onChanged: notifier.setRank),
@@ -79,6 +104,7 @@ class _LocationPageState extends ConsumerState<LocationPage> {
           ),
           SettingsGroup(
             label: l10n.settingsToday,
+            footer: l10n.locationFooter,
             children: [
               SettingsSwitchTile(
                 title: l10n.locationWalkInNow,
