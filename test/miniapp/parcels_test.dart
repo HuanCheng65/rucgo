@@ -35,15 +35,27 @@ class _Notifier implements CallerNotifier {
   final scheduled = <int, DateTime>{};
 
   @override
-  Future<void> show(int id, String title, String body,
-      {required bool pinned, required String payload, List<NotifyAction> actions = const []}) async {
+  Future<void> show(
+    int id,
+    String title,
+    String body, {
+    required bool pinned,
+    required String payload,
+    List<NotifyAction> actions = const [],
+  }) async {
     if (pinned) this.pinned[id] = '$title|$body';
     buttons[id] = [for (final a in actions) '${a.id} ${a.label}'];
   }
 
   @override
-  Future<void> schedule(int id, DateTime at, String title, String body,
-      {required String payload, List<NotifyAction> actions = const []}) async {
+  Future<void> schedule(
+    int id,
+    DateTime at,
+    String title,
+    String body, {
+    required String payload,
+    List<NotifyAction> actions = const [],
+  }) async {
     scheduled[id] = at;
     buttons[id] = [for (final a in actions) '${a.id} ${a.label}'];
   }
@@ -66,20 +78,23 @@ class _Inbox implements SmsInbox {
     return [
       SmsMessage(id: '3', from: '106', body: '【菜鸟驿站】您的包裹3-1-0442已取件，感谢使用。', at: now.subtract(const Duration(hours: 1))),
       SmsMessage(
-          id: '2',
-          from: '106',
-          body: '【丰巢】您的快递已存入知行楼3号丰巢柜，取件码12345678，请于${tomorrow.month}月${tomorrow.day}日18:00前取件。',
-          at: now.subtract(const Duration(hours: 2))),
+        id: '2',
+        from: '106',
+        body: '【丰巢】您的快递已存入知行楼3号丰巢柜，取件码12345678，请于${tomorrow.month}月${tomorrow.day}日18:00前取件。',
+        at: now.subtract(const Duration(hours: 2)),
+      ),
       SmsMessage(
-          id: '1',
-          from: '106',
-          body: '【菜鸟驿站】您的中通包裹已到中国人民大学东门菜鸟驿站，请凭6-2-3017及时取件。',
-          at: now.subtract(const Duration(hours: 3))),
+        id: '1',
+        from: '106',
+        body: '【菜鸟驿站】您的中通包裹已到中国人民大学东门菜鸟驿站，请凭6-2-3017及时取件。',
+        at: now.subtract(const Duration(hours: 3)),
+      ),
       SmsMessage(
-          id: '0',
-          from: '106',
-          body: '【京东快递】您的订单已到达品园京东派送点，取件码：3-1-0442。',
-          at: now.subtract(const Duration(hours: 5))),
+        id: '0',
+        from: '106',
+        body: '【京东快递】您的订单已到达品园京东派送点，取件码：3-1-0442。',
+        at: now.subtract(const Duration(hours: 5)),
+      ),
       SmsMessage(id: '9', from: '955', body: '您的验证码是 123456', at: now),
     ].take(limit).toList();
   }
@@ -126,12 +141,13 @@ void main() {
       ...notifyCapabilities(notifier),
       ...smsCapabilities(_Inbox()),
       Capability(
-          name: 'device.clipboard.write',
-          version: 1,
-          consequence: Consequence.local,
-          scope: 'clipboard',
-          description: '',
-          run: (_, _) async => null),
+        name: 'device.clipboard.write',
+        version: 1,
+        consequence: Consequence.local,
+        scope: 'clipboard',
+        description: '',
+        run: (_, _) async => null,
+      ),
     ]);
     final caller = _Caller();
     final actions = StreamController<String>();
@@ -139,20 +155,22 @@ void main() {
     tester.view.physicalSize = const Size(390 * 2, 844 * 2);
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(MaterialApp(
-      theme: rucTheme(Brightness.light),
-      home: RepaintBoundary(
+    await tester.pumpWidget(
+      RepaintBoundary(
         key: const ValueKey('shot'),
-        child: MiniAppView(
-          title: '取快递',
-          runtime: File('assets/miniapp/runtime.js').readAsStringSync(),
-          bundle: File('assets/miniapp/apps/parcels.js').readAsStringSync(),
-          capabilities: (name, args) => registry.call(name, args, caller),
-          onLog: (level, message) => debugPrint('[$level] $message'),
-          actions: actions.stream,
+        child: MaterialApp(
+          theme: rucTheme(Brightness.light),
+          home: MiniAppView(
+            title: '取快递',
+            runtime: File('assets/miniapp/runtime.js').readAsStringSync(),
+            bundle: File('assets/miniapp/apps/parcels.js').readAsStringSync(),
+            capabilities: (name, args) => registry.call(name, args, caller),
+            onLog: (level, message) => debugPrint('[$level] $message'),
+            actions: actions.stream,
+          ),
         ),
       ),
-    ));
+    );
     await _settle(tester);
 
     // 3-1-0442 到了又取了，剩两件；先到期的丰巢排在最上面。
@@ -190,6 +208,19 @@ void main() {
     expect(find.text('6-2-3017'), findsOneWidget);
     expect(find.text('12345678'), findsOneWidget);
     await _shot(tester, 'parcels-done');
+
+    // 设置是压上去的下一页：点右上角进去，改了再用返回退出来。
+    await tester.tap(find.byTooltip('设置'));
+    await _settle(tester);
+    expect(find.text('通知栏显示取件码'), findsOneWidget);
+    await _shot(tester, 'parcels-settings');
+    await tester.pageBack();
+    await _settle(tester);
+    expect(find.text('通知栏显示取件码'), findsNothing);
+    expect(find.text('粘贴短信'), findsOneWidget);
+    await tester.tap(find.byTooltip('设置'));
+    await _settle(tester);
+    expect(find.text('通知栏显示取件码'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 }

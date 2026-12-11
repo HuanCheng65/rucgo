@@ -145,10 +145,11 @@ var __app = (() => {
     if (diff === 1) return `明天${time}前`;
     return `${at.getMonth() + 1}月${at.getDate()}日前`;
   }
-  function merge(list, messages) {
+  function merge(list, messages, seen = {}) {
     const next = list.slice();
     const sorted = messages.slice().sort((a, b) => a.at < b.at ? -1 : 1);
     for (const m of sorted) {
+      if (seen[m.id]) continue;
       const r = parseSms(m.body, new Date(m.at));
       if (!r) continue;
       const id = "sms" + m.id;
@@ -208,6 +209,7 @@ var __app = (() => {
     const [settings, setSettings] = useState(DEFAULTS);
     const [tab, setTab] = useState("todo");
     const [open, setOpen] = useState(null);
+    const [showSettings, setShowSettings] = useState(false);
     const [problem, setProblem] = useState(null);
     const [hint, setHint] = useState(null);
     const save = useCallback((next, s) => {
@@ -217,21 +219,23 @@ var __app = (() => {
     }, []);
     useEffect(() => {
       (async () => {
-        const [saved, savedSettings, scannedAt] = await Promise.all([
+        const [saved, savedSettings, savedSeen] = await Promise.all([
           store.get("parcels"),
           store.get("settings"),
-          store.get("scannedAt")
+          store.get("seen")
         ]);
         const s = { ...DEFAULTS, ...savedSettings || {} };
         setSettings(s);
         let list = archiveStale(saved || []);
         setParcels(list);
         try {
-          const now = (/* @__PURE__ */ new Date()).toISOString();
-          const since = scannedAt || new Date(Date.now() - 14 * 864e5).toISOString();
-          const messages = await sms.list({ since, contains: KEYWORDS, limit: 100 });
-          list = archiveStale(merge(list, messages));
-          store.set("scannedAt", now);
+          const since = new Date(Date.now() - 14 * 864e5).toISOString();
+          const messages = await sms.list({ since, contains: KEYWORDS, limit: 200 });
+          const seen = {};
+          for (const [id, at] of Object.entries(savedSeen || {})) if (at >= since) seen[id] = at;
+          list = archiveStale(merge(list, messages, seen));
+          for (const m of messages) seen[m.id] = m.at;
+          store.set("seen", seen);
           save(list, s);
         } catch (e) {
           setProblem(e.code);
@@ -280,7 +284,7 @@ var __app = (() => {
       syncNotifications(parcels, s).catch(() => {
       });
     };
-    return /* @__PURE__ */ h(Page, { title: "取快递" }, first && /* @__PURE__ */ h(Stack, null, /* @__PURE__ */ h(Box, { bg: "accent", radius: "card", pad: "l", onPress: () => clipboard.write(first.code) }, /* @__PURE__ */ h(Stack, { gap: "s" }, /* @__PURE__ */ h(Text, { role: "labelMedium", tone: "onAccent", text: dueLabel(first.deadline) || "待取" }), /* @__PURE__ */ h(Stack, { dir: "row", align: "baseline" }, /* @__PURE__ */ h(Text, { role: "displaySmall", tone: "onAccent", numeric: true, text: first.code }), /* @__PURE__ */ h(Spacer, null), /* @__PURE__ */ h(Text, { role: "bodySmall", tone: "onAccent", text: first.station || "" }))))), /* @__PURE__ */ h(Chips, { value: tab, onChange: setTab, options: [
+    return /* @__PURE__ */ h(Page, { title: "取快递", actions: [{ icon: "settings", label: "设置", onPress: () => setShowSettings(true) }] }, first && /* @__PURE__ */ h(Stack, null, /* @__PURE__ */ h(Box, { bg: "accent", radius: "card", pad: "l", onPress: () => clipboard.write(first.code) }, /* @__PURE__ */ h(Stack, { gap: "s" }, /* @__PURE__ */ h(Text, { role: "labelMedium", tone: "onAccent", text: dueLabel(first.deadline) || "待取" }), /* @__PURE__ */ h(Stack, { dir: "row", align: "baseline" }, /* @__PURE__ */ h(Text, { role: "displaySmall", tone: "onAccent", numeric: true, text: first.code }), /* @__PURE__ */ h(Spacer, null), /* @__PURE__ */ h(Text, { role: "bodySmall", tone: "onAccent", text: first.station || "" }))))), /* @__PURE__ */ h(Chips, { value: tab, onChange: setTab, options: [
       { value: "todo", label: todo.length ? `待取 ${todo.length}` : "待取" },
       { value: "done", label: "历史" }
     ] }), shown.length > 0 && /* @__PURE__ */ h(Section, null, shown.map((p) => [
@@ -295,7 +299,7 @@ var __app = (() => {
         }
       ),
       open === p.id && /* @__PURE__ */ h(Stack, { key: p.id + "-act", dir: "row", gap: "s", pad: "m" }, p.status === "todo" ? /* @__PURE__ */ h(Button, { primary: true, flex: 1, onPress: () => mark(p, "done") }, "已取") : /* @__PURE__ */ h(Button, { flex: 1, onPress: () => mark(p, "todo") }, "放回待取"), /* @__PURE__ */ h(Button, { flex: 1, onPress: () => clipboard.write(p.code) }, "复制"), /* @__PURE__ */ h(Menu, { items: [{ label: "删除", icon: "delete", destructive: true, onPress: () => remove(p) }] }))
-    ])), shown.length === 0 && problem === null && /* @__PURE__ */ h(Message, { kind: "empty", text: tab === "todo" ? "没有待取的快递" : "还没有记录" }), problem === "declined" && /* @__PURE__ */ h(Message, { kind: "error", text: "没有读短信的权限", detail: "可以把取件短信粘贴到下面" }), problem === "not_available" && /* @__PURE__ */ h(Message, { kind: "empty", text: "这台设备读不了短信" }), /* @__PURE__ */ h(Section, { title: "设置" }, /* @__PURE__ */ h(Field, { label: "粘贴短信", type: "text", value: "", placeholder: hint || "收到的取件短信", onChange: paste }), /* @__PURE__ */ h(Toggle, { label: "通知栏显示取件码", value: settings.pin, onChange: (v) => change({ pin: v }) }), /* @__PURE__ */ h(Field, { label: "到期当天提醒", type: "time", value: settings.remindAt, onChange: (v) => change({ remindAt: v }) })));
+    ])), shown.length === 0 && problem === null && /* @__PURE__ */ h(Message, { kind: "empty", text: tab === "todo" ? "没有待取的快递" : "还没有记录" }), problem === "declined" && /* @__PURE__ */ h(Message, { kind: "error", text: "没有读短信的权限", detail: "可以把取件短信粘贴到下面" }), problem === "not_available" && /* @__PURE__ */ h(Message, { kind: "empty", text: "这台设备读不了短信" }), /* @__PURE__ */ h(Section, null, /* @__PURE__ */ h(Field, { label: "粘贴短信", type: "text", value: "", placeholder: hint || "收到的取件短信", onChange: paste })), showSettings && /* @__PURE__ */ h(Page, { title: "设置", onBack: () => setShowSettings(false) }, /* @__PURE__ */ h(Section, null, /* @__PURE__ */ h(Toggle, { label: "通知栏显示取件码", value: settings.pin, onChange: (v) => change({ pin: v }) }), /* @__PURE__ */ h(Field, { label: "到期当天提醒", type: "time", value: settings.remindAt, onChange: (v) => change({ remindAt: v }) }))));
   }
   return __toCommonJS(App_exports);
 })();

@@ -28,11 +28,12 @@ export function dueLabel(iso, now = new Date()) {
   return `${at.getMonth() + 1}月${at.getDate()}日前`;
 }
 
-/** 把新读到的短信并进清单。短信按时间旧到新处理。 */
-export function merge(list, messages) {
+/** 把新读到的短信并进清单。短信按时间旧到新处理；seen 里的（处理过的）跳过。 */
+export function merge(list, messages, seen = {}) {
   const next = list.slice();
   const sorted = messages.slice().sort((a, b) => (a.at < b.at ? -1 : 1));
   for (const m of sorted) {
+    if (seen[m.id]) continue;
     const r = parseSms(m.body, new Date(m.at));
     if (!r) continue;
     const id = 'sms' + m.id;
@@ -80,6 +81,7 @@ export default function App() {
   const [settings, setSettings] = useState(DEFAULTS);
   const [tab, setTab] = useState('todo');
   const [open, setOpen] = useState(null);
+  const [showSettings, setShowSettings] = useState(false);
   const [problem, setProblem] = useState(null);
   const [hint, setHint] = useState(null);
 
@@ -91,19 +93,22 @@ export default function App() {
 
   useEffect(() => {
     (async () => {
-      const [saved, savedSettings, scannedAt] = await Promise.all([
-        store.get('parcels'), store.get('settings'), store.get('scannedAt')]);
+      const [saved, savedSettings, savedSeen] = await Promise.all([
+        store.get('parcels'), store.get('settings'), store.get('seen')]);
       const s = { ...DEFAULTS, ...(savedSettings || {}) };
       setSettings(s);
       let list = archiveStale(saved || []);
       setParcels(list);
       try {
-        const now = new Date().toISOString();
-        // 第一次只看最近 14 天的。
-        const since = scannedAt || new Date(Date.now() - 14 * 86400e3).toISOString();
-        const messages = await sms.list({ since, contains: KEYWORDS, limit: 100 });
-        list = archiveStale(merge(list, messages));
-        store.set('scannedAt', now);
+        // 每次都回看最近 14 天：权限是后来才给全的（比如通知类短信），以前的也能补上。
+        // 处理过的短信记下编号，删掉的件不会再冒出来。
+        const since = new Date(Date.now() - 14 * 86400e3).toISOString();
+        const messages = await sms.list({ since, contains: KEYWORDS, limit: 200 });
+        const seen = {};
+        for (const [id, at] of Object.entries(savedSeen || {})) if (at >= since) seen[id] = at;
+        list = archiveStale(merge(list, messages, seen));
+        for (const m of messages) seen[m.id] = m.at;
+        store.set('seen', seen);
         save(list, s);
       } catch (e) {
         setProblem(e.code);
@@ -158,7 +163,7 @@ export default function App() {
   };
 
   return (
-    <Page title="取快递">
+    <Page title="取快递" actions={[{ icon: 'settings', label: '设置', onPress: () => setShowSettings(true) }]}>
       {first && (
         <Stack>
           <Box bg="accent" radius="card" pad="l" onPress={() => clipboard.write(first.code)}>
@@ -204,11 +209,17 @@ export default function App() {
         <Message kind="error" text="没有读短信的权限" detail="可以把取件短信粘贴到下面" />
       )}
       {problem === 'not_available' && <Message kind="empty" text="这台设备读不了短信" />}
-      <Section title="设置">
+      <Section>
         <Field label="粘贴短信" type="text" value="" placeholder={hint || '收到的取件短信'} onChange={paste} />
-        <Toggle label="通知栏显示取件码" value={settings.pin} onChange={(v) => change({ pin: v })} />
-        <Field label="到期当天提醒" type="time" value={settings.remindAt} onChange={(v) => change({ remindAt: v })} />
       </Section>
+      {showSettings && (
+        <Page title="设置" onBack={() => setShowSettings(false)}>
+          <Section>
+            <Toggle label="通知栏显示取件码" value={settings.pin} onChange={(v) => change({ pin: v })} />
+            <Field label="到期当天提醒" type="time" value={settings.remindAt} onChange={(v) => change({ remindAt: v })} />
+          </Section>
+        </Page>
+      )}
     </Page>
   );
 }
