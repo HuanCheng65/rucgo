@@ -29,6 +29,13 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     expect(frozen(tester), isTrue, reason: '推进来的途中');
+    // 快照只能包页面本身：位移包进快照里，底下那页就定在原地不让位了。
+    final snapshot = find.ancestor(of: find.text('首页'), matching: find.byType(SnapshotWidget)).first;
+    expect(find.descendant(of: snapshot, matching: find.byType(SlideTransition)), findsNothing);
+    expect(find.ancestor(of: snapshot, matching: find.byType(SlideTransition)), findsWidgets);
+    final x0 = tester.getTopLeft(find.text('首页')).dx;
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.getTopLeft(find.text('首页')).dx, lessThan(x0), reason: '底下那页照常往左让');
     await tester.pumpAndSettle();
     expect(frozen(tester), isFalse, reason: '盖住以后不在屏幕上，用不着快照');
 

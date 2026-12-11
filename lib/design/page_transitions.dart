@@ -37,8 +37,19 @@ class RucPageTransitionsBuilder extends PageTransitionsBuilder {
         child: _Dimmed(
           route: route,
           secondaryAnimation: secondaryAnimation,
+          // 快照只包页面本身，横推、让位这些位移都在它外面：包在外面的话，让位的
+          // 那段位移也一起拍进图里，底下那页就定在原地不动了。
           child: _base.buildTransitions(
-              route, context, animation, secondaryAnimation, child),
+            route,
+            context,
+            animation,
+            secondaryAnimation,
+            _FrozenWhileCovered(
+              animation: secondaryAnimation,
+              allow: route.allowSnapshotting,
+              child: child,
+            ),
+          ),
         ),
       );
 }
@@ -97,11 +108,7 @@ class _DimmedState extends State<_Dimmed> {
     return Stack(
       fit: StackFit.passthrough,
       children: [
-        _FrozenWhileCovered(
-          animation: widget.secondaryAnimation,
-          allow: widget.route.allowSnapshotting,
-          child: widget.child,
-        ),
+        widget.child,
         Positioned.fill(
           child: IgnorePointer(
             child: FadeTransition(
