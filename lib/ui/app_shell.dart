@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:home_widget/home_widget.dart';
@@ -12,7 +13,6 @@ import '../background/refresh.dart';
 import '../background/worker.dart';
 import '../design/floating.dart';
 import '../design/page.dart';
-import '../design/page_transitions.dart';
 import '../design/tokens.dart';
 import '../design/motion.dart';
 import '../l10n/l10n.dart';
@@ -81,6 +81,17 @@ const _barHeight = 62.0;
 class _AppShellState extends ConsumerState<AppShell>
     with SingleTickerProviderStateMixin {
   int _index = 0;
+
+  /// Remi 在第五页（底栏右边的圆钮），不占底栏的格子。
+  static const _remi = 4;
+
+  /// 最近一个底栏上的标签：在 Remi 页按返回回到它。
+  int _lastTab = 0;
+
+  /// 圆钮上的「语音提问」（读屏）：Remi 页收到就开始轻点录音。
+  final _listenRequests = ValueNotifier<int>(0);
+
+  bool get _onRemi => _index == _remi;
 
   /// 每个标签页一个，由外壳持有：再点一次当前标签时用它滚回顶部。
   final _controllers = List.generate(4, (_) => ScrollController());
@@ -193,6 +204,7 @@ class _AppShellState extends ConsumerState<AppShell>
     _lifecycle.dispose();
     _voice.removeListener(_onVoice);
     _pillHeld.dispose();
+    _listenRequests.dispose();
     _promptDue.removeListener(_maybePrompt);
     for (final c in _controllers) {
       c.dispose();
@@ -206,27 +218,24 @@ class _AppShellState extends ConsumerState<AppShell>
   void _onVoice() {
     if (_voice.handoffs == _handoffs || !mounted) return;
     _handoffs = _voice.handoffs;
+    // 底栏的录音条留到 Remi 页画出输入条（正在识别）再收，中间不闪回标签栏。
     _pillHeld.value = true;
-    final route = _openAssistant();
-    // 展开完了，或者展开途中就按了返回（收回到底）：都要收起录音条，否则标签栏一直藏着。
-    void done(AnimationStatus status) {
-      if (!status.isCompleted && !status.isDismissed) return;
-      route.animation?.removeStatusListener(done);
-      _pillHeld.value = false;
-    }
-
-    route.animation?.addStatusListener(done);
+    _openAssistant();
+    SchedulerBinding.instance.addPostFrameCallback((_) => _pillHeld.value = false);
   }
 
-  RucRevealRoute<void> _openAssistant({bool listen = false}) {
-    final box = _buttonKey.currentContext!.findRenderObject()! as RenderBox;
-    return AssistantPage.open(
-      context,
-      TodayNav(openTimetable: () => _select(1), openCard: () => _select(2)),
-      origin: box.localToGlobal(Offset.zero) & box.size,
-      listen: listen,
-    );
+  /// 切到 Remi 页。上面压着二级页时先回到外壳这一层。
+  void _openAssistant({bool listen = false}) {
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    _select(_remi);
+    if (listen) _listenRequests.value++;
   }
+
+  late final _nav = TodayNav(
+    openTimetable: () => _select(1),
+    openCard: () => _select(2),
+    openAssistant: _openAssistant,
+  );
 
   static const _system = MethodChannel('rucgo/system');
 
@@ -292,11 +301,7 @@ class _AppShellState extends ConsumerState<AppShell>
         push(const ElectricityPage());
         unawaited(_payElectricity());
       case OpenTask(:final id):
-        unawaited(AssistantPage.openTask(
-          context,
-          TodayNav(openTimetable: () => _select(1), openCard: () => _select(2)),
-          id,
-        ));
+        unawaited(AssistantPage.openTask(context, _nav, id));
       case OpenSignIn():
         // 余额、电量、日程都在统一身份认证之后，按门户登录。
         unawaited(signIn(context, ref, portalSystem));
@@ -315,6 +320,7 @@ class _AppShellState extends ConsumerState<AppShell>
 
   void _select(int index) {
     if (index != _index) FrameRecorder.instance.mark('切标签 $_index→$index');
+    if (index == _index && index == _remi) return;
     if (index == _index) {
       // 再点一次当前标签：回到顶部，大标题展开。
       final controller = _controllers[index];
@@ -331,7 +337,10 @@ class _AppShellState extends ConsumerState<AppShell>
       }
       return;
     }
-    setState(() => _index = index);
+    setState(() {
+      _index = index;
+      if (index != _remi) _lastTab = index;
+    });
     // 换到别的标签，底栏一定在：刚点完它就消失，等于没给反馈。
     _bar.show();
   }
@@ -342,6 +351,8 @@ class _AppShellState extends ConsumerState<AppShell>
   /// 多少的页面（不到两屏的余量）、回到顶部、到了底部时都显示——内容就这么点，把
   /// 底栏藏起来只会让人找不到它。
   bool _onScroll(ScrollNotification n) {
+    // Remi 页的输入条压在底栏上方：底栏不跟着滚动让开，否则输入条下面空出一块。
+    if (_onRemi) return false;
     if (n.depth != 0 || n.metrics.axis != Axis.vertical) return false;
     final m = n.metrics;
     final room = m.maxScrollExtent < 240 || m.pixels < 40
@@ -381,7 +392,13 @@ class _AppShellState extends ConsumerState<AppShell>
     // 顶部吸顶区后面和底栏后面的两块渐进模糊共用一次背景读取，每帧少拷一遍整屏
     // （见 [ProgressiveBlurGroup]）。两块不重叠，中间画的东西（顶栏的字和按钮）
     // 也不落在底部那块里；浮在底栏上方的浏览器胶囊、语音提示画在底部模糊之后。
-    return ProgressiveBlurGroup(
+    // 在 Remi 页按返回：回到刚才那个标签，和以前从圆钮展开的页按返回收回去一样。
+    return PopScope(
+      canPop: !_onRemi,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _select(_lastTab);
+      },
+      child: ProgressiveBlurGroup(
       child: Scaffold(
         // 底栏放在 bottomNavigationBar 的位置、内容延伸到它后面：提示条（复制错误、
         // 固定到「今天」）这样才浮在底栏上方，而不是压在它上面。
@@ -403,21 +420,21 @@ class _AppShellState extends ConsumerState<AppShell>
                     // 照样每帧重建，应用一直闲不下来。
                     children: [
                       for (final (i, page) in [
-                        TodayPage(
-                          controller: _controllers[0],
-                          nav: TodayNav(
-                            openTimetable: () => _select(1),
-                            openCard: () => _select(2),
-                          ),
-                        ),
+                        TodayPage(controller: _controllers[0], nav: _nav),
                         TimetablePage(controller: _controllers[1]),
                         CardPage(active: _index == 2, controller: _controllers[2]),
-                        ServicesPage(
-                          controller: _controllers[3],
-                          nav: TodayNav(
-                            openTimetable: () => _select(1),
-                            openCard: () => _select(2),
+                        ServicesPage(controller: _controllers[3], nav: _nav),
+                        // Remi 页的输入条与底栏隔一个浮层间距，和底栏与屏幕底边一样。外壳的
+                        // Scaffold 在键盘弹起时已经把正文缩到键盘上方：那时只空出浮层的间距，
+                        // 不能再按键盘高度、底栏高度往上抬一遍。
+                        MediaQuery(
+                          data: media.copyWith(
+                            padding: media.padding.copyWith(
+                              bottom: media.viewInsets.bottom > 0 ? 0 : media.padding.bottom + floatGap + _barHeight,
+                            ),
+                            viewInsets: EdgeInsets.zero,
                           ),
+                          child: AssistantPage(nav: _nav, active: _onRemi, listenRequests: _listenRequests),
                         ),
                       ].indexed)
                         TickerMode(enabled: i == _index, child: page),
@@ -444,7 +461,9 @@ class _AppShellState extends ConsumerState<AppShell>
                     null => _bar.value,
                   };
                   final t = 1 - away / _bar.extent;
-                  return t > 0 ? RucBottomFade(t: t) : const SizedBox.shrink();
+                  // Remi 页自己在输入条后面画了一段，一直铺到屏幕底边：这里再叠一段会把输入条
+                  // 的下沿也糊进去。
+                  return t > 0 && !_onRemi ? RucBottomFade(t: t) : const SizedBox.shrink();
                 },
               ),
             ),
@@ -461,7 +480,8 @@ class _AppShellState extends ConsumerState<AppShell>
                 ),
                 child: child!,
               ),
-              child: const Center(child: BrowserPill()),
+              // Remi 页上这个位置是输入条：收起的浏览器回别的标签再找。
+              child: Offstage(offstage: _onRemi, child: const Center(child: BrowserPill())),
             ),
             // 底栏长按时的提示：底栏上方居中一颗玻璃胶囊。松手交给助手页以后由那边显示。
             Positioned(
@@ -496,7 +516,9 @@ class _AppShellState extends ConsumerState<AppShell>
             tabBar: GlassTabBar.bottom(
               quality: DebugRender.premiumGlass.value ? null : GlassQuality.standard,
               settings: DebugRender.frostGhost.value ? null : floatingGlassSettings(context),
-              selectedIndex: _index,
+              // 在 Remi 页时底栏上哪一格都不算选中：透镜收起，图标都用未选中的样子。
+              selectedIndex: _onRemi ? _lastTab : _index,
+              showIndicator: !_onRemi,
               // 点下就报，点的是当前那个也报：再点一次回顶部靠的就是它。
               onTabSelected: _select,
               horizontalPadding: 0,
@@ -504,35 +526,36 @@ class _AppShellState extends ConsumerState<AppShell>
               barHeight: _barHeight,
               iconSize: 23,
               labelFontSize: 11.5,
-              selectedIconColor: c.textPrimary,
+              selectedIconColor: _onRemi ? c.textTertiary : c.textPrimary,
               unselectedIconColor: c.textTertiary,
-              selectedLabelColor: c.textPrimary,
+              selectedLabelColor: _onRemi ? c.textTertiary : c.textPrimary,
               unselectedLabelColor: c.textTertiary,
               tabs: [
                 GlassTab(
                   icon: const Icon(Icons.today_outlined),
-                  activeIcon: const Icon(Icons.today),
+                  activeIcon: Icon(_onRemi ? Icons.today_outlined : Icons.today),
                   label: l10n.tabToday,
                 ),
                 GlassTab(
                   icon: const Icon(Icons.calendar_view_week_outlined),
-                  activeIcon: const Icon(Icons.calendar_view_week),
+                  activeIcon: Icon(_onRemi ? Icons.calendar_view_week_outlined : Icons.calendar_view_week),
                   label: l10n.tabTimetable,
                 ),
                 GlassTab(
                   icon: const Icon(Icons.credit_card_outlined),
-                  activeIcon: const Icon(Icons.credit_card),
+                  activeIcon: Icon(_onRemi ? Icons.credit_card_outlined : Icons.credit_card),
                   label: l10n.tabCard,
                 ),
                 GlassTab(
                   icon: const Icon(Icons.apps_outlined),
-                  activeIcon: const Icon(Icons.apps),
+                  activeIcon: Icon(_onRemi ? Icons.apps_outlined : Icons.apps),
                   label: l10n.tabServices,
                 ),
               ],
             ),
           ),
         ),
+    ),
     ),
     );
   }
@@ -606,7 +629,10 @@ class _ShellBenchDriver implements ShellDriver {
   void selectTab(int index) => _state._select(index);
 
   @override
-  Route<void> openAssistant() => _state._openAssistant();
+  void openAssistant() => _state._openAssistant();
+
+  @override
+  void closeAssistant() => _state._select(_state._lastTab);
 
   @override
   NavigatorState get navigator => Navigator.of(_state.context);

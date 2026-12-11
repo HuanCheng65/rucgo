@@ -2,9 +2,17 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'dart:ui' show ImageByteFormat;
+
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
+import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' show GlassBackdropGroup, GlassContainer;
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' show GlassBackdropGroup, GlassContainer, GlassTab, GlassTabBar;
+import 'package:rucgo/design/page.dart' show RucPage;
+import 'package:rucgo/design/tokens.dart';
+import 'package:rucgo/ui/assistant/voice_dock.dart' show AssistantDock;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/hall_history.dart';
 import 'package:rucgo/state/hall_history.dart';
@@ -182,6 +190,7 @@ Future<void> _open(WidgetTester tester, String row) async {
 }
 
 void main() {
+  remiTabTests();
   for (final withheld in [0, 1]) {
     testWidgets('成绩：同一轮两次一样的调用只出一步一张卡，卡上写还没出的课；下一问照常（没评教 $withheld 门）', (tester) async {
       final model = ScriptedModel([
@@ -979,4 +988,160 @@ class _Failing implements ChatModel {
   @override
   Stream<ChatDelta> stream(List<ChatMessage> messages, List<ToolSpec> tools, {required Future<void> cancelled, Object? toolChoice}) =>
       Stream.error(const LlmError('Insufficient Balance', status: 402));
+}
+
+/// 仿外壳：底栏浮在正文上、正文延伸到它后面，Remi 是 IndexedStack 的第二页，套的
+/// MediaQuery 与外壳一样。只用来量输入条的位置、出截图。
+class _ShellLike extends ConsumerStatefulWidget {
+  const _ShellLike({required this.index});
+
+  final ValueListenable<int> index;
+
+  @override
+  ConsumerState<_ShellLike> createState() => _ShellLikeState();
+}
+
+class _ShellLikeState extends ConsumerState<_ShellLike> {
+  final _held = ValueNotifier(false);
+  final _button = GlobalKey();
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    const bar = 62.0;
+    final reserved = media.padding.bottom + floatGap + bar + Gap.s;
+    final keyboard = media.viewInsets.bottom > 0;
+    return ValueListenableBuilder(
+      valueListenable: widget.index,
+      builder: (context, index, _) => Scaffold(
+        extendBody: true,
+        body: MediaQuery(
+          data: media.copyWith(padding: media.padding.copyWith(bottom: reserved)),
+          child: IndexedStack(
+            index: index,
+            children: [
+              RucPage(title: '今天', children: [
+                for (var i = 0; i < 30; i++)
+                  Padding(padding: const EdgeInsets.all(pageInset), child: Text('第 $i 行')),
+              ]),
+              MediaQuery(
+                data: media.copyWith(
+                  padding: media.padding.copyWith(bottom: keyboard ? 0 : reserved - Gap.s),
+                  viewInsets: EdgeInsets.zero,
+                ),
+                child: AssistantPage(nav: _nav, active: index == 1),
+              ),
+            ],
+          ),
+        ),
+        bottomNavigationBar: SizedBox(
+          height: media.padding.bottom + floatGap + bar + Gap.xxl,
+          child: Stack(children: [
+            Positioned(
+              key: const Key('bar'),
+              left: floatInset,
+              right: floatInset,
+              bottom: media.padding.bottom + floatGap,
+              height: bar,
+              child: Transform.translate(
+                offset: Offset(0, keyboard ? 200 : 0),
+                child: AssistantDock(
+                  height: bar,
+                  voice: ref.read(voiceSessionProvider),
+                  held: _held,
+                  buttonKey: _button,
+                  onOpen: ({bool listen = false}) {},
+                  tabBar: GlassTabBar.bottom(
+                    selectedIndex: 0,
+                    showIndicator: index == 0,
+                    onTabSelected: (_) {},
+                    horizontalPadding: 0,
+                    verticalPadding: 0,
+                    barHeight: bar,
+                    tabs: const [
+                      GlassTab(icon: Icon(Icons.today_outlined), label: '今天'),
+                      GlassTab(icon: Icon(Icons.calendar_view_week_outlined), label: '课表'),
+                      GlassTab(icon: Icon(Icons.credit_card_outlined), label: '校园卡'),
+                      GlassTab(icon: Icon(Icons.apps_outlined), label: '服务'),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+Future<void> _shot(WidgetTester tester, String name) async {
+  final dir = Platform.environment['REMI_SHOTS'];
+  if (dir == null) return;
+  final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(const Key('shot')));
+  for (var i = 0; i < 5 && boundary.debugNeedsPaint; i++) {
+    await tester.pump();
+  }
+  await tester.runAsync(() async {
+    final image = await boundary.toImage(pixelRatio: 2);
+    final bytes = await image.toByteData(format: ImageByteFormat.png);
+    await File('$dir/$name.png').writeAsBytes(bytes!.buffer.asUint8List());
+  });
+}
+
+void remiTabTests() {
+  testWidgets('Remi 是一级页：输入条在底栏上方，键盘弹起时贴在键盘上方', (tester) async {
+    final dir = Platform.environment['REMI_SHOTS'];
+    if (dir != null) {
+      await tester.runAsync(() async {
+        for (final family in ['Roboto', 'Manrope']) {
+          final loader = FontLoader(family)
+            ..addFont(File('/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc').readAsBytes().then(ByteData.sublistView));
+          await loader.load();
+        }
+        final icons = FontLoader('MaterialIcons')
+          ..addFont(File('/opt/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf')
+              .readAsBytes()
+              .then(ByteData.sublistView));
+        await icons.load();
+      });
+    }
+    final index = ValueNotifier(0);
+    await _show(tester, RepaintBoundary(key: const Key('shot'), child: _ShellLike(index: index)));
+    tester.view.padding = const FakeViewPadding(top: 40 * 3, bottom: 24 * 3);
+    await tester.pump();
+    await _shot(tester, '0-today');
+    // 切到 Remi 页：逐帧存下切换的过程。
+    index.value = 1;
+    for (var i = 0; i < 24; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      if (i % 4 == 0) await _shot(tester, '1-switch-${i.toString().padLeft(2, '0')}');
+    }
+    await tester.pump(const Duration(milliseconds: 600));
+    await _shot(tester, '2-remi');
+    final composer = tester.getRect(find.byType(AssistantComposer));
+    final bar = tester.getRect(find.byKey(const Key('bar')));
+    expect(composer.bottom, moreOrLessEquals(bar.top - floatGap));
+    expect(find.text('校园卡还剩多少钱'), findsOneWidget);
+    expect(tester.getRect(find.text('校园卡还剩多少钱')).bottom, lessThan(composer.top));
+
+    // 键盘弹起：输入条在键盘上方空出浮层的间距。
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300 * 3);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await _shot(tester, '3-keyboard');
+    expect(tester.getRect(find.byType(AssistantComposer)).bottom, moreOrLessEquals(844 - 300 - floatGap));
+
+    tester.view.viewInsets = FakeViewPadding.zero;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.getRect(find.byType(AssistantComposer)).bottom, moreOrLessEquals(bar.top - floatGap));
+
+    // 切回今天：Remi 页不再算前台，招呼也不重播。
+    index.value = 0;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await _shot(tester, '4-back');
+    expect(tester.takeException(), isNull);
+  });
 }

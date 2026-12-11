@@ -12,11 +12,12 @@ import 'package:liquid_glass_widgets/src/engine/rendering/liquid_glass_render_ob
 
 import 'render_switches.dart';
 
-/// 外壳交给自动跑分的几个动作：切标签、打开助手。外壳在时登记，拆掉时撤销。
+/// 外壳交给自动跑分的几个动作：切标签、切到 Remi 再切回来。外壳在时登记，拆掉时撤销。
 abstract interface class ShellDriver {
   int get tab;
   void selectTab(int index);
-  Route<void> openAssistant();
+  void openAssistant();
+  void closeAssistant();
   NavigatorState get navigator;
 }
 
@@ -153,7 +154,7 @@ class FrameBench extends ChangeNotifier {
             for (var n = 0; n < 2; n++) {
               d.openAssistant();
               await _wait(900);
-              d.navigator.pop();
+              d.closeAssistant();
               await _wait(900);
             }
           });
