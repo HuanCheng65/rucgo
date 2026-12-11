@@ -77,6 +77,10 @@ class MiniRenderer {
   static const _blocks = {'Stack', 'Grid', 'Box', 'Text', 'Image'};
 
   Widget page(MiniNode root) {
+    // 运行时的根是页面栈：这里只画首页，压上去的页见 [MiniPages]。
+    if (root.type == 'Pages') {
+      return root.children.isEmpty ? const SizedBox.shrink() : page(root.children.first);
+    }
     if (root.type != 'Page') return Scaffold(body: SafeArea(child: build(root)));
     final actions = (root.props['actions'] as List<Object?>?) ?? const [];
     return RucPage(

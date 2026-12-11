@@ -8,19 +8,20 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const out = join(here, '..', 'assets', 'miniapp', 'apps');
-const apps = readdirSync(here).filter((d) => existsSync(join(here, d, 'App.jsx')));
+const entry = (d) => ['App.tsx', 'App.jsx'].map((f) => join(here, d, f)).find(existsSync);
+const apps = readdirSync(here).filter((d) => d !== 'node_modules' && entry(d));
 
 // 应用里写 import … from 'rucgo' / 'rucgo/ui'，指到 sdk/ 下。
 const sdk = {
   name: 'rucgo-sdk',
   setup(b) {
-    b.onResolve({ filter: /^rucgo(\/ui)?$/ }, (a) => ({ path: join(here, 'sdk', a.path === 'rucgo' ? 'rucgo.js' : 'ui.js') }));
+    b.onResolve({ filter: /^rucgo(\/ui)?$/ }, (a) => ({ path: join(here, 'sdk', a.path === 'rucgo' ? 'rucgo.ts' : 'ui.ts') }));
   },
 };
 
 for (const id of apps) {
   await build({
-    entryPoints: [join(here, id, 'App.jsx')],
+    entryPoints: [entry(id)],
     bundle: true,
     plugins: [sdk],
     format: 'iife',

@@ -1,0 +1,389 @@
+// RUCGo 迷你应用 SDK。应用里 `import { … } from 'rucgo'`。
+//
+// 一个应用通常就是一个 App.tsx：
+//   persisted('key', 初始值)        存在本机的数据，深层响应式：直接改，用到的地方自动刷新
+//   普通函数                         改数据（页面、通知按钮、短信、以后的 Remi 都调它们）
+//   sms.on(筛选, 处理)               收到短信时
+//   notifications(() => [...])       通知栏此刻该有的通知，数据变了自动重算
+//   export default function Home()   首页；其他页面也是组件，open(Settings) 打开
+//
+// 底下的能力（store、notify、sms、clipboard、places）也可以直接调，都返回 Promise。失败时
+// 拒绝，错误带 code：not_signed_in、not_available、school_error、declined、denied、limited、
+// retired、invalid、failed。
+
+/// <reference path="./jsx.d.ts" />
+
+interface Runtime {
+  call(name: string, args?: unknown): Promise<any>;
+  onNotificationAction(fn: (id: string) => void): () => void;
+  afterStep(fn: () => void): void;
+  suspended(): boolean;
+  reactive<T extends object>(initial: T, opts?: { gate?: () => Promise<unknown> | null; onChange?: () => void }): {
+    proxy: T;
+    raw: T;
+    replace(v: T): void;
+  };
+  observe<R>(fn: () => R, onInvalidate: () => void): R;
+  open(page: Function, props?: object): void;
+  back(): void;
+}
+
+const g = globalThis as any;
+const rt: Runtime = g.rucgo;
+const call = (name: string, args?: unknown) => rt.call(name, args);
+
+// ---------------------------------------------------------------- 组件与 hooks
+
+export type Component<P = {}> = (props: P) => JSX.Element | null;
+type SetState<T> = (next: T | ((prev: T) => T)) => void;
+
+export const useState: <T>(initial: T | (() => T)) => [T, SetState<T>] = g.useState;
+export const useMemo: <T>(fn: () => T, deps: unknown[]) => T = g.useMemo;
+export const useCallback: <F extends Function>(fn: F, deps: unknown[]) => F = g.useCallback;
+export const useRef: <T>(initial: T) => { current: T } = g.useRef;
+export const useEffect: (fn: () => void | (() => void), deps?: unknown[]) => void = g.useEffect;
+
+/** 压一页上去：open(Settings)、open(Detail, { id })。返回由 App 处理。 */
+export function open<P extends object>(page: Component<P>, ...props: {} extends P ? [P?] : [P]): void {
+  rt.open(page, props[0]);
+}
+
+/** 退回上一页。 */
+export const back = () => rt.back();
+
+// ---------------------------------------------------------------- 能力
+
+export type ErrorCode =
+  | 'not_signed_in' | 'not_available' | 'school_error' | 'declined' | 'denied' | 'limited' | 'retired' | 'invalid' | 'failed';
+export interface CapabilityError extends Error {
+  code: ErrorCode;
+}
+
+const iso = (d: Date | string | undefined) => (d instanceof Date ? d.toISOString() : d);
+
+export interface NotifyButton {
+  id: string;
+  label: string;
+}
+
+export const store = {
+  get: (key: string): Promise<unknown> => call('store.get@1', { key }),
+  set: (key: string, value: unknown): Promise<void> => call('store.set@1', { key, value }),
+  delete: (key: string): Promise<void> => call('store.delete@1', { key }),
+  keys: (): Promise<string[]> => call('store.keys@1'),
+};
+
+export const notify = {
+  send: (title: string, body?: string, key?: string, actions?: NotifyButton[]): Promise<void> =>
+    call('notify.send@1', { title, body, key, actions }),
+  pin: (key: string, title: string, body?: string, actions?: NotifyButton[]): Promise<void> =>
+    call('notify.pin@1', { key, title, body, actions }),
+  schedule: (key: string, at: Date, title: string, body?: string, actions?: NotifyButton[]): Promise<void> =>
+    call('notify.schedule@1', { key, at: iso(at), title, body, actions }),
+  cancel: (key: string): Promise<void> => call('notify.cancel@1', { key }),
+};
+
+export const clipboard = {
+  write: (text: string): Promise<void> => call('device.clipboard.write@1', { text }),
+};
+
+export interface Place {
+  id: string;
+  name: string;
+  [k: string]: unknown;
+}
+
+export const places = {
+  search: (query: string, limit?: number): Promise<Place[]> => call('places.search@1', { query, limit }),
+};
+
+// ---------------------------------------------------------------- 小工具
+
+const DAY = 86400e3;
+type DateLike = Date | string | number;
+const asDate = (d: DateLike) => (d instanceof Date ? d : new Date(d));
+const pad = (n: number) => String(n).padStart(2, '0');
+const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+
+export const days = {
+  /** 从 d 到现在过了几天（带小数）。 */
+  since: (d: DateLike) => (Date.now() - asDate(d).getTime()) / DAY,
+  /** d 是今天之后第几天：今天 0、明天 1、昨天 -1。 */
+  from: (d: DateLike, now = new Date()) => Math.round((+startOfDay(asDate(d)) - +startOfDay(now)) / DAY),
+  /** 截止时间写给人看：今天 18:00前、明天前、12月13日前、已过期。没有截止是 null。 */
+  due(d: DateLike | null | undefined, now = new Date()): string | null {
+    if (d == null) return null;
+    const at = asDate(d);
+    const n = days.from(at, now);
+    const time = at.getHours() === 23 && at.getMinutes() === 59 ? '' : ` ${pad(at.getHours())}:${pad(at.getMinutes())}`;
+    if (at < now) return '已过期';
+    if (n === 0) return `今天${time}前`;
+    if (n === 1) return `明天${time}前`;
+    return `${at.getMonth() + 1}月${at.getDate()}日前`;
+  },
+  /** d 那天的某个钟点：days.at(deadline, '18:00')。 */
+  at(d: DateLike, hhmm: string): Date {
+    const day = asDate(d);
+    const [h, m] = hhmm.split(':').map(Number);
+    return new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, m);
+  },
+};
+
+/** 排序用：list.sort(by((p) => p.deadline))。数字、字符串、Date 都行，null/undefined 排最后。 */
+export const by =
+  <T>(key: (x: T) => number | string | Date | null | undefined) =>
+  (a: T, b: T): number => {
+    const x = key(a), y = key(b);
+    if (x == null) return y == null ? 0 : 1;
+    if (y == null) return -1;
+    return x < y ? -1 : x > y ? 1 : 0;
+  };
+
+// ---------------------------------------------------------------- 数据
+
+// 存进去的 Date 读回来还是 Date。
+const ISO = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/;
+function revive(v: unknown): unknown {
+  if (typeof v === 'string') return ISO.test(v) ? new Date(v) : v;
+  if (Array.isArray(v)) return v.map(revive);
+  if (v && typeof v === 'object') {
+    const o: Record<string, unknown> = {};
+    for (const k in v as object) o[k] = revive((v as Record<string, unknown>)[k]);
+    return o;
+  }
+  return v;
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  v != null && typeof v === 'object' && !Array.isArray(v) && !(v instanceof Date);
+
+const loading: Promise<unknown>[] = [];
+const unsaved = new Map<string, () => unknown>();
+
+export interface PersistOptions<T> {
+  /** 数据结构大改时加一；读到旧版本的数据先交给 migrate。没写过 version 的数据算第 0 版。 */
+  version?: number;
+  migrate?: (old: any, from: number) => T;
+}
+
+/**
+ * 存在本机的数据。key 是存储里的名字，定下来就别改（改了就读不到以前的）。
+ * 返回的对象或数组是深层响应式的：直接改（list.push(x)、item.done = true），读过它的页面、
+ * 通知自动更新，改完自动存。打开应用时先读好再画，不用写加载状态。
+ * 以后给初始值加了字段，旧数据读出来会用初始值补上。
+ */
+export function persisted<T extends object>(key: string, initial: T, options: PersistOptions<T> = {}): T {
+  let ready = false;
+  const save = () => {
+    const data = JSON.parse(JSON.stringify(cell.raw));
+    return options.version ? { $v: options.version, data } : data;
+  };
+  const cell = rt.reactive<T>(structuredCopy(initial), {
+    gate: () => (ready ? null : promise),
+    onChange: () => unsaved.set(key, save),
+  });
+  const promise = store.get(key).then(
+    (saved) => {
+      ready = true;
+      if (saved == null) return;
+      let value: any = saved;
+      const version = isObject(saved) && typeof saved.$v === 'number' ? (saved.$v as number) : 0;
+      if (version) value = (saved as { data: unknown }).data;
+      value = revive(value);
+      if ((options.version ?? 0) > version && options.migrate) value = options.migrate(value, version);
+      if (isObject(initial) && isObject(value)) value = { ...structuredCopy(initial), ...value };
+      cell.replace(value as T);
+    },
+    (e: CapabilityError) => {
+      ready = true;
+      console.error(`读 ${key} 失败`, e.code);
+    },
+  );
+  loading.push(promise);
+  return cell.proxy;
+}
+
+/** 不存的共享数据（同样深层响应式），比如几个页面都要看的筛选条件。 */
+export function shared<T extends object>(initial: T): T {
+  return rt.reactive<T>(initial).proxy;
+}
+
+function structuredCopy<T>(v: T): T {
+  if (v instanceof Date) return new Date(v) as T;
+  if (Array.isArray(v)) return v.map(structuredCopy) as T;
+  if (isObject(v)) {
+    const o: Record<string, unknown> = {};
+    for (const k in v) o[k] = structuredCopy(v[k]);
+    return o as T;
+  }
+  return v;
+}
+
+// ---------------------------------------------------------------- 短信
+
+export interface Sms {
+  id: string;
+  from: string;
+  body: string;
+  at: Date;
+}
+
+export interface SmsFilter {
+  /** 含其中任一个词的才交给应用。App 在本机先筛；授权时也给用户看这几个词。 */
+  contains: string[];
+  /** 打开时回看几天，默认 14。 */
+  days?: number;
+}
+
+const smsListeners: { filter: SmsFilter; handle: (sms: Sms) => void }[] = [];
+const smsState = shared<{ error: ErrorCode | null }>({ error: null });
+let smsStarted = false;
+
+export const sms = {
+  /**
+   * 收到符合条件的短信时调 handle，每条只调一次（以后不会再交同一条）。
+   * 现在是每次打开应用时回看最近几天；以后应用没开时收到也会调。
+   */
+  on(filter: SmsFilter, handle: (sms: Sms) => void): void {
+    smsListeners.push({ filter, handle });
+  },
+  /** 读短信的情况：没权限是 'declined'，设备读不了是 'not_available'。 */
+  get error(): ErrorCode | null {
+    return smsState.error;
+  },
+  list: ({ since, contains, limit }: { since?: Date; contains?: string[]; limit?: number } = {}): Promise<Sms[]> =>
+    call('device.sms.list@1', { since: iso(since), contains, limit }).then((list: any[]) =>
+      list.map((m) => ({ ...m, at: new Date(m.at) })),
+    ),
+};
+
+const seenSms = persisted<Record<string, number>>('$sms', {});
+
+async function scanSms() {
+  for (const { filter, handle } of smsListeners) {
+    const since = new Date(Date.now() - (filter.days ?? 14) * DAY);
+    try {
+      const messages = (await sms.list({ since, contains: filter.contains, limit: 200 })).sort(by((m) => m.at));
+      for (const id of Object.keys(seenSms)) if (seenSms[id] < +since) delete seenSms[id];
+      for (const m of messages) {
+        if (m.id in seenSms) continue;
+        seenSms[m.id] = +m.at;
+        handle(m);
+      }
+      smsState.error = null;
+    } catch (e) {
+      smsState.error = (e as CapabilityError).code ?? 'failed';
+    }
+  }
+}
+
+// ---------------------------------------------------------------- 通知
+
+export interface NotificationSpec {
+  /** 同一个 id 就是同一条通知：再算出来内容变了就是更新。 */
+  id: string;
+  title: string;
+  body?: string;
+  /** 常驻，划不掉。 */
+  pinned?: boolean;
+  /** 到这个时刻才发（提醒）。不给就是现在就显示。 */
+  at?: Date;
+  /** 按钮，点了打开应用再调 onPress（应用没开也行）。最多三个。 */
+  actions?: { label: string; onPress: () => void }[];
+}
+
+type Maybe<T> = T | null | undefined | false | 0 | '';
+let notificationsFn: (() => Maybe<NotificationSpec>[]) | null = null;
+let notificationsDirty = true;
+let current: Record<string, NotificationSpec> = {};
+let pendingActions: { id: string; tries: number }[] = [];
+const sentNotifications = persisted<Record<string, string>>('$notify', {});
+
+/**
+ * 通知栏此刻该有的通知。fn 用到的数据一变就重算：新的发出去，变了的更新，没了的撤掉。
+ * 到期提醒也写在这里（给 at），件处理掉了、提醒时间改了，都会跟着撤或改期。
+ */
+export function notifications(fn: () => Maybe<NotificationSpec>[]): void {
+  notificationsFn = fn;
+  notificationsDirty = true;
+}
+
+const signature = (n: NotificationSpec) =>
+  JSON.stringify([n.title, n.body ?? '', !!n.pinned, n.at ? +n.at : 0, (n.actions ?? []).map((a) => a.label)]);
+
+function reconcile() {
+  if (!notificationsFn || !notificationsDirty || rt.suspended()) return;
+  let list: Maybe<NotificationSpec>[];
+  try {
+    notificationsDirty = false;
+    list = rt.observe(notificationsFn, () => (notificationsDirty = true));
+  } catch (e) {
+    // 数据还没读好：读好时会触发重算。
+    if (e && typeof (e as Promise<unknown>).then === 'function') {
+      notificationsDirty = true;
+      return;
+    }
+    throw e;
+  }
+  const now = Date.now();
+  const next: Record<string, string> = {};
+  current = {};
+  for (const n of list) {
+    if (!n) continue;
+    current[n.id] = n;
+    const sig = signature(n);
+    // 到点已经发过的提醒：不再排，也不撤（还在通知栏里）。
+    if (n.at && +n.at <= now) {
+      if (n.id in sentNotifications) next[n.id] = sentNotifications[n.id];
+      continue;
+    }
+    next[n.id] = sig;
+    if (sentNotifications[n.id] === sig) continue;
+    const buttons = (n.actions ?? []).map((a, i) => ({ id: `${n.id}#${i}`, label: a.label }));
+    if (n.at) notify.schedule(n.id, n.at, n.title, n.body ?? '', buttons);
+    else if (n.pinned) notify.pin(n.id, n.title, n.body ?? '', buttons);
+    else notify.send(n.title, n.body ?? '', n.id, buttons);
+  }
+  for (const id of Object.keys(sentNotifications)) if (!(id in next)) notify.cancel(id);
+  for (const id of Object.keys(sentNotifications)) if (!(id in next)) delete sentNotifications[id];
+  for (const [id, sig] of Object.entries(next)) if (sentNotifications[id] !== sig) sentNotifications[id] = sig;
+}
+
+// 通知按钮的编号是「id#第几个」：重算后找到那个 onPress。应用还没准备好时先排着。
+rt.onNotificationAction((id) => pendingActions.push({ id, tries: 0 }));
+
+function runActions() {
+  if (!pendingActions.length || rt.suspended() || notificationsDirty) return;
+  const left: typeof pendingActions = [];
+  for (const a of pendingActions) {
+    const [id, i] = a.id.split('#');
+    const action = current[id]?.actions?.[Number(i)];
+    if (action) action.onPress();
+    else if (++a.tries < 20) left.push(a);
+  }
+  pendingActions = left;
+}
+
+// ---------------------------------------------------------------- 每步收尾
+
+// 所有 persisted 都读好之后才对通知、扫短信（应用的数据在 App.tsx 顶层声明，比 SDK 晚）。
+let ready = false;
+let waiting = false;
+
+rt.afterStep(() => {
+  if (!ready) {
+    if (!waiting) {
+      waiting = true;
+      Promise.all(loading).then(() => (ready = true));
+    }
+  } else {
+    if (!smsStarted && smsListeners.length) {
+      smsStarted = true;
+      scanSms();
+    }
+    reconcile();
+    runActions();
+  }
+  for (const [key, data] of unsaved) store.set(key, data());
+  unsaved.clear();
+});

@@ -116,13 +116,15 @@
     return true;
   }
 
-  function newInst(type, props, depth) {
-    return { id: nextId++, type: type, props: props, hooks: [], hookIndex: 0, depth: depth,
+  function newInst(type, props, depth, parent) {
+    return { id: nextId++, type: type, props: props, hooks: [], hookIndex: 0, depth: depth, parent: parent || null,
       kids: {}, nodes: [], handlers: [], rootId: 0, dirty: false, alive: true };
   }
 
   function renderInst(inst) {
     inst.dirty = false;
+    var oldRoot = inst.rootId;
+    var hadOwn = inst.nodes.indexOf(inst.id) >= 0;
     for (var i = 0; i < inst.nodes.length; i++) if (inst.nodes[i] !== inst.id) drop.push(inst.nodes[i]);
     for (var j = 0; j < inst.handlers.length; j++) delete handlers[inst.handlers[j]];
     inst.nodes = [];
@@ -150,6 +152,10 @@
     else if (list.length !== 1) list = [h('Stack', { dir: 'column' }, list)];
     inst.rootId = emit(inst, list[0], oldKids, 'r', true);
     for (var k in oldKids) unmount(oldKids[k]);
+    // 自己的编号这回没画出来（最外层换成了别的组件）：丢掉旧的那个节点。
+    if (hadOwn && inst.nodes.indexOf(inst.id) < 0) drop.push(inst.id);
+    // 最外层节点换了编号（比如挂起时画的 Empty 换成了别的组件）：父组件要重新指过来。
+    if (oldRoot && oldRoot !== inst.rootId && inst.parent) markDirty(inst.parent);
   }
 
   function emit(inst, el, oldKids, path, isRoot) {
@@ -161,7 +167,7 @@
         delete oldKids[key];
         if (kid.dirty || !shallowEqual(kid.props, props)) { kid.props = props; renderInst(kid); }
       } else {
-        kid = newInst(el.type, props, inst.depth + 1);
+        kid = newInst(el.type, props, inst.depth + 1, inst);
         renderInst(kid);
       }
       inst.kids[key] = kid;
@@ -238,6 +244,109 @@
       onRange: function (i) { s[1](Math.max(0, i - 50)); } }, rows);
   }
 
+  // ---- 响应式数据 ----
+  // reactive(初始值, {gate, onChange}) 给一个深层响应式的对象/数组：直接改，读过它的组件和
+  // 观察者（observe）自动重跑。gate 在读根时调用，返回 Promise 就表示还没准备好（比如还在读
+  // 存储），组件就挂起。onChange 在每次改动后调用（SDK 用它安排写存储）。
+
+  var proxyOf = new WeakMap(), rawOf = new WeakMap();
+  var observer = null;
+
+  function isPlain(v) {
+    if (!v || typeof v !== 'object') return false;
+    var p = Object.getPrototypeOf(v);
+    return Array.isArray(v) || p === Object.prototype || p === null;
+  }
+
+  function track(st) {
+    if (current) st.subs.add(current);
+    if (observer) st.subs.add(observer);
+  }
+
+  function trigger(st) {
+    st.subs.forEach(function (s) {
+      if (typeof s.invalidate === 'function') s.invalidate();
+      else if (s.alive) markDirty(s);
+      else st.subs.delete(s);
+    });
+    if (st.onChange) st.onChange();
+  }
+
+  function wrap(st, target, isRoot) {
+    var hit = proxyOf.get(target);
+    if (hit) return hit;
+    var p = new Proxy(target, {
+      get: function (t, k, r) {
+        if (isRoot && st.gate) { var w = st.gate(); if (w) throw w; }
+        track(st);
+        var v = Reflect.get(t, k, r);
+        return isPlain(v) ? wrap(st, v, false) : v;
+      },
+      has: function (t, k) { track(st); return Reflect.has(t, k); },
+      ownKeys: function (t) { track(st); return Reflect.ownKeys(t); },
+      set: function (t, k, v) {
+        var raw = rawOf.get(v) || v;
+        if (t[k] === raw && k !== 'length') return true;
+        t[k] = raw;
+        trigger(st);
+        return true;
+      },
+      deleteProperty: function (t, k) {
+        if (!(k in t)) return true;
+        delete t[k];
+        trigger(st);
+        return true;
+      }
+    });
+    proxyOf.set(target, p);
+    rawOf.set(p, target);
+    return p;
+  }
+
+  function reactive(initial, opts) {
+    var st = { subs: new Set(), gate: opts && opts.gate, onChange: opts && opts.onChange };
+    var proxy = wrap(st, initial, true);
+    return {
+      proxy: proxy,
+      raw: initial,
+      // 整体换内容（读完存储时），对象身份不变。
+      replace: function (v) {
+        if (Array.isArray(initial)) { initial.length = 0; Array.prototype.push.apply(initial, v); }
+        else { for (var k in initial) delete initial[k]; Object.assign(initial, v); }
+        st.subs.forEach(function (s) { if (typeof s.invalidate === 'function') s.invalidate(); else if (s.alive) markDirty(s); });
+      }
+    };
+  }
+
+  // 跑 fn，记下它读了哪些响应式数据；那些数据一改就调 onInvalidate。fn 里读到没准备好的数据
+  // 会抛 Promise，由调用方处理。
+  function observe(fn, onInvalidate) {
+    var obs = { invalidate: function () { if (obs.live) { obs.live = false; onInvalidate(); } }, live: true };
+    var prev = observer, prevCur = current;
+    observer = obs; current = null;
+    try { return fn(); } finally { observer = prev; current = prevCur; }
+  }
+
+  // ---- 页面栈 ----
+  // 根组件画一个 Pages，第一个孩子是首页，后面是一层层压上去的页。open(组件, 参数) 压一层，
+  // back() 退一层；用户在 App 里返回时宿主调 onBack(第几层)。
+  var stack = [];
+
+  function Pages() {
+    return h('Pages', { onBack: function (index) { if (index > 0) { stack.length = index; markDirty(root); } } },
+      stack.map(function (e) { return h(e.C, Object.assign({ key: 'page' + e.id }, e.props)); }));
+  }
+
+  function open(C, props) {
+    if (typeof C !== 'function') throw new Error('open 要传页面组件');
+    stack.push({ C: C, props: props || {}, id: nextId++ });
+    if (root) markDirty(root);
+  }
+
+  function back() {
+    if (stack.length > 1) { stack.pop(); markDirty(root); }
+  }
+
   // ---- 能力 ----
 
   function call(name, args) {
@@ -296,7 +405,8 @@
     return step(function () {
       var app = global.App;
       if (typeof app !== 'function') throw new Error('应用没有定义 App 组件');
-      root = newInst(app, {}, 0);
+      stack = [{ C: app, props: {}, id: nextId++ }];
+      root = newInst(Pages, {}, 0);
       renderInst(root);
     });
   };
@@ -354,6 +464,10 @@
     call: call,
     onNotificationAction: onNotificationAction,
     afterStep: function (fn) { afterHooks.push(fn); },
+    reactive: reactive,
+    observe: observe,
+    open: open,
+    back: back,
     // 有组件在等数据（还没画全）。
     suspended: function () { return suspended.size > 0; }
   };
