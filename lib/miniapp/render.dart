@@ -72,7 +72,8 @@ class MiniRenderer {
         null => null,
       };
 
-  /// 整页。Page 必须是应用的根。
+  /// 整页。Page 必须是应用的根。Page 里套的 Page 是压在上面的下一页（见 [MiniPages]），
+  /// 不画在这一页里。
   static const _blocks = {'Stack', 'Grid', 'Box', 'Text', 'Image'};
 
   Widget page(MiniNode root) {
@@ -94,7 +95,9 @@ class MiniRenderer {
       ],
       slivers: [
         for (final c in root.children)
-          if (c.type == 'VList')
+          if (c.type == 'Page')
+            const SliverToBoxAdapter()
+          else if (c.type == 'VList')
             _virtual(c)
           else if (_blocks.contains(c.type))
             // 页面上直接放的积木和分组卡片左右对齐，作者不用知道页边距。
@@ -204,6 +207,7 @@ const _icons = <String, IconData>{
   'more': Icons.more_horiz,
   'search': Icons.search,
   'filter': Icons.tune,
+  'settings': Icons.settings_outlined,
   'refresh': Icons.refresh,
   'paste': Icons.content_paste,
   'chevronRight': Icons.chevron_right,

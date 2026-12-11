@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import '../design/components.dart';
 import '../design/page.dart';
 import 'engine.dart';
+import 'pages.dart';
 import 'render.dart';
 
 class MiniAppView extends StatefulWidget {
@@ -69,19 +70,43 @@ class _MiniAppViewState extends State<MiniAppView> {
       host.dispose();
       return;
     }
+    _pages = MiniPages(
+      navigator: () => _nav!,
+      listenable: host,
+      root: () => host.root,
+      build: _renderer.page,
+      send: host.event,
+    );
     host.addListener(_changed);
     if (widget.action case final action?) host.action(action);
     _sub = widget.actions?.listen(host.action);
     setState(() => _host = host);
   }
 
-  void _changed() => setState(() {});
+  void _changed() {
+    setState(() {});
+    // 压页、退页不能在 build 里做。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _pages?.sync();
+    });
+  }
+
+  MiniPages? _pages;
+  NavigatorState? _nav;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // 关页时 context 已经用不了，先记下导航。
+    _nav = Navigator.of(context);
+  }
 
   StreamSubscription<String>? _sub;
 
   @override
   void dispose() {
     unawaited(_sub?.cancel());
+    _pages?.dispose();
     _host
       ?..removeListener(_changed)
       ..dispose();
