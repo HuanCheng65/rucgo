@@ -1,0 +1,11 @@
+import 'package:flutter/foundation.dart';
+
+/// 排查卡顿时临时关掉某样效果，看它在真机上占多少帧时间。只在调试页的帧耗时记录里
+/// 能改，不存，App 重开就恢复。
+abstract final class DebugRender {
+  /// 顶部吸顶区和底栏后面的渐进模糊。关掉时只剩底色渐变。
+  static final blur = ValueNotifier(true);
+
+  /// 底栏和助手圆钮用高画质玻璃。关掉时降为标准画质。
+  static final premiumGlass = ValueNotifier(true);
+}

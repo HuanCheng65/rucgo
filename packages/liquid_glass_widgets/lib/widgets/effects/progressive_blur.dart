@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../src/engine/internal/transform_tracking_repaint_boundary_mixin.dart';
+import '../../src/renderer/glass_backdrop_group_boundary.dart' show opensRenderPassBelow;
 
 /// The edge a [ProgressiveBlur] is *strongest* at; it eases to perfectly sharp
 /// at the opposite edge. Named after the direction the blur travels — e.g.
@@ -211,13 +212,67 @@ class _ProgressiveBlurState extends State<ProgressiveBlur> {
         falloff: widget.falloff,
         direction: widget.direction,
         devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
-        backdropKey: widget.backdropKey,
+        backdropKey: widget.backdropKey ?? ProgressiveBlurGroup.keyOf(context),
+        fromGroup: widget.backdropKey == null,
         child: const SizedBox.expand(),
       ),
     );
     // coverage:ignore-end
   }
 }
+
+/// Progressive blurs that read the backdrop together, in one pass.
+///
+/// On Impeller every backdrop filter ends the render pass and copies the whole
+/// screen. The [ProgressiveBlur]s inside a group (that don't set their own
+/// [ProgressiveBlur.backdropKey]) share one copy, taken when the first of them
+/// paints. So, as with [GlassBackdropGroup]: a blur in the group doesn't see
+/// another blur of the group, nor anything painted between the two. Use it for
+/// blurs that don't overlap and have nothing drawn between them where they
+/// lie, like a blur under a top bar and one above a bottom bar, with the
+/// floating things over the bottom one painted after it. A blur that sits in
+/// a render pass of its own (under an opacity, a shader mask, ...) stays out.
+class ProgressiveBlurGroup extends StatefulWidget {
+  const ProgressiveBlurGroup({required this.child, super.key});
+
+  final Widget child;
+
+  /// The key the blurs under [context] share, or null outside a group.
+  static BackdropKey? keyOf(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<_ProgressiveBlurGroupScope>()
+      ?.backdropKey;
+
+  @override
+  State<ProgressiveBlurGroup> createState() => _ProgressiveBlurGroupState();
+}
+
+class _ProgressiveBlurGroupState extends State<ProgressiveBlurGroup> {
+  final BackdropKey _key = BackdropKey();
+
+  @override
+  Widget build(BuildContext context) => _ProgressiveBlurGroupScope(
+        backdropKey: _key,
+        child: _ProgressiveBlurGroupBoundary(child: widget.child),
+      );
+}
+
+class _ProgressiveBlurGroupScope extends InheritedWidget {
+  const _ProgressiveBlurGroupScope({required this.backdropKey, required super.child});
+
+  final BackdropKey backdropKey;
+
+  @override
+  bool updateShouldNotify(_ProgressiveBlurGroupScope old) => backdropKey != old.backdropKey;
+}
+
+class _ProgressiveBlurGroupBoundary extends SingleChildRenderObjectWidget {
+  const _ProgressiveBlurGroupBoundary({super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderProgressiveBlurGroupBoundary();
+}
+
+class _RenderProgressiveBlurGroupBoundary extends RenderProxyBox {}
 
 /// The eight uniforms describing the blur region, in the order the program
 /// declares them (float indices 2-9).
@@ -286,8 +341,12 @@ class _ProgressiveBlurLayer extends SingleChildRenderObjectWidget {
     required this.direction,
     required this.devicePixelRatio,
     this.backdropKey,
+    this.fromGroup = false,
     required Widget super.child,
   });
+
+  /// [backdropKey] came from an enclosing [ProgressiveBlurGroup]; see there.
+  final bool fromGroup;
 
   final ui.FragmentShader hShader;
   final ui.FragmentShader vShader;
@@ -307,7 +366,7 @@ class _ProgressiveBlurLayer extends SingleChildRenderObjectWidget {
         direction: direction,
         devicePixelRatio: devicePixelRatio,
         backdropKey: backdropKey,
-      );
+      ).._fromGroup = fromGroup;
 
   @override
   void updateRenderObject(
@@ -322,6 +381,7 @@ class _ProgressiveBlurLayer extends SingleChildRenderObjectWidget {
         direction: direction,
         devicePixelRatio: devicePixelRatio,
         backdropKey: backdropKey,
+        fromGroup: fromGroup,
       );
 }
 
@@ -354,6 +414,7 @@ class _RenderProgressiveBlur extends RenderProxyBox
   ProgressiveBlurDirection _direction;
   double _devicePixelRatio;
   BackdropKey? _backdropKey;
+  bool _fromGroup = false;
 
   ui.ImageFilter? _cachedFilter;
   Offset? _cachedOrigin;
@@ -371,7 +432,12 @@ class _RenderProgressiveBlur extends RenderProxyBox
     required ProgressiveBlurDirection direction,
     required double devicePixelRatio,
     BackdropKey? backdropKey,
+    bool fromGroup = false,
   }) {
+    if (_fromGroup != fromGroup) {
+      _fromGroup = fromGroup;
+      markNeedsPaint();
+    }
     if (identical(_hShader, hShader) &&
         identical(_vShader, vShader) &&
         _maxSigma == maxSigma &&
@@ -431,10 +497,24 @@ class _RenderProgressiveBlur extends RenderProxyBox
     }
 
     final blur = (_blur.layer ??= BackdropFilterLayer())
-      ..backdropKey = _backdropKey
+      ..backdropKey = _fromGroup && !_groupReachable() ? null : _backdropKey
       ..filter = filter;
     // `super.paint` pushes the tracking layer and paints the child.
     context.pushLayer(blur, super.paint, offset);
+  }
+
+  /// Whether this blur paints into the same render pass as its
+  /// [ProgressiveBlurGroup]: a save layer in between (an opacity, a shader
+  /// mask, ...) gives it a backdrop of its own, and a read shared with the
+  /// group's other blurs would come from the wrong pass.
+  bool _groupReachable() {
+    RenderObject? node = parent;
+    while (node != null) {
+      if (node is _RenderProgressiveBlurGroupBoundary) return true;
+      if (opensRenderPassBelow(node)) return false;
+      node = node.parent;
+    }
+    return false;
   }
 
   void _configure(ui.FragmentShader shader, double axis, Offset origin) {

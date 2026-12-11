@@ -15,6 +15,7 @@ import 'services.dart';
 import 'state/calendar_sync.dart';
 import 'state/settings.dart';
 import 'widgets/widget_snapshot.dart';
+import 'debug/frame_recorder.dart';
 import 'ui/app_restart.dart';
 import 'ui/welcome/app_entry.dart';
 
@@ -104,6 +105,8 @@ class RucGoApp extends ConsumerWidget {
       // 切深浅色时整套颜色一起过渡，与别处元素变化同一档快慢。
       themeAnimationDuration: Motion.enter,
       themeAnimationCurve: Motion.enterCurve,
+      // 调试页里的帧耗时记录要知道页面什么时候推入、退出。
+      navigatorObservers: [FrameRecorder.instance.observer],
       home: const AppEntry(),
     );
   }

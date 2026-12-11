@@ -6,6 +6,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../background/refresh_log.dart';
+import '../../debug/frame_recorder.dart';
+import '../../debug/render_switches.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
@@ -13,6 +15,7 @@ import '../../l10n/l10n.dart';
 import '../../state/authorization.dart' show FileAuthLog, authLogProvider;
 import '../../state/dependencies.dart';
 import '../../miniapp_spike/spike_page.dart';
+import '../../state/settings.dart' show appVersionProvider;
 import '../card/exchange_log_page.dart';
 import '../session_page.dart';
 import '../welcome/welcome_page.dart';
@@ -60,6 +63,10 @@ class DebugPage extends ConsumerWidget {
                 onTap: () => push(const MiniAppSpikePage()),
               ),
               SettingsTile(
+                title: l10n.debugFrames,
+                onTap: () => push(const FrameTimingsPage()),
+              ),
+              SettingsTile(
                 title: l10n.debugReplayOpening,
                 onTap: () => Navigator.of(context).push(WelcomePage.replay()),
               ),
@@ -93,5 +100,71 @@ class DebugPage extends ConsumerWidget {
       return;
     }
     await SharePlus.instance.share(ShareParams(files: [XFile(file.path)]));
+  }
+}
+
+/// 帧耗时记录：开着正常用，卡了以后把报告分享出去（见 [FrameRecorder]）。
+class FrameTimingsPage extends ConsumerWidget {
+  const FrameTimingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = L10n.of(context);
+    final recorder = FrameRecorder.instance;
+    return Scaffold(
+      body: ListenableBuilder(
+        listenable: recorder,
+        builder: (context, _) => RucPage(
+          title: l10n.debugFrames,
+          padding: const EdgeInsets.only(bottom: Gap.xxl),
+          children: [
+            SettingsGroup(
+              footer: l10n.debugFramesFooter,
+              children: [
+                SettingsSwitchTile(
+                  title: l10n.debugFramesRecord,
+                  subtitle: l10n.debugFramesCount(recorder.frameCount, recorder.seconds),
+                  value: recorder.recording,
+                  onChanged: (v) => recorder.recording = v,
+                ),
+                SettingsTile(
+                  title: l10n.debugFramesShare,
+                  onTap: recorder.frameCount == 0
+                      ? null
+                      : () async {
+                          final version = ref.read(appVersionProvider).value?.version;
+                          await SharePlus.instance
+                              .share(ShareParams(text: recorder.report(version: version)));
+                        },
+                ),
+                SettingsTile(
+                  title: l10n.debugFramesClear,
+                  onTap: recorder.frameCount == 0 ? null : recorder.clear,
+                ),
+              ],
+            ),
+            // 临时关掉某样效果再记一次，比出它在这台手机上占多少帧时间。只在这里改，
+            // 不存，App 重开就恢复；开关状态写进报告。
+            ListenableBuilder(
+              listenable: Listenable.merge([DebugRender.blur, DebugRender.premiumGlass]),
+              builder: (context, _) => SettingsGroup(
+                children: [
+                  SettingsSwitchTile(
+                    title: l10n.debugFramesBlur,
+                    value: DebugRender.blur.value,
+                    onChanged: (v) => DebugRender.blur.value = v,
+                  ),
+                  SettingsSwitchTile(
+                    title: l10n.debugFramesPremiumGlass,
+                    value: DebugRender.premiumGlass.value,
+                    onChanged: (v) => DebugRender.premiumGlass.value = v,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
