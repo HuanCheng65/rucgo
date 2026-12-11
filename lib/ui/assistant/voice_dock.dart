@@ -66,6 +66,11 @@ class _AssistantDockState extends ConsumerState<AssistantDock> with TickerProvid
   /// 这一下按住已经过了 300 毫秒（在录，或者因为没设好而什么都没做）。
   bool _long = false;
 
+  final _tabBarKey = GlobalKey();
+
+  /// 底栏完全显示、没在淡入淡出。
+  bool _tabsSettled = true;
+
   @override
   void dispose() {
     _holdTimer?.cancel();
@@ -140,111 +145,129 @@ class _AssistantDockState extends ConsumerState<AssistantDock> with TickerProvid
         return LayoutBuilder(
           builder: (context, constraints) {
             final full = constraints.maxWidth;
-            return Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: IgnorePointer(
-                        ignoring: open,
-                        child: AnimatedOpacity(
-                          opacity: open ? 0 : 1,
-                          duration: Motion.enter,
-                          curve: Motion.enterCurve,
-                          child: AnimatedScale(
-                            scale: open && !reduced ? 0.96 : 1,
+            if (open) _tabsSettled = false;
+            // 底栏和圆钮并排、不重叠，两块玻璃的模糊共用一次背景读取，每帧少拷几遍整屏。
+            // 录音条展开、收起时它压在两者之间，又盖着圆钮，这时分开读，圆钮才看得见它；
+            // 底栏淡回来（比录音条收起慢）以后再合回去。
+            return GlassBackdropGroup(
+              enabled: !open && _tabsSettled,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: IgnorePointer(
+                          ignoring: open,
+                          // 淡出淡入只在动的时候套一层透明度：停在完全显示时底栏头上不能有它，
+                          // 否则底栏的玻璃进不了下面的共用读取（见 [GlassBackdropGroup]）。
+                          // 套上、拿掉时靠 GlobalKey 保住底栏的状态。
+                          child: TweenAnimationBuilder<double>(
+                            tween: Tween(end: open ? 0 : 1),
                             duration: Motion.enter,
                             curve: Motion.enterCurve,
-                            child: widget.tabBar,
+                            onEnd: () {
+                              if (mounted) setState(() => _tabsSettled = !open);
+                            },
+                            builder: (context, opacity, child) =>
+                                opacity >= 1 ? child! : Opacity(opacity: opacity, child: child),
+                            child: KeyedSubtree(
+                              key: _tabBarKey,
+                              child: AnimatedScale(
+                                scale: open && !reduced ? 0.96 : 1,
+                                duration: Motion.enter,
+                                curve: Motion.enterCurve,
+                                child: widget.tabBar,
+                              ),
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    SizedBox(width: Gap.m + widget.height),
-                  ],
-                ),
-                Positioned(
-                  right: 0,
-                  top: 0,
-                  bottom: 0,
-                  child: IgnorePointer(child: _VoicePill(voice: voice, open: open, full: full, height: widget.height)),
-                ),
-                Positioned(
-                  right: 0,
-                  top: 0,
-                  width: widget.height,
-                  height: widget.height,
-                  child: KeyedSubtree(
-                    key: widget.buttonKey,
-                    child: Semantics(
-                      button: true,
-                      label: l10n.assistantTitle,
-                      excludeSemantics: true,
-                      onTap: widget.onOpen,
-                      // 读屏没法长按：在圆钮上另给一个「语音提问」，打开助手页并开始轻点录音。
-                      customSemanticsActions: {
-                        CustomSemanticsAction(label: l10n.voiceAsk): () => widget.onOpen(listen: true),
-                      },
-                      child: Listener(
-                        behavior: HitTestBehavior.opaque,
-                        onPointerDown: _down,
-                        onPointerMove: _move,
-                        onPointerUp: (e) => _up(e, cancelled: false),
-                        onPointerCancel: (e) => _up(e, cancelled: true),
-                        child: AnimatedBuilder(
-                          animation: _shift.controller,
-                          builder: (context, child) =>
-                              Transform.translate(offset: Offset(0, _shift.controller.value), child: child),
-                          child: AnimatedScale(
-                            scale: _pressed && !reduced ? 0.92 : 1,
-                            duration: Motion.press,
-                            curve: Motion.pressCurve,
-                            child: Stack(
-                              alignment: Alignment.center,
-                              clipBehavior: Clip.none,
-                              children: [
-                                VoiceRing(meter: _meter, shown: recording && !cancel, size: widget.height),
-                                GlassContainer(
-                                  useOwnLayer: true,
-                                  settings: floatingGlassSettings(context),
-                                  quality: floatingGlassQuality,
-                                  width: widget.height,
-                                  height: widget.height,
-                                  shape: const LiquidOval(),
-                                  child: Stack(
-                                    alignment: Alignment.center,
-                                    children: [
-                                      // 上滑过了线：浅红底，与输入条上麦克风的取消同一种。
-                                      AnimatedOpacity(
-                                        opacity: cancel ? 1 : 0,
-                                        duration: Motion.enter,
-                                        curve: Motion.enterCurve,
-                                        child: DecoratedBox(
-                                          decoration: BoxDecoration(
-                                            color: Color.alphaBlend(c.brand.withValues(alpha: 0.16), c.surface),
-                                            shape: BoxShape.circle,
+                      SizedBox(width: Gap.m + widget.height),
+                    ],
+                  ),
+                  Positioned(
+                    right: 0,
+                    top: 0,
+                    bottom: 0,
+                    child: IgnorePointer(child: _VoicePill(voice: voice, open: open, full: full, height: widget.height)),
+                  ),
+                  Positioned(
+                    right: 0,
+                    top: 0,
+                    width: widget.height,
+                    height: widget.height,
+                    child: KeyedSubtree(
+                      key: widget.buttonKey,
+                      child: Semantics(
+                        button: true,
+                        label: l10n.assistantTitle,
+                        excludeSemantics: true,
+                        onTap: widget.onOpen,
+                        // 读屏没法长按：在圆钮上另给一个「语音提问」，打开助手页并开始轻点录音。
+                        customSemanticsActions: {
+                          CustomSemanticsAction(label: l10n.voiceAsk): () => widget.onOpen(listen: true),
+                        },
+                        child: Listener(
+                          behavior: HitTestBehavior.opaque,
+                          onPointerDown: _down,
+                          onPointerMove: _move,
+                          onPointerUp: (e) => _up(e, cancelled: false),
+                          onPointerCancel: (e) => _up(e, cancelled: true),
+                          child: AnimatedBuilder(
+                            animation: _shift.controller,
+                            builder: (context, child) =>
+                                Transform.translate(offset: Offset(0, _shift.controller.value), child: child),
+                            child: AnimatedScale(
+                              scale: _pressed && !reduced ? 0.92 : 1,
+                              duration: Motion.press,
+                              curve: Motion.pressCurve,
+                              child: Stack(
+                                alignment: Alignment.center,
+                                clipBehavior: Clip.none,
+                                children: [
+                                  VoiceRing(meter: _meter, shown: recording && !cancel, size: widget.height),
+                                  GlassContainer(
+                                    useOwnLayer: true,
+                                    settings: floatingGlassSettings(context),
+                                    quality: floatingGlassQuality,
+                                    width: widget.height,
+                                    height: widget.height,
+                                    shape: const LiquidOval(),
+                                    child: Stack(
+                                      alignment: Alignment.center,
+                                      children: [
+                                        // 上滑过了线：浅红底，与输入条上麦克风的取消同一种。
+                                        AnimatedOpacity(
+                                          opacity: cancel ? 1 : 0,
+                                          duration: Motion.enter,
+                                          curve: Motion.enterCurve,
+                                          child: DecoratedBox(
+                                            decoration: BoxDecoration(
+                                              color: Color.alphaBlend(c.brand.withValues(alpha: 0.16), c.surface),
+                                              shape: BoxShape.circle,
+                                            ),
+                                            child: const SizedBox.expand(),
                                           ),
-                                          child: const SizedBox.expand(),
                                         ),
-                                      ),
-                                      Remi(
-                                        size: 38,
-                                        mood: recording ? RemiMood.listening : RemiMood.idle,
-                                        level: _meter,
-                                      ),
-                                    ],
+                                        Remi(
+                                          size: 38,
+                                          mood: recording ? RemiMood.listening : RemiMood.idle,
+                                          level: _meter,
+                                        ),
+                                      ],
+                                    ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             );
           },
         );
