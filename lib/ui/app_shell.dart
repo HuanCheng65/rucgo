@@ -50,6 +50,8 @@ import 'today/today_page.dart';
 import 'update/update_sheet.dart';
 import '../debug/frame_recorder.dart';
 import '../miniapp/apps.dart';
+import '../miniapp/background.dart';
+import '../state/capabilities.dart';
 import '../debug/render_switches.dart';
 import '../widgets/widget_snapshot.dart';
 
@@ -100,6 +102,9 @@ class _AppShellState extends ConsumerState<AppShell>
   /// 后台到点时把那一次取数交到这里，见 [ForegroundRefresh]。
   late final ForegroundRefresh _foregroundRefresh;
 
+  /// 后台收到短信、点了迷你应用通知按钮时交到这里，见 [MiniAppForeground]。
+  late final MiniAppForeground _miniApps;
+
   /// 回到前台时，看得见的数据里过期的各补一次，见 [SourceLedger.revalidate]。
   late final AppLifecycleListener _lifecycle;
 
@@ -124,6 +129,7 @@ class _AppShellState extends ConsumerState<AppShell>
     _widgetTaps = HomeWidget.widgetClicked.listen(_openWidget);
     _foregroundRefresh =
         ForegroundRefresh.start(() => ProviderScope.containerOf(context, listen: false));
+    _miniApps = MiniAppForeground.start(() => ref.read(capabilityRegistryProvider));
     _lifecycle = AppLifecycleListener(
         onResume: () => ref.read(sourceLedgerProvider.notifier).revalidate(),
         // 切走了：在录的不要了（后台也录不了）；在识别的照常识别。
@@ -171,6 +177,7 @@ class _AppShellState extends ConsumerState<AppShell>
     _taps.cancel();
     _widgetTaps.cancel();
     _foregroundRefresh.stop();
+    _miniApps.stop();
     _lifecycle.dispose();
     _voice.removeListener(_onVoice);
     _pillHeld.dispose();

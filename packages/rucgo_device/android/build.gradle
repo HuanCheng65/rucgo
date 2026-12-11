@@ -1,0 +1,52 @@
+group 'me.starrydream.rucgo_device'
+version '1.0'
+
+rootProject.allprojects {
+    repositories {
+        mavenCentral()
+        google()
+    }
+}
+
+apply plugin: 'com.android.library'
+
+// 同 workmanager_android：AGP 9 起自带 Kotlin，旧的要自己加 KGP。
+def agpMajor = com.android.Version.ANDROID_GRADLE_PLUGIN_VERSION.tokenize('.')[0] as int
+def builtInKotlin = agpMajor >= 9 && project.findProperty('android.builtInKotlin')?.toString() != 'false'
+if (!builtInKotlin) {
+    apply plugin: 'kotlin-android'
+}
+
+android {
+    namespace 'me.starrydream.rucgo_device'
+    compileSdk 35
+    sourceSets {
+        main.java.srcDirs += 'src/main/kotlin'
+    }
+    defaultConfig {
+        minSdkVersion 23
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    if (agpMajor < 9) {
+        kotlinOptions {
+            jvmTarget = '17'
+        }
+    }
+}
+
+if (agpMajor >= 9) {
+    kotlin {
+        compilerOptions {
+            jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+        }
+    }
+}
+
+dependencies {
+    // 与 workmanager_android 用同一版：收到短信时排它的后台任务。
+    implementation "androidx.work:work-runtime:2.11.2"
+    implementation "androidx.core:core-ktx:1.13.1"
+}

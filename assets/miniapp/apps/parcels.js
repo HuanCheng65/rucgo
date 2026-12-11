@@ -148,7 +148,7 @@ var __app = (() => {
   var sms = {
     /**
      * 收到符合条件的短信时调 handle，每条只调一次（以后不会再交同一条）。
-     * 现在是每次打开应用时回看最近几天；以后应用没开时收到也会调。
+     * 打开应用时回看最近几天；应用没开着时收到也会调（App 在后台跑一下这个应用，不出界面）。
      */
     on(filter, handle) {
       smsListeners.push({ filter, handle });
@@ -162,7 +162,17 @@ var __app = (() => {
     )
   };
   var seenSms = persisted("$sms", {});
+  var scanning = false;
+  rt.onWake(() => smsStarted = false);
   async function scanSms() {
+    scanning = true;
+    try {
+      await scanOnce();
+    } finally {
+      scanning = false;
+    }
+  }
+  async function scanOnce() {
     for (const { filter, handle } of smsListeners) {
       const since = new Date(Date.now() - (filter.days ?? 14) * DAY);
       try {
@@ -245,12 +255,13 @@ var __app = (() => {
         Promise.all(loading).then(() => ready = true);
       }
     } else {
-      if (!smsStarted && smsListeners.length) {
+      if (!smsStarted && !scanning && smsListeners.length) {
         smsStarted = true;
         scanSms();
       }
       reconcile();
       runActions();
+      reconcile();
     }
     for (const [key, data] of unsaved) store.set(key, data());
     unsaved.clear();

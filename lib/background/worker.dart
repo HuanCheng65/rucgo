@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 
+import '../miniapp/background.dart';
 import '../reminders/reminder_observer.dart';
 import '../services.dart';
 import '../state/dependencies.dart';
@@ -61,6 +62,11 @@ Future<void> scheduleTaskWake(DateTime at) => Workmanager().registerOneOffTask(
 @pragma('vm:entry-point')
 void backgroundDispatcher() {
   Workmanager().executeTask((task, _) async {
+    // 收到了迷你应用关心的短信：跑一遍用短信的应用。
+    if (task == miniAppSmsTask) {
+      await wakeMiniApps(scope: 'sms:read');
+      return true;
+    }
     if (task != _task) throw ArgumentError('不认识的后台任务：$task');
     DartPluginRegistrant.ensureInitialized();
     final preferences = await openPreferences();

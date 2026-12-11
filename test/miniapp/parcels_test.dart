@@ -68,6 +68,13 @@ class _Notifier implements CallerNotifier {
 }
 
 class _Inbox implements SmsInbox {
+  final watched = <String>[];
+
+  @override
+  Future<void> watch(List<String> keywords) async => watched
+    ..clear()
+    ..addAll(keywords);
+
   @override
   Future<bool> ensurePermission() async => true;
 

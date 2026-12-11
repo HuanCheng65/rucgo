@@ -9,6 +9,7 @@ import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 
 import '../l10n/l10n.dart';
+import '../miniapp/background.dart' show miniAppNotificationResponse;
 import 'reminder_plan.dart';
 
 /// 排程器要系统做的几件事。
@@ -103,6 +104,7 @@ class LocalNotifications implements NotificationPort, ReminderTaps {
         android: AndroidInitializationSettings('ic_notification'),
       ),
       onDidReceiveNotificationResponse: (response) => port._taps.add(_targetOf(response)),
+      onDidReceiveBackgroundNotificationResponse: miniAppNotificationResponse,
     );
     return port;
   }

@@ -113,6 +113,10 @@ dependencies:
   liquid_glass_widgets:
     path: packages/liquid_glass_widgets
 
+  # 读短信、收到短信时叫醒后台（迷你应用）。做成插件，后台引擎里也注册得上。
+  rucgo_device:
+    path: packages/rucgo_device
+
   # 内置浏览器里交给系统的三件事：用系统浏览器打开、打开支付宝等外部应用的链接
   # （url_launcher），调起系统分享面板（share_plus），把网页里的图片存进相册
   # （gal，走 MediaStore，安卓 10 起不需要存储权限）。

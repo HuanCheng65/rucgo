@@ -27,8 +27,8 @@ class MiniAppView extends StatefulWidget {
   /// 从通知按钮打开时按钮的编号，挂载后交给应用。
   final String? action;
 
-  /// 开着时又点了通知按钮。
-  final Stream<String>? actions;
+  /// 开着时又点了通知按钮（按钮编号），或来了新短信（null，叫醒）。
+  final Stream<String?>? actions;
 
   /// assets/miniapp/runtime.js 的内容。
   final String runtime;
@@ -79,7 +79,7 @@ class _MiniAppViewState extends State<MiniAppView> {
     );
     host.addListener(_changed);
     if (widget.action case final action?) host.action(action);
-    _sub = widget.actions?.listen(host.action);
+    _sub = widget.actions?.listen((a) => a == null ? host.wake() : host.action(a));
     setState(() => _host = host);
   }
 
@@ -101,7 +101,7 @@ class _MiniAppViewState extends State<MiniAppView> {
     _nav = Navigator.of(context);
   }
 
-  StreamSubscription<String>? _sub;
+  StreamSubscription<String?>? _sub;
 
   @override
   void dispose() {
