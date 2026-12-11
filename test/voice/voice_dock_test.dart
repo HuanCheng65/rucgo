@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' show GlassBackdropGroup;
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
@@ -105,8 +106,10 @@ void main() {
     expect(d.session.listening, isTrue);
     await _frames(tester, 400);
     expect(find.byType(VoiceTimer), findsOneWidget);
-    final bar = tester.widget<AnimatedOpacity>(find.ancestor(of: find.text('标签栏'), matching: find.byType(AnimatedOpacity)).first);
+    final bar = tester.widget<Opacity>(find.ancestor(of: find.text('标签栏'), matching: find.byType(Opacity)).first);
     expect(bar.opacity, 0);
+    expect(tester.widget<GlassBackdropGroup>(find.byType(GlassBackdropGroup)).enabled, isFalse,
+        reason: '录音条压在底栏和圆钮之间，玻璃分开读');
     d.recorder.feed(Uint8List(32000));
     await _frames(tester, 1000);
     await g.up();
@@ -129,6 +132,9 @@ void main() {
     expect(d.session.active, isFalse);
     expect(d.session.handoffs, 0);
     expect(find.byType(VoiceTimer), findsNothing);
+    // 底栏淡回来以后头上不再套透明度，两块玻璃重新共用一次读取。
+    expect(find.ancestor(of: find.text('标签栏'), matching: find.byType(Opacity)), findsNothing);
+    expect(tester.widget<GlassBackdropGroup>(find.byType(GlassBackdropGroup)).enabled, isTrue);
   });
 
   testWidgets('助手没设好：长按当作轻点，松手打开助手页', (tester) async {

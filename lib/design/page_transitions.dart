@@ -37,8 +37,19 @@ class RucPageTransitionsBuilder extends PageTransitionsBuilder {
         child: _Dimmed(
           route: route,
           secondaryAnimation: secondaryAnimation,
+          // 快照只包页面本身，横推、让位这些位移都在它外面：包在外面的话，让位的
+          // 那段位移也一起拍进图里，底下那页就定在原地不动了。
           child: _base.buildTransitions(
-              route, context, animation, secondaryAnimation, child),
+            route,
+            context,
+            animation,
+            secondaryAnimation,
+            _FrozenWhileCovered(
+              animation: secondaryAnimation,
+              allow: route.allowSnapshotting,
+              child: child,
+            ),
+          ),
         ),
       );
 }
@@ -111,6 +122,65 @@ class _DimmedState extends State<_Dimmed> {
       ],
     );
   }
+}
+
+/// 上面一页推进来、退出去（含返回手势）的这段时间里，把被盖住的这一页拍成一张图拿着
+/// 动，停下后换回真页面。
+///
+/// 被盖住的页面在转场里本来就不变，但它上面的渐进模糊、液态玻璃每一帧都要把整屏画面
+/// 拷出来重算（Flutter 的背景滤镜就是这么画的），页面一动就是每帧好几遍整屏拷贝，转
+/// 场掉帧主要就掉在这里。拍成图以后每帧只画一张图。看起来没有区别，只是这零点几秒里
+/// 底下那页的动画（Remi 眨眼）停在拍照那一刻。页面里有网页这类平台视图时拍不了，照常
+/// 画（[SnapshotMode.permissive]）。
+class _FrozenWhileCovered extends StatefulWidget {
+  const _FrozenWhileCovered({required this.animation, required this.allow, required this.child});
+
+  /// 盖在上面那一页的进度（对这一页来说是 secondaryAnimation）。
+  final Animation<double> animation;
+  final bool allow;
+  final Widget child;
+
+  @override
+  State<_FrozenWhileCovered> createState() => _FrozenWhileCoveredState();
+}
+
+class _FrozenWhileCoveredState extends State<_FrozenWhileCovered> {
+  final _snapshot = SnapshotController();
+
+  @override
+  void initState() {
+    super.initState();
+    widget.animation.addStatusListener(_onStatus);
+    _onStatus(widget.animation.status);
+  }
+
+  @override
+  void didUpdateWidget(_FrozenWhileCovered old) {
+    super.didUpdateWidget(old);
+    if (old.animation != widget.animation) {
+      old.animation.removeStatusListener(_onStatus);
+      widget.animation.addStatusListener(_onStatus);
+    }
+    _onStatus(widget.animation.status);
+  }
+
+  void _onStatus(AnimationStatus status) =>
+      _snapshot.allowSnapshotting = widget.allow && status.isAnimating;
+
+  @override
+  void dispose() {
+    widget.animation.removeStatusListener(_onStatus);
+    _snapshot.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SnapshotWidget(
+        controller: _snapshot,
+        mode: SnapshotMode.permissive,
+        autoresize: true,
+        child: widget.child,
+      );
 }
 
 /// 把系统的预测性返回手势接到 [route] 的转场进度上。
@@ -300,7 +370,7 @@ class RucRevealRoute<T> extends PageRoute<T> {
           ],
         );
       },
-      child: child,
+      child: child == null ? null : _FrozenWhileCovered(animation: secondaryAnimation, allow: allowSnapshotting, child: child),
     );
   }
 }
