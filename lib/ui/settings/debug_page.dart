@@ -14,6 +14,7 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/authorization.dart' show FileAuthLog, authLogProvider;
 import '../../state/dependencies.dart';
+import '../../miniapp/demo_page.dart';
 import '../../miniapp_spike/spike_page.dart';
 import '../../state/settings.dart' show appVersionProvider;
 import '../card/exchange_log_page.dart';
@@ -57,6 +58,10 @@ class DebugPage extends ConsumerWidget {
                 title: l10n.debugAuthLogExport,
                 subtitle: l10n.debugAuthLogExportHint,
                 onTap: () => _exportAuthLog(context, ref),
+              ),
+              SettingsTile(
+                title: '迷你应用组件目录',
+                onTap: () => push(const MiniAppDemoPage()),
               ),
               SettingsTile(
                 title: '迷你应用渲染测试',

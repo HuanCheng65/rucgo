@@ -1,0 +1,1105 @@
+/// 把迷你应用的界面树画成 RUCGo 自己的组件（组件目录 v1，2026-12-11 Echo 定）。
+///
+/// 两层：
+/// - 语义组件：Page、Section、Row、Field、Stat、Button、Toggle、Slider、Chips、Progress、
+///   Checklist、Chart、Badge、Message、Menu、AskRemi。写的是「这里是什么」，样式全由 App 定。
+/// - 布局积木：Stack、Grid、Box、Text、Icon、Image、Spacer、Scroll。颜色、字号、圆角、
+///   间距只收令牌名。
+///
+/// 每个节点画成一个 [_NodeView]，按节点对象缓存：节点没变（补丁里没有它和它的子孙），
+/// 就还是同一个 widget 实例，Flutter 不再往下建。样式在 [_NodeView.build] 里按 context
+/// 取，深浅色切换照常生效。
+///
+/// 点、选、提交交给 JS；拖动、滑动、滚动由原生组件自己处理，JS 只拿最终值。
+library;
+
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+
+import '../design/components.dart';
+import '../design/dialogs.dart';
+import '../design/menu.dart';
+import '../design/motion.dart';
+import '../design/motion_kit.dart';
+import '../design/page.dart';
+import '../design/sheet.dart';
+import '../design/tokens.dart';
+import '../ui/settings/settings_widgets.dart' show RucSwitch;
+import 'tree.dart';
+
+typedef MiniEventSink = void Function(int handler, [Object? value]);
+
+class MiniRenderer {
+  MiniRenderer({required this.send, this.controller, this.onAskRemi, this.bottomInset = 0});
+
+  /// 把事件交给 JS。
+  final MiniEventSink send;
+  final ScrollController? controller;
+
+  /// AskRemi 被点了：带上应用给的问题与上下文去问 Remi。没给就不显示这个组件。
+  final void Function(String prompt, Object? context)? onAskRemi;
+
+  /// 整页底部留出的空白（比如调试栏的高度）。
+  final double bottomInset;
+
+  final _cache = Expando<Widget>();
+
+  /// 建过多少个空白占位行（长列表里 JS 还没交来的行）。
+  int blanks = 0;
+
+  /// 换应用时加一，旧树上排着的「要行」就不再发。
+  int epoch = 0;
+  (int, int)? _asked;
+
+  Widget build(MiniNode n) => _cache[n] ??= _NodeView(n, this, key: _key(n));
+
+  List<Widget> children(MiniNode n) => [for (final c in n.children) build(c)];
+
+  static Key? _key(MiniNode n) => switch (n.key) {
+        null => null,
+        final Object k => ValueKey(k),
+      };
+
+  /// 有处理函数就给一个回调。
+  VoidCallback? tap(MiniNode n, [String k = 'onPress']) => switch (n.handler(k)) {
+        final int id => () => send(id),
+        null => null,
+      };
+
+  ValueChanged<T>? change<T>(MiniNode n, [String k = 'onChange']) => switch (n.handler(k)) {
+        final int id => (T v) => send(id, v),
+        null => null,
+      };
+
+  /// 整页。Page 必须是应用的根。
+  Widget page(MiniNode root) {
+    if (root.type != 'Page') return Scaffold(body: SafeArea(child: build(root)));
+    final actions = (root.props['actions'] as List<Object?>?) ?? const [];
+    return RucPage(
+      title: root.str('title') ?? '',
+      controller: controller,
+      actions: [
+        for (final a in actions.cast<Map<String, Object?>>())
+          RucBarAction(
+            icon: miniIcon(a['icon'] as String?) ?? Icons.more_horiz,
+            tooltip: a['label'] as String? ?? '',
+            onPressed: switch (a['onPress']) {
+              {r'$h': final int id} => () => send(id),
+              _ => null,
+            },
+          ),
+      ],
+      slivers: [
+        for (final c in root.children)
+          if (c.type == 'VList') _virtual(c) else SliverToBoxAdapter(child: build(c)),
+        SliverToBoxAdapter(child: SizedBox(height: Gap.xxl + bottomInset)),
+      ],
+    );
+  }
+
+  /// 长列表：JS 只交了 from 起的一段行。建到这段边上或段外时请 JS 挪窗口；段外的行先
+  /// 用同高的空白占位，JS 交回来就换上。
+  Widget _virtual(MiniNode n) {
+    final count = n.number('count')!.toInt();
+    final from = n.number('from')!.toInt();
+    final rows = n.children;
+    final handler = n.handler('onRange');
+    void ask(int i) {
+      if (handler == null || _asked == (handler, from)) return;
+      _asked = (handler, from);
+      final e = epoch;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (e == epoch) send(handler, i);
+      });
+    }
+
+    return SliverList.builder(
+      itemCount: count,
+      itemBuilder: (context, i) {
+        final k = i - from;
+        if (k < 0 || k >= rows.length) {
+          ask(i);
+          blanks++;
+          return const SizedBox(height: 64);
+        }
+        if ((k >= rows.length - 15 && from + rows.length < count) || (k < 15 && from > 0)) ask(i);
+        return build(rows[k]);
+      },
+    );
+  }
+}
+
+// ---- 令牌 ----
+
+double miniGap(String? name) => switch (name) {
+      'xs' => Gap.xs,
+      's' => Gap.s,
+      'm' => Gap.m,
+      'l' => Gap.l,
+      'xl' => Gap.xl,
+      'xxl' => Gap.xxl,
+      _ => 0,
+    };
+
+double miniRadius(String? name) => switch (name) {
+      'card' => Radii.card,
+      'control' => Radii.control,
+      'inner' => Radii.inner,
+      'mark' => Radii.mark,
+      'pill' => Radii.pill,
+      _ => 0,
+    };
+
+Color? miniColor(RucColors c, String? name) => switch (name) {
+      'primary' => c.textPrimary,
+      'secondary' => c.textSecondary,
+      'tertiary' => c.textTertiary,
+      'surface' => c.surface,
+      'surfaceMuted' => c.surfaceMuted,
+      'background' => c.background,
+      'positive' => c.positive,
+      'warning' => c.warning,
+      'accent' => c.brand,
+      'onAccent' => c.surface,
+      _ => null,
+    };
+
+/// Material 3 的文字角色对到 RucTypography。
+TextStyle miniRole(RucTypography t, String? role) => switch (role) {
+      'displayLarge' || 'displayMedium' => t.figureXL,
+      'displaySmall' => t.figureL,
+      'headlineLarge' => t.pageTitle,
+      'headlineMedium' => t.figureM,
+      'headlineSmall' || 'titleLarge' => t.heading,
+      'titleMedium' => t.rowTitle,
+      'titleSmall' => t.label,
+      'bodySmall' || 'labelMedium' => t.rowMeta,
+      'labelLarge' => t.button,
+      'labelSmall' => t.badge,
+      _ => t.body,
+    };
+
+/// 应用能用的图标。名字照 Material Symbols，只开放这一组，免得各应用风格散掉。
+const _icons = <String, IconData>{
+  'add': Icons.add,
+  'remove': Icons.remove,
+  'check': Icons.check,
+  'close': Icons.close,
+  'edit': Icons.edit_outlined,
+  'delete': Icons.delete_outline,
+  'copy': Icons.content_copy,
+  'share': Icons.ios_share,
+  'more': Icons.more_horiz,
+  'search': Icons.search,
+  'filter': Icons.tune,
+  'refresh': Icons.refresh,
+  'paste': Icons.content_paste,
+  'chevronRight': Icons.chevron_right,
+  'calendar': Icons.calendar_today_outlined,
+  'clock': Icons.schedule,
+  'alarm': Icons.alarm,
+  'notifications': Icons.notifications_none,
+  'place': Icons.place_outlined,
+  'directions': Icons.directions_walk,
+  'package': Icons.inventory_2_outlined,
+  'locker': Icons.grid_view,
+  'sms': Icons.sms_outlined,
+  'book': Icons.menu_book_outlined,
+  'school': Icons.school_outlined,
+  'grade': Icons.grade_outlined,
+  'card': Icons.credit_card,
+  'bolt': Icons.bolt,
+  'water': Icons.water_drop_outlined,
+  'restaurant': Icons.restaurant,
+  'room': Icons.meeting_room_outlined,
+  'sports': Icons.sports_basketball_outlined,
+  'person': Icons.person_outline,
+  'group': Icons.group_outlined,
+  'link': Icons.link,
+  'info': Icons.info_outline,
+  'warning': Icons.warning_amber,
+  'done': Icons.check_circle_outline,
+  'star': Icons.star_outline,
+  'sparkle': Icons.auto_awesome_outlined,
+};
+
+IconData? miniIcon(String? name) => _icons[name];
+
+/// 节点的文字：text 参数，没有就把子节点里的文字连起来（JSX 里写在标签中间的字）。
+String miniText(MiniNode n, [String prop = 'text']) =>
+    n.str(prop) ?? n.str('label') ?? n.children.where((c) => c.type == 'Text').map((c) => c.str('text') ?? '').join();
+
+const _tabular = [FontFeature.tabularFigures()];
+
+// ---- 节点 ----
+
+class _NodeView extends StatelessWidget {
+  const _NodeView(this.n, this.r, {super.key});
+
+  final MiniNode n;
+  final MiniRenderer r;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    final n = this.n;
+    switch (n.type) {
+      // ---- 语义组件 ----
+      case 'Section':
+        return _Section(n, r);
+      case 'Row':
+        final value = n.str('value');
+        return RucListRow(
+          title: n.str('title') ?? miniText(n),
+          meta: n.str('meta'),
+          badge: n.str('badge'),
+          marked: n.flag('marked'),
+          trailing: value == null ? null : Text(value, style: t.body.copyWith(color: c.textSecondary)),
+          onTap: r.tap(n),
+        );
+      case 'Field':
+        return _Field(n, r);
+      case 'Stat':
+        return _Stat(n);
+      case 'Button':
+        return RucButton(
+          label: miniText(n),
+          icon: miniIcon(n.str('icon')),
+          primary: n.flag('primary'),
+          muted: n.flag('muted'),
+          busy: n.flag('busy'),
+          onPressed: n.flag('disabled') ? null : r.tap(n),
+        );
+      case 'Toggle':
+        return _Toggle(n, r);
+      case 'Slider':
+        return _Slider(n, r);
+      case 'Chips':
+        return _Chips(n, r);
+      case 'Progress':
+        return _Progress(n);
+      case 'Checklist':
+        return _Checklist(n, r);
+      case 'Chart':
+        return _Chart(n);
+      case 'Badge':
+        return _Badge(n);
+      case 'Message':
+        final kind = n.str('kind');
+        return RucMessage(
+          text: n.str('text') ?? miniText(n),
+          detail: n.str('detail'),
+          icon: miniIcon(n.str('icon')) ??
+              switch (kind) {
+                'error' => Icons.error_outline,
+                'empty' => Icons.inbox_outlined,
+                _ => null,
+              },
+          actionLabel: n.str('actionLabel'),
+          onAction: r.tap(n, 'onAction'),
+        );
+      case 'Menu':
+        return _Menu(n, r);
+      case 'AskRemi':
+        final ask = r.onAskRemi;
+        if (ask == null) return const SizedBox.shrink();
+        return RucButton(
+          label: n.str('label') ?? '问 Remi',
+          icon: Icons.auto_awesome_outlined,
+          muted: true,
+          onPressed: () => ask(n.str('prompt') ?? '', n.props['context']),
+        );
+
+      // ---- 布局积木 ----
+      case 'Stack':
+        return _Stack(n, r);
+      case 'Grid':
+        return _Grid(n, r);
+      case 'Box':
+        return _Box(n, r);
+      case 'Text':
+        var style = miniRole(t, n.str('role'));
+        if (miniColor(c, n.str('tone')) case final Color color) style = style.copyWith(color: color);
+        if (n.flag('numeric')) style = style.copyWith(fontFeatures: _tabular);
+        if (n.flag('strike')) style = style.copyWith(decoration: TextDecoration.lineThrough);
+        final lines = n.number('maxLines')?.toInt();
+        return Text(
+          n.str('text') ?? '',
+          style: style,
+          maxLines: lines,
+          overflow: lines == null ? null : TextOverflow.ellipsis,
+          textAlign: switch (n.str('align')) {
+            'center' => TextAlign.center,
+            'end' => TextAlign.end,
+            _ => null,
+          },
+        );
+      case 'Icon':
+        return Icon(miniIcon(n.str('name')) ?? Icons.help_outline,
+            size: n.number('size')?.toDouble() ?? 20, color: miniColor(c, n.str('tone')) ?? c.textSecondary);
+      case 'Image':
+        final src = Uri.tryParse(n.str('src') ?? '');
+        final radius = miniRadius(n.str('radius'));
+        final height = n.number('height')?.toDouble();
+        if (src == null || !(src.isScheme('https') || src.isScheme('http'))) return const SizedBox.shrink();
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(radius),
+          child: RucNetworkImage(src, height: height ?? 160),
+        );
+      case 'Spacer':
+        return SizedBox.square(dimension: miniGap(n.str('size') ?? 'm'));
+      case 'Scroll':
+        final horizontal = n.str('dir') != 'column';
+        final gap = miniGap(n.str('gap'));
+        return SingleChildScrollView(
+          scrollDirection: horizontal ? Axis.horizontal : Axis.vertical,
+          padding: EdgeInsets.symmetric(horizontal: horizontal ? pageInset : 0),
+          child: horizontal
+              ? Row(spacing: gap, crossAxisAlignment: CrossAxisAlignment.start, children: r.children(n))
+              : Column(spacing: gap, crossAxisAlignment: CrossAxisAlignment.stretch, children: r.children(n)),
+        );
+      case 'VList':
+        // 不在页面最外层的长列表（比如放在 Section 里）：不按需，直接全画。
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: r.children(n));
+      default:
+        return Padding(
+          padding: const EdgeInsets.all(Gap.s),
+          child: Text('不认识的组件 ${n.type}', style: t.rowMeta.copyWith(color: c.warning)),
+        );
+    }
+  }
+}
+
+class _Section extends StatelessWidget {
+  const _Section(this.n, this.r);
+
+  final MiniNode n;
+  final MiniRenderer r;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    final title = n.str('title');
+    final more = r.tap(n, 'more');
+    final kids = n.children;
+    return Padding(
+      padding: const EdgeInsets.only(top: Gap.l),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (title != null || more != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(pageInset + Gap.l, 0, pageInset + Gap.xs, Gap.s),
+              child: Row(
+                children: [
+                  Expanded(child: Text(title ?? '', style: t.label.copyWith(color: c.textSecondary))),
+                  if (more != null) RucTextButton(label: n.str('moreLabel') ?? '全部', onPressed: more),
+                ],
+              ),
+            ),
+          for (var i = 0; i < kids.length; i++)
+            RucGroupedItem(first: i == 0, last: i == kids.length - 1, child: r.build(kids[i])),
+        ],
+      ),
+    );
+  }
+}
+
+class _Stat extends StatelessWidget {
+  const _Stat(this.n);
+
+  final MiniNode n;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    final delta = n.number('delta');
+    final caption = n.str('caption');
+    final unit = n.str('unit');
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: pageInset, vertical: Gap.s),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              RucSwitcher(
+                fast: true,
+                alignment: Alignment.centerLeft,
+                child: Text(n.str('value') ?? '',
+                    key: ValueKey(n.props['value']), style: t.figureL.copyWith(fontFeatures: _tabular)),
+              ),
+              if (unit != null) ...[
+                const SizedBox(width: Gap.xs),
+                Text(unit, style: t.unit),
+              ],
+              if (delta != null && delta != 0) ...[
+                const SizedBox(width: Gap.s),
+                Text(
+                  '${delta > 0 ? '+' : '−'}${_trim(delta.abs())}',
+                  style: t.rowMeta.copyWith(
+                    color: delta > 0 ? c.positive : c.warning,
+                    fontFeatures: _tabular,
+                  ),
+                ),
+              ],
+            ],
+          ),
+          if (caption != null) Text(caption, style: t.rowMeta),
+        ],
+      ),
+    );
+  }
+
+  static String _trim(num v) => v is int || v == v.roundToDouble() ? '${v.round()}' : '$v';
+}
+
+class _Toggle extends StatelessWidget {
+  const _Toggle(this.n, this.r);
+
+  final MiniNode n;
+  final MiniRenderer r;
+
+  @override
+  Widget build(BuildContext context) {
+    final onChange = r.change<bool>(n);
+    final value = n.flag('value');
+    return InkWell(
+      onTap: onChange == null ? null : () => onChange(!value),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(Gap.l, Gap.xs, Gap.m, Gap.xs),
+        child: Row(
+          children: [
+            Expanded(child: Text(n.str('label') ?? '', style: context.type.rowTitle)),
+            RucSwitch(value: value, onChanged: onChange),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 拖动时只在原生这边动，松手才把值交给 JS。
+class _Slider extends StatefulWidget {
+  const _Slider(this.n, this.r);
+
+  final MiniNode n;
+  final MiniRenderer r;
+
+  @override
+  State<_Slider> createState() => _SliderState();
+}
+
+class _SliderState extends State<_Slider> {
+  double? _dragging;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    final n = widget.n;
+    final min = n.number('min')?.toDouble() ?? 0;
+    final max = n.number('max')?.toDouble() ?? 100;
+    final step = n.number('step')?.toDouble() ?? 1;
+    final value = (_dragging ?? n.number('value')?.toDouble() ?? min).clamp(min, max);
+    final onChange = widget.r.change<num>(n);
+    final shown = step >= 1 ? '${value.round()}' : value.toStringAsFixed(1);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text(n.str('label') ?? '', style: t.rowTitle)),
+              Text(shown, style: t.body.copyWith(color: c.textSecondary, fontFeatures: _tabular)),
+            ],
+          ),
+          SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              activeTrackColor: c.textPrimary,
+              inactiveTrackColor: c.surfaceMuted,
+              thumbColor: c.textPrimary,
+              overlayColor: c.textPrimary.withValues(alpha: .08),
+              trackHeight: 4,
+              activeTickMarkColor: Colors.transparent,
+              inactiveTickMarkColor: Colors.transparent,
+            ),
+            child: Slider(
+              value: value,
+              min: min,
+              max: max,
+              divisions: step > 0 ? math.max(1, ((max - min) / step).round()) : null,
+              onChanged: onChange == null ? null : (v) => setState(() => _dragging = v),
+              onChangeEnd: onChange == null
+                  ? null
+                  : (v) {
+                      onChange(step >= 1 ? v.round() : v);
+                      // JS 交回新值之前先停在松手的位置，不跳回旧值。
+                      Future<void>.delayed(const Duration(milliseconds: 300), () {
+                        if (mounted) setState(() => _dragging = null);
+                      });
+                    },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 选项：字符串，或 {value, label}。
+List<(Object?, String)> _options(Object? raw) => [
+      for (final o in (raw as List<Object?>?) ?? const [])
+        switch (o) {
+          {'value': final v, 'label': final String l} => (v, l),
+          final Object o => (o, '$o'),
+          null => (null, ''),
+        },
+    ];
+
+class _Chips extends StatelessWidget {
+  const _Chips(this.n, this.r);
+
+  final MiniNode n;
+  final MiniRenderer r;
+
+  @override
+  Widget build(BuildContext context) {
+    final onChange = r.change<Object?>(n);
+    final value = n.props['value'];
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: pageInset, vertical: Gap.xs),
+      child: Row(
+        spacing: Gap.s,
+        children: [
+          for (final (v, label) in _options(n.props['options']))
+            RucChip(
+              label: label,
+              selected: v == value,
+              onPressed: onChange == null ? () {} : () => onChange(v),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Progress extends StatelessWidget {
+  const _Progress(this.n);
+
+  final MiniNode n;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    final value = n.number('value')?.toDouble() ?? 0;
+    final max = n.number('max')?.toDouble() ?? 1;
+    final label = n.str('label');
+    final fraction = max <= 0 ? 0.0 : (value / max).clamp(0.0, 1.0);
+    String fmt(double v) => v == v.roundToDouble() ? '${v.round()}' : v.toStringAsFixed(1);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: Gap.s,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text(label ?? '', style: t.rowTitle)),
+              Text('${fmt(value)} / ${fmt(max)}',
+                  style: t.rowMeta.copyWith(fontFeatures: _tabular)),
+            ],
+          ),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(Radii.pill),
+            child: SizedBox(
+              height: 6,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ColoredBox(color: c.surfaceMuted),
+                  TweenAnimationBuilder<double>(
+                    tween: Tween(end: fraction),
+                    duration: Motion.reduced(context) ? Duration.zero : Motion.enter,
+                    curve: Motion.enterCurve,
+                    builder: (_, f, _) => FractionallySizedBox(
+                      alignment: Alignment.centerLeft,
+                      widthFactor: f,
+                      child: ColoredBox(color: miniColor(c, n.str('tone')) ?? c.textPrimary),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Checklist extends StatelessWidget {
+  const _Checklist(this.n, this.r);
+
+  final MiniNode n;
+  final MiniRenderer r;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    final onChange = r.change<List<Object?>>(n);
+    final done = ((n.props['value'] as List<Object?>?) ?? const []).toSet();
+    final items = _options(n.props['items']);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (v, label) in items)
+          InkWell(
+            onTap: onChange == null
+                ? null
+                : () => onChange([
+                      for (final (x, _) in items)
+                        if (x == v ? !done.contains(v) : done.contains(x)) x,
+                    ]),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.m),
+              child: Row(
+                spacing: Gap.m,
+                children: [
+                  RucSwitcher(
+                    fast: true,
+                    child: Icon(
+                      done.contains(v) ? Icons.check_circle : Icons.radio_button_unchecked,
+                      key: ValueKey(done.contains(v)),
+                      size: 22,
+                      color: done.contains(v) ? c.textPrimary : c.textTertiary,
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      label,
+                      style: t.rowTitle.copyWith(color: done.contains(v) ? c.textTertiary : null),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _Chart extends StatelessWidget {
+  const _Chart(this.n);
+
+  final MiniNode n;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    final data = [
+      for (final d in (n.props['data'] as List<Object?>?) ?? const [])
+        if (d case {'label': final Object label, 'value': final num value}) ('$label', value.toDouble()),
+    ];
+    final line = n.str('kind') == 'line';
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.m),
+      child: SizedBox(
+        height: n.number('height')?.toDouble() ?? 160,
+        child: CustomPaint(
+          painter: _ChartPainter(
+            data: data,
+            line: line,
+            color: miniColor(c, n.str('tone')) ?? c.textPrimary,
+            muted: c.surfaceMuted,
+            // CustomPaint 里的字不继承 DefaultTextStyle，字体要自己并进来。
+            label: DefaultTextStyle.of(context).style.merge(t.rowMeta).copyWith(fontFeatures: _tabular),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ChartPainter extends CustomPainter {
+  _ChartPainter({required this.data, required this.line, required this.color, required this.muted, required this.label});
+
+  final List<(String, double)> data;
+  final bool line;
+  final Color color;
+  final Color muted;
+  final TextStyle label;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (data.isEmpty) return;
+    const labelHeight = 20.0;
+    final h = size.height - labelHeight;
+    final top = data.map((d) => d.$2).reduce(math.max);
+    // 柱子从 0 起；折线看的是走势，按最低到最高铺满。
+    final bottom = line ? data.map((d) => d.$2).reduce(math.min) : 0.0;
+    final span = top - bottom <= 0 ? (top == 0 ? 1.0 : top.abs()) : top - bottom;
+    final slot = size.width / data.length;
+    final points = <Offset>[];
+    for (var i = 0; i < data.length; i++) {
+      final (name, v) = data[i];
+      final x = slot * i + slot / 2;
+      final y = line ? 8 + (1 - (v - bottom) / span) * (h - 16) : h - (v - bottom) / span * (h - 4);
+      if (line) {
+        points.add(Offset(x, y));
+      } else {
+        final w = math.min(slot * .56, 28.0);
+        canvas.drawRRect(
+          RRect.fromRectAndCorners(Rect.fromLTRB(x - w / 2, y, x + w / 2, h),
+              topLeft: const Radius.circular(Radii.mark), topRight: const Radius.circular(Radii.mark)),
+          Paint()..color = color,
+        );
+      }
+      final tp = TextPainter(text: TextSpan(text: name, style: label), textDirection: TextDirection.ltr)
+        ..layout(maxWidth: slot);
+      tp.paint(canvas, Offset(x - tp.width / 2, h + 4));
+    }
+    if (line) {
+      canvas.drawLine(Offset(0, h), Offset(size.width, h), Paint()..color = muted);
+      final path = Path()..addPolygon(points, false);
+      canvas.drawPath(
+          path,
+          Paint()
+            ..color = color
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2
+            ..strokeJoin = StrokeJoin.round);
+      canvas.drawCircle(points.last, 3.5, Paint()..color = color);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ChartPainter old) =>
+      old.color != color || old.line != line || old.data.length != data.length || !_same(old.data, data);
+
+  static bool _same(List<(String, double)> a, List<(String, double)> b) {
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+}
+
+class _Badge extends StatelessWidget {
+  const _Badge(this.n);
+
+  final MiniNode n;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final tone = n.str('tone');
+    final fg = switch (tone) {
+      'warning' => c.warning,
+      'positive' => c.positive,
+      'neutral' => c.textSecondary,
+      _ => c.brandOnMuted,
+    };
+    final bg = switch (tone) {
+      'warning' || 'positive' => fg.withValues(alpha: .12),
+      'neutral' => c.surfaceMuted,
+      _ => c.brandMuted,
+    };
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+        decoration: ShapeDecoration(color: bg, shape: rucShape(Radii.mark)),
+        child: Text(miniText(n), style: context.type.badge.copyWith(color: fg)),
+      ),
+    );
+  }
+}
+
+class _Menu extends StatelessWidget {
+  const _Menu(this.n, this.r);
+
+  final MiniNode n;
+  final MiniRenderer r;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = ((n.props['items'] as List<Object?>?) ?? const []).cast<Map<String, Object?>>();
+    RucMenuItem item(Map<String, Object?> m) => RucMenuItem(
+          icon: miniIcon(m['icon'] as String?),
+          label: m['label'] as String? ?? '',
+          destructive: m['destructive'] == true,
+          onTap: switch (m['onPress']) {
+            {r'$h': final int id} => () => r.send(id),
+            _ => null,
+          },
+        );
+    final normal = [for (final m in items) if (m['destructive'] != true) item(m)];
+    final destructive = [for (final m in items) if (m['destructive'] == true) item(m)];
+    return RucMenu(
+      groups: [if (normal.isNotEmpty) normal, if (destructive.isNotEmpty) destructive],
+      semanticLabel: n.str('label') ?? '更多',
+      triggerBuilder: (context, toggle) => IconButton(
+        icon: Icon(miniIcon(n.str('icon')) ?? Icons.more_horiz, color: context.colors.textSecondary),
+        onPressed: toggle,
+      ),
+    );
+  }
+}
+
+class _Field extends StatelessWidget {
+  const _Field(this.n, this.r);
+
+  final MiniNode n;
+  final MiniRenderer r;
+
+  @override
+  Widget build(BuildContext context) {
+    final type = n.str('type') ?? 'text';
+    final value = n.props['value'];
+    final options = _options(n.props['options']);
+    final shown = switch (type) {
+      'select' => options.where((o) => o.$1 == value).map((o) => o.$2).firstOrNull ?? '',
+      _ => value == null ? '' : '$value',
+    };
+    final onChange = r.change<Object?>(n);
+    return RucFieldRow(
+      label: n.str('label') ?? '',
+      value: shown,
+      placeholder: n.str('placeholder'),
+      onTap: onChange == null ? null : () => _edit(context, type, value, options, onChange),
+    );
+  }
+
+  Future<void> _edit(BuildContext context, String type, Object? value, List<(Object?, String)> options,
+      ValueChanged<Object?> onChange) async {
+    switch (type) {
+      case 'time':
+        final parts = '${value ?? ''}'.split(':');
+        final picked = await showRucTimePicker(
+          context,
+          initialTime: TimeOfDay(
+              hour: int.tryParse(parts.first) ?? 9, minute: int.tryParse(parts.length > 1 ? parts[1] : '') ?? 0),
+          confirm: '确定',
+          dismiss: '取消',
+        );
+        if (picked != null) {
+          onChange('${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}');
+        }
+      case 'date':
+        final now = DateTime.now();
+        final picked = await showRucDatePicker(
+          context,
+          initialDate: DateTime.tryParse('${value ?? ''}') ?? now,
+          firstDate: DateTime(now.year - 5),
+          lastDate: DateTime(now.year + 5),
+          confirm: '确定',
+          dismiss: '取消',
+        );
+        if (picked != null) onChange(picked.toIso8601String().substring(0, 10));
+      case 'select':
+        final picked = await showRucSheet<(Object?, String)>(
+          context: context,
+          builder: (sheet) => RucSheetFrame(
+            title: n.str('label'),
+            children: [
+              for (final o in options)
+                RucSheetOption(
+                  label: o.$2,
+                  selected: o.$1 == value,
+                  onTap: () => Navigator.of(sheet).pop(o),
+                ),
+            ],
+          ),
+        );
+        if (picked != null) onChange(picked.$1);
+      default:
+        final text = await showRucSheet<String>(
+          context: context,
+          builder: (sheet) => _TextEditor(
+            label: n.str('label') ?? '',
+            initial: value == null ? '' : '$value',
+            number: type == 'number',
+          ),
+        );
+        if (text != null) onChange(type == 'number' ? num.tryParse(text) : text);
+    }
+  }
+}
+
+class _TextEditor extends StatefulWidget {
+  const _TextEditor({required this.label, required this.initial, required this.number});
+
+  final String label;
+  final String initial;
+  final bool number;
+
+  @override
+  State<_TextEditor> createState() => _TextEditorState();
+}
+
+class _TextEditorState extends State<_TextEditor> {
+  late final _controller = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    void done() => Navigator.of(context).pop(_controller.text);
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: RucSheetFrame(
+        title: widget.label,
+        action: RucButton(label: '完成', primary: true, onPressed: done),
+        body: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Gap.l),
+          child: TextField(
+            controller: _controller,
+            autofocus: true,
+            keyboardType: widget.number ? const TextInputType.numberWithOptions(decimal: true) : null,
+            onSubmitted: (_) => done(),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Stack extends StatelessWidget {
+  const _Stack(this.n, this.r);
+
+  final MiniNode n;
+  final MiniRenderer r;
+
+  @override
+  Widget build(BuildContext context) {
+    final row = switch (n.str('dir')) {
+      'row' || 'h' => true,
+      _ => false,
+    };
+    final gap = miniGap(n.str('gap'));
+    final kids = [
+      for (final k in n.children)
+        if (k.type == 'Spacer' && k.str('size') == null)
+          const Spacer()
+        else if (k.number('flex') case final num f)
+          Expanded(flex: f.toInt(), child: r.build(k))
+        else
+          r.build(k),
+    ];
+    final align = n.str('align');
+    final justify = switch (n.str('justify')) {
+      'center' => MainAxisAlignment.center,
+      'end' => MainAxisAlignment.end,
+      'between' => MainAxisAlignment.spaceBetween,
+      _ => MainAxisAlignment.start,
+    };
+    final Widget flex = row
+        ? Row(
+            spacing: gap,
+            mainAxisAlignment: justify,
+            crossAxisAlignment: switch (align) {
+              'start' => CrossAxisAlignment.start,
+              'end' => CrossAxisAlignment.end,
+              'baseline' => CrossAxisAlignment.baseline,
+              _ => CrossAxisAlignment.center,
+            },
+            textBaseline: align == 'baseline' ? TextBaseline.alphabetic : null,
+            children: kids,
+          )
+        : Column(
+            spacing: gap,
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: justify,
+            crossAxisAlignment: switch (align) {
+              'center' => CrossAxisAlignment.center,
+              'end' => CrossAxisAlignment.end,
+              'start' => CrossAxisAlignment.start,
+              _ => CrossAxisAlignment.stretch,
+            },
+            children: kids,
+          );
+    final pad = miniGap(n.str('pad'));
+    return pad == 0 ? flex : Padding(padding: EdgeInsets.all(pad), child: flex);
+  }
+}
+
+class _Grid extends StatelessWidget {
+  const _Grid(this.n, this.r);
+
+  final MiniNode n;
+  final MiniRenderer r;
+
+  @override
+  Widget build(BuildContext context) {
+    final columns = math.max(1, n.number('columns')?.toInt() ?? 2);
+    final gap = miniGap(n.str('gap') ?? 's');
+    final kids = r.children(n);
+    final rows = <Widget>[];
+    for (var i = 0; i < kids.length; i += columns) {
+      rows.add(IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: gap,
+          children: [
+            for (var j = i; j < i + columns; j++) Expanded(child: j < kids.length ? kids[j] : const SizedBox()),
+          ],
+        ),
+      ));
+    }
+    final pad = miniGap(n.str('pad'));
+    return Padding(
+      padding: EdgeInsets.all(pad),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: gap, children: rows),
+    );
+  }
+}
+
+class _Box extends StatelessWidget {
+  const _Box(this.n, this.r);
+
+  final MiniNode n;
+  final MiniRenderer r;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final bg = miniColor(c, n.str('bg'));
+    final radius = miniRadius(n.str('radius'));
+    final onPress = r.tap(n);
+    final kids = r.children(n);
+    final child = Padding(
+      padding: EdgeInsets.all(miniGap(n.str('pad'))),
+      child: kids.length == 1
+          ? kids.single
+          : Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: kids),
+    );
+    // 放在强调色上的字默认用反色。
+    final onAccent = n.str('bg') == 'accent';
+    return DefaultTextStyle.merge(
+      style: onAccent ? TextStyle(color: c.surface) : null,
+      child: Material(
+        color: bg ?? Colors.transparent,
+        shape: rucShape(radius),
+        clipBehavior: radius > 0 ? Clip.antiAlias : Clip.none,
+        child: onPress == null ? child : InkWell(onTap: onPress, child: child),
+      ),
+    );
+  }
+}

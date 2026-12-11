@@ -207,6 +207,7 @@ flutter:
     - assets/miniapp_spike/
     # 迷你应用运行时。
     - assets/miniapp/
+    - assets/miniapp/demo/
     # 各版本的更新说明：关于页「本次更新」读当前版本的那份 .md。
     - docs/release-notes/
     # 「关于」页上的应用图标，取自安卓启动图标（mipmap 里的图 Flutter 读不到）。

@@ -159,12 +159,7 @@
     var p = {};
     for (var name in el.props) {
       var v = el.props[name];
-      if (typeof v === 'function') {
-        var hid = nextId++;
-        handlers[hid] = v;
-        inst.handlers.push(hid);
-        p[name] = { $h: hid };
-      } else if (v !== undefined) p[name] = v;
+      if (v !== undefined && name !== 'children') p[name] = wire(inst, v);
     }
     var c = [];
     for (var i = 0; i < el.children.length; i++) {
@@ -176,6 +171,34 @@
     if (c.length) node.c = c;
     out.push(node);
     return id;
+  }
+
+  // 参数里的函数（包括数组、对象里的，如菜单项的 onPress）换成 {$h: 编号}。
+  function wire(inst, v) {
+    if (typeof v === 'function') {
+      var hid = nextId++;
+      handlers[hid] = v;
+      inst.handlers.push(hid);
+      return { $h: hid };
+    }
+    if (Array.isArray(v)) {
+      var a = null;
+      for (var i = 0; i < v.length; i++) {
+        var w = wire(inst, v[i]);
+        if (w !== v[i] && !a) a = v.slice(0, i);
+        if (a) a.push(w);
+      }
+      return a || v;
+    }
+    if (v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype) {
+      var o = null;
+      for (var k in v) {
+        var x = wire(inst, v[k]);
+        if (x !== v[k]) { if (!o) o = Object.assign({}, v); o[k] = x; }
+      }
+      return o || v;
+    }
+    return v;
   }
 
   function unmount(inst) {
