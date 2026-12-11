@@ -15,6 +15,7 @@ import 'chat_history.dart' show ChatHistoryKeys;
 import 'dependencies.dart';
 import 'grade_watch.dart' show gradeWatchKeys;
 import 'hall.dart' show hallWatchKeys;
+import 'location.dart' show LocationKeys;
 import 'repair.dart' show RepairKeys;
 import 'tasks.dart' show TaskKeys;
 import 'news.dart' show newsKeys;
@@ -135,6 +136,7 @@ abstract final class SettingKeys {
     ...TodaySettingsKeys.all,
     ...UpdateKeys.all,
     ...OnboardingKeys.all,
+    ...LocationKeys.all,
   };
 }
 

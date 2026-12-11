@@ -217,7 +217,15 @@ class FigureItem extends ViewItem {
 /// 一处地点（`pl_`）：校内地点表里的，或高德搜到的。卡片上有小地图（填了高德 Key 时）
 /// 和「查看路线」。
 class PlaceItem extends ViewItem {
-  const PlaceItem({required this.name, required this.location, this.kind, this.detail, this.tel, this.openToday});
+  const PlaceItem({
+    required this.name,
+    required this.location,
+    this.kind,
+    this.detail,
+    this.tel,
+    this.openToday,
+    this.distance,
+  });
 
   final String name;
   final LngLat location;
@@ -229,6 +237,9 @@ class PlaceItem extends ViewItem {
   final String? detail;
   final String? tel;
   final String? openToday;
+
+  /// 离用户多远（「180 米」，推测的写「约 180 米」）。没用位置时为空。
+  final String? distance;
 }
 
 /// 办事大厅的一个事项。

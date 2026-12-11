@@ -159,6 +159,7 @@ dependencies:
   # 服务，不落盘。实时音量从 PCM 自己算。
   record: ^7.2.0
   mcp_dart: ^2.4.5
+  geolocator: ^14.0.1
 
 dev_dependencies:
   flutter_test:

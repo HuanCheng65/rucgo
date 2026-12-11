@@ -1,5 +1,7 @@
 import '../places/amap.dart';
 import '../places/campus_places.dart';
+import '../places/location.dart';
+import '../places/nearby.dart';
 import '../results.dart';
 import '../tool.dart';
 import '../views.dart';
@@ -16,7 +18,8 @@ class PlaceSearchTool extends AgentTool {
   String get description =>
       '找地方在哪：问「校医院在哪」「公二怎么走」「品园 3 楼在哪」「附近哪有打印店」时用。'
       'query 写地点名（照用户的叫法，如「公二」「学活」「西2门」）或一类地方（打印店、便利店、咖啡）。'
-      '找一类店铺、设施时给 near：在哪附近找，写校内地点名或 pl_ 编号；用户没说在哪就写「人民大学」。'
+      '找一类店铺、设施时给 near：在哪附近找，写校内地点名或 pl_ 编号；用户说「附近」「离我最近」「我这儿」时写「我」，'
+      '用的是用户此刻的位置（第一次会请用户允许）；用户没说在哪就写「人民大学」。'
       '校内的楼、宿舍、食堂、校门、场馆先查 App 里的校内地点表（中关村校区与北校区），结果带备注和最近的校门。'
       '表里没有的、校外的地点和店铺要用高德搜，用户在设置里填了高德 Key 才搜得了；没填时结果会写明，请用户到「设置 › Remi › 高德地图」填。'
       '结果的编号 pl_ 用组件放进回答，卡片上有地图和「查看路线」（在高德里从当前位置走过去的路线）；高德来的店铺可能已搬走或关门，回答时说「高德上显示」。';
@@ -26,7 +29,7 @@ class PlaceSearchTool extends AgentTool {
         'type': 'object',
         'properties': {
           'query': {'type': 'string', 'description': '地点名或一类地方'},
-          'near': {'type': 'string', 'description': '找一类店铺、设施时：在哪附近找（校内地点名或 pl_ 编号）'},
+          'near': {'type': 'string', 'description': '找一类店铺、设施时：在哪附近找（校内地点名、pl_ 编号，或「我」）'},
         },
         'required': ['query'],
       };
@@ -61,8 +64,10 @@ class PlaceSearchTool extends AgentTool {
     final amap = key == null || key.isEmpty ? null : context.amap(key);
 
     final found = <(String, PlaceItem, Map<String, Object?>)>[];
+    Origin? fromMe;
 
-    void fromTable(CampusPlace p) {
+    void fromTable(CampusPlace p, {Nearby? near}) {
+      final meters = near?.metersTo([p.name]);
       final gate = p.isGate ? null : table.nearestGate(p.location);
       final parent = p.parent == null ? null : table.byId(p.parent!);
       final gateText = gate == null || gate.$2 > 1500 ? null : '离${gate.$1.name}约 ${_meters(gate.$2)}';
@@ -70,8 +75,9 @@ class PlaceSearchTool extends AgentTool {
         name: p.name,
         location: p.location,
         kind: p.category,
-        detail: [p.note, gateText].whereType<String>().join(' · '),
+        detail: [p.note, gateText].whereType<String>().join('，'),
         tel: null,
+        distance: meters == null ? null : distanceText(meters, rough: near!.origin.guessed),
       );
       final id = context.refs.put('pl', 'campus:${p.id}', item);
       found.add((id, item, {
@@ -82,6 +88,7 @@ class PlaceSearchTool extends AgentTool {
         'in': ?parent?.name,
         'note': ?p.note,
         if (gate != null) 'nearest_gate': '${gate.$1.name}，直线约 ${_meters(gate.$2)}',
+        ...?near?.fields(meters),
       }));
     }
 
@@ -93,10 +100,11 @@ class PlaceSearchTool extends AgentTool {
         kind: p.type,
         detail: [
           p.address,
-          if (distance != null && fromName != null) '离$fromName约 ${_meters(distance)}',
-        ].whereType<String>().where((s) => s.isNotEmpty).join(' · '),
+          if (distance != null && fromName != null && fromMe == null) '离$fromName约 ${_meters(distance)}',
+        ].whereType<String>().where((s) => s.isNotEmpty).join('，'),
         tel: p.tel,
         openToday: p.openToday,
+        distance: fromMe == null || distance == null ? null : distanceText(distance, rough: fromMe.guessed),
       );
       final id = context.refs.put('pl', 'amap:${p.id.isEmpty ? p.name : p.id}', item);
       found.add((id, item, {
@@ -111,10 +119,31 @@ class PlaceSearchTool extends AgentTool {
     }
 
     final result = <String, Object?>{};
+    final cards = <AssistantCard>[];
+    LocationUse? located;
     try {
       if (nearText != null) {
         // 一类店铺、设施：在某处附近找。
-        final (center, centerName) = await _resolveNear(nearText, table, context, amap);
+        LngLat center;
+        String centerName;
+        if (isMe(nearText)) {
+          switch (await _me(context)) {
+            case MeAt(:final origin):
+              center = origin.at;
+              centerName = origin.guessed ? '${origin.guessedFrom}（按课表推测的位置）' : '用户';
+              fromMe = origin;
+              located = origin.guessed ? LocationUse.guessed : LocationUse.from;
+            case final Me other:
+              final (note, card) = meProblem(other);
+              result['note'] = note;
+              if (card != null) cards.add(card);
+              return ToolOutput(data: result, cards: cards);
+          }
+        } else {
+          final resolved = await _resolveNear(nearText, table, context, amap);
+          center = resolved.$1;
+          centerName = resolved.$2;
+        }
         if (amap == null) {
           // 没有 Key 也先看看表里有没有这一类（「食堂」「校门」）。
           table.match(query).forEach(fromTable);
@@ -126,7 +155,15 @@ class PlaceSearchTool extends AgentTool {
           }
         }
       } else {
-        table.match(query).forEach(fromTable);
+        final near = await Nearby.of(context);
+        final hits = table.match(query);
+        for (final p in near == null ? hits : near.sort(hits, (p) => near.metersTo([p.name]))) {
+          fromTable(p, near: near);
+        }
+        if (near != null && found.isNotEmpty) {
+          result['distance'] = near.basis;
+          located = near.use;
+        }
         if (found.isNotEmpty) {
           result['source'] = '校内地点表';
         } else if (amap == null) {
@@ -164,6 +201,8 @@ class PlaceSearchTool extends AgentTool {
       counts: {if (found.isNotEmpty) DataKind.places: found.length},
       missing: {if (result.containsKey('missing')) DataKind.places},
       items: {for (final (id, item, _) in found) id: item},
+      cards: cards,
+      location: located,
     );
   }
 
@@ -188,6 +227,9 @@ class PlaceSearchTool extends AgentTool {
     }
     throw ToolArgumentError('near 写的「$near」找不到。写校内地点名、pl_ 编号，或「人民大学」。');
   }
+
+  static Future<Me> _me(ToolContext context) async =>
+      await context.locator?.me() ?? const MeUnavailable();
 
   static String _noKey(String query) => '校内地点表里没有「$query」。表里只有校内的楼、宿舍、食堂、校门、场馆；店铺和校外的地点要用高德搜，'
       '用户还没填高德 Key。告诉用户可以到「设置 › Remi › 高德地图」填一个高德开放平台的 Web 服务 Key，填了就能搜。';

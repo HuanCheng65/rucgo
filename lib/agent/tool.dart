@@ -21,6 +21,7 @@ import 'hall_filling.dart';
 import 'memory.dart';
 import 'places/amap.dart';
 import 'places/campus_places.dart';
+import 'places/location.dart';
 import 'repair_filling.dart';
 import 'results.dart';
 import 'tasks/task.dart' show UserWords;
@@ -111,6 +112,7 @@ class ToolContext {
     this.taskId,
     this.images,
     this.places,
+    this.locator,
     AmapClient Function(String key)? amapClient,
   })  : _amapClient = amapClient ?? AmapClient.new,
         fillings = fillings ?? HallFillings(),
@@ -163,6 +165,9 @@ class ToolContext {
 
   /// 校内地点表与高德 Key，place_search 用。为空时查不了地点。
   final PlaceSource? places;
+
+  /// 用户在哪（工具里的「我」）。后台的自动任务不取位置，为空。
+  final Locator? locator;
 
   final AmapClient Function(String key) _amapClient;
 

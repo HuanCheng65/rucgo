@@ -81,6 +81,7 @@ import 'visitor.dart';
 import 'canteen.dart';
 import 'chat_history.dart';
 import 'mcp.dart';
+import 'location.dart';
 import 'places.dart';
 import 'sports.dart';
 import 'booking.dart';
@@ -1651,6 +1652,7 @@ class AssistantChat extends Notifier<ChatState> {
         taskId: task,
         images: images,
         places: ref.read(placeSourceProvider),
+        locator: newLocator(ref, data, now),
       ),
     );
     final loop = AgentLoop(
@@ -1921,6 +1923,7 @@ class AssistantChat extends Notifier<ChatState> {
         CoursesCard() ||
         GradesCard() ||
         BalanceCard() ||
+        LocationOffCard() ||
         SpaceBookedCard() ||
         ActionResultCard() ||
         DeclarationCard() ||
@@ -2080,7 +2083,7 @@ class AssistantChat extends Notifier<ChatState> {
         ActionResultCard(:final result) => result,
         DeclarationCard(:final declaration) => declaration,
         TaskConfirmCard(:final confirm) => confirm,
-        CoursesCard() || GradesCard() || BalanceCard() => null,
+        CoursesCard() || GradesCard() || BalanceCard() || LocationOffCard() => null,
       };
 
   void _reply(ReplyTurn Function(ReplyTurn) update) {

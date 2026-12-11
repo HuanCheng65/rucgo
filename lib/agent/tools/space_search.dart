@@ -1,6 +1,7 @@
 import '../../systems/booking/booking.dart';
 import '../../systems/booking/booking_site.dart';
 import '../../systems/reserve/reserve.dart';
+import '../places/nearby.dart';
 import '../results.dart';
 import '../tool.dart';
 import '../views.dart';
@@ -430,6 +431,14 @@ class SpaceSearchTool extends AgentTool {
 
     // 每天各自排好（关键字命中 > 约过的 > 其余，再按开始时刻），再轮流从每天取，免得
     // 名额全被第一天占满；显示时按日子分组。
+    // 今天的按离用户多远排在关键字之后（用户在校内才排，见 Nearby）。
+    final near = days.contains(context.today) ? await Nearby.of(context) : null;
+    final distance = <_Candidate, double?>{
+      if (near != null)
+        for (final c in candidates)
+          if (c.date == context.today)
+            c: near.metersTo([c.detail['building'] as String?, c.address, c.place]),
+    };
     final byDay = <DateTime, List<_Candidate>>{};
     for (final c in candidates) {
       (byDay[c.date] ??= []).add(c);
@@ -438,6 +447,9 @@ class SpaceSearchTool extends AgentTool {
       list.sort((a, b) {
         final rank = b.rank.compareTo(a.rank);
         if (rank != 0) return rank;
+        if ((distance[a], distance[b]) case (final double x, final double y) when (x - y).abs() > 30) {
+          return x.compareTo(y);
+        }
         final used = b.bookedBefore.compareTo(a.bookedBefore);
         if (used != 0) return used;
         final start = a.windows.first.$1.compareTo(b.windows.first.$1);
@@ -541,6 +553,7 @@ class SpaceSearchTool extends AgentTool {
                 'free': [for (final w in c.windows) '${clockOf(w.$1)}-${clockOf(w.$2)}'],
                 'extras': ?extras[c.space],
                 if (c.bookedBefore > 0) 'history': '你约过 ${c.bookedBefore} 次',
+                ...?near?.fields(distance[c]),
               },
           ],
         if (more.isNotEmpty)
@@ -555,9 +568,11 @@ class SpaceSearchTool extends AgentTool {
         if (notChecked.isNotEmpty)
           'not_checked': {'spaces': notChecked, 'note': '这些这次没查，不代表没空。用 kind 写楼名或房间号再查。'},
         if (missing.isNotEmpty) 'missing': missing,
+        if (distance.values.any((m) => m != null)) 'distance': near!.basis,
       },
       counts: {DataKind.spaces: shown.length},
       missing: missingKinds,
+      location: distance.values.any((m) => m != null) ? near!.use : null,
     );
   }
 

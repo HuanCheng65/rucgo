@@ -300,6 +300,8 @@ void main() {
 
   testWidgets('存储空间按类列出大小', (tester) async {
     await show(tester);
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -300));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('存储空间'));
     await tester.pumpAndSettle();
 
@@ -312,6 +314,8 @@ void main() {
 
   testWidgets('离线数据能单独清：点那一行，只清快照', (tester) async {
     await show(tester);
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -300));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('存储空间'));
     await tester.pumpAndSettle();
 

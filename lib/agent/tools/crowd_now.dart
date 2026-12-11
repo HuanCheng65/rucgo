@@ -1,5 +1,6 @@
 import '../../systems/canteen/canteen.dart';
 import '../../systems/sports/traffic.dart';
+import '../places/nearby.dart';
 import '../results.dart';
 import '../tool.dart';
 import 'format.dart';
@@ -60,6 +61,8 @@ class CrowdNowTool extends AgentTool {
     final missing = <Map<String, Object?>>[];
     final missingKinds = <DataKind>{};
     var places = 0;
+    // 中关村的食堂、场馆才按离用户多远排（用户在校内才排，见 Nearby）。
+    final near = campus == Campus.zhongguancun ? await Nearby.of(context) : null;
 
     if (parts.contains('canteens')) {
       try {
@@ -69,8 +72,17 @@ class CrowdNowTool extends AgentTool {
           'window': '${board.windowStart}-${board.windowEnd}',
           'updated': hm(board.updatedAt),
           'places': [
-            for (final p in [...board.places]..sort((a, b) => a.current.compareTo(b.current)))
-              {'name': p.name, 'people': p.current, 'peak': p.peak, 'level': _level(p.crowding)},
+            for (final p in switch (near) {
+              null => [...board.places]..sort((a, b) => a.current.compareTo(b.current)),
+              final n => n.sort(board.places, (p) => n.metersTo([p.name])),
+            })
+              {
+                'name': p.name,
+                'people': p.current,
+                'peak': p.peak,
+                'level': _level(p.crowding),
+                ...?near?.fields(near.metersTo([p.name])),
+              },
           ],
         };
         places += board.places.length;
@@ -88,6 +100,7 @@ class CrowdNowTool extends AgentTool {
           for (final s in sites)
             {
               'name': '${s.site.venue}${s.site.name}',
+              ...?near?.fields(near.metersTo([s.site.venue])),
               'inside': ?s.inside,
               'today': ?s.today,
               if (s.hours[hour] case final TrafficCount c) 'this_hour_in': c.inNum,
@@ -101,6 +114,12 @@ class CrowdNowTool extends AgentTool {
     }
 
     if (missing.isNotEmpty) result['missing'] = missing;
-    return ToolOutput(data: result, counts: {if (places > 0) DataKind.crowdPlaces: places}, missing: missingKinds);
+    if (near != null) result['distance'] = near.basis;
+    return ToolOutput(
+      data: result,
+      counts: {if (places > 0) DataKind.crowdPlaces: places},
+      missing: missingKinds,
+      location: near?.use,
+    );
   }
 }

@@ -41,6 +41,8 @@ import '../../state/evaluation.dart';
 import '../../state/grade_watch.dart';
 import '../../state/hall.dart';
 import '../../state/identity.dart';
+import '../../state/location.dart';
+import '../../state/places.dart';
 import '../../state/portal.dart';
 import '../../state/repair.dart';
 import '../../state/smartcard.dart';
@@ -156,11 +158,13 @@ List<NowItem> nowItems(WidgetRef ref, L10n l10n, DateTime now) {
         ?.firstOrNull;
     if (next != null && next.from.difference(now) <= const Duration(hours: 1)) {
       final name = ref.read(scheduleCoursesProvider).value?[next.title]?.course ?? next.title;
+      final walk = walkToRoom(ref.watch(hereOnOpenProvider).value, ref.watch(campusPlacesProvider).value, next.location);
       items.add(NowItem(
         key: 'class:${next.from}',
         kind: NowKind.classes,
         icon: Icons.schedule_rounded,
         line: line(l10n.nowClass, until(next.from)),
+        after: walk == null ? null : l10n.nowWalk(walk),
         title: [name, if (next.location.isNotEmpty) next.location].join(' · '),
         urgent: next.from.difference(now) <= const Duration(minutes: 10),
         at: next.from,

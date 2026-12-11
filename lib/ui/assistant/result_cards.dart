@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:intl/intl.dart';
 
 import '../../agent/results.dart';
@@ -29,6 +30,7 @@ class ResultCard extends StatelessWidget {
         final RepairFillCard card => RepairFillView(card),
         final TaskCard card => TaskCardView(card),
         final HallFillCard card => HallFillView(card),
+        LocationOffCard() => const LocationOffView(),
       };
 }
 
@@ -231,6 +233,27 @@ class _BalanceTiles extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// 没有位置权限：一行说明，右边「前往设置」打开本应用的系统设置页。
+class LocationOffView extends StatelessWidget {
+  const LocationOffView({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final c = context.colors;
+    return Container(
+      decoration: ShapeDecoration(color: c.surface, shape: rucShape(Radii.card)),
+      padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.s, Gap.s, Gap.s),
+      child: Row(
+        children: [
+          Expanded(child: Text(l10n.locationOff, style: context.type.body)),
+          RucTextButton(label: l10n.locationOpenSettings, onPressed: () => Geolocator.openAppSettings()),
+        ],
+      ),
     );
   }
 }

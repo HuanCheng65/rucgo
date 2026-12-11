@@ -101,7 +101,7 @@ List<CardSnapshot> _snapshot(AssistantCard card, String tool) {
       },
     TaskCard(:final handle) => [done(handle.task.name, const [], ActionKind.taskCreate, undone: handle.deleted)],
     TaskConfirmCard() => throw StateError('主对话里不该有任务待确认卡'),
-    CoursesCard() || GradesCard() || BalanceCard() || DeclarationCard() => const [],
+    CoursesCard() || GradesCard() || BalanceCard() || DeclarationCard() || LocationOffCard() => const [],
   };
 }
 

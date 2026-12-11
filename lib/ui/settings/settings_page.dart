@@ -20,6 +20,7 @@ import 'calendar_sync_page.dart';
 import 'card_settings_page.dart';
 import 'home_widgets_sheet.dart';
 import 'language_page.dart';
+import 'location_page.dart';
 import 'reminders_page.dart';
 import 'settings_search.dart';
 import 'settings_widgets.dart';
@@ -176,6 +177,11 @@ class _Categories extends ConsumerWidget {
             title: l10n.settingsCard,
             value: settings.guarded.isEmpty ? null : l10n.cardGuardCount(settings.guarded.length),
             onTap: () => push(const CardSettingsPage()),
+          ),
+          SettingsCategoryRow(
+            icon: icon(hues.location, Icons.near_me_rounded),
+            title: l10n.locationTitle,
+            onTap: () => push(const LocationPage()),
           ),
         ]),
         SettingsGroup(children: [

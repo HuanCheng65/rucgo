@@ -126,6 +126,16 @@ class CampusPlaces {
     return best;
   }
 
+  /// 离 [at] 最近的一处与距离。用来判断在不在校内。
+  (CampusPlace, double) nearest(LngLat at) {
+    var best = (places.first, places.first.location.distanceTo(at));
+    for (final p in places.skip(1)) {
+      final d = p.location.distanceTo(at);
+      if (d < best.$2) best = (p, d);
+    }
+    return best;
+  }
+
   /// 按名字找。先认全名与别名；说法里带着某处的名字（「校医院在哪」）取最长的那几个；
   /// 再退一步取名字里含着说法的（「品园」→ 品园各楼），最多 [limit] 条。
   List<CampusPlace> match(String query, {int limit = 8}) {

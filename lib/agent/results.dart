@@ -301,6 +301,7 @@ class ToolOutput {
     this.cards = const [],
     this.items = const {},
     this.images = const [],
+    this.location,
   });
 
   /// 发回模型的那份，会编成 JSON。
@@ -320,6 +321,21 @@ class ToolOutput {
   /// 要给模型看的图。工具结果只能是文字，图由对话循环附在结果后面的一条消息里（见
   /// `AgentLoop`）。
   final List<ToolImage> images;
+
+  /// 这一步用了用户的位置：过程行上写出来。
+  final LocationUse? location;
+}
+
+/// 一步怎么用的位置。
+enum LocationUse {
+  /// 按用户当前的位置排了远近。
+  here,
+
+  /// 没有位置权限，按今天上一节课的教室推测的。
+  guessed,
+
+  /// 用户说「我」，从当前位置出发（路线、周边）。
+  from,
 }
 
 /// 工具读到、要附给模型看的一张图。
@@ -417,6 +433,11 @@ class BalanceCard extends AssistantCard {
   /// 宿舍的门牌，没绑定或没取到为空。
   final String? dorm;
   final double? kwh;
+}
+
+/// 没有位置权限：「未获得位置权限」与「前往设置」。
+class LocationOffCard extends AssistantCard {
+  const LocationOffCard();
 }
 
 /// 助手刚约下的一段空间，卡上能撤销。

@@ -1,4 +1,5 @@
 import '../../systems/undergraduate/free_rooms.dart';
+import '../places/nearby.dart';
 import '../results.dart';
 import '../tool.dart';
 import 'format.dart';
@@ -62,6 +63,9 @@ class ClassroomFreeTool extends AgentTool {
       indices = [for (var i = 0; i < periods.length; i++) i];
     }
 
+    // 查今天时按离用户多远排：别的日子此刻的位置没有意义。
+    final near = date == context.today ? await Nearby.of(context) : null;
+    double? meters(BuildingVacancy b) => near?.metersTo([b.name]);
     String label(RoomPeriod p) => '${p.name} ${clockOf(p.from)}-${clockOf(p.to)}';
     final result = <Map<String, Object?>>[];
     var total = 0;
@@ -72,8 +76,14 @@ class ClassroomFreeTool extends AgentTool {
         result.add({
           'period': label(p),
           'buildings': [
-            for (final b in vacancies)
-              if (b.free > 0) {'name': b.name, if (b.campus.isNotEmpty) 'campus': b.campus, 'free': b.free},
+            for (final b in near == null ? vacancies : near.sort(vacancies, meters))
+              if (b.free > 0)
+                {
+                  'name': b.name,
+                  if (b.campus.isNotEmpty) 'campus': b.campus,
+                  'free': b.free,
+                  ...?near?.fields(meters(b)),
+                },
           ],
         });
         total += vacancies.fold(0, (sum, b) => sum + b.free);
@@ -89,14 +99,20 @@ class ClassroomFreeTool extends AgentTool {
         result.add({
           'period': label(p),
           'building': b.name,
+          ...?near?.fields(meters(b)),
           'free': rooms.length,
           'rooms': [for (final r in rooms.take(maxRooms)) r.type.isEmpty ? r.name : '${r.name}（${r.type}）'],
         });
       }
     }
     return ToolOutput(
-      data: {'date': '${ymd(date)}（${weekdayName(date)}）', 'results': result},
+      data: {
+        'date': '${ymd(date)}（${weekdayName(date)}）',
+        if (near != null) 'distance': near.basis,
+        'results': result,
+      },
       counts: {DataKind.classrooms: total},
+      location: near?.use,
     );
   }
 }

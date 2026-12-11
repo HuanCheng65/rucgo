@@ -175,6 +175,12 @@ String? stepSummary(L10n l10n, StepView step) {
   final parts = [
     for (final MapEntry(key: kind, value: n) in output.counts.entries) ?_count(l10n, kind, n),
     if (output.missing.isNotEmpty) l10n.assistantStepMissing(output.missing.map((k) => kindName(l10n, k)).join('、')),
+    ?switch (output.location) {
+      LocationUse.here => l10n.assistantStepNearHere,
+      LocationUse.guessed => l10n.assistantStepNearGuessed,
+      LocationUse.from => l10n.assistantStepFromHere,
+      null => null,
+    },
   ];
   return parts.isEmpty ? null : parts.join('，');
 }

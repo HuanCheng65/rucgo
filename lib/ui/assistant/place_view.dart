@@ -30,7 +30,7 @@ class PlaceView extends ConsumerWidget {
     final t = context.type;
     final l10n = L10n.of(context);
     final key = ref.watch(amapKeyProvider).value;
-    final meta = placeMeta(item);
+    final meta = [?item.distance, placeMeta(item)].where((s) => s.isNotEmpty).join('，');
     return Container(
       decoration: ShapeDecoration(color: c.surface, shape: rucShape(Radii.card)),
       clipBehavior: Clip.antiAlias,
@@ -111,7 +111,10 @@ class PlaceRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: Gap.m),
-              Icon(Icons.directions_outlined, size: 20, color: c.textTertiary),
+              if (item.distance case final String d)
+                Text(d, style: t.rowMeta)
+              else
+                Icon(Icons.directions_outlined, size: 20, color: c.textTertiary),
             ],
           ),
         ),
@@ -122,7 +125,7 @@ class PlaceRow extends StatelessWidget {
 
 /// 卡片与列表里名字下面那一行：分类与附注。
 String placeMeta(PlaceItem item) =>
-    [item.kind, item.detail].whereType<String>().where((s) => s.isNotEmpty).join(' · ');
+    [item.kind, item.detail].whereType<String>().where((s) => s.isNotEmpty).join('，');
 
 /// 以地点为中心的一张高德静态地图，正中画一个标记。取不到图（Key 失效、没网）就不显示。
 class _MiniMap extends StatelessWidget {

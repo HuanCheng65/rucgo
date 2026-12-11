@@ -275,6 +275,7 @@ class SettingsHues {
     required this.language,
     required this.storage,
     required this.about,
+    required this.location,
   });
 
   final Color reminders;
@@ -286,6 +287,7 @@ class SettingsHues {
   final Color language;
   final Color storage;
   final Color about;
+  final Color location;
 
   /// 方底上的图标色，两套相同。
   static const glyph = Color(0xFFFFFFFF);
@@ -300,6 +302,7 @@ class SettingsHues {
     language: Color(0xFF2F7E9A),
     storage: Color(0xFF77706A),
     about: Color(0xFF77706A),
+    location: Color(0xFF2F6FDE),
   );
 
   static const dark = SettingsHues(
@@ -312,6 +315,7 @@ class SettingsHues {
     language: Color(0xFF2F86A3),
     storage: Color(0xFF7A746E),
     about: Color(0xFF7A746E),
+    location: Color(0xFF4A82E6),
   );
 }
 

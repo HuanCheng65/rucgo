@@ -57,7 +57,7 @@ TaskCardRecord? recordOf(AssistantCard card, {required String tool}) => switch (
       TaskCard(:final handle) => DoneRecord(title: handle.task.name, lines: const [], action: ActionKind.taskCreate.name),
       RepairFillCard() => throw StateError('后台放出了报修单：报修不在自动任务里办'),
       TaskConfirmCard() => throw StateError('后台放出了任务待确认卡：它只由记录重建'),
-      CoursesCard() || GradesCard() || BalanceCard() || DeclarationCard() => null,
+      CoursesCard() || GradesCard() || BalanceCard() || DeclarationCard() || LocationOffCard() => null,
     };
 
 /// 由一条记录重建卡片。[of] 与 [index] 认出这张卡（结局记回记录时用），[outcome] 是它
