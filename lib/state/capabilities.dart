@@ -11,10 +11,12 @@ import '../capabilities/campus/places.dart';
 import '../capabilities/device/clipboard.dart';
 import '../capabilities/device/sms.dart';
 import '../capabilities/general/notify.dart';
+import '../capabilities/general/exports.dart';
 import '../capabilities/general/store.dart';
 import '../capabilities/general/tile.dart';
 import '../capabilities/platform.dart';
 import '../capabilities/registry.dart';
+import '../miniapp/exports.dart';
 import 'places.dart';
 
 final capabilityRegistryProvider = Provider<CapabilityRegistry>(
@@ -24,17 +26,22 @@ final capabilityRegistryProvider = Provider<CapabilityRegistry>(
 
 /// 能力目录。后台（App 没开着时跑迷你应用）没有 Riverpod 容器，也从这里建；那边没有地点表。
 CapabilityRegistry appCapabilities({Future<CampusPlaces> Function()? places}) {
+  late final CapabilityRegistry registry;
   Future<Directory> root() async => Directory('${(await getApplicationSupportDirectory()).path}/capabilities');
   final stores = CallerStores(root);
-  return CapabilityRegistry([
+  return registry = CapabilityRegistry([
     ...storeCapabilities(stores),
     ...notifyCapabilities(LocalCallerNotifier()),
     ...smsCapabilities(ChannelSmsInbox.forPlatform),
     ...clipboardCapabilities(),
     ...tileCapabilities(TileStore(root)),
+    ...exportCapabilities(ExportStore(root), MiniAppActions(() => registry)),
     if (places != null) ...placeCapabilities(places),
   ]);
 }
 
 /// 迷你应用存下来的磁贴，与能力层写的是同一处。
 final miniAppTileStore = TileStore(() async => Directory('${(await getApplicationSupportDirectory()).path}/capabilities'));
+
+/// 迷你应用公开的数据，与能力层写的是同一处（Remi 查应用数据时读它）。
+final miniAppExportStore = ExportStore(() async => Directory('${(await getApplicationSupportDirectory()).path}/capabilities'));

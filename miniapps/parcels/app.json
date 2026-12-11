@@ -1,0 +1,7 @@
+{
+  "id": "parcels",
+  "name": "取快递",
+  "icon": "package",
+  "description": "读取取件短信，汇总待取快递，截止当天提醒",
+  "scopes": ["store", "notify", "sms:read", "clipboard", "tile"]
+}

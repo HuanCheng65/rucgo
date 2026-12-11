@@ -21,13 +21,62 @@ var __app = (() => {
   // parcels/App.tsx
   var App_exports = {};
   __export(App_exports, {
-    default: () => Home
+    default: () => Home,
+    markPicked: () => markPicked,
+    waiting: () => waiting2
   });
+
+  // sdk/schema.ts
+  function make(json, parse) {
+    return {
+      json,
+      parse: (v, path = "值") => parse(v, path),
+      optional: () => make(
+        typeof json === "string" ? `${json}?` : { optional: json },
+        (v, path) => v == null ? void 0 : parse(v, path)
+      )
+    };
+  }
+  var fail = (path, want) => {
+    const e = new Error(`${path}应该是${want}`);
+    e.code = "invalid";
+    throw e;
+  };
+  var label = (kind, describe) => describe ? { [kind]: describe } : kind;
+  var s = {
+    string: (describe) => make(label("string", describe), (v, p) => typeof v === "string" ? v : fail(p, "文字")),
+    number: (describe) => make(label("number", describe), (v, p) => typeof v === "number" && isFinite(v) ? v : fail(p, "数字")),
+    boolean: (describe) => make(label("boolean", describe), (v, p) => typeof v === "boolean" ? v : fail(p, "是或否")),
+    date: (describe) => make(label("date", describe), (v, p) => {
+      const d = v instanceof Date ? v : typeof v === "string" || typeof v === "number" ? new Date(v) : null;
+      return d && !isNaN(+d) ? d : fail(p, "时间");
+    }),
+    object: (fields) => make(
+      Object.fromEntries(Object.entries(fields).map(([k, f]) => [k, f.json])),
+      (v, p) => {
+        if (v == null || typeof v !== "object") return fail(p, "对象");
+        const out = {};
+        for (const [k, f] of Object.entries(fields)) out[k] = f.parse(v[k], `${p}.${k}`);
+        return out;
+      }
+    ),
+    list: (item) => {
+      const one = "parse" in item ? item : s.object(item);
+      return make(
+        { list: one.json },
+        (v, p) => Array.isArray(v) ? v.map((x, i) => one.parse(x, `${p}[${i}]`)) : fail(p, "列表")
+      );
+    }
+  };
 
   // sdk/rucgo.ts
   var g = globalThis;
   var rt = g.rucgo;
   var call = (name, args) => rt.call(name, args);
+  var declarations = g.__rucgoDeclarations = {
+    sms: [],
+    tile: false
+  };
   var useState = g.useState;
   var useMemo = g.useMemo;
   var useCallback = g.useCallback;
@@ -152,6 +201,7 @@ var __app = (() => {
      */
     on(filter, handle) {
       smsListeners.push({ filter, handle });
+      declarations.sms.push(filter.contains);
     },
     /** 读短信的情况：没权限是 'declined'，设备读不了是 'not_available'。 */
     get error() {
@@ -192,6 +242,7 @@ var __app = (() => {
   var declaredChannels = {};
   function channels(spec) {
     declaredChannels = spec;
+    declarations.channels = spec;
   }
   function channelRef(key) {
     if (key == null) return void 0;
@@ -252,6 +303,7 @@ var __app = (() => {
   var publishedTile = persisted("$tile", { sig: "" });
   function tile(fn) {
     tileFn = fn;
+    declarations.tile = true;
     tileDirty = true;
   }
   function expand(el, buttons) {
@@ -302,16 +354,75 @@ var __app = (() => {
     const sig = JSON.stringify(sizes);
     if (sig === publishedTile.sig) return;
     publishedTile.sig = sig;
-    call("tile.publish@1", { sizes });
+    call("tile.publish@1", { sizes }).catch((e) => {
+      publishedTile.sig = "";
+      console.warn(`磁贴没交上：${e?.message ?? e}`);
+    });
+  }
+  function view(get, options) {
+    return { kind: "view", get, ...options };
+  }
+  function action(options, run) {
+    const fn = (async (input) => run(options.input.parse(input, "参数")));
+    return Object.assign(fn, { kind: "action", consequence: options.consequence ?? "local", run, ...options });
+  }
+  function exported() {
+    const out = {};
+    for (const [k, v] of Object.entries(g.__app ?? {})) {
+      if (v && (v.kind === "view" || v.kind === "action")) out[k] = v;
+    }
+    return out;
+  }
+  var toJson = (v) => JSON.parse(JSON.stringify(v ?? null));
+  var viewsDirty = true;
+  var publishedViews = persisted("$views", { sig: "" });
+  function reconcileViews() {
+    if (!viewsDirty || rt.suspended()) return;
+    const views = Object.entries(exported()).filter(([, v]) => v.kind === "view");
+    if (!views.length) {
+      viewsDirty = false;
+      return;
+    }
+    let values;
+    try {
+      viewsDirty = false;
+      values = rt.observe(() => Object.fromEntries(views.map(([k, v]) => [k, toJson(v.get())])), () => viewsDirty = true);
+    } catch (e) {
+      if (e && typeof e.then === "function") {
+        viewsDirty = true;
+        return;
+      }
+      throw e;
+    }
+    const sig = JSON.stringify(values);
+    if (sig === publishedViews.sig) return;
+    publishedViews.sig = sig;
+    call("app.publish@1", { views: values }).catch((e) => {
+      publishedViews.sig = "";
+      console.warn(`公开的数据没交上：${e?.message ?? e}`);
+    });
+  }
+  function runExport(id) {
+    const nl = id.indexOf("\n");
+    const name = id.slice("export:".length, nl < 0 ? void 0 : nl);
+    const a = exported()[name];
+    if (!a || a.kind !== "action") return false;
+    const input = nl < 0 ? void 0 : JSON.parse(id.slice(nl + 1));
+    Promise.resolve(a(input)).catch((e) => console.error(`动作 ${name} 出错：${e?.message ?? e}`));
+    return true;
   }
   rt.onNotificationAction((id) => pendingActions.push({ id, tries: 0 }));
   function runActions() {
     if (!pendingActions.length || rt.suspended() || notificationsDirty || tileFn && tileDirty) return;
     const left = [];
     for (const a of pendingActions) {
+      if (a.id.startsWith("export:")) {
+        runExport(a.id);
+        continue;
+      }
       const [id, i] = a.id.split("#");
-      const action = id === "tile" ? { onPress: tileButtons[a.id] } : current[id]?.actions?.[Number(i)];
-      if (action?.onPress) action.onPress();
+      const action2 = id === "tile" ? { onPress: tileButtons[a.id] } : current[id]?.actions?.[Number(i)];
+      if (action2?.onPress) action2.onPress();
       else if (++a.tries < 20) left.push(a);
     }
     pendingActions = left;
@@ -331,9 +442,11 @@ var __app = (() => {
       }
       reconcile();
       reconcileTile();
+      reconcileViews();
       runActions();
       reconcile();
       reconcileTile();
+      reconcileViews();
     }
     for (const [key, data] of unsaved) store.set(key, data());
     unsaved.clear();
@@ -366,7 +479,7 @@ var __app = (() => {
     return h("Field", props);
   }
   function Chips({ options, ...props }) {
-    const list = Array.isArray(options) ? options : Object.entries(options).map(([value, label]) => ({ value, label }));
+    const list = Array.isArray(options) ? options : Object.entries(options).map(([value, label2]) => ({ value, label: label2 }));
     return h("Chips", { ...props, options: list });
   }
   function Button({ children, ...props }) {
@@ -505,6 +618,17 @@ var __app = (() => {
     if (!first) return /* @__PURE__ */ __h(Tile, null, /* @__PURE__ */ __h(Text, { role: "bodySmall", tone: "secondary", text: "没有待取的快递" }));
     return /* @__PURE__ */ __h(Tile, { level: dueToday(first) ? "attention" : "calm" }, w === 1 ? /* @__PURE__ */ __h(Stat, { label: "待取", value: pending().length }) : /* @__PURE__ */ __h(Stack, { dir: w >= 4 ? "row" : "column", gap: "m" }, /* @__PURE__ */ __h(Stack, { flex: 1 }, /* @__PURE__ */ __h(Text, { role: "labelMedium", text: days.due(first.deadline) ?? "待取" }), /* @__PURE__ */ __h(Text, { role: "displaySmall", numeric: true, fit: true, text: first.code }), /* @__PURE__ */ __h(Text, { role: "bodySmall", tone: "secondary", text: first.station })), h2 >= 2 && /* @__PURE__ */ __h(List, { items: rest, flex: 1, more: (n) => `还有 ${n} 件` }, (p) => /* @__PURE__ */ __h(Line, { title: p.code, meta: p.station }))));
   });
+  var waiting2 = view(
+    () => pending().map(({ code, station, deadline }) => ({ code, station, deadline })),
+    {
+      describe: "待取快递",
+      type: s.list({ code: s.string(), station: s.string().optional(), deadline: s.date().optional() })
+    }
+  );
+  var markPicked = action(
+    { describe: "将快递标为已取", input: s.string("取件码") },
+    (code) => parcels.filter((p) => p.status === "todo" && p.code === code).forEach(pick)
+  );
   function Home() {
     const [tab, setTab] = useState("todo");
     const [copied, setCopied] = useState(null);

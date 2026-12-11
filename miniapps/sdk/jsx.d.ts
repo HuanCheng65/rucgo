@@ -1,6 +1,12 @@
 // JSX 的类型：编译成运行时的 h()。组件都是函数，参数由各组件的类型检查。
 export {};
 
+// 别的应用的对外接口：import { waiting } from 'app:parcels'。打包时按那个应用的清单换成真的。
+declare module 'app:*' {
+  const exports: any;
+  export = exports;
+}
+
 declare global {
   interface RucElement {
     type: unknown;

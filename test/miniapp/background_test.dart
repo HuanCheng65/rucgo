@@ -1,10 +1,14 @@
 // App 没开着时跑迷你应用：收到短信、点了通知按钮，都不出界面。
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/capabilities/device/sms.dart';
+import 'package:rucgo/capabilities/capability.dart';
+import 'package:rucgo/capabilities/general/exports.dart';
 import 'package:rucgo/capabilities/general/notify.dart';
 import 'package:rucgo/capabilities/general/store.dart';
+import 'package:rucgo/capabilities/general/tile.dart';
 import 'package:rucgo/capabilities/registry.dart';
 import 'package:rucgo/miniapp/apps.dart';
 import 'package:rucgo/miniapp/background.dart';
@@ -90,6 +94,37 @@ class _Inbox implements SmsInbox {
 }
 
 
+class _Other implements CapabilityCaller {
+  _Other(this.scopes);
+
+  @override
+  String get id => 'app:todaylist';
+  @override
+  String get name => '今日清单';
+  @override
+  final Set<String> scopes;
+  @override
+  Future<bool> confirm(Capability capability, String summary) async => true;
+}
+
+/// 叫应用跑它公开的动作：照 App 的做法拼编号，交给 [runner] 在后台跑。
+class _Actions implements AppActions {
+  _Actions(this.runner);
+
+  final Future<void> Function() runner;
+  static String? last;
+
+  @override
+  Future<Map<String, ExportedAction>?> actionsOf(String app) async =>
+      app == 'parcels' ? {'markPicked': (describe: '将快递标为已取', consequence: 'local')} : null;
+
+  @override
+  Future<void> run(String app, String name, Object? input) {
+    last = 'export:$name\n${jsonEncode(input)}';
+    return runner();
+  }
+}
+
 void main() {
   test('收到短信、点通知按钮，都在后台办完', () async {
     final dir = await Directory.systemTemp.createTemp('miniapp-bg');
@@ -101,11 +136,17 @@ void main() {
     final notifier = _Notifier();
     final inbox = _Inbox();
     // 每次都是新的能力目录（后台 isolate 里就是这样），数据只能从磁盘上来。
+    final exports = ExportStore(() async => dir);
+    late final _Actions actions;
     CapabilityRegistry registry() => CapabilityRegistry([
+          ...exportCapabilities(exports, actions),
+          ...tileCapabilities(TileStore(() async => dir)),
           ...storeCapabilities(CallerStores(() async => dir)),
           ...notifyCapabilities(notifier),
           ...smsCapabilities(inbox),
         ]);
+
+    actions = _Actions(() async => runMiniAppWithoutUi(parcelsApp, registry(), code: code, action: _Actions.last!));
 
     // 来了短信：回看收件箱，两件待取各发一条「新快递」，明天截止的排提醒。
     await runMiniAppWithoutUi(parcelsApp, registry(), code: code);
@@ -124,5 +165,19 @@ void main() {
     await runMiniAppWithoutUi(parcelsApp, registry(), code: code, action: 'new-sms2#0');
     expect(notifier.shown.keys, [notificationId('app:parcels', 'new-sms1')]);
     expect(notifier.scheduled, isEmpty);
+
+    // 对外接口：公开的「待取快递」存了下来，别的应用声明了 app:parcels 才读得到。
+    final other = _Other({'apps', 'app:parcels'});
+    final waiting = await registry().call('app.read@1', {'app': 'parcels', 'name': 'waiting'}, other);
+    expect(waiting, [
+      {'code': '6-2-3017', 'station': '东门菜鸟驿站', 'deadline': null},
+    ]);
+    await expectLater(registry().call('app.read@1', {'app': 'parcels', 'name': 'waiting'}, _Other({'apps'})),
+        throwsA(isA<CapabilityError>()));
+    // 调它公开的动作：叫取快递在后台跑一遍，标为已取。
+    await registry().call('app.action@1', {'app': 'parcels', 'name': 'markPicked', 'input': '6-2-3017'}, other);
+    expect(_Actions.last, 'export:markPicked\n"6-2-3017"');
+    expect(await registry().call('app.read@1', {'app': 'parcels', 'name': 'waiting'}, other), isEmpty);
+    expect(notifier.shown, isEmpty);
   });
 }
