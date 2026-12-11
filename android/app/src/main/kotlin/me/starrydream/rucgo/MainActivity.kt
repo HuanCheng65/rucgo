@@ -96,11 +96,13 @@ class MainActivity : FlutterFragmentActivity() {
             }
         InstallChannel.register(this, flutterEngine.dartExecutor.binaryMessenger)
         DownloadsChannel.register(this, flutterEngine.dartExecutor.binaryMessenger)
+        SmsChannel.register(this, flutterEngine.dartExecutor.binaryMessenger)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         DownloadsChannel.onPermissionResult(requestCode, grantResults)
+        SmsChannel.onPermissionResult(requestCode, grantResults)
     }
 
     private companion object {
