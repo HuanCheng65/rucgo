@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 
+import '../miniapp/apps.dart';
 import '../miniapp/background.dart';
 import '../reminders/reminder_observer.dart';
 import '../services.dart';
@@ -37,10 +38,28 @@ const _foregroundPort = 'rucgo.foreground';
 /// 检测地址，没问题；原生系统在国内若验证不过，任务会一直等。
 Future<void> scheduleBackgroundRefresh() async {
   await Workmanager().initialize(backgroundDispatcher);
+  await scheduleMiniAppTimer();
   await Workmanager().registerPeriodicTask(
     _task,
     _task,
     frequency: const Duration(hours: 2),
+    constraints: Constraints(networkType: NetworkType.connected, requiresBatteryNotLow: true),
+    existingWorkPolicy: ExistingPeriodicWorkPolicy.update,
+  );
+}
+
+/// 定时叫醒迷你应用（有应用用 every() 时）。15 分钟是 WorkManager 周期任务的下限；应用
+/// 自己记着上次跑的时间，没到它要的间隔就不跑。没有这样的应用就撤掉。
+Future<void> scheduleMiniAppTimer() async {
+  final every = [for (final a in builtinMiniApps) ?a.every];
+  if (every.isEmpty) {
+    await Workmanager().cancelByUniqueName(miniAppTimerTask);
+    return;
+  }
+  await Workmanager().registerPeriodicTask(
+    miniAppTimerTask,
+    miniAppTimerTask,
+    frequency: every.reduce((a, b) => a < b ? a : b),
     constraints: Constraints(networkType: NetworkType.connected, requiresBatteryNotLow: true),
     existingWorkPolicy: ExistingPeriodicWorkPolicy.update,
   );
@@ -65,6 +84,11 @@ void backgroundDispatcher() {
     // 收到了迷你应用关心的短信：跑一遍用短信的应用。
     if (task == miniAppSmsTask) {
       await wakeMiniApps(scope: 'sms:read');
+      return true;
+    }
+    // 定时：夜里（0–6 点）不跑，同后台取数。
+    if (task == miniAppTimerTask) {
+      if (DateTime.now().hour >= 6) await wakeMiniApps(scope: timerWake);
       return true;
     }
     if (task != _task) throw ArgumentError('不认识的后台任务：$task');

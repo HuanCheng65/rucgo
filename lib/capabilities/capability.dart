@@ -10,6 +10,8 @@
 /// - 后果等级与权限范围写在能力上，确认卡与授权都读这一份。
 library;
 
+import 'dart:async';
+
 /// 一个能力会造成什么后果。
 enum Consequence {
   /// 只读。
@@ -112,8 +114,8 @@ class Capability {
 
   final CapabilityRun run;
 
-  /// 办理类在确认卡上写的那句「要做什么」。
-  final String Function(Map<String, Object?> args)? summarize;
+  /// 办理类在确认卡上写的那句「要做什么」。可以先去学校系统取名字（不能信调用方给的说法）。
+  final FutureOr<String> Function(Map<String, Object?> args)? summarize;
 
   String get id => '$name@$version';
 }

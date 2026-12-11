@@ -21,12 +21,20 @@ import 'package:timezone/timezone.dart' as tz;
 import '../capabilities/capability.dart';
 import '../capabilities/registry.dart';
 import '../reminders/reminder_plan.dart';
+import '../services.dart';
+import '../state/settings.dart';
 import '../state/capabilities.dart';
 import 'apps.dart';
 import 'engine.dart';
 
 /// WorkManager 的任务名，安卓那边收到短信时排（packages/rucgo_device 的 SmsReceiver）。
 const miniAppSmsTask = 'miniapp-sms';
+
+/// 定时叫醒用了 every() 的应用（WorkManager 周期任务，最短 15 分钟一次）。
+const miniAppTimerTask = 'miniapp-timer';
+
+/// 叫醒的范围里表示「定时」的那个，和权限范围放在一处传。
+const timerWake = '\$timer';
 
 /// 界面 isolate 登记的端口名。
 const _portName = 'rucgo.miniapp';
@@ -37,17 +45,33 @@ const _answerWithin = Duration(seconds: 5);
 /// 一次叫醒交给哪些应用：给了 [caller] 就是那一个，否则是用到 [scope] 的全部内置应用。
 List<MiniAppManifest> _targets(String? caller, String? scope) => [
       for (final app in builtinMiniApps)
-        if (caller != null ? app.caller == caller : scope == null || app.scopes.contains(scope)) app,
+        if (caller != null
+            ? app.caller == caller
+            : scope == null || (scope == timerWake ? app.every != null : app.scopes.contains(scope)))
+          app,
     ];
 
 /// 后台 isolate 的入口：收到短信（[scope] 为 `sms:read`）或点了 [caller] 的通知按钮 [action]。
 Future<void> wakeMiniApps({String? caller, String? scope, String? action}) async {
   if (await _handOff((caller, scope, action))) return;
   await _prepareIsolate();
-  final registry = appCapabilities();
+  final registry = appCapabilities(spaces: _school(() async => (await _services()).reserve));
   for (final app in _targets(caller, scope)) {
     await runMiniAppWithoutUi(app, registry, action: action);
   }
+}
+
+/// 学校系统用到时才登录：只读短信、点通知按钮的不用开 Cookie 罐。
+Future<T> Function() _school<T>(Future<T> Function() open) {
+  Future<T>? opened;
+  return () => opened ??= open();
+}
+
+Future<AppServices> _services() async {
+  final preferences = await openPreferences();
+  final userAgent = preferences.getString(SettingKeys.userAgent);
+  if (userAgent == null) throw const CapabilityError(CapabilityError.notSignedIn, '还没在 App 里登录过');
+  return AppServices.open(preferences: preferences, userAgent: userAgent, webView: false);
 }
 
 /// 不出界面地跑一遍 [app]，没事可做了（或到了 [timeout]）就关。

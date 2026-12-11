@@ -1,0 +1,7 @@
+{
+  "id": "studyrooms",
+  "name": "研讨间",
+  "icon": "room",
+  "description": "盯成长空间的时段，空出来就提醒，确认后直接约",
+  "scopes": ["store", "notify", "tile", "spaces:read", "spaces:book"]
+}

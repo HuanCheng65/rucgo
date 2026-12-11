@@ -7,9 +7,10 @@
 //   channels({ key: {name, kind} })  这个应用的通知渠道（系统通知设置里可以一条条关）
 //   notifications(() => [...])       通知栏此刻该有的通知，数据变了自动重算
 //   tile(({ w, h }) => <Tile>…)       「今天」页上的磁贴，每种尺寸算一份，数据变了自动重算
+//   every(30, async () => …)         隔一阵跑一次（App 没开着也跑，最短 15 分钟，夜里不跑）
 //   export default function Home()   首页；其他页面也是组件，open(Settings) 打开
 //
-// 底下的能力（store、notify、sms、clipboard、places）也可以直接调，都返回 Promise。失败时
+// 底下的能力（store、notify、sms、clipboard、places、spaces）也可以直接调，都返回 Promise。失败时
 // 拒绝，错误带 code：not_signed_in、not_available、school_error、declined、denied、limited、
 // retired、invalid、failed。
 
@@ -42,7 +43,7 @@ export { s, type Schema, type Infer } from './schema.ts';
  * 应用顶层声明了什么：生成清单（manifest.json）时读它，App 里不用。
  * 渠道、短信条件、有没有磁贴；对外接口从应用的导出里找。
  */
-const declarations: { channels?: unknown; sms: string[][]; tile: boolean } = (g.__rucgoDeclarations = {
+const declarations: { channels?: unknown; sms: string[][]; tile: boolean; every?: number } = (g.__rucgoDeclarations = {
   sms: [],
   tile: false,
 });
@@ -79,6 +80,8 @@ const iso = (d: Date | string | undefined) => (d instanceof Date ? d.toISOString
 export interface NotifyButton {
   id: string;
   label: string;
+  /** 点了打开应用（要用户确认的事）。 */
+  open?: boolean;
 }
 
 export const store = {
@@ -117,6 +120,60 @@ export interface Place {
 
 export const places = {
   search: (query: string, limit?: number): Promise<Place[]> => call('places.search@1', { query, limit }),
+};
+
+/** 成长空间的一间房。 */
+export interface Room {
+  id: number;
+  name: string;
+  /** 如「小型研讨室」「团体活动室」。 */
+  category: string | null;
+  campus: string;
+  building: string;
+  address: string;
+  capacity: number;
+}
+
+/** 一间房某一天的一个时段。time 是时段编号，约的时候连着 date 一起给。 */
+export interface Slot {
+  /** YYYY-MM-DD */
+  date: string;
+  time: number;
+  /** HH:mm */
+  start: string;
+  end: string;
+  /** 此刻能不能约。 */
+  free: boolean;
+  left: number;
+  /** 还没开放的：哪天起能约（YYYY-MM-DD）。 */
+  opensOn?: string;
+}
+
+/** 约完之后：done 约好了；application 还要交申请表；unfinished 有一条约了没交表的。 */
+export type BookResult = { next: 'done' } | { next: 'application'; id: number } | { next: 'unfinished' };
+
+export interface MyBooking {
+  id: number;
+  room: number;
+  name: string;
+  address: string;
+  periods: { date: string; start: string; end: string }[];
+  /** 学校给的原话。 */
+  text: string;
+  status: string;
+  cancellable: boolean;
+}
+
+/** 成长空间（学生社区宿舍楼里的研讨室、活动室）。要声明 spaces:read，约要 spaces:book。 */
+export const spaces = {
+  rooms: (): Promise<Room[]> => call('spaces.rooms@1'),
+  /** 从 from（YYYY-MM-DD，默认今天）起 days 天（默认 7，最多 14）。 */
+  slots: (room: number, { from, days }: { from?: string; days?: number } = {}): Promise<Slot[]> =>
+    call('spaces.slots@1', { room, from, days }),
+  /** 约之前 App 会问用户；用户不同意时拒绝，code 是 declined。 */
+  book: (room: number, date: string, times: number[]): Promise<BookResult> =>
+    call('spaces.book@1', { room, date, times }),
+  mine: (): Promise<MyBooking[]> => call('spaces.mine@1'),
 };
 
 // ---------------------------------------------------------------- 小工具
@@ -353,8 +410,11 @@ export interface NotificationSpec {
   pinned?: boolean;
   /** 到这个时刻才发（提醒）。不给就是现在就显示。 */
   at?: Date;
-  /** 按钮，点了打开应用再调 onPress（应用没开也行）。最多三个。 */
-  actions?: { label: string; onPress: () => void }[];
+  /**
+   * 按钮，最多三个。点了在后台调 onPress，不打开 App；要用户确认的事（约房间这种）给
+   * open: true，点了打开应用再调。
+   */
+  actions?: { label: string; onPress: () => void; open?: boolean }[];
 }
 
 type Maybe<T> = T | null | undefined | false | 0 | '';
@@ -374,7 +434,7 @@ export function notifications(fn: () => Maybe<NotificationSpec>[]): void {
 }
 
 const signature = (n: NotificationSpec) =>
-  JSON.stringify([n.title, n.body ?? '', !!n.pinned, n.at ? +n.at : 0, (n.actions ?? []).map((a) => a.label), n.channel ?? '']);
+  JSON.stringify([n.title, n.body ?? '', !!n.pinned, n.at ? +n.at : 0, (n.actions ?? []).map((a) => [a.label, !!a.open]), n.channel ?? '']);
 
 function reconcile() {
   if (!notificationsFn || !notificationsDirty || rt.suspended()) return;
@@ -404,7 +464,7 @@ function reconcile() {
     }
     next[n.id] = sig;
     if (sentNotifications[n.id] === sig) continue;
-    const buttons = (n.actions ?? []).map((a, i) => ({ id: `${n.id}#${i}`, label: a.label }));
+    const buttons = (n.actions ?? []).map((a, i) => ({ id: `${n.id}#${i}`, label: a.label, open: !!a.open }));
     const channel = channelRef(n.channel);
     if (n.at) notify.schedule(n.id, n.at, n.title, n.body ?? '', buttons, channel);
     else if (n.pinned) notify.pin(n.id, n.title, n.body ?? '', buttons, channel);
@@ -413,6 +473,52 @@ function reconcile() {
   for (const id of Object.keys(sentNotifications)) if (!(id in next)) notify.cancel(id);
   for (const id of Object.keys(sentNotifications)) if (!(id in next)) delete sentNotifications[id];
   for (const [id, sig] of Object.entries(next)) if (sentNotifications[id] !== sig) sentNotifications[id] = sig;
+}
+
+// ---------------------------------------------------------------- 定时
+
+const everyJobs: { minutes: number; run: () => unknown }[] = [];
+const lastRun = persisted<Record<string, number>>('$every', {});
+const runningJobs = new Set<number>();
+
+/**
+ * 隔 minutes 分钟跑一次 run（比如去学校系统看一眼）。App 没开着时也跑：后台最短 15 分钟
+ * 叫醒一次，没到间隔的跳过；夜里 0–6 点不叫醒。打开应用时到了间隔也会跑一次。
+ *
+ *   every(30, async () => { for (const w of watches) w.slots = await spaces.slots(w.room) })
+ */
+export function every(minutes: number, run: () => unknown): void {
+  everyJobs.push({ minutes: Math.max(15, minutes), run });
+  declarations.every = Math.min(declarations.every ?? Infinity, Math.max(15, minutes));
+}
+
+/** 马上跑一遍 every 的任务（比如用户下拉刷新），不等间隔。 */
+export function runNow(): Promise<void> {
+  // 数据还没从存储读好时先等着，任务里读到的才是存下的那份。
+  return Promise.all(loading)
+    .then(() => Promise.all(everyJobs.map((_, i) => runJob(i))))
+    .then(() => {});
+}
+
+async function runJob(i: number) {
+  if (runningJobs.has(i)) return;
+  runningJobs.add(i);
+  lastRun[i] = Date.now();
+  try {
+    await everyJobs[i].run();
+  } catch (e) {
+    console.warn(`定时任务出错：${(e as Error)?.message ?? e}`);
+  } finally {
+    runningJobs.delete(i);
+  }
+}
+
+function runDueJobs() {
+  const now = Date.now();
+  // 后台叫醒的时刻有出入（系统会推迟几分钟），留一分钟余地，免得 15 分钟的任务隔一次才跑。
+  everyJobs.forEach((job, i) => {
+    if (now - (lastRun[i] ?? 0) >= job.minutes * 60e3 - 60e3) runJob(i);
+  });
 }
 
 // ---------------------------------------------------------------- 磁贴
@@ -647,6 +753,7 @@ rt.afterStep(() => {
       smsStarted = true;
       scanSms();
     }
+    runDueJobs();
     reconcile();
     reconcileTile();
     reconcileViews();

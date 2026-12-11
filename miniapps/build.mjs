@@ -102,6 +102,7 @@ for (const id of order) {
     ...(declared.channels ? { channels: declared.channels } : {}),
     ...(declared.sms.length ? { sms: { contains: [...new Set(declared.sms.flat())] } } : {}),
     tile: declared.tile,
+    ...(declared.every ? { every: declared.every } : {}),
     exports,
   };
   writeFileSync(join(out, `${id}.manifest.json`), JSON.stringify(manifest, null, 2) + '\n');

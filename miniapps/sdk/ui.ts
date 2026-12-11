@@ -79,7 +79,10 @@ export interface RowProps extends Pressable, WithChildren {
   /** 右边的值。 */
   value?: string;
   badge?: string | null;
+  /** 未读一类的圆点。 */
   marked?: boolean;
+  /** 给了（真或假）就是可选的一行，行尾一个勾选圈。 */
+  selected?: boolean;
   /** 右边的值用什么颜色（比如今天截止用 warning）。 */
   valueTone?: Tone;
   /** 左滑露出的按钮，从左到右。划过一大半松手直接做第一个。 */

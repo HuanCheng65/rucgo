@@ -22,6 +22,7 @@ class MiniAppManifest {
     required this.icon,
     IconData? activeIcon,
     required this.scopes,
+    this.every,
   }) : _activeIcon = activeIcon; // ignore: prefer_initializing_formals
 
   /// 如 `parcels`。能力层里的调用方编号是 `app:parcels`。
@@ -36,6 +37,9 @@ class MiniAppManifest {
   /// 用到的权限范围。内置应用随 App 一起审过，直接算用户同意。
   final Set<String> scopes;
 
+  /// 应用用 every() 要定时跑时，最短的间隔（编译出的清单里的 every）。后台按它叫醒。
+  final Duration? every;
+
   String get caller => 'app:$id';
   String get bundleAsset => 'assets/miniapp/apps/$id.js';
 }
@@ -49,8 +53,18 @@ const parcelsApp = MiniAppManifest(
   scopes: {'store', 'notify', 'sms:read', 'clipboard', 'tile'},
 );
 
+/// 研讨间：盯成长空间某个时段，空出来就通知，点通知确认就约。源码在 miniapps/studyrooms/。
+const studyRoomsApp = MiniAppManifest(
+  id: 'studyrooms',
+  name: '研讨间',
+  icon: Icons.meeting_room_outlined,
+  activeIcon: Icons.meeting_room,
+  scopes: {'store', 'notify', 'tile', 'spaces:read', 'spaces:book'},
+  every: Duration(minutes: 15),
+);
+
 /// 内置的迷你应用。
-const builtinMiniApps = [parcelsApp];
+const builtinMiniApps = [parcelsApp, studyRoomsApp];
 
 MiniAppManifest? miniAppByCaller(String caller) =>
     builtinMiniApps.where((a) => a.caller == caller).firstOrNull;

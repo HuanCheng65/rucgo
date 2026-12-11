@@ -65,10 +65,13 @@ class NotifyChannel {
 
 /// 通知上的按钮。点了打开应用，把 [id] 交给应用（SDK 的 onNotificationAction）。
 class NotifyAction {
-  const NotifyAction(this.id, this.label);
+  const NotifyAction(this.id, this.label, {this.open = false});
 
   final String id;
   final String label;
+
+  /// 点了打开应用再交按钮（要用户确认的事，比如约房间）；否则在后台交，不打开 App。
+  final bool open;
 }
 
 /// 最多三个按钮（安卓通知的上限），编号和文字都不能空。
@@ -83,7 +86,8 @@ List<NotifyAction> _actions(Map<String, Object?> a) {
       switch (item) {
         {'id': final String id, 'label': final String label}
             when id.isNotEmpty && id.length <= 64 && label.trim().isNotEmpty =>
-          NotifyAction(id, label.trim().length > 12 ? label.trim().substring(0, 12) : label.trim()),
+          NotifyAction(id, label.trim().length > 12 ? label.trim().substring(0, 12) : label.trim(),
+              open: item['open'] == true),
         _ => throw const CapabilityError(CapabilityError.invalid, '按钮要有 id（不超过 64 字）和 label'),
       },
   ];
@@ -114,7 +118,7 @@ List<Capability> notifyCapabilities(CallerNotifier notifier) {
       version: 1,
       consequence: Consequence.local,
       scope: 'notify',
-      description: '立即发一条通知，点开进应用。给了 key 就会顶替同 key 的上一条。actions 是按钮（最多三个）；channel 是应用声明的渠道 {key, name, kind}。',
+      description: '立即发一条通知，点开进应用。给了 key 就会顶替同 key 的上一条。actions 是按钮（最多三个，{id, label, open}，open 为真时点了打开应用）；channel 是应用声明的渠道 {key, name, kind}。',
       run: (caller, a) async {
         final key = a.maybe<String>('key') ?? DateTime.now().microsecondsSinceEpoch.toString();
         await notifier.show(notificationId(caller.id, key), text(a, 'title', 60), a.maybe<String>('body') ?? '',
