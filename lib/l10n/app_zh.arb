@@ -2469,6 +2469,8 @@
   "suggestPointsShort": "形策{kind}还差 {points} 分",
   "@suggestPointsShort": {"placeholders": {"kind": {"type": "String"}, "points": {"type": "int"}}},
   "settingsToday": "今天",
+  "settingsTabBar": "底栏",
+  "settingsTabBarNone": "无",
   "todaySetNow": "此刻",
   "todaySetNowContent": "显示内容",
   "todaySetAll": "全部",

@@ -10,6 +10,7 @@ import '../../state/calendar_sync.dart';
 import '../../state/reminders.dart';
 import '../../state/settings.dart';
 import '../../state/storage.dart';
+import '../../state/shell_tabs.dart';
 import '../../update/update_provider.dart';
 import '../assistant/assistant_settings_page.dart';
 import '../assistant/remi.dart';
@@ -25,6 +26,7 @@ import 'reminders_page.dart';
 import 'settings_search.dart';
 import 'settings_widgets.dart';
 import 'storage_page.dart';
+import 'tab_bar_page.dart';
 import 'today_settings_page.dart';
 
 /// 「设置」：账号与 App 怎么工作。从「今天」页右上角的头像进来。
@@ -120,6 +122,7 @@ class _Categories extends ConsumerWidget {
     final l10n = L10n.of(context);
     final c = context.colors;
     final hues = c.settings;
+    final tabs = ref.watch(shellTabsProvider);
     final settings = ref.watch(settingsProvider);
     final usage = ref.watch(localDataUsageMeasureProvider).value;
     final version = ref.watch(appVersionProvider).value;
@@ -161,6 +164,14 @@ class _Categories extends ConsumerWidget {
             icon: icon(hues.today, Icons.today_rounded),
             title: l10n.settingsToday,
             onTap: () => push(const TodaySettingsPage()),
+          ),
+          SettingsCategoryRow(
+            icon: icon(hues.widgets, Icons.space_dashboard_rounded),
+            title: l10n.settingsTabBar,
+            value: tabs.isEmpty
+                ? l10n.settingsTabBarNone
+                : [for (final id in tabs) shellTabChoice(id)?.label ?? id].join('、'),
+            onTap: () => push(const TabBarSettingsPage()),
           ),
           SettingsCategoryRow(
             // 助手的形象本身就是它的图标：深色方底上反色画。

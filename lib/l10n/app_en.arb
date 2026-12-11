@@ -1940,6 +1940,8 @@
   "suggestSeminar": "seminars",
   "suggestPointsShort": "{points} points short in {kind}",
   "settingsToday": "Today",
+  "settingsTabBar": "Tab bar",
+  "settingsTabBarNone": "None",
   "todaySetNow": "Now",
   "todaySetNowContent": "Shown",
   "todaySetAll": "All",
