@@ -14,7 +14,20 @@ import 'render_switches.dart';
 /// 包里也有，所以用户手上的正式包就能量。事件时间取 [Timeline.now]，和引擎给帧打的
 /// 时间戳是同一个单调时钟（安卓上都是 CLOCK_MONOTONIC），可以直接对齐。
 class FrameRecorder extends ChangeNotifier {
-  FrameRecorder._();
+  FrameRecorder._() {
+    for (final (name, n) in _switches) {
+      n.addListener(() => mark('开关 $name${n.value ? '开' : '关'}'));
+    }
+  }
+
+  static final _switches = [
+    ('渐进模糊', DebugRender.blur),
+    ('高画质玻璃', DebugRender.premiumGlass),
+    ('玻璃共用', DebugRender.glassSharing),
+  ];
+
+  /// 调试开关此刻的状态，写进报告。
+  static String _switchState() => [for (final (name, n) in _switches) '$name${n.value ? '开' : '关'}'].join('，');
 
   static final instance = FrameRecorder._();
 
@@ -80,6 +93,7 @@ class FrameRecorder extends ChangeNotifier {
         build: t.buildDuration.inMicroseconds,
         raster: t.rasterDuration.inMicroseconds,
         total: t.totalSpan.inMicroseconds,
+        switches: _switchState(),
       ));
       _lastFrameUs = t.timestampInMicroseconds(FramePhase.rasterFinish);
     }
@@ -100,6 +114,14 @@ class FrameRecorder extends ChangeNotifier {
     return hit;
   }
 
+  /// 报告头上的开关一行：记录期间没改过就是一种状态，改过就逐个列出。
+  String _switchLine() {
+    final states = {for (final f in _frames) f.switches};
+    if (states.isEmpty) return '开关：${_switchState()}';
+    if (states.length == 1) return '开关：${states.single}';
+    return '开关：记录中改过，分段统计见下（${states.join(' / ')}）';
+  }
+
   /// 给开发者看的纯文本报告。
   String report({String? version}) {
     final view = PlatformDispatcher.instance.implicitView;
@@ -111,7 +133,7 @@ class FrameRecorder extends ChangeNotifier {
       ..writeln('屏幕 ${display?.size.width.round()}x${display?.size.height.round()} '
           'dpr ${view?.devicePixelRatio.toStringAsFixed(2)} 刷新率 ${hz.toStringAsFixed(0)}Hz '
           '每帧预算 ${(budgetUs / 1000).toStringAsFixed(1)}ms')
-      ..writeln('渐进模糊 ${DebugRender.blur.value ? '开' : '关'}，高画质玻璃 ${DebugRender.premiumGlass.value ? '开' : '关'}')
+      ..writeln(_switchLine())
       ..writeln('时长 $seconds 秒，${_frames.length} 帧，事件 ${_events.length} 个')
       ..writeln('（时间单位 ms；超预算＝构建或栅格化任一超过每帧预算；时钟校验 ${_callbackLagUs == null ? '-' : _ms(_callbackLagUs!)}）')
       ..writeln();
@@ -123,6 +145,16 @@ class FrameRecorder extends ChangeNotifier {
       (groups[key] ??= []).add(f);
     }
     b.writeln(_summary('全部', _frames, budgetUs));
+    // 记录中途改过开关：按开关状态分开再统计一遍。
+    final byState = <String, List<_Frame>>{};
+    for (final f in _frames) {
+      (byState[f.switches] ??= []).add(f);
+    }
+    if (byState.length > 1) {
+      for (final MapEntry(:key, :value) in byState.entries) {
+        b.writeln(_summary('[$key]', value, budgetUs));
+      }
+    }
     for (final MapEntry(:key, :value) in groups.entries) {
       b.writeln(_summary(key, value, budgetUs));
     }
@@ -171,7 +203,7 @@ class FrameRecorder extends ChangeNotifier {
 
   @visibleForTesting
   void debugAddFrame({required int start, required int build, required int raster}) =>
-      _frames.add(_Frame(start: start, build: build, raster: raster, total: build + raster));
+      _frames.add(_Frame(start: start, build: build, raster: raster, total: build + raster, switches: _switchState()));
 
   @visibleForTesting
   void debugAddEvent(int at, String label) => _events.add(_Event(at, label));
@@ -186,9 +218,18 @@ class FrameRecorder extends ChangeNotifier {
 }
 
 class _Frame {
-  const _Frame({required this.start, required this.build, required this.raster, required this.total});
+  const _Frame({
+    required this.start,
+    required this.build,
+    required this.raster,
+    required this.total,
+    required this.switches,
+  });
 
   final int start;
+
+  /// 这一帧到手时调试开关的状态，见 [FrameRecorder._switchState]。
+  final String switches;
   final int build;
   final int raster;
   final int total;

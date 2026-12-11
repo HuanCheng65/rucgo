@@ -13,6 +13,7 @@ import '../../agent/citations.dart';
 import '../../agent/followups.dart';
 import '../../agent/results.dart';
 import '../../agent/views.dart';
+import '../../debug/render_switches.dart';
 import '../../design/components.dart';
 import '../../design/floating.dart';
 import '../../design/motion.dart';
@@ -529,10 +530,17 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
         _reserved = barBottom + composer + Gap.l + above;
         return Scaffold(
           resizeToAvoidBottomInset: false,
-          body: Stack(
+          // 浮在底部的玻璃（示例/接着问的小块、回到最新、输入条）编成一组，共用一次背景
+          // 读取。页面正文里的玻璃不进组。
+          body: ValueListenableBuilder(
+            valueListenable: DebugRender.glassSharing,
+            builder: (context, sharing, child) => GlassBackdropGroup(enabled: sharing, child: child!),
+            child: Stack(
             children: [
               Positioned.fill(
-                child: MediaQuery(
+                child: GlassBackdropGroup(
+                  enabled: false,
+                  child: MediaQuery(
                   data: media.copyWith(padding: media.padding.copyWith(bottom: _reserved)),
                   child: NotificationListener<ScrollStartNotification>(
                     // 用户自己拖了一下：不再跟着最新的走。程序滚动不带拖动信息。
@@ -615,6 +623,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
                   ),
                 ),
               ),
+              ),
               // 空页：大 Remi 与一句招呼，在顶栏与示例之间居中。对话开始后招呼淡出，
               // Remi 飞进标题（见 [_fly]）。
               if (ready && widget.task == null)
@@ -677,6 +686,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
                       ValueListenableBuilder(
                         valueListenable: _behind,
                         builder: (context, behind, _) => RucSwitcher(
+                          glass: true,
                           scale: true,
                           alignment: Alignment.bottomCenter,
                           child: behind
@@ -701,6 +711,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
                               if (!speaking) _introChipsHeight.value = examples.isEmpty ? 0 : h;
                             },
                             child: RucSwitcher(
+                              glass: true,
                               alignment: Alignment.bottomLeft,
                               child: switch ((examples, suggestions)) {
                                 _ when speaking => const SizedBox(key: ValueKey('none'), width: double.infinity),
@@ -761,6 +772,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
                   ),
                 ),
             ],
+          ),
           ),
         );
       },
@@ -873,6 +885,7 @@ class _Staggered extends StatefulWidget {
 class _StaggeredState extends State<_Staggered> with SingleTickerProviderStateMixin {
   late final _controller = AnimationController(vsync: this, duration: Motion.enter);
   late final _curve = CurvedAnimation(parent: _controller, curve: Motion.enterCurve);
+  final _key = GlobalKey();
 
   @override
   void initState() {
@@ -895,11 +908,14 @@ class _StaggeredState extends State<_Staggered> with SingleTickerProviderStateMi
     final reduced = Motion.reduced(context);
     return AnimatedBuilder(
       animation: _curve,
-      builder: (context, child) => Opacity(
-        opacity: _curve.value,
-        child: reduced ? child : Transform.translate(offset: Offset(0, 8 * (1 - _curve.value)), child: child),
-      ),
-      child: widget.child,
+      // 停下以后不留透明度：里面是玻璃，透明度祖先（1 也算）会让它退出页面的玻璃组。
+      builder: (context, child) => _curve.value >= 1
+          ? child!
+          : Opacity(
+              opacity: _curve.value,
+              child: reduced ? child : Transform.translate(offset: Offset(0, 8 * (1 - _curve.value)), child: child),
+            ),
+      child: KeyedSubtree(key: _key, child: widget.child),
     );
   }
 }

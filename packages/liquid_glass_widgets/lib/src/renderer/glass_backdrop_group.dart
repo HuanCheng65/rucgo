@@ -63,6 +63,22 @@ class GlassBackdropGroup extends StatefulWidget {
     super.key,
   });
 
+  /// Whether each member's frost gets a filter of its own, so the engine
+  /// filters each surface's own clip of the shared read.
+  ///
+  /// When every filter on a shared backdrop is equal, Impeller runs the
+  /// filter once, on the whole screen, with no coverage limit
+  /// (`Canvas::SaveLayer`, `canvas.cc`, "TODO(157110): compute minimum input
+  /// hint"). For the frost that is a wide blur of the full screen each frame,
+  /// where two surfaces need two small regions of it. So members after the
+  /// first nudge their frost sigma by a thousandth of a logical pixel per
+  /// place, which no one can see and which the engine counts as a different
+  /// filter. Set false only to measure the difference.
+  static bool distinctFilters = true;
+
+  /// The nudge to the frost sigma of a member, see [distinctFilters].
+  static const double frostSigmaStep = 1e-3;
+
   /// The subtree whose premium glass shares the backdrop read.
   final Widget child;
 
