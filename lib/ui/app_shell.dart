@@ -122,6 +122,7 @@ class _AppShellState extends ConsumerState<AppShell>
     DebugRender.frostGhost.addListener(_onDebugRender);
     DebugRender.premiumLens.addListener(_onDebugRender);
     DebugRender.tabMasking.addListener(_onDebugRender);
+    DebugRender.lensOptics.addListener(_onDebugRender);
     FrameBench.instance.driver = _benchDriver;
     // 自动测试用：带 --dart-define=AUTO_BENCH=true 打的包，开到外壳后自己跑一遍自动
     // 跑分，结果逐行写进日志（logcat 里以 BENCH| 开头）。
@@ -190,6 +191,7 @@ class _AppShellState extends ConsumerState<AppShell>
     DebugRender.frostGhost.removeListener(_onDebugRender);
     DebugRender.premiumLens.removeListener(_onDebugRender);
     DebugRender.tabMasking.removeListener(_onDebugRender);
+    DebugRender.lensOptics.removeListener(_onDebugRender);
     if (identical(FrameBench.instance.driver, _benchDriver)) FrameBench.instance.driver = null;
     _taps.cancel();
     _widgetTaps.cancel();
@@ -501,6 +503,7 @@ class _AppShellState extends ConsumerState<AppShell>
               quality: DebugRender.premiumGlass.value && DebugRender.premiumLens.value ? null : GlassQuality.standard,
               backgroundQuality: DebugRender.premiumGlass.value ? null : GlassQuality.standard,
               maskingQuality: DebugRender.tabMasking.value ? MaskingQuality.high : MaskingQuality.off,
+              indicatorLens: DebugRender.lensOptics.value ? null : IndicatorLensOptics.disabled,
               settings: DebugRender.frostGhost.value ? null : floatingGlassSettings(context),
               selectedIndex: _index,
               // 点下就报，点的是当前那个也报：再点一次回顶部靠的就是它。

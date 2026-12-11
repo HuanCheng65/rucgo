@@ -16,6 +16,9 @@ abstract final class DebugRender {
   /// 底栏选中标签那块会移动的透镜用高画质。关掉时透镜降为标准，底栏本身不变。
   static final premiumLens = ValueNotifier(true);
 
+  /// 底栏透镜的原生光学（边缘的色散与弯折）。只用于量开销。
+  static final lensOptics = ValueNotifier(true);
+
   /// 底栏图标在透镜下放大、双层遮罩的效果。关掉时只换颜色。
   static final tabMasking = ValueNotifier(true);
 

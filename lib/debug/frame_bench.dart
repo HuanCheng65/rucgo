@@ -11,6 +11,9 @@ import 'package:liquid_glass_widgets/src/engine/render_liquid_glass_geometry.dar
     show debugMatteIgnoresVisibility;
 // ignore: implementation_imports
 import 'package:liquid_glass_widgets/src/engine/rendering/liquid_glass_render_object.dart'
+    show debugFreezeMattes;
+// ignore: implementation_imports
+import 'package:liquid_glass_widgets/src/engine/rendering/liquid_glass_render_object.dart'
     show LiquidGlassRenderObject;
 
 import 'render_switches.dart';
@@ -38,10 +41,12 @@ class _Config {
     this.lens = true,
     this.masking = true,
     this.matteFade = true,
+    this.freezeMattes = false,
+    this.optics = true,
   });
 
   final String name;
-  final bool blur, premium, ghost, sharing, clip, recede, scale, dim, lens, masking, matteFade;
+  final bool blur, premium, ghost, sharing, clip, recede, scale, dim, lens, masking, matteFade, freezeMattes, optics;
 
   void apply() {
     DebugRender.blur.value = blur;
@@ -55,6 +60,8 @@ class _Config {
     DebugRender.premiumLens.value = lens;
     DebugRender.tabMasking.value = masking;
     debugMatteIgnoresVisibility = !matteFade;
+    debugFreezeMattes = freezeMattes;
+    DebugRender.lensOptics.value = optics;
     GlassBackdropGroup.distinctFilters = sharing;
     void repaint(RenderObject o) {
       o.markNeedsPaint();
@@ -102,12 +109,15 @@ class FrameBench extends ChangeNotifier {
   // 第四组（59ca556）：切标签的开销在高画质透镜（透镜标准≈全底栏标准）。透镜淡入
   // 淡出时厚度跟着变，库每帧重画形状贴图；这一组看不重画能省多少（不重画时淡入
   // 淡出那几帧画得略有出入，只用来量）。
+  // 第五组（96012e6）：只拦厚度变化不够，透镜动的时候大小也在变，形状贴图照样每帧
+  // 重画。这一组整个冻住形状贴图（画面会错，只用来量），再看透镜的原生光学。
   static const _configs = [
     _Config('默认'),
-    _Config('透镜不重画形状', matteFade: false),
+    _Config('冻住形状贴图', freezeMattes: true),
+    _Config('关透镜光学', optics: false),
     _Config('透镜标准', lens: false),
   ];
-  static const _rounds = 6;
+  static const _rounds = 5;
 
   bool _running = false;
   bool get running => _running;

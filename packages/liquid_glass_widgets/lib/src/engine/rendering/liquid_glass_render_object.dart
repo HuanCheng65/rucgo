@@ -495,10 +495,9 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
       return;
     }
 
-    final rebuildGeometry = needsGeometryUpdate ||
-        _geometryImage == null ||
-        link._dirty ||
-        !_sameTransformsAsMatte();
+    final rebuildGeometry = _geometryImage == null ||
+        (!debugFreezeMattes &&
+            (needsGeometryUpdate || link._dirty || !_sameTransformsAsMatte()));
     if (rebuildGeometry) {
       link._dirty = false;
       needsGeometryUpdate = false;
@@ -1162,6 +1161,11 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
     return (recorder.endRecording(), localBounds, size);
   }
 }
+
+/// Profiling only: when true, glass keeps the geometry matte it has instead
+/// of rebuilding it when its shape changes, so a deforming surface is drawn
+/// wrong. Measures what the rebuilds cost.
+bool debugFreezeMattes = false;
 
 class GeometryRenderLink {
   final List<RenderLiquidGlassGeometry> _shapeGeometries = [];
