@@ -438,7 +438,7 @@ class _Entry extends StatelessWidget {
         AskTopic() => Icons.help_outline_rounded,
         MemorySaveTopic() || MemorySearchTopic() || MemoryDeleteTopic() => Icons.bookmark_border_rounded,
         ConversationSearchTopic() => Icons.history_rounded,
-        UnknownTopic() => Icons.more_horiz_rounded,
+        ArchivedTopic() || UnknownTopic() => Icons.more_horiz_rounded,
       };
 }
 

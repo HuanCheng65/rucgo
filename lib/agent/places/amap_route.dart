@@ -34,6 +34,17 @@ class AmapPath {
 
   /// 每一步的说法（「沿谨勤路向南步行399米左转」）。
   final List<String> steps;
+
+  Map<String, Object?> toJson() =>
+      {'mode': mode.name, 'meters': meters, 'seconds': seconds, 'points': LngLat.listToJson(points), 'steps': steps};
+
+  factory AmapPath.fromJson(Map<String, dynamic> j) => AmapPath(
+        mode: TravelMode.values.byName(j['mode'] as String),
+        meters: j['meters'] as int,
+        seconds: j['seconds'] as int,
+        points: LngLat.listFromJson(j['points']),
+        steps: (j['steps'] as List? ?? const []).cast<String>(),
+      );
 }
 
 /// 公交（含地铁）的一个方案。
@@ -71,12 +82,49 @@ class TransitPlan {
   }
 
   List<LngLat> get points => [for (final l in legs) ...l.points];
+
+  Map<String, Object?> toJson() => {
+        'seconds': seconds,
+        'meters': meters,
+        'walkMeters': walkMeters,
+        'fee': ?fee,
+        if (night) 'night': true,
+        'legs': [for (final l in legs) l.toJson()],
+      };
+
+  factory TransitPlan.fromJson(Map<String, dynamic> j) => TransitPlan(
+        seconds: j['seconds'] as int,
+        meters: j['meters'] as int,
+        walkMeters: j['walkMeters'] as int,
+        fee: j['fee'] as String?,
+        night: j['night'] as bool? ?? false,
+        legs: [for (final l in (j['legs'] as List).cast<Map<String, dynamic>>()) TransitLeg.fromJson(l)],
+      );
 }
 
 sealed class TransitLeg {
   const TransitLeg(this.points);
 
   final List<LngLat> points;
+
+  Map<String, Object?> toJson();
+
+  factory TransitLeg.fromJson(Map<String, dynamic> j) => j['walk'] == true
+      ? WalkLeg(meters: j['meters'] as int, seconds: j['seconds'] as int, points: LngLat.listFromJson(j['points']))
+      : RideLeg(
+          line: j['line'] as String,
+          toward: j['toward'] as String?,
+          subway: j['subway'] as bool,
+          from: j['from'] as String,
+          to: j['to'] as String,
+          stops: j['stops'] as int,
+          seconds: j['seconds'] as int,
+          points: LngLat.listFromJson(j['points']),
+          entrance: j['entrance'] as String?,
+          exit: j['exit'] as String?,
+          firstAt: j['firstAt'] as String?,
+          lastAt: j['lastAt'] as String?,
+        );
 }
 
 class WalkLeg extends TransitLeg {
@@ -84,6 +132,9 @@ class WalkLeg extends TransitLeg {
 
   final int meters;
   final int seconds;
+
+  @override
+  Map<String, Object?> toJson() => {'walk': true, 'meters': meters, 'seconds': seconds, 'points': LngLat.listToJson(points)};
 }
 
 /// 坐一段车。
@@ -123,6 +174,22 @@ class RideLeg extends TransitLeg {
   /// 上车站的首末班时刻（「05:13」「23:15」）。
   final String? firstAt;
   final String? lastAt;
+
+  @override
+  Map<String, Object?> toJson() => {
+        'line': line,
+        'toward': ?toward,
+        'subway': subway,
+        'from': from,
+        'to': to,
+        'stops': stops,
+        'seconds': seconds,
+        'points': LngLat.listToJson(points),
+        'entrance': ?entrance,
+        'exit': ?exit,
+        'firstAt': ?firstAt,
+        'lastAt': ?lastAt,
+      };
 }
 
 /// 公交路线的全部方案与打车费。
@@ -131,6 +198,13 @@ class TransitRoute {
 
   final List<TransitPlan> plans;
   final String? taxiFee;
+
+  Map<String, Object?> toJson() => {'taxiFee': ?taxiFee, 'plans': [for (final p in plans) p.toJson()]};
+
+  factory TransitRoute.fromJson(Map<String, dynamic> j) => TransitRoute(
+        taxiFee: j['taxiFee'] as String?,
+        plans: [for (final p in (j['plans'] as List).cast<Map<String, dynamic>>()) TransitPlan.fromJson(p)],
+      );
 }
 
 /// v5 步行、骑行、驾车的第一条路线。驾车另给打车费。
@@ -245,6 +319,25 @@ class AmapWeather {
   final WeatherNow? now;
   final List<WeatherDay> days;
   final String? reportedAt;
+
+  Map<String, Object?> toJson() => {
+        'area': area,
+        'adcode': adcode,
+        'reportedAt': ?reportedAt,
+        'now': ?now?.toJson(),
+        'days': [for (final d in days) d.toJson()],
+      };
+
+  factory AmapWeather.fromJson(Map<String, dynamic> j) => AmapWeather(
+        area: j['area'] as String,
+        adcode: j['adcode'] as String,
+        reportedAt: j['reportedAt'] as String?,
+        now: switch (j['now']) {
+          final Map<String, dynamic> n => WeatherNow.fromJson(n),
+          _ => null,
+        },
+        days: [for (final d in (j['days'] as List).cast<Map<String, dynamic>>()) WeatherDay.fromJson(d)],
+      );
 }
 
 class WeatherNow {
@@ -255,6 +348,22 @@ class WeatherNow {
   final String? humidity;
   final String? windDirection;
   final String? windPower;
+
+  Map<String, Object?> toJson() => {
+        'weather': weather,
+        'temperature': temperature,
+        'humidity': ?humidity,
+        'windDirection': ?windDirection,
+        'windPower': ?windPower,
+      };
+
+  factory WeatherNow.fromJson(Map<String, dynamic> j) => WeatherNow(
+        weather: j['weather'] as String,
+        temperature: j['temperature'] as String,
+        humidity: j['humidity'] as String?,
+        windDirection: j['windDirection'] as String?,
+        windPower: j['windPower'] as String?,
+      );
 }
 
 class WeatherDay {
@@ -275,6 +384,26 @@ class WeatherDay {
   final String low;
   final String? dayWind;
   final String? dayPower;
+
+  Map<String, Object?> toJson() => {
+        'date': date.toIso8601String(),
+        'dayWeather': dayWeather,
+        'nightWeather': nightWeather,
+        'high': high,
+        'low': low,
+        'dayWind': ?dayWind,
+        'dayPower': ?dayPower,
+      };
+
+  factory WeatherDay.fromJson(Map<String, dynamic> j) => WeatherDay(
+        date: DateTime.parse(j['date'] as String),
+        dayWeather: j['dayWeather'] as String,
+        nightWeather: j['nightWeather'] as String,
+        high: j['high'] as String,
+        low: j['low'] as String,
+        dayWind: j['dayWind'] as String?,
+        dayPower: j['dayPower'] as String?,
+      );
 }
 
 /// v3 天气：[base] 是实况（extensions=base），[all] 是预报（extensions=all）。

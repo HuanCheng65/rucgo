@@ -64,6 +64,61 @@ enum DataKind {
 /// 一步在查什么，界面据此写「正在……」与完成后的那句话。
 sealed class StepTopic {
   const StepTopic();
+
+  /// 记进对话记录的写法（见 `state/reply_archive.dart`），[StepTopic.fromJson] 读回。
+  Map<String, Object?> toJson();
+
+  /// 读回 [toJson] 写的。认不出的当作 [UnknownTopic]。
+  factory StepTopic.fromJson(Map<String, dynamic> j) {
+    String? s(String key) => j[key] as String?;
+    bool b(String key) => j[key] as bool? ?? false;
+    DateTime? d(String key) => switch (j[key]) {
+          final String v => DateTime.parse(v),
+          _ => null,
+        };
+    return switch (j['k']) {
+      'day' => DayTopic(d('from')!, d('to')!),
+      'exams' => ExamsTopic(d('from'), d('to')),
+      'grades' => const GradesTopic(),
+      'campusSearch' => CampusSearchTopic(s('query'), site: s('site')),
+      'campusRead' => CampusReadTopic(s('title')),
+      'campusImage' => CampusImageTopic(s('title')),
+      'card' => CardTopic(month: d('month')),
+      'credit' => const CreditProgressTopic(),
+      'courseSearch' => CourseSearchTopic(s('query')),
+      'finance' => const FinanceTopic(),
+      'crowd' => const CrowdTopic(),
+      'external' => ExternalTopic(s('service')!, s('tool')!),
+      'place' => PlaceSearchTopic(s('query')),
+      'route' => RouteTopic(s('to'), TravelMode.values.byName(s('mode')!)),
+      'weather' => WeatherTopic(s('where')),
+      'spaces' => SpacesTopic(d('date')),
+      'classrooms' => ClassroomsTopic(d('date')),
+      'hallSearch' => HallSearchTopic(s('query')!),
+      'hallStatus' => const HallStatusTopic(),
+      'spaceBook' => SpaceBookTopic(s('place')),
+      'bookingCancel' => BookingCancelTopic(listing: b('listing')),
+      'hallFill' => HallFillTopic(s('matter')),
+      'hallSubmit' => HallSubmitTopic(s('matter')),
+      'memorySave' => MemorySaveTopic(s('text')),
+      'memorySearch' => MemorySearchTopic(s('query')),
+      'memoryDelete' => const MemoryDeleteTopic(),
+      'conversationSearch' => ConversationSearchTopic(s('query')),
+      'ask' => const AskTopic(),
+      'activitySearch' => ActivitySearchTopic(scope: s('scope')!, query: s('query')),
+      'activityJoin' => ActivityJoinTopic(s('name')),
+      'visitorBook' => VisitorBookTopic(listing: b('listing')),
+      'cardLoss' => CardLossTopic(unloss: b('unloss')),
+      'evaluationFill' => EvaluationFillTopic(listing: b('listing')),
+      'evaluationSubmit' => const EvaluationSubmitTopic(),
+      'taskCreate' => TaskCreateTopic(s('name')),
+      'taskNote' => const TaskNoteTopic(),
+      'taskDone' => const TaskDoneTopic(),
+      'taskCancel' => TaskCancelTopic(listing: b('listing')),
+      'archived' => ArchivedTopic(s('text')),
+      _ => const UnknownTopic(),
+    };
+  }
 }
 
 class DayTopic extends StepTopic {
@@ -71,6 +126,9 @@ class DayTopic extends StepTopic {
 
   final DateTime from;
   final DateTime to;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'day', 'from': from.toIso8601String(), 'to': to.toIso8601String()};
 }
 
 /// 只查考试。[from]、[to] 都为空是全部考试。
@@ -79,10 +137,16 @@ class ExamsTopic extends StepTopic {
 
   final DateTime? from;
   final DateTime? to;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'exams', 'from': ?from?.toIso8601String(), 'to': ?to?.toIso8601String()};
 }
 
 class GradesTopic extends StepTopic {
   const GradesTopic();
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'grades'};
 }
 
 /// 搜学校各网站与门户通知。[site] 是只搜某个单位时它的名称。
@@ -91,6 +155,9 @@ class CampusSearchTopic extends StepTopic {
 
   final String? query;
   final String? site;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'campusSearch', 'query': ?query, 'site': ?site};
 }
 
 /// 读学校网站上的一页、一个附件或目录里的一个单位。[title] 取不到（编号不对）时为空。
@@ -98,6 +165,9 @@ class CampusReadTopic extends StepTopic {
   const CampusReadTopic(this.title);
 
   final String? title;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'campusRead', 'title': ?title};
 }
 
 /// 看网页里的一张图。[title] 是图的说明或所在页面的标题，取不到（编号不对）时为空。
@@ -105,6 +175,9 @@ class CampusImageTopic extends StepTopic {
   const CampusImageTopic(this.title);
 
   final String? title;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'campusImage', 'title': ?title};
 }
 
 /// 查校园卡。[month] 是查某个月的流水时那个月的头一天，查本月为空。
@@ -112,10 +185,16 @@ class CardTopic extends StepTopic {
   const CardTopic({this.month});
 
   final DateTime? month;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'card', 'month': ?month?.toIso8601String()};
 }
 
 class CreditProgressTopic extends StepTopic {
   const CreditProgressTopic();
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'credit'};
 }
 
 /// 查全校开课，[query] 是关键字。
@@ -123,14 +202,23 @@ class CourseSearchTopic extends StepTopic {
   const CourseSearchTopic(this.query);
 
   final String? query;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'courseSearch', 'query': ?query};
 }
 
 class FinanceTopic extends StepTopic {
   const FinanceTopic();
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'finance'};
 }
 
 class CrowdTopic extends StepTopic {
   const CrowdTopic();
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'crowd'};
 }
 
 /// 调用户接进来的外部服务（MCP）的一个工具。
@@ -139,6 +227,9 @@ class ExternalTopic extends StepTopic {
 
   final String service;
   final String tool;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'external', 'service': service, 'tool': tool};
 }
 
 /// 找地方，[query] 是地点名或一类地方。
@@ -146,6 +237,9 @@ class PlaceSearchTopic extends StepTopic {
   const PlaceSearchTopic(this.query);
 
   final String? query;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'place', 'query': ?query};
 }
 
 class RouteTopic extends StepTopic {
@@ -153,6 +247,9 @@ class RouteTopic extends StepTopic {
 
   final String? to;
   final TravelMode mode;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'route', 'to': ?to, 'mode': mode.name};
 }
 
 class WeatherTopic extends StepTopic {
@@ -160,28 +257,43 @@ class WeatherTopic extends StepTopic {
 
   /// 查哪里；没说（学校所在的区）为空。
   final String? where;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'weather', 'where': ?where};
 }
 
 class SpacesTopic extends StepTopic {
   const SpacesTopic(this.date);
 
   final DateTime? date;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'spaces', 'date': ?date?.toIso8601String()};
 }
 
 class ClassroomsTopic extends StepTopic {
   const ClassroomsTopic(this.date);
 
   final DateTime? date;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'classrooms', 'date': ?date?.toIso8601String()};
 }
 
 class HallSearchTopic extends StepTopic {
   const HallSearchTopic(this.query);
 
   final String query;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'hallSearch', 'query': query};
 }
 
 class HallStatusTopic extends StepTopic {
   const HallStatusTopic();
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'hallStatus'};
 }
 
 /// 预约一处空间。[place] 取不到（编号不对）时为空。
@@ -189,6 +301,9 @@ class SpaceBookTopic extends StepTopic {
   const SpaceBookTopic(this.place);
 
   final String? place;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'spaceBook', 'place': ?place};
 }
 
 /// 列出能取消的预约，或把一条放进待取消的卡片。
@@ -196,18 +311,27 @@ class BookingCancelTopic extends StepTopic {
   const BookingCancelTopic({required this.listing});
 
   final bool listing;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'bookingCancel', 'listing': listing};
 }
 
 class HallFillTopic extends StepTopic {
   const HallFillTopic(this.matter);
 
   final String? matter;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'hallFill', 'matter': ?matter};
 }
 
 class HallSubmitTopic extends StepTopic {
   const HallSubmitTopic(this.matter);
 
   final String? matter;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'hallSubmit', 'matter': ?matter};
 }
 
 /// 记下（或改写）一条记忆，[text] 是记下的内容。
@@ -215,28 +339,43 @@ class MemorySaveTopic extends StepTopic {
   const MemorySaveTopic(this.text);
 
   final String? text;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'memorySave', 'text': ?text};
 }
 
 class MemorySearchTopic extends StepTopic {
   const MemorySearchTopic(this.query);
 
   final String? query;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'memorySearch', 'query': ?query};
 }
 
 class MemoryDeleteTopic extends StepTopic {
   const MemoryDeleteTopic();
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'memoryDelete'};
 }
 
 class ConversationSearchTopic extends StepTopic {
   const ConversationSearchTopic(this.query);
 
   final String? query;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'conversationSearch', 'query': ?query};
 }
 
 /// 问用户一个问题。正常情况下不成为一步（见 `AskUserTool`），只在它和别的工具同一
 /// 轮调用、报错时出现。
 class AskTopic extends StepTopic {
   const AskTopic();
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'ask'};
 }
 
 /// 查活动：[scope] 是 upcoming、joined、scores 之一。
@@ -245,6 +384,9 @@ class ActivitySearchTopic extends StepTopic {
 
   final String scope;
   final String? query;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'activitySearch', 'scope': scope, 'query': ?query};
 }
 
 /// 报名一个活动。[name] 取不到（编号不对）时为空。
@@ -252,6 +394,9 @@ class ActivityJoinTopic extends StepTopic {
   const ActivityJoinTopic(this.name);
 
   final String? name;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'activityJoin', 'name': ?name};
 }
 
 /// 访客预约：只是查往期访客与规则时 [listing] 为真。
@@ -259,6 +404,9 @@ class VisitorBookTopic extends StepTopic {
   const VisitorBookTopic({required this.listing});
 
   final bool listing;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'visitorBook', 'listing': listing};
 }
 
 /// 校园卡挂失或解挂；[unloss] 为真是解挂。
@@ -266,6 +414,9 @@ class CardLossTopic extends StepTopic {
   const CardLossTopic({required this.unloss});
 
   final bool unloss;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'cardLoss', 'unloss': unloss};
 }
 
 /// 评教：列出待评的课，或按用户的话保存。
@@ -273,10 +424,16 @@ class EvaluationFillTopic extends StepTopic {
   const EvaluationFillTopic({required this.listing});
 
   final bool listing;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'evaluationFill', 'listing': listing};
 }
 
 class EvaluationSubmitTopic extends StepTopic {
   const EvaluationSubmitTopic();
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'evaluationSubmit'};
 }
 
 /// 建一个自动任务。
@@ -284,27 +441,52 @@ class TaskCreateTopic extends StepTopic {
   const TaskCreateTopic(this.name);
 
   final String? name;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'taskCreate', 'name': ?name};
 }
 
 /// 自动任务的对话里，Remi 给下一次的自己记一句。
 class TaskNoteTopic extends StepTopic {
   const TaskNoteTopic();
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'taskNote'};
 }
 
 /// 自动任务的对话里，Remi 结束这个任务。
 class TaskDoneTopic extends StepTopic {
   const TaskDoneTopic();
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'taskDone'};
 }
 
 class TaskCancelTopic extends StepTopic {
   const TaskCancelTopic({required this.listing});
 
   final bool listing;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'taskCancel', 'listing': listing};
 }
 
 /// 模型要了一个不存在的工具。
 class UnknownTopic extends StepTopic {
   const UnknownTopic();
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'unknown'};
+}
+
+/// 以前的对话记录里的一步：只存了界面上那一句话（[text]），不知道查的是什么。
+class ArchivedTopic extends StepTopic {
+  const ArchivedTopic(this.text);
+
+  final String? text;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'archived', 'text': ?text};
 }
 
 /// 一次工具调用交给界面的全部东西。
@@ -378,8 +560,33 @@ sealed class AssistantCard {
   const AssistantCard();
 }
 
+/// 只供看的结果卡（课表、成绩、余额、没开定位）：照内容记进对话记录，重开时原样画。
+/// 别的卡能按，按快照重建（见 `chat_cards.dart`）。
+abstract interface class DisplayCard {
+  Map<String, Object?> toJson();
+
+  /// 读回 [toJson] 写的。认不出的为空。
+  static AssistantCard? fromJson(Map<String, dynamic> j) => switch (j['type']) {
+        'courses' => CoursesCard(
+            day: DateTime.parse(j['day'] as String),
+            courses: [for (final c in (j['courses'] as List).cast<Map<String, dynamic>>()) CourseEntry.fromJson(c)],
+            notes: (j['notes'] as List).cast<String>(),
+          ),
+        'grades' => GradesCard(
+            term: j['term'] as String,
+            rows: [for (final r in (j['rows'] as List).cast<Map<String, dynamic>>()) GradeRow.fromJson(r)],
+            gpa: j['gpa'] as String?,
+            pending: (j['pending'] as List? ?? const []).cast<String>(),
+            mayBeWithheld: j['mayBeWithheld'] as bool? ?? false,
+          ),
+        'balance' => BalanceCard(balance: j['balance'] as int?, dorm: j['dorm'] as String?, kwh: (j['kwh'] as num?)?.toDouble()),
+        'locationOff' => const LocationOffCard(),
+        _ => null,
+      };
+}
+
 /// 某一天的课，沿用课程色块。
-class CoursesCard extends AssistantCard {
+class CoursesCard extends AssistantCard implements DisplayCard {
   const CoursesCard({required this.day, required this.courses, required this.notes});
 
   final DateTime day;
@@ -387,6 +594,10 @@ class CoursesCard extends AssistantCard {
 
   /// 这天的校历备注（调课、放假）。
   final List<String> notes;
+
+  @override
+  Map<String, Object?> toJson() =>
+      {'type': 'courses', 'day': day.toIso8601String(), 'courses': [for (final c in courses) c.toJson()], 'notes': notes};
 }
 
 class CourseEntry {
@@ -405,10 +616,21 @@ class CourseEntry {
 
   /// 课程色板的序号；本机还没有这门课的配色时为空。
   final int? tint;
+
+  Map<String, Object?> toJson() =>
+      {'name': name, 'location': location, 'from': from.toIso8601String(), 'to': to.toIso8601String(), 'tint': ?tint};
+
+  factory CourseEntry.fromJson(Map<String, dynamic> j) => CourseEntry(
+        name: j['name'] as String,
+        location: j['location'] as String,
+        from: DateTime.parse(j['from'] as String),
+        to: DateTime.parse(j['to'] as String),
+        tint: j['tint'] as int?,
+      );
 }
 
 /// 一个学期的成绩。
-class GradesCard extends AssistantCard {
+class GradesCard extends AssistantCard implements DisplayCard {
   const GradesCard({
     required this.term,
     required this.rows,
@@ -428,6 +650,16 @@ class GradesCard extends AssistantCard {
 
   /// 有没评教的课：[pending] 里可能有已经登分、只是评教前不给看的。
   final bool mayBeWithheld;
+
+  @override
+  Map<String, Object?> toJson() => {
+        'type': 'grades',
+        'term': term,
+        'rows': [for (final r in rows) r.toJson()],
+        'gpa': ?gpa,
+        'pending': pending,
+        'mayBeWithheld': mayBeWithheld,
+      };
 }
 
 class GradeRow {
@@ -436,10 +668,15 @@ class GradeRow {
   final String course;
   final num credits;
   final String score;
+
+  Map<String, Object?> toJson() => {'course': course, 'credits': credits, 'score': score};
+
+  factory GradeRow.fromJson(Map<String, dynamic> j) =>
+      GradeRow(course: j['course'] as String, credits: j['credits'] as num, score: j['score'] as String);
 }
 
 /// 校园卡余额与宿舍电量，复用余额磁贴与电费磁贴的样子。
-class BalanceCard extends AssistantCard {
+class BalanceCard extends AssistantCard implements DisplayCard {
   const BalanceCard({required this.balance, required this.dorm, required this.kwh});
 
   /// 余额，单位分。没取到为空。
@@ -448,11 +685,17 @@ class BalanceCard extends AssistantCard {
   /// 宿舍的门牌，没绑定或没取到为空。
   final String? dorm;
   final double? kwh;
+
+  @override
+  Map<String, Object?> toJson() => {'type': 'balance', 'balance': ?balance, 'dorm': ?dorm, 'kwh': ?kwh};
 }
 
 /// 没有位置权限：「未获得位置权限」与「前往设置」。
-class LocationOffCard extends AssistantCard {
+class LocationOffCard extends AssistantCard implements DisplayCard {
   const LocationOffCard();
+
+  @override
+  Map<String, Object?> toJson() => {'type': 'locationOff'};
 }
 
 /// 助手刚约下的一段空间，卡上能撤销。
@@ -536,6 +779,25 @@ class HallFillCard extends AssistantCard {
 /// 回答里 `<open>` 组件的一行入口，点了才打开，不自动跳转。
 sealed class AppLink {
   const AppLink();
+
+  /// 记进对话记录的写法，[AppLink.fromJson] 读回。
+  Map<String, Object?> toJson();
+
+  /// 读回 [toJson] 写的。认不出的为空。
+  static AppLink? fromJson(Object? json) {
+    if (json is! Map<String, dynamic>) return null;
+    return switch (json['kind']) {
+      'feature' => FeatureLink(json['feature'] as String),
+      'timetable' => TimetableLink(json['week'] as int?),
+      'card' => const CardLink(),
+      'payCode' => const PayCodeLink(),
+      'notice' => NoticeLink(Notice.fromRecord(json['notice'] as Map<String, dynamic>)),
+      'matter' => MatterLink(HallMatter.fromRecord(json['matter'] as Map<String, dynamic>)),
+      'community' => CommunityLink(json['resourceId'] as int, json['name'] as String, category: json['category'] as String?),
+      'web' => WebLink(Uri.parse(json['url'] as String), json['title'] as String),
+      _ => null,
+    };
+  }
 }
 
 /// 服务页登记过的一项原生功能，见 `features`。
@@ -543,6 +805,9 @@ class FeatureLink extends AppLink {
   const FeatureLink(this.feature);
 
   final String feature;
+
+  @override
+  Map<String, Object?> toJson() => {'kind': 'feature', 'feature': feature};
 }
 
 /// 课表标签页，可以指定第几周。
@@ -550,26 +815,41 @@ class TimetableLink extends AppLink {
   const TimetableLink(this.week);
 
   final int? week;
+
+  @override
+  Map<String, Object?> toJson() => {'kind': 'timetable', 'week': ?week};
 }
 
 class CardLink extends AppLink {
   const CardLink();
+
+  @override
+  Map<String, Object?> toJson() => {'kind': 'card'};
 }
 
 class PayCodeLink extends AppLink {
   const PayCodeLink();
+
+  @override
+  Map<String, Object?> toJson() => {'kind': 'payCode'};
 }
 
 class NoticeLink extends AppLink {
   const NoticeLink(this.notice);
 
   final Notice notice;
+
+  @override
+  Map<String, Object?> toJson() => {'kind': 'notice', 'notice': notice.toRecord()};
 }
 
 class MatterLink extends AppLink {
   const MatterLink(this.matter);
 
   final HallMatter matter;
+
+  @override
+  Map<String, Object?> toJson() => {'kind': 'matter', 'matter': matter.toRecord()};
 }
 
 /// 一处空闲的研讨间，打开它的预约页，由用户自己约。
@@ -578,6 +858,11 @@ class RoomLink extends AppLink {
 
   final Room room;
   final DateTime date;
+
+  /// 房间带着一整套场馆、规则与当天的时段，记不下，记下了也早已过时：记成服务页的
+  /// 「空间预约」。
+  @override
+  Map<String, Object?> toJson() => {'kind': 'feature', 'feature': 'booking'};
 }
 
 /// 一处成长空间，打开它的时段页。
@@ -589,6 +874,9 @@ class CommunityLink extends AppLink {
 
   /// 资源清单里的类别（小型研讨室、大型活动室、党建活动室）；没给为空。
   final String? category;
+
+  @override
+  Map<String, Object?> toJson() => {'kind': 'community', 'resourceId': resourceId, 'name': name, 'category': ?category};
 }
 
 class WebLink extends AppLink {
@@ -596,4 +884,7 @@ class WebLink extends AppLink {
 
   final Uri url;
   final String title;
+
+  @override
+  Map<String, Object?> toJson() => {'kind': 'web', 'url': url.toString(), 'title': title};
 }

@@ -24,6 +24,25 @@ class CampusPage {
   final String? site;
   final DateTime? date;
   final bool attachment;
+
+  Map<String, Object?> toJson() => {
+        'url': url.toString(),
+        'title': title,
+        'site': ?site,
+        'date': ?date?.toIso8601String(),
+        if (attachment) 'attachment': true,
+      };
+
+  factory CampusPage.fromJson(Map<String, dynamic> j) => CampusPage(
+        url: Uri.parse(j['url'] as String),
+        title: j['title'] as String,
+        site: j['site'] as String?,
+        date: switch (j['date']) {
+          final String d => DateTime.parse(d),
+          _ => null,
+        },
+        attachment: j['attachment'] as bool? ?? false,
+      );
 }
 
 /// 页面里的一块：折起来的菜单（`mn_`）、长列表或正文候选（`b_`）。[path] 是这块元素在
@@ -46,6 +65,19 @@ class CampusImage {
   final String label;
   final String? source;
   final Uri? page;
+
+  Map<String, Object?> toJson() =>
+      {'url': url.toString(), 'label': label, 'source': ?source, 'page': ?page?.toString()};
+
+  factory CampusImage.fromJson(Map<String, dynamic> j) => CampusImage(
+        url: Uri.parse(j['url'] as String),
+        label: j['label'] as String,
+        source: j['source'] as String?,
+        page: switch (j['page']) {
+          final String p => Uri.parse(p),
+          _ => null,
+        },
+      );
 }
 
 /// 取回来的一份内容：最终地址、类型与原始字节。

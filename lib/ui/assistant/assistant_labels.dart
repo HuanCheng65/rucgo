@@ -10,6 +10,7 @@ import '../../agent/sse.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
 import '../../state/assistant.dart';
+import '../../state/reply_archive.dart' show ArchivedFailure;
 import '../../systems/booking/booking.dart';
 import '../../systems/finance/finance_repository.dart';
 import '../../systems/reserve/reserve.dart';
@@ -87,7 +88,8 @@ String stepDone(L10n l10n, StepTopic topic) => switch (topic) {
       MemorySearchTopic() => l10n.assistantStepRecall,
       MemoryDeleteTopic() => l10n.assistantStepForget,
       ConversationSearchTopic() => l10n.assistantStepHistory,
-      UnknownTopic() => l10n.assistantStepOtherDone,
+      ArchivedTopic(text: final String t) => t,
+      ArchivedTopic() || UnknownTopic() => l10n.assistantStepOtherDone,
     };
 
 /// 改动了学校系统里的东西的那几步：标题只写一个动作时先挑它们。
@@ -123,6 +125,8 @@ String stepFailure(L10n l10n, StepView step) {
   }
   return switch (run.error) {
     null => l10n.assistantStepFailed,
+    // 从对话记录重开的：当时写的那句话。
+    ArchivedFailure(:final text) => text,
     SessionExpired() || SecondFactorRequired() => l10n.assistantStepNeedsLogin,
     CampusNetworkOnly() => l10n.financeCampusOnly,
     // 连不上的是那一个网站，手机本身未必断网：写站点，不写「网络不可用」。后面带上
@@ -252,6 +256,7 @@ String kindName(L10n l10n, DataKind kind) => switch (kind) {
 /// 对话里一问没答完时写什么：模型服务的原话照样带上；应用自己出的错不把异常原文
 /// 摆给人看，只说回答中断、可以重试。
 String chatFailure(L10n l10n, Object error) => switch (error) {
+      ArchivedFailure(:final text) => text,
       LlmError(:final message) => l10n.assistantFailedService(message),
       _ when isOffline(error) => l10n.assistantFailedOffline,
       ChatCancelled() => l10n.assistantStopped,
