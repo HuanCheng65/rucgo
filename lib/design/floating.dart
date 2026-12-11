@@ -11,11 +11,15 @@ import 'tokens.dart';
 
 /// 浮在页面底部、和底栏并排或替代底栏的玻璃件（助手圆钮、输入条）用的玻璃参数：与
 /// [GlassTabBar.bottom] 不传 settings 时解析出来的完全一样。
-LiquidGlassSettings floatingGlassSettings(BuildContext context) =>
-    resolveBarGlassSettings(context, null);
+LiquidGlassSettings floatingGlassSettings(BuildContext context) {
+  final settings = resolveBarGlassSettings(context, null);
+  // 排查卡顿用：去掉磨砂里透出的幻影，量它在真机上的开销。
+  return DebugRender.frostGhost.value ? settings : settings.copyWith(frostOpacity: 1);
+}
 
-/// 与底栏同一档画质。底栏不传 quality 时取的就是它。
-const floatingGlassQuality = GlassQuality.premium;
+/// 与底栏同一档画质。底栏不传 quality 时取的就是它。排查卡顿时可在调试页临时降为标准。
+GlassQuality get floatingGlassQuality =>
+    DebugRender.premiumGlass.value ? GlassQuality.premium : GlassQuality.standard;
 
 /// 浮在底部的东西后面那一段：越往下越糊、底色越浓，到浮层上方渐渐清楚。内容滚到
 /// 浮层后面时不是被一条直线切开，而是慢慢没进去。[t] 为 1 时完全显出，随浮层让开

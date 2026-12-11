@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' show GlassBackdropGroup, GlassContainer;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/hall_history.dart';
 import 'package:rucgo/state/hall_history.dart';
@@ -32,6 +33,7 @@ import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/systems/smartcard/smartcard.dart';
 import 'package:rucgo/systems/undergraduate/transcript.dart';
 import 'package:rucgo/ui/assistant/assistant_page.dart';
+import 'package:rucgo/ui/assistant/composer.dart' show AssistantComposer;
 import 'package:rucgo/ui/assistant/assistant_settings_page.dart';
 import 'package:rucgo/ui/assistant/remi.dart';
 import 'package:rucgo/ui/today/tiles/tile_specs.dart';
@@ -217,6 +219,27 @@ void main() {
     expect(find.text('设置模型服务后即可使用。'), findsOneWidget);
     expect(find.text('设置模型服务'), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
+  });
+
+  testWidgets('底部的示例小块和输入条在同一个玻璃组里，停下以后中间没有透明度', (tester) async {
+    await _show(tester, AssistantPage(nav: _nav), model: ScriptedModel([]));
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    // 从一块玻璃往上找到最近的玻璃组：路上不能有 Opacity，组得是开着的。
+    void inEnabledGroup(Finder f) {
+      final chain = <Widget>[];
+      tester.element(f).visitAncestorElements((e) {
+        chain.add(e.widget);
+        return e.widget is! GlassBackdropGroup;
+      });
+      expect(chain.last, isA<GlassBackdropGroup>().having((g) => g.enabled, 'enabled', isTrue));
+      expect(chain.whereType<Opacity>(), isEmpty);
+      expect(chain.whereType<FadeTransition>(), isEmpty);
+    }
+
+    inEnabledGroup(find.ancestor(of: find.text('校园卡还剩多少钱'), matching: find.byType(GlassContainer)));
+    inEnabledGroup(find.descendant(of: find.byType(AssistantComposer), matching: find.byType(GlassContainer)));
   });
 
   for (final brightness in Brightness.values) {

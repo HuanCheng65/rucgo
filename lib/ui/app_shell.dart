@@ -49,6 +49,7 @@ import 'today/tiles/tile_specs.dart';
 import 'today/today_page.dart';
 import 'update/update_sheet.dart';
 import '../debug/frame_recorder.dart';
+import '../debug/frame_bench.dart';
 import '../miniapp/apps.dart';
 import '../miniapp/background.dart';
 import '../state/capabilities.dart';
@@ -124,6 +125,21 @@ class _AppShellState extends ConsumerState<AppShell>
   void initState() {
     super.initState();
     DebugRender.premiumGlass.addListener(_onDebugRender);
+    DebugRender.frostGhost.addListener(_onDebugRender);
+    FrameBench.instance.driver = _benchDriver;
+    // 自动测试用：带 --dart-define=AUTO_BENCH=true 打的包，开到外壳后自己跑一遍自动
+    // 跑分，结果逐行写进日志（logcat 里以 BENCH| 开头）。
+    if (const bool.fromEnvironment('AUTO_BENCH')) {
+      Future<void>.delayed(const Duration(seconds: 8), () async {
+        if (!mounted) return;
+        debugPrint('BENCH| start');
+        await FrameBench.instance.run();
+        for (final line in (FrameBench.instance.result ?? '').split('\n')) {
+          debugPrint('BENCH| $line');
+        }
+        debugPrint('BENCH| done');
+      });
+    }
     final taps = ref.read(reminderTapsProvider);
     _taps = taps.taps.listen(_openReminder);
     _widgetTaps = HomeWidget.widgetClicked.listen(_openWidget);
@@ -171,9 +187,13 @@ class _AppShellState extends ConsumerState<AppShell>
 
   void _onDebugRender() => setState(() {});
 
+  late final _benchDriver = _ShellBenchDriver(this);
+
   @override
   void dispose() {
     DebugRender.premiumGlass.removeListener(_onDebugRender);
+    DebugRender.frostGhost.removeListener(_onDebugRender);
+    if (identical(FrameBench.instance.driver, _benchDriver)) FrameBench.instance.driver = null;
     _taps.cancel();
     _widgetTaps.cancel();
     _foregroundRefresh.stop();
@@ -485,6 +505,7 @@ class _AppShellState extends ConsumerState<AppShell>
             onOpen: ({bool listen = false}) => _openAssistant(listen: listen),
             tabBar: GlassTabBar.bottom(
               quality: DebugRender.premiumGlass.value ? null : GlassQuality.standard,
+              settings: DebugRender.frostGhost.value ? null : floatingGlassSettings(context),
               selectedIndex: _index,
               // 点下就报，点的是当前那个也报：再点一次回顶部靠的就是它。
               onTabSelected: _select,
@@ -580,4 +601,23 @@ class _FloatingBar extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 调试页的自动跑分借外壳切标签、打开助手。
+class _ShellBenchDriver implements ShellDriver {
+  _ShellBenchDriver(this._state);
+
+  final _AppShellState _state;
+
+  @override
+  int get tab => _state._index;
+
+  @override
+  void selectTab(int index) => _state._select(index);
+
+  @override
+  Route<void> openAssistant() => _state._openAssistant();
+
+  @override
+  NavigatorState get navigator => Navigator.of(_state.context);
 }

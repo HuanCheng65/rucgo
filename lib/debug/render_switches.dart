@@ -8,4 +8,11 @@ abstract final class DebugRender {
 
   /// 底栏和助手圆钮用高画质玻璃。关掉时降为标准画质。
   static final premiumGlass = ValueNotifier(true);
+
+  /// 高画质玻璃磨砂里透出的那层内容（幻影）。关掉时磨砂完全盖住，着色器省掉每个
+  /// 像素约 45 次采样。
+  static final frostGhost = ValueNotifier(true);
+
+  /// 同一组玻璃各算各的磨砂、助手页的玻璃编组共用一次读取。关掉时回到改之前。
+  static final glassSharing = ValueNotifier(true);
 }

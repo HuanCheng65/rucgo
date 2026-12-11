@@ -2839,5 +2839,10 @@
   "debugFramesClear": "清空",
   "debugFramesFooter": "开着记录正常使用，遇到卡顿后分享给开发者。只记每一帧的耗时和页面切换，不记内容。",
   "debugFramesBlur": "渐进模糊",
-  "debugFramesPremiumGlass": "高画质玻璃"
+  "debugFramesPremiumGlass": "高画质玻璃",
+  "debugFramesFrostGhost": "玻璃磨砂幻影",
+  "debugBenchRun": "自动跑分",
+  "debugBenchShare": "分享跑分结果",
+  "debugBenchFooter": "回到首页，按固定脚本切标签、打开关闭助手，六种开关组合轮流跑三轮，约三分钟。跑的时候别碰手机，跑完回这里分享。",
+  "debugFramesGlassSharing": "玻璃共用读取"
 }

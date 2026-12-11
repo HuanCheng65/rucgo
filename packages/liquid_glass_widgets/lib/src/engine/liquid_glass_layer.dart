@@ -954,7 +954,13 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     // BackdropGroup, so that content painted inside the glass above is in what
     // it reads, unless the layer sits in a GlassBackdropGroup.
     if (frostBase != null) {
-      final frostSigma = settings.effectiveFrost;
+      var frostSigma = settings.effectiveFrost;
+      if (shared && GlassBackdropGroup.distinctFilters) {
+        // See GlassBackdropGroup.distinctFilters: equal filters on a shared
+        // read are run once over the whole screen.
+        final place = _group?.indexOf(this) ?? 0;
+        frostSigma += place * GlassBackdropGroup.frostSigmaStep;
+      }
       if (_cachedFrost == null || _cachedFrostSigma != frostSigma) {
         _cachedSharedFrost = null;
         _cachedFrost = ImageFilter.blur(

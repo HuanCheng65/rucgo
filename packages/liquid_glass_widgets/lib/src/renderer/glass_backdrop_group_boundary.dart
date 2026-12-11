@@ -66,6 +66,16 @@ class RenderGlassBackdropGroupBoundary extends RenderProxyBox {
   /// Whether [member] currently shares the group's backdrop read.
   bool contains(RenderObject member) => _members.contains(member);
 
+  /// The order [member] joined the group in, from 0; -1 when it is not in it.
+  int indexOf(RenderObject member) {
+    var i = 0;
+    for (final m in _members) {
+      if (identical(m, member)) return i;
+      i++;
+    }
+    return -1;
+  }
+
   /// Adds [member]. The others repaint, since whether they share depends on
   /// how many there are.
   void join(RenderObject member) {

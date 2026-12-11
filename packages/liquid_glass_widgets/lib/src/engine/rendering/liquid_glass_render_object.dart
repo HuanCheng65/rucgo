@@ -1000,11 +1000,16 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   /// With [capped], the matte is rasterized at [_matteDevicePixelRatio] and one
   /// more paint is requested so it settles at full resolution once the shape
   /// stops changing.
+  /// How many geometry mattes have been rasterized since start, by all glass.
+  /// Each is a render pass of its own; for profiling.
+  static int matteBuilds = 0;
+
   void _updateGeometrySync(
     List<(RenderLiquidGlassGeometry, GeometryCache, Matrix4)> geometries,
     Rect bounds, {
     required bool capped,
   }) {
+    matteBuilds++;
     final matteDevicePixelRatio =
         _matteDevicePixelRatio(bounds.size, capped: capped);
     _geometryImageTransforms

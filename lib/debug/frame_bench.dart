@@ -1,0 +1,216 @@
+import 'dart:async';
+import 'dart:developer' show Timeline;
+import 'dart:ui' show FramePhase, FrameTiming, PlatformDispatcher;
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/widgets.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' show GlassBackdropGroup;
+// ignore: implementation_imports
+import 'package:liquid_glass_widgets/src/engine/rendering/liquid_glass_render_object.dart'
+    show LiquidGlassRenderObject;
+
+import 'render_switches.dart';
+
+/// 外壳交给自动跑分的几个动作：切标签、打开助手。外壳在时登记，拆掉时撤销。
+abstract interface class ShellDriver {
+  int get tab;
+  void selectTab(int index);
+  Route<void> openAssistant();
+  NavigatorState get navigator;
+}
+
+/// 一种开关组合。
+class _Config {
+  const _Config(this.name, {this.blur = true, this.premium = true, this.ghost = true, this.sharing = true});
+
+  final String name;
+  final bool blur, premium, ghost, sharing;
+
+  void apply() {
+    DebugRender.blur.value = blur;
+    DebugRender.premiumGlass.value = premium;
+    DebugRender.frostGhost.value = ghost;
+    DebugRender.glassSharing.value = sharing;
+    GlassBackdropGroup.distinctFilters = sharing;
+    void repaint(RenderObject o) {
+      o.markNeedsPaint();
+      o.visitChildren(repaint);
+    }
+
+    for (final view in RendererBinding.instance.renderViews) {
+      repaint(view);
+    }
+  }
+}
+
+class _Segment {
+  _Segment(this.config, this.phase, this.start);
+
+  final String config;
+  final String phase;
+  final int start;
+  int end = 0;
+  int mattes = 0;
+}
+
+class _Frame {
+  const _Frame(this.start, this.build, this.raster);
+
+  final int start, build, raster;
+}
+
+/// 自动跑分：按固定脚本切标签、开关助手，几种开关组合轮流来、来回跑几轮，抵掉手机
+/// 发热降频带来的漂移。手动录的数据前后两段条件不一样，比不出几毫秒的差别。
+class FrameBench extends ChangeNotifier {
+  FrameBench._();
+
+  static final instance = FrameBench._();
+
+  /// 外壳登记的驱动；没有外壳时为空，不能跑。
+  ShellDriver? driver;
+
+  static const _configs = [
+    _Config('默认'),
+    _Config('关幻影', ghost: false),
+    _Config('关高画质', premium: false),
+    _Config('关模糊', blur: false),
+    _Config('关共用', sharing: false),
+    _Config('全关', blur: false, premium: false),
+  ];
+  static const _rounds = 3;
+
+  bool _running = false;
+  bool get running => _running;
+  String _progress = '';
+  String get progress => _progress;
+  String? _result;
+  String? get result => _result;
+
+  final _frames = <_Frame>[];
+  final _segments = <_Segment>[];
+
+  void _onTimings(List<FrameTiming> timings) {
+    for (final t in timings) {
+      _frames.add(_Frame(
+        t.timestampInMicroseconds(FramePhase.buildStart),
+        t.buildDuration.inMicroseconds,
+        t.rasterDuration.inMicroseconds,
+      ));
+    }
+  }
+
+  Future<void> _wait(int ms) => Future<void>.delayed(Duration(milliseconds: ms));
+
+  Future<void> _segment(_Config c, String phase, Future<void> Function() body) async {
+    final s = _Segment(c.name, phase, Timeline.now);
+    final mattes = LiquidGlassRenderObject.matteBuilds;
+    await body();
+    s.end = Timeline.now;
+    s.mattes = LiquidGlassRenderObject.matteBuilds - mattes;
+    _segments.add(s);
+  }
+
+  /// 跑一遍，约两分半。跑完回到外壳，结果在 [result]。
+  Future<void> run() async {
+    final d = driver;
+    if (d == null || _running) return;
+    _running = true;
+    _result = null;
+    _frames.clear();
+    _segments.clear();
+    notifyListeners();
+    final saved = _Config(
+      '',
+      blur: DebugRender.blur.value,
+      premium: DebugRender.premiumGlass.value,
+      ghost: DebugRender.frostGhost.value,
+      sharing: DebugRender.glassSharing.value,
+    );
+    d.navigator.popUntil((r) => r.isFirst);
+    SchedulerBinding.instance.addTimingsCallback(_onTimings);
+    try {
+      await _wait(1200);
+      if (d.tab != 0) {
+        d.selectTab(0);
+        await _wait(800);
+      }
+      for (var r = 0; r < _rounds; r++) {
+        // 每轮换一个起点，免得总是同一种组合赶上最热的时候。
+        for (var k = 0; k < _configs.length; k++) {
+          final c = _configs[(k + r) % _configs.length];
+          _progress = '第 ${r + 1}/$_rounds 轮 ${c.name}';
+          notifyListeners();
+          c.apply();
+          await _wait(500);
+          await _segment(c, '切标签', () async {
+            for (final i in [1, 2, 3, 0]) {
+              d.selectTab(i);
+              await _wait(650);
+            }
+          });
+          await _segment(c, '开关助手', () async {
+            for (var n = 0; n < 2; n++) {
+              d.openAssistant();
+              await _wait(900);
+              d.navigator.pop();
+              await _wait(900);
+            }
+          });
+        }
+      }
+      await _wait(300);
+    } finally {
+      SchedulerBinding.instance.removeTimingsCallback(_onTimings);
+      saved.apply();
+      _result = _report();
+      _running = false;
+      _progress = '';
+      notifyListeners();
+    }
+  }
+
+  String _report() {
+    final view = PlatformDispatcher.instance.implicitView;
+    final hz = view?.display.refreshRate ?? 60;
+    final budget = (1e6 / hz).round();
+    final b = StringBuffer()
+      ..writeln('RUCGo 自动跑分（$_rounds 轮，组合轮流）')
+      ..writeln('刷新率 ${hz.toStringAsFixed(0)}Hz 每帧预算 ${(budget / 1000).toStringAsFixed(1)}ms')
+      ..writeln('每格：栅格 中位 / P90 / 超预算比例 / 玻璃形状重绘次数')
+      ..writeln();
+    String ms(int us) => (us / 1000).toStringAsFixed(1);
+    for (final phase in ['切标签', '开关助手']) {
+      b.writeln('【$phase】');
+      for (final c in _configs) {
+        final segs = _segments.where((s) => s.config == c.name && s.phase == phase).toList();
+        final fs = [
+          for (final f in _frames)
+            if (segs.any((s) => f.start >= s.start && f.start < s.end)) f,
+        ];
+        if (fs.isEmpty) {
+          b.writeln('${c.name}：无');
+          continue;
+        }
+        final r = fs.map((f) => f.raster).toList()..sort();
+        final over = fs.where((f) => f.raster > budget || f.build > budget).length;
+        final mattes = segs.fold(0, (a, s) => a + s.mattes);
+        // 每轮单独的中位数，看三轮之间漂了多少。
+        final perRound = [
+          for (final s in segs)
+            () {
+              final l = [
+                for (final f in _frames)
+                  if (f.start >= s.start && f.start < s.end) f.raster,
+              ]..sort();
+              return l.isEmpty ? '-' : ms(l[l.length ~/ 2]);
+            }(),
+        ];
+        b.writeln('${c.name}：${ms(r[r.length ~/ 2])} / ${ms(r[(r.length * 0.9).floor().clamp(0, r.length - 1)])} / '
+            '${(over * 100 / fs.length).toStringAsFixed(0)}% / $mattes   （各轮中位 ${perRound.join(' ')}，${fs.length} 帧）');
+      }
+      b.writeln();
+    }
+    return b.toString();
+  }
+}

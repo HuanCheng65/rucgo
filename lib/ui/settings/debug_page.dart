@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' show GlassBackdropGroup;
 
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../background/refresh_log.dart';
+import '../../debug/frame_bench.dart';
 import '../../debug/frame_recorder.dart';
 import '../../debug/render_switches.dart';
 import '../../design/motion_kit.dart';
@@ -148,10 +151,31 @@ class FrameTimingsPage extends ConsumerWidget {
                 ),
               ],
             ),
+            // 自动跑分：按脚本切标签、开关助手，几种开关组合轮流跑三轮。
+            ListenableBuilder(
+              listenable: FrameBench.instance,
+              builder: (context, _) {
+                final bench = FrameBench.instance;
+                return SettingsGroup(
+                  footer: l10n.debugBenchFooter,
+                  children: [
+                    SettingsTile(
+                      title: bench.running ? bench.progress : l10n.debugBenchRun,
+                      onTap: bench.running || bench.driver == null ? null : bench.run,
+                    ),
+                    if (bench.result case final result?)
+                      SettingsTile(
+                        title: l10n.debugBenchShare,
+                        onTap: () => SharePlus.instance.share(ShareParams(text: result)),
+                      ),
+                  ],
+                );
+              },
+            ),
             // 临时关掉某样效果再记一次，比出它在这台手机上占多少帧时间。只在这里改，
             // 不存，App 重开就恢复；开关状态写进报告。
             ListenableBuilder(
-              listenable: Listenable.merge([DebugRender.blur, DebugRender.premiumGlass]),
+              listenable: Listenable.merge([DebugRender.blur, DebugRender.premiumGlass, DebugRender.frostGhost, DebugRender.glassSharing]),
               builder: (context, _) => SettingsGroup(
                 children: [
                   SettingsSwitchTile(
@@ -163,6 +187,27 @@ class FrameTimingsPage extends ConsumerWidget {
                     title: l10n.debugFramesPremiumGlass,
                     value: DebugRender.premiumGlass.value,
                     onChanged: (v) => DebugRender.premiumGlass.value = v,
+                  ),
+                  SettingsSwitchTile(
+                    title: l10n.debugFramesFrostGhost,
+                    value: DebugRender.frostGhost.value,
+                    onChanged: (v) => DebugRender.frostGhost.value = v,
+                  ),
+                  SettingsSwitchTile(
+                    title: l10n.debugFramesGlassSharing,
+                    value: DebugRender.glassSharing.value,
+                    onChanged: (v) {
+                      DebugRender.glassSharing.value = v;
+                      GlassBackdropGroup.distinctFilters = v;
+                      // 磨砂的滤镜在玻璃重画时才换：把所有东西都标记重画一次。
+                      void repaint(RenderObject o) {
+                        o.markNeedsPaint();
+                        o.visitChildren(repaint);
+                      }
+                      for (final view in RendererBinding.instance.renderViews) {
+                        repaint(view);
+                      }
+                    },
                   ),
                 ],
               ),

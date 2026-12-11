@@ -2248,5 +2248,10 @@
   "debugFramesClear": "Clear",
   "debugFramesFooter": "Keep recording while you use the app, then share it with the developer after a stutter. Only frame times and page changes are recorded, no content.",
   "debugFramesBlur": "Progressive blur",
-  "debugFramesPremiumGlass": "Premium glass"
+  "debugFramesPremiumGlass": "Premium glass",
+  "debugFramesFrostGhost": "Glass frost ghost",
+  "debugBenchRun": "Run benchmark",
+  "debugBenchShare": "Share benchmark result",
+  "debugBenchFooter": "Goes to the home screen and switches tabs and opens the assistant by script, six switch combinations in turn, three rounds, about three minutes. Do not touch the phone while it runs.",
+  "debugFramesGlassSharing": "Glass shares backdrop reads"
 }

@@ -22,10 +22,16 @@ class RucSwitcher extends StatelessWidget {
     this.fast = false,
     this.scale = false,
     this.alignment = Alignment.topCenter,
+    this.glass = false,
   });
 
   final Widget child;
   final bool fast;
+
+  /// 内容里有高画质玻璃、外面套着 GlassBackdropGroup 时打开：淡入淡出只在动的时候套
+  /// 透明度，停下来就拿掉。玻璃库把任何透明度祖先（1 也算）都当成另起一层，那块玻璃
+  /// 就不和组里别的玻璃共用读取了。看上去和平常一样。
+  final bool glass;
 
   /// 进来时从 0.92 长到原大：给一个打勾、一枚图标这类小东西，交代「它是新出现
   /// 的」。整块内容不用，大块东西一缩放就晃眼。
@@ -50,7 +56,9 @@ class RucSwitcher extends StatelessWidget {
         children: [...previous, ?current],
       ),
       transitionBuilder: (child, animation) {
-        final faded = FadeTransition(opacity: animation, child: child);
+        final faded = glass
+            ? FadeWhileMoving(opacity: animation, child: child)
+            : FadeTransition(opacity: animation, child: child);
         if (!scale || reduced) return faded;
         return ScaleTransition(
           scale: Tween(begin: 0.92, end: 1.0).animate(animation),
@@ -60,6 +68,34 @@ class RucSwitcher extends StatelessWidget {
       child: child,
     );
   }
+}
+
+/// 跟着 [opacity] 淡入淡出，但只在不透明度不到 1 时才真的套一层 [Opacity]。
+///
+/// 给里面有玻璃的东西用，原因见 [RucSwitcher.glass]。套上、拿掉时子树靠 GlobalKey
+/// 原样挪过去，状态不丢。
+class FadeWhileMoving extends StatefulWidget {
+  const FadeWhileMoving({super.key, required this.opacity, required this.child});
+
+  final Animation<double> opacity;
+  final Widget child;
+
+  @override
+  State<FadeWhileMoving> createState() => _FadeWhileMovingState();
+}
+
+class _FadeWhileMovingState extends State<FadeWhileMoving> {
+  final _key = GlobalKey();
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: widget.opacity,
+    builder: (context, child) {
+      final v = widget.opacity.value;
+      return v >= 1 ? child! : Opacity(opacity: v.clamp(0.0, 1.0), child: child);
+    },
+    child: KeyedSubtree(key: _key, child: widget.child),
+  );
 }
 
 /// 展开、收起一段内容：高度跟着变，内容同时淡入淡出。
