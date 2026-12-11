@@ -121,6 +121,19 @@ class _AppShellState extends ConsumerState<AppShell>
     DebugRender.premiumGlass.addListener(_onDebugRender);
     DebugRender.frostGhost.addListener(_onDebugRender);
     FrameBench.instance.driver = _benchDriver;
+    // 自动测试用：带 --dart-define=AUTO_BENCH=true 打的包，开到外壳后自己跑一遍自动
+    // 跑分，结果逐行写进日志（logcat 里以 BENCH| 开头）。
+    if (const bool.fromEnvironment('AUTO_BENCH')) {
+      Future<void>.delayed(const Duration(seconds: 8), () async {
+        if (!mounted) return;
+        debugPrint('BENCH| start');
+        await FrameBench.instance.run();
+        for (final line in (FrameBench.instance.result ?? '').split('\n')) {
+          debugPrint('BENCH| $line');
+        }
+        debugPrint('BENCH| done');
+      });
+    }
     final taps = ref.read(reminderTapsProvider);
     _taps = taps.taps.listen(_openReminder);
     _widgetTaps = HomeWidget.widgetClicked.listen(_openWidget);
