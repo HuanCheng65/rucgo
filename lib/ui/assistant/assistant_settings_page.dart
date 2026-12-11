@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../agent/chat_store.dart' show ChatKeep;
 import '../../agent/llm_client.dart';
-import '../../agent/mcp/mcp.dart' show McpServer;
 import '../../design/menu.dart';
 import '../../design/page.dart';
 import '../../design/sheet.dart';
@@ -12,15 +11,12 @@ import '../../l10n/l10n.dart';
 import '../../state/assistant.dart';
 import '../../state/authorization.dart';
 import '../../state/chat_history.dart';
-import '../../state/mcp.dart';
-import '../../state/places.dart';
 import '../../state/tasks.dart';
 import '../../state/voice.dart';
 import '../async_view.dart';
 import '../settings/settings_widgets.dart';
-import 'amap_settings_page.dart';
+import 'external_tools_page.dart';
 import 'assistant_model_page.dart';
-import 'mcp_server_page.dart';
 import 'assistant_voice_page.dart';
 import 'authorization_page.dart';
 import 'tasks_page.dart';
@@ -151,26 +147,17 @@ class _Groups extends ConsumerWidget {
             ),
           ],
         ),
-        // 接在 Remi 外面的服务：高德地图与用户自己加的 MCP 服务。
+        // 接在 Remi 外面的服务（高德地图、用户自己加的 MCP 服务）单独一页。
         SettingsGroup(
-          label: l10n.externalToolsGroup,
-          footer: l10n.externalToolsNote,
           children: [
             SettingsTile(
-              title: l10n.amapTitle,
-              value: switch (ref.watch(amapKeyProvider)) {
-                AsyncData(:final value) => value == null ? l10n.amapOff : l10n.amapOn,
-                _ => null,
+              title: l10n.externalToolsGroup,
+              value: switch (externalToolsOn(ref)) {
+                0 => l10n.mcpOff,
+                final n => l10n.externalToolsOnCount(n),
               },
-              onTap: () => push(AmapSettingsPage(initial: ref.read(amapKeyProvider).value)),
+              onTap: () => push(const ExternalToolsPage()),
             ),
-            for (final server in ref.watch(mcpServersProvider).value ?? const <McpServer>[])
-              SettingsTile(
-                title: server.name,
-                value: server.enabled ? l10n.mcpOn : l10n.mcpOff,
-                onTap: () => push(McpServerPage(initial: server)),
-              ),
-            SettingsTile(title: l10n.mcpAdd, onTap: () => push(const McpServerPage())),
           ],
         ),
         // 办理方式、始终允许、核对模型在「办理方式」一页里。

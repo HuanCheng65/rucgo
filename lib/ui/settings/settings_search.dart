@@ -18,6 +18,7 @@ import '../../systems/canteen/canteen.dart';
 import '../../systems/local_data.dart';
 import '../../voice/speech_client.dart';
 import '../assistant/amap_settings_page.dart';
+import '../assistant/external_tools_page.dart';
 import '../assistant/assistant_model_page.dart';
 import '../assistant/assistant_settings_page.dart';
 import '../assistant/assistant_voice_page.dart';
@@ -134,11 +135,12 @@ List<SettingsEntry> settingsIndex(L10n l10n, T Function<T>(ProviderListenable<T>
         l10n.assistantMemoryListTitle,
         l10n.chatSettingsSave,
         l10n.chatSettingsKeep,
-        l10n.amapTitle,
-        l10n.mcpAdd,
+        l10n.externalToolsGroup,
         l10n.authModeGroup,
       ]),
-      ...page([...remi, l10n.amapTitle], () => AmapSettingsPage(initial: amapKey), [l10n.amapKeyLabel, l10n.amapOpenConsole]),
+      ...page([...remi, l10n.externalToolsGroup], ExternalToolsPage.new, [l10n.amapTitle, l10n.mcpAdd]),
+      ...page([...remi, l10n.externalToolsGroup, l10n.amapTitle], () => AmapSettingsPage(initial: amapKey),
+          [l10n.amapKeyLabel, l10n.amapOpenConsole]),
       ...page([...remi, l10n.assistantSettingsModel], () => AssistantModelPage(initial: chat), [
         l10n.assistantSettingsProvider,
         l10n.assistantSettingsBaseUrl,
