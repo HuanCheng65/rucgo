@@ -27,6 +27,7 @@ import 'visitor.dart' show visitorUsedKey;
 import 'voice.dart' show VoiceKeys;
 import 'today_tiles.dart'
     show todayStacksKey, todayTileConfigKey, todayTilesKey;
+import 'shell_tabs.dart' show shellTabsKey;
 
 /// 要先验证身份才能做的几件事。
 enum AuthScope {
@@ -139,6 +140,7 @@ abstract final class SettingKeys {
     ...OnboardingKeys.all,
     ...LocationKeys.all,
     ...DeveloperKeys.all,
+    shellTabsKey,
   };
 }
 

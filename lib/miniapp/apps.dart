@@ -16,12 +16,22 @@ import '../state/capabilities.dart';
 import 'app_view.dart';
 
 class MiniAppManifest {
-  const MiniAppManifest({required this.id, required this.name, required this.icon, required this.scopes});
+  const MiniAppManifest({
+    required this.id,
+    required this.name,
+    required this.icon,
+    IconData? activeIcon,
+    required this.scopes,
+  }) : _activeIcon = activeIcon; // ignore: prefer_initializing_formals
 
   /// 如 `parcels`。能力层里的调用方编号是 `app:parcels`。
   final String id;
   final String name;
   final IconData icon;
+
+  /// 放在底栏上选中时的图标（实心的那个）。
+  IconData get activeIcon => _activeIcon ?? icon;
+  final IconData? _activeIcon;
 
   /// 用到的权限范围。内置应用随 App 一起审过，直接算用户同意。
   final Set<String> scopes;
@@ -35,6 +45,7 @@ const parcelsApp = MiniAppManifest(
   id: 'parcels',
   name: '取快递',
   icon: Icons.inventory_2_outlined,
+  activeIcon: Icons.inventory_2,
   scopes: {'store', 'notify', 'sms:read', 'clipboard'},
 );
 
@@ -51,6 +62,8 @@ Future<(String, String)> loadMiniAppCode(MiniAppManifest app) async =>
 /// 打开一个迷你应用。[action] 是通知按钮的编号。这个应用已经开着时回到它那一页、把按钮
 /// 交给它，不再开第二份（两份同时改一个存储会互相覆盖）。
 Future<void> openMiniApp(BuildContext context, MiniAppManifest app, {String? action}) async {
+  // 放在底栏上的应用：切到那一格。
+  if (openTabbedMiniApp?.call(app, action) ?? false) return;
   final nav = Navigator.of(context);
   if (_live[app.id] case (final route, final actions)) {
     if (route.isActive) {
@@ -61,6 +74,12 @@ Future<void> openMiniApp(BuildContext context, MiniAppManifest app, {String? act
   }
   await nav.push(MaterialPageRoute<void>(builder: (_) => MiniAppScreen(app: app, action: action)));
 }
+
+/// 外壳登记：应用放在底栏上时由外壳切过去，返回 true。
+bool Function(MiniAppManifest app, String? action)? openTabbedMiniApp;
+
+/// 切到底栏上那一格时应用还没建起来：按钮编号先放这里，建的时候带上。
+final pendingMiniAppActions = <String, String>{};
 
 /// 开着的应用：它的页面和交按钮的口子。
 final _live = <String, (Route<Object?>, StreamController<String?>)>{};

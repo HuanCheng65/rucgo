@@ -19,6 +19,7 @@ import '../card/pay_code_page.dart';
 import '../settings/calendar_sync_page.dart';
 import '../settings/reminders_page.dart';
 import '../today/tiles/tile_specs.dart';
+import '../../state/shell_tabs.dart';
 import 'features.dart';
 import 'pin_menu.dart';
 import 'service_list_page.dart';
@@ -120,7 +121,7 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
                 app,
           ];
     final apps = [
-      for (final feature in featuresFor(_level))
+      for (final feature in _features())
         if (feature.label(l10n).contains(_query)) feature,
     ];
     final elsewhere = [
@@ -179,6 +180,12 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
     ];
   }
 
+  /// 服务页列的功能：放在底栏上的课表、校园卡不再列一遍。
+  List<AppFeature> _features() {
+    final bar = ref.watch(shellTabsProvider);
+    return [for (final f in featuresFor(_level)) if (!f.offBarOnly || !bar.contains(f.id)) f];
+  }
+
   /// 上半「应用」按组列图标；下半「学校服务」是收藏与全部。
   /// 原生应用不依赖门户目录接口：目录还在加载或失败时，上半照常显示与点击。
   List<Widget> _hub(BuildContext context, AsyncValue<List<ServiceApp>> appsAsync) {
@@ -198,7 +205,7 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
           for (final group in FeatureGroup.values) ...[
             _SectionLabel(text: featureGroupLabel(l10n, group)),
             _FeatureGrid(
-                features: [for (final f in featuresFor(_level)) if (f.group == group) f],
+                features: [for (final f in _features()) if (f.group == group) f],
                 badges: _badges),
           ],
           _SectionLabel(

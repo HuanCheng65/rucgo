@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/state/shell_tabs.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/state/dependencies.dart';
@@ -35,6 +36,12 @@ class _Portal implements PortalRepository {
       throw StateError('服务页不该用到 ${invocation.memberName}');
 }
 
+/// 底栏照默认：课表、校园卡在底栏上，服务页不列它们。
+class _Tabs extends ShellTabsNotifier {
+  @override
+  List<String> build() => defaultShellTabs;
+}
+
 Future<void> _show(WidgetTester tester, {List<Override> overrides = const []}) async {
   // 高一些：这里清点的是整页有哪些东西，列表按需建行，屏幕外的取不到。
   tester.view.physicalSize = const Size(390 * 3, 1600 * 3);
@@ -42,7 +49,11 @@ Future<void> _show(WidgetTester tester, {List<Override> overrides = const []}) a
   addTearDown(tester.view.reset);
   await tester.pumpWidget(ProviderScope(
     retry: (_, _) => null,
-    overrides: [portalRepositoryProvider.overrideWithValue(_Portal()), ...overrides],
+    overrides: [
+      portalRepositoryProvider.overrideWithValue(_Portal()),
+      shellTabsProvider.overrideWith(_Tabs.new),
+      ...overrides,
+    ],
     child: MaterialApp(
       localizationsDelegates: L10n.localizationsDelegates,
       supportedLocales: L10n.supportedLocales,
