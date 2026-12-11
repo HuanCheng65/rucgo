@@ -1,0 +1,295 @@
+// RUCGo 迷你应用的 JS 运行时。跑在 QuickJS 里（后台 isolate），宿主只通过下面几个
+// 以 __ 开头的函数与它说话，每个都返回一段 JSON 文本，交代这一步之后要做的事：
+//   {patch: {root, nodes, drop} | null, calls: [[编号, 能力名, 参数]], logs: [...], error}
+//
+// 界面：应用由函数组件组成（JSX 编译成 h()），状态用 useState。组件只在自己的状态或
+// 参数变了时重算；每个组件实例有固定编号，它画出的最外层宿主节点就用这个编号，所以
+// 父组件不重算也指得到它。宿主节点平铺成 {i, t, p, c:[子编号]} 交回去，一次只交重算
+// 过的部分（技术验证第二轮的做法，见 docs 或迷你应用说明）。
+//
+// 能力：rucgo.call(名字, 参数) 返回 Promise。调用先记在发件箱里，这一步结束时一起交给
+// 宿主；宿主办完调 __resolve，Promise 在那时兑现。
+(function (global) {
+  'use strict';
+
+  var nextId = 1;
+  var handlers = {};
+  var out = null, drop = null;
+  var dirty = [];
+  var root = null, rootComp = null;
+  var current = null;
+  var effects = [];
+  var outbox = [], logs = [];
+  var pending = {};
+  var nextCall = 1;
+  var fatal = null;
+
+  // ---- 元素 ----
+
+  function h(type, props) {
+    var children = [];
+    for (var i = 2; i < arguments.length; i++) flat(arguments[i], children);
+    return { type: type, props: props || {}, children: children };
+  }
+
+  function Fragment(props) { return props.children; }
+
+  function flat(x, into) {
+    if (x === null || x === undefined || x === false || x === true) return;
+    if (Array.isArray(x)) { for (var i = 0; i < x.length; i++) flat(x[i], into); return; }
+    if (typeof x === 'string' || typeof x === 'number') { into.push(h('Text', { text: String(x) })); return; }
+    into.push(x);
+  }
+
+  // ---- hooks ----
+
+  function hook(init) {
+    var inst = current;
+    if (!inst) throw new Error('hook 只能在组件里调用');
+    var i = inst.hookIndex++;
+    if (i >= inst.hooks.length) inst.hooks.push(init());
+    return [inst, i];
+  }
+
+  function markDirty(inst) {
+    if (!inst.dirty && inst.alive) { inst.dirty = true; dirty.push(inst); }
+  }
+
+  function useState(initial) {
+    var r = hook(function () { return { v: typeof initial === 'function' ? initial() : initial }; });
+    var inst = r[0], slot = inst.hooks[r[1]];
+    if (!slot.set) {
+      slot.set = function (next) {
+        var v = typeof next === 'function' ? next(slot.v) : next;
+        if (v === slot.v) return;
+        slot.v = v;
+        markDirty(inst);
+      };
+    }
+    return [slot.v, slot.set];
+  }
+
+  function depsChanged(a, b) {
+    if (!a || !b || a.length !== b.length) return true;
+    for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return true;
+    return false;
+  }
+
+  function useMemo(fn, deps) {
+    var r = hook(function () { return { deps: null, v: undefined }; });
+    var slot = r[0].hooks[r[1]];
+    if (depsChanged(slot.deps, deps)) { slot.v = fn(); slot.deps = deps; }
+    return slot.v;
+  }
+
+  function useCallback(fn, deps) { return useMemo(function () { return fn; }, deps); }
+
+  function useRef(initial) {
+    var r = hook(function () { return { current: initial }; });
+    return r[0].hooks[r[1]];
+  }
+
+  // 渲染完、补丁交出去之前执行；deps 不变不重跑。返回的函数在下次重跑前或卸载时调用。
+  function useEffect(fn, deps) {
+    var r = hook(function () { return { deps: null, cleanup: null }; });
+    var slot = r[0].hooks[r[1]];
+    if (depsChanged(slot.deps, deps)) {
+      slot.deps = deps;
+      effects.push(function () {
+        if (typeof slot.cleanup === 'function') slot.cleanup();
+        slot.cleanup = fn();
+      });
+    }
+  }
+
+  // ---- 渲染 ----
+
+  function shallowEqual(a, b) {
+    for (var k in a) if (k !== 'children' && a[k] !== b[k]) return false;
+    for (var k2 in b) if (k2 !== 'children' && !(k2 in a)) return false;
+    var ca = a.children, cb = b.children;
+    if (ca === cb) return true;
+    if (!ca || !cb || ca.length !== cb.length) return false;
+    for (var i = 0; i < ca.length; i++) if (ca[i] !== cb[i]) return false;
+    return true;
+  }
+
+  function newInst(type, props, depth) {
+    return { id: nextId++, type: type, props: props, hooks: [], hookIndex: 0, depth: depth,
+      kids: {}, nodes: [], handlers: [], rootId: 0, dirty: false, alive: true };
+  }
+
+  function renderInst(inst) {
+    inst.dirty = false;
+    for (var i = 0; i < inst.nodes.length; i++) if (inst.nodes[i] !== inst.id) drop.push(inst.nodes[i]);
+    for (var j = 0; j < inst.handlers.length; j++) delete handlers[inst.handlers[j]];
+    inst.nodes = [];
+    inst.handlers = [];
+    var oldKids = inst.kids;
+    inst.kids = {};
+    var prev = current;
+    current = inst;
+    inst.hookIndex = 0;
+    var el;
+    try { el = inst.type(inst.props); } finally { current = prev; }
+    var list = [];
+    flat(el, list);
+    if (list.length !== 1) list = [h('Stack', { dir: 'v' }, list)];
+    inst.rootId = emit(inst, list[0], oldKids, 'r', true);
+    for (var k in oldKids) unmount(oldKids[k]);
+  }
+
+  function emit(inst, el, oldKids, path, isRoot) {
+    if (typeof el.type === 'function') {
+      var key = el.props.key !== undefined ? 'k' + el.props.key : path + ':' + (el.type.name || 'c');
+      var props = el.children.length ? Object.assign({}, el.props, { children: el.children }) : el.props;
+      var kid = oldKids[key];
+      if (kid && kid.type === el.type) {
+        delete oldKids[key];
+        if (kid.dirty || !shallowEqual(kid.props, props)) { kid.props = props; renderInst(kid); }
+      } else {
+        kid = newInst(el.type, props, inst.depth + 1);
+        renderInst(kid);
+      }
+      inst.kids[key] = kid;
+      return kid.rootId;
+    }
+    var id = isRoot ? inst.id : nextId++;
+    inst.nodes.push(id);
+    var p = {};
+    for (var name in el.props) {
+      var v = el.props[name];
+      if (typeof v === 'function') {
+        var hid = nextId++;
+        handlers[hid] = v;
+        inst.handlers.push(hid);
+        p[name] = { $h: hid };
+      } else if (v !== undefined) p[name] = v;
+    }
+    var c = [];
+    for (var i = 0; i < el.children.length; i++) {
+      var child = el.children[i];
+      var ck = child.props.key !== undefined ? 'k' + child.props.key : String(i);
+      c.push(emit(inst, child, oldKids, path + '/' + ck, false));
+    }
+    var node = { i: id, t: el.type, p: p };
+    if (c.length) node.c = c;
+    out.push(node);
+    return id;
+  }
+
+  function unmount(inst) {
+    inst.alive = false;
+    for (var i = 0; i < inst.nodes.length; i++) drop.push(inst.nodes[i]);
+    for (var j = 0; j < inst.handlers.length; j++) delete handlers[inst.handlers[j]];
+    for (var h2 = 0; h2 < inst.hooks.length; h2++) {
+      var slot = inst.hooks[h2];
+      if (slot && typeof slot.cleanup === 'function') { try { slot.cleanup(); } catch (e) { report(e); } }
+    }
+    for (var k in inst.kids) unmount(inst.kids[k]);
+  }
+
+  // 内置长列表：只渲染屏幕附近 100 行。宿主建到这段边上时发 onRange，这段挪到以它为中心。
+  function VirtualList(props) {
+    var s = useState(0);
+    var items = props.items, size = 100;
+    var from = Math.max(0, Math.min(s[0], items.length - size));
+    var to = Math.min(items.length, from + size);
+    var rows = [];
+    for (var i = from; i < to; i++) rows.push(props.renderItem(items[i], i));
+    return h('VList', { count: items.length, from: from,
+      onRange: function (i) { s[1](Math.max(0, i - 50)); } }, rows);
+  }
+
+  // ---- 能力 ----
+
+  function call(name, args) {
+    return new Promise(function (resolve, reject) {
+      var id = nextCall++;
+      pending[id] = { resolve: resolve, reject: reject };
+      outbox.push([id, name, args === undefined ? null : args]);
+    });
+  }
+
+  function RucgoError(code, message) {
+    var e = new Error(message || code);
+    e.code = code;
+    return e;
+  }
+
+  // ---- 每一步收尾 ----
+
+  function report(e) {
+    logs.push(['error', String(e && e.stack ? e.message + '\n' + e.stack : e)]);
+  }
+
+  function step(fn) {
+    out = []; drop = [];
+    try {
+      fn();
+      // 渲染与副作用交替到稳定：副作用里设状态会再标脏。限 20 轮，防止死循环。
+      for (var round = 0; round < 20; round++) {
+        if (dirty.length) {
+          var list = dirty.sort(function (a, b) { return a.depth - b.depth; });
+          dirty = [];
+          for (var i = 0; i < list.length; i++) if (list[i].dirty && list[i].alive) renderInst(list[i]);
+        }
+        if (!effects.length) break;
+        var run = effects; effects = [];
+        for (var j = 0; j < run.length; j++) { try { run[j](); } catch (e) { report(e); } }
+      }
+    } catch (e) {
+      report(e);
+      fatal = String(e && e.message || e);
+    }
+    var result = { patch: out.length || drop.length ? { root: root ? root.rootId : 0, nodes: out, drop: drop } : null,
+      calls: outbox, logs: logs };
+    if (fatal) result.error = fatal;
+    out = null; drop = null; outbox = []; logs = []; fatal = null;
+    return JSON.stringify(result);
+  }
+
+  global.__mount = function () {
+    return step(function () {
+      var app = global.App;
+      if (typeof app !== 'function') throw new Error('应用没有定义 App 组件');
+      root = newInst(app, {}, 0);
+      renderInst(root);
+    });
+  };
+
+  global.__event = function (id, valueJson) {
+    return step(function () {
+      var fn = handlers[id];
+      if (fn) fn(valueJson === undefined ? undefined : JSON.parse(valueJson));
+    });
+  };
+
+  // 宿主办完一个能力调用。Promise 的回调要等宿主执行待办任务时才跑，所以宿主调完这个
+  // 还要调 __settle 收尾。
+  global.__resolve = function (id, ok, json) {
+    var p = pending[id];
+    if (!p) return;
+    delete pending[id];
+    var v = json === undefined ? null : JSON.parse(json);
+    if (ok) p.resolve(v); else p.reject(RucgoError(v.code, v.message));
+  };
+
+  global.__settle = function () { return step(function () {}); };
+
+  global.console = {
+    log: function () { logs.push(['log', Array.prototype.join.call(arguments, ' ')]); },
+    warn: function () { logs.push(['warn', Array.prototype.join.call(arguments, ' ')]); },
+    error: function () { logs.push(['error', Array.prototype.join.call(arguments, ' ')]); }
+  };
+
+  global.h = h;
+  global.Fragment = Fragment;
+  global.useState = useState;
+  global.useMemo = useMemo;
+  global.useCallback = useCallback;
+  global.useRef = useRef;
+  global.useEffect = useEffect;
+  global.VirtualList = VirtualList;
+  global.rucgo = { call: call };
+})(globalThis);
