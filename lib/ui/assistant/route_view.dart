@@ -13,12 +13,12 @@ import '../../agent/places/campus_places.dart';
 import '../../agent/places/location.dart';
 import '../../agent/views.dart';
 import '../../design/components.dart';
-import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/places.dart';
 import 'assistant_labels.dart' show travelModeName;
+import 'place_view.dart' show dimInDark;
 
 const _mapHeight = 160.0;
 
@@ -54,44 +54,55 @@ class _RouteViewState extends ConsumerState<RouteView> {
     final points = transit != null ? transit.plans[_plan.clamp(0, transit.plans.length - 1)].points : path?.points;
     final mode = transit != null ? TravelMode.transit : path!.mode;
 
+    final single = item.paths.length == 1;
     return Container(
       decoration: ShapeDecoration(color: c.surface, shape: rucShape(Radii.card)),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (key != null && points != null && points.length >= 2)
+          // 公交跨半个城，整张图上看不清哪一段坐什么，不放图（同原型）。
+          if (transit == null && key != null && points != null && points.length >= 2)
             _RouteMap(key: ValueKey(points.length ^ points.last.hashCode), apiKey: key, points: points),
           Padding(
-            padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.m),
+            padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.l),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(item.toName, style: t.rowTitle),
                 if (item.fromName case final String from) Text(l10n.routeFrom(from), style: t.rowMeta),
                 if (path != null) ...[
-                  Text(distanceText(path.meters.toDouble()), style: t.rowMeta),
-                  const SizedBox(height: Gap.m),
-                  Wrap(
-                    spacing: Gap.s,
-                    runSpacing: Gap.s,
-                    children: [
-                      for (final (i, p) in item.paths.indexed)
-                        RucChip(
-                          label: '${travelModeName(l10n, p.mode)} ${_minutes(l10n, p.seconds)}',
-                          selected: i == _path,
-                          muted: true,
-                          onPressed: () => setState(() => _path = i),
-                        ),
-                    ],
+                  Text(
+                    single
+                        ? '${travelModeName(l10n, path.mode)} ${_minutes(l10n, path.seconds)}，${distanceText(path.meters.toDouble())}'
+                        : distanceText(path.meters.toDouble()),
+                    style: t.rowMeta,
                   ),
+                  if (!single) ...[
+                    const SizedBox(height: Gap.m),
+                    Wrap(
+                      spacing: Gap.s,
+                      runSpacing: Gap.s,
+                      children: [
+                        for (final (i, p) in item.paths.indexed)
+                          RucChip(
+                            label: '${travelModeName(l10n, p.mode)} ${_minutes(l10n, p.seconds)}',
+                            selected: i == _path,
+                            muted: true,
+                            onPressed: () => setState(() => _path = i),
+                          ),
+                      ],
+                    ),
+                  ],
                 ],
                 if (transit != null) ...[
-                  const SizedBox(height: Gap.xs),
-                  for (final (i, plan) in transit.plans.take(3).indexed)
+                  const SizedBox(height: Gap.s),
+                  for (final (i, plan) in transit.plans.take(3).indexed) ...[
+                    if (i > 0) Divider(height: 0.5, thickness: 0.5, color: c.border),
                     _PlanTile(plan: plan, open: i == _plan, onTap: () => setState(() => _plan = i)),
+                  ],
                 ],
-                const SizedBox(height: Gap.m),
+                SizedBox(height: transit != null ? Gap.s : Gap.m),
                 RucButton(
                   label: l10n.routeNavigate,
                   icon: Icons.navigation_outlined,
@@ -107,7 +118,7 @@ class _RouteViewState extends ConsumerState<RouteView> {
   }
 }
 
-/// 公交的一个方案：用时、票价、步行距离；展开后逐段列出。
+/// 公交的一个方案。收起时一行用时与票价、一行线路色块；展开后是按站排的时间线。
 class _PlanTile extends StatelessWidget {
   const _PlanTile({required this.plan, required this.open, required this.onTap});
 
@@ -120,38 +131,42 @@ class _PlanTile extends StatelessWidget {
     final c = context.colors;
     final t = context.type;
     final l10n = L10n.of(context);
+    final rides = plan.rides.toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         InkWell(
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: Gap.s),
-            child: Row(
+            padding: const EdgeInsets.symmetric(vertical: Gap.m),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(_minutes(l10n, plan.seconds), style: t.rowTitle),
-                      Text(
-                        [
-                          if (plan.fee case final String fee) l10n.routeFee(fee),
-                          l10n.routeWalk(distanceText(plan.walkMeters.toDouble())),
-                          [for (final r in plan.rides) r.line].join('、'),
-                        ].join('　'),
-                        style: t.rowMeta,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
+                Row(
+                  children: [
+                    Expanded(child: Text(_minutes(l10n, plan.seconds), style: t.rowTitle)),
+                    if (plan.fee case final String fee) Text(l10n.routeFee(fee), style: t.rowMeta),
+                  ],
                 ),
-                AnimatedRotation(
-                  turns: open ? 0.25 : 0,
-                  duration: Motion.enter,
-                  curve: Motion.enterCurve,
-                  child: Icon(Icons.chevron_right_rounded, size: 20, color: c.textTertiary),
+                const SizedBox(height: Gap.s),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Wrap(
+                        spacing: Gap.xs,
+                        runSpacing: Gap.xs,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          for (final (i, r) in rides.indexed) ...[
+                            if (i > 0) Icon(Icons.chevron_right_rounded, size: 16, color: c.textTertiary),
+                            _LineBadge(ride: r),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: Gap.s),
+                    Text(l10n.routeWalk(distanceText(plan.walkMeters.toDouble())), style: t.rowMeta),
+                  ],
                 ),
               ],
             ),
@@ -160,16 +175,15 @@ class _PlanTile extends StatelessWidget {
         RucExpand(
           open: open,
           builder: (context) => Padding(
-            padding: const EdgeInsets.only(bottom: Gap.s),
+            padding: const EdgeInsets.only(bottom: Gap.m),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (final leg in plan.legs) _LegRow(leg: leg),
-                if (plan.lastDeparture case final String last)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 30, top: Gap.xs),
-                    child: Text(l10n.routeLast(last), style: t.rowMeta),
-                  ),
+                for (final leg in plan.legs)
+                  switch (leg) {
+                    WalkLeg(:final meters) => _WalkRow(meters: meters),
+                    final RideLeg ride => _RideBlock(ride: ride),
+                  },
               ],
             ),
           ),
@@ -179,48 +193,186 @@ class _PlanTile extends StatelessWidget {
   }
 }
 
-class _LegRow extends StatelessWidget {
-  const _LegRow({required this.leg});
+/// 线路名去掉「地铁」二字：「地铁4号线大兴线」写「4号线大兴线」，色块里放得下。
+String _shortLine(String line) => line.startsWith('地铁') ? line.substring(2) : line;
 
-  final TransitLeg leg;
+/// 北京地铁各线的标准色，按线路名里的关键字认。认不出的（公交）用正文色。
+Color? subwayColor(String line) {
+  const colors = {
+    '大兴机场': Color(0xFF004A9F),
+    '首都机场': Color(0xFFA29BBB),
+    '大兴线': Color(0xFF008E9C),
+    '房山': Color(0xFFE46022),
+    '燕房': Color(0xFFE46022),
+    '亦庄': Color(0xFFE40077),
+    '昌平': Color(0xFFDE82B2),
+    '西郊': Color(0xFFE50619),
+    'S1': Color(0xFFA45A2A),
+    '11号线': Color(0xFFED796B),
+    '12号线': Color(0xFF9C5B2A),
+    '13号线': Color(0xFFD9A500),
+    '14号线': Color(0xFFD5A7A1),
+    '15号线': Color(0xFF5B2C68),
+    '16号线': Color(0xFF76A32E),
+    '17号线': Color(0xFF00A9A9),
+    '19号线': Color(0xFFD6ABC1),
+    '10号线': Color(0xFF009BC0),
+    '1号线': Color(0xFFC23A30),
+    '2号线': Color(0xFF006098),
+    '4号线': Color(0xFF008E9C),
+    '5号线': Color(0xFFA6217F),
+    '6号线': Color(0xFFD29700),
+    '7号线': Color(0xFFF6C582),
+    '8号线': Color(0xFF009B6B),
+    '9号线': Color(0xFF8FC31F),
+  };
+  for (final MapEntry(:key, :value) in colors.entries) {
+    if (line.contains(key)) return value;
+  }
+  return null;
+}
+
+/// 一段车的色块：地铁用线路色，公交用中性底。
+class _LineBadge extends StatelessWidget {
+  const _LineBadge({required this.ride});
+
+  final RideLeg ride;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final color = ride.subway ? subwayColor(ride.line) : null;
+    final light = color == null || color.computeLuminance() > 0.45;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: Gap.s, vertical: 2),
+      decoration: ShapeDecoration(color: color ?? c.surfaceMuted, shape: rucShape(Radii.inner)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(ride.subway ? Icons.subway_outlined : Icons.directions_bus_outlined,
+              size: 14, color: light ? c.textPrimary : Colors.white),
+          const SizedBox(width: 4),
+          Text(
+            _shortLine(ride.line),
+            style: context.type.badge.copyWith(color: light && color == null ? c.textPrimary : (light ? const Color(0xFF161413) : Colors.white)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 时间线左边一栏的宽度：圆点与竖线居中在这里。
+const _rail = 20.0;
+
+/// 换乘之间走的一小段：虚线旁一行字。
+class _WalkRow extends StatelessWidget {
+  const _WalkRow({required this.meters});
+
+  final int meters;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final l10n = L10n.of(context);
+    return SizedBox(
+      height: 28,
+      child: Row(
+        children: [
+          SizedBox(
+            width: _rail,
+            child: Center(child: CustomPaint(size: const Size(2, 28), painter: _Dots(c.textTertiary))),
+          ),
+          const SizedBox(width: Gap.m),
+          Icon(Icons.directions_walk_rounded, size: 14, color: c.textTertiary),
+          const SizedBox(width: 4),
+          Text(l10n.routeWalk(distanceText(meters.toDouble())), style: context.type.rowMeta),
+        ],
+      ),
+    );
+  }
+}
+
+/// 坐一段车：上车站、线路与站数、下车站，左边是线路色的竖线。
+class _RideBlock extends StatelessWidget {
+  const _RideBlock({required this.ride});
+
+  final RideLeg ride;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = context.type;
     final l10n = L10n.of(context);
-    final (icon, title, meta) = switch (leg) {
-      WalkLeg(:final meters) => (Icons.directions_walk_rounded, l10n.routeWalk(distanceText(meters.toDouble())), null),
-      RideLeg(:final subway, :final line, :final from, :final to, :final stops, :final entrance, :final exit) => (
-          subway ? Icons.subway_outlined : Icons.directions_bus_outlined,
-          line,
-          [
-            l10n.routeStops(from, to, stops),
-            if (entrance != null) l10n.routeEntrance(entrance),
-            if (exit != null) l10n.routeExit(exit),
-          ].join('，'),
-        ),
-    };
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: Gap.xs),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 18, color: c.textSecondary),
-          const SizedBox(width: Gap.m),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: t.body),
-                if (meta != null) Text(meta, style: t.rowMeta),
-              ],
+    final color = (ride.subway ? subwayColor(ride.line) : null) ?? c.textSecondary;
+    Widget stop(String name, String? door) => Row(
+          children: [
+            SizedBox(
+              width: _rail,
+              child: Center(
+                child: Container(
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    color: c.surface,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: color, width: 2.5),
+                  ),
+                ),
+              ),
             ),
+            const SizedBox(width: Gap.m),
+            Expanded(child: Text(name, style: t.rowTitle)),
+            if (door != null) Text(door, style: t.rowMeta),
+          ],
+        );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        stop(ride.from, ride.entrance == null ? null : l10n.routeEntrance(ride.entrance!)),
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(width: _rail, child: Center(child: Container(width: 4, color: color))),
+              const SizedBox(width: Gap.m),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: Gap.s),
+                  child: Text(
+                    [
+                      if (ride.toward case final String to) l10n.routeToward(_shortLine(ride.line), to) else _shortLine(ride.line),
+                      l10n.routeStopCount(ride.stops),
+                      if (ride.lastAt case final String last) l10n.routeLast(last),
+                    ].join('　'),
+                    style: t.rowMeta,
+                  ),
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
+        ),
+        stop(ride.to, ride.exit == null ? null : l10n.routeExit(ride.exit!)),
+      ],
     );
   }
+}
+
+class _Dots extends CustomPainter {
+  const _Dots(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = color;
+    for (var y = 3.0; y < size.height; y += 6) {
+      canvas.drawCircle(Offset(size.width / 2, y), 1.2, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Dots old) => old.color != color;
 }
 
 /// 画着路线的静态地图，取不到就不显示。
@@ -243,7 +395,7 @@ class _RouteMap extends StatelessWidget {
         gaplessPlayback: true,
         frameBuilder: (context, child, frame, sync) => SizedBox(
           height: _mapHeight,
-          child: RucSwitcher(child: frame == null ? ColoredBox(key: const ValueKey(0), color: c.surfaceMuted) : child),
+          child: RucSwitcher(child: frame == null ? ColoredBox(key: const ValueKey(0), color: c.surfaceMuted) : dimInDark(context, child)),
         ),
         errorBuilder: (_, _, _) => const SizedBox.shrink(),
       );

@@ -1396,6 +1396,8 @@
   "weatherWeekday": "{date}",
   "weatherHumidity": "Humidity {value}%",
   "weatherTurns": "{day}, then {night}",
+  "routeToward": "{line} toward {to}",
+  "routeStopCount": "{stops} stops",
   "locationOff": "Location access is off",
   "locationOpenSettings": "Open Settings",
   "assistantStepNearHere": "Sorted by distance from you",

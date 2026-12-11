@@ -215,4 +215,12 @@ void main() {
       expect(out.location, LocationUse.from);
     });
   });
+
+  test('路线图取景按高德实测的级别', () {
+    int zoom(List<LngLat> points) => int.parse(amapRouteMap('k', points, width: 335, height: 160).queryParameters['zoom']!);
+    // 品园到立德楼一带，东西约 870 米。
+    expect(zoom(const [LngLat(116.309453, 39.968455), LngLat(116.319679, 39.96954)]), 14);
+    // 东门到北京西站，南北约 8 公里。
+    expect(zoom(const [LngLat(116.319519, 39.969723), LngLat(116.326175, 39.894706)]), 9);
+  });
 }
