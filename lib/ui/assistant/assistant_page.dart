@@ -11,6 +11,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import '../../agent/agent_loop.dart' show AgentLimit;
 import '../../agent/citations.dart';
 import '../../agent/followups.dart';
+import '../../agent/results.dart';
 import '../../agent/views.dart';
 import '../../design/components.dart';
 import '../../design/floating.dart';
@@ -1042,10 +1043,9 @@ class _Reply extends StatelessWidget {
       streaming: reply.status != ReplyStatus.done,
     );
     final citations = Citations.of(text, (id) => known[id], also: layout.sources);
-    // 一个组件都没有时照旧：文字连成整段（入口仍排在写它的地方），下方放结果卡。有
-    // 组件时文字与组件按模型写的先后排，组件一写完就出来；带操作而没摆进去的接在最
-    // 后，与结果卡一样等答完。回退时也用拆过的文字：流式里还没写完的半截标签行不露
-    // 出来。
+    // 一个组件都没有时文字连成整段（入口仍排在写它的地方）。有组件时文字与组件按模型
+    // 写的先后排，组件一写完就出来。带操作而没摆进去的都接在最后，等答完再出来。连成
+    // 整段时也用拆过的文字：流式里还没写完的半截标签行不露出来。
     final parts = layout.fallback ? _joinText(layout.parts) : layout.parts;
     final lastText = parts.lastIndexWhere((p) => p is TextPart);
     return Column(
@@ -1092,7 +1092,7 @@ class _Reply extends StatelessWidget {
                 ),
               ),
           },
-        if (!running && !layout.fallback)
+        if (!running)
           for (final (i, item) in layout.trailing.indexed)
             _Appear(
               key: ValueKey('trailing$i'),
@@ -1110,9 +1110,10 @@ class _Reply extends StatelessWidget {
               child: _AskOptions(ask: ask, onAnswer: onAnswer, onOther: onOther),
             ),
           ),
-        // 结果卡等这一问答完再出来：一边打字一边往下插卡片，正文会被顶得乱跳。
-        if (!running && layout.fallback)
-          for (final (i, card) in cards.indexed)
+        // 只读的结果卡不再自动接在下面，放什么由模型用组件决定。没有对应组件、又带按钮的
+        // 卡（位置权限、任务待确认）照旧接在最后；等答完再出来，免得正文被顶得乱跳。
+        if (!running)
+          for (final (i, card) in cards.where(_standalone).indexed)
             _Appear(
               key: ValueKey('card$i'),
               child: Padding(
@@ -1292,3 +1293,20 @@ class _Appear extends StatelessWidget {
   }
 }
 
+/// 没有对应组件、又带按钮的卡：模型放不进组件，答完接在最后。
+bool _standalone(AssistantCard card) => switch (card) {
+      LocationOffCard() || TaskConfirmCard() => true,
+      CoursesCard() ||
+      GradesCard() ||
+      BalanceCard() ||
+      SpaceBookedCard() ||
+      PendingBookingCard() ||
+      PendingActionCard() ||
+      ActionResultCard() ||
+      DeclarationCard() ||
+      CancelBookingCard() ||
+      RepairFillCard() ||
+      TaskCard() ||
+      HallFillCard() =>
+        false,
+    };
