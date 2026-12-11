@@ -19,6 +19,10 @@ abstract final class DebugRender {
   /// 打开助手时底下那页的缩小与压暗。关掉时底下那页不动。
   static final recede = ValueNotifier(true);
 
+  /// 上面那项里只关缩小（压暗照旧）、只关压暗（缩小照旧）。
+  static final recedeScale = ValueNotifier(true);
+  static final recedeDim = ValueNotifier(true);
+
   /// 同一组玻璃各算各的磨砂、助手页的玻璃编组共用一次读取。关掉时回到改之前。
   static final glassSharing = ValueNotifier(true);
 }

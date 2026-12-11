@@ -282,7 +282,7 @@ class RucRevealRoute<T> extends PageRoute<T> {
       animation: secondaryAnimation,
       builder: (context, child) {
         final t = _paced(secondaryAnimation);
-        final scale = 1 - (1 - _revealScale) * t;
+        final scale = DebugRender.recedeScale.value ? 1 - (1 - _revealScale) * t : 1.0;
         return Stack(
           fit: StackFit.passthrough,
           children: [
@@ -295,7 +295,11 @@ class RucRevealRoute<T> extends PageRoute<T> {
             ),
             Positioned.fill(
               child: IgnorePointer(
-                child: ColoredBox(color: Colors.black.withValues(alpha: (dark ? _dimDark : _dimLight) * t)),
+                child: ColoredBox(
+                  color: Colors.black.withValues(
+                    alpha: DebugRender.recedeDim.value ? (dark ? _dimDark : _dimLight) * t : 0,
+                  ),
+                ),
               ),
             ),
           ],

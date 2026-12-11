@@ -30,10 +30,12 @@ class _Config {
     this.sharing = true,
     this.clip = true,
     this.recede = true,
+    this.scale = true,
+    this.dim = true,
   });
 
   final String name;
-  final bool blur, premium, ghost, sharing, clip, recede;
+  final bool blur, premium, ghost, sharing, clip, recede, scale, dim;
 
   void apply() {
     DebugRender.blur.value = blur;
@@ -42,6 +44,8 @@ class _Config {
     DebugRender.glassSharing.value = sharing;
     DebugRender.revealClip.value = clip;
     DebugRender.recede.value = recede;
+    DebugRender.recedeScale.value = scale;
+    DebugRender.recedeDim.value = dim;
     GlassBackdropGroup.distinctFilters = sharing;
     void repaint(RenderObject o) {
       o.markNeedsPaint();
@@ -82,13 +86,15 @@ class FrameBench extends ChangeNotifier {
 
   // 关幻影、关模糊、关共用在模拟器上两遍都和默认没有差别（2026-12-11），换成看
   // 打开助手那段转场本身的几项。
+  // 第二组（462d39b）：关掉底下那页的缩小压暗，打开助手从 17-18ms 降到 3.5-4ms，
+  // 圆形裁切无关。这一组拆开缩小和压暗，再看缩小时玻璃和模糊占多少。
   static const _configs = [
     _Config('默认'),
-    _Config('关高画质', premium: false),
-    _Config('关圆形裁切', clip: false),
+    _Config('只关缩小', scale: false),
+    _Config('只关压暗', dim: false),
+    _Config('缩小但关玻璃模糊', premium: false, blur: false),
     _Config('关缩小压暗', recede: false),
-    _Config('裁切缩小都关', clip: false, recede: false),
-    _Config('全关', blur: false, premium: false, clip: false, recede: false),
+    _Config('全关', blur: false, premium: false, recede: false),
   ];
   static const _rounds = 3;
 
@@ -140,6 +146,8 @@ class FrameBench extends ChangeNotifier {
       sharing: DebugRender.glassSharing.value,
       clip: DebugRender.revealClip.value,
       recede: DebugRender.recede.value,
+      scale: DebugRender.recedeScale.value,
+      dim: DebugRender.recedeDim.value,
     );
     d.navigator.popUntil((r) => r.isFirst);
     SchedulerBinding.instance.addTimingsCallback(_onTimings);
