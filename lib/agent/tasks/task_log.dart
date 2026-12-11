@@ -66,11 +66,15 @@ sealed class TaskLogEntry {
             final Map<String, dynamic> a => (question: a['question'] as String, options: (a['options'] as List).cast<String>()),
             _ => null,
           },
+          groups: (json['groups'] as List?)?.cast<int>(),
+          reply: json['reply'] as Map<String, dynamic>?,
         ),
       'cards' => ChatCardsEntry(
           at,
           of: DateTime.parse(json['of'] as String),
           cards: [for (final c in json['cards'] as List) cardSnapshotFromJson(c as Map<String, dynamic>)],
+          groups: (json['groups'] as List?)?.cast<int>(),
+          acted: (json['acted'] as List?)?.cast<String>(),
         ),
       'title' => ChatTitleEntry(at, json['title'] as String),
       final other => throw FormatException('不认识的任务记录：$other'),
@@ -205,6 +209,8 @@ class ChatTurnEntry extends TaskLogEntry {
     this.asked,
     this.headline,
     this.ask,
+    this.groups,
+    this.reply,
   });
 
   /// 用户的原话。
@@ -228,6 +234,14 @@ class ChatTurnEntry extends TaskLogEntry {
   /// 这一问停在 Remi 的提问上：问题与选项。重开后还能接着答。
   final ({String question, List<String> options})? ask;
 
+  /// [cards] 按放出它们的卡分组，每组几张（只供看的卡为 0）。与 [reply] 一起写；
+  /// 以前的记录没有。
+  final List<int>? groups;
+
+  /// 这一问当时在界面上的完整样子（过程、思考、回答原文、组件引用的数据），重开时照
+  /// 它原样画，见 `state/reply_archive.dart`。以前的记录没有，只能按上面几项简画。
+  final Map<String, dynamic>? reply;
+
   @override
   Map<String, Object?> body() => {
         'kind': 'turn',
@@ -239,6 +253,8 @@ class ChatTurnEntry extends TaskLogEntry {
         'cards': [for (final c in cards) cardSnapshotToJson(c)],
         'status': status.name,
         if (ask case (:final question, :final options)) 'ask': {'question': question, 'options': options},
+        'groups': ?groups,
+        'reply': ?reply,
       };
 }
 
@@ -248,16 +264,24 @@ enum ChatTurnStatus { done, stopped, failed }
 /// [of] 是那一问的 [ChatTurnEntry.at]。
 @immutable
 class ChatCardsEntry extends TaskLogEntry {
-  const ChatCardsEntry(super.at, {required this.of, required this.cards});
+  const ChatCardsEntry(super.at, {required this.of, required this.cards, this.groups, this.acted});
 
   final DateTime of;
   final List<CardSnapshot> cards;
+
+  /// 同 [ChatTurnEntry.groups]。
+  final List<int>? groups;
+
+  /// 那一问过程后面接着的、用户在卡片上做成的几步（`CardActionKind` 的名字），全部。
+  final List<String>? acted;
 
   @override
   Map<String, Object?> body() => {
         'kind': 'cards',
         'of': of.toIso8601String(),
         'cards': [for (final c in cards) cardSnapshotToJson(c)],
+        'groups': ?groups,
+        'acted': ?acted,
       };
 }
 

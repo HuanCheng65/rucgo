@@ -75,6 +75,7 @@ class ViewComponent extends StatelessWidget {
         ActionResultItem(:final card) => ActionResultView(card),
         RepairFillItem(:final card) => RepairFillView(card),
         TaskItem(:final card) => TaskCardView(card),
+        ConfirmItem(:final card) => TaskConfirmView(card),
         final FigureItem figure => FigureView(item: figure, title: part.items.length == 1 ? part.title : null),
         final PlaceItem place when part.items.length == 1 => PlaceView(item: place),
         final RouteItem route => RouteView(item: route),
@@ -231,6 +232,7 @@ class ItemRow extends ConsumerWidget {
       ActionResultItem() ||
       RepairFillItem() ||
       TaskItem() ||
+      ConfirmItem() ||
       RouteItem() ||
       WeatherItem() ||
       FigureItem() =>

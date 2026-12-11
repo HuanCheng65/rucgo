@@ -399,6 +399,16 @@ class RepairFillItem extends ViewItem {
   bool get acts => true;
 }
 
+/// 重开的旧对话里一张待确认卡（已过期、已办或暂不办理），见 `reply_archive.dart`。
+class ConfirmItem extends ViewItem {
+  const ConfirmItem(this.card);
+
+  final TaskConfirmCard card;
+
+  @override
+  bool get acts => true;
+}
+
 /// 等用户按「取消预约」的一条预约。
 class CancelItem extends ViewItem {
   const CancelItem(this.card);
@@ -701,6 +711,7 @@ Object _identity(ViewItem item) => switch (item) {
       RepairFillItem(:final card) => card.filling,
       TaskItem(:final card) => card.handle,
       ActionResultItem(:final card) => card.result,
+      ConfirmItem(:final card) => card.confirm,
       _ => item,
     };
 
