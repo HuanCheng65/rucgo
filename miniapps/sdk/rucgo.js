@@ -10,12 +10,17 @@ export const store = {
   keys: () => call('store.keys@1'),
 };
 
+// actions：通知上的按钮 [{ id, label }]，最多三个。点了会打开应用，id 交给 onNotificationAction。
 export const notify = {
-  send: (title, body, key) => call('notify.send@1', { title, body, key }),
-  pin: (key, title, body) => call('notify.pin@1', { key, title, body }),
-  schedule: (key, at, title, body) => call('notify.schedule@1', { key, at: at instanceof Date ? at.toISOString() : at, title, body }),
+  send: (title, body, key, actions) => call('notify.send@1', { title, body, key, actions }),
+  pin: (key, title, body, actions) => call('notify.pin@1', { key, title, body, actions }),
+  schedule: (key, at, title, body, actions) =>
+    call('notify.schedule@1', { key, at: at instanceof Date ? at.toISOString() : at, title, body, actions }),
   cancel: (key) => call('notify.cancel@1', { key }),
 };
+
+/** 注册通知按钮的处理，返回注销函数。注册之前点的按钮会排着，注册时补交。 */
+export const onNotificationAction = (fn) => globalThis.rucgo.onNotificationAction(fn);
 
 export const sms = {
   list: ({ since, contains, limit } = {}) =>

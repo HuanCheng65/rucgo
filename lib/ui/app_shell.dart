@@ -241,8 +241,8 @@ class _AppShellState extends ConsumerState<AppShell>
     }
 
     switch (target) {
-      case OpenMiniApp(:final caller):
-        if (miniAppByCaller(caller) case final app?) unawaited(openMiniApp(context, app));
+      case OpenMiniApp(:final caller, :final action):
+        if (miniAppByCaller(caller) case final app?) unawaited(openMiniApp(context, app, action: action));
       case OpenTimetable():
         tab(1);
       case OpenCard():

@@ -92,6 +92,12 @@ class MiniAppHost extends ChangeNotifier {
     return host;
   }
 
+  /// 用户点了这个应用通知上的按钮。
+  void action(String id) {
+    if (_error != null) return;
+    _worker?.send(('action', id));
+  }
+
   /// 用户操作或列表要行。
   void event(int handler, [Object? value]) {
     if (_error != null) return;
@@ -188,6 +194,8 @@ void _work((SendPort, String, String) args) {
         step('__mount()');
       case ('event', final int id, final String? value):
         step(value == null ? '__event($id)' : '__event($id, ${jsonEncode(value)})');
+      case ('action', final String id):
+        step('__action(${jsonEncode(id)})');
       case ('resolve', final int id, final bool ok, final String json):
         final r = js.evaluate('__resolve($id, $ok, ${jsonEncode(json)})');
         if (r.isError) {

@@ -1,6 +1,8 @@
 /// 一个迷你应用的整页：起引擎、挂载、照界面树画，关页时关引擎。
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../design/components.dart';
@@ -17,7 +19,15 @@ class MiniAppView extends StatefulWidget {
     this.title = '',
     this.onAskRemi,
     this.onLog,
+    this.action,
+    this.actions,
   });
+
+  /// 从通知按钮打开时按钮的编号，挂载后交给应用。
+  final String? action;
+
+  /// 开着时又点了通知按钮。
+  final Stream<String>? actions;
 
   /// assets/miniapp/runtime.js 的内容。
   final String runtime;
@@ -60,13 +70,18 @@ class _MiniAppViewState extends State<MiniAppView> {
       return;
     }
     host.addListener(_changed);
+    if (widget.action case final action?) host.action(action);
+    _sub = widget.actions?.listen(host.action);
     setState(() => _host = host);
   }
 
   void _changed() => setState(() {});
 
+  StreamSubscription<String>? _sub;
+
   @override
   void dispose() {
+    unawaited(_sub?.cancel());
     _host
       ?..removeListener(_changed)
       ..dispose();

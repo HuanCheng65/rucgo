@@ -1,8 +1,11 @@
-// 取快递：读取件短信，把取件码放在手边（常驻通知），快到期时提醒，取了自动消。
+// 取快递：读取件短信，把取件码放在手边（常驻通知），快到期时提醒。
 // 2026-12-11 Echo 定：不按下课时间提醒，只按截止时间；第一版不用定位。
-import { store, notify, sms, clipboard } from '../sdk/rucgo.js';
+// 取完一般不会再来短信（Echo），所以「已取」主要靠人点：通知上直接有按钮；忘了点的，
+// 过了截止时间一天、或没有截止时间放了 7 天，自动收进历史。少数快递柜会发「已取出」，照样认。
+import { store, notify, sms, clipboard, onNotificationAction } from '../sdk/rucgo.js';
 import { Page, Section, Row, Chips, Button, Message, Toggle, Field, Stack, Box, Text, Spacer, Menu } from '../sdk/ui.js';
 import { parseSms, KEYWORDS } from './parse.js';
+import { archiveStale, pinActions, applyAction } from './logic.js';
 
 const DEFAULTS = { pin: true, remindAt: '18:00' };
 
@@ -58,13 +61,16 @@ async function syncNotifications(parcels, settings) {
   const todo = parcels.filter((p) => p.status === 'todo');
   if (settings.pin && todo.length) {
     await notify.pin('codes', todo.length === 1 ? todo[0].code : `${todo.length} 件待取`,
-      todo.map((p) => [p.code, p.station].filter(Boolean).join('  ')).join('\n'));
+      todo.map((p) => [p.code, p.station].filter(Boolean).join('  ')).join('\n'), pinActions(todo));
   } else {
     await notify.cancel('codes');
   }
   for (const p of parcels) {
     const at = p.status === 'todo' && p.deadline ? remindTime(p.deadline, settings.remindAt) : null;
-    if (at) await notify.schedule('due-' + p.id, at, `${p.code} ${dueLabel(p.deadline, at)}取`, p.station || '');
+    if (at) {
+      await notify.schedule('due-' + p.id, at, `${p.code} ${dueLabel(p.deadline, at)}取`, p.station || '',
+        [{ id: 'done:' + p.id, label: '已取' }]);
+    }
     else await notify.cancel('due-' + p.id);
   }
 }
@@ -89,21 +95,34 @@ export default function App() {
         store.get('parcels'), store.get('settings'), store.get('scannedAt')]);
       const s = { ...DEFAULTS, ...(savedSettings || {}) };
       setSettings(s);
-      let list = saved || [];
+      let list = archiveStale(saved || []);
       setParcels(list);
       try {
         const now = new Date().toISOString();
         // 第一次只看最近 14 天的。
         const since = scannedAt || new Date(Date.now() - 14 * 86400e3).toISOString();
         const messages = await sms.list({ since, contains: KEYWORDS, limit: 100 });
-        list = merge(list, messages);
+        list = archiveStale(merge(list, messages));
         store.set('scannedAt', now);
         save(list, s);
       } catch (e) {
         setProblem(e.code);
+        save(list, s);
       }
     })();
   }, []);
+
+  // 通知上的按钮。读完存储才注册，之前点的运行时会排着。
+  const latest = useRef(null);
+  latest.current = { parcels, settings };
+  const loaded = parcels !== null;
+  useEffect(() => {
+    if (!loaded) return undefined;
+    return onNotificationAction((id) => {
+      const { parcels: list, settings: s } = latest.current;
+      save(applyAction(list, id), s);
+    });
+  }, [loaded]);
 
   if (parcels === null) return <Page title="取快递" />;
 
@@ -116,7 +135,10 @@ export default function App() {
 
   const mark = (p, status) => {
     setOpen(null);
-    save(parcels.map((q) => q.id === p.id ? { ...q, status, doneAt: new Date().toISOString() } : q), settings);
+    const now = new Date().toISOString();
+    // 放回待取的重新算 7 天，免得下次打开又被收走。
+    const back = status === 'todo' ? { arrivedAt: now, deadline: p.deadline && p.deadline > now ? p.deadline : null } : {};
+    save(parcels.map((q) => q.id === p.id ? { ...q, ...back, status, doneAt: now } : q), settings);
   };
   const remove = (p) => {
     setOpen(null);
@@ -153,13 +175,13 @@ export default function App() {
       )}
       <Chips value={tab} onChange={setTab} options={[
         { value: 'todo', label: todo.length ? `待取 ${todo.length}` : '待取' },
-        { value: 'done', label: '已取' },
+        { value: 'done', label: '历史' },
       ]} />
       {shown.length > 0 && (
         <Section>
           {shown.map((p) => [
             <Row key={p.id} title={p.code}
-              meta={[p.station, p.status === 'todo' ? dueLabel(p.deadline) : p.status === 'returned' ? '已退回' : null]
+              meta={[p.station, p.status === 'todo' ? dueLabel(p.deadline) : p.status === 'returned' ? '已退回' : p.status === 'stale' ? '过期' : null]
                 .filter(Boolean).join('  ')}
               badge={p.status === 'todo' && p.deadline && dayDiff(new Date(p.deadline), new Date()) <= 0 ? '急' : null}
               onPress={() => setOpen(open === p.id ? null : p.id)} />,
@@ -167,7 +189,7 @@ export default function App() {
               <Stack key={p.id + '-act'} dir="row" gap="s" pad="m">
                 {p.status === 'todo'
                   ? <Button primary flex={1} onPress={() => mark(p, 'done')}>已取</Button>
-                  : <Button flex={1} onPress={() => mark(p, 'todo')}>还没取</Button>}
+                  : <Button flex={1} onPress={() => mark(p, 'todo')}>放回待取</Button>}
                 <Button flex={1} onPress={() => clipboard.write(p.code)}>复制</Button>
                 <Menu items={[{ label: '删除', icon: 'delete', destructive: true, onPress: () => remove(p) }]} />
               </Stack>
@@ -176,7 +198,7 @@ export default function App() {
         </Section>
       )}
       {shown.length === 0 && problem === null && (
-        <Message kind="empty" text={tab === 'todo' ? '没有待取的快递' : '还没有取过的'} />
+        <Message kind="empty" text={tab === 'todo' ? '没有待取的快递' : '还没有记录'} />
       )}
       {problem === 'declined' && (
         <Message kind="error" text="没有读短信的权限" detail="可以把取件短信粘贴到下面" />
