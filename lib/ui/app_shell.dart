@@ -118,6 +118,7 @@ class _AppShellState extends ConsumerState<AppShell>
   void initState() {
     super.initState();
     DebugRender.premiumGlass.addListener(_onDebugRender);
+    DebugRender.frostGhost.addListener(_onDebugRender);
     final taps = ref.read(reminderTapsProvider);
     _taps = taps.taps.listen(_openReminder);
     _widgetTaps = HomeWidget.widgetClicked.listen(_openWidget);
@@ -167,6 +168,7 @@ class _AppShellState extends ConsumerState<AppShell>
   @override
   void dispose() {
     DebugRender.premiumGlass.removeListener(_onDebugRender);
+    DebugRender.frostGhost.removeListener(_onDebugRender);
     _taps.cancel();
     _widgetTaps.cancel();
     _foregroundRefresh.stop();
@@ -475,6 +477,7 @@ class _AppShellState extends ConsumerState<AppShell>
             onOpen: ({bool listen = false}) => _openAssistant(listen: listen),
             tabBar: GlassTabBar.bottom(
               quality: DebugRender.premiumGlass.value ? null : GlassQuality.standard,
+              settings: DebugRender.frostGhost.value ? null : floatingGlassSettings(context),
               selectedIndex: _index,
               // 点下就报，点的是当前那个也报：再点一次回顶部靠的就是它。
               onTabSelected: _select,

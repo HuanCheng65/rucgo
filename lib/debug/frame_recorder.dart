@@ -23,6 +23,7 @@ class FrameRecorder extends ChangeNotifier {
   static final _switches = [
     ('渐进模糊', DebugRender.blur),
     ('高画质玻璃', DebugRender.premiumGlass),
+    ('玻璃幻影', DebugRender.frostGhost),
     ('玻璃共用', DebugRender.glassSharing),
   ];
 
