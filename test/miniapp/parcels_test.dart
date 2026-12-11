@@ -11,10 +11,13 @@ import 'package:rucgo/capabilities/capability.dart';
 import 'package:rucgo/capabilities/device/sms.dart';
 import 'package:rucgo/capabilities/general/notify.dart';
 import 'package:rucgo/capabilities/general/store.dart';
+import 'package:rucgo/capabilities/general/tile.dart';
 import 'package:rucgo/capabilities/registry.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/miniapp/app_view.dart';
 import 'package:rucgo/miniapp/apps.dart';
+import 'package:rucgo/miniapp/tile_view.dart';
+import 'package:rucgo/ui/today/tiles/tile_surface.dart';
 
 final _shots = Platform.environment['MINIAPP_SHOTS'];
 
@@ -139,6 +142,34 @@ Future<void> _settle(WidgetTester tester) async {
   }
 }
 
+/// 把存下来的磁贴按 1×1、2×1、2×2、4×2 排在一起截一张。
+Future<void> _tiles(WidgetTester tester, PublishedTile tile, String name) async {
+  const cell = 80.0, gap = 10.0;
+  Widget one(int w, int h) => SizedBox(
+        width: cell * w + gap * (w - 1),
+        height: cell * h + gap * (h - 1),
+        child: TileLevelScope(
+          level: miniTileLevel(tile.forSize(w, h)),
+          child: MiniAppTileView(extent: TileExtent(w, h), tree: tile.forSize(w, h)!, onAction: (_) {}),
+        ),
+      );
+  await tester.pumpWidget(RepaintBoundary(
+    key: const ValueKey('shot'),
+    child: MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: rucTheme(Brightness.light),
+      home: Scaffold(
+        body: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Wrap(spacing: gap, runSpacing: gap, children: [one(1, 1), one(2, 1), one(2, 2), one(4, 2)]),
+        ),
+      ),
+    ),
+  ));
+  await tester.pump();
+  await _shot(tester, name);
+}
+
 void main() {
   testWidgets('读短信、置顶取件码、标记已取', (tester) async {
     await tester.runAsync(_fonts);
@@ -149,6 +180,7 @@ void main() {
       ...storeCapabilities(CallerStores(() async => dir!)),
       ...notifyCapabilities(notifier),
       ...smsCapabilities(_Inbox()),
+      ...tileCapabilities(TileStore(() async => dir!)),
       Capability(
         name: 'device.clipboard.write',
         version: 1,
@@ -159,13 +191,12 @@ void main() {
       ),
     ]);
     final caller = _Caller();
-    final actions = StreamController<String>();
+    final actions = StreamController<String>.broadcast();
     addTearDown(actions.close);
     tester.view.physicalSize = const Size(390 * 2, 844 * 2);
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      RepaintBoundary(
+    final view = RepaintBoundary(
         key: const ValueKey('shot'),
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
@@ -179,8 +210,8 @@ void main() {
             actions: actions.stream,
           ),
         ),
-      ),
-    );
+      );
+    await tester.pumpWidget(view);
     await _settle(tester);
 
     // 3-1-0442 到了又取了，剩两件；先到期的丰巢排在最上面。
@@ -192,6 +223,18 @@ void main() {
     expect(notifier.scheduled, hasLength(1));
     expect(notifier.buttons[notificationId('app:parcels', 'due-sms2')], ['due-sms2#0 已取']);
     await _shot(tester, 'parcels');
+
+    // 磁贴：每种尺寸各一份，存下来；先到期的那件在最上面。
+    PublishedTile? published;
+    for (var i = 0; i < 20 && published == null; i++) {
+      await _settle(tester);
+      published = await tester.runAsync<PublishedTile?>(() => TileStore(() async => dir!).read('app:parcels'));
+    }
+    expect(published!.sizes.keys, containsAll(['1x1', '2x1', '2x2', '4x2']));
+    await _tiles(tester, published, 'tiles-two');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(view);
+    await _settle(tester);
 
     // 左滑一点停在露出「已取」的位置，点它。
     await tester.drag(find.text('6-2-3017').last, const Offset(-80, 0));

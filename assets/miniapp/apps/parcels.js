@@ -75,8 +75,8 @@ var __app = (() => {
     /** d 那天的某个钟点：days.at(deadline, '18:00')。 */
     at(d, hhmm) {
       const day = asDate(d);
-      const [h3, m] = hhmm.split(":").map(Number);
-      return new Date(day.getFullYear(), day.getMonth(), day.getDate(), h3, m);
+      const [h2, m] = hhmm.split(":").map(Number);
+      return new Date(day.getFullYear(), day.getMonth(), day.getDate(), h2, m);
     }
   };
   var by = (key) => (a, b) => {
@@ -245,14 +245,73 @@ var __app = (() => {
     for (const id of Object.keys(sentNotifications)) if (!(id in next)) delete sentNotifications[id];
     for (const [id, sig] of Object.entries(next)) if (sentNotifications[id] !== sig) sentNotifications[id] = sig;
   }
+  var TILE_SIZES = [1, 2, 3, 4].flatMap((w) => [1, 2].map((h2) => ({ w, h: h2 })));
+  var tileFn = null;
+  var tileDirty = true;
+  var tileButtons = {};
+  var publishedTile = persisted("$tile", { sig: "" });
+  function tile(fn) {
+    tileFn = fn;
+    tileDirty = true;
+  }
+  function expand(el, buttons) {
+    if (el == null || el === false || el === true) return [];
+    if (Array.isArray(el)) return el.flatMap((x) => expand(x, buttons));
+    if (typeof el === "string" || typeof el === "number") return [{ t: "Text", p: { text: String(el) }, c: [] }];
+    if (typeof el.type === "function") {
+      const props = el.children.length ? { ...el.props, children: el.children } : el.props;
+      return expand(el.type(props), buttons);
+    }
+    const p = {};
+    for (const [k, v] of Object.entries(el.props ?? {})) {
+      if (k === "children" || v === void 0) continue;
+      if (typeof v === "function") {
+        if (k === "onPress") {
+          const id = `tile#${Object.keys(buttons).length}`;
+          buttons[id] = v;
+          p.action = id;
+        }
+        continue;
+      }
+      p[k] = v;
+    }
+    return [{ t: el.type, p, c: expand(el.children, buttons) }];
+  }
+  function reconcileTile() {
+    if (!tileFn || !tileDirty || rt.suspended()) return;
+    const buttons = {};
+    let sizes;
+    try {
+      tileDirty = false;
+      sizes = rt.observe(() => {
+        const out = {};
+        for (const size of TILE_SIZES) {
+          const [tree] = expand(tileFn(size), buttons);
+          if (tree) out[`${size.w}x${size.h}`] = tree;
+        }
+        return out;
+      }, () => tileDirty = true);
+    } catch (e) {
+      if (e && typeof e.then === "function") {
+        tileDirty = true;
+        return;
+      }
+      throw e;
+    }
+    tileButtons = buttons;
+    const sig = JSON.stringify(sizes);
+    if (sig === publishedTile.sig) return;
+    publishedTile.sig = sig;
+    call("tile.publish@1", { sizes });
+  }
   rt.onNotificationAction((id) => pendingActions.push({ id, tries: 0 }));
   function runActions() {
-    if (!pendingActions.length || rt.suspended() || notificationsDirty) return;
+    if (!pendingActions.length || rt.suspended() || notificationsDirty || tileFn && tileDirty) return;
     const left = [];
     for (const a of pendingActions) {
       const [id, i] = a.id.split("#");
-      const action = current[id]?.actions?.[Number(i)];
-      if (action) action.onPress();
+      const action = id === "tile" ? { onPress: tileButtons[a.id] } : current[id]?.actions?.[Number(i)];
+      if (action?.onPress) action.onPress();
       else if (++a.tries < 20) left.push(a);
     }
     pendingActions = left;
@@ -271,45 +330,47 @@ var __app = (() => {
         scanSms();
       }
       reconcile();
+      reconcileTile();
       runActions();
       reconcile();
+      reconcileTile();
     }
     for (const [key, data] of unsaved) store.set(key, data());
     unsaved.clear();
   });
 
   // sdk/ui.ts
-  var { h: h2 } = globalThis;
+  var { h } = globalThis;
   var native = (name) => name;
   var press = ({ to, ...p }) => to ? { ...p, onPress: () => open(to) } : p;
   function Page({ actions, children, ...props }) {
-    return h2("Page", { ...props, actions: actions?.map(press) }, children);
+    return h("Page", { ...props, actions: actions?.map(press) }, children);
   }
   function Section({ empty, onMove, children, ...props }) {
     const kids = [].concat(children ?? []).flat(Infinity).filter((c) => c != null && c !== false && c !== true);
-    if (kids.length === 0) return empty ? h2("Message", { kind: "empty", text: empty }) : null;
-    return h2("Section", { ...props, onMove: onMove && (([from, to]) => onMove(from, to)) }, kids);
+    if (kids.length === 0) return empty ? h("Message", { kind: "empty", text: empty }) : null;
+    return h("Section", { ...props, onMove: onMove && (([from, to]) => onMove(from, to)) }, kids);
   }
   function Row({ meta, expanded, children, ...props }) {
-    const row = h2("Row", { ...press(props), meta: Array.isArray(meta) ? meta.filter(Boolean).join("  ") || void 0 : meta });
+    const row = h("Row", { ...press(props), meta: Array.isArray(meta) ? meta.filter(Boolean).join("  ") || void 0 : meta });
     const kids = [].concat(children ?? []).flat(Infinity);
     if (!expanded || kids.length === 0) return row;
     const actions = kids.map((c) => c && c.type === Button && c.props.flex === void 0 ? { ...c, props: { ...c.props, flex: 1 } } : c);
-    return h2("Stack", { gap: "s" }, row, h2("Stack", { dir: "row", gap: "s", pad: "m" }, actions));
+    return h("Stack", { gap: "s" }, row, h("Stack", { dir: "row", gap: "s", pad: "m" }, actions));
   }
   function Field(props) {
     if ("onSubmit" in props && props.onSubmit) {
       const { onSubmit, ...rest } = props;
-      return h2("Field", { value: "", ...rest, onChange: onSubmit });
+      return h("Field", { value: "", ...rest, onChange: onSubmit });
     }
-    return h2("Field", props);
+    return h("Field", props);
   }
   function Chips({ options, ...props }) {
     const list = Array.isArray(options) ? options : Object.entries(options).map(([value, label]) => ({ value, label }));
-    return h2("Chips", { ...props, options: list });
+    return h("Chips", { ...props, options: list });
   }
   function Button({ children, ...props }) {
-    return h2("Button", press(props), children);
+    return h("Button", press(props), children);
   }
   var Toggle = native("Toggle");
   var Slider = native("Slider");
@@ -331,6 +392,16 @@ var __app = (() => {
   var Scroll = native("Scroll");
   var Gesture = native("Gesture");
   var VirtualList = globalThis.VirtualList;
+  var Tile = native("Tile");
+  var Line = native("Line");
+  function List({ items, children, more, flex }) {
+    const render = Array.isArray(children) ? children[0] : children;
+    return h("List", {
+      flex,
+      // 不知道最后放得下几行：每种「没放下几件」的说法都先算好，由 App 挑。
+      more: more ? items.map((_, i) => more(items.length - i)) : void 0
+    }, items.map((item, i) => render(item, i)));
+  }
 
   // parcels/parse.ts
   var CARRIERS = ["中通", "圆通", "韵达", "申通", "京东", "顺丰", "邮政", "EMS", "极兔", "德邦", "丹鸟", "百世"];
@@ -428,6 +499,12 @@ var __app = (() => {
       }
     ])
   );
+  var dueToday = (p) => !!p.deadline && days.from(p.deadline) <= 0;
+  tile(({ w, h: h2 }) => {
+    const [first, ...rest] = pending();
+    if (!first) return /* @__PURE__ */ __h(Tile, null, /* @__PURE__ */ __h(Text, { role: "bodySmall", tone: "secondary", text: "没有待取的快递" }));
+    return /* @__PURE__ */ __h(Tile, { level: dueToday(first) ? "attention" : "calm" }, w === 1 ? /* @__PURE__ */ __h(Stat, { label: "待取", value: pending().length }) : /* @__PURE__ */ __h(Stack, { dir: w >= 4 ? "row" : "column", gap: "m" }, /* @__PURE__ */ __h(Stack, { flex: 1 }, /* @__PURE__ */ __h(Text, { role: "labelMedium", text: days.due(first.deadline) ?? "待取" }), /* @__PURE__ */ __h(Text, { role: "displaySmall", numeric: true, fit: true, text: first.code }), /* @__PURE__ */ __h(Text, { role: "bodySmall", tone: "secondary", text: first.station })), h2 >= 2 && /* @__PURE__ */ __h(List, { items: rest, flex: 1, more: (n) => `还有 ${n} 件` }, (p) => /* @__PURE__ */ __h(Line, { title: p.code, meta: p.station }))));
+  });
   function Home() {
     const [tab, setTab] = useState("todo");
     const [copied, setCopied] = useState(null);
@@ -444,14 +521,14 @@ var __app = (() => {
       setCopied(code);
     };
     const dueTone = (p) => p.deadline && days.from(p.deadline) <= 0 ? "warning" : "tertiary";
-    return /* @__PURE__ */ h(Page, { title: "取快递", actions: [{ icon: "settings", label: "设置", to: Settings }] }, first && /* @__PURE__ */ h(Box, { bg: "accent", radius: "card", pad: "l", onPress: () => copy(first.code) }, /* @__PURE__ */ h(Stack, { dir: "row", justify: "between" }, /* @__PURE__ */ h(Text, { role: "labelMedium", text: days.due(first.deadline) ?? "待取" }), /* @__PURE__ */ h(Text, { role: "labelMedium", text: copied === first.code ? "已复制" : null })), /* @__PURE__ */ h(Text, { role: "displaySmall", numeric: true, text: first.code }), /* @__PURE__ */ h(Text, { role: "bodySmall", text: first.station })), /* @__PURE__ */ h(
+    return /* @__PURE__ */ __h(Page, { title: "取快递", actions: [{ icon: "settings", label: "设置", to: Settings }] }, first && /* @__PURE__ */ __h(Box, { bg: "accent", radius: "card", pad: "l", onPress: () => copy(first.code) }, /* @__PURE__ */ __h(Stack, { dir: "row", justify: "between" }, /* @__PURE__ */ __h(Text, { role: "labelMedium", text: days.due(first.deadline) ?? "待取" }), /* @__PURE__ */ __h(Text, { role: "labelMedium", text: copied === first.code ? "已复制" : null })), /* @__PURE__ */ __h(Text, { role: "displaySmall", numeric: true, text: first.code }), /* @__PURE__ */ __h(Text, { role: "bodySmall", text: first.station })), /* @__PURE__ */ __h(
       Chips,
       {
         value: tab,
         onChange: setTab,
         options: { todo: todo.length ? `待取 ${todo.length}` : "待取", history: "历史" }
       }
-    ), tab === "todo" ? /* @__PURE__ */ h(Section, { empty: first ? void 0 : "没有待取的快递" }, rest.map((p) => /* @__PURE__ */ h(
+    ), tab === "todo" ? /* @__PURE__ */ __h(Section, { empty: first ? void 0 : "没有待取的快递" }, rest.map((p) => /* @__PURE__ */ __h(
       Row,
       {
         key: p.id,
@@ -462,7 +539,7 @@ var __app = (() => {
         onPress: () => copy(p.code),
         swipe: [{ label: "已取", icon: "check", tone: "positive", onPress: () => pick(p) }]
       }
-    ))) : /* @__PURE__ */ h(Section, { empty: "还没有记录" }, history().slice(0, 30).map((p) => /* @__PURE__ */ h(
+    ))) : /* @__PURE__ */ __h(Section, { empty: "还没有记录" }, history().slice(0, 30).map((p) => /* @__PURE__ */ __h(
       Row,
       {
         key: p.id,
@@ -474,10 +551,10 @@ var __app = (() => {
           { label: "删除", icon: "delete", tone: "accent", onPress: () => remove(p) }
         ]
       }
-    ))), sms.error === "declined" && /* @__PURE__ */ h(Message, { kind: "error", text: "没有读短信的权限", detail: "可以把取件短信粘贴到下面" }), sms.error === "not_available" && /* @__PURE__ */ h(Message, { kind: "empty", text: "这台设备读不了短信" }), /* @__PURE__ */ h(Section, null, /* @__PURE__ */ h(Field, { label: "粘贴短信", type: "text", placeholder: hint ?? "收到的取件短信", onSubmit: paste })));
+    ))), sms.error === "declined" && /* @__PURE__ */ __h(Message, { kind: "error", text: "没有读短信的权限", detail: "可以把取件短信粘贴到下面" }), sms.error === "not_available" && /* @__PURE__ */ __h(Message, { kind: "empty", text: "这台设备读不了短信" }), /* @__PURE__ */ __h(Section, null, /* @__PURE__ */ __h(Field, { label: "粘贴短信", type: "text", placeholder: hint ?? "收到的取件短信", onSubmit: paste })));
   }
   function Settings() {
-    return /* @__PURE__ */ h(Page, { title: "设置" }, /* @__PURE__ */ h(Section, null, /* @__PURE__ */ h(Field, { label: "到期当天提醒", type: "time", value: settings.remindAt, onChange: (v) => settings.remindAt = v })));
+    return /* @__PURE__ */ __h(Page, { title: "设置" }, /* @__PURE__ */ __h(Section, null, /* @__PURE__ */ __h(Field, { label: "到期当天提醒", type: "time", value: settings.remindAt, onChange: (v) => settings.remindAt = v })));
   }
   return __toCommonJS(App_exports);
 })();

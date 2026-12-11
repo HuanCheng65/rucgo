@@ -1,8 +1,8 @@
 // 取快递：读取件短信，新到的发一条通知，到期当天提醒。
 // 取完一般不会再来短信，所以「已取」靠人点（通知上就有按钮）；忘了点的，过截止一天、
 // 或没写截止放了 7 天，算进历史。
-import { persisted, sms, channels, notifications, clipboard, days, by, useState } from 'rucgo';
-import { Page, Section, Row, Chips, Message, Field, Box, Stack, Text } from 'rucgo/ui';
+import { persisted, sms, channels, notifications, tile, clipboard, days, by, useState } from 'rucgo';
+import { Page, Section, Row, Chips, Message, Field, Box, Stack, Text, Tile, Stat, List, Line } from 'rucgo/ui';
 import { parseSms, KEYWORDS, type Parsed } from './parse.ts';
 
 // ---------------------------------------------------------------- 数据
@@ -87,6 +87,35 @@ notifications(() =>
     },
   ]),
 );
+
+// ---------------------------------------------------------------- 磁贴
+
+const dueToday = (p: Parcel) => !!p.deadline && days.from(p.deadline) <= 0;
+
+tile(({ w, h }) => {
+  const [first, ...rest] = pending();
+  if (!first) return <Tile><Text role="bodySmall" tone="secondary" text="没有待取的快递" /></Tile>;
+  return (
+    <Tile level={dueToday(first) ? 'attention' : 'calm'}>
+      {w === 1 ? (
+        <Stat label="待取" value={pending().length} />
+      ) : (
+        <Stack dir={w >= 4 ? 'row' : 'column'} gap="m">
+          <Stack flex={1}>
+            <Text role="labelMedium" text={days.due(first.deadline) ?? '待取'} />
+            <Text role="displaySmall" numeric fit text={first.code} />
+            <Text role="bodySmall" tone="secondary" text={first.station} />
+          </Stack>
+          {h >= 2 && (
+            <List items={rest} flex={1} more={(n) => `还有 ${n} 件`}>
+              {(p) => <Line title={p.code} meta={p.station} />}
+            </List>
+          )}
+        </Stack>
+      )}
+    </Tile>
+  );
+});
 
 // ---------------------------------------------------------------- 页面
 

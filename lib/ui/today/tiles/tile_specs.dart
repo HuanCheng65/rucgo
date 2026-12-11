@@ -22,6 +22,9 @@ import '../../courses/grades_page.dart';
 import '../../services/features.dart';
 import '../../settings/today_settings_page.dart';
 import '../../browser/browser.dart';
+import '../../../miniapp/apps.dart';
+import '../../../miniapp/tile_view.dart' show miniTileLevel;
+import '../../../miniapp/tiles.dart';
 import 'tile_contents.dart';
 import 'tile_levels.dart';
 import 'suggestions_tile.dart';
@@ -429,7 +432,23 @@ final List<TileSpec> tileSpecs = [
   ),
   _featureTile('waterCode', TileCategory.card),
   _featureTile('repair', TileCategory.campus),
+  for (final app in builtinMiniApps) _miniAppTile(app),
 ];
+
+/// 迷你应用的磁贴：画的是应用交来的那份（见 tile()），名字是 `app:<id>`。
+TileSpec _miniAppTile(MiniAppManifest app) => TileSpec(
+      id: app.caller,
+      category: TileCategory.campus,
+      icon: app.icon,
+      label: (_) => app.name,
+      min: (1, 1),
+      max: (4, 2),
+      size: (2, 2),
+      build: (extent) => MiniAppTile(app: app, extent: extent),
+      open: (context, _) => openMiniApp(context, app),
+      // 轻重写在树根上，各尺寸一样：取哪份都行。
+      level: (watch, _) => miniTileLevel(watch(miniAppTileProvider(app.caller)).value?.sizes.values.firstOrNull),
+    );
 
 /// 学校服务的快捷方式，名字是「service:编号」。服务有六百多项，不逐一登记，
 /// 按编号去服务清单里找。

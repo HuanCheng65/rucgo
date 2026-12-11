@@ -54,6 +54,7 @@ import '../debug/frame_recorder.dart';
 import '../debug/frame_bench.dart';
 import '../miniapp/apps.dart';
 import '../miniapp/background.dart';
+import '../miniapp/tiles.dart';
 import '../state/capabilities.dart';
 import '../state/shell_tabs.dart';
 import 'news/news_feed_page.dart';
@@ -175,7 +176,11 @@ class _AppShellState extends ConsumerState<AppShell>
     _miniApps = MiniAppForeground.start(() => ref.read(capabilityRegistryProvider));
     openTabbedMiniApp = _openTabbedApp;
     _lifecycle = AppLifecycleListener(
-        onResume: () => ref.read(sourceLedgerProvider.notifier).revalidate(),
+        onResume: () {
+          ref.read(sourceLedgerProvider.notifier).revalidate();
+          // App 没开着时后台跑过的迷你应用可能交了新磁贴。
+          ref.invalidate(miniAppTileProvider);
+        },
         // 切走了：在录的不要了（后台也录不了）；在识别的照常识别。已建立的外部 MCP
         // 长连接也一并释放（保留工具清单缓存），避免后台空耗电。
         onHide: () {

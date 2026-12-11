@@ -174,6 +174,8 @@ export const Grid = native<{ columns: number; gap?: Gap; children?: Child }>('Gr
 export const Box = native<{ bg?: Tone; radius?: Radius; pad?: Gap; gap?: Gap; onPress?: Press; children?: Child }>('Box');
 export const Text = native<{
   text?: string | number | null; role?: TextRole; tone?: Tone; numeric?: boolean; strike?: boolean; maxLines?: number;
+  /** 一行放不下时缩小字号（磁贴里常用），不折行也不截断。 */
+  fit?: boolean;
   align?: 'start' | 'center' | 'end'; children?: Child;
 }>('Text');
 export const Icon = native<{ name: IconName; size?: number; tone?: Tone }>('Icon');
@@ -193,3 +195,37 @@ export const Gesture = native<{
 /** 长列表：只画屏幕附近的行。 */
 export const VirtualList: <T>(props: { items: T[]; renderItem: (item: T, i: number) => JSX.Element }) => JSX.Element =
   (globalThis as any).VirtualList;
+
+// ---------------------------------------------------------------- 磁贴（只在 tile() 里用）
+//
+// 磁贴能用的：Tile 做根，里面 Stack、Text、Stat、List + Line、Chart，最多一个 Button。
+// 结构按尺寸在 tile(({ w, h }) => …) 里写；组件自己按放得下的多少排。
+
+export interface TileProps extends WithChildren {
+  /** 此刻多要紧：calm 平常、attention 注意（标签变红）、urgent 紧急（整块反色）。 */
+  level?: 'calm' | 'attention' | 'urgent';
+  /** 左上角的标签，不给就用应用名。 */
+  label?: string;
+}
+/** 磁贴的根。点它打开应用。 */
+export const Tile = native<TileProps>('Tile');
+
+/** 清单里的一行。 */
+export const Line = native<{ title: string; meta?: string | null; value?: string | null }>('Line');
+
+export interface ListProps<T> {
+  items: T[];
+  children: (item: T, i: number) => JSX.Element;
+  /** 放不下时最后一行写什么，n 是没放下的件数。 */
+  more?: (n: number) => string;
+  flex?: number;
+}
+/** 清单：放得下几行列几行，放不下时最后一行换成 more(n)。 */
+export function List<T>({ items, children, more, flex }: ListProps<T>): JSX.Element {
+  const render = Array.isArray(children) ? (children as any)[0] : children;
+  return h('List', {
+    flex,
+    // 不知道最后放得下几行：每种「没放下几件」的说法都先算好，由 App 挑。
+    more: more ? items.map((_, i) => more(items.length - i)) : undefined,
+  }, items.map((item, i) => render(item, i)));
+}
