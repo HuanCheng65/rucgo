@@ -2239,5 +2239,11 @@
   "assistantFillEachOnly": "Fill in each item",
   "assistantRowMissing": "Missing: {items}",
   "assistantFillOnWeb": "Part of this form needs to be filled in on the web.",
-  "assistantOpenWeb": "Fill in on the web"
+  "assistantOpenWeb": "Fill in on the web",
+  "debugFrames": "Frame timings",
+  "debugFramesRecord": "Record",
+  "debugFramesCount": "{frames} frames, {seconds} s",
+  "debugFramesShare": "Share recording",
+  "debugFramesClear": "Clear",
+  "debugFramesFooter": "Keep recording while you use the app, then share it with the developer after a stutter. Only frame times and page changes are recorded, no content."
 }

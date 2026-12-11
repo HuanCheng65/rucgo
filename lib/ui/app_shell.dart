@@ -48,6 +48,7 @@ import 'timetable/timetable_page.dart';
 import 'today/tiles/tile_specs.dart';
 import 'today/today_page.dart';
 import 'update/update_sheet.dart';
+import '../debug/frame_recorder.dart';
 import '../widgets/widget_snapshot.dart';
 
 /// 四个标签页：今天 / 课表 / 校园卡 / 服务。
@@ -288,6 +289,7 @@ class _AppShellState extends ConsumerState<AppShell>
   }
 
   void _select(int index) {
+    if (index != _index) FrameRecorder.instance.mark('切标签 $_index→$index');
     if (index == _index) {
       // 再点一次当前标签：回到顶部，大标题展开。
       final controller = _controllers[index];
