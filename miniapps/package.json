@@ -1,0 +1,13 @@
+{
+  "name": "rucgo-miniapps",
+  "private": true,
+  "description": "RUCGo 内置迷你应用的源码。npm run build 编译到 assets/miniapp/apps/。",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  }
+}

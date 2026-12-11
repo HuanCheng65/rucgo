@@ -51,3 +51,6 @@ app.*.map.json
 # 定义，但它终究是生成物：构建时会自动重新生成，不进版本库。ARB 才是原文。
 /lib/l10n/l10n.dart
 /lib/l10n/l10n_*.dart
+
+# 迷你应用源码的依赖
+miniapps/node_modules/

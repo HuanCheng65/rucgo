@@ -73,6 +73,8 @@ class MiniRenderer {
       };
 
   /// 整页。Page 必须是应用的根。
+  static const _blocks = {'Stack', 'Grid', 'Box', 'Text', 'Image'};
+
   Widget page(MiniNode root) {
     if (root.type != 'Page') return Scaffold(body: SafeArea(child: build(root)));
     final actions = (root.props['actions'] as List<Object?>?) ?? const [];
@@ -92,7 +94,16 @@ class MiniRenderer {
       ],
       slivers: [
         for (final c in root.children)
-          if (c.type == 'VList') _virtual(c) else SliverToBoxAdapter(child: build(c)),
+          if (c.type == 'VList')
+            _virtual(c)
+          else if (_blocks.contains(c.type))
+            // 页面上直接放的积木和分组卡片左右对齐，作者不用知道页边距。
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(pageInset, Gap.l, pageInset, Gap.s),
+              sliver: SliverToBoxAdapter(child: build(c)),
+            )
+          else
+            SliverToBoxAdapter(child: build(c)),
         SliverToBoxAdapter(child: SizedBox(height: Gap.xxl + bottomInset)),
       ],
     );

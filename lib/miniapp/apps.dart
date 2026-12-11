@@ -28,8 +28,16 @@ class MiniAppManifest {
   String get bundleAsset => 'assets/miniapp/apps/$id.js';
 }
 
+/// 取快递：读取件短信，取件码放在通知栏，快到期时提醒。源码在 miniapps/parcels/。
+const parcelsApp = MiniAppManifest(
+  id: 'parcels',
+  name: '取快递',
+  icon: Icons.inventory_2_outlined,
+  scopes: {'store', 'notify', 'sms:read', 'clipboard'},
+);
+
 /// 内置的迷你应用。
-const builtinMiniApps = <MiniAppManifest>[];
+const builtinMiniApps = [parcelsApp];
 
 MiniAppManifest? miniAppByCaller(String caller) =>
     builtinMiniApps.where((a) => a.caller == caller).firstOrNull;

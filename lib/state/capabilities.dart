@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../capabilities/campus/places.dart';
+import '../capabilities/device/clipboard.dart';
 import '../capabilities/device/sms.dart';
 import '../capabilities/general/notify.dart';
 import '../capabilities/general/store.dart';
@@ -20,6 +21,7 @@ final capabilityRegistryProvider = Provider<CapabilityRegistry>((ref) {
     ...storeCapabilities(stores),
     ...notifyCapabilities(LocalCallerNotifier()),
     ...smsCapabilities(ChannelSmsInbox.forPlatform),
+    ...clipboardCapabilities(),
     ...placeCapabilities(() => ref.read(campusPlacesProvider.future)),
   ]);
 }, name: 'capabilityRegistry');

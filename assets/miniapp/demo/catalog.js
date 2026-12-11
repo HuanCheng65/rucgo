@@ -31,7 +31,7 @@ function App() {
       h('Chart', { kind: 'bar', data: [['9 月', 42], ['10 月', 65], ['11 月', 51], ['12 月', 88]].map(function (d) { return { label: d[0], value: d[1] }; }) })),
     h('Section', { title: '近四周' },
       h('Chart', { kind: 'line', height: 120, data: [3.52, 3.58, 3.61, 3.66].map(function (v, i) { return { label: '第 ' + (i + 1) + ' 周', value: v }; }) })),
-    h('Stack', { dir: 'column', gap: 'm', pad: 'l' },
+    h('Stack', { dir: 'column', gap: 'm' },
       h('Stack', { dir: 'row', gap: 's' },
         h('Badge', { tone: 'warning' }, '待取'),
         h('Badge', { tone: 'positive' }, '已取'),

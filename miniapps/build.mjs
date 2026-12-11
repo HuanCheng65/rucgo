@@ -1,0 +1,27 @@
+// 把每个应用（miniapps/<id>/App.jsx）编译成一个 JS 文件，放到 assets/miniapp/apps/<id>.js。
+// JSX 编译成 h()（运行时在 assets/miniapp/runtime.js 里定义），应用导出的 App 挂到全局。
+import { build } from 'esbuild';
+import { readdirSync, existsSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const out = join(here, '..', 'assets', 'miniapp', 'apps');
+const apps = readdirSync(here).filter((d) => existsSync(join(here, d, 'App.jsx')));
+
+for (const id of apps) {
+  await build({
+    entryPoints: [join(here, id, 'App.jsx')],
+    bundle: true,
+    format: 'iife',
+    globalName: '__app',
+    footer: { js: 'globalThis.App = __app.default;' },
+    jsxFactory: 'h',
+    jsxFragment: 'Fragment',
+    target: 'es2020',
+    charset: 'utf8',
+    legalComments: 'none',
+    outfile: join(out, `${id}.js`),
+  });
+  console.log(`${id} → assets/miniapp/apps/${id}.js`);
+}
