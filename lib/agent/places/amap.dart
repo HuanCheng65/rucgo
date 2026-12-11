@@ -164,19 +164,24 @@ Uri amapStaticMap(String key, LngLat center, {int width = 400, int height = 200,
       'key': key,
     });
 
-/// 在高德地图里打开 [at]：装了高德 App 就由它接（callnative），没装就是高德的网页。
-Uri amapMarker(LngLat at, String name) => Uri.https('uri.amap.com', '/marker', {
-      'position': at.text,
-      'name': name,
+/// 高德的路线页：终点是 [to]，起点是手机当前位置，默认步行（校内多是走路）。页面上
+/// 能换出行方式、一键开始导航。装了高德 App 时 [amapAppRoute] 直接拉起；没装开这个网页。
+Uri amapRoute(LngLat to, String name) => Uri.https('uri.amap.com', '/navigation', {
+      'to': '${to.text},$name',
+      'mode': 'walk',
       'coordinate': 'gaode',
       'callnative': '1',
+      'src': 'RUCGo',
     });
 
-/// 直接拉起高德 App 的地址（安卓）。没装时打不开，退回 [amapMarker]。
-Uri amapAppMarker(LngLat at, String name) => Uri(scheme: 'androidamap', host: 'viewMap', queryParameters: {
+/// 拉起高德 App 的路线规划（安卓）。只开 App 不定位的 androidamap://viewMap 新版高德不
+/// 认参数（2026-12-11 Echo 真机），改用 amapuri://route/plan，不给起点就从当前位置出发；
+/// t=2 是步行，dev=0 表示坐标已是高德坐标。
+Uri amapAppRoute(LngLat to, String name) => Uri(scheme: 'amapuri', host: 'route', path: '/plan/', queryParameters: {
       'sourceApplication': 'RUCGo',
-      'poiname': name,
-      'lat': '${at.lat}',
-      'lon': '${at.lng}',
+      'dlat': '${to.lat}',
+      'dlon': '${to.lng}',
+      'dname': name,
       'dev': '0',
+      't': '2',
     });

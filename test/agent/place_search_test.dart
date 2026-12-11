@@ -216,7 +216,11 @@ void main() {
     const at = LngLat(116.310366, 39.970624);
     final map = amapStaticMap('k', at, width: 360, height: 148);
     expect(map.queryParameters, {'location': '116.310366,39.970624', 'zoom': '17', 'size': '360*148', 'scale': '2', 'key': 'k'});
-    expect(amapMarker(at, '公共教学二楼').toString(), contains('position=116.310366%2C39.970624'));
-    expect(amapAppMarker(at, '公共教学二楼').scheme, 'androidamap');
+    expect(amapRoute(at, '公共教学二楼').queryParameters['to'], '116.310366,39.970624,公共教学二楼');
+    final app = amapAppRoute(at, '公共教学二楼');
+    expect(app.toString(), startsWith('amapuri://route/plan/?'));
+    expect(app.queryParameters, containsPair('dlat', '39.970624'));
+    expect(app.queryParameters, containsPair('dlon', '116.310366'));
+    expect(app.queryParameters, containsPair('t', '2'));
   });
 }

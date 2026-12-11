@@ -1787,7 +1787,7 @@
   "assistantCountPlaces": "{n} 处",
   "@assistantCountPlaces": {"placeholders": {"n": {"type": "int"}}},
   "assistantKindPlaces": "地点",
-  "assistantPlaceOpenMap": "在地图中打开",
+  "assistantPlaceOpenMap": "查看路线",
   "assistantPlaceCall": "拨打电话",
   "assistantPlaceOpenToday": "今日营业 {hours}",
   "@assistantPlaceOpenToday": {"placeholders": {"hours": {"type": "String"}}},

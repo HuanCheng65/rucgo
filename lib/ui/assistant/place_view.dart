@@ -53,7 +53,7 @@ class PlaceView extends ConsumerWidget {
                     Expanded(
                       child: RucButton(
                         label: l10n.assistantPlaceOpenMap,
-                        icon: Icons.map_outlined,
+                        icon: Icons.directions_walk_rounded,
                         muted: true,
                         onPressed: () => openPlaceInMap(context, item),
                       ),
@@ -111,7 +111,7 @@ class PlaceRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: Gap.m),
-              Icon(Icons.map_outlined, size: 20, color: c.textTertiary),
+              Icon(Icons.directions_outlined, size: 20, color: c.textTertiary),
             ],
           ),
         ),
@@ -167,14 +167,14 @@ class _MiniMap extends StatelessWidget {
   }
 }
 
-/// 在高德地图里打开：安卓上先直接拉起高德 App，没装再开高德的网页（网页里也能跳 App）。
+/// 在高德里看去那儿的路线：安卓上先直接拉起高德 App 的路线页，没装再开高德的网页。
 Future<void> openPlaceInMap(BuildContext context, PlaceItem item) async {
   if (Platform.isAndroid) {
     try {
-      if (await launchUrl(amapAppMarker(item.location, item.name), mode: LaunchMode.externalApplication)) return;
+      if (await launchUrl(amapAppRoute(item.location, item.name), mode: LaunchMode.externalApplication)) return;
     } on Object {
       // 没装高德：往下开网页。
     }
   }
-  await launchUrl(amapMarker(item.location, item.name), mode: LaunchMode.externalApplication);
+  await launchUrl(amapRoute(item.location, item.name), mode: LaunchMode.externalApplication);
 }

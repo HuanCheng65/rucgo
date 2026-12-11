@@ -215,7 +215,7 @@ class FigureItem extends ViewItem {
 }
 
 /// 一处地点（`pl_`）：校内地点表里的，或高德搜到的。卡片上有小地图（填了高德 Key 时）
-/// 和「在地图中打开」。
+/// 和「查看路线」。
 class PlaceItem extends ViewItem {
   const PlaceItem({required this.name, required this.location, this.kind, this.detail, this.tel, this.openToday});
 

@@ -1365,7 +1365,7 @@
   "assistantStepPlace": "Looked up a place",
   "assistantCountPlaces": "{n} places",
   "assistantKindPlaces": "places",
-  "assistantPlaceOpenMap": "Open in Maps",
+  "assistantPlaceOpenMap": "Directions",
   "assistantPlaceCall": "Call",
   "assistantPlaceOpenToday": "Open today {hours}",
   "assistantCardPlaces": "Places",
