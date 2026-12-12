@@ -77,8 +77,22 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-          # 缓存 ~/.gradle 的依赖与 wrapper，键取 android 下 gradle 文件的哈希。
-          cache: gradle
+
+      # Gradle 依赖按 ABI 各存一份：三个 ABI 要的引擎产物不同，共用一个键时只有先存的那个
+      # ABI 的产物进得了缓存，另外两个每次都要现下。键里带上 pubspec.lock，加插件时也会重存。
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: gradle-${{ matrix.abi }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties', 'packages/*/android/build.gradle*', 'pubspec.lock') }}
+          restore-keys: gradle-${{ matrix.abi }}-
+
+      - name: Maven Central 换镜像
+        # 托管机常被 Maven Central 回 429，见脚本里的说明。
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cp tool/ci/maven-mirror.init.gradle.kts ~/.gradle/init.d/
 
       - uses: subosito/flutter-action@v2
         with:
