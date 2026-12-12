@@ -195,22 +195,41 @@ void main() {
       await tester.pumpWidget(wrap(BuildScreen(job: job!, request: '每天看一下宿舍电量，低了提醒我')));
       await _until(tester, () => job.asked != null && !job.running);
       await _settle(tester, 4);
+      // 带着要求进来：先看对话，问题在对话里。
       expect(find.text('电量低于多少时提醒'), findsOneWidget);
-      expect(find.text('等待回答'), findsOneWidget);
       await _shot(tester, 'build-${brightness.name}-ask');
+
+      // 切到预览也能回答：问题浮在输入条上方。
+      await tester.tap(find.text('预览'));
+      await _settle(tester, 4);
+      expect(find.text('等待回答'), findsOneWidget);
+      expect(find.text('电量低于多少时提醒'), findsOneWidget);
+      await _shot(tester, 'build-${brightness.name}-ask-preview');
 
       await tester.tap(find.text('20 kWh'));
       await _until(tester, () => job.phase == BuildPhase.ready && job.previewBundle != null);
       await _settle(tester);
       expect(find.text('添加'), findsOneWidget);
-      expect(find.text('检查通过'), findsOneWidget);
       expect(find.text('46.2 kWh'), findsOneWidget);
+      expect(find.text('最新'), findsOneWidget);
       await _shot(tester, 'build-${brightness.name}-done');
 
-      await tester.tap(find.byTooltip('源码'));
+      await tester.tap(find.text('对话'));
+      await _settle(tester, 4);
+      expect(find.text('检查通过'), findsOneWidget);
+      expect(find.text('第 1 版'), findsOneWidget);
+      await _shot(tester, 'build-${brightness.name}-done-chat');
+
+      // 版本卡：点了到预览看那一版。
+      await tester.tap(find.text('第 1 版'));
+      await _until(tester, () => job.previewing == 1);
+      await _settle(tester, 4);
+      expect(find.text('46.2 kWh'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('看源码'));
       await _settle(tester, 4);
       await _shot(tester, 'build-${brightness.name}-code');
-      await tester.tap(find.byTooltip('预览'));
+      await tester.tap(find.byTooltip('看预览'));
       await _settle(tester, 4);
 
       await tester.tap(find.text('添加'));

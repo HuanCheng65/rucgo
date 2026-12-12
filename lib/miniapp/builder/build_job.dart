@@ -63,6 +63,13 @@ class BuildNote extends BuildItem {
   final bool retry;
 }
 
+/// 交付了一版：对话里一张版本卡，点了在预览里看那一版。
+class BuildVersion extends BuildItem {
+  BuildVersion(this.number, this.note);
+  final int number;
+  final String note;
+}
+
 /// 制作到哪了：Remi 的应用卡、制作页顶上的按钮看它。
 enum BuildPhase {
   /// 模型在做。
@@ -107,6 +114,12 @@ class BuildJob extends ChangeNotifier {
 
   /// 草稿的文件（看源码用），预览换了时跟着换。
   Map<String, String> files = const {};
+
+  /// 预览里看的是第几版；为空是最新的草稿。
+  int? previewing;
+
+  /// 交付过的各版，旧的在前。
+  List<AppVersion> versions = const [];
 
   AppBuilder? _builder;
   Future<AppBuilder>? _opening;
@@ -199,6 +212,9 @@ class BuildJob extends ChangeNotifier {
             asked = e;
           case BuildDelivered(:final version, :final summary):
             delivered = version;
+            versions = await project.versions();
+            final note = versions.where((v) => v.number == version).firstOrNull?.note ?? '';
+            items.add(BuildVersion(version, note));
             // finish 的 summary 是写给用户的那句话，接在对话末尾。
             if (summary.trim().isNotEmpty) items.add(BuildReply()..text.write(summary.trim()));
             _pending = true;
@@ -226,15 +242,27 @@ class BuildJob extends ChangeNotifier {
     files = await project.draft();
     if (r['ok'] == true && r['code'] is String) {
       previewBundle = r['code']! as String;
+      previewing = null;
       previewSerial++;
     }
+    notifyListeners();
+  }
+
+  /// 预览里看第 [n] 版（对话里的版本卡、预览左上的版本菜单）。为空回到最新的草稿。
+  Future<void> showVersion(int? n) async {
+    if (n == null) return refreshPreview();
+    final p = await plan(version: n);
+    previewBundle = p.bundle;
+    files = await project.version(n);
+    previewing = n;
+    previewSerial++;
     notifyListeners();
   }
 
   /// 打开时：已有的项目先显示装上的那一版（或草稿）。
   Future<void> _load() async {
     files = await project.draft();
-    final versions = await project.versions();
+    versions = await project.versions();
     delivered = versions.lastOrNull?.number;
     final app = installed;
     if (app != null) {
