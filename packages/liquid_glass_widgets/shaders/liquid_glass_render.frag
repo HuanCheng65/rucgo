@@ -159,6 +159,31 @@ uniform vec4 uNativeLens;
 // width (physical pixels), zw: unused.
 uniform vec4 uNativeAberration;
 
+// Slots 54-77: the geometry computed in place for single-shape glass whose
+// shape is animating (LiquidGlassRenderObject.analyticGeometry), instead of
+// sampling a matte rasterized for this frame. Each of the four texels around
+// the sample point is the geometry pass's own output there (geometry_texel.glsl),
+// stored at 8 bits and filtered bilinearly as the matte texture would be.
+// uAnalyticGeo: x: 1 = on, y: geometry pass dpr, z: its uNativeEdge,
+//   w: its thickness.
+uniform vec4 uAnalyticGeo;
+// The shape, as the geometry pass's uShapeData: type, center.xy, size.x |
+// size.y, top radius, bottom radius, 1 = single symmetric non-ellipse.
+uniform vec4 uAnalyticShapeA;
+uniform vec4 uAnalyticShapeB;
+// Matte texel → geometry pass pixel: (m00, m01, m10, m11) | translation.xy,
+// matte size in texels.
+uniform vec4 uAnalyticMap;
+uniform vec4 uAnalyticMapT;
+// The geometry pass's drawn rect (left, top, right, bottom), in its pixels:
+// matte texels outside it are transparent.
+uniform vec4 uAnalyticClip;
+
+#include "sdf_primitives.glsl"
+#define GEOMETRY_SDF(p) getShapeSDF(uAnalyticShapeA.x, (p), uAnalyticShapeA.yz, \
+    vec2(uAnalyticShapeA.w, uAnalyticShapeB.x), uAnalyticShapeB.y, uAnalyticShapeB.z)
+#include "geometry_texel.glsl"
+
 uniform sampler2D uBackgroundTexture;
 uniform sampler2D uGeometryTexture;
 
@@ -497,6 +522,70 @@ vec2 nativeLensSamplePoint(vec2 frag, float sd, vec2 normal) {
     return frag + normal * (uNativeLens.x * profile);
 }
 
+// One texel of the matte the geometry pass would have rasterized, as stored
+// (8 bits per channel).
+vec4 analyticMatteTexel(vec2 texelIndex) {
+    vec2 c = texelIndex + 0.5;
+    vec2 g = vec2(dot(uAnalyticMap.xy, c), dot(uAnalyticMap.zw, c)) + uAnalyticMapT.xy;
+    vec4 t = vec4(0.0);
+    if (g.x >= uAnalyticClip.x && g.y >= uAnalyticClip.y &&
+        g.x < uAnalyticClip.z && g.y < uAnalyticClip.w) {
+        t = geometryTexel(g, uAnalyticGeo.w, uAnalyticGeo.y, uAnalyticGeo.z,
+                          uAnalyticShapeB.w > 0.5);
+        t = floor(clamp(t, 0.0, 1.0) * 255.0 + 0.5) / 255.0;
+    }
+    return t;
+}
+
+// The bilinear sample of level 0 of that matte at texel coordinate p
+// (uv * size - 0.5), edge-clamped.
+vec4 analyticBilinear0(vec2 p, vec2 size) {
+    vec2 p0 = floor(p);
+    vec2 f = p - p0;
+    vec2 last = size - 1.0;
+    vec4 c00 = analyticMatteTexel(clamp(p0, vec2(0.0), last));
+    vec4 c10 = analyticMatteTexel(clamp(p0 + vec2(1.0, 0.0), vec2(0.0), last));
+    vec4 c01 = analyticMatteTexel(clamp(p0 + vec2(0.0, 1.0), vec2(0.0), last));
+    vec4 c11 = analyticMatteTexel(clamp(p0 + vec2(1.0, 1.0), vec2(0.0), last));
+    return mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
+}
+
+// Texel j of the matte's mip level 1 (size1), as the snapshot's mipmap
+// generation makes it: a linear blit of level 0 (size0), stored at 8 bits.
+vec4 analyticTexel1(vec2 j, vec2 size0, vec2 size1) {
+    vec2 last1 = size1 - 1.0;
+    j = clamp(j, vec2(0.0), last1);
+    vec4 t = analyticBilinear0((j + 0.5) * (size0 / size1) - 0.5, size0);
+    return floor(clamp(t, 0.0, 1.0) * 255.0 + 0.5) / 255.0;
+}
+
+// What texture(uGeometryTexture, uv) returns for that matte. uv is top-down.
+// The matte is a picture snapshot, which has mipmaps, sampled with
+// FilterQuality.medium (linear, linear between mip levels): where the glass
+// is drawn smaller than the matte on either axis, the sample blends in level
+// 1 by the fraction of the level of detail. The level of detail is never 1
+// or more here: the matte is drawn at about its own size.
+vec4 analyticGeometry(vec2 uv) {
+    vec2 size0 = uAnalyticMapT.zw;
+    vec4 level0 = analyticBilinear0(uv * size0 - 0.5, size0);
+    float rho = max(size0.x / uGeometrySize.x, size0.y / uGeometrySize.y);
+    vec4 result = level0;
+    if (rho > 1.0) {
+        float lod = min(log2(rho), 1.0);
+        vec2 size1 = max(floor(size0 * 0.5), vec2(1.0));
+        vec2 p1 = uv * size1 - 0.5;
+        vec2 j0 = floor(p1);
+        vec2 f = p1 - j0;
+        vec4 c00 = analyticTexel1(j0, size0, size1);
+        vec4 c10 = analyticTexel1(j0 + vec2(1.0, 0.0), size0, size1);
+        vec4 c01 = analyticTexel1(j0 + vec2(0.0, 1.0), size0, size1);
+        vec4 c11 = analyticTexel1(j0 + vec2(1.0, 1.0), size0, size1);
+        vec4 level1 = mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
+        result = mix(level0, level1, lod);
+    }
+    return result;
+}
+
 void main() {
     // Unpacked here rather than at global scope: global non-constant initialisers
     // (e.g. float x = uniform.y) are valid in desktop GLSL 4.6 but rejected by
@@ -541,7 +630,13 @@ void main() {
     //    without needing a separate bounds check here.
     geometryUV = clamp(geometryUV, 0.0, 1.0);
 
-    vec4 geometryData = texture(uGeometryTexture, geometryUV);
+    vec4 geometryData;
+    if (uAnalyticGeo.x > 0.5) {
+        geometryData = analyticGeometry(
+            clamp((fragCoord - uGeometryOffset) / uGeometrySize, 0.0, 1.0));
+    } else {
+        geometryData = texture(uGeometryTexture, geometryUV);
+    }
 
     // Single-exit main() for Windows HLSL/FXC compatibility (flutter#190809):
     // avoid early `return;` alongside texture samplers.

@@ -2851,6 +2851,7 @@
   "debugFramesFooter": "开着记录正常使用，遇到卡顿后分享给开发者。只记每一帧的耗时和页面切换，不记内容。",
   "debugFramesBlur": "渐进模糊",
   "debugFramesPremiumGlass": "高画质玻璃",
+  "debugFramesPremiumLens": "底栏透镜高画质",
   "debugFramesFrostGhost": "玻璃磨砂幻影",
   "debugBenchRun": "自动跑分",
   "debugBenchShare": "分享跑分结果",
@@ -2859,5 +2860,11 @@
   "assistantStepCode": "运行代码",
   "assistantStepFindTools": "查找可用的工具",
   "assistantStepFindToolsFor": "查找工具：{query}",
-  "@assistantStepFindToolsFor": {"placeholders": {"query": {"type": "String"}}}
+  "@assistantStepFindToolsFor": {"placeholders": {"query": {"type": "String"}}},
+  "developerMode": "开发者模式",
+  "developerModeOn": "已开启开发者模式",
+  "developerModeAlready": "已处于开发者模式",
+  "developerModeTapsLeft": "再点 {count} 次开启开发者模式",
+  "developerModeFooter": "关闭后，「关于」页不再显示调试入口。",
+  "@developerModeTapsLeft": {"placeholders": {"count": {"type": "int"}}}
 }

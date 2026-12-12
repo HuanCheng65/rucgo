@@ -13,6 +13,7 @@ import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/calendar/calendar_sync.dart';
 import 'package:rucgo/reminders/reminder_scheduler.dart';
 import 'package:rucgo/reminders/reminder_settings.dart';
+import 'package:rucgo/state/developer_mode.dart';
 import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/settings.dart';
 import 'package:rucgo/state/snapshots.dart';
@@ -108,7 +109,7 @@ void main() {
 
   late _Snapshots snapshots;
 
-  Future<ProviderContainer> show(WidgetTester tester) async {
+  Future<ProviderContainer> show(WidgetTester tester, {bool developer = false}) async {
     snapshots = _Snapshots();
     tester.view.physicalSize = const Size(390 * 3, 844 * 3);
     tester.view.devicePixelRatio = 3;
@@ -116,7 +117,7 @@ void main() {
     await tester.pumpWidget(ProviderScope(
       retry: (_, _) => null,
       overrides: [
-        preferencesProvider.overrideWithValue(MemoryPrefs()),
+        preferencesProvider.overrideWithValue(MemoryPrefs({if (developer) DeveloperKeys.mode: true})),
         portalRepositoryProvider.overrideWithValue(_Portal()),
         sessionManagerProvider.overrideWithValue(_Sessions()),
         authGateProvider.overrideWithValue(AuthGate(FakeAuth())),
@@ -241,8 +242,16 @@ void main() {
       await tester.pumpAndSettle();
     });
 
-    testWidgets('按所在位置也搜得到：「调试」列出调试页里的各项', (tester) async {
+    testWidgets('没开开发者模式时搜不到调试页', (tester) async {
       await show(tester);
+      await tester.enterText(find.byType(TextField), '调试');
+      await tester.pumpAndSettle();
+      expect(find.text('会话调试'), findsNothing);
+      expect(find.text('关于 RUCGo › 调试'), findsNothing);
+    });
+
+    testWidgets('按所在位置也搜得到：「调试」列出调试页里的各项', (tester) async {
+      await show(tester, developer: true);
       await tester.enterText(find.byType(TextField), '调试');
       await tester.pumpAndSettle();
       expect(find.text('会话调试'), findsOneWidget);
@@ -260,7 +269,7 @@ void main() {
     });
 
     testWidgets('索引里的每一项都能跳到所在的页并找到那一行', (tester) async {
-      final container = await show(tester);
+      final container = await show(tester, developer: true);
       // 有效期、日历的同步内容只在开着时显示，也一并核对。
       await container.read(settingsProvider.notifier).setGuarded(AuthScope.cardFace, true);
       await tester.pumpAndSettle();

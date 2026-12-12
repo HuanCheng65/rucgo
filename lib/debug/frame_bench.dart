@@ -7,6 +7,12 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' show GlassBackdropGroup;
 // ignore: implementation_imports
+import 'package:liquid_glass_widgets/src/engine/render_liquid_glass_geometry.dart'
+    show debugMatteIgnoresVisibility;
+// ignore: implementation_imports
+import 'package:liquid_glass_widgets/src/engine/rendering/liquid_glass_render_object.dart'
+    show debugFreezeMattes;
+// ignore: implementation_imports
 import 'package:liquid_glass_widgets/src/engine/rendering/liquid_glass_render_object.dart'
     show LiquidGlassRenderObject;
 
@@ -23,16 +29,42 @@ abstract interface class ShellDriver {
 
 /// 一种开关组合。
 class _Config {
-  const _Config(this.name, {this.blur = true, this.premium = true, this.ghost = true, this.sharing = true});
+  const _Config(
+    this.name, {
+    this.blur = true,
+    this.premium = true,
+    this.ghost = true,
+    this.sharing = true,
+    this.clip = true,
+    this.recede = true,
+    this.scale = true,
+    this.dim = true,
+    this.lens = true,
+    this.masking = true,
+    this.matteFade = true,
+    this.freezeMattes = false,
+    this.optics = true,
+    this.analytic = true,
+  });
 
   final String name;
-  final bool blur, premium, ghost, sharing;
+  final bool blur, premium, ghost, sharing, clip, recede, scale, dim, lens, masking, matteFade, freezeMattes, optics, analytic;
 
   void apply() {
     DebugRender.blur.value = blur;
     DebugRender.premiumGlass.value = premium;
     DebugRender.frostGhost.value = ghost;
     DebugRender.glassSharing.value = sharing;
+    DebugRender.revealClip.value = clip;
+    DebugRender.recede.value = recede;
+    DebugRender.recedeScale.value = scale;
+    DebugRender.recedeDim.value = dim;
+    DebugRender.premiumLens.value = lens;
+    DebugRender.tabMasking.value = masking;
+    debugMatteIgnoresVisibility = !matteFade;
+    debugFreezeMattes = freezeMattes;
+    DebugRender.lensOptics.value = optics;
+    LiquidGlassRenderObject.analyticGeometry = analytic;
     GlassBackdropGroup.distinctFilters = sharing;
     void repaint(RenderObject o) {
       o.markNeedsPaint();
@@ -71,15 +103,26 @@ class FrameBench extends ChangeNotifier {
   /// 外壳登记的驱动；没有外壳时为空，不能跑。
   ShellDriver? driver;
 
+  // 关幻影、关模糊、关共用在模拟器上两遍都和默认没有差别（2026-12-11），换成看
+  // 打开助手那段转场本身的几项。
+  // 第二组（462d39b）：关掉底下那页的缩小压暗，打开助手从 17-18ms 降到 3.5-4ms，
+  // 圆形裁切无关。这一组拆开缩小和压暗，再看缩小时玻璃和模糊占多少。
+  // 第三组（7c6eb8f）：打开助手慢在底下那页的缩小（交给 Remi 改一级页的线程）。
+  // 这一组看切标签：高画质的开销在底栏本身、移动的透镜还是透镜下的双层遮罩。
+  // 第四组（59ca556）：切标签的开销在高画质透镜（透镜标准≈全底栏标准）。透镜淡入
+  // 淡出时厚度跟着变，库每帧重画形状贴图；这一组看不重画能省多少（不重画时淡入
+  // 淡出那几帧画得略有出入，只用来量）。
+  // 第五组（96012e6）：只拦厚度变化不够，透镜动的时候大小也在变，形状贴图照样每帧
+  // 重画。冻住形状贴图（画面会错，只用来量）切标签 9.0→5.7ms，关透镜光学无差。
+  // 第六组：透镜动的时候不再重画形状贴图，着色器就地算形状（画面与重画贴图一致）。
+  // 对照：改前（每帧重画）、冻住贴图（能省到的下限）、透镜标准。
   static const _configs = [
     _Config('默认'),
-    _Config('关幻影', ghost: false),
-    _Config('关高画质', premium: false),
-    _Config('关模糊', blur: false),
-    _Config('关共用', sharing: false),
-    _Config('全关', blur: false, premium: false),
+    _Config('每帧重画形状贴图', analytic: false),
+    _Config('冻住形状贴图', freezeMattes: true),
+    _Config('透镜标准', lens: false),
   ];
-  static const _rounds = 3;
+  static const _rounds = 5;
 
   bool _running = false;
   bool get running => _running;
@@ -127,6 +170,15 @@ class FrameBench extends ChangeNotifier {
       premium: DebugRender.premiumGlass.value,
       ghost: DebugRender.frostGhost.value,
       sharing: DebugRender.glassSharing.value,
+      matteFade: !debugMatteIgnoresVisibility,
+      clip: DebugRender.revealClip.value,
+      recede: DebugRender.recede.value,
+      scale: DebugRender.recedeScale.value,
+      dim: DebugRender.recedeDim.value,
+      lens: DebugRender.premiumLens.value,
+      masking: DebugRender.tabMasking.value,
+      optics: DebugRender.lensOptics.value,
+      analytic: LiquidGlassRenderObject.analyticGeometry,
     );
     d.navigator.popUntil((r) => r.isFirst);
     SchedulerBinding.instance.addTimingsCallback(_onTimings);

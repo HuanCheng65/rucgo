@@ -205,6 +205,15 @@ abstract class RenderLiquidGlassGeometry extends RenderProxyBox {
     return path;
   }
 
+  /// What the render shader needs to compute [cache]'s matte in place
+  /// (`uAnalyticGeo`, `uAnalyticShapeA/B` and `uAnalyticClip` of
+  /// liquid_glass_render.frag), or null when it can't: 17 floats, the
+  /// geometry pass's native edge mode and thickness, its single shape's 7
+  /// floats and whether that shape is symmetric non-ellipse, the rect the
+  /// geometry picture covers in the pass's pixels, and the offset from the
+  /// matte's group pixels ([GeometryCache.matteBounds]) to the pass's pixels.
+  List<double>? analyticGeometryUniforms(GeometryCache cache) => null;
+
   /// Whether the cached [geometry] still matches the current shapes and their
   /// transforms relative to this render object.
   @protected
@@ -493,6 +502,12 @@ class RenderedGeometryCache extends GeometryCache {
   }
 }
 
+/// Profiling only: when true, a change of visibility alone doesn't rebuild
+/// the geometry matte, so a fading surface keeps the matte of the thickness it
+/// had. Measures what the per-frame rebuild costs; the glass is drawn slightly
+/// off while it fades.
+bool debugMatteIgnoresVisibility = false;
+
 extension on LiquidGlassSettings {
   bool requiresGeometryRebuild(LiquidGlassSettings? other) {
     if (other == null) return false;
@@ -503,7 +518,9 @@ extension on LiquidGlassSettings {
     // liquid_glass_geometry_blended.frag encodes pure surface normals/height
     // and never reads uOpticalProps.x (refractiveIndex is applied in the
     // render shader only).
-    return effectiveThickness != other.effectiveThickness ||
+    return (!debugMatteIgnoresVisibility
+            ? effectiveThickness != other.effectiveThickness
+            : thickness != other.thickness) ||
         // A rim outline or a frost switches the matte's edge (uNativeEdge).
         (frost > 0) != (other.frost > 0) ||
         (rimShade > 0) != (other.rimShade > 0) ||

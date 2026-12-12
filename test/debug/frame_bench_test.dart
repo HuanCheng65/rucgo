@@ -40,12 +40,12 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
     await done;
-    expect(driver.opened, 6 * 3 * 2);
+    expect(driver.opened, 4 * 5 * 2);
     expect(driver.tab, 0);
     expect(DebugRender.frostGhost.value, isFalse);
     expect(DebugRender.blur.value, isTrue);
     expect(FrameBench.instance.result, contains('【开关助手】'));
-    expect(FrameBench.instance.result, contains('关高画质'));
+    expect(FrameBench.instance.result, contains('透镜标准'));
     DebugRender.frostGhost.value = true;
   });
 }

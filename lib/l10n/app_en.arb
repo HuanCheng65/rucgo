@@ -2260,6 +2260,7 @@
   "debugFramesFooter": "Keep recording while you use the app, then share it with the developer after a stutter. Only frame times and page changes are recorded, no content.",
   "debugFramesBlur": "Progressive blur",
   "debugFramesPremiumGlass": "Premium glass",
+  "debugFramesPremiumLens": "Premium tab bar lens",
   "debugFramesFrostGhost": "Glass frost ghost",
   "debugBenchRun": "Run benchmark",
   "debugBenchShare": "Share benchmark result",
@@ -2268,5 +2269,11 @@
   "assistantStepCode": "Ran code",
   "assistantStepFindTools": "Looked for tools",
   "assistantStepFindToolsFor": "Looked for tools: {query}",
-  "@assistantStepFindToolsFor": {"placeholders": {"query": {"type": "String"}}}
+  "@assistantStepFindToolsFor": {"placeholders": {"query": {"type": "String"}}},
+  "developerMode": "Developer mode",
+  "developerModeOn": "Developer mode is on",
+  "developerModeAlready": "Developer mode is already on",
+  "developerModeTapsLeft": "{count, plural, =1{1 more tap to turn on developer mode} other{{count} more taps to turn on developer mode}}",
+  "developerModeFooter": "When off, About no longer shows Debug.",
+  "@developerModeTapsLeft": {"placeholders": {"count": {"type": "int"}}}
 }

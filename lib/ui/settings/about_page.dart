@@ -8,6 +8,7 @@ import '../../design/page.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../state/developer_mode.dart';
 import '../../state/settings.dart';
 import '../../update/release_notes.dart';
 import '../../update/update_provider.dart';
@@ -19,18 +20,21 @@ import 'settings_widgets.dart';
 
 /// 打进包里的这一版的分组更新说明（`docs/release-notes/<版本名>.md`）。没有这份文件
 /// 或一组也读不出来时是空表，关于页就不放「本次更新」。
-final currentReleaseNotesProvider = FutureProvider<List<ReleaseNoteSection>>((ref) async {
+final currentReleaseNotesProvider = FutureProvider<List<ReleaseNoteSection>>((
+  ref,
+) async {
   final info = await ref.watch(appVersionProvider.future);
   try {
     return ReleaseNoteSection.parseMarkdown(
-        await rootBundle.loadString(releaseNotesAsset(info.version)));
+      await rootBundle.loadString(releaseNotesAsset(info.version)),
+    );
   } on FlutterError {
     return const [];
   }
 }, name: 'currentReleaseNotes');
 
-/// 关于：图标、名称、版本，下面是检查更新、「本次更新」、「数据说明」与「开源许可」；最下面单独
-/// 一组「调试」，平时用不上，不占设置首页的位置。
+/// 关于：图标、名称、版本，下面是检查更新、「本次更新」、「数据说明」与「开源许可」；开了
+/// 开发者模式时最下面单独一组「调试」。
 class AboutPage extends ConsumerWidget {
   const AboutPage({super.key});
 
@@ -60,55 +64,73 @@ class AboutPage extends ConsumerWidget {
           Center(child: Text(l10n.appTitle, style: t.heading)),
           const SizedBox(height: Gap.xs),
           Center(
-            child: Text(version ?? '',
-                style: t.rowMeta.copyWith(color: c.textSecondary)),
+            child: _VersionLabel(
+              child: Text(
+                version ?? '',
+                style: t.rowMeta.copyWith(color: c.textSecondary),
+              ),
+            ),
           ),
           const SizedBox(height: Gap.l),
-          SettingsGroup(children: [
-            const _UpdateRow(),
-            if (notes.isNotEmpty && info != null)
+          SettingsGroup(
+            children: [
+              const _UpdateRow(),
+              if (notes.isNotEmpty && info != null)
+                SettingsTile(
+                  title: l10n.aboutReleaseNotes,
+                  onTap: () => showRucSheet<void>(
+                    context: context,
+                    builder: (_) => RucSheetFrame(
+                      title: l10n.aboutReleaseNotes,
+                      titleSuffix: TextSpan(
+                        children: [
+                          const WidgetSpan(child: SizedBox(width: Gap.s)),
+                          TextSpan(
+                            text: info.version.split('+').first,
+                            style: t.figureS,
+                          ),
+                        ],
+                      ),
+                      children: [ReleaseNotesView(sections: notes)],
+                    ),
+                  ),
+                ),
               SettingsTile(
-                title: l10n.aboutReleaseNotes,
-                onTap: () => showRucSheet<void>(
+                title: l10n.aboutDataNotes,
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const DataNotesPage(),
+                  ),
+                ),
+              ),
+              SettingsTile(
+                title: l10n.aboutLicenses,
+                onTap: () => showLicensePage(
                   context: context,
-                  builder: (_) => RucSheetFrame(
-                    title: l10n.aboutReleaseNotes,
-                    titleSuffix: TextSpan(children: [
-                      const WidgetSpan(child: SizedBox(width: Gap.s)),
-                      TextSpan(text: info.version.split('+').first, style: t.figureS),
-                    ]),
-                    children: [ReleaseNotesView(sections: notes)],
+                  applicationName: l10n.appTitle,
+                  applicationVersion: version,
+                  applicationIcon: Padding(
+                    padding: const EdgeInsets.all(Gap.m),
+                    child: ClipRSuperellipse(
+                      borderRadius: BorderRadius.circular(Radii.control),
+                      child: Image.asset(_icon, width: 56, height: 56),
+                    ),
                   ),
                 ),
               ),
-            SettingsTile(
-              title: l10n.aboutDataNotes,
-              onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(builder: (_) => const DataNotesPage())),
-            ),
-            SettingsTile(
-              title: l10n.aboutLicenses,
-              onTap: () => showLicensePage(
-                context: context,
-                applicationName: l10n.appTitle,
-                applicationVersion: version,
-                applicationIcon: Padding(
-                  padding: const EdgeInsets.all(Gap.m),
-                  child: ClipRSuperellipse(
-                    borderRadius: BorderRadius.circular(Radii.control),
-                    child: Image.asset(_icon, width: 56, height: 56),
+            ],
+          ),
+          if (ref.watch(developerModeProvider))
+            SettingsGroup(
+              children: [
+                SettingsTile(
+                  title: l10n.settingsDebug,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(builder: (_) => const DebugPage()),
                   ),
                 ),
-              ),
+              ],
             ),
-          ]),
-          SettingsGroup(children: [
-            SettingsTile(
-              title: l10n.settingsDebug,
-              onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(builder: (_) => const DebugPage())),
-            ),
-          ]),
         ],
       ),
     );
@@ -128,8 +150,14 @@ class _UpdateRow extends ConsumerWidget {
       final l10n = L10n.of(context);
       await notifier.check();
       // 手动检查出错：行尾不留状态，原因用提示条说一句。
-      if (ref.read(updateProvider) case UpdateFailed(:final reason, silent: false)) {
-        messenger.showRucSnackBar(updateFailureText(l10n, reason), replace: true);
+      if (ref.read(updateProvider) case UpdateFailed(
+        :final reason,
+        silent: false,
+      )) {
+        messenger.showRucSnackBar(
+          updateFailureText(l10n, reason),
+          replace: true,
+        );
         return;
       }
     }
@@ -189,7 +217,10 @@ class DataNotesPage extends StatelessWidget {
     final t = context.type;
     final c = context.colors;
     final sections = [
-      (l10n.dataNotesDirectTitle, '${l10n.dataNotesDirectBody}${l10n.dataNotesUpdateBody}'),
+      (
+        l10n.dataNotesDirectTitle,
+        '${l10n.dataNotesDirectBody}${l10n.dataNotesUpdateBody}',
+      ),
       (l10n.dataNotesLocalTitle, l10n.dataNotesLocalBody),
       (l10n.dataNotesSignOutTitle, l10n.dataNotesSignOutBody),
       (l10n.dataNotesNeverTitle, l10n.dataNotesNeverBody),
@@ -202,7 +233,11 @@ class DataNotesPage extends StatelessWidget {
           for (final (title, body) in sections)
             Padding(
               padding: const EdgeInsets.fromLTRB(
-                  pageInset + Gap.xs, Gap.s, pageInset + Gap.xs, Gap.l),
+                pageInset + Gap.xs,
+                Gap.s,
+                pageInset + Gap.xs,
+                Gap.l,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -216,4 +251,57 @@ class DataNotesPage extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 版本号：连点 [_taps] 下开启开发者模式，和安卓系统的「版本号」一样。第 4 下起提示
+/// 还差几下；两下之间隔太久重新数。
+class _VersionLabel extends ConsumerStatefulWidget {
+  const _VersionLabel({required this.child});
+
+  final Widget child;
+
+  @override
+  ConsumerState<_VersionLabel> createState() => _VersionLabelState();
+}
+
+class _VersionLabelState extends ConsumerState<_VersionLabel> {
+  static const _taps = 7;
+  static const _hintFrom = 4;
+  static const _gap = Duration(seconds: 2);
+
+  int _count = 0;
+  DateTime? _last;
+
+  void _tap() {
+    final l10n = L10n.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    if (ref.read(developerModeProvider)) {
+      messenger.showRucSnackBar(l10n.developerModeAlready, replace: true);
+      return;
+    }
+    final now = DateTime.now();
+    if (_last == null || now.difference(_last!) > _gap) _count = 0;
+    _last = now;
+    _count++;
+    if (_count >= _taps) {
+      _count = 0;
+      ref.read(developerModeProvider.notifier).set(true);
+      messenger.showRucSnackBar(l10n.developerModeOn, replace: true);
+    } else if (_count >= _hintFrom) {
+      messenger.showRucSnackBar(
+        l10n.developerModeTapsLeft(_taps - _count),
+        replace: true,
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    onTap: _tap,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: Gap.l),
+      child: widget.child,
+    ),
+  );
 }
