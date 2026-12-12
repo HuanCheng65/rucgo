@@ -20,10 +20,17 @@ import 'kernel.dart';
 
 /// 一个能被插件包住的界面组件。[toJson] 把数据编给 JS 插件看。
 class WrapPoint<D> {
-  const WrapPoint(this.name, {required this.toJson});
+  const WrapPoint(this.name, {required this.toJson, this.describe = '', this.type});
 
   final String name;
   final Object? Function(D data) toJson;
+
+  /// 给写应用看的一句话（生成进 SDK 的 WrapPoints，见 plugin_types.dart）。
+  final String describe;
+
+  /// [toJson] 交出的数据的形状（capabilities/general/schema.dart 的写法，另认 `{ref: 类型名}`、
+  /// `{map: …}`）；null 表示不交数据。
+  final Object? type;
 }
 
 typedef WidgetWrapper<D> = Widget Function(BuildContext context, D data, Widget original);

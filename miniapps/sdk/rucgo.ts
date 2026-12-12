@@ -1643,43 +1643,9 @@ export function remoteApp(id: string) {
 
 // ---------------------------------------------------------------- 改 App
 
-/** 课表上的一节课（课表周网格上的一块、按天看的一行）。 */
-export interface Lesson {
-  name: string;
-  room: string;
-  /** 老师，几位之间用顿号隔开。 */
-  teachers: string;
-  /** 1 是星期一。 */
-  weekday: number;
-  fromPeriod: number;
-  toPeriod: number;
-}
-
-/** App 里能包住的组件：名字对交给你的数据。名字带版本，数据改了会升版本。 */
-export interface WrapPoints {
-  /** 课表周网格上的一块课。地方小，加的东西要放得下。 */
-  'timetable.block@1': Lesson;
-  /** 按天看课表时的一节课。 */
-  'timetable.lesson@1': Lesson;
-  /** Remi 设置里的一个空位：放这个应用自己的一组设置。 */
-  'remi.settings@1': null;
-}
-
-export interface PromptSection {
-  id: string;
-  text: string;
-}
-
-/** 能在前后插一手的 App 服务：名字对 [参数, 结果]。 */
-export interface Services {
-  /** Remi 每个会话的系统提示与工具（工具只给名字，可以删、排序，不能加）。 */
-  'agent.prompt.session@1': [
-    { now: string; features: Record<string, string> },
-    { system: PromptSection[]; tools: string[]; turn: PromptSection[] },
-  ];
-  /** Remi 每一问附在用户话后面的几段（时间、刚到的消息之类）。 */
-  'agent.prompt.turn@1': [{ now: string; features: Record<string, string> }, PromptSection[]];
-}
+// 包装点、服务的类型由 App（Dart）生成，见 points.ts。
+import type { WrapPoints, Services } from './points.ts';
+export type { Lesson, PromptInput, PromptSection, WrapPoints, Services } from './points.ts';
 
 /** wrap 里的原组件：放在哪里，App 原来的样子就画在哪里。 */
 export function Original(props: { flex?: number } = {}): JSX.Element {

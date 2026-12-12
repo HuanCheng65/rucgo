@@ -149,3 +149,50 @@ final agentPromptTurnJs = JsCodec<PromptInput, List<PromptSection>>(
       PromptSection(s['id'] as String, s['text'] as String),
   ],
 );
+
+/// 开放给迷你应用 after / before 的服务：名字、说明、参数与结果的形状（与上面的 JS 编码一致，
+/// 由测试对照）。SDK 里的 Services 由它生成（plugin_types.dart）。
+class ServiceType {
+  const ServiceType(this.name, {required this.describe, required this.args, required this.result});
+
+  final String name;
+  final String describe;
+  final Object? args;
+  final Object? result;
+}
+
+const promptInputShape = {
+  'now': {'string': '此刻，ISO 时间'},
+  'features': {'map': 'string'},
+};
+
+const promptSectionShape = {
+  'id': {'string': '这一段的编号，同一编号只出现一次'},
+  'text': 'string',
+};
+
+const _sections = {
+  'list': {'ref': 'PromptSection'},
+};
+
+const openServices = [
+  ServiceType(
+    'agent.prompt.session@1',
+    describe: 'Remi 每个会话的系统提示与工具（工具只给名字，可以删、排序，不能加）。',
+    args: {'ref': 'PromptInput'},
+    result: {
+      'system': _sections,
+      'tools': {'list': 'string'},
+      'turn': _sections,
+    },
+  ),
+  ServiceType(
+    'agent.prompt.turn@1',
+    describe: 'Remi 每一问附在用户话后面的几段（时间、刚到的消息之类）。',
+    args: {'ref': 'PromptInput'},
+    result: _sections,
+  ),
+];
+
+/// 开放给迷你应用 after / before 的服务的名字。
+final miniAppHookServices = {for (final s in openServices) s.name};

@@ -12,6 +12,7 @@ import 'dart:isolate';
 import 'package:flutter_qjs_next/flutter_qjs.dart';
 
 import '../engine.dart';
+import '../../plugins/agent_services.dart' show miniAppHookServices;
 import '../../plugins/points.dart';
 import '../../plugins/ui.dart' show miniNodeFromJson;
 import 'outline.dart';

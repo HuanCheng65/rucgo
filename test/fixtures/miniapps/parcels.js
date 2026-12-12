@@ -730,6 +730,23 @@ var __app = (() => {
     }
     return v;
   }
+  g.__tryWraps = (json) => {
+    const samples = JSON.parse(json);
+    const out = {};
+    for (const point of wraps.keys()) {
+      out[point] = (samples[point] ?? [null]).map((props) => {
+        const before = unsaved.size;
+        try {
+          const tree = renderWrap(point, props, []);
+          return { props, tree, wrote: unsaved.size > before };
+        } catch (e) {
+          return { props, error: String(e?.message ?? e) };
+        }
+      });
+    }
+    unsaved.clear();
+    return JSON.stringify(out);
+  };
   function replayWrap(id) {
     const nl = id.indexOf("\n");
     const point = id.slice("wrap:".length, nl);
