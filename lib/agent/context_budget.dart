@@ -126,6 +126,19 @@ int estimateHistory({
   return (older: history.sublist(0, cut), recent: history.sublist(cut));
 }
 
+/// 按轮切：留下最近 [keep] 轮原文（一轮是模型的一条回复连同它调的工具的结果，或用
+/// 户的一句话），更早的都压。一问里连着调很多轮工具的会话（写应用）按问切压不动。
+({List<ChatMessage> older, List<ChatMessage> recent})? splitRounds(List<ChatMessage> history, {required int keep}) {
+  final starts = [
+    for (final (i, m) in history.indexed)
+      if (m.role == ChatRole.assistant || (m.role == ChatRole.user && !m.attached)) i,
+  ];
+  if (starts.length <= keep) return null;
+  final cut = starts[starts.length - keep];
+  if (cut == 0) return null;
+  return (older: history.sublist(0, cut), recent: history.sublist(cut));
+}
+
 /// 压缩时单独发的那次请求的系统提示，逐字固定。
 const summaryPrompt = '''
 你在为 RUCGo（中国人民大学学生用的校园 App）里的助手压缩一段较早的对话。<transcript> 里是这段对话的原文：用户的消息、助手的回答、助手调用的工具与工具结果。写一份摘要，助手在后面的对话里会用它代替这段原文。
@@ -176,17 +189,22 @@ const _toolResultLimit = 2000;
 /// 摘要不单独占一条消息：那样会有两条用户消息相连，DeepSeek 的推理模型对此报 400。
 ///
 /// 用户按了停止时以 [ChatCancelled] 结束，历史不动。
+///
+/// [prompt] 与 [split] 默认是 Remi 的（按问切）；写应用的会话换成自己的说法、按轮切。
+/// 留下的部分从模型的回复开始时，摘要单独作一条用户消息放在最前面。
 Future<List<ChatMessage>?> compactHistory(
   ChatModel model,
   List<ChatMessage> history, {
   required Future<void> cancelled,
   int keep = keptQuestions,
+  String prompt = summaryPrompt,
+  ({List<ChatMessage> older, List<ChatMessage> recent})? Function(List<ChatMessage> history)? split,
 }) async {
-  final split = splitHistory(history, keep: keep);
-  if (split == null) return null;
+  final parts = split != null ? split(history) : splitHistory(history, keep: keep);
+  if (parts == null) return null;
   final summary = StringBuffer();
   await for (final delta in model.stream(
-    [const ChatMessage.system(summaryPrompt), ChatMessage.user(renderTranscript(split.older))],
+    [ChatMessage.system(prompt), ChatMessage.user(renderTranscript(parts.older))],
     const [],
     cancelled: cancelled,
   )) {
@@ -194,9 +212,15 @@ Future<List<ChatMessage>?> compactHistory(
   }
   final text = summary.toString().trim();
   if (text.isEmpty) throw const LlmError('模型服务压缩对话时没有给出摘要');
-  final first = split.recent.first;
+  final first = parts.recent.first;
+  if (first.role != ChatRole.user) {
+    return [
+      ChatMessage.user('<conversation_summary>\n$text\n</conversation_summary>\n（以上是较早过程的摘要。）'),
+      ...parts.recent,
+    ];
+  }
   return [
     ChatMessage.user('<conversation_summary>\n$text\n</conversation_summary>\n${first.content}'),
-    ...split.recent.skip(1),
+    ...parts.recent.skip(1),
   ];
 }

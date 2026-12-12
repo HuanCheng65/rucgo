@@ -26,6 +26,7 @@ import 'repair_filling.dart';
 import 'results.dart';
 import 'tasks/task.dart' show UserWords;
 import 'tasks/task_store.dart';
+import 'tools/ask_user.dart';
 import 'tools/build_app.dart' show AppBuildStarter;
 
 /// 一个工具。按「要办的事」设计，不照着接口一个个包。
@@ -456,7 +457,15 @@ class SiteQueue {
 
 /// 一次工具调用的结果：发回模型的文本，以及交给界面的东西（失败时为空）。
 class ToolRun {
-  const ToolRun({required this.content, this.output, this.failure, this.error, this.auth, this.halt = false});
+  const ToolRun({
+    required this.content,
+    this.output,
+    this.failure,
+    this.error,
+    this.auth,
+    this.halt = false,
+    this.ends = false,
+  });
 
   final String content;
   final ToolOutput? output;
@@ -474,6 +483,33 @@ class ToolRun {
 
   /// 这一轮到此为止（核对没通过的次数到了上限），见 `AgentLimit.checks`。
   final bool halt;
+
+  /// 这次调用把事情办完了（写应用的 finish 通过）：结果记进历史就结束这一问，不再请求
+  /// 模型。
+  final bool ends;
+}
+
+/// 对话循环（`AgentLoop`）用到的工具这一侧：有哪些工具、怎么执行、过程行上写什么、
+/// 哪个调用是在问用户。Remi 的 [ToolBox] 与写应用的工具各自实现它，共用同一个循环
+/// （压缩、重复调用保护、收尾）。
+abstract interface class ToolHost {
+  List<ToolSpec> get specs;
+
+  /// 只查不改：同一轮里参数一样的几次调用可以只执行一次。
+  bool readOnly(ToolCall call);
+
+  /// 认同一次调用用的键（[readOnly] 的调用去重时用）。
+  Future<String> callKey(ToolCall call);
+
+  /// 过程行上的主题。
+  StepTopic topic(ToolCall call);
+
+  /// 执行一次调用。出错也要变成发回模型的一句话，不抛出。
+  Future<ToolRun> run(ToolCall call, {Future<void>? cancelled});
+
+  /// [call] 是问用户的调用、参数也对时，读出问题与选项；别的调用为空。循环遇到这一轮
+  /// 只有它一个调用时停下等用户。
+  ({String question, List<String> options})? readAsk(ToolCall call);
 }
 
 Object? _clean(Object? v) => switch (v) {
@@ -494,7 +530,7 @@ bool _empty(Object v) => switch (v) {
     };
 
 /// 按名字找工具、读参数、排队执行。
-class ToolBox {
+class ToolBox implements ToolHost {
   ToolBox(this.tools, {required this.context, this.authorizer});
 
   final List<AgentTool> tools;
@@ -504,7 +540,20 @@ class ToolBox {
   final Authorizer? authorizer;
   final _queue = SiteQueue();
 
+  @override
   List<ToolSpec> get specs => [for (final t in tools) t.spec];
+
+  @override
+  ({String question, List<String> options})? readAsk(ToolCall call) {
+    if (call.name != AskUserTool.toolName) return null;
+    final args = ToolArgs.parse(call.arguments);
+    if (args.invalid != null) return null;
+    try {
+      return AskUserTool.read(args);
+    } on ToolArgumentError {
+      return null;
+    }
+  }
 
   AgentTool? _find(String name) => tools.where((t) => t.name == name).firstOrNull;
 
@@ -512,10 +561,12 @@ class ToolBox {
   bool retryable(ToolCall call) => _find(call.name)?.writes == false;
 
   /// 只查不改的工具：同一轮里参数一样的几次调用可以只执行一次，见 `AgentLoop`。
+  @override
   bool readOnly(ToolCall call) => _find(call.name)?.writes == false;
 
   /// 认同一次调用用的键：工具名加规范化后的参数（[AgentTool.normalize]，再去掉空值、
   /// 键排序、字符串去首尾空白）。参数读不出来的原样比。
+  @override
   Future<String> callKey(ToolCall call) async {
     final tool = _find(call.name);
     final args = ToolArgs.parse(call.arguments);
@@ -531,6 +582,7 @@ class ToolBox {
     return '${call.name} ${jsonEncode(_clean(normalized))}';
   }
 
+  @override
   StepTopic topic(ToolCall call) {
     final tool = _find(call.name);
     if (tool == null) return const UnknownTopic();
@@ -553,6 +605,7 @@ class ToolBox {
   ///
   /// [cancelled] 完成（用户按了停止）以后，写操作不再办理：核对可能还在路上，结论回来时
   /// 用户已经看不到这一步了。
+  @override
   Future<ToolRun> run(ToolCall call, {Future<void>? cancelled}) async {
     final tool = _find(call.name);
     if (tool == null) {
