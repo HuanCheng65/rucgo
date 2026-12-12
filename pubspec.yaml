@@ -101,7 +101,9 @@ dependencies:
   # 办事大厅表单的规则（显隐、转化、验证，以及表单作者手写的函数）是网页上执行的
   # JavaScript，原样执行最可靠，见 lib/systems/hall/engine.dart。用它的 QuickJS
   # 运行时；安卓那一份引擎库随插件打包。
-  flutter_js: ^0.8.7
+  # QuickJS 绑定：从 flutter_qjs_next 1.5.2 拷进来自管（审计记录见 packages/flutter_qjs_next/VENDORED.md）。
+  flutter_qjs_next:
+    path: packages/flutter_qjs_next
 
   # 悬浮底栏与顶栏按钮的液态玻璃。只取 GlassTabBar 与 GlassButton 放进自己的外壳，
   # 不整体换它的 GlassScaffold；列表与卡片保持实色。安卓上 Vulkan 跑完整折射，

@@ -11,7 +11,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:isolate';
 
-import 'package:flutter_js/flutter_js.dart';
+import 'package:flutter_qjs_next/flutter_qjs.dart';
 
 /// 引擎要加载的三段脚本。应用里从资源包读，测试里从文件读。
 class HallEngineSources {

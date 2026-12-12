@@ -51,9 +51,9 @@ jobs:
 
       - name: 测试
         run: |
-          # 规则引擎的测试要加载 QuickJS 的动态库，它在 flutter_js 包里。
-          shared=$(ls -d "${PUB_CACHE:-$HOME/.pub-cache}"/hosted/pub.dev/flutter_js-*/linux/shared)
-          LD_LIBRARY_PATH="$shared" flutter test
+          # 规则引擎与迷你应用的测试要加载 QuickJS 的动态库，先在本机编一份。
+          bash packages/flutter_qjs_next/tool/build_test_lib.sh
+          LD_LIBRARY_PATH="$PWD/packages/flutter_qjs_next/build-test" flutter test
 
   build:
     needs: check
