@@ -540,6 +540,16 @@ bool _empty(Object v) => switch (v) {
       _ => false,
     };
 
+/// 一段代码里最多直接办理几步，再多的转成待确认卡片。
+const codeWriteLimit = 3;
+
+/// 在代码里调工具时，zone 里放着这一段代码已经直接办理了几步。
+const _codeWrites = #codeWrites;
+
+class _WriteCount {
+  int done = 0;
+}
+
 /// 按名字找工具、读参数、排队执行。
 class ToolBox implements ToolHost {
   ToolBox(this.tools, {required this.context, this.authorizer, this.deferred = const [], this.codeRuntime});
@@ -670,8 +680,18 @@ class ToolBox implements ToolHost {
       case final WriteStep prepared:
         step = prepared;
     }
-    final verdict = await authorizer.decide(tool: tool.name, consequence: step.consequence ?? tool.consequence, step: step);
+    var verdict = await authorizer.decide(tool: tool.name, consequence: step.consequence ?? tool.consequence, step: step);
     if (stopped) return _failed('用户停下了这一问，这一步没有办理。');
+    // 一段代码里直接办理的步数有上限：超了的转成待确认卡片，免得一次批量办掉一大串。
+    var batched = false;
+    if (Zone.current[_codeWrites] case final _WriteCount count when verdict is Allowed) {
+      if (count.done >= codeWriteLimit) {
+        verdict = const ToCard(CardReason.mode);
+        batched = true;
+      } else {
+        count.done++;
+      }
+    }
     switch (verdict) {
       case Allowed():
         final output = await step.execute();
@@ -679,15 +699,17 @@ class ToolBox implements ToolHost {
         return ToolRun(content: encodeToolResult(output.data), output: output);
       case ToCard(:final reason, :final detail):
         final card = step.card(PendingConfirm(intent: step.intent, scope: step.scope));
-        final note = switch (reason) {
-          CardReason.limit => '这段对话里核对已多次没有通过，这一步已转为待确认卡片，由用户决定。'
-              '不要再调用会办理的工具，向用户说明还差什么。',
-          CardReason.checkFailed => '这一步没能完成核对，已转为待确认卡片，由用户决定。',
-          CardReason.repeated => '核对没有通过的这一步已转为待确认卡片，由用户决定。',
-          CardReason.changed => '这一步与用户按「办理」确认的那一步不一样（确认的是：$detail），已转为待确认卡片。'
-              '在回答里说明哪里变了。',
-          CardReason.mode || CardReason.needsUser => null,
-        };
+        final note = batched
+            ? '一段代码里直接办理的已有 $codeWriteLimit 步，这一步已转为待确认卡片，由用户决定。'
+            : switch (reason) {
+                CardReason.limit => '这段对话里核对已多次没有通过，这一步已转为待确认卡片，由用户决定。'
+                    '不要再调用会办理的工具，向用户说明还差什么。',
+                CardReason.checkFailed => '这一步没能完成核对，已转为待确认卡片，由用户决定。',
+                CardReason.repeated => '核对没有通过的这一步已转为待确认卡片，由用户决定。',
+                CardReason.changed => '这一步与用户按「办理」确认的那一步不一样（确认的是：$detail），已转为待确认卡片。'
+                    '在回答里说明哪里变了。',
+                CardReason.mode || CardReason.needsUser => null,
+              };
         final output = note == null
             ? card
             : ToolOutput(
@@ -734,35 +756,42 @@ class ToolBox implements ToolHost {
     final code = args?['code'];
     if (code is! String || code.trim().isEmpty) return _failed('参数有误：code 要是一段代码');
     var n = 0;
+    var halt = false;
     final blocked = <String>[];
     final images = <ToolImage>[];
-    final outcome = await runCode(
-      runtime: await codeRuntime!(),
-      code: code,
-      cancelled: cancelled,
-      callTool: (name, input) async {
-        final tool = _callable(name);
-        if (tool == null) {
-          throw CapabilityError(CapabilityError.notAvailable,
-              '没有名为 $name 的工具${name == AskUserTool.toolName ? '（问用户要直接调用，不能在代码里调）' : ''}');
-        }
-        final sub = ToolCall(id: '${call.id}~${++n}', name: name, arguments: jsonEncode(input ?? const {}));
-        final topic = this.topic(sub);
-        steps?.call(sub, topic, null);
-        final run = await this.run(sub, cancelled: cancelled);
-        steps?.call(sub, topic, run);
-        images.addAll(run.output?.images ?? const []);
-        if (run.auth case final note?) {
-          final what = switch (note.kind) {
-            AuthNoteKind.denied => '核对没有通过',
-            AuthNoteKind.refused => '只能由用户自己办理',
-            AuthNoteKind.checkFailed || AuthNoteKind.limit => '已转为待确认卡片，由用户决定',
-          };
-          blocked.add('$name：$what${note.detail == null ? '' : '（${note.detail}）'}');
-        }
-        if (run.failure case final failure?) throw CapabilityError(CapabilityError.failed, failure);
-        return jsonDecode(run.content);
-      },
+    final writes = _WriteCount();
+    final runtime = await codeRuntime!();
+    final outcome = await runZoned(
+      () => runCode(
+        runtime: runtime,
+        code: code,
+        cancelled: cancelled,
+        callTool: (name, input) async {
+          final tool = _callable(name);
+          if (tool == null) {
+            throw CapabilityError(CapabilityError.notAvailable,
+                '没有名为 $name 的工具${name == AskUserTool.toolName ? '（问用户要直接调用，不能在代码里调）' : ''}');
+          }
+          final sub = ToolCall(id: '${call.id}~${++n}', name: name, arguments: jsonEncode(input ?? const {}));
+          final topic = this.topic(sub);
+          steps?.call(sub, topic, null);
+          final run = await this.run(sub, cancelled: cancelled);
+          steps?.call(sub, topic, run);
+          images.addAll(run.output?.images ?? const []);
+          halt = halt || run.halt;
+          if (run.auth case final note?) {
+            final what = switch (note.kind) {
+              AuthNoteKind.denied => '核对没有通过',
+              AuthNoteKind.refused => '只能由用户自己办理',
+              AuthNoteKind.checkFailed || AuthNoteKind.limit => '已转为待确认卡片，由用户决定',
+            };
+            blocked.add('$name：$what${note.detail == null ? '' : '（${note.detail}）'}');
+          }
+          if (run.failure case final failure?) throw CapabilityError(CapabilityError.failed, failure);
+          return jsonDecode(run.content);
+        },
+      ),
+      zoneValues: {_codeWrites: writes},
     );
     final content = codeResult(outcome, blocked: blocked);
     return ToolRun(
@@ -770,6 +799,8 @@ class ToolBox implements ToolHost {
       // 卡片、编号随各步自己的结果交给界面，这里只带图（要附给模型看）。
       output: ToolOutput(data: null, images: images),
       failure: outcome.error,
+      // 代码里有一步因为核对多次没通过而停下：整个这一问也停下。
+      halt: halt,
     );
   }
 
