@@ -22,6 +22,8 @@ import '../capabilities/general/store.dart';
 import '../capabilities/general/tile.dart';
 import '../capabilities/platform.dart';
 import '../capabilities/registry.dart';
+import '../background/worker.dart' show scheduleMiniAppClock;
+import '../capabilities/general/clock.dart';
 import '../capabilities/general/pages.dart';
 import '../events/event_log.dart';
 import '../agent/tools/mini_app_tools.dart';
@@ -59,6 +61,7 @@ CapabilityRegistry appCapabilities({
     ...exportCapabilities(ExportStore(root), MiniAppActions(() => registry)),
     ...eventCapabilities(appEventLog),
     ...pageCapabilities(() => pageOpener),
+    ...clockCapabilities(scheduleMiniAppClock),
     if (places != null) ...placeCapabilities(places),
     if (spaces != null) ...spaceCapabilities(spaces),
     if (campus != null) ...[

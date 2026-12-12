@@ -104,7 +104,7 @@ String capabilityDocs(CapabilityRegistry registry, {Iterable<String> apps = cons
   };
   final list = registry.all.where((c) => c.consequence != Consequence.forbidden).toList()
     ..sort((a, b) => a.name.compareTo(b.name));
-  final scopes = {for (final c in list) c.scope}.toList()..sort();
+  final scopes = {for (final c in list) if (c.scope.isNotEmpty) c.scope}.toList()..sort();
   return [
     '# 能力目录',
     '',
@@ -112,7 +112,7 @@ String capabilityDocs(CapabilityRegistry registry, {Iterable<String> apps = cons
     '',
     '可用的权限：${scopes.join('、')}',
     '',
-    for (final c in list) '- ${c.id}  权限 ${c.scope}  ${level(c.consequence)}  ${c.description}',
+    for (final c in list) '- ${c.id}  权限 ${c.scope.isEmpty ? '不用声明' : c.scope}  ${level(c.consequence)}  ${c.description}',
     '',
     if (apps.isNotEmpty) ...[
       '## 别的应用',

@@ -30,6 +30,7 @@ import '../design/tokens.dart';
 import '../ui/settings/settings_widgets.dart' show RucSwitch;
 import 'gestures.dart';
 import 'animated_children.dart';
+import 'time_text.dart';
 import 'tree.dart';
 
 typedef MiniEventSink = void Function(int handler, [Object? value]);
@@ -451,6 +452,20 @@ class _NodeView extends StatelessWidget {
         if (n.flag('numeric')) style = style.copyWith(fontFeatures: _tabular);
         if (n.flag('strike')) style = style.copyWith(decoration: TextDecoration.lineThrough);
         final lines = n.number('maxLines')?.toInt();
+        Widget text(String value) => Text(
+              value,
+              style: style,
+              maxLines: lines,
+              overflow: lines == null ? null : TextOverflow.ellipsis,
+              textAlign: switch (n.str('align')) {
+                'center' => TextAlign.center,
+                'end' => TextAlign.end,
+                _ => null,
+              },
+            );
+        if (miniTime(n.props['time']) case final at?) {
+          return MiniTimeText(at: at, format: n.str('format'), past: n.str('past'), builder: text);
+        }
         return Text(
           n.str('text') ?? '',
           style: style,

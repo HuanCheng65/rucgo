@@ -10,6 +10,7 @@
 //   tile(({ w, h }) => <Tile>…)       「今天」页上的磁贴，每种尺寸算一份，数据变了自动重算
 //   every(30, async () => …)         隔一阵跑一次（App 没开着也跑，最短 15 分钟，夜里不跑）
 //   useNow(1)                         此刻的时间，每 1 秒刷新一次界面（倒计时、计时）
+//   now('day')                        磁贴、通知里用的此刻：到了第二天自动重算（App 关着也会叫醒）
 //   setTimeout / setInterval          应用开着时才走；应用关着时到点的事用带 at 的通知
 //   export default function Home()   首页；其他页面也是组件，open(Settings) 打开
 //   openPage('timetable')            打开 RUCGo 自己的页面（课表、成绩、要交的申请表……）
@@ -80,6 +81,75 @@ export function useNow(seconds = 1): Date {
     return () => clearInterval(t);
   }, [seconds]);
   return now;
+}
+
+/** now() 跟到哪一级：到了下一分钟、下一小时、第二天，用到它的地方重算。 */
+export type ClockUnit = 'minute' | 'hour' | 'day';
+
+/**
+ * 此刻的时间，给磁贴、通知、对外数据这类「从数据算出来」的地方用：到了下一 unit（默认 day），
+ * 用到它的地方自动重算。考试倒计时、逾期标红这种随日子变的，写 now('day')：
+ *
+ *   tile(() => { const days = daysBetween(now('day'), exam.date); … })
+ *
+ * App 没开着时，到了第二天、下一小时 App 会叫醒应用重算（系统可能推迟几分钟）；minute 只在
+ * 应用开着时走。只是显示「还有 2 天」「3 分钟前」的，用 Text 的 time 交给界面自己走，不用它。
+ */
+export function now(unit: ClockUnit = 'day'): Date {
+  void clock[unit];
+  clockUsed.add(unit);
+  return new Date();
+}
+
+const clock = rt.reactive({ minute: 0, hour: 0, day: 0 }).proxy;
+const clockKeys: Record<ClockUnit, number> = { minute: -1, hour: -1, day: -1 };
+const clockUsed = new Set<ClockUnit>();
+const CLOCK_UNITS: ClockUnit[] = ['minute', 'hour', 'day'];
+
+const clockKey = (d: Date, u: ClockUnit) =>
+  u === 'day' ? new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() : Math.floor(+d / (u === 'hour' ? 3600e3 : 60e3));
+const clockNext = (d: Date, u: ClockUnit) =>
+  u === 'day'
+    ? new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime()
+    : (clockKey(d, u) + 1) * (u === 'hour' ? 3600e3 : 60e3);
+
+/** 过了某一级的边界：让用到它的地方重算。 */
+function tickClock() {
+  const d = new Date();
+  for (const u of CLOCK_UNITS) {
+    const k = clockKey(d, u);
+    if (clockKeys[u] !== -1 && clockKeys[u] !== k) clock[u]++;
+    clockKeys[u] = k;
+  }
+}
+
+let clockTimer: number | null = null;
+let clockAt = 0;
+let wakeAskedAt = 0;
+
+/** 排下一次到点：开着时自己计时；day、hour 还请 App 在关着时到点叫醒。 */
+function scheduleClock() {
+  if (!clockUsed.size) return;
+  const d = new Date();
+  const at = Math.min(...[...clockUsed].map((u) => clockNext(d, u)));
+  if (at !== clockAt) {
+    clockAt = at;
+    if (clockTimer != null) clearTimeout(clockTimer);
+    clockTimer = setTimeout(() => {
+      clockTimer = null;
+      clockAt = 0;
+      tickClock();
+    }, at - Date.now() + 200) as unknown as number;
+  }
+  const slow = [...clockUsed].filter((u) => u !== 'minute');
+  if (!slow.length) return;
+  const wake = Math.min(...slow.map((u) => clockNext(d, u)));
+  if (wake === wakeAskedAt) return;
+  wakeAskedAt = wake;
+  call('clock.wake@1', { at: new Date(wake).toISOString() }).catch((e) => {
+    wakeAskedAt = 0;
+    console.warn(`没排上到点叫醒：${e?.message ?? e}`);
+  });
 }
 
 /** 异步取来的数据：useLoad 的返回值。 */
@@ -1308,6 +1378,7 @@ rt.afterStep(() => {
       eventsStarted = true;
       scanEvents();
     }
+    tickClock();
     runDueJobs();
     reconcile();
     reconcileTile();
@@ -1318,6 +1389,7 @@ rt.afterStep(() => {
     reconcile();
     reconcileTile();
     reconcileViews();
+    scheduleClock();
   }
   for (const [key, data] of unsaved) store.set(key, data());
   unsaved.clear();

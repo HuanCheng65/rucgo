@@ -37,6 +37,9 @@ const miniAppSmsTask = 'miniapp-sms';
 /// 定时叫醒用了 every() 的应用（WorkManager 周期任务，最短 15 分钟一次）。
 const miniAppTimerTask = 'miniapp-timer';
 
+/// 应用请 App 到点叫醒它（clock.wake），任务名后面接应用的调用方编号。
+const miniAppClockTask = 'miniapp-clock';
+
 /// 叫醒的范围里表示「定时」的那个，和权限范围放在一处传。
 const timerWake = '\$timer';
 
