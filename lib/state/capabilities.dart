@@ -7,6 +7,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../agent/places/campus_places.dart' show CampusPlaces;
+import '../capabilities/campus/academic.dart';
+import '../capabilities/campus/card.dart';
+import '../capabilities/campus/common.dart';
+import '../capabilities/campus/life.dart';
 import '../capabilities/campus/places.dart';
 import '../capabilities/campus/spaces.dart';
 import '../capabilities/device/clipboard.dart';
@@ -26,6 +30,7 @@ final capabilityRegistryProvider = Provider<CapabilityRegistry>(
   (ref) => appCapabilities(
     places: () => ref.read(campusPlacesProvider.future),
     spaces: () async => ref.read(reserveRepositoryProvider),
+    campus: CampusData(() async => ref.container),
   ),
   name: 'capabilityRegistry',
 );
@@ -35,6 +40,7 @@ final capabilityRegistryProvider = Provider<CapabilityRegistry>(
 CapabilityRegistry appCapabilities({
   Future<CampusPlaces> Function()? places,
   Future<ReserveRepository> Function()? spaces,
+  CampusData? campus,
 }) {
   late final CapabilityRegistry registry;
   Future<Directory> root() async => Directory('${(await getApplicationSupportDirectory()).path}/capabilities');
@@ -48,6 +54,11 @@ CapabilityRegistry appCapabilities({
     ...exportCapabilities(ExportStore(root), MiniAppActions(() => registry)),
     if (places != null) ...placeCapabilities(places),
     if (spaces != null) ...spaceCapabilities(spaces),
+    if (campus != null) ...[
+      ...academicCapabilities(campus),
+      ...cardCapabilities(campus),
+      ...lifeCapabilities(campus),
+    ],
   ]);
 }
 

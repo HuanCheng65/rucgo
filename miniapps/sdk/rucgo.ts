@@ -10,7 +10,7 @@
 //   every(30, async () => …)         隔一阵跑一次（App 没开着也跑，最短 15 分钟，夜里不跑）
 //   export default function Home()   首页；其他页面也是组件，open(Settings) 打开
 //
-// 底下的能力（store、notify、sms、clipboard、places、spaces）也可以直接调，都返回 Promise。失败时
+// 底下的能力（store、notify、sms、clipboard、places、spaces 和学校数据）也可以直接调，都返回 Promise。失败时
 // 拒绝，错误带 code：not_signed_in、not_available、school_error、declined、denied、limited、
 // retired、invalid、failed。
 
@@ -219,6 +219,238 @@ export const spaces = {
   book: (room: number, date: string, times: number[]): Promise<BookResult> =>
     call('spaces.book@1', { room, date, times }),
   mine: (): Promise<MyBooking[]> => call('spaces.mine@1'),
+};
+
+// ---------------------------------------------------------------- 学校数据（只读）
+//
+// 时间都是北京时间的本地写法：日期 YYYY-MM-DD，时刻 YYYY-MM-DDTHH:mm:ss。金额单位分。
+// 学校给的状态照原文给（status、progress 之类），不要拿来做判断，判断用布尔值或英文枚举。
+
+export interface Profile {
+  name: string;
+  /** 学号或工号。 */
+  number: string;
+  kind: string;
+  level: 'undergraduate' | 'graduate' | 'other';
+  organization: string;
+}
+
+/** 当前身份。要声明 me:read。 */
+export const me = {
+  profile: (): Promise<Profile> => call('me.profile.get@1'),
+};
+
+export interface CalendarEvent {
+  date: string;
+  title: string;
+  location: string;
+  note: string;
+  category: string;
+  start: string;
+  end: string;
+  allDay: boolean;
+}
+
+/** 门户日程（课、考试、会议、个人日程）。要声明 calendar:read。 */
+export const calendar = {
+  /** 从 from（默认今天）起 days 天（默认 7，最多 31）。 */
+  events: ({ from, days }: { from?: string; days?: number } = {}): Promise<CalendarEvent[]> =>
+    call('calendar.events.list@1', { from, days }),
+};
+
+export interface Exam {
+  batch: string;
+  course: string;
+  /** 学校给的原文。 */
+  time: string;
+  /** 从 time 读出的开考时刻，读不出为 null。 */
+  start: string | null;
+  room: string | null;
+  seat: string | null;
+  conflict: boolean;
+}
+export interface Grade {
+  term: string;
+  course: string;
+  category: string;
+  credits: number;
+  /** 学校给的原文，可能是「优秀」「通过」。 */
+  score: string;
+  gradePoint: number | null;
+  teacher: string;
+}
+export interface ProgramProgress {
+  total: number;
+  earned: number;
+  studying: number;
+  rows: { name: string; minimum: number; earned: number; studying: number }[];
+}
+export interface CourseOffering {
+  code: string;
+  name: string;
+  className: string;
+  department: string;
+  category: string;
+  credits: number;
+  teacher: string;
+  campus: string;
+  enrolled: number;
+  capacity: number | null;
+  /** 时间读不出的一节 weekday 等为 null。 */
+  sessions: { weekday: number | null; firstPeriod: number | null; lastPeriod: number | null; weeks: string; room: string }[];
+}
+
+/** 考试、成绩、培养方案、全校开课。要声明 academic:read。身份没有的一项报 not_available。 */
+export const academic = {
+  /** 本科生本学期的考试。只能在 App 打开时取。 */
+  exams: (): Promise<Exam[]> => call('academic.exams.list@1'),
+  /** gpa 只有本科给。 */
+  grades: (): Promise<{ gpa: number | null; courses: Grade[] }> => call('academic.grades.list@1'),
+  /** 研究生培养方案学分进度。 */
+  progress: (): Promise<ProgramProgress> => call('academic.program.progress@1'),
+  /** 按课名、课号查全校开课；term 不给用当前学期。 */
+  courses: (keyword: string, { term, page }: { term?: string; page?: number } = {}): Promise<{
+    term: string;
+    total: number;
+    courses: CourseOffering[];
+  }> => call('academic.courses.search@1', { keyword, term, page }),
+};
+
+export interface CardAccount {
+  balance: number;
+  status: string;
+  validUntil: string;
+  lastTradeAt: string | null;
+}
+export interface Trade {
+  at: string;
+  merchant: string;
+  kind: string;
+  /** 支出为负。 */
+  amount: number;
+}
+export interface Dorm {
+  building: string | null;
+  room: string | null;
+  kwh: number | null;
+  pricePerKwh: number | null;
+}
+
+/** 校园卡与宿舍电费。要声明 card:read。month 写 YYYY-MM，默认本月。 */
+export const card = {
+  account: (): Promise<CardAccount> => call('card.account.get@1'),
+  trades: (month?: string): Promise<Trade[]> => call('card.trades.list@1', { month }),
+  bills: (month?: string): Promise<{ total: number; items: { category: string; amount: number }[] }> =>
+    call('card.bills.monthly@1', { month }),
+  dorm: (): Promise<Dorm> => call('card.dorm.get@1'),
+};
+
+/** 缴费与发放。要声明 finance:read。 */
+export const finance = {
+  records: (): Promise<{
+    fees: { year: number; item: string; due: number; paid: number; owed: number }[];
+    payouts: {
+      year: number; month: number; name: string; category: string;
+      gross: number; tax: number; net: number; recordedOn: string;
+    }[];
+  }> => call('finance.records.list@1'),
+};
+
+export interface Reservation {
+  id: string;
+  room: string;
+  date: string;
+  /** HH:mm */
+  from: string;
+  to: string;
+  active: boolean;
+  status: string;
+  sign: string;
+}
+
+/** 图书馆、教室等预约平台上我的预约（成长空间见 spaces.mine）。要声明 spaces:read。 */
+export const bookings = {
+  mine: (): Promise<Reservation[]> => call('space.bookings.list@1'),
+};
+
+export type Crowding = 'relaxed' | 'moderate' | 'crowded' | 'packed';
+
+/** 体育馆、食堂此刻的人数。要声明 crowd:read。 */
+export const crowd = {
+  sports: (): Promise<{ site: string; venue: string; inside: number | null; today: number | null }[]> =>
+    call('sports.crowd.get@1'),
+  canteens: (campus: 'zhongguancun' | 'tongzhou' = 'zhongguancun'): Promise<{
+    updatedAt: string;
+    places: { name: string; current: number; peak: number; crowding: Crowding }[];
+  }> => call('canteen.crowd.get@1', { campus }),
+};
+
+export interface Activity {
+  id: number;
+  name: string;
+  begin: string;
+  end: string;
+  location: string;
+  campus: string | null;
+  awardsPoints: boolean;
+  progress: string;
+  registration: string;
+  capacity: number;
+  registered: number;
+}
+
+/** 校园活动。要声明 activities:read。 */
+export const activities = {
+  upcoming: (): Promise<Activity[]> => call('activities.list@1'),
+  /** 参加过的，从晚到早，limit 默认 20、最多 50。 */
+  joined: (limit?: number): Promise<{ id: number; name: string; begin: string; end: string; location: string }[]> =>
+    call('activities.joined@1', { limit }),
+};
+
+/** 办事大厅。要声明 hall:read。 */
+export const hall = {
+  /** online 为 false 的只能线下或扫码办理。 */
+  search: (keyword: string, limit?: number): Promise<{ id: number; name: string; departments: string[]; online: boolean }[]> =>
+    call('hall.matters.search@1', { keyword, limit }),
+  applications: (): Promise<{
+    id: number; name: string; ongoing: boolean; status: string; node: string | null; created: string; finished: string | null;
+  }[]> => call('hall.applications.list@1'),
+};
+
+/** 我提交过的报修。要声明 repair:read。 */
+export const repair = {
+  tickets: (): Promise<{
+    id: string;
+    kind: 'network' | 'card' | 'billing';
+    formNo: string;
+    state: 'processing' | 'done' | 'returned' | 'canceled';
+    created: string;
+  }[]> => call('repair.tickets.list@1'),
+};
+
+/** 我替访客登记的入校预约（不含访客电话）。要声明 visitor:read。 */
+export const visitors = {
+  bookings: (): Promise<{
+    id: string; name: string; purpose: string; start: string; end: string; status: string; campus: string; gates: string;
+  }[]> => call('visitor.bookings.list@1'),
+};
+
+export interface NoticeItem {
+  id: number;
+  title: string;
+  org: string;
+  publishedAt: string;
+  pinned: boolean;
+  read: boolean;
+}
+
+/** 门户通知公告。要声明 notices:read。 */
+export const notices = {
+  search: (keyword?: string, limit?: number): Promise<NoticeItem[]> => call('notices.search@1', { keyword, limit }),
+  /** 全文，text 是去掉排版的正文。 */
+  get: (id: number): Promise<{
+    id: number; title: string; org: string; publishedAt: string; text: string; attachments: { name: string; url: string }[];
+  }> => call('notices.get@1', { id }),
 };
 
 // ---------------------------------------------------------------- 小工具
