@@ -15,8 +15,9 @@ final pluginKernelProvider = Provider<Kernel>((ref) => Kernel());
 final basePromptPluginProvider = Provider<BasePromptPlugin>((ref) => BasePromptPlugin());
 
 /// 记忆插件：存储与对话记录跟着身份走，换身份时整个重建。
-final memoryPluginProvider = Provider<MemoryPlugin>((ref) =>
-    MemoryPlugin(store: ref.watch(assistantMemoryProvider), log: ref.watch(chatStoreProvider)));
+final memoryPluginProvider = Provider<MemoryPlugin>(
+  (ref) => MemoryPlugin(store: ref.watch(assistantMemoryProvider), log: ref.watch(chatStoreProvider)),
+);
 
 /// 拿到装好内置服务的内核，并按设置开关记忆插件。
 ///

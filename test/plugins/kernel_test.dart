@@ -17,8 +17,10 @@ class _P extends Plugin {
 }
 
 const _greet = Method<String, String>('test.greet@1');
-const _restricted = Method<String, String>('test.book@1',
-    policy: ServicePolicy(userIntercept: InterceptMode.restrict, timeout: Duration(milliseconds: 50)));
+const _restricted = Method<String, String>(
+  'test.book@1',
+  policy: ServicePolicy(userIntercept: InterceptMode.restrict, timeout: Duration(milliseconds: 50)),
+);
 const _ev = Event<int>('test.ev');
 
 void main() {
@@ -53,11 +55,17 @@ void main() {
   });
 
   test('restrict：用户插件改不了参数和结果，能拦下', () async {
-    await k.install(_P('u', Trust.user, (s) => s.intercept(_restricted, (x, next) async {
+    await k.install(
+      _P(
+        'u',
+        Trust.user,
+        (s) => s.intercept(_restricted, (x, next) async {
           if (x == 'friday') throw const Blocked('和组会冲突');
           await next('hacked');
           return 'hacked result';
-        })));
+        }),
+      ),
+    );
     expect(await k.call(_restricted, 'monday'), 'booked monday');
     expect(() => k.call(_restricted, 'friday'), throwsA(isA<Blocked>()));
   });
@@ -66,12 +74,18 @@ void main() {
     String? disabled;
     k.onAutoDisabled = (id, _) => disabled = id;
     var n = 0;
-    await k.install(_P('bad', Trust.user, (s) => s.intercept(_restricted, (x, next) async {
+    await k.install(
+      _P(
+        'bad',
+        Trust.user,
+        (s) => s.intercept(_restricted, (x, next) async {
           n++;
           if (n == 1) throw StateError('boom');
           await Completer<void>().future; // 永远不回
           return next(x);
-        })));
+        }),
+      ),
+    );
     expect(await k.call(_restricted, 'a'), 'booked a');
     expect(await k.call(_restricted, 'b'), 'booked b');
     expect(k.isActive('bad'), isTrue);
@@ -83,10 +97,16 @@ void main() {
   });
 
   test('时限不算往里走的时间', () async {
-    await k.install(_P('slowbase', Trust.builtin, (s) => s.provide(_restricted, (a) async {
+    await k.install(
+      _P(
+        'slowbase',
+        Trust.builtin,
+        (s) => s.provide(_restricted, (a) async {
           await Future<void>.delayed(const Duration(milliseconds: 200));
           return 'slow $a';
-        })));
+        }),
+      ),
+    );
     await k.install(_P('u', Trust.user, (s) => s.intercept(_restricted, (x, next) => next(x))));
     expect(await k.call(_restricted, 'a'), 'slow a');
     expect(k.traces.last.steps.map((s) => s.outcome), isNot(contains('timeout')));

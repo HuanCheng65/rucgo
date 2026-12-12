@@ -8,6 +8,7 @@ library;
 import '../agent/campus/directory.dart';
 import '../agent/prompt.dart';
 import '../agent/tool.dart';
+import 'js_plugin.dart';
 import 'kernel.dart';
 
 /// 一段有名字的提示，插件按名字定位、插在前后。
@@ -70,9 +71,42 @@ class BasePromptPlugin extends Plugin {
 
   @override
   void setup(PluginScope scope) {
-    scope.provide(agentPromptBuild, (input) => PromptParts(
-          system: [for (final s in systemSections(features: input.features)) PromptSection(s.id, s.text)],
-          tools: assistantTools(memory: false, directory: input.directory),
-        ));
+    scope.provide(
+      agentPromptBuild,
+      (input) => PromptParts(
+        system: [for (final s in systemSections(features: input.features)) PromptSection(s.id, s.text)],
+        tools: assistantTools(memory: false, directory: input.directory),
+      ),
+    );
   }
 }
+
+/// [agentPromptBuild] 在 JS 插件那边的样子：系统提示与这一问的段都能改，工具只能按
+/// 名字删减、换顺序，加不了（JS 插件要加工具走工具服务，还没做）。
+final agentPromptBuildJs = JsCodec<PromptInput, PromptParts>(
+  method: agentPromptBuild,
+  encodeArgs: (i) => {'now': i.now.toIso8601String(), 'features': i.features},
+  decodeArgs: (_, original) => original,
+  encodeResult: (p) => {
+    'system': [
+      for (final s in p.system) {'id': s.id, 'text': s.text},
+    ],
+    'tools': [for (final t in p.tools) t.name],
+    'turn': [
+      for (final s in p.turn) {'id': s.id, 'text': s.text},
+    ],
+  },
+  decodeResult: (json, inner) {
+    final m = json! as Map<String, dynamic>;
+    List<PromptSection> sections(String key) => [
+      for (final s in (m[key] as List<dynamic>).cast<Map<String, dynamic>>())
+        PromptSection(s['id'] as String, s['text'] as String),
+    ];
+    final byName = {for (final t in inner.tools) t.name: t};
+    return PromptParts(
+      system: sections('system'),
+      tools: [for (final n in (m['tools'] as List<dynamic>).cast<String>()) ?byName[n]],
+      turn: sections('turn'),
+    );
+  },
+);

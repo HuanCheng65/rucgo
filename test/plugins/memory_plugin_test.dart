@@ -34,8 +34,8 @@ void main() {
     expect(on.turn.single.text, memoryBlock(memoryIndex(await store.all())!));
 
     // 拼进用户消息，与原来的写法一致。
-    String msg(String? memory, List<String> blocks) => userMessage(
-        now: now, level: null, events: const ['撤销了预约'], text: '你好', memory: memory, blocks: blocks);
+    String msg(String? memory, List<String> blocks) =>
+        userMessage(now: now, level: null, events: const ['撤销了预约'], text: '你好', memory: memory, blocks: blocks);
     expect(msg(null, [for (final b in on.turn) b.text]), msg(memoryIndex(await store.all()), const []));
 
     await k.uninstall(plugin.id);

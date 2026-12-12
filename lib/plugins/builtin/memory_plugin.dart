@@ -24,8 +24,7 @@ const memoryUseSection = '''
 ''';
 
 /// 每一问用户消息里的 `<memory>` 段。
-String memoryBlock(String index) =>
-    '<memory>\n${index.isEmpty ? '（还没有记下关于这位用户的事）' : index}\n</memory>';
+String memoryBlock(String index) => '<memory>\n${index.isEmpty ? '（还没有记下关于这位用户的事）' : index}\n</memory>';
 
 class MemoryPlugin extends Plugin {
   MemoryPlugin({required this.store, required this.log});
@@ -52,7 +51,8 @@ class MemoryPlugin extends Plugin {
             MemorySearchTool(store: store),
             MemoryDeleteTool(store: store),
             ConversationSearchTool(log: log),
-          ]).withTurn(PromptSection('memory', memoryBlock(index)));
+          ])
+          .withTurn(PromptSection('memory', memoryBlock(index)));
     });
   }
 }

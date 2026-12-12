@@ -233,8 +233,7 @@ class Kernel {
   }
 
   /// 开关一个已知的插件：开着就装上，关着就撤掉。
-  Future<void> setEnabled(Plugin plugin, bool enabled) =>
-      enabled ? install(plugin) : uninstall(plugin.id);
+  Future<void> setEnabled(Plugin plugin, bool enabled) => enabled ? install(plugin) : uninstall(plugin.id);
 
   void _failed(Plugin plugin, Object error) {
     final n = (_errors[plugin.id] ?? 0) + 1;
@@ -272,7 +271,7 @@ class Kernel {
       final layer = layers[i];
       final dynamic fn = layer.fn;
       // 时限只算插件自己花的时间：往里走（next）的那段不算，免得慢的内层拖得外层全超时。
-      final budget = _Budget(method.policy.timeout);
+      final budget = _Budget(method.policy.timeout, timed: layer.plugin.trust != Trust.builtin);
       // next 至多真走一次：超时以后外层自己往里走时，复用插件已经发起的那一次。
       Future<R>? inner;
       A? innerArgs;
@@ -287,7 +286,10 @@ class Kernel {
       final sw = Stopwatch()..start();
       final R r;
       try {
-        r = await budget.guard(Future.sync(() async => await fn(a, next) as R));
+        // App 自带的插件不计时（省下计时器的开销，约 0.2 ms 一层），用户插件才计。
+        r = layer.plugin.trust == Trust.builtin
+            ? await fn(a, next) as R
+            : await budget.guard(Future.sync(() async => await fn(a, next) as R));
       } on Blocked catch (b) {
         if (inner != null && await _innerFailed(inner!)) rethrow;
         trace.steps.add(TraceStep(layer.plugin.id, budget.spentMicros, 'blocked: ${b.reason}'));
@@ -337,10 +339,12 @@ class Kernel {
 
 /// 一层拦截的时限：往里走时暂停计时，里面回来后接着计。
 class _Budget {
-  _Budget(this.limit) {
+  _Budget(this.limit, {required this.timed}) {
     _sw.start();
-    _arm();
+    if (timed) _arm();
   }
+
+  final bool timed;
 
   final Duration limit;
   final _sw = Stopwatch();
@@ -365,15 +369,12 @@ class _Budget {
   void resume() {
     if (_done) return;
     _sw.start();
-    _arm();
+    if (timed) _arm();
   }
 
   Future<T> guard<T>(Future<T> work) async {
     try {
-      return await Future.any([
-        work,
-        _expired.future.then<T>((_) => throw TimeoutException('拦截超时', limit)),
-      ]);
+      return await Future.any([work, _expired.future.then<T>((_) => throw TimeoutException('拦截超时', limit))]);
     } finally {
       _done = true;
       _timer?.cancel();
