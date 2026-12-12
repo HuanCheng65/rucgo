@@ -1262,10 +1262,11 @@ class _Field extends StatelessWidget {
       'select' => options.where((o) => o.$1 == value).map((o) => o.$2).firstOrNull ?? '',
       _ => value == null ? '' : '$value',
     };
+    final unit = n.str('unit');
     final onChange = r.change<Object?>(n);
     return RucFieldRow(
       label: n.str('label') ?? '',
-      value: shown,
+      value: unit == null || shown.isEmpty ? shown : '$shown $unit',
       placeholder: n.str('placeholder'),
       onTap: onChange == null ? null : () => _edit(context, type, value, options, onChange),
     );
