@@ -20,8 +20,9 @@ import 'state/calendar_sync.dart';
 import 'state/settings.dart';
 import 'widgets/widget_snapshot.dart';
 import 'debug/frame_recorder.dart';
+import 'miniapp/media_picker.dart';
 import 'miniapp/page_opener.dart';
-import 'state/capabilities.dart' show pageOpener;
+import 'state/capabilities.dart' show mediaPicker, pageOpener;
 import 'ui/app_restart.dart';
 import 'ui/welcome/app_entry.dart';
 
@@ -60,6 +61,7 @@ Future<void> main() async {
   await UserApps.load();
   // 应用里的 page.open 从界面这一侧推页面（后台 isolate 里没有）。
   pageOpener = const MiniAppPages();
+  mediaPicker = const MiniAppMediaPicker();
 
   // 每两小时在后台取一次余额、电量、成绩与日程，见 background/worker.dart。
   await scheduleBackgroundRefresh();

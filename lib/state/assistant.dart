@@ -175,37 +175,43 @@ class _SystemSecretStore implements SecretStore {
       value == null || value.isEmpty ? _storage.delete(key: key) : _storage.write(key: key, value: value);
 }
 
-final secretStoreProvider = Provider<SecretStore>((ref) => const _SystemSecretStore(), name: 'secretStore');
+final secretStoreProvider = Provider<SecretStore>((ref) => systemSecretStore, name: 'secretStore');
+
+/// 系统的安全存储（安卓 Keystore）。
+const SecretStore systemSecretStore = _SystemSecretStore();
+
+/// 读存下的模型设置。后台 isolate（迷你应用调模型）没有 Riverpod，也用它。
+Future<AssistantConfig> readAssistantConfig(SharedPreferencesWithCache prefs, SecretStore secrets) async {
+  final saved = prefs.getString(AssistantKeys.provider);
+  final provider = saved == null
+      ? LlmProvider.deepseek
+      : LlmProvider.values.firstWhere((p) => p.name == saved,
+          orElse: () => throw StateError('存的模型服务商是「$saved」，不认得'));
+  final savedThinking = prefs.getString(AssistantKeys.thinking);
+  final thinking = savedThinking == null
+      ? ThinkingEffort.auto
+      : ThinkingEffort.values.firstWhere((e) => e.name == savedThinking,
+          orElse: () => throw StateError('存的思考强度是「$savedThinking」，不认得'));
+  final key = await secrets.read(AssistantKeys.apiKey);
+  return AssistantConfig(
+    provider: provider,
+    memory: prefs.getBool(AssistantKeys.memory) ?? true,
+    llm: LlmConfig(
+      baseUrl: prefs.getString(AssistantKeys.baseUrl) ?? provider.baseUrl,
+      apiKey: key ?? '',
+      model: prefs.getString(AssistantKeys.model) ?? provider.model,
+      thinking: thinking,
+    ),
+  );
+}
 
 final assistantConfigProvider =
     AsyncNotifierProvider<AssistantConfigNotifier, AssistantConfig>(AssistantConfigNotifier.new, name: 'assistantConfig');
 
 class AssistantConfigNotifier extends AsyncNotifier<AssistantConfig> {
   @override
-  Future<AssistantConfig> build() async {
-    final prefs = ref.watch(preferencesProvider);
-    final saved = prefs.getString(AssistantKeys.provider);
-    final provider = saved == null
-        ? LlmProvider.deepseek
-        : LlmProvider.values.firstWhere((p) => p.name == saved,
-            orElse: () => throw StateError('存的模型服务商是「$saved」，不认得'));
-    final savedThinking = prefs.getString(AssistantKeys.thinking);
-    final thinking = savedThinking == null
-        ? ThinkingEffort.auto
-        : ThinkingEffort.values.firstWhere((e) => e.name == savedThinking,
-            orElse: () => throw StateError('存的思考强度是「$savedThinking」，不认得'));
-    final key = await ref.watch(secretStoreProvider).read(AssistantKeys.apiKey);
-    return AssistantConfig(
-      provider: provider,
-      memory: prefs.getBool(AssistantKeys.memory) ?? true,
-      llm: LlmConfig(
-        baseUrl: prefs.getString(AssistantKeys.baseUrl) ?? provider.baseUrl,
-        apiKey: key ?? '',
-        model: prefs.getString(AssistantKeys.model) ?? provider.model,
-        thinking: thinking,
-      ),
-    );
-  }
+  Future<AssistantConfig> build() =>
+      readAssistantConfig(ref.watch(preferencesProvider), ref.watch(secretStoreProvider));
 
   Future<void> save(AssistantConfig config) async {
     final prefs = ref.read(preferencesProvider);

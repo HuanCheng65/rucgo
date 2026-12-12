@@ -219,7 +219,8 @@ class MiniAppHost extends ChangeNotifier {
     Object? result;
     var ok = true;
     try {
-      result = await _capabilities(name, args);
+      // 能力途中送来的（ai.generate 流式的字）交给 JS 那边这一次调用的监听。
+      result = await withCapabilityEmit((data) => _send(('emit', id, jsonEncode(data))), () => _capabilities(name, args));
     } on CapabilityError catch (e) {
       ok = false;
       result = e.toJson();
@@ -326,6 +327,8 @@ void _work((SendPort, String, String) args) {
         step('__settle()');
       case ('action', final String id):
         step('__action(${jsonEncode(id)})');
+      case ('emit', final int id, final String json):
+        step('__emit($id, ${jsonEncode(json)})');
       case ('inspect',):
         final r = js.evaluate(_inspect);
         reply.send(('inspect', r.isError ? '{}' : r.stringResult));

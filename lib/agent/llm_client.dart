@@ -168,6 +168,17 @@ abstract interface class ChatModel {
   });
 }
 
+/// 迷你应用的 ai.generate 用的口子：不开思考，请求体可以另加参数（response_format 等）。
+abstract interface class AiModel {
+  Stream<ChatDelta> generate(
+    List<ChatMessage> messages,
+    List<ToolSpec> tools, {
+    required Future<void> cancelled,
+    Object? toolChoice,
+    Map<String, Object?> extra,
+  });
+}
+
 /// 用户按了停止。
 class ChatCancelled implements Exception {
   const ChatCancelled();
@@ -177,7 +188,7 @@ class ChatCancelled implements Exception {
 ///
 /// **用一个单独的 Dio，不用应用访问学校系统的那个**：那个挂着 Cookie 罐，借用它会
 /// 把学校的会话 Cookie 带到模型服务那边去。
-class LlmClient implements ChatModel, CheckModel {
+class LlmClient implements ChatModel, CheckModel, AiModel {
   LlmClient(this.config, {Dio? dio})
       : _dio = dio ??
             Dio(BaseOptions(
@@ -200,22 +211,45 @@ class LlmClient implements ChatModel, CheckModel {
     List<ToolSpec> tools, {
     required Future<void> cancelled,
     Object? toolChoice,
-  }) async* {
+  }) =>
+      _stream({
+        'model': config.model.trim(),
+        'messages': [for (final m in messages) m.toJson(withReasoning: config.echoesReasoning)],
+        if (tools.isNotEmpty) 'tools': [for (final t in tools) t.toJson()],
+        if (tools.isNotEmpty) 'tool_choice': toolChoice ?? 'auto',
+        'stream': true,
+        if (config.reportsUsage) 'stream_options': {'include_usage': true},
+        ...config.thinkingParams,
+      }, cancelled);
+
+  /// 迷你应用的一次生成：关掉思考（同核对请求的做法，不限温度），不回传推理过程。
+  @override
+  Stream<ChatDelta> generate(
+    List<ChatMessage> messages,
+    List<ToolSpec> tools, {
+    required Future<void> cancelled,
+    Object? toolChoice,
+    Map<String, Object?> extra = const {},
+  }) =>
+      _stream({
+        'model': config.model.trim(),
+        'messages': [for (final m in messages) m.toJson()],
+        if (tools.isNotEmpty) 'tools': [for (final t in tools) t.toJson()],
+        if (tools.isNotEmpty) 'tool_choice': toolChoice ?? 'auto',
+        'stream': true,
+        if (config.reportsUsage) 'stream_options': {'include_usage': true},
+        ...{...config.checkParams(4096)}..remove('temperature'),
+        ...extra,
+      }, cancelled);
+
+  Stream<ChatDelta> _stream(Map<String, Object?> request, Future<void> cancelled) async* {
     final token = CancelToken();
     unawaited(cancelled.then((_) => token.cancel()));
     final Response<ResponseBody> response;
     try {
       response = await _dio.postUri<ResponseBody>(
         config.endpoint('chat/completions'),
-        data: jsonEncode({
-          'model': config.model.trim(),
-          'messages': [for (final m in messages) m.toJson(withReasoning: config.echoesReasoning)],
-          if (tools.isNotEmpty) 'tools': [for (final t in tools) t.toJson()],
-          if (tools.isNotEmpty) 'tool_choice': toolChoice ?? 'auto',
-          'stream': true,
-          if (config.reportsUsage) 'stream_options': {'include_usage': true},
-          ...config.thinkingParams,
-        }),
+        data: jsonEncode(request),
         options: Options(
           headers: {..._headers, 'Accept': 'text/event-stream'},
           responseType: ResponseType.stream,

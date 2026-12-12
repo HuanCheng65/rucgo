@@ -3,6 +3,7 @@
 //
 //   s.list({ code: s.string(), place: s.string(), deadline: s.date().optional() })
 //   s.string('取件码')            参数说明写在括号里
+//   s.oneOf('快递', '外卖')        几个文字选一个
 
 export interface Schema<T> {
   /** 生成清单时写进 manifest 的样子。 */
@@ -47,6 +48,11 @@ export const s = {
       const d = v instanceof Date ? v : typeof v === 'string' || typeof v === 'number' ? new Date(v) : null;
       return d && !isNaN(+d) ? d : fail(p, '时间');
     }),
+  /** 几个文字选一个：s.oneOf('快递', '外卖', '其他')。 */
+  oneOf: <const C extends readonly string[]>(...choices: C) =>
+    make<C[number]>({ oneOf: [...choices] }, (v, p) =>
+      typeof v === 'string' && choices.includes(v) ? (v as C[number]) : fail(p, choices.join('、') + '之一'),
+    ),
   object: <F extends Record<string, Schema<any>>>(fields: F) =>
     make<{ [K in keyof F]: Infer<F[K]> }>(
       Object.fromEntries(Object.entries(fields).map(([k, f]) => [k, f.json])),

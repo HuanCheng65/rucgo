@@ -93,6 +93,11 @@ Future<void> deleteUserApp(CapabilityRegistry registry, MiniAppManifest app) asy
   } on Object catch (e) {
     debugPrint('清应用数据失败：$e');
   }
+  try {
+    await miniAppMedia.clear(app.caller);
+  } on Object catch (e) {
+    debugPrint('清应用的图失败：$e');
+  }
   await UserApps.remove(app.id);
 }
 

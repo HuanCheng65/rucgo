@@ -7,6 +7,8 @@
 - errorMessage(e: unknown): string  // 能力失败时给人看的那句话
 - useLoad<T>(load: () => Promise<T>, deps?: unknown[]): Loaded<T>  // 页面里取异步数据：const rooms = useLoad(() => spaces.rooms())
 - open<P extends object>(page: Component<P>, ...props: {} extends P ? [(P | undefined)?] : [P]): void  // 压一页上去：open(Settings)、open(Detail, { id })
+- tool<I = undefined>(options: { describe: string; input?: Schema<I> | undefined; }, run: (input: I) => unknown): Tool<I>
+- useAI<T>(make: () => Reply<T>, deps?: unknown[]): Loaded<T> & { text: string; }  // 页面里用模型：const summary = useAI(() => ai`总结 ${text}`, [text])
 - persisted<T extends object>(key: string, initial: T, options?: PersistOptions<T>): T  // 存在本机的数据
 - shared<T extends object>(initial: T): T  // 不存的共享数据（同样深层响应式），比如几个页面都要看的筛选条件
 - on<K extends keyof Events>(kind: K, filter: K extends 'sms' ? SmsFilter : EventFilter<Events[K]> | null, handle: (event: Events[K]) => unknown): void  // 有新的 kind 事件（满足 filter 的）时调 handle，每条至少一次、按发生的先后
@@ -23,6 +25,7 @@
 - s.number(describe?: string | undefined): Schema<number>
 - s.boolean(describe?: string | undefined): Schema<boolean>
 - s.date(describe?: string | undefined): Schema<Date>
+- s.oneOf<const C extends readonly string[]>(...choices: C): Schema<C[number]>  // 几个文字选一个：s.oneOf('快递', '外卖', '其他')
 - s.object<F extends Record<string, Schema<any>>>(fields: F): Schema<{ [K in keyof F]: Infer<F[K]>; }>
 - s.list<F extends Record<string, Schema<any>> | Schema<any>>(item: F): Schema<(F extends Schema<infer T> ? T : { [K in keyof F]: Infer<F[K]>; })[]>
 - useState<T>(initial: T | (() => T)): [T, SetState<T>]
@@ -41,6 +44,10 @@
 - notify.cancel(key: string): Promise<void>
 - clipboard.write(text: string): Promise<void>
 - openPage(to: AppPage, params?: Record<string, unknown> | undefined): Promise<void>  // 打开 RUCGo 的一个页面（要声明 pages）
+- media.pick(options?: { limit?: number | undefined; camera?: boolean | undefined; }): Promise<Picked[]>  // 让用户从相册选图（limit 最多几张，默认 1，最多 9）或拍一张（camera: true）
+- media.delete(id: string): Promise<boolean>  // 删掉选过的一张图
+- image(ref: string | Picked): ImageRef
+- ai(strings: TemplateStringsArray, ...values: unknown[]): Reply<string>  // 调用户在 Remi 设置里配的模型（要在 app.json 的 scopes 写 ai）
 - places.search(query: string, limit?: number | undefined): Promise<Place[]>
 spaces：成长空间（学生社区宿舍楼里的研讨室、活动室）
 - spaces.rooms(): Promise<Room[]>

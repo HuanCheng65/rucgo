@@ -137,3 +137,13 @@ extension CapabilityArgs on Map<String, Object?> {
         _ => throw CapabilityError(CapabilityError.invalid, '参数 $key 类型不对'),
       };
 }
+
+const _emitKey = #capabilityEmit;
+
+/// 能力执行途中往调用它的应用送一段（ai.generate 流式的字）。不是从迷你应用调的（Remi、
+/// 后台）为空。
+void Function(Object? data)? capabilityEmit() => Zone.current[_emitKey] as void Function(Object?)?;
+
+/// 在 [body] 里调的能力用 [emit] 往外送。
+R withCapabilityEmit<R>(void Function(Object? data) emit, R Function() body) =>
+    runZoned(body, zoneValues: {_emitKey: emit});
