@@ -105,6 +105,8 @@ export class Studio {
     });
   }
 
+  private tmpReady = false;
+
   /** 跑一条命令。changed：/app 下变了的文件（null = 删了）。 */
   async exec(command: string): Promise<{
     stdout: string;
@@ -112,6 +114,11 @@ export class Studio {
     exitCode: number;
     changed: Record<string, string | null>;
   }> {
+    // 草稿、试跑的文件可以放 /tmp：开头建好（files 里只能给文件，建不出空目录）。
+    if (!this.tmpReady) {
+      await this.bash.fs.mkdir('/tmp', { recursive: true });
+      this.tmpReady = true;
+    }
     const r = await this.bash.exec(command);
     let stderr = r.stderr;
     // 只读目录被改了：还原，告诉模型。

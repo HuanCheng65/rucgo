@@ -97,6 +97,10 @@ void main() {
     expect(ls.exitCode, 0);
     expect(ls.stdout, contains('App.tsx'));
 
+    // 草稿可以放 /tmp：一开始就有这个目录。
+    final tmp = await s.exec('cd /tmp && echo hi > a.txt && cat /tmp/a.txt');
+    expect((tmp.exitCode, tmp.stdout.trim()), (0, 'hi'));
+
     sw.reset();
     final grep = await s.exec("grep -c 'persisted' App.tsx");
     // ignore: avoid_print
