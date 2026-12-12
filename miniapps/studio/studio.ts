@@ -9,7 +9,7 @@ import { Bash, defineCommand } from 'just-bash/browser';
 import { compile, mapPositions, type AppExports, type CompileProblem } from './compile.ts';
 
 export type HostCall =
-  | { op: 'check'; code: string }
+  | { op: 'check'; code: string; files: Record<string, string> }
   | { op: 'run'; code: string; file: string };
 
 export interface HostReply {
@@ -172,7 +172,7 @@ export class Studio {
       case 'check': {
         const r = this.compile();
         if (!r.ok) return fail(`编译失败：\n${formatProblems(r.problems)}`);
-        const reply = await this.opts.host({ op: 'check', code: r.code });
+        const reply = await this.opts.host({ op: 'check', code: r.code, files: this.files() });
         const text = mapPositions(reply.text, r.lines);
         return reply.ok ? ok(text) : fail(text);
       }
@@ -210,7 +210,7 @@ export class Studio {
       case '--help':
         return ok(
           [
-            'rucgo check        编译并试运行应用，列出问题和界面大纲',
+            'rucgo check        编译、类型检查、试画首页，列出问题和界面大纲',
             'rucgo run <文件>   运行一个文件，显示 console 输出；能力只读，写操作会被拦下',
             'rucgo test [名字]  运行 *.test.ts（node:test 与 node:assert 的常用写法）',
           ].join('\n'),

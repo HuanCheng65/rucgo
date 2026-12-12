@@ -18,6 +18,7 @@ import '../../l10n/l10n.dart';
 import '../../state/authorization.dart' show FileAuthLog, authLogProvider;
 import '../../state/dependencies.dart';
 import '../../miniapp/demo_page.dart';
+import '../../miniapp/builder/build_page.dart';
 import '../../miniapp/studio/studio_debug_page.dart';
 import '../../miniapp_spike/spike_page.dart';
 import '../../state/settings.dart' show appVersionProvider;
@@ -66,6 +67,10 @@ class DebugPage extends ConsumerWidget {
               SettingsTile(
                 title: '迷你应用组件目录',
                 onTap: () => push(const MiniAppDemoPage()),
+              ),
+              SettingsTile(
+                title: '写应用',
+                onTap: () => push(const BuildPage()),
               ),
               SettingsTile(
                 title: '写应用环境',

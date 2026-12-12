@@ -14,6 +14,7 @@ import 'package:flutter_qjs_next/flutter_qjs.dart';
 import '../engine.dart';
 import 'outline.dart';
 import 'sandbox.dart';
+import 'types.dart';
 
 /// 一条命令的结果。[changed] 是 /app 下变了的文件（值为 null 表示删了），由调用方存进草稿。
 class StudioExecResult {
@@ -44,10 +45,12 @@ class StudioExecResult {
 }
 
 class MiniStudio {
-  MiniStudio._(this._runtime, this._sandbox);
+  MiniStudio._(this._runtime, this._sandbox, this._types, this._sdk);
 
   final String _runtime;
   final StudioSandbox _sandbox;
+  final TypeChecker? _types;
+  final Map<String, String> _sdk;
   final _inbox = ReceivePort();
   final _errors = ReceivePort();
   SendPort? _worker;
@@ -61,7 +64,8 @@ class MiniStudio {
 
   /// [studio] 是 assets/miniapp/studio.js，[runtime] 是 assets/miniapp/runtime.js。
   /// [project] 相对 /app，[sdk] 相对 /sdk，[docs] 相对 /docs。[apps] 是已安装应用的对外接口
-  /// （清单里的 exports），给 `import … from 'app:<id>'` 用。
+  /// （清单里的 exports），给 `import … from 'app:<id>'` 用。给了 [types] 时 rucgo check 带上
+  /// 类型检查，关环境时一起关。
   static Future<MiniStudio> start({
     required String studio,
     required String runtime,
@@ -70,8 +74,9 @@ class MiniStudio {
     required Map<String, String> sdk,
     Map<String, String> docs = const {},
     Map<String, Object?> apps = const {},
+    TypeChecker? types,
   }) async {
-    final s = MiniStudio._(runtime, sandbox);
+    final s = MiniStudio._(runtime, sandbox, types, sdk);
     final ready = Completer<void>();
     s._inbox.listen((m) {
       switch (m) {
@@ -140,7 +145,8 @@ class MiniStudio {
     Map<String, Object?> reply;
     try {
       reply = switch (call['op']) {
-        'check' => await _check(call['code']! as String),
+        'check' => await _check(
+            call['code']! as String, (call['files'] as Map<String, Object?>? ?? const {}).cast<String, String>()),
         'run' => await _run(call['code']! as String),
         final op => {'ok': false, 'text': '宿主不认识 $op'},
       };
@@ -150,9 +156,11 @@ class MiniStudio {
     _worker?.send(('reply', id, jsonEncode(reply)));
   }
 
-  /// 试画首页：起一份引擎挂载、等能力调用都回来，交回声明、问题、日志与界面大纲。
-  Future<Map<String, Object?>> _check(String code) async {
+  /// 类型检查与试画首页同时跑：起一份引擎挂载、等能力调用都回来，交回类型错误、声明、
+  /// 问题、日志与界面大纲。
+  Future<Map<String, Object?>> _check(String code, Map<String, String> files) async {
     _sandbox.blocked.clear();
+    final typing = _types?.check(files, _sdk).then<Object>((x) => x, onError: (Object e) => '$e');
     final logs = <(String, String)>[];
     final host = await MiniAppHost.start(
       runtime: _runtime,
@@ -172,6 +180,13 @@ class MiniStudio {
       final root = host.root;
       if (root != null) problems.addAll(miniTreeProblems(root));
       final info = await host.inspect().timeout(const Duration(seconds: 3), onTimeout: () => const {});
+      switch (await typing) {
+        case final List<TypeProblem> types:
+          problems.insertAll(0, [for (final t in types.take(30)) '类型错误 $t']);
+          if (types.length > 30) problems.insert(30, '……还有 ${types.length - 30} 个类型错误');
+        case final String error:
+          problems.insert(0, error);
+      }
       final b = StringBuffer(problems.isEmpty ? '检查通过。\n' : '有 ${problems.length} 个问题：\n');
       for (final p in problems) {
         b.writeln('- $p');
@@ -254,8 +269,10 @@ class MiniStudio {
     }
   }
 
+  /// 关掉制作环境（连同传进来的类型检查）。
   void dispose() {
     _fail('制作环境已关闭');
+    _types?.dispose();
     _inbox.close();
     _errors.close();
   }

@@ -1814,12 +1814,12 @@ ${m}
 `,stderr:"",exitCode:0}),n=(a,o=1)=>({stdout:"",stderr:a.endsWith(`
 `)?a:a+`
 `,exitCode:o}),[i,...s]=t;switch(i){case"check":{let a=this.compile();if(!a.ok)return n(`编译失败：
-${cg(a.problems)}`);let o=await this.opts.host({op:"check",code:a.code}),l=xp(o.text,a.lines);return o.ok?r(l):n(l)}case"run":{let a=s[0];if(!a)return n("用法：rucgo run <文件>",2);let o=a.replace(/^\.\//,"").replace(/^\/app\//,"");if(!(o in this.snapshot))return n(`找不到 ${a}`);let l=this.compile(o);if(!l.ok)return n(`编译失败：
+${cg(a.problems)}`);let o=await this.opts.host({op:"check",code:a.code,files:this.files()}),l=xp(o.text,a.lines);return o.ok?r(l):n(l)}case"run":{let a=s[0];if(!a)return n("用法：rucgo run <文件>",2);let o=a.replace(/^\.\//,"").replace(/^\/app\//,"");if(!(o in this.snapshot))return n(`找不到 ${a}`);let l=this.compile(o);if(!l.ok)return n(`编译失败：
 ${cg(l.problems)}`);let u=await this.opts.host({op:"run",code:l.code,file:o}),c=xp(u.text,l.lines);return u.ok?r(c):n(c)}case"test":{let a=Object.keys(this.snapshot).filter(u=>/\.test\.tsx?$/.test(u)&&(!s.length||s.some(c=>u.includes(c))));if(!a.length)return n("没有测试文件（*.test.ts）");let o="",l=0;for(let u of a){let c=this.compile(u);if(!c.ok){l++,o+=`✗ ${u}
 编译失败：
 ${cg(c.problems)}
 `;continue}let p=await this.opts.host({op:"run",code:c.code,file:u});p.ok||l++,o+=`${p.ok?"✓":"✗"} ${u}
 ${xp(p.text,c.lines)}
-`}return l?n(o):r(o)}case void 0:case"help":case"--help":return r(["rucgo check        编译并试运行应用，列出问题和界面大纲","rucgo run <文件>   运行一个文件，显示 console 输出；能力只读，写操作会被拦下","rucgo test [名字]  运行 *.test.ts（node:test 与 node:assert 的常用写法）"].join(`
+`}return l?n(o):r(o)}case void 0:case"help":case"--help":return r(["rucgo check        编译、类型检查、试画首页，列出问题和界面大纲","rucgo run <文件>   运行一个文件，显示 console 输出；能力只读，写操作会被拦下","rucgo test [名字]  运行 *.test.ts（node:test 与 node:assert 的常用写法）"].join(`
 `));default:return n(`rucgo: 没有 ${i} 子命令，可用 check、run、test`,2)}}},pg=new Map,bp=[],D5=1,Ep=null,$s=globalThis;$s.__studioStart=e=>{let t=JSON.parse(e);Ep=new wp({...t,host:r=>new Promise(n=>{let i=D5++;pg.set(i,n),bp.push({type:"host",id:i,call:r})})})};$s.__studioExec=(e,t)=>{Ep.exec(t).then(r=>bp.push({type:"done",id:e,result:r}),r=>bp.push({type:"done",id:e,result:{stdout:"",stderr:`${r?.message??r}
 `,exitCode:1,changed:{}}}))};$s.__studioPut=(e,t)=>{Ep.put(e,t).catch(()=>{})};$s.__studioCompile=e=>JSON.stringify(Ep.compile(e));$s.__hostReply=(e,t)=>{let r=pg.get(e);pg.delete(e),r?.(JSON.parse(t))};$s.__studioTake=()=>JSON.stringify(bp.splice(0));$s.RucgoStudio={Studio:wp,compile:og};})();
