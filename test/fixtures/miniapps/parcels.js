@@ -310,15 +310,15 @@ var __app = (() => {
     since: (d) => (Date.now() - asDate(d).getTime()) / DAY,
     /** d 是今天之后第几天：今天 0、明天 1、昨天 -1。 */
     from: (d, now = /* @__PURE__ */ new Date()) => Math.round((+startOfDay(asDate(d)) - +startOfDay(now)) / DAY),
-    /** 截止时间写给人看：今天 18:00前、明天前、12月13日前、已过期。没有截止是 null。 */
+    /** 截止时间写给人看：今天 18:00 前、明天前、12月13日前、已过期。没有截止是 null。 */
     due(d, now = /* @__PURE__ */ new Date()) {
       if (d == null) return null;
       const at = asDate(d);
       const n = days.from(at, now);
       const time = at.getHours() === 23 && at.getMinutes() === 59 ? "" : ` ${pad(at.getHours())}:${pad(at.getMinutes())}`;
       if (at < now) return "已过期";
-      if (n === 0) return `今天${time}前`;
-      if (n === 1) return `明天${time}前`;
+      if (n === 0) return time ? `今天${time} 前` : "今天前";
+      if (n === 1) return time ? `明天${time} 前` : "明天前";
       return `${at.getMonth() + 1}月${at.getDate()}日前`;
     },
     /** d 那天的某个钟点：days.at(deadline, '18:00')。 */
