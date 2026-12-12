@@ -75,7 +75,7 @@ export class Studio {
     this.fixed = { ...files };
     for (const [p, c] of Object.entries(opts.project)) files[`/app/${p}`] = c;
     this.snapshot = { ...opts.project };
-    const rucgo = defineCommand('rucgo', (args) => this.rucgo(args));
+    const rucgo = defineCommand('rucgo', (args, ctx) => this.rucgo(args, ctx.cwd));
     this.bash = new Bash({
       files,
       cwd: '/app',
@@ -142,12 +142,13 @@ export class Studio {
     else this.snapshot[path] = content;
   }
 
-  /** 编译项目，入口默认 App.tsx。 */
-  compile(entry = 'App.tsx') {
-    const files: Record<string, string> = {};
+  /** 编译项目，入口默认 App.tsx。[project] 是 /app 下的文件，默认取上一条命令结束时的；[extra] 是
+   *  /app 以外要一起编的文件（绝对路径，如 /tmp/t.ts）。入口在 /app 下的写相对路径。 */
+  compile(entry = 'App.tsx', project = this.snapshot, extra: Record<string, string> = {}) {
+    const files: Record<string, string> = { ...extra };
     for (const [p, c] of Object.entries(this.fixed)) files[p] = c;
-    for (const [p, c] of Object.entries(this.snapshot)) files[`/app/${p}`] = c;
-    return compile({ files, entry: `/app/${entry}`, apps: this.opts.apps });
+    for (const [p, c] of Object.entries(project)) files[`/app/${p}`] = c;
+    return compile({ files, entry: entry.startsWith('/') ? entry : `/app/${entry}`, apps: this.opts.apps });
   }
 
   private async read(dir: string): Promise<Record<string, string>> {
@@ -164,36 +165,46 @@ export class Studio {
     return out;
   }
 
-  private async rucgo(args: string[]) {
+  private async rucgo(args: string[], cwd = '/app') {
+    // 按命令跑到这里时的文件算：同一条命令里刚写的（cat > x <<EOF; rucgo run x）也要认得。
+    const live = await this.read('/app');
     const ok = (text: string) => ({ stdout: text.endsWith('\n') ? text : text + '\n', stderr: '', exitCode: 0 });
     const fail = (text: string, code = 1) => ({ stdout: '', stderr: text.endsWith('\n') ? text : text + '\n', exitCode: code });
     const [sub, ...rest] = args;
     switch (sub) {
       case 'check': {
-        const r = this.compile();
+        const r = this.compile('App.tsx', live);
         if (!r.ok) return fail(`编译失败：\n${formatProblems(r.problems)}`);
-        const reply = await this.opts.host({ op: 'check', code: r.code, files: this.files() });
+        const reply = await this.opts.host({ op: 'check', code: r.code, files: live });
         const text = mapPositions(reply.text, r.lines);
         return reply.ok ? ok(text) : fail(text);
       }
       case 'run': {
         const file = rest[0];
         if (!file) return fail('用法：rucgo run <文件>', 2);
-        const rel = file.replace(/^\.\//, '').replace(/^\/app\//, '');
-        if (!(rel in this.snapshot)) return fail(`找不到 ${file}`);
-        const r = this.compile(rel);
+        const full = resolvePath(file.startsWith('/') ? file : `${cwd}/${file}`);
+        const extra: Record<string, string> = {};
+        const entry = full.startsWith('/app/') ? full.slice(5) : full;
+        if (full.startsWith('/app/')) {
+          if (!(entry in live)) return fail(`找不到 ${file}`);
+        } else {
+          if (!(await this.bash.fs.exists(full)) || (await this.bash.fs.stat(full)).isDirectory) return fail(`找不到 ${file}`);
+          extra[full] = await this.bash.fs.readFile(full);
+        }
+        const rel = entry;
+        const r = this.compile(entry, live, extra);
         if (!r.ok) return fail(`编译失败：\n${formatProblems(r.problems)}`);
         const reply = await this.opts.host({ op: 'run', code: r.code, file: rel });
         const text = mapPositions(reply.text, r.lines);
         return reply.ok ? ok(text) : fail(text);
       }
       case 'test': {
-        const files = Object.keys(this.snapshot).filter((p) => /\.test\.tsx?$/.test(p) && (!rest.length || rest.some((f) => p.includes(f))));
+        const files = Object.keys(live).filter((p) => /\.test\.tsx?$/.test(p) && (!rest.length || rest.some((f) => p.includes(f))));
         if (!files.length) return fail('没有测试文件（*.test.ts）');
         let out = '';
         let failed = 0;
         for (const f of files) {
-          const r = this.compile(f);
+          const r = this.compile(f, live);
           if (!r.ok) {
             failed++;
             out += `✗ ${f}\n编译失败：\n${formatProblems(r.problems)}\n`;
@@ -261,3 +272,14 @@ g.__hostReply = (id: number, json: string) => {
 };
 g.__studioTake = () => JSON.stringify(outbox.splice(0));
 g.RucgoStudio = { Studio, compile };
+
+/** 去掉路径里的 . 与 ..。 */
+function resolvePath(path: string) {
+  const out: string[] = [];
+  for (const part of path.split('/')) {
+    if (part === '' || part === '.') continue;
+    if (part === '..') out.pop();
+    else out.push(part);
+  }
+  return '/' + out.join('/');
+}
