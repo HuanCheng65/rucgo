@@ -22,6 +22,7 @@ import 'package:rucgo/miniapp/apps.dart';
 import 'package:rucgo/miniapp/builder/app_build_card.dart';
 import 'package:rucgo/miniapp/builder/build_job.dart';
 import 'package:rucgo/miniapp/builder/build_screen.dart';
+import 'package:rucgo/ui/live_updates.dart';
 import 'package:rucgo/miniapp/builder/builder.dart';
 import 'package:rucgo/miniapp/builder/user_app_menu.dart';
 import 'package:rucgo/miniapp/user_apps.dart';
@@ -198,6 +199,10 @@ void main() {
       // 带着要求进来：先看对话，问题在对话里。
       expect(find.text('电量低于多少时提醒'), findsOneWidget);
       await _shot(tester, 'build-${brightness.name}-ask');
+      // 通知栏：等回答，三个选项直接做成按钮。
+      final asking = buildWorkingNote(job, 10)!;
+      expect(asking.chip, '待回答');
+      expect(asking.actions.map((a) => a.label), ['10 kWh', '20 kWh', '30 kWh']);
 
       // 切到预览也能回答：问题浮在输入条上方。
       await tester.tap(find.text('预览'));
@@ -213,6 +218,8 @@ void main() {
       expect(find.text('46.2 kWh'), findsOneWidget);
       expect(find.text('最新'), findsOneWidget);
       await _shot(tester, 'build-${brightness.name}-done');
+      expect(buildWorkingNote(job, 10), isNull);
+      expect(buildResultNote(job, 10)!.actions.map((a) => a.label), ['预览', '添加']);
 
       await tester.tap(find.text('对话'));
       await _settle(tester, 4);

@@ -19,7 +19,8 @@ if (!builtInKotlin) {
 
 android {
     namespace 'me.starrydream.rucgo_device'
-    compileSdk 35
+    // 36：安卓 16 的 Notification.ProgressStyle、setShortCriticalText（Live Updates）。
+    compileSdk 36
     sourceSets {
         main.java.srcDirs += 'src/main/kotlin'
     }

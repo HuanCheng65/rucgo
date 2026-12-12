@@ -3,6 +3,7 @@ package me.starrydream.rucgo_device
 import android.Manifest
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
@@ -24,32 +25,99 @@ import io.flutter.plugin.common.PluginRegistry
 // 只读收件箱，不发短信、不读别的。安卓 13 起侧载的应用要先在应用信息里「允许受限设置」
 // 才能给短信权限，那时系统框会直接说明，这里照常返回 false。
 class RucgoDevicePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler,
-    PluginRegistry.RequestPermissionsResultListener {
+    PluginRegistry.RequestPermissionsResultListener, PluginRegistry.NewIntentListener {
 
     private lateinit var context: Context
     private lateinit var channel: MethodChannel
+
+    // 方法通道 rucgo/live：进行中通知（LiveNotes.kt）。只在有界面的那个引擎上接：后台引擎
+    // （WorkManager、通知按钮）不管写应用和 Remi。
+    private var live: MethodChannel? = null
+
+    /** 冷启动时点开通知带进来的去向，等 Dart 来取。 */
+    private var launchTap: Map<String, Any?>? = null
     private var activity: ActivityPluginBinding? = null
+    private var boundMessenger: io.flutter.plugin.common.BinaryMessenger? = null
     private var waiting: MethodChannel.Result? = null
     private val main = Handler(Looper.getMainLooper())
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         context = binding.applicationContext
+        boundMessenger = binding.binaryMessenger
         channel = MethodChannel(binding.binaryMessenger, "rucgo/sms")
         channel.setMethodCallHandler(this)
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         channel.setMethodCallHandler(null)
+        if (live != null) LiveNotes.onAction = null
+        live?.setMethodCallHandler(null)
+        live = null
     }
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
         activity = binding
         binding.addRequestPermissionsResultListener(this)
+        binding.addOnNewIntentListener(this)
+        if (live == null) {
+            val messenger = boundMessenger ?: return
+            live = MethodChannel(messenger, "rucgo/live").also { it.setMethodCallHandler(::onLiveCall) }
+            LiveNotes.onAction = { key, action ->
+                main.post { live?.invokeMethod("action", mapOf("key" to key, "action" to action)) }
+            }
+        }
+        launchTap = tapOf(binding.activity.intent)
+        binding.activity.intent?.removeExtra(LiveNotes.EXTRA_TARGET)
     }
 
     override fun onDetachedFromActivity() {
         activity?.removeRequestPermissionsResultListener(this)
+        activity?.removeOnNewIntentListener(this)
         activity = null
+    }
+
+    override fun onNewIntent(intent: Intent): Boolean {
+        val tap = tapOf(intent) ?: return false
+        intent.removeExtra(LiveNotes.EXTRA_TARGET)
+        live?.invokeMethod("tap", tap)
+        return true
+    }
+
+    private fun tapOf(intent: Intent?): Map<String, Any?>? {
+        val target = intent?.getStringExtra(LiveNotes.EXTRA_TARGET) ?: return null
+        return mapOf(
+            "target" to target,
+            "key" to intent.getIntExtra(LiveNotes.EXTRA_KEY, -1),
+            "action" to intent.getStringExtra(LiveNotes.EXTRA_ACTION),
+        )
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun onLiveCall(call: MethodCall, result: MethodChannel.Result) {
+        try {
+            when (call.method) {
+                "channels" -> {
+                    LiveNotes.ensureChannels(context, call.argument<String>("progress")!!, call.argument<String>("result")!!)
+                    result.success(null)
+                }
+                "show" -> {
+                    LiveNotes.show(context, LiveSpec.from(call.arguments as Map<String, Any?>))
+                    result.success(null)
+                }
+                "end" -> {
+                    LiveNotes.end(context, call.argument<Number>("key")!!.toInt())
+                    result.success(null)
+                }
+                "canPromote" -> result.success(LiveNotes.canPromote(context))
+                "takeLaunchTap" -> {
+                    result.success(launchTap)
+                    launchTap = null
+                }
+                else -> result.notImplemented()
+            }
+        } catch (e: Exception) {
+            result.error("failed", e.message, null)
+        }
     }
 
     override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) = onAttachedToActivity(binding)

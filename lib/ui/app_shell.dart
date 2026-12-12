@@ -50,7 +50,10 @@ import 'today/today_page.dart';
 import 'update/update_sheet.dart';
 import '../debug/frame_recorder.dart';
 import '../debug/frame_bench.dart';
+import '../agent/live_status.dart';
 import '../miniapp/apps.dart';
+import '../miniapp/builder/build_screen.dart';
+import 'live_updates.dart';
 import '../miniapp/background.dart';
 import '../miniapp/tiles.dart';
 import '../state/capabilities.dart';
@@ -127,6 +130,8 @@ class _AppShellState extends ConsumerState<AppShell>
 
   /// 后台收到短信、点了迷你应用通知按钮时交到这里，见 [MiniAppForeground]。
   late final MiniAppForeground _miniApps;
+  late final LiveUpdates _live;
+  late final StreamSubscription<LiveTap> _liveTaps;
 
   /// 回到前台时，看得见的数据里过期的各补一次，见 [SourceLedger.revalidate]。
   late final AppLifecycleListener _lifecycle;
@@ -168,6 +173,9 @@ class _AppShellState extends ConsumerState<AppShell>
     _foregroundRefresh =
         ForegroundRefresh.start(() => ProviderScope.containerOf(context, listen: false));
     _miniApps = MiniAppForeground.start(() => ref.read(capabilityRegistryProvider));
+    _live = LiveUpdates.start(ref);
+    final liveChannel = ref.read(liveChannelProvider);
+    _liveTaps = liveChannel.taps.listen((tap) => _openReminder(tap.target, action: tap.action));
     openTabbedMiniApp = _openTabbedApp;
     _lifecycle = AppLifecycleListener(
         onResume: () {
@@ -194,6 +202,9 @@ class _AppShellState extends ConsumerState<AppShell>
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (taps.takeLaunchTarget() case final target?) _openReminder(target);
+      unawaited(liveChannel.takeLaunchTap().then((tap) {
+        if (tap != null) _openReminder(tap.target, action: tap.action);
+      }));
       // 启动 App 的那次点击只处理一次：换身份时外壳整个重建，再问一遍会得到同一个
       // 地址，又打开一遍那一页。
       if (!_widgetLaunchTaken) {
@@ -225,6 +236,8 @@ class _AppShellState extends ConsumerState<AppShell>
     _widgetTaps.cancel();
     _foregroundRefresh.stop();
     _miniApps.stop();
+    _live.stop();
+    unawaited(_liveTaps.cancel());
     if (openTabbedMiniApp == _openTabbedApp) openTabbedMiniApp = null;
     _lifecycle.dispose();
     _voice.removeListener(_onVoice);
@@ -309,7 +322,8 @@ class _AppShellState extends ConsumerState<AppShell>
   ///
   /// 是二级页的就压在当前页上面：人可能正填着一张表，退回来还在。是标签页的只能先
   /// 回到外壳这一层。
-  void _openReminder(ReminderTarget target) {
+  /// [action]：从进行中通知的按钮打开时那个按钮的编号（见 [OpenBuild]）。
+  void _openReminder(ReminderTarget target, {String? action}) {
     if (!mounted) return;
     final nav = Navigator.of(context);
     void push(Widget page) => nav.push(MaterialPageRoute<void>(builder: (_) => page));
@@ -317,6 +331,10 @@ class _AppShellState extends ConsumerState<AppShell>
     switch (target) {
       case OpenMiniApp(:final caller, :final action):
         if (miniAppByCaller(caller) case final app?) unawaited(openMiniApp(context, app, action: action));
+      case OpenBuild(:final project):
+        unawaited(BuildScreen.open(context, ref, project, action: action ?? target.action));
+      case OpenRemi():
+        _openAssistant();
       case OpenTimetable():
         _nav.openTimetable();
       case OpenCard():
