@@ -14,6 +14,7 @@ import 'package:rucgo/miniapp/exports.dart';
 import 'package:rucgo/miniapp/studio/project.dart';
 import 'package:rucgo/miniapp/studio/sandbox.dart';
 import 'package:rucgo/miniapp/studio/studio.dart';
+import 'package:rucgo/miniapp/studio/types.dart';
 
 class _Inbox implements SmsInbox {
   @override
@@ -63,7 +64,7 @@ void main() {
   });
   tearDown(() => tmp.deleteSync(recursive: true));
 
-  Future<MiniStudio> open(Map<String, String> project) {
+  Future<MiniStudio> open(Map<String, String> project, {bool types = false}) async {
     final sdk = (jsonDecode(File('assets/miniapp/sdk.json').readAsStringSync()) as Map).cast<String, String>();
     return MiniStudio.start(
       studio: File('assets/miniapp/studio.js').readAsStringSync(),
@@ -72,6 +73,12 @@ void main() {
       project: project,
       sdk: sdk,
       docs: {'capabilities.md': '# 能力目录\n'},
+      types: types
+          ? await TypeChecker.start(
+              tsc: File('assets/miniapp/tsc/tsc.js').readAsStringSync(),
+              libs: File('assets/miniapp/tsc/libs.json').readAsStringSync(),
+            )
+          : null,
     );
   }
 
@@ -112,7 +119,7 @@ void main() {
   });
 
   test('rucgo check：试画首页，只读能力真调、写操作拦下', () async {
-    final s = await open(_files('miniapps/parcels'));
+    final s = await open(_files('miniapps/parcels'), types: true);
     addTearDown(s.dispose);
     final sw = Stopwatch()..start();
     final r = await s.exec('rucgo check');
@@ -125,6 +132,12 @@ void main() {
     // 读了假短信，画出了那件快递。
     expect(r.stdout, contains('12345678'));
     expect(r.stdout, contains('短信：含'));
+
+    // 类型错误：传错参数类型。
+    await s.exec(r"sed -i 's/^function pick(p: Parcel) {/function pick(p: Parcel) {\n  const n: number = p.code;/' App.tsx");
+    final typed = await s.exec('rucgo check');
+    expect(typed.exitCode, 1, reason: typed.text);
+    expect(typed.text, matches(RegExp(r"类型错误 App\.tsx:\d+:\d+  Type 'string' is not assignable to type 'number'")));
 
     // 写错组件名、语法错误。
     await s.exec(r'''cat > App.tsx <<'X'

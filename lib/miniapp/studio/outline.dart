@@ -29,26 +29,33 @@ String miniOutline(MiniNode root) {
       cut++;
       return;
     }
-    lines.add('${'  ' * depth}${describeNode(n)}');
+    // 只包着几段字的（按钮、Box 里的一行字）：字并进这一行，不再往下列。
+    final inline = n.children.isNotEmpty && n.children.every((c) => c.type == 'Text' && c.children.isEmpty) &&
+        _titleKeys.every((k) => n.str(k) == null);
+    lines.add('${'  ' * depth}${describeNode(n, text: inline ? n.children.map((c) => c.str('text') ?? '').join() : null)}');
+    if (inline) return;
     for (final c in n.children) {
       walk(c, depth + 1);
     }
   }
 
-  walk(root, 0);
+  // 最外层的页面栈只是个壳。
+  for (final top in root.type == 'Pages' ? root.children : [root]) {
+    walk(top, 0);
+  }
   if (cut > 0) lines.add('…（还有 $cut 个节点没列出）');
   return lines.join('\n');
 }
 
 /// 一个节点的一行描述，如 `Row「菜鸟驿站」 meta="3-2-1105" [onPress]`。
-String describeNode(MiniNode n) {
+String describeNode(MiniNode n, {String? text}) {
   final b = StringBuffer(n.type);
-  final title = _titleKeys.map(n.str).nonNulls.firstOrNull;
+  final title = text ?? _titleKeys.map(n.str).nonNulls.firstOrNull;
   if (title != null) b.write('「${_short(title)}」');
   final events = <String>[];
   var usedTitle = false;
   for (final MapEntry(:key, :value) in n.props.entries) {
-    if (_skip.contains(key) || value == null) continue;
+    if (_skip.contains(key) || value == null || value == false) continue;
     if (!usedTitle && title != null && _titleKeys.contains(key) && n.str(key) == title) {
       usedTitle = true;
       continue;

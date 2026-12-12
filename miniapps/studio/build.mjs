@@ -3,6 +3,7 @@
 //
 // just-bash 的浏览器版引了 node:zlib（gzip 命令用），这里换成一个会报错的桩：我们不开放 gzip。
 import { build } from 'esbuild';
+import { sdkIndex } from './sdk-index.mjs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -61,3 +62,13 @@ console.log(`tsc → assets/miniapp/tsc/（lib ${Object.keys(libs).length} 个�
 const demo = {};
 for (const name of readdirSync(join(here, '..', 'parcels'))) demo[name] = readFileSync(join(here, '..', 'parcels', name), 'utf8');
 writeFileSync(join(here, '..', '..', 'assets', 'miniapp', 'studio-demo.json'), JSON.stringify(demo));
+
+// 写应用的提示词：prompt.md 填上例子与 SDK 索引。索引另存一份，在制作环境里是 /docs/sdk.md。
+const index = sdkIndex(join(here, '..', 'sdk'));
+const prompt = readFileSync(join(here, 'prompt.md'), 'utf8')
+  .replace('{{EXAMPLE_APP}}', readFileSync(join(here, 'example', 'App.tsx'), 'utf8').trimEnd())
+  .replace('{{EXAMPLE_JSON}}', readFileSync(join(here, 'example', 'app.json'), 'utf8').trimEnd())
+  .replace('{{SDK_INDEX}}', index.trimEnd());
+writeFileSync(join(here, '..', '..', 'assets', 'miniapp', 'builder-prompt.md'), prompt);
+writeFileSync(join(here, '..', '..', 'assets', 'miniapp', 'sdk-index.md'), `# SDK 索引\n\n${index}`);
+console.log(`提示词 → assets/miniapp/builder-prompt.md（${prompt.length} 字）`);
