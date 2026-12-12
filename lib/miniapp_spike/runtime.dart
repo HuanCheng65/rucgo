@@ -8,7 +8,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:isolate';
 
-import 'package:flutter_js/flutter_js.dart';
+import 'package:flutter_qjs_next/flutter_qjs.dart';
 
 /// 一次 JS 调用的结果与耗时（微秒）。
 class JsResult {

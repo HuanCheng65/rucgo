@@ -14,7 +14,7 @@ import 'dart:convert';
 import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_js/flutter_js.dart';
+import 'package:flutter_qjs_next/flutter_qjs.dart';
 
 import '../capabilities/capability.dart';
 import 'tree.dart';
@@ -206,7 +206,8 @@ class MiniAppHost extends ChangeNotifier {
 /// 后台 isolate。
 void _work((SendPort, String, String) args) {
   final (reply, runtime, bundle) = args;
-  final js = QuickJsRuntime2();
+  // 异步任务由这里按步骤显式排空；单次调用超过 5 秒（用户代码死循环之类）就中断，报成 fatal。
+  final js = QuickJsRuntime2(autoExecutePendingJobs: false, timeout: 5000);
   String? load(String code, String name) {
     final r = js.evaluate(code, name: name);
     return r.isError ? '$name 加载失败：${r.stringResult}' : null;
@@ -249,7 +250,7 @@ void _work((SendPort, String, String) args) {
           reply.send(('fatal', r.stringResult));
           return;
         }
-        js.executePendingJob();
+        js.executePendingJobs();
         step('__settle()');
       case null:
         inbox.close();
