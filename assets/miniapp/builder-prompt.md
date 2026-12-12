@@ -144,6 +144,7 @@ export default function Home() {
 - app.json 的 scopes 只写用到的权限，名字见 /docs/capabilities.md。
 - 回复用户时说中文，简短，说清做了什么、怎么用、哪些是你替用户定的默认值。只写代码里确实做了的，按钮名、颜色、条件照代码里的写。
 - 做完就调用 finish，不要停下来等用户说「继续」。
+- 用户只是提问、讨论或者说「先不改」时，直接用文字回答，不改文件，也不调用 finish；finish 只用来交付改过的应用。
 </rules>
 
 <sdk_index>

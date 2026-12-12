@@ -256,7 +256,11 @@ class BuildSession {
         final c when c.startsWith('rucgo check') => '检查并试画首页',
         final c when c.startsWith('rucgo test') => '运行测试',
         final c when c.startsWith('rucgo run') => '试运行 ${c.substring(9).trim()}',
-        final c => '运行 ${c.length > 40 ? '${c.substring(0, 39)}…' : c}',
+        // 模型写了说明就显示说明：只取第一行，太长截断（过程行只有一行）。
+        final c => switch (s('description').split('\n').first.trim()) {
+            '' => '运行 ${c.length > 40 ? '${c.substring(0, 39)}…' : c}',
+            final d => d.length > 30 ? '${d.substring(0, 29)}…' : d,
+          },
       },
       BuildTools.todoName => '更新步骤',
       BuildTools.finishName => '交付',
