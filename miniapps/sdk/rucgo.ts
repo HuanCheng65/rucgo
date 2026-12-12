@@ -124,6 +124,8 @@ export function errorMessage(e: unknown): string {
  * 异步取数据：const grades = resource(() => academic.grades(term.id))。
  * 第一次读它时开始取；函数里同步读到的数据（这里的 term.id）变了自动重取。
  * 配合 <Loaded value={grades}>{(list) => …}</Loaded> 用：加载中、出错重试都不用自己写。
+ * 出错时 error 已是给人看的那句话，Loaded 会显示它。
+ * 要留到下次打开先显示的，在 load 里取完写进 stored，界面读 stored。
  */
 export function resource<T>(load: () => Promise<T>): Resource<T>;
 export function resource(load: () => Promise<unknown>, site?: Site): Resource<unknown> {
@@ -132,6 +134,9 @@ export function resource(load: () => Promise<unknown>, site?: Site): Resource<un
 
 /**
  * 读到的数据变了就再跑一次 fn；返回的函数在下次重跑前、组件不显示了时调用（清理）。
+ * 只有从 state、stored、computed、resource、now() 读到的才算「读到的数据」：
+ * Date.now()、new Date() 不算，时间到了 fn 不会重跑，要随时间跑的用 now()。
+ * fn 里改了它自己读到的数据，会让它再跑一次。
  * 少用：能从数据算出来的（界面、通知、磁贴）直接算，不要用 effect 去同步。
  */
 export function effect(fn: () => void | (() => void)): void;
