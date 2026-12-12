@@ -3,7 +3,7 @@
 // 让常见写法更短。颜色、间距、圆角、字号只能用下面这几个名字，样式由 App 统一。
 
 /// <reference path="./jsx.d.ts" />
-import { open, shared, type Component, type Loaded as LoadedValue } from './rucgo';
+import { open, shared, useState, type Component, type Loaded as LoadedValue } from './rucgo';
 
 const { h, Fragment } = globalThis as any;
 
@@ -185,7 +185,35 @@ export const Slider = native<{
 export const Stat = native<{ value: string | number; label?: string; unit?: string; delta?: number; caption?: string }>('Stat');
 export const Progress = native<{ label?: string; value: number; max?: number }>('Progress');
 export const Checklist = native<{ items: (string | Option)[]; value: string[]; onChange: (v: string[]) => void }>('Checklist');
-export const Chart = native<{ kind?: 'bar' | 'line'; data: { label: string; value: number }[]; height?: number }>('Chart');
+export interface ChartPoint {
+  label: string;
+  value: number;
+}
+/**
+ * 柱状图或折线图。一组数据给 data；几组对比给 series（各组按 label 对齐，缺的点断开），
+ * 有名字时图下列出图例。marks 是横向参考线，如预算、及格线。
+ */
+export const Chart = native<{
+  kind?: 'bar' | 'line';
+  data?: ChartPoint[];
+  series?: { name: string; tone?: Tone; data: ChartPoint[] }[];
+  marks?: { y: number; label?: string; tone?: Tone }[];
+  height?: number;
+}>('Chart');
+/**
+ * 环：从正上方顺时针。一段给 value（max 默认 100）；几段给 segments，不给 max 时几段合起来是一整圈。
+ * 写在中间的内容放 children，如 <Ring value={72}><Text text="72%" role="titleMedium" /></Ring>。
+ */
+export const Ring = native<{
+  value?: number;
+  max?: number;
+  tone?: Tone;
+  segments?: { value: number; tone?: Tone }[];
+  /** 直径，默认 72（磁贴里 56）。 */
+  size?: number;
+  thickness?: number;
+  children?: Child;
+}>('Ring');
 export const Badge = native<{ text: string; tone?: 'accent' | 'positive' | 'warning' | 'secondary' }>('Badge');
 export const Message = native<{
   kind?: 'empty' | 'error' | 'info'; text: string; detail?: string; icon?: IconName; actionLabel?: string; onAction?: Press;
@@ -229,13 +257,69 @@ export const Gesture = native<{
   onSwipe?: (dir: 'left' | 'right' | 'up' | 'down') => void; children?: Child;
 }>('Gesture');
 
+// ---------------------------------------------------------------- 画布
+//
+// 组件表达不了的图（周课表、座位图、平面图）用 Canvas 自己画：交一组图形，后写的盖在前面的上面。
+// 坐标是逻辑像素，左上角是 0,0；颜色只能用 Tone。每个图形都可以有自己的 onPress。
+
+interface Shape {
+  tone?: Tone;
+  /** 0 到 1，默认 1。用来调出浅底色，如 tone="accent" opacity={0.12}。 */
+  opacity?: number;
+  onPress?: Press;
+}
+interface Outlined extends Shape {
+  /** 描边颜色。只给 stroke 不给 tone 时不填色。 */
+  stroke?: Tone;
+  strokeWidth?: number;
+}
+export interface CanvasSize {
+  w: number;
+  h: number;
+}
+
+/**
+ * 画布。宽度跟着页面；height 必填。要按宽度排版就把 children 写成函数，拿到 { w, h } 再算坐标：
+ *
+ *   <Canvas height={400}>{({ w }) => days.map((d, i) => <Rect x={i * w / 7} … />)}</Canvas>
+ */
+export function Canvas({ height, label, children }: {
+  height: number;
+  /** 读屏时念的一句话。 */
+  label?: string;
+  children?: Child | ((size: CanvasSize) => Child);
+}): JSX.Element {
+  const render = Array.isArray(children) && children.length === 1 ? children[0] : children;
+  const [w, setW] = useState(0);
+  if (typeof render !== 'function') return h('Canvas', { height, label }, children);
+  return h('Canvas', { height, label, onLayout: setW }, w ? render({ w, h: height }) : null);
+}
+/** 矩形。radius 给数字或圆角名字。 */
+export const Rect = native<Outlined & { x: number; y: number; w: number; h: number; radius?: number | Radius }>('Rect');
+/** 圆，cx/cy 是圆心。 */
+export const Circle = native<Outlined & { cx: number; cy: number; r: number }>('Circle');
+/** 线段。dash 给 true 或虚线每段的长度。 */
+export const Segment = native<Shape & { x1: number; y1: number; x2: number; y2: number; width?: number; dash?: boolean | number }>('Segment');
+/** SVG 路径，d 认 M L H V C S Q T A Z。 */
+export const Path = native<Outlined & { d: string }>('Path');
+/**
+ * 一段字。x 按 align 定是左边（start）、中间（center）还是右边（end）；y 是上沿，valign="middle" 时是中线。
+ * 给了 maxWidth 会折行，maxLines 限行数，超出写省略号。
+ */
+export const Label = native<Shape & {
+  x: number; y: number; text: string | number; role?: TextRole; align?: 'start' | 'center' | 'end';
+  valign?: 'top' | 'middle'; maxWidth?: number; maxLines?: number; numeric?: boolean; bold?: boolean;
+}>('Label');
+/** 图片，铺满给的框。src 是网址或 media.pick() 的句柄（media:<id>）。 */
+export const Picture = native<Shape & { x: number; y: number; w: number; h: number; src: string; radius?: number | Radius }>('Picture');
+
 /** 长列表：只画屏幕附近的行。 */
 export const VirtualList: <T>(props: { items: T[]; renderItem: (item: T, i: number) => JSX.Element }) => JSX.Element =
   (globalThis as any).VirtualList;
 
 // ---------------------------------------------------------------- 磁贴（只在 tile() 里用）
 //
-// 磁贴能用的：Tile 做根，里面 Stack、Text、Stat、List + Line、Chart，最多一个 Button。
+// 磁贴能用的：Tile 做根，里面 Stack、Text、Stat、List + Line、Chart、Ring，最多一个 Button。
 // 结构按尺寸在 tile(({ w, h }) => …) 里写；组件自己按放得下的多少排。
 
 export interface TileProps extends WithChildren {

@@ -25,3 +25,14 @@ const studyRoomsApp = MiniAppManifest(
   bundlePath: 'test/fixtures/miniapps/studyrooms.js',
   manifestPath: 'test/fixtures/miniapps/studyrooms.manifest.json',
 );
+
+/// 周课表：一周的课画在 Canvas 上，点课程看详情。
+const weekApp = MiniAppManifest(
+  id: 'week',
+  name: '周课表',
+  icon: Icons.calendar_today_outlined,
+  activeIcon: Icons.calendar_today,
+  scopes: {'academic:read'},
+  bundlePath: 'test/fixtures/miniapps/week.js',
+  manifestPath: 'test/fixtures/miniapps/week.manifest.json',
+);

@@ -46,7 +46,7 @@
 - 要用户给图的，media.pick() 让用户选（只能在点按钮时调），返回的 id 存进数据，<Image src={'media:' + id} /> 显示，image(id) 交给模型；不用了 media.delete(id)。scopes 写 media。
 - 时间一律用 Date 或 ISO 字符串，显示时转成用户看得懂的写法（days.due 等）。
 - 倒计时、计时一类：存下开始或结束的时刻，界面用 useNow() 拿此刻的时间算剩余（每秒重画）。setTimeout、setInterval 也有，但都只在应用开着时走；应用关着也要到点提醒的，用 notifications 返回带 at 的通知。
-- 界面只能用 rucgo/ui 的组件。最外层是 Page；成组的行放进 Section；单个数字用 Stat；没有数据时用 Section 的 empty 或 Message。样式由组件决定，不要试图自己调颜色字号。
+- 界面只能用 rucgo/ui 的组件。最外层是 Page；成组的行放进 Section；单个数字用 Stat，比例用 Ring，走势和对比用 Chart；组件拼不出的图（周课表、座位图）才用 Canvas 自己画；没有数据时用 Section 的 empty 或 Message。样式由组件决定，不要试图自己调颜色字号。
 
 一个完整的例子（电费提醒）：
 
@@ -254,6 +254,7 @@ notices：门户通知公告
 - Chips({ options, ...props }: ChipsProps): RucElement  // 一排单选的小标签，常用来切换列表
 - Button({ children, ...props }: ButtonProps): RucElement
 - Loaded<T>({ value, children }: { value: Loaded<T>; children: (data: T) => Child; }): RucElement  // useLoad 取来的数据：加载中显示转圈，出错显示原因和「重试」，有数据就交给 children
+- Canvas({ height, label, children }: { height: number; label?: string | undefined; children?: Child | ((size: CanvasSize) => Child); }): RucElement  // 画布
 - List<T>({ items, children, more, flex }: ListProps<T>): RucElement  // 清单：放得下几行列几行，放不下时最后一行换成 more(n)
 - Loading(props: {}): RucElement | null  // 进度未知的等待：一个转圈，等得久（300 毫秒以上）才出来
 - Toggle(props: { label: string; value: boolean; onChange: (v: boolean) => void; }): RucElement | null
@@ -261,8 +262,9 @@ notices：门户通知公告
 - Stat(props: { value: string | number; label?: string | undefined; unit?: string | undefined; delta?: number | undefined; caption?: string | undefined; }): RucEleme…
 - Progress(props: { label?: string | undefined; value: number; max?: number | undefined; }): RucElement | null
 - Checklist(props: { items: (string | Option<string>)[]; value: string[]; onChange: (v: string[]) => void; }): RucElement | null
-- Chart(props: { kind?: 'bar' | 'line' | undefined; data: { label: string; value: number; }[]; height?: number | undefined; }): RucElement | null
-- Badge(props: { text: string; tone?: 'accent' | 'positive' | 'warning' | 'secondary' | undefined; }): RucElement | null
+- Chart(props: { kind?: 'bar' | 'line' | undefined; data?: ChartPoint[] | undefined; series?: { name: string; tone?: Tone | undefined; data: ChartPoint[]; }[] | undef…  // 柱状图或折线图
+- Ring(props: { value?: number | undefined; max?: number | undefined; tone?: Tone | undefined; segments?: { value: number; tone?: Tone | undefined; }[] | undefined; …  // 环：从正上方顺时针
+- Badge(props: { text: string; tone?: 'secondary' | 'positive' | 'warning' | 'accent' | undefined; }): RucElement | null
 - Message(props: { kind?: 'empty' | 'error' | 'info' | undefined; text: string; detail?: string | undefined; icon?: IconName | undefined; actionLabel?: string | undefin…
 - Menu(props: { items: { label: string; icon?: IconName | undefined; destructive?: boolean | undefined; onPress: Press; }[]; }): RucElement | null
 - AskRemi(props: { prompt: string; label?: string | undefined; context?: unknown; }): RucElement | null
@@ -275,6 +277,12 @@ notices：门户通知公告
 - Spacer(props: { size?: Gap | undefined; }): RucElement | null
 - Scroll(props: { dir?: 'row' | 'column' | undefined; gap?: Gap | undefined; children?: Child; }): RucElement | null
 - Gesture(props: { onTap?: Press | undefined; onDoubleTap?: Press | undefined; onLongPress?: Press | undefined; onSwipe?: ((dir: 'left' | 'right' | 'up' | 'down') => vo…  // 底层手势：只报离散事件，不报逐帧的位置（跟手的部分用 Row 的 swipe、Section 的 onMove）
+- Rect(props: Outlined & { x: number; y: number; w: number; h: number; radius?: number | Radius | undefined; }): RucElement | null  // 矩形
+- Circle(props: Outlined & { cx: number; cy: number; r: number; }): RucElement | null  // 圆，cx/cy 是圆心
+- Segment(props: Shape & { x1: number; y1: number; x2: number; y2: number; width?: number | undefined; dash?: number | boolean | undefined; }): RucElement | null  // 线段
+- Path(props: Outlined & { d: string; }): RucElement | null  // SVG 路径，d 认 M L H V C S Q T A Z
+- Label(props: Shape & { x: number; y: number; text: string | number; role?: TextRole | undefined; align?: 'start' | 'center' | 'end' | undefined; valign?: 'top' | 'm…  // 一段字
+- Picture(props: Shape & { x: number; y: number; w: number; h: number; src: string; radius?: number | Radius | undefined; }): RucElement | null  // 图片，铺满给的框
 - VirtualList<T>(props: { items: T[]; renderItem: (item: T, i: number) => RucElement; }): RucElement  // 长列表：只画屏幕附近的行
 - Tile(props: TileProps): RucElement | null  // 磁贴的根
 - Line(props: { title: string; meta?: string | null | undefined; value?: string | null | undefined; }): RucElement | null  // 清单里的一行

@@ -12,7 +12,8 @@ const miniComponents = {
   'Pages', 'Page', 'Section', 'Row', 'Field', 'Stat', 'Button', 'Toggle', 'Slider', 'Chips', 'Progress', //
   'Checklist', 'Chart', 'Badge', 'Message', 'Menu', 'AskRemi', 'Empty', 'Loading', //
   'Stack', 'Grid', 'Box', 'Text', 'Icon', 'Image', 'Spacer', 'Scroll', 'Gesture', 'VList', 'Group', //
-  'Tile', 'Line', 'List',
+  'Tile', 'Line', 'List', 'Ring', 'Canvas', //
+  'Rect', 'Circle', 'Segment', 'Path', 'Label', 'Picture',
 };
 
 /// 大纲里每个节点写哪几个属性（按顺序找第一个有的当标题，其余写成 key=value）。
@@ -34,6 +35,23 @@ String miniOutline(MiniNode root) {
         _titleKeys.every((k) => n.str(k) == null);
     lines.add('${'  ' * depth}${describeNode(n, text: inline ? n.children.map((c) => c.str('text') ?? '').join() : null)}');
     if (inline) return;
+    if (n.type == 'Canvas') {
+      // 图形可能上百个：只列有字的和能点的，其余按种类计数。
+      final rest = <String, int>{};
+      var listed = 0;
+      for (final c in n.children) {
+        if ((c.type == 'Label' || c.handler('onPress') != null) && listed < 60) {
+          listed++;
+          walk(c, depth + 1);
+        } else {
+          rest[c.type] = (rest[c.type] ?? 0) + 1;
+        }
+      }
+      if (rest.isNotEmpty) {
+        lines.add('${'  ' * (depth + 1)}（另有 ${rest.entries.map((e) => '${e.key}×${e.value}').join('、')}）');
+      }
+      return;
+    }
     for (final c in n.children) {
       walk(c, depth + 1);
     }
