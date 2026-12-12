@@ -179,6 +179,59 @@ List<ChatMessage> joinUserRuns(List<ChatMessage> messages) {
   return out;
 }
 
+/// 要模型的回答本身是 JSON（接口原生的结构化输出，`response_format`）。不是每家都支持，
+/// 用哪一种由对话循环按记下的档位决定（见 `RunOutput`）。
+sealed class ResponseFormat {
+  const ResponseFormat();
+
+  Map<String, Object?> toJson();
+}
+
+/// 按 JSON Schema 约束（strict）。
+class JsonSchemaFormat extends ResponseFormat {
+  const JsonSchemaFormat(this.schema, {this.name = 'output'});
+
+  final Map<String, Object?> schema;
+  final String name;
+
+  @override
+  Map<String, Object?> toJson() => {
+        'type': 'json_schema',
+        'json_schema': {'name': name, 'strict': true, 'schema': strictSchema(schema)},
+      };
+
+  /// strict 模式的要求：每层对象不许多字段、字段全列为必填，原本可选的改成可以是 null。
+  static Map<String, Object?> strictSchema(Map<String, Object?> schema) {
+    Map<String, Object?> walk(Map<String, Object?> s, {bool nullable = false}) {
+      final out = {...s};
+      if (s['properties'] case final Map props) {
+        final required = {...?(s['required'] as List?)};
+        out['properties'] = {
+          for (final MapEntry(:key, :value) in props.entries)
+            key: walk((value as Map).cast<String, Object?>(), nullable: !required.contains(key)),
+        };
+        out['required'] = [...props.keys];
+        out['additionalProperties'] = false;
+      }
+      if (s['items'] case final Map items) out['items'] = walk(items.cast<String, Object?>());
+      if (nullable) {
+        if (s['type'] case final String type) out['type'] = [type, 'null'];
+      }
+      return out;
+    }
+
+    return walk(schema);
+  }
+}
+
+/// 只保证是 JSON（`json_object`），形状靠说明。
+class JsonObjectFormat extends ResponseFormat {
+  const JsonObjectFormat();
+
+  @override
+  Map<String, Object?> toJson() => const {'type': 'json_object'};
+}
+
 /// 发给模型的一个工具的说明。
 class ToolSpec {
   const ToolSpec({required this.name, required this.description, required this.parameters, this.returns});

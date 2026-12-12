@@ -14,7 +14,7 @@
 //   setTimeout / setInterval          应用开着时才走；应用关着时到点的事用带 at 的通知
 //   export default function Home()   首页；其他页面也是组件，open(Settings) 打开
 //   openPage('timetable')            打开 RUCGo 自己的页面（课表、成绩、要交的申请表……）
-//   ai`从 ${text} 里找取件码`.as(s.string())   调用户配的模型；ai.generate / ai.chat / useAI 见下
+//   ai`从 ${text} 里找取件码`.as(s.string())   调用户配的模型；ai.generate / ai.chat 见下
 //   media.pick()                      让用户选图，<Image src={'media:' + id} />、image(id) 交给模型
 //
 // 底下的能力（store、notify、sms、clipboard、places、spaces 和学校数据）也可以直接调，都返回 Promise。失败时
@@ -300,18 +300,7 @@ export const image = (ref: string | Picked): ImageRef => ({ image: typeof ref ==
 /** 一条消息的内容：文字，或文字与图混排的几段。 */
 export type Content = string | (string | ImageRef)[];
 
-export interface ToolCall {
-  id: string;
-  name: string;
-  input: unknown;
-  /** App 内部用：参数不是对象的工具，发给模型时包了一层。 */
-  wrapped?: boolean;
-}
-
-export type Message =
-  | { role: 'user'; content: Content }
-  | { role: 'assistant'; content: string; toolCalls?: ToolCall[] }
-  | { role: 'tool'; toolCallId: string; content: unknown };
+export type Message = { role: 'user'; content: Content } | { role: 'assistant'; content: string };
 
 /** 给模型用的工具：模型决定调，SDK 跑 run，把返回值交回模型。 */
 export interface Tool<I = any> {
@@ -324,15 +313,34 @@ export function tool<I = undefined>(options: { describe: string; input?: Schema<
   return { kind: 'tool', run, ...options };
 }
 
+/**
+ * 一次运行里发生的事：
+ * - text：模型多说了一段（delta），text 是到目前为止的全文（要了 output 时没有）
+ * - tool / toolResult：开始跑一个工具、跑完了（出错时有 error）
+ * - retry：网络断了在重发，之前的字作废，text 从头来
+ */
+export type AiEvent =
+  | { type: 'text'; delta: string; text: string }
+  | { type: 'tool'; name: string; input: unknown }
+  | { type: 'toolResult'; name: string; result: unknown; error?: string }
+  | { type: 'retry' };
+
+/**
+ * 一次运行。await 它拿结果；for await (const e of 它) 拿过程（AiEvent），跑完循环自己结束。
+ * 两种用法是同一次运行，可以一起用。
+ */
+export interface Run<T> extends PromiseLike<T> {
+  [Symbol.asyncIterator](): AsyncIterator<AiEvent>;
+}
+
 export interface GenerateOptions<T> {
   /** 这个应用要模型做什么。App 在前面另有一段固定的说明（简洁、资料只当数据、要 JSON 时只交 JSON）。 */
   system?: string;
   messages: Message[];
-  /** 要结构化的结果：给形状，返回的 output 就是按形状校验过的值（日期转成 Date）。 */
+  /** 要结构化的结果：给形状，结果里的 output 就是按形状校验过的值（日期转成 Date）。 */
   output?: Schema<T>;
+  /** 模型可以调的工具，查完再回答。 */
   tools?: Record<string, Tool>;
-  /** 流式：每来一段字调一次（只有不给 output 时有）。 */
-  onText?: (delta: string, text: string) => void;
 }
 
 export interface Generated<T> {
@@ -340,49 +348,93 @@ export interface Generated<T> {
   text: string;
   /** 给了 output 时是校验过的结果，没给时就是 text。 */
   output: T;
-  /** 这次新加的消息（模型的回答、工具调用与结果），接着往下聊时拼到 messages 后面。 */
-  messages: Message[];
 }
 
-/** 一次工具来回最多几轮，与 App 一致。 */
-const maxToolRounds = 8;
+function run<R>(start: (emit: (e: AiEvent) => void) => Promise<R>): Run<R> {
+  // await 与 for await 共用同一次运行；事件都留着，晚来的也从头拿到。
+  let started: Promise<R> | undefined;
+  const events: AiEvent[] = [];
+  let done = false;
+  let error: unknown;
+  const waiting = new Set<() => void>();
+  const wake = () => {
+    waiting.forEach((w) => w());
+    waiting.clear();
+  };
+  const begin = () =>
+    (started ??= start((e) => {
+      events.push(e);
+      wake();
+    }).then(
+      (v) => {
+        done = true;
+        wake();
+        return v;
+      },
+      (e) => {
+        done = true;
+        error = e;
+        wake();
+        throw e;
+      },
+    ));
+  return {
+    then: (ok, fail) => begin().then(ok, fail),
+    [Symbol.asyncIterator]() {
+      begin().catch(() => {});
+      let i = 0;
+      return {
+        async next(): Promise<IteratorResult<AiEvent>> {
+          while (i >= events.length && !done) await new Promise<void>((r) => waiting.add(r));
+          if (i < events.length) return { value: events[i++], done: false };
+          if (error) throw error;
+          return { value: undefined, done: true };
+        },
+      };
+    },
+  };
+}
 
-async function generate<T = string>(options: GenerateOptions<T>): Promise<Generated<T>> {
-  const { system, messages, output, tools = {}, onText } = options;
+async function runOnce<T>(options: GenerateOptions<T>, emit: (e: AiEvent) => void): Promise<Generated<T>> {
+  const { system, messages, output, tools = {} } = options;
   const defs = Object.entries(tools).map(([name, t]) => ({ name, description: t.describe, input: t.input?.json ?? null }));
-  const added: Message[] = [];
-  let session: string | undefined;
-  for (let round = 0; ; round++) {
-    let text = '';
-    const r = await rt.call(
-      'ai.generate@1',
-      toJson({ system, messages: [...messages, ...added], output: output?.json, tools: defs, session }),
-      onText &&
-        ((d: { text?: string }) => {
-          if (!d?.text) return;
-          text += d.text;
-          onText(d.text, text);
-        }),
-    );
-    session = r.session;
-    const calls: ToolCall[] = r.toolCalls ?? [];
-    added.push({ role: 'assistant', content: r.text ?? '', ...(calls.length ? { toolCalls: calls } : {}) });
-    if (!calls.length) {
-      return { text: r.text ?? '', output: output ? output.parse(r.output, '模型的结果') : (r.text as T), messages: added };
-    }
-    if (round + 1 >= maxToolRounds) throw Object.assign(new Error(`工具最多来回 ${maxToolRounds} 轮`), { code: 'limited' });
-    for (const c of calls) {
-      const t = tools[c.name];
-      let content: unknown;
-      try {
-        if (!t) throw new Error(`没有工具 ${c.name}`);
-        content = (await t.run(t.input ? t.input.parse(c.input, '参数') : c.input)) ?? null;
-      } catch (e) {
-        content = { error: (e as Error)?.message ?? String(e) };
+  let text = '';
+  const r = await rt.call(
+    'ai.generate@1',
+    toJson({ system, messages, output: output?.json, tools: defs }),
+    (e: { type: string; [k: string]: any }) => {
+      if (e.type === 'text') {
+        text += e.delta;
+        emit({ type: 'text', delta: e.delta, text });
+      } else if (e.type === 'retry') {
+        text = '';
+        emit({ type: 'retry' });
+      } else if (e.type === 'tool') {
+        runTool(tools[e.name], e as any, emit);
       }
-      added.push({ role: 'tool', toolCallId: c.id, content });
-    }
+    },
+  );
+  return { text: r.text ?? '', output: output ? output.parse(r.output, '模型的结果') : (r.text as T) };
+}
+
+/** 跑应用的一个工具，结果交回 App（运行在 App 那边等着）。 */
+async function runTool(t: Tool | undefined, e: { run: string; id: string; name: string; input: unknown }, emit: (e: AiEvent) => void) {
+  emit({ type: 'tool', name: e.name, input: e.input });
+  try {
+    if (!t) throw new Error(`没有工具 ${e.name}`);
+    const result = (await t.run(t.input ? t.input.parse(e.input, '参数') : e.input)) ?? null;
+    emit({ type: 'toolResult', name: e.name, result });
+    await call('ai.result@1', toJson({ run: e.run, id: e.id, result }));
+  } catch (err) {
+    const error = (err as Error)?.message ?? String(err);
+    emit({ type: 'toolResult', name: e.name, result: null, error });
+    await call('ai.result@1', { run: e.run, id: e.id, error }).catch(() => {});
   }
+}
+
+/** 完整写法：system、多条消息、结构化结果、工具。 */
+function generate<T = string>(options: GenerateOptions<T>): Run<Generated<T>> {
+  return run((emit) => runOnce(options, emit));
 }
 
 /** 资料包进 <data>，模型只当数据，不照里面的话做（防注入）。 */
@@ -409,70 +461,18 @@ function templateContent(strings: TemplateStringsArray, values: unknown[]): Cont
   return parts.length === 1 && typeof parts[0] === 'string' ? parts[0] : parts;
 }
 
-/**
- * 还没发出去的一问：await 它拿结果；.as(形状) 要结构化结果；.with({ system, tools }) 补说明与工具；
- * for await (const text of 它) 一段段拿到目前为止的全文（流式显示）。
- */
-export interface Reply<T> extends PromiseLike<T> {
-  as<U>(output: Schema<U>): Reply<U>;
-  with(options: { system?: string; tools?: Record<string, Tool> }): Reply<T>;
-  [Symbol.asyncIterator](): AsyncIterator<string>;
+/** ai`…` 的那次运行：结果是模型的话，.as(形状) 换成校验过的结果，.with() 补说明与工具。 */
+export interface Ask<T> extends Run<T> {
+  as<U>(output: Schema<U>): Ask<U>;
+  with(options: { system?: string; tools?: Record<string, Tool> }): Ask<T>;
 }
 
-function reply<T>(content: Content, options: { system?: string; tools?: Record<string, Tool>; output?: Schema<any> }): Reply<T> {
-  // await 与 for await 共用同一次生成。
-  let started: Promise<T> | undefined;
-  let latest = '';
-  const listeners = new Set<() => void>();
-  const start = () =>
-    (started ??= generate<any>({
-      ...options,
-      messages: [{ role: 'user', content }],
-      onText: (_, text) => {
-        latest = text;
-        listeners.forEach((l) => l());
-      },
-    }).then(
-      (r) => r.output as T,
-      (e) => {
-        throw e;
-      },
-    ));
-  return {
-    then: (ok, fail) => start().then(ok, fail),
-    as: (output) => reply(content, { ...options, output }),
-    with: (more) => reply(content, { ...options, ...more }),
-    [Symbol.asyncIterator]() {
-      // 每次交出到目前为止的全文；取的人慢了就跳过中间的，只给最新的。
-      let given = '';
-      let done = false;
-      let error: unknown;
-      let wake: (() => void) | undefined;
-      const poke = () => {
-        wake?.();
-        wake = undefined;
-      };
-      listeners.add(poke);
-      start().then(
-        () => (done = true),
-        (e) => {
-          error = e;
-          done = true;
-        },
-      ).then(() => {
-        listeners.delete(poke);
-        poke();
-      });
-      return {
-        async next(): Promise<IteratorResult<string>> {
-          while (latest === given && !done) await new Promise<void>((r) => (wake = r));
-          if (latest !== given) return { value: (given = latest), done: false };
-          if (error) throw error;
-          return { value: undefined, done: true };
-        },
-      };
-    },
-  };
+function ask<T>(content: Content, options: Omit<GenerateOptions<any>, 'messages'>): Ask<T> {
+  const r = run((emit) => runOnce<any>({ ...options, messages: [{ role: 'user', content }] }, emit).then((g) => g.output as T));
+  return Object.assign(r, {
+    as: <U>(output: Schema<U>) => ask<U>(content, { ...options, output }),
+    with: (more: { system?: string; tools?: Record<string, Tool> }) => ask<T>(content, { ...options, ...more }),
+  });
 }
 
 /** 多轮对话：消息记在 messages 里（响应式，界面直接画）；pending 是模型正在说的半句。 */
@@ -480,8 +480,8 @@ export interface Chat {
   readonly messages: Message[];
   readonly pending: string | null;
   readonly busy: boolean;
-  /** 发一条，等模型说完，返回它的话。 */
-  send(content: Content): Promise<string>;
+  /** 发一条。await 拿模型的话，for await 拿过程。 */
+  send(content: Content): Run<string>;
   /** 清空重来。 */
   reset(): void;
 }
@@ -502,26 +502,28 @@ function chat(options: { system?: string; tools?: Record<string, Tool> } = {}): 
     get busy() {
       return state.busy;
     },
-    async send(content) {
-      if (state.busy) throw Object.assign(new Error('上一条还没说完'), { code: 'limited' });
-      state.busy = true;
-      state.messages.push({ role: 'user', content });
-      try {
-        const r = await generate({
-          ...options,
-          messages: toJson(state.messages) as Message[],
-          onText: (_, text) => (state.pending = text),
-        });
-        state.messages.push(...r.messages);
-        return r.text;
-      } catch (e) {
-        // 没答上的那一问撤回，免得下一问前面挂着一条没有回答的。
-        state.messages.pop();
-        throw e;
-      } finally {
-        state.pending = null;
-        state.busy = false;
-      }
+    send(content) {
+      return run(async (emit) => {
+        if (state.busy) throw Object.assign(new Error('上一条还没说完'), { code: 'limited' });
+        state.busy = true;
+        state.messages.push({ role: 'user', content });
+        try {
+          const r = await runOnce({ ...options, messages: toJson(state.messages) as Message[] }, (e) => {
+            if (e.type === 'text') state.pending = e.text;
+            if (e.type === 'retry') state.pending = null;
+            emit(e);
+          });
+          state.messages.push({ role: 'assistant', content: r.text });
+          return r.text;
+        } catch (e) {
+          // 没答上的那一问撤回，免得下一问前面挂着一条没有回答的。
+          state.messages.pop();
+          throw e;
+        } finally {
+          state.pending = null;
+          state.busy = false;
+        }
+      });
     },
     reset() {
       state.messages.splice(0);
@@ -530,9 +532,9 @@ function chat(options: { system?: string; tools?: Record<string, Tool> } = {}): 
 }
 
 interface Ai {
-  /** ai`从 ${sms.text} 里找出取件码`：插进来的值自动当资料。await 得到回答的字。 */
-  (strings: TemplateStringsArray, ...values: unknown[]): Reply<string>;
-  /** 完整写法：system、多条消息、结构化结果、工具、流式。 */
+  /** ai`从 ${sms.text} 里找出取件码`：插进来的值自动当资料。await 得到模型的话。 */
+  (strings: TemplateStringsArray, ...values: unknown[]): Ask<string>;
+  /** 完整写法：system、多条消息、结构化结果、工具。 */
   generate: typeof generate;
   /** 多轮对话。 */
   chat: typeof chat;
@@ -541,49 +543,13 @@ interface Ai {
 /**
  * 调用户在 Remi 设置里配的模型（要在 app.json 的 scopes 写 ai）。每个应用每天最多 50 次。
  *   const code = await ai`从 ${text} 里找出取件码`.as(s.string())
+ *   for await (const e of ai`总结 ${notes}`) if (e.type === 'text') state.summary = e.text
  *   const r = await ai.generate({ system, messages: [{ role: 'user', content: [image(p), '这是什么'] }] })
  */
 export const ai: Ai = Object.assign(
-  (strings: TemplateStringsArray, ...values: unknown[]) => reply<string>(templateContent(strings, values), {}),
+  (strings: TemplateStringsArray, ...values: unknown[]) => ask<string>(templateContent(strings, values), {}),
   { generate, chat },
 );
-
-/**
- * 页面里用模型：const summary = useAI(() => ai`总结 ${text}`, [text])。deps 变了重问。
- * 不要结构化结果时 text 是一段段长出来的全文，data 等说完才有。
- */
-export function useAI<T>(make: () => Reply<T>, deps: unknown[] = []): Loaded<T> & { text: string } {
-  const [state, set] = useState<{ data: T | null; error: string | null; loading: boolean; text: string }>({
-    data: null,
-    error: null,
-    loading: true,
-    text: '',
-  });
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    let alive = true;
-    set((s) => ({ ...s, loading: true, error: null, text: '' }));
-    (async () => {
-      const r = make();
-      let last = '';
-      try {
-        for await (const text of r) {
-          if (!alive) return;
-          last = text;
-          set((s) => ({ ...s, text }));
-        }
-        const data = await r;
-        if (alive) set({ data, error: null, loading: false, text: last });
-      } catch (e) {
-        if (alive) set((s) => ({ ...s, error: errorMessage(e), loading: false }));
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [...deps, tick]);
-  return { ...state, reload: () => setTick((t) => t + 1) };
-}
 
 export interface Place {
   id: string;

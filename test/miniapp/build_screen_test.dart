@@ -86,7 +86,7 @@ class _Script implements ChatModel {
 
   @override
   Stream<ChatDelta> stream(List<ChatMessage> messages, List<ToolSpec> tools,
-      {required Future<void> cancelled, Object? toolChoice}) async* {
+      {required Future<void> cancelled, Object? toolChoice, ResponseFormat? format}) async* {
     final (text, calls) = turns[_n++];
     if (text.isNotEmpty) yield TextDelta(text);
     yield TurnEnd(

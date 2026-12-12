@@ -160,22 +160,13 @@ class LlmConfig {
 abstract interface class ChatModel {
   /// 发一轮对话，流式取回。[cancelled] 完成时中止请求，流随即以 [ChatCancelled] 结束。
   /// [toolChoice] 原样作为 `tool_choice` 发出，不给按 `auto`；只在有 [tools] 时发。
+  /// [format] 给了就要模型的回答本身是 JSON。
   Stream<ChatDelta> stream(
     List<ChatMessage> messages,
     List<ToolSpec> tools, {
     required Future<void> cancelled,
     Object? toolChoice,
-  });
-}
-
-/// 迷你应用的 ai.generate 用的口子：不开思考，请求体可以另加参数（response_format 等）。
-abstract interface class AiModel {
-  Stream<ChatDelta> generate(
-    List<ChatMessage> messages,
-    List<ToolSpec> tools, {
-    required Future<void> cancelled,
-    Object? toolChoice,
-    Map<String, Object?> extra,
+    ResponseFormat? format,
   });
 }
 
@@ -188,7 +179,7 @@ class ChatCancelled implements Exception {
 ///
 /// **用一个单独的 Dio，不用应用访问学校系统的那个**：那个挂着 Cookie 罐，借用它会
 /// 把学校的会话 Cookie 带到模型服务那边去。
-class LlmClient implements ChatModel, CheckModel, AiModel {
+class LlmClient implements ChatModel, CheckModel {
   LlmClient(this.config, {Dio? dio})
       : _dio = dio ??
             Dio(BaseOptions(
@@ -211,6 +202,7 @@ class LlmClient implements ChatModel, CheckModel, AiModel {
     List<ToolSpec> tools, {
     required Future<void> cancelled,
     Object? toolChoice,
+    ResponseFormat? format,
   }) =>
       _stream({
         'model': config.model.trim(),
@@ -219,27 +211,8 @@ class LlmClient implements ChatModel, CheckModel, AiModel {
         if (tools.isNotEmpty) 'tool_choice': toolChoice ?? 'auto',
         'stream': true,
         if (config.reportsUsage) 'stream_options': {'include_usage': true},
+        if (format != null) 'response_format': format.toJson(),
         ...config.thinkingParams,
-      }, cancelled);
-
-  /// 迷你应用的一次生成：关掉思考（同核对请求的做法，不限温度），不回传推理过程。
-  @override
-  Stream<ChatDelta> generate(
-    List<ChatMessage> messages,
-    List<ToolSpec> tools, {
-    required Future<void> cancelled,
-    Object? toolChoice,
-    Map<String, Object?> extra = const {},
-  }) =>
-      _stream({
-        'model': config.model.trim(),
-        'messages': [for (final m in messages) m.toJson()],
-        if (tools.isNotEmpty) 'tools': [for (final t in tools) t.toJson()],
-        if (tools.isNotEmpty) 'tool_choice': toolChoice ?? 'auto',
-        'stream': true,
-        if (config.reportsUsage) 'stream_options': {'include_usage': true},
-        ...{...config.checkParams(4096)}..remove('temperature'),
-        ...extra,
       }, cancelled);
 
   Stream<ChatDelta> _stream(Map<String, Object?> request, Future<void> cancelled) async* {

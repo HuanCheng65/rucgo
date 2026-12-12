@@ -130,13 +130,84 @@ enum AgentLimit {
 
 /// 这一问结束。
 class AgentFinished extends AgentEvent {
-  const AgentFinished({this.stopped = false, this.limit});
+  const AgentFinished({this.stopped = false, this.limit, this.output});
+
+  /// 给了 [AgentLoop.output] 时，模型交的、按形状查过的结果。
+  final Object? output;
 
   /// 用户按了停止。
   final bool stopped;
 
   /// 碰到了兜底：最后那段回答是模型凭已经查到的内容整理的。
   final AgentLimit? limit;
+}
+
+/// 结构化输出的档位，从高到低：接口按 JSON Schema 约束、强制调用一个 answer 工具、
+/// 只保证是 JSON（json_object）、只靠说明。
+enum OutputTier { schema, tool, json, prompt }
+
+/// 这个模型能用哪一档。用的人按「接口地址 + 模型」记。
+abstract interface class OutputSupport {
+  OutputTier get tier;
+
+  /// 用 [tier] 的请求被服务以参数不对拒绝了：往下降一档。
+  void failed(OutputTier tier);
+}
+
+/// 这次运行要模型最后交一个符合形状的结果（迷你应用的 ai 给了 output）。结束的办法按
+/// [support] 的档位：
+/// - schema、json：请求带 response_format，不调工具的那一轮回答就是结果；
+/// - tool：多给一个 [answerTool] 工具（参数就是形状），每轮都要求调工具，调到它就结束；
+/// - json、prompt：形状写成一条说明放在系统提示后面（整次运行不变，不碍前缀缓存）。
+/// 都按 [check] 查，不对就再跑一轮让模型改，还不对抛 [OutputInvalid]。
+class RunOutput {
+  const RunOutput({required this.schema, required this.describe, required this.check, required this.support});
+
+  /// 形状的 JSON Schema，必须是对象。
+  final Map<String, Object?> schema;
+
+  /// 同一个形状的 TypeScript 写法，写进说明。
+  final String describe;
+
+  /// 对了返回空，不对返回哪里不对的一句话。
+  final String? Function(Object? value) check;
+  final OutputSupport support;
+
+  static const answerTool = 'answer';
+}
+
+/// 改过一次还是不符合形状。
+class OutputInvalid implements Exception {
+  const OutputInvalid(this.problem);
+
+  final String problem;
+
+  @override
+  String toString() => '模型交的结果不对：$problem';
+}
+
+/// 从模型的回答里取出 JSON：去掉代码块围栏和前后的话。取不出为空。
+Object? extractJson(String text) {
+  var t = text.trim();
+  final fence = RegExp(r'```(?:json)?\s*([\s\S]*?)```').firstMatch(t);
+  if (fence != null) t = fence.group(1)!.trim();
+  try {
+    return jsonDecode(t);
+  } on FormatException {
+    // 前后有话：从第一个 { 或 [ 起，找能读出来的最长一段。
+  }
+  final start = t.indexOf(RegExp(r'[\[{]'));
+  if (start < 0) return null;
+  for (var end = t.length; end > start; end--) {
+    final c = t[end - 1];
+    if (c != '}' && c != ']') continue;
+    try {
+      return jsonDecode(t.substring(start, end));
+    } on FormatException {
+      continue;
+    }
+  }
+  return null;
 }
 
 /// 一问一答的循环：模型要调工具就调，把结果作为 `role: tool` 发回去，直到它给出
@@ -160,9 +231,13 @@ class AgentLoop {
     this.withReasoning = true,
     this.closingNote,
     this.retryDelay = defaultRetryDelay,
+    this.output,
   });
 
   final ChatModel model;
+
+  /// 给了就要模型最后交一个符合形状的结果，见 [RunOutput]。
+  final RunOutput? output;
   final ToolHost tools;
 
   /// 上下文窗口（只在估出来超过默认窗口的预算时才去取）。给了就在每轮工具结果记下以后
@@ -229,13 +304,42 @@ class AgentLoop {
     var retryingWithoutImages = false;
     // 这一轮因为网络断了重发了几次。
     var retries = 0;
+    // 交的结果不对，已经让模型改过一次。
+    var repaired = false;
+    final output = this.output;
     for (var round = 0; ; round++) {
       final closing = limit != null;
+      final tier = output?.support.tier;
       final sendImages = !withheld && (images?.sends ?? true);
       final sent = joinUserRuns(sendImages ? working : [for (final m in working) m.withoutImages()]);
+      final shaped = output != null && (tier == OutputTier.json || tier == OutputTier.prompt)
+          ? _withShapeNote(sent, output)
+          : sent;
       final request = switch (limit) {
-        null => sent,
-        final limit => _withNote(sent, _closingNote(limit)),
+        null => shaped,
+        final limit => _withNote(shaped, _closingNote(limit)),
+      };
+      final answering = output != null && tier == OutputTier.tool;
+      final specs = [
+        ...tools.specs,
+        if (answering)
+          ToolSpec(
+            name: RunOutput.answerTool,
+            description: '交出最后的结果。查完、想好以后调用它，参数就是结果。',
+            parameters: output.schema,
+          ),
+      ];
+      const forceAnswer = {
+        'type': 'function',
+        'function': {'name': RunOutput.answerTool},
+      };
+      final Object? choice = answering
+          ? (closing || tools.specs.isEmpty ? forceAnswer : 'required')
+          : (closing ? 'none' : null);
+      final format = switch (tier) {
+        OutputTier.schema => JsonSchemaFormat(output!.schema),
+        OutputTier.json => const JsonObjectFormat(),
+        _ => null,
       };
       final text = StringBuffer();
       // 推理过程交给界面显示，也留进历史，按服务的要求发回去。
@@ -246,9 +350,10 @@ class AgentLoop {
       try {
         await for (final delta in model.stream(
           request,
-          tools.specs,
+          specs,
           cancelled: cancelled,
-          toolChoice: closing ? 'none' : null,
+          toolChoice: choice,
+          format: format,
         )) {
           received = true;
           if (thinking && delta is! ReasoningDelta) {
@@ -278,6 +383,17 @@ class AgentLoop {
         yield const AgentFinished(stopped: true);
         return;
       } on Object catch (error) {
+        // 这一档结构化输出服务不认（参数不对）：降一档重发这一轮。
+        if (error is LlmError &&
+            output != null &&
+            tier != OutputTier.prompt &&
+            !received &&
+            (error.status == 400 || error.status == 422) &&
+            !error.contextOverflow) {
+          output.support.failed(tier!);
+          round--;
+          continue;
+        }
         // 带图的请求还什么都没收到就被以 400 拒绝：多半是这个模型不收图片。去掉图片重发
         // 这一轮；重发成功才记下它看不了图，重发也失败的照常报那次的错。
         if (error is LlmError &&
@@ -331,6 +447,46 @@ class AgentLoop {
       if (retryingWithoutImages) {
         retryingWithoutImages = false;
         images!.rejected();
+      }
+
+      // 要交结果的：调了 answer，或者没调工具（回答本身就是结果）时查形状。
+      if (output != null) {
+        final asked = end.toolCalls;
+        final answer = asked.where((c) => c.name == RunOutput.answerTool).firstOrNull;
+        if (answer != null || asked.isEmpty || closing) {
+          final value = answer != null ? _decode(answer.arguments) : extractJson(text.toString());
+          final problem = value == null ? '没有找到 JSON' : output.check(value);
+          final said = ChatMessage.assistant(
+            text.toString(),
+            toolCalls: answer == null ? const [] : asked,
+            reasoning: reasoning.toString(),
+          );
+          // 同一轮里别的调用不执行：结果已经交了，或者要先改结果。
+          List<ChatMessage> replies(String forAnswer) => [
+                if (answer != null)
+                  for (final call in asked)
+                    ChatMessage.tool(
+                      callId: call.id,
+                      content: call == answer ? forAnswer : encodeToolResult({'error': '未执行：先交结果'}),
+                    ),
+              ];
+          if (problem == null) {
+            yield AgentCommitted([said, ...replies('已收到')], usage: end.usage);
+            yield AgentFinished(limit: limit, output: value);
+            return;
+          }
+          if (repaired) throw OutputInvalid(problem);
+          repaired = true;
+          final fix = '结果不对：$problem。按要求的形状重新交一次。';
+          final committed = [
+            said,
+            ...replies(encodeToolResult({'error': fix})),
+            if (answer == null) ChatMessage.user('（应用提示，不是用户说的）$fix只交 JSON。'),
+          ];
+          working.addAll(committed);
+          yield AgentCommitted(committed, usage: end.usage);
+          continue;
+        }
       }
 
       // 收尾轮不许调工具；服务端不认 `none` 照样给了调用的，也不执行，说过的话就
@@ -476,6 +632,25 @@ class AgentLoop {
         limit = AgentLimit.rounds;
       }
     }
+  }
+
+  static Object? _decode(String json) {
+    try {
+      return jsonDecode(json);
+    } on FormatException {
+      return null;
+    }
+  }
+
+  /// 只靠说明（或 json_object）时，形状写成一条系统消息，紧跟在开头的系统提示后面：
+  /// 整次运行都在同一个位置、一字不变，前缀缓存照样吃得到。
+  static List<ChatMessage> _withShapeNote(List<ChatMessage> messages, RunOutput output) {
+    final head = messages.takeWhile((m) => m.role == ChatRole.system).length;
+    return [
+      ...messages.take(head),
+      ChatMessage.system('最后只交一个 JSON（不加说明，不加代码块），形状（TypeScript 写法）：${output.describe}'),
+      ...messages.skip(head),
+    ];
   }
 
   /// 收尾轮的请求：末尾补上那句话。末尾已经是一条用户身份的消息（附图的那条）时并进

@@ -75,9 +75,9 @@ class _Counted implements ChatModel {
 
   @override
   Stream<ChatDelta> stream(List<ChatMessage> messages, List<ToolSpec> tools,
-      {required Future<void> cancelled, Object? toolChoice}) async* {
+      {required Future<void> cancelled, Object? toolChoice, ResponseFormat? format}) async* {
     requests++;
-    await for (final d in inner.stream(messages, tools, cancelled: cancelled, toolChoice: toolChoice)) {
+    await for (final d in inner.stream(messages, tools, cancelled: cancelled, toolChoice: toolChoice, format: format)) {
       if (d case TurnEnd(:final usage?)) {
         prompt += usage.promptTokens;
         completion += usage.completionTokens;

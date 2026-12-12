@@ -328,7 +328,13 @@ void _work((SendPort, String, String) args) {
       case ('action', final String id):
         step('__action(${jsonEncode(id)})');
       case ('emit', final int id, final String json):
-        step('__emit($id, ${jsonEncode(json)})');
+        final r = js.evaluate('__emit($id, ${jsonEncode(json)})');
+        if (r.isError) {
+          reply.send(('fatal', r.stringResult));
+          return;
+        }
+        js.executePendingJobs();
+        step('__settle()');
       case ('inspect',):
         final r = js.evaluate(_inspect);
         reply.send(('inspect', r.isError ? '{}' : r.stringResult));

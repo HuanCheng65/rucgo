@@ -172,42 +172,86 @@ var __app = (() => {
     cancel: (key) => call("notify.cancel@1", { key })
   };
   var openPage = (to, params) => call("page.open@1", { to, params });
-  var maxToolRounds = 8;
-  async function generate(options) {
-    const { system, messages, output, tools = {}, onText } = options;
+  function run(start) {
+    let started;
+    const events = [];
+    let done = false;
+    let error;
+    const waiting2 = /* @__PURE__ */ new Set();
+    const wake = () => {
+      waiting2.forEach((w) => w());
+      waiting2.clear();
+    };
+    const begin = () => started ?? (started = start((e) => {
+      events.push(e);
+      wake();
+    }).then(
+      (v) => {
+        done = true;
+        wake();
+        return v;
+      },
+      (e) => {
+        done = true;
+        error = e;
+        wake();
+        throw e;
+      }
+    ));
+    return {
+      then: (ok, fail2) => begin().then(ok, fail2),
+      [Symbol.asyncIterator]() {
+        begin().catch(() => {
+        });
+        let i = 0;
+        return {
+          async next() {
+            while (i >= events.length && !done) await new Promise((r) => waiting2.add(r));
+            if (i < events.length) return { value: events[i++], done: false };
+            if (error) throw error;
+            return { value: void 0, done: true };
+          }
+        };
+      }
+    };
+  }
+  async function runOnce(options, emit) {
+    const { system, messages, output, tools = {} } = options;
     const defs = Object.entries(tools).map(([name, t]) => ({ name, description: t.describe, input: t.input?.json ?? null }));
-    const added = [];
-    let session;
-    for (let round = 0; ; round++) {
-      let text = "";
-      const r = await rt.call(
-        "ai.generate@1",
-        toJson({ system, messages: [...messages, ...added], output: output?.json, tools: defs, session }),
-        onText && ((d) => {
-          if (!d?.text) return;
-          text += d.text;
-          onText(d.text, text);
-        })
-      );
-      session = r.session;
-      const calls = r.toolCalls ?? [];
-      added.push({ role: "assistant", content: r.text ?? "", ...calls.length ? { toolCalls: calls } : {} });
-      if (!calls.length) {
-        return { text: r.text ?? "", output: output ? output.parse(r.output, "模型的结果") : r.text, messages: added };
-      }
-      if (round + 1 >= maxToolRounds) throw Object.assign(new Error(`工具最多来回 ${maxToolRounds} 轮`), { code: "limited" });
-      for (const c of calls) {
-        const t = tools[c.name];
-        let content;
-        try {
-          if (!t) throw new Error(`没有工具 ${c.name}`);
-          content = await t.run(t.input ? t.input.parse(c.input, "参数") : c.input) ?? null;
-        } catch (e) {
-          content = { error: e?.message ?? String(e) };
+    let text = "";
+    const r = await rt.call(
+      "ai.generate@1",
+      toJson({ system, messages, output: output?.json, tools: defs }),
+      (e) => {
+        if (e.type === "text") {
+          text += e.delta;
+          emit({ type: "text", delta: e.delta, text });
+        } else if (e.type === "retry") {
+          text = "";
+          emit({ type: "retry" });
+        } else if (e.type === "tool") {
+          runTool(tools[e.name], e, emit);
         }
-        added.push({ role: "tool", toolCallId: c.id, content });
       }
+    );
+    return { text: r.text ?? "", output: output ? output.parse(r.output, "模型的结果") : r.text };
+  }
+  async function runTool(t, e, emit) {
+    emit({ type: "tool", name: e.name, input: e.input });
+    try {
+      if (!t) throw new Error(`没有工具 ${e.name}`);
+      const result = await t.run(t.input ? t.input.parse(e.input, "参数") : e.input) ?? null;
+      emit({ type: "toolResult", name: e.name, result });
+      await call("ai.result@1", toJson({ run: e.run, id: e.id, result }));
+    } catch (err) {
+      const error = err?.message ?? String(err);
+      emit({ type: "toolResult", name: e.name, result: null, error });
+      await call("ai.result@1", { run: e.run, id: e.id, error }).catch(() => {
+      });
     }
+  }
+  function generate(options) {
+    return run((emit) => runOnce(options, emit));
   }
   function dataBlock(v) {
     const text = typeof v === "string" ? v : JSON.stringify(v, null, 1);
@@ -229,57 +273,12 @@ var __app = (() => {
     if (text) parts.push(text);
     return parts.length === 1 && typeof parts[0] === "string" ? parts[0] : parts;
   }
-  function reply(content, options) {
-    let started;
-    let latest = "";
-    const listeners = /* @__PURE__ */ new Set();
-    const start = () => started ?? (started = generate({
-      ...options,
-      messages: [{ role: "user", content }],
-      onText: (_, text) => {
-        latest = text;
-        listeners.forEach((l) => l());
-      }
-    }).then(
-      (r) => r.output,
-      (e) => {
-        throw e;
-      }
-    ));
-    return {
-      then: (ok, fail2) => start().then(ok, fail2),
-      as: (output) => reply(content, { ...options, output }),
-      with: (more) => reply(content, { ...options, ...more }),
-      [Symbol.asyncIterator]() {
-        let given = "";
-        let done = false;
-        let error;
-        let wake;
-        const poke = () => {
-          wake?.();
-          wake = void 0;
-        };
-        listeners.add(poke);
-        start().then(
-          () => done = true,
-          (e) => {
-            error = e;
-            done = true;
-          }
-        ).then(() => {
-          listeners.delete(poke);
-          poke();
-        });
-        return {
-          async next() {
-            while (latest === given && !done) await new Promise((r) => wake = r);
-            if (latest !== given) return { value: given = latest, done: false };
-            if (error) throw error;
-            return { value: void 0, done: true };
-          }
-        };
-      }
-    };
+  function ask(content, options) {
+    const r = run((emit) => runOnce({ ...options, messages: [{ role: "user", content }] }, emit).then((g2) => g2.output));
+    return Object.assign(r, {
+      as: (output) => ask(content, { ...options, output }),
+      with: (more) => ask(content, { ...options, ...more })
+    });
   }
   function chat(options = {}) {
     const state = rt.reactive({
@@ -297,25 +296,27 @@ var __app = (() => {
       get busy() {
         return state.busy;
       },
-      async send(content) {
-        if (state.busy) throw Object.assign(new Error("上一条还没说完"), { code: "limited" });
-        state.busy = true;
-        state.messages.push({ role: "user", content });
-        try {
-          const r = await generate({
-            ...options,
-            messages: toJson(state.messages),
-            onText: (_, text) => state.pending = text
-          });
-          state.messages.push(...r.messages);
-          return r.text;
-        } catch (e) {
-          state.messages.pop();
-          throw e;
-        } finally {
-          state.pending = null;
-          state.busy = false;
-        }
+      send(content) {
+        return run(async (emit) => {
+          if (state.busy) throw Object.assign(new Error("上一条还没说完"), { code: "limited" });
+          state.busy = true;
+          state.messages.push({ role: "user", content });
+          try {
+            const r = await runOnce({ ...options, messages: toJson(state.messages) }, (e) => {
+              if (e.type === "text") state.pending = e.text;
+              if (e.type === "retry") state.pending = null;
+              emit(e);
+            });
+            state.messages.push({ role: "assistant", content: r.text });
+            return r.text;
+          } catch (e) {
+            state.messages.pop();
+            throw e;
+          } finally {
+            state.pending = null;
+            state.busy = false;
+          }
+        });
       },
       reset() {
         state.messages.splice(0);
@@ -323,7 +324,7 @@ var __app = (() => {
     };
   }
   var ai = Object.assign(
-    (strings, ...values) => reply(templateContent(strings, values), {}),
+    (strings, ...values) => ask(templateContent(strings, values), {}),
     { generate, chat }
   );
   var spaces = {
@@ -556,8 +557,8 @@ var __app = (() => {
   var everyJobs = [];
   var lastRun = persisted("$every", {});
   var runningJobs = /* @__PURE__ */ new Set();
-  function every(minutes, run) {
-    everyJobs.push({ minutes: Math.max(15, minutes), run });
+  function every(minutes, run2) {
+    everyJobs.push({ minutes: Math.max(15, minutes), run: run2 });
     declarations.every = Math.min(declarations.every ?? Infinity, Math.max(15, minutes));
   }
   function runNow() {
