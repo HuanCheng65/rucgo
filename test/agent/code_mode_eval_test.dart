@@ -273,7 +273,11 @@ class _Outcome {
   int get nulls => steps.where((s) => s.name == runCodeName && s.result.contains(':null')).length;
 
   bool get detoured => steps.any((s) => !s.inner && (s.name == findToolsName || s.name == runCodeName || s.name == _useToolName));
-  bool get answered => c.answer.every((w) => answer.toString().contains(w));
+  // 金额常写成千分位（8,000），比之前去掉数字间的逗号。
+  bool get answered {
+    final text = answer.toString().replaceAllMapped(RegExp(r'(\d),(?=\d{3})'), (m) => m[1]!);
+    return c.answer.every(text.contains);
+  }
   bool get pass => error == null && found && (!c.resident || !detoured) && answer.toString().trim().isNotEmpty && answered;
 
   Map<String, Object?> toJson() => {
