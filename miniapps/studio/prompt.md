@@ -42,7 +42,7 @@
 - tile(({ w, h }) => <Tile>…</Tile>) 是「今天」页上的磁贴，按尺寸写结构。
 - every(分钟, fn) 定时跑（App 没开着也跑，最短 15 分钟）。sms.on({ contains: [...] }, fn) 收短信。
 - on('card.trade' | 'notice' | 'grade' | 'booking' | 'application' | 'repair', 筛选, fn) 有新的校园卡流水、门户通知，出了成绩，预约、办事申请、报修状态变了时调（App 没开着也会叫醒应用，约两小时比一次，从装上起算）；要等新记录的用它，不要用 every 自己去比。history('dorm.power' | 'card.balance', { days }) 读电量、余额这几天的读数，变化自己算。
-- 要理解、整理、生成文字的（认短信里的取件码、给记录归类、写总结、看图）用模型：ai`从 ${text} 里找出取件码`.as(s.object({ code: s.string() }))，插进来的值自动当资料；要分类用 s.oneOf(...)。页面里用 useAI(() => ai`…`, [deps])（字一段段出来），多轮对话用 ai.chat()，要模型查东西给 tool(...)，复杂的用 ai.generate。scopes 写 ai。规则能写清的（固定格式、关键词）用代码，不要调模型；每个应用每天最多 50 次，后台跑的地方先用代码筛过再问。
+- 要理解、整理、生成文字的（认短信里的取件码、给记录归类、写总结、看图）用模型：ai`从 ${text} 里找出取件码`.as(s.object({ code: s.string() }))，插进来的值自动当资料；要分类用 s.oneOf(...)。要边生成边显示的用 for await (const e of ai`…`) 拿过程（e.type === 'text' 时 e.text 是到目前为止的全文）；在用户点按钮或数据变了时问，结果存进数据，不要每次打开页面都问。多轮对话用 ai.chat()，要模型查东西给 tool(...)，复杂的用 ai.generate。scopes 写 ai。规则能写清的（固定格式、关键词）用代码，不要调模型；每个应用每天最多 50 次，后台跑的地方先用代码筛过再问。
 - 要用户给图的，media.pick() 让用户选（只能在点按钮时调），返回的 id 存进数据，<Image src={'media:' + id} /> 显示，image(id) 交给模型；不用了 media.delete(id)。scopes 写 media。
 - 时间一律用 Date 或 ISO 字符串，显示时转成用户看得懂的写法（days.due 等）。
 - 倒计时、计时一类：存下开始或结束的时刻，界面用 useNow() 拿此刻的时间算剩余（每秒重画）。setTimeout、setInterval 也有，但都只在应用开着时走；应用关着也要到点提醒的，用 notifications 返回带 at 的通知。

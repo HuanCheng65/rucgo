@@ -980,13 +980,13 @@ void main() {
 
 class _NeedsResponses implements ChatModel {
   @override
-  Stream<ChatDelta> stream(List<ChatMessage> messages, List<ToolSpec> tools, {required Future<void> cancelled, Object? toolChoice}) =>
+  Stream<ChatDelta> stream(List<ChatMessage> messages, List<ToolSpec> tools, {required Future<void> cancelled, Object? toolChoice, ResponseFormat? format}) =>
       Stream.error(const LlmError('Function tools are only supported in the Responses API for this model.', status: 400));
 }
 
 class _Failing implements ChatModel {
   @override
-  Stream<ChatDelta> stream(List<ChatMessage> messages, List<ToolSpec> tools, {required Future<void> cancelled, Object? toolChoice}) =>
+  Stream<ChatDelta> stream(List<ChatMessage> messages, List<ToolSpec> tools, {required Future<void> cancelled, Object? toolChoice, ResponseFormat? format}) =>
       Stream.error(const LlmError('Insufficient Balance', status: 402));
 }
 

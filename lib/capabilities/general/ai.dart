@@ -1,27 +1,28 @@
 /// ai.generate：迷你应用调用户自己设置的模型。
 ///
-/// - 无状态：每次带上完整的消息，多轮由 SDK 的 ai.chat 在 JS 里记历史。工具调用的那几轮
-///   也由 SDK 来回接力（工具是应用里的函数），宿主按 session 认出是同一次生成。
-/// - 宿主在最前面放一段固定的说明（时间不放这里，免得每次都不一样、吃不到前缀缓存），
-///   再接应用的 system。
-/// - 结构化输出（output）分四档，按「接口地址 + 模型」记住能用的最高一档：json_schema
-///   约束、强制调用一个 answer 工具、只保证是 JSON（json_object）、只靠说明。服务报 400
-///   就降一档重发。不管哪档，最后都按形状校验；不对追加一轮让模型改一次，还不对报 invalid。
-/// - 不开思考；每个应用每天最多 [AiService.dailyLimit] 次（一次生成里工具来回的几轮算一次）。
+/// 一次调用就是一次运行（见 agent/agent_loop.dart 的 [AgentLoop]，与 Remi 用同一个循环）：
+/// - 宿主在最前面放一段固定说明，再接应用的 system，时间单独一条（固定的在前，吃得到
+///   前缀缓存）。
+/// - 应用给的工具是 JS 里的函数：循环要跑某个工具时，经流式通道把调用交给 JS
+///   （`{type: 'tool', run, id, name, input}`），应用跑完用 ai.result 交回结果。
+/// - 给了 output 就要模型最后交符合形状的结果，结束办法按记下的档位，见 [RunOutput]。
+/// - 运行中的字经流式通道送给 JS（`{type: 'text', delta}`）。
+/// - 每个应用每天最多 [AiService.dailyLimit] 次运行；断网、429 等重发、轮数兜底由循环管。
 library;
 
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../../agent/agent_loop.dart';
 import '../../agent/chat.dart';
 import '../../agent/llm_client.dart';
+import '../../agent/results.dart' show StepTopic, UnknownTopic;
 import '../../agent/sse.dart';
+import '../../agent/tool.dart';
 import '../capability.dart';
 import 'schema.dart';
 
-/// 结构化输出的档位，从高到低。
-enum OutputTier { schema, tool, json, prompt }
 
 /// 记各模型能用的档位与每天的次数。
 class AiStore {
@@ -98,10 +99,11 @@ class AiService {
     required this.config,
     required this.store,
     this.images,
-    AiModel Function(LlmConfig config)? model,
+    ChatModel Function(LlmConfig config)? model,
     DateTime Function()? now,
     this.dailyLimit = 50,
-    this.maxRounds = 8,
+    this.toolTimeout = const Duration(seconds: 60),
+    this.retryDelay = AgentLoop.defaultRetryDelay,
   })  : _model = model ?? LlmClient.new,
         _now = now ?? DateTime.now;
 
@@ -109,14 +111,17 @@ class AiService {
   final Future<LlmConfig?> Function() config;
   final AiStore store;
   final AiImages? images;
-  final AiModel Function(LlmConfig) _model;
+  final ChatModel Function(LlmConfig) _model;
   final DateTime Function() _now;
   final int dailyLimit;
-  final int maxRounds;
 
-  /// 进行中的生成：session → (应用, 已来回几轮, 最后一次的时刻)。
-  final _sessions = <String, (String, int, DateTime)>{};
-  var _nextSession = 0;
+  /// 应用的一个工具最多跑多久，过了当作出错告诉模型。
+  final Duration toolTimeout;
+  final Duration Function(int attempt) retryDelay;
+
+  /// 运行中、等着应用交回工具结果的：运行编号 → (应用, 调用编号 → 结果)。
+  final _runs = <String, (String, Map<String, Completer<Object?>>)>{};
+  var _nextRun = 0;
 
   static String _day(DateTime t) => '${t.year}-${t.month}-${t.day}';
 
@@ -125,25 +130,19 @@ class AiService {
     if (llm == null || !llm.complete) {
       throw const CapabilityError(CapabilityError.notAvailable, '还没有设置模型（在 Remi 的设置里填）');
     }
-    final now = _now();
-    _sessions.removeWhere((_, s) => now.difference(s.$3) > const Duration(minutes: 10));
-    var session = a['session'] as String?;
-    final open = session == null ? null : _sessions[session];
-    if (open case (final owner, final rounds, _)) {
-      if (owner != caller.id) throw const CapabilityError(CapabilityError.invalid, 'session 不是这个应用的');
-      if (rounds >= maxRounds) {
-        throw CapabilityError(CapabilityError.limited, '一次生成里工具最多来回 $maxRounds 轮');
-      }
-      _sessions[session!] = (owner, rounds + 1, now);
-    } else {
-      final day = _day(now);
-      if (await store.used(caller.id, day) >= dailyLimit) {
-        throw CapabilityError(CapabilityError.limited, '这个应用今天已经用了 $dailyLimit 次模型');
-      }
-      await store.count(caller.id, day);
-      session = 's${++_nextSession}';
-      _sessions[session] = (caller.id, 1, now);
+    final tools = [
+      for (final t in (a['tools'] as List?) ?? const [])
+        if (t case {'name': final String name}) _ToolDef(name, t.cast<String, Object?>()),
+    ];
+    if (tools.any((t) => t.name == RunOutput.answerTool)) {
+      throw const CapabilityError(CapabilityError.invalid, '工具不能叫 ${RunOutput.answerTool}');
     }
+    final now = _now();
+    final day = _day(now);
+    if (await store.used(caller.id, day) >= dailyLimit) {
+      throw CapabilityError(CapabilityError.limited, '这个应用今天已经用了 $dailyLimit 次模型');
+    }
+    await store.count(caller.id, day);
 
     final messages = [
       const ChatMessage.system(aiPreamble),
@@ -151,14 +150,83 @@ class AiService {
       ChatMessage.system('此刻：${_clock(now)}'),
       for (final m in (a['messages'] as List?) ?? const []) await _message(caller, m),
     ];
-    final tools = [
-      for (final t in (a['tools'] as List?) ?? const [])
-        if (t case {'name': final String name}) _ToolDef(name, t as Map<String, Object?>),
-    ];
-    final output = a.containsKey('output') && a['output'] != null ? a['output'] : null;
+    final shape = a['output'];
+    final wrapped = shape != null && !isObjectShape(shape);
+    final schemaShape = wrapped ? {'value': shape} : shape;
+    final key = '${llm.baseUrl.trim()}|${llm.model.trim()}';
+    final stored = shape == null ? null : await store.tier(key);
+    final support = _StoredTier(stored ?? OutputTier.schema);
+    final output = shape == null
+        ? null
+        : RunOutput(
+            schema: schemaToJson(schemaShape),
+            describe: schemaToTs(schemaShape),
+            check: (v) => shapeError(schemaShape, v),
+            support: support,
+          );
+
     final emit = capabilityEmit();
-    final reply = await _run(llm, messages, tools, output, emit);
-    return {...reply, 'session': session};
+    final run = 'r${++_nextRun}';
+    final pending = <String, Completer<Object?>>{};
+    _runs[run] = (caller.id, pending);
+    final loop = AgentLoop(
+      model: _model(llm),
+      tools: _AppTools(tools, run, emit, pending, toolTimeout),
+      output: output,
+      retryDelay: retryDelay,
+      closingNote: (limit, reason) => '（应用提示）$reason，不能再调用工具。请根据已经得到的结果作答。',
+    );
+    var text = '';
+    try {
+      await for (final event in loop.run(messages, cancelled: Completer<void>().future)) {
+        switch (event) {
+          case AgentText(text: final piece) when output == null:
+            emit?.call({'type': 'text', 'delta': piece});
+          case AgentRetrying(:final attempt):
+            emit?.call({'type': 'retry', 'attempt': attempt});
+          case AgentCommitted(:final messages):
+            for (final m in messages) {
+              if (m.role == ChatRole.assistant) text = m.content;
+            }
+          case AgentFinished(output: final value):
+            final result = wrapped && value is Map ? value['value'] : value;
+            return {'text': text, if (output != null) 'output': result};
+          default:
+            break;
+        }
+      }
+      throw const CapabilityError(CapabilityError.failed, '模型服务没有回答完');
+    } on OutputInvalid catch (e) {
+      throw CapabilityError(CapabilityError.invalid, e.toString());
+    } on LlmError catch (e) {
+      if (e.status == 400 && messages.any((m) => m.images > 0)) {
+        throw CapabilityError(CapabilityError.notAvailable, '设置的模型看不了图：${e.message}');
+      }
+      throw CapabilityError(CapabilityError.failed, '模型服务报错：${e.message}');
+    } on CapabilityError {
+      rethrow;
+    } on Object catch (e) {
+      throw CapabilityError(CapabilityError.failed, '连不上模型服务：$e');
+    } finally {
+      if (stored != null && support.tier != stored) await store.setTier(key, support.tier);
+      _runs.remove(run);
+      for (final c in pending.values) {
+        if (!c.isCompleted) c.complete(null);
+      }
+    }
+  }
+
+  /// 应用跑完了一个工具：{run, id, result}，出错的交 {run, id, error}。
+  void result(CapabilityCaller caller, Map<String, Object?> a) {
+    final run = _runs[a['run']];
+    if (run == null || run.$1 != caller.id) {
+      throw const CapabilityError(CapabilityError.invalid, '这次运行已经结束了');
+    }
+    final waiting = run.$2[a['id']];
+    if (waiting == null || waiting.isCompleted) {
+      throw const CapabilityError(CapabilityError.invalid, '没有在等这个工具调用');
+    }
+    waiting.complete(a.containsKey('error') ? {'error': a['error']} : a['result']);
   }
 
   static String _clock(DateTime t) {
@@ -167,6 +235,8 @@ class AiService {
     return '${t.year}-${two(t.month)}-${two(t.day)} 星期${week[t.weekday - 1]} ${two(t.hour)}:${two(t.minute)}';
   }
 
+  /// 应用交来的一条消息：用户的（文字，或文字与图混排的几段）、模型之前说的。工具来回
+  /// 只在一次运行里，不进应用的历史。
   Future<ChatMessage> _message(CapabilityCaller caller, Object? m) async {
     if (m is! Map) throw const CapabilityError(CapabilityError.invalid, 'messages 的每一项要是对象');
     final content = m['content'];
@@ -189,193 +259,30 @@ class AiService {
         }
         return ChatMessage.attached(parts);
       case 'assistant':
-        return ChatMessage.assistant(
-          content is String ? content : '',
-          toolCalls: [
-            for (final c in (m['toolCalls'] as List?) ?? const [])
-              if (c case {'id': final String id, 'name': final String name})
-                ToolCall(id: id, name: name, arguments: jsonEncode(_wrapInput(c['input'], c['wrapped'] == true))),
-          ],
-        );
-      case 'tool':
-        return ChatMessage.tool(
-          callId: m['toolCallId'] as String? ?? (throw const CapabilityError(CapabilityError.invalid, 'tool 消息要有 toolCallId')),
-          content: content is String ? content : jsonEncode(content),
-        );
+        return ChatMessage.assistant(content is String ? content : '');
       default:
-        throw const CapabilityError(CapabilityError.invalid, 'role 只能是 user、assistant、tool');
+        throw const CapabilityError(CapabilityError.invalid, 'role 只能是 user 或 assistant');
     }
   }
+}
 
-  static Object? _wrapInput(Object? input, bool wrapped) => wrapped ? {'input': input} : input;
+/// 这次运行的档位：从 [AiStore] 记的那档起，降了的运行完写回去。
+class _StoredTier implements OutputSupport {
+  _StoredTier(this.tier);
 
-  Future<Map<String, Object?>> _run(
-    LlmConfig llm,
-    List<ChatMessage> messages,
-    List<_ToolDef> tools,
-    Object? output,
-    void Function(Object?)? emit,
-  ) async {
-    final key = '${llm.baseUrl.trim()}|${llm.model.trim()}';
-    final shape = output == null ? null : (isObjectShape(output) ? output : {'value': output});
-    final model = _model(llm);
-    var tier = shape == null ? null : await store.tier(key);
-    var repaired = false;
-    var history = messages;
-    while (true) {
-      final ({String text, List<ToolCall> calls}) turn;
-      try {
-        turn = await _turn(model, history, tools, shape, tier, emit: shape == null ? emit : null);
-      } on LlmError catch (e) {
-        // 服务不认这一档的参数：降一档再发。
-        if (tier != null && tier != OutputTier.prompt && (e.status == 400 || e.status == 422)) {
-          tier = OutputTier.values[tier.index + 1];
-          continue;
-        }
-        if (e.status == 400 && history.any((m) => m.parts.any((p) => p is ImagePart))) {
-          throw CapabilityError(CapabilityError.notAvailable, '设置的模型看不了图：${e.message}');
-        }
-        throw CapabilityError(CapabilityError.failed, '模型服务报错：${e.message}');
-      } on TimeoutException {
-        throw const CapabilityError(CapabilityError.failed, '模型服务太久没有回应');
-      }
-      if (tier != null && tier != await store.tier(key)) await store.setTier(key, tier);
+  @override
+  OutputTier tier;
 
-      // 应用的工具：交回给 SDK 去跑。
-      final own = [for (final c in turn.calls) if (c.name != _answer) c];
-      if (own.isNotEmpty) {
-        return {
-          'text': turn.text,
-          'toolCalls': [
-            for (final c in own)
-              {
-                'id': c.id,
-                'name': c.name,
-                ...switch (tools.where((t) => t.name == c.name).firstOrNull) {
-                  final t? when t.wrapped => {'input': _args(c.arguments)['input'], 'wrapped': true},
-                  _ => {'input': _args(c.arguments)},
-                },
-              },
-          ],
-        };
-      }
-      if (shape == null) return {'text': turn.text};
-
-      final answer = turn.calls.where((c) => c.name == _answer).firstOrNull;
-      final raw = answer != null ? _args(answer.arguments) : extractJson(turn.text);
-      final problem = raw == null ? '没有找到 JSON' : shapeError(shape, raw);
-      if (problem == null) {
-        final value = identical(shape, output) ? raw : (raw! as Map)['value'];
-        return {'text': turn.text, 'output': value};
-      }
-      if (repaired) throw CapabilityError(CapabilityError.invalid, '模型交的结果不对：$problem');
-      repaired = true;
-      history = [
-        ...history,
-        ChatMessage.assistant(answer != null ? answer.arguments : turn.text),
-        ChatMessage.user('结果不对：$problem。按要求的形状重新交一次，只交 JSON。'),
-      ];
-    }
-  }
-
-  static const _answer = 'answer';
-
-  Future<({String text, List<ToolCall> calls})> _turn(
-    AiModel model,
-    List<ChatMessage> messages,
-    List<_ToolDef> tools,
-    Object? shape,
-    OutputTier? tier, {
-    void Function(Object?)? emit,
-  }) async {
-    final specs = [for (final t in tools) t.spec];
-    var extra = <String, Object?>{};
-    Object? choice;
-    var history = messages;
-    if (shape != null) {
-      final schema = schemaToJson(shape);
-      switch (tier!) {
-        case OutputTier.schema:
-          extra = {
-            'response_format': {
-              'type': 'json_schema',
-              'json_schema': {'name': 'output', 'strict': true, 'schema': _strict(schema)},
-            },
-          };
-        case OutputTier.tool:
-          specs.add(ToolSpec(name: _answer, description: '交出结果。只用这个工具交，不写别的。', parameters: schema));
-          choice = tools.isEmpty ? {'type': 'function', 'function': {'name': _answer}} : 'required';
-        case OutputTier.json:
-          extra = {'response_format': {'type': 'json_object'}};
-        case OutputTier.prompt:
-          break;
-      }
-      if (tier == OutputTier.json || tier == OutputTier.prompt) {
-        // 形状写在最后一条之前，前面的消息照旧能吃到缓存。
-        history = [
-          ...messages.take(messages.length - 1),
-          ChatMessage.system('只交一个 JSON，形状（TypeScript 写法）：${schemaToTs(shape)}'),
-          ...messages.skip(messages.length - 1),
-        ];
-      }
-    }
-    final text = StringBuffer();
-    var calls = <ToolCall>[];
-    await for (final delta in model
-        .generate(history, specs, cancelled: Completer<void>().future, toolChoice: choice, extra: extra)
-        .timeout(const Duration(seconds: 90))) {
-      switch (delta) {
-        case TextDelta(text: final t):
-          text.write(t);
-          emit?.call({'text': t});
-        case TurnEnd(:final toolCalls):
-          calls = toolCalls;
-        default:
-          break;
-      }
-    }
-    return (text: text.toString(), calls: calls);
-  }
-
-  static Map<String, Object?> _args(String json) {
-    try {
-      return switch (jsonDecode(json)) {
-        final Map<String, Object?> m => m,
-        _ => const {},
-      };
-    } on FormatException {
-      return const {};
-    }
-  }
-
-  /// json_schema 的 strict：每层对象不许多字段、字段全列为必填，可选的改成可以是 null。
-  static Map<String, Object?> _strict(Map<String, Object?> schema) {
-    Map<String, Object?> walk(Map<String, Object?> s, {bool nullable = false}) {
-      final out = {...s};
-      if (s['properties'] case final Map props) {
-        final required = {...?(s['required'] as List?)};
-        out['properties'] = {
-          for (final MapEntry(:key, :value) in props.entries)
-            key: walk((value as Map).cast<String, Object?>(), nullable: !required.contains(key)),
-        };
-        out['required'] = [...props.keys];
-        out['additionalProperties'] = false;
-      }
-      if (s['items'] case final Map items) out['items'] = walk(items.cast<String, Object?>());
-      if (nullable) {
-        if (s['type'] case final String type) out['type'] = [type, 'null'];
-      }
-      return out;
-    }
-
-    return walk(schema);
+  @override
+  void failed(OutputTier tier) {
+    if (tier.index + 1 < OutputTier.values.length) this.tier = OutputTier.values[tier.index + 1];
   }
 }
 
 /// 应用交来的一个工具：名字、说明、参数形状。参数不是对象的包成 {input: …}。
 class _ToolDef {
   _ToolDef(this.name, Map<String, Object?> def)
-      : wrapped = !isObjectShape(def['input']),
+      : wrapped = def['input'] != null && !isObjectShape(def['input']),
         spec = ToolSpec(
           name: name,
           description: def['description'] as String? ?? name,
@@ -395,28 +302,54 @@ class _ToolDef {
   final ToolSpec spec;
 }
 
-/// 从模型的回答里取出 JSON：去掉代码块围栏和前后的话。取不出为空。
-Object? extractJson(String text) {
-  var t = text.trim();
-  final fence = RegExp(r'```(?:json)?\s*([\s\S]*?)```').firstMatch(t);
-  if (fence != null) t = fence.group(1)!.trim();
-  try {
-    return jsonDecode(t);
-  } on FormatException {
-    // 前后有话：从第一个 { 或 [ 起，找能读出来的最长一段。
-  }
-  final start = t.indexOf(RegExp(r'[\[{]'));
-  if (start < 0) return null;
-  for (var end = t.length; end > start; end--) {
-    final c = t[end - 1];
-    if (c != '}' && c != ']') continue;
+/// 循环那一侧看到的应用工具：跑的时候交给 JS，等 ai.result 交回。
+class _AppTools implements ToolHost {
+  _AppTools(this._defs, this._run, this._emit, this._pending, this._timeout);
+
+  final List<_ToolDef> _defs;
+  final String _run;
+  final void Function(Object?)? _emit;
+  final Map<String, Completer<Object?>> _pending;
+  final Duration _timeout;
+
+  @override
+  List<ToolSpec> get specs => [for (final d in _defs) d.spec];
+
+  @override
+  bool readOnly(ToolCall call) => false;
+
+  @override
+  Future<String> callKey(ToolCall call) async => call.id;
+
+  @override
+  StepTopic topic(ToolCall call) => const UnknownTopic();
+
+  @override
+  ({String question, List<String> options})? readAsk(ToolCall call) => null;
+
+  @override
+  Future<ToolRun> run(ToolCall call, {Future<void>? cancelled, StepSink? steps}) async {
+    final def = _defs.where((d) => d.name == call.name).firstOrNull;
+    final emit = _emit;
+    if (def == null) return ToolRun(content: encodeToolResult({'error': '没有工具 ${call.name}'}));
+    if (emit == null) return ToolRun(content: encodeToolResult({'error': '应用没有在听工具调用'}));
+    Object? args;
     try {
-      return jsonDecode(t.substring(start, end));
+      args = jsonDecode(call.arguments);
     } on FormatException {
-      continue;
+      return ToolRun(content: encodeToolResult({'error': '参数不是 JSON'}));
     }
+    final input = def.wrapped && args is Map ? args['input'] : args;
+    final done = _pending[call.id] = Completer<Object?>();
+    emit({'type': 'tool', 'run': _run, 'id': call.id, 'name': call.name, 'input': input});
+    final Object? result;
+    try {
+      result = await done.future.timeout(_timeout);
+    } on TimeoutException {
+      return ToolRun(content: encodeToolResult({'error': '工具 ${call.name} 超过 ${_timeout.inSeconds} 秒没有结果'}));
+    }
+    return ToolRun(content: result is String ? result : jsonEncode(result));
   }
-  return null;
 }
 
 List<Capability> aiCapabilities(AiService service) => [
@@ -425,8 +358,16 @@ List<Capability> aiCapabilities(AiService service) => [
         version: 1,
         consequence: Consequence.read,
         scope: 'ai',
-        description: '调用户设置的模型生成一次：{system, messages, output, tools, session}。SDK 的 ai、ai.generate、ai.chat '
+        description: '调用户设置的模型跑一次：{system, messages, output, tools}。SDK 的 ai、ai.generate、ai.chat '
             '用的就是它，应用不用直接调。每个应用每天最多 50 次。',
         run: (caller, a) => service.generate(caller, a),
+      ),
+      Capability(
+        name: 'ai.result',
+        version: 1,
+        consequence: Consequence.read,
+        scope: 'ai',
+        description: '交回 ai.generate 运行中一个工具调用的结果 {run, id, result | error}。SDK 自己调。',
+        run: (caller, a) async => service.result(caller, a),
       ),
     ];

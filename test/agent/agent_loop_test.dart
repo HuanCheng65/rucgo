@@ -447,7 +447,7 @@ void main() {
 
 class _Failing implements ChatModel {
   @override
-  Stream<ChatDelta> stream(List<ChatMessage> messages, List<ToolSpec> tools, {required Future<void> cancelled, Object? toolChoice}) =>
+  Stream<ChatDelta> stream(List<ChatMessage> messages, List<ToolSpec> tools, {required Future<void> cancelled, Object? toolChoice, ResponseFormat? format}) =>
       Stream.error(const LlmError('Model not found', status: 404));
 }
 

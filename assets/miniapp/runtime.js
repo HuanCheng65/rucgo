@@ -566,11 +566,10 @@
     if (ok) p.resolve(v); else p.reject(RucgoError(v.code, v.message));
   };
 
+  // 能力途中送来的一段。宿主调完这个会跑待办任务再 __settle 收尾（监听里常有 await）。
   global.__emit = function (id, json) {
-    return step(function () {
-      var p = pending[id];
-      if (p && p.onEmit) p.onEmit(JSON.parse(json));
-    });
+    var p = pending[id];
+    if (p && p.onEmit) { try { p.onEmit(JSON.parse(json)); } catch (e) { report(e); } }
   };
 
   global.__settle = function () { return step(function () {}); };

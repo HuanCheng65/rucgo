@@ -293,7 +293,7 @@ class _RejectAll extends ScriptedModel {
 
   @override
   Stream<ChatDelta> stream(List<ChatMessage> messages, List<ToolSpec> tools,
-      {required Future<void> cancelled, Object? toolChoice}) {
+      {required Future<void> cancelled, Object? toolChoice, ResponseFormat? format}) {
     sentImages.add(messages.any((m) => m.images > 0));
     if (sentImages.length == 1) return super.stream(messages, tools, cancelled: cancelled, toolChoice: toolChoice);
     return Stream.error(const LlmError('bad request', status: 400));
@@ -305,6 +305,6 @@ class _Down extends ScriptedModel {
 
   @override
   Stream<ChatDelta> stream(List<ChatMessage> messages, List<ToolSpec> tools,
-          {required Future<void> cancelled, Object? toolChoice}) =>
+          {required Future<void> cancelled, Object? toolChoice, ResponseFormat? format}) =>
       Stream.error(const LlmError('Service Unavailable', status: 503));
 }

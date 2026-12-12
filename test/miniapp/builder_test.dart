@@ -29,7 +29,7 @@ class _Script implements ChatModel {
 
   @override
   Stream<ChatDelta> stream(List<ChatMessage> messages, List<ToolSpec> tools,
-      {required Future<void> cancelled, Object? toolChoice}) async* {
+      {required Future<void> cancelled, Object? toolChoice, ResponseFormat? format}) async* {
     // 压缩时的摘要请求：不占剧本。
     if (messages.last.content.endsWith(buildSummaryPrompt.trim())) {
       expect(toolChoice, 'none');
