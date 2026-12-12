@@ -7,10 +7,18 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../capabilities/campus/common.dart' show hm, ymd;
+import '../state/booking.dart';
+import '../state/grade_watch.dart';
+import '../state/hall.dart';
 import '../state/portal.dart';
+import '../state/repair.dart';
 import '../state/smartcard.dart';
 import '../state/sources.dart';
+import '../systems/booking/booking.dart';
+import '../systems/hall/hall.dart';
 import '../systems/portal/notice.dart';
+import '../systems/repair/repair.dart';
 import '../systems/smartcard/smartcard.dart';
 import 'event_log.dart';
 
@@ -26,6 +34,28 @@ EventDraft noticeDraft(Notice n) => (
       key: '${n.id}',
       at: n.publishedAt,
       data: {'noticeId': n.id, 'title': n.title, 'org': n.org},
+    );
+
+/// 状态类各自的样子。key 用学校系统给的编号；state 是比较用的，data.status 是给人看的。
+StateDraft gradeDraft(GradeRecord g) =>
+    (key: g.watchKey, state: g.watchContent, data: {'term': g.term, 'course': g.course, 'attempt': g.attempt, 'score': g.score});
+
+StateDraft bookingDraft(Reservation r) => (
+      key: '${r.site.system.id}|${r.id}',
+      state: '${r.status}',
+      data: {'bookingId': r.id, 'room': r.roomName, 'date': ymd(r.date), 'from': hm(r.from), 'to': hm(r.to), 'status': r.statusText},
+    );
+
+StateDraft applicationDraft(HallApplication a) => (
+      key: a.watchKey,
+      state: a.watchContent,
+      data: {'applicationId': a.instId, 'name': a.name, 'status': a.statusText, 'node': a.node},
+    );
+
+StateDraft repairDraft(RepairTicket t) => (
+      key: t.watchKey,
+      state: t.watchContent,
+      data: {'ticketId': t.processId, 'repairKind': t.kind.name, 'formNo': t.formNo, 'status': t.state.name},
     );
 
 final class EventObserver extends ProviderObserver {
@@ -66,6 +96,10 @@ final class EventObserver extends ProviderObserver {
       if ((await log.add(kind, drafts)).isNotEmpty) await arrived(container, {kind});
     }
 
+    Future<void> changes(String kind, Iterable<StateDraft> drafts) async {
+      if ((await log.changes(kind, drafts)).isNotEmpty) await arrived(container, {kind});
+    }
+
     if (provider == cardAccountProvider) {
       final account = value.value as CardAccount;
       later(() async {
@@ -85,6 +119,18 @@ final class EventObserver extends ProviderObserver {
     } else if (provider == noticePreviewProvider) {
       final page = value.value as NoticePage;
       later(() => events(EventKinds.notice, page.items.map(noticeDraft)));
+    } else if (provider == gradeRecordsProvider) {
+      final grades = value.value as List<GradeRecord>;
+      later(() => changes(EventKinds.grade, grades.map(gradeDraft)));
+    } else if (provider == myReservationsProvider) {
+      final reservations = value.value as List<Reservation>;
+      later(() => changes(EventKinds.booking, reservations.map(bookingDraft)));
+    } else if (provider == hallApplicationsProvider) {
+      final applications = value.value as List<HallApplication>;
+      later(() => changes(EventKinds.application, applications.map(applicationDraft)));
+    } else if (provider == repairTicketsProvider) {
+      final tickets = value.value as List<RepairTicket>;
+      later(() => changes(EventKinds.repair, tickets.map(repairDraft)));
     }
   }
 }

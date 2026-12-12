@@ -3,7 +3,7 @@
 // 一个应用通常就是一个 App.tsx：
 //   persisted('key', 初始值)        存在本机的数据，深层响应式：直接改，用到的地方自动刷新
 //   普通函数                         改数据（页面、通知按钮、短信、以后的 Remi 都调它们）
-//   on('card.trade', 筛选, 处理)      有新的校园卡流水、门户通知（'notice'）、短信（'sms'）时
+//   on('card.trade', 筛选, 处理)      有新记录、状态变了时（流水、通知、成绩、预约、申请、报修、短信）
 //   history('dorm.power', { days })   电量、余额这几天的读数
 //   channels({ key: {name, kind} })  这个应用的通知渠道（系统通知设置里可以一条条关）
 //   notifications(() => [...])       通知栏此刻该有的通知，数据变了自动重算
@@ -740,11 +740,62 @@ export interface NoticeEvent {
   org: string;
 }
 
+/** 状态类事件共有的：at 与 foundAt 都是发现的时刻；was 是变之前的状态，新出现的为 null。 */
+interface StateEvent {
+  id: number;
+  at: string;
+  foundAt: string;
+  was: string | null;
+}
+
+/** 新出的成绩或改了的成绩。本科成绩只在打开 App 取到时比得出（后台取不到）。 */
+export interface GradeEvent extends StateEvent {
+  term: string;
+  course: string;
+  /** 首修、重修这类。 */
+  attempt: string;
+  score: string;
+}
+
+/** 图书馆、教室等预约的状态变化。status 是学校给的原文。成长空间的预约不在这里。 */
+export interface BookingEvent extends StateEvent {
+  bookingId: string;
+  room: string;
+  date: string;
+  from: string;
+  to: string;
+  status: string;
+}
+
+/** 办事大厅申请的进展。status 是学校给的原文，node 是到了哪个环节。 */
+export interface ApplicationEvent extends StateEvent {
+  applicationId: number;
+  name: string;
+  status: string;
+  node: string | null;
+}
+
+/** 报修的进展。 */
+export interface RepairEvent extends StateEvent {
+  ticketId: string;
+  repairKind: 'network' | 'card' | 'billing';
+  formNo: string;
+  status: 'processing' | 'done' | 'returned' | 'canceled';
+}
+
 export interface Events {
   /** 要声明 card:read。 */
   'card.trade': CardTradeEvent;
   /** 要声明 notices:read。 */
   notice: NoticeEvent;
+  /** 要声明 academic:read。 */
+  grade: GradeEvent;
+  /** 要声明 spaces:read。 */
+  booking: BookingEvent;
+  /** 要声明 hall:read。 */
+  application: ApplicationEvent;
+  /** 要声明 repair:read。 */
+  repair: RepairEvent;
   /** 要声明 sms:read。 */
   sms: Sms;
 }
@@ -756,11 +807,15 @@ export type FieldCondition<V> =
   | (V extends number ? { min?: number; max?: number } : never);
 
 /** 每个字段一个条件，都满足才交给应用。在 App 里筛，应用拿不到不满足条件的记录。 */
-export type EventFilter<E> = { [K in Exclude<keyof E, 'id' | 'at' | 'foundAt'>]?: FieldCondition<E[K]> };
+export type EventFilter<E> = { [K in Exclude<keyof E, 'id' | 'at' | 'foundAt'>]?: FieldCondition<NonNullable<E[K]>> };
 
 const eventCapability: Record<string, string> = {
   'card.trade': 'card.trades.events@1',
   notice: 'notices.events@1',
+  grade: 'academic.grades.events@1',
+  booking: 'space.bookings.events@1',
+  application: 'hall.applications.events@1',
+  repair: 'repair.tickets.events@1',
 };
 
 const eventListeners: { kind: string; filter: object | null; key: string; handle: (e: any) => unknown }[] = [];
@@ -775,6 +830,8 @@ let eventsScanning = false;
  *
  *   on('card.trade', { amount: { min: 1 } }, (t) => { log.push({ at: t.at, yuan: t.amount / 100 }) })
  *   on('notice', { title: { contains: ['奖学金', '助学金'] } }, (n) => …)
+ *   on('grade', null, (g) => …)                     // 出了新成绩（g.was 为 null）或成绩改了
+ *   on('repair', { status: 'done' }, (r) => …)
  *   on('sms', { contains: ['取件码'] }, (m) => …)   // 同 sms.on
  *
  * handle 可以是 async 的：等它做完才算交过；出错只记日志，不再重交。

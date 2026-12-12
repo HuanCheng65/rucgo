@@ -43,6 +43,10 @@ class AppEvent {
 /// 要记的一条：[key] 认同一条记录。
 typedef EventDraft = ({String key, DateTime at, Map<String, Object?> data});
 
+/// 一件事此刻的状态：[key] 认同一件事（一门课的成绩、一条申请），[state] 是比较用的状态，
+/// [data] 是交出去的字段（其中 status 是给人看的状态，变了以后旧的那个放进 was）。
+typedef StateDraft = ({String key, String state, Map<String, Object?> data});
+
 /// 现有的几类事件。
 abstract final class EventKinds {
   /// 校园卡流水。
@@ -51,7 +55,14 @@ abstract final class EventKinds {
   /// 门户通知。
   static const notice = 'notice';
 
-  static const all = {cardTrade, notice};
+  /// 状态类：出了新成绩（或成绩改了）、预约状态变了、办事大厅申请有了进展、报修有了进展。
+  /// 没有自己的时间，at 就是发现的时刻。
+  static const grade = 'grade';
+  static const booking = 'booking';
+  static const application = 'application';
+  static const repair = 'repair';
+
+  static const all = {cardTrade, notice, grade, booking, application, repair};
 }
 
 /// 现有的读数。
@@ -164,6 +175,39 @@ class EventLog {
         await _write(f, {
           'next': next,
           'keys': keys,
+          'items': [for (final e in kept.skip(kept.length > maxEvents ? kept.length - maxEvents : 0)) e.toJson()],
+        });
+        return fresh;
+      });
+
+  /// 状态类：与上次看到的比，新出现的、状态变了的记成事件（data 里加 was：变之前给人看
+  /// 的状态，新出现的为 null）。这次没出现的不算没了（列表可能只取了一页），留着它上次的
+  /// 状态。头一回只当起点。
+  Future<List<AppEvent>> changes(String kind, Iterable<StateDraft> drafts) => _serial(() async {
+        final f = await _file('events', kind);
+        final old = await _read(f);
+        final now = _now();
+        final cut = now.subtract(keepEvents).millisecondsSinceEpoch;
+        final states = <String, List<Object?>>{
+          for (final MapEntry(:key, :value) in ((old?['states'] as Map?) ?? const {}).entries)
+            if (((value as List)[2] as int) >= now.subtract(keepReadings).millisecondsSinceEpoch) '$key': value,
+        };
+        var next = old?['next'] as int? ?? 1;
+        final fresh = <AppEvent>[];
+        for (final d in drafts) {
+          final seen = states[d.key];
+          states[d.key] = [d.state, d.data['status'] ?? d.state, now.millisecondsSinceEpoch];
+          if (old == null || (seen != null && seen[0] == d.state)) continue;
+          fresh.add(AppEvent(id: next++, kind: kind, at: now, foundAt: now, data: {...d.data, 'was': seen?[1]}));
+        }
+        final kept = [
+          for (final j in (old?['items'] as List?) ?? const [])
+            if (AppEvent.fromJson(kind, j as Map<String, dynamic>) case final e when e.foundAt.millisecondsSinceEpoch >= cut) e,
+          ...fresh,
+        ];
+        await _write(f, {
+          'next': next,
+          'states': states,
           'items': [for (final e in kept.skip(kept.length > maxEvents ? kept.length - maxEvents : 0)) e.toJson()],
         });
         return fresh;

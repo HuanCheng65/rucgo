@@ -159,4 +159,21 @@ void main() {
     r = await run();
     expect((r['got']! as Map)['spent'], [-500]);
   }, timeout: const Timeout(Duration(minutes: 2)));
+
+  test('状态类：新出现的与变了的记成事件、带 was；没出现的不算没了；头一回是起点', () async {
+    StateDraft app(String id, String status, String code) =>
+        (key: id, state: code, data: {'applicationId': int.parse(id), 'name': '在读证明', 'status': status});
+    expect(await log.changes(EventKinds.application, [app('1', '审批中', '1')]), isEmpty);
+    var fresh = await log.changes(EventKinds.application, [app('1', '审批中', '1'), app('2', '已提交', '1')]);
+    expect([for (final e in fresh) (e.data['applicationId'], e.data['was'])], [(2, null)]);
+    fresh = await log.changes(EventKinds.application, [app('1', '已办结', '2')]);
+    expect([for (final e in fresh) (e.id, e.data['status'], e.data['was'])], [(2, '已办结', '审批中')]);
+    // 2 这次没出现：不算变了，下次照原样出现也不算。
+    expect(await log.changes(EventKinds.application, [app('2', '已提交', '1')]), isEmpty);
+    final grades = await log.changes(EventKinds.grade, [(key: 'a', state: '90', data: {'course': '算法', 'score': '90'})]);
+    expect(grades, isEmpty);
+    final changed = await log.changes(EventKinds.grade, [(key: 'a', state: '92', data: {'course': '算法', 'score': '92'})]);
+    expect(changed.single.data['was'], '90');
+    expect((await log.after(EventKinds.grade, 0, filter: {'course': {'contains': '算'}})).events, hasLength(1));
+  });
 }

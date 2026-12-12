@@ -1017,7 +1017,14 @@ String wakesText(L10n l10n, List<TaskWake> wakes) {
       case ClassWake(:final trigger):
         parts.add(classTriggerText(l10n, trigger));
       case EventWake(:final event):
-        parts.add(event == 'notice' ? l10n.taskOnNotice : l10n.taskOnCardTrade);
+        parts.add(switch (event) {
+          'notice' => l10n.taskOnNotice,
+          'grade' => l10n.taskOnGrade,
+          'booking' => l10n.taskOnBooking,
+          'application' => l10n.taskOnApplication,
+          'repair' => l10n.taskOnRepair,
+          _ => l10n.taskOnCardTrade,
+        });
     }
   }
   return parts.join(l10n.taskReasonSeparator);
