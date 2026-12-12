@@ -12,6 +12,7 @@ import { readdirSync, existsSync, readFileSync, writeFileSync, mkdirSync } from 
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { writeAppTypings } from './studio/app-types.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const out = join(here, '..', 'test', 'fixtures', 'miniapps');
@@ -111,3 +112,6 @@ for (const id of order) {
   writeFileSync(join(out, `${id}.manifest.json`), JSON.stringify(manifest, null, 2) + '\n');
   console.log(`${id} → test/fixtures/miniapps/${id}.js、${id}.manifest.json`);
 }
+
+// 电脑上 npm run check 认 app:<id> 用的声明（.types/apps.d.ts，不进仓库）。
+writeAppTypings(out);

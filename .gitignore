@@ -54,3 +54,4 @@ app.*.map.json
 
 # 迷你应用源码的依赖
 miniapps/node_modules/
+miniapps/.types/

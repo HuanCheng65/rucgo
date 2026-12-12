@@ -4,6 +4,7 @@
 /// 清单里的形状（miniapps/sdk/schema.ts 的 json）：`"string"`、`{"string": "说明"}`、
 /// 末尾带 `?` 或 `{"optional": …}` 的是可以没有、`{"list": …}` 是列表，其余的对象是字段表。
 /// view 读到的是存下来的 JSON，所以时间是 ISO 字符串。
+/// 电脑上 npm run check 用的是 miniapps/studio/app-types.mjs，写法与这里一致，改一边要改另一边。
 library;
 
 import 'dart:convert';
