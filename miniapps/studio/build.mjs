@@ -72,6 +72,12 @@ const prompt = readFileSync(join(here, 'prompt.md'), 'utf8')
   .replace('{{SDK_INDEX}}', index.trimEnd());
 writeFileSync(join(here, '..', '..', 'assets', 'miniapp', 'builder-prompt.md'), prompt);
 writeFileSync(join(here, '..', '..', 'assets', 'miniapp', 'sdk-index.md'), `# SDK 索引\n\n${index}`);
+// /docs/design.md：设计指南 + RUCGo 设计规范第七章（文案）全文。
+const chapter7 = readFileSync(join(here, '..', '..', 'docs', 'design.md'), 'utf8').split(/^## 七、文案\s*$/m)[1];
+if (!chapter7) throw new Error('docs/design.md 里找不到「## 七、文案」');
+const guide = readFileSync(join(here, 'design.md'), 'utf8').trimEnd() +
+  '\n\n## RUCGo 文案规范（全文）\n' + chapter7.split(/^## /m)[0].replace(/^### /gm, '#### ').trimEnd() + '\n';
+writeFileSync(join(here, '..', '..', 'assets', 'miniapp', 'design-guide.md'), guide);
 console.log(`提示词 → assets/miniapp/builder-prompt.md（${prompt.length} 字）`);
 
 // 组件参数表：rucgo check 试画时查参数用（runtime.js 的 checkProps）。
