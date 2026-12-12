@@ -193,6 +193,8 @@ academic：考试、成绩、培养方案、全校开课
 - academic.grades(): Promise<{ gpa: number | null; courses: Grade[]; }>  // gpa 只有本科给
 - academic.progress(): Promise<ProgramProgress>  // 研究生培养方案学分进度
 - academic.courses(keyword: string, { term, page }?: { term?: string | undefined; page?: number | undefined; }): Promise<{ term: string; total: number; courses: CourseOffering[]…  // 按课名、课号查全校开课
+- academic.timetable(term?: string | undefined): Promise<Timetable>  // 自己的课表
+- academic.freeRooms({ date, period, building }?: { date?: string | undefined; period?: number | undefined; building?: string | undefined; }): Promise<FreeRooms>  // 空闲教室
 card：校园卡与宿舍电费
 - card.account(): Promise<CardAccount>
 - card.trades(month?: string | undefined): Promise<Trade[]>

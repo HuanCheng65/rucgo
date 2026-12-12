@@ -333,7 +333,55 @@ export const academic = {
     total: number;
     courses: CourseOffering[];
   }> => call('academic.courses.search@1', { keyword, term, page }),
+  /** 自己的课表；term 不给用当前学期。 */
+  timetable: (term?: string): Promise<Timetable> => call('academic.timetable.get@1', { term }),
+  /**
+   * 空闲教室。date 默认今天；period 是第几个大节（从 1 起），默认还没结束的第一个；
+   * 给了 building（楼名）才有 rooms。日期不在教学周里报 not_available。
+   */
+  freeRooms: ({ date, period, building }: { date?: string; period?: number; building?: string } = {}): Promise<FreeRooms> =>
+    call('academic.rooms.free@1', { date, period, building }),
 };
+
+export interface Timetable {
+  term: { code: string; name: string };
+  /** 第一周的星期一，YYYY-MM-DD；推不出为 null。 */
+  firstMonday: string | null;
+  /** 这学期几周。 */
+  weeks: number;
+  courses: {
+    code: string;
+    name: string;
+    className: string;
+    teachers: string;
+    campus: string;
+    meetings: {
+      /** 1 是星期一。 */
+      weekday: number;
+      fromPeriod: number;
+      toPeriod: number;
+      /** HH:mm。 */
+      start: string;
+      end: string;
+      room: string;
+      /** 有课的周次，如 [1, 2, 3]。 */
+      weeks: number[];
+    }[];
+  }[];
+}
+export interface RoomPeriod {
+  index: number;
+  name: string;
+  start: string;
+  end: string;
+}
+export interface FreeRooms {
+  date: string;
+  period: RoomPeriod;
+  periods: RoomPeriod[];
+  buildings: { name: string; campus: string; free: number; total: number }[];
+  rooms: { name: string; type: string }[] | null;
+}
 
 export interface CardAccount {
   balance: number;
