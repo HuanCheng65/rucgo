@@ -1,16 +1,21 @@
 /// 写应用的制作会话：单独的一段对话，系统提示词与工具整场不变（前缀缓存），模型调工具
 /// 写代码，直到 finish 通过、问用户（ask）或者说完话停下。
 ///
-/// 与 Remi 的对话循环分开：工具结果是给模型看的纯文字（代码不该编成 JSON 字符串），也
-/// 不过授权关（制作时会改东西的能力一律被拦下，装应用要用户自己点）。
+/// 循环本身与 Remi 共用 [AgentLoop]（超长压缩、重复调用保护、轮数上限后的收尾），只是
+/// 工具那一侧换成 [_BuildHost]：结果是给模型看的纯文字（代码不该编成 JSON 字符串），
+/// 按顺序一个个执行，也不过授权关（制作时会改东西的能力一律被拦下，装应用要用户自己点）。
 library;
 
 import 'dart:async';
 import 'dart:convert';
 
+import '../../agent/agent_loop.dart';
 import '../../agent/chat.dart';
+import '../../agent/context_budget.dart';
 import '../../agent/llm_client.dart';
+import '../../agent/results.dart' show StepTopic, UnknownTopic;
 import '../../agent/sse.dart';
+import '../../agent/tool.dart' show ToolHost, ToolRun;
 import 'tools.dart';
 
 sealed class BuildEvent {
@@ -63,6 +68,11 @@ class BuildDelivered extends BuildEvent {
   final String summary;
 }
 
+/// 较早的过程压缩成了摘要（历史太长）。
+class BuildCompacted extends BuildEvent {
+  const BuildCompacted();
+}
+
 /// 这一轮结束（等用户说话）。
 class BuildIdle extends BuildEvent {
   const BuildIdle({this.stopped = false, this.error});
@@ -71,14 +81,29 @@ class BuildIdle extends BuildEvent {
 }
 
 class BuildSession {
-  BuildSession({required this.model, required this.tools, required String system, this.maxRounds = 120})
-    : _history = [ChatMessage.system(system)];
+  BuildSession({
+    required this.model,
+    required this.tools,
+    required String system,
+    this.maxRounds = 120,
+    this.window,
+    this.withReasoning = true,
+  }) : _history = [ChatMessage.system(system)];
 
   final ChatModel model;
   final BuildTools tools;
 
-  /// 一次 [send] 里最多调几轮工具。到了就停下，等用户说继续。
+  /// 一次 [send] 里最多调几轮工具。到了就让模型说明做到哪了，等用户说继续。
   final int maxRounds;
+
+  /// 模型的上下文窗口。给了就在历史超过预算时先压缩较早的过程（见 [AgentLoop.window]）。
+  final int? window;
+
+  /// 与 `LlmConfig.echoesReasoning` 一致，估长度用。
+  final bool withReasoning;
+
+  /// 压缩后原样留下最近几轮。
+  static const keptRounds = 10;
 
   final List<ChatMessage> _history;
 
@@ -99,99 +124,59 @@ class BuildSession {
     } else {
       _history.add(ChatMessage.user(text));
     }
-    var stopped = false;
-    unawaited(cancelled.then((_) => stopped = true));
-    for (var round = 0; round < maxRounds; round++) {
-      final reply = StringBuffer();
-      final thought = StringBuffer();
-      TurnEnd? end;
-      try {
-        await for (final d in model.stream(_history, BuildTools.specs, cancelled: cancelled)) {
-          switch (d) {
-            case TextDelta(:final text):
-              reply.write(text);
-              yield BuildText(text);
-            case ReasoningDelta(:final text):
-              thought.write(text);
-              yield BuildThinking(text);
-            case ToolCallsBegun():
-              break;
-            case TurnEnd():
-              end = d;
-          }
-        }
-      } on ChatCancelled {
-        if (reply.isNotEmpty) _history.add(ChatMessage.assistant(reply.toString(), reasoning: thought.toString()));
-        yield const BuildIdle(stopped: true);
-        return;
-      } on LlmError catch (e) {
-        yield BuildIdle(error: e.message);
-        return;
-      }
-      if (end == null) {
-        yield const BuildIdle(error: '模型服务的回复没有结束就断开了');
-        return;
-      }
-      final calls = end.toolCalls;
-      _history.add(ChatMessage.assistant(reply.toString(), toolCalls: calls, reasoning: thought.toString()));
-      if (calls.isEmpty) {
-        yield const BuildIdle();
-        return;
-      }
-
-      var finished = false;
-      for (final (i, call) in calls.indexed) {
-        final args = _args(call.arguments);
-        // ask：停下等用户。同一轮里排在它后面的调用不执行，各回一句。
-        if (call.name == BuildTools.askName && args != null) {
-          final question = args['question'];
-          final options = args['options'];
-          if (question is String && question.trim().isNotEmpty) {
-            for (final rest in calls.skip(i + 1)) {
-              _history.add(ChatMessage.tool(callId: rest.id, content: '未执行：先等用户回答上面的问题。'));
+    final host = _BuildHost(tools, cancelled);
+    final loop = AgentLoop(
+      model: model,
+      tools: host,
+      maxRounds: maxRounds,
+      window: window,
+      withReasoning: withReasoning,
+      compact: (history, cancelled) => compactHistory(
+        model,
+        history,
+        cancelled: cancelled,
+        prompt: buildSummaryPrompt,
+        split: (h) => splitRounds(h, keep: keptRounds),
+      ),
+      closingNote: (_, reason) => '（应用提示，不是用户说的）$reason，不能再调用工具。'
+          '请用一两句话告诉用户现在做到哪一步、还差什么；用户说「继续」可以接着做。',
+    );
+    try {
+      await for (final e in loop.run([..._history], cancelled: cancelled)) {
+        switch (e) {
+          case AgentText(:final text):
+            yield BuildText(text);
+          case AgentReasoning(:final text):
+            yield BuildThinking(text);
+          case AgentThoughtEnded() || AgentRoundSkipped():
+            break;
+          case StepStarted(:final call):
+            yield BuildStepStarted(call.id, call.name, stepTitle(call.name, _args(call.arguments)));
+          case StepFinished(:final callId):
+            final result = host.results.remove(callId) ?? const BuildToolResult('没有执行。', ok: false);
+            if (result.todos case final List<BuildTodo> list) {
+              todos = list;
+              yield BuildTodos(list);
             }
-            _pendingAsk = call.id;
-            yield BuildAsked(question.trim(), [
-              if (options is List)
-                for (final o in options)
-                  if (o is String && o.trim().isNotEmpty) o.trim(),
-            ]);
-            yield const BuildIdle();
-            return;
-          }
-        }
-        yield BuildStepStarted(call.id, call.name, stepTitle(call.name, args));
-        final BuildToolResult result;
-        if (stopped) {
-          result = const BuildToolResult('用户按了停止，没有执行。', ok: false);
-        } else if (args == null) {
-          result = const BuildToolResult('参数不是合法的 JSON 对象，请按工具的参数格式重新调用。', ok: false);
-        } else if (call.name == BuildTools.askName) {
-          result = const BuildToolResult('ask 要有 question（一句话）和 options（2 到 4 个选项）。', ok: false);
-        } else {
-          result = await tools.run(call.name, args);
-        }
-        if (result.todos case final List<BuildTodo> list) {
-          todos = list;
-          yield BuildTodos(list);
-        }
-        _history.add(ChatMessage.tool(callId: call.id, content: result.text));
-        yield BuildStepFinished(call.id, result);
-        if (result.finished case final v?) {
-          finished = true;
-          yield BuildDelivered(v.number, v.note);
+            yield BuildStepFinished(callId, result);
+            if (result.finished case final v?) yield BuildDelivered(v.number, v.note);
+          case AgentCommitted(:final messages):
+            _history.addAll(messages);
+          case AgentCompacted(:final history):
+            _history
+              ..removeRange(1, _history.length)
+              ..addAll(history);
+            yield const BuildCompacted();
+          case AgentAsked(:final callId, :final question, :final options):
+            _pendingAsk = callId;
+            yield BuildAsked(question, options);
+          case AgentFinished(:final stopped):
+            yield BuildIdle(stopped: stopped);
         }
       }
-      if (stopped) {
-        yield const BuildIdle(stopped: true);
-        return;
-      }
-      if (finished) {
-        yield const BuildIdle();
-        return;
-      }
+    } on LlmError catch (e) {
+      yield BuildIdle(error: e.message);
     }
-    yield BuildIdle(error: '已经连续调用了 $maxRounds 轮工具，先停一下。说「继续」接着做。');
   }
 
   static Map<String, Object?>? _args(String raw) {
@@ -225,3 +210,92 @@ class BuildSession {
     };
   }
 }
+
+
+/// 写应用的工具接到 [AgentLoop] 上。同一轮里的调用按顺序一个个执行（先写文件再检查），
+/// 执行结果留在 [results] 里交给 [BuildSession] 转成界面事件。
+class _BuildHost implements ToolHost {
+  _BuildHost(this.tools, Future<void> cancelled) {
+    unawaited(cancelled.then((_) => _stopped = true));
+  }
+
+  final BuildTools tools;
+  final results = <String, BuildToolResult>{};
+  var _stopped = false;
+  Future<void> _tail = Future.value();
+
+  @override
+  List<ToolSpec> get specs => BuildTools.specs;
+
+  @override
+  bool readOnly(ToolCall call) => call.name == BuildTools.readName;
+
+  @override
+  Future<String> callKey(ToolCall call) async => '${call.name} ${call.arguments.trim()}';
+
+  @override
+  StepTopic topic(ToolCall call) => const UnknownTopic();
+
+  @override
+  ({String question, List<String> options})? readAsk(ToolCall call) {
+    if (call.name != BuildTools.askName) return null;
+    final args = BuildSession._args(call.arguments);
+    final question = args?['question'];
+    if (question is! String || question.trim().isEmpty) return null;
+    final options = args?['options'];
+    return (
+      question: question.trim(),
+      options: [
+        if (options is List)
+          for (final o in options)
+            if (o is String && o.trim().isNotEmpty) o.trim(),
+      ],
+    );
+  }
+
+  @override
+  Future<ToolRun> run(ToolCall call, {Future<void>? cancelled}) {
+    final done = _tail.then((_) => _run(call));
+    _tail = done.then((_) {}, onError: (_) {});
+    return done;
+  }
+
+  Future<ToolRun> _run(ToolCall call) async {
+    final args = BuildSession._args(call.arguments);
+    BuildToolResult result;
+    if (_stopped) {
+      result = const BuildToolResult('用户按了停止，没有执行。', ok: false);
+    } else if (args == null) {
+      result = const BuildToolResult('参数不是合法的 JSON 对象，请按工具的参数格式重新调用。', ok: false);
+    } else if (call.name == BuildTools.askName) {
+      result = const BuildToolResult(
+          'ask 要单独一轮调用，带 question（一句话）和 options（2 到 4 个选项）；这一轮的其余调用照常执行了。',
+          ok: false);
+    } else {
+      try {
+        result = await tools.run(call.name, args);
+      } on Object catch (e) {
+        result = BuildToolResult('工具出错：$e', ok: false);
+      }
+    }
+    results[call.id] = result;
+    return ToolRun(content: result.text, failure: result.ok ? null : result.text, ends: result.finished != null);
+  }
+}
+
+/// 写应用会话压缩较早过程时的系统提示，逐字固定。
+const buildSummaryPrompt = '''
+你在为 RUCGo 的「写应用」会话压缩一段较早的过程。<transcript> 里是这段过程的原文：用户的要求、模型的回复、工具调用（read、write、edit、bash、todo、ask、finish）与结果。写一份摘要，后面的过程会用它代替这段原文。
+
+摘要保留四类内容：
+1. 用户的要求与回答：原话照抄，包括 ask 问了什么、用户怎么答的。
+2. 已经定下的做法：应用的 id 与名字、用到的能力与权限、数据怎么存、有哪些页面。
+3. 进度：写过、改过哪些文件（只写路径和改了什么，不抄代码）、最近一次 rucgo check 的结论、交付过第几版。
+4. 还没解决的问题：检查或试运行报的错、用户提了还没做的改动。
+
+原文开头如果已有 <conversation_summary>，那是更早的摘要，其中的内容照样并入这四类，不要丢。
+
+不保留文件内容和命令的完整输出：文件都还在 /app 里，随时能读。
+
+用中文，按上面四类各写一个小标题，下面分条，每条一句；哪一类没有就写「无」。只输出摘要本身。
+''';

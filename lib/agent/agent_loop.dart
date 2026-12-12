@@ -2,11 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'chat.dart';
+import 'context_budget.dart';
 import 'llm_client.dart';
 import 'results.dart';
 import 'sse.dart';
 import 'tool.dart';
-import 'tools/ask_user.dart';
 
 /// 对话循环交给界面的事件。
 sealed class AgentEvent {
@@ -118,11 +118,33 @@ class AgentFinished extends AgentEvent {
 /// （`tool_choice: none`），让模型把已经查到的整理成回答，并说明还差什么。
 ///
 /// 同一轮里的几个调用并行执行，同一站点的由 [ToolBox] 排队。
+///
+/// Remi 的对话与写应用的制作会话都跑在它上面，工具那一侧各自实现 [ToolHost]。
 class AgentLoop {
-  AgentLoop({required this.model, required this.tools, this.maxRounds = 100, this.compact, this.images});
+  AgentLoop({
+    required this.model,
+    required this.tools,
+    this.maxRounds = 100,
+    this.compact,
+    this.images,
+    this.window,
+    this.withReasoning = true,
+    this.closingNote,
+  });
 
   final ChatModel model;
-  final ToolBox tools;
+  final ToolHost tools;
+
+  /// 上下文窗口。给了就在每轮工具结果记下以后估一下历史有多长，超过预算（见
+  /// [overBudget]）就先压缩再发下一轮，不等服务端以超长拒绝：一问里连着调很多轮工具
+  /// 的（写应用）一问就能撑满窗口。不给只在被拒时压。
+  final int? window;
+
+  /// 估长度时推理过程算不算（与 `LlmConfig.echoesReasoning` 一致）。
+  final bool withReasoning;
+
+  /// 收尾轮附在请求末尾的那句话，不给用 Remi 的说法（回答用户的问题）。
+  final String Function(AgentLimit limit, String reason)? closingNote;
 
   /// 当前模型能不能看图。历史里的图（工具读到的，见 [ToolOutput.images]）只在发出时按
   /// 它去掉，历史本身不动：存下的字节不变，换回能看图的模型时图还在。为空时一律照发、
@@ -255,8 +277,8 @@ class AgentLoop {
       // 单独一个 ask_user：停下来等用户。这条带着调用、还没有结果的回复先记进历史，
       // 用户回答时由对话补上结果（见 AssistantChat.send），之前不会再发请求。参数不
       // 对的照常执行，由工具把错误报回模型。
-      if (calls case [final ToolCall ask] when ask.name == AskUserTool.toolName) {
-        final asked = _readAsk(ask);
+      if (calls case [final ToolCall ask]) {
+        final asked = tools.readAsk(ask);
         if (asked != null) {
           yield AgentCommitted(
             [ChatMessage.assistant(text.toString(), toolCalls: calls, reasoning: reasoning.toString())],
@@ -341,6 +363,35 @@ class AgentLoop {
       ];
       working.addAll(committed);
       yield AgentCommitted(committed, usage: end.usage);
+      if (runs.values.any((r) => r.ends)) {
+        yield const AgentFinished();
+        return;
+      }
+      // 一问里调了很多轮、历史已经超过预算：先压缩再发下一轮。
+      final window = this.window;
+      final compact = this.compact;
+      if (window != null && compact != null && !compacted) {
+        final measured = end.usage;
+        final tokens = measured != null
+            ? measured.total + estimateMessages(committed.skip(1).toList(), withReasoning: withReasoning)
+            : estimateRequest(working, tools.specs, withReasoning: withReasoning);
+        if (overBudget(tokens, window)) {
+          final List<ChatMessage>? shorter;
+          try {
+            shorter = await compact(working.skip(1).toList(), cancelled);
+          } on ChatCancelled {
+            yield const AgentFinished(stopped: true);
+            return;
+          }
+          if (shorter != null) {
+            compacted = true;
+            working
+              ..removeRange(1, working.length)
+              ..addAll(shorter);
+            yield AgentCompacted(shorter);
+          }
+        }
+      }
       if (runs.values.any((r) => r.halt)) {
         limit = AgentLimit.checks;
       } else if (round + 1 >= maxRounds) {
@@ -364,6 +415,7 @@ class AgentLoop {
       AgentLimit.repeated => '同一个工具已连续 $repeatLimit 次以完全相同的参数调用，最后一次未执行',
       AgentLimit.checks => '要办理的操作多次没有通过核对，最后一步已转为待确认卡片，由用户决定',
     };
+    if (closingNote case final note?) return note(limit, reason);
     return '（应用提示，不是用户说的）$reason，不能再调用工具。'
         '请根据上面已经查到的内容回答用户的问题，并说明还有哪些没有查到、为什么。';
   }
@@ -392,14 +444,4 @@ String _sameCall(ToolCall call) {
     args = call.arguments.trim();
   }
   return '${call.name}\n$args';
-}
-
-({String question, List<String> options})? _readAsk(ToolCall call) {
-  final args = ToolArgs.parse(call.arguments);
-  if (args.invalid != null) return null;
-  try {
-    return AskUserTool.read(args);
-  } on ToolArgumentError {
-    return null;
-  }
 }

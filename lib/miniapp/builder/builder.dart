@@ -28,6 +28,8 @@ class AppBuilder {
     required CapabilityRegistry registry,
     required ChatModel model,
     required String appId,
+    int? window,
+    bool withReasoning = true,
   }) async {
     final sdk = (jsonDecode(await assets.loadString('assets/miniapp/sdk.json')) as Map).cast<String, String>();
     final docs = {
@@ -51,7 +53,10 @@ class AppBuilder {
     final ws = BuildWorkspace(project: project, studio: studio, sdk: sdk, docs: docs);
     final tools = BuildTools(ws, scopes: {for (final c in registry.all) c.scope})..sync(draft);
     final system = await assets.loadString('assets/miniapp/builder-prompt.md');
-    return AppBuilder._(BuildSession(model: model, tools: tools, system: system), ws);
+    return AppBuilder._(
+      BuildSession(model: model, tools: tools, system: system, window: window, withReasoning: withReasoning),
+      ws,
+    );
   }
 
   /// 第一句话：用户的要求，附上项目现在有哪些文件（改已有应用时模型先知道从哪读起）。

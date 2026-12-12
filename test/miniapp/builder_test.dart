@@ -23,11 +23,19 @@ class _Script implements ChatModel {
 
   final List<(String, List<(String, Map<String, Object?>)>)> turns;
   final requests = <List<ChatMessage>>[];
+  final summaries = <String>[];
   var _n = 0;
 
   @override
   Stream<ChatDelta> stream(List<ChatMessage> messages, List<ToolSpec> tools,
       {required Future<void> cancelled, Object? toolChoice}) async* {
+    // 压缩时的摘要请求：不占剧本。
+    if (messages.first.content.startsWith('你在为 RUCGo 的「写应用」会话压缩')) {
+      summaries.add(messages.last.content);
+      yield const TextDelta('用户要做电费提醒。');
+      yield const TurnEnd(toolCalls: [], finishReason: 'stop');
+      return;
+    }
     requests.add([...messages]);
     final (text, calls) = turns[_n++];
     if (text.isNotEmpty) yield TextDelta(text);
@@ -81,7 +89,7 @@ void main() {
   });
   tearDown(() => tmp.deleteSync(recursive: true));
 
-  Future<(AppBuilder, AppProject)> open(ChatModel model) async {
+  Future<(AppBuilder, AppProject)> open(ChatModel model, {int? window}) async {
     final project = AppProject(Directory('${tmp.path}/apps/counter'));
     final b = await AppBuilder.open(
       assets: rootBundle,
@@ -89,6 +97,7 @@ void main() {
       registry: registry,
       model: model,
       appId: 'counter',
+      window: window,
     );
     addTearDown(b.dispose);
     return (b, project);
@@ -176,15 +185,14 @@ void main() {
     expect(model.requests.first[1].content, contains('/app 现在是空的'));
   }, timeout: const Timeout(Duration(minutes: 2)));
 
-  test('ask：停下等用户，回答作为结果交回', () async {
+  test('ask：单独一轮时停下等用户，回答作为结果交回；和别的调用放一起照常报错', () async {
+    const ask = {
+      'question': '提醒的电量阈值设多少',
+      'options': ['10 kWh', '20 kWh'],
+    };
     final model = _Script([
-      ('', [
-        ('ask', {
-          'question': '提醒的电量阈值设多少',
-          'options': ['10 kWh', '20 kWh'],
-        }),
-        ('bash', {'command': 'ls'}),
-      ]),
+      ('', [('ask', ask), ('bash', {'command': 'ls'})]),
+      ('', [('ask', ask)]),
       ('好的，按 20 kWh。', []),
     ]);
     final (b, _) = await open(model);
@@ -192,12 +200,33 @@ void main() {
     final asked = first.whereType<BuildAsked>().single;
     expect(asked.question, '提醒的电量阈值设多少');
     expect(asked.options, ['10 kWh', '20 kWh']);
-    expect(first.whereType<BuildStepStarted>(), isEmpty);
+    // 第一轮：ask 报错给模型，ls 照常执行。
+    expect(first.whereType<BuildStepStarted>().map((e) => e.tool), ['ask', 'bash']);
+    expect(model.requests[1].where((m) => m.role == ChatRole.tool).first.content, contains('要单独一轮调用'));
 
     final second = await b.session.send('20 kWh', cancelled: Completer<void>().future).toList();
     expect(second.whereType<BuildText>().map((e) => e.text).join(), contains('20 kWh'));
-    final sent = model.requests.last;
-    expect(sent.where((m) => m.role == ChatRole.tool).map((m) => m.content), containsAll(['用户回答：20 kWh', '未执行：先等用户回答上面的问题。']));
+    expect(model.requests.last.last.content, '用户回答：20 kWh');
+  });
+
+  test('历史超过预算：较早的过程压成摘要，留下最近几轮接着做', () async {
+    final rounds = BuildSession.keptRounds + 3;
+    final model = _Script([
+      for (var i = 0; i < rounds; i++) ('', [('bash', {'command': 'echo $i'})]),
+      ('做完了。', []),
+    ]);
+    final (b, _) = await open(model, window: 1);
+    final events = await b.session.send('做个电费提醒', cancelled: Completer<void>().future).toList();
+    expect(events.whereType<BuildCompacted>(), isNotEmpty);
+    expect(events.last, isA<BuildIdle>());
+    expect((events.last as BuildIdle).error, isNull);
+    // 第一次压缩时原文里有用户的要求。
+    expect(model.summaries.first, contains('做个电费提醒'));
+    final history = b.session.history;
+    expect(history[1].role, ChatRole.user);
+    expect(history[1].content, startsWith('<conversation_summary>\n用户要做电费提醒。'));
+    expect(history.length, lessThan(rounds * 2));
+    expect(history.last.content, '做完了。');
   });
 
   test('read 截断后提示用 offset 接着读；只读目录不能写', () async {
