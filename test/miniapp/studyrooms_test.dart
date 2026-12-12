@@ -205,11 +205,11 @@ void main() {
         );
     await tester.pumpWidget(view());
     await _settle(tester);
-    expect(find.text('还没有盯着的时段'), findsOneWidget);
+    expect(find.text('暂无空位提醒'), findsOneWidget);
     await _shot(tester, 'rooms-empty');
 
     // 选房间：默认只列研讨室。
-    await tester.tap(find.text('盯一个时段').last);
+    await tester.tap(find.text('添加空位提醒').last);
     await _settle(tester);
     expect(find.text('立德公寓 228'), findsOneWidget);
     expect(find.text('立德公寓 224'), findsNothing);
@@ -225,11 +225,11 @@ void main() {
     await _settle(tester);
     await tester.tap(find.text('15:00–16:00'));
     await _settle(tester);
-    expect(find.text('空出来时提醒我'), findsOneWidget);
+    expect(find.text('有空位时提醒'), findsOneWidget);
     await _shot(tester, 'rooms-times');
-    await tester.tap(find.text('空出来时提醒我'));
+    await tester.tap(find.text('有空位时提醒'));
     await _settle(tester);
-    expect(find.text('没空'), findsOneWidget);
+    expect(find.text('空位提醒'), findsOneWidget);
     expect(find.textContaining('明天 14:00–16:00'), findsOneWidget);
     await _shot(tester, 'rooms-watching');
     expect(notifier.shown, isEmpty);
@@ -239,10 +239,10 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(view());
     await _settle(tester);
-    expect(notifier.shown.values.single, contains('立德公寓 228 空出来了|明天 14:00–16:00'));
+    expect(notifier.shown.values.single, contains('立德公寓 228 有空位|明天 14:00–16:00'));
     final button = notifier.buttons.values.single.single;
-    expect(button, endsWith(' 约下 打开'));
-    expect(find.text('约下'), findsOneWidget);
+    expect(button, endsWith(' 预约 打开'));
+    expect(find.text('预约'), findsOneWidget);
     await _shot(tester, 'rooms-free');
 
     PublishedTile? published;
@@ -259,8 +259,8 @@ void main() {
     actions.add(button.split(' ').first);
     await _settle(tester);
     expect(hall.booked, ['1 11,12']);
-    expect(caller.confirmed.single, matches(RegExp(r'^约 立德公寓 228，\d+月\d+日 14:00–16:00$')));
-    expect(find.text('待交表'), findsOneWidget);
+    expect(caller.confirmed.single, matches(RegExp(r'^预约 立德公寓 228，\d+月\d+日 14:00–16:00$')));
+    expect(find.text('待提交申请表'), findsOneWidget);
     expect(notifier.shown, isEmpty);
     await _shot(tester, 'rooms-booked');
     await tester.pumpWidget(const SizedBox());

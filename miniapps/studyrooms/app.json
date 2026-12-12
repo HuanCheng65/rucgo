@@ -2,6 +2,6 @@
   "id": "studyrooms",
   "name": "研讨间",
   "icon": "room",
-  "description": "盯成长空间的时段，空出来就提醒，确认后直接约",
+  "description": "成长空间时段有空位时提醒，确认后预约",
   "scopes": ["store", "notify", "tile", "spaces:read", "spaces:book"]
 }

@@ -288,6 +288,9 @@ void main() {
 
   testWidgets('选了 English，界面立即换成英文', (tester) async {
     await show(tester);
+    // 设置页加了「底栏」一行后，「语言」落在首屏之外。
+    await tester.ensureVisible(find.text('语言'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('语言'));
     await tester.pumpAndSettle();
 

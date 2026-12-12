@@ -59,7 +59,7 @@ function remindAt(due: Date) {
 sms.on({ contains: KEYWORDS }, (msg) => add(parseSms(msg.body, msg.at), 'sms' + msg.id));
 
 channels({
-  arrived: { name: '新快递', kind: 'update' },
+  arrived: { name: '新到快递', kind: 'update' },
   due: { name: '截止提醒', kind: 'reminder' },
 });
 
@@ -94,7 +94,7 @@ const dueToday = (p: Parcel) => !!p.deadline && days.from(p.deadline) <= 0;
 
 tile(({ w, h }) => {
   const [first, ...rest] = pending();
-  if (!first) return <Tile><Text role="bodySmall" tone="secondary" text="没有待取的快递" /></Tile>;
+  if (!first) return <Tile><Text role="bodySmall" tone="secondary" text="暂无待取快递" /></Tile>;
   return (
     <Tile level={dueToday(first) ? 'attention' : 'calm'}>
       {w === 1 ? (
@@ -107,7 +107,7 @@ tile(({ w, h }) => {
             <Text role="bodySmall" tone="secondary" text={first.station} />
           </Stack>
           {h >= 2 && (
-            <List items={rest} flex={1} more={(n) => `还有 ${n} 件`}>
+            <List items={rest} flex={1} more={(n) => `另有 ${n} 件`}>
               {(p) => <Line title={p.code} meta={p.station} />}
             </List>
           )}
@@ -143,7 +143,7 @@ export default function Home() {
 
   const paste = (text: string) => {
     const r = parseSms(text);
-    setHint(r?.kind === 'arrived' ? null : '没认出取件码');
+    setHint(r?.kind === 'arrived' ? null : '未识别到取件码');
     add(r, `p${Date.now()}`);
   };
   const copy = (code: string) => {
@@ -168,7 +168,7 @@ export default function Home() {
       <Chips value={tab} onChange={setTab}
         options={{ todo: todo.length ? `待取 ${todo.length}` : '待取', history: '历史' }} />
       {tab === 'todo' ? (
-        <Section empty={first ? undefined : '没有待取的快递'}>
+        <Section empty={first ? undefined : '暂无待取快递'}>
           {rest.map((p) => (
             <Row key={p.id} title={p.code} meta={p.station} value={days.due(p.deadline) ?? undefined}
               valueTone={dueTone(p)} onPress={() => copy(p.code)}
@@ -176,21 +176,21 @@ export default function Home() {
           ))}
         </Section>
       ) : (
-        <Section empty="还没有记录">
+        <Section empty="暂无记录">
           {history().slice(0, 30).map((p) => (
-            <Row key={p.id} title={p.code} meta={[p.station, p.status === 'done' ? '已取' : '没标已取']}
+            <Row key={p.id} title={p.code} meta={[p.station, p.status === 'done' ? '已取' : '未标记已取']}
               onPress={() => copy(p.code)}
               swipe={[
-                { label: '放回待取', tone: 'secondary', onPress: () => putBack(p) },
+                { label: '移回待取', tone: 'secondary', onPress: () => putBack(p) },
                 { label: '删除', icon: 'delete', tone: 'accent', onPress: () => remove(p) },
               ]} />
           ))}
         </Section>
       )}
-      {sms.error === 'declined' && <Message kind="error" text="没有读短信的权限" detail="可以把取件短信粘贴到下面" />}
-      {sms.error === 'not_available' && <Message kind="empty" text="这台设备读不了短信" />}
+      {sms.error === 'declined' && <Message kind="error" text="未获得短信权限" detail="可将取件短信粘贴到下方。" />}
+      {sms.error === 'not_available' && <Message kind="empty" text="此设备不支持读取短信" />}
       <Section>
-        <Field label="粘贴短信" type="text" placeholder={hint ?? '收到的取件短信'} onSubmit={paste} />
+        <Field label="粘贴短信" type="text" placeholder={hint ?? '取件短信'} onSubmit={paste} />
       </Section>
     </Page>
   );
@@ -200,7 +200,7 @@ function Settings() {
   return (
     <Page title="设置">
       <Section>
-        <Field label="到期当天提醒" type="time" value={settings.remindAt} onChange={(v) => (settings.remindAt = v)} />
+        <Field label="截止当天提醒时间" type="time" value={settings.remindAt} onChange={(v) => (settings.remindAt = v)} />
       </Section>
     </Page>
   );

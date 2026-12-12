@@ -560,8 +560,8 @@ var __app = (() => {
   var booked = () => watches.filter((w) => w.state === "booked" && !over(w));
   var errorText = (e) => {
     const code = e?.code;
-    if (code === "not_signed_in") return "登录过期了，打开 RUCGo 重新登录";
-    return e?.message || "办事大厅没有回应";
+    if (code === "not_signed_in") return "登录已过期，请重新登录";
+    return e?.message || "无法连接办事大厅，请稍后重试";
   };
   async function check() {
     for (const w of watches.filter((w2) => over(w2))) watches.splice(watches.indexOf(w), 1);
@@ -584,7 +584,7 @@ var __app = (() => {
     try {
       const r = await spaces.book(w.room, w.date, w.times);
       if (r.next === "unfinished") {
-        status.note = "有一条预约还没交申请表，先去 RUCGo 的我的预约里处理";
+        status.note = "有一项预约尚未提交申请表，请先在「我的预约」中处理。";
         return;
       }
       w.state = "booked";
@@ -599,26 +599,26 @@ var __app = (() => {
     watches.splice(watches.indexOf(w), 1);
   }
   var when = (w) => `${dayLabel(w.date)} ${w.start}–${w.end}`;
-  channels({ free: { name: "空出来了", kind: "reminder" } });
+  channels({ free: { name: "空位提醒", kind: "reminder" } });
   notifications(
     () => active().filter((w) => w.state === "free").map((w) => ({
       id: "free-" + w.id,
       channel: "free",
-      title: `${w.roomName} 空出来了`,
+      title: `${w.roomName} 有空位`,
       body: when(w),
-      actions: [{ label: "约下", open: true, onPress: () => book(w) }]
+      actions: [{ label: "预约", open: true, onPress: () => book(w) }]
     }))
   );
   tile(({ w }) => {
     const free = active().filter((x) => x.state === "free");
     const list = [...free, ...active().filter((x) => x.state === "waiting")];
-    if (!list.length) return /* @__PURE__ */ __h(Tile, null, /* @__PURE__ */ __h(Text, { role: "bodySmall", tone: "secondary", text: "没有盯着的时段" }));
-    return /* @__PURE__ */ __h(Tile, { level: free.length ? "attention" : "calm" }, w === 1 ? /* @__PURE__ */ __h(Stat, { label: free.length ? "空出来了" : "盯着", value: free.length || list.length }) : /* @__PURE__ */ __h(List, { items: list, more: (n) => `还有 ${n} 个` }, (x) => /* @__PURE__ */ __h(Line, { title: x.roomName, meta: when(x), value: x.state === "free" ? "空了" : null })));
+    if (!list.length) return /* @__PURE__ */ __h(Tile, null, /* @__PURE__ */ __h(Text, { role: "bodySmall", tone: "secondary", text: "暂无空位提醒" }));
+    return /* @__PURE__ */ __h(Tile, { level: free.length ? "attention" : "calm" }, w === 1 ? /* @__PURE__ */ __h(Stat, { label: free.length ? "有空位" : "空位提醒", value: free.length || list.length }) : /* @__PURE__ */ __h(List, { items: list, more: (n) => `另有 ${n} 项` }, (x) => /* @__PURE__ */ __h(Line, { title: x.roomName, meta: when(x), value: x.state === "free" ? "有空位" : null })));
   });
   var watching = view(
     () => active().map(({ roomName, date, start, end, state }) => ({ room: roomName, date, start, end, free: state === "free" })),
     {
-      describe: "盯着的成长空间时段",
+      describe: "成长空间空位提醒",
       type: s.list({ room: s.string(), date: s.string("YYYY-MM-DD"), start: s.string("HH:mm"), end: s.string("HH:mm"), free: s.boolean() })
     }
   );
@@ -632,25 +632,25 @@ var __app = (() => {
     const upcoming = (mine ?? []).filter(
       (b) => b.periods.some((p) => p.date >= ymd(/* @__PURE__ */ new Date())) && !booked().some((w) => w.room === b.room && b.periods.some((p) => p.date === w.date && p.start === w.start))
     );
-    return /* @__PURE__ */ __h(Page, { title: "研讨间", actions: [{ icon: "add", label: "盯一个时段", to: Rooms }] }, status.note && /* @__PURE__ */ __h(Message, { kind: "info", text: status.note }), status.error && /* @__PURE__ */ __h(Message, { kind: "error", text: status.error, actionLabel: "重试", onAction: runNow }), /* @__PURE__ */ __h(Section, { title: "盯着的时段", empty: list.length ? void 0 : "还没有盯着的时段" }, list.map((w) => /* @__PURE__ */ __h(
+    return /* @__PURE__ */ __h(Page, { title: "研讨间", actions: [{ icon: "add", label: "添加空位提醒", to: Rooms }] }, status.note && /* @__PURE__ */ __h(Message, { kind: "info", text: status.note }), status.error && /* @__PURE__ */ __h(Message, { kind: "error", text: status.error, actionLabel: "重试", onAction: runNow }), /* @__PURE__ */ __h(Section, { title: "空位提醒", empty: list.length ? void 0 : "暂无空位提醒" }, list.map((w) => /* @__PURE__ */ __h(
       Row,
       {
         key: w.id,
         title: w.roomName,
         meta: [when(w), w.building],
-        value: w.state === "free" ? "约下" : "没空",
+        value: w.state === "free" ? "预约" : "已满",
         valueTone: w.state === "free" ? "positive" : "tertiary",
         onPress: w.state === "free" ? () => book(w) : void 0,
-        swipe: [{ label: "不盯了", icon: "delete", tone: "accent", onPress: () => remove(w) }]
+        swipe: [{ label: "删除", icon: "delete", tone: "accent", onPress: () => remove(w) }]
       }
-    ))), !list.length && /* @__PURE__ */ __h(Stack, null, /* @__PURE__ */ __h(Button, { primary: true, icon: "add", to: Rooms }, "盯一个时段")), /* @__PURE__ */ __h(Section, { title: "约到的" }, booked().map((w) => /* @__PURE__ */ __h(
+    ))), !list.length && /* @__PURE__ */ __h(Stack, null, /* @__PURE__ */ __h(Button, { primary: true, icon: "add", to: Rooms }, "添加空位提醒")), /* @__PURE__ */ __h(Section, { title: "已预约" }, booked().map((w) => /* @__PURE__ */ __h(
       Row,
       {
         key: w.id,
         title: w.roomName,
         meta: [when(w), w.building],
-        value: w.needsForm ? "待交表" : "已约",
-        valueTone: w.needsForm ? "warning" : "positive",
+        value: w.needsForm ? "待提交申请表" : void 0,
+        valueTone: "warning",
         swipe: [{ label: "移除", tone: "secondary", onPress: () => remove(w) }]
       }
     )), upcoming.map((b) => /* @__PURE__ */ __h(Row, { key: "m" + b.id, title: b.name, meta: b.text, value: b.status }))));
@@ -663,11 +663,11 @@ var __app = (() => {
     useEffect(() => {
       spaces.rooms().then(setRooms, (e) => setError(errorText(e)));
     }, []);
-    if (error) return /* @__PURE__ */ __h(Page, { title: "选房间" }, /* @__PURE__ */ __h(Message, { kind: "error", text: error }));
-    if (!rooms) return /* @__PURE__ */ __h(Page, { title: "选房间" }, /* @__PURE__ */ __h(Message, { kind: "empty", text: "正在读取" }));
+    if (error) return /* @__PURE__ */ __h(Page, { title: "选择房间" }, /* @__PURE__ */ __h(Message, { kind: "error", text: error }));
+    if (!rooms) return /* @__PURE__ */ __h(Page, { title: "选择房间" }, /* @__PURE__ */ __h(Message, { kind: "empty", text: "加载中" }));
     const shown = rooms.filter((r) => kind === "all" || r.category === DISCUSSION);
     const buildings = [...new Set(shown.map((r) => r.building))];
-    return /* @__PURE__ */ __h(Page, { title: "选房间" }, /* @__PURE__ */ __h(Chips, { value: kind, onChange: setKind, options: { discussion: "研讨室", all: "全部" } }), buildings.map((b) => /* @__PURE__ */ __h(Section, { key: b, title: b }, shown.filter((r) => r.building === b).map((r) => /* @__PURE__ */ __h(
+    return /* @__PURE__ */ __h(Page, { title: "选择房间" }, /* @__PURE__ */ __h(Chips, { value: kind, onChange: setKind, options: { discussion: "研讨室", all: "全部" } }), buildings.map((b) => /* @__PURE__ */ __h(Section, { key: b, title: b }, shown.filter((r) => r.building === b).map((r) => /* @__PURE__ */ __h(
       Row,
       {
         key: r.id,
@@ -688,7 +688,7 @@ var __app = (() => {
       load();
     }, []);
     if (error) return /* @__PURE__ */ __h(Page, { title: room.name }, /* @__PURE__ */ __h(Message, { kind: "error", text: error }));
-    if (!slots) return /* @__PURE__ */ __h(Page, { title: room.name }, /* @__PURE__ */ __h(Message, { kind: "empty", text: "正在读取" }));
+    if (!slots) return /* @__PURE__ */ __h(Page, { title: room.name }, /* @__PURE__ */ __h(Message, { kind: "empty", text: "加载中" }));
     const dates = [...new Set(slots.filter((s2) => !over(s2)).map((s2) => s2.date))];
     const date = pickedDate && dates.includes(pickedDate) ? pickedDate : dates[0] ?? ymd(/* @__PURE__ */ new Date());
     const day = slots.filter((s2) => s2.date === date && !over(s2));
@@ -731,8 +731,8 @@ var __app = (() => {
         load();
       }
     };
-    const label2 = (s2) => s2.free ? "可约" : s2.opensOn ? `${dayLabel(s2.opensOn)}开放` : "已满";
-    return /* @__PURE__ */ __h(Page, { title: room.name }, /* @__PURE__ */ __h(Chips, { value: date, onChange: pickDate, options: dates.map((d) => ({ value: d, label: dayLabel(d) })) }), /* @__PURE__ */ __h(Section, { empty: "这天没有能选的时段" }, day.map((s2) => /* @__PURE__ */ __h(
+    const label2 = (s2) => s2.free ? "可预约" : s2.opensOn ? `${dayLabel(s2.opensOn)}开放` : "已满";
+    return /* @__PURE__ */ __h(Page, { title: room.name }, /* @__PURE__ */ __h(Chips, { value: date, onChange: pickDate, options: dates.map((d) => ({ value: d, label: dayLabel(d) })) }), /* @__PURE__ */ __h(Section, { empty: "当天暂无可选时段" }, day.map((s2) => /* @__PURE__ */ __h(
       Row,
       {
         key: s2.time,
@@ -742,7 +742,7 @@ var __app = (() => {
         selected: picked.includes(s2.time),
         onPress: () => toggle(s2.time)
       }
-    ))), chosen.length > 0 && !ok && /* @__PURE__ */ __h(Message, { kind: "info", text: "选连着的时段" }), ok && /* @__PURE__ */ __h(Stack, { gap: "s" }, free ? /* @__PURE__ */ __h(Button, { primary: true, busy, onPress: bookNow }, "约下") : /* @__PURE__ */ __h(Button, { primary: true, onPress: watch }, "空出来时提醒我")));
+    ))), chosen.length > 0 && !ok && /* @__PURE__ */ __h(Message, { kind: "info", text: "请选择连续的时段" }), ok && /* @__PURE__ */ __h(Stack, { gap: "s" }, free ? /* @__PURE__ */ __h(Button, { primary: true, busy, onPress: bookNow }, "预约") : /* @__PURE__ */ __h(Button, { primary: true, onPress: watch }, "有空位时提醒")));
   }
   return __toCommonJS(App_exports);
 })();

@@ -1,5 +1,5 @@
-// 研讨间：盯成长空间某间房的某个时段，空出来就通知，点通知上的「约下」确认后直接约。
-// 每 15 分钟去办事大厅看一眼（App 没开着也看）；能约的时段在选的时候就能直接约。
+// 研讨间：成长空间某间房的某个时段有空位时通知，点通知上的「预约」确认后预约。
+// 每 15 分钟去办事大厅看一次（App 没开着也看）；选时段时有空位的可以直接预约。
 import {
   persisted, shared, channels, notifications, tile, every, runNow, view, action, s, spaces, open, back,
   useState, useEffect, type Room, type Slot, type MyBooking, type CapabilityError,
@@ -17,8 +17,8 @@ const booked = () => watches.filter((w) => w.state === 'booked' && !over(w));
 
 const errorText = (e: unknown) => {
   const code = (e as CapabilityError)?.code;
-  if (code === 'not_signed_in') return '登录过期了，打开 RUCGo 重新登录';
-  return (e as Error)?.message || '办事大厅没有回应';
+  if (code === 'not_signed_in') return '登录已过期，请重新登录';
+  return (e as Error)?.message || '无法连接办事大厅，请稍后重试';
 };
 
 /** 去办事大厅看一眼盯着的时段。过了的顺手清掉。 */
@@ -46,7 +46,7 @@ async function book(w: Watch) {
   try {
     const r = await spaces.book(w.room, w.date, w.times);
     if (r.next === 'unfinished') {
-      status.note = '有一条预约还没交申请表，先去 RUCGo 的我的预约里处理';
+      status.note = '有一项预约尚未提交申请表，请先在「我的预约」中处理。';
       return;
     }
     w.state = 'booked';
@@ -66,7 +66,7 @@ const when = (w: Watch) => `${dayLabel(w.date)} ${w.start}–${w.end}`;
 
 // ---------------------------------------------------------------- 通知与磁贴
 
-channels({ free: { name: '空出来了', kind: 'reminder' } });
+channels({ free: { name: '空位提醒', kind: 'reminder' } });
 
 notifications(() =>
   active()
@@ -74,23 +74,23 @@ notifications(() =>
     .map((w) => ({
       id: 'free-' + w.id,
       channel: 'free',
-      title: `${w.roomName} 空出来了`,
+      title: `${w.roomName} 有空位`,
       body: when(w),
-      actions: [{ label: '约下', open: true, onPress: () => book(w) }],
+      actions: [{ label: '预约', open: true, onPress: () => book(w) }],
     })),
 );
 
 tile(({ w }) => {
   const free = active().filter((x) => x.state === 'free');
   const list = [...free, ...active().filter((x) => x.state === 'waiting')];
-  if (!list.length) return <Tile><Text role="bodySmall" tone="secondary" text="没有盯着的时段" /></Tile>;
+  if (!list.length) return <Tile><Text role="bodySmall" tone="secondary" text="暂无空位提醒" /></Tile>;
   return (
     <Tile level={free.length ? 'attention' : 'calm'}>
       {w === 1 ? (
-        <Stat label={free.length ? '空出来了' : '盯着'} value={free.length || list.length} />
+        <Stat label={free.length ? '有空位' : '空位提醒'} value={free.length || list.length} />
       ) : (
-        <List items={list} more={(n) => `还有 ${n} 个`}>
-          {(x) => <Line title={x.roomName} meta={when(x)} value={x.state === 'free' ? '空了' : null} />}
+        <List items={list} more={(n) => `另有 ${n} 项`}>
+          {(x) => <Line title={x.roomName} meta={when(x)} value={x.state === 'free' ? '有空位' : null} />}
         </List>
       )}
     </Tile>
@@ -102,7 +102,7 @@ tile(({ w }) => {
 export const watching = view(
   () => active().map(({ roomName, date, start, end, state }) => ({ room: roomName, date, start, end, free: state === 'free' })),
   {
-    describe: '盯着的成长空间时段',
+    describe: '成长空间空位提醒',
     type: s.list({ room: s.string(), date: s.string('YYYY-MM-DD'), start: s.string('HH:mm'), end: s.string('HH:mm'), free: s.boolean() }),
   },
 );
@@ -125,26 +125,26 @@ export default function Home() {
   );
 
   return (
-    <Page title="研讨间" actions={[{ icon: 'add', label: '盯一个时段', to: Rooms }]}>
+    <Page title="研讨间" actions={[{ icon: 'add', label: '添加空位提醒', to: Rooms }]}>
       {status.note && <Message kind="info" text={status.note} />}
       {status.error && <Message kind="error" text={status.error} actionLabel="重试" onAction={runNow} />}
-      <Section title="盯着的时段" empty={list.length ? undefined : '还没有盯着的时段'}>
+      <Section title="空位提醒" empty={list.length ? undefined : '暂无空位提醒'}>
         {list.map((w) => (
           <Row key={w.id} title={w.roomName} meta={[when(w), w.building]}
-            value={w.state === 'free' ? '约下' : '没空'} valueTone={w.state === 'free' ? 'positive' : 'tertiary'}
+            value={w.state === 'free' ? '预约' : '已满'} valueTone={w.state === 'free' ? 'positive' : 'tertiary'}
             onPress={w.state === 'free' ? () => book(w) : undefined}
-            swipe={[{ label: '不盯了', icon: 'delete', tone: 'accent', onPress: () => remove(w) }]} />
+            swipe={[{ label: '删除', icon: 'delete', tone: 'accent', onPress: () => remove(w) }]} />
         ))}
       </Section>
       {!list.length && (
         <Stack>
-          <Button primary icon="add" to={Rooms}>盯一个时段</Button>
+          <Button primary icon="add" to={Rooms}>添加空位提醒</Button>
         </Stack>
       )}
-      <Section title="约到的">
+      <Section title="已预约">
         {booked().map((w) => (
-          <Row key={w.id} title={w.roomName} meta={[when(w), w.building]} value={w.needsForm ? '待交表' : '已约'}
-            valueTone={w.needsForm ? 'warning' : 'positive'}
+          <Row key={w.id} title={w.roomName} meta={[when(w), w.building]} value={w.needsForm ? '待提交申请表' : undefined}
+            valueTone="warning"
             swipe={[{ label: '移除', tone: 'secondary', onPress: () => remove(w) }]} />
         ))}
         {upcoming.map((b) => (
@@ -164,13 +164,13 @@ function Rooms() {
   useEffect(() => {
     spaces.rooms().then(setRooms, (e) => setError(errorText(e)));
   }, []);
-  if (error) return <Page title="选房间"><Message kind="error" text={error} /></Page>;
-  if (!rooms) return <Page title="选房间"><Message kind="empty" text="正在读取" /></Page>;
+  if (error) return <Page title="选择房间"><Message kind="error" text={error} /></Page>;
+  if (!rooms) return <Page title="选择房间"><Message kind="empty" text="加载中" /></Page>;
 
   const shown = rooms.filter((r) => kind === 'all' || r.category === DISCUSSION);
   const buildings = [...new Set(shown.map((r) => r.building))];
   return (
-    <Page title="选房间">
+    <Page title="选择房间">
       <Chips value={kind} onChange={setKind} options={{ discussion: '研讨室', all: '全部' }} />
       {buildings.map((b) => (
         <Section key={b} title={b}>
@@ -195,7 +195,7 @@ function Times({ room }: { room: Room }) {
     load();
   }, []);
   if (error) return <Page title={room.name}><Message kind="error" text={error} /></Page>;
-  if (!slots) return <Page title={room.name}><Message kind="empty" text="正在读取" /></Page>;
+  if (!slots) return <Page title={room.name}><Message kind="empty" text="加载中" /></Page>;
 
   const dates = [...new Set(slots.filter((s) => !over(s)).map((s) => s.date))];
   // 没选过日期时停在第一个还有时段的那天。
@@ -241,24 +241,24 @@ function Times({ room }: { room: Room }) {
       load();
     }
   };
-  const label = (s: Slot) => (s.free ? '可约' : s.opensOn ? `${dayLabel(s.opensOn)}开放` : '已满');
+  const label = (s: Slot) => (s.free ? '可预约' : s.opensOn ? `${dayLabel(s.opensOn)}开放` : '已满');
 
   return (
     <Page title={room.name}>
       <Chips value={date} onChange={pickDate} options={dates.map((d) => ({ value: d, label: dayLabel(d) }))} />
-      <Section empty="这天没有能选的时段">
+      <Section empty="当天暂无可选时段">
         {day.map((s) => (
           <Row key={s.time} title={`${s.start}–${s.end}`} value={label(s)} valueTone={s.free ? 'positive' : 'tertiary'}
             selected={picked.includes(s.time)} onPress={() => toggle(s.time)} />
         ))}
       </Section>
-      {chosen.length > 0 && !ok && <Message kind="info" text="选连着的时段" />}
+      {chosen.length > 0 && !ok && <Message kind="info" text="请选择连续的时段" />}
       {ok && (
         <Stack gap="s">
           {free ? (
-            <Button primary busy={busy} onPress={bookNow}>约下</Button>
+            <Button primary busy={busy} onPress={bookNow}>预约</Button>
           ) : (
-            <Button primary onPress={watch}>空出来时提醒我</Button>
+            <Button primary onPress={watch}>有空位时提醒</Button>
           )}
         </Stack>
       )}
