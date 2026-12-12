@@ -165,6 +165,7 @@ void main() {
         cancel.complete();
       });
       final titles = <String, String>{};
+        final checkSteps = <String>{};
       var thinking = false;
       try {
         String? next = request;
@@ -187,13 +188,14 @@ void main() {
                 if (!thinking) log.write('\n<think>\n');
                 thinking = true;
                 log.write(text);
-              case BuildStepStarted(:final id, :final tool, :final title):
+              case BuildStepStarted(:final id, :final tool, :final title, :final args):
                 tools[tool] = (tools[tool] ?? 0) + 1;
                 titles[id] = title;
+                // 标题现在是模型写的一句说明，按实际命令认 check。
+                if (tool == 'bash' && '${args['command']}'.contains('rucgo check')) checkSteps.add(id);
                 log.writeln('\n\n### ▶ $title');
               case BuildStepFinished(:final id, :final result):
-                final title = titles[id] ?? '';
-                if (title.contains('rucgo check')) {
+                if (checkSteps.contains(id)) {
                   checks++;
                   // 接了 | head 之类时退出码会丢，所以也看输出里有没有报问题。
                   if (!result.ok || RegExp(r'有 \d+ 个问题|编译失败|运行出错').hasMatch(result.text)) checksFailed++;
