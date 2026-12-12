@@ -222,7 +222,7 @@ void main() {
     expect(find.text('12345678'), findsWidgets);
     expect(find.text('6-2-3017'), findsWidgets);
     expect(find.text('3-1-0442'), findsNothing);
-    expect(notifier.shown.values, unorderedEquals(['新到快递|12345678|知行楼3号丰巢柜，明天 18:00前', '新到快递|6-2-3017|东门菜鸟驿站']));
+    expect(notifier.shown.values, unorderedEquals(['新到快递|12345678|知行楼3号丰巢柜，明天 18:00 前', '新到快递|6-2-3017|东门菜鸟驿站']));
     expect(notifier.scheduled, hasLength(1));
     expect(notifier.buttons[notificationId('app:parcels', 'due-sms2')], ['due-sms2#0 已取']);
     await _shot(tester, 'parcels');
@@ -249,7 +249,7 @@ void main() {
     await tester.tap(find.text('已取').last);
     await _settle(tester);
     expect(find.text('待取 1'), findsOneWidget);
-    expect(notifier.shown.values, ['新到快递|12345678|知行楼3号丰巢柜，明天 18:00前']);
+    expect(notifier.shown.values, ['新到快递|12345678|知行楼3号丰巢柜，明天 18:00 前']);
 
     // 在截止提醒上点「已取」。
     actions.add('due-sms2#0');

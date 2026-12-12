@@ -87,8 +87,16 @@ notices：门户通知公告
 - notices.get(id: number): Promise<{ id: number; title: string; org: string; publishedAt: string; text: string; attachments: { name: string; url: string; }[]; }>  // 全文，text 是去掉排版的正文
 - days.since(d: DateLike): number  // 从 d 到现在过了几天（带小数）
 - days.from(d: DateLike, now?: Date): number  // d 是今天之后第几天：今天 0、明天 1、昨天 -1
-- days.due(d: DateLike | null | undefined, now?: Date): string | null  // 截止时间写给人看：今天 18:00前、明天前、12月13日前、已过期
+- days.due(d: DateLike | null | undefined, now?: Date): string | null  // 截止时间写给人看：今天 18:00 前、明天前、12月13日前、已过期
 - days.at(d: DateLike, hhmm: string): Date  // d 那天的某个钟点：days.at(deadline, '18:00')
+format：数、钱、日期写给人看，按 RUCGo 的写法（金额 ¥4.30、千分位、日期 12月13日 18:00、周三）
+- format.money(yuan: number, { sign }?: { sign?: boolean | undefined; }): string  // 金额（元）：12.5 → ¥12.50，1234 → ¥1,234.00，-16.8 → -¥16.80
+- format.number(n: number, digits?: number): string  // 数：千分位，最多 digits 位小数（默认 2），末尾的 0 去掉
+- format.percent(ratio: number, digits?: number): string  // 比例写成百分数：0.62 → 62%，digits 是小数位（默认 0）
+- format.date(d: DateLike, now?: Date): string  // 日期：12月13日
+- format.time(d: DateLike, now?: Date): string  // 日期加钟点：今天 18:00、明天 08:30、昨天 21:10、12月13日 18:00
+- format.clock(d: DateLike): string  // 钟点：18:00
+- format.weekday(d: DateLike): string  // 星期：周三
 - by<T>(key: (x: T) => string | number | Date | null | undefined): (a: T, b: T) => number  // 排序用：list.sort(by((p) => p.deadline))
 - sms.on(filter: SmsFilter, handle: (sms: Sms) => void): void  // 收到符合条件的短信时调 handle，每条只调一次（以后不会再交同一条）
 - sms.error: ErrorCode | null  // 读短信的情况：没权限是 'declined'，设备读不了是 'not_available'

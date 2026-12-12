@@ -13,6 +13,7 @@
 //   tile(({ w, h }) => <Tile>…)       「今天」页上的磁贴，每种尺寸算一份，数据变了自动重算
 //   every(30, async () => …)         隔一阵跑一次（App 没开着也跑，最短 15 分钟，夜里不跑）
 //   now('day') / now('second')       此刻的时间：到了下一天、下一秒，用到它的地方自动重算
+//   format.money(12.5) / format.time(d)   钱、数、日期写给人看（¥12.50、12月13日 18:00、周三）
 //   setTimeout / setInterval          应用开着时才走；应用关着时到点的事用带 at 的通知
 //   export default function Home()   首页；其他页面也是组件，open(Settings) 打开
 //   openPage('timetable')            打开 RUCGo 自己的页面（课表、成绩、要交的申请表……）
@@ -926,15 +927,15 @@ export const days = {
   since: (d: DateLike) => (Date.now() - asDate(d).getTime()) / DAY,
   /** d 是今天之后第几天：今天 0、明天 1、昨天 -1。 */
   from: (d: DateLike, now = new Date()) => Math.round((+startOfDay(asDate(d)) - +startOfDay(now)) / DAY),
-  /** 截止时间写给人看：今天 18:00前、明天前、12月13日前、已过期。没有截止是 null。 */
+  /** 截止时间写给人看：今天 18:00 前、明天前、12月13日前、已过期。没有截止是 null。 */
   due(d: DateLike | null | undefined, now = new Date()): string | null {
     if (d == null) return null;
     const at = asDate(d);
     const n = days.from(at, now);
     const time = at.getHours() === 23 && at.getMinutes() === 59 ? '' : ` ${pad(at.getHours())}:${pad(at.getMinutes())}`;
     if (at < now) return '已过期';
-    if (n === 0) return `今天${time}前`;
-    if (n === 1) return `明天${time}前`;
+    if (n === 0) return time ? `今天${time} 前` : '今天前';
+    if (n === 1) return time ? `明天${time} 前` : '明天前';
     return `${at.getMonth() + 1}月${at.getDate()}日前`;
   },
   /** d 那天的某个钟点：days.at(deadline, '18:00')。 */
@@ -942,6 +943,60 @@ export const days = {
     const day = asDate(d);
     const [h, m] = hhmm.split(':').map(Number);
     return new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, m);
+  },
+};
+
+const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+
+/** 千分位：1234567.5 → 1,234,567.5。 */
+function group(text: string): string {
+  const [int, frac] = text.split('.');
+  const grouped = int.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return frac == null ? grouped : `${grouped}.${frac}`;
+}
+
+/**
+ * 数、钱、日期写给人看，按 RUCGo 的写法（金额 ¥4.30、千分位、日期 12月13日 18:00、周三）。
+ * 界面上的数、钱、日期都用它，不要自己拼 padStart、toFixed。
+ * 要自己走的「3 分钟前」「还有 3 小时」用 <Text time={…} format="relative" /> 或 "countdown"，不用这里的。
+ */
+export const format = {
+  /** 金额（元）：12.5 → ¥12.50，1234 → ¥1,234.00，-16.8 → -¥16.80。存的是分就先除以 100。sign: 正数带 +。 */
+  money(yuan: number, { sign = false }: { sign?: boolean } = {}): string {
+    const abs = group(Math.abs(yuan).toFixed(2));
+    return `${yuan < 0 ? '-' : sign && yuan > 0 ? '+' : ''}¥${abs}`;
+  },
+  /** 数：千分位，最多 digits 位小数（默认 2），末尾的 0 去掉。1234.50 → 1,234.5。 */
+  number(n: number, digits = 2): string {
+    const fixed = Math.abs(n).toFixed(digits).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+    return (n < 0 && Number(fixed) !== 0 ? '-' : '') + group(fixed);
+  },
+  /** 比例写成百分数：0.62 → 62%，digits 是小数位（默认 0）。 */
+  percent(ratio: number, digits = 0): string {
+    return `${format.number(ratio * 100, digits)}%`;
+  },
+  /** 日期：12月13日；不是今年的写年份 2025年12月13日。 */
+  date(d: DateLike, now = new Date()): string {
+    const at = asDate(d);
+    const md = `${at.getMonth() + 1}月${at.getDate()}日`;
+    return at.getFullYear() === now.getFullYear() ? md : `${at.getFullYear()}年${md}`;
+  },
+  /** 日期加钟点：今天 18:00、明天 08:30、昨天 21:10、12月13日 18:00。 */
+  time(d: DateLike, now = new Date()): string {
+    const at = asDate(d);
+    const clock = `${pad(at.getHours())}:${pad(at.getMinutes())}`;
+    const n = days.from(at, now);
+    const day = n === 0 ? '今天' : n === 1 ? '明天' : n === -1 ? '昨天' : format.date(at, now);
+    return `${day} ${clock}`;
+  },
+  /** 钟点：18:00。 */
+  clock(d: DateLike): string {
+    const at = asDate(d);
+    return `${pad(at.getHours())}:${pad(at.getMinutes())}`;
+  },
+  /** 星期：周三。 */
+  weekday(d: DateLike): string {
+    return WEEKDAYS[asDate(d).getDay()];
   },
 };
 
