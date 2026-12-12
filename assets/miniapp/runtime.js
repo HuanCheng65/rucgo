@@ -2,10 +2,12 @@
 // 以 __ 开头的函数与它说话，每个都返回一段 JSON 文本，交代这一步之后要做的事：
 //   {patch: {root, nodes, drop} | null, calls: [[编号, 能力名, 参数]], logs: [...], error}
 //
-// 界面：应用由函数组件组成（JSX 编译成 h()），状态用 useState。组件只在自己的状态或
-// 参数变了时重算；每个组件实例有固定编号，它画出的最外层宿主节点就用这个编号，所以
-// 父组件不重算也指得到它。宿主节点平铺成 {i, t, p, c:[子编号]} 交回去，一次只交重算
-// 过的部分（技术验证第二轮的做法，见 docs 或迷你应用说明）。
+// 界面：应用由函数组件组成（JSX 编译成 __h()）。状态都是响应式对象（SDK 的 state、stored），
+// 读到哪个字段就依赖哪个字段，改了只重跑读过它的组件。父组件重跑时，参数没变的子组件跳过；
+// 编译器（miniapps/studio/reactivity.ts）帮了两件事：组件里的函数按捕获的变量缓存（__memo），
+// 传给组件的纯路径读取推迟到子组件里读（__lazy）。
+// 宿主节点平铺成 {i, t, p, c:[子编号]} 交回去：节点按在组件里的位置沿用编号，属性、孩子都没变的
+// 不再发，所以一步只交真变了的节点。
 //
 // 能力：rucgo.call(名字, 参数) 返回 Promise。调用先记在发件箱里，这一步结束时一起交给
 // 宿主；宿主办完调 __resolve，Promise 在那时兑现。
@@ -16,7 +18,7 @@
   var handlers = {};
   var out = null, drop = null;
   var dirty = [];
-  var root = null, rootComp = null;
+  var root = null;
   var current = null;
   var effects = [];
   var outbox = [], logs = [];
@@ -28,11 +30,63 @@
 
   // ---- 元素 ----
 
+  // 推迟读取：编译器把传给组件的纯路径读取 it.done 编成 __lazy(it, "done")（多段时路径是常量数组，
+  // 段名以 ? 开头表示 ?.），并给元素加上 $lazy: [这些属性名]（常量）。父组件里它只是个记号，比较时
+  // 比起点和路径；子组件开始渲染时在子组件里读一次，依赖就记在子组件上。
+  function Lazy(r, k) { this.r = r; this.k = k; }
+  global.__lazy = function (r, k) { return new Lazy(r, k); };
+
+  function step1(o, k) {
+    if (typeof k === 'string' && k.charCodeAt(0) === 63) return o == null ? undefined : o[k.slice(1)];
+    return o[k];
+  }
+
+  function readLazy(m) {
+    var k = m.k, o = m.r;
+    if (!Array.isArray(k)) {
+      // 常见情况：响应式对象上一个字段、值是基本类型：直接读原对象、登记依赖，不走 Proxy。
+      if (typeof k === 'string' && k.charCodeAt(0) !== 63 && o && typeof o === 'object') {
+        var raw = rawOf.get(o);
+        if (raw !== undefined) {
+          var v = raw[k];
+          if (v === null || typeof v !== 'object') { if (v !== undefined || k in raw) { track(raw, k); return v; } }
+        }
+      }
+      return step1(o, k);
+    }
+    for (var i = 0; i < k.length; i++) {
+      if (o == null && i > 0 && typeof k[i - 1] === 'string' && k[i - 1].charCodeAt(0) === 63) return undefined;
+      o = step1(o, k[i]);
+    }
+    return o;
+  }
+
   function h(type, props) {
-    if (global.__uiProps) checkProps(type, props);
+    var lz = null;
+    if (props && props.$lazy) {
+      var names = props.$lazy;
+      if (typeof type !== 'function') {
+        for (var n = 0; n < names.length; n++) props[names[n]] = readLazy(props[names[n]]);
+        props.$lazy = undefined;
+      } else {
+        lz = [];
+        for (var n2 = 0; n2 < names.length; n2++) lz.push(props[names[n2]]);
+        lz.names = names;
+      }
+    }
+    if (global.__uiProps && !lz) checkProps(type, props);
     var children = [];
     for (var i = 2; i < arguments.length; i++) flat(arguments[i], children);
-    return { type: type, props: props || {}, children: children };
+    return { type: type, props: props || {}, children: children, lz: lz };
+  }
+
+  // 交给组件函数的参数：推迟的属性就地读好（记号另存在 lz 里，下次比较用）。
+  function given(props, lz) {
+    if (!lz) return props;
+    var ns = lz.names;
+    for (var i = 0; i < ns.length; i++) props[ns[i]] = readLazy(lz[i]);
+    props.$lazy = undefined;
+    return props;
   }
 
   function Fragment(props) { return props.children; }
@@ -142,7 +196,41 @@
     into.push(x);
   }
 
-  // ---- hooks ----
+  // ---- 组件里的位 ----
+  // state、computed、resource、effect 在组件里调用时各占一个位，组件重跑时拿回同一个。编译器给每个
+  // 调用处加了位置（最后一个参数，以 \u0001 开头），同一位置在这次渲染里第几次调用就是第几个位，所以
+  // 写在 if、循环里也认得准。没经过编译（测试里直接跑）时退回按调用顺序认。这次渲染没用到的位在渲染
+  // 完后清掉（effect 收尾、resource 作废）。
+  function slot(site, create) {
+    var inst = current;
+    if (!inst) return null;
+    var key;
+    if (site) {
+      var n = inst.siteCount[site] = (inst.siteCount[site] || 0) + 1;
+      key = n > 1 ? site + '#' + n : site;
+    } else key = '#' + (inst.hookIndex++);
+    var s = inst.slots[key];
+    if (!s) s = inst.slots[key] = { value: create(), gen: 0 };
+    s.gen = inst.gen;
+    return s;
+  }
+
+  function dropSlots(inst, all) {
+    for (var k in inst.slots) {
+      var s = inst.slots[k];
+      if (!all && s.gen === inst.gen) continue;
+      delete inst.slots[k];
+      if (s.value && typeof s.value.dispose === 'function') { try { s.value.dispose(); } catch (e) { report(e); } }
+    }
+  }
+
+  function siteOf(args, at) {
+    var v = args[args.length - 1];
+    return args.length > at && typeof v === 'string' && v.charCodeAt(0) === 1 ? v : null;
+  }
+
+  // ---- 旧写法的 hooks ----
+  // SDK 已不再导出（改用 state、effect 等），留着给用旧 SDK 打包的应用。
 
   function hook(init) {
     var inst = current;
@@ -205,105 +293,184 @@
 
   // ---- 渲染 ----
 
-  function shallowEqual(a, b) {
-    for (var k in a) if (k !== 'children' && a[k] !== b[k]) return false;
-    for (var k2 in b) if (k2 !== 'children' && !(k2 in a)) return false;
-    var ca = a.children, cb = b.children;
-    if (ca === cb) return true;
-    if (!ca || !cb || ca.length !== cb.length) return false;
-    for (var i = 0; i < ca.length; i++) if (ca[i] !== cb[i]) return false;
-    return true;
+  // 参数比较：函数、响应式数据按身份（组件里的函数编译器已按捕获的变量缓存），普通对象、数组、
+  // JSX 元素按内容，推迟读取的记号比起点和路径。
+  function same(a, b, depth) {
+    if (a === b) return true;
+    if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || depth > 6) return false;
+    if (a.constructor === Lazy) return b.constructor === Lazy && a.r === b.r && a.k === b.k;
+    if (Array.isArray(a)) {
+      if (!Array.isArray(b) || a.length !== b.length) return false;
+      for (var i = 0; i < a.length; i++) if (a[i] !== b[i] && !same(a[i], b[i], depth + 1)) return false;
+      return true;
+    }
+    if (a.props !== undefined && a.children !== undefined && a.type !== undefined) {
+      return a.type === b.type && b.props !== undefined && sameProps(a.props, a.lz, b.props, b.lz, depth + 1);
+    }
+    if (rawOf.has(a) || rawOf.has(b)) return false;
+    var pa = Object.getPrototypeOf(a);
+    if (pa !== Object.getPrototypeOf(b) || (pa !== Object.prototype && pa !== null)) return false;
+    var n = 0;
+    for (var k in a) { n++; var x = a[k], y = b[k]; if (x !== y && ((y === undefined && !(k in b)) || !same(x, y, depth + 1))) return false; }
+    for (var k2 in b) n--;
+    return n === 0;
   }
 
-  function newInst(type, props, depth, parent) {
-    return { id: nextId++, type: type, props: props, hooks: [], hookIndex: 0, depth: depth, parent: parent || null,
-      kids: {}, nodes: [], handlers: [], rootId: 0, dirty: false, alive: true };
+  // a/la：上次的参数（推迟的属性已读成值）和记号；b/lb：这次的。
+  function sameProps(a, la, b, lb, depth) {
+    var names = lb ? lb.names : null;
+    if ((la ? la.names : null) !== names) return false;
+    if (lb) for (var i = 0; i < lb.length; i++) { var x = la[i], y = lb[i]; if (x !== y && (x.r !== y.r || x.k !== y.k)) return false; }
+    var n = 0;
+    for (var k in b) {
+      if (k === '$lazy') continue;
+      n++;
+      if (names && names.indexOf(k) >= 0) continue;
+      var v = b[k], w = a[k];
+      if (v !== w && ((w === undefined && !(k in a)) || !same(w, v, depth))) return false;
+    }
+    for (var k2 in a) if (k2 !== '$lazy') n--;
+    return n === 0;
   }
+
+  function newInst(type, props, lz, depth, parent) {
+    return { id: nextId++, type: type, props: props, lz: lz, hooks: [], hookIndex: 0, slots: {}, siteCount: {}, gen: 0,
+      memo: null, deps: null, depth: depth, parent: parent || null, kids: {}, host: {}, hmap: {}, rootId: 0,
+      dirty: false, alive: true };
+  }
+
+  // 节点按「在这个组件里的位置」认：同一位置、同一类型沿用编号，属性和孩子都没变就不再发。
+  // 回调按「位置+属性名」给固定编号，每次渲染把编号指到最新的函数。
+  var newHost = null, newH = null;
 
   function renderInst(inst) {
     inst.dirty = false;
-    var oldRoot = inst.rootId;
-    var hadOwn = inst.nodes.indexOf(inst.id) >= 0;
-    for (var i = 0; i < inst.nodes.length; i++) if (inst.nodes[i] !== inst.id) drop.push(inst.nodes[i]);
-    for (var j = 0; j < inst.handlers.length; j++) delete handlers[inst.handlers[j]];
-    inst.nodes = [];
-    inst.handlers = [];
-    var oldKids = inst.kids;
-    inst.kids = {};
-    var prev = current;
-    current = inst;
+    untrack(inst);
+    inst.gen++;
     inst.hookIndex = 0;
-    var el;
+    inst.siteCount = {};
+    var oldRoot = inst.rootId;
+    var oldKids = inst.kids, oldHost = inst.host, oldH = inst.hmap;
+    inst.kids = {};
+    var prev = current, prevHost = newHost, prevH = newH;
+    current = inst;
+    var el, done = false;
     suspended.delete(inst);
     try {
-      el = inst.type(inst.props);
+      var args = given(inst.props, inst.lz);
+      if (inst.lz && global.__uiProps) checkProps(inst.type, args);
+      el = inst.type(args);
+      done = true;
     } catch (e) {
-      // 组件要的数据还没到（比如 useStored 在读存储）：抛出的是 Promise。先画空，到了再重画。
+      // 组件要的数据还没到（比如 stored 在读存储）：抛出的是 Promise。先画空，到了再重画。
       if (!e || typeof e.then !== 'function') throw e;
       e.then(function () { markDirty(inst); }, function () { markDirty(inst); });
       suspended.add(inst);
       el = null;
     } finally { current = prev; }
+    if (done) dropSlots(inst, false);
     var list = [];
     flat(el, list);
-    // 什么都不画的组件（如 Notification）交一个 Empty，宿主不占位置。
+    // 什么都不画的组件交一个 Empty，宿主不占位置。
     if (list.length === 0) list = [h('Empty')];
     // 交回多个节点（Fragment）的组件包一层 Group，宿主把它的孩子摊进父节点，像没有这层一样。
     else if (list.length !== 1) list = [h('Group', {}, list)];
-    inst.rootId = emit(inst, list[0], oldKids, 'r', true);
+    newHost = {}; newH = {};
+    try {
+      inst.rootId = emit(inst, list[0], oldKids, oldHost, oldH, 'r', true);
+    } finally {
+      var host = newHost, hm = newH;
+      newHost = prevHost; newH = prevH;
+      for (var pk in oldHost) if (!host[pk] || host[pk].id !== oldHost[pk].id) drop.push(oldHost[pk].id);
+      for (var hk in oldH) if (!(hk in hm)) delete handlers[oldH[hk]];
+      inst.host = host; inst.hmap = hm;
+    }
     for (var k in oldKids) unmount(oldKids[k]);
-    // 自己的编号这回没画出来（最外层换成了别的组件）：丢掉旧的那个节点。
-    if (hadOwn && inst.nodes.indexOf(inst.id) < 0) drop.push(inst.id);
     // 最外层节点换了编号（比如挂起时画的 Empty 换成了别的组件）：父组件要重新指过来。
     if (oldRoot && oldRoot !== inst.rootId && inst.parent) markDirty(inst.parent);
   }
 
-  function emit(inst, el, oldKids, path, isRoot) {
+  function emit(inst, el, oldKids, oldHost, oldH, path, isRoot) {
     if (typeof el.type === 'function') {
       var key = el.props.key !== undefined ? 'k' + el.props.key : path + ':' + (el.type.name || 'c');
-      var props = el.children.length ? Object.assign({}, el.props, { children: el.children }) : el.props;
+      var props = el.props;
+      if (el.children.length) {
+        props = {};
+        for (var pn in el.props) props[pn] = el.props[pn];
+        props.children = el.children;
+      }
       var kid = oldKids[key];
       if (kid && kid.type === el.type) {
         delete oldKids[key];
-        if (kid.dirty || !shallowEqual(kid.props, props)) { kid.props = props; renderInst(kid); }
+        if (kid.dirty || !sameProps(kid.props, kid.lz, props, el.lz, 0)) { kid.props = props; kid.lz = el.lz; renderInst(kid); }
       } else {
-        kid = newInst(el.type, props, inst.depth + 1, inst);
+        kid = newInst(el.type, props, el.lz, inst.depth + 1, inst);
         renderInst(kid);
       }
       inst.kids[key] = kid;
       return kid.rootId;
     }
-    var id = isRoot ? inst.id : nextId++;
-    inst.nodes.push(id);
-    var p = {};
+    var old = oldHost[path];
+    var id = isRoot ? inst.id : (old && old.t === el.type ? old.id : nextId++);
+    var p = {}, changed = !old || old.id !== id;
+    var op = old ? old.p : null, np = 0;
     for (var name in el.props) {
       var v = el.props[name];
-      if (v !== undefined && name !== 'children') p[name] = wire(inst, v);
+      if (v === undefined || name === 'children' || name === '$lazy') continue;
+      var w = p[name] = wire(v, oldH, path + '#' + name);
+      np++;
+      if (!changed && !sameWired(op[name], w)) changed = true;
     }
+    if (!changed && np !== old.n) changed = true;
     var c = [];
     for (var i = 0; i < el.children.length; i++) {
       var child = el.children[i];
       var ck = child.props.key !== undefined ? 'k' + child.props.key : String(i);
-      c.push(emit(inst, child, oldKids, path + '/' + ck, false));
+      c.push(emit(inst, child, oldKids, oldHost, oldH, path + '/' + ck, false));
     }
-    var node = { i: id, t: el.type, p: p };
-    if (c.length) node.c = c;
-    out.push(node);
+    if (!changed) {
+      var oc = old.c;
+      if (oc.length !== c.length) changed = true;
+      else for (var j = 0; j < c.length; j++) if (oc[j] !== c[j]) { changed = true; break; }
+    }
+    newHost[path] = { id: id, t: el.type, p: p, n: np, c: c };
+    if (changed) {
+      var node = { i: id, t: el.type, p: p };
+      if (c.length) node.c = c;
+      out.push(node);
+    }
     return id;
   }
 
-  // 参数里的函数（包括数组、对象里的，如菜单项的 onPress）换成 {$h: 编号}。
-  function wire(inst, v) {
+  // 交给宿主的属性值（回调已换成 {$h}）是否和上次一样。
+  function sameWired(a, b) {
+    if (a === b) return true;
+    if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+    if (Array.isArray(a)) {
+      if (!Array.isArray(b) || a.length !== b.length) return false;
+      for (var i = 0; i < a.length; i++) if (!sameWired(a[i], b[i])) return false;
+      return true;
+    }
+    if (Array.isArray(b)) return false;
+    var n = 0;
+    for (var k in a) { n++; if (!sameWired(a[k], b[k])) return false; }
+    for (var k2 in b) n--;
+    return n === 0;
+  }
+
+  // 参数里的函数（包括数组、对象里的，如菜单项的 onPress）换成 {$h: 编号}，编号按位置固定。
+  function wire(v, oldH, hk) {
     if (typeof v === 'function') {
-      var hid = nextId++;
+      var hid = oldH[hk];
+      if (hid === undefined) hid = nextId++;
       handlers[hid] = v;
-      inst.handlers.push(hid);
+      newH[hk] = hid;
       return { $h: hid };
     }
     if (Array.isArray(v)) {
       var a = null;
       for (var i = 0; i < v.length; i++) {
-        var w = wire(inst, v[i]);
+        var w = wire(v[i], oldH, hk + '.' + i);
         if (w !== v[i] && !a) a = v.slice(0, i);
         if (a) a.push(w);
       }
@@ -312,7 +479,7 @@
     if (v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype) {
       var o = null;
       for (var k in v) {
-        var x = wire(inst, v[k]);
+        var x = wire(v[k], oldH, hk + '.' + k);
         if (x !== v[k]) { if (!o) o = Object.assign({}, v); o[k] = x; }
       }
       return o || v;
@@ -322,35 +489,66 @@
 
   function unmount(inst) {
     inst.alive = false;
+    untrack(inst);
     suspended.delete(inst);
-    for (var i = 0; i < inst.nodes.length; i++) drop.push(inst.nodes[i]);
-    for (var j = 0; j < inst.handlers.length; j++) delete handlers[inst.handlers[j]];
+    for (var pk in inst.host) drop.push(inst.host[pk].id);
+    for (var hk in inst.hmap) delete handlers[inst.hmap[hk]];
     for (var h2 = 0; h2 < inst.hooks.length; h2++) {
       var slot = inst.hooks[h2];
       if (slot && typeof slot.cleanup === 'function') { try { slot.cleanup(); } catch (e) { report(e); } }
     }
+    dropSlots(inst, true);
     for (var k in inst.kids) unmount(inst.kids[k]);
   }
 
+  // 编译器把组件里的函数包成 __memo(位置, [捕获的值], 函数)：渲染中，同一位置、捕获的值逐个相同，
+  // 就交回上次那个函数（代码相同、捕获相同，行为就相同），子组件的参数比较才能相等。不在渲染中
+  // （事件处理里）原样返回。同一位置在循环里出现多次，按第一个捕获的值分开找。
+  global.__memo = function (site, caps, fn) {
+    var inst = current;
+    if (!inst) return fn;
+    var m = inst.memo || (inst.memo = {});
+    var e = m[site];
+    if (!e) e = m[site] = { gen: inst.gen, prev: null, cur: new Map() };
+    else if (e.gen !== inst.gen) { e.prev = e.cur; e.cur = new Map(); e.gen = inst.gen; }
+    var key = caps.length ? caps[0] : null;
+    var list = e.prev && e.prev.get(key), hit = null;
+    if (list) {
+      for (var i = 0; i < list.length; i++) {
+        var c = list[i].caps, ok = true;
+        for (var j = 1; j < caps.length; j++) if (c[j] !== caps[j]) { ok = false; break; }
+        if (ok) { hit = list[i]; list.splice(i, 1); break; }
+      }
+    }
+    var entry = hit || { caps: caps, fn: fn };
+    var now = e.cur.get(key);
+    if (now) now.push(entry); else e.cur.set(key, [entry]);
+    return entry.fn;
+  };
+
   // 内置长列表：只渲染屏幕附近 100 行。宿主建到这段边上时发 onRange，这段挪到以它为中心。
   function VirtualList(props) {
-    var s = useState(0);
+    var s = slot(null, function () { return reactive({ start: 0 }).proxy; }).value;
     var items = props.items, size = 100;
-    var from = Math.max(0, Math.min(s[0], items.length - size));
+    var from = Math.max(0, Math.min(s.start, items.length - size));
     var to = Math.min(items.length, from + size);
     var rows = [];
     for (var i = from; i < to; i++) rows.push(props.renderItem(items[i], i));
     return h('VList', { count: items.length, from: from,
-      onRange: function (i) { s[1](Math.max(0, i - 50)); } }, rows);
+      onRange: function (i) { s.start = Math.max(0, i - 50); } }, rows);
   }
 
   // ---- 响应式数据 ----
   // reactive(初始值, {gate, onChange}) 给一个深层响应式的对象/数组：直接改，读过它的组件和
-  // 观察者（observe）自动重跑。gate 在读根时调用，返回 Promise 就表示还没准备好（比如还在读
-  // 存储），组件就挂起。onChange 在每次改动后调用（SDK 用它安排写存储）。
+  // 观察者（observe）自动重跑。依赖按「对象+字段」记：读了哪个字段，只在那个字段改了时重跑；
+  // 列举键（for…in、Object.keys、展开）单独记，增删字段时重跑。gate 在读根时调用，返回 Promise
+  // 就表示还没准备好（比如还在读存储），组件就挂起。onChange 在每次改动后调用（SDK 用它安排写存储）。
 
   var proxyOf = new WeakMap(), rawOf = new WeakMap();
   var observer = null;
+  var ITER = '\u0000keys';
+  // 依赖表挂在原对象上（不可枚举的符号属性，JSON、展开、Object.keys 都看不到）；对象不可扩展时放 WeakMap。
+  var SUBS = Symbol('rucgo.subs'), subsOf = new WeakMap();
 
   function isPlain(v) {
     if (!v || typeof v !== 'object') return false;
@@ -358,18 +556,53 @@
     return Array.isArray(v) || p === Object.prototype || p === null;
   }
 
-  function track(st) {
-    if (current) st.subs.add(current);
-    if (observer) st.subs.add(observer);
+  function subsTable(t, make) {
+    var m = t[SUBS];
+    if (m) return m;
+    m = subsOf.get(t);
+    if (m || !make) return m;
+    m = Object.create(null);
+    if (Object.isExtensible(t)) Object.defineProperty(t, SUBS, { value: m });
+    else subsOf.set(t, m);
+    return m;
   }
 
-  function trigger(st) {
-    st.subs.forEach(function (s) {
+  // 读：把正在渲染的组件或正在跑的观察者记到 (对象, 字段) 上，它自己也记下这张表，重跑前撤掉。
+  function track(t, k) {
+    var who = observer || current;
+    if (!who) return;
+    var m = subsTable(t, true);
+    var b = m[k];
+    if (!b) b = m[k] = new Set();
+    if (!b.has(who)) { b.add(who); (who.deps || (who.deps = [])).push(b); }
+  }
+
+  function untrack(who) {
+    var d = who.deps;
+    if (!d) return;
+    for (var i = 0; i < d.length; i++) d[i].delete(who);
+    who.deps = null;
+  }
+
+  function notify(set) {
+    set.forEach(function (s) {
       if (typeof s.invalidate === 'function') s.invalidate();
       else if (s.alive) markDirty(s);
-      else st.subs.delete(s);
+      else set.delete(s);
     });
-    if (st.onChange) st.onChange();
+  }
+
+  // 写：叫醒读过这个字段的；shape 为真（加了、删了字段，数组长度变了）时也叫醒列举过键的。
+  function trigger(t, k, shape) {
+    var m = subsTable(t, false);
+    if (!m) return;
+    var s = m[k];
+    if (s) notify(s);
+    if (shape) {
+      var it = m[ITER];
+      if (it) notify(it);
+      if (Array.isArray(t) && k !== 'length') { var l = m.length; if (l) notify(l); }
+    }
   }
 
   function wrap(st, target, isRoot) {
@@ -378,23 +611,27 @@
     var p = new Proxy(target, {
       get: function (t, k, r) {
         if (isRoot && st.gate) { var w = st.gate(); if (w) throw w; }
-        track(st);
+        if (typeof k !== 'symbol') track(t, k);
         var v = Reflect.get(t, k, r);
         return isPlain(v) ? wrap(st, v, false) : v;
       },
-      has: function (t, k) { track(st); return Reflect.has(t, k); },
-      ownKeys: function (t) { track(st); return Reflect.ownKeys(t); },
+      has: function (t, k) { if (typeof k !== 'symbol') track(t, k); return Reflect.has(t, k); },
+      ownKeys: function (t) { track(t, ITER); return Reflect.ownKeys(t); },
       set: function (t, k, v) {
         var raw = rawOf.get(v) || v;
         if (t[k] === raw && k !== 'length') return true;
+        var isArr = Array.isArray(t);
+        var had = Object.prototype.hasOwnProperty.call(t, k), len = isArr ? t.length : 0;
         t[k] = raw;
-        trigger(st);
+        trigger(t, k, !had || (isArr && (k === 'length' || t.length !== len)));
+        if (st.onChange) st.onChange();
         return true;
       },
       deleteProperty: function (t, k) {
         if (!(k in t)) return true;
         delete t[k];
-        trigger(st);
+        trigger(t, k, true);
+        if (st.onChange) st.onChange();
         return true;
       }
     });
@@ -404,27 +641,163 @@
   }
 
   function reactive(initial, opts) {
-    var st = { subs: new Set(), gate: opts && opts.gate, onChange: opts && opts.onChange };
+    var st = { gate: opts && opts.gate, onChange: opts && opts.onChange };
     var proxy = wrap(st, initial, true);
     return {
       proxy: proxy,
       raw: initial,
-      // 整体换内容（读完存储时），对象身份不变。
+      // 整体换内容（读完存储时），对象身份不变。读过下层的一定先读过根上的字段，叫醒根上的就够了。
       replace: function (v) {
+        var keys = {};
+        for (var k0 in initial) keys[k0] = true;
         if (Array.isArray(initial)) { initial.length = 0; Array.prototype.push.apply(initial, v); }
         else { for (var k in initial) delete initial[k]; Object.assign(initial, v); }
-        st.subs.forEach(function (s) { if (typeof s.invalidate === 'function') s.invalidate(); else if (s.alive) markDirty(s); });
+        for (var k1 in initial) keys[k1] = true;
+        for (var k2 in keys) trigger(initial, k2, false);
+        trigger(initial, 'length', true);
       }
     };
   }
 
-  // 跑 fn，记下它读了哪些响应式数据；那些数据一改就调 onInvalidate。fn 里读到没准备好的数据
-  // 会抛 Promise，由调用方处理。
-  function observe(fn, onInvalidate) {
-    var obs = { invalidate: function () { if (obs.live) { obs.live = false; onInvalidate(); } }, live: true };
+  // 观察者：跑一段函数，记下它读了什么；读过的一改就作废（只叫一次），由 onInvalidate 决定怎么重跑。
+  function Observer(onInvalidate) { this.live = true; this.deps = null; this.on = onInvalidate; }
+  Observer.prototype.invalidate = function () {
+    if (!this.live) return;
+    this.live = false;
+    untrack(this);
+    this.on();
+  };
+  Observer.prototype.stop = function () { this.live = false; untrack(this); };
+
+  function runObserved(obs, fn) {
     var prev = observer, prevCur = current;
     observer = obs; current = null;
     try { return fn(); } finally { observer = prev; current = prevCur; }
+  }
+
+  // 跑 fn，记下它读了哪些响应式数据；那些数据一改就调 onInvalidate。fn 里读到没准备好的数据
+  // 会抛 Promise，由调用方处理。
+  function observe(fn, onInvalidate) { return runObserved(new Observer(onInvalidate), fn); }
+
+  function isThenable(e) { return e && typeof e.then === 'function'; }
+
+  // ---- state / computed / resource / effect ----
+  // SDK 的同名函数调这里。组件里调用时占一个位（见 slot），组件重跑拿回同一个；在模块顶层调用就是
+  // 整个应用共用的一份。
+
+  function state(init, site) {
+    var s = slot(site, function () { return reactive(typeof init === 'function' ? init() : init).proxy; });
+    if (s) return s.value;
+    return reactive(typeof init === 'function' ? init() : init).proxy;
+  }
+
+  // 算出来的值：用到时才算，读过的数据变了才重算；交回一个取值函数。
+  function makeComputed(fn) {
+    var cell = {}, c = { value: undefined, stale: true, obs: null };
+    function get() {
+      track(cell, 'v');
+      if (c.stale) {
+        if (c.obs) c.obs.stop();
+        var obs = c.obs = new Observer(function () { c.stale = true; trigger(cell, 'v', false); });
+        c.stale = false;
+        try { c.value = runObserved(obs, fn); } catch (e) { c.stale = true; throw e; }
+      }
+      return c.value;
+    }
+    get.dispose = function () { if (c.obs) c.obs.stop(); c.stale = true; };
+    return get;
+  }
+
+  function computed(fn, site) {
+    var s = slot(site, function () { return makeComputed(function () { return s.fn(); }); });
+    if (s) { s.fn = fn; return s.value; }
+    return makeComputed(fn);
+  }
+
+  // 异步取来的值：{data, error, loading, reload}。第一次被读时开始取；取的函数里（第一个 await 之前）
+  // 读到的数据变了就重取。重取时保留上一次的 data，界面不闪空。
+  function makeResource(fn, describeError) {
+    var r = { run: 0, obs: null, started: false, alive: true, queued: false };
+    var cell = reactive({ data: null, error: null, loading: true, reload: function () { schedule(); } }, {
+      gate: function () { if (!r.started) { r.started = true; schedule(); } return null; }
+    });
+    var data = cell.proxy;
+    function schedule() {
+      if (!r.alive || r.queued) return;
+      r.queued = true;
+      effects.push(function () { r.queued = false; start(); });
+    }
+    function start() {
+      if (!r.alive) return;
+      var id = ++r.run;
+      if (r.obs) r.obs.stop();
+      r.obs = new Observer(schedule);
+      data.loading = true;
+      data.error = null;
+      var p;
+      try { p = runObserved(r.obs, r.fn); } catch (e) {
+        if (isThenable(e)) { e.then(schedule, schedule); return; }
+        p = Promise.reject(e);
+      }
+      Promise.resolve(p).then(function (v) {
+        if (id !== r.run || !r.alive) return;
+        data.data = v; data.loading = false;
+      }, function (e) {
+        if (id !== r.run || !r.alive) return;
+        data.error = describeError ? describeError(e) : String(e && e.message || e);
+        data.loading = false;
+      });
+    }
+    r.fn = fn;
+    return { data: data, r: r, dispose: function () { r.alive = false; if (r.obs) r.obs.stop(); } };
+  }
+
+  function resource(fn, describeError, site) {
+    var s = slot(site, function () { return makeResource(fn, describeError); });
+    if (s) { s.value.r.fn = fn; return s.value.data; }
+    return makeResource(fn, describeError).data;
+  }
+
+  // 副作用：渲染完后跑；读过的数据变了再跑（先调上次返回的收尾函数）。组件里的随组件卸载收尾。
+  function makeEffect(fn) {
+    var e = { fn: fn, cleanup: null, alive: true, queued: false, obs: null };
+    function schedule() {
+      if (!e.alive || e.queued) return;
+      e.queued = true;
+      effects.push(run);
+    }
+    function clean() {
+      var c = e.cleanup;
+      e.cleanup = null;
+      if (typeof c === 'function') { try { c(); } catch (x) { report(x); } }
+    }
+    function run() {
+      e.queued = false;
+      if (!e.alive) return;
+      clean();
+      if (e.obs) e.obs.stop();
+      e.obs = new Observer(schedule);
+      try { e.cleanup = runObserved(e.obs, e.fn); } catch (x) {
+        if (isThenable(x)) x.then(schedule, schedule); else report(x);
+      }
+    }
+    schedule();
+    return { e: e, dispose: function () { e.alive = false; if (e.obs) e.obs.stop(); clean(); } };
+  }
+
+  function effect(fn, site) {
+    var s = slot(site, function () { return makeEffect(fn); });
+    if (s) { s.value.e.fn = fn; return; }
+    makeEffect(fn);
+  }
+
+  // 组件函数拿到的参数（给自己展开元素的地方用，比如磁贴）：推迟的属性读好、孩子放进 children。
+  function propsOf(el) {
+    var p = {};
+    for (var k in el.props) if (k !== '$lazy') p[k] = el.props[k];
+    if (el.lz) for (var i = 0; i < el.lz.names.length; i++) p[el.lz.names[i]] = readLazy(el.lz[i]);
+    if (el.children.length) p.children = el.children;
+    return p;
   }
 
   // ---- 页面栈 ----
@@ -626,6 +999,12 @@
     onWake: function (fn) { wakeListeners.push(fn); },
     reactive: reactive,
     observe: observe,
+    state: state,
+    computed: computed,
+    resource: resource,
+    effect: effect,
+    site: siteOf,
+    propsOf: propsOf,
     open: open,
     back: back,
     // 有组件在等数据（还没画全）。
