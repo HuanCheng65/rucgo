@@ -139,6 +139,13 @@ class TodayTilesNotifier extends Notifier<List<TileSlot>> {
     return _arranged(rest, compact([for (final s in rest) s.rect]));
   }
 
+  /// 布局里所有 [member] 都拿掉（删应用时，它的磁贴不能留着）。
+  Future<void> removeEverywhere(String member) async {
+    for (final slot in [...state]) {
+      if (slot.members.contains(member)) await remove(slot.key, member);
+    }
+  }
+
   /// 把 [from] 整块叠到 [onto] 上。大小沿用 [onto] 的；能不能叠由调用方先判断。
   Future<void> stack(String from, String onto) async {
     final moving = state.firstWhere((s) => s.key == from);

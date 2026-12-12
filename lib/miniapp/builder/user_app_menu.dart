@@ -16,6 +16,7 @@ import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../state/capabilities.dart';
+import '../../state/today_tiles.dart';
 import '../apps.dart';
 import '../studio/project.dart';
 import '../user_apps.dart';
@@ -74,6 +75,8 @@ class UserAppMenu extends ConsumerWidget {
     if (!ok || !context.mounted) return;
     final nav = Navigator.of(context);
     await deleteUserApp(ref.read(capabilityRegistryProvider), app);
+    await ref.read(todayTilesProvider.notifier).removeEverywhere(app.caller);
+    await miniAppTileStore.delete(app.caller);
     if (app.project case final p?) ref.read(buildJobsProvider).forget(p);
     nav.pop();
   }
