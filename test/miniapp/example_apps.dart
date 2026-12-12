@@ -36,3 +36,14 @@ const weekApp = MiniAppManifest(
   bundlePath: 'test/fixtures/miniapps/week.js',
   manifestPath: 'test/fixtures/miniapps/week.manifest.json',
 );
+
+/// 排版：渲染器的回归样例，各组件放在页面上、卡片里、积木里。
+const layoutApp = MiniAppManifest(
+  id: 'layout',
+  name: '排版',
+  icon: Icons.info_outline,
+  activeIcon: Icons.info,
+  scopes: {},
+  bundlePath: 'test/fixtures/miniapps/layout.js',
+  manifestPath: 'test/fixtures/miniapps/layout.manifest.json',
+);

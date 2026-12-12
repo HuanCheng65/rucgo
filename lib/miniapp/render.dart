@@ -84,7 +84,7 @@ class MiniRenderer {
 
   /// 整页。Page 必须是应用的根。Page 里套的 Page 是压在上面的下一页（见 [MiniPages]），
   /// 不画在这一页里。
-  static const _blocks = {'Stack', 'Grid', 'Box', 'Text', 'Image'};
+  static const _blocks = {'Stack', 'Grid', 'Box', 'Text', 'Image', 'Button', 'Ring', 'Canvas', 'AskRemi'};
 
   Widget page(MiniNode root, {List<Widget> extra = const []}) {
     // 运行时的根是页面栈：这里只画首页，压上去的页见 [MiniPages]。
@@ -153,7 +153,10 @@ class MiniRenderer {
 
   /// 页面上直接放的一个孩子。积木和分组卡片左右对齐，作者不用知道页边距。
   Widget _pageChild(MiniNode c) => _blocks.contains(c.type)
-      ? Padding(padding: const EdgeInsets.fromLTRB(pageInset, Gap.l, pageInset, Gap.s), child: build(c))
+      ? Padding(
+          padding: const EdgeInsets.fromLTRB(pageInset, Gap.l, pageInset, Gap.s),
+          child: _At(place: _Place.nested, child: build(c)),
+        )
       : build(c);
 
   /// 把页面的孩子按长列表切开：长列表单独一段，其余连着的一段。压上去的页与空位不画。
@@ -407,19 +410,24 @@ class _NodeView extends StatelessWidget {
       case 'Ring':
         final parts = miniRingParts(n.props, c);
         final kids = r.children(n);
+        // 只占环自己的大小：放在居中的 Stack 里就居中，放在页面上靠左。
         return Align(
           alignment: AlignmentDirectional.centerStart,
+          widthFactor: 1,
+          heightFactor: 1,
           child: MiniRing(
             parts: parts,
             max: miniRingMax(n.props, parts),
-            track: c.surfaceMuted,
+            // 浅色下 surfaceMuted 与页面底色相同，放在页面上看不见底圈。
+            track: c.border,
             size: n.number('size')?.toDouble() ?? 72,
             thickness: n.number('thickness')?.toDouble(),
             child: kids.isEmpty
                 ? null
-                : kids.length == 1
-                    ? kids.single
-                    : Column(mainAxisSize: MainAxisSize.min, children: kids),
+                : _At(
+                    place: _Place.nested,
+                    child: kids.length == 1 ? kids.single : Column(mainAxisSize: MainAxisSize.min, children: kids),
+                  ),
           ),
         );
       case 'Canvas':
@@ -586,7 +594,14 @@ class _Section extends StatelessWidget {
 /// 分组卡片里的一项。左滑的行自己吃掉首末行的留白（见 [MiniRowPad]）。
 Widget _item(MiniNode n, bool first, bool last, MiniRenderer r) {
   if (n.type != 'Row' || MiniSwipeAction.of(n).isEmpty) {
-    return RucGroupedItem(first: first, last: last, child: r.build(n));
+    // 积木在卡片里和行的文字左右对齐；行、输入框这类自己带着行的内边距。
+    final child = MiniRenderer._blocks.contains(n.type)
+        ? Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s),
+            child: _At(place: _Place.nested, child: r.build(n)),
+          )
+        : _At(place: _Place.card, child: r.build(n));
+    return RucGroupedItem(first: first, last: last, child: child);
   }
   return Builder(builder: (context) {
     const radius = Radius.circular(Radii.card);
@@ -669,11 +684,13 @@ class _Stat extends StatelessWidget {
     final delta = n.number('delta');
     final caption = n.str('caption');
     final unit = n.str('unit');
+    final label = n.str('label');
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: pageInset, vertical: Gap.s),
+      padding: EdgeInsets.symmetric(horizontal: _side(context), vertical: Gap.s),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (label != null) Text(label, style: t.label.copyWith(color: c.textSecondary)),
           Row(
             crossAxisAlignment: CrossAxisAlignment.baseline,
             textBaseline: TextBaseline.alphabetic,
@@ -825,7 +842,7 @@ class _Chips extends StatelessWidget {
     final value = n.props['value'];
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: pageInset, vertical: Gap.xs),
+      padding: EdgeInsets.symmetric(horizontal: _side(context), vertical: Gap.xs),
       child: Row(
         spacing: Gap.s,
         children: [
@@ -856,7 +873,7 @@ class _Progress extends StatelessWidget {
     final fraction = max <= 0 ? 0.0 : (value / max).clamp(0.0, 1.0);
     String fmt(double v) => v == v.roundToDouble() ? '${v.round()}' : v.toStringAsFixed(1);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s),
+      padding: EdgeInsets.symmetric(horizontal: _side(context), vertical: Gap.s),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: Gap.s,
@@ -1015,7 +1032,7 @@ class _Chart extends StatelessWidget {
     );
     final legend = series.length > 1 && series.any((s) => s.name.isNotEmpty);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.m),
+      padding: EdgeInsets.symmetric(horizontal: _side(context), vertical: Gap.m),
       child: legend
           ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               chart,
@@ -1072,11 +1089,19 @@ class _ChartPainter extends CustomPainter {
     double yOf(double v) => line ? 8 + (1 - (v - bottom) / span) * (h - 16) : h - (v - bottom) / span * (h - 4);
     final slot = size.width / labels.length;
 
+    // 横轴的字只占一行：放不下时隔几个写一个，从最后一个往前数（最近的那个总在）。
+    final painters = [
+      for (final l in labels)
+        TextPainter(text: TextSpan(text: l, style: label), textDirection: TextDirection.ltr, maxLines: 1)..layout(),
+    ];
+    final widest = painters.map((p) => p.width).reduce(math.max) + 6;
+    final step = math.max(1, (widest / slot).ceil());
     for (var i = 0; i < labels.length; i++) {
+      if ((labels.length - 1 - i) % step != 0) continue;
       final x = slot * i + slot / 2;
-      final tp = TextPainter(text: TextSpan(text: labels[i], style: label), textDirection: TextDirection.ltr)
-        ..layout(maxWidth: slot);
-      tp.paint(canvas, Offset(x - tp.width / 2, h + 4));
+      final tp = painters[i];
+      final left = (x - tp.width / 2).clamp(0.0, math.max(0.0, size.width - tp.width)).toDouble();
+      tp.paint(canvas, Offset(left, h + 4));
     }
 
     if (line) {
@@ -1363,6 +1388,12 @@ class _Stack extends StatelessWidget {
           const Spacer()
         else if (k.number('flex') case final num f)
           Expanded(flex: f.toInt(), child: r.build(k))
+        // 横排里要占满宽度的（竖排的 Stack、图表、进度条等）分剩下的宽度，不然没有宽度上限会撑爆；
+        // 字放得下就按自己的宽，放不下折行。
+        else if (row && _fills(k))
+          Expanded(child: r.build(k))
+        else if (row && k.type == 'Text')
+          Flexible(child: r.build(k))
         else
           r.build(k),
     ];
@@ -1399,8 +1430,15 @@ class _Stack extends StatelessWidget {
             children: kids,
           );
     final pad = miniGap(n.str('pad'));
-    return pad == 0 ? flex : Padding(padding: EdgeInsets.all(pad), child: flex);
+    final placed = _At(place: _Place.nested, child: flex);
+    return pad == 0 ? placed : Padding(padding: EdgeInsets.all(pad), child: placed);
   }
+
+  static bool _fills(MiniNode k) => switch (k.type) {
+        'Stack' => k.str('dir') != 'row' && k.str('dir') != 'h',
+        'Grid' || 'Chart' || 'Progress' || 'Chips' || 'Field' || 'Message' || 'Section' || 'Row' => true,
+        _ => false,
+      };
 }
 
 class _Grid extends StatelessWidget {
@@ -1429,7 +1467,10 @@ class _Grid extends StatelessWidget {
     final pad = miniGap(n.str('pad'));
     return Padding(
       padding: EdgeInsets.all(pad),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: gap, children: rows),
+      child: _At(
+        place: _Place.nested,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: gap, children: rows),
+      ),
     );
   }
 }
@@ -1449,14 +1490,14 @@ class _Box extends StatelessWidget {
     final kids = r.children(n);
     final child = Padding(
       padding: EdgeInsets.all(miniGap(n.str('pad'))),
-      child: kids.length == 1
+      child: _At(place: _Place.nested, child: kids.length == 1
           ? kids.single
           : Column(
               spacing: miniGap(n.str('gap') ?? 'xs'),
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
               children: kids,
-            ),
+            )),
     );
     // 放在强调色上的字默认用反色。
     final onAccent = n.str('bg') == 'accent';
@@ -1528,3 +1569,25 @@ class _MediaImageState extends State<_MediaImage> {
         null => SizedBox(height: widget.height),
       };
 }
+
+/// 一个组件放在哪：页面上、分组卡片里，还是别的积木（Stack、Grid、Box、Ring）里。
+/// 自己带左右留白的组件（Stat、Chart、Progress、Chips）按这个定留多少，作者不用管页边距。
+enum _Place { page, card, nested }
+
+class _At extends InheritedWidget {
+  const _At({required this.place, required super.child});
+
+  final _Place place;
+
+  static _Place of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_At>()?.place ?? _Place.page;
+
+  @override
+  bool updateShouldNotify(_At old) => old.place != place;
+}
+
+/// 左右留白：页面上与分组卡片对齐，卡片里与行的文字对齐，积木里由积木自己管。
+double _side(BuildContext context) => switch (_At.of(context)) {
+      _Place.page => pageInset,
+      _Place.card => Gap.l,
+      _Place.nested => 0,
+    };
