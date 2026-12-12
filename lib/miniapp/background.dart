@@ -13,11 +13,13 @@ import 'dart:isolate';
 import 'dart:ui';
 
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 
+import '../capabilities/campus/common.dart';
 import '../capabilities/capability.dart';
 import '../capabilities/registry.dart';
 import '../reminders/reminder_plan.dart';
@@ -55,9 +57,20 @@ List<MiniAppManifest> _targets(String? caller, String? scope) => [
 Future<void> wakeMiniApps({String? caller, String? scope, String? action}) async {
   if (await _handOff((caller, scope, action))) return;
   await _prepareIsolate();
-  final registry = appCapabilities(spaces: _school(() async => (await _services()).reserve));
-  for (final app in _targets(caller, scope)) {
-    await runMiniAppWithoutUi(app, registry, action: action);
+  final services = _school(_services);
+  // 学校数据与界面同一套 provider；后台用到时才登录、建容器。
+  ProviderContainer? container;
+  final registry = appCapabilities(
+    spaces: () async => (await services()).reserve,
+    campus: CampusData(_school(() async =>
+        container = ProviderContainer(retry: (_, _) => null, overrides: (await services()).overrides))),
+  );
+  try {
+    for (final app in _targets(caller, scope)) {
+      await runMiniAppWithoutUi(app, registry, action: action);
+    }
+  } finally {
+    container?.dispose();
   }
 }
 
