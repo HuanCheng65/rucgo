@@ -13,6 +13,7 @@ import 'assistant.dart' show AssistantKeys;
 import 'authorization.dart' show AuthKeys;
 import 'chat_history.dart' show ChatHistoryKeys;
 import 'dependencies.dart';
+import 'developer_mode.dart' show DeveloperKeys;
 import 'grade_watch.dart' show gradeWatchKeys;
 import 'hall.dart' show hallWatchKeys;
 import 'location.dart' show LocationKeys;
@@ -137,6 +138,7 @@ abstract final class SettingKeys {
     ...UpdateKeys.all,
     ...OnboardingKeys.all,
     ...LocationKeys.all,
+    ...DeveloperKeys.all,
   };
 }
 

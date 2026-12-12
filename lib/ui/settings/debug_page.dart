@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' show GlassBackdropGroup;
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassBackdropGroup;
 
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
@@ -17,6 +18,7 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/authorization.dart' show FileAuthLog, authLogProvider;
 import '../../state/dependencies.dart';
+import '../../state/developer_mode.dart';
 import '../../state/settings.dart' show appVersionProvider;
 import '../card/exchange_log_page.dart';
 import '../session_page.dart';
@@ -32,23 +34,39 @@ class DebugPage extends ConsumerWidget {
     final l10n = L10n.of(context);
     // 后台没有界面，最近一次的结果只在这里看得到。进页时读一次即可。
     final lastRun = RefreshRecord.read(ref.read(preferencesProvider));
-    void push(Widget page) => Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => page));
+    void push(Widget page) =>
+        Navigator.of(context)
+            .push(MaterialPageRoute<void>(builder: (_) => page));
     return Scaffold(
       body: RucPage(
         title: l10n.settingsDebug,
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
           SettingsGroup(
+            footer: l10n.developerModeFooter,
+            children: [
+              SettingsSwitchTile(
+                title: l10n.developerMode,
+                value: true,
+                onChanged: (_) {
+                  ref.read(developerModeProvider.notifier).set(false);
+                  Navigator.of(context).pop();
+                },
+              ),
+            ],
+          ),
+          SettingsGroup(
             footer: l10n.settingsDebugFooter,
             children: [
               SettingsTile(
                 title: l10n.actionSessionDebug,
                 subtitle: l10n.settingsSessionDebugHint,
-                onTap: () => push(SessionPage(
-                  store: ref.read(sessionStoreProvider),
-                  manager: ref.read(sessionManagerProvider),
-                )),
+                onTap: () => push(
+                  SessionPage(
+                    store: ref.read(sessionStoreProvider),
+                    manager: ref.read(sessionManagerProvider),
+                  ),
+                ),
               ),
               SettingsTile(
                 title: l10n.exchangesTitle,
@@ -73,10 +91,12 @@ class DebugPage extends ConsumerWidget {
                 subtitle: switch (lastRun) {
                   null => l10n.debugBackgroundNever,
                   final r => [
-                      l10n.debugBackgroundOutcome(
-                          DateFormat('MM-dd HH:mm').format(r.at), r.outcome.name),
-                      ?r.error,
-                    ].join('\n'),
+                    l10n.debugBackgroundOutcome(
+                      DateFormat('MM-dd HH:mm').format(r.at),
+                      r.outcome.name,
+                    ),
+                    ?r.error,
+                  ].join('\n'),
                 },
               ),
             ],
@@ -121,7 +141,10 @@ class FrameTimingsPage extends ConsumerWidget {
               children: [
                 SettingsSwitchTile(
                   title: l10n.debugFramesRecord,
-                  subtitle: l10n.debugFramesCount(recorder.frameCount, recorder.seconds),
+                  subtitle: l10n.debugFramesCount(
+                    recorder.frameCount,
+                    recorder.seconds,
+                  ),
                   value: recorder.recording,
                   onChanged: (v) => recorder.recording = v,
                 ),
@@ -130,9 +153,15 @@ class FrameTimingsPage extends ConsumerWidget {
                   onTap: recorder.frameCount == 0
                       ? null
                       : () async {
-                          final version = ref.read(appVersionProvider).value?.version;
-                          await SharePlus.instance
-                              .share(ShareParams(text: recorder.report(version: version)));
+                          final version = ref
+                              .read(appVersionProvider)
+                              .value
+                              ?.version;
+                          await SharePlus.instance.share(
+                            ShareParams(
+                              text: recorder.report(version: version),
+                            ),
+                          );
                         },
                 ),
                 SettingsTile(
@@ -150,13 +179,18 @@ class FrameTimingsPage extends ConsumerWidget {
                   footer: l10n.debugBenchFooter,
                   children: [
                     SettingsTile(
-                      title: bench.running ? bench.progress : l10n.debugBenchRun,
-                      onTap: bench.running || bench.driver == null ? null : bench.run,
+                      title: bench.running
+                          ? bench.progress
+                          : l10n.debugBenchRun,
+                      onTap: bench.running || bench.driver == null
+                          ? null
+                          : bench.run,
                     ),
                     if (bench.result case final result?)
                       SettingsTile(
                         title: l10n.debugBenchShare,
-                        onTap: () => SharePlus.instance.share(ShareParams(text: result)),
+                        onTap: () =>
+                            SharePlus.instance.share(ShareParams(text: result)),
                       ),
                   ],
                 );
@@ -165,7 +199,13 @@ class FrameTimingsPage extends ConsumerWidget {
             // 临时关掉某样效果再记一次，比出它在这台手机上占多少帧时间。只在这里改，
             // 不存，App 重开就恢复；开关状态写进报告。
             ListenableBuilder(
-              listenable: Listenable.merge([DebugRender.blur, DebugRender.premiumGlass, DebugRender.premiumLens, DebugRender.frostGhost, DebugRender.glassSharing]),
+              listenable: Listenable.merge([
+                DebugRender.blur,
+                DebugRender.premiumGlass,
+                DebugRender.premiumLens,
+                DebugRender.frostGhost,
+                DebugRender.glassSharing,
+              ]),
               builder: (context, _) => SettingsGroup(
                 children: [
                   SettingsSwitchTile(
@@ -199,6 +239,7 @@ class FrameTimingsPage extends ConsumerWidget {
                         o.markNeedsPaint();
                         o.visitChildren(repaint);
                       }
+
                       for (final view in RendererBinding.instance.renderViews) {
                         repaint(view);
                       }

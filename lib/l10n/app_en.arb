@@ -2253,5 +2253,11 @@
   "debugBenchRun": "Run benchmark",
   "debugBenchShare": "Share benchmark result",
   "debugBenchFooter": "Goes to the home screen and switches tabs and opens the assistant by script, six switch combinations in turn, three rounds, about three minutes. Do not touch the phone while it runs.",
-  "debugFramesGlassSharing": "Glass shares backdrop reads"
+  "debugFramesGlassSharing": "Glass shares backdrop reads",
+  "developerMode": "Developer mode",
+  "developerModeOn": "Developer mode is on",
+  "developerModeAlready": "Developer mode is already on",
+  "developerModeTapsLeft": "{count, plural, =1{1 more tap to turn on developer mode} other{{count} more taps to turn on developer mode}}",
+  "developerModeFooter": "When off, About no longer shows Debug.",
+  "@developerModeTapsLeft": {"placeholders": {"count": {"type": "int"}}}
 }
