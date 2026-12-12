@@ -26,6 +26,20 @@ const COMMANDS = [
   'dirname', 'tree', 'xargs', 'true', 'false', 'jq', 'diff', 'seq', 'expr', 'date', 'which', 'help', 'tac', 'column',
 ] as const;
 
+const RUN_HINT = '要试一段代码，写成 .ts 文件再 rucgo run <文件>（console.log 的输出会显示出来）；要算哈希或比文件用 diff。';
+const MISSING: [string, string][] = [
+  ['python3', RUN_HINT],
+  ['python', RUN_HINT],
+  ['node', RUN_HINT],
+  ['npm', '依赖不用装，SDK 已经在 /sdk 里。'],
+  ['npx', '类型检查用 rucgo check。'],
+  ['tsc', '类型检查用 rucgo check。'],
+  ['md5sum', '比较两个文件用 diff。'],
+  ['sleep', '不需要等：rucgo 和其他命令读到的都是此刻的文件。'],
+  ['curl', '不能上网，学校数据通过 SDK 的能力取。'],
+  ['wget', '不能上网，学校数据通过 SDK 的能力取。'],
+];
+
 /** 输出最多给模型看多少（与 pi 相同的思路：截断并说明）。 */
 const MAX_LINES = 400;
 const MAX_CHARS = 30000;
@@ -76,11 +90,15 @@ export class Studio {
     for (const [p, c] of Object.entries(opts.project)) files[`/app/${p}`] = c;
     this.snapshot = { ...opts.project };
     const rucgo = defineCommand('rucgo', (args, ctx) => this.rucgo(args, ctx.cwd));
+    // 模型常顺手去找的工具：说清楚没有，以及该用什么。
+    const missing = MISSING.map(([name, hint]) =>
+      defineCommand(name, async () => ({ stdout: '', stderr: `${name}：这个环境没有 ${name}。${hint}\n`, exitCode: 127 })),
+    );
     this.bash = new Bash({
       files,
       cwd: '/app',
       commands: [...COMMANDS],
-      customCommands: [rucgo],
+      customCommands: [rucgo, ...missing],
       // 死循环靠它挡住；每条命令在 QuickJS 里约 0.1 ms。
       executionLimits: { maxCommandCount: 20000, maxLoopIterations: 20000 },
       env: { HOME: '/app', PATH: '/bin' },
@@ -180,8 +198,23 @@ export class Studio {
         return reply.ok ? ok(text) : fail(text);
       }
       case 'run': {
-        const file = rest[0];
-        if (!file) return fail('用法：rucgo run <文件>', 2);
+        let file = rest[0];
+        if (!file || file === '--help' || file === '-h') {
+          return (file ? ok : (t: string) => fail(t, 2))(
+            '用法：rucgo run <文件>\n运行一个 .ts/.tsx 文件（可以在 /app 里，也可以在 /tmp 这类地方），显示 console 的输出。\n'
+              + '文件里可以直接 import SDK、import 项目里的其他文件，顶层可以 await；能力只读，写操作会被拦下并列出。',
+          );
+        }
+        // 没写扩展名时按 .ts、.tsx 找。
+        if (!/\.[a-z]+$/.test(file)) {
+          for (const ext of ['.ts', '.tsx']) {
+            const p = resolvePath(file.startsWith('/') ? file + ext : `${cwd}/${file}${ext}`);
+            if ((p.startsWith('/app/') && p.slice(5) in live) || (!p.startsWith('/app/') && (await this.bash.fs.exists(p)))) {
+              file += ext;
+              break;
+            }
+          }
+        }
         const full = resolvePath(file.startsWith('/') ? file : `${cwd}/${file}`);
         const extra: Record<string, string> = {};
         const entry = full.startsWith('/app/') ? full.slice(5) : full;

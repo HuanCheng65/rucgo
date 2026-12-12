@@ -3,7 +3,7 @@ library;
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
+import 'package:flutter_riverpod/misc.dart' show ProviderException, ProviderListenable;
 
 import '../../net/http_client.dart';
 import '../../systems/reserve/reserve.dart';
@@ -34,6 +34,10 @@ class CampusData {
 Future<T> school<T>(Future<T> Function() run) async {
   try {
     return await run();
+  } on ProviderException catch (e) {
+    // provider 把取数时的异常包了一层，拆开再按下面的规则换。
+    final inner = e.exception;
+    return school(() => Future.error(inner, e.stackTrace));
   } on CapabilityError {
     rethrow;
   } on SessionExpired catch (e) {
@@ -51,6 +55,12 @@ Future<T> school<T>(Future<T> Function() run) async {
   } on StateError catch (e) {
     // 取数层用 StateError 说「这个身份没有这一项」（比如研究生查本科考试）。
     throw CapabilityError(CapabilityError.notAvailable, e.message);
+  } on Exception {
+    // 别的异常原文多半是给开发者看的（类名、堆栈），不交给应用显示。
+    throw const CapabilityError(CapabilityError.schoolError, '暂时无法取得学校数据');
+  } on UnimplementedError {
+    // 取数用的依赖没装上（后台容器缺了某一项）：对应用来说就是这一项现在拿不到。
+    throw const CapabilityError(CapabilityError.notAvailable, '暂时无法取得学校数据');
   }
 }
 

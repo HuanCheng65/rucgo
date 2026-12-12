@@ -32,6 +32,8 @@ import 'package:rucgo/capabilities/general/notify.dart';
 import 'package:rucgo/capabilities/general/store.dart';
 import 'package:rucgo/capabilities/general/tile.dart';
 import 'package:rucgo/capabilities/registry.dart';
+
+import 'campus_fixtures.dart';
 import 'package:rucgo/miniapp/builder/builder.dart';
 import 'package:rucgo/miniapp/builder/session.dart';
 import 'package:rucgo/miniapp/studio/project.dart';
@@ -108,10 +110,10 @@ void main() {
       if (only != null && !only.contains(id)) continue;
       final dir = Directory('${out.path}/$id')..createSync(recursive: true);
       final tmp = Directory.systemTemp.createTempSync('eval-$id');
-      // 学校系统没有登录：只读能力照真的调，会报未登录一类的错，看模型怎么处理。
       final container = ProviderContainer(retry: (_, _) => null);
       final campus = CampusData(() async => container);
-      final registry = CapabilityRegistry([
+      // 学校系统没有登录，学校数据换成示例数据（campus_fixtures.dart），试跑能看到像样的界面。
+      final registry = CapabilityRegistry(withFixtures([
         ...storeCapabilities(CallerStores(() async => tmp)),
         ...notifyCapabilities(_NoNotify()),
         ...smsCapabilities(null),
@@ -121,7 +123,7 @@ void main() {
         ...academicCapabilities(campus),
         ...cardCapabilities(campus),
         ...lifeCapabilities(campus),
-      ]);
+      ], DateTime.now()));
       final model = _Counted(LlmClient(config));
       final project = AppProject(Directory('${tmp.path}/project'));
       final builder = await AppBuilder.open(
@@ -179,7 +181,8 @@ void main() {
                 final title = titles[id] ?? '';
                 if (title.contains('rucgo check')) {
                   checks++;
-                  if (!result.ok) checksFailed++;
+                  // 接了 | head 之类时退出码会丢，所以也看输出里有没有报问题。
+                  if (!result.ok || RegExp(r'有 \d+ 个问题|编译失败|运行出错').hasMatch(result.text)) checksFailed++;
                 }
                 if (!result.ok) failedSteps++;
                 final body = result.text.length > 3000 ? '${result.text.substring(0, 3000)}…（后略）' : result.text;

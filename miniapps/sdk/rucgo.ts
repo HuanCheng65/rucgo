@@ -689,9 +689,9 @@ export interface NotificationSpec {
   at?: Date;
   /**
    * 按钮，最多三个。点了在后台调 onPress，不打开 App；要用户确认的事（约房间这种）给
-   * open: true，点了打开应用再调。
+   * open: true，点了打开应用再调。只想打开应用就只写 { label, open: true }。点通知本身总是打开应用。
    */
-  actions?: { label: string; onPress: () => void; open?: boolean }[];
+  actions?: ({ label: string; onPress: () => void; open?: boolean } | { label: string; onPress?: () => void; open: true })[];
 }
 
 type Maybe<T> = T | null | undefined | false | 0 | '';
