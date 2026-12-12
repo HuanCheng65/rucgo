@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart' show AssetBundle;
 
 import '../../agent/llm_client.dart';
+import '../../agent/tool.dart' show ImageSupport;
 import '../../capabilities/capability.dart';
 import '../../capabilities/registry.dart';
 import '../studio/project.dart';
@@ -32,6 +33,7 @@ class AppBuilder {
     Map<String, Map<String, Object?>> apps = const {},
     Future<int> Function()? window,
     bool withReasoning = true,
+    ImageSupport? images,
   }) async {
     // 别的应用的对外接口：/sdk/apps.d.ts 给类型检查和模型看，编译时按清单生成引入的那段。
     final others = {
@@ -62,13 +64,20 @@ class AppBuilder {
       types: types,
     );
     final ws = BuildWorkspace(project: project, studio: studio, sdk: sdk, docs: docs);
-    final tools = BuildTools(ws, scopes: {
-      for (final c in registry.all) c.scope,
-      for (final id in others.keys) 'app:$id',
-    })..sync(draft);
+    final tools = BuildTools(
+      ws,
+      scopes: {for (final c in registry.all) c.scope, for (final id in others.keys) 'app:$id'},
+    )..sync(draft);
     final system = await assets.loadString('assets/miniapp/builder-prompt.md');
     return AppBuilder._(
-      BuildSession(model: model, tools: tools, system: system, window: window, withReasoning: withReasoning),
+      BuildSession(
+        model: model,
+        tools: tools,
+        system: system,
+        window: window,
+        withReasoning: withReasoning,
+        images: images,
+      ),
       ws,
     );
   }

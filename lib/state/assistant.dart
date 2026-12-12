@@ -1762,6 +1762,9 @@ class AssistantChat extends Notifier<ChatState> {
         });
       case AgentThoughtEnded():
         _reply((r) => r.copyWith(trace: _closeThought(r.trace)));
+      case AgentRetrying():
+        // 连接断了，这一轮要重发：已经显示的这一轮的话作废（之前几轮的话在调工具时已挪进过程）。
+        _reply((r) => r.copyWith(text: '', trace: _closeThought(r.trace)));
       case AgentText(:final text):
         _reply((r) => r.copyWith(text: r.text + text));
       case AgentRoundSkipped():

@@ -23,6 +23,9 @@ class ScriptedModel implements ChatModel {
   /// 这几次请求（从 0 数）一上来就因超长被拒，不消耗剧本。
   final overflowAt = <int>{};
 
+  /// 这几次请求（从 0 数）发出第一段以后连接断开，抛出给的错误，不消耗剧本。
+  final cutAt = <int, Object>{};
+
   /// 为真时带图的请求一上来就以 400 被拒（看不了图的模型），不消耗剧本。
   bool rejectsImages = false;
 
@@ -48,7 +51,15 @@ class ScriptedModel implements ChatModel {
       _rejected++;
       throw const LlmError('unknown variant `image_url`, expected `text`', status: 400);
     }
-    final turn = script[requests.length - 1 - _rejected - overflowAt.where((i) => i < requests.length - 1).length];
+    final index = requests.length - 1;
+    final turn = script[index -
+        _rejected -
+        overflowAt.where((i) => i < index).length -
+        cutAt.keys.where((i) => i < index).length];
+    if (cutAt[index] case final error?) {
+      yield turn.first;
+      throw error;
+    }
     var stopped = false;
     unawaited(cancelled.then((_) => stopped = true));
     for (final delta in turn) {

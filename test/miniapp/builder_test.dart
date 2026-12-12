@@ -266,6 +266,16 @@ void main() {
     expect(b.session.history[1].content, contains('<file path="/app/App.tsx">\n$_app\n</file>'));
   });
 
+  test('附图：图跟着这句话一起发给模型', () async {
+    final model = _Script([('看到了。', [])]);
+    final (b, _) = await open(model);
+    const url = 'data:image/png;base64,iVBORw0KGgo=';
+    await b.session.send('照这个做', cancelled: Completer<void>().future, pictures: [url]).toList();
+    final said = model.requests.single.last;
+    expect(said.images, 1);
+    expect(said.content, contains('照这个做'));
+  });
+
   test('引入别的应用：类型检查按它的对外接口查，权限认 app:<id>', () async {
     final parcels = (jsonDecode(File('test/fixtures/miniapps/parcels.manifest.json').readAsStringSync()) as Map)['exports']
         as Map<String, Object?>;

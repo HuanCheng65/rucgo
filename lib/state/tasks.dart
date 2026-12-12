@@ -382,7 +382,7 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
         text
           ..clear()
           ..write(question);
-      case AgentReasoning() || AgentThoughtEnded() || AgentRoundSkipped() || AgentFinished():
+      case AgentReasoning() || AgentThoughtEnded() || AgentRoundSkipped() || AgentRetrying() || AgentFinished():
         break;
     }
   }

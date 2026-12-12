@@ -30,8 +30,11 @@ sealed class BuildItem {}
 
 /// 用户说的话。
 class BuildSaid extends BuildItem {
-  BuildSaid(this.text);
+  BuildSaid(this.text, [this.pictures = const []]);
   final String text;
+
+  /// 附的图（data URL）。
+  final List<String> pictures;
 }
 
 /// 模型说的话（流式写进来）。
@@ -52,9 +55,12 @@ class BuildStep extends BuildItem {
 
 /// 一行说明：交付了第几版、出错、停了。
 class BuildNote extends BuildItem {
-  BuildNote(this.text, {this.error = false});
+  BuildNote(this.text, {this.error = false, this.retry = false});
   final String text;
   final bool error;
+
+  /// 「连接中断，几秒后重试」：重发后有了新内容就拿掉。
+  final bool retry;
 }
 
 /// 制作到哪了：Remi 的应用卡、制作页顶上的按钮看它。
@@ -135,6 +141,9 @@ class BuildJob extends ChangeNotifier {
     return BuildPhase.idle;
   }
 
+  /// 应用跑起来出错了（预览里或装好以后）：把报错交给模型修。
+  Future<void> fix(String error) => send('应用运行时出错：\n$error\n\n请找出原因并修复。');
+
   /// 第一次说话前项目里有没有文件（新应用还是改已有的）。
   bool _first = true;
 
@@ -145,10 +154,11 @@ class BuildJob extends ChangeNotifier {
   }();
 
   /// 用户说一句话（或回答问题）。跑到模型停下为止。
-  Future<void> send(String text) async {
+  Future<void> send(String text, {List<String> pictures = const []}) async {
     text = text.trim();
-    if (text.isEmpty || running) return;
-    items.add(BuildSaid(text));
+    if ((text.isEmpty && pictures.isEmpty) || running) return;
+    if (text.isEmpty) text = '看图。';
+    items.add(BuildSaid(text, pictures));
     asked = null;
     error = null;
     final stop = _stop = Completer<void>();
@@ -162,14 +172,22 @@ class BuildJob extends ChangeNotifier {
       }
       _first = false;
       BuildReply? reply;
-      await for (final e in builder.session.send(message, cancelled: stop.future)) {
+      await for (final e in builder.session.send(message, cancelled: stop.future, pictures: pictures)) {
         switch (e) {
           case BuildText(:final text):
+            if (items.lastOrNull case BuildNote(:final retry) when retry) items.removeLast();
             if (reply == null) items.add(reply = BuildReply());
             reply.text.write(text);
           case BuildThinking() || BuildCompacted():
             break;
+          case BuildRetrying(:final attempt, :final delay):
+            // 这一轮的话作废，重发后重新写。
+            if (reply != null) items.remove(reply);
+            reply = null;
+            if (items.lastOrNull case BuildNote(:final retry) when retry) items.removeLast();
+            items.add(BuildNote('连接中断，${delay.inSeconds} 秒后第 $attempt 次重试', retry: true));
           case BuildStepStarted(:final id, :final tool, :final title):
+            if (items.lastOrNull case BuildNote(:final retry) when retry) items.removeLast();
             reply = null;
             items.add(BuildStep(id, tool, title));
           case BuildStepFinished(:final id, :final result):
@@ -457,6 +475,7 @@ final buildJobsProvider = Provider<BuildJobs>((ref) {
       apps: {for (final app in allMiniApps) app.id: await miniAppExports(app)},
       window: () => ref.read(modelWindowsProvider).of(config.llm),
       withReasoning: config.llm.echoesReasoning,
+      images: ref.read(imageInputStoreProvider).support(config.llm),
     );
   });
   return jobs;

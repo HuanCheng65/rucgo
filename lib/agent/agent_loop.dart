@@ -1,5 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+
+import 'package:dio/dio.dart';
 
 import 'chat.dart';
 import 'context_budget.dart';
@@ -86,6 +89,32 @@ class AgentRoundSkipped extends AgentEvent {
   const AgentRoundSkipped();
 }
 
+/// 这一轮的连接断了（息屏后系统掐网、信号不好、服务端临时出错）：这一轮已经显示的话作废，
+/// 等 [delay] 后重发这一轮。之前定下来的轮次都在历史里，不受影响。
+class AgentRetrying extends AgentEvent {
+  const AgentRetrying({required this.attempt, required this.delay});
+
+  /// 第几次重发，从 1 起。
+  final int attempt;
+  final Duration delay;
+}
+
+/// 网络断了、超时、服务端临时出错（429、5xx）这类重发一次可能就好的错误。
+bool transientError(Object error) => switch (error) {
+  LlmError(:final status?) => const {408, 429, 500, 502, 503, 504, 529}.contains(status),
+  LlmError(:final code) => code == LlmError.streamCut,
+  DioException(:final type, error: final inner) => switch (type) {
+    DioExceptionType.connectionTimeout ||
+    DioExceptionType.sendTimeout ||
+    DioExceptionType.receiveTimeout ||
+    DioExceptionType.connectionError => true,
+    DioExceptionType.unknown => inner != null && transientError(inner),
+    _ => false,
+  },
+  SocketException() || HttpException() || TimeoutException() || HandshakeException() => true,
+  _ => false,
+};
+
 /// 防失控的兜底：碰到了就不再调工具，让模型凭已经查到的作答。
 enum AgentLimit {
   /// 用满了 [AgentLoop.maxRounds] 轮还在调工具。
@@ -130,6 +159,7 @@ class AgentLoop {
     this.window,
     this.withReasoning = true,
     this.closingNote,
+    this.retryDelay = defaultRetryDelay,
   });
 
   final ChatModel model;
@@ -154,6 +184,14 @@ class AgentLoop {
   /// 调工具的轮数上限，到了就收尾。
   final int maxRounds;
 
+  /// 一轮因为网络断了失败，最多重发几次；间隔从 2 秒起翻倍，最长 30 秒（合计约 3 分钟）。
+  static const maxRetries = 8;
+
+  static Duration defaultRetryDelay(int attempt) => Duration(seconds: (1 << attempt).clamp(2, 30));
+
+  /// 第几次重发前等多久（测试里换成 0）。
+  final Duration Function(int attempt) retryDelay;
+
   /// 同一个工具用完全相同的参数连着要调这么多轮，这一轮就不执行，直接收尾：结果
   /// 不会变，再调下去只是空转。
   static const repeatLimit = 3;
@@ -163,8 +201,12 @@ class AgentLoop {
   ///
   /// [overflow] 为真是服务端已经以超长拒绝，必须压；为假是按窗口估出来快满了，压完降不到
   /// 目标的可以不压（返回空）。
-  final Future<List<ChatMessage>?> Function(List<ChatMessage> history, Future<void> cancelled, {required bool overflow})?
-      compact;
+  final Future<List<ChatMessage>?> Function(
+    List<ChatMessage> history,
+    Future<void> cancelled, {
+    required bool overflow,
+  })?
+  compact;
 
   /// [history] 是到这一问为止的全部消息（含系统提示与刚问的那句）。
   ///
@@ -185,7 +227,9 @@ class AgentLoop {
     var withheld = false;
     // 这一轮是去掉图片后的重发：成功了就记下这个模型看不了图。
     var retryingWithoutImages = false;
-    for (var round = 0;; round++) {
+    // 这一轮因为网络断了重发了几次。
+    var retries = 0;
+    for (var round = 0; ; round++) {
       final closing = limit != null;
       final sendImages = !withheld && (images?.sends ?? true);
       final sent = joinUserRuns(sendImages ? working : [for (final m in working) m.withoutImages()]);
@@ -200,8 +244,12 @@ class AgentLoop {
       var received = false;
       TurnEnd? end;
       try {
-        await for (final delta
-            in model.stream(request, tools.specs, cancelled: cancelled, toolChoice: closing ? 'none' : null)) {
+        await for (final delta in model.stream(
+          request,
+          tools.specs,
+          cancelled: cancelled,
+          toolChoice: closing ? 'none' : null,
+        )) {
           received = true;
           if (thinking && delta is! ReasoningDelta) {
             thinking = false;
@@ -221,6 +269,7 @@ class AgentLoop {
               end = delta;
           }
         }
+        if (end == null) throw const LlmError('模型服务的回复没有结束就断开了', code: LlmError.streamCut);
       } on ChatCancelled {
         // 停在半句话上：已经显示出来的那半句留在历史里，下一问时模型知道自己说到哪了。
         if (text.isNotEmpty) {
@@ -228,10 +277,11 @@ class AgentLoop {
         }
         yield const AgentFinished(stopped: true);
         return;
-      } on LlmError catch (error) {
+      } on Object catch (error) {
         // 带图的请求还什么都没收到就被以 400 拒绝：多半是这个模型不收图片。去掉图片重发
         // 这一轮；重发成功才记下它看不了图，重发也失败的照常报那次的错。
-        if (images != null &&
+        if (error is LlmError &&
+            images != null &&
             sendImages &&
             !received &&
             error.status == 400 &&
@@ -242,6 +292,20 @@ class AgentLoop {
           round--;
           continue;
         }
+        // 连接断了：等一会儿重发这一轮（已经显示的这一轮的话由使用方作废）。
+        if (transientError(error) && retries < maxRetries && !stopped) {
+          retries++;
+          final delay = retryDelay(retries);
+          yield AgentRetrying(attempt: retries, delay: delay);
+          await Future.any([Future<void>.delayed(delay), cancelled]);
+          if (stopped) {
+            yield const AgentFinished(stopped: true);
+            return;
+          }
+          round--;
+          continue;
+        }
+        if (error is! LlmError) rethrow;
         // 这一轮还什么都没收到就因超长被拒：压缩以后重发这一轮。已经收到了东西（界面
         // 上有了字）的不重发，照常报错。
         final compact = this.compact;
@@ -262,8 +326,8 @@ class AgentLoop {
         round--;
         continue;
       }
-      if (end == null) throw const LlmError('模型服务的回复没有结束就断开了');
       compacted = false;
+      retries = 0;
       if (retryingWithoutImages) {
         retryingWithoutImages = false;
         images!.rejected();
@@ -273,7 +337,9 @@ class AgentLoop {
       // 是回答。
       final calls = closing ? const <ToolCall>[] : end.toolCalls;
       if (calls.isEmpty) {
-        yield AgentCommitted([ChatMessage.assistant(text.toString(), reasoning: reasoning.toString())], usage: end.usage);
+        yield AgentCommitted([
+          ChatMessage.assistant(text.toString(), reasoning: reasoning.toString()),
+        ], usage: end.usage);
         yield AgentFinished(limit: limit);
         return;
       }
@@ -284,10 +350,9 @@ class AgentLoop {
       if (calls case [final ToolCall ask]) {
         final asked = tools.readAsk(ask);
         if (asked != null) {
-          yield AgentCommitted(
-            [ChatMessage.assistant(text.toString(), toolCalls: calls, reasoning: reasoning.toString())],
-            usage: end.usage,
-          );
+          yield AgentCommitted([
+            ChatMessage.assistant(text.toString(), toolCalls: calls, reasoning: reasoning.toString()),
+          ], usage: end.usage);
           yield AgentAsked(callId: ask.id, question: asked.question, options: asked.options);
           yield const AgentFinished();
           return;
@@ -332,7 +397,10 @@ class AgentLoop {
           sameAs[call.id] = first;
         }
       }
-      final unique = [for (final call in calls) if (!sameAs.containsKey(call.id)) call];
+      final unique = [
+        for (final call in calls)
+          if (!sameAs.containsKey(call.id)) call,
+      ];
 
       for (final call in unique) {
         yield StepStarted(call, tools.topic(call));
@@ -407,10 +475,12 @@ class AgentLoop {
   /// 收尾轮的请求：末尾补上那句话。末尾已经是一条用户身份的消息（附图的那条）时并进
   /// 它里面：两条用户消息相连，DeepSeek 的推理模型报 400。
   static List<ChatMessage> _withNote(List<ChatMessage> messages, String note) => switch (messages.last) {
-        final ChatMessage last when last.attached =>
-          [...messages.take(messages.length - 1), ChatMessage.attached([...last.parts, TextPart(note)])],
-        _ => [...messages, ChatMessage.user(note)],
-      };
+    final ChatMessage last when last.attached => [
+      ...messages.take(messages.length - 1),
+      ChatMessage.attached([...last.parts, TextPart(note)]),
+    ],
+    _ => [...messages, ChatMessage.user(note)],
+  };
 
   /// 收尾轮附在请求末尾的那句话。只随这一次请求发出，不记进历史。
   String _closingNote(AgentLimit limit) {
@@ -427,20 +497,20 @@ class AgentLoop {
 
 /// 工具读到的图写成附图消息的各段：每张先一句说明（编号、来源，不是用户发的），再是图。
 List<ChatPart> imageParts(List<ToolImage> shots) => [
-      for (final s in shots) ...[
-        TextPart('以下是 App 附上的 ${s.id} 图片${s.piece ?? ''}（来自「${s.source}」），不是用户发的。'),
-        ImagePart('data:image/jpeg;base64,${base64Encode(s.jpeg)}'),
-      ],
-    ];
+  for (final s in shots) ...[
+    TextPart('以下是 App 附上的 ${s.id} 图片${s.piece ?? ''}（来自「${s.source}」），不是用户发的。'),
+    ImagePart('data:image/jpeg;base64,${base64Encode(s.jpeg)}'),
+  ],
+];
 
 /// 认同一个调用的键：工具名加参数。参数能解析就按键排序后重新编码，只是写法不同
 /// 的算同一个；解析不了的照原文比。不做规范化（那可能要取数）。
 String _sameCall(ToolCall call) {
   Object? canonical(Object? v) => switch (v) {
-        final Map<String, Object?> m => {for (final k in m.keys.toList()..sort()) k: canonical(m[k])},
-        final List<Object?> l => [for (final e in l) canonical(e)],
-        _ => v,
-      };
+    final Map<String, Object?> m => {for (final k in m.keys.toList()..sort()) k: canonical(m[k])},
+    final List<Object?> l => [for (final e in l) canonical(e)],
+    _ => v,
+  };
   String args;
   try {
     args = jsonEncode(canonical(jsonDecode(call.arguments)));

@@ -5,10 +5,12 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../design/components.dart';
 import '../../design/motion.dart';
@@ -16,6 +18,7 @@ import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
+import '../../state/assistant.dart';
 import '../app_view.dart';
 import '../apps.dart';
 import 'app_look.dart';
@@ -42,10 +45,15 @@ class BuildScreen extends ConsumerStatefulWidget {
   }
 
   /// 打开一个项目：改已有应用，或从 Remi 的卡回到制作中的那一个。
-  static Future<void> open(BuildContext context, WidgetRef ref, String project) async {
+  /// [request] 给了就进来直接发（如应用出错后点「修复」）。
+  static Future<void> open(BuildContext context, WidgetRef ref, String project, {String? request}) async {
     final job = await ref.read(buildJobsProvider).open(project);
     if (!context.mounted) return;
-    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => BuildScreen(job: job)));
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => BuildScreen(job: job, request: request),
+      ),
+    );
   }
 
   @override
@@ -60,6 +68,10 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
   bool _todosOpen = false;
   bool _installing = false;
   String? _runtime;
+
+  /// 输入条上附的图（data URL），发出去就清空。
+  final _pictures = <String>[];
+  static const _maxPictures = 4;
 
   BuildJob get job => widget.job;
 
@@ -104,9 +116,37 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
 
   void _send([String? text]) {
     final t = (text ?? _input.text).trim();
-    if (t.isEmpty || job.running) return;
+    final pictures = text == null ? [..._pictures] : const <String>[];
+    if ((t.isEmpty && pictures.isEmpty) || job.running) return;
     _input.clear();
-    unawaited(job.send(t));
+    setState(_pictures.clear);
+    unawaited(job.send(t, pictures: pictures));
+  }
+
+  /// 从相册选图附上。长边缩到 1568（各家看图都按这个上限算），模型记为看不了图时不让附。
+  Future<void> _pickPictures() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final config = await ref.read(assistantConfigProvider.future);
+    if (ref.read(imageInputStoreProvider).of(config.llm) == ImageInput.unsupported) {
+      messenger.showRucSnackBar('当前模型看不了图片，可以在「设置 › Remi › 模型」里更换');
+      return;
+    }
+    final room = _maxPictures - _pictures.length;
+    if (room <= 0) return;
+    final List<XFile> picked;
+    try {
+      picked = await ImagePicker().pickMultiImage(maxWidth: 1568, maxHeight: 1568, imageQuality: 85, limit: room);
+    } on PlatformException catch (e) {
+      messenger.showRucSnackBar(e.message ?? '没能打开相册');
+      return;
+    }
+    final urls = <String>[];
+    for (final file in picked.take(room)) {
+      final bytes = await file.readAsBytes();
+      final mime = file.mimeType ?? (file.name.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg');
+      urls.add('data:$mime;base64,${base64Encode(bytes)}');
+    }
+    if (mounted && urls.isNotEmpty) setState(() => _pictures.addAll(urls));
   }
 
   Future<void> _add() async {
@@ -206,6 +246,9 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
                 running: job.running,
                 onSend: _send,
                 onStop: job.stop,
+                pictures: _pictures,
+                onPick: _pictures.length < _maxPictures ? () => unawaited(_pickPictures()) : null,
+                onRemove: (i) => setState(() => _pictures.removeAt(i)),
               ),
             ],
           ),
@@ -229,7 +272,7 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
             Padding(
               padding: const EdgeInsets.only(bottom: Gap.m),
               child: switch (item) {
-                BuildSaid(:final text) => _Bubble(text),
+                BuildSaid(:final text, :final pictures) => _Bubble(text, pictures: pictures),
                 BuildReply(:final text) => Text(text.toString().trim(), style: t.body.copyWith(height: 1.6)),
                 BuildNote(:final text, :final error) => Text(
                   text,
@@ -372,8 +415,13 @@ class _Preview extends StatelessWidget {
     child: HeroControllerScope.none(
       child: Navigator(
         onGenerateRoute: (_) => MaterialPageRoute<void>(
-          builder: (_) =>
-              MiniAppView(title: job.name, runtime: runtime, bundle: bundle, capabilities: job.sandbox.call),
+          builder: (_) => MiniAppView(
+            title: job.name,
+            runtime: runtime,
+            bundle: bundle,
+            capabilities: job.sandbox.call,
+            onFix: (error) => unawaited(job.fix(error)),
+          ),
         ),
       ),
     ),
@@ -464,9 +512,10 @@ class _Segment extends StatelessWidget {
 // ---- 对话 ----
 
 class _Bubble extends StatelessWidget {
-  const _Bubble(this.text);
+  const _Bubble(this.text, {this.pictures = const []});
 
   final String text;
+  final List<String> pictures;
 
   @override
   Widget build(BuildContext context) {
@@ -476,13 +525,44 @@ class _Bubble extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, constraints) => ConstrainedBox(
           constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.82),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: Gap.l - 2, vertical: Gap.s + 2),
-            decoration: ShapeDecoration(color: c.surface, shape: rucShape(Radii.control)),
-            child: SelectableText(text, style: context.type.rowTitle),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              if (pictures.isNotEmpty) ...[
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: Gap.xs,
+                  runSpacing: Gap.xs,
+                  children: [for (final url in pictures) _Thumb(url, size: 96)],
+                ),
+                const SizedBox(height: Gap.xs),
+              ],
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: Gap.l - 2, vertical: Gap.s + 2),
+                decoration: ShapeDecoration(color: c.surface, shape: rucShape(Radii.control)),
+                child: SelectableText(text, style: context.type.rowTitle),
+              ),
+            ],
           ),
         ),
       ),
+    );
+  }
+}
+
+/// 附图的缩略图。
+class _Thumb extends StatelessWidget {
+  const _Thumb(this.url, {required this.size});
+
+  final String url;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final bytes = UriData.parse(url).contentAsBytes();
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(Radii.control / 2),
+      child: Image.memory(bytes, width: size, height: size, fit: BoxFit.cover, gaplessPlayback: true),
     );
   }
 }
@@ -685,8 +765,14 @@ class _Composer extends StatelessWidget {
     required this.running,
     required this.onSend,
     required this.onStop,
+    this.pictures = const [],
+    this.onPick,
+    this.onRemove,
   });
 
+  final List<String> pictures;
+  final VoidCallback? onPick;
+  final void Function(int index)? onRemove;
   final TextEditingController controller;
   final FocusNode focus;
   final String hint;
@@ -707,63 +793,115 @@ class _Composer extends StatelessWidget {
         shape: rucShape(28),
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 56),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(Gap.l + 2, 16, 0, 16),
-                  child: TextField(
-                    controller: controller,
-                    focusNode: focus,
-                    style: t.rowTitle,
-                    minLines: 1,
-                    maxLines: 5,
-                    keyboardType: TextInputType.multiline,
-                    textInputAction: TextInputAction.send,
-                    onSubmitted: (_) => onSend(),
-                    decoration: InputDecoration.collapsed(
-                      hintText: hint,
-                      hintStyle: t.rowTitle.copyWith(color: c.textTertiary),
+              if (pictures.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(Gap.m, Gap.m, Gap.m, 0),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final (i, url) in pictures.indexed)
+                          Padding(
+                            padding: const EdgeInsetsDirectional.only(end: Gap.xs),
+                            child: Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                _Thumb(url, size: 64),
+                                PositionedDirectional(
+                                  top: 2,
+                                  end: 2,
+                                  child: Material(
+                                    color: c.textPrimary.withValues(alpha: 0.6),
+                                    shape: const CircleBorder(),
+                                    child: InkWell(
+                                      customBorder: const CircleBorder(),
+                                      onTap: () => onRemove?.call(i),
+                                      child: Tooltip(
+                                        message: '移除',
+                                        child: Icon(Icons.close, size: 16, color: c.surface),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(6),
-                child: ListenableBuilder(
-                  listenable: controller,
-                  builder: (context, _) {
-                    final empty = controller.text.trim().isEmpty;
-                    final shown = running || !empty;
-                    return AnimatedOpacity(
-                      opacity: shown ? 1 : 0,
-                      duration: Motion.of(context, Motion.press),
-                      child: IgnorePointer(
-                        ignoring: !shown,
-                        child: Material(
-                          color: c.textPrimary,
-                          shape: const CircleBorder(),
-                          child: InkWell(
-                            customBorder: const CircleBorder(),
-                            onTap: running ? onStop : onSend,
-                            child: SizedBox.square(
-                              dimension: 44,
-                              child: Tooltip(
-                                message: running ? '停止' : '发送',
-                                child: Icon(
-                                  running ? Icons.stop_rounded : Icons.arrow_upward,
-                                  size: 22,
-                                  color: c.surface,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(6, 6, 0, 6),
+                    child: IconButton(
+                      onPressed: running ? null : onPick,
+                      tooltip: '添加图片',
+                      icon: Icon(Icons.add_photo_alternate_outlined, color: c.textSecondary),
+                      style: IconButton.styleFrom(fixedSize: const Size.square(44)),
+                    ),
+                  ),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(Gap.xs, 16, 0, 16),
+                      child: TextField(
+                        controller: controller,
+                        focusNode: focus,
+                        style: t.rowTitle,
+                        minLines: 1,
+                        maxLines: 5,
+                        keyboardType: TextInputType.multiline,
+                        textInputAction: TextInputAction.send,
+                        onSubmitted: (_) => onSend(),
+                        decoration: InputDecoration.collapsed(
+                          hintText: hint,
+                          hintStyle: t.rowTitle.copyWith(color: c.textTertiary),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.all(6),
+                    child: ListenableBuilder(
+                      listenable: controller,
+                      builder: (context, _) {
+                        final empty = controller.text.trim().isEmpty && pictures.isEmpty;
+                        final shown = running || !empty;
+                        return AnimatedOpacity(
+                          opacity: shown ? 1 : 0,
+                          duration: Motion.of(context, Motion.press),
+                          child: IgnorePointer(
+                            ignoring: !shown,
+                            child: Material(
+                              color: c.textPrimary,
+                              shape: const CircleBorder(),
+                              child: InkWell(
+                                customBorder: const CircleBorder(),
+                                onTap: running ? onStop : onSend,
+                                child: SizedBox.square(
+                                  dimension: 44,
+                                  child: Tooltip(
+                                    message: running ? '停止' : '发送',
+                                    child: Icon(
+                                      running ? Icons.stop_rounded : Icons.arrow_upward,
+                                      size: 22,
+                                      color: c.surface,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
               ),
             ],
           ),

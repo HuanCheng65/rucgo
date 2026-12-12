@@ -1,5 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+
+import 'package:dio/dio.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/agent_loop.dart';
@@ -60,6 +63,7 @@ class WriteEcho extends EchoTool {
 ToolBox box(List<AgentTool> tools) => ToolBox(tools, context: contextWith(FakeData()));
 
 void main() {
+  _retryTests();
   test('同一轮里同一只读工具、参数规范化后一样：只执行一次，每个调用编号都有结果，界面只出一步', () async {
     final tool = EchoTool('echo');
     final model = ScriptedModel([
@@ -445,4 +449,62 @@ class _Failing implements ChatModel {
   @override
   Stream<ChatDelta> stream(List<ChatMessage> messages, List<ToolSpec> tools, {required Future<void> cancelled, Object? toolChoice}) =>
       Stream.error(const LlmError('Model not found', status: 404));
+}
+
+void _retryTests() {
+  group('断网重发', () {
+    test('一轮中途断了：作废这一轮已经显示的话，等一会儿重发，接着做完', () async {
+      final model = ScriptedModel([
+        [const TextDelta('好的，'), const TextDelta('答案是 1。'), done],
+      ])
+        ..cutAt[0] = const SocketException('Connection reset by peer')
+        ..cutAt[1] = DioException(requestOptions: RequestOptions(), type: DioExceptionType.connectionError);
+      final events = await AgentLoop(model: model, tools: box([]), retryDelay: (_) => Duration.zero)
+          .run([const ChatMessage.system('s'), const ChatMessage.user('q')], cancelled: Completer<void>().future)
+          .toList();
+      expect(events.whereType<AgentRetrying>().map((e) => e.attempt), [1, 2]);
+      expect(model.requests, hasLength(3));
+      final committed = events.whereType<AgentCommitted>().single.messages.single;
+      expect(committed.content, '好的，答案是 1。');
+      expect(events.last, isA<AgentFinished>());
+    });
+
+    test('服务端 503 也重发；400 之类不重发，照常报错', () async {
+      final ok = ScriptedModel([
+        [const TextDelta('好'), done],
+      ])..cutAt[0] = const LlmError('busy', status: 503);
+      final events = await AgentLoop(model: ok, tools: box([]), retryDelay: (_) => Duration.zero)
+          .run([const ChatMessage.system('s'), const ChatMessage.user('q')], cancelled: Completer<void>().future)
+          .toList();
+      expect(events.whereType<AgentRetrying>(), hasLength(1));
+      final bad = ScriptedModel([
+        [const TextDelta('好'), done],
+      ])..cutAt[0] = const LlmError('bad', status: 400);
+      await expectLater(
+        AgentLoop(model: bad, tools: box([]), retryDelay: (_) => Duration.zero)
+            .run([const ChatMessage.system('s'), const ChatMessage.user('q')], cancelled: Completer<void>().future)
+            .toList(),
+        throwsA(isA<LlmError>()),
+      );
+    });
+
+    test('重发次数用完：以最后那次的错误结束', () async {
+      final model = ScriptedModel([
+        [const TextDelta('好'), done],
+      ]);
+      for (var i = 0; i <= AgentLoop.maxRetries; i++) {
+        model.cutAt[i] = const SocketException('down');
+      }
+      await expectLater(
+        AgentLoop(model: model, tools: box([]), retryDelay: (_) => Duration.zero)
+            .run([const ChatMessage.system('s'), const ChatMessage.user('q')], cancelled: Completer<void>().future)
+            .toList(),
+        throwsA(isA<SocketException>()),
+      );
+      expect(model.requests, hasLength(AgentLoop.maxRetries + 1));
+      expect(AgentLoop.defaultRetryDelay(1), const Duration(seconds: 2));
+      expect(AgentLoop.defaultRetryDelay(3), const Duration(seconds: 8));
+      expect(AgentLoop.defaultRetryDelay(8), const Duration(seconds: 30));
+    });
+  });
 }

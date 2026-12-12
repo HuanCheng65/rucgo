@@ -65,6 +65,9 @@ class LlmError implements Exception {
   /// 服务端给的错误代码（`error.code`），没给为空。
   final String? code;
 
+  /// 我们自己用的代码：流式回复没收到结尾就断了。
+  static const streamCut = 'stream_cut';
+
   /// 发过去的内容超出了模型的上下文长度。各家的说法（2026-11-30 核对）：
   /// - OpenAI：`code` 为 `context_length_exceeded`，原话「This model's maximum context
   ///   length is N tokens…」；
