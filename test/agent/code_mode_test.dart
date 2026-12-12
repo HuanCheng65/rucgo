@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/agent_loop.dart';
+import 'package:rucgo/agent/authorization.dart';
 import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/code_mode.dart';
 import 'package:rucgo/agent/results.dart';
@@ -43,6 +44,43 @@ class Trades extends AgentTool {
         {'kind': '电费', 'amount': -2000},
       ],
     });
+  }
+}
+
+class Mark extends WriteTool {
+  Mark(this.done);
+
+  final List<String> done;
+
+  @override
+  String get name => 'mark';
+  @override
+  String get description => '记一下';
+  @override
+  Map<String, Object?> get parameters => const {
+        'type': 'object',
+        'properties': {
+          'n': {'type': 'integer'},
+        },
+      };
+  @override
+  Set<String> get sites => const {};
+  @override
+  Consequence get consequence => Consequence.reversible;
+  @override
+  StepTopic topic(ToolArgs args, ToolContext context) => const CardTopic();
+
+  @override
+  Future<Prepared> prepare(ToolArgs args, ToolContext context) async {
+    final n = args.integer('n');
+    return WriteStep(
+      intent: '记第 $n 条',
+      execute: () async {
+        done.add('$n');
+        return ToolOutput(data: {'done': n});
+      },
+      card: (_) => ToolOutput(data: {'waiting_for_user': n}),
+    );
   }
 }
 
@@ -147,5 +185,27 @@ try { await tools.card_trades({}); } catch (e) { return '接住了：' + e.messa
     final sent = model.requests[1].where((m) => m.role == ChatRole.tool).toList();
     expect([for (final m in sent) m.toolCallId], ['c1']);
     expect(jsonDecode(sent.single.content)['result'], 3);
+  });
+
+  test('一段代码里直接办理最多 3 步，再多的转成待确认卡片', () async {
+    final done = <String>[];
+    final box = ToolBox(
+      [Mark(done)],
+      context: contextWith(FakeData()),
+      authorizer: testAuthorizer(MemoryAuthStore(const AuthSettings(mode: AuthMode.all))),
+      codeRuntime: _runtime,
+    );
+    final (run, _) = await _code(box, '''
+const out = [];
+for (const n of [1, 2, 3, 4]) out.push(await tools.mark({ n }));
+return out;
+''');
+    expect(done, ['1', '2', '3']);
+    final result = jsonDecode(run.content)['result'] as List;
+    expect(result.last['waiting_for_user'], 4);
+    expect(result.last['authorization'], contains('一段代码里直接办理'));
+    // 下一段代码重新计数。
+    await _code(box, 'return await tools.mark({ n: 5 });');
+    expect(done, ['1', '2', '3', '5']);
   });
 }

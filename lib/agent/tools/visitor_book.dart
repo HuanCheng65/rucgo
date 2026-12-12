@@ -31,6 +31,10 @@ class VisitorBookTool extends WriteTool {
   String get name => 'visitor_book';
 
   @override
+  String get returns =>
+      '只查选项时：{campuses: string[], gates?, days?, needs_approver?, approvers?, purposes: string[], past_visitors: {id: string /* pv_ */, name, phone?, id_number?}[], booked: false, note}；预约时：{booked: boolean, booked_entries?: string[], missing?, problems?, waiting_for_user?: string, not_authorized?: string, how_to_pass?: string}';
+
+  @override
   String get description => '替用户预约访客入校（人大通）。用户说「帮我朋友约明天进校」「给我爸妈预约周六入校」时用。'
       '不给 visitors 时只列出往期访客（编号 pv_）、可选的校区、校门、事由与是否要审批，不预约。各参数的来源：'
       'visitors（用户给）：往期访客给 {"past": "pv_…"}；新访客给 {"name", "phone", "id_number"}，可加 "id_type"（身份证、护照、其他，默认身份证）与 "plate"（车牌）。'

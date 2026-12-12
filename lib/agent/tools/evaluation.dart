@@ -70,6 +70,10 @@ class EvaluationFillTool extends AgentTool {
   String get name => 'evaluation_fill';
 
   @override
+  String get returns =>
+      '不给 ratings（只看）：{batch, last_day, courses: {id: string /* pj_ */, course, teacher, status, score?}[], levels?: string[], view?, note?}；给了：{saved: string[], not_saved?, missing?, next}';
+
+  @override
   String get description => '本科期末评教。不给 ratings 时列出这一批要评的课（编号 pj_）、各门评到哪了、可选的档位（levels）。'
       'ratings（用户给）：每项是 {"course": "pj_…" 或 "all", "level": 档位, "comment": 评语}。'
       'level 取 levels 之一，各道单选题都选这一档；只能按用户的原话定（「都给满分」「都非常满意」取最高档），用户没说怎么评的课不要给，用 ask_user 问。'
@@ -261,6 +265,10 @@ class EvaluationSubmitTool extends WriteTool {
   String get description => '提交已保存的评教。用户明确要求提交时才调用；用户只说评一下、填一下的，只用 evaluation_fill 保存。'
       'courses（用户给）：要提交的 pj_ 编号；不给是这一批所有已保存、未提交的课。提交后不能再改。'
       '是否要用户先确认由 App 决定：submitted 为 true 是已提交；有 waiting_for_user 是放到了待确认卡片上，照结果如实说。';
+
+  @override
+  String get returns =>
+      '{submitted: boolean, courses?: string[], view?, waiting_for_user?: string /* 放到了待确认卡片上 */, not_authorized?: string, how_to_pass?: string, out_of_scope?, not_saved?, already_submitted?, note?}';
 
   @override
   Map<String, Object?> get parameters => {
