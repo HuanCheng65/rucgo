@@ -853,15 +853,19 @@ var __app = (() => {
   }
 
   // examples/studyrooms/App.tsx
-  var __LZ0 = ["title"];
-  var __LZ1 = ["text"];
-  var __LZ2 = ["text"];
-  var __LZ3 = ["title"];
-  var __LZ4 = ["title"];
-  var __LZ5 = ["title", "meta", "value"];
-  var __LZ6 = ["title"];
-  var __LZ7 = ["reload"];
-  var __LZ8 = ["busy"];
+  var __LZ0 = ["level"];
+  var __LZ1 = ["label", "value"];
+  var __LZ2 = ["title", "value"];
+  var __LZ3 = ["text"];
+  var __LZ4 = ["text"];
+  var __LZ5 = ["empty"];
+  var __LZ6 = ["title", "value", "valueTone"];
+  var __LZ7 = ["title", "value"];
+  var __LZ8 = ["title", "meta", "value"];
+  var __LZ9 = ["title", "meta"];
+  var __LZ10 = ["reload"];
+  var __LZ11 = ["title", "valueTone", "selected"];
+  var __LZ12 = ["busy"];
   var watches = stored("watches", []);
   var status = state({ error: null, checkedAt: null, note: null }, "App.tsx:13:16");
   var active = () => watches.filter((w) => w.state !== "booked" && !over(w));
@@ -917,7 +921,7 @@ var __app = (() => {
     const free = active().filter((x) => x.state === "free");
     const list = [...free, ...active().filter((x) => x.state === "waiting")];
     if (!list.length) return /* @__PURE__ */ __h(Tile, null, /* @__PURE__ */ __h(Text, { role: "bodySmall", tone: "secondary", text: "暂无空位提醒" }));
-    return /* @__PURE__ */ __h(Tile, { level: free.length ? "attention" : "calm" }, w === 1 ? /* @__PURE__ */ __h(Stat, { label: free.length ? "有空位" : "空位提醒", value: free.length || list.length }) : /* @__PURE__ */ __h(List, { items: list, more: (n) => `另有 ${n} 项` }, (x) => /* @__PURE__ */ __h(Line, { $lazy: __LZ0, title: __lazy(x, "roomName"), meta: when(x), value: x.state === "free" ? "有空位" : null })));
+    return /* @__PURE__ */ __h(Tile, { $lazy: __LZ0, level: __lazy(() => free.length ? "attention" : "calm") }, w === 1 ? /* @__PURE__ */ __h(Stat, { $lazy: __LZ1, label: __lazy(() => free.length ? "有空位" : "空位提醒"), value: __lazy(() => free.length || list.length) }) : /* @__PURE__ */ __h(List, { items: list, more: (n) => `另有 ${n} 项` }, (x) => /* @__PURE__ */ __h(Line, { $lazy: __LZ2, title: __lazy(x, "roomName"), meta: when(x), value: __lazy(() => x.state === "free" ? "有空位" : null) })));
   });
   var watching = view(
     () => active().map(({ roomName, date, start, end, state: state2 }) => ({ room: roomName, date, start, end, free: state2 === "free" })),
@@ -942,17 +946,17 @@ var __app = (() => {
         actions: [{ icon: "add", label: "添加空位提醒", to: Rooms }],
         onRefresh: __memo("App.tsx:4", [mine], () => (mine.reload(), runNow()))
       },
-      status.note && /* @__PURE__ */ __h(Message, { $lazy: __LZ1, kind: "info", text: __lazy(status, "note") }),
-      status.error && /* @__PURE__ */ __h(Message, { $lazy: __LZ2, kind: "error", text: __lazy(status, "error"), actionLabel: "重试", onAction: runNow }),
-      /* @__PURE__ */ __h(Section, { title: "空位提醒", empty: list.length ? void 0 : "暂无空位提醒" }, list.map(__memo("App.tsx:7", [], (w) => /* @__PURE__ */ __h(
+      status.note && /* @__PURE__ */ __h(Message, { $lazy: __LZ3, kind: "info", text: __lazy(status, "note") }),
+      status.error && /* @__PURE__ */ __h(Message, { $lazy: __LZ4, kind: "error", text: __lazy(status, "error"), actionLabel: "重试", onAction: runNow }),
+      /* @__PURE__ */ __h(Section, { $lazy: __LZ5, title: "空位提醒", empty: __lazy(() => list.length ? void 0 : "暂无空位提醒") }, list.map(__memo("App.tsx:7", [], (w) => /* @__PURE__ */ __h(
         Row,
         {
-          $lazy: __LZ3,
+          $lazy: __LZ6,
           key: w.id,
           title: __lazy(w, "roomName"),
           meta: [when(w), w.building],
-          value: w.state === "free" ? "预约" : "已满",
-          valueTone: w.state === "free" ? "positive" : "tertiary",
+          value: __lazy(() => w.state === "free" ? "预约" : "已满"),
+          valueTone: __lazy(() => w.state === "free" ? "positive" : "tertiary"),
           onPress: w.state === "free" ? __memo("App.tsx:5", [w], () => book(w)) : void 0,
           swipe: [{ label: "删除", icon: "delete", tone: "accent", onPress: __memo("App.tsx:6", [w], () => remove(w)) }]
         }
@@ -961,16 +965,16 @@ var __app = (() => {
       /* @__PURE__ */ __h(Section, { title: "已预约" }, booked().map(__memo("App.tsx:10", [], (w) => /* @__PURE__ */ __h(
         Row,
         {
-          $lazy: __LZ4,
+          $lazy: __LZ7,
           key: w.id,
           title: __lazy(w, "roomName"),
           meta: [when(w), w.building],
-          value: w.needsForm ? "待提交申请表" : void 0,
+          value: __lazy(() => w.needsForm ? "待提交申请表" : void 0),
           valueTone: "warning",
           onPress: w.needsForm && w.formId ? __memo("App.tsx:8", [w], () => openPage("spaces.application", { room: w.room, id: w.formId })) : void 0,
           swipe: [{ label: "移除", tone: "secondary", onPress: __memo("App.tsx:9", [w], () => remove(w)) }]
         }
-      ))), upcoming.map(__memo("App.tsx:11", [], (b) => /* @__PURE__ */ __h(Row, { $lazy: __LZ5, key: "m" + b.id, title: __lazy(b, "name"), meta: __lazy(b, "text"), value: __lazy(b, "status") }))))
+      ))), upcoming.map(__memo("App.tsx:11", [], (b) => /* @__PURE__ */ __h(Row, { $lazy: __LZ8, key: "m" + b.id, title: __lazy(b, "name"), meta: __lazy(b, "text"), value: __lazy(b, "status") }))))
     );
   }
   var DISCUSSION = "小型研讨室";
@@ -983,10 +987,10 @@ var __app = (() => {
       return [...new Set(shown.map(__memo("App.tsx:14", [], (r) => r.building)))].map(__memo("App.tsx:18", [shown, kind], (b) => /* @__PURE__ */ __h(Section, { key: b, title: b }, shown.filter(__memo("App.tsx:15", [b], (r) => r.building === b)).map(__memo("App.tsx:17", [kind], (r) => /* @__PURE__ */ __h(
         Row,
         {
-          $lazy: __LZ6,
+          $lazy: __LZ9,
           key: r.id,
           title: __lazy(r, "name"),
-          meta: [kind === "all" ? r.category : null, `${r.capacity} 人`],
+          meta: __lazy(() => [kind === "all" ? r.category : null, `${r.capacity} 人`]),
           onPress: __memo("App.tsx:16", [r], () => open(Times, { room: r }))
         }
       ))))));
@@ -994,7 +998,7 @@ var __app = (() => {
   }
   function Times({ room }) {
     const slots = resource(() => spaces.slots(room.id, { days: 7 }), "App.tsx:182:17");
-    return /* @__PURE__ */ __h(Page, { title: room.name, onRefresh: slots.reload }, /* @__PURE__ */ __h(Loaded, { value: slots }, __memo("App.tsx:20", [room, slots], (list) => /* @__PURE__ */ __h(Pick, { $lazy: __LZ7, room, slots: list, reload: __lazy(slots, "reload") }))));
+    return /* @__PURE__ */ __h(Page, { title: room.name, onRefresh: slots.reload }, /* @__PURE__ */ __h(Loaded, { value: slots }, __memo("App.tsx:20", [room, slots], (list) => /* @__PURE__ */ __h(Pick, { $lazy: __LZ10, room, slots: list, reload: __lazy(slots, "reload") }))));
   }
   function Pick({ room, slots, reload }) {
     const ui = state({ date: null, picked: [], busy: false }, "App.tsx:191:14");
@@ -1045,14 +1049,15 @@ var __app = (() => {
     return /* @__PURE__ */ __h(__Fragment, null, /* @__PURE__ */ __h(Chips, { value: date, onChange: pickDate, options: dates.map(__memo("App.tsx:34", [], (d) => ({ value: d, label: dayLabel(d) }))) }), /* @__PURE__ */ __h(Section, { empty: "当天暂无可选时段" }, day.map(__memo("App.tsx:36", [label2, picked, toggle], (s2) => /* @__PURE__ */ __h(
       Row,
       {
+        $lazy: __LZ11,
         key: s2.time,
-        title: `${s2.start}–${s2.end}`,
+        title: __lazy(() => `${s2.start}–${s2.end}`),
         value: label2(s2),
-        valueTone: s2.free ? "positive" : "tertiary",
-        selected: picked.includes(s2.time),
+        valueTone: __lazy(() => s2.free ? "positive" : "tertiary"),
+        selected: __lazy(() => picked.includes(s2.time)),
         onPress: __memo("App.tsx:35", [toggle, s2], () => toggle(s2.time))
       }
-    )))), chosen.length > 0 && !ok && /* @__PURE__ */ __h(Message, { kind: "info", text: "请选择连续的时段" }), ok && /* @__PURE__ */ __h(Stack, { gap: "s" }, free ? /* @__PURE__ */ __h(Button, { $lazy: __LZ8, primary: true, busy: __lazy(ui, "busy"), onPress: bookNow }, "预约") : /* @__PURE__ */ __h(Button, { primary: true, onPress: watch }, "有空位时提醒")));
+    )))), chosen.length > 0 && !ok && /* @__PURE__ */ __h(Message, { kind: "info", text: "请选择连续的时段" }), ok && /* @__PURE__ */ __h(Stack, { gap: "s" }, free ? /* @__PURE__ */ __h(Button, { $lazy: __LZ12, primary: true, busy: __lazy(ui, "busy"), onPress: bookNow }, "预约") : /* @__PURE__ */ __h(Button, { primary: true, onPress: watch }, "有空位时提醒")));
   }
   return __toCommonJS(App_exports);
 })();

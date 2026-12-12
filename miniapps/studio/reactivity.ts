@@ -5,15 +5,41 @@
 //   1. 组件里的函数按捕获的变量缓存：`() => toggle(it.id)` → `__memo("App.tsx:3", [it], () => toggle(it.id))`。
 //      代码相同、捕获的值相同，两个函数行为就相同，运行时交回上次那个，子组件的参数比较才能相等。
 //      捕获的变量在声明以外被重新赋值过、函数里用了 this/arguments 的不包。
-//   2. 传给组件的纯路径读取推迟到子组件里读：`<Row done={it.done}>` → `<Row $lazy={__LZ0} done={__lazy(it, "done")}>`。
-//      只认没有副作用的路径（a.b、a?.b、a[i]、a['x']），起点是声明过、没被重新赋值的变量。起点不是响应式
-//      数据时运行时比较前会读出值来比，所以结果总是对的，只是省不了事。带展开属性（{...x}）的元素不处理。
+//   2. 传给组件的、没有副作用的属性推迟到子组件里读：纯路径 `<Row done={it.done}>` →
+//      `<Row $lazy={__LZ0} done={__lazy(it, "done")}>`（起点+路径，最省）；别的没有副作用的表达式
+//      （运算、三元、模板字符串、toFixed 这类内置方法）→ `__lazy(() => (表达式))`。调用应用自己的函数、
+//      赋值、new 的不推迟。运行时比较时把值算出来比（不记依赖），所以结果总是对的。带展开属性的元素不处理。
 //   3. state / computed / resource / effect 调用处加上位置（最后一个参数，以 \u0001 开头），组件重跑时
 //      按位置认回同一个状态，写在 if、循环里也认得准。
 //
 // 插入的文字都在原来那一行里，行号不变（报错位置照样对得上）。
 import { parse } from 'sucrase/dist/parser/index.js';
 import { TokenType as tt } from 'sucrase/dist/parser/tokenizer/types.js';
+
+// 推迟读取时认作没有副作用的记号、内置函数和方法。
+const PURE_TOKENS = new Set<number>([
+  tt.num, tt.bigint, tt.string, tt.regexp, tt.name, tt.bracketL, tt.bracketR, tt.parenL, tt.parenR, tt.comma,
+  tt.colon, tt.dot, tt.question, tt.questionDot, tt.template, tt.backQuote, tt.dollarBraceL, tt.braceR, tt.bang,
+  tt.tilde, tt.nullishCoalescing, tt.logicalOR, tt.logicalAND, tt.bitwiseOR, tt.bitwiseXOR, tt.bitwiseAND,
+  tt.equality, tt.lessThan, tt.greaterThan, tt.relationalOrEqual, tt.bitShiftL, tt.bitShiftR, tt.plus, tt.minus,
+  tt.modulo, tt.star, tt.slash, tt.exponent, tt._null, tt._true, tt._false, tt._typeof, tt._in, tt._instanceof,
+  tt._as, tt.nonNullAssertion,
+]);
+const GLOBALS = new Set(['Math', 'String', 'Number', 'Boolean', 'JSON', 'Object', 'Array', 'undefined', 'NaN', 'Infinity',
+  'parseInt', 'parseFloat', 'isNaN', 'isFinite']);
+const PURE_FUNCTIONS = new Set(['String', 'Number', 'Boolean', 'parseInt', 'parseFloat', 'isNaN', 'isFinite']);
+const PURE_METHODS = new Set([
+  // 数字、字符串
+  'toFixed', 'toString', 'toPrecision', 'padStart', 'padEnd', 'trim', 'trimStart', 'trimEnd', 'toUpperCase',
+  'toLowerCase', 'startsWith', 'endsWith', 'charAt', 'substring', 'repeat', 'split', 'replace', 'replaceAll',
+  // 数组、字符串共有
+  'includes', 'indexOf', 'lastIndexOf', 'slice', 'join', 'at', 'concat',
+  // 日期
+  'getTime', 'getFullYear', 'getMonth', 'getDate', 'getDay', 'getHours', 'getMinutes', 'getSeconds', 'toISOString',
+  // Math、Object、JSON、Array、Number 上的
+  'round', 'floor', 'ceil', 'trunc', 'abs', 'min', 'max', 'sign', 'sqrt', 'pow', 'keys', 'values', 'entries',
+  'stringify', 'isArray', 'isInteger', 'isFinite',
+]);
 
 /** 加位置的函数名（从 rucgo 引入的）。 */
 const SITED = new Set(['state', 'computed', 'resource', 'effect']);
@@ -259,6 +285,39 @@ export function reactivity(src: string, file: string): ReactivityResult {
     return segs.length ? segs : null;
   };
 
+  // 没有副作用的表达式：读变量和字段、运算、比较、三元、模板字符串，调用只认下面这些内置的。
+  // 至少从一个声明过的变量（组件参数除外）读一次字段，用到的变量都没被重新赋值过。
+  const pureExpr = (from: number, to: number): boolean => {
+    let reads = 0;
+    for (let q = from; q < to; q++) {
+      const t = tokens[q];
+      if (t.isType) continue;
+      if (!PURE_TOKENS.has(t.type)) return false;
+      if (t.type === tt.parenL && q > from) {
+        const prev = tokens[q - 1];
+        if (prev.type === tt.bracketR || prev.type === tt.parenR || prev.type === tt.questionDot) return false;
+        if (prev.type === tt.name) {
+          const isMethod = tokens[q - 2]?.type === tt.dot || tokens[q - 2]?.type === tt.questionDot;
+          if (isMethod ? !PURE_METHODS.has(text(q - 1)) : !PURE_FUNCTIONS.has(text(q - 1)) || resolve(text(q - 1), q - 1)) {
+            return false;
+          }
+        }
+      }
+      if (t.type === tt.name && t.identifierRole === ACCESS) {
+        const d = resolve(text(q), q);
+        if (!d) {
+          if (!GLOBALS.has(text(q))) return false;
+          continue;
+        }
+        if (reassigned.has(d)) return false;
+        // 只有读到字段才可能读到响应式数据；单个变量、局部变量间的运算推迟了也省不了事。
+        const next = tokens[q + 1]?.type;
+        if (!componentParam(d) && (next === tt.dot || next === tt.questionDot || next === tt.bracketL)) reads++;
+      }
+    }
+    return reads > 0;
+  };
+
   if (jsx) {
     for (let i = 0; i < tokens.length; i++) {
       if (tokens[i].type !== tt.jsxTagStart) continue;
@@ -292,13 +351,23 @@ export function reactivity(src: string, file: string): ReactivityResult {
         j = k;
         if (attr === 'key' || attr === 'children' || attr === 'ref' || /^on[A-Z]/.test(attr)) continue;
         const root = tokens[from];
-        if (!root || root.type !== tt.name || root.identifierRole !== ACCESS || to - from < 3) continue;
-        const decl = resolve(text(from), from);
-        if (!decl || reassigned.has(decl)) continue;
+        const decl = root?.type === tt.name && root.identifierRole === ACCESS ? resolve(text(from), from) : null;
         // 组件自己的参数是父组件交来的普通对象，推迟了也省不了事。
-        if (componentParam(decl)) continue;
-        const segs = pathSegs(from, to);
-        if (!segs) continue;
+        const pathOk = !!decl && !reassigned.has(decl) && !componentParam(decl) && to - from >= 3;
+        const segs = pathOk ? pathSegs(from, to) : null;
+        if (!segs) {
+          // 不是纯路径：没有副作用的表达式包成函数，到子组件里再算。
+          if (!pureExpr(from, to)) continue;
+          edits.push({
+            at: tokens[from].start,
+            del: tokens[to - 1].end - tokens[from].start,
+            text: `__lazy(() => (${src.slice(tokens[from].start, tokens[to - 1].end)}))`,
+            order: 0,
+          });
+          names.push(attr);
+          lazy++;
+          continue;
+        }
         let dynOk = true;
         for (let q = from + 1; q < to; q++) {
           if (tokens[q].type === tt.name && tokens[q].identifierRole === ACCESS) {

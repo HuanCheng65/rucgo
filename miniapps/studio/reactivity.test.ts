@@ -127,3 +127,22 @@ const Card = ({ it }: { it: { a: number } }) => <Row v={it.a} />;`);
   assert.equal(r.lazy, 1);
   assert.match(r.code, /w=\{__lazy\(q, "a"\)\}/);
 });
+
+test('没有副作用的表达式包成函数推迟，调用应用自己的函数的不推迟', () => {
+  const r = run(`import { state } from 'rucgo';
+const fmt = (n: number) => n + ' 元';
+export function App() {
+  const s = state({ items: [{ done: false, amount: 1.5, tags: ['a'] }] });
+  return <Page>{s.items.map((it) => (
+    <Row label={it.done ? '已取' : '待取'} value={\`\${it.amount.toFixed(2)} 元\`} tags={it.tags.join('、')}
+      big={Math.round(it.amount) > 1} f={fmt(it.amount)} n={it.done as boolean} />
+  ))}</Page>;
+}`);
+  assert.match(r.code, /label=\{__lazy\(\(\) => \(it\.done \? '已取' : '待取'\)\)\}/);
+  assert.match(r.code, /value=\{__lazy\(\(\) => \(`\$\{it\.amount\.toFixed\(2\)\} 元`\)\)\}/);
+  assert.match(r.code, /tags=\{__lazy\(\(\) => \(it\.tags\.join\('、'\)\)\)\}/);
+  assert.match(r.code, /big=\{__lazy\(\(\) => \(Math\.round\(it\.amount\) > 1\)\)\}/);
+  assert.match(r.code, /f=\{fmt\(it\.amount\)\}/);
+  assert.match(r.code, /n=\{__lazy\(\(\) => \(it\.done as boolean\)\)\}/);
+  compiles(r.code);
+});

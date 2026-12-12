@@ -805,9 +805,14 @@ var __app = (() => {
   // examples/week/App.tsx
   var __LZ0 = ["h"];
   var __LZ1 = ["x2"];
-  var __LZ2 = ["course", "name"];
-  var __LZ3 = ["text"];
-  var __LZ4 = ["title"];
+  var __LZ2 = ["text"];
+  var __LZ3 = ["course", "name"];
+  var __LZ4 = ["text"];
+  var __LZ5 = ["title"];
+  var __LZ6 = ["value"];
+  var __LZ7 = ["value"];
+  var __LZ8 = ["value"];
+  var __LZ9 = ["value"];
   var WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"];
   var HEAD = 40;
   var SIDE = 36;
@@ -861,10 +866,11 @@ var __app = (() => {
           /* @__PURE__ */ __h(
             Label,
             {
+              $lazy: __LZ2,
               x: x(d) + col / 2,
               y: 22,
               align: "center",
-              text: `${date.getMonth() + 1}/${date.getDate()}`,
+              text: __lazy(() => `${date.getMonth() + 1}/${date.getDate()}`),
               role: "labelSmall",
               tone: isToday ? "accent" : "tertiary",
               numeric: true
@@ -889,7 +895,7 @@ var __app = (() => {
       shapes.push(/* @__PURE__ */ __h(Rect, { x: left, y: top, w, h: h2, radius: "inner", tone: "accent", opacity: 0.14, onPress: press2 }));
       const nameLines = Math.max(1, Math.floor((h2 - 24) / 16));
       shapes.push(
-        /* @__PURE__ */ __h(Label, { $lazy: __LZ3, x: left + 7, y: top + 5, text: __lazy(b, __LZ2), role: "labelMedium", bold: true, maxWidth: w - 10, maxLines: nameLines })
+        /* @__PURE__ */ __h(Label, { $lazy: __LZ4, x: left + 7, y: top + 5, text: __lazy(b, __LZ3), role: "labelMedium", bold: true, maxWidth: w - 10, maxLines: nameLines })
       );
       if (h2 >= 64) {
         shapes.push(
@@ -907,7 +913,7 @@ var __app = (() => {
   }
   function Detail({ block }) {
     const { course, meeting } = block;
-    return /* @__PURE__ */ __h(Page, { $lazy: __LZ4, title: __lazy(course, "name") }, /* @__PURE__ */ __h(Section, null, /* @__PURE__ */ __h(Row, { title: "时间", value: `周${WEEKDAYS[meeting.weekday - 1]} ${meeting.start}–${meeting.end}` }), /* @__PURE__ */ __h(Row, { title: "节次", value: `第 ${meeting.fromPeriod}–${meeting.toPeriod} 节` }), /* @__PURE__ */ __h(Row, { title: "教室", value: meeting.room || "未安排" }), /* @__PURE__ */ __h(Row, { title: "教师", value: course.teachers || "未知" }), /* @__PURE__ */ __h(Row, { title: "周次", value: weeksText(meeting.weeks) })));
+    return /* @__PURE__ */ __h(Page, { $lazy: __LZ5, title: __lazy(course, "name") }, /* @__PURE__ */ __h(Section, null, /* @__PURE__ */ __h(Row, { $lazy: __LZ6, title: "时间", value: __lazy(() => `周${WEEKDAYS[meeting.weekday - 1]} ${meeting.start}–${meeting.end}`) }), /* @__PURE__ */ __h(Row, { $lazy: __LZ7, title: "节次", value: __lazy(() => `第 ${meeting.fromPeriod}–${meeting.toPeriod} 节`) }), /* @__PURE__ */ __h(Row, { $lazy: __LZ8, title: "教室", value: __lazy(() => meeting.room || "未安排") }), /* @__PURE__ */ __h(Row, { $lazy: __LZ9, title: "教师", value: __lazy(() => course.teachers || "未知") }), /* @__PURE__ */ __h(Row, { title: "周次", value: weeksText(meeting.weeks) })));
   }
   function sameDay(a, b) {
     return !!a && a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();

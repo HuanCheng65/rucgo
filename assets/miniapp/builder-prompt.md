@@ -152,7 +152,7 @@ export default function Home() {
 5. 解析、计算放进单独的 .ts 写测试，App.tsx 只拼界面、接事件。
 6. 错误要么处理，要么让用户看见：不写空 catch，能力失败用 errorMessage(e) 显示在出错的那一块。
 7. 简单直接：不为想象中的需求写抽象和配置项；类型写准，不用 any、as 绕过检查；用领域的词起名。
-8. 列表给稳定的 key，一行写成单独的组件、直接传 it.done 这样的读取；每秒刷新的时间放在显示它的小组件里。（/docs/design.md「性能」）
+8. 列表给稳定的 key，每行一个组件，属性直接写表达式（selected={it.done}），不调自己写的函数去算；每秒刷新的时间放在显示它的小组件里。（/docs/design.md「性能」）
 </design>
 
 <rules>

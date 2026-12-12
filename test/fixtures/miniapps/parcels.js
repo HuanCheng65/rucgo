@@ -861,10 +861,12 @@ var __app = (() => {
   var __LZ2 = ["title", "meta"];
   var __LZ3 = ["text"];
   var __LZ4 = ["text"];
-  var __LZ5 = ["value"];
-  var __LZ6 = ["title", "meta"];
-  var __LZ7 = ["title"];
-  var __LZ8 = ["value"];
+  var __LZ5 = ["text"];
+  var __LZ6 = ["value"];
+  var __LZ7 = ["title", "meta"];
+  var __LZ8 = ["title", "meta"];
+  var __LZ9 = ["placeholder"];
+  var __LZ10 = ["value"];
   var parcels = stored("parcels", []);
   var settings = stored("settings", { remindAt: "18:00" });
   var stale = (p) => p.deadline ? days.since(p.deadline) > 1 : days.since(p.arrivedAt) > 7;
@@ -952,10 +954,10 @@ var __app = (() => {
       ui.copied = code;
     });
     const dueTone = __memo("App.tsx:2", [], (p) => p.deadline && days.from(p.deadline) <= 0 ? "warning" : "tertiary");
-    return /* @__PURE__ */ __h(Page, { title: "取快递", actions: [{ icon: "settings", label: "设置", to: Settings }] }, first && /* @__PURE__ */ __h(Box, { bg: "accent", radius: "card", pad: "l", onPress: __memo("App.tsx:3", [copy, first], () => copy(first.code)) }, /* @__PURE__ */ __h(Stack, { dir: "row", justify: "between" }, /* @__PURE__ */ __h(Text, { role: "labelMedium", text: days.due(first.deadline) ?? "待取" }), /* @__PURE__ */ __h(Text, { role: "labelMedium", text: ui.copied === first.code ? "已复制" : null })), /* @__PURE__ */ __h(Text, { $lazy: __LZ3, role: "displaySmall", numeric: true, text: __lazy(first, "code") }), /* @__PURE__ */ __h(Text, { $lazy: __LZ4, role: "bodySmall", text: __lazy(first, "station") })), /* @__PURE__ */ __h(
+    return /* @__PURE__ */ __h(Page, { title: "取快递", actions: [{ icon: "settings", label: "设置", to: Settings }] }, first && /* @__PURE__ */ __h(Box, { bg: "accent", radius: "card", pad: "l", onPress: __memo("App.tsx:3", [copy, first], () => copy(first.code)) }, /* @__PURE__ */ __h(Stack, { dir: "row", justify: "between" }, /* @__PURE__ */ __h(Text, { role: "labelMedium", text: days.due(first.deadline) ?? "待取" }), /* @__PURE__ */ __h(Text, { $lazy: __LZ3, role: "labelMedium", text: __lazy(() => ui.copied === first.code ? "已复制" : null) })), /* @__PURE__ */ __h(Text, { $lazy: __LZ4, role: "displaySmall", numeric: true, text: __lazy(first, "code") }), /* @__PURE__ */ __h(Text, { $lazy: __LZ5, role: "bodySmall", text: __lazy(first, "station") })), /* @__PURE__ */ __h(
       Chips,
       {
-        $lazy: __LZ5,
+        $lazy: __LZ6,
         value: __lazy(ui, "tab"),
         onChange: __memo("App.tsx:4", [ui], (v) => ui.tab = v),
         options: { todo: todo.length ? `待取 ${todo.length}` : "待取", history: "历史" }
@@ -963,7 +965,7 @@ var __app = (() => {
     ), ui.tab === "todo" ? /* @__PURE__ */ __h(Section, { empty: first ? void 0 : "暂无待取快递" }, rest.map(__memo("App.tsx:7", [dueTone, copy], (p) => /* @__PURE__ */ __h(
       Row,
       {
-        $lazy: __LZ6,
+        $lazy: __LZ7,
         key: p.id,
         title: __lazy(p, "code"),
         meta: __lazy(p, "station"),
@@ -975,20 +977,20 @@ var __app = (() => {
     )))) : /* @__PURE__ */ __h(Section, { empty: "暂无记录" }, history().slice(0, 30).map(__memo("App.tsx:11", [copy], (p) => /* @__PURE__ */ __h(
       Row,
       {
-        $lazy: __LZ7,
+        $lazy: __LZ8,
         key: p.id,
         title: __lazy(p, "code"),
-        meta: [p.station, p.status === "done" ? "已取" : "未标记已取"],
+        meta: __lazy(() => [p.station, p.status === "done" ? "已取" : "未标记已取"]),
         onPress: __memo("App.tsx:8", [copy, p], () => copy(p.code)),
         swipe: [
           { label: "移回待取", tone: "secondary", onPress: __memo("App.tsx:9", [p], () => putBack(p)) },
           { label: "删除", icon: "delete", tone: "accent", onPress: __memo("App.tsx:10", [p], () => remove(p)) }
         ]
       }
-    )))), sms.error === "declined" && /* @__PURE__ */ __h(Message, { kind: "error", text: "未获得短信权限", detail: "可将取件短信粘贴到下方。" }), sms.error === "not_available" && /* @__PURE__ */ __h(Message, { kind: "empty", text: "此设备不支持读取短信" }), /* @__PURE__ */ __h(Section, null, /* @__PURE__ */ __h(Field, { label: "粘贴短信", type: "text", placeholder: ui.hint ?? "取件短信", onSubmit: paste })));
+    )))), sms.error === "declined" && /* @__PURE__ */ __h(Message, { kind: "error", text: "未获得短信权限", detail: "可将取件短信粘贴到下方。" }), sms.error === "not_available" && /* @__PURE__ */ __h(Message, { kind: "empty", text: "此设备不支持读取短信" }), /* @__PURE__ */ __h(Section, null, /* @__PURE__ */ __h(Field, { $lazy: __LZ9, label: "粘贴短信", type: "text", placeholder: __lazy(() => ui.hint ?? "取件短信"), onSubmit: paste })));
   }
   function Settings() {
-    return /* @__PURE__ */ __h(Page, { title: "设置" }, /* @__PURE__ */ __h(Section, null, /* @__PURE__ */ __h(Field, { $lazy: __LZ8, label: "截止当天提醒时间", type: "time", value: __lazy(settings, "remindAt"), onChange: __memo("App.tsx:12", [], (v) => settings.remindAt = v) })));
+    return /* @__PURE__ */ __h(Page, { title: "设置" }, /* @__PURE__ */ __h(Section, null, /* @__PURE__ */ __h(Field, { $lazy: __LZ10, label: "截止当天提醒时间", type: "time", value: __lazy(settings, "remindAt"), onChange: __memo("App.tsx:12", [], (v) => settings.remindAt = v) })));
   }
   return __toCommonJS(App_exports);
 })();
