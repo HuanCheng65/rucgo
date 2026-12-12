@@ -39,6 +39,7 @@
 - notify.schedule(key: string, at: Date, title: string, body?: string | undefined, actions?: NotifyButton[] | undefined, channel?: ChannelRef | undefined): Promise<void>
 - notify.cancel(key: string): Promise<void>
 - clipboard.write(text: string): Promise<void>
+- openPage(to: AppPage, params?: Record<string, unknown> | undefined): Promise<void>  // 打开 RUCGo 的一个页面（要声明 pages）
 - places.search(query: string, limit?: number | undefined): Promise<Place[]>
 spaces：成长空间（学生社区宿舍楼里的研讨室、活动室）
 - spaces.rooms(): Promise<Room[]>
@@ -75,7 +76,7 @@ hall：办事大厅
 - hall.search(keyword: string, limit?: number | undefined): Promise<{ id: number; name: string; departments: string[]; online: boolean; }[]>  // online 为 false 的只能线下或扫码办理
 - hall.applications(): Promise<{ id: number; name: string; ongoing: boolean; status: string; node: string | null; created: string; finished: string | null; }[]>
 repair：我提交过的报修
-- repair.tickets(): Promise<{ id: string; kind: 'network' | 'card' | 'billing'; formNo: string; state: 'processing' | 'done' | 'returned' | 'canceled'; created: string; }[]>
+- repair.tickets(): Promise<{ id: string; kind: 'card' | 'network' | 'billing'; formNo: string; state: 'processing' | 'done' | 'returned' | 'canceled'; created: string; }[]>
 visitors：我替访客登记的入校预约（不含访客电话）
 - visitors.bookings(): Promise<{ id: string; name: string; purpose: string; start: string; end: string; status: string; campus: string; gates: string; }[]>
 notices：门户通知公告

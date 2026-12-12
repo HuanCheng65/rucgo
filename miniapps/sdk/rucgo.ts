@@ -12,6 +12,7 @@
 //   useNow(1)                         此刻的时间，每 1 秒刷新一次界面（倒计时、计时）
 //   setTimeout / setInterval          应用开着时才走；应用关着时到点的事用带 at 的通知
 //   export default function Home()   首页；其他页面也是组件，open(Settings) 打开
+//   openPage('timetable')            打开 RUCGo 自己的页面（课表、成绩、要交的申请表……）
 //
 // 底下的能力（store、notify、sms、clipboard、places、spaces 和学校数据）也可以直接调，都返回 Promise。失败时
 // 拒绝，错误带 code：not_signed_in、not_available、school_error、declined、denied、limited、
@@ -178,6 +179,24 @@ export const notify = {
 export const clipboard = {
   write: (text: string): Promise<void> => call('device.clipboard.write@1', { text }),
 };
+
+/** RUCGo 自己的页面（page.open 能开的）。 */
+export type AppPage =
+  | 'timetable' | 'grades' | 'exams' | 'evaluation' | 'courseSearch' | 'freeRooms' | 'creditProgress'
+  | 'card' | 'power' | 'netFee' | 'waterCode' | 'repair' | 'canteen'
+  | 'booking' | 'communitySpace' | 'sports' | 'reservations'
+  | 'notices' | 'news' | 'activities' | 'hall' | 'applications' | 'visitor' | 'fees' | 'income' | 'paycode'
+  | 'spaces.room' | 'spaces.application';
+
+/**
+ * 打开 RUCGo 的一个页面（要声明 pages）。只能在用户正看着这个应用时调，比如按钮的 onPress 里；
+ * 页面里的事由用户自己操作，应用替不了用户提交。
+ *   openPage('timetable', { week: 5 })                   课表第 5 周
+ *   openPage('spaces.room', { room })                    成长空间某间房的预约页
+ *   openPage('spaces.application', { room, id })         约好后要交的申请表（id 是 spaces.book 返回的）
+ */
+export const openPage = (to: AppPage, params?: Record<string, unknown>): Promise<void> =>
+  call('page.open@1', { to, params });
 
 export interface Place {
   id: string;

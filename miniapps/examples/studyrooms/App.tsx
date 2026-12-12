@@ -1,7 +1,7 @@
 // 研讨间：成长空间某间房的某个时段有空位时通知，点通知上的「预约」确认后预约。
 // 每 15 分钟去办事大厅看一次（App 没开着也看）；选时段时有空位的可以直接预约。
 import {
-  persisted, shared, channels, notifications, tile, every, runNow, view, s, spaces, open, back,
+  persisted, shared, channels, notifications, tile, every, runNow, view, s, spaces, open, back, openPage,
   useState, useEffect, useLoad, errorMessage, type Room, type Slot, type CapabilityError,
 } from 'rucgo';
 import { Page, Section, Row, Chips, Message, Button, Stack, Text, Tile, Stat, List, Line, Loaded } from 'rucgo/ui';
@@ -46,6 +46,7 @@ async function book(w: Watch) {
     }
     w.state = 'booked';
     w.needsForm = r.next === 'application';
+    if (r.next === 'application') w.formId = r.id;
   } catch (e) {
     if ((e as CapabilityError).code === 'declined') return;
     status.note = errorMessage(e);
@@ -140,6 +141,7 @@ export default function Home() {
         {booked().map((w) => (
           <Row key={w.id} title={w.roomName} meta={[when(w), w.building]} value={w.needsForm ? '待提交申请表' : undefined}
             valueTone="warning"
+            onPress={w.needsForm && w.formId ? () => openPage('spaces.application', { room: w.room, id: w.formId }) : undefined}
             swipe={[{ label: '移除', tone: 'secondary', onPress: () => remove(w) }]} />
         ))}
         {upcoming.map((b) => (

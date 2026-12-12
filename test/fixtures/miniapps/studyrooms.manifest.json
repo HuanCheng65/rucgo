@@ -8,7 +8,8 @@
     "notify",
     "tile",
     "spaces:read",
-    "spaces:book"
+    "spaces:book",
+    "pages"
   ],
   "uses": [],
   "channels": {

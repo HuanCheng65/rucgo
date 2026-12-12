@@ -17,6 +17,8 @@ export interface Watch {
   state: 'waiting' | 'free' | 'booked';
   /** 约到了还要交申请表。 */
   needsForm?: boolean;
+  /** 要交申请表时的预约号（spaces.book 返回的 id）。 */
+  formId?: number;
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
