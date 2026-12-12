@@ -50,16 +50,42 @@ class PromptParts {
   PromptParts withTurn(PromptSection section) => PromptParts(system: system, tools: tools, turn: [...turn, section]);
 }
 
-/// 组一问的提示。App 自带的提供（[BasePromptPlugin]），插件可以包。用户插件只能看，
-/// 不能改——改 Remi 的提示是高权限，要先过用户确认（还没做）。
-const agentPromptBuild = Method<PromptInput, PromptParts>(
-  'agent.prompt.build@1',
-  policy: ServicePolicy(
-    intercept: InterceptMode.full,
-    userIntercept: InterceptMode.full,
-    timeout: Duration(milliseconds: 500),
-  ),
+/// 一段对话的系统提示与工具。约定：同一段对话里逐字节不变，所以每段对话只算一次
+/// （见 [PromptCache]），插件写在这里的东西不会每一问都跑。
+const agentPromptSession = Method<PromptInput, PromptParts>(
+  'agent.prompt.session@1',
+  policy: ServicePolicy(timeout: Duration(milliseconds: 500)),
 );
+
+/// 这一问要加的段，接在用户消息的 `<context>` 后面。每一问都跑。
+const agentPromptTurn = Method<PromptInput, List<PromptSection>>(
+  'agent.prompt.turn@1',
+  policy: ServicePolicy(timeout: Duration(milliseconds: 300)),
+);
+
+/// 按会话缓存 [agentPromptSession]：装、撤插件（[Kernel.generation] 变了）或换了输入才重算。
+class PromptCache {
+  (int, Map<String, String>, Object)? _key;
+  PromptParts? _parts;
+
+  Future<PromptParts> session(Kernel kernel, PromptInput input) async {
+    final key = (kernel.generation, input.features, input.directory);
+    final cached = _parts;
+    if (cached != null &&
+        _key != null &&
+        _key!.$1 == key.$1 &&
+        identical(_key!.$3, key.$3) &&
+        _sameMap(_key!.$2, key.$2)) {
+      return cached;
+    }
+    final parts = await kernel.call(agentPromptSession, input);
+    _key = key;
+    return _parts = parts;
+  }
+
+  static bool _sameMap(Map<String, String> a, Map<String, String> b) =>
+      a.length == b.length && a.entries.every((e) => b[e.key] == e.value);
+}
 
 /// 内置的提示：现在的系统提示与工具，去掉记忆那几样（记忆改由 [MemoryPlugin] 加）。
 class BasePromptPlugin extends Plugin {
@@ -72,19 +98,20 @@ class BasePromptPlugin extends Plugin {
   @override
   void setup(PluginScope scope) {
     scope.provide(
-      agentPromptBuild,
+      agentPromptSession,
       (input) => PromptParts(
         system: [for (final s in systemSections(features: input.features)) PromptSection(s.id, s.text)],
         tools: assistantTools(memory: false, directory: input.directory),
       ),
     );
+    scope.provide(agentPromptTurn, (_) => const <PromptSection>[]);
   }
 }
 
-/// [agentPromptBuild] 在 JS 插件那边的样子：系统提示与这一问的段都能改，工具只能按
+/// [agentPromptSession] 在 JS 插件那边的样子：系统提示与这一问的段都能改，工具只能按
 /// 名字删减、换顺序，加不了（JS 插件要加工具走工具服务，还没做）。
-final agentPromptBuildJs = JsCodec<PromptInput, PromptParts>(
-  method: agentPromptBuild,
+final agentPromptSessionJs = JsCodec<PromptInput, PromptParts>(
+  method: agentPromptSession,
   encodeArgs: (i) => {'now': i.now.toIso8601String(), 'features': i.features},
   decodeArgs: (_, original) => original,
   encodeResult: (p) => {
@@ -106,7 +133,19 @@ final agentPromptBuildJs = JsCodec<PromptInput, PromptParts>(
     return PromptParts(
       system: sections('system'),
       tools: [for (final n in (m['tools'] as List<dynamic>).cast<String>()) ?byName[n]],
-      turn: sections('turn'),
     );
   },
+);
+
+final agentPromptTurnJs = JsCodec<PromptInput, List<PromptSection>>(
+  method: agentPromptTurn,
+  encodeArgs: (i) => {'now': i.now.toIso8601String(), 'features': i.features},
+  decodeArgs: (_, original) => original,
+  encodeResult: (l) => [
+    for (final s in l) {'id': s.id, 'text': s.text},
+  ],
+  decodeResult: (json, _) => [
+    for (final s in (json! as List<dynamic>).cast<Map<String, dynamic>>())
+      PromptSection(s['id'] as String, s['text'] as String),
+  ],
 );

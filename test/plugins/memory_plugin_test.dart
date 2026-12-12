@@ -12,8 +12,11 @@ void main() {
   final now = DateTime(2026, 12, 12, 9);
   const features = {'gym': '场馆预约'};
 
-  Future<PromptParts> build(Kernel k) =>
-      k.call(agentPromptBuild, PromptInput(directory: directory, now: now, features: features));
+  final input = PromptInput(directory: directory, now: now, features: features);
+  Future<PromptParts> build(Kernel k) async {
+    final s = await k.call(agentPromptSession, input);
+    return PromptParts(system: s.system, tools: s.tools, turn: await k.call(agentPromptTurn, input));
+  }
 
   test('装上记忆插件和停用它，提示与原来两份逐字节相同', () async {
     final store = InMemoryMemoryStore();

@@ -1582,6 +1582,9 @@ class AssistantChat extends Notifier<ChatState> {
     }
   }
 
+  /// 这段对话的系统提示与工具，装撤插件前不重算（见 [PromptCache]）。
+  final _promptCache = PromptCache();
+
   Stream<AgentEvent> _ask(
     String question,
     String? answering,
@@ -1675,9 +1678,9 @@ class AssistantChat extends Notifier<ChatState> {
     _unreported.clear();
     final directory = await ref.read(siteDirectoryProvider.future);
     // 系统提示、工具、这一问要加的段，由插件内核组（任务对话照旧用 [taskPrompt]）。
-    final PromptParts? parts = task == null
-        ? await kernel.call(agentPromptBuild, PromptInput(directory: directory, now: now, features: features))
-        : null;
+    final input = PromptInput(directory: directory, now: now, features: features);
+    final PromptParts? parts = task == null ? await _promptCache.session(kernel, input) : null;
+    final List<PromptSection> turnBlocks = task == null ? await kernel.call(agentPromptTurn, input) : const [];
     final ChatMessage message;
     if (answering != null) {
       message = ChatMessage.tool(
@@ -1700,7 +1703,7 @@ class AssistantChat extends Notifier<ChatState> {
           text: question,
           term: term,
           places: places,
-          blocks: [for (final b in parts?.turn ?? const <PromptSection>[]) b.text]));
+          blocks: [for (final b in turnBlocks) b.text]));
     }
     // 这条消息定下来就不再改：下一问时它是前缀的一部分。问题在结果补上的同时算答了：
     // 在那之前出错（设置不全），问题还留着，下一句话还是回答它。

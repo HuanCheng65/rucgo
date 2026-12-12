@@ -137,11 +137,29 @@ class _Provider {
 }
 
 class _Layer {
-  _Layer(this.plugin, this.fn, this.mode);
+  _Layer(this.plugin, this.fn, this.mode, {this.group, this.member});
 
   final Plugin plugin;
-  final Function fn;
+  final Function? fn;
   final InterceptMode mode;
+  final LayerGroup? group;
+  final Object? member;
+}
+
+/// 能把相邻几层一次办完的宿主（JS 插件共用的 isolate）：内核把连着的、属于同一个
+/// [LayerGroup] 的几层交给它一起跑，跨 isolate 只走一趟。
+abstract class LayerGroup {
+  /// 按顺序（外层在前）跑完 [members]，最里面调 [next]。[failed] 报告哪一层出了错
+  /// （那一层当不存在，由宿主自己跳过）。返回最外层的结果。
+  Future<Object?> runGroup(
+    List<Object?> members,
+    Object? args,
+    Future<Object?> Function(Object? args) next,
+    void Function(Object? member, Object error) failed,
+  );
+
+  /// 整组超时：宿主该重启引擎（卡住的 JS 要等到引擎自己中断才停）。
+  void onTimeout();
 }
 
 class _Listener {
@@ -178,6 +196,24 @@ class PluginScope {
     _undo.add(() => layers.remove(layer));
   }
 
+  /// 只改结果：内核先往里走完，再把结果交给插件。
+  void after<A, R>(Method<A, R> method, FutureOr<R> Function(R result, A args) fn) =>
+      intercept<A, R>(method, (a, next) async => fn(await next(a), a));
+
+  /// 只改参数：插件改完参数，内核往里走。
+  void before<A, R>(Method<A, R> method, FutureOr<A> Function(A args) fn) =>
+      intercept<A, R>(method, (a, next) async => next(await fn(a)));
+
+  /// 宿主用：登记一层由 [group] 统一执行的拦截（见 [LayerGroup]）。
+  void interceptInGroup<A, R>(Method<A, R> method, LayerGroup group, Object? member) {
+    final mode = method.policy.modeFor(plugin.trust);
+    if (mode == InterceptMode.none) throw PolicyError('${plugin.id} 不能包 ${method.name}');
+    final layer = _Layer(plugin, null, mode, group: group, member: member);
+    final layers = _kernel._layers.putIfAbsent(method.name, () => []);
+    layers.add(layer);
+    _undo.add(() => layers.remove(layer));
+  }
+
   void on<E>(Event<E> event, FutureOr<void> Function(E event) listener) {
     final l = _Listener(plugin, listener);
     final list = _kernel._listeners.putIfAbsent(event.name, () => []);
@@ -206,6 +242,10 @@ class Kernel {
 
   bool isActive(String pluginId) => _scopes.containsKey(pluginId);
 
+  /// 每装、撤一个插件加一。按会话缓存的东西（系统提示、工具）以它判断要不要重算。
+  int get generation => _generation;
+  var _generation = 0;
+
   Iterable<String> get active => _scopes.keys;
 
   Future<void> install(Plugin plugin) async {
@@ -221,11 +261,13 @@ class Kernel {
     }
     _scopes[plugin.id] = scope;
     _errors[plugin.id] = 0;
+    _generation++;
   }
 
   Future<void> uninstall(String pluginId) async {
     final scope = _scopes.remove(pluginId);
     if (scope == null) return;
+    _generation++;
     for (final undo in scope._undo.reversed) {
       undo();
     }
@@ -269,6 +311,7 @@ class Kernel {
         return r;
       }
       final layer = layers[i];
+      if (layer.group != null) return _runGroup<A, R>(method, layers, i, a, run, trace);
       final dynamic fn = layer.fn;
       // 时限只算插件自己花的时间：往里走（next）的那段不算，免得慢的内层拖得外层全超时。
       final budget = _Budget(method.policy.timeout, timed: layer.plugin.trust != Trust.builtin);
@@ -314,6 +357,77 @@ class Kernel {
     }
 
     return run(0, args);
+  }
+
+  /// 从第 [i] 层起，连着属于同一组的几层一起交给宿主。
+  Future<R> _runGroup<A, R>(
+    Method<A, R> method,
+    List<_Layer> layers,
+    int i,
+    A a,
+    Future<R> Function(int i, A a) run,
+    CallTrace trace,
+  ) async {
+    final group = layers[i].group!;
+    var j = i + 1;
+    while (j < layers.length && identical(layers[j].group, group)) {
+      j++;
+    }
+    final members = layers.sublist(i, j);
+    final mode = members.first.mode;
+    final names = members.map((l) => l.plugin.id).join('+');
+    final budget = _Budget(method.policy.timeout * members.length, timed: true);
+    Future<R>? inner;
+    A? innerArgs;
+    Future<Object?> next(Object? nextArgs) {
+      if (inner != null) return inner!;
+      final passed = mode == InterceptMode.full ? nextArgs as A : a;
+      innerArgs = passed;
+      budget.pause();
+      return inner = run(j, passed).whenComplete(budget.resume);
+    }
+
+    final bad = <_Layer>{};
+    void failed(Object? member, Object error) {
+      for (final l in members) {
+        if (identical(l.member, member)) {
+          bad.add(l);
+          _failed(l.plugin, error);
+        }
+      }
+    }
+
+    final R r;
+    try {
+      r = await budget.guard(group.runGroup([for (final l in members) l.member], a, next, failed)) as R;
+    } on Blocked catch (b) {
+      if (inner != null && await _innerFailed(inner!)) rethrow;
+      trace.steps.add(TraceStep(names, budget.spentMicros, 'blocked: ${b.reason}'));
+      if (mode == InterceptMode.observe) return next(a) as Future<R>;
+      rethrow;
+    } on TimeoutException {
+      trace.steps.add(TraceStep(names, budget.spentMicros, 'timeout'));
+      group.onTimeout();
+      for (final l in members) {
+        _failed(l.plugin, TimeoutException('$method 超时'));
+      }
+      return await next(innerArgs ?? a) as R;
+    } on Object catch (e) {
+      if (inner != null && await _innerFailed(inner!)) rethrow;
+      trace.steps.add(TraceStep(names, budget.spentMicros, 'error: $e'));
+      for (final l in members) {
+        _failed(l.plugin, e);
+      }
+      return await next(innerArgs ?? a) as R;
+    }
+    trace.steps.add(
+      TraceStep(names, budget.spentMicros, bad.isEmpty ? 'ok' : 'error: ${bad.map((l) => l.plugin.id).join('+')}'),
+    );
+    for (final l in members) {
+      if (!bad.contains(l)) _succeeded(l.plugin);
+    }
+    if (mode == InterceptMode.full) return r;
+    return await next(a) as R;
   }
 
   Future<bool> _innerFailed(Future<Object?> inner) async {

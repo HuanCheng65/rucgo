@@ -1,5 +1,5 @@
 /// 记忆做成内置插件（技术验证）：内核不知道「记忆」是什么，这个插件包住
-/// [agentPromptBuild]，往系统提示里插两段说明、加四个工具，每一问在用户消息里放
+/// [agentPromptSession]，往系统提示里插两段说明、加四个工具；包住 [agentPromptTurn]，每一问在用户消息里放
 /// 「关于你」索引。关掉「使用记忆」就是停用这个插件，提示回到不带记忆的那一份。
 library;
 
@@ -40,10 +40,9 @@ class MemoryPlugin extends Plugin {
 
   @override
   void setup(PluginScope scope) {
-    scope.intercept(agentPromptBuild, (input, next) async {
-      final parts = await next(input);
-      final index = memoryIndex(await store.all()) ?? '';
-      return parts
+    scope.after(
+      agentPromptSession,
+      (parts, _) => parts
           .insertAfter('input_head', const PromptSection('memory_input', memoryInputSection))
           .insertAfter('capabilities', const PromptSection('memory_use', memoryUseSection))
           .withTools([
@@ -51,8 +50,11 @@ class MemoryPlugin extends Plugin {
             MemorySearchTool(store: store),
             MemoryDeleteTool(store: store),
             ConversationSearchTool(log: log),
-          ])
-          .withTurn(PromptSection('memory', memoryBlock(index)));
-    });
+          ]),
+    );
+    scope.after(
+      agentPromptTurn,
+      (turn, _) async => [...turn, PromptSection('memory', memoryBlock(memoryIndex(await store.all()) ?? ''))],
+    );
   }
 }
