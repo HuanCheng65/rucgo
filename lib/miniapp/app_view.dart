@@ -91,6 +91,7 @@ class _MiniAppViewState extends State<MiniAppView> {
       root: () => host.root,
       build: _renderer.page,
       send: host.event,
+      base: () => mounted ? ModalRoute.of(context) : null,
     );
     host.addListener(_changed);
     if (widget.action case final action?) host.action(action);

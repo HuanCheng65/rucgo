@@ -15,6 +15,7 @@ import '../ui/hall/reserve_pages.dart';
 import '../ui/services/features.dart';
 import '../ui/timetable/timetable_page.dart';
 import 'apps.dart';
+import 'pages.dart';
 
 class MiniAppPages implements PageOpener {
   const MiniAppPages();
@@ -25,7 +26,7 @@ class MiniAppPages implements PageOpener {
     final route = app == null ? null : openMiniAppRoute(app.id);
     final navigator = route?.navigator;
     // 用户没在看这个应用（后台跑的、被别的页面盖住的）：不凭空弹页面。
-    if (route == null || !route.isCurrent || navigator == null || !navigator.mounted) {
+    if (route == null || !MiniPages.showing(route) || navigator == null || !navigator.mounted) {
       throw const CapabilityError(CapabilityError.denied, '只能在用户正看着这个应用时打开页面');
     }
     final context = navigator.context;
