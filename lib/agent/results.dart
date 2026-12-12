@@ -88,6 +88,8 @@ sealed class StepTopic {
       'courseSearch' => CourseSearchTopic(s('query')),
       'finance' => const FinanceTopic(),
       'crowd' => const CrowdTopic(),
+      'code' => CodeTopic(s('title')),
+      'findTools' => FindToolsTopic(s('query')),
       'external' => ExternalTopic(s('service')!, s('tool')!),
       'place' => PlaceSearchTopic(s('query')),
       'route' => RouteTopic(s('to'), TravelMode.values.byName(s('mode')!)),
@@ -221,6 +223,26 @@ class CrowdTopic extends StepTopic {
 
   @override
   Map<String, Object?> toJson() => {'k': 'crowd'};
+}
+
+/// run_code：模型写的一段代码，[title] 是它自己写的一句「在做什么」。
+class CodeTopic extends StepTopic {
+  const CodeTopic(this.title);
+
+  final String? title;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'code', 'title': ?title};
+}
+
+/// find_tools：查不在列表里的工具。
+class FindToolsTopic extends StepTopic {
+  const FindToolsTopic(this.query);
+
+  final String? query;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'findTools', 'query': ?query};
 }
 
 /// 调用户接进来的外部服务（MCP）的一个工具。

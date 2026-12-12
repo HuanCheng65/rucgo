@@ -2853,5 +2853,9 @@
   "developerModeAlready": "已处于开发者模式",
   "developerModeTapsLeft": "再点 {count} 次开启开发者模式",
   "developerModeFooter": "关闭后，「关于」页不再显示调试入口。",
-  "@developerModeTapsLeft": {"placeholders": {"count": {"type": "int"}}}
+  "@developerModeTapsLeft": {"placeholders": {"count": {"type": "int"}}},
+  "assistantStepCode": "运行代码",
+  "assistantStepFindTools": "查找可用的工具",
+  "assistantStepFindToolsFor": "查找工具：{query}",
+  "@assistantStepFindToolsFor": {"placeholders": {"query": {"type": "String"}}}
 }

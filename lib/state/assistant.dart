@@ -44,6 +44,8 @@ import '../agent/terms.dart' show CurrentTerm;
 import '../agent/tool.dart';
 import '../agent/tools/ask_user.dart';
 import '../agent/tools/format.dart' show two;
+import '../agent/code_mode.dart' show loadCodeRuntime;
+import '../agent/tool.dart';
 import '../agent/views.dart';
 import '../l10n/l10n.dart';
 import '../systems/portal/identity.dart' show StudyLevel;
@@ -623,6 +625,7 @@ class AssistantChat extends Notifier<ChatState> {
     final box = _box = ToolBox(
       tools,
       authorizer: authorizer,
+      codeRuntime: loadCodeRuntime,
       context: ToolContext(
         data: data,
         refs: _refs,

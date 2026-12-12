@@ -15,7 +15,9 @@ import 'assistant_data.dart';
 import 'authorization.dart';
 import 'hall_history.dart';
 import 'campus/session.dart';
+import '../capabilities/capability.dart' show CapabilityError;
 import 'chat.dart';
+import 'code_mode.dart';
 import 'chat_store.dart';
 import 'hall_filling.dart';
 import 'memory.dart';
@@ -489,6 +491,10 @@ class ToolRun {
   final bool ends;
 }
 
+/// 一次调用里又调了别的工具（run_code 里的 `tools.名字(...)`）：开始时 [run] 为空，做完时给出
+/// 结果。对话循环把它们当成普通的步骤报给界面，过程行上一步一行。
+typedef StepSink = void Function(ToolCall call, StepTopic topic, ToolRun? run);
+
 /// 对话循环（`AgentLoop`）用到的工具这一侧：有哪些工具、怎么执行、过程行上写什么、
 /// 哪个调用是在问用户。Remi 的 [ToolBox] 与写应用的工具各自实现它，共用同一个循环
 /// （压缩、重复调用保护、收尾）。
@@ -504,8 +510,9 @@ abstract interface class ToolHost {
   /// 过程行上的主题。
   StepTopic topic(ToolCall call);
 
-  /// 执行一次调用。出错也要变成发回模型的一句话，不抛出。
-  Future<ToolRun> run(ToolCall call, {Future<void>? cancelled});
+  /// 执行一次调用。出错也要变成发回模型的一句话，不抛出。其中又调了别的工具的，经
+  /// [steps] 报出来。
+  Future<ToolRun> run(ToolCall call, {Future<void>? cancelled, StepSink? steps});
 
   /// [call] 是问用户的调用、参数也对时，读出问题与选项；别的调用为空。循环遇到这一轮
   /// 只有它一个调用时停下等用户。
@@ -531,17 +538,27 @@ bool _empty(Object v) => switch (v) {
 
 /// 按名字找工具、读参数、排队执行。
 class ToolBox implements ToolHost {
-  ToolBox(this.tools, {required this.context, this.authorizer});
+  ToolBox(this.tools, {required this.context, this.authorizer, this.deferred = const [], this.codeRuntime});
 
   final List<AgentTool> tools;
   final ToolContext context;
+
+  /// 不进工具列表的工具：模型用 find_tools 查到，在 run_code 里调。
+  final List<AgentTool> deferred;
+
+  /// 给了才有 run_code：读出 assets/miniapp/runtime.js。
+  final Future<String> Function()? codeRuntime;
 
   /// 写操作的授权关。有 [WriteTool] 时必须给。
   final Authorizer? authorizer;
   final _queue = SiteQueue();
 
   @override
-  List<ToolSpec> get specs => [for (final t in tools) t.spec];
+  List<ToolSpec> get specs => [
+        for (final t in tools) t.spec,
+        if (codeRuntime != null) runCodeSpec(deferred: deferred.isNotEmpty),
+        if (codeRuntime != null && deferred.isNotEmpty) findToolsSpec,
+      ];
 
   @override
   ({String question, List<String> options})? readAsk(ToolCall call) {
@@ -555,14 +572,18 @@ class ToolBox implements ToolHost {
     }
   }
 
-  AgentTool? _find(String name) => tools.where((t) => t.name == name).firstOrNull;
+  AgentTool? _find(String name) =>
+      tools.where((t) => t.name == name).firstOrNull ?? deferred.where((t) => t.name == name).firstOrNull;
+
+  /// 在代码里调得到的工具：问用户的不行（要停下来等回答）。
+  AgentTool? _callable(String name) => name == AskUserTool.toolName ? null : _find(name);
 
   /// 这次调用没做成时能不能在界面上重试，见 [AgentTool.writes]。
   bool retryable(ToolCall call) => _find(call.name)?.writes == false;
 
   /// 只查不改的工具：同一轮里参数一样的几次调用可以只执行一次，见 `AgentLoop`。
   @override
-  bool readOnly(ToolCall call) => _find(call.name)?.writes == false;
+  bool readOnly(ToolCall call) => call.name == findToolsName || _find(call.name)?.writes == false;
 
   /// 认同一次调用用的键：工具名加规范化后的参数（[AgentTool.normalize]，再去掉空值、
   /// 键排序、字符串去首尾空白）。参数读不出来的原样比。
@@ -584,6 +605,8 @@ class ToolBox implements ToolHost {
 
   @override
   StepTopic topic(ToolCall call) {
+    if (call.name == runCodeName) return CodeTopic(decodeArgs(call.arguments)?['title'] as String?);
+    if (call.name == findToolsName) return FindToolsTopic(decodeArgs(call.arguments)?['query'] as String?);
     final tool = _find(call.name);
     if (tool == null) return const UnknownTopic();
     try {
@@ -606,7 +629,13 @@ class ToolBox implements ToolHost {
   /// [cancelled] 完成（用户按了停止）以后，写操作不再办理：核对可能还在路上，结论回来时
   /// 用户已经看不到这一步了。
   @override
-  Future<ToolRun> run(ToolCall call, {Future<void>? cancelled}) async {
+  Future<ToolRun> run(ToolCall call, {Future<void>? cancelled, StepSink? steps}) async {
+    if (call.name == runCodeName && codeRuntime != null) return _runCode(call, cancelled, steps);
+    if (call.name == findToolsName && codeRuntime != null) {
+      final query = decodeArgs(call.arguments)?['query'];
+      final found = findTools([for (final t in deferred) t.spec], query is String ? query : null);
+      return ToolRun(content: encodeToolResult(found), output: ToolOutput(data: found));
+    }
     final tool = _find(call.name);
     if (tool == null) {
       return _failed('没有名为 ${call.name} 的工具。可用的有：${[for (final t in tools) t.name].join('、')}');
@@ -693,6 +722,51 @@ class ToolBox implements ToolHost {
           auth: const AuthNote(AuthNoteKind.refused),
         );
     }
+  }
+
+  /// run_code：跑模型写的代码，其中每次 `tools.名字(...)` 都按一次普通调用执行、报成一步。
+  Future<ToolRun> _runCode(ToolCall call, Future<void>? cancelled, StepSink? steps) async {
+    final args = decodeArgs(call.arguments);
+    final code = args?['code'];
+    if (code is! String || code.trim().isEmpty) return _failed('参数有误：code 要是一段代码');
+    var n = 0;
+    final blocked = <String>[];
+    final images = <ToolImage>[];
+    final outcome = await runCode(
+      runtime: await codeRuntime!(),
+      code: code,
+      cancelled: cancelled,
+      callTool: (name, input) async {
+        final tool = _callable(name);
+        if (tool == null) {
+          throw CapabilityError(CapabilityError.notAvailable,
+              '没有名为 $name 的工具${name == AskUserTool.toolName ? '（问用户要直接调用，不能在代码里调）' : ''}');
+        }
+        final sub = ToolCall(id: '${call.id}~${++n}', name: name, arguments: jsonEncode(input ?? const {}));
+        final topic = this.topic(sub);
+        steps?.call(sub, topic, null);
+        final run = await this.run(sub, cancelled: cancelled);
+        steps?.call(sub, topic, run);
+        images.addAll(run.output?.images ?? const []);
+        if (run.auth case final note?) {
+          final what = switch (note.kind) {
+            AuthNoteKind.denied => '核对没有通过',
+            AuthNoteKind.refused => '只能由用户自己办理',
+            AuthNoteKind.checkFailed || AuthNoteKind.limit => '已转为待确认卡片，由用户决定',
+          };
+          blocked.add('$name：$what${note.detail == null ? '' : '（${note.detail}）'}');
+        }
+        if (run.failure case final failure?) throw CapabilityError(CapabilityError.failed, failure);
+        return jsonDecode(run.content);
+      },
+    );
+    final content = codeResult(outcome, blocked: blocked);
+    return ToolRun(
+      content: content,
+      // 卡片、编号随各步自己的结果交给界面，这里只带图（要附给模型看）。
+      output: ToolOutput(data: null, images: images),
+      failure: outcome.error,
+    );
   }
 
   ToolRun _failed(String message, {Object? error}) =>

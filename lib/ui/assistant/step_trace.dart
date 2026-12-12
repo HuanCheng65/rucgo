@@ -334,7 +334,10 @@ class _Timeline extends StatelessWidget {
             children: [
               for (final (i, item) in trace.indexed)
                 Padding(
-                  padding: EdgeInsets.only(top: i == 0 ? 0 : Gap.m),
+                  // run_code 里调的工具挂在那段代码下面：缩进到它的文字处，间距也收紧。
+                  padding: _isInner(item)
+                      ? const EdgeInsetsDirectional.only(top: Gap.s, start: _lead + Gap.s)
+                      : EdgeInsets.only(top: i == 0 ? 0 : Gap.m),
                   child: _Entry(item: item, running: running, citations: citations, onRetry: onRetry),
                 ),
             ],
@@ -344,6 +347,9 @@ class _Timeline extends StatelessWidget {
     );
   }
 }
+
+/// run_code 里调的一次工具（编号是「那段代码的编号~第几次」，见 `ToolBox`）。
+bool _isInner(TraceItem item) => item is StepView && item.id.contains('~');
 
 /// 时间线的一条：图标与内容。
 class _Entry extends StatelessWidget {
@@ -428,6 +434,8 @@ class _Entry extends StatelessWidget {
         PlaceSaveTopic() => Icons.bookmark_add_outlined,
         BuildAppTopic() => Icons.grid_view_rounded,
         ExternalTopic() => Icons.extension_outlined,
+        CodeTopic() => Icons.code_rounded,
+        FindToolsTopic() => Icons.travel_explore_rounded,
         ActivitySearchTopic() || ActivityJoinTopic() => Icons.local_activity_outlined,
         VisitorBookTopic() => Icons.badge_outlined,
         CardLossTopic() => Icons.credit_card_off_outlined,
