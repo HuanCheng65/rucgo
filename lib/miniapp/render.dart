@@ -429,6 +429,10 @@ class _NodeView extends StatelessWidget {
       case 'Empty':
         return const SizedBox.shrink();
 
+      // 多节点组件的外层，平时已在树里摊平；只有当了整棵树的根时才走到这里。
+      case 'Group':
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final c in n.children) r.build(c)]);
+
       // ---- 布局积木 ----
       case 'Stack':
         return _Stack(n, r);

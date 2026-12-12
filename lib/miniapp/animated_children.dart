@@ -170,7 +170,8 @@ class _Reveal extends StatelessWidget {
         child: Align(
           alignment: Alignment.topCenter,
           heightFactor: size.value.clamp(0, 1),
-          child: Opacity(opacity: fade.value.clamp(0, 1), child: child),
+          // Align 给孩子的是放松的宽度：撑满，保持原来那样占满整行（否则卡片缩成内容宽、居中）。
+          child: SizedBox(width: double.infinity, child: Opacity(opacity: fade.value.clamp(0, 1), child: child)),
         ),
       ),
       child: child,

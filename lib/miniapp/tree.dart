@@ -85,6 +85,10 @@ class MiniTree {
 
   MiniNode _resolve(int id) => _built[id] ??= () {
         final (t, p, c) = _raw[id]!;
-        return MiniNode(id, t, p, [for (final x in c) _resolve(x)]);
+        return MiniNode(id, t, p, [for (final x in c) ..._flat(_resolve(x))]);
       }();
+
+  /// 交回多个节点的组件包着一层 Group（见 runtime.js）。这层不占位置：孩子直接算父节点的，
+  /// 页边距、分组卡片、Stack 的间距都按摊平后的样子来。
+  static Iterable<MiniNode> _flat(MiniNode n) => n.type == 'Group' ? n.children : [n];
 }

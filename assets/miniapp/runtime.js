@@ -149,7 +149,8 @@
     flat(el, list);
     // 什么都不画的组件（如 Notification）交一个 Empty，宿主不占位置。
     if (list.length === 0) list = [h('Empty')];
-    else if (list.length !== 1) list = [h('Stack', { dir: 'column' }, list)];
+    // 交回多个节点（Fragment）的组件包一层 Group，宿主把它的孩子摊进父节点，像没有这层一样。
+    else if (list.length !== 1) list = [h('Group', {}, list)];
     inst.rootId = emit(inst, list[0], oldKids, 'r', true);
     for (var k in oldKids) unmount(oldKids[k]);
     // 自己的编号这回没画出来（最外层换成了别的组件）：丢掉旧的那个节点。
