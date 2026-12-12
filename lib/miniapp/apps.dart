@@ -121,6 +121,9 @@ final _live = <String, (Route<Object?>, StreamController<String?>)>{};
 /// 同时写存储。
 final runningInBackground = <String, Future<void>>{};
 
+/// 开着的应用 [id] 的页面；没开着为空。
+Route<Object?>? openMiniAppRoute(String id) => _live[id]?.$1;
+
 /// 这个应用开着界面时把按钮编号（null 是叫醒）交给它，返回 true；没开着返回 false。
 bool deliverToOpenMiniApp(MiniAppManifest app, String? action) {
   final live = _live[app.id];

@@ -126,6 +126,7 @@ var __app = (() => {
     schedule: (key, at, title, body, actions, channel) => call("notify.schedule@1", { key, at: iso(at), title, body, actions, channel }),
     cancel: (key) => call("notify.cancel@1", { key })
   };
+  var openPage = (to, params) => call("page.open@1", { to, params });
   var spaces = {
     rooms: () => call("spaces.rooms@1"),
     /** 从 from（YYYY-MM-DD，默认今天）起 days 天（默认 7，最多 14）。 */
@@ -686,6 +687,7 @@ var __app = (() => {
       }
       w.state = "booked";
       w.needsForm = r.next === "application";
+      if (r.next === "application") w.formId = r.id;
     } catch (e) {
       if (e.code === "declined") return;
       status.note = errorMessage(e);
@@ -758,6 +760,7 @@ var __app = (() => {
           meta: [when(w), w.building],
           value: w.needsForm ? "待提交申请表" : void 0,
           valueTone: "warning",
+          onPress: w.needsForm && w.formId ? () => openPage("spaces.application", { room: w.room, id: w.formId }) : void 0,
           swipe: [{ label: "移除", tone: "secondary", onPress: () => remove(w) }]
         }
       )), upcoming.map((b) => /* @__PURE__ */ __h(Row, { key: "m" + b.id, title: b.name, meta: b.text, value: b.status })))

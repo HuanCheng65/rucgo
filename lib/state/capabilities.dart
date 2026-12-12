@@ -22,6 +22,7 @@ import '../capabilities/general/store.dart';
 import '../capabilities/general/tile.dart';
 import '../capabilities/platform.dart';
 import '../capabilities/registry.dart';
+import '../capabilities/general/pages.dart';
 import '../events/event_log.dart';
 import '../agent/tools/mini_app_tools.dart';
 import '../miniapp/user_apps.dart' show allMiniApps;
@@ -57,6 +58,7 @@ CapabilityRegistry appCapabilities({
     ...tileCapabilities(TileStore(root)),
     ...exportCapabilities(ExportStore(root), MiniAppActions(() => registry)),
     ...eventCapabilities(appEventLog),
+    ...pageCapabilities(() => pageOpener),
     if (places != null) ...placeCapabilities(places),
     if (spaces != null) ...spaceCapabilities(spaces),
     if (campus != null) ...[
@@ -66,6 +68,9 @@ CapabilityRegistry appCapabilities({
     ],
   ]);
 }
+
+/// 界面起来以后由 main 设上（见 miniapp/page_opener.dart）；后台 isolate 里一直为空。
+PageOpener? pageOpener;
 
 /// 迷你应用存下来的磁贴，与能力层写的是同一处。
 final miniAppTileStore = TileStore(() async => Directory('${(await getApplicationSupportDirectory()).path}/capabilities'));
