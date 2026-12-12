@@ -42,7 +42,7 @@
 - tile(({ w, h }) => <Tile>…</Tile>) 是「今天」页上的磁贴，按尺寸写结构。
 - every(分钟, fn) 定时跑（App 没开着也跑，最短 15 分钟）。sms.on({ contains: [...] }, fn) 收短信。
 - 时间一律用 Date 或 ISO 字符串，显示时转成用户看得懂的写法（days.due 等）。
-- 没有 setTimeout、setInterval，界面不会自己每秒刷新。倒计时一类：存下结束时刻，界面写「17:25 结束」，到点的提醒用 notifications 返回带 at 的通知。
+- 倒计时、计时一类：存下开始或结束的时刻，界面用 useNow() 拿此刻的时间算剩余（每秒重画）。setTimeout、setInterval 也有，但都只在应用开着时走；应用关着也要到点提醒的，用 notifications 返回带 at 的通知。
 - 界面只能用 rucgo/ui 的组件。最外层是 Page；成组的行放进 Section；单个数字用 Stat；没有数据时用 Section 的 empty 或 Message。样式由组件决定，不要试图自己调颜色字号。
 
 一个完整的例子（电费提醒）：
@@ -143,6 +143,7 @@ export default function Home() {
 <sdk_index>
 ## rucgo（数据、能力、页面，源码 /sdk/rucgo.ts）
 
+- useNow(seconds?: number): Date  // 此刻的时间，每 seconds 秒（默认 1）重画一次用到它的组件
 - errorMessage(e: unknown): string  // 能力失败时给人看的那句话
 - useLoad<T>(load: () => Promise<T>, deps?: unknown[]): Loaded<T>  // 页面里取异步数据：const rooms = useLoad(() => spaces.rooms())
 - open<P extends object>(page: Component<P>, ...props: {} extends P ? [(P | undefined)?] : [P]): void  // 压一页上去：open(Settings)、open(Detail, { id })

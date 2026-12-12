@@ -8,6 +8,13 @@ declare module 'app:*' {
 }
 
 declare global {
+  /** 应用开着时才走；到点调 fn。返回编号，给 clearTimeout。 */
+  function setTimeout<A extends unknown[]>(fn: (...args: A) => void, ms?: number, ...args: A): number;
+  /** 每隔 ms 毫秒调一次 fn（最短 50）。应用开着时才走。 */
+  function setInterval<A extends unknown[]>(fn: (...args: A) => void, ms?: number, ...args: A): number;
+  function clearTimeout(id: number | undefined): void;
+  function clearInterval(id: number | undefined): void;
+
   interface RucElement {
     type: unknown;
     props: Record<string, unknown>;

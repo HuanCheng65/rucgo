@@ -2,6 +2,7 @@
 
 ## rucgo（数据、能力、页面，源码 /sdk/rucgo.ts）
 
+- useNow(seconds?: number): Date  // 此刻的时间，每 seconds 秒（默认 1）重画一次用到它的组件
 - errorMessage(e: unknown): string  // 能力失败时给人看的那句话
 - useLoad<T>(load: () => Promise<T>, deps?: unknown[]): Loaded<T>  // 页面里取异步数据：const rooms = useLoad(() => spaces.rooms())
 - open<P extends object>(page: Component<P>, ...props: {} extends P ? [(P | undefined)?] : [P]): void  // 压一页上去：open(Settings)、open(Detail, { id })

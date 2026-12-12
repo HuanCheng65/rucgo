@@ -104,4 +104,46 @@ void main() {
     }
     expect(host.error, contains('坏了'));
   });
+
+  test('计时器：setInterval 重画、clearInterval 停、await setTimeout 接着跑、回调出错只记日志', () async {
+    const app = r'''
+function App() {
+  var n = useState(0), done = useState('');
+  useEffect(function () {
+    var t = setInterval(function () { n[1](function (v) { if (v + 1 >= 3) clearInterval(t); return v + 1; }); }, 50);
+    (async function () {
+      await new Promise(function (r) { setTimeout(r, 30); });
+      done[1]('等到了');
+    })();
+    setTimeout(function () { throw new Error('计时器里坏了'); }, 10);
+  }, []);
+  return h('Page', { title: '计时' }, h('Text', { text: '跳 ' + n[0] }), h('Text', { text: done[0] }));
+}
+''';
+    final logs = <String>[];
+    final host = await MiniAppHost.start(
+        runtime: _runtime, bundle: app, capabilities: capabilities, onLog: (l, m) => logs.add('$l $m'));
+    addTearDown(host.dispose);
+    await _until(host, (n) => _text(n, '等到了'));
+    await _until(host, (n) => _text(n, '跳 3'));
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(host.root!.find((n) => _text(n, '跳 3')), isNotNull, reason: 'clearInterval 之后不再跳');
+    expect(host.error, isNull);
+    expect(logs.join('\n'), contains('计时器里坏了'));
+  });
+
+  test('rucgo run 式的跑法：whenIdle 等短的 setTimeout', () async {
+    const script = r'''
+(async function () {
+  await new Promise(function (r) { setTimeout(r, 100); });
+  console.log('醒了');
+})();
+''';
+    final logs = <String>[];
+    final host = await MiniAppHost.start(
+        runtime: _runtime, bundle: script, capabilities: capabilities, mount: false, onLog: (l, m) => logs.add(m));
+    addTearDown(host.dispose);
+    await host.whenIdle(timeout: const Duration(seconds: 3));
+    expect(logs, contains('醒了'));
+  });
 }

@@ -147,7 +147,37 @@ class MiniAppHost extends ChangeNotifier {
     return c.future.timeout(timeout, onTimeout: () => _idle.remove(c));
   }
 
-  bool get _isIdle => _error != null || _disposed || (_awaitingSteps <= 0 && _inFlight == 0);
+  bool get _isIdle =>
+      _error != null || _disposed || (_awaitingSteps <= 0 && _inFlight == 0 && _shortTimers.isEmpty);
+
+  /// 应用开的计时器（setTimeout / setInterval），编号 → Timer。
+  final _timers = <int, Timer>{};
+
+  /// 不长的一次性计时器（≤ [shortTimer]）：等它到点也算「还有事」，`rucgo run` 里
+  /// await new Promise(r => setTimeout(r, 100)) 这类才等得到。重复的、长的不算，免得后台一直不收。
+  final _shortTimers = <int>{};
+  static const shortTimer = Duration(seconds: 5);
+
+  void _timer(int id, int ms, bool repeat) {
+    _timers.remove(id)?.cancel();
+    _shortTimers.remove(id);
+    if (ms < 0) return;
+    final delay = Duration(milliseconds: ms);
+    if (repeat) {
+      _timers[id] = Timer.periodic(delay, (_) {
+        // 上一跳还没跑完就不再排：后台卡住时不堆积。
+        if (_awaitingSteps <= 0) _send(('timer', id));
+      });
+    } else {
+      if (delay <= shortTimer) _shortTimers.add(id);
+      _timers[id] = Timer(delay, () {
+        _timers.remove(id);
+        _shortTimers.remove(id);
+        _send(('timer', id));
+        _checkIdle();
+      });
+    }
+  }
 
   void _checkIdle() {
     if (!_isIdle) return;
@@ -172,6 +202,10 @@ class MiniAppHost extends ChangeNotifier {
     if (result['error'] case final String error) {
       _fail(error);
       return;
+    }
+    for (final t in (result['timers'] as List<Object?>? ?? const [])) {
+      final [id, ms, repeat] = t! as List<Object?>;
+      _timer(id! as int, (ms! as num).toInt(), repeat! as bool);
     }
     for (final c in (result['calls'] as List<Object?>? ?? const [])) {
       final [id, name, args] = c! as List<Object?>;
@@ -199,7 +233,16 @@ class MiniAppHost extends ChangeNotifier {
     _checkIdle();
   }
 
+  void _cancelTimers() {
+    for (final t in _timers.values) {
+      t.cancel();
+    }
+    _timers.clear();
+    _shortTimers.clear();
+  }
+
   void _fail(String text) {
+    _cancelTimers();
     _error = text;
     _onLog?.call('error', text);
     notifyListeners();
@@ -209,6 +252,7 @@ class MiniAppHost extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _cancelTimers();
     _worker?.send(null);
     _inbox.close();
     _errors.close();
@@ -272,6 +316,14 @@ void _work((SendPort, String, String) args) {
         step('__wake()');
       case ('event', final int id, final String? value):
         step(value == null ? '__event($id)' : '__event($id, ${jsonEncode(value)})');
+      case ('timer', final int id):
+        final r = js.evaluate('__timer($id)');
+        if (r.isError) {
+          reply.send(('fatal', r.stringResult));
+          return;
+        }
+        js.executePendingJobs();
+        step('__settle()');
       case ('action', final String id):
         step('__action(${jsonEncode(id)})');
       case ('inspect',):
