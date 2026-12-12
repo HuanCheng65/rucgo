@@ -1,7 +1,8 @@
 /// 写应用的制作会话：单独的一段对话，系统提示词与工具整场不变（前缀缓存），模型调工具
 /// 写代码，直到 finish 通过、问用户（ask）或者说完话停下。
 ///
-/// 循环本身与 Remi 共用 [AgentLoop]（超长压缩、重复调用保护、轮数上限后的收尾），只是
+/// 会话层与循环都与 Remi 共用（[AgentSession]、[AgentLoop]：每问前与中途的压缩、重复调用
+/// 保护、轮数上限后的收尾），只是
 /// 工具那一侧换成 [_BuildHost]：结果是给模型看的纯文字（代码不该编成 JSON 字符串），
 /// 按顺序一个个执行，也不过授权关（制作时会改东西的能力一律被拦下，装应用要用户自己点）。
 library;
@@ -10,6 +11,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import '../../agent/agent_loop.dart';
+import '../../agent/agent_session.dart';
 import '../../agent/chat.dart';
 import '../../agent/context_budget.dart';
 import '../../agent/llm_client.dart';
@@ -88,7 +90,13 @@ class BuildSession {
     this.maxRounds = 120,
     this.window,
     this.withReasoning = true,
-  }) : _history = [ChatMessage.system(system)];
+  })  : _history = [ChatMessage.system(system)],
+        _session = AgentSession(
+          maxRounds: maxRounds,
+          compaction: Compaction(prompt: buildSummaryPrompt, split: (h) => splitRounds(h, keep: keptRounds)),
+          closingNote: (_, reason) => '（应用提示，不是用户说的）$reason，不能再调用工具。'
+              '请用一两句话告诉用户现在做到哪一步、还差什么；用户说「继续」可以接着做。',
+        );
 
   final ChatModel model;
   final BuildTools tools;
@@ -96,8 +104,11 @@ class BuildSession {
   /// 一次 [send] 里最多调几轮工具。到了就让模型说明做到哪了，等用户说继续。
   final int maxRounds;
 
-  /// 模型的上下文窗口。给了就在历史超过预算时先压缩较早的过程（见 [AgentLoop.window]）。
-  final int? window;
+  /// 模型的上下文窗口。给了就在历史超过预算时先压缩较早的过程（见 [AgentSession.run]）。
+  final Future<int> Function()? window;
+
+  /// 与 Remi 共用的会话层。
+  final AgentSession _session;
 
   /// 与 `LlmConfig.echoesReasoning` 一致，估长度用。
   final bool withReasoning;
@@ -125,24 +136,17 @@ class BuildSession {
       _history.add(ChatMessage.user(text));
     }
     final host = _BuildHost(tools, cancelled);
-    final loop = AgentLoop(
-      model: model,
-      tools: host,
-      maxRounds: maxRounds,
-      window: window,
-      withReasoning: withReasoning,
-      compact: (history, cancelled) => compactHistory(
-        model,
-        history,
-        cancelled: cancelled,
-        prompt: buildSummaryPrompt,
-        split: (h) => splitRounds(h, keep: keptRounds),
-      ),
-      closingNote: (_, reason) => '（应用提示，不是用户说的）$reason，不能再调用工具。'
-          '请用一两句话告诉用户现在做到哪一步、还差什么；用户说「继续」可以接着做。',
-    );
     try {
-      await for (final e in loop.run([..._history], cancelled: cancelled)) {
+      await for (final e in _session.run(
+        model: model,
+        system: _history.first,
+        tools: host,
+        history: _history.sublist(1),
+        cancelled: cancelled,
+        newQuestion: ask == null,
+        window: window,
+        withReasoning: withReasoning,
+      )) {
         switch (e) {
           case AgentText(:final text):
             yield BuildText(text);

@@ -9,8 +9,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../agent/context_budget.dart' show defaultContextWindow, presetWindow;
-import '../../agent/llm_client.dart' show LlmConfig;
 import '../../agent/tools/build_app.dart' show AppBuildStarter;
 import '../../capabilities/capability.dart';
 import '../../capabilities/registry.dart';
@@ -446,17 +444,6 @@ class JobsStarter implements AppBuildStarter {
   }
 }
 
-/// 模型的上下文窗口：预设表里有就用它，其次是服务的模型清单，都没有按默认值。
-Future<int> _window(Ref ref, LlmConfig config) async {
-  if (presetWindow(config.model) case final int known) return known;
-  try {
-    if (await ref.read(contextWindowProvider)(config) case final int listed) return listed;
-  } on Object catch (e) {
-    debugPrint('查上下文窗口失败：$e');
-  }
-  return defaultContextWindow;
-}
-
 final buildJobsProvider = Provider<BuildJobs>((ref) {
   final jobs = BuildJobs(ref.watch(capabilityRegistryProvider), (project, appId) async {
     final config = await ref.read(assistantConfigProvider.future);
@@ -468,7 +455,7 @@ final buildJobsProvider = Provider<BuildJobs>((ref) {
       model: ref.read(chatModelFactoryProvider)(config.llm),
       appId: appId,
       apps: {for (final app in allMiniApps) app.id: await miniAppExports(app)},
-      window: await _window(ref, config.llm),
+      window: () => ref.read(modelWindowsProvider).of(config.llm),
       withReasoning: config.llm.echoesReasoning,
     );
   });

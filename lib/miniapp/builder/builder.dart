@@ -30,7 +30,7 @@ class AppBuilder {
     required ChatModel model,
     required String appId,
     Map<String, Map<String, Object?>> apps = const {},
-    int? window,
+    Future<int> Function()? window,
     bool withReasoning = true,
   }) async {
     // 别的应用的对外接口：/sdk/apps.d.ts 给类型检查和模型看，编译时按清单生成引入的那段。
