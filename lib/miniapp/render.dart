@@ -38,7 +38,17 @@ import 'tree.dart';
 typedef MiniEventSink = void Function(int handler, [Object? value]);
 
 class MiniRenderer {
-  MiniRenderer({required this.send, this.controller, this.onAskRemi, this.bottomInset = 0, this.media});
+  MiniRenderer({
+    required this.send,
+    this.controller,
+    this.onAskRemi,
+    this.bottomInset = 0,
+    this.media,
+    this.original,
+  });
+
+  /// 插件包住原生组件时（见 lib/plugins/ui.dart），`Original` 节点画成它。
+  final Widget Function(MiniNode n)? original;
 
   /// 把事件交给 JS。
   final MiniEventSink send;
@@ -455,6 +465,9 @@ class _NodeView extends StatelessWidget {
       // 什么都不画的组件（Notification、Reminder 等）。
       case 'Empty':
         return const SizedBox.shrink();
+
+      case 'Original':
+        return r.original?.call(n) ?? const SizedBox.shrink();
 
       // 多节点组件的外层，平时已在树里摊平；只有当了整棵树的根时才走到这里。
       case 'Group':

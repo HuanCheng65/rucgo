@@ -93,42 +93,58 @@ typedef _Out = ({Object? value, Map<String, dynamic>? deps});
 
 const _miss = Object();
 
-/// 一层 after / before 上次的输入、读过的字段、结果。
+/// 一层 after / before / wrap 记住的结果：每条带上次的输入、读过的字段。after/before 只记
+/// 最近一条；包装组件一屏有几十份不同的数据，记最近 [capacity] 条。
 class _Memo {
-  Object? _args;
-  Object? _result;
-  List<String>? _keys;
-  var _resultRead = false;
-  Object? _out;
-  var _valid = false;
+  _Memo({this.capacity = 1});
+
+  final int capacity;
+  final _entries = <_Entry>[];
 
   Object? lookup(Object? args, Object? result) {
-    if (!_valid) return _miss;
-    if (_resultRead && !_eq(result, _result)) return _miss;
-    final keys = _keys;
-    final old = _args;
-    if (keys == null || args is! Map || old is! Map) {
-      if (!_eq(args, old)) return _miss;
-    } else {
-      for (final k in keys) {
-        if (!_eq(args[k], old[k])) return _miss;
+    for (var i = 0; i < _entries.length; i++) {
+      final e = _entries[i];
+      if (e.matches(args, result)) {
+        if (i > 0) {
+          _entries
+            ..removeAt(i)
+            ..insert(0, e);
+        }
+        return e.out;
       }
     }
-    return _out;
+    return _miss;
   }
 
   void store(Object? args, Object? result, _Out out) {
     final d = out.deps;
-    if (d == null || d['pure'] != true) {
-      _valid = false;
-      return;
+    if (d == null || d['pure'] != true) return;
+    _entries.insert(
+      0,
+      _Entry(args, result, (d['args'] as List<dynamic>?)?.cast<String>(), d['result'] == true, out.value),
+    );
+    if (_entries.length > capacity) _entries.removeLast();
+  }
+}
+
+class _Entry {
+  _Entry(this.args, this.result, this.keys, this.resultRead, this.out);
+
+  final Object? args;
+  final Object? result;
+  final List<String>? keys;
+  final bool resultRead;
+  final Object? out;
+
+  bool matches(Object? newArgs, Object? newResult) {
+    if (resultRead && !_eq(newResult, result)) return false;
+    final keys = this.keys;
+    final old = args;
+    if (keys == null || newArgs is! Map || old is! Map) return _eq(newArgs, old);
+    for (final k in keys) {
+      if (!_eq(newArgs[k], old[k])) return false;
     }
-    _args = args;
-    _result = result;
-    _keys = (d['args'] as List<dynamic>?)?.cast<String>();
-    _resultRead = d['result'] == true;
-    _out = out.value;
-    _valid = true;
+    return true;
   }
 
   static bool _eq(Object? a, Object? b) {
@@ -148,6 +164,39 @@ class _Memo {
       return true;
     }
     return a == b;
+  }
+}
+
+/// JS 插件包住的一个界面组件：给数据，同步交回一棵界面树（迷你应用的节点格式
+/// `{t, p, c}`，`Original` 节点是被包住的原生组件）。由 lib/plugins/ui.dart 画。
+class JsWrapper {
+  JsWrapper._(this.plugin, this.handle);
+
+  final JsPlugin plugin;
+  final int handle;
+  final _memo = _Memo(capacity: 256);
+
+  /// 算出 [props] 这份数据的界面树。插件已挪到后台、处理函数是异步的，返回 null（画原样）；
+  /// 出错或超时抛出（调用方报给内核，同样画原样）。
+  Object? render(Object? props) {
+    final hit = _memo.lookup(props, null);
+    if (!identical(hit, _miss)) return hit;
+    final local = plugin._local;
+    if (local == null) return null;
+    final FutureOr<_Out> r;
+    try {
+      r = local.call(handle, 'wrap', props, null, null);
+    } on JsOverrun {
+      // 挪到后台以后 build 里拿不到结果，画原样。
+      plugin._demote();
+      return null;
+    }
+    if (r is! _Out) {
+      r.ignore();
+      return null;
+    }
+    _memo.store(props, null, r);
+    return r.value;
   }
 }
 
@@ -178,9 +227,13 @@ class JsPlugin extends Plugin {
     required this.source,
     required this.codecs,
     required this.host,
+    this.wraps = const {},
     this.trust = Trust.user,
     this.sliceLimit = const Duration(milliseconds: 4),
   });
+
+  /// 这个插件能包的界面组件（包装点的名字）。
+  final Set<String> wraps;
 
   @override
   final String id;
@@ -235,6 +288,11 @@ class JsPlugin extends Plugin {
       final kind = list[i]['kind'] as String;
       final name = list[i]['name'] as String;
       if (kind == 'on') continue; // 事件还没接
+      if (kind == 'wrap') {
+        if (!wraps.contains(name)) throw PolicyError('$id 想包的界面 $name 不存在或不对插件开放');
+        scope.wrap(name, JsWrapper._(this, i));
+        continue;
+      }
       final codec = codecs[name] ?? (throw PolicyError('$id 想包的 $name 不存在或不对插件开放'));
       codec._register(scope, this, i, kind);
     }
@@ -434,6 +492,25 @@ function intercept(name, fn) { __reg('intercept', name, fn); }
 function after(name, fn) { __reg('after', name, fn); }
 function before(name, fn) { __reg('before', name, fn); }
 function on(name, fn) { __reg('on', name, fn); }
+function wrap(name, fn) { __reg('wrap', name, fn); }
+// 界面：和迷你应用同一套组件，节点 {t, p, c}。Original 是被包住的原生组件。
+function Original(props) {}
+function Fragment(props) {}
+function __kids(x, into) {
+  if (x === null || x === undefined || x === false || x === true) return;
+  if (Array.isArray(x)) { for (var i = 0; i < x.length; i++) __kids(x[i], into); return; }
+  if (typeof x === 'string' || typeof x === 'number') { into.push({ t: 'Text', p: { text: String(x) } }); return; }
+  into.push(x);
+}
+function h(type, props) {
+  var c = [];
+  for (var i = 2; i < arguments.length; i++) __kids(arguments[i], c);
+  if (type === Fragment) return c;
+  if (typeof type === 'function' && type !== Original) return type(Object.assign({}, props, { children: c }));
+  var n = { t: type === Original ? 'Original' : type, p: props || {} };
+  if (c.length) n.c = c;
+  return n;
+}
 function __registrations() { return JSON.stringify(__regs); }
 function __rev(k, v) {
   if (v !== null && typeof v === 'object' && typeof v.$s === 'number') {
@@ -479,7 +556,8 @@ function __call(call, handle, kind, argsJson, resultJson) {
       if (!__isObj(r)) res.read = true;
       var result = __watch(r, live, function () { res.read = true; });
       run = function () { return h(result, args); };
-    } else run = function () { return h(args); };
+    } else if (kind === 'wrap') run = function () { return h(args, Original); };
+    else run = function () { return h(args); };
   }
   function deps() {
     live.on = false;
@@ -552,6 +630,7 @@ class _Rt {
   String get registrations => js.evaluate('__registrations()').stringResult;
 
   var _broken = false;
+  var _slowSlices = 0;
   var _nextCall = 0;
   final _done = <int, Completer<_Out>>{};
   final _nexts = <int, Future<Object?> Function(Object? args)>{};
@@ -606,8 +685,10 @@ class _Rt {
     c.future.ignore(); // 同步给出结果或抛错时没人等它
     if (next != null) _nexts[id] = next;
     final ret = _slice(() => _callFn.invoke([id, handle, kind, a, r]) as String, drainIf: (r) => r.isEmpty);
-    if (_broken) throw JsOverrun(name);
-    if (ret == null) return c.future;
+    if (ret == null) {
+      if (_broken) throw JsOverrun(name);
+      return c.future;
+    }
     if (ret.isNotEmpty) {
       _done.remove(id);
       _nexts.remove(id);
@@ -633,11 +714,16 @@ class _Rt {
       error = e;
     }
     final limit = sliceLimit;
-    // QuickJS 的时限按整毫秒、到点后再过一点才中断，所以给它少设 1 ms，被中断也算超时。
-    if (limit != null && (sw.elapsed >= limit || '$error'.contains('interrupted'))) {
-      _broken = true;
-      _failAll(JsOverrun(name));
-      return null;
+    if (limit != null) {
+      // QuickJS 的时限按整毫秒、到点后再过一点才中断，所以给它少设 1 ms；被中断就是真超时。
+      if ('$error'.contains('interrupted')) {
+        _broken = true;
+        _failAll(JsOverrun(name));
+        return null;
+      }
+      // 跑完了但超了时限（多半是垃圾回收、第一次编译这类偶发的慢）：这次照用，连着 3 次都慢再挪。
+      _slowSlices = sw.elapsed >= limit ? _slowSlices + 1 : 0;
+      if (_slowSlices >= 3) _broken = true;
     }
     if (error != null) {
       _failAll(error);

@@ -5,9 +5,10 @@ import '../../agent/chat_store.dart' show ChatKeep;
 import '../../agent/llm_client.dart';
 import '../../design/menu.dart';
 import '../../design/page.dart';
-import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/points.dart';
+import '../../plugins/ui.dart';
 import '../../state/assistant.dart';
 import '../../state/authorization.dart';
 import '../../state/chat_history.dart';
@@ -66,9 +67,7 @@ class _Groups extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = L10n.of(context);
-    final notifier = ref.read(assistantConfigProvider.notifier);
     void push(Widget page) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
-    final memories = ref.watch(memoryEntriesProvider);
     final chats = ref.watch(chatHistorySettingsProvider);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -98,25 +97,8 @@ class _Groups extends ConsumerWidget {
             ),
           ],
         ),
-        SettingsGroup(
-          label: l10n.assistantSettingsMemory,
-          footer: l10n.assistantMemoryNote,
-          children: [
-            SettingsSwitchTile(
-              title: l10n.assistantMemoryUse,
-              value: config.memory,
-              onChanged: (on) => notifier.save(AssistantConfig(provider: config.provider, llm: config.llm, memory: on)),
-            ),
-            SettingsTile(
-              title: switch (memories) {
-                AsyncData(:final value) => l10n.assistantMemoryList(value.length),
-                _ => l10n.assistantMemoryListTitle,
-              },
-              searchKey: l10n.assistantMemoryListTitle,
-              onTap: () => showRucSheet<void>(context: context, builder: (_) => const _MemorySheet()),
-            ),
-          ],
-        ),
+        // 「记忆」一组由记忆插件放进来（停用插件就没有这一组）。
+        const PluginWrap<void>(point: remiSettings, data: null, child: SizedBox.shrink()),
         SettingsGroup(
           label: l10n.chatSettingsGroup,
           footer: l10n.chatSettingsNote,
@@ -252,65 +234,6 @@ String assistantModelSummary(L10n l10n, AssistantConfig config) => [
       llmProviderName(l10n, config.provider),
       if (config.llm.model.trim().isNotEmpty) config.llm.model.trim(),
     ].join(' · ');
-
-/// 记住的内容：一条一行，右侧红色「删除」，点了就删，不再确认（删的是一句偏好，
-/// 用户再说一遍就又记上了）。底部说明这些只是参考。
-class _MemorySheet extends ConsumerWidget {
-  const _MemorySheet();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = L10n.of(context);
-    final c = context.colors;
-    final t = context.type;
-    final entries = ref.watch(memoryEntriesProvider);
-    return RucSheetFrame(
-      title: l10n.assistantMemoryListTitle,
-      children: [
-        RucAsync(
-          value: entries,
-          onRetry: () => ref.invalidate(memoryEntriesProvider),
-          data: (list) => list.isEmpty
-              ? Padding(
-                  padding: const EdgeInsets.symmetric(vertical: Gap.xl),
-                  child: Text(l10n.assistantMemoryEmpty, style: t.body.copyWith(color: c.textTertiary), textAlign: TextAlign.center),
-                )
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (final (i, e) in list.indexed)
-                      RucSheetGroupItem(
-                        first: i == 0,
-                        last: i == list.length - 1,
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(Gap.l, Gap.xs, Gap.xs, Gap.xs),
-                          child: Row(
-                            children: [
-                              Expanded(child: Text(e.text, style: t.rowTitle)),
-                              const SizedBox(width: Gap.s),
-                              TextButton(
-                                style: TextButton.styleFrom(foregroundColor: c.brand, shape: rucShape(Radii.inner)),
-                                onPressed: () async {
-                                  await ref.read(assistantMemoryProvider).delete(e.id);
-                                  ref.invalidate(memoryEntriesProvider);
-                                },
-                                child: Text(l10n.assistantMemoryDelete),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(Gap.s, Gap.m, Gap.s, Gap.s),
-          child: Text(l10n.assistantMemorySheetNote, style: t.rowMeta.copyWith(color: c.textTertiary)),
-        ),
-      ],
-    );
-  }
-}
 
 String chatKeepName(L10n l10n, ChatKeep keep) => switch (keep.days) {
       null => l10n.chatKeepForever,

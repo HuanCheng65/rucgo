@@ -157,6 +157,8 @@ class PluginScope {
 
   final Kernel _kernel;
   final Plugin plugin;
+
+  Kernel get kernel => _kernel;
   final _undo = <void Function()>[];
 
   void provide<A, R>(Method<A, R> method, FutureOr<R> Function(A args) impl) {
@@ -186,6 +188,15 @@ class PluginScope {
   void before<A, R>(Method<A, R> method, FutureOr<A> Function(A args) fn) =>
       intercept<A, R>(method, (a, next) async => next(await fn(a)));
 
+  /// 包住一个界面组件（见 lib/plugins/ui.dart）。[wrapper] 的样子由包装点自己定，内核只管
+  /// 登记、排序（先装的在外层）和撤销。
+  void wrap(String point, Object wrapper) {
+    final w = _Wrap(plugin, wrapper);
+    final list = _kernel._wraps.putIfAbsent(point, () => []);
+    list.add(w);
+    _undo.add(() => list.remove(w));
+  }
+
   void on<E>(Event<E> event, FutureOr<void> Function(E event) listener) {
     final l = _Listener(plugin, listener);
     final list = _kernel._listeners.putIfAbsent(event.name, () => []);
@@ -195,6 +206,13 @@ class PluginScope {
 }
 
 /// 内核：装插件、停插件、调服务、发事件。
+class _Wrap {
+  _Wrap(this.plugin, this.wrapper);
+
+  final Plugin plugin;
+  final Object wrapper;
+}
+
 class Kernel {
   /// 一个插件连续出错几次就停用。
   static const maxConsecutiveErrors = 3;
@@ -202,6 +220,31 @@ class Kernel {
   final _providers = <String, List<_Provider>>{};
   final _layers = <String, List<_Layer>>{};
   final _listeners = <String, List<_Listener>>{};
+  final _wraps = <String, List<_Wrap>>{};
+  final _changeListeners = <void Function()>[];
+
+  /// 包住 [point] 的插件，外层在前。
+  List<(Plugin, Object)> wrappers(String point) => [
+    for (final w in _wraps[point] ?? const <_Wrap>[]) (w.plugin, w.wrapper),
+  ];
+
+  /// 装、撤插件或插件说自己变了（[touch]）时通知，界面据此重建。
+  void addChangeListener(void Function() fn) => _changeListeners.add(fn);
+
+  void removeChangeListener(void Function() fn) => _changeListeners.remove(fn);
+
+  /// 插件自己的设置变了，按会话缓存的东西、包过的界面都要重算。
+  void touch() {
+    _generation++;
+    for (final fn in [..._changeListeners]) {
+      fn();
+    }
+  }
+
+  /// 包装点等不走 [call] 的地方报告插件出错/正常，同样连续出错 3 次停用。
+  void reportFailure(Plugin plugin, Object error) => _failed(plugin, error);
+
+  void reportSuccess(Plugin plugin) => _succeeded(plugin);
   final _scopes = <String, PluginScope>{};
   final _errors = <String, int>{};
 
@@ -233,16 +276,16 @@ class Kernel {
     }
     _scopes[plugin.id] = scope;
     _errors[plugin.id] = 0;
-    _generation++;
+    touch();
   }
 
   Future<void> uninstall(String pluginId) async {
     final scope = _scopes.remove(pluginId);
     if (scope == null) return;
-    _generation++;
     for (final undo in scope._undo.reversed) {
       undo();
     }
+    touch();
     await scope.plugin.dispose();
   }
 

@@ -1,6 +1,9 @@
 /// 记忆做成内置插件（技术验证）：内核不知道「记忆」是什么，这个插件包住
 /// [agentPromptSession]，往系统提示里插两段说明、加四个工具；包住 [agentPromptTurn]，每一问在用户消息里放
-/// 「关于你」索引。关掉「使用记忆」就是停用这个插件，提示回到不带记忆的那一份。
+/// 「关于你」索引。关掉「使用记忆」（[MemoryPlugin.enabled]）提示回到不带记忆的那一份。
+///
+/// 界面也是插件给的：Remi 设置里「记忆」那一组包在 [remiSettings] 这个空插槽上（见
+/// memory_ui.dart），停用插件这一组就跟着没了。
 library;
 
 import '../../agent/chat_store.dart';
@@ -8,6 +11,9 @@ import '../../agent/memory.dart';
 import '../../agent/tools/memory_tools.dart';
 import '../agent_services.dart';
 import '../kernel.dart';
+import '../points.dart';
+import '../ui.dart';
+import 'memory_ui.dart';
 
 const memoryInputSection = '''
 - <memory>：你以前记下的关于这位用户的事，每条一行摘要（mem_ 开头的是编号）。仅作参考，办事以工具查到的实时数据为准。
@@ -38,23 +44,41 @@ class MemoryPlugin extends Plugin {
   @override
   Trust get trust => Trust.builtin;
 
+  /// 「使用记忆」开着。插件自己的设置：关着时提示里不加记忆，设置里那一组还在。
+  bool get enabled => _enabled;
+  var _enabled = true;
+
+  Kernel? _kernel;
+
+  /// 改开关；变了就让内核重算按会话缓存的提示。
+  void setEnabled(bool on) {
+    if (on == _enabled) return;
+    _enabled = on;
+    _kernel?.touch();
+  }
+
   @override
   void setup(PluginScope scope) {
+    _kernel = scope.kernel;
+    scope.wrapWidget(remiSettings, memorySettings);
     scope.after(
       agentPromptSession,
-      (parts, _) => parts
-          .insertAfter('input_head', const PromptSection('memory_input', memoryInputSection))
-          .insertAfter('capabilities', const PromptSection('memory_use', memoryUseSection))
-          .withTools([
-            MemorySaveTool(store: store),
-            MemorySearchTool(store: store),
-            MemoryDeleteTool(store: store),
-            ConversationSearchTool(log: log),
-          ]),
+      (parts, _) => !enabled
+          ? parts
+          : parts
+                .insertAfter('input_head', const PromptSection('memory_input', memoryInputSection))
+                .insertAfter('capabilities', const PromptSection('memory_use', memoryUseSection))
+                .withTools([
+                  MemorySaveTool(store: store),
+                  MemorySearchTool(store: store),
+                  MemoryDeleteTool(store: store),
+                  ConversationSearchTool(log: log),
+                ]),
     );
     scope.after(
       agentPromptTurn,
-      (turn, _) async => [...turn, PromptSection('memory', memoryBlock(memoryIndex(await store.all()) ?? ''))],
+      (turn, _) async =>
+          !enabled ? turn : [...turn, PromptSection('memory', memoryBlock(memoryIndex(await store.all()) ?? ''))],
     );
   }
 }

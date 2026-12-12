@@ -18,6 +18,7 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/authorization.dart' show FileAuthLog, authLogProvider;
 import '../../state/dependencies.dart';
+import '../../state/plugins.dart';
 import '../../miniapp/demo_page.dart';
 import '../../miniapp/builder/build_screen.dart';
 import '../../miniapp/studio/studio_debug_page.dart';
@@ -94,6 +95,7 @@ class DebugPage extends ConsumerWidget {
                 title: '写应用环境',
                 onTap: () => push(const StudioDebugPage()),
               ),
+              ..._pluginSwitches(ref),
               SettingsTile(
                 title: '迷你应用渲染测试',
                 onTap: () => push(const MiniAppSpikePage()),
@@ -124,6 +126,25 @@ class DebugPage extends ConsumerWidget {
         ],
       ),
     );
+  }
+
+  /// 插件试验：装、撤示例插件和记忆插件，去课表、Remi 设置里看效果。
+  List<Widget> _pluginSwitches(WidgetRef ref) {
+    ref.watch(pluginGenerationProvider);
+    final kernel = ref.watch(pluginKernelProvider);
+    final demo = ref.watch(demoTimetablePluginProvider);
+    return [
+      SettingsSwitchTile(
+        title: '插件试验：课表标出早八',
+        value: kernel.isActive(demo.id),
+        onChanged: (on) => kernel.setEnabled(demo, on),
+      ),
+      SettingsSwitchTile(
+        title: '插件试验：记忆插件',
+        value: kernel.isActive('builtin.memory'),
+        onChanged: (on) => kernel.setEnabled(ref.read(memoryPluginProvider), on),
+      ),
+    ];
   }
 
   /// 把打过码的一份授权日志交给系统的分享面板（见 [FileAuthLog.exportMasked]）。
