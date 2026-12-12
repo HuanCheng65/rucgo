@@ -248,7 +248,11 @@ var __app = (() => {
   }
   var eventCapability = {
     "card.trade": "card.trades.events@1",
-    notice: "notices.events@1"
+    notice: "notices.events@1",
+    grade: "academic.grades.events@1",
+    booking: "space.bookings.events@1",
+    application: "hall.applications.events@1",
+    repair: "repair.tickets.events@1"
   };
   var eventListeners = [];
   var eventCursors = persisted("$events", {});

@@ -11,6 +11,18 @@ List<Capability> eventCapabilities(EventLog log) => [
           '新的校园卡流水：{events: [{id, at, foundAt, merchant, kind, amount}], latest}。amount 单位分，支出为负。'),
       _events(log, 'notices.events', EventKinds.notice, 'notices:read',
           '新的门户通知：{events: [{id, at, foundAt, noticeId, title, org}], latest}。noticeId 是通知自己的编号（notices.get 用）。'),
+      _events(log, 'academic.grades.events', EventKinds.grade, 'academic:read',
+          '新出的成绩、改了的成绩：{events: [{id, at, foundAt, term, course, attempt, score, was}], latest}。'
+          'was 是改之前的成绩，新出的为 null。本科成绩只在打开 App 取到时比得出（后台取不到）。'),
+      _events(log, 'space.bookings.events', EventKinds.booking, 'spaces:read',
+          '图书馆、教室等预约的状态变化：{events: [{id, at, foundAt, bookingId, room, date, from, to, status, was}], latest}。'
+          'status、was 是学校给的状态原文，新出现的预约 was 为 null。'),
+      _events(log, 'hall.applications.events', EventKinds.application, 'hall:read',
+          '办事大厅申请的进展：{events: [{id, at, foundAt, applicationId, name, status, node, was}], latest}。'
+          'status、was 是学校给的状态原文，新出现的申请 was 为 null。'),
+      _events(log, 'repair.tickets.events', EventKinds.repair, 'repair:read',
+          '报修的进展：{events: [{id, at, foundAt, ticketId, repairKind, formNo, status, was}], latest}。'
+          'status、was 是 processing/done/returned/canceled，新出现的 was 为 null。'),
       _history(log, 'card.balance.history', Readings.cardBalance, '校园卡余额的读数：[{at, value}]，单位分。'),
       _history(log, 'card.power.history', Readings.dormPower, '宿舍剩余电量的读数：[{at, value}]，单位度。'),
     ];

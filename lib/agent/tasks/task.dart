@@ -537,7 +537,14 @@ String describeWakes(List<TaskWake> wakes) {
 }
 
 /// 事件类别写给人看的说法（建任务的核对、任务卡上用）。
-const eventWhat = {'card.trade': '有新的校园卡流水', 'notice': '有新的门户通知'};
+const eventWhat = {
+  'card.trade': '有新的校园卡流水',
+  'notice': '有新的门户通知',
+  'grade': '出了新成绩',
+  'booking': '预约状态变了',
+  'application': '办事大厅的申请有了进展',
+  'repair': '报修有了进展',
+};
 
 /// 「每天」「每周三」「每周二至周五」「每周一、三、五」。
 String weekdaysText(List<int> weekdays) {
