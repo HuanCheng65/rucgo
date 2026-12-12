@@ -93,6 +93,7 @@ sealed class StepTopic {
       'route' => RouteTopic(s('to'), TravelMode.values.byName(s('mode')!)),
       'weather' => WeatherTopic(s('where')),
       'placeSave' => PlaceSaveTopic(s('label')),
+      'buildApp' => BuildAppTopic(s('name')),
       'spaces' => SpacesTopic(d('date')),
       'classrooms' => ClassroomsTopic(d('date')),
       'hallSearch' => HallSearchTopic(s('query')!),
@@ -261,6 +262,16 @@ class WeatherTopic extends StepTopic {
 
   @override
   Map<String, Object?> toJson() => {'k': 'weather', 'where': ?where};
+}
+
+/// 交给写应用的模型做一个应用。
+class BuildAppTopic extends StepTopic {
+  const BuildAppTopic(this.name);
+
+  final String? name;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'buildApp', 'name': ?name};
 }
 
 /// 存一项常用地点。
@@ -592,6 +603,7 @@ abstract interface class DisplayCard {
           ),
         'balance' => BalanceCard(balance: j['balance'] as int?, dorm: j['dorm'] as String?, kwh: (j['kwh'] as num?)?.toDouble()),
         'locationOff' => const LocationOffCard(),
+        'appBuild' => AppBuildCard(project: j['project'] as String, name: j['name'] as String? ?? ''),
         _ => null,
       };
 }
@@ -707,6 +719,18 @@ class LocationOffCard extends AssistantCard implements DisplayCard {
 
   @override
   Map<String, Object?> toJson() => {'type': 'locationOff'};
+}
+
+/// 交给写应用的模型做的那个应用：名字、制作到哪了、「打开」进制作页。进度看的是制作本身
+/// （App 开着期间一直在），记录里只存项目与名字。
+class AppBuildCard extends AssistantCard implements DisplayCard {
+  const AppBuildCard({required this.project, required this.name});
+
+  final String project;
+  final String name;
+
+  @override
+  Map<String, Object?> toJson() => {'type': 'appBuild', 'project': project, 'name': name};
 }
 
 /// 助手刚约下的一段空间，卡上能撤销。

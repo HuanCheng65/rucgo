@@ -15,7 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 
-import '../miniapp/apps.dart';
+import '../miniapp/user_apps.dart';
 import '../miniapp/background.dart';
 import '../reminders/reminder_observer.dart';
 import '../services.dart';
@@ -51,7 +51,7 @@ Future<void> scheduleBackgroundRefresh() async {
 /// 定时叫醒迷你应用（有应用用 every() 时）。15 分钟是 WorkManager 周期任务的下限；应用
 /// 自己记着上次跑的时间，没到它要的间隔就不跑。没有这样的应用就撤掉。
 Future<void> scheduleMiniAppTimer() async {
-  final every = [for (final a in builtinMiniApps) ?a.every];
+  final every = [for (final a in allMiniApps) ?a.every];
   if (every.isEmpty) {
     await Workmanager().cancelByUniqueName(miniAppTimerTask);
     return;

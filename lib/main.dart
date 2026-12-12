@@ -10,6 +10,7 @@ import 'background/worker.dart';
 import 'design/motion.dart';
 import 'design/theme.dart';
 import 'l10n/l10n.dart';
+import 'miniapp/user_apps.dart';
 import 'reminders/reminder_observer.dart';
 import 'services.dart';
 import 'state/calendar_sync.dart';
@@ -49,6 +50,9 @@ Future<void> main() async {
 
   final services = await AppServices.open(
       preferences: preferences, userAgent: userAgent, webView: true);
+
+  // 用户自己做的应用：底栏、后台叫醒要先知道有哪些。
+  await UserApps.load();
 
   // 每两小时在后台取一次余额、电量、成绩与日程，见 background/worker.dart。
   await scheduleBackgroundRefresh();

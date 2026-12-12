@@ -57,9 +57,7 @@ class AppBuilder {
   /// 第一句话：用户的要求，附上项目现在有哪些文件（改已有应用时模型先知道从哪读起）。
   static String opening(String request, Map<String, String> draft) {
     final files = draft.keys.toList()..sort();
-    final listing = files.isEmpty
-        ? '/app 现在是空的，这是一个新应用。'
-        : '/app 里现在有：${files.join('、')}。这是一个已有的应用，先读懂再改。';
+    final listing = files.isEmpty ? '/app 现在是空的，这是一个新应用。' : '/app 里现在有：${files.join('、')}。这是一个已有的应用，先读懂再改。';
     return '$request\n\n（$listing）';
   }
 
@@ -69,12 +67,12 @@ class AppBuilder {
 /// /docs/capabilities.md：每个能力一行，名字、要声明的权限、后果。由能力表生成，与 App 里实际的一致。
 String capabilityDocs(CapabilityRegistry registry) {
   String level(Consequence c) => switch (c) {
-        Consequence.read => '只读',
-        Consequence.local => '只改本机',
-        Consequence.reversible => '改学校系统，可撤销，每次由用户确认',
-        Consequence.irreversible => '撤不回或会送到别人那里，每次由用户确认',
-        Consequence.forbidden => '不开放',
-      };
+    Consequence.read => '只读',
+    Consequence.local => '只改本机',
+    Consequence.reversible => '改学校系统，可撤销，每次由用户确认',
+    Consequence.irreversible => '撤不回或会送到别人那里，每次由用户确认',
+    Consequence.forbidden => '不开放',
+  };
   final list = registry.all.where((c) => c.consequence != Consequence.forbidden).toList()
     ..sort((a, b) => a.name.compareTo(b.name));
   final scopes = {for (final c in list) c.scope}.toList()..sort();

@@ -80,10 +80,10 @@ class MiniRenderer {
   /// 不画在这一页里。
   static const _blocks = {'Stack', 'Grid', 'Box', 'Text', 'Image'};
 
-  Widget page(MiniNode root) {
+  Widget page(MiniNode root, {List<Widget> extra = const []}) {
     // 运行时的根是页面栈：这里只画首页，压上去的页见 [MiniPages]。
     if (root.type == 'Pages') {
-      return root.children.isEmpty ? const SizedBox.shrink() : page(root.children.first);
+      return root.children.isEmpty ? const SizedBox.shrink() : page(root.children.first, extra: extra);
     }
     if (root.type != 'Page') return Scaffold(body: SafeArea(child: build(root)));
     final actions = (root.props['actions'] as List<Object?>?) ?? const [];
@@ -103,6 +103,7 @@ class MiniRenderer {
               _ => null,
             },
           ),
+        ...extra,
       ],
       slivers: [
         // 长列表各自是一段 sliver；其余连着的放进一列，增删、显隐都有过渡（见 MiniAnimatedColumn）。

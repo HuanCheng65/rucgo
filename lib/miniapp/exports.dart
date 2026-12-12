@@ -2,6 +2,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart' show FlutterError;
 import 'package:flutter/services.dart';
@@ -10,13 +11,19 @@ import '../capabilities/general/exports.dart';
 import '../capabilities/registry.dart';
 import 'apps.dart';
 import 'background.dart';
+import 'user_apps.dart';
 
 /// 应用编译时生成的清单（miniapps/build.mjs）：渠道、短信条件、磁贴、对外接口。
 Future<Map<String, Object?>?> loadMiniAppManifest(MiniAppManifest app) async {
   try {
+    if (app.manifestPath case final path?) {
+      return jsonDecode(await File(path).readAsString()) as Map<String, Object?>;
+    }
     return jsonDecode(await rootBundle.loadString('assets/miniapp/apps/${app.id}.manifest.json'))
         as Map<String, Object?>;
   } on FlutterError {
+    return null;
+  } on FileSystemException {
     return null;
   }
 }
@@ -33,7 +40,7 @@ class MiniAppActions implements AppActions {
 
   final CapabilityRegistry Function() _registry;
 
-  MiniAppManifest? _app(String id) => builtinMiniApps.where((a) => a.id == id).firstOrNull;
+  MiniAppManifest? _app(String id) => allMiniApps.where((a) => a.id == id).firstOrNull;
 
   @override
   Future<Map<String, ExportedAction>?> actionsOf(String id) async {

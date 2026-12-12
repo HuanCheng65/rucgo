@@ -1344,7 +1344,7 @@ bool _readOnly(AssistantCard card) => card is CoursesCard || card is GradesCard 
 /// 组件，没摆进去的由 trailing 接上；只有旧记录重开时（没有组件数据，见 reply_archive）
 /// 才直接画卡。
 bool _standalone(AssistantCard card) => switch (card) {
-      LocationOffCard() => true,
+      LocationOffCard() || AppBuildCard() => true,
       TaskConfirmCard() ||
       CoursesCard() ||
       GradesCard() ||

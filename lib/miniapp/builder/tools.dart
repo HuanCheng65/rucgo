@@ -76,7 +76,8 @@ class BuildTools {
   static const specs = [
     ToolSpec(
       name: readName,
-      description: '读一个文件的内容。路径可写 /app/App.tsx 或相对 /app 的 App.tsx，也能读 /sdk 与 /docs 下的文件。'
+      description:
+          '读一个文件的内容。路径可写 /app/App.tsx 或相对 /app 的 App.tsx，也能读 /sdk 与 /docs 下的文件。'
           '一次最多 $maxLines 行或 50 KB，超出的会截断并告诉你用 offset 接着读。',
       parameters: {
         'type': 'object',
@@ -90,7 +91,8 @@ class BuildTools {
     ),
     ToolSpec(
       name: writeName,
-      description: '写一个文件：不存在就新建，存在就整个覆盖。只能写 /app 下的文件。只在新建文件或整个重写时用，'
+      description:
+          '写一个文件：不存在就新建，存在就整个覆盖。只能写 /app 下的文件。只在新建文件或整个重写时用，'
           '改已有文件的一部分用 edit。',
       parameters: {
         'type': 'object',
@@ -103,7 +105,8 @@ class BuildTools {
     ),
     ToolSpec(
       name: editName,
-      description: '在一个文件里做精确替换。每个 edits[].oldText 必须与原文逐字一致、在原文里只出现一次，'
+      description:
+          '在一个文件里做精确替换。每个 edits[].oldText 必须与原文逐字一致、在原文里只出现一次，'
           '几处之间不能重叠；都按原文匹配，不是改一处再找下一处。挨得近的改动合成一处，不要为了连起来带上大段没改的内容。',
       parameters: {
         'type': 'object',
@@ -127,7 +130,8 @@ class BuildTools {
     ),
     ToolSpec(
       name: bashName,
-      description: '在项目目录 /app 里跑一条 bash 命令，交回输出与退出码。文件都在内存里，常用命令都有'
+      description:
+          '在项目目录 /app 里跑一条 bash 命令，交回输出与退出码。文件都在内存里，常用命令都有'
           '（ls、grep、find、sed、awk、cat、head、diff、jq 等），没有网络、没有 npm。'
           'rucgo check 编译、类型检查并试画首页；rucgo run <文件> 跑一个文件；rucgo test 跑 *.test.ts。',
       parameters: {
@@ -140,7 +144,8 @@ class BuildTools {
     ),
     ToolSpec(
       name: todoName,
-      description: '更新你的步骤清单。每次交整张清单，用户在界面上看着它，知道你在做什么。'
+      description:
+          '更新你的步骤清单。每次交整张清单，用户在界面上看着它，知道你在做什么。'
           '开始时列出来；同一时间只有一项 in_progress；做完一项马上标 done。',
       parameters: {
         'type': 'object',
@@ -165,7 +170,8 @@ class BuildTools {
     ),
     ToolSpec(
       name: askName,
-      description: '问用户一个问题并停下来等回答。只问会让你写错的关键信息，一次一个问题；'
+      description:
+          '问用户一个问题并停下来等回答。只问会让你写错的关键信息，一次一个问题；'
           '给出 2 到 4 个选项，用户也可以自己写。能合理默认的不要问。',
       parameters: {
         'type': 'object',
@@ -182,15 +188,13 @@ class BuildTools {
     ),
     ToolSpec(
       name: finishName,
-      description: '写完了，交给用户。会先跑一次 rucgo check 并核对 app.json，不通过会把问题退回给你。'
+      description:
+          '写完了，交给用户。会先跑一次 rucgo check 并核对 app.json，不通过会把问题退回给你。'
           '通过后存成一个版本，summary 显示给用户。',
       parameters: {
         'type': 'object',
         'properties': {
-          'summary': {
-            'type': 'string',
-            'description': '给用户看的一两句话：这一版做了什么、怎么用、替用户定了哪些默认值',
-          },
+          'summary': {'type': 'string', 'description': '给用户看的一两句话：这一版做了什么、怎么用、替用户定了哪些默认值'},
         },
         'required': ['summary'],
       },
@@ -216,16 +220,16 @@ class BuildTools {
   }
 
   static String _str(Map<String, Object?> a, String k) => switch (a[k]) {
-        final String s => s,
-        _ => throw _Bad('缺少参数 $k（字符串）'),
-      };
+    final String s => s,
+    _ => throw _Bad('缺少参数 $k（字符串）'),
+  };
 
   static int? _int(Map<String, Object?> a, String k) => switch (a[k]) {
-        null => null,
-        final num n => n.toInt(),
-        final String s when int.tryParse(s) != null => int.parse(s),
-        _ => throw _Bad('参数 $k 要是整数'),
-      };
+    null => null,
+    final num n => n.toInt(),
+    final String s when int.tryParse(s) != null => int.parse(s),
+    _ => throw _Bad('参数 $k 要是整数'),
+  };
 
   /// 路径落在哪：(目录, 相对路径)。
   static (String, String) _where(String path) {

@@ -28,6 +28,7 @@ import '../state/settings.dart';
 import '../state/capabilities.dart';
 import 'apps.dart';
 import 'engine.dart';
+import 'user_apps.dart';
 
 /// WorkManager 的任务名，安卓那边收到短信时排（packages/rucgo_device 的 SmsReceiver）。
 const miniAppSmsTask = 'miniapp-sms';
@@ -46,7 +47,7 @@ const _answerWithin = Duration(seconds: 5);
 
 /// 一次叫醒交给哪些应用：给了 [caller] 就是那一个，否则是用到 [scope] 的全部内置应用。
 List<MiniAppManifest> _targets(String? caller, String? scope) => [
-      for (final app in builtinMiniApps)
+      for (final app in allMiniApps)
         if (caller != null
             ? app.caller == caller
             : scope == null || (scope == timerWake ? app.every != null : app.scopes.contains(scope)))

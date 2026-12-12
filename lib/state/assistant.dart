@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart' show SharedPreferencesWithCache;
 
+import '../miniapp/builder/build_job.dart' show JobsStarter, buildJobsProvider;
 import '../l10n/l10n.dart';
 import '../agent/actions.dart';
 import '../agent/agent_loop.dart';
@@ -1728,6 +1729,7 @@ class AssistantChat extends Notifier<ChatState> {
         images: images,
         places: ref.read(placeSourceProvider),
         locator: newLocator(ref, data, now),
+        builds: task == null ? JobsStarter(ref.read(buildJobsProvider)) : null,
       ),
     );
     final loop = AgentLoop(
@@ -2016,6 +2018,7 @@ class AssistantChat extends Notifier<ChatState> {
         GradesCard() ||
         BalanceCard() ||
         LocationOffCard() ||
+        AppBuildCard() ||
         SpaceBookedCard() ||
         ActionResultCard() ||
         DeclarationCard() ||
@@ -2184,7 +2187,7 @@ class AssistantChat extends Notifier<ChatState> {
         ActionResultCard(:final result) => result,
         DeclarationCard(:final declaration) => declaration,
         TaskConfirmCard(:final confirm) => confirm,
-        CoursesCard() || GradesCard() || BalanceCard() || LocationOffCard() => null,
+        CoursesCard() || GradesCard() || BalanceCard() || LocationOffCard() || AppBuildCard() => null,
       };
 
   void _reply(ReplyTurn Function(ReplyTurn) update) {

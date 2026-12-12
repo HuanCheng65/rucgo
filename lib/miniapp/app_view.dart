@@ -22,7 +22,11 @@ class MiniAppView extends StatefulWidget {
     this.onLog,
     this.action,
     this.actions,
+    this.menu = const [],
   });
+
+  /// App 加在应用首页顶栏右边的按钮（用户做的应用的「⋯」菜单）。
+  final List<Widget> menu;
 
   /// 从通知按钮打开时按钮的编号，挂载后交给应用。
   final String? action;
@@ -122,6 +126,7 @@ class _MiniAppViewState extends State<MiniAppView> {
       return Scaffold(
         body: RucPage(
           title: widget.title,
+          actions: widget.menu,
           children: [
             RucMessage(icon: Icons.error_outline, text: '这个应用出错了', detail: error),
           ],
@@ -132,6 +137,6 @@ class _MiniAppViewState extends State<MiniAppView> {
     if (root == null || root.type == 'Empty') {
       return Scaffold(body: RucPage(title: widget.title, children: [RucMessage.loading()]));
     }
-    return Scaffold(body: _renderer.page(root));
+    return Scaffold(body: _renderer.page(root, extra: widget.menu));
   }
 }

@@ -1,0 +1,180 @@
+// 一次制作从头到尾：交付、添加、再改、更新、恢复旧版本、删除。模型是按剧本回话的假模型。
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/chat.dart';
+import 'package:rucgo/agent/llm_client.dart';
+import 'package:rucgo/agent/sse.dart';
+import 'package:rucgo/capabilities/capability.dart';
+import 'package:rucgo/capabilities/general/notify.dart';
+import 'package:rucgo/capabilities/general/store.dart';
+import 'package:rucgo/capabilities/general/tile.dart';
+import 'package:rucgo/capabilities/registry.dart';
+import 'package:rucgo/miniapp/builder/builder.dart';
+import 'package:rucgo/miniapp/builder/build_job.dart';
+import 'package:rucgo/miniapp/builder/user_app_menu.dart';
+import 'package:rucgo/miniapp/user_apps.dart';
+
+/// 按剧本回话的模型：每次请求取下一段，记下收到的消息。
+class _Script implements ChatModel {
+  _Script(this.turns);
+
+  final List<(String, List<(String, Map<String, Object?>)>)> turns;
+  final requests = <List<ChatMessage>>[];
+  var _n = 0;
+
+  @override
+  Stream<ChatDelta> stream(List<ChatMessage> messages, List<ToolSpec> tools,
+      {required Future<void> cancelled, Object? toolChoice}) async* {
+    requests.add([...messages]);
+    final (text, calls) = turns[_n++];
+    if (text.isNotEmpty) yield TextDelta(text);
+    yield TurnEnd(
+      toolCalls: [
+        for (final (i, (name, args)) in calls.indexed)
+          ToolCall(id: 'c${_n}_$i', name: name, arguments: jsonEncode(args)),
+      ],
+      finishReason: calls.isEmpty ? 'stop' : 'tool_calls',
+    );
+  }
+}
+
+class _NoNotify implements CallerNotifier {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw StateError('试跑时发了真通知');
+}
+
+const _app = '''
+import { persisted } from 'rucgo';
+import { Page, Section, Row, Button } from 'rucgo/ui';
+
+const counter = persisted('counter', { n: 0 });
+
+export default function Home() {
+  return (
+    <Page title="计数器">
+      <Section>
+        <Row title="次数" value={`\${counter.n} 次`} />
+      </Section>
+      <Button onPress={() => counter.n++}>加一</Button>
+    </Page>
+  );
+}
+''';
+
+const _json = '{"id": "counter", "name": "计数器", "icon": "add", "description": "记录次数", "scopes": ["store"]}';
+
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late Directory tmp;
+  late CapabilityRegistry registry;
+
+  setUp(() {
+    tmp = Directory.systemTemp.createTempSync('buildjob');
+    UserApps.useRoot(Directory('${tmp.path}/miniapps'));
+    registry = CapabilityRegistry([
+      ...storeCapabilities(CallerStores(() async => Directory('${tmp.path}/stores'))),
+      ...notifyCapabilities(_NoNotify()),
+      ...tileCapabilities(TileStore(() async => tmp)),
+    ]);
+  });
+  tearDown(() => tmp.deleteSync(recursive: true));
+
+  test('交付、添加、修改后更新、恢复旧版本、删除', () async {
+    final model = _Script([
+      ('', [
+        ('write', {'path': 'App.tsx', 'content': _app}),
+        ('write', {'path': 'app.json', 'content': _json}),
+        ('bash', {'command': 'rucgo check'}),
+      ]),
+      ('', [
+        ('finish', {'summary': '计数器'}),
+      ]),
+      // 第二句话：改按钮的字。
+      ('', [
+        ('edit', {
+          'path': 'App.tsx',
+          'edits': [
+            {'oldText': '>加一<', 'newText': '>记一次<'},
+          ],
+        }),
+        ('finish', {'summary': '按钮改为「记一次」'}),
+      ]),
+    ]);
+    AppBuilder? opened;
+    final jobs = BuildJobs(registry, (project, appId) async {
+      final b = await AppBuilder.open(assets: rootBundle, project: project, registry: registry, model: model, appId: appId);
+      addTearDown(b.dispose);
+      return opened = b;
+    });
+    final job = await jobs.create(hint: '计数');
+    expect(job.name, '计数');
+    expect(job.phase, BuildPhase.idle);
+
+    await job.send('做一个计数器');
+    expect(job.error, isNull);
+    expect(job.delivered, 1);
+    expect(job.phase, BuildPhase.ready);
+    expect(job.name, '计数器');
+    expect(job.previewBundle, isNotNull);
+    expect(job.items.whereType<BuildStep>().map((s) => s.tool), ['write', 'write', 'bash', 'finish']);
+
+    final plan = await job.plan();
+    expect(plan.scopes, {'store'});
+    expect(plan.runsInBackground, isFalse);
+    final app = await job.install(plan);
+    expect(app.id, 'counter');
+    expect(app.version, 1);
+    expect(job.phase, BuildPhase.installed);
+    expect(await File(app.bundlePath!).readAsString(), plan.bundle);
+
+    // 从磁盘读回来是同一个。
+    await UserApps.load();
+    expect(UserApps.installed.single.name, '计数器');
+    expect(UserApps.byProject(job.projectName)?.id, 'counter');
+
+    await job.send('按钮改成记一次');
+    expect(job.delivered, 2);
+    expect(job.phase, BuildPhase.ready);
+    // 第一句之后的话不再附文件清单。
+    expect(model.requests.last.where((m) => m.role == ChatRole.user).last.content, '按钮改成记一次');
+    final second = await job.install(await job.plan());
+    expect(second.version, 2);
+    expect(await File(second.bundlePath!).readAsString(), contains('记一次'));
+
+    await job.restore(1);
+    expect(UserApps.byId('counter')!.version, 1);
+    expect(await File(second.bundlePath!).readAsString(), isNot(contains('记一次')));
+    expect((await job.project.draft())['App.tsx'], contains('>加一<'));
+    expect(opened, isNotNull);
+
+    // 存过的数据随应用一起删。
+    final caller = _Caller(UserApps.byId('counter')!.caller);
+    await registry.call('store.set', {'key': 'k', 'value': 1}, caller);
+    await deleteUserApp(registry, UserApps.byId('counter')!);
+    expect(UserApps.installed, isEmpty);
+    expect(await registry.call('store.keys', const {}, caller), isEmpty);
+    expect(await Directory('${tmp.path}/miniapps/projects/${job.projectName}').exists(), isFalse);
+  });
+
+  test('新应用的编号与内置的、别的应用重了就换一个', () async {
+    expect(UserApps.freeId('parcels'), 'parcels-2');
+    expect(UserApps.freeId('dorm'), 'dorm');
+  });
+}
+
+class _Caller implements CapabilityCaller {
+  _Caller(this.id);
+  @override
+  final String id;
+  @override
+  String get name => id;
+  @override
+  Set<String> get scopes => const {'store'};
+  @override
+  Future<bool> confirm(Capability capability, String summary) async => false;
+}

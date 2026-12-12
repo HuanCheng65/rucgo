@@ -72,7 +72,7 @@ Object? _cardKey(AssistantCard card) => switch (card) {
       ActionResultCard(:final result) => result,
       TaskConfirmCard(:final confirm) => confirm,
       DeclarationCard(:final declaration) => declaration,
-      CoursesCard() || GradesCard() || BalanceCard() || LocationOffCard() => null,
+      CoursesCard() || GradesCard() || BalanceCard() || LocationOffCard() || AppBuildCard() => null,
     };
 
 /// 把一问记下。[cards] 是这一问的 [ReplyTurn.toolCards] 里的卡，按快照分组记在别处，

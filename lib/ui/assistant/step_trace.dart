@@ -426,6 +426,7 @@ class _Entry extends StatelessWidget {
         RouteTopic() => Icons.directions_outlined,
         WeatherTopic() => Icons.wb_cloudy_outlined,
         PlaceSaveTopic() => Icons.bookmark_add_outlined,
+        BuildAppTopic() => Icons.grid_view_rounded,
         ExternalTopic() => Icons.extension_outlined,
         ActivitySearchTopic() || ActivityJoinTopic() => Icons.local_activity_outlined,
         VisitorBookTopic() => Icons.badge_outlined,

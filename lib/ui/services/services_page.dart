@@ -20,6 +20,9 @@ import '../settings/reminders_page.dart';
 import '../today/tiles/tile_specs.dart';
 import '../../state/shell_tabs.dart';
 import 'features.dart';
+import '../../miniapp/apps.dart';
+import '../../miniapp/builder/build_screen.dart';
+import '../../miniapp/user_apps.dart';
 import 'pin_menu.dart';
 import 'service_list_page.dart';
 
@@ -129,7 +132,7 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
           app,
     ];
     final apps = [
-      for (final feature in _features())
+      for (final feature in [..._features(), ..._mine()])
         if (feature.label(l10n).contains(_query)) feature,
     ];
     final elsewhere = [
@@ -176,6 +179,27 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
     ];
   }
 
+  /// 「我的」：用户自己做的应用，末尾一枚「新建」。
+  List<AppFeature> _mine() => [
+        for (final app in ref.watch(userAppsProvider))
+          AppFeature(
+            id: app.caller,
+            group: FeatureGroup.life,
+            icon: app.icon,
+            label: (_) => app.name,
+            open: (context) => openMiniApp(context, app),
+            pinnable: false,
+          ),
+        AppFeature(
+          id: 'newApp',
+          group: FeatureGroup.life,
+          icon: Icons.add_rounded,
+          label: (_) => '新建',
+          open: (context) => BuildScreen.create(context, ref),
+          pinnable: false,
+        ),
+      ];
+
   /// 服务页列的功能：放在底栏上的课表、校园卡不再列一遍。
   List<AppFeature> _features() {
     final bar = ref.watch(shellTabsProvider);
@@ -194,6 +218,8 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
       SliverPadding(
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         sliver: SliverList.list(children: [
+          _SectionLabel(text: '我的'),
+          _FeatureGrid(features: _mine(), badges: const {}),
           for (final group in FeatureGroup.values) ...[
             _SectionLabel(text: featureGroupLabel(l10n, group)),
             _FeatureGrid(

@@ -4,6 +4,7 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -12,8 +13,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../capabilities/capability.dart';
 import '../design/components.dart';
 import '../design/dialogs.dart';
+import '../design/page.dart';
 import '../state/capabilities.dart';
 import 'app_view.dart';
+import 'builder/user_app_menu.dart';
+import 'user_apps.dart';
 
 class MiniAppManifest {
   const MiniAppManifest({
@@ -23,6 +27,12 @@ class MiniAppManifest {
     IconData? activeIcon,
     required this.scopes,
     this.every,
+    this.iconName,
+    this.description,
+    this.bundlePath,
+    this.manifestPath,
+    this.project,
+    this.version,
   }) : _activeIcon = activeIcon; // ignore: prefer_initializing_formals
 
   /// 如 `parcels`。能力层里的调用方编号是 `app:parcels`。
@@ -39,6 +49,20 @@ class MiniAppManifest {
 
   /// 应用用 every() 要定时跑时，最短的间隔（编译出的清单里的 every）。后台按它叫醒。
   final Duration? every;
+
+  /// 用户做的应用：app.json 里的图标名、一句话介绍。
+  final String? iconName;
+  final String? description;
+
+  /// 用户做的应用：装上的那一版编译好的代码与清单（见 user_apps.dart）。内置的为空。
+  final String? bundlePath;
+  final String? manifestPath;
+
+  /// 用户做的应用：写它的项目目录名与装上的是第几版。
+  final String? project;
+  final int? version;
+
+  bool get userMade => bundlePath != null;
 
   String get caller => 'app:$id';
   String get bundleAsset => 'assets/miniapp/apps/$id.js';
@@ -66,12 +90,16 @@ const studyRoomsApp = MiniAppManifest(
 /// 内置的迷你应用。
 const builtinMiniApps = [parcelsApp, studyRoomsApp];
 
-MiniAppManifest? miniAppByCaller(String caller) =>
-    builtinMiniApps.where((a) => a.caller == caller).firstOrNull;
+MiniAppManifest? miniAppByCaller(String caller) => allMiniApps.where((a) => a.caller == caller).firstOrNull;
 
 /// 运行时与应用编译好的代码。
-Future<(String, String)> loadMiniAppCode(MiniAppManifest app) async =>
-    (await rootBundle.loadString('assets/miniapp/runtime.js'), await rootBundle.loadString(app.bundleAsset));
+Future<(String, String)> loadMiniAppCode(MiniAppManifest app) async => (
+      await rootBundle.loadString('assets/miniapp/runtime.js'),
+      switch (app.bundlePath) {
+        final path? => await File(path).readAsString(),
+        null => await rootBundle.loadString(app.bundleAsset),
+      },
+    );
 
 /// 打开一个迷你应用。[action] 是通知按钮的编号。这个应用已经开着时回到它那一页、把按钮
 /// 交给它，不再开第二份（两份同时改一个存储会互相覆盖）。
@@ -144,13 +172,31 @@ class MiniAppScreen extends ConsumerStatefulWidget {
 }
 
 class _MiniAppScreenState extends ConsumerState<MiniAppScreen> {
-  late final _code = _load(widget.app.bundleAsset);
+  late MiniAppManifest _app = widget.app;
+  late var _code = _load();
   final _actions = StreamController<String?>.broadcast();
   Route<Object?>? _route;
 
-  Future<(String, String)> _load(String bundle) async {
-    await runningInBackground[widget.app.id];
-    return loadMiniAppCode(widget.app);
+  Future<(String, String)> _load() async {
+    await runningInBackground[_app.id];
+    return loadMiniAppCode(_app);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    UserApps.changes.addListener(_installedChanged);
+  }
+
+  /// 用户做的应用更新了（制作页里点了「更新」、恢复了旧版本）：换上新的那版。
+  void _installedChanged() {
+    if (!_app.userMade) return;
+    final now = UserApps.byId(_app.id);
+    if (now == null || now.version == _app.version) return;
+    setState(() {
+      _app = now;
+      _code = _load();
+    });
   }
 
   @override
@@ -165,6 +211,7 @@ class _MiniAppScreenState extends ConsumerState<MiniAppScreen> {
 
   @override
   void dispose() {
+    UserApps.changes.removeListener(_installedChanged);
     if (_live[widget.app.id]?.$2 == _actions) _live.remove(widget.app.id);
     unawaited(_actions.close());
     super.dispose();
@@ -173,19 +220,23 @@ class _MiniAppScreenState extends ConsumerState<MiniAppScreen> {
   @override
   Widget build(BuildContext context) {
     final registry = ref.watch(capabilityRegistryProvider);
-    final caller = _Caller(widget.app, () => context);
+    final app = _app;
+    final caller = _Caller(app, () => context);
+    final menu = [if (app.userMade) UserAppMenu(app: app)];
     return FutureBuilder(
       future: _code,
       builder: (context, snap) => switch (snap.data) {
         (final runtime, final bundle) => MiniAppView(
-            title: widget.app.name,
+            key: ValueKey(app.version),
+            title: app.name,
             runtime: runtime,
             bundle: bundle,
             capabilities: (name, args) => registry.call(name, args, caller),
             action: widget.action,
             actions: _actions.stream,
+            menu: menu,
           ),
-        null => Scaffold(body: RucMessage.loading()),
+        null => Scaffold(body: RucPage(title: app.name, actions: menu, children: [RucMessage.loading()])),
       },
     );
   }
