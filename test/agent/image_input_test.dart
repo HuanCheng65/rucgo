@@ -110,10 +110,8 @@ void main() {
         const ChatMessage.user('二'),
         const ChatMessage.assistant('答二'),
       ];
-      // 只有两问，留两问时没有可压的；附图那条不算第三问。
-      expect(splitHistory(history, keep: 2), isNull);
-      final split = splitHistory(history, keep: 1)!;
-      expect(split.recent.first.content, '二');
+      // 附图那条不算一问。
+      expect(currentQuestion(history.sublist(0, 5))!.content, '一');
       expect(renderTranscript(history), contains('[App 附上的图片，图片略]'));
     });
   });

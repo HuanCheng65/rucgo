@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/agent_session.dart';
 import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/sse.dart';
@@ -30,8 +31,9 @@ class _Script implements ChatModel {
   Stream<ChatDelta> stream(List<ChatMessage> messages, List<ToolSpec> tools,
       {required Future<void> cancelled, Object? toolChoice}) async* {
     // 压缩时的摘要请求：不占剧本。
-    if (messages.first.content.startsWith('你在为 RUCGo 的「写应用」会话压缩')) {
-      summaries.add(messages.last.content);
+    if (messages.last.content.endsWith(buildSummaryPrompt.trim())) {
+      expect(toolChoice, 'none');
+      summaries.add(messages.map((m) => m.content).join('\n'));
       yield const TextDelta('用户要做电费提醒。');
       yield const TurnEnd(toolCalls: [], finishReason: 'stop');
       return;
@@ -210,8 +212,8 @@ void main() {
     expect(model.requests.last.last.content, '用户回答：20 kWh');
   });
 
-  test('历史超过预算：较早的过程压成摘要，留下最近几轮接着做', () async {
-    final rounds = BuildSession.keptRounds + 3;
+  test('历史超过预算：整段压成摘要，补上现状与这一问的原话接着做', () async {
+    const rounds = 13;
     final model = _Script([
       for (var i = 0; i < rounds; i++) ('', [('bash', {'command': 'cat /sdk/rucgo.ts && echo $i'})]),
       ('做完了。', []),
@@ -226,8 +228,42 @@ void main() {
     final history = b.session.history;
     expect(history[1].role, ChatRole.user);
     expect(history[1].content, startsWith('<conversation_summary>\n用户要做电费提醒。'));
+    expect(history[1].content, contains('<current_state>'));
+    expect(history[2].content, '做个电费提醒');
     expect(history.length, lessThan(rounds * 2));
+    // 压缩少而大：一次腾出一大块，不是每轮都压。
+    expect(events.whereType<BuildCompacted>().length, lessThan(rounds ~/ 2));
     expect(history.last.content, '做完了。');
+  });
+
+  test('压缩后补回最近改过的文件；压完一轮就又满、连着几次：停下报错', () async {
+    const rounds = 16;
+    final model = _Script([
+      for (var i = 0; i < rounds; i++)
+        ('', [('write', {'path': 'big$i.txt', 'content': 'x' * 200000})]),
+      ('', [('write', {'path': 'App.tsx', 'content': _app})]),
+      ('做完了。', []),
+    ]);
+    final (b, _) = await open(model, window: 64000);
+    final events = await b.session.send('做个电费提醒', cancelled: Completer<void>().future).toList();
+    final compactions = events.whereType<BuildCompacted>().toList();
+    expect(compactions.length, greaterThanOrEqualTo(maxRapidCompactions));
+    expect(model.requests.length, lessThan(rounds));
+    expect((events.last as BuildIdle).error, contains('压缩后很快又超长'));
+    // 太长的文件不附内容，只给路径。
+    expect(b.session.history[1].content, contains('最近改过、太长没附上的：/app/big'));
+  });
+
+  test('压缩后补回最近改过的文件内容', () async {
+    final model = _Script([
+      ('', [('write', {'path': 'App.tsx', 'content': _app})]),
+      for (var i = 0; i < 13; i++) ('', [('bash', {'command': 'cat /sdk/rucgo.ts && echo $i'})]),
+      ('做完了。', []),
+    ]);
+    final (b, _) = await open(model, window: 64000);
+    final events = await b.session.send('做个计数器', cancelled: Completer<void>().future).toList();
+    expect(events.whereType<BuildCompacted>(), isNotEmpty);
+    expect(b.session.history[1].content, contains('<file path="/app/App.tsx">\n$_app\n</file>'));
   });
 
   test('引入别的应用：类型检查按它的对外接口查，权限认 app:<id>', () async {

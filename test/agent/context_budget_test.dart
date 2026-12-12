@@ -37,16 +37,19 @@ class _Model implements ChatModel {
   final requests = <List<ChatMessage>>[];
   final tools = <List<ToolSpec>>[];
 
-  /// 摘要请求（系统提示是 [summaryPrompt] 的那几次）。
+  final choices = <Object?>[];
+
+  /// 摘要请求（末尾是 [summaryPrompt] 的那几次）。
   List<List<ChatMessage>> get summaries => [
         for (final r in requests)
-          if (r.first.content == summaryPrompt) r,
+          if (r.last.content.endsWith(summaryPrompt.trim())) r,
       ];
 
   @override
   Stream<ChatDelta> stream(List<ChatMessage> messages, List<ToolSpec> tools, {required Future<void> cancelled, Object? toolChoice}) async* {
     requests.add([...messages]);
     this.tools.add(tools);
+    choices.add(toolChoice);
     final turn = script[requests.length - 1];
     if (turn is Exception) throw turn;
     yield* Stream.fromIterable(turn as List<ChatDelta>);
@@ -141,78 +144,88 @@ void main() {
     });
   });
 
-  group('切分', () {
-    const call = ToolCall(id: 'c1', name: 'card_overview', arguments: '{}');
-    const ask = ToolCall(id: 'a1', name: 'ask_user', arguments: '{"question":"哪天？","options":["今天"]}');
-    final history = [
-      const ChatMessage.user('q1'),
-      const ChatMessage.assistant('', toolCalls: [call]),
-      const ChatMessage.tool(callId: 'c1', content: '{}'),
-      const ChatMessage.assistant('a1'),
-      const ChatMessage.user('q2'),
-      const ChatMessage.assistant('', toolCalls: [ask]),
-      const ChatMessage.tool(callId: 'a1', content: '{"answer":"今天"}'),
-      const ChatMessage.assistant('a2'),
-      const ChatMessage.user('q3'),
-      const ChatMessage.assistant('', toolCalls: [call]),
-      const ChatMessage.tool(callId: 'c1', content: '{}'),
-      const ChatMessage.assistant('a3'),
-    ];
-
-    test('从用户消息处切，留下最近两问；工具调用与结果、追问与回答都不拆开', () {
-      final split = splitHistory(history)!;
-      expect(split.older.map((m) => m.content), ['q1', '', '{}', 'a1']);
-      expect(split.recent.first.content, 'q2');
-      expect(split.recent, hasLength(8));
-      // 留下的部分里，每个工具调用都有结果紧跟着。
-      final ids = {for (final m in split.recent) ...m.toolCalls.map((c) => c.id)};
-      final results = {for (final m in split.recent) if (m.toolCallId != null) m.toolCallId};
-      expect(results, ids);
-    });
-
-    test('不到三问没有可压的', () {
-      expect(splitHistory(history.sublist(0, 8)), isNull);
+  group('压完腾得出空间', () {
+    test('留下的加摘要不超过可用空间的一半', () {
+      // 可用空间 100000×0.7−10000=60000，一半 30000，摘要留 2000。
+      expect(roomAfter(window: 100000, fixed: 10000, kept: 28000), true);
+      expect(roomAfter(window: 100000, fixed: 10000, kept: 28001), false);
+      // 系统提示本身就占满了：压了也没用。
+      expect(roomAfter(window: 100000, fixed: 67000, kept: 0), false);
     });
   });
 
   group('compactHistory', () {
-    test('摘要请求不带工具，较早的部分按原文给；摘要放在留下的第一条用户消息开头', () async {
+    const system = ChatMessage.system('系统提示');
+    const spec = ToolSpec(name: 'card_overview', description: '校园卡', parameters: {'type': 'object'});
+    const call = ToolCall(id: 'c1', name: 'card_overview', arguments: '{}');
+
+    test('摘要请求与对话共用前缀：同系统提示、同工具、同历史，末尾加摘要说法，不许调工具；整段换成摘要', () async {
       final model = _Model([_say('目标：约研讨间。')]);
+      final history = [
+        const ChatMessage.user('q1'),
+        const ChatMessage.assistant('', toolCalls: [call]),
+        const ChatMessage.tool(callId: 'c1', content: '{}'),
+        const ChatMessage.assistant('a1', reasoning: '想'),
+        const ChatMessage.user('q2'),
+        const ChatMessage.assistant('a2'),
+      ];
+      final out = (await compactHistory(model,
+          system: system, tools: [spec], history: history, cancelled: Completer<void>().future))!;
+      final request = model.requests.single;
+      expect(request.take(history.length + 1).map((m) => m.toJson()),
+          [system, ...history].map((m) => m.toJson()));
+      expect(request.last.content, summaryPrompt.trim());
+      expect(model.tools.single.single.name, 'card_overview');
+      expect(model.choices.single, 'none');
+      expect(out, hasLength(1));
+      expect(out.single.content, '<conversation_summary>\n目标：约研讨间。\n</conversation_summary>');
+    });
+
+    test('一问中途压：这一问的原话原样留下，现状接在摘要后面；停在没结果的调用上的不发那次调用', () async {
+      final model = _Model([_say('做到一半')]);
       final history = [
         const ChatMessage.user('q1'),
         const ChatMessage.assistant('a1'),
         const ChatMessage.user('q2'),
-        const ChatMessage.assistant('a2', reasoning: '想'),
-        const ChatMessage.user('q3'),
-        const ChatMessage.assistant('a3'),
+        ChatMessage.attached([const TextPart('图')]),
+        const ChatMessage.assistant('', toolCalls: [call]),
       ];
-      final out = (await compactHistory(model, history, cancelled: Completer<void>().future))!;
-      expect(model.tools.single, isEmpty);
-      final request = model.requests.single;
-      expect(request.first.content, summaryPrompt);
-      expect(request.last.role, ChatRole.user);
-      expect(request.last.content, contains('[用户]\nq1'));
-      expect(request.last.content, isNot(contains('q2')));
-      expect(out.first.role, ChatRole.user);
-      expect(out.first.content, '<conversation_summary>\n目标：约研讨间。\n</conversation_summary>\nq2');
-      // 其余原样，推理过程留着。
-      expect(out[1].reasoning, '想');
-      expect(out.map((m) => m.role), [ChatRole.user, ChatRole.assistant, ChatRole.user, ChatRole.assistant]);
+      final out = (await compactHistory(model,
+          system: system,
+          tools: [spec],
+          history: history,
+          cancelled: Completer<void>().future,
+          pending: true,
+          appendix: '<current_state>\n步骤\n</current_state>'))!;
+      expect(model.requests.single.any((m) => m.toolCalls.isNotEmpty), false);
+      expect(out.map((m) => m.role), [ChatRole.user, ChatRole.user]);
+      expect(out.first.content, startsWith('<conversation_summary>\n做到一半\n</conversation_summary>\n<current_state>'));
+      expect(out.last.content, 'q2');
     });
 
-    test('压第二次：上一次的摘要在较早的部分里，一起交给模型并入', () async {
+    test('对话本身发不出去（超长被拒）：改把原文压成文字单独发', () async {
+      final model = _Model([_overflow, _say('摘要')]);
+      final history = [const ChatMessage.user('q1'), const ChatMessage.assistant('a1')];
+      final out = (await compactHistory(model,
+          system: system, tools: [spec], history: history, cancelled: Completer<void>().future))!;
+      final fallback = model.requests.last;
+      expect(fallback.first.content, transcriptSystem);
+      expect(fallback.last.content, contains('[用户]\nq1'));
+      expect(model.tools.last, isEmpty);
+      expect(out.single.content, contains('摘要'));
+    });
+
+    test('压第二次：上一次的摘要在历史开头，一起交给模型并入', () async {
       final model = _Model([_say('新摘要')]);
       final history = [
-        const ChatMessage.user('<conversation_summary>\n已约下 sp_3。\n</conversation_summary>\nq2'),
+        const ChatMessage.user('<conversation_summary>\n已约下 sp_3。\n</conversation_summary>'),
+        const ChatMessage.user('q2'),
         const ChatMessage.assistant('a2'),
-        const ChatMessage.user('q3'),
-        const ChatMessage.assistant('a3'),
-        const ChatMessage.user('q4'),
-        const ChatMessage.assistant('a4'),
       ];
-      final out = (await compactHistory(model, history, cancelled: Completer<void>().future))!;
-      expect(model.requests.single.last.content, contains('已约下 sp_3。'));
-      expect(out.first.content, '<conversation_summary>\n新摘要\n</conversation_summary>\nq3');
+      final out = (await compactHistory(model,
+          system: system, tools: [spec], history: history, cancelled: Completer<void>().future))!;
+      expect(model.requests.single[1].content, contains('已约下 sp_3。'));
+      expect(out.single.content, '<conversation_summary>\n新摘要\n</conversation_summary>');
       expect(summaryPrompt, contains('<conversation_summary>'));
     });
 
@@ -221,7 +234,9 @@ void main() {
       final history = [
         for (final q in ['q1', 'q2', 'q3']) ...[ChatMessage.user(q), ChatMessage.assistant('a')],
       ];
-      await expectLater(compactHistory(model, history, cancelled: Completer<void>().future), throwsA(isA<LlmError>()));
+      await expectLater(
+          compactHistory(model, system: system, tools: [spec], history: history, cancelled: Completer<void>().future),
+          throwsA(isA<LlmError>()));
     });
 
     test('工具结果太长的只留开头', () {
@@ -285,7 +300,7 @@ void main() {
       expect(history(), hasLength(8));
     });
 
-    test('按字数估超了阈值：新一问之前先压，留最近两问；这一问照常问', () async {
+    test('按字数估超了阈值：新一问之前整段压成摘要；这一问照常问', () async {
       container = make(_Model([_say('a1'), _say('a2'), _say('a3'), _say('摘要一'), _say('a4')]));
       for (final q in [_long(16000), _long(16000), _long(16000)]) {
         await say(q);
@@ -297,10 +312,9 @@ void main() {
       final sent = model.requests.last;
       expect(sent.first.content, systemPrompt(memory: true));
       final rest = sent.skip(1).toList();
-      expect(rest.first.content, startsWith('<conversation_summary>\n摘要一\n</conversation_summary>\n<context>'));
-      expect(rest.map((m) => m.role),
-          [ChatRole.user, ChatRole.assistant, ChatRole.user, ChatRole.assistant, ChatRole.user]);
-      expect(rest.last.content, contains('q4'));
+      // 摘要与这一问发出去并成一条。
+      expect(rest.single.content, startsWith('<conversation_summary>\n摘要一\n</conversation_summary>\n\n<context>'));
+      expect(rest.single.content, contains('q4'));
       expect(last().text, 'a4');
       expect(last().status, ReplyStatus.done);
       // 界面上的四问都还在。
@@ -374,12 +388,12 @@ void main() {
       expect(model.summaries, hasLength(1));
       expect(last().status, ReplyStatus.done);
       expect(last().text, 'a4');
-      // 重发的那一轮：留下的两问是 q3 与正在问的 q4。
+      // 重发的那一轮：摘要后面跟着正在问的 q4 原话，较早的 q3 只在摘要里。
       final resent = model.requests.last.skip(1).toList();
       expect(resent.first.content, startsWith('<conversation_summary>\n摘要\n'));
-      expect(resent.first.content, contains('q3'));
-      expect(resent.last.content, contains('q4'));
-      expect(history().first.content, resent.first.content);
+      expect(resent.first.content, isNot(contains('q3')));
+      expect(resent.first.content, contains('q4'));
+      expect(history().first.content, startsWith('<conversation_summary>\n摘要\n'));
       expect(history().last.content, 'a4');
     });
 

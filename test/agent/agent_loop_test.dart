@@ -333,7 +333,7 @@ void main() {
   });
 
   group('超长压缩', () {
-    Future<List<ChatMessage>?> shrink(List<ChatMessage> history, Future<void> cancelled) async =>
+    Future<List<ChatMessage>?> shrink(List<ChatMessage> history, Future<void> cancelled, {required bool overflow}) async =>
         [const ChatMessage.user('（摘要）'), history.last];
 
     test('压缩后往前走了一轮，再超长还能再压', () async {
