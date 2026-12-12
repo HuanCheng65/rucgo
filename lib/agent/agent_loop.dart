@@ -135,10 +135,10 @@ class AgentLoop {
   final ChatModel model;
   final ToolHost tools;
 
-  /// 上下文窗口。给了就在每轮工具结果记下以后估一下历史有多长，超过预算（见
-  /// [overBudget]）就先压缩再发下一轮，不等服务端以超长拒绝：一问里连着调很多轮工具
-  /// 的（写应用）一问就能撑满窗口。不给只在被拒时压。
-  final int? window;
+  /// 上下文窗口（只在估出来超过默认窗口的预算时才去取）。给了就在每轮工具结果记下以后
+  /// 估一下历史有多长，超过预算（见 [overBudget]）就先压缩再发下一轮，不等服务端以超长
+  /// 拒绝：一问里连着调很多轮工具的（写应用）一问就能撑满窗口。不给只在被拒时压。
+  final Future<int> Function()? window;
 
   /// 估长度时推理过程算不算（与 `LlmConfig.echoesReasoning` 一致）。
   final bool withReasoning;
@@ -375,7 +375,7 @@ class AgentLoop {
         final tokens = measured != null
             ? measured.total + estimateMessages(committed.skip(1).toList(), withReasoning: withReasoning)
             : estimateRequest(working, tools.specs, withReasoning: withReasoning);
-        if (overBudget(tokens, window)) {
+        if (overBudget(tokens, defaultContextWindow) && overBudget(tokens, await window())) {
           final List<ChatMessage>? shorter;
           try {
             shorter = await compact(working.skip(1).toList(), cancelled);

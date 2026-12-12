@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../agent/agent_loop.dart';
+import '../agent/agent_session.dart';
 import '../agent/authorization.dart';
 import '../agent/campus/directory.dart';
 import '../agent/chat.dart';
@@ -305,17 +306,20 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
       places: c.read(placeSourceProvider),
     ),
   );
-  final loop = AgentLoop(
-    model: model,
-    tools: box,
-    images: images,
-    compact: (h, cancelled) => compactHistory(model, h, cancelled: cancelled),
-  );
+
   final text = StringBuffer();
   final steps = <({String text, String? denied})>[];
   final calls = <String, (ToolCall, StepTopic)>{};
   final cards = <(AssistantCard, String)>[];
-  await for (final event in loop.run([system, ...history, message], cancelled: never)) {
+  // 后台这一遍只有一问：不主动压缩，超长被拒时由循环压。
+  await for (final event in AgentSession().run(
+    model: model,
+    system: system,
+    tools: box,
+    history: [...history, message],
+    cancelled: never,
+    images: images,
+  )) {
     switch (event) {
       case AgentText(text: final piece):
         text.write(piece);

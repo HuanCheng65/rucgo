@@ -98,7 +98,7 @@ void main() {
       model: model,
       appId: 'counter',
       apps: apps,
-      window: window,
+      window: window == null ? null : () async => window,
     );
     addTearDown(b.dispose);
     return (b, project);
@@ -213,10 +213,10 @@ void main() {
   test('历史超过预算：较早的过程压成摘要，留下最近几轮接着做', () async {
     final rounds = BuildSession.keptRounds + 3;
     final model = _Script([
-      for (var i = 0; i < rounds; i++) ('', [('bash', {'command': 'echo $i'})]),
+      for (var i = 0; i < rounds; i++) ('', [('bash', {'command': 'cat /sdk/rucgo.ts && echo $i'})]),
       ('做完了。', []),
     ]);
-    final (b, _) = await open(model, window: 1);
+    final (b, _) = await open(model, window: 64000);
     final events = await b.session.send('做个电费提醒', cancelled: Completer<void>().future).toList();
     expect(events.whereType<BuildCompacted>(), isNotEmpty);
     expect(events.last, isA<BuildIdle>());

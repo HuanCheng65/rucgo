@@ -19,6 +19,7 @@ import '../miniapp/builder/build_job.dart' show JobsStarter, buildJobsProvider;
 import '../l10n/l10n.dart';
 import '../agent/actions.dart';
 import '../agent/agent_loop.dart';
+import '../agent/agent_session.dart';
 import '../agent/assistant_data.dart';
 import '../agent/authorization.dart';
 import '../agent/campus/directory.dart';
@@ -1178,6 +1179,40 @@ class TaskRunTurn extends ChatTurn {
   final List<AssistantCard> cards;
 }
 
+/// 各模型的上下文窗口，按地址与模型名记，一个应用进程里只取一次。
+final modelWindowsProvider = Provider<ModelWindows>((ref) => ModelWindows(ref), name: 'modelWindows');
+
+class ModelWindows {
+  ModelWindows(this._ref);
+
+  final Ref _ref;
+  final _known = <String, int>{};
+
+  /// 这个模型的上下文窗口：预设表（[presetWindows]）里有就用它，其次是模型清单里写
+  /// 的，都没有按 [defaultContextWindow]。
+  Future<int> of(LlmConfig config) => modelWindow(_ref, config, _known);
+}
+
+Future<int> modelWindow(Ref ref, LlmConfig config, Map<String, int> cache) async {
+  if (presetWindow(config.model) case final int known) return known;
+  final key = '${config.baseUrl.trim()}|${config.model.trim()}';
+  if (cache[key] case final int known) return known;
+  int? listed;
+  try {
+    listed = await ref.read(contextWindowProvider)(config);
+  } on LlmError {
+    // 模型清单只用来查窗口有多大。有的服务（「自定义」里填的兼容端）没有
+    // /models，或者拿这个 Key 取不到清单：照样能对话，按默认窗口算。只有这一处
+    // 这样兜，对话本身的错误照常报。
+    listed = null;
+  } on DioException {
+    listed = null;
+  } on FormatException {
+    listed = null;
+  }
+  return cache[key] = listed ?? defaultContextWindow;
+}
+
 class AssistantChat extends Notifier<ChatState> {
   AssistantChat() : task = null;
 
@@ -1464,11 +1499,8 @@ class AssistantChat extends Notifier<ChatState> {
   /// 每次 [reset] 加一：[openChat] 等完记录后看它变没变，变了就是用户已经换了对话。
   int _opening = 0;
 
-  /// 服务端量过的那段历史前缀，估上下文用量用。压缩、换新对话时作废。
-  MeasuredPrefix? _measured;
-
-  /// 各模型的上下文窗口，按地址与模型名记，一个应用进程里只取一次。
-  final _windows = <String, int>{};
+  /// 会话层：量过的历史长度、每问前的压缩、对话循环（与自动任务、写应用共用）。
+  final _session = AgentSession();
 
   @override
   ChatState build() {
@@ -1518,11 +1550,7 @@ class AssistantChat extends Notifier<ChatState> {
   /// 认：补上结果之前出了错（设置不全），最后一条回答是那条错误，问题却还悬着，下一
   /// 句话仍要作为它的结果发回去，否则带着调用、没有结果的那条回复会让之后每次请求都
   /// 被拒。
-  String? _pendingAsk() {
-    final last = state.history.lastOrNull;
-    if (last == null || last.role != ChatRole.assistant) return null;
-    return last.toolCalls.where((c) => c.name == AskUserTool.toolName).firstOrNull?.id;
-  }
+  String? _pendingAsk() => AgentSession.pendingAsk(state.history, AskUserTool.toolName);
 
   /// 悬着的那次 ask_user 问的话，从历史里的调用读：重新打开的对话里，界面上没有那一问
   /// 的提问卡。
@@ -1680,33 +1708,6 @@ class AssistantChat extends Notifier<ChatState> {
             tools: [...assistantTools(memory: settings.memory, directory: directory), ...external],
           )
         : taskPrompt(directory);
-    // 新一问开始前看一下历史是不是太长了。回答一个问题（ask_user）时不压：那时历史
-    // 停在那次调用上，问题还悬着。
-    if (answering == null) {
-      int estimate() => estimateHistory(
-            history: prior,
-            next: [message],
-            measured: _measured,
-            system: system,
-            tools: [for (final t in tools) t.spec],
-            withReasoning: config.echoesReasoning,
-          );
-      if (overBudget(estimate(), defaultContextWindow) && overBudget(estimate(), await _window(config))) {
-        final List<ChatMessage>? shorter;
-        try {
-          shorter = await compactHistory(model, prior, cancelled: cancelled);
-        } on ChatCancelled {
-          yield const AgentFinished(stopped: true);
-          return;
-        }
-        if (shorter != null) {
-          _measured = null;
-          state = ChatState(turns: state.turns, history: [...shorter, message]);
-          _persistCompacted([...shorter, message]);
-          _unsaved = null;
-        }
-      }
-    }
     final images = ref.read(imageInputStoreProvider).support(config);
     final box = _box = ToolBox(
       tools,
@@ -1732,35 +1733,18 @@ class AssistantChat extends Notifier<ChatState> {
         builds: task == null ? JobsStarter(ref.read(buildJobsProvider)) : null,
       ),
     );
-    final loop = AgentLoop(
+    // 新的一问（不是回答 ask_user）开始前，历史太长就先压缩，见 [AgentSession.run]。
+    yield* _session.run(
       model: model,
+      system: system,
       tools: box,
+      history: state.history,
+      cancelled: cancelled,
+      newQuestion: answering == null,
+      window: () => ref.read(modelWindowsProvider).of(config),
+      withReasoning: config.echoesReasoning,
       images: images,
-      compact: (history, cancelled) => compactHistory(model, history, cancelled: cancelled),
     );
-    yield* loop.run([system, ...state.history], cancelled: cancelled);
-  }
-
-  /// 这个模型的上下文窗口：预设表（[presetWindows]）里有就用它，其次是模型清单里写
-  /// 的，都没有按 [defaultContextWindow]。
-  Future<int> _window(LlmConfig config) async {
-    if (presetWindow(config.model) case final int known) return known;
-    final key = '${config.baseUrl.trim()}|${config.model.trim()}';
-    if (_windows[key] case final int known) return known;
-    int? listed;
-    try {
-      listed = await ref.read(contextWindowProvider)(config);
-    } on LlmError {
-      // 模型清单只用来查窗口有多大。有的服务（「自定义」里填的兼容端）没有
-      // /models，或者拿这个 Key 取不到清单：照样能对话，按默认窗口算。只有这一处
-      // 这样兜，对话本身的错误照常报。
-      listed = null;
-    } on DioException {
-      listed = null;
-    } on FormatException {
-      listed = null;
-    }
-    return _windows[key] = listed ?? defaultContextWindow;
   }
 
   void _apply(AgentEvent event) {
@@ -1817,15 +1801,13 @@ class AssistantChat extends Notifier<ChatState> {
             ask: AskView(callId: callId, question: question, options: options),
           );
         });
-      case AgentCommitted(:final messages, :final usage):
-        if (usage != null) _measured = MeasuredPrefix(tokens: usage.total, messages: state.history.length + 1);
+      case AgentCommitted(:final messages):
         state = ChatState(turns: state.turns, history: [...state.history, ...messages]);
         for (final m in [?_unsaved, ...messages]) {
           _persist(m);
         }
         _unsaved = null;
       case AgentCompacted(:final history):
-        _measured = null;
         state = ChatState(turns: state.turns, history: history);
         _persistCompacted(history);
         _unsaved = null;
@@ -2241,7 +2223,7 @@ class AssistantChat extends Notifier<ChatState> {
     _said = [];
     _words = [];
     _pressed = null;
-    _measured = null;
+    _session.forget();
     _conversation = null;
     _saving = false;
     _asked = null;
