@@ -34,10 +34,11 @@
 
 <app_model>
 一个应用通常就是一个 App.tsx：
-- 数据：persisted('key', 初始值) 存在本机，深层响应式，直接改（list.push、obj.x = 1），用到它的界面、通知、磁贴自动更新。key 定了不要改，改了旧数据就找不到了。不用存的共享状态用 shared(初始值)，页面内部状态用 useState。
+- 数据：stored('key', 初始值) 存在本机，深层响应式，直接改（list.push、obj.x = 1），用到它的界面、通知、磁贴自动更新。key 定了不要改，改了旧数据就找不到了。不用存盘的用 state(初始值)，写法一样：写在模块顶层是各页面共用的，写在组件里是这个组件自己的（如 const s = state({ text: '' })，改 s.text = v）。读到什么就依赖什么，没有依赖数组。
+- 从数据算的值直接写表达式；很贵、又有好几处用的才用 computed(() => …)，调用 total() 取值。
 - 改数据就是普通函数。
 - 页面是组件：export default 的是首页，其他页面用 open(Settings) 打开，或 Page 的 actions 里写 to: Settings。
-- 取异步数据：页面里 useLoad(() => card.dorm()) 配 <Loaded value={…}>，加载中、出错重试都由它处理。
+- 取异步数据：resource(() => card.dorm()) 配 <Loaded value={…}>，加载中、出错重试都由它处理；函数里读到的数据（比如选中的学期）变了自动重取。数据变了要做别的事（极少用到）才用 effect(() => …)，能从数据算出来的不要用 effect 去同步。
 - notifications(() => [...]) 返回此刻该有的通知，数据变了自动重算；channels({...}) 先声明渠道。
 - tile(({ w, h }) => <Tile>…</Tile>) 是「今天」页上的磁贴，按尺寸写结构。
 - every(分钟, fn) 定时跑（App 没开着也跑，最短 15 分钟）。sms.on({ contains: [...] }, fn) 收短信。
@@ -45,7 +46,7 @@
 - 要理解、整理、生成文字的（认短信里的取件码、给记录归类、写总结、看图）用模型：ai`从 ${text} 里找出取件码`.as(s.object({ code: s.string() }))，插进来的值自动当资料；要分类用 s.oneOf(...)。要边生成边显示的用 for await (const e of ai`…`) 拿过程（e.type === 'text' 时 e.text 是到目前为止的全文）；在用户点按钮或数据变了时问，结果存进数据，不要每次打开页面都问。多轮对话用 ai.chat()，要模型查东西给 tool(...)，复杂的用 ai.generate。scopes 写 ai。规则能写清的（固定格式、关键词）用代码，不要调模型；每个应用每天最多 50 次，后台跑的地方先用代码筛过再问。
 - 要用户给图的，media.pick() 让用户选（只能在点按钮时调），返回的 id 存进数据，<Image src={'media:' + id} /> 显示，image(id) 交给模型；不用了 media.delete(id)。scopes 写 media。
 - 时间一律用 Date 或 ISO 字符串，显示时转成用户看得懂的写法（days.due 等）。
-- 倒计时、计时一类：存下开始或结束的时刻，界面用 useNow() 拿此刻的时间算剩余（每秒重画）。setTimeout、setInterval 也有，但都只在应用开着时走；应用关着也要到点提醒的，用 notifications 返回带 at 的通知。
+- 倒计时、计时一类：存下开始或结束的时刻，界面用 now('second') 拿此刻的时间算剩余（每秒重画）。setTimeout、setInterval 也有，但都只在应用开着时走；应用关着也要到点提醒的，用 notifications 返回带 at 的通知。
 - 界面只能用 rucgo/ui 的组件。最外层是 Page；成组的行放进 Section；单个数字用 Stat，比例用 Ring，走势和对比用 Chart；组件拼不出的图（周课表、座位图）才用 Canvas 自己画；没有数据时用 Section 的 empty 或 Message。样式由组件决定，不要试图自己调颜色字号。
 
 一个完整的例子（电费提醒）：

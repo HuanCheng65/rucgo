@@ -3,7 +3,7 @@
 // 让常见写法更短。颜色、间距、圆角、字号只能用下面这几个名字，样式由 App 统一。
 
 /// <reference path="./jsx.d.ts" />
-import { open, shared, useState, type Component, type Loaded as LoadedValue } from './rucgo';
+import { open, state, type Component, type Resource } from './rucgo';
 
 const { h, Fragment } = globalThis as any;
 
@@ -49,12 +49,12 @@ export interface PageProps extends WithChildren {
   title: string;
   /** 右上角的按钮。 */
   actions?: ({ icon: IconName; label: string } & Pressable)[];
-  /** 下拉刷新。返回 Promise 时转圈转到它完成；给 useLoad 的 reload 也行。 */
+  /** 下拉刷新。返回 Promise 时转圈转到它完成；给 resource 的 reload 也行。 */
   onRefresh?: () => unknown;
 }
 
 // 下拉刷新还没做完的件数。转圈由 App 画，这里告诉它什么时候收。
-const refresh = shared({ pending: 0 });
+const refresh = state({ pending: 0 });
 
 /** 一页。应用的首页和 open() 打开的页面最外层都是它。 */
 export function Page({ actions, children, onRefresh, ...props }: PageProps): JSX.Element {
@@ -110,10 +110,17 @@ export interface SwipeAction {
 }
 type Maybe<T> = T | null | undefined | false;
 /** 列表里的一行。 */
-export function Row({ meta, expanded, children, ...props }: RowProps): JSX.Element {
-  const row = h('Row', { ...press(props), meta: Array.isArray(meta) ? meta.filter(Boolean).join('  ') || undefined : meta });
-  const kids = ([] as Child[]).concat(children ?? []).flat(Infinity as 1) as RucElement[];
-  if (!expanded || kids.length === 0) return row;
+export function Row(props: RowProps): JSX.Element {
+  // 列表里成百上千行都走这里：只拷一次参数，没展开时不碰孩子。
+  const p: Record<string, unknown> = {};
+  for (const k in props) if (k !== 'meta' && k !== 'expanded' && k !== 'children' && k !== 'to') p[k] = (props as any)[k];
+  const { meta, to } = props;
+  if (to) p.onPress = () => open(to);
+  if (meta !== undefined) p.meta = Array.isArray(meta) ? meta.filter(Boolean).join('  ') || undefined : meta;
+  const row = h('Row', p);
+  if (!props.expanded) return row;
+  const kids = ([] as Child[]).concat(props.children ?? []).flat(Infinity as 1) as RucElement[];
+  if (kids.length === 0) return row;
   const actions = kids.map((c) =>
     c && c.type === Button && c.props.flex === undefined ? { ...c, props: { ...c.props, flex: 1 } } : c);
   return h('Stack', { gap: 's' }, row, h('Stack', { dir: 'row', gap: 's', pad: 'm' }, actions));
@@ -166,12 +173,12 @@ export function Button({ children, ...props }: ButtonProps): JSX.Element {
 export const Loading = native<{}>('Loading');
 
 /**
- * useLoad 取来的数据：加载中显示转圈，出错显示原因和「重试」，有数据就交给 children。
+ * resource 取来的数据：加载中显示转圈，出错显示原因和「重试」，有数据就交给 children。
  * 重取时保留旧数据；重取出错时在旧数据上面提示。
  *
  *   <Loaded value={rooms}>{(list) => list.map((r) => <Row key={r.id} title={r.name} />)}</Loaded>
  */
-export function Loaded<T>({ value, children }: { value: LoadedValue<T>; children: (data: T) => Child }): JSX.Element {
+export function Loaded<T>({ value, children }: { value: Resource<T>; children: (data: T) => Child }): JSX.Element {
   const render = Array.isArray(children) ? (children as any)[0] : children;
   const error = value.error && h('Message', { kind: 'error', text: value.error, actionLabel: '重试', onAction: value.reload });
   if (value.data == null) return value.error ? error : h('Loading', {});
@@ -290,9 +297,9 @@ export function Canvas({ height, label, children }: {
   children?: Child | ((size: CanvasSize) => Child);
 }): JSX.Element {
   const render = Array.isArray(children) && children.length === 1 ? children[0] : children;
-  const [w, setW] = useState(0);
+  const size = state({ w: 0 });
   if (typeof render !== 'function') return h('Canvas', { height, label }, children);
-  return h('Canvas', { height, label, onLayout: setW }, w ? render({ w, h: height }) : null);
+  return h('Canvas', { height, label, onLayout: (w: number) => (size.w = w) }, size.w ? render({ w: size.w, h: height }) : null);
 }
 /** 矩形。radius 给数字或圆角名字。 */
 export const Rect = native<Outlined & { x: number; y: number; w: number; h: number; radius?: number | Radius }>('Rect');

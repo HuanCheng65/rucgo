@@ -57,10 +57,10 @@ class _NoNotify implements CallerNotifier {
 }
 
 const _app = '''
-import { persisted } from 'rucgo';
+import { stored } from 'rucgo';
 import { Page, Section, Row, Button } from 'rucgo/ui';
 
-const counter = persisted('counter', { n: 0 });
+const counter = stored('counter', { n: 0 });
 
 export default function Home() {
   return (
@@ -184,7 +184,7 @@ void main() {
     final first = model.requests.first.first.content;
     expect(model.requests.every((r) => r.first.content == first), isTrue);
     expect(first, contains('<sdk_index>'));
-    expect(first, contains('persisted'));
+    expect(first, contains('stored'));
     expect(model.requests.first[1].content, contains('/app 现在是空的'));
   }, timeout: const Timeout(Duration(minutes: 2)));
 

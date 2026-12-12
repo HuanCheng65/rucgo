@@ -9,19 +9,19 @@ final _runtime = File('assets/miniapp/runtime.js').readAsStringSync();
 const _app = r'''
 function Fixed(props) { return h('Row', { title: props.t }); }
 function App() {
-  var n = useState(0), saved = useState(null);
-  useEffect(function () {
-    rucgo.call('storage.get', { key: 'n' }).then(function (v) { saved[1](v); });
-  }, []);
+  var s = rucgo.state({ n: 0, saved: null });
+  rucgo.effect(function () {
+    rucgo.call('storage.get', { key: 'n' }).then(function (v) { s.saved = v; });
+  });
   return h('Page', { title: '测' },
-    h('Text', { text: '计 ' + n[0] }),
-    h('Text', { text: '存 ' + saved[0] }),
+    h('Text', { text: '计 ' + s.n }),
+    h('Text', { text: '存 ' + s.saved }),
     h('Button', { label: '加', onTap: function () {
-      n[1](n[0] + 1);
-      rucgo.call('storage.set', { key: 'n', value: n[0] + 1 });
+      s.n++;
+      rucgo.call('storage.set', { key: 'n', value: s.n });
     } }),
     h('Button', { label: '坏', onTap: function () {
-      rucgo.call('nope').catch(function (e) { saved[1]('错 ' + e.code); });
+      rucgo.call('nope').catch(function (e) { s.saved = '错 ' + e.code; });
     } }),
     h('Button', { label: '卡', onTap: function () { while (true) {} } }),
     h(Fixed, { t: '固定' }));
@@ -108,16 +108,16 @@ void main() {
   test('计时器：setInterval 重画、clearInterval 停、await setTimeout 接着跑、回调出错只记日志', () async {
     const app = r'''
 function App() {
-  var n = useState(0), done = useState('');
-  useEffect(function () {
-    var t = setInterval(function () { n[1](function (v) { if (v + 1 >= 3) clearInterval(t); return v + 1; }); }, 50);
+  var s = rucgo.state({ n: 0, done: '' });
+  rucgo.effect(function () {
+    var t = setInterval(function () { s.n++; if (s.n >= 3) clearInterval(t); }, 50);
     (async function () {
       await new Promise(function (r) { setTimeout(r, 30); });
-      done[1]('等到了');
+      s.done = '等到了';
     })();
     setTimeout(function () { throw new Error('计时器里坏了'); }, 10);
-  }, []);
-  return h('Page', { title: '计时' }, h('Text', { text: '跳 ' + n[0] }), h('Text', { text: done[0] }));
+  });
+  return h('Page', { title: '计时' }, h('Text', { text: '跳 ' + s.n }), h('Text', { text: s.done }));
 }
 ''';
     final logs = <String>[];

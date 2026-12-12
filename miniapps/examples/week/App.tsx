@@ -1,5 +1,5 @@
 // 周课表：一周的课画在一张表上，点课程看时间地点。示例应用，用来打磨 Canvas。
-import { academic, open, useLoad, useState, useNow, type Timetable } from 'rucgo';
+import { academic, open, resource, state, now, type Timetable } from 'rucgo';
 import {
   Page, Section, Row, Stack, Button, Text, Loaded, Canvas, Rect, Segment, Label, type CanvasSize,
 } from 'rucgo/ui';
@@ -11,7 +11,7 @@ const SIDE = 36; // 左边一列：节次
 const ROW = 52; // 每节的高度
 
 export default function Home() {
-  const table = useLoad(() => academic.timetable());
+  const table = resource(() => academic.timetable());
   return (
     <Page title="周课表" onRefresh={table.reload}>
       <Loaded value={table}>{(t) => <Week t={t} />}</Loaded>
@@ -20,23 +20,24 @@ export default function Home() {
 }
 
 function Week({ t }: { t: Timetable }) {
-  const now = useNow(60);
-  const [week, setWeek] = useState(() => weekOf(t, now));
-  const current = weekOf(t, now);
+  const time = now('minute');
+  const view = state(() => ({ week: weekOf(t, time) }));
+  const week = view.week;
+  const current = weekOf(t, time);
   const periods = periodsOf(t);
   const height = HEAD + periods * ROW;
   return (
     <Stack gap="m">
       <Stack dir="row" align="center" gap="s">
-        <Button flex={1} muted onPress={() => setWeek(Math.max(1, week - 1))} disabled={week <= 1}>上一周</Button>
+        <Button flex={1} muted onPress={() => (view.week = Math.max(1, week - 1))} disabled={week <= 1}>上一周</Button>
         <Stack align="center" flex={1}>
           <Text text={`第 ${week} 周`} role="titleMedium" />
           <Text text={week === current ? '本周' : `共 ${t.weeks} 周`} role="labelSmall" tone="secondary" />
         </Stack>
-        <Button flex={1} muted onPress={() => setWeek(Math.min(t.weeks, week + 1))} disabled={week >= t.weeks}>下一周</Button>
+        <Button flex={1} muted onPress={() => (view.week = Math.min(t.weeks, week + 1))} disabled={week >= t.weeks}>下一周</Button>
       </Stack>
       <Canvas height={height} label={`第 ${week} 周课表`}>
-        {(size) => grid(t, week, now, size, periods)}
+        {(size) => grid(t, week, time, size, periods)}
       </Canvas>
     </Stack>
   );
