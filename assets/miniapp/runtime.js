@@ -358,6 +358,42 @@
     });
   }
 
+  // ---- 计时器 ----
+  // 由宿主计时（Dart 的 Timer），到点调 __timer(编号) 跑一步。应用关掉时宿主全部撤掉。
+  // 开、撤都随这一步的结果交给宿主（timers）。
+  var timers = {};
+  var timerOps = [];
+  var nextTimer = 1;
+
+  function addTimer(fn, ms, args, repeat) {
+    if (typeof fn !== 'function') throw new Error((repeat ? 'setInterval' : 'setTimeout') + ' 要传函数');
+    var id = nextTimer++;
+    var delay = Math.max(repeat ? 50 : 0, Number(ms) || 0);
+    timers[id] = { fn: fn, args: args, repeat: repeat };
+    timerOps.push([id, delay, repeat]);
+    return id;
+  }
+
+  function clearTimer(id) {
+    if (!timers[id]) return;
+    delete timers[id];
+    timerOps.push([id, -1, false]);
+  }
+
+  global.setTimeout = function (fn, ms) { return addTimer(fn, ms, Array.prototype.slice.call(arguments, 2), false); };
+  global.setInterval = function (fn, ms) { return addTimer(fn, ms, Array.prototype.slice.call(arguments, 2), true); };
+  global.clearTimeout = clearTimer;
+  global.clearInterval = clearTimer;
+
+  // 只调回调；宿主随后排空异步任务（await 等计时器的那段接着跑）再 __settle 收尾。
+  // 回调出错照浏览器的做法只记日志，不让整个应用停掉。
+  global.__timer = function (id) {
+    var t = timers[id];
+    if (!t) return;
+    if (!t.repeat) delete timers[id];
+    try { t.fn.apply(null, t.args); } catch (e) { report(e); }
+  };
+
   function RucgoError(code, message) {
     var e = new Error(message || code);
     e.code = code;
@@ -397,8 +433,9 @@
     }
     var result = { patch: out.length || drop.length ? { root: root ? root.rootId : 0, nodes: out, drop: drop } : null,
       calls: outbox, logs: logs };
+    if (timerOps.length) result.timers = timerOps;
     if (fatal) result.error = fatal;
-    out = null; drop = null; outbox = []; logs = []; fatal = null;
+    out = null; drop = null; outbox = []; logs = []; fatal = null; timerOps = [];
     return JSON.stringify(result);
   }
 

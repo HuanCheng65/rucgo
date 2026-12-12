@@ -8,6 +8,8 @@
 //   notifications(() => [...])       通知栏此刻该有的通知，数据变了自动重算
 //   tile(({ w, h }) => <Tile>…)       「今天」页上的磁贴，每种尺寸算一份，数据变了自动重算
 //   every(30, async () => …)         隔一阵跑一次（App 没开着也跑，最短 15 分钟，夜里不跑）
+//   useNow(1)                         此刻的时间，每 1 秒刷新一次界面（倒计时、计时）
+//   setTimeout / setInterval          应用开着时才走；应用关着时到点的事用带 at 的通知
 //   export default function Home()   首页；其他页面也是组件，open(Settings) 打开
 //
 // 底下的能力（store、notify、sms、clipboard、places、spaces 和学校数据）也可以直接调，都返回 Promise。失败时
@@ -58,6 +60,23 @@ export const useMemo: <T>(fn: () => T, deps: unknown[]) => T = g.useMemo;
 export const useCallback: <F extends Function>(fn: F, deps: unknown[]) => F = g.useCallback;
 export const useRef: <T>(initial: T) => { current: T } = g.useRef;
 export const useEffect: (fn: () => void | (() => void), deps?: unknown[]) => void = g.useEffect;
+
+/**
+ * 此刻的时间，每 seconds 秒（默认 1）重画一次用到它的组件。倒计时、计时器显示用它：
+ *
+ *   const now = useNow();
+ *   const left = Math.max(0, +timer.endsAt - +now);
+ *
+ * 只在应用开着时走。应用关着时也要到点提醒，另用 notifications 返回带 at 的通知。
+ */
+export function useNow(seconds = 1): Date {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), Math.max(0.05, seconds) * 1000);
+    return () => clearInterval(t);
+  }, [seconds]);
+  return now;
+}
 
 /** 异步取来的数据：useLoad 的返回值。 */
 export interface Loaded<T> {
