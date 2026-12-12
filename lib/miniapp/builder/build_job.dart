@@ -19,6 +19,7 @@ import '../../state/capabilities.dart';
 import '../../background/worker.dart' show scheduleMiniAppTimer;
 import '../apps.dart';
 import '../engine.dart';
+import '../exports.dart' show miniAppExports;
 import '../studio/project.dart';
 import '../studio/sandbox.dart';
 import '../user_apps.dart';
@@ -466,6 +467,7 @@ final buildJobsProvider = Provider<BuildJobs>((ref) {
       registry: ref.read(capabilityRegistryProvider),
       model: ref.read(chatModelFactoryProvider)(config.llm),
       appId: appId,
+      apps: {for (final app in allMiniApps) app.id: await miniAppExports(app)},
       window: await _window(ref, config.llm),
       withReasoning: config.llm.echoesReasoning,
     );
