@@ -175,6 +175,13 @@ class QuickJsRuntime2 extends JavascriptRuntime {
     }
   }
 
+  /// Change the interrupt timeout (ms, 0 = off) for calls made from now on.
+  /// Only affects the current engine; a recreated one starts from [timeout].
+  void setTimeout(int ms) {
+    final rt = _rt;
+    if (rt != null) jsSetTimeout(rt, ms);
+  }
+
   /// Free Runtime and Context. After [dispose], the engine cannot be reopened.
   /// After [close] without [dispose], the next [evaluate] recreates the engine.
   void close() {

@@ -50,6 +50,14 @@ class UserAppMenu extends ConsumerWidget {
                   ),
           ),
         ],
+        if (app.changesApp)
+          [
+            RucMenuItem(
+              icon: Icons.tune,
+              label: app.changesOff ? '恢复对 App 的改动' : '停用对 App 的改动',
+              onTap: () => unawaited(UserApps.setChangesOff(app.id, !app.changesOff)),
+            ),
+          ],
         [
           RucMenuItem(
             icon: Icons.delete_outline,

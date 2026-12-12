@@ -12,6 +12,8 @@ import 'dart:isolate';
 import 'package:flutter_qjs_next/flutter_qjs.dart';
 
 import '../engine.dart';
+import '../../plugins/points.dart';
+import '../../plugins/ui.dart' show miniNodeFromJson;
 import 'outline.dart';
 import 'sandbox.dart';
 import 'types.dart';
@@ -183,6 +185,7 @@ class MiniStudio {
       final root = host.root;
       if (root != null) problems.addAll(miniTreeProblems(root));
       final info = await host.inspect().timeout(const Duration(seconds: 3), onTimeout: () => const {});
+      final wrapped = await _tryWraps(host, info, problems);
       switch (await typing) {
         case final List<TypeProblem> types:
           problems.insertAll(0, [for (final t in types.take(30)) '类型错误 $t']);
@@ -204,10 +207,52 @@ class MiniStudio {
       }
       _blocked(b);
       b.writeln(root == null ? '\n没有画出界面。' : '\n首页界面大纲：\n${miniOutline(root)}');
+      if (wrapped.isNotEmpty) b.writeln('\n$wrapped'.trimRight());
       return {'ok': problems.isEmpty, 'text': b.toString().trimRight()};
     } finally {
       host.dispose();
     }
+  }
+
+  /// 改 App 的部分：包装点、服务名对不对；每个 wrap 拿样例数据画一遍，出错、画的时候改了数据都
+  /// 算问题。交回画出来的样子（每个包装点第一份样例）。
+  static Future<String> _tryWraps(MiniAppHost host, Map<String, Object?> info, List<String> problems) async {
+    final d = info['declared'] as Map<String, Object?>? ?? const {};
+    for (final h in (d['hooks'] as List<Object?>? ?? const []).whereType<Map<String, Object?>>()) {
+      if (!miniAppHookServices.contains(h['name'])) {
+        problems.add('没有服务 ${h['name']}，after / before 能用的有：${miniAppHookServices.join('、')}');
+      }
+    }
+    final points = [...?(d['wraps'] as List<Object?>?)?.whereType<String>()];
+    if (points.isEmpty) return '';
+    for (final p in points) {
+      if (!miniAppWrapPoints.contains(p)) problems.add('没有包装点 $p，能包的有：${miniAppWrapPoints.join('、')}');
+    }
+    final tried = await host.tryWraps(wrapSamples).timeout(const Duration(seconds: 3), onTimeout: () => const {});
+    final b = StringBuffer();
+    for (final MapEntry(key: point, :value) in tried.entries) {
+      for (final (i, r) in (value as List<Object?>).whereType<Map<String, Object?>>().indexed) {
+        final props = jsonEncode(r['props']);
+        if (r['error'] case final String e) {
+          problems.add('wrap $point 用样例数据 $props 画时出错：${_clean(e)}');
+          continue;
+        }
+        if (r['wrote'] == true) {
+          problems.add('wrap $point 画的时候改了数据：wrap 只读数据、算界面，改数据写在按钮的处理函数里');
+        }
+        final tree = r['tree'];
+        if (tree is! Map) continue;
+        final node = miniNodeFromJson(tree);
+        for (final p in miniTreeProblems(node)) {
+          // Original 是被包住的原组件，只在 wrap 里有。
+          if (p.contains('组件 Original，')) continue;
+          final line = 'wrap $point：$p';
+          if (!problems.contains(line)) problems.add(line);
+        }
+        if (i == 0) b.writeln('wrap $point（样例 $props）：\n${miniOutline(node)}');
+      }
+    }
+    return b.toString();
   }
 
   /// 跑一个文件（脚本或测试）：不画界面，收 console。
@@ -263,6 +308,10 @@ class MiniStudio {
     }
     if (d['tile'] == true) lines.add('有磁贴');
     if (d['every'] case final num every) lines.add('每 $every 分钟跑一次');
+    if (d['wraps'] case final List<Object?> w when w.isNotEmpty) lines.add('包住 App 的组件：${w.toSet().join('、')}');
+    if (d['hooks'] case final List<Object?> h when h.isNotEmpty) {
+      lines.add('改 App 的服务：${h.whereType<Map<String, Object?>>().map((x) => '${x['kind']} ${x['name']}').join('、')}');
+    }
     final ex = info['exports'] as Map<String, Object?>? ?? const {};
     if (ex.isNotEmpty) lines.add('对外接口：${ex.entries.map((e) => '${e.key}（${(e.value as Map?)?['kind']}）').join('、')}');
     if (lines.isEmpty) return;

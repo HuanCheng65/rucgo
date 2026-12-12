@@ -44,3 +44,34 @@ const timetableLesson = WrapPoint<LessonProps>('timetable.lesson@1', toJson: _le
 
 /// Remi 设置里一个空插槽：插件往里放自己的设置分组。
 const remiSettings = WrapPoint<void>('remi.settings@1', toJson: _none);
+
+/// 开放给迷你应用包的界面组件（SDK 里的 WrapPoints 要与它一致）。
+const miniAppWrapPoints = {'timetable.block@1', 'timetable.lesson@1', 'remi.settings@1'};
+
+/// 开放给迷你应用 after / before 的服务（SDK 里的 Services 要与它一致）。
+const miniAppHookServices = {'agent.prompt.session@1', 'agent.prompt.turn@1'};
+
+/// 检查模式（rucgo check）试画 wrap 用的样例数据：每个包装点几份。
+const wrapSamples = <String, List<Object?>>{
+  'timetable.block@1': [_earlyLesson, _lateLesson],
+  'timetable.lesson@1': [_earlyLesson, _lateLesson],
+  'remi.settings@1': [null],
+};
+
+const _earlyLesson = {
+  'name': '机器学习',
+  'room': '公共教学一楼1201',
+  'teachers': '王老师',
+  'weekday': 1,
+  'fromPeriod': 1,
+  'toPeriod': 2,
+};
+
+const _lateLesson = {
+  'name': '数据库系统概论',
+  'room': '',
+  'teachers': '李老师、张老师',
+  'weekday': 3,
+  'fromPeriod': 7,
+  'toPeriod': 9,
+};

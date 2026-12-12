@@ -20,6 +20,10 @@
 - view<T>(get: () => T, options: { describe: string; type: Schema<T>; }): View<T>
 - action<I>(options: { describe: string; input: Schema<I>; consequence?: 'local' | 'write' | undefined; }, run: (input: I) => void | Promise<void>): Action<I>
 - remoteApp(id: string): { view<T extends object>(name: string): T; action<I>(name: string): (input: I) => Promise<void>; }  // 别的应用（`import … from 'app:parcels'` 由打包工具换成这个）
+- Original(props?: { flex?: number | undefined; }): RucElement  // wrap 里的原组件：放在哪里，App 原来的样子就画在哪里
+- wrap<K extends keyof WrapPoints>(point: K, fn: (props: WrapPoints[K], Original: (props: { flex?: number | undefined; }) => RucElement) => RucElement | null): void  // 包住 App 里的一个组件（point），交回新的样子
+- after<K extends keyof Services>(name: K, fn: (result: Services[K][1], args: Services[K][0]) => Services[K][1] | Promise<Services[K][1]>): void  // App 的服务给出结果之后，改它再交出去：fn(结果, 参数) 返回改过的结果
+- before<K extends keyof Services>(name: K, fn: (args: Services[K][0]) => Services[K][0] | Promise<Services[K][0]>): void  // App 的服务开始做之前，改它的参数：fn(参数) 返回改过的参数
 - s.string(describe?: string | undefined): Schema<string>
 - s.number(describe?: string | undefined): Schema<number>
 - s.boolean(describe?: string | undefined): Schema<boolean>

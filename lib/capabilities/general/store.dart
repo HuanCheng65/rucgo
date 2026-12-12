@@ -1,6 +1,7 @@
 /// store.*：每个调用方一份本机键值库，值是任意 JSON。
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -13,6 +14,10 @@ class CallerStores {
   /// 放各调用方文件夹的目录，如应用支持目录下的 capabilities/。
   final Future<Directory> Function() _root;
   final _cache = <String, Map<String, Object?>>{};
+
+  /// 本 isolate 里每次写（改完内存里那份、写盘之前）：哪个调用方、改完的整个库。
+  /// 应用改 App 的那份（只画 wrap，见 lib/plugins/miniapp_plugin.dart）靠它跟上后台那份存的数据。
+  static final changes = StreamController<(String caller, Map<String, Object?> data)>.broadcast();
   final _writing = <String, Future<void>>{};
 
   static String _safe(String id) => id.replaceAll(RegExp(r'[^A-Za-z0-9_.-]'), '_');
@@ -33,6 +38,7 @@ class CallerStores {
   Future<void> write(String caller, void Function(Map<String, Object?> map) change) async {
     final map = await read(caller);
     change(map);
+    changes.add((caller, map));
     final text = jsonEncode(map);
     // 同一个调用方的写入排队，后一次覆盖前一次。
     final previous = _writing[caller] ?? Future.value();

@@ -411,6 +411,13 @@ final void Function(Pointer<JSRuntime>, int) jsSetMaxStackSize = _qjsLib
     )
     .asFunction();
 
+/// DLLEXPORT void jsSetTimeout(JSRuntime *rt, int64_t timeout);
+final void Function(Pointer<JSRuntime>, int) jsSetTimeout = _qjsLib
+    .lookup<NativeFunction<Void Function(Pointer<JSRuntime>, Int64)>>(
+      'jsSetTimeout',
+    )
+    .asFunction();
+
 /// DLLEXPORT void jsSetMemoryLimit(JSRuntime *rt, size_t limit);
 final void Function(Pointer<JSRuntime>, int) jsSetMemoryLimit = _qjsLib
     .lookup<NativeFunction<Void Function(Pointer<JSRuntime>, IntPtr)>>(

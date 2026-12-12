@@ -2,15 +2,26 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../miniapp/background.dart' show MiniAppForeground, MiniAppWarm;
+import '../miniapp/exports.dart' show loadMiniAppManifest;
+import '../miniapp/apps.dart';
+import '../miniapp/user_apps.dart';
+import '../capabilities/general/store.dart';
 import '../plugins/agent_services.dart';
+import '../plugins/miniapp_plugin.dart';
 import '../plugins/builtin/memory_plugin.dart';
 import '../plugins/js_plugin.dart';
 import '../plugins/kernel.dart';
 import '../plugins/points.dart';
 import 'assistant.dart' show assistantMemoryProvider;
+import 'capabilities.dart';
 import 'chat_history.dart';
 
 /// 全 App 一个内核。App 自带的插件（提示、记忆）在建内核时就装上：它们的 setup 是同步的，
@@ -29,8 +40,99 @@ final pluginKernelProvider = Provider<Kernel>((ref) {
     onError: (_, _) {},
     fireImmediately: true,
   );
+  // 装着的迷你应用里改了 App 的（清单里有 wraps / hooks）：装、更新、删跟着走。
+  final apps = _MiniAppPlugins(kernel, ref);
+  UserApps.changes.addListener(apps.sync);
+  ref.onDispose(() => UserApps.changes.removeListener(apps.sync));
+  apps.sync();
   return kernel;
 });
+
+/// 开放给迷你应用 after / before 的服务。
+final miniAppHookCodecs = <String, JsCodec<dynamic, dynamic>>{
+  // 与 points.dart 的 miniAppHookServices 一致。
+  agentPromptSession.name: agentPromptSessionJs,
+  agentPromptTurn.name: agentPromptTurnJs,
+};
+
+class _MiniAppPlugins {
+  _MiniAppPlugins(this.kernel, this.ref);
+
+  final Kernel kernel;
+  final Ref ref;
+
+  /// 装进内核的：应用编号 → 装的是哪一版（代码文件 + 版本号）。
+  final _installed = <String, String>{};
+  Future<void>? _running;
+  var _again = false;
+
+  void sync() {
+    if (_running != null) {
+      _again = true;
+      return;
+    }
+    _running = _sync().whenComplete(() {
+      _running = null;
+      if (_again) {
+        _again = false;
+        sync();
+      }
+    });
+  }
+
+  Future<void> _sync() async {
+    final want = <String, (MiniAppManifest, Map<String, Object?>)>{};
+    for (final app in allMiniApps) {
+      // 用户在应用菜单里停用了改动；装的时候没声明改动的（名册里没记）也不用读清单。
+      if (app.changesOff || (app.userMade && !app.changesApp)) continue;
+      final manifest = await loadMiniAppManifest(app);
+      if (manifest == null) continue;
+      final wraps = manifest['wraps'] as List<Object?>? ?? const [];
+      final hooks = manifest['hooks'] as List<Object?>? ?? const [];
+      if (wraps.isNotEmpty || hooks.isNotEmpty) want[app.id] = (app, manifest);
+    }
+    for (final id in [..._installed.keys]) {
+      final app = want[id]?.$1;
+      if (app == null || _installed[id] != _versionOf(app)) {
+        _installed.remove(id);
+        MiniAppWarm.stop(id);
+        await kernel.uninstall('app:$id');
+      }
+    }
+    for (final (app, manifest) in want.values) {
+      if (_installed.containsKey(app.id)) continue;
+      _installed[app.id] = _versionOf(app);
+      try {
+        await kernel.install(plugin(app, manifest));
+        // 有 after / before 的先起好后台那份：Remi 第一问就要用，冷启动来不及。
+        if (manifest['hooks'] case final List<Object?> hooks when hooks.isNotEmpty) {
+          unawaited(MiniAppWarm.start(app, ref.read(capabilityRegistryProvider)).then((_) {}, onError: (_) {}));
+        }
+      } on Object catch (e) {
+        debugPrint('${app.id} 改 App 的部分没装上：$e');
+      }
+    }
+  }
+
+  String _versionOf(MiniAppManifest app) => '${app.bundlePath ?? app.bundleAsset}#${app.version}';
+
+  MiniAppPlugin plugin(MiniAppManifest app, Map<String, Object?> manifest) => MiniAppPlugin(
+    app: app,
+    manifest: manifest,
+    code: () => loadMiniAppCode(app),
+    snapshot: () async {
+      final root = Directory('${(await getApplicationSupportDirectory()).path}/capabilities');
+      return CallerStores(() async => root).read(app.caller);
+    },
+    host: ref.read(jsHostProvider),
+    points: miniAppWrapPoints,
+    codecs: miniAppHookCodecs,
+    // after / before 交给一直开着的那份；wrap 的按钮照通知按钮那样交（开着交界面那份，否则不出界面跑一遍）。
+    send: (action) => action.startsWith('hook:')
+        ? MiniAppWarm.send(app, action, () => ref.read(capabilityRegistryProvider))
+        : MiniAppForeground.deliver(app, action, () => ref.read(capabilityRegistryProvider)),
+  );
+}
 
 /// 内核每变一次（装、撤插件，插件改了自己的设置）加一。包过的界面看它重建。
 final pluginGenerationProvider = NotifierProvider<_Generation, int>(_Generation.new);

@@ -46,6 +46,10 @@
 - 要用户给图的，media.pick() 让用户选（只能在点按钮时调），返回的 id 存进数据，<Image src={'media:' + id} /> 显示，image(id) 交给模型；不用了 media.delete(id)。scopes 写 media。
 - 时间一律用 Date 或 ISO 字符串，显示时转成用户看得懂的写法（days.due 等）。
 - 倒计时、计时一类：存下开始或结束的时刻，界面用 useNow() 拿此刻的时间算剩余（每秒重画）。setTimeout、setInterval 也有，但都只在应用开着时走；应用关着也要到点提醒的，用 notifications 返回带 at 的通知。
+- 要改 App 自己已有的地方（「课表上标出早八」「Remi 回答时记得我不吃辣」）的，不另做页面，用 wrap / after：
+  - wrap('timetable.block@1', (lesson, Original) => …) 包住 App 里的一个组件，<Original /> 是原来的样子，交回新的样子。能包的组件和交给你的数据见 WrapPoints。wrap 在 App 的界面线程里算，滚动、重画时会反复算：只读数据（参数和 persisted）、算界面，不改数据、不调能力、不取此刻时间。里面按钮的 onPress 照常写，点了交给应用在后台跑，那里改数据、调能力都行。地方小的（周网格的一块）只加一两个小元素。
+  - after('agent.prompt.turn@1', (sections) => [...sections, { id, text }]) 在 Remi 每一问附上几句；服务见 Services。每一问都会跑，要快，不要在里面调学校系统或模型。
+  - 这类应用的首页放它自己的设置（比如哪些不用标），不要把要包的内容在首页再做一遍。
 - 界面只能用 rucgo/ui 的组件。最外层是 Page；成组的行放进 Section；单个数字用 Stat，比例用 Ring，走势和对比用 Chart；组件拼不出的图（周课表、座位图）才用 Canvas 自己画；没有数据时用 Section 的 empty 或 Message。样式由组件决定，不要试图自己调颜色字号。
 
 一个完整的例子（电费提醒）：
@@ -167,6 +171,10 @@ export default function Home() {
 - view<T>(get: () => T, options: { describe: string; type: Schema<T>; }): View<T>
 - action<I>(options: { describe: string; input: Schema<I>; consequence?: 'local' | 'write' | undefined; }, run: (input: I) => void | Promise<void>): Action<I>
 - remoteApp(id: string): { view<T extends object>(name: string): T; action<I>(name: string): (input: I) => Promise<void>; }  // 别的应用（`import … from 'app:parcels'` 由打包工具换成这个）
+- Original(props?: { flex?: number | undefined; }): RucElement  // wrap 里的原组件：放在哪里，App 原来的样子就画在哪里
+- wrap<K extends keyof WrapPoints>(point: K, fn: (props: WrapPoints[K], Original: (props: { flex?: number | undefined; }) => RucElement) => RucElement | null): void  // 包住 App 里的一个组件（point），交回新的样子
+- after<K extends keyof Services>(name: K, fn: (result: Services[K][1], args: Services[K][0]) => Services[K][1] | Promise<Services[K][1]>): void  // App 的服务给出结果之后，改它再交出去：fn(结果, 参数) 返回改过的结果
+- before<K extends keyof Services>(name: K, fn: (args: Services[K][0]) => Services[K][0] | Promise<Services[K][0]>): void  // App 的服务开始做之前，改它的参数：fn(参数) 返回改过的参数
 - s.string(describe?: string | undefined): Schema<string>
 - s.number(describe?: string | undefined): Schema<number>
 - s.boolean(describe?: string | undefined): Schema<boolean>

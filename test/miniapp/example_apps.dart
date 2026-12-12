@@ -36,3 +36,13 @@ const weekApp = MiniAppManifest(
   bundlePath: 'test/fixtures/miniapps/week.js',
   manifestPath: 'test/fixtures/miniapps/week.manifest.json',
 );
+
+/// 早八：包课表（标出早八、按天看时加一行提醒），after 给 Remi 补一句。试改 App 用。
+const earlyApp = MiniAppManifest(
+  id: 'early',
+  name: '早八',
+  icon: Icons.alarm,
+  scopes: {'store'},
+  bundlePath: 'test/fixtures/miniapps/early.js',
+  manifestPath: 'test/fixtures/miniapps/early.manifest.json',
+);

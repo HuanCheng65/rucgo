@@ -116,7 +116,10 @@ class PluginWrap<D> extends StatelessWidget {
             w = f(context, data, inner);
           case final JsWrapper js:
             final tree = js.render(json ??= point.toJson(data));
-            if (tree is Map) w = _JsTree(tree: tree, original: inner);
+            if (tree is Map) {
+              final props = json;
+              w = _JsTree(tree: tree, original: inner, send: (h, [v]) => js.event(props, h, v));
+            }
         }
       } on Object catch (e) {
         // 停用会改内核，放到这一帧之后。
@@ -130,24 +133,27 @@ class PluginWrap<D> extends StatelessWidget {
 
 /// 把插件交回的树画出来。同一棵树（记住的结果是同一个对象）只转换一次。
 class _JsTree extends StatelessWidget {
-  const _JsTree({required this.tree, required this.original});
+  const _JsTree({required this.tree, required this.original, required this.send});
 
   final Map<dynamic, dynamic> tree;
   final Widget original;
+  final MiniEventSink send;
 
   static final _nodes = Expando<MiniNode>();
-  static var _nextId = 1;
-
-  static MiniNode _convert(Map<dynamic, dynamic> m) => MiniNode(
-    _nextId++,
-    m['t'] as String,
-    ((m['p'] as Map?) ?? const {}).cast<String, Object?>(),
-    [for (final c in (m['c'] as List?) ?? const []) _convert(c as Map)],
-  );
 
   @override
   Widget build(BuildContext context) {
-    final root = _nodes[tree] ??= _convert(tree);
-    return MiniRenderer(send: (_, [_]) {}, original: (_) => original).build(root);
+    final root = _nodes[tree] ??= miniNodeFromJson(tree);
+    return MiniRenderer(send: send, original: (_) => original).build(root);
   }
 }
+
+var _nextId = 1;
+
+/// 插件交回的 {t, p, c} 树转成迷你应用的节点。
+MiniNode miniNodeFromJson(Map<dynamic, dynamic> m) => MiniNode(
+  _nextId++,
+  m['t'] as String,
+  ((m['p'] as Map?) ?? const {}).cast<String, Object?>(),
+  [for (final c in (m['c'] as List?) ?? const []) miniNodeFromJson(c as Map)],
+);

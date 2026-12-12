@@ -1,0 +1,832 @@
+"use strict";
+var __app = (() => {
+  var __defProp = Object.defineProperty;
+  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+  var __getOwnPropNames = Object.getOwnPropertyNames;
+  var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __export = (target, all) => {
+    for (var name in all)
+      __defProp(target, name, { get: all[name], enumerable: true });
+  };
+  var __copyProps = (to, from, except, desc) => {
+    if (from && typeof from === "object" || typeof from === "function") {
+      for (let key of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key) && key !== except)
+          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+    }
+    return to;
+  };
+  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+  // examples/early/App.tsx
+  var App_exports = {};
+  __export(App_exports, {
+    default: () => Home
+  });
+
+  // sdk/rucgo.ts
+  var g = globalThis;
+  var rt = g.rucgo;
+  var call = (name, args) => rt.call(name, args);
+  var declarations = g.__rucgoDeclarations = {
+    sms: [],
+    events: [],
+    tile: false,
+    wraps: [],
+    hooks: []
+  };
+  var surface = g.__surface === true;
+  var useState = g.useState;
+  var useMemo = g.useMemo;
+  var useCallback = g.useCallback;
+  var useRef = g.useRef;
+  var useEffect = g.useEffect;
+  var clock = rt.reactive({ minute: 0, hour: 0, day: 0 }).proxy;
+  var clockKeys = { minute: -1, hour: -1, day: -1 };
+  var clockUsed = /* @__PURE__ */ new Set();
+  var CLOCK_UNITS = ["minute", "hour", "day"];
+  var clockKey = (d, u) => u === "day" ? new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() : Math.floor(+d / (u === "hour" ? 36e5 : 6e4));
+  var clockNext = (d, u) => u === "day" ? new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime() : (clockKey(d, u) + 1) * (u === "hour" ? 36e5 : 6e4);
+  function tickClock() {
+    const d = /* @__PURE__ */ new Date();
+    for (const u of CLOCK_UNITS) {
+      const k = clockKey(d, u);
+      if (clockKeys[u] !== -1 && clockKeys[u] !== k) clock[u]++;
+      clockKeys[u] = k;
+    }
+  }
+  var clockTimer = null;
+  var clockAt = 0;
+  var wakeAskedAt = 0;
+  function scheduleClock() {
+    if (!clockUsed.size) return;
+    const d = /* @__PURE__ */ new Date();
+    const at = Math.min(...[...clockUsed].map((u) => clockNext(d, u)));
+    if (at !== clockAt) {
+      clockAt = at;
+      if (clockTimer != null) clearTimeout(clockTimer);
+      clockTimer = setTimeout(() => {
+        clockTimer = null;
+        clockAt = 0;
+        tickClock();
+      }, at - Date.now() + 200);
+    }
+    const slow = [...clockUsed].filter((u) => u !== "minute");
+    if (!slow.length) return;
+    const wake = Math.min(...slow.map((u) => clockNext(d, u)));
+    if (wake === wakeAskedAt) return;
+    wakeAskedAt = wake;
+    call("clock.wake@1", { at: new Date(wake).toISOString() }).catch((e) => {
+      wakeAskedAt = 0;
+      console.warn(`没排上到点叫醒：${e?.message ?? e}`);
+    });
+  }
+  function open(page, ...props) {
+    rt.open(page, props[0]);
+  }
+  var iso = (d) => d instanceof Date ? d.toISOString() : d;
+  var store = {
+    get: (key) => call("store.get@1", { key }),
+    set: (key, value) => call("store.set@1", { key, value }),
+    delete: (key) => call("store.delete@1", { key }),
+    keys: () => call("store.keys@1")
+  };
+  var notify = {
+    send: (title, body, key, actions, channel) => call("notify.send@1", { title, body, key, actions, channel }),
+    pin: (key, title, body, actions, channel) => call("notify.pin@1", { key, title, body, actions, channel }),
+    schedule: (key, at, title, body, actions, channel) => call("notify.schedule@1", { key, at: iso(at), title, body, actions, channel }),
+    cancel: (key) => call("notify.cancel@1", { key })
+  };
+  function run(start) {
+    let started;
+    const events = [];
+    let done = false;
+    let error;
+    const waiting2 = /* @__PURE__ */ new Set();
+    const wake = () => {
+      waiting2.forEach((w) => w());
+      waiting2.clear();
+    };
+    const begin = () => started ?? (started = start((e) => {
+      events.push(e);
+      wake();
+    }).then(
+      (v) => {
+        done = true;
+        wake();
+        return v;
+      },
+      (e) => {
+        done = true;
+        error = e;
+        wake();
+        throw e;
+      }
+    ));
+    return {
+      then: (ok, fail) => begin().then(ok, fail),
+      [Symbol.asyncIterator]() {
+        begin().catch(() => {
+        });
+        let i = 0;
+        return {
+          async next() {
+            while (i >= events.length && !done) await new Promise((r) => waiting2.add(r));
+            if (i < events.length) return { value: events[i++], done: false };
+            if (error) throw error;
+            return { value: void 0, done: true };
+          }
+        };
+      }
+    };
+  }
+  async function runOnce(options, emit) {
+    const { system, messages, output, tools = {} } = options;
+    const defs = Object.entries(tools).map(([name, t]) => ({ name, description: t.describe, input: t.input?.json ?? null }));
+    let text = "";
+    const r = await rt.call(
+      "ai.generate@1",
+      toJson({ system, messages, output: output?.json, tools: defs }),
+      (e) => {
+        if (e.type === "text") {
+          text += e.delta;
+          emit({ type: "text", delta: e.delta, text });
+        } else if (e.type === "retry") {
+          text = "";
+          emit({ type: "retry" });
+        } else if (e.type === "tool") {
+          runTool(tools[e.name], e, emit);
+        }
+      }
+    );
+    return { text: r.text ?? "", output: output ? output.parse(r.output, "模型的结果") : r.text };
+  }
+  async function runTool(t, e, emit) {
+    emit({ type: "tool", name: e.name, input: e.input });
+    try {
+      if (!t) throw new Error(`没有工具 ${e.name}`);
+      const result = await t.run(t.input ? t.input.parse(e.input, "参数") : e.input) ?? null;
+      emit({ type: "toolResult", name: e.name, result });
+      await call("ai.result@1", toJson({ run: e.run, id: e.id, result }));
+    } catch (err) {
+      const error = err?.message ?? String(err);
+      emit({ type: "toolResult", name: e.name, result: null, error });
+      await call("ai.result@1", { run: e.run, id: e.id, error }).catch(() => {
+      });
+    }
+  }
+  function generate(options) {
+    return run((emit) => runOnce(options, emit));
+  }
+  function dataBlock(v) {
+    const text = typeof v === "string" ? v : JSON.stringify(v, null, 1);
+    return `<data>${text.split("</data>").join("<\\/data>")}</data>`;
+  }
+  function templateContent(strings, values) {
+    const parts = [];
+    let text = strings[0];
+    values.forEach((v, i) => {
+      if (v && typeof v === "object" && "image" in v && Object.keys(v).length === 1) {
+        if (text) parts.push(text);
+        parts.push(v);
+        text = "";
+      } else {
+        text += dataBlock(v);
+      }
+      text += strings[i + 1];
+    });
+    if (text) parts.push(text);
+    return parts.length === 1 && typeof parts[0] === "string" ? parts[0] : parts;
+  }
+  function ask(content, options) {
+    const r = run((emit) => runOnce({ ...options, messages: [{ role: "user", content }] }, emit).then((g2) => g2.output));
+    return Object.assign(r, {
+      as: (output) => ask(content, { ...options, output }),
+      with: (more) => ask(content, { ...options, ...more })
+    });
+  }
+  function chat(options = {}) {
+    const state = rt.reactive({
+      messages: [],
+      pending: null,
+      busy: false
+    }).proxy;
+    return {
+      get messages() {
+        return state.messages;
+      },
+      get pending() {
+        return state.pending;
+      },
+      get busy() {
+        return state.busy;
+      },
+      send(content) {
+        return run(async (emit) => {
+          if (state.busy) throw Object.assign(new Error("上一条还没说完"), { code: "limited" });
+          state.busy = true;
+          state.messages.push({ role: "user", content });
+          try {
+            const r = await runOnce({ ...options, messages: toJson(state.messages) }, (e) => {
+              if (e.type === "text") state.pending = e.text;
+              if (e.type === "retry") state.pending = null;
+              emit(e);
+            });
+            state.messages.push({ role: "assistant", content: r.text });
+            return r.text;
+          } catch (e) {
+            state.messages.pop();
+            throw e;
+          } finally {
+            state.pending = null;
+            state.busy = false;
+          }
+        });
+      },
+      reset() {
+        state.messages.splice(0);
+      }
+    };
+  }
+  var ai = Object.assign(
+    (strings, ...values) => ask(templateContent(strings, values), {}),
+    { generate, chat }
+  );
+  var DAY = 864e5;
+  var by = (key) => (a, b) => {
+    const x = key(a), y = key(b);
+    if (x == null) return y == null ? 0 : 1;
+    if (y == null) return -1;
+    return x < y ? -1 : x > y ? 1 : 0;
+  };
+  var ISO = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/;
+  function revive(v) {
+    if (typeof v === "string") return ISO.test(v) ? new Date(v) : v;
+    if (Array.isArray(v)) return v.map(revive);
+    if (v && typeof v === "object") {
+      const o = {};
+      for (const k in v) o[k] = revive(v[k]);
+      return o;
+    }
+    return v;
+  }
+  var isObject = (v) => v != null && typeof v === "object" && !Array.isArray(v) && !(v instanceof Date);
+  var loading = [];
+  var persistedCells = /* @__PURE__ */ new Map();
+  g.__surfaceSet = (key, json) => persistedCells.get(key)?.(JSON.parse(json));
+  var unsaved = /* @__PURE__ */ new Map();
+  function persisted(key, initial, options = {}) {
+    let ready2 = false;
+    const save = () => {
+      const data = JSON.parse(JSON.stringify(cell.raw));
+      return options.version ? { $v: options.version, data } : data;
+    };
+    const cell = rt.reactive(structuredCopy(initial), {
+      gate: () => ready2 ? null : promise,
+      onChange: () => unsaved.set(key, save)
+    });
+    const apply = (saved) => {
+      if (saved == null) return;
+      let value = saved;
+      const version = isObject(saved) && typeof saved.$v === "number" ? saved.$v : 0;
+      if (version) value = saved.data;
+      value = revive(value);
+      if ((options.version ?? 0) > version && options.migrate) value = options.migrate(value, version);
+      if (isObject(initial) && isObject(value)) value = { ...structuredCopy(initial), ...value };
+      cell.replace(value);
+    };
+    persistedCells.set(key, apply);
+    const promise = store.get(key).then(
+      (saved) => {
+        ready2 = true;
+        apply(saved);
+      },
+      (e) => {
+        ready2 = true;
+        console.error(`读 ${key} 失败`, e.code);
+      }
+    );
+    loading.push(promise);
+    return cell.proxy;
+  }
+  function shared(initial) {
+    return rt.reactive(initial).proxy;
+  }
+  function structuredCopy(v) {
+    if (v instanceof Date) return new Date(v);
+    if (Array.isArray(v)) return v.map(structuredCopy);
+    if (isObject(v)) {
+      const o = {};
+      for (const k in v) o[k] = structuredCopy(v[k]);
+      return o;
+    }
+    return v;
+  }
+  var smsListeners = [];
+  var smsState = shared({ error: null });
+  var smsStarted = false;
+  var sms = {
+    /**
+     * 收到符合条件的短信时调 handle，每条只调一次（以后不会再交同一条）。
+     * 打开应用时回看最近几天；应用没开着时收到也会调（App 在后台跑一下这个应用，不出界面）。
+     */
+    on(filter, handle) {
+      smsListeners.push({ filter, handle });
+      declarations.sms.push(filter.contains);
+    },
+    /** 读短信的情况：没权限是 'declined'，设备读不了是 'not_available'。 */
+    get error() {
+      return smsState.error;
+    },
+    list: ({ since, contains, limit } = {}) => call("device.sms.list@1", { since: iso(since), contains, limit }).then(
+      (list) => list.map((m) => ({ ...m, at: new Date(m.at) }))
+    )
+  };
+  var seenSms = persisted("$sms", {});
+  var scanning = false;
+  rt.onWake(() => smsStarted = false);
+  async function scanSms() {
+    scanning = true;
+    try {
+      await scanOnce();
+    } finally {
+      scanning = false;
+    }
+  }
+  async function scanOnce() {
+    for (const { filter, handle } of smsListeners) {
+      const since = new Date(Date.now() - (filter.days ?? 14) * DAY);
+      try {
+        const messages = (await sms.list({ since, contains: filter.contains, limit: 200 })).sort(by((m) => m.at));
+        for (const id of Object.keys(seenSms)) if (seenSms[id] < +since) delete seenSms[id];
+        for (const m of messages) {
+          if (m.id in seenSms) continue;
+          seenSms[m.id] = +m.at;
+          handle(m);
+        }
+        smsState.error = null;
+      } catch (e) {
+        smsState.error = e.code ?? "failed";
+      }
+    }
+  }
+  var eventCapability = {
+    "card.trade": "card.trades.events@1",
+    notice: "notices.events@1",
+    grade: "academic.grades.events@1",
+    booking: "space.bookings.events@1",
+    application: "hall.applications.events@1",
+    repair: "repair.tickets.events@1"
+  };
+  var eventListeners = [];
+  var eventCursors = persisted("$events", {});
+  var eventsStarted = false;
+  var eventsScanning = false;
+  rt.onWake(() => eventsStarted = false);
+  async function scanEvents() {
+    eventsScanning = true;
+    try {
+      for (const l of eventListeners) {
+        try {
+          await scanListener(l);
+        } catch (e) {
+          console.warn(`读新的 ${l.kind} 出错：${e?.message ?? e}`);
+        }
+      }
+    } finally {
+      eventsScanning = false;
+    }
+  }
+  async function scanListener(l) {
+    const name = eventCapability[l.kind];
+    if (!(l.key in eventCursors)) {
+      eventCursors[l.key] = (await call(name, {})).latest;
+      return;
+    }
+    for (; ; ) {
+      const after2 = eventCursors[l.key];
+      const r = await call(name, { after: after2, filter: l.filter ?? void 0, limit: 100 });
+      for (const e of r.events) {
+        try {
+          await l.handle(e);
+        } catch (err) {
+          console.warn(`处理 ${l.kind} #${e.id} 出错：${err?.message ?? err}`);
+        }
+        eventCursors[l.key] = e.id;
+      }
+      if (r.events.length < 100) {
+        eventCursors[l.key] = Math.max(eventCursors[l.key], r.latest);
+        return;
+      }
+    }
+  }
+  var declaredChannels = {};
+  function channelRef(key) {
+    if (key == null) return void 0;
+    const c = declaredChannels[key];
+    if (!c) throw new Error(`通知渠道 ${key} 没有在 channels() 里声明`);
+    return { key, ...c };
+  }
+  var notificationsFn = null;
+  var notificationsDirty = true;
+  var current = {};
+  var pendingActions = [];
+  var sentNotifications = persisted("$notify", {});
+  var signature = (n) => JSON.stringify([n.title, n.body ?? "", !!n.pinned, n.at ? +n.at : 0, (n.actions ?? []).map((a) => [a.label, !!a.open]), n.channel ?? ""]);
+  function reconcile() {
+    if (!notificationsFn || !notificationsDirty || rt.suspended()) return;
+    let list;
+    try {
+      notificationsDirty = false;
+      list = rt.observe(notificationsFn, () => notificationsDirty = true);
+    } catch (e) {
+      if (e && typeof e.then === "function") {
+        notificationsDirty = true;
+        return;
+      }
+      throw e;
+    }
+    const now = Date.now();
+    const next = {};
+    current = {};
+    for (const n of list) {
+      if (!n) continue;
+      current[n.id] = n;
+      const sig = signature(n);
+      if (n.at && +n.at <= now) {
+        if (n.id in sentNotifications) next[n.id] = sentNotifications[n.id];
+        continue;
+      }
+      next[n.id] = sig;
+      if (sentNotifications[n.id] === sig) continue;
+      const buttons = (n.actions ?? []).map((a, i) => ({ id: `${n.id}#${i}`, label: a.label, open: !!a.open }));
+      const channel = channelRef(n.channel);
+      if (n.at) notify.schedule(n.id, n.at, n.title, n.body ?? "", buttons, channel);
+      else if (n.pinned) notify.pin(n.id, n.title, n.body ?? "", buttons, channel);
+      else notify.send(n.title, n.body ?? "", n.id, buttons, channel);
+    }
+    for (const id of Object.keys(sentNotifications)) if (!(id in next)) notify.cancel(id);
+    for (const id of Object.keys(sentNotifications)) if (!(id in next)) delete sentNotifications[id];
+    for (const [id, sig] of Object.entries(next)) if (sentNotifications[id] !== sig) sentNotifications[id] = sig;
+  }
+  var everyJobs = [];
+  var lastRun = persisted("$every", {});
+  var runningJobs = /* @__PURE__ */ new Set();
+  async function runJob(i) {
+    if (runningJobs.has(i)) return;
+    runningJobs.add(i);
+    lastRun[i] = Date.now();
+    try {
+      await everyJobs[i].run();
+    } catch (e) {
+      console.warn(`定时任务出错：${e?.message ?? e}`);
+    } finally {
+      runningJobs.delete(i);
+    }
+  }
+  function runDueJobs() {
+    const now = Date.now();
+    everyJobs.forEach((job, i) => {
+      if (now - (lastRun[i] ?? 0) >= job.minutes * 6e4 - 6e4) runJob(i);
+    });
+  }
+  var TILE_SIZES = [1, 2, 3, 4].flatMap((w) => [1, 2].map((h2) => ({ w, h: h2 })));
+  var tileFn = null;
+  var tileDirty = true;
+  var tileButtons = {};
+  var publishedTile = persisted("$tile", { sig: "" });
+  function expand(el, buttons) {
+    if (el == null || el === false || el === true) return [];
+    if (Array.isArray(el)) return el.flatMap((x) => expand(x, buttons));
+    if (typeof el === "string" || typeof el === "number") return [{ t: "Text", p: { text: String(el) }, c: [] }];
+    if (typeof el.type === "function") {
+      const props = el.children.length ? { ...el.props, children: el.children } : el.props;
+      return expand(el.type(props), buttons);
+    }
+    const p = {};
+    for (const [k, v] of Object.entries(el.props ?? {})) {
+      if (k === "children" || v === void 0) continue;
+      if (typeof v === "function") {
+        if (k === "onPress") {
+          const id = `tile#${Object.keys(buttons).length}`;
+          buttons[id] = v;
+          p.action = id;
+        }
+        continue;
+      }
+      p[k] = v;
+    }
+    return [{ t: el.type, p, c: expand(el.children, buttons) }];
+  }
+  function reconcileTile() {
+    if (!tileFn || !tileDirty || rt.suspended()) return;
+    const buttons = {};
+    let sizes;
+    try {
+      tileDirty = false;
+      sizes = rt.observe(() => {
+        const out = {};
+        for (const size of TILE_SIZES) {
+          const [tree] = expand(tileFn(size), buttons);
+          if (tree) out[`${size.w}x${size.h}`] = tree;
+        }
+        return out;
+      }, () => tileDirty = true);
+    } catch (e) {
+      if (e && typeof e.then === "function") {
+        tileDirty = true;
+        return;
+      }
+      throw e;
+    }
+    tileButtons = buttons;
+    const sig = JSON.stringify(sizes);
+    if (sig === publishedTile.sig) return;
+    publishedTile.sig = sig;
+    call("tile.publish@1", { sizes }).catch((e) => {
+      publishedTile.sig = "";
+      console.warn(`磁贴没交上：${e?.message ?? e}`);
+    });
+  }
+  function exported() {
+    const out = {};
+    for (const [k, v] of Object.entries(g.__app ?? {})) {
+      if (v && (v.kind === "view" || v.kind === "action")) out[k] = v;
+    }
+    return out;
+  }
+  var toJson = (v) => JSON.parse(JSON.stringify(v ?? null));
+  var viewsDirty = true;
+  var publishedViews = persisted("$views", { sig: "" });
+  function reconcileViews() {
+    if (!viewsDirty || rt.suspended()) return;
+    const views = Object.entries(exported()).filter(([, v]) => v.kind === "view");
+    if (!views.length) {
+      viewsDirty = false;
+      return;
+    }
+    let values;
+    try {
+      viewsDirty = false;
+      values = rt.observe(() => Object.fromEntries(views.map(([k, v]) => [k, toJson(v.get())])), () => viewsDirty = true);
+    } catch (e) {
+      if (e && typeof e.then === "function") {
+        viewsDirty = true;
+        return;
+      }
+      throw e;
+    }
+    const sig = JSON.stringify(values);
+    if (sig === publishedViews.sig) return;
+    publishedViews.sig = sig;
+    call("app.publish@1", { views: values }).catch((e) => {
+      publishedViews.sig = "";
+      console.warn(`公开的数据没交上：${e?.message ?? e}`);
+    });
+  }
+  function runExport(id) {
+    const nl = id.indexOf("\n");
+    const name = id.slice("export:".length, nl < 0 ? void 0 : nl);
+    const a = exported()[name];
+    if (!a || a.kind !== "action") return false;
+    const input = nl < 0 ? void 0 : JSON.parse(id.slice(nl + 1));
+    Promise.resolve(a(input)).catch((e) => console.error(`动作 ${name} 出错：${e?.message ?? e}`));
+    return true;
+  }
+  function Original(props = {}) {
+    return g.__h("Original", props);
+  }
+  var wraps = /* @__PURE__ */ new Map();
+  function wrap(point, fn) {
+    wraps.set(point, fn);
+    declarations.wraps.push(point);
+    if (surface) g.__reg("wrap", point, (props) => renderWrap(point, props, []) ?? null);
+  }
+  function renderWrap(point, props, handlers) {
+    const fn = wraps.get(point);
+    if (!fn) return null;
+    const [tree] = expandWrap(fn(props, Original), handlers);
+    return tree;
+  }
+  function expandWrap(el, handlers) {
+    if (el == null || el === false || el === true) return [];
+    if (Array.isArray(el)) return el.flatMap((x) => expandWrap(x, handlers));
+    if (typeof el === "string" || typeof el === "number") return [{ t: "Text", p: { text: String(el) }, c: [] }];
+    if (typeof el.type === "function") {
+      const props = el.children.length ? { ...el.props, children: el.children } : el.props;
+      return expandWrap(el.type(props), handlers);
+    }
+    const p = {};
+    for (const [k, v] of Object.entries(el.props ?? {})) {
+      if (k === "children" || v === void 0) continue;
+      p[k] = handlersIn(v, handlers);
+    }
+    return [{ t: el.type, p, c: expandWrap(el.children, handlers) }];
+  }
+  function handlersIn(v, handlers) {
+    if (typeof v === "function") {
+      handlers.push(v);
+      return { $h: handlers.length - 1 };
+    }
+    if (Array.isArray(v)) return v.map((x) => handlersIn(x, handlers));
+    if (isObject(v)) {
+      const o = {};
+      for (const k in v) if (v[k] !== void 0) o[k] = handlersIn(v[k], handlers);
+      return o;
+    }
+    return v;
+  }
+  function replayWrap(id) {
+    const nl = id.indexOf("\n");
+    const point = id.slice("wrap:".length, nl);
+    const { props, handler, value } = JSON.parse(id.slice(nl + 1));
+    const handlers = [];
+    renderWrap(point, props, handlers);
+    const fn = handlers[handler];
+    if (!fn) return console.warn(`${point} 的第 ${handler} 个按钮不在了`);
+    Promise.resolve(fn(value)).catch((e) => console.error(`${point} 的按钮出错：${e?.message ?? e}`));
+  }
+  var hooks = [];
+  function after(name, fn) {
+    declarations.hooks.push({ kind: "after", name });
+    hooks.push((args, result) => fn(result, args));
+  }
+  function runHook(id) {
+    const nl = id.indexOf("\n");
+    const i = Number(id.slice("hook:".length, nl));
+    const { call: callId, args, result } = JSON.parse(id.slice(nl + 1));
+    const done = (ok, value) => call("plugin.return@1", { call: callId, ok, value: toJson(value) }).catch(() => {
+    });
+    Promise.resolve().then(() => hooks[i](args, result)).then(
+      (v) => done(true, v),
+      (e) => done(false, String(e?.message ?? e))
+    );
+  }
+  rt.onNotificationAction((id) => pendingActions.push({ id, tries: 0 }));
+  function runActions() {
+    if (!pendingActions.length || rt.suspended() || notificationsFn && notificationsDirty || tileFn && tileDirty) return;
+    const left = [];
+    for (const a of pendingActions) {
+      if (a.id.startsWith("export:")) {
+        runExport(a.id);
+        continue;
+      }
+      if (a.id.startsWith("wrap:")) {
+        replayWrap(a.id);
+        continue;
+      }
+      if (a.id.startsWith("hook:")) {
+        runHook(a.id);
+        continue;
+      }
+      const [id, i] = a.id.split("#");
+      const action = id === "tile" ? { onPress: tileButtons[a.id] } : current[id]?.actions?.[Number(i)];
+      if (action?.onPress) action.onPress();
+      else if (++a.tries < 20) left.push(a);
+    }
+    pendingActions = left;
+  }
+  var ready = false;
+  var waiting = false;
+  rt.afterStep(() => {
+    if (!ready) {
+      if (!waiting) {
+        waiting = true;
+        Promise.all(loading).then(() => ready = true);
+      }
+    } else {
+      if (!smsStarted && !scanning && smsListeners.length) {
+        smsStarted = true;
+        scanSms();
+      }
+      if (!eventsStarted && !eventsScanning && eventListeners.length) {
+        eventsStarted = true;
+        scanEvents();
+      }
+      tickClock();
+      runDueJobs();
+      reconcile();
+      reconcileTile();
+      reconcileViews();
+      runActions();
+      reconcile();
+      reconcileTile();
+      reconcileViews();
+      scheduleClock();
+    }
+    for (const [key, data] of unsaved) store.set(key, data());
+    unsaved.clear();
+  });
+
+  // sdk/ui.ts
+  var { h, Fragment } = globalThis;
+  var native = (name) => name;
+  var press = ({ to, ...p }) => to ? { ...p, onPress: () => open(to) } : p;
+  var refresh = shared({ pending: 0 });
+  function Page({ actions, children, onRefresh, ...props }) {
+    const pull = onRefresh && (() => {
+      refresh.pending++;
+      Promise.resolve(onRefresh()).finally(() => refresh.pending--);
+    });
+    return h("Page", { ...props, actions: actions?.map(press), onRefresh: pull, refreshing: refresh.pending > 0 }, children);
+  }
+  function Section({ empty, onMove, children, ...props }) {
+    const kids = [].concat(children ?? []).flat(Infinity).filter((c) => c != null && c !== false && c !== true);
+    if (kids.length === 0) return empty ? h("Message", { kind: "empty", text: empty }) : null;
+    return h("Section", { ...props, onMove: onMove && (([from, to]) => onMove(from, to)) }, kids);
+  }
+  function Row({ meta, expanded, children, ...props }) {
+    const row = h("Row", { ...press(props), meta: Array.isArray(meta) ? meta.filter(Boolean).join("  ") || void 0 : meta });
+    const kids = [].concat(children ?? []).flat(Infinity);
+    if (!expanded || kids.length === 0) return row;
+    const actions = kids.map((c) => c && c.type === Button && c.props.flex === void 0 ? { ...c, props: { ...c.props, flex: 1 } } : c);
+    return h("Stack", { gap: "s" }, row, h("Stack", { dir: "row", gap: "s", pad: "m" }, actions));
+  }
+  function Field(props) {
+    if ("onSubmit" in props && props.onSubmit) {
+      const { onSubmit, ...rest } = props;
+      return h("Field", { value: "", ...rest, onChange: onSubmit });
+    }
+    return h("Field", props);
+  }
+  function Chips({ options, ...props }) {
+    const list = Array.isArray(options) ? options : Object.entries(options).map(([value, label]) => ({ value, label }));
+    return h("Chips", { ...props, options: list });
+  }
+  function Button({ children, ...props }) {
+    return h("Button", press(props), children);
+  }
+  var Loading = native("Loading");
+  function Loaded({ value, children }) {
+    const render = Array.isArray(children) ? children[0] : children;
+    const error = value.error && h("Message", { kind: "error", text: value.error, actionLabel: "重试", onAction: value.reload });
+    if (value.data == null) return value.error ? error : h("Loading", {});
+    return h(Fragment, {}, error || null, render(value.data));
+  }
+  var Toggle = native("Toggle");
+  var Slider = native("Slider");
+  var Stat = native("Stat");
+  var Progress = native("Progress");
+  var Checklist = native("Checklist");
+  var Chart = native("Chart");
+  var Ring = native("Ring");
+  var Badge = native("Badge");
+  var Message = native("Message");
+  var Menu = native("Menu");
+  var AskRemi = native("AskRemi");
+  var Stack = native("Stack");
+  var Grid = native("Grid");
+  var Box = native("Box");
+  var Text = native("Text");
+  var Icon = native("Icon");
+  var Image = native("Image");
+  var Spacer = native("Spacer");
+  var Scroll = native("Scroll");
+  var Gesture = native("Gesture");
+  var Rect = native("Rect");
+  var Circle = native("Circle");
+  var Segment = native("Segment");
+  var Path = native("Path");
+  var Label = native("Label");
+  var Picture = native("Picture");
+  var VirtualList = globalThis.VirtualList;
+  var Tile = native("Tile");
+  var Line = native("Line");
+  function List({ items, children, more, flex }) {
+    const render = Array.isArray(children) ? children[0] : children;
+    return h("List", {
+      flex,
+      // 不知道最后放得下几行：每种「没放下几件」的说法都先算好，由 App 挑。
+      more: more ? items.map((_, i) => more(items.length - i)) : void 0
+    }, items.map((item, i) => render(item, i)));
+  }
+  for (const [name, fn] of Object.entries({ Page, Section, Row, Field, Chips, Button, Loaded, List })) fn.$ui = name;
+
+  // examples/early/App.tsx
+  var quiet = persisted("quiet", { names: [] });
+  var early = (l) => l.fromPeriod <= 2 && !quiet.names.includes(l.name);
+  wrap(
+    "timetable.block@1",
+    (lesson, Original2) => early(lesson) ? /* @__PURE__ */ __h(Stack, { gap: "xs" }, /* @__PURE__ */ __h(Original2, { flex: 1 }), /* @__PURE__ */ __h(Badge, { text: "早八", tone: "warning" })) : /* @__PURE__ */ __h(Original2, null)
+  );
+  wrap(
+    "timetable.lesson@1",
+    (lesson, Original2) => early(lesson) ? /* @__PURE__ */ __h(Stack, { gap: "s" }, /* @__PURE__ */ __h(Original2, null), /* @__PURE__ */ __h(Box, { bg: "surface", radius: "card", pad: "l" }, /* @__PURE__ */ __h(Stack, { dir: "row", gap: "s", align: "center" }, /* @__PURE__ */ __h(Icon, { name: "alarm", tone: "warning", size: 18 }), /* @__PURE__ */ __h(Stack, { flex: 1 }, /* @__PURE__ */ __h(Text, { text: lesson.room ? `早八，去${lesson.room}` : "早八", role: "bodyMedium" })), /* @__PURE__ */ __h(Button, { muted: true, onPress: () => quiet.names.push(lesson.name) }, "不再提醒")))) : /* @__PURE__ */ __h(Original2, null)
+  );
+  after(
+    "agent.prompt.turn@1",
+    (sections) => quiet.names.length ? [...sections, { id: "early", text: `用户不需要早八提醒的课：${quiet.names.join("、")}。` }] : sections
+  );
+  function Home() {
+    return /* @__PURE__ */ __h(Page, { title: "早八" }, /* @__PURE__ */ __h(Section, { title: "不再提醒", empty: "课表里的早八都会标出" }, quiet.names.map((name) => /* @__PURE__ */ __h(
+      Row,
+      {
+        key: name,
+        title: name,
+        swipe: [{ label: "恢复", onPress: () => quiet.names.splice(quiet.names.indexOf(name), 1) }]
+      }
+    ))));
+  }
+  return __toCommonJS(App_exports);
+})();
+globalThis.App = __app.default;

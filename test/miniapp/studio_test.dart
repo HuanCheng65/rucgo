@@ -214,6 +214,39 @@ export default function App() {
     }
   });
 
+  test('rucgo check：改 App 的应用，wrap 用样例数据各画一遍', () async {
+    final ok = await open(_files('miniapps/examples/early'), types: true);
+    addTearDown(ok.dispose);
+    final r = await ok.exec('rucgo check');
+    // ignore: avoid_print
+    print(r.text);
+    expect(r.stdout, contains('检查通过'), reason: r.text);
+    expect(r.text, contains('包住 App 的组件：timetable.block@1、timetable.lesson@1'));
+    expect(r.text, contains('改 App 的服务：after agent.prompt.turn@1'));
+    expect(r.text, contains('wrap timetable.block@1（样例'));
+    expect(r.text, contains('Badge'));
+
+    final bad = await open({
+      'app.json': '{"id": "demo", "name": "演示", "icon": "star", "description": "演示", "scopes": ["store"]}',
+      'App.tsx': '''
+import { persisted, wrap } from 'rucgo';
+import { Page, Badge } from 'rucgo/ui';
+const seen = persisted('seen', { n: 0 });
+wrap('timetable.block@1', (lesson, Original) => {
+  seen.n++;
+  return <Badge text={lesson.room.slice(0, 2).toUpperCase().trim() || (null as any).x} />;
+});
+export default function App() {
+  return <Page title="演示" />;
+}
+''',
+    });
+    addTearDown(bad.dispose);
+    final b = await bad.exec('rucgo check');
+    expect(b.text, contains('画的时候改了数据'), reason: b.text);
+    expect(b.text, contains('用样例数据'), reason: b.text);
+  });
+
   test('rucgo test 与 run', () async {
     final s = await open(_files('miniapps/examples/parcels'));
     addTearDown(s.dispose);

@@ -44,6 +44,22 @@ class JsCodec<A, R> {
   /// 照它拼回去。
   final R Function(Object? json, R inner) decodeResult;
 
+  /// 处理函数在别处跑（迷你应用后台那份）：[call] 交编好的参数（after 还有结果），拿回改过的。
+  /// 只有 after / before。不记结果：处理函数会读参数以外的数据。
+  void registerRemote(PluginScope scope, String kind, Future<Object?> Function(Object? args, Object? result) call) {
+    switch (kind) {
+      case 'after':
+        scope.intercept<A, R>(method, (a, next) async {
+          final inner = await next(a);
+          return decodeResult(await call(encodeArgs(a), encodeResult(inner)), inner);
+        });
+      case 'before':
+        scope.intercept<A, R>(method, (a, next) async => next(decodeArgs(await call(encodeArgs(a), null), a)));
+      default:
+        throw PolicyError('迷你应用只能用 after / before（$kind ${method.name}）');
+    }
+  }
+
   void _register(PluginScope scope, JsPlugin plugin, int handle, String kind) {
     final memo = _Memo();
     switch (kind) {
@@ -100,6 +116,8 @@ class _Memo {
 
   final int capacity;
   final _entries = <_Entry>[];
+
+  void clear() => _entries.clear();
 
   Object? lookup(Object? args, Object? result) {
     for (var i = 0; i < _entries.length; i++) {
@@ -170,11 +188,16 @@ class _Entry {
 /// JS 插件包住的一个界面组件：给数据，同步交回一棵界面树（迷你应用的节点格式
 /// `{t, p, c}`，`Original` 节点是被包住的原生组件）。由 lib/plugins/ui.dart 画。
 class JsWrapper {
-  JsWrapper._(this.plugin, this.handle);
+  JsWrapper._(this.plugin, this.handle, this.point);
 
   final JsPlugin plugin;
   final int handle;
+  final String point;
   final _memo = _Memo(capacity: 256);
+
+  /// 插件树里的按钮被点了：[props] 是画这棵树时的数据，[handler] 是树里第几个处理函数。
+  /// 插件没接（[JsPlugin.onWrapEvent] 为空）就什么都不做。
+  void event(Object? props, int handler, Object? value) => plugin.onWrapEvent?.call(point, props, handler, value);
 
   /// 算出 [props] 这份数据的界面树。插件已挪到后台、处理函数是异步的，返回 null（画原样）；
   /// 出错或超时抛出（调用方报给内核，同样画原样）。
@@ -230,7 +253,36 @@ class JsPlugin extends Plugin {
     this.wraps = const {},
     this.trust = Trust.user,
     this.sliceLimit = const Duration(milliseconds: 4),
+    this.loadLimit,
+    this.memoryLimit = 16 << 20,
+    this.onWrapEvent,
   });
+
+  final int memoryLimit;
+
+  /// 包出来的界面上点了按钮（见 [JsWrapper.event]）。迷你应用把它交给后台那份去跑。
+  final void Function(String point, Object? props, int handler, Object? value)? onWrapEvent;
+
+  final _wrappers = <String, JsWrapper>{};
+
+  /// 插件读的数据（不在参数里的，比如迷你应用存的数据）变了：记住的界面都不算数了。
+  void forget() {
+    for (final w in _wrappers.values) {
+      w._memo.clear();
+    }
+  }
+
+  /// 在本线程这份里跑一段代码（比如把新数据推进去），按一段计时；已挪到后台就不跑，返回 false。
+  bool run(String code) {
+    final local = _local;
+    if (local == null) return false;
+    final ok = local._slice(() => local.js.evaluate(code).isError ? null : true) == true;
+    if (local._broken) _demote();
+    return ok;
+  }
+
+  /// 载入时顶层代码的时限，不给就和 [sliceLimit] 一样。
+  final Duration? loadLimit;
 
   /// 这个插件能包的界面组件（包装点的名字）。
   final Set<String> wraps;
@@ -271,8 +323,9 @@ class JsPlugin extends Plugin {
         _Compiler.prelude,
         code,
         timeoutMs: sliceLimit.inMilliseconds - 1,
-        memoryLimit: 16 << 20,
+        memoryLimit: memoryLimit,
         sliceLimit: sliceLimit,
+        loadLimit: loadLimit,
         intern: false,
         name: id,
       );
@@ -290,7 +343,7 @@ class JsPlugin extends Plugin {
       if (kind == 'on') continue; // 事件还没接
       if (kind == 'wrap') {
         if (!wraps.contains(name)) throw PolicyError('$id 想包的界面 $name 不存在或不对插件开放');
-        scope.wrap(name, JsWrapper._(this, i));
+        scope.wrap(name, _wrappers[name] = JsWrapper._(this, i, name));
         continue;
       }
       final codec = codecs[name] ?? (throw PolicyError('$id 想包的 $name 不存在或不对插件开放'));
@@ -599,10 +652,13 @@ class _Rt {
     required int timeoutMs,
     int? memoryLimit,
     Duration? sliceLimit,
+    Duration? loadLimit,
     required bool intern,
     required String name,
   }) {
-    final js = QuickJsRuntime2(autoExecutePendingJobs: false, timeout: timeoutMs, memoryLimit: memoryLimit);
+    // 载入（顶层代码）可以比每段宽：迷你应用的包比插件大得多。载完再收紧到 [timeoutMs]。
+    final loadMs = loadLimit == null ? timeoutMs : loadLimit.inMilliseconds - 1;
+    final js = QuickJsRuntime2(autoExecutePendingJobs: false, timeout: loadMs, memoryLimit: memoryLimit);
     final sw = Stopwatch()..start();
     for (final b in [prelude, code]) {
       final r = js.evaluateBytecode(b);
@@ -612,10 +668,12 @@ class _Rt {
       }
     }
     js.executePendingJobs();
-    if (sliceLimit != null && sw.elapsed >= sliceLimit) {
+    final limit = loadLimit ?? sliceLimit;
+    if (limit != null && sw.elapsed >= limit) {
       js.dispose();
       throw JsOverrun(name);
     }
+    if (loadMs != timeoutMs) js.setTimeout(timeoutMs);
     return _Rt._(js, sliceLimit: sliceLimit, intern: intern, name: name);
   }
 

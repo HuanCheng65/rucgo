@@ -108,6 +108,8 @@ for (const id of order) {
     ...(declared.events?.length ? { events: [...new Set(declared.events)] } : {}),
     tile: declared.tile,
     ...(declared.every ? { every: declared.every } : {}),
+    ...(declared.wraps?.length ? { wraps: [...new Set(declared.wraps)] } : {}),
+    ...(declared.hooks?.length ? { hooks: declared.hooks } : {}),
     exports,
   };
   writeFileSync(join(out, `${id}.manifest.json`), JSON.stringify(manifest, null, 2) + '\n');

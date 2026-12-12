@@ -31,8 +31,11 @@ var __app = (() => {
   var declarations = g.__rucgoDeclarations = {
     sms: [],
     events: [],
-    tile: false
+    tile: false,
+    wraps: [],
+    hooks: []
   };
+  var surface = g.__surface === true;
   var useState = g.useState;
   var useMemo = g.useMemo;
   var useCallback = g.useCallback;
@@ -321,6 +324,8 @@ var __app = (() => {
   }
   var isObject = (v) => v != null && typeof v === "object" && !Array.isArray(v) && !(v instanceof Date);
   var loading = [];
+  var persistedCells = /* @__PURE__ */ new Map();
+  g.__surfaceSet = (key, json) => persistedCells.get(key)?.(JSON.parse(json));
   var unsaved = /* @__PURE__ */ new Map();
   function persisted(key, initial, options = {}) {
     let ready2 = false;
@@ -332,17 +337,21 @@ var __app = (() => {
       gate: () => ready2 ? null : promise,
       onChange: () => unsaved.set(key, save)
     });
+    const apply = (saved) => {
+      if (saved == null) return;
+      let value = saved;
+      const version = isObject(saved) && typeof saved.$v === "number" ? saved.$v : 0;
+      if (version) value = saved.data;
+      value = revive(value);
+      if ((options.version ?? 0) > version && options.migrate) value = options.migrate(value, version);
+      if (isObject(initial) && isObject(value)) value = { ...structuredCopy(initial), ...value };
+      cell.replace(value);
+    };
+    persistedCells.set(key, apply);
     const promise = store.get(key).then(
       (saved) => {
         ready2 = true;
-        if (saved == null) return;
-        let value = saved;
-        const version = isObject(saved) && typeof saved.$v === "number" ? saved.$v : 0;
-        if (version) value = saved.data;
-        value = revive(value);
-        if ((options.version ?? 0) > version && options.migrate) value = options.migrate(value, version);
-        if (isObject(initial) && isObject(value)) value = { ...structuredCopy(initial), ...value };
-        cell.replace(value);
+        apply(saved);
       },
       (e) => {
         ready2 = true;
@@ -636,13 +645,81 @@ var __app = (() => {
     Promise.resolve(a(input)).catch((e) => console.error(`动作 ${name} 出错：${e?.message ?? e}`));
     return true;
   }
+  function Original(props = {}) {
+    return g.__h("Original", props);
+  }
+  var wraps = /* @__PURE__ */ new Map();
+  function renderWrap(point, props, handlers) {
+    const fn = wraps.get(point);
+    if (!fn) return null;
+    const [tree] = expandWrap(fn(props, Original), handlers);
+    return tree;
+  }
+  function expandWrap(el, handlers) {
+    if (el == null || el === false || el === true) return [];
+    if (Array.isArray(el)) return el.flatMap((x) => expandWrap(x, handlers));
+    if (typeof el === "string" || typeof el === "number") return [{ t: "Text", p: { text: String(el) }, c: [] }];
+    if (typeof el.type === "function") {
+      const props = el.children.length ? { ...el.props, children: el.children } : el.props;
+      return expandWrap(el.type(props), handlers);
+    }
+    const p = {};
+    for (const [k, v] of Object.entries(el.props ?? {})) {
+      if (k === "children" || v === void 0) continue;
+      p[k] = handlersIn(v, handlers);
+    }
+    return [{ t: el.type, p, c: expandWrap(el.children, handlers) }];
+  }
+  function handlersIn(v, handlers) {
+    if (typeof v === "function") {
+      handlers.push(v);
+      return { $h: handlers.length - 1 };
+    }
+    if (Array.isArray(v)) return v.map((x) => handlersIn(x, handlers));
+    if (isObject(v)) {
+      const o = {};
+      for (const k in v) if (v[k] !== void 0) o[k] = handlersIn(v[k], handlers);
+      return o;
+    }
+    return v;
+  }
+  function replayWrap(id) {
+    const nl = id.indexOf("\n");
+    const point = id.slice("wrap:".length, nl);
+    const { props, handler, value } = JSON.parse(id.slice(nl + 1));
+    const handlers = [];
+    renderWrap(point, props, handlers);
+    const fn = handlers[handler];
+    if (!fn) return console.warn(`${point} 的第 ${handler} 个按钮不在了`);
+    Promise.resolve(fn(value)).catch((e) => console.error(`${point} 的按钮出错：${e?.message ?? e}`));
+  }
+  var hooks = [];
+  function runHook(id) {
+    const nl = id.indexOf("\n");
+    const i = Number(id.slice("hook:".length, nl));
+    const { call: callId, args, result } = JSON.parse(id.slice(nl + 1));
+    const done = (ok, value) => call("plugin.return@1", { call: callId, ok, value: toJson(value) }).catch(() => {
+    });
+    Promise.resolve().then(() => hooks[i](args, result)).then(
+      (v) => done(true, v),
+      (e) => done(false, String(e?.message ?? e))
+    );
+  }
   rt.onNotificationAction((id) => pendingActions.push({ id, tries: 0 }));
   function runActions() {
-    if (!pendingActions.length || rt.suspended() || notificationsDirty || tileFn && tileDirty) return;
+    if (!pendingActions.length || rt.suspended() || notificationsFn && notificationsDirty || tileFn && tileDirty) return;
     const left = [];
     for (const a of pendingActions) {
       if (a.id.startsWith("export:")) {
         runExport(a.id);
+        continue;
+      }
+      if (a.id.startsWith("wrap:")) {
+        replayWrap(a.id);
+        continue;
+      }
+      if (a.id.startsWith("hook:")) {
+        runHook(a.id);
         continue;
       }
       const [id, i] = a.id.split("#");

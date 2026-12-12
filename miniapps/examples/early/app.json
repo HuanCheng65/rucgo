@@ -1,0 +1,7 @@
+{
+  "id": "early",
+  "name": "早八",
+  "icon": "alarm",
+  "description": "课表上标出早八的课，按天看时提醒早点出门",
+  "scopes": ["store"]
+}

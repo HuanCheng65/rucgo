@@ -15,6 +15,8 @@ import '../capabilities/campus/places.dart';
 import '../capabilities/campus/spaces.dart';
 import '../capabilities/device/clipboard.dart';
 import '../capabilities/device/sms.dart';
+import '../capabilities/general/hooks.dart';
+import '../plugins/miniapp_plugin.dart' show MiniAppHookCalls;
 import '../capabilities/general/notify.dart';
 import '../capabilities/general/events.dart';
 import '../capabilities/general/exports.dart';
@@ -68,6 +70,7 @@ CapabilityRegistry appCapabilities({
     ...exportCapabilities(ExportStore(root), MiniAppActions(() => registry)),
     ...eventCapabilities(appEventLog),
     ...pageCapabilities(() => pageOpener),
+    ...hookCapabilities(MiniAppHookCalls.answer),
     ...clockCapabilities(scheduleMiniAppClock),
     ...mediaCapabilities(miniAppMedia, () => mediaPicker),
     ...aiCapabilities(AiService(

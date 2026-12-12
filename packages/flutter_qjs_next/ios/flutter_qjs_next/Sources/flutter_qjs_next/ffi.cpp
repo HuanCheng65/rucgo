@@ -244,6 +244,13 @@ extern "C"
     JS_SetMemoryLimit(rt, limit);
   }
 
+  /* RUCGo: change the interrupt timeout after creation (load with a generous
+     limit, then run each call under a tight one). 0 = off. */
+  DLLEXPORT void jsSetTimeout(JSRuntime *rt, int64_t timeout)
+  {
+    ((RuntimeOpaque *)JS_GetRuntimeOpaque(rt))->timeout = timeout;
+  }
+
   DLLEXPORT void jsSetStripInfo(JSRuntime *rt, int32_t flags)
   {
     JS_SetStripInfo(rt, flags);

@@ -54,6 +54,19 @@ class MiniAppIcon extends StatelessWidget {
   final s => (Icons.lock_outline, s),
 };
 
+/// 安装单上「会改动 App 的哪里」：按清单里的 wraps（包装点）与 hooks（服务）。
+List<(IconData, String)> changeLines(Map<String, Object?> declared) {
+  final wraps = {...?(declared['wraps'] as List<Object?>?)?.whereType<String>()};
+  final hooks = {
+    ...?(declared['hooks'] as List<Object?>?)?.whereType<Map<String, Object?>>().map((h) => h['name'] as String?),
+  };
+  return [
+    if (wraps.any((w) => w.startsWith('timetable.'))) (Icons.calendar_view_week_outlined, '改动课表的显示'),
+    if (wraps.contains('remi.settings@1')) (Icons.tune, '在 Remi 设置中添加选项'),
+    if (hooks.any((h) => h != null && h.startsWith('agent.prompt.'))) (Icons.forum_outlined, '在向 Remi 提问时附加内容'),
+  ];
+}
+
 /// 黑底小钮：制作页顶栏的「添加」「更新」、应用卡上的「打开」。
 class MiniPillButton extends StatelessWidget {
   const MiniPillButton({super.key, required this.label, required this.onTap, this.busy = false, this.height = 40});

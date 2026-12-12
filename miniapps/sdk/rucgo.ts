@@ -50,12 +50,24 @@ export { s, type Schema, type Infer } from './schema.ts';
  * 应用顶层声明了什么：生成清单（manifest.json）时读它，App 里不用。
  * 渠道、短信条件、有没有磁贴；对外接口从应用的导出里找。
  */
-const declarations: { channels?: unknown; sms: string[][]; events: string[]; tile: boolean; every?: number } =
-  (g.__rucgoDeclarations = {
-    sms: [],
-    events: [],
-    tile: false,
-  });
+const declarations: {
+  channels?: unknown;
+  sms: string[][];
+  events: string[];
+  tile: boolean;
+  every?: number;
+  wraps: string[];
+  hooks: { kind: 'after' | 'before'; name: string }[];
+} = (g.__rucgoDeclarations = {
+  sms: [],
+  events: [],
+  tile: false,
+  wraps: [],
+  hooks: [],
+});
+
+/** 这一份只负责画 wrap（App 界面线程里那份，见 wrap()）：不办能力、不写数据。 */
+const surface = g.__surface === true;
 
 // ---------------------------------------------------------------- 组件与 hooks
 
@@ -956,6 +968,10 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
   v != null && typeof v === 'object' && !Array.isArray(v) && !(v instanceof Date);
 
 const loading: Promise<unknown>[] = [];
+const persistedCells = new Map<string, (saved: unknown) => void>();
+
+// 只画 wrap 的那份：后台那份存了新数据，App 推过来（值与 store 里的一样）。
+g.__surfaceSet = (key: string, json: string) => persistedCells.get(key)?.(JSON.parse(json));
 const unsaved = new Map<string, () => unknown>();
 
 export interface PersistOptions<T> {
@@ -980,17 +996,21 @@ export function persisted<T extends object>(key: string, initial: T, options: Pe
     gate: () => (ready ? null : promise),
     onChange: () => unsaved.set(key, save),
   });
+  const apply = (saved: unknown) => {
+    if (saved == null) return;
+    let value: any = saved;
+    const version = isObject(saved) && typeof saved.$v === 'number' ? (saved.$v as number) : 0;
+    if (version) value = (saved as { data: unknown }).data;
+    value = revive(value);
+    if ((options.version ?? 0) > version && options.migrate) value = options.migrate(value, version);
+    if (isObject(initial) && isObject(value)) value = { ...structuredCopy(initial), ...value };
+    cell.replace(value as T);
+  };
+  persistedCells.set(key, apply);
   const promise = store.get(key).then(
     (saved) => {
       ready = true;
-      if (saved == null) return;
-      let value: any = saved;
-      const version = isObject(saved) && typeof saved.$v === 'number' ? (saved.$v as number) : 0;
-      if (version) value = (saved as { data: unknown }).data;
-      value = revive(value);
-      if ((options.version ?? 0) > version && options.migrate) value = options.migrate(value, version);
-      if (isObject(initial) && isObject(value)) value = { ...structuredCopy(initial), ...value };
-      cell.replace(value as T);
+      apply(saved);
     },
     (e: CapabilityError) => {
       ready = true;
@@ -1621,15 +1641,198 @@ export function remoteApp(id: string) {
   };
 }
 
+// ---------------------------------------------------------------- 改 App
+
+/** 课表上的一节课（课表周网格上的一块、按天看的一行）。 */
+export interface Lesson {
+  name: string;
+  room: string;
+  /** 老师，几位之间用顿号隔开。 */
+  teachers: string;
+  /** 1 是星期一。 */
+  weekday: number;
+  fromPeriod: number;
+  toPeriod: number;
+}
+
+/** App 里能包住的组件：名字对交给你的数据。名字带版本，数据改了会升版本。 */
+export interface WrapPoints {
+  /** 课表周网格上的一块课。地方小，加的东西要放得下。 */
+  'timetable.block@1': Lesson;
+  /** 按天看课表时的一节课。 */
+  'timetable.lesson@1': Lesson;
+  /** Remi 设置里的一个空位：放这个应用自己的一组设置。 */
+  'remi.settings@1': null;
+}
+
+export interface PromptSection {
+  id: string;
+  text: string;
+}
+
+/** 能在前后插一手的 App 服务：名字对 [参数, 结果]。 */
+export interface Services {
+  /** Remi 每个会话的系统提示与工具（工具只给名字，可以删、排序，不能加）。 */
+  'agent.prompt.session@1': [
+    { now: string; features: Record<string, string> },
+    { system: PromptSection[]; tools: string[]; turn: PromptSection[] },
+  ];
+  /** Remi 每一问附在用户话后面的几段（时间、刚到的消息之类）。 */
+  'agent.prompt.turn@1': [{ now: string; features: Record<string, string> }, PromptSection[]];
+}
+
+/** wrap 里的原组件：放在哪里，App 原来的样子就画在哪里。 */
+export function Original(props: { flex?: number } = {}): JSX.Element {
+  return g.__h('Original', props);
+}
+
+const wraps = new Map<string, (props: any, original: typeof Original) => JSX.Element | null>();
+
+/**
+ * 包住 App 里的一个组件（point），交回新的样子；<Original /> 是原来的样子。用到的数据（参数和
+ * persisted）一变就重画。
+ *
+ * 画是在 App 的界面线程里算的，每次滚动、重建都可能再算：只读数据、算界面，不要在里面改数据、
+ * 调能力、取「此刻」。按钮（onPress 等）照常写，点了会交给应用在后台跑，那里改数据、调能力都行。
+ *
+ *   wrap('timetable.block@1', (lesson, Original) => <Stack><Original />{early(lesson) && <Badge text="早八" />}</Stack>)
+ */
+export function wrap<K extends keyof WrapPoints>(
+  point: K,
+  fn: (props: WrapPoints[K], Original: (props: { flex?: number }) => JSX.Element) => JSX.Element | null,
+): void {
+  wraps.set(point, fn);
+  declarations.wraps.push(point);
+  if (surface) g.__reg('wrap', point, (props: unknown) => renderWrap(point, props, []) ?? null);
+}
+
+/** 画一次：交回 {t, p, c} 树，处理函数换成 {$h: 第几个}（点了按编号回放）。 */
+function renderWrap(point: string, props: unknown, handlers: Function[]): unknown {
+  const fn = wraps.get(point);
+  if (!fn) return null;
+  const [tree] = expandWrap(fn(props, Original), handlers);
+  return tree;
+}
+
+function expandWrap(el: any, handlers: Function[]): any[] {
+  if (el == null || el === false || el === true) return [];
+  if (Array.isArray(el)) return el.flatMap((x) => expandWrap(x, handlers));
+  if (typeof el === 'string' || typeof el === 'number') return [{ t: 'Text', p: { text: String(el) }, c: [] }];
+  if (typeof el.type === 'function') {
+    const props = el.children.length ? { ...el.props, children: el.children } : el.props;
+    return expandWrap(el.type(props), handlers);
+  }
+  const p: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(el.props ?? {})) {
+    if (k === 'children' || v === undefined) continue;
+    p[k] = handlersIn(v, handlers);
+  }
+  return [{ t: el.type, p, c: expandWrap(el.children, handlers) }];
+}
+
+/** 参数里的函数（包括 swipe 这类数组里的 onPress）换成编号。 */
+function handlersIn(v: unknown, handlers: Function[]): unknown {
+  if (typeof v === 'function') {
+    handlers.push(v);
+    return { $h: handlers.length - 1 };
+  }
+  if (Array.isArray(v)) return v.map((x) => handlersIn(x, handlers));
+  if (isObject(v)) {
+    const o: Record<string, unknown> = {};
+    for (const k in v) if (v[k] !== undefined) o[k] = handlersIn(v[k], handlers);
+    return o;
+  }
+  return v;
+}
+
+// 检查模式（rucgo check）：每个包装点拿几份样例数据各画一遍，看出错没有、有没有在画的时候改数据。
+g.__tryWraps = (json: string) => {
+  const samples = JSON.parse(json) as Record<string, unknown[]>;
+  const out: Record<string, unknown[]> = {};
+  for (const point of wraps.keys()) {
+    out[point] = (samples[point] ?? [null]).map((props) => {
+      const before = unsaved.size;
+      try {
+        const tree = renderWrap(point, props, []);
+        return { props, tree, wrote: unsaved.size > before };
+      } catch (e) {
+        return { props, error: String((e as Error)?.message ?? e) };
+      }
+    });
+  }
+  unsaved.clear();
+  return JSON.stringify(out);
+};
+
+/** wrap 里的按钮被点了：编号是 `wrap:包装点`，换行后是 {props, handler, value}。重画一遍找到它。 */
+function replayWrap(id: string) {
+  const nl = id.indexOf('\n');
+  const point = id.slice('wrap:'.length, nl);
+  const { props, handler, value } = JSON.parse(id.slice(nl + 1));
+  const handlers: Function[] = [];
+  renderWrap(point, props, handlers);
+  const fn = handlers[handler];
+  if (!fn) return console.warn(`${point} 的第 ${handler} 个按钮不在了`);
+  Promise.resolve(fn(value)).catch((e) => console.error(`${point} 的按钮出错：${e?.message ?? e}`));
+}
+
+const hooks: ((args: any, result: any) => unknown)[] = [];
+
+/**
+ * App 的服务给出结果之后，改它再交出去：fn(结果, 参数) 返回改过的结果。在后台那份应用里跑，
+ * 可以读 persisted、调能力；要快（每次 Remi 提问都会过一遍），慢了这次当没装。
+ *
+ *   after('agent.prompt.turn@1', (sections) => [...sections, { id: 'diet', text: `今天吃了 ${log.length} 顿` }])
+ */
+export function after<K extends keyof Services>(
+  name: K,
+  fn: (result: Services[K][1], args: Services[K][0]) => Services[K][1] | Promise<Services[K][1]>,
+): void {
+  declarations.hooks.push({ kind: 'after', name });
+  hooks.push((args, result) => fn(result, args));
+}
+
+/** App 的服务开始做之前，改它的参数：fn(参数) 返回改过的参数。 */
+export function before<K extends keyof Services>(
+  name: K,
+  fn: (args: Services[K][0]) => Services[K][0] | Promise<Services[K][0]>,
+): void {
+  declarations.hooks.push({ kind: 'before', name });
+  hooks.push((args) => fn(args));
+}
+
+/** App 调了这个应用的 after/before：编号是 `hook:第几个`，换行后是 {call, args, result}。 */
+function runHook(id: string) {
+  const nl = id.indexOf('\n');
+  const i = Number(id.slice('hook:'.length, nl));
+  const { call: callId, args, result } = JSON.parse(id.slice(nl + 1));
+  const done = (ok: boolean, value: unknown) =>
+    call('plugin.return@1', { call: callId, ok, value: toJson(value) }).catch(() => {});
+  Promise.resolve()
+    .then(() => hooks[i](args, result))
+    .then(
+      (v) => done(true, v),
+      (e) => done(false, String(e?.message ?? e)),
+    );
+}
+
 // 通知按钮的编号是「id#第几个」：重算后找到那个 onPress。应用还没准备好时先排着。
 rt.onNotificationAction((id) => pendingActions.push({ id, tries: 0 }));
 
 function runActions() {
-  if (!pendingActions.length || rt.suspended() || notificationsDirty || (tileFn && tileDirty)) return;
+  if (!pendingActions.length || rt.suspended() || (notificationsFn && notificationsDirty) || (tileFn && tileDirty)) return;
   const left: typeof pendingActions = [];
   for (const a of pendingActions) {
     if (a.id.startsWith('export:')) {
       runExport(a.id);
+      continue;
+    }
+    if (a.id.startsWith('wrap:')) {
+      replayWrap(a.id);
+      continue;
+    }
+    if (a.id.startsWith('hook:')) {
+      runHook(a.id);
       continue;
     }
     const [id, i] = a.id.split('#');

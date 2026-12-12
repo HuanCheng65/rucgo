@@ -125,6 +125,51 @@ Future<void> runMiniAppWithoutUi(MiniAppManifest app, CapabilityRegistry registr
   }
 }
 
+/// 一直开着、不出界面的一份：改了 App 的应用（after / before）每次 Remi 提问都要跑，
+/// 每次冷启动太慢。只在界面 isolate 里；应用的界面开着时交给界面那份，这份关掉，免得两份
+/// 同时写存储。
+abstract final class MiniAppWarm {
+  static final _hosts = <String, Future<MiniAppHost>>{};
+
+  /// 起好这一份（已经有就不再起）。
+  static Future<MiniAppHost> start(MiniAppManifest app, CapabilityRegistry registry) =>
+      _hosts[app.id] ??= () async {
+        final (runtime, bundle) = await loadMiniAppCode(app);
+        final caller = _BackgroundCaller(app);
+        return MiniAppHost.start(
+          runtime: runtime,
+          bundle: bundle,
+          capabilities: (name, args) => registry.call(name, args, caller),
+          onLog: (level, text) => debugPrint('[${app.id}] $level: $text'),
+          mount: false,
+        );
+      }();
+
+  /// 把按钮编号交给应用：界面开着交给界面那份（并关掉这份）；否则交给这份（没起就起）。
+  static Future<void> send(MiniAppManifest app, String action, CapabilityRegistry Function() registry) async {
+    if (deliverToOpenMiniApp(app, action)) {
+      stop(app.id);
+      return;
+    }
+    final host = await start(app, registry());
+    if (host.error case final String error) {
+      stop(app.id);
+      throw StateError(error);
+    }
+    host.action(action);
+  }
+
+  /// 已经起了就交给它，返回 true。
+  static bool deliver(MiniAppManifest app, String? action) {
+    final host = _hosts[app.id];
+    if (host == null) return false;
+    host.then((h) => action == null ? h.wake() : h.action(action), onError: (_) {});
+    return true;
+  }
+
+  static void stop(String id) => _hosts.remove(id)?.then((h) => h.dispose());
+}
+
 /// 没有界面可问：要用户确认的能力一律不做。
 class _BackgroundCaller implements CapabilityCaller {
   _BackgroundCaller(this.app);
@@ -205,6 +250,7 @@ class MiniAppForeground {
   /// 把通知按钮、磁贴按钮交给应用：开着就交给开着的那份，没开着就不出界面跑一遍。
   static Future<void> deliver(MiniAppManifest app, String? action, CapabilityRegistry Function() registry) async {
     if (deliverToOpenMiniApp(app, action)) return;
+    if (MiniAppWarm.deliver(app, action)) return;
     // 上一遍还在跑：跑完再来一遍（新短信可能是在它读完收件箱之后到的）。
     final previous = runningInBackground[app.id];
     final run = () async {
