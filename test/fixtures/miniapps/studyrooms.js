@@ -82,6 +82,46 @@ var __app = (() => {
   var useCallback = g.useCallback;
   var useRef = g.useRef;
   var useEffect = g.useEffect;
+  var clock = rt.reactive({ minute: 0, hour: 0, day: 0 }).proxy;
+  var clockKeys = { minute: -1, hour: -1, day: -1 };
+  var clockUsed = /* @__PURE__ */ new Set();
+  var CLOCK_UNITS = ["minute", "hour", "day"];
+  var clockKey = (d, u) => u === "day" ? new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() : Math.floor(+d / (u === "hour" ? 36e5 : 6e4));
+  var clockNext = (d, u) => u === "day" ? new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime() : (clockKey(d, u) + 1) * (u === "hour" ? 36e5 : 6e4);
+  function tickClock() {
+    const d = /* @__PURE__ */ new Date();
+    for (const u of CLOCK_UNITS) {
+      const k = clockKey(d, u);
+      if (clockKeys[u] !== -1 && clockKeys[u] !== k) clock[u]++;
+      clockKeys[u] = k;
+    }
+  }
+  var clockTimer = null;
+  var clockAt = 0;
+  var wakeAskedAt = 0;
+  function scheduleClock() {
+    if (!clockUsed.size) return;
+    const d = /* @__PURE__ */ new Date();
+    const at = Math.min(...[...clockUsed].map((u) => clockNext(d, u)));
+    if (at !== clockAt) {
+      clockAt = at;
+      if (clockTimer != null) clearTimeout(clockTimer);
+      clockTimer = setTimeout(() => {
+        clockTimer = null;
+        clockAt = 0;
+        tickClock();
+      }, at - Date.now() + 200);
+    }
+    const slow = [...clockUsed].filter((u) => u !== "minute");
+    if (!slow.length) return;
+    const wake = Math.min(...slow.map((u) => clockNext(d, u)));
+    if (wake === wakeAskedAt) return;
+    wakeAskedAt = wake;
+    call("clock.wake@1", { at: new Date(wake).toISOString() }).catch((e) => {
+      wakeAskedAt = 0;
+      console.warn(`没排上到点叫醒：${e?.message ?? e}`);
+    });
+  }
   function errorMessage(e) {
     const code = e?.code;
     if (code === "not_signed_in") return "登录已过期，请重新登录";
@@ -527,6 +567,7 @@ var __app = (() => {
         eventsStarted = true;
         scanEvents();
       }
+      tickClock();
       runDueJobs();
       reconcile();
       reconcileTile();
@@ -535,6 +576,7 @@ var __app = (() => {
       reconcile();
       reconcileTile();
       reconcileViews();
+      scheduleClock();
     }
     for (const [key, data] of unsaved) store.set(key, data());
     unsaved.clear();

@@ -71,6 +71,16 @@ Future<void> scheduleMiniAppTimer() async {
   );
 }
 
+/// 到 [at] 叫醒应用 [caller]（clock.wake）：一次性任务，每个应用一个名字，新的盖掉旧的。
+/// 不要求联网：多半只是重算磁贴。夜里也叫，到了第二天的磁贴要马上变。
+Future<void> scheduleMiniAppClock(String caller, DateTime at) => Workmanager().registerOneOffTask(
+      '$miniAppClockTask:$caller',
+      miniAppClockTask,
+      initialDelay: at.difference(DateTime.now()),
+      inputData: {'caller': caller},
+      existingWorkPolicy: ExistingWorkPolicy.replace,
+    );
+
 /// 到 [at] 另跑一遍后台取数：自动任务里「课前 10 分钟」这类到点要查、要办的，两小时
 /// 一遍赶不上。只留最近的一次（新的盖掉旧的）。
 ///
@@ -86,10 +96,15 @@ Future<void> scheduleTaskWake(DateTime at) => Workmanager().registerOneOffTask(
 
 @pragma('vm:entry-point')
 void backgroundDispatcher() {
-  Workmanager().executeTask((task, _) async {
+  Workmanager().executeTask((task, inputData) async {
     // 收到了迷你应用关心的短信：跑一遍用短信的应用。
     if (task == miniAppSmsTask) {
       await wakeMiniApps(scope: 'sms:read');
+      return true;
+    }
+    // 应用要的到点叫醒（now('day') 到了第二天）。
+    if (task == miniAppClockTask) {
+      if (inputData?['caller'] case final String caller) await wakeMiniApps(caller: caller);
       return true;
     }
     // 定时：夜里（0–6 点）不跑，同后台取数。

@@ -12,6 +12,7 @@ import '../design/components.dart';
 import '../design/tokens.dart';
 import '../ui/today/tiles/tile_surface.dart';
 import 'render.dart' show miniColor, miniRole;
+import 'time_text.dart';
 
 /// 树的根上写的轻重。
 TileLevel miniTileLevel(Map<String, Object?>? tree) => switch ((tree?['p'] as Map?)?['level']) {
@@ -133,9 +134,15 @@ class _Node extends StatelessWidget {
           style = style.copyWith(color: c.brand, fontWeight: FontWeight.w700);
         }
         if (n.flag('numeric')) style = style.copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
-        final text = Text(n.str('text') ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: style);
-        if (!n.flag('fit')) return text;
-        return FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: text);
+        Widget line(String value) {
+          final text = Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: style);
+          if (!n.flag('fit')) return text;
+          return FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: text);
+        }
+        if (miniTime(n.props['time']) case final at?) {
+          return MiniTimeText(at: at, format: n.str('format'), past: n.str('past'), builder: line);
+        }
+        return line(n.str('text') ?? '');
       case 'Stat':
         final unit = n.str('unit');
         return Column(

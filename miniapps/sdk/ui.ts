@@ -205,6 +205,14 @@ export const Text = native<{
   text?: string | number | null; role?: TextRole; tone?: Tone; numeric?: boolean; strike?: boolean; maxLines?: number;
   /** 一行放不下时缩小字号（磁贴里常用），不折行也不截断。 */
   fit?: boolean;
+  /**
+   * 显示一个时刻，由界面自己按分钟走（磁贴里也走，不用应用重算）。给了 time 就不用 text。
+   * format：countdown「还有 2 天」「还有 3 小时」，过了显示 past（默认「已过」）；relative「3 分钟前」
+   * 「明天 08:00」；time「08:00」；date「12月13日」。
+   */
+  time?: Date | string | number | null;
+  format?: 'countdown' | 'relative' | 'time' | 'date';
+  past?: string;
   align?: 'start' | 'center' | 'end'; children?: Child;
 }>('Text');
 export const Icon = native<{ name: IconName; size?: number; tone?: Tone }>('Icon');

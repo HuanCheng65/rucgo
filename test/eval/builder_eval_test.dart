@@ -28,6 +28,7 @@ import 'package:rucgo/capabilities/campus/life.dart';
 import 'package:rucgo/capabilities/campus/spaces.dart';
 import 'package:rucgo/capabilities/device/clipboard.dart';
 import 'package:rucgo/capabilities/device/sms.dart';
+import 'package:rucgo/capabilities/general/clock.dart';
 import 'package:rucgo/capabilities/general/events.dart';
 import 'package:rucgo/capabilities/general/exports.dart';
 import 'package:rucgo/capabilities/general/notify.dart';
@@ -123,6 +124,7 @@ void main() {
         ...clipboardCapabilities(),
         ...tileCapabilities(TileStore(() async => tmp)),
         ...eventCapabilities(EventLog(() async => tmp)),
+        ...clockCapabilities((_, _) async {}),
         ...exportCapabilities(ExportStore(() async => tmp), _NoActions()),
         ...spaceCapabilities(() async => throw StateError('评测环境没有登录学校系统')),
         ...academicCapabilities(campus),

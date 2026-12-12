@@ -36,7 +36,8 @@ class CapabilityRegistry {
     if (capability.consequence == Consequence.forbidden) {
       throw CapabilityError(CapabilityError.denied, '${capability.name} 不对外开放');
     }
-    if (!caller.scopes.contains(capability.scope)) {
+    // 权限为空的（clock.wake）人人能调。
+    if (capability.scope.isNotEmpty && !caller.scopes.contains(capability.scope)) {
       throw CapabilityError(CapabilityError.denied, '没有声明权限 ${capability.scope}');
     }
     final map = switch (args) {

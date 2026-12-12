@@ -38,6 +38,9 @@ class StudioSandbox {
         return null;
       case 'store.keys':
         return [..._store.keys];
+      case 'clock.wake':
+        // 试跑不排真的叫醒。
+        return null;
     }
     final capability = registry.lookup(name);
     if (capability.consequence == Consequence.read) {
