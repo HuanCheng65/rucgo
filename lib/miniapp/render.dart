@@ -13,6 +13,8 @@
 /// 点、选、提交交给 JS；拖动、滑动、滚动由原生组件自己处理，JS 只拿最终值。
 library;
 
+import 'dart:async';
+
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -27,6 +29,7 @@ import '../design/sheet.dart';
 import '../design/tokens.dart';
 import '../ui/settings/settings_widgets.dart' show RucSwitch;
 import 'gestures.dart';
+import 'animated_children.dart';
 import 'tree.dart';
 
 typedef MiniEventSink = void Function(int handler, [Object? value]);
@@ -84,9 +87,12 @@ class MiniRenderer {
     }
     if (root.type != 'Page') return Scaffold(body: SafeArea(child: build(root)));
     final actions = (root.props['actions'] as List<Object?>?) ?? const [];
+    refreshing.value = root.flag('refreshing');
+    final refresh = root.handler('onRefresh');
     return RucPage(
       title: root.str('title') ?? '',
       controller: controller,
+      onRefresh: refresh == null ? null : () => _refresh(refresh),
       actions: [
         for (final a in actions.cast<Map<String, Object?>>())
           RucBarAction(
@@ -99,22 +105,66 @@ class MiniRenderer {
           ),
       ],
       slivers: [
-        for (final c in root.children)
-          if (c.type == 'Page' || c.type == 'Empty')
-            const SliverToBoxAdapter()
-          else if (c.type == 'VList')
-            _virtual(c)
-          else if (_blocks.contains(c.type))
-            // 页面上直接放的积木和分组卡片左右对齐，作者不用知道页边距。
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(pageInset, Gap.l, pageInset, Gap.s),
-              sliver: SliverToBoxAdapter(child: build(c)),
-            )
+        // 长列表各自是一段 sliver；其余连着的放进一列，增删、显隐都有过渡（见 MiniAnimatedColumn）。
+        for (final (i, run) in _runs(root.children).indexed)
+          if (run.single?.type == 'VList')
+            _virtual(run.single!)
           else
-            SliverToBoxAdapter(child: build(c)),
+            SliverToBoxAdapter(
+              key: ValueKey('run$i'),
+              child: MiniAnimatedColumn(items: run.nodes, build: (c, _, _) => _pageChild(c)),
+            ),
         SliverToBoxAdapter(child: SizedBox(height: Gap.xxl + bottomInset)),
       ],
     );
+  }
+
+  /// 页面的 refreshing：应用在下拉刷新的那件事做完之前为真。
+  final refreshing = ValueNotifier(false);
+
+  /// 下拉刷新：交给应用，等它的 refreshing 先变真再变假（最多等 15 秒）。应用一直没
+  /// 置真（没用 useLoad 之类的）就当作立即做完。
+  Future<void> _refresh(int handler) async {
+    send(handler);
+    final started = Completer<void>();
+    final done = Completer<void>();
+    void listen() {
+      if (refreshing.value && !started.isCompleted) started.complete();
+      if (!refreshing.value && started.isCompleted && !done.isCompleted) done.complete();
+    }
+
+    refreshing.addListener(listen);
+    try {
+      await started.future.timeout(const Duration(milliseconds: 400));
+      await done.future.timeout(const Duration(seconds: 15));
+    } on TimeoutException {
+      // 没等到：收起转圈，结果到了界面自己会更新。
+    } finally {
+      refreshing.removeListener(listen);
+    }
+  }
+
+  /// 页面上直接放的一个孩子。积木和分组卡片左右对齐，作者不用知道页边距。
+  Widget _pageChild(MiniNode c) => _blocks.contains(c.type)
+      ? Padding(padding: const EdgeInsets.fromLTRB(pageInset, Gap.l, pageInset, Gap.s), child: build(c))
+      : build(c);
+
+  /// 把页面的孩子按长列表切开：长列表单独一段，其余连着的一段。压上去的页与空位不画。
+  static List<({List<MiniNode> nodes, MiniNode? single})> _runs(List<MiniNode> children) {
+    final runs = <({List<MiniNode> nodes, MiniNode? single})>[];
+    var current = <MiniNode>[];
+    for (final c in children) {
+      if (c.type == 'Page' || c.type == 'Empty') continue;
+      if (c.type == 'VList') {
+        runs.add((nodes: current, single: null));
+        runs.add((nodes: const [], single: c));
+        current = [];
+      } else {
+        current.add(c);
+      }
+    }
+    runs.add((nodes: current, single: null));
+    return runs;
   }
 
   /// 长列表：JS 只交了 from 起的一段行。建到这段边上或段外时请 JS 挪窗口；段外的行先
@@ -337,6 +387,12 @@ class _NodeView extends StatelessWidget {
         return _Chips(n, r);
       case 'Progress':
         return _Progress(n);
+      case 'Loading':
+        // 进度未知的等待：300 毫秒后才出转圈，快的时候不闪一下。
+        return const Padding(
+          padding: EdgeInsets.symmetric(vertical: Gap.xxl),
+          child: Center(child: RucDelayedSpinner(size: 24)),
+        );
       case 'Checklist':
         return _Checklist(n, r);
       case 'Chart':
@@ -469,7 +525,7 @@ class _Section extends StatelessWidget {
           if (r.change<Object?>(n, 'onMove') case final ValueChanged<Object?> move)
             _Reorder(kids: kids, r: r, onMove: move)
           else
-            for (var i = 0; i < kids.length; i++) _item(kids[i], i == 0, i == kids.length - 1, r),
+            MiniAnimatedColumn(items: kids, build: (k, first, last) => _item(k, first, last, r)),
         ],
       ),
     );

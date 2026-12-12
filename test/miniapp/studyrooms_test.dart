@@ -65,12 +65,20 @@ class _Hall implements ReserveRepository {
   var freed = false;
   final booked = <String>[];
 
+  /// 给了就等它完成才交房间清单（看加载中）。
+  Completer<void>? roomsGate;
+
   static ReserveResource _room(int id, String name, String category) => ReserveResource(
       hallId: communityHallId, id: id, name: name, campus: '中关村校区', building: '立德公寓', address: '立德公寓二层',
       capacity: category == '小型研讨室' ? 6 : 20, department: '', category: category);
 
   @override
-  Future<List<ReserveResource>> resources({required int hallId, required DateTime date}) async => [
+  Future<List<ReserveResource>> resources({required int hallId, required DateTime date}) async {
+    await roomsGate?.future;
+    return _rooms;
+  }
+
+  static final _rooms = [
         _room(1, '立德公寓 228', '小型研讨室'),
         _room(2, '立德公寓 230', '小型研讨室'),
         _room(3, '立德公寓 224', '团体活动室'),
@@ -208,8 +216,13 @@ void main() {
     expect(find.text('暂无空位提醒'), findsOneWidget);
     await _shot(tester, 'rooms-empty');
 
-    // 选房间：默认只列研讨室。
+    // 选房间：清单没到时先是转圈（过 300 毫秒才出来），到了默认只列研讨室。
+    hall.roomsGate = Completer();
     await tester.tap(find.text('添加空位提醒').last);
+    await _settle(tester);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    await _shot(tester, 'rooms-loading');
+    hall.roomsGate!.complete();
     await _settle(tester);
     expect(find.text('立德公寓 228'), findsOneWidget);
     expect(find.text('立德公寓 224'), findsNothing);
@@ -263,6 +276,17 @@ void main() {
     expect(find.text('待提交申请表'), findsOneWidget);
     expect(notifier.shown, isEmpty);
     await _shot(tester, 'rooms-booked');
+
+    // 划过头移除：整行滑出去，再收起；逐帧存下来看全过程。
+    await tester.drag(find.text('立德公寓 228'), const Offset(-600, 0));
+    for (var i = 0; i < 36; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      if (i.isEven) await _shot(tester, 'remove-${i.toString().padLeft(2, '0')}');
+      // 应用在另一个线程里跑：每帧给它一点真实时间回话（真机上一两帧就到）。
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 15)));
+    }
+    await _settle(tester);
+    expect(find.text('待提交申请表'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 }

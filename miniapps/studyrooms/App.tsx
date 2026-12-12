@@ -1,10 +1,10 @@
 // 研讨间：成长空间某间房的某个时段有空位时通知，点通知上的「预约」确认后预约。
 // 每 15 分钟去办事大厅看一次（App 没开着也看）；选时段时有空位的可以直接预约。
 import {
-  persisted, shared, channels, notifications, tile, every, runNow, view, action, s, spaces, open, back,
-  useState, useEffect, type Room, type Slot, type MyBooking, type CapabilityError,
+  persisted, shared, channels, notifications, tile, every, runNow, view, s, spaces, open, back,
+  useState, useEffect, useLoad, errorMessage, type Room, type Slot, type CapabilityError,
 } from 'rucgo';
-import { Page, Section, Row, Chips, Message, Button, Stack, Text, Tile, Stat, List, Line } from 'rucgo/ui';
+import { Page, Section, Row, Chips, Message, Button, Stack, Text, Tile, Stat, List, Line, Loaded } from 'rucgo/ui';
 import { allFree, contiguous, dayLabel, over, queries, ymd, type Watch } from './watch.ts';
 
 // ---------------------------------------------------------------- 数据
@@ -15,11 +15,6 @@ const status = shared({ error: null as string | null, checkedAt: null as Date | 
 const active = () => watches.filter((w) => w.state !== 'booked' && !over(w));
 const booked = () => watches.filter((w) => w.state === 'booked' && !over(w));
 
-const errorText = (e: unknown) => {
-  const code = (e as CapabilityError)?.code;
-  if (code === 'not_signed_in') return '登录已过期，请重新登录';
-  return (e as Error)?.message || '无法连接办事大厅，请稍后重试';
-};
 
 /** 去办事大厅看一眼盯着的时段。过了的顺手清掉。 */
 async function check() {
@@ -34,7 +29,7 @@ async function check() {
     status.error = null;
     status.checkedAt = new Date();
   } catch (e) {
-    status.error = errorText(e);
+    status.error = errorMessage(e);
   }
 }
 
@@ -53,7 +48,7 @@ async function book(w: Watch) {
     w.needsForm = r.next === 'application';
   } catch (e) {
     if ((e as CapabilityError).code === 'declined') return;
-    status.note = errorText(e);
+    status.note = errorMessage(e);
     await check();
   }
 }
@@ -110,22 +105,22 @@ export const watching = view(
 // ---------------------------------------------------------------- 页面
 
 export default function Home() {
-  const [mine, setMine] = useState<MyBooking[] | null>(null);
+  const mine = useLoad(() => spaces.mine());
   // 打开就看一眼，不等下一次定时。
   useEffect(() => {
     runNow();
-    spaces.mine().then(setMine, () => setMine([]));
   }, []);
   const list = active();
   // 学校那边的预约里，已经作为「约到的」列出来的不重复列。
-  const upcoming = (mine ?? []).filter(
+  const upcoming = (mine.data ?? []).filter(
     (b) =>
       b.periods.some((p) => p.date >= ymd(new Date())) &&
       !booked().some((w) => w.room === b.room && b.periods.some((p) => p.date === w.date && p.start === w.start)),
   );
 
   return (
-    <Page title="研讨间" actions={[{ icon: 'add', label: '添加空位提醒', to: Rooms }]}>
+    <Page title="研讨间" actions={[{ icon: 'add', label: '添加空位提醒', to: Rooms }]}
+      onRefresh={() => (mine.reload(), runNow())}>
       {status.note && <Message kind="info" text={status.note} />}
       {status.error && <Message kind="error" text={status.error} actionLabel="重试" onAction={runNow} />}
       <Section title="空位提醒" empty={list.length ? undefined : '暂无空位提醒'}>
@@ -158,44 +153,41 @@ export default function Home() {
 const DISCUSSION = '小型研讨室';
 
 function Rooms() {
-  const [rooms, setRooms] = useState<Room[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const rooms = useLoad(() => spaces.rooms());
   const [kind, setKind] = useState('discussion');
-  useEffect(() => {
-    spaces.rooms().then(setRooms, (e) => setError(errorText(e)));
-  }, []);
-  if (error) return <Page title="选择房间"><Message kind="error" text={error} /></Page>;
-  if (!rooms) return <Page title="选择房间"><Message kind="empty" text="加载中" /></Page>;
-
-  const shown = rooms.filter((r) => kind === 'all' || r.category === DISCUSSION);
-  const buildings = [...new Set(shown.map((r) => r.building))];
   return (
-    <Page title="选择房间">
+    <Page title="选择房间" onRefresh={rooms.reload}>
       <Chips value={kind} onChange={setKind} options={{ discussion: '研讨室', all: '全部' }} />
-      {buildings.map((b) => (
-        <Section key={b} title={b}>
-          {shown.filter((r) => r.building === b).map((r) => (
-            <Row key={r.id} title={r.name} meta={[kind === 'all' ? r.category : null, `${r.capacity} 人`]}
-              onPress={() => open(Times, { room: r })} />
-          ))}
-        </Section>
-      ))}
+      <Loaded value={rooms}>
+        {(all) => {
+          const shown = all.filter((r) => kind === 'all' || r.category === DISCUSSION);
+          return [...new Set(shown.map((r) => r.building))].map((b) => (
+            <Section key={b} title={b}>
+              {shown.filter((r) => r.building === b).map((r) => (
+                <Row key={r.id} title={r.name} meta={[kind === 'all' ? r.category : null, `${r.capacity} 人`]}
+                  onPress={() => open(Times, { room: r })} />
+              ))}
+            </Section>
+          ));
+        }}
+      </Loaded>
     </Page>
   );
 }
 
 function Times({ room }: { room: Room }) {
-  const [slots, setSlots] = useState<Slot[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const slots = useLoad(() => spaces.slots(room.id, { days: 7 }));
+  return (
+    <Page title={room.name} onRefresh={slots.reload}>
+      <Loaded value={slots}>{(list) => <Pick room={room} slots={list} reload={slots.reload} />}</Loaded>
+    </Page>
+  );
+}
+
+function Pick({ room, slots, reload }: { room: Room; slots: Slot[]; reload: () => void }) {
   const [pickedDate, setDate] = useState<string | null>(null);
   const [picked, setPicked] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
-  const load = () => spaces.slots(room.id, { days: 7 }).then(setSlots, (e) => setError(errorText(e)));
-  useEffect(() => {
-    load();
-  }, []);
-  if (error) return <Page title={room.name}><Message kind="error" text={error} /></Page>;
-  if (!slots) return <Page title={room.name}><Message kind="empty" text="加载中" /></Page>;
 
   const dates = [...new Set(slots.filter((s) => !over(s)).map((s) => s.date))];
   // 没选过日期时停在第一个还有时段的那天。
@@ -238,13 +230,13 @@ function Times({ room }: { room: Room }) {
       // 没约成（取消了，或刚被人约走）：不留这条，重新读时段。
       remove(w);
       setPicked([]);
-      load();
+      reload();
     }
   };
   const label = (s: Slot) => (s.free ? '可预约' : s.opensOn ? `${dayLabel(s.opensOn)}开放` : '已满');
 
   return (
-    <Page title={room.name}>
+    <>
       <Chips value={date} onChange={pickDate} options={dates.map((d) => ({ value: d, label: dayLabel(d) }))} />
       <Section empty="当天暂无可选时段">
         {day.map((s) => (
@@ -262,6 +254,6 @@ function Times({ room }: { room: Room }) {
           )}
         </Stack>
       )}
-    </Page>
+    </>
   );
 }

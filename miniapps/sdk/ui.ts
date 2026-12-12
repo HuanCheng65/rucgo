@@ -3,9 +3,9 @@
 // 让常见写法更短。颜色、间距、圆角、字号只能用下面这几个名字，样式由 App 统一。
 
 /// <reference path="./jsx.d.ts" />
-import { open, type Component } from './rucgo';
+import { open, shared, type Component, type Loaded as LoadedValue } from './rucgo';
 
-const { h } = globalThis as any;
+const { h, Fragment } = globalThis as any;
 
 export type Gap = 'xs' | 's' | 'm' | 'l' | 'xl' | 'xxl';
 export type Radius = 'card' | 'control' | 'inner' | 'mark' | 'pill';
@@ -49,10 +49,20 @@ export interface PageProps extends WithChildren {
   title: string;
   /** 右上角的按钮。 */
   actions?: ({ icon: IconName; label: string } & Pressable)[];
+  /** 下拉刷新。返回 Promise 时转圈转到它完成；给 useLoad 的 reload 也行。 */
+  onRefresh?: () => unknown;
 }
+
+// 下拉刷新还没做完的件数。转圈由 App 画，这里告诉它什么时候收。
+const refresh = shared({ pending: 0 });
+
 /** 一页。应用的首页和 open() 打开的页面最外层都是它。 */
-export function Page({ actions, children, ...props }: PageProps): JSX.Element {
-  return h('Page', { ...props, actions: actions?.map(press) }, children);
+export function Page({ actions, children, onRefresh, ...props }: PageProps): JSX.Element {
+  const pull = onRefresh && (() => {
+    refresh.pending++;
+    Promise.resolve(onRefresh()).finally(() => refresh.pending--);
+  });
+  return h('Page', { ...props, actions: actions?.map(press), onRefresh: pull, refreshing: refresh.pending > 0 }, children);
 }
 
 export interface SectionProps extends WithChildren {
@@ -150,6 +160,22 @@ export interface ButtonProps extends Pressable {
 }
 export function Button({ children, ...props }: ButtonProps): JSX.Element {
   return h('Button', press(props), children);
+}
+
+/** 进度未知的等待：一个转圈，等得久（300 毫秒以上）才出来。 */
+export const Loading = native<{}>('Loading');
+
+/**
+ * useLoad 取来的数据：加载中显示转圈，出错显示原因和「重试」，有数据就交给 children。
+ * 重取时保留旧数据；重取出错时在旧数据上面提示。
+ *
+ *   <Loaded value={rooms}>{(list) => list.map((r) => <Row key={r.id} title={r.name} />)}</Loaded>
+ */
+export function Loaded<T>({ value, children }: { value: LoadedValue<T>; children: (data: T) => Child }): JSX.Element {
+  const render = Array.isArray(children) ? (children as any)[0] : children;
+  const error = value.error && h('Message', { kind: 'error', text: value.error, actionLabel: '重试', onAction: value.reload });
+  if (value.data == null) return value.error ? error : h('Loading', {});
+  return h(Fragment, {}, error || null, render(value.data));
 }
 
 export const Toggle = native<{ label: string; value: boolean; onChange: (v: boolean) => void }>('Toggle');
