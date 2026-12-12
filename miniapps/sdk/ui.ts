@@ -128,7 +128,7 @@ export function Row(props: RowProps): JSX.Element {
 
 export type FieldProps =
   | { label: string; type: 'text'; value?: string; placeholder?: string; onChange?: (v: string) => void; onSubmit?: (v: string) => void }
-  | { label: string; type: 'number'; value?: number; placeholder?: string; onChange?: (v: number) => void }
+  | { label: string; type: 'number'; value?: number; /** 单位，写在数后面（「元」「人」），不写进 label。 */ unit?: string; placeholder?: string; onChange?: (v: number) => void }
   | { label: string; type: 'time'; value?: string; onChange?: (hhmm: string) => void }
   | { label: string; type: 'date'; value?: string; onChange?: (isoDate: string) => void }
   | { label: string; type: 'select'; value?: string; options: (string | Option)[]; onChange?: (v: string) => void };
