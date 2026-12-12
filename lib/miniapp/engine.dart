@@ -86,6 +86,10 @@ class MiniAppHost extends ChangeNotifier {
           host._awaitingSteps--;
           host._onStep(json, jsUs);
           host._checkIdle();
+        case ('inspect', final String json):
+          final waiting = host._inspecting;
+          host._inspecting = null;
+          waiting?.complete(jsonDecode(json) as Map<String, Object?>);
         case ('fatal', final String text):
           host._awaitingSteps--;
           host._fail(text);
@@ -115,6 +119,18 @@ class MiniAppHost extends ChangeNotifier {
 
   /// 用户点了这个应用通知上的按钮。
   void action(String id) => _send(('action', id));
+
+  /// 检查模式：应用顶层声明了什么（渠道、短信条件、磁贴、定时）、对外接口有哪些。
+  /// 写应用时检查用；出错或已关时给空表。
+  Future<Map<String, Object?>> inspect() {
+    final worker = _worker;
+    if (worker == null || _error != null || _disposed) return Future.value(const {});
+    final c = _inspecting ??= Completer<Map<String, Object?>>();
+    worker.send(('inspect',));
+    return c.future;
+  }
+
+  Completer<Map<String, Object?>>? _inspecting;
 
   /// 有新短信等：叫应用再看一眼。
   void wake() => _send(('wake',));
@@ -203,6 +219,18 @@ class MiniAppHost extends ChangeNotifier {
   }
 }
 
+/// 检查模式收集的东西：顶层声明（渠道、短信条件、磁贴、定时）与对外接口。与 build.mjs 一致。
+const _inspect = '''(function () {
+  var declared = globalThis.__rucgoDeclarations || { sms: [], tile: false };
+  var exports = {}, app = globalThis.__app || {};
+  for (var name in app) {
+    var v = app[name];
+    if (v && v.kind === 'view') exports[name] = { kind: 'view', describe: v.describe, type: v.type && v.type.json };
+    if (v && v.kind === 'action') exports[name] = { kind: 'action', describe: v.describe, input: v.input && v.input.json, consequence: v.consequence };
+  }
+  return JSON.stringify({ declared: declared, exports: exports });
+})()''';
+
 /// 后台 isolate。
 void _work((SendPort, String, String) args) {
   final (reply, runtime, bundle) = args;
@@ -219,6 +247,8 @@ void _work((SendPort, String, String) args) {
     js.dispose();
     return;
   }
+  // 顶层代码排下的异步任务（如测试文件登记完再跑）先跑掉，日志随第一步交回。
+  js.executePendingJobs();
 
   void step(String code) {
     final sw = Stopwatch()..start();
@@ -244,6 +274,9 @@ void _work((SendPort, String, String) args) {
         step(value == null ? '__event($id)' : '__event($id, ${jsonEncode(value)})');
       case ('action', final String id):
         step('__action(${jsonEncode(id)})');
+      case ('inspect',):
+        final r = js.evaluate(_inspect);
+        reply.send(('inspect', r.isError ? '{}' : r.stringResult));
       case ('resolve', final int id, final bool ok, final String json):
         final r = js.evaluate('__resolve($id, $ok, ${jsonEncode(json)})');
         if (r.isError) {

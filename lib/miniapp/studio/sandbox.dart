@@ -1,0 +1,70 @@
+/// 写应用时试跑用的能力：只读的真调（看得到真实数据才写得对），会改东西的一律拦下记一笔。
+///
+/// 存储（persisted 背后的 store.*）换成内存里的一份，试跑不碰正式数据；同一次制作里
+/// 多次试跑共用，模拟「上次存下的」。
+library;
+
+import 'dart:convert';
+
+import '../../capabilities/capability.dart';
+import '../../capabilities/registry.dart';
+
+class StudioSandbox {
+  StudioSandbox(this.registry, {required this.appId});
+
+  final CapabilityRegistry registry;
+  final String appId;
+
+  final _store = <String, Object?>{};
+
+  /// 拦下的调用，`名字 参数`。每次试跑前清空。
+  final blocked = <String>[];
+
+  late final _caller = _StudioCaller(appId, {for (final c in registry.all) c.scope});
+
+  Future<Object?> call(String name, Object? args) async {
+    final map = switch (args) {
+      final Map<Object?, Object?> m => m.cast<String, Object?>(),
+      _ => const <String, Object?>{},
+    };
+    switch (name.split('@').first) {
+      case 'store.get':
+        return _copy(_store[map['key']]);
+      case 'store.set':
+        _store[map['key']! as String] = _copy(map['value']);
+        return null;
+      case 'store.delete':
+        _store.remove(map['key']);
+        return null;
+      case 'store.keys':
+        return [..._store.keys];
+    }
+    final capability = registry.lookup(name);
+    if (capability.consequence == Consequence.read) {
+      return registry.call(name, args, _caller);
+    }
+    var shown = args == null ? '' : ' ${jsonEncode(args)}';
+    if (shown.length > 160) shown = '${shown.substring(0, 159)}…';
+    blocked.add('${capability.id}$shown');
+    return null;
+  }
+
+  static Object? _copy(Object? v) => v == null ? null : jsonDecode(jsonEncode(v));
+}
+
+class _StudioCaller implements CapabilityCaller {
+  _StudioCaller(String appId, this.scopes) : id = 'studio:$appId';
+
+  @override
+  final String id;
+
+  @override
+  String get name => '制作中的应用';
+
+  @override
+  final Set<String> scopes;
+
+  /// 只读能力用不到确认；万一走到这里一律不答应。
+  @override
+  Future<bool> confirm(Capability capability, String summary) async => false;
+}
