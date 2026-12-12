@@ -80,7 +80,10 @@ class TaskSettings {
   final int usedToday;
 }
 
-final taskSettingsProvider = NotifierProvider<TaskSettingsNotifier, TaskSettings>(TaskSettingsNotifier.new, name: 'taskSettings');
+final taskSettingsProvider = NotifierProvider<TaskSettingsNotifier, TaskSettings>(
+  TaskSettingsNotifier.new,
+  name: 'taskSettings',
+);
 
 class TaskSettingsNotifier extends Notifier<TaskSettings> {
   SharedPreferencesWithCache get _prefs => ref.read(preferencesProvider);
@@ -136,7 +139,12 @@ bool isTaskNoticeId(int id) => id >= 2000000 && id < TaskRunner.classNoticeBase 
 
 /// 自动任务对外的几个口子：发通知、看排着的通知、撤通知、到点叫醒。前台后台各给各的。
 class TaskOutlet {
-  const TaskOutlet({required this.notify, required this.pendingNotices, required this.cancelNotice, required this.wakeAt});
+  const TaskOutlet({
+    required this.notify,
+    required this.pendingNotices,
+    required this.cancelNotice,
+    required this.wakeAt,
+  });
 
   final Future<void> Function(TaskNotice notice) notify;
   final Future<List<int>> Function() pendingNotices;
@@ -206,9 +214,9 @@ Future<DateTime?> _classEnd(ProviderContainer c, DateTime at) async {
 /// 任务对话用的系统提示与工具：后台与前台一字不差，同一段对话的前缀缓存才命中。不带
 /// 记忆（任务对话不读写「关于你」），多两个只在任务对话里的工具（task_note、task_done）。
 ({ChatMessage system, List<AgentTool> tools}) taskPrompt(SiteDirectory directory) => (
-      system: ChatMessage.system(systemPrompt(memory: false)),
-      tools: assistantTools(memory: false, directory: directory, task: true),
-    );
+  system: ChatMessage.system(systemPrompt(memory: false)),
+  tools: assistantTools(memory: false, directory: directory, task: true),
+);
 
 /// 任务对话的授权关：核对记录由任务的原话、用户在任务对话里说的话、最近办成的几步重建
 /// （见 [taskCheckRecord]）；办成一步立刻记进任务记录。
@@ -221,18 +229,18 @@ Authorizer taskAuthorizer({
   required AuthLog authLog,
   required TaskStore tasks,
   required DateTime Function() now,
-}) =>
-    Authorizer(
-      store: store,
-      checker: IntentChecker(
-        connect: (model) => checkModel(model == null ? llm : LlmConfig(baseUrl: llm.baseUrl, apiKey: llm.apiKey, model: model)),
-        defaultModel: () => llm.model.trim(),
-        record: taskCheckRecord(task, log),
-      ),
-      now: now,
-      log: authLog,
-      onExecuted: (intent) => unawaited(tasks.append(task.id, TaskDoneEntry(now(), intent))),
-    );
+}) => Authorizer(
+  store: store,
+  checker: IntentChecker(
+    connect: (model) =>
+        checkModel(model == null ? llm : LlmConfig(baseUrl: llm.baseUrl, apiKey: llm.apiKey, model: model)),
+    defaultModel: () => llm.model.trim(),
+    record: taskCheckRecord(task, log),
+  ),
+  now: now,
+  log: authLog,
+  onExecuted: (intent) => unawaited(tasks.append(task.id, TaskDoneEntry(now(), intent))),
+);
 
 /// 后台唤醒一次：在任务自己的对话里发 [block]，后台 Remi 照原话查、判断、办理。消息
 /// 随定随记进任务记录；办成的一步由授权关立刻记下（见 [taskAuthorizer]）。
@@ -258,21 +266,34 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
   ];
   final message = ChatMessage.user(block);
   int estimate() => estimateHistory(
-        history: history,
-        next: [message],
-        measured: null,
-        system: system,
-        tools: [for (final t in tools) t.spec],
-        withReasoning: llm.echoesReasoning,
-      );
+    history: history,
+    next: [message],
+    measured: null,
+    system: system,
+    tools: [for (final t in tools) t.spec],
+    withReasoning: llm.echoesReasoning,
+  );
   final never = Completer<void>().future;
   history = [...history, ...closing];
   // 收尾的几条与这一条随第一批定下来的消息一起记：在那之前出错，记录就停在上次的回复
   // 上，不会留下一条没有回复的用户消息，与下次的那条相连（DeepSeek 的推理模型对此报
   // 400）。压缩了的，收尾的那几条已在压缩后的历史里。
   var unsaved = <ChatMessage>[...closing, message];
-  if (overBudget(estimate(), presetWindow(llm.model) ?? defaultContextWindow)) {
-    if (await compactHistory(model, history, cancelled: never) case final shorter?) {
+  final window = presetWindow(llm.model) ?? defaultContextWindow;
+  if (overBudget(estimate(), window)) {
+    if (await const Compaction().run(
+          model,
+          system: system,
+          tools: [for (final t in tools) t.spec],
+          history: history,
+          cancelled: never,
+          window: window,
+          force: false,
+          pending: false,
+          withReasoning: llm.echoesReasoning,
+          next: [message],
+        )
+        case final shorter?) {
       history = shorter;
       unsaved = [message];
       await store.append(task.id, TaskCompactedEntry(now, shorter));
@@ -349,9 +370,15 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
         unsaved = const [];
       case AgentAsked(:final callId, :final question):
         // 后台没人回答：这次调用当场收尾，问题写给用户，用户在任务对话里回答。
-        await store.append(task.id, TaskMessagesEntry(clock(), [
-          ChatMessage.tool(callId: callId, content: encodeToolResult({'answer': null, 'note': '后台运行，用户不在。这个问题已作为这次的话通知用户，等用户在任务对话里回答。'})),
-        ]));
+        await store.append(
+          task.id,
+          TaskMessagesEntry(clock(), [
+            ChatMessage.tool(
+              callId: callId,
+              content: encodeToolResult({'answer': null, 'note': '后台运行，用户不在。这个问题已作为这次的话通知用户，等用户在任务对话里回答。'}),
+            ),
+          ]),
+        );
         text
           ..clear()
           ..write(question);
@@ -359,9 +386,7 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
         break;
     }
   }
-  final records = [
-    for (final (card, tool) in cards) ?recordOf(card, tool: tool),
-  ];
+  final records = [for (final (card, tool) in cards) ?recordOf(card, tool: tool)];
   return TaskRunResult(
     // 后台的回答作为通知发出：建议那一行（界面上的按钮）去掉。
     text: stripCites(splitSuggestions(text.toString()).text).trim(),

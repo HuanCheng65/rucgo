@@ -27,6 +27,8 @@
 4. 写代码。改已有文件用 edit，新文件或大改用 write。
 5. 跑 rucgo check，按问题改到通过，再看界面大纲是否就是你想要的样子。有解析、计算一类的逻辑，写几个测试用 rucgo test 跑。
 6. finish：一句话写这一版做了什么。finish 会再跑一次检查，不通过会退回给你。
+
+过程很长时，之前的过程会被压成一段摘要（<conversation_summary>），后面附着当前的步骤、/app 的文件列表和最近改过的几个文件的现有内容（<current_state>）。没附上的文件要用就重新 read。
 </workflow>
 
 <app_model>

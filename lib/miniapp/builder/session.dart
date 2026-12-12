@@ -13,7 +13,6 @@ import 'dart:convert';
 import '../../agent/agent_loop.dart';
 import '../../agent/agent_session.dart';
 import '../../agent/chat.dart';
-import '../../agent/context_budget.dart';
 import '../../agent/llm_client.dart';
 import '../../agent/results.dart' show StepTopic, UnknownTopic;
 import '../../agent/sse.dart';
@@ -90,13 +89,48 @@ class BuildSession {
     this.maxRounds = 120,
     this.window,
     this.withReasoning = true,
-  })  : _history = [ChatMessage.system(system)],
-        _session = AgentSession(
-          maxRounds: maxRounds,
-          compaction: Compaction(prompt: buildSummaryPrompt, split: (h) => splitRounds(h, keep: keptRounds)),
-          closingNote: (_, reason) => '（应用提示，不是用户说的）$reason，不能再调用工具。'
-              '请用一两句话告诉用户现在做到哪一步、还差什么；用户说「继续」可以接着做。',
-        );
+  }) : _history = [ChatMessage.system(system)] {
+    _session = AgentSession(
+      maxRounds: maxRounds,
+      compaction: Compaction(prompt: buildSummaryPrompt, appendix: () async => _state()),
+      closingNote: (_, reason) =>
+          '（应用提示，不是用户说的）$reason，不能再调用工具。'
+          '请用一两句话告诉用户现在做到哪一步、还差什么；用户说「继续」可以接着做。',
+    );
+  }
+
+  /// 压缩时接在摘要后面的现状，从源头现取（同 Claude Code 压完重新附上最近读写的文件）：
+  /// 步骤清单、/app 里的文件、最近改过的至多 [restoredFiles] 个文件的内容（太长的只给路径）。
+  String _state() {
+    final files = tools.files;
+    final restored = <String>[];
+    final pathsOnly = <String>[];
+    var room = restoredChars;
+    for (final f in tools.recentFiles.take(restoredFiles)) {
+      if (f.content.length <= room) {
+        room -= f.content.length;
+        restored.add('<file path="/app/${f.path}">\n${f.content}\n</file>');
+      } else {
+        pathsOnly.add('/app/${f.path}');
+      }
+    }
+    return [
+      '<current_state>',
+      if (todos.isNotEmpty) ...[
+        '步骤：',
+        for (final t in todos)
+          '- [${t.done
+              ? 'x'
+              : t.active
+              ? '>'
+              : ' '}] ${t.text}',
+      ],
+      '/app 里的文件：${files.isEmpty ? '（空）' : files.join('、')}',
+      if (restored.isNotEmpty) ...['最近改过的文件（现在的内容）：', ...restored],
+      if (pathsOnly.isNotEmpty) '最近改过、太长没附上的：${pathsOnly.join('、')}（要改先 read）',
+      '</current_state>',
+    ].join('\n');
+  }
 
   final ChatModel model;
   final BuildTools tools;
@@ -108,13 +142,10 @@ class BuildSession {
   final Future<int> Function()? window;
 
   /// 与 Remi 共用的会话层。
-  final AgentSession _session;
+  late final AgentSession _session;
 
   /// 与 `LlmConfig.echoesReasoning` 一致，估长度用。
   final bool withReasoning;
-
-  /// 压缩后原样留下最近几轮。
-  static const keptRounds = 10;
 
   final List<ChatMessage> _history;
 
@@ -215,7 +246,6 @@ class BuildSession {
   }
 }
 
-
 /// 写应用的工具接到 [AgentLoop] 上。同一轮里的调用按顺序一个个执行（先写文件再检查），
 /// 执行结果留在 [results] 里交给 [BuildSession] 转成界面事件。
 class _BuildHost implements ToolHost {
@@ -272,9 +302,7 @@ class _BuildHost implements ToolHost {
     } else if (args == null) {
       result = const BuildToolResult('参数不是合法的 JSON 对象，请按工具的参数格式重新调用。', ok: false);
     } else if (call.name == BuildTools.askName) {
-      result = const BuildToolResult(
-          'ask 要单独一轮调用，带 question（一句话）和 options（2 到 4 个选项）；这一轮的其余调用照常执行了。',
-          ok: false);
+      result = const BuildToolResult('ask 要单独一轮调用，带 question（一句话）和 options（2 到 4 个选项）；这一轮的其余调用照常执行了。', ok: false);
     } else {
       try {
         result = await tools.run(call.name, args);
@@ -288,8 +316,12 @@ class _BuildHost implements ToolHost {
 }
 
 /// 写应用会话压缩较早过程时的系统提示，逐字固定。
+/// 压缩后重新附上的最近改过的文件：至多几个、内容合计至多多少字。
+const restoredFiles = 5;
+const restoredChars = 24000;
+
 const buildSummaryPrompt = '''
-你在为 RUCGo 的「写应用」会话压缩一段较早的过程。<transcript> 里是这段过程的原文：用户的要求、模型的回复、工具调用（read、write、edit、bash、todo、ask、finish）与结果。写一份摘要，后面的过程会用它代替这段原文。
+（应用提示，不是用户说的）过程太长了，要压缩。这一次不要调用工具，也不要回答用户，只把到目前为止的过程写成一份摘要：后面会用它代替上面的全部原文，再附上步骤清单与最近改过的文件。
 
 摘要保留四类内容：
 1. 用户的要求与回答：原话照抄，包括 ask 问了什么、用户怎么答的。
@@ -297,7 +329,7 @@ const buildSummaryPrompt = '''
 3. 进度：写过、改过哪些文件（只写路径和改了什么，不抄代码）、最近一次 rucgo check 的结论、交付过第几版。
 4. 还没解决的问题：检查或试运行报的错、用户提了还没做的改动。
 
-原文开头如果已有 <conversation_summary>，那是更早的摘要，其中的内容照样并入这四类，不要丢。
+对话开头如果已有 <conversation_summary>，那是更早的摘要，其中的内容照样并入这四类，不要丢。
 
 不保留文件内容和命令的完整输出：文件都还在 /app 里，随时能读。
 

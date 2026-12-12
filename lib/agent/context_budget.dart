@@ -47,8 +47,19 @@ int? presetWindow(String model) {
 /// 用到窗口的这个比例就压缩：留出回答、工具结果与估算误差的余地。
 const budgetShare = 0.7;
 
-/// 压缩后原样留下最近几问。
-const keptQuestions = 2;
+/// 压缩完，历史（摘要、补回的现状与这一问）至多占「可用空间」的这个比例。可用空间是触发
+/// 压缩前历史能用的部分：窗口的 [budgetShare] 减去系统提示与工具定义。一次至少腾出一半，
+/// 下一次压缩离得远。压缩会让前缀缓存失效一次，压完的新前缀又能一直命中，所以压缩要少而
+/// 大（同 Anthropic context editing 的 clear_at_least）。
+const afterShare = 0.5;
+
+/// 估压缩后的长度时给摘要留的 token 数。
+const summaryAllowance = 2000;
+
+/// 压完能不能腾出足够空间。[fixed] 是系统提示加工具定义，[kept] 是压完原样留下的（这一问、
+/// 补回的现状）。腾不出来就不主动压，免得刚压完又要压。
+bool roomAfter({required int window, required int fixed, required int kept}) =>
+    kept + summaryAllowance <= (window * budgetShare - fixed) * afterShare;
 
 /// 估算有没有超出预算。
 bool overBudget(int tokens, int window) => tokens > window * budgetShare;
@@ -77,7 +88,8 @@ const imageTokens = 3200;
 int estimateMessages(List<ChatMessage> messages, {required bool withReasoning}) {
   var total = 0;
   for (final m in messages) {
-    total += estimateTokens(jsonEncode(m.withoutImages().toJson(withReasoning: withReasoning))) + m.images * imageTokens;
+    total +=
+        estimateTokens(jsonEncode(m.withoutImages().toJson(withReasoning: withReasoning))) + m.images * imageTokens;
   }
   return total;
 }
@@ -113,35 +125,9 @@ int estimateHistory({
   return estimateRequest([system, ...history, ...next], tools, withReasoning: withReasoning);
 }
 
-/// 把历史切成要压的较早部分与原样留下的最近 [keep] 问。从用户消息处切：一问从一条
-/// 用户消息开始，工具调用与它的结果、ask_user 与用户的回答、App 附的图都在同一问
-/// 里，切不开。没有比最近 [keep] 问更早的东西时为空。
-({List<ChatMessage> older, List<ChatMessage> recent})? splitHistory(List<ChatMessage> history, {int keep = keptQuestions}) {
-  final starts = [
-    for (final (i, m) in history.indexed)
-      if (m.role == ChatRole.user && !m.attached) i,
-  ];
-  if (starts.length <= keep) return null;
-  final cut = starts[starts.length - keep];
-  return (older: history.sublist(0, cut), recent: history.sublist(cut));
-}
-
-/// 按轮切：留下最近 [keep] 轮原文（一轮是模型的一条回复连同它调的工具的结果，或用
-/// 户的一句话），更早的都压。一问里连着调很多轮工具的会话（写应用）按问切压不动。
-({List<ChatMessage> older, List<ChatMessage> recent})? splitRounds(List<ChatMessage> history, {required int keep}) {
-  final starts = [
-    for (final (i, m) in history.indexed)
-      if (m.role == ChatRole.assistant || (m.role == ChatRole.user && !m.attached)) i,
-  ];
-  if (starts.length <= keep) return null;
-  final cut = starts[starts.length - keep];
-  if (cut == 0) return null;
-  return (older: history.sublist(0, cut), recent: history.sublist(cut));
-}
-
-/// 压缩时单独发的那次请求的系统提示，逐字固定。
+/// Remi 的摘要说法，接在对话末尾作一条用户消息发出（见 [compactHistory]），逐字固定。
 const summaryPrompt = '''
-你在为 RUCGo（中国人民大学学生用的校园 App）里的助手压缩一段较早的对话。<transcript> 里是这段对话的原文：用户的消息、助手的回答、助手调用的工具与工具结果。写一份摘要，助手在后面的对话里会用它代替这段原文。
+（应用提示，不是用户说的）对话太长了，要压缩。这一次不要调用工具，也不要回答用户，只把到目前为止的对话写成一份摘要：后面的对话会用它代替上面的全部原文。
 
 摘要保留四类内容：
 1. 用户的目标与偏好：要办什么事，说过的要求和习惯（常去的地方、常一起的人、习惯的用途）。
@@ -149,14 +135,20 @@ const summaryPrompt = '''
 3. 还没办完的事：办到哪一步，还缺什么。
 4. 用户纠正过的地方：助手原来怎么理解或怎么做，用户怎么纠正。
 
-原文开头如果已有 <conversation_summary>，那是更早的摘要，其中的内容照样并入这四类，不要丢。
+对话开头如果已有 <conversation_summary>，那是更早的摘要，其中的内容照样并入这四类，不要丢。
 
 不保留查询结果的原始数据（课表、成绩、余额、通知列表、空闲时段这些随时能重查），也不保留寒暄和过程性的话。
 
 用中文，按上面四类各写一个小标题，下面分条，每条一句；哪一类没有就写「无」。只输出摘要本身。
 ''';
 
-/// 交给摘要请求的原文：一条一段，标明是谁说的。工具结果太长的只留开头：编号与名称
+/// 对话本身已经长到发不出去时（服务端以超长拒绝了摘要请求），改把原文压成文字单独发，用
+/// 这个系统提示，摘要说法照旧接在后面。
+const transcriptSystem =
+    '你在为 RUCGo（中国人民大学学生用的校园 App）里的一段 Agent 对话写摘要。'
+    '<transcript> 里是这段对话的原文：用户的消息、模型的回复、工具调用与工具结果（太长的只留开头）。';
+
+/// 交给备用摘要请求的原文：一条一段，标明是谁说的。工具结果太长的只留开头：编号与名称
 /// 都在开头，后面多是查询的原始数据，摘要里本来就不要。
 String renderTranscript(List<ChatMessage> messages) {
   final out = StringBuffer();
@@ -174,7 +166,9 @@ String renderTranscript(List<ChatMessage> messages) {
           out.writeln('[助手调用 ${c.name}] ${c.arguments}\n');
         }
       case ChatRole.tool:
-        final content = m.content.length <= _toolResultLimit ? m.content : '${m.content.substring(0, _toolResultLimit)}…（后略）';
+        final content = m.content.length <= _toolResultLimit
+            ? m.content
+            : '${m.content.substring(0, _toolResultLimit)}…（后略）';
         out.writeln('[工具结果]\n$content\n');
     }
   }
@@ -183,44 +177,60 @@ String renderTranscript(List<ChatMessage> messages) {
 
 const _toolResultLimit = 2000;
 
-/// 压缩：较早的部分请模型压成摘要，摘要放在留下的第一条用户消息的开头（用
-/// `<conversation_summary>` 包着），其余原样。返回新的历史；没有可压的为空。
+/// 这一问还没答完时原样留下的那条：最后一条用户说的话（不算 App 附上的图）。
+ChatMessage? currentQuestion(List<ChatMessage> history) =>
+    history.reversed.where((m) => m.role == ChatRole.user && !m.attached).firstOrNull;
+
+/// 压缩（照 Claude Code 的做法）：整段历史换成一份摘要，不留较早的原文。
 ///
-/// 摘要不单独占一条消息：那样会有两条用户消息相连，DeepSeek 的推理模型对此报 400。
+/// 摘要请求与对话本身共用前缀：同一个系统提示 [system]、同一套工具 [tools]、同一段历史，
+/// 只在末尾加一条摘要说法 [prompt]（不许调工具），读历史这一次也能命中前缀缓存。对话本身已
+/// 经长到发不出去时，退回把原文压成文字单独发。
+///
+/// 返回新的历史：一条用户消息，`<conversation_summary>` 包着摘要，后面接 [appendix]（写应用
+/// 附上步骤清单与最近改过的文件：现状从源头现取，不靠摘要转述）。[pending] 为真（这一问还没
+/// 答完，在一问中途压）时，用户这一问的原话原样跟在后面。历史为空时返回空。
 ///
 /// 用户按了停止时以 [ChatCancelled] 结束，历史不动。
-///
-/// [prompt] 与 [split] 默认是 Remi 的（按问切）；写应用的会话换成自己的说法、按轮切。
-/// 留下的部分从模型的回复开始时，摘要单独作一条用户消息放在最前面。
 Future<List<ChatMessage>?> compactHistory(
-  ChatModel model,
-  List<ChatMessage> history, {
+  ChatModel model, {
+  required ChatMessage system,
+  required List<ToolSpec> tools,
+  required List<ChatMessage> history,
   required Future<void> cancelled,
-  int keep = keptQuestions,
+  bool pending = false,
+  bool sendImages = true,
   String prompt = summaryPrompt,
-  ({List<ChatMessage> older, List<ChatMessage> recent})? Function(List<ChatMessage> history)? split,
+  String? appendix,
 }) async {
-  final parts = split != null ? split(history) : splitHistory(history, keep: keep);
-  if (parts == null) return null;
-  final summary = StringBuffer();
-  await for (final delta in model.stream(
-    [ChatMessage.system(prompt), ChatMessage.user(renderTranscript(parts.older))],
-    const [],
-    cancelled: cancelled,
-  )) {
-    if (delta case TextDelta(:final text)) summary.write(text);
+  if (history.isEmpty) return null;
+  // 停在一次还没有结果的工具调用上（被停下的）：那次调用不发，否则请求不成立。
+  final older = [...history];
+  if (older.last case ChatMessage(role: ChatRole.assistant, toolCalls: [_, ...]) && final last) {
+    older.last = ChatMessage.assistant(last.content, reasoning: last.reasoning);
   }
-  final text = summary.toString().trim();
+  Future<String> ask(List<ChatMessage> request, List<ToolSpec> tools) async {
+    final summary = StringBuffer();
+    await for (final delta in model.stream(request, tools, cancelled: cancelled, toolChoice: 'none')) {
+      if (delta case TextDelta(:final text)) summary.write(text);
+    }
+    return summary.toString().trim();
+  }
+
+  String text;
+  try {
+    final shared = joinUserRuns([system, ...older, ChatMessage.user(prompt.trim())]);
+    text = await ask(sendImages ? shared : [for (final m in shared) m.withoutImages()], tools);
+  } on LlmError catch (error) {
+    if (!error.contextOverflow) rethrow;
+    text = await ask([
+      ChatMessage.system(transcriptSystem),
+      ChatMessage.user('${renderTranscript(older)}\n\n${prompt.trim()}'),
+    ], const []);
+  }
   if (text.isEmpty) throw const LlmError('模型服务压缩对话时没有给出摘要');
-  final first = parts.recent.first;
-  if (first.role != ChatRole.user) {
-    return [
-      ChatMessage.user('<conversation_summary>\n$text\n</conversation_summary>\n（以上是较早过程的摘要。）'),
-      ...parts.recent,
-    ];
-  }
-  return [
-    ChatMessage.user('<conversation_summary>\n$text\n</conversation_summary>\n${first.content}'),
-    ...parts.recent.skip(1),
-  ];
+  final head = '<conversation_summary>\n$text\n</conversation_summary>${appendix == null ? '' : '\n$appendix'}';
+  final question = pending ? currentQuestion(history) : null;
+  if (question == null) return [ChatMessage.user(head)];
+  return [ChatMessage.user('$head\n（以上是较早过程的摘要。下面是用户这一问的原话，接着做，做过的不要重做。）'), question];
 }

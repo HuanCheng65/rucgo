@@ -160,7 +160,11 @@ class AgentLoop {
 
   /// 一轮请求因为超长被拒时，把历史（不含系统提示）压缩成新的历史，见
   /// `compactHistory`；没有可压的返回空。不给就不重试。
-  final Future<List<ChatMessage>?> Function(List<ChatMessage> history, Future<void> cancelled)? compact;
+  ///
+  /// [overflow] 为真是服务端已经以超长拒绝，必须压；为假是按窗口估出来快满了，压完降不到
+  /// 目标的可以不压（返回空）。
+  final Future<List<ChatMessage>?> Function(List<ChatMessage> history, Future<void> cancelled, {required bool overflow})?
+      compact;
 
   /// [history] 是到这一问为止的全部消息（含系统提示与刚问的那句）。
   ///
@@ -245,7 +249,7 @@ class AgentLoop {
         compacted = true;
         final List<ChatMessage>? shorter;
         try {
-          shorter = await compact(working.skip(1).toList(), cancelled);
+          shorter = await compact(working.skip(1).toList(), cancelled, overflow: true);
         } on ChatCancelled {
           yield const AgentFinished(stopped: true);
           return;
@@ -378,7 +382,7 @@ class AgentLoop {
         if (overBudget(tokens, defaultContextWindow) && overBudget(tokens, await window())) {
           final List<ChatMessage>? shorter;
           try {
-            shorter = await compact(working.skip(1).toList(), cancelled);
+            shorter = await compact(working.skip(1).toList(), cancelled, overflow: false);
           } on ChatCancelled {
             yield const AgentFinished(stopped: true);
             return;

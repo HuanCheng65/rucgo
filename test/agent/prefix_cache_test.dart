@@ -148,7 +148,7 @@ void main() {
     expect(replies.last['content'], contains('<suggestions>'));
   });
 
-  test('压缩以后：摘要请求另发、不带工具；压出的新历史定下来，之后的请求原样排在开头', () async {
+  test('压缩：摘要请求与对话共用前缀（同工具、同历史，末尾加说法）；压出的新历史定下来，之后的请求原样排在开头', () async {
     String say(String text) => '${_chunk({'content': text}, finish: 'stop')}data: [DONE]\n\n';
     final server = _Server([say('a1'), say('a2'), say('a3'), say('摘要'), say('a4'), say('a5')]);
     final container = ProviderContainer(
@@ -185,8 +185,12 @@ void main() {
     }
     expect(server.bodies, hasLength(6));
     final summary = server.bodies[3];
-    expect(summary.containsKey('tools'), false);
-    expect((summary['messages'] as List).first['content'], summaryPrompt);
+    expect(jsonEncode(summary['tools']), jsonEncode(server.bodies[2]['tools']));
+    expect(summary['tool_choice'], 'none');
+    final previous = [for (final m in server.bodies[2]['messages'] as List) jsonEncode(m)];
+    final shared = [for (final m in summary['messages'] as List) jsonEncode(m)];
+    expect(shared.sublist(0, previous.length), previous);
+    expect((summary['messages'] as List).last['content'], summaryPrompt.trim());
 
     final asks = [server.bodies[4], server.bodies[5]];
     expect(jsonEncode(asks[0]['tools']), jsonEncode(server.bodies[0]['tools']));

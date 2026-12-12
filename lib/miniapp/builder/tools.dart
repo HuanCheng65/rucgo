@@ -286,6 +286,22 @@ class BuildTools {
   /// 开场与每次改动后由会话同步进来。
   void sync(Map<String, String> draft) => _draft = {...draft};
 
+  /// /app 里现在有的文件（相对路径）。
+  List<String> get files => _draft.keys.toList()..sort();
+
+  /// 这次会话里写过、改过的文件，最近的在前。压缩后按它把最近改过的几个文件重新附上。
+  final _touched = <String>[];
+
+  void _touch(String rel) => _touched
+    ..remove(rel)
+    ..add(rel);
+
+  /// 最近改过、现在还在的文件与内容，最近的在前。
+  List<({String path, String content})> get recentFiles => [
+    for (final rel in _touched.reversed)
+      if (_draft[rel] case final content?) (path: rel, content: content),
+  ];
+
   Future<BuildToolResult> _write(Map<String, Object?> a) async {
     final path = _str(a, 'path');
     final content = _str(a, 'content');
@@ -295,6 +311,7 @@ class BuildTools {
     await ws.project.write(rel, content);
     await ws.studio.put(rel, content);
     _draft[rel] = content;
+    _touch(rel);
     final n = '\n'.allMatches(content).length + 1;
     return BuildToolResult('${existed ? '已覆盖' : '已新建'} $rel（$n 行）');
   }
@@ -344,6 +361,7 @@ class BuildTools {
     await ws.project.write(rel, updated);
     await ws.studio.put(rel, updated);
     _draft[rel] = updated;
+    _touch(rel);
     return BuildToolResult('已改 $rel 的 ${hits.length} 处');
   }
 
@@ -356,6 +374,7 @@ class BuildTools {
           _draft.remove(key);
         } else {
           _draft[key] = value;
+          _touch(key);
         }
       }
     }
