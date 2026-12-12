@@ -1,0 +1,227 @@
+// 写应用的制作环境：bash、rucgo check/run/test 在 QuickJS 里真跑，试跑时只读能力真调、写操作拦下；
+// 项目存储（草稿、版本、回退）。
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/capabilities/device/sms.dart';
+import 'package:rucgo/capabilities/general/exports.dart';
+import 'package:rucgo/capabilities/general/notify.dart';
+import 'package:rucgo/capabilities/general/store.dart';
+import 'package:rucgo/capabilities/general/tile.dart';
+import 'package:rucgo/capabilities/registry.dart';
+import 'package:rucgo/miniapp/exports.dart';
+import 'package:rucgo/miniapp/studio/project.dart';
+import 'package:rucgo/miniapp/studio/sandbox.dart';
+import 'package:rucgo/miniapp/studio/studio.dart';
+
+class _Inbox implements SmsInbox {
+  @override
+  Future<void> watch(List<String> keywords) async {}
+
+  @override
+  Future<bool> ensurePermission() async => true;
+
+  @override
+  Future<List<SmsMessage>> list({DateTime? since, required int limit}) async {
+    final tomorrow = DateTime.now().add(const Duration(days: 1));
+    return [
+      SmsMessage(
+        id: '1',
+        from: '106',
+        body: '【丰巢】您的快递已存入知行楼3号丰巢柜，取件码12345678，请于${tomorrow.month}月${tomorrow.day}日18:00前取件。',
+        at: DateTime.now().subtract(const Duration(hours: 1)),
+      ),
+    ];
+  }
+}
+
+/// 试跑不该真发通知：走到这里就是沙盒漏了。
+class _NoNotify implements CallerNotifier {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw StateError('试跑时发了真通知');
+}
+
+Map<String, String> _files(String dir) => {
+      for (final f in Directory(dir).listSync().whereType<File>())
+        f.path.substring(dir.length + 1): f.readAsStringSync(),
+    };
+
+void main() {
+  late Directory tmp;
+  late CapabilityRegistry registry;
+
+  setUp(() {
+    tmp = Directory.systemTemp.createTempSync('studio');
+    registry = CapabilityRegistry([
+      ...storeCapabilities(CallerStores(() async => tmp)),
+      ...notifyCapabilities(_NoNotify()),
+      ...smsCapabilities(_Inbox()),
+      ...tileCapabilities(TileStore(() async => tmp)),
+      ...exportCapabilities(ExportStore(() async => tmp), MiniAppActions(() => registry)),
+    ]);
+  });
+  tearDown(() => tmp.deleteSync(recursive: true));
+
+  Future<MiniStudio> open(Map<String, String> project) {
+    final sdk = (jsonDecode(File('assets/miniapp/sdk.json').readAsStringSync()) as Map).cast<String, String>();
+    return MiniStudio.start(
+      studio: File('assets/miniapp/studio.js').readAsStringSync(),
+      runtime: File('assets/miniapp/runtime.js').readAsStringSync(),
+      sandbox: StudioSandbox(registry, appId: 'parcels'),
+      project: project,
+      sdk: sdk,
+      docs: {'capabilities.md': '# 能力目录\n'},
+    );
+  }
+
+  test('bash：常用命令、改动回报、只读目录、不开放的命令、死循环', () async {
+    final sw = Stopwatch()..start();
+    final s = await open(_files('miniapps/parcels'));
+    // ignore: avoid_print
+    print('制作环境启动 ${sw.elapsedMilliseconds} ms');
+    addTearDown(s.dispose);
+
+    final ls = await s.exec('ls');
+    expect(ls.exitCode, 0);
+    expect(ls.stdout, contains('App.tsx'));
+
+    sw.reset();
+    final grep = await s.exec("grep -c 'persisted' App.tsx");
+    // ignore: avoid_print
+    print('grep 一次 ${sw.elapsedMilliseconds} ms');
+    expect(int.parse(grep.stdout.trim()), greaterThan(0));
+
+    final edit = await s.exec("sed -i 's/取快递/拿快递/' app.json && echo '// x' > note.ts && rm parse.test.ts");
+    expect(edit.exitCode, 0, reason: edit.text);
+    expect(edit.changed.keys.toSet(), {'app.json', 'note.ts', 'parse.test.ts'});
+    expect(edit.changed['parse.test.ts'], isNull);
+
+    final ro = await s.exec('echo x > /sdk/rucgo.ts');
+    expect(ro.stderr, contains('只读'));
+    expect((await s.exec('head -n 1 /sdk/rucgo.ts')).stdout, contains('SDK'));
+
+    expect((await s.exec('curl https://example.com')).exitCode, isNot(0));
+
+    sw.reset();
+    final loop = await s.exec('while true; do :; done');
+    // ignore: avoid_print
+    print('死循环被挡住 ${sw.elapsedMilliseconds} ms');
+    expect(loop.exitCode, isNot(0));
+    expect((await s.exec('echo 还能用')).stdout, contains('还能用'));
+  });
+
+  test('rucgo check：试画首页，只读能力真调、写操作拦下', () async {
+    final s = await open(_files('miniapps/parcels'));
+    addTearDown(s.dispose);
+    final sw = Stopwatch()..start();
+    final r = await s.exec('rucgo check');
+    // ignore: avoid_print
+    print('check ${sw.elapsedMilliseconds} ms\n${r.text}');
+    expect(r.exitCode, 0, reason: r.text);
+    expect(r.stdout, contains('检查通过'));
+    expect(r.stdout, contains('首页界面大纲'));
+    expect(r.stdout, contains('Page「取快递」'));
+    // 读了假短信，画出了那件快递。
+    expect(r.stdout, contains('12345678'));
+    expect(r.stdout, contains('短信：含'));
+
+    // 写错组件名、语法错误。
+    await s.exec(r'''cat > App.tsx <<'X'
+import { Page } from 'rucgo/ui';
+export default function App() {
+  return <Page title="试"><fancy /></Page>;
+}
+X''');
+    final bad = await s.exec('rucgo check');
+    expect(bad.exitCode, 1);
+    expect(bad.text, contains('不认识的组件 fancy'));
+    await s.exec(r'''cat > App.tsx <<'X'
+import { Page } from 'rucgo/ui';
+export default function App() {
+  return <Page title="试"><Fancy /></Page>;
+}
+X''');
+    final undefinedName = await s.exec('rucgo check');
+    expect(undefinedName.text, contains("'Fancy' is not defined"));
+    expect(undefinedName.text, contains('App.tsx:3:'));
+    expect(undefinedName.text, isNot(contains('app.js')));
+    expect(undefinedName.text, isNot(contains('runtime.js')));
+
+    await s.exec(r'''printf 'export default function App() {\n  return <Page title="x">\n}\n' > App.tsx''');
+    final syntax = await s.exec('rucgo check');
+    expect(syntax.exitCode, 1);
+    expect(syntax.stderr, matches(RegExp(r'App\.tsx:\d+')));
+  });
+
+  test('rucgo test 与 run', () async {
+    final s = await open(_files('miniapps/parcels'));
+    addTearDown(s.dispose);
+    final sw = Stopwatch()..start();
+    final t = await s.exec('rucgo test');
+    // ignore: avoid_print
+    print('test ${sw.elapsedMilliseconds} ms\n${t.text}');
+    expect(t.exitCode, 0, reason: t.text);
+    expect(t.stdout, contains('✓ parse.test.ts'));
+    expect(t.stdout, contains('通过'));
+
+    await s.exec(r'''cat > bad.test.ts <<'X'
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+test('一加一', () => assert.equal(1 + 1, 3));
+X''');
+    final f = await s.exec('rucgo test bad');
+    expect(f.exitCode, 1);
+    expect(f.stderr, contains('✗ 一加一'));
+    expect(f.stderr, contains('期望：3'));
+
+    // run：真调只读能力，写操作拦下并列出。
+    await s.exec(r'''cat > try.ts <<'X'
+import { sms, notify } from 'rucgo';
+const list = await sms.list({ limit: 5 });
+console.log('短信', list.length, list[0].body.slice(0, 4));
+await notify.send('测试', '不会真发');
+X''');
+    final run = await s.exec('rucgo run try.ts');
+    expect(run.exitCode, 0, reason: run.text);
+    expect(run.stdout, contains('短信 1 【丰巢】'));
+    expect(run.stdout, contains('拦下的操作'));
+    expect(run.stdout, contains('notify.send@1'));
+
+    // 应用代码死循环：引擎 5 秒中断，环境还能用。
+    await s.exec("echo 'while (true) {}' > spin.ts");
+    final spin = await s.exec('rucgo run spin.ts');
+    expect(spin.exitCode, 1);
+    expect((await s.exec('echo ok')).stdout, contains('ok'));
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
+  test('写入与编译：外面改的文件同步进环境，compile 产出能装的代码', () async {
+    final s = await open(_files('miniapps/parcels'));
+    addTearDown(s.dispose);
+    await s.put('extra.ts', 'export const x = 1;\n');
+    expect((await s.exec('cat extra.ts')).stdout, contains('x = 1'));
+    final c = await s.compile();
+    expect(c['ok'], isTrue);
+    expect(c['code'], contains('globalThis.App'));
+  });
+
+  test('项目：草稿、版本、回退、路径检查', () async {
+    final p = AppProject(Directory('${tmp.path}/apps/demo'));
+    await p.write('App.tsx', 'v1');
+    await p.write('/app/lib/a.ts', 'a');
+    expect(await p.draft(), {'App.tsx': 'v1', 'lib/a.ts': 'a'});
+    expect(await p.dirty, isTrue);
+    final v1 = await p.saveVersion('第一版');
+    expect(v1.number, 1);
+    expect(await p.dirty, isFalse);
+    await p.apply({'App.tsx': 'v2', 'lib/a.ts': null});
+    expect(await p.dirty, isTrue);
+    await p.saveVersion('改了首页');
+    expect((await p.versions()).map((v) => v.note), ['第一版', '改了首页']);
+    await p.restore(1);
+    expect(await p.draft(), {'App.tsx': 'v1', 'lib/a.ts': 'a'});
+    for (final bad in ['../x', 'a/../../b', '.env', '', 'a//b']) {
+      expect(() => AppProject.safePath(bad), throwsArgumentError, reason: bad);
+    }
+  });
+}

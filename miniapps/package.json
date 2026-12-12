@@ -4,12 +4,14 @@
   "description": "RUCGo 内置迷你应用的源码。npm run build 编译到 assets/miniapp/apps/。",
   "type": "module",
   "scripts": {
-    "build": "node build.mjs",
+    "build": "node build.mjs && node studio/build.mjs",
     "check": "tsc -p .",
-    "test": "node --test parcels/*.test.ts studyrooms/*.test.ts"
+    "test": "node --test parcels/*.test.ts studyrooms/*.test.ts studio/*.test.ts"
   },
   "devDependencies": {
     "esbuild": "0.25.12",
+    "just-bash": "^3.6.4",
+    "sucrase": "^3.35.1",
     "typescript": "^5.9.3"
   }
 }
