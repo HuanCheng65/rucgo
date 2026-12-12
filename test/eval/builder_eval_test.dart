@@ -28,10 +28,13 @@ import 'package:rucgo/capabilities/campus/life.dart';
 import 'package:rucgo/capabilities/campus/spaces.dart';
 import 'package:rucgo/capabilities/device/clipboard.dart';
 import 'package:rucgo/capabilities/device/sms.dart';
+import 'package:rucgo/capabilities/general/events.dart';
+import 'package:rucgo/capabilities/general/exports.dart';
 import 'package:rucgo/capabilities/general/notify.dart';
 import 'package:rucgo/capabilities/general/store.dart';
 import 'package:rucgo/capabilities/general/tile.dart';
 import 'package:rucgo/capabilities/registry.dart';
+import 'package:rucgo/events/event_log.dart';
 
 import 'campus_fixtures.dart';
 import 'package:rucgo/miniapp/builder/builder.dart';
@@ -119,6 +122,8 @@ void main() {
         ...smsCapabilities(null),
         ...clipboardCapabilities(),
         ...tileCapabilities(TileStore(() async => tmp)),
+        ...eventCapabilities(EventLog(() async => tmp)),
+        ...exportCapabilities(ExportStore(() async => tmp), _NoActions()),
         ...spaceCapabilities(() async => throw StateError('评测环境没有登录学校系统')),
         ...academicCapabilities(campus),
         ...cardCapabilities(campus),
@@ -277,4 +282,13 @@ String _report(String model, List<Map<String, Object?>> rows) {
   final done = rows.where((r) => r['delivered'] == true).length;
   b.writeln('\n交付 $done/${rows.length}。');
   return b.toString();
+}
+
+/// 评测里没有别的应用可调。
+class _NoActions implements AppActions {
+  @override
+  Future<Map<String, ExportedAction>?> actionsOf(String app) async => null;
+
+  @override
+  Future<void> run(String app, String name, Object? input) async {}
 }
