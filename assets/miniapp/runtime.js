@@ -33,7 +33,8 @@
   // ---- 元素 ----
 
   // 推迟读取：编译器把传给组件的纯路径读取 it.done 编成 __lazy(it, "done")（多段时路径是常量数组，
-  // 段名以 ? 开头表示 ?.），并给元素加上 $lazy: [这些属性名]（常量）。父组件里它只是个记号，比较时
+  // 段名以 ? 开头表示 ?.），别的没有副作用的表达式编成 __lazy(() => (表达式))，并给元素加上
+  // $lazy: [这些属性名]（常量）。父组件里它只是个记号，比较时
   // 比起点和路径；子组件开始渲染时在子组件里读一次，依赖就记在子组件上。
   function Lazy(r, k) { this.r = r; this.k = k; }
   global.__lazy = function (r, k) { return new Lazy(r, k); };
@@ -43,8 +44,16 @@
     return o[k];
   }
 
+  // 算一个值，不把依赖记到正在渲染的组件或观察者上。
+  function untracked(fn) {
+    var c = current, o = observer;
+    current = null; observer = null;
+    try { return fn(); } finally { current = c; observer = o; }
+  }
+
   function readLazy(m) {
     var k = m.k, o = m.r;
+    if (k === undefined) return o();
     if (!Array.isArray(k)) {
       // 常见情况：响应式对象上一个字段、值是基本类型：直接读原对象、登记依赖，不走 Proxy。
       if (typeof k === 'string' && k.charCodeAt(0) !== 63 && o && typeof o === 'object') {
@@ -279,9 +288,15 @@
     if (lb) for (var i = 0; i < lb.length; i++) {
       var x = la[i], y = lb[i];
       if (x === y) continue;
+      if (y.k === undefined) { if (x.k !== undefined) return false; continue; }
       if (x.r !== y.r || x.k !== y.k) return false;
       // 起点不是响应式数据：改了也没人通知，只能现在读出来比。
       if (!rawOf.has(y.r) && !same(a[names[i]], readLazy(y), depth)) return false;
+    }
+    if (lb) for (var i2 = 0; i2 < lb.length; i2++) {
+      // 包成函数的表达式：每次都是新函数，只能算出值来比（不记依赖，子组件画的时候自己会记）。
+      var y2 = lb[i2];
+      if (y2.k === undefined && !same(a[names[i2]], untracked(y2.r), depth)) return false;
     }
     var n = 0;
     for (var k in b) {
