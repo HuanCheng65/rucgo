@@ -78,6 +78,13 @@ class TileStore {
     await tmp.rename(file.path);
     changes.add(caller);
   }
+
+  /// 删应用时把它交过的磁贴一起删掉。
+  Future<void> delete(String caller) async {
+    final file = await _file(caller);
+    if (file.existsSync()) await file.delete();
+    changes.add(caller);
+  }
 }
 
 /// 一份磁贴最多多大（序列化后）：只是几块字，大了说明写错了。

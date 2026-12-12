@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/design/components.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
+import 'package:rucgo/miniapp/apps.dart';
+import 'package:rucgo/miniapp/user_apps.dart';
 import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/tile_grid.dart';
 import 'package:rucgo/state/today_tiles.dart';
@@ -123,6 +125,34 @@ void main() {
     final selected = tester.widgetList<RucChip>(chips).where((c) => c.selected).single;
     expect(selected.label, '校园码');
     expect(find.text('添加'), findsOneWidget);
+  });
+
+  testWidgets('用户做的应用也在「应用」分类里，能加到页面上', (tester) async {
+    const made = MiniAppManifest(
+      id: 'dormpower',
+      name: '电费提醒',
+      icon: Icons.bolt_outlined,
+      scopes: {'tile'},
+      description: '电费低于 20 元时提醒',
+      bundlePath: '/nowhere/app.js',
+    );
+    UserApps.installed = const [made];
+    addTearDown(() => UserApps.installed = const []);
+    final chosen = <TileChoice?>[];
+    await _show(tester, chosen);
+    await tester.ensureVisible(find.text('应用'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('应用'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: find.byType(RucChip), matching: find.text('电费提醒')));
+    await tester.pumpAndSettle();
+    expect(find.text('电费低于 20 元时提醒'), findsWidgets);
+    await tester.tap(find.text('添加'));
+    await tester.pumpAndSettle();
+    expect(chosen.single?.spec.id, 'app:dormpower');
+
+    // 应用删了，布局里还留着它：画成占位，不出错。
+    expect(tileSpec('app:gone').label(L10n.of(tester.element(find.byType(Scaffold).first))), '已删除的应用');
   });
 
   testWidgets('搜索；已在页面上的不能再加', (tester) async {

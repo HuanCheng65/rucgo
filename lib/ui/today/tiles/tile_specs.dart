@@ -25,6 +25,7 @@ import '../../browser/browser.dart';
 import '../../../miniapp/apps.dart';
 import '../../../miniapp/tile_view.dart' show miniTileLevel;
 import '../../../miniapp/tiles.dart';
+import '../../../miniapp/user_apps.dart';
 import 'tile_contents.dart';
 import 'tile_levels.dart';
 import 'suggestions_tile.dart';
@@ -34,7 +35,7 @@ import 'tile_surface.dart';
 /// 磁贴按用户找东西的思路分四类：课、钱、住和场地、办事。
 ///
 /// 只影响磁贴库里怎么分组；画法由各自的 [TileSpec.build] 定。
-enum TileCategory { classes, card, campus, affairs }
+enum TileCategory { classes, card, campus, affairs, apps }
 
 /// 「今天」页上一块磁贴点了以后要去的、页面之外的地方：切到别的标签页。
 class TodayNav {
@@ -203,8 +204,11 @@ TileSpec _infoTile(
   );
 }
 
-/// 所有能放到「今天」页的磁贴。
-final List<TileSpec> tileSpecs = [
+/// 所有能放到「今天」页的磁贴：固定的这些，加上每个迷你应用（内置的与用户做的）
+/// 一块。用户应用随时会加、删，所以每次现取。
+List<TileSpec> get tileSpecs => [..._fixedTileSpecs, for (final app in allMiniApps) _miniAppTile(app)];
+
+final List<TileSpec> _fixedTileSpecs = [
   // 两张卡各自能点，整块没有自己要去的地方；下拉刷新重取的是卡背后的源，由页面
   // 按此刻露面的卡去要，见 [shownSuggestions]。
   TileSpec(
@@ -432,13 +436,23 @@ final List<TileSpec> tileSpecs = [
   ),
   _featureTile('waterCode', TileCategory.card),
   _featureTile('repair', TileCategory.campus),
-  for (final app in builtinMiniApps) _miniAppTile(app),
 ];
 
-/// 迷你应用的磁贴：画的是应用交来的那份（见 tile()），名字是 `app:<id>`。
-TileSpec _miniAppTile(MiniAppManifest app) => TileSpec(
+final _miniAppTiles = <String, (MiniAppManifest, TileSpec)>{};
+
+/// 迷你应用的磁贴：画的是应用交来的那份（见 tile()），名字是 `app:<id>`。同一份
+/// 清单只建一次，应用更新换了清单才重建。
+TileSpec _miniAppTile(MiniAppManifest app) {
+  final cached = _miniAppTiles[app.caller];
+  if (cached != null && identical(cached.$1, app)) return cached.$2;
+  final spec = _buildMiniAppTile(app);
+  _miniAppTiles[app.caller] = (app, spec);
+  return spec;
+}
+
+TileSpec _buildMiniAppTile(MiniAppManifest app) => TileSpec(
       id: app.caller,
-      category: TileCategory.campus,
+      category: TileCategory.apps,
       icon: app.icon,
       label: (_) => app.name,
       min: (1, 1),
@@ -482,8 +496,26 @@ TileSpec _serviceTile(String id) {
 /// 按名字找磁贴。存下来的布局里出现了没有的名字，说明存的东西坏了，直接报错。
 TileSpec tileSpec(String id) {
   if (id.startsWith(_servicePrefix)) return _serviceTile(id);
-  return tileSpecs.firstWhere(
+  if (id.startsWith('app:')) {
+    final app = miniAppByCaller(id);
+    // 删应用时会把它的磁贴一起拿掉；万一布局里还留着（比如别处恢复的布局），
+    // 画成一块不能点的占位，不让整页出错。
+    return app != null ? _miniAppTile(app) : _goneAppTile(id);
+  }
+  return _fixedTileSpecs.firstWhere(
     (s) => s.id == id,
     orElse: () => throw StateError('布局里有一块不认识的磁贴「$id」'),
   );
 }
+
+TileSpec _goneAppTile(String id) => TileSpec(
+      id: id,
+      category: TileCategory.apps,
+      icon: Icons.apps_rounded,
+      label: (_) => '已删除的应用',
+      min: (1, 1),
+      max: (4, 2),
+      size: (1, 1),
+      build: (extent) => IconTile(extent: extent, icon: Icons.apps_rounded, label: '已删除的应用'),
+      open: (_, _) async {},
+    );

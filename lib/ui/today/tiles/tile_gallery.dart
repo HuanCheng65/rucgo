@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../miniapp/apps.dart' show miniAppByCaller;
 import '../../../design/components.dart';
 import '../../../design/motion.dart';
 import '../../../design/tokens.dart';
@@ -106,6 +107,7 @@ String tileDescription(L10n l10n, String id) => switch (id) {
       'payCode' => l10n.tileDescPayCode,
       'scan' => l10n.tileDescScan,
       'waterCode' => l10n.tileDescWaterCode,
+      _ when id.startsWith('app:') => miniAppByCaller(id)?.description ?? '',
       _ => '',
     };
 
@@ -120,6 +122,7 @@ String _categoryName(L10n l10n, TileCategory c) => switch (c) {
       TileCategory.card => l10n.tileCategoryCard,
       TileCategory.campus => l10n.tileCategoryCampus,
       TileCategory.affairs => l10n.tileCategoryAffairs,
+      TileCategory.apps => l10n.tileCategoryApps,
     };
 
 IconData _categoryIcon(TileCategory c) => switch (c) {
@@ -127,11 +130,12 @@ IconData _categoryIcon(TileCategory c) => switch (c) {
       TileCategory.card => Icons.credit_card_rounded,
       TileCategory.campus => Icons.apartment_rounded,
       TileCategory.affairs => Icons.campaign_outlined,
+      TileCategory.apps => Icons.widgets_outlined,
     };
 
 /// 分类图标的底色取课程色板里四个分得开的色相，深浅主题都跟着变。
 CourseTint _categoryTint(RucColors c, TileCategory cat) =>
-    c.courses[const [12, 0, 4, 8][cat.index] % c.courses.length];
+    c.courses[const [12, 0, 4, 8, 2][cat.index] % c.courses.length];
 
 /// 推荐的候选，按先后挑还没放的：宽的一块占一行，两块方的并一行。
 const _featured = [
