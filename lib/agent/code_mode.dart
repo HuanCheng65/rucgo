@@ -13,7 +13,6 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart' show rootBundle;
 
-import '../capabilities/capability.dart' show CapabilityError;
 import '../miniapp/engine.dart';
 import 'chat.dart';
 
@@ -49,18 +48,20 @@ ToolSpec runCodeSpec({required bool deferred}) => ToolSpec(
       },
     );
 
-const findToolsSpec = ToolSpec(
-  name: findToolsName,
-  description: '查不在工具列表里、要在 run_code 里调用的工具：按关键词找，得到它们的名字、说明和参数格式。'
-      '工具列表里的工具解决不了用户的问题时先用它查一下。query 写要做的事，如「食堂人数」「空教室」；'
-      '不给 query 列出全部工具的名字。',
-  parameters: {
-    'type': 'object',
-    'properties': {
-      'query': {'type': 'string', 'description': '要做的事的关键词，空格分开'},
-    },
-  },
-);
+/// [names] 是能找到的工具的名字，写在说明末尾，让模型知道有哪些（外部服务的工具也
+/// 在其中）。同一份清单给出的说明一字不差。
+ToolSpec findToolsSpec(List<String> names) => ToolSpec(
+      name: findToolsName,
+      description: '查不在工具列表里、要在 run_code 里调用的工具：按关键词找，得到它们的名字、说明和参数格式。'
+          '工具列表里的工具解决不了用户的问题时先用它查一下。query 写要做的事，如「食堂人数」「空教室」；'
+          '不给 query 列出全部工具的名字。现在能找到的：${names.join('、')}。',
+      parameters: const {
+        'type': 'object',
+        'properties': {
+          'query': {'type': 'string', 'description': '要做的事的关键词，空格分开'},
+        },
+      },
+    );
 
 /// 代码跑完的结果。
 class CodeOutcome {

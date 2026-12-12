@@ -146,6 +146,6 @@ try { await tools.card_trades({}); } catch (e) { return '接住了：' + e.messa
     expect(events.whereType<StepFinished>().length, 2);
     final sent = model.requests[1].where((m) => m.role == ChatRole.tool).toList();
     expect([for (final m in sent) m.toolCallId], ['c1']);
-    expect(jsonDecode(sent.single.content!)['result'], 3);
+    expect(jsonDecode(sent.single.content)['result'], 3);
   });
 }

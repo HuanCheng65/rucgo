@@ -557,7 +557,7 @@ class ToolBox implements ToolHost {
   List<ToolSpec> get specs => [
         for (final t in tools) t.spec,
         if (codeRuntime != null) runCodeSpec(deferred: deferred.isNotEmpty),
-        if (codeRuntime != null && deferred.isNotEmpty) findToolsSpec,
+        if (codeRuntime != null && deferred.isNotEmpty) findToolsSpec([for (final t in deferred) t.name]),
       ];
 
   @override
