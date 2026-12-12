@@ -453,12 +453,20 @@ class BuildJobs {
 
   final _jobs = <String, BuildJob>{};
 
+  /// 任一个制作有了变化（通知栏的进行中通知看它）。
+  void Function(BuildJob job)? onJobChanged;
+
+  BuildJob _watch(BuildJob job) {
+    job.addListener(() => onJobChanged?.call(job));
+    return job;
+  }
+
   BuildJob? find(String project) => _jobs[project];
 
   /// 新做一个应用。
   Future<BuildJob> create({String? hint}) async {
     final name = UserApps.newProjectName();
-    final job = BuildJob._(this, name, await UserApps.project(name), hint: hint);
+    final job = _watch(BuildJob._(this, name, await UserApps.project(name), hint: hint));
     _jobs[name] = job;
     return job;
   }
@@ -466,7 +474,7 @@ class BuildJobs {
   /// 打开一个项目（改已有应用、从 Remi 的卡回到制作页）。
   Future<BuildJob> open(String project, {String? hint}) async {
     if (_jobs[project] case final job?) return job;
-    final job = BuildJob._(this, project, await UserApps.project(project), hint: hint);
+    final job = _watch(BuildJob._(this, project, await UserApps.project(project), hint: hint));
     _jobs[project] = job;
     await job._load();
     return job;

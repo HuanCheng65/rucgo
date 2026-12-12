@@ -3,6 +3,10 @@
          新短信到时叫醒后台，与 READ_SMS 同组，一起申请不多弹框。 -->
     <uses-permission android:name="android.permission.READ_SMS"/>
     <uses-permission android:name="android.permission.RECEIVE_SMS"/>
+    <!-- 写应用、Remi 回答时的前台服务（黑屏后不被冻住）与 Live Updates 通知。 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS"/>
     <application>
         <!-- SMS_RECEIVED 在隐式广播的豁免名单里，清单里登记就收得到（应用没开也行）。 -->
         <receiver
@@ -13,5 +17,12 @@
                 <action android:name="android.provider.Telephony.SMS_RECEIVED"/>
             </intent-filter>
         </receiver>
+        <service
+            android:name="me.starrydream.rucgo_device.LiveService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"/>
+        <receiver
+            android:name="me.starrydream.rucgo_device.LiveActionReceiver"
+            android:exported="false"/>
     </application>
 </manifest>

@@ -30,12 +30,15 @@ import 'session.dart' show BuildAsked;
 import 'tools.dart';
 
 class BuildScreen extends ConsumerStatefulWidget {
-  const BuildScreen({super.key, required this.job, this.request});
+  const BuildScreen({super.key, required this.job, this.request, this.action});
 
   final BuildJob job;
 
   /// 进来就发的第一句话（从入口直接带着要求进来时）。
   final String? request;
+
+  /// 从通知的按钮进来：preview 先看预览，add 进来就添加（与按顶栏「添加」一样）。
+  final String? action;
 
   /// 新做一个应用。
   static Future<void> create(BuildContext context, WidgetRef ref, {String? request}) async {
@@ -50,12 +53,12 @@ class BuildScreen extends ConsumerStatefulWidget {
 
   /// 打开一个项目：改已有应用，或从 Remi 的卡回到制作中的那一个。
   /// [request] 给了就进来直接发（如应用出错后点「修复」）。
-  static Future<void> open(BuildContext context, WidgetRef ref, String project, {String? request}) async {
+  static Future<void> open(BuildContext context, WidgetRef ref, String project, {String? request, String? action}) async {
     final job = await ref.read(buildJobsProvider).open(project);
     if (!context.mounted) return;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => BuildScreen(job: job, request: request),
+        builder: (_) => BuildScreen(job: job, request: request, action: action),
       ),
     );
   }
@@ -72,7 +75,7 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
   bool _todosOpen = false;
 
   /// 在看预览（否则在看对话）。改已有应用、进来不带要求时先看预览。
-  late bool _previewTab = widget.request == null && job.previewBundle != null;
+  late bool _previewTab = widget.action == 'preview' || (widget.request == null && job.previewBundle != null);
 
   /// 切到对话以后预览又换过：「预览」上挂一个点。
   int _seenPreview = 0;
@@ -95,6 +98,11 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
       }),
     );
     if (widget.request case final r?) unawaited(job.send(r));
+    if (widget.action == 'add') {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && job.phase == BuildPhase.ready && !job.running) unawaited(_add());
+      });
+    }
   }
 
   @override
