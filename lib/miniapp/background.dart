@@ -19,6 +19,7 @@ import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 
+import '../background/isolate_lock.dart';
 import '../capabilities/campus/common.dart';
 import '../capabilities/capability.dart';
 import '../capabilities/registry.dart';
@@ -65,24 +66,27 @@ List<MiniAppManifest> _targets(String? caller, String? scope) => [
 /// 后台 isolate 的入口：收到短信（[scope] 为 `sms:read`）或点了 [caller] 的通知按钮 [action]。
 Future<void> wakeMiniApps({String? caller, String? scope, String? action}) async {
   if (await _handOff((caller, scope, action))) return;
-  await _prepareIsolate();
-  // 后台 isolate 里名册是空的：用户做的应用要先读出来。
-  if (UserApps.installed.isEmpty) await UserApps.load();
-  final services = _school(_services);
-  // 学校数据与界面同一套 provider；后台用到时才登录、建容器。
-  ProviderContainer? container;
-  final registry = appCapabilities(
-    spaces: () async => (await services()).reserve,
-    campus: CampusData(_school(() async =>
-        container = ProviderContainer(retry: (_, _) => null, overrides: (await services()).overrides))),
-  );
-  try {
-    for (final app in _targets(caller, scope)) {
-      await runMiniAppWithoutUi(app, registry, action: action);
+  // 和后台取数、别的叫醒轮流用 Cookie 罐（见 isolate_lock.dart）。
+  await withIsolateLock(cookieLock, () async {
+    await _prepareIsolate();
+    // 后台 isolate 里名册是空的：用户做的应用要先读出来。
+    if (UserApps.installed.isEmpty) await UserApps.load();
+    final services = _school(_services);
+    // 学校数据与界面同一套 provider；后台用到时才登录、建容器。
+    ProviderContainer? container;
+    final registry = appCapabilities(
+      spaces: () async => (await services()).reserve,
+      campus: CampusData(_school(() async =>
+          container = ProviderContainer(retry: (_, _) => null, overrides: (await services()).overrides))),
+    );
+    try {
+      for (final app in _targets(caller, scope)) {
+        await runMiniAppWithoutUi(app, registry, action: action);
+      }
+    } finally {
+      container?.dispose();
     }
-  } finally {
-    container?.dispose();
-  }
+  });
 }
 
 /// 学校系统用到时才登录：只读短信、点通知按钮的不用开 Cookie 罐。

@@ -27,6 +27,7 @@ import '../state/capabilities.dart';
 import '../state/dependencies.dart';
 import '../state/settings.dart';
 import '../widgets/widget_snapshot.dart';
+import 'isolate_lock.dart';
 import 'refresh.dart';
 import 'refresh_log.dart';
 
@@ -117,6 +118,12 @@ Future<RefreshOutcome> _run(SharedPreferencesWithCache preferences,
   // 0–6 点不取：这时发出的通知只会把人吵醒，而早上第一节课的提醒前一晚已经排好。
   if (DateTime.now().hour < 6) return RefreshOutcome.night;
   if (await ForegroundRefresh.handOff()) return RefreshOutcome.handedOff;
+  // 和迷你应用的后台叫醒轮流用 Cookie 罐（见 isolate_lock.dart）。
+  return withIsolateLock(cookieLock, () => _refresh(preferences, wakeAt: wakeAt));
+}
+
+Future<RefreshOutcome> _refresh(SharedPreferencesWithCache preferences,
+    {required Future<void> Function(DateTime at) wakeAt}) async {
 
   final userAgent = preferences.getString(SettingKeys.userAgent);
   if (userAgent == null) return RefreshOutcome.noUserAgent;
