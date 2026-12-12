@@ -13,8 +13,10 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../agent/tasks/task.dart' show ClassWake;
+import '../agent/tasks/task.dart' show ClassWake, EventWake;
 import '../auth/topology.dart';
+import '../events/arrivals.dart';
+import '../events/event_log.dart';
 import '../net/http_client.dart';
 import '../reminders/reminder_scheduler.dart';
 import '../state/academic.dart';
@@ -30,6 +32,7 @@ import '../state/smartcard.dart';
 import '../state/tasks.dart';
 import '../state/sources.dart';
 import '../systems/portal/identity.dart';
+import '../systems/smartcard/smartcard.dart' show TradeKind;
 import '../widgets/widget_snapshot.dart';
 import 'refresh_log.dart';
 import 'worker.dart' show scheduleTaskWake;
@@ -94,6 +97,8 @@ Future<RefreshOutcome> refreshAll(ProviderContainer c, {bool Function()? yieldTo
       // 余额、电量：阈值提醒与校园卡小组件。
       () => _fresh(c, cardAccountProvider),
       () => _fresh(c, dormPowerProvider),
+      // 有应用或自动任务等着新流水、新通知时，多取这两样（比出事件见 EventObserver）。
+      () => _eventSources(c),
       // 新成绩。本科成绩的凭据在 WebView 的本地存储里，后台取不到，只有研究生的。
       if (level == StudyLevel.graduate) () => _grades(c),
       // 办事大厅的申请：状态变了就告诉一声。
@@ -148,6 +153,23 @@ Future<RefreshOutcome> refreshAll(ProviderContainer c, {bool Function()? yieldTo
   return RefreshOutcome.done;
 }
 
+/// 为事件多取的几样：流水只在卡上「最后一笔」的时刻变了才取本月的；通知取「今天」页
+/// 那几条。没人等就都不取。
+Future<void> _eventSources(ProviderContainer c) async {
+  final demand = await eventDemand(c);
+  if (demand.contains(EventKinds.cardTrade)) {
+    final account = await _fresh(c, cardAccountProvider);
+    final last = account.lastTradeAt?.toIso8601String();
+    if (last != null && last != await appEventLog.mark(_lastTradeMark)) {
+      await _fresh(c, monthTradesProvider((thisMonth(), TradeKind.all)));
+      await appEventLog.setMark(_lastTradeMark, last);
+    }
+  }
+  if (demand.contains(EventKinds.notice)) await _fresh(c, noticePreviewProvider);
+}
+
+const _lastTradeMark = 'card.lastTradeAt';
+
 /// 与「推送过的」游标比，有新出的就发一条。第一次没有游标，把现在的样子当起点。
 Future<void> _grades(ProviderContainer c) async {
   await _fresh(c, gradesProvider);
@@ -198,6 +220,15 @@ Future<void> runTaskBatch(ProviderContainer c) async {
   if (!(await c.read(taskStoreProvider).all()).any((t) => t.active)) return;
   final scheduler = c.read(reminderSchedulerProvider);
   return runTasks(c, outlet: _taskOutlet(c, scheduler), l10n: scheduler.l10n);
+}
+
+/// 有新事件了：等这几类事件的自动任务各跑一次。没有这样的任务就什么也不碰。
+Future<void> runEventTaskBatch(ProviderContainer c, Set<String> kinds) async {
+  final tasks = await c.read(taskStoreProvider).all();
+  if (!tasks.any((t) => t.active && t.wakes.any((w) => w is EventWake && kinds.contains(w.event)))) return;
+  final scheduler = c.read(reminderSchedulerProvider);
+  return runEventTasks(c, kinds, outlet: _taskOutlet(c, scheduler), l10n: scheduler.l10n)
+      .catchError((Object _) {}, test: (e) => e is SessionExpired);
 }
 
 /// 日程取到了：相对课表的任务按新课表重排，到点了的补跑。没有这样的任务就什么也不碰。

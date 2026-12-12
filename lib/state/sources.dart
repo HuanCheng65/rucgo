@@ -192,6 +192,9 @@ class SourceLedger extends Notifier<int> {
         null => false,
       };
 
+  /// 手上那份是什么时候取到的（盘上的快照是当初取到的时刻）。没记过是 null。
+  DateTime? fetchedAt(ProviderBase<Object?> provider) => _of(provider)?.fetchedAt;
+
   /// 正在取。
   bool isLoading(ProviderBase<Object?> provider) => _of(provider)?.loading ?? false;
 

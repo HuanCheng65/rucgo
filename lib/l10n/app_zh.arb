@@ -2777,6 +2777,8 @@
   "taskEndAuto": "办完后由 Remi 结束",
   "taskSemesterEnd": "学期末",
   "taskEveryHours": "每 {count} 小时",
+  "taskOnCardTrade": "有新的校园卡流水时",
+  "taskOnNotice": "有新的门户通知时",
   "@taskEveryHours": {"placeholders": {"count": {"type": "int"}}},
   "taskEveryHoursBetween": "{from}–{to} 每 {count} 小时",
   "@taskEveryHoursBetween": {"placeholders": {"count": {"type": "int"}, "from": {"type": "String"}, "to": {"type": "String"}}},

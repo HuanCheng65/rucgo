@@ -9,6 +9,8 @@
 /// 不放闭包与界面对象。
 library;
 
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 
 import '../tools/format.dart';
@@ -123,6 +125,11 @@ sealed class TaskWake {
             to: json['to'] == null ? null : _clock(json['to'] as String),
           ),
         'class' => ClassWake(ClassTrigger.fromJson(json['trigger'] as Map<String, dynamic>)),
+        'event' => EventWake(
+            event: json['event'] as String,
+            filter: (json['filter'] as Map?)?.cast<String, Object?>(),
+            after: json['after'] as int?,
+          ),
         final other => throw FormatException('不认识的唤醒时机：$other'),
       };
 
@@ -209,6 +216,26 @@ class ClassWake extends TaskWake {
 
   @override
   Map<String, Object?> toJson() => {'kind': 'class', 'trigger': trigger.toJson()};
+}
+
+/// 有新的某类事件（见 events/event_log.dart）：后台取数比出来以后叫醒，把新记录附在
+/// `<task_run>` 里。[after] 是读到的游标，头一次为空：从建任务那一刻起算。
+@immutable
+class EventWake extends TaskWake {
+  const EventWake({required this.event, this.filter, this.after});
+
+  /// 事件类别，如 `card.trade`。
+  final String event;
+
+  /// 筛选，写法同迷你应用的 on()（见 eventMatches）。
+  final Map<String, Object?>? filter;
+
+  final int? after;
+
+  EventWake read(int after) => EventWake(event: event, filter: filter, after: after);
+
+  @override
+  Map<String, Object?> toJson() => {'kind': 'event', 'event': event, 'filter': ?filter, 'after': ?after};
 }
 
 /// 用户的一句原话：说的时刻，回答 Remi 的提问时还有那个问题（核对时用来读懂回答）。
@@ -393,12 +420,13 @@ class AgentTask {
     bool? failureNoticed,
     bool? invalidNoticed,
     bool unschedule = false,
+    List<TaskWake>? wakes,
   }) =>
       AgentTask(
         id: id,
         name: name ?? this.name,
         created: created,
-        wakes: wakes,
+        wakes: wakes ?? this.wakes,
         instruction: instruction,
         reminder: reminder,
         acts: acts,
@@ -501,10 +529,15 @@ String describeWakes(List<TaskWake> wakes) {
         parts.add('每 $hours 小时${from == null || to == null ? '' : '（${clockOf(from)}–${clockOf(to)} 之间）'}');
       case ClassWake(:final trigger):
         parts.add('相对课表，${trigger.describe()}（随课表与调课变）');
+      case EventWake(:final event, :final filter):
+        parts.add('${eventWhat[event] ?? event}时${filter == null || filter.isEmpty ? '' : '（${jsonEncode(filter)}）'}');
     }
   }
   return parts.join('；');
 }
+
+/// 事件类别写给人看的说法（建任务的核对、任务卡上用）。
+const eventWhat = {'card.trade': '有新的校园卡流水', 'notice': '有新的门户通知'};
 
 /// 「每天」「每周三」「每周二至周五」「每周一、三、五」。
 String weekdaysText(List<int> weekdays) {

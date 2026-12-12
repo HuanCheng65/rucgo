@@ -15,10 +15,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 
+import '../capabilities/campus/common.dart';
+import '../events/arrivals.dart';
+import '../events/event_log.dart';
+import '../events/event_observer.dart';
 import '../miniapp/user_apps.dart';
 import '../miniapp/background.dart';
 import '../reminders/reminder_observer.dart';
 import '../services.dart';
+import '../state/capabilities.dart';
 import '../state/dependencies.dart';
 import '../state/settings.dart';
 import '../widgets/widget_snapshot.dart';
@@ -122,11 +127,15 @@ Future<RefreshOutcome> _run(SharedPreferencesWithCache preferences,
   // 观察者排提醒、写小组件的那些活在微任务里，取数返回时可能还没做完；isolate 一
   // 结束它们就没了。收集起来，等全部做完再返回。出错由这里接，记进调试页。
   final jobs = <Future<void>>[];
+  // 这一遍比出了新事件的类别：取完再叫醒等着的应用（用这一遍的容器，不另开 Cookie 罐）。
+  final arrived = <String>{};
+  if (UserApps.installed.isEmpty) await UserApps.load();
   final container = ProviderContainer(
     retry: (_, _) => null,
     observers: [
       ReminderObserver(services.reminders, classesChanged: planClassTaskBatch, track: jobs.add),
       WidgetSnapshotObserver(track: jobs.add),
+      EventObserver(appEventLog, arrived: (_, kinds) async => arrived.addAll(kinds), track: jobs.add),
     ],
     overrides: [...services.overrides, taskWakeProvider.overrideWithValue(wakeAt)],
   );
@@ -139,6 +148,13 @@ Future<RefreshOutcome> _run(SharedPreferencesWithCache preferences,
       final batch = [...jobs];
       jobs.clear();
       await Future.wait(batch);
+    }
+    if (arrived.isNotEmpty) {
+      await runEventTaskBatch(container, arrived);
+      await runWaitingApps(
+        arrived,
+        appCapabilities(spaces: () async => services.reserve, campus: CampusData(() async => container)),
+      );
     }
     return outcome;
   } catch (e) {

@@ -1,3 +1,6 @@
+import 'events/arrivals.dart';
+import 'events/event_log.dart';
+import 'events/event_observer.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -75,6 +78,8 @@ Future<void> main() async {
           const WidgetSnapshotObserver(),
           // 打开 App、取到考试安排时同步系统日历，见 CalendarSyncObserver。
           const CalendarSyncObserver(),
+          // 取到流水、通知时比出新事件，取到余额、电量时记读数，见 EventObserver。
+          EventObserver(appEventLog, arrived: eventsArrivedForeground),
         ],
         overrides: services.overrides,
         child: const RucGoApp(),

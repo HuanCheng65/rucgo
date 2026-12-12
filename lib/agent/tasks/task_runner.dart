@@ -6,7 +6,9 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
+import '../../events/event_log.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart' show SessionExpired;
 import '../tools/format.dart';
@@ -79,9 +81,13 @@ class TaskEnv {
     required this.pendingNotices,
     required this.cancelNotice,
     required this.wakeAt,
+    this.events,
   });
 
   final TaskStore store;
+
+  /// 事件记录：等事件的任务从这里读新记录（见 [TaskRunner.runEvents]）。为空就不跑这类任务。
+  final EventLog? events;
 
   /// 在任务自己的对话里跑一次后台 Remi：发 [block]（`<task_run>`），消息与办成的步骤由它
   /// 随跑随记进任务记录。模型服务出错抛出。
@@ -180,6 +186,8 @@ class TaskRunner {
         AtWake() => w.next(after),
         EveryWake() => w.next(after),
         ClassWake(:final trigger) => sessions == null ? null : trigger.next(sessions, after),
+        // 不按钟点：有新事件时由 [TaskRunner.runEvents] 叫醒。
+        EventWake() => null,
       };
       if (t != null && (earliest == null || t.isBefore(earliest))) earliest = t;
     }
@@ -210,12 +218,52 @@ class TaskRunner {
       return;
     }
     if (due.isAfter(now)) return;
+    return _execute(task, now);
+  }
+
+  /// 有新事件了：等这几类事件的任务，读各自游标以后的新记录（满足筛选的），有就跑一次，
+  /// 新记录附在 `<task_run>` 里。游标先存再跑：这一遍跑失败了不再拿同一批重跑。
+  Future<void> runEvents(Set<String> kinds) => _serial(() async {
+        final log = env.events;
+        if (log == null) return;
+        for (final listed in await env.store.all()) {
+          final task = await env.store.get(listed.id);
+          if (task == null || !task.active || task.isReminder) continue;
+          if (!task.wakes.any((w) => w is EventWake && kinds.contains(w.event))) continue;
+          final now = env.now();
+          if (task.until case final u? when !now.isBefore(u)) {
+            await env.store.put(task.copyWith(state: TaskState.ended));
+            continue;
+          }
+          final found = <AppEvent>[];
+          final wakes = <TaskWake>[];
+          for (final w in task.wakes) {
+            if (w is! EventWake) {
+              wakes.add(w);
+              continue;
+            }
+            const limit = 50;
+            final r = await log.after(w.event, w.after ?? 0, filter: w.filter, limit: limit);
+            // 头一回读：从建任务那一刻起算。
+            final fresh = [for (final e in r.events) if (w.after != null || e.foundAt.isAfter(task.created)) e];
+            found.addAll(fresh);
+            wakes.add(w.read(r.events.length < limit ? r.latest : r.events.last.id));
+          }
+          final moved = task.copyWith(wakes: wakes);
+          await env.store.put(moved);
+          if (found.isNotEmpty) await _execute(moved, now, events: found);
+        }
+      });
+
+  Future<void> _execute(AgentTask task, DateTime now, {List<AppEvent> events = const []}) async {
+    final id = task.id;
     if (!await env.budget.available(now)) return _overBudget(task, now);
     await env.budget.spend(now);
     final run = task.runs + 1;
     final TaskRunResult result;
     try {
-      result = await env.runAgent(task, taskRunBlock(task, now, run, cards: unreportedCardNotes(await env.store.log(id))));
+      result = await env.runAgent(
+          task, taskRunBlock(task, now, run, cards: unreportedCardNotes(await env.store.log(id)), events: events));
     } on SessionExpired {
       // 登录态没了：交给这一遍的调用方（后台那遍会提示重新登录），不算这个任务的失败。
       rethrow;
@@ -361,7 +409,9 @@ class TaskRunner {
 }
 
 /// 唤醒后台 Remi 的那条消息：此刻、第几次、任务的原话、上次的笔记。由代码写，格式固定。
-String taskRunBlock(AgentTask task, DateTime now, int run, {List<String> cards = const []}) => [
+String taskRunBlock(AgentTask task, DateTime now, int run,
+        {List<String> cards = const [], List<AppEvent> events = const []}) =>
+    [
       '<task_run time="${ymd(now)}（${weekdayName(now)}）${hm(now)}" run="$run">',
       '任务：${task.name}',
       '原话：',
@@ -370,6 +420,11 @@ String taskRunBlock(AgentTask task, DateTime now, int run, {List<String> cards =
       describeEnd(task),
       '上次笔记：${task.note ?? '无'}',
       if (cards.isNotEmpty) ...['上次以后用户在卡片上：', for (final c in cards) '- $c'],
+      if (events.isNotEmpty) ...[
+        '这次是因为有新记录叫醒的（流水金额单位分，支出为负）：',
+        for (final e in events)
+          '- ${eventWhat[e.kind] ?? e.kind}：${jsonEncode({'at': '${ymd(e.at)} ${hm(e.at)}', ...e.data})}',
+      ],
       '</task_run>',
     ].join('\n');
 

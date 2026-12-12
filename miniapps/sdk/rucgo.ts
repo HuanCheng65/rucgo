@@ -3,7 +3,8 @@
 // 一个应用通常就是一个 App.tsx：
 //   persisted('key', 初始值)        存在本机的数据，深层响应式：直接改，用到的地方自动刷新
 //   普通函数                         改数据（页面、通知按钮、短信、以后的 Remi 都调它们）
-//   sms.on(筛选, 处理)               收到短信时
+//   on('card.trade', 筛选, 处理)      有新的校园卡流水、门户通知（'notice'）、短信（'sms'）时
+//   history('dorm.power', { days })   电量、余额这几天的读数
 //   channels({ key: {name, kind} })  这个应用的通知渠道（系统通知设置里可以一条条关）
 //   notifications(() => [...])       通知栏此刻该有的通知，数据变了自动重算
 //   tile(({ w, h }) => <Tile>…)       「今天」页上的磁贴，每种尺寸算一份，数据变了自动重算
@@ -45,10 +46,12 @@ export { s, type Schema, type Infer } from './schema.ts';
  * 应用顶层声明了什么：生成清单（manifest.json）时读它，App 里不用。
  * 渠道、短信条件、有没有磁贴；对外接口从应用的导出里找。
  */
-const declarations: { channels?: unknown; sms: string[][]; tile: boolean; every?: number } = (g.__rucgoDeclarations = {
-  sms: [],
-  tile: false,
-});
+const declarations: { channels?: unknown; sms: string[][]; events: string[]; tile: boolean; every?: number } =
+  (g.__rucgoDeclarations = {
+    sms: [],
+    events: [],
+    tile: false,
+  });
 
 // ---------------------------------------------------------------- 组件与 hooks
 
@@ -715,6 +718,134 @@ async function scanOnce() {
   }
 }
 
+// ---------------------------------------------------------------- 事件与读数
+
+/** 一笔新的校园卡流水。amount 单位分，支出为负。at 是交易时刻，foundAt 是 App 发现它的时刻。 */
+export interface CardTradeEvent {
+  id: number;
+  at: string;
+  foundAt: string;
+  merchant: string;
+  kind: string;
+  amount: number;
+}
+
+/** 一条新的门户通知。noticeId 给 notices.get 读全文。 */
+export interface NoticeEvent {
+  id: number;
+  at: string;
+  foundAt: string;
+  noticeId: number;
+  title: string;
+  org: string;
+}
+
+export interface Events {
+  /** 要声明 card:read。 */
+  'card.trade': CardTradeEvent;
+  /** 要声明 notices:read。 */
+  notice: NoticeEvent;
+  /** 要声明 sms:read。 */
+  sms: Sms;
+}
+
+/** 一个字段的条件：一个值（相等）、{ contains: 词或词的列表 }（含其中任一个）、{ min, max }（数值范围，含两端）。 */
+export type FieldCondition<V> =
+  | V
+  | (V extends string ? { contains: string | string[] } : never)
+  | (V extends number ? { min?: number; max?: number } : never);
+
+/** 每个字段一个条件，都满足才交给应用。在 App 里筛，应用拿不到不满足条件的记录。 */
+export type EventFilter<E> = { [K in Exclude<keyof E, 'id' | 'at' | 'foundAt'>]?: FieldCondition<E[K]> };
+
+const eventCapability: Record<string, string> = {
+  'card.trade': 'card.trades.events@1',
+  notice: 'notices.events@1',
+};
+
+const eventListeners: { kind: string; filter: object | null; key: string; handle: (e: any) => unknown }[] = [];
+const eventCursors = persisted<Record<string, number>>('$events', {});
+let eventsStarted = false;
+let eventsScanning = false;
+
+/**
+ * 有新的 kind 事件（满足 filter 的）时调 handle，每条至少一次、按发生的先后。从装上（第一次
+ * 跑到这一行）起算，之前的不交。App 没开着时也会叫醒这个应用来处理（不出界面）。
+ * App 每次取到数据时比出新记录，后台约每两小时取一次，所以不是即时的。
+ *
+ *   on('card.trade', { amount: { min: 1 } }, (t) => { log.push({ at: t.at, yuan: t.amount / 100 }) })
+ *   on('notice', { title: { contains: ['奖学金', '助学金'] } }, (n) => …)
+ *   on('sms', { contains: ['取件码'] }, (m) => …)   // 同 sms.on
+ *
+ * handle 可以是 async 的：等它做完才算交过；出错只记日志，不再重交。
+ */
+export function on<K extends keyof Events>(
+  kind: K,
+  filter: K extends 'sms' ? SmsFilter : EventFilter<Events[K]> | null,
+  handle: (event: Events[K]) => unknown,
+): void {
+  if (kind === 'sms') return sms.on(filter as SmsFilter, handle as (m: Sms) => void);
+  if (!(kind in eventCapability)) throw new Error(`没有 ${String(kind)} 这类事件`);
+  eventListeners.push({ kind, filter: filter ?? null, key: `${kind}${JSON.stringify(filter ?? {})}`, handle });
+  declarations.events.push(kind);
+}
+
+rt.onWake(() => (eventsStarted = false));
+
+async function scanEvents() {
+  eventsScanning = true;
+  try {
+    for (const l of eventListeners) {
+      try {
+        await scanListener(l);
+      } catch (e) {
+        console.warn(`读新的 ${l.kind} 出错：${(e as Error)?.message ?? e}`);
+      }
+    }
+  } finally {
+    eventsScanning = false;
+  }
+}
+
+async function scanListener(l: (typeof eventListeners)[number]) {
+  const name = eventCapability[l.kind];
+  if (!(l.key in eventCursors)) {
+    eventCursors[l.key] = (await call(name, {})).latest;
+    return;
+  }
+  for (;;) {
+    const after = eventCursors[l.key];
+    const r = await call(name, { after, filter: l.filter ?? undefined, limit: 100 });
+    for (const e of r.events) {
+      try {
+        await l.handle(e);
+      } catch (err) {
+        console.warn(`处理 ${l.kind} #${e.id} 出错：${(err as Error)?.message ?? err}`);
+      }
+      eventCursors[l.key] = e.id;
+    }
+    if (r.events.length < 100) {
+      // 筛掉的那些也看过了。
+      eventCursors[l.key] = Math.max(eventCursors[l.key], r.latest);
+      return;
+    }
+  }
+}
+
+/** 读数的名字：dorm.power 宿舍剩余电量（度），card.balance 校园卡余额（分）。都要声明 card:read。 */
+export type ReadingName = 'dorm.power' | 'card.balance';
+
+/**
+ * 最近 days 天（默认 30，最多 180）的读数，按时间排。App 每次取到电量、余额时记一个点（后台约
+ * 每两小时一次），相邻两点之间怎么变的要自己算：电量涨了多半是充了电费，降了是用掉的。
+ *
+ *   const points = await history('dorm.power', { days: 7 })
+ */
+export function history(name: ReadingName, { days = 30 }: { days?: number } = {}): Promise<{ at: string; value: number }[]> {
+  const capability = name === 'dorm.power' ? 'card.power.history@1' : 'card.balance.history@1';
+  return call(capability, { days });
+}
+
 // ---------------------------------------------------------------- 通知
 
 /**
@@ -1096,6 +1227,10 @@ rt.afterStep(() => {
     if (!smsStarted && !scanning && smsListeners.length) {
       smsStarted = true;
       scanSms();
+    }
+    if (!eventsStarted && !eventsScanning && eventListeners.length) {
+      eventsStarted = true;
+      scanEvents();
     }
     runDueJobs();
     reconcile();

@@ -1016,6 +1016,8 @@ String wakesText(L10n l10n, List<TaskWake> wakes) {
         parts.add(l10n.taskEveryHours(hours));
       case ClassWake(:final trigger):
         parts.add(classTriggerText(l10n, trigger));
+      case EventWake(:final event):
+        parts.add(event == 'notice' ? l10n.taskOnNotice : l10n.taskOnCardTrade);
     }
   }
   return parts.join(l10n.taskReasonSeparator);
