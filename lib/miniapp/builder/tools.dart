@@ -337,7 +337,7 @@ class BuildTools {
       if (old is! String || old.isEmpty || neu is! String) throw _Bad('edits[$i] 要有非空的 oldText 和 newText');
       final at = original.indexOf(old);
       if (at < 0) {
-        throw _Bad('edits[$i] 的 oldText 在 $rel 里找不到。先 read 看准原文，空格、缩进和引号都要逐字一致。');
+        throw _Bad('edits[$i] 的 oldText 在 $rel 里找不到。${_nearestLine(original, old) ?? '先 read 看准原文，空格、缩进和引号都要逐字一致。'}');
       }
       final count = old.allMatches(original).length;
       if (count > 1) throw _Bad('edits[$i] 的 oldText 在 $rel 里出现了 $count 次。多带一两行上下文让它只出现一次。');
@@ -443,4 +443,37 @@ class _Bad implements Exception {
   const _Bad(this.message);
 
   final String message;
+}
+
+/// oldText 里第一行对不上的，在文件里找最像的一处，指给模型看（常见的是打错一个形近字、
+/// 少个空格）。oldText 的一行可能只是文件某行的一段，所以按同样长度的片段比。找不到像的为空。
+String? _nearestLine(String file, String old) {
+  final lines = file.split('\n');
+  for (final want in old.split('\n')) {
+    if (want.trim().isEmpty || file.contains(want)) continue;
+    (int, int)? best;
+    for (final (i, line) in lines.indexed) {
+      if (line.length < want.length - 4) continue;
+      final windows = line.length <= want.length ? [line] : [for (var k = 0; k + want.length <= line.length; k++) line.substring(k, k + want.length)];
+      for (final w in windows) {
+        final d = _distance(w, want);
+        if (best == null || d < best.$2) best = (i, d);
+      }
+    }
+    if (best == null || best.$2 > (want.length / 4).ceil().clamp(1, 8)) return null;
+    return '这一行对不上：\n$want\n文件第 ${best.$1 + 1} 行是：\n${lines[best.$1]}\n照文件里的原文改。';
+  }
+  return null;
+}
+
+int _distance(String a, String b) {
+  var prev = List<int>.generate(b.length + 1, (j) => j);
+  for (var i = 1; i <= a.length; i++) {
+    final cur = List<int>.filled(b.length + 1, 0)..[0] = i;
+    for (var j = 1; j <= b.length; j++) {
+      cur[j] = [prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1)].reduce((x, y) => x < y ? x : y);
+    }
+    prev = cur;
+  }
+  return prev[b.length];
 }

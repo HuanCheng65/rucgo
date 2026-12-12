@@ -126,11 +126,11 @@ void main() {
       ]),
       ('', [
         ('write', {'path': '/app/app.json', 'content': _json}),
-        // 改错一处：找不到原文。
+        // 改错一处：打错一个字，找不到原文，指出文件里最像的那行。
         ('edit', {
           'path': 'App.tsx',
           'edits': [
-            {'oldText': '加 1', 'newText': '加一次'},
+            {'oldText': 'title="计算器"', 'newText': 'title="计"'},
           ],
         }),
       ]),
@@ -168,7 +168,7 @@ void main() {
     expect(result('read', 0), contains('store.get@1'));
     expect(result('write', 0), contains('已新建 App.tsx'));
     expect(result('finish', 0), contains('缺少 app.json'));
-    expect(result('edit', 0), contains('找不到'));
+    expect(result('edit', 0), allOf(contains('找不到'), contains('title="计数器"'), contains('文件第')));
     expect(result('edit', 1), contains('已改 App.tsx 的 2 处'));
     expect(result('bash', 0), contains('检查通过'));
     expect(result('bash', 0), contains('Button「记一次」'));
