@@ -15,6 +15,9 @@ class ClassroomFreeTool extends AgentTool {
   String get name => 'classroom_free';
 
   @override
+  String get returns => '{date: string, results: ({period: string, building: string, free: number, rooms: string[]} | {period: string, buildings: {name: string, campus: string, free: number}[]})[]}（给了 building 是前一种，没给是后一种）';
+
+  @override
   String get description => '查空教室（上自习用，不需要预约）。问「现在哪有空教室」「明天上午公教一楼有没有空教室」时用。'
       'date 是哪一天（YYYY-MM-DD），不给就是今天；period 是第几大节（从 1 起）；'
       '不给 period 时，查今天就从还没结束的下一个大节查起，查别的日子就查全天每个大节。'

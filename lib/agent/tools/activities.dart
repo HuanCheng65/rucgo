@@ -36,6 +36,9 @@ class ActivitySearchTool extends AgentTool {
   String get name => 'activity_search';
 
   @override
+  String get returns => 'scope=upcoming 或 joined：{activities: {id: string, name: string, time: string, place: string, kind: string, registration?: string, points?: boolean}[], note?: string, view?: string /* 放进回答的组件标签 */}；scope=scores：{total: number, by_kind: {kind: string, points: number, records: number}[]}';
+
+  @override
   String get description => '查学务中心的活动与素拓积分。scope：upcoming 近期还没结束的活动（默认），joined 自己报名参加过的，scores 素拓积分按类别的分数。'
       '问「最近有什么讲座」「有没有能加素拓分的活动」「我报了哪些活动」「我素拓分多少」时用。'
       '问某几天的活动时给 from、to。query 只放用户说的具体名称，「讲座」这类泛称不放（很多讲座名称里没有这两个字）。'
