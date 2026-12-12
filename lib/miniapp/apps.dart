@@ -16,6 +16,7 @@ import '../design/dialogs.dart';
 import '../design/page.dart';
 import '../state/capabilities.dart';
 import 'app_view.dart';
+import 'builder/build_screen.dart';
 import 'builder/user_app_menu.dart';
 import 'user_apps.dart';
 
@@ -76,12 +77,12 @@ MiniAppManifest? miniAppByCaller(String caller) => allMiniApps.where((a) => a.ca
 
 /// 运行时与应用编译好的代码。
 Future<(String, String)> loadMiniAppCode(MiniAppManifest app) async => (
-      await rootBundle.loadString('assets/miniapp/runtime.js'),
-      switch (app.bundlePath) {
-        final path? => await File(path).readAsString(),
-        null => await rootBundle.loadString(app.bundleAsset),
-      },
-    );
+  await rootBundle.loadString('assets/miniapp/runtime.js'),
+  switch (app.bundlePath) {
+    final path? => await File(path).readAsString(),
+    null => await rootBundle.loadString(app.bundleAsset),
+  },
+);
 
 /// 打开一个迷你应用。[action] 是通知按钮的编号。这个应用已经开着时回到它那一页、把按钮
 /// 交给它，不再开第二份（两份同时改一个存储会互相覆盖）。
@@ -96,7 +97,11 @@ Future<void> openMiniApp(BuildContext context, MiniAppManifest app, {String? act
       return;
     }
   }
-  await nav.push(MaterialPageRoute<void>(builder: (_) => MiniAppScreen(app: app, action: action)));
+  await nav.push(
+    MaterialPageRoute<void>(
+      builder: (_) => MiniAppScreen(app: app, action: action),
+    ),
+  );
 }
 
 /// 外壳登记：应用放在底栏上时由外壳切过去，返回 true。
@@ -209,16 +214,24 @@ class _MiniAppScreenState extends ConsumerState<MiniAppScreen> {
       future: _code,
       builder: (context, snap) => switch (snap.data) {
         (final runtime, final bundle) => MiniAppView(
-            key: ValueKey(app.version),
-            title: app.name,
-            runtime: runtime,
-            bundle: bundle,
-            capabilities: (name, args) => registry.call(name, args, caller),
-            action: widget.action,
-            actions: _actions.stream,
-            menu: menu,
-          ),
-        null => Scaffold(body: RucPage(title: app.name, actions: menu, children: [RucMessage.loading()])),
+          key: ValueKey(app.version),
+          title: app.name,
+          runtime: runtime,
+          bundle: bundle,
+          capabilities: (name, args) => registry.call(name, args, caller),
+          action: widget.action,
+          actions: _actions.stream,
+          menu: menu,
+          onFix: switch (app.project) {
+            final project? => (error) => unawaited(
+              BuildScreen.open(context, ref, project, request: '应用运行时出错：\n$error\n\n请找出原因并修复。'),
+            ),
+            null => null,
+          },
+        ),
+        null => Scaffold(
+          body: RucPage(title: app.name, actions: menu, children: [RucMessage.loading()]),
+        ),
       },
     );
   }

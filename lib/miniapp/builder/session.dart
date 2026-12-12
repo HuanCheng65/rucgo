@@ -16,7 +16,7 @@ import '../../agent/chat.dart';
 import '../../agent/llm_client.dart';
 import '../../agent/results.dart' show StepTopic, UnknownTopic;
 import '../../agent/sse.dart';
-import '../../agent/tool.dart' show ToolHost, ToolRun;
+import '../../agent/tool.dart' show ImageSupport, ToolHost, ToolRun;
 import 'tools.dart';
 
 sealed class BuildEvent {
@@ -74,6 +74,13 @@ class BuildCompacted extends BuildEvent {
   const BuildCompacted();
 }
 
+/// 连接断了，等一会儿重发这一轮：这一轮已经显示的话作废。
+class BuildRetrying extends BuildEvent {
+  const BuildRetrying(this.attempt, this.delay);
+  final int attempt;
+  final Duration delay;
+}
+
 /// 这一轮结束（等用户说话）。
 class BuildIdle extends BuildEvent {
   const BuildIdle({this.stopped = false, this.error});
@@ -89,6 +96,7 @@ class BuildSession {
     this.maxRounds = 120,
     this.window,
     this.withReasoning = true,
+    this.images,
   }) : _history = [ChatMessage.system(system)] {
     _session = AgentSession(
       maxRounds: maxRounds,
@@ -141,6 +149,9 @@ class BuildSession {
   /// 模型的上下文窗口。给了就在历史超过预算时先压缩较早的过程（见 [AgentSession.run]）。
   final Future<int> Function()? window;
 
+  /// 模型能不能看图（与 Remi 共用同一份记录）：带图被拒时去掉图重发并记下。
+  final ImageSupport? images;
+
   /// 与 Remi 共用的会话层。
   late final AgentSession _session;
 
@@ -158,13 +169,18 @@ class BuildSession {
   List<ChatMessage> get history => List.unmodifiable(_history);
 
   /// 用户说一句话（或回答 ask），跑到模型停下为止。
-  Stream<BuildEvent> send(String text, {required Future<void> cancelled}) async* {
+  /// [pictures] 是用户附的图（data URL）：跟在这句话里一起发；回答提问时附在回答后面一条。
+  Stream<BuildEvent> send(String text, {required Future<void> cancelled, List<String> pictures = const []}) async* {
     final ask = _pendingAsk;
+    final parts = [for (final url in pictures) ImagePart(url)];
     if (ask != null) {
       _pendingAsk = null;
-      _history.add(ChatMessage.tool(callId: ask, content: '用户回答：$text'));
+      _history.add(
+        ChatMessage.tool(callId: ask, content: '用户回答：$text${parts.isEmpty ? '' : '（另附了 ${parts.length} 张图）'}'),
+      );
+      if (parts.isNotEmpty) _history.add(ChatMessage.attached(parts));
     } else {
-      _history.add(ChatMessage.user(text));
+      _history.add(parts.isEmpty ? ChatMessage.user(text) : ChatMessage.attached([TextPart(text), ...parts]));
     }
     final host = _BuildHost(tools, cancelled);
     try {
@@ -177,6 +193,7 @@ class BuildSession {
         newQuestion: ask == null,
         window: window,
         withReasoning: withReasoning,
+        images: images,
       )) {
         switch (e) {
           case AgentText(:final text):
@@ -185,6 +202,8 @@ class BuildSession {
             yield BuildThinking(text);
           case AgentThoughtEnded() || AgentRoundSkipped():
             break;
+          case AgentRetrying(:final attempt, :final delay):
+            yield BuildRetrying(attempt, delay);
           case StepStarted(:final call):
             yield BuildStepStarted(call.id, call.name, stepTitle(call.name, _args(call.arguments)));
           case StepFinished(:final callId):

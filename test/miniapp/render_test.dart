@@ -79,4 +79,32 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
   }
+
+  testWidgets('应用出错：显示报错，可以复制，给了 onFix 有「修复」', (tester) async {
+    await tester.runAsync(_fonts);
+    tester.view.physicalSize = const Size(390 * 2, 844 * 2);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    String? fixed;
+    await tester.pumpWidget(MaterialApp(
+      theme: rucTheme(Brightness.light),
+      home: RepaintBoundary(
+        key: const ValueKey('shot'),
+        child: MiniAppView(
+          title: '取件码',
+          runtime: File('assets/miniapp/runtime.js').readAsStringSync(),
+          bundle: 'globalThis.App = function () { const list = undefined; return list.filter(Boolean); };',
+          capabilities: (name, args) async => null,
+          onFix: (error) => fixed = error,
+        ),
+      ),
+    ));
+    await _settle(tester);
+    expect(find.text('这个应用出错了'), findsOneWidget);
+    expect(find.text('复制错误信息'), findsOneWidget);
+    await _shot(tester, 'app-error');
+    await tester.tap(find.text('修复'));
+    expect(fixed, contains('filter'));
+    await tester.pumpWidget(const SizedBox());
+  });
 }
