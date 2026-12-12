@@ -28,9 +28,9 @@ class _Caller implements CapabilityCaller {
 }
 
 const _app = '''
-import { on, persisted, history } from 'rucgo';
+import { on, stored, history } from 'rucgo';
 
-export const got = persisted('got', { spent: [] as number[], power: [] as number[] });
+export const got = stored('got', { spent: [] as number[], power: [] as number[] });
 
 on('card.trade', { amount: { max: -1 } }, (t) => {
   got.spent.push(t.amount);

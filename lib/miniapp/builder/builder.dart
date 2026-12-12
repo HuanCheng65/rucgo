@@ -47,6 +47,7 @@ class AppBuilder {
     final docs = {
       'sdk.md': await assets.loadString('assets/miniapp/sdk-index.md'),
       'capabilities.md': capabilityDocs(registry, apps: others.keys),
+      'design.md': await assets.loadString('assets/miniapp/design-guide.md'),
     };
     final types = await TypeChecker.start(
       tsc: await assets.loadString('assets/miniapp/tsc/tsc.js'),

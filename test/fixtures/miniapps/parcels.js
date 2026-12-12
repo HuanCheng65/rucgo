@@ -86,17 +86,16 @@ var __app = (() => {
     hooks: []
   };
   var surface = g.__surface === true;
-  var useState = g.useState;
-  var useMemo = g.useMemo;
-  var useCallback = g.useCallback;
-  var useRef = g.useRef;
-  var useEffect = g.useEffect;
-  var clock = rt.reactive({ minute: 0, hour: 0, day: 0 }).proxy;
-  var clockKeys = { minute: -1, hour: -1, day: -1 };
+  function state(initial, site) {
+    return rt.state(initial, site);
+  }
+  var clock = rt.reactive({ second: 0, minute: 0, hour: 0, day: 0 }).proxy;
+  var clockKeys = { second: -1, minute: -1, hour: -1, day: -1 };
   var clockUsed = /* @__PURE__ */ new Set();
-  var CLOCK_UNITS = ["minute", "hour", "day"];
-  var clockKey = (d, u) => u === "day" ? new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() : Math.floor(+d / (u === "hour" ? 36e5 : 6e4));
-  var clockNext = (d, u) => u === "day" ? new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime() : (clockKey(d, u) + 1) * (u === "hour" ? 36e5 : 6e4);
+  var CLOCK_UNITS = ["second", "minute", "hour", "day"];
+  var UNIT_MS = { second: 1e3, minute: 6e4, hour: 36e5 };
+  var clockKey = (d, u) => u === "day" ? new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() : Math.floor(+d / UNIT_MS[u]);
+  var clockNext = (d, u) => u === "day" ? new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime() : (clockKey(d, u) + 1) * UNIT_MS[u];
   function tickClock() {
     const d = /* @__PURE__ */ new Date();
     for (const u of CLOCK_UNITS) {
@@ -119,9 +118,9 @@ var __app = (() => {
         clockTimer = null;
         clockAt = 0;
         tickClock();
-      }, at - Date.now() + 200);
+      }, at - Date.now() + (at - +d < 2e3 ? 20 : 200));
     }
-    const slow = [...clockUsed].filter((u) => u !== "minute");
+    const slow = [...clockUsed].filter((u) => u === "hour" || u === "day");
     if (!slow.length) return;
     const wake = Math.min(...slow.map((u) => clockNext(d, u)));
     if (wake === wakeAskedAt) return;
@@ -259,45 +258,45 @@ var __app = (() => {
     });
   }
   function chat(options = {}) {
-    const state = rt.reactive({
+    const state2 = rt.reactive({
       messages: [],
       pending: null,
       busy: false
     }).proxy;
     return {
       get messages() {
-        return state.messages;
+        return state2.messages;
       },
       get pending() {
-        return state.pending;
+        return state2.pending;
       },
       get busy() {
-        return state.busy;
+        return state2.busy;
       },
       send(content) {
         return run(async (emit) => {
-          if (state.busy) throw Object.assign(new Error("上一条还没说完"), { code: "limited" });
-          state.busy = true;
-          state.messages.push({ role: "user", content });
+          if (state2.busy) throw Object.assign(new Error("上一条还没说完"), { code: "limited" });
+          state2.busy = true;
+          state2.messages.push({ role: "user", content });
           try {
-            const r = await runOnce({ ...options, messages: toJson(state.messages) }, (e) => {
-              if (e.type === "text") state.pending = e.text;
-              if (e.type === "retry") state.pending = null;
+            const r = await runOnce({ ...options, messages: toJson(state2.messages) }, (e) => {
+              if (e.type === "text") state2.pending = e.text;
+              if (e.type === "retry") state2.pending = null;
               emit(e);
             });
-            state.messages.push({ role: "assistant", content: r.text });
+            state2.messages.push({ role: "assistant", content: r.text });
             return r.text;
           } catch (e) {
-            state.messages.pop();
+            state2.messages.pop();
             throw e;
           } finally {
-            state.pending = null;
-            state.busy = false;
+            state2.pending = null;
+            state2.busy = false;
           }
         });
       },
       reset() {
-        state.messages.splice(0);
+        state2.messages.splice(0);
       }
     };
   }
@@ -351,10 +350,10 @@ var __app = (() => {
   }
   var isObject = (v) => v != null && typeof v === "object" && !Array.isArray(v) && !(v instanceof Date);
   var loading = [];
-  var persistedCells = /* @__PURE__ */ new Map();
-  g.__surfaceSet = (key, json) => persistedCells.get(key)?.(JSON.parse(json));
+  var storedCells = /* @__PURE__ */ new Map();
+  g.__surfaceSet = (key, json) => storedCells.get(key)?.(JSON.parse(json));
   var unsaved = /* @__PURE__ */ new Map();
-  function persisted(key, initial, options = {}) {
+  function stored(key, initial, options = {}) {
     let ready2 = false;
     const save = () => {
       const data = JSON.parse(JSON.stringify(cell.raw));
@@ -374,7 +373,7 @@ var __app = (() => {
       if (isObject(initial) && isObject(value)) value = { ...structuredCopy(initial), ...value };
       cell.replace(value);
     };
-    persistedCells.set(key, apply);
+    storedCells.set(key, apply);
     const promise = store.get(key).then(
       (saved) => {
         ready2 = true;
@@ -388,9 +387,6 @@ var __app = (() => {
     loading.push(promise);
     return cell.proxy;
   }
-  function shared(initial) {
-    return rt.reactive(initial).proxy;
-  }
   function structuredCopy(v) {
     if (v instanceof Date) return new Date(v);
     if (Array.isArray(v)) return v.map(structuredCopy);
@@ -402,7 +398,7 @@ var __app = (() => {
     return v;
   }
   var smsListeners = [];
-  var smsState = shared({ error: null });
+  var smsState = rt.reactive({ error: null }).proxy;
   var smsStarted = false;
   var sms = {
     /**
@@ -421,7 +417,7 @@ var __app = (() => {
       (list) => list.map((m) => ({ ...m, at: new Date(m.at) }))
     )
   };
-  var seenSms = persisted("$sms", {});
+  var seenSms = stored("$sms", {});
   var scanning = false;
   rt.onWake(() => smsStarted = false);
   async function scanSms() {
@@ -458,7 +454,7 @@ var __app = (() => {
     repair: "repair.tickets.events@1"
   };
   var eventListeners = [];
-  var eventCursors = persisted("$events", {});
+  var eventCursors = stored("$events", {});
   var eventsStarted = false;
   var eventsScanning = false;
   rt.onWake(() => eventsStarted = false);
@@ -514,7 +510,7 @@ var __app = (() => {
   var notificationsDirty = true;
   var current = {};
   var pendingActions = [];
-  var sentNotifications = persisted("$notify", {});
+  var sentNotifications = stored("$notify", {});
   function notifications(fn) {
     notificationsFn = fn;
     notificationsDirty = true;
@@ -557,7 +553,7 @@ var __app = (() => {
     for (const [id, sig] of Object.entries(next)) if (sentNotifications[id] !== sig) sentNotifications[id] = sig;
   }
   var everyJobs = [];
-  var lastRun = persisted("$every", {});
+  var lastRun = stored("$every", {});
   var runningJobs = /* @__PURE__ */ new Set();
   async function runJob(i) {
     if (runningJobs.has(i)) return;
@@ -581,7 +577,7 @@ var __app = (() => {
   var tileFn = null;
   var tileDirty = true;
   var tileButtons = {};
-  var publishedTile = persisted("$tile", { sig: "" });
+  var publishedTile = stored("$tile", { sig: "" });
   function tile(fn) {
     tileFn = fn;
     declarations.tile = true;
@@ -592,8 +588,7 @@ var __app = (() => {
     if (Array.isArray(el)) return el.flatMap((x) => expand(x, buttons));
     if (typeof el === "string" || typeof el === "number") return [{ t: "Text", p: { text: String(el) }, c: [] }];
     if (typeof el.type === "function") {
-      const props = el.children.length ? { ...el.props, children: el.children } : el.props;
-      return expand(el.type(props), buttons);
+      return expand(el.type(rt.propsOf(el)), buttons);
     }
     const p = {};
     for (const [k, v] of Object.entries(el.props ?? {})) {
@@ -656,7 +651,7 @@ var __app = (() => {
   }
   var toJson = (v) => JSON.parse(JSON.stringify(v ?? null));
   var viewsDirty = true;
-  var publishedViews = persisted("$views", { sig: "" });
+  var publishedViews = stored("$views", { sig: "" });
   function reconcileViews() {
     if (!viewsDirty || rt.suspended()) return;
     const views = Object.entries(exported()).filter(([, v]) => v.kind === "view");
@@ -706,10 +701,7 @@ var __app = (() => {
     if (el == null || el === false || el === true) return [];
     if (Array.isArray(el)) return el.flatMap((x) => expandWrap(x, handlers));
     if (typeof el === "string" || typeof el === "number") return [{ t: "Text", p: { text: String(el) }, c: [] }];
-    if (typeof el.type === "function") {
-      const props = el.children.length ? { ...el.props, children: el.children } : el.props;
-      return expandWrap(el.type(props), handlers);
-    }
+    if (typeof el.type === "function") return expandWrap(el.type(rt.propsOf(el)), handlers);
     const p = {};
     for (const [k, v] of Object.entries(el.props ?? {})) {
       if (k === "children" || v === void 0) continue;
@@ -829,7 +821,7 @@ var __app = (() => {
   var { h, Fragment } = globalThis;
   var native = (name) => name;
   var press = ({ to, ...p }) => to ? { ...p, onPress: () => open(to) } : p;
-  var refresh = shared({ pending: 0 });
+  var refresh = state({ pending: 0 });
   function Page({ actions, children, onRefresh, ...props }) {
     const pull = onRefresh && (() => {
       refresh.pending++;
@@ -842,10 +834,16 @@ var __app = (() => {
     if (kids.length === 0) return empty ? h("Message", { kind: "empty", text: empty }) : null;
     return h("Section", { ...props, onMove: onMove && (([from, to]) => onMove(from, to)) }, kids);
   }
-  function Row({ meta, expanded, children, ...props }) {
-    const row = h("Row", { ...press(props), meta: Array.isArray(meta) ? meta.filter(Boolean).join("  ") || void 0 : meta });
-    const kids = [].concat(children ?? []).flat(Infinity);
-    if (!expanded || kids.length === 0) return row;
+  function Row(props) {
+    const p = {};
+    for (const k in props) if (k !== "meta" && k !== "expanded" && k !== "children" && k !== "to") p[k] = props[k];
+    const { meta, to } = props;
+    if (to) p.onPress = () => open(to);
+    if (meta !== void 0) p.meta = Array.isArray(meta) ? meta.filter(Boolean).join("  ") || void 0 : meta;
+    const row = h("Row", p);
+    if (!props.expanded) return row;
+    const kids = [].concat(props.children ?? []).flat(Infinity);
+    if (kids.length === 0) return row;
     const actions = kids.map((c) => c && c.type === Button && c.props.flex === void 0 ? { ...c, props: { ...c.props, flex: 1 } } : c);
     return h("Stack", { gap: "s" }, row, h("Stack", { dir: "row", gap: "s", pad: "m" }, actions));
   }
@@ -949,8 +947,19 @@ var __app = (() => {
   }
 
   // examples/parcels/App.tsx
-  var parcels = persisted("parcels", []);
-  var settings = persisted("settings", { remindAt: "18:00" });
+  var __LZ0 = ["text"];
+  var __LZ1 = ["text"];
+  var __LZ2 = ["title", "meta"];
+  var __LZ3 = ["text"];
+  var __LZ4 = ["text"];
+  var __LZ5 = ["text"];
+  var __LZ6 = ["value"];
+  var __LZ7 = ["title", "meta"];
+  var __LZ8 = ["title", "meta"];
+  var __LZ9 = ["placeholder"];
+  var __LZ10 = ["value"];
+  var parcels = stored("parcels", []);
+  var settings = stored("settings", { remindAt: "18:00" });
   var stale = (p) => p.deadline ? days.since(p.deadline) > 1 : days.since(p.arrivedAt) > 7;
   var pending = () => parcels.filter((p) => p.status === "todo" && !stale(p)).sort(by((p) => p.deadline));
   var history = () => parcels.filter((p) => !pending().includes(p)).sort(by((p) => -(p.doneAt ?? p.arrivedAt)));
@@ -1009,7 +1018,7 @@ var __app = (() => {
   tile(({ w, h: h2 }) => {
     const [first, ...rest] = pending();
     if (!first) return /* @__PURE__ */ __h(Tile, null, /* @__PURE__ */ __h(Text, { role: "bodySmall", tone: "secondary", text: "暂无待取快递" }));
-    return /* @__PURE__ */ __h(Tile, { level: dueToday(first) ? "attention" : "calm" }, w === 1 ? /* @__PURE__ */ __h(Stat, { label: "待取", value: pending().length }) : /* @__PURE__ */ __h(Stack, { dir: w >= 4 ? "row" : "column", gap: "m" }, /* @__PURE__ */ __h(Stack, { flex: 1 }, /* @__PURE__ */ __h(Text, { role: "labelMedium", text: days.due(first.deadline) ?? "待取" }), /* @__PURE__ */ __h(Text, { role: "displaySmall", numeric: true, fit: true, text: first.code }), /* @__PURE__ */ __h(Text, { role: "bodySmall", tone: "secondary", text: first.station })), h2 >= 2 && /* @__PURE__ */ __h(List, { items: rest, flex: 1, more: (n) => `另有 ${n} 件` }, (p) => /* @__PURE__ */ __h(Line, { title: p.code, meta: p.station }))));
+    return /* @__PURE__ */ __h(Tile, { level: dueToday(first) ? "attention" : "calm" }, w === 1 ? /* @__PURE__ */ __h(Stat, { label: "待取", value: pending().length }) : /* @__PURE__ */ __h(Stack, { dir: w >= 4 ? "row" : "column", gap: "m" }, /* @__PURE__ */ __h(Stack, { flex: 1 }, /* @__PURE__ */ __h(Text, { role: "labelMedium", text: days.due(first.deadline) ?? "待取" }), /* @__PURE__ */ __h(Text, { $lazy: __LZ0, role: "displaySmall", numeric: true, fit: true, text: __lazy(first, "code") }), /* @__PURE__ */ __h(Text, { $lazy: __LZ1, role: "bodySmall", tone: "secondary", text: __lazy(first, "station") })), h2 >= 2 && /* @__PURE__ */ __h(List, { items: rest, flex: 1, more: (n) => `另有 ${n} 件` }, (p) => /* @__PURE__ */ __h(Line, { $lazy: __LZ2, title: __lazy(p, "code"), meta: __lazy(p, "station") }))));
   });
   var waiting2 = view(
     () => pending().map(({ code, station, deadline }) => ({ code, station, deadline })),
@@ -1023,55 +1032,56 @@ var __app = (() => {
     (code) => parcels.filter((p) => p.status === "todo" && p.code === code).forEach(pick)
   );
   function Home() {
-    const [tab, setTab] = useState("todo");
-    const [copied, setCopied] = useState(null);
-    const [hint, setHint] = useState(null);
+    const ui = state({ tab: "todo", copied: null, hint: null }, "App.tsx:138:14");
     const todo = pending();
     const [first, ...rest] = todo;
-    const paste = (text) => {
+    const paste = __memo("App.tsx:0", [ui], (text) => {
       const r = parseSms(text);
-      setHint(r?.kind === "arrived" ? null : "未识别到取件码");
+      ui.hint = r?.kind === "arrived" ? null : "未识别到取件码";
       add(r, `p${Date.now()}`);
-    };
-    const copy = (code) => {
+    });
+    const copy = __memo("App.tsx:1", [ui], (code) => {
       clipboard.write(code);
-      setCopied(code);
-    };
-    const dueTone = (p) => p.deadline && days.from(p.deadline) <= 0 ? "warning" : "tertiary";
-    return /* @__PURE__ */ __h(Page, { title: "取快递", actions: [{ icon: "settings", label: "设置", to: Settings }] }, first && /* @__PURE__ */ __h(Box, { bg: "accent", radius: "card", pad: "l", onPress: () => copy(first.code) }, /* @__PURE__ */ __h(Stack, { dir: "row", justify: "between" }, /* @__PURE__ */ __h(Text, { role: "labelMedium", text: days.due(first.deadline) ?? "待取" }), /* @__PURE__ */ __h(Text, { role: "labelMedium", text: copied === first.code ? "已复制" : null })), /* @__PURE__ */ __h(Text, { role: "displaySmall", numeric: true, text: first.code }), /* @__PURE__ */ __h(Text, { role: "bodySmall", text: first.station })), /* @__PURE__ */ __h(
+      ui.copied = code;
+    });
+    const dueTone = __memo("App.tsx:2", [], (p) => p.deadline && days.from(p.deadline) <= 0 ? "warning" : "tertiary");
+    return /* @__PURE__ */ __h(Page, { title: "取快递", actions: [{ icon: "settings", label: "设置", to: Settings }] }, first && /* @__PURE__ */ __h(Box, { bg: "accent", radius: "card", pad: "l", onPress: __memo("App.tsx:3", [copy, first], () => copy(first.code)) }, /* @__PURE__ */ __h(Stack, { dir: "row", justify: "between" }, /* @__PURE__ */ __h(Text, { role: "labelMedium", text: days.due(first.deadline) ?? "待取" }), /* @__PURE__ */ __h(Text, { $lazy: __LZ3, role: "labelMedium", text: __lazy(() => ui.copied === first.code ? "已复制" : null) })), /* @__PURE__ */ __h(Text, { $lazy: __LZ4, role: "displaySmall", numeric: true, text: __lazy(first, "code") }), /* @__PURE__ */ __h(Text, { $lazy: __LZ5, role: "bodySmall", text: __lazy(first, "station") })), /* @__PURE__ */ __h(
       Chips,
       {
-        value: tab,
-        onChange: setTab,
+        $lazy: __LZ6,
+        value: __lazy(ui, "tab"),
+        onChange: __memo("App.tsx:4", [ui], (v) => ui.tab = v),
         options: { todo: todo.length ? `待取 ${todo.length}` : "待取", history: "历史" }
       }
-    ), tab === "todo" ? /* @__PURE__ */ __h(Section, { empty: first ? void 0 : "暂无待取快递" }, rest.map((p) => /* @__PURE__ */ __h(
+    ), ui.tab === "todo" ? /* @__PURE__ */ __h(Section, { empty: first ? void 0 : "暂无待取快递" }, rest.map(__memo("App.tsx:7", [dueTone, copy], (p) => /* @__PURE__ */ __h(
       Row,
       {
+        $lazy: __LZ7,
         key: p.id,
-        title: p.code,
-        meta: p.station,
+        title: __lazy(p, "code"),
+        meta: __lazy(p, "station"),
         value: days.due(p.deadline) ?? void 0,
         valueTone: dueTone(p),
-        onPress: () => copy(p.code),
-        swipe: [{ label: "已取", icon: "check", tone: "positive", onPress: () => pick(p) }]
+        onPress: __memo("App.tsx:5", [copy, p], () => copy(p.code)),
+        swipe: [{ label: "已取", icon: "check", tone: "positive", onPress: __memo("App.tsx:6", [p], () => pick(p)) }]
       }
-    ))) : /* @__PURE__ */ __h(Section, { empty: "暂无记录" }, history().slice(0, 30).map((p) => /* @__PURE__ */ __h(
+    )))) : /* @__PURE__ */ __h(Section, { empty: "暂无记录" }, history().slice(0, 30).map(__memo("App.tsx:11", [copy], (p) => /* @__PURE__ */ __h(
       Row,
       {
+        $lazy: __LZ8,
         key: p.id,
-        title: p.code,
-        meta: [p.station, p.status === "done" ? "已取" : "未标记已取"],
-        onPress: () => copy(p.code),
+        title: __lazy(p, "code"),
+        meta: __lazy(() => [p.station, p.status === "done" ? "已取" : "未标记已取"]),
+        onPress: __memo("App.tsx:8", [copy, p], () => copy(p.code)),
         swipe: [
-          { label: "移回待取", tone: "secondary", onPress: () => putBack(p) },
-          { label: "删除", icon: "delete", tone: "accent", onPress: () => remove(p) }
+          { label: "移回待取", tone: "secondary", onPress: __memo("App.tsx:9", [p], () => putBack(p)) },
+          { label: "删除", icon: "delete", tone: "accent", onPress: __memo("App.tsx:10", [p], () => remove(p)) }
         ]
       }
-    ))), sms.error === "declined" && /* @__PURE__ */ __h(Message, { kind: "error", text: "未获得短信权限", detail: "可将取件短信粘贴到下方。" }), sms.error === "not_available" && /* @__PURE__ */ __h(Message, { kind: "empty", text: "此设备不支持读取短信" }), /* @__PURE__ */ __h(Section, null, /* @__PURE__ */ __h(Field, { label: "粘贴短信", type: "text", placeholder: hint ?? "取件短信", onSubmit: paste })));
+    )))), sms.error === "declined" && /* @__PURE__ */ __h(Message, { kind: "error", text: "未获得短信权限", detail: "可将取件短信粘贴到下方。" }), sms.error === "not_available" && /* @__PURE__ */ __h(Message, { kind: "empty", text: "此设备不支持读取短信" }), /* @__PURE__ */ __h(Section, null, /* @__PURE__ */ __h(Field, { $lazy: __LZ9, label: "粘贴短信", type: "text", placeholder: __lazy(() => ui.hint ?? "取件短信"), onSubmit: paste })));
   }
   function Settings() {
-    return /* @__PURE__ */ __h(Page, { title: "设置" }, /* @__PURE__ */ __h(Section, null, /* @__PURE__ */ __h(Field, { label: "截止当天提醒时间", type: "time", value: settings.remindAt, onChange: (v) => settings.remindAt = v })));
+    return /* @__PURE__ */ __h(Page, { title: "设置" }, /* @__PURE__ */ __h(Section, null, /* @__PURE__ */ __h(Field, { $lazy: __LZ10, label: "截止当天提醒时间", type: "time", value: __lazy(settings, "remindAt"), onChange: __memo("App.tsx:12", [], (v) => settings.remindAt = v) })));
   }
   return __toCommonJS(App_exports);
 })();

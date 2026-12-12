@@ -1,16 +1,16 @@
 // 研讨间：成长空间某间房的某个时段有空位时通知，点通知上的「预约」确认后预约。
 // 每 15 分钟去办事大厅看一次（App 没开着也看）；选时段时有空位的可以直接预约。
 import {
-  persisted, shared, channels, notifications, tile, every, runNow, view, s, spaces, open, back, openPage,
-  useState, useEffect, useLoad, errorMessage, type Room, type Slot, type CapabilityError,
+  stored, state, resource, effect, channels, notifications, tile, every, runNow, view, s, spaces, open, back, openPage,
+  errorMessage, type Room, type Slot, type CapabilityError,
 } from 'rucgo';
 import { Page, Section, Row, Chips, Message, Button, Stack, Text, Tile, Stat, List, Line, Loaded } from 'rucgo/ui';
 import { allFree, contiguous, dayLabel, over, queries, ymd, type Watch } from './watch.ts';
 
 // ---------------------------------------------------------------- 数据
 
-const watches = persisted<Watch[]>('watches', []);
-const status = shared({ error: null as string | null, checkedAt: null as Date | null, note: null as string | null });
+const watches = stored<Watch[]>('watches', []);
+const status = state({ error: null as string | null, checkedAt: null as Date | null, note: null as string | null });
 
 const active = () => watches.filter((w) => w.state !== 'booked' && !over(w));
 const booked = () => watches.filter((w) => w.state === 'booked' && !over(w));
@@ -106,11 +106,11 @@ export const watching = view(
 // ---------------------------------------------------------------- 页面
 
 export default function Home() {
-  const mine = useLoad(() => spaces.mine());
+  const mine = resource(() => spaces.mine());
   // 打开就看一眼，不等下一次定时。
-  useEffect(() => {
+  effect(() => {
     runNow();
-  }, []);
+  });
   const list = active();
   // 学校那边的预约里，已经作为「约到的」列出来的不重复列。
   const upcoming = (mine.data ?? []).filter(
@@ -155,11 +155,12 @@ export default function Home() {
 const DISCUSSION = '小型研讨室';
 
 function Rooms() {
-  const rooms = useLoad(() => spaces.rooms());
-  const [kind, setKind] = useState('discussion');
+  const rooms = resource(() => spaces.rooms());
+  const filter = state({ kind: 'discussion' });
+  const kind = filter.kind;
   return (
     <Page title="选择房间" onRefresh={rooms.reload}>
-      <Chips value={kind} onChange={setKind} options={{ discussion: '研讨室', all: '全部' }} />
+      <Chips value={kind} onChange={(v) => (filter.kind = v)} options={{ discussion: '研讨室', all: '全部' }} />
       <Loaded value={rooms}>
         {(all) => {
           const shown = all.filter((r) => kind === 'all' || r.category === DISCUSSION);
@@ -178,7 +179,7 @@ function Rooms() {
 }
 
 function Times({ room }: { room: Room }) {
-  const slots = useLoad(() => spaces.slots(room.id, { days: 7 }));
+  const slots = resource(() => spaces.slots(room.id, { days: 7 }));
   return (
     <Page title={room.name} onRefresh={slots.reload}>
       <Loaded value={slots}>{(list) => <Pick room={room} slots={list} reload={slots.reload} />}</Loaded>
@@ -187,13 +188,12 @@ function Times({ room }: { room: Room }) {
 }
 
 function Pick({ room, slots, reload }: { room: Room; slots: Slot[]; reload: () => void }) {
-  const [pickedDate, setDate] = useState<string | null>(null);
-  const [picked, setPicked] = useState<number[]>([]);
-  const [busy, setBusy] = useState(false);
+  const ui = state({ date: null as string | null, picked: [] as number[], busy: false });
+  const { picked } = ui;
 
   const dates = [...new Set(slots.filter((s) => !over(s)).map((s) => s.date))];
   // 没选过日期时停在第一个还有时段的那天。
-  const date = pickedDate && dates.includes(pickedDate) ? pickedDate : dates[0] ?? ymd(new Date());
+  const date = ui.date && dates.includes(ui.date) ? ui.date : dates[0] ?? ymd(new Date());
   const day = slots.filter((s) => s.date === date && !over(s));
   const chosen = day.filter((s) => picked.includes(s.time));
   const ok = chosen.length > 0 && contiguous(chosen, day);
@@ -209,10 +209,10 @@ function Pick({ room, slots, reload }: { room: Room; slots: Slot[]; reload: () =
     end: chosen[chosen.length - 1].end,
     state: free ? 'free' : 'waiting',
   });
-  const toggle = (t: number) => setPicked((p) => (p.includes(t) ? p.filter((x) => x !== t) : [...p, t]));
+  const toggle = (t: number) => (ui.picked = picked.includes(t) ? picked.filter((x) => x !== t) : [...picked, t]);
   const pickDate = (d: string) => {
-    setDate(d);
-    setPicked([]);
+    ui.date = d;
+    ui.picked = [];
   };
   const watch = () => {
     watches.push(draft());
@@ -222,16 +222,16 @@ function Pick({ room, slots, reload }: { room: Room; slots: Slot[]; reload: () =
   const bookNow = async () => {
     const w = draft();
     watches.push(w);
-    setBusy(true);
+    ui.busy = true;
     await book(w);
-    setBusy(false);
+    ui.busy = false;
     if (w.state === 'booked') {
       back();
       back();
     } else {
       // 没约成（取消了，或刚被人约走）：不留这条，重新读时段。
       remove(w);
-      setPicked([]);
+      ui.picked = [];
       reload();
     }
   };
@@ -250,7 +250,7 @@ function Pick({ room, slots, reload }: { room: Room; slots: Slot[]; reload: () =
       {ok && (
         <Stack gap="s">
           {free ? (
-            <Button primary busy={busy} onPress={bookNow}>预约</Button>
+            <Button primary busy={ui.busy} onPress={bookNow}>预约</Button>
           ) : (
             <Button primary onPress={watch}>有空位时提醒</Button>
           )}

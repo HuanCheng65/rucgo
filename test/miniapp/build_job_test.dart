@@ -50,10 +50,10 @@ class _NoNotify implements CallerNotifier {
 }
 
 const _app = '''
-import { persisted } from 'rucgo';
+import { stored } from 'rucgo';
 import { Page, Section, Row, Button } from 'rucgo/ui';
 
-const counter = persisted('counter', { n: 0 });
+const counter = stored('counter', { n: 0 });
 
 export default function Home() {
   return (

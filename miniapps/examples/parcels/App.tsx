@@ -1,7 +1,7 @@
 // 取快递：读取件短信，新到的发一条通知，到期当天提醒。
 // 取完一般不会再来短信，所以「已取」靠人点（通知上就有按钮）；忘了点的，过截止一天、
 // 或没写截止放了 7 天，算进历史。
-import { persisted, sms, channels, notifications, tile, view, action, s, clipboard, days, by, useState } from 'rucgo';
+import { stored, state, sms, channels, notifications, tile, view, action, s, clipboard, days, by } from 'rucgo';
 import { Page, Section, Row, Chips, Message, Field, Box, Stack, Text, Tile, Stat, List, Line } from 'rucgo/ui';
 import { parseSms, KEYWORDS, type Parsed } from './parse.ts';
 
@@ -18,8 +18,8 @@ interface Parcel {
   doneAt?: Date;
 }
 
-const parcels = persisted<Parcel[]>('parcels', []);
-const settings = persisted('settings', { remindAt: '18:00' });
+const parcels = stored<Parcel[]>('parcels', []);
+const settings = stored('settings', { remindAt: '18:00' });
 
 const stale = (p: Parcel) => (p.deadline ? days.since(p.deadline) > 1 : days.since(p.arrivedAt) > 7);
 const pending = () => parcels.filter((p) => p.status === 'todo' && !stale(p)).sort(by((p) => p.deadline));
@@ -135,20 +135,18 @@ export const markPicked = action({ describe: '将快递标为已取', input: s.s
 // ---------------------------------------------------------------- 页面
 
 export default function Home() {
-  const [tab, setTab] = useState('todo');
-  const [copied, setCopied] = useState<string | null>(null);
-  const [hint, setHint] = useState<string | null>(null);
+  const ui = state({ tab: 'todo', copied: null as string | null, hint: null as string | null });
   const todo = pending();
   const [first, ...rest] = todo;
 
   const paste = (text: string) => {
     const r = parseSms(text);
-    setHint(r?.kind === 'arrived' ? null : '未识别到取件码');
+    ui.hint = r?.kind === 'arrived' ? null : '未识别到取件码';
     add(r, `p${Date.now()}`);
   };
   const copy = (code: string) => {
     clipboard.write(code);
-    setCopied(code);
+    ui.copied = code;
   };
   // 今天截止的用提醒色。
   const dueTone = (p: Parcel) => (p.deadline && days.from(p.deadline) <= 0 ? 'warning' : 'tertiary');
@@ -159,15 +157,15 @@ export default function Home() {
         <Box bg="accent" radius="card" pad="l" onPress={() => copy(first.code)}>
           <Stack dir="row" justify="between">
             <Text role="labelMedium" text={days.due(first.deadline) ?? '待取'} />
-            <Text role="labelMedium" text={copied === first.code ? '已复制' : null} />
+            <Text role="labelMedium" text={ui.copied === first.code ? '已复制' : null} />
           </Stack>
           <Text role="displaySmall" numeric text={first.code} />
           <Text role="bodySmall" text={first.station} />
         </Box>
       )}
-      <Chips value={tab} onChange={setTab}
+      <Chips value={ui.tab} onChange={(v) => (ui.tab = v)}
         options={{ todo: todo.length ? `待取 ${todo.length}` : '待取', history: '历史' }} />
-      {tab === 'todo' ? (
+      {ui.tab === 'todo' ? (
         <Section empty={first ? undefined : '暂无待取快递'}>
           {rest.map((p) => (
             <Row key={p.id} title={p.code} meta={p.station} value={days.due(p.deadline) ?? undefined}
@@ -190,7 +188,7 @@ export default function Home() {
       {sms.error === 'declined' && <Message kind="error" text="未获得短信权限" detail="可将取件短信粘贴到下方。" />}
       {sms.error === 'not_available' && <Message kind="empty" text="此设备不支持读取短信" />}
       <Section>
-        <Field label="粘贴短信" type="text" placeholder={hint ?? '取件短信'} onSubmit={paste} />
+        <Field label="粘贴短信" type="text" placeholder={ui.hint ?? '取件短信'} onSubmit={paste} />
       </Section>
     </Page>
   );

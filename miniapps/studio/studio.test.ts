@@ -71,8 +71,8 @@ test('bash 常用命令与改动回报', async () => {
   const ls = await exec('ls');
   assert.equal(ls.exitCode, 0);
   assert.match(ls.stdout, /App\.tsx/);
-  const grep = await exec("grep -n 'persisted(' App.tsx | head -3");
-  assert.match(grep.stdout, /persisted/);
+  const grep = await exec("grep -n 'stored(' App.tsx | head -3");
+  assert.match(grep.stdout, /stored/);
   const edit = await exec("sed -i 's/取快递/拿快递/' app.json && echo '// x' > note.ts && rm parse.test.ts");
   assert.equal(edit.exitCode, 0);
   assert.deepEqual(Object.keys(edit.changed).sort(), ['app.json', 'note.ts', 'parse.test.ts']);

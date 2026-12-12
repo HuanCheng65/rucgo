@@ -102,7 +102,7 @@ void main() {
     expect((tmp.exitCode, tmp.stdout.trim()), (0, 'hi'));
 
     sw.reset();
-    final grep = await s.exec("grep -c 'persisted' App.tsx");
+    final grep = await s.exec("grep -c 'stored' App.tsx");
     // ignore: avoid_print
     print('grep 一次 ${sw.elapsedMilliseconds} ms');
     expect(int.parse(grep.stdout.trim()), greaterThan(0));
@@ -229,9 +229,9 @@ export default function App() {
     final bad = await open({
       'app.json': '{"id": "demo", "name": "演示", "icon": "star", "description": "演示", "scopes": ["store"]}',
       'App.tsx': '''
-import { persisted, wrap } from 'rucgo';
+import { stored, wrap } from 'rucgo';
 import { Page, Badge } from 'rucgo/ui';
-const seen = persisted('seen', { n: 0 });
+const seen = stored('seen', { n: 0 });
 wrap('timetable.block@1', (lesson, Original) => {
   seen.n++;
   return <Badge text={lesson.room.slice(0, 2).toUpperCase().trim() || (null as any).x} />;

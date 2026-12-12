@@ -36,17 +36,16 @@ var __app = (() => {
     hooks: []
   };
   var surface = g.__surface === true;
-  var useState = g.useState;
-  var useMemo = g.useMemo;
-  var useCallback = g.useCallback;
-  var useRef = g.useRef;
-  var useEffect = g.useEffect;
-  var clock = rt.reactive({ minute: 0, hour: 0, day: 0 }).proxy;
-  var clockKeys = { minute: -1, hour: -1, day: -1 };
+  function state(initial, site) {
+    return rt.state(initial, site);
+  }
+  var clock = rt.reactive({ second: 0, minute: 0, hour: 0, day: 0 }).proxy;
+  var clockKeys = { second: -1, minute: -1, hour: -1, day: -1 };
   var clockUsed = /* @__PURE__ */ new Set();
-  var CLOCK_UNITS = ["minute", "hour", "day"];
-  var clockKey = (d, u) => u === "day" ? new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() : Math.floor(+d / (u === "hour" ? 36e5 : 6e4));
-  var clockNext = (d, u) => u === "day" ? new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime() : (clockKey(d, u) + 1) * (u === "hour" ? 36e5 : 6e4);
+  var CLOCK_UNITS = ["second", "minute", "hour", "day"];
+  var UNIT_MS = { second: 1e3, minute: 6e4, hour: 36e5 };
+  var clockKey = (d, u) => u === "day" ? new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() : Math.floor(+d / UNIT_MS[u]);
+  var clockNext = (d, u) => u === "day" ? new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime() : (clockKey(d, u) + 1) * UNIT_MS[u];
   function tickClock() {
     const d = /* @__PURE__ */ new Date();
     for (const u of CLOCK_UNITS) {
@@ -69,9 +68,9 @@ var __app = (() => {
         clockTimer = null;
         clockAt = 0;
         tickClock();
-      }, at - Date.now() + 200);
+      }, at - Date.now() + (at - +d < 2e3 ? 20 : 200));
     }
-    const slow = [...clockUsed].filter((u) => u !== "minute");
+    const slow = [...clockUsed].filter((u) => u === "hour" || u === "day");
     if (!slow.length) return;
     const wake = Math.min(...slow.map((u) => clockNext(d, u)));
     if (wake === wakeAskedAt) return;
@@ -206,45 +205,45 @@ var __app = (() => {
     });
   }
   function chat(options = {}) {
-    const state = rt.reactive({
+    const state2 = rt.reactive({
       messages: [],
       pending: null,
       busy: false
     }).proxy;
     return {
       get messages() {
-        return state.messages;
+        return state2.messages;
       },
       get pending() {
-        return state.pending;
+        return state2.pending;
       },
       get busy() {
-        return state.busy;
+        return state2.busy;
       },
       send(content) {
         return run(async (emit) => {
-          if (state.busy) throw Object.assign(new Error("上一条还没说完"), { code: "limited" });
-          state.busy = true;
-          state.messages.push({ role: "user", content });
+          if (state2.busy) throw Object.assign(new Error("上一条还没说完"), { code: "limited" });
+          state2.busy = true;
+          state2.messages.push({ role: "user", content });
           try {
-            const r = await runOnce({ ...options, messages: toJson(state.messages) }, (e) => {
-              if (e.type === "text") state.pending = e.text;
-              if (e.type === "retry") state.pending = null;
+            const r = await runOnce({ ...options, messages: toJson(state2.messages) }, (e) => {
+              if (e.type === "text") state2.pending = e.text;
+              if (e.type === "retry") state2.pending = null;
               emit(e);
             });
-            state.messages.push({ role: "assistant", content: r.text });
+            state2.messages.push({ role: "assistant", content: r.text });
             return r.text;
           } catch (e) {
-            state.messages.pop();
+            state2.messages.pop();
             throw e;
           } finally {
-            state.pending = null;
-            state.busy = false;
+            state2.pending = null;
+            state2.busy = false;
           }
         });
       },
       reset() {
-        state.messages.splice(0);
+        state2.messages.splice(0);
       }
     };
   }
@@ -272,10 +271,10 @@ var __app = (() => {
   }
   var isObject = (v) => v != null && typeof v === "object" && !Array.isArray(v) && !(v instanceof Date);
   var loading = [];
-  var persistedCells = /* @__PURE__ */ new Map();
-  g.__surfaceSet = (key, json) => persistedCells.get(key)?.(JSON.parse(json));
+  var storedCells = /* @__PURE__ */ new Map();
+  g.__surfaceSet = (key, json) => storedCells.get(key)?.(JSON.parse(json));
   var unsaved = /* @__PURE__ */ new Map();
-  function persisted(key, initial, options = {}) {
+  function stored(key, initial, options = {}) {
     let ready2 = false;
     const save = () => {
       const data = JSON.parse(JSON.stringify(cell.raw));
@@ -295,7 +294,7 @@ var __app = (() => {
       if (isObject(initial) && isObject(value)) value = { ...structuredCopy(initial), ...value };
       cell.replace(value);
     };
-    persistedCells.set(key, apply);
+    storedCells.set(key, apply);
     const promise = store.get(key).then(
       (saved) => {
         ready2 = true;
@@ -309,9 +308,6 @@ var __app = (() => {
     loading.push(promise);
     return cell.proxy;
   }
-  function shared(initial) {
-    return rt.reactive(initial).proxy;
-  }
   function structuredCopy(v) {
     if (v instanceof Date) return new Date(v);
     if (Array.isArray(v)) return v.map(structuredCopy);
@@ -323,7 +319,7 @@ var __app = (() => {
     return v;
   }
   var smsListeners = [];
-  var smsState = shared({ error: null });
+  var smsState = rt.reactive({ error: null }).proxy;
   var smsStarted = false;
   var sms = {
     /**
@@ -342,7 +338,7 @@ var __app = (() => {
       (list) => list.map((m) => ({ ...m, at: new Date(m.at) }))
     )
   };
-  var seenSms = persisted("$sms", {});
+  var seenSms = stored("$sms", {});
   var scanning = false;
   rt.onWake(() => smsStarted = false);
   async function scanSms() {
@@ -379,7 +375,7 @@ var __app = (() => {
     repair: "repair.tickets.events@1"
   };
   var eventListeners = [];
-  var eventCursors = persisted("$events", {});
+  var eventCursors = stored("$events", {});
   var eventsStarted = false;
   var eventsScanning = false;
   rt.onWake(() => eventsStarted = false);
@@ -431,7 +427,7 @@ var __app = (() => {
   var notificationsDirty = true;
   var current = {};
   var pendingActions = [];
-  var sentNotifications = persisted("$notify", {});
+  var sentNotifications = stored("$notify", {});
   var signature = (n) => JSON.stringify([n.title, n.body ?? "", !!n.pinned, n.at ? +n.at : 0, (n.actions ?? []).map((a) => [a.label, !!a.open]), n.channel ?? ""]);
   function reconcile() {
     if (!notificationsFn || !notificationsDirty || rt.suspended()) return;
@@ -470,7 +466,7 @@ var __app = (() => {
     for (const [id, sig] of Object.entries(next)) if (sentNotifications[id] !== sig) sentNotifications[id] = sig;
   }
   var everyJobs = [];
-  var lastRun = persisted("$every", {});
+  var lastRun = stored("$every", {});
   var runningJobs = /* @__PURE__ */ new Set();
   async function runJob(i) {
     if (runningJobs.has(i)) return;
@@ -494,14 +490,13 @@ var __app = (() => {
   var tileFn = null;
   var tileDirty = true;
   var tileButtons = {};
-  var publishedTile = persisted("$tile", { sig: "" });
+  var publishedTile = stored("$tile", { sig: "" });
   function expand(el, buttons) {
     if (el == null || el === false || el === true) return [];
     if (Array.isArray(el)) return el.flatMap((x) => expand(x, buttons));
     if (typeof el === "string" || typeof el === "number") return [{ t: "Text", p: { text: String(el) }, c: [] }];
     if (typeof el.type === "function") {
-      const props = el.children.length ? { ...el.props, children: el.children } : el.props;
-      return expand(el.type(props), buttons);
+      return expand(el.type(rt.propsOf(el)), buttons);
     }
     const p = {};
     for (const [k, v] of Object.entries(el.props ?? {})) {
@@ -557,7 +552,7 @@ var __app = (() => {
   }
   var toJson = (v) => JSON.parse(JSON.stringify(v ?? null));
   var viewsDirty = true;
-  var publishedViews = persisted("$views", { sig: "" });
+  var publishedViews = stored("$views", { sig: "" });
   function reconcileViews() {
     if (!viewsDirty || rt.suspended()) return;
     const views = Object.entries(exported()).filter(([, v]) => v.kind === "view");
@@ -612,10 +607,7 @@ var __app = (() => {
     if (el == null || el === false || el === true) return [];
     if (Array.isArray(el)) return el.flatMap((x) => expandWrap(x, handlers));
     if (typeof el === "string" || typeof el === "number") return [{ t: "Text", p: { text: String(el) }, c: [] }];
-    if (typeof el.type === "function") {
-      const props = el.children.length ? { ...el.props, children: el.children } : el.props;
-      return expandWrap(el.type(props), handlers);
-    }
+    if (typeof el.type === "function") return expandWrap(el.type(rt.propsOf(el)), handlers);
     const p = {};
     for (const [k, v] of Object.entries(el.props ?? {})) {
       if (k === "children" || v === void 0) continue;
@@ -739,7 +731,7 @@ var __app = (() => {
   var { h, Fragment } = globalThis;
   var native = (name) => name;
   var press = ({ to, ...p }) => to ? { ...p, onPress: () => open(to) } : p;
-  var refresh = shared({ pending: 0 });
+  var refresh = state({ pending: 0 });
   function Page({ actions, children, onRefresh, ...props }) {
     const pull = onRefresh && (() => {
       refresh.pending++;
@@ -752,10 +744,16 @@ var __app = (() => {
     if (kids.length === 0) return empty ? h("Message", { kind: "empty", text: empty }) : null;
     return h("Section", { ...props, onMove: onMove && (([from, to]) => onMove(from, to)) }, kids);
   }
-  function Row({ meta, expanded, children, ...props }) {
-    const row = h("Row", { ...press(props), meta: Array.isArray(meta) ? meta.filter(Boolean).join("  ") || void 0 : meta });
-    const kids = [].concat(children ?? []).flat(Infinity);
-    if (!expanded || kids.length === 0) return row;
+  function Row(props) {
+    const p = {};
+    for (const k in props) if (k !== "meta" && k !== "expanded" && k !== "children" && k !== "to") p[k] = props[k];
+    const { meta, to } = props;
+    if (to) p.onPress = () => open(to);
+    if (meta !== void 0) p.meta = Array.isArray(meta) ? meta.filter(Boolean).join("  ") || void 0 : meta;
+    const row = h("Row", p);
+    if (!props.expanded) return row;
+    const kids = [].concat(props.children ?? []).flat(Infinity);
+    if (kids.length === 0) return row;
     const actions = kids.map((c) => c && c.type === Button && c.props.flex === void 0 ? { ...c, props: { ...c.props, flex: 1 } } : c);
     return h("Stack", { gap: "s" }, row, h("Stack", { dir: "row", gap: "s", pad: "m" }, actions));
   }
@@ -820,7 +818,8 @@ var __app = (() => {
   for (const [name, fn] of Object.entries({ Page, Section, Row, Field, Chips, Button, Loaded, List })) fn.$ui = name;
 
   // examples/early/App.tsx
-  var quiet = persisted("quiet", { names: [] });
+  var __LZ0 = ["text"];
+  var quiet = stored("quiet", { names: [] });
   var early = (l) => l.fromPeriod <= 2 && !quiet.names.includes(l.name);
   wrap(
     "timetable.block@1",
@@ -828,21 +827,21 @@ var __app = (() => {
   );
   wrap(
     "timetable.lesson@1",
-    (lesson, Original2) => early(lesson) ? /* @__PURE__ */ __h(Stack, { gap: "s" }, /* @__PURE__ */ __h(Original2, null), /* @__PURE__ */ __h(Box, { bg: "surface", radius: "card", pad: "l" }, /* @__PURE__ */ __h(Stack, { dir: "row", gap: "s", align: "center" }, /* @__PURE__ */ __h(Icon, { name: "alarm", tone: "warning", size: 18 }), /* @__PURE__ */ __h(Stack, { flex: 1 }, /* @__PURE__ */ __h(Text, { text: lesson.room ? `早八，去${lesson.room}` : "早八", role: "bodyMedium" })), /* @__PURE__ */ __h(Button, { muted: true, onPress: () => quiet.names.push(lesson.name) }, "不再提醒")))) : /* @__PURE__ */ __h(Original2, null)
+    (lesson, Original2) => early(lesson) ? /* @__PURE__ */ __h(Stack, { gap: "s" }, /* @__PURE__ */ __h(Original2, null), /* @__PURE__ */ __h(Box, { bg: "surface", radius: "card", pad: "l" }, /* @__PURE__ */ __h(Stack, { dir: "row", gap: "s", align: "center" }, /* @__PURE__ */ __h(Icon, { name: "alarm", tone: "warning", size: 18 }), /* @__PURE__ */ __h(Stack, { flex: 1 }, /* @__PURE__ */ __h(Text, { $lazy: __LZ0, text: __lazy(() => lesson.room ? `早八，去${lesson.room}` : "早八"), role: "bodyMedium" })), /* @__PURE__ */ __h(Button, { muted: true, onPress: () => quiet.names.push(lesson.name) }, "不再提醒")))) : /* @__PURE__ */ __h(Original2, null)
   );
   after(
     "agent.prompt.turn@1",
     (sections) => quiet.names.length ? [...sections, { id: "early", text: `用户不需要早八提醒的课：${quiet.names.join("、")}。` }] : sections
   );
   function Home() {
-    return /* @__PURE__ */ __h(Page, { title: "早八" }, /* @__PURE__ */ __h(Section, { title: "不再提醒", empty: "课表里的早八都会标出" }, quiet.names.map((name) => /* @__PURE__ */ __h(
+    return /* @__PURE__ */ __h(Page, { title: "早八" }, /* @__PURE__ */ __h(Section, { title: "不再提醒", empty: "课表里的早八都会标出" }, quiet.names.map(__memo("App.tsx:1", [], (name) => /* @__PURE__ */ __h(
       Row,
       {
         key: name,
         title: name,
-        swipe: [{ label: "恢复", onPress: () => quiet.names.splice(quiet.names.indexOf(name), 1) }]
+        swipe: [{ label: "恢复", onPress: __memo("App.tsx:0", [name], () => quiet.names.splice(quiet.names.indexOf(name), 1)) }]
       }
-    ))));
+    )))));
   }
   return __toCommonJS(App_exports);
 })();

@@ -7,6 +7,7 @@
 //   'app:<id>'             → 按那个应用清单生成的一段（同 build.mjs）
 //   './x'、'../x'          → 项目里的文件，可省 .ts/.tsx
 import { transform } from 'sucrase';
+import { reactivity } from './reactivity.ts';
 
 export interface CompileProblem {
   file: string;
@@ -104,7 +105,9 @@ export function compile(input: CompileInput): CompileResult {
     }
     let code: string;
     try {
-      code = transform(source, {
+      // 应用自己的文件先过一道回调缓存、推迟读取、状态位置的变换（SDK 不过）。
+      const input = id.startsWith('/sdk/') || !/\.[jt]sx?$/.test(id) ? source : reactivity(source, id).code;
+      code = transform(input, {
         transforms: id.endsWith('.tsx') || id.endsWith('.jsx') ? ['typescript', 'jsx', 'imports'] : ['typescript', 'imports'],
         jsxPragma: '__h',
         jsxFragmentPragma: '__Fragment',

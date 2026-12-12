@@ -2,14 +2,15 @@
 
 ## rucgo（数据、能力、页面，源码 /sdk/rucgo.ts）
 
-- useNow(seconds?: number): Date  // 此刻的时间，每 seconds 秒（默认 1）重画一次用到它的组件
-- now(unit?: ClockUnit): Date  // 此刻的时间，给磁贴、通知、对外数据这类「从数据算出来」的地方用：到了下一 unit（默认 day）， 用到它的地方自动重算
+- state<T extends object>(initial: T | (() => T)): T  // 不存盘的状态，深层响应式：直接改（s.text = v、s.list.push(x)），读过它的组件、通知自动更新
+- computed<T>(fn: () => T): () => T  // 从别的数据算出来的值，算过一次就记住，用到的数据变了才重算
 - errorMessage(e: unknown): string  // 能力失败时给人看的那句话
-- useLoad<T>(load: () => Promise<T>, deps?: unknown[]): Loaded<T>  // 页面里取异步数据：const rooms = useLoad(() => spaces.rooms())
+- resource<T>(load: () => Promise<T>): Resource<T>  // 异步取数据：const grades = resource(() => academic.grades(term.id))
+- effect(fn: () => void | (() => void)): void  // 读到的数据变了就再跑一次 fn
+- now(unit?: ClockUnit): Date  // 此刻的时间：到了下一 unit（默认 day），用到它的地方（组件、磁贴、通知）自动重算
 - open<P extends object>(page: Component<P>, ...props: {} extends P ? [(P | undefined)?] : [P]): void  // 压一页上去：open(Settings)、open(Detail, { id })
 - tool<I = undefined>(options: { describe: string; input?: Schema<I> | undefined; }, run: (input: I) => unknown): Tool<I>
-- persisted<T extends object>(key: string, initial: T, options?: PersistOptions<T>): T  // 存在本机的数据
-- shared<T extends object>(initial: T): T  // 不存的共享数据（同样深层响应式），比如几个页面都要看的筛选条件
+- stored<T extends object>(key: string, initial: T, options?: StoredOptions<T>): T  // 存在本机的数据
 - on<K extends keyof Events>(kind: K, filter: K extends 'sms' ? SmsFilter : EventFilter<Events[K]> | null, handle: (event: Events[K]) => unknown): void  // 有新的 kind 事件（满足 filter 的）时调 handle，每条至少一次、按发生的先后
 - history(name: ReadingName, { days }?: { days?: number | undefined; }): Promise<{ at: string; value: number; }[]>  // 最近 days 天（默认 30，最多 180）的读数，按时间排
 - channels(spec: Record<string, { name: string; kind: ChannelKind; }>): void  // 声明这个应用的通知渠道
@@ -31,11 +32,6 @@
 - s.oneOf<const C extends readonly string[]>(...choices: C): Schema<C[number]>  // 几个文字选一个：s.oneOf('快递', '外卖', '其他')
 - s.object<F extends Record<string, Schema<any>>>(fields: F): Schema<{ [K in keyof F]: Infer<F[K]>; }>
 - s.list<F extends Record<string, Schema<any>> | Schema<any>>(item: F): Schema<(F extends Schema<infer T> ? T : { [K in keyof F]: Infer<F[K]>; })[]>
-- useState<T>(initial: T | (() => T)): [T, SetState<T>]
-- useMemo<T>(fn: () => T, deps: unknown[]): T
-- useCallback<F extends Function>(fn: F, deps: unknown[]): F
-- useRef<T>(initial: T): { current: T; }
-- useEffect(fn: () => void | (() => void), deps?: unknown[] | undefined): void
 - back(): void  // 退回上一页
 - store.get(key: string): Promise<unknown>
 - store.set(key: string, value: unknown): Promise<void>
@@ -106,11 +102,11 @@ notices：门户通知公告
 
 - Page({ actions, children, onRefresh, ...props }: PageProps): RucElement  // 一页
 - Section({ empty, onMove, children, ...props }: SectionProps): RucElement | null  // 分组卡片，里面放 Row、Field、Toggle 等
-- Row({ meta, expanded, children, ...props }: RowProps): RucElement  // 列表里的一行
+- Row(props: RowProps): RucElement  // 列表里的一行
 - Field(props: FieldProps): RucElement  // 一项输入，点开编辑
 - Chips({ options, ...props }: ChipsProps): RucElement  // 一排单选的小标签，常用来切换列表
 - Button({ children, ...props }: ButtonProps): RucElement
-- Loaded<T>({ value, children }: { value: Loaded<T>; children: (data: T) => Child; }): RucElement  // useLoad 取来的数据：加载中显示转圈，出错显示原因和「重试」，有数据就交给 children
+- Loaded<T>({ value, children }: { value: Resource<T>; children: (data: T) => Child; }): RucElement  // resource 取来的数据：加载中显示转圈，出错显示原因和「重试」，有数据就交给 children
 - Canvas({ height, label, children }: { height: number; label?: string | undefined; children?: Child | ((size: CanvasSize) => Child); }): RucElement  // 画布
 - List<T>({ items, children, more, flex }: ListProps<T>): RucElement  // 清单：放得下几行列几行，放不下时最后一行换成 more(n)
 - Loading(props: {}): RucElement | null  // 进度未知的等待：一个转圈，等得久（300 毫秒以上）才出来

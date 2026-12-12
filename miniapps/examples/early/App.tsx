@@ -1,9 +1,9 @@
 // 早八：课表上标出早八的课，按天看时提醒早点出门；哪门不用提醒可以关掉。
 // 示例应用，用来试改 App（wrap 包课表、after 给 Remi 补一句）。
-import { persisted, wrap, after, type Lesson } from 'rucgo';
+import { stored, wrap, after, type Lesson } from 'rucgo';
 import { Page, Section, Row, Stack, Badge, Box, Icon, Text, Button } from 'rucgo/ui';
 
-const quiet = persisted<{ names: string[] }>('quiet', { names: [] });
+const quiet = stored<{ names: string[] }>('quiet', { names: [] });
 
 const early = (l: Lesson) => l.fromPeriod <= 2 && !quiet.names.includes(l.name);
 

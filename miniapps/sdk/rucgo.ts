@@ -1,7 +1,10 @@
 // RUCGo 迷你应用 SDK。应用里 `import { … } from 'rucgo'`。
 //
 // 一个应用通常就是一个 App.tsx：
-//   persisted('key', 初始值)        存在本机的数据，深层响应式：直接改，用到的地方自动刷新
+//   stored('key', 初始值)           存在本机的数据，深层响应式：直接改，用到的地方自动刷新
+//   state(初始值)                    不存盘的状态（模块顶层各页共用；组件里是组件自己的）
+//   computed(() => …)                从数据算的值，记住结果，数据变了才重算
+//   resource(() => 取数)             异步取来的数据（加载中、出错、重试），用到的数据变了自动重取
 //   普通函数                         改数据（页面、通知按钮、短信、以后的 Remi 都调它们）
 //   on('card.trade', 筛选, 处理)      有新记录、状态变了时（流水、通知、成绩、预约、申请、报修、短信）
 //   history('dorm.power', { days })   电量、余额这几天的读数
@@ -9,8 +12,7 @@
 //   notifications(() => [...])       通知栏此刻该有的通知，数据变了自动重算
 //   tile(({ w, h }) => <Tile>…)       「今天」页上的磁贴，每种尺寸算一份，数据变了自动重算
 //   every(30, async () => …)         隔一阵跑一次（App 没开着也跑，最短 15 分钟，夜里不跑）
-//   useNow(1)                         此刻的时间，每 1 秒刷新一次界面（倒计时、计时）
-//   now('day')                        磁贴、通知里用的此刻：到了第二天自动重算（App 关着也会叫醒）
+//   now('day') / now('second')       此刻的时间：到了下一天、下一秒，用到它的地方自动重算
 //   setTimeout / setInterval          应用开着时才走；应用关着时到点的事用带 at 的通知
 //   export default function Home()   首页；其他页面也是组件，open(Settings) 打开
 //   openPage('timetable')            打开 RUCGo 自己的页面（课表、成绩、要交的申请表……）
@@ -37,6 +39,11 @@ interface Runtime {
   observe<R>(fn: () => R, onInvalidate: () => void): R;
   open(page: Function, props?: object): void;
   back(): void;
+  state(initial: unknown, site?: string): any;
+  computed(fn: () => unknown, site?: string): () => any;
+  resource(fn: () => Promise<unknown>, describeError: (e: unknown) => string, site?: string): any;
+  effect(fn: () => void | (() => void), site?: string): void;
+  propsOf(el: unknown): any;
 }
 
 const g = globalThis as any;
@@ -69,63 +76,114 @@ const declarations: {
 /** 这一份只负责画 wrap（App 界面线程里那份，见 wrap()）：不办能力、不写数据。 */
 const surface = g.__surface === true;
 
-// ---------------------------------------------------------------- 组件与 hooks
+// ---------------------------------------------------------------- 组件与状态
 
 export type Component<P = {}> = (props: P) => JSX.Element | null;
-type SetState<T> = (next: T | ((prev: T) => T)) => void;
 
-export const useState: <T>(initial: T | (() => T)) => [T, SetState<T>] = g.useState;
-export const useMemo: <T>(fn: () => T, deps: unknown[]) => T = g.useMemo;
-export const useCallback: <F extends Function>(fn: F, deps: unknown[]) => F = g.useCallback;
-export const useRef: <T>(initial: T) => { current: T } = g.useRef;
-export const useEffect: (fn: () => void | (() => void), deps?: unknown[]) => void = g.useEffect;
+// 编译时给 state / computed / resource / effect 的调用处补上位置（最后一个参数，以 \u0001 开头），
+// 组件重跑时按位置认回同一份。写在 if、循环里也没关系。
+type Site = string | undefined;
 
 /**
- * 此刻的时间，每 seconds 秒（默认 1）重画一次用到它的组件。倒计时、计时器显示用它：
+ * 不存盘的状态，深层响应式：直接改（s.text = v、s.list.push(x)），读过它的组件、通知自动更新。
  *
- *   const now = useNow();
- *   const left = Math.max(0, +timer.endsAt - +now);
+ *   const filter = state({ kind: 'all' })          // 模块顶层：各页面共用，本次运行内有效
+ *   function Editor() {
+ *     const s = state({ text: '', open: false })   // 组件里：这个组件自己的，组件不显示了就丢
+ *   }
  *
- * 只在应用开着时走。应用关着时也要到点提醒，另用 notifications 返回带 at 的通知。
+ * 要存盘、下次打开还在的，用 stored。
  */
-export function useNow(seconds = 1): Date {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), Math.max(0.05, seconds) * 1000);
-    return () => clearInterval(t);
-  }, [seconds]);
-  return now;
+export function state<T extends object>(initial: T | (() => T)): T;
+export function state(initial: object, site?: Site): object {
+  return rt.state(initial, site);
 }
 
-/** now() 跟到哪一级：到了下一分钟、下一小时、第二天，用到它的地方重算。 */
-export type ClockUnit = 'minute' | 'hour' | 'day';
+/**
+ * 从别的数据算出来的值，算过一次就记住，用到的数据变了才重算。返回一个函数，调用它取值：
+ *
+ *   const left = computed(() => data.items.filter((i) => !i.done))
+ *   …  left().length
+ *
+ * 便宜的直接写表达式就行（组件每次画都会重算）；很贵、又被好几处用的才用它。
+ */
+export function computed<T>(fn: () => T): () => T;
+export function computed(fn: () => unknown, site?: Site): () => unknown {
+  return rt.computed(fn, site);
+}
+
+/** 异步取来的数据：resource 的返回值。 */
+export interface Resource<T> {
+  /** 取到的数据；没取到过是 null。重取时保留上一次的，界面不闪空。 */
+  data: T | null;
+  /** 出错时给人看的一句话（学校系统的原话照带）。 */
+  error: string | null;
+  loading: boolean;
+  /** 再取一次（「重试」、下拉刷新）。 */
+  reload: () => void;
+}
+
+/** 能力失败时给人看的那句话。 */
+export function errorMessage(e: unknown): string {
+  const code = (e as CapabilityError)?.code;
+  if (code === 'not_signed_in') return '登录已过期，请重新登录';
+  if (code === 'denied') return '没有使用这项功能的权限';
+  if (code === 'not_available') return (e as Error)?.message || '此设备不支持这项功能';
+  return (e as Error)?.message || '无法连接，请稍后重试';
+}
 
 /**
- * 此刻的时间，给磁贴、通知、对外数据这类「从数据算出来」的地方用：到了下一 unit（默认 day），
- * 用到它的地方自动重算。考试倒计时、逾期标红这种随日子变的，写 now('day')：
+ * 异步取数据：const grades = resource(() => academic.grades(term.id))。
+ * 第一次读它时开始取；函数里同步读到的数据（这里的 term.id）变了自动重取。
+ * 配合 <Loaded value={grades}>{(list) => …}</Loaded> 用：加载中、出错重试都不用自己写。
+ */
+export function resource<T>(load: () => Promise<T>): Resource<T>;
+export function resource(load: () => Promise<unknown>, site?: Site): Resource<unknown> {
+  return rt.resource(load, errorMessage, site);
+}
+
+/**
+ * 读到的数据变了就再跑一次 fn；返回的函数在下次重跑前、组件不显示了时调用（清理）。
+ * 少用：能从数据算出来的（界面、通知、磁贴）直接算，不要用 effect 去同步。
+ */
+export function effect(fn: () => void | (() => void)): void;
+export function effect(fn: () => void | (() => void), site?: Site): void {
+  rt.effect(fn, site);
+}
+
+/** now() 跟到哪一级：到了下一秒、下一分钟、下一小时、第二天，用到它的地方重算。 */
+export type ClockUnit = 'second' | 'minute' | 'hour' | 'day';
+
+/**
+ * 此刻的时间：到了下一 unit（默认 day），用到它的地方（组件、磁贴、通知）自动重算。
+ * 考试倒计时、逾期标红这种随日子变的，写 now('day')；界面上的计时器、秒表写 now('second')：
  *
  *   tile(() => { const days = daysBetween(now('day'), exam.date); … })
+ *   const left = Math.max(0, +timer.endsAt - +now('second'))
  *
- * App 没开着时，到了第二天、下一小时 App 会叫醒应用重算（系统可能推迟几分钟）；minute 只在
- * 应用开着时走。只是显示「还有 2 天」「3 分钟前」的，用 Text 的 time 交给界面自己走，不用它。
+ * App 没开着时，到了第二天、下一小时 App 会叫醒应用重算（系统可能推迟几分钟）；second、minute
+ * 只在应用开着时走。只是显示「还有 2 天」「3 分钟前」的，用 Text 的 time 交给界面自己走，不用它。
  */
 export function now(unit: ClockUnit = 'day'): Date {
   void clock[unit];
+  const d = new Date();
+  if (clockKeys[unit] === -1) clockKeys[unit] = clockKey(d, unit);
   clockUsed.add(unit);
-  return new Date();
+  return d;
 }
 
-const clock = rt.reactive({ minute: 0, hour: 0, day: 0 }).proxy;
-const clockKeys: Record<ClockUnit, number> = { minute: -1, hour: -1, day: -1 };
+const clock = rt.reactive({ second: 0, minute: 0, hour: 0, day: 0 }).proxy;
+const clockKeys: Record<ClockUnit, number> = { second: -1, minute: -1, hour: -1, day: -1 };
 const clockUsed = new Set<ClockUnit>();
-const CLOCK_UNITS: ClockUnit[] = ['minute', 'hour', 'day'];
+const CLOCK_UNITS: ClockUnit[] = ['second', 'minute', 'hour', 'day'];
+const UNIT_MS = { second: 1e3, minute: 60e3, hour: 3600e3 };
 
 const clockKey = (d: Date, u: ClockUnit) =>
-  u === 'day' ? new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() : Math.floor(+d / (u === 'hour' ? 3600e3 : 60e3));
+  u === 'day' ? new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() : Math.floor(+d / UNIT_MS[u]);
 const clockNext = (d: Date, u: ClockUnit) =>
   u === 'day'
     ? new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime()
-    : (clockKey(d, u) + 1) * (u === 'hour' ? 3600e3 : 60e3);
+    : (clockKey(d, u) + 1) * UNIT_MS[u];
 
 /** 过了某一级的边界：让用到它的地方重算。 */
 function tickClock() {
@@ -153,9 +211,9 @@ function scheduleClock() {
       clockTimer = null;
       clockAt = 0;
       tickClock();
-    }, at - Date.now() + 200) as unknown as number;
+    }, at - Date.now() + (at - +d < 2e3 ? 20 : 200)) as unknown as number;
   }
-  const slow = [...clockUsed].filter((u) => u !== 'minute');
+  const slow = [...clockUsed].filter((u) => u === 'hour' || u === 'day');
   if (!slow.length) return;
   const wake = Math.min(...slow.map((u) => clockNext(d, u)));
   if (wake === wakeAskedAt) return;
@@ -164,51 +222,6 @@ function scheduleClock() {
     wakeAskedAt = 0;
     console.warn(`没排上到点叫醒：${e?.message ?? e}`);
   });
-}
-
-/** 异步取来的数据：useLoad 的返回值。 */
-export interface Loaded<T> {
-  /** 取到的数据；没取到过是 null。重取时保留上一次的，界面不闪空。 */
-  data: T | null;
-  /** 出错时给人看的一句话（学校系统的原话照带）。 */
-  error: string | null;
-  loading: boolean;
-  /** 再取一次（「重试」、下拉刷新）。 */
-  reload: () => void;
-}
-
-/** 能力失败时给人看的那句话。 */
-export function errorMessage(e: unknown): string {
-  const code = (e as CapabilityError)?.code;
-  if (code === 'not_signed_in') return '登录已过期，请重新登录';
-  if (code === 'denied') return '没有使用这项功能的权限';
-  if (code === 'not_available') return (e as Error)?.message || '此设备不支持这项功能';
-  return (e as Error)?.message || '无法连接，请稍后重试';
-}
-
-/**
- * 页面里取异步数据：const rooms = useLoad(() => spaces.rooms())。deps 变了重取。
- * 配合 <Loaded value={rooms}>{(list) => …}</Loaded> 用：加载中、出错重试都不用自己写。
- */
-export function useLoad<T>(load: () => Promise<T>, deps: unknown[] = []): Loaded<T> {
-  const [state, set] = useState<{ data: T | null; error: string | null; loading: boolean }>({
-    data: null,
-    error: null,
-    loading: true,
-  });
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    let alive = true;
-    set((s) => ({ ...s, loading: true, error: null }));
-    load().then(
-      (data) => alive && set({ data, error: null, loading: false }),
-      (e) => alive && set((s) => ({ ...s, error: errorMessage(e), loading: false })),
-    );
-    return () => {
-      alive = false;
-    };
-  }, [...deps, tick]);
-  return { ...state, reload: () => setTick((t) => t + 1) };
 }
 
 /** 压一页上去：open(Settings)、open(Detail, { id })。返回由 App 处理。 */
@@ -968,13 +981,13 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
   v != null && typeof v === 'object' && !Array.isArray(v) && !(v instanceof Date);
 
 const loading: Promise<unknown>[] = [];
-const persistedCells = new Map<string, (saved: unknown) => void>();
+const storedCells = new Map<string, (saved: unknown) => void>();
 
 // 只画 wrap 的那份：后台那份存了新数据，App 推过来（值与 store 里的一样）。
-g.__surfaceSet = (key: string, json: string) => persistedCells.get(key)?.(JSON.parse(json));
+g.__surfaceSet = (key: string, json: string) => storedCells.get(key)?.(JSON.parse(json));
 const unsaved = new Map<string, () => unknown>();
 
-export interface PersistOptions<T> {
+export interface StoredOptions<T> {
   /** 数据结构大改时加一；读到旧版本的数据先交给 migrate。没写过 version 的数据算第 0 版。 */
   version?: number;
   migrate?: (old: any, from: number) => T;
@@ -986,7 +999,7 @@ export interface PersistOptions<T> {
  * 通知自动更新，改完自动存。打开应用时先读好再画，不用写加载状态。
  * 以后给初始值加了字段，旧数据读出来会用初始值补上。
  */
-export function persisted<T extends object>(key: string, initial: T, options: PersistOptions<T> = {}): T {
+export function stored<T extends object>(key: string, initial: T, options: StoredOptions<T> = {}): T {
   let ready = false;
   const save = () => {
     const data = JSON.parse(JSON.stringify(cell.raw));
@@ -1006,7 +1019,7 @@ export function persisted<T extends object>(key: string, initial: T, options: Pe
     if (isObject(initial) && isObject(value)) value = { ...structuredCopy(initial), ...value };
     cell.replace(value as T);
   };
-  persistedCells.set(key, apply);
+  storedCells.set(key, apply);
   const promise = store.get(key).then(
     (saved) => {
       ready = true;
@@ -1019,11 +1032,6 @@ export function persisted<T extends object>(key: string, initial: T, options: Pe
   );
   loading.push(promise);
   return cell.proxy;
-}
-
-/** 不存的共享数据（同样深层响应式），比如几个页面都要看的筛选条件。 */
-export function shared<T extends object>(initial: T): T {
-  return rt.reactive<T>(initial).proxy;
 }
 
 function structuredCopy<T>(v: T): T {
@@ -1054,7 +1062,7 @@ export interface SmsFilter {
 }
 
 const smsListeners: { filter: SmsFilter; handle: (sms: Sms) => void }[] = [];
-const smsState = shared<{ error: ErrorCode | null }>({ error: null });
+const smsState = rt.reactive<{ error: ErrorCode | null }>({ error: null }).proxy;
 let smsStarted = false;
 
 export const sms = {
@@ -1076,7 +1084,7 @@ export const sms = {
     ),
 };
 
-const seenSms = persisted<Record<string, number>>('$sms', {});
+const seenSms = stored<Record<string, number>>('$sms', {});
 
 let scanning = false;
 
@@ -1211,7 +1219,7 @@ const eventCapability: Record<string, string> = {
 };
 
 const eventListeners: { kind: string; filter: object | null; key: string; handle: (e: any) => unknown }[] = [];
-const eventCursors = persisted<Record<string, number>>('$events', {});
+const eventCursors = stored<Record<string, number>>('$events', {});
 let eventsStarted = false;
 let eventsScanning = false;
 
@@ -1346,7 +1354,7 @@ let notificationsFn: (() => Maybe<NotificationSpec>[]) | null = null;
 let notificationsDirty = true;
 let current: Record<string, NotificationSpec> = {};
 let pendingActions: { id: string; tries: number }[] = [];
-const sentNotifications = persisted<Record<string, string>>('$notify', {});
+const sentNotifications = stored<Record<string, string>>('$notify', {});
 
 /**
  * 通知栏此刻该有的通知。fn 用到的数据一变就重算：新的发出去，变了的更新，没了的撤掉。
@@ -1402,7 +1410,7 @@ function reconcile() {
 // ---------------------------------------------------------------- 定时
 
 const everyJobs: { minutes: number; run: () => unknown }[] = [];
-const lastRun = persisted<Record<string, number>>('$every', {});
+const lastRun = stored<Record<string, number>>('$every', {});
 const runningJobs = new Set<number>();
 
 /**
@@ -1457,7 +1465,7 @@ const TILE_SIZES: TileSize[] = [1, 2, 3, 4].flatMap((w) => [1, 2].map((h) => ({ 
 let tileFn: ((size: TileSize) => JSX.Element | null) | null = null;
 let tileDirty = true;
 let tileButtons: Record<string, () => void> = {};
-const publishedTile = persisted<{ sig: string }>('$tile', { sig: '' });
+const publishedTile = stored<{ sig: string }>('$tile', { sig: '' });
 
 /**
  * 「今天」页上这个应用的磁贴。按尺寸写结构（w、h 是格数），组件自己会按放得下的
@@ -1478,8 +1486,7 @@ function expand(el: any, buttons: Record<string, () => void>): any[] {
   if (Array.isArray(el)) return el.flatMap((x) => expand(x, buttons));
   if (typeof el === 'string' || typeof el === 'number') return [{ t: 'Text', p: { text: String(el) }, c: [] }];
   if (typeof el.type === 'function') {
-    const props = el.children.length ? { ...el.props, children: el.children } : el.props;
-    return expand(el.type(props), buttons);
+    return expand(el.type(rt.propsOf(el)), buttons);
   }
   const p: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(el.props ?? {})) {
@@ -1578,7 +1585,7 @@ function exported(): Record<string, View<unknown> | Action<unknown>> {
 const toJson = (v: unknown): unknown => JSON.parse(JSON.stringify(v ?? null));
 
 let viewsDirty = true;
-const publishedViews = persisted<{ sig: string }>('$views', { sig: '' });
+const publishedViews = stored<{ sig: string }>('$views', { sig: '' });
 
 function reconcileViews() {
   if (!viewsDirty || rt.suspended()) return;
@@ -1656,7 +1663,7 @@ const wraps = new Map<string, (props: any, original: typeof Original) => JSX.Ele
 
 /**
  * 包住 App 里的一个组件（point），交回新的样子；<Original /> 是原来的样子。用到的数据（参数和
- * persisted）一变就重画。
+ * stored）一变就重画。
  *
  * 画是在 App 的界面线程里算的，每次滚动、重建都可能再算：只读数据、算界面，不要在里面改数据、
  * 调能力、取「此刻」。按钮（onPress 等）照常写，点了会交给应用在后台跑，那里改数据、调能力都行。
@@ -1684,10 +1691,7 @@ function expandWrap(el: any, handlers: Function[]): any[] {
   if (el == null || el === false || el === true) return [];
   if (Array.isArray(el)) return el.flatMap((x) => expandWrap(x, handlers));
   if (typeof el === 'string' || typeof el === 'number') return [{ t: 'Text', p: { text: String(el) }, c: [] }];
-  if (typeof el.type === 'function') {
-    const props = el.children.length ? { ...el.props, children: el.children } : el.props;
-    return expandWrap(el.type(props), handlers);
-  }
+  if (typeof el.type === 'function') return expandWrap(el.type(rt.propsOf(el)), handlers);
   const p: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(el.props ?? {})) {
     if (k === 'children' || v === undefined) continue;
@@ -1746,7 +1750,7 @@ const hooks: ((args: any, result: any) => unknown)[] = [];
 
 /**
  * App 的服务给出结果之后，改它再交出去：fn(结果, 参数) 返回改过的结果。在后台那份应用里跑，
- * 可以读 persisted、调能力；要快（每次 Remi 提问都会过一遍），慢了这次当没装。
+ * 可以读 stored、调能力；要快（每次 Remi 提问都会过一遍），慢了这次当没装。
  *
  *   after('agent.prompt.turn@1', (sections) => [...sections, { id: 'diet', text: `今天吃了 ${log.length} 顿` }])
  */
@@ -1811,7 +1815,7 @@ function runActions() {
 
 // ---------------------------------------------------------------- 每步收尾
 
-// 所有 persisted 都读好之后才对通知、扫短信（应用的数据在 App.tsx 顶层声明，比 SDK 晚）。
+// 所有 stored 都读好之后才对通知、扫短信（应用的数据在 App.tsx 顶层声明，比 SDK 晚）。
 let ready = false;
 let waiting = false;
 
