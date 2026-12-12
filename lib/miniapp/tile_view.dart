@@ -12,6 +12,7 @@ import '../design/components.dart';
 import '../design/tokens.dart';
 import '../ui/today/tiles/tile_surface.dart';
 import 'render.dart' show miniColor, miniRole;
+import 'canvas.dart' show MiniRing, miniRingParts, miniRingMax;
 import 'time_text.dart';
 
 /// 树的根上写的轻重。
@@ -173,6 +174,16 @@ class _Node extends StatelessWidget {
         return _Line(n);
       case 'Chart':
         return _Bars(n);
+      case 'Ring':
+        final parts = miniRingParts(n.props, c);
+        return MiniRing(
+          parts: parts,
+          max: miniRingMax(n.props, parts),
+          track: c.surfaceMuted,
+          size: (n.props['size'] as num?)?.toDouble() ?? 56,
+          animate: false,
+          child: n.children.isEmpty ? null : _Node(n.children.first, onAction),
+        );
       case 'Button':
         final action = n.str('action');
         return RucButton(
@@ -275,7 +286,7 @@ class _Bars extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final data = [
-      for (final d in (n.props['data'] as List?) ?? const [])
+      for (final d in (n.props['data'] as List?) ?? (((n.props['series'] as List?)?.firstOrNull as Map?)?['data'] as List?) ?? const [])
         if (d case {'value': final num v}) v.toDouble(),
     ];
     final height = (n.props['height'] as num?)?.toDouble() ?? 48;

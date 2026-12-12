@@ -1,0 +1,12 @@
+{
+  "id": "week",
+  "name": "周课表",
+  "icon": "calendar",
+  "description": "一周的课画在一张表上，点课程看时间地点",
+  "scopes": [
+    "academic:read"
+  ],
+  "uses": [],
+  "tile": false,
+  "exports": {}
+}

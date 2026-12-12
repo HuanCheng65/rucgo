@@ -31,6 +31,7 @@ import '../design/tokens.dart';
 import '../ui/settings/settings_widgets.dart' show RucSwitch;
 import 'gestures.dart';
 import 'animated_children.dart';
+import 'canvas.dart';
 import 'time_text.dart';
 import 'tree.dart';
 
@@ -403,6 +404,26 @@ class _NodeView extends StatelessWidget {
         return _Checklist(n, r);
       case 'Chart':
         return _Chart(n);
+      case 'Ring':
+        final parts = miniRingParts(n.props, c);
+        final kids = r.children(n);
+        return Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: MiniRing(
+            parts: parts,
+            max: miniRingMax(n.props, parts),
+            track: c.surfaceMuted,
+            size: n.number('size')?.toDouble() ?? 72,
+            thickness: n.number('thickness')?.toDouble(),
+            child: kids.isEmpty
+                ? null
+                : kids.length == 1
+                    ? kids.single
+                    : Column(mainAxisSize: MainAxisSize.min, children: kids),
+          ),
+        );
+      case 'Canvas':
+        return MiniCanvas(n, r, key: ValueKey(n.id));
       case 'Badge':
         return _Badge(n);
       case 'Message':
@@ -928,96 +949,210 @@ class _Checklist extends StatelessWidget {
   }
 }
 
+/// 图表的一组数：名字、颜色、按标签排好的值（这一组没有的标签为空）。
+typedef _Series = ({String name, Color color, List<double?> values});
+
+/// 参考线：一个值、说明、颜色。
+typedef _Mark = ({double y, String? label, Color color});
+
+/// 图表：柱状或折线。data 是一组数；series 是几组（折线画几条、柱子并排），横轴标签按
+/// 出现的先后合起来。marks 是横着的参考线（如「提醒线」），算范围时也算进去。
 class _Chart extends StatelessWidget {
   const _Chart(this.n);
 
   final MiniNode n;
 
+  static List<(String, double)> _points(Object? list) => [
+        for (final d in (list as List<Object?>?) ?? const [])
+          if (d case {'label': final Object label, 'value': final num value}) ('$label', value.toDouble()),
+      ];
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = context.type;
-    final data = [
-      for (final d in (n.props['data'] as List<Object?>?) ?? const [])
-        if (d case {'label': final Object label, 'value': final num value}) ('$label', value.toDouble()),
+    final palette = [c.textPrimary, c.brand, c.positive, c.warning, c.textTertiary];
+    final raw = <(String, Color?, List<(String, double)>)>[
+      if (n.props['series'] case final List<Object?> list) ...[
+        for (final m in list.whereType<Map<Object?, Object?>>())
+          ('${m['name'] ?? ''}', miniColor(c, m['tone'] as String?), _points(m['data'])),
+      ] else
+        ('', miniColor(c, n.str('tone')), _points(n.props['data'])),
     ];
-    final line = n.str('kind') == 'line';
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.m),
-      child: SizedBox(
-        height: n.number('height')?.toDouble() ?? 160,
-        child: CustomPaint(
-          painter: _ChartPainter(
-            data: data,
-            line: line,
-            color: miniColor(c, n.str('tone')) ?? c.textPrimary,
-            muted: c.surfaceMuted,
-            // CustomPaint 里的字不继承 DefaultTextStyle，字体要自己并进来。
-            label: DefaultTextStyle.of(context).style.merge(t.rowMeta).copyWith(fontFeatures: _tabular),
-          ),
+    final labels = <String>{
+      for (final (_, _, points) in raw)
+        for (final (label, _) in points) label,
+    }.toList();
+    final series = <_Series>[
+      for (final (i, (name, color, points)) in raw.indexed)
+        (
+          name: name,
+          color: color ?? palette[i % palette.length],
+          values: [
+            for (final l in labels) points.where((p) => p.$1 == l).firstOrNull?.$2,
+          ],
+        ),
+    ];
+    final marks = <_Mark>[
+      for (final m in ((n.props['marks'] as List<Object?>?) ?? const []).whereType<Map<Object?, Object?>>())
+        if (m['y'] case final num y)
+          (y: y.toDouble(), label: m['label'] as String?, color: miniColor(c, m['tone'] as String?) ?? c.warning),
+    ];
+    final label = DefaultTextStyle.of(context).style.merge(t.rowMeta).copyWith(fontFeatures: _tabular);
+    final chart = SizedBox(
+      height: n.number('height')?.toDouble() ?? 160,
+      child: CustomPaint(
+        painter: _ChartPainter(
+          labels: labels,
+          series: series,
+          marks: marks,
+          line: n.str('kind') == 'line',
+          muted: c.surfaceMuted,
+          // CustomPaint 里的字不继承 DefaultTextStyle，字体要自己并进来。
+          label: label,
         ),
       ),
+    );
+    final legend = series.length > 1 && series.any((s) => s.name.isNotEmpty);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.m),
+      child: legend
+          ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              chart,
+              const SizedBox(height: Gap.s),
+              Wrap(spacing: Gap.m, runSpacing: Gap.xs, children: [
+                for (final s in series)
+                  Row(mainAxisSize: MainAxisSize.min, children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(color: s.color, shape: BoxShape.circle),
+                    ),
+                    const SizedBox(width: Gap.xs),
+                    Text(s.name, style: label.copyWith(color: c.textSecondary)),
+                  ]),
+              ]),
+            ])
+          : chart,
     );
   }
 }
 
 class _ChartPainter extends CustomPainter {
-  _ChartPainter({required this.data, required this.line, required this.color, required this.muted, required this.label});
+  _ChartPainter({
+    required this.labels,
+    required this.series,
+    required this.marks,
+    required this.line,
+    required this.muted,
+    required this.label,
+  });
 
-  final List<(String, double)> data;
+  final List<String> labels;
+  final List<_Series> series;
+  final List<_Mark> marks;
   final bool line;
-  final Color color;
   final Color muted;
   final TextStyle label;
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (data.isEmpty) return;
+    if (labels.isEmpty) return;
     const labelHeight = 20.0;
     final h = size.height - labelHeight;
-    final top = data.map((d) => d.$2).reduce(math.max);
+    final all = [
+      for (final s in series) ...s.values.nonNulls,
+      for (final m in marks) m.y,
+    ];
+    if (all.isEmpty) return;
+    final top = all.reduce(math.max);
     // 柱子从 0 起；折线看的是走势，按最低到最高铺满。
-    final bottom = line ? data.map((d) => d.$2).reduce(math.min) : 0.0;
+    final bottom = line ? all.reduce(math.min) : math.min(0.0, all.reduce(math.min));
     final span = top - bottom <= 0 ? (top == 0 ? 1.0 : top.abs()) : top - bottom;
-    final slot = size.width / data.length;
-    final points = <Offset>[];
-    for (var i = 0; i < data.length; i++) {
-      final (name, v) = data[i];
+    double yOf(double v) => line ? 8 + (1 - (v - bottom) / span) * (h - 16) : h - (v - bottom) / span * (h - 4);
+    final slot = size.width / labels.length;
+
+    for (var i = 0; i < labels.length; i++) {
       final x = slot * i + slot / 2;
-      final y = line ? 8 + (1 - (v - bottom) / span) * (h - 16) : h - (v - bottom) / span * (h - 4);
-      if (line) {
-        points.add(Offset(x, y));
-      } else {
-        final w = math.min(slot * .56, 28.0);
-        canvas.drawRRect(
-          RRect.fromRectAndCorners(Rect.fromLTRB(x - w / 2, y, x + w / 2, h),
-              topLeft: const Radius.circular(Radii.mark), topRight: const Radius.circular(Radii.mark)),
-          Paint()..color = color,
-        );
-      }
-      final tp = TextPainter(text: TextSpan(text: name, style: label), textDirection: TextDirection.ltr)
+      final tp = TextPainter(text: TextSpan(text: labels[i], style: label), textDirection: TextDirection.ltr)
         ..layout(maxWidth: slot);
       tp.paint(canvas, Offset(x - tp.width / 2, h + 4));
     }
+
     if (line) {
       canvas.drawLine(Offset(0, h), Offset(size.width, h), Paint()..color = muted);
-      final path = Path()..addPolygon(points, false);
-      canvas.drawPath(
-          path,
-          Paint()
-            ..color = color
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2
-            ..strokeJoin = StrokeJoin.round);
-      canvas.drawCircle(points.last, 3.5, Paint()..color = color);
+      for (final s in series) {
+        final path = Path();
+        Offset? last;
+        var pen = false;
+        for (var i = 0; i < labels.length; i++) {
+          final v = s.values[i];
+          if (v == null) {
+            pen = false;
+            continue;
+          }
+          final p = Offset(slot * i + slot / 2, yOf(v));
+          pen ? path.lineTo(p.dx, p.dy) : path.moveTo(p.dx, p.dy);
+          pen = true;
+          last = p;
+        }
+        canvas.drawPath(
+            path,
+            Paint()
+              ..color = s.color
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 2
+              ..strokeJoin = StrokeJoin.round);
+        if (last != null) canvas.drawCircle(last, 3.5, Paint()..color = s.color);
+      }
+    } else {
+      // 几组并排：一个标签的位置分给各组。
+      final group = math.min(slot * .64, 28.0 * series.length);
+      final w = group / series.length;
+      for (final (k, s) in series.indexed) {
+        for (var i = 0; i < labels.length; i++) {
+          final v = s.values[i];
+          if (v == null) continue;
+          final left = slot * i + slot / 2 - group / 2 + w * k;
+          final inset = series.length > 1 ? 1.0 : 0.0;
+          canvas.drawRRect(
+            RRect.fromRectAndCorners(Rect.fromLTRB(left + inset, yOf(v), left + w - inset, yOf(math.max(bottom, 0))),
+                topLeft: const Radius.circular(Radii.mark), topRight: const Radius.circular(Radii.mark)),
+            Paint()..color = s.color,
+          );
+        }
+      }
+    }
+
+    // 参考线：虚线横穿，说明写在右端线上方。
+    for (final m in marks) {
+      final y = yOf(m.y);
+      final paint = Paint()
+        ..color = m.color
+        ..strokeWidth = 1;
+      for (var x = 0.0; x < size.width; x += 8) {
+        canvas.drawLine(Offset(x, y), Offset(math.min(x + 4, size.width), y), paint);
+      }
+      if (m.label case final text? when text.isNotEmpty) {
+        final tp = TextPainter(text: TextSpan(text: text, style: label.copyWith(color: m.color)), textDirection: TextDirection.ltr)
+          ..layout(maxWidth: size.width / 2);
+        tp.paint(canvas, Offset(size.width - tp.width, math.max(0, y - tp.height - 2)));
+      }
     }
   }
 
   @override
   bool shouldRepaint(_ChartPainter old) =>
-      old.color != color || old.line != line || old.data.length != data.length || !_same(old.data, data);
+      old.line != line ||
+      old.label != label ||
+      !_listEquals(old.labels, labels) ||
+      old.series.length != series.length ||
+      [for (var i = 0; i < series.length; i++) old.series[i].color != series[i].color || !_listEquals(old.series[i].values, series[i].values)]
+          .any((x) => x) ||
+      !_listEquals(old.marks, marks);
 
-  static bool _same(List<(String, double)> a, List<(String, double)> b) {
+  static bool _listEquals<T>(List<T> a, List<T> b) {
+    if (a.length != b.length) return false;
     for (var i = 0; i < a.length; i++) {
       if (a[i] != b[i]) return false;
     }

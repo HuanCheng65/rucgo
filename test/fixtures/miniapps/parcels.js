@@ -782,6 +782,7 @@ var __app = (() => {
   var Progress = native("Progress");
   var Checklist = native("Checklist");
   var Chart = native("Chart");
+  var Ring = native("Ring");
   var Badge = native("Badge");
   var Message = native("Message");
   var Menu = native("Menu");
@@ -795,6 +796,12 @@ var __app = (() => {
   var Spacer = native("Spacer");
   var Scroll = native("Scroll");
   var Gesture = native("Gesture");
+  var Rect = native("Rect");
+  var Circle = native("Circle");
+  var Segment = native("Segment");
+  var Path = native("Path");
+  var Label = native("Label");
+  var Picture = native("Picture");
   var VirtualList = globalThis.VirtualList;
   var Tile = native("Tile");
   var Line = native("Line");
