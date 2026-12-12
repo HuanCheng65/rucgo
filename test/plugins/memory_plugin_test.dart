@@ -1,0 +1,44 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/campus/directory.dart';
+import 'package:rucgo/agent/chat_store.dart';
+import 'package:rucgo/agent/memory.dart';
+import 'package:rucgo/agent/prompt.dart';
+import 'package:rucgo/plugins/agent_services.dart';
+import 'package:rucgo/plugins/builtin/memory_plugin.dart';
+import 'package:rucgo/plugins/kernel.dart';
+
+void main() {
+  final directory = SiteDirectory(const []);
+  final now = DateTime(2026, 12, 12, 9);
+  const features = {'gym': '场馆预约'};
+
+  Future<PromptParts> build(Kernel k) =>
+      k.call(agentPromptBuild, PromptInput(directory: directory, now: now, features: features));
+
+  test('装上记忆插件和停用它，提示与原来两份逐字节相同', () async {
+    final store = InMemoryMemoryStore();
+    await store.save(text: '约研讨间常和 2023000001 一起', now: now);
+    final k = Kernel();
+    await k.install(BasePromptPlugin());
+    final plugin = MemoryPlugin(store: store, log: MemoryChatStore());
+
+    final off = await build(k);
+    expect(off.systemText, systemPrompt(memory: false, features: features));
+    expect(off.tools.map((t) => t.name), assistantTools(memory: false, directory: directory).map((t) => t.name));
+    expect(off.turn, isEmpty);
+
+    await k.install(plugin);
+    final on = await build(k);
+    expect(on.systemText, systemPrompt(memory: true, features: features));
+    expect(on.tools.map((t) => t.name), assistantTools(memory: true, directory: directory).map((t) => t.name));
+    expect(on.turn.single.text, memoryBlock(memoryIndex(await store.all())!));
+
+    // 拼进用户消息，与原来的写法一致。
+    String msg(String? memory, List<String> blocks) => userMessage(
+        now: now, level: null, events: const ['撤销了预约'], text: '你好', memory: memory, blocks: blocks);
+    expect(msg(null, [for (final b in on.turn) b.text]), msg(memoryIndex(await store.all()), const []));
+
+    await k.uninstall(plugin.id);
+    expect((await build(k)).systemText, systemPrompt(memory: false, features: features));
+  });
+}

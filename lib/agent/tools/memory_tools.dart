@@ -1,3 +1,4 @@
+import '../chat_store.dart' show ChatStore;
 import '../memory.dart';
 import '../results.dart';
 import '../tasks/task_log.dart' show ChatTurnEntry;
@@ -5,12 +6,16 @@ import '../views.dart' show hideComponentTags;
 import '../tool.dart';
 import 'format.dart';
 
-MemoryStore _store(ToolContext context) =>
-    context.memory ?? (throw StateError('记忆已关闭，不该给模型记忆工具'));
+/// 工具自带的存储（由记忆插件给）优先，没有就用 [ToolContext.memory]。
+MemoryStore _storeOf(MemoryStore? own, ToolContext context) =>
+    own ?? context.memory ?? (throw StateError('记忆已关闭，不该给模型记忆工具'));
 
 /// 记下一条关于用户的事，或改写一条旧的。
 class MemorySaveTool extends AgentTool {
-  const MemorySaveTool();
+  const MemorySaveTool({this.store});
+
+  /// 记忆插件给的存储；为空时用 [ToolContext.memory]。
+  final MemoryStore? store;
 
   /// 一条至多多少字：记忆是一句话，不是一段对话。
   static const maxChars = 200;
@@ -50,7 +55,7 @@ class MemorySaveTool extends AgentTool {
     final id = args.string('id');
     final MemoryEntry entry;
     try {
-      entry = await _store(context).save(id: id, text: text, now: context.now);
+      entry = await _storeOf(store, context).save(id: id, text: text, now: context.now);
     } on ArgumentError catch (error) {
       throw ToolArgumentError('${error.message}，先用 memory_search 找到要改的那一条');
     }
@@ -60,7 +65,10 @@ class MemorySaveTool extends AgentTool {
 
 /// 按关键词查记下的事。
 class MemorySearchTool extends AgentTool {
-  const MemorySearchTool();
+  const MemorySearchTool({this.store});
+
+  /// 记忆插件给的存储；为空时用 [ToolContext.memory]。
+  final MemoryStore? store;
 
   static const maxResults = 10;
 
@@ -88,7 +96,7 @@ class MemorySearchTool extends AgentTool {
   @override
   Future<ToolOutput> run(ToolArgs args, ToolContext context) async {
     final query = args.string('query');
-    final all = await _store(context).all();
+    final all = await _storeOf(store, context).all();
     final hits = [for (final e in all) if (query == null || matchesAll(e.text, query)) e];
     return ToolOutput(data: {
       'memories': [
@@ -102,7 +110,10 @@ class MemorySearchTool extends AgentTool {
 
 /// 删掉一条记错了或过时的。
 class MemoryDeleteTool extends AgentTool {
-  const MemoryDeleteTool();
+  const MemoryDeleteTool({this.store});
+
+  /// 记忆插件给的存储；为空时用 [ToolContext.memory]。
+  final MemoryStore? store;
 
   @override
   bool get writes => true;
@@ -132,7 +143,7 @@ class MemoryDeleteTool extends AgentTool {
   Future<ToolOutput> run(ToolArgs args, ToolContext context) async {
     final id = args.string('id') ?? (throw const ToolArgumentError('id 必填'));
     try {
-      await _store(context).delete(id);
+      await _storeOf(store, context).delete(id);
     } on ArgumentError catch (error) {
       throw ToolArgumentError('${error.message}，先用 memory_search 找到要删的那一条');
     }
@@ -142,7 +153,10 @@ class MemoryDeleteTool extends AgentTool {
 
 /// 按关键词翻以前的对话。
 class ConversationSearchTool extends AgentTool {
-  const ConversationSearchTool();
+  const ConversationSearchTool({this.log});
+
+  /// 记忆插件给的对话记录；为空时用 [ToolContext.conversations]。
+  final ChatStore? log;
 
   static const maxResults = 8;
 
@@ -171,7 +185,7 @@ class ConversationSearchTool extends AgentTool {
   @override
   Future<ToolOutput> run(ToolArgs args, ToolContext context) async {
     final query = args.string('query') ?? (throw const ToolArgumentError('query 必填'));
-    final store = context.conversations ?? (throw StateError('记忆已关闭，不该给模型对话检索'));
+    final store = log ?? context.conversations ?? (throw StateError('记忆已关闭，不该给模型对话检索'));
     final hits = <ChatTurnEntry>[];
     for (final chat in await store.all()) {
       for (final e in await store.log(chat.id)) {
