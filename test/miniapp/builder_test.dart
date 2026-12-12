@@ -339,6 +339,38 @@ export default function Home() {
     expect(bad.ok, isFalse);
   });
 
+  test('清单久不更新时提醒；文件没改不出新版本', () async {
+    final (b, project) = await open(_Script([]));
+    final tools = b.session.tools;
+    await tools.run(BuildTools.todoName, {
+      'items': [
+        {'text': '写首页', 'status': 'in_progress'},
+        {'text': '检查', 'status': 'pending'},
+      ],
+    });
+    final reads = [for (var i = 0; i < BuildTools.todoNudgeAfter; i++) await tools.run(BuildTools.readName, {'path': '/sdk/ui.ts', 'limit': 1})];
+    expect(reads.take(BuildTools.todoNudgeAfter - 1).any((r) => r.text.contains('<reminder>')), isFalse);
+    expect(reads.last.text, allOf(contains('<reminder>'), contains('「写首页」')));
+    // 提醒过后重新计数；更新清单也重新计数。
+    expect((await tools.run(BuildTools.readName, {'path': '/sdk/ui.ts', 'limit': 1})).text, isNot(contains('<reminder>')));
+
+    await tools.run(BuildTools.writeName, {'path': 'App.tsx', 'content': _app});
+    await tools.run(BuildTools.writeName, {'path': 'app.json', 'content': _json});
+    final first = await tools.run(BuildTools.finishName, {'summary': '做好了'});
+    expect(first.finished?.number, 1);
+    final again = await tools.run(BuildTools.finishName, {'summary': '没改，只是回答'});
+    expect(again.ok, isFalse);
+    expect(again.text, contains('不生成新版本'));
+    expect(await project.versions(), hasLength(1));
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
+  test('过程行：bash 有说明就显示说明的第一行', () {
+    expect(BuildSession.stepTitle('bash', {'command': 'grep -n Ring /sdk/ui.ts', 'description': '查 Ring 组件的参数'}), '查 Ring 组件的参数');
+    expect(BuildSession.stepTitle('bash', {'command': 'ls', 'description': '列出文件\n然后看看'}), '列出文件');
+    expect(BuildSession.stepTitle('bash', {'command': 'ls /app'}), '运行 ls /app');
+    expect(BuildSession.stepTitle('bash', {'command': 'rucgo check', 'description': '检查'}), '检查并试画首页');
+  });
+
   test('app.json 核对', () {
     expect(BuildTools.appJsonProblems(_json, scopes: {'store'}), isEmpty);
     expect(BuildTools.appJsonProblems(_json, scopes: {'notify'}).single, contains('没有「store」'));

@@ -138,6 +138,11 @@ class BuildTools {
         'type': 'object',
         'properties': {
           'command': {'type': 'string', 'description': '要跑的命令'},
+          'description': {
+            'type': 'string',
+            'description': '这条命令在做什么，写给用户看的一行短语，不超过 20 个字，如「查 Ring 组件的参数」「找出用到 notify 的地方」。'
+                '只写一行，不解释原因。',
+          },
         },
         'required': ['command'],
       },
@@ -201,7 +206,34 @@ class BuildTools {
     ),
   ];
 
+  /// 上一次 todo 交的清单，以及之后干了几次活（read、write、edit、bash）。
+  List<BuildTodo> _todos = const [];
+  var _sinceTodo = 0;
+
+  /// 清单有没做完的项、连着这么多次干活都没更新清单时，在结果后面提醒一句（不改提示词与工具，前缀缓存不变）。
+  static const todoNudgeAfter = 6;
+
   Future<BuildToolResult> run(String name, Map<String, Object?> args) async {
+    final result = await _run(name, args);
+    if (name == todoName) {
+      if (result.todos case final list?) _todos = list;
+      _sinceTodo = 0;
+      return result;
+    }
+    if (const {readName, writeName, editName, bashName}.contains(name)) _sinceTodo++;
+    if (_sinceTodo < todoNudgeAfter || _todos.every((t) => t.done)) return result;
+    _sinceTodo = 0;
+    final current = _todos.where((t) => t.active).firstOrNull ?? _todos.firstWhere((t) => !t.done);
+    return BuildToolResult(
+      '${result.text}\n\n<reminder>步骤清单已经 $todoNudgeAfter 次操作没有更新，清单上正在做的是「${current.text}」。'
+      '用户只看得到这张清单：做完的项标 done，把正在做的标 in_progress，再接着做。</reminder>',
+      ok: result.ok,
+      todos: result.todos,
+      finished: result.finished,
+    );
+  }
+
+  Future<BuildToolResult> _run(String name, Map<String, Object?> args) async {
     try {
       return switch (name) {
         readName => _read(args),
@@ -405,6 +437,12 @@ class BuildTools {
   Future<BuildToolResult> _finish(Map<String, Object?> a) async {
     final summary = _str(a, 'summary').trim();
     if (summary.isEmpty) throw _Bad('summary 不能为空');
+    // 只是回答问题时不出新版本：文件和上一版一样就退回去，让模型直接用文字答。
+    final versions = await ws.project.versions();
+    if (versions.isNotEmpty && _sameFiles(await ws.project.version(versions.last.number), _draft)) {
+      return const BuildToolResult('文件和上一版完全一样，不生成新版本。用户只是提问或讨论时，直接用文字回答，不调用 finish。',
+          ok: false);
+    }
     final problems = <String>[...appJsonProblems(_draft['app.json'], scopes: scopes)];
     final check = await ws.studio.exec('rucgo check');
     if (check.exitCode != 0) problems.add('rucgo check 没通过：\n${check.text}');
@@ -414,6 +452,9 @@ class BuildTools {
     final version = await ws.project.saveVersion(summary);
     return BuildToolResult('已交付第 ${version.number} 版。', finished: version);
   }
+
+  static bool _sameFiles(Map<String, String> a, Map<String, String> b) =>
+      a.length == b.length && a.entries.every((e) => b[e.key] == e.value);
 
   /// app.json 的问题。
   static List<String> appJsonProblems(String? text, {Set<String>? scopes}) {
