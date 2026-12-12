@@ -18,12 +18,11 @@ var __app = (() => {
   };
   var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-  // parcels/App.tsx
+  // examples/studyrooms/App.tsx
   var App_exports = {};
   __export(App_exports, {
     default: () => Home,
-    markPicked: () => markPicked,
-    waiting: () => waiting2
+    watching: () => watching
   });
 
   // sdk/schema.ts
@@ -82,9 +81,37 @@ var __app = (() => {
   var useCallback = g.useCallback;
   var useRef = g.useRef;
   var useEffect = g.useEffect;
+  function errorMessage(e) {
+    const code = e?.code;
+    if (code === "not_signed_in") return "登录已过期，请重新登录";
+    if (code === "denied") return "没有使用这项功能的权限";
+    if (code === "not_available") return e?.message || "此设备不支持这项功能";
+    return e?.message || "无法连接，请稍后重试";
+  }
+  function useLoad(load, deps = []) {
+    const [state, set] = useState({
+      data: null,
+      error: null,
+      loading: true
+    });
+    const [tick, setTick] = useState(0);
+    useEffect(() => {
+      let alive = true;
+      set((s2) => ({ ...s2, loading: true, error: null }));
+      load().then(
+        (data) => alive && set({ data, error: null, loading: false }),
+        (e) => alive && set((s2) => ({ ...s2, error: errorMessage(e), loading: false }))
+      );
+      return () => {
+        alive = false;
+      };
+    }, [...deps, tick]);
+    return { ...state, reload: () => setTick((t) => t + 1) };
+  }
   function open(page, ...props) {
     rt.open(page, props[0]);
   }
+  var back = () => rt.back();
   var iso = (d) => d instanceof Date ? d.toISOString() : d;
   var store = {
     get: (key) => call("store.get@1", { key }),
@@ -98,36 +125,15 @@ var __app = (() => {
     schedule: (key, at, title, body, actions, channel) => call("notify.schedule@1", { key, at: iso(at), title, body, actions, channel }),
     cancel: (key) => call("notify.cancel@1", { key })
   };
-  var clipboard = {
-    write: (text) => call("device.clipboard.write@1", { text })
+  var spaces = {
+    rooms: () => call("spaces.rooms@1"),
+    /** 从 from（YYYY-MM-DD，默认今天）起 days 天（默认 7，最多 14）。 */
+    slots: (room, { from, days } = {}) => call("spaces.slots@1", { room, from, days }),
+    /** 约之前 App 会问用户；用户不同意时拒绝，code 是 declined。 */
+    book: (room, date, times) => call("spaces.book@1", { room, date, times }),
+    mine: () => call("spaces.mine@1")
   };
   var DAY = 864e5;
-  var asDate = (d) => d instanceof Date ? d : new Date(d);
-  var pad = (n) => String(n).padStart(2, "0");
-  var startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
-  var days = {
-    /** 从 d 到现在过了几天（带小数）。 */
-    since: (d) => (Date.now() - asDate(d).getTime()) / DAY,
-    /** d 是今天之后第几天：今天 0、明天 1、昨天 -1。 */
-    from: (d, now = /* @__PURE__ */ new Date()) => Math.round((+startOfDay(asDate(d)) - +startOfDay(now)) / DAY),
-    /** 截止时间写给人看：今天 18:00前、明天前、12月13日前、已过期。没有截止是 null。 */
-    due(d, now = /* @__PURE__ */ new Date()) {
-      if (d == null) return null;
-      const at = asDate(d);
-      const n = days.from(at, now);
-      const time = at.getHours() === 23 && at.getMinutes() === 59 ? "" : ` ${pad(at.getHours())}:${pad(at.getMinutes())}`;
-      if (at < now) return "已过期";
-      if (n === 0) return `今天${time}前`;
-      if (n === 1) return `明天${time}前`;
-      return `${at.getMonth() + 1}月${at.getDate()}日前`;
-    },
-    /** d 那天的某个钟点：days.at(deadline, '18:00')。 */
-    at(d, hhmm) {
-      const day = asDate(d);
-      const [h2, m] = hhmm.split(":").map(Number);
-      return new Date(day.getFullYear(), day.getMonth(), day.getDate(), h2, m);
-    }
-  };
   var by = (key) => (a, b) => {
     const x = key(a), y = key(b);
     if (x == null) return y == null ? 0 : 1;
@@ -299,6 +305,14 @@ var __app = (() => {
   var everyJobs = [];
   var lastRun = persisted("$every", {});
   var runningJobs = /* @__PURE__ */ new Set();
+  function every(minutes, run) {
+    everyJobs.push({ minutes: Math.max(15, minutes), run });
+    declarations.every = Math.min(declarations.every ?? Infinity, Math.max(15, minutes));
+  }
+  function runNow() {
+    return Promise.all(loading).then(() => Promise.all(everyJobs.map((_, i) => runJob(i)))).then(() => {
+    });
+  }
   async function runJob(i) {
     if (runningJobs.has(i)) return;
     runningJobs.add(i);
@@ -383,10 +397,6 @@ var __app = (() => {
   function view(get, options) {
     return { kind: "view", get, ...options };
   }
-  function action(options, run) {
-    const fn = (async (input) => run(options.input.parse(input, "参数")));
-    return Object.assign(fn, { kind: "action", consequence: options.consequence ?? "local", run, ...options });
-  }
   function exported() {
     const out = {};
     for (const [k, v] of Object.entries(g.__app ?? {})) {
@@ -442,8 +452,8 @@ var __app = (() => {
         continue;
       }
       const [id, i] = a.id.split("#");
-      const action2 = id === "tile" ? { onPress: tileButtons[a.id] } : current[id]?.actions?.[Number(i)];
-      if (action2?.onPress) action2.onPress();
+      const action = id === "tile" ? { onPress: tileButtons[a.id] } : current[id]?.actions?.[Number(i)];
+      if (action?.onPress) action.onPress();
       else if (++a.tries < 20) left.push(a);
     }
     pendingActions = left;
@@ -498,13 +508,6 @@ var __app = (() => {
     const actions = kids.map((c) => c && c.type === Button && c.props.flex === void 0 ? { ...c, props: { ...c.props, flex: 1 } } : c);
     return h("Stack", { gap: "s" }, row, h("Stack", { dir: "row", gap: "s", pad: "m" }, actions));
   }
-  function Field(props) {
-    if ("onSubmit" in props && props.onSubmit) {
-      const { onSubmit, ...rest } = props;
-      return h("Field", { value: "", ...rest, onChange: onSubmit });
-    }
-    return h("Field", props);
-  }
   function Chips({ options, ...props }) {
     const list = Array.isArray(options) ? options : Object.entries(options).map(([value, label2]) => ({ value, label: label2 }));
     return h("Chips", { ...props, options: list });
@@ -513,6 +516,12 @@ var __app = (() => {
     return h("Button", press(props), children);
   }
   var Loading = native("Loading");
+  function Loaded({ value, children }) {
+    const render = Array.isArray(children) ? children[0] : children;
+    const error = value.error && h("Message", { kind: "error", text: value.error, actionLabel: "重试", onAction: value.reload });
+    if (value.data == null) return value.error ? error : h("Loading", {});
+    return h(Fragment, {}, error || null, render(value.data));
+  }
   var Toggle = native("Toggle");
   var Slider = native("Slider");
   var Stat = native("Stat");
@@ -544,169 +553,232 @@ var __app = (() => {
     }, items.map((item, i) => render(item, i)));
   }
 
-  // parcels/parse.ts
-  var CARRIERS = ["中通", "圆通", "韵达", "申通", "京东", "顺丰", "邮政", "EMS", "极兔", "德邦", "丹鸟", "百世"];
-  var PICKED = /(已取件|已签收|取件成功|已被取出|已领取|已取走|签收成功)/;
-  var RETURNED = /(已退回|退回寄件人|已退件)/;
-  var CODE_AFTER = /(?:取件码|提货码|取货码|货码|凭)\s*[:：为是]?\s*([A-Za-z]?\d{1,4}(?:[-－—]\d{1,6}){1,3}|[A-Za-z]?\d{4,8})/;
-  var CODE_DASHED = /(?:^|[^\d-])(\d{1,3}-\d{1,3}-\d{3,6})(?![\d-])/;
-  var PLACE = /(?:已到达?|已存入|存放在|到达|放在|已放至|请到|请至|前往)\s*([^，,。；;！!\s【】]{2,30}?(?:驿站|丰巢柜?|快递柜|自提柜|智能柜|派送点|服务站|服务点|快递超市|超市|代收点|菜鸟站|门卫|收发室))/;
-  var DEADLINE = /(\d{1,2})月(\d{1,2})[日号](?:\s*(\d{1,2})(?:[:：点](\d{2})?)?)?[^，。,]{0,6}前/;
-  var KEYWORDS = ["取件码", "提货码", "取货码", "驿站", "丰巢", "快递柜", "已签收", "已取件", "包裹"];
-  function brand(text) {
-    const m = text.match(/^\s*【([^】]{2,12})】/) || text.match(/【([^】]{2,12})】\s*$/);
-    return m ? m[1] : null;
+  // examples/studyrooms/watch.ts
+  var pad = (n) => String(n).padStart(2, "0");
+  var ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  var startsAt = (w) => {
+    const [y, m, d] = w.date.split("-").map(Number);
+    const [hh, mm] = w.start.split(":").map(Number);
+    return new Date(y, m - 1, d, hh, mm);
+  };
+  var over = (w, now = /* @__PURE__ */ new Date()) => startsAt(w) <= now;
+  function allFree(w, slots) {
+    return w.times.every((t) => slots.some((s2) => s2.date === w.date && s2.time === t && s2.free));
   }
-  function normalizeCode(code) {
-    return code.replace(/[－—]/g, "-").toUpperCase();
+  function queries(watches2) {
+    const byRoom = /* @__PURE__ */ new Map();
+    for (const w of watches2) byRoom.set(w.room, [...byRoom.get(w.room) ?? [], w.date]);
+    return [...byRoom].map(([room, dates]) => {
+      dates.sort();
+      const from = dates[0];
+      const span = Math.round((+new Date(dates[dates.length - 1]) - +new Date(from)) / 864e5) + 1;
+      return { room, from, days: Math.min(14, span) };
+    });
   }
-  function parseSms(text, at = /* @__PURE__ */ new Date()) {
-    if (!text) return null;
-    const codeMatch = text.match(CODE_AFTER) || text.match(CODE_DASHED);
-    const code = codeMatch ? normalizeCode(codeMatch[1]) : null;
-    if (PICKED.test(text)) return { kind: "picked", code };
-    if (RETURNED.test(text)) return { kind: "returned", code };
-    if (!code) return null;
-    const place = text.match(PLACE);
-    const station = place ? place[1].replace(/^(中国人民大学|人民大学|人大)/, "") : brand(text);
-    const carrier = CARRIERS.find((c) => text.includes(c)) || null;
-    let deadline = null;
-    const d = text.match(DEADLINE);
-    if (d) {
-      const year = at.getFullYear();
-      const hour = d[3] ? Number(d[3]) : 23;
-      const minute = d[4] ? Number(d[4]) : d[3] ? 0 : 59;
-      let when = new Date(year, Number(d[1]) - 1, Number(d[2]), hour, minute);
-      if (when.getTime() < at.getTime() - 180 * 864e5) when = new Date(year + 1, Number(d[1]) - 1, Number(d[2]), hour, minute);
-      deadline = when;
-    }
-    return { kind: "arrived", code, station, carrier, deadline };
+  function contiguous(selected, day) {
+    if (selected.length <= 1) return true;
+    const order = day.map((s2) => s2.time);
+    const idx = selected.map((s2) => order.indexOf(s2.time)).sort((a, b) => a - b);
+    return idx.every((v, i) => i === 0 || v === idx[i - 1] + 1);
+  }
+  function dayLabel(date, now = /* @__PURE__ */ new Date()) {
+    const [y, m, d] = date.split("-").map(Number);
+    const day = new Date(y, m - 1, d);
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const n = Math.round((+day - +today) / 864e5);
+    if (n === 0) return "今天";
+    if (n === 1) return "明天";
+    if (n === 2) return "后天";
+    return `${m}月${d}日`;
   }
 
-  // parcels/App.tsx
-  var parcels = persisted("parcels", []);
-  var settings = persisted("settings", { remindAt: "18:00" });
-  var stale = (p) => p.deadline ? days.since(p.deadline) > 1 : days.since(p.arrivedAt) > 7;
-  var pending = () => parcels.filter((p) => p.status === "todo" && !stale(p)).sort(by((p) => p.deadline));
-  var history = () => parcels.filter((p) => !pending().includes(p)).sort(by((p) => -(p.doneAt ?? p.arrivedAt)));
-  function add(r, id) {
-    if (r?.kind === "arrived") {
-      if (parcels.some((p) => p.id === id || p.status === "todo" && p.code === r.code)) return;
-      parcels.push({ ...r, id, arrivedAt: /* @__PURE__ */ new Date(), status: "todo" });
-    } else if (r?.kind === "picked") {
-      parcels.filter((p) => p.status === "todo" && p.code === r.code).forEach(pick);
-    }
-  }
-  function pick(p) {
-    p.status = "done";
-    p.doneAt = /* @__PURE__ */ new Date();
-  }
-  function putBack(p) {
-    p.status = "todo";
-    p.arrivedAt = /* @__PURE__ */ new Date();
-  }
-  function remove(p) {
-    parcels.splice(parcels.indexOf(p), 1);
-  }
-  function remindAt(due) {
-    const at = days.at(due, settings.remindAt);
-    return at < due ? at : new Date(+due - 2 * 36e5);
-  }
-  sms.on({ contains: KEYWORDS }, (msg) => add(parseSms(msg.body, msg.at), "sms" + msg.id));
-  channels({
-    arrived: { name: "新到快递", kind: "update" },
-    due: { name: "截止提醒", kind: "reminder" }
-  });
-  var where = (p) => [p.station, days.due(p.deadline)].filter(Boolean).join("，");
-  notifications(
-    () => pending().flatMap((p) => [
-      {
-        id: "new-" + p.id,
-        channel: "arrived",
-        title: p.code,
-        body: where(p),
-        actions: [
-          { label: "已取", onPress: () => pick(p) },
-          { label: "复制", onPress: () => clipboard.write(p.code) }
-        ]
-      },
-      p.deadline && {
-        id: "due-" + p.id,
-        channel: "due",
-        at: remindAt(p.deadline),
-        title: p.code,
-        body: where(p),
-        actions: [{ label: "已取", onPress: () => pick(p) }]
+  // examples/studyrooms/App.tsx
+  var watches = persisted("watches", []);
+  var status = shared({ error: null, checkedAt: null, note: null });
+  var active = () => watches.filter((w) => w.state !== "booked" && !over(w));
+  var booked = () => watches.filter((w) => w.state === "booked" && !over(w));
+  async function check() {
+    for (const w of watches.filter((w2) => over(w2))) watches.splice(watches.indexOf(w), 1);
+    const list = active();
+    if (!list.length) return;
+    try {
+      for (const q of queries(list)) {
+        const slots = await spaces.slots(q.room, { from: q.from, days: q.days });
+        for (const w of list) if (w.room === q.room) w.state = allFree(w, slots) ? "free" : "waiting";
       }
-    ])
-  );
-  var dueToday = (p) => !!p.deadline && days.from(p.deadline) <= 0;
-  tile(({ w, h: h2 }) => {
-    const [first, ...rest] = pending();
-    if (!first) return /* @__PURE__ */ __h(Tile, null, /* @__PURE__ */ __h(Text, { role: "bodySmall", tone: "secondary", text: "暂无待取快递" }));
-    return /* @__PURE__ */ __h(Tile, { level: dueToday(first) ? "attention" : "calm" }, w === 1 ? /* @__PURE__ */ __h(Stat, { label: "待取", value: pending().length }) : /* @__PURE__ */ __h(Stack, { dir: w >= 4 ? "row" : "column", gap: "m" }, /* @__PURE__ */ __h(Stack, { flex: 1 }, /* @__PURE__ */ __h(Text, { role: "labelMedium", text: days.due(first.deadline) ?? "待取" }), /* @__PURE__ */ __h(Text, { role: "displaySmall", numeric: true, fit: true, text: first.code }), /* @__PURE__ */ __h(Text, { role: "bodySmall", tone: "secondary", text: first.station })), h2 >= 2 && /* @__PURE__ */ __h(List, { items: rest, flex: 1, more: (n) => `另有 ${n} 件` }, (p) => /* @__PURE__ */ __h(Line, { title: p.code, meta: p.station }))));
-  });
-  var waiting2 = view(
-    () => pending().map(({ code, station, deadline }) => ({ code, station, deadline })),
-    {
-      describe: "待取快递",
-      type: s.list({ code: s.string(), station: s.string().optional(), deadline: s.date().optional() })
+      status.error = null;
+      status.checkedAt = /* @__PURE__ */ new Date();
+    } catch (e) {
+      status.error = errorMessage(e);
     }
+  }
+  every(15, check);
+  async function book(w) {
+    status.note = null;
+    try {
+      const r = await spaces.book(w.room, w.date, w.times);
+      if (r.next === "unfinished") {
+        status.note = "有一项预约尚未提交申请表，请先在「我的预约」中处理。";
+        return;
+      }
+      w.state = "booked";
+      w.needsForm = r.next === "application";
+    } catch (e) {
+      if (e.code === "declined") return;
+      status.note = errorMessage(e);
+      await check();
+    }
+  }
+  function remove(w) {
+    watches.splice(watches.indexOf(w), 1);
+  }
+  var when = (w) => `${dayLabel(w.date)} ${w.start}–${w.end}`;
+  channels({ free: { name: "空位提醒", kind: "reminder" } });
+  notifications(
+    () => active().filter((w) => w.state === "free").map((w) => ({
+      id: "free-" + w.id,
+      channel: "free",
+      title: `${w.roomName} 有空位`,
+      body: when(w),
+      actions: [{ label: "预约", open: true, onPress: () => book(w) }]
+    }))
   );
-  var markPicked = action(
-    { describe: "将快递标为已取", input: s.string("取件码") },
-    (code) => parcels.filter((p) => p.status === "todo" && p.code === code).forEach(pick)
+  tile(({ w }) => {
+    const free = active().filter((x) => x.state === "free");
+    const list = [...free, ...active().filter((x) => x.state === "waiting")];
+    if (!list.length) return /* @__PURE__ */ __h(Tile, null, /* @__PURE__ */ __h(Text, { role: "bodySmall", tone: "secondary", text: "暂无空位提醒" }));
+    return /* @__PURE__ */ __h(Tile, { level: free.length ? "attention" : "calm" }, w === 1 ? /* @__PURE__ */ __h(Stat, { label: free.length ? "有空位" : "空位提醒", value: free.length || list.length }) : /* @__PURE__ */ __h(List, { items: list, more: (n) => `另有 ${n} 项` }, (x) => /* @__PURE__ */ __h(Line, { title: x.roomName, meta: when(x), value: x.state === "free" ? "有空位" : null })));
+  });
+  var watching = view(
+    () => active().map(({ roomName, date, start, end, state }) => ({ room: roomName, date, start, end, free: state === "free" })),
+    {
+      describe: "成长空间空位提醒",
+      type: s.list({ room: s.string(), date: s.string("YYYY-MM-DD"), start: s.string("HH:mm"), end: s.string("HH:mm"), free: s.boolean() })
+    }
   );
   function Home() {
-    const [tab, setTab] = useState("todo");
-    const [copied, setCopied] = useState(null);
-    const [hint, setHint] = useState(null);
-    const todo = pending();
-    const [first, ...rest] = todo;
-    const paste = (text) => {
-      const r = parseSms(text);
-      setHint(r?.kind === "arrived" ? null : "未识别到取件码");
-      add(r, `p${Date.now()}`);
-    };
-    const copy = (code) => {
-      clipboard.write(code);
-      setCopied(code);
-    };
-    const dueTone = (p) => p.deadline && days.from(p.deadline) <= 0 ? "warning" : "tertiary";
-    return /* @__PURE__ */ __h(Page, { title: "取快递", actions: [{ icon: "settings", label: "设置", to: Settings }] }, first && /* @__PURE__ */ __h(Box, { bg: "accent", radius: "card", pad: "l", onPress: () => copy(first.code) }, /* @__PURE__ */ __h(Stack, { dir: "row", justify: "between" }, /* @__PURE__ */ __h(Text, { role: "labelMedium", text: days.due(first.deadline) ?? "待取" }), /* @__PURE__ */ __h(Text, { role: "labelMedium", text: copied === first.code ? "已复制" : null })), /* @__PURE__ */ __h(Text, { role: "displaySmall", numeric: true, text: first.code }), /* @__PURE__ */ __h(Text, { role: "bodySmall", text: first.station })), /* @__PURE__ */ __h(
-      Chips,
+    const mine = useLoad(() => spaces.mine());
+    useEffect(() => {
+      runNow();
+    }, []);
+    const list = active();
+    const upcoming = (mine.data ?? []).filter(
+      (b) => b.periods.some((p) => p.date >= ymd(/* @__PURE__ */ new Date())) && !booked().some((w) => w.room === b.room && b.periods.some((p) => p.date === w.date && p.start === w.start))
+    );
+    return /* @__PURE__ */ __h(
+      Page,
       {
-        value: tab,
-        onChange: setTab,
-        options: { todo: todo.length ? `待取 ${todo.length}` : "待取", history: "历史" }
-      }
-    ), tab === "todo" ? /* @__PURE__ */ __h(Section, { empty: first ? void 0 : "暂无待取快递" }, rest.map((p) => /* @__PURE__ */ __h(
-      Row,
-      {
-        key: p.id,
-        title: p.code,
-        meta: p.station,
-        value: days.due(p.deadline) ?? void 0,
-        valueTone: dueTone(p),
-        onPress: () => copy(p.code),
-        swipe: [{ label: "已取", icon: "check", tone: "positive", onPress: () => pick(p) }]
-      }
-    ))) : /* @__PURE__ */ __h(Section, { empty: "暂无记录" }, history().slice(0, 30).map((p) => /* @__PURE__ */ __h(
-      Row,
-      {
-        key: p.id,
-        title: p.code,
-        meta: [p.station, p.status === "done" ? "已取" : "未标记已取"],
-        onPress: () => copy(p.code),
-        swipe: [
-          { label: "移回待取", tone: "secondary", onPress: () => putBack(p) },
-          { label: "删除", icon: "delete", tone: "accent", onPress: () => remove(p) }
-        ]
-      }
-    ))), sms.error === "declined" && /* @__PURE__ */ __h(Message, { kind: "error", text: "未获得短信权限", detail: "可将取件短信粘贴到下方。" }), sms.error === "not_available" && /* @__PURE__ */ __h(Message, { kind: "empty", text: "此设备不支持读取短信" }), /* @__PURE__ */ __h(Section, null, /* @__PURE__ */ __h(Field, { label: "粘贴短信", type: "text", placeholder: hint ?? "取件短信", onSubmit: paste })));
+        title: "研讨间",
+        actions: [{ icon: "add", label: "添加空位提醒", to: Rooms }],
+        onRefresh: () => (mine.reload(), runNow())
+      },
+      status.note && /* @__PURE__ */ __h(Message, { kind: "info", text: status.note }),
+      status.error && /* @__PURE__ */ __h(Message, { kind: "error", text: status.error, actionLabel: "重试", onAction: runNow }),
+      /* @__PURE__ */ __h(Section, { title: "空位提醒", empty: list.length ? void 0 : "暂无空位提醒" }, list.map((w) => /* @__PURE__ */ __h(
+        Row,
+        {
+          key: w.id,
+          title: w.roomName,
+          meta: [when(w), w.building],
+          value: w.state === "free" ? "预约" : "已满",
+          valueTone: w.state === "free" ? "positive" : "tertiary",
+          onPress: w.state === "free" ? () => book(w) : void 0,
+          swipe: [{ label: "删除", icon: "delete", tone: "accent", onPress: () => remove(w) }]
+        }
+      ))),
+      !list.length && /* @__PURE__ */ __h(Stack, null, /* @__PURE__ */ __h(Button, { primary: true, icon: "add", to: Rooms }, "添加空位提醒")),
+      /* @__PURE__ */ __h(Section, { title: "已预约" }, booked().map((w) => /* @__PURE__ */ __h(
+        Row,
+        {
+          key: w.id,
+          title: w.roomName,
+          meta: [when(w), w.building],
+          value: w.needsForm ? "待提交申请表" : void 0,
+          valueTone: "warning",
+          swipe: [{ label: "移除", tone: "secondary", onPress: () => remove(w) }]
+        }
+      )), upcoming.map((b) => /* @__PURE__ */ __h(Row, { key: "m" + b.id, title: b.name, meta: b.text, value: b.status })))
+    );
   }
-  function Settings() {
-    return /* @__PURE__ */ __h(Page, { title: "设置" }, /* @__PURE__ */ __h(Section, null, /* @__PURE__ */ __h(Field, { label: "截止当天提醒时间", type: "time", value: settings.remindAt, onChange: (v) => settings.remindAt = v })));
+  var DISCUSSION = "小型研讨室";
+  function Rooms() {
+    const rooms = useLoad(() => spaces.rooms());
+    const [kind, setKind] = useState("discussion");
+    return /* @__PURE__ */ __h(Page, { title: "选择房间", onRefresh: rooms.reload }, /* @__PURE__ */ __h(Chips, { value: kind, onChange: setKind, options: { discussion: "研讨室", all: "全部" } }), /* @__PURE__ */ __h(Loaded, { value: rooms }, (all) => {
+      const shown = all.filter((r) => kind === "all" || r.category === DISCUSSION);
+      return [...new Set(shown.map((r) => r.building))].map((b) => /* @__PURE__ */ __h(Section, { key: b, title: b }, shown.filter((r) => r.building === b).map((r) => /* @__PURE__ */ __h(
+        Row,
+        {
+          key: r.id,
+          title: r.name,
+          meta: [kind === "all" ? r.category : null, `${r.capacity} 人`],
+          onPress: () => open(Times, { room: r })
+        }
+      ))));
+    }));
+  }
+  function Times({ room }) {
+    const slots = useLoad(() => spaces.slots(room.id, { days: 7 }));
+    return /* @__PURE__ */ __h(Page, { title: room.name, onRefresh: slots.reload }, /* @__PURE__ */ __h(Loaded, { value: slots }, (list) => /* @__PURE__ */ __h(Pick, { room, slots: list, reload: slots.reload })));
+  }
+  function Pick({ room, slots, reload }) {
+    const [pickedDate, setDate] = useState(null);
+    const [picked, setPicked] = useState([]);
+    const [busy, setBusy] = useState(false);
+    const dates = [...new Set(slots.filter((s2) => !over(s2)).map((s2) => s2.date))];
+    const date = pickedDate && dates.includes(pickedDate) ? pickedDate : dates[0] ?? ymd(/* @__PURE__ */ new Date());
+    const day = slots.filter((s2) => s2.date === date && !over(s2));
+    const chosen = day.filter((s2) => picked.includes(s2.time));
+    const ok = chosen.length > 0 && contiguous(chosen, day);
+    const free = ok && chosen.every((s2) => s2.free);
+    const draft = () => ({
+      id: `${room.id}-${date}-${chosen[0].time}-${Date.now()}`,
+      room: room.id,
+      roomName: room.name,
+      building: room.building,
+      date,
+      times: chosen.map((s2) => s2.time),
+      start: chosen[0].start,
+      end: chosen[chosen.length - 1].end,
+      state: free ? "free" : "waiting"
+    });
+    const toggle = (t) => setPicked((p) => p.includes(t) ? p.filter((x) => x !== t) : [...p, t]);
+    const pickDate = (d) => {
+      setDate(d);
+      setPicked([]);
+    };
+    const watch = () => {
+      watches.push(draft());
+      back();
+      back();
+    };
+    const bookNow = async () => {
+      const w = draft();
+      watches.push(w);
+      setBusy(true);
+      await book(w);
+      setBusy(false);
+      if (w.state === "booked") {
+        back();
+        back();
+      } else {
+        remove(w);
+        setPicked([]);
+        reload();
+      }
+    };
+    const label2 = (s2) => s2.free ? "可预约" : s2.opensOn ? `${dayLabel(s2.opensOn)}开放` : "已满";
+    return /* @__PURE__ */ __h(__Fragment, null, /* @__PURE__ */ __h(Chips, { value: date, onChange: pickDate, options: dates.map((d) => ({ value: d, label: dayLabel(d) })) }), /* @__PURE__ */ __h(Section, { empty: "当天暂无可选时段" }, day.map((s2) => /* @__PURE__ */ __h(
+      Row,
+      {
+        key: s2.time,
+        title: `${s2.start}–${s2.end}`,
+        value: label2(s2),
+        valueTone: s2.free ? "positive" : "tertiary",
+        selected: picked.includes(s2.time),
+        onPress: () => toggle(s2.time)
+      }
+    ))), chosen.length > 0 && !ok && /* @__PURE__ */ __h(Message, { kind: "info", text: "请选择连续的时段" }), ok && /* @__PURE__ */ __h(Stack, { gap: "s" }, free ? /* @__PURE__ */ __h(Button, { primary: true, busy, onPress: bookNow }, "预约") : /* @__PURE__ */ __h(Button, { primary: true, onPress: watch }, "有空位时提醒")));
   }
   return __toCommonJS(App_exports);
 })();

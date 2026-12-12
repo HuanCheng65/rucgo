@@ -136,7 +136,14 @@ void main() {
       description: '电费低于 20 元时提醒',
       bundlePath: '/nowhere/app.js',
     );
-    UserApps.installed = const [made];
+    const other = MiniAppManifest(
+      id: 'gpa',
+      name: '绩点模拟',
+      icon: Icons.calculate_outlined,
+      scopes: {'tile'},
+      bundlePath: '/nowhere/gpa.js',
+    );
+    UserApps.installed = const [made, other];
     addTearDown(() => UserApps.installed = const []);
     final chosen = <TileChoice?>[];
     await _show(tester, chosen);

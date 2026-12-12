@@ -60,10 +60,10 @@ function studio(project: Record<string, string>) {
 }
 
 const parcels = () => ({
-  'App.tsx': readFileSync(join(root, 'parcels', 'App.tsx'), 'utf8'),
-  'parse.ts': readFileSync(join(root, 'parcels', 'parse.ts'), 'utf8'),
-  'parse.test.ts': readFileSync(join(root, 'parcels', 'parse.test.ts'), 'utf8'),
-  'app.json': readFileSync(join(root, 'parcels', 'app.json'), 'utf8'),
+  'App.tsx': readFileSync(join(root, 'examples', 'parcels', 'App.tsx'), 'utf8'),
+  'parse.ts': readFileSync(join(root, 'examples', 'parcels', 'parse.ts'), 'utf8'),
+  'parse.test.ts': readFileSync(join(root, 'examples', 'parcels', 'parse.test.ts'), 'utf8'),
+  'app.json': readFileSync(join(root, 'examples', 'parcels', 'app.json'), 'utf8'),
 });
 
 test('bash 常用命令与改动回报', async () => {

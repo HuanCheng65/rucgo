@@ -267,7 +267,7 @@ void main() {
   });
 
   test('引入别的应用：类型检查按它的对外接口查，权限认 app:<id>', () async {
-    final parcels = (jsonDecode(File('assets/miniapp/apps/parcels.manifest.json').readAsStringSync()) as Map)['exports']
+    final parcels = (jsonDecode(File('test/fixtures/miniapps/parcels.manifest.json').readAsStringSync()) as Map)['exports']
         as Map<String, Object?>;
     final (b, _) = await open(_Script([]), apps: {'parcels': parcels});
     final tools = b.session.tools;

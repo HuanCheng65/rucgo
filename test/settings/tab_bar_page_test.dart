@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import '../miniapp/example_apps.dart';
+import 'package:rucgo/miniapp/user_apps.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -39,6 +41,9 @@ void main() {
         await load('MaterialIcons', '${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf');
       });
     }
+    // 没有内置应用：装一个示例应用，看它出现在「应用」组里。
+    UserApps.installed = const [parcelsApp];
+    addTearDown(() => UserApps.installed = const []);
     SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty();
     final prefs = (await tester.runAsync(() => SharedPreferencesWithCache.create(
           cacheOptions: SharedPreferencesWithCacheOptions(allowList: SettingKeys.all),

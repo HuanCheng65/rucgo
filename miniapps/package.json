@@ -6,7 +6,7 @@
   "scripts": {
     "build": "node build.mjs && node studio/build.mjs",
     "check": "tsc -p .",
-    "test": "node --test parcels/*.test.ts studyrooms/*.test.ts studio/*.test.ts"
+    "test": "node --test examples/*/*.test.ts studio/*.test.ts"
   },
   "devDependencies": {
     "esbuild": "0.25.12",

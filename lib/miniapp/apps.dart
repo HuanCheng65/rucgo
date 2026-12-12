@@ -1,6 +1,6 @@
 /// 装在 App 里的迷你应用：清单、打开方式。
 ///
-/// 第一期只有内置的（打包在 assets/miniapp/apps/ 下，用 JSX 写、编译成一个 JS 文件）。
+/// 用户做的应用装在支持目录里（见 user_apps.dart）；内置的名单目前为空，要内置时编译进 assets/miniapp/apps/。
 library;
 
 import 'dart:async';
@@ -68,27 +68,9 @@ class MiniAppManifest {
   String get bundleAsset => 'assets/miniapp/apps/$id.js';
 }
 
-/// 取快递：读取件短信，取件码放在通知栏，快到期时提醒。源码在 miniapps/parcels/。
-const parcelsApp = MiniAppManifest(
-  id: 'parcels',
-  name: '取快递',
-  icon: Icons.inventory_2_outlined,
-  activeIcon: Icons.inventory_2,
-  scopes: {'store', 'notify', 'sms:read', 'clipboard', 'tile'},
-);
-
-/// 研讨间：盯成长空间某个时段，空出来就通知，点通知确认就约。源码在 miniapps/studyrooms/。
-const studyRoomsApp = MiniAppManifest(
-  id: 'studyrooms',
-  name: '研讨间',
-  icon: Icons.meeting_room_outlined,
-  activeIcon: Icons.meeting_room,
-  scopes: {'store', 'notify', 'tile', 'spaces:read', 'spaces:book'},
-  every: Duration(minutes: 15),
-);
-
-/// 内置的迷你应用。
-const builtinMiniApps = [parcelsApp, studyRoomsApp];
+/// 内置的迷你应用：没有（2026-12-12 Echo 定，应用都由用户自己做）。取快递、研讨间两个示例在
+/// miniapps/examples/，只给测试用。名单留着，以后要内置时往这里加。
+const builtinMiniApps = <MiniAppManifest>[];
 
 MiniAppManifest? miniAppByCaller(String caller) => allMiniApps.where((a) => a.caller == caller).firstOrNull;
 

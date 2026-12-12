@@ -1,5 +1,5 @@
 // 盯时段的纯逻辑：一条「盯」空没空、过没过期、按房间合并成几次查询。不碰能力，好测。
-import type { Slot } from '../sdk/rucgo.ts';
+import type { Slot } from '../../sdk/rucgo.ts';
 
 export interface Watch {
   id: string;

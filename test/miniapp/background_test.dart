@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'example_apps.dart';
 import 'package:rucgo/capabilities/device/sms.dart';
 import 'package:rucgo/capabilities/capability.dart';
 import 'package:rucgo/capabilities/general/exports.dart';
@@ -10,7 +11,6 @@ import 'package:rucgo/capabilities/general/notify.dart';
 import 'package:rucgo/capabilities/general/store.dart';
 import 'package:rucgo/capabilities/general/tile.dart';
 import 'package:rucgo/capabilities/registry.dart';
-import 'package:rucgo/miniapp/apps.dart';
 import 'package:rucgo/miniapp/background.dart';
 
 class _Notifier implements CallerNotifier {
@@ -131,7 +131,7 @@ void main() {
     addTearDown(() => dir.delete(recursive: true));
     final code = (
       File('assets/miniapp/runtime.js').readAsStringSync(),
-      File(parcelsApp.bundleAsset).readAsStringSync(),
+      File(parcelsApp.bundlePath!).readAsStringSync(),
     );
     final notifier = _Notifier();
     final inbox = _Inbox();

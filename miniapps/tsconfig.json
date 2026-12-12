@@ -17,6 +17,6 @@
       "rucgo/ui": ["./sdk/ui.ts"]
     }
   },
-  "include": ["sdk", "*/App.tsx", "*/*.ts"],
+  "include": ["sdk", "examples/*/App.tsx", "examples/*/*.ts"],
   "exclude": ["**/*.test.ts", "node_modules", "studio"]
 }

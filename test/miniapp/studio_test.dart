@@ -84,7 +84,7 @@ void main() {
 
   test('bash：常用命令、改动回报、只读目录、不开放的命令、死循环', () async {
     final sw = Stopwatch()..start();
-    final s = await open(_files('miniapps/parcels'));
+    final s = await open(_files('miniapps/examples/parcels'));
     // ignore: avoid_print
     print('制作环境启动 ${sw.elapsedMilliseconds} ms');
     addTearDown(s.dispose);
@@ -119,7 +119,7 @@ void main() {
   });
 
   test('rucgo check：试画首页，只读能力真调、写操作拦下', () async {
-    final s = await open(_files('miniapps/parcels'), types: true);
+    final s = await open(_files('miniapps/examples/parcels'), types: true);
     addTearDown(s.dispose);
     final sw = Stopwatch()..start();
     final r = await s.exec('rucgo check');
@@ -168,7 +168,7 @@ X''');
   });
 
   test('rucgo test 与 run', () async {
-    final s = await open(_files('miniapps/parcels'));
+    final s = await open(_files('miniapps/examples/parcels'));
     addTearDown(s.dispose);
     final sw = Stopwatch()..start();
     final t = await s.exec('rucgo test');
@@ -209,7 +209,7 @@ X''');
   }, timeout: const Timeout(Duration(minutes: 2)));
 
   test('写入与编译：外面改的文件同步进环境，compile 产出能装的代码', () async {
-    final s = await open(_files('miniapps/parcels'));
+    final s = await open(_files('miniapps/examples/parcels'));
     addTearDown(s.dispose);
     await s.put('extra.ts', 'export const x = 1;\n');
     expect((await s.exec('cat extra.ts')).stdout, contains('x = 1'));

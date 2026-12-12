@@ -214,7 +214,6 @@ flutter:
     # 迷你应用运行时。
     - assets/miniapp/
     - assets/miniapp/demo/
-    - assets/miniapp/apps/
     - assets/miniapp/tsc/
     # 各版本的更新说明：关于页「本次更新」读当前版本的那份 .md。
     - docs/release-notes/
