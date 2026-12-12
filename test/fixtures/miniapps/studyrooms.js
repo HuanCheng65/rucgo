@@ -508,6 +508,13 @@ var __app = (() => {
     const actions = kids.map((c) => c && c.type === Button && c.props.flex === void 0 ? { ...c, props: { ...c.props, flex: 1 } } : c);
     return h("Stack", { gap: "s" }, row, h("Stack", { dir: "row", gap: "s", pad: "m" }, actions));
   }
+  function Field(props) {
+    if ("onSubmit" in props && props.onSubmit) {
+      const { onSubmit, ...rest } = props;
+      return h("Field", { value: "", ...rest, onChange: onSubmit });
+    }
+    return h("Field", props);
+  }
   function Chips({ options, ...props }) {
     const list = Array.isArray(options) ? options : Object.entries(options).map(([value, label2]) => ({ value, label: label2 }));
     return h("Chips", { ...props, options: list });
@@ -552,6 +559,7 @@ var __app = (() => {
       more: more ? items.map((_, i) => more(items.length - i)) : void 0
     }, items.map((item, i) => render(item, i)));
   }
+  for (const [name, fn] of Object.entries({ Page, Section, Row, Field, Chips, Button, Loaded, List })) fn.$ui = name;
 
   // examples/studyrooms/watch.ts
   var pad = (n) => String(n).padStart(2, "0");

@@ -45,12 +45,13 @@ class StudioExecResult {
 }
 
 class MiniStudio {
-  MiniStudio._(this._runtime, this._sandbox, this._types, this._sdk);
+  MiniStudio._(this._runtime, this._sandbox, this._types, this._sdk, this._uiProps);
 
   final String _runtime;
   final StudioSandbox _sandbox;
   final TypeChecker? _types;
   final Map<String, String> _sdk;
+  final String? _uiProps;
   final _inbox = ReceivePort();
   final _errors = ReceivePort();
   SendPort? _worker;
@@ -65,7 +66,7 @@ class MiniStudio {
   /// [studio] 是 assets/miniapp/studio.js，[runtime] 是 assets/miniapp/runtime.js。
   /// [project] 相对 /app，[sdk] 相对 /sdk，[docs] 相对 /docs。[apps] 是已安装应用的对外接口
   /// （清单里的 exports），给 `import … from 'app:<id>'` 用。给了 [types] 时 rucgo check 带上
-  /// 类型检查，关环境时一起关。
+  /// 类型检查，关环境时一起关。[uiProps] 是 assets/miniapp/ui-props.json，给了时试画查组件参数。
   static Future<MiniStudio> start({
     required String studio,
     required String runtime,
@@ -75,8 +76,9 @@ class MiniStudio {
     Map<String, String> docs = const {},
     Map<String, Object?> apps = const {},
     TypeChecker? types,
+    String? uiProps,
   }) async {
-    final s = MiniStudio._(runtime, sandbox, types, sdk);
+    final s = MiniStudio._(runtime, sandbox, types, sdk, uiProps);
     final ready = Completer<void>();
     s._inbox.listen((m) {
       switch (m) {
@@ -164,7 +166,8 @@ class MiniStudio {
     final logs = <(String, String)>[];
     final host = await MiniAppHost.start(
       runtime: _runtime,
-      bundle: code,
+      // 参数表先挂好，runtime 的 h() 见到它才查组件参数。不换行，报错的行号不变。
+      bundle: _uiProps == null ? code : 'globalThis.__uiProps = $_uiProps;$code',
       capabilities: _sandbox.call,
       onLog: (level, text) => logs.add((level, text)),
     );
@@ -172,7 +175,7 @@ class MiniStudio {
       await host.whenIdle(timeout: const Duration(seconds: 15));
       final problems = <String>[
         for (final (level, text) in logs)
-          if (level == 'error') '运行出错：${_clean(text)}',
+          if (level == 'error') '运行出错：${_clean(text)}' else if (level == 'props') '参数 $text',
       ];
       if (host.error case final String e when !logs.any((l) => l.$1 == 'error' && l.$2.startsWith(e))) {
         problems.add('运行出错：${_clean(e)}');
@@ -192,7 +195,7 @@ class MiniStudio {
         b.writeln('- $p');
       }
       _declared(b, info);
-      final printed = logs.where((l) => l.$1 != 'error').toList();
+      final printed = logs.where((l) => l.$1 != 'error' && l.$1 != 'props').toList();
       if (printed.isNotEmpty) {
         b.writeln('\nconsole：');
         for (final (level, text) in printed) {

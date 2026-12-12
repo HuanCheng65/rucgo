@@ -513,6 +513,12 @@ var __app = (() => {
     return h("Button", press(props), children);
   }
   var Loading = native("Loading");
+  function Loaded({ value, children }) {
+    const render = Array.isArray(children) ? children[0] : children;
+    const error = value.error && h("Message", { kind: "error", text: value.error, actionLabel: "重试", onAction: value.reload });
+    if (value.data == null) return value.error ? error : h("Loading", {});
+    return h(Fragment, {}, error || null, render(value.data));
+  }
   var Toggle = native("Toggle");
   var Slider = native("Slider");
   var Stat = native("Stat");
@@ -543,6 +549,7 @@ var __app = (() => {
       more: more ? items.map((_, i) => more(items.length - i)) : void 0
     }, items.map((item, i) => render(item, i)));
   }
+  for (const [name, fn] of Object.entries({ Page, Section, Row, Field, Chips, Button, Loaded, List })) fn.$ui = name;
 
   // examples/parcels/parse.ts
   var CARRIERS = ["中通", "圆通", "韵达", "申通", "京东", "顺丰", "邮政", "EMS", "极兔", "德邦", "丹鸟", "百世"];

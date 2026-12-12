@@ -573,18 +573,23 @@ class _Tabs extends StatelessWidget {
             height: 36,
             padding: const EdgeInsets.symmetric(horizontal: Gap.l),
             decoration: ShapeDecoration(color: on ? c.textPrimary : Colors.transparent, shape: const StadiumBorder()),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: Gap.xs,
+            alignment: Alignment.center,
+            // 红点挂在字的右上角、不占位置，字才居中。
+            child: Stack(
+              clipBehavior: Clip.none,
               children: [
                 Text(label, style: t.button.copyWith(color: on ? c.surface : c.textPrimary)),
-                AnimatedOpacity(
-                  opacity: dot ? 1 : 0,
-                  duration: Motion.of(context, Motion.press),
-                  child: Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(color: c.brand, shape: BoxShape.circle),
+                Positioned(
+                  top: 0,
+                  right: -(6 + Gap.xs),
+                  child: AnimatedOpacity(
+                    opacity: dot ? 1 : 0,
+                    duration: Motion.of(context, Motion.press),
+                    child: Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(color: c.brand, shape: BoxShape.circle),
+                    ),
                   ),
                 ),
               ],

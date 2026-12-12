@@ -258,3 +258,6 @@ export function List<T>({ items, children, more, flex }: ListProps<T>): JSX.Elem
     more: more ? items.map((_, i) => more(items.length - i)) : undefined,
   }, items.map((item, i) => render(item, i)));
 }
+
+// 包了一层的组件挂上名字：制作环境试画时按名字查参数（见 runtime.js 的 checkProps）。
+for (const [name, fn] of Object.entries({ Page, Section, Row, Field, Chips, Button, Loaded, List })) (fn as any).$ui = name;

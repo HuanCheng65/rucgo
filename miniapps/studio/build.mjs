@@ -4,6 +4,7 @@
 // just-bash 的浏览器版引了 node:zlib（gzip 命令用），这里换成一个会报错的桩：我们不开放 gzip。
 import { build } from 'esbuild';
 import { sdkIndex } from './sdk-index.mjs';
+import { uiProps } from './ui-props.mjs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -72,3 +73,8 @@ const prompt = readFileSync(join(here, 'prompt.md'), 'utf8')
 writeFileSync(join(here, '..', '..', 'assets', 'miniapp', 'builder-prompt.md'), prompt);
 writeFileSync(join(here, '..', '..', 'assets', 'miniapp', 'sdk-index.md'), `# SDK 索引\n\n${index}`);
 console.log(`提示词 → assets/miniapp/builder-prompt.md（${prompt.length} 字）`);
+
+// 组件参数表：rucgo check 试画时查参数用（runtime.js 的 checkProps）。
+const props = uiProps(join(here, '..', 'sdk', 'ui.ts'));
+writeFileSync(join(here, '..', '..', 'assets', 'miniapp', 'ui-props.json'), JSON.stringify(props));
+console.log(`组件参数 → assets/miniapp/ui-props.json（${Object.keys(props.props).length} 个组件）`);
