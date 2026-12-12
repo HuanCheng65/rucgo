@@ -107,7 +107,7 @@ class TraceStep {
   final String outcome;
 
   @override
-  String toString() => '$plugin ${micros}µs $outcome';
+  String toString() => '$plugin $microsµs $outcome';
 }
 
 class CallTrace {
