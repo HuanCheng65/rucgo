@@ -32,7 +32,8 @@ class MiniAppIcon extends StatelessWidget {
 
 /// 权限单上的一行：图标与说法。存储只在本机、磁贴只是显示，不列。
 (IconData, String)? scopeLine(String scope) => switch (scope) {
-  'store' || 'tile' || 'apps' || 'pages' => null,
+  'store' || 'tile' || 'apps' || 'pages' || 'media' => null,
+  'ai' => (Icons.auto_awesome_outlined, '使用你设置的模型'),
   'notify' => (Icons.notifications_none, '发送通知'),
   'clipboard' => (Icons.content_paste, '读写剪贴板'),
   'sms:read' => (Icons.sms_outlined, '读取短信'),

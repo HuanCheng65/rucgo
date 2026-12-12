@@ -17,6 +17,10 @@ class StudioSandbox {
 
   final _store = <String, Object?>{};
 
+  /// 一次制作里试跑最多调几次模型（工具来回的几轮算一次）。
+  static const aiLimit = 10;
+  var _aiCalls = 0;
+
   /// 拦下的调用，`名字 参数`。每次试跑前清空。
   final blocked = <String>[];
 
@@ -41,6 +45,14 @@ class StudioSandbox {
       case 'clock.wake':
         // 试跑不排真的叫醒。
         return null;
+      case 'media.pick':
+        // 试跑没人选图：当作用户取消。
+        blocked.add('media.pick（试跑时当作用户取消）');
+        return const [];
+      case 'ai.generate' when map['session'] == null:
+        if (++_aiCalls > aiLimit) {
+          throw const CapabilityError(CapabilityError.limited, '试跑时最多调 $aiLimit 次模型，够看效果了');
+        }
     }
     final capability = registry.lookup(name);
     if (capability.consequence == Consequence.read) {

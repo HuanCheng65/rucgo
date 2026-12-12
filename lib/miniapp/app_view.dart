@@ -26,7 +26,11 @@ class MiniAppView extends StatefulWidget {
     this.actions,
     this.menu = const [],
     this.onFix,
+    this.media,
   });
+
+  /// 应用选过的图在哪（见 MiniRenderer.media）。
+  final MediaFiles? media;
 
   /// App 加在应用首页顶栏右边的按钮（用户做的应用的「⋯」菜单）。
   final List<Widget> menu;
@@ -58,7 +62,11 @@ class MiniAppView extends StatefulWidget {
 
 class _MiniAppViewState extends State<MiniAppView> {
   MiniAppHost? _host;
-  late final _renderer = MiniRenderer(send: (id, [value]) => _host?.event(id, value), onAskRemi: widget.onAskRemi);
+  late final _renderer = MiniRenderer(
+    send: (id, [value]) => _host?.event(id, value),
+    onAskRemi: widget.onAskRemi,
+    media: widget.media,
+  );
 
   @override
   void initState() {

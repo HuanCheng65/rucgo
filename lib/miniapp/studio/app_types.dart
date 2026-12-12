@@ -63,6 +63,8 @@ String _type(Object? json, String indent) {
       return 'string';
     case {'optional': final inner}:
       return '${_type(inner, indent)} | null';
+    case {'oneOf': final List choices} when json.length == 1:
+      return choices.map((c) => jsonEncode('$c')).join(' | ');
     case {'list': final item}:
       final t = _type(item, indent);
       return !t.startsWith('{') && t.contains('|') ? '($t)[]' : '$t[]';

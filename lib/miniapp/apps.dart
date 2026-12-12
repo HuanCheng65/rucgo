@@ -229,6 +229,7 @@ class _MiniAppScreenState extends ConsumerState<MiniAppScreen> {
           action: widget.action,
           actions: _actions.stream,
           menu: menu,
+          media: (now: (id) => miniAppMedia.fileNow(app.caller, id), find: (id) => miniAppMedia.file(app.caller, id)),
           onFix: switch (app.project) {
             final project? => (error) => unawaited(
               BuildScreen.open(context, ref, project, request: '应用运行时出错：\n$error\n\n请找出原因并修复。'),

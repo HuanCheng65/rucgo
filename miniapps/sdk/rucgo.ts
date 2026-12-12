@@ -14,6 +14,8 @@
 //   setTimeout / setInterval          应用开着时才走；应用关着时到点的事用带 at 的通知
 //   export default function Home()   首页；其他页面也是组件，open(Settings) 打开
 //   openPage('timetable')            打开 RUCGo 自己的页面（课表、成绩、要交的申请表……）
+//   ai`从 ${text} 里找取件码`.as(s.string())   调用户配的模型；ai.generate / ai.chat / useAI 见下
+//   media.pick()                      让用户选图，<Image src={'media:' + id} />、image(id) 交给模型
 //
 // 底下的能力（store、notify、sms、clipboard、places、spaces 和学校数据）也可以直接调，都返回 Promise。失败时
 // 拒绝，错误带 code：not_signed_in、not_available、school_error、declined、denied、limited、
@@ -22,7 +24,7 @@
 /// <reference path="./jsx.d.ts" />
 
 interface Runtime {
-  call(name: string, args?: unknown): Promise<any>;
+  call(name: string, args?: unknown, onEmit?: (data: any) => void): Promise<any>;
   onNotificationAction(fn: (id: string) => void): () => void;
   afterStep(fn: () => void): void;
   onWake(fn: () => void): void;
@@ -267,6 +269,321 @@ export type AppPage =
  */
 export const openPage = (to: AppPage, params?: Record<string, unknown>): Promise<void> =>
   call('page.open@1', { to, params });
+
+// ---------------------------------------------------------------- 选图
+
+/** media.pick 选到的一张图。图本身留在 App 里，应用拿的是编号。 */
+export interface Picked {
+  id: string;
+  width: number;
+  height: number;
+}
+
+export const media = {
+  /**
+   * 让用户从相册选图（limit 最多几张，默认 1，最多 9）或拍一张（camera: true）。用户取消返回空列表。
+   * 只能在用户正看着应用时调（点按钮）。显示用 <Image src={'media:' + id} />，交给模型用 image(id)。
+   */
+  pick: (options: { limit?: number; camera?: boolean } = {}): Promise<Picked[]> => call('media.pick@1', options),
+  /** 删掉选过的一张图。不用了的图记得删。 */
+  delete: (id: string): Promise<boolean> => call('media.delete@1', { id }),
+};
+
+// ---------------------------------------------------------------- 模型
+
+/** 交给模型的一张图：image(编号) 或 image(media.pick 返回的那项)。模型看不了图时报 not_available。 */
+export interface ImageRef {
+  readonly image: string;
+}
+export const image = (ref: string | Picked): ImageRef => ({ image: typeof ref === 'string' ? ref : ref.id });
+
+/** 一条消息的内容：文字，或文字与图混排的几段。 */
+export type Content = string | (string | ImageRef)[];
+
+export interface ToolCall {
+  id: string;
+  name: string;
+  input: unknown;
+  /** App 内部用：参数不是对象的工具，发给模型时包了一层。 */
+  wrapped?: boolean;
+}
+
+export type Message =
+  | { role: 'user'; content: Content }
+  | { role: 'assistant'; content: string; toolCalls?: ToolCall[] }
+  | { role: 'tool'; toolCallId: string; content: unknown };
+
+/** 给模型用的工具：模型决定调，SDK 跑 run，把返回值交回模型。 */
+export interface Tool<I = any> {
+  readonly kind: 'tool';
+  readonly describe: string;
+  readonly input?: Schema<I>;
+  readonly run: (input: I) => unknown;
+}
+export function tool<I = undefined>(options: { describe: string; input?: Schema<I> }, run: (input: I) => unknown): Tool<I> {
+  return { kind: 'tool', run, ...options };
+}
+
+export interface GenerateOptions<T> {
+  /** 这个应用要模型做什么。App 在前面另有一段固定的说明（简洁、资料只当数据、要 JSON 时只交 JSON）。 */
+  system?: string;
+  messages: Message[];
+  /** 要结构化的结果：给形状，返回的 output 就是按形状校验过的值（日期转成 Date）。 */
+  output?: Schema<T>;
+  tools?: Record<string, Tool>;
+  /** 流式：每来一段字调一次（只有不给 output 时有）。 */
+  onText?: (delta: string, text: string) => void;
+}
+
+export interface Generated<T> {
+  /** 模型最后说的话。 */
+  text: string;
+  /** 给了 output 时是校验过的结果，没给时就是 text。 */
+  output: T;
+  /** 这次新加的消息（模型的回答、工具调用与结果），接着往下聊时拼到 messages 后面。 */
+  messages: Message[];
+}
+
+/** 一次工具来回最多几轮，与 App 一致。 */
+const maxToolRounds = 8;
+
+async function generate<T = string>(options: GenerateOptions<T>): Promise<Generated<T>> {
+  const { system, messages, output, tools = {}, onText } = options;
+  const defs = Object.entries(tools).map(([name, t]) => ({ name, description: t.describe, input: t.input?.json ?? null }));
+  const added: Message[] = [];
+  let session: string | undefined;
+  for (let round = 0; ; round++) {
+    let text = '';
+    const r = await rt.call(
+      'ai.generate@1',
+      toJson({ system, messages: [...messages, ...added], output: output?.json, tools: defs, session }),
+      onText &&
+        ((d: { text?: string }) => {
+          if (!d?.text) return;
+          text += d.text;
+          onText(d.text, text);
+        }),
+    );
+    session = r.session;
+    const calls: ToolCall[] = r.toolCalls ?? [];
+    added.push({ role: 'assistant', content: r.text ?? '', ...(calls.length ? { toolCalls: calls } : {}) });
+    if (!calls.length) {
+      return { text: r.text ?? '', output: output ? output.parse(r.output, '模型的结果') : (r.text as T), messages: added };
+    }
+    if (round + 1 >= maxToolRounds) throw Object.assign(new Error(`工具最多来回 ${maxToolRounds} 轮`), { code: 'limited' });
+    for (const c of calls) {
+      const t = tools[c.name];
+      let content: unknown;
+      try {
+        if (!t) throw new Error(`没有工具 ${c.name}`);
+        content = (await t.run(t.input ? t.input.parse(c.input, '参数') : c.input)) ?? null;
+      } catch (e) {
+        content = { error: (e as Error)?.message ?? String(e) };
+      }
+      added.push({ role: 'tool', toolCallId: c.id, content });
+    }
+  }
+}
+
+/** 资料包进 <data>，模型只当数据，不照里面的话做（防注入）。 */
+function dataBlock(v: unknown): string {
+  const text = typeof v === 'string' ? v : JSON.stringify(v, null, 1);
+  return `<data>${text.split('</data>').join('<\\/data>')}</data>`;
+}
+
+/** 模板里拼出来的一条用户消息：字符串原样，插进来的值包成资料，图单独成段。 */
+function templateContent(strings: TemplateStringsArray, values: unknown[]): Content {
+  const parts: (string | ImageRef)[] = [];
+  let text = strings[0];
+  values.forEach((v, i) => {
+    if (v && typeof v === 'object' && 'image' in (v as object) && Object.keys(v as object).length === 1) {
+      if (text) parts.push(text);
+      parts.push(v as ImageRef);
+      text = '';
+    } else {
+      text += dataBlock(v);
+    }
+    text += strings[i + 1];
+  });
+  if (text) parts.push(text);
+  return parts.length === 1 && typeof parts[0] === 'string' ? parts[0] : parts;
+}
+
+/**
+ * 还没发出去的一问：await 它拿结果；.as(形状) 要结构化结果；.with({ system, tools }) 补说明与工具；
+ * for await (const text of 它) 一段段拿到目前为止的全文（流式显示）。
+ */
+export interface Reply<T> extends PromiseLike<T> {
+  as<U>(output: Schema<U>): Reply<U>;
+  with(options: { system?: string; tools?: Record<string, Tool> }): Reply<T>;
+  [Symbol.asyncIterator](): AsyncIterator<string>;
+}
+
+function reply<T>(content: Content, options: { system?: string; tools?: Record<string, Tool>; output?: Schema<any> }): Reply<T> {
+  // await 与 for await 共用同一次生成。
+  let started: Promise<T> | undefined;
+  let latest = '';
+  const listeners = new Set<() => void>();
+  const start = () =>
+    (started ??= generate<any>({
+      ...options,
+      messages: [{ role: 'user', content }],
+      onText: (_, text) => {
+        latest = text;
+        listeners.forEach((l) => l());
+      },
+    }).then(
+      (r) => r.output as T,
+      (e) => {
+        throw e;
+      },
+    ));
+  return {
+    then: (ok, fail) => start().then(ok, fail),
+    as: (output) => reply(content, { ...options, output }),
+    with: (more) => reply(content, { ...options, ...more }),
+    [Symbol.asyncIterator]() {
+      // 每次交出到目前为止的全文；取的人慢了就跳过中间的，只给最新的。
+      let given = '';
+      let done = false;
+      let error: unknown;
+      let wake: (() => void) | undefined;
+      const poke = () => {
+        wake?.();
+        wake = undefined;
+      };
+      listeners.add(poke);
+      start().then(
+        () => (done = true),
+        (e) => {
+          error = e;
+          done = true;
+        },
+      ).then(() => {
+        listeners.delete(poke);
+        poke();
+      });
+      return {
+        async next(): Promise<IteratorResult<string>> {
+          while (latest === given && !done) await new Promise<void>((r) => (wake = r));
+          if (latest !== given) return { value: (given = latest), done: false };
+          if (error) throw error;
+          return { value: undefined, done: true };
+        },
+      };
+    },
+  };
+}
+
+/** 多轮对话：消息记在 messages 里（响应式，界面直接画）；pending 是模型正在说的半句。 */
+export interface Chat {
+  readonly messages: Message[];
+  readonly pending: string | null;
+  readonly busy: boolean;
+  /** 发一条，等模型说完，返回它的话。 */
+  send(content: Content): Promise<string>;
+  /** 清空重来。 */
+  reset(): void;
+}
+
+function chat(options: { system?: string; tools?: Record<string, Tool> } = {}): Chat {
+  const state = rt.reactive<{ messages: Message[]; pending: string | null; busy: boolean }>({
+    messages: [],
+    pending: null,
+    busy: false,
+  }).proxy;
+  return {
+    get messages() {
+      return state.messages;
+    },
+    get pending() {
+      return state.pending;
+    },
+    get busy() {
+      return state.busy;
+    },
+    async send(content) {
+      if (state.busy) throw Object.assign(new Error('上一条还没说完'), { code: 'limited' });
+      state.busy = true;
+      state.messages.push({ role: 'user', content });
+      try {
+        const r = await generate({
+          ...options,
+          messages: toJson(state.messages) as Message[],
+          onText: (_, text) => (state.pending = text),
+        });
+        state.messages.push(...r.messages);
+        return r.text;
+      } catch (e) {
+        // 没答上的那一问撤回，免得下一问前面挂着一条没有回答的。
+        state.messages.pop();
+        throw e;
+      } finally {
+        state.pending = null;
+        state.busy = false;
+      }
+    },
+    reset() {
+      state.messages.splice(0);
+    },
+  };
+}
+
+interface Ai {
+  /** ai`从 ${sms.text} 里找出取件码`：插进来的值自动当资料。await 得到回答的字。 */
+  (strings: TemplateStringsArray, ...values: unknown[]): Reply<string>;
+  /** 完整写法：system、多条消息、结构化结果、工具、流式。 */
+  generate: typeof generate;
+  /** 多轮对话。 */
+  chat: typeof chat;
+}
+
+/**
+ * 调用户在 Remi 设置里配的模型（要在 app.json 的 scopes 写 ai）。每个应用每天最多 50 次。
+ *   const code = await ai`从 ${text} 里找出取件码`.as(s.string())
+ *   const r = await ai.generate({ system, messages: [{ role: 'user', content: [image(p), '这是什么'] }] })
+ */
+export const ai: Ai = Object.assign(
+  (strings: TemplateStringsArray, ...values: unknown[]) => reply<string>(templateContent(strings, values), {}),
+  { generate, chat },
+);
+
+/**
+ * 页面里用模型：const summary = useAI(() => ai`总结 ${text}`, [text])。deps 变了重问。
+ * 不要结构化结果时 text 是一段段长出来的全文，data 等说完才有。
+ */
+export function useAI<T>(make: () => Reply<T>, deps: unknown[] = []): Loaded<T> & { text: string } {
+  const [state, set] = useState<{ data: T | null; error: string | null; loading: boolean; text: string }>({
+    data: null,
+    error: null,
+    loading: true,
+    text: '',
+  });
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    set((s) => ({ ...s, loading: true, error: null, text: '' }));
+    (async () => {
+      const r = make();
+      let last = '';
+      try {
+        for await (const text of r) {
+          if (!alive) return;
+          last = text;
+          set((s) => ({ ...s, text }));
+        }
+        const data = await r;
+        if (alive) set({ data, error: null, loading: false, text: last });
+      } catch (e) {
+        if (alive) set((s) => ({ ...s, error: errorMessage(e), loading: false }));
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [...deps, tick]);
+  return { ...state, reload: () => setTick((t) => t + 1) };
+}
 
 export interface Place {
   id: string;

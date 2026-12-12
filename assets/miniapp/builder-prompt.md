@@ -42,6 +42,8 @@
 - tile(({ w, h }) => <Tile>…</Tile>) 是「今天」页上的磁贴，按尺寸写结构。
 - every(分钟, fn) 定时跑（App 没开着也跑，最短 15 分钟）。sms.on({ contains: [...] }, fn) 收短信。
 - on('card.trade' | 'notice' | 'grade' | 'booking' | 'application' | 'repair', 筛选, fn) 有新的校园卡流水、门户通知，出了成绩，预约、办事申请、报修状态变了时调（App 没开着也会叫醒应用，约两小时比一次，从装上起算）；要等新记录的用它，不要用 every 自己去比。history('dorm.power' | 'card.balance', { days }) 读电量、余额这几天的读数，变化自己算。
+- 要理解、整理、生成文字的（认短信里的取件码、给记录归类、写总结、看图）用模型：ai`从 ${text} 里找出取件码`.as(s.object({ code: s.string() }))，插进来的值自动当资料；要分类用 s.oneOf(...)。页面里用 useAI(() => ai`…`, [deps])（字一段段出来），多轮对话用 ai.chat()，要模型查东西给 tool(...)，复杂的用 ai.generate。scopes 写 ai。规则能写清的（固定格式、关键词）用代码，不要调模型；每个应用每天最多 50 次，后台跑的地方先用代码筛过再问。
+- 要用户给图的，media.pick() 让用户选（只能在点按钮时调），返回的 id 存进数据，<Image src={'media:' + id} /> 显示，image(id) 交给模型；不用了 media.delete(id)。scopes 写 media。
 - 时间一律用 Date 或 ISO 字符串，显示时转成用户看得懂的写法（days.due 等）。
 - 倒计时、计时一类：存下开始或结束的时刻，界面用 useNow() 拿此刻的时间算剩余（每秒重画）。setTimeout、setInterval 也有，但都只在应用开着时走；应用关着也要到点提醒的，用 notifications 返回带 at 的通知。
 - 界面只能用 rucgo/ui 的组件。最外层是 Page；成组的行放进 Section；单个数字用 Stat；没有数据时用 Section 的 empty 或 Message。样式由组件决定，不要试图自己调颜色字号。
@@ -152,6 +154,8 @@ export default function Home() {
 - errorMessage(e: unknown): string  // 能力失败时给人看的那句话
 - useLoad<T>(load: () => Promise<T>, deps?: unknown[]): Loaded<T>  // 页面里取异步数据：const rooms = useLoad(() => spaces.rooms())
 - open<P extends object>(page: Component<P>, ...props: {} extends P ? [(P | undefined)?] : [P]): void  // 压一页上去：open(Settings)、open(Detail, { id })
+- tool<I = undefined>(options: { describe: string; input?: Schema<I> | undefined; }, run: (input: I) => unknown): Tool<I>
+- useAI<T>(make: () => Reply<T>, deps?: unknown[]): Loaded<T> & { text: string; }  // 页面里用模型：const summary = useAI(() => ai`总结 ${text}`, [text])
 - persisted<T extends object>(key: string, initial: T, options?: PersistOptions<T>): T  // 存在本机的数据
 - shared<T extends object>(initial: T): T  // 不存的共享数据（同样深层响应式），比如几个页面都要看的筛选条件
 - on<K extends keyof Events>(kind: K, filter: K extends 'sms' ? SmsFilter : EventFilter<Events[K]> | null, handle: (event: Events[K]) => unknown): void  // 有新的 kind 事件（满足 filter 的）时调 handle，每条至少一次、按发生的先后
@@ -168,6 +172,7 @@ export default function Home() {
 - s.number(describe?: string | undefined): Schema<number>
 - s.boolean(describe?: string | undefined): Schema<boolean>
 - s.date(describe?: string | undefined): Schema<Date>
+- s.oneOf<const C extends readonly string[]>(...choices: C): Schema<C[number]>  // 几个文字选一个：s.oneOf('快递', '外卖', '其他')
 - s.object<F extends Record<string, Schema<any>>>(fields: F): Schema<{ [K in keyof F]: Infer<F[K]>; }>
 - s.list<F extends Record<string, Schema<any>> | Schema<any>>(item: F): Schema<(F extends Schema<infer T> ? T : { [K in keyof F]: Infer<F[K]>; })[]>
 - useState<T>(initial: T | (() => T)): [T, SetState<T>]
@@ -186,6 +191,10 @@ export default function Home() {
 - notify.cancel(key: string): Promise<void>
 - clipboard.write(text: string): Promise<void>
 - openPage(to: AppPage, params?: Record<string, unknown> | undefined): Promise<void>  // 打开 RUCGo 的一个页面（要声明 pages）
+- media.pick(options?: { limit?: number | undefined; camera?: boolean | undefined; }): Promise<Picked[]>  // 让用户从相册选图（limit 最多几张，默认 1，最多 9）或拍一张（camera: true）
+- media.delete(id: string): Promise<boolean>  // 删掉选过的一张图
+- image(ref: string | Picked): ImageRef
+- ai(strings: TemplateStringsArray, ...values: unknown[]): Reply<string>  // 调用户在 Remi 设置里配的模型（要在 app.json 的 scopes 写 ai）
 - places.search(query: string, limit?: number | undefined): Promise<Place[]>
 spaces：成长空间（学生社区宿舍楼里的研讨室、活动室）
 - spaces.rooms(): Promise<Room[]>

@@ -14,6 +14,9 @@ import '../authorization.dart';
 import '../results.dart';
 import '../tool.dart';
 import '../views.dart';
+import '../../capabilities/general/schema.dart';
+
+export '../../capabilities/general/schema.dart' show schemaToJson, schemaToTs;
 
 /// 一个已装应用公开了什么：编号、名字、清单里的 exports（名字对 {kind, describe, type / input, consequence}）。
 typedef AppExports = ({String id, String name, Map<String, Map<String, Object?>> exports});
@@ -120,7 +123,7 @@ class AppActionTool extends WriteTool with _AppExport {
 
   /// 参数是对象的直接当工具参数；别的形状包在 input 里。
   bool get _flat => switch (declared['input']) {
-        final Map<String, Object?> m => !_isLeaf(m) && !m.containsKey('list') && !m.containsKey('optional'),
+        final Map<String, Object?> m => !isLeafShape(m) && !m.containsKey('list') && !m.containsKey('optional'),
         _ => false,
       };
 
@@ -194,63 +197,4 @@ class AppActionTool extends WriteTool with _AppExport {
     final text = value is String ? value : jsonEncode(value);
     return text.length > 80 ? '${text.substring(0, 80)}…' : text;
   }
-}
-
-// ---------------------------------------------------------------------------
-// 清单里的数据形状（SDK 的 s.*().json）换成 JSON Schema 与 TypeScript 写法
-// ---------------------------------------------------------------------------
-
-const _leaves = {'string', 'number', 'boolean', 'date'};
-
-/// `{string: '说明'}` 这种带说明的基本类型。
-bool _isLeaf(Map<String, Object?> m) => m.length == 1 && _leaves.contains(m.keys.single);
-
-/// 拆出可选：`'string?'`、`{optional: …}`。
-(Object?, bool) _unwrap(Object? json) => switch (json) {
-      final String s when s.endsWith('?') => (s.substring(0, s.length - 1), true),
-      {'optional': final inner} => (inner, true),
-      _ => (json, false),
-    };
-
-/// 清单里的形状换成 JSON Schema（工具参数用）。
-Map<String, Object?> schemaToJson(Object? json) {
-  final (shape, _) = _unwrap(json);
-  Map<String, Object?> leaf(String kind, Object? describe) => {
-        'type': kind == 'date' ? 'string' : kind,
-        if (describe is String || kind == 'date')
-          'description': [if (describe is String) describe, if (kind == 'date') 'ISO 时间，如 2026-12-12T08:00:00+08:00'].join('，'),
-      };
-  return switch (shape) {
-    final String kind when _leaves.contains(kind) => leaf(kind, null),
-    final Map<String, Object?> m when _isLeaf(m) => leaf(m.keys.single, m.values.single),
-    {'list': final item} => {'type': 'array', 'items': schemaToJson(item)},
-    final Map<String, Object?> fields => {
-        'type': 'object',
-        'properties': {for (final MapEntry(:key, :value) in fields.entries) key: schemaToJson(value)},
-        'required': [
-          for (final MapEntry(:key, :value) in fields.entries)
-            if (!_unwrap(value).$2) key,
-        ],
-      },
-    _ => const {},
-  };
-}
-
-/// 清单里的形状换成 TypeScript 写法（find_tools 的 returns 用）。时间交出去是字符串。
-String schemaToTs(Object? json) {
-  final (shape, _) = _unwrap(json);
-  String leaf(String kind, Object? describe) =>
-      '${kind == 'date' ? 'string' : kind}${describe is String ? ' /* $describe */' : (kind == 'date' ? ' /* ISO 时间 */' : '')}';
-  return switch (shape) {
-    final String kind when _leaves.contains(kind) => leaf(kind, null),
-    final Map<String, Object?> m when _isLeaf(m) => leaf(m.keys.single, m.values.single),
-    {'list': final item} => switch (schemaToTs(item)) {
-        final t when t.endsWith('*/') => 'Array<$t>',
-        final t => '$t[]',
-      },
-    final Map<String, Object?> fields => '{${[
-        for (final MapEntry(:key, :value) in fields.entries) '$key${_unwrap(value).$2 ? '?' : ''}: ${schemaToTs(value)}',
-      ].join(', ')}}',
-    _ => 'unknown',
-  };
 }

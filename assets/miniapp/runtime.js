@@ -449,10 +449,11 @@
 
   // ---- 能力 ----
 
-  function call(name, args) {
+  // onEmit：能力途中送来的每一段（ai.generate 流式的字）。
+  function call(name, args, onEmit) {
     return new Promise(function (resolve, reject) {
       var id = nextCall++;
-      pending[id] = { resolve: resolve, reject: reject };
+      pending[id] = { resolve: resolve, reject: reject, onEmit: onEmit };
       outbox.push([id, name, args === undefined ? null : args]);
     });
   }
@@ -563,6 +564,13 @@
     delete pending[id];
     var v = json === undefined ? null : JSON.parse(json);
     if (ok) p.resolve(v); else p.reject(RucgoError(v.code, v.message));
+  };
+
+  global.__emit = function (id, json) {
+    return step(function () {
+      var p = pending[id];
+      if (p && p.onEmit) p.onEmit(JSON.parse(json));
+    });
   };
 
   global.__settle = function () { return step(function () {}); };

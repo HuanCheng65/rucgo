@@ -14,6 +14,7 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 
 import 'dart:math' as math;
 
@@ -36,10 +37,13 @@ import 'tree.dart';
 typedef MiniEventSink = void Function(int handler, [Object? value]);
 
 class MiniRenderer {
-  MiniRenderer({required this.send, this.controller, this.onAskRemi, this.bottomInset = 0});
+  MiniRenderer({required this.send, this.controller, this.onAskRemi, this.bottomInset = 0, this.media});
 
   /// 把事件交给 JS。
   final MiniEventSink send;
+
+  /// 应用选过的图：`<Image src="media:编号" />` 找文件用。不给就不画这种图。
+  final MediaFiles? media;
   final ScrollController? controller;
 
   /// AskRemi 被点了：带上应用给的问题与上下文去问 Remi。没给就不显示这个组件。
@@ -484,6 +488,12 @@ class _NodeView extends StatelessWidget {
         final src = Uri.tryParse(n.str('src') ?? '');
         final radius = miniRadius(n.str('radius'));
         final height = n.number('height')?.toDouble();
+        if ((src, r.media) case (final src?, final media?) when src.isScheme('media')) {
+          return ClipRRect(
+            borderRadius: BorderRadius.circular(radius),
+            child: _MediaImage(media, src.path, height: height ?? 160),
+          );
+        }
         if (src == null || !(src.isScheme('https') || src.isScheme('http'))) return const SizedBox.shrink();
         return ClipRRect(
           borderRadius: BorderRadius.circular(radius),
@@ -1337,4 +1347,49 @@ class _OnAccent extends InheritedWidget {
 
   @override
   bool updateShouldNotify(_OnAccent old) => on != old.on;
+}
+
+/// 找应用选过的图：先试不用等的，再等。
+typedef MediaFiles = ({File? Function(String id) now, Future<File?> Function(String id) find});
+
+class _MediaImage extends StatefulWidget {
+  const _MediaImage(this.media, this.id, {required this.height});
+
+  final MediaFiles media;
+  final String id;
+  final double height;
+
+  @override
+  State<_MediaImage> createState() => _MediaImageState();
+}
+
+class _MediaImageState extends State<_MediaImage> {
+  File? _file;
+
+  @override
+  void initState() {
+    super.initState();
+    _resolve();
+  }
+
+  @override
+  void didUpdateWidget(_MediaImage old) {
+    super.didUpdateWidget(old);
+    if (old.id != widget.id) _resolve();
+  }
+
+  void _resolve() {
+    _file = widget.media.now(widget.id);
+    if (_file != null) return;
+    final id = widget.id;
+    widget.media.find(id).then((f) {
+      if (mounted && widget.id == id) setState(() => _file = f);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => switch (_file) {
+        final f? => Image.file(f, height: widget.height, width: double.infinity, fit: BoxFit.cover),
+        null => SizedBox(height: widget.height),
+      };
 }

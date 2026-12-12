@@ -25,6 +25,11 @@ import '../capabilities/registry.dart';
 import '../background/worker.dart' show scheduleMiniAppClock;
 import '../capabilities/general/clock.dart';
 import '../capabilities/general/pages.dart';
+import '../capabilities/general/ai.dart';
+import '../capabilities/general/media.dart';
+import '../agent/llm_client.dart' show LlmConfig;
+import '../services.dart' show openPreferences;
+import 'assistant.dart' show assistantConfigProvider, readAssistantConfig, systemSecretStore;
 import '../events/event_log.dart';
 import '../agent/tools/mini_app_tools.dart';
 import '../miniapp/user_apps.dart' show allMiniApps;
@@ -38,6 +43,7 @@ final capabilityRegistryProvider = Provider<CapabilityRegistry>(
     places: () => ref.read(campusPlacesProvider.future),
     spaces: () async => ref.read(reserveRepositoryProvider),
     campus: CampusData(() async => ref.container),
+    model: () async => (await ref.read(assistantConfigProvider.future)).llm,
   ),
   name: 'capabilityRegistry',
 );
@@ -48,6 +54,7 @@ CapabilityRegistry appCapabilities({
   Future<CampusPlaces> Function()? places,
   Future<ReserveRepository> Function()? spaces,
   CampusData? campus,
+  Future<LlmConfig?> Function()? model,
 }) {
   late final CapabilityRegistry registry;
   Future<Directory> root() async => Directory('${(await getApplicationSupportDirectory()).path}/capabilities');
@@ -62,6 +69,12 @@ CapabilityRegistry appCapabilities({
     ...eventCapabilities(appEventLog),
     ...pageCapabilities(() => pageOpener),
     ...clockCapabilities(scheduleMiniAppClock),
+    ...mediaCapabilities(miniAppMedia, () => mediaPicker),
+    ...aiCapabilities(AiService(
+      config: model ?? () async => (await readAssistantConfig(await openPreferences(), systemSecretStore)).llm,
+      store: AiStore(root),
+      images: miniAppMedia.dataUri,
+    )),
     if (places != null) ...placeCapabilities(places),
     if (spaces != null) ...spaceCapabilities(spaces),
     if (campus != null) ...[
@@ -74,6 +87,12 @@ CapabilityRegistry appCapabilities({
 
 /// 界面起来以后由 main 设上（见 miniapp/page_opener.dart）；后台 isolate 里一直为空。
 PageOpener? pageOpener;
+
+/// 同上，选图（见 miniapp/media_picker.dart）。
+MediaPicker? mediaPicker;
+
+/// 迷你应用选过的图，与能力层写的是同一处。
+final miniAppMedia = MediaStore(() async => Directory('${(await getApplicationSupportDirectory()).path}/capabilities'));
 
 /// 迷你应用存下来的磁贴，与能力层写的是同一处。
 final miniAppTileStore = TileStore(() async => Directory('${(await getApplicationSupportDirectory()).path}/capabilities'));

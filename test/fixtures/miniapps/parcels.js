@@ -51,6 +51,11 @@ var __app = (() => {
       const d = v instanceof Date ? v : typeof v === "string" || typeof v === "number" ? new Date(v) : null;
       return d && !isNaN(+d) ? d : fail(p, "时间");
     }),
+    /** 几个文字选一个：s.oneOf('快递', '外卖', '其他')。 */
+    oneOf: (...choices) => make(
+      { oneOf: [...choices] },
+      (v, p) => typeof v === "string" && choices.includes(v) ? v : fail(p, choices.join("、") + "之一")
+    ),
     object: (fields) => make(
       Object.fromEntries(Object.entries(fields).map(([k, f]) => [k, f.json])),
       (v, p) => {
@@ -142,6 +147,160 @@ var __app = (() => {
   var clipboard = {
     write: (text) => call("device.clipboard.write@1", { text })
   };
+  var maxToolRounds = 8;
+  async function generate(options) {
+    const { system, messages, output, tools = {}, onText } = options;
+    const defs = Object.entries(tools).map(([name, t]) => ({ name, description: t.describe, input: t.input?.json ?? null }));
+    const added = [];
+    let session;
+    for (let round = 0; ; round++) {
+      let text = "";
+      const r = await rt.call(
+        "ai.generate@1",
+        toJson({ system, messages: [...messages, ...added], output: output?.json, tools: defs, session }),
+        onText && ((d) => {
+          if (!d?.text) return;
+          text += d.text;
+          onText(d.text, text);
+        })
+      );
+      session = r.session;
+      const calls = r.toolCalls ?? [];
+      added.push({ role: "assistant", content: r.text ?? "", ...calls.length ? { toolCalls: calls } : {} });
+      if (!calls.length) {
+        return { text: r.text ?? "", output: output ? output.parse(r.output, "模型的结果") : r.text, messages: added };
+      }
+      if (round + 1 >= maxToolRounds) throw Object.assign(new Error(`工具最多来回 ${maxToolRounds} 轮`), { code: "limited" });
+      for (const c of calls) {
+        const t = tools[c.name];
+        let content;
+        try {
+          if (!t) throw new Error(`没有工具 ${c.name}`);
+          content = await t.run(t.input ? t.input.parse(c.input, "参数") : c.input) ?? null;
+        } catch (e) {
+          content = { error: e?.message ?? String(e) };
+        }
+        added.push({ role: "tool", toolCallId: c.id, content });
+      }
+    }
+  }
+  function dataBlock(v) {
+    const text = typeof v === "string" ? v : JSON.stringify(v, null, 1);
+    return `<data>${text.split("</data>").join("<\\/data>")}</data>`;
+  }
+  function templateContent(strings, values) {
+    const parts = [];
+    let text = strings[0];
+    values.forEach((v, i) => {
+      if (v && typeof v === "object" && "image" in v && Object.keys(v).length === 1) {
+        if (text) parts.push(text);
+        parts.push(v);
+        text = "";
+      } else {
+        text += dataBlock(v);
+      }
+      text += strings[i + 1];
+    });
+    if (text) parts.push(text);
+    return parts.length === 1 && typeof parts[0] === "string" ? parts[0] : parts;
+  }
+  function reply(content, options) {
+    let started;
+    let latest = "";
+    const listeners = /* @__PURE__ */ new Set();
+    const start = () => started ?? (started = generate({
+      ...options,
+      messages: [{ role: "user", content }],
+      onText: (_, text) => {
+        latest = text;
+        listeners.forEach((l) => l());
+      }
+    }).then(
+      (r) => r.output,
+      (e) => {
+        throw e;
+      }
+    ));
+    return {
+      then: (ok, fail2) => start().then(ok, fail2),
+      as: (output) => reply(content, { ...options, output }),
+      with: (more) => reply(content, { ...options, ...more }),
+      [Symbol.asyncIterator]() {
+        let given = "";
+        let done = false;
+        let error;
+        let wake;
+        const poke = () => {
+          wake?.();
+          wake = void 0;
+        };
+        listeners.add(poke);
+        start().then(
+          () => done = true,
+          (e) => {
+            error = e;
+            done = true;
+          }
+        ).then(() => {
+          listeners.delete(poke);
+          poke();
+        });
+        return {
+          async next() {
+            while (latest === given && !done) await new Promise((r) => wake = r);
+            if (latest !== given) return { value: given = latest, done: false };
+            if (error) throw error;
+            return { value: void 0, done: true };
+          }
+        };
+      }
+    };
+  }
+  function chat(options = {}) {
+    const state = rt.reactive({
+      messages: [],
+      pending: null,
+      busy: false
+    }).proxy;
+    return {
+      get messages() {
+        return state.messages;
+      },
+      get pending() {
+        return state.pending;
+      },
+      get busy() {
+        return state.busy;
+      },
+      async send(content) {
+        if (state.busy) throw Object.assign(new Error("上一条还没说完"), { code: "limited" });
+        state.busy = true;
+        state.messages.push({ role: "user", content });
+        try {
+          const r = await generate({
+            ...options,
+            messages: toJson(state.messages),
+            onText: (_, text) => state.pending = text
+          });
+          state.messages.push(...r.messages);
+          return r.text;
+        } catch (e) {
+          state.messages.pop();
+          throw e;
+        } finally {
+          state.pending = null;
+          state.busy = false;
+        }
+      },
+      reset() {
+        state.messages.splice(0);
+      }
+    };
+  }
+  var ai = Object.assign(
+    (strings, ...values) => reply(templateContent(strings, values), {}),
+    { generate, chat }
+  );
   var DAY = 864e5;
   var asDate = (d) => d instanceof Date ? d : new Date(d);
   var pad = (n) => String(n).padStart(2, "0");
