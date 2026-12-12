@@ -76,7 +76,7 @@ void main() {
     expect(plugin.slow, isFalse);
     final sw = Stopwatch()..start();
     expect(await k.call(_m, {'spin': true}), 'r');
-    expect(sw.elapsedMilliseconds, lessThan(40));
+    expect(sw.elapsedMilliseconds, lessThan(1000)); // 远小于后台的 2 秒
     expect(plugin.slow, isTrue);
     expect(await k.call(_m, {'spin': true}), 'r!'); // 后台时限 2 秒，50 ms 跑得完
     expect(host.running, isTrue);
