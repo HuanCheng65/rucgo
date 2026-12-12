@@ -148,10 +148,10 @@ void main() {
 
     actions = _Actions(() async => runMiniAppWithoutUi(parcelsApp, registry(), code: code, action: _Actions.last!));
 
-    // 来了短信：回看收件箱，两件待取各发一条「新快递」，明天截止的排提醒。
+    // 来了短信：回看收件箱，两件待取各发一条「新到快递」，明天截止的排提醒。
     await runMiniAppWithoutUi(parcelsApp, registry(), code: code);
     expect(notifier.shown, hasLength(2));
-    expect(notifier.shown.values, everyElement(startsWith('新快递|')));
+    expect(notifier.shown.values, everyElement(startsWith('新到快递|')));
     expect(notifier.scheduled, hasLength(1));
     expect(inbox.watched, isNotEmpty);
     final fengchao = notificationId('app:parcels', 'new-sms2');

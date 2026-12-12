@@ -608,7 +608,7 @@ var __app = (() => {
   }
   sms.on({ contains: KEYWORDS }, (msg) => add(parseSms(msg.body, msg.at), "sms" + msg.id));
   channels({
-    arrived: { name: "新快递", kind: "update" },
+    arrived: { name: "新到快递", kind: "update" },
     due: { name: "截止提醒", kind: "reminder" }
   });
   var where = (p) => [p.station, days.due(p.deadline)].filter(Boolean).join("，");
@@ -637,8 +637,8 @@ var __app = (() => {
   var dueToday = (p) => !!p.deadline && days.from(p.deadline) <= 0;
   tile(({ w, h: h2 }) => {
     const [first, ...rest] = pending();
-    if (!first) return /* @__PURE__ */ __h(Tile, null, /* @__PURE__ */ __h(Text, { role: "bodySmall", tone: "secondary", text: "没有待取的快递" }));
-    return /* @__PURE__ */ __h(Tile, { level: dueToday(first) ? "attention" : "calm" }, w === 1 ? /* @__PURE__ */ __h(Stat, { label: "待取", value: pending().length }) : /* @__PURE__ */ __h(Stack, { dir: w >= 4 ? "row" : "column", gap: "m" }, /* @__PURE__ */ __h(Stack, { flex: 1 }, /* @__PURE__ */ __h(Text, { role: "labelMedium", text: days.due(first.deadline) ?? "待取" }), /* @__PURE__ */ __h(Text, { role: "displaySmall", numeric: true, fit: true, text: first.code }), /* @__PURE__ */ __h(Text, { role: "bodySmall", tone: "secondary", text: first.station })), h2 >= 2 && /* @__PURE__ */ __h(List, { items: rest, flex: 1, more: (n) => `还有 ${n} 件` }, (p) => /* @__PURE__ */ __h(Line, { title: p.code, meta: p.station }))));
+    if (!first) return /* @__PURE__ */ __h(Tile, null, /* @__PURE__ */ __h(Text, { role: "bodySmall", tone: "secondary", text: "暂无待取快递" }));
+    return /* @__PURE__ */ __h(Tile, { level: dueToday(first) ? "attention" : "calm" }, w === 1 ? /* @__PURE__ */ __h(Stat, { label: "待取", value: pending().length }) : /* @__PURE__ */ __h(Stack, { dir: w >= 4 ? "row" : "column", gap: "m" }, /* @__PURE__ */ __h(Stack, { flex: 1 }, /* @__PURE__ */ __h(Text, { role: "labelMedium", text: days.due(first.deadline) ?? "待取" }), /* @__PURE__ */ __h(Text, { role: "displaySmall", numeric: true, fit: true, text: first.code }), /* @__PURE__ */ __h(Text, { role: "bodySmall", tone: "secondary", text: first.station })), h2 >= 2 && /* @__PURE__ */ __h(List, { items: rest, flex: 1, more: (n) => `另有 ${n} 件` }, (p) => /* @__PURE__ */ __h(Line, { title: p.code, meta: p.station }))));
   });
   var waiting2 = view(
     () => pending().map(({ code, station, deadline }) => ({ code, station, deadline })),
@@ -659,7 +659,7 @@ var __app = (() => {
     const [first, ...rest] = todo;
     const paste = (text) => {
       const r = parseSms(text);
-      setHint(r?.kind === "arrived" ? null : "没认出取件码");
+      setHint(r?.kind === "arrived" ? null : "未识别到取件码");
       add(r, `p${Date.now()}`);
     };
     const copy = (code) => {
@@ -674,7 +674,7 @@ var __app = (() => {
         onChange: setTab,
         options: { todo: todo.length ? `待取 ${todo.length}` : "待取", history: "历史" }
       }
-    ), tab === "todo" ? /* @__PURE__ */ __h(Section, { empty: first ? void 0 : "没有待取的快递" }, rest.map((p) => /* @__PURE__ */ __h(
+    ), tab === "todo" ? /* @__PURE__ */ __h(Section, { empty: first ? void 0 : "暂无待取快递" }, rest.map((p) => /* @__PURE__ */ __h(
       Row,
       {
         key: p.id,
@@ -685,22 +685,22 @@ var __app = (() => {
         onPress: () => copy(p.code),
         swipe: [{ label: "已取", icon: "check", tone: "positive", onPress: () => pick(p) }]
       }
-    ))) : /* @__PURE__ */ __h(Section, { empty: "还没有记录" }, history().slice(0, 30).map((p) => /* @__PURE__ */ __h(
+    ))) : /* @__PURE__ */ __h(Section, { empty: "暂无记录" }, history().slice(0, 30).map((p) => /* @__PURE__ */ __h(
       Row,
       {
         key: p.id,
         title: p.code,
-        meta: [p.station, p.status === "done" ? "已取" : "没标已取"],
+        meta: [p.station, p.status === "done" ? "已取" : "未标记已取"],
         onPress: () => copy(p.code),
         swipe: [
-          { label: "放回待取", tone: "secondary", onPress: () => putBack(p) },
+          { label: "移回待取", tone: "secondary", onPress: () => putBack(p) },
           { label: "删除", icon: "delete", tone: "accent", onPress: () => remove(p) }
         ]
       }
-    ))), sms.error === "declined" && /* @__PURE__ */ __h(Message, { kind: "error", text: "没有读短信的权限", detail: "可以把取件短信粘贴到下面" }), sms.error === "not_available" && /* @__PURE__ */ __h(Message, { kind: "empty", text: "这台设备读不了短信" }), /* @__PURE__ */ __h(Section, null, /* @__PURE__ */ __h(Field, { label: "粘贴短信", type: "text", placeholder: hint ?? "收到的取件短信", onSubmit: paste })));
+    ))), sms.error === "declined" && /* @__PURE__ */ __h(Message, { kind: "error", text: "未获得短信权限", detail: "可将取件短信粘贴到下方。" }), sms.error === "not_available" && /* @__PURE__ */ __h(Message, { kind: "empty", text: "此设备不支持读取短信" }), /* @__PURE__ */ __h(Section, null, /* @__PURE__ */ __h(Field, { label: "粘贴短信", type: "text", placeholder: hint ?? "取件短信", onSubmit: paste })));
   }
   function Settings() {
-    return /* @__PURE__ */ __h(Page, { title: "设置" }, /* @__PURE__ */ __h(Section, null, /* @__PURE__ */ __h(Field, { label: "到期当天提醒", type: "time", value: settings.remindAt, onChange: (v) => settings.remindAt = v })));
+    return /* @__PURE__ */ __h(Page, { title: "设置" }, /* @__PURE__ */ __h(Section, null, /* @__PURE__ */ __h(Field, { label: "截止当天提醒时间", type: "time", value: settings.remindAt, onChange: (v) => settings.remindAt = v })));
   }
   return __toCommonJS(App_exports);
 })();

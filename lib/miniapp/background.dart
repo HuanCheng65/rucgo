@@ -70,7 +70,7 @@ Future<T> Function() _school<T>(Future<T> Function() open) {
 Future<AppServices> _services() async {
   final preferences = await openPreferences();
   final userAgent = preferences.getString(SettingKeys.userAgent);
-  if (userAgent == null) throw const CapabilityError(CapabilityError.notSignedIn, '还没在 App 里登录过');
+  if (userAgent == null) throw const CapabilityError(CapabilityError.notSignedIn, '尚未登录');
   return AppServices.open(preferences: preferences, userAgent: userAgent, webView: false);
 }
 

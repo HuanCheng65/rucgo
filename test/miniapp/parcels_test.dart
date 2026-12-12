@@ -219,7 +219,7 @@ void main() {
     expect(find.text('12345678'), findsWidgets);
     expect(find.text('6-2-3017'), findsWidgets);
     expect(find.text('3-1-0442'), findsNothing);
-    expect(notifier.shown.values, unorderedEquals(['新快递|12345678|知行楼3号丰巢柜，明天 18:00前', '新快递|6-2-3017|东门菜鸟驿站']));
+    expect(notifier.shown.values, unorderedEquals(['新到快递|12345678|知行楼3号丰巢柜，明天 18:00前', '新到快递|6-2-3017|东门菜鸟驿站']));
     expect(notifier.scheduled, hasLength(1));
     expect(notifier.buttons[notificationId('app:parcels', 'due-sms2')], ['due-sms2#0 已取']);
     await _shot(tester, 'parcels');
@@ -246,12 +246,12 @@ void main() {
     await tester.tap(find.text('已取').last);
     await _settle(tester);
     expect(find.text('待取 1'), findsOneWidget);
-    expect(notifier.shown.values, ['新快递|12345678|知行楼3号丰巢柜，明天 18:00前']);
+    expect(notifier.shown.values, ['新到快递|12345678|知行楼3号丰巢柜，明天 18:00前']);
 
     // 在截止提醒上点「已取」。
     actions.add('due-sms2#0');
     await _settle(tester);
-    expect(find.text('没有待取的快递'), findsOneWidget);
+    expect(find.text('暂无待取快递'), findsOneWidget);
     expect(notifier.shown, isEmpty);
     expect(notifier.scheduled, isEmpty);
 
@@ -264,15 +264,15 @@ void main() {
     // 设置是压上去的下一页：点右上角进去，改了再用返回退出来。
     await tester.tap(find.byTooltip('设置'));
     await _settle(tester);
-    expect(find.text('到期当天提醒'), findsOneWidget);
+    expect(find.text('截止当天提醒时间'), findsOneWidget);
     await _shot(tester, 'parcels-settings');
     await tester.pageBack();
     await _settle(tester);
-    expect(find.text('到期当天提醒'), findsNothing);
+    expect(find.text('截止当天提醒时间'), findsNothing);
     expect(find.text('粘贴短信'), findsOneWidget);
     await tester.tap(find.byTooltip('设置'));
     await _settle(tester);
-    expect(find.text('到期当天提醒'), findsOneWidget);
+    expect(find.text('截止当天提醒时间'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 }

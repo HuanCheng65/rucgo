@@ -61,10 +61,10 @@ List<Capability> spaceCapabilities(Future<ReserveRepository> Function() reposito
     final slots = (await r.availability(resourceId: room, from: date, to: date))[date] ?? const [];
     final picked = [for (final s in slots) if (wanted.contains(s.timeId)) s];
     if (picked.length != wanted.length) {
-      throw const CapabilityError(CapabilityError.invalid, '那天没有这些时段');
+      throw const CapabilityError(CapabilityError.invalid, '当天没有所选时段');
     }
     if (picked.any((s) => !s.bookable)) {
-      throw const CapabilityError(CapabilityError.schoolError, '时段已经被约走了');
+      throw const CapabilityError(CapabilityError.schoolError, '该时段已被预约');
     }
     return (detail, picked);
   }
@@ -128,6 +128,7 @@ List<Capability> spaceCapabilities(Future<ReserveRepository> Function() reposito
       version: 1,
       consequence: Consequence.reversible,
       scope: 'spaces:book',
+      verb: '预约',
       description: '约一间房某天的几个时段 {room, date, times}，用户在确认卡上点头才约。'
           '返回 {next}：done 约好了；application 还要交申请表（在 RUCGo 的我的预约里填）；'
           'unfinished 有一条约了没交表的，要先处理。时段被约走、时间冲突等报 school_error，message 是学校的原话。',
@@ -135,7 +136,7 @@ List<Capability> spaceCapabilities(Future<ReserveRepository> Function() reposito
         final (detail, picked) = await check(r, a);
         final d = picked.first.date;
         final span = '${hm(picked.first.from)}–${hm(picked.last.to)}';
-        return '约 ${detail.name}，${d.month}月${d.day}日 $span';
+        return '预约 ${detail.name}，${d.month}月${d.day}日 $span';
       }),
       run: (caller, a) => school((r) async {
         final (detail, picked) = await check(r, a);

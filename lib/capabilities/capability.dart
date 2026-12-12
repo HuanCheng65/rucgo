@@ -99,6 +99,7 @@ class Capability {
     required this.description,
     required this.run,
     this.summarize,
+    this.verb = '确定',
   });
 
   /// 如 `store.get`，不带版本。
@@ -116,6 +117,9 @@ class Capability {
 
   /// 办理类在确认卡上写的那句「要做什么」。可以先去学校系统取名字（不能信调用方给的说法）。
   final FutureOr<String> Function(Map<String, Object?> args)? summarize;
+
+  /// 确认卡上那个按钮写的动作，如「预约」「提交」。
+  final String verb;
 
   String get id => '$name@$version';
 }

@@ -2,7 +2,7 @@
   "id": "studyrooms",
   "name": "研讨间",
   "icon": "room",
-  "description": "盯成长空间的时段，空出来就提醒，确认后直接约",
+  "description": "成长空间时段有空位时提醒，确认后预约",
   "scopes": [
     "store",
     "notify",
@@ -13,7 +13,7 @@
   "uses": [],
   "channels": {
     "free": {
-      "name": "空出来了",
+      "name": "空位提醒",
       "kind": "reminder"
     }
   },
@@ -22,7 +22,7 @@
   "exports": {
     "watching": {
       "kind": "view",
-      "describe": "盯着的成长空间时段",
+      "describe": "成长空间空位提醒",
       "type": {
         "list": {
           "room": "string",

@@ -13,7 +13,7 @@
   "uses": [],
   "channels": {
     "arrived": {
-      "name": "新快递",
+      "name": "新到快递",
       "kind": "update"
     },
     "due": {
