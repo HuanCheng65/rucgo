@@ -96,6 +96,26 @@ test('不开放的命令', async () => {
   assert.notEqual((await exec('npm i left-pad')).exitCode, 0);
 });
 
+test('没有的工具说清楚该用什么', async () => {
+  const exec = studio(parcels());
+  const py = await exec('python3 -c "print(1)"');
+  assert.equal(py.exitCode, 127);
+  assert.match(py.stderr, /rucgo run/);
+  assert.doesNotMatch(py.stderr, /Node\.js/);
+  assert.match((await exec('node -e 1')).stderr, /rucgo run/);
+  assert.match((await exec('sleep 1')).stderr, /此刻的文件/);
+});
+
+test('rucgo run：--help 给用法，不写扩展名也认', async () => {
+  const exec = studio(parcels());
+  const help = await exec('rucgo run --help');
+  assert.equal(help.exitCode, 0);
+  assert.match(help.stdout, /用法/);
+  const r = await exec("cat > probe.ts <<'EOF'\nconsole.log('hi')\nEOF\nrucgo run probe");
+  assert.equal(r.exitCode, 0, r.stderr);
+  assert.match(r.stdout, /hi/);
+});
+
 test('死循环被挡住', async () => {
   const exec = studio(parcels());
   const r = await exec('while true; do :; done');

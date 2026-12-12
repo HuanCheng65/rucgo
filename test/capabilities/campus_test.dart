@@ -101,6 +101,14 @@ void main() {
         throwsA(isA<CapabilityError>().having((e) => e.code, 'code', CapabilityError.notAvailable)));
   });
 
+  test('取数依赖没装上时报错误码，不把异常原文交给应用', () async {
+    final e = await registry
+        .call('card.account.get@1', null, _Caller({'card:read'}))
+        .then<Object?>((_) => null, onError: (Object e) => e);
+    expect(e, isA<CapabilityError>().having((e) => e.code, 'code', CapabilityError.notAvailable));
+    expect((e! as CapabilityError).message, isNot(contains('ProviderScope')));
+  });
+
   test('没声明的权限不给', () async {
     await expectLater(registry.call('card.account.get@1', null, caller),
         throwsA(isA<CapabilityError>().having((e) => e.code, 'code', CapabilityError.denied)));
