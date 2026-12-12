@@ -27,6 +27,7 @@ import '../agent/tasks/task_chat.dart';
 import '../agent/tasks/task_log.dart';
 import '../agent/tasks/task_runner.dart';
 import '../agent/tasks/task_store.dart';
+import '../agent/code_mode.dart' show loadCodeRuntime;
 import '../agent/tool.dart';
 import '../agent/tools/format.dart';
 import '../l10n/l10n.dart';
@@ -313,6 +314,7 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
   final box = ToolBox(
     tools,
     authorizer: authorizer,
+    codeRuntime: loadCodeRuntime,
     context: ToolContext(
       data: c.read(assistantDataProvider)(l10n.campusMain),
       refs: RefTable(),

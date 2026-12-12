@@ -2846,5 +2846,9 @@
   "debugBenchRun": "自动跑分",
   "debugBenchShare": "分享跑分结果",
   "debugBenchFooter": "回到首页，按固定脚本切标签、打开关闭助手，六种开关组合轮流跑三轮，约三分钟。跑的时候别碰手机，跑完回这里分享。",
-  "debugFramesGlassSharing": "玻璃共用读取"
+  "debugFramesGlassSharing": "玻璃共用读取",
+  "assistantStepCode": "运行代码",
+  "assistantStepFindTools": "查找可用的工具",
+  "assistantStepFindToolsFor": "查找工具：{query}",
+  "@assistantStepFindToolsFor": {"placeholders": {"query": {"type": "String"}}}
 }

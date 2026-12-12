@@ -16,7 +16,7 @@ import '../../agent/chat.dart';
 import '../../agent/llm_client.dart';
 import '../../agent/results.dart' show StepTopic, UnknownTopic;
 import '../../agent/sse.dart';
-import '../../agent/tool.dart' show ImageSupport, ToolHost, ToolRun;
+import '../../agent/tool.dart' show ImageSupport, StepSink, ToolHost, ToolRun;
 import 'tools.dart';
 
 sealed class BuildEvent {
@@ -307,7 +307,7 @@ class _BuildHost implements ToolHost {
   }
 
   @override
-  Future<ToolRun> run(ToolCall call, {Future<void>? cancelled}) {
+  Future<ToolRun> run(ToolCall call, {Future<void>? cancelled, StepSink? steps}) {
     final done = _tail.then((_) => _run(call));
     _tail = done.then((_) {}, onError: (_) {});
     return done;

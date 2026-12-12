@@ -405,11 +405,17 @@ class AgentLoop {
       for (final call in unique) {
         yield StepStarted(call, tools.topic(call));
       }
-      final finished = StreamController<StepFinished>();
+      // 结果与其中又调的工具（run_code 里的）都从这里交出去，后者当作普通的步骤。
+      final finished = StreamController<AgentEvent>();
+      void inner(ToolCall call, StepTopic topic, ToolRun? run) {
+        if (finished.isClosed) return;
+        finished.add(run == null ? StepStarted(call, topic) : StepFinished(call.id, run));
+      }
+
       final runs = <String, ToolRun>{};
       final all = Future.wait([
         for (final call in unique)
-          tools.run(call, cancelled: cancelled).then((run) {
+          tools.run(call, cancelled: cancelled, steps: inner).then((run) {
             runs[call.id] = run;
             if (!finished.isClosed) finished.add(StepFinished(call.id, run));
           }),
