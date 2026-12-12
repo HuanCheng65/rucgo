@@ -49,13 +49,15 @@ ToolSpec runCodeSpec({required bool deferred}) => ToolSpec(
       },
     );
 
-/// [names] 是能找到的工具的名字，写在说明末尾，让模型知道有哪些（外部服务的工具也
+/// [names] 是能找到的工具的名字；[apps] 为真时还能找到已装迷你应用的接口（名字不列出，
+/// 装删应用不改说明）。名字写在说明末尾，让模型知道有哪些（外部服务的工具也
 /// 在其中）。同一份清单给出的说明一字不差。
-ToolSpec findToolsSpec(List<String> names) => ToolSpec(
+ToolSpec findToolsSpec(List<String> names, {bool apps = false}) => ToolSpec(
       name: findToolsName,
       description: '查不在工具列表里、要在 run_code 里调用的工具：按关键词找，得到它们的名字、说明和参数格式。'
           '工具列表里的工具解决不了用户的问题时先用它查一下。query 写要做的事，如「食堂人数」「空教室」；'
-          '不给 query 列出全部工具的名字。现在能找到的：${names.join('、')}。',
+          '不给 query 列出全部工具的名字。现在能找到的：${names.join('、')}。'
+          '${apps ? '用户装的迷你应用公开的数据和动作也在其中（名字以 app_ 开头），问到应用里记的东西时，用应用名或要做的事查。' : ''}',
       parameters: const {
         'type': 'object',
         'properties': {

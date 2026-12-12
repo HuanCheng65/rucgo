@@ -30,6 +30,7 @@ import 'tasks/task.dart' show UserWords;
 import 'tasks/task_store.dart';
 import 'tools/ask_user.dart';
 import 'tools/build_app.dart' show AppBuildStarter;
+import 'tools/mini_app_tools.dart' show MiniAppSource;
 
 /// 一个工具。按「要办的事」设计，不照着接口一个个包。
 abstract class AgentTool {
@@ -552,13 +553,31 @@ class _WriteCount {
 
 /// 按名字找工具、读参数、排队执行。
 class ToolBox implements ToolHost {
-  ToolBox(this.tools, {required this.context, this.authorizer, this.deferred = const [], this.codeRuntime});
+  ToolBox(this.tools, {required this.context, this.authorizer, this.deferred = const [], this.codeRuntime, this.apps});
 
   final List<AgentTool> tools;
   final ToolContext context;
 
   /// 不进工具列表的工具：模型用 find_tools 查到，在 run_code 里调。
   final List<AgentTool> deferred;
+
+  /// 用户装的迷你应用公开的数据和动作：与 [deferred] 一样用 find_tools 找、在 run_code 里调。
+  /// 每次 find_tools、run_code 现查，装、删应用不改工具列表与说明。
+  final MiniAppSource? apps;
+  var _apps = const <AgentTool>[];
+
+  Future<void> _loadApps() async {
+    final apps = this.apps;
+    if (apps == null) return;
+    try {
+      _apps = await apps.tools();
+    } on Object {
+      // 读不出清单的当作没有应用，不耽误别的工具。
+      _apps = const [];
+    }
+  }
+
+  bool get _findable => deferred.isNotEmpty || apps != null;
 
   /// 给了才有 run_code：读出 assets/miniapp/runtime.js。
   final Future<String> Function()? codeRuntime;
@@ -570,8 +589,8 @@ class ToolBox implements ToolHost {
   @override
   List<ToolSpec> get specs => [
         for (final t in tools) t.spec,
-        if (codeRuntime != null) runCodeSpec(deferred: deferred.isNotEmpty),
-        if (codeRuntime != null && deferred.isNotEmpty) findToolsSpec([for (final t in deferred) t.name]),
+        if (codeRuntime != null) runCodeSpec(deferred: _findable),
+        if (codeRuntime != null && _findable) findToolsSpec([for (final t in deferred) t.name], apps: apps != null),
       ];
 
   @override
@@ -587,7 +606,9 @@ class ToolBox implements ToolHost {
   }
 
   AgentTool? _find(String name) =>
-      tools.where((t) => t.name == name).firstOrNull ?? deferred.where((t) => t.name == name).firstOrNull;
+      tools.where((t) => t.name == name).firstOrNull ??
+      deferred.where((t) => t.name == name).firstOrNull ??
+      _apps.where((t) => t.name == name).firstOrNull;
 
   /// 在代码里调得到的工具：问用户的不行（要停下来等回答）。
   AgentTool? _callable(String name) => name == AskUserTool.toolName ? null : _find(name);
@@ -647,9 +668,11 @@ class ToolBox implements ToolHost {
     if (call.name == runCodeName && codeRuntime != null) return _runCode(call, cancelled, steps);
     if (call.name == findToolsName && codeRuntime != null) {
       final query = decodeArgs(call.arguments)?['query'];
-      final found = findTools([for (final t in deferred) t.spec], query is String ? query : null);
+      await _loadApps();
+      final found = findTools([for (final t in [...deferred, ..._apps]) t.spec], query is String ? query : null);
       return ToolRun(content: encodeToolResult(found), output: ToolOutput(data: found));
     }
+    if (_find(call.name) == null && call.name.startsWith('app_')) await _loadApps();
     final tool = _find(call.name);
     if (tool == null) {
       return _failed('没有名为 ${call.name} 的工具。可用的有：${[for (final t in tools) t.name].join('、')}');
@@ -755,6 +778,7 @@ class ToolBox implements ToolHost {
     final args = decodeArgs(call.arguments);
     final code = args?['code'];
     if (code is! String || code.trim().isEmpty) return _failed('参数有误：code 要是一段代码');
+    await _loadApps();
     var n = 0;
     var halt = false;
     final blocked = <String>[];

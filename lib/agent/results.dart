@@ -91,6 +91,7 @@ sealed class StepTopic {
       'code' => CodeTopic(s('title')),
       'findTools' => FindToolsTopic(s('query')),
       'external' => ExternalTopic(s('service')!, s('tool')!),
+      'app' => AppTopic(s('app')!, s('what')!, action: b('action')),
       'place' => PlaceSearchTopic(s('query')),
       'route' => RouteTopic(s('to'), TravelMode.values.byName(s('mode')!)),
       'weather' => WeatherTopic(s('where')),
@@ -254,6 +255,18 @@ class ExternalTopic extends StepTopic {
 
   @override
   Map<String, Object?> toJson() => {'k': 'external', 'service': service, 'tool': tool};
+}
+
+/// 读迷你应用公开的数据，或调它公开的动作（[action]）。
+class AppTopic extends StepTopic {
+  const AppTopic(this.app, this.what, {this.action = false});
+
+  final String app;
+  final String what;
+  final bool action;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'app', 'app': app, 'what': what, if (action) 'action': true};
 }
 
 /// 找地方，[query] 是地点名或一类地方。

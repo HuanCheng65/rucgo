@@ -12,6 +12,7 @@ import 'package:dio/dio.dart' show DioException;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'capabilities.dart' show capabilityRegistryProvider, miniAppSource;
 import '../miniapp/builder/build_job.dart' show JobsStarter, buildJobsProvider;
 import '../l10n/l10n.dart';
 import '../agent/actions.dart';
@@ -626,6 +627,7 @@ class AssistantChat extends Notifier<ChatState> {
     final box = _box = ToolBox(
       tools,
       deferred: [...deferredTools(), ...external],
+      apps: miniAppSource(() => ref.read(capabilityRegistryProvider)),
       authorizer: authorizer,
       codeRuntime: loadCodeRuntime,
       context: ToolContext(

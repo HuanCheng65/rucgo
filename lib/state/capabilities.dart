@@ -23,6 +23,8 @@ import '../capabilities/general/tile.dart';
 import '../capabilities/platform.dart';
 import '../capabilities/registry.dart';
 import '../events/event_log.dart';
+import '../agent/tools/mini_app_tools.dart';
+import '../miniapp/user_apps.dart' show allMiniApps;
 import '../miniapp/exports.dart';
 import '../systems/reserve/reserve_repository.dart';
 import 'dependencies.dart';
@@ -70,3 +72,14 @@ final miniAppTileStore = TileStore(() async => Directory('${(await getApplicatio
 
 /// 迷你应用公开的数据，与能力层写的是同一处（Remi 查应用数据时读它）。
 final miniAppExportStore = ExportStore(() async => Directory('${(await getApplicationSupportDirectory()).path}/capabilities'));
+
+/// Remi 用的已装迷你应用：读公开的数据、叫应用跑公开的动作（见 agent/tools/mini_app_tools.dart）。
+MiniAppSource miniAppSource(CapabilityRegistry Function() registry) => MiniAppSource(
+      apps: () async => [
+        for (final app in allMiniApps)
+          if (await miniAppExports(app) case final exports when exports.isNotEmpty)
+            (id: app.id, name: app.name, exports: exports),
+      ],
+      views: (id) => miniAppExportStore.read('app:$id'),
+      run: (id, name, input) => MiniAppActions(registry).run(id, name, input),
+    );

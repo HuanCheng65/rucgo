@@ -434,6 +434,7 @@ class _Entry extends StatelessWidget {
         PlaceSaveTopic() => Icons.bookmark_add_outlined,
         BuildAppTopic() => Icons.grid_view_rounded,
         ExternalTopic() => Icons.extension_outlined,
+        AppTopic() => Icons.widgets_outlined,
         CodeTopic() => Icons.code_rounded,
         FindToolsTopic() => Icons.travel_explore_rounded,
         ActivitySearchTopic() || ActivityJoinTopic() => Icons.local_activity_outlined,

@@ -47,6 +47,7 @@ String stepDone(L10n l10n, StepTopic topic) => switch (topic) {
       FinanceTopic() => l10n.assistantStepFinanceDone,
       CrowdTopic() => l10n.assistantStepCrowdDone,
       ExternalTopic(:final service, :final tool) => l10n.assistantStepExternal(service, tool),
+      AppTopic(:final app, :final what) => l10n.assistantStepApp(app, what),
       CodeTopic(title: final String t) when t.trim().isNotEmpty => t.trim(),
       CodeTopic() => l10n.assistantStepCode,
       FindToolsTopic(query: final String q) when q.trim().isNotEmpty => l10n.assistantStepFindToolsFor(q.trim()),
