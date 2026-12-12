@@ -130,7 +130,7 @@ class MiniRenderer {
   final refreshing = ValueNotifier(false);
 
   /// 下拉刷新：交给应用，等它的 refreshing 先变真再变假（最多等 15 秒）。应用一直没
-  /// 置真（没用 useLoad 之类的）就当作立即做完。
+  /// 置真（没用 resource 之类的）就当作立即做完。
   Future<void> _refresh(int handler) async {
     send(handler);
     final started = Completer<void>();

@@ -13,6 +13,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { writeAppTypings } from './studio/app-types.mjs';
+import { reactivity } from './studio/reactivity.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const out = join(here, '..', 'test', 'fixtures', 'miniapps');
@@ -29,6 +30,12 @@ const sdk = {
   setup(b) {
     b.onResolve({ filter: /^rucgo(\/ui)?$/ }, (a) => ({ path: join(here, 'sdk', a.path === 'rucgo' ? 'rucgo.ts' : 'ui.ts') }));
     b.onResolve({ filter: /^app:/ }, (a) => ({ path: a.path.slice(4), namespace: 'app' }));
+    // 应用自己的文件先过一道变换（和手机上 compile.ts 同一份）：回调缓存、推迟读取、状态位置。
+    b.onLoad({ filter: /\.[jt]sx?$/ }, (a) => {
+      if (!a.path.startsWith(src + '/')) return undefined;
+      const code = reactivity(readFileSync(a.path, 'utf8'), a.path).code;
+      return { contents: code, loader: a.path.endsWith('x') ? a.path.slice(-3) : a.path.slice(-2) };
+    });
     b.onLoad({ filter: /.*/, namespace: 'app' }, (a) => {
       const file = join(out, `${a.path}.manifest.json`);
       if (!existsSync(file)) return { errors: [{ text: `没有应用 ${a.path}（或者它还没编译）` }] };

@@ -34,10 +34,11 @@
 
 <app_model>
 一个应用通常就是一个 App.tsx：
-- 数据：persisted('key', 初始值) 存在本机，深层响应式，直接改（list.push、obj.x = 1），用到它的界面、通知、磁贴自动更新。key 定了不要改，改了旧数据就找不到了。不用存的共享状态用 shared(初始值)，页面内部状态用 useState。
+- 数据：stored('key', 初始值) 存在本机，深层响应式，直接改（list.push、obj.x = 1），用到它的界面、通知、磁贴自动更新。key 定了不要改，改了旧数据就找不到了。不用存盘的用 state(初始值)，写法一样：写在模块顶层是各页面共用的，写在组件里是这个组件自己的（如 const s = state({ text: '' })，改 s.text = v）。读到什么就依赖什么，没有依赖数组。
+- 从数据算的值直接写表达式；很贵、又有好几处用的才用 computed(() => …)，调用 total() 取值。
 - 改数据就是普通函数。
 - 页面是组件：export default 的是首页，其他页面用 open(Settings) 打开，或 Page 的 actions 里写 to: Settings。
-- 取异步数据：页面里 useLoad(() => card.dorm()) 配 <Loaded value={…}>，加载中、出错重试都由它处理。
+- 取异步数据：resource(() => card.dorm()) 配 <Loaded value={…}>，加载中、出错重试都由它处理；函数里读到的数据（比如选中的学期）变了自动重取。数据变了要做别的事（极少用到）才用 effect(() => …)，能从数据算出来的不要用 effect 去同步。
 - notifications(() => [...]) 返回此刻该有的通知，数据变了自动重算；channels({...}) 先声明渠道。
 - tile(({ w, h }) => <Tile>…</Tile>) 是「今天」页上的磁贴，按尺寸写结构。
 - every(分钟, fn) 定时跑（App 没开着也跑，最短 15 分钟）。sms.on({ contains: [...] }, fn) 收短信。
@@ -45,7 +46,7 @@
 - 要理解、整理、生成文字的（认短信里的取件码、给记录归类、写总结、看图）用模型：ai`从 ${text} 里找出取件码`.as(s.object({ code: s.string() }))，插进来的值自动当资料；要分类用 s.oneOf(...)。要边生成边显示的用 for await (const e of ai`…`) 拿过程（e.type === 'text' 时 e.text 是到目前为止的全文）；在用户点按钮或数据变了时问，结果存进数据，不要每次打开页面都问。多轮对话用 ai.chat()，要模型查东西给 tool(...)，复杂的用 ai.generate。scopes 写 ai。规则能写清的（固定格式、关键词）用代码，不要调模型；每个应用每天最多 50 次，后台跑的地方先用代码筛过再问。
 - 要用户给图的，media.pick() 让用户选（只能在点按钮时调），返回的 id 存进数据，<Image src={'media:' + id} /> 显示，image(id) 交给模型；不用了 media.delete(id)。scopes 写 media。
 - 时间一律用 Date 或 ISO 字符串，显示时转成用户看得懂的写法（days.due 等）。
-- 倒计时、计时一类：存下开始或结束的时刻，界面用 useNow() 拿此刻的时间算剩余（每秒重画）。setTimeout、setInterval 也有，但都只在应用开着时走；应用关着也要到点提醒的，用 notifications 返回带 at 的通知。
+- 倒计时、计时一类：存下开始或结束的时刻，界面用 now('second') 拿此刻的时间算剩余（每秒重画）。setTimeout、setInterval 也有，但都只在应用开着时走；应用关着也要到点提醒的，用 notifications 返回带 at 的通知。
 - 界面只能用 rucgo/ui 的组件。最外层是 Page；成组的行放进 Section；单个数字用 Stat，比例用 Ring，走势和对比用 Chart；组件拼不出的图（周课表、座位图）才用 Canvas 自己画；没有数据时用 Section 的 empty 或 Message。样式由组件决定，不要试图自己调颜色字号。
 
 一个完整的例子（电费提醒）：
@@ -53,12 +54,13 @@
 /app/App.tsx
 ```tsx
 // 电费提醒：显示宿舍剩余电量，低于设定值时通知。
-import { persisted, channels, notifications, tile, every, card, useLoad, errorMessage, shared } from 'rucgo';
+import { stored, state, resource, channels, notifications, tile, every, card, errorMessage } from 'rucgo';
 import { Page, Section, Row, Field, Stat, Text, Tile, Loaded } from 'rucgo/ui';
 
 // 存在本机的数据：直接改，界面和通知自动跟着变。改名会丢数据，key 定了就别动。
-const settings = persisted('settings', { below: 20 });
-const last = shared({ kwh: null as number | null, error: null as string | null });
+const settings = stored('settings', { below: 20 });
+// 不存盘的状态：写法一样，只是关掉应用就没了。
+const last = state({ kwh: null as number | null, error: null as string | null });
 
 async function check() {
   try {
@@ -92,7 +94,7 @@ tile(({ w }) => (
 ));
 
 export default function Home() {
-  const dorm = useLoad(() => card.dorm());
+  const dorm = resource(() => card.dorm());
   return (
     <Page title="电费提醒" onRefresh={dorm.reload}>
       <Loaded value={dorm}>
@@ -150,14 +152,15 @@ export default function Home() {
 <sdk_index>
 ## rucgo（数据、能力、页面，源码 /sdk/rucgo.ts）
 
-- useNow(seconds?: number): Date  // 此刻的时间，每 seconds 秒（默认 1）重画一次用到它的组件
-- now(unit?: ClockUnit): Date  // 此刻的时间，给磁贴、通知、对外数据这类「从数据算出来」的地方用：到了下一 unit（默认 day）， 用到它的地方自动重算
+- state<T extends object>(initial: T | (() => T)): T  // 不存盘的状态，深层响应式：直接改（s.text = v、s.list.push(x)），读过它的组件、通知自动更新
+- computed<T>(fn: () => T): () => T  // 从别的数据算出来的值，算过一次就记住，用到的数据变了才重算
 - errorMessage(e: unknown): string  // 能力失败时给人看的那句话
-- useLoad<T>(load: () => Promise<T>, deps?: unknown[]): Loaded<T>  // 页面里取异步数据：const rooms = useLoad(() => spaces.rooms())
+- resource<T>(load: () => Promise<T>): Resource<T>  // 异步取数据：const grades = resource(() => academic.grades(term.id))
+- effect(fn: () => void | (() => void)): void  // 读到的数据变了就再跑一次 fn
+- now(unit?: ClockUnit): Date  // 此刻的时间：到了下一 unit（默认 day），用到它的地方（组件、磁贴、通知）自动重算
 - open<P extends object>(page: Component<P>, ...props: {} extends P ? [(P | undefined)?] : [P]): void  // 压一页上去：open(Settings)、open(Detail, { id })
 - tool<I = undefined>(options: { describe: string; input?: Schema<I> | undefined; }, run: (input: I) => unknown): Tool<I>
-- persisted<T extends object>(key: string, initial: T, options?: PersistOptions<T>): T  // 存在本机的数据
-- shared<T extends object>(initial: T): T  // 不存的共享数据（同样深层响应式），比如几个页面都要看的筛选条件
+- stored<T extends object>(key: string, initial: T, options?: StoredOptions<T>): T  // 存在本机的数据
 - on<K extends keyof Events>(kind: K, filter: K extends 'sms' ? SmsFilter : EventFilter<Events[K]> | null, handle: (event: Events[K]) => unknown): void  // 有新的 kind 事件（满足 filter 的）时调 handle，每条至少一次、按发生的先后
 - history(name: ReadingName, { days }?: { days?: number | undefined; }): Promise<{ at: string; value: number; }[]>  // 最近 days 天（默认 30，最多 180）的读数，按时间排
 - channels(spec: Record<string, { name: string; kind: ChannelKind; }>): void  // 声明这个应用的通知渠道
@@ -175,11 +178,6 @@ export default function Home() {
 - s.oneOf<const C extends readonly string[]>(...choices: C): Schema<C[number]>  // 几个文字选一个：s.oneOf('快递', '外卖', '其他')
 - s.object<F extends Record<string, Schema<any>>>(fields: F): Schema<{ [K in keyof F]: Infer<F[K]>; }>
 - s.list<F extends Record<string, Schema<any>> | Schema<any>>(item: F): Schema<(F extends Schema<infer T> ? T : { [K in keyof F]: Infer<F[K]>; })[]>
-- useState<T>(initial: T | (() => T)): [T, SetState<T>]
-- useMemo<T>(fn: () => T, deps: unknown[]): T
-- useCallback<F extends Function>(fn: F, deps: unknown[]): F
-- useRef<T>(initial: T): { current: T; }
-- useEffect(fn: () => void | (() => void), deps?: unknown[] | undefined): void
 - back(): void  // 退回上一页
 - store.get(key: string): Promise<unknown>
 - store.set(key: string, value: unknown): Promise<void>
@@ -250,11 +248,11 @@ notices：门户通知公告
 
 - Page({ actions, children, onRefresh, ...props }: PageProps): RucElement  // 一页
 - Section({ empty, onMove, children, ...props }: SectionProps): RucElement | null  // 分组卡片，里面放 Row、Field、Toggle 等
-- Row({ meta, expanded, children, ...props }: RowProps): RucElement  // 列表里的一行
+- Row(props: RowProps): RucElement  // 列表里的一行
 - Field(props: FieldProps): RucElement  // 一项输入，点开编辑
 - Chips({ options, ...props }: ChipsProps): RucElement  // 一排单选的小标签，常用来切换列表
 - Button({ children, ...props }: ButtonProps): RucElement
-- Loaded<T>({ value, children }: { value: Loaded<T>; children: (data: T) => Child; }): RucElement  // useLoad 取来的数据：加载中显示转圈，出错显示原因和「重试」，有数据就交给 children
+- Loaded<T>({ value, children }: { value: Resource<T>; children: (data: T) => Child; }): RucElement  // resource 取来的数据：加载中显示转圈，出错显示原因和「重试」，有数据就交给 children
 - Canvas({ height, label, children }: { height: number; label?: string | undefined; children?: Child | ((size: CanvasSize) => Child); }): RucElement  // 画布
 - List<T>({ items, children, more, flex }: ListProps<T>): RucElement  // 清单：放得下几行列几行，放不下时最后一行换成 more(n)
 - Loading(props: {}): RucElement | null  // 进度未知的等待：一个转圈，等得久（300 毫秒以上）才出来

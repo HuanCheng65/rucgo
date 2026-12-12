@@ -102,7 +102,7 @@ void main() {
     expect((tmp.exitCode, tmp.stdout.trim()), (0, 'hi'));
 
     sw.reset();
-    final grep = await s.exec("grep -c 'persisted' App.tsx");
+    final grep = await s.exec("grep -c 'stored' App.tsx");
     // ignore: avoid_print
     print('grep 一次 ${sw.elapsedMilliseconds} ms');
     expect(int.parse(grep.stdout.trim()), greaterThan(0));

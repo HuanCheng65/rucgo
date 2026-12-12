@@ -16,6 +16,8 @@
 
   var nextId = 1;
   var handlers = {};
+  // 交给宿主的 {$h: 编号}：同一编号用同一个对象，比较时按身份就够了。
+  var marks = {};
   var out = null, drop = null;
   var dirty = [];
   var root = null;
@@ -76,7 +78,10 @@
     }
     if (global.__uiProps && !lz) checkProps(type, props);
     var children = [];
-    for (var i = 2; i < arguments.length; i++) flat(arguments[i], children);
+    for (var i = 2; i < arguments.length; i++) {
+      var c = arguments[i];
+      if (c !== null && typeof c === 'object' && !Array.isArray(c)) children.push(c); else flat(c, children);
+    }
     return { type: type, props: props || {}, children: children, lz: lz };
   }
 
@@ -191,7 +196,13 @@
 
   function flat(x, into) {
     if (x === null || x === undefined || x === false || x === true) return;
-    if (Array.isArray(x)) { for (var i = 0; i < x.length; i++) flat(x[i], into); return; }
+    if (Array.isArray(x)) {
+      for (var i = 0; i < x.length; i++) {
+        var y = x[i];
+        if (y !== null && typeof y === 'object' && !Array.isArray(y)) into.push(y); else flat(y, into);
+      }
+      return;
+    }
     if (typeof x === 'string' || typeof x === 'number') { into.push(h('Text', { text: String(x) })); return; }
     into.push(x);
   }
@@ -206,11 +217,13 @@
     if (!inst) return null;
     var key;
     if (site) {
-      var n = inst.siteCount[site] = (inst.siteCount[site] || 0) + 1;
+      var sc = inst.siteCount || (inst.siteCount = {});
+      var n = sc[site] = (sc[site] || 0) + 1;
       key = n > 1 ? site + '#' + n : site;
     } else key = '#' + (inst.hookIndex++);
-    var s = inst.slots[key];
-    if (!s) s = inst.slots[key] = { value: create(), gen: 0 };
+    var slots = inst.slots || (inst.slots = {});
+    var s = slots[key];
+    if (!s) s = slots[key] = { value: create(), gen: 0 };
     s.gen = inst.gen;
     return s;
   }
@@ -229,66 +242,8 @@
     return args.length > at && typeof v === 'string' && v.charCodeAt(0) === 1 ? v : null;
   }
 
-  // ---- 旧写法的 hooks ----
-  // SDK 已不再导出（改用 state、effect 等），留着给用旧 SDK 打包的应用。
-
-  function hook(init) {
-    var inst = current;
-    if (!inst) throw new Error('hook 只能在组件里调用');
-    var i = inst.hookIndex++;
-    if (i >= inst.hooks.length) inst.hooks.push(init());
-    return [inst, i];
-  }
-
   function markDirty(inst) {
     if (!inst.dirty && inst.alive) { inst.dirty = true; dirty.push(inst); }
-  }
-
-  function useState(initial) {
-    var r = hook(function () { return { v: typeof initial === 'function' ? initial() : initial }; });
-    var inst = r[0], slot = inst.hooks[r[1]];
-    if (!slot.set) {
-      slot.set = function (next) {
-        var v = typeof next === 'function' ? next(slot.v) : next;
-        if (v === slot.v) return;
-        slot.v = v;
-        markDirty(inst);
-      };
-    }
-    return [slot.v, slot.set];
-  }
-
-  function depsChanged(a, b) {
-    if (!a || !b || a.length !== b.length) return true;
-    for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return true;
-    return false;
-  }
-
-  function useMemo(fn, deps) {
-    var r = hook(function () { return { deps: null, v: undefined }; });
-    var slot = r[0].hooks[r[1]];
-    if (depsChanged(slot.deps, deps)) { slot.v = fn(); slot.deps = deps; }
-    return slot.v;
-  }
-
-  function useCallback(fn, deps) { return useMemo(function () { return fn; }, deps); }
-
-  function useRef(initial) {
-    var r = hook(function () { return { current: initial }; });
-    return r[0].hooks[r[1]];
-  }
-
-  // 渲染完、补丁交出去之前执行；deps 不变不重跑。返回的函数在下次重跑前或卸载时调用。
-  function useEffect(fn, deps) {
-    var r = hook(function () { return { deps: null, cleanup: null }; });
-    var slot = r[0].hooks[r[1]];
-    if (depsChanged(slot.deps, deps)) {
-      slot.deps = deps;
-      effects.push(function () {
-        if (typeof slot.cleanup === 'function') slot.cleanup();
-        slot.cleanup = fn();
-      });
-    }
   }
 
   // ---- 渲染 ----
@@ -305,7 +260,8 @@
       return true;
     }
     if (a.props !== undefined && a.children !== undefined && a.type !== undefined) {
-      return a.type === b.type && b.props !== undefined && sameProps(a.props, a.lz, b.props, b.lz, depth + 1);
+      return a.type === b.type && b.props !== undefined && sameProps(a.props, a.lz, b.props, b.lz, depth + 1) &&
+        same(a.children, b.children, depth + 1);
     }
     if (rawOf.has(a) || rawOf.has(b)) return false;
     var pa = Object.getPrototypeOf(a);
@@ -320,7 +276,13 @@
   function sameProps(a, la, b, lb, depth) {
     var names = lb ? lb.names : null;
     if ((la ? la.names : null) !== names) return false;
-    if (lb) for (var i = 0; i < lb.length; i++) { var x = la[i], y = lb[i]; if (x !== y && (x.r !== y.r || x.k !== y.k)) return false; }
+    if (lb) for (var i = 0; i < lb.length; i++) {
+      var x = la[i], y = lb[i];
+      if (x === y) continue;
+      if (x.r !== y.r || x.k !== y.k) return false;
+      // 起点不是响应式数据：改了也没人通知，只能现在读出来比。
+      if (!rawOf.has(y.r) && !same(a[names[i]], readLazy(y), depth)) return false;
+    }
     var n = 0;
     for (var k in b) {
       if (k === '$lazy') continue;
@@ -333,9 +295,12 @@
     return n === 0;
   }
 
+  // 还没画过的组件：位、孩子、节点表都按需再建。
+  var NONE = Object.freeze({});
+
   function newInst(type, props, lz, depth, parent) {
-    return { id: nextId++, type: type, props: props, lz: lz, hooks: [], hookIndex: 0, slots: {}, siteCount: {}, gen: 0,
-      memo: null, deps: null, depth: depth, parent: parent || null, kids: {}, host: {}, hmap: {}, rootId: 0,
+    return { id: nextId++, type: type, props: props, lz: lz, hookIndex: 0, slots: null, siteCount: null, gen: 0,
+      memo: null, deps: null, depth: depth, parent: parent || null, kids: null, host: NONE, hmap: NONE, rootId: 0,
       dirty: false, alive: true };
   }
 
@@ -348,10 +313,10 @@
     untrack(inst);
     inst.gen++;
     inst.hookIndex = 0;
-    inst.siteCount = {};
+    inst.siteCount = null;
     var oldRoot = inst.rootId;
     var oldKids = inst.kids, oldHost = inst.host, oldH = inst.hmap;
-    inst.kids = {};
+    inst.kids = null;
     var prev = current, prevHost = newHost, prevH = newH;
     current = inst;
     var el, done = false;
@@ -369,8 +334,9 @@
       el = null;
     } finally { current = prev; }
     if (done) dropSlots(inst, false);
-    var list = [];
-    flat(el, list);
+    var list;
+    if (el !== null && typeof el === 'object' && !Array.isArray(el)) list = [el];
+    else { list = []; flat(el, list); }
     // 什么都不画的组件交一个 Empty，宿主不占位置。
     if (list.length === 0) list = [h('Empty')];
     // 交回多个节点（Fragment）的组件包一层 Group，宿主把它的孩子摊进父节点，像没有这层一样。
@@ -382,7 +348,7 @@
       var host = newHost, hm = newH;
       newHost = prevHost; newH = prevH;
       for (var pk in oldHost) if (!host[pk] || host[pk].id !== oldHost[pk].id) drop.push(oldHost[pk].id);
-      for (var hk in oldH) if (!(hk in hm)) delete handlers[oldH[hk]];
+      for (var hk in oldH) if (!(hk in hm)) { delete handlers[oldH[hk]]; delete marks[oldH[hk]]; }
       inst.host = host; inst.hmap = hm;
     }
     for (var k in oldKids) unmount(oldKids[k]);
@@ -399,7 +365,7 @@
         for (var pn in el.props) props[pn] = el.props[pn];
         props.children = el.children;
       }
-      var kid = oldKids[key];
+      var kid = oldKids && oldKids[key];
       if (kid && kid.type === el.type) {
         delete oldKids[key];
         if (kid.dirty || !sameProps(kid.props, kid.lz, props, el.lz, 0)) { kid.props = props; kid.lz = el.lz; renderInst(kid); }
@@ -407,7 +373,7 @@
         kid = newInst(el.type, props, el.lz, inst.depth + 1, inst);
         renderInst(kid);
       }
-      inst.kids[key] = kid;
+      (inst.kids || (inst.kids = {}))[key] = kid;
       return kid.rootId;
     }
     var old = oldHost[path];
@@ -417,8 +383,14 @@
     for (var name in el.props) {
       var v = el.props[name];
       if (v === undefined || name === 'children' || name === '$lazy') continue;
-      var w = p[name] = wire(v, oldH, path + '#' + name);
       np++;
+      if (typeof v !== 'object' && typeof v !== 'function') {
+        // 常见情况：字符串、数字、布尔，不用换回调。
+        p[name] = v;
+        if (!changed && op[name] !== v) changed = true;
+        continue;
+      }
+      var w = p[name] = wire(v, oldH, path + '#' + name);
       if (!changed && !sameWired(op[name], w)) changed = true;
     }
     if (!changed && np !== old.n) changed = true;
@@ -465,13 +437,14 @@
       if (hid === undefined) hid = nextId++;
       handlers[hid] = v;
       newH[hk] = hid;
-      return { $h: hid };
+      return marks[hid] || (marks[hid] = { $h: hid });
     }
     if (Array.isArray(v)) {
       var a = null;
       for (var i = 0; i < v.length; i++) {
-        var w = wire(v[i], oldH, hk + '.' + i);
-        if (w !== v[i] && !a) a = v.slice(0, i);
+        var x = v[i];
+        var w = x !== null && (typeof x === 'object' || typeof x === 'function') ? wire(x, oldH, hk + '.' + i) : x;
+        if (w !== x && !a) a = v.slice(0, i);
         if (a) a.push(w);
       }
       return a || v;
@@ -479,8 +452,10 @@
     if (v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype) {
       var o = null;
       for (var k in v) {
-        var x = wire(v[k], oldH, hk + '.' + k);
-        if (x !== v[k]) { if (!o) o = Object.assign({}, v); o[k] = x; }
+        var y = v[k];
+        if (y === null || (typeof y !== 'object' && typeof y !== 'function')) continue;
+        var z = wire(y, oldH, hk + '.' + k);
+        if (z !== y) { if (!o) o = Object.assign({}, v); o[k] = z; }
       }
       return o || v;
     }
@@ -492,11 +467,7 @@
     untrack(inst);
     suspended.delete(inst);
     for (var pk in inst.host) drop.push(inst.host[pk].id);
-    for (var hk in inst.hmap) delete handlers[inst.hmap[hk]];
-    for (var h2 = 0; h2 < inst.hooks.length; h2++) {
-      var slot = inst.hooks[h2];
-      if (slot && typeof slot.cleanup === 'function') { try { slot.cleanup(); } catch (e) { report(e); } }
-    }
+    for (var hk in inst.hmap) { delete handlers[inst.hmap[hk]]; delete marks[inst.hmap[hk]]; }
     dropSlots(inst, true);
     for (var k in inst.kids) unmount(inst.kids[k]);
   }
@@ -986,11 +957,6 @@
   // JSX 编译成 __h：应用里叫 h 的变量（磁贴的 ({ w, h })）挡不住它。
   global.__h = h;
   global.__Fragment = Fragment;
-  global.useState = useState;
-  global.useMemo = useMemo;
-  global.useCallback = useCallback;
-  global.useRef = useRef;
-  global.useEffect = useEffect;
   global.VirtualList = VirtualList;
   global.rucgo = {
     call: call,

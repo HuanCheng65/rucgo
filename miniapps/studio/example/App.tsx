@@ -1,10 +1,11 @@
 // 电费提醒：显示宿舍剩余电量，低于设定值时通知。
-import { persisted, channels, notifications, tile, every, card, useLoad, errorMessage, shared } from 'rucgo';
+import { stored, state, resource, channels, notifications, tile, every, card, errorMessage } from 'rucgo';
 import { Page, Section, Row, Field, Stat, Text, Tile, Loaded } from 'rucgo/ui';
 
 // 存在本机的数据：直接改，界面和通知自动跟着变。改名会丢数据，key 定了就别动。
-const settings = persisted('settings', { below: 20 });
-const last = shared({ kwh: null as number | null, error: null as string | null });
+const settings = stored('settings', { below: 20 });
+// 不存盘的状态：写法一样，只是关掉应用就没了。
+const last = state({ kwh: null as number | null, error: null as string | null });
 
 async function check() {
   try {
@@ -38,7 +39,7 @@ tile(({ w }) => (
 ));
 
 export default function Home() {
-  const dorm = useLoad(() => card.dorm());
+  const dorm = resource(() => card.dorm());
   return (
     <Page title="电费提醒" onRefresh={dorm.reload}>
       <Loaded value={dorm}>

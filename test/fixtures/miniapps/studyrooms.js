@@ -82,17 +82,29 @@ var __app = (() => {
     events: [],
     tile: false
   };
-  var useState = g.useState;
-  var useMemo = g.useMemo;
-  var useCallback = g.useCallback;
-  var useRef = g.useRef;
-  var useEffect = g.useEffect;
-  var clock = rt.reactive({ minute: 0, hour: 0, day: 0 }).proxy;
-  var clockKeys = { minute: -1, hour: -1, day: -1 };
+  function state(initial, site) {
+    return rt.state(initial, site);
+  }
+  function errorMessage(e) {
+    const code = e?.code;
+    if (code === "not_signed_in") return "登录已过期，请重新登录";
+    if (code === "denied") return "没有使用这项功能的权限";
+    if (code === "not_available") return e?.message || "此设备不支持这项功能";
+    return e?.message || "无法连接，请稍后重试";
+  }
+  function resource(load, site) {
+    return rt.resource(load, errorMessage, site);
+  }
+  function effect(fn, site) {
+    rt.effect(fn, site);
+  }
+  var clock = rt.reactive({ second: 0, minute: 0, hour: 0, day: 0 }).proxy;
+  var clockKeys = { second: -1, minute: -1, hour: -1, day: -1 };
   var clockUsed = /* @__PURE__ */ new Set();
-  var CLOCK_UNITS = ["minute", "hour", "day"];
-  var clockKey = (d, u) => u === "day" ? new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() : Math.floor(+d / (u === "hour" ? 36e5 : 6e4));
-  var clockNext = (d, u) => u === "day" ? new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime() : (clockKey(d, u) + 1) * (u === "hour" ? 36e5 : 6e4);
+  var CLOCK_UNITS = ["second", "minute", "hour", "day"];
+  var UNIT_MS = { second: 1e3, minute: 6e4, hour: 36e5 };
+  var clockKey = (d, u) => u === "day" ? new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() : Math.floor(+d / UNIT_MS[u]);
+  var clockNext = (d, u) => u === "day" ? new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime() : (clockKey(d, u) + 1) * UNIT_MS[u];
   function tickClock() {
     const d = /* @__PURE__ */ new Date();
     for (const u of CLOCK_UNITS) {
@@ -115,9 +127,9 @@ var __app = (() => {
         clockTimer = null;
         clockAt = 0;
         tickClock();
-      }, at - Date.now() + 200);
+      }, at - Date.now() + (at - +d < 2e3 ? 20 : 200));
     }
-    const slow = [...clockUsed].filter((u) => u !== "minute");
+    const slow = [...clockUsed].filter((u) => u === "hour" || u === "day");
     if (!slow.length) return;
     const wake = Math.min(...slow.map((u) => clockNext(d, u)));
     if (wake === wakeAskedAt) return;
@@ -126,33 +138,6 @@ var __app = (() => {
       wakeAskedAt = 0;
       console.warn(`没排上到点叫醒：${e?.message ?? e}`);
     });
-  }
-  function errorMessage(e) {
-    const code = e?.code;
-    if (code === "not_signed_in") return "登录已过期，请重新登录";
-    if (code === "denied") return "没有使用这项功能的权限";
-    if (code === "not_available") return e?.message || "此设备不支持这项功能";
-    return e?.message || "无法连接，请稍后重试";
-  }
-  function useLoad(load, deps = []) {
-    const [state, set] = useState({
-      data: null,
-      error: null,
-      loading: true
-    });
-    const [tick, setTick] = useState(0);
-    useEffect(() => {
-      let alive = true;
-      set((s2) => ({ ...s2, loading: true, error: null }));
-      load().then(
-        (data) => alive && set({ data, error: null, loading: false }),
-        (e) => alive && set((s2) => ({ ...s2, error: errorMessage(e), loading: false }))
-      );
-      return () => {
-        alive = false;
-      };
-    }, [...deps, tick]);
-    return { ...state, reload: () => setTick((t) => t + 1) };
   }
   function open(page, ...props) {
     rt.open(page, props[0]);
@@ -281,45 +266,45 @@ var __app = (() => {
     });
   }
   function chat(options = {}) {
-    const state = rt.reactive({
+    const state2 = rt.reactive({
       messages: [],
       pending: null,
       busy: false
     }).proxy;
     return {
       get messages() {
-        return state.messages;
+        return state2.messages;
       },
       get pending() {
-        return state.pending;
+        return state2.pending;
       },
       get busy() {
-        return state.busy;
+        return state2.busy;
       },
       send(content) {
         return run(async (emit) => {
-          if (state.busy) throw Object.assign(new Error("上一条还没说完"), { code: "limited" });
-          state.busy = true;
-          state.messages.push({ role: "user", content });
+          if (state2.busy) throw Object.assign(new Error("上一条还没说完"), { code: "limited" });
+          state2.busy = true;
+          state2.messages.push({ role: "user", content });
           try {
-            const r = await runOnce({ ...options, messages: toJson(state.messages) }, (e) => {
-              if (e.type === "text") state.pending = e.text;
-              if (e.type === "retry") state.pending = null;
+            const r = await runOnce({ ...options, messages: toJson(state2.messages) }, (e) => {
+              if (e.type === "text") state2.pending = e.text;
+              if (e.type === "retry") state2.pending = null;
               emit(e);
             });
-            state.messages.push({ role: "assistant", content: r.text });
+            state2.messages.push({ role: "assistant", content: r.text });
             return r.text;
           } catch (e) {
-            state.messages.pop();
+            state2.messages.pop();
             throw e;
           } finally {
-            state.pending = null;
-            state.busy = false;
+            state2.pending = null;
+            state2.busy = false;
           }
         });
       },
       reset() {
-        state.messages.splice(0);
+        state2.messages.splice(0);
       }
     };
   }
@@ -356,7 +341,7 @@ var __app = (() => {
   var isObject = (v) => v != null && typeof v === "object" && !Array.isArray(v) && !(v instanceof Date);
   var loading = [];
   var unsaved = /* @__PURE__ */ new Map();
-  function persisted(key, initial, options = {}) {
+  function stored(key, initial, options = {}) {
     let ready2 = false;
     const save = () => {
       const data = JSON.parse(JSON.stringify(cell.raw));
@@ -386,9 +371,6 @@ var __app = (() => {
     loading.push(promise);
     return cell.proxy;
   }
-  function shared(initial) {
-    return rt.reactive(initial).proxy;
-  }
   function structuredCopy(v) {
     if (v instanceof Date) return new Date(v);
     if (Array.isArray(v)) return v.map(structuredCopy);
@@ -400,7 +382,7 @@ var __app = (() => {
     return v;
   }
   var smsListeners = [];
-  var smsState = shared({ error: null });
+  var smsState = rt.reactive({ error: null }).proxy;
   var smsStarted = false;
   var sms = {
     /**
@@ -419,7 +401,7 @@ var __app = (() => {
       (list) => list.map((m) => ({ ...m, at: new Date(m.at) }))
     )
   };
-  var seenSms = persisted("$sms", {});
+  var seenSms = stored("$sms", {});
   var scanning = false;
   rt.onWake(() => smsStarted = false);
   async function scanSms() {
@@ -456,7 +438,7 @@ var __app = (() => {
     repair: "repair.tickets.events@1"
   };
   var eventListeners = [];
-  var eventCursors = persisted("$events", {});
+  var eventCursors = stored("$events", {});
   var eventsStarted = false;
   var eventsScanning = false;
   rt.onWake(() => eventsStarted = false);
@@ -512,7 +494,7 @@ var __app = (() => {
   var notificationsDirty = true;
   var current = {};
   var pendingActions = [];
-  var sentNotifications = persisted("$notify", {});
+  var sentNotifications = stored("$notify", {});
   function notifications(fn) {
     notificationsFn = fn;
     notificationsDirty = true;
@@ -555,7 +537,7 @@ var __app = (() => {
     for (const [id, sig] of Object.entries(next)) if (sentNotifications[id] !== sig) sentNotifications[id] = sig;
   }
   var everyJobs = [];
-  var lastRun = persisted("$every", {});
+  var lastRun = stored("$every", {});
   var runningJobs = /* @__PURE__ */ new Set();
   function every(minutes, run2) {
     everyJobs.push({ minutes: Math.max(15, minutes), run: run2 });
@@ -587,7 +569,7 @@ var __app = (() => {
   var tileFn = null;
   var tileDirty = true;
   var tileButtons = {};
-  var publishedTile = persisted("$tile", { sig: "" });
+  var publishedTile = stored("$tile", { sig: "" });
   function tile(fn) {
     tileFn = fn;
     declarations.tile = true;
@@ -598,8 +580,7 @@ var __app = (() => {
     if (Array.isArray(el)) return el.flatMap((x) => expand(x, buttons));
     if (typeof el === "string" || typeof el === "number") return [{ t: "Text", p: { text: String(el) }, c: [] }];
     if (typeof el.type === "function") {
-      const props = el.children.length ? { ...el.props, children: el.children } : el.props;
-      return expand(el.type(props), buttons);
+      return expand(el.type(rt.propsOf(el)), buttons);
     }
     const p = {};
     for (const [k, v] of Object.entries(el.props ?? {})) {
@@ -658,7 +639,7 @@ var __app = (() => {
   }
   var toJson = (v) => JSON.parse(JSON.stringify(v ?? null));
   var viewsDirty = true;
-  var publishedViews = persisted("$views", { sig: "" });
+  var publishedViews = stored("$views", { sig: "" });
   function reconcileViews() {
     if (!viewsDirty || rt.suspended()) return;
     const views = Object.entries(exported()).filter(([, v]) => v.kind === "view");
@@ -746,7 +727,7 @@ var __app = (() => {
   var { h, Fragment } = globalThis;
   var native = (name) => name;
   var press = ({ to, ...p }) => to ? { ...p, onPress: () => open(to) } : p;
-  var refresh = shared({ pending: 0 });
+  var refresh = state({ pending: 0 });
   function Page({ actions, children, onRefresh, ...props }) {
     const pull = onRefresh && (() => {
       refresh.pending++;
@@ -759,10 +740,16 @@ var __app = (() => {
     if (kids.length === 0) return empty ? h("Message", { kind: "empty", text: empty }) : null;
     return h("Section", { ...props, onMove: onMove && (([from, to]) => onMove(from, to)) }, kids);
   }
-  function Row({ meta, expanded, children, ...props }) {
-    const row = h("Row", { ...press(props), meta: Array.isArray(meta) ? meta.filter(Boolean).join("  ") || void 0 : meta });
-    const kids = [].concat(children ?? []).flat(Infinity);
-    if (!expanded || kids.length === 0) return row;
+  function Row(props) {
+    const p = {};
+    for (const k in props) if (k !== "meta" && k !== "expanded" && k !== "children" && k !== "to") p[k] = props[k];
+    const { meta, to } = props;
+    if (to) p.onPress = () => open(to);
+    if (meta !== void 0) p.meta = Array.isArray(meta) ? meta.filter(Boolean).join("  ") || void 0 : meta;
+    const row = h("Row", p);
+    if (!props.expanded) return row;
+    const kids = [].concat(props.children ?? []).flat(Infinity);
+    if (kids.length === 0) return row;
     const actions = kids.map((c) => c && c.type === Button && c.props.flex === void 0 ? { ...c, props: { ...c.props, flex: 1 } } : c);
     return h("Stack", { gap: "s" }, row, h("Stack", { dir: "row", gap: "s", pad: "m" }, actions));
   }
@@ -866,8 +853,17 @@ var __app = (() => {
   }
 
   // examples/studyrooms/App.tsx
-  var watches = persisted("watches", []);
-  var status = shared({ error: null, checkedAt: null, note: null });
+  var __LZ0 = ["title"];
+  var __LZ1 = ["text"];
+  var __LZ2 = ["text"];
+  var __LZ3 = ["title"];
+  var __LZ4 = ["title"];
+  var __LZ5 = ["title", "meta", "value"];
+  var __LZ6 = ["title"];
+  var __LZ7 = ["reload"];
+  var __LZ8 = ["busy"];
+  var watches = stored("watches", []);
+  var status = state({ error: null, checkedAt: null, note: null }, "App.tsx:13:16");
   var active = () => watches.filter((w) => w.state !== "booked" && !over(w));
   var booked = () => watches.filter((w) => w.state === "booked" && !over(w));
   async function check() {
@@ -921,129 +917,132 @@ var __app = (() => {
     const free = active().filter((x) => x.state === "free");
     const list = [...free, ...active().filter((x) => x.state === "waiting")];
     if (!list.length) return /* @__PURE__ */ __h(Tile, null, /* @__PURE__ */ __h(Text, { role: "bodySmall", tone: "secondary", text: "暂无空位提醒" }));
-    return /* @__PURE__ */ __h(Tile, { level: free.length ? "attention" : "calm" }, w === 1 ? /* @__PURE__ */ __h(Stat, { label: free.length ? "有空位" : "空位提醒", value: free.length || list.length }) : /* @__PURE__ */ __h(List, { items: list, more: (n) => `另有 ${n} 项` }, (x) => /* @__PURE__ */ __h(Line, { title: x.roomName, meta: when(x), value: x.state === "free" ? "有空位" : null })));
+    return /* @__PURE__ */ __h(Tile, { level: free.length ? "attention" : "calm" }, w === 1 ? /* @__PURE__ */ __h(Stat, { label: free.length ? "有空位" : "空位提醒", value: free.length || list.length }) : /* @__PURE__ */ __h(List, { items: list, more: (n) => `另有 ${n} 项` }, (x) => /* @__PURE__ */ __h(Line, { $lazy: __LZ0, title: __lazy(x, "roomName"), meta: when(x), value: x.state === "free" ? "有空位" : null })));
   });
   var watching = view(
-    () => active().map(({ roomName, date, start, end, state }) => ({ room: roomName, date, start, end, free: state === "free" })),
+    () => active().map(({ roomName, date, start, end, state: state2 }) => ({ room: roomName, date, start, end, free: state2 === "free" })),
     {
       describe: "成长空间空位提醒",
       type: s.list({ room: s.string(), date: s.string("YYYY-MM-DD"), start: s.string("HH:mm"), end: s.string("HH:mm"), free: s.boolean() })
     }
   );
   function Home() {
-    const mine = useLoad(() => spaces.mine());
-    useEffect(() => {
+    const mine = resource(() => spaces.mine(), "App.tsx:109:16");
+    effect(() => {
       runNow();
-    }, []);
+    }, "App.tsx:111:3");
     const list = active();
     const upcoming = (mine.data ?? []).filter(
-      (b) => b.periods.some((p) => p.date >= ymd(/* @__PURE__ */ new Date())) && !booked().some((w) => w.room === b.room && b.periods.some((p) => p.date === w.date && p.start === w.start))
+      __memo("App.tsx:3", [], (b) => b.periods.some(__memo("App.tsx:0", [], (p) => p.date >= ymd(/* @__PURE__ */ new Date()))) && !booked().some(__memo("App.tsx:2", [b], (w) => w.room === b.room && b.periods.some(__memo("App.tsx:1", [w], (p) => p.date === w.date && p.start === w.start)))))
     );
     return /* @__PURE__ */ __h(
       Page,
       {
         title: "研讨间",
         actions: [{ icon: "add", label: "添加空位提醒", to: Rooms }],
-        onRefresh: () => (mine.reload(), runNow())
+        onRefresh: __memo("App.tsx:4", [mine], () => (mine.reload(), runNow()))
       },
-      status.note && /* @__PURE__ */ __h(Message, { kind: "info", text: status.note }),
-      status.error && /* @__PURE__ */ __h(Message, { kind: "error", text: status.error, actionLabel: "重试", onAction: runNow }),
-      /* @__PURE__ */ __h(Section, { title: "空位提醒", empty: list.length ? void 0 : "暂无空位提醒" }, list.map((w) => /* @__PURE__ */ __h(
+      status.note && /* @__PURE__ */ __h(Message, { $lazy: __LZ1, kind: "info", text: __lazy(status, "note") }),
+      status.error && /* @__PURE__ */ __h(Message, { $lazy: __LZ2, kind: "error", text: __lazy(status, "error"), actionLabel: "重试", onAction: runNow }),
+      /* @__PURE__ */ __h(Section, { title: "空位提醒", empty: list.length ? void 0 : "暂无空位提醒" }, list.map(__memo("App.tsx:7", [], (w) => /* @__PURE__ */ __h(
         Row,
         {
+          $lazy: __LZ3,
           key: w.id,
-          title: w.roomName,
+          title: __lazy(w, "roomName"),
           meta: [when(w), w.building],
           value: w.state === "free" ? "预约" : "已满",
           valueTone: w.state === "free" ? "positive" : "tertiary",
-          onPress: w.state === "free" ? () => book(w) : void 0,
-          swipe: [{ label: "删除", icon: "delete", tone: "accent", onPress: () => remove(w) }]
+          onPress: w.state === "free" ? __memo("App.tsx:5", [w], () => book(w)) : void 0,
+          swipe: [{ label: "删除", icon: "delete", tone: "accent", onPress: __memo("App.tsx:6", [w], () => remove(w)) }]
         }
-      ))),
+      )))),
       !list.length && /* @__PURE__ */ __h(Stack, null, /* @__PURE__ */ __h(Button, { primary: true, icon: "add", to: Rooms }, "添加空位提醒")),
-      /* @__PURE__ */ __h(Section, { title: "已预约" }, booked().map((w) => /* @__PURE__ */ __h(
+      /* @__PURE__ */ __h(Section, { title: "已预约" }, booked().map(__memo("App.tsx:10", [], (w) => /* @__PURE__ */ __h(
         Row,
         {
+          $lazy: __LZ4,
           key: w.id,
-          title: w.roomName,
+          title: __lazy(w, "roomName"),
           meta: [when(w), w.building],
           value: w.needsForm ? "待提交申请表" : void 0,
           valueTone: "warning",
-          onPress: w.needsForm && w.formId ? () => openPage("spaces.application", { room: w.room, id: w.formId }) : void 0,
-          swipe: [{ label: "移除", tone: "secondary", onPress: () => remove(w) }]
+          onPress: w.needsForm && w.formId ? __memo("App.tsx:8", [w], () => openPage("spaces.application", { room: w.room, id: w.formId })) : void 0,
+          swipe: [{ label: "移除", tone: "secondary", onPress: __memo("App.tsx:9", [w], () => remove(w)) }]
         }
-      )), upcoming.map((b) => /* @__PURE__ */ __h(Row, { key: "m" + b.id, title: b.name, meta: b.text, value: b.status })))
+      ))), upcoming.map(__memo("App.tsx:11", [], (b) => /* @__PURE__ */ __h(Row, { $lazy: __LZ5, key: "m" + b.id, title: __lazy(b, "name"), meta: __lazy(b, "text"), value: __lazy(b, "status") }))))
     );
   }
   var DISCUSSION = "小型研讨室";
   function Rooms() {
-    const rooms = useLoad(() => spaces.rooms());
-    const [kind, setKind] = useState("discussion");
-    return /* @__PURE__ */ __h(Page, { title: "选择房间", onRefresh: rooms.reload }, /* @__PURE__ */ __h(Chips, { value: kind, onChange: setKind, options: { discussion: "研讨室", all: "全部" } }), /* @__PURE__ */ __h(Loaded, { value: rooms }, (all) => {
-      const shown = all.filter((r) => kind === "all" || r.category === DISCUSSION);
-      return [...new Set(shown.map((r) => r.building))].map((b) => /* @__PURE__ */ __h(Section, { key: b, title: b }, shown.filter((r) => r.building === b).map((r) => /* @__PURE__ */ __h(
+    const rooms = resource(() => spaces.rooms(), "App.tsx:158:17");
+    const filter = state({ kind: "discussion" }, "App.tsx:159:18");
+    const kind = filter.kind;
+    return /* @__PURE__ */ __h(Page, { title: "选择房间", onRefresh: rooms.reload }, /* @__PURE__ */ __h(Chips, { value: kind, onChange: __memo("App.tsx:12", [filter], (v) => filter.kind = v), options: { discussion: "研讨室", all: "全部" } }), /* @__PURE__ */ __h(Loaded, { value: rooms }, __memo("App.tsx:19", [kind], (all) => {
+      const shown = all.filter(__memo("App.tsx:13", [kind], (r) => kind === "all" || r.category === DISCUSSION));
+      return [...new Set(shown.map(__memo("App.tsx:14", [], (r) => r.building)))].map(__memo("App.tsx:18", [shown, kind], (b) => /* @__PURE__ */ __h(Section, { key: b, title: b }, shown.filter(__memo("App.tsx:15", [b], (r) => r.building === b)).map(__memo("App.tsx:17", [kind], (r) => /* @__PURE__ */ __h(
         Row,
         {
+          $lazy: __LZ6,
           key: r.id,
-          title: r.name,
+          title: __lazy(r, "name"),
           meta: [kind === "all" ? r.category : null, `${r.capacity} 人`],
-          onPress: () => open(Times, { room: r })
+          onPress: __memo("App.tsx:16", [r], () => open(Times, { room: r }))
         }
-      ))));
-    }));
+      ))))));
+    })));
   }
   function Times({ room }) {
-    const slots = useLoad(() => spaces.slots(room.id, { days: 7 }));
-    return /* @__PURE__ */ __h(Page, { title: room.name, onRefresh: slots.reload }, /* @__PURE__ */ __h(Loaded, { value: slots }, (list) => /* @__PURE__ */ __h(Pick, { room, slots: list, reload: slots.reload })));
+    const slots = resource(() => spaces.slots(room.id, { days: 7 }), "App.tsx:182:17");
+    return /* @__PURE__ */ __h(Page, { title: room.name, onRefresh: slots.reload }, /* @__PURE__ */ __h(Loaded, { value: slots }, __memo("App.tsx:20", [room, slots], (list) => /* @__PURE__ */ __h(Pick, { $lazy: __LZ7, room, slots: list, reload: __lazy(slots, "reload") }))));
   }
   function Pick({ room, slots, reload }) {
-    const [pickedDate, setDate] = useState(null);
-    const [picked, setPicked] = useState([]);
-    const [busy, setBusy] = useState(false);
-    const dates = [...new Set(slots.filter((s2) => !over(s2)).map((s2) => s2.date))];
-    const date = pickedDate && dates.includes(pickedDate) ? pickedDate : dates[0] ?? ymd(/* @__PURE__ */ new Date());
-    const day = slots.filter((s2) => s2.date === date && !over(s2));
-    const chosen = day.filter((s2) => picked.includes(s2.time));
+    const ui = state({ date: null, picked: [], busy: false }, "App.tsx:191:14");
+    const { picked } = ui;
+    const dates = [...new Set(slots.filter(__memo("App.tsx:21", [], (s2) => !over(s2))).map(__memo("App.tsx:22", [], (s2) => s2.date)))];
+    const date = ui.date && dates.includes(ui.date) ? ui.date : dates[0] ?? ymd(/* @__PURE__ */ new Date());
+    const day = slots.filter(__memo("App.tsx:23", [date], (s2) => s2.date === date && !over(s2)));
+    const chosen = day.filter(__memo("App.tsx:24", [picked], (s2) => picked.includes(s2.time)));
     const ok = chosen.length > 0 && contiguous(chosen, day);
-    const free = ok && chosen.every((s2) => s2.free);
-    const draft = () => ({
+    const free = ok && chosen.every(__memo("App.tsx:25", [], (s2) => s2.free));
+    const draft = __memo("App.tsx:27", [room, date, chosen, free], () => ({
       id: `${room.id}-${date}-${chosen[0].time}-${Date.now()}`,
       room: room.id,
       roomName: room.name,
       building: room.building,
       date,
-      times: chosen.map((s2) => s2.time),
+      times: chosen.map(__memo("App.tsx:26", [], (s2) => s2.time)),
       start: chosen[0].start,
       end: chosen[chosen.length - 1].end,
       state: free ? "free" : "waiting"
+    }));
+    const toggle = __memo("App.tsx:29", [ui, picked], (t) => ui.picked = picked.includes(t) ? picked.filter(__memo("App.tsx:28", [t], (x) => x !== t)) : [...picked, t]);
+    const pickDate = __memo("App.tsx:30", [ui], (d) => {
+      ui.date = d;
+      ui.picked = [];
     });
-    const toggle = (t) => setPicked((p) => p.includes(t) ? p.filter((x) => x !== t) : [...p, t]);
-    const pickDate = (d) => {
-      setDate(d);
-      setPicked([]);
-    };
-    const watch = () => {
+    const watch = __memo("App.tsx:31", [draft], () => {
       watches.push(draft());
       back();
       back();
-    };
-    const bookNow = async () => {
+    });
+    const bookNow = __memo("App.tsx:32", [draft, ui, reload], async () => {
       const w = draft();
       watches.push(w);
-      setBusy(true);
+      ui.busy = true;
       await book(w);
-      setBusy(false);
+      ui.busy = false;
       if (w.state === "booked") {
         back();
         back();
       } else {
         remove(w);
-        setPicked([]);
+        ui.picked = [];
         reload();
       }
-    };
-    const label2 = (s2) => s2.free ? "可预约" : s2.opensOn ? `${dayLabel(s2.opensOn)}开放` : "已满";
-    return /* @__PURE__ */ __h(__Fragment, null, /* @__PURE__ */ __h(Chips, { value: date, onChange: pickDate, options: dates.map((d) => ({ value: d, label: dayLabel(d) })) }), /* @__PURE__ */ __h(Section, { empty: "当天暂无可选时段" }, day.map((s2) => /* @__PURE__ */ __h(
+    });
+    const label2 = __memo("App.tsx:33", [], (s2) => s2.free ? "可预约" : s2.opensOn ? `${dayLabel(s2.opensOn)}开放` : "已满");
+    return /* @__PURE__ */ __h(__Fragment, null, /* @__PURE__ */ __h(Chips, { value: date, onChange: pickDate, options: dates.map(__memo("App.tsx:34", [], (d) => ({ value: d, label: dayLabel(d) }))) }), /* @__PURE__ */ __h(Section, { empty: "当天暂无可选时段" }, day.map(__memo("App.tsx:36", [label2, picked, toggle], (s2) => /* @__PURE__ */ __h(
       Row,
       {
         key: s2.time,
@@ -1051,9 +1050,9 @@ var __app = (() => {
         value: label2(s2),
         valueTone: s2.free ? "positive" : "tertiary",
         selected: picked.includes(s2.time),
-        onPress: () => toggle(s2.time)
+        onPress: __memo("App.tsx:35", [toggle, s2], () => toggle(s2.time))
       }
-    ))), chosen.length > 0 && !ok && /* @__PURE__ */ __h(Message, { kind: "info", text: "请选择连续的时段" }), ok && /* @__PURE__ */ __h(Stack, { gap: "s" }, free ? /* @__PURE__ */ __h(Button, { primary: true, busy, onPress: bookNow }, "预约") : /* @__PURE__ */ __h(Button, { primary: true, onPress: watch }, "有空位时提醒")));
+    )))), chosen.length > 0 && !ok && /* @__PURE__ */ __h(Message, { kind: "info", text: "请选择连续的时段" }), ok && /* @__PURE__ */ __h(Stack, { gap: "s" }, free ? /* @__PURE__ */ __h(Button, { $lazy: __LZ8, primary: true, busy: __lazy(ui, "busy"), onPress: bookNow }, "预约") : /* @__PURE__ */ __h(Button, { primary: true, onPress: watch }, "有空位时提醒")));
   }
   return __toCommonJS(App_exports);
 })();

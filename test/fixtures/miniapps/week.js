@@ -33,25 +33,33 @@ var __app = (() => {
     events: [],
     tile: false
   };
-  var useState = g.useState;
-  var useMemo = g.useMemo;
-  var useCallback = g.useCallback;
-  var useRef = g.useRef;
-  var useEffect = g.useEffect;
-  function useNow(seconds = 1) {
-    const [now, setNow] = useState(() => /* @__PURE__ */ new Date());
-    useEffect(() => {
-      const t = setInterval(() => setNow(/* @__PURE__ */ new Date()), Math.max(0.05, seconds) * 1e3);
-      return () => clearInterval(t);
-    }, [seconds]);
-    return now;
+  function state(initial, site) {
+    return rt.state(initial, site);
   }
-  var clock = rt.reactive({ minute: 0, hour: 0, day: 0 }).proxy;
-  var clockKeys = { minute: -1, hour: -1, day: -1 };
+  function errorMessage(e) {
+    const code = e?.code;
+    if (code === "not_signed_in") return "登录已过期，请重新登录";
+    if (code === "denied") return "没有使用这项功能的权限";
+    if (code === "not_available") return e?.message || "此设备不支持这项功能";
+    return e?.message || "无法连接，请稍后重试";
+  }
+  function resource(load, site) {
+    return rt.resource(load, errorMessage, site);
+  }
+  function now(unit = "day") {
+    void clock[unit];
+    const d = /* @__PURE__ */ new Date();
+    if (clockKeys[unit] === -1) clockKeys[unit] = clockKey(d, unit);
+    clockUsed.add(unit);
+    return d;
+  }
+  var clock = rt.reactive({ second: 0, minute: 0, hour: 0, day: 0 }).proxy;
+  var clockKeys = { second: -1, minute: -1, hour: -1, day: -1 };
   var clockUsed = /* @__PURE__ */ new Set();
-  var CLOCK_UNITS = ["minute", "hour", "day"];
-  var clockKey = (d, u) => u === "day" ? new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() : Math.floor(+d / (u === "hour" ? 36e5 : 6e4));
-  var clockNext = (d, u) => u === "day" ? new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime() : (clockKey(d, u) + 1) * (u === "hour" ? 36e5 : 6e4);
+  var CLOCK_UNITS = ["second", "minute", "hour", "day"];
+  var UNIT_MS = { second: 1e3, minute: 6e4, hour: 36e5 };
+  var clockKey = (d, u) => u === "day" ? new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() : Math.floor(+d / UNIT_MS[u]);
+  var clockNext = (d, u) => u === "day" ? new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime() : (clockKey(d, u) + 1) * UNIT_MS[u];
   function tickClock() {
     const d = /* @__PURE__ */ new Date();
     for (const u of CLOCK_UNITS) {
@@ -74,9 +82,9 @@ var __app = (() => {
         clockTimer = null;
         clockAt = 0;
         tickClock();
-      }, at - Date.now() + 200);
+      }, at - Date.now() + (at - +d < 2e3 ? 20 : 200));
     }
-    const slow = [...clockUsed].filter((u) => u !== "minute");
+    const slow = [...clockUsed].filter((u) => u === "hour" || u === "day");
     if (!slow.length) return;
     const wake = Math.min(...slow.map((u) => clockNext(d, u)));
     if (wake === wakeAskedAt) return;
@@ -85,33 +93,6 @@ var __app = (() => {
       wakeAskedAt = 0;
       console.warn(`没排上到点叫醒：${e?.message ?? e}`);
     });
-  }
-  function errorMessage(e) {
-    const code = e?.code;
-    if (code === "not_signed_in") return "登录已过期，请重新登录";
-    if (code === "denied") return "没有使用这项功能的权限";
-    if (code === "not_available") return e?.message || "此设备不支持这项功能";
-    return e?.message || "无法连接，请稍后重试";
-  }
-  function useLoad(load, deps = []) {
-    const [state, set] = useState({
-      data: null,
-      error: null,
-      loading: true
-    });
-    const [tick, setTick] = useState(0);
-    useEffect(() => {
-      let alive = true;
-      set((s2) => ({ ...s2, loading: true, error: null }));
-      load().then(
-        (data) => alive && set({ data, error: null, loading: false }),
-        (e) => alive && set((s2) => ({ ...s2, error: errorMessage(e), loading: false }))
-      );
-      return () => {
-        alive = false;
-      };
-    }, [...deps, tick]);
-    return { ...state, reload: () => setTick((t) => t + 1) };
   }
   function open(page, ...props) {
     rt.open(page, props[0]);
@@ -238,45 +219,45 @@ var __app = (() => {
     });
   }
   function chat(options = {}) {
-    const state = rt.reactive({
+    const state2 = rt.reactive({
       messages: [],
       pending: null,
       busy: false
     }).proxy;
     return {
       get messages() {
-        return state.messages;
+        return state2.messages;
       },
       get pending() {
-        return state.pending;
+        return state2.pending;
       },
       get busy() {
-        return state.busy;
+        return state2.busy;
       },
       send(content) {
         return run(async (emit) => {
-          if (state.busy) throw Object.assign(new Error("上一条还没说完"), { code: "limited" });
-          state.busy = true;
-          state.messages.push({ role: "user", content });
+          if (state2.busy) throw Object.assign(new Error("上一条还没说完"), { code: "limited" });
+          state2.busy = true;
+          state2.messages.push({ role: "user", content });
           try {
-            const r = await runOnce({ ...options, messages: toJson(state.messages) }, (e) => {
-              if (e.type === "text") state.pending = e.text;
-              if (e.type === "retry") state.pending = null;
+            const r = await runOnce({ ...options, messages: toJson(state2.messages) }, (e) => {
+              if (e.type === "text") state2.pending = e.text;
+              if (e.type === "retry") state2.pending = null;
               emit(e);
             });
-            state.messages.push({ role: "assistant", content: r.text });
+            state2.messages.push({ role: "assistant", content: r.text });
             return r.text;
           } catch (e) {
-            state.messages.pop();
+            state2.messages.pop();
             throw e;
           } finally {
-            state.pending = null;
-            state.busy = false;
+            state2.pending = null;
+            state2.busy = false;
           }
         });
       },
       reset() {
-        state.messages.splice(0);
+        state2.messages.splice(0);
       }
     };
   }
@@ -322,7 +303,7 @@ var __app = (() => {
   var isObject = (v) => v != null && typeof v === "object" && !Array.isArray(v) && !(v instanceof Date);
   var loading = [];
   var unsaved = /* @__PURE__ */ new Map();
-  function persisted(key, initial, options = {}) {
+  function stored(key, initial, options = {}) {
     let ready2 = false;
     const save = () => {
       const data = JSON.parse(JSON.stringify(cell.raw));
@@ -352,9 +333,6 @@ var __app = (() => {
     loading.push(promise);
     return cell.proxy;
   }
-  function shared(initial) {
-    return rt.reactive(initial).proxy;
-  }
   function structuredCopy(v) {
     if (v instanceof Date) return new Date(v);
     if (Array.isArray(v)) return v.map(structuredCopy);
@@ -366,7 +344,7 @@ var __app = (() => {
     return v;
   }
   var smsListeners = [];
-  var smsState = shared({ error: null });
+  var smsState = rt.reactive({ error: null }).proxy;
   var smsStarted = false;
   var sms = {
     /**
@@ -385,7 +363,7 @@ var __app = (() => {
       (list) => list.map((m) => ({ ...m, at: new Date(m.at) }))
     )
   };
-  var seenSms = persisted("$sms", {});
+  var seenSms = stored("$sms", {});
   var scanning = false;
   rt.onWake(() => smsStarted = false);
   async function scanSms() {
@@ -422,7 +400,7 @@ var __app = (() => {
     repair: "repair.tickets.events@1"
   };
   var eventListeners = [];
-  var eventCursors = persisted("$events", {});
+  var eventCursors = stored("$events", {});
   var eventsStarted = false;
   var eventsScanning = false;
   rt.onWake(() => eventsStarted = false);
@@ -474,7 +452,7 @@ var __app = (() => {
   var notificationsDirty = true;
   var current = {};
   var pendingActions = [];
-  var sentNotifications = persisted("$notify", {});
+  var sentNotifications = stored("$notify", {});
   var signature = (n) => JSON.stringify([n.title, n.body ?? "", !!n.pinned, n.at ? +n.at : 0, (n.actions ?? []).map((a) => [a.label, !!a.open]), n.channel ?? ""]);
   function reconcile() {
     if (!notificationsFn || !notificationsDirty || rt.suspended()) return;
@@ -489,14 +467,14 @@ var __app = (() => {
       }
       throw e;
     }
-    const now = Date.now();
+    const now2 = Date.now();
     const next = {};
     current = {};
     for (const n of list) {
       if (!n) continue;
       current[n.id] = n;
       const sig = signature(n);
-      if (n.at && +n.at <= now) {
+      if (n.at && +n.at <= now2) {
         if (n.id in sentNotifications) next[n.id] = sentNotifications[n.id];
         continue;
       }
@@ -513,7 +491,7 @@ var __app = (() => {
     for (const [id, sig] of Object.entries(next)) if (sentNotifications[id] !== sig) sentNotifications[id] = sig;
   }
   var everyJobs = [];
-  var lastRun = persisted("$every", {});
+  var lastRun = stored("$every", {});
   var runningJobs = /* @__PURE__ */ new Set();
   async function runJob(i) {
     if (runningJobs.has(i)) return;
@@ -528,23 +506,22 @@ var __app = (() => {
     }
   }
   function runDueJobs() {
-    const now = Date.now();
+    const now2 = Date.now();
     everyJobs.forEach((job, i) => {
-      if (now - (lastRun[i] ?? 0) >= job.minutes * 6e4 - 6e4) runJob(i);
+      if (now2 - (lastRun[i] ?? 0) >= job.minutes * 6e4 - 6e4) runJob(i);
     });
   }
   var TILE_SIZES = [1, 2, 3, 4].flatMap((w) => [1, 2].map((h2) => ({ w, h: h2 })));
   var tileFn = null;
   var tileDirty = true;
   var tileButtons = {};
-  var publishedTile = persisted("$tile", { sig: "" });
+  var publishedTile = stored("$tile", { sig: "" });
   function expand(el, buttons) {
     if (el == null || el === false || el === true) return [];
     if (Array.isArray(el)) return el.flatMap((x) => expand(x, buttons));
     if (typeof el === "string" || typeof el === "number") return [{ t: "Text", p: { text: String(el) }, c: [] }];
     if (typeof el.type === "function") {
-      const props = el.children.length ? { ...el.props, children: el.children } : el.props;
-      return expand(el.type(props), buttons);
+      return expand(el.type(rt.propsOf(el)), buttons);
     }
     const p = {};
     for (const [k, v] of Object.entries(el.props ?? {})) {
@@ -600,7 +577,7 @@ var __app = (() => {
   }
   var toJson = (v) => JSON.parse(JSON.stringify(v ?? null));
   var viewsDirty = true;
-  var publishedViews = persisted("$views", { sig: "" });
+  var publishedViews = stored("$views", { sig: "" });
   function reconcileViews() {
     if (!viewsDirty || rt.suspended()) return;
     const views = Object.entries(exported()).filter(([, v]) => v.kind === "view");
@@ -688,7 +665,7 @@ var __app = (() => {
   var { h, Fragment } = globalThis;
   var native = (name) => name;
   var press = ({ to, ...p }) => to ? { ...p, onPress: () => open(to) } : p;
-  var refresh = shared({ pending: 0 });
+  var refresh = state({ pending: 0 });
   function Page({ actions, children, onRefresh, ...props }) {
     const pull = onRefresh && (() => {
       refresh.pending++;
@@ -701,10 +678,16 @@ var __app = (() => {
     if (kids.length === 0) return empty ? h("Message", { kind: "empty", text: empty }) : null;
     return h("Section", { ...props, onMove: onMove && (([from, to]) => onMove(from, to)) }, kids);
   }
-  function Row({ meta, expanded, children, ...props }) {
-    const row = h("Row", { ...press(props), meta: Array.isArray(meta) ? meta.filter(Boolean).join("  ") || void 0 : meta });
-    const kids = [].concat(children ?? []).flat(Infinity);
-    if (!expanded || kids.length === 0) return row;
+  function Row(props) {
+    const p = {};
+    for (const k in props) if (k !== "meta" && k !== "expanded" && k !== "children" && k !== "to") p[k] = props[k];
+    const { meta, to } = props;
+    if (to) p.onPress = () => open(to);
+    if (meta !== void 0) p.meta = Array.isArray(meta) ? meta.filter(Boolean).join("  ") || void 0 : meta;
+    const row = h("Row", p);
+    if (!props.expanded) return row;
+    const kids = [].concat(props.children ?? []).flat(Infinity);
+    if (kids.length === 0) return row;
     const actions = kids.map((c) => c && c.type === Button && c.props.flex === void 0 ? { ...c, props: { ...c.props, flex: 1 } } : c);
     return h("Stack", { gap: "s" }, row, h("Stack", { dir: "row", gap: "s", pad: "m" }, actions));
   }
@@ -751,9 +734,9 @@ var __app = (() => {
   var Gesture = native("Gesture");
   function Canvas({ height, label, children }) {
     const render = Array.isArray(children) && children.length === 1 ? children[0] : children;
-    const [w, setW] = useState(0);
+    const size = state({ w: 0 });
     if (typeof render !== "function") return h("Canvas", { height, label }, children);
-    return h("Canvas", { height, label, onLayout: setW }, w ? render({ w, h: height }) : null);
+    return h("Canvas", { height, label, onLayout: (w) => size.w = w }, size.w ? render({ w: size.w, h: height }) : null);
   }
   var Rect = native("Rect");
   var Circle = native("Circle");
@@ -820,35 +803,41 @@ var __app = (() => {
   }
 
   // examples/week/App.tsx
+  var __LZ0 = ["h"];
+  var __LZ1 = ["x2"];
+  var __LZ2 = ["course", "name"];
+  var __LZ3 = ["text"];
+  var __LZ4 = ["title"];
   var WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"];
   var HEAD = 40;
   var SIDE = 36;
   var ROW = 52;
   function Home() {
-    const table = useLoad(() => academic.timetable());
-    return /* @__PURE__ */ __h(Page, { title: "周课表", onRefresh: table.reload }, /* @__PURE__ */ __h(Loaded, { value: table }, (t) => /* @__PURE__ */ __h(Week, { t })));
+    const table = resource(() => academic.timetable(), "App.tsx:14:17");
+    return /* @__PURE__ */ __h(Page, { title: "周课表", onRefresh: table.reload }, /* @__PURE__ */ __h(Loaded, { value: table }, __memo("App.tsx:0", [], (t) => /* @__PURE__ */ __h(Week, { t }))));
   }
   function Week({ t }) {
-    const now = useNow(60);
-    const [week, setWeek] = useState(() => weekOf(t, now));
-    const current2 = weekOf(t, now);
+    const time = now("minute");
+    const view = state(() => ({ week: weekOf(t, time) }), "App.tsx:24:16");
+    const week = view.week;
+    const current2 = weekOf(t, time);
     const periods = periodsOf(t);
     const height = HEAD + periods * ROW;
-    return /* @__PURE__ */ __h(Stack, { gap: "m" }, /* @__PURE__ */ __h(Stack, { dir: "row", align: "center", gap: "s" }, /* @__PURE__ */ __h(Button, { flex: 1, muted: true, onPress: () => setWeek(Math.max(1, week - 1)), disabled: week <= 1 }, "上一周"), /* @__PURE__ */ __h(Stack, { align: "center", flex: 1 }, /* @__PURE__ */ __h(Text, { text: `第 ${week} 周`, role: "titleMedium" }), /* @__PURE__ */ __h(Text, { text: week === current2 ? "本周" : `共 ${t.weeks} 周`, role: "labelSmall", tone: "secondary" })), /* @__PURE__ */ __h(Button, { flex: 1, muted: true, onPress: () => setWeek(Math.min(t.weeks, week + 1)), disabled: week >= t.weeks }, "下一周")), /* @__PURE__ */ __h(Canvas, { height, label: `第 ${week} 周课表` }, (size) => grid(t, week, now, size, periods)));
+    return /* @__PURE__ */ __h(Stack, { gap: "m" }, /* @__PURE__ */ __h(Stack, { dir: "row", align: "center", gap: "s" }, /* @__PURE__ */ __h(Button, { flex: 1, muted: true, onPress: __memo("App.tsx:1", [view, week], () => view.week = Math.max(1, week - 1)), disabled: week <= 1 }, "上一周"), /* @__PURE__ */ __h(Stack, { align: "center", flex: 1 }, /* @__PURE__ */ __h(Text, { text: `第 ${week} 周`, role: "titleMedium" }), /* @__PURE__ */ __h(Text, { text: week === current2 ? "本周" : `共 ${t.weeks} 周`, role: "labelSmall", tone: "secondary" })), /* @__PURE__ */ __h(Button, { flex: 1, muted: true, onPress: __memo("App.tsx:2", [view, t, week], () => view.week = Math.min(t.weeks, week + 1)), disabled: week >= t.weeks }, "下一周")), /* @__PURE__ */ __h(Canvas, { height, label: `第 ${week} 周课表` }, __memo("App.tsx:3", [t, week, time, periods], (size) => grid(t, week, time, size, periods))));
   }
-  function grid(t, week, now, size, periods) {
+  function grid(t, week, now2, size, periods) {
     const days = daysOf(t);
     const col = (size.w - SIDE) / days;
     const x = (weekday) => SIDE + (weekday - 1) * col;
     const y = (period) => HEAD + (period - 1) * ROW;
     const starts = startsOf(t, periods);
-    const today = sameDay(dateOf(t, week, (now.getDay() + 6) % 7 + 1), now) ? (now.getDay() + 6) % 7 + 1 : null;
+    const today = sameDay(dateOf(t, week, (now2.getDay() + 6) % 7 + 1), now2) ? (now2.getDay() + 6) % 7 + 1 : null;
     const shapes = [];
     if (today && today <= days) {
-      shapes.push(/* @__PURE__ */ __h(Rect, { x: x(today), y: 0, w: col, h: size.h, tone: "accent", opacity: 0.06 }));
+      shapes.push(/* @__PURE__ */ __h(Rect, { $lazy: __LZ0, x: x(today), y: 0, w: col, h: __lazy(size, "h"), tone: "accent", opacity: 0.06 }));
     }
     for (let p = 1; p <= periods; p++) {
-      shapes.push(/* @__PURE__ */ __h(Segment, { x1: SIDE, y1: y(p), x2: size.w, y2: y(p), tone: "tertiary", opacity: 0.25, width: 1, dash: p % 2 === 0 ? 3 : void 0 }));
+      shapes.push(/* @__PURE__ */ __h(Segment, { $lazy: __LZ1, x1: SIDE, y1: y(p), x2: __lazy(size, "w"), y2: y(p), tone: "tertiary", opacity: 0.25, width: 1, dash: p % 2 === 0 ? 3 : void 0 }));
     }
     for (let d = 1; d <= days; d++) {
       const date = dateOf(t, week, d);
@@ -900,7 +889,7 @@ var __app = (() => {
       shapes.push(/* @__PURE__ */ __h(Rect, { x: left, y: top, w, h: h2, radius: "inner", tone: "accent", opacity: 0.14, onPress: press2 }));
       const nameLines = Math.max(1, Math.floor((h2 - 24) / 16));
       shapes.push(
-        /* @__PURE__ */ __h(Label, { x: left + 7, y: top + 5, text: b.course.name, role: "labelMedium", bold: true, maxWidth: w - 10, maxLines: nameLines })
+        /* @__PURE__ */ __h(Label, { $lazy: __LZ3, x: left + 7, y: top + 5, text: __lazy(b, __LZ2), role: "labelMedium", bold: true, maxWidth: w - 10, maxLines: nameLines })
       );
       if (h2 >= 64) {
         shapes.push(
@@ -909,7 +898,7 @@ var __app = (() => {
       }
     }
     if (today && today <= days) {
-      const at = nowY(now, t, periods, y);
+      const at = nowY(now2, t, periods, y);
       if (at != null) {
         shapes.push(/* @__PURE__ */ __h(Segment, { x1: x(today), y1: at, x2: x(today) + col, y2: at, tone: "warning", width: 2 }));
       }
@@ -918,7 +907,7 @@ var __app = (() => {
   }
   function Detail({ block }) {
     const { course, meeting } = block;
-    return /* @__PURE__ */ __h(Page, { title: course.name }, /* @__PURE__ */ __h(Section, null, /* @__PURE__ */ __h(Row, { title: "时间", value: `周${WEEKDAYS[meeting.weekday - 1]} ${meeting.start}–${meeting.end}` }), /* @__PURE__ */ __h(Row, { title: "节次", value: `第 ${meeting.fromPeriod}–${meeting.toPeriod} 节` }), /* @__PURE__ */ __h(Row, { title: "教室", value: meeting.room || "未安排" }), /* @__PURE__ */ __h(Row, { title: "教师", value: course.teachers || "未知" }), /* @__PURE__ */ __h(Row, { title: "周次", value: weeksText(meeting.weeks) })));
+    return /* @__PURE__ */ __h(Page, { $lazy: __LZ4, title: __lazy(course, "name") }, /* @__PURE__ */ __h(Section, null, /* @__PURE__ */ __h(Row, { title: "时间", value: `周${WEEKDAYS[meeting.weekday - 1]} ${meeting.start}–${meeting.end}` }), /* @__PURE__ */ __h(Row, { title: "节次", value: `第 ${meeting.fromPeriod}–${meeting.toPeriod} 节` }), /* @__PURE__ */ __h(Row, { title: "教室", value: meeting.room || "未安排" }), /* @__PURE__ */ __h(Row, { title: "教师", value: course.teachers || "未知" }), /* @__PURE__ */ __h(Row, { title: "周次", value: weeksText(meeting.weeks) })));
   }
   function sameDay(a, b) {
     return !!a && a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
@@ -937,8 +926,8 @@ var __app = (() => {
     }
     return `第 ${parts.join("、")} 周`;
   }
-  function nowY(now, t, periods, y) {
-    const minutes = now.getHours() * 60 + now.getMinutes();
+  function nowY(now2, t, periods, y) {
+    const minutes = now2.getHours() * 60 + now2.getMinutes();
     const spans = [];
     for (const c of t.courses) {
       for (const m of c.meetings) {

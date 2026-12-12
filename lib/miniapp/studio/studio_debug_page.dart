@@ -38,7 +38,7 @@ class _Entry {
 }
 
 class _StudioDebugPageState extends ConsumerState<StudioDebugPage> {
-  static const _quick = ['ls', 'rucgo check', 'rucgo test', 'head -n 40 App.tsx', 'grep -n persisted App.tsx', 'ls /sdk /docs'];
+  static const _quick = ['ls', 'rucgo check', 'rucgo test', 'head -n 40 App.tsx', 'grep -n stored App.tsx', 'ls /sdk /docs'];
 
   final _input = TextEditingController();
   final _scroll = ScrollController();
