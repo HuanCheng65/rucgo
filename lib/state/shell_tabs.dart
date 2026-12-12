@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../miniapp/apps.dart';
+import '../miniapp/user_apps.dart';
 import 'dependencies.dart' show preferencesProvider;
 
 const shellTabsKey = 'shell.tabs';
@@ -32,11 +33,11 @@ class ShellTabChoice {
 }
 
 /// 能放的：底栏原来的两格、资讯订阅，加上装了的迷你应用。
-final shellTabChoices = [
+List<ShellTabChoice> get shellTabChoices => [
   const ShellTabChoice('timetable', '课表', Icons.calendar_view_week_outlined, Icons.calendar_view_week),
   const ShellTabChoice('card', '校园卡', Icons.credit_card_outlined, Icons.credit_card),
   const ShellTabChoice('news', '资讯订阅', Icons.newspaper_outlined, Icons.newspaper),
-  for (final app in builtinMiniApps) ShellTabChoice(app.caller, app.name, app.icon, app.activeIcon, app: app),
+  for (final app in allMiniApps) ShellTabChoice(app.caller, app.name, app.icon, app.activeIcon, app: app),
 ];
 
 ShellTabChoice? shellTabChoice(String id) => shellTabChoices.where((c) => c.id == id).firstOrNull;

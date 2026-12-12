@@ -1,0 +1,89 @@
+/// 用户做的应用的样子：方底图标的颜色、权限单上每项怎么说。
+library;
+
+import 'package:flutter/material.dart';
+
+import '../../design/tokens.dart';
+import '../../agent/places/saved_places.dart' show placeHueCount;
+import '../../ui/settings/saved_place_page.dart' show placeHue;
+import '../render.dart' show miniIcon;
+
+/// 方底图标：底色按应用编号固定取一种，图标是 app.json 里的。
+class MiniAppIcon extends StatelessWidget {
+  const MiniAppIcon({super.key, required this.id, this.icon, this.size = 44});
+
+  final String id;
+  final String? icon;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    // 最后一种是灰，不用。
+    final hue = id.codeUnits.fold(0, (a, b) => (a * 31 + b) & 0xffff) % (placeHueCount - 1);
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: ShapeDecoration(color: placeHue(context, hue), shape: rucShape(size * 0.3)),
+      child: Icon(miniIcon(icon) ?? Icons.widgets_outlined, size: size * 0.5, color: SettingsHues.glyph, fill: 1),
+    );
+  }
+}
+
+/// 权限单上的一行：图标与说法。存储只在本机、磁贴只是显示，不列。
+(IconData, String)? scopeLine(String scope) => switch (scope) {
+  'store' || 'tile' || 'apps' => null,
+  'notify' => (Icons.notifications_none, '发送通知'),
+  'clipboard' => (Icons.content_paste, '读写剪贴板'),
+  'sms:read' => (Icons.sms_outlined, '读取短信'),
+  'card:read' => (Icons.credit_card, '读取校园卡与宿舍电量'),
+  'academic:read' => (Icons.school_outlined, '读取课表、成绩与考试'),
+  'calendar:read' => (Icons.calendar_today_outlined, '读取校历'),
+  'finance:read' => (Icons.account_balance_wallet_outlined, '读取缴费与发放'),
+  'spaces:read' => (Icons.meeting_room_outlined, '查看空间预约'),
+  'spaces:book' => (Icons.event_available_outlined, '预约空间，每次由你确认'),
+  'activities:read' => (Icons.groups_outlined, '读取活动与素拓'),
+  'crowd:read' => (Icons.restaurant, '读取食堂与场馆人流'),
+  'hall:read' => (Icons.description_outlined, '读取办事大厅事项与申请'),
+  'me:read' => (Icons.person_outline, '读取姓名、学号与院系'),
+  'notices:read' => (Icons.campaign_outlined, '读取学校通知'),
+  'places:read' => (Icons.place_outlined, '读取校内地点'),
+  'repair:read' => (Icons.build_outlined, '读取报修记录'),
+  'visitor:read' => (Icons.badge_outlined, '读取访客预约'),
+  final s => (Icons.lock_outline, s),
+};
+
+/// 黑底小钮：制作页顶栏的「添加」「更新」、应用卡上的「打开」。
+class MiniPillButton extends StatelessWidget {
+  const MiniPillButton({super.key, required this.label, required this.onTap, this.busy = false, this.height = 40});
+
+  final String label;
+  final VoidCallback? onTap;
+  final bool busy;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Material(
+      color: c.textPrimary,
+      shape: const StadiumBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: SizedBox(
+          height: height,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Gap.l + 2),
+            child: Center(
+              widthFactor: 1,
+              child: busy
+                  ? SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2, color: c.surface))
+                  : Text(label, style: context.type.button.copyWith(color: c.surface)),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

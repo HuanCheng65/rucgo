@@ -1,0 +1,264 @@
+// 制作页：交付前后、源码、添加时的权限单、Remi 的应用卡、应用的「⋯」菜单与版本记录。
+// MINIAPP_SHOTS=目录 时存截图。
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/chat.dart';
+import 'package:rucgo/agent/llm_client.dart';
+import 'package:rucgo/agent/sse.dart';
+import 'package:rucgo/capabilities/capability.dart';
+import 'package:rucgo/capabilities/general/notify.dart';
+import 'package:rucgo/capabilities/general/store.dart';
+import 'package:rucgo/capabilities/general/tile.dart';
+import 'package:rucgo/capabilities/registry.dart';
+import 'package:rucgo/design/theme.dart';
+import 'package:rucgo/miniapp/apps.dart';
+import 'package:rucgo/miniapp/builder/app_build_card.dart';
+import 'package:rucgo/miniapp/builder/build_job.dart';
+import 'package:rucgo/miniapp/builder/build_screen.dart';
+import 'package:rucgo/miniapp/builder/builder.dart';
+import 'package:rucgo/miniapp/builder/user_app_menu.dart';
+import 'package:rucgo/miniapp/user_apps.dart';
+import 'package:rucgo/state/capabilities.dart';
+
+final _shots = Platform.environment['MINIAPP_SHOTS'];
+
+Future<void> _fonts() async {
+  Future<void> load(String family, String path) async {
+    final f = File(path);
+    if (!f.existsSync()) return;
+    await (FontLoader(family)..addFont(Future.value(ByteData.sublistView(f.readAsBytesSync())))).load();
+  }
+
+  const cjk = '/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc';
+  await load('Roboto', cjk);
+  await load('Manrope', 'assets/fonts/Manrope.ttf');
+  await load('monospace', '/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-Regular.ttf');
+  final sdk = Platform.environment['FLUTTER_ROOT'];
+  if (sdk != null) await load('MaterialIcons', '$sdk/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf');
+}
+
+Future<void> _shot(WidgetTester tester, String name) async {
+  if (_shots == null) return;
+  final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(const ValueKey('shot')));
+  await tester.runAsync(() async {
+    final image = await boundary.toImage(pixelRatio: 2);
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    File('$_shots/$name.png').writeAsBytesSync(data!.buffer.asUint8List());
+  });
+}
+
+/// 让引擎、编译、文件读写跑完，再推几帧。
+Future<void> _settle(WidgetTester tester, [int rounds = 12]) async {
+  for (var i = 0; i < rounds; i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
+BuildJob? _watched;
+
+Future<void> _until(WidgetTester tester, bool Function() done) async {
+  for (var i = 0; i < 600 && !done(); i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
+    await tester.pump(const Duration(milliseconds: 16));
+  }
+  final j = _watched;
+  expect(done(), isTrue,
+      reason: j == null
+          ? null
+          : 'phase ${j.phase} error ${j.error} delivered ${j.delivered} preview ${j.previewBundle != null}\n'
+              '${j.items.map((i) => switch (i) { BuildStep s => '${s.title} ${s.result?.ok} ${s.result?.text}', BuildSaid s => '> ${s.text}', _ => '$i' }).join('\n')}');
+}
+
+class _Script implements ChatModel {
+  _Script(this.turns);
+
+  final List<(String, List<(String, Map<String, Object?>)>)> turns;
+  var _n = 0;
+
+  @override
+  Stream<ChatDelta> stream(List<ChatMessage> messages, List<ToolSpec> tools,
+      {required Future<void> cancelled, Object? toolChoice}) async* {
+    final (text, calls) = turns[_n++];
+    if (text.isNotEmpty) yield TextDelta(text);
+    yield TurnEnd(
+      toolCalls: [
+        for (final (i, (name, args)) in calls.indexed)
+          ToolCall(id: 'c${_n}_$i', name: name, arguments: jsonEncode(args)),
+      ],
+      finishReason: calls.isEmpty ? 'stop' : 'tool_calls',
+    );
+  }
+}
+
+class _NoNotify implements CallerNotifier {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw StateError('试跑时发了真通知');
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  for (final brightness in [Brightness.light, Brightness.dark]) {
+    testWidgets('制作页（${brightness.name}）', (tester) async {
+      await tester.runAsync(_fonts);
+      // rootBundle 记着上一个测试里读过的字符串（那个测试的假时钟里的 Future），清掉免得等不回来。
+      rootBundle.clear();
+      tester.view.physicalSize = const Size(390 * 2, 844 * 2);
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+      final tmp = Directory.systemTemp.createTempSync('buildscreen');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+      UserApps.useRoot(Directory('${tmp.path}/miniapps'));
+      final registry = CapabilityRegistry([
+        ...storeCapabilities(CallerStores(() async => Directory('${tmp.path}/stores'))),
+        ...notifyCapabilities(_NoNotify()),
+        ...tileCapabilities(TileStore(() async => tmp)),
+        Capability(
+          name: 'card.dorm.get',
+          version: 1,
+          consequence: Consequence.read,
+          scope: 'card:read',
+          description: '宿舍电量',
+          run: (caller, args) async => {'building': '立德公寓', 'room': '228', 'kwh': 46.2},
+        ),
+      ]);
+      final app = File('miniapps/studio/example/App.tsx').readAsStringSync();
+      final json = File('miniapps/studio/example/app.json').readAsStringSync();
+      final model = _Script([
+        ('', [
+          ('todo', {
+            'items': [
+              {'text': '确认提醒的电量', 'status': 'in_progress'},
+              {'text': '编写首页与提醒', 'status': 'pending'},
+              {'text': '检查并交付', 'status': 'pending'},
+            ],
+          }),
+          ('read', {'path': '/docs/capabilities.md'}),
+        ]),
+        ('', [
+          ('ask', {
+            'question': '电量低于多少时提醒',
+            'options': ['10 kWh', '20 kWh', '30 kWh'],
+          }),
+        ]),
+        ('', [
+          ('todo', {
+            'items': [
+              {'text': '确认提醒的电量', 'status': 'done'},
+              {'text': '编写首页与提醒', 'status': 'in_progress'},
+              {'text': '检查并交付', 'status': 'pending'},
+            ],
+          }),
+          ('write', {'path': 'App.tsx', 'content': app}),
+          ('write', {'path': 'app.json', 'content': json}),
+          ('bash', {'command': 'rucgo check'}),
+        ]),
+        ('', [
+          ('todo', {
+            'items': [
+              {'text': '确认提醒的电量', 'status': 'done'},
+              {'text': '编写首页与提醒', 'status': 'done'},
+              {'text': '检查并交付', 'status': 'done'},
+            ],
+          }),
+          ('finish', {'summary': '已完成。每小时检查一次宿舍电量，低于 20 kWh 时发通知。'}),
+        ]),
+      ]);
+      final jobs = BuildJobs(registry, (project, appId) async {
+        final b = await AppBuilder.open(assets: rootBundle, project: project, registry: registry, model: model, appId: appId);
+        addTearDown(b.dispose);
+        return b;
+      });
+      final job = await tester.runAsync(() => jobs.create(hint: '电费提醒'));
+      _watched = job;
+      Widget wrap(Widget child) => ProviderScope(
+            overrides: [
+              capabilityRegistryProvider.overrideWithValue(registry),
+              buildJobsProvider.overrideWithValue(jobs),
+            ],
+            child: MaterialApp(
+              key: UniqueKey(),
+              theme: rucTheme(brightness),
+              builder: (context, navigator) => RepaintBoundary(key: const ValueKey('shot'), child: navigator),
+              home: child,
+            ),
+          );
+
+      await tester.pumpWidget(wrap(BuildScreen(job: job!, request: '每天看一下宿舍电量，低了提醒我')));
+      await _until(tester, () => job.asked != null && !job.running);
+      await _settle(tester, 4);
+      expect(find.text('电量低于多少时提醒'), findsOneWidget);
+      expect(find.text('等待回答'), findsOneWidget);
+      await _shot(tester, 'build-${brightness.name}-ask');
+
+      await tester.tap(find.text('20 kWh'));
+      await _until(tester, () => job.phase == BuildPhase.ready && job.previewBundle != null);
+      await _settle(tester);
+      expect(find.text('添加'), findsOneWidget);
+      expect(find.text('检查通过'), findsOneWidget);
+      expect(find.text('46.2 kWh'), findsOneWidget);
+      await _shot(tester, 'build-${brightness.name}-done');
+
+      await tester.tap(find.byTooltip('源码'));
+      await _settle(tester, 4);
+      await _shot(tester, 'build-${brightness.name}-code');
+      await tester.tap(find.byTooltip('预览'));
+      await _settle(tester, 4);
+
+      await tester.tap(find.text('添加'));
+      await _until(tester, () => find.text('读取校园卡与宿舍电量').evaluate().isNotEmpty);
+      await _settle(tester, 6);
+      expect(find.text('后台定时运行'), findsOneWidget);
+      await _shot(tester, 'build-${brightness.name}-install');
+      await tester.tap(find.widgetWithText(InkWell, '添加').last);
+      await _until(tester, () => UserApps.installed.isNotEmpty);
+      await _settle(tester);
+      final installed = UserApps.installed.single;
+      // 添加后制作页退下，打开应用本身。
+      expect(find.byType(MiniAppScreen), findsOneWidget);
+      expect(find.text('已添加到「我的应用」'), findsOneWidget);
+      await _shot(tester, 'build-${brightness.name}-added');
+      expect(installed.every, const Duration(minutes: 60));
+
+      // Remi 里的应用卡。
+      await tester.pumpWidget(wrap(Scaffold(
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              children: [
+                AppBuildView(project: job.projectName, name: '电费提醒'),
+                const SizedBox(height: 12),
+                AppBuildView(project: 'p0', name: '绩点计算'),
+              ],
+            ),
+          ),
+        ),
+      )));
+      await _settle(tester, 4);
+      expect(find.text('已添加'), findsOneWidget);
+      await _shot(tester, 'build-${brightness.name}-card');
+
+      // 应用本身：顶栏的「⋯」与版本记录。
+      await tester.pumpWidget(wrap(MiniAppScreen(app: installed)));
+      await _settle(tester);
+      expect(find.byType(UserAppMenu), findsOneWidget);
+      await _shot(tester, 'build-${brightness.name}-app');
+      await tester.pumpWidget(wrap(UserAppVersionsPage(app: installed)));
+      await _until(tester, () => find.textContaining('第 1 版', findRichText: true).evaluate().isNotEmpty);
+      await _settle(tester, 4);
+      expect(find.textContaining('当前', findRichText: true), findsOneWidget);
+      await _shot(tester, 'build-${brightness.name}-versions');
+      await tester.pumpWidget(const SizedBox());
+      await _settle(tester, 2);
+    });
+  }
+}

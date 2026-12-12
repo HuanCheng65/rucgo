@@ -26,6 +26,7 @@ import 'repair_filling.dart';
 import 'results.dart';
 import 'tasks/task.dart' show UserWords;
 import 'tasks/task_store.dart';
+import 'tools/build_app.dart' show AppBuildStarter;
 
 /// 一个工具。按「要办的事」设计，不照着接口一个个包。
 abstract class AgentTool {
@@ -113,6 +114,7 @@ class ToolContext {
     this.images,
     this.places,
     this.locator,
+    this.builds,
     AmapClient Function(String key)? amapClient,
   })  : _amapClient = amapClient ?? AmapClient.new,
         fillings = fillings ?? HallFillings(),
@@ -168,6 +170,9 @@ class ToolContext {
 
   /// 用户在哪（工具里的「我」）。后台的自动任务不取位置，为空。
   final Locator? locator;
+
+  /// 开始做应用（build_app）。只有前台的主对话有。
+  final AppBuildStarter? builds;
 
   final AmapClient Function(String key) _amapClient;
 

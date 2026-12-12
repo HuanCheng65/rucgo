@@ -19,7 +19,7 @@ import '../../l10n/l10n.dart';
 import '../../state/authorization.dart' show FileAuthLog, authLogProvider;
 import '../../state/dependencies.dart';
 import '../../miniapp/demo_page.dart';
-import '../../miniapp/builder/build_page.dart';
+import '../../miniapp/builder/build_screen.dart';
 import '../../miniapp/studio/studio_debug_page.dart';
 import '../../miniapp_spike/spike_page.dart';
 import '../../state/developer_mode.dart';
@@ -89,7 +89,7 @@ class DebugPage extends ConsumerWidget {
               ),
               SettingsTile(
                 title: '写应用',
-                onTap: () => push(const BuildPage()),
+                onTap: () => BuildScreen.create(context, ref),
               ),
               SettingsTile(
                 title: '写应用环境',

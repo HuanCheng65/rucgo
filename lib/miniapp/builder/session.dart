@@ -72,7 +72,7 @@ class BuildIdle extends BuildEvent {
 
 class BuildSession {
   BuildSession({required this.model, required this.tools, required String system, this.maxRounds = 120})
-      : _history = [ChatMessage.system(system)];
+    : _history = [ChatMessage.system(system)];
 
   final ChatModel model;
   final BuildTools tools;
@@ -206,19 +206,19 @@ class BuildSession {
   /// 过程行上的一句话。
   static String stepTitle(String tool, Map<String, Object?>? a) {
     String s(String k) => switch (a?[k]) {
-          final String v => v.replaceFirst(RegExp(r'^/app/'), ''),
-          _ => '',
-        };
+      final String v => v.replaceFirst(RegExp(r'^/app/'), ''),
+      _ => '',
+    };
     return switch (tool) {
       BuildTools.readName => '读取 ${s('path')}',
       BuildTools.writeName => '写入 ${s('path')}',
       BuildTools.editName => '修改 ${s('path')}',
       BuildTools.bashName => switch (s('command')) {
-          final c when c.startsWith('rucgo check') => '检查并试画首页',
-          final c when c.startsWith('rucgo test') => '运行测试',
-          final c when c.startsWith('rucgo run') => '试运行 ${c.substring(9).trim()}',
-          final c => '运行 ${c.length > 40 ? '${c.substring(0, 39)}…' : c}',
-        },
+        final c when c.startsWith('rucgo check') => '检查并试画首页',
+        final c when c.startsWith('rucgo test') => '运行测试',
+        final c when c.startsWith('rucgo run') => '试运行 ${c.substring(9).trim()}',
+        final c => '运行 ${c.length > 40 ? '${c.substring(0, 39)}…' : c}',
+      },
       BuildTools.todoName => '更新步骤',
       BuildTools.finishName => '交付',
       _ => tool,
