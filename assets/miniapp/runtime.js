@@ -29,12 +29,111 @@
   // ---- 元素 ----
 
   function h(type, props) {
+    if (global.__uiProps) checkProps(type, props);
     var children = [];
     for (var i = 2; i < arguments.length; i++) flat(arguments[i], children);
     return { type: type, props: props || {}, children: children };
   }
 
   function Fragment(props) { return props.children; }
+
+  // ---- 查组件参数：只在制作环境试画时（rucgo check 先设好 __uiProps，表由 sdk/ui.ts 的类型生成）----
+  // 查出来的以 ['props', 说明] 记进 logs，同一句只记一次。
+
+  var propsSeen = {};
+
+  function checkProps(type, props) {
+    var table = global.__uiProps;
+    var name = typeof type === 'string' ? type : type && type.$ui;
+    if (!name || !table.props[name]) return;
+    // 包了一层的组件（Row 等）里面再出同名的原生节点，参数已换过样子，不查。
+    if (typeof type === 'string' && table.wrappers.indexOf(name) >= 0) return;
+    var spec = table.props[name], p = props || {}, tag = '<' + name + '>';
+    for (var k in p) {
+      if (k === 'key' || k === 'children' || k === 'ref' || p[k] === undefined) continue;
+      if (!(k in spec.obj)) { reportProp(tag + ' 没有参数 ' + k + '，可用的有：' + Object.keys(spec.obj).join('、')); continue; }
+      // null 当没给：必填的在下面报缺。
+      if (p[k] === null) continue;
+      var why = mismatch(spec.obj[k], p[k], '');
+      if (why) reportProp(tag + ' 的 ' + k + why);
+    }
+    for (var i = 0; i < spec.req.length; i++) {
+      var r = spec.req[i];
+      if (p[r] === undefined || p[r] === null) reportProp(tag + ' 缺参数 ' + r + (p[r] === null ? '（现在是 null）' : ''));
+    }
+  }
+
+  function reportProp(text) {
+    if (propsSeen[text]) return;
+    propsSeen[text] = true;
+    logs.push(['props', text]);
+  }
+
+  // 对得上返回 null，否则返回「路径 + 哪里不对」。
+  function mismatch(spec, v, path) {
+    if (v === undefined || spec.t === 'any') return null;
+    if (v === null) return spec.null ? null : path + ' 不能是 null';
+    if (spec.or) {
+      for (var i = 0; i < spec.or.length; i++) if (!mismatch(spec.or[i], v, '')) return null;
+      // 只有一种是对象、值也是对象时，说清楚对象里哪里不对。
+      var objs = spec.or.filter(function (o) { return o.obj; });
+      if (objs.length === 1 && isRecord(v)) return mismatch(objs[0], v, path);
+      return path + ' 应该是' + spec.or.map(describe).join('或') + '，现在是' + show(v);
+    }
+    if (spec.enum) {
+      if (typeof v === 'string' && spec.enum.indexOf(v) >= 0) return null;
+      var opts = spec.enum.length > 16 ? spec.enum.slice(0, 16).join('、') + ' 等' : spec.enum.join('、');
+      return path + ' 不能是 ' + show(v) + '，可选：' + opts;
+    }
+    if (spec.list) {
+      if (!Array.isArray(v)) return path + ' 应该是列表，现在是' + show(v);
+      for (var j = 0; j < v.length && j < 50; j++) {
+        var bad = mismatch(spec.list, v[j], path + '[' + j + ']');
+        if (bad) return bad;
+      }
+      return null;
+    }
+    if (spec.obj) {
+      if (!isRecord(v)) return path + ' 应该是' + describe(spec) + '，现在是' + show(v);
+      for (var k in v) {
+        if (v[k] === undefined) continue;
+        if (!(k in spec.obj)) return path + ' 里没有字段 ' + k + '，可用的有：' + Object.keys(spec.obj).join('、');
+        var inner = mismatch(spec.obj[k], v[k], path + '.' + k);
+        if (inner) return inner;
+      }
+      for (var n = 0; n < spec.req.length; n++) {
+        if (v[spec.req[n]] === undefined) return path + ' 缺字段 ' + spec.req[n];
+      }
+      return null;
+    }
+    var ok = spec.t === 'any' ||
+      (spec.t === 'string' && typeof v === 'string') ||
+      (spec.t === 'number' && typeof v === 'number' && isFinite(v)) ||
+      (spec.t === 'boolean' && typeof v === 'boolean') ||
+      (spec.t === 'fn' && typeof v === 'function') ||
+      (spec.t === 'object' && isRecord(v));
+    return ok ? null : path + ' 应该是' + describe(spec) + '，现在是' + show(v);
+  }
+
+  function isRecord(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
+
+  function describe(spec) {
+    if (spec.enum) return '「' + spec.enum.slice(0, 6).join('、') + (spec.enum.length > 6 ? ' 等' : '') + '」之一';
+    if (spec.list) return '列表';
+    if (spec.obj) return '对象 {' + Object.keys(spec.obj).join(', ') + '}';
+    if (spec.or) return spec.or.map(describe).join('或');
+    return { string: '文字', number: '数字', boolean: 'true/false', fn: '函数', object: '对象' }[spec.t] || '其他值';
+  }
+
+  function show(v) {
+    if (typeof v === 'string') return '文字 ' + JSON.stringify(v.length > 20 ? v.slice(0, 20) + '…' : v);
+    if (typeof v === 'number') return '数字 ' + v;
+    if (typeof v === 'boolean') return String(v);
+    if (typeof v === 'function') return '函数';
+    if (Array.isArray(v)) return '列表';
+    if (v && typeof v === 'object') return '对象';
+    return String(v);
+  }
 
   function flat(x, into) {
     if (x === null || x === undefined || x === false || x === true) return;

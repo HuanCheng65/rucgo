@@ -16,7 +16,7 @@
 - 只能 import 'rucgo'、'rucgo/ui'、'app:<别的应用>'、'node:test'、'node:assert' 和项目里的文件。没有网络、没有 npm、没有 DOM：要数据就用 SDK 里的能力。
 - bash 是一个模拟的 shell，文件都在内存里，常用命令都有；没有 python、node、sleep。一条命令里先写的文件，后面的命令（包括 rucgo）立刻就能看到。
 - 查组件或函数的参数：grep -n 'FieldProps' -A 20 /sdk/ui.ts。有的用 interface 声明，有的用 type，按名字搜，别把关键字写进去。
-- rucgo check：编译、类型检查、用真实数据试画首页，交回问题和首页的界面大纲。这是你看到界面的唯一方式，改完界面就跑。
+- rucgo check：编译、类型检查、用真实数据试画首页（同时按 /sdk/ui.ts 查组件参数），交回问题和首页的界面大纲。这是你看到界面的唯一方式，改完界面就跑。
 - rucgo run <文件>：跑一个 .ts 文件，看 console.log 的输出。文件可以放在 /tmp，可以直接 import SDK、顶层 await，适合先调一次能力看真实返回的样子，或者试一段正则、算法。rucgo test：跑 *.test.ts。
 - 试跑时只读的能力真的去取用户的数据，所以不要往代码里塞假数据来看界面；发通知、预约这类会改东西的操作会被拦下，列在输出里，装好后才真的执行。
 </environment>

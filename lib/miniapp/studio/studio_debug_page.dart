@@ -87,6 +87,7 @@ class _StudioDebugPageState extends ConsumerState<StudioDebugPage> {
         sandbox: StudioSandbox(ref.read(capabilityRegistryProvider), appId: 'studio-demo'),
         project: files,
         sdk: await _asset('assets/miniapp/sdk.json'),
+        uiProps: await rootBundle.loadString('assets/miniapp/ui-props.json'),
       );
       _status = '已启动，用时 ${sw.elapsedMilliseconds} ms';
     } catch (e) {

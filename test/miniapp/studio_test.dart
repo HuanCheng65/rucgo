@@ -76,6 +76,7 @@ void main() {
       project: project,
       sdk: sdk,
       docs: {'capabilities.md': '# 能力目录\n'},
+      uiProps: File('assets/miniapp/ui-props.json').readAsStringSync(),
       types: types
           ? await TypeChecker.start(
               tsc: File('assets/miniapp/tsc/tsc.js').readAsStringSync(),
@@ -168,6 +169,45 @@ X''');
     final syntax = await s.exec('rucgo check');
     expect(syntax.exitCode, 1);
     expect(syntax.stderr, matches(RegExp(r'App\.tsx:\d+')));
+  });
+
+  test('rucgo check：绕过类型的错参数也查得出', () async {
+    final s = await open({
+      'app.json': '{"id": "demo", "name": "演示", "icon": "star", "description": "演示", "scopes": []}',
+      'App.tsx': '''
+import { Page, Section, Row, Text, Chips, Message } from 'rucgo/ui';
+const any = (x: unknown) => x as any;
+export default function App() {
+  return (
+    <Page title="演示">
+      <Text role={any('body')} text="你好" />
+      <Chips value="all" onChange={() => {}} options={any(['全部', '今天'])} />
+      <Message text={any(null)} />
+      <Section>
+        <Row title="一行" {...any({ subtitle: '说明' })} />
+      </Section>
+    </Page>
+  );
+}
+''',
+    });
+    addTearDown(s.dispose);
+    final r = await s.exec('rucgo check');
+    expect(r.exitCode, isNot(0), reason: r.text);
+    expect(r.text, contains('<Text> 的 role 不能是 文字 "body"'));
+    expect(r.text, contains('<Chips> 的 options 应该是列表或对象'));
+    expect(r.text, contains('<Message> 缺参数 text（现在是 null）'));
+    expect(r.text, contains('<Row> 没有参数 subtitle'));
+    expect(r.text, contains('有 4 个问题'));
+  });
+
+  test('rucgo check：写对了的例子查参数不误报', () async {
+    for (final dir in ['miniapps/examples/studyrooms', 'miniapps/studio/example']) {
+      final s = await open(_files(dir));
+      addTearDown(s.dispose);
+      final r = await s.exec('rucgo check');
+      expect(r.stdout, contains('检查通过'), reason: '$dir\n${r.text}');
+    }
   });
 
   test('rucgo test 与 run', () async {

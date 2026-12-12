@@ -62,6 +62,7 @@ class AppBuilder {
       docs: docs,
       apps: others,
       types: types,
+      uiProps: await assets.loadString('assets/miniapp/ui-props.json'),
     );
     final ws = BuildWorkspace(project: project, studio: studio, sdk: sdk, docs: docs);
     final tools = BuildTools(
