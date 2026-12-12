@@ -1,0 +1,27 @@
+// 示例应用（miniapps/examples/）：不进 App，只给测试用。编译好的在 test/fixtures/miniapps/，
+// 由 miniapps 下 npm run build 生成。
+import 'package:flutter/material.dart';
+import 'package:rucgo/miniapp/apps.dart';
+
+/// 取快递：读取件短信，取件码放在通知栏，快到期时提醒。
+const parcelsApp = MiniAppManifest(
+  id: 'parcels',
+  name: '取快递',
+  icon: Icons.inventory_2_outlined,
+  activeIcon: Icons.inventory_2,
+  scopes: {'store', 'notify', 'sms:read', 'clipboard', 'tile'},
+  bundlePath: 'test/fixtures/miniapps/parcels.js',
+  manifestPath: 'test/fixtures/miniapps/parcels.manifest.json',
+);
+
+/// 研讨间：盯成长空间某个时段，空出来就通知，点通知确认就约。
+const studyRoomsApp = MiniAppManifest(
+  id: 'studyrooms',
+  name: '研讨间',
+  icon: Icons.meeting_room_outlined,
+  activeIcon: Icons.meeting_room,
+  scopes: {'store', 'notify', 'tile', 'spaces:read', 'spaces:book'},
+  every: Duration(minutes: 15),
+  bundlePath: 'test/fixtures/miniapps/studyrooms.js',
+  manifestPath: 'test/fixtures/miniapps/studyrooms.manifest.json',
+);

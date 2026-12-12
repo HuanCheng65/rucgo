@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/chat.dart';
@@ -16,6 +17,7 @@ import 'package:rucgo/capabilities/registry.dart';
 import 'package:rucgo/miniapp/builder/builder.dart';
 import 'package:rucgo/miniapp/builder/build_job.dart';
 import 'package:rucgo/miniapp/builder/user_app_menu.dart';
+import 'package:rucgo/miniapp/apps.dart';
 import 'package:rucgo/miniapp/user_apps.dart';
 
 /// 按剧本回话的模型：每次请求取下一段，记下收到的消息。
@@ -162,6 +164,10 @@ void main() {
   });
 
   test('新应用的编号与内置的、别的应用重了就换一个', () async {
+    UserApps.installed = const [
+      MiniAppManifest(id: 'parcels', name: '取快递', icon: Icons.inventory_2_outlined, scopes: {}, project: 'p-other'),
+    ];
+    addTearDown(() => UserApps.installed = const []);
     expect(UserApps.freeId('parcels'), 'parcels-2');
     expect(UserApps.freeId('dorm'), 'dorm');
   });

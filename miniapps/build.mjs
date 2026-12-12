@@ -1,5 +1,6 @@
-// 把每个应用（miniapps/<id>/App.tsx）编译成一个 JS 文件，放到 assets/miniapp/apps/<id>.js，
-// 再生成它的清单 <id>.manifest.json。
+// 把示例应用（miniapps/examples/<id>/App.tsx）编译成一个 JS 文件，放到 test/fixtures/miniapps/<id>.js，
+// 再生成它的清单 <id>.manifest.json。示例应用不进 App（没有内置应用），只给测试用：取快递、研讨间
+// 覆盖了短信、通知按钮、对外接口、定时后台等运行时功能。
 //
 // JSX 编译成 __h()（运行时在 assets/miniapp/runtime.js 里定义），应用导出的 App 挂到全局。
 // target es2020：QuickJS 认得到这一版。
@@ -7,16 +8,18 @@
 // 清单 = 手写的 app.json（编号、名字、图标、介绍）+ 检查模式跑一遍应用顶层收集到的声明
 // （渠道、短信条件、有没有磁贴、对外接口的说明与类型）。
 import { build } from 'esbuild';
-import { readdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const out = join(here, '..', 'assets', 'miniapp', 'apps');
+const out = join(here, '..', 'test', 'fixtures', 'miniapps');
+const src = join(here, 'examples');
+mkdirSync(out, { recursive: true });
 const runtime = readFileSync(join(here, '..', 'assets', 'miniapp', 'runtime.js'), 'utf8');
-const entry = (d) => ['App.tsx', 'App.jsx'].map((f) => join(here, d, f)).find(existsSync);
-const apps = readdirSync(here).filter((d) => d !== 'node_modules' && entry(d));
+const entry = (d) => ['App.tsx', 'App.jsx'].map((f) => join(src, d, f)).find(existsSync);
+const apps = readdirSync(src).filter((d) => entry(d));
 
 // 应用里写 import … from 'rucgo' / 'rucgo/ui'，指到 sdk/ 下。
 // import … from 'app:parcels' 换成按那个应用清单生成的一段：view 读存下来的数据，action 叫它跑。
@@ -91,7 +94,7 @@ for (const id of order) {
     legalComments: 'none',
     outfile,
   });
-  const hand = join(here, id, 'app.json');
+  const hand = join(src, id, 'app.json');
   if (!existsSync(hand)) throw new Error(`${id} 缺 app.json（编号、名字、图标、介绍）`);
   const meta = JSON.parse(readFileSync(hand, 'utf8'));
   if (meta.id !== id) throw new Error(`${id}/app.json 里的 id 是 ${meta.id}，要和文件夹同名`);
@@ -106,5 +109,5 @@ for (const id of order) {
     exports,
   };
   writeFileSync(join(out, `${id}.manifest.json`), JSON.stringify(manifest, null, 2) + '\n');
-  console.log(`${id} → assets/miniapp/apps/${id}.js、${id}.manifest.json`);
+  console.log(`${id} → test/fixtures/miniapps/${id}.js、${id}.manifest.json`);
 }

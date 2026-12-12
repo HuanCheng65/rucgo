@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'example_apps.dart';
 import 'package:rucgo/capabilities/campus/spaces.dart';
 import 'package:rucgo/capabilities/capability.dart';
 import 'package:rucgo/capabilities/general/notify.dart';
@@ -15,7 +16,6 @@ import 'package:rucgo/capabilities/general/tile.dart';
 import 'package:rucgo/capabilities/registry.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/miniapp/app_view.dart';
-import 'package:rucgo/miniapp/apps.dart';
 import 'package:rucgo/miniapp/tile_view.dart';
 import 'package:rucgo/systems/reserve/reserve.dart';
 import 'package:rucgo/systems/reserve/reserve_repository.dart';
@@ -204,7 +204,7 @@ void main() {
             home: MiniAppView(
               title: '研讨间',
               runtime: File('assets/miniapp/runtime.js').readAsStringSync(),
-              bundle: File('assets/miniapp/apps/studyrooms.js').readAsStringSync(),
+              bundle: File('test/fixtures/miniapps/studyrooms.js').readAsStringSync(),
               capabilities: (name, args) => registry.call(name, args, caller),
               onLog: (level, message) => debugPrint('[$level] $message'),
               actions: actions.stream,

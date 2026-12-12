@@ -58,9 +58,9 @@ addLib('es2022');
 writeFileSync(join(tscOut, 'libs.json'), JSON.stringify(libs));
 console.log(`tsc → assets/miniapp/tsc/（lib ${Object.keys(libs).length} 个）`);
 
-// 调试页「写应用环境」用的示例项目：取快递的源码。
+// 调试页「写应用环境」用的示例项目：提示词里那个电费提醒。
 const demo = {};
-for (const name of readdirSync(join(here, '..', 'parcels'))) demo[name] = readFileSync(join(here, '..', 'parcels', name), 'utf8');
+for (const name of readdirSync(join(here, 'example'))) demo[name] = readFileSync(join(here, 'example', name), 'utf8');
 writeFileSync(join(here, '..', '..', 'assets', 'miniapp', 'studio-demo.json'), JSON.stringify(demo));
 
 // 写应用的提示词：prompt.md 填上例子与 SDK 索引。索引另存一份，在制作环境里是 /docs/sdk.md。

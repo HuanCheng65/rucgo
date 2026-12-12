@@ -34,11 +34,11 @@ function inspect(code: string) {
 
 for (const id of ['parcels', 'studyrooms']) {
   test(`${id}：与 esbuild 编出的检查结果一致`, () => {
-    const files = { ...sdk(), ...tree(join(root, id), '/app') };
+    const files = { ...sdk(), ...tree(join(root, 'examples', id), '/app') };
     const r = compile({ files, apps: {} });
     assert.ok(r.ok, JSON.stringify(!r.ok && r.problems));
     const mine = inspect(r.code);
-    const theirs = inspect(readFileSync(join(root, '..', 'assets', 'miniapp', 'apps', `${id}.js`), 'utf8'));
+    const theirs = inspect(readFileSync(join(root, '..', 'test', 'fixtures', 'miniapps', `${id}.js`), 'utf8'));
     assert.equal(mine.App, 'function');
     assert.deepEqual(JSON.parse(JSON.stringify(mine.declared)), JSON.parse(JSON.stringify(theirs.declared)));
     assert.deepEqual(mine.exports, theirs.exports);
