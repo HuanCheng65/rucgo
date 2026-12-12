@@ -16,11 +16,13 @@ import '../capabilities/campus/spaces.dart';
 import '../capabilities/device/clipboard.dart';
 import '../capabilities/device/sms.dart';
 import '../capabilities/general/notify.dart';
+import '../capabilities/general/events.dart';
 import '../capabilities/general/exports.dart';
 import '../capabilities/general/store.dart';
 import '../capabilities/general/tile.dart';
 import '../capabilities/platform.dart';
 import '../capabilities/registry.dart';
+import '../events/event_log.dart';
 import '../miniapp/exports.dart';
 import '../systems/reserve/reserve_repository.dart';
 import 'dependencies.dart';
@@ -52,6 +54,7 @@ CapabilityRegistry appCapabilities({
     ...clipboardCapabilities(),
     ...tileCapabilities(TileStore(root)),
     ...exportCapabilities(ExportStore(root), MiniAppActions(() => registry)),
+    ...eventCapabilities(appEventLog),
     if (places != null) ...placeCapabilities(places),
     if (spaces != null) ...spaceCapabilities(spaces),
     if (campus != null) ...[

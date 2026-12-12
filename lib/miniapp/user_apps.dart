@@ -76,6 +76,7 @@ abstract final class UserApps {
       description: j['description'] as String?,
       scopes: {...?(j['scopes'] as List<Object?>?)?.whereType<String>()},
       every: every == null ? null : Duration(minutes: every),
+      events: {...?(j['events'] as List<Object?>?)?.whereType<String>()},
       bundlePath: '$dir/app.js',
       manifestPath: '$dir/manifest.json',
       project: j['project'] as String?,
@@ -127,6 +128,7 @@ abstract final class UserApps {
       'description': appJson['description'],
       'scopes': appJson['scopes'],
       if (every is num && every.isFinite) 'every': every.round(),
+      if (declared['events'] case final List<Object?> events when events.isNotEmpty) 'events': events.toSet().toList(),
       'project': project,
       'version': version,
     };

@@ -1,3 +1,4 @@
+import '../../events/event_log.dart' show eventMatches;
 import '../actions.dart';
 import '../authorization.dart';
 import '../results.dart';
@@ -32,6 +33,10 @@ class TaskCreateTool extends WriteTool {
       'wake（可推断）：何时唤醒，数组，可给几条：固定钟点 {"at": "HH:MM", "weekday": 1-7 或几天的数组（不给是每天）, "date": "YYYY-MM-DD"（只一次）}；'
       '每隔几小时 {"every_hours": 小时数, "between": {"from": "HH:MM", "to": "HH:MM"}（可不给）}；'
       '相对课表 {"edge": "before" 上课前 或 "after" 下课后, "minutes": 提前或推后几分钟, "course": 课程名里的字（只这门课）, "weekday": 1-7（只每周这一天）, "first": true（只每天第一节）}。'
+      '有新记录时 {"event": "card.trade" 新的校园卡流水 或 "notice" 新的门户通知, "filter": 筛选（可不给）}，'
+      'filter 每个字段一个条件：值（相等）、{"contains": 词或词的列表}、{"min": 数, "max": 数}；流水的字段 merchant 商户、kind 类别（如「持卡人消费」「充值」）、amount 金额（分，支出为负），'
+      '通知的字段 title、org 发布单位。App 约每两小时取一次数，比出新记录就叫醒，叫醒时 <task_run> 里附上这些记录。'
+      '用户说「每笔超过 50 元的消费告诉我」「有奖学金的通知就提醒我」时用它，不要改成定时去查。'
       '用户说「每节课前」「某门课下课后」「周三第一节课前」时用相对课表，不要换算成钟点：课表调了会跟着变。'
       '按事情的规律定唤醒，不要过密：如成长空间只能提前 3 天约周五，就每周二至周五各醒一两次；成绩、通知类每天一两次；'
       'until（用户给）：何时结束，"YYYY-MM-DD" 或 "YYYY-MM-DD HH:MM"；用户说「到学期末」「到期末」写 "semester_end"，由 App 按校历换算；用户没说就不给，由你在后台判断办完后调用 task_done 结束；'
@@ -77,6 +82,9 @@ class TaskCreateTool extends WriteTool {
     }
     final instruction = [for (final q in quotes) _verbatim(q, context.words)];
     final wakes = _wakes(args.raw['wake']);
+    if (reminder != null && wakes.any((w) => w is EventWake)) {
+      throw const ToolArgumentError('按新记录叫醒的任务要看记录写什么，给 instruction，不给 reminder');
+    }
     if (reminder != null && args.raw['acts'] != null) throw const ToolArgumentError('只发提醒的任务不给 acts');
     final acts = switch (args.string('acts')) {
       null || 'notify' => TaskActs.notify,
@@ -190,9 +198,27 @@ class TaskCreateTool extends WriteTool {
           _every(w)
         else if (w.containsKey('at'))
           _at(w)
+        else if (w.containsKey('event'))
+          _event(w)
         else
-          throw ToolArgumentError('认不出这条唤醒时机：$w。固定钟点给 at，每隔几小时给 every_hours，相对课表给 edge'),
+          throw ToolArgumentError('认不出这条唤醒时机：$w。固定钟点给 at，每隔几小时给 every_hours，相对课表给 edge，有新记录时给 event'),
     ];
+  }
+
+  static EventWake _event(Map<String, dynamic> m) {
+    final event = m['event'];
+    if (event is! String || !eventWhat.containsKey(event)) {
+      throw ToolArgumentError('event 只能是 ${eventWhat.keys.join('、')}，收到的是「$event」');
+    }
+    final filter = m['filter'];
+    if (filter != null && filter is! Map<String, dynamic>) throw const ToolArgumentError('filter 是一个对象：每个字段一个条件');
+    final f = filter as Map<String, dynamic>?;
+    try {
+      eventMatches(const {}, f);
+    } on FormatException catch (e) {
+      throw ToolArgumentError('filter 写错了：${e.message}');
+    }
+    return EventWake(event: event, filter: f == null || f.isEmpty ? null : f);
   }
 
   static AtWake _at(Map<String, dynamic> m) {

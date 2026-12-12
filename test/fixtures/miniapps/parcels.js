@@ -75,6 +75,7 @@ var __app = (() => {
   var call = (name, args) => rt.call(name, args);
   var declarations = g.__rucgoDeclarations = {
     sms: [],
+    events: [],
     tile: false
   };
   var useState = g.useState;
@@ -236,6 +237,52 @@ var __app = (() => {
         smsState.error = null;
       } catch (e) {
         smsState.error = e.code ?? "failed";
+      }
+    }
+  }
+  var eventCapability = {
+    "card.trade": "card.trades.events@1",
+    notice: "notices.events@1"
+  };
+  var eventListeners = [];
+  var eventCursors = persisted("$events", {});
+  var eventsStarted = false;
+  var eventsScanning = false;
+  rt.onWake(() => eventsStarted = false);
+  async function scanEvents() {
+    eventsScanning = true;
+    try {
+      for (const l of eventListeners) {
+        try {
+          await scanListener(l);
+        } catch (e) {
+          console.warn(`读新的 ${l.kind} 出错：${e?.message ?? e}`);
+        }
+      }
+    } finally {
+      eventsScanning = false;
+    }
+  }
+  async function scanListener(l) {
+    const name = eventCapability[l.kind];
+    if (!(l.key in eventCursors)) {
+      eventCursors[l.key] = (await call(name, {})).latest;
+      return;
+    }
+    for (; ; ) {
+      const after = eventCursors[l.key];
+      const r = await call(name, { after, filter: l.filter ?? void 0, limit: 100 });
+      for (const e of r.events) {
+        try {
+          await l.handle(e);
+        } catch (err) {
+          console.warn(`处理 ${l.kind} #${e.id} 出错：${err?.message ?? err}`);
+        }
+        eventCursors[l.key] = e.id;
+      }
+      if (r.events.length < 100) {
+        eventCursors[l.key] = Math.max(eventCursors[l.key], r.latest);
+        return;
       }
     }
   }
@@ -460,6 +507,10 @@ var __app = (() => {
       if (!smsStarted && !scanning && smsListeners.length) {
         smsStarted = true;
         scanSms();
+      }
+      if (!eventsStarted && !eventsScanning && eventListeners.length) {
+        eventsStarted = true;
+        scanEvents();
       }
       runDueJobs();
       reconcile();

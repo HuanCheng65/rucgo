@@ -2204,6 +2204,8 @@
   "taskEndAuto": "Remi ends it once done",
   "taskSemesterEnd": "End of semester",
   "taskEveryHours": "{count, plural, =1{Every hour} other{Every {count} hours}}",
+  "taskOnCardTrade": "On new campus card transactions",
+  "taskOnNotice": "On new portal notices",
   "taskEveryHoursBetween": "{count, plural, =1{Every hour} other{Every {count} hours}}, {from}–{to}",
   "taskInvalidShort": "Stopped; set it up again",
   "taskReminderShort": "Reminder",

@@ -8,6 +8,8 @@
 - open<P extends object>(page: Component<P>, ...props: {} extends P ? [(P | undefined)?] : [P]): void  // 压一页上去：open(Settings)、open(Detail, { id })
 - persisted<T extends object>(key: string, initial: T, options?: PersistOptions<T>): T  // 存在本机的数据
 - shared<T extends object>(initial: T): T  // 不存的共享数据（同样深层响应式），比如几个页面都要看的筛选条件
+- on<K extends keyof Events>(kind: K, filter: K extends 'sms' ? SmsFilter : EventFilter<Events[K]> | null, handle: (event: Events[K]) => unknown): void  // 有新的 kind 事件（满足 filter 的）时调 handle，每条至少一次、按发生的先后
+- history(name: ReadingName, { days }?: { days?: number | undefined; }): Promise<{ at: string; value: number; }[]>  // 最近 days 天（默认 30，最多 180）的读数，按时间排
 - channels(spec: Record<string, { name: string; kind: ChannelKind; }>): void  // 声明这个应用的通知渠道
 - notifications(fn: () => Maybe<NotificationSpec>[]): void  // 通知栏此刻该有的通知
 - every(minutes: number, run: () => unknown): void  // 隔 minutes 分钟跑一次 run（比如去学校系统看一眼）

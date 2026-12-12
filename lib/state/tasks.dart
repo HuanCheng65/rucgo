@@ -10,6 +10,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../events/event_log.dart';
 import '../agent/agent_loop.dart';
 import '../agent/agent_session.dart';
 import '../agent/authorization.dart';
@@ -160,6 +161,13 @@ Future<void> runTasks(ProviderContainer container, {required TaskOutlet outlet, 
 }
 
 /// 课表更新了：相对课表的任务按新课表重排。
+/// 有新事件了：等这几类事件的任务各跑一次（见 [TaskRunner.runEvents]）。
+Future<void> runEventTasks(ProviderContainer container, Set<String> kinds,
+    {required TaskOutlet outlet, required L10n l10n}) async {
+  await TaskRunner(await _env(container, outlet, l10n)).runEvents(kinds);
+  container.invalidate(tasksProvider);
+}
+
 Future<void> planClassTasks(ProviderContainer container, {required TaskOutlet outlet, required L10n l10n}) async {
   await TaskRunner(await _env(container, outlet, l10n)).planClasses();
   container.invalidate(tasksProvider);
@@ -188,6 +196,7 @@ Future<TaskEnv> _env(ProviderContainer container, TaskOutlet outlet, L10n l10n) 
     pendingNotices: outlet.pendingNotices,
     cancelNotice: outlet.cancelNotice,
     wakeAt: outlet.wakeAt,
+    events: appEventLog,
   );
 }
 

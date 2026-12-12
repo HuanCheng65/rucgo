@@ -39,6 +39,9 @@ const miniAppTimerTask = 'miniapp-timer';
 /// 叫醒的范围里表示「定时」的那个，和权限范围放在一处传。
 const timerWake = '\$timer';
 
+/// 叫醒的范围里表示「有新的某类事件」的，后面接事件类别，如 `$event:card.trade`。
+const eventWake = '\$event:';
+
 /// 界面 isolate 登记的端口名。
 const _portName = 'rucgo.miniapp';
 
@@ -50,7 +53,12 @@ List<MiniAppManifest> _targets(String? caller, String? scope) => [
       for (final app in allMiniApps)
         if (caller != null
             ? app.caller == caller
-            : scope == null || (scope == timerWake ? app.every != null : app.scopes.contains(scope)))
+            : scope == null ||
+                switch (scope) {
+                  timerWake => app.every != null,
+                  _ when scope.startsWith(eventWake) => app.events.contains(scope.substring(eventWake.length)),
+                  _ => app.scopes.contains(scope),
+                })
           app,
     ];
 
@@ -58,6 +66,8 @@ List<MiniAppManifest> _targets(String? caller, String? scope) => [
 Future<void> wakeMiniApps({String? caller, String? scope, String? action}) async {
   if (await _handOff((caller, scope, action))) return;
   await _prepareIsolate();
+  // 后台 isolate 里名册是空的：用户做的应用要先读出来。
+  if (UserApps.installed.isEmpty) await UserApps.load();
   final services = _school(_services);
   // 学校数据与界面同一套 provider；后台用到时才登录、建容器。
   ProviderContainer? container;

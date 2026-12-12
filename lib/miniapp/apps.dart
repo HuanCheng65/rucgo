@@ -28,6 +28,7 @@ class MiniAppManifest {
     IconData? activeIcon,
     required this.scopes,
     this.every,
+    this.events = const {},
     this.iconName,
     this.description,
     this.bundlePath,
@@ -50,6 +51,9 @@ class MiniAppManifest {
 
   /// 应用用 every() 要定时跑时，最短的间隔（编译出的清单里的 every）。后台按它叫醒。
   final Duration? every;
+
+  /// 应用用 on() 等着的事件（编译出的清单里的 events），如 `card.trade`。有新的就叫醒它。
+  final Set<String> events;
 
   /// 用户做的应用：app.json 里的图标名、一句话介绍。
   final String? iconName;
