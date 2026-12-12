@@ -81,6 +81,33 @@ var __app = (() => {
   var useCallback = g.useCallback;
   var useRef = g.useRef;
   var useEffect = g.useEffect;
+  function errorMessage(e) {
+    const code = e?.code;
+    if (code === "not_signed_in") return "登录已过期，请重新登录";
+    if (code === "denied") return "没有使用这项功能的权限";
+    if (code === "not_available") return e?.message || "此设备不支持这项功能";
+    return e?.message || "无法连接，请稍后重试";
+  }
+  function useLoad(load, deps = []) {
+    const [state, set] = useState({
+      data: null,
+      error: null,
+      loading: true
+    });
+    const [tick, setTick] = useState(0);
+    useEffect(() => {
+      let alive = true;
+      set((s2) => ({ ...s2, loading: true, error: null }));
+      load().then(
+        (data) => alive && set({ data, error: null, loading: false }),
+        (e) => alive && set((s2) => ({ ...s2, error: errorMessage(e), loading: false }))
+      );
+      return () => {
+        alive = false;
+      };
+    }, [...deps, tick]);
+    return { ...state, reload: () => setTick((t) => t + 1) };
+  }
   function open(page, ...props) {
     rt.open(page, props[0]);
   }
@@ -425,8 +452,8 @@ var __app = (() => {
         continue;
       }
       const [id, i] = a.id.split("#");
-      const action2 = id === "tile" ? { onPress: tileButtons[a.id] } : current[id]?.actions?.[Number(i)];
-      if (action2?.onPress) action2.onPress();
+      const action = id === "tile" ? { onPress: tileButtons[a.id] } : current[id]?.actions?.[Number(i)];
+      if (action?.onPress) action.onPress();
       else if (++a.tries < 20) left.push(a);
     }
     pendingActions = left;
@@ -458,11 +485,16 @@ var __app = (() => {
   });
 
   // sdk/ui.ts
-  var { h } = globalThis;
+  var { h, Fragment } = globalThis;
   var native = (name) => name;
   var press = ({ to, ...p }) => to ? { ...p, onPress: () => open(to) } : p;
-  function Page({ actions, children, ...props }) {
-    return h("Page", { ...props, actions: actions?.map(press) }, children);
+  var refresh = shared({ pending: 0 });
+  function Page({ actions, children, onRefresh, ...props }) {
+    const pull = onRefresh && (() => {
+      refresh.pending++;
+      Promise.resolve(onRefresh()).finally(() => refresh.pending--);
+    });
+    return h("Page", { ...props, actions: actions?.map(press), onRefresh: pull, refreshing: refresh.pending > 0 }, children);
   }
   function Section({ empty, onMove, children, ...props }) {
     const kids = [].concat(children ?? []).flat(Infinity).filter((c) => c != null && c !== false && c !== true);
@@ -482,6 +514,13 @@ var __app = (() => {
   }
   function Button({ children, ...props }) {
     return h("Button", press(props), children);
+  }
+  var Loading = native("Loading");
+  function Loaded({ value, children }) {
+    const render = Array.isArray(children) ? children[0] : children;
+    const error = value.error && h("Message", { kind: "error", text: value.error, actionLabel: "重试", onAction: value.reload });
+    if (value.data == null) return value.error ? error : h("Loading", {});
+    return h(Fragment, {}, error || null, render(value.data));
   }
   var Toggle = native("Toggle");
   var Slider = native("Slider");
@@ -558,11 +597,6 @@ var __app = (() => {
   var status = shared({ error: null, checkedAt: null, note: null });
   var active = () => watches.filter((w) => w.state !== "booked" && !over(w));
   var booked = () => watches.filter((w) => w.state === "booked" && !over(w));
-  var errorText = (e) => {
-    const code = e?.code;
-    if (code === "not_signed_in") return "登录已过期，请重新登录";
-    return e?.message || "无法连接办事大厅，请稍后重试";
-  };
   async function check() {
     for (const w of watches.filter((w2) => over(w2))) watches.splice(watches.indexOf(w), 1);
     const list = active();
@@ -575,7 +609,7 @@ var __app = (() => {
       status.error = null;
       status.checkedAt = /* @__PURE__ */ new Date();
     } catch (e) {
-      status.error = errorText(e);
+      status.error = errorMessage(e);
     }
   }
   every(15, check);
@@ -591,7 +625,7 @@ var __app = (() => {
       w.needsForm = r.next === "application";
     } catch (e) {
       if (e.code === "declined") return;
-      status.note = errorText(e);
+      status.note = errorMessage(e);
       await check();
     }
   }
@@ -623,72 +657,74 @@ var __app = (() => {
     }
   );
   function Home() {
-    const [mine, setMine] = useState(null);
+    const mine = useLoad(() => spaces.mine());
     useEffect(() => {
       runNow();
-      spaces.mine().then(setMine, () => setMine([]));
     }, []);
     const list = active();
-    const upcoming = (mine ?? []).filter(
+    const upcoming = (mine.data ?? []).filter(
       (b) => b.periods.some((p) => p.date >= ymd(/* @__PURE__ */ new Date())) && !booked().some((w) => w.room === b.room && b.periods.some((p) => p.date === w.date && p.start === w.start))
     );
-    return /* @__PURE__ */ __h(Page, { title: "研讨间", actions: [{ icon: "add", label: "添加空位提醒", to: Rooms }] }, status.note && /* @__PURE__ */ __h(Message, { kind: "info", text: status.note }), status.error && /* @__PURE__ */ __h(Message, { kind: "error", text: status.error, actionLabel: "重试", onAction: runNow }), /* @__PURE__ */ __h(Section, { title: "空位提醒", empty: list.length ? void 0 : "暂无空位提醒" }, list.map((w) => /* @__PURE__ */ __h(
-      Row,
+    return /* @__PURE__ */ __h(
+      Page,
       {
-        key: w.id,
-        title: w.roomName,
-        meta: [when(w), w.building],
-        value: w.state === "free" ? "预约" : "已满",
-        valueTone: w.state === "free" ? "positive" : "tertiary",
-        onPress: w.state === "free" ? () => book(w) : void 0,
-        swipe: [{ label: "删除", icon: "delete", tone: "accent", onPress: () => remove(w) }]
-      }
-    ))), !list.length && /* @__PURE__ */ __h(Stack, null, /* @__PURE__ */ __h(Button, { primary: true, icon: "add", to: Rooms }, "添加空位提醒")), /* @__PURE__ */ __h(Section, { title: "已预约" }, booked().map((w) => /* @__PURE__ */ __h(
-      Row,
-      {
-        key: w.id,
-        title: w.roomName,
-        meta: [when(w), w.building],
-        value: w.needsForm ? "待提交申请表" : void 0,
-        valueTone: "warning",
-        swipe: [{ label: "移除", tone: "secondary", onPress: () => remove(w) }]
-      }
-    )), upcoming.map((b) => /* @__PURE__ */ __h(Row, { key: "m" + b.id, title: b.name, meta: b.text, value: b.status }))));
+        title: "研讨间",
+        actions: [{ icon: "add", label: "添加空位提醒", to: Rooms }],
+        onRefresh: () => (mine.reload(), runNow())
+      },
+      status.note && /* @__PURE__ */ __h(Message, { kind: "info", text: status.note }),
+      status.error && /* @__PURE__ */ __h(Message, { kind: "error", text: status.error, actionLabel: "重试", onAction: runNow }),
+      /* @__PURE__ */ __h(Section, { title: "空位提醒", empty: list.length ? void 0 : "暂无空位提醒" }, list.map((w) => /* @__PURE__ */ __h(
+        Row,
+        {
+          key: w.id,
+          title: w.roomName,
+          meta: [when(w), w.building],
+          value: w.state === "free" ? "预约" : "已满",
+          valueTone: w.state === "free" ? "positive" : "tertiary",
+          onPress: w.state === "free" ? () => book(w) : void 0,
+          swipe: [{ label: "删除", icon: "delete", tone: "accent", onPress: () => remove(w) }]
+        }
+      ))),
+      !list.length && /* @__PURE__ */ __h(Stack, null, /* @__PURE__ */ __h(Button, { primary: true, icon: "add", to: Rooms }, "添加空位提醒")),
+      /* @__PURE__ */ __h(Section, { title: "已预约" }, booked().map((w) => /* @__PURE__ */ __h(
+        Row,
+        {
+          key: w.id,
+          title: w.roomName,
+          meta: [when(w), w.building],
+          value: w.needsForm ? "待提交申请表" : void 0,
+          valueTone: "warning",
+          swipe: [{ label: "移除", tone: "secondary", onPress: () => remove(w) }]
+        }
+      )), upcoming.map((b) => /* @__PURE__ */ __h(Row, { key: "m" + b.id, title: b.name, meta: b.text, value: b.status })))
+    );
   }
   var DISCUSSION = "小型研讨室";
   function Rooms() {
-    const [rooms, setRooms] = useState(null);
-    const [error, setError] = useState(null);
+    const rooms = useLoad(() => spaces.rooms());
     const [kind, setKind] = useState("discussion");
-    useEffect(() => {
-      spaces.rooms().then(setRooms, (e) => setError(errorText(e)));
-    }, []);
-    if (error) return /* @__PURE__ */ __h(Page, { title: "选择房间" }, /* @__PURE__ */ __h(Message, { kind: "error", text: error }));
-    if (!rooms) return /* @__PURE__ */ __h(Page, { title: "选择房间" }, /* @__PURE__ */ __h(Message, { kind: "empty", text: "加载中" }));
-    const shown = rooms.filter((r) => kind === "all" || r.category === DISCUSSION);
-    const buildings = [...new Set(shown.map((r) => r.building))];
-    return /* @__PURE__ */ __h(Page, { title: "选择房间" }, /* @__PURE__ */ __h(Chips, { value: kind, onChange: setKind, options: { discussion: "研讨室", all: "全部" } }), buildings.map((b) => /* @__PURE__ */ __h(Section, { key: b, title: b }, shown.filter((r) => r.building === b).map((r) => /* @__PURE__ */ __h(
-      Row,
-      {
-        key: r.id,
-        title: r.name,
-        meta: [kind === "all" ? r.category : null, `${r.capacity} 人`],
-        onPress: () => open(Times, { room: r })
-      }
-    )))));
+    return /* @__PURE__ */ __h(Page, { title: "选择房间", onRefresh: rooms.reload }, /* @__PURE__ */ __h(Chips, { value: kind, onChange: setKind, options: { discussion: "研讨室", all: "全部" } }), /* @__PURE__ */ __h(Loaded, { value: rooms }, (all) => {
+      const shown = all.filter((r) => kind === "all" || r.category === DISCUSSION);
+      return [...new Set(shown.map((r) => r.building))].map((b) => /* @__PURE__ */ __h(Section, { key: b, title: b }, shown.filter((r) => r.building === b).map((r) => /* @__PURE__ */ __h(
+        Row,
+        {
+          key: r.id,
+          title: r.name,
+          meta: [kind === "all" ? r.category : null, `${r.capacity} 人`],
+          onPress: () => open(Times, { room: r })
+        }
+      ))));
+    }));
   }
   function Times({ room }) {
-    const [slots, setSlots] = useState(null);
-    const [error, setError] = useState(null);
+    const slots = useLoad(() => spaces.slots(room.id, { days: 7 }));
+    return /* @__PURE__ */ __h(Page, { title: room.name, onRefresh: slots.reload }, /* @__PURE__ */ __h(Loaded, { value: slots }, (list) => /* @__PURE__ */ __h(Pick, { room, slots: list, reload: slots.reload })));
+  }
+  function Pick({ room, slots, reload }) {
     const [pickedDate, setDate] = useState(null);
     const [picked, setPicked] = useState([]);
     const [busy, setBusy] = useState(false);
-    const load = () => spaces.slots(room.id, { days: 7 }).then(setSlots, (e) => setError(errorText(e)));
-    useEffect(() => {
-      load();
-    }, []);
-    if (error) return /* @__PURE__ */ __h(Page, { title: room.name }, /* @__PURE__ */ __h(Message, { kind: "error", text: error }));
-    if (!slots) return /* @__PURE__ */ __h(Page, { title: room.name }, /* @__PURE__ */ __h(Message, { kind: "empty", text: "加载中" }));
     const dates = [...new Set(slots.filter((s2) => !over(s2)).map((s2) => s2.date))];
     const date = pickedDate && dates.includes(pickedDate) ? pickedDate : dates[0] ?? ymd(/* @__PURE__ */ new Date());
     const day = slots.filter((s2) => s2.date === date && !over(s2));
@@ -728,11 +764,11 @@ var __app = (() => {
       } else {
         remove(w);
         setPicked([]);
-        load();
+        reload();
       }
     };
     const label2 = (s2) => s2.free ? "可预约" : s2.opensOn ? `${dayLabel(s2.opensOn)}开放` : "已满";
-    return /* @__PURE__ */ __h(Page, { title: room.name }, /* @__PURE__ */ __h(Chips, { value: date, onChange: pickDate, options: dates.map((d) => ({ value: d, label: dayLabel(d) })) }), /* @__PURE__ */ __h(Section, { empty: "当天暂无可选时段" }, day.map((s2) => /* @__PURE__ */ __h(
+    return /* @__PURE__ */ __h(__Fragment, null, /* @__PURE__ */ __h(Chips, { value: date, onChange: pickDate, options: dates.map((d) => ({ value: d, label: dayLabel(d) })) }), /* @__PURE__ */ __h(Section, { empty: "当天暂无可选时段" }, day.map((s2) => /* @__PURE__ */ __h(
       Row,
       {
         key: s2.time,

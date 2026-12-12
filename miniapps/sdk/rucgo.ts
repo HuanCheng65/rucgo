@@ -59,6 +59,51 @@ export const useCallback: <F extends Function>(fn: F, deps: unknown[]) => F = g.
 export const useRef: <T>(initial: T) => { current: T } = g.useRef;
 export const useEffect: (fn: () => void | (() => void), deps?: unknown[]) => void = g.useEffect;
 
+/** 异步取来的数据：useLoad 的返回值。 */
+export interface Loaded<T> {
+  /** 取到的数据；没取到过是 null。重取时保留上一次的，界面不闪空。 */
+  data: T | null;
+  /** 出错时给人看的一句话（学校系统的原话照带）。 */
+  error: string | null;
+  loading: boolean;
+  /** 再取一次（「重试」、下拉刷新）。 */
+  reload: () => void;
+}
+
+/** 能力失败时给人看的那句话。 */
+export function errorMessage(e: unknown): string {
+  const code = (e as CapabilityError)?.code;
+  if (code === 'not_signed_in') return '登录已过期，请重新登录';
+  if (code === 'denied') return '没有使用这项功能的权限';
+  if (code === 'not_available') return (e as Error)?.message || '此设备不支持这项功能';
+  return (e as Error)?.message || '无法连接，请稍后重试';
+}
+
+/**
+ * 页面里取异步数据：const rooms = useLoad(() => spaces.rooms())。deps 变了重取。
+ * 配合 <Loaded value={rooms}>{(list) => …}</Loaded> 用：加载中、出错重试都不用自己写。
+ */
+export function useLoad<T>(load: () => Promise<T>, deps: unknown[] = []): Loaded<T> {
+  const [state, set] = useState<{ data: T | null; error: string | null; loading: boolean }>({
+    data: null,
+    error: null,
+    loading: true,
+  });
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    set((s) => ({ ...s, loading: true, error: null }));
+    load().then(
+      (data) => alive && set({ data, error: null, loading: false }),
+      (e) => alive && set((s) => ({ ...s, error: errorMessage(e), loading: false })),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [...deps, tick]);
+  return { ...state, reload: () => setTick((t) => t + 1) };
+}
+
 /** 压一页上去：open(Settings)、open(Detail, { id })。返回由 App 处理。 */
 export function open<P extends object>(page: Component<P>, ...props: {} extends P ? [P?] : [P]): void {
   rt.open(page, props[0]);

@@ -12,6 +12,7 @@ import 'package:flutter/physics.dart';
 
 import '../design/motion.dart';
 import '../design/tokens.dart';
+import 'animated_children.dart';
 import 'render.dart' show miniColor, miniIcon;
 import 'tree.dart';
 
@@ -112,6 +113,7 @@ class _MiniSwipeRowState extends State<MiniSwipeRow> with SingleTickerProviderSt
   void _end(DragEndDetails d) {
     final v = d.primaryVelocity ?? 0;
     if (_x.value < -_width * 0.6) {
+      // 划过头：整行滑出去再做。是删除的话这一行接着收起（见 MiniAnimatedColumn）。
       _settle(-_width, v);
       _fire(widget.actions.first);
       return;
@@ -123,9 +125,15 @@ class _MiniSwipeRowState extends State<MiniSwipeRow> with SingleTickerProviderSt
 
   void _fire(MiniSwipeAction a) {
     widget.onAction(a.handler);
-    _settle(0);
     if (_openRow.value == _token) _openRow.value = null;
+    // 等应用回话：这一行被拿掉了就停在原处跟着收起，还在才收回去。
+    Future<void>.delayed(_answer, () {
+      if (mounted && !MiniExit.of(context)) _settle(0);
+    });
   }
+
+  /// 按了按钮到应用把行拿掉，一般在一两帧之内。
+  static const _answer = Duration(milliseconds: 180);
 
   @override
   Widget build(BuildContext context) {

@@ -475,11 +475,16 @@ var __app = (() => {
   });
 
   // sdk/ui.ts
-  var { h } = globalThis;
+  var { h, Fragment } = globalThis;
   var native = (name) => name;
   var press = ({ to, ...p }) => to ? { ...p, onPress: () => open(to) } : p;
-  function Page({ actions, children, ...props }) {
-    return h("Page", { ...props, actions: actions?.map(press) }, children);
+  var refresh = shared({ pending: 0 });
+  function Page({ actions, children, onRefresh, ...props }) {
+    const pull = onRefresh && (() => {
+      refresh.pending++;
+      Promise.resolve(onRefresh()).finally(() => refresh.pending--);
+    });
+    return h("Page", { ...props, actions: actions?.map(press), onRefresh: pull, refreshing: refresh.pending > 0 }, children);
   }
   function Section({ empty, onMove, children, ...props }) {
     const kids = [].concat(children ?? []).flat(Infinity).filter((c) => c != null && c !== false && c !== true);
@@ -507,6 +512,7 @@ var __app = (() => {
   function Button({ children, ...props }) {
     return h("Button", press(props), children);
   }
+  var Loading = native("Loading");
   var Toggle = native("Toggle");
   var Slider = native("Slider");
   var Stat = native("Stat");
