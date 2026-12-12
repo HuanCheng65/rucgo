@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart' show SharedPreferencesWithCache;
 
+import 'capabilities.dart' show capabilityRegistryProvider, miniAppSource;
 import '../miniapp/builder/build_job.dart' show JobsStarter, buildJobsProvider;
 import '../l10n/l10n.dart';
 import '../agent/actions.dart';
@@ -1714,6 +1715,7 @@ class AssistantChat extends Notifier<ChatState> {
     final box = _box = ToolBox(
       tools,
       deferred: [...deferredTools(), ...external],
+      apps: miniAppSource(() => ref.read(capabilityRegistryProvider)),
       authorizer: authorizer,
       codeRuntime: loadCodeRuntime,
       context: ToolContext(

@@ -39,6 +39,7 @@ import '../ui/assistant/assistant_labels.dart' show authNote, stepDone;
 import 'assistant.dart';
 import 'authorization.dart' show authLogProvider, authStoreProvider;
 import 'hall_history.dart';
+import 'capabilities.dart' show capabilityRegistryProvider, miniAppSource;
 import 'places.dart';
 import 'dependencies.dart';
 import 'portal.dart';
@@ -323,6 +324,7 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
   final box = ToolBox(
     tools,
     deferred: deferredTools(),
+    apps: miniAppSource(() => c.read(capabilityRegistryProvider)),
     authorizer: authorizer,
     codeRuntime: loadCodeRuntime,
     context: ToolContext(

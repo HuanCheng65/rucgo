@@ -522,7 +522,8 @@ void main() {
   testWidgets('重开：各种办过的结果（含撤销过的）与各工具的待确认卡都画得出来', (tester) async {
     const tools = [
       'space_book', 'booking_cancel', 'hall_fill', 'hall_submit', 'activity_join', 'visitor_book', //
-      'card_loss', 'evaluation_fill', 'evaluation_submit', 'task_create', 'task_cancel',
+      'card_loss', 'evaluation_fill', 'evaluation_submit', 'task_create', 'task_cancel', 'app_parcels_markPicked',
+      'amap_maps_x',
     ];
     final cards = <CardSnapshot>[
       for (final kind in ActionKind.values)
@@ -532,7 +533,7 @@ void main() {
         for (final outcome in [null, CardOutcome.declined, CardOutcome.done])
           (record: ConfirmRecord(tool: tool, intent: tool, title: tool, lines: const []), outcome: outcome),
     ];
-    // 取消预约、删任务、交评教、调用外部服务没有撤销这一步，不会有撤销过的。
+    // 取消预约、删任务、交评教、调用外部服务和应用的动作没有撤销这一步，不会有撤销过的。
     cards.removeWhere((c) =>
         c.outcome == CardOutcome.undone &&
         {
@@ -540,6 +541,7 @@ void main() {
           ActionKind.taskCancel.name,
           ActionKind.evaluationSubmit.name,
           ActionKind.externalTool.name,
+          ActionKind.appAction.name,
         }.contains((c.record as DoneRecord).action));
     await _show(tester, AssistantPage(nav: _nav), data: FakeData(level: () async => StudyLevel.undergraduate));
     final container = ProviderScope.containerOf(tester.element(find.byType(AssistantPage)));
