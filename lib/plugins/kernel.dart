@@ -137,29 +137,11 @@ class _Provider {
 }
 
 class _Layer {
-  _Layer(this.plugin, this.fn, this.mode, {this.group, this.member});
+  _Layer(this.plugin, this.fn, this.mode);
 
   final Plugin plugin;
-  final Function? fn;
+  final Function fn;
   final InterceptMode mode;
-  final LayerGroup? group;
-  final Object? member;
-}
-
-/// 能把相邻几层一次办完的宿主（JS 插件共用的 isolate）：内核把连着的、属于同一个
-/// [LayerGroup] 的几层交给它一起跑，跨 isolate 只走一趟。
-abstract class LayerGroup {
-  /// 按顺序（外层在前）跑完 [members]，最里面调 [next]。[failed] 报告哪一层出了错
-  /// （那一层当不存在，由宿主自己跳过）。返回最外层的结果。
-  Future<Object?> runGroup(
-    List<Object?> members,
-    Object? args,
-    Future<Object?> Function(Object? args) next,
-    void Function(Object? member, Object error) failed,
-  );
-
-  /// 整组超时：宿主该重启引擎（卡住的 JS 要等到引擎自己中断才停）。
-  void onTimeout();
 }
 
 class _Listener {
@@ -203,16 +185,6 @@ class PluginScope {
   /// 只改参数：插件改完参数，内核往里走。
   void before<A, R>(Method<A, R> method, FutureOr<A> Function(A args) fn) =>
       intercept<A, R>(method, (a, next) async => next(await fn(a)));
-
-  /// 宿主用：登记一层由 [group] 统一执行的拦截（见 [LayerGroup]）。
-  void interceptInGroup<A, R>(Method<A, R> method, LayerGroup group, Object? member) {
-    final mode = method.policy.modeFor(plugin.trust);
-    if (mode == InterceptMode.none) throw PolicyError('${plugin.id} 不能包 ${method.name}');
-    final layer = _Layer(plugin, null, mode, group: group, member: member);
-    final layers = _kernel._layers.putIfAbsent(method.name, () => []);
-    layers.add(layer);
-    _undo.add(() => layers.remove(layer));
-  }
 
   void on<E>(Event<E> event, FutureOr<void> Function(E event) listener) {
     final l = _Listener(plugin, listener);
@@ -311,7 +283,6 @@ class Kernel {
         return r;
       }
       final layer = layers[i];
-      if (layer.group != null) return _runGroup<A, R>(method, layers, i, a, run, trace);
       final dynamic fn = layer.fn;
       // 时限只算插件自己花的时间：往里走（next）的那段不算，免得慢的内层拖得外层全超时。
       final budget = _Budget(method.policy.timeout, timed: layer.plugin.trust != Trust.builtin);
@@ -359,77 +330,6 @@ class Kernel {
     return run(0, args);
   }
 
-  /// 从第 [i] 层起，连着属于同一组的几层一起交给宿主。
-  Future<R> _runGroup<A, R>(
-    Method<A, R> method,
-    List<_Layer> layers,
-    int i,
-    A a,
-    Future<R> Function(int i, A a) run,
-    CallTrace trace,
-  ) async {
-    final group = layers[i].group!;
-    var j = i + 1;
-    while (j < layers.length && identical(layers[j].group, group)) {
-      j++;
-    }
-    final members = layers.sublist(i, j);
-    final mode = members.first.mode;
-    final names = members.map((l) => l.plugin.id).join('+');
-    final budget = _Budget(method.policy.timeout * members.length, timed: true);
-    Future<R>? inner;
-    A? innerArgs;
-    Future<Object?> next(Object? nextArgs) {
-      if (inner != null) return inner!;
-      final passed = mode == InterceptMode.full ? nextArgs as A : a;
-      innerArgs = passed;
-      budget.pause();
-      return inner = run(j, passed).whenComplete(budget.resume);
-    }
-
-    final bad = <_Layer>{};
-    void failed(Object? member, Object error) {
-      for (final l in members) {
-        if (identical(l.member, member)) {
-          bad.add(l);
-          _failed(l.plugin, error);
-        }
-      }
-    }
-
-    final R r;
-    try {
-      r = await budget.guard(group.runGroup([for (final l in members) l.member], a, next, failed)) as R;
-    } on Blocked catch (b) {
-      if (inner != null && await _innerFailed(inner!)) rethrow;
-      trace.steps.add(TraceStep(names, budget.spentMicros, 'blocked: ${b.reason}'));
-      if (mode == InterceptMode.observe) return next(a) as Future<R>;
-      rethrow;
-    } on TimeoutException {
-      trace.steps.add(TraceStep(names, budget.spentMicros, 'timeout'));
-      group.onTimeout();
-      for (final l in members) {
-        _failed(l.plugin, TimeoutException('$method 超时'));
-      }
-      return await next(innerArgs ?? a) as R;
-    } on Object catch (e) {
-      if (inner != null && await _innerFailed(inner!)) rethrow;
-      trace.steps.add(TraceStep(names, budget.spentMicros, 'error: $e'));
-      for (final l in members) {
-        _failed(l.plugin, e);
-      }
-      return await next(innerArgs ?? a) as R;
-    }
-    trace.steps.add(
-      TraceStep(names, budget.spentMicros, bad.isEmpty ? 'ok' : 'error: ${bad.map((l) => l.plugin.id).join('+')}'),
-    );
-    for (final l in members) {
-      if (!bad.contains(l)) _succeeded(l.plugin);
-    }
-    if (mode == InterceptMode.full) return r;
-    return await next(a) as R;
-  }
-
   Future<bool> _innerFailed(Future<Object?> inner) async {
     try {
       await inner;
@@ -452,46 +352,61 @@ class Kernel {
 }
 
 /// 一层拦截的时限：往里走时暂停计时，里面回来后接着计。
+///
+/// 不给每次调用建计时器：所有在途的时限挂在一个每 20 ms 看一眼的看门狗上，没有在途的就停。
+/// 时限是秒级的，差 20 ms 无所谓；省下的是每次调用建、取消计时器的几十微秒。
 class _Budget {
   _Budget(this.limit, {required this.timed}) {
     _sw.start();
-    if (timed) _arm();
   }
 
   final bool timed;
-
   final Duration limit;
   final _sw = Stopwatch();
-  final _expired = Completer<void>();
-  Timer? _timer;
-  var _done = false;
+  Completer<Object?>? _waiting;
+
+  static final _live = <_Budget>{};
+  static Timer? _watchdog;
 
   int get spentMicros => _sw.elapsedMicroseconds;
 
-  void _arm() {
-    final left = limit - _sw.elapsed;
-    _timer = Timer(left.isNegative ? Duration.zero : left, () {
-      if (!_expired.isCompleted) _expired.complete();
-    });
-  }
-
-  void pause() {
-    _sw.stop();
-    _timer?.cancel();
-  }
+  void pause() => _sw.stop();
 
   void resume() {
-    if (_done) return;
-    _sw.start();
-    if (timed) _arm();
+    if (_waiting != null) _sw.start();
+  }
+
+  static void _tick(Timer _) {
+    for (final b in [..._live]) {
+      if (b._sw.elapsed >= b.limit) {
+        _live.remove(b);
+        final w = b._waiting;
+        if (w != null && !w.isCompleted) w.completeError(TimeoutException('拦截超时', b.limit));
+      }
+    }
+    if (_live.isEmpty) {
+      _watchdog?.cancel();
+      _watchdog = null;
+    }
   }
 
   Future<T> guard<T>(Future<T> work) async {
+    if (!timed) return work;
+    final w = _waiting = Completer<Object?>();
+    _live.add(this);
+    _watchdog ??= Timer.periodic(const Duration(milliseconds: 20), _tick);
+    work.then(
+      (v) {
+        if (!w.isCompleted) w.complete(v);
+      },
+      onError: (Object e, StackTrace s) {
+        if (!w.isCompleted) w.completeError(e, s);
+      },
+    );
     try {
-      return await Future.any([work, _expired.future.then<T>((_) => throw TimeoutException('拦截超时', limit))]);
+      return await w.future as T;
     } finally {
-      _done = true;
-      _timer?.cancel();
+      _live.remove(this);
       _sw.stop();
     }
   }

@@ -1,17 +1,19 @@
 /// 用 JS（TSX 编译后）写的插件（技术验证）。
 ///
-/// 所有 JS 插件共用一个后台 isolate（[JsHost]），每个插件在里面一份自己的 QuickJS。
-/// 插件顶层代码调 `intercept` / `after` / `before` / `on` 登记；Dart 这边按名字找到服务
-/// 方法，把这一层交给 [JsHost] 统一执行（[LayerGroup]）。
+/// 快路径：每个 JS 插件在调用方的 isolate 里有一份自己的 QuickJS，拿函数句柄同步调用，
+/// 不跨 isolate、不拼源码。
 ///
-/// 省开销的几处：
-/// - 内核把连着的几层 JS 插件一次交给宿主，在后台 isolate 里串成一条链，跨 isolate 只走一趟。
-/// - 只改结果（`after`）的几层：主 isolate 先往里走完，再一趟把结果送去改；只改参数
-///   （`before`）的几层：一趟改完参数，主 isolate 再往里走。都只一个来回。
-/// - 长字符串（≥200 字）第一次送给某个插件时带原文和编号，之后只送编号；插件交回来的
-///   长字符串若是它见过的，也只交编号。几千字的系统提示每次只传一次。
-/// - 插件源码第一次载入时编成字节码，之后（引擎重启）直接用字节码。
-/// - 用到才起 isolate，空闲 [JsHost.idle] 后收掉；某次调用超时就整个杀掉，下次用到再起。
+/// 鲁棒性靠两层：
+/// - 时限：插件每一段同步执行（调用本身、跑完它排下的 Promise 任务）最多 [JsPlugin.sliceLimit]
+///   （4 ms，120 Hz 一帧是 8.3 ms），到点 QuickJS 自己中断。await 能力调用或 next 的时间不算。
+///   超时的那一次当这一层不存在，插件标成「慢」，之后挪到后台 isolate（[JsHost]）跑，
+///   时限放宽到 2 秒。所以一个慢插件最多让界面多卡一次。
+/// - 内存：每个插件的 QuickJS 有内存上限，超了就是普通的出错，连续出错 3 次由内核停用。
+///
+/// 记住结果：`after` / `before` 的处理函数当作纯函数。JS 那边用 Proxy 记下这次读了参数的
+/// 哪些字段、有没有读里面一层的结果；下次这些值都没变，就直接用上次的结果，不调 JS。
+/// 读了当前时间（Date）或随机数的那次不记。插件自己的全局变量不算依赖：处理函数里不该
+/// 靠它（和 React 组件一样）。
 library;
 
 import 'dart:async';
@@ -42,111 +44,256 @@ class JsCodec<A, R> {
   /// 照它拼回去。
   final R Function(Object? json, R inner) decodeResult;
 
-  void _register(PluginScope scope, JsHost host, _Member member) => scope.interceptInGroup<A, R>(method, host, member);
-
-  Future<Object?> _run(
-    JsHost host,
-    List<_Member> members,
-    Object? args,
-    Future<Object?> Function(Object? args) next,
-    void Function(Object? member, Object error) failed,
-  ) async {
-    final a = args as A;
-    final kinds = members.map((m) => m.kind).toSet();
-    final failedIds = <int>[];
-
-    void report(List<int> ids) {
-      for (final m in members) {
-        if (ids.contains(m.layer)) failed(m, StateError('${m.plugin.id} 在 ${method.name} 里出错'));
-      }
+  void _register(PluginScope scope, JsPlugin plugin, int handle, String kind) {
+    final memo = _Memo();
+    switch (kind) {
+      case 'after':
+        scope.intercept<A, R>(method, (a, next) async {
+          final inner = await next(a);
+          final ea = encodeArgs(a);
+          final er = encodeResult(inner);
+          final hit = memo.lookup(ea, er);
+          if (!identical(hit, _miss)) return decodeResult(hit, inner);
+          final o = plugin._call(handle, kind, ea, er, null);
+          final out = o is _Out ? o : await o;
+          memo.store(ea, er, out);
+          return decodeResult(out.value, inner);
+        });
+      case 'before':
+        scope.intercept<A, R>(method, (a, next) async {
+          final ea = encodeArgs(a);
+          var changed = memo.lookup(ea, null);
+          if (identical(changed, _miss)) {
+            final o = plugin._call(handle, kind, ea, null, null);
+            final out = o is _Out ? o : await o;
+            memo.store(ea, null, out);
+            changed = out.value;
+          }
+          return next(decodeArgs(changed, a));
+        });
+      default:
+        scope.intercept<A, R>(method, (a, next) async {
+          R? inner;
+          var reached = false;
+          final out = await plugin._call(handle, kind, encodeArgs(a), null, (json) async {
+            final r = await next(decodeArgs(json, a));
+            inner = r;
+            reached = true;
+            return encodeResult(r);
+          });
+          if (!reached) throw StateError('JS 插件没有往里走就给了结果');
+          return decodeResult(out.value, inner as R);
+        });
     }
-
-    // 只改结果：先往里走完，再一趟交给 JS。
-    if (kinds.length == 1 && kinds.first == 'after') {
-      final inner = await next(a) as R;
-      final (out, bad) = await host._exec('after1', members, encodeArgs(a), encodeResult(inner), null);
-      failedIds.addAll(bad);
-      report(failedIds);
-      return decodeResult(out, inner);
-    }
-    // 只改参数：一趟改完，再往里走。
-    if (kinds.length == 1 && kinds.first == 'before') {
-      final (out, bad) = await host._exec('before1', members, encodeArgs(a), null, null);
-      report(bad);
-      return next(decodeArgs(out, a));
-    }
-    R? inner;
-    var reached = false;
-    final (out, bad) = await host._exec('chain', members, encodeArgs(a), null, (json) async {
-      final r = await next(decodeArgs(json, a)) as R;
-      inner = r;
-      reached = true;
-      return encodeResult(r);
-    });
-    report(bad);
-    if (!reached) throw StateError('JS 插件没有往里走就给了结果');
-    return decodeResult(out, inner as R);
   }
 }
 
-class _Member {
-  _Member(this.plugin, this.layer, this.kind, this.codec);
+/// 一次调用的结果，带上这次读过什么（[deps] 为空表示不能记）。
+typedef _Out = ({Object? value, Map<String, dynamic>? deps});
 
-  final JsPlugin plugin;
+const _miss = Object();
 
-  /// 在宿主里的编号：插件编号 × 1000 + 插件内第几个登记。
-  final int layer;
+/// 一层 after / before 上次的输入、读过的字段、结果。
+class _Memo {
+  Object? _args;
+  Object? _result;
+  List<String>? _keys;
+  var _resultRead = false;
+  Object? _out;
+  var _valid = false;
 
-  /// `intercept` / `after` / `before`
-  final String kind;
-  final JsCodec<dynamic, dynamic> codec;
+  Object? lookup(Object? args, Object? result) {
+    if (!_valid) return _miss;
+    if (_resultRead && !_eq(result, _result)) return _miss;
+    final keys = _keys;
+    final old = _args;
+    if (keys == null || args is! Map || old is! Map) {
+      if (!_eq(args, old)) return _miss;
+    } else {
+      for (final k in keys) {
+        if (!_eq(args[k], old[k])) return _miss;
+      }
+    }
+    return _out;
+  }
+
+  void store(Object? args, Object? result, _Out out) {
+    final d = out.deps;
+    if (d == null || d['pure'] != true) {
+      _valid = false;
+      return;
+    }
+    _args = args;
+    _result = result;
+    _keys = (d['args'] as List<dynamic>?)?.cast<String>();
+    _resultRead = d['result'] == true;
+    _out = out.value;
+    _valid = true;
+  }
+
+  static bool _eq(Object? a, Object? b) {
+    if (identical(a, b)) return true;
+    if (a is Map && b is Map) {
+      if (a.length != b.length) return false;
+      for (final e in a.entries) {
+        if (!b.containsKey(e.key) || !_eq(e.value, b[e.key])) return false;
+      }
+      return true;
+    }
+    if (a is List && b is List) {
+      if (a.length != b.length) return false;
+      for (var i = 0; i < a.length; i++) {
+        if (!_eq(a[i], b[i])) return false;
+      }
+      return true;
+    }
+    return a == b;
+  }
+}
+
+/// 本线程这份 QuickJS 跑超时了。
+class JsOverrun implements Exception {
+  const JsOverrun(this.plugin);
+
+  final String plugin;
+
+  @override
+  String toString() => 'JsOverrun($plugin)';
+}
+
+/// 编译用的引擎：没有时限，只在主 isolate 里编字节码。
+class _Compiler {
+  static QuickJsRuntime2? _js;
+  static Uint8List? _sdk;
+
+  static Uint8List compile(String source, String name) => (_js ??= QuickJsRuntime2()).compile(source, name);
+
+  static Uint8List get prelude => _sdk ??= compile(_prelude, 'sdk.js');
 }
 
 /// JS 插件。[source] 是编译好的 JS（TSX 去类型后）。
 class JsPlugin extends Plugin {
-  JsPlugin({required this.id, required this.source, required this.codecs, required this.host, this.trust = Trust.user});
+  JsPlugin({
+    required this.id,
+    required this.source,
+    required this.codecs,
+    required this.host,
+    this.trust = Trust.user,
+    this.sliceLimit = const Duration(milliseconds: 4),
+  });
 
   @override
   final String id;
   @override
   final Trust trust;
   final String source;
+
+  /// 慢插件挪去的后台。
   final JsHost host;
+
+  /// 本线程每段同步执行的时限。
+  final Duration sliceLimit;
 
   /// 这个插件能碰到的服务方法，按名字。
   final Map<String, JsCodec<dynamic, dynamic>> codecs;
 
-  int? _key;
+  Uint8List? _bytecode;
+  _Rt? _local;
+  int? _remote;
+  Future<int>? _moving;
 
-  /// 载入（含编译或读字节码、跑顶层代码登记）花了多久（微秒）。
+  /// 已经挪到后台。
+  bool get slow => _local == null;
+
+  /// 载入（编译、建引擎、跑顶层代码登记）花了多久（微秒）。
   int? startupMicros;
 
   @override
   Future<void> setup(PluginScope scope) async {
     final sw = Stopwatch()..start();
-    final key = _key = await host._load(this);
-    final regs = host._registrations[key]!;
-    for (var i = 0; i < regs.length; i++) {
-      final (kind, name) = regs[i];
+    final code = _bytecode = _Compiler.compile(source, '$id.js');
+    String regs;
+    try {
+      final rt = _local = _Rt.load(
+        _Compiler.prelude,
+        code,
+        timeoutMs: sliceLimit.inMilliseconds - 1,
+        memoryLimit: 16 << 20,
+        sliceLimit: sliceLimit,
+        intern: false,
+        name: id,
+      );
+      regs = rt.registrations;
+    } on Object {
+      // 顶层代码就跑超了（或出错）：直接到后台试，后台再出错就真装不上。
+      _local = null;
+      final key = _remote = await (_moving = host._load(code));
+      regs = host._registrations[key]!;
+    }
+    final list = (jsonDecode(regs) as List<dynamic>).cast<Map<String, dynamic>>();
+    for (var i = 0; i < list.length; i++) {
+      final kind = list[i]['kind'] as String;
+      final name = list[i]['name'] as String;
       if (kind == 'on') continue; // 事件还没接
       final codec = codecs[name] ?? (throw PolicyError('$id 想包的 $name 不存在或不对插件开放'));
-      codec._register(scope, host, _Member(this, key * 1000 + i, kind, codec));
+      codec._register(scope, this, i, kind);
     }
     startupMicros = sw.elapsedMicroseconds;
   }
 
+  FutureOr<_Out> _call(int handle, String kind, Object? args, Object? result, Future<Object?> Function(Object?)? next) {
+    final local = _local;
+    if (local != null) {
+      try {
+        final r = local.call(handle, kind, args, result, next);
+        if (r is _Out) return r;
+        return r.catchError((Object e) {
+          if (e is JsOverrun) _demote();
+          throw e;
+        });
+      } on JsOverrun {
+        _demote();
+        rethrow;
+      }
+    }
+    return _remoteCall(handle, kind, args, result, next);
+  }
+
+  Future<_Out> _remoteCall(
+    int handle,
+    String kind,
+    Object? args,
+    Object? result,
+    Future<Object?> Function(Object?)? next,
+  ) async {
+    final key = _remote ??= await (_moving ??= host._load(_bytecode!));
+    return host._call(key, handle, kind, args, result, next);
+  }
+
+  /// 挪到后台。释放引擎、起后台 isolate 都放到下一轮事件里，不压在已经超时的这一帧上。
+  void _demote() {
+    final local = _local;
+    if (local == null) return;
+    _local = null;
+    Timer.run(() {
+      local.dispose();
+      _moving ??= host._load(_bytecode!);
+    });
+  }
+
   @override
-  void dispose() {
-    final key = _key;
-    if (key != null) host._unload(key);
+  Future<void> dispose() async {
+    _local?.dispose();
+    _local = null;
+    final moving = _moving;
+    if (moving != null) host._unload(await moving);
   }
 }
 
-/// 所有 JS 插件共用的后台 isolate。
-class JsHost implements LayerGroup {
+/// 慢插件共用的后台 isolate：用到才起，空闲 [idle] 后收掉，再用时按字节码装回去。
+class JsHost {
   JsHost({this.idle = const Duration(seconds: 30)});
 
-  /// 多久没用就收掉 isolate。
   final Duration idle;
 
   Isolate? _isolate;
@@ -156,28 +303,22 @@ class JsHost implements LayerGroup {
   Timer? _idleTimer;
   var _busy = 0;
 
-  final _sources = <int, String>{};
   final _bytecode = <int, Uint8List>{};
-  final _registrations = <int, List<(String, String)>>{};
-  final _loaded = <int>{};
+  final _registrations = <int, String>{};
   var _nextKey = 1;
 
   final _requests = <int, Completer<Object?>>{};
   final _nexts = <int, Future<Object?> Function(Object? args)>{};
   var _nextRequest = 0;
 
-  /// isolate 起了几次（测试看懒启动、空闲收掉、超时重启）。
+  /// isolate 起了几次。
   int starts = 0;
-
-  /// 最近一次起 isolate 花了多久（微秒）。
-  int? lastStartMicros;
 
   bool get running => _isolate != null;
 
   Future<void> _ensureStarted() {
     if (_worker != null) return Future.value();
     return _starting ??= () async {
-      final sw = Stopwatch()..start();
       final inbox = _inbox = ReceivePort();
       final port = Completer<SendPort>();
       inbox.listen((message) {
@@ -185,6 +326,7 @@ class JsHost implements LayerGroup {
           case final SendPort p:
             port.complete(p);
           case ('reply', final int id, final Object? value):
+            _nexts.remove(id);
             _requests.remove(id)?.complete(value);
           case ('error', final int id, final String error):
             _nexts.remove(id);
@@ -193,28 +335,27 @@ class JsHost implements LayerGroup {
             final next = _nexts[id];
             if (next == null) return;
             next(args).then(
-              (v) => _worker?.send(('nextResult', id, true, v)),
-              onError: (Object e) => _worker?.send(('nextResult', id, false, '$e')),
+              (v) => _worker?.send((id, ('nextResult', true, v))),
+              onError: (Object e) => _worker?.send((id, ('nextResult', false, '$e'))),
             );
         }
       });
-      _isolate = await Isolate.spawn(_work, inbox.sendPort);
+      _isolate = await Isolate.spawn(_work, (inbox.sendPort, _Compiler.prelude));
       _worker = await port.future;
       starts++;
-      // 重启后把载入过的插件按字节码装回去。
-      for (final key in _loaded) {
-        await _send(('load', 0, key, null, _bytecode[key]));
+      for (final e in _bytecode.entries) {
+        await _send(('load', e.key, e.value), null);
       }
-      lastStartMicros = sw.elapsedMicroseconds;
       _starting = null;
     }();
   }
 
-  Future<Object?> _send((String, int, Object?, Object?, Object?) message) {
+  Future<Object?> _send(Object message, Future<Object?> Function(Object?)? next) {
     final id = ++_nextRequest;
     final c = Completer<Object?>();
     _requests[id] = c;
-    _worker!.send((message.$1, id, message.$3, message.$4, message.$5));
+    if (next != null) _nexts[id] = next;
+    _worker!.send((id, message));
     return c.future;
   }
 
@@ -230,59 +371,30 @@ class JsHost implements LayerGroup {
     }
   }
 
-  Future<int> _load(JsPlugin plugin) => _use(() async {
+  Future<int> _load(Uint8List bytecode) => _use(() async {
     final key = _nextKey++;
-    _sources[key] = plugin.source;
-    final r = await _send(('load', 0, key, plugin.source, null)) as (Uint8List, String);
-    _bytecode[key] = r.$1;
-    _registrations[key] = [
-      for (final m in (jsonDecode(r.$2) as List<dynamic>).cast<Map<String, dynamic>>())
-        (m['kind'] as String, m['name'] as String),
-    ];
-    _loaded.add(key);
+    _registrations[key] = await _send(('load', key, bytecode), null) as String;
+    _bytecode[key] = bytecode;
     return key;
   });
 
   void _unload(int key) {
-    _loaded.remove(key);
     _bytecode.remove(key);
-    _sources.remove(key);
     _registrations.remove(key);
-    _worker?.send(('unload', 0, key, null, null));
+    _worker?.send((0, ('unload', key)));
   }
 
-  Future<(Object?, List<int>)> _exec(
-    String mode,
-    List<_Member> members,
+  Future<_Out> _call(
+    int key,
+    int handle,
+    String kind,
     Object? args,
     Object? result,
-    Future<Object?> Function(Object? args)? next,
+    Future<Object?> Function(Object?)? next,
   ) => _use(() async {
-    final layers = [for (final m in members) (m.layer, m.kind)];
-    final id = _nextRequest + 1;
-    if (next != null) _nexts[id] = next;
-    try {
-      final r = await _send((mode, 0, layers, args, result)) as (Object?, List<int>);
-      return r;
-    } finally {
-      _nexts.remove(id);
-    }
+    final r = await _send(('call', key, handle, kind, args, result), next) as (Object?, Map<String, dynamic>?);
+    return (value: r.$1, deps: r.$2);
   });
-
-  @override
-  Future<Object?> runGroup(
-    List<Object?> members,
-    Object? args,
-    Future<Object?> Function(Object? args) next,
-    void Function(Object? member, Object error) failed,
-  ) {
-    final ms = members.cast<_Member>();
-    return ms.first.codec._run(this, ms, args, next, failed);
-  }
-
-  /// 某次调用超时：卡住的 JS 要等引擎自己中断，干脆杀掉 isolate，下次用到再起。
-  @override
-  void onTimeout() => _stop();
 
   void _stop() {
     _idleTimer?.cancel();
@@ -299,14 +411,24 @@ class JsHost implements LayerGroup {
   }
 
   void dispose() {
-    _loaded.clear();
+    _bytecode.clear();
     _stop();
   }
 }
 
-/// JS 里的 SDK：登记、调用、next，长字符串按编号收发，要发给 Dart 的消息攒在 outbox。
+/// JS 里的 SDK：登记、调用、next；after / before 的参数包一层 Proxy 记下读了哪些字段；
+/// 长字符串按编号收发（只在后台用）；要发给 Dart 的消息攒在 outbox。
 const _prelude = r'''
-var __handles = [], __regs = [], __outbox = [], __pending = {}, __S = {}, __I = new Map();
+var __handles = [], __regs = [], __outbox = [], __pending = {}, __S = {}, __I = new Map(), __interning = false, __impure = 0;
+(function () {
+  var now = Date.now, rnd = Math.random, D = Date;
+  D.now = function () { __impure++; return now(); };
+  Math.random = function () { __impure++; return rnd(); };
+  Date = new Proxy(D, {
+    construct: function (t, a, nt) { if (a.length === 0) __impure++; return Reflect.construct(t, a, nt); },
+    apply: function (t, self, a) { __impure++; return Reflect.apply(t, self, a); },
+  });
+})();
 function __reg(kind, name, fn) { __handles.push(fn); __regs.push({ kind: kind, name: name }); }
 function intercept(name, fn) { __reg('intercept', name, fn); }
 function after(name, fn) { __reg('after', name, fn); }
@@ -324,62 +446,136 @@ function __rep(k, v) {
   if (typeof v === 'string' && v.length >= 200) { var id = __I.get(v); if (id !== undefined) return { $s: id }; }
   return v;
 }
+function __parse(s) { return s == null ? null : __interning ? JSON.parse(s, __rev) : JSON.parse(s); }
 function __forget() { __S = {}; __I = new Map(); }
-function __drain() { var o = __outbox; __outbox = []; return JSON.stringify(o, __rep); }
+function __str(o) { return __interning ? JSON.stringify(o, __rep) : JSON.stringify(o); }
+function __drain() { var o = __outbox; __outbox = []; return __str(o); }
+function __isObj(v) { return v !== null && typeof v === 'object'; }
+function __watch(v, live, mark) {
+  if (!__isObj(v)) return v;
+  return new Proxy(v, {
+    get: function (t, k, r) { if (live.on) mark(k); return Reflect.get(t, k, r); },
+    has: function (t, k) { if (live.on) mark(k); return Reflect.has(t, k); },
+    ownKeys: function (t) { if (live.on) mark('*'); return Reflect.ownKeys(t); },
+    getOwnPropertyDescriptor: function (t, k) { if (live.on) mark(k); return Reflect.getOwnPropertyDescriptor(t, k); },
+  });
+}
 function __call(call, handle, kind, argsJson, resultJson) {
-  var args = JSON.parse(argsJson, __rev);
-  var h = __handles[handle];
+  var raw = __parse(argsJson), h = __handles[handle], keys = {}, res = { read: false }, live = { on: true }, c0 = __impure;
   var run;
-  if (kind === 'after') { var result = JSON.parse(resultJson, __rev); run = function () { return h(result, args); }; }
-  else if (kind === 'before') run = function () { return h(args); };
-  else run = function () {
-    return h(args, function (a) {
-      return new Promise(function (resolve, reject) {
-        __pending[call] = { resolve: resolve, reject: reject };
-        __outbox.push({ t: 'next', call: call, args: a === undefined ? args : a });
+  if (kind === 'intercept') {
+    run = function () {
+      return h(raw, function (a) {
+        return new Promise(function (resolve, reject) {
+          __pending[call] = { resolve: resolve, reject: reject };
+          __outbox.push({ t: 'next', call: call, args: a === undefined ? raw : a });
+        });
       });
-    });
-  };
-  Promise.resolve().then(run).then(
-    function (v) { __outbox.push({ t: 'done', call: call, ok: true, value: v === undefined ? null : v }); },
-    function (e) { __outbox.push({ t: 'done', call: call, ok: false, value: String(e && e.stack || e) }); });
+    };
+  } else {
+    var args = __watch(raw, live, function (k) { if (typeof k === 'string') keys[k] = 1; else keys['*'] = 1; });
+    if (kind === 'after') {
+      var r = __parse(resultJson);
+      if (!__isObj(r)) res.read = true;
+      var result = __watch(r, live, function () { res.read = true; });
+      run = function () { return h(result, args); };
+    } else run = function () { return h(args); };
+  }
+  function deps() {
+    live.on = false;
+    if (kind === 'intercept') return null;
+    return { args: __isObj(raw) && !keys['*'] ? Object.keys(keys) : null, result: res.read, pure: __impure === c0 };
+  }
+  function fail(e) { live.on = false; return { t: 'done', call: call, ok: false, value: String(e && e.stack || e) }; }
+  var v;
+  try { v = run(); } catch (e) { return __str(fail(e)); }
+  live.on = false;
+  var thenable = v !== null && (typeof v === 'object' || typeof v === 'function') && typeof v.then === 'function';
+  if (!thenable) return __str({ t: 'done', call: call, ok: true, value: v === undefined ? null : v, deps: deps() });
+  // 异步的处理函数：等它完成，结果放进 outbox。
+  live.on = true;
+  Promise.resolve(v).then(
+    function (x) { var d = deps(); __outbox.push({ t: 'done', call: call, ok: true, value: x === undefined ? null : x, deps: d }); },
+    function (e) { __outbox.push(fail(e)); });
+  return '';
 }
 function __next(call, ok, json) {
   var p = __pending[call]; delete __pending[call];
-  if (ok) p.resolve(JSON.parse(json, __rev)); else p.reject(new Error(json));
+  if (ok) p.resolve(__parse(json)); else p.reject(new Error(json));
 }
 ''';
 
-/// 后台 isolate 里一个插件的引擎与它的长字符串表。
+/// 一个插件的引擎。主 isolate（快路径，有 [sliceLimit]）和后台 isolate 共用。
 class _Rt {
-  _Rt(this.js);
+  _Rt._(this.js, {required this.sliceLimit, required this.intern, required this.name}) {
+    JSInvokable fn(String n) => js.evaluate(n).rawResult as JSInvokable;
+    _callFn = fn('__call');
+    _nextFn = fn('__next');
+    _drainFn = fn('__drain');
+    if (intern) js.evaluate('__interning = true');
+  }
+
+  static _Rt load(
+    Uint8List prelude,
+    Uint8List code, {
+    required int timeoutMs,
+    int? memoryLimit,
+    Duration? sliceLimit,
+    required bool intern,
+    required String name,
+  }) {
+    final js = QuickJsRuntime2(autoExecutePendingJobs: false, timeout: timeoutMs, memoryLimit: memoryLimit);
+    final sw = Stopwatch()..start();
+    for (final b in [prelude, code]) {
+      final r = js.evaluateBytecode(b);
+      if (r.isError) {
+        js.dispose();
+        throw StateError(r.stringResult);
+      }
+    }
+    js.executePendingJobs();
+    if (sliceLimit != null && sw.elapsed >= sliceLimit) {
+      js.dispose();
+      throw JsOverrun(name);
+    }
+    return _Rt._(js, sliceLimit: sliceLimit, intern: intern, name: name);
+  }
 
   final QuickJsRuntime2 js;
-  final known = <String, int>{};
-  final byId = <int, String>{};
-  var nextString = 0;
-  var nextCall = 0;
-  final done = <int, Completer<Object?>>{};
-  final nexts = <int, Future<Object?> Function(Object? args)>{};
+  final Duration? sliceLimit;
+  final bool intern;
+  final String name;
+  late final JSInvokable _callFn;
+  late final JSInvokable _nextFn;
+  late final JSInvokable _drainFn;
 
-  static const _minLength = 200;
-  static const _maxStrings = 2000;
+  String get registrations => js.evaluate('__registrations()').stringResult;
 
-  /// 编成 JSON 送进 JS：见过的长字符串换成编号，第一次见的带原文。
-  String encode(Object? value) {
-    if (known.length > _maxStrings) {
-      known.clear();
-      byId.clear();
+  var _broken = false;
+  var _nextCall = 0;
+  final _done = <int, Completer<_Out>>{};
+  final _nexts = <int, Future<Object?> Function(Object? args)>{};
+
+  // 长字符串表（只在后台用：跨 isolate 时省得每次整段传）。
+  final _known = <String, int>{};
+  final _byId = <int, String>{};
+  var _nextString = 0;
+
+  String _encode(Object? value) {
+    if (!intern) return jsonEncode(value);
+    if (_known.length > 2000) {
+      _known.clear();
+      _byId.clear();
       js.evaluate('__forget()');
     }
     Object? walk(Object? v) => switch (v) {
-      final String s when s.length >= _minLength =>
-        known.containsKey(s)
-            ? {r'$s': known[s]}
+      final String s when s.length >= 200 =>
+        _known.containsKey(s)
+            ? {r'$s': _known[s]}
             : () {
-                final id = nextString++;
-                known[s] = id;
-                byId[id] = s;
+                final id = _nextString++;
+                _known[s] = id;
+                _byId[id] = s;
                 return {r'$s': id, 'v': s};
               }(),
       final Map<dynamic, dynamic> m => {for (final e in m.entries) e.key as String: walk(e.value)},
@@ -389,41 +585,86 @@ class _Rt {
     return jsonEncode(walk(value));
   }
 
-  /// JS 交回来的值：编号换回原文。
-  Object? decode(Object? v) => switch (v) {
-    final Map<dynamic, dynamic> m when m.length == 1 && m[r'$s'] is int => byId[m[r'$s']],
-    final Map<dynamic, dynamic> m => {for (final e in m.entries) e.key as String: decode(e.value)},
-    final List<dynamic> l => [for (final x in l) decode(x)],
-    _ => v,
-  };
+  Object? _decode(Object? v) {
+    if (!intern) return v;
+    return switch (v) {
+      final Map<dynamic, dynamic> m when m.length == 1 && m[r'$s'] is int => _byId[m[r'$s']],
+      final Map<dynamic, dynamic> m => {for (final e in m.entries) e.key as String: _decode(e.value)},
+      final List<dynamic> l => [for (final x in l) _decode(x)],
+      _ => v,
+    };
+  }
 
-  /// 跑完 JS 里攒下的任务，把 outbox 里的消息分发出去。
-  void pump() {
-    js.executePendingJobs();
-    final r = js.evaluate('__drain()');
-    if (r.isError) throw StateError(r.stringResult);
-    if (r.stringResult == '[]') return;
-    for (final m in (jsonDecode(r.stringResult) as List<dynamic>).cast<Map<String, dynamic>>()) {
+  /// 处理函数是同步的就直接给结果（不排任务、不走 outbox）；异步的给 Future。
+  /// 本线程跑超时抛 [JsOverrun]（同步）。
+  FutureOr<_Out> call(int handle, String kind, Object? args, Object? result, Future<Object?> Function(Object?)? next) {
+    if (_broken) throw JsOverrun(name);
+    final id = _nextCall++;
+    final a = _encode(args);
+    final r = kind == 'after' ? _encode(result) : null;
+    final c = _done[id] = Completer<_Out>();
+    c.future.ignore(); // 同步给出结果或抛错时没人等它
+    if (next != null) _nexts[id] = next;
+    final ret = _slice(() => _callFn.invoke([id, handle, kind, a, r]) as String, drainIf: (r) => r.isEmpty);
+    if (_broken) throw JsOverrun(name);
+    if (ret == null) return c.future;
+    if (ret.isNotEmpty) {
+      _done.remove(id);
+      _nexts.remove(id);
+      final m = jsonDecode(ret) as Map<String, dynamic>;
+      if (m['ok'] != true) throw StateError('${m['value']}');
+      return (value: _decode(m['value']), deps: m['deps'] as Map<String, dynamic>?);
+    }
+    return c.future;
+  }
+
+  /// 跑一段同步执行：[body]、跑完 Promise 任务、有任务跑过就把 outbox 分发出去。
+  /// 超过时限就整个引擎作废（[_broken]），返回 null。
+  T? _slice<T>(T Function() body, {bool Function(T ret)? drainIf}) {
+    if (_broken) return null;
+    final sw = Stopwatch()..start();
+    Object? error;
+    T? ret;
+    var ran = 0;
+    try {
+      ret = body();
+      ran = js.executePendingJobs();
+    } on Object catch (e) {
+      error = e;
+    }
+    final limit = sliceLimit;
+    // QuickJS 的时限按整毫秒、到点后再过一点才中断，所以给它少设 1 ms，被中断也算超时。
+    if (limit != null && (sw.elapsed >= limit || '$error'.contains('interrupted'))) {
+      _broken = true;
+      _failAll(JsOverrun(name));
+      return null;
+    }
+    if (error != null) {
+      _failAll(error);
+      return null;
+    }
+    if (ran > 0 || drainIf == null || drainIf(ret as T)) _dispatch();
+    return ret;
+  }
+
+  void _dispatch() {
+    final out = _drainFn.invoke(const []) as String;
+    if (out == '[]') return;
+    for (final m in (jsonDecode(out) as List<dynamic>).cast<Map<String, dynamic>>()) {
       final id = m['call'] as int;
       switch (m['t']) {
         case 'next':
-          final next = nexts[id];
+          final next = _nexts[id];
           if (next == null) continue;
-          next(decode(m['args'])).then(
-            (v) {
-              js.evaluate('__next($id, true, ${jsonEncode(encode(v))})');
-              pump();
-            },
-            onError: (Object e) {
-              js.evaluate('__next($id, false, ${jsonEncode('$e')})');
-              pump();
-            },
+          next(_decode(m['args'])).then(
+            (v) => _slice(() => _nextFn.invoke([id, true, _encode(v)])),
+            onError: (Object e) => _slice(() => _nextFn.invoke([id, false, '$e'])),
           );
         case 'done':
-          nexts.remove(id);
-          final c = done.remove(id);
+          _nexts.remove(id);
+          final c = _done.remove(id);
           if (m['ok'] == true) {
-            c?.complete(decode(m['value']));
+            c?.complete((value: _decode(m['value']), deps: m['deps'] as Map<String, dynamic>?));
           } else {
             c?.completeError(StateError('${m['value']}'));
           }
@@ -431,136 +672,66 @@ class _Rt {
     }
   }
 
-  Future<Object?> call(int handle, String kind, Object? args, Object? result, Future<Object?> Function(Object?)? next) {
-    final id = nextCall++;
-    final c = Completer<Object?>();
-    done[id] = c;
-    if (next != null) nexts[id] = next;
-    final a = jsonEncode(encode(args));
-    final r = kind == 'after' ? jsonEncode(encode(result)) : 'null';
-    final e = js.evaluate('__call($id, $handle, ${jsonEncode(kind)}, $a, $r)');
-    if (e.isError) {
-      done.remove(id);
-      nexts.remove(id);
-      return Future.error(StateError(e.stringResult));
+  void _failAll(Object error) {
+    final calls = [..._done.values];
+    _done.clear();
+    _nexts.clear();
+    for (final c in calls) {
+      c.completeError(error);
     }
-    pump();
-    return c.future;
+  }
+
+  void dispose() {
+    _failAll(StateError('$name 已停用'));
+    for (final f in [_callFn, _nextFn, _drainFn]) {
+      f.destroy();
+    }
+    js.dispose();
   }
 }
 
-void _work(SendPort reply) {
+void _work((SendPort, Uint8List) init) {
+  final (reply, prelude) = init;
   final inbox = ReceivePort();
   reply.send(inbox.sendPort);
   final rts = <int, _Rt>{};
   final nextResults = <int, Completer<Object?>>{};
-  Uint8List? preludeBytecode;
-
-  (Uint8List, String) load(int key, String? source, Uint8List? bytecode) {
-    final js = QuickJsRuntime2(autoExecutePendingJobs: false, timeout: 5000);
-    preludeBytecode ??= js.compile(_prelude, 'sdk.js');
-    final p = js.evaluateBytecode(preludeBytecode!);
-    if (p.isError) throw StateError('sdk.js：${p.stringResult}');
-    final code = bytecode ?? js.compile(source!, 'plugin.js');
-    final r = js.evaluateBytecode(code);
-    if (r.isError) {
-      js.dispose();
-      throw StateError('plugin.js：${r.stringResult}');
-    }
-    js.executePendingJobs();
-    rts[key]?.js.dispose();
-    rts[key] = _Rt(js);
-    return (code, js.evaluate('__registrations()').stringResult);
-  }
-
-  /// 跑 [layers] 里第 [i] 层起往里的部分。出错的一层当不存在。
-  Future<Object?> chain(
-    List<(int, String)> layers,
-    int i,
-    Object? args,
-    Future<Object?> Function(Object? args) innermost,
-    List<int> failed,
-  ) async {
-    if (i == layers.length) return innermost(args);
-    final (layer, kind) = layers[i];
-    final rt = rts[layer ~/ 1000];
-    final handle = layer % 1000;
-    Future<Object?> inward(Object? a) => chain(layers, i + 1, a, innermost, failed);
-    if (rt == null) return inward(args);
-    switch (kind) {
-      case 'after':
-        final inner = await inward(args);
-        try {
-          return await rt.call(handle, kind, args, inner, null);
-        } on Object {
-          failed.add(layer);
-          return inner;
-        }
-      case 'before':
-        Object? changed;
-        try {
-          changed = await rt.call(handle, kind, args, null, null);
-        } on Object {
-          failed.add(layer);
-          changed = args;
-        }
-        return inward(changed);
-      default:
-        Future<Object?>? reached;
-        Object? reachedArgs;
-        Future<Object?> next(Object? a) => reached ??= inward(reachedArgs = a);
-        try {
-          return await rt.call(handle, kind, args, null, next);
-        } on Object {
-          failed.add(layer);
-          return reached != null ? await reached! : inward(reachedArgs ?? args);
-        }
-    }
-  }
 
   inbox.listen((message) async {
-    switch (message) {
-      case ('load', final int id, final int key, final String? source, final Uint8List? bytecode):
+    final (int id, Object body) = message as (int, Object);
+    switch (body) {
+      case ('load', final int key, final Uint8List code):
         try {
-          reply.send(('reply', id, load(key, source, bytecode)));
+          rts.remove(key)?.dispose();
+          // 后台时限 2 秒（服务的默认时限）；卡住时 QuickJS 自己中断，isolate 不用杀。
+          final rt = rts[key] = _Rt.load(prelude, code, timeoutMs: 2000, intern: true, name: 'plugin$key');
+          reply.send(('reply', id, rt.registrations));
         } on Object catch (e) {
           reply.send(('error', id, '$e'));
         }
-      case ('unload', _, final int key, _, _):
-        rts.remove(key)?.js.dispose();
-      case ('nextResult', final int id, final bool ok, final Object? value):
+      case ('unload', final int key):
+        rts.remove(key)?.dispose();
+      case ('nextResult', final bool ok, final Object? value):
         final c = nextResults.remove(id);
         if (ok) {
           c?.complete(value);
         } else {
           c?.completeError(StateError('$value'));
         }
-      case (
-        final String mode,
-        final int id,
-        final List<(int, String)> layers,
-        final Object? args,
-        final Object? result,
-      ):
-        final failed = <int>[];
+      case ('call', final int key, final int handle, final String kind, final Object? args, final Object? result):
+        final rt = rts[key];
+        if (rt == null) {
+          reply.send(('error', id, '插件没有载入'));
+          return;
+        }
         try {
-          Object? out;
-          switch (mode) {
-            case 'after1':
-              out = await chain(layers, 0, args, (_) async => result, failed);
-            case 'before1':
-              Object? last;
-              await chain(layers, 0, args, (a) async => last = a, failed);
-              out = last;
-            default:
-              out = await chain(layers, 0, args, (a) {
-                final c = Completer<Object?>();
-                nextResults[id] = c;
-                reply.send(('next', id, a));
-                return c.future;
-              }, failed);
-          }
-          reply.send(('reply', id, (out, failed)));
+          final out = await rt.call(handle, kind, args, result, (a) {
+            final c = Completer<Object?>();
+            nextResults[id] = c;
+            reply.send(('next', id, a));
+            return c.future;
+          });
+          reply.send(('reply', id, (out.value, out.deps)));
         } on Object catch (e) {
           reply.send(('error', id, '$e'));
         }

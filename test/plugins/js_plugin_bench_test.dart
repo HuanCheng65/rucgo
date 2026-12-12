@@ -1,4 +1,4 @@
-// 量 JS 插件跨 isolate 拦截的耗时。跑法：
+// 量 JS 插件的耗时。跑法：
 // LD_LIBRARY_PATH=packages/flutter_qjs_next/build-test flutter test test/plugins/js_plugin_bench_test.dart
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/campus/directory.dart';
@@ -36,15 +36,16 @@ final _echoJs = JsCodec<String, String>(
   decodeResult: (j, _) => j! as String,
 );
 final _codecs = {'bench.echo@1': _echoJs};
+final _promptCodecs = {'agent.prompt.session@1': agentPromptSessionJs, 'agent.prompt.turn@1': agentPromptTurnJs};
 
-Future<String> _measure(String label, Future<void> Function() body, {int warm = 50, int n = 1000}) async {
+Future<String> _measure(String label, Future<void> Function(int i) body, {int warm = 200, int n = 2000}) async {
   for (var i = 0; i < warm; i++) {
-    await body();
+    await body(-i - 1);
   }
   final us = <int>[];
   for (var i = 0; i < n; i++) {
     final sw = Stopwatch()..start();
-    await body();
+    await body(i);
     us.add(sw.elapsedMicroseconds);
   }
   us.sort();
@@ -64,134 +65,104 @@ after('agent.prompt.session@1', (p) => {
 after('agent.prompt.turn@1', (turn) => [...turn, { id: 'meeting', text: '<plugin_context>\n每周五 19:00 有组会\n</plugin_context>' }]);
 ''';
 
+Future<Kernel> _echoKernel(JsHost host, List<String> sources) async {
+  final k = Kernel();
+  await k.install(_Base());
+  for (var i = 0; i < sources.length; i++) {
+    await k.install(JsPlugin(id: 'js$i', source: sources[i], codecs: _codecs, host: host));
+  }
+  return k;
+}
+
 void main() {
-  test('跨 isolate 拦截耗时', () async {
+  test('JS 插件耗时', () async {
     final results = <String>[];
     final host = JsHost();
 
     final k0 = Kernel();
     await k0.install(_Base());
-    results.add(await _measure('无插件                 echo', () => k0.call(_echo, 'a')));
+    results.add(await _measure('无插件                       echo', (i) => k0.call(_echo, '$i')));
 
     final k1 = Kernel();
     await k1.install(_Base());
     await k1.install(_DartBang());
-    results.add(await _measure('Dart 插件一层          echo', () async => expect(await k1.call(_echo, 'a'), 'xa!')));
+    results.add(await _measure('Dart after 一层              echo', (i) => k1.call(_echo, '$i')));
 
-    // 懒启动：装第一个插件时才起 isolate。
-    expect(host.running, isFalse);
-    final k2 = Kernel();
-    await k2.install(_Base());
-    final wrap = JsPlugin(
-      id: 'js.wrap',
-      source: "intercept('bench.echo@1', async (a, next) => (await next(a)) + '!')",
-      codecs: _codecs,
-      host: host,
-    );
-    await k2.install(wrap);
-    results.add('起 isolate ${host.lastStartMicros} µs；第一个插件编译+登记 ${wrap.startupMicros} µs');
-    results.add(await _measure('JS intercept 一层      echo', () async => expect(await k2.call(_echo, 'a'), 'xa!')));
-    await k2.uninstall('js.wrap');
+    final k2 = await _echoKernel(host, ["after('bench.echo@1', r => r + '!')"]);
+    results.add(await _measure('JS after 一层（每次不同参数）echo', (i) => k2.call(_echo, '$i')));
+    results.add(await _measure('JS after 一层（记住，命中）  echo', (i) => k2.call(_echo, 'a')));
 
-    final k3 = Kernel();
-    await k3.install(_Base());
-    await k3.install(
-      JsPlugin(id: 'js.after', source: "after('bench.echo@1', r => r + '!')", codecs: _codecs, host: host),
-    );
-    results.add(await _measure('JS after 一层          echo', () async => expect(await k3.call(_echo, 'a'), 'xa!')));
+    final k3 = await _echoKernel(host, ["intercept('bench.echo@1', async (a, next) => (await next(a)) + '!')"]);
+    results.add(await _measure('JS intercept 一层            echo', (i) => k3.call(_echo, '$i')));
 
-    final k4 = Kernel();
-    await k4.install(_Base());
-    for (final c in ['1', '2', '3']) {
-      await k4.install(
-        JsPlugin(id: 'js.a$c', source: "after('bench.echo@1', r => r + '$c')", codecs: _codecs, host: host),
-      );
-    }
-    results.add(await _measure('JS after 三个插件连着  echo', () async => expect(await k4.call(_echo, 'a'), 'xa321')));
+    final k4 = await _echoKernel(host, [
+      for (final c in ['1', '2', '3']) "after('bench.echo@1', r => r + '$c')",
+    ]);
+    results.add(await _measure('JS after 三层（不同参数）    echo', (i) => k4.call(_echo, '$i')));
 
-    final k5 = Kernel();
-    await k5.install(_Base());
-    for (final c in ['1', '2', '3']) {
-      await k5.install(
-        JsPlugin(
-          id: 'js.i$c',
-          source: "intercept('bench.echo@1', async (a, next) => (await next(a)) + '$c')",
-          codecs: _codecs,
-          host: host,
-        ),
-      );
-    }
-    results.add(await _measure('JS intercept 三个连着  echo', () async => expect(await k5.call(_echo, 'a'), 'xa321')));
-
-    // Remi 组提示：系统提示按会话算一次，每问只跑 turn。
+    // Remi 组提示
     final k6 = Kernel();
     await k6.install(BasePromptPlugin());
     final store = InMemoryMemoryStore();
     await store.save(text: '约研讨间常和 2023000001 一起', now: DateTime(2026, 12, 1));
     await k6.install(MemoryPlugin(store: store, log: MemoryChatStore()));
-    final input = PromptInput(directory: SiteDirectory(const []), now: DateTime(2026, 12, 12, 9));
-    results.add(await _measure('Dart 记忆  session（不缓存）', () => k6.call(agentPromptSession, input), n: 300));
-    final style = JsPlugin(
-      id: 'js.style',
-      source: _style,
-      codecs: {'agent.prompt.session@1': agentPromptSessionJs, 'agent.prompt.turn@1': agentPromptTurnJs},
-      host: host,
-    );
+    final style = JsPlugin(id: 'js.style', source: _style, codecs: _promptCodecs, host: host);
     await k6.install(style);
+    results.add('载入一个 JS 插件（编译+建引擎+登记）${style.startupMicros} µs');
+    final input = PromptInput(directory: SiteDirectory(const []), now: DateTime(2026, 12, 12, 9));
     final parts = await k6.call(agentPromptSession, input);
     expect(parts.systemText, contains('<style>'));
     expect(parts.tools.map((t) => t.name), contains('memory_save'));
     expect((await k6.call(agentPromptTurn, input)).map((t) => t.id), ['meeting', 'memory']);
     results.add('系统提示约 ${(parts.systemText.length / 1000).toStringAsFixed(1)} 千字');
-    results.add(await _measure('Dart 记忆 + JS 风格 session（不缓存）', () => k6.call(agentPromptSession, input), n: 300));
-    final cache = PromptCache();
-    results.add(await _measure('Dart 记忆 + JS 风格 session（按会话缓存）', () => cache.session(k6, input), n: 300));
-    results.add(await _measure('Dart 记忆 + JS 风格 turn（每问）', () => k6.call(agentPromptTurn, input), n: 300));
-
-    // 字节码：引擎收掉后再用，按字节码重载全部插件。
-    final idle = JsHost(idle: const Duration(milliseconds: 50));
-    final k7 = Kernel();
-    await k7.install(_Base());
-    final p7 = JsPlugin(
-      id: 'js.cold',
-      source: _style + "after('bench.echo@1', r => r + '!')",
-      codecs: {
-        'bench.echo@1': _echoJs,
-        'agent.prompt.session@1': agentPromptSessionJs,
-        'agent.prompt.turn@1': agentPromptTurnJs,
-      },
-      host: idle,
-    );
-    await k7.install(p7);
-    results.add('从源码载入（编译+登记） ${p7.startupMicros} µs');
-    await Future<void>.delayed(const Duration(milliseconds: 120));
-    expect(idle.running, isFalse, reason: '空闲后应收掉');
-    final sw0 = Stopwatch()..start();
-    expect(await k7.call(_echo, 'a'), 'xa!');
-    results.add('空闲收掉后第一次调用（起 isolate+按字节码重载） ${sw0.elapsedMicroseconds} µs，其中起+重载 ${idle.lastStartMicros} µs');
-    expect(idle.starts, 2);
-    idle.dispose();
-
-    // 死循环：超时当这一层不存在，杀掉 isolate，下一次重新起。
-    final loopHost = JsHost();
-    final k8 = Kernel();
-    await k8.install(_Base());
-    await k8.install(
-      JsPlugin(
-        id: 'js.loop',
-        source: "intercept('bench.echo@1', async (a, next) => { if (a === 'loop') { while (true) {} } return (await next(a)) + '!'; })",
-        codecs: _codecs,
-        host: loopHost,
+    results.add(await _measure('JS 改系统提示（记住，命中）  session', (_) => k6.call(agentPromptSession, input), n: 500));
+    results.add(
+      await _measure(
+        'JS 加一段（每问，时间都不同）turn',
+        (i) => k6.call(
+          agentPromptTurn,
+          PromptInput(
+            directory: input.directory,
+            now: input.now.add(Duration(minutes: i)),
+          ),
+        ),
+        n: 500,
       ),
     );
+
+    final k7 = Kernel();
+    await k7.install(BasePromptPlugin());
+    await k7.install(
+      JsPlugin(
+        id: 'js.impure',
+        source: _style.replaceFirst('(p) => {', '(p) => { Date.now();'),
+        codecs: _promptCodecs,
+        host: host,
+      ),
+    );
+    results.add(await _measure('JS 改系统提示（不记，8 千字进出）session', (_) => k7.call(agentPromptSession, input), n: 300));
+
+    // 慢插件：本线程超时 → 挪到后台
+    final slow = JsPlugin(
+      id: 'js.slow',
+      source: "after('bench.echo@1', (r, a) => { if (a === 'spin') { while (true) {} } return r + '!'; })",
+      codecs: _codecs,
+      host: host,
+    );
+    final k8 = Kernel();
+    await k8.install(_Base());
+    await k8.install(slow);
     final sw = Stopwatch()..start();
-    expect(await k8.call(_echo, 'loop'), 'xloop');
-    results.add('JS 死循环：${sw.elapsedMilliseconds} ms 后放行，结果照常');
-    expect(loopHost.running, isFalse);
-    final again = Stopwatch()..start();
-    expect(await k8.call(_echo, 'a'), 'xa!');
-    results.add('死循环后再调用：重启 ${again.elapsedMilliseconds} ms');
-    loopHost.dispose();
+    expect(await k8.call(_echo, 'spin'), 'xspin');
+    results.add('本线程死循环：${sw.elapsedMicroseconds} µs 后中断，这一次当不存在；之后挪到后台');
+    expect(slow.slow, isTrue);
+    results.add(
+      await _measure('挪到后台后  after 一层       echo', (i) async => expect(await k8.call(_echo, '$i'), 'x$i!'), n: 500),
+    );
+    final sw2 = Stopwatch()..start();
+    expect(await k8.call(_echo, 'spin'), 'xspin');
+    results.add('后台死循环：${sw2.elapsedMilliseconds} ms 后放行，结果照常');
+    expect(await k8.call(_echo, 'b'), 'xb!');
     host.dispose();
 
     // ignore: avoid_print
