@@ -313,6 +313,7 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
   final images = c.read(imageInputStoreProvider).support(llm);
   final box = ToolBox(
     tools,
+    deferred: deferredTools(),
     authorizer: authorizer,
     codeRuntime: loadCodeRuntime,
     context: ToolContext(

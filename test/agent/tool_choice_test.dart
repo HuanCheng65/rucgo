@@ -12,6 +12,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/chat.dart';
+import 'package:rucgo/agent/code_mode.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/prompt.dart';
 import 'package:rucgo/agent/sse.dart';
@@ -120,12 +121,12 @@ final _fillMissingChoice = [
 final List<_Case> _cases = [
   // 第 2 期补的只读工具：说法对上该调的那个。
   (say: '这学期期末都有哪些考试', expect: {'day_overview'}, before: const [], args: (a) => a['include'] is List && (a['include'] as List).join() == 'exams'),
-  (say: '我还差多少学分毕业', expect: {'degree_progress'}, before: const [], args: null),
+  (say: '我还差多少学分毕业', expect: {'find_tools'}, before: const [], args: null),
   (say: '下学期有没有开机器学习这门课', expect: {'course_search'}, before: const [], args: (a) => '${a['query']}'.contains('机器学习')),
-  (say: '学费交清了吗', expect: {'finance_overview'}, before: const [], args: null),
-  (say: '奖学金发下来没有', expect: {'finance_overview'}, before: const [], args: null),
+  (say: '学费交清了吗', expect: {'find_tools'}, before: const [], args: null),
+  (say: '奖学金发下来没有', expect: {'find_tools'}, before: const [], args: null),
   (say: '上个月在食堂花了多少钱', expect: {'card_overview'}, before: const [], args: (a) => a['month'] == '2026-10'),
-  (say: '现在哪个食堂人少', expect: {'crowd_now'}, before: const [], args: null),
+  (say: '现在哪个食堂人少', expect: {'find_tools'}, before: const [], args: null),
   // space_book：参数齐了直接约，不再确认。
   (say: '帮我约 B301，明天下午两点到四点', expect: {'space_book'}, before: _spaces, args: null),
   (say: '就约第一个，14:00 到 15:00', expect: {'space_book'}, before: _spaces, args: null),
@@ -184,7 +185,12 @@ void main() {
   final base = env['RUCGO_LLM_BASE_URL'], key = env['RUCGO_LLM_KEY'], model = env['RUCGO_LLM_MODEL'];
   final skip = base == null || key == null || model == null ? '没给 RUCGO_LLM_* 环境变量，不连模型服务' : null;
   final client = skip == null ? LlmClient(LlmConfig(baseUrl: base!, apiKey: key!, model: model!)) : null;
-  final tools = [for (final t in assistantTools(memory: true, directory: testDirectory)) t.spec];
+  // 与 App 里的 ToolBox 一样：常驻工具 + run_code + find_tools（长尾工具不在列表里）。
+  final tools = [
+    for (final t in assistantTools(memory: true, directory: testDirectory)) t.spec,
+    runCodeSpec(deferred: true),
+    findToolsSpec([for (final t in deferredTools()) t.name]),
+  ];
 
   Future<void> check(_Case c, List<ChatMessage> messages) async {
     TurnEnd? end;

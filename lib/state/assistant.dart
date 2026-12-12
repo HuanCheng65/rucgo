@@ -1699,19 +1699,21 @@ class AssistantChat extends Notifier<ChatState> {
     }
     final model = ref.read(chatModelFactoryProvider)(config);
     final directory = await ref.read(siteDirectoryProvider.future);
-    // 用户接进来的外部服务（MCP）的工具，排在内置工具后面。自动任务的对话不带。
+    // 用户接进来的外部服务（MCP）的工具，与长尾工具一起不进工具列表，排在长尾后面
+    // （find_tools 找、run_code 调）。自动任务的对话不带。
     final external = task == null ? await _externalTools() : const <AgentTool>[];
     // 用户发来的学校网址可以读（campus_read 只读对话里出现过的网址）。
     if (answering == null) _campus.allowFromText(question);
     final (:system, :tools) = task == null
         ? (
             system: ChatMessage.system(systemPrompt(memory: settings.memory, features: features)),
-            tools: [...assistantTools(memory: settings.memory, directory: directory), ...external],
+            tools: assistantTools(memory: settings.memory, directory: directory),
           )
         : taskPrompt(directory);
     final images = ref.read(imageInputStoreProvider).support(config);
     final box = _box = ToolBox(
       tools,
+      deferred: [...deferredTools(), ...external],
       authorizer: authorizer,
       codeRuntime: loadCodeRuntime,
       context: ToolContext(
