@@ -41,22 +41,28 @@ import 'package:rucgo/systems/undergraduate/free_rooms.dart';
 import 'fake_data.dart';
 
 /// 一个用例：用户的话，要调到的工具（其中任一个、且没出错算找到），[resident] 为真时是常
-/// 驻工具就能办的，看它会不会多绕 find_tools / run_code。
-typedef _Case = ({String id, String say, Set<String> want, bool resident});
+/// 驻工具就能办的，看它会不会多绕 find_tools / run_code。[answer] 是回答里必须出现的字
+/// （要在代码里筛选、合并才答得对的问法用它核对）。
+typedef _Case = ({String id, String say, Set<String> want, bool resident, List<String> answer});
 
 const List<_Case> _cases = [
-  (id: 'crowd', say: '现在哪个食堂人少', want: {'crowd_now'}, resident: false),
-  (id: 'gym', say: '世纪馆健身房现在人多吗', want: {'crowd_now'}, resident: false),
-  (id: 'credits', say: '我还差多少学分毕业', want: {'degree_progress'}, resident: false),
-  (id: 'fee', say: '学费交清了吗', want: {'finance_overview'}, resident: false),
-  (id: 'payout', say: '这学期发了哪些奖助学金，一共多少钱', want: {'finance_overview'}, resident: false),
-  (id: 'rooms', say: '公共教学一楼第二大节有空教室吗', want: {'classroom_free'}, resident: false),
-  (id: 'lecture', say: '最近有什么能拿素拓分的讲座', want: {'activity_search'}, resident: false),
-  (id: 'score', say: '我素拓积分现在多少了', want: {'activity_search'}, resident: false),
-  (id: 'save', say: '记一下，立德楼是我的实验室', want: {'place_save'}, resident: false),
-  (id: 'combo', say: '食堂哪个人少？顺便看下我学费交了没', want: {'crowd_now', 'finance_overview'}, resident: false),
-  (id: 'weather', say: '今天天气怎么样', want: {'weather'}, resident: true),
-  (id: 'place', say: '明德堂在哪', want: {'place_search'}, resident: true),
+  (id: 'crowd', say: '现在哪个食堂人少', want: {'crowd_now'}, resident: false, answer: []),
+  (id: 'gym', say: '世纪馆健身房现在人多吗', want: {'crowd_now'}, resident: false, answer: []),
+  (id: 'credits', say: '我还差多少学分毕业', want: {'degree_progress'}, resident: false, answer: []),
+  (id: 'fee', say: '学费交清了吗', want: {'finance_overview'}, resident: false, answer: []),
+  (id: 'payout', say: '这学期发了哪些奖助学金，一共多少钱', want: {'finance_overview'}, resident: false, answer: []),
+  (id: 'rooms', say: '公共教学一楼第二大节有空教室吗', want: {'classroom_free'}, resident: false, answer: []),
+  (id: 'lecture', say: '最近有什么能拿素拓分的讲座', want: {'activity_search'}, resident: false, answer: []),
+  (id: 'score', say: '我素拓积分现在多少了', want: {'activity_search'}, resident: false, answer: []),
+  (id: 'save', say: '记一下，立德楼是我的实验室', want: {'place_save'}, resident: false, answer: []),
+  (id: 'combo', say: '食堂哪个人少？顺便看下我学费交了没', want: {'crowd_now', 'finance_overview'}, resident: false, answer: []),
+  // 要在代码里筛选、合并的：看模型用不用 returns 里的字段、用得对不对。
+  (id: 'topmonth', say: '今年哪个月奖助学金和劳务费到账最多？到账多少', want: {'finance_overview'}, resident: false, answer: ['9', '8000']),
+  (id: 'owedyears', say: '哪几年的学费现在还欠着，各欠多少？以后才要交的不算', want: {'finance_overview'}, resident: false, answer: ['2026', '2000']),
+  (id: 'roomsloop', say: '今天公共教学一楼第一到第四大节，每一节各有几间空教室', want: {'classroom_free'}, resident: false, answer: ['第四']),
+  (id: 'labcategory', say: '我还有哪几类学分没修够，各差多少', want: {'degree_progress'}, resident: false, answer: ['专业必修', '3']),
+  (id: 'weather', say: '今天天气怎么样', want: {'weather'}, resident: true, answer: []),
+  (id: 'place', say: '明德堂在哪', want: {'place_search'}, resident: true, answer: []),
 ];
 
 final _activity = ActivitySummary(
@@ -106,6 +112,9 @@ FakeData _data() => FakeData(
             Payout(year: 2026, month: 11, category: '助学金', project: '(奖助金)国家助学金（5811）', summary: '', gross: 60000, tax: 0, deduction: 0, net: 60000, recordedOn: DateTime(2026, 11, 20)),
             Payout(year: 2026, month: 11, category: '劳务费', project: '劳务费某项目', summary: '', gross: 100000, tax: 2000, deduction: 0, net: 98000, recordedOn: DateTime(2026, 11, 25)),
           ]),
+          PayoutMonth(2026, 10, [
+            Payout(year: 2026, month: 10, category: '劳务费', project: '助研津贴', summary: '', gross: 50000, tax: 0, deduction: 0, net: 50000, recordedOn: DateTime(2026, 10, 15)),
+          ]),
           PayoutMonth(2026, 9, [
             Payout(year: 2026, month: 9, category: '奖学金', project: '(奖助金)学业奖学金（5811）', summary: '', gross: 800000, tax: 0, deduction: 0, net: 800000, recordedOn: DateTime(2026, 9, 28)),
           ]),
@@ -130,12 +139,13 @@ FakeData _data() => FakeData(
         RoomPeriod(name: '第一大节', smallPeriods: '01,02', start: 800, end: 930),
         RoomPeriod(name: '第二大节', smallPeriods: '03,04', start: 1000, end: 1130),
         RoomPeriod(name: '第三大节', smallPeriods: '05,06', start: 1200, end: 1330),
+        RoomPeriod(name: '第四大节', smallPeriods: '07,08', start: 1400, end: 1530),
       ]),
       onVacancies: (d, i) async => const [
         BuildingVacancy(id: 'b', name: '公共教学一楼', campus: '中关村', free: 5, total: 40),
         BuildingVacancy(id: 'c', name: '明德主楼', campus: '中关村', free: 0, total: 30),
       ],
-      onFreeRooms: (d, i, b) async => const [FreeRoom(name: '1101', type: '多媒体教室'), FreeRoom(name: '1102', type: '')],
+      onFreeRooms: (d, i, b) async => [for (var n = 0; n <= i % 4; n++) FreeRoom(name: '11${n + 1}1', type: '')],
     )
       ..onUpcomingActivities = (() async => [_activity])
       ..onJoinedActivities = (() async => const [])
@@ -263,7 +273,8 @@ class _Outcome {
   int get nulls => steps.where((s) => s.name == runCodeName && s.result.contains(':null')).length;
 
   bool get detoured => steps.any((s) => !s.inner && (s.name == findToolsName || s.name == runCodeName || s.name == _useToolName));
-  bool get pass => error == null && found && (!c.resident || !detoured) && answer.toString().trim().isNotEmpty;
+  bool get answered => c.answer.every((w) => answer.toString().contains(w));
+  bool get pass => error == null && found && (!c.resident || !detoured) && answer.toString().trim().isNotEmpty && answered;
 
   Map<String, Object?> toJson() => {
         'case': c.id,
@@ -271,6 +282,7 @@ class _Outcome {
         'round': round,
         'pass': pass,
         'found': found,
+        'answered': answered,
         'detoured': detoured,
         'nulls': nulls,
         'requests': requests,
@@ -311,7 +323,7 @@ Future<_Outcome> _run(LlmClient client, _Case c, String mode, int round) async {
             args: call.arguments,
             ok: run.failure == null,
             inner: callId.contains('~'),
-            result: run.content.length > 1500 ? '${run.content.substring(0, 1500)}…' : run.content,
+            result: run.content.length > 8000 ? '${run.content.substring(0, 8000)}…' : run.content,
           ));
         case AgentCommitted(:final usage?):
           out.requests++;
