@@ -18,6 +18,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../capabilities/platform.dart' show ChannelSmsInbox;
 import 'apps.dart';
 import 'render.dart' show miniIcon;
 import 'studio/project.dart';
@@ -140,6 +141,10 @@ abstract final class UserApps {
     final base = await root();
     final app = byId(id);
     await _write([for (final a in await _entries()) if (a['id'] != id) a]);
+    // 不再为它的短信叫醒后台。
+    try {
+      await ChannelSmsInbox.forPlatform?.unwatch(app?.caller ?? 'app:$id');
+    } catch (_) {}
     final dir = Directory('${base.path}/installed/$id');
     if (await dir.exists()) await dir.delete(recursive: true);
     if (app?.project case final p?) {

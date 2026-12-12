@@ -21,8 +21,12 @@ abstract interface class SmsInbox {
   /// [since] 之后的，按时间新到旧，至多 [limit] 条。
   Future<List<SmsMessage>> list({DateTime? since, required int limit});
 
-  /// 新短信含这些词之一时叫醒后台跑迷你应用（见 lib/background/worker.dart 的 miniapp-sms）。
-  Future<void> watch(List<String> keywords);
+  /// [app] 关心这些词：新短信含任一应用的任一词时叫醒后台跑迷你应用（见 lib/background/worker.dart
+  /// 的 miniapp-sms）。每个应用一份，后登记的替换同一应用先前的。
+  Future<void> watch(String app, List<String> keywords);
+
+  /// 应用删掉了，不再为它叫醒。
+  Future<void> unwatch(String app);
 }
 
 List<Capability> smsCapabilities(SmsInbox? inbox) => [
@@ -43,7 +47,7 @@ List<Capability> smsCapabilities(SmsInbox? inbox) => [
           final limit = (a.maybe<num>('limit') ?? 50).toInt().clamp(1, 200);
           final words = [for (final w in a.maybe<List<Object?>>('contains') ?? const []) '$w'];
           // 应用按关键词读短信，就是在等这类短信：以后新到的也叫醒它。
-          if (words.isNotEmpty) await inbox.watch(words);
+          if (words.isNotEmpty) await inbox.watch(caller.id, words);
           // 先多取一些再在本机筛，免得关键词筛完不够数。
           final all = await inbox.list(since: since, limit: words.isEmpty ? limit : 500);
           final hit = words.isEmpty ? all : all.where((m) => words.any(m.body.contains));

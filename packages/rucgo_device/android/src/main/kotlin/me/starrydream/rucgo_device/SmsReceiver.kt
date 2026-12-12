@@ -40,14 +40,21 @@ class SmsReceiver : BroadcastReceiver() {
         private const val DART_TASK_KEY = "dev.fluttercommunity.workmanager.DART_TASK"
         private const val DELAY_SECONDS = 5L
         private const val PREFS = "rucgo_device"
-        private const val KEY = "sms_keywords"
+        // 每个应用一个键：sms_keywords:<应用编号>。早先所有应用共用的 sms_keywords 一并清掉。
+        private const val PREFIX = "sms_keywords:"
+        private const val LEGACY = "sms_keywords"
 
-        fun setKeywords(context: Context, keywords: List<String>) {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .putStringSet(KEY, keywords.filter { it.isNotBlank() }.toSet()).apply()
+        fun setKeywords(context: Context, app: String, keywords: List<String>) {
+            val words = keywords.filter { it.isNotBlank() }.toSet()
+            val edit = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(LEGACY)
+            if (words.isEmpty()) edit.remove(PREFIX + app) else edit.putStringSet(PREFIX + app, words)
+            edit.apply()
         }
 
         private fun keywords(context: Context): Set<String> =
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet(KEY, emptySet()) ?: emptySet()
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).all
+                .filterKeys { it.startsWith(PREFIX) }
+                .values.flatMap { (it as? Set<*>)?.filterIsInstance<String>() ?: emptyList() }
+                .toSet()
     }
 }
