@@ -32,11 +32,12 @@ const codeResultLimit = 20000;
 ToolSpec runCodeSpec({required bool deferred}) => ToolSpec(
       name: runCodeName,
       description: '写一段 JavaScript 来调用工具：要连着查好几样、按条件筛选或统计、对一批数据逐个处理时用；'
-          '只查一样、直接调用工具就够的，不要用它。'
-          '${deferred ? '不在工具列表里的工具先用 find_tools 查到说明，再在这里调用。' : ''}'
+          '只调一次工具列表里的工具就够的，直接调用那个工具，不要用它。'
+          '${deferred ? '不在工具列表里的工具（用 find_tools 查到的）只能在这里调用，只调一次也用它。' : ''}'
           '代码是一个 async 函数的函数体：用 `await tools.工具名(参数对象)` 调用，参数与直接调用这个工具时一样，'
           '得到的是那个工具交回的 JSON（出错时抛出异常，message 是原因）。用 return 交回你要看的结果，'
           '只交回回答要用的部分；console.log 的内容也会交回。没有网络、文件和别的接口。'
+          '不清楚结果有哪些字段时（find_tools 没给 returns），先 return 原样结果看一眼，再写处理的代码，不要猜字段名。'
           '会办理的工具在代码里照样要经过用户授权。',
       parameters: {
         'type': 'object',
@@ -205,9 +206,10 @@ Object findTools(List<ToolSpec> tools, String? query, {int limit = 8}) {
   }
   return {
     'tools': [
-      for (final (t, _) in ranked.take(limit)) {'name': t.name, 'description': t.description, 'parameters': t.parameters},
+      for (final (t, _) in ranked.take(limit))
+        {'name': t.name, 'description': t.description, 'parameters': t.parameters, 'returns': ?t.returns},
     ],
-    'next': '在 run_code 里用 await tools.名字(参数) 调用。',
+    'next': '在 run_code 里用 await tools.名字(参数) 调用，结果的结构见 returns；没有 returns 的，先 return 原样结果看一眼再处理。',
   };
 }
 

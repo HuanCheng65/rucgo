@@ -65,7 +65,11 @@ abstract class AgentTool {
   /// 模型的参数与历史不改。默认原样；有默认值、有几种写法的参数（学期）由工具自己换。
   Future<Map<String, Object?>> normalize(ToolArgs args, ToolContext context) async => args.raw;
 
-  ToolSpec get spec => ToolSpec(name: name, description: description, parameters: parameters);
+  /// 返回结构，TypeScript 写法（字段后加 ? 表示可能没有），给不在工具列表里、要在
+  /// run_code 里调用的工具写：模型写代码时还没见过结果，靠它知道有哪些字段。
+  String? get returns => null;
+
+  ToolSpec get spec => ToolSpec(name: name, description: description, parameters: parameters, returns: returns);
 }
 
 /// 会办理的工具（预约、取消、提交）：先查实参数（[prepare]），由授权关决定直接办理、

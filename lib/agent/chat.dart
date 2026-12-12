@@ -181,10 +181,14 @@ List<ChatMessage> joinUserRuns(List<ChatMessage> messages) {
 
 /// 发给模型的一个工具的说明。
 class ToolSpec {
-  const ToolSpec({required this.name, required this.description, required this.parameters});
+  const ToolSpec({required this.name, required this.description, required this.parameters, this.returns});
 
   final String name;
   final String description;
+
+  /// 返回结构，TypeScript 写法。不发给模型服务，只由 find_tools 交给模型，让它在
+  /// run_code 里知道结果有哪些字段。
+  final String? returns;
 
   /// 参数的 JSON Schema。
   final Map<String, Object?> parameters;

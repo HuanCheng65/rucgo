@@ -14,6 +14,9 @@ class DegreeProgressTool extends AgentTool {
   String get name => 'degree_progress';
 
   @override
+  String get returns => '{total: {required: string, earned: string, studying: string, remaining: string, remaining_after_this_term: string}, categories: {names: string[], required: string, earned: string, studying: string, remaining: string, earned_courses: string[], studying_courses: string[], open: string[], note?: string}[], note: string}（学分都是字符串）';
+
+  @override
   String get description =>
       '查学分进度与培养方案。问「我还差多少学分」「学分够毕业了吗」「专业课修够了没有」'
       '「培养方案里还有哪些课没修」「下学期该选什么课」时用。'
