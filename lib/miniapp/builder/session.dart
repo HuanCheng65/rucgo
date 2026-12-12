@@ -37,10 +37,13 @@ class BuildThinking extends BuildEvent {
 
 /// 开始一次工具调用。[title] 是给用户看的一行，如「运行 rucgo check」。
 class BuildStepStarted extends BuildEvent {
-  const BuildStepStarted(this.id, this.tool, this.title);
+  const BuildStepStarted(this.id, this.tool, this.title, [this.args = const {}]);
   final String id;
   final String tool;
   final String title;
+
+  /// 模型给的原参数（bash 的 command 等），过程行只看 [title]。
+  final Map<String, Object?> args;
 }
 
 class BuildStepFinished extends BuildEvent {
@@ -205,7 +208,8 @@ class BuildSession {
           case AgentRetrying(:final attempt, :final delay):
             yield BuildRetrying(attempt, delay);
           case StepStarted(:final call):
-            yield BuildStepStarted(call.id, call.name, stepTitle(call.name, _args(call.arguments)));
+            final args = _args(call.arguments);
+            yield BuildStepStarted(call.id, call.name, stepTitle(call.name, args), args ?? const {});
           case StepFinished(:final callId):
             final result = host.results.remove(callId) ?? const BuildToolResult('没有执行。', ok: false);
             if (result.todos case final List<BuildTodo> list) {
