@@ -39,8 +39,10 @@ globalThis.__tscCheck = function (filesJson) {
     directoryExists: function () { return true; },
     getDirectories: function () { return []; },
   };
+  // /sdk 下的 .d.ts 也作根：apps.d.ts 里是别的应用的 declare module 'app:<id>'。
   var roots = Object.keys(files).filter(function (f) {
-    return f.indexOf('/app/') === 0 && /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f);
+    return (f.indexOf('/app/') === 0 && /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f)) ||
+      (f.indexOf('/sdk/') === 0 && /\.d\.ts$/.test(f));
   });
   var started = Date.now();
   var program = ts.createProgram(roots, options, host);

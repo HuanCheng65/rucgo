@@ -11,6 +11,7 @@ import '../../capabilities/registry.dart';
 import '../studio/project.dart';
 import '../studio/sandbox.dart';
 import '../studio/studio.dart';
+import '../studio/app_types.dart';
 import '../studio/types.dart';
 import 'session.dart';
 import 'tools.dart';
@@ -28,13 +29,22 @@ class AppBuilder {
     required CapabilityRegistry registry,
     required ChatModel model,
     required String appId,
+    Map<String, Map<String, Object?>> apps = const {},
     int? window,
     bool withReasoning = true,
   }) async {
-    final sdk = (jsonDecode(await assets.loadString('assets/miniapp/sdk.json')) as Map).cast<String, String>();
+    // 别的应用的对外接口：/sdk/apps.d.ts 给类型检查和模型看，编译时按清单生成引入的那段。
+    final others = {
+      for (final MapEntry(:key, :value) in apps.entries)
+        if (key != appId && value.isNotEmpty) key: value,
+    };
+    final sdk = {
+      ...(jsonDecode(await assets.loadString('assets/miniapp/sdk.json')) as Map).cast<String, String>(),
+      'apps.d.ts': appTypings(others),
+    };
     final docs = {
       'sdk.md': await assets.loadString('assets/miniapp/sdk-index.md'),
-      'capabilities.md': capabilityDocs(registry),
+      'capabilities.md': capabilityDocs(registry, apps: others.keys),
     };
     final types = await TypeChecker.start(
       tsc: await assets.loadString('assets/miniapp/tsc/tsc.js'),
@@ -48,10 +58,14 @@ class AppBuilder {
       project: draft,
       sdk: sdk,
       docs: docs,
+      apps: others,
       types: types,
     );
     final ws = BuildWorkspace(project: project, studio: studio, sdk: sdk, docs: docs);
-    final tools = BuildTools(ws, scopes: {for (final c in registry.all) c.scope})..sync(draft);
+    final tools = BuildTools(ws, scopes: {
+      for (final c in registry.all) c.scope,
+      for (final id in others.keys) 'app:$id',
+    })..sync(draft);
     final system = await assets.loadString('assets/miniapp/builder-prompt.md');
     return AppBuilder._(
       BuildSession(model: model, tools: tools, system: system, window: window, withReasoning: withReasoning),
@@ -70,7 +84,7 @@ class AppBuilder {
 }
 
 /// /docs/capabilities.md：每个能力一行，名字、要声明的权限、后果。由能力表生成，与 App 里实际的一致。
-String capabilityDocs(CapabilityRegistry registry) {
+String capabilityDocs(CapabilityRegistry registry, {Iterable<String> apps = const []}) {
   String level(Consequence c) => switch (c) {
     Consequence.read => '只读',
     Consequence.local => '只改本机',
@@ -90,5 +104,14 @@ String capabilityDocs(CapabilityRegistry registry) {
     '',
     for (final c in list) '- ${c.id}  权限 ${c.scope}  ${level(c.consequence)}  ${c.description}',
     '',
+    if (apps.isNotEmpty) ...[
+      '## 别的应用',
+      '',
+      '这些已安装的应用有对外接口，可以 `import { 名字 } from \'app:<应用编号>\'`，权限写 `app:<应用编号>`。'
+          '各自导出了什么见 /sdk/apps.d.ts。',
+      '',
+      for (final id in [...apps]..sort()) '- app:$id',
+      '',
+    ],
   ].join('\n');
 }

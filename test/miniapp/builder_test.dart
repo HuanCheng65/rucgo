@@ -89,7 +89,7 @@ void main() {
   });
   tearDown(() => tmp.deleteSync(recursive: true));
 
-  Future<(AppBuilder, AppProject)> open(ChatModel model, {int? window}) async {
+  Future<(AppBuilder, AppProject)> open(ChatModel model, {int? window, Map<String, Map<String, Object?>> apps = const {}}) async {
     final project = AppProject(Directory('${tmp.path}/apps/counter'));
     final b = await AppBuilder.open(
       assets: rootBundle,
@@ -97,6 +97,7 @@ void main() {
       registry: registry,
       model: model,
       appId: 'counter',
+      apps: apps,
       window: window,
     );
     addTearDown(b.dispose);
@@ -227,6 +228,57 @@ void main() {
     expect(history[1].content, startsWith('<conversation_summary>\n用户要做电费提醒。'));
     expect(history.length, lessThan(rounds * 2));
     expect(history.last.content, '做完了。');
+  });
+
+  test('引入别的应用：类型检查按它的对外接口查，权限认 app:<id>', () async {
+    final parcels = (jsonDecode(File('assets/miniapp/apps/parcels.manifest.json').readAsStringSync()) as Map)['exports']
+        as Map<String, Object?>;
+    final (b, _) = await open(_Script([]), apps: {'parcels': parcels});
+    final tools = b.session.tools;
+    final typings = await tools.run(BuildTools.bashName, {'command': 'cat /sdk/apps.d.ts'});
+    expect(typings.text, contains("declare module 'app:parcels'"));
+    expect(typings.text, contains('export const waiting: {'));
+    expect(typings.text, contains('station?: string | null;'));
+    expect(typings.text, contains('export const markPicked: (input: string) => Promise<void>;'));
+
+    await tools.run(BuildTools.writeName, {
+      'path': 'app.json',
+      'content': '{"id": "counter", "name": "快递数", "icon": "add", "description": "待取快递数", "scopes": ["app:parcels"]}',
+    });
+    const app = '''
+import { waiting, markPicked } from 'app:parcels';
+import { Page, Section, Row } from 'rucgo/ui';
+
+export default function Home() {
+  const first: number = waiting[0]?.code;
+  markPicked(1);
+  return (
+    <Page title="快递数">
+      <Section>
+        <Row title="待取" value={`\${waiting.length} 件 \${first}`} />
+      </Section>
+    </Page>
+  );
+}
+''';
+    await tools.run(BuildTools.writeName, {'path': 'App.tsx', 'content': app});
+    final bad = await tools.run(BuildTools.bashName, {'command': 'rucgo check'});
+    expect(bad.ok, isFalse);
+    expect(bad.text, contains("Type 'string' is not assignable to type 'number'"));
+    expect(bad.text, contains("'number' is not assignable to parameter of type 'string'"));
+    expect(bad.text, isNot(contains("Cannot find module 'app:parcels'")));
+
+    await tools.run(BuildTools.writeName, {
+      'path': 'App.tsx',
+      'content': app.replaceFirst('const first: number', 'const first').replaceFirst('markPicked(1)', "markPicked('1')"),
+    });
+    final good = await tools.run(BuildTools.bashName, {'command': 'rucgo check'});
+    expect(good.text, isNot(contains('error')));
+    expect(
+      BuildTools.appJsonProblems('{"id": "counter", "name": "快递数", "description": "x", "scopes": ["app:parcels"]}',
+          scopes: tools.scopes),
+      isEmpty,
+    );
   });
 
   test('read 截断后提示用 offset 接着读；只读目录不能写', () async {
