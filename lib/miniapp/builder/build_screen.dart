@@ -1,4 +1,6 @@
-/// 制作页（原型 v6）：上半是应用的实时预览（可切到源码），下半是和写应用的模型的对话。
+/// 制作页（原型 v7「C+」）：顶栏中间切「对话」「预览」，两边都铺满；输入条、正在做的步骤
+/// 两边都在，模型提问时在预览上也能直接回答。对话里每交付一版有一张版本卡，点了在预览里看
+/// 那一版。不做左右滑动切换：应用里有左滑的行，系统返回也是横滑。
 /// 交付后顶栏右边是「添加」（新应用）或「更新」（改已有的）。
 ///
 /// 制作本身在 [BuildJob] 里，离开这一页也接着做；再进来看到的是同一份。
@@ -13,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../design/components.dart';
+import '../../design/menu.dart';
 import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
@@ -23,6 +26,7 @@ import '../app_view.dart';
 import '../apps.dart';
 import 'app_look.dart';
 import 'build_job.dart';
+import 'session.dart' show BuildAsked;
 import 'tools.dart';
 
 class BuildScreen extends ConsumerStatefulWidget {
@@ -66,6 +70,12 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
   final _scroll = ScrollController();
   bool _code = false;
   bool _todosOpen = false;
+
+  /// 在看预览（否则在看对话）。改已有应用、进来不带要求时先看预览。
+  late bool _previewTab = widget.request == null && job.previewBundle != null;
+
+  /// 切到对话以后预览又换过：「预览」上挂一个点。
+  int _seenPreview = 0;
   bool _installing = false;
   String? _runtime;
 
@@ -98,8 +108,29 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
 
   void _changed() {
     if (!mounted) return;
-    setState(() {});
+    setState(() {
+      if (_previewTab) _seenPreview = job.previewSerial;
+    });
     _toEnd();
+  }
+
+  void _tab(bool preview) {
+    if (preview == _previewTab) return;
+    setState(() {
+      _previewTab = preview;
+      if (preview) _seenPreview = job.previewSerial;
+    });
+    if (!preview) _toEnd();
+  }
+
+  Future<void> _showVersion(int? n) async {
+    _tab(true);
+    try {
+      await job.showVersion(n);
+      if (mounted) setState(() => _seenPreview = job.previewSerial);
+    } on Object catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showRucSnackBar('$e');
+    }
   }
 
   void _toEnd() => WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -184,10 +215,10 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final t = context.type;
     final phase = job.phase;
     final canAdd = phase == BuildPhase.ready && !job.running;
     final updating = job.installed != null;
+    final asked = job.running ? null : job.asked;
     return Scaffold(
       backgroundColor: c.background,
       body: RucSystemBars(
@@ -200,18 +231,26 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
                 padding: const EdgeInsets.fromLTRB(Gap.l - 2, Gap.s, Gap.l - 2, Gap.s),
                 child: Row(
                   children: [
-                    RucBarAction(
-                      icon: Icons.arrow_back,
-                      tooltip: '返回',
-                      onPressed: () => Navigator.of(context).maybePop(),
+                    SizedBox(
+                      width: 76,
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: RucBarAction(
+                          icon: Icons.arrow_back,
+                          tooltip: '返回',
+                          onPressed: () => Navigator.of(context).maybePop(),
+                        ),
+                      ),
                     ),
                     Expanded(
-                      child: Text(
-                        job.name,
-                        textAlign: TextAlign.center,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: t.barTitle,
+                      child: Center(
+                        child: _Tabs(
+                          preview: _previewTab,
+                          onChanged: _tab,
+                          // 预览上看不到的事：模型在问、预览换了新的。
+                          chatDot: _previewTab && asked != null,
+                          previewDot: !_previewTab && job.previewSerial > _seenPreview && job.previewBundle != null,
+                        ),
                       ),
                     ),
                     SizedBox(
@@ -235,10 +274,28 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
                   ],
                 ),
               ),
-              _PreviewPane(job: job, runtime: _runtime, code: _code, onCode: (v) => setState(() => _code = v)),
-              Expanded(child: _conversation(context)),
+              Expanded(
+                child: IndexedStack(
+                  index: _previewTab ? 1 : 0,
+                  sizing: StackFit.expand,
+                  children: [
+                    _conversation(context),
+                    _PreviewTab(
+                      job: job,
+                      runtime: _runtime,
+                      code: _code,
+                      onCode: (v) => setState(() => _code = v),
+                      onVersion: (n) => unawaited(_showVersion(n)),
+                    ),
+                  ],
+                ),
+              ),
+              if (_previewTab && asked != null)
+                _AskCard(asked: asked, onPick: _send, onOther: _focus.requestFocus),
               if (job.todos.isNotEmpty && job.todos.any((x) => !x.done))
-                _TodoStrip(todos: job.todos, open: _todosOpen, onTap: () => setState(() => _todosOpen = !_todosOpen)),
+                _TodoStrip(todos: job.todos, open: _todosOpen, onTap: () => setState(() => _todosOpen = !_todosOpen))
+              else if (_previewTab && job.running)
+                _WorkingLine(job: job),
               _Composer(
                 controller: _input,
                 focus: _focus,
@@ -274,6 +331,12 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
               child: switch (item) {
                 BuildSaid(:final text, :final pictures) => _Bubble(text, pictures: pictures),
                 BuildReply(:final text) => Text(text.toString().trim(), style: t.body.copyWith(height: 1.6)),
+                BuildVersion(:final number, :final note) => _VersionCard(
+                  job: job,
+                  number: number,
+                  note: note,
+                  onTap: () => unawaited(_showVersion(number)),
+                ),
                 BuildNote(:final text, :final error) => Text(
                   text,
                   style: t.rowMeta.copyWith(color: error ? c.warning : c.textSecondary),
@@ -317,13 +380,21 @@ bool _shown(BuildItem item) => switch (item) {
 
 // ---- 预览 ----
 
-class _PreviewPane extends StatelessWidget {
-  const _PreviewPane({required this.job, required this.runtime, required this.code, required this.onCode});
+/// 「预览」一页：应用铺满，左上切版本，右上切源码。
+class _PreviewTab extends StatelessWidget {
+  const _PreviewTab({
+    required this.job,
+    required this.runtime,
+    required this.code,
+    required this.onCode,
+    required this.onVersion,
+  });
 
   final BuildJob job;
   final String? runtime;
   final bool code;
   final ValueChanged<bool> onCode;
+  final ValueChanged<int?> onVersion;
 
   @override
   Widget build(BuildContext context) {
@@ -331,12 +402,11 @@ class _PreviewPane extends StatelessWidget {
     final t = context.type;
     final bundle = job.previewBundle;
     final runtime = this.runtime;
-    final height = (MediaQuery.sizeOf(context).height * 0.42).clamp(260.0, 420.0);
     final Widget body;
     if (bundle != null && runtime != null && !code) {
       body = _Preview(key: ValueKey(job.previewSerial), job: job, runtime: runtime, bundle: bundle);
     } else if (bundle != null && code) {
-      body = _Source(files: job.files);
+      body = _Source(key: ValueKey(('code', job.previewSerial)), files: job.files);
     } else {
       body = Center(
         key: ValueKey(job.phase),
@@ -354,46 +424,174 @@ class _PreviewPane extends StatelessWidget {
         },
       );
     }
-    final draft = job.installed != null && job.phase == BuildPhase.ready;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: Gap.l),
-      child: SizedBox(
-        height: height,
-        child: DecoratedBox(
-          position: DecorationPosition.foreground,
-          decoration: ShapeDecoration(
-            shape: RoundedSuperellipseBorder(
-              borderRadius: BorderRadius.circular(Radii.card),
-              side: BorderSide(color: c.border),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (bundle != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.xs),
+            child: Row(
+              children: [
+                _VersionMenu(job: job, onVersion: onVersion),
+                const Spacer(),
+                _SmallToggle(
+                  icon: Icons.code,
+                  tooltip: code ? '看预览' : '看源码',
+                  on: code,
+                  onTap: () => onCode(!code),
+                ),
+              ],
             ),
           ),
-          child: ClipPath(
-            clipper: ShapeBorderClipper(shape: rucShape(Radii.card)),
-            child: Stack(
-              fit: StackFit.expand,
+        Expanded(
+          child: ColoredBox(
+            color: code ? c.surface : c.background,
+            child: RucSwitcher(child: body),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 预览左上：现在看的是哪一版，点开换。
+class _VersionMenu extends StatelessWidget {
+  const _VersionMenu({required this.job, required this.onVersion});
+
+  final BuildJob job;
+  final ValueChanged<int?> onVersion;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    final n = job.previewing;
+    final label = n != null ? '第 $n 版' : (job.versions.isEmpty ? '草稿' : '最新');
+    return RucMenu(
+      semanticLabel: '切换版本',
+      groups: [
+        [
+          RucMenuItem(label: job.versions.isEmpty ? '草稿' : '最新', selected: n == null, onTap: () => onVersion(null)),
+          for (final v in job.versions.reversed)
+            RucMenuItem(
+              label: v.note.isEmpty ? '第 ${v.number} 版' : '第 ${v.number} 版 · ${v.note}',
+              selected: n == v.number,
+              onTap: () => onVersion(v.number),
+            ),
+        ],
+      ],
+      triggerBuilder: (context, toggle) => Material(
+        color: c.surface,
+        shape: const StadiumBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: job.versions.isEmpty ? null : toggle,
+          child: SizedBox(
+            height: 32,
+            child: Padding(
+              padding: const EdgeInsets.only(left: Gap.m, right: Gap.s),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 2,
+                children: [
+                  Text(label, style: t.rowMeta.copyWith(color: c.textSecondary)),
+                  if (job.versions.isNotEmpty) Icon(Icons.expand_more, size: 18, color: c.textSecondary),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 白底小圆钮，开着时反色。
+class _SmallToggle extends StatelessWidget {
+  const _SmallToggle({required this.icon, required this.tooltip, required this.on, required this.onTap});
+
+  final IconData icon;
+  final String tooltip;
+  final bool on;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: on ? c.textPrimary : c.surface,
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox.square(
+            dimension: 32,
+            child: Icon(icon, size: 16, color: on ? c.surface : c.textSecondary),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 顶栏中间「对话」「预览」两段。[chatDot]、[previewDot]：那一边有没看到的新东西。
+class _Tabs extends StatelessWidget {
+  const _Tabs({required this.preview, required this.onChanged, this.chatDot = false, this.previewDot = false});
+
+  final bool preview;
+  final ValueChanged<bool> onChanged;
+  final bool chatDot;
+  final bool previewDot;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    Widget segment(bool isPreview, String label, bool dot) {
+      final on = preview == isPreview;
+      return Semantics(
+        selected: on,
+        button: true,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            if (!on) unawaited(HapticFeedback.selectionClick());
+            onChanged(isPreview);
+          },
+          child: AnimatedContainer(
+            duration: Motion.of(context, Motion.press),
+            height: 36,
+            padding: const EdgeInsets.symmetric(horizontal: Gap.l),
+            decoration: ShapeDecoration(color: on ? c.textPrimary : Colors.transparent, shape: const StadiumBorder()),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: Gap.xs,
               children: [
-                ColoredBox(color: code ? c.surface : c.background),
-                RucSwitcher(child: body),
-                if (bundle != null)
-                  Positioned(
-                    right: Gap.s + 2,
-                    top: Gap.s + 2,
-                    child: _Segment(code: code, onCode: onCode),
+                Text(label, style: t.button.copyWith(color: on ? c.surface : c.textPrimary)),
+                AnimatedOpacity(
+                  opacity: dot ? 1 : 0,
+                  duration: Motion.of(context, Motion.press),
+                  child: Container(
+                    width: 6,
+                    height: 6,
+                    decoration: BoxDecoration(color: c.brand, shape: BoxShape.circle),
                   ),
-                if (draft)
-                  Positioned(
-                    left: Gap.m,
-                    top: Gap.m + 2,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: Gap.s, vertical: 2),
-                      decoration: ShapeDecoration(color: c.brandMuted, shape: rucShape(Radii.inner)),
-                      child: Text('草稿', style: t.badge.copyWith(color: c.brandOnMuted)),
-                    ),
-                  ),
+                ),
               ],
             ),
           ),
         ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: ShapeDecoration(color: c.surface, shape: const StadiumBorder()),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [segment(false, '对话', chatDot), segment(true, '预览', previewDot)],
       ),
     );
   }
@@ -429,7 +627,7 @@ class _Preview extends StatelessWidget {
 }
 
 class _Source extends StatelessWidget {
-  const _Source({required this.files});
+  const _Source({super.key, required this.files});
 
   final Map<String, String> files;
 
@@ -439,7 +637,7 @@ class _Source extends StatelessWidget {
     final names = files.keys.toList()..sort((a, b) => a == 'App.tsx' ? -1 : (b == 'App.tsx' ? 1 : a.compareTo(b)));
     const mono = TextStyle(fontFamily: 'monospace', fontSize: 12, height: 1.6);
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(Gap.l, 52, Gap.l, Gap.l),
+      padding: const EdgeInsets.all(Gap.l),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: SelectableText.rich(
@@ -459,50 +657,6 @@ class _Source extends StatelessWidget {
               ],
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 预览与源码切换：一对小图标钮。
-class _Segment extends StatelessWidget {
-  const _Segment({required this.code, required this.onCode});
-
-  final bool code;
-  final ValueChanged<bool> onCode;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    Widget button(bool isCode, IconData icon, String label) {
-      final on = code == isCode;
-      return Tooltip(
-        message: label,
-        child: InkWell(
-          onTap: () => onCode(isCode),
-          customBorder: const StadiumBorder(),
-          child: AnimatedContainer(
-            duration: Motion.of(context, Motion.press),
-            width: 36,
-            height: 28,
-            decoration: ShapeDecoration(color: on ? c.surfaceMuted : Colors.transparent, shape: const StadiumBorder()),
-            child: Icon(icon, size: 16, color: c.textPrimary),
-          ),
-        ),
-      );
-    }
-
-    return Material(
-      color: c.surface,
-      shape: const StadiumBorder(),
-      elevation: 1,
-      shadowColor: Colors.black26,
-      child: Padding(
-        padding: const EdgeInsets.all(3),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [button(false, Icons.grid_view_rounded, '预览'), button(true, Icons.code, '源码')],
         ),
       ),
     );
@@ -637,18 +791,21 @@ class _StepLineState extends State<_StepLine> {
 }
 
 class _OptionChip extends StatelessWidget {
-  const _OptionChip({required this.label, required this.onTap, this.outlined = false});
+  const _OptionChip({required this.label, required this.onTap, this.outlined = false, this.muted = false});
 
   final String label;
   final VoidCallback onTap;
   final bool outlined;
+
+  /// 放在白色卡片上：用浅灰底。
+  final bool muted;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     return RucPressScale(
       child: Material(
-        color: outlined ? Colors.transparent : c.surface,
+        color: outlined ? Colors.transparent : (muted ? c.surfaceMuted : c.surface),
         shape: StadiumBorder(side: outlined ? BorderSide(color: c.border) : BorderSide.none),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -668,6 +825,115 @@ class _OptionChip extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// 对话里的版本卡：图标、第几版、改了什么，点了在预览里看这一版。
+class _VersionCard extends StatelessWidget {
+  const _VersionCard({required this.job, required this.number, required this.note, required this.onTap});
+
+  final BuildJob job;
+  final int number;
+  final String note;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    return RucPressScale(
+      child: Material(
+        color: c.surface,
+        shape: rucShape(Radii.control),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Gap.m + 2, vertical: Gap.m),
+            child: Row(
+              spacing: Gap.m,
+              children: [
+                MiniAppIcon(id: job.installed?.id ?? job.projectName, icon: job.iconName, size: 36),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 2,
+                    children: [
+                      Text('第 $number 版', style: t.rowTitle.copyWith(fontWeight: FontWeight.w600)),
+                      if (note.isNotEmpty)
+                        Text(note, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.rowMeta),
+                    ],
+                  ),
+                ),
+                Icon(Icons.chevron_right, size: 20, color: c.textTertiary),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 在预览上回答模型的问题：浮在输入条上方。
+class _AskCard extends StatelessWidget {
+  const _AskCard({required this.asked, required this.onPick, required this.onOther});
+
+  final BuildAsked asked;
+  final ValueChanged<String> onPick;
+  final VoidCallback onOther;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, Gap.s),
+      child: DecoratedBox(
+        decoration: ShapeDecoration(
+          color: c.surface,
+          shape: rucShape(Radii.card),
+          shadows: const [BoxShadow(color: Color(0x14000000), blurRadius: 16, offset: Offset(0, 4))],
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(Gap.l),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: Gap.m,
+            children: [
+              Text(asked.question, style: t.rowTitle),
+              Wrap(
+                spacing: Gap.s,
+                runSpacing: Gap.s,
+                children: [
+                  for (final o in asked.options) _OptionChip(label: o, muted: true, onTap: () => onPick(o)),
+                  _OptionChip(label: '其他', outlined: true, onTap: onOther),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 预览上、没有待办时：模型此刻在做的那一步。
+class _WorkingLine extends StatelessWidget {
+  const _WorkingLine({required this.job});
+
+  final BuildJob job;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    final step = job.items.whereType<BuildStep>().lastOrNull;
+    final text = step == null || step.result != null ? '制作中' : step.title;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Gap.l + Gap.s, Gap.xs, Gap.l, Gap.s),
+      child: RucShimmerText(text, style: t.rowMeta, base: c.textTertiary, highlight: c.textPrimary),
     );
   }
 }
