@@ -95,6 +95,7 @@ class McpToolInfo {
     required this.schema,
     this.title,
     this.readOnly = false,
+    this.output,
   });
 
   final String name;
@@ -106,13 +107,19 @@ class McpToolInfo {
 
   /// 服务声明了只读（readOnlyHint）。没声明的一律当作会改东西、撤不回。
   final bool readOnly;
+
+  /// 结构化结果的 JSON Schema（outputSchema）。给了的，find_tools 交出它的 TypeScript 写法。
+  final Map<String, Object?>? output;
 }
 
 /// 一次调用的结果，拆成几种 App 认得的块。
 class McpResult {
-  const McpResult(this.pieces, {this.isError = false});
+  const McpResult(this.pieces, {this.isError = false, this.structured});
 
   final List<McpPiece> pieces;
+
+  /// 结构化结果（structuredContent），声明了 outputSchema 的工具才有。
+  final Object? structured;
 
   /// 服务说这次调用出错了（内容里是错误原话）。
   final bool isError;
@@ -211,6 +218,7 @@ class _Session implements McpSession {
           description: tool.description ?? '',
           schema: (json['inputSchema'] as Map?)?.cast<String, Object?>() ?? const {'type': 'object'},
           readOnly: tool.annotations?.readOnlyHint ?? false,
+          output: (json['outputSchema'] as Map?)?.cast<String, Object?>(),
         ));
       }
       cursor = result.nextCursor;
@@ -243,11 +251,7 @@ class _Session implements McpSession {
           break;
       }
     }
-    // 只给了结构化结果、没给文字的：把结构化结果当文字。
-    if (pieces.isEmpty && result.structuredContent != null) {
-      pieces.add(McpText(jsonEncode(result.structuredContent)));
-    }
-    return McpResult(pieces, isError: result.isError);
+    return McpResult(pieces, isError: result.isError, structured: result.structuredContent);
   }
 
   @override

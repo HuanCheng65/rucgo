@@ -224,3 +224,47 @@ Map<String, Object?>? decodeArgs(String text) {
     return null;
   }
 }
+
+/// JSON Schema 换成 TypeScript 写法（find_tools 的 returns 用），说明写成注释。太深、太长的
+/// 部分写成 unknown。
+String jsonSchemaToTs(Map<String, Object?> schema, {int depth = 0}) {
+  if (depth > 5) return 'unknown';
+  String of(Object? s) => s is Map ? jsonSchemaToTs(s.cast<String, Object?>(), depth: depth + 1) : 'unknown';
+  final note = switch (schema['description']) {
+    final String d when d.trim().isNotEmpty => ' /* ${d.trim().replaceAll('*/', '')} */',
+    _ => '',
+  };
+  final String type;
+  if (schema['enum'] case final List values) {
+    type = values.map(jsonEncode).join(' | ');
+  } else if (schema['anyOf'] ?? schema['oneOf'] case final List options) {
+    type = options.map(of).join(' | ');
+  } else {
+    final kinds = switch (schema['type']) {
+      final String t => [t],
+      final List t => t.whereType<String>().toList(),
+      _ => schema.containsKey('properties') ? ['object'] : <String>[],
+    };
+    String one(String kind) => switch (kind) {
+          'string' => 'string',
+          'number' || 'integer' => 'number',
+          'boolean' => 'boolean',
+          'null' => 'null',
+          'array' => switch (of(schema['items'])) {
+              final t when t.contains(' ') => 'Array<$t>',
+              final t => '$t[]',
+            },
+          'object' => switch (schema['properties']) {
+              final Map props when props.isNotEmpty => '{${[
+                  for (final MapEntry(:key, :value) in props.entries)
+                    '$key${(schema['required'] as List?)?.contains(key) ?? false ? '' : '?'}: ${of(value)}',
+                ].join(', ')}}',
+              _ => 'object',
+            },
+          _ => 'unknown',
+        };
+    type = kinds.isEmpty ? 'unknown' : kinds.map(one).join(' | ');
+  }
+  final out = '$type$note';
+  return out.length > 3000 ? 'unknown /* 结构太大，先 return 原样看 */' : out;
+}
