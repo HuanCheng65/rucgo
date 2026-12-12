@@ -35,7 +35,31 @@ List<MiniNode> stackedPages(MiniNode root) {
 }
 
 class MiniPages {
-  MiniPages({required this.navigator, required this.listenable, required this.root, required this.build, required this.send});
+  MiniPages({
+    required this.navigator,
+    required this.listenable,
+    required this.root,
+    required this.build,
+    required this.send,
+    this.base,
+  }) {
+    _all.add(this);
+  }
+
+  static final _all = <MiniPages>{};
+
+  /// 应用自己那一页的路由，压上去的页都在它上面。
+  final Route<Object?>? Function()? base;
+
+  /// 用户正看着 [route] 这个应用：最上面是它本身，或是它压上去的某一页。
+  static bool showing(Route<Object?> route) {
+    if (route.isCurrent) return true;
+    for (final pages in _all) {
+      if (pages.base?.call() != route) continue;
+      if (pages._routes.values.any((r) => r.isCurrent)) return true;
+    }
+    return false;
+  }
 
   final NavigatorState Function() navigator;
 
@@ -86,6 +110,7 @@ class MiniPages {
 
   /// 应用关了：压着的页一起收掉。
   void dispose() {
+    _all.remove(this);
     for (final route in _routes.values.toList().reversed) {
       if (route.isActive) navigator().removeRoute(route);
     }
