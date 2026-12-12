@@ -35,7 +35,11 @@ class StudioSandbox {
       case 'store.get':
         return _copy(_store[map['key']]);
       case 'store.set':
-        _store[map['key']! as String] = _copy(map['value']);
+        final key = map['key']! as String;
+        // SDK 记「已经发过哪些通知、交过哪版磁贴和对外数据」的键：试跑时这些都被拦下了，
+        // 记下来下一次试跑会以为真发过（多出 notify.cancel 之类）。
+        if (_effectKeys.contains(key)) return null;
+        _store[key] = _copy(map['value']);
         return null;
       case 'store.delete':
         _store.remove(map['key']);
@@ -63,6 +67,8 @@ class StudioSandbox {
     blocked.add('${capability.id}$shown');
     return null;
   }
+
+  static const _effectKeys = {r'$notify', r'$tile', r'$views'};
 
   static Object? _copy(Object? v) => v == null ? null : jsonDecode(jsonEncode(v));
 }

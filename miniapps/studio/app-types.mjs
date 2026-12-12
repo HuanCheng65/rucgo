@@ -17,6 +17,9 @@ function type(json, indent) {
   }
   if (!json || typeof json !== 'object' || Array.isArray(json)) return 'unknown';
   if ('optional' in json && Object.keys(json).length === 1) return `${type(json.optional, indent)} | null`;
+  if ('oneOf' in json && Object.keys(json).length === 1 && Array.isArray(json.oneOf)) {
+    return json.oneOf.map((c) => JSON.stringify(String(c))).join(' | ');
+  }
   if ('list' in json && Object.keys(json).length === 1) {
     const t = type(json.list, indent);
     return !t.startsWith('{') && t.includes('|') ? `(${t})[]` : `${t}[]`;
