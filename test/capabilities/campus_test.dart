@@ -6,6 +6,7 @@ import 'package:rucgo/capabilities/campus/card.dart';
 import 'package:rucgo/capabilities/campus/life.dart';
 import 'package:rucgo/capabilities/capability.dart';
 import 'package:rucgo/capabilities/registry.dart';
+import 'package:rucgo/state/academic.dart';
 import 'package:rucgo/state/canteen.dart';
 import 'package:rucgo/state/portal.dart';
 import 'package:rucgo/state/repair.dart';
@@ -13,6 +14,7 @@ import 'package:rucgo/state/sports.dart';
 import 'package:rucgo/systems/canteen/canteen.dart';
 import 'package:rucgo/systems/portal/notice.dart';
 import 'package:rucgo/systems/sports/traffic.dart';
+import 'package:rucgo/systems/undergraduate/free_rooms.dart';
 
 class _Caller implements CapabilityCaller {
   _Caller(this.scopes);
@@ -31,10 +33,24 @@ class _Caller implements CapabilityCaller {
 void main() {
   late ProviderContainer container;
   late CapabilityRegistry registry;
-  final caller = _Caller({'crowd:read', 'repair:read', 'notices:read'});
+  final caller = _Caller({'crowd:read', 'repair:read', 'notices:read', 'academic:read'});
 
   setUp(() {
     container = ProviderContainer(retry: (_, _) => null, overrides: [
+      roomTermProvider.overrideWith((ref) async => RoomTerm(
+            code: '2026-2027-1',
+            firstMonday: DateTime(2026, 9, 7),
+            weeks: 18,
+            periods: const [
+              RoomPeriod(name: '第一大节', smallPeriods: '01,02', start: 800, end: 930),
+              RoomPeriod(name: '第二大节', smallPeriods: '03,04', start: 1000, end: 1130),
+            ],
+          )),
+      vacanciesProvider.overrideWith((ref, key) async => [
+            BuildingVacancy(id: 'j2', name: '公共教学二楼', campus: '中关村校区', free: 3 + key.$2, total: 40),
+            const BuildingVacancy(id: 'j3', name: '公共教学三楼', campus: '中关村校区', free: 1, total: 30),
+          ]),
+      freeRoomsProvider.overrideWith((ref, key) async => [FreeRoom(name: '${key.$3.name}2101', type: '多媒体教室')]),
       venueTrafficProvider.overrideWith((ref) async => const [
             SiteTraffic(
                 site: TrafficSite(id: 1, name: '游泳馆', venue: '世纪馆'), inside: 42, today: null, hours: {}, days: []),
@@ -81,6 +97,31 @@ void main() {
       expect(c.scope, contains(':read'), reason: c.name);
     }
     expect(all.map((c) => c.name).toSet().length, all.length);
+  });
+
+  test('空闲教室：默认各楼空几间，给楼名才列教室；学期外报 not_available', () async {
+    final all = await registry.call('academic.rooms.free', {'date': '2026-12-14', 'period': 2}, caller) as Map;
+    expect(all['period'], {'index': 2, 'name': '第二大节', 'start': '10:00', 'end': '11:30'});
+    expect((all['periods'] as List).length, 2);
+    expect(all['buildings'], [
+      {'name': '公共教学二楼', 'campus': '中关村校区', 'free': 4, 'total': 40},
+      {'name': '公共教学三楼', 'campus': '中关村校区', 'free': 1, 'total': 30},
+    ]);
+    expect(all['rooms'], isNull);
+
+    final one = await registry.call('academic.rooms.free', {'date': '2026-12-14', 'period': 1, 'building': '教学三'},
+        caller) as Map;
+    expect(one['rooms'], [
+      {'name': '公共教学三楼2101', 'type': '多媒体教室'},
+    ]);
+
+    await expectLater(registry.call('academic.rooms.free', {'date': '2026-08-01'}, caller),
+        throwsA(isA<CapabilityError>().having((e) => e.code, 'code', CapabilityError.notAvailable)));
+    await expectLater(registry.call('academic.rooms.free', {'date': '2026-12-14', 'period': 3}, caller),
+        throwsA(isA<CapabilityError>().having((e) => e.code, 'code', CapabilityError.invalid)));
+    await expectLater(
+        registry.call('academic.rooms.free', {'date': '2026-12-14', 'building': '图书馆'}, caller),
+        throwsA(isA<CapabilityError>().having((e) => e.message, 'message', contains('公共教学二楼'))));
   });
 
   test('人流换成对外的写法', () async {

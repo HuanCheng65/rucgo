@@ -7,7 +7,9 @@ import '../../state/academic.dart';
 import '../../state/dependencies.dart';
 import '../../state/graduate.dart';
 import '../../state/identity.dart';
-import '../../systems/graduate/timetable.dart' show Term;
+import '../../systems/graduate/timetable.dart' show Term, Timetable;
+import '../../systems/graduate/timetable_source.dart';
+import '../../systems/undergraduate/free_rooms.dart' show BuildingVacancy;
 import '../../systems/portal/identity.dart';
 import '../capability.dart';
 import 'common.dart';
@@ -165,6 +167,88 @@ List<Capability> academicCapabilities(CampusData data) => [
         }),
       ),
       Capability(
+        name: 'academic.timetable.get',
+        version: 1,
+        consequence: Consequence.read,
+        scope: 'academic:read',
+        description: '自己某学期的课表（term 是学期代码，不给用当前学期）：{term: {code, name}, firstMonday, weeks, '
+            'courses: [{code, name, className, teachers, campus, meetings: [{weekday, fromPeriod, toPeriod, start, end, '
+            'room, weeks}]}]}。firstMonday 是第一周的星期一（YYYY-MM-DD，推不出为 null），weeks 是这学期几周；'
+            'weekday 1 是星期一；start、end 是 HH:mm；meetings 里的 weeks 是有课的周次，如 [1, 2, 3]。',
+        run: (caller, a) {
+          final wanted = a.maybe<String>('term');
+          return school(() async {
+            final TimetableSource source = switch (await _level(data)) {
+              StudyLevel.undergraduate => await data.read(undergraduateRepositoryProvider),
+              StudyLevel.graduate => await data.read(graduateRepositoryProvider),
+              _ => throw const CapabilityError(CapabilityError.notAvailable, '当前身份没有课表'),
+            };
+            final terms = await source.terms();
+            if (terms.isEmpty) throw const CapabilityError(CapabilityError.notAvailable, '没有可查的学期');
+            final term = wanted == null
+                ? source.defaultTerm(terms)
+                : terms.where((t) => t.code == wanted).firstOrNull ??
+                    (throw CapabilityError(CapabilityError.invalid, '没有学期 $wanted'));
+            return timetableJson((await source.timetable(term)).timetable);
+          });
+        },
+      ),
+      Capability(
+        name: 'academic.rooms.free',
+        version: 1,
+        consequence: Consequence.read,
+        scope: 'academic:read',
+        description: '空闲教室。date 是 YYYY-MM-DD（默认今天），period 是第几个大节（从 1 起；默认还没结束的第一个，'
+            '今天都过了就是第 1 个），building 是楼名（不给只回各楼空几间）。返回 {date, period: {index, name, start, '
+            'end}, periods: [同前], buildings: [{name, campus, free, total}], rooms}；给了 building 时 rooms 是 '
+            '[{name, type}]，否则为 null。date 不在本学期教学周里报 not_available。',
+        run: (caller, a) {
+          final day = dateArg(a, 'date', today);
+          final wantedPeriod = a.maybe<num>('period')?.toInt();
+          final wantedBuilding = a.maybe<String>('building')?.trim();
+          return school(() async {
+            final term = await data.get(roomTermProvider.future);
+            if (term.slotOf(day) == null) {
+              throw CapabilityError(CapabilityError.notAvailable, '${ymd(day)} 不在本学期的教学周里');
+            }
+            final periods = term.periods;
+            if (wantedPeriod != null && (wantedPeriod < 1 || wantedPeriod > periods.length)) {
+              throw CapabilityError(CapabilityError.invalid, 'period 要在 1 到 ${periods.length} 之间');
+            }
+            var index = wantedPeriod == null ? 0 : wantedPeriod - 1;
+            if (wantedPeriod == null && day == today()) {
+              final now = DateTime.now().difference(day);
+              final next = periods.indexWhere((p) => p.to > now);
+              if (next >= 0) index = next;
+            }
+            final buildings = await data.get(vacanciesProvider((day, index)).future);
+            BuildingVacancy? building;
+            if (wantedBuilding != null && wantedBuilding.isNotEmpty) {
+              building = buildings.where((b) => b.name == wantedBuilding).firstOrNull ??
+                  buildings.where((b) => b.name.contains(wantedBuilding)).firstOrNull ??
+                  (throw CapabilityError(CapabilityError.invalid,
+                      '没有叫 $wantedBuilding 的教学楼，可选：${buildings.map((b) => b.name).join('、')}'));
+            }
+            final rooms = building == null ? null : await data.get(freeRoomsProvider((day, index, building)).future);
+            Map<String, Object?> period(int i) => {
+                  'index': i + 1,
+                  'name': periods[i].name,
+                  'start': hm(periods[i].from),
+                  'end': hm(periods[i].to),
+                };
+            return {
+              'date': ymd(day),
+              'period': period(index),
+              'periods': [for (var i = 0; i < periods.length; i++) period(i)],
+              'buildings': [
+                for (final b in buildings) {'name': b.name, 'campus': b.campus, 'free': b.free, 'total': b.total},
+              ],
+              'rooms': rooms == null ? null : [for (final r in rooms) {'name': r.name, 'type': r.type}],
+            };
+          });
+        },
+      ),
+      Capability(
         name: 'academic.courses.search',
         version: 1,
         consequence: Consequence.read,
@@ -217,3 +301,32 @@ List<Capability> academicCapabilities(CampusData data) => [
         },
       ),
     ];
+
+/// 课表交给应用的样子。
+Map<String, Object?> timetableJson(Timetable t) => {
+      'term': {'code': t.term.code, 'name': t.term.name},
+      'firstMonday': t.firstMonday == null ? null : ymd(t.firstMonday!),
+      'weeks': t.weekCount,
+      'courses': [
+        for (final c in t.courses)
+          {
+            'code': c.courseCode,
+            'name': c.courseName,
+            'className': c.className,
+            'teachers': c.teachers,
+            'campus': c.campus,
+            'meetings': [
+              for (final m in t.meetingsOf(c))
+                {
+                  'weekday': m.weekday,
+                  'fromPeriod': m.fromPeriod,
+                  'toPeriod': m.toPeriod,
+                  'start': hm(t.periodsOf(m).firstWhere((p) => p.index == m.fromPeriod).from),
+                  'end': hm(t.periodsOf(m).firstWhere((p) => p.index == m.toPeriod).to),
+                  'room': m.room,
+                  'weeks': [for (var w = 1; w <= m.weeks.length; w++) if (m.inWeek(w)) w],
+                },
+            ],
+          },
+      ],
+    };
