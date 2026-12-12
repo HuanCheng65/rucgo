@@ -95,7 +95,6 @@ class DebugPage extends ConsumerWidget {
                 title: '写应用环境',
                 onTap: () => push(const StudioDebugPage()),
               ),
-              ..._pluginSwitches(ref),
               SettingsTile(
                 title: '迷你应用渲染测试',
                 onTap: () => push(const MiniAppSpikePage()),
@@ -123,6 +122,8 @@ class DebugPage extends ConsumerWidget {
               ),
             ],
           ),
+          // 插件试验放在最后，不挤动上面常用的几项。
+          SettingsGroup(children: _pluginSwitches(ref)),
         ],
       ),
     );
