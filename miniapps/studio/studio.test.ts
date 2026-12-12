@@ -137,3 +137,17 @@ test('rucgo run 显示输出', async () => {
   assert.equal(r.exitCode, 0, r.stderr);
   assert.match(r.stdout, /hi/);
 });
+
+test('同一条命令里刚写的文件 rucgo run 认得；/app 以外（/tmp）与相对路径也行', async () => {
+  const exec = studio(parcels());
+  const same = await exec("cat > probe.ts <<'EOF'\nconsole.log('一' + 1);\nEOF\nrucgo run probe.ts");
+  assert.equal(same.exitCode, 0, same.stderr);
+  assert.match(same.stdout, /一1/);
+  const tmp = await exec("mkdir -p /tmp && cat > /tmp/t.ts <<'EOF'\nconsole.log('tmp');\nEOF\nrucgo run /tmp/t.ts");
+  assert.equal(tmp.exitCode, 0, tmp.stderr);
+  assert.match(tmp.stdout, /tmp/);
+  const sub = await exec("mkdir -p scratch && cd scratch && echo \"console.log('sub')\" > p.ts && rucgo run p.ts");
+  assert.equal(sub.exitCode, 0, sub.stderr);
+  assert.match(sub.stdout, /sub/);
+  assert.match((await exec('rucgo run nope.ts')).stderr, /找不到 nope\.ts/);
+});
