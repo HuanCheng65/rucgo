@@ -144,9 +144,15 @@ class RucgoDevicePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCall
                     }
                 }.start()
             }
-            // 迷你应用关心的关键词：新短信含其中之一才叫醒后台。
+            // 迷你应用关心的关键词（每个应用一份）：新短信含任一应用的任一词才叫醒后台。
             "watch" -> {
-                SmsReceiver.setKeywords(context, call.argument<List<String>>("keywords") ?: emptyList())
+                val app = call.argument<String>("app") ?: return result.error("invalid", "缺 app", null)
+                SmsReceiver.setKeywords(context, app, call.argument<List<String>>("keywords") ?: emptyList())
+                result.success(null)
+            }
+            "unwatch" -> {
+                val app = call.argument<String>("app") ?: return result.error("invalid", "缺 app", null)
+                SmsReceiver.setKeywords(context, app, emptyList())
                 result.success(null)
             }
             else -> result.notImplemented()

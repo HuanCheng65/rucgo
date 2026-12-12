@@ -114,7 +114,11 @@ class ChannelSmsInbox implements SmsInbox {
   Future<bool> ensurePermission() async => await _channel.invokeMethod<bool>('ensurePermission') ?? false;
 
   @override
-  Future<void> watch(List<String> keywords) => _channel.invokeMethod('watch', {'keywords': keywords});
+  Future<void> watch(String app, List<String> keywords) =>
+      _channel.invokeMethod('watch', {'app': app, 'keywords': keywords});
+
+  @override
+  Future<void> unwatch(String app) => _channel.invokeMethod('unwatch', {'app': app});
 
   @override
   Future<List<SmsMessage>> list({DateTime? since, required int limit}) async {

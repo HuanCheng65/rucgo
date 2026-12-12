@@ -18,7 +18,10 @@ import 'package:rucgo/miniapp/studio/types.dart';
 
 class _Inbox implements SmsInbox {
   @override
-  Future<void> watch(List<String> keywords) async {}
+  Future<void> unwatch(String app) async {}
+
+  @override
+  Future<void> watch(String app, List<String> keywords) async {}
 
   @override
   Future<bool> ensurePermission() async => true;

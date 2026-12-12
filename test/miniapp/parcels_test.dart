@@ -76,7 +76,10 @@ class _Inbox implements SmsInbox {
   final watched = <String>[];
 
   @override
-  Future<void> watch(List<String> keywords) async => watched
+  Future<void> unwatch(String app) async {}
+
+  @override
+  Future<void> watch(String app, List<String> keywords) async => watched
     ..clear()
     ..addAll(keywords);
 
