@@ -1088,6 +1088,390 @@
 
   if (typeof global.Request === 'function') global.fetch = fetch;
 
+  // DOMParser：网页在 Dart 那边解析（rucgo.dom），这里拿到的是只读节点。每个节点有个编号，
+  // 查询时元素的标签和属性一起带回来，文字、innerHTML 等用到时才取。节点不互相强引用（父节点
+  // 用编号找回），文档和它的节点都没人用了，就通知 Dart 那边释放。
+  if (typeof global.sendMessage === 'function') (function () {
+    var send = global.sendMessage;
+    function call(args) {
+      var r = send('rucgo.dom', args);
+      if (r !== null && typeof r === 'object' && !Array.isArray(r) && r.e) {
+        if (r.e === 'SyntaxError' && typeof global.DOMException === 'function') throw new global.DOMException(r.m, 'SyntaxError');
+        if (r.e === 'RangeError') throw new RangeError(r.m);
+        throw new TypeError(r.m);
+      }
+      return r;
+    }
+    var registry = typeof FinalizationRegistry === 'function'
+      ? new FinalizationRegistry(function (id) { try { send('rucgo.dom', ['free', id]); } catch (e) { } })
+      : null;
+    var hasWeakRef = typeof WeakRef === 'function';
+    // 解析过的文档：[编号, WeakRef(core)]。core 没人引用了，就通知 Dart 那边释放。QuickJS 只在
+    // 回收时才清掉 WeakRef，所以超了上限时请 Dart 那边先回收一次（gc），再清点。
+    var live = [];
+    function sweep(collect) {
+      if (collect) send('rucgo.dom', ['gc']);
+      var freed = false;
+      live = live.filter(function (entry) {
+        if (entry[1].deref()) return true;
+        send('rucgo.dom', ['free', entry[0]]);
+        freed = true;
+        return false;
+      });
+      return freed;
+    }
+
+    function Core(id) { this.id = id; this.refs = new Map(); }
+    Core.prototype.wrap = function (rec) {
+      if (rec === null || rec === undefined) return null;
+      var ref = this.refs.get(rec[0]);
+      var hit = ref && (hasWeakRef ? ref.deref() : ref);
+      if (hit) return hit;
+      var node = makeNode(this, rec);
+      this.refs.set(rec[0], hasWeakRef ? new WeakRef(node) : node);
+      return node;
+    };
+    Core.prototype.list = function (recs) {
+      var out = [];
+      for (var i = 0; i < recs.length; i++) out.push(this.wrap(recs[i]));
+      return nodeList(out);
+    };
+
+    var K = { core: Symbol('core'), id: Symbol('id'), kids: Symbol('kids'), up: Symbol('up'), text: Symbol('text'),
+      attrs: Symbol('attrs'), tag: Symbol('tag'), local: Symbol('local'), data: Symbol('data') };
+
+    function nodeList(arr) {
+      Object.defineProperty(arr, 'item', { value: function (i) { return this[i] === undefined ? null : this[i]; } });
+      return arr;
+    }
+    function readOnly() { throw new TypeError('迷你应用里解析出来的网页是只读的，不能修改'); }
+    function cssIdent(s) {
+      return String(s).replace(/[^a-zA-Z0-9_ -￿-]/g, function (c) { return '\\' + c.charCodeAt(0).toString(16) + ' '; })
+        .replace(/^(-?)(\d)/, function (m, dash, d) { return dash + '\\3' + d + ' '; });
+    }
+
+    function makeNode(core, rec) {
+      var n;
+      switch (rec[1]) {
+        case 1: n = Object.create(Element.prototype); n[K.tag] = rec[2]; n[K.local] = rec[3]; n[K.attrs] = rec[4];
+          if (rec[5] !== null && rec[5] !== undefined) n[K.text] = rec[5];
+          break;
+        case 3: n = Object.create(Text.prototype); n[K.data] = rec[2]; break;
+        case 8: n = Object.create(Comment.prototype); n[K.data] = rec[2]; break;
+        case 9: n = Object.create(Document.prototype); break;
+        case 10: n = Object.create(DocumentType.prototype); n[K.data] = rec[2]; break;
+        default: n = Object.create(Node.prototype);
+      }
+      n[K.core] = core; n[K.id] = rec[0];
+      return n;
+    }
+
+    function recOf(n) {
+      return n.nodeType === 1 ? [n[K.id], 1, n[K.tag], n[K.local], n[K.attrs], n[K.text]] : [n[K.id], n.nodeType, n[K.data]];
+    }
+    function kids(n) {
+      if (!n[K.kids]) {
+        var list = n[K.core].list(call(['kids', n[K.id]]));
+        var self = recOf(n);
+        for (var i = 0; i < list.length; i++) if (list[i][K.up] === undefined) list[i][K.up] = self;
+        n[K.kids] = list;
+      }
+      return n[K.kids];
+    }
+    function elementKids(n) { return nodeList(kids(n).filter(function (k) { return k.nodeType === 1; })); }
+    function sibling(n, step, elementsOnly) {
+      var p = n.parentNode;
+      if (!p) return null;
+      var list = kids(p);
+      for (var i = list.indexOf(n) + step; i >= 0 && i < list.length; i += step) {
+        if (!elementsOnly || list[i].nodeType === 1) return list[i];
+      }
+      return null;
+    }
+    function attr(n, name) {
+      var a = n[K.attrs], want = String(name);
+      if (n[K.tag] !== n[K.local]) want = want.toLowerCase();
+      for (var i = 0; i < a.length; i += 2) if (a[i] === want) return a[i + 1];
+      return null;
+    }
+    function query(n, selector, all) {
+      var r = call(['q', n[K.id], String(selector), all]);
+      return all ? n[K.core].list(r) : n[K.core].wrap(r);
+    }
+
+    class Node {
+      constructor() { throw new TypeError('Illegal constructor'); }
+      get nodeType() { return 0; }
+      get nodeName() { return ''; }
+      get nodeValue() { return null; }
+      get textContent() { return null; }
+      get ownerDocument() { return this.nodeType === 9 ? null : this[K.core].wrap([this[K.core].id, 9]); }
+      get parentNode() {
+        if (this.nodeType === 9) return null;
+        var up = this[K.up];
+        if (up === undefined) {
+          var rec = call(['up', this[K.id]]);
+          var p = this[K.core].wrap(rec);
+          this[K.up] = rec ? rec : null;
+          return p;
+        }
+        return this[K.core].wrap(up);
+      }
+      get parentElement() { var p = this.parentNode; return p && p.nodeType === 1 ? p : null; }
+      get childNodes() { return kids(this); }
+      get firstChild() { var k = kids(this); return k.length ? k[0] : null; }
+      get lastChild() { var k = kids(this); return k.length ? k[k.length - 1] : null; }
+      get previousSibling() { return sibling(this, -1, false); }
+      get nextSibling() { return sibling(this, 1, false); }
+      get isConnected() { return true; }
+      hasChildNodes() { return kids(this).length > 0; }
+      contains(other) {
+        for (var p = other; p; p = p.parentNode) if (p === this) return true;
+        return false;
+      }
+      appendChild() { readOnly(); }
+      insertBefore() { readOnly(); }
+      removeChild() { readOnly(); }
+      replaceChild() { readOnly(); }
+      cloneNode() { readOnly(); }
+    }
+    var NODE_TYPES = { ELEMENT_NODE: 1, ATTRIBUTE_NODE: 2, TEXT_NODE: 3, CDATA_SECTION_NODE: 4, PROCESSING_INSTRUCTION_NODE: 7,
+      COMMENT_NODE: 8, DOCUMENT_NODE: 9, DOCUMENT_TYPE_NODE: 10, DOCUMENT_FRAGMENT_NODE: 11 };
+    for (var key in NODE_TYPES) {
+      Object.defineProperty(Node, key, { value: NODE_TYPES[key] });
+      Object.defineProperty(Node.prototype, key, { value: NODE_TYPES[key] });
+    }
+
+    class CharacterData extends Node {
+      get data() { return this[K.data]; }
+      get length() { return this[K.data].length; }
+      get nodeValue() { return this[K.data]; }
+      get textContent() { return this[K.data]; }
+      get previousElementSibling() { return sibling(this, -1, true); }
+      get nextElementSibling() { return sibling(this, 1, true); }
+      remove() { readOnly(); }
+    }
+    class Text extends CharacterData {
+      get nodeType() { return 3; }
+      get nodeName() { return '#text'; }
+      get wholeText() { return this[K.data]; }
+    }
+    class Comment extends CharacterData {
+      get nodeType() { return 8; }
+      get nodeName() { return '#comment'; }
+    }
+    class DocumentType extends Node {
+      get nodeType() { return 10; }
+      get nodeName() { return this[K.data]; }
+      get name() { return this[K.data]; }
+    }
+
+    // 查询、找子元素：元素和文档都有。
+    var parentNodeMixin = {
+      get children() { return elementKids(this); },
+      get childElementCount() { return elementKids(this).length; },
+      get firstElementChild() { var k = elementKids(this); return k.length ? k[0] : null; },
+      get lastElementChild() { var k = elementKids(this); return k.length ? k[k.length - 1] : null; },
+      querySelector: function (selector) { return query(this, selector, false); },
+      querySelectorAll: function (selector) { return query(this, selector, true); },
+      getElementsByTagName: function (name) {
+        name = String(name);
+        return name === '*' ? query(this, '*', true) : query(this, cssIdent(name.toLowerCase()), true);
+      },
+      getElementsByClassName: function (names) {
+        var parts = String(names).split(/[ \t\n\f\r]+/).filter(Boolean);
+        if (!parts.length) return nodeList([]);
+        return query(this, parts.map(function (c) { return '.' + cssIdent(c); }).join(''), true);
+      },
+      append: readOnly, prepend: readOnly, replaceChildren: readOnly
+    };
+
+    class Element extends Node {
+      get nodeType() { return 1; }
+      get nodeName() { return this[K.tag]; }
+      get tagName() { return this[K.tag]; }
+      get localName() { return this[K.local]; }
+      get id() { return attr(this, 'id') || ''; }
+      get className() { return attr(this, 'class') || ''; }
+      get classList() {
+        var tokens = this.className.split(/[ \t\n\f\r]+/).filter(Boolean);
+        var seen = [];
+        tokens.forEach(function (t) { if (seen.indexOf(t) < 0) seen.push(t); });
+        var value = this.className;
+        Object.defineProperties(seen, {
+          value: { value: value },
+          contains: { value: function (t) { return this.indexOf(String(t)) >= 0; } },
+          item: { value: function (i) { return this[i] === undefined ? null : this[i]; } },
+          toString: { value: function () { return value; } },
+          add: { value: readOnly }, remove: { value: readOnly }, toggle: { value: readOnly }, replace: { value: readOnly }
+        });
+        return seen;
+      }
+      get attributes() {
+        var a = this[K.attrs], out = [];
+        for (var i = 0; i < a.length; i += 2) out.push({ name: a[i], localName: a[i], value: a[i + 1] });
+        return nodeList(out);
+      }
+      getAttribute(name) { return attr(this, name); }
+      hasAttribute(name) { return attr(this, name) !== null; }
+      getAttributeNames() { var a = this[K.attrs], out = []; for (var i = 0; i < a.length; i += 2) out.push(a[i]); return out; }
+      hasAttributes() { return this[K.attrs].length > 0; }
+      get dataset() {
+        var a = this[K.attrs], out = {};
+        for (var i = 0; i < a.length; i += 2) {
+          if (a[i].indexOf('data-') !== 0) continue;
+          out[a[i].slice(5).replace(/-([a-z])/g, function (m, c) { return c.toUpperCase(); })] = a[i + 1];
+        }
+        return out;
+      }
+      get textContent() {
+        if (this[K.text] === undefined) this[K.text] = call(['text', this[K.id]]);
+        return this[K.text];
+      }
+      get innerText() { return call(['itext', this[K.id]]); }
+      get outerText() { return this.innerText; }
+      get innerHTML() { return call(['html', this[K.id], false]); }
+      get outerHTML() { return call(['html', this[K.id], true]); }
+      get previousElementSibling() { return sibling(this, -1, true); }
+      get nextElementSibling() { return sibling(this, 1, true); }
+      matches(selector) { return call(['m', this[K.id], String(selector)]); }
+      webkitMatchesSelector(selector) { return this.matches(selector); }
+      closest(selector) { return this[K.core].wrap(call(['closest', this[K.id], String(selector)])); }
+
+      // 常用的元素属性：没有就是空串，和浏览器一样。链接不按网页地址补全，要补全用
+      // new URL(a.getAttribute('href'), res.url)。
+      get href() { return attr(this, 'href') || ''; }
+      get src() { return attr(this, 'src') || ''; }
+      get action() { return attr(this, 'action') || ''; }
+      get method() { return (attr(this, 'method') || 'get').toLowerCase(); }
+      get name() { return attr(this, 'name') || ''; }
+      get title() { return attr(this, 'title') || ''; }
+      get alt() { return attr(this, 'alt') || ''; }
+      get type() {
+        var t = attr(this, 'type');
+        if (this[K.local] === 'input') return t ? t.toLowerCase() : 'text';
+        if (this[K.local] === 'button') return t ? t.toLowerCase() : 'submit';
+        if (this[K.local] === 'select') return attr(this, 'multiple') !== null ? 'select-multiple' : 'select-one';
+        return t || '';
+      }
+      get value() { return call(['value', this[K.id]]); }
+      get defaultValue() { return this.value; }
+      get checked() {
+        var t = this.type;
+        return this[K.local] === 'input' && (t === 'checkbox' || t === 'radio') && attr(this, 'checked') !== null;
+      }
+      get selected() { return this[K.local] === 'option' && this.matches(':checked'); }
+      get disabled() { return this.matches(':disabled'); }
+      get text() { return this.textContent; }
+      get options() { return this.querySelectorAll(':scope > option, :scope > optgroup > option'); }
+      get selectedOptions() { return this.querySelectorAll(':scope > option:checked, :scope > optgroup > option:checked'); }
+      get selectedIndex() {
+        var opts = this.options;
+        for (var i = 0; i < opts.length; i++) if (opts[i].selected) return i;
+        return -1;
+      }
+      get rows() {
+        if (this[K.local] === 'table') {
+          return this.querySelectorAll(':scope > thead > tr, :scope > tbody > tr, :scope > tr, :scope > tfoot > tr');
+        }
+        return this.querySelectorAll(':scope > tr');
+      }
+      get cells() { return this.querySelectorAll(':scope > td, :scope > th'); }
+      get tHead() { return this.querySelector(':scope > thead'); }
+      get tFoot() { return this.querySelector(':scope > tfoot'); }
+      get tBodies() { return this.querySelectorAll(':scope > tbody'); }
+      get caption() { return this.querySelector(':scope > caption'); }
+
+      setAttribute() { readOnly(); }
+      removeAttribute() { readOnly(); }
+      toggleAttribute() { readOnly(); }
+      remove() { readOnly(); }
+      before() { readOnly(); }
+      after() { readOnly(); }
+      replaceWith() { readOnly(); }
+      insertAdjacentHTML() { readOnly(); }
+    }
+
+    class Document extends Node {
+      get nodeType() { return 9; }
+      get nodeName() { return '#document'; }
+      get documentElement() { return this.firstElementChild; }
+      get doctype() { return kids(this).find(function (k) { return k.nodeType === 10; }) || null; }
+      get head() { return this.querySelector(':root > head'); }
+      get body() { return this.querySelector(':root > body'); }
+      get title() {
+        var t = this.querySelector('title');
+        return t ? t.textContent.replace(/[ \t\n\f\r]+/g, ' ').trim() : '';
+      }
+      get contentType() { return 'text/html'; }
+      get characterSet() { return 'UTF-8'; }
+      get URL() { return 'about:blank'; }
+      get documentURI() { return 'about:blank'; }
+      getElementById(id) { return this[K.core].wrap(call(['byId', this[K.id], String(id)])); }
+      createElement() { readOnly(); }
+      createTextNode() { readOnly(); }
+    }
+    [Element.prototype, Document.prototype].forEach(function (proto) {
+      Object.getOwnPropertyNames(parentNodeMixin).forEach(function (k) {
+        Object.defineProperty(proto, k, Object.getOwnPropertyDescriptor(parentNodeMixin, k));
+      });
+    });
+
+    class DOMParser {
+      parseFromString(string, type) {
+        if (arguments.length < 2) throw new TypeError("Failed to execute 'parseFromString' on 'DOMParser': 2 arguments required.");
+        type = String(type);
+        if (type !== 'text/html') {
+          if (['text/xml', 'application/xml', 'application/xhtml+xml', 'image/svg+xml'].indexOf(type) >= 0) {
+            throw new TypeError('迷你应用里的 DOMParser 只能解析 text/html');
+          }
+          throw new TypeError("Failed to execute 'parseFromString' on 'DOMParser': The provided value '" + type + "' is not a valid enum value of type DOMParserSupportedType.");
+        }
+        string = String(string);
+        sweep(false);
+        var rec;
+        try {
+          rec = call(['parse', string]);
+        } catch (e) {
+          // 留着的网页超了上限：先回收一次，把没人用的文档放掉再试。
+          if (!(e instanceof RangeError) || !sweep(true)) throw e;
+          rec = call(['parse', string]);
+        }
+        var core = new Core(rec[0]);
+        if (registry) registry.register(core, rec[0]);
+        if (hasWeakRef) live.push([rec[0], new WeakRef(core)]);
+        return core.wrap(rec);
+      }
+    }
+
+    // new FormData(form)：表单提交时会带上的字段（含隐藏字段），照浏览器的规则在 Dart 那边算。
+    if (typeof global.FormData === 'function') {
+      var BaseFormData = global.FormData;
+      global.FormData = class FormData extends BaseFormData {
+        constructor(form, submitter) {
+          super();
+          if (form === undefined || form === null) return;
+          if (!(form instanceof Element) || form.localName !== 'form') {
+            throw new TypeError("Failed to construct 'FormData': parameter 1 is not of type 'HTMLFormElement'.");
+          }
+          var entries = call(['form', form[K.id]]);
+          for (var i = 0; i < entries.length; i++) this.append(entries[i][0], entries[i][1]);
+          if (submitter && submitter.name) this.append(submitter.name, submitter.value);
+        }
+      };
+    }
+
+    global.DOMParser = DOMParser;
+    global.Node = Node;
+    global.CharacterData = CharacterData;
+    global.Text = Text;
+    global.Comment = Comment;
+    global.DocumentType = DocumentType;
+    global.Element = Element;
+    global.HTMLElement = Element;
+    global.Document = Document;
+  })();
+
   global.console = {
     log: function () { logs.push(['log', Array.prototype.join.call(arguments, ' ')]); },
     warn: function () { logs.push(['warn', Array.prototype.join.call(arguments, ' ')]); },
