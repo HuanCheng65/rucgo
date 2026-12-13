@@ -126,6 +126,14 @@ String capabilityDocs(CapabilityRegistry registry, {Iterable<String> apps = cons
     '用户在添加应用时会看到这些主机。失败时 e.code 是 denied（没声明）、not_signed_in（用户没登录）、'
         'needs_verification（要用户去 App 里做二次验证）；连不上是 TypeError。',
     '',
+    '## 解析网页（DOMParser）',
+    '',
+    '`new DOMParser().parseFromString(html, \'text/html\')` 得到只读的文档，querySelector、textContent、'
+        'getAttribute、closest、表格的 rows/cells、select 的 value 与浏览器相同。选择器支持 :not、:is、:has、'
+        ':nth-child(An+B of S)，不支持的写法报 SyntaxError。不能修改文档；innerText 按标签猜换行，不看样式；'
+        'a.href 是属性原文，完整地址用 `new URL(a.getAttribute(\'href\'), res.url)`。'
+        '提交表单时 `new FormData(form)` 会带上隐藏字段（如 __VIEWSTATE），规则与浏览器相同。',
+    '',
     if (apps.isNotEmpty) ...[
       '## 别的应用',
       '',

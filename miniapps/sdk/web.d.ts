@@ -128,7 +128,7 @@ declare global {
   }
 
   class URLSearchParams {
-    constructor(init?: string | [string, string][] | Record<string, string> | URLSearchParams);
+    constructor(init?: string | [string, string][] | Record<string, string> | URLSearchParams | FormData);
     readonly size: number;
     append(name: string, value: string): void;
     delete(name: string, value?: string): void;
@@ -211,7 +211,8 @@ declare global {
   }
 
   class FormData {
-    constructor();
+    /** 传入 <form> 元素时，带上表单提交时会带的字段（含隐藏字段），规则与浏览器相同。 */
+    constructor(form?: HTMLFormElement, submitter?: Element | null);
     append(name: string, value: string | Blob, filename?: string): void;
     delete(name: string): void;
     get(name: string): string | File | null;
@@ -229,4 +230,179 @@ declare global {
     getReader(): { read(): Promise<{ done: boolean; value?: R }>; releaseLock(): void; cancel(reason?: unknown): Promise<void> };
     cancel(reason?: unknown): Promise<void>;
   }
+
+  // ---------------------------------------------------------------- 解析网页（DOMParser）
+
+  /**
+   * 把网页文字解析成只读的文档，用法与浏览器相同：
+   *
+   * ```ts
+   * const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+   * const rows = [...doc.querySelectorAll('#grades tbody tr')].map((tr) => [...tr.cells].map((td) => td.textContent.trim()));
+   * ```
+   *
+   * 与浏览器的不同：
+   * - 只能解析 'text/html'。
+   * - 文档只读：没有 createElement、appendChild、setAttribute、innerHTML 赋值等，调用会报 TypeError。
+   * - 没有样式和布局：innerText 按标签猜换行（块级元素、<br>、<p>、表格），不看 CSS。
+   * - 文档没有地址：a.href、img.src、form.action 是属性原文，要完整地址用 `new URL(a.getAttribute('href'), res.url)`。
+   * - 选择器支持 CSS 选择器第 4 级里常用的部分（含 :not、:is、:where、:has、:nth-child(An+B of S)、:nth-of-type），
+   *   不支持的写法（伪元素、:contains 等）报 SyntaxError，不会悄悄返回空。
+   * - querySelectorAll、children、getElementsBy… 返回普通数组（多一个 item 方法），不会随文档变化。
+   */
+  class DOMParser {
+    constructor();
+    parseFromString(string: string, type: 'text/html'): Document;
+  }
+
+  type NodeListOf<T> = T[] & { item(index: number): T | null };
+
+  interface ParentNode {
+    readonly children: NodeListOf<Element>;
+    readonly childElementCount: number;
+    readonly firstElementChild: Element | null;
+    readonly lastElementChild: Element | null;
+    querySelector<E extends Element = Element>(selectors: string): E | null;
+    querySelectorAll<E extends Element = Element>(selectors: string): NodeListOf<E>;
+    getElementsByTagName(name: string): NodeListOf<Element>;
+    getElementsByClassName(names: string): NodeListOf<Element>;
+  }
+
+  class Node {
+    static readonly ELEMENT_NODE: 1;
+    static readonly TEXT_NODE: 3;
+    static readonly COMMENT_NODE: 8;
+    static readonly DOCUMENT_NODE: 9;
+    static readonly DOCUMENT_TYPE_NODE: 10;
+    readonly nodeType: number;
+    readonly nodeName: string;
+    readonly nodeValue: string | null;
+    /** 元素和文字节点是字符串；文档是 null。 */
+    readonly textContent: string | null;
+    readonly ownerDocument: Document | null;
+    readonly parentNode: Node | null;
+    readonly parentElement: Element | null;
+    readonly childNodes: NodeListOf<ChildNode>;
+    readonly firstChild: ChildNode | null;
+    readonly lastChild: ChildNode | null;
+    readonly previousSibling: ChildNode | null;
+    readonly nextSibling: ChildNode | null;
+    hasChildNodes(): boolean;
+    contains(other: Node | null): boolean;
+  }
+
+  type ChildNode = Element | Text | Comment | DocumentType;
+
+  class CharacterData extends Node {
+    readonly data: string;
+    readonly length: number;
+    readonly textContent: string;
+    readonly previousElementSibling: Element | null;
+    readonly nextElementSibling: Element | null;
+  }
+  class Text extends CharacterData {}
+  class Comment extends CharacterData {}
+  class DocumentType extends Node {
+    readonly name: string;
+  }
+
+  class Element extends Node implements ParentNode {
+    readonly children: NodeListOf<Element>;
+    readonly childElementCount: number;
+    readonly firstElementChild: Element | null;
+    readonly lastElementChild: Element | null;
+    querySelector<E extends Element = Element>(selectors: string): E | null;
+    querySelectorAll<E extends Element = Element>(selectors: string): NodeListOf<E>;
+    getElementsByTagName(name: string): NodeListOf<Element>;
+    getElementsByClassName(names: string): NodeListOf<Element>;
+
+    readonly textContent: string;
+    /** 大写的标签名，如 'TD'。 */
+    readonly tagName: string;
+    readonly localName: string;
+    readonly id: string;
+    readonly className: string;
+    readonly classList: string[] & { readonly value: string; contains(token: string): boolean; item(index: number): string | null };
+    readonly attributes: NodeListOf<{ readonly name: string; readonly value: string }>;
+    readonly dataset: Record<string, string>;
+    getAttribute(name: string): string | null;
+    hasAttribute(name: string): boolean;
+    getAttributeNames(): string[];
+    hasAttributes(): boolean;
+    /** 按标签猜出的「显示出来的文字」：块级元素和 <br> 换行，<p> 前后空一行，同行的格子用制表符隔开，空白折成一个。 */
+    readonly innerText: string;
+    readonly innerHTML: string;
+    readonly outerHTML: string;
+    readonly previousElementSibling: Element | null;
+    readonly nextElementSibling: Element | null;
+    matches(selectors: string): boolean;
+    closest<E extends Element = Element>(selectors: string): E | null;
+
+    // 常用元素的属性（不是这种元素时为空串或空）。
+    /** 属性原文，不补全成完整地址。 */
+    readonly href: string;
+    /** 属性原文，不补全成完整地址。 */
+    readonly src: string;
+    /** 属性原文，不补全成完整地址。 */
+    readonly action: string;
+    /** 表单的 method，小写，默认 'get'。 */
+    readonly method: string;
+    readonly name: string;
+    readonly title: string;
+    readonly alt: string;
+    readonly type: string;
+    /** input、textarea、select、option、button 的值，规则与浏览器相同。 */
+    readonly value: string;
+    readonly checked: boolean;
+    readonly selected: boolean;
+    readonly disabled: boolean;
+    /** a、option 的文字。 */
+    readonly text: string;
+    /** select 的选项。 */
+    readonly options: NodeListOf<Element>;
+    readonly selectedOptions: NodeListOf<Element>;
+    readonly selectedIndex: number;
+    /** table 的所有行（含 thead、tfoot），或 tbody/thead/tfoot 的行。 */
+    readonly rows: NodeListOf<Element>;
+    /** tr 的格子（td、th）。 */
+    readonly cells: NodeListOf<Element>;
+    readonly tHead: Element | null;
+    readonly tFoot: Element | null;
+    readonly tBodies: NodeListOf<Element>;
+    readonly caption: Element | null;
+  }
+
+  type HTMLElement = Element;
+  const HTMLElement: typeof Element;
+  type HTMLFormElement = Element;
+  type HTMLTableElement = Element;
+  type HTMLTableRowElement = Element;
+  type HTMLTableCellElement = Element;
+  type HTMLAnchorElement = Element;
+  type HTMLInputElement = Element;
+  type HTMLSelectElement = Element;
+  type HTMLOptionElement = Element;
+
+  class Document extends Node implements ParentNode {
+    readonly children: NodeListOf<Element>;
+    readonly childElementCount: number;
+    readonly firstElementChild: Element | null;
+    readonly lastElementChild: Element | null;
+    querySelector<E extends Element = Element>(selectors: string): E | null;
+    querySelectorAll<E extends Element = Element>(selectors: string): NodeListOf<E>;
+    getElementsByTagName(name: string): NodeListOf<Element>;
+    getElementsByClassName(names: string): NodeListOf<Element>;
+    getElementById(elementId: string): Element | null;
+    readonly documentElement: Element | null;
+    readonly head: Element | null;
+    readonly body: Element | null;
+    readonly doctype: DocumentType | null;
+    /** <title> 的文字，空白折成一个。 */
+    readonly title: string;
+    readonly contentType: 'text/html';
+    readonly characterSet: 'UTF-8';
+    /** 解析出来的文档没有地址，总是 'about:blank'。 */
+    readonly URL: string;
+  }
+
 }

@@ -18,6 +18,7 @@ import 'package:flutter_qjs_next/flutter_qjs.dart';
 
 import '../capabilities/capability.dart';
 import '../net/gb18030.dart';
+import 'dom/dom_host.dart';
 import 'tree.dart';
 
 export '../capabilities/capability.dart' show CapabilityError;
@@ -297,6 +298,15 @@ void _work((SendPort, String, String) args) {
     } on FormatException {
       return null;
     }
+  });
+  // DOMParser 背后的解析与查询（runtime.js 里的 DOMParser 调它），见 [DomHost]。
+  final dom = DomHost();
+  js.onMessage('rucgo.dom', (message) {
+    if (message case ['gc']) {
+      js.runGC();
+      return null;
+    }
+    return dom.handle(message);
   });
   String? load(String code, String name) {
     final r = js.evaluate(code, name: name);

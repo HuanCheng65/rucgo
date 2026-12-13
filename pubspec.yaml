@@ -67,7 +67,7 @@ dependencies:
 
   # 资讯订阅读学院官网的列表页：这些站是静态发布的，没有接口，按 CSS 选择器从
   # HTML 里取条目。Dart 官方团队维护的解析器，不用正则硬抠。
-  html: ^0.15.6
+  html: ^0.15.8
   dio_cookie_manager: ^3.5.0
   cookie_jar: ^4.0.9
   path_provider: ^2.1.5
