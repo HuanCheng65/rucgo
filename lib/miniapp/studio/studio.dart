@@ -8,6 +8,7 @@ import 'dart:async';
 
 import '../../workspace/workspace.dart';
 import '../engine.dart';
+import 'devtool.dart';
 import 'outline.dart';
 import 'sandbox.dart';
 import 'types.dart';
@@ -21,6 +22,10 @@ class MiniStudio {
   final Map<String, String> _sdk;
   final String? _uiProps;
   late final Workspace workspace;
+
+  /// 预览的调试命令（rucgo open、ui、tap …）。制作页那边接上；没接时这些命令说用不了。
+  /// 接上后 rucgo check 通过也会用新代码重开预览。
+  MiniDevtool? devtool;
 
   /// [shell] 是 assets/miniapp/shell.js，[runtime] 是 assets/miniapp/runtime.js。
   /// [app] 挂在 /app（手机上是草稿文件夹，测试里可以是内存）；[sdk] 挂在 /sdk、[docs] 挂在 /docs，
@@ -72,8 +77,18 @@ class MiniStudio {
         'check' => await _check(
             call['code']! as String, (call['files'] as Map<String, Object?>? ?? const {}).cast<String, String>()),
         'run' => await _run(call['code']! as String),
+        'open' => await _dev(() => devtool!.reopen(call['code']! as String)),
+        'dev' => await _dev(
+            () => devtool!.run(call['name']! as String, (call['args'] as List<Object?>? ?? const []).cast<String>())),
         final op => {'ok': false, 'text': '宿主不认识 $op'},
       };
+
+  Future<Map<String, Object?>> _dev(Future<DevReply> Function() run) async {
+    if (devtool == null) return {'ok': false, 'text': '这里没有预览，调试命令用不了；看首页用 rucgo check'};
+    final r = await run();
+    // 预览跑的不是最新草稿时，报错里的行号对不上草稿，不换算。
+    return {'ok': r.ok, 'text': r.text, 'draft': devtool!.preview.draft};
+  }
 
   /// 类型检查与试画首页同时跑：起一份引擎挂载、等能力调用都回来，交回类型错误、声明、
   /// 问题、日志与界面大纲。
@@ -92,10 +107,10 @@ class MiniStudio {
       await host.whenIdle(timeout: const Duration(seconds: 15));
       final problems = <String>[
         for (final (level, text) in logs)
-          if (level == 'error') '运行出错：${_clean(text)}' else if (level == 'props') '参数 $text',
+          if (level == 'error') '运行出错：${cleanMiniStack(text)}' else if (level == 'props') '参数 $text',
       ];
       if (host.error case final String e when !logs.any((l) => l.$1 == 'error' && l.$2.startsWith(e))) {
-        problems.add('运行出错：${_clean(e)}');
+        problems.add('运行出错：${cleanMiniStack(e)}');
       }
       final root = host.root;
       if (root != null) problems.addAll(miniTreeProblems(root));
@@ -121,6 +136,10 @@ class MiniStudio {
       }
       _blocked(b);
       b.writeln(root == null ? '\n没有画出界面。' : '\n首页界面大纲：\n${miniOutline(root)}');
+      if (problems.isEmpty && devtool != null) {
+        await devtool!.open(code);
+        b.writeln('\n预览已换成这一版，从首页开始；rucgo ui 看能点的编号。');
+      }
       return {'ok': problems.isEmpty, 'text': b.toString().trimRight()};
     } finally {
       host.dispose();
@@ -142,10 +161,10 @@ class MiniStudio {
       await host.whenIdle(timeout: const Duration(seconds: 30));
       final b = StringBuffer();
       for (final (level, text) in logs) {
-        b.writeln(level == 'log' ? text : '[$level] ${_clean(text)}');
+        b.writeln(level == 'log' ? text : '[$level] ${cleanMiniStack(text)}');
       }
       final error = host.error;
-      if (error != null && !logs.any((l) => l.$2.startsWith(error))) b.writeln('运行出错：${_clean(error)}');
+      if (error != null && !logs.any((l) => l.$2.startsWith(error))) b.writeln('运行出错：${cleanMiniStack(error)}');
       _blocked(b);
       final ok = error == null && !logs.any((l) => l.$1 == 'error');
       return {'ok': ok, 'text': b.isEmpty ? '（没有输出）' : b.toString().trimRight()};
@@ -153,13 +172,6 @@ class MiniStudio {
       host.dispose();
     }
   }
-
-  /// 错误栈里只留应用自己的帧（app.js），运行时与宿主的帧对写应用没用。
-  static String _clean(String text) => text
-      .split('\n')
-      .where((l) => !RegExp(r'^\s*at .*\((runtime\.js|<eval>)').hasMatch(l))
-      .join('\n')
-      .trimRight();
 
   void _blocked(StringBuffer b) {
     if (_sandbox.blocked.isEmpty) return;

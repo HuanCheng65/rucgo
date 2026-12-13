@@ -17,6 +17,9 @@ class StudioSandbox {
 
   final _store = <String, Object?>{};
 
+  /// 试跑存下的数据（看用，不能改）。
+  Map<String, Object?> get stored => Map.unmodifiable(_store);
+
   /// 一次制作里试跑最多调几次模型（工具来回的几轮算一次）。
   static const aiLimit = 10;
   var _aiCalls = 0;

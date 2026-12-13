@@ -5,6 +5,7 @@ library;
 
 import 'dart:convert';
 
+import '../pages.dart' show stackedPages;
 import '../tree.dart';
 
 /// 渲染器认得的组件（render.dart、pages.dart、tile_view.dart）。别的名字会画成「不认识的组件」。
@@ -21,8 +22,29 @@ const _titleKeys = ['title', 'label', 'text', 'value', 'prompt', 'name'];
 const _skip = {'key', 'children'};
 const _maxLines = 300;
 
-/// 缩进两格一层。处理函数写成 [onPress] 这样，不写编号。
-String miniOutline(MiniNode root) {
+/// 缩进两格一层。处理函数写成 [onPress] 这样。[ids] 为真时能操作的节点后面写上编号
+/// `#12`（rucgo tap 12 用），否则不写编号。
+String miniOutline(MiniNode root, {bool ids = false}) =>
+    _outline(root.type == 'Pages' ? root.children : [root], ids: ids);
+
+/// 正在看的那一页：压在最上面的，没有压着的就是首页。[path] 是从首页到它各页的标题。
+({MiniNode page, List<String> path}) currentPage(MiniNode root) {
+  final home = root.type == 'Pages' ? (root.children.firstOrNull ?? root) : root;
+  final stacked = stackedPages(root);
+  return (
+    page: stacked.lastOrNull ?? home,
+    path: [for (final p in [home, ...stacked]) p.str('title') ?? p.type],
+  );
+}
+
+/// 调试用的大纲：只列正在看的那一页（压在下面的页不列），能操作的节点带编号。
+String miniPageOutline(MiniNode root) {
+  final (:page, :path) = currentPage(root);
+  return '页面：${path.map((t) => '「$t」').join(' › ')}\n${_outline([page], ids: true, nested: false)}';
+}
+
+/// [nested] 为假时不往下列套着的 Page（那是压在上面的下一页）。
+String _outline(List<MiniNode> tops, {required bool ids, bool nested = true}) {
   final lines = <String>[];
   var cut = 0;
   void walk(MiniNode n, int depth) {
@@ -33,7 +55,8 @@ String miniOutline(MiniNode root) {
     // 只包着几段字的（按钮、Box 里的一行字）：字并进这一行，不再往下列。
     final inline = n.children.isNotEmpty && n.children.every((c) => c.type == 'Text' && c.children.isEmpty) &&
         _titleKeys.every((k) => n.str(k) == null);
-    lines.add('${'  ' * depth}${describeNode(n, text: inline ? n.children.map((c) => c.str('text') ?? '').join() : null)}');
+    lines.add(
+        '${'  ' * depth}${describeNode(n, ids: ids, text: inline ? n.children.map((c) => c.str('text') ?? '').join() : null)}');
     if (inline) return;
     if (n.type == 'Canvas') {
       // 图形可能上百个：只列有字的和能点的，其余按种类计数。
@@ -53,24 +76,27 @@ String miniOutline(MiniNode root) {
       return;
     }
     for (final c in n.children) {
+      if (!nested && c.type == 'Page') continue;
       walk(c, depth + 1);
     }
   }
 
   // 最外层的页面栈只是个壳。
-  for (final top in root.type == 'Pages' ? root.children : [root]) {
+  for (final top in tops) {
     walk(top, 0);
   }
   if (cut > 0) lines.add('…（还有 $cut 个节点没列出）');
   return lines.join('\n');
 }
 
-/// 一个节点的一行描述，如 `Row「菜鸟驿站」 meta="3-2-1105" [onPress]`。
-String describeNode(MiniNode n, {String? text}) {
+/// 一个节点的一行描述，如 `Row「菜鸟驿站」 meta="3-2-1105" [onPress]`；[ids] 为真且能操作时
+/// 末尾加编号，如 `… [onPress] #12`。
+String describeNode(MiniNode n, {String? text, bool ids = false}) {
   final b = StringBuffer(n.type);
   final title = text ?? _titleKeys.map(n.str).nonNulls.firstOrNull;
   if (title != null) b.write('「${_short(title)}」');
   final events = <String>[];
+  var embedded = false;
   var usedTitle = false;
   for (final MapEntry(:key, :value) in n.props.entries) {
     if (_skip.contains(key) || value == null || value == false) continue;
@@ -82,9 +108,12 @@ String describeNode(MiniNode n, {String? text}) {
       events.add(key);
       continue;
     }
-    b.write(' $key=${_short(_json(value))}');
+    final raw = jsonEncode(value);
+    if (_fn.hasMatch(raw)) embedded = true;
+    b.write(' $key=${_short(raw.replaceAll(_fn, 'fn'))}');
   }
   if (events.isNotEmpty) b.write(' [${events.join(', ')}]');
+  if (ids && (events.isNotEmpty || embedded)) b.write(' #${n.id}');
   return b.toString();
 }
 
@@ -108,7 +137,7 @@ List<String> miniTreeProblems(MiniNode root) {
 }
 
 /// 嵌着的处理函数（如 Page 的 actions）写成 fn。
-String _json(Object? v) => jsonEncode(v).replaceAll(RegExp(r'\{"\$h":\d+\}'), 'fn');
+final _fn = RegExp(r'\{"\$h":\d+\}');
 
 String _short(String s) {
   final one = s.replaceAll('\n', '⏎');

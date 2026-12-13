@@ -7,6 +7,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:typed_data';
 
 import '../../capabilities/general/net.dart' show NetDeclarations;
 import '../../agent/chat.dart' show ToolSpec;
@@ -37,9 +38,12 @@ class BuildTodo {
 
 /// 工具交回的东西：给模型看的文字，以及对话要特别处理的情况。
 class BuildToolResult {
-  const BuildToolResult(this.text, {this.ok = true, this.todos, this.finished});
+  const BuildToolResult(this.text, {this.ok = true, this.todos, this.finished, this.shots = const []});
 
   final String text;
+
+  /// 附给模型看的截图（JPEG，rucgo shot）。
+  final List<Uint8List> shots;
 
   /// 没做成（参数不对、找不到、命令退出码不为 0、检查没通过）。界面上标红。
   final bool ok;
@@ -91,7 +95,8 @@ class BuildTools {
       description:
           '在项目目录 /app 里跑一条 bash 命令，交回输出与退出码。常用命令都有'
           '（ls、grep、find、sed、awk、cat、head、diff、jq 等），没有网络、没有 npm。/sdk、/docs、/apps 只读，/tmp 用完就丢。'
-          'rucgo check 编译、类型检查并试画首页；rucgo run <文件> 跑一个文件；rucgo test 跑 *.test.ts。',
+          'rucgo check 编译、类型检查并试画首页；rucgo run <文件> 跑一个文件；rucgo test 跑 *.test.ts；'
+          'rucgo ui、tap、set、back、shot 等操作制作页的预览（rucgo help 看全部）。',
       parameters: FileTools.bashParameters,
     ),
     ToolSpec(
@@ -177,6 +182,7 @@ class BuildTools {
       ok: result.ok,
       todos: result.todos,
       finished: result.finished,
+      shots: result.shots,
     );
   }
 
@@ -186,7 +192,7 @@ class BuildTools {
         readName => _plain(await files.read(args)),
         writeName => await _wrote(await files.write(args)),
         editName => await _wrote(await files.edit(args)),
-        bashName => await _wrote(await files.bash(args)),
+        bashName => _withShots(await _wrote(await files.bash(args))),
         todoName => _todo(args),
         finishName => await _finish(args),
         _ => BuildToolResult('没有工具 $name。可用的是 read、write、edit、bash、todo、ask、finish。', ok: false),
@@ -206,6 +212,12 @@ class BuildTools {
   };
 
   static BuildToolResult _plain(FileToolResult r) => BuildToolResult(r.text, ok: r.ok);
+
+  /// 命令里有 rucgo shot：截好的图跟着结果交给模型。
+  BuildToolResult _withShots(BuildToolResult r) => switch (ws.studio.devtool?.takeShots()) {
+        final List<Uint8List> shots when shots.isNotEmpty => BuildToolResult(r.text, ok: r.ok, shots: shots),
+        _ => r,
+      };
 
   /// 写过 /app：草稿重新从文件夹读，记下改过的文件。
   Future<BuildToolResult> _wrote(FileToolResult r) async {

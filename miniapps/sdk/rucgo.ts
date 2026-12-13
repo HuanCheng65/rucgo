@@ -1697,7 +1697,7 @@ export function remoteApp(id: string) {
 rt.onNotificationAction((id) => pendingActions.push({ id, tries: 0 }));
 
 function runActions() {
-  if (!pendingActions.length || rt.suspended() || notificationsDirty || (tileFn && tileDirty)) return;
+  if (!pendingActions.length || rt.suspended() || (notificationsFn && notificationsDirty) || (tileFn && tileDirty)) return;
   const left: typeof pendingActions = [];
   for (const a of pendingActions) {
     if (a.id.startsWith('export:')) {

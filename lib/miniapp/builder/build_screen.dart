@@ -24,6 +24,7 @@ import '../../design/tokens.dart';
 import '../../state/assistant.dart';
 import '../app_view.dart';
 import '../apps.dart';
+import '../studio/devtool.dart' show MiniPreview;
 import 'app_look.dart';
 import 'build_job.dart';
 import 'session.dart' show BuildAsked;
@@ -80,7 +81,6 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
   /// 切到对话以后预览又换过：「预览」上挂一个点。
   int _seenPreview = 0;
   bool _installing = false;
-  String? _runtime;
 
   /// 输入条上附的图（data URL），发出去就清空。
   final _pictures = <String>[];
@@ -92,11 +92,6 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
   void initState() {
     super.initState();
     job.addListener(_changed);
-    unawaited(
-      rootBundle.loadString('assets/miniapp/runtime.js').then((r) {
-        if (mounted) setState(() => _runtime = r);
-      }),
-    );
     if (widget.request case final r?) unawaited(job.send(r));
     if (widget.action == 'add') {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -290,7 +285,6 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
                     _conversation(context),
                     _PreviewTab(
                       job: job,
-                      runtime: _runtime,
                       code: _code,
                       onCode: (v) => setState(() => _code = v),
                       onVersion: (n) => unawaited(_showVersion(n)),
@@ -392,14 +386,12 @@ bool _shown(BuildItem item) => switch (item) {
 class _PreviewTab extends StatelessWidget {
   const _PreviewTab({
     required this.job,
-    required this.runtime,
     required this.code,
     required this.onCode,
     required this.onVersion,
   });
 
   final BuildJob job;
-  final String? runtime;
   final bool code;
   final ValueChanged<bool> onCode;
   final ValueChanged<int?> onVersion;
@@ -409,10 +401,9 @@ class _PreviewTab extends StatelessWidget {
     final c = context.colors;
     final t = context.type;
     final bundle = job.previewBundle;
-    final runtime = this.runtime;
     final Widget body;
-    if (bundle != null && runtime != null && !code) {
-      body = _Preview(key: ValueKey(job.previewSerial), job: job, runtime: runtime, bundle: bundle);
+    if (bundle != null && !code) {
+      body = _Preview(job: job);
     } else if (bundle != null && code) {
       body = _Source(key: ValueKey(('code', job.previewSerial)), files: job.files);
     } else {
@@ -610,33 +601,66 @@ class _Tabs extends StatelessWidget {
   }
 }
 
-/// 预览里的应用：自己一套导航（应用里压的页留在框里），不让出状态栏。
-class _Preview extends StatelessWidget {
-  const _Preview({super.key, required this.job, required this.runtime, required this.bundle});
+/// 预览里的应用：自己一套导航（应用里压的页留在框里），不让出状态栏。应用是这次制作的
+/// [BuildJob.preview]，模型调试时点的也是它；这里只负责显示，看着的时候不让它关。
+class _Preview extends StatefulWidget {
+  const _Preview({required this.job});
 
   final BuildJob job;
-  final String runtime;
-  final String bundle;
 
   @override
-  Widget build(BuildContext context) => MediaQuery.removePadding(
-    context: context,
-    removeTop: true,
-    removeBottom: true,
-    child: HeroControllerScope.none(
-      child: Navigator(
-        onGenerateRoute: (_) => MaterialPageRoute<void>(
-          builder: (_) => MiniAppView(
-            title: job.name,
-            runtime: runtime,
-            bundle: bundle,
-            capabilities: job.sandbox.call,
-            onFix: (error) => unawaited(job.fix(error)),
+  State<_Preview> createState() => _PreviewState();
+}
+
+class _PreviewState extends State<_Preview> {
+  MiniPreview get _preview => widget.job.preview;
+
+  @override
+  void initState() {
+    super.initState();
+    _preview
+      ..attach()
+      ..addListener(_changed);
+    _changed();
+  }
+
+  void _changed() {
+    // 换了代码（或关了）：看着就重新起。
+    if (_preview.host == null && _preview.bundle != null) unawaited(_preview.ensure());
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _preview
+      ..removeListener(_changed)
+      ..detach();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final host = _preview.host;
+    if (host == null) return const Center(child: CircularProgressIndicator(strokeWidth: 2.5));
+    return MediaQuery.removePadding(
+      context: context,
+      removeTop: true,
+      removeBottom: true,
+      child: HeroControllerScope.none(
+        // 换一个应用就换一套导航，上一个压的页不留。
+        child: Navigator(
+          key: ObjectKey(host),
+          onGenerateRoute: (_) => MaterialPageRoute<void>(
+            builder: (_) => MiniAppView.hosted(
+              host: host,
+              title: widget.job.name,
+              onFix: (error) => unawaited(widget.job.fix(error)),
+            ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _Source extends StatelessWidget {

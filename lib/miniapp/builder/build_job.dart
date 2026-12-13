@@ -18,6 +18,7 @@ import '../../background/worker.dart' show scheduleMiniAppTimer;
 import '../apps.dart';
 import '../engine.dart';
 import '../exports.dart' show miniAppExports;
+import '../studio/devtool.dart';
 import '../studio/project.dart';
 import '../studio/sandbox.dart';
 import '../user_apps.dart';
@@ -126,6 +127,13 @@ class BuildJob extends ChangeNotifier {
   Completer<void>? _stop;
   late final sandbox = StudioSandbox(_jobs.registry, appId: installed?.id ?? 'draft');
 
+  /// 预览里跑着的应用：制作页显示它，模型用 rucgo ui、tap 等操作它，是同一个。
+  late final preview = MiniPreview(
+    sandbox: sandbox,
+    runtime: () => rootBundle.loadString('assets/miniapp/runtime.js'),
+    uiProps: () => rootBundle.loadString('assets/miniapp/ui-props.json'),
+  );
+
   bool get running => _stop != null;
 
   /// 已经装上的那个应用（改已有应用，或这次做的已经添加过）。
@@ -162,6 +170,7 @@ class BuildJob extends ChangeNotifier {
 
   Future<AppBuilder> _ensure() => _opening ??= () async {
     final b = await _jobs.openBuilder(project, installed?.id ?? 'draft');
+    b.workspace.studio.devtool = MiniDevtool(preview, open: _openDraft);
     _builder = b;
     return b;
   }();
@@ -175,6 +184,8 @@ class BuildJob extends ChangeNotifier {
     asked = null;
     error = null;
     final stop = _stop = Completer<void>();
+    // 模型做的时候随时可能调试预览：没人看也不关。
+    preview.held = true;
     notifyListeners();
     try {
       final builder = await _ensure();
@@ -204,8 +215,8 @@ class BuildJob extends ChangeNotifier {
             reply = null;
             items.add(BuildStep(id, tool, title));
           case BuildStepFinished(:final id, :final result):
-            final step = items.whereType<BuildStep>().lastWhere((s) => s.id == id)..result = result;
-            if (step.isCheck && result.ok) await refreshPreview();
+            // 检查通过时预览已经换成新的一版（rucgo check 自己换，见 MiniStudio）。
+            items.whereType<BuildStep>().lastWhere((s) => s.id == id).result = result;
           case BuildTodos(:final items):
             todos = items;
           case BuildAsked():
@@ -229,6 +240,7 @@ class BuildJob extends ChangeNotifier {
       error = '$e';
     } finally {
       _stop = null;
+      preview.held = false;
       notifyListeners();
     }
   }
@@ -240,22 +252,31 @@ class BuildJob extends ChangeNotifier {
     final builder = await _ensure();
     final r = await builder.workspace.studio.compile();
     files = await project.draft();
-    if (r['ok'] == true && r['code'] is String) {
-      previewBundle = r['code']! as String;
-      previewing = null;
-      previewSerial++;
-    }
+    if (r['ok'] == true && r['code'] is String) _show(r['code']! as String);
     notifyListeners();
+  }
+
+  /// rucgo check 通过、rucgo open：模型刚编译好的草稿换上预览。
+  Future<void> _openDraft(String code) async {
+    files = await project.draft();
+    _show(code);
+    notifyListeners();
+  }
+
+  /// 预览换成 [bundle]（第 [version] 版；为空是草稿），从首页重新开始。
+  void _show(String bundle, {int? version}) {
+    previewBundle = bundle;
+    previewing = version;
+    previewSerial++;
+    preview.put(bundle, draft: version == null);
   }
 
   /// 预览里看第 [n] 版（对话里的版本卡、预览左上的版本菜单）。为空回到最新的草稿。
   Future<void> showVersion(int? n) async {
     if (n == null) return refreshPreview();
     final p = await plan(version: n);
-    previewBundle = p.bundle;
     files = await project.version(n);
-    previewing = n;
-    previewSerial++;
+    _show(p.bundle, version: n);
     notifyListeners();
   }
 
@@ -268,10 +289,7 @@ class BuildJob extends ChangeNotifier {
     if (app != null) {
       _pending = app.version != delivered;
       await _seed(app);
-      if (app.bundlePath != null) {
-        previewBundle = (await loadMiniAppCode(app)).$2;
-        previewSerial++;
-      }
+      if (app.bundlePath != null) _show((await loadMiniAppCode(app)).$2, version: app.version);
     } else if (versions.isNotEmpty) {
       _pending = true;
       unawaited(refreshPreview());
@@ -378,6 +396,7 @@ class BuildJob extends ChangeNotifier {
   @override
   void dispose() {
     _stop?.complete();
+    preview.dispose();
     _builder?.dispose();
     super.dispose();
   }

@@ -22,8 +22,22 @@ function tree(dir: string, out: Record<string, string> = {}, prefix = '') {
   return out;
 }
 
-/** 宿主：run 跑代码收 console，check 跑检查模式。 */
+/** 交给宿主的预览命令（open、dev），测试看它们原样转过去。 */
+const calls: any[] = [];
+let opened = '';
+
+/** 宿主：run 跑代码收 console，check 跑检查模式；预览命令记下来。 */
 async function host(call: any) {
+  if (call.op === 'open' || call.op === 'dev') {
+    calls.push(call);
+    if (call.op === 'open') opened = call.code;
+    // 报错落在编出来的 parseSms 那行：草稿时换回源文件，看旧版时原样。
+    if (call.op === 'dev' && call.args[0] === 'boom') {
+      const line = opened.split('\n').findIndex((l: string) => /function parseSms/.test(l)) + 1;
+      return { ok: false, text: `Error at app.js:${line}:1`, draft: call.args[1] !== 'old' };
+    }
+    return { ok: true, text: call.op === 'open' ? `重开了：${call.code.length > 0}` : `${call.name} ${JSON.stringify(call.args)}` };
+  }
   const logs: string[] = [];
   const ctx: any = {};
   ctx.globalThis = ctx;
@@ -221,4 +235,36 @@ test('同一条命令里刚写的文件 rucgo run 认得；/app 以外（/tmp）
   assert.equal(sub.exitCode, 0, sub.stderr);
   assert.match(sub.stdout, /sub/);
   assert.match((await exec('rucgo run nope.ts')).stderr, /找不到 nope\.ts/);
+});
+
+test('预览命令转给宿主：open 先编译，其余原样带参数', async () => {
+  studio(parcels());
+  calls.length = 0;
+  const open = await exec('rucgo open');
+  assert.equal(open.exitCode, 0, open.stderr);
+  assert.match(open.stdout, /重开了：true/);
+  const tap = await exec('rucgo tap 12 actions.0');
+  assert.equal(tap.exitCode, 0, tap.stderr);
+  const set = await exec("rucgo set 7 '取 件'");
+  assert.equal(set.exitCode, 0, set.stderr);
+  assert.deepEqual(
+    calls.map((c) => (c.op === 'dev' ? [c.name, c.args] : [c.op])),
+    [['open'], ['tap', ['12', 'actions.0']], ['set', ['7', '取 件']]],
+  );
+  const failed = await exec('rucgo ui boom');
+  assert.notEqual(failed.exitCode, 0);
+  assert.doesNotMatch(failed.stderr, /app\.js/);
+  assert.match(failed.stderr, /parse\.ts:\d+:1/);
+  assert.match((await exec('rucgo ui boom old')).stderr, /app\.js:\d+/);
+});
+
+test('预览命令的用法：--help、rucgo help 里列出、拼错时说可用的', async () => {
+  studio(parcels());
+  calls.length = 0;
+  assert.match((await exec('rucgo tap --help')).stdout, /rucgo tap <编号>/);
+  assert.match((await exec('rucgo help')).stdout, /rucgo shot/);
+  const wrong = await exec('rucgo toString');
+  assert.equal(wrong.exitCode, 2);
+  assert.match(wrong.stderr, /可用 check、run、test、open、ui/);
+  assert.equal(calls.length, 0);
 });
