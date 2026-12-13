@@ -53,6 +53,11 @@ class StudioSandbox {
         // 试跑没人选图：当作用户取消。
         blocked.add('media.pick（试跑时当作用户取消）');
         return const [];
+      case 'net.fetch':
+        // 试跑联网要先想清楚怎么让用户点头（会以用户身份访问学校系统），还没做。
+        final url = map['url'];
+        blocked.add('fetch ${map['method'] ?? 'GET'} $url');
+        throw CapabilityError(CapabilityError.denied, '试跑时还不能联网（$url），装到手机上再试');
       case 'ai.generate':
         if (++_aiCalls > aiLimit) {
           throw const CapabilityError(CapabilityError.limited, '试跑时最多调 $aiLimit 次模型，够看效果了');

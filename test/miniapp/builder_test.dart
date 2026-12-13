@@ -13,6 +13,7 @@ import 'package:rucgo/capabilities/general/notify.dart';
 import 'package:rucgo/capabilities/general/store.dart';
 import 'package:rucgo/capabilities/general/tile.dart';
 import 'package:rucgo/capabilities/registry.dart';
+import 'package:rucgo/miniapp/builder/app_look.dart';
 import 'package:rucgo/miniapp/builder/builder.dart';
 import 'package:rucgo/miniapp/builder/session.dart';
 import 'package:rucgo/miniapp/builder/tools.dart';
@@ -375,5 +376,19 @@ export default function Home() {
     expect(BuildTools.appJsonProblems(_json, scopes: {'store'}), isEmpty);
     expect(BuildTools.appJsonProblems(_json, scopes: {'notify'}).single, contains('没有「store」'));
     expect(BuildTools.appJsonProblems('{"id": "A b"}').join(), allOf(contains('id 只能用'), contains('缺少 name')));
+    String withScopes(String scopes) => '{"id": "web", "name": "网", "description": "x", "scopes": [$scopes]}';
+    expect(BuildTools.appJsonProblems(withScopes('"net:api.example.com", "net:*.example.com", "school:jw.ruc.edu.cn"'), scopes: {}),
+        isEmpty);
+    expect(BuildTools.appJsonProblems(withScopes('"net:https://api.example.com/x"'), scopes: {}).single, contains('只写主机名'));
+    expect(BuildTools.appJsonProblems(withScopes('"school:*.ruc.edu.cn"'), scopes: {}).single, contains('具体主机'));
+  });
+
+  test('权限单把联网的声明并成两行', () {
+    final lines = scopeLines({'notify', 'net:api.example.com', 'net:*.example.com', 'school:jw.ruc.edu.cn', 'school:xw.ruc.edu.cn'});
+    expect([for (final (_, text) in lines) text], [
+      '能以你的身份访问学校系统：jw.ruc.edu.cn、xw.ruc.edu.cn',
+      '能联网访问：example.com 的各个子站、api.example.com',
+      '发送通知',
+    ]);
   });
 }

@@ -17,6 +17,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_qjs_next/flutter_qjs.dart';
 
 import '../capabilities/capability.dart';
+import '../net/gb18030.dart';
 import 'tree.dart';
 
 export '../capabilities/capability.dart' show CapabilityError;
@@ -276,11 +277,27 @@ const _inspect = '''(function () {
   return JSON.stringify({ declared: declared, exports: exports });
 })()''';
 
+/// 应用里能用的 Web 标准接口：fetch 要的 Headers、Request、Response、URL、AbortController、
+/// 流与 Blob/FormData，加 TextEncoder/TextDecoder。fetch 本身由 runtime.js 接到 net.fetch 能力上，
+/// 不用库里直接联网的那个。
+const miniAppWebApis = JsWebApis(modules: {JsWebModule.http, JsWebModule.encoding, JsWebModule.blob});
+
 /// 后台 isolate。
 void _work((SendPort, String, String) args) {
   final (reply, runtime, bundle) = args;
   // 异步任务由这里按步骤显式排空；单次调用超过 5 秒（用户代码死循环之类）就中断，报成 fatal。
-  final js = QuickJsRuntime2(autoExecutePendingJobs: false, timeout: 5000);
+  final js = QuickJsRuntime2(autoExecutePendingJobs: false, timeout: 5000, webApis: miniAppWebApis);
+  // new TextDecoder('gbk') 解码交给 Dart（runtime.js 里的 TextDecoder 调它）：[字节, 流式, 严格]
+  // → [文字, 末尾没解完的字节数]，出错且严格时是 null。
+  js.onMessage('rucgo.gb18030', (args) {
+    final [bytes, stream, fatal] = args as List;
+    try {
+      final r = decodeGb18030(bytes as List<int>, stream: stream == true, fatal: fatal == true);
+      return [r.text, r.pending];
+    } on FormatException {
+      return null;
+    }
+  });
   String? load(String code, String name) {
     final r = js.evaluate(code, name: name);
     return r.isError ? '$name 加载失败：${r.stringResult}' : null;

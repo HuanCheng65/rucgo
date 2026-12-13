@@ -30,6 +30,19 @@ class MiniAppIcon extends StatelessWidget {
   }
 }
 
+/// 权限单：各权限一行；联网的声明按「以你的身份」「匿名」各并成一行，列出主机。
+List<(IconData, String)> scopeLines(Iterable<String> scopes) {
+  final sorted = scopes.toList()..sort();
+  final school = [for (final s in sorted) if (s.startsWith('school:')) s.substring(7)];
+  final net = [for (final s in sorted) if (s.startsWith('net:')) s.substring(4)];
+  return [
+    if (school.isNotEmpty) (Icons.badge_outlined, '能以你的身份访问学校系统：${school.join('、')}'),
+    if (net.isNotEmpty) (Icons.public, '能联网访问：${net.map((h) => h.startsWith('*.') ? '${h.substring(2)} 的各个子站' : h).join('、')}'),
+    for (final s in sorted)
+      if (!s.startsWith('school:') && !s.startsWith('net:')) ?scopeLine(s),
+  ];
+}
+
 /// 权限单上的一行：图标与说法。存储只在本机、磁贴只是显示，不列。
 (IconData, String)? scopeLine(String scope) => switch (scope) {
   'store' || 'tile' || 'apps' || 'pages' || 'media' => null,

@@ -228,8 +228,13 @@ export const back = () => rt.back();
 
 // ---------------------------------------------------------------- 能力
 
+/**
+ * 能力调用（与 fetch）失败时错误上的 code。not_signed_in：用户在 App 里没登录或登录失效；
+ * needs_verification：统一身份认证要用户先做二次验证；network：连不上（fetch 里照标准是 TypeError）。
+ */
 export type ErrorCode =
-  | 'not_signed_in' | 'not_available' | 'school_error' | 'declined' | 'denied' | 'limited' | 'retired' | 'invalid' | 'failed';
+  | 'not_signed_in' | 'needs_verification' | 'not_available' | 'school_error' | 'declined' | 'denied' | 'limited'
+  | 'retired' | 'invalid' | 'failed' | 'network';
 export interface CapabilityError extends Error {
   code: ErrorCode;
 }

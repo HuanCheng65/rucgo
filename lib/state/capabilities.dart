@@ -3,6 +3,7 @@ library;
 
 import 'dart:io';
 
+import 'package:cookie_jar/cookie_jar.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -21,14 +22,17 @@ import '../capabilities/general/exports.dart';
 import '../capabilities/general/store.dart';
 import '../capabilities/general/tile.dart';
 import '../capabilities/platform.dart';
+import '../capabilities/capability.dart';
 import '../capabilities/registry.dart';
 import '../background/worker.dart' show scheduleMiniAppClock;
 import '../capabilities/general/clock.dart';
 import '../capabilities/general/pages.dart';
 import '../capabilities/general/ai.dart';
 import '../capabilities/general/media.dart';
+import '../capabilities/general/net.dart';
 import '../agent/llm_client.dart' show LlmConfig;
 import '../services.dart' show openPreferences;
+import 'settings.dart' show SettingKeys;
 import 'assistant.dart' show assistantConfigProvider, readAssistantConfig, systemSecretStore;
 import '../events/event_log.dart';
 import '../agent/tools/mini_app_tools.dart';
@@ -44,6 +48,7 @@ final capabilityRegistryProvider = Provider<CapabilityRegistry>(
     spaces: () async => ref.read(reserveRepositoryProvider),
     campus: CampusData(() async => ref.container),
     model: () async => (await ref.read(assistantConfigProvider.future)).llm,
+    cookies: () async => ref.read(sessionStoreProvider).jar,
   ),
   name: 'capabilityRegistry',
 );
@@ -55,10 +60,12 @@ CapabilityRegistry appCapabilities({
   Future<ReserveRepository> Function()? spaces,
   CampusData? campus,
   Future<LlmConfig?> Function()? model,
+  Future<CookieJar> Function()? cookies,
 }) {
   late final CapabilityRegistry registry;
   Future<Directory> root() async => Directory('${(await getApplicationSupportDirectory()).path}/capabilities');
   final stores = CallerStores(root);
+  Future<String?> userAgent() async => (await openPreferences()).getString(SettingKeys.userAgent);
   return registry = CapabilityRegistry([
     ...storeCapabilities(stores),
     ...notifyCapabilities(LocalCallerNotifier()),
@@ -74,6 +81,15 @@ CapabilityRegistry appCapabilities({
       config: model ?? () async => (await readAssistantConfig(await openPreferences(), systemSecretStore)).llm,
       store: AiStore(root),
       images: miniAppMedia.dataUri,
+    )),
+    ...netCapabilities(NetFetcher(
+      root: root,
+      userAgent: userAgent,
+      school: () async {
+        final agent = await userAgent();
+        if (cookies == null || agent == null) throw const CapabilityError(CapabilityError.notSignedIn, '尚未登录');
+        return (jar: await cookies(), userAgent: agent);
+      },
     )),
     if (places != null) ...placeCapabilities(places),
     if (spaces != null) ...spaceCapabilities(spaces),

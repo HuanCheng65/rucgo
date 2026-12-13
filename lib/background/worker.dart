@@ -179,7 +179,11 @@ Future<RefreshOutcome> _refresh(SharedPreferencesWithCache preferences,
       await runEventTaskBatch(container, arrived);
       await runWaitingApps(
         arrived,
-        appCapabilities(spaces: () async => services.reserve, campus: CampusData(() async => container)),
+        appCapabilities(
+          spaces: () async => services.reserve,
+          campus: CampusData(() async => container),
+          cookies: () async => services.store.jar,
+        ),
       );
     }
     return outcome;

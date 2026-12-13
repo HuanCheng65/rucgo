@@ -8,6 +8,7 @@ library;
 
 import 'dart:convert';
 
+import '../../capabilities/general/net.dart' show NetDeclarations;
 import '../../agent/chat.dart' show ToolSpec;
 import '../studio/project.dart';
 import '../studio/studio.dart';
@@ -475,7 +476,10 @@ class BuildTools {
       if (j['scopes'] is! List) 'app.json 缺少 scopes（用到的权限，见 /docs/capabilities.md）',
       if ((j['scopes'], scopes) case (final List<Object?> list, final Set<String> known))
         for (final x in list)
-          if (!known.contains(x)) 'app.json 的 scopes 里没有「$x」这个权限，可用的见 /docs/capabilities.md',
+          if (x is String && (x.startsWith(NetDeclarations.netPrefix) || x.startsWith(NetDeclarations.schoolPrefix)))
+            ?NetDeclarations.problem(x)
+          else if (!known.contains(x))
+            'app.json 的 scopes 里没有「$x」这个权限，可用的见 /docs/capabilities.md',
     ];
   }
 }

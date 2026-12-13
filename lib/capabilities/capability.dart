@@ -40,6 +40,12 @@ class CapabilityError implements Exception {
   /// 用户没登录或登录失效。
   static const notSignedIn = 'not_signed_in';
 
+  /// 登录还在，但统一身份认证要先做二次验证（微信或短信），要用户去 App 里过一次。
+  static const needsVerification = 'needs_verification';
+
+  /// 连不上：没网、域名解析不了、超时、连接被断。对方回了话（哪怕是 500）不算。
+  static const network = 'network';
+
   /// 这个身份没有这项，或这台设备做不到。
   static const notAvailable = 'not_available';
 
