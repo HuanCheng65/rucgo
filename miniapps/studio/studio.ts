@@ -11,13 +11,33 @@ import { compile, mapPositions, type AppExports, type CompileProblem } from './c
 
 export type HostCall =
   | { op: 'check'; code: string; files: Record<string, string> }
-  | { op: 'run'; code: string; file: string };
+  | { op: 'run'; code: string; file: string }
+  /** 用最新的草稿重开预览。 */
+  | { op: 'open'; code: string }
+  /** 操作预览：ui、tap、set、back、logs、store、call、shot。 */
+  | { op: 'dev'; name: string; args: string[] };
 
 export interface HostReply {
   /** 给模型看的文字。 */
   text: string;
   ok: boolean;
+  /** 预览跑的是最新草稿（报错的行号能换回源文件）。 */
+  draft?: boolean;
 }
+
+type Lines = { file: string; start: number; end: number }[];
+
+/** 操作预览的子命令与用法（open 另算，它要先编译）。 */
+const DEV: Record<string, string> = {
+  ui: 'rucgo ui            预览正在看的那一页的大纲，能操作的节点后面有编号 #12',
+  tap: 'rucgo tap <编号> [处理函数]  点一下；有多处能点时写 onRefresh、actions.0（顶栏第一个按钮）这类',
+  set: 'rucgo set <编号> <值>  给输入框、开关、滑块、选项设值（调它的 onChange），选项写值或显示的字',
+  back: 'rucgo back          退回上一页（调这一页的 onBack，和用户点返回一样）',
+  logs: 'rucgo logs [条数]   这次打开以来的日志，默认最后 50 条',
+  store: 'rucgo store [键]    预览存下的数据',
+  call: "rucgo call <接口> [参数 JSON]  调应用的 view（看现在的值）或 action（跑一次）",
+  shot: 'rucgo shot          截正在看的那一页的第一屏，图附在结果后面（花得多，排版、配色要看时再用）',
+};
 
 type Host = (call: HostCall) => Promise<HostReply>;
 
@@ -52,6 +72,8 @@ export interface StudioOptions {
 export class Studio {
   readonly shell: Shell;
   private readonly fixed: Record<string, string> = {};
+  /** 最近一次编出的草稿（App.tsx 入口）的行号表：预览的报错按它换回源文件。 */
+  private lines: Lines = [];
 
   constructor(private readonly opts: StudioOptions) {
     for (const m of opts.mounts) {
@@ -71,7 +93,9 @@ export class Studio {
   /** 编译项目，入口默认 App.tsx。[project] 是 /app 下的文件，默认现读；[extra] 是 /app 以外
    *  要一起编的文件（绝对路径，如 /tmp/t.ts）。入口在 /app 下的写相对路径。 */
   async compile(entry = 'App.tsx', project?: Record<string, string>, extra: Record<string, string> = {}) {
-    return this.compileWith(entry, project ?? (await this.files()), extra);
+    const r = this.compileWith(entry, project ?? (await this.files()), extra);
+    if (r.ok && !project && entry === 'App.tsx') this.lines = r.lines;
+    return r;
   }
 
   private compileWith(entry: string, project: Record<string, string>, extra: Record<string, string> = {}) {
@@ -93,6 +117,15 @@ export class Studio {
         const r = this.compileWith('App.tsx', live);
         if (!r.ok) return fail(`编译失败：\n${formatProblems(r.problems)}`);
         const reply = await this.opts.host({ op: 'check', code: r.code, files: live });
+        if (reply.ok) this.lines = r.lines;
+        const text = mapPositions(reply.text, r.lines);
+        return reply.ok ? ok(text) : fail(text);
+      }
+      case 'open': {
+        const r = this.compileWith('App.tsx', live);
+        if (!r.ok) return fail(`编译失败：\n${formatProblems(r.problems)}`);
+        this.lines = r.lines;
+        const reply = await this.opts.host({ op: 'open', code: r.code });
         const text = mapPositions(reply.text, r.lines);
         return reply.ok ? ok(text) : fail(text);
       }
@@ -153,13 +186,22 @@ export class Studio {
       case '--help':
         return ok(
           [
-            'rucgo check        编译、类型检查、试画首页，列出问题和界面大纲',
+            'rucgo check        编译、类型检查、试画首页，列出问题和界面大纲；通过了预览也换成这一版',
             'rucgo run <文件>   运行一个文件，显示 console 输出；能力只读，写操作会被拦下',
             'rucgo test [名字]  运行 *.test.ts（node:test 与 node:assert 的常用写法）',
+            '',
+            '操作预览（用户在制作页的预览里看着同一个应用；能力只读，写操作会被拦下）：',
+            'rucgo open          用最新代码重开预览，从首页开始，存储保留',
+            ...Object.values(DEV),
           ].join('\n'),
         );
-      default:
-        return fail(`rucgo: 没有 ${sub} 子命令，可用 check、run、test`, 2);
+      default: {
+        if (!Object.hasOwn(DEV, sub)) return fail(`rucgo: 没有 ${sub} 子命令，可用 check、run、test、open、${Object.keys(DEV).join('、')}`, 2);
+        if (rest[0] === '--help' || rest[0] === '-h') return ok(DEV[sub]);
+        const reply = await this.opts.host({ op: 'dev', name: sub, args: rest });
+        const text = reply.draft === false ? reply.text : mapPositions(reply.text, this.lines);
+        return reply.ok ? ok(text) : fail(text);
+      }
     }
   }
 }

@@ -14,7 +14,7 @@ import '../../agent/agent_loop.dart';
 import '../../agent/agent_session.dart';
 import '../../agent/chat.dart';
 import '../../agent/llm_client.dart';
-import '../../agent/results.dart' show StepTopic, UnknownTopic;
+import '../../agent/results.dart' show StepTopic, ToolImage, ToolOutput, UnknownTopic;
 import '../../agent/sse.dart';
 import '../../agent/tool.dart' show ImageSupport, StepSink, ToolHost, ToolRun;
 import 'tools.dart';
@@ -260,6 +260,10 @@ class BuildSession {
         final c when c.startsWith('rucgo check') => '检查并试画首页',
         final c when c.startsWith('rucgo test') => '运行测试',
         final c when c.startsWith('rucgo run') => '试运行 ${c.substring(9).trim()}',
+        final c when c.startsWith('rucgo open') => '重开预览',
+        final c when c.startsWith('rucgo ui') => '看预览',
+        final c when c.startsWith('rucgo tap') || c.startsWith('rucgo set') || c.startsWith('rucgo back') => '在预览里操作',
+        final c when c.startsWith('rucgo shot') => '截预览的图',
         // 模型写了说明就显示说明：只取第一行，太长截断（过程行只有一行）。
         final c => switch (s('description').split('\n').first.trim()) {
             '' => '运行 ${c.length > 40 ? '${c.substring(0, 39)}…' : c}',
@@ -338,7 +342,17 @@ class _BuildHost implements ToolHost {
       }
     }
     results[call.id] = result;
-    return ToolRun(content: result.text, failure: result.ok ? null : result.text, ends: result.finished != null);
+    return ToolRun(
+      content: result.text,
+      failure: result.ok ? null : result.text,
+      ends: result.finished != null,
+      output: result.shots.isEmpty
+          ? null
+          : ToolOutput(data: null, images: [
+              for (final (i, jpeg) in result.shots.indexed)
+                ToolImage(id: 'img_shot_${call.id}_$i', source: '预览截图', jpeg: jpeg),
+            ]),
+    );
   }
 }
 

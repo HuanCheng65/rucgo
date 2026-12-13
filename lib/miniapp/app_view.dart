@@ -1,4 +1,5 @@
 /// 一个迷你应用的整页：起引擎、挂载、照界面树画，关页时关引擎。
+/// 用 [MiniAppView.hosted] 画别处起好的应用（建应用的预览），引擎归那边管。
 library;
 
 import 'dart:async';
@@ -16,9 +17,9 @@ import 'render.dart';
 class MiniAppView extends StatefulWidget {
   const MiniAppView({
     super.key,
-    required this.runtime,
-    required this.bundle,
-    required this.capabilities,
+    required String this.runtime,
+    required String this.bundle,
+    required CapabilityHandler this.capabilities,
     this.title = '',
     this.onAskRemi,
     this.onLog,
@@ -27,7 +28,26 @@ class MiniAppView extends StatefulWidget {
     this.menu = const [],
     this.onFix,
     this.media,
-  });
+  }) : host = null;
+
+  /// 画 [host] 这个已经起好的应用：不起、不关它，通知按钮也不管。
+  const MiniAppView.hosted({
+    super.key,
+    required MiniAppHost this.host,
+    this.title = '',
+    this.onAskRemi,
+    this.menu = const [],
+    this.onFix,
+    this.media,
+  }) : runtime = null,
+       bundle = null,
+       capabilities = null,
+       onLog = null,
+       action = null,
+       actions = null;
+
+  /// 别处起好的应用；为空时自己起。
+  final MiniAppHost? host;
 
   /// 应用选过的图在哪（见 MiniRenderer.media）。
   final MediaFiles? media;
@@ -45,11 +65,11 @@ class MiniAppView extends StatefulWidget {
   final Stream<String?>? actions;
 
   /// assets/miniapp/runtime.js 的内容。
-  final String runtime;
+  final String? runtime;
 
   /// 应用编译好的代码，定义全局的 App 组件。
-  final String bundle;
-  final CapabilityHandler capabilities;
+  final String? bundle;
+  final CapabilityHandler? capabilities;
 
   /// 挂载完成前、出错时顶栏用的标题。
   final String title;
@@ -71,21 +91,42 @@ class _MiniAppViewState extends State<MiniAppView> {
   @override
   void initState() {
     super.initState();
-    _start();
+    if (widget.host case final host?) {
+      _host = host;
+      _pages = _pagesOf(host);
+      host.addListener(_changed);
+      // 已经压着的页：第一帧画完再压（要用 Navigator）。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _pages?.sync();
+      });
+    } else {
+      _start();
+    }
   }
 
   Future<void> _start() async {
     final host = await MiniAppHost.start(
-      runtime: widget.runtime,
-      bundle: widget.bundle,
-      capabilities: widget.capabilities,
+      runtime: widget.runtime!,
+      bundle: widget.bundle!,
+      capabilities: widget.capabilities!,
       onLog: widget.onLog,
     );
     if (!mounted) {
       host.dispose();
       return;
     }
-    _pages = MiniPages(
+    _attach(host);
+    if (widget.action case final action?) host.action(action);
+    _sub = widget.actions?.listen((a) => a == null ? host.wake() : host.action(a));
+  }
+
+  void _attach(MiniAppHost host) {
+    _pages = _pagesOf(host);
+    host.addListener(_changed);
+    setState(() => _host = host);
+  }
+
+  MiniPages _pagesOf(MiniAppHost host) => MiniPages(
       navigator: () => _nav!,
       listenable: host,
       root: () => host.root,
@@ -93,11 +134,6 @@ class _MiniAppViewState extends State<MiniAppView> {
       send: host.event,
       base: () => mounted ? ModalRoute.of(context) : null,
     );
-    host.addListener(_changed);
-    if (widget.action case final action?) host.action(action);
-    _sub = widget.actions?.listen((a) => a == null ? host.wake() : host.action(a));
-    setState(() => _host = host);
-  }
 
   void _changed() {
     setState(() {});
@@ -123,9 +159,8 @@ class _MiniAppViewState extends State<MiniAppView> {
   void dispose() {
     unawaited(_sub?.cancel());
     _pages?.dispose();
-    _host
-      ?..removeListener(_changed)
-      ..dispose();
+    _host?.removeListener(_changed);
+    if (widget.host == null) _host?.dispose();
     super.dispose();
   }
 
