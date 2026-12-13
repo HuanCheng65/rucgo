@@ -961,6 +961,133 @@
     });
   };
 
+  // ---- fetch ----
+  // 标准的 fetch，请求交给 net.fetch 能力去发（宿主管声明过的域名、学校登录、Cookie）。
+  // 两处与浏览器不同：没声明的域名、要登录、要二次验证时抛带 code 的错误（RucgoError），
+  // 不是 TypeError；响应体不分块流式给，整个到了才交。
+  var NULL_BODY = { 101: 1, 103: 1, 204: 1, 205: 1, 304: 1 };
+
+  function bytesToBase64(bytes) {
+    var s = '';
+    for (var i = 0; i < bytes.length; i += 0x8000) {
+      s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(s);
+  }
+
+  function base64ToBytes(b64) {
+    var s = atob(b64), out = new Uint8Array(s.length);
+    for (var i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+    return out;
+  }
+
+  function abortError(signal) {
+    return signal.reason !== undefined ? signal.reason : new DOMException('The operation was aborted.', 'AbortError');
+  }
+
+  function fetch(input, init) {
+    return new Promise(function (resolve, reject) {
+      var request = new Request(input, init);
+      var signal = request.signal;
+      if (signal.aborted) { reject(abortError(signal)); return; }
+      var done = false;
+      function onAbort() { if (!done) { done = true; reject(abortError(signal)); } }
+      signal.addEventListener('abort', onAbort);
+      var hasBody = request.body !== null;
+      (hasBody ? request.arrayBuffer() : Promise.resolve(null)).then(function (buf) {
+        var headers = [];
+        request.headers.forEach(function (value, name) { headers.push([name, value]); });
+        return call('net.fetch@1', {
+          url: request.url,
+          method: request.method,
+          headers: headers,
+          body: buf === null ? null : bytesToBase64(new Uint8Array(buf)),
+          redirect: request.redirect
+        });
+      }).then(function (r) {
+        if (done) return;
+        done = true;
+        signal.removeEventListener('abort', onAbort);
+        if (request.redirect === 'error' && r.status >= 300 && r.status < 400) {
+          reject(new TypeError('Failed to fetch: 跳转到了 ' + r.url + '（redirect: "error"）'));
+          return;
+        }
+        var empty = NULL_BODY[r.status] || request.method === 'HEAD';
+        var body = empty ? null : r.text !== undefined ? r.text : base64ToBytes(r.base64 || '');
+        var hadType = r.headers.some(function (h) { return h[0] === 'content-type'; });
+        var response = new Response(body, { status: r.status, statusText: r.statusText, headers: r.headers });
+        if (!hadType) response.headers.delete('content-type');
+        defineFetched(response, r.url, r.redirected);
+        resolve(response);
+      }).catch(function (e) {
+        if (done) return;
+        done = true;
+        signal.removeEventListener('abort', onAbort);
+        // 连不上、参数不对照标准是 TypeError；其余（没声明、要登录）保留错误码。
+        if (e && (e.code === 'network' || e.code === 'invalid')) {
+          var t = new TypeError('Failed to fetch: ' + e.message);
+          t.code = e.code;
+          reject(t);
+        } else reject(e);
+      });
+    });
+  }
+
+  // Response 的 url、redirected 只能由 fetch 设：挂在实例上，clone 时带过去。
+  function defineFetched(response, url, redirected) {
+    Object.defineProperty(response, 'url', { value: url, enumerable: false });
+    Object.defineProperty(response, 'redirected', { value: !!redirected, enumerable: false });
+    var clone = response.clone;
+    Object.defineProperty(response, 'clone', {
+      value: function () { var c = clone.call(response); defineFetched(c, url, redirected); return c; },
+      enumerable: false
+    });
+  }
+
+  // TextDecoder 加上 GBK（gbk、gb2312、gb18030 及其别名都按 GB18030 解），交给 Dart 解码。
+  var GB_LABELS = { 'chinese': 1, 'csgb2312': 1, 'csiso58gb231280': 1, 'gb2312': 1, 'gb_2312': 1, 'gb_2312-80': 1,
+    'gbk': 1, 'iso-ir-58': 1, 'x-gbk': 1, 'gb18030': 2 };
+  if (typeof global.TextDecoder === 'function' && typeof global.sendMessage === 'function') {
+    var Utf8Decoder = global.TextDecoder;
+    var hostSend = global.sendMessage;
+    var GbDecoder = class TextDecoder extends Utf8Decoder {
+      constructor(label, options) {
+        var key = label === undefined ? 'utf-8' : String(label).trim().toLowerCase();
+        var kind = GB_LABELS[key];
+        super(kind ? 'utf-8' : label, options);
+        if (!kind) return;
+        var fatal = !!(options && options.fatal);
+        var pending = new Uint8Array(0);
+        Object.defineProperties(this, {
+          encoding: { value: kind === 2 ? 'gb18030' : 'gbk' },
+          decode: {
+            value: function (input, opts) {
+              var bytes = input === undefined ? new Uint8Array(0)
+                : ArrayBuffer.isView(input) ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
+                  : new Uint8Array(input);
+              var stream = !!(opts && opts.stream);
+              if (pending.length) {
+                var joined = new Uint8Array(pending.length + bytes.length);
+                joined.set(pending); joined.set(bytes, pending.length);
+                bytes = joined;
+              }
+              var r = hostSend('rucgo.gb18030', [bytes, stream, fatal]);
+              if (r === null || r === undefined) {
+                pending = new Uint8Array(0);
+                throw new TypeError('The encoded data was not valid for encoding ' + this.encoding);
+              }
+              pending = r[1] ? bytes.slice(bytes.length - r[1]) : new Uint8Array(0);
+              return r[0];
+            }
+          }
+        });
+      }
+    };
+    global.TextDecoder = GbDecoder;
+  }
+
+  if (typeof global.Request === 'function') global.fetch = fetch;
+
   global.console = {
     log: function () { logs.push(['log', Array.prototype.join.call(arguments, ' ')]); },
     warn: function () { logs.push(['warn', Array.prototype.join.call(arguments, ' ')]); },

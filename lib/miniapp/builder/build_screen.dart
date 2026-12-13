@@ -1202,7 +1202,7 @@ class _InstallSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.type;
     final lines = [
-      for (final s in plan.scopes.toList()..sort()) ?scopeLine(s),
+      ...scopeLines(plan.scopes),
       if (plan.runsInBackground) (Icons.schedule, '后台定时运行'),
     ];
     return RucSheetFrame(

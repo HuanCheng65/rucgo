@@ -115,6 +115,17 @@ String capabilityDocs(CapabilityRegistry registry, {Iterable<String> apps = cons
     '',
     for (final c in list) '- ${c.id}  权限 ${c.scope.isEmpty ? '不用声明' : c.scope}  ${level(c.consequence)}  ${c.description}',
     '',
+    '## 联网（fetch）',
+    '',
+    '用全局的 fetch（与浏览器相同，类型见 /sdk/web.d.ts）。用到的每个主机都要在 scopes 里声明，跳转途中经过的也算：',
+    '',
+    '- `net:<主机>`：匿名访问，如 net:api.example.com；net:*.example.com 是它的各个子域名（不含 example.com 本身）。',
+    '- `school:<主机>`：以用户的身份访问学校系统，只能是 ruc.edu.cn 下的具体主机，如 school:jw.ruc.edu.cn。'
+        '统一身份认证、微人大、WebVPN 的登录由 App 代走，过期自动重新登录；这几个登录地址本身不能声明。',
+    '',
+    '用户在添加应用时会看到这些主机。失败时 e.code 是 denied（没声明）、not_signed_in（用户没登录）、'
+        'needs_verification（要用户去 App 里做二次验证）；连不上是 TypeError。',
+    '',
     if (apps.isNotEmpty) ...[
       '## 别的应用',
       '',

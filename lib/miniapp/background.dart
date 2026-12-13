@@ -81,6 +81,7 @@ Future<void> wakeMiniApps({String? caller, String? scope, String? action}) async
       spaces: () async => (await services()).reserve,
       campus: CampusData(_school(() async =>
           container = ProviderContainer(retry: (_, _) => null, overrides: (await services()).overrides))),
+      cookies: () async => (await services()).store.jar,
     );
     try {
       for (final app in _targets(caller, scope)) {

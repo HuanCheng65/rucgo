@@ -551,6 +551,10 @@ class RucHttp {
     return retried;
   }
 
+  /// 用 Cookie 罐里的 CAS 会话登录 WebVPN 网关。迷你应用的 fetch 被网关拦下时用。
+  Future<void> signInGateway() =>
+      _gatewaySignIn ??= _signInGateway().whenComplete(() => _gatewaySignIn = null);
+
   static bool _stoppedByGateway(Response<dynamic> response) {
     final location = response.headers.value('location');
     return _redirects(response) &&
