@@ -113,7 +113,7 @@ class BuildSession {
   /// 压缩时接在摘要后面的现状，从源头现取（同 Claude Code 压完重新附上最近读写的文件）：
   /// 步骤清单、/app 里的文件、最近改过的至多 [restoredFiles] 个文件的内容（太长的只给路径）。
   String _state() {
-    final files = tools.files;
+    final files = tools.draftFiles;
     final restored = <String>[];
     final pathsOnly = <String>[];
     var room = restoredChars;

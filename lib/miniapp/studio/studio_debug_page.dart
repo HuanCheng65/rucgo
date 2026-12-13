@@ -16,6 +16,7 @@ import '../../design/components.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../state/capabilities.dart';
+import '../../workspace/workspace.dart';
 import 'project.dart';
 import 'sandbox.dart';
 import 'studio.dart';
@@ -74,18 +75,18 @@ class _StudioDebugPageState extends ConsumerState<StudioDebugPage> {
     final root = await getApplicationSupportDirectory();
     final project = _project = AppProject(Directory('${root.path}/studio/demo'));
     if (reset && await project.dir.exists()) await project.dir.delete(recursive: true);
-    var files = await project.draft();
-    if (files.isEmpty) {
-      await project.apply(await _asset('assets/miniapp/studio-demo.json'));
-      files = await project.draft();
+    if ((await project.draft()).isEmpty) {
+      for (final MapEntry(:key, :value) in (await _asset('assets/miniapp/studio-demo.json')).entries) {
+        await project.write(key, value);
+      }
     }
     final sw = Stopwatch()..start();
     try {
       _studio = await MiniStudio.start(
-        studio: await rootBundle.loadString('assets/miniapp/studio.js'),
+        shell: await rootBundle.loadString('assets/miniapp/shell.js'),
         runtime: await rootBundle.loadString('assets/miniapp/runtime.js'),
         sandbox: StudioSandbox(ref.read(capabilityRegistryProvider), appId: 'studio-demo'),
-        project: files,
+        app: DirMount('/app', await project.draftPath(), limits: AppProject.limits),
         sdk: await _asset('assets/miniapp/sdk.json'),
         uiProps: await rootBundle.loadString('assets/miniapp/ui-props.json'),
       );
@@ -108,7 +109,6 @@ class _StudioDebugPageState extends ConsumerState<StudioDebugPage> {
     final sw = Stopwatch()..start();
     try {
       final r = await studio.exec(command);
-      await _project?.apply(r.changed);
       entry
         ..output = r.text
         ..exitCode = r.exitCode;

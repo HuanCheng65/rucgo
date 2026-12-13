@@ -1,48 +1,16 @@
-/// 写应用的制作环境：给写应用的模型一个 bash（just-bash，跑在单独 isolate 的 QuickJS 里），
-/// 外加 rucgo check / run / test。
+/// 写应用的制作环境：共用外壳（[Workspace]，profile studio）外加 rucgo check / run / test。
 ///
-/// studio.js（miniapps/studio）管文件系统、命令和手机上的编译；要另起运行时的事（试画、
-/// 跑代码）交回这边做：每次起一个迷你应用引擎（[MiniAppHost]），能力走 [StudioSandbox]。
+/// shell.js 管文件、命令和手机上的编译；要另起运行时的事（试画、跑代码）交回这边做：每次起
+/// 一个迷你应用引擎（[MiniAppHost]），能力走 [StudioSandbox]。
 library;
 
 import 'dart:async';
-import 'dart:convert';
-import 'dart:isolate';
 
-import 'package:flutter_qjs_next/flutter_qjs.dart';
-
+import '../../workspace/workspace.dart';
 import '../engine.dart';
 import 'outline.dart';
 import 'sandbox.dart';
 import 'types.dart';
-
-/// 一条命令的结果。[changed] 是 /app 下变了的文件（值为 null 表示删了），由调用方存进草稿。
-class StudioExecResult {
-  const StudioExecResult({required this.stdout, required this.stderr, required this.exitCode, this.changed = const {}});
-
-  factory StudioExecResult.fromJson(Map<String, Object?> j) => StudioExecResult(
-        stdout: j['stdout'] as String? ?? '',
-        stderr: j['stderr'] as String? ?? '',
-        exitCode: j['exitCode'] as int? ?? 1,
-        changed: (j['changed'] as Map<String, Object?>? ?? const {}).cast<String, String?>(),
-      );
-
-  final String stdout;
-  final String stderr;
-  final int exitCode;
-  final Map<String, String?> changed;
-
-  /// 交给模型的样子：输出、错误输出，非 0 时写上退出码。
-  String get text {
-    final b = StringBuffer(stdout);
-    if (stderr.isNotEmpty) {
-      if (b.isNotEmpty && !stdout.endsWith('\n')) b.writeln();
-      b.write(stderr);
-    }
-    if (exitCode != 0) b.write('${b.isEmpty || b.toString().endsWith('\n') ? '' : '\n'}[退出码 $exitCode]');
-    return b.toString();
-  }
-}
 
 class MiniStudio {
   MiniStudio._(this._runtime, this._sandbox, this._types, this._sdk, this._uiProps);
@@ -52,111 +20,60 @@ class MiniStudio {
   final TypeChecker? _types;
   final Map<String, String> _sdk;
   final String? _uiProps;
-  final _inbox = ReceivePort();
-  final _errors = ReceivePort();
-  SendPort? _worker;
-  Isolate? _isolate;
-  int _next = 1;
-  final _waiting = <int, Completer<Map<String, Object?>>>{};
-  String? _broken;
+  late final Workspace workspace;
 
-  /// 一条命令最多跑多久（含试画、跑测试）。超了整个环境作废，要重开。
-  static const execTimeout = Duration(seconds: 90);
-
-  /// [studio] 是 assets/miniapp/studio.js，[runtime] 是 assets/miniapp/runtime.js。
-  /// [project] 相对 /app，[sdk] 相对 /sdk，[docs] 相对 /docs。[apps] 是已安装应用的对外接口
-  /// （清单里的 exports），给 `import … from 'app:<id>'` 用。给了 [types] 时 rucgo check 带上
-  /// 类型检查，关环境时一起关。[uiProps] 是 assets/miniapp/ui-props.json，给了时试画查组件参数。
+  /// [shell] 是 assets/miniapp/shell.js，[runtime] 是 assets/miniapp/runtime.js。
+  /// [app] 挂在 /app（手机上是草稿文件夹，测试里可以是内存）；[sdk] 挂在 /sdk、[docs] 挂在 /docs，
+  /// 都只读；[mounts] 是另外的挂载（`/apps/<id>` 等）。[apps] 是已安装应用的对外接口（清单里的
+  /// exports），给 `import … from 'app:<id>'` 用。给了 [types] 时 rucgo check 带上类型检查，
+  /// 关环境时一起关。[uiProps] 是 assets/miniapp/ui-props.json，给了时试画查组件参数。
   static Future<MiniStudio> start({
-    required String studio,
+    required String shell,
     required String runtime,
     required StudioSandbox sandbox,
-    required Map<String, String> project,
+    required Mount app,
     required Map<String, String> sdk,
     Map<String, String> docs = const {},
+    List<Mount> mounts = const [],
     Map<String, Object?> apps = const {},
     TypeChecker? types,
     String? uiProps,
   }) async {
+    assert(app.at == '/app');
     final s = MiniStudio._(runtime, sandbox, types, sdk, uiProps);
-    final ready = Completer<void>();
-    s._inbox.listen((m) {
-      switch (m) {
-        case final SendPort worker:
-          s._worker = worker;
-          ready.complete();
-        case ('host', final int id, final String call):
-          s._host(id, jsonDecode(call) as Map<String, Object?>);
-        case ('done', final int id, final String json):
-          s._waiting.remove(id)?.complete(jsonDecode(json) as Map<String, Object?>);
-        case ('fatal', final String text):
-          s._fail(text);
-          if (!ready.isCompleted) ready.complete();
-      }
-    });
-    s._errors.listen((m) {
-      s._fail('${(m as List).first}');
-      if (!ready.isCompleted) ready.complete();
-    });
-    final setup = jsonEncode({'project': project, 'sdk': sdk, 'docs': docs, 'apps': apps});
-    s._isolate = await Isolate.spawn(_work, (s._inbox.sendPort, studio, setup),
-        debugName: 'miniapp-studio', onError: s._errors.sendPort);
-    await ready.future;
-    if (s._broken case final String why) throw StateError('制作环境起不来：$why');
+    s.workspace = await Workspace.start(
+      shell: shell,
+      profile: 'studio',
+      mounts: [
+        app,
+        MemoryMount('/sdk', sdk, readOnly: true),
+        MemoryMount('/docs', docs, readOnly: true),
+        ...mounts,
+      ],
+      apps: apps,
+      onHost: s._host,
+      debugName: 'miniapp-studio',
+    );
     return s;
   }
 
   /// 环境坏了（超时、崩溃）的原因；坏了之后的命令都直接报错。
-  String? get broken => _broken;
+  String? get broken => workspace.broken;
 
   /// 跑一条 bash 命令。
-  Future<StudioExecResult> exec(String command) async {
-    final j = await _ask((id) => ('exec', id, command), execTimeout);
-    return StudioExecResult.fromJson(j);
-  }
+  Future<ShellResult> exec(String command) => workspace.exec(command);
 
-  /// 外面直接改了项目文件（模型的 write / edit 工具）：同步进环境。
-  Future<void> put(String path, String? content) => _ask((id) => ('put', id, path, content), const Duration(seconds: 10));
+  /// 编译项目，返回 `{ok, code}` 或 `{ok: false, problems}`。安装应用时用 code。给了 [files]
+  /// 时编这一份（相对 /app），不读草稿文件夹。
+  Future<Map<String, Object?>> compile({String entry = 'App.tsx', Map<String, String>? files}) =>
+      workspace.compile(entry: entry, files: files);
 
-  /// 编译项目，返回 `{ok, code}` 或 `{ok: false, problems}`。安装应用时用 code。
-  Future<Map<String, Object?>> compile([String entry = 'App.tsx']) =>
-      _ask((id) => ('compile', id, entry), const Duration(seconds: 30));
-
-  Future<Map<String, Object?>> _ask(Object Function(int id) message, Duration timeout) async {
-    if (_broken case final String why) throw StateError(why);
-    final id = _next++;
-    final c = _waiting[id] = Completer<Map<String, Object?>>();
-    _worker!.send(message(id));
-    return c.future.timeout(timeout, onTimeout: () {
-      _waiting.remove(id);
-      _fail('命令超过 ${timeout.inSeconds} 秒没有结束');
-      throw TimeoutException('命令超过 ${timeout.inSeconds} 秒没有结束');
-    });
-  }
-
-  void _fail(String why) {
-    _broken ??= why;
-    for (final c in _waiting.values) {
-      if (!c.isCompleted) c.completeError(StateError(why));
-    }
-    _waiting.clear();
-    _isolate?.kill(priority: Isolate.immediate);
-  }
-
-  Future<void> _host(int id, Map<String, Object?> call) async {
-    Map<String, Object?> reply;
-    try {
-      reply = switch (call['op']) {
+  Future<Map<String, Object?>> _host(Map<String, Object?> call) async => switch (call['op']) {
         'check' => await _check(
             call['code']! as String, (call['files'] as Map<String, Object?>? ?? const {}).cast<String, String>()),
         'run' => await _run(call['code']! as String),
         final op => {'ok': false, 'text': '宿主不认识 $op'},
       };
-    } catch (e) {
-      reply = {'ok': false, 'text': '$e'};
-    }
-    _worker?.send(('reply', id, jsonEncode(reply)));
-  }
 
   /// 类型检查与试画首页同时跑：起一份引擎挂载、等能力调用都回来，交回类型错误、声明、
   /// 问题、日志与界面大纲。
@@ -274,80 +191,7 @@ class MiniStudio {
 
   /// 关掉制作环境（连同传进来的类型检查）。
   void dispose() {
-    _fail('制作环境已关闭');
+    workspace.dispose();
     _types?.dispose();
-    _inbox.close();
-    _errors.close();
   }
-}
-
-/// 制作环境的 isolate：QuickJS 里跑 studio.js。
-void _work((SendPort, String, String) args) {
-  final (reply, studio, setup) = args;
-  // just-bash 用 TextEncoder/Decoder。单个任务（一条命令里的一段）超过 10 秒中断。
-  final js = QuickJsRuntime2(
-    autoExecutePendingJobs: false,
-    timeout: 10000,
-    webApis: JsWebApis(modules: {JsWebModule.core, JsWebModule.encoding}),
-  );
-  for (final (code, name) in [(studio, 'studio.js'), ('__studioStart(${jsonEncode(setup)})', 'start')]) {
-    final r = js.evaluate(code, name: name);
-    if (r.isError) {
-      reply.send(('fatal', '$name：${r.stringResult}'));
-      js.dispose();
-      return;
-    }
-  }
-
-  var running = 0; // 在跑的命令数
-  var hostCalls = 0; // 交给宿主还没回的
-  Timer? poll;
-
-  void pump() {
-    js.executePendingJobs();
-    final taken = js.evaluate('__studioTake()');
-    if (taken.isError) {
-      reply.send(('fatal', taken.stringResult));
-      return;
-    }
-    for (final m in (jsonDecode(taken.stringResult) as List<Object?>).cast<Map<String, Object?>>()) {
-      switch (m['type']) {
-        case 'host':
-          hostCalls++;
-          reply.send(('host', m['id']! as int, jsonEncode(m['call'])));
-        case 'done':
-          running--;
-          reply.send(('done', m['id']! as int, jsonEncode(m['result'])));
-      }
-    }
-    // 命令还在跑、也不在等宿主：可能在等计时器，过一会儿再看。
-    poll?.cancel();
-    if (running > 0 && hostCalls == 0) poll = Timer(const Duration(milliseconds: 2), pump);
-  }
-
-  final inbox = ReceivePort();
-  reply.send(inbox.sendPort);
-  inbox.listen((m) {
-    switch (m) {
-      case ('exec', final int id, final String command):
-        running++;
-        js.evaluate('__studioExec($id, ${jsonEncode(command)})');
-        pump();
-      case ('reply', final int id, final String json):
-        hostCalls--;
-        js.evaluate('__hostReply($id, ${jsonEncode(json)})');
-        pump();
-      case ('put', final int id, final String path, final String? content):
-        js.evaluate('__studioPut(${jsonEncode(path)}, ${jsonEncode(content)})');
-        js.executePendingJobs();
-        reply.send(('done', id, '{}'));
-      case ('compile', final int id, final String entry):
-        final r = js.evaluate('__studioCompile(${jsonEncode(entry)})');
-        reply.send(('done', id, r.isError ? jsonEncode({'ok': false, 'problems': [{'file': entry, 'message': r.stringResult}]}) : r.stringResult));
-      case null:
-        poll?.cancel();
-        inbox.close();
-        js.dispose();
-    }
-  });
 }

@@ -46,6 +46,8 @@ import '../agent/tool.dart';
 import '../agent/tools/ask_user.dart';
 import '../agent/tools/format.dart' show two;
 import '../agent/code_mode.dart' show loadCodeRuntime;
+import '../agent/workspace.dart';
+import '../miniapp/user_apps.dart';
 import '../agent/tool.dart';
 import '../agent/views.dart';
 import '../l10n/l10n.dart';
@@ -399,6 +401,21 @@ class AssistantChat extends Notifier<ChatState> {
   /// 段起算。只记一半的记录接不上（缺了前面的消息）。
   bool _saving = false;
 
+  /// 这段对话的工作区，第一问时建（用到文件工具时才真正起来），换对话时关掉。
+  ChatWorkspace? _workspace;
+
+  /// 工作区的 /work：任务对话用任务的（与后台共用），记进对话记录的放在记录旁边，不记的
+  /// 放在内存里。
+  ChatWorkspace _workspaceNow() => _workspace ??= ChatWorkspace(
+        shell: loadShell,
+        workDir: switch ((task, _conversation)) {
+          (final String id, _) => ref.read(taskStoreProvider).workDir(id),
+          (null, final String id) when _saving => ref.read(chatStoreProvider).workDir(id),
+          _ => null,
+        },
+        apps: UserApps.sourceMounts,
+      );
+
   /// 记过程行、卡片用的界面语言：对话记录里存的是写好的文字。主对话随每一问给。
   L10n? _l10n;
 
@@ -420,6 +437,7 @@ class AssistantChat extends Notifier<ChatState> {
     ref.onDispose(() {
       _abandon();
       _fillings.dispose();
+      _workspace?.dispose();
     });
     // 外部服务的清单先读起来，第一问时就有，问的时候不用等。
     ref.read(mcpServersProvider);
@@ -650,6 +668,7 @@ class AssistantChat extends Notifier<ChatState> {
         locator: newLocator(ref, data, now),
         amapClient: ref.read(amapClientFactoryProvider),
         builds: task == null ? JobsStarter(ref.read(buildJobsProvider)) : null,
+        workspace: _workspaceNow(),
       ),
     );
     // 新的一问（不是回答 ask_user）开始前，历史太长就先压缩，见 [AgentSession.run]。
@@ -1187,6 +1206,8 @@ class AssistantChat extends Notifier<ChatState> {
     _session.forget();
     _conversation = null;
     _saving = false;
+    _workspace?.dispose();
+    _workspace = null;
     _asked = null;
     _restored = null;
     _fillings.dispose();

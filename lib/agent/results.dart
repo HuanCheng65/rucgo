@@ -97,6 +97,7 @@ sealed class StepTopic {
       'weather' => WeatherTopic(s('where')),
       'placeSave' => PlaceSaveTopic(s('label')),
       'buildApp' => BuildAppTopic(s('name')),
+      'file' => FileTopic(FileAction.values.byName(s('action')!), s('what')),
       'spaces' => SpacesTopic(d('date')),
       'classrooms' => ClassroomsTopic(d('date')),
       'hallSearch' => HallSearchTopic(s('query')!),
@@ -307,6 +308,21 @@ class BuildAppTopic extends StepTopic {
 
   @override
   Map<String, Object?> toJson() => {'k': 'buildApp', 'name': ?name};
+}
+
+/// 工作区里的文件：读、写、改，或跑一条命令。
+enum FileAction { read, write, edit, bash }
+
+class FileTopic extends StepTopic {
+  const FileTopic(this.action, this.what);
+
+  final FileAction action;
+
+  /// 读写的路径，或命令的说明（没写说明时是命令本身）。
+  final String? what;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'file', 'action': action.name, 'what': ?what};
 }
 
 /// 存一项常用地点。

@@ -36,7 +36,8 @@ ToolSpec runCodeSpec({required bool deferred}) => ToolSpec(
           '${deferred ? '不在工具列表里的工具（用 find_tools 查到的）只能在这里调用，只调一次也用它。' : ''}'
           '代码是一个 async 函数的函数体：用 `await tools.工具名(参数对象)` 调用，参数与直接调用这个工具时一样，'
           '得到的是那个工具交回的 JSON（出错时抛出异常，message 是原因）。用 return 交回你要看的结果，'
-          '只交回回答要用的部分；console.log 的内容也会交回。没有网络、文件和别的接口。'
+          '只交回回答要用的部分；console.log 的内容也会交回。没有网络和别的接口；'
+          '工作区里的文件用 `await tools.read({path})`、`await tools.write({path, content})` 读写，交回的是一段文字。'
           '不清楚结果有哪些字段时（find_tools 没给 returns），先 return 原样结果看一眼，再写处理的代码，不要猜字段名。'
           '会办理的工具在代码里照样要经过用户授权。',
       parameters: {
@@ -154,8 +155,9 @@ $body
 /// 引擎的报错带着包装用的文件名与行号，对模型没用。
 String _clean(String text) => text.replaceAll(RegExp(r'\s+at .*app\.js.*', multiLine: true), '').trim();
 
-/// 交回模型的那份：return 的值、日志、出错原因、被拦下的几步。太长截断。
-String codeResult(CodeOutcome o, {List<String> blocked = const []}) {
+/// 交回模型的那份：return 的值、日志、出错原因、被拦下的几步。超过 [limit] 字截断；为空
+/// 时不截断（对话有工作区，太长的整份存进去，见 `ToolBox.run`）。
+String codeResult(CodeOutcome o, {List<String> blocked = const [], int? limit = codeResultLimit}) {
   final map = <String, Object?>{
     if (o.error == null) 'result': o.value,
     'error': ?o.error,
@@ -163,10 +165,10 @@ String codeResult(CodeOutcome o, {List<String> blocked = const []}) {
     if (blocked.isNotEmpty) 'not_authorized': blocked,
   };
   var text = encodeToolResult(map);
-  if (text.length > codeResultLimit) {
+  if (limit != null && text.length > limit) {
     text = encodeToolResult({
-      'truncated': '结果有 ${text.length} 字，只交回前 $codeResultLimit 字。只 return 回答要用的部分。',
-      'head': text.substring(0, codeResultLimit),
+      'truncated': '结果有 ${text.length} 字，只交回前 $limit 字。只 return 回答要用的部分。',
+      'head': text.substring(0, limit),
     });
   }
   return text;

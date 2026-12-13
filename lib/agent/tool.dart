@@ -31,6 +31,7 @@ import 'tasks/task_store.dart';
 import 'tools/ask_user.dart';
 import 'tools/build_app.dart' show AppBuildStarter;
 import 'tools/mini_app_tools.dart' show MiniAppSource;
+import 'workspace.dart';
 
 /// 一个工具。按「要办的事」设计，不照着接口一个个包。
 abstract class AgentTool {
@@ -123,6 +124,7 @@ class ToolContext {
     this.places,
     this.locator,
     this.builds,
+    this.workspace,
     AmapClient Function(String key)? amapClient,
   })  : _amapClient = amapClient ?? AmapClient.new,
         fillings = fillings ?? HallFillings(),
@@ -178,6 +180,10 @@ class ToolContext {
 
   /// 用户在哪（工具里的「我」）。后台的自动任务不取位置，为空。
   final Locator? locator;
+
+  /// 这段对话的工作区（/work、/skills、/apps），文件工具在里面干活，太长的工具结果存在
+  /// 这里。为空时文件工具用不了，长结果照旧截断。
+  final ChatWorkspace? workspace;
 
   /// 开始做应用（build_app）。只有前台的主对话有。
   final AppBuildStarter? builds;
@@ -494,7 +500,15 @@ class ToolRun {
   /// 这次调用把事情办完了（写应用的 finish 通过）：结果记进历史就结束这一问，不再请求
   /// 模型。
   final bool ends;
+
+  /// 换掉发回模型的文本，别的不变。
+  ToolRun replacing(String content) =>
+      ToolRun(content: content, output: output, failure: failure, error: error, auth: auth, halt: halt, ends: ends);
 }
+
+/// 一次结果超过多少字就存进工作区（见 [ToolBox.run]），存下时交回开头多少字。
+const spillLimit = 20000;
+const spillHead = 3000;
 
 /// 一次调用里又调了别的工具（run_code 里的 `tools.名字(...)`）：开始时 [run] 为空，做完时给出
 /// 结果。对话循环把它们当成普通的步骤报给界面，过程行上一步一行。
@@ -663,8 +677,34 @@ class ToolBox implements ToolHost {
   ///
   /// [cancelled] 完成（用户按了停止）以后，写操作不再办理：核对可能还在路上，结论回来时
   /// 用户已经看不到这一步了。
+  ///
+  /// 交回模型的结果超过 [spillLimit] 字、对话又有工作区时，全文存进 /work/results/，交回
+  /// 开头一段和存下的路径，模型要更多时自己读。run_code 里调的那几步不存：结果交给代码，
+  /// 不进上下文。
   @override
   Future<ToolRun> run(ToolCall call, {Future<void>? cancelled, StepSink? steps}) async {
+    final run = await _run(call, cancelled, steps);
+    final workspace = context.workspace;
+    if (workspace == null || run.content.length <= spillLimit) return run;
+    final String path;
+    try {
+      path = await workspace.save(call.name, run.content);
+    } on Object {
+      // 存不下（工作区起不来、满了）：照旧截断。
+      return run.replacing(encodeToolResult({
+        'truncated': '结果有 ${run.content.length} 字，只交回前 $spillLimit 字。',
+        'head': run.content.substring(0, spillLimit),
+      }));
+    }
+    return run.replacing(encodeToolResult({
+      'saved': path,
+      'chars': run.content.length,
+      'head': run.content.substring(0, spillHead),
+      'next': '结果太长，全文存在 saved。用 read 分段读，或在 bash 里用 grep、jq 找要的部分。',
+    }));
+  }
+
+  Future<ToolRun> _run(ToolCall call, Future<void>? cancelled, StepSink? steps) async {
     if (call.name == runCodeName && codeRuntime != null) return _runCode(call, cancelled, steps);
     if (call.name == findToolsName && codeRuntime != null) {
       final query = decodeArgs(call.arguments)?['query'];
@@ -799,7 +839,7 @@ class ToolBox implements ToolHost {
           final sub = ToolCall(id: '${call.id}~${++n}', name: name, arguments: jsonEncode(input ?? const {}));
           final topic = this.topic(sub);
           steps?.call(sub, topic, null);
-          final run = await this.run(sub, cancelled: cancelled);
+          final run = await _run(sub, cancelled, null);
           steps?.call(sub, topic, run);
           images.addAll(run.output?.images ?? const []);
           halt = halt || run.halt;
@@ -817,7 +857,8 @@ class ToolBox implements ToolHost {
       ),
       zoneValues: {_codeWrites: writes},
     );
-    final content = codeResult(outcome, blocked: blocked);
+    // 有工作区时不截断：太长的由 [run] 存进 /work。
+    final content = codeResult(outcome, blocked: blocked, limit: context.workspace == null ? codeResultLimit : null);
     return ToolRun(
       content: content,
       // 卡片、编号随各步自己的结果交给界面，这里只带图（要附给模型看）。

@@ -29,6 +29,8 @@ import '../agent/tasks/task_log.dart';
 import '../agent/tasks/task_runner.dart';
 import '../agent/tasks/task_store.dart';
 import '../agent/code_mode.dart' show loadCodeRuntime;
+import '../agent/workspace.dart';
+import '../miniapp/user_apps.dart';
 import '../agent/tool.dart';
 import '../agent/tools/format.dart';
 import '../l10n/l10n.dart';
@@ -321,6 +323,8 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
     now: clock,
   );
   final images = c.read(imageInputStoreProvider).support(llm);
+  // 任务自己的 /work：后台每一遍与任务对话共用，这一遍跑完就关。
+  final workspace = ChatWorkspace(shell: loadShell, workDir: store.workDir(task.id), apps: UserApps.sourceMounts);
   final box = ToolBox(
     tools,
     deferred: deferredTools(),
@@ -340,6 +344,7 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
       images: images,
       places: c.read(placeSourceProvider),
       amapClient: c.read(amapClientFactoryProvider),
+      workspace: workspace,
     ),
   );
 
@@ -348,58 +353,62 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
   final calls = <String, (ToolCall, StepTopic)>{};
   final cards = <(AssistantCard, String)>[];
   // 后台这一遍只有一问：不主动压缩，超长被拒时由循环压。
-  await for (final event in AgentSession().run(
-    model: model,
-    system: system,
-    tools: box,
-    history: [...history, message],
-    cancelled: never,
-    images: images,
-  )) {
-    switch (event) {
-      case AgentText(text: final piece):
-        text.write(piece);
-      case StepStarted(:final call, :final topic):
-        // 先说了话再调工具：那段是开场白，不算写给用户的话。
-        text.clear();
-        calls[call.id] = (call, topic);
-      case StepFinished(:final callId, :final run):
-        // 登录态没了：后台这一遍到此为止，交给调用方提示重新登录（见 [TaskRunner.run]），
-        // 不让 Remi 把「请重新登录」写成这次的结论。
-        if (run.error case final SessionExpired expired) throw expired;
-        final (call, topic) = calls[callId]!;
-        steps.add((text: stepDone(l10n, topic), denied: run.auth == null ? null : authNote(l10n, run.auth!)));
-        for (final card in run.output?.cards ?? const <AssistantCard>[]) {
-          // 同一张申请表填了几次：只留最后那张。
-          if (card case HallFillCard(:final filling)) {
-            cards.removeWhere((c) => c.$1 is HallFillCard && (c.$1 as HallFillCard).filling == filling);
+  try {
+    await for (final event in AgentSession().run(
+      model: model,
+      system: system,
+      tools: box,
+      history: [...history, message],
+      cancelled: never,
+      images: images,
+    )) {
+      switch (event) {
+        case AgentText(text: final piece):
+          text.write(piece);
+        case StepStarted(:final call, :final topic):
+          // 先说了话再调工具：那段是开场白，不算写给用户的话。
+          text.clear();
+          calls[call.id] = (call, topic);
+        case StepFinished(:final callId, :final run):
+          // 登录态没了：后台这一遍到此为止，交给调用方提示重新登录（见 [TaskRunner.run]），
+          // 不让 Remi 把「请重新登录」写成这次的结论。
+          if (run.error case final SessionExpired expired) throw expired;
+          final (call, topic) = calls[callId]!;
+          steps.add((text: stepDone(l10n, topic), denied: run.auth == null ? null : authNote(l10n, run.auth!)));
+          for (final card in run.output?.cards ?? const <AssistantCard>[]) {
+            // 同一张申请表填了几次：只留最后那张。
+            if (card case HallFillCard(:final filling)) {
+              cards.removeWhere((c) => c.$1 is HallFillCard && (c.$1 as HallFillCard).filling == filling);
+            }
+            cards.add((card, call.name));
           }
-          cards.add((card, call.name));
-        }
-      case AgentCommitted(:final messages):
-        await store.append(task.id, TaskMessagesEntry(clock(), [...unsaved, ...messages]));
-        unsaved = const [];
-      case AgentCompacted(history: final shorter):
-        // 压缩后的历史已经含这一条。
-        await store.append(task.id, TaskCompactedEntry(clock(), shorter));
-        unsaved = const [];
-      case AgentAsked(:final callId, :final question):
-        // 后台没人回答：这次调用当场收尾，问题写给用户，用户在任务对话里回答。
-        await store.append(
-          task.id,
-          TaskMessagesEntry(clock(), [
-            ChatMessage.tool(
-              callId: callId,
-              content: encodeToolResult({'answer': null, 'note': '后台运行，用户不在。这个问题已作为这次的话通知用户，等用户在任务对话里回答。'}),
-            ),
-          ]),
-        );
-        text
-          ..clear()
-          ..write(question);
-      case AgentReasoning() || AgentThoughtEnded() || AgentRoundSkipped() || AgentRetrying() || AgentFinished():
-        break;
+        case AgentCommitted(:final messages):
+          await store.append(task.id, TaskMessagesEntry(clock(), [...unsaved, ...messages]));
+          unsaved = const [];
+        case AgentCompacted(history: final shorter):
+          // 压缩后的历史已经含这一条。
+          await store.append(task.id, TaskCompactedEntry(clock(), shorter));
+          unsaved = const [];
+        case AgentAsked(:final callId, :final question):
+          // 后台没人回答：这次调用当场收尾，问题写给用户，用户在任务对话里回答。
+          await store.append(
+            task.id,
+            TaskMessagesEntry(clock(), [
+              ChatMessage.tool(
+                callId: callId,
+                content: encodeToolResult({'answer': null, 'note': '后台运行，用户不在。这个问题已作为这次的话通知用户，等用户在任务对话里回答。'}),
+              ),
+            ]),
+          );
+          text
+            ..clear()
+            ..write(question);
+        case AgentReasoning() || AgentThoughtEnded() || AgentRoundSkipped() || AgentRetrying() || AgentFinished():
+          break;
+      }
     }
+  } finally {
+    workspace.dispose();
   }
   final records = [for (final (card, tool) in cards) ?recordOf(card, tool: tool)];
   return TaskRunResult(

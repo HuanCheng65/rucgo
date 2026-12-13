@@ -15,6 +15,7 @@ import 'package:rucgo/miniapp/studio/project.dart';
 import 'package:rucgo/miniapp/studio/sandbox.dart';
 import 'package:rucgo/miniapp/studio/studio.dart';
 import 'package:rucgo/miniapp/studio/types.dart';
+import 'package:rucgo/workspace/workspace.dart';
 
 class _Inbox implements SmsInbox {
   @override
@@ -67,13 +68,18 @@ void main() {
   });
   tearDown(() => tmp.deleteSync(recursive: true));
 
+  /// 草稿放进临时文件夹，挂在 /app：和手机上一样走真实文件夹。
   Future<MiniStudio> open(Map<String, String> project, {bool types = false}) async {
     final sdk = (jsonDecode(File('assets/miniapp/sdk.json').readAsStringSync()) as Map).cast<String, String>();
+    final p = AppProject(Directory('${tmp.path}/project'));
+    for (final MapEntry(:key, :value) in project.entries) {
+      await p.write(key, value);
+    }
     return MiniStudio.start(
-      studio: File('assets/miniapp/studio.js').readAsStringSync(),
+      shell: File('assets/miniapp/shell.js').readAsStringSync(),
       runtime: File('assets/miniapp/runtime.js').readAsStringSync(),
       sandbox: StudioSandbox(registry, appId: 'parcels'),
-      project: project,
+      app: DirMount('/app', await p.draftPath(), limits: AppProject.limits),
       sdk: sdk,
       docs: {'capabilities.md': '# 能力目录\n'},
       uiProps: File('assets/miniapp/ui-props.json').readAsStringSync(),
@@ -86,7 +92,7 @@ void main() {
     );
   }
 
-  test('bash：常用命令、改动回报、只读目录、不开放的命令、死循环', () async {
+  test('bash：常用命令、写进草稿文件夹、只读目录、不开放的命令、死循环', () async {
     final sw = Stopwatch()..start();
     final s = await open(_files('miniapps/examples/parcels'));
     // ignore: avoid_print
@@ -98,8 +104,8 @@ void main() {
     expect(ls.stdout, contains('App.tsx'));
 
     // 草稿可以放 /tmp：一开始就有这个目录。
-    final tmp = await s.exec('cd /tmp && echo hi > a.txt && cat /tmp/a.txt');
-    expect((tmp.exitCode, tmp.stdout.trim()), (0, 'hi'));
+    final scratch = await s.exec('cd /tmp && echo hi > a.txt && cat /tmp/a.txt');
+    expect((scratch.exitCode, scratch.stdout.trim()), (0, 'hi'));
 
     sw.reset();
     final grep = await s.exec("grep -c 'stored' App.tsx");
@@ -109,11 +115,18 @@ void main() {
 
     final edit = await s.exec("sed -i 's/取快递/拿快递/' app.json && echo '// x' > note.ts && rm parse.test.ts");
     expect(edit.exitCode, 0, reason: edit.text);
-    expect(edit.changed.keys.toSet(), {'app.json', 'note.ts', 'parse.test.ts'});
-    expect(edit.changed['parse.test.ts'], isNull);
+    expect(edit.wrote, ['/app']);
+    final draft = await AppProject(Directory('${tmp.path}/project')).draft();
+    expect(draft['app.json'], contains('拿快递'));
+    expect(draft['note.ts'], '// x\n');
+    expect(draft.containsKey('parse.test.ts'), isFalse);
 
     final ro = await s.exec('echo x > /sdk/rucgo.ts');
-    expect(ro.stderr, contains('只读'));
+    expect(ro.stderr, contains('/sdk 是只读的'));
+    // 草稿文件夹的规矩：点开头的名字、出文件夹都不行。
+    expect((await s.exec('echo x > .env')).exitCode, isNot(0));
+    expect((await s.exec('cat /app/../../etc/passwd')).exitCode, isNot(0));
+    expect(File('${tmp.path}/project/draft/.env').existsSync(), isFalse);
     expect((await s.exec('head -n 1 /sdk/rucgo.ts')).stdout, contains('SDK'));
 
     expect((await s.exec('curl https://example.com')).exitCode, isNot(0));
@@ -255,14 +268,19 @@ X''');
     expect((await s.exec('echo ok')).stdout, contains('ok'));
   }, timeout: const Timeout(Duration(minutes: 2)));
 
-  test('写入与编译：外面改的文件同步进环境，compile 产出能装的代码', () async {
+  test('写入与编译：外面改的文件命令里马上看得到，compile 产出能装的代码，也能编给定的一份', () async {
     final s = await open(_files('miniapps/examples/parcels'));
     addTearDown(s.dispose);
-    await s.put('extra.ts', 'export const x = 1;\n');
+    await AppProject(Directory('${tmp.path}/project')).write('extra.ts', 'export const x = 1;\n');
     expect((await s.exec('cat extra.ts')).stdout, contains('x = 1'));
+    await s.workspace.write('/app/more.ts', 'export const y = 2;\n');
+    expect(File('${tmp.path}/project/draft/more.ts').readAsStringSync(), contains('y = 2'));
     final c = await s.compile();
     expect(c['ok'], isTrue);
     expect(c['code'], contains('globalThis.App'));
+    final other = await s.compile(files: {'App.tsx': 'export default function App() { return <Page title="别的版本" /> }'});
+    expect(other['ok'], isTrue);
+    expect(other['code'], contains('别的版本'));
   });
 
   test('项目：草稿、版本、回退、路径检查', () async {
@@ -274,7 +292,8 @@ X''');
     final v1 = await p.saveVersion('第一版');
     expect(v1.number, 1);
     expect(await p.dirty, isFalse);
-    await p.apply({'App.tsx': 'v2', 'lib/a.ts': null});
+    await p.write('App.tsx', 'v2');
+    await p.write('lib/a.ts', null);
     expect(await p.dirty, isTrue);
     await p.saveVersion('改了首页');
     expect((await p.versions()).map((v) => v.note), ['第一版', '改了首页']);

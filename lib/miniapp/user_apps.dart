@@ -19,6 +19,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../capabilities/platform.dart' show ChannelSmsInbox;
+import '../workspace/workspace.dart' show DirMount;
 import 'apps.dart';
 import 'render.dart' show miniIcon;
 import 'studio/project.dart';
@@ -90,6 +91,13 @@ abstract final class UserApps {
   static MiniAppManifest? byProject(String project) => installed.where((a) => a.project == project).firstOrNull;
 
   static Future<AppProject> project(String name) async => AppProject(Directory('${(await root()).path}/projects/$name'));
+
+  /// 装上的应用的源码（装的那一版存下的文件），给外壳挂在 `/apps/<id>`，只读。
+  static Future<List<DirMount>> sourceMounts() async => [
+        for (final a in installed)
+          if ((a.project, a.version) case (final String project, final int version))
+            DirMount('/apps/${a.id}', (await UserApps.project(project)).versionPath(version), readOnly: true),
+      ];
 
   /// 新项目的目录名。
   static String newProjectName() => 'p${DateTime.now().millisecondsSinceEpoch}';

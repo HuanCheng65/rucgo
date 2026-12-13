@@ -12,6 +12,7 @@ import 'package:rucgo/events/event_log.dart';
 import 'package:rucgo/miniapp/engine.dart';
 import 'package:rucgo/miniapp/studio/sandbox.dart';
 import 'package:rucgo/miniapp/studio/studio.dart';
+import 'package:rucgo/workspace/workspace.dart';
 
 EventDraft _trade(String key, DateTime at, int amount, {String merchant = '东区食堂'}) =>
     (key: key, at: at, data: {'merchant': merchant, 'kind': amount < 0 ? '持卡人消费' : '充值', 'amount': amount});
@@ -113,10 +114,10 @@ void main() {
       ...eventCapabilities(log),
     ]);
     final studio = await MiniStudio.start(
-      studio: File('assets/miniapp/studio.js').readAsStringSync(),
+      shell: File('assets/miniapp/shell.js').readAsStringSync(),
       runtime: File('assets/miniapp/runtime.js').readAsStringSync(),
       sandbox: StudioSandbox(caps, appId: 'watch'),
-      project: {'App.tsx': _app, 'app.json': jsonEncode({'id': 'watch', 'name': '流水', 'scopes': ['store', 'card:read']})},
+      app: MemoryMount('/app', {'App.tsx': _app, 'app.json': jsonEncode({'id': 'watch', 'name': '流水', 'scopes': ['store', 'card:read']})}),
       sdk: (jsonDecode(File('assets/miniapp/sdk.json').readAsStringSync()) as Map).cast<String, String>(),
       docs: const {},
     );
