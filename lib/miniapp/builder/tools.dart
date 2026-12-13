@@ -1,6 +1,6 @@
-/// 写应用的模型用的工具：read / write / edit / bash（照 pi 的默认四件套），加上 todo、ask、
-/// finish。都作用在一个 [BuildWorkspace] 上：项目文件在 [AppProject] 里，命令在 [MiniStudio]
-/// 里跑。
+/// 写应用的模型用的工具：共用的 read / write / edit / bash（[FileTools]），加上 todo、ask、
+/// finish。都作用在一个 [BuildWorkspace] 上：草稿文件夹挂在 /app（[AppProject]），命令在
+/// [MiniStudio] 里跑。
 ///
 /// 写法参照 Anthropic《Writing effective tools for agents》：工具少而不重叠；结果是给模型看
 /// 的纯文字；截断时说清怎么接着读；出错时说清怎么改。
@@ -10,19 +10,16 @@ import 'dart:convert';
 
 import '../../capabilities/general/net.dart' show NetDeclarations;
 import '../../agent/chat.dart' show ToolSpec;
+import '../../workspace/file_tools.dart';
 import '../studio/project.dart';
 import '../studio/studio.dart';
 
-/// 制作中的一个应用：项目文件、命令环境、只读的 SDK 与说明。
+/// 制作中的一个应用：项目（草稿文件夹挂在 /app）与命令环境。
 class BuildWorkspace {
-  BuildWorkspace({required this.project, required this.studio, required this.sdk, required this.docs});
+  BuildWorkspace({required this.project, required this.studio});
 
   final AppProject project;
   final MiniStudio studio;
-
-  /// /sdk 与 /docs 下的文件，路径相对各自目录。
-  final Map<String, String> sdk;
-  final Map<String, String> docs;
 }
 
 /// 待办的一项。
@@ -55,98 +52,47 @@ class BuildToolResult {
 }
 
 class BuildTools {
-  BuildTools(this.ws, {this.scopes});
+  BuildTools(this.ws, {this.scopes}) : files = FileTools(ws.studio.workspace, cwd: '/app');
 
   final BuildWorkspace ws;
+
+  /// read / write / edit / bash。
+  final FileTools files;
 
   /// 能力表里有的权限名，核对 app.json 的 scopes 用。不给就不核对。
   final Set<String>? scopes;
 
-  static const readName = 'read';
-  static const writeName = 'write';
-  static const editName = 'edit';
-  static const bashName = 'bash';
+  static const readName = FileTools.readName;
+  static const writeName = FileTools.writeName;
+  static const editName = FileTools.editName;
+  static const bashName = FileTools.bashName;
   static const todoName = 'todo';
   static const askName = 'ask';
   static const finishName = 'finish';
-
-  /// 读文件一次最多给多少（同 pi：2000 行或 50 KB，先到为准）。
-  static const maxLines = 2000;
-  static const maxBytes = 50 * 1024;
 
   static const specs = [
     ToolSpec(
       name: readName,
       description:
-          '读一个文件的内容。路径可写 /app/App.tsx 或相对 /app 的 App.tsx，也能读 /sdk 与 /docs 下的文件。'
-          '一次最多 $maxLines 行或 50 KB，超出的会截断并告诉你用 offset 接着读。',
-      parameters: {
-        'type': 'object',
-        'properties': {
-          'path': {'type': 'string', 'description': '文件路径'},
-          'offset': {'type': 'integer', 'description': '从第几行开始读（从 1 起）'},
-          'limit': {'type': 'integer', 'description': '最多读几行'},
-        },
-        'required': ['path'],
-      },
+          '读一个文件的内容。路径可写 /app/App.tsx 或相对 /app 的 App.tsx，也能读 /sdk、/docs 与 /apps 下的文件。'
+          '一次最多 ${FileTools.maxLines} 行或 50 KB，超出的会截断并告诉你用 offset 接着读。',
+      parameters: FileTools.readParameters,
     ),
     ToolSpec(
       name: writeName,
       description:
-          '写一个文件：不存在就新建，存在就整个覆盖。只能写 /app 下的文件。只在新建文件或整个重写时用，'
+          '写一个文件：不存在就新建，存在就整个覆盖。/app 和 /tmp 可写，其他地方只读。只在新建文件或整个重写时用，'
           '改已有文件的一部分用 edit。',
-      parameters: {
-        'type': 'object',
-        'properties': {
-          'path': {'type': 'string', 'description': '文件路径，如 App.tsx、lib/parse.ts'},
-          'content': {'type': 'string', 'description': '文件的全部内容'},
-        },
-        'required': ['path', 'content'],
-      },
+      parameters: FileTools.writeParameters,
     ),
-    ToolSpec(
-      name: editName,
-      description:
-          '在一个文件里做精确替换。每个 edits[].oldText 必须与原文逐字一致、在原文里只出现一次，'
-          '几处之间不能重叠；都按原文匹配，不是改一处再找下一处。挨得近的改动合成一处，不要为了连起来带上大段没改的内容。',
-      parameters: {
-        'type': 'object',
-        'properties': {
-          'path': {'type': 'string', 'description': '文件路径'},
-          'edits': {
-            'type': 'array',
-            'description': '一处或几处替换',
-            'items': {
-              'type': 'object',
-              'properties': {
-                'oldText': {'type': 'string', 'description': '要替换的原文，逐字一致且唯一'},
-                'newText': {'type': 'string', 'description': '换成的内容'},
-              },
-              'required': ['oldText', 'newText'],
-            },
-          },
-        },
-        'required': ['path', 'edits'],
-      },
-    ),
+    ToolSpec(name: editName, description: FileTools.editDescription, parameters: FileTools.editParameters),
     ToolSpec(
       name: bashName,
       description:
-          '在项目目录 /app 里跑一条 bash 命令，交回输出与退出码。文件都在内存里，常用命令都有'
-          '（ls、grep、find、sed、awk、cat、head、diff、jq 等），没有网络、没有 npm。'
+          '在项目目录 /app 里跑一条 bash 命令，交回输出与退出码。常用命令都有'
+          '（ls、grep、find、sed、awk、cat、head、diff、jq 等），没有网络、没有 npm。/sdk、/docs、/apps 只读，/tmp 用完就丢。'
           'rucgo check 编译、类型检查并试画首页；rucgo run <文件> 跑一个文件；rucgo test 跑 *.test.ts。',
-      parameters: {
-        'type': 'object',
-        'properties': {
-          'command': {'type': 'string', 'description': '要跑的命令'},
-          'description': {
-            'type': 'string',
-            'description': '这条命令在做什么，写给用户看的一行短语，不超过 20 个字，如「查 Ring 组件的参数」「找出用到 notify 的地方」。'
-                '只写一行，不解释原因。',
-          },
-        },
-        'required': ['command'],
-      },
+      parameters: FileTools.bashParameters,
     ),
     ToolSpec(
       name: todoName,
@@ -237,15 +183,17 @@ class BuildTools {
   Future<BuildToolResult> _run(String name, Map<String, Object?> args) async {
     try {
       return switch (name) {
-        readName => _read(args),
-        writeName => await _write(args),
-        editName => await _edit(args),
-        bashName => await _bash(args),
+        readName => _plain(await files.read(args)),
+        writeName => await _wrote(await files.write(args)),
+        editName => await _wrote(await files.edit(args)),
+        bashName => await _wrote(await files.bash(args)),
         todoName => _todo(args),
         finishName => await _finish(args),
         _ => BuildToolResult('没有工具 $name。可用的是 read、write、edit、bash、todo、ask、finish。', ok: false),
       };
     } on _Bad catch (e) {
+      return BuildToolResult(e.message, ok: false);
+    } on FileToolError catch (e) {
       return BuildToolResult(e.message, ok: false);
     } on ArgumentError catch (e) {
       return BuildToolResult('${e.message}', ok: false);
@@ -257,70 +205,29 @@ class BuildTools {
     _ => throw _Bad('缺少参数 $k（字符串）'),
   };
 
-  static int? _int(Map<String, Object?> a, String k) => switch (a[k]) {
-    null => null,
-    final num n => n.toInt(),
-    final String s when int.tryParse(s) != null => int.parse(s),
-    _ => throw _Bad('参数 $k 要是整数'),
-  };
+  static BuildToolResult _plain(FileToolResult r) => BuildToolResult(r.text, ok: r.ok);
 
-  /// 路径落在哪：(目录, 相对路径)。
-  static (String, String) _where(String path) {
-    final p = path.trim();
-    for (final dir in ['sdk', 'docs']) {
-      if (p.startsWith('/$dir/')) return (dir, p.substring(dir.length + 2));
-    }
-    return ('app', AppProject.safePath(p));
-  }
-
-  BuildToolResult _read(Map<String, Object?> a) {
-    final path = _str(a, 'path');
-    final (dir, rel) = _where(path);
-    final files = switch (dir) {
-      'sdk' => ws.sdk,
-      'docs' => ws.docs,
-      _ => _draft,
-    };
-    final text = files[rel];
-    if (text == null) {
-      final near = files.keys.where((k) => k.split('/').last == rel.split('/').last).map((k) => '/$dir/$k');
-      throw _Bad('找不到 $path。${near.isNotEmpty ? '是不是 ${near.join('、')}？' : '用 bash 的 ls 或 find 看看有哪些文件。'}');
-    }
-    final lines = text.split('\n');
-    final total = lines.length;
-    final start = (_int(a, 'offset') ?? 1).clamp(1, total + 1);
-    if (start > total) throw _Bad('offset $start 超出了文件末尾（共 $total 行）');
-    final limit = _int(a, 'limit');
-    final b = StringBuffer();
-    var end = start - 1;
-    var bytes = 0;
-    var byBytes = false;
-    while (end < total && end - start + 1 < (limit ?? maxLines)) {
-      final l = utf8.encode(lines[end]).length + 1;
-      if (bytes + l > maxBytes && end >= start) {
-        byBytes = true;
-        break;
+  /// 写过 /app：草稿重新从文件夹读，记下改过的文件。
+  Future<BuildToolResult> _wrote(FileToolResult r) async {
+    if (r.written case final path? when path.startsWith('/app/')) _touch(path.substring(5));
+    if (r.written != null || r.wrote.contains('/app')) {
+      final before = _draft;
+      await reload();
+      for (final MapEntry(:key, :value) in _draft.entries) {
+        if (before[key] != value) _touch(key);
       }
-      bytes += l;
-      if (end >= start) b.writeln();
-      b.write(lines[end]);
-      end++;
     }
-    if (end < total) {
-      final why = byBytes ? '（到了 50 KB）' : '';
-      b.write('\n\n[显示第 $start–$end 行，共 $total 行$why。用 offset=${end + 1} 接着读]');
-    }
-    return BuildToolResult(b.toString());
+    return BuildToolResult(r.text, ok: r.ok);
   }
 
-  /// 草稿以 studio 里的为准，项目里存的是同一份（每次命令后同步）。
+  /// 草稿：/app 文件夹里现在的文件。写过之后重读，会话的状态（文件列表、最近改的）从这里来。
   Map<String, String> _draft = {};
 
-  /// 开场与每次改动后由会话同步进来。
-  void sync(Map<String, String> draft) => _draft = {...draft};
+  /// 从草稿文件夹重读。
+  Future<void> reload() async => _draft = await ws.project.draft();
 
   /// /app 里现在有的文件（相对路径）。
-  List<String> get files => _draft.keys.toList()..sort();
+  List<String> get draftFiles => _draft.keys.toList()..sort();
 
   /// 这次会话里写过、改过的文件，最近的在前。压缩后按它把最近改过的几个文件重新附上。
   final _touched = <String>[];
@@ -334,85 +241,6 @@ class BuildTools {
     for (final rel in _touched.reversed)
       if (_draft[rel] case final content?) (path: rel, content: content),
   ];
-
-  Future<BuildToolResult> _write(Map<String, Object?> a) async {
-    final path = _str(a, 'path');
-    final content = _str(a, 'content');
-    final (dir, rel) = _where(path);
-    if (dir != 'app') throw _Bad('/$dir 是只读的，只能写 /app 下的文件');
-    final existed = _draft.containsKey(rel);
-    await ws.project.write(rel, content);
-    await ws.studio.put(rel, content);
-    _draft[rel] = content;
-    _touch(rel);
-    final n = '\n'.allMatches(content).length + 1;
-    return BuildToolResult('${existed ? '已覆盖' : '已新建'} $rel（$n 行）');
-  }
-
-  Future<BuildToolResult> _edit(Map<String, Object?> a) async {
-    final path = _str(a, 'path');
-    final (dir, rel) = _where(path);
-    if (dir != 'app') throw _Bad('/$dir 是只读的，只能改 /app 下的文件');
-    final original = _draft[rel];
-    if (original == null) throw _Bad('找不到 $rel。新文件用 write。');
-    final edits = switch (a['edits']) {
-      final List<Object?> l when l.isNotEmpty => l,
-      _ => throw _Bad('edits 要是一个数组，至少一项 {oldText, newText}'),
-    };
-    final hits = <(int, int, String)>[];
-    for (final (i, e) in edits.indexed) {
-      final m = switch (e) {
-        final Map<Object?, Object?> m => m,
-        _ => throw _Bad('edits[$i] 要是 {oldText, newText}'),
-      };
-      final old = m['oldText'];
-      final neu = m['newText'];
-      if (old is! String || old.isEmpty || neu is! String) throw _Bad('edits[$i] 要有非空的 oldText 和 newText');
-      final at = original.indexOf(old);
-      if (at < 0) {
-        throw _Bad('edits[$i] 的 oldText 在 $rel 里找不到。${_nearestLine(original, old) ?? '先 read 看准原文，空格、缩进和引号都要逐字一致。'}');
-      }
-      final count = old.allMatches(original).length;
-      if (count > 1) throw _Bad('edits[$i] 的 oldText 在 $rel 里出现了 $count 次。多带一两行上下文让它只出现一次。');
-      hits.add((at, at + old.length, neu));
-    }
-    hits.sort((x, y) => x.$1.compareTo(y.$1));
-    for (var i = 1; i < hits.length; i++) {
-      if (hits[i].$1 < hits[i - 1].$2) throw _Bad('有两处 edits 在 $rel 里重叠了。把它们合成一处。');
-    }
-    final b = StringBuffer();
-    var pos = 0;
-    for (final (s, e, neu) in hits) {
-      b
-        ..write(original.substring(pos, s))
-        ..write(neu);
-      pos = e;
-    }
-    b.write(original.substring(pos));
-    final updated = b.toString();
-    if (updated == original) throw _Bad('替换后内容没有变化');
-    await ws.project.write(rel, updated);
-    await ws.studio.put(rel, updated);
-    _draft[rel] = updated;
-    _touch(rel);
-    return BuildToolResult('已改 $rel 的 ${hits.length} 处');
-  }
-
-  Future<BuildToolResult> _bash(Map<String, Object?> a) async {
-    final r = await ws.studio.exec(_str(a, 'command'));
-    if (r.changed.isNotEmpty) {
-      await ws.project.apply(r.changed);
-      for (final MapEntry(:key, :value) in r.changed.entries) {
-        if (value == null) {
-          _draft.remove(key);
-        } else {
-          _draft[key] = value;
-          _touch(key);
-        }
-      }
-    }
-    return BuildToolResult(r.text.isEmpty ? '（没有输出）' : r.text, ok: r.exitCode == 0);
-  }
 
   BuildToolResult _todo(Map<String, Object?> a) {
     final items = switch (a['items']) {
@@ -439,6 +267,7 @@ class BuildTools {
     final summary = _str(a, 'summary').trim();
     if (summary.isEmpty) throw _Bad('summary 不能为空');
     // 只是回答问题时不出新版本：文件和上一版一样就退回去，让模型直接用文字答。
+    await reload();
     final versions = await ws.project.versions();
     if (versions.isNotEmpty && _sameFiles(await ws.project.version(versions.last.number), _draft)) {
       return const BuildToolResult('文件和上一版完全一样，不生成新版本。用户只是提问或讨论时，直接用文字回答，不调用 finish。',
@@ -488,37 +317,4 @@ class _Bad implements Exception {
   const _Bad(this.message);
 
   final String message;
-}
-
-/// oldText 里第一行对不上的，在文件里找最像的一处，指给模型看（常见的是打错一个形近字、
-/// 少个空格）。oldText 的一行可能只是文件某行的一段，所以按同样长度的片段比。找不到像的为空。
-String? _nearestLine(String file, String old) {
-  final lines = file.split('\n');
-  for (final want in old.split('\n')) {
-    if (want.trim().isEmpty || file.contains(want)) continue;
-    (int, int)? best;
-    for (final (i, line) in lines.indexed) {
-      if (line.length < want.length - 4) continue;
-      final windows = line.length <= want.length ? [line] : [for (var k = 0; k + want.length <= line.length; k++) line.substring(k, k + want.length)];
-      for (final w in windows) {
-        final d = _distance(w, want);
-        if (best == null || d < best.$2) best = (i, d);
-      }
-    }
-    if (best == null || best.$2 > (want.length / 4).ceil().clamp(1, 8)) return null;
-    return '这一行对不上：\n$want\n文件第 ${best.$1 + 1} 行是：\n${lines[best.$1]}\n照文件里的原文改。';
-  }
-  return null;
-}
-
-int _distance(String a, String b) {
-  var prev = List<int>.generate(b.length + 1, (j) => j);
-  for (var i = 1; i <= a.length; i++) {
-    final cur = List<int>.filled(b.length + 1, 0)..[0] = i;
-    for (var j = 1; j <= b.length; j++) {
-      cur[j] = [prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1)].reduce((x, y) => x < y ? x : y);
-    }
-    prev = cur;
-  }
-  return prev[b.length];
 }

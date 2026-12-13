@@ -9,6 +9,7 @@ import '../../agent/llm_client.dart';
 import '../../agent/tool.dart' show ImageSupport;
 import '../../capabilities/capability.dart';
 import '../../capabilities/registry.dart';
+import '../../workspace/workspace.dart';
 import '../studio/project.dart';
 import '../studio/sandbox.dart';
 import '../studio/studio.dart';
@@ -24,6 +25,7 @@ class AppBuilder {
   final BuildWorkspace workspace;
 
   /// [project] 是这个应用的项目（新应用传一个空的）。[assets] 读 assets/miniapp 下的文件。
+  /// [sources] 是装上的应用的源码，挂在 `/apps/<id>` 下给模型参考（见 [UserApps.sourceMounts]）。
   static Future<AppBuilder> open({
     required AssetBundle assets,
     required AppProject project,
@@ -31,6 +33,7 @@ class AppBuilder {
     required ChatModel model,
     required String appId,
     Map<String, Map<String, Object?>> apps = const {},
+    List<Mount> sources = const [],
     Future<int> Function()? window,
     bool withReasoning = true,
     ImageSupport? images,
@@ -53,23 +56,24 @@ class AppBuilder {
       tsc: await assets.loadString('assets/miniapp/tsc/tsc.js'),
       libs: await assets.loadString('assets/miniapp/tsc/libs.json'),
     );
-    final draft = await project.draft();
     final studio = await MiniStudio.start(
-      studio: await assets.loadString('assets/miniapp/studio.js'),
+      shell: await assets.loadString('assets/miniapp/shell.js'),
       runtime: await assets.loadString('assets/miniapp/runtime.js'),
       sandbox: StudioSandbox(registry, appId: appId),
-      project: draft,
+      app: DirMount('/app', await project.draftPath(), limits: AppProject.limits),
       sdk: sdk,
       docs: docs,
+      mounts: sources,
       apps: others,
       types: types,
       uiProps: await assets.loadString('assets/miniapp/ui-props.json'),
     );
-    final ws = BuildWorkspace(project: project, studio: studio, sdk: sdk, docs: docs);
+    final ws = BuildWorkspace(project: project, studio: studio);
     final tools = BuildTools(
       ws,
       scopes: {for (final c in registry.all) c.scope, for (final id in others.keys) 'app:$id'},
-    )..sync(draft);
+    );
+    await tools.reload();
     final system = await assets.loadString('assets/miniapp/builder-prompt.md');
     return AppBuilder._(
       BuildSession(

@@ -1,5 +1,5 @@
-// 把制作环境（studio.ts：just-bash + 手机上的编译器）打成一个文件 assets/miniapp/studio.js，
-// App 里写应用时在单独的 QuickJS 里加载它。
+// 把共用外壳（shell/：just-bash + 挂载表）和制作环境（studio.ts：rucgo 命令、手机上的编译器）打成
+// 一个文件 assets/miniapp/shell.js。Remi 用文件工具、App 里写应用时都在单独的 QuickJS 里加载它。
 //
 // just-bash 的浏览器版引了 node:zlib（gzip 命令用），这里换成一个会报错的桩：我们不开放 gzip。
 import { build } from 'esbuild';
@@ -10,9 +10,9 @@ import { fileURLToPath } from 'node:url';
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const outfile = join(here, '..', '..', 'assets', 'miniapp', 'studio.js');
+const outfile = join(here, '..', '..', 'assets', 'miniapp', 'shell.js');
 await build({
-  entryPoints: [join(here, 'studio.ts')],
+  entryPoints: [join(here, '..', 'shell', 'main.ts')],
   bundle: true,
   format: 'iife',
   platform: 'browser',
@@ -25,7 +25,7 @@ await build({
   legalComments: 'none',
   outfile,
 });
-console.log(`studio → assets/miniapp/studio.js（${Math.round(statSync(outfile).size / 1024)} KB）`);
+console.log(`shell → assets/miniapp/shell.js（${Math.round(statSync(outfile).size / 1024)} KB）`);
 
 // SDK 源码（含给测试用的 node:test / node:assert）：制作环境里挂在 /sdk 下，只读。
 const sdk = {};

@@ -109,6 +109,10 @@ abstract interface class ChatStore {
   Future<void> putFile(String id, String name, Uint8List bytes);
   Future<Uint8List?> file(String id, String name);
 
+  /// 这段对话的工作区 /work 放在哪（见 `ChatWorkspace`），删对话时一起删。不存在磁盘上的
+  /// 为空：工作区放在内存里。
+  String? workDir(String id);
+
   Future<void> delete(String id);
 
   /// 删光（退出登录、用户在存储空间页删除）。
@@ -127,6 +131,9 @@ class MemoryChatStore implements ChatStore {
 
   @override
   Future<Uint8List?> file(String id, String name) async => _files[id]?[name];
+
+  @override
+  String? workDir(String id) => null;
 
   @override
   Future<List<ChatSummary>> all() async => _sorted([for (final MapEntry(:key, :value) in _logs.entries) ?summarize(key, value)]);
@@ -180,6 +187,9 @@ class FileChatStore implements ChatStore {
 
   Directory _filesOf(String id) => Directory('${directory.path}/$id.files');
 
+  @override
+  String workDir(String id) => '${directory.path}/$id.work';
+
   /// 文件名只认字母、数字、下划线与点，免得记录里的名字指到目录外面去。
   File _attached(String id, String name) {
     if (!RegExp(r'^[A-Za-z0-9_.]+$').hasMatch(name) || name.startsWith('.')) throw ArgumentError.value(name, 'name');
@@ -231,8 +241,9 @@ class FileChatStore implements ChatStore {
   Future<void> delete(String id) => _serial(() async {
         final f = _file(id);
         if (await f.exists()) await f.delete();
-        final files = _filesOf(id);
-        if (await files.exists()) await files.delete(recursive: true);
+        for (final dir in [_filesOf(id), Directory(workDir(id))]) {
+          if (await dir.exists()) await dir.delete(recursive: true);
+        }
       });
 
   @override

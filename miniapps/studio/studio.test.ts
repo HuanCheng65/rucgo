@@ -1,4 +1,4 @@
-// 打好的 studio.js 在一个干净的上下文里能用：bash、只读目录、rucgo check/run/test、改动回报。
+// 打好的 shell.js 在一个干净的上下文里能用：bash、挂载与只读、rucgo check/run/test、文件读写，Remi 那一边。
 // 宿主用 node 的 vm 模拟（与手机上 Dart 那边做的事相同：另起一份运行时跑代码）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,7 +11,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..');
 const assets = join(root, '..', 'assets', 'miniapp');
 const runtime = readFileSync(join(assets, 'runtime.js'), 'utf8');
-const bundle = readFileSync(join(assets, 'studio.js'), 'utf8');
+const bundle = readFileSync(join(assets, 'shell.js'), 'utf8');
 
 function tree(dir: string, out: Record<string, string> = {}, prefix = '') {
   for (const name of readdirSync(dir)) {
@@ -40,23 +40,39 @@ async function host(call: any) {
   return { ok: !ctx.__testFailed, text: logs.join('\n') };
 }
 
-// 跑在本上下文里（vm 新上下文里 TextEncoder 等跨上下文对不上）。每次 __studioStart 都换一份新环境。
+// 跑在本上下文里（vm 新上下文里 TextEncoder 等跨上下文对不上）。每次 __shellStart 都换一份新环境。
 vm.runInThisContext(bundle);
-function studio(project: Record<string, string>) {
-  const ctx: any = globalThis;
-  ctx.__studioStart(JSON.stringify({ project, sdk: tree(join(root, 'sdk')), docs: { 'capabilities.md': '# 能力\n' } }));
-  let next = 1;
-  return async (cmd: string) => {
-    const id = next++;
-    ctx.__studioExec(id, cmd);
-    for (;;) {
-      await new Promise((r) => setTimeout(r, 0));
-      for (const m of JSON.parse(ctx.__studioTake())) {
-        if (m.type === 'host') ctx.__hostReply(m.id, JSON.stringify(await host(m.call)));
-        if (m.type === 'done' && m.id === id) return m.result;
-      }
+const ctx: any = globalThis;
+let next = 1;
+
+/** 发起一件事，排空到它结束；路上的 host 调用交给 [host]。 */
+async function ask(start: (id: number) => void) {
+  const id = next++;
+  start(id);
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 0));
+    for (const m of JSON.parse(ctx.__shellTake())) {
+      if (m.type === 'host') ctx.__hostReply(m.id, JSON.stringify(await host(m.call)));
+      if (m.type === 'done' && m.id === id) return m.result;
     }
-  };
+  }
+}
+
+const exec = (cmd: string) => ask((id) => ctx.__shellExec(id, cmd));
+const fs = (op: string, path: string, content?: string) => ask((id) => ctx.__shellFs(id, op, path, content));
+
+function studio(project: Record<string, string>) {
+  ctx.__shellStart(
+    JSON.stringify({
+      profile: 'studio',
+      mounts: [
+        { at: '/app', files: project },
+        { at: '/sdk', files: tree(join(root, 'sdk')), readOnly: true },
+        { at: '/docs', files: { 'capabilities.md': '# 能力\n' }, readOnly: true },
+      ],
+    }),
+  );
+  return exec;
 }
 
 const parcels = () => ({
@@ -66,38 +82,73 @@ const parcels = () => ({
   'app.json': readFileSync(join(root, 'examples', 'parcels', 'app.json'), 'utf8'),
 });
 
-test('bash 常用命令与改动回报', async () => {
-  const exec = studio(parcels());
+test('bash 常用命令，写过的挂载点回报', async () => {
+  studio(parcels());
   const ls = await exec('ls');
   assert.equal(ls.exitCode, 0);
   assert.match(ls.stdout, /App\.tsx/);
   const grep = await exec("grep -n 'stored(' App.tsx | head -3");
   assert.match(grep.stdout, /stored/);
+  assert.deepEqual(grep.wrote, []);
   const edit = await exec("sed -i 's/取快递/拿快递/' app.json && echo '// x' > note.ts && rm parse.test.ts");
   assert.equal(edit.exitCode, 0);
-  assert.deepEqual(Object.keys(edit.changed).sort(), ['app.json', 'note.ts', 'parse.test.ts']);
-  assert.equal(edit.changed['parse.test.ts'], null);
-  assert.match(edit.changed['app.json'], /拿快递/);
+  assert.deepEqual(edit.wrote, ['/app']);
+  assert.match((await fs('read', '/app/app.json')).content, /拿快递/);
+  assert.equal((await fs('read', '/app/note.ts')).content, '// x\n');
+  assert.equal((await fs('read', '/app/parse.test.ts')).content, null);
   assert.match((await exec('cat /sdk/rucgo.ts | head -1')).stdout, /SDK/);
 });
 
-test('只读目录改了会还原', async () => {
-  const exec = studio(parcels());
-  const r = await exec('echo x > /sdk/rucgo.ts; rm /docs/capabilities.md');
-  assert.match(r.stderr, /只读/);
+test('只读挂载写不进去，说清楚', async () => {
+  studio(parcels());
+  const redirect = await exec('echo x > /sdk/rucgo.ts');
+  assert.notEqual(redirect.exitCode, 0);
+  assert.match(redirect.stderr, /\/sdk 是只读的/);
+  const rm = await exec('rm /docs/capabilities.md');
+  assert.notEqual(rm.exitCode, 0);
+  assert.match(rm.stderr, /\/docs 是只读的/);
   assert.match((await exec('head -1 /sdk/rucgo.ts')).stdout, /SDK/);
   assert.equal((await exec('cat /docs/capabilities.md')).exitCode, 0);
-  assert.deepEqual(r.changed, {});
+  assert.match((await fs('write', '/sdk/x.ts', '1')).error, /EROFS/);
+});
+
+test('文件工具和 bash 看到的是同一份', async () => {
+  studio(parcels());
+  assert.deepEqual(await fs('write', '/app/lib/util.ts', 'export const x = 1;\n'), {});
+  assert.match((await exec('cat lib/util.ts')).stdout, /x = 1/);
+  await exec("echo 'y' > /tmp/t.txt");
+  assert.equal((await fs('read', '/tmp/t.txt')).content, 'y\n');
+  assert.match((await fs('read', '/app/lib')).error, /EISDIR/);
+});
+
+test('Remi 那一边：没有 rucgo，挂载照用', async () => {
+  ctx.__shellStart(
+    JSON.stringify({
+      profile: 'remi',
+      cwd: '/work',
+      mounts: [
+        { at: '/work', files: {} },
+        { at: '/skills', files: { 'visitor/SKILL.md': '# 访客入校\n' }, readOnly: true },
+      ],
+    }),
+  );
+  assert.match((await exec('cat /skills/visitor/SKILL.md')).stdout, /访客入校/);
+  assert.equal((await exec('rucgo check')).exitCode, 127);
+  assert.match((await exec('python3 -c 1')).stderr, /run_code/);
+  const w = await exec("echo '1,2' > a.csv && pwd");
+  assert.equal(w.stdout, '/work\n');
+  assert.deepEqual(w.wrote, ['/work']);
+  assert.equal((await fs('read', '/work/a.csv')).content, '1,2\n');
 });
 
 test('不开放的命令', async () => {
-  const exec = studio(parcels());
+  studio(parcels());
   assert.notEqual((await exec('curl https://example.com')).exitCode, 0);
   assert.notEqual((await exec('npm i left-pad')).exitCode, 0);
 });
 
 test('没有的工具说清楚该用什么', async () => {
-  const exec = studio(parcels());
+  studio(parcels());
   const py = await exec('python3 -c "print(1)"');
   assert.equal(py.exitCode, 127);
   assert.match(py.stderr, /rucgo run/);
@@ -107,7 +158,7 @@ test('没有的工具说清楚该用什么', async () => {
 });
 
 test('rucgo run：--help 给用法，不写扩展名也认', async () => {
-  const exec = studio(parcels());
+  studio(parcels());
   const help = await exec('rucgo run --help');
   assert.equal(help.exitCode, 0);
   assert.match(help.stdout, /用法/);
@@ -117,13 +168,13 @@ test('rucgo run：--help 给用法，不写扩展名也认', async () => {
 });
 
 test('死循环被挡住', async () => {
-  const exec = studio(parcels());
+  studio(parcels());
   const r = await exec('while true; do :; done');
   assert.notEqual(r.exitCode, 0);
 });
 
 test('rucgo check：编译错误带行号，正常时交给宿主', async () => {
-  const exec = studio(parcels());
+  studio(parcels());
   const ok = await exec('rucgo check');
   assert.equal(ok.exitCode, 0, ok.stderr);
   assert.match(ok.stdout, /声明/);
@@ -134,7 +185,7 @@ test('rucgo check：编译错误带行号，正常时交给宿主', async () => 
 });
 
 test('rucgo test 跑 node:test 写的测试', async () => {
-  const exec = studio(parcels());
+  studio(parcels());
   const r = await exec('rucgo test');
   assert.equal(r.exitCode, 0, r.stderr + r.stdout);
   assert.match(r.stdout, /✓ parse\.test\.ts/);
@@ -151,7 +202,7 @@ X`);
 });
 
 test('rucgo run 显示输出', async () => {
-  const exec = studio(parcels());
+  studio(parcels());
   await exec(`echo "import { parseSms } from './parse.ts'; console.log('hi', typeof parseSms);" > try.ts`);
   const r = await exec('rucgo run try.ts');
   assert.equal(r.exitCode, 0, r.stderr);
@@ -159,7 +210,7 @@ test('rucgo run 显示输出', async () => {
 });
 
 test('同一条命令里刚写的文件 rucgo run 认得；/app 以外（/tmp）与相对路径也行', async () => {
-  const exec = studio(parcels());
+  studio(parcels());
   const same = await exec("cat > probe.ts <<'EOF'\nconsole.log('一' + 1);\nEOF\nrucgo run probe.ts");
   assert.equal(same.exitCode, 0, same.stderr);
   assert.match(same.stdout, /一1/);

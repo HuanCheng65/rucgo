@@ -13,6 +13,7 @@ import 'package:rucgo/capabilities/registry.dart';
 import 'package:rucgo/miniapp/engine.dart';
 import 'package:rucgo/miniapp/studio/sandbox.dart';
 import 'package:rucgo/miniapp/studio/studio.dart';
+import 'package:rucgo/workspace/workspace.dart';
 
 const _app = r'''
 import { ai, s, tool } from 'rucgo';
@@ -95,10 +96,10 @@ class _Caller implements CapabilityCaller {
 void main() {
   test('ai 模板、.as、流式、工具、chat', () async {
     final studio = await MiniStudio.start(
-      studio: File('assets/miniapp/studio.js').readAsStringSync(),
+      shell: File('assets/miniapp/shell.js').readAsStringSync(),
       runtime: File('assets/miniapp/runtime.js').readAsStringSync(),
       sandbox: StudioSandbox(CapabilityRegistry(const []), appId: 'parcels'),
-      project: {'App.tsx': _app, 'app.json': jsonEncode({'id': 'parcels', 'name': '取快递', 'scopes': ['ai']})},
+      app: MemoryMount('/app', {'App.tsx': _app, 'app.json': jsonEncode({'id': 'parcels', 'name': '取快递', 'scopes': ['ai']})}),
       sdk: (jsonDecode(File('assets/miniapp/sdk.json').readAsStringSync()) as Map).cast<String, String>(),
       docs: const {},
     );

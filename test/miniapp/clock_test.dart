@@ -8,6 +8,7 @@ import 'package:rucgo/capabilities/registry.dart';
 import 'package:rucgo/miniapp/engine.dart';
 import 'package:rucgo/miniapp/studio/sandbox.dart';
 import 'package:rucgo/miniapp/studio/studio.dart';
+import 'package:rucgo/workspace/workspace.dart';
 import 'package:rucgo/miniapp/time_text.dart';
 
 const _app = r'''
@@ -65,10 +66,10 @@ void main() {
   test('磁贴里用了 now(\'day\')：请 App 到明天零点叫醒；Text 的 time 原样交出', () async {
     final calls = <(String, Object?)>[];
     final studio = await MiniStudio.start(
-      studio: File('assets/miniapp/studio.js').readAsStringSync(),
+      shell: File('assets/miniapp/shell.js').readAsStringSync(),
       runtime: File('assets/miniapp/runtime.js').readAsStringSync(),
       sandbox: StudioSandbox(CapabilityRegistry(const []), appId: 'exams'),
-      project: {'App.tsx': _app, 'app.json': jsonEncode({'id': 'exams', 'name': '考试', 'scopes': ['tile']})},
+      app: MemoryMount('/app', {'App.tsx': _app, 'app.json': jsonEncode({'id': 'exams', 'name': '考试', 'scopes': ['tile']})}),
       sdk: (jsonDecode(File('assets/miniapp/sdk.json').readAsStringSync()) as Map).cast<String, String>(),
       docs: const {},
     );

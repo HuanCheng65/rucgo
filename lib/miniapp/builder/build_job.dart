@@ -301,26 +301,9 @@ class BuildJob extends ChangeNotifier {
     version ??= delivered ?? (throw StateError('还没有可以添加的版本'));
     if (_plan case final p? when p.version == version) return p;
     final builder = await _ensure();
-    // 装的是那一版存下的文件，不是草稿（交付后模型可能又改了草稿）：编译时把命令环境里的
-    // 文件临时换成那一版，编完换回来。项目里的草稿不动。
+    // 装的是那一版存下的文件，不是草稿（交付后模型可能又改了草稿）。项目里的草稿不动。
     final saved = await project.version(version);
-    final current = await project.draft();
-    final studio = builder.workspace.studio;
-    final swapped = {
-      for (final p in {...saved.keys, ...current.keys})
-        if (saved[p] != current[p]) p,
-    };
-    for (final p in swapped) {
-      await studio.put(p, saved[p]);
-    }
-    final Map<String, Object?> r;
-    try {
-      r = await studio.compile();
-    } finally {
-      for (final p in swapped) {
-        await studio.put(p, current[p]);
-      }
-    }
+    final r = await builder.workspace.studio.compile(files: saved);
     if (r['ok'] != true || r['code'] is! String) throw StateError('第 $version 版编译没有通过');
     final code = r['code']! as String;
     final info = await _inspect(code);
@@ -356,14 +339,9 @@ class BuildJob extends ChangeNotifier {
   /// 回到第 [n] 版：草稿换成那一版，装上的也换成那一版。下次说话时告诉模型。
   Future<MiniAppManifest> restore(int n) async {
     final builder = await _ensure();
-    final before = await project.draft();
     await project.restore(n);
-    final after = await project.draft();
-    for (final p in {...before.keys, ...after.keys}) {
-      if (before[p] != after[p]) await builder.workspace.studio.put(p, after[p]);
-    }
-    builder.session.tools.sync(after);
-    files = after;
+    await builder.session.tools.reload();
+    files = await project.draft();
     delivered = n;
     _asides.add('用户把应用恢复到了第 $n 版，/app 里现在是那一版的文件。');
     final app = await install(await plan(version: n));
@@ -509,6 +487,7 @@ final buildJobsProvider = Provider<BuildJobs>((ref) {
       model: ref.read(chatModelFactoryProvider)(config.llm),
       appId: appId,
       apps: {for (final app in allMiniApps) app.id: await miniAppExports(app)},
+      sources: [for (final m in await UserApps.sourceMounts()) if (m.at != '/apps/$appId') m],
       window: () => ref.read(modelWindowsProvider).of(config.llm),
       withReasoning: config.llm.echoesReasoning,
       images: ref.read(imageInputStoreProvider).support(config.llm),

@@ -1,0 +1,99 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart' show rootBundle;
+
+import '../workspace/dir_fs.dart';
+import '../workspace/file_tools.dart';
+import '../workspace/workspace.dart';
+import 'skills.dart';
+
+/// 外壳脚本，工作区与建应用共用。
+Future<String> loadShell() => rootBundle.loadString('assets/miniapp/shell.js');
+
+/// 一段对话（或一个自动任务）的工作区：read、write、edit、bash 四件工具在里面干活，
+/// 太长的工具结果也存在这里（见 `ToolBox.run`）。
+///
+/// 挂载：
+/// - /work：可读写，只属于这段对话。对话存着时是磁盘上的文件夹（[workDir]），跟着对话
+///   保存、删对话时一起删；不存时在内存里，换对话就没了。
+/// - /skills：内置的做法说明，只读（见 `skills.dart`）。
+/// - /apps：用户装的迷你应用的源码，只读，一个应用一个文件夹。
+/// - /tmp：内存里，用完即弃。
+///
+/// 第一次用到时才起（要开一个 isolate、载入外壳脚本），一段对话一个，换对话时 [dispose]。
+class ChatWorkspace {
+  ChatWorkspace({required this.shell, this.workDir, this.apps, this.skills = builtinSkills});
+
+  /// 外壳脚本（assets/miniapp/shell.js）。
+  final Future<String> Function() shell;
+
+  /// /work 在磁盘上的位置；为空时放在内存里。
+  final String? workDir;
+
+  /// /apps 下挂哪些应用。
+  final Future<List<DirMount>> Function()? apps;
+
+  final List<Skill> skills;
+
+  /// /work 的上限：一个文件、文件个数、总大小。
+  static const limits = DirLimits(maxFileBytes: 5 * 1024 * 1024, maxFiles: 500, maxBytes: 50 * 1024 * 1024);
+
+  Future<FileTools>? _files;
+  Workspace? _ws;
+  bool _disposed = false;
+  int _saved = 0;
+
+  /// 工作区里的文件工具，第一次调用时起工作区。起不来的抛出，下次再试。
+  Future<FileTools> files() {
+    if (_disposed) throw StateError('工作区已经关了');
+    final pending = _files ??= _start();
+    pending.then((_) {}, onError: (Object _) {
+      if (identical(_files, pending)) _files = null;
+    });
+    return pending;
+  }
+
+  Future<FileTools> _start() async {
+    final ws = await Workspace.start(
+      shell: await shell(),
+      profile: 'remi',
+      cwd: '/work',
+      debugName: 'chat-workspace',
+      mounts: [
+        switch (workDir) {
+          final String dir => DirMount('/work', dir, limits: limits),
+          null => MemoryMount('/work', const {}),
+        },
+        MemoryMount('/skills', skillFiles(skills), readOnly: true),
+        ...?await apps?.call(),
+      ],
+    );
+    if (_disposed) {
+      ws.dispose();
+      throw StateError('工作区已经关了');
+    }
+    _ws = ws;
+    return FileTools(ws, cwd: '/work');
+  }
+
+  /// 把一段太长的工具结果存进 /work/results/，交回存下的路径。名字按工具名编号，不覆盖
+  /// 已有的（重新打开的对话里，以前存的还在）。
+  Future<String> save(String tool, String content) async {
+    final ws = (await files()).ws;
+    final base = tool.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+    for (var n = _saved + 1;; n++) {
+      final path = '/work/results/$base-$n.json';
+      if (await ws.read(path) != null) continue;
+      await ws.write(path, content);
+      _saved = n;
+      return path;
+    }
+  }
+
+  void dispose() {
+    _disposed = true;
+    _ws?.dispose();
+    _ws = null;
+    _files = null;
+  }
+}

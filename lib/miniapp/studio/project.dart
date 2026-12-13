@@ -10,6 +10,8 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import '../../workspace/dir_fs.dart';
+
 class AppVersion {
   const AppVersion(this.number, this.note, this.at);
 
@@ -38,6 +40,15 @@ class AppProject {
   static const maxFileBytes = 256 * 1024;
   static const maxFiles = 200;
 
+  /// 草稿文件夹挂进外壳时的规矩：同上，不许点开头的名字。
+  static const limits = DirLimits(maxFileBytes: maxFileBytes, maxFiles: maxFiles, hidden: false);
+
+  /// 草稿文件夹（挂在 /app）。不存在时建好。
+  Future<String> draftPath() async => (await _draft.create(recursive: true)).path;
+
+  /// 第 [n] 版的文件夹（挂在 `/apps/<id>`）。
+  String versionPath(int n) => _version(n).path;
+
   /// 草稿里的全部文件，路径相对项目根，如 `App.tsx`、`lib/parse.ts`。
   Future<Map<String, String>> draft() => _read(_draft);
 
@@ -57,13 +68,6 @@ class AppProject {
     }
     await file.parent.create(recursive: true);
     await file.writeAsString(content);
-  }
-
-  /// 一次写多个（bash 命令改了的文件）。
-  Future<void> apply(Map<String, String?> changed) async {
-    for (final MapEntry(:key, :value) in changed.entries) {
-      await write(key, value);
-    }
   }
 
   /// 把草稿存成新的一版，返回版本号（从 1 起）。
