@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -125,7 +127,7 @@ class _PayCodePageState extends ConsumerState<PayCodePage>
     });
     if (next case AsyncData(value: final code)) {
       _countdown.forward(from: 0);
-      _poll(code, round);
+      unawaited(_poll(code, round));
     }
   }
 
@@ -144,9 +146,9 @@ class _PayCodePageState extends ConsumerState<PayCodePage>
         case AsyncData(value: final status):
           _pause();
           // 付成、付失败各震一下：人多半没在看屏幕，举着手机等扫码机响。
-          status is PayDone
+          unawaited(status is PayDone
               ? HapticFeedback.mediumImpact()
-              : HapticFeedback.heavyImpact();
+              : HapticFeedback.heavyImpact());
           setState(() => _outcome = status);
           // 钱动过了，余额与流水作废。
           if (status is PayDone) {
@@ -170,7 +172,7 @@ class _PayCodePageState extends ConsumerState<PayCodePage>
       return;
     }
     setState(() => _pollError = null);
-    _poll(code, _round);
+    unawaited(_poll(code, _round));
   }
 
   @override

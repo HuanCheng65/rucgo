@@ -1258,7 +1258,7 @@ class _HallFillViewState extends ConsumerState<HallFillView> {
     final blocking = [for (final p in problems) if (p.blocking && p.message.isNotEmpty) p.message];
     setState(() => _problems = blocking);
     if (blocking.isNotEmpty) {
-      HapticFeedback.lightImpact();
+      unawaited(HapticFeedback.lightImpact());
       return;
     }
     // 只提醒、不拦的问题不再另弹确认框：助手提交前已经补过或问过用户，用户在卡片上

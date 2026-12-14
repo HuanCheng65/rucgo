@@ -27,8 +27,13 @@ linter:
   # `// ignore_for_file: name_of_lint` syntax on the line or in the file
   # producing the lint.
   rules:
-    # avoid_print: false  # Uncomment to disable the `avoid_print` rule
-    # prefer_single_quotes: true  # Uncomment to enable the `prefer_single_quotes` rule
+    # 稳定性与资源释放：静态拦截遗漏释放的流/订阅、finally 中抛出、未处理异步等隐患。
+    cancel_subscriptions: true
+    close_sinks: true
+    throw_in_finally: true
+    literal_only_boolean_expressions: true
+    no_adjacent_strings_in_list: true
+    unawaited_futures: true
 
 # Additional information about this file can be found at
 # https://dart.dev/guides/language/analysis-options

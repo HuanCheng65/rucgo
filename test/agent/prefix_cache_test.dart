@@ -76,9 +76,7 @@ void main() {
   test('连续几次请求：系统提示与工具定义逐字节相同，前一次的消息原样排在后一次开头', () async {
     final server = _Server([
       // 第一问第一轮：先想一下，再调工具。
-      '${_chunk({'reasoning_content': '要查余额。'})}'
-          '${_chunk({'tool_calls': [{'index': 0, 'id': 'c1', 'function': {'name': 'card_overview', 'arguments': '{"include":["balance"]}'}}]}, finish: 'tool_calls')}'
-          'data: [DONE]\n\n',
+      '${_chunk({'reasoning_content': '要查余额。'})}${_chunk({'tool_calls': [{'index': 0, 'id': 'c1', 'function': {'name': 'card_overview', 'arguments': '{"include":["balance"]}'}}]}, finish: 'tool_calls')}data: [DONE]\n\n',
       // 第一问第二轮：回答，带建议。
       '${_chunk({'reasoning_content': '整理。'})}${_chunk({'content': '余额 ¥86.40。\n<suggestions>["充值"]</suggestions>'}, finish: 'stop')}data: [DONE]\n\n',
       // 第二问。

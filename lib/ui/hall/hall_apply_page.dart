@@ -459,7 +459,7 @@ class _FillingState extends ConsumerState<_Filling> {
             duration: Motion.of(context, Motion.page), curve: Motion.pageCurve, alignment: 0.2);
       }
       if (!mounted) return;
-      HapticFeedback.lightImpact();
+      unawaited(HapticFeedback.lightImpact());
       ScaffoldMessenger.of(context).showRucSnackBar(_formProblems.firstOrNull ?? l10n.hallFixProblems, replace: true);
       return;
     }

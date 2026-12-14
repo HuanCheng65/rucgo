@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -83,7 +85,7 @@ class _EvaluationFormPageState extends ConsumerState<EvaluationFormPage> {
             duration: Motion.of(context, Motion.page), curve: Motion.pageCurve, alignment: 0.2);
       }
       if (!mounted) return;
-      HapticFeedback.lightImpact();
+      unawaited(HapticFeedback.lightImpact());
       ScaffoldMessenger.of(context).showRucSnackBar(message, replace: true);
       return;
     }

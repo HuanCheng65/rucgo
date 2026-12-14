@@ -90,7 +90,7 @@ class _VoicePageState extends ConsumerState<AssistantVoicePage> {
     );
     if (picked == null || !mounted) return;
     setState(() => _model = picked);
-    _notifier.save(_voice);
+    await _notifier.save(_voice);
   }
 
   /// 模型清单里哪些是识别模型：清单里对话、识别、画图的模型混在一起，按名字挑出来。

@@ -214,7 +214,7 @@ class _ModelPageState extends ConsumerState<AssistantModelPage> {
       _model = picked;
       _result = null;
     });
-    _notifier.save(_config);
+    await _notifier.save(_config);
   }
 
   Future<void> _test() async {

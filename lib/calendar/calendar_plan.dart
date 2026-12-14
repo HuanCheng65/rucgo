@@ -226,8 +226,7 @@ List<PlannedEvent> planCourses(Timetable timetable, TermAdjustments adjustments,
             notes: [
               if (follows != null) l10n.calendarMakeupNote(dateFormat.format(follows)),
               if (course.teachers.isNotEmpty) '${l10n.timetableFieldTeachers}：${course.teachers}',
-              '${l10n.timetablePeriods(meeting.fromPeriod, meeting.toPeriod)} · '
-                  '${formatWeeks(l10n, meeting.weeksLabel)}',
+              '${l10n.timetablePeriods(meeting.fromPeriod, meeting.toPeriod)} · ${formatWeeks(l10n, meeting.weeksLabel)}',
             ].join('\n'),
             start: beijingTime(day, start),
             end: beijingTime(day, end),

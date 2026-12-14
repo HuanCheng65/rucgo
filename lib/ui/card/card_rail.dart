@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -158,7 +159,7 @@ class _CardRailState extends State<CardRail>
 
   Future<void> _toggle() async {
     if (widget.face == null || _verifying) return;
-    HapticFeedback.selectionClick();
+    unawaited(HapticFeedback.selectionClick());
     if (_flip.value > 0 && _flip.status != AnimationStatus.reverse) {
       _flip.reverse();
       return;
