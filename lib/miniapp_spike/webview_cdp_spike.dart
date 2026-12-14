@@ -3,7 +3,8 @@
 /// 写应用时要让模型在 App 自己的 WebView 里看学校网页，走 WebView 自带的 DevTools。这页在
 /// 真机上把要用到的几件事各试一遍，结果可以复制：
 /// 1. 打开 WebView 调试后，本进程的 DevTools 套接字连得上，列得出页面；
-/// 2. 没显示出来的 WebView（headless）也能跑脚本、抓网络响应、截图；
+/// 2. 没显示出来的 WebView（headless）也能跑脚本、抓网络响应、截图（调试协议截一张，WebView
+///    自己画一张）；
 /// 3. 同一个 WebView 挪到界面上显示，再收起来，连接还在、截图照常；
 /// 4. 关掉调试后套接字没了。
 library;
@@ -38,6 +39,9 @@ class _WebviewCdpSpikePageState extends State<WebviewCdpSpikePage> {
   final _lines = <_Line>[];
   final _keepAlive = InAppWebViewKeepAlive();
   HeadlessInAppWebView? _headless;
+
+  /// 现在管着这个 WebView 的控制器：开始时是不显示的那个，显示出来后换成界面上那个。
+  InAppWebViewController? _controller;
   CdpSession? _session;
   var _busy = false;
 
@@ -47,10 +51,11 @@ class _WebviewCdpSpikePageState extends State<WebviewCdpSpikePage> {
   }
 
   /// 跑一步：记下用时，出错只记下来、不中断后面的。
-  Future<T?> _step<T>(String name, Future<T> Function() run, {String Function(T value)? describe}) async {
+  Future<T?> _step<T>(String name, Future<T> Function() run,
+      {String Function(T value)? describe, Duration timeout = const Duration(seconds: 15)}) async {
     final watch = Stopwatch()..start();
     try {
-      final value = await run().timeout(const Duration(seconds: 15));
+      final value = await run().timeout(timeout);
       _log('$name：${describe?.call(value) ?? '好'}（${watch.elapsedMilliseconds} ms）', ok: true);
       return value;
     } on Object catch (e) {
@@ -86,6 +91,7 @@ class _WebviewCdpSpikePageState extends State<WebviewCdpSpikePage> {
           await headless.run();
           await loaded.future;
         });
+        _controller = headless.webViewController;
         final cdp = Cdp.self();
         final targets = await _step('列出页面', cdp.targets, describe: (t) => '${t.length} 个：${t.join('；')}');
         if (targets == null || targets.isEmpty) return;
@@ -109,23 +115,44 @@ class _WebviewCdpSpikePageState extends State<WebviewCdpSpikePage> {
               'visible: document.visibilityState, links: document.links.length})',
           'returnByValue': true,
         }), describe: (r) => '${(r['result'] as Map)['value']}');
-    final shot = await _step('$when 截图', () => session.send('Page.captureScreenshot', {'format': 'jpeg', 'quality': 60}),
-        describe: (r) => '${(r['data'] as String).length * 3 ~/ 4 ~/ 1024} KB');
-    if (shot != null) _log('$when 的截图', image: base64.decode(shot['data'] as String));
+    final shot = await _step('$when 调试协议截图', () => session.send('Page.captureScreenshot', {'format': 'jpeg', 'quality': 60}),
+        describe: (r) => '${(r['data'] as String).length * 3 ~/ 4 ~/ 1024} KB', timeout: const Duration(seconds: 5));
+    if (shot != null) _log('$when 调试协议的截图', image: base64.decode(shot['data'] as String));
+    // WebView 自己画到一张位图上（View.draw），不靠合成器出帧。
+    final controller = _controller;
+    if (controller == null) {
+      _log('$when WebView 自己截图：没有控制器', ok: false);
+      return;
+    }
+    final own = await _step('$when WebView 自己截图', () async {
+      final bytes = await controller.takeScreenshot(
+          screenshotConfiguration: ScreenshotConfiguration(compressFormat: CompressFormat.JPEG, quality: 60));
+      if (bytes == null) throw StateError('返回空');
+      return bytes;
+    }, describe: (b) => '${b.length ~/ 1024} KB', timeout: const Duration(seconds: 5));
+    if (own != null) _log('$when WebView 自己的截图', image: own);
   }
 
-  /// 打开网络记录，重新载入，看抓不抓得到页面本身的响应正文。
+  /// 打开网络记录（缓冲调大），重新载入；每个请求一结束就取它的正文，看取不取得到。
   Future<void> _network(CdpSession session) async {
-    final responses = <String, String>{};
-    String? document;
+    final types = <String, String>{};
+    final urls = <String, String>{};
+    final bodies = <Future<(String, Object)>>[];
     final sub = session.events.listen((e) {
-      if (e.method != 'Network.responseReceived') return;
-      final id = e.params['requestId'] as String;
-      responses[id] = (e.params['response'] as Map)['url'] as String;
-      if (e.params['type'] == 'Document') document ??= id;
+      final id = e.params['requestId'] as String?;
+      if (id == null) return;
+      if (e.method == 'Network.responseReceived') {
+        types[id] = e.params['type'] as String? ?? '';
+        urls[id] = (e.params['response'] as Map)['url'] as String;
+      } else if (e.method == 'Network.loadingFinished') {
+        if (!const {'Document', 'XHR', 'Fetch', 'Script'}.contains(types[id])) return;
+        bodies.add(session
+            .send('Network.getResponseBody', {'requestId': id})
+            .then<(String, Object)>((r) => (id, (r['body'] as String).length), onError: (Object e) => (id, e)));
+      }
     });
     await _step('打开网络记录', () async {
-      await session.send('Network.enable');
+      await session.send('Network.enable', {'maxTotalBufferSize': 100 << 20, 'maxResourceBufferSize': 20 << 20});
       await session.send('Page.enable');
     });
     await _step('重新载入并等载完', () async {
@@ -133,15 +160,21 @@ class _WebviewCdpSpikePageState extends State<WebviewCdpSpikePage> {
       await session.send('Page.reload');
       await loaded;
     });
+    await Future<void>.delayed(const Duration(seconds: 1));
     await sub.cancel();
-    _log('收到 ${responses.length} 个响应', ok: responses.isNotEmpty);
-    final doc = document;
-    if (doc == null) {
-      _log('没认出页面本身那个响应', ok: false);
-      return;
+    final results = await Future.wait(bodies);
+    final byType = <String, (int, int)>{};
+    for (final (id, r) in results) {
+      final (ok, bad) = byType[types[id]!] ?? (0, 0);
+      byType[types[id]!] = r is int ? (ok + 1, bad) : (ok, bad + 1);
     }
-    await _step('取页面响应正文', () => session.send('Network.getResponseBody', {'requestId': doc}),
-        describe: (r) => '${(r['body'] as String).length} 字，开头：${(r['body'] as String).trim().split('\n').first}');
+    _log('收到 ${types.length} 个响应；一结束就取正文：'
+        '${byType.entries.map((e) => '${e.key} 取到 ${e.value.$1}、没取到 ${e.value.$2}').join('，')}',
+        ok: byType.values.every((v) => v.$2 == 0));
+    for (final (id, r) in results) {
+      if (types[id] == 'Document') _log('页面本身 ${urls[id]}：${r is int ? '$r 字' : '没取到 $r'}', ok: r is int);
+      if (r is! int && types[id] != 'Document') _log('没取到 ${types[id]} ${urls[id]}：$r', ok: false);
+    }
   }
 
   /// 第 3 项：把同一个 WebView 显示出来，在上面试，再收起来试。
@@ -157,7 +190,11 @@ class _WebviewCdpSpikePageState extends State<WebviewCdpSpikePage> {
           isScrollControlled: true,
           builder: (_) => SizedBox(
             height: MediaQuery.sizeOf(context).height * 0.85,
-            child: InAppWebView(headlessWebView: headless, keepAlive: _keepAlive),
+            child: InAppWebView(
+              headlessWebView: headless,
+              keepAlive: _keepAlive,
+              onWebViewCreated: (c) => _controller = c,
+            ),
           ),
         );
         await Future<void>.delayed(const Duration(seconds: 2));
@@ -177,7 +214,7 @@ class _WebviewCdpSpikePageState extends State<WebviewCdpSpikePage> {
           isScrollControlled: true,
           builder: (_) => SizedBox(
             height: MediaQuery.sizeOf(context).height * 0.85,
-            child: InAppWebView(keepAlive: _keepAlive),
+            child: InAppWebView(keepAlive: _keepAlive, onWebViewCreated: (c) => _controller = c),
           ),
         );
         await Future<void>.delayed(const Duration(seconds: 2));
