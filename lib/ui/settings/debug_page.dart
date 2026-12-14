@@ -22,6 +22,7 @@ import '../../miniapp/demo_page.dart';
 import '../../miniapp/builder/build_screen.dart';
 import '../../miniapp/studio/studio_debug_page.dart';
 import '../../miniapp_spike/spike_page.dart';
+import '../../miniapp_spike/webview_cdp_spike.dart';
 import '../../state/developer_mode.dart';
 import '../../state/settings.dart' show appVersionProvider;
 import '../card/exchange_log_page.dart';
@@ -97,6 +98,10 @@ class DebugPage extends ConsumerWidget {
               SettingsTile(
                 title: '迷你应用渲染测试',
                 onTap: () => push(const MiniAppSpikePage()),
+              ),
+              SettingsTile(
+                title: '网页调试连接试验',
+                onTap: () => push(const WebviewCdpSpikePage()),
               ),
               SettingsTile(
                 title: l10n.debugFrames,
