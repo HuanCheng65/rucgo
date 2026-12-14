@@ -23,6 +23,9 @@ class CanteenRepository {
 
   final Dio _dio;
 
+  /// 关闭底层连接池。
+  void close() => _dio.close();
+
   /// [campus] 的食堂。
   Future<CanteenBoard> canteens(Campus campus) async => CanteenBoard.fromJson(
     await _post('/canteen/realtime/overview', {'campus': campus.query}),

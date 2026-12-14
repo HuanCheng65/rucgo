@@ -322,5 +322,20 @@ class LlmClient implements ChatModel, CheckModel {
     return data;
   }
 
-  static Future<String> _readAll(Stream<List<int>> stream) => utf8.decoder.bind(stream).join();
+  /// 读取非 200 错误响应体，限制最多 64 KiB，防止异常网关返回超大页面撑爆内存。
+  static Future<String> _readAll(Stream<List<int>> stream) async {
+    const limit = 64 * 1024;
+    final bytes = <int>[];
+    await for (final chunk in stream) {
+      final remaining = limit - bytes.length;
+      if (remaining <= 0) break;
+      if (chunk.length <= remaining) {
+        bytes.addAll(chunk);
+      } else {
+        bytes.addAll(chunk.sublist(0, remaining));
+        break;
+      }
+    }
+    return utf8.decode(bytes, allowMalformed: true);
+  }
 }

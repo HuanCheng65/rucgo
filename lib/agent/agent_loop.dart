@@ -320,7 +320,14 @@ class AgentLoop {
             if (!finished.isClosed) finished.add(StepFinished(call.id, run));
           }),
       ]);
-      unawaited(Future.any([all, cancelled]).whenComplete(finished.close));
+      unawaited(
+        Future.any([all, cancelled]).then<void>(
+          (_) {},
+          onError: (Object error, StackTrace stack) {
+            if (!finished.isClosed) finished.addError(error, stack);
+          },
+        ).whenComplete(finished.close),
+      );
       yield* finished.stream;
 
       if (stopped) {

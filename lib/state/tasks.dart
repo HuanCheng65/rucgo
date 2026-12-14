@@ -303,6 +303,7 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
       taskId: task.id,
       images: images,
       places: c.read(placeSourceProvider),
+      amapClient: c.read(amapClientFactoryProvider),
     ),
   );
   final loop = AgentLoop(

@@ -27,6 +27,9 @@ class UpdateClient {
 
   final Dio _dio;
 
+  /// 关闭底层连接池。
+  void close() => _dio.close();
+
   /// 应用缓存目录。安装包下到它下面的 update/。
   final Future<Directory> Function() cacheDir;
 

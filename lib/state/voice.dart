@@ -3,9 +3,10 @@
 /// 录音只发给所选的识别服务，识别完就丢掉，不写进本机的任何地方。
 library;
 
+import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:dio/dio.dart' show CancelToken;
+import 'package:dio/dio.dart' show BaseOptions, CancelToken, Dio;
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -117,14 +118,32 @@ final speechConfigProvider = FutureProvider<SpeechConfig>((ref) async {
 }, name: 'speechConfig');
 
 /// 录音。测试里换成假的。
-final voiceRecorderProvider = Provider<VoiceRecorder>((ref) => RecordVoiceRecorder(), name: 'voiceRecorder');
+final voiceRecorderProvider = Provider<VoiceRecorder>((ref) {
+  final recorder = RecordVoiceRecorder();
+  ref.onDispose(() => unawaited(recorder.dispose()));
+  return recorder;
+}, name: 'voiceRecorder');
+
+/// 语音识别复用的独立 Dio（不挂学校 Cookie 罐），避免每次识别都新建连接池。
+final _speechDioProvider = Provider<Dio>((ref) {
+  final dio = Dio(BaseOptions(
+    connectTimeout: const Duration(seconds: 15),
+    sendTimeout: const Duration(seconds: 60),
+    receiveTimeout: const Duration(seconds: 60),
+  ));
+  ref.onDispose(dio.close);
+  return dio;
+}, name: 'speechDio');
 
 /// 识别一段 WAV。[CancelToken] 取消时抛 [SpeechCancelled]。
 typedef SpeechTranscriber = Future<String> Function(SpeechConfig config, Uint8List wav, CancelToken cancel);
 
 /// 识别。测试里换成假的。
 final speechTranscriberProvider = Provider<SpeechTranscriber>(
-  (ref) => (config, wav, cancel) => SpeechClient(config).transcribe(wav, cancel: cancel),
+  (ref) {
+    final dio = ref.watch(_speechDioProvider);
+    return (config, wav, cancel) => SpeechClient(config, dio: dio).transcribe(wav, cancel: cancel);
+  },
   name: 'speechTranscriber',
 );
 

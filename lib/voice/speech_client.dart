@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -146,10 +147,20 @@ class SpeechClient {
   final SpeechConfig config;
   final Dio _dio;
 
+  /// 超过此大小的 WAV 放到后台 isolate 做 base64 与 JSON 组装（百炼格式），
+  /// 避免长语音（最长 2 分钟 ~3.8 MB）卡住主线程，同时短语音省去起 isolate 的开销。
+  static const _isolateThresholdBytes = 256 * 1024;
+
   /// 识别一段 WAV。[cancel] 取消时抛 [SpeechCancelled]；服务端不是 200 时抛 [LlmError]，
   /// 带着服务端的原话与状态码。
   Future<String> transcribe(Uint8List wav, {CancelToken? cancel}) async {
-    final request = buildSpeechRequest(config, wav);
+    final SpeechRequest request;
+    if (config.api == SpeechApi.qwen && wav.length >= _isolateThresholdBytes) {
+      final cfg = config;
+      request = await Isolate.run(() => buildSpeechRequest(cfg, wav));
+    } else {
+      request = buildSpeechRequest(config, wav);
+    }
     final Response<String> response;
     try {
       response = await _dio.postUri<String>(

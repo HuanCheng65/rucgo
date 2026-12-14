@@ -67,14 +67,15 @@ class AmapPlace {
 }
 
 class AmapClient {
-  AmapClient(this.key, {Dio? dio})
-      : _dio = dio ??
-            (Dio(BaseOptions(
-              baseUrl: 'https://restapi.amap.com',
-              connectTimeout: const Duration(seconds: 10),
-              receiveTimeout: const Duration(seconds: 10),
-            ))
-              ..interceptors.add(RequestLogInterceptor(requestLog)));
+  AmapClient(this.key, {Dio? dio}) : _dio = dio ?? createDio();
+
+  /// 构造高德 REST 使用的 [Dio]，供应用层按 Provider 生命周期共享连接池。
+  static Dio createDio() => Dio(BaseOptions(
+        baseUrl: 'https://restapi.amap.com',
+        connectTimeout: const Duration(seconds: 10),
+        receiveTimeout: const Duration(seconds: 10),
+      ))
+        ..interceptors.add(RequestLogInterceptor(requestLog));
 
   final String key;
   final Dio _dio;

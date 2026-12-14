@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../agent/places/amap.dart';
 import '../../agent/places/saved_places.dart';
 import '../../design/components.dart';
 import '../../design/dialogs.dart';
@@ -123,7 +122,7 @@ class _SavedPlacePageState extends ConsumerState<SavedPlacePage> {
         final key = ref.read(amapKeyProvider).value;
         if (key == null) return;
         try {
-          final tips = await AmapClient(key).inputTips(q, near: table.center);
+          final tips = await ref.read(amapClientFactoryProvider)(key).inputTips(q, near: table.center);
           if (!mounted || run != _searching) return;
           final names = {for (final c in local) c.spot.name};
           setState(() => _results = [

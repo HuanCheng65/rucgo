@@ -3,6 +3,7 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -32,7 +33,13 @@ Future<void>? _pdfium;
 /// 每页的文字，一行一个 [TextLine]，页与页之间有「第 N 页」。扫描件（取出的字平均每页
 /// 不到 20 个）返回 null。
 Future<List<TextLine>?> pdfLines(Uint8List bytes) async {
-  await (_pdfium ??= pdfrxInitialize(tmpPath: Directory.systemTemp.path));
+  try {
+    await (_pdfium ??= pdfrxInitialize(tmpPath: Directory.systemTemp.path));
+  } on Object {
+    // 首次初始化失败时清空缓存，避免后续重试一直拿到同一个已失败的 Future。
+    _pdfium = null;
+    rethrow;
+  }
   final doc = await PdfDocument.openData(bytes);
   try {
     final lines = <TextLine>[];
@@ -70,6 +77,12 @@ Archive _zip(List<int> bytes, String what) {
 Iterable<XmlElement> _children(XmlElement e, String local) => e.childElements.where((c) => c.name.local == local);
 
 Iterable<XmlElement> _all(XmlNode e, String local) => e.descendantElements.where((c) => c.name.local == local);
+
+/// 在后台 isolate 解压并解析 docx，避免大附件阻塞界面线程。
+Future<List<TextLine>> docxLinesAsync(Uint8List bytes) => Isolate.run(() => docxLines(bytes));
+
+/// 在后台 isolate 解压并解析 xlsx，避免大表格阻塞界面线程。
+Future<List<TextLine>> xlsxLinesAsync(Uint8List bytes) => Isolate.run(() => xlsxLines(bytes));
 
 /// docx 的段落与表格，按文档里的顺序。表格一行一条，带表头。
 List<TextLine> docxLines(List<int> bytes) {
@@ -119,12 +132,13 @@ List<TextLine> xlsxLines(List<int> bytes) {
   final workbook = _xmlUtf8(zip, 'xl/workbook.xml');
   final rels = {
     for (final r in _all(_xmlUtf8(zip, 'xl/_rels/workbook.xml.rels'), 'Relationship'))
-      r.getAttribute('Id')!: r.getAttribute('Target')!,
+      ?r.getAttribute('Id'): ?r.getAttribute('Target'),
   };
   final lines = <TextLine>[];
   for (final sheet in _all(workbook, 'sheet')) {
     final name = sheet.getAttribute('name') ?? '';
-    final rid = sheet.attributes.firstWhere((a) => a.name.local == 'id').value;
+    final rid = sheet.attributes.where((a) => a.name.local == 'id').firstOrNull?.value;
+    if (rid == null) throw FormatException('工作表「$name」缺少关系编号');
     final target = rels[rid] ?? (throw FormatException('工作表「$name」在 workbook.xml.rels 里没有 $rid'));
     final path = target.startsWith('/') ? target.substring(1) : 'xl/$target';
     final rows = <String>[];
@@ -167,14 +181,19 @@ int? _column(String? ref) {
 String _cell(XmlElement c, List<String> shared) {
   final type = c.getAttribute('t');
   final v = _children(c, 'v').firstOrNull?.innerText ?? '';
-  return switch (type) {
-    's' => shared[int.parse(v)],
-    'inlineStr' => _all(c, 't').map((t) => t.innerText).join(),
-    'b' => v == '1' ? 'TRUE' : 'FALSE',
-    _ => v,
+  String raw;
+  switch (type) {
+    case 's':
+      final index = int.tryParse(v);
+      raw = index != null && index >= 0 && index < shared.length ? shared[index] : '';
+    case 'inlineStr':
+      raw = _all(c, 't').map((t) => t.innerText).join();
+    case 'b':
+      raw = v == '1' ? 'TRUE' : 'FALSE';
+    default:
+      raw = v;
   }
-      .replaceAll(RegExp(r'\s+'), ' ')
-      .trim();
+  return raw.replaceAll(RegExp(r'\s+'), ' ').trim();
 }
 
 XmlDocument _xmlUtf8(Archive zip, String path) {

@@ -74,6 +74,11 @@ class _StreamingTextState extends State<StreamingText> with SingleTickerProvider
   /// 链接的点按识别器，跟着重画与页面释放。
   final _taps = <TapGestureRecognizer>[];
 
+  /// 流式淡入期间已完全定稿的块（整块都在 [_settled] 之前）：每帧重画时直接复用，
+  /// 不再重建 TextSpan 与重排整篇已稳定的历史段落。
+  final _settledBlocks = <int, Widget>{};
+  Object? _settledThemeKey;
+
   @override
   void initState() {
     super.initState();
@@ -85,11 +90,13 @@ class _StreamingTextState extends State<StreamingText> with SingleTickerProvider
   void _parse() {
     _blocks = parseAnswer(widget.text, streaming: widget.streaming);
     _plain = _blocks.map((b) => b.text).join();
+    _settledBlocks.clear();
   }
 
   @override
   void didUpdateWidget(StreamingText old) {
     super.didUpdateWidget(old);
+    if (widget.text == old.text && widget.streaming == old.streaming) return;
     final before = _plain;
     _parse();
     final plain = _plain;
@@ -108,12 +115,13 @@ class _StreamingTextState extends State<StreamingText> with SingleTickerProvider
       return;
     }
     var at = _groups.isEmpty ? _now : _groups.last.at;
+    var backlog = _groups.where((g) => g.at > _now).length;
     for (final end in splitWordGroups(plain, known)) {
-      final backlog = _groups.where((g) => g.at > _now).length;
       final gap = streamingGroupGap - Duration(milliseconds: backlog * 2);
       at = at + (gap < _minGap ? _minGap : gap);
       if (at < _now) at = _now;
       _groups.add((end: end, at: at));
+      if (at > _now) backlog++;
     }
     if (!_ticker.isActive) {
       _now = Duration.zero;
@@ -189,10 +197,24 @@ class _StreamingTextState extends State<StreamingText> with SingleTickerProvider
     final base = widget.style;
     final color = base.color!;
     final link = context.colors.brand;
+    final themeKey = Object.hash(base, color, link, widget.citations, widget.onCite);
+    if (done || _settledThemeKey != themeKey) {
+      _settledBlocks.clear();
+      _settledThemeKey = themeKey;
+    }
     final children = <Widget>[];
     var offset = 0;
     for (final (i, block) in _blocks.indexed) {
       final start = offset;
+      final blockEnd = start + block.text.length;
+      if (!done && blockEnd <= _settled) {
+        final cached = _settledBlocks[i];
+        if (cached != null) {
+          offset = blockEnd;
+          children.add(cached);
+          continue;
+        }
+      }
       final spans = <InlineSpan>[];
       for (final run in block.runs) {
         final runStart = offset;
@@ -249,13 +271,15 @@ class _StreamingTextState extends State<StreamingText> with SingleTickerProvider
       }
       final listy = block.marker != null || block.indent > 0;
       final previousListy = i > 0 && (_blocks[i - 1].marker != null || _blocks[i - 1].indent > 0);
-      children.add(Padding(
+      final built = Padding(
         padding: EdgeInsets.only(
           top: i == 0 ? 0 : (listy && previousListy ? Gap.s : Gap.m),
           left: block.indent * _markerWidth,
         ),
         child: line,
-      ));
+      );
+      if (!done && blockEnd <= _settled) _settledBlocks[i] = built;
+      children.add(built);
     }
     final column = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children);
     return done ? SelectionArea(child: column) : column;

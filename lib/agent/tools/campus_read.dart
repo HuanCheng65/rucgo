@@ -493,9 +493,9 @@ class CampusReadTool extends AgentTool {
         if (pdf.lines == null) return _openOnly(context, p.url, '「${p.title}」是扫描件，取不出文字。');
         lines = pdf.lines!;
       case DocumentKind.docx:
-        lines = docxLines(bytes);
+        lines = await docxLinesAsync(bytes);
       case DocumentKind.xlsx:
-        final rows = xlsxLines(bytes);
+        final rows = await xlsxLinesAsync(bytes);
         lines = view.find == null ? _preview(rows) : rows;
       case DocumentKind.unreadable:
         return _openOnly(context, p.url, '「${p.title}」的格式（${response.contentType}）读不了。');

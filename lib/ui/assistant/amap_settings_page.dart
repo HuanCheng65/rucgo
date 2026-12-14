@@ -85,7 +85,7 @@ class _AmapSettingsPageState extends ConsumerState<AmapSettingsPage> {
     final watch = Stopwatch()..start();
     _Test result;
     try {
-      await AmapClient(key).check();
+      await ref.read(amapClientFactoryProvider)(key).check();
       result = _TestOk(watch.elapsedMilliseconds);
     } on AmapError catch (error) {
       result = _TestFailed(error.reason);

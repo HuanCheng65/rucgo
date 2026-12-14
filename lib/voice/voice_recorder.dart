@@ -35,4 +35,6 @@ class RecordVoiceRecorder implements VoiceRecorder {
 
   @override
   Future<void> stop() => _recorder.stop();
+
+  Future<void> dispose() => _recorder.dispose();
 }

@@ -5,7 +5,11 @@ import 'sources.dart';
 
 /// 食堂热度不要登录，也不依赖任何应用级状态，直接构造。测试里覆盖它。
 final canteenRepositoryProvider = Provider<CanteenRepository>(
-  (ref) => CanteenRepository(),
+  (ref) {
+    final repo = CanteenRepository();
+    ref.onDispose(repo.close);
+    return repo;
+  },
   name: 'canteen',
 );
 

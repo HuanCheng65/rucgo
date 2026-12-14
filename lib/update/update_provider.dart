@@ -14,7 +14,11 @@ import 'update_state.dart';
 import 'version.dart';
 
 final updateClientProvider = Provider<UpdateClient>(
-  (ref) => UpdateClient(cacheDir: getApplicationCacheDirectory),
+  (ref) {
+    final client = UpdateClient(cacheDir: getApplicationCacheDirectory);
+    ref.onDispose(client.close);
+    return client;
+  },
   name: 'updateClient',
 );
 

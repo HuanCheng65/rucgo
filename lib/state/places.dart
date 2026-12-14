@@ -1,9 +1,11 @@
 /// 查地点用的：校内地点表与用户填的高德 Key。
 library;
 
+import 'package:dio/dio.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../agent/places/amap.dart';
 import '../agent/places/campus_places.dart';
 import 'assistant.dart' show secretStoreProvider;
 import 'saved_places.dart';
@@ -54,3 +56,15 @@ final placeSourceProvider = Provider<PlaceSource>((ref) {
     },
   );
 }, name: 'placeSource');
+
+final _amapDioProvider = Provider<Dio>((ref) {
+  final dio = AmapClient.createDio();
+  ref.onDispose(dio.close);
+  return dio;
+}, name: 'amapDio');
+
+/// 复用高德底层连接池的客户端工厂：输入联想、设置测连与助手工具共享同一个 [Dio]。
+final amapClientFactoryProvider = Provider<AmapClient Function(String key)>((ref) {
+  final dio = ref.watch(_amapDioProvider);
+  return (key) => AmapClient(key, dio: dio);
+}, name: 'amapClientFactory');
