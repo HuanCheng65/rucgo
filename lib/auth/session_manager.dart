@@ -184,7 +184,7 @@ class SessionManager {
     } on SessionExpired catch (expired) {
       // 采集的是**失效的那一方**，不一定是本系统的认证方：微人大在校外先要过
       // WebVPN 网关，网关靠的是 CAS。只采微人大的，CAS 那份旧会话补不回来。
-      await store.harvest(expired.provider.cookieOrigins);
+      await _harvest(expired.provider);
     }
 
     // 重试用的凭据若同样被拒，[attempt] 里一样作废，不会留在缓存里等下一次请求拿去用。
@@ -200,6 +200,19 @@ class SessionManager {
   /// 去走入口：它会打开同一个登录页、领一份新的会话 Cookie，两个 WebView 共用 Cookie，
   /// 用户正在填的那张表单就对不上了。
   bool loginFormOpen = false;
+
+  /// 正在从 WebView 采集 Cookie 的认证方：并发请求同时失效时共用同一趟采集。
+  final _harvesting = <ProviderId, Future<int>>{};
+
+  Future<int> _harvest(IdentityProvider provider) {
+    final running = _harvesting[provider.id];
+    if (running != null) return running;
+    late final Future<int> job;
+    job = store.harvest(provider.cookieOrigins).whenComplete(() {
+      if (identical(_harvesting[provider.id], job)) _harvesting.remove(provider.id);
+    });
+    return _harvesting[provider.id] = job;
+  }
 
   /// 正在进行的 [_rescue]，按系统。并发的请求共用一次。
   final _rescues = <SystemId, Future<bool>>{};

@@ -30,7 +30,9 @@ import java.util.Locale
 import me.starrydream.rucgo.MainActivity
 import me.starrydream.rucgo.R
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
+import kotlin.math.abs
 
 /*
  * 四种小组件共用的东西：读快照、颜色、文字样式、点开 App。
@@ -49,7 +51,14 @@ object Keys {
     const val LOCALE = "snapshot.locale"
 }
 
-fun SharedPreferences.json(key: String): JSONObject? = getString(key, null)?.let(::JSONObject)
+fun SharedPreferences.json(key: String): JSONObject? {
+    val raw = getString(key, null) ?: return null
+    return try {
+        JSONObject(raw)
+    } catch (_: JSONException) {
+        null
+    }
+}
 
 /** 按 App 里选的语言取字符串；跟随系统时就是系统语言。 */
 fun localized(context: Context, prefs: SharedPreferences): Context {
@@ -130,13 +139,17 @@ fun dayName(context: Context, day: LocalDate, today: LocalDate): String = when (
     else -> day.format(DateTimeFormatter.ofPattern("EEE", context.locale()))
 }
 
-/** 「¥12.40」。 */
-fun yuan(cents: Long): String = "¥%d.%02d".format(cents / 100, cents % 100)
+/** 「¥12.40」；兼容负余额并固定 ASCII 数字格式。 */
+fun yuan(cents: Long): String {
+    val sign = if (cents < 0) "-" else ""
+    val v = abs(cents)
+    return "%s¥%d.%02d".format(Locale.US, sign, v / 100, v % 100)
+}
 
 /** 「7.5」：与 App 里的 NumberFormat('0.#') 一致。 */
 fun kwh(value: Double): String {
     val rounded = Math.round(value * 10) / 10.0
-    return if (rounded == Math.floor(rounded)) "%d".format(rounded.toLong()) else "%.1f".format(rounded)
+    return if (rounded == Math.floor(rounded)) "%d".format(Locale.US, rounded.toLong()) else "%.1f".format(Locale.US, rounded)
 }
 
 /** 数据多久没更新就写出「更新于」：后台两小时取一次，再宽限一个小时。 */

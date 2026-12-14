@@ -4,12 +4,15 @@ import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import android.webkit.MimeTypeMap
 import androidx.annotation.RequiresApi
@@ -18,6 +21,7 @@ import androidx.core.content.ContextCompat
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.util.concurrent.Executors
 
 // 下载的文件（浏览器里的下载、通知附件）放进系统的「下载」目录，见
 // lib/systems/public_downloads.dart。
@@ -27,6 +31,9 @@ import java.io.File
 // 把文件留在应用自己的目录里，照样能打开。
 object DownloadsChannel {
     const val PERMISSION_REQUEST = 4701
+
+    private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     // 安卓 9 及以下申请存储权限期间挂着的那次保存，等权限结果回来再做。
     private var pending: (() -> Unit)? = null
@@ -43,7 +50,14 @@ object DownloadsChannel {
         return true
     }
 
+    /// Activity 销毁时清理未返回的权限回调，避免单例间接持有已销毁的 Activity。
+    fun clearPending() {
+        pending = null
+        denied = null
+    }
+
     fun register(activity: Activity, messenger: BinaryMessenger) {
+        val appContext = activity.applicationContext
         MethodChannel(messenger, "rucgo/downloads").setMethodCallHandler { call, result ->
             when (call.method) {
                 // 把一个已下载好的文件复制进「下载」。返回 {uri, name}：重名时系统会改成
@@ -53,16 +67,19 @@ object DownloadsChannel {
                     val name = call.argument<String>("name")!!
                     val mime = call.argument<String>("mime")
                     val run = {
-                        try {
-                            result.success(
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) save(activity, File(path), name, mime)
-                                else saveLegacy(activity, File(path), name, mime)
-                            )
-                        } catch (e: Exception) {
-                            result.error("save_failed", e.message, null)
+                        // 大文件拷贝移出主线程，避免写入 MediaStore 时掉帧或触发 ANR。
+                        ioExecutor.execute {
+                            try {
+                                val saved =
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) save(appContext, File(path), name, mime)
+                                    else saveLegacy(appContext, File(path), name, mime)
+                                mainHandler.post { result.success(saved) }
+                            } catch (e: Exception) {
+                                mainHandler.post { result.error("save_failed", e.message, null) }
+                            }
                         }
                     }
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q || hasLegacyPermission(activity)) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q || hasLegacyPermission(appContext)) {
                         run()
                     } else {
                         // 上一次申请还没回来就又来一次，上一次按拒绝处理，不让它一直挂着。
@@ -80,7 +97,7 @@ object DownloadsChannel {
                 "open" -> {
                     val uri = Uri.parse(call.argument<String>("uri")!!)
                     val mime = call.argument<String>("mime")
-                        ?: activity.contentResolver.getType(uri)
+                        ?: appContext.contentResolver.getType(uri)
                         ?: "*/*"
                     val intent = Intent(Intent.ACTION_VIEW)
                         .setDataAndType(uri, mime)
@@ -97,8 +114,8 @@ object DownloadsChannel {
         }
     }
 
-    private fun hasLegacyPermission(activity: Activity) =
-        ContextCompat.checkSelfPermission(activity, Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
+    private fun hasLegacyPermission(context: Context) =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
             PackageManager.PERMISSION_GRANTED
 
     private fun mimeOf(name: String, mime: String?) =
@@ -110,7 +127,7 @@ object DownloadsChannel {
     // 「 (1)」，再通知媒体库，文件管理器和「下载」应用里才看得到。返回路径，打开时由
     // open_filex 的 FileProvider 递给别的应用。
     @Suppress("DEPRECATION")
-    private fun saveLegacy(activity: Activity, source: File, name: String, mime: String?): Map<String, String> {
+    private fun saveLegacy(context: Context, source: File, name: String, mime: String?): Map<String, String> {
         val type = mimeOf(name, mime)
         val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         dir.mkdirs()
@@ -121,13 +138,13 @@ object DownloadsChannel {
         var n = 1
         while (target.exists()) target = File(dir, "$stem ($n)$ext").also { n++ }
         source.copyTo(target)
-        MediaScannerConnection.scanFile(activity, arrayOf(target.path), arrayOf(type), null)
+        MediaScannerConnection.scanFile(context, arrayOf(target.path), arrayOf(type), null)
         return mapOf("path" to target.path, "name" to target.name, "mime" to type)
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)
-    private fun save(activity: Activity, source: File, name: String, mime: String?): Map<String, String> {
-        val resolver = activity.contentResolver
+    private fun save(context: Context, source: File, name: String, mime: String?): Map<String, String> {
+        val resolver = context.contentResolver
         val type = mimeOf(name, mime)
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, name)

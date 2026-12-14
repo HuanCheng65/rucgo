@@ -66,6 +66,9 @@ class RequestLog {
       name: 'requests',
     );
   }
+
+  /// 关闭响应流。应用级全局实例一般随进程结束，单独实例（如测试）可在用完后释放。
+  Future<void> dispose() => _responses.close();
 }
 
 /// 挂在 Dio 上，每发一个请求记一条。

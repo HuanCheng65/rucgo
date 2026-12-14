@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -36,16 +39,28 @@ class _TabViewState extends ConsumerState<TabView> {
     _tab.find = _find;
   }
 
+  @override
+  void dispose() {
+    if (identical(_tab.find, _find)) _tab.find = null;
+    if (Platform.isAndroid) {
+      // 标签页离开界面树（收起成浮窗或切到别的标签）时暂停原生 WebView 渲染与 JS 定时器，
+      // 再次接上保活页面时在 onWebViewCreated 里恢复，降低后台功耗。
+      unawaited(_tab.controller?.pause().catchError((Object _) {}));
+    }
+    _find.dispose();
+    super.dispose();
+  }
+
   /// 正在加载的主页面的主机名。证书出错的回调不说是不是主页面，拿它来比。
   String? _loadingHost;
 
   Future<void> _syncHistory(InAppWebViewController controller) async {
     final history = await controller.getCopyBackForwardList();
+    if (!mounted || _tab.disposed) return;
     final forward = await controller.canGoForward();
+    if (!mounted || _tab.disposed) return;
     final index = history?.currentIndex;
-    if (index == null) {
-      throw StateError('WebView 没有给出历史位置：${_tab.url}');
-    }
+    if (index == null) return;
     _tab.update(historyIndex: index, canGoForward: forward);
   }
 
@@ -84,12 +99,16 @@ class _TabViewState extends ConsumerState<TabView> {
             ..controller = controller
             ..alive = true
             ..pendingWindow = null;
+          if (Platform.isAndroid) {
+            unawaited(controller.resume().catchError((Object _) {}));
+          }
           // 接上保活的页面时，它在界面外的这段时间里可能还在加载、跳转，回调没有
           // 送到这边；从页面本身把地址、标题、进度、历史补回来。
           if (reattached) {
             final url = await controller.getUrl();
             final title = await controller.getTitle();
             final loading = await controller.isLoading();
+            if (!mounted || tab.disposed) return;
             tab.update(
               url: url == null ? null : Uri.parse(url.toString()),
               title: title,
@@ -113,9 +132,12 @@ class _TabViewState extends ConsumerState<TabView> {
           await _syncHistory(controller);
         },
         onLoadStop: (controller, url) async {
+          if (!mounted || tab.disposed) return;
           tab.update(progress: 1);
           await _webVpn.onLoadStop(controller, url);
+          if (!mounted || tab.disposed) return;
           await _syncHistory(controller);
+          if (!mounted || tab.disposed) return;
           await controller.evaluateJavascript(source: _unlockZoom);
         },
         onReceivedError: (controller, request, error) {
@@ -159,6 +181,7 @@ class _TabViewState extends ConsumerState<TabView> {
           return true;
         },
         onCloseWindow: (controller) {
+          if (!mounted) return;
           if (widget.browser.tabs.length == 1) {
             Navigator.of(context).pop();
           } else {

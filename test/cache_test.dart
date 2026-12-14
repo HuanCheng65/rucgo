@@ -76,4 +76,14 @@ void main() {
 
     expect(envelope['fetchedAt'], '2026-09-05T01:38:00.000');
   });
+
+  test('同一个键并发写不会互相覆盖临时文件或留下残片', () async {
+    await Future.wait([
+      for (var i = 0; i < 16; i++) cache.write('terms', {'v': i}, at: DateTime(2026, 9, 5, 1, i)),
+    ]);
+
+    final read = await cache.read('terms');
+    expect(read!.value, {'v': 15});
+    expect(dir.listSync().map((e) => e.path.split('/').last), ['terms.json']);
+  });
 }

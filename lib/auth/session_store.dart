@@ -16,8 +16,8 @@ class SessionStore {
 
   final CookieJar jar;
 
-  static Future<SessionStore> open() async {
-    final dir = await getApplicationSupportDirectory();
+  static Future<SessionStore> open({io.Directory? base}) async {
+    final dir = base ?? await getApplicationSupportDirectory();
     final jar = PersistCookieJar(
       // 校内各系统的登录态几乎都是会话 Cookie。不落盘则每次冷启动都要重新
       // 登录，这个应用就失去了意义。
@@ -136,6 +136,9 @@ class LatestValueJar implements CookieJar {
 
   final PersistCookieJar _inner;
 
+  /// 按主机串行写入：避免并发请求同时改写同一个 host 的内存表与落盘文件。
+  final _hostLocks = <String, Future<void>>{};
+
   @override
   bool get ignoreExpires => _inner.ignoreExpires;
 
@@ -143,9 +146,20 @@ class LatestValueJar implements CookieJar {
   Future<List<io.Cookie>> loadForRequest(Uri uri) => _inner.loadForRequest(uri);
 
   @override
-  Future<void> saveFromResponse(Uri uri, List<io.Cookie> cookies) async {
-    if (cookies.isEmpty) return;
+  Future<void> saveFromResponse(Uri uri, List<io.Cookie> cookies) {
+    if (cookies.isEmpty) return Future<void>.value();
+    final host = uri.host;
+    final previous = _hostLocks[host] ?? Future<void>.value();
+    final next = previous.then((_) => _save(uri, cookies));
+    final settled = next.then((_) {}, onError: (Object _) {});
+    _hostLocks[host] = settled;
+    settled.whenComplete(() {
+      if (identical(_hostLocks[host], settled)) _hostLocks.remove(host);
+    });
+    return next;
+  }
 
+  Future<void> _save(Uri uri, List<io.Cookie> cookies) async {
     // 先读一次，把该主机存在磁盘上的那批载进内存。PersistCookieJar 是懒加载的，
     // 少了这一步，下面清理的是一张还没填的表，旧值会在写入之后原样回来。
     await _inner.loadForRequest(uri);
@@ -160,9 +174,9 @@ class LatestValueJar implements CookieJar {
     if (stored != null) {
       for (final cookie in cookies) {
         final incoming = cookie.path ?? _dirOf(uri.path);
-        stored.forEach((path, byName) {
-          if (_overlaps(path, incoming)) byName.remove(cookie.name);
-        });
+        for (final entry in stored.entries.toList()) {
+          if (_overlaps(entry.key, incoming)) entry.value.remove(cookie.name);
+        }
       }
     }
 

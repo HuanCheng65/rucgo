@@ -73,6 +73,8 @@ class LocalNotifications implements NotificationPort, ReminderTaps {
   @override
   Stream<ReminderTarget> get taps => _taps.stream;
 
+  Future<void> dispose() => _taps.close();
+
   @override
   ReminderTarget? takeLaunchTarget() {
     final target = _launchTarget;

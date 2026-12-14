@@ -31,6 +31,7 @@
         android:label="RUCGo"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
         android:networkSecurityConfig="@xml/network_security_config"
         android:enableOnBackInvokedCallback="true">
         <!-- 预测性返回：返回手势划的过程中把进度交给页面，页面跟着手退出，见

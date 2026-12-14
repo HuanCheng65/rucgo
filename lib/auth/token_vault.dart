@@ -42,6 +42,16 @@ class FileTokenVault implements TokenVault {
 
   final File _file;
 
+  /// 串行读写与唯一临时文件名：并发 write/remove 不会互相覆盖或撞车。
+  Future<void> _tail = Future<void>.value();
+  static var _seq = 0;
+
+  Future<T> _serial<T>(Future<T> Function() job) {
+    final next = _tail.then((_) => job());
+    _tail = next.then((_) {}, onError: (Object _) {});
+    return next;
+  }
+
   Future<Map<String, String>> _load() async {
     try {
       final decoded = jsonDecode(await _file.readAsString());
@@ -61,31 +71,36 @@ class FileTokenVault implements TokenVault {
       return;
     }
     await _file.parent.create(recursive: true);
-    // 先写临时文件再改名：写到一半被收走，留下的也是一份完整的旧文件。
-    final temp = File('${_file.path}.tmp');
-    await temp.writeAsString(jsonEncode(tokens), flush: true);
-    await temp.rename(_file.path);
+    // 先写唯一临时文件再改名：写到一半被收走，留下的也是一份完整的旧文件。
+    final temp = File('${_file.path}.$pid.${++_seq}.tmp');
+    try {
+      await temp.writeAsString(jsonEncode(tokens), flush: true);
+      await temp.rename(_file.path);
+    } catch (_) {
+      if (await temp.exists()) await temp.delete();
+      rethrow;
+    }
   }
 
   @override
-  Future<String?> read(SystemId system) async => (await _load())[system.name];
+  Future<String?> read(SystemId system) => _serial(() async => (await _load())[system.name]);
 
   @override
-  Future<void> write(SystemId system, String token) async {
-    final tokens = await _load();
-    if (tokens[system.name] == token) return;
-    await _save({...tokens, system.name: token});
-  }
+  Future<void> write(SystemId system, String token) => _serial(() async {
+        final tokens = await _load();
+        if (tokens[system.name] == token) return;
+        await _save({...tokens, system.name: token});
+      });
 
   @override
-  Future<void> remove(SystemId system) async {
-    final tokens = await _load();
-    if (tokens.remove(system.name) == null) return;
-    await _save(tokens);
-  }
+  Future<void> remove(SystemId system) => _serial(() async {
+        final tokens = await _load();
+        if (tokens.remove(system.name) == null) return;
+        await _save(tokens);
+      });
 
   @override
-  Future<void> clear() => _save(const {});
+  Future<void> clear() => _serial(() => _save(const {}));
 }
 
 /// JWT 是否已经过期（或再过 [margin] 就过期）。

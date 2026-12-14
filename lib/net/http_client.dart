@@ -188,6 +188,9 @@ class RucHttp {
   final CookieJar jar;
   final Dio _dio;
 
+  /// 关闭底层连接池（后台 Isolate 退出时调用）。
+  void close({bool force = false}) => _dio.close(force: force);
+
   /// 请求一个受保护的接口。
   ///
   /// 两类失败被明确区分：**凭据失效**抛出 [SessionExpired]，需要用户重新登录；
@@ -408,8 +411,28 @@ class RucHttp {
   /// 话，用户点开的会是一个后缀为 .docx 的 HTML 登录页。
   Future<void> download(Uri url, String savePath,
       {ProgressCallback? onProgress}) async {
-    final response = await _throughGateway(
-        () => _dio.downloadUri(url, savePath, onReceiveProgress: onProgress));
+    var current = url;
+    Response<dynamic>? response;
+    for (var hop = 0; hop < _maxHops; hop++) {
+      final hopUrl = current;
+      final res = await _throughGateway(
+          () => _dio.downloadUri(hopUrl, savePath, onReceiveProgress: onProgress));
+      final status = res.statusCode!;
+      if (status >= 300 && status < 400) {
+        final location = res.headers.value('location');
+        if (location != null) {
+          current = _keepHttps(current, current.resolve(location));
+          continue;
+        }
+      }
+      response = res;
+      break;
+    }
+    if (response == null) {
+      final partial = File(savePath);
+      if (await partial.exists()) await partial.delete();
+      throw StateError('下载 $url 重定向超过 $_maxHops 跳');
+    }
     final status = response.statusCode!;
     final type = response.headers.value('content-type') ?? '';
 
@@ -489,7 +512,7 @@ class RucHttp {
 
         if (status < 300 || status >= 400) return (current, response);
 
-        if (hop == 0) {
+        if (hop == 0 && gated) {
           final running = _chains[url.origin];
           if (running != null) {
             // 别人正在替这个站点领会话。等它领完，这个请求多半直接就能拿到数据；
@@ -514,7 +537,7 @@ class RucHttp {
       throw StateError('$url 的重定向超过 $_maxHops 跳，疑似循环');
     } finally {
       if (chain != null) {
-        _chains.remove(url.origin);
+        unawaited(_chains.remove(url.origin));
         chain.complete();
       }
     }

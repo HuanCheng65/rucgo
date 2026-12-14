@@ -1,6 +1,7 @@
 package me.starrydream.rucgo
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -27,13 +28,17 @@ object InstallChannel {
                     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
                         result.error("unsupported", "安卓 8 以下没有按应用授权的安装设置", null)
                     } else {
-                        activity.startActivity(
-                            Intent(
-                                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                Uri.parse("package:${activity.packageName}"),
+                        try {
+                            activity.startActivity(
+                                Intent(
+                                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                    Uri.parse("package:${activity.packageName}"),
+                                )
                             )
-                        )
-                        result.success(null)
+                            result.success(null)
+                        } catch (e: ActivityNotFoundException) {
+                            result.error("unavailable", e.message, null)
+                        }
                     }
                 }
                 else -> result.notImplemented()

@@ -91,6 +91,9 @@ class BrowserTab extends ChangeNotifier {
   /// 最后一张截图，给标签页总览与左右滑切换时露出来的那一页用。
   Uint8List? get snapshot => _snapshot;
 
+  bool _disposed = false;
+  bool get disposed => _disposed;
+
   void update({
     Uri? url,
     String? title,
@@ -99,6 +102,7 @@ class BrowserTab extends ChangeNotifier {
     bool? canGoForward,
     Uint8List? snapshot,
   }) {
+    if (_disposed) return;
     if (url != null) _url = url;
     if (title != null && title.trim().isNotEmpty) _title = title.trim();
     if (progress != null) {
@@ -117,12 +121,14 @@ class BrowserTab extends ChangeNotifier {
   }
 
   set error(WebError? value) {
+    if (_disposed) return;
     _error = value;
     notifyListeners();
   }
 
   @override
   void dispose() {
+    _disposed = true;
     findResult.dispose();
     super.dispose();
   }

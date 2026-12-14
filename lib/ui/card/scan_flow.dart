@@ -101,16 +101,23 @@ abstract final class ScanFlow {
   static Future<void> open(BuildContext context, {Rect? origin, CardSlot? slot}) async {
     final container = ProviderScope.containerOf(context, listen: false);
     final reader = container.read(codeReaderProvider)();
-    await Navigator.of(context, rootNavigator: true).push(
-      PageRouteBuilder<void>(
-        opaque: false,
-        transitionDuration: Duration.zero,
-        reverseTransitionDuration: Duration.zero,
-        pageBuilder: (_, _, _) => _ScanFlowView(origin: origin, slot: slot, reader: reader),
-      ),
-    );
-    // 扫码多半付了钱：余额、流水、账单都作废。
-    invalidateBalance(container);
+    try {
+      await Navigator.of(context, rootNavigator: true).push(
+        PageRouteBuilder<void>(
+          opaque: false,
+          transitionDuration: Duration.zero,
+          reverseTransitionDuration: Duration.zero,
+          pageBuilder: (_, _, _) => _ScanFlowView(origin: origin, slot: slot, reader: reader),
+        ),
+      );
+    } finally {
+      // 路由异常弹出（如通知跳转 popUntil）且原页面仍在时确保余额卡归位，不永久隐藏。
+      if (context.mounted && slot != null && slot.lifted.value) {
+        slot.lifted.value = false;
+      }
+      // 扫码多半付了钱：余额、流水、账单都作废。
+      invalidateBalance(container);
+    }
   }
 }
 
@@ -227,7 +234,7 @@ class _ScanFlowViewState extends ConsumerState<_ScanFlowView> with TickerProvide
       return;
     }
     if (!_session.detect(text)) return;
-    HapticFeedback.mediumImpact();
+    unawaited(HapticFeedback.mediumImpact());
     await _camera.pause();
     if (!mounted) return;
     setState(() {

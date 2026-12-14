@@ -23,6 +23,7 @@
 library;
 
 import 'dart:async';
+import 'dart:developer' as developer;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderBase;
@@ -309,7 +310,9 @@ extension SourceRef on Ref {
       entry.expiresAt = at;
       due?.cancel();
       if (at == null) return;
-      due = Timer(at.difference(ledger._now()), () {
+      final delay = at.difference(ledger._now());
+      if (delay <= Duration.zero) return;
+      due = Timer(delay, () {
         if (self.mounted && entry.ref == self && !self.isPaused && !entry.loading) self.invalidateSelf();
       });
     }
@@ -355,7 +358,13 @@ extension SourceRef on Ref {
           ..failedAt = null
           ..offline = false;
         watchDue(value);
-        if (store != null) unawaited(writeSnapshot(store, diskKey, snapshot!, value, at));
+        if (store != null) {
+          unawaited(
+            writeSnapshot(store, diskKey, snapshot!, value, at).catchError((Object e) {
+              developer.log('写快照 $diskKey 失败：$e', name: 'sources');
+            }),
+          );
+        }
       }
       return value;
     } catch (error) {

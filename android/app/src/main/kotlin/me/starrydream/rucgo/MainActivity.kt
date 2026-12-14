@@ -1,9 +1,12 @@
 package me.starrydream.rucgo
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.WindowManager
 import android.window.SplashScreenView
@@ -19,6 +22,13 @@ class MainActivity : FlutterFragmentActivity() {
     // Dart 侧定（`splashExit`），它和退场的回调谁先到都可能，两边各存一半。
     private var splash: SplashScreenView? = null
     private var splashCut: Boolean? = null
+    private val splashHandler = Handler(Looper.getMainLooper())
+    private val splashFallback = Runnable {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && splash != null) {
+            if (splashCut == null) splashCut = false
+            exitSplash()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -26,8 +36,17 @@ class MainActivity : FlutterFragmentActivity() {
             splashScreen.setOnExitAnimationListener { view ->
                 splash = view
                 exitSplash()
+                if (splash != null) {
+                    splashHandler.postDelayed(splashFallback, SPLASH_FALLBACK_MS)
+                }
             }
         }
+    }
+
+    override fun onDestroy() {
+        splashHandler.removeCallbacks(splashFallback)
+        DownloadsChannel.clearPending()
+        super.onDestroy()
     }
 
     @RequiresApi(Build.VERSION_CODES.S)
@@ -35,6 +54,7 @@ class MainActivity : FlutterFragmentActivity() {
         val view = splash ?: return
         val cut = splashCut ?: return
         splash = null
+        splashHandler.removeCallbacks(splashFallback)
         if (cut) {
             view.remove()
         } else {
@@ -81,15 +101,23 @@ class MainActivity : FlutterFragmentActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "openSecuritySettings" -> {
-                        startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
-                        result.success(null)
+                        try {
+                            startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
+                            result.success(null)
+                        } catch (e: ActivityNotFoundException) {
+                            result.error("unavailable", e.message, null)
+                        }
                     }
                     // 语音输入被拒了麦克风权限：直接到本应用的系统设置页，授权在里面。
                     "openAppSettings" -> {
-                        startActivity(
-                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
-                        )
-                        result.success(null)
+                        try {
+                            startActivity(
+                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+                            )
+                            result.success(null)
+                        } catch (e: ActivityNotFoundException) {
+                            result.error("unavailable", e.message, null)
+                        }
                     }
                     else -> result.notImplemented()
                 }
@@ -106,5 +134,7 @@ class MainActivity : FlutterFragmentActivity() {
     private companion object {
         // 别的启动里启动画面淡出的时长，与系统默认的退场差不多快。
         const val SPLASH_FADE_MS = 200L
+        // 兜底时限：若 Dart 首帧前异常未能送达 splashExit，避免启动屏永久遮挡。
+        const val SPLASH_FALLBACK_MS = 2500L
     }
 }

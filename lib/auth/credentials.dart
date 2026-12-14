@@ -194,17 +194,19 @@ Future<StorageRead> readWebStorage(
     while (DateTime.now().isBefore(deadline)) {
       final controller = headless.webViewController;
       if (controller != null) {
-        final result = await bounded(controller.evaluateJavascript(
-          source: 'window.localStorage.getItem(${jsonEncode(key)})',
-        ));
-        if (result is String &&
-            result.isNotEmpty &&
-            result != rejected &&
-            !jwtExpired(result)) {
-          return StorageRead.found(result);
-        }
         final at = await bounded(controller.getUrl());
         if (at != null) page = Uri.parse(at.toString());
+        if (page != null && page.origin == origin.origin) {
+          final result = await bounded(controller.evaluateJavascript(
+            source: 'window.localStorage.getItem(${jsonEncode(key)})',
+          ));
+          if (result is String &&
+              result.isNotEmpty &&
+              result != rejected &&
+              !jwtExpired(result)) {
+            return StorageRead.found(result);
+          }
+        }
         // 停在登录页就是没登录，不必等满时限。CAS 登着的时候登录页是服务端 302
         // 直接放行的，页面不会停在那里；连着三轮都在，就是真停下了。
         if (page != null && atLogin(page)) {
@@ -240,7 +242,9 @@ String dropDeadTokenScript(String key, String? rejected) => '''
     if (!dead) {
       var part = token.split('.')[1];
       if (part) {
-        var claims = JSON.parse(atob(part.replace(/-/g, '+').replace(/_/g, '/')));
+        var b64 = part.replace(/-/g, '+').replace(/_/g, '/');
+        while (b64.length % 4) b64 += '=';
+        var claims = JSON.parse(atob(b64));
         dead = typeof claims.exp === 'number' && claims.exp * 1000 < Date.now() + 30000;
       }
     }
@@ -324,6 +328,9 @@ Future<Uri?> walkInWebView(
       }
       // 握手的系统要等票据那一跳，中途停下的页面（比如单页应用的壳）不算。
       if (intercept == null && page.host != 'cas.ruc.edu.cn') finish(page);
+    },
+    onReceivedError: (controller, request, error) {
+      if (request.isForMainFrame == true) finish(null);
     },
   );
 

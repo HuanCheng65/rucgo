@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -28,14 +29,19 @@ class Cached<T> {
 /// 若与新解析器不兼容，读的时候会抛——那时错误会照常显示出来，不会被当成「没有
 /// 缓存」悄悄咽掉。
 class JsonCache {
-  const JsonCache(this._dir);
+  JsonCache(this._dir);
 
   final Directory _dir;
 
-  /// 打开一个按名字分开的缓存目录，如 `graduate`。
-  static Future<JsonCache> open(String name) async {
-    final base = await getApplicationSupportDirectory();
-    final dir = Directory('${base.path}/cache/$name');
+  /// 按键串行写盘：同一份缓存并发写时不互相覆盖临时文件、也不出现重命名撞车。
+  final _writes = <String, Future<void>>{};
+  static var _seq = 0;
+
+  /// 打开一个按名字分开的缓存目录，如 `graduate`。给了 [base] 就直接用，不再重复向
+  /// 平台查应用目录。
+  static Future<JsonCache> open(String name, {Directory? base}) async {
+    final root = base ?? await getApplicationSupportDirectory();
+    final dir = Directory('${root.path}/cache/$name');
     await dir.create(recursive: true);
     return JsonCache(dir);
   }
@@ -60,17 +66,32 @@ class JsonCache {
 
   /// 写一份缓存，覆盖同名的旧份。
   ///
-  /// 先写临时文件再改名：写到一半被杀掉的话，留下的是完整的旧份，而不是半个
-  /// 文件——半个文件下次读会抛，表现成「课表突然打不开了」。
-  Future<void> write(String key, Object? body, {DateTime? at}) async {
-    final envelope = jsonEncode({
-      'fetchedAt': (at ?? DateTime.now()).toIso8601String(),
-      'body': body,
-    });
+  /// 先写唯一的临时文件再改名，且按键排队：写到一半被杀掉留下的是完整的旧份，并发
+  /// 写同一个键也不会争抢同一个临时文件。
+  Future<void> write(String key, Object? body, {DateTime? at}) {
+    final previous = _writes[key] ?? Future<void>.value();
+    final next = previous.then((_) async {
+      final envelope = jsonEncode({
+        'fetchedAt': (at ?? DateTime.now()).toIso8601String(),
+        'body': body,
+      });
 
-    final temp = File('${_file(key).path}.writing');
-    await temp.writeAsString(envelope, flush: true);
-    await temp.rename(_file(key).path);
+      final file = _file(key);
+      final temp = File('${file.path}.$pid.${++_seq}.writing');
+      try {
+        await temp.writeAsString(envelope, flush: true);
+        await temp.rename(file.path);
+      } catch (_) {
+        if (await temp.exists()) await temp.delete();
+        rethrow;
+      }
+    });
+    final settled = next.then((_) {}, onError: (Object _) {});
+    _writes[key] = settled;
+    settled.whenComplete(() {
+      if (identical(_writes[key], settled)) _writes.remove(key);
+    });
+    return next;
   }
 
   /// 删掉一份。没存过就什么都不做。

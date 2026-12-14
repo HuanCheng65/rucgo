@@ -5,6 +5,7 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -185,18 +186,32 @@ class FileChatStore implements ChatStore {
     return File('${_filesOf(id).path}/$name');
   }
 
-  Future<List<TaskLogEntry>> _read(File f) async => [
-        for (final line in await f.readAsLines())
-          if (line.isNotEmpty) TaskLogEntry.fromJson(jsonDecode(line) as Map<String, dynamic>),
-      ];
+  Future<List<TaskLogEntry>> _read(File f) async {
+    final entries = <TaskLogEntry>[];
+    for (final line in await f.readAsLines()) {
+      if (line.isEmpty) continue;
+      try {
+        entries.add(TaskLogEntry.fromJson(jsonDecode(line) as Map<String, dynamic>));
+      } on Object catch (error) {
+        // 写到一半被杀留下的残行跳过并记日志：不让单条损坏记录阻断整段对话或冷启动。
+        developer.log('跳过损坏的对话记录行（${f.path}）：$error', name: 'chat_store');
+      }
+    }
+    return entries;
+  }
 
-  Iterable<File> _files() => directory.existsSync()
-      ? directory.listSync().whereType<File>().where((f) => f.path.endsWith('.jsonl'))
-      : const [];
+  Future<List<File>> _files() async {
+    if (!await directory.exists()) return const [];
+    final out = <File>[];
+    await for (final entry in directory.list()) {
+      if (entry is File && entry.path.endsWith('.jsonl')) out.add(entry);
+    }
+    return out;
+  }
 
   @override
   Future<List<ChatSummary>> all() => _serial(() async => _sorted([
-        for (final f in _files())
+        for (final f in await _files())
           ?summarize(f.uri.pathSegments.last.replaceFirst(RegExp(r'\.jsonl$'), ''), await _read(f)),
       ]));
 
@@ -276,22 +291,27 @@ Future<void> pruneChats(ChatStore store, ChatKeep keep, {required DateTime now, 
 /// 旧目录。只在旧目录还在时做。
 Future<void> migrateOldConversations(Directory old, ChatStore store) async {
   if (!await old.exists()) return;
-  for (final f in old.listSync().whereType<File>().where((f) => f.path.endsWith('.jsonl'))) {
-    final id = f.uri.pathSegments.last.replaceFirst(RegExp(r'\.jsonl$'), '');
-    for (final line in await f.readAsLines()) {
+  await for (final entry in old.list()) {
+    if (entry is! File || !entry.path.endsWith('.jsonl')) continue;
+    final id = entry.uri.pathSegments.last.replaceFirst(RegExp(r'\.jsonl$'), '');
+    for (final line in await entry.readAsLines()) {
       if (line.isEmpty) continue;
-      final json = jsonDecode(line) as Map<String, dynamic>;
-      await store.append(
-        id,
-        ChatTurnEntry(
-          DateTime.parse(json['at'] as String),
-          question: json['q'] as String,
-          answer: json['a'] as String,
-          steps: const [],
-          cards: const [],
-          status: ChatTurnStatus.done,
-        ),
-      );
+      try {
+        final json = jsonDecode(line) as Map<String, dynamic>;
+        await store.append(
+          id,
+          ChatTurnEntry(
+            DateTime.parse(json['at'] as String),
+            question: json['q'] as String,
+            answer: json['a'] as String,
+            steps: const [],
+            cards: const [],
+            status: ChatTurnStatus.done,
+          ),
+        );
+      } on Object catch (error) {
+        developer.log('跳过损坏的旧对话行（${entry.path}）：$error', name: 'chat_store');
+      }
     }
   }
   await old.delete(recursive: true);

@@ -79,6 +79,18 @@ void main() {
       expect(await store.size(), 0);
     });
 
+    test('文件里有写了一半的残行：跳过损坏行，正常读取其余记录', () async {
+      final dir = await Directory.systemTemp.createTemp('chats-corrupt');
+      addTearDown(() => dir.delete(recursive: true));
+      final store = FileChatStore(Directory('${dir.path}/chats'));
+      await store.append('ok', _turn(DateTime(2026, 12, 1, 9), '余额', '¥86.40'));
+      File('${dir.path}/chats/ok.jsonl').writeAsStringSync('{"broken": \n', mode: FileMode.append);
+      final all = await store.all();
+      expect(all, hasLength(1));
+      expect(all.single.title, '余额');
+      expect(await store.log('ok'), hasLength(1));
+    });
+
     test('以前「使用记忆」的问答存档迁进来：每问一条只有文字的记录，迁完删掉旧目录；历史由文字连成', () async {
       final dir = await Directory.systemTemp.createTemp('chats');
       addTearDown(() => dir.delete(recursive: true));
