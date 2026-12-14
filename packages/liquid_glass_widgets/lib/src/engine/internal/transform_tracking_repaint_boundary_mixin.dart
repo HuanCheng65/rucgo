@@ -14,6 +14,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 
+import '../../renderer/glass_snapshot_surface.dart'
+    show enclosingSnapshotSurfaceOf;
+
 mixin TransformTrackingRepaintBoundaryMixin on RenderProxyBox {
   @override
   GeometryTransformTrackingLayer? get layer =>
@@ -124,7 +127,7 @@ class GeometryTransformTrackingLayer extends OffsetLayer {
   @override
   void addToScene(ui.SceneBuilder builder) {
     if (renderObject == null || !renderObject!.attached) return;
-    final targetAncestor = ancestor;
+    final targetAncestor = ancestor ?? enclosingSnapshotSurfaceOf(renderObject!);
     if (targetAncestor != null && !targetAncestor.attached) return;
     Matrix4? currentTransform;
     try {

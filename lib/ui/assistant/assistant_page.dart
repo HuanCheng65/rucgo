@@ -528,8 +528,9 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
       builder: (context, composer, _) {
         final above = suggestions.isEmpty ? 0.0 : _chipHeight + Gap.s;
         _reserved = barBottom + composer + Gap.l + above;
-        return Scaffold(
-          resizeToAvoidBottomInset: false,
+        return ProgressiveBlurGroup(
+          child: Scaffold(
+            resizeToAvoidBottomInset: false,
           // 浮在底部的玻璃（示例/接着问的小块、回到最新、输入条）编成一组，共用一次背景
           // 读取。页面正文里的玻璃不进组。
           body: ValueListenableBuilder(
@@ -665,9 +666,9 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
                     ),
                   ),
                 ),
-              // 输入条上方一段由淡到浓的底色加模糊：内容滚到它下面时慢慢没进去。与底栏
-              // 后面那一段是同一个。
-              if (ready)
+              // 输入条上方一段由淡到浓的底色渐隐：有对话内容滚到它下面时才画，空页纯底色
+              // 无需额外叠层。
+              if (ready && chat.turns.isNotEmpty)
                 Positioned(
                   left: 0,
                   right: 0,
@@ -774,6 +775,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
             ],
           ),
           ),
+          ),
         );
       },
     ),
@@ -830,7 +832,7 @@ class _BackToLatest extends StatelessWidget {
         child: GlassButton(
           useOwnLayer: true,
           settings: floatingGlassSettings(context),
-          quality: floatingGlassQuality,
+          quality: GlassQuality.standard,
           width: _chipHeight,
           height: _chipHeight,
           interactionScale: 1,
@@ -936,7 +938,9 @@ class _GlassChip extends StatelessWidget {
         child: GlassContainer(
           useOwnLayer: true,
           settings: floatingGlassSettings(context),
-          quality: floatingGlassQuality,
+          // 36pt 小胶囊与顶栏 40pt 玻璃按钮同档：轻量标准画质，避免打开助手时 4 枚
+          // 示例小块逐个触发 toImageSync 形状贴图重绘与 4 路高开销折射。
+          quality: GlassQuality.standard,
           height: _chipHeight,
           shape: const LiquidRoundedSuperellipse(borderRadius: _chipHeight / 2),
           child: Padding(

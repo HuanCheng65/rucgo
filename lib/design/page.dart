@@ -95,36 +95,85 @@ class RucPage extends StatefulWidget {
 }
 
 class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
-  /// 内容往上滚了多少。只记纵向、最外一层的滚动：课表的横向翻周、页面里嵌套的
-  /// 横向列表都不算。
-  final _offset = ValueNotifier<double>(0);
-
-  /// 大标题那一块实际有多高。小标题在滚过它一半时出现，用实测的高度而不是估计
-  /// 值：大标题可能折行，下面还可能挂着 [RucPage.header]。
-  final _largeHeight = ValueNotifier<double>(0);
+  double _scrollY = 0;
+  double _largeH = 0;
+  double _pinnedH = 0;
 
   /// [RucPage.pinned] 那一行实际有多高，列表里要给它留出同样高的一段。
   final _pinnedHeight = ValueNotifier<double>(0);
+
+  /// 衍生自滚动偏移与标题高度的钳位状态：滚过标题区之后数值稳定，避免每滚一像素就
+  /// 重建顶栏、渐进模糊与吸顶行。
+  late final _largeOpacity = ValueNotifier<double>(1);
+  late final _titleOpacity = ValueNotifier<double>(widget.large ? 0 : 1);
+  final _pinnedDrop = ValueNotifier<double>(0);
+  final _chrome = ValueNotifier<({double t, bool stuck, double pinnedH})>(
+    (t: 0, stuck: false, pinnedH: 0),
+  );
 
   /// 顶栏此刻往上让开了多少，0 到 [barHeight]。
   late final _bar = ScrollFollower(vsync: this, extent: barHeight);
 
   @override
+  void didUpdateWidget(RucPage old) {
+    super.didUpdateWidget(old);
+    if (old.large != widget.large || (old.pinned != null) != (widget.pinned != null)) {
+      _syncScroll();
+    }
+  }
+
+  @override
   void dispose() {
-    _offset.dispose();
-    _largeHeight.dispose();
     _pinnedHeight.dispose();
+    _largeOpacity.dispose();
+    _titleOpacity.dispose();
+    _pinnedDrop.dispose();
+    _chrome.dispose();
     _bar.dispose();
     super.dispose();
+  }
+
+  void _syncScroll() {
+    final y = _scrollY;
+    final h = _largeH;
+    if (widget.large) {
+      _largeOpacity.value = h == 0 ? 1.0 : (1 - y / (h * 0.4)).clamp(0.0, 1.0);
+      _titleOpacity.value = h == 0
+          ? 0.0
+          : ((y - h * 0.7) / (h * 0.25)).clamp(0.0, 1.0);
+    } else {
+      _largeOpacity.value = 1.0;
+      _titleOpacity.value = 1.0;
+    }
+    _pinnedDrop.value = widget.large ? math.max(0.0, h - y) : 0.0;
+    final t = (y / Gap.m).clamp(0.0, 1.0);
+    final stuck = widget.pinned != null && y >= (widget.large ? h : 0.0);
+    _chrome.value = (t: t, stuck: stuck, pinnedH: _pinnedH);
+  }
+
+  void _onLargeHeight(double h) {
+    if (_largeH == h) return;
+    _largeH = h;
+    _syncScroll();
+  }
+
+  void _onPinnedHeight(double h) {
+    if (_pinnedH == h) return;
+    _pinnedH = h;
+    _pinnedHeight.value = h;
+    _syncScroll();
   }
 
   bool _onScroll(ScrollNotification n) {
     if (n.depth != 0 || n.metrics.axis != Axis.vertical) return false;
     final y = n.metrics.pixels;
-    _offset.value = y;
+    if (y != _scrollY) {
+      _scrollY = y;
+      _syncScroll();
+    }
     // 大标题还看得见时顶栏不让开：返回键与右侧的动作都在这一行上。大标题滚完以后
     // 才开始跟着内容走，回到大标题那一段时顶栏也跟着完全回来。
-    final room = widget.large ? y - _largeHeight.value : y;
+    final room = widget.large ? y - _largeH : y;
     switch (n) {
       case ScrollUpdateNotification(:final scrollDelta?):
         _bar.follow(scrollDelta, room: room);
@@ -141,7 +190,7 @@ class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
   /// 看不清。只在大标题那一段里吸，往下读正文时停在哪都不动。
   void _settleTitle(ScrollEndNotification n) {
     if (!widget.large) return;
-    final h = _largeHeight.value;
+    final h = _largeH;
     final m = n.metrics;
     final y = m.pixels;
     // 内容不够把大标题整个滚走的页面不吸：吸上去会被弹回来。
@@ -182,14 +231,13 @@ class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
         if (widget.large)
           SliverToBoxAdapter(
             child: _MeasureHeight(
-              onHeight: (h) => _largeHeight.value = h,
+              onHeight: _onLargeHeight,
               child: _LargeTitle(
                 title: widget.title,
                 long: widget.longTitle,
                 custom: widget.largeTitle,
                 header: widget.header,
-                offset: _offset,
-                height: _largeHeight,
+                opacity: _largeOpacity,
               ),
             ),
           ),
@@ -229,31 +277,29 @@ class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
       );
     }
 
-    final large = widget.large ? _largeHeight : null;
     Widget page = Stack(
       children: [
-        NotificationListener<ScrollNotification>(
-          onNotification: _onScroll,
-          child: scroll,
+        RepaintBoundary(
+          child: NotificationListener<ScrollNotification>(
+            onNotification: _onScroll,
+            child: scroll,
+          ),
         ),
         Positioned.fill(
           child: IgnorePointer(
             child: _ChromeBlur(
-              offset: _offset,
+              chrome: _chrome,
               shift: _bar,
-              largeHeight: large,
-              pinnedHeight: hasPinned ? _pinnedHeight : null,
               barBottom: barBottom,
             ),
           ),
         ),
         if (hasPinned)
           _PinnedRow(
-            offset: _offset,
+            drop: _pinnedDrop,
             shift: _bar,
-            largeHeight: large,
             barBottom: barBottom,
-            onHeight: (h) => _pinnedHeight.value = h,
+            onHeight: _onPinnedHeight,
             child: widget.pinned!,
           ),
         Positioned(
@@ -264,10 +310,8 @@ class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
             title: widget.title,
             leading: widget.titleLeading,
             actions: widget.actions,
-            offset: _offset,
+            titleOpacity: _titleOpacity,
             shift: _bar,
-            // 没有大标题时，小标题从一开始就在。
-            largeHeight: large,
           ),
         ),
       ],
@@ -307,7 +351,11 @@ class RucFixedPage extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _BarRow(title: title, titleOpacity: 1, actions: actions),
+          _BarRow(
+            title: title,
+            titleOpacity: const AlwaysStoppedAnimation(1),
+            actions: actions,
+          ),
           ?pinned,
           // 不滚动的正文没有可以钻到手势条底下的内容，底边照旧让开。
           Expanded(child: SafeArea(top: false, child: body)),
@@ -371,6 +419,33 @@ class RucBarAction extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final enabled = onPressed != null && !busy;
+    final button = GlassButton(
+      useOwnLayer: true,
+      width: 40,
+      height: 40,
+      iconSize: 22,
+      iconColor: c.textPrimary,
+      label: tooltip,
+      enabled: enabled,
+      onTap: onPressed ?? () {},
+      icon: RucSwitcher(
+        fast: true,
+        scale: true,
+        alignment: Alignment.center,
+        child: busy
+            ? SizedBox.square(
+                key: const ValueKey('busy'),
+                dimension: 18,
+                child: CircularProgressIndicator(
+                    strokeWidth: 2, color: c.textTertiary),
+              )
+            // 换了图标（按周、按天）也在原地交替，不硬切。
+            : Icon(icon,
+                key: ValueKey(icon),
+                size: 22,
+                color: c.textPrimary),
+      ),
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 2),
       child: Tooltip(
@@ -380,37 +455,14 @@ class RucBarAction extends StatelessWidget {
           backgroundColor: c.brand,
           smallSize: 7,
           offset: const Offset(-6, 6),
-          child: AnimatedOpacity(
-            opacity: onPressed == null ? 0.4 : 1,
+          // 可点时不套 Opacity（避免打断顶栏按钮的 GlassBackdropGroup 共用读取）。
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(end: onPressed == null ? 0.4 : 1.0),
             duration: Motion.press,
             curve: Motion.pressCurve,
-            child: GlassButton(
-              useOwnLayer: true,
-              width: 40,
-              height: 40,
-              iconSize: 22,
-              iconColor: c.textPrimary,
-              label: tooltip,
-              enabled: enabled,
-              onTap: onPressed ?? () {},
-              icon: RucSwitcher(
-                fast: true,
-                scale: true,
-                alignment: Alignment.center,
-                child: busy
-                    ? SizedBox.square(
-                        key: const ValueKey('busy'),
-                        dimension: 18,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2, color: c.textTertiary),
-                      )
-                    // 换了图标（按周、按天）也在原地交替，不硬切。
-                    : Icon(icon,
-                        key: ValueKey(icon),
-                        size: 22,
-                        color: c.textPrimary),
-              ),
-            ),
+            builder: (context, opacity, child) =>
+                opacity >= 1 ? child! : Opacity(opacity: opacity, child: child),
+            child: button,
           ),
         ),
       ),
@@ -425,52 +477,40 @@ class _TopBar extends StatelessWidget {
     required this.title,
     required this.leading,
     required this.actions,
-    required this.offset,
+    required this.titleOpacity,
     required this.shift,
-    required this.largeHeight,
   });
 
   final String title;
   final Widget? leading;
   final List<Widget> actions;
-  final ValueNotifier<double> offset;
+  final ValueListenable<double> titleOpacity;
   final ValueListenable<double> shift;
-
-  /// 为空表示没有大标题。
-  final ValueNotifier<double>? largeHeight;
 
   @override
   Widget build(BuildContext context) {
-    final large = largeHeight;
     return Padding(
       padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
       // 让开时往上滑进状态栏底下，裁在状态栏下缘：不压到时间与电量上。
       child: ClipRect(
         child: SizedBox(
           height: barHeight,
-          child: ListenableBuilder(
-            listenable: Listenable.merge([offset, shift, ?large]),
-            builder: (context, _) {
-              final hidden = shift.value / barHeight;
+          child: ValueListenableBuilder<double>(
+            valueListenable: shift,
+            builder: (context, shift, child) {
+              final hidden = (shift / barHeight).clamp(0.0, 1.0);
               return Transform.translate(
-                offset: Offset(0, -shift.value),
-                child: Opacity(
-                  opacity: 1 - hidden,
-                  child: _BarRow(
-                    // 大标题差不多整个没进顶栏以后，小标题才淡入：两个标题不同时出现。
-                    titleOpacity: large == null
-                        ? 1.0
-                        : ((offset.value - large.value * 0.7) /
-                                (large.value * 0.25))
-                            .clamp(0.0, 1.0),
-                    title: title,
-                    leading: leading,
-                    actions: actions,
-                    statusInset: false,
-                  ),
-                ),
+                offset: Offset(0, -shift),
+                child: Opacity(opacity: 1 - hidden, child: child),
               );
             },
+            child: _BarRow(
+              titleOpacity: titleOpacity,
+              title: title,
+              leading: leading,
+              actions: actions,
+              statusInset: false,
+            ),
           ),
         ),
       ),
@@ -490,7 +530,7 @@ class _BarRow extends StatelessWidget {
 
   final String title;
   final Widget? leading;
-  final double titleOpacity;
+  final ValueListenable<double> titleOpacity;
   final List<Widget> actions;
 
   /// 上面是否让出状态栏的高度。
@@ -524,25 +564,29 @@ class _BarRow extends StatelessWidget {
             else
               const SizedBox(width: pageInset + Gap.xs),
             Expanded(
-              // 完全淡出时不放进树里：大标题还在的时候，读屏不该把标题念两遍。
-              child: titleOpacity == 0
-                  ? const SizedBox.shrink()
-                  : Opacity(
-                      opacity: titleOpacity,
-                      child: Row(
-                        children: [
-                          if (leading != null) ...[leading!, const SizedBox(width: Gap.s)],
-                          Flexible(
-                            child: Text(
-                              title,
-                              style: context.type.barTitle,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
+              child: ValueListenableBuilder<double>(
+                valueListenable: titleOpacity,
+                builder: (context, opacity, child) {
+                  // 完全淡出时不放进树里：大标题还在的时候，读屏不该把标题念两遍。
+                  if (opacity <= 0) return const SizedBox.shrink();
+                  return opacity >= 1
+                      ? child!
+                      : Opacity(opacity: opacity, child: child);
+                },
+                child: Row(
+                  children: [
+                    if (leading != null) ...[leading!, const SizedBox(width: Gap.s)],
+                    Flexible(
+                      child: Text(
+                        title,
+                        style: context.type.barTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
+                  ],
+                ),
+              ),
             ),
             ...actions,
             const SizedBox(width: Gap.s),
@@ -559,30 +603,21 @@ class _LargeTitle extends StatelessWidget {
     required this.long,
     required this.custom,
     required this.header,
-    required this.offset,
-    required this.height,
+    required this.opacity,
   });
 
   final String title;
   final bool long;
   final Widget? custom;
   final Widget? header;
-  final ValueNotifier<double> offset;
-  final ValueNotifier<double> height;
+  final ValueListenable<double> opacity;
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: Listenable.merge([offset, height]),
-      builder: (context, child) {
-        final h = height.value;
-        // 往上滚时随位移淡出；不做字号插值，中文在缩放过程中容易发糊。大标题一往上走
-        // 就钻进顶栏的玻璃底下，到它钻进去一半左右时要已经淡没：淡得比走得慢，玻璃
-        // 底下会透出半截字。
-        final opacity =
-            h == 0 ? 1.0 : (1 - offset.value / (h * 0.4)).clamp(0.0, 1.0);
-        return Opacity(opacity: opacity, child: child);
-      },
+    return ValueListenableBuilder<double>(
+      valueListenable: opacity,
+      builder: (context, opacity, child) =>
+          opacity >= 1 ? child! : Opacity(opacity: opacity, child: child),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(
             pageInset + Gap.xs, Gap.xs, pageInset, Gap.l),
@@ -604,31 +639,26 @@ class _LargeTitle extends StatelessWidget {
 /// 吸顶行：跟着大标题往上走，碰到顶栏下缘就停住；顶栏让开时一起往上。
 class _PinnedRow extends StatelessWidget {
   const _PinnedRow({
-    required this.offset,
+    required this.drop,
     required this.shift,
-    required this.largeHeight,
     required this.barBottom,
     required this.onHeight,
     required this.child,
   });
 
-  final ValueNotifier<double> offset;
+  final ValueListenable<double> drop;
   final ValueListenable<double> shift;
-  final ValueNotifier<double>? largeHeight;
   final double barBottom;
   final ValueChanged<double> onHeight;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    final large = largeHeight;
     return ListenableBuilder(
-      listenable: Listenable.merge([offset, shift, ?large]),
+      listenable: Listenable.merge([drop, shift]),
       builder: (context, child) => Positioned(
         // 顶栏让开时跟着往上，最后贴住状态栏下缘。
-        top: barBottom -
-            shift.value +
-            math.max(0, (large?.value ?? 0) - offset.value),
+        top: barBottom - shift.value + drop.value,
         left: 0,
         right: 0,
         child: child!,
@@ -649,35 +679,26 @@ class _PinnedRow extends StatelessWidget {
 /// 有一道硬边；在模糊外面套 [ShaderMask] 的做法在 Impeller 上根本不生效。
 class _ChromeBlur extends StatelessWidget {
   const _ChromeBlur({
-    required this.offset,
+    required this.chrome,
     required this.shift,
-    required this.largeHeight,
-    required this.pinnedHeight,
     required this.barBottom,
   });
 
-  final ValueNotifier<double> offset;
+  final ValueListenable<({double t, bool stuck, double pinnedH})> chrome;
   final ValueListenable<double> shift;
-  final ValueNotifier<double>? largeHeight;
-  final ValueNotifier<double>? pinnedHeight;
   final double barBottom;
 
   @override
   Widget build(BuildContext context) {
     final bg = context.colors.background;
-    final large = largeHeight;
-    final pinned = pinnedHeight;
     return ListenableBuilder(
-      listenable: Listenable.merge([offset, shift, ?large, ?pinned]),
+      listenable: Listenable.merge([chrome, shift]),
       builder: (context, _) {
-        final y = offset.value;
+        final (:t, :stuck, :pinnedH) = chrome.value;
         // 渐显：滚进去的头一小段里由无到有，不是一下子冒出来。
-        final t = (y / Gap.m).clamp(0.0, 1.0);
-        if (t == 0) return const SizedBox.shrink();
-        // 吸顶行停住以后，内容也钻到它底下，模糊跟着盖到它的下缘。
-        final stuck = pinned != null && y >= (large?.value ?? 0);
+        if (t <= 0) return const SizedBox.shrink();
         // 顶栏让开时模糊跟着收上去，但状态栏那一段始终盖着。
-        final solid = barBottom - shift.value + (stuck ? pinned.value : 0);
+        final solid = barBottom - shift.value + (stuck ? pinnedH : 0);
         final height = solid + _fadeTail;
         return Align(
           alignment: Alignment.topCenter,

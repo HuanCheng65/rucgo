@@ -18,6 +18,7 @@ import '../design/motion.dart';
 import '../l10n/l10n.dart';
 import '../reminders/reminder_plan.dart';
 import '../state/dependencies.dart';
+import '../state/mcp.dart';
 import '../state/smartcard.dart';
 import '../state/voice.dart';
 import '../voice/voice_session.dart';
@@ -44,6 +45,7 @@ import 'hall/hall_applications_page.dart';
 import 'repair/repair_page.dart';
 import 'reminder_prompt.dart';
 import 'services/services_page.dart';
+import 'settings/settings_page.dart';
 import 'timetable/timetable_page.dart';
 import 'today/tiles/tile_specs.dart';
 import 'today/today_page.dart';
@@ -81,6 +83,10 @@ const _barHeight = 62.0;
 class _AppShellState extends ConsumerState<AppShell>
     with SingleTickerProviderStateMixin {
   int _index = 0;
+
+  /// 已经点进过的标签页。未访问的标签页不提前挂载，避免冷启动首帧同时拉取校园卡
+  /// 流水、服务目录与整学期课表；点进去之后常驻 IndexedStack 保留滚动位置与数据。
+  final Set<int> _visited = {0};
 
   /// 每个标签页一个，由外壳持有：再点一次当前标签时用它滚回顶部。
   final _controllers = List.generate(4, (_) => ScrollController());
@@ -144,9 +150,11 @@ class _AppShellState extends ConsumerState<AppShell>
         ForegroundRefresh.start(() => ProviderScope.containerOf(context, listen: false));
     _lifecycle = AppLifecycleListener(
         onResume: () => ref.read(sourceLedgerProvider.notifier).revalidate(),
-        // 切走了：在录的不要了（后台也录不了）；在识别的照常识别。
+        // 切走了：在录的不要了（后台也录不了）；在识别的照常识别。已建立的外部 MCP
+        // 长连接也一并释放（保留工具清单缓存），避免后台空耗电。
         onHide: () {
           if (_voice.listening) _voice.cancel();
+          if (ref.read(mcpHubProvider.exists)) ref.read(mcpHubProvider).disconnectAll();
         });
     _handoffs = _voice.handoffs;
     _voice.addListener(_onVoice);
@@ -167,7 +175,11 @@ class _AppShellState extends ConsumerState<AppShell>
       // 地址，又打开一遍那一页。
       if (!_widgetLaunchTaken) {
         _widgetLaunchTaken = true;
-        unawaited(HomeWidget.initiallyLaunchedFromHomeWidget().then(_openWidget));
+        unawaited(
+          HomeWidget.initiallyLaunchedFromHomeWidget()
+              .then(_openWidget)
+              .catchError((Object _) {}),
+        );
       }
       _maybePrompt();
       // 冷启动时把「此刻」替没放的磁贴说话要用的几样取一遍，放在第一帧之后：「今天」
@@ -312,7 +324,13 @@ class _AppShellState extends ConsumerState<AppShell>
   /// 电量低的通知上点「缴电费」：电费页之上直接弹出缴费面板。没绑宿舍就停在电费页，
   /// 那一页自己会让人去绑。
   Future<void> _payElectricity() async {
-    final power = await ref.read(dormPowerProvider.future);
+    final DormPower power;
+    try {
+      power = await ref.read(dormPowerProvider.future);
+    } on Object {
+      // 取数失败由电费页自己展示与重试，这里不冒出未捕获异步异常。
+      return;
+    }
     final dorm = power.dorm;
     final electricity = power.power;
     if (dorm == null || electricity == null || !mounted) return;
@@ -337,7 +355,10 @@ class _AppShellState extends ConsumerState<AppShell>
       }
       return;
     }
-    setState(() => _index = index);
+    setState(() {
+      _index = index;
+      _visited.add(index);
+    });
     // 换到别的标签，底栏一定在：刚点完它就消失，等于没给反馈。
     _bar.show();
   }
@@ -408,25 +429,32 @@ class _AppShellState extends ConsumerState<AppShell>
                     // 看不见的标签页停掉动画：IndexedStack 只是不画它们，转圈、过渡
                     // 照样每帧重建，应用一直闲不下来。
                     children: [
-                      for (final (i, page) in [
-                        TodayPage(
-                          controller: _controllers[0],
-                          nav: TodayNav(
-                            openTimetable: () => _select(1),
-                            openCard: () => _select(2),
+                      for (var i = 0; i < 4; i++)
+                        RepaintBoundary(
+                          child: TickerMode(
+                            enabled: i == _index,
+                            child: _visited.contains(i)
+                                ? switch (i) {
+                                    0 => TodayPage(
+                                        controller: _controllers[0],
+                                        nav: TodayNav(
+                                          openTimetable: () => _select(1),
+                                          openCard: () => _select(2),
+                                        ),
+                                      ),
+                                    1 => TimetablePage(controller: _controllers[1]),
+                                    2 => CardPage(active: _index == 2, controller: _controllers[2]),
+                                    _ => ServicesPage(
+                                        controller: _controllers[3],
+                                        nav: TodayNav(
+                                          openTimetable: () => _select(1),
+                                          openCard: () => _select(2),
+                                        ),
+                                      ),
+                                  }
+                                : const SizedBox.shrink(),
                           ),
                         ),
-                        TimetablePage(controller: _controllers[1]),
-                        CardPage(active: _index == 2, controller: _controllers[2]),
-                        ServicesPage(
-                          controller: _controllers[3],
-                          nav: TodayNav(
-                            openTimetable: () => _select(1),
-                            openCard: () => _select(2),
-                          ),
-                        ),
-                      ].indexed)
-                        TickerMode(enabled: i == _index, child: page),
                     ],
                   ),
                 ),
@@ -504,7 +532,7 @@ class _AppShellState extends ConsumerState<AppShell>
               backgroundQuality: DebugRender.premiumGlass.value ? null : GlassQuality.standard,
               maskingQuality: DebugRender.tabMasking.value ? MaskingQuality.high : MaskingQuality.off,
               indicatorLens: DebugRender.lensOptics.value ? null : IndicatorLensOptics.disabled,
-              settings: DebugRender.frostGhost.value ? null : floatingGlassSettings(context),
+              settings: floatingGlassSettings(context),
               selectedIndex: _index,
               // 点下就报，点的是当前那个也报：再点一次回顶部靠的就是它。
               onTabSelected: _select,
@@ -580,6 +608,7 @@ class _FloatingBar extends StatelessWidget {
             false => 0.0,
             null => shift.value,
           };
+          final hidden = away >= shift.extent;
           return Stack(
             clipBehavior: Clip.none,
             children: [
@@ -588,9 +617,12 @@ class _FloatingBar extends StatelessWidget {
                 right: floatInset,
                 bottom: bottom,
                 height: _barHeight,
-                child: Transform.translate(
-                  offset: Offset(0, away),
-                  child: child,
+                child: Offstage(
+                  offstage: hidden,
+                  child: Transform.translate(
+                    offset: Offset(0, away),
+                    child: child,
+                  ),
                 ),
               ),
             ],
@@ -613,6 +645,17 @@ class _ShellBenchDriver implements ShellDriver {
 
   @override
   void selectTab(int index) => _state._select(index);
+
+  @override
+  ScrollController? scrollController(int index) =>
+      index >= 0 && index < _state._controllers.length ? _state._controllers[index] : null;
+
+  @override
+  Route<void> openSecondary() {
+    final route = MaterialPageRoute<void>(builder: (_) => const SettingsPage());
+    unawaited(navigator.push(route));
+    return route;
+  }
 
   @override
   Route<void> openAssistant() => _state._openAssistant();

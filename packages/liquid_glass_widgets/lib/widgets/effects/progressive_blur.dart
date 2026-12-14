@@ -5,6 +5,8 @@ import 'package:flutter/widgets.dart';
 
 import '../../src/engine/internal/transform_tracking_repaint_boundary_mixin.dart';
 import '../../src/renderer/glass_backdrop_group_boundary.dart' show opensRenderPassBelow;
+import '../../src/renderer/glass_snapshot_surface.dart'
+    show enclosingSnapshotSurfaceOf;
 
 /// The edge a [ProgressiveBlur] is *strongest* at; it eases to perfectly sharp
 /// at the opposite edge. Named after the direction the blur travels — e.g.
@@ -480,8 +482,12 @@ class _RenderProgressiveBlur extends RenderProxyBox
       return;
     }
     // The offset in the backdrop layer's own coordinate space — which is what
-    // the shader's FlutterFragCoord() is expressed in.
-    final origin = localToGlobal(Offset.zero);
+    // the shader's FlutterFragCoord() is expressed in (or relative to an
+    // active GlassSnapshotSurface when rasterized inside a SnapshotWidget).
+    final origin = localToGlobal(
+      Offset.zero,
+      ancestor: enclosingSnapshotSurfaceOf(this),
+    );
     var filter = _cachedFilter;
     if (filter == null || _cachedOrigin != origin || _cachedSize != size) {
       _configure(_hShader, 0, origin);

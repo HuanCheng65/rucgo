@@ -130,6 +130,17 @@ class _RucExpandState extends State<RucExpand>
   );
 
   @override
+  void initState() {
+    super.initState();
+    // 动画彻底收回（isDismissed）时再重建一次，把收着的子树从树上拿掉。
+    _controller.addStatusListener(_onStatus);
+  }
+
+  void _onStatus(AnimationStatus status) {
+    if (status == AnimationStatus.dismissed && mounted) setState(() {});
+  }
+
+  @override
   void didUpdateWidget(RucExpand old) {
     super.didUpdateWidget(old);
     if (widget.open == old.open) return;
@@ -142,44 +153,51 @@ class _RucExpandState extends State<RucExpand>
 
   @override
   void dispose() {
+    _controller.removeStatusListener(_onStatus);
     _curve.dispose();
     _controller.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-        animation: _controller,
-        builder: (context, _) {
-          if (_controller.isDismissed) {
-            return const SizedBox(width: double.infinity);
-          }
-          // 减少动态效果时高度直接到位，只淡入淡出：长高、缩回都是位移。
-          if (Motion.reduced(context)) {
-            return Opacity(
-              opacity: _curve.value,
-              child: widget.builder(context),
-            );
-          }
-          return ClipRect(
-            child: Align(
-              alignment: Alignment.topCenter,
-              heightFactor: _curve.value,
-              child: Opacity(
-                // 淡入比长高慢半拍：框先让出地方，字再出来，不会半截字压在框外。
-                opacity: const Interval(0.3, 1).transform(_curve.value),
-                // 展开以后内容自己又变高变矮（加载中换成了结果），也跟着过渡。
-                child: AnimatedSize(
-                  duration: Motion.of(context, Motion.enter),
-                  curve: Motion.enterCurve,
-                  alignment: Alignment.topCenter,
-                  child: widget.builder(context),
-                ),
+  Widget build(BuildContext context) {
+    // 收着时（open 为假且已完全收回）不建子树；展开或动画途中只建一次、交给
+    // AnimatedBuilder.child，避免展开/收起每一帧重跑 widget.builder。
+    final child = !widget.open && _controller.isDismissed ? null : widget.builder(context);
+    return AnimatedBuilder(
+      animation: _controller,
+      child: child,
+      builder: (context, built) {
+        if (built == null || _controller.isDismissed) {
+          return const SizedBox(width: double.infinity);
+        }
+        // 减少动态效果时高度直接到位，只淡入淡出：长高、缩回都是位移。
+        if (Motion.reduced(context)) {
+          return Opacity(
+            opacity: _curve.value,
+            child: built,
+          );
+        }
+        return ClipRect(
+          child: Align(
+            alignment: Alignment.topCenter,
+            heightFactor: _curve.value,
+            child: Opacity(
+              // 淡入比长高慢半拍：框先让出地方，字再出来，不会半截字压在框外。
+              opacity: const Interval(0.3, 1).transform(_curve.value),
+              // 展开以后内容自己又变高变矮（加载中换成了结果），也跟着过渡。
+              child: AnimatedSize(
+                duration: Motion.of(context, Motion.enter),
+                curve: Motion.enterCurve,
+                alignment: Alignment.topCenter,
+                child: built,
               ),
             ),
-          );
-        },
-      );
+          ),
+        );
+      },
+    );
+  }
 }
 
 /// 加载中的转圈，晚一点才出现。
@@ -449,7 +467,17 @@ class RucShimmerText extends StatefulWidget {
 class _RucShimmerTextState extends State<RucShimmerText>
     with SingleTickerProviderStateMixin {
   late final _controller =
-      AnimationController(vsync: this, duration: Motion.shimmer)..repeat();
+      AnimationController(vsync: this, duration: Motion.shimmer);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (Motion.reduced(context)) {
+      _controller.stop();
+    } else if (!_controller.isAnimating) {
+      _controller.repeat();
+    }
+  }
 
   @override
   void dispose() {

@@ -18,10 +18,12 @@ import 'package:liquid_glass_widgets/src/engine/rendering/liquid_glass_render_ob
 
 import 'render_switches.dart';
 
-/// 外壳交给自动跑分的几个动作：切标签、打开助手。外壳在时登记，拆掉时撤销。
+/// 外壳交给自动跑分的几个动作：切标签、滚页面、推二级页、打开助手。外壳在时登记，拆掉时撤销。
 abstract interface class ShellDriver {
   int get tab;
   void selectTab(int index);
+  ScrollController? scrollController(int index);
+  Route<void> openSecondary();
   Route<void> openAssistant();
   NavigatorState get navigator;
 }
@@ -41,13 +43,12 @@ class _Config {
     this.lens = true,
     this.masking = true,
     this.matteFade = true,
-    this.freezeMattes = false,
     this.optics = true,
     this.analytic = true,
   });
 
   final String name;
-  final bool blur, premium, ghost, sharing, clip, recede, scale, dim, lens, masking, matteFade, freezeMattes, optics, analytic;
+  final bool blur, premium, ghost, sharing, clip, recede, scale, dim, lens, masking, matteFade, optics, analytic;
 
   void apply() {
     DebugRender.blur.value = blur;
@@ -61,7 +62,7 @@ class _Config {
     DebugRender.premiumLens.value = lens;
     DebugRender.tabMasking.value = masking;
     debugMatteIgnoresVisibility = !matteFade;
-    debugFreezeMattes = freezeMattes;
+    debugFreezeMattes = false;
     DebugRender.lensOptics.value = optics;
     LiquidGlassRenderObject.analyticGeometry = analytic;
     GlassBackdropGroup.distinctFilters = sharing;
@@ -115,13 +116,16 @@ class FrameBench extends ChangeNotifier {
   // 重画。冻住形状贴图（画面会错，只用来量）切标签 9.0→5.7ms，关透镜光学无差。
   // 第六组：透镜动的时候不再重画形状贴图，着色器就地算形状（画面与重画贴图一致）。
   // 对照：改前（每帧重画）、冻住贴图（能省到的下限）、透镜标准。
+  // 第七组：覆盖四大真实场景（滚动页面、切标签、二级页转场、开关助手），同时输出
+  // 构建(UI)与栅格(Raster)耗时，并按渐进模糊 / 高画质玻璃 / 助手退缩缩放做消融对照。
   static const _configs = [
     _Config('默认'),
-    _Config('每帧重画形状贴图', analytic: false),
-    _Config('冻住形状贴图', freezeMattes: true),
-    _Config('透镜标准', lens: false),
+    _Config('关渐进模糊', blur: false),
+    _Config('玻璃标准', premium: false),
+    _Config('关助手退缩', scale: false),
+    _Config('全关特效', blur: false, premium: false, scale: false),
   ];
-  static const _rounds = 5;
+  static const _rounds = 3;
 
   bool _running = false;
   bool get running => _running;
@@ -195,18 +199,47 @@ class FrameBench extends ChangeNotifier {
           notifyListeners();
           c.apply();
           await _wait(500);
+          await _segment(c, '滚动页面', () async {
+            for (final tab in [0, 3]) {
+              if (d.tab != tab) {
+                d.selectTab(tab);
+                await _wait(400);
+              }
+              final ctrl = d.scrollController(tab);
+              if (ctrl == null || !ctrl.hasClients) continue;
+              final max = ctrl.position.maxScrollExtent;
+              if (max < 40) continue;
+              final to = max < 720 ? max : 720.0;
+              await ctrl.animateTo(to, duration: const Duration(milliseconds: 650), curve: Curves.easeInOut);
+              await _wait(120);
+              await ctrl.animateTo(0, duration: const Duration(milliseconds: 650), curve: Curves.easeInOut);
+              await _wait(120);
+            }
+            if (d.tab != 0) {
+              d.selectTab(0);
+              await _wait(400);
+            }
+          });
           await _segment(c, '切标签', () async {
             for (final i in [1, 2, 3, 0]) {
               d.selectTab(i);
               await _wait(650);
             }
           });
+          await _segment(c, '二级页转场', () async {
+            for (var n = 0; n < 2; n++) {
+              d.openSecondary();
+              await _wait(650);
+              d.navigator.pop();
+              await _wait(650);
+            }
+          });
           await _segment(c, '开关助手', () async {
             for (var n = 0; n < 2; n++) {
               d.openAssistant();
-              await _wait(900);
+              await _wait(800);
               d.navigator.pop();
-              await _wait(900);
+              await _wait(800);
             }
           });
         }
@@ -229,10 +262,10 @@ class FrameBench extends ChangeNotifier {
     final b = StringBuffer()
       ..writeln('RUCGo 自动跑分（$_rounds 轮，组合轮流）')
       ..writeln('刷新率 ${hz.toStringAsFixed(0)}Hz 每帧预算 ${(budget / 1000).toStringAsFixed(1)}ms')
-      ..writeln('每格：栅格 中位 / P90 / 超预算比例 / 玻璃形状重绘次数')
+      ..writeln('每格：构建 中位/P90 | 栅格 中位/P90 | 超预算比例 | 玻璃重绘')
       ..writeln();
     String ms(int us) => (us / 1000).toStringAsFixed(1);
-    for (final phase in ['切标签', '开关助手']) {
+    for (final phase in ['滚动页面', '切标签', '二级页转场', '开关助手']) {
       b.writeln('【$phase】');
       for (final c in _configs) {
         final segs = _segments.where((s) => s.config == c.name && s.phase == phase).toList();
@@ -244,6 +277,7 @@ class FrameBench extends ChangeNotifier {
           b.writeln('${c.name}：无');
           continue;
         }
+        final u = fs.map((f) => f.build).toList()..sort();
         final r = fs.map((f) => f.raster).toList()..sort();
         final over = fs.where((f) => f.raster > budget || f.build > budget).length;
         final mattes = segs.fold(0, (a, s) => a + s.mattes);
@@ -258,8 +292,11 @@ class FrameBench extends ChangeNotifier {
               return l.isEmpty ? '-' : ms(l[l.length ~/ 2]);
             }(),
         ];
-        b.writeln('${c.name}：${ms(r[r.length ~/ 2])} / ${ms(r[(r.length * 0.9).floor().clamp(0, r.length - 1)])} / '
-            '${(over * 100 / fs.length).toStringAsFixed(0)}% / $mattes   （各轮中位 ${perRound.join(' ')}，${fs.length} 帧）');
+        final p90Idx = (fs.length * 0.9).floor().clamp(0, fs.length - 1);
+        b.writeln('${c.name}：构建 ${ms(u[u.length ~/ 2])}/${ms(u[p90Idx])} | '
+            '栅格 ${ms(r[r.length ~/ 2])}/${ms(r[p90Idx])} | '
+            '超预算 ${(over * 100 / fs.length).toStringAsFixed(0)}% | 重绘 $mattes   '
+            '（各轮栅格中位 ${perRound.join(' ')}，${fs.length} 帧）');
       }
       b.writeln();
     }

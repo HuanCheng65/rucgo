@@ -17,6 +17,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import '../../renderer/fragment_shader_extensions.dart';
+import '../../renderer/glass_snapshot_surface.dart'
+    show RenderGlassSnapshotSurface, enclosingSnapshotSurfaceOf;
 import '../../renderer/liquid_glass_renderer.dart'
     show debugPaintLiquidGlassGeometry;
 import '../liquid_glass.dart' show RenderLiquidGlass;
@@ -160,10 +162,24 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   ///
   /// Returns null (→ uniforms reduce to current behaviour) when no such
   /// ancestor is found, i.e. the glass composes directly into the root pass.
+  /// Active [RenderGlassSnapshotSurface] enclosing this glass, if a
+  /// [SnapshotWidget] is currently rasterizing this subtree into a detached
+  /// offscreen image.
+  @protected
+  RenderGlassSnapshotSurface? enclosingSnapshotSurface() =>
+      enclosingSnapshotSurfaceOf(this);
+
+  /// Transform from this render object into its enclosing backdrop surface
+  /// (the root screen normally, or the active [RenderGlassSnapshotSurface]
+  /// when painting inside a [SnapshotWidget]).
+  @protected
+  Matrix4 screenSpaceTransform() => getTransformTo(enclosingSnapshotSurface());
+
   Rect? enclosingBackdropPassRect() {
+    final surface = enclosingSnapshotSurface();
     RenderObject? node = parent;
     bool passedThroughGlassShape = false;
-    while (node != null) {
+    while (node != null && !identical(node, surface)) {
       Rect? local;
       if (node is RenderBackdropFilter) {
         // Flutter's BackdropFilter opens a pass scoped to its own logical size.
@@ -178,11 +194,12 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
       }
       if (local != null) {
         final global = MatrixUtils.transformRect(
-          node.getTransformTo(null),
+          node.getTransformTo(surface),
           local,
         );
-        // Coverage never exceeds the root surface.
-        return global.intersect(Offset.zero & desiredMatteSize);
+        // Coverage never exceeds the enclosing surface.
+        final bounds = Offset.zero & (surface?.size ?? desiredMatteSize);
+        return global.intersect(bounds);
       }
       node = node.parent;
     }
@@ -509,9 +526,12 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
       // consecutive one is capped, since a shape that rebuilds on every paint
       // is animating and the matte is only on screen for one frame.
       //
-      // A single shape that rebuilds on consecutive paints skips the matte
-      // altogether: the render shader computes it in place.
-      if (!_rebuiltGeometryLastPaint ||
+      // A single shape that is already mounted and animating (e.g. tab bar
+      // lens starting a switch on frame 1) skips the synchronous toImageSync
+      // matte stall immediately; once it rests, one full-resolution matte is
+      // rasterized in place.
+      final animating = _geometryImage != null;
+      if (!animating ||
           !_useAnalyticGeometry(_shapesWithGeometry, boundingBox)) {
         _updateGeometrySync(
           _shapesWithGeometry,
@@ -665,7 +685,7 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   @protected
   void writeScreenUniforms() {
     writeScreenUniformsWith(
-      screenTransform: getTransformTo(null),
+      screenTransform: screenSpaceTransform(),
       passLogical: enclosingBackdropPassRect(),
     );
   }
@@ -705,8 +725,9 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
     // values (zero regression for top-level surfaces).
     // Impeller allocates offscreen-pass textures in whole physical pixels;
     // round out so our size matches the actual texture dimensions.
+    final surfaceSize = enclosingSnapshotSurface()?.size ?? desiredMatteSize;
     final passPhysical = passLogical == null
-        ? Offset.zero & (desiredMatteSize * dpr)
+        ? Offset.zero & (surfaceSize * dpr)
         : Rect.fromLTRB(
             (passLogical.left * dpr).floorToDouble(),
             (passLogical.top * dpr).floorToDouble(),

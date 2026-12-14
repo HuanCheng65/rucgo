@@ -1,6 +1,8 @@
 import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PredictiveBackEvent;
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassSnapshotSurface;
 
 import 'motion.dart';
 import '../debug/render_switches.dart';
@@ -38,8 +40,19 @@ class RucPageTransitionsBuilder extends PageTransitionsBuilder {
         child: _Dimmed(
           route: route,
           secondaryAnimation: secondaryAnimation,
+          // 快照包在横推里面：让位位移由外层带动，被盖住的那页本身拍成单张图，避免
+          // 转场期间底页的渐进模糊与液态玻璃每帧重拷整屏。
           child: _base.buildTransitions(
-              route, context, animation, secondaryAnimation, child),
+            route,
+            context,
+            animation,
+            secondaryAnimation,
+            _FrozenWhileCovered(
+              animation: secondaryAnimation,
+              allow: route.allowSnapshotting,
+              child: child,
+            ),
+          ),
         ),
       );
 }
@@ -112,6 +125,77 @@ class _DimmedState extends State<_Dimmed> {
       ],
     );
   }
+}
+
+/// 上面一页推进来、退出去（含返回手势）期间，把被盖住的这一页拍成单张图来移动或缩放，
+/// 动画停下后恢复活页。
+///
+/// 内部套一层 [GlassSnapshotSurface]：快照是在与外层位移动画无关的本地 `(0, 0)` 离屏层
+/// 里光栅化的，液态玻璃与渐进模糊在拍照时改以该层为坐标系原点，避免在 pop 起始偏移位置
+/// 拍照时玻璃错位。含平台视图（如 WebView）时按 [SnapshotMode.permissive] 自动退回活画。
+class _FrozenWhileCovered extends StatefulWidget {
+  const _FrozenWhileCovered({
+    required this.animation,
+    required this.allow,
+    required this.child,
+  });
+
+  final Animation<double> animation;
+  final bool allow;
+  final Widget child;
+
+  @override
+  State<_FrozenWhileCovered> createState() => _FrozenWhileCoveredState();
+}
+
+class _FrozenWhileCoveredState extends State<_FrozenWhileCovered> {
+  final _snapshot = SnapshotController();
+  bool _active = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.animation.addStatusListener(_onStatus);
+    _sync(widget.animation.status, rebuild: false);
+  }
+
+  @override
+  void didUpdateWidget(_FrozenWhileCovered old) {
+    super.didUpdateWidget(old);
+    if (old.animation != widget.animation) {
+      old.animation.removeStatusListener(_onStatus);
+      widget.animation.addStatusListener(_onStatus);
+    }
+    _sync(widget.animation.status, rebuild: false);
+  }
+
+  void _onStatus(AnimationStatus status) => _sync(status);
+
+  void _sync(AnimationStatus status, {bool rebuild = true}) {
+    final next = widget.allow && status.isAnimating;
+    if (next == _active) return;
+    _active = next;
+    _snapshot.allowSnapshotting = next;
+    if (rebuild && mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    widget.animation.removeStatusListener(_onStatus);
+    _snapshot.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SnapshotWidget(
+        controller: _snapshot,
+        mode: SnapshotMode.permissive,
+        autoresize: true,
+        child: GlassSnapshotSurface(
+          active: _active,
+          child: widget.child,
+        ),
+      );
 }
 
 /// 把系统的预测性返回手势接到 [route] 的转场进度上。
@@ -305,7 +389,13 @@ class RucRevealRoute<T> extends PageRoute<T> {
           ],
         );
       },
-      child: child,
+      child: child == null
+          ? null
+          : _FrozenWhileCovered(
+              animation: secondaryAnimation,
+              allow: allowSnapshotting,
+              child: child,
+            ),
     );
   }
 }

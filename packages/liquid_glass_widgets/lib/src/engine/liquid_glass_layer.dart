@@ -728,12 +728,12 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
   }
 
   @override
-  Matrix4 get matteTransform => resolveMatteTransform(getTransformTo(null));
+  Matrix4 get matteTransform => resolveMatteTransform(screenSpaceTransform());
 
   @override
   Offset get captureOriginInScreenSpace {
     if (_unscaledCaptureOrigin case final frozen?
-        when _hasScale(getTransformTo(null))) {
+        when _hasScale(screenSpaceTransform())) {
       return frozen;
     }
     return super.captureOriginInScreenSpace;
@@ -780,7 +780,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
         captureImage != null) {
       return false;
     }
-    final transform = layer?.currentTransform ?? getTransformTo(null);
+    final transform = layer?.currentTransform ?? screenSpaceTransform();
     final passRect = enclosingBackdropPassRect();
     // Painted this frame where it is now and in the same backdrop pass:
     // the layers are already current.
@@ -854,7 +854,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     if (!attached) return;
     // Refresh before the base paint reads matteTransform to build geometry.
     // This also records the resting baseline when geometry is not ready yet.
-    _updateScaleState(getTransformTo(null), super.captureOriginInScreenSpace);
+    _updateScaleState(screenSpaceTransform(), super.captureOriginInScreenSpace);
     super.paint(context, offset);
   }
 
@@ -867,7 +867,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
   ) {
     if (!attached) return;
     _paintOffset = offset;
-    _uniformsTransform = getTransformTo(null);
+    _uniformsTransform = screenSpaceTransform();
     _uniformsPassRect = enclosingBackdropPassRect();
     final shared = _resolveSharing();
 

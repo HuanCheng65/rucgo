@@ -10,9 +10,14 @@ import '../debug/render_switches.dart';
 import 'tokens.dart';
 
 /// 浮在页面底部、和底栏并排或替代底栏的玻璃件（助手圆钮、输入条）用的玻璃参数：与
-/// [GlassTabBar.bottom] 不传 settings 时解析出来的完全一样。
+/// [GlassTabBar.bottom] 解析出来的材质一致。
+///
+/// 在 `GlassBackdropGroup` 开启 `distinctFilters` 时，`frostWeight != 1` 会让每个
+/// 成员各自构造 `ImageFilter.compose(blur, ColorFilter)`，在 Impeller 上退化为多次
+/// 整屏过滤；保持 `frostWeight: 1` 让磨砂走原生裁剪的 `ImageFilter.blur`，完整保留
+/// 高画质折射、磨砂云雾、幻影与边缘高光。
 LiquidGlassSettings floatingGlassSettings(BuildContext context) {
-  final settings = resolveBarGlassSettings(context, null);
+  final settings = resolveBarGlassSettings(context, null).copyWith(frostWeight: 1.0);
   // 排查卡顿用：去掉磨砂里透出的幻影，量它在真机上的开销。
   return DebugRender.frostGhost.value ? settings : settings.copyWith(frostOpacity: 1);
 }

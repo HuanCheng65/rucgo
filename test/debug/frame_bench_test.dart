@@ -16,6 +16,16 @@ class _Driver implements ShellDriver {
   void selectTab(int index) => tab = index;
 
   @override
+  ScrollController? scrollController(int index) => null;
+
+  @override
+  Route<void> openSecondary() {
+    final route = MaterialPageRoute<void>(builder: (_) => const SizedBox());
+    navigator.push(route);
+    return route;
+  }
+
+  @override
   Route<void> openAssistant() {
     opened++;
     final route = MaterialPageRoute<void>(builder: (_) => const SizedBox());
@@ -36,12 +46,14 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
     await done;
-    expect(driver.opened, 4 * 5 * 2);
+    expect(driver.opened, 5 * 3 * 2);
     expect(driver.tab, 0);
     expect(DebugRender.frostGhost.value, isFalse);
     expect(DebugRender.blur.value, isTrue);
+    expect(FrameBench.instance.result, contains('【滚动页面】'));
+    expect(FrameBench.instance.result, contains('【二级页转场】'));
     expect(FrameBench.instance.result, contains('【开关助手】'));
-    expect(FrameBench.instance.result, contains('透镜标准'));
+    expect(FrameBench.instance.result, contains('关渐进模糊'));
     DebugRender.frostGhost.value = true;
   });
 }
