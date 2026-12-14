@@ -96,7 +96,7 @@ sealed class StepTopic {
       'route' => RouteTopic(s('to'), TravelMode.values.byName(s('mode')!)),
       'weather' => WeatherTopic(s('where')),
       'placeSave' => PlaceSaveTopic(s('label')),
-      'buildApp' => BuildAppTopic(s('name')),
+      'buildApp' => BuildAppTopic(s('name'), edit: b('edit')),
       'file' => FileTopic(FileAction.values.byName(s('action')!), s('what')),
       'spaces' => SpacesTopic(d('date')),
       'classrooms' => ClassroomsTopic(d('date')),
@@ -302,12 +302,15 @@ class WeatherTopic extends StepTopic {
 
 /// 交给写应用的模型做一个应用。
 class BuildAppTopic extends StepTopic {
-  const BuildAppTopic(this.name);
+  const BuildAppTopic(this.name, {this.edit = false});
 
   final String? name;
 
+  /// 改已装的应用，而不是做新的。
+  final bool edit;
+
   @override
-  Map<String, Object?> toJson() => {'k': 'buildApp', 'name': ?name};
+  Map<String, Object?> toJson() => {'k': 'buildApp', 'name': ?name, if (edit) 'edit': true};
 }
 
 /// 工作区里的文件：读、写、改，或跑一条命令。

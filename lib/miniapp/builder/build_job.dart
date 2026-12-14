@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../agent/tool.dart' show ToolArgumentError, ToolUnavailable;
 import '../../agent/tools/build_app.dart' show AppBuildStarter;
 import '../../capabilities/capability.dart';
 import '../../capabilities/registry.dart';
@@ -481,17 +482,29 @@ class BuildJobs {
   void forget(String project) => _jobs.remove(project)?.dispose();
 }
 
-/// Remi 的 build_app 用：开一个新制作，把要求当第一句话发出去，不等它做完。
+/// Remi 的 build_app 用：开一个制作（新的，或已装应用的），把要求发出去，不等它做完。
 class JobsStarter implements AppBuildStarter {
-  JobsStarter(this.jobs);
+  JobsStarter(this.jobs, {MiniAppManifest? Function(String id)? find}) : _find = find ?? UserApps.byId;
 
   final BuildJobs jobs;
+  final MiniAppManifest? Function(String id) _find;
 
   @override
   Future<String> start({required String request, required String name}) async {
     final job = await jobs.create(hint: name);
     unawaited(job.send(request));
     return job.projectName;
+  }
+
+  @override
+  Future<({String project, String name})> edit({required String app, required String request}) async {
+    final installed = _find(app);
+    final project = installed?.project ?? (throw ToolArgumentError('没有装着的应用「$app」：app 填 /apps 下的文件夹名'));
+    final job = await jobs.open(project);
+    // 正在做的那段不打断：要求发不进去，让用户在制作页里接着说。
+    if (job.running) throw ToolUnavailable('「${installed!.name}」正在制作中，请用户打开制作页接着说');
+    unawaited(job.send(request));
+    return (project: project, name: installed!.name);
   }
 }
 
