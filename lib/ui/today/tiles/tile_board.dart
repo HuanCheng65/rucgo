@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -13,6 +14,7 @@ import '../../../state/identity.dart';
 import '../../../state/tile_grid.dart';
 import '../../../state/today_tiles.dart';
 import '../../../state/usage_log.dart';
+import '../minute_clock.dart';
 import 'spring_positioned.dart';
 import 'stack_sheet.dart';
 import 'tile_options.dart';
@@ -120,7 +122,7 @@ class _Gesture {
 /// 停在同样大小的一块正中，描边画满要多久。画满再松手就是叠放。
 const _stackDelay = Duration(milliseconds: 400);
 
-class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProviderStateMixin {
+class _TileBoardState extends ConsumerState<TileBoard> with TickerProviderStateMixin {
   /// 叠放目标上那圈描边画到哪了。画满（[AnimationController.isCompleted]）时松手就叠。
   late final _ring = AnimationController(vsync: this, duration: _stackDelay)
     ..addStatusListener((status) {
@@ -133,8 +135,8 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
   /// 刚松手的那一块与手指当时的速度，只在松手后的那一帧用。
   Map<Key, Offset> _released = const {};
 
-  /// 拖到屏幕上下边缘时让页面跟着滚。
-  Timer? _scroller;
+  /// 拖到屏幕上下边缘时让页面跟着滚。与 VSync 对齐，高刷屏不抖动。
+  late final Ticker _scroller = createTicker((_) => _autoScroll());
   Offset? _pointer;
 
   double _cell = 0;
@@ -147,14 +149,20 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
   final _pinned = <String, ({String member, TileLevel level})>{};
 
   /// 每分钟重新算一次轻重：「十分钟后上课」这类随时间变，数据本身不变。
-  late final Timer _clock =
-      Timer.periodic(const Duration(minutes: 1), (_) => setState(() {}));
+  late final _clock = ForegroundMinuteClock(() {
+    if (mounted) setState(() {});
+  });
 
   @override
   void initState() {
     super.initState();
-    _clock;
     widget.drop?._board = this;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _clock.syncVisibility(context);
   }
 
   @override
@@ -178,8 +186,7 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
         ..preview = start
         ..lifted = true;
     });
-    _scroller?.cancel();
-    _scroller = Timer.periodic(const Duration(milliseconds: 16), (_) => _autoScroll());
+    if (!_scroller.isActive) _scroller.start();
   }
 
   void _incomingMove(Offset global, Offset grab) {
@@ -218,8 +225,7 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
   }
 
   void _stopIncoming() {
-    _scroller?.cancel();
-    _scroller = null;
+    _scroller.stop();
     _pointer = null;
     if (mounted) setState(() => _drag = null);
   }
@@ -234,8 +240,8 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
 
   @override
   void dispose() {
-    _clock.cancel();
-    _scroller?.cancel();
+    _clock.dispose();
+    _scroller.dispose();
     if (widget.drop?._board == this) widget.drop!._board = null;
     _ring.dispose();
     super.dispose();
@@ -261,7 +267,7 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
         ..lifted = editing;
     });
     _pointer = global;
-    _scroller = Timer.periodic(const Duration(milliseconds: 16), (_) => _autoScroll());
+    if (!_scroller.isActive) _scroller.start();
   }
 
   void _dragMove(Offset global) {
@@ -351,8 +357,7 @@ class _TileBoardState extends ConsumerState<TileBoard> with SingleTickerProvider
         ValueKey(drag.key): speed > most ? velocity * (most / speed) : velocity,
     };
     WidgetsBinding.instance.addPostFrameCallback((_) => _released = const {});
-    _scroller?.cancel();
-    _scroller = null;
+    _scroller.stop();
     _pointer = null;
     final drag = _drag;
     if (drag == null) return;

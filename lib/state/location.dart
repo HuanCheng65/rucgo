@@ -108,6 +108,18 @@ class DeviceLocation implements LocationSource {
     }
     if (_last case (final fix, final at) when DateTime.now().difference(at) < _fresh) return fix;
     if (!await Geolocator.isLocationServiceEnabled()) return const NoFix();
+    // 优先复用系统刚缓存过且足够精确的位置，避免重复拉起冷 GPS；精度标准与
+    // LocationAccuracy.high 一致，不降低定位精度。
+    try {
+      final cached = await Geolocator.getLastKnownPosition();
+      if (cached != null &&
+          DateTime.now().difference(cached.timestamp) < _fresh &&
+          cached.accuracy <= Located.preciseWithin) {
+        return _keep(cached);
+      }
+    } on Exception {
+      // 系统缓存读不到时照常走实时定位。
+    }
     try {
       final p = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 8)),

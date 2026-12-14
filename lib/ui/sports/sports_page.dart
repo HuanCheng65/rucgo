@@ -34,22 +34,39 @@ class _SportsPageState extends ConsumerState<SportsPage> {
   /// 人流是闸机实时计的，开着页面看一会儿就该变。
   static const _every = Duration(minutes: 5);
 
-  late final Timer _timer;
+  Timer? _timer;
   late final AppLifecycleListener _lifecycle;
 
   /// 这一次的数是什么时候取到的。
   DateTime? _updated;
 
+  void _startTimer() {
+    _timer?.cancel();
+    _timer = Timer.periodic(_every, (_) => ref.invalidate(venueTrafficProvider));
+  }
+
+  void _stopTimer() {
+    _timer?.cancel();
+    _timer = null;
+  }
+
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(_every, (_) => ref.invalidate(venueTrafficProvider));
-    _lifecycle = AppLifecycleListener(onResume: () => ref.invalidate(venueTrafficProvider));
+    _startTimer();
+    _lifecycle = AppLifecycleListener(
+      onHide: _stopTimer,
+      onPause: _stopTimer,
+      onResume: () {
+        _startTimer();
+        ref.invalidate(venueTrafficProvider);
+      },
+    );
   }
 
   @override
   void dispose() {
-    _timer.cancel();
+    _stopTimer();
     _lifecycle.dispose();
     super.dispose();
   }

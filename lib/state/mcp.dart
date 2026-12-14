@@ -148,9 +148,13 @@ class McpHub {
     _tools.remove(id);
   }
 
-  void dispose() {
+  /// 断开所有已建立的连接，但保留缓存的工具清单（下次调工具时按需重连），供应用退
+  /// 到后台时释放长连接与底层 socket。
+  void disconnectAll() {
     for (final id in [..._sessions.keys]) {
       _drop(id);
     }
   }
+
+  void dispose() => disconnectAll();
 }

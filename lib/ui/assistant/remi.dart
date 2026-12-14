@@ -74,10 +74,40 @@ class _RemiState extends State<Remi> with SingleTickerProviderStateMixin {
   /// 待命时等下一次眨眼或看向。
   Timer? _wake;
 
+  /// 应用退到后台或所在分支 TickerMode 关闭时暂停待命定时器，不空唤醒事件循环。
+  bool _foreground = true;
+  bool _visible = true;
+  late final AppLifecycleListener _lifecycle = AppLifecycleListener(
+    onHide: _onBackground,
+    onPause: _onBackground,
+    onShow: _onForeground,
+    onResume: _onForeground,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle;
+  }
+
+  void _onBackground() {
+    _foreground = false;
+    _wake?.cancel();
+    _wake = null;
+    if (_ticker.isActive) _ticker.stop();
+  }
+
+  void _onForeground() {
+    if (_foreground) return;
+    _foreground = true;
+    if (mounted) _run();
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _motion.reduced = Motion.reduced(context);
+    _visible = TickerMode.valuesOf(context).enabled;
     _run();
   }
 
@@ -93,6 +123,10 @@ class _RemiState extends State<Remi> with SingleTickerProviderStateMixin {
   void _run() {
     _wake?.cancel();
     _wake = null;
+    if (!_foreground || !_visible) {
+      if (_ticker.isActive) _ticker.stop();
+      return;
+    }
     if (_motion.moving) {
       if (!_ticker.isActive) {
         _last = Duration.zero;
@@ -103,6 +137,7 @@ class _RemiState extends State<Remi> with SingleTickerProviderStateMixin {
     if (_ticker.isActive) _ticker.stop();
     if (_motion.untilNext case final double wait) {
       _wake = Timer(Duration(microseconds: (wait * Duration.microsecondsPerSecond).ceil()), () {
+        if (!mounted || !_foreground || !_visible) return;
         // 停着的这段时间直接跳过去，到点时的样子与停下时一样。
         _motion.advance(wait);
         _run();
@@ -120,6 +155,7 @@ class _RemiState extends State<Remi> with SingleTickerProviderStateMixin {
   @override
   void dispose() {
     _wake?.cancel();
+    _lifecycle.dispose();
     _ticker.dispose();
     _motion.dispose();
     super.dispose();

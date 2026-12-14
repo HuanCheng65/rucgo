@@ -172,6 +172,13 @@ void main() {
       expect(port.notices, isEmpty);
     });
 
+    test('校园卡维护时段（SystemClosed）：跳过余额，继续取其余系统', () async {
+      final c = container(FakeNotifications(),
+          card: () => throw SystemClosed('维护中', Uri.parse('https://smartcard.ruc.edu.cn/closed')));
+      addTearDown(c.dispose);
+      expect(await refreshAll(c), RefreshOutcome.done);
+    });
+
     test('没见过的错照原样抛', () async {
       final c = container(FakeNotifications(), card: () => throw const FormatException('坏了'));
       addTearDown(c.dispose);

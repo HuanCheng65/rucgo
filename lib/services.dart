@@ -4,6 +4,8 @@
 /// 造法相同，只差两处：后台不碰 WebView，User-Agent 用前台存下的那一份。
 library;
 
+import 'dart:async';
+import 'dart:developer' as developer;
 import 'dart:io';
 import 'dart:ui';
 
@@ -112,9 +114,25 @@ class AppServices {
     required String userAgent,
     required bool webView,
   }) async {
-    final store = await SessionStore.open();
+    final supportDir = await getApplicationSupportDirectory();
+    final support = supportDir.path;
+    final storeFuture = SessionStore.open(base: supportDir);
+    final cachesFuture = Future.wait([
+      JsonCache.open('graduate', base: supportDir),
+      JsonCache.open('portal', base: supportDir),
+      JsonCache.open('smartcard', base: supportDir),
+      JsonCache.open('account', base: supportDir),
+      JsonCache.open('finance', base: supportDir),
+      JsonCache.open('undergraduate', base: supportDir),
+      JsonCache.open('sources', base: supportDir),
+    ]);
+    final notificationsFuture = LocalNotifications.open();
+
+    final store = await storeFuture;
+    final caches = await cachesFuture;
+    final notifications = await notificationsFuture;
+
     final http = RucHttp(jar: store.jar, userAgent: userAgent);
-    final support = (await getApplicationSupportDirectory()).path;
     final sessions = SessionManager(
       store: store,
       http: http,
@@ -125,19 +143,20 @@ class AppServices {
     final downloads = Downloads(http);
 
     // 落盘缓存只给课表与校历，门槛见 JsonCache。两个系统各存各的。
-    final graduateCache = await JsonCache.open('graduate');
-    final portalCache = await JsonCache.open('portal');
+    final graduateCache = caches[0];
+    final portalCache = caches[1];
     // 校园卡这一份不存接口返回，只存扫一扫与付款码轮询的收发记录。
-    final smartcardLocal = await JsonCache.open('smartcard');
-
+    final smartcardLocal = caches[2];
     // 账号记录（有哪些身份、各是什么层次）单独一个目录，换身份时不跟着校历一起清。
-    final accountCache = await JsonCache.open('account');
+    final accountCache = caches[3];
+    final financeCache = caches[4];
+    final undergraduateCache = caches[5];
+    final sourcesCache = caches[6];
     // 卡面照片单放一个目录，不进 JsonCache：它是图片，而且换身份、退出时要删掉。
     final photos = Directory('$support/card-photo');
 
     // 提醒的排程器同样在外面：换身份时界面重建，排好的闹钟由换身份那一步撤掉，
     // 不随界面丢。通知用的语言跟着设置走。
-    final notifications = await LocalNotifications.open();
     final reminders = ReminderScheduler(
       port: notifications,
       settings: ReminderSettings(preferences),
@@ -147,13 +166,9 @@ class AppServices {
       },
     );
 
-    // 对话记录一个进程只开一份：写入一条接一条，不交错。以前「使用记忆」记下的问答
-    // 存档迁进来；到期的删掉。后台只用任务对话，不动它。
+    // 对话记录一个进程只开一份：写入一条接一条，不交错。历史迁移与过期清理由
+    // [maintainChats] 在首帧之后做，不挡冷启动。后台只用任务对话，不动它。
     final chats = FileChatStore(Directory('$support/assistant/chats'));
-    if (webView) {
-      await migrateOldConversations(Directory('$support/assistant/conversations'), chats);
-      await pruneChats(chats, ChatHistorySettings.read(preferences).keep, now: DateTime.now());
-    }
 
     return AppServices._(
       preferences: preferences,
@@ -172,15 +187,31 @@ class AppServices {
       reserve: ReserveRepository(sessions),
       activities: ActivitiesRepository(sessions),
       // 缴费与发放存的是去掉了学号、银行卡号的回包，见 keepDisplayedFields。
-      finance: FinanceRepository(sessions, await JsonCache.open('finance')),
+      finance: FinanceRepository(sessions, financeCache),
       undergraduate: UndergraduateRepository(
-          sessions, await JsonCache.open('undergraduate'),
+          sessions, undergraduateCache,
           tintSlots: CoursePalette.count),
       notifications: notifications,
       reminders: reminders,
       calendar: CalendarSync(port: DeviceCalendarPort(), prefs: preferences),
-      snapshots: DiskSnapshots(await JsonCache.open('sources')),
+      snapshots: DiskSnapshots(sourcesCache),
     );
+  }
+
+  /// 首帧之后清理过期对话并迁入旧存档：不阻塞冷启动，失败只记日志不影响使用。
+  Future<void> maintainChats() async {
+    try {
+      await migrateOldConversations(Directory('$support/assistant/conversations'), chats);
+      await pruneChats(chats, ChatHistorySettings.read(preferences).keep, now: DateTime.now());
+    } on Object catch (error) {
+      developer.log('清理或迁移对话记录失败：$error', name: 'services');
+    }
+  }
+
+  /// 释放底层连接池与通知流（后台 Isolate 结束时调用，避免 keep-alive socket 残留）。
+  void dispose() {
+    sessions.http.close();
+    unawaited(notifications.dispose());
   }
 
   /// 填进 ProviderScope（前台）或 ProviderContainer（后台）的那些。

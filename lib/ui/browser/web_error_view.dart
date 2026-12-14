@@ -34,30 +34,72 @@ class WebErrorView extends StatefulWidget {
 }
 
 class _WebErrorViewState extends State<WebErrorView> {
+  static const _backoff = [
+    Duration(seconds: 3),
+    Duration(seconds: 6),
+    Duration(seconds: 12),
+    Duration(seconds: 15),
+  ];
+
   Timer? _watch;
+  late final AppLifecycleListener _lifecycle;
+  bool _foreground = true;
+  bool _probing = false;
+  int _attempts = 0;
 
   @override
   void initState() {
     super.initState();
-    if (widget.error.kind == WebErrorKind.offline) {
-      _watch = Timer.periodic(const Duration(seconds: 3), (_) => _probe());
-    }
+    _lifecycle = AppLifecycleListener(
+      onHide: _pause,
+      onPause: _pause,
+      onResume: _resume,
+    );
+    if (widget.error.kind == WebErrorKind.offline) _schedule();
+  }
+
+  void _pause() {
+    _foreground = false;
+    _watch?.cancel();
+    _watch = null;
+  }
+
+  void _resume() {
+    _foreground = true;
+    if (widget.error.kind != WebErrorKind.offline) return;
+    _attempts = 0;
+    unawaited(_probe());
+  }
+
+  void _schedule() {
+    _watch?.cancel();
+    if (!_foreground || !mounted || widget.error.kind != WebErrorKind.offline) return;
+    final delay = _backoff[_attempts.clamp(0, _backoff.length - 1)];
+    _watch = Timer(delay, _probe);
   }
 
   /// 能解析出这个网站的地址，就说明网络回来了。
   Future<void> _probe() async {
+    if (_probing || !_foreground || !mounted) return;
+    _probing = true;
     try {
       await InternetAddress.lookup(widget.tab.url.host);
     } on SocketException {
+      _probing = false;
+      _attempts++;
+      _schedule();
       return;
     }
+    _probing = false;
     _watch?.cancel();
+    _watch = null;
     if (mounted) widget.onRetry();
   }
 
   @override
   void dispose() {
     _watch?.cancel();
+    _lifecycle.dispose();
     super.dispose();
   }
 

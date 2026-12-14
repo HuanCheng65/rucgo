@@ -88,49 +88,79 @@ Future<RefreshOutcome> refreshAll(ProviderContainer c, {bool Function()? yieldTo
   final scheduler = c.read(reminderSchedulerProvider);
   try {
     final level = (await c.read(accountProvider.future)).current.level;
-    final steps = <Future<void> Function()>[
-      // 日程：上课提醒与课程小组件。
-      () => _fresh(c, scheduleOutlookProvider),
-      // 余额、电量：阈值提醒与校园卡小组件。
-      () => _fresh(c, cardAccountProvider),
-      () => _fresh(c, dormPowerProvider),
-      // 新成绩。本科成绩的凭据在 WebView 的本地存储里，后台取不到，只有研究生的。
-      if (level == StudyLevel.graduate) () => _grades(c),
-      // 办事大厅的申请：状态变了就告诉一声。
-      () => _applications(c),
-      // 考试安排：考试提醒。考试页平时不常开，只在那里取的话多半排不上。
-      //
-      // 只在前台取：教务的凭据在 WebView 的本地存储里，后台不碰 WebView，取不到（与
-      // 本科成绩同理）。研究生的考试不在本科教务里排，不取。
-      if (level == StudyLevel.undergraduate && c.read(sessionManagerProvider).webView)
+    // 按依赖与让出点分成若干批：批内互相独立的数据源并发拉取，缩短移动网络无线电与
+    // 后台 WakeLock 保持时长；每批前均询问 yieldTo，App 打开时立刻让给前台。
+    Future<void> runBatch(List<Future<void> Function()> batch) async {
+      if (batch.length == 1) {
+        await batch.single();
+        return;
+      }
+      // Future.wait 并发执行；若有异常，按第一个非并发包装的原始异常向外抛，保持
+      // SecondFactorRequired / SessionExpired / isOffline 判别语义不变。
+      final results = await Future.wait<Object?>([
+        for (final fn in batch) fn().then<Object?>((_) => null, onError: (Object e, StackTrace st) => (e, st)),
+      ]);
+      for (final r in results) {
+        if (r case (final Object error, final StackTrace stack)) {
+          Error.throwWithStackTrace(error, stack);
+        }
+      }
+    }
+
+    Future<void> allowClosed(Future<void> Function() fn) async {
+      try {
+        await fn();
+      } on SystemClosed {
+        // 校园卡每日维护时段暂停办理：不算异常，跳过这一项继续取其余系统。
+      }
+    }
+
+    final batches = <List<Future<void> Function()>>[
+      [
+        // 日程：上课提醒与课程小组件。
+        () => _fresh(c, scheduleOutlookProvider),
+      ],
+      [
+        // 余额、电量：阈值提醒与校园卡小组件。
+        () => allowClosed(() => _fresh(c, cardAccountProvider)),
+        () => allowClosed(() => _fresh(c, dormPowerProvider)),
+      ],
+      [
+        // 新成绩。本科成绩的凭据在 WebView 的本地存储里，后台取不到，只有研究生的。
+        if (level == StudyLevel.graduate) () => _grades(c),
+        // 办事大厅的申请：状态变了就告诉一声。
+        () => _applications(c),
+        // 预约：校友身份进不了预约系统（AccessDenied），那时没有预约可提醒。
         () async {
           try {
-            await _fresh(c, examsProvider);
-          } on SessionExpired catch (e) {
-            // 教务自己的登录态没了（门户还在，前面几步都取到了）：考试这次不更新，已排
-            // 的提醒留着，下次打开教务时会重新登录。不发「需要重新登录」：那条通知
-            // 点开去登录门户，帮不上教务。
-            if (e.system != undergraduateSystem) rethrow;
+            await _fresh(c, myReservationsProvider);
+          } on AccessDenied {
+            // 这个身份用不了预约，也就没有预约要提醒、要显示。
           }
         },
-      // 预约放在最后：校友身份进不了预约系统（AccessDenied），那时没有预约可提醒。
-      () async {
-        try {
-          await _fresh(c, myReservationsProvider);
-        } on AccessDenied {
-          // 这个身份用不了预约，也就没有预约要提醒、要显示。
-        }
-      },
-      // 报修：办结、退回时告诉一声。放在最后：它是新接的，形状还没在真机上见全，出错
-      // 不该连累前面那些已有的提醒。
-      () => _repairs(c),
-      // 自动任务：各自的检查、办理与通知。每个任务的失败由任务自己记（连续几次就告诉
-      // 用户），不连累这一遍。
-      () => runTaskBatch(c),
+      ],
+      [
+        // 考试安排：考试提醒。只在前台取（教务凭据在 WebView 本地存储里）。
+        if (level == StudyLevel.undergraduate && c.read(sessionManagerProvider).webView)
+          () async {
+            try {
+              await _fresh(c, examsProvider);
+            } on SessionExpired catch (e) {
+              if (e.system != undergraduateSystem) rethrow;
+            }
+          },
+        // 报修：办结、退回时告诉一声。
+        () => _repairs(c),
+      ],
+      [
+        // 自动任务：各自的检查、办理与通知。
+        () => runTaskBatch(c),
+      ],
     ];
-    for (final step in steps) {
+    for (final batch in batches) {
+      if (batch.isEmpty) continue;
       if (yieldTo?.call() ?? false) return RefreshOutcome.yielded;
-      await step();
+      await runBatch(batch);
     }
   } on SecondFactorRequired {
     await scheduler.noticeSignIn(secondFactor: true);

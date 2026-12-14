@@ -8,6 +8,7 @@
 library;
 
 import 'dart:async';
+import 'dart:developer' as developer;
 import 'dart:isolate';
 import 'dart:ui';
 
@@ -50,13 +51,16 @@ Future<void> scheduleBackgroundRefresh() async {
 ///
 /// WorkManager 的一次性任务不是精确闹钟：系统打盹（Doze）时会推到下一个维护窗口，
 /// 晚几分钟到十几分钟都可能。只通知的不走这里，提前排给系统的通知是准的。
-Future<void> scheduleTaskWake(DateTime at) => Workmanager().registerOneOffTask(
-      'task-wake',
-      _task,
-      initialDelay: at.difference(DateTime.now()),
-      constraints: Constraints(networkType: NetworkType.connected),
-      existingWorkPolicy: ExistingWorkPolicy.replace,
-    );
+Future<void> scheduleTaskWake(DateTime at) {
+  final raw = at.difference(DateTime.now());
+  return Workmanager().registerOneOffTask(
+    'task-wake',
+    _task,
+    initialDelay: raw.isNegative ? Duration.zero : raw,
+    constraints: Constraints(networkType: NetworkType.connected),
+    existingWorkPolicy: ExistingWorkPolicy.replace,
+  );
+}
 
 @pragma('vm:entry-point')
 void backgroundDispatcher() {
@@ -117,6 +121,7 @@ Future<RefreshOutcome> _run(SharedPreferencesWithCache preferences,
     rethrow;
   } finally {
     container.dispose();
+    services.dispose();
   }
 }
 
@@ -135,15 +140,21 @@ class ForegroundRefresh {
   /// 仍留在名册上，往上面发消息不报错、只是没人收。等不到回话就当界面不在。
   static const _answerWithin = Duration(seconds: 5);
 
+  /// 后台等待前台取数完成的最长时间：超过后放行 WorkManager，避免长时间占着任务槽。
+  static const _finishWithin = Duration(seconds: 90);
+
   static ForegroundRefresh start(ProviderContainer Function() container) {
     final port = ReceivePort();
     IsolateNameServer.removePortNameMapping(_foregroundPort);
     IsolateNameServer.registerPortWithName(port.sendPort, _foregroundPort);
+    // 订阅所有权移交给 ForegroundRefresh._sub，在 stop() 中取消。
+    // ignore: cancel_subscriptions
     final sub = port.listen((message) {
       if (message is! SendPort) throw ArgumentError('前台刷新收到了不认识的消息：$message');
-      // 先回话，后台好就此结束；取数在这边慢慢做。
+      // 两阶段回话：先立刻回 ack 表示前台活着并已接手（5 秒死端口检测），取数跑完
+      // 再回 done，让 WorkManager 在取数期间保持 WakeLock、避免后台缓存态被系统冻结。
       message.send(true);
-      unawaited(_refresh(container()));
+      unawaited(_refresh(container()).whenComplete(() => message.send(false)));
     });
     return ForegroundRefresh._(port, sub);
   }
@@ -154,9 +165,9 @@ class ForegroundRefresh {
       // 界面这一侧不让出：登记端口的正是自己，照后台的条件判断，第一步之前就会停下。
       final outcome = await refreshAll(container);
       await RefreshRecord(DateTime.now(), outcome).write(preferences);
-    } catch (e) {
+    } catch (e, st) {
       await RefreshRecord(DateTime.now(), RefreshOutcome.failed, '$e').write(preferences);
-      rethrow;
+      developer.log('前台接手后台刷新失败：$e', name: 'worker', error: e, stackTrace: st);
     }
   }
 
@@ -170,20 +181,29 @@ class ForegroundRefresh {
     _port.close();
   }
 
-  /// 后台这一侧：界面在就交过去，返回 true。
+  /// 后台这一侧：界面在就交过去，等它跑完再返回 true。
   static Future<bool> handOff() async {
     final foreground = IsolateNameServer.lookupPortByName(_foregroundPort);
     if (foreground == null) return false;
     final reply = ReceivePort();
+    final iter = StreamIterator<Object?>(reply);
     try {
       foreground.send(reply.sendPort);
-      await reply.first.timeout(_answerWithin);
+      final accepted = await iter.moveNext().timeout(_answerWithin);
+      if (!accepted) return false;
+      // 等前台把这次刷新跑完，期间由 WorkManager 保住 WakeLock。
+      try {
+        await iter.moveNext().timeout(_finishWithin);
+      } on TimeoutException {
+        // 已由前台接手；超时只释放 WorkManager，不重复执行后台取数。
+      }
       return true;
     } on TimeoutException {
       // 名册上是一个已经没人收的端口，见 [_answerWithin]。
       IsolateNameServer.removePortNameMapping(_foregroundPort);
       return false;
     } finally {
+      await iter.cancel();
       reply.close();
     }
   }

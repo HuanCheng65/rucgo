@@ -15,6 +15,7 @@ import '../../../state/today_settings.dart';
 import '../../../state/usage_log.dart';
 import '../../../systems/smartcard/smartcard.dart';
 import '../../settings/today_settings_page.dart';
+import '../minute_clock.dart';
 import '../suggestions.dart';
 import '../today_now.dart';
 import 'tile_contents.dart' show tileGap;
@@ -50,8 +51,10 @@ class SuggestionsTile extends ConsumerStatefulWidget {
 }
 
 class _SuggestionsTileState extends ConsumerState<SuggestionsTile> {
-  /// 时段随时间变（饭点、21 点以后）：每分钟重新算一次。
-  late final Timer _clock = Timer.periodic(const Duration(minutes: 1), (_) => setState(() {}));
+  /// 时段随时间变（饭点、21 点以后）：仅在前台可见时每分钟重新算一次。
+  late final _clock = ForegroundMinuteClock(() {
+    if (mounted) setState(() {});
+  });
 
   /// 上一次画出来的卡种。新露面的记一次「露面」：同一张卡一直在，不重复记。
   Set<SuggestionKind> _shown = const {};
@@ -59,10 +62,15 @@ class _SuggestionsTileState extends ConsumerState<SuggestionsTile> {
   /// 上一次算出来的卡。看不见时照它画。
   List<Suggestion>? _cards;
 
+  /// 上一次 _remember 看过的源对象引用，避免每分钟无变化时重复遍历当月流水。
+  Object? _rememberedUpcoming;
+  Object? _rememberedTrades;
+  Object? _rememberedCanteens;
+
   @override
-  void initState() {
-    super.initState();
-    _clock;
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _clock.syncVisibility(context);
   }
 
   /// 画完以后，把手上已有的东西记成几样小结论。只看已经建出来的源，不为此去取。
@@ -71,13 +79,19 @@ class _SuggestionsTileState extends ConsumerState<SuggestionsTile> {
     final now = ref.read(sourceClockProvider)();
     T? held<T>(FutureProvider<T> provider) => ref.read(provider.exists) ? ref.read(provider).value : null;
     // 为新活动查过活动列表：记下哪天查的、见过哪些活动。
-    if (held(upcomingActivitiesProvider) case final upcoming?) {
+    final upcoming = held(upcomingActivitiesProvider);
+    if (upcoming != null && !identical(upcoming, _rememberedUpcoming)) {
+      _rememberedUpcoming = upcoming;
       unawaited(rememberActivities(prefs, upcoming, now));
     }
     // 常去的食堂：手上有本月流水、又知道有哪些食堂时算一次。
     final trades = held(monthTradesProvider((thisMonth(), TradeKind.all)));
     final canteens = held(canteenCampusProvider(ref.read(todaySettingsProvider).campus))?.places;
-    if (trades != null && canteens != null) {
+    if (trades != null &&
+        canteens != null &&
+        (!identical(trades, _rememberedTrades) || !identical(canteens, _rememberedCanteens))) {
+      _rememberedTrades = trades;
+      _rememberedCanteens = canteens;
       final name = usualCanteen(trades, canteens);
       if (name != null && prefs.getString(UsageKeys.canteen) != name) {
         unawaited(prefs.setString(UsageKeys.canteen, name));
@@ -87,7 +101,7 @@ class _SuggestionsTileState extends ConsumerState<SuggestionsTile> {
 
   @override
   void dispose() {
-    _clock.cancel();
+    _clock.dispose();
     super.dispose();
   }
 
@@ -113,6 +127,7 @@ class _SuggestionsTileState extends ConsumerState<SuggestionsTile> {
       // 露面记在画完以后：建造途中不写别的 provider。
       if (fresh.isNotEmpty && ref.read(suggestionsSampleProvider) == null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
           for (final k in fresh) {
             unawaited(ref.read(usageLogProvider.notifier).add(UsageAction.show, k.name));
           }

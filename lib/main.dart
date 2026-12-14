@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:developer' as developer;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -22,16 +25,16 @@ import 'ui/welcome/app_entry.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // 内容铺到状态栏与导航条底下。安卓 15 起新版 targetSdk 强制如此，旧系统上这里
-  // 打开同样的效果；系统栏的图标颜色由各页面的 RucSystemBars 定。
-  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-
-  // 液态玻璃与渐进模糊的着色器先读进内存，免得第一帧闪白或卡一下。
-  await LiquidGlassWidgets.initialize();
-  await ProgressiveBlur.preload();
-
-  // 设置在第一帧之前读进内存：主题与语言一开始就是对的，不先按默认画一下再跳。
-  final preferences = await openPreferences();
+  // 液态玻璃、渐进模糊着色器与设置并行初始化：第一帧之前主题与语言就位、着色器
+  // 已在内存，同时缩短冷启动串行等待。
+  final preferencesFuture = openPreferences();
+  await Future.wait<void>([
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge),
+    LiquidGlassWidgets.initialize(),
+    ProgressiveBlur.preload(),
+    preferencesFuture,
+  ]);
+  final preferences = await preferencesFuture;
 
   // 字体不是 pub 包，它的许可证不会自动出现在「开源许可」里，要自己登记。
   LicenseRegistry.addLicense(() async* {
@@ -42,16 +45,18 @@ Future<void> main() async {
   // 原生请求沿用 WebView 的 User-Agent。部分校内系统与其前置的防护设备会把
   // 会话与 UA 松散绑定，登录用一个 UA、取数用另一个 UA 会得到无从解释的
   // 401。这一行消除该类问题。存一份给后台取数：后台不起 WebView，问不到它。
-  final userAgent = await InAppWebViewController.getDefaultUserAgent();
-  if (preferences.getString(SettingKeys.userAgent) != userAgent) {
+  //
+  // 已有缓存时先直接用缓存进首帧，避免冷启动阶段就提前拉起 Chromium WebView 引擎；
+  // 首次启动没缓存时仍同步取。
+  var userAgent = preferences.getString(SettingKeys.userAgent);
+  final hadCachedUa = userAgent != null && userAgent.isNotEmpty;
+  if (!hadCachedUa) {
+    userAgent = await InAppWebViewController.getDefaultUserAgent();
     await preferences.setString(SettingKeys.userAgent, userAgent);
   }
 
   final services = await AppServices.open(
       preferences: preferences, userAgent: userAgent, webView: true);
-
-  // 每两小时在后台取一次余额、电量、成绩与日程，见 background/worker.dart。
-  await scheduleBackgroundRefresh();
 
   // 仓库在外面只造一份：换身份时重建的是界面与 provider 的状态，仓库里该丢的东西
   // 由换身份那一步自己清掉（见 IdentitySwitch）。
@@ -77,6 +82,24 @@ Future<void> main() async {
       ),
     ),
   ));
+
+  // 非首帧必需的收尾工作延后到首帧之后：后台周期任务登记、过期对话清理、以及检查
+  // 系统 WebView 升级后 UA 有无变化。
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    unawaited(scheduleBackgroundRefresh().catchError((Object e) {
+      developer.log('登记后台刷新失败：$e', name: 'main');
+    }));
+    unawaited(services.maintainChats());
+    if (hadCachedUa) {
+      unawaited(InAppWebViewController.getDefaultUserAgent().then((fresh) async {
+        if (fresh.isNotEmpty && fresh != preferences.getString(SettingKeys.userAgent)) {
+          await preferences.setString(SettingKeys.userAgent, fresh);
+        }
+      }).catchError((Object e) {
+        developer.log('刷新默认 User-Agent 失败：$e', name: 'main');
+      }));
+    }
+  });
 }
 
 /// 两套主题各造一次。每次 build 都新造的话，主题扩展是新对象、[ThemeData] 判为不

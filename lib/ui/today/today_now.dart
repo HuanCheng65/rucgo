@@ -61,6 +61,7 @@ import '../repair/repair_detail_page.dart';
 import '../settings/today_settings_page.dart';
 import '../../systems/repair/repair.dart';
 import '../visitor/visitor_page.dart' show VisitorPage, visitorStatusText;
+import 'minute_clock.dart';
 import 'tiles/tile_contents.dart' show tileGap;
 import 'tiles/tile_levels.dart';
 import 'tiles/tile_options.dart';
@@ -401,18 +402,20 @@ class TodayNow extends ConsumerStatefulWidget {
 }
 
 class _TodayNowState extends ConsumerState<TodayNow> {
-  /// 「8 分钟后」随时间变，数据本身不变：每分钟重新算一次。
-  late final Timer _clock = Timer.periodic(const Duration(minutes: 1), (_) => setState(() {}));
+  /// 「8 分钟后」随时间变，数据本身不变：仅在前台可见时每分钟重新算一次。
+  late final _clock = ForegroundMinuteClock(() {
+    if (mounted) setState(() {});
+  });
 
   @override
-  void initState() {
-    super.initState();
-    _clock;
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _clock.syncVisibility(context);
   }
 
   @override
   void dispose() {
-    _clock.cancel();
+    _clock.dispose();
     super.dispose();
   }
 

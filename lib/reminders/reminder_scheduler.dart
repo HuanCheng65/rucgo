@@ -44,6 +44,10 @@ class ReminderScheduler {
   /// 一次，不会交错成两份都在或都不在。
   final _queues = <ReminderKind, Future<void>>{};
 
+  /// 上一次已成功排进系统的计划签名（按类）：重复取到同样数据时跳过全量撤旧重排，
+  /// 避免每次冷启动与后台刷新反复改写几十条系统精确闹钟。
+  final _plannedSignature = <ReminderKind, String>{};
+
   /// 登录后第一次取到日程、还没问过通知权限时为 true，由外壳弹一张面板来问。
   final permissionPromptDue = ValueNotifier<bool>(false);
 
@@ -90,18 +94,41 @@ class ReminderScheduler {
   ///
   /// 开着、但这次启动以来还没取到这一类的数据（改提前量时活动页还没打开过）：已排的
   /// 留着不动，下次取到时再按新的提前量重排。撤掉而排不上新的，等于把提醒丢了。
+  static String _signature(List<Reminder> items) => [
+        for (final r in items) '${r.id}|${r.at.millisecondsSinceEpoch}|${r.title}|${r.body}',
+      ].join('\n');
+
   Future<void> _replan(ReminderKind kind) => _serial(kind, () async {
         final plan = _latest[kind];
         final on = settings.isOn(kind);
         if (on && plan == null) return;
-        for (final id in await port.pendingIds()) {
-          if (kind.owns(id)) await port.cancel(id);
+        final pending = await port.pendingIds();
+        final owned = [for (final id in pending) if (kind.owns(id)) id];
+        if (!on) {
+          for (final id in owned) {
+            await port.cancel(id);
+          }
+          _plannedSignature.remove(kind);
+          return;
         }
-        if (!on) return;
         final l10n = _l10n;
-        for (final r in plan!(l10n, settings.lead(kind), _clock())) {
-          await port.schedule(_quiet(r, r.at), l10n);
+        final planned = [
+          for (final r in plan!(l10n, settings.lead(kind), _clock())) _quiet(r, r.at),
+        ];
+        final sig = _signature(planned);
+        final plannedIds = {for (final r in planned) r.id};
+        if (_plannedSignature[kind] == sig &&
+            owned.length == plannedIds.length &&
+            owned.every(plannedIds.contains)) {
+          return;
         }
+        for (final id in owned) {
+          await port.cancel(id);
+        }
+        for (final r in planned) {
+          await port.schedule(r, l10n);
+        }
+        _plannedSignature[kind] = sig;
       });
 
   Future<void> syncClasses(List<ScheduleDay> days, Map<String, String> courseNames) {
@@ -261,6 +288,7 @@ class ReminderScheduler {
   /// 换身份、退出：上一个人的课、预约、活动的提醒全部撤掉，阈值记录清掉。
   Future<void> forgetIdentity() async {
     _latest.clear();
+    _plannedSignature.clear();
     await Future.wait(_queues.values);
     await port.cancelAll();
     await settings.forgetIdentity();

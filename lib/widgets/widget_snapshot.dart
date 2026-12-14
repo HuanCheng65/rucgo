@@ -171,6 +171,10 @@ abstract final class WidgetSnapshot {
   /// 小组件过了多久写「更新于」，与原生侧 `STALE_AFTER_MS` 相同。
   static const staleAfter = Duration(hours: 3);
 
+  /// 上一次是否记下了「需要登录」：登录恢复时才需要顺带重绘其余几种小组件，平时只
+  /// 重绘数据变动的那一种，避免冷启动 4 个源各触发全部 4 种小组件重绘（16 次）。
+  static bool _signInMarked = true;
+
   static Future<void> _write(
     String key,
     Map<String, Object?> value,
@@ -179,16 +183,27 @@ abstract final class WidgetSnapshot {
   }) async {
     await _put(key, value);
     // 取到了数据，登录就是好的。
-    await _put(SnapshotKeys.signIn, null);
+    final clearedSignIn = _signInMarked;
+    if (clearedSignIn) {
+      await _put(SnapshotKeys.signIn, null);
+      _signInMarked = false;
+    }
     // 到了该写「更新于」的时候也要重画一次：后台停了（关了、被系统拦了）就没有人
-    // 再来叫它，数据旧了小组件也看不出来。
+    // 再来叫它，数据旧了小组件也看不出来。已经过去的时刻不再登记系统闹钟。
+    final now = DateTime.now();
+    final futureTimes = [
+      for (final t in redrawAt)
+        if (t.isAfter(now)) t,
+      now.add(staleAfter + const Duration(minutes: 1)),
+    ];
     await HomeWidget.scheduleWidgetUpdates(
-        [...redrawAt, DateTime.now().add(staleAfter + const Duration(minutes: 1))],
+        futureTimes,
         qualifiedAndroidName: kind.qualifiedAndroidName);
-    await _redraw(HomeWidgetKind.values);
+    await _redraw(clearedSignIn ? HomeWidgetKind.values : [kind]);
   }
 
   static Future<void> markSignInNeeded() async {
+    _signInMarked = true;
     await _put(SnapshotKeys.signIn, {'at': _ms(DateTime.now())});
     await _redraw(HomeWidgetKind.values);
   }
