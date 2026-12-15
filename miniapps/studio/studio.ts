@@ -15,7 +15,9 @@ export type HostCall =
   /** 用最新的草稿重开预览。 */
   | { op: 'open'; code: string }
   /** 操作预览：ui、tap、set、back、logs、store、call、shot。 */
-  | { op: 'dev'; name: string; args: string[] };
+  | { op: 'dev'; name: string; args: string[] }
+  /** 浏览器：open、back、snapshot、click、fill、press、source、eval、net、shot。 */
+  | { op: 'web'; name: string; args: string[] };
 
 export interface HostReply {
   /** 给模型看的文字。 */
@@ -39,6 +41,20 @@ const DEV: Record<string, string> = {
   shot: 'rucgo shot          截正在看的那一页的第一屏，图附在结果后面（花得多，排版、配色要看时再用）',
 };
 
+/** 浏览器的子命令与用法。 */
+const WEB: Record<string, string> = {
+  open: 'rucgo web open <网址>     在浏览器里打开网页（第一次用时开浏览器，这一轮做完就关）',
+  back: 'rucgo web back           后退一页',
+  snapshot: 'rucgo web snapshot [@编号|CSS 选择器]  页面上的文字、表格和能操作的元素（带编号 @e3）；给了编号或选择器只看那一块',
+  click: 'rucgo web click <@编号> [--accept]  点一下；弹出确认框时默认点取消，加 --accept 点确定',
+  fill: 'rucgo web fill <@编号> <文字>  在输入框里打字（替换原有内容）；下拉框写选项的字或值，勾选框写 on 或 off',
+  press: 'rucgo web press <按键> [--accept]  按一个键：Enter、Tab、Escape、Backspace、ArrowDown 等',
+  source: 'rucgo web source [@编号|CSS 选择器]  网页现在的 HTML；整页很长，重定向到文件再 grep',
+  eval: "rucgo web eval '<脚本>'   在页面里跑一段 JS，打印最后一个表达式的值（可以 await）",
+  net: 'rucgo web net [--all] [网址片段]  网页发过的请求（默认只列页面、XHR、fetch）；rucgo web net <n编号> 看请求与响应，rucgo web net <n编号> body 只输出响应正文',
+  shot: 'rucgo web shot           截浏览器现在这一屏，图附在结果后面',
+};
+
 type Host = (call: HostCall) => Promise<HostReply>;
 
 const RUN_HINT = '要试一段代码，写成 .ts 文件再 rucgo run <文件>（console.log 的输出会显示出来）；要算哈希或比文件用 diff。';
@@ -51,8 +67,8 @@ const MISSING: [string, string][] = [
   ['tsc', '类型检查用 rucgo check。'],
   ['md5sum', '比较两个文件用 diff。'],
   ['sleep', '不需要等：rucgo 和其他命令读到的都是此刻的文件。'],
-  ['curl', '不能上网，学校数据通过 SDK 的能力取。'],
-  ['wget', '不能上网，学校数据通过 SDK 的能力取。'],
+  ['curl', '没有 curl。要看网页和它发的请求用 rucgo web open <网址>、rucgo web net；应用里取数据用 SDK 的能力或 fetch。'],
+  ['wget', '没有 wget。要看网页和它发的请求用 rucgo web open <网址>、rucgo web net；应用里取数据用 SDK 的能力或 fetch。'],
 ];
 
 function formatProblems(problems: CompileProblem[]) {
@@ -181,6 +197,18 @@ export class Studio {
         }
         return failed ? fail(out) : ok(out);
       }
+      case 'web': {
+        const [name, ...more] = rest;
+        if (!name || name === 'help' || name === '--help' || name === '-h') {
+          return (name ? ok : (t: string) => fail(t, 2))(
+            ['看网页（学校系统、外部网站）长什么样、发了哪些请求，好照着写 fetch。只有一页，登录状态和 App 共用。', ...Object.values(WEB)].join('\n'),
+          );
+        }
+        if (!Object.hasOwn(WEB, name)) return fail(`rucgo web: 没有 ${name} 子命令，可用 ${Object.keys(WEB).join('、')}`, 2);
+        if (more[0] === '--help' || more[0] === '-h') return ok(WEB[name]);
+        const reply = await this.opts.host({ op: 'web', name, args: more });
+        return reply.ok ? ok(reply.text) : fail(reply.text);
+      }
       case undefined:
       case 'help':
       case '--help':
@@ -193,10 +221,12 @@ export class Studio {
             '操作预览（用户在制作页的预览里看着同一个应用；能力只读，写操作会被拦下）：',
             'rucgo open          用最新代码重开预览，从首页开始，存储保留',
             ...Object.values(DEV),
+            '',
+            'rucgo web ...       浏览器：看网页、点、填，看网页发的请求（rucgo web help 看全部）',
           ].join('\n'),
         );
       default: {
-        if (!Object.hasOwn(DEV, sub)) return fail(`rucgo: 没有 ${sub} 子命令，可用 check、run、test、open、${Object.keys(DEV).join('、')}`, 2);
+        if (!Object.hasOwn(DEV, sub)) return fail(`rucgo: 没有 ${sub} 子命令，可用 check、run、test、open、web、${Object.keys(DEV).join('、')}`, 2);
         if (rest[0] === '--help' || rest[0] === '-h') return ok(DEV[sub]);
         const reply = await this.opts.host({ op: 'dev', name: sub, args: rest });
         const text = reply.draft === false ? reply.text : mapPositions(reply.text, this.lines);

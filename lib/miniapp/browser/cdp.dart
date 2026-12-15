@@ -80,8 +80,16 @@ class Cdp {
   }
 }
 
-/// 连着一个页面：发命令、收事件。
-class CdpSession {
+/// 连着一个页面：发命令、收事件。测试里换成假的。
+abstract interface class CdpConnection {
+  Stream<CdpEvent> get events;
+  bool get closed;
+  Future<Map<String, dynamic>> send(String method, [Map<String, Object?> params]);
+  Future<void> close();
+}
+
+/// 经本地套接字连着的那一个。
+class CdpSession implements CdpConnection {
   CdpSession._(this._socket, this._client) {
     _socket.listen(_onMessage, onDone: _onDone, onError: (Object _) => _onDone());
   }
@@ -93,11 +101,14 @@ class CdpSession {
   var _next = 0;
   var _closed = false;
 
+  @override
   Stream<CdpEvent> get events => _events.stream;
 
+  @override
   bool get closed => _closed;
 
   /// 发一条命令，等它的结果。
+  @override
   Future<Map<String, dynamic>> send(String method, [Map<String, Object?> params = const {}]) {
     if (_closed) return Future.error(CdpError(method, '连接已断开'));
     final id = ++_next;
@@ -134,6 +145,7 @@ class CdpSession {
     _client.close();
   }
 
+  @override
   Future<void> close() async {
     await _socket.close();
     _onDone();

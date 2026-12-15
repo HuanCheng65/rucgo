@@ -7,6 +7,7 @@ library;
 import 'dart:async';
 
 import '../../workspace/workspace.dart';
+import '../browser/web_devtool.dart';
 import '../engine.dart';
 import 'devtool.dart';
 import 'outline.dart';
@@ -26,6 +27,9 @@ class MiniStudio {
   /// 预览的调试命令（rucgo open、ui、tap …）。制作页那边接上；没接时这些命令说用不了。
   /// 接上后 rucgo check 通过也会用新代码重开预览。
   MiniDevtool? devtool;
+
+  /// 浏览器命令（rucgo web …）。制作页那边接上；没接时说用不了。
+  WebDevtool? web;
 
   /// [shell] 是 assets/miniapp/shell.js，[runtime] 是 assets/miniapp/runtime.js。
   /// [app] 挂在 /app（手机上是草稿文件夹，测试里可以是内存）；[sdk] 挂在 /sdk、[docs] 挂在 /docs，
@@ -80,6 +84,7 @@ class MiniStudio {
         'open' => await _dev(() => devtool!.reopen(call['code']! as String)),
         'dev' => await _dev(
             () => devtool!.run(call['name']! as String, (call['args'] as List<Object?>? ?? const []).cast<String>())),
+        'web' => await _web(call['name']! as String, (call['args'] as List<Object?>? ?? const []).cast<String>()),
         final op => {'ok': false, 'text': '宿主不认识 $op'},
       };
 
@@ -88,6 +93,13 @@ class MiniStudio {
     final r = await run();
     // 预览跑的不是最新草稿时，报错里的行号对不上草稿，不换算。
     return {'ok': r.ok, 'text': r.text, 'draft': devtool!.preview.draft};
+  }
+
+  Future<Map<String, Object?>> _web(String name, List<String> args) async {
+    final web = this.web;
+    if (web == null) return {'ok': false, 'text': '这里没有浏览器，rucgo web 用不了'};
+    final r = await web.run(name, args);
+    return {'ok': r.ok, 'text': r.text};
   }
 
   /// 类型检查与试画首页同时跑：起一份引擎挂载、等能力调用都回来，交回类型错误、声明、

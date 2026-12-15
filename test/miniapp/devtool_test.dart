@@ -127,6 +127,19 @@ void main() {
     expect(preview.bundle, isNull);
   });
 
+  test('rucgo web：帮助在外壳里，其余交给宿主；没接浏览器时说清楚', () async {
+    final (studio, _, _) = await open();
+    final help = await studio.exec('rucgo web help');
+    expect(help.exitCode, 0);
+    expect(help.stdout, contains('rucgo web open <网址>'));
+    expect(help.stdout, contains('rucgo web net'));
+    expect((await studio.exec('rucgo web nope')).stderr, contains('没有 nope 子命令'));
+    final none = await studio.exec('rucgo web open https://jw.ruc.edu.cn');
+    expect(none.exitCode, isNot(0));
+    expect(none.stderr, contains('这里没有浏览器'));
+    expect((await studio.exec('rucgo help')).stdout, contains('rucgo web'));
+  });
+
   test('点、设值、退回、日志、存储：都作用在预览里的同一个应用上', () async {
     final (studio, preview, _) = await open();
     final opened = await studio.exec('rucgo open');
