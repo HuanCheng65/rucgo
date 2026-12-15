@@ -217,7 +217,7 @@ class MiniAppForeground {
     try {
       await run;
     } finally {
-      if (runningInBackground[app.id] == run) runningInBackground.remove(app.id);
+      if (runningInBackground[app.id] == run) unawaited(runningInBackground.remove(app.id));
     }
   }
 

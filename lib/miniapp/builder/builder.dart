@@ -124,25 +124,25 @@ String capabilityDocs(CapabilityRegistry registry, {Iterable<String> apps = cons
     '用全局的 fetch（与浏览器相同，类型见 /sdk/web.d.ts）。用到的每个主机都要在 scopes 里声明，跳转途中经过的也算：',
     '',
     '- `net:<主机>`：匿名访问，如 net:api.example.com；net:*.example.com 是它的各个子域名（不含 example.com 本身）。',
-    '- `school:<主机>`：以用户的身份访问学校系统，只能是 ruc.edu.cn 下的具体主机，如 school:jw.ruc.edu.cn。'
-        '统一身份认证、微人大、WebVPN 的登录由 App 代走，过期自动重新登录；这几个登录地址本身不能声明。',
+    ('- `school:<主机>`：以用户的身份访问学校系统，只能是 ruc.edu.cn 下的具体主机，如 school:jw.ruc.edu.cn。'
+        '统一身份认证、微人大、WebVPN 的登录由 App 代走，过期自动重新登录；这几个登录地址本身不能声明。'),
     '',
-    '用户在添加应用时会看到这些主机。失败时 e.code 是 denied（没声明）、not_signed_in（用户没登录）、'
-        'needs_verification（要用户去 App 里做二次验证）；连不上是 TypeError。',
+    ('用户在添加应用时会看到这些主机。失败时 e.code 是 denied（没声明）、not_signed_in（用户没登录）、'
+        'needs_verification（要用户去 App 里做二次验证）；连不上是 TypeError。'),
     '',
     '## 解析网页（DOMParser）',
     '',
-    '`new DOMParser().parseFromString(html, \'text/html\')` 得到只读的文档，querySelector、textContent、'
+    ('`new DOMParser().parseFromString(html, \'text/html\')` 得到只读的文档，querySelector、textContent、'
         'getAttribute、closest、表格的 rows/cells、select 的 value 与浏览器相同。选择器支持 :not、:is、:has、'
         ':nth-child(An+B of S)，不支持的写法报 SyntaxError。不能修改文档；innerText 按标签猜换行，不看样式；'
         'a.href 是属性原文，完整地址用 `new URL(a.getAttribute(\'href\'), res.url)`。'
-        '提交表单时 `new FormData(form)` 会带上隐藏字段（如 __VIEWSTATE），规则与浏览器相同。',
+        '提交表单时 `new FormData(form)` 会带上隐藏字段（如 __VIEWSTATE），规则与浏览器相同。'),
     '',
     if (apps.isNotEmpty) ...[
       '## 别的应用',
       '',
-      '这些已安装的应用有对外接口，可以 `import { 名字 } from \'app:<应用编号>\'`，权限写 `app:<应用编号>`。'
-          '各自导出了什么见 /sdk/apps.d.ts。',
+      ('这些已安装的应用有对外接口，可以 `import { 名字 } from \'app:<应用编号>\'`，权限写 `app:<应用编号>`。'
+          '各自导出了什么见 /sdk/apps.d.ts。'),
       '',
       for (final id in [...apps]..sort()) '- app:$id',
       '',

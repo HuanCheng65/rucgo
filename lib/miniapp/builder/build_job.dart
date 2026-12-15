@@ -404,7 +404,7 @@ class BuildJob extends ChangeNotifier {
   @override
   void dispose() {
     _stop?.complete();
-    unawaited(web.close());
+    unawaited(web.dispose());
     preview.dispose();
     _builder?.dispose();
     super.dispose();

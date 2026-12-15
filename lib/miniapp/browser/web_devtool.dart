@@ -97,6 +97,13 @@ class WebDevtool {
     }
   }
 
+  /// 不再用了（制作结束）：关掉浏览器，也不再听它崩没崩。
+  Future<void> dispose() async {
+    await _goneSub?.cancel();
+    _goneSub = null;
+    await close();
+  }
+
   /// 关掉浏览器（这一轮做完时）。
   Future<void> close() async {
     final p = _page;

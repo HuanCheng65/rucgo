@@ -277,7 +277,7 @@ class NetFetcher {
       }
     } finally {
       if (chain != null) {
-        _chains.remove(chainKey);
+        unawaited(_chains.remove(chainKey));
         chain.complete();
       }
     }

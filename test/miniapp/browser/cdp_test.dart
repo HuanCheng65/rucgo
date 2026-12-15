@@ -16,6 +16,8 @@ Future<(Cdp, HttpServer)> _fake(FutureOr<void> Function(WebSocket ws, Map<String
       ]));
       await request.response.close();
     } else if (request.uri.path == '/devtools/page/A1') {
+      // 连接由客户端那头关。
+      // ignore: close_sinks
       final ws = await WebSocketTransformer.upgrade(request);
       ws.listen((data) => onCommand(ws, jsonDecode(data as String) as Map<String, dynamic>));
     } else {

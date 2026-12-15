@@ -75,6 +75,8 @@ class Cdp {
   /// 连上一个页面。
   Future<CdpSession> attach(CdpTarget target) async {
     final client = _client();
+    // 交给 CdpSession，由它的 close 关。
+    // ignore: close_sinks
     final socket = await WebSocket.connect('ws://localhost/devtools/page/${target.id}', customClient: client);
     return CdpSession._(socket, client);
   }
