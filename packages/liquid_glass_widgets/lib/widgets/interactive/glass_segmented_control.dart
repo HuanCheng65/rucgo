@@ -7,6 +7,7 @@ import '../../theme/glass_theme.dart';
 import '../../theme/glass_theme_helpers.dart';
 import '../../types/glass_quality.dart';
 import '../../utils/indicator_jelly.dart';
+import '../../utils/indicator_lens.dart';
 import '../../types/glass_style.dart';
 import '../shared/adaptive_liquid_glass_layer.dart';
 import '../surfaces/shared/tab_bar_types.dart' show MaskingQuality;
@@ -202,6 +203,7 @@ class GlassSegmentedControl extends StatefulWidget {
     this.indicatorSettings,
     this.indicatorPinchStrength = 0.4,
     this.indicatorJelly,
+    this.indicatorLens,
     this.indicatorExpansion =
         const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
     this.settings,
@@ -227,6 +229,7 @@ class GlassSegmentedControl extends StatefulWidget {
     this.maskingQuality = MaskingQuality.high,
     this.dividerSettings,
     this.indicatorShadow,
+    this.enabled = true,
   })  : assert(
           segments.length >= 2,
           'GlassSegmentedControl requires at least 2 segments',
@@ -276,6 +279,7 @@ class GlassSegmentedControl extends StatefulWidget {
     this.indicatorColor,
     this.indicatorSettings,
     this.indicatorPinchStrength = 0.4,
+    this.indicatorLens,
     this.indicatorExpansion =
         const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
     this.settings,
@@ -294,6 +298,7 @@ class GlassSegmentedControl extends StatefulWidget {
     this.maskingQuality = MaskingQuality.high,
     this.dividerSettings,
     this.indicatorShadow,
+    this.enabled = true,
   })  : isScrollable = true,
         indicatorJelly = null,
         direction = Axis.horizontal,
@@ -467,6 +472,17 @@ class GlassSegmentedControl extends StatefulWidget {
   /// [Axis.vertical] or on [GlassSegmentedControl.scrollable].
   final IndicatorJellyPhysics? indicatorJelly;
 
+  /// Optics of the lifted native lens: how it bends the selected content and
+  /// backdrop under it (see [IndicatorLensOptics]).
+  ///
+  /// Defaults to [IndicatorLensOptics.segmentedControl], calibrated against
+  /// native iOS 27 `UISegmentedControl`. Runs on Impeller at
+  /// [GlassQuality.premium] (and when [maskingQuality] is
+  /// [MaskingQuality.high] in scrollable mode); elsewhere, or with
+  /// [IndicatorLensOptics.disabled], the indicator keeps its single-pass
+  /// refraction.
+  final IndicatorLensOptics? indicatorLens;
+
   /// Expansion padding applied to the active indicator pill during interaction.
   ///
   /// The pill grows by this amount beyond its segment boundary as the user drags,
@@ -601,6 +617,13 @@ class GlassSegmentedControl extends StatefulWidget {
   /// Optional box shadows on the pill indicator. Scrollable mode only.
   final List<BoxShadow>? indicatorShadow;
 
+  /// Whether the control responds to taps, drags, and keyboard activation.
+  ///
+  /// When `false`, interaction is blocked across all segments and the control
+  /// renders at 50% opacity (matching native disabled `UISegmentedControl`).
+  /// Defaults to `true`.
+  final bool enabled;
+
   @override
   State<GlassSegmentedControl> createState() => _GlassSegmentedControlState();
 }
@@ -688,23 +711,28 @@ class _GlassSegmentedControlState extends State<GlassSegmentedControl> {
           indicatorBorderRadius: widget.indicatorBorderRadius,
           indicatorSettings: widget.indicatorSettings,
           indicatorPinchStrength: widget.indicatorPinchStrength,
+          indicatorLens: widget.indicatorLens,
           indicatorExpansion: widget.indicatorExpansion,
           backgroundKey: widget.backgroundKey,
           maskingQuality: widget.maskingQuality,
           dividerSettings: widget.dividerSettings,
           indicatorShadow: widget.indicatorShadow,
           tabBarBorderRadius: borderRadius,
+          enabled: widget.enabled,
         ),
       );
+
+      final effectiveContent =
+          widget.enabled ? content : Opacity(opacity: 0.5, child: content);
 
       if (widget.useOwnLayer) {
         return AdaptiveLiquidGlassLayer(
           settings: effectiveSettings,
           quality: effectiveQuality,
-          child: content,
+          child: effectiveContent,
         );
       }
-      return content;
+      return effectiveContent;
     }
 
     // ── Fixed mode: equal-width SegmentedControlContent ───────────────────────
@@ -742,6 +770,7 @@ class _GlassSegmentedControlState extends State<GlassSegmentedControl> {
             indicatorSettings: widget.indicatorSettings,
             indicatorPinchStrength: widget.indicatorPinchStrength,
             indicatorJelly: widget.indicatorJelly,
+            indicatorLens: widget.indicatorLens,
             indicatorExpansion: widget.indicatorExpansion,
             borderRadius: widget.borderRadius,
             indicatorBorderRadius: widget.indicatorBorderRadius,
@@ -750,18 +779,22 @@ class _GlassSegmentedControlState extends State<GlassSegmentedControl> {
             interactionBehavior: widget.interactionBehavior,
             glowColor: widget.glowColor,
             glowRadius: widget.glowRadius,
+            enabled: widget.enabled,
           ),
         ),
       ),
     );
 
+    final effectiveControl =
+        widget.enabled ? control : Opacity(opacity: 0.5, child: control);
+
     if (widget.useOwnLayer) {
       return AdaptiveLiquidGlassLayer(
         settings: effectiveSettings,
         quality: effectiveQuality,
-        child: control,
+        child: effectiveControl,
       );
     }
-    return control;
+    return effectiveControl;
   }
 }

@@ -2,18 +2,16 @@ import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
 
-import '../../src/renderer/glass_backdrop_group.dart';
 import '../../src/renderer/liquid_glass_renderer.dart';
 import '../../src/widgets/surfaces/app_bar_scroll_under_surface.dart';
+import '../../src/widgets/surfaces/large_title_handover.dart';
 import '../../src/widgets/surfaces/status_bar_row.dart';
 import '../../src/widgets/surfaces/vertical_bar_title_row.dart';
 import '../../theme/glass_theme.dart' show GlassTheme;
 import '../../theme/glass_theme_data.dart';
-import '../../types/glass_quality.dart';
 import '../../types/glass_style.dart';
 import '../interactive/glass_button.dart';
 import '../shared/glass_accessibility_scope.dart';
-import '../shared/glass_isolation_scope.dart';
 import 'glass_bar_item.dart';
 import 'glass_large_title.dart' show GlassLargeTitleController;
 import 'glass_navigation_shell.dart';
@@ -187,7 +185,8 @@ class GlassAppBar extends StatelessWidget
         pinnedBackButton = true,
         pinnedLeadingItemsSupplementBackButton = false,
         onBack = null,
-        buttonSize = null;
+        buttonSize = null,
+        routeTitle = null;
 
   /// Creates a glass app bar whose chrome pins above the [Navigator].
   ///
@@ -220,6 +219,7 @@ class GlassAppBar extends StatelessWidget
     bool backButton = true,
     bool leadingItemsSupplementBackButton = false,
     this.onBack,
+    this.routeTitle,
     this.buttonSize,
     this.centerTitle = true,
     // Whitelisted: Structural transparent default, not a Material colour.
@@ -259,6 +259,15 @@ class GlassAppBar extends StatelessWidget
 
   /// The primary content of the app bar, typically a [Text] widget.
   final Widget? title;
+
+  /// Plain-text title of this route for the back-button navigation history
+  /// menu of subsequent routes pushed above it.
+  ///
+  /// Only used by [GlassAppBar.pinned]. When null, [GlassAppBar.pinned]
+  /// automatically extracts text from a [Text] or [RichText] [title] widget,
+  /// and otherwise falls back to [GlassNavigationTitleScope]
+  /// (`.navigationTitle(...)`) or `CupertinoPageRoute.title`.
+  final String? routeTitle;
 
   /// A widget to display before the title, typically a back button.
   final Widget? leading;
@@ -483,6 +492,10 @@ class GlassAppBar extends StatelessWidget
   /// [ListenableBuilder] that fades it **in** as [GlassLargeTitle]
   /// (the large title in the scroll view) fades **out**.
   ///
+  /// Screen readers find one title at a time: the large title until the bar
+  /// title starts to fade in, halfway through the collapse, and the bar title
+  /// from then on. Both are level-1 headings.
+  ///
   /// This replicates iOS 26's `UINavigationBar.prefersLargeTitles` collapse
   /// behaviour with zero boilerplate. See [GlassLargeTitle] and
   /// [GlassLargeTitleController] for full usage.
@@ -513,6 +526,7 @@ class GlassAppBar extends StatelessWidget
         leadingItemsSupplementBackButton:
             pinnedLeadingItemsSupplementBackButton,
         onBack: onBack,
+        routeTitle: routeTitle ?? _extractPlainTitle(title),
         buttonSize: buttonSize,
         toolbarHeight: _effectiveToolbarHeight,
         buttonSettings: buttonSettings,
@@ -522,6 +536,19 @@ class GlassAppBar extends StatelessWidget
       );
     }
     return _buildBar(context);
+  }
+
+  static String? _extractPlainTitle(Widget? titleWidget) {
+    if (titleWidget is Text) {
+      final text = titleWidget.data ?? titleWidget.textSpan?.toPlainText();
+      final trimmed = text?.trim();
+      return (trimmed != null && trimmed.isNotEmpty) ? trimmed : null;
+    }
+    if (titleWidget is RichText) {
+      final trimmed = titleWidget.text.toPlainText().trim();
+      return trimmed.isNotEmpty ? trimmed : null;
+    }
+    return null;
   }
 
   /// Builds the bar itself.
@@ -632,22 +659,6 @@ class GlassAppBar extends StatelessWidget
       );
     }
 
-    // Isolate the app bar so that when used in a regular Flutter Scaffold,
-    // its glass buttons don't join the page-level blend group (which sits
-    // behind the scrolling body), ensuring correct Z-order painting.
-    // Premium is the default hint — individual buttons can still override
-    // with quality: GlassQuality.standard, and GlassAdaptiveScope will
-    // cap to the device ceiling regardless.
-    final Widget barChrome = GlassIsolationScope(
-      isolated: true,
-      defaultQuality: GlassQuality.premium,
-      child: GlassBackdropGroup(
-        enabled: groupBackdrop,
-        joinEnclosing: true,
-        child: content,
-      ),
-    );
-
     final bool usesFullBlur = resolveGlassAppBarUsesFullBlur(
       surfaceStyle: surfaceStyle,
       backgroundColor: backgroundColor,
@@ -657,32 +668,24 @@ class GlassAppBar extends StatelessWidget
           GlassScaffoldTopEdgePolicy.suppressesAutomaticFullBlurOf(context),
     );
 
-    // Paint the iOS 27 scroll-under blurred surface as a sibling behind
-    // `barChrome` (and outside its `GlassBackdropGroup`) so both in-route and
-    // hoisted pinned Liquid Glass buttons sit above and refract the blurred
-    // bar cleanly without nesting glass inside BackdropFilter. Keeping the
-    // `Stack` + keyed `barChrome` stable ensures live `GlassStyle` toggles or
-    // iPhone Duo posture changes never remount `barChrome` or `bottom`.
-    return Stack(
-      fit: StackFit.passthrough,
-      children: [
-        if (usesFullBlur)
-          Positioned.fill(
-            key: const ValueKey('glass_app_bar_scroll_under_surface'),
-            child: GlassAppBarScrollUnderSurface(
-              automaticVisibility: automaticSurfaceVisibility,
-              appearanceExtent: surfaceAppearanceExtent,
-              blurSigma: backdropBlurSigma,
-              tint: backdropTint,
-              bottomBorder: bottomBorder,
-              notificationPredicate: notificationPredicate,
-            ),
-          ),
-        KeyedSubtree(
-          key: const ValueKey('glass_app_bar_chrome'),
-          child: barChrome,
-        ),
-      ],
+    // Coordinate the optional iOS 27 scroll-under blurred surface with the
+    // bar's GlassBackdropGroup and scoped Pass-1 hoisting: at scroll offset 0
+    // (or non-fullBlur styles) bar buttons join an enclosing GlassScaffold
+    // group and hoist into its single 2-copy slot; once the scroll-under blur
+    // becomes visible (or when standalone), GlassAppBar isolates into its own
+    // local hoisted GlassBackdropGroup above the blurred surface so buttons
+    // sample the live blur AND still share 1 Pass-1 + 1 Pass-2 copy.
+    return GlassAppBarBackdropHost(
+      usesFullBlur: usesFullBlur,
+      automaticSurfaceVisibility: automaticSurfaceVisibility,
+      surfaceAppearanceExtent: surfaceAppearanceExtent,
+      backdropBlurSigma: backdropBlurSigma,
+      backdropTint: backdropTint,
+      bottomBorder: bottomBorder,
+      notificationPredicate: notificationPredicate,
+      groupBackdrop: groupBackdrop,
+      hasOpaqueBackground: backgroundColor.a > 0,
+      content: content,
     );
   }
 
@@ -721,7 +724,9 @@ class GlassAppBar extends StatelessWidget
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         textAlign: TextAlign.center,
-        child: Semantics(header: true, child: resolvedTitle),
+        // A level-1 heading: iOS reads the header trait from `headingLevel`
+        // only, and macOS and Android from `header`.
+        child: Semantics(header: true, headingLevel: 1, child: resolvedTitle),
       );
     }
 
@@ -758,7 +763,11 @@ class GlassAppBar extends StatelessWidget
         // collapse, then fades in with ease-out over the second half.
         // This matches UIKit's two-phase crossfade where the bar title only
         // appears once the large title is mostly gone.
-        final barProgress = ((progress - 0.5) / 0.5).clamp(0.0, 1.0);
+        // At zero opacity the title is out of the semantics tree, so up to
+        // the handover only the large title is read, and after it only this.
+        final barProgress = ((progress - largeTitleHandoverProgress) /
+                (1.0 - largeTitleHandoverProgress))
+            .clamp(0.0, 1.0);
         final barOpacity = Curves.easeOut.transform(barProgress);
         return Opacity(
           opacity: barOpacity,

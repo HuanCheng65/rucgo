@@ -8,9 +8,13 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import '../../constants/glass_defaults.dart';
+import '../../src/engine/glass_face_optics.dart';
 import '../../src/engine/internal/transform_tracking_repaint_boundary_mixin.dart';
+import '../../src/engine/rendering/liquid_glass_render_object.dart'
+    show BackdropPassProvider;
 import '../../src/renderer/glass_backdrop_group.dart';
 import '../../src/renderer/liquid_glass_renderer.dart';
+import '../../src/widgets/shared/oval_clip_policy.dart';
 import '../../theme/glass_theme.dart';
 
 import 'inherited_liquid_glass.dart';
@@ -122,7 +126,9 @@ class LightweightLiquidGlass extends StatefulWidget {
 
   // Cache the FragmentProgram (compiled shader code) globally
   static ui.FragmentProgram? _cachedProgram;
-  static bool _isPreparing = false;
+
+  // The load in flight, which every [preWarm] call made meanwhile returns.
+  static Future<void>? _preparing;
 
   // On native: Share one shader instance (efficient)
   // On web: Each widget needs its own instance (CanvasKit requirement)
@@ -145,21 +151,38 @@ class LightweightLiquidGlass extends StatefulWidget {
     return image;
   }
 
+  /// Whether the lightweight glass shader program is currently cached.
+  @visibleForTesting
+  static bool get isCachedForTesting => _cachedProgram != null;
+
   /// Resets static shader state for testing. Call between tests to ensure
   /// each test gets the fallback rendering (no cached shader).
   @visibleForTesting
   static void resetForTesting() {
     _cachedProgram = null;
     _sharedShader = null;
-    _isPreparing = false;
+    _preparing = null;
     _dummyImage?.dispose();
     _dummyImage = null;
   }
 
   /// Global pre-warm method - loads and compiles the shader program.
-  static Future<void> preWarm() async {
-    if (_cachedProgram != null || _isPreparing) return;
-    _isPreparing = true;
+  ///
+  /// A call made while the program is loading returns that load, so every
+  /// caller resumes once the program is ready (or has failed to load).
+  static Future<void> preWarm() {
+    if (_cachedProgram != null) return Future<void>.value();
+    if (_preparing case final pending?) return pending;
+    final load = _load();
+    _preparing = load;
+    // _load reports its own errors, so this chain never throws.
+    load.whenComplete(() {
+      if (identical(_preparing, load)) _preparing = null;
+    });
+    return load;
+  }
+
+  static Future<void> _load() async {
     const path = 'packages/liquid_glass_widgets/shaders/lightweight_glass.frag';
     const testPath = 'shaders/lightweight_glass.frag';
 
@@ -179,8 +202,6 @@ class LightweightLiquidGlass extends StatefulWidget {
       }
     } catch (e) {
       debugPrint('[LightweightGlass] Pre-warm failed: $e');
-    } finally {
-      _isPreparing = false;
     }
   }
 
@@ -408,6 +429,16 @@ class _LightweightLiquidGlassState extends State<LightweightLiquidGlass>
     // Ensure program is loaded
     if (LightweightLiquidGlass._cachedProgram == null) {
       await LightweightLiquidGlass.preWarm();
+      // A surface built before the program loaded paints the shader-less
+      // fallback (a flat wash of glassColor at 15%). Nothing else rebuilds a
+      // resting surface, so rebuild it now to hand it the shared shader;
+      // otherwise it keeps the fallback until an unrelated rebuild.
+      if (!kIsWeb &&
+          mounted &&
+          !_isDisposed &&
+          LightweightLiquidGlass._sharedShader != null) {
+        setState(() {});
+      }
     }
 
     // On web, create a per-widget shader instance
@@ -510,11 +541,16 @@ class _LightweightLiquidGlassState extends State<LightweightLiquidGlass>
       ),
     );
 
-    // ClipRRect matches lightweight_glass.frag's circular-arc RRect SDF
-    // boundary identically (eliminating the corner-shoulder clip/shader
-    // mismatch that occurs when a superellipse clip slices into a circular-arc
-    // SDF rim), and Flutter PR #177551 (3.41+) forwards ClipRRect to the iOS
-    // PlatformView mutator stack so BackdropFilter clips over PlatformViews.
+    // On Web (CanvasKit), clip LiquidOval with native ClipOval instead of
+    // ClipPath(OvalBorder()). Off-web, ClipRRect matches lightweight_glass.frag's
+    // circular-arc RRect SDF boundary identically (eliminating the corner-shoulder
+    // clip/shader mismatch that occurs when a superellipse clip slices into a
+    // circular-arc SDF rim), and Flutter PR #177551 (3.41+) forwards ClipRRect
+    // to the iOS PlatformView mutator stack so BackdropFilter clips over
+    // PlatformViews.
+    if (useWebOvalClip && widget.shape is LiquidOval) {
+      return ClipOval(child: effect);
+    }
     final shapeRadius = widget.shape.toBorderRadius();
     if (shapeRadius != null) {
       return ClipRRect(borderRadius: shapeRadius, child: effect);
@@ -592,7 +628,8 @@ class _LightweightGlassEffect extends SingleChildRenderObjectWidget {
 }
 
 class _RenderLightweightGlass extends RenderProxyBox
-    with TransformTrackingRenderObjectMixin {
+    with TransformTrackingRenderObjectMixin
+    implements BackdropPassProvider {
   _RenderLightweightGlass({
     required ui.FragmentShader? shader,
     required LiquidGlassSettings settings,
@@ -653,13 +690,7 @@ class _RenderLightweightGlass extends RenderProxyBox
       _cachedLightCos = math.cos(value.lightAngle);
       _cachedLightSin = -math.sin(value.lightAngle);
     }
-    final wasCompositing = alwaysNeedsCompositing;
     _settings = value;
-    // alwaysNeedsCompositing depends on effectiveBlur. If blur crosses zero
-    // the compositing bit must be re-evaluated by the framework.
-    if (wasCompositing != alwaysNeedsCompositing) {
-      markNeedsCompositingBitsUpdate();
-    }
     markNeedsPaint();
   }
 
@@ -675,13 +706,7 @@ class _RenderLightweightGlass extends RenderProxyBox
   bool get skipBlur => _skipBlur;
   set skipBlur(bool value) {
     if (_skipBlur == value) return;
-    final wasCompositing = alwaysNeedsCompositing;
     _skipBlur = value;
-    // alwaysNeedsCompositing depends on _skipBlur. Dirty the compositing bit
-    // so the framework re-evaluates when blur-skipping toggles.
-    if (wasCompositing != alwaysNeedsCompositing) {
-      markNeedsCompositingBitsUpdate();
-    }
     markNeedsPaint();
   }
 
@@ -742,9 +767,16 @@ class _RenderLightweightGlass extends RenderProxyBox
       LayerHandle<BackdropFilterLayer>();
 
   @override
+  Rect? get activeBackdropPassRectLocal =>
+      hasSize && _backdropLayerHandle.layer != null
+          ? (Offset.zero & size)
+          : null;
+
+  @override
   void dispose() {
     _backdropLayerHandle.layer = null;
     _cachedBlurFilter = null;
+    _cachedFaceOpticsSettings = null;
     super.dispose();
   }
 
@@ -753,6 +785,12 @@ class _RenderLightweightGlass extends RenderProxyBox
   // Avoids recomputing cos/sin on every _updateShaderUniforms call.
   double _cachedLightCos;
   double _cachedLightSin;
+
+  // Cached CoreAnimation face optics — recomputed only when settings or
+  // shortest side changes, avoiding per-paint allocations at 120 Hz.
+  ResolvedGlassFaceOptics _cachedFaceOptics = ResolvedGlassFaceOptics.disabled;
+  LiquidGlassSettings? _cachedFaceOpticsSettings;
+  double _cachedFaceOpticsShortestSide = -1.0;
 
   // ── Cached backdrop filter (Task 1.2) ─────────────────────────────────────
   // The composed blur+saturation ImageFilter is rebuilt only when blur sigma
@@ -815,25 +853,38 @@ class _RenderLightweightGlass extends RenderProxyBox
     return _cachedBlurFilter!;
   }
 
-  // Only force compositing when we actually push a BackdropFilterLayer
-  // (shader available AND blur > 0 AND not skipped by ancestor blur).
-  // In the fallback path (null shader or zero blur), we just draw a tinted
-  // rect — no compositing layer needed. Reduces layer tree depth on
-  // low-end devices where the framework overhead is the bottleneck.
+  // Force compositing whenever `_shader != null` because `_paintGlassContent`
+  // delegates to `TransformTrackingRenderObjectMixin.paint`, which pushes a
+  // `GeometryTransformTrackingLayer` even when `blur == 0` or `_skipBlur` is
+  // true. Returning `false` while pushing a layer causes ancestor `ClipOval` /
+  // `ClipRRect` / `ClipPath` render objects to apply a non-composited canvas
+  // clip that is silently discarded when `pushLayer` splits the PaintingContext,
+  // leaking unclipped square children outside circular/rounded glass bounds.
+  // When `_shader == null`, `TransformTrackingRenderObjectMixin.paint` sees
+  // `alwaysNeedsCompositing == false`, skips pushing any layer, and delegates
+  // straight to `RenderProxyBox.paint` so non-composited clips remain intact.
   @override
-  bool get alwaysNeedsCompositing =>
-      _shader != null && !_skipBlur && _settings.effectiveBlur > 0;
+  bool get alwaysNeedsCompositing => _shader != null;
 
   @override
   void paint(PaintingContext context, Offset offset) {
-    if (child == null || _settings.visibility <= 0.0) return;
+    if (child == null || _settings.visibility <= 0.0) {
+      _backdropLayerHandle.layer = null;
+      layer = null;
+      return;
+    }
 
     if (_shader == null) {
+      _backdropLayerHandle.layer = null;
       final paint = Paint()
         ..color = _settings.glassColor.withValues(
           alpha: (0.15 * _settings.visibility).clamp(0.0, 1.0),
         );
       context.canvas.drawRect(offset & size, paint);
+      // TransformTrackingRenderObjectMixin.paint skips pushing its composited
+      // tracking layer while `alwaysNeedsCompositing` is false (_shader == null)
+      // so non-composited ancestor ClipOval / ClipRRect / ClipPath clips remain
+      // intact for the child.
       super.paint(context, offset);
       return;
     }
@@ -1061,6 +1112,7 @@ class _RenderLightweightGlass extends RenderProxyBox
         isAsymmetric = true;
       case LiquidRoundedRectangle(:final borderRadius):
       case LiquidRoundedSuperellipse(:final borderRadius):
+      case LiquidArrowedRoundedSuperellipse(:final borderRadius):
         cornerRadius =
             GlassDefaults.safeRadius(borderRadius).clamp(0.0, maxRadius);
       case LiquidOval():
@@ -1126,5 +1178,18 @@ class _RenderLightweightGlass extends RenderProxyBox
     shader.setFloat(index++, _settings.rimLight.clamp(0.0, 4.0));
     shader.setFloat(index++, _settings.rimShadeEnds.clamp(0.0, 1.0));
     shader.setFloat(index++, _settings.visibility.clamp(0.0, 1.0));
+
+    // 39..42 (uFace): CoreAnimation glassFace tone transform
+    final shortestSide = math.min(size.width, size.height);
+    if (!identical(_cachedFaceOpticsSettings, _settings) ||
+        _cachedFaceOpticsShortestSide != shortestSide) {
+      _cachedFaceOptics = resolveGlassFaceOptics(_settings, shortestSide);
+      _cachedFaceOpticsSettings = _settings;
+      _cachedFaceOpticsShortestSide = shortestSide;
+    }
+    shader.setFloat(index++, _cachedFaceOptics.faceBlack);
+    shader.setFloat(index++, _cachedFaceOptics.faceWhite);
+    shader.setFloat(index++, _cachedFaceOptics.faceMaxLuma);
+    shader.setFloat(index++, _cachedFaceOptics.faceFillAlpha);
   }
 }

@@ -5,6 +5,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/rendering.dart';
+import '../../src/engine/rendering/liquid_glass_render_object.dart'
+    show findEnclosingImageFilterTransform, isRenderObjectAncestor;
 import '../../src/renderer/glass_backdrop_group.dart';
 import '../../src/renderer/liquid_glass_renderer.dart';
 
@@ -91,7 +93,9 @@ class GlassEffect extends StatefulWidget {
   final EdgeInsets clipExpansion;
 
   static ui.FragmentProgram? _cachedProgram;
-  static bool _isPreparing = false;
+
+  // The load in flight, which every [preWarm] call made meanwhile returns.
+  static Future<void>? _preparing;
 
   /// Detects if Impeller rendering engine is active
   static bool get _canUseImpeller => ui.ImageFilter.isShaderFilterSupported;
@@ -113,19 +117,36 @@ class GlassEffect extends StatefulWidget {
     return image;
   }
 
+  /// Whether the interactive indicator shader program is currently cached.
+  @visibleForTesting
+  static bool get isCachedForTesting => _cachedProgram != null;
+
   /// Resets static shader state for testing.
   @visibleForTesting
   static void resetForTesting() {
     _cachedProgram = null;
-    _isPreparing = false;
+    _preparing = null;
     _dummyImage?.dispose();
     _dummyImage = null;
   }
 
   /// Pre-warms the shaders for this effect.
-  static Future<void> preWarm() async {
-    if (_cachedProgram != null || _isPreparing) return;
-    _isPreparing = true;
+  ///
+  /// A call made while the program is loading returns that load, so every
+  /// caller resumes once the program is ready (or has failed to load).
+  static Future<void> preWarm() {
+    if (_cachedProgram != null) return Future<void>.value();
+    if (_preparing case final pending?) return pending;
+    final load = _load();
+    _preparing = load;
+    // _load reports its own errors, so this chain never throws.
+    load.whenComplete(() {
+      if (identical(_preparing, load)) _preparing = null;
+    });
+    return load;
+  }
+
+  static Future<void> _load() async {
     const path =
         'packages/liquid_glass_widgets/shaders/interactive_indicator.frag';
     const testPath = 'shaders/interactive_indicator.frag';
@@ -141,8 +162,6 @@ class GlassEffect extends StatefulWidget {
       _cachedProgram = program;
     } catch (e) {
       debugPrint('[GlassEffect] Pre-warm failed: $e');
-    } finally {
-      _isPreparing = false;
     }
   }
 
@@ -302,8 +321,33 @@ class _GlassEffectState extends State<GlassEffect>
     if (!boundary.hasSize) return;
 
     final currentSize = boundary.size;
-    final currentPos = (key.currentContext?.findRenderObject() as RenderBox?)
-        ?.localToGlobal(Offset.zero);
+    final boundaryBox = key.currentContext?.findRenderObject() as RenderBox?;
+    // Express the capture origin in the same coordinate space as
+    // RenderLiquidGlassLayer.matteTransform (pre-filter subpass space when
+    // inside a RenderTransform with filterQuality != null, such as
+    // CupertinoSheetRoute's ScaleTransition).
+    Offset? currentPos;
+    if (boundaryBox != null) {
+      final selfRo = context.findRenderObject();
+      final filterChild = selfRo != null
+          ? findEnclosingImageFilterTransform(selfRo)?.child
+          : null;
+      if (filterChild != null &&
+          isRenderObjectAncestor(filterChild, boundaryBox)) {
+        currentPos = boundaryBox.localToGlobal(
+          Offset.zero,
+          ancestor: filterChild,
+        );
+      } else if (filterChild is RenderBox &&
+          filterChild.attached &&
+          filterChild.hasSize) {
+        currentPos = filterChild.globalToLocal(
+          boundaryBox.localToGlobal(Offset.zero),
+        );
+      } else {
+        currentPos = boundaryBox.localToGlobal(Offset.zero);
+      }
+    }
 
     final bool isInteracting = widget.interactionIntensity > 0.05;
     final bool geometryChanged = _backgroundImage == null ||

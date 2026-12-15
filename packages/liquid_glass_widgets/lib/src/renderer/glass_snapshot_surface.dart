@@ -10,6 +10,7 @@ import 'package:flutter/widgets.dart';
 /// surface rather than the root screen so the captured snapshot is never
 /// displaced during push/pop/reveal transitions.
 class GlassSnapshotSurface extends SingleChildRenderObjectWidget {
+  /// Creates a [GlassSnapshotSurface] boundary around [child].
   const GlassSnapshotSurface({
     required this.active,
     required super.child,
@@ -35,10 +36,13 @@ class GlassSnapshotSurface extends SingleChildRenderObjectWidget {
 
 /// Render object for [GlassSnapshotSurface].
 class RenderGlassSnapshotSurface extends RenderProxyBox {
+  /// Creates a render object tracking whether an enclosing [SnapshotWidget]
+  /// is currently snapshotting this subtree.
   RenderGlassSnapshotSurface({required bool active}) : _active = active;
 
   bool _active;
 
+  /// Whether snapshotting is currently active for this subtree.
   bool get active => _active;
   set active(bool value) {
     if (_active == value) return;

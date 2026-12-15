@@ -39,6 +39,8 @@ class _SheetLayout extends StatelessWidget {
   final Widget child;
   final bool showDragIndicator;
   final Color? dragIndicatorColor;
+  final String? dragIndicatorSemanticLabel;
+  final String? dragIndicatorSemanticHint;
   final double dragIndicatorWidth;
   final double dragIndicatorHeight;
   final double dragIndicatorTopPadding;
@@ -95,6 +97,8 @@ class _SheetLayout extends StatelessWidget {
     required this.child,
     required this.showDragIndicator,
     this.dragIndicatorColor,
+    this.dragIndicatorSemanticLabel,
+    this.dragIndicatorSemanticHint,
     required this.dragIndicatorWidth,
     required this.dragIndicatorHeight,
     required this.dragIndicatorTopPadding,
@@ -122,6 +126,8 @@ class _SheetLayout extends StatelessWidget {
       indicatorHeight: dragIndicatorHeight,
       topPadding: dragIndicatorTopPadding,
       color: dragIndicatorColor,
+      semanticLabel: dragIndicatorSemanticLabel,
+      semanticHint: dragIndicatorSemanticHint,
       onDismiss: onDismiss,
     );
 
@@ -239,6 +245,105 @@ class _SheetLayout extends StatelessWidget {
               bottomRadius: currentBottomRadius,
             );
 
+            final Widget sheetSurfaceContent = Stack(
+              children: [
+                // 3. Solid fill — inside AdaptiveGlass so it shares
+                //    the same SDF mask and clip path. Always rendered
+                //    (transparent when colorOpacity≈0) to keep the
+                //    Stack structure stable — inserting/removing this
+                //    child would shift GlassGlow's slot index, causing
+                //    Flutter to tear down its subtree and fire
+                //    initState on all child State objects.
+                Positioned.fill(
+                  child: DecoratedBox(
+                    key: const Key('glass_modal_sheet_fill'),
+                    decoration: BoxDecoration(
+                      color: effectiveExpandedColor.withValues(
+                        alpha: inMorph ? 0.0 : colorOpacity,
+                      ),
+                    ),
+                  ),
+                ),
+                // 4. Glow overlay + content.
+                Positioned.fill(
+                  child: Builder(builder: (innerContext) {
+                    final isDark = GlassTheme.brightnessOf(innerContext) ==
+                        Brightness.dark;
+                    final outerMaterialize = GlassMaterializeScope.maybeOf(
+                      innerContext,
+                    );
+                    return GlassGlow(
+                      glowColor: (!inMorph &&
+                              enableInteractionGlow &&
+                              glassOpacity > 0.05 &&
+                              expandProgress < 0.9)
+                          ? (glowColor ??
+                              (isDark
+                                  ? CupertinoColors.white.withValues(
+                                      alpha: GlassDefaults.specularLightAlpha)
+                                  : CupertinoColors.black.withValues(
+                                      alpha: GlassDefaults.specularDarkAlpha)))
+                          : const Color(0x00000000),
+                      glowRadius: glowRadius,
+                      hitTestBehavior: HitTestBehavior.translucent,
+                      pulse: (!inMorph &&
+                              !solidSurface &&
+                              enableSaturationGlow &&
+                              expandProgress < 0.9)
+                          ? saturationAnimation.value
+                          : 0,
+                      child: GlassControlledOpacity(
+                        opacity: morphContentOpacity,
+                        child: GlassMaterializeScope(
+                          glassProgress: morphContentOpacity *
+                              (outerMaterialize?.glassProgress ?? 1.0),
+                          contentOpacity:
+                              outerMaterialize?.contentOpacity ?? 1.0,
+                          contentSigma: outerMaterialize?.contentSigma ?? 0.0,
+                          child: Stack(
+                            children: [
+                              Positioned.fill(
+                                // Replaces Material(color: transparent) — SizedBox.expand
+                                // provides identical visual output for a glass sheet child.
+                                // Isolate child glass controls so they don't union into
+                                // the sheet container's own blend group.
+                                // Provide [currentSettings] via [InheritedLiquidGlass] so
+                                // nested glass controls inherit the sheet's active settings
+                                // rather than [surfaceSettings] (which is dormant while
+                                // [inMorph] is true).
+                                child: InheritedLiquidGlass(
+                                  settings: childSettings,
+                                  quality: effectiveQuality,
+                                  hasExplicitSettings: maintainContentGlass &&
+                                      expandProgressValue > 0.9 &&
+                                      fullStateContentSettings != null,
+                                  child: GlassIsolationScope(
+                                    isolated: true,
+                                    defaultQuality: effectiveQuality,
+                                    child: SizedBox.expand(
+                                      child: child!,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              if (showDragIndicator)
+                                Positioned(
+                                  top: 0,
+                                  left: 0,
+                                  right: 0,
+                                  height: _kHandleZoneHeight,
+                                  child: handleZone,
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ); // GlassGlow
+                  }), // Builder
+                ),
+              ],
+            );
+
             return GlassModalSheetStateProvider(
               info: SheetStateInfo(
                 state: currentStateNotifier.value,
@@ -291,115 +396,23 @@ class _SheetLayout extends StatelessWidget {
                         platformViewBackdrop: platformViewBackdrop,
                         useOwnLayer: true,
                         clipBehavior: Clip.antiAlias,
-                        child: Stack(
-                          children: [
-                            // 3. Solid fill — inside AdaptiveGlass so it shares
-                            //    the same SDF mask and clip path. Always rendered
-                            //    (transparent when colorOpacity≈0) to keep the
-                            //    Stack structure stable — inserting/removing this
-                            //    child would shift GlassGlow's slot index, causing
-                            //    Flutter to tear down its subtree and fire
-                            //    initState on all child State objects.
-                            Positioned.fill(
-                              child: DecoratedBox(
-                                key: const Key('glass_modal_sheet_fill'),
-                                decoration: BoxDecoration(
-                                  color: effectiveExpandedColor.withValues(
-                                    alpha: inMorph ? 0.0 : colorOpacity,
-                                  ),
-                                ),
+                        // Explicitly clip the sheet's fill, glow, and content
+                        // (including nested GlassAppBar / BackdropFilter layers)
+                        // to the exact superellipse contour so blur and glow
+                        // never bleed past rounded corners (#543). Over a
+                        // PlatformView, use ClipRRect so Flutter PR #177551
+                        // forwards the clip to the iOS mutator stack.
+                        child: platformViewBackdrop
+                            ? ClipRRect(
+                                borderRadius: shape.toBorderRadius(),
+                                clipBehavior: Clip.antiAlias,
+                                child: sheetSurfaceContent,
+                              )
+                            : ClipRSuperellipse(
+                                borderRadius: shape.toBorderRadius(),
+                                clipBehavior: Clip.antiAlias,
+                                child: sheetSurfaceContent,
                               ),
-                            ),
-                            // 4. Glow overlay + content.
-                            Positioned.fill(
-                              child: Builder(builder: (innerContext) {
-                                final isDark =
-                                    GlassTheme.brightnessOf(innerContext) ==
-                                        Brightness.dark;
-                                final outerMaterialize =
-                                    GlassMaterializeScope.maybeOf(innerContext);
-                                return GlassGlow(
-                                  glowColor: (!inMorph &&
-                                          enableInteractionGlow &&
-                                          glassOpacity > 0.05 &&
-                                          expandProgress < 0.9)
-                                      ? (glowColor ??
-                                          (isDark
-                                              ? CupertinoColors.white
-                                                  .withValues(
-                                                      alpha: GlassDefaults
-                                                          .specularLightAlpha)
-                                              : CupertinoColors.black
-                                                  .withValues(
-                                                      alpha: GlassDefaults
-                                                          .specularDarkAlpha)))
-                                      : const Color(0x00000000),
-                                  glowRadius: glowRadius,
-                                  hitTestBehavior: HitTestBehavior.translucent,
-                                  pulse: (!inMorph &&
-                                          !solidSurface &&
-                                          enableSaturationGlow &&
-                                          expandProgress < 0.9)
-                                      ? saturationAnimation.value
-                                      : 0,
-                                  child: GlassControlledOpacity(
-                                    opacity: morphContentOpacity,
-                                    child: GlassMaterializeScope(
-                                      glassProgress: morphContentOpacity *
-                                          (outerMaterialize?.glassProgress ??
-                                              1.0),
-                                      contentOpacity:
-                                          outerMaterialize?.contentOpacity ??
-                                              1.0,
-                                      contentSigma:
-                                          outerMaterialize?.contentSigma ?? 0.0,
-                                      child: Stack(
-                                        children: [
-                                          Positioned.fill(
-                                            // Replaces Material(color: transparent) — SizedBox.expand
-                                            // provides identical visual output for a glass sheet child.
-                                            // Isolate child glass controls so they don't union into
-                                            // the sheet container's own blend group.
-                                            // Provide [currentSettings] via [InheritedLiquidGlass] so
-                                            // nested glass controls inherit the sheet's active settings
-                                            // rather than [surfaceSettings] (which is dormant while
-                                            // [inMorph] is true).
-                                            child: InheritedLiquidGlass(
-                                              settings: childSettings,
-                                              quality: effectiveQuality,
-                                              hasExplicitSettings:
-                                                  maintainContentGlass &&
-                                                      expandProgressValue >
-                                                          0.9 &&
-                                                      fullStateContentSettings !=
-                                                          null,
-                                              child: GlassIsolationScope(
-                                                isolated: true,
-                                                defaultQuality:
-                                                    effectiveQuality,
-                                                child: SizedBox.expand(
-                                                  child: child!,
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                          if (showDragIndicator)
-                                            Positioned(
-                                              top: 0,
-                                              left: 0,
-                                              right: 0,
-                                              height: _kHandleZoneHeight,
-                                              child: handleZone,
-                                            ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ); // GlassGlow
-                              }), // Builder
-                            ),
-                          ],
-                        ),
                       ),
                     ),
                   ],
@@ -466,6 +479,8 @@ class _SheetHandleZone extends StatelessWidget {
     required this.indicatorHeight,
     required this.topPadding,
     this.color,
+    this.semanticLabel,
+    this.semanticHint,
     this.onDismiss,
   });
 
@@ -473,6 +488,8 @@ class _SheetHandleZone extends StatelessWidget {
   final double indicatorHeight;
   final double topPadding;
   final Color? color;
+  final String? semanticLabel;
+  final String? semanticHint;
   final VoidCallback? onDismiss;
 
   @override
@@ -490,6 +507,8 @@ class _SheetHandleZone extends StatelessWidget {
             width: indicatorWidth,
             height: indicatorHeight,
             color: color,
+            semanticLabel: semanticLabel,
+            semanticHint: semanticHint,
             onDismiss: onDismiss,
           ),
           const SizedBox(height: 8),
@@ -505,6 +524,8 @@ class _GlassDragIndicator extends StatelessWidget {
     required this.width,
     required this.height,
     this.color,
+    this.semanticLabel,
+    this.semanticHint,
     this.onDismiss,
   });
 
@@ -512,6 +533,8 @@ class _GlassDragIndicator extends StatelessWidget {
   final double width;
   final double height;
   final Color? color;
+  final String? semanticLabel;
+  final String? semanticHint;
   final VoidCallback? onDismiss;
 
   @override
@@ -522,8 +545,8 @@ class _GlassDragIndicator extends StatelessWidget {
         isDark ? const Color(0x59FFFFFF) : const Color(0x33000000);
 
     return Semantics(
-      label: 'Drag handle',
-      hint: 'Swipe down to dismiss',
+      label: semanticLabel ?? 'Drag handle',
+      hint: semanticHint ?? 'Swipe down to dismiss',
       onTap: onDismiss ?? () => Navigator.maybePop(context),
       child: Container(
         width: width,
@@ -901,7 +924,7 @@ class GlassModalSheetScaffold extends StatelessWidget {
   /// Sheet widget displayed inside the glass sheet.
   final Widget sheet;
 
-  /// Height in the 'half' state (0.0 - 1.0 fraction or absolute pixels). Default: 0.45.
+  /// Height in the 'half' state (0.0 - 1.0 fraction or absolute pixels). Default: 0.525.
   /// Has no effect on a [GlassSheetDetent.fitted] sheet.
   final double halfSize;
 
@@ -1038,6 +1061,12 @@ class GlassModalSheetScaffold extends StatelessWidget {
   /// Custom color for the drag handle.
   final Color? dragIndicatorColor;
 
+  /// See [GlassModalSheet.dragIndicatorSemanticLabel].
+  final String? dragIndicatorSemanticLabel;
+
+  /// See [GlassModalSheet.dragIndicatorSemanticHint].
+  final String? dragIndicatorSemanticHint;
+
   /// Width of the drag handle pill in logical pixels. Defaults to 36
   /// (iOS native). Bump higher (e.g. 64) for sheets where the handle
   /// reads as the primary affordance and the thinner default feels
@@ -1074,6 +1103,9 @@ class GlassModalSheetScaffold extends StatelessWidget {
   /// rubber-bands at its lowest detent instead. Forwarded to the sheet.
   final bool dismissible;
 
+  /// Forwarded to the sheet; see [GlassModalSheet.canDismiss].
+  final bool Function()? canDismiss;
+
   /// Whether a tap on [body] outside the sheet dismisses it, as a modal
   /// barrier's would. Applies only in [GlassSheetMode.dismissible]; the swipe
   /// is [dismissible]'s. Default: true.
@@ -1104,7 +1136,7 @@ class GlassModalSheetScaffold extends StatelessWidget {
     super.key,
     required this.body,
     required this.sheet,
-    this.halfSize = 0.45,
+    this.halfSize = 0.525,
     this.fullSize,
     this.initialState = GlassSheetState.half,
     this.topBorderRadius = 38,
@@ -1138,6 +1170,8 @@ class GlassModalSheetScaffold extends StatelessWidget {
     this.fillTransition = GlassFillTransition.gradual,
     this.showDragIndicator = true,
     this.dragIndicatorColor,
+    this.dragIndicatorSemanticLabel,
+    this.dragIndicatorSemanticHint,
     this.dragIndicatorWidth = 36,
     this.dragIndicatorHeight = 5,
     this.dragIndicatorTopPadding = 5,
@@ -1151,6 +1185,7 @@ class GlassModalSheetScaffold extends StatelessWidget {
     this.fullStateContentSettings,
     this.detents = const {GlassSheetDetent.medium, GlassSheetDetent.large},
     this.dismissible = true,
+    this.canDismiss,
     this.barrierDismissible = true,
     this.peekHorizontalMargin,
     this.peekBottomMargin,
@@ -1222,6 +1257,8 @@ class GlassModalSheetScaffold extends StatelessWidget {
           fillTransition: fillTransition,
           showDragIndicator: showDragIndicator,
           dragIndicatorColor: dragIndicatorColor,
+          dragIndicatorSemanticLabel: dragIndicatorSemanticLabel,
+          dragIndicatorSemanticHint: dragIndicatorSemanticHint,
           dragIndicatorWidth: dragIndicatorWidth,
           dragIndicatorHeight: dragIndicatorHeight,
           dragIndicatorTopPadding: dragIndicatorTopPadding,
@@ -1235,6 +1272,7 @@ class GlassModalSheetScaffold extends StatelessWidget {
           fullStateContentSettings: fullStateContentSettings,
           detents: detents,
           dismissible: dismissible,
+          canDismiss: canDismiss,
           peekHorizontalMargin: peekHorizontalMargin,
           peekBottomMargin: peekBottomMargin,
           peekWidth: peekWidth,

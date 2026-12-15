@@ -103,12 +103,29 @@ class GlassAdaptiveScopeData {
     required this.effectiveQuality,
     required this.phase,
     this.frostEnabled = true,
-  });
+    this.minimalOpacity,
+  }) : assert(
+          minimalOpacity == null ||
+              (minimalOpacity >= 0.0 && minimalOpacity <= 1.0),
+          'minimalOpacity must be between 0.0 and 1.0.',
+        );
 
   /// Whether premium glass may draw its frost; `false` while the scope has
   /// stepped down to premium without frost (see
   /// [GlassAdaptiveScope.frostStep]).
   final bool frostEnabled;
+
+  /// Optional minimum frosted tint opacity (`0.0`–`1.0`) enforced when a
+  /// non-clear surface renders at [GlassQuality.minimal].
+  ///
+  /// When non-null, `_FrostedFallback` lifts any non-[GlassBodyMode.clear]
+  /// surface whose resolved `glassColor` alpha is below this floor (including
+  /// widgets with explicit `settings:`), blending against a brightness-matched
+  /// neutral base (`#1C1C1E` dark / `#F8F8F8` light) so dark-mode text never
+  /// white-washes. When null, non-overlay surfaces keep their existing
+  /// translucent default while text-bearing overlays apply a semantic
+  /// legibility floor automatically.
+  final double? minimalOpacity;
 
   /// The current quality ceiling enforced by the scope.
   ///
@@ -155,14 +172,17 @@ class GlassAdaptiveScopeData {
           runtimeType == other.runtimeType &&
           effectiveQuality == other.effectiveQuality &&
           phase == other.phase &&
-          frostEnabled == other.frostEnabled;
+          frostEnabled == other.frostEnabled &&
+          minimalOpacity == other.minimalOpacity;
 
   @override
-  int get hashCode => Object.hash(effectiveQuality, phase, frostEnabled);
+  int get hashCode =>
+      Object.hash(effectiveQuality, phase, frostEnabled, minimalOpacity);
 
   @override
   String toString() => 'GlassAdaptiveScopeData(quality: $effectiveQuality, '
-      'phase: $phase, frostEnabled: $frostEnabled)';
+      'phase: $phase, frostEnabled: $frostEnabled'
+      '${minimalOpacity != null ? ', minimalOpacity: $minimalOpacity' : ''})';
 }
 
 // ---------------------------------------------------------------------------
@@ -283,10 +303,25 @@ class GlassAdaptiveScopeConfig {
     this.warmupPremiumThresholdMs = 20.0,
     this.warmupStandardThresholdMs = 28.0,
     this.frostStep = false,
+    this.minimalOpacity,
     this.onQualityChanged,
     this.onDiagnostic,
     this.debugLogDiagnostics = false,
-  });
+  }) : assert(
+          minimalOpacity == null ||
+              (minimalOpacity >= 0.0 && minimalOpacity <= 1.0),
+          'minimalOpacity must be between 0.0 and 1.0.',
+        );
+
+  /// Optional minimum frosted tint opacity (`0.0`–`1.0`) enforced when a
+  /// non-clear surface degrades to [GlassQuality.minimal].
+  ///
+  /// Applies across all non-[GlassBodyMode.clear] surfaces in the scope
+  /// (including widgets with explicit per-widget `settings:`), using a
+  /// brightness-matched dark/light neutral base so dark-mode surfaces stay
+  /// dark and readable. Defaults to `null` (text-bearing overlays still apply
+  /// an automatic legibility floor at [GlassQuality.minimal]).
+  final double? minimalOpacity;
 
   /// Whether premium steps through premium without frost on its way to and
   /// from standard. Defaults to `false`.
@@ -307,15 +342,17 @@ class GlassAdaptiveScopeConfig {
   /// Defaults to [GlassQuality.premium].
   final GlassQuality maxQuality;
 
-  /// The quality to display before the warm-up benchmark completes.
-  /// When null (the default), the scope determines the best safe quality
-  /// (maxQuality on Apple, standard on Android).
+  /// The quality tier to start at, skipping Phase 2 (the warm-up benchmark)
+  /// and jumping directly to Phase 3 (runtime hysteresis).
   ///
-  /// **Warning for Android**: Forcing this to [GlassQuality.premium] bypasses
-  /// the conservative seeding. While `LiquidGlassWidgets.initialize()` protects
-  /// against ANRs by pre-compiling the shaders, if you disable warm-up
-  /// (`warmUpMode: GlassWarmUpMode.never`), forcing premium on
-  /// frame 1 may cause a severe stutter or ANR on GLES-only Android devices.
+  /// When `null` (the default), the scope starts at [maxQuality] (or the
+  /// in-session cached verdict if a previous scope settled) and runs Phase 2
+  /// warm-up.
+  ///
+  /// When restoring a persisted verdict across cold starts, pair it with a
+  /// timestamp / app-version expiry (passing `null` once stale) so a single
+  /// disturbed launch does not stay locked forever. See
+  /// [GlassAdaptiveScope.initialQuality] for details.
   final GlassQuality? initialQuality;
 
   /// The raster frame duration target in milliseconds. Defaults to `16` (60 fps).
@@ -382,6 +419,7 @@ class GlassAdaptiveScopeConfig {
           warmupPremiumThresholdMs == other.warmupPremiumThresholdMs &&
           warmupStandardThresholdMs == other.warmupStandardThresholdMs &&
           frostStep == other.frostStep &&
+          minimalOpacity == other.minimalOpacity &&
           debugLogDiagnostics == other.debugLogDiagnostics;
 
   @override
@@ -394,6 +432,7 @@ class GlassAdaptiveScopeConfig {
         warmupPremiumThresholdMs,
         warmupStandardThresholdMs,
         frostStep,
+        minimalOpacity,
         debugLogDiagnostics,
       );
 }
@@ -443,11 +482,22 @@ class GlassAdaptiveScope extends StatefulWidget {
     this.warmupPremiumThresholdMs = 20.0,
     this.warmupStandardThresholdMs = 28.0,
     this.frostStep = false,
+    this.minimalOpacity,
     this.onQualityChanged,
     this.onDiagnostic,
     this.debugLogDiagnostics = false,
     super.key,
-  });
+  }) : assert(
+          minimalOpacity == null ||
+              (minimalOpacity >= 0.0 && minimalOpacity <= 1.0),
+          'minimalOpacity must be between 0.0 and 1.0.',
+        );
+
+  /// Optional minimum frosted tint opacity (`0.0`–`1.0`) enforced when a
+  /// non-clear surface renders at [GlassQuality.minimal].
+  ///
+  /// See [GlassAdaptiveScopeConfig.minimalOpacity].
+  final double? minimalOpacity;
 
   /// Whether premium steps through premium without frost on its way to and
   /// from standard. Defaults to `false`.
@@ -510,23 +560,43 @@ class GlassAdaptiveScope extends StatefulWidget {
   /// using this quality as the starting point — eliminating the ~3-second
   /// warm-up jank window on repeat launches.
   ///
-  /// **Use this to restore a persisted quality across cold starts:**
+  /// **Use this to restore a persisted quality across cold starts** — pair it
+  /// with a TTL and app-version check, and persist from [onDiagnostic] while
+  /// skipping [GlassQualityChangeReason.restoredFromCache] (so cold-start
+  /// restores do not extend the TTL, and `warmupComplete` also records devices
+  /// that remain at `premium`). See `docs/ADAPTIVE_QUALITY.md` for a complete
+  /// example including app-version invalidation:
   ///
   /// ```dart
-  /// // In main.dart — persist settled quality to SharedPreferences:
+  /// // In main.dart — persist settled quality with expiry:
   /// final prefs = await SharedPreferences.getInstance();
   /// final saved = prefs.getString('glass_quality');
-  /// final initial = saved != null
-  ///     ? GlassQuality.values.byName(saved)
-  ///     : null; // null = run Phase 2 on first launch
+  /// final savedAt = prefs.getInt('glass_quality_saved_at');
+  /// final ageMs = savedAt == null
+  ///     ? null
+  ///     : DateTime.now().millisecondsSinceEpoch - savedAt;
+  /// final isFresh = saved != null &&
+  ///     ageMs != null &&
+  ///     ageMs >= 0 &&
+  ///     ageMs < const Duration(days: 7).inMilliseconds;
+  /// final initial = isFresh
+  ///     ? GlassQuality.values.asNameMap()[saved]
+  ///     : null; // null = run Phase 2 warm-up
   ///
   /// runApp(LiquidGlassWidgets.wrap(
-  ///   const MyApp(),
+  ///   child: const MyApp(),
   ///   adaptiveQuality: true,
   ///   adaptiveConfig: GlassAdaptiveScopeConfig(
   ///     initialQuality: initial,
   ///     allowStepUp: true,
-  ///     onQualityChanged: (_, to) => prefs.setString('glass_quality', to.name),
+  ///     onDiagnostic: (d) {
+  ///       if (d.reason == GlassQualityChangeReason.restoredFromCache) return;
+  ///       prefs.setString('glass_quality', d.to.name);
+  ///       prefs.setInt(
+  ///         'glass_quality_saved_at',
+  ///         DateTime.now().millisecondsSinceEpoch,
+  ///       );
+  ///     },
   ///   ),
   /// ));
   /// ```
@@ -643,8 +713,6 @@ class _GlassAdaptiveScopeState extends State<GlassAdaptiveScope>
     WidgetsBinding.instance.addObserver(this);
     _adapter.start();
   }
-
-  /// Returns the safe cold-start quality when no [GlassAdaptiveScope.initialQuality]
 
   @override
   void didUpdateWidget(GlassAdaptiveScope oldWidget) {
@@ -843,6 +911,7 @@ class _GlassAdaptiveScopeState extends State<GlassAdaptiveScope>
         effectiveQuality: _effectiveQuality,
         phase: _adapter.phase,
         frostEnabled: _frostEnabled,
+        minimalOpacity: widget.minimalOpacity,
       ),
       child: GlassFrostBudget(
         frostEnabled: _frostEnabled,

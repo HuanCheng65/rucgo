@@ -3,6 +3,8 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 
 import '../../constants/glass_defaults.dart';
 import '../../src/renderer/glass_backdrop_group.dart';
+import '../../src/renderer/glass_backdrop_group_boundary.dart'
+    show GlassBackdropHoistSlot;
 import '../../src/renderer/liquid_glass_renderer.dart';
 import '../../theme/glass_theme_helpers.dart';
 
@@ -201,9 +203,9 @@ class GlassTabBar extends StatefulWidget with GlassDynamicPreferredSize {
     double bottomAccessorySpacing = 6.0,
     double? bottomAccessoryHeight,
     double spacing = 8,
-    double horizontalPadding = 20,
+    double horizontalPadding = 21,
     double verticalPadding = 20,
-    double barHeight = 64,
+    double barHeight = 62,
     double barBorderRadius = _kDefaultBottomBorderRadius,
     EdgeInsetsGeometry tabPadding = const EdgeInsets.symmetric(horizontal: 4),
     double iconLabelSpacing = 4,
@@ -476,9 +478,9 @@ class GlassTabBar extends StatefulWidget with GlassDynamicPreferredSize {
     double bottomAccessorySpacing = 6.0,
     double? bottomAccessoryHeight,
     double spacing = 8,
-    double horizontalPadding = 20,
+    double horizontalPadding = 21,
     double verticalPadding = 20,
-    double barHeight = 64,
+    double barHeight = 62,
     double searchBarHeight = 50,
     double barBorderRadius = _kDefaultBottomBorderRadius,
     EdgeInsetsGeometry tabPadding = const EdgeInsets.symmetric(horizontal: 4),
@@ -684,9 +686,9 @@ class GlassTabBar extends StatefulWidget with GlassDynamicPreferredSize {
     double bottomAccessorySpacing = 6.0,
     double? bottomAccessoryHeight,
     double spacing = 8,
-    double horizontalPadding = 20,
+    double horizontalPadding = 21,
     double verticalPadding = 20,
-    double barHeight = 64,
+    double barHeight = 62,
     double minimizedBarHeight = 50,
     double barBorderRadius = _kDefaultBottomBorderRadius,
     EdgeInsetsGeometry tabPadding = const EdgeInsets.symmetric(horizontal: 4),
@@ -845,9 +847,9 @@ class GlassTabBar extends StatefulWidget with GlassDynamicPreferredSize {
       this.maskingQuality = MaskingQuality.high,
       // Bottom / searchable shared
       this.spacing = 8,
-      this.horizontalPadding = 20,
+      this.horizontalPadding = 21,
       this.verticalPadding = 20,
-      this.barHeight = 64,
+      this.barHeight = 62,
       this.barBorderRadius = _kDefaultBottomBorderRadius,
       this.tabPadding = const EdgeInsets.symmetric(horizontal: 4),
       this.iconLabelSpacing = 4,
@@ -1448,11 +1450,29 @@ class _GlassTabBarState extends State<GlassTabBar> {
   }
 
   @override
-  Widget build(BuildContext context) => GlassBackdropGroup(
-        enabled: widget.groupBackdrop,
-        joinEnclosing: true,
-        child: Builder(builder: _buildPlacement),
-      );
+  Widget build(BuildContext context) {
+    final bool startsLocalGroup =
+        widget.groupBackdrop && GlassBackdropGroup.keyOf(context) == null;
+    return GlassBackdropGroup(
+      enabled: widget.groupBackdrop,
+      joinEnclosing: true,
+      child: Stack(
+        fit: StackFit.passthrough,
+        clipBehavior: Clip.none,
+        children: [
+          if (startsLocalGroup)
+            const Positioned.fill(
+              key: ValueKey('glass_tab_bar_backdrop_hoist'),
+              child: IgnorePointer(child: GlassBackdropHoistSlot()),
+            ),
+          KeyedSubtree(
+            key: const ValueKey('glass_tab_bar_content'),
+            child: Builder(builder: _buildPlacement),
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _buildPlacement(BuildContext context) {
     // In iPhone Duo's vertical bar strip the bottom placements become an
@@ -1749,7 +1769,7 @@ class GlassTabBarTrailingButton {
     this.enabled = true,
   })  : menuItems = null,
         menuAlignment = null,
-        menuWidth = 200,
+        menuWidth = 250,
         menuHeight = null;
 
   /// Opens a [GlassMenu] pull-down when the trailing pill is tapped.
@@ -1770,7 +1790,7 @@ class GlassTabBarTrailingButton {
     this.label,
     this.enabled = true,
     this.menuAlignment,
-    this.menuWidth = 200,
+    this.menuWidth = 250,
     this.menuHeight,
   }) : onTap = _noOp;
 

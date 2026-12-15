@@ -3,10 +3,12 @@ import 'dart:math' as math;
 import 'package:flutter/cupertino.dart';
 import '../../constants/glass_defaults.dart';
 import '../../src/renderer/liquid_glass_renderer.dart';
+import '../../src/types/glass_button_size_metrics.dart';
 
 import '../../theme/glass_theme.dart';
 import '../../theme/glass_theme_data.dart';
 import '../../types/glass_quality.dart';
+import '../../types/glass_button_size.dart';
 import '../../types/glass_button_style.dart';
 import '../../types/glass_surface_style.dart';
 import '../shared/adaptive_glass.dart';
@@ -130,17 +132,22 @@ import '../surfaces/glass_app_bar.dart';
 /// Setting [stretch] to `0.0` disables drag-following entirely while keeping
 /// the press-scale effect ([interactionScale]).
 class GlassButton extends StatefulWidget {
+  static const LiquidShape _defaultOvalShape = LiquidOval();
+  static const LiquidShape _defaultCapsuleShape =
+      LiquidRoundedSuperellipse(borderRadius: 1000);
+
   /// Creates a glass button with an icon.
   const GlassButton({
     required this.icon,
     required this.onTap,
     super.key,
     this.label = '',
-    this.width = 56,
-    this.height = 56,
-    this.iconSize = 24.0,
+    this.size,
+    double? width,
+    double? height,
+    double? iconSize,
     this.iconColor,
-    this.shape = const LiquidOval(),
+    this.shape = _defaultOvalShape,
     this.settings,
     this.useOwnLayer = false,
     this.quality,
@@ -177,8 +184,33 @@ class GlassButton extends StatefulWidget {
     this.excludeFromSemantics = false,
     this.isSelected,
     this.isToggled,
+    this.isChecked,
     this.isStationary = false,
-  }) : child = null;
+  })  : width = width ??
+            (size == null
+                ? 56
+                : size == GlassButtonSize.large
+                    ? GlassButtonSizeMetrics.largeMinHeight
+                    : size == GlassButtonSize.medium
+                        ? GlassButtonSizeMetrics.mediumMinHeight
+                        : GlassButtonSizeMetrics.compactMinHeight),
+        height = height ??
+            (size == null
+                ? 56
+                : size == GlassButtonSize.large
+                    ? GlassButtonSizeMetrics.largeMinHeight
+                    : size == GlassButtonSize.medium
+                        ? GlassButtonSizeMetrics.mediumMinHeight
+                        : GlassButtonSizeMetrics.compactMinHeight),
+        iconSize = iconSize ??
+            (size == null
+                ? 24.0
+                : size == GlassButtonSize.large
+                    ? GlassButtonSizeMetrics.largeIconSize
+                    : size == GlassButtonSize.medium
+                        ? GlassButtonSizeMetrics.mediumIconSize
+                        : GlassButtonSizeMetrics.compactIconSize),
+        child = null;
 
   /// Creates a glass button with custom content.
   ///
@@ -189,16 +221,9 @@ class GlassButton extends StatefulWidget {
   /// ```dart
   /// GlassButton.custom(
   ///   onTap: () {},
-  ///   width: 120,
-  ///   height: 48,
-  ///   child: Row(
-  ///     mainAxisAlignment: MainAxisAlignment.center,
-  ///     children: [
-  ///       Icon(CupertinoIcons.play, size: 16),
-  ///       SizedBox(width: 8),
-  ///       Text('Play'),
-  ///     ],
-  ///   ),
+  ///   size: GlassButtonSize.large,
+  ///   style: GlassButtonStyle.clear,
+  ///   child: const Text('Play'),
   /// )
   /// ```
   const GlassButton.custom({
@@ -206,9 +231,10 @@ class GlassButton extends StatefulWidget {
     required this.onTap,
     super.key,
     this.label = '',
+    this.size,
     this.width,
     this.height,
-    this.shape = const LiquidOval(),
+    LiquidShape? shape,
     this.settings,
     this.useOwnLayer = false,
     this.quality,
@@ -245,8 +271,11 @@ class GlassButton extends StatefulWidget {
     this.excludeFromSemantics = false,
     this.isSelected,
     this.isToggled,
+    this.isChecked,
     this.isStationary = false,
-  })  : icon = null,
+  })  : shape =
+            shape ?? (size != null ? _defaultCapsuleShape : _defaultOvalShape),
+        icon = null,
         iconSize = 24.0,
         iconColor = null;
 
@@ -267,9 +296,29 @@ class GlassButton extends StatefulWidget {
   /// to provide custom content.
   final Widget? child;
 
+  /// Optional native iOS size preset (`UIButton.Configuration.Size`).
+  ///
+  /// - On [GlassButton] (icon constructor), sets default [width] and [height]
+  ///   to [GlassButtonSize.minHeight] (`28`, `28`, `34`, or `50 pt`) and default
+  ///   [iconSize] to [GlassButtonSize.iconSize] (`18`, `18`, `21`, or `22 pt`).
+  ///   Explicit [width], [height], and [iconSize] values still take precedence.
+  /// - On [GlassButton.custom], applies [GlassButtonSize.minHeight] as minimum
+  ///   width/height, applies locale-aware [GlassButtonSize.resolvePadding],
+  ///   merges [GlassButtonSize.labelStyle] and [GlassButtonSize.iconSize] into
+  ///   [child], and defaults [shape] to a stadium capsule when omitted.
+  /// - Presets match UIKit's painted capsule bounds without inflating hit-test
+  ///   geometry; wrap compact sizes ([GlassButtonSize.mini],
+  ///   [GlassButtonSize.small], [GlassButtonSize.medium]) in outer padding when
+  ///   Apple HIG's `44 × 44 pt` minimum touch target is required.
+  /// - When `null` (default), preserves legacy sizing (`56 × 56 pt`, `24 pt`
+  ///   icon on [GlassButton]; unconstrained content sizing on
+  ///   [GlassButton.custom]).
+  final GlassButtonSize? size;
+
   /// Size of the icon (only used when [icon] is provided).
   ///
-  /// Defaults to 24.0.
+  /// Defaults to [GlassButtonSize.iconSize] when [size] is set, or `24.0`
+  /// otherwise.
   final double iconSize;
 
   /// Color of the icon (only used when [icon] is provided).
@@ -312,8 +361,25 @@ class GlassButton extends StatefulWidget {
   ///
   /// When `null` (the default), the button omits toggled semantics. When `true`
   /// or `false` (for example in `GlassToggle.button`), the button exposes
-  /// toggle semantics (`Semantics.toggled`) on its single accessibility node.
+  /// toggle semantics (`Semantics.toggled`) on its single accessibility node,
+  /// in place of the button role: it reads as a switch that is on or off.
+  /// macOS gives the button role precedence over the switch role and then
+  /// reports no on/off state; iOS and Android read any toggled node as a
+  /// switch.
   final bool? isToggled;
+
+  /// Optional checked state of a radio button reported to assistive
+  /// technology, for a button that is one option of a set where exactly one
+  /// is chosen (for example in `GlassToggle.button` with
+  /// `semanticsInMutuallyExclusiveGroup`).
+  ///
+  /// When `null` (the default), the button omits checked semantics. When
+  /// `true` or `false`, the button reads as an option of a mutually
+  /// exclusive group that is checked or not, in place of the button role,
+  /// which macOS gives precedence over the radio button role. Pair it with
+  /// [isSelected] on iOS, which reads a radio button's selected trait rather
+  /// than its checked state. Takes precedence over [isToggled].
+  final bool? isChecked;
 
   /// Semantic label for accessibility.
   ///
@@ -415,6 +481,12 @@ class GlassButton extends StatefulWidget {
   ///   (`.buttonStyle(.glassProminent)`) in [GlassSurfaceStyle.glass] mode, or
   ///   an opaque accent fill (`.buttonStyle(.borderedProminent)`, defaulting to
   ///   `CupertinoTheme.of(context).primaryColor`) in [GlassSurfaceStyle.solid]
+  ///   mode.
+  /// - [GlassButtonStyle.clear]: Low-frost crystal glass
+  ///   (`UIButton.Configuration.clearGlass()`) in [GlassSurfaceStyle.glass] mode
+  ///   resolved from [LiquidGlassSettings.clear] (promoted to its own layer when
+  ///   not nested inside a non-refracting ancestor), or a subtle whisper-tinted
+  ///   fill (`#0D000000` light / `#14FFFFFF` dark) in [GlassSurfaceStyle.solid]
   ///   mode.
   /// - [GlassButtonStyle.transparent]: No resting background
   ///   (`.buttonStyle(.borderless)`); useful inside [GlassButtonGroup] or for
@@ -905,8 +977,27 @@ class _GlassButtonState extends State<GlassButton>
                   CupertinoTheme.of(context).primaryColor,
                   context,
                 ),
+            GlassButtonStyle.clear => resolvedColor ??
+                (GlassTheme.brightnessOf(context) == Brightness.dark
+                    ? const Color(0x14FFFFFF)
+                    : const Color(0x0D000000)),
             GlassButtonStyle.transparent => resolvedColor,
           }
+        : null;
+
+    // Effective prominent tint in glass mode: matches solid prominent,
+    // GlassBarItemStyle.prominent, and SwiftUI `.buttonStyle(.glassProminent)`
+    // by defaulting untinted prominent buttons to CupertinoTheme.primaryColor.
+    // Disabled prominent buttons revert to muted neutral glass (matching UIKit
+    // and GlassBarItemStyle.prominent).
+    final Color? effectiveProminentGlassTint = (!isSolid &&
+            widget.style == GlassButtonStyle.prominent &&
+            widget.enabled)
+        ? (resolvedTint ??
+            CupertinoDynamicColor.resolve(
+              CupertinoTheme.of(context).primaryColor,
+              context,
+            ))
         : null;
 
     // Contrast-aware foreground for prominent buttons (solid or glass) and
@@ -918,11 +1009,9 @@ class _GlassButtonState extends State<GlassButton>
       contrastForeground = solidFillColor!.computeLuminance() > 0.55
           ? CupertinoColors.black
           : CupertinoColors.white;
-    } else if (!isSolid && widget.style == GlassButtonStyle.prominent) {
-      contrastForeground = resolvedTint != null
-          ? (resolvedTint.computeLuminance() > 0.55
-              ? CupertinoColors.black
-              : CupertinoColors.white)
+    } else if (effectiveProminentGlassTint != null) {
+      contrastForeground = effectiveProminentGlassTint.computeLuminance() > 0.55
+          ? CupertinoColors.black
           : CupertinoColors.white;
     } else {
       contrastForeground = null;
@@ -951,17 +1040,37 @@ class _GlassButtonState extends State<GlassButton>
             : (CupertinoTheme.of(context).textTheme.textStyle.color ??
                 CupertinoColors.label));
 
+    final buttonSize = widget.size;
     final Widget resolvedChild;
     if (widget.child != null) {
-      resolvedChild = contrastForeground != null
-          ? DefaultTextStyle.merge(
-              style: TextStyle(color: contrastForeground),
-              child: IconTheme.merge(
-                data: IconThemeData(color: contrastForeground),
-                child: widget.child!,
-              ),
+      final TextStyle? mergedTextStyle = buttonSize != null
+          ? buttonSize.labelStyle.copyWith(
+              color: contrastForeground,
             )
-          : widget.child!;
+          : (contrastForeground != null
+              ? TextStyle(color: contrastForeground)
+              : null);
+      final IconThemeData? mergedIconTheme =
+          (buttonSize != null || contrastForeground != null)
+              ? IconThemeData(
+                  color: contrastForeground,
+                  size: buttonSize?.iconSize,
+                )
+              : null;
+      Widget customChild = widget.child!;
+      if (mergedIconTheme != null) {
+        customChild = IconTheme.merge(
+          data: mergedIconTheme,
+          child: customChild,
+        );
+      }
+      if (mergedTextStyle != null) {
+        customChild = DefaultTextStyle.merge(
+          style: mergedTextStyle,
+          child: customChild,
+        );
+      }
+      resolvedChild = customChild;
     } else {
       resolvedChild = IconTheme(
         data: IconThemeData(
@@ -972,15 +1081,28 @@ class _GlassButtonState extends State<GlassButton>
       );
     }
 
+    final alignedContent = Align(
+      alignment: widget.alignment,
+      widthFactor: widget.width == null ? 1.0 : null,
+      heightFactor: widget.height == null ? 1.0 : null,
+      child: resolvedChild,
+    );
+
     final rawContentWidget = SizedBox(
       height: widget.height,
       width: widget.width,
-      child: Align(
-        alignment: widget.alignment,
-        widthFactor: widget.width == null ? 1.0 : null,
-        heightFactor: widget.height == null ? 1.0 : null,
-        child: resolvedChild,
-      ),
+      child: (widget.child != null && buttonSize != null)
+          ? ConstrainedBox(
+              constraints: BoxConstraints(
+                minWidth: widget.width ?? buttonSize.minHeight,
+                minHeight: widget.height ?? buttonSize.minHeight,
+              ),
+              child: Padding(
+                padding: buttonSize.resolvePadding(context),
+                child: alignedContent,
+              ),
+            )
+          : alignedContent,
     );
 
     // In glass mode, dim interior content rather than wrapping AdaptiveGlass in
@@ -1130,9 +1252,11 @@ class _GlassButtonState extends State<GlassButton>
       //   > 0  → caller's explicit override.
       final effectiveGlowRadius = widget.glowRadius ?? 1.6;
 
-      // Resolve effective blur: null falls through to 16.0 for a creamy organic falloff.
-      final nativeGlowBlurRadius =
-          widget.glowRadius == null ? 16.0 : effectiveGlowBlurRadius;
+      // Resolve effective blur: honor explicit widget overrides even in native
+      // glow mode; otherwise fall back to 16.0 for native sheen or the theme's
+      // configured blur for explicit glowRadius values.
+      final nativeGlowBlurRadius = widget.glowBlurRadius ??
+          (isNativeGlow ? 16.0 : effectiveGlowBlurRadius);
 
       // This part is static relative to the glass saturation pulse.
       // clipper is passed directly to GlassGlow (not to AdaptiveGlass) so the
@@ -1166,24 +1290,25 @@ class _GlassButtonState extends State<GlassButton>
             );
           }
 
-          // Resolve settings: widget explicit → app bar default → inherited.
-          final effectiveExplicit =
-              widget.settings ?? DefaultButtonSettings.of(context);
+          // Resolve settings: widget explicit → clear preset (when styled clear)
+          // → app bar default → inherited theme/layer.
+          final effectiveExplicit = widget.settings ??
+              (widget.style == GlassButtonStyle.clear
+                  ? LiquidGlassSettings.clear(context)
+                  : DefaultButtonSettings.of(context));
           var baseSettings = GlassThemeHelpers.resolveSettings(
             context,
             explicit: effectiveExplicit,
           );
 
-          // Prominent style: thicker, more opaque, brighter glass for primary CTAs.
-          // iOS 26's `.glassProminent` is visibly more frosted than `.glass`.
-          if (widget.style == GlassButtonStyle.prominent) {
-            final prominentAlpha =
-                (baseSettings.glassColor.a * 2.5).clamp(0.4, 0.9);
+          // Prominent style: thicker, accent-tinted glass for primary CTAs
+          // (defaults to CupertinoTheme.primaryColor when untinted). When
+          // disabled, reverts to neutral glass so unavailable primary actions
+          // do not dominate the surface, matching UIKit and
+          // GlassBarItemStyle.prominent.
+          if (widget.style == GlassButtonStyle.prominent && widget.enabled) {
             baseSettings = baseSettings.copyWith(
               thickness: (baseSettings.effectiveThickness * 2.5).clamp(30, 100),
-              glassColor: baseSettings.glassColor.withValues(
-                alpha: widget.enabled ? prominentAlpha : prominentAlpha * 0.5,
-              ),
               lightIntensity:
                   (baseSettings.effectiveLightIntensity * 1.5).clamp(0.3, 1.0),
             );
@@ -1191,18 +1316,24 @@ class _GlassButtonState extends State<GlassButton>
 
           // Tinted glass: flood body via GlassBodyMode.clear so hex colors stay
           // accurate while preserving active GlassStyle refraction, frost, blur,
-          // and Fresnel rim highlights. When disabled, attenuate tint alpha by
-          // 0.5 so disabled tinted/prominent buttons read as inactive without
-          // wrapping AdaptiveGlass in an Impeller-breaking Opacity saveLayer.
-          if (resolvedTint != null) {
+          // and Fresnel rim highlights. Prominent enabled buttons flood with
+          // `resolvedTint ?? primaryColor`; disabled prominent buttons stay
+          // neutral glass; disabled tinted filled buttons attenuate tint alpha
+          // by 0.5 without wrapping AdaptiveGlass in an Impeller-breaking
+          // Opacity saveLayer.
+          final Color? activeGlassTint =
+              widget.style == GlassButtonStyle.prominent
+                  ? (resolvedTint ?? effectiveProminentGlassTint)
+                  : resolvedTint;
+          if (activeGlassTint != null) {
             final double defaultTintAlpha =
                 widget.style == GlassButtonStyle.prominent ? 0.85 : 0.24;
             final double baseTintAlpha =
-                resolvedTint.a < 1.0 ? resolvedTint.a : defaultTintAlpha;
+                activeGlassTint.a < 1.0 ? activeGlassTint.a : defaultTintAlpha;
             final double effectiveTintAlpha =
                 widget.enabled ? baseTintAlpha : baseTintAlpha * 0.5;
             baseSettings = baseSettings.copyWith(
-              glassColor: resolvedTint.withValues(alpha: effectiveTintAlpha),
+              glassColor: activeGlassTint.withValues(alpha: effectiveTintAlpha),
               bodyMode: GlassBodyMode.clear,
             );
           }
@@ -1219,7 +1350,8 @@ class _GlassButtonState extends State<GlassButton>
           final effectiveUseOwnLayer = widget.useOwnLayer ||
               (!avoidsRefraction &&
                   (resolvedTint != null ||
-                      widget.style == GlassButtonStyle.prominent));
+                      widget.style == GlassButtonStyle.prominent ||
+                      widget.style == GlassButtonStyle.clear));
 
           // Pass glow intensity directly to AdaptiveGlass for Skia shader feedback.
           // On Impeller, GlassGlow widget is used instead (separate from glass effect).
@@ -1307,11 +1439,19 @@ class _GlassButtonState extends State<GlassButton>
       semanticLabel: (!widget.excludeFromSemantics && widget.label.isNotEmpty)
           ? widget.label
           : null,
-      isButton: !widget.excludeFromSemantics,
+      // A toggled button reads as a switch, a checked one as a radio
+      // button: macOS gives `button` its role before either and then
+      // reports no state.
+      isButton: !widget.excludeFromSemantics &&
+          widget.isToggled == null &&
+          widget.isChecked == null,
       tracksSelection:
           !widget.excludeFromSemantics && widget.isSelected != null,
       isSelected: widget.isSelected ?? false,
-      toggled: !widget.excludeFromSemantics ? widget.isToggled : null,
+      toggled: !widget.excludeFromSemantics && widget.isChecked == null
+          ? widget.isToggled
+          : null,
+      checked: !widget.excludeFromSemantics ? widget.isChecked : null,
       // Route the tap through the Semantics node that carries the label so
       // that label, button role, and tap action all live on the same node.
       // The GestureDetectors below are excluded from semantics to prevent

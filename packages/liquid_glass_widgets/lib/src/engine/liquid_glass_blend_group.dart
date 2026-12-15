@@ -8,11 +8,14 @@
 
 // ignore_for_file: public_member_api_docs
 
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
+import '../../constants/glass_defaults.dart';
 import '../renderer/fragment_shader_extensions.dart';
+import 'glass_face_optics.dart';
 import 'internal/transform_tracking_repaint_boundary_mixin.dart';
 import 'liquid_glass.dart';
 import 'liquid_glass_render_scope.dart';
@@ -370,6 +373,8 @@ class RenderLiquidGlassBlendGroup extends RenderLiquidGlassGeometry
     layer?.markNeedsPaint();
   }
 
+  double _lastShortestSide = 0.0;
+
   @override
   void updateShaderWithSettings(
     LiquidGlassSettings settings,
@@ -379,12 +384,14 @@ class RenderLiquidGlassBlendGroup extends RenderLiquidGlassGeometry
     // To maintain this exact logical thickness on all screens, we multiply by (DPR / 3.0).
     // This scales the physical rim width so it always occupies the same logical space.
     final scale = devicePixelRatio / 3.0;
+    final effectiveThickness =
+        resolveEffectiveGlassThickness(settings, _lastShortestSide);
 
     geometryShader.setFloatUniforms(initialIndex: 2, (value) {
       value.setFloats([
         settings.effectiveRefractiveIndex,
         settings.effectiveChromaticAberration,
-        settings.effectiveThickness * scale,
+        effectiveThickness * scale,
         blend * devicePixelRatio,
       ]);
     });
@@ -412,6 +419,12 @@ class RenderLiquidGlassBlendGroup extends RenderLiquidGlassGeometry
   @override
   List<double>? analyticGeometryUniforms(GeometryCache cache) {
     if (cache.shapes.length != 1) return null;
+    final shape = cache.shapes.single;
+    // Arrowed popover shapes expand into 2 SDF slots (body + arrow).
+    final raw = shape.shape;
+    if (raw is LiquidArrowedRoundedSuperellipse && raw.arrowHeight > 0.0) {
+      return null;
+    }
     final dpr = devicePixelRatio;
     // The rect _buildGeometryPicture draws, in the geometry pass's pixels.
     final bounds = cache.bounds.snapToPixels(dpr);
@@ -421,17 +434,21 @@ class RenderLiquidGlassBlendGroup extends RenderLiquidGlassGeometry
     final leftPixel = (cache.bounds.left * dpr).roundToDouble();
     final topPixel = (cache.bounds.top * dpr).roundToDouble();
 
-    final shape = cache.shapes.single;
     final center = shape.shapeBounds.center;
     final size = shape.shapeBounds.size;
     final type = shape.rawShapeType.shaderIndex;
     final rTop = shape.rawCornerRadius * dpr;
     final rBottom = shape.rawBottomCornerRadius * dpr;
+    final shortestSide = raw is LiquidArrowedRoundedSuperellipse
+        ? raw.bodyRectFor(shape.shapeBounds).shortestSide
+        : shape.shapeBounds.shortestSide;
+    final effectiveThickness =
+        resolveEffectiveGlassThickness(settings, shortestSide);
     return [
       // uAnalyticGeo (its x, the switch, is the caller's).
       dpr,
       _nativeEdge(settings),
-      settings.effectiveThickness * (dpr / 3.0),
+      effectiveThickness * (dpr / 3.0),
       // uAnalyticShapeA/B.
       type,
       center.dx * dpr,
@@ -440,7 +457,7 @@ class RenderLiquidGlassBlendGroup extends RenderLiquidGlassGeometry
       size.height * dpr,
       rTop,
       rBottom,
-      type != 2.0 && rTop == rBottom ? 1.0 : 0.0,
+      type != 2.0 && type != 4.0 && rTop == rBottom ? 1.0 : 0.0,
       // uAnalyticClip.
       leftPixel,
       topPixel,
@@ -457,17 +474,127 @@ class RenderLiquidGlassBlendGroup extends RenderLiquidGlassGeometry
   void updateGeometryShaderShapes(
     List<ShapeGeometry> shapes,
   ) {
-    if (shapes.length > LiquidGlassBlendGroup.maxShapesPerLayer) {
+    var totalSlots = 0;
+    for (final shape in shapes) {
+      final raw = shape.shape;
+      totalSlots +=
+          (raw is LiquidArrowedRoundedSuperellipse && raw.arrowHeight > 0.0)
+              ? 2
+              : 1;
+    }
+    if (totalSlots > LiquidGlassBlendGroup.maxShapesPerLayer) {
       throw UnsupportedError(
         'Only ${LiquidGlassBlendGroup.maxShapesPerLayer} shapes are supported '
         'at the moment!',
       );
     }
 
+    double maxShortest = 0.0;
+    for (final shape in shapes) {
+      final raw = shape.shape;
+      final s = raw is LiquidArrowedRoundedSuperellipse
+          ? raw.bodyRectFor(shape.shapeBounds).shortestSide
+          : shape.shapeBounds.shortestSide;
+      if (s > maxShortest) maxShortest = s;
+    }
+    if (maxShortest != _lastShortestSide) {
+      _lastShortestSide = maxShortest;
+      final scale = devicePixelRatio / 3.0;
+      geometryShader.setFloat(
+        4,
+        resolveEffectiveGlassThickness(settings, _lastShortestSide) * scale,
+      );
+    }
+
     geometryShader.setFloatUniforms(initialIndex: 6, (value) {
-      value.setFloat(shapes.length.toDouble());
+      value.setFloat(totalSlots.toDouble());
       value.setFloat(devicePixelRatio);
       for (final shape in shapes) {
+        final raw = shape.shape;
+        if (raw is LiquidArrowedRoundedSuperellipse && raw.arrowHeight > 0.0) {
+          final outer = shape.shapeBounds;
+          final renderSize =
+              shape.renderObject.hasSize ? shape.renderObject.size : outer.size;
+          final scaleX =
+              renderSize.width > 0.0 ? outer.width / renderSize.width : 1.0;
+          final scaleY =
+              renderSize.height > 0.0 ? outer.height / renderSize.height : 1.0;
+          final primaryScale = raw.isVerticalArrow ? scaleY : scaleX;
+          final perpScale = raw.isVerticalArrow ? scaleX : scaleY;
+          final uniformScale = math.min(scaleX, scaleY);
+          final scaledShape = raw.copyWith(
+            borderRadius: raw.borderRadius * uniformScale,
+            arrowCenter: raw.arrowCenter * perpScale,
+            arrowHeight: raw.arrowHeight * primaryScale,
+            arrowTipRadius: raw.arrowTipRadius * uniformScale,
+            arrowFilletRadius: raw.arrowFilletRadius * uniformScale,
+          );
+          final body = scaledShape.bodyRectFor(outer);
+          final bodyR = GlassDefaults.safeRadius(scaledShape.borderRadius);
+          // Slot 1: superellipse popover body.
+          value
+            ..setFloat(RawShapeType.squircle.shaderIndex)
+            ..setFloat(body.center.dx * devicePixelRatio)
+            ..setFloat(body.center.dy * devicePixelRatio)
+            ..setFloat(body.width * devicePixelRatio)
+            ..setFloat(body.height * devicePixelRatio)
+            ..setFloat(bodyR * devicePixelRatio)
+            ..setFloat(bodyR * devicePixelRatio);
+
+          // Slot 2: rounded isosceles arrow primitive rooted inside the body.
+          final arrowH = scaledShape.arrowHeight.clamp(
+            0.0,
+            scaledShape.isVerticalArrow ? outer.height : outer.width,
+          );
+          final rTip = scaledShape.arrowTipRadius.clamp(0.0, arrowH * 0.9);
+          final slope = math.max(0.05, scaledShape.arrowSlope);
+          final bodyDepth =
+              scaledShape.isVerticalArrow ? body.height : body.width;
+          final edgeLen =
+              scaledShape.isVerticalArrow ? body.width : body.height;
+          final c = scaledShape.clampedArrowCenterFor(outer);
+          final sideRoom = math.min(c, edgeLen - c);
+          // Embed deeply enough inside the body that the smooth base cap sits
+          // past the glass bevel (`thickness` ~ 32 pt), eliminating any
+          // bevel-zone normal reversal while guarding against poking through
+          // either the opposite wall or a nearby side corner on compact shapes.
+          final embed = math.min(48.0 * primaryScale, bodyDepth * 0.55);
+          final maxTriHBySide = math.max(
+            arrowH - rTip,
+            (sideRoom - rTip - 4.0 * perpScale) / slope,
+          );
+          final triH = math.max(
+            0.5,
+            math.min(arrowH - rTip + embed, maxTriHBySide),
+          );
+          final triHalfW = triH * slope;
+          final Offset innerApex;
+          final double dirCode;
+          switch (scaledShape.arrowDirection) {
+            case AxisDirection.up:
+              innerApex = Offset(body.left + c, outer.top + rTip);
+              dirCode = 0.0;
+            case AxisDirection.down:
+              innerApex = Offset(body.left + c, outer.bottom - rTip);
+              dirCode = 1.0;
+            case AxisDirection.left:
+              innerApex = Offset(outer.left + rTip, body.top + c);
+              dirCode = 2.0;
+            case AxisDirection.right:
+              innerApex = Offset(outer.right - rTip, body.top + c);
+              dirCode = 3.0;
+          }
+          value
+            ..setFloat(RawShapeType.popoverArrow.shaderIndex)
+            ..setFloat(innerApex.dx * devicePixelRatio)
+            ..setFloat(innerApex.dy * devicePixelRatio)
+            ..setFloat(triHalfW * devicePixelRatio)
+            ..setFloat(triH * devicePixelRatio)
+            ..setFloat(rTip * devicePixelRatio)
+            ..setFloat(dirCode);
+          continue;
+        }
+
         final center = shape.shapeBounds.center;
         final size = shape.shapeBounds.size;
         // 7-float per-shape stride: type, center.xy, size.xy, top corner
@@ -543,6 +670,18 @@ class RenderLiquidGlassBlendGroup extends RenderLiquidGlassGeometry
       shapes,
       anyShapeChangedInLayer || shapes.length != cachedShapes.length,
     );
+  }
+
+  @override
+  bool get hasInsideGlassContent {
+    for (final shapeEntry in link.shapeEntries) {
+      if (shapeEntry.key.glassVisible &&
+          shapeEntry.key.attached &&
+          shapeEntry.key.glassContainsChild) {
+        return true;
+      }
+    }
+    return false;
   }
 
   @override

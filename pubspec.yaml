@@ -108,9 +108,9 @@ dependencies:
   # 不整体换它的 GlassScaffold；列表与卡片保持实色。安卓上 Vulkan 跑完整折射，
   # GLES 的机器自动降级成简化着色器。
   #
-  # 用的是 packages/ 下的一份 1.22.0：菜单的内边距与按下高亮的圆角写死在包里，
-  # 对不上设计规范，改在那份拷贝上（改动见其 CHANGELOG 顶部）。升级时从 pub.dev
-  # 取新版覆盖，再把那几处改回去。
+  # 用的是 packages/ 下的一份 1.29.0：包含菜单内边距/圆角调整、ProgressiveBlurGroup、
+  # GlassSnapshotSurface、单形动画就地几何着色器与调试跑分钩子（完整列表见其 CHANGELOG 顶部）。
+  # 升级时从 pub.dev 取新版覆盖，再把这些本地补丁重新合入。
   liquid_glass_widgets:
     path: packages/liquid_glass_widgets
 

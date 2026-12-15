@@ -7,8 +7,11 @@ import 'package:flutter/services.dart';
 import '../../src/utils/glass_localizations.dart';
 import '../../src/widgets/surfaces/shell_chrome_barrier.dart';
 import '../../utils/glass_morph_controller.dart';
+import '../../utils/indicator_lens.dart';
 import '../../utils/liquid_morph_physics.dart';
+import '../../src/renderer/glass_backdrop_group.dart';
 import '../../src/renderer/liquid_glass_renderer.dart';
+import '../../src/widgets/surfaces/lens_content_warp.dart';
 import '../../src/widgets/surfaces/vertical_bar_presentation.dart';
 
 import '../../constants/glass_defaults.dart';
@@ -20,6 +23,7 @@ import 'glass_menu_item.dart';
 import '../../theme/glass_theme_helpers.dart';
 import '../../theme/glass_theme.dart';
 import '../shared/glass_accessibility_scope.dart';
+import '../../src/widgets/overlays/overlay_escape_scope.dart';
 import '../../src/widgets/overlays/overlay_semantics_host.dart';
 
 part 'shared/glass_menu_internal.dart';
@@ -351,6 +355,14 @@ class GlassMenu extends StatefulWidget {
   /// [GlassMenuController.setFollowOffset].
   final void Function(int depth, double height)? onLevelChanged;
 
+  /// Whether to render the menu in the root [Overlay] instead of the nearest
+  /// enclosing [Overlay].
+  ///
+  /// Set to `true` when the trigger lives inside a nested [Navigator] or
+  /// clipped pane so the menu can expand above outer chrome. Defaults to
+  /// `false`.
+  final bool useRootOverlay;
+
   /// Creates a liquid glass menu.
   const GlassMenu({
     super.key,
@@ -359,7 +371,7 @@ class GlassMenu extends StatefulWidget {
     required this.items,
     this.menuAlignment,
     this.autoAdjustToScreen = false,
-    this.menuWidth = 200,
+    this.menuWidth = 250,
     this.menuBorderRadius = 32.0,
     this.itemBorderRadius = 24.0,
     this.settings,
@@ -394,6 +406,7 @@ class GlassMenu extends StatefulWidget {
     this.semanticLabel,
     this.menuSemanticLabel,
     this.onLevelChanged,
+    this.useRootOverlay = false,
   })  : assert(maxStackHeight == null || maxStackHeight > 0),
         assert(trigger != null || triggerBuilder != null,
             'Either trigger or triggerBuilder must be provided');

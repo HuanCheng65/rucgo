@@ -379,6 +379,13 @@ class _GlassModalSheetState extends State<GlassModalSheet>
       {bool animate = true, double velocity = 0}) {
     if (!mounted || _fitted.morphClosing) return;
 
+    // A refused dismissal settles back where the sheet rests instead.
+    if (state == GlassSheetState.hidden &&
+        _settledState != GlassSheetState.hidden &&
+        !(widget.canDismiss?.call() ?? true)) {
+      state = _settledState;
+    }
+
     if (widget.mode == GlassSheetMode.persistent &&
         state == GlassSheetState.hidden) {
       state = GlassSheetState.peek;
@@ -414,6 +421,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
         _currentPosition,
         targetPosition,
         layoutHeight > 0 ? velocity / layoutHeight : 0.0,
+        snapToEnd: true,
       );
       final slide = _animationController.animateWith(
         widget.mode == GlassSheetMode.persistent
@@ -535,6 +543,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
   // ════════════════════════════════════════════════════════════════════════
 
   void _onPointerDown(PointerDownEvent event) {
+    if (!mounted) return;
     // A fitted sheet ignores touches while it slides out. One that a jump
     // left partly on screen can still be dragged back.
     if (_fitted.heldByTouchOrMorph ||
@@ -635,6 +644,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
   }
 
   void _onPointerMove(PointerMoveEvent event) {
+    if (!mounted) return;
     if (_geometry.fitsContent && event.pointer != _fitted.pointer) return;
     if (_isInteractingWithChild) {
       return;
@@ -695,6 +705,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
   }
 
   void _onPointerUp(PointerUpEvent event) {
+    if (!mounted) return;
     if (_geometry.fitsContent && event.pointer != _fitted.pointer) return;
     _isInteractingWithChild = false;
     _suppressScalingForSession = false;
@@ -734,6 +745,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
   }
 
   void _onPointerCancel(PointerCancelEvent event) {
+    if (!mounted) return;
     if (_geometry.fitsContent && event.pointer != _fitted.pointer) return;
     _fitted.pointer = null;
     _isInteractingWithChild = false;
@@ -1240,6 +1252,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
       explicit: widget.settings,
       fallback: kDefaultSheetSettings,
       isOverlayPlatter: true,
+      quality: effectiveQuality,
     );
 
     // Focus listener that snaps the sheet to full whenever a focusable
@@ -1410,6 +1423,8 @@ class _GlassModalSheetState extends State<GlassModalSheet>
           bottomRadius: metrics.bottomRadius,
           showDragIndicator: widget.showDragIndicator,
           dragIndicatorColor: widget.dragIndicatorColor,
+          dragIndicatorSemanticLabel: widget.dragIndicatorSemanticLabel,
+          dragIndicatorSemanticHint: widget.dragIndicatorSemanticHint,
           dragIndicatorWidth: widget.dragIndicatorWidth,
           dragIndicatorHeight: widget.dragIndicatorHeight,
           dragIndicatorTopPadding: widget.dragIndicatorTopPadding,

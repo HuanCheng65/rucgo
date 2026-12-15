@@ -8,16 +8,29 @@
 // so the texels match.
 //
 // The includer defines GEOMETRY_SDF(p), the scene SDF at p in the geometry
-// pass's pixel space, and includes displacement_encoding.glsl first.
+// pass's pixel space, and includes sdf_primitives.glsl and
+// displacement_encoding.glsl first.
 
 #ifndef LGR_GEOMETRY_TEXEL_GLSL_
 #define LGR_GEOMETRY_TEXEL_GLSL_
 
 // fragCoord: the geometry pass's pixel space. thickness: uOpticalProps.z of
 // the geometry pass. nativeEdge: uNativeEdge. unitGradBound: a single
-// symmetric non-ellipse shape (see below).
-vec4 geometryTexel(vec2 fragCoord, float uThickness, float uDpr,
-                   float uNativeEdge, bool unitGradBound) {
+// symmetric non-ellipse, non-arrow shape. multiShape: numShapes > 1.
+// useNativePlatterGrad: single native frosted squircle/roundrect platter.
+vec4 geometryTexel(
+    vec2 fragCoord,
+    float uThickness,
+    float uDpr,
+    float uNativeEdge,
+    bool unitGradBound,
+    bool multiShape,
+    bool useNativePlatterGrad,
+    vec2 shapeCenter,
+    vec2 shapeSize,
+    float rTop,
+    float rBottom
+) {
     vec4 texel;
     float sd = GEOMETRY_SDF(fragCoord);
 
@@ -64,20 +77,36 @@ vec4 geometryTexel(vec2 fragCoord, float uThickness, float uDpr,
     float dy = (sdPY - sdMY) / (2.0 * stepDist);
 
     float gradMag = sqrt(dx * dx + dy * dy);
-    // Normalize the SDF using the gradient magnitude. This converts a pseudo-SDF
-    // (like our continuous superellipse) into a true Euclidean distance metric.
-    float sdN = (gradMag > 0.1) ? sd / gradMag : sd;
+    // Normalize the SDF using the gradient magnitude. In multi-shape metaball
+    // saddle regions gradMag -> 0, so clamp the divisor below 0.85 to prevent
+    // distance spikes and preserve seam-free unnormalized saddle refraction.
+    float safeGrad = multiShape ? max(gradMag, 0.85) : gradMag;
+    float sdN = (safeGrad > 0.1) ? sd / safeGrad : sd;
     sdN -= edgePad;
 
     vec2 gradUnit = (gradMag > 1e-4) ? vec2(dx, dy) / gradMag : vec2(0.0);
+    // For single native frosted platters (uNativeEdge == 1, squircle or
+    // roundrect), preserve exact silhouette distance sdN while computing the
+    // surface normal direction from CoreAnimation's rounder 5/3 * r box + 0.5
+    // gradientOvalization above 64..72 pt. Classic, custom, clear lenses
+    // (uNativeEdge == 2), and multi-shape metaball necks keep exact gradUnit.
+    vec2 surfaceDir = useNativePlatterGrad
+        ? nativePlatterNormal(
+              fragCoord,
+              shapeCenter,
+              shapeSize,
+              rTop,
+              rBottom,
+              uDpr)
+        : gradUnit;
     float foregroundAlpha = smoothstep(smoothing * 0.5, -smoothing * 0.5, sdN);
     if (foregroundAlpha < 0.01) {
         // Store the continuous outward normal in RG even when alpha == 0 so
         // hardware bilinear filtering (FilterQuality.medium) across the outer
         // edge never blends valid normals with RG=(0,0) (which decodes to (-1,-1)).
-        texel = encodeGeometryData(gradUnit, 0.0, uThickness, 0.0);
+        texel = encodeGeometryData(surfaceDir, 0.0, uThickness, 0.0);
     } else if (uThickness <= 0.0) {
-        texel = encodeGeometryData(gradUnit, 0.0, 1.0, 0.0);
+        texel = encodeGeometryData(surfaceDir, 0.0, 1.0, 0.0);
     } else {
         float n_cos = max(uThickness + sdN, 0.0) / uThickness;
         float n_sin = sqrt(max(0.0, 1.0 - n_cos * n_cos));
@@ -85,7 +114,10 @@ vec4 geometryTexel(vec2 fragCoord, float uThickness, float uDpr,
         // True surface normal from the SDF gradient — this is what we store.
         // In blend-group neck zones the displacement vector diverges from this
         // normal, which is why storing the normal (not displacement) fixes lighting.
-        vec3 normal = normalize(vec3(dx * n_cos, dy * n_cos, n_sin));
+        vec2 normalXY = useNativePlatterGrad
+            ? (surfaceDir * n_cos)
+            : vec2(dx * n_cos, dy * n_cos);
+        vec3 normal = normalize(vec3(normalXY, n_sin));
 
         // Fragments just outside the silhouette (0 <= sdN < smoothing * 0.5)
         // still carry the outer half of the smoothstep's AA coverage. The dome
@@ -97,7 +129,7 @@ vec4 geometryTexel(vec2 fragCoord, float uThickness, float uDpr,
         // silhouette, most visibly when the matte is resampled under the
         // indicator's drag/stretch transform.
         if (sdN >= 0.0) {
-            vec2 edgeNormal = length(normal.xy) > 1e-4 ? normal.xy : gradUnit;
+            vec2 edgeNormal = length(normal.xy) > 1e-4 ? normal.xy : surfaceDir;
             texel =
                 encodeGeometryData(edgeNormal, 0.0, uThickness, foregroundAlpha);
         } else {

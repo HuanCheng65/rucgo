@@ -779,7 +779,7 @@ packages:
       path: "packages/liquid_glass_widgets"
       relative: true
     source: path
-    version: "1.22.0"
+    version: "1.29.0"
   listen:
     dependency: transitive
     description:

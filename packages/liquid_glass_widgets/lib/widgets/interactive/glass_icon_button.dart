@@ -1,6 +1,8 @@
 import 'package:flutter/cupertino.dart';
 import '../../src/renderer/liquid_glass_renderer.dart';
+import '../../src/types/glass_button_size_metrics.dart';
 
+import '../../types/glass_button_size.dart';
 import '../../types/glass_button_style.dart';
 import '../../types/glass_quality.dart';
 import '../../types/glass_surface_style.dart';
@@ -48,7 +50,7 @@ import 'glass_button.dart';
 ///   icon: Icon(Icons.star),
 ///   onPressed: () {},
 ///   glowColor: Colors.yellow,
-///   glowRadius: 30,
+///   glowRadius: 1.5,
 /// )
 /// ```
 ///
@@ -93,13 +95,14 @@ class GlassIconButton extends StatelessWidget {
     required this.icon,
     required this.onPressed,
     super.key,
-    this.size = 44,
+    double? size,
+    this.buttonSize,
     this.iconSize,
     this.iconColor,
     this.shape = GlassIconButtonShape.circle,
-    this.borderRadius = 12,
+    double? borderRadius,
     this.glowColor,
-    this.glowRadius = 20,
+    this.glowRadius,
     this.interactionScale = 0.95,
     this.useOwnLayer = false,
     this.settings,
@@ -115,7 +118,22 @@ class GlassIconButton extends StatelessWidget {
     this.focusNode,
     this.autofocus = false,
     this.semanticLabel,
-  });
+  })  : size = size ??
+            (buttonSize == null
+                ? 44
+                : buttonSize == GlassButtonSize.large
+                    ? GlassButtonSizeMetrics.largeMinHeight
+                    : buttonSize == GlassButtonSize.medium
+                        ? GlassButtonSizeMetrics.mediumMinHeight
+                        : GlassButtonSizeMetrics.compactMinHeight),
+        borderRadius = borderRadius ??
+            (buttonSize == null
+                ? 12
+                : buttonSize == GlassButtonSize.large
+                    ? GlassButtonSizeMetrics.largeBorderRadius
+                    : buttonSize == GlassButtonSize.medium
+                        ? GlassButtonSizeMetrics.mediumBorderRadius
+                        : GlassButtonSizeMetrics.compactBorderRadius);
 
   // Default icon colors are resolved at build time from CupertinoColors.label
   // (or luminance-contrasted white/black for prominent/opaque fills) so they
@@ -165,8 +183,20 @@ class GlassIconButton extends StatelessWidget {
 
   /// Size of the button (width and height).
   ///
-  /// Defaults to 44 (iOS standard touch target).
+  /// Defaults to [GlassButtonSize.minHeight] when [buttonSize] is supplied, or
+  /// `44` (iOS standard touch target) otherwise. Explicit values take
+  /// precedence over [buttonSize].
   final double size;
+
+  /// Optional native iOS size preset (`UIButton.Configuration.Size`).
+  ///
+  /// Sets default [size] (`28`, `28`, `34`, or `50 pt`), [iconSize] (`18`,
+  /// `18`, `21`, or `22 pt`), and rounded-square [borderRadius] (`8`, `8`,
+  /// `10`, or `14 pt`). Explicit [size], [iconSize], and [borderRadius]
+  /// parameters always take precedence. Presets match UIKit's painted bounds
+  /// without inflating hit-test geometry; add outer padding when a `44 × 44 pt`
+  /// minimum touch target is required.
+  final GlassButtonSize? buttonSize;
 
   /// Shape of the button.
   ///
@@ -188,10 +218,14 @@ class GlassIconButton extends StatelessWidget {
   /// If null, uses white with low opacity.
   final Color? glowColor;
 
-  /// Radius of the glow effect in logical pixels.
+  /// Radius of the press glow effect as a multiple of [size].
   ///
-  /// Defaults to 20.
-  final double glowRadius;
+  /// Forwarded directly to [GlassButton.glowRadius]:
+  /// - `null` (default) — uses [GlassButton]'s native iOS 26/27 calibrated
+  ///   specular glow (`1.6×` [size] with creamy blur falloff).
+  /// - `0.0` — disables the local touch glow completely.
+  /// - `> 0.0` — explicit multiplier of [size] (e.g. `1.5`, `4.0`).
+  final double? glowRadius;
 
   // ===========================================================================
   // Glass Effect Properties
@@ -282,7 +316,7 @@ class GlassIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final effectiveIconSize = iconSize ?? (size * 0.5);
+    final effectiveIconSize = iconSize ?? buttonSize?.iconSize ?? (size * 0.5);
     final isEnabled = onPressed != null;
 
     final effectiveSurfaceStyle = surfaceStyle ??
@@ -314,11 +348,14 @@ class GlassIconButton extends StatelessWidget {
       effectiveIconColor = resolvedColor.computeLuminance() > 0.55
           ? CupertinoColors.black
           : CupertinoColors.white;
-    } else if (!isSolid && style == GlassButtonStyle.prominent) {
-      effectiveIconColor = resolvedTint != null
-          ? (resolvedTint.computeLuminance() > 0.55
-              ? CupertinoColors.black
-              : CupertinoColors.white)
+    } else if (!isSolid && style == GlassButtonStyle.prominent && isEnabled) {
+      final bg = resolvedTint ??
+          CupertinoDynamicColor.resolve(
+            CupertinoTheme.of(context).primaryColor,
+            context,
+          );
+      effectiveIconColor = bg.computeLuminance() > 0.55
+          ? CupertinoColors.black
           : CupertinoColors.white;
     } else {
       effectiveIconColor = isEnabled

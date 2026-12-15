@@ -58,11 +58,26 @@ void main() {
     float uDpr = uShapeSettings.y;
     int numShapes = int(uShapeSettings.x);
 
-    // A single symmetric non-ellipse shape (sdfSquircle / sdfRRect): |∇sd| <= 1
-    // everywhere, which lets geometryTexel() skip the gradient taps away from
-    // the rim.
+    // A single symmetric non-ellipse, non-arrow shape (sdfSquircle / sdfRRect):
+    // |∇sd| <= 1 everywhere, which lets geometryTexel() skip the gradient taps
+    // away from the rim.
     bool unitGradBound = (numShapes == 1) && (uShapeData[0] != 2.0) &&
+                         (uShapeData[0] != 4.0) &&
                          (uShapeData[5] == uShapeData[6]);
-    fragColor = geometryTexel(FlutterFragCoord().xy, uThickness, uDpr,
-                              uNativeEdge, unitGradBound);
+    bool useNativePlatterGrad = (numShapes == 1) &&
+                                (uNativeEdge > 0.5 && uNativeEdge < 1.5) &&
+                                (uShapeData[0] == 1.0 || uShapeData[0] == 3.0);
+    fragColor = geometryTexel(
+        FlutterFragCoord().xy,
+        uThickness,
+        uDpr,
+        uNativeEdge,
+        unitGradBound,
+        numShapes > 1,
+        useNativePlatterGrad,
+        vec2(uShapeData[1], uShapeData[2]),
+        vec2(uShapeData[3], uShapeData[4]),
+        uShapeData[5],
+        uShapeData[6]
+    );
 }

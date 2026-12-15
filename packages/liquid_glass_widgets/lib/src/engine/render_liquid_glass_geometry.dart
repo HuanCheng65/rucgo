@@ -174,6 +174,11 @@ abstract class RenderLiquidGlassGeometry extends RenderProxyBox {
     List<ShapeGeometry> shapes,
   );
 
+  /// Whether any shape in this geometry paints child content inside the glass
+  /// (`glassContainsChild == true`). Used by `RenderLiquidGlassLayer` to skip
+  /// Pass-1 frost hoisting when child content must paint inside Pass 1.
+  bool get hasInsideGlassContent => false;
+
   /// Paints the contents of all shapes to the given [context] at the given
   /// [offset].
   void paintShapeContents(
@@ -533,7 +538,8 @@ enum RawShapeType {
   // none(0), unused in CPU code
   squircle(1),
   ellipse(2),
-  roundedRectangle(3);
+  roundedRectangle(3),
+  popoverArrow(4);
 
   const RawShapeType(this.shaderIndex);
 
@@ -550,6 +556,8 @@ enum RawShapeType {
       case LiquidVerticalRoundedRectangle():
         return RawShapeType.roundedRectangle;
       case LiquidVerticalRoundedSuperellipse():
+        return RawShapeType.squircle;
+      case LiquidArrowedRoundedSuperellipse():
         return RawShapeType.squircle;
     }
   }
@@ -582,6 +590,8 @@ class ShapeGeometry {
         return 0;
       case LiquidVerticalRoundedSuperellipse():
         return GlassDefaults.safeRadius(shape.topRadius);
+      case LiquidArrowedRoundedSuperellipse():
+        return GlassDefaults.safeRadius(shape.borderRadius);
     }
   }
 
@@ -604,6 +614,8 @@ class ShapeGeometry {
         return 0;
       case LiquidVerticalRoundedSuperellipse():
         return GlassDefaults.safeRadius(shape.bottomRadius);
+      case LiquidArrowedRoundedSuperellipse():
+        return GlassDefaults.safeRadius(shape.borderRadius);
     }
   }
 

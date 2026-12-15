@@ -6,13 +6,16 @@ import '../../constants/glass_defaults.dart';
 import '../../src/renderer/glass_frost_budget.dart';
 import '../../src/renderer/glass_backdrop_group.dart';
 import '../../src/renderer/liquid_glass_renderer.dart';
+import '../../src/widgets/shared/oval_clip_policy.dart';
 import '../../theme/glass_theme.dart';
+import '../../theme/glass_theme_helpers.dart';
 import 'package:flutter/foundation.dart'
     show kIsWeb, defaultTargetPlatform, TargetPlatform;
 
 import '../../types/glass_quality.dart';
 import '../../utils/glass_performance_monitor.dart';
 import 'glass_accessibility_scope.dart';
+import 'glass_adaptive_scope.dart';
 import 'glass_isolation_scope.dart';
 import 'lightweight_liquid_glass.dart';
 import 'inherited_liquid_glass.dart';
@@ -234,12 +237,13 @@ class AdaptiveGlass extends StatelessWidget {
     // the "live BackdropFilter path" the canUsePremiumShader comment promises.
     // --------------------------------------------------------------------------
     if (quality == GlassQuality.minimal || platformViewBackdrop) {
+      final minimalSettings = _withoutNativeMaterial(baseSettings);
       return _wrapWithDecorations(
         context,
         baseSettings,
         _FrostedFallback(
           shape: shape,
-          settings: baseSettings,
+          settings: minimalSettings,
           clipBehavior: clipBehavior,
           glowIntensity: glowIntensity,
           isAccessibilityFallback: false,
@@ -293,12 +297,13 @@ class AdaptiveGlass extends StatelessWidget {
     // --------------------------------------------------------------------------
     final accessibilityData = GlassAccessibilityData.of(context);
     if (accessibilityData.reduceTransparency) {
+      final accessibilitySettings = _withoutNativeMaterial(baseSettings);
       return _wrapWithDecorations(
         context,
         baseSettings,
         _FrostedFallback(
           shape: shape,
-          settings: baseSettings,
+          settings: accessibilitySettings,
           clipBehavior: clipBehavior,
           glowIntensity: glowIntensity,
           isAccessibilityFallback: true,
@@ -542,7 +547,24 @@ class AdaptiveGlass extends StatelessWidget {
     }
 
     final shadows = baseSettings.effectiveShadow;
-    final borderRadius = _borderRadiusFromShape(shape);
+    final Decoration shadowDecoration;
+    if (useWebOvalClip && shape is LiquidOval) {
+      shadowDecoration = ShapeDecoration(
+        shape: const OvalBorder(),
+        shadows: shadows,
+      );
+    } else {
+      final borderRadius = _borderRadiusFromShape(shape);
+      shadowDecoration = borderRadius != null
+          ? BoxDecoration(
+              borderRadius: borderRadius,
+              boxShadow: shadows,
+            )
+          : ShapeDecoration(
+              shape: shape,
+              shadows: shadows,
+            );
+    }
 
     return Stack(
       fit: StackFit.passthrough,
@@ -561,10 +583,7 @@ class AdaptiveGlass extends StatelessWidget {
                 clipBehavior: Clip.antiAlias,
                 clipper: _InverseShapeClipper(shape),
                 child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: borderRadius,
-                    boxShadow: shadows,
-                  ),
+                  decoration: shadowDecoration,
                 ),
               ),
             ),
@@ -651,8 +670,8 @@ class _InverseShapeClipper extends CustomClipper<Path> {
     final shapePath = shape.getOuterPath(rect);
 
     // Create an outer rect that encompasses the entire shadow blur radius
-    // 50px is plenty for our 12px max blur radius.
-    final outerRect = rect.inflate(50.0);
+    // (including wide 16pt-sigma popover shadows with 8pt offset).
+    final outerRect = rect.inflate(72.0);
 
     // Subtract the shape from the outer bounds, leaving a hole in the middle.
     // Uses the winding rule (evenOdd) to avoid buggy CPU boolean path operations on Impeller.
@@ -859,7 +878,17 @@ class _FrostedFallback extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final blur = settings.effectiveBlur.clamp(0.0, 40.0);
+    final double visibility = settings.visibility.clamp(0.0, 1.0);
+    // Over a PlatformView (e.g. iOS UiKitView map/WebView), _FrostedFallback is
+    // the sole blur surface (no refractive shader or frost cloud runs), so
+    // scale the preset's frost sigma by frostOpacity (4.0 pt for ios27Light,
+    // 5.2 pt for ios27Dark, ~11.5 pt for ios26Light) rather than dropping to
+    // the 0.25x GlassFrostBudget floor.
+    final double platformFrostBlur = platformViewBackdrop && settings.frost > 0
+        ? settings.frost * settings.frostOpacity.clamp(0.0, 1.0) * visibility
+        : 0.0;
+    final blur =
+        math.max(settings.effectiveBlur, platformFrostBlur).clamp(0.0, 40.0);
     // Whiten veil: lift the tint toward white by a ramp of
     // [LiquidGlassSettings.whitenStrength], matching the Standard path
     // (lightweight_liquid_glass.dart). This is why minimal-tier controls
@@ -867,7 +896,6 @@ class _FrostedFallback extends StatelessWidget {
     // ramp uses the same gain as the Standard path so a single whitenStrength
     // value reads consistently across tiers. Minimal's tint is already a
     // uniform flat fill, so this lerp is the whole whiten here.
-    final double visibility = settings.visibility.clamp(0.0, 1.0);
     const double kWhitenVeilGain = 1.5;
     final double whiten = settings.whitenStrength.clamp(0.0, 1.0).toDouble();
     final double veil = whiten <= 0.0
@@ -877,23 +905,55 @@ class _FrostedFallback extends StatelessWidget {
         ? settings.glassColor
         : Color.lerp(settings.glassColor, const Color(0xFFFFFFFF), veil)!;
 
-    final double rawFrostedAlpha = isAccessibilityFallback
-        // Accessibility: boost opacity so content remains legible
-        // even when Reduce Transparency removes blur on older hardware.
-        ? (tint.a * 0.5 + 0.40).clamp(0.40, 0.80)
-        // Minimal (developer choice): honour the specified glass color alpha.
-        // In clear mode (GlassBodyMode.clear), allow exact alpha down to 0.0 without clamping.
-        : settings.bodyMode == GlassBodyMode.clear
-            ? tint.a.clamp(0.0, 1.0)
-            : tint.a.clamp(0.05, 1.0);
+    final double? scopeMinimalOpacity = (!isAccessibilityFallback &&
+            !platformViewBackdrop &&
+            settings.bodyMode != GlassBodyMode.clear &&
+            (tint.a > 0.0 || blur > 0.0))
+        ? GlassAdaptiveScopeData.maybeOf(context)?.minimalOpacity
+        : null;
+    final Color effectiveTint;
+    final double rawFrostedAlpha;
+    if (isAccessibilityFallback) {
+      // Accessibility: boost opacity so content remains legible
+      // even when Reduce Transparency removes blur on older hardware.
+      effectiveTint = tint;
+      rawFrostedAlpha = (tint.a * 0.5 + 0.40).clamp(0.40, 0.80);
+    } else if (settings.bodyMode == GlassBodyMode.clear) {
+      // In clear mode (GlassBodyMode.clear), allow exact alpha down to 0.0
+      // without clamping.
+      effectiveTint = tint;
+      rawFrostedAlpha = tint.a.clamp(0.0, 1.0);
+    } else if (scopeMinimalOpacity != null) {
+      // Scope-configured minimal opacity floor (e.g. GlassAdaptiveScopeConfig
+      // .minimalOpacity): applies across all non-clear minimal surfaces,
+      // including widgets with explicit settings, using a brightness-matched
+      // neutral base so dark mode never white-washes.
+      effectiveTint = GlassThemeHelpers.applyMinimalOpacityFloor(
+        tint,
+        isDark: GlassTheme.brightnessOf(context) == Brightness.dark,
+        minAlpha: math.max(0.05, scopeMinimalOpacity),
+      );
+      rawFrostedAlpha = effectiveTint.a.clamp(0.05, 1.0);
+    } else {
+      // Minimal (developer choice): honour the specified glass color alpha.
+      effectiveTint = tint;
+      rawFrostedAlpha = tint.a.clamp(0.05, 1.0);
+    }
     // Scale post-clamp alpha by visibility so minimal and accessibility floors
     // (0.05 / 0.40) dissolve smoothly to 0.0 without snapping or t² fading.
-    final frostedColor = tint.withValues(
+    final frostedColor = effectiveTint.withValues(
       alpha: (rawFrostedAlpha * visibility).clamp(0.0, 1.0),
     );
 
     final sat = settings.effectiveSaturation;
-    final bool needsSaturation = (sat - 1.0).abs() > 0.01;
+    // On iOS, Flutter's platform_view_layer_conversion.mm only applies a
+    // BackdropFilter over a UiKitView when `filter->asBlur()` succeeds
+    // (flutter/flutter#138443). Composing a ColorFilter.matrix saturation pass
+    // into the ImageFilter causes iOS to drop the entire blur over maps,
+    // WebViews, and video — so keep a plain ImageFilter.blur whenever
+    // platformViewBackdrop is true.
+    final bool needsSaturation =
+        !platformViewBackdrop && (sat - 1.0).abs() > 0.01;
 
     // ── Layer stack (bottom to top) ─────────────────────────────────────────
     //
@@ -1120,11 +1180,24 @@ class _SpecularRimPainter extends CustomPainter {
     // Draw strokes along deflated paths so the stroke outer edge coincides
     // with the shape boundary and stays strictly inside bounds. This eliminates
     // coincident-edge anti-aliasing conflict with _ShapeClip during scaling/transforms.
-    final path1 = shape.getOuterPath(
-      bounds.width > w1 * 2 && bounds.height > w1 * 2
-          ? bounds.deflate(w1 / 2)
-          : bounds,
-    );
+    Path insetPath(double strokeWidth) {
+      final inset = strokeWidth / 2;
+      if (bounds.width <= strokeWidth * 2 || bounds.height <= strokeWidth * 2) {
+        return shape.getOuterPath(bounds);
+      }
+      final deflated = bounds.deflate(inset);
+      if (shape case final LiquidArrowedRoundedSuperellipse arrowed) {
+        return arrowed
+            .copyWith(
+              borderRadius: math.max(0.0, arrowed.borderRadius - inset),
+              arrowCenter: arrowed.arrowCenter - inset,
+            )
+            .getOuterPath(deflated);
+      }
+      return shape.getOuterPath(deflated);
+    }
+
+    final path1 = insetPath(w1);
     canvas.drawPath(
       path1,
       Paint()
@@ -1135,11 +1208,7 @@ class _SpecularRimPainter extends CustomPainter {
         ..strokeWidth = w1,
     );
 
-    final path2 = shape.getOuterPath(
-      bounds.width > w2 * 2 && bounds.height > w2 * 2
-          ? bounds.deflate(w2 / 2)
-          : bounds,
-    );
+    final path2 = insetPath(w2);
     canvas.drawPath(
       path2,
       Paint()
@@ -1172,11 +1241,16 @@ class _SpecularRimPainter extends CustomPainter {
 /// `_FrostedFallback` surfaces when stacked over a PlatformView (e.g.
 /// `mapbox_maps_flutter`'s `MapWidget`, `video_player` on iOS).
 ///
-/// When [platformViewBackdrop] is true, any shape that can be expressed
+/// When [platformViewBackdrop] is true off-web, any shape that can be expressed
 /// as a [BorderRadius] (including [LiquidOval] → `circular(9999)` and
-/// [LiquidRoundedRectangle]) is also routed through [ClipRRect] so the
-/// clip is forwarded and the frost is bounded to the shape on PlatformViews.
-/// Off a PlatformView, [LiquidOval] retains an exact [ClipPath] ellipse.
+/// [LiquidRoundedRectangle]) is routed through [ClipRRect] so the clip is
+/// forwarded and the frost is bounded to the shape on iOS PlatformViews.
+///
+/// On Web (`kIsWeb`), [LiquidOval] always routes through [ClipOval] so
+/// CanvasKit uses its native oval clip rather than the `circular(9999)` radius
+/// workaround (which only applies to iOS PlatformViews and breaks CanvasKit
+/// path clipping). Off-web and off a PlatformView, [LiquidOval] retains an
+/// exact [ClipPath] ellipse.
 class _ShapeClip extends StatelessWidget {
   const _ShapeClip({
     required this.shape,
@@ -1196,13 +1270,22 @@ class _ShapeClip extends StatelessWidget {
   /// [BackdropFilter] unclipped, so the frost leaks a rectangular halo around
   /// the (visually round) surface. A ClipRRect with a full radius renders the
   /// same circle/stadium but IS forwarded, bounding the frost to the shape.
-  /// Off a PlatformView the ClipPath path is exact (a true ellipse), so the swap
-  /// is gated on this flag.
+  /// On Web (`kIsWeb`), [LiquidOval] uses [ClipOval] directly because #177551
+  /// does not apply and CanvasKit rejects oversized `circular(9999)` radii.
+  /// Off-web and off a PlatformView, the ClipPath path is exact (a true
+  /// ellipse), so the swap is gated on this flag.
   final bool platformViewBackdrop;
 
   @override
   Widget build(BuildContext context) {
     final shape = this.shape;
+
+    // On Web (CanvasKit), clip LiquidOval with ClipOval directly — Flutter PR
+    // #177551 is iOS-only and CanvasKit breaks on oversized `circular(9999)`
+    // ClipRRect radii.
+    if (useWebOvalClip && shape is LiquidOval) {
+      return ClipOval(child: child);
+    }
 
     // Over a PlatformView, ClipRSuperellipse is NOT forwarded to the
     // PlatformView mutator stack (Flutter PR #177551 only forwards ClipRRect).

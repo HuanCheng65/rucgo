@@ -156,10 +156,30 @@ uniform float uBodyShade;
 uniform vec4 uNativeLens;
 
 // Slots 50-53: uNativeAberration — x: red/blue split at the rim, y: band
-// width (physical pixels), zw: unused.
+// width (physical pixels), z: hardwareBilinear (1.0 when uBackgroundTexture is
+// bound with FilterQuality.low via Flutter >=3.50 ImageFilter.shader or
+// capture setImageSampler, 0.0 on NN fallback), w: unused.
 uniform vec4 uNativeAberration;
 
-// Slots 54-77: the geometry computed in place for single-shape glass whose
+// Slots 54-57: uFace — CoreAnimation glassFace tone transform:
+//   x: faceBlack (lower luma anchor)
+//   y: faceWhite (upper luma anchor; uFace.y <= uFace.x disables the model;
+//      uFace.y > 1.0001 selects iOS 27 dark's extended-range per-pixel
+//      quadratic roll-off instead of the post-lift flat SDR ceiling)
+//   z: faceMaxLuma (SDR luminance cap for y <= 1.0001, or white-end pre-lift
+//      scale factor in targetL = x + (y - x) * L * mix(1.0, z, L) when
+//      y > 1.0001; 1.0 = uncapped / linear)
+//   w: faceFillAlpha (+alpha mixes white, -alpha mixes black)
+uniform vec4 uFace;
+
+// Slots 58-61: uFaceExtra —
+//   x: faceChroma (chroma preservation multiplier)
+//   y: bleedStrength (edge-inward bleed on large surfaces h > 64 pt)
+//   z: bleedSign (+1 = light frost bleed, -1 = dark smoked bleed)
+//   w: lumaBracketTint (1 = luma-bracketed chromatic tinting)
+uniform vec4 uFaceExtra;
+
+// Slots 62-85: the geometry computed in place for single-shape glass whose
 // shape is animating (LiquidGlassRenderObject.analyticGeometry), instead of
 // sampling a matte rasterized for this frame. Each of the four texels around
 // the sample point is the geometry pass's own output there (geometry_texel.glsl),
@@ -168,7 +188,7 @@ uniform vec4 uNativeAberration;
 //   w: its thickness.
 uniform vec4 uAnalyticGeo;
 // The shape, as the geometry pass's uShapeData: type, center.xy, size.x |
-// size.y, top radius, bottom radius, 1 = single symmetric non-ellipse.
+// size.y, top radius, bottom radius, 1 = single symmetric non-ellipse/non-arrow.
 uniform vec4 uAnalyticShapeA;
 uniform vec4 uAnalyticShapeB;
 // Matte texel → geometry pass pixel: (m00, m01, m10, m11) | translation.xy,
@@ -215,21 +235,29 @@ layout(location = 0) out vec4 fragColor;
 // SPIR-V path; floor(), fract(), and vec2 arithmetic are all universally
 // supported. This function introduces no new platform compatibility issues.
 vec4 textureBilinear(vec2 uv, vec2 size, vec2 invSize) {
-    vec2 px = uv * size - 0.5;
-    vec2 f = fract(px);
-    vec2 p0 = floor(px);
-    vec2 p1 = p0 + vec2(1.0, 0.0);
-    vec2 p2 = p0 + vec2(0.0, 1.0);
-    vec2 p3 = p0 + vec2(1.0, 1.0);
+    vec4 bg;
+    if (uNativeAberration.z > 0.5) {
+        // Hardware bilinear filtering (Flutter >=3.50 ImageFilter.shader
+        // filterQuality: FilterQuality.low, or capture setImageSampler):
+        // uniform branch reduces 4 manual taps to 1 hardware fetch.
+        bg = texture(uBackgroundTexture, uv);
+    } else {
+        vec2 px = uv * size - 0.5;
+        vec2 f = fract(px);
+        vec2 p0 = floor(px);
+        vec2 p1 = p0 + vec2(1.0, 0.0);
+        vec2 p2 = p0 + vec2(0.0, 1.0);
+        vec2 p3 = p0 + vec2(1.0, 1.0);
 
-    vec4 c0 = texture(uBackgroundTexture, (p0 + 0.5) * invSize);
-    vec4 c1 = texture(uBackgroundTexture, (p1 + 0.5) * invSize);
-    vec4 c2 = texture(uBackgroundTexture, (p2 + 0.5) * invSize);
-    vec4 c3 = texture(uBackgroundTexture, (p3 + 0.5) * invSize);
+        vec4 c0 = texture(uBackgroundTexture, (p0 + 0.5) * invSize);
+        vec4 c1 = texture(uBackgroundTexture, (p1 + 0.5) * invSize);
+        vec4 c2 = texture(uBackgroundTexture, (p2 + 0.5) * invSize);
+        vec4 c3 = texture(uBackgroundTexture, (p3 + 0.5) * invSize);
 
-    vec4 cTop = mix(c0, c1, f.x);
-    vec4 cBot = mix(c2, c3, f.x);
-    vec4 bg = mix(cTop, cBot, f.y);
+        vec4 cTop = mix(c0, c1, f.x);
+        vec4 cBot = mix(c2, c3, f.x);
+        bg = mix(cTop, cBot, f.y);
+    }
 
     // Composite the (premultiplied) backdrop sample OVER the fallback colour.
     // Where the engine couldn't capture a backdrop (a PlatformView past the bar
@@ -258,9 +286,30 @@ vec3 texelAt(vec2 p, vec2 invSize) {
     return c.a > 0.001 ? c.rgb / c.a : c.rgb;
 }
 
+// Accumulates one luminance-weighted ghost tap into [acc] / [wsum].
+void accumGhostTap(
+    vec2 pos,
+    float wSpatial,
+    float slope,
+    vec2 invSize,
+    inout vec3 acc,
+    inout float wsum
+) {
+    vec3 c = texelAt(pos, invSize);
+    float w = wSpatial * (1.0 + slope * dot(c, LUMA_WEIGHTS));
+    acc += w * c;
+    wsum += w;
+}
+
 // The frost at [p], a pass-relative position in physical px, with the cloud
 // read at [q] (kept a few px inside the shape, where the cloud rows are).
 //
+// When uFrost.x >= 1.0 (full-shape frost — Pass 1b skips FrostRows so every
+// physical row holds the blurred cloud): flat interior reads 1 full-res texel
+// at [q], and curved bevel pixels read 4-tap manual bilinear at [pCloud]
+// (refracted inward and clamped inside Pass 1b's blur clip).
+//
+// Otherwise (interleaved odd/even rows):
 // Ghost: a Gaussian of uFrost.z px over the sharp (even) rows around p,
 // each texel weighted by its luminance (uFrost.w, blurWeight).
 // Cloud: the two odd rows either side of q, which hold the blur pass's
@@ -268,18 +317,37 @@ vec3 texelAt(vec2 p, vec2 invSize) {
 // the cloud is laid over it at frostOpacity:
 //   frost = op * cloud + (1 - op) * max(ghost, cloud - clamp)   (clamp > 0)
 //   frost = op * cloud + (1 - op) * min(ghost, cloud - clamp)   (clamp < 0)
-vec3 frostAt(vec2 p, vec2 q, vec2 invSize) {
+vec3 frostAt(vec2 p, vec2 q, vec2 pCloud, vec2 invSize, bool flatInterior) {
+    // Full-opacity cloud (uFrost.x >= 1.0) hides the ghost completely, and
+    // Pass 1b blurred the full shape without FrostRows odd-row clipping.
+    // uFrost.x is uniform, so the whole draw takes the same branch.
+    if (uFrost.x >= 1.0) {
+        if (flatInterior) {
+            return texelAt(floor(q), invSize);
+        }
+        if (uNativeAberration.z > 0.5) {
+            vec2 uv = pCloud * invSize;
+            #ifdef LGR_GLES_FLIP_SAMPLE_Y
+                uv.y = 1.0 - uv.y;
+            #endif
+            vec4 c = texture(uBackgroundTexture, uv);
+            return c.a > 0.001 ? c.rgb / c.a : c.rgb;
+        }
+        vec2 sp = pCloud - 0.5;
+        vec2 f = fract(sp);
+        vec2 p0 = floor(sp);
+        vec3 c0 = texelAt(p0, invSize);
+        vec3 c1 = texelAt(p0 + vec2(1.0, 0.0), invSize);
+        vec3 c2 = texelAt(p0 + vec2(0.0, 1.0), invSize);
+        vec3 c3 = texelAt(p0 + vec2(1.0, 1.0), invSize);
+        return mix(mix(c0, c1, f.x), mix(c2, c3, f.x), f.y);
+    }
+
     vec2 qb = floor(q);
     float ya = qb.y - mod(qb.y + 1.0, 2.0); // odd row at or above q
     float t = clamp((q.y - (ya + 0.5)) * 0.5, 0.0, 1.0);
     vec3 cloud = mix(texelAt(vec2(qb.x, ya), invSize),
                      texelAt(vec2(qb.x, ya + 2.0), invSize), t);
-    // A fully opaque cloud hides the ghost: mix(held, cloud, 1.0) is cloud,
-    // so skip the 45 taps it would take. uFrost.x is uniform, so the whole
-    // draw takes the same branch.
-    if (uFrost.x >= 1.0) {
-        return cloud;
-    }
 
     float sigma = max(uFrost.z, 0.3);
     vec2 base = floor(p);
@@ -326,84 +394,148 @@ vec3 frostAt(vec2 p, vec2 q, vec2 invSize) {
         }
     } else {
         // Fill all 9 horizontal weights via IIR recurrence (0 extra exp()).
-        float q = e1 * e1;
-        float wx[9];
-        wx[4] = w4;
+        float qx = e1 * e1;
+        float wx4 = w4;
         float wp = w4 * rPos;
-        wx[5] = wp;
-        float rp = rPos * q;
+        float wx5 = wp;
+        float rp = rPos * qx;
         wp *= rp;
-        wx[6] = wp;
-        rp *= q;
+        float wx6 = wp;
+        rp *= qx;
         wp *= rp;
-        wx[7] = wp;
-        rp *= q;
-        wx[8] = wp * rp;
+        float wx7 = wp;
+        rp *= qx;
+        float wx8 = wp * rp;
         float wn = w4 * rNeg;
-        wx[3] = wn;
-        float rn = rNeg * q;
+        float wx3 = wn;
+        float rn = rNeg * qx;
         wn *= rn;
-        wx[2] = wn;
-        rn *= q;
+        float wx2 = wn;
+        rn *= qx;
         wn *= rn;
-        wx[1] = wn;
-        rn *= q;
-        wx[0] = wn * rn;
+        float wx1 = wn;
+        rn *= qx;
+        float wx0 = wn * rn;
 
-        // Vertical IIR weights along 3 even rows (cy - 2, cy, cy + 2):
-        // The ghost is blended at only (1 - frostOpacity) ≈ 15–27% against the
-        // full blur cloud, so outer ±4px corner taps contribute < 0.5/255 while
-        // doubling high-DPR texture bandwidth. Using a 13/17-tap isotropic disk
-        // cuts frostAt() fetches by 52–62% on 2x–4x DPR displays.
-        float e4 = q * q;
-        float cy = floor((p.y - 0.5) * 0.5 + 0.5) * 2.0;
-        float dy0 = cy + 0.5 - p.y;
-        float ey = exp(-4.0 * dy0 * inv2s2);
-        float ryPos = e4 * ey;
-        float ryNeg = e4 / ey;
-        float wy2 = exp(-dy0 * dy0 * inv2s2);
-        float wy3 = wy2 * ryPos;
-        float wy1 = wy2 * ryNeg;
         if (uFrost.z <= 1.25) {
-            // 2x DPR (sigma <= 1.25): 13-tap isotropic disk (3, 7, 3).
-            for (int i = 1; i <= 7; i++) {
-                float x = base.x + float(i - 4);
-                vec3 c = texelAt(vec2(x, cy), invSize);
-                float w = wy2 * wx[i] * (1.0 + slope * dot(c, LUMA_WEIGHTS));
-                acc += w * c;
-                wsum += w;
+            // 2x DPR (sigma <= 1.25): 16-tap 4-row bracketing Voronoi disk
+            // (3, 5, 5, 3) — drops the far 5th row (|dy| in [4, 6]) on every
+            // pixel and absorbs outer tail mass into boundary columns (mean
+            // <= 0.19/255 vs 45 taps on real photos + AA text).
+            float y0 = floor((p.y - 0.5) * 0.5) * 2.0;
+            float dy0 = y0 + 0.5 - p.y;
+            float dym1 = dy0 - 2.0;
+            float dy1 = dy0 + 2.0;
+            float dy2 = dy0 + 4.0;
+            float wym1 = exp(-dym1 * dym1 * inv2s2);
+            float wy0 = exp(-dy0 * dy0 * inv2s2);
+            float wy1 = exp(-dy1 * dy1 * inv2s2);
+            float wy2 = exp(-dy2 * dy2 * inv2s2);
+
+            float inM2 = wx0 + wx1 + wx2;
+            float inP2 = wx6 + wx7 + wx8;
+            float outM1 = inM2 + wx3;
+            float outP1 = inP2 + wx5;
+
+            for (int r = 0; r < 2; r++) {
+                float y = r == 0 ? y0 : (y0 + 2.0);
+                float wy = r == 0 ? wy0 : wy1;
+                accumGhostTap(vec2(base.x - 2.0, y), wy * inM2, slope, invSize, acc, wsum);
+                accumGhostTap(vec2(base.x - 1.0, y), wy * wx3,  slope, invSize, acc, wsum);
+                accumGhostTap(vec2(base.x,       y), wy * wx4,  slope, invSize, acc, wsum);
+                accumGhostTap(vec2(base.x + 1.0, y), wy * wx5,  slope, invSize, acc, wsum);
+                accumGhostTap(vec2(base.x + 2.0, y), wy * inP2, slope, invSize, acc, wsum);
             }
-            for (int i = 3; i <= 5; i++) {
-                float x = base.x + float(i - 4);
-                vec3 c1 = texelAt(vec2(x, cy - 2.0), invSize);
-                float w1 = wy1 * wx[i] * (1.0 + slope * dot(c1, LUMA_WEIGHTS));
-                acc += w1 * c1;
-                wsum += w1;
-                vec3 c3 = texelAt(vec2(x, cy + 2.0), invSize);
-                float w3 = wy3 * wx[i] * (1.0 + slope * dot(c3, LUMA_WEIGHTS));
-                acc += w3 * c3;
-                wsum += w3;
+            for (int r = 0; r < 2; r++) {
+                float y = r == 0 ? (y0 - 2.0) : (y0 + 4.0);
+                float wy = r == 0 ? wym1 : wy2;
+                accumGhostTap(vec2(base.x - 1.0, y), wy * outM1, slope, invSize, acc, wsum);
+                accumGhostTap(vec2(base.x,       y), wy * wx4,   slope, invSize, acc, wsum);
+                accumGhostTap(vec2(base.x + 1.0, y), wy * outP1, slope, invSize, acc, wsum);
+            }
+        } else if (uFrost.z <= 1.85) {
+            // 2.8x-3x DPR (1.25 < sigma <= 1.85): 20-tap 4-row bracketing
+            // Voronoi disk (3, 7, 7, 3) — keeps a dense 5-px core (-2..+2) +
+            // quadrature wings at +-4 on the 2 inner rows and (-2, 0, +2) on
+            // the 2 outer rows. Preserves exact partition of unity across all
+            // sub-pixel phases (mean <= 0.32/255 vs 45 taps, -39% taps vs 33).
+            float y0 = floor((p.y - 0.5) * 0.5) * 2.0;
+            float dy0 = y0 + 0.5 - p.y;
+            float dym1 = dy0 - 2.0;
+            float dy1 = dy0 + 2.0;
+            float dy2 = dy0 + 4.0;
+            float wym1 = exp(-dym1 * dym1 * inv2s2);
+            float wy0 = exp(-dy0 * dy0 * inv2s2);
+            float wy1 = exp(-dy1 * dy1 * inv2s2);
+            float wy2 = exp(-dy2 * dy2 * inv2s2);
+
+            float inM4 = wx0 + 0.5 * wx1;
+            float inM2 = wx2 + 0.5 * wx1;
+            float inP2 = wx6 + 0.5 * wx7;
+            float inP4 = wx8 + 0.5 * wx7;
+            float outM2 = wx0 + wx1 + wx2 + 0.5 * wx3;
+            float out0  = wx4 + 0.5 * (wx3 + wx5);
+            float outP2 = wx8 + wx7 + wx6 + 0.5 * wx5;
+
+            for (int r = 0; r < 2; r++) {
+                float y = r == 0 ? y0 : (y0 + 2.0);
+                float wy = r == 0 ? wy0 : wy1;
+                accumGhostTap(vec2(base.x - 4.0, y), wy * inM4, slope, invSize, acc, wsum);
+                accumGhostTap(vec2(base.x - 2.0, y), wy * inM2, slope, invSize, acc, wsum);
+                accumGhostTap(vec2(base.x - 1.0, y), wy * wx3,  slope, invSize, acc, wsum);
+                accumGhostTap(vec2(base.x,       y), wy * wx4,  slope, invSize, acc, wsum);
+                accumGhostTap(vec2(base.x + 1.0, y), wy * wx5,  slope, invSize, acc, wsum);
+                accumGhostTap(vec2(base.x + 2.0, y), wy * inP2, slope, invSize, acc, wsum);
+                accumGhostTap(vec2(base.x + 4.0, y), wy * inP4, slope, invSize, acc, wsum);
+            }
+            for (int r = 0; r < 2; r++) {
+                float y = r == 0 ? (y0 - 2.0) : (y0 + 4.0);
+                float wy = r == 0 ? wym1 : wy2;
+                accumGhostTap(vec2(base.x - 2.0, y), wy * outM2, slope, invSize, acc, wsum);
+                accumGhostTap(vec2(base.x,       y), wy * out0,  slope, invSize, acc, wsum);
+                accumGhostTap(vec2(base.x + 2.0, y), wy * outP2, slope, invSize, acc, wsum);
             }
         } else {
-            // 2.8x–4x DPR (sigma > 1.25): 17-tap isotropic disk (5, 7, 5) —
-            // replaces 33/45-tap loops (-48% to -62% fetches on flagship DPR).
-            for (int i = 1; i <= 7; i++) {
-                float x = base.x + float(i - 4);
-                vec3 c = texelAt(vec2(x, cy), invSize);
-                float w = wy2 * wx[i] * (1.0 + slope * dot(c, LUMA_WEIGHTS));
-                acc += w * c;
-                wsum += w;
-            }
-            for (int i = 2; i <= 6; i++) {
-                float x = base.x + float(i - 4);
-                vec3 c1 = texelAt(vec2(x, cy - 2.0), invSize);
-                float w1 = wy1 * wx[i] * (1.0 + slope * dot(c1, LUMA_WEIGHTS));
-                acc += w1 * c1;
-                wsum += w1;
-                vec3 c3 = texelAt(vec2(x, cy + 2.0), invSize);
-                float w3 = wy3 * wx[i] * (1.0 + slope * dot(c3, LUMA_WEIGHTS));
-                acc += w3 * c3;
-                wsum += w3;
+            // Wide ghost (1.85 < sigma <= 2.4): keep all 45 taps so wide-radius
+            // blurs (e.g. 3.5x-4x DPR or blur > 0.6) retain full corner tails.
+            float wx[9];
+            wx[0] = wx0;
+            wx[1] = wx1;
+            wx[2] = wx2;
+            wx[3] = wx3;
+            wx[4] = wx4;
+            wx[5] = wx5;
+            wx[6] = wx6;
+            wx[7] = wx7;
+            wx[8] = wx8;
+            float e4 = qx * qx;
+            float qy = e4 * e4;
+            float cy = floor((p.y - 0.5) * 0.5 + 0.5) * 2.0;
+            float dy0 = cy + 0.5 - p.y;
+            float ey = exp(-4.0 * dy0 * inv2s2);
+            float ryPos = e4 * ey;
+            float ryNeg = e4 / ey;
+            float wy2 = exp(-dy0 * dy0 * inv2s2);
+            float wy3 = wy2 * ryPos;
+            float wy4 = wy3 * ryPos * qy;
+            float wy1 = wy2 * ryNeg;
+            float wy0 = wy1 * ryNeg * qy;
+            float wy[5];
+            wy[0] = wy0;
+            wy[1] = wy1;
+            wy[2] = wy2;
+            wy[3] = wy3;
+            wy[4] = wy4;
+            for (int j = -2; j <= 2; j++) {
+                float y = cy + 2.0 * float(j);
+                float wyj = wy[j + 2];
+                for (int i = 0; i < 9; i++) {
+                    float x = base.x + float(i - 4);
+                    vec3 c = texelAt(vec2(x, y), invSize);
+                    float w = wyj * wx[i] * (1.0 + slope * dot(c, LUMA_WEIGHTS));
+                    acc += w * c;
+                    wsum += w;
+                }
             }
         }
     }
@@ -411,10 +543,28 @@ vec3 frostAt(vec2 p, vec2 q, vec2 invSize) {
 
     // frostClamp 0 leaves both sides free.
     float k = uFrost.y;
+    float op = clamp(uFrost.x, 0.0, 1.0);
+    if (uFace.y > uFace.x && abs(k) > 0.001) {
+        // Live iOS 26/27 CoreAnimation glassBackground blurFill:
+        //   1. Normal blend of the 8 pt blur cloud over the refracted copy at
+        //      uFrost.x (inputBlurFillNormalOpacity = 0.50).
+        //   2. Directional Lighten (k > 0, inputBlurFillLightenOpacity = 0.90)
+        //      in Light mode or Darken (k < 0, inputBlurFillDarkenOpacity = 0.75)
+        //      in Dark mode.
+        // Lighten lifts dark-on-light text and photo details 90% toward the
+        // smooth blur cloud so headlines never clash with tab icons, while
+        // leaving solid colorful cards (ghost ≈ cloud) and bright refractions
+        // (ghost > cloud) at full vivid clarity.
+        vec3 normalFill = mix(ghost, cloud, op);
+        float dirStrength = clamp(abs(k) / 0.40, 0.0, 1.0)
+                          * (k > 0.0 ? 0.90 : 0.75);
+        vec3 dirTarget = k > 0.0 ? max(normalFill, cloud) : min(normalFill, cloud);
+        return mix(normalFill, dirTarget, dirStrength);
+    }
     vec3 held = k > 0.0 ? max(ghost, cloud - k)
               : k < 0.0 ? min(ghost, cloud - k)
               : ghost;
-    return mix(held, cloud, clamp(uFrost.x, 0.0, 1.0));
+    return mix(held, cloud, op);
 }
 
 // Native tab-bar lens (uNativeLens): signed distance to the lens in pass
@@ -493,8 +643,21 @@ vec4 analyticMatteTexel(vec2 texelIndex) {
     vec4 t = vec4(0.0);
     if (g.x >= uAnalyticClip.x && g.y >= uAnalyticClip.y &&
         g.x < uAnalyticClip.z && g.y < uAnalyticClip.w) {
-        t = geometryTexel(g, uAnalyticGeo.w, uAnalyticGeo.y, uAnalyticGeo.z,
-                          uAnalyticShapeB.w > 0.5);
+        bool useNativePlatterGrad = (uAnalyticGeo.z > 0.5 && uAnalyticGeo.z < 1.5) &&
+                                    (uAnalyticShapeA.x == 1.0 || uAnalyticShapeA.x == 3.0);
+        t = geometryTexel(
+            g,
+            uAnalyticGeo.w,
+            uAnalyticGeo.y,
+            uAnalyticGeo.z,
+            uAnalyticShapeB.w > 0.5,
+            false,
+            useNativePlatterGrad,
+            uAnalyticShapeA.yz,
+            vec2(uAnalyticShapeA.w, uAnalyticShapeB.x),
+            uAnalyticShapeB.y,
+            uAnalyticShapeB.z
+        );
         t = floor(clamp(t, 0.0, 1.0) * 255.0 + 0.5) / 255.0;
     }
     return t;
@@ -776,7 +939,14 @@ void main() {
     // the line the lens and the body tint are switched off below, and the
     // darkening is applied last.
     vec2 lensDisplacement = displacement;
-    bool isClearIndicator = (uLensModel > 0.5 && uFrost.x <= 0.0);
+    bool isClearIndicator = (uLensModel > 0.5 && uFrost.x <= 0.0 && uBodyMode < 0.5);
+    // Scoped strictly to iOS 27 clear paraxial glass (frost == 0, rimShade > 0,
+    // rimShadeEnds == 0) so tinted/prominent frosted chrome (which also sets
+    // GlassBodyMode.clear for accurate hex fills) and iOS 26 presets stay exact.
+    bool isClearGlass = (uBodyMode > 0.5 && uFrost.x <= 0.0 && uLensModel > 0.5
+                      && uRimConfig.x > 0.001 && uRimConfig.z < 0.01);
+    float rimLitness = dot(rimN, uLightDirection); // [-1, +1]
+    float clearAcross = max(1.0 - rimLitness * rimLitness, 0.0);
     float hairline = 0.0;
     if (uRimConfig.x > 0.001 || (isClearIndicator && uRimConfig.y > 0.001)) {
         hairline = 1.0 - smoothstep(0.75 * dprScale, 2.0 * dprScale, rimDist);
@@ -786,16 +956,25 @@ void main() {
         // Within the line on frosted platters (or un-pinched surfaces), sample
         // just outside the shape instead of under it: the backdrop there has
         // not been through the frost, which is what the native line sits on.
+        // On clear glass the hairline dissolves across the lit top/bottom lobes
+        // (rimShadeEnds == 0), so suppress outward sampling there — otherwise
+        // physical pixels 0..2 bleed unrefracted exterior color inside the rim.
         // On lifted bar indicator lenses (isBarIndicator > 0.5 && uPinchStrength > 0.001),
         // the pill already overhangs the bar platter by 4–7 pt, so keep the
         // hairline at the pill's own rim without pushing 2.5 px into an
         // adjacent SearchPill.
         if (isBarIndicator < 0.5 || pinch <= 0.001) {
+            float outwardMask = isClearGlass
+                ? hairline * smoothstep(0.15, 0.55, clearAcross)
+                : hairline;
             vec2 outward = normalXY / max(length(normalXY), 1e-4)
                          * (2.5 * dprScale);
-            displacement = mix(displacement, outward, hairline);
+            displacement = mix(displacement, outward, outwardMask);
         }
     }
+    float bodyHairline = isClearGlass
+        ? hairline * smoothstep(0.15, 0.55, clearAcross)
+        : hairline;
     // On pre-3.46 OpenGL ES, screenUV.y is flipped to (1.0 - y) above to
     // compensate for the bottom-left texture-origin convention.  The
     // displacement is computed in Flutter's native Y-down space (outward normal
@@ -880,13 +1059,20 @@ void main() {
             pinchShift *= (1.0 - hairline);
         } else if (uLensModel > 0.5) {
             float pinchRimGate = smoothstep(1.8, 5.2, rimPt);
-            float pinchPx = 15.5 * pxPerPt;
-            // On iOS 27 compact thumb lenses (GlassSwitch), gently taper the
-            // vertical pinch near the left/right capsule ends so the U-shaped
-            // moat ends in a smooth rounded crescent.
-            float endYScale = 1.0 - 0.32 * smoothstep(0.55, 0.92, absCentered.x);
-            vec2 pinchDir = vec2(centered.x, centered.y * endYScale);
-            pinchShift = pinchDir * pinchRamp * pinchRimGate * pinch * (pinchPx * invTexSize);
+            // Calibrated to live iOS 27.0 UISwitchModernVisualElement lifted
+            // lens (58x38.33 pt over 63x28 pt track): horizontal 15.5 pt keeps
+            // the exact 11.0 pt end-cap moat while vertical 29.5 pt pinches
+            // the track to native 21.3 pt (~8.5 pt top/bottom glass lip).
+            // Use separable absCentered.y ramp for the vertical axis so the
+            // pinched track stays straight horizontally instead of curling
+            // inward where L4 squircleDist rises near the left/right shoulders.
+            vec2 pinchPx = vec2(15.5, 29.5) * pxPerPt;
+            float pinchRampY = smoothstep(0.0, 1.0, absCentered.y);
+            vec2 pinchShiftAxis = vec2(
+                centered.x * pinchRamp,
+                centered.y * pinchRampY
+            );
+            pinchShift = pinchShiftAxis * pinchRimGate * pinch * (pinchPx * invTexSize);
             pinchShift *= geometryData.a * (1.0 - hairline);
         } else {
             pinchShift = centered * pinchRamp * pinch * 0.025;
@@ -916,13 +1102,15 @@ void main() {
     );
     vec4 refractColor;
     if (uFrost.x > 0.0 && hairline <= 0.0) {
-        // Frosted body: the frost below replaces the colour, and only whether
-        // a backdrop was captured here is kept (its alpha, see below). One
-        // texel answers that; the bilinear sample would take 4 (12 with
-        // chromatic aberration).
-        float a = texture(uBackgroundTexture, screenUV).a;
-        if (uBackgroundFallback.a > 0.0) {
-            a += uBackgroundFallback.a * (1.0 - a);
+        // Frosted body: frostAt() below replaces RGB completely. Alpha is only
+        // read in passthrough mode (uPlatformViewMode > 0.5), which is uniform
+        // across the draw call — skip the dead backdrop fetch otherwise.
+        float a = 1.0;
+        if (uPlatformViewMode > 0.5) {
+            a = texture(uBackgroundTexture, screenUV).a;
+            if (uBackgroundFallback.a > 0.0) {
+                a += uBackgroundFallback.a * (1.0 - a);
+            }
         }
         refractColor = vec4(0.0, 0.0, 0.0, a);
     } else if (nativeLens) {
@@ -1116,12 +1304,23 @@ void main() {
         // The frosted, lensed body; the hairline keeps the sharp sample just
         // outside the shape that it was given above. When hairline >= 0.999,
         // mix(frost, refractColor.rgb, hairline) discards frost completely, so
-        // skip the 47-tap frostAt() fetch on pure hairline pixels.
+        // skip the frostAt() fetch on pure hairline pixels.
         if (hairline < 0.999) {
             vec2 p = fragCoord + uCaptureOffset + lensDisplacement;
             vec2 inward = rimN * max(0.0, 4.0 * dprScale - rimDist);
             vec2 q = fragCoord + uCaptureOffset - inward;
-            vec3 frost = frostAt(p, q, invTexSize);
+            bool flatInterior =
+                (normalLenSq < 1e-4) && (dot(lensDisplacement, lensDisplacement) < 1e-4);
+            // Keep full-shape cloud rim refraction strictly inside Pass 1b's
+            // blurred shape clip even when refraction displacement is small.
+            float dispInward = -dot(lensDisplacement, rimN);
+            float extraInward = max(0.0, 4.0 * dprScale - rimDist - dispInward);
+            vec2 pCloud = clamp(
+                p - rimN * extraInward,
+                vec2(0.5),
+                max(physTexSize - vec2(1.5), vec2(0.5))
+            );
+            vec3 frost = frostAt(p, q, pCloud, invTexSize, flatInterior);
             refractColor.rgb = mix(frost, refractColor.rgb, hairline);
         }
         // A frostWeight leaves its weight in the backdrop's alpha; only
@@ -1129,39 +1328,89 @@ void main() {
         refractColor.a = step(0.001, refractColor.a);
     }
 
-    vec4 bodyGlassColor = uGlassColor;
-    bodyGlassColor.a *= 1.0 - hairline;
-    vec4 finalColor = applyGlassColor(refractColor, bodyGlassColor, uBodyMode);
+    bool useFaceModel = (uFace.y > uFace.x) && (uBodyMode < 0.5);
+    float glassChroma = max(max(uGlassColor.r, uGlassColor.g), uGlassColor.b)
+                      - min(min(uGlassColor.r, uGlassColor.g), uGlassColor.b);
+    bool hasChromaticTint = (glassChroma > 0.04) && (uGlassColor.a > 0.001);
 
-    // VQ4: Content-adaptive glass strength.
-    //
-    // iOS 26 glass dynamically adjusts its material intensity based on the
-    // luminance of the content beneath it.  Dark backdrops produce richer,
-    // more vivid glass; bright or uniform backdrops produce a subtler material
-    // to avoid overwhelming the UI.
-    //
-    // Implementation: dot-product backdrop luminance from refractColor —
-    // the already-sampled background at the refracted UV.  Zero extra texture
-    // reads; the sample is already in the register file.
-    //
-    // LUMA_WEIGHTS = vec3(0.2126, 0.7152, 0.0722) (ITU-R Rec.709, defined in render.glsl)
-    //
-    // adaptiveStrength range [0.8, 1.2]:
-    //   • backdropLuma = 0.0 (black)  → strength 1.2 (richer glass)
-    //   • backdropLuma = 1.0 (white)  → strength 0.8 (subtler glass)
-    //
-    // Cost: 1 dot product + 1 mix() + 1 extra mix() for tint = 3 MADs.
-    // Effectively free on modern GPUs.
     float backdropLuma     = dot(refractColor.rgb, LUMA_WEIGHTS);
     float adaptiveStrength = mix(1.2, 0.8, backdropLuma);
 
-    // Apply saturation with adaptive scaling.
-    // adaptiveStrength > 1.0 → more vivid (dark backdrop).
-    // adaptiveStrength < 1.0 → more muted (bright/uniform backdrop).
-    // uSaturation is the artist-set base; we only modulate it, never replace it.
-    // The hairline shows the backdrop as it is, so it takes no saturation.
-    finalColor.rgb = applySaturation(
-        finalColor.rgb, mix(uSaturation * adaptiveStrength, 1.0, hairline));
+    vec4 finalColor = refractColor;
+    if (useFaceModel) {
+        if (hairline < 0.999) {
+            float faceL = clamp(backdropLuma, 0.0, 1.0);
+            float mappedL = uFace.x + (uFace.y - uFace.x) * faceL;
+            vec3 liftedRgb = vec3(mappedL) + (refractColor.rgb - vec3(faceL)) * uFaceExtra.x;
+            vec3 faceRgb;
+            if (uFace.y > 1.0001) {
+                // Live iOS 27.0 dark UIGlassEffect(style: .regular) applies a
+                // per-pixel quadratic luminance roll-off in extended range
+                // before clamping to [0, 1], reusing uFace.z (0.60 at h <= 64
+                // pt ramping linearly to 0.35 at h >= 104 pt):
+                //   targetL = faceBlack + (faceWhite - faceBlack) * L * mix(1, maxLuma, L)
+                // Scaling unclamped above 1.0 preserves saturation on vivid
+                // hues whose lifted RGB briefly exceeds 1.0, and weighting by
+                // (uFace.y - uFace.x) dissolves continuously to identity as
+                // visibility/presence approaches 0.
+                vec3 posLifted = max(liftedRgb, vec3(0.0));
+                float targetL = uFace.x
+                    + (uFace.y - uFace.x) * faceL * mix(1.0, uFace.z, faceL);
+                faceRgb = clamp(
+                    posLifted * (targetL / max(mappedL, 0.001)),
+                    0.0,
+                    1.0);
+            } else {
+                faceRgb = clamp(liftedRgb, 0.0, 1.0);
+                // Apply SDR luminance ceiling (inputFaceColorMatrixMaxLumaSDR) to
+                // the face matrix BEFORE compositing faceFillColor (white a=0.20 in
+                // light mode). Applying it after the white fill would flat-clip all
+                // light backdrops with luma >= 0.83 to uniform 0.94, erasing faint
+                // dark text and scrolling card edges behind light glass.
+                float outL = dot(faceRgb, LUMA_WEIGHTS);
+                if (uFace.z > 0.001 && outL > uFace.z) {
+                    faceRgb *= uFace.z / max(outL, 0.001);
+                }
+            }
+            if (uFace.w > 0.001) {
+                faceRgb = mix(faceRgb, vec3(1.0), uFace.w);
+            } else if (uFace.w < -0.001) {
+                faceRgb = mix(faceRgb, vec3(0.0), -uFace.w);
+            }
+            if (uFaceExtra.y > 0.001 && uThickness > 0.01) {
+                float bleedBand = 1.0 - smoothstep(0.0, uThickness * 1.4, rimDist);
+                float bleedMix = bleedBand * bleedBand * uFaceExtra.y * 0.35;
+                vec3 bleedTarget = uFaceExtra.z >= 0.0
+                    ? clamp(vec3(0.9 + 0.1 * faceL) + (refractColor.rgb - vec3(faceL)) * 1.2, 0.0, 1.0)
+                    : clamp(vec3(0.125 + 0.375 * min(faceL, uFace.z)) + (refractColor.rgb - vec3(faceL)), 0.0, 1.0);
+                faceRgb = mix(faceRgb, bleedTarget, bleedMix);
+            }
+            finalColor.rgb = mix(faceRgb, refractColor.rgb, hairline);
+        }
+        if (hasChromaticTint) {
+            vec4 bodyGlassColor = uGlassColor;
+            bodyGlassColor.a *= 1.0 - hairline;
+            finalColor = applyGlassColorBracketed(finalColor, bodyGlassColor);
+        }
+    } else {
+        vec4 bodyGlassColor = uGlassColor;
+        bodyGlassColor.a *= 1.0 - bodyHairline;
+        if (uFaceExtra.w > 0.5 && uBodyMode < 0.5 && hasChromaticTint) {
+            finalColor = applyGlassColorBracketed(refractColor, bodyGlassColor);
+        } else {
+            finalColor = applyGlassColor(refractColor, bodyGlassColor, uBodyMode);
+        }
+
+        // Apply saturation with adaptive scaling.
+        // adaptiveStrength > 1.0 → more vivid (dark backdrop).
+        // adaptiveStrength < 1.0 → more muted (bright/uniform backdrop).
+        // uSaturation is the artist-set base; we only modulate it, never replace it.
+        // iOS 27 clear glass uses a fixed saturation matrix without backdrop-luma
+        // scaling, and the hairline shows the backdrop as it is.
+        float targetSat = isClearGlass ? uSaturation : (uSaturation * adaptiveStrength);
+        finalColor.rgb = applySaturation(
+            finalColor.rgb, mix(targetSat, 1.0, bodyHairline));
+    }
 
     // Native iOS 27 _UILiquidLensView (ClearGlassView CASDFKeyFillHighlightEffect
     // + vibrantColorMatrix +0.1471 offset) adds an equal RGB diffuse lift
@@ -1169,7 +1418,7 @@ void main() {
     // card #1C1C1E (28,28,30) -> (52,52,54), dark off-track (90,90,94) ->
     // (106,106,110), and green on-track (48,209,88) -> (57,218,97) while
     // leaving pure white (255,255,255) and frosted bar platters unchanged.
-    if (uLensModel > 0.5 && uFrost.x <= 0.0) {
+    if (isClearIndicator) {
         float topTrough = smoothstep(0.04, 0.16, geometryUV.y)
                         * (1.0 - smoothstep(0.22, 0.52, geometryUV.y))
                         * smoothstep(1.5, 3.5, rimPt);
@@ -1182,59 +1431,41 @@ void main() {
         }
         float keyShade = 0.025 * topTrough * clamp(backdropLuma, 0.0, 1.0) * (1.0 - hairline);
         finalColor.rgb = max(finalColor.rgb - vec3(keyShade), 0.0);
+    } else if (isClearGlass) {
+        // CoreAnimation iOS 27 UIButton.Configuration.clearGlass() additive lift
+        // (0.50 LSB RMSE across 11 measured Light and Dark backdrop samples):
+        // sat(bg, 1.06) + (0.126 - 0.043 * L), fading cleanly as explicit tint
+        // alpha rises.
+        float clearBgLuma = clamp(dot(refractColor.rgb, LUMA_WEIGHTS), 0.0, 1.0);
+        float clearLift = (0.126 - 0.043 * clearBgLuma)
+                        * (1.0 - clamp(uGlassColor.a, 0.0, 1.0))
+                        * (1.0 - bodyHairline);
+        finalColor.rgb = clamp(finalColor.rgb + vec3(clearLift), 0.0, 1.0);
     }
 
-    // Modulate glass tint blend weight by adaptiveStrength.
-    // On dark backgrounds the tint reads heavier (+20%); on bright backgrounds
-    // it reads lighter (-20%).  The delta is small (max ±20% of the 12% base
-    // weight = ±2.4%) — within a single JND step, noticeable as a property
-    // not a glitch.  Uses mix() to re-blend toward uGlassColor.rgb over the
-    // already-tinted finalColor, scaled by the adaptive delta only.
-    // In clear mode (uBodyMode == 1.0), adaptive tint modulation is bypassed.
-    finalColor.rgb = mix(finalColor.rgb,
-                         uGlassColor.rgb,
-                         uGlassColor.a * 0.12 * (adaptiveStrength - 1.0) * (1.0 - uBodyMode)
-                         * (1.0 - hairline));
+    // Modulate glass tint blend weight by adaptiveStrength (legacy path only;
+    // CoreAnimation glassFace handles backdrop-luma adaptation directly).
+    if (!useFaceModel) {
+        finalColor.rgb = mix(finalColor.rgb,
+                             uGlassColor.rgb,
+                             uGlassColor.a * 0.12 * (adaptiveStrength - 1.0) * (1.0 - uBodyMode)
+                             * (1.0 - hairline));
+    }
 
     // Whitening veil — applied here, right after the body tint and BEFORE the
-    // rim/fresnel passes. Applying it before the edge lighting means the rim
-    // and fresnel highlights are drawn on top of the whitened body, so the
-    // bright edges stay crisp even when the body is heavily whitened —
-    // matching iOS 26's light-mode bar, where the white ring / edge
-    // reflections stay sharp over a whitened interior.
-    //
-    // Luminance-gated mode: scale the whiten by how bright this pixel already
-    // is, so near-white content beneath the glass lifts to pure white while
-    // darks (text, icons) are left untouched — instead of a uniform veil that
-    // grays the darks too. This is a point operation (per-pixel, depending
-    // only on this pixel's own luminance — no neighbourhood sampling), so
-    // unlike a spatial content detector it cannot produce a halo or seam; at
-    // a dark-on-light edge it just steepens the existing gradient (crisper
-    // edge, no gray ring).
-    //
-    // WHITEN_LO / WHITEN_HI are content-classification thresholds (what
-    // luminance counts as "a dark to protect" vs "a white to push"), not
-    // aesthetic per-recipe values — so they are hardcoded rather than passed
-    // as uniforms. The single tunable lever is uWhiten (the strength).
-    //   below WHITEN_LO → gate 0 (fully protected, stays dark)
-    //   above WHITEN_HI → gate 1 (fully whitened, lifts to white)
+    // rim/fresnel passes.
     const float WHITEN_LO = 0.40;
     const float WHITEN_HI = 0.80;
     if (uWhiten > 0.001 && hairline < 0.999) {
         float whitenLuma = dot(finalColor.rgb, LUMA_WEIGHTS);
-        // uWhitenGated 1 → gate by luminance (light mode, protects darks);
-        // uWhitenGated 0 → gate = 1, uniform whiten (dark mode, even lift).
         float whitenGate =
             mix(1.0, smoothstep(WHITEN_LO, WHITEN_HI, whitenLuma), uWhitenGated);
         finalColor.rgb = mix(finalColor.rgb, vec3(1.0),
                              clamp(uWhiten, 0.0, 1.0) * whitenGate * (1.0 - hairline));
     }
-    // iOS 27 body shade (uBodyShade): the dark material pulls a bright
-    // backdrop down, white to about 184/255, where its tint alone would lift
-    // it. Scaled by 1 - shade * luma^2, so darks keep the tint's lift. The
-    // hairline is shaded too, and the rim shade below then sits its fixed
-    // step under the darkened backdrop, as the native dark outline does.
-    if (uBodyShade > 0.0) {
+    // Legacy iOS 27 body shade (uBodyShade): skipped when CoreAnimation uFace
+    // already applies the size-adaptive SDR maxLuma ceiling.
+    if (!useFaceModel && uBodyShade > 0.0) {
         float shadeLuma = dot(finalColor.rgb, LUMA_WEIGHTS);
         finalColor.rgb *= 1.0 - uBodyShade * shadeLuma * shadeLuma;
     }
@@ -1272,7 +1503,7 @@ void main() {
     //     in the refraction sampling above (lines ~338-350) is already edge-weighted.
     //     No change needed.
 
-    float litness = dot(rimN, uLightDirection); // [-1, +1]
+    float litness = rimLitness; // [-1, +1]
 
     // [1] Hemisphere profile & [2] Light-modulated absorption strength.
     // Skip 2x sqrt when edge absorption is off or on the flat interior where
@@ -1404,30 +1635,51 @@ void main() {
             float vertArch = rimN.y * rimN.y;
             lobe = max(lobe, vertArch * mix(0.68, 0.52, step(0.5, backdropLuma)));
         }
-        float inset = max(0.0, rimDist - 2.25 * dprScale) / dprScale;
-        float core = exp(-inset / 1.5);
-        float tail = exp(-inset / 8.0);
-        float bodyLuma = clamp(dot(finalColor.rgb, LUMA_WEIGHTS), 0.0, 1.0);
-        float ease = pow(1.0 - bodyLuma, 0.3);
-        float indicatorRimBoost = isClearIndicator ? 1.32 : 1.0;
-        float tailWeight = isClearIndicator ? 0.055 : 0.035;
-        // The hairline itself stays dark; the highlight peaks just inside it.
-        float rimLight = uRimConfig.y * indicatorRimBoost * lobe * ease
-                       * (0.175 * core + tailWeight * tail) * (1.0 - hairline);
+        float rimLight;
+        if (isClearGlass) {
+            // Live iOS 27.0 clearGlass() top/bottom rim is symmetric,
+            // backdrop-luma invariant, starts at rimPt = 0, and splits into a
+            // crisp 1 pt outer wire lip over a soft exponential inner tail
+            // (0.38 LSB RMSE across pixels 0..18 at 3x scale).
+            float clearLobe = lit * lit * lit + opp * opp * opp;
+            float clearLip = 0.33 * exp(-rimPt / 0.8)
+                           * (1.0 - smoothstep(0.75, 1.08, rimPt));
+            float clearTail = 0.13 * exp(-rimPt / 2.0);
+            rimLight = uRimConfig.y * clearLobe * (clearLip + clearTail)
+                     * (1.0 - bodyHairline);
+        } else {
+            float inset = max(0.0, rimDist - 2.25 * dprScale) / dprScale;
+            float core = exp(-inset / 1.5);
+            float tail = exp(-inset / 8.0);
+            float bodyLuma = clamp(dot(finalColor.rgb, LUMA_WEIGHTS), 0.0, 1.0);
+            float ease = pow(1.0 - bodyLuma, 0.3);
+            float indicatorRimBoost = isClearIndicator ? 1.32 : 1.0;
+            float tailWeight = isClearIndicator ? 0.055 : 0.035;
+            // The hairline itself stays dark; the highlight peaks just inside it.
+            rimLight = uRimConfig.y * indicatorRimBoost * lobe * ease
+                     * (0.175 * core + tailWeight * tail) * (1.0 - hairline);
+        }
         finalColor.rgb = clamp(finalColor.rgb + vec3(rimLight), 0.0, 1.0);
     }
 
     // iOS 27 / iOS 26 hairline darkening: 0.31 across the light axis, uRimConfig.z
-    // of that at its ends (0.2 on the light material, 0 on the dark, where
-    // the line dissolves into the lobes), falling off as cos^3.5 of the
-    // angle from the axis' perpendicular. Subtracted (a linear burn) rather
+    // of that at its ends (0.3 on the light material, 0 on the dark, where
+    // the line dissolves into the lobes). On surfaces it falls off as cos^2
+    // of the angle from the axis' perpendicular, on both materials: the
+    // iOS 27.2 light line steps 80/255 below white at the sides, 68 at 30
+    // degrees from them, 36-42 at 60 and 24 at the ends, and the dark line
+    // keeps 0.77 of its side strength at 30 degrees and 0.23 at 60 on every
+    // backdrop grey, on circles, capsules and the tab bar alike. The clear
+    // indicator lens keeps its cos^3.5. Subtracted (a linear burn) rather
     // than blended, which is how the native line stays a fixed step below
     // any backdrop colour.
     if (hairline > 0.0) {
         float acrossRaw = max(1.0 - litness * litness, 0.0);
         // x^1.75 = x * sqrt(x) * sqrt(sqrt(x)), avoiding transcendental pow().
         float acrossSqrt = sqrt(acrossRaw);
-        float across = acrossRaw * acrossSqrt * sqrt(acrossSqrt);
+        float across = isClearIndicator
+            ? acrossRaw * acrossSqrt * sqrt(acrossSqrt)
+            : acrossRaw;
         float brightBackdrop = smoothstep(0.35, 0.70, backdropLuma);
         float effectiveRimShade = isClearIndicator
             ? mix(
