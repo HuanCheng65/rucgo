@@ -9,6 +9,7 @@ import '../../design/components.dart';
 import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
+import '../../design/theme.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
@@ -175,73 +176,80 @@ class _PayCodePageState extends ConsumerState<PayCodePage>
     unawaited(_poll(code, _round));
   }
 
+  static final _lightTheme = rucTheme(Brightness.light);
+
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
-    final c = context.colors;
-    final t = context.type;
-
-    return Scaffold(
-      body: RucFixedPage(
-        title: l10n.cardPayCode,
-        body: Column(
-          children: [
-            Expanded(
-              child: Center(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: Gap.xxl),
-                  // 码收起、结果出来是在原地换：码淡出，结果淡入。
-                  child: RucSwitcher(
-                    alignment: Alignment.center,
-                    child: switch (_outcome) {
-                    final PayStatus outcome =>
-                      _Outcome(key: ValueKey(outcome), status: outcome),
-                    null => RucAsync(
-                        key: const ValueKey('code'),
-                        value: _code,
-                        onRetry: _load,
-                        data: (code) => Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _CodeCard(
-                                code: code, countdown: _countdown, l10n: l10n),
-                            if (_pollError != null)
-                              Padding(
-                                padding: const EdgeInsets.only(top: Gap.l),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(l10n.payStatusLost,
-                                          style: t.rowMeta.copyWith(
-                                              color: c.textSecondary)),
+    // 出示码的页面固定浅底：高亮度下深底配白码刺眼，也不利于扫码（见设计规范）。
+    return Theme(
+      data: _lightTheme,
+      child: Builder(builder: (context) {
+        final c = context.colors;
+        final t = context.type;
+        return Scaffold(
+          body: RucFixedPage(
+            title: l10n.cardPayCode,
+            body: Column(
+              children: [
+                Expanded(
+                  child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: Gap.xxl),
+                      // 码收起、结果出来是在原地换：码淡出，结果淡入。
+                      child: RucSwitcher(
+                        alignment: Alignment.center,
+                        child: switch (_outcome) {
+                          final PayStatus outcome =>
+                            _Outcome(key: ValueKey(outcome), status: outcome),
+                          null => RucAsync(
+                              key: const ValueKey('code'),
+                              value: _code,
+                              onRetry: _load,
+                              data: (code) => Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  _CodeCard(
+                                      code: code, countdown: _countdown, l10n: l10n),
+                                  if (_pollError != null)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: Gap.l),
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(l10n.payStatusLost,
+                                                style: t.rowMeta.copyWith(
+                                                    color: c.textSecondary)),
+                                          ),
+                                          RucTextButton(
+                                            label: l10n.payStatusRetry,
+                                            onPressed: () => _retryPoll(code),
+                                          ),
+                                        ],
+                                      ),
                                     ),
-                                    RucTextButton(
-                                      label: l10n.payStatusRetry,
-                                      onPressed: () => _retryPoll(code),
-                                    ),
-                                  ],
-                                ),
+                                ],
                               ),
-                          ],
-                        ),
+                            ),
+                        },
                       ),
-                  },
+                    ),
                   ),
                 ),
-              ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                      pageInset, 0, pageInset, Gap.xl),
+                  child: RucButton(
+                    label: _outcome == null ? l10n.payRefresh : l10n.payShowAgain,
+                    icon: Icons.refresh_rounded,
+                    onPressed: _load,
+                  ),
+                ),
+              ],
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                  pageInset, 0, pageInset, Gap.xl),
-              child: RucButton(
-                label: _outcome == null ? l10n.payRefresh : l10n.payShowAgain,
-                icon: Icons.refresh_rounded,
-                onPressed: _load,
-              ),
-            ),
-          ],
-        ),
-      ),
+          ),
+        );
+      }),
     );
   }
 }

@@ -78,10 +78,7 @@ class VisitorPage extends ConsumerWidget {
               ]..sort((a, b) => a.start.compareTo(b.start));
               final past = [for (final b in all) if (!upcoming.contains(b)) b];
               if (all.isEmpty) {
-                return Padding(
-                  padding: const EdgeInsets.only(top: Gap.xxl),
-                  child: RucMessage(icon: Icons.badge_outlined, text: l10n.visitorEmpty),
-                );
+                return RucMessage(text: l10n.visitorEmpty);
               }
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -114,11 +111,11 @@ String visitorStatusText(L10n l10n, VisitorStatus s) => switch (s) {
       VisitorStatus.inviteExpired => l10n.visitorStatusInviteExpired,
     };
 
-/// 状态的颜色：正常绿、待审批橙，其余灰。颜色之外还有文字，不只靠颜色。
-Color _statusColor(RucColors c, VisitorStatus s) => switch (s) {
+/// 状态的颜色：正常绿、待审批橙，其余中性灰。颜色之外还有文字，不只靠颜色。
+Color? _statusTone(RucColors c, VisitorStatus s) => switch (s) {
       VisitorStatus.valid || VisitorStatus.arrived => c.positive,
       VisitorStatus.pending || VisitorStatus.late => c.warning,
-      _ => c.textSecondary,
+      _ => null,
     };
 
 class _BookingRow extends StatelessWidget {
@@ -154,6 +151,7 @@ class _BookingRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(b.name, style: t.rowTitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  const SizedBox(height: 2),
                   Text(
                     [if (b.campus.isNotEmpty) b.campus, b.purpose].join(' · '),
                     style: t.rowMeta.copyWith(color: c.textSecondary),
@@ -164,8 +162,7 @@ class _BookingRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: Gap.s),
-            Text(visitorStatusText(l10n, b.status),
-                style: t.rowMeta.copyWith(color: _statusColor(c, b.status), fontWeight: FontWeight.w600)),
+            RucStatusTag(label: visitorStatusText(l10n, b.status), tone: _statusTone(c, b.status)),
           ],
         ),
       ),

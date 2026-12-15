@@ -80,6 +80,12 @@ const floatGap = Gap.s;
 /// 窄一点：浮层压在内容上，往外放一些才显得是另一层。
 const floatInset = Gap.l;
 
+/// 宽屏（平板、分屏窗口）下页面正文的最大宽度，避免卡片与文字被拉成一条长线。
+const maxContentWidth = 680.0;
+
+/// 宽屏下悬浮底部面板与悬浮底栏的最大宽度。
+const maxSheetWidth = 560.0;
+
 // ---------------------------------------------------------------------------
 // 颜色
 // ---------------------------------------------------------------------------
@@ -107,6 +113,7 @@ class RucColors extends ThemeExtension<RucColors> {
     required this.water,
     required this.courses,
     required this.settings,
+    required this.placeHues,
   });
 
   /// 页面底色。
@@ -164,16 +171,22 @@ class RucColors extends ThemeExtension<RucColors> {
   /// 设置首页各类的方底颜色，见 [SettingsHues]。与 [courses] 同理放在这里。
   final SettingsHues settings;
 
+  /// 常用地点可选的 8 档方底颜色，深浅两套均满足白字对比度不低于 3:1。
+  final List<Color> placeHues;
+
   /// 底色比磁贴深一档，磁贴靠这一档色差浮起来，不用阴影也不用描边。
   static const light = RucColors(
     background: Color(0xFFEEECE8),
     surface: Color(0xFFFFFFFF),
-    surfaceMuted: Color(0xFFEEECE8),
+    // 比页面底色再深一档：落在白底上柔和区分，直接落在页面底色上（如状态图标底圆）
+    // 也不会与底色融为一体。
+    surfaceMuted: Color(0xFFE5E2DC),
     border: Color(0xFFE2DED9),
     // 正文色压 36%：压得住白底浮层与白底页面之间的那一档，又不至于黑成一片。
     scrim: Color(0x5C161413),
     textPrimary: Color(0xFF161413),
-    textSecondary: Color(0xFF6F6862),
+    // 与 textTertiary 拉开一档亮度，三级文字层次在浅色主题下分明。
+    textSecondary: Color(0xFF5C5651),
     // 压在白底上 4.7:1。原先那档更浅，十二三像素的附注读着吃力。
     textTertiary: Color(0xFF7A736D),
     brand: Color(0xFF8C1D24),
@@ -188,6 +201,16 @@ class RucColors extends ThemeExtension<RucColors> {
     water: Color(0xFF1F7C75),
     courses: CoursePalette.light,
     settings: SettingsHues.light,
+    placeHues: [
+      Color(0xFFC27C2C),
+      Color(0xFF8C1D24),
+      Color(0xFFD9622B),
+      Color(0xFF2E7A4E),
+      Color(0xFF1F8A8A),
+      Color(0xFF2F6FDE),
+      Color(0xFF6B4FB8),
+      Color(0xFF6F6862),
+    ],
   );
 
   static const dark = RucColors(
@@ -213,6 +236,16 @@ class RucColors extends ThemeExtension<RucColors> {
     water: Color(0xFF7AD8CF),
     courses: CoursePalette.dark,
     settings: SettingsHues.dark,
+    placeHues: [
+      Color(0xFFC8843A),
+      Color(0xFFBE3B46),
+      Color(0xFFE0703A),
+      Color(0xFF2F8152),
+      Color(0xFF2A9696),
+      Color(0xFF4A82E6),
+      Color(0xFF7D63C6),
+      Color(0xFF7A746E),
+    ],
   );
 
   /// 反色：表面用正文色，字用表面色。「今天」页磁贴进入「紧急」时整块换成它，
@@ -238,6 +271,7 @@ class RucColors extends ThemeExtension<RucColors> {
         water: water,
         courses: courses,
         settings: settings,
+        placeHues: placeHues,
       );
 
   @override

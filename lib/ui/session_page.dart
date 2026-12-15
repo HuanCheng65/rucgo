@@ -6,8 +6,10 @@ import 'package:flutter/services.dart';
 import '../auth/session_manager.dart';
 import '../auth/session_store.dart';
 import '../auth/topology.dart';
+import '../design/components.dart';
 import '../design/motion_kit.dart';
 import '../design/page.dart';
+import '../design/tokens.dart';
 import '../l10n/l10n.dart';
 import '../net/http_client.dart';
 import '../systems/json.dart';
@@ -187,51 +189,42 @@ class _SessionPageState extends State<SessionPage> {
     }
   }
 
-  Widget _sectionHeader(String text) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 2),
-        child: Text(text,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: Theme.of(context).colorScheme.outline,
-            )),
-      );
-
-  Widget _row(String label, List<Widget> actions) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        child: Row(
-          children: [
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.only(left: 8),
-                child: Text(label, style: const TextStyle(fontSize: 13)),
-              ),
-            ),
-            ...actions,
-          ],
+  Widget _row(BuildContext context, String label, List<Widget> actions) => ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 52),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(Gap.l, Gap.xs, Gap.s, Gap.xs),
+          child: Row(
+            children: [
+              Expanded(child: Text(label, style: context.type.rowTitle)),
+              ...actions,
+            ],
+          ),
         ),
       );
 
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
+    final c = context.colors;
+    final t = context.type;
     return Scaffold(
-      body: RucFixedPage(
+      body: RucPage(
         title: l10n.sessionDebugTitle,
+        padding: const EdgeInsets.only(bottom: Gap.xxl),
         actions: [
           RucBarAction(
             tooltip: l10n.actionCopyAll,
-            icon: Icons.copy_all,
+            icon: Icons.copy_all_rounded,
             onPressed: _log.isEmpty ? null : _copyAll,
           ),
           RucBarAction(
             tooltip: l10n.actionClearLog,
-            icon: Icons.delete_outline,
+            icon: Icons.delete_outline_rounded,
             onPressed: _log.isEmpty ? null : () => setState(_log.clear),
           ),
           RucBarAction(
             tooltip: l10n.actionClearSessions,
-            icon: Icons.logout,
+            icon: Icons.logout_rounded,
             onPressed: () async {
               await widget.manager.clear();
               if (!mounted) return;
@@ -239,64 +232,83 @@ class _SessionPageState extends State<SessionPage> {
             },
           ),
         ],
-        // 整页一起滚：系统多了以后，固定在上面的那些行会占满屏幕，日志区被挤到
-        // 没有高度。日志接在列表后面，新的在前。
-        body: ListView(
-          padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
-          children: [
-            _sectionHeader(l10n.sectionProviders),
-            for (final provider in providers)
-              _row(provider.label(l10n), [
-                TextButton(
+        children: [
+          RucSectionLabel(text: l10n.sectionProviders, first: true),
+          for (final (i, provider) in providers.indexed)
+            RucGroupedItem(
+              first: i == 0,
+              last: i == providers.length - 1,
+              child: _row(context, provider.label(l10n), [
+                RucTextButton(
+                  label: l10n.actionLogin,
                   onPressed: () => _login(
                     provider,
                     systems.firstWhere((s) => s.provider.id == provider.id),
                   ),
-                  child: Text(l10n.actionLogin),
                 ),
-                TextButton(
+                RucTextButton(
+                  label: l10n.actionViewCookies,
                   onPressed: () => _providerCookies(provider),
-                  child: Text(l10n.actionViewCookies),
                 ),
               ]),
-            _sectionHeader(l10n.sectionSystems),
-            for (final system in systems)
-              _row(system.label(l10n), [
+            ),
+          RucSectionLabel(text: l10n.sectionSystems),
+          for (final (i, system) in systems.indexed)
+            RucGroupedItem(
+              first: i == 0,
+              last: i == systems.length - 1,
+              child: _row(context, system.label(l10n), [
                 if (system.bootstrap != null)
-                  TextButton(
+                  RucTextButton(
+                    label: l10n.actionBootstrap,
                     onPressed: () => _bootstrap(system),
-                    child: Text(l10n.actionBootstrap),
                   ),
-                TextButton(
+                RucTextButton(
+                  label: l10n.actionProbe,
                   onPressed: () => _probe(system),
-                  child: Text(l10n.actionProbe),
                 ),
                 IconButton(
                   tooltip: l10n.actionViewCookies,
-                  icon: const Icon(Icons.cookie_outlined, size: 18),
+                  icon: Icon(Icons.cookie_outlined, size: 20, color: c.textSecondary),
                   onPressed: () => _systemCookies(system),
                 ),
               ]),
-            _sectionHeader(l10n.tabCard),
-            _row(l10n.exchangesTitle, [
-              IconButton(
-                tooltip: l10n.exchangesTitle,
-                icon: const Icon(Icons.chevron_right, size: 20),
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                    builder: (_) => const ExchangeLogPage())),
-              ),
-            ]),
-            const Divider(height: 16),
-            for (final entry in _log)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-                child: SelectableText(
-                  '${entry.at}  ${entry.display}',
-                  style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
+            ),
+          RucSectionLabel(text: l10n.tabCard),
+          RucGroupedItem(
+            first: true,
+            last: true,
+            child: InkWell(
+              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => const ExchangeLogPage())),
+              child: _row(context, l10n.exchangesTitle, [
+                Padding(
+                  padding: const EdgeInsets.only(right: Gap.s),
+                  child: Icon(Icons.chevron_right_rounded, size: 22, color: c.textTertiary),
                 ),
+              ]),
+            ),
+          ),
+          if (_log.isNotEmpty) ...[
+            const SizedBox(height: Gap.xl),
+            Container(
+              margin: const EdgeInsets.symmetric(horizontal: pageInset),
+              padding: const EdgeInsets.all(Gap.l),
+              decoration: ShapeDecoration(color: c.surface, shape: rucShape(Radii.card)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: Gap.xs,
+                children: [
+                  for (final entry in _log)
+                    SelectableText(
+                      '${entry.at}  ${entry.display}',
+                      style: t.rowMeta.copyWith(fontFamily: 'monospace', color: c.textPrimary),
+                    ),
+                ],
               ),
+            ),
           ],
-        ),
+        ],
       ),
     );
   }

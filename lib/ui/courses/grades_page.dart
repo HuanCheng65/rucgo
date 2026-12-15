@@ -175,14 +175,14 @@ class _Summary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
-    final c = context.colors;
+    final c = context.colors.inverse;
     final t = context.type;
     final gpa = transcript.gpa;
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: pageInset),
-      padding: const EdgeInsets.all(Gap.xl + 2),
+      padding: const EdgeInsets.all(Gap.xl),
       decoration: ShapeDecoration(
-        color: c.textPrimary,
+        color: c.surface,
         shape: rucShape(Radii.card),
       ),
       child: Row(
@@ -193,10 +193,10 @@ class _Summary extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(l10n.gradesGpa,
-                    style: t.label.copyWith(color: c.surface.withValues(alpha: 0.7))),
+                    style: t.label.copyWith(color: c.textSecondary)),
                 const SizedBox(height: Gap.s),
                 Text(gpa == null ? '—' : gpa.toStringAsFixed(2),
-                    style: t.figureXL.copyWith(color: c.surface)),
+                    style: t.figureXL.copyWith(color: c.textPrimary)),
               ],
             ),
           ),
@@ -204,9 +204,9 @@ class _Summary extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Text(credits(transcript.earnedCredits.toDouble()),
-                  style: t.figureM.copyWith(color: c.surface)),
+                  style: t.figureM.copyWith(color: c.textPrimary)),
               Text(l10n.gradesEarned,
-                  style: t.rowMeta.copyWith(color: c.surface.withValues(alpha: 0.7))),
+                  style: t.rowMeta.copyWith(color: c.textSecondary)),
             ],
           ),
         ],
@@ -285,7 +285,7 @@ class _TermGrades extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(
-              pageInset + Gap.xs, Gap.l, pageInset + Gap.xs, Gap.s),
+              pageInset + Gap.xs, Gap.xl, pageInset + Gap.xs, Gap.s),
           child: Row(
             children: [
               Expanded(child: Text(term.name, style: t.label)),

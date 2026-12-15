@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import '../../design/floating.dart';
 import '../../design/menu.dart';
 import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
@@ -49,10 +50,10 @@ class BrowserToolbar extends StatelessWidget {
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
-        Gap.m,
+        floatInset,
         Gap.s,
-        Gap.m,
-        media.padding.bottom + Gap.s,
+        floatInset,
+        media.padding.bottom + floatGap,
       ),
       child: SizedBox(
         height: toolbarHeight,
@@ -130,6 +131,8 @@ class _GlassIcon extends StatelessWidget {
     message: tooltip,
     child: GlassButton(
       useOwnLayer: true,
+      quality: floatingGlassQuality,
+      settings: floatingGlassSettings(context),
       width: toolbarHeight,
       height: toolbarHeight,
       label: tooltip,
@@ -199,6 +202,8 @@ class _Address extends StatelessWidget {
     final loading = tab.loading;
     return GlassContainer(
       useOwnLayer: true,
+      quality: floatingGlassQuality,
+      settings: floatingGlassSettings(context),
       height: toolbarHeight,
       shape: const LiquidRoundedSuperellipse(borderRadius: toolbarHeight / 2),
       clipBehavior: Clip.antiAlias,
@@ -213,9 +218,7 @@ class _Address extends StatelessWidget {
               // 每次新开始加载换一个 key，进度从零重新走，不从上一次的满格往回缩。
               key: ValueKey(tab.loads),
               tween: Tween(begin: 0, end: tab.progress),
-              duration: Motion.reduced(context)
-                  ? Duration.zero
-                  : const Duration(milliseconds: 400),
+              duration: Motion.of(context, Motion.page),
               curve: Motion.enterCurve,
               builder: (context, value, _) => FractionallySizedBox(
                 alignment: Alignment.centerLeft,

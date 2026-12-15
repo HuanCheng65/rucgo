@@ -23,6 +23,7 @@ import 'card_format.dart';
 import 'card_more_sheet.dart';
 import 'card_rail.dart';
 import 'electricity_page.dart';
+import 'fee_sheets.dart';
 import 'pay_code_page.dart';
 import 'scan_flow.dart';
 import 'trades_page.dart';
@@ -205,7 +206,7 @@ class _CardPageState extends ConsumerState<CardPage> {
             children: [
               Expanded(
                 child: RoundAction(
-                  icon: Icons.water_drop_outlined,
+                  icon: Icons.water_drop_rounded,
                   label: l10n.cardWaterCode,
                   iconColor: c.water,
                   onTap: () {
@@ -223,9 +224,9 @@ class _CardPageState extends ConsumerState<CardPage> {
               ),
               Expanded(
                 child: RoundAction(
-                  icon: Icons.bolt_rounded,
-                  label: l10n.cardElectricityTitle,
-                  onTap: () => _push(const ElectricityPage()),
+                  icon: Icons.add_card_rounded,
+                  label: l10n.tradeKindTopUp,
+                  onTap: () => TopUpSheet.open(context),
                 ),
               ),
               Expanded(
@@ -257,7 +258,7 @@ class _CardPageState extends ConsumerState<CardPage> {
                     else
                       for (final trade in trades.take(3))
                         TradeRow(trade: trade),
-                    Divider(height: 1, color: c.background),
+                    Divider(height: 0.5, thickness: 0.5, color: c.border),
                     InkWell(
                       onTap: () => _push(const TradesPage()),
                       child: SizedBox(

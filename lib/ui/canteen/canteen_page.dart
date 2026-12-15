@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
 import '../../design/motion.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -55,12 +56,7 @@ class _CanteenPageState extends ConsumerState<CanteenPage> {
         header: window == null
             ? null
             : Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  pageInset + Gap.xs,
-                  0,
-                  pageInset,
-                  Gap.s,
-                ),
+                padding: const EdgeInsets.only(top: Gap.xs),
                 child: Text(
                   l10n.canteenWindow(
                     window.windowStart,
@@ -70,6 +66,7 @@ class _CanteenPageState extends ConsumerState<CanteenPage> {
                   style: t.rowMeta.copyWith(color: c.textSecondary),
                 ),
               ),
+        padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
           for (final campus in Campus.values) ...[
             Padding(
@@ -102,7 +99,6 @@ class _CanteenPageState extends ConsumerState<CanteenPage> {
               ),
             ),
           ],
-          const SizedBox(height: Gap.xl),
         ],
       ),
     );
@@ -137,34 +133,29 @@ class _Canteen extends ConsumerWidget {
           onTap: onTap,
           child: _PlaceRow(place: place, large: true, open: open),
         ),
-        AnimatedSize(
-          duration: Motion.of(context, Motion.enter),
-          curve: Motion.enterCurve,
-          alignment: Alignment.topCenter,
-          child: open
-              ? Padding(
-                  padding: const EdgeInsets.only(bottom: Gap.s),
-                  child: RucAsync(
-                    value: ref.watch(canteenFloorsProvider(place.name)),
-                    onRetry: () =>
-                        ref.invalidate(canteenFloorsProvider(place.name)),
-                    data: (board) => Column(
-                      children: [
-                        for (final floor in board.places)
-                          _PlaceRow(
-                            place: floor,
-                            large: false,
-                            // 楼层名带着食堂名（「中关村东区食堂一层」），
-                            // 在食堂底下只留「一层」。
-                            name: floor.name.startsWith(place.name)
-                                ? floor.name.substring(place.name.length)
-                                : floor.name,
-                          ),
-                      ],
+        RucExpand(
+          open: open,
+          builder: (_) => Padding(
+            padding: const EdgeInsets.only(bottom: Gap.s),
+            child: RucAsync(
+              value: ref.watch(canteenFloorsProvider(place.name)),
+              onRetry: () => ref.invalidate(canteenFloorsProvider(place.name)),
+              data: (board) => Column(
+                children: [
+                  for (final floor in board.places)
+                    _PlaceRow(
+                      place: floor,
+                      large: false,
+                      // 楼层名带着食堂名（「中关村东区食堂一层」），
+                      // 在食堂底下只留「一层」。
+                      name: floor.name.startsWith(place.name)
+                          ? floor.name.substring(place.name.length)
+                          : floor.name,
                     ),
-                  ),
-                )
-              : const SizedBox(width: double.infinity),
+                ],
+              ),
+            ),
+          ),
         ),
       ],
     );

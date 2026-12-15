@@ -291,26 +291,34 @@ class _TopicGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.colors.courses;
+    final tiles = [
+      for (final (i, topic) in topics.indexed)
+        if (matterKind(topic.name) case final kind)
+          _topicTile(
+            context,
+            topic,
+            kind?.icon,
+            palette[(kind?.tint ?? _fallback[i % _fallback.length]) % palette.length],
+          ),
+    ];
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: pageInset),
-      child: GridView.count(
-        crossAxisCount: 2,
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        padding: EdgeInsets.zero,
-        mainAxisSpacing: Gap.s,
-        crossAxisSpacing: Gap.s,
-        // 图标在上、两行标题在下，窄屏上也放得下。
-        childAspectRatio: 1.5,
+      child: Column(
+        spacing: Gap.s,
         children: [
-          for (final (i, topic) in topics.indexed)
-            if (matterKind(topic.name) case final kind)
-              _topicTile(
-                context,
-                topic,
-                kind?.icon,
-                palette[(kind?.tint ?? _fallback[i % _fallback.length]) % palette.length],
+          for (var i = 0; i < tiles.length; i += 2)
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: Gap.s,
+                children: [
+                  Expanded(child: tiles[i]),
+                  Expanded(
+                    child: i + 1 < tiles.length ? tiles[i + 1] : const SizedBox.shrink(),
+                  ),
+                ],
               ),
+            ),
         ],
       ),
     );
@@ -322,20 +330,24 @@ class _TopicGrid extends StatelessWidget {
     clipBehavior: Clip.antiAlias,
     child: InkWell(
       onTap: () => openHallMatter(context, topic),
-      child: Padding(
-        padding: const EdgeInsets.all(Gap.l),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            if (icon != null) Icon(icon, size: 26, color: tint.text) else const SizedBox.shrink(),
-            Text(
-              topic.name,
-              style: context.type.heading.copyWith(fontSize: 17, color: tint.text),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 108),
+        child: Padding(
+          padding: const EdgeInsets.all(Gap.l),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              if (icon != null) Icon(icon, size: 26, color: tint.text) else const SizedBox.shrink(),
+              const SizedBox(height: Gap.m),
+              Text(
+                topic.name,
+                style: context.type.barTitle.copyWith(color: tint.text),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
         ),
       ),
     ),

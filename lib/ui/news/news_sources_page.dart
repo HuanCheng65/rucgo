@@ -137,7 +137,7 @@ class _NewsSourcesPageState extends ConsumerState<NewsSourcesPage> {
       SliverToBoxAdapter(
         child: Padding(
           padding: EdgeInsets.fromLTRB(
-              pageInset + Gap.l, title == null ? Gap.s : Gap.l, pageInset, Gap.s),
+              pageInset + Gap.xs, title == null ? Gap.s : Gap.xl, pageInset, Gap.s),
           child: title == null ? null : Text(title, style: context.type.label),
         ),
       ),

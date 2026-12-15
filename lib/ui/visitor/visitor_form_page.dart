@@ -441,7 +441,7 @@ class _Group extends StatelessWidget {
       child: Column(
         children: [
           for (final (i, child) in children.indexed) ...[
-            if (i > 0) Divider(height: 1, thickness: 1, color: c.background, indent: Gap.l),
+            if (i > 0) Divider(height: 0.5, thickness: 0.5, color: c.border, indent: Gap.l),
             child,
           ],
         ],

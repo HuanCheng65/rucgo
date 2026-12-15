@@ -91,7 +91,7 @@ class _WaterCodeSheetState extends ConsumerState<WaterCodeSheet> {
                   data: (code) => code == null
                       ? RucButton(
                           label: l10n.waterApply,
-                          icon: Icons.water_drop_outlined,
+                          icon: Icons.water_drop_rounded,
                           primary: true,
                           // 申请成功后到重取回来之前，这里仍是旧的「没有码」；
                           // 保持转圈，免得被再点一次、多申请一个。
@@ -131,23 +131,33 @@ class _Code extends StatelessWidget {
           Semantics(
             label: code.code.split('').join(' '),
             excludeSemantics: true,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                for (final digit in code.code.split(''))
-                  Container(
-                    width: 44,
-                    height: 60,
-                    margin: const EdgeInsets.symmetric(horizontal: 4),
-                    alignment: Alignment.center,
-                    decoration: ShapeDecoration(
-                      color: c.surface,
-                      shape: rucShape(Radii.control),
-                    ),
-                    child: Text(digit,
-                        style: t.figureL.copyWith(color: c.water)),
-                  ),
-              ],
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Gap.m),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 312),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  spacing: Gap.s,
+                  children: [
+                    for (final digit in code.code.split(''))
+                      Expanded(
+                        child: Container(
+                          height: 60,
+                          alignment: Alignment.center,
+                          decoration: ShapeDecoration(
+                            color: c.surface,
+                            shape: rucShape(Radii.control),
+                          ),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(digit,
+                                style: t.figureL.copyWith(color: c.water)),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ),
           ),
           const SizedBox(height: Gap.m + 2),

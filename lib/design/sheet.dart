@@ -92,45 +92,52 @@ class _FloatingSheet extends StatelessWidget {
       media.size.height * _maxHeightFactor,
       media.size.height - media.padding.top - bottom - floatGap,
     ].reduce((a, b) => a < b ? a : b);
-    return Padding(
-      padding: EdgeInsets.fromLTRB(floatGap, 0, floatGap, bottom),
+    return Align(
+      alignment: Alignment.bottomCenter,
+      heightFactor: 1,
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: maxHeight),
-        child: Material(
-          color: context.colors.surface,
-          shape: rucShape(Radii.sheet),
-          clipBehavior: Clip.antiAlias,
-          child: MediaQuery(
-            data: media
-                .removePadding(removeTop: true, removeBottom: true)
-                .removeViewInsets(removeBottom: true),
-            child: ValueListenableBuilder(
-              valueListenable: locked,
-              builder: (context, locked, column) => PopScope(
-                canPop: !locked,
-                // 面板的拖动手势在外面一层，这里抢先接住竖直拖动，它就拖不走。
-                child: GestureDetector(
-                  onVerticalDragStart: locked ? (_) {} : null,
-                  child: column,
-                ),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (handle)
-                    ValueListenableBuilder(
-                      valueListenable: locked,
-                      builder: (context, locked, handle) => AnimatedOpacity(
-                        opacity: locked ? 0 : 1,
-                        duration: locked ? Motion.exit : Motion.enter,
-                        curve: locked ? Motion.exitCurve : Motion.enterCurve,
-                        child: handle,
-                      ),
-                      child: const _Handle(),
+        constraints: const BoxConstraints(maxWidth: maxSheetWidth),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(floatGap, 0, floatGap, bottom),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxHeight),
+            child: Material(
+              color: context.colors.surface,
+              shape: rucShape(Radii.sheet),
+              clipBehavior: Clip.antiAlias,
+              child: MediaQuery(
+                data: media
+                    .removePadding(removeTop: true, removeBottom: true)
+                    .removeViewInsets(removeBottom: true),
+                child: ValueListenableBuilder(
+                  valueListenable: locked,
+                  builder: (context, locked, column) => PopScope(
+                    canPop: !locked,
+                    // 面板的拖动手势在外面一层，这里抢先接住竖直拖动，它就拖不走。
+                    child: GestureDetector(
+                      onVerticalDragStart: locked ? (_) {} : null,
+                      child: column,
                     ),
-                  Flexible(child: child),
-                ],
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (handle)
+                        ValueListenableBuilder(
+                          valueListenable: locked,
+                          builder: (context, locked, handle) => AnimatedOpacity(
+                            opacity: locked ? 0 : 1,
+                            duration: locked ? Motion.exit : Motion.enter,
+                            curve: locked ? Motion.exitCurve : Motion.enterCurve,
+                            child: handle,
+                          ),
+                          child: const _Handle(),
+                        ),
+                      Flexible(child: child),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),

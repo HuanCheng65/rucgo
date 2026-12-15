@@ -69,10 +69,9 @@ class RucTextButton extends StatelessWidget {
     return TextButton(
       onPressed: onPressed,
       style: TextButton.styleFrom(
-        minimumSize: const Size(0, 36),
+        minimumSize: const Size(44, 44),
         padding: const EdgeInsets.symmetric(horizontal: Gap.m),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        // 36 高，按「圆角不过高度四分之一」取小块那一档。
         shape: rucShape(Radii.inner),
       ),
       child: Text(label, style: context.type.action),
@@ -99,6 +98,71 @@ class RucBadge extends StatelessWidget {
           style: context.type.badge.copyWith(color: c.brandOnMuted)),
     );
   }
+}
+
+/// 列表行尾的状态标签（处理中、已办结、待确认、草稿等）。
+///
+/// 全应用统一形态：小圆角色块（[Radii.mark]，与 [RucBadge] 同形），[tone] 非空时
+/// 用该语义色叠一层淡底，为空时用浅灰底配次级文字；不改字重，不套胶囊。
+class RucStatusTag extends StatelessWidget {
+  const RucStatusTag({super.key, required this.label, this.tone});
+
+  final String label;
+
+  /// 语义色（如 `c.warning`、`c.positive`、`c.brand`）；为空表示中性浅灰。
+  final Color? tone;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final tone = this.tone;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: Gap.s, vertical: 3),
+      decoration: ShapeDecoration(
+        color: tone == null
+            ? c.surfaceMuted
+            : Color.alphaBlend(tone.withValues(alpha: 0.14), c.surface),
+        shape: rucShape(Radii.mark),
+      ),
+      child: Text(
+        label,
+        style: context.type.badge.copyWith(color: tone ?? c.textSecondary),
+      ),
+    );
+  }
+}
+
+/// 页面分区／分组名，可选右侧文字动作（如「全部」「全选」）。
+///
+/// 左边比内容卡多缩进 [Gap.xs]，与页面大标题视觉对齐。[first] 为真时省去顶部
+/// [Gap.xl]，贴着大标题下方自然衔接。
+class RucSectionLabel extends StatelessWidget {
+  const RucSectionLabel({
+    super.key,
+    required this.text,
+    this.trailing,
+    this.first = false,
+  });
+
+  final String text;
+  final Widget? trailing;
+  final bool first;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          pageInset + Gap.xs,
+          first ? 0 : Gap.xl,
+          trailing == null ? pageInset : pageInset - Gap.s,
+          trailing == null ? Gap.s : 0,
+        ),
+        child: Row(
+          children: [
+            Expanded(child: Text(text, style: context.type.label)),
+            ?trailing,
+          ],
+        ),
+      );
 }
 
 /// 列表行：一行标题加一行附注，可选前导标记与角标。
@@ -282,7 +346,7 @@ class RucFieldRow extends StatelessWidget {
             ),
             if (onTap != null) ...[
               const SizedBox(width: Gap.xs),
-              Icon(Icons.chevron_right, size: 18, color: c.textTertiary),
+              Icon(Icons.chevron_right_rounded, size: 20, color: c.textTertiary),
             ],
           ],
         ),
@@ -468,14 +532,14 @@ class RucSearchField extends StatelessWidget {
     // 44 高：这是能点的东西，按触控目标的下限来，不按「看着精致」来。
     return Container(
       height: 44,
-      padding: const EdgeInsets.symmetric(horizontal: Gap.l),
+      padding: const EdgeInsets.only(left: Gap.l, right: Gap.xs),
       decoration: ShapeDecoration(
         color: onPage ? c.surface : c.surfaceMuted,
         shape: rucShape(Radii.control),
       ),
       child: Row(
         children: [
-          Icon(Icons.search, size: 20, color: c.textSecondary),
+          Icon(Icons.search_rounded, size: 20, color: c.textSecondary),
           const SizedBox(width: Gap.s),
           Expanded(
             child: TextField(
@@ -492,7 +556,7 @@ class RucSearchField extends StatelessWidget {
           ),
           ListenableBuilder(
             listenable: controller,
-            // 有字时清除键长出来，清空时缩回去。
+            // 有字时清除键长出来，清空时缩回去；热区保底 44×44。
             builder: (context, _) => RucSwitcher(
               fast: true,
               scale: true,
@@ -500,18 +564,29 @@ class RucSearchField extends StatelessWidget {
               child: busy
                   ? const SizedBox.square(
                       key: ValueKey('busy'),
-                      dimension: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                      dimension: 44,
+                      child: Center(
+                        child: SizedBox.square(
+                          dimension: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      ),
                     )
                   : controller.text.isEmpty
-                  ? const SizedBox.shrink(key: ValueKey('empty'))
+                  ? const SizedBox(key: ValueKey('empty'), width: Gap.m)
                   : GestureDetector(
                       key: const ValueKey('clear'),
+                      behavior: HitTestBehavior.opaque,
                       onTap: () {
                         controller.clear();
                         onSubmitted('');
                       },
-                      child: Icon(Icons.close, size: 17, color: c.textTertiary),
+                      child: SizedBox.square(
+                        dimension: 44,
+                        child: Center(
+                          child: Icon(Icons.close_rounded, size: 18, color: c.textTertiary),
+                        ),
+                      ),
                     ),
             ),
           ),
@@ -745,9 +820,15 @@ class RucOutlineButton extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onPressed,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: Gap.xl, vertical: Gap.s),
-          child: Text(label, style: context.type.action),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Gap.xl, vertical: Gap.s),
+            child: Center(
+              widthFactor: 1,
+              child: Text(label, style: context.type.action),
+            ),
+          ),
         ),
       ),
     );
@@ -804,8 +885,13 @@ class RucMessage extends StatelessWidget {
     final hasAction = actionLabel != null && onAction != null;
     final hasSecondary = secondaryLabel != null && onSecondary != null;
 
+    final calm = icon == null && !hasAction;
+
     return Padding(
-      padding: const EdgeInsets.fromLTRB(Gap.l, Gap.l, Gap.l, Gap.l),
+      padding: EdgeInsets.symmetric(
+        horizontal: Gap.xl,
+        vertical: calm ? Gap.xxl : Gap.xl,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
@@ -819,7 +905,11 @@ class RucMessage extends StatelessWidget {
             ),
             const SizedBox(height: Gap.m),
           ],
-          Text(text, style: t.rowTitle, textAlign: TextAlign.center),
+          Text(
+            text,
+            style: calm ? t.body.copyWith(color: c.textSecondary) : t.rowTitle,
+            textAlign: TextAlign.center,
+          ),
           if (detail != null) ...[
             const SizedBox(height: Gap.xs),
             Text(detail!,

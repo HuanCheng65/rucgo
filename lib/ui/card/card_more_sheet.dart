@@ -89,7 +89,7 @@ class CardMoreSheet extends StatelessWidget {
                     onTap: () => go((host) => ScanFlow.open(host)),
                   ),
                   RoundAction(
-                    icon: Icons.water_drop_outlined,
+                    icon: Icons.water_drop_rounded,
                     label: l10n.cardWaterCode,
                     iconColor: c.water,
                     onTap: () => go((host) => WaterCodeSheet.open(host)),
@@ -107,7 +107,7 @@ class CardMoreSheet extends StatelessWidget {
                     onTap: () => push(const BillPage()),
                   ),
                   RoundAction(
-                    icon: Icons.receipt_long_outlined,
+                    icon: Icons.receipt_long_rounded,
                     label: l10n.tradesTitle,
                     onTap: () => push(const TradesPage()),
                   ),
@@ -119,7 +119,7 @@ class CardMoreSheet extends StatelessWidget {
                     onTap: () => push(const ElectricityPage()),
                   ),
                   RoundAction(
-                    icon: Icons.home_outlined,
+                    icon: Icons.home_rounded,
                     label: l10n.dormTitle,
                     onTap: () => push(const DormPickerPage()),
                   ),
@@ -131,7 +131,7 @@ class CardMoreSheet extends StatelessWidget {
                 ]),
                 group(l10n.cardGroupOther, [
                   RoundAction(
-                    icon: Icons.credit_card_off_outlined,
+                    icon: Icons.credit_card_off_rounded,
                     label: l10n.cardLoss,
                     onTap: () => go((host) => CardLossSheet.open(host)),
                   ),

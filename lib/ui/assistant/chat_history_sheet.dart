@@ -234,23 +234,16 @@ class _ResultTag extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     final c = context.colors;
-    final warning = (c.warning, c.warning.withValues(alpha: 0.14));
-    final positive = (c.positive, c.positive.withValues(alpha: 0.14));
-    final quiet = (c.textSecondary, c.surface);
-    final (text, (fg, bg)) = switch (result) {
-      ChatResult.booked => (l10n.chatResultBooked, positive),
-      ChatResult.submitted => (l10n.chatResultSubmitted, positive),
-      ChatResult.done => (l10n.chatResultDone, positive),
-      ChatResult.cancelled => (l10n.chatResultCancelled, quiet),
-      ChatResult.pending when current => (l10n.chatResultPending, warning),
-      ChatResult.pending => (l10n.chatResultExpired, quiet),
-      ChatResult.unsubmitted => (l10n.chatResultPending, warning),
+    final (text, tone) = switch (result) {
+      ChatResult.booked => (l10n.chatResultBooked, c.positive),
+      ChatResult.submitted => (l10n.chatResultSubmitted, c.positive),
+      ChatResult.done => (l10n.chatResultDone, c.positive),
+      ChatResult.cancelled => (l10n.chatResultCancelled, null),
+      ChatResult.pending when current => (l10n.chatResultPending, c.warning),
+      ChatResult.pending => (l10n.chatResultExpired, null),
+      ChatResult.unsubmitted => (l10n.chatResultPending, c.warning),
     };
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: Gap.s, vertical: 3),
-      decoration: ShapeDecoration(color: bg, shape: rucShape(Radii.inner)),
-      child: Text(text, style: context.type.badge.copyWith(color: fg, fontWeight: FontWeight.w600)),
-    );
+    return RucStatusTag(label: text, tone: tone);
   }
 }
 

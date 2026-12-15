@@ -74,7 +74,7 @@ class FlipHint extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.badge_outlined, size: 16, color: color),
+          Icon(Icons.badge_rounded, size: 16, color: color),
           const SizedBox(width: 5),
           Text(l10n.cardFaceShow, style: context.type.badge.copyWith(color: color)),
         ],

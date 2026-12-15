@@ -49,7 +49,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
         // 入口。
         actions: [
           RucBarAction(
-            icon: Icons.event_note_outlined,
+            icon: Icons.event_note_rounded,
             tooltip: l10n.bookingMine,
             onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
                 builder: (_) => const MyReservationsPage())),

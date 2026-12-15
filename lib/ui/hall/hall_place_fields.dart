@@ -207,11 +207,14 @@ class _RegionSheetState extends ConsumerState<_RegionSheet> {
           : Padding(
               padding: const EdgeInsets.fromLTRB(Gap.m, 0, Gap.m, Gap.s),
               child: Wrap(
-                spacing: Gap.xs,
+                spacing: Gap.s,
+                runSpacing: Gap.s,
                 children: [
                   for (final (level, label) in crumbs)
-                    ActionChip(
-                      label: Text(label, style: t.rowMeta.copyWith(color: c.textPrimary)),
+                    RucChip(
+                      label: label,
+                      muted: true,
+                      selected: false,
                       onPressed: () => setState(() => _step = level),
                     ),
                 ],

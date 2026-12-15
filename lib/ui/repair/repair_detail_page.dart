@@ -253,7 +253,7 @@ class _Facts extends StatelessWidget {
       child: Column(
         children: [
           for (final (i, row) in rows.indexed) ...[
-            if (i > 0) Divider(height: 1, thickness: 1, color: c.background, indent: Gap.l, endIndent: Gap.l),
+            if (i > 0) Divider(height: 0.5, thickness: 0.5, color: c.border, indent: Gap.l, endIndent: Gap.l),
             row,
           ],
         ],

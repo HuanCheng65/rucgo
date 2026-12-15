@@ -835,11 +835,12 @@ class _TextEditorState extends State<_TextEditor> {
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     final t = context.type;
+    final c = context.colors;
     final multiline = widget.field.kind == FieldKind.multiline;
     return TextField(
       controller: _controller,
       onChanged: widget.onChanged,
-      style: t.body,
+      style: t.body.copyWith(color: c.textPrimary),
       minLines: multiline ? 2 : 1,
       maxLength: widget.field.maxWords,
       maxLengthEnforcement: MaxLengthEnforcement.enforced,
@@ -876,7 +877,6 @@ class _Choices extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final t = context.type;
     // 只有一个没有名字的选项（545「课程信息勾选」）：网页画成一个方框，这里也
     // 画成勾选框，不画一个空白的胶囊。
     if (multiple && field.options.length == 1 && field.options.single.name.trim().isEmpty) {
@@ -900,25 +900,20 @@ class _Choices extends StatelessWidget {
       runSpacing: Gap.s,
       children: [
         for (final o in field.options)
-          Material(
-            color: picked.contains(o.value) ? c.textPrimary : c.surfaceMuted,
-            shape: const StadiumBorder(),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: () {
-                HapticFeedback.selectionClick();
-                if (!multiple) return onChanged(_optionValue(o));
-                final next = picked.contains(o.value) ? ({...picked}..remove(o.value)) : {...picked, o.value};
-                onChanged([for (final x in field.options) if (next.contains(x.value)) _optionValue(x)]);
-              },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s),
-                child: Text(
-                  o.name,
-                  style: picked.contains(o.value) ? t.button.copyWith(color: c.surface) : t.rowTitle,
-                ),
-              ),
-            ),
+          RucChip(
+            label: o.name,
+            muted: true,
+            selected: picked.contains(o.value),
+            onPressed: () {
+              if (!multiple) return onChanged(_optionValue(o));
+              final next = picked.contains(o.value)
+                  ? ({...picked}..remove(o.value))
+                  : {...picked, o.value};
+              onChanged([
+                for (final x in field.options)
+                  if (next.contains(x.value)) _optionValue(x),
+              ]);
+            },
           ),
       ],
     );

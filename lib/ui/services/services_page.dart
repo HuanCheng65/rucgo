@@ -81,17 +81,9 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
             onPage: true,
           ),
         ),
-        slivers: apps.showsValue
-            ? _body(context, apps.requireValue)
-            : [
-                SliverToBoxAdapter(
-                  child: RucAsync(
-                    value: apps,
-                    onRetry: () => ref.invalidate(serviceAppsProvider),
-                    data: (_) => const SizedBox.shrink(),
-                  ),
-                ),
-              ],
+        slivers: _query.isEmpty
+            ? _hub(context, apps)
+            : _results(context, apps),
       ),
     );
   }
@@ -106,27 +98,26 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
     return {'evaluation': ?pending};
   }
 
-  List<Widget> _body(BuildContext context, List<ServiceApp> all) {
-    // 办不了的不显示。带着它们只会让人白点一次再看到「无权限访问」。
-    final mine = [for (final app in all) if (app.allowed) app]
-      ..sort((a, b) => b.clicks.compareTo(a.clicks));
-
-    return _query.isEmpty
-        ? _hub(context, mine)
-        : _results(context, all, mine);
-  }
+  List<ServiceApp> _allowed(List<ServiceApp> all) => [
+        for (final app in all)
+          if (app.allowed) app,
+      ]..sort((a, b) => b.clicks.compareTo(a.clicks));
 
   /// 搜索横跨两半：先列名字对得上的应用，再列「在别处」，最后是学校服务——用户
-  /// 搜的是名字，不是我们的分层。
+  /// 搜的是名字，不是我们的分层。门户目录尚未回来或出错时，原生应用与「在别处」
+  /// 照常可搜。
   List<Widget> _results(
-      BuildContext context, List<ServiceApp> all, List<ServiceApp> mine) {
+      BuildContext context, AsyncValue<List<ServiceApp>> appsAsync) {
     final l10n = L10n.of(context);
-    final hits = [
-      for (final app in mine)
-        if (app.name.contains(_query) ||
-            app.categories.any((c) => c.contains(_query)))
-          app,
-    ];
+    final mine = appsAsync.showsValue ? _allowed(appsAsync.requireValue) : null;
+    final hits = mine == null
+        ? const <ServiceApp>[]
+        : [
+            for (final app in mine)
+              if (app.name.contains(_query) ||
+                  app.categories.any((c) => c.contains(_query)))
+                app,
+          ];
     final apps = [
       for (final feature in featuresFor(_level))
         if (feature.label(l10n).contains(_query)) feature,
@@ -135,7 +126,7 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
       for (final entry in _elsewhere(l10n, widget.nav))
         if (entry.matches(_query)) entry,
     ];
-    if (hits.isEmpty && apps.isEmpty && elsewhere.isEmpty) {
+    if (mine != null && hits.isEmpty && apps.isEmpty && elsewhere.isEmpty) {
       return [
         SliverToBoxAdapter(child: RucMessage(text: l10n.servicesNoMatch(_query))),
       ];
@@ -161,24 +152,40 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
     ];
     return [
       SliverList.list(children: head),
-      SliverPadding(
-        padding: const EdgeInsets.only(bottom: Gap.xxl),
-        sliver: SliverList.builder(
-          itemCount: hits.length,
-          itemBuilder: (context, i) => RucGroupedItem(
-            first: i == 0,
-            last: i == hits.length - 1,
-            child: ServiceRow(service: hits[i]),
+      if (!appsAsync.showsValue)
+        SliverPadding(
+          padding: const EdgeInsets.only(bottom: Gap.xxl),
+          sliver: SliverToBoxAdapter(
+            child: RucAsync(
+              value: appsAsync,
+              onRetry: () => ref.invalidate(serviceAppsProvider),
+              data: (_) => const SizedBox.shrink(),
+            ),
+          ),
+        )
+      else
+        SliverPadding(
+          padding: const EdgeInsets.only(bottom: Gap.xxl),
+          sliver: SliverList.builder(
+            itemCount: hits.length,
+            itemBuilder: (context, i) => RucGroupedItem(
+              first: i == 0,
+              last: i == hits.length - 1,
+              child: ServiceRow(service: hits[i]),
+            ),
           ),
         ),
-      ),
     ];
   }
 
   /// 上半「应用」按组列图标；下半「学校服务」是收藏与全部。
-  List<Widget> _hub(BuildContext context, List<ServiceApp> mine) {
+  /// 原生应用不依赖门户目录接口：目录还在加载或失败时，上半照常显示与点击。
+  List<Widget> _hub(BuildContext context, AsyncValue<List<ServiceApp>> appsAsync) {
     final l10n = L10n.of(context);
-    final favorites = [for (final app in mine) if (app.favorite) app];
+    final mine = appsAsync.showsValue ? _allowed(appsAsync.requireValue) : null;
+    final favorites = mine == null
+        ? const <ServiceApp>[]
+        : [for (final app in mine) if (app.favorite) app];
 
     void push(Widget page) => Navigator.of(context)
         .push(MaterialPageRoute<void>(builder: (_) => page));
@@ -195,14 +202,20 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
           ],
           _SectionLabel(
             text: l10n.servicesSchool,
-            trailing: RucTextButton(
-              label: l10n.servicesAllCount(mine.length),
-              onPressed: () => push(ServiceListPage(services: mine)),
-            ),
+            trailing: mine == null
+                ? null
+                : RucTextButton(
+                    label: l10n.servicesAllCount(mine.length),
+                    onPressed: () => push(ServiceListPage(services: mine)),
+                  ),
           ),
-          // 收藏是用户自己在门户上挑的，比任何我们猜的排序都准。没收藏过就不显示
-          // 这一块——拿全校点击量凑一个「常用」，那不是他的常用。
-          if (favorites.isNotEmpty) ...[
+          if (!appsAsync.showsValue)
+            RucAsync(
+              value: appsAsync,
+              onRetry: () => ref.invalidate(serviceAppsProvider),
+              data: (_) => const SizedBox.shrink(),
+            )
+          else if (favorites.isNotEmpty) ...[
             for (var i = 0; i < favorites.length; i++)
               RucGroupedItem(
                 first: i == 0,
@@ -425,14 +438,14 @@ List<_Elsewhere> _elsewhere(L10n l10n, TodayNav nav) {
       open: reminders,
     ),
     _Elsewhere(
-      icon: Icons.event_outlined,
+      icon: Icons.event_rounded,
       name: l10n.calendarSettingsTitle,
       where: l10n.servicesWhereCalendar,
       open: (context, _) => Navigator.of(context).push(
           MaterialPageRoute<void>(builder: (_) => const CalendarSyncPage())),
     ),
     _Elsewhere(
-      icon: Icons.auto_awesome_outlined,
+      icon: Icons.auto_awesome_rounded,
       name: l10n.assistantTitle,
       where: l10n.servicesWhereAssistant,
       open: (context, origin) => AssistantPage.open(context, nav, origin: origin),

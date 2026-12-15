@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../design/components.dart';
 import '../../design/motion.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -83,18 +84,7 @@ class RepairStateTag extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final tone = this.tone;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: Gap.s, vertical: 3),
-      decoration: ShapeDecoration(
-        color: tone == null ? c.surfaceMuted : Color.alphaBlend(tone.withValues(alpha: 0.14), c.surface),
-        shape: rucShape(Radii.mark),
-      ),
-      child: Text(label, style: context.type.badge.copyWith(color: tone ?? c.textSecondary)),
-    );
-  }
+  Widget build(BuildContext context) => RucStatusTag(label: label, tone: tone);
 }
 
 /// 处理中的小圆点：warning 色，外圈一道光慢慢散开，循环。说的是「这件事还在办」。

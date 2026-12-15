@@ -325,7 +325,17 @@ class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
         ],
       );
     }
-    return RucSystemBars(child: page);
+    return RucSystemBars(
+      child: ColoredBox(
+        color: context.colors.background,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: maxContentWidth),
+            child: page,
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -348,18 +358,26 @@ class RucFixedPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return RucSystemBars(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _BarRow(
-            title: title,
-            titleOpacity: const AlwaysStoppedAnimation(1),
-            actions: actions,
+      child: ColoredBox(
+        color: context.colors.background,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: maxContentWidth),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _BarRow(
+                  title: title,
+                  titleOpacity: const AlwaysStoppedAnimation(1),
+                  actions: actions,
+                ),
+                ?pinned,
+                // 不滚动的正文没有可以钻到手势条底下的内容，底边照旧让开。
+                Expanded(child: SafeArea(top: false, child: body)),
+              ],
+            ),
           ),
-          ?pinned,
-          // 不滚动的正文没有可以钻到手势条底下的内容，底边照旧让开。
-          Expanded(child: SafeArea(top: false, child: body)),
-        ],
+        ),
       ),
     );
   }
@@ -421,8 +439,8 @@ class RucBarAction extends StatelessWidget {
     final enabled = onPressed != null && !busy;
     final button = GlassButton(
       useOwnLayer: true,
-      width: 40,
-      height: 40,
+      width: 44,
+      height: 44,
       iconSize: 22,
       iconColor: c.textPrimary,
       label: tooltip,
@@ -552,9 +570,9 @@ class _BarRow extends StatelessWidget {
           children: [
             if (canPop)
               Padding(
-                padding: const EdgeInsets.only(left: Gap.s, right: Gap.xs),
+                padding: const EdgeInsets.only(left: floatInset - 2, right: Gap.xs),
                 child: RucBarAction(
-                  icon: closes ? Icons.close : Icons.arrow_back,
+                  icon: closes ? Icons.close_rounded : Icons.arrow_back_rounded,
                   tooltip: closes
                       ? material.closeButtonTooltip
                       : material.backButtonTooltip,
@@ -589,7 +607,7 @@ class _BarRow extends StatelessWidget {
               ),
             ),
             ...actions,
-            const SizedBox(width: Gap.s),
+            const SizedBox(width: floatInset - 2),
           ],
         ),
       ),
@@ -778,8 +796,8 @@ class ScrollFollower extends ValueNotifier<double> {
     _snap
       ..value = value
       ..animateTo(target,
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic);
+          duration: Motion.enter,
+          curve: Motion.enterCurve);
   }
 
   @override

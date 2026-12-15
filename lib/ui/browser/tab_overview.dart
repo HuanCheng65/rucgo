@@ -188,19 +188,30 @@ class _Card extends StatelessWidget {
                 children: [
                   TabSnapshot(tab: tab),
                   Positioned(
-                    top: Gap.s,
-                    right: Gap.s,
-                    child: GlassButton(
-                      useOwnLayer: true,
-                      width: 30,
-                      height: 30,
-                      iconSize: 16,
-                      label: l10n.webCloseTab,
+                    top: 0,
+                    right: 0,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
                       onTap: onClose,
-                      icon: Icon(
-                        Icons.close_rounded,
-                        size: 16,
-                        color: c.textPrimary,
+                      child: SizedBox.square(
+                        dimension: 44,
+                        child: Center(
+                          child: IgnorePointer(
+                            child: GlassButton(
+                              useOwnLayer: true,
+                              width: 30,
+                              height: 30,
+                              iconSize: 16,
+                              label: l10n.webCloseTab,
+                              onTap: onClose,
+                              icon: Icon(
+                                Icons.close_rounded,
+                                size: 16,
+                                color: c.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ),

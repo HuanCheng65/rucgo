@@ -122,16 +122,16 @@ class TasksPage extends ConsumerWidget {
       builder: (sheet) => RucSheetFrame(
         title: l10n.tasksBudget,
         children: [
-          for (final (i, b) in taskBudgets.indexed)
-            RucSheetGroupItem(
-              first: i == 0,
-              last: i == taskBudgets.length - 1,
-              child: RucSheetOption(
-                label: l10n.tasksBudgetValue(b),
-                selected: b == current,
-                onTap: () => Navigator.of(sheet).pop(b),
-              ),
-            ),
+          RucSheetGroup(
+            children: [
+              for (final b in taskBudgets)
+                RucSheetOption(
+                  label: l10n.tasksBudgetValue(b),
+                  selected: b == current,
+                  onTap: () => Navigator.of(sheet).pop(b),
+                ),
+            ],
+          ),
         ],
       ),
     );
@@ -149,26 +149,11 @@ class _Pill extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     final c = context.colors;
-    final (text, fg, bg) = task.pending > 0
-        ? (l10n.taskPending(task.pending), c.warning, c.warning.withValues(alpha: 0.14))
+    final (text, tone) = task.pending > 0
+        ? (l10n.taskPending(task.pending), c.warning)
         : task.failures >= AgentTask.failureLimit
-            ? (l10n.taskFailing, c.warning, c.warning.withValues(alpha: 0.14))
-            : (l10n.taskRunning, c.positive, c.positive.withValues(alpha: 0.14));
-    return _PillBox(text: text, fg: fg, bg: bg);
+            ? (l10n.taskFailing, c.warning)
+            : (l10n.taskRunning, c.positive);
+    return RucStatusTag(label: text, tone: tone);
   }
-}
-
-class _PillBox extends StatelessWidget {
-  const _PillBox({required this.text, required this.fg, required this.bg});
-
-  final String text;
-  final Color fg;
-  final Color bg;
-
-  @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: Gap.s, vertical: 3),
-        decoration: ShapeDecoration(color: bg, shape: rucShape(Radii.inner)),
-        child: Text(text, style: context.type.badge.copyWith(color: fg, fontWeight: FontWeight.w600)),
-      );
 }

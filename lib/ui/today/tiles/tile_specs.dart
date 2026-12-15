@@ -204,7 +204,7 @@ final List<TileSpec> tileSpecs = [
   TileSpec(
     id: 'suggestions',
     category: TileCategory.classes,
-    icon: Icons.auto_awesome_outlined,
+    icon: Icons.auto_awesome_rounded,
     label: (l10n) => l10n.tileSuggestions,
     min: (4, 2),
     max: (4, 2),
@@ -230,7 +230,7 @@ final List<TileSpec> tileSpecs = [
   TileSpec(
     id: 'week',
     category: TileCategory.classes,
-    icon: Icons.date_range_outlined,
+    icon: Icons.date_range_rounded,
     label: (l10n) => l10n.tileWeek,
     min: (1, 1),
     max: (4, 4),
@@ -243,7 +243,7 @@ final List<TileSpec> tileSpecs = [
   TileSpec(
     id: 'newGrades',
     category: TileCategory.classes,
-    icon: Icons.new_releases_outlined,
+    icon: Icons.new_releases_rounded,
     label: (l10n) => l10n.tileNewGrades,
     min: (1, 1),
     max: (4, 3),
@@ -260,7 +260,7 @@ final List<TileSpec> tileSpecs = [
   TileSpec(
     id: 'weekClasses',
     category: TileCategory.classes,
-    icon: Icons.view_week_outlined,
+    icon: Icons.view_week_rounded,
     label: (l10n) => l10n.tileWeekClasses,
     min: (1, 1),
     max: (4, 4),
@@ -272,7 +272,7 @@ final List<TileSpec> tileSpecs = [
   TileSpec(
     id: 'spending',
     category: TileCategory.card,
-    icon: Icons.receipt_long_outlined,
+    icon: Icons.receipt_long_rounded,
     label: (l10n) => l10n.tileSpending,
     min: (1, 1),
     max: (4, 4),
@@ -297,7 +297,7 @@ final List<TileSpec> tileSpecs = [
   TileSpec(
     id: 'balance',
     category: TileCategory.card,
-    icon: Icons.account_balance_wallet_outlined,
+    icon: Icons.account_balance_wallet_rounded,
     label: (l10n) => l10n.cardBalance,
     min: (1, 1),
     max: (4, 2),

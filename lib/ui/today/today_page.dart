@@ -179,9 +179,9 @@ class _TodayPageState extends ConsumerState<TodayPage> {
               child: InkWell(
                 customBorder: const CircleBorder(),
                 onTap: () => SettingsPage.open(context),
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: Gap.xs),
-                  child: ProfileAvatar(size: 36),
+                child: const SizedBox.square(
+                  dimension: 44,
+                  child: Center(child: ProfileAvatar(size: 36)),
                 ),
               ),
             ),

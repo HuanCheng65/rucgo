@@ -178,7 +178,7 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
           child: child,
         );
     Widget rule() => Divider(
-        color: c.background, height: 1, thickness: 1, indent: Gap.l + 2);
+        color: c.border, height: 0.5, thickness: 0.5, indent: Gap.l);
 
     return RucPage(
       title: room.name,

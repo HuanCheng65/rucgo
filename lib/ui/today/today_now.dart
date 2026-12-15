@@ -185,7 +185,7 @@ List<NowItem> nowItems(WidgetRef ref, L10n l10n, DateTime now) {
       items.add(NowItem(
         key: 'reservation:${r.site.system.id.name}:${r.id}',
         kind: NowKind.reservations,
-        icon: Icons.meeting_room_outlined,
+        icon: Icons.meeting_room_rounded,
         line: line(l10n.nowReservation,
             start.difference(now) <= const Duration(hours: 1) ? until(start) : clockText(r.from)),
         title: r.roomName,
@@ -204,7 +204,7 @@ List<NowItem> nowItems(WidgetRef ref, L10n l10n, DateTime now) {
       items.add(NowItem(
         key: 'evaluation:${reminder.batch.id}',
         kind: NowKind.evaluation,
-        icon: Icons.rate_review_outlined,
+        icon: Icons.rate_review_rounded,
         line: line(l10n.nowEvaluation, evaluationDaysText(l10n, days)),
         title: l10n.nowPending(reminder.pending.length),
         urgent: reminder.urgent(now),
@@ -255,7 +255,7 @@ List<NowItem> nowItems(WidgetRef ref, L10n l10n, DateTime now) {
         items.add(NowItem(
           key: 'application:${a.instId}',
           kind: NowKind.applications,
-          icon: Icons.assignment_turned_in_outlined,
+          icon: Icons.assignment_turned_in_rounded,
           line: line(l10n.nowApplication, a.statusText),
           title: a.name,
           open: tileSpec('applications').open,
@@ -273,7 +273,7 @@ List<NowItem> nowItems(WidgetRef ref, L10n l10n, DateTime now) {
       items.add(NowItem(
         key: 'balance',
         kind: NowKind.money,
-        icon: Icons.account_balance_wallet_outlined,
+        icon: Icons.account_balance_wallet_rounded,
         line: line(l10n.nowBalance, l10n.nowLow),
         title: yuanSign(account.balance),
         urgent: true,
@@ -307,7 +307,7 @@ List<NowItem> nowItems(WidgetRef ref, L10n l10n, DateTime now) {
       items.add(NowItem(
         key: 'visitor:${b.orderId}',
         kind: NowKind.visitors,
-        icon: Icons.badge_outlined,
+        icon: Icons.badge_rounded,
         line: l10n.nowVisitor,
         status: visitorStatusText(l10n, b.status),
         after: day == tomorrow
@@ -339,7 +339,7 @@ List<NowItem> nowItems(WidgetRef ref, L10n l10n, DateTime now) {
         items.add(NowItem(
           key: 'repair:${t.processId}',
           kind: NowKind.repairs,
-          icon: Icons.build_outlined,
+          icon: Icons.build_rounded,
           line: l10n.nowRepair,
           status: repairStateLabel(l10n, t.state),
           title: repairKindName(l10n, t.kind),

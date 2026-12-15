@@ -151,15 +151,13 @@ class _Row extends StatelessWidget {
                   ),
                   style: t.rowMeta,
                 ),
-                const SizedBox(height: 2),
-                Text(
+                const SizedBox(height: Gap.xs + 2),
+                RucStatusTag(
                   // 状态与签到状态都用服务端给的原话，不自己映射一套说法。
-                  [record.statusText, record.signText]
+                  label: [record.statusText, record.signText]
                       .where((s) => s.isNotEmpty)
                       .join(' · '),
-                  style: t.rowMeta.copyWith(
-                    color: record.active ? c.brand : c.textTertiary,
-                  ),
+                  tone: record.active ? c.positive : null,
                 ),
               ],
             ),

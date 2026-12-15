@@ -434,18 +434,24 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
             children: [
               tile(child: Image.file(File(photo.path), fit: BoxFit.cover, width: size, height: size, cacheWidth: 216)),
               Positioned(
-                top: Gap.xs,
-                right: Gap.xs,
+                top: -Gap.s,
+                right: -Gap.s,
                 child: Semantics(
                   button: true,
                   label: l10n.repairRemovePhoto,
                   child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
                     onTap: () => setState(() => _values.photos[field.name] = [...photos]..remove(photo)),
-                    child: Container(
-                      width: 22,
-                      height: 22,
-                      decoration: BoxDecoration(color: c.scrim, shape: BoxShape.circle),
-                      child: Icon(Icons.close_rounded, size: 14, color: c.surface),
+                    child: SizedBox.square(
+                      dimension: 44,
+                      child: Center(
+                        child: Container(
+                          width: 22,
+                          height: 22,
+                          decoration: BoxDecoration(color: c.scrim, shape: BoxShape.circle),
+                          child: Icon(Icons.close_rounded, size: 14, color: c.surface),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -544,7 +550,7 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
       child: Column(
         children: [
           for (final (i, f) in fields.indexed) ...[
-            if (i > 0) Divider(height: 1, thickness: 1, color: c.background, indent: Gap.l),
+            if (i > 0) Divider(height: 0.5, thickness: 0.5, color: c.border, indent: Gap.l),
             AnimatedContainer(
               key: _key(f),
               duration: Motion.enter,

@@ -331,7 +331,7 @@ class _TileGalleryState extends State<TileGallery> {
                   child: AnimatedOpacity(
                     opacity: dragging ? 0 : 1,
                     duration: Motion.of(context, Motion.enter),
-                    child: ColoredBox(color: Theme.of(context).colorScheme.scrim.withValues(alpha: 0.32)),
+                    child: ColoredBox(color: context.colors.scrim),
                   ),
                 ),
               ),

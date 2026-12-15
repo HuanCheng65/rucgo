@@ -64,8 +64,16 @@ class _HallApplicationsPageState extends ConsumerState<HallApplicationsPage> {
                       last: i == applications.length - 1,
                       child: RucListRow(
                         title: a.name,
-                        meta: [a.statusText, ?a.node, formatMoment(l10n, a.created)].join(' · '),
+                        meta: [?a.node, formatMoment(l10n, a.created)].join(' · '),
                         marked: _updated.contains(a.watchKey),
+                        trailing: RucStatusTag(
+                          label: a.statusText,
+                          tone: a.ongoing
+                              ? context.colors.warning
+                              : a.finished != null
+                                  ? context.colors.positive
+                                  : null,
+                        ),
                         onTap: () => _open(context, a),
                       ),
                     ),

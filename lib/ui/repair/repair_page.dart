@@ -303,7 +303,7 @@ class _Kinds extends StatelessWidget {
   }
 }
 
-/// 宿舍与楼宇维修：电费那一块颜色，号码是主角，右边圆钮直接拨号。
+/// 宿舍与楼宇维修：号码是主角，右边圆钮直接拨号。不用电量色（电量色专属于电费）。
 class _DormCard extends StatelessWidget {
   const _DormCard();
 
@@ -320,17 +320,17 @@ class _DormCard extends StatelessWidget {
 
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: pageInset),
-      padding: const EdgeInsets.fromLTRB(Gap.l, Gap.l, Gap.l, Gap.l - 2),
-      decoration: ShapeDecoration(color: c.electricity, shape: rucShape(Radii.card)),
+      padding: const EdgeInsets.all(Gap.l),
+      decoration: ShapeDecoration(color: c.surface, shape: rucShape(Radii.card)),
       child: Row(
         children: [
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(l10n.repairDormNumber, style: t.figureL.copyWith(color: c.onElectricity)),
+                Text(l10n.repairDormNumber, style: t.figureL.copyWith(color: c.textPrimary)),
                 const SizedBox(height: Gap.xs),
-                Text(l10n.repairDormScope, style: t.rowMeta.copyWith(color: c.onElectricity)),
+                Text(l10n.repairDormScope, style: t.rowMeta.copyWith(color: c.textSecondary)),
               ],
             ),
           ),
@@ -340,14 +340,14 @@ class _DormCard extends StatelessWidget {
             label: l10n.repairCall(l10n.repairDormNumber),
             child: RucPressScale(
               child: Material(
-                color: c.onElectricity,
+                color: c.textPrimary,
                 shape: const CircleBorder(),
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
                   onTap: call,
                   child: SizedBox.square(
                     dimension: actionHeight,
-                    child: Icon(Icons.call_rounded, size: 24, color: c.electricity),
+                    child: Icon(Icons.call_rounded, size: 24, color: c.surface),
                   ),
                 ),
               ),
@@ -429,7 +429,7 @@ class _Row extends StatelessWidget {
             Container(
               width: 40,
               height: 40,
-              decoration: ShapeDecoration(color: c.surfaceMuted, shape: rucShape(Radii.control)),
+              decoration: BoxDecoration(color: c.surfaceMuted, shape: BoxShape.circle),
               child: Icon(repairKindIcon(kind), size: 20, color: c.textPrimary),
             ),
             const SizedBox(width: Gap.m),

@@ -621,7 +621,12 @@ class _FloatingBar extends StatelessWidget {
                   offstage: hidden,
                   child: Transform.translate(
                     offset: Offset(0, away),
-                    child: child,
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: maxSheetWidth),
+                        child: child,
+                      ),
+                    ),
                   ),
                 ),
               ),

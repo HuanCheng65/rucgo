@@ -144,7 +144,7 @@ class _NewsFeedPageState extends ConsumerState<NewsFeedPage> {
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(
-                pageInset + Gap.l, Gap.l, pageInset, Gap.s),
+                pageInset + Gap.xs, Gap.xl, pageInset, Gap.s),
             child: Text(_dayLabel(L10n.of(context), day), style: context.type.label),
           ),
         ),

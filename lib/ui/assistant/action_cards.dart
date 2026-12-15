@@ -121,7 +121,7 @@ class _AlwaysAllow extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, 0),
         child: Material(
           color: c.surfaceMuted,
-          shape: rucShape(Radii.inner),
+          shape: rucShape(Radii.control),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: enabled ? pending.toggleAllow : null,
@@ -135,8 +135,7 @@ class _AlwaysAllow extends StatelessWidget {
                     height: 20,
                     decoration: ShapeDecoration(
                       color: pending.allow ? c.textPrimary : Colors.transparent,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(6),
+                      shape: rucShape(Radii.mark).copyWith(
                         side: pending.allow ? BorderSide.none : BorderSide(color: c.textTertiary, width: 1.5),
                       ),
                     ),
