@@ -26,7 +26,7 @@ final _keys = () {
   final generator = RSAKeyGenerator()
     ..init(ParametersWithRandom(RSAKeyGeneratorParameters(BigInt.from(65537), 1024, 64), random));
   final pair = generator.generateKeyPair();
-  final public = pair.publicKey as RSAPublicKey;
+  final public = pair.publicKey;
   final spki = ASN1Sequence(elements: [
     ASN1Sequence(elements: [ASN1ObjectIdentifier.fromName('rsaEncryption'), ASN1Null()]),
     ASN1BitString(stringValues: ASN1Sequence(elements: [
@@ -34,7 +34,7 @@ final _keys = () {
       ASN1Integer(public.exponent),
     ]).encode()),
   ]);
-  return (base64Encode(spki.encode()), pair.privateKey as RSAPrivateKey);
+  return (base64Encode(spki.encode()), pair.privateKey);
 }();
 
 String _rsaDecrypt(String b64) {

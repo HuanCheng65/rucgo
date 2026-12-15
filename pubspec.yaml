@@ -23,7 +23,8 @@ dependencies:
 
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
-  cupertino_icons: ^1.0.8
+  # liquid_glass_widgets 内部组件依赖 CupertinoIcons 字形，保留。
+  cupertino_icons: ^2.0.0
 
   flutter_localizations:
     sdk: flutter
@@ -44,12 +45,12 @@ dependencies:
 
   # 校园卡系统的请求与响应都用 AES-128-ECB 包了一层，见
   # systems/smartcard/datajson.dart。crypto 只有摘要，没有分组密码。
-  pointycastle: ^3.9.1
+  pointycastle: ^4.0.0
 
   # 付款码要按字节模式编码原始字节，见 systems/smartcard/smartcard.dart 的
   # PayCode。qr_flutter 的 QrImageView 只收字符串、会先按 UTF-8 编一遍，字节超过
   # 0x7F 就变了；所以只用底层这个包算矩阵，自己画。
-  qr: ^3.0.2
+  qr: ^4.0.1
 
   # 助手回答里的加粗、列表、链接。只用解析器，自己排成一段 TextSpan：现成的渲染包
   # 按块拆成多个控件，按词淡入与跨段选中都接不上，见 ui/assistant/answer_markdown.dart。
@@ -73,7 +74,7 @@ dependencies:
 
   # 下载下来的附件交给系统里已装的应用打开（.docx、.pdf 等）。安卓上跨应用递
   # 文件需要一个 FileProvider，这个包自带，省得在清单里手写一份。
-  open_filex: ^4.7.0
+  open_filex: ^5.0.0
 
   # 设置项（深色模式、语言、验证开关这类几个键值）存在这里。官方插件，专为
   # 少量偏好设置；JsonCache 是给大块接口数据的，不混用。
@@ -130,6 +131,8 @@ dependencies:
 
   # 助手的 API Key 存在系统的安全存储里（安卓的 Keystore 加密），不放进普通的设置：
   # 那是一份明文的 XML，备份与调试时都会被读出来。
+  #
+  # 停在 10：11 起同样要求以 compileSdk 37 编译，等升 AGP 后再与通知插件一起升。
   flutter_secure_storage: ^10.0.0
   timezone: ^0.11.2
   flutter_timezone: ^5.1.1
@@ -140,7 +143,7 @@ dependencies:
 
   # 安卓桌面小组件：Dart 这边把数据写成快照，布局用 Jetpack Glance 在原生侧画。
   # 它负责两边共用的存储、触发重绘与点开小组件启动 App。
-  home_widget: ^0.10.0
+  home_widget: ^0.11.0
 
   # 课表与考试写进系统日历（手表与别的日历应用都看得到）。原来的 device_calendar
   # 2024 年起不再维护，构建脚本跟不上 AGP 9；这一份是它的替代，内置 Kotlin 写法、

@@ -368,9 +368,9 @@ class _CodeCard extends StatelessWidget {
 /// 码卡固定白底黑块，不跟主题走：深色主题下反色的二维码不少读卡机认不出。
 class _QrPainter extends CustomPainter {
   _QrPainter(this.payload)
-      : _image = QrImage(QrCode.fromUint8List(
-          data: payload,
-          errorCorrectLevel: QrErrorCorrectLevel.M,
+      : _image = QrImage(QrCode(
+          payload: QrPayload.fromTypedData(payload),
+          errorCorrectLevel: QrErrorCorrectLevel.medium,
         ));
 
   final Uint8List payload;
