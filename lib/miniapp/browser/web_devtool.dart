@@ -130,10 +130,63 @@ class WebDevtool extends ChangeNotifier {
     return (ok: reply.ok, text: '（用户刚在面板里动过这一页$moved。）\n${reply.text}');
   }
 
+  /// 浏览器里录下的回应：页面、XHR、fetch 收到的文本，按方法、地址、请求体认。试跑和
+  /// 预览里应用的 fetch 不联网（不知道有没有副作用），录到过同一个请求的拿它回答。
+  /// 浏览器关了也留着，这次制作里一直能用。
+  final _recorded = <String, Map<String, Object?>>{};
+
+  /// 最多留几条，多了丢最早的。
+  static const recordLimit = 300;
+
+  /// 一条回应最长多少字，更长的不录。
+  static const recordMaxChars = 2 << 20;
+
+  static String _recordKey(String method, String url, String? body) {
+    final u = Uri.tryParse(url);
+    final clean = u == null ? url : u.removeFragment().toString();
+    return '${method.toUpperCase()} $clean\n${body ?? ''}';
+  }
+
+  void _record(WebPage page) {
+    for (final r in page.requests) {
+      final body = r.body;
+      if (!r.main || !r.done || r.binary || body == null || r.status == null || body.length > recordMaxChars) continue;
+      // 带着密码一类的请求（登录）不录：用不上，也不该留着。
+      final post = r.postData;
+      if (post != null && maskSecrets(post) != post) continue;
+      final key = _recordKey(r.method, r.url, post);
+      _recorded.remove(key);
+      _recorded[key] = {
+        'status': r.status,
+        'statusText': '',
+        'headers': [
+          if (r.mime case final m?) ['content-type', m],
+        ],
+        'url': r.url,
+        'redirected': false,
+        'text': body,
+      };
+      while (_recorded.length > recordLimit) {
+        _recorded.remove(_recorded.keys.first);
+      }
+    }
+  }
+
+  /// 录到过这个请求时交回那次的回应（net.fetch 交给应用的样子）；没录到为空。[body] 是
+  /// 请求体的文本。
+  Map<String, Object?>? replay(String method, String url, String? body) => switch (_recorded[_recordKey(method, url, body)]) {
+        final r? => {...r},
+        null => null,
+      };
+
+  /// 录了几条（测试、调试看）。
+  int get recordedCount => _recorded.length;
+
   /// 记下现在在哪、长什么样，制作页的卡片用。
   Future<void> _look() async {
     final page = _page;
     if (page == null || page.closed) return;
+    _record(page);
     try {
       at = await page.where();
       thumb = await _host?.shot(maxWidth: 480, quality: 60) ?? thumb;

@@ -27,6 +27,10 @@ class StudioSandbox {
   /// 拦下的调用，`名字 参数`。每次试跑前清空。
   final blocked = <String>[];
 
+  /// 浏览器里录下的回应（见 WebDevtool.replay）：试跑时 fetch 不联网，录到过同一个请求的
+  /// 拿它回答。参数是方法、地址、请求体的文本。
+  Map<String, Object?>? Function(String method, String url, String? body)? replay;
+
   late final _caller = _StudioCaller(appId, {for (final c in registry.all) c.scope});
 
   Future<Object?> call(String name, Object? args) async {
@@ -57,10 +61,23 @@ class StudioSandbox {
         blocked.add('media.pick（试跑时当作用户取消）');
         return const [];
       case 'net.fetch':
-        // 试跑联网要先想清楚怎么让用户点头（会以用户身份访问学校系统），还没做。
-        final url = map['url'];
-        blocked.add('fetch ${map['method'] ?? 'GET'} $url');
-        throw CapabilityError(CapabilityError.denied, '试跑时还不能联网（$url），装到手机上再试');
+        // 试跑不联网：不知道请求有没有副作用，又是以用户身份访问学校系统。浏览器里录到过
+        // 同一个请求的，拿录下的回应回答。
+        final url = '${map['url']}';
+        final method = '${map['method'] ?? 'GET'}'.toUpperCase();
+        final body = switch (map['body']) {
+          final String b64 => _text(b64),
+          _ => null,
+        };
+        if (replay?.call(method, url, body) case final r?) {
+          blocked.add('fetch $method $url（用的是浏览器里录下的回应）');
+          return r;
+        }
+        blocked.add('fetch $method $url');
+        throw CapabilityError(
+          CapabilityError.denied,
+          '试跑时不联网（$url）。先用 rucgo web 在网页上走一遍发出同样的请求，试跑就能用录下的回应；装到手机上会真的联网',
+        );
       case 'ai.generate':
         if (++_aiCalls > aiLimit) {
           throw const CapabilityError(CapabilityError.limited, '试跑时最多调 $aiLimit 次模型，够看效果了');
@@ -77,6 +94,14 @@ class StudioSandbox {
   }
 
   static const _effectKeys = {r'$notify', r'$tile', r'$views'};
+
+  static String? _text(String b64) {
+    try {
+      return utf8.decode(base64Decode(b64));
+    } on FormatException {
+      return null;
+    }
+  }
 
   static Object? _copy(Object? v) => v == null ? null : jsonDecode(jsonEncode(v));
 }

@@ -125,6 +125,8 @@ class BuildJob extends ChangeNotifier implements WebGate {
     web
       ..addListener(notifyListeners)
       ..gate = this;
+    // 预览里的 fetch 也用浏览器录下的回应（试跑那边在 MiniStudio.web 接上）。
+    sandbox.replay = web.replay;
   }
 
   final BuildJobs _jobs;

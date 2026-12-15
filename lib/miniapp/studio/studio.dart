@@ -28,8 +28,15 @@ class MiniStudio {
   /// 接上后 rucgo check 通过也会用新代码重开预览。
   MiniDevtool? devtool;
 
-  /// 浏览器命令（rucgo web …）。制作页那边接上；没接时说用不了。
-  WebDevtool? web;
+  /// 浏览器命令（rucgo web …）。制作页那边接上；没接时说用不了。接上后试跑的 fetch 用
+  /// 浏览器里录下的回应回答。
+  WebDevtool? get web => _browser;
+  WebDevtool? _browser;
+
+  set web(WebDevtool? w) {
+    _browser = w;
+    _sandbox.replay = w?.replay;
+  }
 
   /// [shell] 是 assets/miniapp/shell.js，[runtime] 是 assets/miniapp/runtime.js。
   /// [app] 挂在 /app（手机上是草稿文件夹，测试里可以是内存）；[sdk] 挂在 /sdk、[docs] 挂在 /docs，
