@@ -98,7 +98,7 @@ class _RouteViewState extends ConsumerState<RouteView> {
                 if (transit != null) ...[
                   const SizedBox(height: Gap.s),
                   for (final (i, plan) in transit.plans.take(3).indexed) ...[
-                    if (i > 0) Divider(height: 0.5, thickness: 0.5, color: c.border),
+                    if (i > 0) const Divider(),
                     _PlanTile(plan: plan, open: i == _plan, onTap: () => setState(() => _plan = i)),
                   ],
                 ],

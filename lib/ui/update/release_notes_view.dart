@@ -6,7 +6,7 @@ import '../../update/release_notes.dart';
 
 /// 块的圆角与内边距：与面板里的选项块同一种（离面板边缘 [Gap.m]，圆角同心）。
 final _blockRadius = Radii.concentric(Radii.sheet, Gap.m);
-const _blockPadding = EdgeInsets.symmetric(horizontal: 14, vertical: Gap.m);
+const _blockPadding = EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.m);
 
 /// 更新说明，放在面板里。有分组就一组一块：组名在块上面，块里每条先写短标题，下面
 /// 一行灰字说明；没有分组时退回逐行的 [notes]，一行一个圆点。
@@ -33,7 +33,7 @@ class ReleaseNotesView extends StatelessWidget {
                     children: [
                       for (final (i, item) in section.items.indexed)
                         Padding(
-                          padding: EdgeInsets.only(top: i == 0 ? 0 : 10),
+                          padding: EdgeInsets.only(top: i == 0 ? 0 : Gap.m),
                           child: _Item(item),
                         ),
                     ],

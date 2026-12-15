@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 
 /// 分 → 「4.30」。
@@ -77,29 +78,36 @@ class RoundAction extends StatelessWidget {
       button: true,
       label: label,
       excludeSemantics: true,
-      child: InkWell(
-        onTap: onTap,
-        customBorder: rucShape(Radii.inner),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: Gap.xs),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 52,
-                height: 52,
-                decoration: BoxDecoration(
-                  color: filled ? c.textPrimary : background,
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(icon,
-                    size: 22,
-                    color: filled ? c.surface : (iconColor ?? c.textPrimary)),
+      child: RucPressScale(
+        scale: 0.93,
+        child: Material(
+          type: MaterialType.transparency,
+          shape: rucShape(Radii.control),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: Gap.xs),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Ink(
+                    width: 52,
+                    height: 52,
+                    decoration: BoxDecoration(
+                      color: filled ? c.textPrimary : background,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(icon,
+                        size: 22,
+                        color: filled ? c.surface : (iconColor ?? c.textPrimary)),
+                  ),
+                  const SizedBox(height: Gap.xs),
+                  Text(label,
+                      style: context.type.rowMeta.copyWith(color: c.textPrimary)),
+                ],
               ),
-              const SizedBox(height: 6),
-              Text(label,
-                  style: context.type.rowMeta.copyWith(color: c.textPrimary)),
-            ],
+            ),
           ),
         ),
       ),

@@ -240,17 +240,12 @@ class _DormPickerPageState extends ConsumerState<DormPickerPage> {
                         AsyncValue(hasError: true) => Icon(
                             Icons.error_outline_rounded,
                             color: c.onElectricity),
-                        _ => SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                                strokeWidth: 2, color: c.onElectricity),
-                          ),
+                        _ => RucSpinner(color: c.onElectricity),
                       },
                     ],
                   ),
                 ),
-                const SizedBox(height: Gap.m - 2),
+                const SizedBox(height: Gap.m),
                 RucButton(
                   label: l10n.dormConfirm,
                   primary: true,
@@ -378,7 +373,7 @@ class _Choice extends StatelessWidget {
         child: Padding(
           padding: square
               ? EdgeInsets.zero
-              : const EdgeInsets.symmetric(horizontal: Gap.l, vertical: 10),
+              : const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s),
           child: Center(
             widthFactor: square ? null : 1,
             child: Text(

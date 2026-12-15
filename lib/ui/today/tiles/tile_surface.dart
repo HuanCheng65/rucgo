@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../design/motion_kit.dart';
 import '../../../design/tokens.dart';
 
 /// 一块磁贴实际拿到几格宽、几格高。内容按它排，不分固定的几档。
@@ -107,13 +108,22 @@ class _TileSurfaceState extends State<TileSurface> {
       _backdrop = backdrop;
     }
     backdrop?.report(this, color);
-    return Material(
-      color: color,
-      shape: rucShape(Radii.card),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: TileTap.of(context),
-        child: Padding(padding: widget.padding, child: widget.child),
+    final tap = TileTap.of(context);
+    final darkSurface =
+        ThemeData.estimateBrightnessForColor(color) == Brightness.dark;
+    return RucPressScale(
+      scale: 0.97,
+      enabled: tap != null,
+      child: Material(
+        color: color,
+        shape: rucShape(Radii.card),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          highlightColor: (darkSurface ? Colors.white : Colors.black)
+              .withValues(alpha: darkSurface ? 0.14 : 0.08),
+          onTap: tap,
+          child: Padding(padding: widget.padding, child: widget.child),
+        ),
       ),
     );
   }

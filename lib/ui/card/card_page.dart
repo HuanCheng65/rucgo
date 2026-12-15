@@ -242,11 +242,9 @@ class _CardPageState extends ConsumerState<CardPage> {
         _monthHeader(context, l10n, trades),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: pageInset),
-          child: Container(
-            decoration: ShapeDecoration(
-              color: c.surface,
-              shape: rucShape(Radii.card),
-            ),
+          child: Material(
+            color: c.surface,
+            shape: rucShape(Radii.card),
             clipBehavior: Clip.antiAlias,
             child: RucAsync(
               value: trades,
@@ -258,7 +256,7 @@ class _CardPageState extends ConsumerState<CardPage> {
                     else
                       for (final trade in trades.take(3))
                         TradeRow(trade: trade),
-                    Divider(height: 0.5, thickness: 0.5, color: c.border),
+                    const Divider(),
                     InkWell(
                       onTap: () => _push(const TradesPage()),
                       child: SizedBox(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import '../../design/floating.dart';
 import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
@@ -76,16 +77,20 @@ class _Pill extends StatelessWidget {
     return Semantics(
       button: true,
       label: l10n.webReturn,
-      child: GestureDetector(
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 320),
-          child: GlassContainer(
-            useOwnLayer: true,
-            height: _height,
-            shape: const LiquidRoundedSuperellipse(borderRadius: _height / 2),
-            child: Padding(
-              padding: const EdgeInsets.only(left: Gap.l + 2, right: Gap.xs),
+      child: RucPressScale(
+        scale: 0.96,
+        child: GestureDetector(
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 320),
+            child: GlassContainer(
+              useOwnLayer: true,
+              quality: floatingGlassQuality,
+              settings: floatingGlassSettings(context),
+              height: _height,
+              shape: const LiquidRoundedSuperellipse(borderRadius: _height / 2),
+              child: Padding(
+                padding: const EdgeInsets.only(left: Gap.l, right: Gap.xs),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -135,6 +140,7 @@ class _Pill extends StatelessWidget {
           ),
         ),
       ),
+    ),
     );
   }
 }

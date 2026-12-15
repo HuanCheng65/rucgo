@@ -166,11 +166,7 @@ class _Row extends StatelessWidget {
             busy
                 ? const Padding(
                     padding: EdgeInsets.symmetric(horizontal: Gap.m),
-                    child: SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
+                    child: RucSpinner(size: 16),
                   )
                 : RucTextButton(
                     label: l10n.bookingCancelDo,

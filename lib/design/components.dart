@@ -30,12 +30,11 @@ class RucCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return Container(
-      // 不描边、不投影：底色比卡片深一档，卡片靠这个色差浮起来。
-      decoration: ShapeDecoration(
-        color: c.surface,
-        shape: rucShape(Radii.card),
-      ),
+    return Material(
+      // 不描边、不投影：底色比卡片深一档，卡片靠这个色差浮起来；用 Material 绘制
+      // 表面，里面的 InkWell 按压高亮才能落在卡片之上而不被遮挡。
+      color: c.surface,
+      shape: rucShape(Radii.card),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -59,24 +58,55 @@ class RucCard extends StatelessWidget {
 
 /// 文字按钮。用在卡片标题行与状态提示里。
 class RucTextButton extends StatelessWidget {
-  const RucTextButton({super.key, required this.label, required this.onPressed});
+  const RucTextButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.color,
+  });
 
   final String label;
   final VoidCallback onPressed;
 
+  /// 文字颜色。默认为 [RucTypography.action] 的人大红；放在反色或次级区域时可覆写。
+  final Color? color;
+
   @override
   Widget build(BuildContext context) {
+    final style = color == null
+        ? context.type.action
+        : context.type.action.copyWith(color: color);
     return TextButton(
       onPressed: onPressed,
       style: TextButton.styleFrom(
         minimumSize: const Size(44, 44),
         padding: const EdgeInsets.symmetric(horizontal: Gap.m),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        foregroundColor: style.color,
+        overlayColor: style.color?.withValues(alpha: 0.10),
         shape: rucShape(Radii.inner),
       ),
-      child: Text(label, style: context.type.action),
+      child: Text(label, style: style),
     );
   }
+}
+
+/// 行内加载转圈：统一线宽与颜色，不吃到 Material 种子色。
+class RucSpinner extends StatelessWidget {
+  const RucSpinner({super.key, this.size = 18, this.color});
+
+  final double size;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+        dimension: size,
+        child: CircularProgressIndicator(
+          strokeWidth: 2,
+          color: color ??
+              Theme.of(context).extension<RucColors>()?.textSecondary,
+        ),
+      );
 }
 
 /// 小角标，如「置顶」。
@@ -465,6 +495,8 @@ class RucChip extends StatelessWidget {
         shape: const StadiumBorder(),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
+          highlightColor: (selected ? c.surface : c.textPrimary)
+              .withValues(alpha: selected ? 0.16 : 0.08),
           onTap: () {
             HapticFeedback.selectionClick();
             onPressed();
@@ -505,7 +537,8 @@ class RucSearchField extends StatelessWidget {
     super.key,
     required this.controller,
     required this.hint,
-    required this.onSubmitted,
+    this.onSubmitted,
+    this.onChanged,
     this.onPage = false,
     this.autofocus = false,
     this.busy = false,
@@ -513,7 +546,10 @@ class RucSearchField extends StatelessWidget {
 
   final TextEditingController controller;
   final String hint;
-  final ValueChanged<String> onSubmitted;
+  final ValueChanged<String>? onSubmitted;
+
+  /// 本地即时筛选（如磁贴库）在输入变化时触发；网络搜索留在 [onSubmitted]。
+  final ValueChanged<String>? onChanged;
 
   /// 边输边搜、结果还没回来：清除键的位置换成转圈，已有的结果留在下面。
   final bool busy;
@@ -547,6 +583,7 @@ class RucSearchField extends StatelessWidget {
               autofocus: autofocus,
               style: t.rowTitle,
               textInputAction: TextInputAction.search,
+              onChanged: onChanged,
               onSubmitted: onSubmitted,
               decoration: InputDecoration.collapsed(
                 hintText: hint,
@@ -565,26 +602,25 @@ class RucSearchField extends StatelessWidget {
                   ? const SizedBox.square(
                       key: ValueKey('busy'),
                       dimension: 44,
-                      child: Center(
-                        child: SizedBox.square(
-                          dimension: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                      ),
+                      child: Center(child: RucSpinner(size: 16)),
                     )
                   : controller.text.isEmpty
                   ? const SizedBox(key: ValueKey('empty'), width: Gap.m)
-                  : GestureDetector(
+                  : RucPressScale(
                       key: const ValueKey('clear'),
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () {
-                        controller.clear();
-                        onSubmitted('');
-                      },
-                      child: SizedBox.square(
-                        dimension: 44,
-                        child: Center(
-                          child: Icon(Icons.close_rounded, size: 18, color: c.textTertiary),
+                      scale: 0.88,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          controller.clear();
+                          onChanged?.call('');
+                          onSubmitted?.call('');
+                        },
+                        child: SizedBox.square(
+                          dimension: 44,
+                          child: Center(
+                            child: Icon(Icons.close_rounded, size: 18, color: c.textTertiary),
+                          ),
                         ),
                       ),
                     ),
@@ -592,6 +628,134 @@ class RucSearchField extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// 表单输入框：编辑内核交由 Material 的 [TextField]，装饰层走本应用的 G2 圆角与色彩令牌。
+///
+/// 默认带填充底（放在白底面板／卡片里用 `surfaceMuted`，压在页面底色上时传 `onPage: true`）；
+/// 嵌在白色分组行里的无边框输入用 [RucTextField.inline]。
+class RucTextField extends StatelessWidget {
+  const RucTextField({
+    super.key,
+    required this.controller,
+    this.hint,
+    this.style,
+    this.hintStyle,
+    this.textAlign = TextAlign.start,
+    this.autofocus = false,
+    this.enabled = true,
+    this.readOnly = false,
+    this.obscureText = false,
+    this.minLines = 1,
+    this.maxLines = 1,
+    this.maxLength,
+    this.keyboardType,
+    this.textInputAction,
+    this.inputFormatters,
+    this.onChanged,
+    this.onSubmitted,
+    this.onPage = false,
+    this.radius,
+    this.padding,
+    this.minHeight,
+  }) : _inline = false;
+
+  /// 无底色、无外框的行内输入，用于白底卡片／表单行内。
+  const RucTextField.inline({
+    super.key,
+    required this.controller,
+    this.hint,
+    this.style,
+    this.hintStyle,
+    this.textAlign = TextAlign.start,
+    this.autofocus = false,
+    this.enabled = true,
+    this.readOnly = false,
+    this.obscureText = false,
+    this.minLines = 1,
+    this.maxLines = 1,
+    this.maxLength,
+    this.keyboardType,
+    this.textInputAction,
+    this.inputFormatters,
+    this.onChanged,
+    this.onSubmitted,
+    this.padding,
+  })  : _inline = true,
+        onPage = false,
+        radius = null,
+        minHeight = null;
+
+  final TextEditingController controller;
+  final String? hint;
+  final TextStyle? style;
+  final TextStyle? hintStyle;
+  final TextAlign textAlign;
+  final bool autofocus;
+  final bool enabled;
+  final bool readOnly;
+  final bool obscureText;
+  final int? minLines;
+  final int? maxLines;
+  final int? maxLength;
+  final TextInputType? keyboardType;
+  final TextInputAction? textInputAction;
+  final List<TextInputFormatter>? inputFormatters;
+  final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onSubmitted;
+  final bool onPage;
+  final double? radius;
+  final EdgeInsetsGeometry? padding;
+  final double? minHeight;
+  final bool _inline;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    final textStyle = style ?? t.body.copyWith(color: c.textPrimary);
+    final field = TextField(
+      controller: controller,
+      autofocus: autofocus,
+      enabled: enabled,
+      readOnly: readOnly,
+      obscureText: obscureText,
+      textAlign: textAlign,
+      minLines: minLines,
+      maxLines: maxLines,
+      maxLength: maxLength,
+      maxLengthEnforcement:
+          maxLength == null ? null : MaxLengthEnforcement.enforced,
+      buildCounter: maxLength == null
+          ? null
+          : (_, {required currentLength, required isFocused, maxLength}) => null,
+      keyboardType: keyboardType,
+      textInputAction: textInputAction,
+      inputFormatters: inputFormatters,
+      onChanged: onChanged,
+      onSubmitted: onSubmitted,
+      style: textStyle,
+      decoration: InputDecoration.collapsed(
+        hintText: hint,
+        hintStyle: hintStyle ?? textStyle.copyWith(color: c.textTertiary),
+      ),
+    );
+    if (_inline) {
+      return padding == null ? field : Padding(padding: padding!, child: field);
+    }
+    final multiline = (minLines ?? 1) > 1 || maxLines == null || (maxLines ?? 1) > 1;
+    return Container(
+      constraints: BoxConstraints(minHeight: minHeight ?? 48),
+      alignment: multiline ? Alignment.topLeft : Alignment.centerLeft,
+      padding: padding ??
+          const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.m),
+      decoration: ShapeDecoration(
+        color: onPage ? c.surface : c.surfaceMuted,
+        shape: rucShape(radius ?? Radii.control),
+      ),
+      child: field,
     );
   }
 }
@@ -633,38 +797,42 @@ class RucButton extends StatelessWidget {
       opacity: onPressed == null ? 0.4 : 1,
       duration: Motion.press,
       curve: Motion.pressCurve,
-      child: Material(
-        color: bg,
-        shape: rucShape(Radii.control),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: enabled ? onPressed : null,
-          child: SizedBox(
-            height: actionHeight,
-            child: Center(
-              // 字与转圈在原地交替淡入淡出，按钮的大小不变。
-              child: RucSwitcher(
-                fast: true,
-                alignment: Alignment.center,
-                child: busy
-                  ? SizedBox(
-                      key: const ValueKey('busy'),
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: fg),
-                    )
-                  : Row(
-                      key: const ValueKey('idle'),
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (icon != null) ...[
-                          Icon(icon, size: 20, color: fg),
-                          const SizedBox(width: Gap.s + 2),
+      child: RucPressScale(
+        scale: 0.97,
+        enabled: enabled,
+        child: Material(
+          color: bg,
+          shape: rucShape(Radii.control),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            highlightColor: fg.withValues(alpha: primary ? 0.16 : 0.08),
+            onTap: enabled ? onPressed : null,
+            child: SizedBox(
+              height: actionHeight,
+              child: Center(
+                // 字与转圈在原地交替淡入淡出，按钮的大小不变。
+                child: RucSwitcher(
+                  fast: true,
+                  alignment: Alignment.center,
+                  child: busy
+                    ? RucSpinner(
+                        key: const ValueKey('busy'),
+                        size: 20,
+                        color: fg,
+                      )
+                    : Row(
+                        key: const ValueKey('idle'),
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (icon != null) ...[
+                            Icon(icon, size: 20, color: fg),
+                            const SizedBox(width: Gap.s + 2),
+                          ],
+                          Text(label,
+                              style: context.type.button.copyWith(color: fg)),
                         ],
-                        Text(label,
-                            style: context.type.button.copyWith(color: fg)),
-                      ],
-                    ),
+                      ),
+                ),
               ),
             ),
           ),
@@ -810,23 +978,26 @@ class RucOutlineButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return Material(
-      color: Colors.transparent,
-      // 36 高，与 [RucTextButton] 同取小块那一档。
-      shape: RoundedSuperellipseBorder(
-        borderRadius: BorderRadius.circular(Radii.inner),
-        side: BorderSide(color: c.border),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onPressed,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Gap.xl, vertical: Gap.s),
-            child: Center(
-              widthFactor: 1,
-              child: Text(label, style: context.type.action),
+    return RucPressScale(
+      scale: 0.97,
+      child: Material(
+        color: Colors.transparent,
+        // 36 高，与 [RucTextButton] 同取小块那一档。
+        shape: RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.circular(Radii.inner),
+          side: BorderSide(color: c.border),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onPressed,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Gap.xl, vertical: Gap.s),
+              child: Center(
+                widthFactor: 1,
+                child: Text(label, style: context.type.action),
+              ),
             ),
           ),
         ),
@@ -962,10 +1133,9 @@ class RucGroupedItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const r = Radius.circular(Radii.card);
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: pageInset),
-      padding: EdgeInsets.only(top: first ? Gap.s : 0, bottom: last ? Gap.s : 0),
-      decoration: ShapeDecoration(
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: pageInset),
+      child: Material(
         color: context.colors.surface,
         shape: RoundedSuperellipseBorder(
           borderRadius: BorderRadius.vertical(
@@ -973,9 +1143,12 @@ class RucGroupedItem extends StatelessWidget {
             bottom: last ? r : Radius.zero,
           ),
         ),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: EdgeInsets.only(top: first ? Gap.s : 0, bottom: last ? Gap.s : 0),
+          child: child,
+        ),
       ),
-      clipBehavior: Clip.antiAlias,
-      child: child,
     );
   }
 }

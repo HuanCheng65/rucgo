@@ -1,12 +1,14 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../agent/places/saved_places.dart';
 import '../../design/components.dart';
 import '../../design/dialogs.dart';
 import '../../design/motion.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -309,32 +311,38 @@ class _SavedPlacePageState extends ConsumerState<SavedPlacePage> {
                         child: Semantics(
                           selected: i == _hue,
                           label: l10n.savedPlaceColor,
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () => setState(() {
-                              _hue = i;
-                              _picked = true;
-                            }),
-                            child: SizedBox(
-                              height: 44,
-                              child: Center(
-                                child: AnimatedContainer(
-                                  duration: Motion.of(context, Motion.press),
-                                  curve: Motion.pressCurve,
-                                  width: 32,
-                                  height: 32,
-                                  padding: const EdgeInsets.all(2.5),
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: i == _hue ? placeHue(context, i) : Colors.transparent,
-                                      width: 2,
-                                    ),
-                                  ),
-                                  child: DecoratedBox(
+                          child: RucPressScale(
+                            scale: 0.90,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () {
+                                if (i != _hue) HapticFeedback.selectionClick();
+                                setState(() {
+                                  _hue = i;
+                                  _picked = true;
+                                });
+                              },
+                              child: SizedBox(
+                                height: 44,
+                                child: Center(
+                                  child: AnimatedContainer(
+                                    duration: Motion.of(context, Motion.press),
+                                    curve: Motion.pressCurve,
+                                    width: 32,
+                                    height: 32,
+                                    padding: const EdgeInsets.all(2.5),
                                     decoration: BoxDecoration(
-                                      color: placeHue(context, i),
                                       shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: i == _hue ? placeHue(context, i) : Colors.transparent,
+                                        width: 2,
+                                      ),
+                                    ),
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        color: placeHue(context, i),
+                                        shape: BoxShape.circle,
+                                      ),
                                     ),
                                   ),
                                 ),

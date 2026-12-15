@@ -451,26 +451,11 @@ class _Home extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: SizedBox(
-              height: 44,
-              child: TextField(
-                controller: search,
-                onChanged: onQuery,
-                textInputAction: TextInputAction.search,
-                style: t.rowTitle,
-                decoration: InputDecoration(
-                  hintText: l10n.tileGallerySearch,
-                  hintStyle: t.rowTitle.copyWith(color: c.textTertiary),
-                  prefixIcon: Icon(Icons.search_rounded, color: c.textTertiary, size: 22),
-                  filled: true,
-                  fillColor: c.surfaceMuted,
-                  contentPadding: EdgeInsets.zero,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(Radii.control),
-                    borderSide: BorderSide.none,
-                  ),
-                ),
-              ),
+            child: RucSearchField(
+              controller: search,
+              hint: l10n.tileGallerySearch,
+              onChanged: onQuery,
+              onSubmitted: onQuery,
             ),
           ),
           const SizedBox(width: Gap.s),
@@ -833,7 +818,11 @@ class _DetailState extends State<_Detail> {
                 left: Gap.xs,
                 child: TextButton.icon(
                   onPressed: widget.onBack,
-                  style: TextButton.styleFrom(foregroundColor: c.textPrimary),
+                  style: TextButton.styleFrom(
+                    foregroundColor: c.textPrimary,
+                    minimumSize: const Size(44, 44),
+                    shape: rucShape(Radii.inner),
+                  ),
                   icon: const Icon(Icons.chevron_left_rounded, size: 26),
                   label: Text(l10n.actionBack, style: t.rowTitle),
                 ),

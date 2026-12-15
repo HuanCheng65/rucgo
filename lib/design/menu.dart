@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import 'floating.dart';
 import 'motion.dart';
 import 'tokens.dart';
 
@@ -82,7 +84,12 @@ List<Widget> _items(BuildContext context, List<List<RucMenuItem>> groups, String
           isDestructive: item.destructive,
           enabled: item.onTap != null,
           // 不能用的项包不会调它，但参数非空。
-          onTap: item.onTap ?? () {},
+          onTap: item.onTap == null
+              ? () {}
+              : () {
+                  HapticFeedback.selectionClick();
+                  item.onTap!();
+                },
         ),
     ],
   ];
@@ -177,8 +184,12 @@ mixin _BackCloses<T extends StatefulWidget> on State<T> {
       );
 }
 
-LiquidGlassSettings _glass(BuildContext context) =>
-    LiquidGlassSettings(glassColor: context.colors.surface.withValues(alpha: 0.78), blur: 12);
+LiquidGlassSettings _glass(BuildContext context) => rucReduceTransparency(context)
+    ? LiquidGlassSettings(glassColor: context.colors.surface, blur: 0)
+    : LiquidGlassSettings(
+        glassColor: context.colors.surface.withValues(alpha: 0.78),
+        blur: 12,
+      );
 
 /// 长按某一项打开的菜单：被按的那一项放大，同一页上其余的变淡，菜单贴着它的下沿
 /// 展开；下面放不下时翻到上沿。

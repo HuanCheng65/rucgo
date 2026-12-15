@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../design/components.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 
@@ -39,27 +40,20 @@ class TileTip extends StatelessWidget {
         DecoratedBox(
           decoration: ShapeDecoration(color: c.textPrimary, shape: rucShape(Radii.control)),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 11, Gap.xs, 11),
+            padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.xs, Gap.m),
             child: Row(
               children: [
                 Expanded(
                   child: Text(
                     l10n.todayTileTip,
-                    style: t.rowTitle.copyWith(fontSize: 14, height: 1.4, color: c.surface),
+                    style: t.label.copyWith(color: c.surface),
                   ),
                 ),
                 const SizedBox(width: Gap.s),
-                TextButton(
+                RucTextButton(
+                  label: l10n.todayTileTipDismiss,
+                  color: c.surface,
                   onPressed: onDismiss,
-                  style: TextButton.styleFrom(
-                    minimumSize: const Size(0, 36),
-                    padding: const EdgeInsets.symmetric(horizontal: Gap.s + 2),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    foregroundColor: c.surface,
-                    shape: rucShape(Radii.inner),
-                  ),
-                  child: Text(l10n.todayTileTipDismiss,
-                      style: t.button.copyWith(fontSize: 14, color: c.surface)),
                 ),
               ],
             ),

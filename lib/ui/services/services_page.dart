@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
 import '../../design/menu.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -276,11 +277,15 @@ class _FeatureGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final l10n = L10n.of(context);
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: pageInset),
-      padding: const EdgeInsets.symmetric(vertical: Gap.m),
-      decoration: ShapeDecoration(color: c.surface, shape: rucShape(Radii.card)),
-      child: Wrap(
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: pageInset),
+      child: Material(
+        color: c.surface,
+        shape: rucShape(Radii.card),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: Gap.m),
+          child: Wrap(
         runSpacing: Gap.s,
         children: [
           for (final feature in features)
@@ -315,6 +320,8 @@ class _FeatureGrid extends StatelessWidget {
             ),
         ],
       ),
+    ),
+    ),
     );
   }
 }
@@ -342,24 +349,26 @@ class _FeatureIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return InkWell(
-      onTap: onTap,
-      onLongPress: onLongPress,
-      customBorder: rucShape(Radii.control),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: Gap.s),
-        child: Column(
-          children: [
-            Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                      color: c.surfaceMuted, shape: BoxShape.circle),
-                  child: Icon(icon, size: 22, color: c.textPrimary),
-                ),
+    return RucPressScale(
+      scale: 0.94,
+      child: InkWell(
+        onTap: onTap,
+        onLongPress: onLongPress,
+        customBorder: rucShape(Radii.control),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: Gap.s),
+          child: Column(
+            children: [
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Ink(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                        color: c.surfaceMuted, shape: BoxShape.circle),
+                    child: Icon(icon, size: 22, color: c.textPrimary),
+                  ),
                 // 骑在圆的右上沿：左边从圆心往右 12，上边比圆高出 4。
                 if (badge case final int count)
                   Positioned(
@@ -386,7 +395,8 @@ class _FeatureIcon extends StatelessWidget {
                 style: context.type.rowMeta.copyWith(color: c.textPrimary),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis),
-          ],
+            ],
+          ),
         ),
       ),
     );

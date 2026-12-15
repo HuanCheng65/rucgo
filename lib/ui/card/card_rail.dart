@@ -454,11 +454,11 @@ class _FlippingCard extends StatelessWidget {
           child: Transform.scale(
             scaleX: math.max(facing, 0.6),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+              padding: const EdgeInsets.symmetric(horizontal: pageInset, vertical: Gap.m),
               child: DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(Radii.card),
-                  boxShadow: [
+                decoration: ShapeDecoration(
+                  shape: rucShape(Radii.card),
+                  shadows: [
                     BoxShadow(
                       color: const Color(0xFF280A0C)
                           .withValues(alpha: 0.2 * lift),

@@ -834,17 +834,12 @@ class _TextEditorState extends State<_TextEditor> {
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
-    final t = context.type;
-    final c = context.colors;
     final multiline = widget.field.kind == FieldKind.multiline;
-    return TextField(
+    return RucTextField.inline(
       controller: _controller,
       onChanged: widget.onChanged,
-      style: t.body.copyWith(color: c.textPrimary),
       minLines: multiline ? 2 : 1,
       maxLength: widget.field.maxWords,
-      maxLengthEnforcement: MaxLengthEnforcement.enforced,
-      buildCounter: (_, {required currentLength, required isFocused, maxLength}) => null,
       maxLines: multiline ? 8 : 1,
       keyboardType: switch ((widget.field.kind, widget.field.userType)) {
         (FieldKind.number, _) => const TextInputType.numberWithOptions(decimal: true),
@@ -854,13 +849,7 @@ class _TextEditorState extends State<_TextEditor> {
         (FieldKind.user, 'email') => TextInputType.emailAddress,
         _ => TextInputType.text,
       },
-      decoration: InputDecoration(
-        isDense: true,
-        border: InputBorder.none,
-        contentPadding: EdgeInsets.zero,
-        hintText: widget.field.placeholder ?? l10n.hallInput,
-        hintStyle: t.body.copyWith(color: context.colors.textTertiary),
-      ),
+      hint: widget.field.placeholder ?? l10n.hallInput,
     );
   }
 }
@@ -1305,7 +1294,7 @@ class _FilesEditorState extends ConsumerState<_FilesEditor> {
             ),
           ),
         for (final name in _uploading)
-          row(name, const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))),
+          row(name, const RucSpinner()),
         Align(
           alignment: Alignment.centerLeft,
           child: RucTextButton(label: l10n.hallFileAdd, onPressed: _add),

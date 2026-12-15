@@ -1172,8 +1172,10 @@ class TimetableGrid extends StatelessWidget {
               return Column(
                 children: [
                   Container(
-                    margin: const EdgeInsets.symmetric(horizontal: 2),
-                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    width: double.infinity,
+                    margin: const EdgeInsets.symmetric(horizontal: Gap.xs),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: Gap.xs, vertical: Gap.xs),
                     decoration: ShapeDecoration(
                       color: isToday ? c.textPrimary : null,
                       shape: rucShape(Radii.inner),

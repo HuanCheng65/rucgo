@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../design/motion.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -21,7 +24,11 @@ class _BillPageState extends ConsumerState<BillPage> {
   /// 用户选的月份；没选过就是账单接口说的当前月。
   String? _selected;
 
-  void _select(String month) => setState(() => _selected = month);
+  void _select(String month) {
+    if (month == _selected) return;
+    HapticFeedback.selectionClick();
+    setState(() => _selected = month);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -74,11 +81,14 @@ class _BillPageState extends ConsumerState<BillPage> {
             child: RucAsync(
               value: bill,
               onRetry: () => ref.invalidate(monthlyBillProvider(month)),
-              data: (bill) => _Breakdown(bill: bill),
+              data: (bill) => RucSwitcher(
+                fast: true,
+                child: _Breakdown(key: ValueKey(month), bill: bill),
+              ),
             ),
           ),
         ),
-        const SizedBox(height: Gap.m - 2),
+        const SizedBox(height: Gap.m),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: pageInset),
           child: _Tile(
@@ -102,7 +112,7 @@ class _Tile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.all(Gap.xl + 2),
+        padding: const EdgeInsets.all(Gap.xl),
         decoration: ShapeDecoration(
           color: context.colors.surface,
           shape: rucShape(Radii.card),
@@ -112,7 +122,7 @@ class _Tile extends StatelessWidget {
 }
 
 class _Breakdown extends StatelessWidget {
-  const _Breakdown({required this.bill});
+  const _Breakdown({super.key, required this.bill});
 
   final MonthlyBill bill;
 
@@ -146,12 +156,13 @@ class _Breakdown extends StatelessWidget {
           const SizedBox(height: Gap.m),
           Text(l10n.billNothingSpent, style: t.body),
         ] else ...[
-          const SizedBox(height: Gap.l + 2),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(6),
+          const SizedBox(height: Gap.l),
+          ClipRSuperellipse(
+            borderRadius: BorderRadius.circular(Radii.mark),
             child: SizedBox(
               height: 12,
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   for (var i = 0; i < items.length; i++) ...[
                     if (i > 0) const SizedBox(width: 3),
@@ -164,10 +175,10 @@ class _Breakdown extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: Gap.l + 2),
+          const SizedBox(height: Gap.l),
           for (var i = 0; i < items.length; i++)
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
+              padding: const EdgeInsets.symmetric(vertical: Gap.s),
               child: Row(
                 children: [
                   Container(
@@ -276,28 +287,33 @@ class _Bar extends StatelessWidget {
         onTap: onTap,
         customBorder: rucShape(Radii.inner),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 5),
+          padding: const EdgeInsets.symmetric(horizontal: Gap.xs),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(amount == 0 ? '' : '${(amount / 100).round()}',
-                  style: t.figureS.copyWith(fontSize: 11.5, color: strong)),
-              const SizedBox(height: 6),
-              Container(
+                  style: t.figureS.copyWith(fontSize: 12, color: strong)),
+              const SizedBox(height: Gap.xs),
+              AnimatedContainer(
+                duration: Motion.of(context, Motion.enter),
+                curve: Motion.enterCurve,
                 height: height,
-                decoration: BoxDecoration(
+                decoration: ShapeDecoration(
                   color: selected
                       ? colors.textPrimary
-                      : (amount == 0 ? colors.border : colors.textTertiary
-                          .withValues(alpha: 0.45)),
-                  borderRadius: BorderRadius.circular(8),
+                      : (amount == 0
+                          ? colors.border
+                          : colors.textTertiary.withValues(alpha: 0.45)),
+                  shape: rucShape(Radii.inner),
                 ),
               ),
               const SizedBox(height: Gap.s),
-              Text(month,
-                  style: t.rowMeta.copyWith(
-                      color: strong,
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500)),
+              Text(
+                month,
+                style: selected
+                    ? t.label.copyWith(color: colors.textPrimary)
+                    : t.rowMeta.copyWith(color: colors.textSecondary),
+              ),
             ],
           ),
         ),

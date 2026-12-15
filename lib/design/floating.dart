@@ -9,6 +9,13 @@ import 'package:liquid_glass_widgets/src/widgets/surfaces/tab_bar_bottom_interna
 import '../debug/render_switches.dart';
 import 'tokens.dart';
 
+/// 是否处于高对比度／减少透明度模式。
+///
+/// 按 Apple HIG 无障碍要求，自定义液态玻璃在开启高对比度或减少透明度时需退化为实色
+/// 表面，保证文字与图标清晰可读。
+bool rucReduceTransparency(BuildContext context) =>
+    MediaQuery.highContrastOf(context);
+
 /// 浮在页面底部、和底栏并排或替代底栏的玻璃件（助手圆钮、输入条）用的玻璃参数：与
 /// [GlassTabBar.bottom] 解析出来的材质一致。
 ///
@@ -17,6 +24,14 @@ import 'tokens.dart';
 /// 整屏过滤；保持 `frostWeight: 1` 让磨砂走原生裁剪的 `ImageFilter.blur`，完整保留
 /// 高画质折射、磨砂云雾、幻影与边缘高光。
 LiquidGlassSettings floatingGlassSettings(BuildContext context) {
+  if (rucReduceTransparency(context)) {
+    return LiquidGlassSettings(
+      glassColor: context.colors.surface,
+      blur: 0,
+      frostOpacity: 1,
+      frostWeight: 1.0,
+    );
+  }
   final settings = resolveBarGlassSettings(context, null).copyWith(frostWeight: 1.0);
   // 排查卡顿用：去掉磨砂里透出的幻影，量它在真机上的开销。
   return DebugRender.frostGhost.value ? settings : settings.copyWith(frostOpacity: 1);
@@ -38,25 +53,30 @@ class RucBottomFade extends StatelessWidget {
   Widget build(BuildContext context) {
     if (t <= 0) return const SizedBox.shrink();
     final bg = context.colors.background;
+    final opaque = rucReduceTransparency(context);
     return IgnorePointer(
       child: Stack(
         fit: StackFit.expand,
         children: [
-          ValueListenableBuilder(
-            valueListenable: DebugRender.blur,
-            builder: (context, on, _) => on
-                ? ProgressiveBlur(
-                    maxSigma: 6 * t,
-                    direction: ProgressiveBlurDirection.bottomToTop,
-                  )
-                : const SizedBox.expand(),
-          ),
+          if (!opaque)
+            ValueListenableBuilder(
+              valueListenable: DebugRender.blur,
+              builder: (context, on, _) => on
+                  ? ProgressiveBlur(
+                      maxSigma: 6 * t,
+                      direction: ProgressiveBlurDirection.bottomToTop,
+                    )
+                  : const SizedBox.expand(),
+            ),
           DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
-                colors: [bg.withValues(alpha: 0), bg.withValues(alpha: 0.7 * t)],
+                colors: [
+                  bg.withValues(alpha: 0),
+                  bg.withValues(alpha: (opaque ? 0.92 : 0.7) * t),
+                ],
               ),
             ),
           ),

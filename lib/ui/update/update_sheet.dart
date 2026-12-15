@@ -157,12 +157,12 @@ class _UpdateSheetState extends ConsumerState<_UpdateSheet> {
           RucExpand(
             open: failure != null,
             builder: (_) => Padding(
-              padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.s, 10),
+              padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.s, Gap.m),
               child: Align(
                 alignment: AlignmentDirectional.centerStart,
                 child: Text(
                   failure == null ? '' : updateFailureText(l10n, failure),
-                  style: t.rowTitle.copyWith(fontSize: 14, color: c.brand),
+                  style: t.body.copyWith(color: c.brand),
                 ),
               ),
             ),

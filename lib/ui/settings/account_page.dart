@@ -302,11 +302,7 @@ class _LoginRow extends ConsumerWidget {
             else if (state.hasError)
               Icon(Icons.error_outline_rounded, size: 20, color: c.textSecondary)
             else
-              const SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
+              const RucSpinner(size: 16),
           ],
         ),
       ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../design/components.dart';
 import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/sheet.dart';
@@ -331,32 +332,22 @@ class SheetField extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = context.type;
-    return Container(
-      height: 52,
-      padding: const EdgeInsets.symmetric(horizontal: Gap.l),
-      alignment: Alignment.centerLeft,
-      decoration: ShapeDecoration(
-        color: c.surfaceMuted,
-        shape: rucShape(Radii.control),
-      ),
-      child: TextField(
-        controller: controller,
-        enabled: enabled,
-        obscureText: obscure,
-        onChanged: (_) => onChanged(),
-        keyboardType: TextInputType.numberWithOptions(decimal: decimal),
-        inputFormatters: [
-          decimal
-              ? FilteringTextInputFormatter.allow(RegExp(r'[\d.]'))
-              : FilteringTextInputFormatter.digitsOnly,
-          if (maxLength != null) LengthLimitingTextInputFormatter(maxLength),
-        ],
-        style: t.figureS.copyWith(color: c.textPrimary),
-        decoration: InputDecoration.collapsed(
-          hintText: hint,
-          hintStyle: t.body.copyWith(color: c.textTertiary),
-        ),
-      ),
+    return RucTextField(
+      controller: controller,
+      enabled: enabled,
+      obscureText: obscure,
+      onChanged: (_) => onChanged(),
+      keyboardType: TextInputType.numberWithOptions(decimal: decimal),
+      inputFormatters: [
+        decimal
+            ? FilteringTextInputFormatter.allow(RegExp(r'[\d.]'))
+            : FilteringTextInputFormatter.digitsOnly,
+        if (maxLength != null) LengthLimitingTextInputFormatter(maxLength),
+      ],
+      style: t.figureS.copyWith(color: c.textPrimary),
+      hintStyle: t.body.copyWith(color: c.textTertiary),
+      hint: hint,
+      minHeight: 52,
     );
   }
 }

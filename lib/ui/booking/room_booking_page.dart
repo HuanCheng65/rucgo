@@ -168,17 +168,16 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
           padding: const EdgeInsets.symmetric(horizontal: pageInset + Gap.xs),
           child: child,
         );
-    Widget block(Widget child) => Container(
-          margin: const EdgeInsets.symmetric(horizontal: pageInset),
-          decoration: ShapeDecoration(
+    Widget block(Widget child) => Padding(
+          padding: const EdgeInsets.symmetric(horizontal: pageInset),
+          child: Material(
             color: c.surface,
             shape: rucShape(Radii.card),
+            clipBehavior: Clip.antiAlias,
+            child: child,
           ),
-          clipBehavior: Clip.antiAlias,
-          child: child,
         );
-    Widget rule() => Divider(
-        color: c.border, height: 0.5, thickness: 0.5, indent: Gap.l);
+    Widget rule() => const Divider(indent: Gap.l, endIndent: Gap.l);
 
     return RucPage(
       title: room.name,
@@ -712,26 +711,16 @@ class _ExtraFieldSheetState extends State<_ExtraFieldSheet> {
       title: field.label,
       action: RucButton(label: l10n.actionDone, primary: true, onPressed: _done),
       children: [
-        TextField(
+        RucTextField(
           controller: _text,
           autofocus: true,
           minLines: lines,
           maxLines: lines,
-          style: context.type.body,
+          style: context.type.body.copyWith(color: context.colors.textPrimary),
           // 单行的回车即确认；多行的回车是换行，靠下面的按钮确认。
           textInputAction: lines == 1 ? TextInputAction.done : TextInputAction.newline,
           onSubmitted: lines == 1 ? (_) => _done() : null,
-          decoration: InputDecoration(
-            hintText: l10n.bookingExtraHint(field.label),
-            hintStyle: context.type.body.copyWith(color: context.colors.textTertiary),
-            filled: true,
-            fillColor: context.colors.surfaceMuted,
-            border: OutlineInputBorder(
-              // 输入框的边框只能画普通圆角；底色无描边，看不出差别。
-              borderRadius: BorderRadius.circular(Radii.control),
-              borderSide: BorderSide.none,
-            ),
-          ),
+          hint: l10n.bookingExtraHint(field.label),
         ),
       ],
     );

@@ -236,7 +236,7 @@ class _AttachmentsState extends ConsumerState<_Attachments> {
                       width: 20,
                       height: 20,
                       child: _busy.contains(index)
-                          ? const CircularProgressIndicator(strokeWidth: 2)
+                          ? const RucSpinner(size: 20)
                           : Icon(Icons.attach_file_rounded,
                               size: 20, color: c.textSecondary),
                     ),

@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show MethodChannel;
+import 'package:flutter/services.dart' show HapticFeedback, MethodChannel;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:home_widget/home_widget.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -355,6 +355,7 @@ class _AppShellState extends ConsumerState<AppShell>
       }
       return;
     }
+    HapticFeedback.selectionClick();
     setState(() {
       _index = index;
       _visited.add(index);
@@ -542,9 +543,9 @@ class _AppShellState extends ConsumerState<AppShell>
               iconSize: 23,
               labelFontSize: 11.5,
               selectedIconColor: c.textPrimary,
-              unselectedIconColor: c.textTertiary,
+              unselectedIconColor: c.textSecondary,
               selectedLabelColor: c.textPrimary,
-              unselectedLabelColor: c.textTertiary,
+              unselectedLabelColor: c.textSecondary,
               tabs: [
                 GlassTab(
                   icon: const Icon(Icons.today_outlined),

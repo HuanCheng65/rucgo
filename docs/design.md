@@ -81,7 +81,13 @@
 
 ### 反馈
 
-- **每个操作都有回应。** 按下有按压态，提交有进行中的状态，完成与出错都有明确结果。用户不需要猜「点上了没有」。
+- **每个操作都有回应。** 所有可点元素在落指（touch-down）第一帧即给出可见按压态，滑动拖离时立即撤回；提交有进行中状态，完成与出错有明确结果。用户不需要猜「点上了没有」。
+- **按压态不能被表面遮挡，也不能与底色同色。** 放 `InkWell` 的圆角白卡（`RucCard`、`RucGroupedItem` 等）一律用 `Material` 绘表面，不用不透明 `Container` 遮挡高亮；浅色表面按压用 `textPrimary` 8%（深色 12%），深底反色按钮／卡片用 `surface` 14%–16% 提亮。
+- **按压与触感按控件分级（参照 Apple HIG *Feedback* / *Playing haptics*）：**
+  - **列表行／分组项**：铺满整行高亮，常规跳转**不震动**。
+  - **主次实心按钮、独立卡片／磁贴**：前景色按压叠层 + 轻微按压缩放（`RucPressScale`，大按钮／卡片 `0.97`、圆钮／小角标 `0.90–0.94`）。
+  - **选择与开关类**（`RucChip`、`RucSwitch`、`SettingsChoiceTile`、切 Tab、选月份、选菜单项）：状态过渡 + `HapticFeedback.selectionClick()`，只在确认变化时触发，不在 `pointerDown` 误触。
+  - **物理与结果类**：磁贴浮起／拖拽吸附用 `selectionClick` / `mediumImpact`；提交成功、扫码识别命中、校验拦截用 `lightImpact` / `mediumImpact` / `heavyImpact`。
 - **回应要与操作相称。** 轻操作轻回应（按压态、触感），重操作明确回应（结果页、提示）。不为一个小操作弹窗。
 - **等待要有交代。** 短等待用就地的加载状态，不遮住整页；已有内容时先显示已有的，再在原处更新。
 
@@ -165,9 +171,14 @@
 
 ### 材质
 
-- **材质要服务层级。** 模糊与半透明只用在浮在内容上的小件（顶栏按钮、底栏、浏览器工具栏与浮窗、菜单），用来说明层级，不当背景装饰。对话框与底部面板一律实色。
-- **浮在底部的玻璃件与底栏是同一块材质。** 助手圆钮、助手输入条、语音输入的提示胶囊与底栏上的录音条，玻璃参数取 `floatingGlassSettings`、画质取 `floatingGlassQuality`（`lib/design/floating.dart`），后面的渐隐与模糊用 `RucBottomFade`，不另调参数。
-- **触感反馈与视觉反馈一起出现。** 选择类操作配轻触感（`HapticFeedback.selectionClick`），不单独使用。
+参照 Apple HIG *Materials — Liquid Glass* 与 *Adopting Liquid Glass*：
+
+- **材质只服务功能层，不进内容层。** 液态玻璃与渐进模糊只用于浮在内容之上的导航与轻浮层（顶栏按钮、底栏、菜单、浏览器工具栏与浮窗、助手底部浮件）；列表、卡片、正文背景、对话框与底部面板一律实色。
+- **禁止玻璃叠玻璃。** 不在液态玻璃表面上再叠一层液态玻璃；顶栏右侧多个相邻 `RucBarAction` 合并进同一枚共享玻璃胶囊（`_GroupedBarActions`），内部槽位用轻交互高亮与缩放，不再各自套 `GlassButton`。
+- **可交互玻璃必有交互反应。** 所有可点玻璃件（底栏、顶栏、菜单、浏览器收起胶囊、建议胶囊）均须具备即时的按压缩放或交互光泽，不留「点下去纹丝不动」的静态玻璃。
+- **浮在底部的玻璃件与底栏是同一块材质。** 助手圆钮、助手输入条、语音输入的提示胶囊、底栏录音条与浏览器收起胶囊，玻璃参数统一取 `floatingGlassSettings`、画质取 `floatingGlassQuality`（`lib/design/floating.dart`），底栏未选中态取 `textSecondary` 以保证滚过鲜艳卡片时的对比度；后面的渐隐与模糊用 `RucBottomFade`，不另调参数。
+- **无障碍降级。** 系统开启高对比度／减少透明度（`rucReduceTransparency`）时，液态玻璃与渐进模糊自动关闭模糊、退化为高对比度实色 `surface`／`background` 过渡。
+- **触感反馈与视觉反馈一起出现。** 触感严格按「反馈」一节的语义分级使用，不单独使用，不在普通导航行泛滥触发。
 
 ---
 
@@ -178,7 +189,7 @@
 - **底色与表面靠色差分层。** 页面底色 `background` 比表面 `surface` 深一档，卡片靠这一档色差浮起来，不用阴影，也不用描边。（原则 2）
 - **文字三级。** `textPrimary` 放内容，`textSecondary` 放说明与名字，`textTertiary` 放提示与箭头。不用透明度调灰度。（原则 8）
 - **人大红 `brand` 是强调色，不铺大面积。** 用在未读标记、卡片标题行右侧的文字链接这类小面积上。主按钮是黑底白字，不用红色填充。（原则 1）
-- **大面积的红只给钱。** 一卡通余额磁贴用 `cardSurface`，每屏至多一块。（原则 1）
+- **大面积的红只给钱。** 一卡通余额磁贴用 `cardSurface`，每屏至多一块。整块反色（`colors.inverse`）留给两类场景：「今天」页紧急状态的磁贴与「此刻」卡，以及单页顶部的汇总主角卡（成绩绩点、学分进度、第二课堂积分、办事待办），每屏同样至多一块。（原则 1）
 - **类别用整块颜色区分。** 每门课一种课程色，电量用 `electricity`，用水用 `water`。用整块淡底、色块或小色标表示，不用左侧竖条。课表色板的推导见 `CoursePalette` 的注释。（原则 2）
 - **设置首页的类别各有一色**（`colors.settings`，即 `SettingsHues`）：提醒橙、日历蓝、小组件靛、今天绿、校园卡人大红、语言青，外观、存储空间、关于用灰。只画在 32 见方的圆角方底上，压白色实心图标；颜色只分类别，不表示状态，不挪作他用。深浅两套都要满足白色图标对方底、方底对分组底色不低于 3:1。（原则 2）
 - **出示码的页面用浅底**，强调色只用小面积；二维码四周保持干净。（原则 7）
@@ -210,8 +221,10 @@
 |---|---|---|
 | 一条内容（标题加附注） | `RucListRow` | — |
 | 一个待填的字段（名称与取值左右分列） | `RucFieldRow` | 套用列表行，那样会被当成静态文字 |
+| 表单文本输入（填充底或行内无框） | `RucTextField` / `RucTextField.inline` | 各页手写 `InputDecoration` 边框 |
+| 行内加载转圈 | `RucSpinner` / `RucDelayedSpinner` | 裸写 `CircularProgressIndicator`（会吃到种子色） |
 | 概览卡片里的条目 | `RucCompactRow`，一行截断 | 两行的列表行，会挤掉其余卡片 |
-| 连续几行合成一块 | `RucGroupedItem`，行间靠留白分开 | 分隔线 |
+| 连续几行合成一块 | `RucGroupedItem`，行间靠留白分开；表单／详情块内需要分隔行时用 `Divider(indent: Gap.l, endIndent: Gap.l)` | 各自手写不同缩进与线宽的分隔线 |
 | 提交、确认 | `RucButton(primary: true)`，一屏只给一个 | 红色填充的按钮 |
 | 从出错、未登录等状态走出去 | `RucOutlineButton` | 实心大按钮，会比正常内容还抢眼 |
 | 加载中、出错、需要登录、没有内容 | `RucMessage`，居中成块 | 左对齐的一段话；空状态配图标 |
@@ -227,7 +240,7 @@
 | 选择、填写、详情、带上下文的操作列表 | `showRucSheet` + `RucSheetFrame`，选项用 `RucSheetGroup` / `RucSheetOption`，长清单用 `RucSheetGroupItem`，详情的各项用 `RucSheetFact` | `showModalBottomSheet` |
 | 「⋯」与长按的短操作 | `RucMenu` / `RucLongPressMenu` | `PopupMenuButton`、`showMenu` |
 | 操作完成后的一句话 | `showRucSnackBar` | 弹窗 |
-| 自己画的圆钮按下 | `RucPressScale`，缩到 0.92 并配轻触感 | 水波纹，或各处自己写缩放 |
+| 自己画的圆钮、卡片或可点玻璃件按下 | `RucPressScale`（大卡／主按钮 `0.97`，圆钮 `0.92`，滑离取消，默认不误触发触感） | 裸 `GestureDetector` 无反馈，或各处自己写缩放 |
 
 ### 页面
 

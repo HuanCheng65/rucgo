@@ -26,7 +26,9 @@ ThemeData rucTheme(Brightness brightness) {
     // 都成立（压在人大红、课程色的磁贴上也是加深一点）。
     splashFactory: NoSplash.splashFactory,
     splashColor: Colors.transparent,
-    highlightColor: c.textPrimary.withValues(alpha: 0.07),
+    highlightColor: c.textPrimary.withValues(
+      alpha: brightness == Brightness.dark ? 0.12 : 0.08,
+    ),
     // 页面一律从右边推进来、退回右边，底下那页往左让出三分之一：东西从哪来、
     // 回到哪去，一眼就交代了。弹出的全屏页（付款码、扫码）从底下升起。返回手势
     // 跟手，见 [RucPageTransitionsBuilder]。
@@ -45,7 +47,7 @@ ThemeData rucTheme(Brightness brightness) {
       iconTheme: IconThemeData(color: c.textPrimary),
     ),
     // 文本输入沿用 Material 的编辑内核（输入法组合、选区手柄、无障碍），
-    // InputDecoration 那层装饰后续由自己的容器替换。这里只统一光标与选区的
+    // 装饰层由 [RucTextField] / [RucSearchField] 绘制。这里只统一光标与选区的
     // 着色——它们由内核绘制，不属于装饰层，换掉装饰也仍然生效。
     textSelectionTheme: TextSelectionThemeData(
       cursorColor: c.brand,

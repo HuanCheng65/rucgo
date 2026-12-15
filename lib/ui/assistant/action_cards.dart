@@ -1609,38 +1609,44 @@ class _ConfirmationsState extends State<_Confirmations> {
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = context.type;
-    return Container(
-      margin: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, 0),
-      padding: const EdgeInsets.symmetric(vertical: Gap.s),
-      decoration: ShapeDecoration(color: c.surfaceMuted, shape: rucShape(Radii.concentric(Radii.card, Gap.l))),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (widget.heading case final String heading)
-            InkWell(
-              onTap: widget.collapsed ? () => setState(() => _listed = !_listed) : null,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(Gap.l, Gap.xs, Gap.l, Gap.xs),
-                child: Text.rich(
-                  TextSpan(text: heading, children: [
-                    if (widget.collapsed)
-                      TextSpan(
-                        text: '  ${_listed ? L10n.of(context).actionCollapse : L10n.of(context).actionExpand}',
-                        style: TextStyle(color: c.textTertiary),
-                      ),
-                  ]),
-                  style: t.label,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, 0),
+      child: Material(
+        color: c.surfaceMuted,
+        shape: rucShape(Radii.concentric(Radii.card, Gap.l)),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: Gap.s),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (widget.heading case final String heading)
+                InkWell(
+                  onTap: widget.collapsed ? () => setState(() => _listed = !_listed) : null,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(Gap.l, Gap.xs, Gap.l, Gap.xs),
+                    child: Text.rich(
+                      TextSpan(text: heading, children: [
+                        if (widget.collapsed)
+                          TextSpan(
+                            text: '  ${_listed ? L10n.of(context).actionCollapse : L10n.of(context).actionExpand}',
+                            style: TextStyle(color: c.textTertiary),
+                          ),
+                      ]),
+                      style: t.label,
+                    ),
+                  ),
+                ),
+              RucExpand(
+                open: _listed,
+                builder: (context) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [_items(context)],
                 ),
               ),
-            ),
-          RucExpand(
-            open: _listed,
-            builder: (context) => Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [_items(context)],
-            ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -1857,27 +1863,20 @@ class _FillSheetState extends State<_FillSheet> {
             ),
           )
         else ...[
-          Container(
-            constraints: const BoxConstraints(minHeight: 52),
-            padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.m),
-            alignment: Alignment.centerLeft,
-            decoration: ShapeDecoration(color: c.surfaceMuted, shape: rucShape(Radii.concentric(Radii.sheet, Gap.m))),
-            child: TextField(
-              controller: _input,
-              autofocus: true,
-              minLines: 1,
-              maxLines: _f.kind == FieldKind.multiline ? 6 : 1,
-              keyboardType: _f.kind == FieldKind.number
-                  ? const TextInputType.numberWithOptions(decimal: true)
-                  : (_f.phone || _f.userType == 'mobile')
-                      ? TextInputType.phone
-                      : TextInputType.text,
-              style: t.rowTitle,
-              decoration: InputDecoration.collapsed(
-                hintText: _f.kind == FieldKind.person ? l10n.assistantPersonHint : (_f.placeholder ?? l10n.hallInput),
-                hintStyle: t.rowTitle.copyWith(color: c.textTertiary),
-              ),
-            ),
+          RucTextField(
+            controller: _input,
+            autofocus: true,
+            minLines: 1,
+            maxLines: _f.kind == FieldKind.multiline ? 6 : 1,
+            keyboardType: _f.kind == FieldKind.number
+                ? const TextInputType.numberWithOptions(decimal: true)
+                : (_f.phone || _f.userType == 'mobile')
+                    ? TextInputType.phone
+                    : TextInputType.text,
+            style: t.rowTitle,
+            hint: _f.kind == FieldKind.person ? l10n.assistantPersonHint : (_f.placeholder ?? l10n.hallInput),
+            radius: Radii.concentric(Radii.sheet, Gap.m),
+            minHeight: 52,
           ),
           if (_people.isNotEmpty)
             Container(

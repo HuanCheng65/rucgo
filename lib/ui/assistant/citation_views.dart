@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../agent/citations.dart';
 import '../../agent/views.dart';
+import '../../design/motion_kit.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -54,11 +55,15 @@ class CiteMark extends StatelessWidget {
       label: L10n.of(context).assistantSourceMark(number),
       button: onTap != null,
       excludeSemantics: true,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        // 左右各让出 2：与前一个字隔开一点，也让手指好点一些。
-        child: Padding(padding: const EdgeInsets.symmetric(horizontal: 2), child: mark),
+      child: RucPressScale(
+        scale: 0.90,
+        enabled: onTap != null,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          // 左右各让出 2：与前一个字隔开一点，也让手指好点一些。
+          child: Padding(padding: const EdgeInsets.symmetric(horizontal: 2), child: mark),
+        ),
       ),
     );
   }

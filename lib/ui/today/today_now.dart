@@ -503,17 +503,23 @@ class _Card extends ConsumerWidget {
     Widget card = Builder(builder: (context) {
       final c = context.colors;
       final t = context.type;
+      final darkSurface =
+          ThemeData.estimateBrightnessForColor(c.surface) == Brightness.dark;
       return Semantics(
         button: true,
-        child: Material(
-          color: c.surface,
-          shape: rucShape(Radii.card),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: () => item.open(context, nav),
-            onLongPress: openMenu,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: Gap.m + 2),
+        child: RucPressScale(
+          scale: 0.97,
+          child: Material(
+            color: c.surface,
+            shape: rucShape(Radii.card),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              highlightColor: (darkSurface ? Colors.white : Colors.black)
+                  .withValues(alpha: darkSurface ? 0.14 : 0.08),
+              onTap: () => item.open(context, nav),
+              onLongPress: openMenu,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: Gap.m + 2),
               child: Row(
                 children: [
                   Container(
@@ -555,6 +561,7 @@ class _Card extends ConsumerWidget {
             ),
           ),
         ),
+      ),
       );
     });
     // 紧急的整张反色，同磁贴的紧急。

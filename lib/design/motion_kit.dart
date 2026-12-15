@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'motion.dart';
+import 'tokens.dart';
 
 /// 几种反复出现的状态变化，各做成一个组件，调用处不再自己拼 AnimatedSwitcher、
 /// AnimatedSize 与曲线。时长与曲线都取 [Motion]。
@@ -250,7 +251,11 @@ class _RucDelayedSpinnerState extends State<RucDelayedSpinner> {
           curve: Motion.enterCurve,
           // 没显示出来之前不转：省掉每帧重画一个看不见的转圈。
           child: _shown
-              ? CircularProgressIndicator(strokeWidth: 2, color: widget.color)
+              ? CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: widget.color ??
+                      Theme.of(context).extension<RucColors>()?.textSecondary,
+                )
               : null,
         ),
       );
@@ -401,15 +406,25 @@ extension RucSnackBars on ScaffoldMessengerState {
   }
 }
 
-/// 按下时整块缩到 0.92，松开时回到原大，按即时反馈那一档。
+/// 按下时整块轻微缩放（小圆钮默认 `0.92`，大按钮／卡片可传 `0.97`），松开或拖离
+/// 时回到原大，按即时反馈那一档。
 ///
-/// 只听指针按下、抬起，不参与手势竞争：里面的按钮照常收点击。按下的同时配一下
-/// 轻触感，规范要求触感与视觉反馈一起出现。减少动态效果时不缩放，触感照旧。
+/// 只听指针按下、移动与抬起，不参与手势竞争：里面的按钮照常收点击。指针移动超过
+/// 触控阈值时自动撤回缩放，避免滑动列表经过按钮时误缩。按 Apple HIG，常规按压
+/// 不自动触发触感；确需按下触感时显式传 `haptic: true`。减少动态效果时不缩放。
 class RucPressScale extends StatefulWidget {
-  const RucPressScale({super.key, required this.child, this.enabled = true});
+  const RucPressScale({
+    super.key,
+    required this.child,
+    this.enabled = true,
+    this.scale = 0.92,
+    this.haptic = false,
+  });
 
   final Widget child;
   final bool enabled;
+  final double scale;
+  final bool haptic;
 
   @override
   State<RucPressScale> createState() => _RucPressScaleState();
@@ -417,6 +432,7 @@ class RucPressScale extends StatefulWidget {
 
 class _RucPressScaleState extends State<RucPressScale> {
   bool _down = false;
+  Offset? _origin;
 
   void _set(bool down) {
     if (down == _down) return;
@@ -426,15 +442,33 @@ class _RucPressScaleState extends State<RucPressScale> {
   @override
   Widget build(BuildContext context) => Listener(
         onPointerDown: widget.enabled
-            ? (_) {
-                HapticFeedback.selectionClick();
+            ? (e) {
+                _origin = e.position;
+                if (widget.haptic) HapticFeedback.selectionClick();
                 _set(true);
               }
             : null,
-        onPointerUp: (_) => _set(false),
-        onPointerCancel: (_) => _set(false),
+        onPointerMove: widget.enabled
+            ? (e) {
+                if (_down &&
+                    _origin != null &&
+                    (e.position - _origin!).distance > 18) {
+                  _set(false);
+                }
+              }
+            : null,
+        onPointerUp: (_) {
+          _origin = null;
+          _set(false);
+        },
+        onPointerCancel: (_) {
+          _origin = null;
+          _set(false);
+        },
         child: AnimatedScale(
-          scale: _down && widget.enabled && !Motion.reduced(context) ? 0.92 : 1,
+          scale: _down && widget.enabled && !Motion.reduced(context)
+              ? widget.scale
+              : 1,
           duration: Motion.press,
           curve: Motion.pressCurve,
           child: widget.child,

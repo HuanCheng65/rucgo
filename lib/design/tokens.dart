@@ -248,8 +248,10 @@ class RucColors extends ThemeExtension<RucColors> {
     ],
   );
 
-  /// 反色：表面用正文色，字用表面色。「今天」页磁贴进入「紧急」时整块换成它，
-  /// 里面所有的字、动作跟着变，不用逐个改颜色。深色主题下反出来是浅底。
+  /// 反色：表面用正文色，字用表面色。深色主题下反出来是浅底。
+  ///
+  /// 两处使用：「今天」页磁贴／此刻卡进入「紧急」时整块切换；以及单页顶部的汇总
+  /// 主角卡（成绩绩点、学分进度、第二课堂积分、办事待办），一屏至多一块。
   RucColors get inverse => RucColors(
         background: background,
         surface: textPrimary,

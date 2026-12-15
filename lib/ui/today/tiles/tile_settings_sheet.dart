@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../design/components.dart';
 import '../../../design/sheet.dart';
 import '../../../design/tokens.dart';
 import '../../../l10n/l10n.dart';
@@ -144,7 +145,7 @@ class _DynamicChoice extends ConsumerWidget {
           _ => [
               const SizedBox(
                 height: RucSheetOption.height,
-                child: Center(child: SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))),
+                child: Center(child: RucSpinner(size: 20)),
               ),
             ],
         },

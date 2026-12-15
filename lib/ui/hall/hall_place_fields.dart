@@ -181,8 +181,6 @@ class _RegionSheetState extends ConsumerState<_RegionSheet> {
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
-    final t = context.type;
-    final c = context.colors;
     final regions = ref.watch(hallRegionsProvider);
     final crumbs = [
       if (_province case final p?) (1, p.label),
@@ -227,22 +225,11 @@ class _RegionSheetState extends ConsumerState<_RegionSheet> {
           if (_step == 4) {
             return Padding(
               padding: const EdgeInsets.fromLTRB(Gap.m, Gap.s, Gap.m, Gap.m),
-              child: TextField(
+              child: RucTextField(
                 controller: _details,
                 autofocus: true,
                 onChanged: (_) => setState(() {}),
-                style: t.body.copyWith(color: c.textPrimary),
-                // 与面板里别的输入框一样：浅灰底、无描边。
-                decoration: InputDecoration(
-                  hintText: l10n.hallRegionDetails,
-                  hintStyle: t.body.copyWith(color: c.textTertiary),
-                  filled: true,
-                  fillColor: c.surfaceMuted,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(Radii.control),
-                    borderSide: BorderSide.none,
-                  ),
-                ),
+                hint: l10n.hallRegionDetails,
               ),
             );
           }

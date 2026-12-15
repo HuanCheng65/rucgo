@@ -250,8 +250,8 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
       key: _key(field),
       duration: Motion.enter,
       curve: Motion.enterCurve,
-      margin: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.s + 2),
-      padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m + 2, Gap.l, Gap.l),
+      margin: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.m),
+      padding: const EdgeInsets.fromLTRB(Gap.l, Gap.l, Gap.l, Gap.l),
       decoration: ShapeDecoration(
         color: c.surface,
         shape: RoundedSuperellipseBorder(
@@ -272,7 +272,7 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
             const SizedBox(height: Gap.xs),
             Text(field.help, style: t.rowMeta.copyWith(color: c.textTertiary)),
           ],
-          const SizedBox(height: Gap.m - 2),
+          const SizedBox(height: Gap.s),
           switch (field.type) {
             RepairFieldType.choice => Wrap(
                 spacing: Gap.s,
@@ -298,17 +298,12 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
     );
   }
 
-  InputDecoration _decoration(BuildContext context, RepairField field) => InputDecoration.collapsed(
-        hintText: field.placeholder.isEmpty ? null : field.placeholder,
-        hintStyle: context.type.body.copyWith(color: context.colors.textTertiary),
-      );
-
   Widget _suggestions(List<String> items, void Function(String) onTap) => Container(
         width: double.infinity,
-        padding: const EdgeInsets.only(top: Gap.m - 2),
+        padding: const EdgeInsets.only(top: Gap.s),
         child: Wrap(
-          spacing: Gap.s - 2,
-          runSpacing: Gap.s - 2,
+          spacing: Gap.s,
+          runSpacing: Gap.s,
           children: [
             for (final item in items) RucChip(label: item, muted: true, selected: false, onPressed: () => onTap(item)),
           ],
@@ -316,10 +311,9 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
       );
 
   Widget _textInput(BuildContext context, RepairForm form, RepairField field) {
-    final input = TextField(
+    final input = RucTextField.inline(
       controller: _controller(field),
-      style: context.type.body.copyWith(color: context.colors.textPrimary),
-      decoration: _decoration(context, field),
+      hint: field.placeholder.isEmpty ? null : field.placeholder,
       textInputAction: TextInputAction.next,
     );
     if (!isPlaceField(field)) return input;
@@ -344,10 +338,9 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TextField(
+        RucTextField.inline(
           controller: _controller(field),
-          style: context.type.body.copyWith(color: context.colors.textPrimary),
-          decoration: _decoration(context, field),
+          hint: field.placeholder.isEmpty ? null : field.placeholder,
           minLines: 3,
           maxLines: null,
           keyboardType: TextInputType.multiline,
@@ -393,7 +386,7 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
 
     return Container(
       key: _key(field),
-      margin: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.s + 2),
+      margin: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.m),
       child: Material(
         color: c.surface,
         shape: RoundedSuperellipseBorder(
@@ -439,17 +432,20 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
                 child: Semantics(
                   button: true,
                   label: l10n.repairRemovePhoto,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => setState(() => _values.photos[field.name] = [...photos]..remove(photo)),
-                    child: SizedBox.square(
-                      dimension: 44,
-                      child: Center(
-                        child: Container(
-                          width: 22,
-                          height: 22,
-                          decoration: BoxDecoration(color: c.scrim, shape: BoxShape.circle),
-                          child: Icon(Icons.close_rounded, size: 14, color: c.surface),
+                  child: RucPressScale(
+                    scale: 0.88,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => setState(() => _values.photos[field.name] = [...photos]..remove(photo)),
+                      child: SizedBox.square(
+                        dimension: 44,
+                        child: Center(
+                          child: Container(
+                            width: 22,
+                            height: 22,
+                            decoration: BoxDecoration(color: c.scrim, shape: BoxShape.circle),
+                            child: Icon(Icons.close_rounded, size: 14, color: c.surface),
+                          ),
                         ),
                       ),
                     ),
@@ -459,7 +455,7 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
             ],
           ),
         for (var i = 0; i < pending; i++)
-          tile(child: const Center(child: SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)))),
+          tile(child: const Center(child: RucSpinner(size: 20))),
         Semantics(
           button: true,
           label: l10n.repairAddPhoto,
@@ -545,12 +541,12 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
     final t = context.type;
     final fields = form.contacts;
     return Container(
-      margin: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.s + 2),
+      margin: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.m),
       decoration: ShapeDecoration(color: c.surface, shape: rucShape(Radii.card)),
       child: Column(
         children: [
           for (final (i, f) in fields.indexed) ...[
-            if (i > 0) Divider(height: 0.5, thickness: 0.5, color: c.border, indent: Gap.l),
+            if (i > 0) const Divider(indent: Gap.l, endIndent: Gap.l),
             AnimatedContainer(
               key: _key(f),
               duration: Motion.enter,
@@ -566,19 +562,13 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
                 children: [
                   SizedBox(width: 84, child: Text(f.label, style: t.rowTitle.copyWith(color: c.textSecondary))),
                   Expanded(
-                    child: TextField(
+                    child: RucTextField.inline(
                       controller: _controller(f),
                       textAlign: TextAlign.end,
-                      style: t.body.copyWith(color: c.textPrimary),
                       keyboardType: f.control == 'Email' ? TextInputType.emailAddress : TextInputType.phone,
                       inputFormatters: f.control == 'Email' ? const [] : [FilteringTextInputFormatter.allow(RegExp(r'[0-9\-+ ]'))],
-                      decoration: InputDecoration(
-                        isDense: true,
-                        border: InputBorder.none,
-                        contentPadding: const EdgeInsets.symmetric(vertical: Gap.m),
-                        hintText: f.required ? null : L10n.of(context).repairOptional,
-                        hintStyle: t.body.copyWith(color: c.textTertiary),
-                      ),
+                      padding: const EdgeInsets.symmetric(vertical: Gap.m),
+                      hint: f.required ? null : L10n.of(context).repairOptional,
                     ),
                   ),
                 ],

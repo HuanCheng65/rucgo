@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../debug/render_switches.dart';
+import 'components.dart';
+import 'floating.dart';
 import 'motion.dart';
 import 'motion_kit.dart';
 import 'tokens.dart';
@@ -437,8 +439,10 @@ class RucBarAction extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final enabled = onPressed != null && !busy;
+    final opaque = rucReduceTransparency(context);
     final button = GlassButton(
       useOwnLayer: true,
+      settings: opaque ? floatingGlassSettings(context) : null,
       width: 44,
       height: 44,
       iconSize: 22,
@@ -451,11 +455,10 @@ class RucBarAction extends StatelessWidget {
         scale: true,
         alignment: Alignment.center,
         child: busy
-            ? SizedBox.square(
+            ? RucSpinner(
                 key: const ValueKey('busy'),
-                dimension: 18,
-                child: CircularProgressIndicator(
-                    strokeWidth: 2, color: c.textTertiary),
+                size: 18,
+                color: c.textTertiary,
               )
             // 换了图标（按周、按天）也在原地交替，不硬切。
             : Icon(icon,
@@ -481,6 +484,97 @@ class RucBarAction extends StatelessWidget {
             builder: (context, opacity, child) =>
                 opacity >= 1 ? child! : Opacity(opacity: opacity, child: child),
             child: button,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 同组多个顶栏图标合进一枚共享玻璃胶囊时的槽位：不再各自包 [GlassButton]，
+  /// 避免 Apple HIG 禁止的「玻璃叠玻璃」。
+  Widget _buildGrouped(BuildContext context) {
+    final c = context.colors;
+    final enabled = onPressed != null && !busy;
+    return Tooltip(
+      message: tooltip,
+      child: Semantics(
+        button: true,
+        enabled: enabled,
+        label: tooltip,
+        excludeSemantics: true,
+        child: RucPressScale(
+          scale: 0.90,
+          enabled: enabled,
+          child: InkResponse(
+            onTap: enabled ? onPressed : null,
+            radius: 20,
+            highlightShape: BoxShape.circle,
+            child: SizedBox.square(
+              dimension: 44,
+              child: Center(
+                child: Badge(
+                  isLabelVisible: badge,
+                  backgroundColor: c.brand,
+                  smallSize: 7,
+                  offset: const Offset(2, -2),
+                  child: AnimatedOpacity(
+                    opacity: onPressed == null ? 0.4 : 1.0,
+                    duration: Motion.press,
+                    curve: Motion.pressCurve,
+                    child: RucSwitcher(
+                      fast: true,
+                      scale: true,
+                      alignment: Alignment.center,
+                      child: busy
+                          ? RucSpinner(
+                              key: const ValueKey('busy'),
+                              size: 18,
+                              color: c.textTertiary,
+                            )
+                          : Icon(icon,
+                              key: ValueKey(icon),
+                              size: 22,
+                              color: c.textPrimary),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 顶栏右侧多个相邻 [RucBarAction] 合并为一枚共享液态玻璃胶囊（对齐 Apple HIG 工具栏分组）。
+class _GroupedBarActions extends StatelessWidget {
+  const _GroupedBarActions(this.actions);
+
+  final List<RucBarAction> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final opaque = rucReduceTransparency(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      child: GlassContainer(
+        useOwnLayer: true,
+        settings: opaque ? floatingGlassSettings(context) : null,
+        height: 44,
+        shape: const LiquidRoundedSuperellipse(borderRadius: 22),
+        child: Material(
+          type: MaterialType.transparency,
+          shape: const StadiumBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final a in actions) a._buildGrouped(context),
+              ],
+            ),
           ),
         ),
       ),
@@ -606,7 +700,10 @@ class _BarRow extends StatelessWidget {
                 ),
               ),
             ),
-            ...actions,
+            if (actions.length > 1 && actions.every((a) => a is RucBarAction))
+              _GroupedBarActions(actions.cast<RucBarAction>())
+            else
+              ...actions,
             const SizedBox(width: floatInset - 2),
           ],
         ),
@@ -718,6 +815,7 @@ class _ChromeBlur extends StatelessWidget {
         // 顶栏让开时模糊跟着收上去，但状态栏那一段始终盖着。
         final solid = barBottom - shift.value + (stuck ? pinnedH : 0);
         final height = solid + _fadeTail;
+        final opaque = rucReduceTransparency(context);
         return Align(
           alignment: Alignment.topCenter,
           child: SizedBox(
@@ -725,20 +823,21 @@ class _ChromeBlur extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                ValueListenableBuilder(
-                  valueListenable: DebugRender.blur,
-                  builder: (context, on, _) => on
-                      ? ProgressiveBlur(maxSigma: 14 * t, falloff: 2.2)
-                      : const SizedBox.expand(),
-                ),
+                if (!opaque)
+                  ValueListenableBuilder(
+                    valueListenable: DebugRender.blur,
+                    builder: (context, on, _) => on
+                        ? ProgressiveBlur(maxSigma: 14 * t, falloff: 2.2)
+                        : const SizedBox.expand(),
+                  ),
                 DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
                       colors: [
-                        bg.withValues(alpha: 0.78 * t),
-                        bg.withValues(alpha: 0.62 * t),
+                        bg.withValues(alpha: (opaque ? 0.96 : 0.78) * t),
+                        bg.withValues(alpha: (opaque ? 0.88 : 0.62) * t),
                         bg.withValues(alpha: 0),
                       ],
                       stops: [0, solid / height, 1],

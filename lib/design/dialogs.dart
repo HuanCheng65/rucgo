@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'motion.dart';
+import 'motion_kit.dart';
 import 'tokens.dart';
 
 /// 对话框。全应用的对话框都从这里弹：要用户拿主意的用 [showRucConfirm]，只是告知
@@ -239,23 +240,27 @@ class _DialogButton extends StatelessWidget {
       _Kind.secondary => (c.surfaceMuted, c.textPrimary),
       _Kind.destructive => (c.surfaceMuted, c.brand),
     };
-    return Material(
-      color: bg,
-      // 按钮离对话框边缘 Gap.l，圆角跟着让出这一段。
-      shape: rucShape(Radii.concentric(Radii.sheet, Gap.l)),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onPressed,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: actionHeight),
-          child: Padding(
-            // 字号放大、英文变长时换行，按钮跟着长高，不截断。
-            padding: const EdgeInsets.symmetric(horizontal: Gap.m, vertical: Gap.s),
-            child: Center(
-              child: Text(
-                label,
-                textAlign: TextAlign.center,
-                style: context.type.button.copyWith(color: fg),
+    return RucPressScale(
+      scale: 0.97,
+      child: Material(
+        color: bg,
+        // 按钮离对话框边缘 Gap.l，圆角跟着让出这一段。
+        shape: rucShape(Radii.concentric(Radii.sheet, Gap.l)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          highlightColor: fg.withValues(alpha: kind == _Kind.primary ? 0.16 : 0.08),
+          onTap: onPressed,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: actionHeight),
+            child: Padding(
+              // 字号放大、英文变长时换行，按钮跟着长高，不截断。
+              padding: const EdgeInsets.symmetric(horizontal: Gap.m, vertical: Gap.s),
+              child: Center(
+                child: Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: context.type.button.copyWith(color: fg),
+                ),
               ),
             ),
           ),

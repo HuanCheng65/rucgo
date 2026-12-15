@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../design/components.dart';
 import '../../design/motion.dart';
@@ -366,17 +367,19 @@ class SettingsChoiceTile extends StatelessWidget {
   Widget build(BuildContext context) => Semantics(
         selected: selected,
         child: _Row(
-          onTap: onTap,
+          onTap: onTap == null
+              ? null
+              : () {
+                  if (!selected) HapticFeedback.selectionClick();
+                  onTap!();
+                },
           title: title,
           subtitle: subtitle,
           enabled: onTap != null,
           trailing: busy
               ? const SizedBox.square(
                   dimension: 22,
-                  child: Padding(
-                    padding: EdgeInsets.all(3),
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
+                  child: Center(child: RucSpinner(size: 16)),
                 )
               : AnimatedOpacity(
                   opacity: selected ? 1 : 0,
@@ -402,7 +405,12 @@ class RucSwitch extends StatelessWidget {
     final c = context.colors;
     return Switch(
       value: value,
-      onChanged: onChanged,
+      onChanged: onChanged == null
+          ? null
+          : (next) {
+              HapticFeedback.selectionClick();
+              onChanged!(next);
+            },
       activeTrackColor: c.textPrimary,
       activeThumbColor: c.surface,
       inactiveTrackColor: c.border,

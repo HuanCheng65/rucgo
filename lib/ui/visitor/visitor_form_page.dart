@@ -435,16 +435,20 @@ class _Group extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: pageInset),
-      decoration: ShapeDecoration(color: c.surface, shape: rucShape(Radii.card)),
-      child: Column(
-        children: [
-          for (final (i, child) in children.indexed) ...[
-            if (i > 0) Divider(height: 0.5, thickness: 0.5, color: c.border, indent: Gap.l),
-            child,
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: pageInset),
+      child: Material(
+        color: c.surface,
+        shape: rucShape(Radii.card),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          children: [
+            for (final (i, child) in children.indexed) ...[
+              if (i > 0) const Divider(indent: Gap.l, endIndent: Gap.l),
+              child,
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -469,7 +473,6 @@ class _Input extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.type;
-    final c = context.colors;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: Gap.l),
       child: ConstrainedBox(
@@ -478,18 +481,12 @@ class _Input extends StatelessWidget {
           children: [
             SizedBox(width: 84, child: Text(label, style: t.rowTitle)),
             Expanded(
-              child: TextField(
+              child: RucTextField.inline(
                 controller: controller,
                 keyboardType: keyboard,
                 inputFormatters: formatters,
-                style: t.body,
-                decoration: InputDecoration(
-                  isDense: true,
-                  border: InputBorder.none,
-                  contentPadding: const EdgeInsets.symmetric(vertical: Gap.m),
-                  hintText: hint,
-                  hintStyle: t.body.copyWith(color: c.textTertiary),
-                ),
+                padding: const EdgeInsets.symmetric(vertical: Gap.m),
+                hint: hint,
               ),
             ),
           ],

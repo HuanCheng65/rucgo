@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/term_calendar.dart';
@@ -38,14 +39,18 @@ class TodayGlance extends ConsumerWidget {
       default:
         text = weekday;
     }
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: SizedBox(
-        height: height,
-        child: Align(
-          alignment: Alignment.centerLeft,
-          child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.label),
+    return RucPressScale(
+      scale: 0.97,
+      enabled: onTap != null,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox(
+          height: height,
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.label),
+          ),
         ),
       ),
     );

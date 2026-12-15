@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../design/motion.dart';
+import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import 'browser_toolbar.dart';
@@ -164,9 +165,11 @@ class _Card extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final l10n = L10n.of(context);
-    return GestureDetector(
-      onTap: onTap,
-      child: Column(
+    return RucPressScale(
+      scale: 0.97,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(
@@ -190,24 +193,27 @@ class _Card extends StatelessWidget {
                   Positioned(
                     top: 0,
                     right: 0,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: onClose,
-                      child: SizedBox.square(
-                        dimension: 44,
-                        child: Center(
-                          child: IgnorePointer(
-                            child: GlassButton(
-                              useOwnLayer: true,
-                              width: 30,
-                              height: 30,
-                              iconSize: 16,
-                              label: l10n.webCloseTab,
-                              onTap: onClose,
-                              icon: Icon(
-                                Icons.close_rounded,
-                                size: 16,
-                                color: c.textPrimary,
+                    child: RucPressScale(
+                      scale: 0.90,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: onClose,
+                        child: SizedBox.square(
+                          dimension: 44,
+                          child: Center(
+                            child: IgnorePointer(
+                              child: GlassButton(
+                                useOwnLayer: true,
+                                width: 30,
+                                height: 30,
+                                iconSize: 16,
+                                label: l10n.webCloseTab,
+                                onTap: onClose,
+                                icon: Icon(
+                                  Icons.close_rounded,
+                                  size: 16,
+                                  color: c.textPrimary,
+                                ),
                               ),
                             ),
                           ),
@@ -231,6 +237,7 @@ class _Card extends StatelessWidget {
           ),
         ],
       ),
+    ),
     );
   }
 }
