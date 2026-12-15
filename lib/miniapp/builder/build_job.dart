@@ -19,6 +19,7 @@ import '../../background/worker.dart' show scheduleMiniAppTimer;
 import '../apps.dart';
 import '../engine.dart';
 import '../exports.dart' show miniAppExports;
+import '../browser/web_devtool.dart';
 import '../studio/devtool.dart';
 import '../studio/project.dart';
 import '../studio/sandbox.dart';
@@ -128,6 +129,9 @@ class BuildJob extends ChangeNotifier {
   Completer<void>? _stop;
   late final sandbox = StudioSandbox(_jobs.registry, appId: installed?.id ?? 'draft');
 
+  /// 模型看网页用的浏览器（rucgo web）：第一次用时开，这一轮做完就关，问用户的时候留着。
+  final web = WebDevtool();
+
   /// 预览里跑着的应用：制作页显示它，模型用 rucgo ui、tap 等操作它，是同一个。
   late final preview = MiniPreview(
     sandbox: sandbox,
@@ -172,6 +176,7 @@ class BuildJob extends ChangeNotifier {
   Future<AppBuilder> _ensure() => _opening ??= () async {
     final b = await _jobs.openBuilder(project, installed?.id ?? 'draft');
     b.workspace.studio.devtool = MiniDevtool(preview, open: _openDraft);
+    b.workspace.studio.web = web;
     _builder = b;
     return b;
   }();
@@ -242,6 +247,8 @@ class BuildJob extends ChangeNotifier {
     } finally {
       _stop = null;
       preview.held = false;
+      // 问用户时网页留着（多半是请用户在上面登录）；其余时候这一轮做完就关。
+      if (asked == null) unawaited(web.close());
       notifyListeners();
     }
   }
@@ -397,6 +404,7 @@ class BuildJob extends ChangeNotifier {
   @override
   void dispose() {
     _stop?.complete();
+    unawaited(web.close());
     preview.dispose();
     _builder?.dispose();
     super.dispose();

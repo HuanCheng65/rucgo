@@ -213,11 +213,11 @@ class BuildTools {
 
   static BuildToolResult _plain(FileToolResult r) => BuildToolResult(r.text, ok: r.ok);
 
-  /// 命令里有 rucgo shot：截好的图跟着结果交给模型。
-  BuildToolResult _withShots(BuildToolResult r) => switch (ws.studio.devtool?.takeShots()) {
-        final List<Uint8List> shots when shots.isNotEmpty => BuildToolResult(r.text, ok: r.ok, shots: shots),
-        _ => r,
-      };
+  /// 命令里有 rucgo shot、rucgo web shot：截好的图跟着结果交给模型。
+  BuildToolResult _withShots(BuildToolResult r) {
+    final shots = [...?ws.studio.devtool?.takeShots(), ...?ws.studio.web?.takeShots()];
+    return shots.isEmpty ? r : BuildToolResult(r.text, ok: r.ok, shots: shots);
+  }
 
   /// 写过 /app：草稿重新从文件夹读，记下改过的文件。
   Future<BuildToolResult> _wrote(FileToolResult r) async {

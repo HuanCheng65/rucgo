@@ -28,7 +28,7 @@ let opened = '';
 
 /** 宿主：run 跑代码收 console，check 跑检查模式；预览命令记下来。 */
 async function host(call: any) {
-  if (call.op === 'open' || call.op === 'dev') {
+  if (call.op === 'open' || call.op === 'dev' || call.op === 'web') {
     calls.push(call);
     if (call.op === 'open') opened = call.code;
     // 报错落在编出来的 parseSms 那行：草稿时换回源文件，看旧版时原样。
@@ -265,6 +265,17 @@ test('预览命令的用法：--help、rucgo help 里列出、拼错时说可用
   assert.match((await exec('rucgo help')).stdout, /rucgo shot/);
   const wrong = await exec('rucgo toString');
   assert.equal(wrong.exitCode, 2);
-  assert.match(wrong.stderr, /可用 check、run、test、open、ui/);
+  assert.match(wrong.stderr, /可用 check、run、test、open、web、ui/);
   assert.equal(calls.length, 0);
+});
+
+test('rucgo web：用法在外壳里，子命令原样交给宿主，不换算行号', async () => {
+  studio(parcels());
+  calls.length = 0;
+  assert.match((await exec('rucgo web')).stderr, /rucgo web open <网址>/);
+  assert.match((await exec('rucgo web click --help')).stdout, /--accept/);
+  assert.equal((await exec('rucgo web toString')).exitCode, 2);
+  assert.equal(calls.length, 0);
+  await exec("rucgo web eval 'document.title' ");
+  assert.deepEqual(calls.at(-1), { op: 'web', name: 'eval', args: ['document.title'] });
 });
