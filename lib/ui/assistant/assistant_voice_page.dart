@@ -111,6 +111,7 @@ class _VoicePageState extends ConsumerState<AssistantVoicePage> {
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
           SettingsGroup(
+            first: true,
             children: [
               for (final v in VoiceService.values)
                 SettingsChoiceTile(
@@ -121,10 +122,11 @@ class _VoicePageState extends ConsumerState<AssistantVoicePage> {
                 ),
             ],
           ),
-          const SizedBox(height: Gap.l),
           RucExpand(
             open: !same || hasModel,
-            builder: (context) => RucGroupedItem(
+            builder: (context) => Padding(
+              padding: const EdgeInsets.only(top: Gap.l),
+              child: RucGroupedItem(
               first: true,
               last: true,
               child: Column(
@@ -180,6 +182,7 @@ class _VoicePageState extends ConsumerState<AssistantVoicePage> {
                 ],
               ),
             ),
+          ),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.s, pageInset + Gap.xs, 0),

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../agent/places/saved_places.dart';
 import '../../design/components.dart';
 import '../../design/dialogs.dart';
+import '../../design/motion.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -25,17 +26,10 @@ IconData placeIconData(PlaceIcon icon) => switch (icon) {
       PlaceIcon.pin => Icons.place_rounded,
     };
 
-/// 常用地点的颜色，按序号。深色模式稍亮一些，与设置首页的方底一致。
+/// 常用地点的颜色，按序号取自主题令牌 [RucColors.placeHues]。
 Color placeHue(BuildContext context, int i) {
-  const light = [
-    Color(0xFFC27C2C), Color(0xFF8C1D24), Color(0xFFD9622B), Color(0xFF2E7A4E),
-    Color(0xFF1F8A8A), Color(0xFF2F6FDE), Color(0xFF6B4FB8), Color(0xFF6F6862),
-  ];
-  const dark = [
-    Color(0xFFC8843A), Color(0xFFBE3B46), Color(0xFFE0703A), Color(0xFF2F8152),
-    Color(0xFF2A9696), Color(0xFF4A82E6), Color(0xFF7D63C6), Color(0xFF7A746E),
-  ];
-  return (Theme.of(context).brightness == Brightness.dark ? dark : light)[i.clamp(0, placeHueCount - 1)];
+  final hues = context.colors.placeHues;
+  return hues[i.clamp(0, hues.length - 1)];
 }
 
 /// 列表里的方底图标。
@@ -203,7 +197,7 @@ class _SavedPlacePageState extends ConsumerState<SavedPlacePage> {
           ),
         );
 
-    Widget check() => Icon(Icons.check_rounded, size: 20, color: c.positive);
+    Widget check() => Icon(Icons.check_rounded, size: 22, color: c.textPrimary);
 
     return Scaffold(
       body: RucPage(
@@ -221,16 +215,17 @@ class _SavedPlacePageState extends ConsumerState<SavedPlacePage> {
             child: Row(
               children: [
                 AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
+                  duration: Motion.of(context, Motion.press),
+                  curve: Motion.pressCurve,
                   width: 56,
                   height: 56,
-                  decoration: ShapeDecoration(color: hue, shape: rucShape(Radii.card - 4)),
+                  decoration: ShapeDecoration(color: hue, shape: rucShape(Radii.control)),
                   child: Icon(placeIconData(_icon), size: 30, color: SettingsHues.glyph, fill: 1),
                 ),
                 const SizedBox(width: Gap.m),
                 Expanded(
                   child: Container(
-                    decoration: ShapeDecoration(color: c.surface, shape: rucShape(Radii.card - 4)),
+                    decoration: ShapeDecoration(color: c.surface, shape: rucShape(Radii.control)),
                     child: _dorm
                         ? Padding(
                             padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: 15),
@@ -267,29 +262,37 @@ class _SavedPlacePageState extends ConsumerState<SavedPlacePage> {
           SettingsGroup(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(Gap.m, Gap.m, Gap.m, Gap.xs),
+                padding: const EdgeInsets.fromLTRB(Gap.s, Gap.s, Gap.s, Gap.xs),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     for (final icon in PlaceIcon.values)
-                      Semantics(
-                        selected: icon == _icon,
-                        label: l10n.savedPlaceIcon,
-                        child: InkResponse(
-                          radius: 22,
-                          onTap: () => setState(() {
-                            _icon = icon;
-                            _picked = true;
-                          }),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 150),
-                            width: 38,
-                            height: 38,
-                            decoration: ShapeDecoration(
-                              color: icon == _icon ? c.surfaceMuted : Colors.transparent,
-                              shape: rucShape(Radii.inner),
+                      Expanded(
+                        child: Semantics(
+                          selected: icon == _icon,
+                          label: l10n.savedPlaceIcon,
+                          child: InkResponse(
+                            radius: 22,
+                            onTap: () => setState(() {
+                              _icon = icon;
+                              _picked = true;
+                            }),
+                            child: SizedBox(
+                              height: 44,
+                              child: Center(
+                                child: AnimatedContainer(
+                                  duration: Motion.of(context, Motion.press),
+                                  curve: Motion.pressCurve,
+                                  width: 36,
+                                  height: 36,
+                                  decoration: ShapeDecoration(
+                                    color: icon == _icon ? c.surfaceMuted : Colors.transparent,
+                                    shape: rucShape(Radii.inner),
+                                  ),
+                                  child: Icon(placeIconData(icon), size: 22, color: icon == _icon ? hue : c.textSecondary, fill: 1),
+                                ),
+                              ),
                             ),
-                            child: Icon(placeIconData(icon), size: 22, color: icon == _icon ? hue : c.textSecondary, fill: 1),
                           ),
                         ),
                       ),
@@ -297,28 +300,45 @@ class _SavedPlacePageState extends ConsumerState<SavedPlacePage> {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(Gap.l, Gap.xs, Gap.l, Gap.m),
+                padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.s, Gap.s),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     for (var i = 0; i < placeHueCount; i++)
-                      Semantics(
-                        selected: i == _hue,
-                        label: l10n.savedPlaceColor,
-                        child: GestureDetector(
-                          onTap: () => setState(() {
-                            _hue = i;
-                            _picked = true;
-                          }),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 150),
-                            width: 30,
-                            height: 30,
-                            decoration: BoxDecoration(
-                              color: placeHue(context, i),
-                              shape: BoxShape.circle,
-                              border: Border.all(color: i == _hue ? c.surface : Colors.transparent, width: 2.5),
-                              boxShadow: [if (i == _hue) BoxShadow(color: placeHue(context, i), spreadRadius: 2)],
+                      Expanded(
+                        child: Semantics(
+                          selected: i == _hue,
+                          label: l10n.savedPlaceColor,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => setState(() {
+                              _hue = i;
+                              _picked = true;
+                            }),
+                            child: SizedBox(
+                              height: 44,
+                              child: Center(
+                                child: AnimatedContainer(
+                                  duration: Motion.of(context, Motion.press),
+                                  curve: Motion.pressCurve,
+                                  width: 32,
+                                  height: 32,
+                                  padding: const EdgeInsets.all(2.5),
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: i == _hue ? placeHue(context, i) : Colors.transparent,
+                                      width: 2,
+                                    ),
+                                  ),
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      color: placeHue(context, i),
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ),

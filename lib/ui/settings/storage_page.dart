@@ -43,15 +43,21 @@ class StoragePage extends ConsumerWidget {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: pageInset + Gap.xs),
-                    child: Text(formatBytes(total), style: t.figureL),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                        pageInset, Gap.m, pageInset, 0),
-                    child: _UsageBar(usage: usage, total: total),
+                  Container(
+                    margin: const EdgeInsets.symmetric(horizontal: pageInset),
+                    padding: const EdgeInsets.all(Gap.l),
+                    decoration: ShapeDecoration(
+                      color: context.colors.surface,
+                      shape: rucShape(Radii.card),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(formatBytes(total), style: t.figureL),
+                        const SizedBox(height: Gap.m),
+                        _UsageBar(usage: usage, total: total),
+                      ],
+                    ),
                   ),
                   SettingsGroup(
                     footer: l10n.storageFooter,
@@ -70,6 +76,11 @@ class StoragePage extends ConsumerWidget {
                                       color: context.colors.textSecondary)),
                               const SizedBox(width: Gap.s),
                               _Swatch(color: _kindColor(context, kind)),
+                              if (kind == LocalDataKind.offline && usage[kind]! > 0) ...[
+                                const SizedBox(width: Gap.xs),
+                                Icon(Icons.chevron_right_rounded,
+                                    size: 18, color: context.colors.textTertiary),
+                              ],
                             ],
                           ),
                         ),
@@ -77,16 +88,16 @@ class StoragePage extends ConsumerWidget {
                   ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(
-                        pageInset, Gap.xxl, pageInset, 0),
+                        pageInset, Gap.l, pageInset, 0),
                     child: SettingsHighlight(
                       searchKey: l10n.storageClear,
                       child: RucButton(
-                      label: l10n.storageClear,
-                      primary: true,
-                      onPressed: total == 0
-                          ? null
-                          : () => _clear(context, ref, total),
-                    ),
+                        label: l10n.storageClear,
+                        primary: true,
+                        onPressed: total == 0
+                            ? null
+                            : () => _clear(context, ref, total),
+                      ),
                     ),
                   ),
                   // 对话记录取不回来，不算缓存：单独一组，单独删。
@@ -102,7 +113,7 @@ class StoragePage extends ConsumerWidget {
                       ],
                     ),
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
+                      padding: const EdgeInsets.fromLTRB(pageInset, Gap.l, pageInset, 0),
                       child: SettingsHighlight(
                         searchKey: l10n.storageChatsDelete,
                         child: RucButton(
@@ -198,7 +209,7 @@ class _UsageBar extends StatelessWidget {
       child: SizedBox(
         height: 10,
         child: total == 0
-            ? ColoredBox(color: context.colors.surface)
+            ? ColoredBox(color: context.colors.surfaceMuted)
             : Row(
                 children: [
                   for (final kind in LocalDataKind.values)
@@ -224,7 +235,7 @@ class _Swatch extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         width: 10,
         height: 10,
-        decoration: ShapeDecoration(color: color, shape: rucShape(3)),
+        decoration: ShapeDecoration(color: color, shape: rucShape(Radii.mark)),
       );
 }
 

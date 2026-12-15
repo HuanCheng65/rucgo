@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../agent/chat_store.dart' show ChatKeep;
 import '../../agent/llm_client.dart';
+import '../../design/components.dart';
 import '../../design/menu.dart';
 import '../../design/page.dart';
 import '../../design/sheet.dart';
@@ -142,6 +143,7 @@ class _Groups extends ConsumerWidget {
               triggerBuilder: (context, toggle) => SettingsTile(
                 title: l10n.chatSettingsKeep,
                 value: chatKeepName(l10n, chats.keep),
+                popup: true,
                 onTap: toggle,
               ),
             ),
@@ -205,6 +207,7 @@ class ThinkingPage extends ConsumerWidget {
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
           SettingsGroup(
+            first: true,
             footer: l10n.assistantSettingsThinkingNote,
             children: [
               for (final e in ThinkingEffort.values)
@@ -288,13 +291,12 @@ class _MemorySheet extends ConsumerWidget {
                             children: [
                               Expanded(child: Text(e.text, style: t.rowTitle)),
                               const SizedBox(width: Gap.s),
-                              TextButton(
-                                style: TextButton.styleFrom(foregroundColor: c.brand, shape: rucShape(Radii.inner)),
+                              RucTextButton(
+                                label: l10n.assistantMemoryDelete,
                                 onPressed: () async {
                                   await ref.read(assistantMemoryProvider).delete(e.id);
                                   ref.invalidate(memoryEntriesProvider);
                                 },
-                                child: Text(l10n.assistantMemoryDelete),
                               ),
                             ],
                           ),

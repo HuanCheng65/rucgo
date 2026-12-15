@@ -556,8 +556,8 @@ String imageInputName(L10n l10n, ImageInput value) => switch (value) {
       ImageInput.unknown => l10n.assistantImageInputUnknown,
     };
 
-/// 一行输入：左边名字，右边输入框（等宽字），可带一个尾巴（显示 API Key）。
-class SettingsInputRow extends StatelessWidget {
+/// 设置里的一行输入：左边名字，右边裸编辑区；点整行都能聚焦。
+class SettingsInputRow extends StatefulWidget {
   const SettingsInputRow({
     super.key,
     required this.label,
@@ -580,43 +580,70 @@ class SettingsInputRow extends StatelessWidget {
   final Widget? trailing;
 
   @override
+  State<SettingsInputRow> createState() => _SettingsInputRowState();
+}
+
+class _SettingsInputRowState extends State<SettingsInputRow> {
+  final _focus = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(_onFocus);
+  }
+
+  void _onFocus() {
+    if (!_focus.hasFocus) widget.onDone();
+  }
+
+  @override
+  void dispose() {
+    _focus
+      ..removeListener(_onFocus)
+      ..dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final t = context.type;
     final c = context.colors;
     return SettingsHighlight(
-      searchKey: label,
-      child: ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 52),
-      child: Padding(
-        padding: EdgeInsets.only(left: Gap.l, right: trailing == null ? Gap.l : Gap.xs),
-        child: Row(
-          children: [
-            Text(label, style: t.rowTitle),
-            const SizedBox(width: Gap.l),
-            Expanded(
-              child: Focus(
-                onFocusChange: (focused) {
-                  if (!focused) onDone();
-                },
-                child: TextField(
-                  controller: controller,
-                  obscureText: obscure,
-                  keyboardType: keyboard,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  textAlign: TextAlign.right,
-                  inputFormatters: [FilteringTextInputFormatter.deny(RegExp(r'\s'))],
-                  onChanged: (_) => onChanged(),
-                  style: t.body.copyWith(color: c.textSecondary),
-                  decoration: const InputDecoration.collapsed(hintText: ''),
-                  onSubmitted: (_) => onDone(),
+      searchKey: widget.label,
+      child: InkWell(
+        onTap: _focus.requestFocus,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 52),
+          child: Padding(
+            padding: EdgeInsets.only(left: Gap.l, right: widget.trailing == null ? Gap.l : Gap.xs),
+            child: Row(
+              children: [
+                Text(widget.label, style: t.rowTitle),
+                const SizedBox(width: Gap.l),
+                Expanded(
+                  child: TextField(
+                    focusNode: _focus,
+                    controller: widget.controller,
+                    obscureText: widget.obscure,
+                    keyboardType: widget.keyboard,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    textAlign: TextAlign.right,
+                    inputFormatters: [FilteringTextInputFormatter.deny(RegExp(r'\s'))],
+                    onChanged: (_) => widget.onChanged(),
+                    style: t.body.copyWith(color: c.textPrimary),
+                    decoration: InputDecoration.collapsed(
+                      hintText: L10n.of(context).hallInput,
+                      hintStyle: t.body.copyWith(color: c.textTertiary),
+                    ),
+                    onSubmitted: (_) => widget.onDone(),
+                  ),
                 ),
-              ),
+                ?widget.trailing,
+              ],
             ),
-            ?trailing,
-          ],
+          ),
         ),
-      ),
       ),
     );
   }

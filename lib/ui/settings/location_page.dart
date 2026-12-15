@@ -64,6 +64,7 @@ class _LocationPageState extends ConsumerState<LocationPage> {
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
           SettingsGroup(
+            first: true,
             children: [
               SettingsTile(
                 title: l10n.locationPermission,

@@ -221,6 +221,7 @@ class _McpServerPageState extends ConsumerState<McpServerPage> {
         padding: const EdgeInsets.only(bottom: Gap.xl),
         children: [
           SettingsGroup(
+            first: true,
             footer: l10n.mcpConnectionNote,
             children: [
               SettingsInputRow(label: l10n.mcpName, controller: _name, onChanged: () {}, onDone: () => setState(_save)),

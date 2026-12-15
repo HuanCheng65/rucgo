@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../agent/authorization.dart';
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
@@ -42,6 +43,7 @@ class AuthorizationPage extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   SettingsGroup(
+                    first: true,
                     children: [
                       for (final mode in AuthMode.values)
                         SettingsChoiceTile(
@@ -52,8 +54,9 @@ class AuthorizationPage extends ConsumerWidget {
                         ),
                     ],
                   ),
-                  if (s.mode == AuthMode.auto)
-                    SettingsGroup(
+                  RucExpand(
+                    open: s.mode == AuthMode.auto,
+                    builder: (_) => SettingsGroup(
                       label: l10n.authAutoGroup,
                       children: [
                         SettingsTile(
@@ -64,8 +67,10 @@ class AuthorizationPage extends ConsumerWidget {
                         ),
                       ],
                     ),
-                  if (s.mode != AuthMode.all)
-                    SettingsGroup(
+                  ),
+                  RucExpand(
+                    open: s.mode != AuthMode.all,
+                    builder: (_) => SettingsGroup(
                       label: l10n.authAlwaysGroup,
                       footer: l10n.authAlwaysNote,
                       children: [
@@ -86,6 +91,7 @@ class AuthorizationPage extends ConsumerWidget {
                           ),
                       ],
                     ),
+                  ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.xl, pageInset + Gap.xs, 0),
                     child: Text(l10n.authNever, style: t.rowMeta.copyWith(color: c.textTertiary)),
@@ -150,10 +156,9 @@ class _RemoveButton extends StatelessWidget {
   final VoidCallback onPressed;
 
   @override
-  Widget build(BuildContext context) => TextButton(
-        style: TextButton.styleFrom(foregroundColor: context.colors.brand, shape: rucShape(Radii.inner)),
+  Widget build(BuildContext context) => RucTextButton(
+        label: L10n.of(context).authRemove,
         onPressed: onPressed,
-        child: Text(L10n.of(context).authRemove),
       );
 }
 

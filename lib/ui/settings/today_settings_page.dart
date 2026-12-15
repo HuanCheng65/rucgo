@@ -50,6 +50,7 @@ class TodaySettingsPage extends ConsumerWidget {
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
           SettingsGroup(
+            first: true,
             label: l10n.todaySetNow,
             footer: l10n.todaySetNowFooter,
             children: [
@@ -94,7 +95,7 @@ class TodaySettingsPage extends ConsumerWidget {
               SettingsSwitchTile(title: l10n.todaySetHabit, value: settings.habit, onChanged: notifier.setHabit),
               SettingsTile(
                 title: l10n.todaySetClearUsage,
-                trailing: const SizedBox.shrink(),
+                destructive: true,
                 onTap: () => _clearUsage(context, ref),
               ),
             ],
@@ -135,6 +136,7 @@ class NowKindsPage extends ConsumerWidget {
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
           SettingsGroup(
+            first: true,
             footer: l10n.todaySetNowContentFooter,
             children: [
               for (final kind in NowKind.values)
@@ -174,6 +176,7 @@ class SuggestionLevelsPage extends ConsumerWidget {
         children: [
           for (final (i, (group, kinds)) in _groups.indexed)
             SettingsGroup(
+              first: i == 0,
               label: group.label(l10n),
               footer: i == _groups.length - 1 ? l10n.todaySetSuggestFooterLevels : null,
               children: [
@@ -194,6 +197,7 @@ class SuggestionLevelsPage extends ConsumerWidget {
                     triggerBuilder: (context, toggle) => SettingsTile(
                       title: suggestionKindName(l10n, kind),
                       value: suggestLevelName(l10n, settings.level(kind)),
+                      popup: true,
                       onTap: toggle,
                     ),
                   ),
@@ -234,6 +238,7 @@ class CampusPage extends ConsumerWidget {
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
           SettingsGroup(
+            first: true,
             footer: l10n.todaySetCampusFooter,
             children: [
               for (final c in Campus.values)

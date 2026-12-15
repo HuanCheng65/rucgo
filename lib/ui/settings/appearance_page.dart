@@ -24,6 +24,7 @@ class AppearancePage extends ConsumerWidget {
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
           SettingsGroup(
+            first: true,
             footer: l10n.settingsFollowSystemFooter,
             children: [
               for (final mode in ThemeMode.values)

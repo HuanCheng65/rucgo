@@ -3,8 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../background/refresh.dart' show planTaskNoticeBatch;
-import '../../design/components.dart';
 import '../../design/menu.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -114,17 +114,22 @@ class RemindersPage extends ConsumerWidget {
         title: l10n.reminderSettingsTitle,
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
-          if (!allowed)
-            _NotificationsOffBanner(
+          RucExpand(
+            open: !allowed,
+            builder: (_) => _NotificationsOffBanner(
                 asked: ref.read(reminderSchedulerProvider).settings.permissionAsked),
-          SettingsGroup(children: [
-            SettingsSwitchTile(
-              title: l10n.reminderQuietInClass,
-              subtitle: l10n.reminderQuietInClassNote,
-              value: choices.quietInClass,
-              onChanged: toggleQuiet,
-            ),
-          ]),
+          ),
+          SettingsGroup(
+            first: true,
+            children: [
+              SettingsSwitchTile(
+                title: l10n.reminderQuietInClass,
+                subtitle: l10n.reminderQuietInClassNote,
+                value: choices.quietInClass,
+                onChanged: toggleQuiet,
+              ),
+            ],
+          ),
           SettingsGroup(
             label: l10n.reminderTimedLabel,
             children: [
@@ -147,22 +152,16 @@ class RemindersPage extends ConsumerWidget {
           SettingsGroup(
             children: [
               if (graduate)
-                SettingsTile(
+                SettingsSwitchTile(
                   title: l10n.reminderGrades,
                   subtitle: l10n.reminderGradesNote,
-                  onTap: () => toggle(ReminderKind.grades, !choices.on[ReminderKind.grades]!),
-                  trailing: RucSwitch(
-                    value: choices.on[ReminderKind.grades]!,
-                    onChanged: (v) => toggle(ReminderKind.grades, v),
-                  ),
+                  value: choices.on[ReminderKind.grades]!,
+                  onChanged: (v) => toggle(ReminderKind.grades, v),
                 ),
-              SettingsTile(
+              SettingsSwitchTile(
                 title: l10n.reminderApplications,
-                onTap: () => toggle(ReminderKind.applications, !choices.on[ReminderKind.applications]!),
-                trailing: RucSwitch(
-                  value: choices.on[ReminderKind.applications]!,
-                  onChanged: (v) => toggle(ReminderKind.applications, v),
-                ),
+                value: choices.on[ReminderKind.applications]!,
+                onChanged: (v) => toggle(ReminderKind.applications, v),
               ),
               SettingsSwitchTile(
                 title: l10n.reminderTasks,
@@ -222,12 +221,16 @@ class _LeadMenu extends StatelessWidget {
             opacity: enabled ? 1 : 0.4,
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 44),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(reminderLeadText(l10n, value), style: t.rowMeta.copyWith(color: c.textSecondary)),
-                  Icon(Icons.unfold_more_rounded, size: 18, color: c.textTertiary),
-                ],
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: Gap.s),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(reminderLeadText(l10n, value), style: t.rowMeta.copyWith(color: c.textSecondary)),
+                    const SizedBox(width: 2),
+                    Icon(Icons.unfold_more_rounded, size: 18, color: c.textTertiary),
+                  ],
+                ),
               ),
             ),
           ),
@@ -267,45 +270,22 @@ class _NotificationsOffBannerState extends ConsumerState<_NotificationsOffBanner
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
-    final c = context.colors;
-    final t = context.type;
     final scheduler = ref.read(reminderSchedulerProvider);
     final asked = widget.asked;
-    return Container(
-      margin: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, 0),
-      padding: const EdgeInsets.all(Gap.l),
-      decoration: ShapeDecoration(color: c.surface, shape: rucShape(Radii.card)),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.notifications_off_outlined, color: c.textPrimary),
-          const SizedBox(width: Gap.m),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(l10n.reminderPermissionOffTitle, style: t.rowTitle),
-                const SizedBox(height: Gap.xs),
-                Text(l10n.reminderPermissionOffBody,
-                    style: t.rowMeta.copyWith(color: c.textSecondary)),
-                const SizedBox(height: Gap.s),
-                RucTextButton(
-                  label: asked ? l10n.reminderOpenSystemSettings : l10n.reminderAllowNotifications,
-                  onPressed: () async {
-                    if (asked) {
-                      await scheduler.port.openSettings();
-                    } else {
-                      await scheduler.settings.setPermissionAsked();
-                      await scheduler.port.request();
-                    }
-                    ref.invalidate(notificationsAllowedProvider);
-                  },
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+    return SettingsBanner(
+      icon: Icons.notifications_off_rounded,
+      title: l10n.reminderPermissionOffTitle,
+      body: l10n.reminderPermissionOffBody,
+      actionLabel: asked ? l10n.reminderOpenSystemSettings : l10n.reminderAllowNotifications,
+      onAction: () async {
+        if (asked) {
+          await scheduler.port.openSettings();
+        } else {
+          await scheduler.settings.setPermissionAsked();
+          await scheduler.port.request();
+        }
+        ref.invalidate(notificationsAllowedProvider);
+      },
     );
   }
 }

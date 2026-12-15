@@ -55,6 +55,7 @@ class _CalendarSyncPageState extends ConsumerState<CalendarSyncPage> {
         children: [
           RucExpand(open: sync.accessDenied, builder: (_) => const _AccessOffBanner()),
           SettingsGroup(
+            first: true,
             footer: l10n.calendarSyncFooter,
             children: [
               SettingsSwitchTile(
@@ -162,34 +163,15 @@ class _AccessOffBanner extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = L10n.of(context);
-    final c = context.colors;
-    final t = context.type;
     final port = ref.read(calendarEngineProvider).port;
-    return Container(
-      margin: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, 0),
-      padding: const EdgeInsets.all(Gap.l),
-      decoration: ShapeDecoration(color: c.surface, shape: rucShape(Radii.card)),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.event_busy_outlined, color: c.textPrimary),
-          const SizedBox(width: Gap.m),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(l10n.calendarPermissionOffTitle, style: t.rowTitle),
-                const SizedBox(height: Gap.xs),
-                Text(l10n.calendarPermissionOffBody, style: t.rowMeta.copyWith(color: c.textSecondary)),
-                const SizedBox(height: Gap.s),
-                // 走到这里时系统的授权框已经弹过（打开开关那一下），安卓不会再弹，
-                // 只能去系统设置里开。
-                RucTextButton(label: l10n.reminderOpenSystemSettings, onPressed: port.openSettings),
-              ],
-            ),
-          ),
-        ],
-      ),
+    return SettingsBanner(
+      icon: Icons.event_busy_rounded,
+      title: l10n.calendarPermissionOffTitle,
+      body: l10n.calendarPermissionOffBody,
+      // 走到这里时系统的授权框已经弹过（打开开关那一下），安卓不会再弹，
+      // 只能去系统设置里开。
+      actionLabel: l10n.reminderOpenSystemSettings,
+      onAction: port.openSettings,
     );
   }
 }

@@ -54,6 +54,7 @@ class AboutPage extends ConsumerWidget {
         large: false,
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
+          const SizedBox(height: Gap.l),
           Center(
             child: ClipRSuperellipse(
               borderRadius: BorderRadius.circular(Radii.card),
@@ -71,8 +72,9 @@ class AboutPage extends ConsumerWidget {
               ),
             ),
           ),
-          const SizedBox(height: Gap.l),
+          const SizedBox(height: Gap.xl),
           SettingsGroup(
+            first: true,
             children: [
               const _UpdateRow(),
               if (notes.isNotEmpty && info != null)

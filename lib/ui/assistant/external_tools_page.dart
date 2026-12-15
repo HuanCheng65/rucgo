@@ -26,6 +26,7 @@ class ExternalToolsPage extends ConsumerWidget {
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
           SettingsGroup(
+            first: true,
             footer: l10n.externalToolsNote,
             children: [
               SettingsTile(

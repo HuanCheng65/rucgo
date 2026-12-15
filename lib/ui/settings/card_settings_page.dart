@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../design/components.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
@@ -67,8 +66,9 @@ class CardSettingsPage extends ConsumerWidget {
         title: l10n.settingsCard,
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
-          if (!available) const _NoLockBanner(),
+          RucExpand(open: !available, builder: (_) => const _NoLockBanner()),
           SettingsGroup(
+            first: true,
             label: l10n.securityGuardLabel,
             footer: l10n.securityGuardFooter,
             children: [
@@ -138,36 +138,12 @@ class _NoLockBannerState extends ConsumerState<_NoLockBanner> {
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
-    final c = context.colors;
-    final t = context.type;
-    return Container(
-      margin: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, 0),
-      padding: const EdgeInsets.all(Gap.l),
-      decoration: ShapeDecoration(color: c.surface, shape: rucShape(Radii.card)),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.lock_outline_rounded, color: c.textPrimary),
-          const SizedBox(width: Gap.m),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(l10n.securityNoLockTitle, style: t.rowTitle),
-                const SizedBox(height: Gap.xs),
-                Text(l10n.securityNoLockBody,
-                    style: t.rowMeta.copyWith(color: c.textSecondary)),
-                const SizedBox(height: Gap.s),
-                RucTextButton(
-                  label: l10n.securityOpenSystemSettings,
-                  onPressed: () =>
-                      _system.invokeMethod<void>('openSecuritySettings'),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+    return SettingsBanner(
+      icon: Icons.lock_outline_rounded,
+      title: l10n.securityNoLockTitle,
+      body: l10n.securityNoLockBody,
+      actionLabel: l10n.securityOpenSystemSettings,
+      onAction: () => _system.invokeMethod<void>('openSecuritySettings'),
     );
   }
 }

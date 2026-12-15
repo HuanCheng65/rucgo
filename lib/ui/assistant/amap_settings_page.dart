@@ -175,6 +175,7 @@ class _AmapSettingsPageState extends ConsumerState<AmapSettingsPage> {
             children: [
               SettingsTile(
                 title: l10n.amapOpenConsole,
+                external: true,
                 onTap: () => launchUrl(_console, mode: LaunchMode.externalApplication),
               ),
             ],

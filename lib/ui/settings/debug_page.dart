@@ -43,6 +43,7 @@ class DebugPage extends ConsumerWidget {
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
           SettingsGroup(
+            first: true,
             footer: l10n.developerModeFooter,
             children: [
               SettingsSwitchTile(
@@ -137,6 +138,7 @@ class FrameTimingsPage extends ConsumerWidget {
           padding: const EdgeInsets.only(bottom: Gap.xxl),
           children: [
             SettingsGroup(
+              first: true,
               footer: l10n.debugFramesFooter,
               children: [
                 SettingsSwitchTile(

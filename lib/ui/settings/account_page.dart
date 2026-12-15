@@ -74,24 +74,26 @@ class AccountCard extends ConsumerWidget {
         child: InkWell(
           onTap: () => AccountPage.open(context),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.m + 2),
+            padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.m),
             child: Row(
               children: [
                 const ProfileAvatar(size: 56),
-                const SizedBox(width: Gap.m + 2),
+                const SizedBox(width: Gap.m),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(current?.name ?? '', style: t.barTitle),
-                      if (current != null)
+                      if (current != null) ...[
+                        const SizedBox(height: 2),
                         Text([current.category, current.orgName].join(' · '),
                             style: t.rowMeta.copyWith(color: c.textSecondary)),
+                      ],
                     ],
                   ),
                 ),
                 const SizedBox(width: Gap.s),
-                Icon(Icons.chevron_right_rounded, size: 22, color: c.textTertiary),
+                Icon(Icons.chevron_right_rounded, size: 20, color: c.textTertiary),
               ],
             ),
           ),
@@ -207,7 +209,7 @@ class _AccountPageState extends ConsumerState<AccountPage> {
             searchKey: l10n.meIdentities,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(
-                  pageInset + Gap.xs, Gap.xl, pageInset, Gap.s),
+                  pageInset + Gap.xs, Gap.xs, pageInset, Gap.s),
               child: Text(l10n.meIdentities, style: t.label),
             ),
           ),
@@ -283,46 +285,27 @@ class _LoginRow extends ConsumerWidget {
     final signedIn = state.value == true;
     final expired = state.error is SessionExpired || state.value == false;
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.s, Gap.s),
-      child: SizedBox(
-        height: 36,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 52),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(Gap.l, Gap.s, expired ? Gap.xs : Gap.l, Gap.s),
         child: Row(
           children: [
             Expanded(child: Text(title, style: t.rowTitle)),
             if (signedIn)
-              Row(
-                children: [
-                  Container(
-                    width: 7,
-                    height: 7,
-                    decoration:
-                        BoxDecoration(color: c.positive, shape: BoxShape.circle),
-                  ),
-                  const SizedBox(width: Gap.xs + 2),
-                  Text(l10n.meSignedIn,
-                      style: t.rowMeta.copyWith(color: c.textSecondary)),
-                  const SizedBox(width: Gap.m),
-                ],
-              )
+              RucStatusTag(label: l10n.meSignedIn, tone: c.positive)
             else if (expired)
               RucTextButton(
                 label: l10n.actionLogin,
                 onPressed: () => signIn(context, ref, system),
               )
             else if (state.hasError)
-              Padding(
-                padding: const EdgeInsets.only(right: Gap.m),
-                child: Icon(Icons.error_outline_rounded,
-                    size: 20, color: c.textSecondary),
-              )
+              Icon(Icons.error_outline_rounded, size: 20, color: c.textSecondary)
             else
-              const Padding(
-                padding: EdgeInsets.only(right: Gap.m),
-                child: SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2)),
+              const SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(strokeWidth: 2),
               ),
           ],
         ),

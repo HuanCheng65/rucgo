@@ -13,11 +13,15 @@ class SettingsGroup extends StatelessWidget {
     super.key,
     this.label,
     this.footer,
+    this.first = false,
     required this.children,
   });
 
   final String? label;
   final String? footer;
+
+  /// 页面顶部的第一组：紧跟在大标题下方，不再额外叠加顶部大间距。
+  final bool first;
   final List<Widget> children;
 
   @override
@@ -29,11 +33,11 @@ class SettingsGroup extends StatelessWidget {
       children: [
         if (label case final label?)
           Padding(
-            padding: const EdgeInsets.fromLTRB(
-                pageInset + Gap.xs, Gap.xl, pageInset, Gap.s),
+            padding: EdgeInsets.fromLTRB(
+                pageInset + Gap.xs, first ? 0 : Gap.xl, pageInset, Gap.s),
             child: Text(label, style: t.label),
           )
-        else
+        else if (!first)
           const SizedBox(height: Gap.l),
         for (final (i, row) in children.indexed)
           RucGroupedItem(
@@ -49,6 +53,64 @@ class SettingsGroup extends StatelessWidget {
                 style: t.rowMeta.copyWith(color: c.textTertiary)),
           ),
       ],
+    );
+  }
+}
+
+/// 设置二级页顶部的权限／状态提示卡（通知未开、日历无权限、设备未设锁屏等）。
+///
+/// 统一布局：图标与正文对齐，底部动作按钮与正文左边缘对齐，不再错位。
+class SettingsBanner extends StatelessWidget {
+  const SettingsBanner({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.body,
+    required this.actionLabel,
+    required this.onAction,
+  });
+
+  final IconData icon;
+  final String title;
+  final String body;
+  final String actionLabel;
+  final VoidCallback onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.l),
+      padding: const EdgeInsets.all(Gap.l),
+      decoration: ShapeDecoration(color: c.surface, shape: rucShape(Radii.card)),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(color: c.surfaceMuted, shape: BoxShape.circle),
+            child: Icon(icon, size: 20, color: c.textPrimary),
+          ),
+          const SizedBox(width: Gap.m),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: t.rowTitle),
+                const SizedBox(height: Gap.xs),
+                Text(body, style: t.rowMeta.copyWith(color: c.textSecondary)),
+                const SizedBox(height: Gap.xs),
+                Transform.translate(
+                  offset: const Offset(-Gap.m, 0),
+                  child: RucTextButton(label: actionLabel, onPressed: onAction),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -195,6 +257,9 @@ class SettingsTile extends StatelessWidget {
     this.trailing,
     this.onTap,
     this.enabled = true,
+    this.destructive = false,
+    this.external = false,
+    this.popup = false,
     this.searchKey,
   });
 
@@ -215,19 +280,37 @@ class SettingsTile extends StatelessWidget {
   /// false 时整行变灰、点不了，取值照样显示：它取决于上面的开关，开关关着时没有作用。
   final bool enabled;
 
+  /// 破坏性或清除类操作：标题用人大红，不画箭头，一眼看得出是可点动作。
+  final bool destructive;
+
+  /// 点开外部网页／系统应用：行尾画 ↗ 而非 ›。
+  final bool external;
+
+  /// 点开当前页的弹出菜单（如档位选择）：行尾画 ↕ 而非 ›。
+  final bool popup;
+
   @override
   Widget build(BuildContext context) => _Row(
         onTap: enabled ? onTap : null,
         title: title,
+        titleColor: destructive ? context.colors.brand : null,
         searchKey: searchKey,
         // 只有名称与取值的一行：名称都短，取值长了（模型名）也让它尽量写全。
         compactTitle: value != null && subtitle == null && trailing == null,
         subtitle: subtitle,
         enabled: enabled,
         trailing: trailing ??
-            (onTap == null
+            (onTap == null || destructive
                 ? null
-                : _ValueChevron(value: value, fill: value != null && subtitle == null)),
+                : _ValueChevron(
+                    value: value,
+                    fill: value != null && subtitle == null,
+                    icon: external
+                        ? Icons.north_east_rounded
+                        : popup
+                            ? Icons.unfold_more_rounded
+                            : Icons.chevron_right_rounded,
+                  )),
       );
 }
 
@@ -325,19 +408,28 @@ class RucSwitch extends StatelessWidget {
       inactiveTrackColor: c.border,
       inactiveThumbColor: c.surface,
       trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
-      thumbIcon: const WidgetStatePropertyAll(null),
+      // 固定滑块直径：避免 Material 3 默认在关闭态把滑块缩成小圆点，与全应用规整几何一致。
+      thumbIcon: const WidgetStatePropertyAll(
+        Icon(Icons.circle, size: 0, color: Colors.transparent),
+      ),
     );
   }
 }
 
 class _ValueChevron extends StatelessWidget {
-  const _ValueChevron({this.value, this.dot = false, this.fill = false});
+  const _ValueChevron({
+    this.value,
+    this.dot = false,
+    this.fill = false,
+    this.icon = Icons.chevron_right_rounded,
+  });
 
   final String? value;
   final bool dot;
 
   /// 放在占满其余宽度的地方（类别行）：取值能用多少用多少，不另设上限。
   final bool fill;
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
@@ -361,8 +453,8 @@ class _ValueChevron extends StatelessWidget {
                   style: context.type.rowMeta.copyWith(color: c.textSecondary)),
             ),
           ),
-        const SizedBox(width: 2),
-        Icon(Icons.chevron_right_rounded, size: 22, color: c.textTertiary),
+        const SizedBox(width: Gap.xs),
+        Icon(icon, size: icon == Icons.chevron_right_rounded ? 20 : 18, color: c.textTertiary),
       ],
     );
   }
@@ -371,6 +463,7 @@ class _ValueChevron extends StatelessWidget {
 class _Row extends StatelessWidget {
   const _Row({
     required this.title,
+    this.titleColor,
     this.subtitle,
     this.leading,
     this.trailing,
@@ -381,6 +474,7 @@ class _Row extends StatelessWidget {
   });
 
   final String title;
+  final Color? titleColor;
   final String? subtitle;
   final String? searchKey;
 
@@ -396,6 +490,7 @@ class _Row extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.type;
     final c = context.colors;
+    final titleStyle = titleColor == null ? t.rowTitle : t.rowTitle.copyWith(color: titleColor);
     return SettingsHighlight(
       searchKey: searchKey ?? title,
       child: Opacity(
@@ -403,20 +498,20 @@ class _Row extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 56),
+            constraints: const BoxConstraints(minHeight: 52),
             child: Padding(
               padding: const EdgeInsets.symmetric(
-                  horizontal: Gap.l, vertical: Gap.s + 2),
+                  horizontal: Gap.l, vertical: Gap.s),
               child: Row(
                 children: [
                   if (leading case final leading?) ...[
                     leading,
-                    const SizedBox(width: Gap.m + 2),
+                    const SizedBox(width: Gap.m),
                   ],
                   if (compactTitle)
                     ConstrainedBox(
                       constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.5),
-                      child: Text(title, style: t.rowTitle),
+                      child: Text(title, style: titleStyle),
                     )
                   else
                     Expanded(
@@ -424,7 +519,7 @@ class _Row extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(title, style: t.rowTitle),
+                          Text(title, style: titleStyle),
                           if (subtitle case final subtitle?)
                             Padding(
                               padding: const EdgeInsets.only(top: 2),
