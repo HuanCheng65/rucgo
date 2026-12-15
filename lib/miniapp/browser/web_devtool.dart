@@ -3,6 +3,9 @@
 ///
 /// 用来看学校系统、外部网站的页面长什么样、发了哪些请求，再照着写 fetch。浏览器第一次
 /// rucgo web open 时开，这一轮做完就关（[close]）。只有一页，没有标签页。
+///
+/// 制作页看它：开着没有、在哪个网址（[at]）、每条命令做完时的样子（[thumb]）、实时画面
+/// （[live]）。用户点开面板（[openPanel]）时命令先等着，收起再接着做。
 library;
 
 import 'dart:async';
@@ -16,7 +19,7 @@ import 'cdp.dart';
 import 'web_host.dart';
 import 'web_page.dart';
 
-class WebDevtool {
+class WebDevtool extends ChangeNotifier {
   WebDevtool({WebHost Function()? host, this.connect = attachSelf, this.quiet = const Duration(milliseconds: 600)})
       : _makeHost = host ?? PlatformWebHost.new;
 
@@ -34,6 +37,56 @@ class WebDevtool {
 
   bool get isOpen => _page != null;
 
+  /// 现在这一页的网址与标题；没开时为空。每条命令做完时更新。
+  ({String url, String title})? at;
+
+  /// 上一条命令做完时这一页的样子（小图，JPEG）。
+  Uint8List? thumb;
+
+  /// 用户开着面板时不为空，收起时完成。
+  Completer<void>? _panel;
+
+  /// 用户在面板里动过这一页：下一条命令先告诉模型。
+  bool _touched = false;
+
+  bool get panelOpen => _panel != null;
+
+  /// 用户点开了面板（WebView 挪到面板里，用户可以自己点、自己填）。模型的命令等到收起。
+  void openPanel() {
+    _panel ??= Completer<void>();
+    _changed();
+  }
+
+  /// 面板收起了。
+  void closePanel() {
+    final p = _panel;
+    if (p == null) return;
+    _panel = null;
+    _touched = true;
+    p.complete();
+    _changed();
+  }
+
+  int _liveUsers = 0;
+  int? _texture;
+
+  /// 实时画面：要看的地方各开一次（[on] 为真）、各关一次。有人看时虚拟屏幕画进纹理，
+  /// 返回纹理编号。
+  Future<int?> live(bool on) async {
+    final host = _host;
+    if (on) {
+      _liveUsers++;
+      if (_liveUsers == 1 || _texture == null) _texture = await host?.live(true);
+      return _texture;
+    }
+    if (_liveUsers > 0) _liveUsers--;
+    if (_liveUsers == 0) {
+      _texture = null;
+      await host?.live(false);
+    }
+    return null;
+  }
+
   /// 截好还没交出去的图：bash 的结果拿走附给模型。
   final _shots = <Uint8List>[];
 
@@ -47,6 +100,38 @@ class WebDevtool {
   static const afterLines = 150;
 
   Future<DevReply> run(String op, List<String> args) async {
+    // 用户开着面板：等收起再做，免得和用户抢着点。
+    for (var p = _panel; p != null; p = _panel) {
+      await p.future;
+    }
+    final reply = await _run(op, args);
+    if (!_touched) {
+      await _look();
+      return reply;
+    }
+    _touched = false;
+    final where = at;
+    await _look();
+    final now = at;
+    if (now == null) return reply;
+    final moved = where == null || where.url != now.url ? '，现在在 ${now.url}' : '';
+    return (ok: reply.ok, text: '（用户刚在面板里动过这一页$moved。）\n${reply.text}');
+  }
+
+  /// 记下现在在哪、长什么样，制作页的卡片用。
+  Future<void> _look() async {
+    final page = _page;
+    if (page == null || page.closed) return;
+    try {
+      at = await page.where();
+      thumb = await _host?.shot(maxWidth: 480, quality: 60) ?? thumb;
+    } on Object {
+      // 只是给界面看的，取不到就算了。
+    }
+    _changed();
+  }
+
+  Future<DevReply> _run(String op, List<String> args) async {
     try {
       if (op == 'open') return await _open(args);
       final page = _page;
@@ -85,6 +170,8 @@ class WebDevtool {
       _gone = why == 'crash' ? '崩了' : '被系统关掉了';
       final p = _page;
       _page = null;
+      at = null;
+      _changed();
       unawaited(p?.close());
     });
     final marker = _marker = 'rucgo-web-${Random().nextInt(1 << 32).toRadixString(16)}';
@@ -97,11 +184,22 @@ class WebDevtool {
     }
   }
 
+  bool _disposed = false;
+
+  void _changed() {
+    if (!_disposed) notifyListeners();
+  }
+
   /// 不再用了（制作结束）：关掉浏览器，也不再听它崩没崩。
-  Future<void> dispose() async {
-    await _goneSub?.cancel();
+  @override
+  void dispose() {
+    _disposed = true;
+    unawaited(_goneSub?.cancel());
     _goneSub = null;
-    await close();
+    unawaited(close());
+    _panel?.complete();
+    _panel = null;
+    super.dispose();
   }
 
   /// 关掉浏览器（这一轮做完时）。
@@ -111,6 +209,12 @@ class WebDevtool {
     if (p != null) await p.close();
     if (p != null || _marker != null) await _host?.stop();
     _marker = null;
+    _texture = null;
+    _liveUsers = 0;
+    if (at != null || p != null) {
+      at = null;
+      _changed();
+    }
   }
 
   Future<DevReply> _open(List<String> args) async {

@@ -26,6 +26,14 @@ class _Host implements WebHost {
 
   @override
   Future<void> stop() async => stops++;
+
+  final lives = <bool>[];
+
+  @override
+  Future<int?> live(bool on) async {
+    lives.add(on);
+    return on ? 7 : null;
+  }
 }
 
 /// 一个假的页面：打开地址时发出页面和一个 XHR 的网络事件，点「登录」弹确认框。
@@ -328,5 +336,43 @@ void main() {
   test('请求体里的密码一类的值不显示', () {
     expect(WebDevtool.maskSecrets('user=a&password=x&yhmm=y&mm=z&comment=mm'), 'user=a&password=（不显示）&yhmm=（不显示）&mm=（不显示）&comment=mm');
     expect(WebDevtool.maskSecrets('{"username":"a","passWord":"x\\"y","n":1}'), '{"username":"a","passWord":"（不显示）","n":1}');
+  });
+
+  test('制作页看的：每条命令后记下网址和截图；实时画面按人数开关', () async {
+    var changes = 0;
+    web.addListener(() => changes++);
+    await web.run('open', ['https://jw.ruc.edu.cn/home']);
+    expect(web.at?.url, 'https://jw.ruc.edu.cn/home');
+    expect(web.thumb, isNotNull);
+    expect(changes, greaterThan(0));
+
+    expect(await web.live(true), 7);
+    expect(await web.live(true), 7);
+    await web.live(false);
+    expect(host.lives, [true]);
+    await web.live(false);
+    expect(host.lives, [true, false]);
+
+    await web.close();
+    expect(web.at, isNull);
+  });
+
+  test('面板开着时命令等着；收起后告诉模型用户动过这一页', () async {
+    await web.run('open', ['https://jw.ruc.edu.cn/home']);
+    web.openPanel();
+    expect(web.panelOpen, isTrue);
+    var done = false;
+    final pending = web.run('snapshot', []).then((r) {
+      done = true;
+      return r;
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(done, isFalse);
+    page.url = 'https://jw.ruc.edu.cn/after-login';
+    web.closePanel();
+    final r = await pending;
+    expect(r.text, startsWith('（用户刚在面板里动过这一页，现在在 https://jw.ruc.edu.cn/after-login。）'));
+    // 只说一次。
+    expect((await web.run('snapshot', [])).text, isNot(contains('用户刚在面板里')));
   });
 }

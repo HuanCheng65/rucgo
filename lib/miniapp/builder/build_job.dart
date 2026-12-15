@@ -31,6 +31,10 @@ import 'tools.dart';
 /// 对话里的一项。
 sealed class BuildItem {}
 
+/// 这次调用是不是浏览器命令（bash 跑 rucgo web …）。
+bool isWebCommand(String tool, Map<String, Object?> args) =>
+    tool == BuildTools.bashName && (args['command'] as String? ?? '').trimLeft().startsWith('rucgo web');
+
 /// 用户说的话。
 class BuildSaid extends BuildItem {
   BuildSaid(this.text, [this.pictures = const []]);
@@ -47,11 +51,17 @@ class BuildReply extends BuildItem {
 
 /// 一次工具调用。
 class BuildStep extends BuildItem {
-  BuildStep(this.id, this.tool, this.title);
+  BuildStep(this.id, this.tool, this.title, {this.web = false});
   final String id;
   final String tool;
   final String title;
   BuildToolResult? result;
+
+  /// 是浏览器命令（rucgo web）：对话里画成网页卡片。
+  final bool web;
+
+  /// 浏览器命令做完时网页的样子；最新那张卡片显示实时画面，之前的显示它。
+  Uint8List? thumb;
 
   bool get isCheck => title == '检查并试画首页';
 }
@@ -92,7 +102,10 @@ enum BuildPhase {
 }
 
 class BuildJob extends ChangeNotifier {
-  BuildJob._(this._jobs, this.projectName, this.project, {this.hint});
+  BuildJob._(this._jobs, this.projectName, this.project, {this.hint}) {
+    // 浏览器开关、换页：对话里的网页卡片跟着变。
+    web.addListener(notifyListeners);
+  }
 
   final BuildJobs _jobs;
 
@@ -216,13 +229,14 @@ class BuildJob extends ChangeNotifier {
             reply = null;
             if (items.lastOrNull case BuildNote(:final retry) when retry) items.removeLast();
             items.add(BuildNote('连接中断，${delay.inSeconds} 秒后第 $attempt 次重试', retry: true));
-          case BuildStepStarted(:final id, :final tool, :final title):
+          case BuildStepStarted(:final id, :final tool, :final title, :final args):
             if (items.lastOrNull case BuildNote(:final retry) when retry) items.removeLast();
             reply = null;
-            items.add(BuildStep(id, tool, title));
+            items.add(BuildStep(id, tool, title, web: isWebCommand(tool, args)));
           case BuildStepFinished(:final id, :final result):
             // 检查通过时预览已经换成新的一版（rucgo check 自己换，见 MiniStudio）。
-            items.whereType<BuildStep>().lastWhere((s) => s.id == id).result = result;
+            final step = items.whereType<BuildStep>().lastWhere((s) => s.id == id)..result = result;
+            if (step.web) step.thumb = web.thumb;
           case BuildTodos(:final items):
             todos = items;
           case BuildAsked():
@@ -404,7 +418,9 @@ class BuildJob extends ChangeNotifier {
   @override
   void dispose() {
     _stop?.complete();
-    unawaited(web.dispose());
+    web
+      ..removeListener(notifyListeners)
+      ..dispose();
     preview.dispose();
     _builder?.dispose();
     super.dispose();

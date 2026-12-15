@@ -246,6 +246,26 @@ class BuildSession {
     }
   }
 
+  /// 浏览器命令的那一行：打开哪个网站、点、填、看请求……
+  static String webStepTitle(String command) {
+    final words = command.split(RegExp(r'\s+'));
+    final op = words.length > 2 ? words[2] : '';
+    final arg = words.length > 3 ? words[3] : '';
+    return switch (op) {
+      'open' => '打开 ${Uri.tryParse(arg.contains('://') ? arg : 'https://$arg')?.host ?? arg}',
+      'back' => '网页后退',
+      'snapshot' => '看网页',
+      'click' => '在网页上点',
+      'fill' => '在网页上填',
+      'press' => '在网页上按键',
+      'source' => '看网页源码',
+      'eval' => '在网页上跑脚本',
+      'net' => '看网页的请求',
+      'shot' => '截网页的图',
+      _ => '用浏览器',
+    };
+  }
+
   /// 过程行上的一句话。
   static String stepTitle(String tool, Map<String, Object?>? a) {
     String s(String k) => switch (a?[k]) {
@@ -264,6 +284,7 @@ class BuildSession {
         final c when c.startsWith('rucgo ui') => '看预览',
         final c when c.startsWith('rucgo tap') || c.startsWith('rucgo set') || c.startsWith('rucgo back') => '在预览里操作',
         final c when c.startsWith('rucgo shot') => '截预览的图',
+        final c when c.startsWith('rucgo web') => webStepTitle(c),
         // 模型写了说明就显示说明：只取第一行，太长截断（过程行只有一行）。
         final c => switch (s('description').split('\n').first.trim()) {
             '' => '运行 ${c.length > 40 ? '${c.substring(0, 39)}…' : c}',

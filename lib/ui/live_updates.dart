@@ -17,6 +17,15 @@ import 'assistant/assistant_labels.dart';
 final liveChannelProvider = Provider<LiveChannel>((ref) => PlatformLive(), name: 'liveChannel');
 
 /// 一个制作此刻该是什么样子；没在跑也没在等回答时为空。
+/// 浏览器开着时在看的网站，通知里写一句，免得用户不知道它在后台开着网页。
+String? webHost(BuildJob job) {
+  if (!job.web.isOpen) return null;
+  final url = job.web.at?.url;
+  if (url == null) return null;
+  final host = Uri.tryParse(url)?.host ?? '';
+  return host.isEmpty ? null : host;
+}
+
 LiveNote? buildWorkingNote(BuildJob job, int key) {
   final target = OpenBuild(job.projectName);
   final todos = job.todos;
@@ -28,7 +37,11 @@ LiveNote? buildWorkingNote(BuildJob job, int key) {
     };
     final active = todos.where((t) => t.active).firstOrNull ?? todos.where((t) => !t.done).firstOrNull;
     final step = job.items.whereType<BuildStep>().lastOrNull;
-    final text = retry ?? active?.text ?? (step != null && step.result == null ? step.title : '正在制作');
+    final doing = retry ?? active?.text ?? (step != null && step.result == null ? step.title : '正在制作');
+    final text = switch (webHost(job)) {
+      final host? => '$doing · 在看 $host',
+      null => doing,
+    };
     return LiveNote(
       key: key,
       title: '正在制作「${job.name}」',

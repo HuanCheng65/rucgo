@@ -1,6 +1,7 @@
 package me.starrydream.rucgo
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Context
 import android.content.MutableContextWrapper
 import android.graphics.Bitmap
@@ -23,7 +24,12 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.StandardMessageCodec
+import io.flutter.plugin.platform.PlatformView
+import io.flutter.plugin.platform.PlatformViewFactory
+import io.flutter.view.TextureRegistry
 import java.io.ByteArrayOutputStream
+import java.lang.ref.WeakReference
 
 /**
  * 写应用时模型用的浏览器（lib/miniapp/browser/web_host.dart）。
@@ -31,6 +37,10 @@ import java.io.ByteArrayOutputStream
  * WebView 不放在 App 的界面里，放在 App 自己建的一块私有虚拟屏幕上：App 切到后台、
  * 用户去用别的 App 时它照样渲染、照样跑脚本。读页面、点、填都走 DevTools（CDP），
  * 所以这里只管建和拆、截图。调试开关只在浏览器开着时打开。
+ *
+ * 制作页对话里最新那张网页卡片显示实时画面：那时虚拟屏幕的画面改进 Flutter 纹理，
+ * 平时进一个收到就扔的 ImageReader。点开卡片是一个面板（原生视图），WebView 挪进
+ * 面板，用户可以在上面登录、过验证码；收起时挪回虚拟屏幕。
  */
 object WebHost {
     private var channel: MethodChannel? = null
@@ -41,9 +51,21 @@ object WebHost {
     private var windows: WindowManager? = null
     private var root: FrameLayout? = null
     private var web: WebView? = null
+    private var windowContext: Context? = null
 
-    fun register(context: Context, engine: FlutterEngine) {
-        val app = context.applicationContext
+    /** 实时画面用的纹理；第一次要实时画面时建，浏览器关掉时放掉。 */
+    private var textures: TextureRegistry? = null
+    private var producer: TextureRegistry.SurfaceProducer? = null
+    private var live = false
+    private var size = 0 to 0
+
+    /** 面板里 WebView 的底层上下文要用 Activity（输入法、弹窗都要它）。 */
+    private var activity: WeakReference<Activity>? = null
+
+    fun register(activity: Activity, engine: FlutterEngine) {
+        val app = activity.applicationContext
+        this.activity = WeakReference(activity)
+        textures = engine.renderer
         val ch = MethodChannel(engine.dartExecutor.binaryMessenger, "rucgo/web")
         channel = ch
         ch.setMethodCallHandler { call, result ->
@@ -60,6 +82,7 @@ object WebHost {
                         result.success(null)
                     }
                     "shot" -> result.success(shot(call.argument<Int>("maxWidth")!!, call.argument<Int>("quality")!!))
+                    "live" -> result.success(live(call.argument<Boolean>("on")!!))
                     "stop" -> {
                         stop()
                         result.success(null)
@@ -70,6 +93,9 @@ object WebHost {
                 result.error("failed", e.toString(), null)
             }
         }
+        engine.platformViewsController.registry.registerViewFactory(PANEL, object : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
+            override fun create(context: Context, viewId: Int, args: Any?): PlatformView = Panel(context)
+        })
     }
 
     /** 建虚拟屏幕、在上面开窗口、放 WebView，载入一页标题是 [marker] 的空页，好让 CDP 认出它。 */
@@ -80,6 +106,7 @@ object WebHost {
         // 虚拟屏幕总得有个地方出画面。截图不从这里取（页面不动时这里没有新帧），收到就扔。
         val t = HandlerThread("rucgo-web-sink").also { it.start() }
         thread = t
+        size = width to height
         val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
         reader.setOnImageAvailableListener({ r -> r.acquireLatestImage()?.close() }, Handler(t.looper))
         sink = reader
@@ -98,6 +125,7 @@ object WebHost {
         } else {
             displayContext
         }
+        windowContext = winContext
         val wm = winContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         windows = wm
         val box = FrameLayout(winContext)
@@ -149,6 +177,61 @@ object WebHost {
         view.loadUrl("data:text/html;charset=utf-8," + Uri.encode("<title>$marker</title>"))
     }
 
+    /**
+     * 实时画面开关：开时虚拟屏幕画到 Flutter 纹理上，返回纹理编号；关时画回收帧的那个。
+     * 浏览器没开时返回空。
+     */
+    private fun live(on: Boolean): Long? {
+        val vd = display ?: return null
+        live = on
+        if (!on) {
+            vd.surface = sink?.surface
+            return null
+        }
+        val p = producer ?: textures?.createSurfaceProducer(TextureRegistry.SurfaceLifecycle.manual)?.also { p ->
+            p.setSize(size.first, size.second)
+            p.setCallback(object : TextureRegistry.SurfaceProducer.Callback {
+                // 纹理的画布换了（极少见，手动生命周期下一般不会）：重新接上。
+                override fun onSurfaceAvailable() {
+                    if (live) display?.surface = producer?.surface
+                }
+
+                override fun onSurfaceCleanup() {
+                    display?.surface = sink?.surface
+                }
+            })
+            producer = p
+        } ?: return null
+        vd.surface = p.surface
+        return p.id()
+    }
+
+    /** 把 WebView 挪到 [parent] 里，底层上下文换成 [base]。 */
+    private fun moveTo(parent: ViewGroup, base: Context) {
+        val view = web ?: return
+        (view.parent as? ViewGroup)?.removeView(view)
+        (view.context as MutableContextWrapper).baseContext = base
+        parent.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    }
+
+    /** 面板：Flutter 里的原生视图。建出来时把 WebView 挪进来，撤掉时挪回虚拟屏幕。 */
+    private class Panel(context: Context) : PlatformView {
+        private val box = FrameLayout(context)
+
+        init {
+            val base = activity?.get() ?: context
+            moveTo(box, base)
+        }
+
+        override fun getView() = box
+
+        override fun dispose() {
+            val back = root ?: return
+            val ctx = windowContext ?: return
+            if (web?.parent === box) moveTo(back, ctx)
+        }
+    }
+
     /** 让 WebView 自己画到一张图上，缩到不宽于 [maxWidth]，存成 JPEG。 */
     private fun shot(maxWidth: Int, quality: Int): ByteArray? {
         val view = web ?: return null
@@ -175,6 +258,10 @@ object WebHost {
         root?.let { runCatching { windows?.removeView(it) } }
         root = null
         windows = null
+        windowContext = null
+        live = false
+        producer?.release()
+        producer = null
         display?.release()
         display = null
         val reader = sink
@@ -186,6 +273,8 @@ object WebHost {
         thread = null
         WebView.setWebContentsDebuggingEnabled(false)
     }
+
+    private const val PANEL = "rucgo/web_panel"
 
     private val WEB_SCHEMES = setOf("http", "https", "about", "data", "blob", "javascript")
 }

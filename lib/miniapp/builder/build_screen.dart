@@ -9,6 +9,8 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -24,6 +26,8 @@ import '../../design/tokens.dart';
 import '../../state/assistant.dart';
 import '../app_view.dart';
 import '../apps.dart';
+import '../browser/web_host.dart' show webPanelViewType;
+import '../browser/web_devtool.dart';
 import '../studio/devtool.dart' show MiniPreview;
 import 'app_look.dart';
 import 'build_job.dart';
@@ -293,7 +297,12 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
                 ),
               ),
               if (_previewTab && asked != null)
-                _AskCard(asked: asked, onPick: _send, onOther: _focus.requestFocus),
+                _AskCard(
+                  asked: asked,
+                  onPick: _send,
+                  onOther: _focus.requestFocus,
+                  onWeb: job.web.isOpen ? () => openWebPanel(context, job.web) : null,
+                ),
               if (job.todos.isNotEmpty && job.todos.any((x) => !x.done))
                 _TodoStrip(todos: job.todos, open: _todosOpen, onTap: () => setState(() => _todosOpen = !_todosOpen))
               else if (_previewTab && job.running)
@@ -322,6 +331,8 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
     final asked = job.asked;
     final last = job.items.lastOrNull;
     final thinking = job.running && (last is! BuildReply || last.text.isEmpty);
+    // 最新的那张网页卡片放实时画面，之前的放做完那一刻的截图。
+    final liveStep = job.items.whereType<BuildStep>().where((s) => s.web).lastOrNull;
     return ListView(
       controller: _scroll,
       padding: const EdgeInsets.fromLTRB(pageInset - 2, Gap.l, pageInset - 2, Gap.m),
@@ -342,6 +353,12 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
                 BuildNote(:final text, :final error) => Text(
                   text,
                   style: t.rowMeta.copyWith(color: error ? c.warning : c.textSecondary),
+                ),
+                final BuildStep s when s.web => _WebCard(
+                  key: ObjectKey(s),
+                  step: s,
+                  web: job.web,
+                  live: identical(s, liveStep) && job.web.isOpen,
                 ),
                 final BuildStep s => _StepLine(step: s),
               },
@@ -365,6 +382,7 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
             children: [
               for (final o in asked.options) _OptionChip(label: o, onTap: () => _send(o)),
               _OptionChip(label: '其他', outlined: true, onTap: _focus.requestFocus),
+              if (job.web.isOpen) _OptionChip(label: '打开网页', outlined: true, onTap: () => openWebPanel(context, job.web)),
             ],
           ),
         ],
@@ -827,6 +845,226 @@ class _StepLineState extends State<_StepLine> {
   }
 }
 
+/// 一条浏览器命令：一句话（点了看输出）和一张网页的图。最新的一张是实时画面，点图打开
+/// 面板自己操作；之前的是那条命令做完时的截图。
+class _WebCard extends StatefulWidget {
+  const _WebCard({super.key, required this.step, required this.web, required this.live});
+
+  final BuildStep step;
+  final WebDevtool web;
+  final bool live;
+
+  @override
+  State<_WebCard> createState() => _WebCardState();
+}
+
+class _WebCardState extends State<_WebCard> {
+  bool _open = false;
+  int? _texture;
+  bool _watching = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _watch(widget.live);
+  }
+
+  @override
+  void didUpdateWidget(_WebCard old) {
+    super.didUpdateWidget(old);
+    if (old.web != widget.web && _watching) {
+      _watching = false;
+      _texture = null;
+      unawaited(old.web.live(false));
+    }
+    _watch(widget.live);
+  }
+
+  @override
+  void dispose() {
+    _watch(false);
+    super.dispose();
+  }
+
+  void _watch(bool on) {
+    if (on == _watching) return;
+    _watching = on;
+    if (!on) {
+      _texture = null;
+      unawaited(widget.web.live(false));
+      return;
+    }
+    unawaited(
+      widget.web.live(true).then((id) {
+        if (mounted && _watching) setState(() => _texture = id);
+      }),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    final s = widget.step;
+    final r = s.result;
+    final failed = r != null && !r.ok;
+    final texture = widget.live ? _texture : null;
+    final thumb = s.thumb;
+    final screen = MediaQuery.sizeOf(context);
+    final Widget? picture = switch ((texture, thumb)) {
+      (final id?, _) => FittedBox(
+        fit: BoxFit.fitWidth,
+        alignment: Alignment.topCenter,
+        clipBehavior: Clip.hardEdge,
+        child: SizedBox(width: screen.width, height: screen.height, child: Texture(textureId: id)),
+      ),
+      (_, final bytes?) => Image.memory(
+        bytes,
+        fit: BoxFit.fitWidth,
+        alignment: Alignment.topCenter,
+        gaplessPlayback: true,
+      ),
+      _ => null,
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: r == null ? null : () => setState(() => _open = !_open),
+          child: Row(
+            spacing: Gap.s,
+            children: [
+              Icon(failed ? Icons.error_outline : Icons.language, size: 15, color: failed ? c.warning : c.textSecondary),
+              Flexible(
+                child: Text(
+                  s.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.rowMeta.copyWith(color: failed ? c.warning : c.textSecondary),
+                ),
+              ),
+            ],
+          ),
+        ),
+        RucExpand(
+          open: _open && r != null,
+          builder: (_) => Container(
+            margin: const EdgeInsets.only(top: Gap.s),
+            padding: const EdgeInsets.all(Gap.m),
+            width: double.infinity,
+            decoration: ShapeDecoration(color: c.surface, shape: rucShape(Radii.inner + 4)),
+            child: SelectableText(
+              r?.text.trimRight() ?? '',
+              style: TextStyle(fontFamily: 'monospace', fontSize: 12, height: 1.5, color: c.textSecondary),
+            ),
+          ),
+        ),
+        if (picture != null)
+          Padding(
+            padding: const EdgeInsets.only(top: Gap.s),
+            child: GestureDetector(
+              onTap: texture == null ? null : () => openWebPanel(context, widget.web),
+              child: Container(
+                height: 200,
+                width: double.infinity,
+                clipBehavior: Clip.antiAlias,
+                decoration: ShapeDecoration(
+                  color: c.surface,
+                  shape: rucShape(Radii.inner + 4).copyWith(side: BorderSide(color: c.border)),
+                ),
+                child: picture,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// 打开网页面板：浏览器挪到这一页上，用户自己点、自己填（登录、验证码）。开着时模型的
+/// 浏览器命令先等着。
+Future<void> openWebPanel(BuildContext context, WebDevtool web) =>
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _WebPanelPage(web: web)));
+
+class _WebPanelPage extends StatefulWidget {
+  const _WebPanelPage({required this.web});
+
+  final WebDevtool web;
+
+  @override
+  State<_WebPanelPage> createState() => _WebPanelPageState();
+}
+
+class _WebPanelPageState extends State<_WebPanelPage> {
+  bool _left = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.web
+      ..openPanel()
+      ..addListener(_changed);
+  }
+
+  void _changed() {
+    // 浏览器关了（这一轮做完了）：面板没东西可看，退出去。
+    if (!widget.web.isOpen && !_left) {
+      _left = true;
+      Navigator.of(context).maybePop();
+      return;
+    }
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    widget.web
+      ..removeListener(_changed)
+      ..closePanel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    final url = widget.web.at?.url;
+    final host = url == null ? '' : (Uri.tryParse(url)?.host ?? url);
+    return Scaffold(
+      backgroundColor: c.background,
+      body: RucSystemBars(
+        child: SafeArea(
+          bottom: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.s, Gap.s),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(host, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.rowTitle),
+                    ),
+                    TextButton(onPressed: () => Navigator.of(context).maybePop(), child: const Text('收起')),
+                  ],
+                ),
+              ),
+              if (widget.web.isOpen)
+                Expanded(
+                  child: AndroidView(
+                    viewType: webPanelViewType,
+                    gestureRecognizers: {Factory<EagerGestureRecognizer>(EagerGestureRecognizer.new)},
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _OptionChip extends StatelessWidget {
   const _OptionChip({required this.label, required this.onTap, this.outlined = false, this.muted = false});
 
@@ -915,11 +1153,14 @@ class _VersionCard extends StatelessWidget {
 
 /// 在预览上回答模型的问题：浮在输入条上方。
 class _AskCard extends StatelessWidget {
-  const _AskCard({required this.asked, required this.onPick, required this.onOther});
+  const _AskCard({required this.asked, required this.onPick, required this.onOther, this.onWeb});
 
   final BuildAsked asked;
   final ValueChanged<String> onPick;
   final VoidCallback onOther;
+
+  /// 浏览器开着：点了打开网页面板（比如让用户自己登录）。
+  final VoidCallback? onWeb;
 
   @override
   Widget build(BuildContext context) {
@@ -946,6 +1187,7 @@ class _AskCard extends StatelessWidget {
                 children: [
                   for (final o in asked.options) _OptionChip(label: o, muted: true, onTap: () => onPick(o)),
                   _OptionChip(label: '其他', outlined: true, onTap: onOther),
+                  if (onWeb case final open?) _OptionChip(label: '打开网页', outlined: true, onTap: open),
                 ],
               ),
             ],

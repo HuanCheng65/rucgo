@@ -18,9 +18,16 @@ abstract interface class WebHost {
 
   Future<void> stop();
 
+  /// 实时画面：开时虚拟屏幕画进一张 Flutter 纹理，返回它的编号；关时画回原处，为空。
+  /// 浏览器没开时为空。
+  Future<int?> live(bool on);
+
   /// 页面进程没了（崩了或被系统杀了），原生那边已经拆掉。
   Stream<String> get gone;
 }
+
+/// 面板（原生视图）的类型名：建出来时 WebView 挪进去，撤掉时挪回看不见的屏幕。
+const webPanelViewType = 'rucgo/web_panel';
 
 class PlatformWebHost implements WebHost {
   PlatformWebHost() {
@@ -57,4 +64,7 @@ class PlatformWebHost implements WebHost {
 
   @override
   Future<void> stop() => _channel.invokeMethod('stop');
+
+  @override
+  Future<int?> live(bool on) => _channel.invokeMethod<int>('live', {'on': on});
 }

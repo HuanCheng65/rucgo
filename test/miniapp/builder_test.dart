@@ -13,6 +13,7 @@ import 'package:rucgo/capabilities/general/notify.dart';
 import 'package:rucgo/capabilities/general/store.dart';
 import 'package:rucgo/capabilities/general/tile.dart';
 import 'package:rucgo/capabilities/registry.dart';
+import 'package:rucgo/miniapp/builder/build_job.dart' show isWebCommand;
 import 'package:rucgo/miniapp/builder/app_look.dart';
 import 'package:rucgo/miniapp/builder/builder.dart';
 import 'package:rucgo/miniapp/builder/session.dart';
@@ -370,6 +371,15 @@ export default function Home() {
     expect(BuildSession.stepTitle('bash', {'command': 'ls', 'description': '列出文件\n然后看看'}), '列出文件');
     expect(BuildSession.stepTitle('bash', {'command': 'ls /app'}), '运行 ls /app');
     expect(BuildSession.stepTitle('bash', {'command': 'rucgo check', 'description': '检查'}), '检查并试画首页');
+  });
+
+  test('过程行：浏览器命令说做了什么，打开时写网站', () {
+    expect(BuildSession.stepTitle('bash', {'command': 'rucgo web open https://jw.ruc.edu.cn/home'}), '打开 jw.ruc.edu.cn');
+    expect(BuildSession.stepTitle('bash', {'command': 'rucgo web click @e3', 'description': '点登录'}), '在网页上点');
+    expect(BuildSession.stepTitle('bash', {'command': 'rucgo web snapshot'}), '看网页');
+    expect(isWebCommand('bash', {'command': '  rucgo web net'}), isTrue);
+    expect(isWebCommand('bash', {'command': 'rucgo run'}), isFalse);
+    expect(isWebCommand('read', {'path': 'rucgo web'}), isFalse);
   });
 
   test('app.json 核对', () {
