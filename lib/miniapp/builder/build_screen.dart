@@ -296,7 +296,9 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
                   ],
                 ),
               ),
-              if (_previewTab && asked != null)
+              if (job.confirming case final c?)
+                _WebConfirmCard(confirm: c, onWeb: job.web.isOpen ? () => openWebPanel(context, job.web) : null)
+              else if (_previewTab && asked != null)
                 _AskCard(
                   asked: asked,
                   onPick: _send,
@@ -1187,6 +1189,50 @@ class _AskCard extends StatelessWidget {
                 children: [
                   for (final o in asked.options) _OptionChip(label: o, muted: true, onTap: () => onPick(o)),
                   _OptionChip(label: '其他', outlined: true, onTap: onOther),
+                  if (onWeb case final open?) _OptionChip(label: '打开网页', outlined: true, onTap: open),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 网页上可能改东西的一步，自动核对没放行，等用户确认：两页都浮在输入条上方。
+class _WebConfirmCard extends StatelessWidget {
+  const _WebConfirmCard({required this.confirm, this.onWeb});
+
+  final WebConfirm confirm;
+  final VoidCallback? onWeb;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, Gap.s),
+      child: DecoratedBox(
+        decoration: ShapeDecoration(
+          color: c.surface,
+          shape: rucShape(Radii.card),
+          shadows: const [BoxShadow(color: Color(0x14000000), blurRadius: 16, offset: Offset(0, 4))],
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(Gap.l),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: Gap.m,
+            children: [
+              Text('要在网页上做这一步吗？', style: t.rowTitle),
+              Text(confirm.intent, maxLines: 6, overflow: TextOverflow.ellipsis, style: t.rowMeta.copyWith(height: 1.5)),
+              Wrap(
+                spacing: Gap.s,
+                runSpacing: Gap.s,
+                children: [
+                  _OptionChip(label: '允许', muted: true, onTap: () => confirm.answer(true)),
+                  _OptionChip(label: '不允许', muted: true, onTap: () => confirm.answer(false)),
                   if (onWeb case final open?) _OptionChip(label: '打开网页', outlined: true, onTap: open),
                 ],
               ),

@@ -308,6 +308,19 @@ class WebPage {
     return (text: v['text'] as String? ?? '', cut: v['cut'] == true);
   }
 
+  /// 一个元素（[ref] 为空时是有焦点的那个）的文字、在哪、所在表单已经填了什么，写授权核对
+  /// 那句话用。找不到时为空。
+  Future<({String what, String role, String place, List<String> filled})?> context([String? ref]) async {
+    final v = await _call('__rucgo.context(${jsonEncode(ref)})') as Map?;
+    if (v == null || v['error'] != null || v['role'] == null) return null;
+    return (
+      what: v['what'] as String? ?? '',
+      role: v['role'] as String,
+      place: v['place'] as String? ?? '',
+      filled: (v['filled'] as List? ?? const []).cast<String>(),
+    );
+  }
+
   /// 点一个元素。返回元素的描述；找不到时为空。[cover] 是挡在上面的东西（还是点了）。
   Future<({String what, String? cover, bool script})?> click(String ref) async {
     final v = await _call('__rucgo.point(${jsonEncode(ref)})') as Map?;

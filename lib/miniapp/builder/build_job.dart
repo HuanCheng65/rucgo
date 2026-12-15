@@ -9,11 +9,16 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../agent/authorization.dart' hide Consequence;
+import '../../agent/authorization.dart' as authz show Consequence;
+import '../../agent/intent_check.dart';
+import '../../agent/llm_client.dart' show LlmConfig;
 import '../../agent/tool.dart' show ToolArgumentError, ToolUnavailable;
 import '../../agent/tools/build_app.dart' show AppBuildStarter;
 import '../../capabilities/capability.dart';
 import '../../capabilities/registry.dart';
 import '../../state/assistant.dart';
+import '../../state/authorization.dart' show ProviderAuthStore, authLogProvider;
 import '../../state/capabilities.dart';
 import '../../background/worker.dart' show scheduleMiniAppTimer;
 import '../apps.dart';
@@ -101,10 +106,25 @@ enum BuildPhase {
   installed,
 }
 
-class BuildJob extends ChangeNotifier {
+/// 网页上一步等用户确认：核对没通过以后模型原样再要、核对没完成、或办理方式要求确认。
+class WebConfirm {
+  WebConfirm(this.intent);
+
+  /// 代码写的那句：点什么、在哪、表单里填了什么。
+  final String intent;
+  final _answer = Completer<bool>();
+
+  void answer(bool yes) {
+    if (!_answer.isCompleted) _answer.complete(yes);
+  }
+}
+
+class BuildJob extends ChangeNotifier implements WebGate {
   BuildJob._(this._jobs, this.projectName, this.project, {this.hint}) {
     // 浏览器开关、换页：对话里的网页卡片跟着变。
-    web.addListener(notifyListeners);
+    web
+      ..addListener(notifyListeners)
+      ..gate = this;
   }
 
   final BuildJobs _jobs;
@@ -154,6 +174,46 @@ class BuildJob extends ChangeNotifier {
 
   bool get running => _stop != null;
 
+  /// 这次制作的授权关：核对记录只收用户在制作页说的话。第一次说话时建。
+  Authorizer? _auth;
+
+  /// 网页上等用户确认的那一步；没有为空。
+  WebConfirm? confirming;
+
+  @override
+  Future<String?> allow(String intent) async {
+    final auth = _auth ??= await _jobs.authorizer?.call();
+    if (auth == null) return null;
+    final verdict = await auth.decide(
+      tool: 'web',
+      consequence: authz.Consequence.irreversible,
+      step: WriteStep(intent: intent, execute: _never, card: _never),
+    );
+    switch (verdict) {
+      case Allowed():
+        return null;
+      case Refused():
+        return '这一步不做。';
+      case Denied(:final reason, :final fix):
+        return '没做：核对认为用户的话没有授权这一步（$reason）。'
+            '${fix == null ? '' : '改法：$fix。'}'
+            '只为弄清系统怎么用的话，换一个不改东西的办法（看页面、看请求）；确实要在网页上办这件事，先用 ask 问用户。';
+      case ToCard():
+        final c = confirming = WebConfirm(intent);
+        notifyListeners();
+        // 用户按了停止：当作不允许。
+        final yes = await Future.any([c._answer.future, ?_stop?.future.then((_) => false)]);
+        if (identical(confirming, c)) confirming = null;
+        notifyListeners();
+        return yes ? null : '没做：用户没有允许这一步。不要换个办法再做同样的事；需要的话用 ask 问用户。';
+    }
+  }
+
+  @override
+  void done(String intent) => _auth?.executed(intent);
+
+  static Never _never([Object? _]) => throw StateError('网页上的一步由浏览器命令自己做');
+
   /// 已经装上的那个应用（改已有应用，或这次做的已经添加过）。
   MiniAppManifest? get installed => UserApps.byProject(projectName);
 
@@ -200,6 +260,7 @@ class BuildJob extends ChangeNotifier {
     if ((text.isEmpty && pictures.isEmpty) || running) return;
     if (text.isEmpty) text = '看图。';
     items.add(BuildSaid(text, pictures));
+    final question = asked?.question;
     asked = null;
     error = null;
     final stop = _stop = Completer<void>();
@@ -208,6 +269,13 @@ class BuildJob extends ChangeNotifier {
     notifyListeners();
     try {
       final builder = await _ensure();
+      final auth = _auth ??= await _jobs.authorizer?.call();
+      final now = DateTime.now();
+      if (question == null) {
+        auth?.checker.record.userSaid(text, at: now);
+      } else {
+        auth?.checker.record.answered(question: question, answer: text, at: now);
+      }
       var message = _first ? AppBuilder.opening(text, await project.draft()) : text;
       if (_asides.isNotEmpty) {
         message = '（${_asides.join('')}）\n\n$message';
@@ -260,6 +328,8 @@ class BuildJob extends ChangeNotifier {
       error = '$e';
     } finally {
       _stop = null;
+      confirming?.answer(false);
+      confirming = null;
       preview.held = false;
       // 问用户时网页留着（多半是请用户在上面登录）；其余时候这一轮做完就关。
       if (asked == null) unawaited(web.close());
@@ -466,7 +536,10 @@ class _ReadCaller implements CapabilityCaller {
 /// 进行中与打开过的制作，按项目目录名。App 开着期间一直留着（Remi 的卡、再次打开制作页
 /// 看到的是同一份）。
 class BuildJobs {
-  BuildJobs(this.registry, this.openBuilder);
+  BuildJobs(this.registry, this.openBuilder, {this.authorizer});
+
+  /// 每个制作一个授权关（网页上可能改东西的操作过它）。为空不拦（测试）。
+  final Future<Authorizer> Function()? authorizer;
 
   final CapabilityRegistry registry;
 
@@ -547,6 +620,20 @@ final buildJobsProvider = Provider<BuildJobs>((ref) {
       window: () => ref.read(modelWindowsProvider).of(config.llm),
       withReasoning: config.llm.echoesReasoning,
       images: ref.read(imageInputStoreProvider).support(config.llm),
+    );
+  }, authorizer: () async {
+    final llm = (await ref.read(assistantConfigProvider.future)).llm;
+    return Authorizer(
+      store: ProviderAuthStore(ref),
+      checker: IntentChecker(
+        scene: CheckScene.builder,
+        connect: (model) => ref.read(checkModelFactoryProvider)(
+          model == null ? llm : LlmConfig(baseUrl: llm.baseUrl, apiKey: llm.apiKey, model: model),
+        ),
+        defaultModel: () => llm.model.trim(),
+      ),
+      now: ref.read(assistantClockProvider),
+      log: ref.read(authLogProvider),
     );
   });
   return jobs;

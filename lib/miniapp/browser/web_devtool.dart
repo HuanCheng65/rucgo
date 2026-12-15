@@ -19,6 +19,15 @@ import 'cdp.dart';
 import 'web_host.dart';
 import 'web_page.dart';
 
+/// 可能改东西的网页操作（点、在输入框里按回车、运行脚本）做之前过的关：制作那边接上自动
+/// 模式的授权核对。[allow] 为空是放行，不为空是交回给模型的话（没通过、用户没允许）。
+abstract interface class WebGate {
+  Future<String?> allow(String intent);
+
+  /// 放行的那一步做了：记进核对记录，之后的核对知道已经做过什么。
+  void done(String intent);
+}
+
 class WebDevtool extends ChangeNotifier {
   WebDevtool({WebHost Function()? host, this.connect = attachSelf, this.quiet = const Duration(milliseconds: 600)})
       : _makeHost = host ?? PlatformWebHost.new;
@@ -36,6 +45,9 @@ class WebDevtool extends ChangeNotifier {
   String? _gone;
 
   bool get isOpen => _page != null;
+
+  /// 可能改东西的操作先过这一关；为空不拦（测试）。
+  WebGate? gate;
 
   /// 现在这一页的网址与标题；没开时为空。每条命令做完时更新。
   ({String url, String title})? at;
@@ -259,12 +271,17 @@ class WebDevtool extends ChangeNotifier {
     final (rest, accept) = _flag(args, '--accept');
     if (rest.length != 1) throw const _Usage('用法：rucgo web click <@编号> [--accept]');
     final before = await page.where();
+    final ctx = await page.context(rest.first);
+    if (ctx == null) return _missing(rest.first);
+    final intent = _intent('点击「${ctx.what}」（${ctx.role}）', ctx, before.url, accept: accept);
+    if (await gate?.allow(intent) case final no?) return (ok: false, text: no);
     final mark = page.mark;
     page.takeNotes();
     page.acceptNext = accept;
     try {
       final r = await page.click(rest.first);
       if (r == null) return _missing(rest.first);
+      gate?.done(intent);
       await page.settle();
       final how = r.script ? '（它不在屏幕上，用脚本点的）' : '';
       final cover = r.cover == null ? '' : '\n注意：点的位置上盖着 ${r.cover}，点到的可能是它。';
@@ -298,7 +315,19 @@ class WebDevtool extends ChangeNotifier {
   Future<DevReply> _press(WebPage page, List<String> args) async {
     final (rest, accept) = _flag(args, '--accept');
     if (rest.length != 1) throw _Usage('用法：rucgo web press <按键> [--accept]，按键是 ${WebPage.keyNames.join('、')}');
+    if (!WebPage.keyNames.any((k) => k.toLowerCase() == rest.first.toLowerCase())) {
+      throw _Usage('不认得 ${rest.first}，能按的是 ${WebPage.keyNames.join('、')}；要输入文字用 rucgo web fill');
+    }
     final before = await page.where();
+    // 回车、空格会提交表单、按下按钮；别的键只是挪光标、翻页、关弹窗，不过关。
+    String? intent;
+    if (_acting.contains(rest.first.toLowerCase())) {
+      final ctx = await page.context();
+      intent = ctx == null
+          ? _intent('在网页上按 ${rest.first}（没有聚焦的元素）', null, before.url, accept: accept)
+          : _intent('在「${ctx.what}」（${ctx.role}）上按 ${rest.first}', ctx, before.url, accept: accept);
+      if (await gate?.allow(intent) case final no?) return (ok: false, text: no);
+    }
     final mark = page.mark;
     page.takeNotes();
     page.acceptNext = accept;
@@ -306,11 +335,38 @@ class WebDevtool extends ChangeNotifier {
       if (!await page.key(rest.first)) {
         throw _Usage('不认得 ${rest.first}，能按的是 ${WebPage.keyNames.join('、')}；要输入文字用 rucgo web fill');
       }
+      if (intent != null) gate?.done(intent);
       await page.settle();
       return await _after(page, '按了 ${rest.first}。', mark, before: before);
     } finally {
       page.acceptNext = false;
     }
+  }
+
+  /// 要过关的键。
+  static const _acting = {'enter', 'space'};
+
+  /// 写给核对看的那句：做什么、在哪、表单里填了什么、在哪个网页。全由代码从页面上取，
+  /// 不让模型写。
+  static String _intent(
+    String act,
+    ({String what, String role, String place, List<String> filled})? ctx,
+    String url, {
+    required bool accept,
+  }) {
+    final b = StringBuffer(act);
+    if (ctx != null && ctx.place.isNotEmpty) b.write('，所在：${ctx.place}');
+    if (ctx != null && ctx.filled.isNotEmpty) b.write('，已填：${ctx.filled.join('；')}');
+    if (accept) b.write('，弹出确认框时点确定');
+    b.write('，网页：${_site(url)}');
+    return b.toString();
+  }
+
+  /// 网址去掉查询串（里面常有票据），只留站点和路径。
+  static String _site(String url) {
+    final u = Uri.tryParse(url);
+    if (u == null || !u.hasAuthority) return url;
+    return '${u.host}${u.path}';
   }
 
   Future<DevReply> _source(WebPage page, List<String> args) async {
@@ -321,9 +377,14 @@ class WebDevtool extends ChangeNotifier {
 
   Future<DevReply> _eval(WebPage page, List<String> args) async {
     if (args.isEmpty) throw const _Usage("用法：rucgo web eval '<脚本>'");
+    final script = args.join(' ');
+    final at = await page.where();
+    final intent = '运行脚本：$script\n网页：${_site(at.url)}';
+    if (await gate?.allow(intent) case final no?) return (ok: false, text: no);
     final mark = page.mark;
     page.takeNotes();
-    final r = await page.evaluate(args.join(' '));
+    final r = await page.evaluate(script);
+    gate?.done(intent);
     await page.settle(cap: const Duration(seconds: 5));
     final b = StringBuffer(r.ok ? r.text : '出错：${r.text}');
     final notes = StringBuffer();

@@ -8,6 +8,23 @@ import 'package:rucgo/miniapp/browser/cdp.dart';
 import 'package:rucgo/miniapp/browser/web_devtool.dart';
 import 'package:rucgo/miniapp/browser/web_host.dart';
 
+class _Gate implements WebGate {
+  _Gate(this.answer);
+
+  String? answer;
+  final asked = <String>[];
+  final did = <String>[];
+
+  @override
+  Future<String?> allow(String intent) async {
+    asked.add(intent);
+    return answer;
+  }
+
+  @override
+  void done(String intent) => did.add(intent);
+}
+
 class _Host implements WebHost {
   final starts = <String>[];
   var stops = 0;
@@ -172,6 +189,18 @@ class _Page implements CdpConnection {
       });
     }
     if (call.startsWith('__rucgo.source(')) return _value('<html>主页</html>');
+    if (call.startsWith('__rucgo.context(')) {
+      if (call.contains('"@e9"')) return _value({'error': 'gone'});
+      if (call.contains('(null)')) {
+        return _value({'what': '学号', 'role': 'textbox', 'place': '表单「登录」', 'filled': <String>[]});
+      }
+      return _value({
+        'what': '登录',
+        'role': 'button',
+        'place': '表单「统一身份认证」',
+        'filled': ['学号=2020', '密码=（已填密码）'],
+      });
+    }
     return _value(null);
   }
 
@@ -374,5 +403,36 @@ void main() {
     expect(r.text, startsWith('（用户刚在面板里动过这一页，现在在 https://jw.ruc.edu.cn/after-login。）'));
     // 只说一次。
     expect((await web.run('snapshot', [])).text, isNot(contains('用户刚在面板里')));
+  });
+
+  test('点、回车、运行脚本先过关：代码写那句话，没通过就不做', () async {
+    await web.run('open', ['https://jw.ruc.edu.cn/home?ticket=abc']);
+    final gate = web.gate = _Gate('没做：用户没有允许这一步。');
+    final no = await web.run('click', ['@e1', '--accept']);
+    expect(no.ok, isFalse);
+    expect(no.text, '没做：用户没有允许这一步。');
+    expect(gate.asked.single,
+        '点击「登录」（button），所在：表单「统一身份认证」，已填：学号=2020；密码=（已填密码），弹出确认框时点确定，网页：jw.ruc.edu.cn/home');
+    expect(page.sent.where((s) => s.$1 == 'Input.dispatchMouseEvent'), isEmpty);
+    expect(gate.did, isEmpty);
+
+    gate.answer = null;
+    expect((await web.run('click', ['@e1'])).ok, isTrue);
+    expect(gate.did, hasLength(1));
+
+    await web.run('press', ['Enter']);
+    expect(gate.asked.last, '在「学号」（textbox）上按 Enter，所在：表单「登录」，网页：jw.ruc.edu.cn/home');
+    final before = gate.asked.length;
+    await web.run('press', ['Tab']);
+    expect(gate.asked, hasLength(before), reason: 'Tab 不改东西，不过关');
+
+    await web.run('eval', ['document.title']);
+    expect(gate.asked.last, '运行脚本：document.title\n网页：jw.ruc.edu.cn/home');
+
+    // 看页面、填表不过关。
+    final n = gate.asked.length;
+    await web.run('snapshot', []);
+    await web.run('fill', ['@e2', '2023']);
+    expect(gate.asked, hasLength(n));
   });
 }

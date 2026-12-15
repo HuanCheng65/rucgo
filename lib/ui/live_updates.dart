@@ -30,6 +30,19 @@ LiveNote? buildWorkingNote(BuildJob job, int key) {
   final target = OpenBuild(job.projectName);
   final todos = job.todos;
   final done = todos.where((t) => t.done).length;
+  if (job.running && job.confirming != null) {
+    return LiveNote(
+      key: key,
+      title: '「${job.name}」要你确认网页上的一步',
+      text: job.confirming!.intent,
+      target: target,
+      chip: '待确认',
+      segments: todos.length,
+      done: done,
+      paused: true,
+      alert: true,
+    );
+  }
   if (job.running) {
     final retry = switch (job.items.lastOrNull) {
       BuildNote(:final retry, :final text) when retry => text,

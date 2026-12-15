@@ -379,6 +379,59 @@ const pageScript = r'''
     el.dispatchEvent(new win.Event('change', { bubbles: true }));
     return { value: el.tagName === 'SELECT' ? clean(el.selectedOptions[0]?.text || '') : el.value };
   };
+  // 一个元素在哪、所在表单里已经填了什么：写给授权核对看的那句话用。没给编号时看现在有
+  // 焦点的元素（按键）。
+  R.context = (id) => {
+    let el = id ? R.get(id) : document.activeElement;
+    if (!id) {
+      while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
+      while (el && (el.tagName === 'IFRAME' || el.tagName === 'FRAME')) {
+        try {
+          el = el.contentDocument.activeElement;
+        } catch (e) {
+          break;
+        }
+      }
+      if (el && (el.tagName === 'BODY' || el.tagName === 'HTML')) el = null;
+    }
+    if (!el) return id ? { error: 'gone' } : {};
+    const r = role(el) || 'clickable';
+    const heading = (box) => clean(box.getAttribute('aria-label') ||
+      box.querySelector('h1,h2,h3,h4,h5,h6,legend,caption,[class*=title],[class*=header]')?.innerText || '');
+    const places = [];
+    const dlg = el.closest('dialog,[role=dialog],[role=alertdialog],.modal,.layui-layer,.el-dialog,.ant-modal');
+    if (dlg) places.push('弹窗' + (heading(dlg) ? '「' + cut(heading(dlg), 40) + '」' : ''));
+    const form = el.form || el.closest('form');
+    if (form && !(dlg && dlg.contains(form))) {
+      const h = heading(form);
+      places.push('表单' + (h ? '「' + cut(h, 40) + '」' : ''));
+    }
+    const row = el.closest('tr');
+    if (row) {
+      const cells = clean([...row.cells].filter((c) => !c.contains(el)).map((c) => c.innerText).join(' '));
+      if (cells) places.push('表格行「' + cut(cells, 80) + '」');
+    }
+    const filled = [];
+    const box = form || dlg;
+    if (box) {
+      for (const f of box.querySelectorAll('input,select,textarea')) {
+        if (filled.length >= 12) break;
+        const ty = (f.type || '').toLowerCase();
+        if (f === el || ['hidden', 'button', 'submit', 'reset', 'image', 'file'].includes(ty)) continue;
+        const fr = role(f) || 'textbox';
+        const n = name(f, fr) || f.getAttribute('name') || '';
+        let v;
+        if (ty === 'password') v = f.value ? '（已填密码）' : '';
+        else if (ty === 'checkbox' || ty === 'radio') {
+          if (!f.checked) continue;
+          v = '已选';
+        } else if (f.tagName === 'SELECT') v = clean(f.selectedOptions[0]?.text || '');
+        else v = cut(clean(f.value), 60);
+        if (v) filled.push(cut(n, 30) + '=' + v);
+      }
+    }
+    return { what: name(el, r), role: r, place: places.join('，'), filled };
+  };
   // 文字框里现在的值（填完核对）。
   R.value = (id) => {
     const el = R.get(id);
