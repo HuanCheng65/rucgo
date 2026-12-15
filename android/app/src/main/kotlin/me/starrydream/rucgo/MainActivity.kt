@@ -124,6 +124,8 @@ class MainActivity : FlutterFragmentActivity() {
             }
         InstallChannel.register(this, flutterEngine.dartExecutor.binaryMessenger)
         DownloadsChannel.register(this, flutterEngine.dartExecutor.binaryMessenger)
+        // 网页调试试验，见 WebSpike.kt。
+        WebSpike.register(this, flutterEngine)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
