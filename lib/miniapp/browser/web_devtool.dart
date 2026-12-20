@@ -4,7 +4,7 @@
 /// 用来看学校系统、外部网站的页面长什么样、发了哪些请求，再照着写 fetch。浏览器第一次
 /// rucgo web open 时开，这一轮做完就关（[close]）。只有一页，没有标签页。
 ///
-/// 制作页看它：开着没有、在哪个网址（[at]）、每条命令做完时的样子（[thumb]）、实时画面
+/// 制作页看它：开着没有、在哪个网址（[at]）、实时画面
 /// （[live]）。用户点开面板（[openPanel]）时命令先等着，收起再接着做。
 library;
 
@@ -22,10 +22,27 @@ import 'web_page.dart';
 /// 可能改东西的网页操作（点、在输入框里按回车、运行脚本）做之前过的关：制作那边接上自动
 /// 模式的授权核对。[allow] 为空是放行，不为空是交回给模型的话（没通过、用户没允许）。
 abstract interface class WebGate {
-  Future<String?> allow(String intent);
+  Future<String?> allow(WebAction action);
 
   /// 放行的那一步做了：记进核对记录，之后的核对知道已经做过什么。
-  void done(String intent);
+  void done(WebAction action);
+}
+
+/// 要过关的一步。全由代码从页面上取，不让模型写。
+class WebAction {
+  const WebAction({required this.intent, required this.verb, required this.title, this.details = const []});
+
+  /// 写给核对看的那句：做什么、在哪、表单里填了什么、在哪个网页。
+  final String intent;
+
+  /// 确认卡按钮上的动作：点击、按下、运行。
+  final String verb;
+
+  /// 确认卡标题：点击「检索」。
+  final String title;
+
+  /// 确认卡正文，一项一行：网页、所在位置、已填内容。
+  final List<String> details;
 }
 
 class WebDevtool extends ChangeNotifier {
@@ -51,9 +68,6 @@ class WebDevtool extends ChangeNotifier {
 
   /// 现在这一页的网址与标题；没开时为空。每条命令做完时更新。
   ({String url, String title})? at;
-
-  /// 上一条命令做完时这一页的样子（小图，JPEG）。
-  Uint8List? thumb;
 
   /// 用户开着面板时不为空，收起时完成。
   Completer<void>? _panel;
@@ -182,14 +196,13 @@ class WebDevtool extends ChangeNotifier {
   /// 录了几条（测试、调试看）。
   int get recordedCount => _recorded.length;
 
-  /// 记下现在在哪、长什么样，制作页的卡片用。
+  /// 记下现在在哪，制作页的卡片用；顺带录下这一页收到的回应。
   Future<void> _look() async {
     final page = _page;
     if (page == null || page.closed) return;
     _record(page);
     try {
       at = await page.where();
-      thumb = await _host?.shot(maxWidth: 480, quality: 60) ?? thumb;
     } on Object {
       // 只是给界面看的，取不到就算了。
     }
@@ -326,15 +339,22 @@ class WebDevtool extends ChangeNotifier {
     final before = await page.where();
     final ctx = await page.context(rest.first);
     if (ctx == null) return _missing(rest.first);
-    final intent = _intent('点击「${ctx.what}」（${ctx.role}）', ctx, before.url, accept: accept);
-    if (await gate?.allow(intent) case final no?) return (ok: false, text: no);
+    final action = _action(
+      '点击「${ctx.what}」（${ctx.role}）',
+      verb: '点击',
+      title: ctx.what.isEmpty ? '点击网页元素' : '点击「${ctx.what}」',
+      ctx: ctx,
+      url: before.url,
+      accept: accept,
+    );
+    if (await gate?.allow(action) case final no?) return (ok: false, text: no);
     final mark = page.mark;
     page.takeNotes();
     page.acceptNext = accept;
     try {
       final r = await page.click(rest.first);
       if (r == null) return _missing(rest.first);
-      gate?.done(intent);
+      gate?.done(action);
       await page.settle();
       final how = r.script ? '（它不在屏幕上，用脚本点的）' : '';
       final cover = r.cover == null ? '' : '\n注意：点的位置上盖着 ${r.cover}，点到的可能是它。';
@@ -373,13 +393,21 @@ class WebDevtool extends ChangeNotifier {
     }
     final before = await page.where();
     // 回车、空格会提交表单、按下按钮；别的键只是挪光标、翻页、关弹窗，不过关。
-    String? intent;
-    if (_acting.contains(rest.first.toLowerCase())) {
+    WebAction? action;
+    if (_acting[rest.first.toLowerCase()] case final key?) {
       final ctx = await page.context();
-      intent = ctx == null
-          ? _intent('在网页上按 ${rest.first}（没有聚焦的元素）', null, before.url, accept: accept)
-          : _intent('在「${ctx.what}」（${ctx.role}）上按 ${rest.first}', ctx, before.url, accept: accept);
-      if (await gate?.allow(intent) case final no?) return (ok: false, text: no);
+      final title = ctx == null || ctx.what.isEmpty ? '按$key' : '在「${ctx.what}」中按$key';
+      action = ctx == null
+          ? _action('在网页上按 ${rest.first}（没有聚焦的元素）', verb: '按下', title: title, url: before.url, accept: accept)
+          : _action(
+              '在「${ctx.what}」（${ctx.role}）上按 ${rest.first}',
+              verb: '按下',
+              title: title,
+              ctx: ctx,
+              url: before.url,
+              accept: accept,
+            );
+      if (await gate?.allow(action) case final no?) return (ok: false, text: no);
     }
     final mark = page.mark;
     page.takeNotes();
@@ -388,7 +416,7 @@ class WebDevtool extends ChangeNotifier {
       if (!await page.key(rest.first)) {
         throw _Usage('不认得 ${rest.first}，能按的是 ${WebPage.keyNames.join('、')}；要输入文字用 rucgo web fill');
       }
-      if (intent != null) gate?.done(intent);
+      if (action != null) gate?.done(action);
       await page.settle();
       return await _after(page, '按了 ${rest.first}。', mark, before: before);
     } finally {
@@ -396,15 +424,16 @@ class WebDevtool extends ChangeNotifier {
     }
   }
 
-  /// 要过关的键。
-  static const _acting = {'enter', 'space'};
+  /// 要过关的键和确认卡上的叫法。
+  static const _acting = {'enter': '回车键', 'space': '空格键'};
 
-  /// 写给核对看的那句：做什么、在哪、表单里填了什么、在哪个网页。全由代码从页面上取，
-  /// 不让模型写。
-  static String _intent(
-    String act,
+  /// 核对那句和确认卡：做什么、在哪、表单里填了什么、在哪个网页。
+  static WebAction _action(
+    String act, {
+    required String verb,
+    required String title,
     ({String what, String role, String place, List<String> filled})? ctx,
-    String url, {
+    required String url,
     required bool accept,
   }) {
     final b = StringBuffer(act);
@@ -412,7 +441,17 @@ class WebDevtool extends ChangeNotifier {
     if (ctx != null && ctx.filled.isNotEmpty) b.write('，已填：${ctx.filled.join('；')}');
     if (accept) b.write('，弹出确认框时点确定');
     b.write('，网页：${_site(url)}');
-    return b.toString();
+    return WebAction(
+      intent: b.toString(),
+      verb: verb,
+      title: title,
+      details: [
+        _site(url),
+        if (ctx != null && ctx.place.isNotEmpty) ctx.place,
+        if (ctx != null && ctx.filled.isNotEmpty) '已填：${ctx.filled.join('，')}',
+        if (accept) '网页弹出的确认框将自动确认',
+      ],
+    );
   }
 
   /// 网址去掉查询串（里面常有票据），只留站点和路径。
@@ -432,12 +471,13 @@ class WebDevtool extends ChangeNotifier {
     if (args.isEmpty) throw const _Usage("用法：rucgo web eval '<脚本>'");
     final script = args.join(' ');
     final at = await page.where();
-    final intent = '运行脚本：$script\n网页：${_site(at.url)}';
-    if (await gate?.allow(intent) case final no?) return (ok: false, text: no);
+    final site = _site(at.url);
+    final action = WebAction(intent: '运行脚本：$script\n网页：$site', verb: '运行', title: '运行脚本', details: [site, script]);
+    if (await gate?.allow(action) case final no?) return (ok: false, text: no);
     final mark = page.mark;
     page.takeNotes();
     final r = await page.evaluate(script);
-    gate?.done(intent);
+    gate?.done(action);
     await page.settle(cap: const Duration(seconds: 5));
     final b = StringBuffer(r.ok ? r.text : '出错：${r.text}');
     final notes = StringBuffer();

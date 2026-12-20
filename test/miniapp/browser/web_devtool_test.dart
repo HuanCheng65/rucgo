@@ -12,17 +12,19 @@ class _Gate implements WebGate {
   _Gate(this.answer);
 
   String? answer;
-  final asked = <String>[];
+  final actions = <WebAction>[];
   final did = <String>[];
 
+  List<String> get asked => [for (final a in actions) a.intent];
+
   @override
-  Future<String?> allow(String intent) async {
-    asked.add(intent);
+  Future<String?> allow(WebAction action) async {
+    actions.add(action);
     return answer;
   }
 
   @override
-  void done(String intent) => did.add(intent);
+  void done(WebAction action) => did.add(action.intent);
 }
 
 class _Host implements WebHost {
@@ -367,12 +369,11 @@ void main() {
     expect(WebDevtool.maskSecrets('{"username":"a","passWord":"x\\"y","n":1}'), '{"username":"a","passWord":"（不显示）","n":1}');
   });
 
-  test('制作页看的：每条命令后记下网址和截图；实时画面按人数开关', () async {
+  test('制作页看的：每条命令后记下网址；实时画面按人数开关', () async {
     var changes = 0;
     web.addListener(() => changes++);
     await web.run('open', ['https://jw.ruc.edu.cn/home']);
     expect(web.at?.url, 'https://jw.ruc.edu.cn/home');
-    expect(web.thumb, isNotNull);
     expect(changes, greaterThan(0));
 
     expect(await web.live(true), 7);
@@ -413,6 +414,16 @@ void main() {
     expect(no.text, '没做：用户没有允许这一步。');
     expect(gate.asked.single,
         '点击「登录」（button），所在：表单「统一身份认证」，已填：学号=2020；密码=（已填密码），弹出确认框时点确定，网页：jw.ruc.edu.cn/home');
+    // 确认卡上给用户看的：动作、网页、所在、已填。
+    final card = gate.actions.single;
+    expect(card.verb, '点击');
+    expect(card.title, '点击「登录」');
+    expect(card.details, [
+      'jw.ruc.edu.cn/home',
+      '表单「统一身份认证」',
+      '已填：学号=2020，密码=（已填密码）',
+      '网页弹出的确认框将自动确认',
+    ]);
     expect(page.sent.where((s) => s.$1 == 'Input.dispatchMouseEvent'), isEmpty);
     expect(gate.did, isEmpty);
 
@@ -422,12 +433,14 @@ void main() {
 
     await web.run('press', ['Enter']);
     expect(gate.asked.last, '在「学号」（textbox）上按 Enter，所在：表单「登录」，网页：jw.ruc.edu.cn/home');
+    expect(gate.actions.last.title, '在「学号」中按回车键');
     final before = gate.asked.length;
     await web.run('press', ['Tab']);
     expect(gate.asked, hasLength(before), reason: 'Tab 不改东西，不过关');
 
     await web.run('eval', ['document.title']);
     expect(gate.asked.last, '运行脚本：document.title\n网页：jw.ruc.edu.cn/home');
+    expect(gate.actions.last.details, ['jw.ruc.edu.cn/home', 'document.title']);
 
     // 看页面、填表不过关。
     final n = gate.asked.length;

@@ -84,9 +84,12 @@ class MiniAppHost extends ChangeNotifier {
         case final SendPort worker:
           host._worker = worker;
           ready.complete();
-        case ('step', final String json, final int jsUs):
+        case ('step', final List<String> results, final int jsUs):
           host._awaitingSteps--;
-          host._onStep(json, jsUs);
+          for (final json in results) {
+            host._onStep(json, jsUs);
+            if (host._error != null) break;
+          }
           host._checkIdle();
         case ('inspect', final String json):
           final waiting = host._inspecting;
@@ -322,14 +325,25 @@ void _work((SendPort, String, String) args) {
   // 顶层代码排下的异步任务（如测试文件登记完再跑）先跑掉，日志随第一步交回。
   js.executePendingJobs();
 
+  // 一步：跑 [code]，再把它排下的 Promise 回调跑掉，回调里又发了能力调用、改了状态的，
+  // 再收一次尾，直到没有新东西。不跑的话，比如点按钮时 fetch（它在 then 里才发 net.fetch）
+  // 的调用要等下一步才交出去，没有下一步就一直等着。
   void step(String code) {
     final sw = Stopwatch()..start();
-    final r = js.evaluate(code);
-    if (r.isError) {
-      reply.send(('fatal', r.stringResult));
-      return;
+    final results = <String>[];
+    var next = code;
+    for (var round = 0; round < 20; round++) {
+      final r = js.evaluate(next);
+      if (r.isError) {
+        reply.send(('fatal', r.stringResult));
+        return;
+      }
+      results.add(r.stringResult);
+      js.executePendingJobs();
+      if (js.evaluate('__busy()').stringResult != '1') break;
+      next = '__settle()';
     }
-    reply.send(('step', r.stringResult, sw.elapsedMicroseconds));
+    reply.send(('step', results, sw.elapsedMicroseconds));
   }
 
   final inbox = ReceivePort();

@@ -933,6 +933,12 @@
 
   global.__settle = function () { return step(function () {}); };
 
+  // 宿主跑完待办任务后问一声：还有没交出去的东西吗（Promise 回调里发的能力调用、设的状态、
+  // 日志、计时器）。有就再 __settle 一次。
+  global.__busy = function () {
+    return outbox.length || dirty.length || effects.length || logs.length || timerOps.length ? 1 : 0;
+  };
+
   // 通知上的按钮。应用还没注册监听（比如还在读存储）时先排着，注册时补交。
   var actionListeners = [];
   var actionQueue = [];

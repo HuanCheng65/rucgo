@@ -33,8 +33,8 @@ LiveNote? buildWorkingNote(BuildJob job, int key) {
   if (job.running && job.confirming != null) {
     return LiveNote(
       key: key,
-      title: '「${job.name}」要你确认网页上的一步',
-      text: job.confirming!.intent,
+      title: '「${job.name}」需要你确认网页操作',
+      text: job.confirming!.action.title,
       target: target,
       chip: '待确认',
       segments: todos.length,
@@ -52,7 +52,7 @@ LiveNote? buildWorkingNote(BuildJob job, int key) {
     final step = job.items.whereType<BuildStep>().lastOrNull;
     final doing = retry ?? active?.text ?? (step != null && step.result == null ? step.title : '正在制作');
     final text = switch (webHost(job)) {
-      final host? => '$doing · 在看 $host',
+      final host? => '$doing · 浏览 $host',
       null => doing,
     };
     return LiveNote(

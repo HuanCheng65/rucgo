@@ -109,6 +109,9 @@ class EventLog {
   final Future<Directory> Function() _root;
   final DateTime Function() _now;
 
+  /// 这份记录用的时钟（测试里换掉）。按「最近几天」读时从它算起。
+  DateTime get now => _now();
+
   /// 事件留多久、每类最多留几条。
   static const keepEvents = Duration(days: 60);
   static const maxEvents = 1000;

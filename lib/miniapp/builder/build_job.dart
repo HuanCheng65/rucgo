@@ -62,11 +62,8 @@ class BuildStep extends BuildItem {
   final String title;
   BuildToolResult? result;
 
-  /// 是浏览器命令（rucgo web）：对话里画成网页卡片。
+  /// 是浏览器命令（rucgo web）。
   final bool web;
-
-  /// 浏览器命令做完时网页的样子；最新那张卡片显示实时画面，之前的显示它。
-  Uint8List? thumb;
 
   bool get isCheck => title == '检查并试画首页';
 }
@@ -108,10 +105,10 @@ enum BuildPhase {
 
 /// 网页上一步等用户确认：核对没通过以后模型原样再要、核对没完成、或办理方式要求确认。
 class WebConfirm {
-  WebConfirm(this.intent);
+  WebConfirm(this.action);
 
-  /// 代码写的那句：点什么、在哪、表单里填了什么。
-  final String intent;
+  /// 点什么、在哪、表单里填了什么。
+  final WebAction action;
   final _answer = Completer<bool>();
 
   void answer(bool yes) {
@@ -183,13 +180,13 @@ class BuildJob extends ChangeNotifier implements WebGate {
   WebConfirm? confirming;
 
   @override
-  Future<String?> allow(String intent) async {
+  Future<String?> allow(WebAction action) async {
     final auth = _auth ??= await _jobs.authorizer?.call();
     if (auth == null) return null;
     final verdict = await auth.decide(
       tool: 'web',
       consequence: authz.Consequence.irreversible,
-      step: WriteStep(intent: intent, execute: _never, card: _never),
+      step: WriteStep(intent: action.intent, execute: _never, card: _never),
     );
     switch (verdict) {
       case Allowed():
@@ -201,7 +198,7 @@ class BuildJob extends ChangeNotifier implements WebGate {
             '${fix == null ? '' : '改法：$fix。'}'
             '只为弄清系统怎么用的话，换一个不改东西的办法（看页面、看请求）；确实要在网页上办这件事，先用 ask 问用户。';
       case ToCard():
-        final c = confirming = WebConfirm(intent);
+        final c = confirming = WebConfirm(action);
         notifyListeners();
         // 用户按了停止：当作不允许。
         final yes = await Future.any([c._answer.future, ?_stop?.future.then((_) => false)]);
@@ -212,7 +209,7 @@ class BuildJob extends ChangeNotifier implements WebGate {
   }
 
   @override
-  void done(String intent) => _auth?.executed(intent);
+  void done(WebAction action) => _auth?.executed(action.intent);
 
   static Never _never([Object? _]) => throw StateError('网页上的一步由浏览器命令自己做');
 
@@ -305,8 +302,7 @@ class BuildJob extends ChangeNotifier implements WebGate {
             items.add(BuildStep(id, tool, title, web: isWebCommand(tool, args)));
           case BuildStepFinished(:final id, :final result):
             // 检查通过时预览已经换成新的一版（rucgo check 自己换，见 MiniStudio）。
-            final step = items.whereType<BuildStep>().lastWhere((s) => s.id == id)..result = result;
-            if (step.web) step.thumb = web.thumb;
+            items.whereType<BuildStep>().lastWhere((s) => s.id == id).result = result;
           case BuildTodos(:final items):
             todos = items;
           case BuildAsked():

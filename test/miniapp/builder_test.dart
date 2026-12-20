@@ -375,8 +375,9 @@ export default function Home() {
 
   test('过程行：浏览器命令说做了什么，打开时写网站', () {
     expect(BuildSession.stepTitle('bash', {'command': 'rucgo web open https://jw.ruc.edu.cn/home'}), '打开 jw.ruc.edu.cn');
-    expect(BuildSession.stepTitle('bash', {'command': 'rucgo web click @e3', 'description': '点登录'}), '在网页上点');
-    expect(BuildSession.stepTitle('bash', {'command': 'rucgo web snapshot'}), '看网页');
+    expect(BuildSession.stepTitle('bash', {'command': 'rucgo web click @e3', 'description': '点登录'}), '点击网页元素');
+    expect(BuildSession.stepTitle('bash', {'command': "rucgo web open 'https://opac.ruc.edu.cn/#/search'"}), '打开 opac.ruc.edu.cn');
+    expect(BuildSession.stepTitle('bash', {'command': 'rucgo web snapshot'}), '读取网页');
     expect(isWebCommand('bash', {'command': '  rucgo web net'}), isTrue);
     expect(isWebCommand('bash', {'command': 'rucgo run'}), isFalse);
     expect(isWebCommand('read', {'path': 'rucgo web'}), isFalse);

@@ -80,6 +80,39 @@ void main() {
     expect(host.error, isNull, reason: logs.join('\n'));
   });
 
+  test('点按钮时 fetch：Promise 回调里才发的能力调用当场交出去，不等下一步', () async {
+    // fetch 在 then 里才调 net.fetch；以前这一步收尾时调用还没排进去，要等别的事来推一下。
+    final host = await MiniAppHost.start(
+      runtime: _runtime,
+      bundle: r'''
+function App() {
+  var s = rucgo.state({ t: '无' });
+  return h('Page', { title: '测' },
+    h('Text', { text: '结果 ' + s.t }),
+    h('Button', { label: '取', onTap: async function () {
+      s.t = '加载中';
+      var r = await fetch('https://opac.ruc.edu.cn/api/x');
+      s.t = (await r.json()).v;
+    } }));
+}
+''',
+      capabilities: (name, args) async => {
+        'status': 200,
+        'statusText': '',
+        'headers': [
+          ['content-type', 'application/json'],
+        ],
+        'url': 'https://opac.ruc.edu.cn/api/x',
+        'redirected': false,
+        'text': '{"v":"好"}',
+      },
+    );
+    addTearDown(host.dispose);
+    final button = await _until(host, (n) => n.str('label') == '取');
+    host.event(button.handler('onTap')!);
+    await _until(host, (n) => _text(n, '结果 好'));
+  });
+
   test('死循环只卡住应用自己，关掉就好', () async {
     final host = await MiniAppHost.start(runtime: _runtime, bundle: _app, capabilities: capabilities);
     await _until(host, (n) => _text(n, '存 5'));

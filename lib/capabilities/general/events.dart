@@ -63,7 +63,7 @@ Capability _history(EventLog log, String name, String reading, String what) => C
           '只有一个时刻一个数，相邻两点之间的变化要自己算。',
       run: (caller, a) async {
         final days = (a.maybe<num>('days') ?? 30).toInt().clamp(1, 180);
-        final points = await log.history(reading, since: DateTime.now().subtract(Duration(days: days)));
+        final points = await log.history(reading, since: log.now.subtract(Duration(days: days)));
         return [
           for (final p in points) {'at': local(p.at), 'value': p.value},
         ];

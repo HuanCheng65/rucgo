@@ -248,21 +248,22 @@ class BuildSession {
 
   /// 浏览器命令的那一行：打开哪个网站、点、填、看请求……
   static String webStepTitle(String command) {
-    final words = command.split(RegExp(r'\s+'));
+    // 参数常带引号（rucgo web open 'https://…'），去掉再认。
+    final words = [for (final w in command.split(RegExp(r'\s+'))) w.replaceAll(RegExp(r"""^['"]|['"]$"""), '')];
     final op = words.length > 2 ? words[2] : '';
     final arg = words.length > 3 ? words[3] : '';
     return switch (op) {
       'open' => '打开 ${Uri.tryParse(arg.contains('://') ? arg : 'https://$arg')?.host ?? arg}',
       'back' => '网页后退',
-      'snapshot' => '看网页',
-      'click' => '在网页上点',
-      'fill' => '在网页上填',
-      'press' => '在网页上按键',
-      'source' => '看网页源码',
-      'eval' => '在网页上跑脚本',
-      'net' => '看网页的请求',
-      'shot' => '截网页的图',
-      _ => '用浏览器',
+      'snapshot' => '读取网页',
+      'click' => '点击网页元素',
+      'fill' => '填写网页表单',
+      'press' => '在网页中按键',
+      'source' => '读取网页源码',
+      'eval' => '在网页中运行脚本',
+      'net' => '查看网络请求',
+      'shot' => '截取网页',
+      _ => '使用浏览器',
     };
   }
 
@@ -281,9 +282,9 @@ class BuildSession {
         final c when c.startsWith('rucgo test') => '运行测试',
         final c when c.startsWith('rucgo run') => '试运行 ${c.substring(9).trim()}',
         final c when c.startsWith('rucgo open') => '重开预览',
-        final c when c.startsWith('rucgo ui') => '看预览',
-        final c when c.startsWith('rucgo tap') || c.startsWith('rucgo set') || c.startsWith('rucgo back') => '在预览里操作',
-        final c when c.startsWith('rucgo shot') => '截预览的图',
+        final c when c.startsWith('rucgo ui') => '读取预览',
+        final c when c.startsWith('rucgo tap') || c.startsWith('rucgo set') || c.startsWith('rucgo back') => '操作预览',
+        final c when c.startsWith('rucgo shot') => '截取预览',
         final c when c.startsWith('rucgo web') => webStepTitle(c),
         // 模型写了说明就显示说明：只取第一行，太长截断（过程行只有一行）。
         final c => switch (s('description').split('\n').first.trim()) {

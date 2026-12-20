@@ -7,6 +7,7 @@ import 'package:rucgo/agent/authorization.dart';
 import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/intent_check.dart';
 import 'package:rucgo/capabilities/registry.dart';
+import 'package:rucgo/miniapp/browser/web_devtool.dart';
 import 'package:rucgo/miniapp/builder/build_job.dart';
 import 'package:rucgo/miniapp/user_apps.dart';
 
@@ -42,7 +43,7 @@ void main() {
     );
     final job = await jobs.create(hint: '成绩');
     addTearDown(job.dispose);
-    const intent = '点击「退课」（button），网页：jw.ruc.edu.cn/xk';
+    const intent = WebAction(intent: '点击「退课」（button），网页：jw.ruc.edu.cn/xk', verb: '点击', title: '点击「退课」');
 
     final no = await job.allow(intent);
     expect(no, contains('用户只要看成绩'));
@@ -52,14 +53,16 @@ void main() {
     // 没说新的话又要同一步：交给用户。
     final pending = job.allow(intent);
     await Future<void>.delayed(Duration.zero);
-    expect(job.confirming?.intent, intent);
+    expect(job.confirming?.action, same(intent));
     job.confirming!.answer(true);
     expect(await pending, isNull);
     expect(job.confirming, isNull);
 
     // 再来一次（这回核对出错），用户不允许。
     model.replies.add('嗯');
-    final again = job.allow('点击「保存」（button），网页：jw.ruc.edu.cn/xk');
+    final again = job.allow(
+      const WebAction(intent: '点击「保存」（button），网页：jw.ruc.edu.cn/xk', verb: '点击', title: '点击「保存」'),
+    );
     await Future<void>.delayed(Duration.zero);
     job.confirming!.answer(false);
     expect(await again, contains('用户没有允许'));
