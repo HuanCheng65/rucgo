@@ -163,6 +163,53 @@ void main() {
     expect(await Directory('${tmp.path}/miniapps/projects/${job.projectName}').exists(), isFalse);
   });
 
+  test('对话存在项目里：重开 App 后界面和模型的上下文都接得上，制作中的列表里有它', () async {
+    final model = _Script([
+      ('', [
+        ('write', {'path': 'App.tsx', 'content': _app}),
+        ('write', {'path': 'app.json', 'content': _json}),
+      ]),
+      ('先问一下', [
+        ('ask', {'question': '按钮写什么？', 'options': ['加一', '记一次']}),
+      ]),
+      // 重开以后：用户回答。
+      ('好的', const []),
+    ]);
+    BuildJobs jobs() => BuildJobs(registry, (project, appId) async {
+          final b = await AppBuilder.open(assets: rootBundle, project: project, registry: registry, model: model, appId: appId);
+          addTearDown(b.dispose);
+          return b;
+        });
+
+    final first = await jobs().create(hint: '计数');
+    await first.send('做一个计数器');
+    expect(first.asked?.question, '按钮写什么？');
+    final shown = first.items.length;
+    first.dispose();
+
+    // 「重开 App」：新的一份制作表，从磁盘读回来。
+    final drafts = await UserApps.drafts();
+    expect([for (final d in drafts) (d.project, d.name)], [(first.projectName, '计数器')]);
+    final job = await jobs().open(first.projectName);
+    expect(job.items, hasLength(shown));
+    expect((job.items.first as BuildSaid).text, '做一个计数器');
+    expect(job.items.whereType<BuildStep>().map((s) => s.tool), ['write', 'write']);
+    expect(job.items.whereType<BuildStep>().first.result?.ok, isTrue);
+    expect(job.asked?.question, '按钮写什么？');
+
+    await job.send('记一次');
+    expect(job.error, isNull);
+    // 接着之前的上下文发：第一句话还在，回答接在那次提问后面。
+    final sent = model.requests.last;
+    expect(sent.where((m) => m.role == ChatRole.user).first.content, startsWith('做一个计数器'));
+    expect(sent.last.role, ChatRole.tool);
+    expect(sent.last.content, contains('记一次'));
+    // 第二轮也记下了：再读一次是三段话。
+    final again = await jobs().open(first.projectName);
+    expect(again.items.whereType<BuildSaid>().map((s) => s.text), ['做一个计数器', '记一次']);
+    expect(again.asked, isNull);
+  });
+
   test('新应用的编号与内置的、别的应用重了就换一个', () async {
     UserApps.installed = const [
       MiniAppManifest(id: 'parcels', name: '取快递', icon: Icons.inventory_2_outlined, scopes: {}, project: 'p-other'),

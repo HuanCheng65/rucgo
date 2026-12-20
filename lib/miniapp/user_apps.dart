@@ -99,6 +99,44 @@ abstract final class UserApps {
             DirMount('/apps/${a.id}', (await UserApps.project(project)).versionPath(version), readOnly: true),
       ];
 
+  /// 制作中的应用：说过话、还没添加的项目，最近动过的在前。
+  static Future<List<BuildDraft>> drafts() async {
+    final dir = Directory('${(await root()).path}/projects');
+    if (!await dir.exists()) return const [];
+    final out = <(BuildDraft, DateTime)>[];
+    await for (final e in dir.list()) {
+      if (e is! Directory) continue;
+      final name = e.path.substring(e.path.lastIndexOf('/') + 1);
+      if (byProject(name) != null) continue;
+      final project = AppProject(e);
+      final touched = await project.touched;
+      if (touched == null) continue;
+      final app = await _appJson(project);
+      out.add((
+        BuildDraft(
+          project: name,
+          name: switch (app['name']) {
+            final String n when n.trim().isNotEmpty => n.trim(),
+            _ => await project.name() ?? '新应用',
+          },
+          icon: miniIcon(app['icon'] as String?) ?? Icons.widgets_outlined,
+        ),
+        touched,
+      ));
+    }
+    out.sort((a, b) => b.$2.compareTo(a.$2));
+    return [for (final (d, _) in out) d];
+  }
+
+  static Future<Map<String, Object?>> _appJson(AppProject project) async {
+    try {
+      final text = (await project.draft())['app.json'];
+      return text == null ? const {} : jsonDecode(text) as Map<String, Object?>;
+    } on Object {
+      return const {};
+    }
+  }
+
   /// 新项目的目录名。
   static String newProjectName() => 'p${DateTime.now().millisecondsSinceEpoch}';
 
@@ -184,6 +222,23 @@ abstract final class UserApps {
 }
 
 /// 装上的用户应用，装、删、更新后跟着变。
+/// 制作中的一个应用（服务页「我的」里列出来，点了回到制作页）。
+class BuildDraft {
+  const BuildDraft({required this.project, required this.name, required this.icon});
+
+  final String project;
+  final String name;
+  final IconData icon;
+}
+
+/// 制作中的应用，装、删、存了一轮对话后重读。
+final buildDraftsProvider = FutureProvider<List<BuildDraft>>((ref) {
+  void changed() => ref.invalidateSelf();
+  UserApps.changes.addListener(changed);
+  ref.onDispose(() => UserApps.changes.removeListener(changed));
+  return UserApps.drafts();
+});
+
 final userAppsProvider = Provider<List<MiniAppManifest>>((ref) {
   void changed() => ref.invalidateSelf();
   UserApps.changes.addListener(changed);

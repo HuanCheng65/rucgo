@@ -77,6 +77,12 @@ sealed class TaskLogEntry {
           acted: (json['acted'] as List?)?.cast<String>(),
         ),
       'title' => ChatTitleEntry(at, json['title'] as String),
+      'build' => BuildRoundEntry(
+          at,
+          items: (json['items'] as List).cast<Map<String, dynamic>>(),
+          todos: (json['todos'] as List? ?? const []).cast<Map<String, dynamic>>(),
+          ask: json['ask'] as Map<String, dynamic>?,
+        ),
       final other => throw FormatException('不认识的任务记录：$other'),
     };
   }
@@ -435,6 +441,23 @@ class DoneRecord extends TaskCardRecord {
   Map<String, Object?> toJson() => {'kind': 'done', 'title': title, 'lines': lines, 'action': action};
 }
 
+/// 制作页的一轮（只在建应用的对话记录里，见 `AppProject.chat`）：这一轮界面上添的几项、
+/// 做完时的步骤清单、停在模型的提问上时的问题。项的写法由制作页定（见 `build_job.dart`），
+/// 这里原样存。给模型的消息照样记在 [TaskMessagesEntry]、[TaskCompactedEntry] 里。
+@immutable
+class BuildRoundEntry extends TaskLogEntry {
+  const BuildRoundEntry(super.at, {required this.items, this.todos = const [], this.ask});
+
+  final List<Map<String, dynamic>> items;
+  final List<Map<String, dynamic>> todos;
+
+  /// 停在模型的提问上：问题、选项、那次调用的编号。
+  final Map<String, dynamic>? ask;
+
+  @override
+  Map<String, Object?> body() => {'kind': 'build', 'items': items, 'todos': todos, 'ask': ?ask};
+}
+
 /// 发给模型的历史：各轮的消息按先后接起来，压缩过的从压缩那里算起。
 List<ChatMessage> taskHistory(List<TaskLogEntry> log) {
   var history = <ChatMessage>[];
@@ -445,7 +468,7 @@ List<ChatMessage> taskHistory(List<TaskLogEntry> log) {
       case TaskCompactedEntry(:final messages):
         history = [...messages];
       case TaskRunEntry() || TaskAskEntry() || TaskCardEntry() || TaskDoneEntry() || ChatTurnEntry() || ChatCardsEntry() ||
-            ChatTitleEntry():
+            ChatTitleEntry() || BuildRoundEntry():
         break;
     }
   }
@@ -467,8 +490,8 @@ List<String> unreportedCardNotes(List<TaskLogEntry> log) {
         if (_cardNote(record, outcome) case final String note) notes.add(note);
       case TaskRunEntry() || TaskAskEntry() || TaskDoneEntry():
         break;
-      case ChatTurnEntry() || ChatCardsEntry() || ChatTitleEntry():
-        throw StateError('任务记录里不该有主对话的条目');
+      case ChatTurnEntry() || ChatCardsEntry() || ChatTitleEntry() || BuildRoundEntry():
+        throw StateError('任务记录里不该有主对话或制作页的条目');
     }
   }
   return notes;

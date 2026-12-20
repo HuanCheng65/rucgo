@@ -171,6 +171,16 @@ class BuildSession {
   /// 到目前为止的对话（含系统提示词）。
   List<ChatMessage> get history => List.unmodifiable(_history);
 
+  /// 接着存下的对话做（重开 App 后打开项目）：[history] 不含系统提示词。停在提问上的，
+  /// 下一句话当作回答。
+  void restore(List<ChatMessage> history, {List<BuildTodo> todos = const []}) {
+    _history
+      ..removeRange(1, _history.length)
+      ..addAll(history);
+    _pendingAsk = AgentSession.pendingAsk(history, BuildTools.askName);
+    this.todos = todos;
+  }
+
   /// 用户说一句话（或回答 ask），跑到模型停下为止。
   /// [pictures] 是用户附的图（data URL）：跟在这句话里一起发；回答提问时附在回答后面一条。
   Stream<BuildEvent> send(String text, {required Future<void> cancelled, List<String> pictures = const []}) async* {

@@ -194,6 +194,16 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
             open: (context) => openMiniApp(context, app),
             pinnable: false,
           ),
+        // 制作中、还没添加的：点了回到制作页接着做。
+        for (final draft in ref.watch(buildDraftsProvider).value ?? const <BuildDraft>[])
+          AppFeature(
+            id: 'draft:${draft.project}',
+            group: FeatureGroup.life,
+            icon: draft.icon,
+            label: (_) => draft.name,
+            open: (context) => BuildScreen.open(context, ref, draft.project),
+            pinnable: false,
+          ),
         AppFeature(
           id: 'newApp',
           group: FeatureGroup.life,

@@ -174,8 +174,8 @@ class AssistantChat extends Notifier<ChatState> {
           turns.addAll([UserTurn(question), ReplyTurn(text: answer, status: ReplyStatus.done)]);
         case TaskCardEntry() || TaskMessagesEntry() || TaskCompactedEntry() || TaskDoneEntry():
           break;
-        case ChatTurnEntry() || ChatCardsEntry() || ChatTitleEntry():
-          throw StateError('任务记录里不该有主对话的条目');
+        case ChatTurnEntry() || ChatCardsEntry() || ChatTitleEntry() || BuildRoundEntry():
+          throw StateError('任务记录里不该有主对话或制作页的条目');
       }
     }
     _unreported.addAll(unreportedCardNotes(log));

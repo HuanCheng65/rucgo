@@ -4,12 +4,15 @@
 /// <根>/<应用编号>/draft/…           正在改的文件（App.tsx、app.json、*.ts、*.test.ts）
 /// <根>/<应用编号>/versions/<n>/…    第 n 版的全部文件
 /// <根>/<应用编号>/versions.json     [{n, note, at}]，旧的在前
+/// <根>/<应用编号>/chat.jsonl        制作页的对话记录，一行一条，只追加（见 [chat]）
+/// <根>/<应用编号>/name              应用叫什么（app.json 写好以前也有），制作中的列表用
 /// ```
 library;
 
 import 'dart:convert';
 import 'dart:io';
 
+import '../../agent/tasks/task_log.dart';
 import '../../workspace/dir_fs.dart';
 
 class AppVersion {
@@ -35,6 +38,49 @@ class AppProject {
   Directory get _draft => Directory('${dir.path}/draft');
   Directory _version(int n) => Directory('${dir.path}/versions/$n');
   File get _index => File('${dir.path}/versions.json');
+  File get _chat => File('${dir.path}/chat.jsonl');
+  File get _name => File('${dir.path}/name');
+
+  /// 制作页的对话记录：给模型的消息与 Remi 后台任务一样记（[TaskMessagesEntry]、
+  /// [TaskCompactedEntry]），界面上的每一轮记一条 [BuildRoundEntry]。读不懂的一行跳过
+  /// （进程在写那一行时没了）。
+  Future<List<TaskLogEntry>> chat() async {
+    if (!await _chat.exists()) return const [];
+    final out = <TaskLogEntry>[];
+    for (final line in await _chat.readAsLines()) {
+      if (line.trim().isEmpty) continue;
+      try {
+        out.add(TaskLogEntry.fromJson(jsonDecode(line) as Map<String, dynamic>));
+      } on Object {
+        continue;
+      }
+    }
+    return out;
+  }
+
+  /// 往对话记录末尾追加。
+  Future<void> record(List<TaskLogEntry> entries) async {
+    if (entries.isEmpty) return;
+    await dir.create(recursive: true);
+    await _chat.writeAsString(
+      entries.map((e) => '${jsonEncode(e.toJson())}\n').join(),
+      mode: FileMode.append,
+      flush: true,
+    );
+  }
+
+  /// 说过话的项目才有对话记录：制作中的列表只列这些。
+  Future<bool> get hasChat => _chat.exists();
+
+  Future<String?> name() async => await _name.exists() ? (await _name.readAsString()).trim() : null;
+
+  Future<void> setName(String name) async {
+    await dir.create(recursive: true);
+    await _name.writeAsString(name);
+  }
+
+  /// 最近一次动它的时间（制作中的列表按它排）。
+  Future<DateTime?> get touched async => await _chat.exists() ? (await _chat.stat()).modified : null;
 
   /// 单个文件最大 256 KB，整个项目最多 200 个文件。
   static const maxFileBytes = 256 * 1024;

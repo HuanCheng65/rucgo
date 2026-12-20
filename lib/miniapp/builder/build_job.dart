@@ -9,10 +9,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../agent/agent_session.dart' show AgentSession;
 import '../../agent/authorization.dart' hide Consequence;
+import '../../agent/chat.dart' show ChatMessage;
 import '../../agent/authorization.dart' as authz show Consequence;
 import '../../agent/intent_check.dart';
 import '../../agent/llm_client.dart' show LlmConfig;
+import '../../agent/tasks/task_log.dart';
 import '../../agent/tool.dart' show ToolArgumentError, ToolUnavailable;
 import '../../agent/tools/build_app.dart' show AppBuildStarter;
 import '../../capabilities/capability.dart';
@@ -84,6 +87,41 @@ class BuildVersion extends BuildItem {
   final int number;
   final String note;
 }
+
+/// 对话里一项存下来的样子（见 [BuildRoundEntry]）。连接中断的提示、空的回话不存。
+Map<String, Object?>? buildItemToJson(BuildItem item) => switch (item) {
+  BuildSaid(:final text, :final pictures) => {'t': 'said', 'text': text, if (pictures.isNotEmpty) 'pictures': pictures},
+  BuildReply(:final text) => text.isEmpty ? null : {'t': 'reply', 'text': '$text'},
+  BuildStep(:final id, :final tool, :final title, :final web, :final result) => {
+    't': 'step',
+    'id': id,
+    'tool': tool,
+    'title': title,
+    if (web) 'web': true,
+    if (result != null) 'result': {'text': _cut(result.text), 'ok': result.ok},
+  },
+  BuildNote(:final retry) when retry => null,
+  BuildNote(:final text, :final error) => {'t': 'note', 'text': text, if (error) 'error': true},
+  BuildVersion(:final number, :final note) => {'t': 'version', 'n': number, 'note': note},
+};
+
+BuildItem? buildItemFromJson(Map<String, dynamic> j) => switch (j['t']) {
+  'said' => BuildSaid(j['text'] as String, (j['pictures'] as List? ?? const []).cast<String>()),
+  'reply' => BuildReply()..text.write(j['text'] as String),
+  'step' => BuildStep(j['id'] as String, j['tool'] as String, j['title'] as String, web: j['web'] == true)
+    ..result = switch (j['result']) {
+      final Map<String, dynamic> r => BuildToolResult(r['text'] as String, ok: r['ok'] as bool),
+      _ => null,
+    },
+  'note' => BuildNote(j['text'] as String, error: j['error'] == true),
+  'version' => BuildVersion(j['n'] as int, j['note'] as String),
+  _ => null,
+};
+
+/// 存下的步骤输出最长多少字：网页源码一类的很长，界面上看个开头就够。
+const _keptOutput = 20000;
+
+String _cut(String text) => text.length <= _keptOutput ? text : '${text.substring(0, _keptOutput)}\n……（后面没存）';
 
 /// 制作到哪了：Remi 的应用卡、制作页顶上的按钮看它。
 enum BuildPhase {
@@ -158,6 +196,12 @@ class BuildJob extends ChangeNotifier implements WebGate {
 
   AppBuilder? _builder;
   Future<AppBuilder>? _opening;
+
+  /// 存下的对话里给模型的消息（打开项目时读出，开模型会话时接上）。
+  List<ChatMessage> _restored = const [];
+
+  /// 存下的对话里用户说过的话：授权关建起来时补进核对记录。
+  final _said = <({String text, DateTime at})>[];
   Completer<void>? _stop;
   late final sandbox = StudioSandbox(_jobs.registry, appId: installed?.id ?? 'draft');
 
@@ -247,6 +291,8 @@ class BuildJob extends ChangeNotifier implements WebGate {
 
   Future<AppBuilder> _ensure() => _opening ??= () async {
     final b = await _jobs.openBuilder(project, installed?.id ?? 'draft');
+    if (_restored.isNotEmpty) b.session.restore(_restored, todos: todos);
+    _restored = const [];
     b.workspace.studio.devtool = MiniDevtool(preview, open: _openDraft);
     b.workspace.studio.web = web;
     _builder = b;
@@ -258,6 +304,10 @@ class BuildJob extends ChangeNotifier implements WebGate {
     text = text.trim();
     if ((text.isEmpty && pictures.isEmpty) || running) return;
     if (text.isEmpty) text = '看图。';
+    final roundAt = DateTime.now();
+    final start = items.length;
+    var before = 0;
+    var compacted = false;
     items.add(BuildSaid(text, pictures));
     final question = asked?.question;
     asked = null;
@@ -268,8 +318,9 @@ class BuildJob extends ChangeNotifier implements WebGate {
     notifyListeners();
     try {
       final builder = await _ensure();
-      final auth = _auth ??= await _jobs.authorizer?.call();
-      final now = DateTime.now();
+      before = builder.session.history.length;
+      final auth = _auth ??= await _openAuth();
+      final now = roundAt;
       if (question == null) {
         auth?.checker.record.userSaid(text, at: now);
       } else {
@@ -288,8 +339,10 @@ class BuildJob extends ChangeNotifier implements WebGate {
             if (items.lastOrNull case BuildNote(:final retry) when retry) items.removeLast();
             if (reply == null) items.add(reply = BuildReply());
             reply.text.write(text);
-          case BuildThinking() || BuildCompacted():
+          case BuildThinking():
             break;
+          case BuildCompacted():
+            compacted = true;
           case BuildRetrying(:final attempt, :final delay):
             // 这一轮的话作废，重发后重新写。
             if (reply != null) items.remove(reply);
@@ -332,7 +385,44 @@ class BuildJob extends ChangeNotifier implements WebGate {
       // 问用户时网页留着（多半是请用户在上面登录）；其余时候这一轮做完就关。
       if (asked == null) unawaited(web.close());
       notifyListeners();
+      await _record(roundAt, start, before, compacted);
     }
+  }
+
+  /// 这一轮做完：给模型的消息和界面上添的几项记进项目的对话记录，重开 App 后接着用。
+  Future<void> _record(DateTime at, int start, int before, bool compacted) async {
+    try {
+      final history = _builder?.session.history ?? const <ChatMessage>[];
+      final ask = asked;
+      await project.record([
+        if (history.length > 1)
+          if (compacted) TaskCompactedEntry(at, history.sublist(1)) else if (history.length > before && before > 0)
+            TaskMessagesEntry(at, history.sublist(before)),
+        BuildRoundEntry(
+          at,
+          items: [
+            for (final i in items.skip(start))
+              if (buildItemToJson(i) case final j?) j.cast<String, dynamic>(),
+          ],
+          todos: [for (final t in todos) {'text': t.text, 'status': t.status}],
+          ask: ask == null ? null : {'question': ask.question, 'options': ask.options},
+        ),
+      ]);
+      await project.setName(name);
+      UserApps.changes.value++;
+    } on Object catch (e) {
+      debugPrint('存制作对话失败：$e');
+    }
+  }
+
+  /// 授权关：第一次说话时建，把存下的对话里用户说过的话补进核对记录。
+  Future<Authorizer?> _openAuth() async {
+    final auth = await _jobs.authorizer?.call();
+    for (final s in _said) {
+      auth?.checker.record.userSaid(s.text, at: s.at);
+    }
+    _said.clear();
+    return auth;
   }
 
   void stop() => _stop?.complete();
@@ -372,6 +462,25 @@ class BuildJob extends ChangeNotifier implements WebGate {
 
   /// 打开时：已有的项目先显示装上的那一版（或草稿）。
   Future<void> _load() async {
+    final log = await project.chat();
+    for (final e in log) {
+      if (e is! BuildRoundEntry) continue;
+      for (final j in e.items) {
+        final item = buildItemFromJson(j);
+        if (item == null) continue;
+        items.add(item);
+        if (item is BuildSaid) _said.add((text: item.text, at: e.at));
+      }
+      todos = [for (final t in e.todos) BuildTodo(t['text'] as String, t['status'] as String)];
+      asked = switch (e.ask) {
+        final a? => BuildAsked(a['question'] as String, (a['options'] as List).cast<String>()),
+        null => null,
+      };
+    }
+    _restored = taskHistory(log);
+    _first = _restored.isEmpty;
+    // 存下的停在提问上、给模型的消息却没停在那里（那一轮存了一半）：不再当作在等回答。
+    if (AgentSession.pendingAsk(_restored, BuildTools.askName) == null) asked = null;
     files = await project.draft();
     versions = await project.versions();
     delivered = versions.lastOrNull?.number;
