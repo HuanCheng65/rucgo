@@ -542,6 +542,20 @@ footer{padding-block:28px calc(28px + env(safe-area-inset-bottom,0px));font-size
 .swx.on{background:var(--pos)}.swx.on::after{left:19px}
 @media(max-width:860px){.pvg{grid-template-columns:minmax(0,1fr)}.pvhero{padding:40px 16px;gap:0 6px}.pn i{margin:14px 0;width:52px;height:52px;border-radius:16px}.pn i .ms{font-size:24px}.pn i svg{width:28px;height:28px}.appi{width:80px;height:80px;border-radius:24px}.appi svg{width:44px;height:44px}.rings{top:40px}.rings i{left:-40px;top:-40px;width:80px;height:80px}.pn,.pc{font-size:13px;gap:12px}.pl{margin-bottom:31px}}
 @media(prefers-reduced-motion:reduce){.rings i,.pl span,.mic{animation:none!important}}
+
+/* privacy v3 */
+.pv3{background:var(--sf)}
+.pr{margin-top:clamp(48px,6vw,88px);border-top:1px solid var(--bd)}
+.prr{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:24px;align-items:center;padding:clamp(28px,3.4vw,44px) 0;border-bottom:1px solid var(--bd)}
+.prr>b{font:600 clamp(64px,9vw,136px)/.9 Manrope,"Noto Sans SC",sans-serif;letter-spacing:-.04em}
+.prr>b:not(.fig){font-family:"Noto Sans SC",sans-serif;font-weight:700;font-size:clamp(52px,7.4vw,112px);letter-spacing:-.02em}
+.prr>b small{font-size:.42em;font-weight:600;margin-left:4px;letter-spacing:0}
+.prr h3{margin:0;font-size:clamp(22px,2.2vw,30px);font-weight:700;letter-spacing:-.01em}
+.prr p{margin:10px 0 0;color:var(--t2);font-size:clamp(15px,1.3vw,17px);max-width:30em}
+.prr{opacity:0;transform:translateY(24px);transition:opacity .7s var(--ease),transform .8s var(--ease)}
+.prr.in{opacity:1;transform:none}
+@media(max-width:700px){.prr{grid-template-columns:minmax(0,1fr);gap:12px}}
+@media(prefers-reduced-motion:reduce){.prr{opacity:1;transform:none}}
 </style>
 
 <svg width="0" height="0" style="position:absolute"><symbol id="mk" viewBox="28.8 28.8 50.4 50.4"><path d="%%MARK%%"/></symbol><symbol id="spark" viewBox="0 0 16 16"><path d="M8 0c.5 4.2 3.3 7 8 8-4.7 1-7.5 3.8-8 8-.5-4.2-3.3-7-8-8 4.7-1 7.5-3.8 8-8z"/></symbol></svg>
@@ -725,26 +739,14 @@ footer{padding-block:28px calc(28px + env(safe-area-inset-bottom,0px));font-size
   <div class="more"><b class="fig">300+</b><p>学校其余网上服务均已收录，可以搜索，也可以在应用内直接打开。</p></div>
 </div></section>
 
-<section class="sec gut rmb pv2" id="privacy"><div class="wrap">
-  <div class="phd">
-    <span class="eb">隐私</span>
-    <h2>你的账号，只属于你</h2>
-    <p class="lead">RUCGo 没有自己的服务器。手机直接连接学校的各个系统，数据只留在本机。</p>
-  </div>
-  <div class="pvhero" aria-hidden="true">
-    <div class="pn"><i><span class="ms">account_balance</span></i><b>学校各系统</b></div>
-    <div class="pl"><span></span><span></span><span></span></div>
-    <div class="pc"><div class="rings"><i></i><i></i><i></i></div><div class="appi"><svg><use href="#mk"/></svg></div><b>你的手机</b></div>
-    <div class="pl"><span></span><span></span><span></span></div>
-    <div class="pn"><i><svg class="remi idle" viewBox="0 0 100 100" data-remi></svg></i><b>你选择的服务</b></div>
-  </div>
-  <div class="pvg">
-    <div class="pvc"><div class="pvv"><div class="lg tok"><div class="lgh"><span class="ms">verified_user</span>统一身份认证</div><div class="lgf"><span>学号</span><em class="fig">2023201234</em></div><div class="lgf"><span>密码</span><em class="dots">••••••••••</em></div><div class="lgb">登录</div></div></div>
-      <h3>不经手密码</h3><p>登录在学校的统一身份认证页面完成，RUCGo 不接触你的密码。</p></div>
-    <div class="pvc"><div class="pvv"><div class="mini"><div class="mic"><span class="ms">calendar_today</span>课表</div><div class="mic"><span class="ms">grading</span>成绩</div><div class="mic"><span class="ms">receipt_long</span>校园卡流水</div><div class="mic"><span class="ms">forum</span>Remi 对话</div></div></div>
-      <h3>数据只存本机</h3><p>课表、成绩、校园卡流水只保存在手机上，退出登录后一并清除。</p></div>
-    <div class="pvc"><div class="pvv"><div class="tgs"><div><span class="ms">auto_awesome</span>模型服务<i class="swx on"></i></div><div><span class="ms">map</span>地图<i class="swx on"></i></div><div><span class="ms">extension</span>外部工具<i class="swx"></i></div></div></div>
-      <h3>服务由你选择</h3><p>模型、地图与外部工具都由你填写和开启，请求从手机直接发往对应的服务。</p></div>
+<section class="sec gut pv3" id="privacy"><div class="wrap">
+  <span class="eb">隐私</span>
+  <h2>你的账号，只属于你</h2>
+  <div class="pr">
+    <div class="prr"><b class="fig">0</b><div><h3>自有服务器</h3><p>RUCGo 没有自己的服务器。手机直接连接学校的各个系统。</p></div></div>
+    <div class="prr"><b class="fig">0</b><div><h3>次经手密码</h3><p>登录在学校的统一身份认证页面完成，RUCGo 不接触你的密码。</p></div></div>
+    <div class="prr"><b class="fig">100<small>%</small></b><div><h3>数据存在本机</h3><p>课表、成绩、校园卡流水只保存在手机上，退出登录后一并清除。</p></div></div>
+    <div class="prr"><b>由你</b><div><h3>决定用哪些服务</h3><p>模型、地图与外部工具都由你填写和开启，请求从手机直接发往对应的服务。</p></div></div>
   </div>
 </div></section>
 
@@ -983,7 +985,8 @@ async function play(i){
 $$('#caps li').forEach(b=>b.addEventListener('click',()=>{auto=false;play(+b.dataset.x)}));
 new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting&&!started){started=true;play(0)}}),{threshold:.35}).observe($('#pwrap'));
 
-{const io=new IntersectionObserver(es=>es.forEach(e=>nav.classList.toggle('ondark',e.isIntersecting)),{rootMargin:'0px 0px -92% 0px'});io.observe($('#remi'));io.observe($('#privacy'))}
+{const io=new IntersectionObserver(es=>es.forEach(e=>nav.classList.toggle('ondark',e.isIntersecting)),{rootMargin:'0px 0px -92% 0px'});io.observe($('#remi'))}
+{const io=new IntersectionObserver((es,o)=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');o.unobserve(e.target)}}),{threshold:.3});$$('.prr').forEach(x=>io.observe(x))}
 const ph2=$('#ph2'),pwrap=$('#pwrap');
 const mph=$('#mph'),mwrap=$('#mwrap');
 function fitP(ph,w){const k=Math.min(1,w.clientWidth/380,(innerHeight*.86)/780);ph.style.transform=`scale(${k})`;w.style.height=780*k+'px'}
