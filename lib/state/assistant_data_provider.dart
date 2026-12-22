@@ -34,7 +34,7 @@ import '../systems/repair/repair.dart';
 import '../systems/reserve/reserve.dart';
 import '../systems/smartcard/smartcard.dart';
 import '../systems/sports/traffic.dart';
-import '../systems/undergraduate/evaluation.dart';
+import '../systems/evaluation.dart';
 import '../systems/undergraduate/exams.dart';
 import '../systems/undergraduate/free_rooms.dart';
 import '../systems/undergraduate/transcript.dart';
@@ -543,20 +543,20 @@ class ProviderAssistantData implements AssistantData {
 
   @override
   Future<EvaluationRound> evaluationRound(EvaluationBatch batch) async {
-    final repo = _container.read(undergraduateRepositoryProvider);
+    final repo = _container.read(evaluationSourceProvider(batch.system));
     if (await repo.evaluationForbidden(batch)) return EvaluationRound(batch: batch, forbidden: true, courses: const []);
     return EvaluationRound(batch: batch, forbidden: false, courses: await repo.evaluationCourses(batch));
   }
 
   @override
   Future<(Questionnaire, EvaluationAnswers?)> evaluationForm(EvaluationBatch batch, EvaluationCourse course) =>
-      _container.read(undergraduateRepositoryProvider).evaluationForm(batch, course);
+      _container.read(evaluationSourceProvider(batch.system)).evaluationForm(batch, course);
 
   @override
   Future<void> saveEvaluation(
       EvaluationBatch batch, EvaluationCourse course, Questionnaire form, EvaluationAnswers answers) async {
     try {
-      await _container.read(undergraduateRepositoryProvider).saveEvaluation(batch, course, form, answers);
+      await _container.read(evaluationSourceProvider(batch.system)).saveEvaluation(batch, course, form, answers);
     } finally {
       _container.invalidate(evaluationRoundProvider(batch));
     }
@@ -564,12 +564,12 @@ class ProviderAssistantData implements AssistantData {
 
   @override
   Future<bool> evaluationWindowOpen(EvaluationBatch batch) =>
-      _container.read(undergraduateRepositoryProvider).evaluationWindowOpen(batch);
+      _container.read(evaluationSourceProvider(batch.system)).evaluationWindowOpen(batch);
 
   @override
   Future<void> submitEvaluations(EvaluationBatch batch, List<EvaluationCourse> courses) async {
     try {
-      await _container.read(undergraduateRepositoryProvider).submitEvaluations(batch, courses);
+      await _container.read(evaluationSourceProvider(batch.system)).submitEvaluations(batch, courses);
     } finally {
       _container.invalidate(evaluationRoundProvider(batch));
     }

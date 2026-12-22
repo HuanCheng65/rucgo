@@ -335,7 +335,7 @@ void main() {
   });
 
   group('评教', () {
-    final batch = EvaluationBatch({
+    final batch = jwBatch({
       'id': 'b1',
       'pjpc_name': '2026-2027学年秋季学期期末评教',
       'kssj': '2026-11-20 00:00:00',
@@ -344,7 +344,7 @@ void main() {
       'sfxxbt': '0',
     });
     Map<String, dynamic> option(String id, String label, num score) => {'id': id, 'showOption_name': label, 'fz': score};
-    Questionnaire form({bool requiredText = false}) => Questionnaire({
+    Questionnaire form({bool requiredText = false}) => jwQuestionnaire({
           'tmdata': [
             for (final i in [1, 2])
               {
@@ -358,7 +358,7 @@ void main() {
             {'id': 'q3', 'tmlbcode': requiredText ? '1' : '4', 'tmlxcode': '4', 'tmname': '意见', 'index': '3', 'options': []},
           ],
         });
-    EvaluationCourse course(String id, {bool saved = false, bool submitted = false}) => EvaluationCourse({
+    EvaluationCourse course(String id, {bool saved = false, bool submitted = false}) => jwCourse({
           'ids': id,
           'kc_name': '课程$id',
           'teacher_name': '老师$id',
@@ -396,7 +396,7 @@ void main() {
     });
 
     test('evaluation_fill：要求选项不能全同的批次不替用户换着选；必填评语没给写进 missing', () async {
-      final distinct = EvaluationBatch({...batch.raw, 'sfxxbt': '1'});
+      final distinct = jwBatch({...batch.raw, 'sfxxbt': '1'});
       final saved = <String>[];
       final data = FakeData()
         ..onEvaluationBatches = (() async => [distinct])

@@ -7,6 +7,7 @@ import '../course_catalog.dart';
 import '../json.dart';
 import 'course_search.dart';
 import 'course_tints.dart';
+import 'evaluation.dart';
 import 'grades.dart';
 import 'study_plan.dart';
 import 'timetable_source.dart';
@@ -22,7 +23,7 @@ import 'timetable.dart';
 /// 不删**：占几十 KB，而没网时想翻上学期的课表，那正是唯一一份能翻的东西。取数与
 /// 读缓存分成两个方法，由界面决定先画哪个——把「先拿旧的顶上、同时去要新的」这条
 /// 策略藏进仓库，调用方就说不清屏幕上那份是什么时候的了。
-class GraduateRepository implements TimetableSource, CourseCatalog {
+class GraduateRepository implements TimetableSource, CourseCatalog, EvaluationSource {
   GraduateRepository(this._sessions, this._cache, {required this.tintSlots});
 
   final SessionManager _sessions;
@@ -71,6 +72,90 @@ class GraduateRepository implements TimetableSource, CourseCatalog {
       'pageNumber': '1',
     });
     return parseStudyPlan(asJsonList(requirements.data), asJsonObject(courses.data));
+  }
+
+  // -------------------------------------------------------------------------
+  // 评教（网上评教，wspjapp）。返回的读法与请求的拼法见 evaluation.dart。
+  // -------------------------------------------------------------------------
+
+  static final _evaluation = Uri.parse('https://yjs2.ruc.edu.cn/gsapp/sys/wspjapp/');
+
+  Future<Map<String, dynamic>> _evaluate(String path, [Map<String, String> fields = const {}]) async =>
+      asJsonObject((await _sessions.postForm(graduateEvaluationSystem, _evaluation.resolve(path), fields)).data);
+
+  Future<List<Map<String, dynamic>>> _evaluationRows() async => parseEvaluationRows(
+      await _evaluate('modules/wspj/xskcpjwjcx.do', const {'pageSize': '999', 'pageNumber': '1'}));
+
+  @override
+  Future<List<EvaluationBatch>> evaluationBatches() async => batchesOf(await _evaluationRows());
+
+  /// 这个系统没有禁评名单，不该评的课不在列表里。
+  @override
+  Future<bool> evaluationForbidden(EvaluationBatch batch) async => false;
+
+  /// 列表不说有没有暂存，逐门读一次答案才知道，见 [withDraft]。问卷多半是同一份，只取
+  /// 一次。
+  @override
+  Future<List<EvaluationCourse>> evaluationCourses(EvaluationBatch batch) async {
+    final forms = <Object?, Questionnaire?>{};
+    final out = <EvaluationCourse>[];
+    for (final course in coursesOf(await _evaluationRows(), batch)) {
+      final key = course.raw['WJWID'];
+      if (!forms.containsKey(key)) {
+        try {
+          forms[key] = await _questionnaire(course);
+        } on EmptyQuestionnaire {
+          // 没有题也就没有答案，点进去再说明。
+          forms[key] = null;
+        }
+      }
+      final form = forms[key];
+      out.add(form == null ? course : withDraft(batch, course, form, await _answers(course, form)));
+    }
+    return out;
+  }
+
+  Future<Questionnaire> _questionnaire(EvaluationCourse course) async =>
+      parseGsappQuestionnaire(await _evaluate('wspj/loadWjxx.do', questionnaireFields(course)));
+
+  Future<EvaluationAnswers?> _answers(EvaluationCourse course, Questionnaire form) async =>
+      parseGsappAnswers(await _evaluate('wspj/loadPjjgmxxx.do', answersFields(course)), form);
+
+  @override
+  Future<(Questionnaire, EvaluationAnswers?)> evaluationForm(EvaluationBatch batch, EvaluationCourse course) async {
+    final form = await _questionnaire(course);
+    return (form, await _answers(course, form));
+  }
+
+  /// 网页的「暂存」。
+  @override
+  Future<void> saveEvaluation(EvaluationBatch batch, EvaluationCourse course, Questionnaire form,
+      EvaluationAnswers answers) async {
+    checkWritten(await _evaluate('modules/wspj/pjjgxg.do', writeFields(course, form, answers, submit: false)));
+  }
+
+  /// 没有专门的时间检查接口，重取一次列表：批次还在、没过截止日期就是。
+  @override
+  Future<bool> evaluationWindowOpen(EvaluationBatch batch) async =>
+      (await evaluationBatches()).any((b) => b == batch && b.isOpen(DateTime.now()));
+
+  /// 一次只能提交一门，且要带上整份答案：逐门重读暂存的答案，原样提交。
+  @override
+  Future<void> submitEvaluations(EvaluationBatch batch, List<EvaluationCourse> courses) async {
+    final submitted = <EvaluationCourse>[];
+    for (final course in courses) {
+      try {
+        final (form, answers) = await evaluationForm(batch, course);
+        if (answers == null || checkAnswers(batch, form, answers).isNotEmpty) {
+          throw StateError('${course.name} 暂存的答案不完整，不能提交');
+        }
+        checkWritten(await _evaluate('modules/wspj/pjjgxg.do', writeFields(course, form, answers, submit: true)));
+      } catch (error) {
+        if (submitted.isEmpty) rethrow;
+        throw EvaluationSubmitStopped(submitted: submitted, course: course, cause: error);
+      }
+      submitted.add(course);
+    }
   }
 
   /// 全校课程查询的学期清单，新的在前，第一条是当前学期。

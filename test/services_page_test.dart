@@ -148,33 +148,35 @@ void main() {
     expect(find.text('研究生教育信息系统'), findsNothing);
   });
 
-  testWidgets('本科身份在评教期：学业组有评教，图标上标未提交的门数', (tester) async {
-    Map<String, dynamic> fixture(String name) => asJsonObject(
-        File('test/fixtures/evaluation_$name.json').readAsStringSync());
-    final round = EvaluationRound(
-      batch: parseEvaluationBatches(fixture('batches')).first,
-      forbidden: false,
-      courses: parseEvaluationCourses(fixture('courses')),
-    );
-    expect(round.pending, isNotEmpty);
-    await _show(tester, overrides: [
-      accountProvider.overrideWith((ref) async => Account(
-            identities: [
-              Identity(code: '1', name: '甲', category: '学生', alumni: false,
-                  orgCode: '', orgName: '', levelText: '本科'),
-            ],
-            currentCode: '1',
-          )),
-      evaluationReminderProvider
-          .overrideWith((ref) async => EvaluationReminder(round: round)),
-    ]);
+  for (final level in ['本科', '硕士']) {
+    testWidgets('$level身份在评教期：学业组有评教，图标上标未提交的门数', (tester) async {
+      Map<String, dynamic> fixture(String name) => asJsonObject(
+          File('test/fixtures/evaluation_$name.json').readAsStringSync());
+      final round = EvaluationRound(
+        batch: parseEvaluationBatches(fixture('batches')).first,
+        forbidden: false,
+        courses: parseEvaluationCourses(fixture('courses')),
+      );
+      expect(round.pending, isNotEmpty);
+      await _show(tester, overrides: [
+        accountProvider.overrideWith((ref) async => Account(
+              identities: [
+                Identity(code: '1', name: '甲', category: '学生', alumni: false,
+                    orgCode: '', orgName: '', levelText: level),
+              ],
+              currentCode: '1',
+            )),
+        evaluationReminderProvider
+            .overrideWith((ref) async => EvaluationReminder(round: round)),
+      ]);
 
-    expect(find.text('评教'), findsOneWidget);
-    expect(find.text('${round.pending.length}'), findsOneWidget);
-    // 评教排在考试安排之后、课程查询之前。
-    double x(String name) => tester.getCenter(find.text(name)).dx;
-    expect(x('考试安排') < x('评教') && x('评教') < x('课程查询'), isTrue);
-  });
+      expect(find.text('评教'), findsOneWidget);
+      expect(find.text('${round.pending.length}'), findsOneWidget);
+      // 评教排在考试安排之后、课程查询之前。
+      double x(String name) => tester.getCenter(find.text(name)).dx;
+      expect(x('考试安排') < x('评教') && x('评教') < x('课程查询'), isTrue);
+    });
+  }
 
   test('能固定到「今天」的功能都有同名磁贴，标了不能固定的都没有', () {
     for (final f in features) {

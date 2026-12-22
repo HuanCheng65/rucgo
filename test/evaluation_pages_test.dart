@@ -7,6 +7,8 @@ import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/evaluation.dart';
+import 'package:rucgo/systems/graduate/evaluation.dart';
+import 'package:rucgo/systems/graduate/graduate_repository.dart';
 import 'package:rucgo/systems/json.dart';
 import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/systems/portal/portal_repository.dart';
@@ -17,8 +19,8 @@ import 'package:rucgo/ui/courses/evaluation_page.dart';
 import 'package:rucgo/ui/courses/grades_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-Map<String, dynamic> _fixture(String name) =>
-    asJsonObject(File('test/fixtures/evaluation_$name.json').readAsStringSync());
+Map<String, dynamic> _fixture(String name, [String kind = 'evaluation']) =>
+    asJsonObject(File('test/fixtures/${kind}_$name.json').readAsStringSync());
 
 String _stamp(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')} 00:00:00';
@@ -90,6 +92,57 @@ class _Jw implements UndergraduateRepository {
   dynamic noSuchMethod(Invocation invocation) => throw StateError('评教页不该用到 ${invocation.memberName}');
 }
 
+/// 研究生系统的替身：批次挪到「此刻开着、还剩五天」，保存过的回到列表里，不联网。
+class _Yjs implements GraduateRepository {
+  final saved = <Map<String, String>>[];
+  final submitted = <String>[];
+  final _answers = <Object?, EvaluationAnswers>{};
+
+  List<Map<String, dynamic>> get _rows {
+    final rows = parseEvaluationRows(_fixture('courses', 'graduate_evaluation'));
+    final today = DateTime.now();
+    for (final row in rows) {
+      row['PJKSRQ'] = _stamp(today.subtract(const Duration(days: 1))).split(' ').first;
+      row['PJJSRQ'] = _stamp(today.add(const Duration(days: 5))).split(' ').first;
+      if (submitted.contains(row['RKJSXM'])) row['SFWCPJ'] = 1;
+    }
+    return rows;
+  }
+
+  Questionnaire get _form => parseGsappQuestionnaire(_fixture('questionnaire', 'graduate_evaluation'));
+
+  @override
+  Future<List<EvaluationBatch>> evaluationBatches() async => batchesOf(_rows);
+
+  @override
+  Future<bool> evaluationForbidden(EvaluationBatch batch) async => false;
+
+  @override
+  Future<List<EvaluationCourse>> evaluationCourses(EvaluationBatch batch) async =>
+      [for (final c in coursesOf(_rows, batch)) withDraft(batch, c, _form, _answers[c.id])];
+
+  @override
+  Future<(Questionnaire, EvaluationAnswers?)> evaluationForm(EvaluationBatch batch, EvaluationCourse course) async =>
+      (_form, _answers[course.id]);
+
+  @override
+  Future<void> saveEvaluation(
+      EvaluationBatch batch, EvaluationCourse course, Questionnaire form, EvaluationAnswers answers) async {
+    saved.add(writeFields(course, form, answers, submit: false));
+    _answers[course.id] = answers;
+  }
+
+  @override
+  Future<bool> evaluationWindowOpen(EvaluationBatch batch) async => true;
+
+  @override
+  Future<void> submitEvaluations(EvaluationBatch batch, List<EvaluationCourse> courses) async =>
+      submitted.addAll([for (final c in courses) c.teacher]);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw StateError('评教页不该用到 ${invocation.memberName}');
+}
+
 class _Portal implements PortalRepository {
   _Portal(this.level);
 
@@ -121,7 +174,7 @@ class _Prefs implements SharedPreferencesWithCache {
 }
 
 void main() {
-  Future<void> show(WidgetTester tester, _Jw jw, Widget home) async {
+  Future<void> show(WidgetTester tester, UndergraduateRepository jw, Widget home, {GraduateRepository? graduate}) async {
     tester.view.physicalSize = const Size(390 * 3, 844 * 3);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
@@ -129,7 +182,8 @@ void main() {
       retry: (_, _) => null,
       overrides: [
         undergraduateRepositoryProvider.overrideWithValue(jw),
-        portalRepositoryProvider.overrideWithValue(_Portal('本科')),
+        portalRepositoryProvider.overrideWithValue(_Portal(graduate == null ? '本科' : '硕士')),
+        if (graduate != null) graduateRepositoryProvider.overrideWithValue(graduate),
         preferencesProvider.overrideWithValue(_Prefs()),
       ],
       child: MaterialApp(
@@ -243,13 +297,66 @@ void main() {
     expect(find.byType(EvaluationPage), findsOneWidget);
   });
 
-  test('研究生身份不提醒评教，也不去问教务', () async {
+  test('不是学生的身份不提醒评教，也不去问学校系统', () async {
     final container = ProviderContainer(overrides: [
-      portalRepositoryProvider.overrideWithValue(_Portal('硕士')),
+      portalRepositoryProvider.overrideWithValue(_Portal('')),
       undergraduateRepositoryProvider.overrideWithValue(_NoCalls()),
+      graduateRepositoryProvider.overrideWithValue(_Yjs()),
     ]);
     addTearDown(container.dispose);
     expect(await container.read(evaluationReminderProvider.future), isNull);
+  });
+
+  test('研究生身份从研究生系统提醒，不去问教务', () async {
+    final container = ProviderContainer(overrides: [
+      portalRepositoryProvider.overrideWithValue(_Portal('硕士')),
+      undergraduateRepositoryProvider.overrideWithValue(_NoCalls()),
+      graduateRepositoryProvider.overrideWithValue(_Yjs()),
+    ]);
+    addTearDown(container.dispose);
+    final reminder = await container.read(evaluationReminderProvider.future);
+    expect(reminder!.pending.map((c) => c.teacher), ['张三', '李四', '王五']);
+  });
+
+  testWidgets('研究生：全部好评后各门 100 分，全选提交，逐门发出', (tester) async {
+    final yjs = _Yjs();
+    await show(tester, _NoCalls(), const EvaluationPage(), graduate: yjs);
+
+    expect(find.text('还剩 5 天'), findsOneWidget);
+    await tester.tap(find.text('全部好评并保存（3 门）'));
+    await tester.pumpAndSettle();
+    expect(yjs.saved.map((f) => f['ZTDM']), ['0', '0', '0']);
+    expect(find.text('100'), findsNWidgets(3));
+
+    // 等「已保存 3 门」的提示收走，它压着底部的按钮。
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('全选'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('提交 3 门'));
+    await tester.pumpAndSettle();
+    expect(yjs.submitted, isEmpty);
+    await tester.tap(find.text('提交').last);
+    await tester.pumpAndSettle();
+    expect(yjs.submitted, ['张三', '李四', '王五']);
+    expect(find.text('已提交 3 门'), findsOneWidget);
+  });
+
+  testWidgets('研究生：问卷只显示中文题目，改一题后合计跟着变', (tester) async {
+    final yjs = _Yjs();
+    await show(tester, _NoCalls(), const EvaluationPage(), graduate: yjs);
+
+    await tester.tap(find.text('网络与通信'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('老师为人师表', findRichText: true), findsOneWidget);
+    expect(find.textContaining('instructor', findRichText: true), findsNothing);
+    expect(find.text('100'), findsOneWidget);
+    await tester.tap(find.text('3分').first);
+    await tester.pumpAndSettle();
+    expect(find.text('98'), findsOneWidget);
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(find.text('已保存「网络与通信」'), findsOneWidget);
   });
 
   test('本科身份、批次开着、有没提交的课时提醒', () async {
@@ -265,5 +372,5 @@ void main() {
 
 class _NoCalls implements UndergraduateRepository {
   @override
-  dynamic noSuchMethod(Invocation invocation) => throw StateError('研究生不该去问教务：${invocation.memberName}');
+  dynamic noSuchMethod(Invocation invocation) => throw StateError('不该去问教务：${invocation.memberName}');
 }

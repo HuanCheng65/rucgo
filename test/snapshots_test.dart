@@ -129,12 +129,12 @@ void main() {
       expect(exams.single.$2.single.seat, '12');
 
       final batches = _roundTrip(evaluationBatchesCodec, [
-        EvaluationBatch({'id': 'b', 'pjpc_name': '期末评教', 'kssj': '2026-11-20 00:00:00', 'jssj': '2026-12-06 00:00:00'}),
+        jwBatch({'id': 'b', 'pjpc_name': '期末评教', 'kssj': '2026-11-20 00:00:00', 'jssj': '2026-12-06 00:00:00'}),
       ]);
       expect(batches.single.name, '期末评教');
       final (forbidden, courses) = _roundTrip(evaluationRoundCodec, (
         false,
-        [EvaluationCourse({'ids': 'c', 'kc_name': '数据库', 'sfsavecode': '0', 'sfsubmitcode': '1'})],
+        [jwCourse({'ids': 'c', 'kc_name': '数据库', 'sfsavecode': '0', 'sfsubmitcode': '1'})],
       ));
       expect(forbidden, isFalse);
       expect(courses.single.submitted, isTrue);

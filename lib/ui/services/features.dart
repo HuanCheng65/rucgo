@@ -47,7 +47,7 @@ class AppFeature {
     required this.icon,
     required this.label,
     required this.open,
-    this.undergraduateOnly = false,
+    this.studentOnly = false,
     this.pinnable = true,
   });
 
@@ -61,14 +61,15 @@ class AppFeature {
   /// 打开它。多数是推一页，用水码、网费是一张底部面板。
   final Future<void> Function(BuildContext) open;
 
-  /// 只有本科身份有（评教）。别的身份在服务页、搜索、磁贴库与助手里都看不到它。
-  final bool undergraduateOnly;
+  /// 只有学生身份有（评教）。别的身份在服务页、搜索、磁贴库与助手里都看不到它。
+  final bool studentOnly;
 
   /// 能不能在服务页长按固定到「今天」。为 true 的，[tileSpecs] 里必须有同名的
   /// 磁贴，测试逐个查。没有磁贴的写 false，长按就不出菜单。
   final bool pinnable;
 
-  bool availableTo(StudyLevel? level) => !undergraduateOnly || level == StudyLevel.undergraduate;
+  bool availableTo(StudyLevel? level) =>
+      !studentOnly || level == StudyLevel.undergraduate || level == StudyLevel.graduate;
 }
 
 /// 当前身份用得上的功能。身份还没取到时，只给人人都有的。
@@ -98,7 +99,7 @@ final features = <AppFeature>[
     icon: Icons.rate_review_rounded,
     label: (l10n) => l10n.evaluationTitle,
     open: (context) => _push(context, const EvaluationPage()),
-    undergraduateOnly: true,
+    studentOnly: true,
   ),
   AppFeature(
     id: 'courseSearch',

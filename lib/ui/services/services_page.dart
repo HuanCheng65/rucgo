@@ -89,10 +89,10 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
     );
   }
 
-  /// 当前身份的培养层次：有的功能只给本科身份，见 [AppFeature.undergraduateOnly]。
+  /// 当前身份的培养层次：有的功能只给学生身份，见 [AppFeature.studentOnly]。
   StudyLevel? get _level => ref.watch(accountProvider).value?.current.level;
 
-  /// 图标右上角的数：评教期里还没提交的门数。不在评教期、不是本科身份时没有；取
+  /// 图标右上角的数：评教期里还没提交的门数。不在评教期时没有；取
   /// 失败也不标——评教的错误由评教页与「今天」页的评教磁贴报，这里只是提示。
   Map<String, int> get _badges {
     final pending = ref.watch(evaluationReminderProvider).value?.pending.length;
