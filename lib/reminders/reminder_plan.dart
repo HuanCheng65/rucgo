@@ -56,8 +56,12 @@ sealed class ReminderTarget {
   /// 存进通知里的样子。用 JSON 而不是拼字符串：活动名是服务端给的，什么字符都可能有。
   String encode() => jsonEncode(_parts);
 
-  /// 通知里存的是 [encode] 的结果，点开时原样交回。认不出就抛：那是这里写坏了。
-  static ReminderTarget decode(String payload) => switch (jsonDecode(payload)) {
+  /// 通知里存的是 [encode] 或 [Reminder.payload] 的结果，点开时原样交回。认不出就抛：
+  /// 那是这里写坏了。
+  static ReminderTarget decode(String payload) => switch (switch (jsonDecode(payload)) {
+        {'target': final Object? target} => target,
+        final other => other,
+      }) {
         ['timetable'] => const OpenTimetable(),
         ['reservations'] => const OpenReservations(),
         ['card'] => const OpenCard(),
@@ -236,6 +240,7 @@ class Reminder {
     required this.title,
     required this.body,
     required this.target,
+    this.until,
     this.actions = const [],
   });
 
@@ -252,9 +257,28 @@ class Reminder {
   final String body;
   final ReminderTarget target;
 
+  /// 过了这一刻就不必再弹（课已经开始了）。为 null 的晚了也照样弹。
+  final DateTime? until;
+
+  /// 至少留这么久才作废：提前 0 分钟的、推到下课的，响的那一刻可能已经到了 [until]。
+  static const _grace = Duration(minutes: 5);
+
+  /// 存进通知里的去向，连同作废的时刻。手机关机、App 被强行停止时错过的提醒，之后会被
+  /// 系统补弹；安卓那边按 `until` 拦下（packages/flutter_local_notifications 的
+  /// ReminderExpiry）。
+  String get payload {
+    final until = this.until;
+    if (until == null) return target.encode();
+    final earliest = at.add(_grace);
+    return jsonEncode({
+      'target': target._parts,
+      'until': (until.isAfter(earliest) ? until : earliest).millisecondsSinceEpoch,
+    });
+  }
+
   /// 同一条，改到 [at] 响（上课期间推到下课）。
-  Reminder movedTo(DateTime at) =>
-      Reminder(id: id, kind: kind, at: at, title: title, body: body, target: target, actions: actions);
+  Reminder movedTo(DateTime at) => Reminder(
+      id: id, kind: kind, at: at, title: title, body: body, target: target, until: until, actions: actions);
 
   @override
   String toString() => 'Reminder($id, $kind, $at, $title / $body)';
@@ -296,7 +320,7 @@ String reminderLeadText(L10n l10n, Duration lead) {
 List<Reminder> _number(
   ReminderKind kind,
   DateTime now,
-  Iterable<({DateTime at, String title, String body, ReminderTarget target})> items,
+  Iterable<({DateTime at, DateTime until, String title, String body, ReminderTarget target})> items,
 ) {
   final future = [for (final i in items) if (i.at.isAfter(now)) i]
     ..sort((a, b) => a.at.compareTo(b.at));
@@ -309,6 +333,7 @@ List<Reminder> _number(
         title: i.title,
         body: i.body,
         target: i.target,
+        until: i.until,
       ),
   ];
 }
@@ -332,6 +357,7 @@ List<Reminder> planClasses({
         if (e.categoryId == scheduleClassCategory && !e.allDay)
           (
             at: e.from.subtract(lead),
+            until: e.from,
             title: '${_clock(e.from)} ${courseNames[e.title] ?? e.title}',
             body: [if (e.location.isNotEmpty) e.location, body].join(' · '),
             target: const OpenTimetable(),
@@ -352,6 +378,7 @@ List<Reminder> planReservations({
       if (r.active)
         (
           at: r.date.add(r.from).subtract(lead),
+          until: r.date.add(r.from),
           title: '${_clock(r.date.add(r.from))} ${r.roomName}',
           body: body,
           target: const OpenReservations(),
@@ -373,6 +400,7 @@ List<Reminder> planActivities({
     for (final a in joined)
       (
         at: a.begin.subtract(lead),
+        until: a.begin,
         title: '${_clock(a.begin)} ${a.name}',
         body: [body, if (a.location.isNotEmpty) a.location].join(' · '),
         target: OpenActivity(a.id, a.name),
@@ -430,6 +458,8 @@ List<Reminder> planExams({
       if (examStart(e.time) case final start?) ...[
         (
           at: DateTime(start.year, start.month, start.day - 1, 20),
+          // 标题写的是「明天」，过了零点就不对了。
+          until: DateTime(start.year, start.month, start.day),
           title: l10n.reminderExamEveTitle(_clock(start), e.course),
           body: switch (_examPlace(l10n, e)) {
             [] => l10n.reminderExamNoRoom,
@@ -439,6 +469,7 @@ List<Reminder> planExams({
         ),
         (
           at: start.subtract(lead),
+          until: start,
           title: '${_clock(start)} ${e.course}',
           body: [..._examPlace(l10n, e), leadBody].join(' · '),
           target: const OpenExams(),
