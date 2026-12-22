@@ -33,7 +33,7 @@ final currentReleaseNotesProvider = FutureProvider<List<ReleaseNoteSection>>((
   }
 }, name: 'currentReleaseNotes');
 
-/// 关于：图标、名称、版本，下面是检查更新、「本次更新」、「数据说明」与「开源许可」；开了
+/// 关于：图标、名称、版本，下面是检查更新与「接收测试版更新」，再一组「本次更新」、「数据说明」与「开源许可」；开了
 /// 开发者模式时最下面单独一组「调试」。
 class AboutPage extends ConsumerWidget {
   const AboutPage({super.key});
@@ -75,8 +75,11 @@ class AboutPage extends ConsumerWidget {
           const SizedBox(height: Gap.xl),
           SettingsGroup(
             first: true,
+            footer: l10n.updateBetaFooter,
+            children: const [_UpdateRow(), _BetaUpdatesRow()],
+          ),
+          SettingsGroup(
             children: [
-              const _UpdateRow(),
               if (notes.isNotEmpty && info != null)
                 SettingsTile(
                   title: l10n.aboutReleaseNotes,
@@ -203,6 +206,20 @@ class _UpdateRow extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// 「接收测试版更新」。下载途中不能换渠道，变灰。
+class _BetaUpdatesRow extends ConsumerWidget {
+  const _BetaUpdatesRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => SettingsSwitchTile(
+    title: L10n.of(context).updateBeta,
+    value: ref.watch(betaUpdatesProvider),
+    onChanged: ref.watch(updateProvider) is UpdateDownloading
+        ? null
+        : ref.read(betaUpdatesProvider.notifier).set,
+  );
 }
 
 /// 数据说明：这个 App 拿了什么、存在哪、什么时候删。

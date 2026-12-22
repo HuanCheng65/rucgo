@@ -270,6 +270,7 @@ List<SettingsEntry> settingsIndex(
     ),
     ...page(about, AboutPage.new, [
       l10n.updateCheck,
+      l10n.updateBeta,
       l10n.aboutDataNotes,
       l10n.aboutLicenses,
       if (developer) l10n.settingsDebug,

@@ -11,7 +11,7 @@ class DownloadCancelled implements Exception {
   const DownloadCancelled();
 }
 
-/// 向发布渠道取 `latest.json`、下载安装包。
+/// 向发布渠道取版本说明、下载安装包。
 ///
 /// 自己一个 [Dio]，不用 `net/http_client.dart` 的 RucHttp：发布渠道与学校无关，
 /// 请求里不带 Cookie、不带 WebView 的 User-Agent，也不经过登录态那一套拦截器。
@@ -33,12 +33,32 @@ class UpdateClient {
   /// 应用缓存目录。安装包下到它下面的 update/。
   final Future<Directory> Function() cacheDir;
 
-  /// 取最新版本的说明。网络问题抛对应的 [UpdateFailure]，格式不对抛 [UpdateBadManifest]。
-  Future<UpdateInfo> fetchLatest() async {
+  /// 取最新版本的说明。[includeBeta] 时正式版与测试版里取较新的那个：测试版之后出了
+  /// 正式版，或正式版先出了修订版，各自照版本号比。
+  ///
+  /// 网络问题抛对应的 [UpdateFailure]，格式不对抛 [UpdateBadManifest]。
+  Future<UpdateInfo> fetchLatest({required bool includeBeta}) async {
+    if (!includeBeta) return _fetch(latestManifestUrl);
+    final stable = await _fetch(latestManifestUrl);
+    final beta = await _fetchBeta();
+    return beta != null && beta.versionCode > stable.versionCode ? beta : stable;
+  }
+
+  /// 最新的测试版；从没发过测试版时为 null。只有 404 表示没发过，其余的错照报。
+  Future<UpdateInfo?> _fetchBeta() async {
+    try {
+      return await _fetch(betaManifestUrl);
+    } on UpdateServerError catch (e) {
+      if (e.statusCode == HttpStatus.notFound) return null;
+      rethrow;
+    }
+  }
+
+  Future<UpdateInfo> _fetch(Uri url) async {
     final Response<String> response;
     try {
       response = await _dio.getUri<String>(
-        latestManifestUrl,
+        url,
         // 发布新版只换这一个文件，不能让中间的缓存把旧的留住。
         options: Options(responseType: ResponseType.plain, headers: {'Cache-Control': 'no-cache'}),
       );

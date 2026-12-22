@@ -5,8 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'release_notes.dart';
 import 'version.dart';
 
-/// 发布渠道（Cloudflare R2 的 rucgo-releases 桶）的公开地址，`latest.json` 与各个
-/// 安装包都在它下面。是桶在 R2 里绑的自定义域名。0.1.0 及以前的版本用的是
+/// 发布渠道（Cloudflare R2 的 rucgo-releases 桶）的公开地址，`latest.json`、`beta.json`
+/// 与各个安装包都在它下面。是桶在 R2 里绑的自定义域名。0.1.0 及以前的版本用的是
 /// `rucgo.huanchengfly.top`，那个域名要一直绑着，否则旧版收不到更新。
 ///
 /// 打测试包时可以用 `--dart-define=RUCGO_UPDATE_BASE_URL=…` 换成本地的假渠道，在
@@ -16,8 +16,11 @@ const updateBaseUrl = String.fromEnvironment(
   defaultValue: 'https://dl.rucgo.rion.moe',
 );
 
-/// 最新版本的说明文件，`tool/publish_update.sh` 生成并上传。
+/// 最新正式版的说明文件，`tool/publish_update.sh` 生成并上传。
 Uri get latestManifestUrl => Uri.parse('$updateBaseUrl/latest.json');
+
+/// 最新测试版的说明文件，格式与 `latest.json` 相同。没发过测试版时不存在。
+Uri get betaManifestUrl => Uri.parse('$updateBaseUrl/beta.json');
 
 /// `latest.json` 对不上约定的格式。发布出了错，照实报，不猜。
 class UpdateManifestError implements Exception {
