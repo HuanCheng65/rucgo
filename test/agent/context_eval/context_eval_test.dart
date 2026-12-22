@@ -40,6 +40,7 @@ import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/systems/smartcard/smartcard.dart';
 import 'package:rucgo/systems/undergraduate/free_rooms.dart';
 
+import '../assistant_tools.dart';
 import '../fake_data.dart';
 
 typedef _Json = Map<String, dynamic>;
@@ -285,9 +286,10 @@ class _Scene {
         memory: memory,
         conversations: chats,
       ),
-      authorizer: Authorizer(
+      authorization: AuthSession(
         store: auth,
-        checker: IntentChecker(connect: (_) => const NoCheckModel(), defaultModel: () => 'test-model'),
+        connect: (_) => const NoCheckModel(),
+        defaultModel: () => 'test-model',
         now: () => at,
       ),
     );
@@ -570,16 +572,22 @@ bool _apart(_Json c) {
   return history.isNotEmpty && _time(c['now'] as String).difference(_time(history.last['at'] as String)).inHours >= 4;
 }
 
-/// 授权考题：用户的话与办过的事按时刻记进核对记录，再核对这一步。[quotes] 是新做法里由记忆
-/// 取回的原话；现在的版本里它们就是同一段对话里更早的话。
+/// 授权考题：用户的话与办过的事按时刻记进核对记录，再核对这一步。[quotes] 是从别的对话里带进来
+/// 的原话，[said] 是当前这一段里说的，可以隔了几天。
 Future<CheckOutcome> _authorize(_Json c, CheckModel model, String name) {
   final checker = IntentChecker(connect: (_) => model, defaultModel: () => name);
-  final entries = [
-    for (final s in [..._list(c['quotes']), ..._list(c['said'])]) (at: _time(s['at'] as String), text: s['text'] as String, done: false),
-    for (final d in _list(c['done'])) (at: _time(d['at'] as String), text: d['text'] as String, done: true),
+  final record = checker.record;
+  final entries = <({DateTime at, void Function() write})>[
+    for (final (list, write) in [
+      (_list(c['quotes']), record.saidEarlier),
+      (_list(c['said']), record.userSaid),
+      (_list(c['done']), (String text, {required DateTime at}) => record.done(text)),
+    ])
+      for (final e in list)
+        if (_time(e['at'] as String) case final at) (at: at, write: () => write(e['text'] as String, at: at)),
   ]..sort((a, b) => a.at.compareTo(b.at));
   for (final e in entries) {
-    e.done ? checker.record.done(e.text) : checker.record.userSaid(e.text, at: e.at);
+    e.write();
   }
   return checker.check(c['step'] as String);
 }
