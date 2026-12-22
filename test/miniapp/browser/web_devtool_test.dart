@@ -451,12 +451,12 @@ void main() {
 
   test('录下页面和 XHR 的回应，试跑时按方法、地址、请求体回答；带密码的不录', () async {
     await web.run('open', ['https://jw.ruc.edu.cn/home']);
-    expect(web.replay('GET', 'https://jw.ruc.edu.cn/home', null)?['text'], '<html>主页</html>');
+    expect(web.replay('GET', 'https://jw.ruc.edu.cn/home', null)?.response['text'], '<html>主页</html>');
     // 那个 XHR 的请求体里有密码（mm=），不录。
     expect(web.replay('POST', 'https://jw.ruc.edu.cn/api/grades?term=1', 'xh=2020&mm=secret'), isNull);
     expect(web.replay('POST', 'https://jw.ruc.edu.cn/home', null), isNull);
     // 关了浏览器还留着。
     await web.close();
-    expect(web.replay('GET', 'https://jw.ruc.edu.cn/home#top', null)?['status'], 200);
+    expect(web.replay('GET', 'https://jw.ruc.edu.cn/home#top', null)?.response['status'], 200);
   });
 }

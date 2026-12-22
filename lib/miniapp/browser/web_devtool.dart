@@ -15,6 +15,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 
 import '../studio/devtool.dart' show DevReply;
+import '../studio/sandbox.dart' show Replayed;
 import 'cdp.dart';
 import 'web_host.dart';
 import 'web_page.dart';
@@ -30,7 +31,13 @@ abstract interface class WebGate {
 
 /// 要过关的一步。全由代码从页面上取，不让模型写。
 class WebAction {
-  const WebAction({required this.intent, required this.verb, required this.title, this.details = const []});
+  const WebAction({
+    required this.intent,
+    required this.verb,
+    required this.title,
+    this.details = const [],
+    this.web = true,
+  });
 
   /// 写给核对看的那句：做什么、在哪、表单里填了什么、在哪个网页。
   final String intent;
@@ -43,6 +50,9 @@ class WebAction {
 
   /// 确认卡正文，一项一行：网页、所在位置、已填内容。
   final List<String> details;
+
+  /// 网页上的一步；为假是预览里应用的一步（确认卡上不给「打开网页」）。
+  final bool web;
 }
 
 class WebDevtool extends ChangeNotifier {
@@ -147,7 +157,7 @@ class WebDevtool extends ChangeNotifier {
   /// 浏览器里录下的回应：页面、XHR、fetch 收到的文本，按方法、地址、请求体认。试跑和
   /// 预览里应用的 fetch 不联网（不知道有没有副作用），录到过同一个请求的拿它回答。
   /// 浏览器关了也留着，这次制作里一直能用。
-  final _recorded = <String, Map<String, Object?>>{};
+  final _recorded = <String, Replayed>{};
 
   /// 最多留几条，多了丢最早的。
   static const recordLimit = 300;
@@ -170,26 +180,29 @@ class WebDevtool extends ChangeNotifier {
       if (post != null && maskSecrets(post) != post) continue;
       final key = _recordKey(r.method, r.url, post);
       _recorded.remove(key);
-      _recorded[key] = {
-        'status': r.status,
-        'statusText': '',
-        'headers': [
-          if (r.mime case final m?) ['content-type', m],
-        ],
-        'url': r.url,
-        'redirected': false,
-        'text': body,
-      };
+      _recorded[key] = (
+        response: {
+          'status': r.status,
+          'statusText': '',
+          'headers': [
+            if (r.mime case final m?) ['content-type', m],
+          ],
+          'url': r.url,
+          'redirected': false,
+          'text': body,
+        },
+        headers: r.requestHeaders,
+      );
       while (_recorded.length > recordLimit) {
         _recorded.remove(_recorded.keys.first);
       }
     }
   }
 
-  /// 录到过这个请求时交回那次的回应（net.fetch 交给应用的样子）；没录到为空。[body] 是
-  /// 请求体的文本。
-  Map<String, Object?>? replay(String method, String url, String? body) => switch (_recorded[_recordKey(method, url, body)]) {
-        final r? => {...r},
+  /// 录到过这个请求时交回那次的回应（net.fetch 交给应用的样子）和浏览器当时带的请求头；
+  /// 没录到为空。[body] 是请求体的文本。
+  Replayed? replay(String method, String url, String? body) => switch (_recorded[_recordKey(method, url, body)]) {
+        final r? => (response: {...r.response}, headers: r.headers),
         null => null,
       };
 

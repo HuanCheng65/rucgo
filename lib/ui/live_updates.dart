@@ -33,7 +33,7 @@ LiveNote? buildWorkingNote(BuildJob job, int key) {
   if (job.running && job.confirming != null) {
     return LiveNote(
       key: key,
-      title: '「${job.name}」需要你确认网页操作',
+      title: job.confirming!.action.web ? '「${job.name}」需要你确认网页操作' : '「${job.name}」需要你确认一步操作',
       text: job.confirming!.action.title,
       target: target,
       chip: '待确认',

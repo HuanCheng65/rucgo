@@ -113,6 +113,9 @@ class MiniStudio {
   /// 问题、日志与界面大纲。
   Future<Map<String, Object?>> _check(String code, Map<String, String> files) async {
     _sandbox.blocked.clear();
+    // 试画首页时的 GET 真的发，能访问哪些主机照这一版 app.json 里声明的。
+    final scopes = appScopes(files['app.json']);
+    _sandbox.declared = () => scopes;
     final typing = _types?.check(files, _sdk).then<Object>((x) => x, onError: (Object e) => '$e');
     final logs = <(String, String)>[];
     final host = await MiniAppHost.start(
@@ -168,6 +171,8 @@ class MiniStudio {
   /// 跑一个文件（脚本或测试）：不画界面，收 console。
   Future<Map<String, Object?>> _run(String code) async {
     _sandbox.blocked.clear();
+    // 跑脚本不联网：不知道请求有没有副作用。
+    _sandbox.offline = true;
     final logs = <(String, String)>[];
     final host = await MiniAppHost.start(
       runtime: _runtime,
@@ -188,6 +193,7 @@ class MiniStudio {
       final ok = error == null && !logs.any((l) => l.$1 == 'error');
       return {'ok': ok, 'text': b.isEmpty ? '（没有输出）' : b.toString().trimRight()};
     } finally {
+      _sandbox.offline = false;
       host.dispose();
     }
   }

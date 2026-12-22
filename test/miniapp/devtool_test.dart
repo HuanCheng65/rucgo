@@ -5,9 +5,11 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/capabilities/capability.dart';
 import 'package:rucgo/capabilities/general/exports.dart';
 import 'package:rucgo/capabilities/general/store.dart';
 import 'package:rucgo/capabilities/registry.dart';
+import 'package:rucgo/miniapp/browser/web_devtool.dart';
 import 'package:rucgo/miniapp/exports.dart';
 import 'package:rucgo/miniapp/studio/devtool.dart';
 import 'package:rucgo/miniapp/studio/outline.dart';
@@ -87,6 +89,37 @@ export default function App() {
   );
 }
 ''';
+
+const _library = r'''
+import { state } from 'rucgo';
+import { Page, Section, Row, Button } from 'rucgo/ui';
+
+const s = state({ got: '' });
+fetch('https://jw.ruc.edu.cn/list', { method: 'POST', body: 'page=1' }).catch((e) => console.log('首页', e.code));
+
+export default function App() {
+  return (
+    <Page title="我的借阅">
+      <Section><Row title={`续借 ${s.got}`} /></Section>
+      <Button onPress={async () => { s.got = await (await fetch('https://jw.ruc.edu.cn/renew', { method: 'POST', body: 'id=1' })).text(); }}>续借</Button>
+    </Page>
+  );
+}
+''';
+
+class _Gate implements WebGate {
+  final asked = <WebAction>[];
+  final did = <WebAction>[];
+
+  @override
+  Future<String?> allow(WebAction action) async {
+    asked.add(action);
+    return null;
+  }
+
+  @override
+  void done(WebAction action) => did.add(action);
+}
 
 /// 从 JSON 样子的 Map 搭一棵树（测试用）。
 MiniNode _tree(Map<String, Object?> j) => MiniNode(
@@ -286,6 +319,40 @@ void main() {
 
     final tabs = await studio.exec('rucgo set ${idOf(ui, 'Tabs')} 我的');
     expect(tabs.stdout, contains('页面：「我的」'), reason: tabs.text);
+  });
+
+  test('预览里点按钮：这一步的 POST 先拿「点了什么、在哪页」核对，放行了才真的发；打开时的不发', () async {
+    final sent = <String>[];
+    registry = CapabilityRegistry([
+      ...registry.all,
+      Capability(
+        name: 'net.fetch',
+        version: 1,
+        consequence: Consequence.read,
+        scope: 'net',
+        description: '发请求',
+        run: (caller, args) async {
+          sent.add('${args['url']}');
+          return {'status': 200, 'statusText': '', 'headers': const [], 'url': args['url'], 'redirected': false, 'text': '已续借'};
+        },
+      ),
+    ]);
+    final (studio, preview, _) = await open(app: _library);
+    final gate = _Gate();
+    studio.devtool!.gate = gate;
+    preview.sandbox.declared = () => ['school:jw.ruc.edu.cn'];
+    final opened = await studio.exec('rucgo open');
+    expect(opened.exitCode, 0, reason: opened.text);
+    expect(sent, isEmpty, reason: '打开时的 POST 不在一步动作里');
+    expect(gate.asked, isEmpty);
+
+    final tap = await studio.exec('rucgo tap ${idOf(opened.stdout, '续借」 [onPress]')}');
+    expect(tap.stdout, contains('续借 已续借'), reason: tap.text);
+    expect(sent, ['https://jw.ruc.edu.cn/renew']);
+    expect(gate.asked.single.intent, '在正在制作的应用的预览里点 Button「续借」，页面：「我的借阅」');
+    expect(gate.asked.single.title, '点击「续借」');
+    expect(gate.asked.single.web, isFalse);
+    expect(gate.did, hasLength(1));
   });
 
   test('看旧版本时提醒不是草稿', () async {

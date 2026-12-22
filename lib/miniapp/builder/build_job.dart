@@ -160,8 +160,11 @@ class BuildJob extends ChangeNotifier implements WebGate {
     web
       ..addListener(notifyListeners)
       ..gate = this;
-    // 预览里的 fetch 也用浏览器录下的回应（试跑那边在 MiniStudio.web 接上）。
-    sandbox.replay = web.replay;
+    // 预览里的 fetch：GET 照草稿的 app.json 真的发，别的方法核对过才发，其余用浏览器录下的
+    // 回应（试跑那边在 MiniStudio.web 接上）。
+    sandbox
+      ..replay = web.replay
+      ..declared = (() => appScopes(files['app.json']));
   }
 
   final BuildJobs _jobs;
@@ -240,7 +243,7 @@ class BuildJob extends ChangeNotifier implements WebGate {
       case Denied(:final reason, :final fix):
         return '没做：核对认为用户的话没有授权这一步（$reason）。'
             '${fix == null ? '' : '改法：$fix。'}'
-            '只为弄清系统怎么用的话，换一个不改东西的办法（看页面、看请求）；确实要在网页上办这件事，先用 ask 问用户。';
+            '只为弄清系统怎么用的话，换一个不改东西的办法（看页面、看请求）；确实要真的办这件事，先用 ask 问用户。';
       case ToCard():
         final c = confirming = WebConfirm(action);
         notifyListeners();
@@ -293,7 +296,7 @@ class BuildJob extends ChangeNotifier implements WebGate {
     final b = await _jobs.openBuilder(project, installed?.id ?? 'draft');
     if (_restored.isNotEmpty) b.session.restore(_restored, todos: todos);
     _restored = const [];
-    b.workspace.studio.devtool = MiniDevtool(preview, open: _openDraft);
+    b.workspace.studio.devtool = MiniDevtool(preview, open: _openDraft, gate: this);
     b.workspace.studio.web = web;
     _builder = b;
     return b;

@@ -1110,7 +1110,7 @@ class _AskCard extends StatelessWidget {
   }
 }
 
-/// 网页上可能改东西的一步，自动核对没放行，等用户确认：两页都浮在输入条上方。
+/// 网页上、或预览里应用可能改东西的一步，自动核对没放行，等用户确认：两页都浮在输入条上方。
 class _WebConfirmCard extends StatelessWidget {
   const _WebConfirmCard({required this.confirm, this.onWeb});
 
@@ -1150,7 +1150,7 @@ class _WebConfirmCard extends StatelessWidget {
                 children: [
                   _OptionChip(label: a.verb, muted: true, onTap: () => confirm.answer(true)),
                   _OptionChip(label: '暂不${a.verb}', muted: true, onTap: () => confirm.answer(false)),
-                  if (onWeb case final open?) _OptionChip(label: '打开网页', outlined: true, onTap: open),
+                  if (onWeb case final open? when a.web) _OptionChip(label: '打开网页', outlined: true, onTap: open),
                 ],
               ),
             ],

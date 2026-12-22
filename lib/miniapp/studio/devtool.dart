@@ -11,6 +11,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import '../browser/web_devtool.dart' show WebAction, WebGate;
 import '../engine.dart';
 import '../pages.dart' show stackedPages;
 import '../tree.dart';
@@ -171,9 +172,13 @@ typedef DevReply = ({bool ok, String text});
 
 /// 写应用的模型操作预览的命令。每条命令都作用在 [preview] 上，用户在预览里看得到。
 class MiniDevtool {
-  MiniDevtool(this.preview, {required this.open, this.shoot = snapshotMiniPage});
+  MiniDevtool(this.preview, {required this.open, this.shoot = snapshotMiniPage, this.gate});
 
   final MiniPreview preview;
+
+  /// 模型在预览里点、设值、调接口时，应用要发 GET 以外的请求，先拿这一步去核对（制作那边
+  /// 接上自动模式），放行了才真的发。为空时这类请求不联网（测试）。
+  WebGate? gate;
 
   /// 用刚编译好的草稿重开预览（制作那边顺带换上源码、回到最新草稿）。
   final Future<void> Function(String code) open;
@@ -229,20 +234,70 @@ class MiniDevtool {
     return _report(host, null, logs: preview.logTotal, blocked: preview.sandbox.blocked.length);
   }
 
-  /// 做一个操作，等应用忙完，交回这一步的日志、拦下的操作与新的界面。
-  Future<DevReply> _act(MiniAppHost host, String what, void Function() action) async {
+  /// 做一个操作，等应用忙完，交回这一步的日志、拦下的操作与新的界面。[step] 是给核对看的
+  /// 这一步：这一步里应用要发 GET 以外的请求时才去核对，一步只核对一次。
+  Future<DevReply> _act(MiniAppHost host, String what, void Function() action, {WebAction? step}) async {
     final logs = preview.logTotal;
     final blocked = preview.sandbox.blocked.length;
-    action();
-    await host.whenIdle(timeout: settle);
+    final gate = this.gate;
+    Future<String?>? verdict;
+    if (gate != null && step != null) preview.sandbox.acting = () => verdict ??= gate.allow(step);
+    try {
+      action();
+      await host.whenIdle(timeout: settle);
+    } finally {
+      preview.sandbox.acting = null;
+    }
+    if (verdict != null && await verdict == null) gate!.done(step!);
     return _report(host, what, logs: logs, blocked: blocked);
+  }
+
+  /// 给核对看的预览里的一步：做什么、在哪一页。
+  WebAction _step(MiniAppHost host, {required String verb, required String title, required String act}) {
+    final path = switch (host.root) {
+      final root? => currentPage(root).path.map((t) => '「$t」').join(' › '),
+      null => '',
+    };
+    return WebAction(
+      intent: '在正在制作的应用的预览里$act${path.isEmpty ? '' : '，页面：$path'}',
+      verb: verb,
+      title: title,
+      details: ['正在制作的应用的预览', if (path.isNotEmpty) '页面：$path'],
+      web: false,
+    );
+  }
+
+  /// 节点上写的字：按钮、行的标题、输入框的名字。
+  static String _shown(MiniNode n, [String? path]) {
+    if (path != null && path.contains('.')) {
+      // 顶栏按钮、左滑、菜单里的一项：用那一项自己的字。
+      Object? at = n.props;
+      for (final part in path.split('.')) {
+        at = switch (at) {
+          final Map<Object?, Object?> m => m[part],
+          final List<Object?> l => switch (int.tryParse(part)) {
+              final int i when i >= 0 && i < l.length => l[i],
+              _ => null,
+            },
+          _ => null,
+        };
+        if (at case {'label': final String label}) return '「$label」';
+      }
+    }
+    for (final k in const ['label', 'title', 'text', 'message', 'placeholder']) {
+      if (n.str(k) case final v? when v.trim().isNotEmpty) return '「$v」';
+    }
+    final text = n.children.where((c) => c.type == 'Text').map((c) => c.str('text') ?? '').join();
+    return text.isEmpty ? n.type : '「$text」';
   }
 
   Future<DevReply> _tap(MiniAppHost host, List<String> args) async {
     if (args.isEmpty) throw const _Usage('用法：rucgo tap <编号> [处理函数]，编号见 rucgo ui 里的 #数字');
     final node = _node(host, args[0]);
     final (handler, label) = _handler(node, args.length > 1 ? args[1] : null);
-    return _act(host, '点了 #${node.id} 的 $label。', () => host.event(handler));
+    final shown = _shown(node, label);
+    return _act(host, '点了 #${node.id} 的 $label。', () => host.event(handler),
+        step: _step(host, verb: '点击', title: '点击$shown', act: '点 ${node.type}$shown'));
   }
 
   Future<DevReply> _set(MiniAppHost host, List<String> args) async {
@@ -253,7 +308,10 @@ class MiniDevtool {
         node.handler('onSubmit') ??
         (throw _Usage('#${node.id}（${node.type}）没有 onChange，不能设值'));
     final value = inputValue(node, args.sublist(1).join(' '));
-    return _act(host, '把 #${node.id} 设成了 ${jsonEncode(value)}。', () => host.event(handler, value));
+    final shown = _shown(node);
+    return _act(host, '把 #${node.id} 设成了 ${jsonEncode(value)}。', () => host.event(handler, value),
+        step: _step(host,
+            verb: '设置', title: '把$shown设成 ${jsonEncode(value)}', act: '把 ${node.type}$shown 设成 ${jsonEncode(value)}'));
   }
 
   Future<DevReply> _back(MiniAppHost host) async {
@@ -325,8 +383,9 @@ class MiniDevtool {
         throw _Usage('参数要是 JSON，如 rucgo call $name \'{"text":"买牛奶"}\'');
       }
     }
-    return _act(host, '调了 action $name${input == null ? '' : '，参数 ${jsonEncode(input)}'}。',
-        () => host.action('export:$name\n${jsonEncode(input)}'));
+    final params = input == null ? '' : '，参数 ${jsonEncode(input)}';
+    return _act(host, '调了 action $name$params。', () => host.action('export:$name\n${jsonEncode(input)}'),
+        step: _step(host, verb: '调用', title: '调用接口 $name', act: '调应用的接口 $name（${spec['describe'] ?? ''}）$params'));
   }
 
   Future<DevReply> _shot(MiniAppHost host) async {
