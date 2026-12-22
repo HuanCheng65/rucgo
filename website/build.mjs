@@ -1,7 +1,8 @@
 // 生成上线用的 dist/：把 src.html（与官网原型同一份源文件）改成可独立部署的页面。
 // 字体、图标、二维码都放在站内，不连 Google Fonts 和 CDN（国内打不开）。
 // 用法：node build.mjs [--site https://站点地址]
-import { readFileSync, writeFileSync, mkdirSync, rmSync, cpSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, rmSync, cpSync, readdirSync, existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import QRCode from 'qrcode';
 
 const arg = (name, fallback) => {
@@ -41,8 +42,8 @@ s = s.replace(/\/\* -+ QR -+ \*\/\n[\s\S]*?catch\(e\)\{\}\n/, '');
 if (s.includes('QRCode')) throw new Error('二维码脚本没删干净');
 
 // 收尾那屏的按钮直接下载；顶栏和开场的按钮仍滚到下载那屏（电脑上扫码）。
-swap('<a class="btn w" href="#download"><span class="ms">download</span>下载 Android 版</a>\n  </div>',
-  '<a class="btn w" href="/download"><span class="ms">download</span>下载 Android 版</a>\n  </div>');
+swap('<a class="btn w" href="#download"><span class="ms">download</span>下载 Android 版</a>\n    <a class="rlk"',
+  '<a class="btn w" href="/download"><span class="ms">download</span>下载 Android 版</a>\n    <a class="rlk"');
 
 if (/fonts\.googleapis|cdnjs|rucgo\.example/.test(s)) throw new Error('还有外链没换掉');
 
@@ -64,9 +65,49 @@ const head = `<!doctype html>
 `;
 s = `${head}${s.replace(/^\s+/, '').replace(/<\/style>\n/, '</style>\n</head>\n<body>\n', 1)}\n</body>\n</html>\n`;
 
+// 更新日志页：历史版本取自 docs/release-notes/<版本>.md（只收正式版），日期取版本标签的提交日期。
+// 最新一版另由页面读 /latest.json 补上，发新版不用重新部署。
+const notesDir = '../docs/release-notes';
+const vkey = (v) => v.split('.').map(Number);
+const versions = (existsSync(notesDir) ? readdirSync(notesDir) : [])
+  .map((f) => f.match(/^(\d+\.\d+\.\d+)\.md$/)?.[1]).filter(Boolean)
+  .sort((a, b) => { const x = vkey(a), y = vkey(b); return y[0] - x[0] || y[1] - x[1] || y[2] - x[2]; });
+if (!versions.length) throw new Error('docs/release-notes 里没有正式版的更新说明');
+const esc = (t) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const dateOf = (v) => {
+  try {
+    const d = execFileSync('git', ['log', '-1', '--format=%cI', `v${v}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return d ? new Date(d).toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai', year: 'numeric', month: 'long', day: 'numeric' }) : '';
+  } catch { return ''; }
+};
+const entry = (v) => {
+  const sections = [];
+  for (const raw of readFileSync(`${notesDir}/${v}.md`, 'utf8').split('\n')) {
+    const line = raw.trim();
+    if (line.startsWith('## ')) sections.push({ title: line.slice(3).trim(), items: [] });
+    else if (line.startsWith('- ') && sections.length) {
+      const rest = line.slice(2).trim();
+      const m = rest.match(/^\*\*(.+?)\*\*\s*(.*)$/);
+      sections.at(-1).items.push(m ? `<li><b>${esc(m[1].trim())}</b>${esc(m[2])}</li>` : `<li>${esc(rest)}</li>`);
+    }
+  }
+  const body = sections.filter((x) => x.items.length)
+    .map((x) => `<section><h3>${esc(x.title)}</h3><ul>${x.items.join('')}</ul></section>`).join('');
+  const d = dateOf(v);
+  return `<article class="rel" data-v="${v}"><header><h2>${v}</h2>${d ? `<time>${d}</time>` : ''}</header><div>${body}</div></article>`;
+};
+let r = readFileSync('releases.src.html', 'utf8')
+  .replace('%%FACES%%', faces)
+  .replace('%%MARK%%', readFileSync('mark.txt', 'utf8').trim())
+  .replace('%%LATEST%%', versions[0])
+  .replace('%%LATEST_DATE%%', dateOf(versions[0]))
+  .replace('%%ENTRIES%%', versions.map(entry).join('\n'));
+if (/%%[A-Z_]+%%/.test(r)) throw new Error('更新日志页还有没替换的占位');
+
 rmSync('dist', { recursive: true, force: true });
 mkdirSync('dist');
 writeFileSync('dist/index.html', s);
+writeFileSync('dist/releases.html', r);
 cpSync('fonts', 'dist/fonts', { recursive: true });
 cpSync('favicon.svg', 'dist/favicon.svg');
 writeFileSync('dist/_headers', '/fonts/*\n  Cache-Control: public, max-age=31536000, immutable\n');

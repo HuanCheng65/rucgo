@@ -39,3 +39,8 @@ node subset-fonts.mjs
 ```
 
 图标同理：新用了图标，要把名字加进 `subset-fonts.mjs` 的 `ICONS` 再运行一次。
+
+## 更新日志页（/releases）
+
+- 历史版本在构建时取自 `docs/release-notes/<版本>.md`（只收正式版），日期取 `v<版本>` 标签的提交日期，所以要在完整的仓库里构建。
+- 最新一版由页面读 `/latest.json`（Worker 从 R2 转出）补上；三个架构的下载按钮和安装包大小也从这里来。发新版后不重新部署也能看到，只是字体子集里可能缺新说明里的生僻字，下次部署前跑一遍 `node subset-fonts.mjs` 即可。

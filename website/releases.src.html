@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>更新日志 · RUCGo</title>
+<meta name="description" content="RUCGo 每个版本的更新内容与安装包下载。">
+<meta name="theme-color" content="#8C1D24">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+%%FACES%%
+:root{color-scheme:light dark;
+--bg:light-dark(#EEECE8,#141312);--sf:light-dark(#FFFFFF,#1F1D1C);--mu:light-dark(#E5E2DC,#2A2726);--bd:light-dark(#E2DED9,#34302E);
+--t1:light-dark(#161413,#F2EFEC);--t2:light-dark(#5C5651,#A9A098);--t3:light-dark(#7A736D,#8C837C);
+--brand:light-dark(#8C1D24,#E0808A);--red:#8C1D24}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--t1);font:16px/1.6 "Noto Sans SC",-apple-system,"PingFang SC",sans-serif;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+.ms{font-family:"Material Symbols Rounded";font-weight:400;font-style:normal;font-size:24px;line-height:1;white-space:nowrap;font-feature-settings:"liga";display:inline-block;overflow:hidden;width:1em;height:1em}
+.fig{font-family:Manrope,sans-serif;font-variant-numeric:tabular-nums}
+.gut{padding-left:max(5vw,20px,env(safe-area-inset-left,0px));padding-right:max(5vw,20px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1040px;margin:0 auto}
+.top{height:calc(64px + env(safe-area-inset-top,0px));padding-top:env(safe-area-inset-top,0px);display:flex;align-items:center}
+.top .wrap{width:100%;display:flex;align-items:center;justify-content:space-between}
+.brand{display:flex;align-items:center;gap:10px;font:700 18px Manrope,sans-serif;letter-spacing:-.01em}
+.brand i{width:30px;height:30px;border-radius:9px;background:var(--red);display:grid;place-items:center}
+.brand svg{width:19px;height:19px;fill:#fff}
+.home{font-size:15px;color:var(--t2);display:inline-flex;align-items:center;gap:4px}.home .ms{font-size:18px}
+h1{margin:72px 0 40px;font-size:clamp(40px,6vw,72px);line-height:1.1;letter-spacing:-.02em}
+.latest{background:var(--sf);border-radius:28px;padding:clamp(24px,4vw,40px);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:32px;align-items:center;scroll-margin-top:24px}
+.latest .lv{font-size:15px;color:var(--t2)}
+.latest .vn{display:block;font:700 clamp(44px,6vw,64px)/1.05 Manrope,sans-serif;letter-spacing:-.03em;margin:6px 0 8px}
+.abis{display:flex;flex-direction:column;gap:10px}
+.abi{display:flex;align-items:center;gap:14px;padding:14px 16px 14px 20px;border-radius:18px;background:var(--bg);transition:transform .15s}
+.abi:active{transform:scale(.98)}
+.abi em,.abi i{font-style:normal;white-space:nowrap}
+.abi div{flex:1}.abi b{display:block;font-weight:600}.abi span{font-size:14px;color:var(--t2)}
+.abi .ms{width:40px;height:40px;border-radius:50%;background:var(--sf);display:grid;place-items:center;font-size:20px}
+.abi.rec{background:var(--red);color:#fff}.abi.rec span{color:#ffffffc0}.abi.rec .ms{background:#ffffff26}
+.rel{display:grid;grid-template-columns:220px minmax(0,1fr);gap:32px;padding:56px 0;border-top:1px solid var(--bd)}
+.rel:first-of-type{border-top:0}
+.rel>header{position:sticky;top:24px;align-self:start}
+.rel h2{margin:0;font:700 32px/1.1 Manrope,sans-serif;letter-spacing:-.02em}
+.rel time{display:block;margin-top:8px;font-size:15px;color:var(--t2)}
+.rel h3{margin:0 0 12px;font-size:19px;font-weight:600}
+.rel section+section{margin-top:32px}
+.rel ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:12px}
+.rel li{color:var(--t2)}
+.rel li b{display:block;color:var(--t1);font-weight:600}
+.list{margin-top:48px}
+footer{padding-block:28px calc(28px + env(safe-area-inset-bottom,0px));font-size:13px;color:var(--t3);display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between;border-top:1px solid var(--bd)}
+@media(max-width:760px){h1{margin:40px 0 28px}.latest{grid-template-columns:minmax(0,1fr);gap:20px}.rel{grid-template-columns:minmax(0,1fr);gap:20px;padding:40px 0}.rel>header{position:static}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><symbol id="mk" viewBox="28.8 28.8 50.4 50.4"><path d="%%MARK%%"/></symbol></svg>
+<div class="top gut"><div class="wrap">
+  <a class="brand" href="/"><i><svg><use href="#mk"/></svg></i>RUCGo</a>
+  <a class="home" href="/"><span class="ms">arrow_back</span>返回首页</a>
+</div></div>
+<main class="gut"><div class="wrap">
+  <h1>更新日志</h1>
+  <div class="latest" id="apk">
+    <div>
+      <span class="lv">最新版本</span>
+      <span class="vn" id="lvn">%%LATEST%%</span>
+      <span class="lv" id="ldate">%%LATEST_DATE%%</span>
+    </div>
+    <div class="abis">
+      <a class="abi rec" href="/download?abi=arm64-v8a"><div><b>下载 Android 版</b><span><i>适用于大多数手机</i> · <i>arm64-v8a</i><em data-abi="arm64-v8a"></em></span></div><span class="ms">download</span></a>
+      <a class="abi" href="/download?abi=armeabi-v7a"><div><b>32 位版本</b><span><i>适用于较旧的手机</i> · <i>armeabi-v7a</i><em data-abi="armeabi-v7a"></em></span></div><span class="ms">download</span></a>
+      <a class="abi" href="/download?abi=x86_64"><div><b>x86_64 版本</b><span><i>适用于模拟器</i> · <i>x86_64</i><em data-abi="x86_64"></em></span></div><span class="ms">download</span></a>
+    </div>
+  </div>
+  <div class="list" id="list">
+%%ENTRIES%%
+  </div>
+</div></main>
+<footer class="gut"><span>RUCGo 由学生独立开发，是非官方应用，与中国人民大学没有隶属关系。</span><span class="fig">© 2026 RUCGo</span></footer>
+<script>
+// 最新一版读发布渠道的 latest.json：发了新版不用重新部署官网，这里也能看到。
+(async()=>{
+  let m;try{const r=await fetch('/latest.json',{cache:'no-store'});if(!r.ok)return;m=await r.json()}catch(e){return}
+  const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const date=m.publishedAt?new Date(m.publishedAt).toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'long',day:'numeric'}):'';
+  if(m.versionName){document.getElementById('lvn').textContent=m.versionName;if(date)document.getElementById('ldate').textContent=date}
+  for(const el of document.querySelectorAll('[data-abi]')){const a=m.apk&&m.apk[el.dataset.abi];
+    if(a&&a.size)el.textContent=' · '+(a.size/1048576).toFixed(1)+' MB';else if(!a)el.closest('.abi').remove()}
+  if(!m.versionName||document.querySelector('[data-v="'+CSS.escape(m.versionName)+'"]'))return;
+  const secs=(m.sections||[]).map(s=>'<section><h3>'+esc(s.title)+'</h3><ul>'+s.items.map(i=>'<li>'+(i.title?'<b>'+esc(i.title)+'</b>':'')+esc(i.body)+'</li>').join('')+'</ul></section>').join('')
+    ||'<section><ul>'+(m.notes||[]).map(n=>'<li>'+esc(n)+'</li>').join('')+'</ul></section>';
+  document.getElementById('list').insertAdjacentHTML('afterbegin','<article class="rel" data-v="'+esc(m.versionName)+'"><header><h2>'+esc(m.versionName)+'</h2>'+(date?'<time>'+date+'</time>':'')+'</header><div>'+secs+'</div></article>');
+})();
+</script>
+</body>
+</html>
