@@ -565,7 +565,7 @@ class AssistantChat extends Notifier<ChatState> {
     final log = AgentLog(log: () => _log, add: _add, now: _now);
     return _agent = task == null
         ? AgentConversation.open(app, ProfilesPlugin.chat, extra: [ConversationLogPlugin(log)])
-        : openTask(log);
+        : openTask(app, log);
   }
 
   void _closeKernel() {
@@ -600,7 +600,7 @@ class AssistantChat extends Notifier<ChatState> {
     final memory = memoryOn ? ref.read(assistantMemoryProvider) : null;
     final log = memoryOn ? ref.read(chatStoreProvider) : null;
     // 记忆由插件加（见 plugins/builtin/memory_plugin.dart）：关了「使用记忆」就是停用它。
-    final app = await readyKernel(ref, memory: memoryOn);
+    final app = await readyKernel(ref, memory: settings.memory);
     final data = ref.read(assistantDataProvider)(mainCampus);
     StudyLevel? level;
     try {

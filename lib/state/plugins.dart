@@ -23,6 +23,7 @@ import '../plugins/builtin/memory_plugin.dart';
 import '../plugins/js_plugin.dart';
 import '../plugins/kernel.dart';
 import '../plugins/points.dart';
+import '../plugins/switches.dart';
 import 'assistant.dart' show assistantMemoryProvider;
 import 'capabilities.dart';
 import '../ui/entries.dart';
@@ -55,16 +56,41 @@ final pluginKernelProvider = Provider<Kernel>((ref) {
     onError: (_, _) {},
     fireImmediately: true,
   );
+  // 能开关的自带插件：开着就装，关了就撤。
+  void optional() {
+    for (final o in ref.read(optionalPluginsProvider)) {
+      final on = PluginSwitches.isOn(o.id, byDefault: o.byDefault);
+      if (on != kernel.isInstalled(o.id)) unawaited(on ? kernel.install(o.create(ref)) : kernel.uninstall(o.id));
+    }
+  }
+
+  PluginSwitches.changes.addListener(optional);
+  ref.onDispose(() => PluginSwitches.changes.removeListener(optional));
+  optional();
   // 装着的迷你应用里改了 App 的（清单里有 wraps / hooks）：装、更新、删跟着走。
   final apps = _MiniAppPlugins(kernel, ref);
   UserApps.changes.addListener(apps.sync);
   ref.onDispose(() => UserApps.changes.removeListener(apps.sync));
+  PluginSwitches.changes.addListener(apps.sync);
+  ref.onDispose(() => PluginSwitches.changes.removeListener(apps.sync));
   _appsOf[kernel] = apps;
   // 换身份时能力、存储都换一套：开着的应用不能带过去。
   ref.onDispose(MiniAppHosts.stopAll);
   apps.sync();
   return kernel;
 });
+
+/// App 自带、用户能开关的插件（如 Beta）。编号要与 [create] 出来的一致，开关存在
+/// [PluginSwitches]。
+class OptionalPlugin {
+  const OptionalPlugin({required this.id, required this.create, this.byDefault = false});
+
+  final String id;
+  final Plugin Function(Ref ref) create;
+  final bool byDefault;
+}
+
+final optionalPluginsProvider = Provider<List<OptionalPlugin>>((ref) => const []);
 
 final _appsOf = Expando<_MiniAppPlugins>();
 
@@ -169,7 +195,7 @@ class _MiniAppPlugins {
     final want = <String, (MiniAppManifest, Map<String, Object?>)>{};
     for (final app in allMiniApps) {
       // 用户在应用菜单里停用了改动；装的时候没声明改动的（名册里没记）也不用读清单。
-      if (app.changesOff || (app.userMade && !app.changesApp)) continue;
+      if (!PluginSwitches.isOn(app.caller) || (app.userMade && !app.changesApp)) continue;
       final manifest = await loadMiniAppManifest(app);
       if (manifest == null) continue;
       final wraps = manifest['wraps'] as List<Object?>? ?? const [];

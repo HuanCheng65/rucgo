@@ -44,6 +44,10 @@ class MemoryPlugin extends Plugin {
   @override
   Trust get trust => Trust.builtin;
 
+  /// 只进主对话：任务对话不读写「关于你」，写应用用不上。
+  @override
+  Set<String> get conversations => const {ProfilesPlugin.chat};
+
   /// 「使用记忆」开着。插件自己的设置：关着时提示里不加记忆，设置里那一组还在。
   bool get enabled => _enabled;
   var _enabled = true;

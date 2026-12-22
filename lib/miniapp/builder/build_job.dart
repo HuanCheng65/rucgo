@@ -17,10 +17,10 @@ import '../../agent/intent_check.dart';
 import '../../agent/llm_client.dart' show LlmConfig;
 import '../../agent/tasks/task_log.dart';
 import '../../agent/tool.dart' show ToolArgumentError, ToolUnavailable;
+import '../../agent/loop_plugins.dart' show loopKernel;
 import '../../agent/tools/build_app.dart' show AppBuildStarter;
 import '../../capabilities/capability.dart';
 import '../../capabilities/registry.dart';
-import '../../plugins/agent_services.dart' show builtinAgentKernel;
 import '../../plugins/kernel.dart' show Blocked;
 import '../../state/assistant.dart';
 import '../../state/authorization.dart' show ProviderAuthStore, authLogProvider;
@@ -238,7 +238,7 @@ class BuildJob extends ChangeNotifier implements WebGate {
     if (auth == null) return null;
     Verdict verdict;
     try {
-      verdict = await (_builder?.session.kernel ?? builtinAgentKernel()).call(
+      verdict = await (_builder?.session.kernel ?? loopKernel()).call(
         agentAuthorize,
         AuthorizeRequest(
           session: auth,

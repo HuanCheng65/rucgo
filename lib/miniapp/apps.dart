@@ -36,7 +36,6 @@ class MiniAppManifest {
     this.project,
     this.version,
     this.changesApp = false,
-    this.changesOff = false,
   }) : _activeIcon = activeIcon; // ignore: prefer_initializing_formals
 
   /// 如 `parcels`。能力层里的调用方编号是 `app:parcels`。
@@ -72,8 +71,6 @@ class MiniAppManifest {
   /// 这个应用改动 App（清单里有 wraps / hooks，见 lib/plugins/miniapp_plugin.dart）。
   final bool changesApp;
 
-  /// 用户在应用菜单里停用了它对 App 的改动（应用本身照常用）。
-  final bool changesOff;
 
   bool get userMade => bundlePath != null;
 
@@ -161,11 +158,7 @@ class _MiniAppScreenState extends ConsumerState<MiniAppScreen> {
     if (!_app.userMade) return;
     final now = UserApps.byId(_app.id);
     if (now == null) return;
-    if (now.version == _app.version) {
-      // 只是开关了对 App 的改动：菜单跟着变，代码不用重载。
-      if (now.changesOff != _app.changesOff) setState(() => _app = now);
-      return;
-    }
+    if (now.version == _app.version) return;
     final old = _lease;
     setState(() {
       _app = now;

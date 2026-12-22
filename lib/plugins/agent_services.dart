@@ -228,8 +228,7 @@ class ProfilesPlugin extends Plugin {
 /// 每个内核都要装的那些：对话循环、几种 Agent、工具名单、视图。
 List<Plugin> agentPlugins() => [...agentLoopPlugins(), ProfilesPlugin(), CommonToolsPlugin(), ViewsPlugin()];
 
-/// 只有 App 自带插件的内核。自动任务用它：后台进程里还没有全 App 的内核，前台打开任务对话
-/// 也用它，两边一字不差。
+/// 只装了 [agentPlugins] 的内核：没有全 App 的内核时（单独跑一段制作、测试）用。
 Kernel builtinAgentKernel() => loopKernel(agentPlugins());
 
 /// 内置的提示：系统提示各段（记忆那几段由 [MemoryPlugin] 加）与合成好的工具名单。

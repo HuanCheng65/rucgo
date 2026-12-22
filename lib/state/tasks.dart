@@ -51,6 +51,7 @@ import 'places.dart';
 import 'dependencies.dart';
 import 'portal.dart';
 import 'plugged.dart';
+import 'plugins.dart' show pluginKernelProvider;
 
 /// 存在设置里的几项。
 abstract final class TaskKeys {
@@ -230,9 +231,10 @@ Future<DateTime?> _classEnd(ProviderContainer c, DateTime at) async {
   return outlook == null ? null : classEndAt(classSpans(outlook.days), at);
 }
 
-/// 开一段任务对话。后台进程还没有全 App 的内核，前台与后台都只装 App 自带的插件。
-AgentConversation openTask(AgentLog log) =>
-    AgentConversation.open(builtinAgentKernel(), ProfilesPlugin.task, extra: [ConversationLogPlugin(log)]);
+/// 开一段任务对话。前台与后台的 [app] 都是全 App 的内核（`pluginKernelProvider`），装的是同一份
+/// 清单，能进任务对话的由插件自己说（[Plugin.conversations]）。
+AgentConversation openTask(Kernel app, AgentLog log) =>
+    AgentConversation.open(app, ProfilesPlugin.task, extra: [ConversationLogPlugin(log)]);
 
 /// 任务对话用的系统提示与工具：后台与前台一字不差，同一段对话的前缀缓存才命中。不带
 /// 记忆（任务对话不读写「关于你」），多两个只在任务对话里的工具（task_note、task_done）。
@@ -296,6 +298,7 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
     kind: LoggedChat.messagesOnly,
     append: (entry) => writes.add(store.append(task.id, entry)),
   );
+  final app = c.read(pluginKernelProvider);
   late final ChatRecorder recorder;
   late final AgentConversation conversation;
   recorder = ChatRecorder(
@@ -305,7 +308,7 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
       unawaited(conversation.kernel.emit(agentLogAdded, event));
     },
   );
-  conversation = openTask(AgentLog(log: () => recorder.log, add: recorder.add, now: clock));
+  conversation = openTask(app, AgentLog(log: () => recorder.log, add: recorder.add, now: clock));
   final kernel = conversation.kernel;
   final (:system, :tools, :deferred) = taskPrompt(kernel, directory);
   for (final e in [...pluginEvents(log), HistoryReplaced(now, taskHistory(log))]) {

@@ -19,6 +19,7 @@ import '../../state/capabilities.dart';
 import '../../state/today_tiles.dart';
 import '../apps.dart';
 import '../studio/project.dart';
+import '../../plugins/switches.dart';
 import '../user_apps.dart';
 import 'build_job.dart';
 import 'build_screen.dart';
@@ -29,7 +30,13 @@ class UserAppMenu extends ConsumerWidget {
   final MiniAppManifest app;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context, WidgetRef ref) => ValueListenableBuilder(
+    valueListenable: PluginSwitches.changes,
+    builder: (context, _, _) => _menu(context, ref, changing: PluginSwitches.isOn(app.caller)),
+  );
+
+  /// [changing] 是它对 App 的改动开着。
+  Widget _menu(BuildContext context, WidgetRef ref, {required bool changing}) {
     final project = app.project;
     return RucMenu(
       semanticLabel: '更多',
@@ -54,8 +61,8 @@ class UserAppMenu extends ConsumerWidget {
           [
             RucMenuItem(
               icon: Icons.tune,
-              label: app.changesOff ? '恢复对 App 的改动' : '停用对 App 的改动',
-              onTap: () => unawaited(UserApps.setChangesOff(app.id, !app.changesOff)),
+              label: changing ? '停用对 App 的改动' : '恢复对 App 的改动',
+              onTap: () => unawaited(PluginSwitches.set(app.caller, !changing)),
             ),
           ],
         [
