@@ -28,6 +28,7 @@ import 'reminders/reminder_scheduler.dart';
 import 'reminders/reminder_settings.dart';
 import 'agent/memory.dart';
 import 'state/agenda_book.dart';
+import 'state/handin.dart';
 import 'state/assistant.dart' show assistantMemoryProvider;
 import 'state/chat_history.dart' show ChatHistorySettings, chatStoreProvider;
 import 'state/authorization.dart';
@@ -84,6 +85,7 @@ class AppServices {
     required this.calendar,
     required this.snapshots,
     required this.agenda,
+    required this.handins,
   });
 
   final SharedPreferencesWithCache preferences;
@@ -112,6 +114,9 @@ class AppServices {
   /// 存在本机的日程与待办，见 `state/agenda_book.dart`。
   final AgendaStore agenda;
 
+  /// 要交的材料与提交记录，见 `state/handin.dart`。
+  final HandinStore handins;
+
   /// [webView] 为 false 时是后台：会话失效不去 WebView 里重采，见
   /// [SessionManager.webView]。
   static Future<AppServices> open({
@@ -131,6 +136,7 @@ class AppServices {
       JsonCache.open('undergraduate', base: supportDir),
       JsonCache.open('sources', base: supportDir),
       JsonCache.open('agenda', base: supportDir),
+      JsonCache.open('handin', base: supportDir),
     ]);
     final notificationsFuture = LocalNotifications.open();
 
@@ -160,6 +166,7 @@ class AppServices {
     final sourcesCache = caches[6];
     // 用户自己的日程与待办，取不回来的，不在「清理缓存」之列。
     final agendaFiles = caches[7];
+    final handinFiles = caches[8];
     // 卡面照片单放一个目录，不进 JsonCache：它是图片，而且换身份、退出时要删掉。
     final photos = Directory('$support/card-photo');
 
@@ -204,6 +211,7 @@ class AppServices {
       calendar: CalendarSync(port: DeviceCalendarPort(), prefs: preferences),
       snapshots: DiskSnapshots(sourcesCache),
       agenda: FileAgendaStore(agendaFiles),
+      handins: FileHandinStore(handinFiles),
     );
   }
 
@@ -228,6 +236,7 @@ class AppServices {
         preferencesProvider.overrideWithValue(preferences),
         snapshotStoreProvider.overrideWithValue(snapshots),
         agendaStoreProvider.overrideWithValue(agenda),
+        handinStoreProvider.overrideWithValue(handins),
         localDataUsageProvider.overrideWithValue(LocalDataUsage(Directory(support))),
         assistantMemoryProvider.overrideWithValue(FileMemoryStore(Directory('$support/assistant/memory'))),
         chatStoreProvider.overrideWithValue(chats),

@@ -27,6 +27,7 @@ import '../systems/smartcard/smartcard_repository.dart';
 import '../systems/undergraduate/undergraduate_repository.dart';
 import '../widgets/widget_snapshot.dart';
 import 'agenda_book.dart' show AgendaStore, agendaStoreProvider;
+import 'handin.dart' show HandinStore, handinStoreProvider;
 import 'assistant.dart' show assistantMemoryProvider;
 import 'chat_history.dart' show chatStoreProvider;
 import 'authorization.dart' show authLogProvider, forgetAuthorization;
@@ -87,6 +88,7 @@ final identitySwitchProvider = Provider<IdentitySwitch>(
     preferences: ref.watch(preferencesProvider),
     snapshots: ref.watch(snapshotStoreProvider),
     agenda: ref.watch(agendaStoreProvider),
+    handins: ref.watch(handinStoreProvider),
   ),
   name: 'identitySwitch',
 );
@@ -118,6 +120,7 @@ class IdentitySwitch {
     required this.preferences,
     required this.snapshots,
     required this.agenda,
+    required this.handins,
   });
 
   final SessionStore store;
@@ -140,6 +143,7 @@ class IdentitySwitch {
 
   /// 自己添加的日程与待办：是这个人的，退出时删掉；换身份（同一个人的另一个学号）不删。
   final AgendaStore agenda;
+  final HandinStore handins;
 
   /// 助手记下的事与对话记录。是这个人的，退出时删掉；换身份（同一个人的另一个学号）
   /// 不删。
@@ -189,6 +193,7 @@ class IdentitySwitch {
     await assistantMemory.clear();
     await conversations.clear();
     await agenda.clear();
+    await handins.clear();
     await forgetAuthorization(preferences);
     await authLog.clear();
     await tasks.clear();

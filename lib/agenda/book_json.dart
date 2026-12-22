@@ -184,6 +184,10 @@ Repeat _repeatOf(_Json m) {
   };
 }
 
+/// 截止怎么写成 JSON。别的模块也存截止（要交的材料），写法用同一份。
+Map<String, Object?> encodeDue(TodoDue d) => _due(d);
+TodoDue decodeDue(Object? json) => _dueOf(_map(json));
+
 _Json _due(TodoDue d) => _tidy({
       'day': _at(d.day),
       'at': _at(d.at),

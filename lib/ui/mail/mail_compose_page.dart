@@ -262,24 +262,10 @@ class _MailComposePageState extends ConsumerState<MailComposePage> with TickerPr
 
   static String _write(List<MailPerson> people) => people.map((p) => p.address).join(', ');
 
-  static final _address = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
-
-  /// 把填的地址读成收件人，原来就有的保留名字。有一个不完整就为空。
-  static List<MailPerson>? _read(String text, List<MailPerson> known) {
-    final people = <MailPerson>[];
-    for (final part in text.split(RegExp(r'[\s,，;；、]+'))) {
-      if (part.isEmpty) continue;
-      if (!_address.hasMatch(part)) return null;
-      final person = known.where((p) => p.same(part)).firstOrNull ?? MailPerson(part);
-      if (!people.contains(person)) people.add(person);
-    }
-    return people;
-  }
-
   Future<void> _send() async {
     final l10n = L10n.of(context);
-    final to = _read(_to.text, _draft.to);
-    final cc = _read(_cc.text, _draft.cc);
+    final to = parseMailPeople(_to.text, _draft.to);
+    final cc = parseMailPeople(_cc.text, _draft.cc);
     if (to == null || cc == null) {
       ScaffoldMessenger.of(context).showRucSnackBar(l10n.mailBadAddress, replace: true);
       return;

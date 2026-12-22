@@ -93,6 +93,20 @@ class MailPerson {
   String toString() => name.isEmpty ? address : '$name <$address>';
 }
 
+final _address = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
+
+/// 把用户填的几个地址读成收件人，[known] 里有的保留名字。有一个不完整就为空。
+List<MailPerson>? parseMailPeople(String text, List<MailPerson> known) {
+  final people = <MailPerson>[];
+  for (final part in text.split(RegExp(r'[\s,，;；、]+'))) {
+    if (part.isEmpty) continue;
+    if (!_address.hasMatch(part)) return null;
+    final person = known.where((p) => p.same(part)).firstOrNull ?? MailPerson(part);
+    if (!people.contains(person)) people.add(person);
+  }
+  return people;
+}
+
 /// 用户的一个邮箱。授权码是凭据，整份只放进安全存储。
 @immutable
 class MailAccount {
