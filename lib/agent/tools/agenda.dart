@@ -122,7 +122,7 @@ class AgendaChangeTool extends AgentTool {
                 'end_date': {'type': 'string', 'description': '跨天的日程最后一天，YYYY-MM-DD'},
                 'place': {'type': 'string', 'description': '日程的地点；去掉写空字符串'},
                 'note': {'type': 'string', 'description': '待办的备注，用户说了要记的细节才给'},
-                'quote': {'type': 'string', 'description': '从用户贴来的原文整理时，原文里说这件事的那一句，逐字'},
+                'quote': {'type': 'string', 'description': '从用户贴来的原文整理时，原文里与这件事有关的话，逐字抄全，写到的要求都要有'},
                 'source': {'type': 'string', 'description': '从邮件或通知整理时，那一封、那一条的 n_ 编号'},
                 'repeat': {
                   'type': 'object',

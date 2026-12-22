@@ -28,10 +28,10 @@ const _system = '''
 - due：原文说了哪天的写 YYYY-MM-DD，说了钟点的写 YYYY-MM-DD HH:MM，按 <context> 的日期换算。截图里消息自带的日期比今天早时，「明天」「周五」从消息的日期算起。原文没说就写 null，不要推测。
 - next_class：原文说的是「下次上课前」「下节课交」时写 true，due 写 null。
 - course：说的是 <context> 里哪门课的事，照那里的课程名逐字写；不属于哪门课、拿不准写 null。
-- quote：原文里说这件事的那一句，逐字照抄。
+- quote：原文里与这件事有关的话，逐字照抄。怎么做、有什么要求、交到哪里这些都要抄全，不要概括；与它无关的不抄。截图里的照样抄成文字。
 ''';
 
-/// 找到的一件，还没有添加。[quote] 是原文那一句。
+/// 找到的一件，还没有添加。[quote] 是原文里与它有关的话。
 class FoundTodo {
   const FoundTodo({required this.title, this.due, this.nextClass = false, this.course, this.quote});
 

@@ -148,7 +148,7 @@ class TodoOrigin {
   /// 对方那里的编号，如「邮箱/邮件编号」。移除过的不会再被加回来，靠的是它。
   final String? id;
 
-  /// 原文里说这件事的那一句。
+  /// 原文里与这件事有关的话，逐字的，要求写了几句就有几句。
   final String? quote;
   final String? from;
 

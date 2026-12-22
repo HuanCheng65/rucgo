@@ -37,9 +37,12 @@ class FoundSource {
 ///
 /// 用户按「添加」之前什么都不存；关上面板，还没回来的请求也停掉。
 class FoundTodosSheet extends ConsumerStatefulWidget {
-  const FoundTodosSheet._({required this.source, required this.onAdd, required this.onSettings});
+  const FoundTodosSheet._({required this.source, this.course, required this.onAdd, required this.onSettings});
 
   final FoundSource source;
+
+  /// 从一门课的页面打开时是那门课：读不出是哪门课的都归到它。
+  final AgendaLink? course;
 
   /// 存下来，存不下去就抛。
   final Future<void> Function(List<AddTodo> changes) onAdd;
@@ -51,12 +54,13 @@ class FoundTodosSheet extends ConsumerStatefulWidget {
   static Future<int> open(
     BuildContext context,
     FoundSource source, {
+    AgendaLink? course,
     required Future<void> Function(List<AddTodo> changes) onAdd,
     required VoidCallback onSettings,
   }) async =>
       await showRucSheet<int>(
         context: context,
-        builder: (_) => FoundTodosSheet._(source: source, onAdd: onAdd, onSettings: onSettings),
+        builder: (_) => FoundTodosSheet._(source: source, course: course, onAdd: onAdd, onSettings: onSettings),
       ) ??
       0;
 
@@ -139,14 +143,14 @@ class _FoundTodosSheetState extends ConsumerState<FoundTodosSheet> {
       now: DateTime.now(),
       cancelled: _closed.future,
     );
-    final named = read.any((t) => t.course != null);
+    final named = read.any((t) => t.course != null || (t.nextClass && widget.course != null));
     final ahead = !named || !mounted
         ? const <AgendaEvent>[]
         : await ref.read(agendaAheadProvider.future).onError((_, _) => const []);
     return [
       for (final t in read)
         () {
-          final course = t.course == null ? null : findCourse(t.course!, ahead);
+          final course = (t.course == null ? null : findCourse(t.course!, ahead)) ?? widget.course;
           return _Found(
             title: t.title,
             due: t.nextClass && course != null

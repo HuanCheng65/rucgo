@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../agenda/agenda.dart';
@@ -18,9 +17,7 @@ import '../../state/agenda.dart';
 import '../../state/agenda_book.dart';
 import '../../state/evaluation.dart';
 import '../failure.dart';
-import '../assistant/assistant_settings_page.dart';
 import 'agenda_actions.dart';
-import 'found_todos_sheet.dart';
 import 'source_notes.dart';
 import 'todo_row.dart';
 
@@ -48,25 +45,6 @@ class _TodosPageState extends ConsumerState<TodosPage> {
     if (text.isEmpty) return;
     final done = await changeAgenda(context, ref, [AddTodo(text)]);
     if (done != null && mounted) setState(_text.clear);
-  }
-
-  /// 剪贴板里的群消息、通知交给 Remi 整理。
-  Future<void> _paste() async {
-    final l10n = L10n.of(context);
-    final messenger = ScaffoldMessenger.of(context);
-    final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text?.trim() ?? '';
-    if (!mounted) return;
-    if (text.isEmpty) {
-      messenger.showRucSnackBar(l10n.todoClipboardEmpty, replace: true);
-      return;
-    }
-    FocusManager.instance.primaryFocus?.unfocus();
-    await FoundTodosSheet.open(
-      context,
-      FoundSource.text(text),
-      onAdd: (changes) => changeAgendaOrThrow(context, ref, changes, said: l10n.todoAddedCount(changes.length)),
-      onSettings: () => AssistantSettingsPage.open(context),
-    );
   }
 
   @override
@@ -116,7 +94,7 @@ class _TodosPageState extends ConsumerState<TodosPage> {
           enabled: !book.hasError,
           onChanged: () => setState(() {}),
           onAdd: _add,
-          onPaste: _paste,
+          onPaste: () => pasteTodos(context, ref),
         ),
         children: [
           if (book.hasError)

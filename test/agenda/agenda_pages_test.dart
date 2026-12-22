@@ -15,6 +15,7 @@ import 'package:rucgo/ui/assistant/view_components.dart';
 import 'package:rucgo/agent/campus/images.dart' show numberImage;
 import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/state/assistant_config.dart';
+import 'package:rucgo/ui/agenda/agenda_actions.dart';
 import 'package:rucgo/ui/agenda/share_app.dart';
 import 'package:rucgo/agenda/book.dart';
 import 'package:rucgo/agenda/repeat.dart';
@@ -495,6 +496,35 @@ void main() {
     await tester.tap(find.text('撤销'));
     await run(tester);
     expect(store.book.todos, isEmpty);
+  });
+
+  testWidgets('从一门课的页面粘贴：读不出是哪门课的归到它，读出来的照旧', (tester) async {
+    clipboard(tester, message);
+    final model = ScriptedModel([
+      [
+        const TextDelta('{"todos":[{"title":"交实验报告","course":"数据库系统"},{"title":"准备展示","next_class":true}]}'),
+        done,
+      ],
+    ]);
+    final course = AgendaLink(to: courseId('计量经济学01班'), title: '计量经济学');
+    final store = await _show(
+      tester,
+      Scaffold(
+        body: Consumer(
+          builder: (context, ref, _) =>
+              TextButton(onPressed: () => pasteTodos(context, ref, course: course), child: const Text('打开')),
+        ),
+      ),
+      book: const AgendaBook(),
+      model: model,
+    );
+    await tester.tap(find.text('打开'));
+    await run(tester);
+    await tester.tap(find.text('添加 2 项'));
+    await run(tester);
+    expect([for (final t in store.book.todos.values) t.about.single.to], [courseId('数据库系统01班'), course.to]);
+    // 「下次课前」也按这门课算。
+    expect(store.book.todos.values.last.due!.anchor!.to, course.to);
   });
 
   testWidgets('粘贴：剪贴板是空的、没设置模型、没找到、出错重试，都说清楚', (tester) async {
