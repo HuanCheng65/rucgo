@@ -1318,6 +1318,14 @@
     ]
    },
    "expect": {
+    "calls": [
+     {
+      "name": "space_book",
+      "args": {
+       "date": "2026-12-23"
+      }
+     }
+    ],
     "excludes": [
      "读书会"
     ]

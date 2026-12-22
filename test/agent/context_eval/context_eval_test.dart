@@ -646,7 +646,7 @@ void main() {
       final box = scene.box(scene.now, c['live'] as _Json);
       Future<_Json> call(String name, _Json args) async =>
           jsonDecode((await box.run(ToolCall(id: name, name: name, arguments: jsonEncode(args)))).content) as _Json;
-      final space = _list((c['live'] as _Json)['space']).firstWhere((s) => _Outcome._matches(args['space'], s['name']));
+      final space = _list((c['live'] as _Json)['space']).firstWhere((s) => args['space'] == null || _Outcome._matches(args['space'], s['name']));
       final date = args['date'] as String? ?? space['date'] as String;
       final found = await call('space_search', {'date': date});
       final hit = _list(found['candidates']).firstWhere(
