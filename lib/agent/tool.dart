@@ -590,7 +590,7 @@ class ToolBox implements ToolHost {
   ToolBox(
     this.tools, {
     required this.context,
-    this.authorizer,
+    this.authorization,
     this.deferred = const [],
     this.codeRuntime,
     this.apps,
@@ -628,8 +628,8 @@ class ToolBox implements ToolHost {
   /// 给了才有 run_code：读出 assets/miniapp/runtime.js。
   final Future<String> Function()? codeRuntime;
 
-  /// 写操作的授权关。有 [WriteTool] 时必须给。
-  final Authorizer? authorizer;
+  /// 这段对话里与授权有关的事实。有 [WriteTool] 时必须给。
+  final AuthSession? authorization;
   final _queue = SiteQueue();
 
   @override
@@ -704,7 +704,7 @@ class ToolBox implements ToolHost {
   /// 一句发回模型的话，由模型告诉用户；同一句话也交给界面，在过程行上显示出来。
   /// 只有部分子系统失败的，由工具自己写进结果里，不走这里。
   ///
-  /// 写操作（[WriteTool]）先查实参数，再过授权关（[Authorizer]），整个过程占着它的
+  /// 写操作（[WriteTool]）先查实参数，再过授权关（[agentAuthorize]），整个过程占着它的
   /// 站点：同一轮里先填的表填完了，才轮到提交去描述与核对。
   ///
   /// [cancelled] 完成（用户按了停止）以后，写操作不再办理：核对可能还在路上，结论回来时
@@ -762,7 +762,7 @@ class ToolBox implements ToolHost {
   }
 
   Future<ToolRun> _write(WriteTool tool, ToolArgs args, Future<void>? cancelled) async {
-    final authorizer = this.authorizer ?? (throw StateError('${tool.name} 是写操作，ToolBox 没有授权关'));
+    final session = authorization ?? (throw StateError('${tool.name} 是写操作，ToolBox 没有给授权要的事实'));
     var stopped = false;
     unawaited(cancelled?.then((_) => stopped = true));
     final WriteStep step;
@@ -777,7 +777,7 @@ class ToolBox implements ToolHost {
       verdict = await kernel.call(
         agentAuthorize,
         AuthorizeRequest(
-          authorizer: authorizer,
+          session: session,
           tool: tool.name,
           consequence: step.consequence ?? tool.consequence,
           step: step,
@@ -785,6 +785,9 @@ class ToolBox implements ToolHost {
       );
     } on Blocked catch (blocked) {
       return _failed('没有办理：${blocked.reason}');
+    } on Object catch (error) {
+      // 管授权的插件不在或自己出错：不放行，交给用户确认。
+      verdict = ToCard(CardReason.checkFailed, detail: '$error');
     }
     if (stopped) return _failed('用户停下了这一问，这一步没有办理。');
     // 一段代码里直接办理的步数有上限：超了的转成待确认卡片，免得一次批量办掉一大串。
@@ -808,7 +811,7 @@ class ToolBox implements ToolHost {
           return _asCard(step, '用户装的应用「${stopped.by}」提醒：${stopped.reason}。这一步没有办理，已转为待确认卡片，由用户决定要不要照样办。'
               '在回答里说明这个原因。');
         }
-        authorizer.executed(step.intent);
+        session.executed(step.intent);
         return ToolRun(content: encodeToolResult(output.data), output: output);
       case ToCard(:final reason, :final detail):
         final note = batched

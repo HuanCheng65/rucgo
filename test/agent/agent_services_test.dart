@@ -185,7 +185,7 @@ void main() {
     final tools = ToolBox(
       [Mark(marked)],
       context: contextWith(FakeData()),
-      authorizer: testAuthorizer(MemoryAuthStore(const AuthSettings(mode: AuthMode.reversible))),
+      authorization: testAuthSession(MemoryAuthStore(const AuthSettings(mode: AuthMode.reversible))),
       kernel: conversation.kernel,
     );
     final model = ScriptedModel([

@@ -27,7 +27,7 @@ import 'fake_data.dart';
 Map<String, dynamic> _json(ToolRun run) => jsonDecode(run.content) as Map<String, dynamic>;
 
 Future<ToolRun> _call(ToolContext context, AgentTool tool, Map<String, Object?> args, {CheckModel? check}) =>
-    ToolBox([tool], context: context, authorizer: testAuthorizer(context.auth, model: check))
+    ToolBox([tool], context: context, authorization: testAuthSession(context.auth, model: check))
         .run(ToolCall(id: 'c', name: tool.name, arguments: jsonEncode(args)));
 
 ToolContext _context(FakeData data, {AuthMode mode = AuthMode.reversible, List<String> said = const []}) => ToolContext(

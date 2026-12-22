@@ -671,7 +671,7 @@ void main() {
     });
 
     test('按「办理」确认过的那一步：一字不差放行一次（每次确认档也是）；变了的再做卡；用了就作废', () async {
-      final auth = testAuthorizer(MemoryAuthStore(const AuthSettings(mode: AuthMode.ask)));
+      final auth = testAuthSession(MemoryAuthStore(const AuthSettings(mode: AuthMode.ask)));
       const intent = '预约 立德公寓 310，2026-12-04（周五）19:00-21:00';
       auth.confirmOnce(tool: 'space_book', intent: intent);
       expect(await auth.decide(tool: 'space_book', consequence: Consequence.reversible, step: step(intent)),
@@ -694,9 +694,10 @@ void main() {
 
     test('办成一步立刻交出去（后台记进任务记录）', () {
       final done = <String>[];
-      final auth = Authorizer(
+      final auth = AuthSession(
         store: MemoryAuthStore(const AuthSettings(mode: AuthMode.all)),
-        checker: testAuthorizer(MemoryAuthStore()).checker,
+        connect: (_) => const NoCheckModel(),
+        defaultModel: () => 'test-model',
         now: () => testNow,
         onExecuted: done.add,
       );

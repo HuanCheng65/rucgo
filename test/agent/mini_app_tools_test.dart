@@ -41,7 +41,7 @@ Future<String> _runtime() async => File('assets/miniapp/runtime.js').readAsStrin
 ToolBox _box(_Apps apps, {AuthMode mode = AuthMode.reversible}) => ToolBox(
       const [],
       context: contextWith(FakeData()),
-      authorizer: testAuthorizer(MemoryAuthStore(AuthSettings(mode: mode))),
+      authorization: testAuthSession(MemoryAuthStore(AuthSettings(mode: mode))),
       codeRuntime: _runtime,
       apps: apps.source,
     );

@@ -226,8 +226,8 @@ class BuildJob extends ChangeNotifier implements WebGate {
 
   bool get running => _stop != null;
 
-  /// 这次制作的授权关：核对记录只收用户在制作页说的话。第一次说话时建。
-  Authorizer? _auth;
+  /// 这次制作里与授权有关的事实：核对记录只收用户在制作页说的话。第一次说话时建。
+  AuthSession? _auth;
 
   /// 网页上等用户确认的那一步；没有为空。
   WebConfirm? confirming;
@@ -236,12 +236,12 @@ class BuildJob extends ChangeNotifier implements WebGate {
   Future<String?> allow(WebAction action) async {
     final auth = _auth ??= await _openAuth();
     if (auth == null) return null;
-    final Verdict verdict;
+    Verdict verdict;
     try {
       verdict = await (_builder?.session.kernel ?? builtinAgentKernel()).call(
         agentAuthorize,
         AuthorizeRequest(
-          authorizer: auth,
+          session: auth,
           tool: 'web',
           consequence: authz.Consequence.irreversible,
           step: WriteStep(intent: action.intent, execute: _never, card: _never),
@@ -249,6 +249,9 @@ class BuildJob extends ChangeNotifier implements WebGate {
       );
     } on Blocked catch (blocked) {
       return '没做：${blocked.reason}';
+    } on Object catch (error) {
+      // 管授权的插件不在或自己出错：不放行，交给用户确认。
+      verdict = ToCard(CardReason.checkFailed, detail: '$error');
     }
     switch (verdict) {
       case Allowed():
@@ -428,14 +431,14 @@ class BuildJob extends ChangeNotifier implements WebGate {
   /// 用户说了一句话。授权关还没建的，建的时候由日志补进核对记录。
   void _said(QuestionSent event) {
     _log.add(event);
-    if (_auth case final auth?) recordWords(auth.checker.record, event);
+    if (_auth case final auth?) recordWords(auth.record, event);
   }
 
-  Future<Authorizer?> _openAuth() async {
-    final auth = await _jobs.authorizer?.call();
+  Future<AuthSession?> _openAuth() async {
+    final auth = await _jobs.authorization?.call();
     if (auth == null) return null;
     for (final e in _log.events) {
-      recordWords(auth.checker.record, e);
+      recordWords(auth.record, e);
     }
     return auth;
   }
@@ -664,10 +667,10 @@ class _ReadCaller implements CapabilityCaller {
 /// 进行中与打开过的制作，按项目目录名。App 开着期间一直留着（Remi 的卡、再次打开制作页
 /// 看到的是同一份）。
 class BuildJobs {
-  BuildJobs(this.registry, this.openBuilder, {this.authorizer});
+  BuildJobs(this.registry, this.openBuilder, {this.authorization});
 
   /// 每个制作一个授权关（网页上可能改东西的操作过它）。为空不拦（测试）。
-  final Future<Authorizer> Function()? authorizer;
+  final Future<AuthSession> Function()? authorization;
 
   final CapabilityRegistry registry;
 
@@ -753,17 +756,15 @@ final buildJobsProvider = Provider<BuildJobs>((ref) {
       withReasoning: config.llm.echoesReasoning,
       images: ref.read(imageInputStoreProvider).support(config.llm),
     );
-  }, authorizer: () async {
+  }, authorization: () async {
     final llm = (await ref.read(assistantConfigProvider.future)).llm;
-    return Authorizer(
+    return AuthSession(
       store: ProviderAuthStore(ref),
-      checker: IntentChecker(
-        scene: CheckScene.builder,
-        connect: (model) => ref.read(checkModelFactoryProvider)(
-          model == null ? llm : LlmConfig(baseUrl: llm.baseUrl, apiKey: llm.apiKey, model: model),
-        ),
-        defaultModel: () => llm.model.trim(),
+      scene: CheckScene.builder,
+      connect: (model) => ref.read(checkModelFactoryProvider)(
+        model == null ? llm : LlmConfig(baseUrl: llm.baseUrl, apiKey: llm.apiKey, model: model),
       ),
+      defaultModel: () => llm.model.trim(),
       now: ref.read(assistantClockProvider),
       log: ref.read(authLogProvider),
     );

@@ -260,7 +260,7 @@ void main() {
         refs: RefTable(),
         now: testNow,
       ),
-      authorizer: testAuthorizer(MemoryAuthStore(const AuthSettings(mode: AuthMode.all))),
+      authorization: testAuthSession(MemoryAuthStore(const AuthSettings(mode: AuthMode.all))),
     );
     ToolRun? result;
     box.run(const ToolCall(id: '1', name: 'book', arguments: '{}')).then((r) => result = r).ignore();

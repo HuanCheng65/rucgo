@@ -192,7 +192,7 @@ try { await tools.card_trades({}); } catch (e) { return '接住了：' + e.messa
     final box = ToolBox(
       [Mark(done)],
       context: contextWith(FakeData()),
-      authorizer: testAuthorizer(MemoryAuthStore(const AuthSettings(mode: AuthMode.all))),
+      authorization: testAuthSession(MemoryAuthStore(const AuthSettings(mode: AuthMode.all))),
       codeRuntime: _runtime,
     );
     final (run, _) = await _code(box, '''

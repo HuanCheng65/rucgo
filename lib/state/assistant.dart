@@ -27,7 +27,6 @@ import '../agent/chat_cards.dart' show rebuildChatCard;
 import '../agent/chat_store.dart';
 import '../agent/context_budget.dart';
 import '../agent/hall_filling.dart';
-import '../agent/intent_check.dart';
 import '../agent/llm_client.dart';
 import '../agent/mail_draft.dart';
 import '../agent/mcp/mcp.dart' show McpServer;
@@ -350,11 +349,11 @@ class AssistantChat extends Notifier<ChatState> {
     ref.invalidate(chatStorageProvider);
   }
 
-  /// 打开任务对话时读到的任务与记录：第一问时由它重建核对记录（见 [taskAuthorizer]）。
+  /// 打开任务对话时读到的任务与记录：第一问时由它重建核对记录（见 [taskAuthSession]）。
   ({AgentTask task, List<TaskLogEntry> log})? _taskLog;
 
   /// 用户在待确认卡上按了「办理」的那一步：下一问建好授权关后交给它（见
-  /// [Authorizer.confirmOnce]）。别的话发出去时作废。
+  /// [AuthSession.confirmOnce]）。别的话发出去时作废。
   ({String tool, String intent})? _pressed;
 
   /// 按「办理」：等于用户在任务对话里说「办理：那一步」。正在回答时不接。
@@ -387,7 +386,7 @@ class AssistantChat extends Notifier<ChatState> {
   CampusSession _campus = CampusSession();
 
   /// 这段对话的授权关：核对记录与没通过的计数跟着对话走，换新对话时换掉。
-  Authorizer? _authorizer;
+  AuthSession? _authSession;
 
   /// 最近一问用的模型设置：核对模型「与助手相同」时用它。
   LlmConfig? _llm;
@@ -418,7 +417,7 @@ class AssistantChat extends Notifier<ChatState> {
   /// 日志后面接了一件事：写进文件，界面照新的日志重算。
   void _added(ChatEvent event) {
     // 授权关还没建起来时不用管：建的时候由日志算（见 [checkRecordOf]）。
-    if (_authorizer case final authorizer?) recordWords(authorizer.checker.record, event);
+    if (_authSession case final authSession?) recordWords(authSession.record, event);
     if (task != null || _saving) _writer.write(_log, event);
     if (_agent case final agent?) unawaited(agent.kernel.emit(agentLogAdded, event));
     _publish();
@@ -633,9 +632,9 @@ class AssistantChat extends Notifier<ChatState> {
     _llm = config;
     final taskLog = _taskLog;
     if (task != null && taskLog == null) throw StateError('任务对话还没有从记录载入');
-    final started = _authorizer == null;
-    final authorizer = _authorizer ??= taskLog != null
-        ? taskAuthorizer(
+    final started = _authSession == null;
+    final authSession = _authSession ??= taskLog != null
+        ? taskAuthSession(
             task: taskLog.task,
             log: taskLog.log,
             llm: config,
@@ -645,32 +644,30 @@ class AssistantChat extends Notifier<ChatState> {
             tasks: ref.read(taskStoreProvider),
             now: ref.read(assistantClockProvider),
           )
-        : Authorizer(
-      store: ProviderAuthStore(ref),
-      checker: IntentChecker(
-        connect: (model) {
-          final llm = _llm!;
-          return ref.read(checkModelFactoryProvider)(
-            model == null ? llm : LlmConfig(baseUrl: llm.baseUrl, apiKey: llm.apiKey, model: model),
+        : AuthSession(
+            store: ProviderAuthStore(ref),
+            connect: (model) {
+              final llm = _llm!;
+              return ref.read(checkModelFactoryProvider)(
+                model == null ? llm : LlmConfig(baseUrl: llm.baseUrl, apiKey: llm.apiKey, model: model),
+              );
+            },
+            defaultModel: () => _llm!.model.trim(),
+            record: checkRecordOf(_log),
+            now: ref.read(assistantClockProvider),
+            log: ref.read(authLogProvider),
+            onExecuted: _executedIn(_log),
           );
-        },
-        defaultModel: () => _llm!.model.trim(),
-        record: checkRecordOf(_log),
-      ),
-      now: ref.read(assistantClockProvider),
-      log: ref.read(authLogProvider),
-      onExecuted: _executedIn(_log),
-    );
     if (_pressed case final pressed?) {
-      authorizer.confirmOnce(tool: pressed.tool, intent: pressed.intent);
+      authSession.confirmOnce(tool: pressed.tool, intent: pressed.intent);
     } else {
-      authorizer.clearConfirmed();
+      authSession.clearConfirmed();
     }
     _pressed = null;
     // 任务的核对记录由任务记录重建，里面还没有这次打开以后说的话。
     if (started && taskLog != null) {
       for (final e in _log.events) {
-        recordWords(authorizer.checker.record, e);
+        recordWords(authSession.record, e);
       }
     }
     // 卡片上的操作不在对话历史里，模型不知道，随这一问一起告诉它。
@@ -735,7 +732,7 @@ class AssistantChat extends Notifier<ChatState> {
       tools,
       deferred: [...deferred, ...external],
       apps: miniAppSource(() => ref.read(capabilityRegistryProvider)),
-      authorizer: authorizer,
+      authorization: authSession,
       codeRuntime: loadCodeRuntime,
       kernel: kernel,
       context: ToolContext(
@@ -749,7 +746,7 @@ class AssistantChat extends Notifier<ChatState> {
         campus: _campus,
         memory: memory,
         conversations: log,
-        auth: authorizer.store,
+        auth: authSession.store,
         history: ref.read(hallHistoryProvider),
         said: [for (final w in words) w.text],
         words: words,
@@ -917,8 +914,8 @@ class AssistantChat extends Notifier<ChatState> {
         break;
       default:
         final intent = acted.done ?? acted.modelNote;
-        if (_authorizer case final authorizer?) {
-          authorizer.executed(intent);
+        if (_authSession case final authSession?) {
+          authSession.executed(intent);
         } else {
           // 重开旧对话后、问第一句之前按的：还没有授权关，建的时候由日志算进去。
           _add(IntentDone(_now(), intent));
@@ -986,7 +983,7 @@ class AssistantChat extends Notifier<ChatState> {
     _refs = RefTable();
     _campus = CampusSession();
     _box = null;
-    _authorizer = null;
+    _authSession = null;
     _pressed = null;
     _session.forget();
     _conversation = null;

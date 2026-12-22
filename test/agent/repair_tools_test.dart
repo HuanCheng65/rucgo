@@ -63,7 +63,7 @@ ToolContext _context(FakeData data, AuthMode mode) =>
     ToolContext(data: data, refs: RefTable(), now: testNow, auth: MemoryAuthStore(AuthSettings(mode: mode)));
 
 Future<ToolRun> _call(ToolContext context, AgentTool tool, Map<String, Object?> args) =>
-    ToolBox([tool], context: context, authorizer: testAuthorizer(context.auth))
+    ToolBox([tool], context: context, authorization: testAuthSession(context.auth))
         .run(ToolCall(id: 'c', name: tool.name, arguments: jsonEncode(args)));
 
 void main() {

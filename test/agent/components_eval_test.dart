@@ -127,7 +127,7 @@ void main() {
       now: _now,
       auth: MemoryAuthStore(const AuthSettings(mode: AuthMode.reversible)),
     );
-    final box = ToolBox(assistantTools(memory: false, directory: testDirectory), context: context, authorizer: testAuthorizer(context.auth));
+    final box = ToolBox(assistantTools(memory: false, directory: testDirectory), context: context, authorization: testAuthSession(context.auth));
     Future<Map<String, dynamic>> call(String name, Map<String, Object?> args) async =>
         jsonDecode((await box.run(ToolCall(id: name, name: name, arguments: jsonEncode(args)))).content) as Map<String, dynamic>;
     final day = await call('day_overview', {'date': '2026-12-01'});
@@ -153,7 +153,7 @@ void main() {
       now: _now,
       auth: MemoryAuthStore(const AuthSettings(mode: AuthMode.reversible)),
     );
-    final box = ToolBox(assistantTools(memory: false, directory: testDirectory), context: context, authorizer: testAuthorizer(context.auth));
+    final box = ToolBox(assistantTools(memory: false, directory: testDirectory), context: context, authorization: testAuthSession(context.auth));
     final out = jsonDecode((await box.run(ToolCall(id: 'c', name: 'booking_cancel', arguments: '{}'))).content) as Map<String, dynamic>;
     expect(out['view'], '<list refs="bk_1"/>');
   });
@@ -168,7 +168,7 @@ void main() {
         now: _now,
         auth: MemoryAuthStore(const AuthSettings(mode: AuthMode.reversible)),
       );
-      final box = ToolBox(assistantTools(memory: false, directory: testDirectory), context: context, authorizer: testAuthorizer(context.auth));
+      final box = ToolBox(assistantTools(memory: false, directory: testDirectory), context: context, authorization: testAuthSession(context.auth));
       final loop = AgentLoop(model: client, tools: box);
       final history = [
         ChatMessage.system(systemPrompt(memory: false, features: const {'booking': '空间预约'})),

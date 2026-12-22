@@ -292,21 +292,25 @@ Future<ToolRun> runTool(Kernel kernel, ToolInvocation invocation) async {
 /// 问一步写操作能不能办理。
 class AuthorizeRequest {
   const AuthorizeRequest({
-    required this.authorizer,
+    required this.session,
     required this.tool,
     required this.consequence,
     required this.step,
   });
 
-  /// 这段对话的授权关（用户选的办理方式、始终允许、核对）。
-  final Authorizer authorizer;
+  /// 这段对话里与授权有关的事实。
+  final AuthSession session;
   final String tool;
   final Consequence consequence;
   final WriteStep step;
 }
 
-/// 写操作执行前最后问它一次。用户插件给的规则出错时退回 App 自带的那份。
-const agentAuthorize = Method<AuthorizeRequest, Verdict>('agent.authorize@1');
+/// 写操作执行前最后问它一次。只有 App 自带的插件能提供、能包（见
+/// `plugins/builtin/authorize_plugin.dart`）。
+const agentAuthorize = Method<AuthorizeRequest, Verdict>(
+  'agent.authorize@1',
+  policy: ServicePolicy(userIntercept: InterceptMode.none),
+);
 
 /// 循环走到了哪一步。
 sealed class LoopCheck {

@@ -10,16 +10,15 @@ import '../../l10n/l10n.dart';
 import '../../plugins/points.dart';
 import '../../plugins/ui.dart';
 import '../../state/assistant.dart';
-import '../../state/authorization.dart';
 import '../../state/chat_history.dart';
 import '../../state/tasks.dart';
 import '../../state/voice.dart';
 import '../async_view.dart';
+import '../settings/plugin_settings.dart';
 import '../settings/settings_widgets.dart';
 import 'external_tools_page.dart';
 import 'assistant_model_page.dart';
 import 'assistant_voice_page.dart';
-import 'authorization_page.dart';
 import 'tasks_page.dart';
 import 'remi.dart';
 
@@ -143,19 +142,13 @@ class _Groups extends ConsumerWidget {
             ),
           ],
         ),
-        // 办理方式、始终允许、核对模型在「办理方式」一页里。
+        // 「办理方式」由管授权的插件放进来，始终允许、核对模型都在那一页里。
         SettingsGroup(
           label: l10n.authTitle,
           footer: l10n.authNever,
           children: [
-            SettingsTile(
-              title: l10n.authModeGroup,
-              value: switch (ref.watch(authSettingsProvider)) {
-                AsyncData(:final value) => authModeName(l10n, value.mode),
-                _ => null,
-              },
-              onTap: () => AuthorizationPage.open(context),
-            ),
+            for (final p in ref.watch(remiAuthorizationPagesProvider))
+              SettingsTile(title: p.title(l10n), value: p.value(l10n, ref.watch), onTap: () => push(p.page())),
             SettingsTile(
               title: l10n.tasksTitle,
               value: switch (ref.watch(tasksProvider)) {

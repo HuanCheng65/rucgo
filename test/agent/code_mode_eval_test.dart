@@ -185,7 +185,7 @@ ToolBox _box(ToolContext context) => ToolBox(
       assistantTools(memory: false, directory: testDirectory),
       deferred: deferredTools(),
       context: context,
-      authorizer: testAuthorizer(context.auth),
+      authorization: testAuthSession(context.auth),
       codeRuntime: _runtime,
     );
 

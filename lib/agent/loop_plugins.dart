@@ -5,6 +5,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import '../plugins/builtin/authorize_plugin.dart';
 import '../plugins/kernel.dart';
 import 'agent_loop.dart';
 import 'agent_run.dart';
@@ -361,18 +362,6 @@ class SpillPlugin extends _Builtin {
       'next': '结果太长，全文存在 saved。用 read 分段读，或在 bash 里用 grep、jq 找要的部分。',
     }));
   }
-}
-
-/// 照用户选的办理方式、始终允许与核对决定（见 `Authorizer`）。
-class AuthorizePlugin extends _Builtin {
-  @override
-  String get id => 'builtin.authorize';
-
-  @override
-  void setup(PluginScope scope) => scope.provide(
-    agentAuthorize,
-    (AuthorizeRequest r) => r.authorizer.decide(tool: r.tool, consequence: r.consequence, step: r.step),
-  );
 }
 
 // ---------------------------------------------------------------------------

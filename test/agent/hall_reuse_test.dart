@@ -17,7 +17,7 @@ import 'fake_data.dart';
 const _matter = HallFormMatter(id: 543, name: '一站式学生社区空间预约申请表', departments: ['学生处'], views: 0, guide: '', pcOnly: false);
 
 Future<ToolRun> _run(AgentTool tool, ToolContext context, Map<String, Object?> raw) =>
-    ToolBox([tool], context: context, authorizer: testAuthorizer(context.auth))
+    ToolBox([tool], context: context, authorization: testAuthSession(context.auth))
         .run(ToolCall(id: 'c', name: tool.name, arguments: jsonEncode(raw)));
 
 Map<String, dynamic> _json(ToolRun run) => jsonDecode(run.content) as Map<String, dynamic>;

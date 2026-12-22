@@ -5,12 +5,10 @@ import '../../state/developer_mode.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
-import '../../agent/authorization.dart';
 import '../../agent/llm_client.dart';
 import '../../l10n/l10n.dart';
 import '../../reminders/reminder_plan.dart';
 import '../../state/assistant.dart';
-import '../../state/authorization.dart';
 import '../../state/calendar_sync.dart';
 import '../../state/mail.dart';
 import '../../state/places.dart';
@@ -26,7 +24,6 @@ import '../assistant/external_tools_page.dart';
 import '../assistant/assistant_model_page.dart';
 import '../assistant/assistant_settings_page.dart';
 import '../assistant/assistant_voice_page.dart';
-import '../assistant/authorization_page.dart';
 import '../mail/mail_account_page.dart';
 import '../mail/mail_labels.dart' show mailAccountName;
 import 'about_page.dart';
@@ -38,6 +35,7 @@ import 'debug_page.dart';
 import 'home_widgets_sheet.dart';
 import 'language_page.dart';
 import 'location_page.dart';
+import 'plugin_settings.dart';
 import 'reminders_page.dart';
 import 'settings_page.dart';
 import 'settings_widgets.dart';
@@ -94,7 +92,7 @@ List<SettingsEntry> settingsIndex(
   final calendarOn = watch(calendarSyncProvider.select((s) => s.on));
   final chat = watch(assistantConfigProvider).value;
   final voice = watch(voiceConfigProvider).value;
-  final authMode = watch(authSettingsProvider).value?.mode;
+  final authPages = watch(remiAuthorizationPagesProvider);
   final amapKey = watch(amapKeyProvider).value;
   final mailboxes = watch(mailAccountsProvider).value ?? const [];
   final developer = watch(developerModeProvider);
@@ -176,7 +174,7 @@ List<SettingsEntry> settingsIndex(
         l10n.chatSettingsSave,
         l10n.chatSettingsKeep,
         l10n.externalToolsGroup,
-        l10n.authModeGroup,
+        for (final p in authPages) p.title(l10n),
       ]),
       ...page(
         [...remi, l10n.externalToolsGroup],
@@ -223,15 +221,7 @@ List<SettingsEntry> settingsIndex(
             l10n.voiceSettingsModel,
         ],
       ),
-      if (authMode != null)
-        ...page(
-          [...remi, l10n.authModeGroup],
-          AuthorizationPage.new,
-          [
-            for (final m in AuthMode.values) authModeName(l10n, m),
-            if (authMode == AuthMode.auto) l10n.authCheckModel,
-          ],
-        ),
+      for (final p in authPages) ...page([...remi, p.title(l10n)], p.page, p.rows(l10n, watch)),
     ],
     ...page(
       [l10n.settingsCard],

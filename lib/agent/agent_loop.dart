@@ -126,7 +126,7 @@ enum AgentLimit {
   repeated,
 
   /// 授权关的核对连续或累计没通过的次数到了上限，最后那一步已做成待确认卡片（见
-  /// `Authorizer`）。
+  /// `AuthSession`）。
   checks,
 }
 

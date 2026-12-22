@@ -252,7 +252,7 @@ AgentConversation openTask(AgentLog log) =>
 
 /// 任务对话的授权关：核对记录由任务的原话、用户在任务对话里说的话、最近办成的几步重建
 /// （见 [taskCheckRecord]）；办成一步立刻记进任务记录。
-Authorizer taskAuthorizer({
+AuthSession taskAuthSession({
   required AgentTask task,
   required List<TaskLogEntry> log,
   required LlmConfig llm,
@@ -261,21 +261,19 @@ Authorizer taskAuthorizer({
   required AuthLog authLog,
   required TaskStore tasks,
   required DateTime Function() now,
-}) => Authorizer(
+}) => AuthSession(
   store: store,
-  checker: IntentChecker(
-    connect: (model) =>
-        checkModel(model == null ? llm : LlmConfig(baseUrl: llm.baseUrl, apiKey: llm.apiKey, model: model)),
-    defaultModel: () => llm.model.trim(),
-    record: taskCheckRecord(task, log),
-  ),
+  connect: (model) =>
+      checkModel(model == null ? llm : LlmConfig(baseUrl: llm.baseUrl, apiKey: llm.apiKey, model: model)),
+  defaultModel: () => llm.model.trim(),
+  record: taskCheckRecord(task, log),
   now: now,
   log: authLog,
   onExecuted: (intent) => unawaited(tasks.append(task.id, TaskDoneEntry(now(), intent))),
 );
 
 /// 后台唤醒一次：在任务自己的对话里发 [block]，后台 Remi 照原话查、判断、办理。消息
-/// 随定随记进任务记录；办成的一步由授权关立刻记下（见 [taskAuthorizer]）。
+/// 随定随记进任务记录；办成的一步由授权关立刻记下（见 [taskAuthSession]）。
 Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String block, L10n l10n) async {
   final settings = await c.read(assistantConfigProvider.future);
   final llm = settings.llm;
@@ -324,7 +322,7 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
   ];
   final message = ChatMessage.user(block);
   final never = Completer<void>().future;
-  final authorizer = taskAuthorizer(
+  final authSession = taskAuthSession(
     task: task,
     log: log,
     llm: llm,
@@ -341,7 +339,7 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
     tools,
     deferred: deferred,
     apps: miniAppSource(() => c.read(capabilityRegistryProvider)),
-    authorizer: authorizer,
+    authorization: authSession,
     codeRuntime: loadCodeRuntime,
     kernel: kernel,
     context: ToolContext(
@@ -349,7 +347,7 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
       refs: RefTable(),
       now: now,
       tasks: store,
-      auth: authorizer.store,
+      auth: authSession.store,
       history: c.read(hallHistoryProvider),
       said: [for (final w in task.instruction) w.text],
       words: task.instruction,

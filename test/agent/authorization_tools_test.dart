@@ -76,9 +76,9 @@ void main() {
     );
   }
 
-  Future<ToolRun> book(ToolContext context, Authorizer authorizer, {String to = '16:00'}) {
+  Future<ToolRun> book(ToolContext context, AuthSession session, {String to = '16:00'}) {
     final ref = context.refs.put('sp', 'room', RoomLink(_room(), _day));
-    return ToolBox([const SpaceBookTool()], context: context, authorizer: authorizer).run(ToolCall(
+    return ToolBox([const SpaceBookTool()], context: context, authorization: session).run(ToolCall(
       id: 'c',
       name: 'space_book',
       arguments: jsonEncode({
@@ -95,7 +95,7 @@ void main() {
   test('每次确认：预约做成待确认卡片，按「预约」才约；勾了始终允许，办成时交出规则', () async {
     final store = MemoryAuthStore(const AuthSettings(mode: AuthMode.ask));
     final context = contextWith(bookingData(), auth: store);
-    final run = await book(context, testAuthorizer(store));
+    final run = await book(context, testAuthSession(store));
     final out = _json(run);
     expect(out['booked'], false);
     expect(out['waiting_for_user'], contains('按「预约」后才会预约'));
@@ -123,7 +123,7 @@ void main() {
   test('每次确认：按「暂不预约」不约，记一笔', () async {
     final store = MemoryAuthStore(const AuthSettings(mode: AuthMode.ask));
     final context = contextWith(bookingData(), auth: store);
-    final pending = ((await book(context, testAuthorizer(store))).output!.cards.single as PendingBookingCard).booking;
+    final pending = ((await book(context, testAuthSession(store))).output!.cards.single as PendingBookingCard).booking;
     CardActed? acted;
     pending.onActed = (a) => acted = a;
     pending.decline();
@@ -136,7 +136,7 @@ void main() {
     final store = MemoryAuthStore();
     final model = ScriptedCheckModel(['是']);
     final context = contextWith(bookingData(), auth: store);
-    final run = await book(context, testAuthorizer(store, model: model));
+    final run = await book(context, testAuthSession(store, model: model));
     expect(_json(run)['booked'], true);
     expect(calls, ['book B301 14-16']);
     expect(
@@ -150,7 +150,7 @@ void main() {
     final store = MemoryAuthStore();
     final model = ScriptedCheckModel(['否', '理由：用户说两小时，这一步是三小时\n改法：改成两小时以内\n结论：否']);
     final context = contextWith(bookingData(), auth: store);
-    final run = await book(context, testAuthorizer(store, model: model), to: '17:00');
+    final run = await book(context, testAuthSession(store, model: model), to: '17:00');
     final out = _json(run);
     expect(calls, isEmpty);
     expect(out['not_authorized'], contains('用户说两小时，这一步是三小时'));
@@ -163,7 +163,7 @@ void main() {
   test('自动模式：核对出错，做成卡片并在过程行写明没核对成', () async {
     final store = MemoryAuthStore();
     final context = contextWith(bookingData(), auth: store);
-    final run = await book(context, testAuthorizer(store, model: ScriptedCheckModel([Exception('连接超时')])));
+    final run = await book(context, testAuthSession(store, model: ScriptedCheckModel([Exception('连接超时')])));
     expect(_json(run)['authorization'], contains('没能完成核对'));
     expect(run.output!.cards.single, isA<PendingBookingCard>());
     expect(run.auth?.kind, AuthNoteKind.checkFailed);
@@ -178,7 +178,7 @@ void main() {
     final model = _Waiting(release.future);
     final context = contextWith(bookingData(), auth: store);
     final ref = context.refs.put('sp', 'room', RoomLink(_room(), _day));
-    final running = ToolBox([const SpaceBookTool()], context: context, authorizer: testAuthorizer(store, model: model)).run(
+    final running = ToolBox([const SpaceBookTool()], context: context, authorization: testAuthSession(store, model: model)).run(
       ToolCall(
         id: 'c',
         name: 'space_book',
@@ -198,7 +198,7 @@ void main() {
     final store = MemoryAuthStore(const AuthSettings(mode: AuthMode.all));
     final context = contextWith(bookingData(), auth: store);
     context.refs.put('bk', 'x', RoomRecord(_reservation('a')));
-    final run = await ToolBox([const BookingCancelTool()], context: context, authorizer: testAuthorizer(store))
+    final run = await ToolBox([const BookingCancelTool()], context: context, authorization: testAuthSession(store))
         .run(const ToolCall(id: 'c', name: 'booking_cancel', arguments: '{"booking":"bk_1"}'));
     expect(_json(run)['cancelled'], true);
     expect(calls, ['cancel a']);
@@ -258,7 +258,7 @@ void main() {
       final store = MemoryAuthStore();
       final model = ScriptedCheckModel(['是']);
       final context = contextWith(data, fillings: fillings, auth: store);
-      final box = ToolBox(const [HallFillTool(), HallSubmitTool()], context: context, authorizer: testAuthorizer(store, model: model));
+      final box = ToolBox(const [HallFillTool(), HallSubmitTool()], context: context, authorization: testAuthSession(store, model: model));
       Future<ToolRun> call(String name, Map<String, Object?> args) =>
           box.run(ToolCall(id: 'c', name: name, arguments: jsonEncode(args)));
       final ref = context.refs.put('m', 'false:354', matter);
@@ -325,7 +325,7 @@ void main() {
       );
       final store = MemoryAuthStore();
       final context = contextWith(data, fillings: fillings, auth: store);
-      final box = ToolBox(const [HallFillTool(), HallSubmitTool()], context: context, authorizer: testAuthorizer(store, model: ScriptedCheckModel(['是'])));
+      final box = ToolBox(const [HallFillTool(), HallSubmitTool()], context: context, authorization: testAuthSession(store, model: ScriptedCheckModel(['是'])));
       Future<ToolRun> call(String name, Map<String, Object?> args) =>
           box.run(ToolCall(id: 'c', name: name, arguments: jsonEncode(args)));
       final ref = context.refs.put('m', 'false:354', matter);
