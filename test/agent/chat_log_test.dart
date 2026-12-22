@@ -1,10 +1,16 @@
+import 'dart:ui' show Locale;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/chat.dart';
+import 'package:rucgo/agent/mail_draft.dart';
 import 'package:rucgo/agent/results.dart';
 import 'package:rucgo/agent/tasks/task_log.dart';
 import 'package:rucgo/agent/tool.dart';
 import 'package:rucgo/state/assistant_models.dart';
+import 'package:rucgo/l10n/l10n.dart';
+import 'package:rucgo/mail/mail_account.dart';
 import 'package:rucgo/state/chat_log.dart';
+import 'package:rucgo/state/chat_log_writer.dart';
 
 final _at = DateTime(2026, 12, 2, 12);
 DateTime _after(int seconds) => _at.add(Duration(seconds: seconds));
@@ -108,5 +114,39 @@ void main() {
     ], replies: const [ReplyTurn(), ReplyTurn()]);
     expect([for (final e in events) e.runtimeType], [MessagesCommitted, TurnRestored, IntentDone, TurnRestored]);
     expect(() => eventsOf([TaskAskEntry(_at, question: '', answer: '')], replies: const []), throwsStateError);
+  });
+
+  test('改过的邮件草稿重记卡片：过程里不添一步；这一问还没结束时等结束一起记', () {
+    final draft = MailDraft(
+      id: 'dr_1',
+      account: 'a',
+      to: const [MailPerson('li@example.com', '李老师')],
+      subject: '请假',
+      body: '周三请假',
+      deliver: (_) async {},
+    );
+    final saved = <TaskLogEntry>[];
+    final log = ChatLog();
+    final writer = ChatLogWriter(kind: LoggedChat.assistant, append: saved.add, l10n: () => lookupL10n(const Locale('zh')));
+    void add(ChatEvent e) {
+      log.add(e);
+      writer.write(log, e);
+    }
+
+    add(QuestionSent(_at, '写封请假邮件'));
+    add(QuestionPosted(_at, ChatMessage.user('写封请假邮件')));
+    add(_call(1, 'c1'));
+    add(ToolReturned(_after(2), 'c1', ToolRun(content: '', output: ToolOutput(data: const {}, cards: [MailDraftCard(draft, 1)]))));
+    add(CardRevised(_after(2), draft));
+    expect(saved.whereType<ChatCardsEntry>(), isEmpty);
+    add(TurnEnded(_after(3), ReplyStatus.done, text: '写好了。'));
+    saved.clear();
+
+    draft.subject = '周三请假';
+    add(CardRevised(_after(9), draft));
+    final entry = saved.single as ChatCardsEntry;
+    expect((entry.cards.single.record as MailRecord).draft.subject, '周三请假');
+    expect(entry.acted, isEmpty);
+    expect((log.of(turnsView).last as ReplyTurn).trace.whereType<ActionItem>(), isEmpty);
   });
 }
