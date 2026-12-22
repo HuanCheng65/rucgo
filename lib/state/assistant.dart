@@ -516,6 +516,15 @@ class AssistantChat extends Notifier<ChatState> {
     }
   }
 
+  /// 接了邮箱没有。安全存储读不出来时当没有接：别的都照常能问。
+  Future<bool> _hasMail() async {
+    try {
+      return (await ref.read(mailAccountsProvider.future)).isNotEmpty;
+    } on Object {
+      return false;
+    }
+  }
+
   Stream<AgentEvent> _ask(
     String question,
     String? answering,
@@ -649,7 +658,7 @@ class AssistantChat extends Notifier<ChatState> {
     // 用户发来的学校网址可以读（campus_read 只读对话里出现过的网址）。
     if (answering == null) _campus.allowFromText(question);
     // 接了邮箱才有邮箱的工具，排在最后。自动任务的对话不带：后台不读邮件。
-    final mail = task == null && (await ref.read(mailAccountsProvider.future)).isNotEmpty ? ref.read(mailDeskProvider) : null;
+    final mail = task == null && await _hasMail() ? ref.read(mailDeskProvider) : null;
     final (:system, :tools) = task == null
         ? (
             system: ChatMessage.system(systemPrompt(memory: settings.memory, features: features)),

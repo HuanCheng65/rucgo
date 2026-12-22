@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../agent/mail_draft.dart';
 import '../../agent/results.dart';
 import '../../design/components.dart';
+import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -116,8 +117,11 @@ class _Card extends StatelessWidget {
                 style: t.rowMeta.copyWith(color: c.warning),
               ),
             ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, Gap.l),
+          // 没有按钮时底下不用留一整圈边。
+          AnimatedPadding(
+            duration: Motion.of(context, Motion.enter),
+            curve: Motion.enterCurve,
+            padding: EdgeInsets.fromLTRB(Gap.l, draft.editable ? Gap.s : 0, Gap.l, draft.editable ? Gap.l : Gap.xs),
             child: SizedBox(height: actionHeight, child: RucSwitcher(alignment: Alignment.center, child: _foot(context, edit))),
           ),
         ],

@@ -301,7 +301,8 @@ class _MailComposePageState extends ConsumerState<MailComposePage> with TickerPr
     final ready = ref.watch(assistantConfigProvider).value?.llm.complete ?? false;
     final busy = _cancel != null;
     final reserved = ready ? barBottom + _overlay + Gap.xl : barBottom + Gap.l;
-    final style = t.body.copyWith(color: c.textPrimary, height: 1.75);
+    // 输入框默认带主题的字距，垫在底下的标记按这份样式排字：写明为零，两边才对得上。
+    final style = t.body.copyWith(color: c.textPrimary, height: 1.75, letterSpacing: 0);
     final original = _draft.original;
     // 正在改或撤销得了时，选中的那段颜色让给 Remi 改过的几处。
     final marks = _picked != null && !_bodyFocus.hasFocus ? [_picked!] : _draft.marks;
@@ -542,7 +543,9 @@ class _SendPill extends StatelessWidget {
     final c = context.colors;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: Gap.xs),
-      child: AnimatedOpacity(
+      child: Center(
+        widthFactor: 1,
+        child: AnimatedOpacity(
         opacity: onTap == null ? 0.4 : 1,
         duration: Motion.press,
         child: RucPressScale(
@@ -553,8 +556,8 @@ class _SendPill extends StatelessWidget {
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               onTap: onTap,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 44),
+              child: SizedBox(
+                height: 44,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: Gap.xl),
                   child: Center(widthFactor: 1, child: Text(label, style: context.type.button.copyWith(color: c.surface))),
@@ -562,6 +565,7 @@ class _SendPill extends StatelessWidget {
               ),
             ),
           ),
+        ),
         ),
       ),
     );

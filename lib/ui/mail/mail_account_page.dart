@@ -147,7 +147,7 @@ class _MailAccountPageState extends ConsumerState<MailAccountPage> {
       body: RucPage(
         title: mailAccountName(l10n, account),
         header: Padding(
-          padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.l),
+          padding: const EdgeInsets.only(bottom: Gap.l),
           child: Text(account.address, style: t.body.copyWith(color: c.textSecondary)),
         ),
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
