@@ -302,7 +302,7 @@ Duration? _duration(Object? ms) => ms is int ? Duration(milliseconds: ms) : null
 /// 以前的对话记录里的一问（没有 [ChatTurnEntry.reply]）换成 [ReplyTurn]：回答只有文字，
 /// 过程是记下的那几句话（每句一步，[ArchivedTopic]），卡片挂在最后一步上。没有过程也
 /// 没有卡的，只有文字。
-ReplyTurn legacyReply(ChatTurnEntry e, List<AssistantCard> cards, {required String failed}) {
+ReplyTurn legacyReply(ChatTurnEntry e, List<AssistantCard> cards, {required String failed, List<String>? acted}) {
   final lines = [...e.steps];
   if (lines.isEmpty && cards.isNotEmpty) lines.add(e.headline ?? '');
   final trace = <TraceItem>[
@@ -313,6 +313,7 @@ ReplyTurn legacyReply(ChatTurnEntry e, List<AssistantCard> cards, {required Stri
         retryable: false,
         run: ToolRun(content: '', output: ToolOutput(data: null, cards: i == lines.length - 1 ? cards : const [])),
       ),
+    for (final kind in acted ?? const <String>[]) ActionItem(CardActionKind.values.byName(kind)),
   ];
   return ReplyTurn(
     text: e.answer,
