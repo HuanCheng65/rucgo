@@ -20,13 +20,15 @@ import '../calendar/calendar_sync.dart';
 import '../l10n/l10n.dart';
 import '../net/http_client.dart';
 import '../systems/graduate/timetable.dart';
-import '../systems/graduate/timetable_source.dart';
 import '../systems/portal/identity.dart';
 import '../systems/undergraduate/exams.dart';
 import 'academic.dart';
 import 'dependencies.dart';
 import 'identity.dart';
 import 'settings.dart';
+import 'plugged.dart';
+import 'plugins.dart' show serviceRevisionProvider;
+import '../plugins/data_services.dart' show timetableData;
 
 /// 读不懂、这次没照着写的东西，原样告诉用户。
 sealed class CalendarSkipped {
@@ -121,6 +123,10 @@ class CalendarSyncController extends Notifier<CalendarSyncState> {
   CalendarSyncState build() {
     final engine = ref.watch(calendarEngineProvider);
     ref.listen(signInEpochProvider, (_, _) => unawaited(syncAll()));
+    // 改课表的插件变了，系统日历里的课跟着改。刚启动时那一次由 launched 管。
+    ref.listen(serviceRevisionProvider(timetableData), (_, _) {
+      if (_launched) unawaited(syncAll());
+    });
     ref.onDispose(() => _retry?.cancel());
     return CalendarSyncState(
       on: engine.on,
@@ -268,9 +274,7 @@ class CalendarSyncController extends Notifier<CalendarSyncState> {
 
   Future<Timetable> _fetchTimetable() async {
     final level = (await ref.read(accountProvider.future)).current.level;
-    final TimetableSource source = level == StudyLevel.undergraduate
-        ? ref.read(undergraduateRepositoryProvider)
-        : ref.read(graduateRepositoryProvider);
+    final source = ref.read(timetablesProvider(level == StudyLevel.undergraduate));
     final terms = await source.terms();
     if (terms.isEmpty) throw StateError('课表来源没有给出任何学期');
     return (await source.timetable(source.defaultTerm(terms))).timetable;

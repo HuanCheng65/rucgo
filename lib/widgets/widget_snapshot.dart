@@ -25,6 +25,7 @@ import '../state/smartcard.dart';
 import '../systems/booking/booking.dart';
 import '../systems/portal/schedule.dart';
 import '../systems/smartcard/smartcard.dart';
+import '../state/plugged.dart';
 
 /// 原生侧四种小组件的接收器，见 android/app/src/main/kotlin/.../widget/。
 enum HomeWidgetKind {
@@ -257,7 +258,7 @@ final class WidgetSnapshotObserver extends ProviderObserver {
     if (provider == scheduleOutlookProvider) {
       final outlook = value.value as ScheduleOutlook;
       later(() async {
-        final courses = await container.read(scheduleCoursesProvider.future);
+        final courses = await container.readSettled(scheduleCoursesProvider.future);
         final snapshot = classesSnapshot(outlook.days, courses, now);
         await WidgetSnapshot._write(SnapshotKeys.classes, snapshot, HomeWidgetKind.classes,
             redrawAt: classesRedrawTimes(snapshot));

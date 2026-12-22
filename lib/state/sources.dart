@@ -30,7 +30,9 @@ import 'package:flutter_riverpod/misc.dart' show ProviderBase;
 
 import '../net/http_client.dart' show isOffline;
 import '../net/request_log.dart';
+import '../plugins/kernel.dart' show Service;
 import 'dependencies.dart';
+import 'plugins.dart' show serviceRevisionProvider;
 import 'snapshots.dart';
 
 /// 一个数据源：叫什么、多久算旧。
@@ -51,6 +53,8 @@ abstract final class Sources {
   /// 「今天剩下的课」在取的时候按当时的时刻算好，放久了会把上完的课当成下一节。
   static const schedule = Source('scheduleOutlook', Duration(hours: 1));
   static const weekSchedule = Source('weekSchedule', Duration(hours: 6));
+  /// 日程页翻到的别的周。本周用 [weekSchedule]。
+  static const scheduleWeek = Source('scheduleWeek', Duration(hours: 6));
   static const notices = Source('noticePreview', Duration(minutes: 15), staleIsWorse: true);
   static const serviceApps = Source('serviceApps', Duration(days: 1));
   static const termCalendar = Source('termCalendar', Duration(days: 1));
@@ -127,6 +131,13 @@ class _Entry {
 
   /// 上一次失败是连不上（[isOffline]）：网络回来时不等退避，立刻重试。
   bool offline = false;
+
+  /// 上一次取到的原样，和当时插件的版次（见 [SourceRef.source] 的 plugs）。
+  Object? value;
+  String? plugged;
+
+  /// 正在取的那一次。
+  Future<Object?>? fetching;
 
   /// 当前这一次取数的 ref。provider 重建或销毁以后换掉或清空。
   Ref? ref;
@@ -268,6 +279,9 @@ extension SourceRef on Ref {
   /// 给了 [snapshot] 的落盘（见 `snapshots.dart`），磁盘上的名字是 [snapshotKey]，
   /// 默认是源的名字。冷启动时这个源第一次取：先读盘，没过期就直接用，不发请求；过期
   /// 了先把旧的给出去，画完再补一次。取到新的就写回盘上。
+  ///
+  /// 交回的是学校给的原样，插件的改动由调用处接着套（[PluggedRef.plugged]）。[plugs] 写会套哪几个
+  /// 服务：那几个的插件变了，这个 provider 重算，但不为此联网，用手上那份原样再套一遍。
   Future<T> source<T>(
     Source source,
     Future<T> Function() fetch, {
@@ -275,14 +289,19 @@ extension SourceRef on Ref {
     SnapshotCodec<T>? snapshot,
     String? snapshotKey,
     DateTime? Function(T value)? expiresAt,
+    List<Service> plugs = const [],
   }) async {
     final ledger = read(sourceLedgerProvider.notifier);
     final store = snapshot == null ? null : read(snapshotStoreProvider);
     final diskKey = snapshotKey ?? source.name;
     // 读盘的那一趟不调 [fetch]，也就不会 watch 到登录代次：这里替它 watch，重新登录
     // 以后照样重取。
-    if (store != null) watch(signInEpochProvider);
+    if (store != null || plugs.isNotEmpty) watch(signInEpochProvider);
+    final revisions = [for (final s in plugs) watch(serviceRevisionProvider(s))].join(',');
     final entry = ledger._enter(source, argument);
+    // 只是插件变了：上一次取到的还新鲜就用它，正在取的等它取完。
+    final replug = entry.plugged != null && entry.plugged != revisions;
+    entry.plugged = plugs.isEmpty ? null : revisions;
     final self = this;
     entry.ref = self;
 
@@ -340,6 +359,7 @@ extension SourceRef on Ref {
         if (cached != null && mounted) {
           entry
             ..fetchedAt = cached.fetchedAt
+            ..value = plugs.isEmpty ? null : cached.value
             ..fromDisk = true;
           watchDue(cached.value);
           if (ledger._stale(entry)) {
@@ -351,9 +371,24 @@ extension SourceRef on Ref {
           return cached.value;
         }
       }
-      final value = await fetch();
+      if (replug && entry.fetching == null && !ledger._stale(entry)) {
+        if (entry.value case final T value) {
+          watchDue(value);
+          return value;
+        }
+      }
+      final running = replug ? entry.fetching : null;
+      final fetching = running ?? fetch();
+      if (plugs.isNotEmpty) entry.fetching = fetching;
+      final T value;
+      try {
+        value = await fetching as T;
+      } finally {
+        if (identical(entry.fetching, fetching)) entry.fetching = null;
+      }
       if (mounted) {
         final at = ledger._now();
+        if (plugs.isNotEmpty) entry.value = value;
         entry
           ..fetchedAt = at
           ..fromDisk = false

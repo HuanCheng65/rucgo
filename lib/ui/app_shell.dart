@@ -61,6 +61,7 @@ import '../miniapp/tiles.dart';
 import '../state/assistant_prefill.dart';
 import '../state/capabilities.dart';
 import '../state/shell_tabs.dart';
+import '../state/plugged.dart';
 import 'news/news_feed_page.dart';
 import '../debug/render_switches.dart';
 import '../widgets/widget_snapshot.dart';
@@ -402,7 +403,7 @@ class _AppShellState extends ConsumerState<AppShell>
   Future<void> _payElectricity() async {
     final DormPower power;
     try {
-      power = await ref.read(dormPowerProvider.future);
+      power = await ref.container.readSettled(dormPowerProvider.future);
     } on Object {
       // 取数失败由电费页自己展示与重试，这里不冒出未捕获异步异常。
       return;

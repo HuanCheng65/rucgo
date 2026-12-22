@@ -12,6 +12,7 @@ library;
 import 'dart:convert' show jsonEncode;
 
 import 'agent_services.dart';
+import 'data_services.dart';
 import 'points.dart';
 
 /// 具名的类型：名字 → (说明, 形状)。
@@ -19,6 +20,14 @@ const pluginNamedTypes = <String, (String, Object?)>{
   'Lesson': ('课表上的一节课（课表周网格上的一块、按天看的一行）。', lessonShape),
   'PromptInput': ('Remi 组提示时的输入。features 是开着的功能（名字对说明）。', promptInputShape),
   'PromptSection': ('Remi 提示里的一段。', promptSectionShape),
+  'CourseMeeting': ('一门课每周的一次上课。', timetableMeetingShape),
+  'TimetableCourse': ('课表里的一门课。', timetableCourseShape),
+  'TimetableData': ('一个学期的课表。', timetableDataShape),
+  'ScheduleItem': ('一条日程。', scheduleItemShape),
+  'CardAccountData': ('校园卡余额与状态。', cardAccountShape),
+  'TradeItem': ('一笔校园卡流水。', tradeItemShape),
+  'DormData': ('宿舍与剩余电量。', dormShape),
+  'GradeItem': ('一门课的成绩。', gradeItemShape),
 };
 
 /// 把 `{ref: …}` 换成具名类型的形状（拿来按形状查值）。

@@ -337,6 +337,58 @@ const openServices = [
     args: {'ref': 'PromptInput'},
     result: _sections,
   ),
+  ServiceType(
+    'data.timetable@1',
+    describe: '某个学期的课表。改了它，课表页、日程、上课提醒、小组件、系统日历、Remi 一起变。',
+    args: {
+      'term': {'string': '学期代码'},
+    },
+    result: {'ref': 'TimetableData'},
+  ),
+  ServiceType(
+    'data.schedule@1',
+    describe: '一段日子的日程：课、校历、个人日程。课已经跟着 data.timetable@1 改过，调课改那边。',
+    args: {
+      'from': {'string': 'YYYY-MM-DD'},
+      'to': {'string': 'YYYY-MM-DD，含当天'},
+    },
+    result: {
+      'list': {'ref': 'ScheduleItem'},
+    },
+  ),
+  ServiceType(
+    'data.card.account@1',
+    describe: '校园卡余额与状态。',
+    args: <String, Object?>{},
+    result: {'ref': 'CardAccountData'},
+  ),
+  ServiceType(
+    'data.card.trades@1',
+    describe: '校园卡某个月的流水。',
+    args: {
+      'month': {'string': 'YYYY-MM'},
+      'only': {
+        'oneOf': ['all', 'spending', 'topUp', 'subsidy', 'transfer'],
+      },
+    },
+    result: {
+      'list': {'ref': 'TradeItem'},
+    },
+  ),
+  ServiceType(
+    'data.card.dorm@1',
+    describe: '宿舍的剩余电量。',
+    args: <String, Object?>{},
+    result: {'ref': 'DormData'},
+  ),
+  ServiceType(
+    'data.grades@1',
+    describe: '全部成绩。',
+    args: <String, Object?>{},
+    result: {
+      'list': {'ref': 'GradeItem'},
+    },
+  ),
 ];
 
 /// 开放给迷你应用 after / before 的服务的名字。

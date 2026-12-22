@@ -15,6 +15,7 @@ import '../miniapp/apps.dart';
 import '../miniapp/user_apps.dart';
 import '../capabilities/general/store.dart';
 import '../plugins/agent_services.dart';
+import '../plugins/data_services.dart';
 import '../plugins/miniapp_plugin.dart';
 import '../plugins/builtin/memory_plugin.dart';
 import '../plugins/js_plugin.dart';
@@ -34,6 +35,7 @@ final pluginKernelProvider = Provider<Kernel>((ref) {
   }
   unawaited(kernel.install(ref.read(basePromptPluginProvider)));
   unawaited(kernel.install(BuiltinEntriesPlugin()));
+  unawaited(kernel.install(SchoolDataPlugin()));
   // 装着的迷你应用：磁贴与服务页入口当场换好，同一帧里就找得到。
   final entries = _AppEntries(kernel);
   UserApps.changes.addListener(entries.sync);
@@ -54,15 +56,50 @@ final pluginKernelProvider = Provider<Kernel>((ref) {
   final apps = _MiniAppPlugins(kernel, ref);
   UserApps.changes.addListener(apps.sync);
   ref.onDispose(() => UserApps.changes.removeListener(apps.sync));
+  _appsOf[kernel] = apps;
   apps.sync();
   return kernel;
 });
+
+final _appsOf = Expando<_MiniAppPlugins>();
+
+/// 等 [kernel] 里正在装的迷你应用装完。取学校数据前等一下，免得先显示一遍没改过的。
+Future<void> pluginsSettled(Kernel kernel) => _appsOf[kernel]?.settled() ?? Future.value();
+
+/// 一个服务的插件（提供、拦截）每变一次加一。用它的结果的地方 watch 它重算，别的服务变了
+/// 不受牵连。
+final serviceRevisionProvider = NotifierProvider.family<_ServiceRevision, int, Service>(
+  _ServiceRevision.new,
+  name: 'serviceRevision',
+);
+
+class _ServiceRevision extends Notifier<int> {
+  _ServiceRevision(this.service);
+
+  final Service service;
+
+  @override
+  int build() {
+    final kernel = ref.watch(pluginKernelProvider);
+    // 同 [pluginGenerationProvider]：内核可能在 build 里被改，通知放到之后。
+    void changed() => scheduleMicrotask(() {
+      if (ref.mounted) state = kernel.revision(service);
+    });
+    kernel.addChangeListener(changed);
+    ref.onDispose(() => kernel.removeChangeListener(changed));
+    return kernel.revision(service);
+  }
+}
+
+/// after / before 用到的应用要不要先起好放着。后台取一遍数就走，用到才起。
+final warmHooksProvider = Provider<bool>((ref) => true, name: 'warmHooks');
 
 /// 开放给迷你应用 after / before 的服务。
 final miniAppHookCodecs = <String, JsCodec<dynamic, dynamic>>{
   // 与 points.dart 的 miniAppHookServices 一致。
   agentPromptSession.name: agentPromptSessionJs,
   agentPromptTurn.name: agentPromptTurnJs,
+  ...dataServiceCodecs,
 };
 
 /// 每个迷你应用往入口列表里加自己的一份。先后照 [allMiniApps]，有一个变了就全部重装。
@@ -110,6 +147,18 @@ class _MiniAppPlugins {
     });
   }
 
+  /// 等到没有在装的。装得慢的（引擎起不来）不一直等，装好以后会重算。
+  Future<void> settled() async {
+    final deadline = DateTime.now().add(const Duration(seconds: 2));
+    while (true) {
+      final running = _running;
+      if (running == null) return;
+      final left = deadline.difference(DateTime.now());
+      if (left <= Duration.zero) return;
+      await running.timeout(left, onTimeout: () {});
+    }
+  }
+
   Future<void> _sync() async {
     final want = <String, (MiniAppManifest, Map<String, Object?>)>{};
     for (final app in allMiniApps) {
@@ -135,7 +184,7 @@ class _MiniAppPlugins {
       try {
         await kernel.install(plugin(app, manifest));
         // 有 after / before 的先起好后台那份：Remi 第一问就要用，冷启动来不及。
-        if (manifest['hooks'] case final List<Object?> hooks when hooks.isNotEmpty) {
+        if (manifest['hooks'] case final List<Object?> hooks when hooks.isNotEmpty && ref.read(warmHooksProvider)) {
           unawaited(MiniAppWarm.start(app, ref.read(capabilityRegistryProvider)).then((_) {}, onError: (_) {}));
         }
       } on Object catch (e) {

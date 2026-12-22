@@ -26,6 +26,7 @@ import '../reminders/reminder_observer.dart';
 import '../services.dart';
 import '../state/capabilities.dart';
 import '../state/dependencies.dart';
+import '../state/plugins.dart' show warmHooksProvider;
 import '../state/settings.dart';
 import '../widgets/widget_snapshot.dart';
 import 'isolate_lock.dart';
@@ -163,7 +164,7 @@ Future<RefreshOutcome> _refresh(SharedPreferencesWithCache preferences,
       WidgetSnapshotObserver(track: jobs.add),
       EventObserver(appEventLog, arrived: (_, kinds) async => arrived.addAll(kinds), track: jobs.add),
     ],
-    overrides: [...services.overrides, taskWakeProvider.overrideWithValue(wakeAt)],
+    overrides: [...services.overrides, taskWakeProvider.overrideWithValue(wakeAt), warmHooksProvider.overrideWithValue(false)],
   );
   try {
     // 取到一半 App 被打开了：界面那边从磁盘读的罐子与设置，这边再写就会互相盖掉。
@@ -192,6 +193,8 @@ Future<RefreshOutcome> _refresh(SharedPreferencesWithCache preferences,
     await RefreshRecord(DateTime.now(), RefreshOutcome.failed, '$e').write(preferences);
     rethrow;
   } finally {
+    // 改数据的应用在这个 isolate 里各起了一份。
+    MiniAppWarm.stopAll();
     container.dispose();
     services.dispose();
   }

@@ -37,6 +37,7 @@ class JsCodec<A, R> {
     required this.decodeArgs,
     required this.encodeResult,
     required this.decodeResult,
+    this.kept = false,
   });
 
   final Method<A, R> method;
@@ -47,6 +48,9 @@ class JsCodec<A, R> {
   /// [inner] 是里面一层真正给出的结果：JS 只能改编进 JSON 的部分，其余（如工具对象）
   /// 照它拼回去。
   final R Function(Object? json, R inner) decodeResult;
+
+  /// 结果取一次留着用（学校数据）：应用存的东西变了，要让用它的地方重算。
+  final bool kept;
 
   /// 处理函数在别处跑（迷你应用后台那份）：[call] 交编好的参数（after 还有结果），拿回改过的。
   /// 只有 after / before。不记结果：处理函数会读参数以外的数据。

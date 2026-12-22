@@ -48,6 +48,17 @@ const layoutApp = MiniAppManifest(
   manifestPath: 'test/fixtures/miniapps/layout.manifest.json',
 );
 
+/// 调课：after 改课表，全 App 的课跟着变。试改 App 的数据用。
+const rescheduleApp = MiniAppManifest(
+  id: 'reschedule',
+  name: '调课',
+  icon: Icons.event_repeat,
+  scopes: {'store', 'academic:read'},
+  bundlePath: 'test/fixtures/miniapps/reschedule.js',
+  manifestPath: 'test/fixtures/miniapps/reschedule.manifest.json',
+  changesApp: true,
+);
+
 /// 早八：包课表（标出早八、按天看时加一行提醒），after 给 Remi 补一句。试改 App 用。
 const earlyApp = MiniAppManifest(
   id: 'early',

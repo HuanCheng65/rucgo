@@ -50,6 +50,7 @@ import 'capabilities.dart' show capabilityRegistryProvider, miniAppSource;
 import 'places.dart';
 import 'dependencies.dart';
 import 'portal.dart';
+import 'plugged.dart';
 
 /// 存在设置里的几项。
 abstract final class TaskKeys {
@@ -213,7 +214,7 @@ Future<TaskEnv> _env(ProviderContainer container, TaskOutlet outlet, L10n l10n) 
 Future<List<ClassSession>?> _classes(ProviderContainer c) async {
   final outlook = c.read(scheduleOutlookProvider).value;
   if (outlook == null) return null;
-  final courses = await c.read(scheduleCoursesProvider.future);
+  final courses = await c.readSettled(scheduleCoursesProvider.future);
   return [
     for (final day in outlook.days)
       for (final e in day.events)

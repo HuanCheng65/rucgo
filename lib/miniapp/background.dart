@@ -25,6 +25,7 @@ import '../capabilities/capability.dart';
 import '../capabilities/registry.dart';
 import '../reminders/reminder_plan.dart';
 import '../services.dart';
+import '../state/plugins.dart' show warmHooksProvider;
 import '../state/settings.dart';
 import '../state/capabilities.dart';
 import 'apps.dart';
@@ -80,7 +81,8 @@ Future<void> wakeMiniApps({String? caller, String? scope, String? action}) async
     final registry = appCapabilities(
       spaces: () async => (await services()).reserve,
       campus: CampusData(_school(() async =>
-          container = ProviderContainer(retry: (_, _) => null, overrides: (await services()).overrides))),
+          container = ProviderContainer(
+              retry: (_, _) => null, overrides: [...(await services()).overrides, warmHooksProvider.overrideWithValue(false)]))),
       cookies: () async => (await services()).store.jar,
     );
     try {
@@ -88,6 +90,7 @@ Future<void> wakeMiniApps({String? caller, String? scope, String? action}) async
         await runMiniAppWithoutUi(app, registry, action: action);
       }
     } finally {
+      MiniAppWarm.stopAll();
       container?.dispose();
     }
   });
@@ -167,6 +170,8 @@ abstract final class MiniAppWarm {
     host.then((h) => action == null ? h.wake() : h.action(action), onError: (_) {});
     return true;
   }
+
+  static void stopAll() => [..._hosts.keys].forEach(stop);
 
   static void stop(String id) => _hosts.remove(id)?.then((h) => h.dispose());
 }

@@ -8,7 +8,15 @@ import 'package:rucgo/capabilities/general/schema.dart';
 import 'package:rucgo/plugins/agent_services.dart';
 import 'package:rucgo/plugins/plugin_types.dart';
 import 'package:rucgo/plugins/points.dart';
+import 'package:rucgo/plugins/data_services.dart';
+import 'package:rucgo/plugins/js_plugin.dart' show JsCodec;
 import 'package:rucgo/state/plugins.dart' show miniAppHookCodecs;
+import 'package:rucgo/state/smartcard.dart' show DormPower;
+import 'package:rucgo/systems/graduate/timetable.dart';
+import 'package:rucgo/systems/portal/schedule.dart';
+import 'package:rucgo/systems/smartcard/smartcard.dart';
+
+import '../support/undergraduate_timetable.dart';
 
 void main() {
   test('miniapps/sdk/points.ts 是从 Dart 生成的最新一版', () {
@@ -38,10 +46,33 @@ void main() {
       now: DateTime(2026, 12, 14, 7),
       features: {'memory': '记忆'},
     );
+    const term = Term(code: '2025-2026-1', name: '2025-2026学年秋季学期');
+    final table = undergraduateFixtureTimetable();
+    final day = DateTime(2025, 9, 9);
     const parts = PromptParts(system: [PromptSection('a', '一')], tools: [], turn: [PromptSection('t', '二')]);
     final encoded = {
       agentPromptSession.name: (agentPromptSessionJs.encodeArgs(input), agentPromptSessionJs.encodeResult(parts)),
       agentPromptTurn.name: (agentPromptTurnJs.encodeArgs(input), agentPromptTurnJs.encodeResult(parts.turn)),
+      timetableData.name: _coded(timetableDataJs, term, table),
+      scheduleData.name: _coded(scheduleDataJs, (from: day, to: day), [
+        ScheduleDay(day: day, events: [
+          ScheduleEvent(
+            title: '并行计算01班', location: '教一1302', note: '', category: '课表',
+            categoryId: ScheduleEvent.courseCategory,
+            from: DateTime(2025, 9, 9, 16), to: DateTime(2025, 9, 9, 17, 30),
+          ),
+        ]),
+      ]),
+      cardAccountData.name: _coded(
+        cardAccountDataJs,
+        null,
+        CardAccount(balance: 1234, statusLabel: '正常', validUntil: day, lastTradeAt: day, serial: '1', holder: '张宇', kind: '学生'),
+      ),
+      cardTradesData.name: _coded(cardTradesDataJs, (day, TradeKind.all), [
+        Trade(merchant: '食堂', kind: '消费', amount: -850, at: day, terminal: '1'),
+      ]),
+      dormPowerData.name: _coded(dormPowerDataJs, null, const DormPower(null, Electricity(kwh: 12.5, pricePerKwh: 0.5))),
+      gradesData.name: _coded(gradesDataJs, null, const GraduateGrades([])),
     };
     expect(encoded.keys.toSet(), miniAppHookServices);
     for (final s in openServices) {
@@ -50,6 +81,14 @@ void main() {
       expect(shapeError(resolveShape(s.result), result, '${s.name} 结果'), isNull);
     }
   });
+}
+
+(Object?, Object?) _coded<A, T>(JsCodec<DataRequest<A, T>, T> codec, A args, T value) {
+  final json = codec.encodeResult(value);
+  // 原样交回就是原来那几个，没有丢东西。
+  final back = codec.decodeResult(json, value);
+  if (back case [ScheduleDay(events: [final e]), ...]) expect(e, same((value as List<ScheduleDay>).first.events.first));
+  return (codec.encodeArgs(DataRequest(args, Future.value(value))), json);
 }
 
 const _self = 'test/plugins/plugin_types_test.dart';

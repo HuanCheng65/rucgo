@@ -29,6 +29,9 @@ import '../../systems/portal/schedule.dart';
 import '../async_view.dart';
 import '../failure.dart';
 import '../format.dart';
+import '../../state/plugged.dart';
+import '../../state/plugins.dart' show serviceRevisionProvider;
+import '../../plugins/data_services.dart' show timetableData;
 
 /// 「课表」页。
 ///
@@ -83,9 +86,7 @@ class TimetablePage extends ConsumerWidget {
       // 换了来源就是另一张表，状态从头来。
       key: ValueKey(undergraduate),
       controller: controller,
-      source: undergraduate
-          ? ref.watch(undergraduateRepositoryProvider)
-          : ref.watch(graduateRepositoryProvider),
+      source: ref.watch(timetablesProvider(undergraduate)),
     );
   }
 }
@@ -161,6 +162,8 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
     // 在别处登录完成后，课表与校历一起重取。
     ref.listenManual(
         signInEpochProvider, (_, _) => _load(_shown?.timetable.term, true));
+    // 改课表的插件装上、撤掉、改了主意：照存着的原样重画，不联网，也不翻页。
+    ref.listenManual(serviceRevisionProvider(timetableData), (_, _) => unawaited(_replug()));
     // 课表已经画出来时立刻翻过去；还没有的，等课表到了由 [_weekFor] 接着办。
     ref.listenManual(timetableWeekRequestProvider, (_, week) {
       final shown = _shown;
@@ -328,6 +331,15 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
     _heldWeek = null;
     final loaded = _shown;
     if (loaded != null) await _loadNotes(loaded.timetable);
+  }
+
+  Future<void> _replug() async {
+    final shown = _shown;
+    if (shown == null) return;
+    final cached = await widget.source.cachedTimetable(shown.timetable.term);
+    // 这期间换了学期、取到了新的，就不用管了：那一份已经照新的插件改过。
+    if (!mounted || cached == null || !identical(_shown, shown)) return;
+    setState(() => _shown = _Shown(shown.terms, cached.value, shown.fetchedAt));
   }
 
   /// 取这学期的校历备注。

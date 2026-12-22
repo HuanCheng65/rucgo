@@ -55,6 +55,7 @@ import 'smartcard.dart';
 import 'sports.dart';
 import 'term_calendar.dart';
 import 'visitor.dart';
+import 'plugged.dart';
 
 /// 成长空间所在的那个预约大厅，与服务页「成长空间」打开的是同一个。
 const communitySpaceHallId = 3;
@@ -92,7 +93,7 @@ class ProviderAssistantData implements AssistantData {
 
   @override
   Future<List<ScheduleDay>> schedule(DateTime from, DateTime to) =>
-      _container.read(portalRepositoryProvider).schedule(from: from, to: to);
+      _get(scheduleRangeProvider((from: from, to: to)).future);
 
   @override
   Future<Map<String, ({String course, int tint})>> courseTints() => _get(scheduleCoursesProvider.future);
@@ -127,8 +128,8 @@ class ProviderAssistantData implements AssistantData {
   @override
   Future<List<String>> termCourses(Term term) async {
     final TimetableSource source = switch (await studyLevel()) {
-      StudyLevel.undergraduate => _container.read(undergraduateRepositoryProvider),
-      StudyLevel.graduate => _container.read(graduateRepositoryProvider),
+      StudyLevel.undergraduate => _container.read(timetablesProvider(true)),
+      StudyLevel.graduate => _container.read(timetablesProvider(false)),
       final level => throw StateError('当前身份（${level?.name ?? '未知'}）没有课表'),
     };
     final timetable = (await source.timetable(term)).timetable;

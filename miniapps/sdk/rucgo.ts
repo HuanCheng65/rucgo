@@ -1953,7 +1953,10 @@ export function remoteApp(id: string) {
 
 // 包装点、服务的类型由 App（Dart）生成，见 points.ts。
 import type { WrapPoints, Services } from './points.ts';
-export type { Lesson, PromptInput, PromptSection, WrapPoints, Services } from './points.ts';
+export type {
+  Lesson, PromptInput, PromptSection, TimetableData, TimetableCourse, CourseMeeting, ScheduleItem, CardAccountData,
+  TradeItem, DormData, GradeItem, WrapPoints, Services,
+} from './points.ts';
 
 /** wrap 里的原组件：放在哪里，App 原来的样子就画在哪里。 */
 export function Original(props: { flex?: number } = {}): JSX.Element {

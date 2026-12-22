@@ -116,6 +116,10 @@ class MiniAppPlugin extends Plugin {
 
   JsPlugin? _surface;
   StreamSubscription<(String, Map<String, Object?>)>? _changes;
+  StreamSubscription<(String, Map<String, Object?>)>? _keptChanges;
+
+  /// 正在跑几个 after / before。
+  var _calls = 0;
   Map<String, Object?> _pushed = const {};
   Kernel? _kernel;
 
@@ -129,10 +133,29 @@ class MiniAppPlugin extends Plugin {
     for (final (i, h) in hooks.indexed) {
       final codec = codecs[h.name] ?? (throw PolicyError('${app.id} 想改的 ${h.name} 不存在或不对应用开放'));
       codec.registerRemote(scope, h.kind, (args, result) async {
-        return MiniAppHookCalls.call(
-          app.caller,
-          (call) => unawaited(send('hook:$i\n${jsonEncode({'call': call, 'args': args, 'result': result})}')),
-        );
+        _calls++;
+        try {
+          return await MiniAppHookCalls.call(
+            app.caller,
+            // 应用起不来就当场算出错，不用等到超时。
+            (call) => unawaited(
+              send('hook:$i\n${jsonEncode({'call': call, 'args': args, 'result': result})}').then(
+                (_) {},
+                onError: (Object e) => MiniAppHookCalls.answer(app.caller, call, false, e),
+              ),
+            ),
+          );
+        } finally {
+          _calls--;
+        }
+      });
+    }
+    final kept = {for (final h in hooks) if (codecs[h.name]!.kept) codecs[h.name]!.method};
+    if (kept.isNotEmpty) {
+      _keptChanges = CallerStores.changes.stream.listen((e) {
+        // 处理函数自己存东西不算：不然它跑一次就要重算一次，停不下来。
+        if (e.$1 != app.caller || _calls > 0) return;
+        kept.forEach(scope.changed);
       });
     }
     final wraps = this.wraps;
@@ -192,6 +215,7 @@ class MiniAppPlugin extends Plugin {
   @override
   Future<void> dispose() async {
     await _changes?.cancel();
+    await _keptChanges?.cancel();
     await _surface?.dispose();
     _surface = null;
   }
