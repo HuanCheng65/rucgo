@@ -2,7 +2,6 @@
 library;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../agenda/agenda.dart';
@@ -11,9 +10,7 @@ import '../../design/motion_kit.dart';
 import '../../l10n/l10n.dart';
 import '../../state/agenda.dart';
 import '../failure.dart';
-import '../assistant/assistant_settings_page.dart';
 import '../services/features.dart';
-import 'found_todos_sheet.dart';
 
 /// 做 [changes]。[said] 是做完说的一句，带「撤销」；不给就不说。存不下去时说明原因，返回
 /// null。
@@ -46,7 +43,7 @@ Future<AgendaResult> changeAgendaOrThrow(BuildContext context, WidgetRef ref, Li
         label: l10n.todoUndo,
         onPressed: () async {
           try {
-            await change([result.undo]);
+            await change(result.undo);
           } on Object catch (error) {
             messenger.showRucSnackBar(l10n.todoChangeFailed(errorReason(l10n, error)), replace: true);
           }
@@ -57,29 +54,9 @@ Future<AgendaResult> changeAgendaOrThrow(BuildContext context, WidgetRef ref, Li
   return result;
 }
 
-/// 把剪贴板里的文字交给 Remi 整理成待办。从一门课的页面用时给 [course]，读不出是哪门课
-/// 的归到它。
-Future<void> pasteTodos(BuildContext context, WidgetRef ref, {AgendaLink? course}) async {
-  final l10n = L10n.of(context);
-  final messenger = ScaffoldMessenger.of(context);
-  final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text?.trim() ?? '';
-  if (!context.mounted) return;
-  if (text.isEmpty) {
-    messenger.showRucSnackBar(l10n.todoClipboardEmpty, replace: true);
-    return;
-  }
-  FocusManager.instance.primaryFocus?.unfocus();
-  await FoundTodosSheet.open(
-    context,
-    FoundSource.text(text),
-    course: course,
-    onAdd: (changes) => changeAgendaOrThrow(context, ref, changes, said: l10n.todoAddedCount(changes.length)),
-    onSettings: () => AssistantSettingsPage.open(context),
-  );
-}
-
 /// 去 [item] 对应的那个功能。
 Future<void> openAgendaItem(BuildContext context, AgendaItem item) async {
   final feature = features.where((f) => f.id == item.open).firstOrNull;
-  await feature?.open(context);
+  final openItem = feature?.openItem, id = item.openId;
+  await (openItem != null && id != null ? openItem(context, id) : feature?.open(context));
 }

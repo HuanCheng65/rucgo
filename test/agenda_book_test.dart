@@ -41,13 +41,13 @@ void main() {
     expect(two.added, ['personal:1', 'personal:2']);
     final done = _apply(two.book, const [CompleteTodo('personal:1')]);
     final edited = _apply(done.book, [UpdateTodo('personal:2', title: '丙')]).book;
-    final back = _apply(edited, [done.undo]).book;
+    final back = _apply(edited, done.undo).book;
     expect(_todos(back).map((t) => (t.title, t.done)), [('甲', false), ('丙', false)]);
   });
 
   test('撤销添加以后，编号不会再给别人', () {
     final r = _apply(const AgendaBook(), const [AddTodo('甲')]);
-    final next = _apply(_apply(r.book, [r.undo]).book, const [AddTodo('乙')]);
+    final next = _apply(_apply(r.book, r.undo).book, const [AddTodo('乙')]);
     expect(next.book.todos.keys, ['personal:2']);
   });
 
@@ -55,7 +55,7 @@ void main() {
     const add = AddTodo('回信', origin: TodoOrigin(kind: 'mail', id: 'ruc/7'));
     final removed = _apply(_apply(const AgendaBook(), const [add]).book, const [RemoveItem('personal:1')]);
     expect(() => _apply(removed.book, const [add]), _refuses(AgendaProblem.dismissed));
-    expect(_apply(removed.book, [removed.undo]).book.dismissed, isEmpty);
+    expect(_apply(removed.book, removed.undo).book.dismissed, isEmpty);
   });
 
   group('重复日程', () {

@@ -321,7 +321,9 @@ class AgendaResult {
   const AgendaResult({required this.book, required this.undo, required this.added, required this.dropped});
 
   final AgendaBook book;
-  final RestoreItems undo;
+
+  /// 照次序做一遍就退回原样。
+  final List<AgendaChange> undo;
 
   /// 新添加的编号，按修改的次序。
   final List<String> added;
@@ -437,12 +439,14 @@ class _Edit {
         hidden: Set.unmodifiable(hidden),
         dismissed: Set.unmodifiable(dismissed),
       ),
-      undo: RestoreItems(
-        events: before(old.events, events),
-        todos: before(old.todos, todos),
-        hidden: flips(old.hidden, hidden),
-        dismissed: flips(old.dismissed, dismissed),
-      ),
+      undo: [
+        RestoreItems(
+          events: before(old.events, events),
+          todos: before(old.todos, todos),
+          hidden: flips(old.hidden, hidden),
+          dismissed: flips(old.dismissed, dismissed),
+        ),
+      ],
       added: added,
       dropped: dropped,
     );

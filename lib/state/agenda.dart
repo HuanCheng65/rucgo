@@ -11,6 +11,7 @@ import 'dart:developer' show log;
 import 'dart:ui';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
 import '../agenda/agenda.dart';
 import '../agenda/book.dart';
@@ -23,6 +24,7 @@ import 'academic.dart';
 import 'agenda_book.dart';
 import 'booking.dart';
 import 'evaluation.dart';
+import 'handin.dart' show handinTodoSource;
 import 'portal.dart';
 import 'settings.dart';
 
@@ -147,6 +149,52 @@ final agendaAheadProvider = FutureProvider<List<AgendaEvent>>((ref) async {
   ];
 }, name: 'agendaAhead');
 
+/// 本机待办之外的一个来源：学校系统，或 App 里别的模块（作业）。
+///
+/// 加一个来源：在 [todoSourcesProvider] 里登记一行。待办的编号要以「[id]:」开头，对它的
+/// 修改靠这个转回来。
+class TodoSource {
+  const TodoSource({required this.id, required this.todos, this.failed, this.retry, this.settle, this.moveDues});
+
+  /// 见 [AgendaSource]，与它给出的待办的 `source` 相同。
+  final String id;
+
+  /// 全部待办，做完的也在里面。办完就该消失的（评教）直接不给出。
+  final ProviderListenable<AsyncValue<List<AgendaTodo>>> todos;
+
+  /// 取不到时说的话与怎么重试。[failed] 为 null 时不说。
+  final String Function(L10n l10n)? failed;
+  final void Function(ProviderContainer container)? retry;
+
+  /// 标为完成（[done] 为 false 是恢复）。能勾选的（`AgendaCan.complete`）必须有它；做不成就抛。
+  final Future<void> Function(ProviderContainer container, String todo, {required bool done})? settle;
+
+  /// 跟着课走的截止重算过了，存下来：那一刻过去以后要停在最后算出的时刻。
+  final Future<void> Function(ProviderContainer container, Map<String, TodoDue> dues)? moveDues;
+
+  bool owns(String todo) => todo.startsWith('$id:');
+}
+
+final todoSourcesProvider = Provider<List<TodoSource>>(
+  (ref) => [
+    TodoSource(
+      id: AgendaSource.evaluation,
+      todos: _evaluationTodosProvider,
+      failed: (l10n) => l10n.agendaEvaluationFailed,
+      retry: (container) => container.invalidate(evaluationBatchesProvider),
+    ),
+    handinTodoSource,
+  ],
+  name: 'todoSources',
+);
+
+final _evaluationTodosProvider = Provider.autoDispose<AsyncValue<List<AgendaTodo>>>((ref) {
+  final l10n = ref.watch(_l10nProvider);
+  return ref.watch(evaluationReminderProvider).whenData((e) => [
+        if (e != null) evaluationTodo(e.batch, e.pending.length, l10n.agendaEvaluation),
+      ]);
+}, name: 'agendaEvaluation');
+
 /// 全部待办，与各来源的情况。
 class AgendaTodos {
   const AgendaTodos({required this.open, required this.done, required this.sources});
@@ -164,13 +212,15 @@ class AgendaTodos {
 
 final agendaTodosProvider = Provider.autoDispose<AgendaTodos>((ref) {
   final book = ref.watch(agendaBookProvider);
-  final evaluation = ref.watch(evaluationReminderProvider);
-  final l10n = ref.watch(_l10nProvider);
+  final sources = [for (final s in ref.watch(todoSourcesProvider)) (source: s, value: ref.watch(s.todos))];
   final now = DateTime.now();
 
   final stored = book.value ?? const AgendaBook();
   // 没有跟着日程走的截止，就不必为它去取考试、预约。
-  final ahead = followsEvents(stored) ? ref.watch(agendaAheadProvider).value : null;
+  bool follows(AgendaTodo t) => !t.done && t.due?.anchor != null;
+  final ahead = followsEvents(stored) || sources.any((s) => (s.value.value ?? const []).any(follows))
+      ? ref.watch(agendaAheadProvider).value
+      : null;
   final fresh = ahead == null ? stored : refreshDues(stored, ahead, now);
   if (!identical(fresh, stored)) {
     // 存下来是为了那一刻过去以后停在最后算出的时刻。存不下去不影响这次显示。
@@ -183,17 +233,31 @@ final agendaTodosProvider = Provider.autoDispose<AgendaTodos>((ref) {
     });
   }
 
-  final school = [
-    if (evaluation.value case final e?) evaluationTodo(e.batch, e.pending.length, l10n.agendaEvaluation),
-  ];
-  final schoolIds = {for (final t in school) t.id};
+  final others = <AgendaTodo>[];
+  for (final (:source, :value) in sources) {
+    final moved = <String, TodoDue>{};
+    for (final t in value.value ?? const <AgendaTodo>[]) {
+      final due = ahead == null || !follows(t) ? t.due : t.due!.resolved(ahead, now: now);
+      if (due?.at != t.due?.at) moved[t.id] = due!;
+      others.add(identical(due, t.due) ? t : t.withDue(due));
+    }
+    if (source.moveDues case final save? when moved.isNotEmpty) {
+      final container = ref.container;
+      scheduleMicrotask(() {
+        if (!ref.mounted) return;
+        unawaited(save(container, moved).onError((error, stack) =>
+            log('${source.id} 重算的截止没存下来', name: 'agenda', error: error, stackTrace: stack)));
+      });
+    }
+  }
+  final otherIds = {for (final t in others) t.id};
   final own = [for (final t in fresh.todos.values) ...t.items()];
   final open = [
-    for (final t in school)
-      if (!stored.hidden.contains(t.id)) t,
+    for (final t in others)
+      if (!t.done && !stored.hidden.contains(t.id)) t,
     for (final t in own)
-      // 学校系统里有同一件事时以那边为准。
-      if (!t.done && !schoolIds.contains(t.origin?.sameAs)) t,
+      // 别的来源里有同一件事时以那边为准。
+      if (!t.done && !otherIds.contains(t.origin?.sameAs)) t,
   ];
   // 截止相同的保持添加的次序。
   final order = {for (final (i, t) in open.indexed) t.id: i};
@@ -204,8 +268,11 @@ final agendaTodosProvider = Provider.autoDispose<AgendaTodos>((ref) {
   });
   return AgendaTodos(
     open: open,
-    done: [for (final t in own) if (t.done) t]..sort((a, b) => b.doneAt!.compareTo(a.doneAt!)),
-    sources: [_stateOf(AgendaSource.evaluation, evaluation), _stateOf(AgendaSource.personal, book)],
+    done: [for (final t in [...own, ...others]) if (t.done) t]..sort((a, b) => b.doneAt!.compareTo(a.doneAt!)),
+    sources: [
+      for (final (:source, :value) in sources) _stateOf(source.id, value),
+      _stateOf(AgendaSource.personal, book),
+    ],
   );
 }, name: 'agendaTodos');
 
@@ -217,11 +284,54 @@ final _l10nProvider = Provider<L10n>((ref) {
 }, name: 'agendaL10n');
 
 /// 改日程与待办。一组修改全部生效或全部不生效，返回里带着撤销用的 [AgendaResult.undo]。
+///
+/// 完成与恢复别的来源的待办转给那个来源，见 [TodoSource.settle]；其余的改本机存的。
 final agendaChangeProvider = Provider<Future<AgendaResult> Function(List<AgendaChange>)>((ref) => (changes) async {
-      final book = ref.read(agendaBookProvider.notifier);
+      final own = <AgendaChange>[];
+      final sent = <({TodoSource source, String id, bool done})>[];
+      for (final c in changes) {
+        final (String, bool)? settled = switch (c) {
+          CompleteTodo(:final id) => (id, true),
+          ReopenTodo(:final id) => (id, false),
+          _ => null,
+        };
+        final source = settled == null
+            ? null
+            : ref.read(todoSourcesProvider).where((s) => s.settle != null && s.owns(settled.$1)).firstOrNull;
+        source == null ? own.add(c) : sent.add((source: source, id: settled!.$1, done: settled.$2));
+      }
+
+      final controller = ref.read(agendaBookProvider.notifier);
+      final book = await ref.read(agendaBookProvider.future);
       // 只有「每次课前」这样的重复待办要知道后面的日程，别的修改不等它。
-      final needed = (await ref.read(agendaBookProvider.future)).todos.values.any((t) => t.series?.repeat is BeforeEach) ||
-          changes.any((c) => c is AddTodo && c.repeat is BeforeEach);
+      final needed = book.todos.values.any((t) => t.series?.repeat is BeforeEach) ||
+          own.any((c) => c is AddTodo && c.repeat is BeforeEach);
       final ahead = needed ? await ref.read(agendaAheadProvider.future) : const <AgendaEvent>[];
-      return book.change(changes, starts: (to) => startsOf(to, ahead));
+      Future<AgendaResult> change(List<AgendaChange> changes) =>
+          controller.change(changes, starts: (to) => startsOf(to, ahead));
+      final result = own.isEmpty && sent.isNotEmpty
+          ? AgendaResult(book: book, undo: const [], added: const [], dropped: const [])
+          : await change(own);
+
+      final settled = <AgendaChange>[];
+      try {
+        for (final s in sent) {
+          await s.source.settle!(ref.container, s.id, done: s.done);
+          settled.insert(0, s.done ? ReopenTodo(s.id) : CompleteTodo(s.id));
+        }
+      } on Object {
+        // 前面做成的退回去，免得只生效一半。
+        for (final c in settled) {
+          final id = c is ReopenTodo ? c.id : (c as CompleteTodo).id;
+          await sent.firstWhere((s) => s.id == id).source.settle!(ref.container, id, done: c is CompleteTodo);
+        }
+        if (result.undo.isNotEmpty) await change(result.undo);
+        rethrow;
+      }
+      return AgendaResult(
+        book: result.book,
+        undo: [...settled, ...result.undo],
+        added: result.added,
+        dropped: result.dropped,
+      );
     }, name: 'agendaChange');

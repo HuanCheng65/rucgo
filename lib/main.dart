@@ -25,7 +25,7 @@ import 'debug/frame_recorder.dart';
 import 'miniapp/media_picker.dart';
 import 'miniapp/page_opener.dart';
 import 'state/capabilities.dart' show mediaPicker, pageOpener;
-import 'ui/agenda/share_app.dart' show runShareApp;
+import 'ui/intake/share_app.dart' show runShareApp;
 import 'ui/app_restart.dart';
 import 'ui/welcome/app_entry.dart';
 
@@ -117,7 +117,7 @@ Future<void> main() async {
   });
 }
 
-/// 从别的应用分享过来时的入口，由安卓的 ShareActivity 起（见 ui/agenda/share_app.dart）。
+/// 从别的应用分享过来时的入口，由安卓的 ShareActivity 起（见 ui/intake/share_app.dart）。
 @pragma('vm:entry-point')
 Future<void> shareMain() => runShareApp();
 

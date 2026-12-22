@@ -17,6 +17,7 @@ import '../../state/agenda.dart';
 import '../../state/agenda_book.dart';
 import '../../state/evaluation.dart';
 import '../failure.dart';
+import '../intake/intake_actions.dart';
 import 'agenda_actions.dart';
 import 'source_notes.dart';
 import 'todo_row.dart';
@@ -94,7 +95,8 @@ class _TodosPageState extends ConsumerState<TodosPage> {
           enabled: !book.hasError,
           onChanged: () => setState(() {}),
           onAdd: _add,
-          onPaste: () => pasteTodos(context, ref),
+          onPaste: () => intakeClipboard(context),
+          onImages: () => intakeImages(context),
         ),
         children: [
           if (book.hasError)
@@ -169,13 +171,14 @@ class _DoneHeader extends StatelessWidget {
 
 /// 底部的输入条。
 class _AddBar extends StatelessWidget {
-  const _AddBar({required this.controller, required this.enabled, required this.onChanged, required this.onAdd, required this.onPaste});
+  const _AddBar({required this.controller, required this.enabled, required this.onChanged, required this.onAdd, required this.onPaste, required this.onImages});
 
   final TextEditingController controller;
   final bool enabled;
   final VoidCallback onChanged;
   final Future<void> Function() onAdd;
   final Future<void> Function() onPaste;
+  final Future<void> Function() onImages;
 
   @override
   Widget build(BuildContext context) {
@@ -215,12 +218,21 @@ class _AddBar extends StatelessWidget {
                       ),
                       icon: const Icon(Icons.arrow_upward_rounded, size: 22),
                     )
-                  : IconButton(
-                      key: const ValueKey('paste'),
-                      onPressed: enabled ? onPaste : null,
-                      tooltip: l10n.todoPaste,
-                      style: IconButton.styleFrom(fixedSize: const Size(44, 44)),
-                      icon: Icon(Icons.content_paste_rounded, size: 22, color: c.textPrimary),
+                  : Row(
+                      key: const ValueKey('intake'),
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final (icon, label, onTap) in [
+                          (Icons.image_outlined, l10n.intakePhoto, onImages),
+                          (Icons.content_paste_rounded, l10n.todoPaste, onPaste),
+                        ])
+                          IconButton(
+                            onPressed: enabled ? onTap : null,
+                            tooltip: label,
+                            style: IconButton.styleFrom(fixedSize: const Size(44, 44)),
+                            icon: Icon(icon, size: 22, color: c.textPrimary),
+                          ),
+                      ],
                     ),
             ),
           ],

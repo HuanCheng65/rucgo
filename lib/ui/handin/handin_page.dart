@@ -10,7 +10,6 @@ import '../../agenda/agenda.dart';
 import '../../agenda/repeat.dart' show daysBetween;
 import '../../design/components.dart';
 import '../../design/dialogs.dart';
-import '../../design/floating.dart';
 import '../../design/menu.dart';
 import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
@@ -492,6 +491,7 @@ class _HandinFormState extends ConsumerState<_HandinForm> with WidgetsBindingObs
   /// 内容从底部的按钮后面滚过去，渐渐淡没。
   Widget _withBar(BuildContext context, {required Widget page, required Widget bar}) {
     final media = MediaQuery.of(context);
+    final background = context.colors.background;
     return Stack(
       children: [
         Positioned.fill(
@@ -500,7 +500,25 @@ class _HandinFormState extends ConsumerState<_HandinForm> with WidgetsBindingObs
             child: page,
           ),
         ),
-        Positioned(left: 0, right: 0, bottom: 0, height: _barHeight + Gap.xl, child: const RucBottomFade()),
+        // 按钮淡着的时候透得出后面的字，所以按钮这一段底色是实的，只在上沿渐隐。
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: _barHeight + Gap.xl,
+          child: IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [background.withValues(alpha: 0), background],
+                  stops: [0, Gap.xl / (_barHeight + Gap.xl)],
+                ),
+              ),
+            ),
+          ),
+        ),
         Positioned(
           left: 0,
           right: 0,

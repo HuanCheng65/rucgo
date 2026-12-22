@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../agenda/agenda.dart';
 import '../../intake/intake.dart';
 import '../../l10n/l10n.dart';
+import '../../reminders/reminder_plan.dart' show ReminderTarget;
 
 /// 能从原文里认出来的一种东西：怎么认、核对时怎么显示与修改、怎么保存。
 ///
@@ -16,6 +17,9 @@ abstract class IntakeKind {
 
   /// 类别的名字，用户可以把一件改成另一类。
   String label(L10n l10n);
+
+  /// 添加以后点「查看」去哪。
+  ReminderTarget get view;
 
   /// 把模型给的字段读成草稿。缺什么都要交回一份，由 [IntakeDraft.ready] 说还差不差。
   IntakeDraft read(IntakeItem item, IntakeValues values, IntakeContext context);

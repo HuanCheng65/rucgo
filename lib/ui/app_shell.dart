@@ -18,6 +18,7 @@ import '../design/motion.dart';
 import '../l10n/l10n.dart';
 import '../reminders/reminder_plan.dart';
 import 'agenda/todos_page.dart';
+import '../state/handin.dart' show handinBookProvider;
 import '../state/agenda_book.dart';
 import '../state/dependencies.dart';
 import '../state/mcp.dart';
@@ -194,6 +195,9 @@ class _AppShellState extends ConsumerState<AppShell>
           // 自动任务也可能改了待办与日程。读不出时页面上自有说明。
           if (ref.read(agendaBookProvider.exists)) {
             ref.read(agendaBookProvider.notifier).reread().ignore();
+          }
+          if (ref.read(handinBookProvider.exists)) {
+            ref.read(handinBookProvider.notifier).reread().ignore();
           }
         },
         // 切走了：在录的不要了（后台也录不了）；在识别的照常识别。已建立的外部 MCP

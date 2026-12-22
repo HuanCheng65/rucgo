@@ -17,11 +17,10 @@ import '../../l10n/l10n.dart';
 import '../../reminders/reminder_plan.dart';
 import '../../services.dart';
 import '../../state/academic.dart';
-import '../../state/agenda.dart';
 import '../../state/booking.dart';
 import '../../state/portal.dart';
 import '../../state/settings.dart';
-import 'found_todos_sheet.dart';
+import 'intake_sheet.dart';
 
 /// 与 ShareActivity 说话。
 class ShareWindow {
@@ -30,12 +29,12 @@ class ShareWindow {
   static const _channel = MethodChannel('rucgo/share');
 
   /// 分享来的内容；既没有文字也没有图片时为 null。
-  Future<FoundSource?> read() async {
+  Future<IntakeSource?> read() async {
     final got = (await _channel.invokeMapMethod<String, Object?>('read'))!;
     final images = (got['images'] as List?)?.cast<Uint8List>() ?? const [];
-    if (images.isNotEmpty) return FoundSource.images(images);
+    if (images.isNotEmpty) return IntakeSource.images(images);
     final text = (got['text'] as String?)?.trim() ?? '';
-    return text.isEmpty ? null : FoundSource.text(text);
+    return text.isEmpty ? null : IntakeSource.text(text);
   }
 
   /// 打开 App 去 [target]，这个窗口随之关掉。
@@ -119,36 +118,35 @@ class _ShareHomeState extends ConsumerState<_ShareHome> {
   Future<void> _run() async {
     final l10n = L10n.of(context);
     final messenger = ScaffoldMessenger.of(context);
-    final FoundSource? source;
+    final IntakeSource? source;
     try {
       source = await widget.window.read();
     } on PlatformException {
-      if (mounted) await _say(messenger, l10n.todoImageUnreadable);
+      if (mounted) await _say(messenger, l10n.intakeImageUnreadable);
       return;
     }
     if (source == null) return _leave();
     if (!mounted) return;
     var settings = false;
-    final count = await FoundTodosSheet.open(
+    final result = await IntakeSheet.open(
       context,
       source,
-      onAdd: ref.read(agendaChangeProvider),
       onSettings: () => settings = true,
     );
     if (settings) return widget.window.open(const OpenModelSettings());
-    if (count == 0) {
+    if (result.count == 0) {
       // 等面板滑下去再关窗口。
       await Future<void>.delayed(Motion.exit);
       return _leave();
     }
     await _say(
       messenger,
-      l10n.todoAddedCount(count),
+      l10n.intakeAddedCount(result.count),
       action: SnackBarAction(
-        label: l10n.todoView,
+        label: l10n.intakeView,
         onPressed: () {
           _leaving = true;
-          unawaited(widget.window.open(const OpenTodos()));
+          unawaited(widget.window.open(result.kind.view));
         },
       ),
     );

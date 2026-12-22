@@ -25,8 +25,12 @@ import 'format.dart';
       'note': ?todo.note,
       'quote': ?todo.origin?.quote,
       if (todo.repeats) 'repeats': true,
+      // 要交的材料：在待办页点「去提交」，发出后自动消失。
+      if (todo.source == AgendaSource.handin)
+        'to_submit': true
       // 学校系统里的：办完自动消失，这里勾不掉。
-      if (todo.source != AgendaSource.personal) 'from_school': true,
+      else if (todo.source != AgendaSource.personal)
+        'from_school': true,
     },
     item: TodoItem(title: todo.title, due: due, done: todo.done),
   );
@@ -92,7 +96,7 @@ class AgendaChangeTool extends AgentTool {
       '取东西）；到点发生的是日程（组会、讲座、聚餐）。只存在本机，直接生效，卡片上能撤销，不用先问。'
       '用户说「记一下」「加个待办」「下周三交」，或贴来一段通知、群消息让你整理时用；几件事放在一次调用里。'
       '改、完成、删除要先有 td_ 或 ev_ 编号，用 day_overview 查（include 只给 todos 列出全部待办）。'
-      '学校系统里的待办（from_school）办完自动消失，只能 hide；课、考试、预约不在这里改。'
+      '学校系统里的待办（from_school）和要交的材料（to_submit，用户在待办页点「去提交」）办完自动消失，只能 hide；课、考试、预约不在这里改。'
       '用户要的是到点提醒、定时替他办，用 task_create。';
 
   @override
@@ -228,7 +232,7 @@ class AgendaChangeTool extends AgentTool {
         ActionKind.agendaRemove => '删除',
         _ => '修改',
       }}待办与日程（${shown.map((s) => s.title).join('、')}）',
-      undo: () => context.data.changeAgenda([result.undo]),
+      undo: () => context.data.changeAgenda(result.undo),
     );
     final card = ActionResultCard(action);
     final id = context.refs.name('ag', card);
@@ -330,7 +334,11 @@ class _Reader {
     final item = context.refs.get<AgendaItem>(id, '待办或日程');
     if (item.source != AgendaSource.personal) {
       if (action == 'hide' && item.can.contains(AgendaCan.hide)) return HideItem(item.id);
-      throw const ToolArgumentError('这一件来自学校系统，办完自动消失，不能在这里改或标完成；用户不想看到它时用 hide');
+      if (item.can.contains(AgendaCan.complete)) {
+        if (action == 'complete') return CompleteTodo(item.id);
+        if (action == 'reopen') return ReopenTodo(item.id);
+      }
+      throw const ToolArgumentError('这一件来自别的系统或功能，办完自动消失，不能在这里改或标完成；用户不想看到它时用 hide');
     }
     final scope = switch (c.string('scope')) {
       null => null,

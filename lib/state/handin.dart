@@ -5,10 +5,12 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../agenda/agenda.dart';
 import '../agent/mail_draft.dart';
 import '../handin/handin.dart';
 import '../handin/handin_book.dart';
 import '../systems/cache.dart';
+import 'agenda.dart' show TodoSource;
 import 'assistant.dart' show assistantClockProvider;
 import 'mail.dart';
 
@@ -110,6 +112,39 @@ class HandinBookController extends AsyncNotifier<HandinBook> {
 
   Future<void> restore(Handin handin) => _edit((book) => book.put(handin));
 }
+
+/// 没交的在待办页各占一行，交了归到已完成。
+final handinTodoSource = TodoSource(
+  id: AgendaSource.handin,
+  todos: _todosProvider,
+  failed: (l10n) => l10n.handinTodosFailed,
+  retry: (container) => container.invalidate(handinBookProvider),
+  moveDues: (container, dues) async {
+    final book = container.read(handinBookProvider.notifier);
+    for (final MapEntry(:key, :value) in dues.entries) {
+      await book.change(key.substring(AgendaSource.handin.length + 1), (h) => h.copyWith(due: () => value));
+    }
+  },
+);
+
+final _todosProvider = Provider<AsyncValue<List<AgendaTodo>>>(
+  (ref) => ref.watch(handinBookProvider).whenData((book) => [
+        for (final h in book.handins.values)
+          AgendaTodo(
+            id: '${AgendaSource.handin}:${h.id}',
+            title: h.title,
+            source: AgendaSource.handin,
+            about: [?h.course],
+            open: AgendaSource.handin,
+            openId: h.id,
+            can: const {AgendaCan.hide},
+            due: h.due,
+            doneAt: h.records.lastOrNull?.at,
+            origin: h.origin,
+          ),
+      ]),
+  name: 'handinTodos',
+);
 
 /// 按了发送的几封，按 [Handin.id]。离开提交页也照样发完，发出后在这里记一笔。
 final handinSendsProvider = Provider<HandinSends>(HandinSends.new, name: 'handinSends');

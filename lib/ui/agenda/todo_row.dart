@@ -19,9 +19,12 @@ import 'todo_sheet.dart';
 ///
 /// 学校系统来的不能在这里勾，圈的位置放图标，行尾给去办的入口；长按可以隐藏。
 class TodoRow extends ConsumerStatefulWidget {
-  const TodoRow({super.key, required this.todo, this.quiet = false});
+  const TodoRow({super.key, required this.todo, this.quiet = false, this.showCourse = true});
 
   final AgendaTodo todo;
+
+  /// 截止前面写不写是哪门课的；已经在这门课里时不写。
+  final bool showCourse;
 
   /// 勾选以后不出提示条。在面板里用：提示条会被面板挡住，而且那里勾掉的还留在原处，
   /// 再点一下就恢复。
@@ -84,6 +87,9 @@ class _TodoRowState extends ConsumerState<TodoRow> {
     final now = DateTime.now();
     final on = _ticked ?? todo.done;
     final due = todo.done ? null : dueText(l10n, todo.due, now);
+    final course = widget.showCourse && !todo.done
+        ? todo.about.where((l) => l.to.startsWith(courseId(''))).firstOrNull?.title
+        : null;
     final go = todo.done ? null : openText(l10n, todo.open);
     void open() => todo.can.contains(AgendaCan.edit)
         ? unawaited(TodoSheet.open(context, todo))
@@ -98,12 +104,20 @@ class _TodoRowState extends ConsumerState<TodoRow> {
           SizedBox(
             width: TodoTick.width,
             height: TodoTick.height,
-            child: Icon(todo.source == AgendaSource.evaluation ? Icons.rate_review_outlined : Icons.school_outlined,
-                size: 22, color: c.textSecondary),
+            child: Icon(
+              switch (todo.source) {
+                AgendaSource.evaluation => Icons.rate_review_outlined,
+                AgendaSource.handin => Icons.description_outlined,
+                _ => Icons.school_outlined,
+              },
+              size: 22,
+              color: c.textSecondary,
+            ),
           ),
         Expanded(
           child: InkWell(
-            onTap: todo.done ? null : open,
+            // 办完的学校事项没有可看的；交过的作业能看交了什么。
+            onTap: todo.done && todo.source != AgendaSource.handin ? null : open,
             onLongPress: onLongPress,
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: TodoTick.height),
@@ -122,9 +136,15 @@ class _TodoRowState extends ConsumerState<TodoRow> {
                           .copyWith(color: on ? c.textSecondary : c.textPrimary),
                       child: Text(todo.title),
                     ),
-                    if (due != null) ...[
+                    if (course != null || due != null) ...[
                       const SizedBox(height: 2),
-                      Text(due, style: t.rowMeta.copyWith(color: dueColor(c, todo.due, now))),
+                      Text.rich(
+                        TextSpan(children: [
+                          if (course != null) TextSpan(text: due == null ? course : '$course，'),
+                          if (due != null) TextSpan(text: due, style: TextStyle(color: dueColor(c, todo.due, now))),
+                        ]),
+                        style: t.rowMeta.copyWith(color: c.textSecondary),
+                      ),
                     ],
                   ],
                 ),
@@ -134,7 +154,7 @@ class _TodoRowState extends ConsumerState<TodoRow> {
         ),
         if (go != null)
           SizedBox(
-            height: due == null ? TodoTick.height : 64,
+            height: due == null && course == null ? TodoTick.height : 64,
             child: Center(
               child: Padding(
                 padding: const EdgeInsets.only(right: Gap.xs),

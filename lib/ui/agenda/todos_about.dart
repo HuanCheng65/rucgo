@@ -81,7 +81,7 @@ class _TodosAboutState extends ConsumerState<TodosAbout> {
     return RucMenuFocus(child: RucSheetGroup(
       label: l10n.todosTitle,
       children: [
-        for (final todo in rows) TodoRow(key: ValueKey(todo.id), todo: todo, quiet: true),
+        for (final todo in rows) TodoRow(key: ValueKey(todo.id), todo: todo, quiet: true, showCourse: false),
         Row(
           children: [
             SizedBox(
