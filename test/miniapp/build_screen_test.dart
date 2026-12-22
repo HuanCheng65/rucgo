@@ -250,7 +250,7 @@ void main() {
       final installed = UserApps.installed.single;
       // 添加后制作页退下，打开应用本身。
       expect(find.byType(MiniAppScreen), findsOneWidget);
-      expect(find.text('已添加到「我的应用」'), findsOneWidget);
+      expect(find.text('已添加到「服务 › 我的」'), findsOneWidget);
       await _shot(tester, 'build-${brightness.name}-added');
       expect(installed.every, const Duration(minutes: 60));
 

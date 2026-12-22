@@ -380,6 +380,9 @@ class BuildJob extends ChangeNotifier implements WebGate {
         }
         notifyListeners();
       }
+    } on StateError catch (e) {
+      // 自己抛的（如没填 API Key）只显示说明，不带「Bad state:」。
+      error = e.message;
     } on Object catch (e) {
       error = '$e';
     } finally {
