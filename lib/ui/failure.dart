@@ -8,6 +8,7 @@ import '../design/components.dart';
 import '../design/motion_kit.dart';
 import '../l10n/l10n.dart';
 import '../net/http_client.dart';
+import '../state/campus_actions.dart';
 import '../systems/activities/activity.dart';
 import '../systems/booking/booking.dart';
 import '../systems/reserve/reserve.dart';
@@ -91,6 +92,7 @@ String errorReason(L10n l10n, Object error) => switch (error) {
   EvaluationSubmitStopped(:final submitted, :final course, :final cause) =>
     l10n.evaluationSubmitStopped(submitted.length, course.name, errorReason(l10n, cause)),
   EmptyQuestionnaire() => l10n.evaluationNoQuestionnaire,
+  ActionStopped(:final by, :final reason) => l10n.actionStoppedBy(by, reason),
   SystemClosed() && final closed => closedReason(l10n, closed),
   _ => '$error',
 };

@@ -1,8 +1,8 @@
 /// 校园卡挂失与解挂。付款、改密码、绑银行卡不在这里开放。
 library;
 
+import '../../state/campus_actions.dart';
 import '../../state/dependencies.dart';
-import '../../state/smartcard.dart';
 import '../../systems/smartcard/smartcard.dart';
 import '../capability.dart';
 import 'common.dart';
@@ -34,8 +34,8 @@ List<Capability> cardLossCapabilities(CampusData data) {
         }),
         run: (caller, a) async {
           final h = await school(() => expect(lost: cancel));
-          final repo = await school(() => data.read(smartcardRepositoryProvider));
-          await data.change(() => cancel ? repo.cancelLoss(h) : repo.reportLoss(h), stale: [cardHolderProvider]);
+          final actions = await data.read(campusActionsProvider);
+          await data.change(() => cancel ? actions.cancelCardLoss(h) : actions.reportCardLoss(h));
           return null;
         },
       );

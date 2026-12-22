@@ -13,6 +13,7 @@ import '../../workspace/workspace.dart';
 import '../browser/web_devtool.dart';
 import '../engine.dart';
 import 'devtool.dart';
+import '../../plugins/action_services.dart' show miniAppActionNames;
 import '../../plugins/agent_services.dart' show miniAppHookServices;
 import 'outline.dart';
 import 'sandbox.dart';
@@ -179,8 +180,8 @@ class MiniStudio {
   static Future<String> _tryWraps(MiniAppHost host, Map<String, Object?> info, List<String> problems) async {
     final d = info['declared'] as Map<String, Object?>? ?? const {};
     for (final h in (d['hooks'] as List<Object?>? ?? const []).whereType<Map<String, Object?>>()) {
-      if (!miniAppHookServices.contains(h['name'])) {
-        problems.add('没有服务 ${h['name']}，after / before 能用的有：${miniAppHookServices.join('、')}');
+      if (!miniAppHookServices.contains(h['name']) && !miniAppActionNames.contains(h['name'])) {
+        problems.add('没有服务 ${h['name']}，after / before 能用的有：${[...miniAppHookServices, ...miniAppActionNames].join('、')}');
       }
     }
     final points = [...?(d['wraps'] as List<Object?>?)?.whereType<String>()];

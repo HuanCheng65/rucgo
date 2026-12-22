@@ -22,6 +22,7 @@ import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
+import '../../state/campus_actions.dart';
 import '../../systems/hall/form.dart';
 import '../../systems/booking/booking.dart' show UseType;
 import '../../systems/hall/hall.dart';
@@ -38,7 +39,7 @@ part 'hall_fill_sheets.dart';
 /// 卡片上的一步出错：要登录的去登录，其余把学校系统的原话以对话框给出（不可逆操作
 /// 的结果必须读到）。
 Future<void> _report(BuildContext context, WidgetRef ref, Object error, {required String title}) async {
-  if (!context.mounted) return;
+  if (!context.mounted || error is ActionDeclined) return;
   final l10n = L10n.of(context);
   if (error case SessionExpired(:final system)) {
     await signIn(context, ref, system);

@@ -4,6 +4,7 @@ var __app = (() => {
   var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
   var __getOwnPropNames = Object.getOwnPropertyNames;
   var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
   var __export = (target, all) => {
     for (var name in all)
       __defProp(target, name, { get: all[name], enumerable: true });
@@ -17,6 +18,7 @@ var __app = (() => {
     return to;
   };
   var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+  var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
 
   // examples/early/App.tsx
   var App_exports = {};
@@ -662,6 +664,13 @@ var __app = (() => {
     declarations.hooks.push({ kind: "after", name });
     hooks.push((args, result) => fn(result, args));
   }
+  var Stop = class extends Error {
+    constructor(reason, canContinue) {
+      super(reason);
+      __publicField(this, "canContinue");
+      this.canContinue = canContinue;
+    }
+  };
   function runHook(id) {
     const nl = id.indexOf("\n");
     const i = Number(id.slice("hook:".length, nl));
@@ -670,7 +679,7 @@ var __app = (() => {
     });
     Promise.resolve().then(() => hooks[i](args, result)).then(
       (v) => done(true, v),
-      (e) => done(false, String(e?.message ?? e))
+      (e) => done(false, e instanceof Stop ? { stop: e.message, canContinue: e.canContinue } : String(e?.message ?? e))
     );
   }
   rt.onNotificationAction((id) => pendingActions.push({ id, tries: 0 }));

@@ -4,6 +4,7 @@ import 'events/arrivals.dart';
 import 'events/event_log.dart';
 import 'events/event_observer.dart';
 import 'plugins/ui.dart';
+import 'state/campus_actions.dart' show rootNavigatorProvider;
 import 'state/plugins.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -134,6 +135,7 @@ class RucGoApp extends ConsumerWidget {
     final (theme, locale) =
         ref.watch(settingsProvider.select((s) => (s.theme, s.locale)));
     return MaterialApp(
+      navigatorKey: ref.watch(rootNavigatorProvider),
       onGenerateTitle: (context) => L10n.of(context).appTitle,
       localizationsDelegates: L10n.localizationsDelegates,
       supportedLocales: L10n.supportedLocales,

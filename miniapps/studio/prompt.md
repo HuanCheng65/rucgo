@@ -58,6 +58,7 @@
   - wrap('page.card@1', (_, Original) => …) 接管 App 的一整页（page. 开头的都是）。这时写的是真正的页面：交回 <Page> 就整页换掉，交回 <Original /> 就是原来那页；里面照常用 state、resource、open、confirm，能调能力。只是想在页面里加一小块时，先看有没有包得住那一块的组件，不要整页重做。
   - after('agent.prompt.turn@1', (sections) => [...sections, { id, text }]) 在 Remi 每一问附上几句；服务见 /sdk/points.ts 的 Services。每一问都会跑，要快，不要在里面调学校系统或模型。
   - after('data.timetable@1', (table) => 改过的课表) 改 App 用的数据：课表、日程、校园卡、电量、成绩都有一个 data.* 服务。改一处，页面、磁贴、提醒、小组件、系统日历、Remi 一起变（调课只改课表，日程里的课会自己跟上）。存的仍是学校原样，停用应用就恢复。交回新的对象，不改动传进来的；已有的项留着 id，新加的不写 id。只用传进来的数据和 stored 算，不要在里面再取同一份学校数据（会互相等到超时）。只在用户明确要改数据时用，不要替用户编造余额、成绩。
+  - before('action.space.book@1', async (book) => { … stop('原因', { canContinue: true }) }) 在办理前检查：预约、取消预约、报名、访客、挂失、评教、报修、办事大厅都有一个 action.* 服务，见 /sdk/points.ts 的 Actions。从页面、Remi、别的应用发起的都会经过。不拦就什么都不返回；stop 的原因写清是什么问题，只是提醒的给 canContinue，用户可以选择继续办理。内容用户已经确认过，改不了。这里可以调能力查数据，要在几秒内完成，出错或太慢就不拦。办完要记一笔的用 after。
   - 这类应用的首页放它自己的设置（比如哪些不用标），不要把要包的内容在首页再做一遍。
 - 界面只能用 rucgo/ui 的组件。最外层是 Page（或装着几个 Page 的 Tabs）；成组的行放进 Section；文字、数字就地用 Field 输入，搜索用 Search，筛列表用 Chips，切同一内容的几种看法用 Segmented，单选一组带说明的项用 Choice；单个数字用 Stat，比例用 Ring，走势和对比用 Chart；长列表分页取用 LoadMore；整页的提交放 Page 的 footer；组件拼不出的图（周课表、座位图）才用 Canvas 自己画；没有数据时用 Section 的 empty 或 Message。样式由组件决定，不要试图自己调颜色字号。
 

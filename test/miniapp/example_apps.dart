@@ -79,3 +79,14 @@ const cardHomeApp = MiniAppManifest(
   manifestPath: 'test/fixtures/miniapps/cardhome.manifest.json',
   changesApp: true,
 );
+
+/// 预约冲突提醒：约空间前核对日程。试拦办理类操作用。
+const bookGuardApp = MiniAppManifest(
+  id: 'bookguard',
+  name: '预约冲突提醒',
+  icon: Icons.event_busy,
+  scopes: {'store', 'calendar:read'},
+  bundlePath: 'test/fixtures/miniapps/bookguard.js',
+  manifestPath: 'test/fixtures/miniapps/bookguard.manifest.json',
+  changesApp: true,
+);

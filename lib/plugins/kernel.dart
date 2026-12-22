@@ -140,9 +140,15 @@ typedef StreamInterceptor<A, T> = Stream<T> Function(A args, Stream<T> Function(
 
 /// 拦截器拦下了这次调用。[reason] 给用户看。
 class Blocked implements Exception {
-  const Blocked(this.reason);
+  const Blocked(this.reason, {this.by, this.canContinue = false});
 
   final String reason;
+
+  /// 拦下的插件（[Plugin.id]）。办理类操作据此放它过去，见 action_services.dart。
+  final String? by;
+
+  /// 只是提醒：用户看过原因以后可以照样办。
+  final bool canContinue;
 
   @override
   String toString() => 'Blocked($reason)';

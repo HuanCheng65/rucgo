@@ -5,6 +5,7 @@
 library;
 
 import '../../state/booking.dart';
+import '../../state/campus_actions.dart';
 import '../../state/dependencies.dart';
 import '../../systems/booking/booking.dart';
 import '../../systems/booking/booking_site.dart';
@@ -134,8 +135,6 @@ List<Capability> bookingCapabilities(CampusData data) {
     return found.single;
   }
 
-  final stale = [myReservationsProvider, roomsProvider];
-
   return [
     Capability(
       name: 'space.venues.list',
@@ -253,9 +252,9 @@ List<Capability> bookingCapabilities(CampusData data) {
       }),
       run: (caller, a) async {
         final p = await school(() => plan(a));
-        final r = await school(repo);
+        final actions = await data.read(campusActionsProvider);
         await data.change(
-          () => r.book(
+          () => actions.bookRoom(
             room: p.room,
             date: p.date,
             from: p.from,
@@ -264,7 +263,6 @@ List<Capability> bookingCapabilities(CampusData data) {
             participants: p.participants,
             extras: p.extras,
           ),
-          stale: stale,
         );
         return null;
       },
@@ -284,8 +282,8 @@ List<Capability> bookingCapabilities(CampusData data) {
       }),
       run: (caller, a) async {
         final x = await school(() => reservation(a));
-        final r = await school(repo);
-        await data.change(() => r.cancel(x), stale: stale);
+        final actions = await data.read(campusActionsProvider);
+        await data.change(() => actions.cancelReservation(x));
         return null;
       },
     ),

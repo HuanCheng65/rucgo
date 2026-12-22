@@ -1953,10 +1953,10 @@ export function remoteApp(id: string) {
 // ---------------------------------------------------------------- 改 App
 
 // 包装点、服务的类型由 App（Dart）生成，见 points.ts。
-import type { WrapPoints, Services } from './points.ts';
+import type { WrapPoints, Services, Actions } from './points.ts';
 export type {
   Lesson, PromptInput, PromptSection, TimetableData, TimetableCourse, CourseMeeting, ScheduleItem, CardAccountData,
-  TradeItem, DormData, GradeItem, WrapPoints, Services,
+  TradeItem, DormData, GradeItem, SpaceAction, WrapPoints, Services, Actions,
 } from './points.ts';
 
 /** wrap 里的原组件：放在哪里，App 原来的样子就画在哪里。 */
@@ -2071,7 +2071,13 @@ const hooks: ((args: any, result: any) => unknown)[] = [];
 export function after<K extends keyof Services>(
   name: K,
   fn: (result: Services[K][1], args: Services[K][0]) => Services[K][1] | Promise<Services[K][1]>,
-): void {
+): void;
+/** App 办完一件事之后知道一声：fn(结果, 办的什么)。已经办成了，返回什么都不起作用。 */
+export function after<K extends keyof Actions>(
+  name: K,
+  fn: (result: Actions[K][1], args: Actions[K][0]) => void | Promise<void>,
+): void;
+export function after(name: string, fn: (result: any, args: any) => unknown): void {
   declarations.hooks.push({ kind: 'after', name });
   hooks.push((args, result) => fn(result, args));
 }
@@ -2080,9 +2086,35 @@ export function after<K extends keyof Services>(
 export function before<K extends keyof Services>(
   name: K,
   fn: (args: Services[K][0]) => Services[K][0] | Promise<Services[K][0]>,
-): void {
+): void;
+/**
+ * App 办一件事之前先过一遍：fn(要办什么)。不拦就什么都不返回，要拦就 stop(原因)。
+ * 从页面、Remi、别的应用发起的都会经过。内容用户已经确认过，改它不起作用。
+ *
+ *   before('action.space.book@1', async (book) => {
+ *     if (await clash(book)) stop('与「并行计算」时间冲突', { canContinue: true });
+ *   })
+ */
+export function before<K extends keyof Actions>(name: K, fn: (args: Actions[K][0]) => void | Promise<void>): void;
+export function before(name: string, fn: (args: any) => unknown): void {
   declarations.hooks.push({ kind: 'before', name });
   hooks.push((args) => fn(args));
+}
+
+class Stop extends Error {
+  readonly canContinue: boolean;
+
+  constructor(reason: string, canContinue: boolean) {
+    super(reason);
+    this.canContinue = canContinue;
+  }
+}
+
+/**
+ * 在 before 里拦下这件事，reason 给用户看。canContinue 为真时只是提醒，用户可以选择继续办理。
+ */
+export function stop(reason: string, options: { canContinue?: boolean } = {}): never {
+  throw new Stop(reason, options.canContinue ?? false);
 }
 
 /** App 调了这个应用的 after/before：编号是 `hook:第几个`，换行后是 {call, args, result}。 */
@@ -2096,7 +2128,7 @@ function runHook(id: string) {
     .then(() => hooks[i](args, result))
     .then(
       (v) => done(true, v),
-      (e) => done(false, String(e?.message ?? e)),
+      (e) => done(false, e instanceof Stop ? { stop: e.message, canContinue: e.canContinue } : String(e?.message ?? e)),
     );
 }
 

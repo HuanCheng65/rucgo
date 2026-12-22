@@ -34,6 +34,19 @@ String _surfaceShim(Map<String, Object?> snapshot) =>
 })(globalThis);
 ''';
 
+/// 应用在处理函数里调了 SDK 的 `stop`：这件事先别办。只有办理类操作认它，别处当出错。
+class HookStopped implements Exception {
+  const HookStopped(this.reason, {this.canContinue = false});
+
+  final String reason;
+
+  /// 用户看过原因以后可以照样办。
+  final bool canContinue;
+
+  @override
+  String toString() => reason;
+}
+
 /// 把调用交给应用后台那份、等它交回结果（`plugin.return@1`，见 capabilities/general/hooks.dart）。
 abstract final class MiniAppHookCalls {
   static var _next = 0;
@@ -51,6 +64,13 @@ abstract final class MiniAppHookCalls {
     return c.future.timeout(timeout).whenComplete(() => _waiting.remove(id));
   }
 
+  /// 应用停用了：还没交回的都不等了。
+  static void drop(String caller) {
+    for (final e in [..._waiting.entries]) {
+      if (e.value.$1 == caller) answer(caller, e.key, false, '应用已停用');
+    }
+  }
+
   /// 应用交回了第 [id] 次的结果。只认发给它的那次。
   static void answer(String caller, int id, bool ok, Object? value) {
     final w = _waiting[id];
@@ -58,6 +78,8 @@ abstract final class MiniAppHookCalls {
     _waiting.remove(id);
     if (ok) {
       w.$2.complete(value);
+    } else if (value case {'stop': final String reason}) {
+      w.$2.completeError(HookStopped(reason, canContinue: value['canContinue'] == true));
     } else {
       w.$2.completeError(StateError('$value'));
     }
@@ -232,6 +254,7 @@ class MiniAppPlugin extends Plugin {
 
   @override
   Future<void> dispose() async {
+    MiniAppHookCalls.drop(app.caller);
     await _changes?.cancel();
     await _keptChanges?.cancel();
     await _surface?.dispose();

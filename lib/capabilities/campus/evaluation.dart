@@ -4,6 +4,7 @@
 /// 的问卷与答案算出，不用应用的说法。
 library;
 
+import '../../state/campus_actions.dart';
 import '../../state/evaluation.dart';
 import '../../systems/evaluation.dart';
 import '../capability.dart';
@@ -253,13 +254,13 @@ List<Capability> evaluationCapabilities(CampusData data) {
       }),
       run: (caller, a) async {
         final (batch, items) = await school(() => saving(a));
-        final repo = await school(() => source(batch));
+        final actions = await data.read(campusActionsProvider);
         // 一门一门来，不并发：学校对频繁请求会限流。
         return data.change(() async {
           final saved = <EvaluationCourse>[];
           for (final (c, form, answers) in items) {
             try {
-              await school(() => repo.saveEvaluation(batch, c, form, answers));
+              await school(() => actions.saveEvaluation(batch, c, form, answers, refresh: false));
             } on CapabilityError catch (e) {
               if (saved.isEmpty) rethrow;
               throw CapabilityError(e.code, '已保存 ${saved.map(label).join('、')}；「${c.name}」没有保存：${e.message}');
@@ -292,10 +293,10 @@ List<Capability> evaluationCapabilities(CampusData data) {
       }),
       run: (caller, a) async {
         final (batch, picked) = await school(() => submitting(a));
-        final repo = await school(() => source(batch));
+        final actions = await data.read(campusActionsProvider);
         await data.change(() async {
           try {
-            await repo.submitEvaluations(batch, picked);
+            await actions.submitEvaluations(batch, picked);
           } on EvaluationSubmitStopped catch (e) {
             final cause = await school<Object?>(() => Future.error(e.cause)).then((_) => '', onError: (Object x) => x is CapabilityError ? x.message : '$x');
             throw refused([
@@ -303,7 +304,7 @@ List<Capability> evaluationCapabilities(CampusData data) {
               '「${e.course.name}」提交失败：$cause',
             ].join('；'));
           }
-        }, stale: [evaluationRoundProvider(batch)]);
+        });
         return {
           'submitted': [for (final c in picked) '${c.id}'],
         };

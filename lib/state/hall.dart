@@ -11,6 +11,7 @@ import '../systems/hall/form_draft.dart';
 import '../systems/hall/hall.dart';
 import '../systems/hall/hall_repository.dart';
 import '../systems/watch.dart';
+import 'campus_actions.dart';
 import 'dependencies.dart';
 import 'grade_watch.dart';
 import 'snapshots.dart';
@@ -123,10 +124,9 @@ class HallLaunchState extends AsyncNotifier<HallLaunch> {
 
   /// 提交当前这一步。还有下一步时换成下一步，返回 [HallSubmitOutcome.nextStep]。
   Future<HallSubmitOutcome> submit(Map<int, Map<String, Object?>> formData) async {
-    final repo = ref.read(hallRepositoryProvider);
-    final outcome = await repo.submit(state.requireValue, formData);
+    final outcome = await ref.read(campusActionsProvider).submitHall(state.requireValue, formData);
     if (outcome == HallSubmitOutcome.nextStep) {
-      state = AsyncData(await repo.launch(matter, reserveId: target.reserveId));
+      state = AsyncData(await ref.read(hallRepositoryProvider).launch(matter, reserveId: target.reserveId));
     }
     return outcome;
   }
@@ -134,7 +134,7 @@ class HallLaunchState extends AsyncNotifier<HallLaunch> {
   /// 退回上一步：先把这一步存一下（不检查），再取上一步。
   Future<void> back(Map<int, Map<String, Object?>> formData) async {
     final repo = ref.read(hallRepositoryProvider);
-    await repo.submit(state.requireValue, formData, back: true);
+    await ref.read(campusActionsProvider).saveHallStep(state.requireValue, formData);
     state = AsyncData(await repo.launch(matter, back: true, reserveId: target.reserveId));
   }
 }

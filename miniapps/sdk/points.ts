@@ -137,6 +137,22 @@ export interface GradeItem {
   teacher?: string;
 }
 
+/** 约的或取消的是哪一处空间、哪几段时间。 */
+export interface SpaceAction {
+  kind: "room" | "community";
+  /** 房间名，不知道时为空 */
+  place: string;
+  periods: {
+    /** YYYY-MM-DD */
+    date: string;
+    /** HH:mm */
+    start: string;
+    end: string;
+  }[];
+  /** 几人用，含本人 */
+  people?: number;
+}
+
 /** App 里能包住的组件：名字对交给你的数据。名字带版本，数据改了会升版本。 */
 export interface WrapPoints {
   /** 课表周网格上的一块课。地方小，加的东西要放得下。 */
@@ -291,4 +307,78 @@ export interface Services {
   /** 全部成绩。 */
   'data.grades@1': [{
   }, GradeItem[]];
+}
+
+/** 会改学校系统的操作：名字对 [办什么, 办完的结果]。只能看，改了不起作用。 */
+export interface Actions {
+  /** 预约一处空间。kind 是 room 的为图书馆、教室这类房间，community 的为成长空间。next 是 application 的还要交申请表，unfinished 是因为有一条没交表而没约成。 */
+  'action.space.book@1': [SpaceAction, {
+    next: "done" | "application" | "unfinished";
+  }];
+  /** 取消一条空间预约。 */
+  'action.space.cancel@1': [SpaceAction, null];
+  /** 报名活动。 */
+  'action.activity.join@1': [{
+    id: number;
+    name?: string;
+    /** ISO 时间，不带时区 */
+    start?: string;
+    end?: string;
+    location?: string;
+  }, {
+    /** 学校的答复 */
+    message: string;
+  }];
+  /** 取消活动报名。 */
+  'action.activity.leave@1': [{
+    registration: number;
+  }, {
+    /** 学校的答复 */
+    message: string;
+  }];
+  /** 预约访客入校。 */
+  'action.visitor.book@1': [{
+    campus: string;
+    dates: string[];
+    visitors: string[];
+  }, null];
+  /** 取消访客预约，同一次提交的几天、几位一起取消。 */
+  'action.visitor.cancel@1': [{
+    campus: string;
+    date: string;
+    visitor: string;
+  }, null];
+  /** 挂失校园卡。 */
+  'action.card.loss.report@1': [{
+  }, null];
+  /** 解挂校园卡。 */
+  'action.card.loss.cancel@1': [{
+  }, null];
+  /** 保存一门课的评教，提交前可以改。 */
+  'action.evaluation.save@1': [{
+    batch: string;
+    course: string;
+    teacher: string;
+  }, null];
+  /** 提交评教。 */
+  'action.evaluation.submit@1': [{
+    batch: string;
+    courses: string[];
+  }, null];
+  /** 提交报修。 */
+  'action.repair.submit@1': [{
+    kind: "network" | "card" | "billing";
+  }, null];
+  /** 提交办事大厅的申请表，分几步的每一步各一次。 */
+  'action.hall.submit@1': [{
+    matter: string;
+    lastStep: boolean;
+  }, {
+    /** 办完了；false 是进入下一步 */
+    done: boolean;
+  }];
+  /** 撤回办事大厅的申请。 */
+  'action.hall.revoke@1': [{
+    id: number;
+  }, null];
 }

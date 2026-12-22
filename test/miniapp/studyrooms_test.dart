@@ -188,7 +188,7 @@ void main() {
       ...storeCapabilities(CallerStores(() async => dir!)),
       ...notifyCapabilities(notifier),
       ...tileCapabilities(TileStore(() async => dir!)),
-      ...spaceCapabilities(() async => hall),
+      ...spaceCapabilities(() async => hall, book: (room, slots) => hall.book(room.id, slots), cancel: hall.cancel),
     ]);
     final caller = _Caller();
     final actions = StreamController<String>.broadcast();

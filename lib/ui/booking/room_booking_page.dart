@@ -12,6 +12,7 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
 import '../../state/booking.dart';
+import '../../state/campus_actions.dart';
 import '../../state/dependencies.dart';
 import '../../systems/booking/booking.dart';
 import '../../systems/booking/booking_site.dart';
@@ -491,8 +492,7 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
     setState(() => _submitting = true);
     final l10n = L10n.of(context);
 
-    final booking = ref.read(bookingRepositoryProvider);
-    final result = await AsyncValue.guard(() => booking.book(
+    final result = await AsyncValue.guard(() => ref.read(campusActionsProvider).bookRoom(
           room: widget.room,
           date: widget.date,
           from: selection.from,
@@ -509,12 +509,11 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
       case AsyncData():
         // 退回清单并让它重取：这间房刚被自己占掉一段，留在原地会显示一份已经
         // 过时的可约情况。
-        ref
-          ..invalidate(roomsProvider)
-          ..invalidate(myReservationsProvider);
         Navigator.of(context).pop();
         ScaffoldMessenger.of(context)
             .showRucSnackBar(l10n.bookingDone);
+      case AsyncError(error: ActionDeclined()):
+        break;
       case AsyncError(error: SessionExpired(:final system)):
         await signIn(context, ref, system);
       case AsyncError(:final error):

@@ -1,0 +1,7 @@
+{
+  "id": "bookguard",
+  "name": "预约冲突提醒",
+  "icon": "event_busy",
+  "description": "预约空间前核对日程，时间冲突时先提醒",
+  "scopes": ["store", "calendar:read"]
+}

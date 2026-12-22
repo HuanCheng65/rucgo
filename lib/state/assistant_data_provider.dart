@@ -43,6 +43,7 @@ import 'academic.dart';
 import 'activities.dart';
 import 'booking.dart';
 import 'canteen.dart';
+import 'campus_actions.dart';
 import 'dependencies.dart';
 import 'evaluation.dart';
 import 'graduate.dart';
@@ -333,60 +334,31 @@ class ProviderAssistantData implements AssistantData {
     required String useTypeId,
     required List<BookingUser> participants,
     required Map<String, String> extras,
-  }) async {
-    try {
-      await _container.read(bookingRepositoryProvider).book(
-            room: room,
-            date: date,
-            from: from,
-            to: to,
-            useTypeId: useTypeId,
-            participants: participants,
-            extras: extras,
-          );
-    } finally {
-      _bookingsChanged();
-    }
-  }
+  }) =>
+      _container.read(campusActionsProvider).bookRoom(
+        room: room,
+        date: date,
+        from: from,
+        to: to,
+        useTypeId: useTypeId,
+        participants: participants,
+        extras: extras,
+      );
 
   @override
-  Future<void> cancelReservation(Reservation reservation) async {
-    try {
-      await _container.read(bookingRepositoryProvider).cancel(reservation);
-    } finally {
-      _bookingsChanged();
-    }
-  }
+  Future<void> cancelReservation(Reservation reservation) =>
+      _container.read(campusActionsProvider).cancelReservation(reservation);
 
   @override
   Future<ReserveResourceDetail> communityDetail(int resourceId) => _get(reserveResourceProvider(resourceId).future);
 
   @override
-  Future<ReserveBooked> bookCommunity(int resourceId, List<ReserveSlot> slots) async {
-    try {
-      return await _container.read(reserveRepositoryProvider).book(resourceId, slots);
-    } finally {
-      _bookingsChanged();
-    }
-  }
+  Future<ReserveBooked> bookCommunity(int resourceId, List<ReserveSlot> slots) =>
+      _container.read(campusActionsProvider).bookCommunity(resourceId, slots);
 
   @override
-  Future<void> cancelCommunity(ReserveOrder order) async {
-    try {
-      await _container.read(reserveRepositoryProvider).cancel(order);
-    } finally {
-      _bookingsChanged();
-    }
-  }
-
-  /// 下单、取消之后（不论成败：失败也可能已经改了服务端）作废预约记录与可约情况。
-  void _bookingsChanged() {
-    _container
-      ..invalidate(myReservationsProvider)
-      ..invalidate(roomsProvider)
-      ..invalidate(reserveOrdersProvider)
-      ..invalidate(reserveSlotsProvider);
-  }
+  Future<void> cancelCommunity(ReserveOrder order) =>
+      _container.read(campusActionsProvider).cancelCommunity(order);
 
   @override
   Future<HallLaunch> hallLaunch(HallFormMatter matter, {bool back = false, int? reserveId}) =>
@@ -427,13 +399,9 @@ class ProviderAssistantData implements AssistantData {
   @override
   Future<HallSubmitOutcome> hallSubmit(HallLaunch launch, Map<int, Map<String, Object?>> formData,
       {bool back = false}) async {
-    try {
-      return await _container.read(hallRepositoryProvider).submit(launch, formData, back: back);
-    } finally {
-      _container
-        ..invalidate(hallApplicationsProvider)
-        ..invalidate(hallCountsProvider);
-    }
+    final actions = _container.read(campusActionsProvider);
+    if (!back) return actions.submitHall(launch, formData);
+    return actions.saveHallStep(launch, formData);
   }
 
   @override
@@ -450,26 +418,12 @@ class ProviderAssistantData implements AssistantData {
   Future<String?> activityContactPhone() => _container.read(activitiesRepositoryProvider).contactPhone();
 
   @override
-  Future<String> registerActivity(int id) async {
-    try {
-      return await _container.read(activitiesRepositoryProvider).register(id);
-    } finally {
-      _container
-        ..invalidate(activityRegistrationProvider(id))
-        ..invalidate(joinedActivitiesProvider);
-    }
-  }
+  Future<String> registerActivity(int id) =>
+      _container.read(campusActionsProvider).joinActivity(id);
 
   @override
-  Future<String> cancelActivityRegistration(int registrationId) async {
-    try {
-      return await _container.read(activitiesRepositoryProvider).cancel(registrationId);
-    } finally {
-      _container
-        ..invalidate(activityRegistrationProvider)
-        ..invalidate(joinedActivitiesProvider);
-    }
-  }
+  Future<String> cancelActivityRegistration(int registrationId) =>
+      _container.read(campusActionsProvider).leaveActivity(registrationId);
 
   @override
   Future<List<JoinedActivity>> joinedActivities() => _get(joinedActivitiesProvider.future);
@@ -499,45 +453,23 @@ class ProviderAssistantData implements AssistantData {
   Future<List<VisitorBooking>> visitorBookings() => _container.read(visitorRepositoryProvider).bookings();
 
   @override
-  Future<void> submitVisitor(VisitorRequest request) async {
-    try {
-      await _container.read(visitorRepositoryProvider).submit(request);
-    } finally {
-      _container
-        ..invalidate(visitorBookingsProvider)
-        ..invalidate(pastVisitorsProvider);
-    }
-  }
+  Future<void> submitVisitor(VisitorRequest request) =>
+      _container.read(campusActionsProvider).bookVisitor(request);
 
   @override
-  Future<void> cancelVisitor(VisitorBooking booking) async {
-    try {
-      await _container.read(visitorRepositoryProvider).cancel(booking);
-    } finally {
-      _container.invalidate(visitorBookingsProvider);
-    }
-  }
+  Future<void> cancelVisitor(VisitorBooking booking) =>
+      _container.read(campusActionsProvider).cancelVisitor(booking);
 
   @override
   Future<CardHolder> cardHolder() => _container.read(smartcardRepositoryProvider).cardHolder();
 
   @override
-  Future<void> reportCardLoss(CardHolder holder) async {
-    try {
-      await _container.read(smartcardRepositoryProvider).reportLoss(holder);
-    } finally {
-      _container.invalidate(cardHolderProvider);
-    }
-  }
+  Future<void> reportCardLoss(CardHolder holder) =>
+      _container.read(campusActionsProvider).reportCardLoss(holder);
 
   @override
-  Future<void> cancelCardLoss(CardHolder holder) async {
-    try {
-      await _container.read(smartcardRepositoryProvider).cancelLoss(holder);
-    } finally {
-      _container.invalidate(cardHolderProvider);
-    }
-  }
+  Future<void> cancelCardLoss(CardHolder holder) =>
+      _container.read(campusActionsProvider).cancelCardLoss(holder);
 
   @override
   Future<List<EvaluationBatch>> evaluationBatches() => _get(evaluationBatchesProvider.future);
@@ -555,26 +487,16 @@ class ProviderAssistantData implements AssistantData {
 
   @override
   Future<void> saveEvaluation(
-      EvaluationBatch batch, EvaluationCourse course, Questionnaire form, EvaluationAnswers answers) async {
-    try {
-      await _container.read(evaluationSourceProvider(batch.system)).saveEvaluation(batch, course, form, answers);
-    } finally {
-      _container.invalidate(evaluationRoundProvider(batch));
-    }
-  }
+      EvaluationBatch batch, EvaluationCourse course, Questionnaire form, EvaluationAnswers answers) =>
+      _container.read(campusActionsProvider).saveEvaluation(batch, course, form, answers);
 
   @override
   Future<bool> evaluationWindowOpen(EvaluationBatch batch) =>
       _container.read(evaluationSourceProvider(batch.system)).evaluationWindowOpen(batch);
 
   @override
-  Future<void> submitEvaluations(EvaluationBatch batch, List<EvaluationCourse> courses) async {
-    try {
-      await _container.read(evaluationSourceProvider(batch.system)).submitEvaluations(batch, courses);
-    } finally {
-      _container.invalidate(evaluationRoundProvider(batch));
-    }
-  }
+  Future<void> submitEvaluations(EvaluationBatch batch, List<EvaluationCourse> courses) =>
+      _container.read(campusActionsProvider).submitEvaluations(batch, courses);
 
   @override
   Future<RepairForm> repairForm(RepairKind kind) => _get(repairFormProvider(kind).future);
@@ -589,23 +511,11 @@ class ProviderAssistantData implements AssistantData {
   Future<List<RepairTicket>> repairTickets() => _container.read(repairRepositoryProvider).tickets();
 
   @override
-  Future<void> submitRepair(RepairKind kind, Map<String, Object> body) async {
-    try {
-      await _container.read(repairRepositoryProvider).submit(kind, body);
-    } finally {
-      _container.invalidate(repairTicketsProvider);
-    }
-  }
+  Future<void> submitRepair(RepairKind kind, Map<String, Object> body) =>
+      _container.read(campusActionsProvider).submitRepair(kind, body);
 
   @override
-  Future<void> hallRevoke(int instId) async {
-    try {
-      await _container.read(hallRepositoryProvider).revoke(instId);
-    } finally {
-      _container
-        ..invalidate(hallApplicationsProvider)
-        ..invalidate(hallCountsProvider);
-    }
-  }
+  Future<void> hallRevoke(int instId) =>
+      _container.read(campusActionsProvider).revokeHall(instId);
 }
 

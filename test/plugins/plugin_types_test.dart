@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/campus/directory.dart';
 import 'package:rucgo/capabilities/general/schema.dart';
+import 'package:rucgo/plugins/action_services.dart';
 import 'package:rucgo/plugins/agent_services.dart';
 import 'package:rucgo/plugins/plugin_types.dart';
 import 'package:rucgo/plugins/points.dart';
@@ -40,7 +41,8 @@ void main() {
   });
 
   test('交给 JS 的参数、结果合服务的形状；开放的服务都有编码', () {
-    expect(miniAppHookCodecs.keys.toSet(), miniAppHookServices);
+    expect(miniAppHookCodecs.keys.toSet(), {...miniAppHookServices, ...miniAppActionNames});
+    expect(actionServiceCodecs.keys.toSet(), miniAppActionNames);
     final input = PromptInput(
       directory: SiteDirectory(const []),
       now: DateTime(2026, 12, 14, 7),

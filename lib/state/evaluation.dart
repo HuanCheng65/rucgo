@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../systems/portal/identity.dart';
 import '../systems/evaluation.dart';
+import 'campus_actions.dart';
 import 'dependencies.dart';
 import 'identity.dart';
 import 'snapshots.dart';
@@ -157,7 +158,10 @@ Future<BulkSaveResult> saveAllWithDefaults(
       }
       // 在网页上填了一半的留着，只补没答的。
       final defaults = defaultAnswers(form);
-      await repo.saveEvaluation(batch, course, form, draft?.over(defaults) ?? defaults);
+      // 每存一门就重取清单会撞上限流，全部存完再取一次。
+      await ref
+          .read(campusActionsProvider)
+          .saveEvaluation(batch, course, form, draft?.over(defaults) ?? defaults, refresh: false);
       // 之前点进去改过、没保存的，已经被这次保存盖过了。
       ref.read(evaluationDraftsProvider.notifier).drop(EvaluationDrafts.key(batch, course));
       saved.add(course);

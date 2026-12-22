@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderException, ProviderListenable, ProviderOrFamily;
 
 import '../../net/http_client.dart';
+import '../../state/campus_actions.dart';
 import '../../systems/activities/activity.dart' show CampusRefusal;
 import '../../systems/booking/booking.dart' show BookingRejected;
 import '../../systems/evaluation.dart' show EmptyQuestionnaire;
@@ -43,9 +44,9 @@ class CampusData {
     stale.forEach(container.invalidate);
   }
 
-  /// 办一件事，办完让 [stale] 这些数据作废，各页面跟着重取。办失败了也作废：请求可能
-  /// 已经改了学校那边，只是答复没回来。
-  Future<T> change<T>(Future<T> Function() run, {required List<ProviderOrFamily> stale}) => school(() async {
+  /// 办一件事，把失败换成能力层的错误码。经过 CampusActions 的由它让各页面重取；一次办好几件、
+  /// 办完才重取一次的，用 [stale] 列出来。
+  Future<T> change<T>(Future<T> Function() run, {List<ProviderOrFamily> stale = const []}) => school(() async {
         try {
           return await run();
         } on DioException catch (e) {
@@ -104,6 +105,10 @@ Future<T> school<T>(Future<T> Function() run) async {
     throw CapabilityError(CapabilityError.schoolError, e.message ?? '无法连接学校系统');
   } on FormatException catch (e) {
     throw CapabilityError(CapabilityError.schoolError, '学校系统返回的内容无法识别：${e.message}');
+  } on ActionStopped catch (e) {
+    throw CapabilityError(CapabilityError.declined, '$e');
+  } on ActionDeclined catch (e) {
+    throw CapabilityError(CapabilityError.declined, '$e');
   } on StateError catch (e) {
     // 取数层用 StateError 说「这个身份没有这一项」（比如研究生查本科考试）。
     throw CapabilityError(CapabilityError.notAvailable, e.message);

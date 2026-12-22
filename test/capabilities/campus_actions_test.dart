@@ -16,6 +16,7 @@ import 'package:rucgo/capabilities/capability.dart';
 import 'package:rucgo/capabilities/registry.dart';
 import 'package:rucgo/miniapp/builder/app_look.dart';
 import 'package:rucgo/state/booking.dart';
+import 'package:rucgo/state/campus_actions.dart';
 import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/evaluation.dart';
 import 'package:rucgo/state/repair.dart';
@@ -404,7 +405,6 @@ void main() {
   late ProviderContainer container;
   late CapabilityRegistry registry;
   late _Caller caller;
-  var reserveChanged = 0;
 
   const typeId = 'bookingLibrary:1:2';
 
@@ -412,6 +412,7 @@ void main() {
     visitors = _Visitors();
     container = ProviderContainer(retry: (_, _) => null, overrides: [
       bookingRepositoryProvider.overrideWithValue(booking),
+      reserveRepositoryProvider.overrideWithValue(reserve),
       spaceCatalogProvider.overrideWith((ref, _) async => SpaceCatalog(
             campuses: [CampusGroup(name: '中关村校区', venues: [_venue])],
             failures: const {},
@@ -447,9 +448,12 @@ void main() {
       evaluationSourceProvider.overrideWith((ref, _) => evaluation),
     ]);
     final data = CampusData(() async => container);
-    reserveChanged = 0;
     registry = CapabilityRegistry([
-      ...spaceCapabilities(() async => reserve, changed: () async => reserveChanged++),
+      ...spaceCapabilities(
+        () async => reserve,
+        book: (room, slots) => container.read(campusActionsProvider).bookCommunity(room.id, slots, name: room.name),
+        cancel: (order) => container.read(campusActionsProvider).cancelCommunity(order),
+      ),
       ...bookingCapabilities(data),
       ...activityRegistrationCapabilities(data),
       ...visitorCapabilities(data),
@@ -532,7 +536,6 @@ void main() {
 
     await registry.call('spaces.cancel@1', {'id': 1}, caller);
     expect(reserve.cancelled, [1]);
-    expect(reserveChanged, 1);
     await expectLater(registry.call('spaces.cancel@1', {'id': 2}, caller), fails(CapabilityError.schoolError, '已完成'));
   });
 

@@ -11,6 +11,7 @@ library;
 
 import 'dart:convert' show jsonEncode;
 
+import 'action_services.dart';
 import 'agent_services.dart';
 import 'data_services.dart';
 import 'points.dart';
@@ -28,6 +29,7 @@ const pluginNamedTypes = <String, (String, Object?)>{
   'TradeItem': ('一笔校园卡流水。', tradeItemShape),
   'DormData': ('宿舍与剩余电量。', dormShape),
   'GradeItem': ('一门课的成绩。', gradeItemShape),
+  'SpaceAction': ('约的或取消的是哪一处空间、哪几段时间。', spaceActionShape),
 };
 
 /// 把 `{ref: …}` 换成具名类型的形状（拿来按形状查值）。
@@ -113,6 +115,16 @@ String pluginTypings() {
     ..writeln('/** 能在前后插一手的 App 服务：名字对 [参数, 结果]。 */')
     ..writeln('export interface Services {');
   for (final s in openServices) {
+    b
+      ..writeln('  /** ${s.describe} */')
+      ..writeln("  '${s.name}': [${_ts(s.args, '  ')}, ${_ts(s.result, '  ')}];");
+  }
+  b
+    ..writeln('}')
+    ..writeln()
+    ..writeln('/** 会改学校系统的操作：名字对 [办什么, 办完的结果]。只能看，改了不起作用。 */')
+    ..writeln('export interface Actions {');
+  for (final s in openActions) {
     b
       ..writeln('  /** ${s.describe} */')
       ..writeln("  '${s.name}': [${_ts(s.args, '  ')}, ${_ts(s.result, '  ')}];");

@@ -15,6 +15,7 @@ import '../miniapp/apps.dart';
 import '../miniapp/hosts.dart';
 import '../miniapp/user_apps.dart';
 import '../capabilities/general/store.dart';
+import '../plugins/action_services.dart';
 import '../plugins/agent_services.dart';
 import '../plugins/data_services.dart';
 import '../plugins/miniapp_plugin.dart';
@@ -37,6 +38,7 @@ final pluginKernelProvider = Provider<Kernel>((ref) {
   unawaited(kernel.install(ref.read(basePromptPluginProvider)));
   unawaited(kernel.install(BuiltinEntriesPlugin()));
   unawaited(kernel.install(SchoolDataPlugin()));
+  unawaited(kernel.install(SchoolActionsPlugin()));
   // 装着的迷你应用：磁贴与服务页入口当场换好，同一帧里就找得到。
   final entries = _AppEntries(kernel);
   UserApps.changes.addListener(entries.sync);
@@ -103,6 +105,7 @@ final miniAppHookCodecs = <String, JsHookCodec>{
   agentPromptSession.name: agentPromptSessionJs,
   agentPromptTurn.name: agentPromptTurnJs,
   ...dataServiceCodecs,
+  ...actionServiceCodecs,
 };
 
 /// 每个迷你应用往入口列表里加自己的一份。先后照 [allMiniApps]，有一个变了就全部重装。

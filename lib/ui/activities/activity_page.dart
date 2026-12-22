@@ -11,6 +11,7 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
 import '../../state/activities.dart';
+import '../../state/campus_actions.dart';
 import '../../state/dependencies.dart';
 import '../../systems/activities/activity.dart';
 import '../../systems/hall/guide.dart';
@@ -75,6 +76,8 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
       case AsyncData(:final value):
         if (value.isNotEmpty) messenger.showRucSnackBar(value);
         await _refreshed();
+      case AsyncError(error: ActionDeclined()):
+        break;
       case AsyncError(error: SessionExpired(:final system)):
         setState(() => _busy = false);
         await signIn(context, ref, system);
@@ -120,7 +123,7 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
         if (!await _confirm(label, l10n.activityRegisterBody(number), label, dismiss: l10n.actionCancel)) {
           return;
         }
-        await _run(() => ref.read(activitiesRepositoryProvider).register(detail.id), l10n.activityRegisterFailed);
+        await _run(() => ref.read(campusActionsProvider).joinActivity(detail.id, detail: detail), l10n.activityRegisterFailed);
       case AsyncError(error: SessionExpired(:final system)):
         await signIn(context, ref, system);
       case AsyncError(:final error):
@@ -137,7 +140,7 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
         dismiss: l10n.activityKeep, destructive: true)) {
       return;
     }
-    await _run(() => ref.read(activitiesRepositoryProvider).cancel(registrationId), l10n.activityCancelFailed);
+    await _run(() => ref.read(campusActionsProvider).leaveActivity(registrationId), l10n.activityCancelFailed);
   }
 
   Widget _button(ActivityDetail detail, RegistrationState state) {

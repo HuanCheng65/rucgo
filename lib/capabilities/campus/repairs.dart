@@ -3,6 +3,7 @@ library;
 
 import 'dart:io';
 
+import '../../state/campus_actions.dart';
 import '../../state/repair.dart';
 import '../../systems/repair/repair.dart';
 import '../capability.dart';
@@ -139,6 +140,7 @@ List<Capability> repairCapabilities(CampusData data, Future<File?> Function(Stri
           }
           return (setup, await data.read(repairRepositoryProvider), files, text);
         });
+        final actions = await data.read(campusActionsProvider);
         await data.change(() async {
           final photos = <String, List<RepairPhoto>>{};
           for (final MapEntry(:key, :value) in files.entries) {
@@ -147,7 +149,7 @@ List<Capability> repairCapabilities(CampusData data, Future<File?> Function(Stri
               (photos[key] ??= []).add(RepairPhoto(path: f.path, stored: stored));
             }
           }
-          await repo.submit(
+          await actions.submitRepair(
             kind,
             startBody(
               form: setup.form,
@@ -156,7 +158,7 @@ List<Capability> repairCapabilities(CampusData data, Future<File?> Function(Stri
               route: setup.route,
             ),
           );
-        }, stale: [repairTicketsProvider]);
+        });
         return null;
       },
     ),

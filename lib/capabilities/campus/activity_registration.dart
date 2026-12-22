@@ -1,7 +1,7 @@
 /// 活动报名与取消。能不能报、按钮叫什么都以学校此刻给的为准。
 library;
 
-import '../../state/activities.dart';
+import '../../state/campus_actions.dart';
 import '../../state/dependencies.dart';
 import '../../systems/activities/activity.dart';
 import '../capability.dart';
@@ -84,12 +84,9 @@ List<Capability> activityRegistrationCapabilities(CampusData data) {
       },
       run: (caller, a) async {
         final id = idOf(a);
-        await school(() => joining(id));
-        final repo = await school(() => data.read(activitiesRepositoryProvider));
-        final message = await data.change(
-          () => repo.register(id),
-          stale: [activityRegistrationProvider(id), joinedActivitiesProvider, upcomingActivitiesProvider],
-        );
+        final (detail, _, _) = await school(() => joining(id));
+        final actions = await data.read(campusActionsProvider);
+        final message = await data.change(() => actions.joinActivity(id, detail: detail));
         return {'message': message.trim()};
       },
     ),
@@ -111,11 +108,8 @@ List<Capability> activityRegistrationCapabilities(CampusData data) {
       run: (caller, a) async {
         final id = idOf(a);
         final (_, registration) = await school(() => leaving(id));
-        final repo = await school(() => data.read(activitiesRepositoryProvider));
-        final message = await data.change(
-          () => repo.cancel(registration),
-          stale: [activityRegistrationProvider(id), joinedActivitiesProvider, upcomingActivitiesProvider],
-        );
+        final actions = await data.read(campusActionsProvider);
+        final message = await data.change(() => actions.leaveActivity(registration));
         return {'message': message.trim()};
       },
     ),

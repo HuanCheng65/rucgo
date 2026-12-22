@@ -3,6 +3,7 @@
 /// 往期访客的手机号、证件号不交给应用：只给姓名和末四位，预约时用编号指代，由这里填上。
 library;
 
+import '../../state/campus_actions.dart';
 import '../../state/visitor.dart';
 import '../../systems/visitor/visitor.dart';
 import '../capability.dart';
@@ -195,17 +196,18 @@ List<Capability> visitorCapabilities(CampusData data) {
       run: (caller, a) async {
         final r = await school(() => request(a));
         final repo = await school(() => data.read(visitorRepositoryProvider));
+        final actions = await data.read(campusActionsProvider);
         final before = {for (final b in await school(repo.bookings)) b.orderId};
         final message = await data.change(() async {
           try {
-            await repo.submit(r);
+            await actions.bookVisitor(r);
             return null;
           } on VisitorFailure catch (e) {
             // 有几条没约上、其余约上了：约上的照实报，原因一并带回。
             if (e.code != 'partial') rethrow;
             return e.message;
           }
-        }, stale: [visitorBookingsProvider, pastVisitorsProvider]);
+        });
         final List<VisitorBooking> added;
         try {
           added = [for (final b in await school(repo.bookings)) if (!before.contains(b.orderId)) b];
@@ -238,8 +240,8 @@ List<Capability> visitorCapabilities(CampusData data) {
       }),
       run: (caller, a) async {
         final all = await school(() => batch(a));
-        final repo = await school(() => data.read(visitorRepositoryProvider));
-        await data.change(() => repo.cancel(all.first), stale: [visitorBookingsProvider]);
+        final actions = await data.read(campusActionsProvider);
+        await data.change(() => actions.cancelVisitor(all.first));
         return null;
       },
     ),

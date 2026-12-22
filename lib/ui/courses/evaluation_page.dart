@@ -10,6 +10,7 @@ import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
+import '../../state/campus_actions.dart';
 import '../../state/evaluation.dart';
 import '../../state/graduate.dart';
 import '../../systems/evaluation.dart';
@@ -264,12 +265,10 @@ class _EvaluationPageState extends ConsumerState<EvaluationPage> {
     );
     if (!ok || !mounted) return;
     setState(() => _submitting = true);
-    final result = await AsyncValue.guard(() => repo.submitEvaluations(batch, courses));
+    final result = await AsyncValue.guard(() => ref.read(campusActionsProvider).submitEvaluations(batch, courses));
     if (!mounted) return;
     setState(() => _submitting = false);
-    ref
-      ..invalidate(evaluationRoundProvider(batch))
-      ..invalidate(undergradTranscriptProvider);
+    ref.invalidate(undergradTranscriptProvider);
     if (result case AsyncError(:final error)) return _failed(l10n, error);
     _selected.clear();
     ScaffoldMessenger.of(context).showRucSnackBar(l10n.evaluationSubmitted(courses.length), replace: true);
@@ -277,6 +276,7 @@ class _EvaluationPageState extends ConsumerState<EvaluationPage> {
 
   Future<void> _failed(L10n l10n, Object error) async {
     final cause = error is EvaluationSubmitStopped ? error.cause : error;
+    if (cause is ActionDeclined) return;
     if (cause is SessionExpired) {
       await signIn(context, ref, cause.system);
       return;

@@ -9,6 +9,7 @@ import 'package:dio/dio.dart';
 import '../mail/mail_desk.dart';
 import '../net/http_client.dart';
 import '../plugins/kernel.dart' show Blocked, Kernel;
+import '../state/campus_actions.dart' show ActionStopped, withoutActionPrompt;
 import '../systems/finance/finance_repository.dart';
 import '../systems/booking/booking.dart';
 import '../systems/reserve/reserve.dart';
@@ -448,6 +449,7 @@ String describeFailure(Object error) => switch (error) {
       DioException(:final requestOptions) when isOffline(error) =>
         '连不上 ${requestOptions.uri.host}（${connectFailure(error)}）。可能这个系统只在校园网里开放，也可能用户的网络断了。'
             '请用户检查网络后重试；同一次里别的系统取得到时，问题在这个系统。',
+      ActionStopped(:final by, :final reason) => '没有办理：用户装的应用「$by」拦下了，原因是：$reason。把原因告诉用户，不要再试。',
       _ => '出错了：$error',
     };
 
@@ -737,6 +739,21 @@ class ToolBox implements ToolHost {
     }
   }
 
+  /// 做成待确认卡片。[note] 写给模型：为什么没有直接办。
+  static ToolRun _asCard(WriteStep step, String? note, {AuthNote? auth, bool halt = false}) {
+    final card = step.card(PendingConfirm(intent: step.intent, scope: step.scope));
+    final output = note == null
+        ? card
+        : ToolOutput(
+            data: {...(card.data as Map<String, Object?>), 'authorization': note},
+            counts: card.counts,
+            missing: card.missing,
+            cards: card.cards,
+            items: card.items,
+          );
+    return ToolRun(content: encodeToolResult(output.data), output: output, auth: auth, halt: halt);
+  }
+
   Future<ToolRun> _write(WriteTool tool, ToolArgs args, Future<void>? cancelled) async {
     final authorizer = this.authorizer ?? (throw StateError('${tool.name} 是写操作，ToolBox 没有授权关'));
     var stopped = false;
@@ -775,11 +792,18 @@ class ToolBox implements ToolHost {
     }
     switch (verdict) {
       case Allowed():
-        final output = await step.execute();
+        final ToolOutput output;
+        try {
+          // 用户不一定正看着：应用拦下来问要不要继续的，做成卡片等用户按，不弹框。
+          output = await withoutActionPrompt(step.execute);
+        } on ActionStopped catch (stopped) {
+          if (!stopped.canContinue) return _failed(describeFailure(stopped));
+          return _asCard(step, '用户装的应用「${stopped.by}」提醒：${stopped.reason}。这一步没有办理，已转为待确认卡片，由用户决定要不要照样办。'
+              '在回答里说明这个原因。');
+        }
         authorizer.executed(step.intent);
         return ToolRun(content: encodeToolResult(output.data), output: output);
       case ToCard(:final reason, :final detail):
-        final card = step.card(PendingConfirm(intent: step.intent, scope: step.scope));
         final note = batched
             ? '一段代码里直接办理的已有 $codeWriteLimit 步，这一步已转为待确认卡片，由用户决定。'
             : switch (reason) {
@@ -791,18 +815,9 @@ class ToolBox implements ToolHost {
                     '在回答里说明哪里变了。',
                 CardReason.mode || CardReason.needsUser => null,
               };
-        final output = note == null
-            ? card
-            : ToolOutput(
-                data: {...(card.data as Map<String, Object?>), 'authorization': note},
-                counts: card.counts,
-                missing: card.missing,
-                cards: card.cards,
-                items: card.items,
-              );
-        return ToolRun(
-          content: encodeToolResult(output.data),
-          output: output,
+        return _asCard(
+          step,
+          note,
           auth: switch (reason) {
             CardReason.checkFailed => AuthNote(AuthNoteKind.checkFailed, detail: detail),
             CardReason.limit => AuthNote(AuthNoteKind.limit, detail: detail),
