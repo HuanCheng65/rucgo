@@ -1,0 +1,7 @@
+{
+  "id": "layout",
+  "name": "排版",
+  "icon": "info",
+  "description": "渲染器排版的回归样例：页面上、卡片里、积木里的各组件",
+  "scopes": []
+}

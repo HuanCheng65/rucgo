@@ -1,0 +1,763 @@
+/// 一次制作：对话、步骤、待办、预览与「添加/更新」。和制作页分开，离开页面也接着做，Remi
+/// 里的应用卡看的也是它。
+library;
+
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../agent/agent_session.dart' show AgentSession;
+import '../../agent/authorization.dart' hide Consequence;
+import '../../agent/chat.dart' show ChatMessage;
+import '../../agent/authorization.dart' as authz show Consequence;
+import '../../agent/intent_check.dart';
+import '../../agent/llm_client.dart' show LlmConfig;
+import '../../agent/tasks/task_log.dart';
+import '../../agent/tool.dart' show ToolArgumentError, ToolUnavailable;
+import '../../agent/tools/build_app.dart' show AppBuildStarter;
+import '../../capabilities/capability.dart';
+import '../../capabilities/registry.dart';
+import '../../state/assistant.dart';
+import '../../state/authorization.dart' show ProviderAuthStore, authLogProvider;
+import '../../state/capabilities.dart';
+import '../../background/worker.dart' show scheduleMiniAppTimer;
+import '../apps.dart';
+import '../engine.dart';
+import '../exports.dart' show miniAppExports;
+import '../browser/web_devtool.dart';
+import '../studio/devtool.dart';
+import '../studio/project.dart';
+import '../studio/sandbox.dart';
+import '../user_apps.dart';
+import 'builder.dart';
+import 'session.dart';
+import 'tools.dart';
+
+/// 对话里的一项。
+sealed class BuildItem {}
+
+/// 这次调用是不是浏览器命令（bash 跑 rucgo web …）。
+bool isWebCommand(String tool, Map<String, Object?> args) =>
+    tool == BuildTools.bashName && (args['command'] as String? ?? '').trimLeft().startsWith('rucgo web');
+
+/// 用户说的话。
+class BuildSaid extends BuildItem {
+  BuildSaid(this.text, [this.pictures = const []]);
+  final String text;
+
+  /// 附的图（data URL）。
+  final List<String> pictures;
+}
+
+/// 模型说的话（流式写进来）。
+class BuildReply extends BuildItem {
+  final text = StringBuffer();
+}
+
+/// 一次工具调用。
+class BuildStep extends BuildItem {
+  BuildStep(this.id, this.tool, this.title, {this.web = false});
+  final String id;
+  final String tool;
+  final String title;
+  BuildToolResult? result;
+
+  /// 是浏览器命令（rucgo web）。
+  final bool web;
+
+  bool get isCheck => title == '检查并试画首页';
+}
+
+/// 一行说明：交付了第几版、出错、停了。
+class BuildNote extends BuildItem {
+  BuildNote(this.text, {this.error = false, this.retry = false});
+  final String text;
+  final bool error;
+
+  /// 「连接中断，几秒后重试」：重发后有了新内容就拿掉。
+  final bool retry;
+}
+
+/// 交付了一版：对话里一张版本卡，点了在预览里看那一版。
+class BuildVersion extends BuildItem {
+  BuildVersion(this.number, this.note);
+  final int number;
+  final String note;
+}
+
+/// 对话里一项存下来的样子（见 [BuildRoundEntry]）。连接中断的提示、空的回话不存。
+Map<String, Object?>? buildItemToJson(BuildItem item) => switch (item) {
+  BuildSaid(:final text, :final pictures) => {'t': 'said', 'text': text, if (pictures.isNotEmpty) 'pictures': pictures},
+  BuildReply(:final text) => text.isEmpty ? null : {'t': 'reply', 'text': '$text'},
+  BuildStep(:final id, :final tool, :final title, :final web, :final result) => {
+    't': 'step',
+    'id': id,
+    'tool': tool,
+    'title': title,
+    if (web) 'web': true,
+    if (result != null) 'result': {'text': _cut(result.text), 'ok': result.ok},
+  },
+  BuildNote(:final retry) when retry => null,
+  BuildNote(:final text, :final error) => {'t': 'note', 'text': text, if (error) 'error': true},
+  BuildVersion(:final number, :final note) => {'t': 'version', 'n': number, 'note': note},
+};
+
+BuildItem? buildItemFromJson(Map<String, dynamic> j) => switch (j['t']) {
+  'said' => BuildSaid(j['text'] as String, (j['pictures'] as List? ?? const []).cast<String>()),
+  'reply' => BuildReply()..text.write(j['text'] as String),
+  'step' => BuildStep(j['id'] as String, j['tool'] as String, j['title'] as String, web: j['web'] == true)
+    ..result = switch (j['result']) {
+      final Map<String, dynamic> r => BuildToolResult(r['text'] as String, ok: r['ok'] as bool),
+      _ => null,
+    },
+  'note' => BuildNote(j['text'] as String, error: j['error'] == true),
+  'version' => BuildVersion(j['n'] as int, j['note'] as String),
+  _ => null,
+};
+
+/// 存下的步骤输出最长多少字：网页源码一类的很长，界面上看个开头就够。
+const _keptOutput = 20000;
+
+String _cut(String text) => text.length <= _keptOutput ? text : '${text.substring(0, _keptOutput)}\n……（后面没存）';
+
+/// 制作到哪了：Remi 的应用卡、制作页顶上的按钮看它。
+enum BuildPhase {
+  /// 模型在做。
+  working,
+
+  /// 模型问了用户，等回答。
+  asking,
+
+  /// 停下了，没有交付过（出错、用户停了、只说了话）。
+  idle,
+
+  /// 交付了还没添加（或改了还没更新）。
+  ready,
+
+  /// 已添加，且没有没更新的改动。
+  installed,
+}
+
+/// 网页上一步等用户确认：核对没通过以后模型原样再要、核对没完成、或办理方式要求确认。
+class WebConfirm {
+  WebConfirm(this.action);
+
+  /// 点什么、在哪、表单里填了什么。
+  final WebAction action;
+  final _answer = Completer<bool>();
+
+  void answer(bool yes) {
+    if (!_answer.isCompleted) _answer.complete(yes);
+  }
+}
+
+class BuildJob extends ChangeNotifier implements WebGate {
+  BuildJob._(this._jobs, this.projectName, this.project, {this.hint}) {
+    // 浏览器开关、换页：对话里的网页卡片跟着变。
+    web
+      ..addListener(notifyListeners)
+      ..gate = this;
+    // 预览里的 fetch：GET 照草稿的 app.json 真的发，别的方法核对过才发，其余用浏览器录下的
+    // 回应（试跑那边在 MiniStudio.web 接上）。
+    sandbox
+      ..replay = web.replay
+      ..declared = (() => appScopes(files['app.json']));
+  }
+
+  final BuildJobs _jobs;
+
+  /// 项目目录名，也是这次制作的编号。
+  final String projectName;
+  final AppProject project;
+
+  /// Remi 起的名字，app.json 写好以前显示它。
+  final String? hint;
+
+  final items = <BuildItem>[];
+  List<BuildTodo> todos = const [];
+  BuildAsked? asked;
+  String? error;
+
+  /// 最近交付的版本号；没有交付过为空。
+  int? delivered;
+
+  /// 预览：编译好的代码，换一份时 [previewSerial] 加一（预览重新挂载）。
+  String? previewBundle;
+  int previewSerial = 0;
+
+  /// 草稿的文件（看源码用），预览换了时跟着换。
+  Map<String, String> files = const {};
+
+  /// 预览里看的是第几版；为空是最新的草稿。
+  int? previewing;
+
+  /// 交付过的各版，旧的在前。
+  List<AppVersion> versions = const [];
+
+  AppBuilder? _builder;
+  Future<AppBuilder>? _opening;
+
+  /// 存下的对话里给模型的消息（打开项目时读出，开模型会话时接上）。
+  List<ChatMessage> _restored = const [];
+
+  /// 存下的对话里用户说过的话：授权关建起来时补进核对记录。
+  final _said = <({String text, DateTime at})>[];
+  Completer<void>? _stop;
+  late final sandbox = StudioSandbox(_jobs.registry, appId: installed?.id ?? 'draft');
+
+  /// 模型看网页用的浏览器（rucgo web）：第一次用时开，这一轮做完就关，问用户的时候留着。
+  final web = WebDevtool();
+
+  /// 预览里跑着的应用：制作页显示它，模型用 rucgo ui、tap 等操作它，是同一个。
+  late final preview = MiniPreview(
+    sandbox: sandbox,
+    runtime: () => rootBundle.loadString('assets/miniapp/runtime.js'),
+    uiProps: () => rootBundle.loadString('assets/miniapp/ui-props.json'),
+  );
+
+  bool get running => _stop != null;
+
+  /// 这次制作的授权关：核对记录只收用户在制作页说的话。第一次说话时建。
+  Authorizer? _auth;
+
+  /// 网页上等用户确认的那一步；没有为空。
+  WebConfirm? confirming;
+
+  @override
+  Future<String?> allow(WebAction action) async {
+    final auth = _auth ??= await _jobs.authorizer?.call();
+    if (auth == null) return null;
+    final verdict = await auth.decide(
+      tool: 'web',
+      consequence: authz.Consequence.irreversible,
+      step: WriteStep(intent: action.intent, execute: _never, card: _never),
+    );
+    switch (verdict) {
+      case Allowed():
+        return null;
+      case Refused():
+        return '这一步不做。';
+      case Denied(:final reason, :final fix):
+        return '没做：核对认为用户的话没有授权这一步（$reason）。'
+            '${fix == null ? '' : '改法：$fix。'}'
+            '只为弄清系统怎么用的话，换一个不改东西的办法（看页面、看请求）；确实要真的办这件事，先用 ask 问用户。';
+      case ToCard():
+        final c = confirming = WebConfirm(action);
+        notifyListeners();
+        // 用户按了停止：当作不允许。
+        final yes = await Future.any([c._answer.future, ?_stop?.future.then((_) => false)]);
+        if (identical(confirming, c)) confirming = null;
+        notifyListeners();
+        return yes ? null : '没做：用户没有允许这一步。不要换个办法再做同样的事；需要的话用 ask 问用户。';
+    }
+  }
+
+  @override
+  void done(WebAction action) => _auth?.executed(action.intent);
+
+  static Never _never([Object? _]) => throw StateError('网页上的一步由浏览器命令自己做');
+
+  /// 已经装上的那个应用（改已有应用，或这次做的已经添加过）。
+  MiniAppManifest? get installed => UserApps.byProject(projectName);
+
+  Map<String, Object?> get appJson => switch (files['app.json']) {
+    final String text => _json(text),
+    null => const {},
+  };
+
+  String get name => switch (appJson['name']) {
+    final String n when n.trim().isNotEmpty => n.trim(),
+    _ => installed?.name ?? hint ?? '新应用',
+  };
+
+  String? get iconName => appJson['icon'] as String? ?? installed?.iconName;
+
+  /// 有交付过、还没装上的改动。
+  bool _pending = false;
+
+  BuildPhase get phase {
+    if (running) return BuildPhase.working;
+    if (asked != null) return BuildPhase.asking;
+    if (_pending) return BuildPhase.ready;
+    if (installed != null) return BuildPhase.installed;
+    return BuildPhase.idle;
+  }
+
+  /// 应用跑起来出错了（预览里或装好以后）：把报错交给模型修。
+  Future<void> fix(String error) => send('应用运行时出错：\n$error\n\n请找出原因并修复。');
+
+  /// 第一次说话前项目里有没有文件（新应用还是改已有的）。
+  bool _first = true;
+
+  Future<AppBuilder> _ensure() => _opening ??= () async {
+    final b = await _jobs.openBuilder(project, installed?.id ?? 'draft');
+    if (_restored.isNotEmpty) b.session.restore(_restored, todos: todos);
+    _restored = const [];
+    b.workspace.studio.devtool = MiniDevtool(preview, open: _openDraft, gate: this);
+    b.workspace.studio.web = web;
+    _builder = b;
+    return b;
+  }();
+
+  /// 用户说一句话（或回答问题）。跑到模型停下为止。
+  Future<void> send(String text, {List<String> pictures = const []}) async {
+    text = text.trim();
+    if ((text.isEmpty && pictures.isEmpty) || running) return;
+    if (text.isEmpty) text = '看图。';
+    final roundAt = DateTime.now();
+    _savedItems = items.length;
+    items.add(BuildSaid(text, pictures));
+    final question = asked?.question;
+    asked = null;
+    error = null;
+    final stop = _stop = Completer<void>();
+    // 模型做的时候随时可能调试预览：没人看也不关。
+    preview.held = true;
+    notifyListeners();
+    try {
+      final builder = await _ensure();
+      _savedHistory = builder.session.history.length;
+      _compacted = false;
+      final auth = _auth ??= await _openAuth();
+      final now = roundAt;
+      if (question == null) {
+        auth?.checker.record.userSaid(text, at: now);
+      } else {
+        auth?.checker.record.answered(question: question, answer: text, at: now);
+      }
+      var message = _first ? AppBuilder.opening(text, await project.draft()) : text;
+      if (_asides.isNotEmpty) {
+        message = '（${_asides.join('')}）\n\n$message';
+        _asides.clear();
+      }
+      _first = false;
+      BuildReply? reply;
+      await for (final e in builder.session.send(message, cancelled: stop.future, pictures: pictures)) {
+        switch (e) {
+          case BuildText(:final text):
+            if (items.lastOrNull case BuildNote(:final retry) when retry) items.removeLast();
+            if (reply == null) items.add(reply = BuildReply());
+            reply.text.write(text);
+          case BuildThinking():
+            break;
+          case BuildCompacted():
+            _compacted = true;
+          case BuildCommitted():
+            // 一回合做完就存：App 在一轮中途被关掉，做过的这些也还在。
+            await _record(roundAt);
+          case BuildRetrying(:final attempt, :final delay):
+            // 这一轮的话作废，重发后重新写。
+            if (reply != null) items.remove(reply);
+            reply = null;
+            if (items.lastOrNull case BuildNote(:final retry) when retry) items.removeLast();
+            items.add(BuildNote('连接中断，${delay.inSeconds} 秒后第 $attempt 次重试', retry: true));
+          case BuildStepStarted(:final id, :final tool, :final title, :final args):
+            if (items.lastOrNull case BuildNote(:final retry) when retry) items.removeLast();
+            reply = null;
+            items.add(BuildStep(id, tool, title, web: isWebCommand(tool, args)));
+          case BuildStepFinished(:final id, :final result):
+            // 检查通过时预览已经换成新的一版（rucgo check 自己换，见 MiniStudio）。
+            items.whereType<BuildStep>().lastWhere((s) => s.id == id).result = result;
+          case BuildTodos(:final items):
+            todos = items;
+          case BuildAsked():
+            asked = e;
+          case BuildDelivered(:final version, :final summary):
+            delivered = version;
+            versions = await project.versions();
+            final note = versions.where((v) => v.number == version).firstOrNull?.note ?? '';
+            items.add(BuildVersion(version, note));
+            // finish 的 summary 是写给用户的那句话，接在对话末尾。
+            if (summary.trim().isNotEmpty) items.add(BuildReply()..text.write(summary.trim()));
+            _pending = true;
+            await refreshPreview();
+          case BuildIdle(error: final message, :final stopped):
+            if (message != null) error = message;
+            if (stopped) items.add(BuildNote('已停止'));
+        }
+        notifyListeners();
+      }
+    } on Object catch (e) {
+      error = '$e';
+    } finally {
+      _stop = null;
+      confirming?.answer(false);
+      confirming = null;
+      preview.held = false;
+      // 问用户时网页留着（多半是请用户在上面登录）；其余时候这一轮做完就关。
+      if (asked == null) unawaited(web.close());
+      notifyListeners();
+      await _record(roundAt);
+    }
+  }
+
+  /// 上次存到哪：给模型的消息、界面上的项，以及之后有没有压缩过。
+  var _savedHistory = 0;
+  var _savedItems = 0;
+  var _compacted = false;
+
+  /// 把上次存过以后的消息和界面上添的几项记进项目的对话记录，重开 App 后接着用。一轮里
+  /// 每做完一回合存一次，一轮结束再存一次。
+  Future<void> _record(DateTime at) async {
+    try {
+      final history = _builder?.session.history ?? const <ChatMessage>[];
+      final ask = asked;
+      await project.record([
+        if (history.length > 1)
+          if (_compacted)
+            TaskCompactedEntry(at, history.sublist(1))
+          else if (history.length > _savedHistory && _savedHistory > 0)
+            TaskMessagesEntry(at, history.sublist(_savedHistory)),
+        BuildRoundEntry(
+          at,
+          items: [
+            for (final i in items.skip(_savedItems))
+              if (buildItemToJson(i) case final j?) j.cast<String, dynamic>(),
+          ],
+          todos: [for (final t in todos) {'text': t.text, 'status': t.status}],
+          ask: ask == null ? null : {'question': ask.question, 'options': ask.options},
+        ),
+      ]);
+      _savedHistory = history.length;
+      _savedItems = items.length;
+      _compacted = false;
+      await project.setName(name);
+      UserApps.changes.value++;
+    } on Object catch (e) {
+      debugPrint('存制作对话失败：$e');
+    }
+  }
+
+  /// 授权关：第一次说话时建，把存下的对话里用户说过的话补进核对记录。
+  Future<Authorizer?> _openAuth() async {
+    final auth = await _jobs.authorizer?.call();
+    for (final s in _said) {
+      auth?.checker.record.userSaid(s.text, at: s.at);
+    }
+    _said.clear();
+    return auth;
+  }
+
+  void stop() => _stop?.complete();
+
+  /// 编译草稿换上预览。编译不过就留着上一份。
+  Future<void> refreshPreview() async {
+    final builder = await _ensure();
+    final r = await builder.workspace.studio.compile();
+    files = await project.draft();
+    if (r['ok'] == true && r['code'] is String) _show(r['code']! as String);
+    notifyListeners();
+  }
+
+  /// rucgo check 通过、rucgo open：模型刚编译好的草稿换上预览。
+  Future<void> _openDraft(String code) async {
+    files = await project.draft();
+    _show(code);
+    notifyListeners();
+  }
+
+  /// 预览换成 [bundle]（第 [version] 版；为空是草稿），从首页重新开始。
+  void _show(String bundle, {int? version}) {
+    previewBundle = bundle;
+    previewing = version;
+    previewSerial++;
+    preview.put(bundle, draft: version == null);
+  }
+
+  /// 预览里看第 [n] 版（对话里的版本卡、预览左上的版本菜单）。为空回到最新的草稿。
+  Future<void> showVersion(int? n) async {
+    if (n == null) return refreshPreview();
+    final p = await plan(version: n);
+    files = await project.version(n);
+    _show(p.bundle, version: n);
+    notifyListeners();
+  }
+
+  /// 打开时：已有的项目先显示装上的那一版（或草稿）。
+  Future<void> _load() async {
+    final log = await project.chat();
+    for (final e in log) {
+      if (e is! BuildRoundEntry) continue;
+      for (final j in e.items) {
+        final item = buildItemFromJson(j);
+        if (item == null) continue;
+        items.add(item);
+        if (item is BuildSaid) _said.add((text: item.text, at: e.at));
+      }
+      todos = [for (final t in e.todos) BuildTodo(t['text'] as String, t['status'] as String)];
+      asked = switch (e.ask) {
+        final a? => BuildAsked(a['question'] as String, (a['options'] as List).cast<String>()),
+        null => null,
+      };
+    }
+    _restored = taskHistory(log);
+    _first = _restored.isEmpty;
+    // 存下的停在提问上、给模型的消息却没停在那里（那一轮存了一半）：不再当作在等回答。
+    if (AgentSession.pendingAsk(_restored, BuildTools.askName) == null) asked = null;
+    files = await project.draft();
+    versions = await project.versions();
+    delivered = versions.lastOrNull?.number;
+    final app = installed;
+    if (app != null) {
+      _pending = app.version != delivered;
+      await _seed(app);
+      if (app.bundlePath != null) _show((await loadMiniAppCode(app)).$2, version: app.version);
+    } else if (versions.isNotEmpty) {
+      _pending = true;
+      unawaited(refreshPreview());
+    }
+    notifyListeners();
+  }
+
+  /// 改已有应用时，预览用一份它存的数据的拷贝，不碰原来的。
+  Future<void> _seed(MiniAppManifest app) async {
+    final caller = _ReadCaller(app);
+    try {
+      final keys = await _jobs.registry.call('store.keys', const {}, caller);
+      for (final key in (keys as List<Object?>? ?? const []).whereType<String>()) {
+        await sandbox.call('store.set', {
+          'key': key,
+          'value': await _jobs.registry.call('store.get', {'key': key}, caller),
+        });
+      }
+    } on Object catch (e) {
+      debugPrint('读应用数据失败：$e');
+    }
+  }
+
+  /// 最近交付的那一版要添加时的样子：app.json、编译好的代码、声明。添加前给用户看权限用，
+  /// 添加时直接用。
+  Future<InstallPlan> plan({int? version}) async {
+    version ??= delivered ?? (throw StateError('还没有可以添加的版本'));
+    if (_plan case final p? when p.version == version) return p;
+    final builder = await _ensure();
+    // 装的是那一版存下的文件，不是草稿（交付后模型可能又改了草稿）。项目里的草稿不动。
+    final saved = await project.version(version);
+    final r = await builder.workspace.studio.compile(files: saved);
+    if (r['ok'] != true || r['code'] is! String) throw StateError('第 $version 版编译没有通过');
+    final code = r['code']! as String;
+    final info = await _inspect(code);
+    return _plan = InstallPlan(
+      version: version,
+      appJson: _json(saved['app.json'] ?? '{}'),
+      bundle: code,
+      declared: (info['declared'] as Map?)?.cast<String, Object?>() ?? const {},
+      exports: (info['exports'] as Map?)?.cast<String, Object?>() ?? const {},
+    );
+  }
+
+  InstallPlan? _plan;
+
+  /// 添加（新应用）或更新（已装上的）到 [plan]。
+  Future<MiniAppManifest> install(InstallPlan plan) async {
+    final id = installed?.id ?? UserApps.freeId(plan.appJson['id'] as String? ?? 'app', project: projectName);
+    final app = await UserApps.install(
+      id: id,
+      project: projectName,
+      version: plan.version,
+      appJson: plan.appJson,
+      bundle: plan.bundle,
+      declared: plan.declared,
+      exports: plan.exports,
+    );
+    _pending = false;
+    unawaited(scheduleMiniAppTimer().catchError((Object e) => debugPrint('排定时任务失败：$e')));
+    notifyListeners();
+    return app;
+  }
+
+  /// 回到第 [n] 版：草稿换成那一版，装上的也换成那一版。下次说话时告诉模型。
+  Future<MiniAppManifest> restore(int n) async {
+    final builder = await _ensure();
+    await project.restore(n);
+    await builder.session.tools.reload();
+    files = await project.draft();
+    delivered = n;
+    _asides.add('用户把应用恢复到了第 $n 版，/app 里现在是那一版的文件。');
+    final app = await install(await plan(version: n));
+    await refreshPreview();
+    return app;
+  }
+
+  /// 下次说话时附在前面告诉模型的事。
+  final _asides = <String>[];
+
+  /// 不挂界面跑一遍，拿声明（every、短信、磁贴）与对外接口。
+  Future<Map<String, Object?>> _inspect(String code) async {
+    final host = await MiniAppHost.start(
+      runtime: await rootBundle.loadString('assets/miniapp/runtime.js'),
+      bundle: code,
+      capabilities: StudioSandbox(_jobs.registry, appId: 'inspect').call,
+      mount: false,
+    );
+    try {
+      return await host.inspect().timeout(const Duration(seconds: 3), onTimeout: () => const {});
+    } finally {
+      host.dispose();
+    }
+  }
+
+  static Map<String, Object?> _json(String text) {
+    try {
+      return (jsonDecode(text) as Map).cast<String, Object?>();
+    } on Object {
+      return const {};
+    }
+  }
+
+  @override
+  void dispose() {
+    _stop?.complete();
+    web
+      ..removeListener(notifyListeners)
+      ..dispose();
+    preview.dispose();
+    _builder?.dispose();
+    super.dispose();
+  }
+}
+
+/// 要添加的那一版。
+class InstallPlan {
+  const InstallPlan({
+    required this.version,
+    required this.appJson,
+    required this.bundle,
+    required this.declared,
+    required this.exports,
+  });
+
+  final int version;
+  final Map<String, Object?> appJson;
+  final String bundle;
+
+  /// 试跑收集的声明：every（分钟）、sms、tile、channels。
+  final Map<String, Object?> declared;
+  final Map<String, Object?> exports;
+
+  Set<String> get scopes => {...?(appJson['scopes'] as List<Object?>?)?.whereType<String>()};
+  bool get runsInBackground => declared['every'] is num;
+}
+
+/// 读已装应用的存储用的调用方（只用 store.keys、store.get）。
+class _ReadCaller implements CapabilityCaller {
+  _ReadCaller(this.app);
+  final MiniAppManifest app;
+  @override
+  String get id => app.caller;
+  @override
+  String get name => app.name;
+  @override
+  Set<String> get scopes => const {'store'};
+  @override
+  Future<bool> confirm(Capability capability, String summary) async => false;
+}
+
+/// 进行中与打开过的制作，按项目目录名。App 开着期间一直留着（Remi 的卡、再次打开制作页
+/// 看到的是同一份）。
+class BuildJobs {
+  BuildJobs(this.registry, this.openBuilder, {this.authorizer});
+
+  /// 每个制作一个授权关（网页上可能改东西的操作过它）。为空不拦（测试）。
+  final Future<Authorizer> Function()? authorizer;
+
+  final CapabilityRegistry registry;
+
+  /// 为 [project] 开一个制作会话（模型、命令环境、类型检查）。[appId] 是试跑时的调用方编号。
+  final Future<AppBuilder> Function(AppProject project, String appId) openBuilder;
+
+  final _jobs = <String, BuildJob>{};
+
+  /// 任一个制作有了变化（通知栏的进行中通知看它）。
+  void Function(BuildJob job)? onJobChanged;
+
+  BuildJob _watch(BuildJob job) {
+    job.addListener(() => onJobChanged?.call(job));
+    return job;
+  }
+
+  BuildJob? find(String project) => _jobs[project];
+
+  /// 新做一个应用。
+  Future<BuildJob> create({String? hint}) async {
+    final name = UserApps.newProjectName();
+    final job = _watch(BuildJob._(this, name, await UserApps.project(name), hint: hint));
+    _jobs[name] = job;
+    return job;
+  }
+
+  /// 打开一个项目（改已有应用、从 Remi 的卡回到制作页）。
+  Future<BuildJob> open(String project, {String? hint}) async {
+    if (_jobs[project] case final job?) return job;
+    final job = _watch(BuildJob._(this, project, await UserApps.project(project), hint: hint));
+    _jobs[project] = job;
+    await job._load();
+    return job;
+  }
+
+  /// 应用删掉了：丢下它的制作。
+  void forget(String project) => _jobs.remove(project)?.dispose();
+}
+
+/// Remi 的 build_app 用：开一个制作（新的，或已装应用的），把要求发出去，不等它做完。
+class JobsStarter implements AppBuildStarter {
+  JobsStarter(this.jobs, {MiniAppManifest? Function(String id)? find}) : _find = find ?? UserApps.byId;
+
+  final BuildJobs jobs;
+  final MiniAppManifest? Function(String id) _find;
+
+  @override
+  Future<String> start({required String request, required String name}) async {
+    final job = await jobs.create(hint: name);
+    unawaited(job.send(request));
+    return job.projectName;
+  }
+
+  @override
+  Future<({String project, String name})> edit({required String app, required String request}) async {
+    final installed = _find(app);
+    final project = installed?.project ?? (throw ToolArgumentError('没有装着的应用「$app」：app 填 /apps 下的文件夹名'));
+    final job = await jobs.open(project);
+    // 正在做的那段不打断：要求发不进去，让用户在制作页里接着说。
+    if (job.running) throw ToolUnavailable('「${installed!.name}」正在制作中，请用户打开制作页接着说');
+    unawaited(job.send(request));
+    return (project: project, name: installed!.name);
+  }
+}
+
+final buildJobsProvider = Provider<BuildJobs>((ref) {
+  final jobs = BuildJobs(ref.watch(capabilityRegistryProvider), (project, appId) async {
+    final config = await ref.read(assistantConfigProvider.future);
+    if (config.llm.apiKey.trim().isEmpty) throw StateError('请先在「设置 › Remi」里填写模型服务的 API Key');
+    return AppBuilder.open(
+      assets: rootBundle,
+      project: project,
+      registry: ref.read(capabilityRegistryProvider),
+      model: ref.read(chatModelFactoryProvider)(config.llm),
+      appId: appId,
+      apps: {for (final app in allMiniApps) app.id: await miniAppExports(app)},
+      sources: [for (final m in await UserApps.sourceMounts()) if (m.at != '/apps/$appId') m],
+      window: () => ref.read(modelWindowsProvider).of(config.llm),
+      withReasoning: config.llm.echoesReasoning,
+      images: ref.read(imageInputStoreProvider).support(config.llm),
+    );
+  }, authorizer: () async {
+    final llm = (await ref.read(assistantConfigProvider.future)).llm;
+    return Authorizer(
+      store: ProviderAuthStore(ref),
+      checker: IntentChecker(
+        scene: CheckScene.builder,
+        connect: (model) => ref.read(checkModelFactoryProvider)(
+          model == null ? llm : LlmConfig(baseUrl: llm.baseUrl, apiKey: llm.apiKey, model: model),
+        ),
+        defaultModel: () => llm.model.trim(),
+      ),
+      now: ref.read(assistantClockProvider),
+      log: ref.read(authLogProvider),
+    );
+  });
+  return jobs;
+});

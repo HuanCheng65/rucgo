@@ -67,7 +67,7 @@ dependencies:
 
   # 资讯订阅读学院官网的列表页：这些站是静态发布的，没有接口，按 CSS 选择器从
   # HTML 里取条目。Dart 官方团队维护的解析器，不用正则硬抠。
-  html: ^0.15.6
+  html: ^0.15.8
   dio_cookie_manager: ^3.5.0
   cookie_jar: ^4.0.9
   path_provider: ^2.1.5
@@ -102,7 +102,9 @@ dependencies:
   # 办事大厅表单的规则（显隐、转化、验证，以及表单作者手写的函数）是网页上执行的
   # JavaScript，原样执行最可靠，见 lib/systems/hall/engine.dart。用它的 QuickJS
   # 运行时；安卓那一份引擎库随插件打包。
-  flutter_js: ^0.8.7
+  # QuickJS 绑定：从 flutter_qjs_next 1.5.2 拷进来自管（审计记录见 packages/flutter_qjs_next/VENDORED.md）。
+  flutter_qjs_next:
+    path: packages/flutter_qjs_next
 
   # 悬浮底栏与顶栏按钮的液态玻璃。只取 GlassTabBar 与 GlassButton 放进自己的外壳，
   # 不整体换它的 GlassScaffold；列表与卡片保持实色。安卓上 Vulkan 跑完整折射，
@@ -113,6 +115,10 @@ dependencies:
   # 升级时从 pub.dev 取新版覆盖，再把这些本地补丁重新合入。
   liquid_glass_widgets:
     path: packages/liquid_glass_widgets
+
+  # 读短信、收到短信时叫醒后台（迷你应用）。做成插件，后台引擎里也注册得上。
+  rucgo_device:
+    path: packages/rucgo_device
 
   # 内置浏览器里交给系统的三件事：用系统浏览器打开、打开支付宝等外部应用的链接
   # （url_launcher），调起系统分享面板（share_plus），把网页里的图片存进相册
@@ -206,6 +212,12 @@ flutter:
     # 资讯订阅的官网来源目录：每个学院一条配置，加学院只改这份 JSON。
     - assets/news/
     - assets/agent/
+    # 迷你应用技术验证（只在验证分支上）。
+    - assets/miniapp_spike/
+    # 迷你应用运行时。
+    - assets/miniapp/
+    - assets/miniapp/demo/
+    - assets/miniapp/tsc/
     # 各版本的更新说明：关于页「本次更新」读当前版本的那份 .md。
     - docs/release-notes/
     # 「关于」页上的应用图标，取自安卓启动图标（mipmap 里的图 Flutter 读不到）。

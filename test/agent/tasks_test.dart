@@ -15,6 +15,7 @@ import 'package:rucgo/agent/tasks/task_store.dart';
 import 'package:rucgo/agent/tool.dart';
 import 'package:rucgo/agent/tools/tasks.dart';
 import 'package:rucgo/auth/topology.dart' show undergraduateSystem;
+import 'package:rucgo/events/event_log.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/net/http_client.dart' show SessionExpired;
 import 'package:rucgo/reminders/reminder_plan.dart' show classEndAt;
@@ -71,6 +72,9 @@ class _Env {
   final cancelled = <int>[];
   final wakes = <DateTime>[];
 
+  /// 事件记录；等事件的任务的测试才给。
+  EventLog? events;
+
   TaskRunner runner() => TaskRunner(TaskEnv(
         store: store,
         runAgent: (task, block) {
@@ -90,6 +94,7 @@ class _Env {
           pending.remove(id);
         },
         wakeAt: (at) async => wakes.add(at),
+        events: events,
       ));
 }
 
@@ -776,5 +781,45 @@ void main() {
     expect([for (final m in taskHistory(log)) m.content], ['摘要', '第二次']);
     expect(taskHistory(log.take(1).toList())[1].reasoning, '想了想');
     expect(() => TaskLogEntry.fromJson({...entries.first.toJson(), 'v': 1}), throwsFormatException);
+  });
+
+  group('按新记录叫醒', () {
+    late Directory tmp;
+    setUp(() => tmp = Directory.systemTemp.createTempSync('task-events'));
+    tearDown(() => tmp.deleteSync(recursive: true));
+
+    test('建任务以后的新流水、满足筛选的才叫醒；读过的不再叫醒', () async {
+      var clock = testNow.subtract(const Duration(hours: 1));
+      final log = EventLog(() async => tmp, now: () => clock);
+      final env = _Env()..events = log;
+      EventDraft trade(String key, int amount) =>
+          (key: key, at: clock, data: {'merchant': '东区食堂', 'kind': '持卡人消费', 'amount': amount});
+      await log.add(EventKinds.cardTrade, const []);
+      await log.add(EventKinds.cardTrade, [trade('before', -9000)]);
+      await env.store.put(AgentTask(
+        id: '7',
+        name: '大额消费',
+        created: testNow,
+        wakes: const [EventWake(event: EventKinds.cardTrade, filter: {'amount': {'max': -5000}})],
+        instruction: [UserWords(text: '每笔超过50元的消费告诉我', at: testNow)],
+        acts: TaskActs.notify,
+      ));
+      clock = testNow.add(const Duration(hours: 1));
+      await log.add(EventKinds.cardTrade, [trade('big', -6000), trade('small', -100)]);
+      await env.runner().runEvents({EventKinds.cardTrade});
+      expect(env.blocks, hasLength(1));
+      expect(env.blocks.single, contains('有新的校园卡流水'));
+      expect(env.blocks.single, contains('-6000'));
+      expect(env.blocks.single, isNot(contains('-9000')));
+      expect(env.blocks.single, isNot(contains('-100,')));
+      final saved = await env.store.get('7');
+      expect((saved!.wakes.single as EventWake).after, 3);
+      await env.runner().runEvents({EventKinds.cardTrade});
+      expect(env.blocks, hasLength(1));
+      // 别的类别有新记录不叫醒它。
+      await env.runner().runEvents({EventKinds.notice});
+      expect(env.blocks, hasLength(1));
+      expect(describeWakes(saved.wakes), contains('有新的校园卡流水时'));
+    });
   });
 }

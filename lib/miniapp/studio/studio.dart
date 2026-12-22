@@ -1,0 +1,234 @@
+/// 写应用的制作环境：共用外壳（[Workspace]，profile studio）外加 rucgo check / run / test。
+///
+/// shell.js 管文件、命令和手机上的编译；要另起运行时的事（试画、跑代码）交回这边做：每次起
+/// 一个迷你应用引擎（[MiniAppHost]），能力走 [StudioSandbox]。
+library;
+
+import 'dart:async';
+
+import '../../workspace/workspace.dart';
+import '../browser/web_devtool.dart';
+import '../engine.dart';
+import 'devtool.dart';
+import 'outline.dart';
+import 'sandbox.dart';
+import 'types.dart';
+
+class MiniStudio {
+  MiniStudio._(this._runtime, this._sandbox, this._types, this._sdk, this._uiProps);
+
+  final String _runtime;
+  final StudioSandbox _sandbox;
+  final TypeChecker? _types;
+  final Map<String, String> _sdk;
+  final String? _uiProps;
+  late final Workspace workspace;
+
+  /// 预览的调试命令（rucgo open、ui、tap …）。制作页那边接上；没接时这些命令说用不了。
+  /// 接上后 rucgo check 通过也会用新代码重开预览。
+  MiniDevtool? devtool;
+
+  /// 浏览器命令（rucgo web …）。制作页那边接上；没接时说用不了。接上后试跑的 fetch 用
+  /// 浏览器里录下的回应回答。
+  WebDevtool? get web => _browser;
+  WebDevtool? _browser;
+
+  set web(WebDevtool? w) {
+    _browser = w;
+    _sandbox.replay = w?.replay;
+  }
+
+  /// [shell] 是 assets/miniapp/shell.js，[runtime] 是 assets/miniapp/runtime.js。
+  /// [app] 挂在 /app（手机上是草稿文件夹，测试里可以是内存）；[sdk] 挂在 /sdk、[docs] 挂在 /docs，
+  /// 都只读；[mounts] 是另外的挂载（`/apps/<id>` 等）。[apps] 是已安装应用的对外接口（清单里的
+  /// exports），给 `import … from 'app:<id>'` 用。给了 [types] 时 rucgo check 带上类型检查，
+  /// 关环境时一起关。[uiProps] 是 assets/miniapp/ui-props.json，给了时试画查组件参数。
+  static Future<MiniStudio> start({
+    required String shell,
+    required String runtime,
+    required StudioSandbox sandbox,
+    required Mount app,
+    required Map<String, String> sdk,
+    Map<String, String> docs = const {},
+    List<Mount> mounts = const [],
+    Map<String, Object?> apps = const {},
+    TypeChecker? types,
+    String? uiProps,
+  }) async {
+    assert(app.at == '/app');
+    final s = MiniStudio._(runtime, sandbox, types, sdk, uiProps);
+    s.workspace = await Workspace.start(
+      shell: shell,
+      profile: 'studio',
+      mounts: [
+        app,
+        MemoryMount('/sdk', sdk, readOnly: true),
+        MemoryMount('/docs', docs, readOnly: true),
+        ...mounts,
+      ],
+      apps: apps,
+      onHost: s._host,
+      debugName: 'miniapp-studio',
+    );
+    return s;
+  }
+
+  /// 环境坏了（超时、崩溃）的原因；坏了之后的命令都直接报错。
+  String? get broken => workspace.broken;
+
+  /// 跑一条 bash 命令。
+  Future<ShellResult> exec(String command) => workspace.exec(command);
+
+  /// 编译项目，返回 `{ok, code}` 或 `{ok: false, problems}`。安装应用时用 code。给了 [files]
+  /// 时编这一份（相对 /app），不读草稿文件夹。
+  Future<Map<String, Object?>> compile({String entry = 'App.tsx', Map<String, String>? files}) =>
+      workspace.compile(entry: entry, files: files);
+
+  Future<Map<String, Object?>> _host(Map<String, Object?> call) async => switch (call['op']) {
+        'check' => await _check(
+            call['code']! as String, (call['files'] as Map<String, Object?>? ?? const {}).cast<String, String>()),
+        'run' => await _run(call['code']! as String),
+        'open' => await _dev(() => devtool!.reopen(call['code']! as String)),
+        'dev' => await _dev(
+            () => devtool!.run(call['name']! as String, (call['args'] as List<Object?>? ?? const []).cast<String>())),
+        'web' => await _web(call['name']! as String, (call['args'] as List<Object?>? ?? const []).cast<String>()),
+        final op => {'ok': false, 'text': '宿主不认识 $op'},
+      };
+
+  Future<Map<String, Object?>> _dev(Future<DevReply> Function() run) async {
+    if (devtool == null) return {'ok': false, 'text': '这里没有预览，调试命令用不了；看首页用 rucgo check'};
+    final r = await run();
+    // 预览跑的不是最新草稿时，报错里的行号对不上草稿，不换算。
+    return {'ok': r.ok, 'text': r.text, 'draft': devtool!.preview.draft};
+  }
+
+  Future<Map<String, Object?>> _web(String name, List<String> args) async {
+    final web = this.web;
+    if (web == null) return {'ok': false, 'text': '这里没有浏览器，rucgo web 用不了'};
+    final r = await web.run(name, args);
+    return {'ok': r.ok, 'text': r.text};
+  }
+
+  /// 类型检查与试画首页同时跑：起一份引擎挂载、等能力调用都回来，交回类型错误、声明、
+  /// 问题、日志与界面大纲。
+  Future<Map<String, Object?>> _check(String code, Map<String, String> files) async {
+    _sandbox.blocked.clear();
+    // 试画首页时的 GET 真的发，能访问哪些主机照这一版 app.json 里声明的。
+    final scopes = appScopes(files['app.json']);
+    _sandbox.declared = () => scopes;
+    final typing = _types?.check(files, _sdk).then<Object>((x) => x, onError: (Object e) => '$e');
+    final logs = <(String, String)>[];
+    final host = await MiniAppHost.start(
+      runtime: _runtime,
+      // 参数表先挂好，runtime 的 h() 见到它才查组件参数。不换行，报错的行号不变。
+      bundle: _uiProps == null ? code : 'globalThis.__uiProps = $_uiProps;$code',
+      capabilities: _sandbox.call,
+      onLog: (level, text) => logs.add((level, text)),
+    );
+    try {
+      await host.whenIdle(timeout: const Duration(seconds: 15));
+      final problems = <String>[
+        for (final (level, text) in logs)
+          if (level == 'error') '运行出错：${cleanMiniStack(text)}' else if (level == 'props') '参数 $text',
+      ];
+      if (host.error case final String e when !logs.any((l) => l.$1 == 'error' && l.$2.startsWith(e))) {
+        problems.add('运行出错：${cleanMiniStack(e)}');
+      }
+      final root = host.root;
+      if (root != null) problems.addAll(miniTreeProblems(root));
+      final info = await host.inspect().timeout(const Duration(seconds: 3), onTimeout: () => const {});
+      switch (await typing) {
+        case final List<TypeProblem> types:
+          problems.insertAll(0, [for (final t in types.take(30)) '类型错误 $t']);
+          if (types.length > 30) problems.insert(30, '……还有 ${types.length - 30} 个类型错误');
+        case final String error:
+          problems.insert(0, error);
+      }
+      final b = StringBuffer(problems.isEmpty ? '检查通过。\n' : '有 ${problems.length} 个问题：\n');
+      for (final p in problems) {
+        b.writeln('- $p');
+      }
+      _declared(b, info);
+      final printed = logs.where((l) => l.$1 != 'error' && l.$1 != 'props').toList();
+      if (printed.isNotEmpty) {
+        b.writeln('\nconsole：');
+        for (final (level, text) in printed) {
+          b.writeln(level == 'log' ? text : '[$level] $text');
+        }
+      }
+      _blocked(b);
+      b.writeln(root == null ? '\n没有画出界面。' : '\n首页界面大纲：\n${miniOutline(root)}');
+      if (problems.isEmpty && devtool != null) {
+        await devtool!.open(code);
+        b.writeln('\n预览已换成这一版，从首页开始；rucgo ui 看能点的编号。');
+      }
+      return {'ok': problems.isEmpty, 'text': b.toString().trimRight()};
+    } finally {
+      host.dispose();
+    }
+  }
+
+  /// 跑一个文件（脚本或测试）：不画界面，收 console。
+  Future<Map<String, Object?>> _run(String code) async {
+    _sandbox.blocked.clear();
+    // 跑脚本不联网：不知道请求有没有副作用。
+    _sandbox.offline = true;
+    final logs = <(String, String)>[];
+    final host = await MiniAppHost.start(
+      runtime: _runtime,
+      bundle: code,
+      capabilities: _sandbox.call,
+      onLog: (level, text) => logs.add((level, text)),
+      mount: false,
+    );
+    try {
+      await host.whenIdle(timeout: const Duration(seconds: 30));
+      final b = StringBuffer();
+      for (final (level, text) in logs) {
+        b.writeln(level == 'log' ? text : '[$level] ${cleanMiniStack(text)}');
+      }
+      final error = host.error;
+      if (error != null && !logs.any((l) => l.$2.startsWith(error))) b.writeln('运行出错：${cleanMiniStack(error)}');
+      _blocked(b);
+      final ok = error == null && !logs.any((l) => l.$1 == 'error');
+      return {'ok': ok, 'text': b.isEmpty ? '（没有输出）' : b.toString().trimRight()};
+    } finally {
+      _sandbox.offline = false;
+      host.dispose();
+    }
+  }
+
+  void _blocked(StringBuffer b) {
+    if (_sandbox.blocked.isEmpty) return;
+    b.writeln('\n试跑时拦下的操作（装好后才会真的执行）：');
+    for (final x in _sandbox.blocked) {
+      b.writeln('- $x');
+    }
+  }
+
+  static void _declared(StringBuffer b, Map<String, Object?> info) {
+    final d = info['declared'] as Map<String, Object?>? ?? const {};
+    final lines = <String>[];
+    if (d['channels'] case final Map<String, Object?> ch when ch.isNotEmpty) {
+      lines.add('通知渠道：${ch.entries.map((e) => '${e.key}（${(e.value as Map?)?['name'] ?? ''}）').join('、')}');
+    }
+    if (d['sms'] case final List<Object?> sms when sms.isNotEmpty) {
+      lines.add('短信：含 ${sms.expand((x) => x is List ? x : [x]).toSet().map((x) => '「$x」').join('、')}');
+    }
+    if (d['tile'] == true) lines.add('有磁贴');
+    if (d['every'] case final num every) lines.add('每 $every 分钟跑一次');
+    final ex = info['exports'] as Map<String, Object?>? ?? const {};
+    if (ex.isNotEmpty) lines.add('对外接口：${ex.entries.map((e) => '${e.key}（${(e.value as Map?)?['kind']}）').join('、')}');
+    if (lines.isEmpty) return;
+    b.writeln('\n声明：');
+    for (final l in lines) {
+      b.writeln('- $l');
+    }
+  }
+
+  /// 关掉制作环境（连同传进来的类型检查）。
+  void dispose() {
+    workspace.dispose();
+    _types?.dispose();
+  }
+}

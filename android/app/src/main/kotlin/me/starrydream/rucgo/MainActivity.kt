@@ -124,6 +124,8 @@ class MainActivity : FlutterFragmentActivity() {
             }
         InstallChannel.register(this, flutterEngine.dartExecutor.binaryMessenger)
         DownloadsChannel.register(this, flutterEngine.dartExecutor.binaryMessenger)
+        // 写应用时模型用的浏览器。
+        WebHost.register(this, flutterEngine)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {

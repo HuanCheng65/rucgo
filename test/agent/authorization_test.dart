@@ -195,7 +195,7 @@ void main() {
       await authorizer.decide(tool: 'space_book', consequence: Consequence.reversible, step: _step());
       final [system, user] = model.requests.single;
       expect(system.role, ChatRole.system);
-      expect(system.content, checkerSystemPrompt);
+      expect(system.content, assistantCheckerPrompt);
       expect(user.content, contains('【用户 2026-11-30（周一）10:00】\n明天下午约个研讨室，两小时'));
       expect(user.content, endsWith('<待核对>\n${_step().intent}\n</待核对>\n${IntentChecker.firstQuestion}'));
     });

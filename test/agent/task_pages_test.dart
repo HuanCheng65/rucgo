@@ -218,11 +218,10 @@ void main() {
   test('后台唤醒失败一次：记录里不留那条没有回复的消息，下次请求没有相连的两条用户消息', () async {
     final store = MemoryTaskStore();
     await store.put(_task());
-    // 第一次回复没有结束就断开。
+    // 第一次出了不会自己好的错（断网会自动重发，这里用余额不足）。
     final model = ScriptedModel([
-      [const TextDelta('立德')],
       [const TextDelta('立德 310 周五晚上还约不了。'), done],
-    ]);
+    ])..cutAt[0] = const LlmError('Insufficient Balance', status: 402);
     var clock = DateTime(2026, 12, 3, 8);
     final c = ProviderContainer(overrides: _overrides(store: store, clock: () => clock, model: model));
     addTearDown(c.dispose);
@@ -291,11 +290,10 @@ void main() {
     for (final e in asked()) {
       await store.append(_task().id, e);
     }
-    // 第一次回复没有结束就断开。
+    // 第一次出了不会自己好的错（断网会自动重发，这里用余额不足）。
     final model = ScriptedModel([
-      [const TextDelta('好')],
       [const TextDelta('已改约 315。'), done],
-    ]);
+    ])..cutAt[0] = const LlmError('Insufficient Balance', status: 402);
     await _show(tester, AssistantPage(nav: _nav, task: _task().id), store: store, model: model);
     await tester.enterText(find.byType(TextField), '315');
     await tester.testTextInput.receiveAction(TextInputAction.send);

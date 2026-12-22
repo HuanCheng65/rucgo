@@ -160,11 +160,13 @@ class LlmConfig {
 abstract interface class ChatModel {
   /// 发一轮对话，流式取回。[cancelled] 完成时中止请求，流随即以 [ChatCancelled] 结束。
   /// [toolChoice] 原样作为 `tool_choice` 发出，不给按 `auto`；只在有 [tools] 时发。
+  /// [format] 给了就要模型的回答本身是 JSON。
   Stream<ChatDelta> stream(
     List<ChatMessage> messages,
     List<ToolSpec> tools, {
     required Future<void> cancelled,
     Object? toolChoice,
+    ResponseFormat? format,
   });
 }
 
@@ -200,22 +202,27 @@ class LlmClient implements ChatModel, CheckModel {
     List<ToolSpec> tools, {
     required Future<void> cancelled,
     Object? toolChoice,
-  }) async* {
+    ResponseFormat? format,
+  }) =>
+      _stream({
+        'model': config.model.trim(),
+        'messages': [for (final m in messages) m.toJson(withReasoning: config.echoesReasoning)],
+        if (tools.isNotEmpty) 'tools': [for (final t in tools) t.toJson()],
+        if (tools.isNotEmpty) 'tool_choice': toolChoice ?? 'auto',
+        'stream': true,
+        if (config.reportsUsage) 'stream_options': {'include_usage': true},
+        if (format != null) 'response_format': format.toJson(),
+        ...config.thinkingParams,
+      }, cancelled);
+
+  Stream<ChatDelta> _stream(Map<String, Object?> request, Future<void> cancelled) async* {
     final token = CancelToken();
     unawaited(cancelled.then((_) => token.cancel()));
     final Response<ResponseBody> response;
     try {
       response = await _dio.postUri<ResponseBody>(
         config.endpoint('chat/completions'),
-        data: jsonEncode({
-          'model': config.model.trim(),
-          'messages': [for (final m in messages) m.toJson(withReasoning: config.echoesReasoning)],
-          if (tools.isNotEmpty) 'tools': [for (final t in tools) t.toJson()],
-          if (tools.isNotEmpty) 'tool_choice': toolChoice ?? 'auto',
-          'stream': true,
-          if (config.reportsUsage) 'stream_options': {'include_usage': true},
-          ...config.thinkingParams,
-        }),
+        data: jsonEncode(request),
         options: Options(
           headers: {..._headers, 'Accept': 'text/event-stream'},
           responseType: ResponseType.stream,

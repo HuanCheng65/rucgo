@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 
+import '../../design/menu.dart';
 import '../../l10n/l10n.dart';
 import '../../systems/portal/identity.dart';
 import '../activities/activities_page.dart';
 import '../booking/booking_page.dart';
 import '../booking/my_reservations_page.dart';
 import '../canteen/canteen_page.dart';
+import '../card/card_page.dart';
 import '../card/electricity_page.dart';
 import '../card/fee_sheets.dart';
 import '../card/water_code_sheet.dart';
@@ -23,6 +25,7 @@ import '../news/news_feed_page.dart';
 import '../notices/notice_list_page.dart';
 import '../repair/repair_page.dart';
 import '../sports/sports_page.dart';
+import '../timetable/timetable_page.dart';
 import '../visitor/visitor_page.dart';
 
 /// 本应用自己做成原生的功能，一项一枚图标。
@@ -49,6 +52,9 @@ class AppFeature {
     required this.open,
     this.studentOnly = false,
     this.pinnable = true,
+    this.offBarOnly = false,
+    this.menu,
+    this.unfinished = false,
   });
 
   /// 认它用的名字。也是「今天」页上同一个功能那块磁贴的名字，见 [tileSpecs]。
@@ -68,6 +74,16 @@ class AppFeature {
   /// 磁贴，测试逐个查。没有磁贴的写 false，长按就不出菜单。
   final bool pinnable;
 
+  /// 默认在底栏上的功能（课表、校园卡）：放在底栏上时服务页不再列，从底栏拿掉以后
+  /// 服务页里才有它（设置 › 底栏）。
+  final bool offBarOnly;
+
+  /// 长按弹出的菜单（不能固定到「今天」的才用，如制作中的应用的「删除」）。
+  final List<RucMenuItem> Function(BuildContext context)? menu;
+
+  /// 还没做完（制作中的应用）：图标角上标一支笔。
+  final bool unfinished;
+
   bool availableTo(StudyLevel? level) =>
       !studentOnly || level == StudyLevel.undergraduate || level == StudyLevel.graduate;
 }
@@ -79,6 +95,15 @@ Future<void> _push(BuildContext context, Widget page) => Navigator.of(context)
     .push(MaterialPageRoute<void>(builder: (_) => page));
 
 final features = <AppFeature>[
+  AppFeature(
+    id: 'timetable',
+    group: FeatureGroup.study,
+    icon: Icons.calendar_view_week_rounded,
+    label: (l10n) => l10n.tabTimetable,
+    open: (context) => _push(context, const TimetablePage()),
+    pinnable: false,
+    offBarOnly: true,
+  ),
   AppFeature(
     id: 'grades',
     group: FeatureGroup.study,
@@ -123,6 +148,15 @@ final features = <AppFeature>[
     label: (l10n) => l10n.featureCreditProgress,
     open: (context) => _push(context, const CreditProgressPage()),
     pinnable: false,
+  ),
+  AppFeature(
+    id: 'card',
+    group: FeatureGroup.life,
+    icon: Icons.credit_card_rounded,
+    label: (l10n) => l10n.tabCard,
+    open: (context) => _push(context, const CardPage(active: true)),
+    pinnable: false,
+    offBarOnly: true,
   ),
   AppFeature(
     id: 'power',

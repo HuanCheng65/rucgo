@@ -17,6 +17,9 @@ class CrowdNowTool extends AgentTool {
   String get name => 'crowd_now';
 
   @override
+  String get returns => '{canteens?: {campus: string, window: string, updated: string, places: {name: string, people: number, peak: number, level: string}[]}, gyms?: {name: string, inside?: number, today?: number, this_hour_in?: number}[], missing?: object[]}（places 按人数从少到多排）';
+
+  @override
   String get description =>
       '查食堂和体育场馆此刻的人数。问「现在食堂人多吗」「去哪个食堂人少」「健身房现在人多不多」「游泳馆现在去挤吗」时用。'
       'include 可选 canteens 食堂、gyms 体育场馆，不给就都要。campus 是食堂所在校区：中关村或通州，不给是中关村。'

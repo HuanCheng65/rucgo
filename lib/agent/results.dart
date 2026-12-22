@@ -88,11 +88,16 @@ sealed class StepTopic {
       'courseSearch' => CourseSearchTopic(s('query')),
       'finance' => const FinanceTopic(),
       'crowd' => const CrowdTopic(),
+      'code' => CodeTopic(s('title')),
+      'findTools' => FindToolsTopic(s('query')),
       'external' => ExternalTopic(s('service')!, s('tool')!),
+      'app' => AppTopic(s('app')!, s('what')!, action: b('action')),
       'place' => PlaceSearchTopic(s('query')),
       'route' => RouteTopic(s('to'), TravelMode.values.byName(s('mode')!)),
       'weather' => WeatherTopic(s('where')),
       'placeSave' => PlaceSaveTopic(s('label')),
+      'buildApp' => BuildAppTopic(s('name'), edit: b('edit')),
+      'file' => FileTopic(FileAction.values.byName(s('action')!), s('what')),
       'spaces' => SpacesTopic(d('date')),
       'classrooms' => ClassroomsTopic(d('date')),
       'hallSearch' => HallSearchTopic(s('query')!),
@@ -222,6 +227,26 @@ class CrowdTopic extends StepTopic {
   Map<String, Object?> toJson() => {'k': 'crowd'};
 }
 
+/// run_code：模型写的一段代码，[title] 是它自己写的一句「在做什么」。
+class CodeTopic extends StepTopic {
+  const CodeTopic(this.title);
+
+  final String? title;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'code', 'title': ?title};
+}
+
+/// find_tools：查不在列表里的工具。
+class FindToolsTopic extends StepTopic {
+  const FindToolsTopic(this.query);
+
+  final String? query;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'findTools', 'query': ?query};
+}
+
 /// 调用户接进来的外部服务（MCP）的一个工具。
 class ExternalTopic extends StepTopic {
   const ExternalTopic(this.service, this.tool);
@@ -231,6 +256,18 @@ class ExternalTopic extends StepTopic {
 
   @override
   Map<String, Object?> toJson() => {'k': 'external', 'service': service, 'tool': tool};
+}
+
+/// 读迷你应用公开的数据，或调它公开的动作（[action]）。
+class AppTopic extends StepTopic {
+  const AppTopic(this.app, this.what, {this.action = false});
+
+  final String app;
+  final String what;
+  final bool action;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'app', 'app': app, 'what': what, if (action) 'action': true};
 }
 
 /// 找地方，[query] 是地点名或一类地方。
@@ -261,6 +298,34 @@ class WeatherTopic extends StepTopic {
 
   @override
   Map<String, Object?> toJson() => {'k': 'weather', 'where': ?where};
+}
+
+/// 交给写应用的模型做一个应用。
+class BuildAppTopic extends StepTopic {
+  const BuildAppTopic(this.name, {this.edit = false});
+
+  final String? name;
+
+  /// 改已装的应用，而不是做新的。
+  final bool edit;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'buildApp', 'name': ?name, if (edit) 'edit': true};
+}
+
+/// 工作区里的文件：读、写、改，或跑一条命令。
+enum FileAction { read, write, edit, bash }
+
+class FileTopic extends StepTopic {
+  const FileTopic(this.action, this.what);
+
+  final FileAction action;
+
+  /// 读写的路径，或命令的说明（没写说明时是命令本身）。
+  final String? what;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'file', 'action': action.name, 'what': ?what};
 }
 
 /// 存一项常用地点。
@@ -592,6 +657,7 @@ abstract interface class DisplayCard {
           ),
         'balance' => BalanceCard(balance: j['balance'] as int?, dorm: j['dorm'] as String?, kwh: (j['kwh'] as num?)?.toDouble()),
         'locationOff' => const LocationOffCard(),
+        'appBuild' => AppBuildCard(project: j['project'] as String, name: j['name'] as String? ?? ''),
         _ => null,
       };
 }
@@ -707,6 +773,18 @@ class LocationOffCard extends AssistantCard implements DisplayCard {
 
   @override
   Map<String, Object?> toJson() => {'type': 'locationOff'};
+}
+
+/// 交给写应用的模型做的那个应用：名字、制作到哪了、「打开」进制作页。进度看的是制作本身
+/// （App 开着期间一直在），记录里只存项目与名字。
+class AppBuildCard extends AssistantCard implements DisplayCard {
+  const AppBuildCard({required this.project, required this.name});
+
+  final String project;
+  final String name;
+
+  @override
+  Map<String, Object?> toJson() => {'type': 'appBuild', 'project': project, 'name': name};
 }
 
 /// 助手刚约下的一段空间，卡上能撤销。

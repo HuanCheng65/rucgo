@@ -476,7 +476,7 @@ class PendingBookingView extends ConsumerWidget {
           undone: null,
           failed: l10n.assistantEvaluationSubmitFailed,
         ),
-      ActionKind.externalTool => (
+      ActionKind.externalTool || ActionKind.appAction => (
           confirm: l10n.externalRun,
           decline: l10n.externalNotNow,
           done: l10n.externalDone,
@@ -669,7 +669,9 @@ String _confirmCardTitle(L10n l10n, String tool) => switch (tool) {
       'card_loss' => l10n.assistantCardCampusCard,
       'evaluation_fill' || 'evaluation_submit' => l10n.assistantCardEvaluation,
       'task_create' || 'task_cancel' => l10n.taskCardTitle,
-      _ => throw StateError('不认识放出待确认卡的工具：$tool'),
+      final t when t.startsWith('app_') => l10n.assistantCardApp,
+      // 剩下的是外部服务（MCP）的工具：名字带服务前缀，列不完。
+      _ => l10n.externalToolsGroup,
     };
 
 /// 卡片标题行写的是哪一类事。
@@ -682,6 +684,7 @@ String _actionCardTitle(L10n l10n, ActionKind kind) => switch (kind) {
       ActionKind.taskBooking || ActionKind.spaceBooking || ActionKind.bookingCancel => l10n.assistantCardBooking,
       ActionKind.applicationSubmit => l10n.assistantCardApplication,
       ActionKind.externalTool => l10n.externalToolsGroup,
+      ActionKind.appAction => l10n.assistantCardApp,
     };
 
 /// 办成的一件事：标题、几行、状态；能撤回的，标题行右侧给撤回键（文字按钮），撤回后
@@ -1015,6 +1018,15 @@ String wakesText(L10n l10n, List<TaskWake> wakes) {
         parts.add(l10n.taskEveryHours(hours));
       case ClassWake(:final trigger):
         parts.add(classTriggerText(l10n, trigger));
+      case EventWake(:final event):
+        parts.add(switch (event) {
+          'notice' => l10n.taskOnNotice,
+          'grade' => l10n.taskOnGrade,
+          'booking' => l10n.taskOnBooking,
+          'application' => l10n.taskOnApplication,
+          'repair' => l10n.taskOnRepair,
+          _ => l10n.taskOnCardTrade,
+        });
     }
   }
   return parts.join(l10n.taskReasonSeparator);

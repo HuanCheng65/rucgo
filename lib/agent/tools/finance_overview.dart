@@ -19,6 +19,9 @@ class FinanceOverviewTool extends AgentTool {
   String get name => 'finance_overview';
 
   @override
+  String get returns => '{fees: {year: number, item: string, due: string, paid: string, owed: string, note?: string}[], owed_now: string, payouts: {months: {month: string /* YYYY-MM */, net: string, items: {name: string, category: string, gross: string, tax?: string, net: string}[]}[], net_total: string}}（金额是元，字符串）';
+
+  @override
   String get description =>
       '查学费等缴费情况，以及奖学金、助学金、助教助管津贴、劳务费等发放到账。'
       '问「学费交了没有」「还欠多少钱」「奖学金发了吗」「这个月助学金到账没有」「今年拿了多少补助」时用。'

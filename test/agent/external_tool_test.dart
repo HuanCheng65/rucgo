@@ -170,6 +170,39 @@ void main() {
       expect((out.data! as Map)['content'], '（服务没有返回内容）');
     });
 
+    test('有结构化结果的单独交出来，同一份 JSON 文字不重复；outputSchema 写成 returns', () async {
+      final out = await externalOutput(
+        _server,
+        const McpResult([McpText('{"temp": 3, "sky": "晴"}')], structured: {'temp': 3, 'sky': '晴'}),
+        _context(),
+      );
+      final data = out.data! as Map<String, Object?>;
+      expect(data['structured'], {'temp': 3, 'sky': '晴'});
+      expect(data.containsKey('content'), isFalse);
+
+      const info = McpToolInfo(
+        name: 'maps_weather',
+        description: '查天气',
+        schema: {'type': 'object'},
+        readOnly: true,
+        output: {
+          'type': 'object',
+          'properties': {
+            'temp': {'type': 'number', 'description': '摄氏度'},
+            'sky': {'type': 'string', 'enum': ['晴', '雨']},
+            'hours': {
+              'type': 'array',
+              'items': {'type': 'object', 'properties': {'at': {'type': 'string'}}, 'required': ['at']},
+            },
+          },
+          'required': ['temp', 'sky'],
+        },
+      );
+      final tool = ExternalReadTool(_server, info, (_, _, _) async => const McpResult([]));
+      expect(tool.returns, contains('structured: {temp: number /* 摄氏度 */, sky: "晴" | "雨", hours?: Array<{at: string}>}'));
+      expect(ExternalReadTool(_server, _weather, (_, _, _) async => const McpResult([])).returns, isNull);
+    });
+
     test('服务说出错了：原话照给', () async {
       final out = await externalOutput(_server, const McpResult([McpText('city 必填')], isError: true), _context());
       final data = out.data! as Map<String, Object?>;

@@ -1,0 +1,44 @@
+{
+  "id": "studyrooms",
+  "name": "研讨间",
+  "icon": "room",
+  "description": "成长空间时段有空位时提醒，确认后预约",
+  "scopes": [
+    "store",
+    "notify",
+    "tile",
+    "spaces:read",
+    "spaces:book",
+    "pages"
+  ],
+  "uses": [],
+  "channels": {
+    "free": {
+      "name": "空位提醒",
+      "kind": "reminder"
+    }
+  },
+  "tile": true,
+  "every": 15,
+  "exports": {
+    "watching": {
+      "kind": "view",
+      "describe": "成长空间空位提醒",
+      "type": {
+        "list": {
+          "room": "string",
+          "date": {
+            "string": "YYYY-MM-DD"
+          },
+          "start": {
+            "string": "HH:mm"
+          },
+          "end": {
+            "string": "HH:mm"
+          },
+          "free": "boolean"
+        }
+      }
+    }
+  }
+}

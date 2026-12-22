@@ -16,11 +16,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 
+import '../capabilities/campus/common.dart';
+import '../events/arrivals.dart';
+import '../events/event_log.dart';
+import '../events/event_observer.dart';
+import '../miniapp/user_apps.dart';
+import '../miniapp/background.dart';
 import '../reminders/reminder_observer.dart';
 import '../services.dart';
+import '../state/capabilities.dart';
 import '../state/dependencies.dart';
 import '../state/settings.dart';
 import '../widgets/widget_snapshot.dart';
+import 'isolate_lock.dart';
 import 'refresh.dart';
 import 'refresh_log.dart';
 
@@ -37,6 +45,7 @@ const _foregroundPort = 'rucgo.foreground';
 /// 检测地址，没问题；原生系统在国内若验证不过，任务会一直等。
 Future<void> scheduleBackgroundRefresh() async {
   await Workmanager().initialize(backgroundDispatcher);
+  await scheduleMiniAppTimer();
   await Workmanager().registerPeriodicTask(
     _task,
     _task,
@@ -45,6 +54,33 @@ Future<void> scheduleBackgroundRefresh() async {
     existingWorkPolicy: ExistingPeriodicWorkPolicy.update,
   );
 }
+
+/// 定时叫醒迷你应用（有应用用 every() 时）。15 分钟是 WorkManager 周期任务的下限；应用
+/// 自己记着上次跑的时间，没到它要的间隔就不跑。没有这样的应用就撤掉。
+Future<void> scheduleMiniAppTimer() async {
+  final every = [for (final a in allMiniApps) ?a.every];
+  if (every.isEmpty) {
+    await Workmanager().cancelByUniqueName(miniAppTimerTask);
+    return;
+  }
+  await Workmanager().registerPeriodicTask(
+    miniAppTimerTask,
+    miniAppTimerTask,
+    frequency: every.reduce((a, b) => a < b ? a : b),
+    constraints: Constraints(networkType: NetworkType.connected, requiresBatteryNotLow: true),
+    existingWorkPolicy: ExistingPeriodicWorkPolicy.update,
+  );
+}
+
+/// 到 [at] 叫醒应用 [caller]（clock.wake）：一次性任务，每个应用一个名字，新的盖掉旧的。
+/// 不要求联网：多半只是重算磁贴。夜里也叫，到了第二天的磁贴要马上变。
+Future<void> scheduleMiniAppClock(String caller, DateTime at) => Workmanager().registerOneOffTask(
+      '$miniAppClockTask:$caller',
+      miniAppClockTask,
+      initialDelay: at.difference(DateTime.now()),
+      inputData: {'caller': caller},
+      existingWorkPolicy: ExistingWorkPolicy.replace,
+    );
 
 /// 到 [at] 另跑一遍后台取数：自动任务里「课前 10 分钟」这类到点要查、要办的，两小时
 /// 一遍赶不上。只留最近的一次（新的盖掉旧的）。
@@ -64,7 +100,22 @@ Future<void> scheduleTaskWake(DateTime at) {
 
 @pragma('vm:entry-point')
 void backgroundDispatcher() {
-  Workmanager().executeTask((task, _) async {
+  Workmanager().executeTask((task, inputData) async {
+    // 收到了迷你应用关心的短信：跑一遍用短信的应用。
+    if (task == miniAppSmsTask) {
+      await wakeMiniApps(scope: 'sms:read');
+      return true;
+    }
+    // 应用要的到点叫醒（now('day') 到了第二天）。
+    if (task == miniAppClockTask) {
+      if (inputData?['caller'] case final String caller) await wakeMiniApps(caller: caller);
+      return true;
+    }
+    // 定时：夜里（0–6 点）不跑，同后台取数。
+    if (task == miniAppTimerTask) {
+      if (DateTime.now().hour >= 6) await wakeMiniApps(scope: timerWake);
+      return true;
+    }
     if (task != _task) throw ArgumentError('不认识的后台任务：$task');
     DartPluginRegistrant.ensureInitialized();
     final preferences = await openPreferences();
@@ -86,6 +137,12 @@ Future<RefreshOutcome> _run(SharedPreferencesWithCache preferences,
   // 0–6 点不取：这时发出的通知只会把人吵醒，而早上第一节课的提醒前一晚已经排好。
   if (DateTime.now().hour < 6) return RefreshOutcome.night;
   if (await ForegroundRefresh.handOff()) return RefreshOutcome.handedOff;
+  // 和迷你应用的后台叫醒轮流用 Cookie 罐（见 isolate_lock.dart）。
+  return withIsolateLock(cookieLock, () => _refresh(preferences, wakeAt: wakeAt));
+}
+
+Future<RefreshOutcome> _refresh(SharedPreferencesWithCache preferences,
+    {required Future<void> Function(DateTime at) wakeAt}) async {
 
   final userAgent = preferences.getString(SettingKeys.userAgent);
   if (userAgent == null) return RefreshOutcome.noUserAgent;
@@ -96,11 +153,15 @@ Future<RefreshOutcome> _run(SharedPreferencesWithCache preferences,
   // 观察者排提醒、写小组件的那些活在微任务里，取数返回时可能还没做完；isolate 一
   // 结束它们就没了。收集起来，等全部做完再返回。出错由这里接，记进调试页。
   final jobs = <Future<void>>[];
+  // 这一遍比出了新事件的类别：取完再叫醒等着的应用（用这一遍的容器，不另开 Cookie 罐）。
+  final arrived = <String>{};
+  if (UserApps.installed.isEmpty) await UserApps.load();
   final container = ProviderContainer(
     retry: (_, _) => null,
     observers: [
       ReminderObserver(services.reminders, classesChanged: planClassTaskBatch, track: jobs.add),
       WidgetSnapshotObserver(track: jobs.add),
+      EventObserver(appEventLog, arrived: (_, kinds) async => arrived.addAll(kinds), track: jobs.add),
     ],
     overrides: [...services.overrides, taskWakeProvider.overrideWithValue(wakeAt)],
   );
@@ -113,6 +174,17 @@ Future<RefreshOutcome> _run(SharedPreferencesWithCache preferences,
       final batch = [...jobs];
       jobs.clear();
       await Future.wait(batch);
+    }
+    if (arrived.isNotEmpty) {
+      await runEventTaskBatch(container, arrived);
+      await runWaitingApps(
+        arrived,
+        appCapabilities(
+          spaces: () async => services.reserve,
+          campus: CampusData(() async => container),
+          cookies: () async => services.store.jar,
+        ),
+      );
     }
     return outcome;
   } catch (e) {

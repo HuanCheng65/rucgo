@@ -110,10 +110,8 @@ void main() {
         const ChatMessage.user('二'),
         const ChatMessage.assistant('答二'),
       ];
-      // 只有两问，留两问时没有可压的；附图那条不算第三问。
-      expect(splitHistory(history, keep: 2), isNull);
-      final split = splitHistory(history, keep: 1)!;
-      expect(split.recent.first.content, '二');
+      // 附图那条不算一问。
+      expect(currentQuestion(history.sublist(0, 5))!.content, '一');
       expect(renderTranscript(history), contains('[App 附上的图片，图片略]'));
     });
   });
@@ -295,7 +293,7 @@ class _RejectAll extends ScriptedModel {
 
   @override
   Stream<ChatDelta> stream(List<ChatMessage> messages, List<ToolSpec> tools,
-      {required Future<void> cancelled, Object? toolChoice}) {
+      {required Future<void> cancelled, Object? toolChoice, ResponseFormat? format}) {
     sentImages.add(messages.any((m) => m.images > 0));
     if (sentImages.length == 1) return super.stream(messages, tools, cancelled: cancelled, toolChoice: toolChoice);
     return Stream.error(const LlmError('bad request', status: 400));
@@ -307,6 +305,6 @@ class _Down extends ScriptedModel {
 
   @override
   Stream<ChatDelta> stream(List<ChatMessage> messages, List<ToolSpec> tools,
-          {required Future<void> cancelled, Object? toolChoice}) =>
+          {required Future<void> cancelled, Object? toolChoice, ResponseFormat? format}) =>
       Stream.error(const LlmError('Service Unavailable', status: 503));
 }
