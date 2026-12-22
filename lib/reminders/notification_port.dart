@@ -145,7 +145,7 @@ class LocalNotifications implements NotificationPort, ReminderTaps {
         id: reminder.id,
         title: reminder.title,
         body: reminder.body,
-        payload: reminder.target.encode(),
+        payload: reminder.payload,
         scheduledDate: tz.TZDateTime.from(reminder.at, tz.local),
         notificationDetails: _details(reminder, l10n),
         // 上课前十分钟的提醒晚响几分钟就没有意义了，要精确闹钟（USE_EXACT_ALARM，
