@@ -1,0 +1,141 @@
+/// 主对话作为一份大家共用的东西：列出各段、读一段、往里放一条，没打开的也能放。
+///
+/// 什么时候另起一段由插件定（[conversationSplit]），App 自带的那份一直接着原来那段。
+library;
+
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../agent/agent_session.dart' show AgentSession;
+import '../agent/chat.dart' show ChatMessage;
+import '../agent/chat_store.dart';
+import '../agent/tasks/task_log.dart';
+import '../agent/tools/ask_user.dart' show AskUserTool;
+import '../agent/tools/format.dart' show two;
+import '../plugins/kernel.dart';
+import 'assistant.dart';
+import 'chat_history.dart';
+import 'chat_log.dart' show MessagePosted;
+import 'plugins.dart';
+
+/// 要往一段对话里接新的一条时，那段现在的样子。
+class SplitInput {
+  const SplitInput({required this.now, required this.last, required this.history, required this.posting});
+
+  final DateTime now;
+
+  /// 那段里最后一件事的时刻。
+  final DateTime last;
+
+  /// 那段发给模型的历史。
+  final List<ChatMessage> history;
+
+  /// 接的是别处放进来的一条；为假是用户问了一句。
+  final bool posting;
+}
+
+/// 该不该另起一段。只由 App 自带的插件定。
+const conversationSplit = SyncMethod<SplitInput, bool>(
+  'conversation.split@1',
+  policy: ServicePolicy(userIntercept: InterceptMode.none),
+);
+
+/// 一直接着原来那段，用户点「新对话」才另起。
+class KeepConversationPlugin extends Plugin {
+  @override
+  String get id => 'builtin.conversation';
+
+  @override
+  Trust get trust => Trust.builtin;
+
+  @override
+  void setup(PluginScope scope) => scope.provideSync(conversationSplit, (_) => false);
+}
+
+/// 对话的编号：开始的时刻。
+String conversationName(DateTime at) =>
+    '${at.year}${two(at.month)}${two(at.day)}-${two(at.hour)}${two(at.minute)}${two(at.second)}';
+
+final conversationsProvider = Provider<Conversations>(Conversations.new, name: 'conversations');
+
+class Conversations {
+  Conversations(this._ref);
+
+  final Ref _ref;
+  Future<void> _tail = Future.value();
+
+  ChatStore get _store => _ref.read(chatStoreProvider);
+
+  /// 存着的各段，最近的在前。
+  Future<List<ChatSummary>> all() => _store.all();
+
+  /// 一段的记录。
+  Future<List<TaskLogEntry>> log(String id) => _store.log(id);
+
+  /// 往主对话里放一条，不是在回答用户：界面上是 Remi 说的一段，下一问时模型知道自己发过它；
+  /// 不算用户说的话，不能拿来当授权。
+  ///
+  /// [source] 是谁放的（插件编号），[key] 是它自己的编号：同一处的同一条只放一次。[to] 是放进
+  /// 哪一段，不给就接在最近那段后面（该另起一段时另起）。那段正在回答时，等答完再接上。
+  ///
+  /// 返回放进了哪一段。用户关了「保存对话记录」、又没有开着的对话时没有地方放，为空。
+  Future<String?> post({required String source, required String key, required String text, String? to}) {
+    // 一条一条来：两处同时放时，查重与另起一段都要看到前一条。
+    final result = _tail.then((_) => _post(source, key, text, to));
+    _tail = result.then((_) {}, onError: (Object _) {});
+    return result;
+  }
+
+  Future<String?> _post(String source, String key, String text, String? to) async {
+    final all = await _store.all();
+    final chat = _ref.read(assistantChatProvider.notifier);
+    if (chat.hasPosted(source, key)) return chat.conversation;
+    for (final c in all) {
+      if (c.posted.contains((source: source, key: key))) return c.id;
+    }
+    if (to != null && to != chat.conversation && !all.any((c) => c.id == to)) throw StateError('没有编号为 $to 的对话');
+
+    final now = _ref.read(assistantClockProvider)();
+    final latest = to ?? chat.conversation ?? all.firstOrNull?.id;
+    var target = latest;
+    if (to == null && latest != null && await _split(latest, now)) target = null;
+
+    final message = MessagePosted(now, source: source, key: key, text: text);
+    // 上面等的时候用户可能打开、换掉了对话：以现在开着的为准。
+    if (target != null && target == chat.conversation) {
+      chat.post(message);
+      _ref.invalidate(chatListProvider);
+      return target;
+    }
+    if (!_ref.read(chatHistorySettingsProvider).save) return null;
+    if (target == null) {
+      final name = conversationName(now);
+      target = name;
+      for (var n = 2; all.any((c) => c.id == target) || target == chat.conversation; n++) {
+        target = '$name-$n';
+      }
+    }
+    await _store.append(target!, PostedEntry(now, source: source, key: key, text: text));
+    _ref.invalidate(chatListProvider);
+    return target;
+  }
+
+  Future<bool> _split(String id, DateTime now) async {
+    final open = _ref.read(assistantChatProvider.notifier).conversation == id;
+    final log = open ? const <TaskLogEntry>[] : await _store.log(id);
+    final events = open ? _ref.read(assistantChatProvider.notifier).events : null;
+    final history = open ? _ref.read(assistantChatProvider).history : chatHistory(log);
+    // 停在提问上的那段还在等用户回答，不另起。
+    if (AgentSession.pendingAsk(history, AskUserTool.toolName) != null) return false;
+    return _ref.read(pluginKernelProvider).get(
+      conversationSplit,
+      SplitInput(
+        now: now,
+        last: events?.lastOrNull?.at ?? log.lastOrNull?.at ?? now,
+        history: history,
+        posting: true,
+      ),
+    );
+  }
+}

@@ -94,6 +94,8 @@ class ChatLogWriter {
         if (kind == LoggedChat.assistant && turn is ReplyTurn && turn.status != ReplyStatus.running) _cards(at, turn);
       case PluginRecorded(:final at, :final plugin, kind: final event, :final data):
         append(PluginEntry(at, plugin: plugin, event: event, data: data));
+      case MessagePosted(:final at, :final source, :final key, :final text):
+        if (kind == LoggedChat.assistant) append(PostedEntry(at, source: source, key: key, text: text));
       case WokenUp() ||
             ThoughtRecorded() ||
             NoteRecorded() ||

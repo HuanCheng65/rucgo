@@ -41,7 +41,6 @@ import '../agent/tasks/task_log.dart';
 import '../agent/terms.dart' show CurrentTerm;
 import '../agent/tool.dart';
 import '../agent/tools/ask_user.dart';
-import '../agent/tools/format.dart' show two;
 import '../agent/code_mode.dart' show loadCodeRuntime;
 import '../agent/workspace.dart';
 import '../miniapp/user_apps.dart';
@@ -55,6 +54,7 @@ import 'authorization.dart';
 import 'chat_history.dart';
 import 'chat_log.dart';
 import 'chat_log_writer.dart';
+import 'conversations.dart';
 import 'chat_recorder.dart';
 import 'agent_log.dart';
 import 'hall_history.dart';
@@ -178,7 +178,7 @@ class AssistantChat extends Notifier<ChatState> {
           turns.addAll([UserTurn(question), ReplyTurn(text: answer, status: ReplyStatus.done)]);
         case TaskCardEntry() || TaskMessagesEntry() || TaskCompactedEntry() || TaskDoneEntry() || PluginEntry():
           break;
-        case ChatTurnEntry() || ChatCardsEntry() || ChatTitleEntry() || BuildRoundEntry():
+        case ChatTurnEntry() || ChatCardsEntry() || ChatTitleEntry() || BuildRoundEntry() || PostedEntry():
           throw StateError('任务记录里不该有主对话或制作页的条目');
       }
     }
@@ -206,7 +206,7 @@ class AssistantChat extends Notifier<ChatState> {
     _mainCampus = mainCampus;
     final log = await ref.read(chatStoreProvider).log(id);
     final entries = [for (final e in log) if (e is ChatTurnEntry) e];
-    if (entries.isEmpty) throw StateError('对话记录里没有编号为 $id 的对话');
+    if (entries.isEmpty && !log.any((e) => e is PostedEntry)) throw StateError('对话记录里没有编号为 $id 的对话');
     final history = chatHistory(log);
     // 重建要等网络（申请表重开），这期间用户可能已经问了一句、点了新对话或别的记录：
     // 编号与申请表先建在这里，确定还是这一段再换上。
@@ -456,6 +456,9 @@ class AssistantChat extends Notifier<ChatState> {
   /// 开着的这段对话在对话记录里的编号；还没问过为空。
   String? get conversation => _conversation;
 
+  /// 开着的这段里发生过的事。
+  List<ChatEvent> get events => _log.events;
+
   /// 这段对话记不记进对话记录：第一问（或重新打开）时按设置定下，中途改了设置从下一
   /// 段起算。只记一半的记录接不上（缺了前面的消息）。
   bool _saving = false;
@@ -501,6 +504,19 @@ class AssistantChat extends Notifier<ChatState> {
   /// [assistantDataProvider]。
   void send(String text, {required Map<String, String> features, required String mainCampus, required L10n l10n}) {
     if (state.busy) return;
+    // 隔久了、太长了要不要另起一段，由管它的插件定。停在提问上的那段要等回答，不另起。
+    if (task == null && _conversation != null && _pendingAsk() == null) {
+      final split = ref.read(pluginKernelProvider).get(
+            conversationSplit,
+            SplitInput(
+              now: _now(),
+              last: _log.events.lastOrNull?.at ?? _now(),
+              history: state.history,
+              posting: false,
+            ),
+          );
+      if (split) reset();
+    }
     _pressed = null;
     _l10n = l10n;
     _send(text, features: features, mainCampus: mainCampus);
@@ -513,7 +529,7 @@ class AssistantChat extends Notifier<ChatState> {
     // 一条用户消息（带着调用、没有结果的回复后面不能直接接用户消息）。
     final pending = _pendingAsk();
     if (_conversation == null) {
-      _conversation = _conversationName(ref.read(assistantClockProvider)());
+      _conversation = conversationName(ref.read(assistantClockProvider)());
       _saving = task == null && ref.read(chatHistorySettingsProvider).save;
     }
     _add(QuestionSent(_now(), question, asked: pending == null ? null : _askedIn(pending)));
@@ -784,7 +800,23 @@ class AssistantChat extends Notifier<ChatState> {
     _ended();
   }
 
+  /// 别处放进来的、等这一问答完再接上的几条。
+  final _waiting = <MessagePosted>[];
+
+  /// 开着的这段里放进一条（见 `Conversations.post`）；正在回答时等答完再接上。
+  void post(MessagePosted message) {
+    if (_conversation == null) throw StateError('还没有开着的对话');
+    state.busy ? _waiting.add(message) : _add(message);
+  }
+
+  /// 这一条已经放进来了，或在等着。
+  bool hasPosted(String source, String key) =>
+      [..._log.events.whereType<MessagePosted>(), ..._waiting].any((m) => m.source == source && m.key == key);
+
   void _ended() {
+    final waiting = [..._waiting];
+    _waiting.clear();
+    waiting.forEach(_add);
     if (_saving) ref.invalidate(chatListProvider);
   }
 
@@ -811,9 +843,6 @@ class AssistantChat extends Notifier<ChatState> {
           steps.any((s) => s.id == callId && (s.topic is MemorySaveTopic || s.topic is MemoryDeleteTopic)),
         _ => false,
       };
-
-  static String _conversationName(DateTime at) =>
-      '${at.year}${two(at.month)}${two(at.day)}-${two(at.hour)}${two(at.minute)}${two(at.second)}';
 
   /// 记一条：任务对话进任务记录，主对话进对话记录（这段对话记的话）。写不进去不能挡住
   /// 回答，但也不能当没发生：交给 Zone 的错误处理报出来。

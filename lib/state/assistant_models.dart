@@ -143,7 +143,11 @@ class ReplyTurn extends ChatTurn {
     this.elapsed,
     this.restored,
     this.groups,
+    this.source,
   });
+
+  /// 不是在回答用户、由 App 里别处放进来的（`MessagePosted`）：谁放的。
+  final String? source;
 
   /// 从对话记录重开的一问：卡片的快照，与 [toolCards] 一一对应（重建出来的卡一张对一条）。
   /// 按下一张卡时，别的卡照这里的重记。当场问的为空。
@@ -249,6 +253,7 @@ class ReplyTurn extends ChatTurn {
         elapsed: elapsed ?? this.elapsed,
         restored: restored,
         groups: groups,
+        source: source,
       );
 
   ReplyTurn withRestored(List<CardSnapshot> snapshots) => ReplyTurn(
@@ -263,6 +268,7 @@ class ReplyTurn extends ChatTurn {
         elapsed: elapsed,
         restored: snapshots,
         groups: groups,
+        source: source,
       );
 }
 

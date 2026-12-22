@@ -28,6 +28,7 @@ import 'assistant.dart' show assistantMemoryProvider;
 import 'capabilities.dart';
 import '../ui/entries.dart';
 import 'chat_history.dart';
+import 'conversations.dart';
 
 /// 全 App 一个内核。App 自带的插件（提示、记忆）在建内核时就装上：它们的 setup 是同步的，
 /// 第一帧就生效。
@@ -37,6 +38,7 @@ final pluginKernelProvider = Provider<Kernel>((ref) {
     unawaited(kernel.install(p));
   }
   unawaited(kernel.install(ref.read(basePromptPluginProvider)));
+  unawaited(kernel.install(KeepConversationPlugin()));
   unawaited(kernel.install(BuiltinEntriesPlugin()));
   unawaited(kernel.install(SchoolDataPlugin()));
   unawaited(kernel.install(SchoolActionsPlugin()));

@@ -23,6 +23,7 @@ class ChatSummary {
     required this.updated,
     required this.result,
     required this.text,
+    this.posted = const {},
   });
 
   final String id;
@@ -39,6 +40,9 @@ class ChatSummary {
 
   /// 各问的原话与回答连在一起，搜索用。
   final String text;
+
+  /// 别处放进来的那几条（[PostedEntry]），按来源与编号认。
+  final Set<({String source, String key})> posted;
 }
 
 /// 列表上一段对话标的结果，取最后一张卡。
@@ -55,21 +59,32 @@ enum ChatResult {
   unsubmitted,
 }
 
-/// 由一段对话的记录算出列表上的那一行。一问都没有的（只有消息的残缺记录）为空。
+/// 由一段对话的记录算出列表上的那一行。一问都没有、也没有别处放进
+/// 来的（只有消息的残缺记录）为空。
 ChatSummary? summarize(String id, List<TaskLogEntry> log) {
   final turns = [for (final e in log) if (e is ChatTurnEntry) e];
-  if (turns.isEmpty) return null;
-  final title = [for (final e in log) if (e is ChatTitleEntry) e.title].lastOrNull ?? turns.first.question;
+  final posted = [for (final e in log) if (e is PostedEntry) e];
+  if (turns.isEmpty && posted.isEmpty) return null;
+  final title = [for (final e in log) if (e is ChatTitleEntry) e.title].lastOrNull ??
+      turns.firstOrNull?.question ??
+      posted.first.text.trim().split('\n').first;
   final cards = latestCards(log);
   final last = [for (final t in turns) ...cards[t.at]!].lastOrNull;
   return ChatSummary(
     id: id,
     title: title,
-    started: turns.first.at,
+    started: log.firstWhere((e) => e is ChatTurnEntry || e is PostedEntry).at,
     // 改名、插件自己记的事不算对话有了新进展。
     updated: log.lastWhere((e) => e is! ChatTitleEntry && e is! PluginEntry).at,
     result: last == null ? null : resultOf(last),
-    text: [for (final t in turns) '${t.question}\n${hideComponentTags(t.answer)}'].join('\n'),
+    text: [
+      for (final e in log)
+        if (e is ChatTurnEntry)
+          '${e.question}\n${hideComponentTags(e.answer)}'
+        else if (e is PostedEntry)
+          hideComponentTags(e.text),
+    ].join('\n'),
+    posted: {for (final e in posted) (source: e.source, key: e.key)},
   );
 }
 
