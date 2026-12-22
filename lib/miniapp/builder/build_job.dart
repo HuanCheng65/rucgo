@@ -123,6 +123,9 @@ const _keptOutput = 20000;
 
 String _cut(String text) => text.length <= _keptOutput ? text : '${text.substring(0, _keptOutput)}\n……（后面没存）';
 
+/// 给用户看的出错说明：[StateError] 里写的就是说明，去掉它自带的「Bad state:」。
+String buildErrorText(Object e) => e is StateError ? e.message : '$e';
+
 /// 制作到哪了：Remi 的应用卡、制作页顶上的按钮看它。
 enum BuildPhase {
   /// 模型在做。
@@ -381,7 +384,7 @@ class BuildJob extends ChangeNotifier implements WebGate {
         notifyListeners();
       }
     } on Object catch (e) {
-      error = '$e';
+      error = buildErrorText(e);
     } finally {
       _stop = null;
       confirming?.answer(false);

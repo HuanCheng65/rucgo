@@ -106,6 +106,10 @@ void main() {
   });
   tearDown(() => tmp.deleteSync(recursive: true));
 
+  test('没填 API Key：只显示说明，不带「Bad state:」', () {
+    expect(buildErrorText(StateError('请先填写 API Key')), '请先填写 API Key');
+  });
+
   test('交付、添加、修改后更新、恢复旧版本、删除', () async {
     final model = _Script([
       ('', [

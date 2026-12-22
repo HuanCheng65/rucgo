@@ -136,7 +136,7 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
       await job.showVersion(n);
       if (mounted) setState(() => _seenPreview = job.previewSerial);
     } on Object catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showRucSnackBar('$e');
+      if (mounted) ScaffoldMessenger.of(context).showRucSnackBar(buildErrorText(e));
     }
   }
 
@@ -200,7 +200,7 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
       }
       final app = await job.install(plan);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showRucSnackBar(updating ? '已更新到第 ${plan.version} 版' : '已添加到「我的应用」');
+      ScaffoldMessenger.of(context).showRucSnackBar(updating ? '已更新到第 ${plan.version} 版' : '已添加到服务页的「我的」');
       if (!updating) {
         // 新应用添加后直接打开它，制作页退下。
         final nav = Navigator.of(context);
@@ -208,7 +208,7 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
         unawaited(openMiniApp(nav.context, app));
       }
     } on Object catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showRucSnackBar('$e');
+      if (mounted) ScaffoldMessenger.of(context).showRucSnackBar(buildErrorText(e));
     } finally {
       if (mounted) setState(() => _installing = false);
     }
