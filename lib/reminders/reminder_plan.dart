@@ -83,6 +83,8 @@ sealed class ReminderTarget {
         ['build', final String project, final String action] => OpenBuild(project, action: action),
         ['remi'] => const OpenRemi(),
         ['todos'] => const OpenTodos(),
+        ['mail'] => const OpenMail(),
+        ['mail', final String mail] => OpenMail(mail),
         ['modelSettings'] => const OpenModelSettings(),
         ['miniapp', final String caller] => OpenMiniApp(caller),
         ['miniapp', final String caller, final String action] => OpenMiniApp(caller, action: action),
@@ -109,6 +111,16 @@ class OpenTodos extends ReminderTarget {
 
   @override
   List<Object> get _parts => ['todos'];
+}
+
+/// 邮箱，或其中一封。[mail] 是那封邮件的信封（`MailSummary.toJson` 的 JSON），没有就打开收件箱。
+class OpenMail extends ReminderTarget {
+  const OpenMail([this.mail]);
+
+  final String? mail;
+
+  @override
+  List<Object> get _parts => ['mail', ?mail];
 }
 
 /// Remi 的模型设置。分享来的要用模型整理，而模型还没设置时。

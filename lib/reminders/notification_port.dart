@@ -35,6 +35,15 @@ abstract interface class NotificationPort {
     DateTime? at,
   });
 
+  /// 新邮件的通知，单独一个渠道。
+  Future<void> showMail({
+    required int id,
+    required String title,
+    required String body,
+    required OpenMail target,
+    required L10n l10n,
+  });
+
   /// 已经排好、还没到点的那些的编号。
   Future<List<int>> pendingIds();
 
@@ -218,6 +227,31 @@ class LocalNotifications implements NotificationPort, ReminderTaps {
       androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
     );
   }
+
+  @override
+  Future<void> showMail({
+    required int id,
+    required String title,
+    required String body,
+    required OpenMail target,
+    required L10n l10n,
+  }) =>
+      _plugin.show(
+        id: id,
+        title: title,
+        body: body,
+        payload: target.encode(),
+        notificationDetails: NotificationDetails(
+          android: AndroidNotificationDetails(
+            'mail',
+            l10n.mailChannel,
+            subText: l10n.mailChannel,
+            importance: Importance.defaultImportance,
+            category: AndroidNotificationCategory.email,
+            styleInformation: BigTextStyleInformation(body),
+          ),
+        ),
+      );
 
   @override
   Future<List<int>> pendingIds() async =>

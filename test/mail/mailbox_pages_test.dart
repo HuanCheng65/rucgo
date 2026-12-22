@@ -1,0 +1,491 @@
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/chat.dart';
+import 'package:rucgo/agent/llm_client.dart';
+import 'package:rucgo/agent/sse.dart';
+import 'package:rucgo/design/theme.dart';
+import 'package:rucgo/l10n/l10n.dart';
+import 'package:rucgo/mail/mail_account.dart';
+import 'package:rucgo/mail/mail_client.dart';
+import 'package:rucgo/state/agenda_book.dart';
+import 'package:rucgo/state/assistant.dart';
+import 'package:rucgo/state/dependencies.dart';
+import 'package:rucgo/state/handin.dart';
+import 'package:rucgo/state/mail.dart';
+import 'package:rucgo/state/mail_tasks.dart';
+import 'package:rucgo/state/mailbox.dart';
+import 'package:rucgo/state/voice.dart';
+import 'package:rucgo/ui/mail/mail_html.dart';
+import 'package:rucgo/ui/mail/mail_people_field.dart';
+import 'package:rucgo/ui/mail/mail_tile.dart';
+import 'package:rucgo/ui/mail/mailbox_page.dart';
+
+import '../agent/scripted_model.dart';
+import '../support/reminders.dart';
+import '../voice/fake_voice.dart';
+import 'fake_mail.dart';
+
+/// 给了 MAIL_SHOTS（一个文件夹）就把各屏存成图，用来对照原型。
+final _shots = Platform.environment['MAIL_SHOTS'];
+final _boundary = GlobalKey();
+
+Future<void> _loadFonts() async {
+  if (_shots == null) return;
+  Future<ByteData> file(String path) async => ByteData.sublistView(await File(path).readAsBytes());
+  final root = Platform.environment['FLUTTER_ROOT']!;
+  for (final (family, path) in [
+    ('Roboto', Platform.environment['MAIL_SHOTS_FONT']!),
+    ('MaterialIcons', '$root/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf'),
+    ('Manrope', 'assets/fonts/Manrope.ttf'),
+  ]) {
+    await (FontLoader(family)..addFont(file(path))).load();
+  }
+}
+
+Future<void> _shot(WidgetTester tester, String name) async {
+  if (_shots == null) return;
+  final box = _boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+  await tester.runAsync(() async {
+    final image = await box.toImage(pixelRatio: 2);
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    await File('$_shots/$name.png').writeAsBytes(data!.buffer.asUint8List());
+  });
+}
+
+Future<void> _settle(WidgetTester tester, [int ms = 800]) async {
+  for (var i = 0; i < ms ~/ 50; i++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
+const qqMail = MailAccount(
+  id: 'qq',
+  kind: MailKind.qq,
+  address: 'demo@qq.example.com',
+  code: 'x',
+  name: '个人邮箱',
+  imapHost: 'imap',
+  smtpHost: 'smtp',
+);
+
+const _me = MailPerson('zhangyu@ruc.edu.cn', '张宇');
+const _wang = MailPerson('wang@example.edu.cn', '王同学');
+const _chen = MailPerson('chen@example.edu.cn', '陈同学');
+const _zhao = MailPerson('zhao@example.edu.cn', '赵老师');
+const _li = MailPerson('li@example.edu.cn', '李老师');
+
+MailMessage _mail(
+  int uid,
+  String account,
+  MailPerson from,
+  String subject,
+  DateTime at,
+  String text, {
+  String folder = 'INBOX',
+  List<MailPerson> to = const [_me],
+  List<MailPerson> cc = const [],
+  bool seen = true,
+  bool bulk = false,
+  bool flagged = false,
+  List<String> references = const [],
+  List<MailAttachment> files = const [],
+  String? html,
+}) =>
+    MailMessage(
+      summary: MailSummary(
+        account: account,
+        folder: folder,
+        uid: uid,
+        subject: subject,
+        from: from,
+        to: to,
+        cc: cc,
+        date: at,
+        seen: seen,
+        flagged: flagged,
+        bulk: bulk,
+        hasFiles: files.isNotEmpty,
+        messageId: '<$account$folder$uid@example.edu.cn>',
+        references: references,
+        preview: text.replaceAll('\n', ' '),
+      ),
+      text: text,
+      html: html,
+      references: references,
+      attachments: files,
+    );
+
+List<MailMessage> _all() => [
+      _mail(11, 'ruc', _wang, '小组作业分工', DateTime(2026, 12, 22, 9, 6), '张宇：\n数据部分我来写，你负责实验和图表，周日晚上合稿可以吗？',
+          to: const [_me, _chen], seen: false, files: const [MailAttachment(index: 0, name: '数据汇总.xlsx', size: 1258291)]),
+      _mail(10, 'ruc', _zhao, '期末论文提交要求', DateTime(2026, 12, 22, 8, 10),
+          '各位同学：\n期末论文请于 12月31日 22:00 前发到 homework@example.edu.cn，PDF 格式，文件名和邮件主题写「班级-学号-姓名-题目」。', seen: false),
+      _mail(31, 'qq', const MailPerson('weekly@example.com', '示例周刊'), '本周推荐阅读', DateTime(2026, 12, 22, 7), '本周推荐阅读。', bulk: true, seen: false),
+      _mail(30, 'qq', const MailPerson('news@example.org', '示例数据网站'), '年度回顾', DateTime(2026, 12, 21, 18), '年度回顾。', bulk: true),
+      _mail(29, 'qq', const MailPerson('ticket@example.com', '示例票务'), '车票预订成功', DateTime(2026, 12, 21, 22, 14), '你好：\n你预订的车票已出票。\n日期 1月16日 08:35 开。',
+          html: '<html><body><table bgcolor="#eee"><tr><td><img src="https://example.com/a.png" width="300" height="80">你预订的车票已出票</td></tr></table></body></html>'),
+      _mail(9, 'ruc', _li, '回复：请教论文实验的代码版本', DateTime(2026, 12, 21, 20, 40), '你好，\n表 3 用的是 v1.2 分支，有两处改动：\n1 批大小改为 64\n2 关闭了缓存预热\n有问题再联系。\n\n在 2026年12月18日 21:02，张宇写道：\n> 我在复现论文的实验',
+          references: const ['<rucSent5@example.edu.cn>']),
+      _mail(28, 'qq', const MailPerson('hr@example.com', '示例科技招聘'), '面试时间确认', DateTime(2026, 12, 21, 11, 20), '你好：\n线上面试安排在 12月28日 10:00，请于明天前回复是否参加。'),
+      _mail(8, 'ruc', _chen, '读书会场地', DateTime(2026, 12, 15, 15), '场地订好了。', flagged: true),
+      _mail(5, 'ruc', _me, '请教论文实验的代码版本', DateTime(2026, 12, 18, 21, 2), '我在复现论文的实验，想请教表 3 用的是哪个版本？', folder: 'Sent', to: const [_li]),
+      _mail(6, 'ruc', _me, '申请推荐信', DateTime(2026, 12, 18, 10), '赵老师好，想请您写一封推荐信，不知是否方便？', folder: 'Sent', to: const [_zhao]),
+    ];
+
+FakeMailClient _client([List<MailMessage>? mails]) => FakeMailClient(mails ?? _all())
+  ..folderList = const [
+    MailFolder.inbox,
+    MailFolder(path: 'Drafts', name: '草稿箱', role: MailRole.drafts),
+    MailFolder(path: 'Sent', name: '已发送', role: MailRole.sent),
+    MailFolder(path: 'Course', name: '课程'),
+    MailFolder(path: 'Junk', name: '垃圾邮件', role: MailRole.junk),
+    MailFolder(path: 'Trash', name: '已删除', role: MailRole.trash),
+  ];
+
+class _Accounts extends MailAccountsNotifier {
+  _Accounts(this.accounts);
+  final List<MailAccount> accounts;
+
+  @override
+  Future<List<MailAccount>> build() async => accounts;
+}
+
+class _Config extends AssistantConfigNotifier {
+  @override
+  Future<AssistantConfig> build() async => const AssistantConfig(
+        provider: LlmProvider.deepseek,
+        llm: LlmConfig(baseUrl: 'https://api.deepseek.com', apiKey: 'sk-test', model: 'deepseek-flash'),
+      );
+}
+
+/// 按信里的内容回答：不管先问哪一封都对得上。
+class _Reader implements ChatModel {
+  int asked = 0;
+
+  @override
+  Stream<ChatDelta> stream(List<ChatMessage> messages, List<ToolSpec> tools,
+      {required Future<void> cancelled, Object? toolChoice, ResponseFormat? format}) async* {
+    asked++;
+    final said = messages.last.content.toString();
+    final items = said.contains('期末论文')
+        ? '{"kind":"handin","title":"提交期末论文","quote":"期末论文请于 12月31日 22:00 前发到 homework@example.edu.cn","due":"2026-12-31 22:00","to":[{"address":"homework@example.edu.cn"}],"files":[{"name":"论文","formats":["PDF"]}]}'
+        : said.contains('面试')
+            ? '{"kind":"reply","title":"确认 12月28日 的面试","due":"2026-12-22","answers":["可以参加","想改时间"]}'
+            : said.contains('车票')
+                ? '{"kind":"event","title":"前往南京","start":"2027-01-16 08:35","end":null}'
+                : '';
+    yield TextDelta('{"items":[$items]}');
+    yield done;
+  }
+}
+
+Future<ProviderContainer> _show(WidgetTester tester, {FakeMailClient? client, ChatModel? model, Brightness brightness = Brightness.light, MailPrefs? prefs, List<MailAccount> accounts = const [rucMail, qqMail]}) async {
+  tester.view.physicalSize = const Size(390 * 3, 844 * 3);
+  tester.view.devicePixelRatio = 3;
+  addTearDown(tester.view.reset);
+  final mail = client ?? _client();
+  final stored = MemoryPrefs();
+  if (prefs != null) await stored.setString(MailboxKeys.prefs, prefs.encode());
+  await tester.pumpWidget(ProviderScope(
+    retry: (_, _) => null,
+    overrides: [
+      preferencesProvider.overrideWithValue(stored),
+      secretStoreProvider.overrideWithValue(MemorySecrets()),
+      agendaStoreProvider.overrideWithValue(MemoryAgendaStore()),
+      handinStoreProvider.overrideWithValue(MemoryHandinStore()),
+      assistantConfigProvider.overrideWith(_Config.new),
+      voiceConfigProvider.overrideWith(() => FixedVoiceConfig(sameAsChat)),
+      voiceRecorderProvider.overrideWithValue(FakeRecorder()),
+      chatModelFactoryProvider.overrideWithValue((_) => model ?? _Reader()),
+      assistantClockProvider.overrideWithValue(() => mailNow),
+      mailClientProvider.overrideWithValue(mail),
+      mailAccountsProvider.overrideWith(() => _Accounts(accounts)),
+      mailDeskProvider.overrideWith((ref) => deskOf(mail, accounts)),
+      mailHtmlViewProvider.overrideWithValue((html) => Container(height: 200, color: Colors.white, alignment: Alignment.center, child: const Text('网页'))),
+    ],
+    child: RepaintBoundary(
+      key: _boundary,
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        localizationsDelegates: L10n.localizationsDelegates,
+        supportedLocales: L10n.supportedLocales,
+        locale: const Locale('zh'),
+        theme: rucTheme(brightness),
+        home: Builder(
+          builder: (context) => Center(
+            child: TextButton(
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const MailboxPage())),
+              child: const Text('进入'),
+            ),
+          ),
+        ),
+      ),
+    ),
+  ));
+  await tester.tap(find.text('进入'));
+  await _settle(tester, 1200);
+  return ProviderScope.containerOf(tester.element(find.byType(MailboxPage)));
+}
+
+Future<void> _back(WidgetTester tester) => tester.tap(find.byIcon(Icons.arrow_back_rounded).last);
+
+Future<void> _end(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox());
+  await _settle(tester, 6000);
+}
+
+void main() {
+  setUpAll(_loadFonts);
+
+  for (final brightness in [Brightness.light, Brightness.dark]) {
+    final dark = brightness == Brightness.dark ? '-dark' : '';
+    testWidgets('收件箱：先问要不要列待处理，开启后出卡片$dark', (tester) async {
+      final model = _Reader();
+      final container = await _show(tester, model: model, brightness: brightness);
+      expect(find.text('全部邮箱，2 封未读'), findsOneWidget);
+      expect(find.text('在收件箱顶部列出待处理的邮件'), findsOneWidget);
+      expect(model.asked, 0, reason: '同意之前不发给模型');
+      await _shot(tester, 'box-ask$dark');
+      await tester.tap(find.text('开启'));
+      await _settle(tester, 1500);
+      expect(find.text('确认 12月28日 的面试'), findsOneWidget);
+      expect(find.text('提交期末论文'), findsOneWidget);
+      expect(model.asked, 6, reason: '订阅不问');
+      expect(container.read(mailTasksProvider).value!.tasks, hasLength(3));
+      await _shot(tester, 'box-inbox$dark');
+      await _end(tester);
+    });
+  }
+
+  testWidgets('滑动删除能撤销，过几秒才动服务器；右滑标已读', (tester) async {
+    final client = _client();
+    await _show(tester, client: client, prefs: const MailPrefs(todo: false));
+    await tester.drag(find.text('小组作业分工'), const Offset(-200, 0));
+    await tester.pump(const Duration(milliseconds: 16));
+    await _settle(tester);
+    expect(find.text('小组作业分工'), findsNothing);
+    expect(find.text('已删除 1 封邮件'), findsOneWidget);
+    expect(client.moved, isEmpty);
+    await tester.tap(find.text('撤销'));
+    await _settle(tester);
+    expect(find.text('小组作业分工'), findsOneWidget);
+    expect(client.moved, isEmpty);
+    await tester.drag(find.text('小组作业分工'), const Offset(-200, 0));
+    await _settle(tester, 6000);
+    expect(client.moved, [('ruc/INBOX/11', 'Trash')]);
+    await tester.drag(find.text('期末论文提交要求'), const Offset(300, 0));
+    await _settle(tester);
+    expect(client.marks['ruc/INBOX/10']?.seen, isTrue);
+    await _end(tester);
+  });
+
+  testWidgets('逐帧：滑动删除、卡片收走、换文件夹', (tester) async {
+    await _show(tester, prefs: const MailPrefs(todo: true));
+    Future<void> film(String name, int frames) async {
+      for (var i = 0; i < frames; i++) {
+        await _shot(tester, 'film-$name-${'$i'.padLeft(2, '0')}');
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+    }
+
+    await tester.drag(find.text('小组作业分工'), const Offset(-150, 0));
+    await film('delete', 12);
+    await _settle(tester);
+    await tester.tap(find.text('撤销'));
+    await _settle(tester);
+    await tester.drag(find.text('确认 12月28日 的面试'), const Offset(-500, 0));
+    await _settle(tester);
+    await tester.tap(find.text('加入日程'));
+    await tester.pump();
+    await film('card', 12);
+    await _settle(tester);
+    expect(find.text('加入日程'), findsNothing);
+    await tester.tap(find.text('收件箱'));
+    await _settle(tester);
+    await tester.tap(find.text('星标'));
+    await film('place', 12);
+    expect(find.text('读书会场地'), findsOneWidget);
+    await _end(tester);
+  }, skip: _shots == null);
+
+  testWidgets('滑到一半的样子与文件夹、多选', (tester) async {
+    final client = _client();
+    await _show(tester, client: client, prefs: const MailPrefs(todo: false));
+    final hand = await tester.startGesture(tester.getCenter(find.text('小组作业分工')));
+    for (var i = 0; i < 6; i++) {
+      await hand.moveBy(const Offset(-20, 0));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await _settle(tester, 200);
+    await _shot(tester, 'box-swipe');
+    await hand.moveBy(const Offset(100, 0));
+    await hand.up();
+    await _settle(tester);
+    expect(find.text('小组作业分工'), findsOneWidget);
+
+    await tester.tap(find.text('订阅'));
+    await _settle(tester);
+    expect(find.text('年度回顾'), findsWidgets);
+    await _shot(tester, 'box-fold');
+
+    await tester.tap(find.text('收件箱'));
+    await _settle(tester);
+    await _shot(tester, 'box-places');
+    await tester.tap(find.text('已发送'));
+    await _settle(tester);
+    expect(find.text('发给李老师'), findsOneWidget);
+    expect(find.text('已回复'), findsOneWidget);
+    expect(find.text('3 天未回复'), findsOneWidget);
+    await _shot(tester, 'box-sent');
+    await tester.tap(find.text('已发送').first);
+    await _settle(tester);
+    await tester.tap(find.text('收件箱'));
+    await _settle(tester);
+
+    await tester.tap(find.byType(MailAvatar).at(0));
+    await tester.tap(find.byType(MailAvatar).at(1));
+    await _settle(tester);
+    expect(find.text('已选择 2 封'), findsOneWidget);
+    await _shot(tester, 'box-select');
+    await tester.tap(find.text('已读'));
+    await _settle(tester);
+    expect(find.text('已选择 2 封'), findsNothing);
+    expect(client.marks.values.where((m) => m.seen ?? false), hasLength(2));
+    await _end(tester);
+  });
+
+  testWidgets('读信：往来、详情、排版、附件、待办横条', (tester) async {
+    final client = _client();
+    await _show(tester, client: client, prefs: const MailPrefs(todo: true));
+    await tester.tap(find.text('小组作业分工'));
+    await _settle(tester);
+    expect(client.marks['ruc/INBOX/11']?.seen, isTrue);
+    expect(find.text('回复全部'), findsOneWidget);
+    await tester.tap(find.text('发给我、陈同学'));
+    await _settle(tester);
+    await _shot(tester, 'read-files');
+    await _back(tester);
+    await _settle(tester);
+
+    await tester.scrollUntilVisible(find.text('回复：请教论文实验的代码版本'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('回复：请教论文实验的代码版本'));
+    await _settle(tester);
+    expect(find.text('我'), findsOneWidget, reason: '往来里自己发出的那封');
+    expect(find.textContaining('批大小改为'), findsOneWidget);
+    expect(find.text('显示引用内容'), findsOneWidget);
+    expect(find.text('回复全部'), findsNothing);
+    await _shot(tester, 'read-thread');
+    await _back(tester);
+    await _settle(tester);
+
+    await tester.tap(find.text('车票预订成功').last);
+    await _settle(tester);
+    expect(find.text('网页'), findsOneWidget);
+    expect(find.text('加入日程'), findsOneWidget);
+    await _shot(tester, 'read-ticket');
+    await tester.tap(find.text('加入日程'));
+    await _settle(tester);
+    expect(find.text('已加入日程'), findsOneWidget);
+    await _shot(tester, 'read-added');
+    await _end(tester);
+  });
+
+  testWidgets('写信：回复全部、补全联系人、抄送密送、签名、转发', (tester) async {
+    final client = _client();
+    final container = await _show(tester, client: client, prefs: const MailPrefs(todo: false, signature: '张宇\n信息学院'));
+    await tester.tap(find.text('小组作业分工'));
+    await _settle(tester);
+    await tester.tap(find.text('回复全部'));
+    await _settle(tester);
+    expect(find.text('王同学'), findsWidgets);
+    expect(find.text('陈同学'), findsOneWidget);
+    await _shot(tester, 'write-all');
+    await _back(tester);
+    await _settle(tester);
+    await _back(tester);
+    await _settle(tester);
+
+    await tester.tap(find.text('写邮件'));
+    await _settle(tester);
+    final to = find.descendant(of: find.byType(MailPeopleField).first, matching: find.byType(TextField));
+    await tester.enterText(to, '\u200b同');
+    await _settle(tester);
+    await _shot(tester, 'write-suggest');
+    await tester.tap(find.text('chen@example.edu.cn'));
+    await _settle(tester);
+    expect(find.text('陈同学'), findsOneWidget);
+    await tester.tap(find.text('抄送'));
+    await _settle(tester);
+    final bcc = find.descendant(of: find.byType(MailPeopleField).at(2), matching: find.byType(TextField));
+    await tester.enterText(bcc, '\u200bsecret@example.com');
+    await _settle(tester);
+    await _shot(tester, 'write-more');
+    await tester.enterText(find.byWidgetPredicate((w) => w is TextField && w.minLines == 3), '周日见。');
+    await _settle(tester);
+    await tester.tap(find.text('发送'));
+    await _settle(tester, 6500);
+    final sent = client.sent.single;
+    expect(sent.to.single.address, 'chen@example.edu.cn');
+    expect(sent.bcc.single.address, 'secret@example.com');
+    expect(sent.text, '周日见。\n\n张宇\n信息学院');
+    expect(sent.messageId, isNotNull);
+    expect(container.read(mailContactsProvider), isNotEmpty);
+    await _end(tester);
+  });
+
+  testWidgets('没发就离开：存成草稿，两处都有，能删掉', (tester) async {
+    final client = _client();
+    await _show(tester, client: client, prefs: const MailPrefs(todo: false));
+    await tester.tap(find.text('写邮件'));
+    await _settle(tester);
+    await tester.enterText(find.byWidgetPredicate((w) => w is TextField && w.minLines == 5), '写了一半');
+    await _back(tester);
+    await _settle(tester);
+    expect(find.text('已保存到草稿'), findsOneWidget);
+    expect(client.drafts.values.single.text, '写了一半');
+    await tester.tap(find.text('删除草稿'));
+    await _settle(tester);
+    expect(client.drafts, isEmpty);
+    await _end(tester);
+  });
+
+  testWidgets('搜索与设置', (tester) async {
+    await _show(tester, prefs: const MailPrefs(todo: false, signature: '张宇\n信息学院'));
+    await tester.tap(find.byIcon(Icons.search_rounded));
+    await _settle(tester);
+    await tester.enterText(find.byType(TextField), '论文');
+    await _settle(tester, 1200);
+    expect(find.text('3 封邮件'), findsOneWidget);
+    await _shot(tester, 'search');
+    await tester.tap(find.text('未读'));
+    await _settle(tester);
+    expect(find.text('1 封邮件'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '没有的');
+    await _settle(tester, 1200);
+    expect(find.text('没有找到邮件'), findsOneWidget);
+    await _back(tester);
+    await _settle(tester);
+    await tester.tap(find.byIcon(Icons.more_horiz_rounded));
+    await _settle(tester);
+    await _shot(tester, 'box-menu');
+    await tester.tap(find.text('邮件设置'));
+    await _settle(tester);
+    await _shot(tester, 'prefs');
+    await _end(tester);
+  });
+
+  testWidgets('连不上与授权码失效：说明是哪个邮箱，其余照常', (tester) async {
+    final client = _client()..failures['qq'] = const MailAuthFailure();
+    await _show(tester, client: client, prefs: const MailPrefs(todo: false));
+    expect(find.text('个人邮箱：授权码已失效'), findsOneWidget);
+    expect(find.text('小组作业分工'), findsOneWidget);
+    await _shot(tester, 'box-failed');
+    await _end(tester);
+  });
+}

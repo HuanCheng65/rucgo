@@ -8,6 +8,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:isolate';
 import 'dart:ui';
@@ -20,15 +21,22 @@ import '../capabilities/campus/common.dart';
 import '../events/arrivals.dart';
 import '../events/event_log.dart';
 import '../events/event_observer.dart';
+import '../mail/enough_mail_client.dart';
+import '../mail/mail_account.dart';
 import '../miniapp/user_apps.dart';
 import '../miniapp/background.dart';
+import '../reminders/notification_port.dart';
 import '../reminders/reminder_observer.dart';
+import '../reminders/reminder_scheduler.dart' show notificationL10n;
 import '../services.dart';
+import '../state/assistant_config.dart' show systemSecretStore;
 import '../state/capabilities.dart';
 import '../state/dependencies.dart';
+import '../state/mail.dart' show MailKeys;
 import '../state/settings.dart';
 import '../widgets/widget_snapshot.dart';
 import 'isolate_lock.dart';
+import 'mail_watch.dart';
 import 'refresh.dart';
 import 'refresh_log.dart';
 
@@ -116,6 +124,11 @@ void backgroundDispatcher() {
       if (DateTime.now().hour >= 6) await wakeMiniApps(scope: timerWake);
       return true;
     }
+    // 新邮件：不用学校的 Cookie，不必和别的后台任务轮流。夜里同样不看。
+    if (task == mailWatchTask) {
+      if (DateTime.now().hour >= 6) await _watchMail();
+      return true;
+    }
     if (task != _task) throw ArgumentError('不认识的后台任务：$task');
     DartPluginRegistrant.ensureInitialized();
     final preferences = await openPreferences();
@@ -130,6 +143,30 @@ void backgroundDispatcher() {
     if (wake case final at? when at.isAfter(DateTime.now())) await scheduleTaskWake(at);
     return true;
   });
+}
+
+Future<void> _watchMail() async {
+  DartPluginRegistrant.ensureInitialized();
+  final text = await systemSecretStore.read(MailKeys.accounts);
+  if (text == null || text.isEmpty) return;
+  final preferences = await openPreferences();
+  final client = EnoughMailClient(version: '');
+  final port = await LocalNotifications.open();
+  try {
+    await watchMail(
+      client: client,
+      accounts: [for (final a in jsonDecode(text) as List<dynamic>) MailAccount.fromJson(a as Map<String, dynamic>)],
+      preferences: preferences,
+      port: port,
+      l10n: notificationL10n(switch (preferences.getString(SettingKeys.locale)) {
+        final code? => Locale(code),
+        null => null,
+      }),
+    );
+  } finally {
+    client.disconnectAll();
+    await port.dispose();
+  }
 }
 
 Future<RefreshOutcome> _run(SharedPreferencesWithCache preferences,

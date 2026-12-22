@@ -1,0 +1,463 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
+
+import '../../design/components.dart';
+import '../../design/motion.dart';
+import '../../design/motion_kit.dart';
+import '../../design/tokens.dart';
+import '../../l10n/l10n.dart';
+import '../../mail/mail_account.dart';
+import '../../mail/mailbox.dart';
+import '../format.dart';
+
+/// 头像的底色：按地址固定，同一个人在哪里都是同一个颜色。都够深，上面放白字。
+const _tints = [
+  Color(0xFFA3602F),
+  Color(0xFF7A4E78),
+  Color(0xFF47695A),
+  Color(0xFF3E5F93),
+  Color(0xFF2B6C7B),
+  Color(0xFF8C1D24),
+  Color(0xFF59569A),
+  Color(0xFF7D6A2C),
+];
+
+/// 系统来信与订阅。
+const mailBulkTint = Color(0xFF6F6862);
+
+/// 发件人的头像：名字的第一个字。[checked] 时翻成一个勾。
+class MailAvatar extends StatelessWidget {
+  const MailAvatar({super.key, required this.person, this.bulk = false, this.size = 40, this.checked = false, this.text});
+
+  final MailPerson person;
+  final bool bulk;
+  final double size;
+  final bool checked;
+
+  /// 不用名字的第一个字时写什么。
+  final String? text;
+
+  static Color tint(MailPerson p) {
+    var sum = 0;
+    for (final u in p.address.toLowerCase().codeUnits) {
+      sum = (sum * 31 + u) & 0x3fffffff;
+    }
+    return _tints[sum % _tints.length];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final label = text ?? person.label.characters.firstOrNull?.toUpperCase() ?? '';
+    return ExcludeSemantics(
+      child: AnimatedContainer(
+        duration: Motion.of(context, Motion.press),
+        width: size,
+        height: size,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: checked ? c.textPrimary : (bulk ? mailBulkTint : tint(person)),
+          shape: BoxShape.circle,
+        ),
+        child: RucSwitcher(
+          fast: true,
+          scale: true,
+          alignment: Alignment.center,
+          child: checked
+              ? Icon(Icons.check_rounded, key: const ValueKey('check'), size: size * 0.55, color: c.surface)
+              : Text(
+                  label,
+                  key: const ValueKey('initial'),
+                  textScaler: TextScaler.noScaling,
+                  style: context.type.button.copyWith(color: Colors.white, fontSize: size * 0.4, height: 1.2),
+                ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 列表里的一段往来。
+///
+/// 点头像或长按开始多选；左滑删除，右滑标已读未读。
+class MailTile extends StatelessWidget {
+  const MailTile({
+    super.key,
+    required this.thread,
+    required this.now,
+    required this.onTap,
+    required this.onStar,
+    this.onSelect,
+    this.onDelete,
+    this.onToggleRead,
+    this.selecting = false,
+    this.selected = false,
+    this.outgoing = false,
+    this.dated = false,
+    this.echo,
+  });
+
+  final MailThread thread;
+  final DateTime now;
+  final VoidCallback onTap;
+  final VoidCallback onStar;
+  final VoidCallback? onSelect;
+  final VoidCallback? onDelete;
+  final VoidCallback? onToggleRead;
+  final bool selecting;
+  final bool selected;
+
+  /// 自己发出的、草稿：写发给谁。
+  final bool outgoing;
+
+  /// 上面没有按天分段的标题：昨天的写「昨天」，不写钟点。
+  final bool dated;
+
+  /// 有没有回音，代替正文的开头。
+  final MailEcho? echo;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final c = context.colors;
+    final t = context.type;
+    final mail = thread.latest;
+    final unread = thread.unread && !outgoing;
+    final other = outgoing ? mail.to.firstOrNull : mail.from;
+    final strong = t.button.fontWeight;
+    final name = !outgoing
+        ? mail.from.label
+        : other == null
+            ? l10n.mailNoOne
+            : l10n.mailSentTo(mail.to.map((p) => p.label).join(l10n.listSeparator));
+    final detail = switch (echo) {
+      MailAnswered() => l10n.mailAnswered,
+      MailWaiting(:final days) => l10n.mailWaiting(days),
+      null => mail.preview,
+    };
+    final row = InkWell(
+      onTap: onTap,
+      onLongPress: selecting ? null : onSelect,
+      child: AnimatedContainer(
+        duration: Motion.of(context, Motion.press),
+        color: selected ? c.surfaceMuted : c.surface.withValues(alpha: 0),
+        child: Stack(
+          children: [
+            Positioned(left: 5, top: 0, bottom: 0, child: Center(child: RucUnreadDot(color: c.brand, shown: unread))),
+            Padding(
+              padding: const EdgeInsets.only(left: Gap.l),
+              child: Row(
+                children: [
+                  Semantics(
+                    button: true,
+                    label: l10n.mailSelect,
+                    excludeSemantics: true,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: onSelect,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: Gap.l),
+                        child: MailAvatar(
+                          person: other ?? const MailPerson(''),
+                          text: other == null ? '?' : null,
+                          bulk: mail.bulk,
+                          checked: selected,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: Gap.m),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: Gap.m),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  name,
+                                  style: unread ? t.rowTitle.copyWith(fontWeight: strong) : t.rowTitle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              if (thread.mails.length > 1) ...[
+                                const SizedBox(width: Gap.s),
+                                _Count(thread.mails.length),
+                              ],
+                              const SizedBox(width: Gap.s),
+                              Text(
+                                dated ? formatMomentShort(l10n, mail.date, now: now) : mailMoment(l10n, mail.date, now),
+                                style: t.rowMeta.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 1),
+                          Text(
+                            mail.subject.isEmpty ? l10n.mailNoSubject : mail.subject,
+                            style: t.body.copyWith(color: c.textPrimary, fontWeight: unread ? strong : null),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          if (detail.isNotEmpty || thread.hasFiles) ...[
+                            const SizedBox(height: 1),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(detail, style: t.rowMeta, maxLines: 1, overflow: TextOverflow.ellipsis),
+                                ),
+                                if (thread.hasFiles) ...[
+                                  const SizedBox(width: Gap.s),
+                                  Icon(Icons.attach_file_rounded, size: 15, color: c.textTertiary, semanticLabel: l10n.mailFile),
+                                ],
+                              ],
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                  MailStar(on: thread.flagged, onTap: onStar),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (selecting || (onDelete == null && onToggleRead == null)) return Semantics(selected: selected, child: row);
+    return _Swipe(
+      onDelete: onDelete,
+      onToggleRead: onToggleRead,
+      readLabel: unread ? l10n.mailRead : l10n.mailUnreadShort,
+      child: row,
+    );
+  }
+}
+
+/// 列表右端的时间：昨天的也写钟点，分段标题已经说了是昨天。
+String mailMoment(L10n l10n, DateTime at, DateTime now) {
+  final yesterday = DateTime(now.year, now.month, now.day - 1);
+  final recent = !at.isBefore(yesterday);
+  return recent ? l10n.momentShortToday(at) : formatMomentShort(l10n, at, now: now);
+}
+
+/// 连着的几行合成一块白底，头尾带圆角。与 [RucGroupedItem] 一样，只是头尾不留白：滑开、选中时底色
+/// 要铺满到边。
+class MailGroupItem extends StatelessWidget {
+  const MailGroupItem({super.key, required this.first, required this.last, required this.child});
+
+  final bool first;
+  final bool last;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    const r = Radius.circular(Radii.card);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: pageInset),
+      child: Material(
+        // 上一行收走后，这一行立刻接上圆角，不从直角慢慢变过去。
+        animationDuration: Duration.zero,
+        color: context.colors.surface,
+        shape: RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.vertical(top: first ? r : Radius.zero, bottom: last ? r : Radius.zero),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: child,
+      ),
+    );
+  }
+}
+
+/// 往来有几封。
+class _Count extends StatelessWidget {
+  const _Count(this.count);
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+        padding: const EdgeInsets.symmetric(horizontal: 5),
+        alignment: Alignment.center,
+        decoration: ShapeDecoration(color: context.colors.surfaceMuted, shape: rucShape(Radii.mark)),
+        child: Text(
+          '$count',
+          textScaler: TextScaler.noScaling,
+          style: context.type.badge.copyWith(color: context.colors.textSecondary),
+        ),
+      );
+}
+
+/// 行尾的星标。
+class MailStar extends StatelessWidget {
+  const MailStar({super.key, required this.on, required this.onTap});
+
+  final bool on;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final c = context.colors;
+    return RucPressScale(
+      scale: 0.8,
+      child: IconButton(
+        tooltip: on ? l10n.mailUnstar : l10n.mailStar,
+        constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+        icon: RucSwitcher(
+          fast: true,
+          scale: true,
+          alignment: Alignment.center,
+          child: Icon(
+            on ? Icons.star_rounded : Icons.star_outline_rounded,
+            key: ValueKey(on),
+            size: 21,
+            color: on ? const Color(0xFFD9962E) : c.textTertiary,
+          ),
+        ),
+        onPressed: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+      ),
+    );
+  }
+}
+
+/// 一行左右滑：跟着手走，过了一半松手就做，没过就弹回去。
+class _Swipe extends StatefulWidget {
+  const _Swipe({required this.child, required this.readLabel, this.onDelete, this.onToggleRead});
+
+  final Widget child;
+  final String readLabel;
+  final VoidCallback? onDelete;
+  final VoidCallback? onToggleRead;
+
+  @override
+  State<_Swipe> createState() => _SwipeState();
+}
+
+class _SwipeState extends State<_Swipe> with TickerProviderStateMixin {
+  /// 露出多少就算数。
+  static const _threshold = 84.0;
+
+  late final _x = AnimationController.unbounded(vsync: this, value: 0);
+  late final _size = AnimationController(vsync: this, value: 1, duration: Motion.exit);
+  bool _armed = false;
+
+  @override
+  void dispose() {
+    _x.dispose();
+    _size.dispose();
+    super.dispose();
+  }
+
+  void _update(DragUpdateDetails d) {
+    var next = _x.value + d.delta.dx;
+    if (widget.onDelete == null && next < 0 || widget.onToggleRead == null && next > 0) next = 0;
+    // 右滑只露出那一块，再往外越来越拖不动。
+    if (next > _threshold) next = _x.value + d.delta.dx * 0.3;
+    _x.value = next;
+    final armed = next.abs() >= _threshold;
+    if (armed != _armed) {
+      setState(() => _armed = armed);
+      if (armed) HapticFeedback.selectionClick();
+    }
+  }
+
+  Future<void> _end(DragEndDetails d) async {
+    final v = d.primaryVelocity ?? 0;
+    final left = _x.value < 0;
+    final go = _armed || (v.abs() > 900 && (v < 0) == left && _x.value.abs() > 24);
+    if (go && left) {
+      final width = context.size!.width;
+      if (Motion.reduced(context)) {
+        _x.value = 0;
+      } else {
+        await _x.animateTo(-width, duration: Motion.exit, curve: Motion.exitCurve);
+        await _size.reverse();
+      }
+      if (!mounted) return;
+      widget.onDelete!();
+      // 撤销后这一行原样回来；没拿掉（没能删）也不能留一道空。
+      _x.value = 0;
+      _size.value = 1;
+      setState(() => _armed = false);
+      return;
+    }
+    if (go) widget.onToggleRead!();
+    _back(v);
+  }
+
+  void _back(double velocity) {
+    setState(() => _armed = false);
+    if (Motion.reduced(context)) {
+      _x.value = 0;
+    } else {
+      _x.animateWith(SpringSimulation(Motion.spring, _x.value, 0, velocity / 4, snapToEnd: true));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final style = context.type.button;
+    return Semantics(
+          customSemanticsActions: {
+            CustomSemanticsAction(label: L10n.of(context).mailDelete): ?widget.onDelete,
+            CustomSemanticsAction(label: widget.readLabel): ?widget.onToggleRead,
+          },
+          child: GestureDetector(
+            onHorizontalDragStart: (_) => _x.stop(),
+            onHorizontalDragUpdate: _update,
+            onHorizontalDragEnd: _end,
+            onHorizontalDragCancel: () => _back(0),
+            child: SizeTransition(
+              sizeFactor: _size,
+              alignment: Alignment.topCenter,
+              child: AnimatedBuilder(
+                animation: _x,
+                builder: (context, child) {
+                  final x = _x.value;
+                  return Stack(
+                    children: [
+                      if (x != 0)
+                        Positioned.fill(
+                          child: ColoredBox(
+                            color: x < 0 ? const Color(0xFF8C1D24) : c.surfaceMuted,
+                            child: Align(
+                              alignment: x < 0 ? Alignment.centerRight : Alignment.centerLeft,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: Gap.xl),
+                                child: AnimatedScale(
+                                  scale: _armed ? 1.12 : 1,
+                                  duration: Motion.of(context, Motion.press),
+                                  child: Text(
+                                    x < 0 ? L10n.of(context).mailDelete : widget.readLabel,
+                                    style: style.copyWith(color: x < 0 ? Colors.white : c.textPrimary),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      Transform.translate(
+                        offset: Offset(x, 0),
+                        child: ColoredBox(color: c.surface, child: child),
+                      ),
+                    ],
+                  );
+                },
+                child: widget.child,
+              ),
+            ),
+          ),
+        );
+  }
+}

@@ -59,14 +59,19 @@ class FakeMailClient implements MailClient {
   FakeMailClient([List<MailMessage>? mails]) : mails = mails ?? sampleMails;
 
   final List<MailMessage> mails;
+  List<MailFolder> folderList = const [MailFolder.inbox, MailFolder(path: '&g6xg-', name: '课程'), MailFolder(path: 'Ads', name: '广告邮件')];
   final sent = <OutgoingMail>[];
 
   /// 给了就在每次请求时抛它。
   MailFailure? failure;
   int calls = 0;
 
-  void _enter() {
+  /// 只有某个邮箱出错。
+  final failures = <String, MailFailure>{};
+
+  void _enter([MailAccount? account]) {
     calls++;
+    if (failures[account?.id] case final f?) throw f;
     if (failure case final f?) throw f;
   }
 
@@ -76,7 +81,7 @@ class FakeMailClient implements MailClient {
   @override
   Future<List<MailFolder>> folders(MailAccount account) async {
     _enter();
-    return const [MailFolder.inbox, MailFolder(path: '&g6xg-', name: '课程'), MailFolder(path: 'Ads', name: '广告邮件')];
+    return folderList;
   }
 
   @override
@@ -108,7 +113,7 @@ class FakeMailClient implements MailClient {
 
   @override
   Future<MailSlice> browse(MailAccount account, String folder, {int limit = 50, bool flagged = false, String? text}) async {
-    _enter();
+    _enter(account);
     final all = [
       for (final m in mails)
         if (m.summary.account == account.id && m.summary.folder == folder && !gone.contains(m.summary.key))

@@ -40,6 +40,7 @@ class MailPrefs {
     this.fold = true,
     this.waiting = true,
     this.notify = const {},
+    this.searches = const [],
   });
 
   factory MailPrefs.decode(String? text) {
@@ -52,6 +53,7 @@ class MailPrefs {
       fold: json['fold'] as bool? ?? true,
       waiting: json['waiting'] as bool? ?? true,
       notify: (json['notify'] as Map<String, dynamic>? ?? const {}).cast<String, bool>(),
+      searches: (json['searches'] as List? ?? const []).cast<String>(),
     );
   }
 
@@ -71,10 +73,13 @@ class MailPrefs {
   /// 用户动过开关的邮箱。没动过的见 [notifies]。
   final Map<String, bool> notify;
 
+  /// 最近搜过的，新的在前。
+  final List<String> searches;
+
   /// 新邮件要不要通知：默认只有学校邮箱要。
   bool notifies(MailAccount account) => notify[account.id] ?? account.kind == MailKind.ruc;
 
-  MailPrefs copyWith({String? sender, String? signature, bool? todo, bool? fold, bool? waiting, Map<String, bool>? notify}) =>
+  MailPrefs copyWith({String? sender, String? signature, bool? todo, bool? fold, bool? waiting, Map<String, bool>? notify, List<String>? searches}) =>
       MailPrefs(
         sender: sender ?? this.sender,
         signature: signature ?? this.signature,
@@ -82,6 +87,7 @@ class MailPrefs {
         fold: fold ?? this.fold,
         waiting: waiting ?? this.waiting,
         notify: notify ?? this.notify,
+        searches: searches ?? this.searches,
       );
 
   String encode() => jsonEncode({
@@ -91,6 +97,7 @@ class MailPrefs {
         'fold': fold,
         'waiting': waiting,
         'notify': notify,
+        'searches': searches,
       });
 }
 
@@ -105,6 +112,12 @@ class MailPrefsNotifier extends Notifier<MailPrefs> {
     unawaited(ref.read(preferencesProvider).setString(MailboxKeys.prefs, state.encode()));
   }
 }
+
+/// 按设置登记或撤掉后台查新邮件。正式运行时由 `services.dart` 换成真的，测试里什么也不做。
+final mailWatchSchedulerProvider = Provider<Future<void> Function(MailPrefs prefs, List<MailAccount> accounts)>(
+  (ref) => (_, _) async {},
+  name: 'mailWatchScheduler',
+);
 
 // ---------------------------------------------------------------------------
 // 存盘

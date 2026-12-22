@@ -23,6 +23,7 @@ import '../handin/handin_page.dart';
 import '../hall/hall_applications_page.dart';
 import '../hall/hall_page.dart';
 import '../hall/reserve_pages.dart';
+import '../mail/mailbox_page.dart';
 import '../news/news_feed_page.dart';
 import '../notices/notice_list_page.dart';
 import '../repair/repair_page.dart';
@@ -253,6 +254,14 @@ final features = <AppFeature>[
     icon: Icons.event_note_rounded,
     label: (l10n) => l10n.bookingMine,
     open: (context) => _push(context, const MyReservationsPage()),
+  ),
+  AppFeature(
+    id: 'mail',
+    group: FeatureGroup.news,
+    icon: Icons.mail_outline_rounded,
+    label: (l10n) => l10n.mailFeature,
+    open: (context) => _push(context, const MailboxPage()),
+    pinnable: false,
   ),
   AppFeature(
     id: 'notices',

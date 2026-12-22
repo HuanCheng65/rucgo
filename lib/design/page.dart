@@ -52,6 +52,8 @@ class RucPage extends StatefulWidget {
     this.children,
     this.slivers,
     this.bottomBar,
+    this.mode,
+    this.barChild,
   }) : assert((children == null) != (slivers == null),
             'children 与 slivers 只能给一个');
 
@@ -92,8 +94,23 @@ class RucPage extends StatefulWidget {
   /// 固定在底部、不跟着滚的一块，如提交按钮。手势条的留白归它，列表里不再留。
   final Widget? bottomBar;
 
+  /// 给了就临时换掉顶栏：左边是关闭，标题换成它的，如多选时的「已选择 2 封」。大标题照旧。
+  final RucPageMode? mode;
+
+  /// 占住顶栏里标题的位置，如搜索页的输入框。
+  final Widget? barChild;
+
   @override
   State<RucPage> createState() => _RucPageState();
+}
+
+/// 顶栏临时换成的样子，见 [RucPage.mode]。
+class RucPageMode {
+  const RucPageMode({required this.title, required this.onClose, this.actions = const []});
+
+  final String title;
+  final VoidCallback onClose;
+  final List<Widget> actions;
 }
 
 class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
@@ -309,11 +326,13 @@ class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
           left: 0,
           right: 0,
           child: _TopBar(
-            title: widget.title,
-            leading: widget.titleLeading,
-            actions: widget.actions,
-            titleOpacity: _titleOpacity,
-            shift: _bar,
+            title: widget.mode?.title ?? widget.title,
+            leading: widget.mode == null ? widget.titleLeading : null,
+            actions: widget.mode?.actions ?? widget.actions,
+            titleOpacity: widget.mode == null && widget.barChild == null ? _titleOpacity : kAlwaysCompleteAnimation,
+            shift: widget.mode == null ? _bar : kAlwaysDismissedAnimation,
+            onClose: widget.mode?.onClose,
+            child: widget.mode == null ? widget.barChild : null,
           ),
         ),
       ],
@@ -591,9 +610,13 @@ class _TopBar extends StatelessWidget {
     required this.actions,
     required this.titleOpacity,
     required this.shift,
+    this.onClose,
+    this.child,
   });
 
   final String title;
+  final VoidCallback? onClose;
+  final Widget? child;
   final Widget? leading;
   final List<Widget> actions;
   final ValueListenable<double> titleOpacity;
@@ -622,6 +645,8 @@ class _TopBar extends StatelessWidget {
               leading: leading,
               actions: actions,
               statusInset: false,
+              onClose: onClose,
+              child: child,
             ),
           ),
         ),
@@ -638,7 +663,15 @@ class _BarRow extends StatelessWidget {
     required this.titleOpacity,
     required this.actions,
     this.statusInset = true,
+    this.onClose,
+    this.child,
   });
+
+  /// 给了就是关闭临时的模式，不是退出这一页。
+  final VoidCallback? onClose;
+
+  /// 换掉标题的东西。
+  final Widget? child;
 
   final String title;
   final Widget? leading;
@@ -662,15 +695,15 @@ class _BarRow extends StatelessWidget {
         height: barHeight,
         child: Row(
           children: [
-            if (canPop)
+            if (canPop || onClose != null)
               Padding(
                 padding: const EdgeInsets.only(left: floatInset - 2, right: Gap.xs),
                 child: RucBarAction(
-                  icon: closes ? Icons.close_rounded : Icons.arrow_back_rounded,
-                  tooltip: closes
+                  icon: closes || onClose != null ? Icons.close_rounded : Icons.arrow_back_rounded,
+                  tooltip: closes || onClose != null
                       ? material.closeButtonTooltip
                       : material.backButtonTooltip,
-                  onPressed: () => Navigator.maybePop(context),
+                  onPressed: onClose ?? () => Navigator.maybePop(context),
                 ),
               )
             else
@@ -685,7 +718,7 @@ class _BarRow extends StatelessWidget {
                       ? child!
                       : Opacity(opacity: opacity, child: child);
                 },
-                child: Row(
+                child: child ?? Row(
                   children: [
                     if (leading != null) ...[leading!, const SizedBox(width: Gap.s)],
                     Flexible(

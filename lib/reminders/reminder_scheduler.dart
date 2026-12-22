@@ -73,14 +73,7 @@ class ReminderScheduler {
   /// 通知用的语言，自动任务的通知也用它。
   L10n get l10n => _l10n;
 
-  L10n get _l10n {
-    final wanted = locale() ?? PlatformDispatcher.instance.locale;
-    final supported = L10n.supportedLocales
-        .where((l) => l.languageCode == wanted.languageCode)
-        .firstOrNull;
-    // 系统语言不在支持之列时用模板语言（中文），与界面的取法一致。
-    return lookupL10n(supported ?? L10n.supportedLocales.first);
-  }
+  L10n get _l10n => notificationL10n(locale());
 
   Future<T> _serial<T>(ReminderKind kind, Future<T> Function() job) {
     final next = (_queues[kind] ?? Future.value()).then((_) => job());
@@ -293,4 +286,14 @@ class ReminderScheduler {
     await port.cancelAll();
     await settings.forgetIdentity();
   }
+}
+
+/// 通知用的语言。[locale] 是用户在设置里选的，跟随系统为 null。
+L10n notificationL10n(Locale? locale) {
+  final wanted = locale ?? PlatformDispatcher.instance.locale;
+  final supported = L10n.supportedLocales
+      .where((l) => l.languageCode == wanted.languageCode)
+      .firstOrNull;
+  // 系统语言不在支持之列时用模板语言（中文），与界面的取法一致。
+  return lookupL10n(supported ?? L10n.supportedLocales.first);
 }

@@ -1,0 +1,274 @@
+import 'dart:convert';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/background/mail_watch.dart';
+import 'package:rucgo/l10n/l10n_zh.dart';
+import 'package:rucgo/mail/mail_account.dart';
+import 'package:rucgo/mail/mail_client.dart';
+import 'package:rucgo/mail/mail_text.dart';
+import 'package:rucgo/mail/mailbox.dart';
+import 'package:rucgo/state/assistant.dart';
+import 'package:rucgo/state/dependencies.dart';
+import 'package:rucgo/state/mail.dart';
+import 'package:rucgo/state/mailbox.dart';
+
+import '../support/reminders.dart';
+import '../voice/fake_voice.dart';
+import 'fake_mail.dart';
+
+MailSummary _mail(
+  int uid, {
+  String folder = 'INBOX',
+  String subject = '通知',
+  MailPerson from = teacher,
+  List<MailPerson> to = const [],
+  List<MailPerson> cc = const [],
+  DateTime? date,
+  List<String> references = const [],
+  bool bulk = false,
+  bool flagged = false,
+  bool seen = true,
+}) =>
+    MailSummary(
+      account: 'ruc',
+      folder: folder,
+      uid: uid,
+      subject: subject,
+      from: from,
+      to: to,
+      cc: cc,
+      date: date ?? mailNow.subtract(Duration(hours: 100 - uid)),
+      messageId: '<$folder$uid>',
+      references: references,
+      bulk: bulk,
+      flagged: flagged,
+      seen: seen,
+    );
+
+const _me = MailPerson('zhangyu@ruc.edu.cn', '张宇');
+const _friend = MailPerson('wang@example.edu.cn', '王同学');
+
+class _Accounts extends MailAccountsNotifier {
+  @override
+  Future<List<MailAccount>> build() async => const [rucMail];
+}
+
+void main() {
+  group('往来', () {
+    test('按编号合并，自己发出的凑进来但不单独成行；主题相同的不合并', () {
+      final threads = threadsOf(
+        [_mail(3, references: ['<Sent2>', '<INBOX1>']), _mail(1), _mail(4)],
+        others: [_mail(2, folder: 'Sent', from: _me, references: ['<INBOX1>']), _mail(9, folder: 'Sent', from: _me)],
+      );
+      expect([for (final t in threads) [for (final m in t.mails) m.uid]], [
+        [4],
+        [1, 2, 3],
+      ]);
+      expect([for (final m in threads.last.here) m.uid], [1, 3]);
+    });
+
+    test('分段与订阅：两封以上才收成一行，加了星标的留在原处', () {
+      List<MailThread> of(List<MailSummary> m) => threadsOf(m);
+      final yesterday = DateTime(2026, 12, 21, 23, 59);
+      final sections = sectionsOf(
+        of([
+          _mail(1, date: DateTime(2026, 12, 22), bulk: true),
+          _mail(2, date: yesterday, bulk: true),
+          _mail(3, date: yesterday, bulk: true, flagged: true),
+          _mail(4, date: DateTime(2026, 12, 20, 23)),
+        ]),
+        mailNow,
+        fold: true,
+      );
+      expect([for (final s in sections) (s.day, s.threads.length, s.folded.length)], [
+        (MailDay.today, 0, 2),
+        (MailDay.yesterday, 1, 0),
+        (MailDay.earlier, 1, 0),
+      ]);
+      expect(sectionsOf(of([_mail(1, date: mailNow, bulk: true)]), mailNow, fold: true).single.folded, isEmpty);
+    });
+
+    test('有没有回音：回过的、问了事三天没回的；交作业和刚发的不说', () {
+      MailSummary sent(String subject, int days) =>
+          _mail(1, folder: 'Sent', from: _me, to: const [teacher], subject: subject, date: mailNow.subtract(Duration(days: days)));
+      expect(echoOf(sent('请问何时答辩', 4), [_mail(2, references: ['<Sent1>'])], mailNow), isA<MailAnswered>());
+      expect((echoOf(sent('请问何时答辩', 4), const [], mailNow)! as MailWaiting).days, 4);
+      expect(echoOf(sent('请问何时答辩', 1), const [], mailNow), isNull);
+      expect(echoOf(sent('第三次作业', 4), const [], mailNow), isNull);
+    });
+
+    test('联系人：写过信的在前，自己、订阅、系统来信不算', () {
+      final people = contactsOf([
+        _mail(1, from: _friend),
+        _mail(2, folder: 'Sent', from: _me, to: const [teacher]),
+        _mail(3, from: const MailPerson('news@example.com', '周刊'), bulk: true),
+        _mail(4, from: const MailPerson('no-reply@example.com', '系统')),
+      ], const [rucMail]);
+      expect([for (final p in people) p.name], ['李老师', '王同学']);
+    });
+
+    test('回复全部不带自己，也不重复；转发的主题只加一次', () {
+      final all = replyAllTargets(_mail(1, to: const [_me, _friend], cc: const [teacher, _friend]), const [rucMail], teacher);
+      expect(all.to, [teacher, _friend]);
+      expect(all.cc, isEmpty);
+      expect(forwardSubject('安排'), '转发：安排');
+      expect(forwardSubject('Fwd: 安排'), 'Fwd: 安排');
+    });
+  });
+
+  group('正文', () {
+    test('引用的往来分开；穿插着答的不收', () {
+      final split = splitQuoted('好的。\n\n---- 原始邮件 ----\n发件人：李老师\n请查收');
+      expect(split.text, '好的。');
+      expect(split.quoted, contains('请查收'));
+      expect(splitQuoted('你好\n> 周四可以吗\n可以').quoted, isEmpty);
+      expect(splitQuoted('> 全是引用').quoted, isEmpty);
+    });
+
+    test('按原样显示前去掉脚本、内嵌页面和记录打开次数的小图，样式留着', () {
+      final out = cleanHtml('<head><style>p{color:red}</style><meta http-equiv="refresh" content="0;url=https://example.com"></head>'
+          '<body><script>x()</script><iframe src="https://example.com"></iframe>'
+          '<img src="https://example.com/t.gif" width="1" height="1"><img src="https://example.com/a.png"><p>正文</p></body>');
+      expect(out, contains('正文'));
+      expect(out, contains('p{color:red}'));
+      expect(out, contains('a.png'));
+      for (final gone in ['x()', '<iframe', 't.gif', 'refresh']) {
+        expect(out, isNot(contains(gone)));
+      }
+    });
+  });
+
+  group('用户写的草稿', () {
+    const drafts = MailFolder(path: 'Drafts', name: '草稿箱', role: MailRole.drafts);
+    late FakeMailClient client;
+    late MemorySecrets secrets;
+
+    ProviderContainer open() {
+      final c = ProviderContainer(overrides: [
+        preferencesProvider.overrideWithValue(MemoryPrefs()),
+        secretStoreProvider.overrideWithValue(secrets),
+        assistantClockProvider.overrideWithValue(() => mailNow),
+        mailClientProvider.overrideWithValue(client),
+        mailAccountsProvider.overrideWith(_Accounts.new),
+        mailDeskProvider.overrideWith((ref) => deskOf(client, const [rucMail])),
+      ]);
+      addTearDown(c.dispose);
+      return c;
+    }
+
+    setUp(() {
+      client = FakeMailClient()..folderList = [MailFolder.inbox, drafts];
+      secrets = MemorySecrets();
+    });
+
+    test('写了就存进草稿箱，重开 App 从草稿箱打开还是那一份；删掉两处都没有', () async {
+      final first = open().read(replyDraftsProvider);
+      final draft = await first.compose(to: const [teacher]);
+      draft.settle();
+      await pumpEventQueue();
+      expect(client.drafts, isEmpty, reason: '什么也没写');
+      draft
+        ..setSubject('请假')
+        ..edit('周四请假一次。')
+        ..settle();
+      await pumpEventQueue();
+      expect(client.drafts.keys.single, draft.messageId);
+
+      final again = open().read(replyDraftsProvider);
+      final reopened = await again.reopen(MailSummary(
+        account: 'ruc',
+        folder: 'Drafts',
+        uid: 1,
+        subject: '请假',
+        from: _me,
+        date: mailNow,
+        messageId: draft.messageId,
+      ));
+      expect(reopened.body, '周四请假一次。');
+      expect(reopened.to, const [teacher]);
+      await again.discard(reopened);
+      expect(client.drafts, isEmpty);
+      expect(await secrets.read(MailKeys.drafts), '{}');
+    });
+
+    test('转发：主题加上「转发」，收件人空着', () async {
+      final draft = await open().read(replyDraftsProvider).forward(sampleMails[1], const []);
+      expect(draft.subject, '转发：开题初稿提交提醒');
+      expect(draft.to, isEmpty);
+    });
+
+    test('退出登录：邮箱、草稿、存下的邮件和设置都删掉', () async {
+      final prefs = MemoryPrefs();
+      final store = MemoryMailStore();
+      await secrets.write(MailKeys.accounts, '[]');
+      await secrets.write(MailKeys.drafts, '{}');
+      await store.write('ruc/INBOX', const []);
+      await prefs.setString(MailboxKeys.prefs, const MailPrefs(todo: true).encode());
+      await forgetMail(secrets, store, prefs);
+      expect(await secrets.read(MailKeys.accounts), isNull);
+      expect(await secrets.read(MailKeys.drafts), isNull);
+      expect(store.all, isEmpty);
+      expect(prefs.getString(MailboxKeys.prefs), isNull);
+    });
+  });
+
+  group('新邮件通知', () {
+    late MemoryPrefs prefs;
+    late FakeNotifications port;
+    final mails = <MailMessage>[];
+    late FakeMailClient client;
+    Future<void> watch() =>
+        watchMail(client: client, accounts: const [rucMail], preferences: prefs, port: port, l10n: L10nZh());
+    MailMessage message(MailSummary m) => MailMessage(summary: m, text: '正文');
+
+    setUp(() {
+      prefs = MemoryPrefs();
+      port = FakeNotifications();
+      mails
+        ..clear()
+        ..add(message(_mail(1, seen: false)));
+      client = FakeMailClient(mails);
+    });
+
+    test('第一次只记位置；之后只通知新的、没读过的、不是订阅的，每封一次', () async {
+      await watch();
+      expect(port.mails, isEmpty);
+      mails.addAll([
+        message(_mail(2, seen: false, subject: '组会改期')),
+        message(_mail(3)),
+        message(_mail(4, seen: false, bulk: true)),
+      ]);
+      await watch();
+      expect(port.mails.single.title, '李老师');
+      expect(port.mails.single.body, contains('组会改期'));
+      await watch();
+      expect(port.mails, hasLength(1));
+    });
+
+    test('一次来了很多封，合成一条', () async {
+      await watch();
+      mails.addAll([for (var i = 2; i < 7; i++) message(_mail(i, seen: false))]);
+      await watch();
+      expect(port.mails, hasLength(1));
+      expect(port.mails.single.title, contains('5'));
+    });
+
+    test('连不上时位置不动，下次补上；关掉就不看', () async {
+      await watch();
+      mails.add(message(_mail(2, seen: false)));
+      client.failure = const MailAuthFailure();
+      await watch();
+      expect(port.mails, isEmpty);
+      client.failure = null;
+      await watch();
+      expect(port.mails, hasLength(1));
+
+      await prefs.setString(MailboxKeys.prefs, const MailPrefs(notify: {'ruc': false}).encode());
+      final calls = client.calls;
+      await watch();
+      expect(client.calls, calls);
+      expect(jsonDecode(prefs.getString(MailboxKeys.notified)!), isEmpty);
+    });
+  });
+}

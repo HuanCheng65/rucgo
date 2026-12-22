@@ -112,7 +112,7 @@ class ReplyDrafts {
 
   Future<Map<String, dynamic>> _load() async {
     if (_stored case final stored?) return stored;
-    final text = await _ref.read(secretStoreProvider).read(MailKeys.drafts);
+    final text = await _secrets.read(MailKeys.drafts);
     return _stored ??= text == null || text.isEmpty ? {} : jsonDecode(text) as Map<String, dynamic>;
   }
 
@@ -242,8 +242,9 @@ class ReplyDrafts {
     await _keep(draft, gone: true);
   }
 
-  Future<void> _write(Map<String, dynamic> stored) =>
-      _ref.read(secretStoreProvider).write(MailKeys.drafts, jsonEncode(stored));
+  late final _secrets = _ref.read(secretStoreProvider);
+
+  Future<void> _write(Map<String, dynamic> stored) => _secrets.write(MailKeys.drafts, jsonEncode(stored));
 
   Future<void> _save(String key, MailDraft draft) async {
     final stored = await _load();
@@ -261,7 +262,7 @@ class ReplyDrafts {
   /// 存进（或删出）邮箱的草稿箱。
   Future<void> _keep(MailDraft draft, {bool gone = false}) async {
     final id = draft.messageId;
-    if (id == null) return;
+    if (id == null || !_ref.mounted) return;
     _unsaved.remove(draft);
     final box = _ref.read(mailboxProvider.notifier);
     try {
@@ -274,6 +275,7 @@ class ReplyDrafts {
         await client.keepDraft(a, folder.path, id, mail);
         return true;
       });
+      if (!_ref.mounted) return;
       if (kept) await box.touch(account, MailRole.drafts);
       if (gone && draft.state == MailDraftState.sent) await box.touch(account, MailRole.sent);
     } on MailFailure {

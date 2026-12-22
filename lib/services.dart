@@ -29,7 +29,8 @@ import 'reminders/reminder_settings.dart';
 import 'agent/memory.dart';
 import 'state/agenda_book.dart';
 import 'state/handin.dart';
-import 'state/mailbox.dart' show FileMailStore, MailStore, mailStoreProvider;
+import 'state/mailbox.dart' show FileMailStore, MailStore, mailStoreProvider, mailWatchSchedulerProvider;
+import 'background/mail_watch.dart' show scheduleMailWatch;
 import 'state/assistant.dart' show assistantMemoryProvider;
 import 'state/chat_history.dart' show ChatHistorySettings, chatStoreProvider;
 import 'state/authorization.dart';
@@ -245,6 +246,7 @@ class AppServices {
         agendaStoreProvider.overrideWithValue(agenda),
         handinStoreProvider.overrideWithValue(handins),
         mailStoreProvider.overrideWithValue(mails),
+        mailWatchSchedulerProvider.overrideWithValue(scheduleMailWatch),
         localDataUsageProvider.overrideWithValue(LocalDataUsage(Directory(support))),
         assistantMemoryProvider.overrideWithValue(FileMemoryStore(Directory('$support/assistant/memory'))),
         chatStoreProvider.overrideWithValue(chats),
