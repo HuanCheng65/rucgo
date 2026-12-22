@@ -377,10 +377,13 @@ sealed class TodoRepeat {
 
 /// 按日期，如每周日。
 class ByCalendar extends TodoRepeat {
-  const ByCalendar(this.repeat, {this.until});
+  const ByCalendar(this.repeat, {this.until, this.clock});
 
   final Repeat repeat;
   final DateTime? until;
+
+  /// 几点前，从零点起。只说了哪天的为 null。
+  final Duration? clock;
 }
 
 /// 做完以后再过几天，如换床单。
@@ -399,9 +402,22 @@ class BeforeEach extends TodoRepeat {
 
 /// 了结了的一次：做完的，或跳过的（[done] 为 false）。[due] 是当时的截止，那时还没定为 null。
 class Settled {
-  const Settled({required this.number, required this.due, required this.at, required this.done});
+  const Settled({
+    required this.number,
+    required this.title,
+    required this.after,
+    required this.due,
+    required this.at,
+    required this.done,
+  });
 
   final int number;
+
+  /// 当时叫什么。之后改了名字，做完的不跟着改。
+  final String title;
+
+  /// 当时的 [TodoSeries.after]，取消完成时要还原。
+  final DateTime after;
   final DateTime? due;
   final DateTime at;
   final bool done;
@@ -453,17 +469,19 @@ class TodoSeries {
   /// 了结眼下这一件，换成下一件。[now] 是此刻，[starts] 是 [BeforeEach] 那一串已知的开始时刻。
   ///
   /// 下一件的截止在这一件之后，并且还没过：拖了三周才做完，不会接着冒出三件过期的。
-  TodoSeries settle(DateTime now, {bool done = true, Iterable<DateTime> starts = const []}) {
+  TodoSeries settle(DateTime now, {String title = '', bool done = true, Iterable<DateTime> starts = const []}) {
     if (ended) throw StateError('$id 已经结束');
     final current = due ?? after;
-    final settled = [...history, Settled(number: number, due: due, at: now, done: done)];
+    final settled = [...history, Settled(number: number, title: title, after: after, due: due, at: now, done: done)];
     TodoSeries next(DateTime? due, DateTime after, {bool ended = false}) => TodoSeries(
           id: id, repeat: repeat, after: after, due: due, ended: ended, number: number + 1, history: settled);
     switch (repeat) {
-      case ByCalendar(:final repeat, :final until):
+      case ByCalendar(:final repeat, :final until, :final clock):
+        // 今天的那个钟点已经过了，就从明天找起。
         final today = dateOf(now);
+        final from = clock != null && !today.add(clock).isAfter(now) ? addDays(today, 1) : today;
         var d = addDays(current, 1);
-        if (d.isBefore(today)) d = today;
+        if (d.isBefore(from)) d = from;
         final last = until ?? addDays(d, _horizon);
         while (!d.isAfter(last) && !repeat.hits(d)) {
           d = addDays(d, 1);
@@ -476,6 +494,23 @@ class TodoSeries {
         return next(_firstAfter(starts, after), after);
     }
   }
+
+  /// 取消最近一次了结：回到那一件，已经出现的下一件随之收回。
+  TodoSeries reopened() {
+    if (history.isEmpty) throw StateError('$id 没有了结过');
+    final last = history.last;
+    return TodoSeries(
+      id: id,
+      repeat: repeat,
+      after: last.after,
+      due: last.due,
+      number: last.number,
+      history: history.sublist(0, history.length - 1),
+    );
+  }
+
+  /// 只把眼下这一件挪到 [due]，之后的从它往后算。
+  TodoSeries moved(DateTime? due) => _copy(due: due);
 
   static DateTime? _firstAfter(Iterable<DateTime> starts, DateTime after) {
     DateTime? first;
