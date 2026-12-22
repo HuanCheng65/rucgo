@@ -74,6 +74,8 @@ Future<T?> showRucDialog<T>(
 /// 两键等宽并排，[dismiss] 在左。普通确认的确认键黑底，与主按钮同一种；[destructive]
 /// 的（退出登录、清理、挂失、取消预约）不出黑键：两键都是浅灰底，确认键的字用人大
 /// 红。红色只占文字这一小块，不做填充。
+///
+/// [scrollable] 给正文可能很长的（迷你应用要提交的内容），同 [showRucDialog]。
 Future<bool> showRucConfirm(
   BuildContext context, {
   String? title,
@@ -81,6 +83,7 @@ Future<bool> showRucConfirm(
   required String confirm,
   required String dismiss,
   bool destructive = false,
+  bool scrollable = false,
 }) async =>
     await Navigator.of(context, rootNavigator: true).push(rucConfirmRoute(
       context,
@@ -89,6 +92,7 @@ Future<bool> showRucConfirm(
       confirm: confirm,
       dismiss: dismiss,
       destructive: destructive,
+      scrollable: scrollable,
     )) ==
     true;
 
@@ -100,6 +104,7 @@ Route<bool> rucConfirmRoute(
   required String confirm,
   required String dismiss,
   bool destructive = false,
+  bool scrollable = false,
 }) =>
     _route<bool>(
       context,
@@ -107,7 +112,7 @@ Route<bool> rucConfirmRoute(
       builder: (dialog) => _RucDialog(
         title: title,
         body: body,
-        scrollable: false,
+        scrollable: scrollable,
         vertical: false,
         actions: [
           _DialogButton(

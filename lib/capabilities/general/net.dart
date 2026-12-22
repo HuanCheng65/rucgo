@@ -115,6 +115,26 @@ Uri? casLoginService(Uri url) {
   return service;
 }
 
+/// 校园卡系统里付款、改密码、绑银行卡的地址。这几件事对任何使用方都不开放（见
+/// [Consequence.forbidden]），应用自己写请求也一样：有的接口不要密码，发出去就成交了。
+/// 地址与 systems/smartcard/smartcard_repository.dart 里的一致，都是小写。
+const forbiddenCardPaths = {
+  'elepay/createprethirdtrade', 'elepay/consumefromykttoele', //
+  'netpay/createprethirdtrade', 'netpay/consumefromykttonet',
+  'scan/scanningconsume', 'scan/scanningresult',
+  'virtualcard/qrcodepwdmodify',
+  'bankcard/addbankcard', 'bankcard/rechargecard',
+};
+
+/// [url] 是不是上面那几个地址之一。大小写、多余的斜杠、`;` 后面的路径参数不影响服务器认
+/// 地址，这里也不看。
+bool isForbiddenCardUrl(Uri url) =>
+    url.host.toLowerCase() == 'smartcard.ruc.edu.cn' &&
+    forbiddenCardPaths.contains([
+      for (final s in url.pathSegments)
+        if (s.split(';').first.toLowerCase() case final part when part.isNotEmpty) part,
+    ].join('/'));
+
 /// App 的登录：Cookie 罐与 User-Agent。用到学校系统时才取。
 typedef SchoolSession = ({CookieJar jar, String userAgent});
 
@@ -327,6 +347,13 @@ class NetFetcher {
   /// 发一跳。校外被 WebVPN 网关拦下时，以身份访问的先登录网关再重发一次。
   Future<Response<ResponseBody>> _send(
       _AppClient client, NetDeclarations declared, _Request request, String? referer, bool identity) async {
+    // 每一跳都查：跳转过去的也算。
+    if (isForbiddenCardUrl(request.url)) {
+      throw const CapabilityError(
+        CapabilityError.denied,
+        '付款、改密码、绑银行卡不对应用开放。用 openPage 打开 RUCGo 的校园卡、电费或网费页，由用户自己办',
+      );
+    }
     Future<Response<ResponseBody>> once() => client.dio.requestUri<ResponseBody>(
           request.url,
           data: request.body == null ? null : Stream.value(request.body!),

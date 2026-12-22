@@ -151,7 +151,15 @@ class _Caller implements CapabilityCaller {
   Future<bool> confirm(Capability capability, String summary) async {
     final c = context();
     if (!c.mounted) return false;
-    return showRucConfirm(c, title: app.name, body: summary, confirm: capability.verb, dismiss: '取消');
+    return showRucConfirm(
+      c,
+      title: app.name,
+      body: summary,
+      confirm: capability.verb,
+      dismiss: capability.verb.startsWith('取消') ? '暂不取消' : '取消',
+      destructive: capability.destructive,
+      scrollable: true,
+    );
   }
 }
 

@@ -411,6 +411,7 @@ void main() {
     HallEngineSources? sources,
     ValueNotifier<bool>? remount,
     HallHistory? history,
+    Map<String, Object?> prefill = const {},
   }) async {
     final matter = (await hall.matters()).whereType<HallFormMatter>().first;
     tester.view.physicalSize = const Size(390 * 3, 844 * 3);
@@ -437,7 +438,7 @@ void main() {
                 valueListenable: remount ?? ValueNotifier(false),
                 builder: (_, wrapped, _) => wrapped
                     ? Padding(padding: EdgeInsets.zero, child: HallApplyPage(matter: matter))
-                    : HallApplyPage(matter: matter),
+                    : HallApplyPage(matter: matter, prefill: prefill),
               ),
             )),
             child: const Text('go'),
@@ -497,6 +498,30 @@ void main() {
     final recorded = (await history.of(matter.id)).single;
     expect(recorded.fields, containsPair('申请人1手机号', '13800000000'));
     expect(recorded.fields.values, isNot(contains('团体活动室-某公寓101')));
+  });
+
+  testWidgets('迷你应用预填：读完须知后填上认得的栏，不认得的跳过，仍由用户提交', (tester) async {
+    final hall = _Hall();
+    await openApply(tester, hall, prefill: {
+      '申请人1手机号': '13900000000',
+      '没有这一栏': 'x',
+    });
+    expect(find.text('13900000000'), findsOneWidget);
+    expect(hall.submitted, isNull);
+  });
+
+  test('预填的值换成栏目存的样子', () {
+    HallFormField field(FieldKind kind, {bool multiple = false}) =>
+        HallFormField(key: 'k', kind: kind, label: 'l', access: FieldAccess.editable, multiple: multiple);
+    const two = [FieldOption('是', '1'), FieldOption('否', '0')];
+    expect(prefillValue(field(FieldKind.text), const [], 12), '12');
+    expect(prefillValue(field(FieldKind.number), const [], '三'), isNull);
+    expect(prefillValue(field(FieldKind.radio), two, '是'), {'name': '是', 'value': '1'});
+    expect(prefillValue(field(FieldKind.checkbox), two, ['是', '否']), hasLength(2));
+    expect(prefillValue(field(FieldKind.radio), two, '也许'), isNull);
+    expect(prefillValue(field(FieldKind.radio), const [FieldOption('本人承诺', '1')], '本人承诺'), isNull);
+    expect(prefillValue(field(FieldKind.date), const [], '2026-12-23 14:30'), DateTime(2026, 12, 23, 14, 30).toUtc().toIso8601String());
+    expect(prefillValue(field(FieldKind.files), const [], 'a'), isNull);
   });
 
   testWidgets('数据源没取成：说明原因，提交换成重新加载，取到后才能提交', (tester) async {

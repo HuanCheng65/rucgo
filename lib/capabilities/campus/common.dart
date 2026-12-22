@@ -3,10 +3,18 @@ library;
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_riverpod/misc.dart' show ProviderException, ProviderListenable;
+import 'package:flutter_riverpod/misc.dart' show ProviderException, ProviderListenable, ProviderOrFamily;
 
 import '../../net/http_client.dart';
+import '../../systems/activities/activity.dart' show CampusRefusal;
+import '../../systems/booking/booking.dart' show BookingRejected;
+import '../../systems/evaluation.dart' show EmptyQuestionnaire;
+import '../../systems/graduate/evaluation.dart' show GsappRejected;
+import '../../systems/repair/repair.dart' show RepairRejected, UnsupportedRepairForm;
 import '../../systems/reserve/reserve.dart';
+import '../../systems/smartcard/smartcard.dart' show SmartcardRefused;
+import '../../systems/undergraduate/evaluation.dart' show JwRejected;
+import '../../systems/visitor/visitor.dart' show VisitorFailure;
 import '../capability.dart';
 
 /// 学校数据从应用已有的 provider 取：与各页面共用缓存与登录态，取过的不再取。前台给界面的
@@ -28,6 +36,30 @@ class CampusData {
   }
 
   Future<T> read<T>(ProviderListenable<T> provider) async => (await _container()).read(provider);
+
+  /// 让这些数据作废，下次用到时重取。
+  Future<void> invalidate(List<ProviderOrFamily> stale) async {
+    final container = await _container();
+    stale.forEach(container.invalidate);
+  }
+
+  /// 办一件事，办完让 [stale] 这些数据作废，各页面跟着重取。办失败了也作废：请求可能
+  /// 已经改了学校那边，只是答复没回来。
+  Future<T> change<T>(Future<T> Function() run, {required List<ProviderOrFamily> stale}) => school(() async {
+        try {
+          return await run();
+        } on DioException catch (e) {
+          // 请求发出去了、答复没回来：不知道办成没有，照实说，免得应用让用户再交一次。
+          if (_unanswered.contains(e.type)) {
+            throw const CapabilityError(CapabilityError.schoolError, '学校系统没有答复，这次操作可能已经生效，请先查看记录');
+          }
+          rethrow;
+        } finally {
+          await invalidate(stale);
+        }
+      });
+
+  static const _unanswered = {DioExceptionType.receiveTimeout, DioExceptionType.sendTimeout, DioExceptionType.unknown};
 }
 
 /// 调学校系统，把各种失败换成能力层的错误码，学校的原话照带。
@@ -40,6 +72,8 @@ Future<T> school<T>(Future<T> Function() run) async {
     return school(() => Future.error(inner, e.stackTrace));
   } on CapabilityError {
     rethrow;
+  } on SecondFactorRequired catch (e) {
+    throw CapabilityError(CapabilityError.needsVerification, '统一身份认证要先做二次验证：$e');
   } on SessionExpired catch (e) {
     throw CapabilityError(CapabilityError.notSignedIn, '$e');
   } on AccessDenied catch (e) {
@@ -48,6 +82,24 @@ Future<T> school<T>(Future<T> Function() run) async {
     throw CapabilityError(CapabilityError.schoolError, e.message);
   } on ReserveRejected catch (e) {
     throw CapabilityError(CapabilityError.schoolError, e.message);
+  } on BookingRejected catch (e) {
+    throw CapabilityError(e.throttled ? CapabilityError.limited : CapabilityError.schoolError, _said(e.message, e.code));
+  } on CampusRefusal catch (e) {
+    throw CapabilityError(CapabilityError.schoolError, _said(e.message, e.code));
+  } on VisitorFailure catch (e) {
+    throw CapabilityError(CapabilityError.schoolError, _said(e.message, e.code));
+  } on JwRejected catch (e) {
+    throw CapabilityError(CapabilityError.schoolError, _said(e.message, e.code));
+  } on GsappRejected catch (e) {
+    throw CapabilityError(CapabilityError.schoolError, _said(e.message, e.code));
+  } on RepairRejected catch (e) {
+    throw CapabilityError(CapabilityError.schoolError, _said(e.message, null));
+  } on SmartcardRefused catch (e) {
+    throw CapabilityError(CapabilityError.schoolError, _said(e.message, null));
+  } on UnsupportedRepairForm catch (e) {
+    throw CapabilityError(CapabilityError.notAvailable, '这张报修表要在网页上填：${e.reason}');
+  } on EmptyQuestionnaire {
+    throw const CapabilityError(CapabilityError.notAvailable, '学校没有给这门课配置评价问卷');
   } on DioException catch (e) {
     throw CapabilityError(CapabilityError.schoolError, e.message ?? '无法连接学校系统');
   } on FormatException catch (e) {
@@ -63,6 +115,10 @@ Future<T> school<T>(Future<T> Function() run) async {
     throw const CapabilityError(CapabilityError.notAvailable, '暂时无法取得学校数据');
   }
 }
+
+/// 学校的原话；没给话时带上它的代码。
+String _said(String message, Object? code) =>
+    message.trim().isNotEmpty ? message.trim() : '学校系统没有说明原因${code == null ? '' : '（$code）'}';
 
 String two(int n) => n.toString().padLeft(2, '0');
 
@@ -97,4 +153,51 @@ DateTime monthArg(Map<String, Object?> a, [String key = 'month']) {
 DateTime today() {
   final now = DateTime.now();
   return DateTime(now.year, now.month, now.day);
+}
+
+CapabilityError invalid(String message) => CapabilityError(CapabilityError.invalid, message);
+
+/// 参数和学校此刻的情况对不上（已被约走、已经报过名）。
+CapabilityError refused(String message) => CapabilityError(CapabilityError.schoolError, message);
+
+/// 参数里的一组文字，没给为空。
+List<String> textsArg(Map<String, Object?> a, String key) {
+  final raw = a[key];
+  if (raw == null) return const [];
+  if (raw is! List || raw.any((v) => v is! String)) throw invalid('$key 要是文字的数组');
+  return [for (final v in raw) (v as String).trim()];
+}
+
+/// 参数里的一组对象。
+List<Map<String, Object?>> objectsArg(Map<String, Object?> a, String key) {
+  final raw = a[key];
+  if (raw is! List || raw.isEmpty || raw.any((v) => v is! Map)) throw invalid('$key 要是对象的数组，至少一项');
+  return [for (final v in raw) (v as Map).cast<String, Object?>()];
+}
+
+/// 参数里的对象，没给为空的。
+Map<String, Object?> objectArg(Map<String, Object?> a, String key) => switch (a[key]) {
+      null => const {},
+      final Map<Object?, Object?> m => m.cast<String, Object?>(),
+      _ => throw invalid('$key 要是对象'),
+    };
+
+/// 参数里的时刻 HH:mm。
+Duration timeArg(Map<String, Object?> a, String key) {
+  final m = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(a.need<String>(key));
+  final h = m == null ? 99 : int.parse(m[1]!), min = m == null ? 99 : int.parse(m[2]!);
+  if (h > 24 || min > 59) throw invalid('$key 要是 HH:mm');
+  return Duration(hours: h, minutes: min);
+}
+
+/// 确认卡上的日子：12月23日 周三。
+String dayText(DateTime d) => '${d.month}月${d.day}日 ${const ['周一', '周二', '周三', '周四', '周五', '周六', '周日'][d.weekday - 1]}';
+
+/// 手机号、证件号只露末四位。
+String tail(String value) => value.length <= 4 ? value : '尾号 ${value.substring(value.length - 4)}';
+
+/// 确认卡上的一行，长文字截断。
+String clip(String text, [int max = 200]) {
+  final t = text.trim();
+  return t.length <= max ? t : '${t.substring(0, max)}…';
 }

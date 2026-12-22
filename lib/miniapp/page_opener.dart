@@ -4,9 +4,11 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../capabilities/campus/common.dart' show school;
 import '../capabilities/capability.dart';
 import '../capabilities/general/pages.dart';
 import '../state/dependencies.dart';
+import '../state/hall.dart';
 import '../state/identity.dart';
 import '../systems/hall/hall.dart';
 import '../ui/card/pay_code_page.dart';
@@ -59,6 +61,20 @@ class MiniAppPages implements PageOpener {
           ),
           reserveId: id,
         ));
+      case 'hall.apply':
+        final id = need('matter');
+        final values = switch (params['values']) {
+          null => const <String, Object?>{},
+          final Map<Object?, Object?> m => m.cast<String, Object?>(),
+          _ => throw const CapabilityError(CapabilityError.invalid, 'params.values 要是对象'),
+        };
+        final matters = await school(() => container.read(hallMattersProvider.future));
+        final matter = matters.where((m) => m.id == id).whereType<HallFormMatter>().firstOrNull;
+        if (matter == null) {
+          throw CapabilityError(CapabilityError.notAvailable, '事项 $id 没有能在 RUCGo 里填的申请表，可以打开 hall 让用户自己找');
+        }
+        if (!navigator.mounted) return;
+        await push(HallApplyPage(matter: matter, prefill: values));
       default:
         final level = container.read(accountProvider).value?.current.level;
         final feature = featuresFor(level).where((f) => f.id == to).firstOrNull;
@@ -72,4 +88,4 @@ class MiniAppPages implements PageOpener {
 }
 
 /// [pageTargets] 里界面认得的：功能之外另外处理的几项。测试用来核对两边一致。
-const specialPageTargets = {'paycode', 'spaces.room', 'spaces.application'};
+const specialPageTargets = {'paycode', 'spaces.room', 'spaces.application', 'hall.apply'};
