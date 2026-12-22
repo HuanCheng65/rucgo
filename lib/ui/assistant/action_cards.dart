@@ -476,6 +476,10 @@ class PendingBookingView extends ConsumerWidget {
           undone: null,
           failed: l10n.assistantEvaluationSubmitFailed,
         ),
+      ActionKind.agendaAdd => _agendaLabels(l10n, l10n.assistantAgendaAdded),
+      ActionKind.agendaUpdate => _agendaLabels(l10n, l10n.assistantAgendaUpdated),
+      ActionKind.agendaComplete => _agendaLabels(l10n, l10n.assistantAgendaCompleted),
+      ActionKind.agendaRemove => _agendaLabels(l10n, l10n.assistantAgendaRemoved),
       ActionKind.externalTool || ActionKind.appAction => (
           confirm: l10n.externalRun,
           decline: l10n.externalNotNow,
@@ -485,6 +489,18 @@ class PendingBookingView extends ConsumerWidget {
           failed: l10n.externalFailed,
         ),
     };
+
+/// 改待办与日程只在本机、直接生效，没有待确认的那一张；主键与次键用不上，照通用的写。
+({String confirm, String decline, String done, String? undo, String? undone, String failed}) _agendaLabels(
+        L10n l10n, String done) =>
+    (
+      confirm: l10n.externalRun,
+      decline: l10n.externalNotNow,
+      done: done,
+      undo: l10n.assistantUndo,
+      undone: l10n.assistantUndone,
+      failed: l10n.externalFailed,
+    );
 
 /// 标题下的几行：各一行 `rowMeta`。
 class _Lines extends StatelessWidget {
@@ -685,6 +701,11 @@ String _actionCardTitle(L10n l10n, ActionKind kind) => switch (kind) {
       ActionKind.applicationSubmit => l10n.assistantCardApplication,
       ActionKind.externalTool => l10n.externalToolsGroup,
       ActionKind.appAction => l10n.assistantCardApp,
+      ActionKind.agendaAdd ||
+      ActionKind.agendaUpdate ||
+      ActionKind.agendaComplete ||
+      ActionKind.agendaRemove =>
+        l10n.assistantCardAgenda,
     };
 
 /// 办成的一件事：标题、几行、状态；能撤回的，标题行右侧给撤回键（文字按钮），撤回后

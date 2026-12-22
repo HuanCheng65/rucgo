@@ -74,7 +74,9 @@ class AgendaBookController extends AsyncNotifier<AgendaBook> {
   /// 免得用一份空的把原来的盖掉。
   Future<T> _edit<T>(T Function(AgendaBook book) edit, AgendaBook Function(T result) bookOf) {
     final done = _tail.then((_) async {
-      final old = await future;
+      await future;
+      // 从盘上的改起：自动任务在后台的那份容器里也会改，这里存着的可能旧了。
+      final old = await ref.read(agendaStoreProvider).read();
       final result = edit(old);
       final next = bookOf(result);
       if (!identical(next, old)) {
@@ -82,6 +84,16 @@ class AgendaBookController extends AsyncNotifier<AgendaBook> {
         if (ref.mounted) state = AsyncData(next);
       }
       return result;
+    });
+    _tail = done.then((_) {}, onError: (Object _) {});
+    return done;
+  }
+
+  /// 回到前台时重读一遍：App 没开着时，后台的自动任务可能改过。
+  Future<void> reread() {
+    final done = _tail.then((_) async {
+      final now = await ref.read(agendaStoreProvider).read();
+      if (ref.mounted) state = AsyncData(now);
     });
     _tail = done.then((_) {}, onError: (Object _) {});
     return done;

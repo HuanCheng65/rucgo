@@ -2456,5 +2456,18 @@
   "assistantMailCount": "{n} messages",
   "assistantMailInputHint": "Ask Remi to edit, or ask anything",
 
-  "assistantActionSendMail": "Sent the message"
+  "assistantActionSendMail": "Sent the message",
+  "assistantCardAgenda": "Schedule and to-dos",
+  "assistantAgendaAdded": "Added",
+  "assistantAgendaUpdated": "Updated",
+  "assistantAgendaCompleted": "Completed",
+  "assistantAgendaRemoved": "Deleted",
+  "assistantStepTodos": "Checked to-dos",
+  "assistantStepAgendaMany": "Updated schedule and to-dos",
+  "assistantStepAgendaAdd": "Added “{title}”",
+  "assistantStepAgendaUpdate": "Updated “{title}”",
+  "assistantStepAgendaComplete": "Completed “{title}”",
+  "assistantStepAgendaRemove": "Deleted “{title}”",
+  "assistantCountTodos": "{n} to-dos",
+  "assistantKindTodos": "to-dos"
 }

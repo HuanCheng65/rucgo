@@ -87,6 +87,12 @@ enum ActionKind {
 
   /// 调迷你应用公开的动作。
   appAction,
+
+  /// 改待办与自己添加的日程。
+  agendaAdd,
+  agendaUpdate,
+  agendaComplete,
+  agendaRemove,
 }
 
 /// 卡片上能按、按了以后会换上结果的东西（待确认的预约与其他待确认的操作）。约成、

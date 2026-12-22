@@ -20,6 +20,7 @@ import '../mail/mail_draft_card.dart';
 import '../mail/mail_page.dart';
 import '../booking/room_timeline.dart' show clockText;
 import '../card/card_format.dart';
+import '../agenda/agenda_format.dart' show dueText;
 import '../format.dart';
 import '../browser/browser.dart';
 import '../notices/open_notice.dart';
@@ -126,6 +127,7 @@ class ViewComponent extends StatelessWidget {
 
   static String _defaultTitle(L10n l10n, List<ViewItem> items) => switch (items.first) {
         CourseItem(:final course) => l10n.assistantCardDay(course.from, course.from),
+        TodoItem() => l10n.todosTitle,
         GradeItem(:final term) => term,
         NoticeItem() => l10n.assistantCardNotices,
         PageItem() => l10n.assistantCardSearchResults,
@@ -163,6 +165,8 @@ class ItemRow extends ConsumerWidget {
         _Row(title: course.name, meta: join([_span(course.from, course.to), course.location])),
       EventItem(:final title, :final place, :final from, :final to, :final allDay) =>
         _Row(title: title, meta: join([allDay ? l10n.assistantAllDay : _span(from, to), place])),
+      TodoItem(:final title, :final due, :final done) =>
+        _Row(title: title, meta: dueText(l10n, due, DateTime.now(), short: true), faded: done),
       ExamItem(:final course, :final time, :final place, :final seat) =>
         _Row(title: course, meta: join([time, place, seat])),
       ReservationItem(:final place, :final status, :final from, :final to, :final periodText) => _Row(

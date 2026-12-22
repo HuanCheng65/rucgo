@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:rucgo/agenda/agenda.dart';
+import 'package:rucgo/agenda/book.dart';
 import 'package:rucgo/agent/hall_history.dart';
 import 'package:rucgo/agent/assistant_data.dart';
 import 'package:rucgo/agent/authorization.dart';
@@ -55,6 +57,37 @@ class NotProvided implements Exception {
 
 /// 工具测试用的假数据：每一项给一个函数，没给的取到就抛 [NotProvided]。
 class FakeData implements AssistantData {
+  /// 待办与自己添加的日程。没放东西就是空的，不算没提供。
+  AgendaBook agenda = const AgendaBook();
+  List<AgendaTodo> schoolTodos = const [];
+  List<AgendaEvent> ahead = const [];
+  List<SourceState> agendaFailed = const [];
+  DateTime agendaNow = DateTime(2026, 11, 30, 10);
+
+  @override
+  Future<List<AgendaEvent>> ownEvents(DateTime from, DateTime to) async =>
+      [for (final e in agenda.events.values) ...e.between(from, to)];
+
+  @override
+  Future<AgendaTodoList> agendaTodos() async {
+    final own = [for (final t in agenda.todos.values) ...t.items()];
+    return (
+      open: [...schoolTodos, for (final t in own) if (!t.done) t],
+      done: [for (final t in own) if (t.done) t],
+      failed: agendaFailed,
+    );
+  }
+
+  @override
+  Future<List<AgendaEvent>> agendaAhead() async => ahead;
+
+  @override
+  Future<AgendaResult> changeAgenda(List<AgendaChange> changes) async {
+    final result = agenda.apply(changes, now: agendaNow, starts: (to) => startsOf(to, ahead));
+    agenda = result.book;
+    return result;
+  }
+
   FakeData({
     this.level,
     this.org,

@@ -1,12 +1,15 @@
 /// 助手工具取数适配器：将各业务系统的 Riverpod provider 统一暴露给 [AssistantData]。
 library;
 
+import 'dart:async';
 import 'dart:convert' show utf8;
 
 import 'package:dio/dio.dart' show ResponseType;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
+import '../agenda/agenda.dart';
+import '../agenda/book.dart';
 import '../agent/assistant_data.dart';
 import '../agent/campus/session.dart' show CampusResponse;
 import '../agent/terms.dart';
@@ -41,6 +44,8 @@ import '../systems/undergraduate/transcript.dart';
 import '../systems/visitor/visitor.dart';
 import 'academic.dart';
 import 'activities.dart';
+import 'agenda.dart';
+import 'agenda_book.dart';
 import 'booking.dart';
 import 'canteen.dart';
 import 'dependencies.dart';
@@ -606,5 +611,47 @@ class ProviderAssistantData implements AssistantData {
         ..invalidate(hallCountsProvider);
     }
   }
-}
 
+  @override
+  Future<List<AgendaEvent>> ownEvents(DateTime from, DateTime to) async {
+    // 校历决定「放假跳过」的那几天；取不到时照常显示。
+    await _get(storedTermProvider.future).then<void>((_) {}, onError: (_) {});
+    return _get(agendaOwnEventsProvider((from: from, to: to)).future);
+  }
+
+  @override
+  Future<AgendaTodoList> agendaTodos() async {
+    // 有跟着课走的截止时，先等课取来再读，读到的才是调课以后的。
+    if (followsEvents(await _get(agendaBookProvider.future))) {
+      await agendaAhead().then<void>((_) {}, onError: (_) {});
+    }
+    final ready = Completer<AgendaTodos>();
+    final sub = _container.listen(agendaTodosProvider, (_, todos) {
+      if (!ready.isCompleted && todos.sources.every((s) => s.status != SourceStatus.loading)) ready.complete(todos);
+    }, fireImmediately: true);
+    try {
+      final todos = await ready.future;
+      final failed = [for (final s in todos.sources) if (s.status == SourceStatus.failed) s];
+      return (open: todos.open, done: todos.done, failed: failed);
+    } finally {
+      sub.close();
+    }
+  }
+
+  @override
+  Future<List<AgendaEvent>> agendaAhead() async {
+    // 日程里只有班级名，课程名在课表里：先取到它，才能按课程名找到课。
+    final names = _container.listen(scheduleCoursesProvider, (_, _) {});
+    final booked = _container.listen(agendaAheadProvider, (_, _) {});
+    try {
+      await _container.read(scheduleCoursesProvider.future).then<void>((_) {}, onError: (_) {});
+      return await _container.read(agendaAheadProvider.future);
+    } finally {
+      names.close();
+      booked.close();
+    }
+  }
+
+  @override
+  Future<AgendaResult> changeAgenda(List<AgendaChange> changes) => _container.read(agendaChangeProvider)(changes);
+}

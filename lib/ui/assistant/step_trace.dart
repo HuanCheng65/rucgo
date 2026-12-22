@@ -421,6 +421,7 @@ class _Entry extends StatelessWidget {
             _ => Icons.article_outlined,
           },
         DayTopic() => Icons.calendar_today_outlined,
+        TodosTopic() || AgendaChangeTopic() => Icons.check_circle_outline_rounded,
         GradesTopic() => Icons.school_outlined,
         ExamsTopic() => Icons.edit_calendar_outlined,
         CardTopic() => Icons.credit_card_rounded,

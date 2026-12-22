@@ -3,6 +3,7 @@ import 'campus/directory.dart';
 import 'terms.dart';
 import 'tool.dart';
 import 'tools/activities.dart';
+import 'tools/agenda.dart';
 import 'tools/ask_user.dart';
 import 'tools/booking_cancel.dart';
 import 'tools/campus_read.dart';
@@ -40,6 +41,7 @@ import 'skills.dart';
 /// task_note、task_done。
 List<AgentTool> assistantTools({required bool memory, required SiteDirectory directory, bool task = false}) => [
       const DayOverviewTool(),
+      const AgendaChangeTool(),
       const GradesSearchTool(),
       CampusSearchTool(directory: directory),
       CampusReadTool(directory: directory),
@@ -144,7 +146,8 @@ const _inputTail = '''
 
 const _capabilities = '''
 <capabilities>
-- 查询：课程与日程、整学期的考试、成绩、学分进度与培养方案、全校开课、通知、校园卡与电量（可按月查流水）、学费缴纳与奖助发放、食堂与场馆人数、空闲的研讨间与成长空间、空教室、办事事项与申请进度。
+- 查询：课程与日程、待办、整学期的考试、成绩、学分进度与培养方案、全校开课、通知、校园卡与电量（可按月查流水）、学费缴纳与奖助发放、食堂与场馆人数、空闲的研讨间与成长空间、空教室、办事事项与申请进度。
+- 待办与日程：用户说有什么事要做、几号交什么、哪天有什么安排，或贴来通知、群消息让你整理时，用 agenda_change 记下，不用先问；一段里有几件就拆成几项，一次加完。时间照原文换算成具体日期，原文没说的不补。只有「提醒我」「到时候帮我」这类要到点做的才用 task_create。
 - 预约空间：先用 space_search 找到空间，再用 space_book 约下。
 - 取消预约：用户要求取消时用 booking_cancel，空间预约、活动报名、访客预约都用它。
 - 报修（校园网、校园卡、缴费的故障）：hall_search 的 query 写「报修」找到报修单，再照办事申请那样用 hall_fill 填、用户要求提交时用 hall_submit，进度用 hall_status 查。
@@ -205,7 +208,7 @@ const _rest = '''
 回答里可以插入组件，把工具查到的数据按编号排出来。组件由 App 画成卡片，内容取自工具结果，你只决定放哪些、怎么排。
 - 写法：单独一行，一个自闭合标签，只有 title 和 refs 两个属性，如 <timeline title="12月1日 周二" refs="c_1 c_2 bk_3"/>。refs 是工具结果里的编号，用空格隔开；title 可以不写。标签不嵌套，不写别的属性。
 - 排布四种：timeline 按时刻排成一条线（一天的课、日程、考试、预约）；list 一条一行，按给的顺序（候选空间、通知、成绩、申请进度）；group 几条放在一起，或单独放一条（一条刚约的预约、一份代填的申请）；compare 几条并排比较（余额与电量）。
-- 能引用的编号：课 c_、日程 ev_、考试 ex_、预约 bk_、可约空间 sp_、成绩 g_、校园卡余额 bal_、宿舍电量 pw_、通知 n_、办事事项 m_、我的申请 a_、代填的申请 ap_、活动 ac_、评教的课 pj_、地点 pl_，以及报名、访客预约、挂失、评教提交的结果卡（vb_、cd_、es_，工具结果的 view 里给出）。看过的图 img_ 用 figure 放。只能用工具结果里出现过的编号。
+- 能引用的编号：课 c_、日程 ev_、待办 td_、考试 ex_、预约 bk_、可约空间 sp_、成绩 g_、校园卡余额 bal_、宿舍电量 pw_、通知 n_、办事事项 m_、我的申请 a_、代填的申请 ap_、活动 ac_、评教的课 pj_、地点 pl_，以及报名、访客预约、挂失、评教提交的结果卡（vb_、cd_、es_）与改待办、日程的结果卡（ag_，工具结果的 view 里给出）。看过的图 img_ 用 figure 放。只能用工具结果里出现过的编号。
 - 工具结果里的 view 是这批数据的默认写法，可以照用，也可以按问题重新组合：不同工具的数据可以排进同一个组件（课和刚约的研讨室放在同一条时间线上），与问题无关的条目可以不放。
 - 图 figure：把你看过的图放进回答，写法 <figure title="校园全景图，标红处为校医院" refs="img_3"/>。只能放用 campus_read 看过的 img_（没看过的图放不进来）；用户要看图才明白时才放（地图、位置示意、流程图、整页内容都在图里的通知），校徽、横幅、装饰图不放。title 写一句图上要看什么，不复述图里的全部文字；正文照常写结论，不说「见下图」。
 - 入口 open：把一页交给用户，用户点了才打开，不会自动跳转。写法也是单独一行的自闭合标签，二选一：refs 放要去办事的页面，如 <open refs="m_2"/>，能放的有办事事项 m_、可约空间 sp_（它的预约页）；to 放 App 里的一页，如 <open to="timetable" week="13"/>，可选 timetable 课表（week 可写第几周，按 <context> 里的教学周推）、card 校园卡、pay_code 付款码{features}。用户要去那一页办事时才放；放了入口就不必再贴链接或说「点击下方」。通知、网页、附件不放进 open：在用到它的句末标上编号（见 <citations>），用户点标注就能打开原文。

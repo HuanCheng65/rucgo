@@ -102,6 +102,14 @@ final agendaWeekProvider = Provider.autoDispose.family<AgendaWeek, DateTime>((re
   );
 }, name: 'agendaWeek');
 
+/// 自己添加的日程，从 [from] 到 [to]（含）。
+final agendaOwnEventsProvider =
+    FutureProvider.autoDispose.family<List<AgendaEvent>, ({DateTime from, DateTime to})>((ref, range) async {
+  final holidays = _holidays(ref);
+  final book = await ref.watch(agendaBookProvider.future);
+  return [for (final e in book.events.values) ...e.between(range.from, range.to, holidays: holidays)];
+}, name: 'agendaOwnEvents');
+
 /// 从今天到学期末已知的日程，给「下次课前」这类跟着日程走的截止用。
 ///
 /// 今天到下周日用门户日程，调课在那里看得见；再往后用存着的课表与校历推。

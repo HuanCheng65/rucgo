@@ -3074,5 +3074,23 @@
   "@assistantMailCount": {"placeholders": {"n": {"type": "int"}}},
   "assistantMailInputHint": "让 Remi 修改，或问别的",
 
-  "assistantActionSendMail": "发送邮件"
+  "assistantActionSendMail": "发送邮件",
+  "assistantCardAgenda": "日程与待办",
+  "assistantAgendaAdded": "已添加",
+  "assistantAgendaUpdated": "已修改",
+  "assistantAgendaCompleted": "已完成",
+  "assistantAgendaRemoved": "已删除",
+  "assistantStepTodos": "查看待办",
+  "assistantStepAgendaMany": "更新日程与待办",
+  "assistantStepAgendaAdd": "添加「{title}」",
+  "@assistantStepAgendaAdd": {"placeholders": {"title": {"type": "String"}}},
+  "assistantStepAgendaUpdate": "修改「{title}」",
+  "@assistantStepAgendaUpdate": {"placeholders": {"title": {"type": "String"}}},
+  "assistantStepAgendaComplete": "完成「{title}」",
+  "@assistantStepAgendaComplete": {"placeholders": {"title": {"type": "String"}}},
+  "assistantStepAgendaRemove": "删除「{title}」",
+  "@assistantStepAgendaRemove": {"placeholders": {"title": {"type": "String"}}},
+  "assistantCountTodos": "{n} 项待办",
+  "@assistantCountTodos": {"placeholders": {"n": {"type": "int"}}},
+  "assistantKindTodos": "待办"
 }
