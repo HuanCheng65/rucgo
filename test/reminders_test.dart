@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:ui';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,6 +21,7 @@ import 'package:rucgo/systems/booking/booking_site.dart';
 import 'package:rucgo/systems/portal/schedule.dart';
 import 'package:rucgo/systems/smartcard/smartcard.dart';
 import 'package:rucgo/systems/smartcard/smartcard_repository.dart';
+import 'package:rucgo/systems/undergraduate/exams.dart';
 
 import 'support/reminders.dart';
 
@@ -220,6 +222,49 @@ void main() {
       expect(ReminderTarget.decode(t.encode()).runtimeType, t.runtimeType);
     }
     expect(() => ReminderTarget.decode('grades'), throwsFormatException);
+  });
+
+  test('按时刻的提醒带作废时刻：开课就作废，去向照样读得出', () {
+    int until(Reminder r) => (jsonDecode(r.payload) as Map<String, dynamic>)['until'] as int;
+    List<Reminder> plan(Duration lead) => planClasses(
+          l10n: zh,
+          days: [
+            ScheduleDay(day: DateTime(2026, 11, 30), events: [_event('并行计算01', _at(30, 14), _at(30, 15, 30))]),
+          ],
+          courseNames: const {},
+          lead: lead,
+          now: now,
+        );
+    final r = plan(const Duration(minutes: 10)).single;
+    expect(until(r), _at(30, 14).millisecondsSinceEpoch);
+    expect(ReminderTarget.decode(r.payload), isA<OpenTimetable>());
+    // 上课那一刻才响的、推到下课才响的，不能一响就作废。
+    expect(until(plan(Duration.zero).single), _at(30, 14, 5).millisecondsSinceEpoch);
+    expect(until(r.movedTo(_at(30, 15))), _at(30, 15, 5).millisecondsSinceEpoch);
+    // 余额这类晚了也照样弹。
+    final balance = balanceReminder(zh, cents: 1240, below: 2000, now: now);
+    expect(balance.payload, const OpenCard().encode());
+  });
+
+  test('考前一晚的提醒写着「明天」，过了零点作废', () {
+    final plan = planExams(
+      l10n: zh,
+      exams: [
+        const Exam(
+          course: '数值分析',
+          time: '2026-12-25 08:30-10:30',
+          session: '',
+          weekday: 5,
+          room: null,
+          seat: null,
+          className: null,
+          conflict: false,
+        ),
+      ],
+      lead: const Duration(hours: 1),
+      now: now,
+    );
+    expect([for (final r in plan) r.until], [DateTime(2026, 12, 25), DateTime(2026, 12, 25, 8, 30)]);
   });
 
   test('越过阈值：低了提醒一次，回到阈值（含）以上之前不再提醒', () {

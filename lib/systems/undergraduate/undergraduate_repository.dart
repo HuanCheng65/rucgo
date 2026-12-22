@@ -18,7 +18,7 @@ import 'transcript.dart';
 
 /// 本科教务（`jw.ruc.edu.cn`）的数据接口。凭据是 WebView 本地存储里的一段 JWT，
 /// 见 [undergraduateSystem]。
-class UndergraduateRepository implements TimetableSource, CourseCatalog {
+class UndergraduateRepository implements TimetableSource, CourseCatalog, EvaluationSource {
   UndergraduateRepository(this._sessions, this._cache, {required this.tintSlots});
 
   final SessionManager _sessions;
@@ -332,19 +332,23 @@ class UndergraduateRepository implements TimetableSource, CourseCatalog {
       'jw.pjxt.pjxtInfo.controller.XsmhJxpjController.$method');
 
   /// 全部评教批次，学期新的在前。
+  @override
   Future<List<EvaluationBatch>> evaluationBatches() async => parseEvaluationBatches(await _post(
       _evaluation('findYxPjpcList'),
       {'page': jwPage('[{ "field": "jczy013id", "sortType": "desc"}]', _noConditions, size: 30)}));
 
   /// 该批次是否已对本人禁止评教。
+  @override
   Future<bool> evaluationForbidden(EvaluationBatch batch) async => parseEvaluationForbidden(
       await _post(_evaluation('findXsdPjkzInfo'), forbiddenQuery(batch, _noConditions)));
 
   /// 该批次里待评的课，一位教师一行。
+  @override
   Future<List<EvaluationCourse>> evaluationCourses(EvaluationBatch batch) async => parseEvaluationCourses(
       await _post(_evaluation('findXsdPjdataInfo'), coursesQuery(batch, _noConditions)));
 
   /// 一门课的问卷与保存过的答案（没保存过是 null）。
+  @override
   Future<(Questionnaire, EvaluationAnswers?)> evaluationForm(
       EvaluationBatch batch, EvaluationCourse course) async {
     final form = parseQuestionnaire(
@@ -355,16 +359,19 @@ class UndergraduateRepository implements TimetableSource, CourseCatalog {
   }
 
   /// 保存一门课的答案。可以反复保存，提交前都能改。
+  @override
   Future<void> saveEvaluation(EvaluationBatch batch, EvaluationCourse course, Questionnaire form,
       EvaluationAnswers answers) async {
     jwData(await _write(_evaluation('addUpdateXspkAnswer'), saveBody(batch, course, form, answers)));
   }
 
   /// 此刻是否在网上操作的时间范围内。网页提交前先问这个。
+  @override
   Future<bool> evaluationWindowOpen(EvaluationBatch batch) async =>
       parseWindowOpen(await _post(_evaluation('findXswsczsjkz'), windowQuery(batch)));
 
   /// 提交几门已保存的课。提交后不能再改。
+  @override
   Future<void> submitEvaluations(EvaluationBatch batch, List<EvaluationCourse> courses) async {
     jwData(await _write(_evaluation('PjjgSubmit'), submitBody(batch, courses)));
   }

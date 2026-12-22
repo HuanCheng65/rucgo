@@ -171,7 +171,7 @@ void main() {
     });
 
     test('批次要求选项不全同时，全选「非常满意」拦下，也不给一键好评', () {
-      final strict = EvaluationBatch({...fall.raw, 'sfxxbt': '1'});
+      final strict = jwBatch({...fall.raw, 'sfxxbt': '1'});
       expect(checkAnswers(strict, form, defaultAnswers(form)).single, isA<AllSameOption>());
       expect(defaultBlocker(strict, form), isNotNull);
       final mixed = defaultAnswers(form);
@@ -238,7 +238,7 @@ void main() {
     });
 
     test('建议题照网页推空答案，多选型推空数组', () {
-      final withJy = Questionnaire({
+      final withJy = jwQuestionnaire({
         ...form.raw,
         'jydata': [
           {'id': 'j1', 'jylxcode': '1'},
@@ -254,7 +254,7 @@ void main() {
 
   group('子题联动', () {
     // 一道带子题的单选（类别 2），选了「是」才轮到它下面那道必答填空。
-    final linked = Questionnaire({
+    final linked = jwQuestionnaire({
       'tmdata': [
         {
           'id': 'p',
@@ -290,7 +290,7 @@ void main() {
     });
 
     test('必答的不是单选，不能一键好评', () {
-      final textRequired = Questionnaire({
+      final textRequired = jwQuestionnaire({
         'tmdata': [
           {'id': 't', 'tmbh': '1', 'tmname': '意见', 'tmlbcode': '1', 'tmlxcode': '4', 'options': []},
         ],

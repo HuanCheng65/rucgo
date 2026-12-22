@@ -134,6 +134,7 @@ enum SystemId {
   studentAffairs,
   graduateCourses,
   graduatePlan,
+  graduateEvaluation,
   webvpn,
   finance,
   visitor,
@@ -311,6 +312,23 @@ final graduatePlanSystem = RemoteSystem(
     Uri.parse('https://yjs2.ruc.edu.cn/'),
     Uri.parse('https://yjs2.ruc.edu.cn/gsapp/'),
     Uri.parse('https://yjs2.ruc.edu.cn/gsapp/sys/wdpyfaapp/'),
+  ],
+);
+
+/// 研究生系统的「网上评教」模块。理由同 [graduateGradesSystem]：按模块授权，引导地址
+/// 必须是这个模块自己的页面。探针取待评课程，GET 即可。
+final graduateEvaluationSystem = RemoteSystem(
+  id: SystemId.graduateEvaluation,
+  provider: casProvider,
+  probe: Uri.parse('https://yjs2.ruc.edu.cn/gsapp/sys/wspjapp/modules/wspj/xskcpjwjcx.do'),
+  bootstrap: Uri.parse('https://yjs2.ruc.edu.cn/gsapp/sys/wspjapp/*default/index.do'),
+  needsBootstrap: statusIs(403),
+  isUnauthenticated: terminatesAt('cas.ruc.edu.cn', '/cas/login'),
+  seedCookies: const {'EMAP_LANG': 'zh'},
+  cookiePaths: [
+    Uri.parse('https://yjs2.ruc.edu.cn/'),
+    Uri.parse('https://yjs2.ruc.edu.cn/gsapp/'),
+    Uri.parse('https://yjs2.ruc.edu.cn/gsapp/sys/wspjapp/'),
   ],
 );
 
@@ -745,6 +763,7 @@ final systems = [
   studentAffairsSystem,
   graduateCoursesSystem,
   graduatePlanSystem,
+  graduateEvaluationSystem,
   webvpnSystem,
   financeSystem,
   visitorSystem,
@@ -778,6 +797,7 @@ extension SystemLabel on RemoteSystem {
         SystemId.studentAffairs => l10n.systemStudentAffairs,
         SystemId.graduateCourses => l10n.systemGraduateCourses,
         SystemId.graduatePlan => l10n.systemGraduatePlan,
+        SystemId.graduateEvaluation => l10n.systemGraduateEvaluation,
         SystemId.webvpn => l10n.systemWebvpn,
         SystemId.finance => l10n.systemFinance,
         SystemId.visitor => l10n.systemVisitor,

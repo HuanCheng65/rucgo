@@ -1,0 +1,333 @@
+{
+ "wjList": [
+  {
+   "WID": "963c945f73314f46b0efb0943919ec63",
+   "MC": "研究生课程评估问卷（双语）"
+  }
+ ],
+ "wjnrList": [
+  {
+   "NR": "一、选择题（从1分-5分分别对应非常不赞同、不赞同、一般、赞同、非常赞同） I.Multiple Choice Questions (ratings from 1 to 5 corresponding to Strongly Disagree, Disagree, Neutral, Agree, Strongly Agree)",
+   "PX": 0,
+   "LX": 0,
+   "SFCYHZDF": 0,
+   "WJWID": "963c945f73314f46b0efb0943919ec63",
+   "SFZDSCXH": 0,
+   "WID": "c9dfe661b04449f19fede9b3aec9d66a"
+  },
+  {
+   "NR": "1、老师为人师表，言行规范，自觉以德立身、立学、施教。 1.The instructor behaves professionally, with proper conduct and high moral and academic standards in the course of teaching.",
+   "PX": 1,
+   "LX": 1,
+   "SSDL": "c9dfe661b04449f19fede9b3aec9d66a",
+   "SFCYHZDF": 1,
+   "WJWID": "963c945f73314f46b0efb0943919ec63",
+   "SFZDSCXH": 0,
+   "GJSZ": 1,
+   "WID": "8a9d0e25737b48c596be17d78c878afc",
+   "SFBD": 1,
+   "XXZWID": "2bbab94b4e6e4d5885eef9f570c787fa"
+  },
+  {
+   "NR": "2、老师在专业知识传授中注重价值引领，尝试引导学生建立正确的世界观、人生观、价值观。 2.The instructor guides me to establish correct worldviews, outlooks on life, and values in imparting knowledge.",
+   "PX": 2,
+   "LX": 1,
+   "SSDL": "c9dfe661b04449f19fede9b3aec9d66a",
+   "SFCYHZDF": 1,
+   "WJWID": "963c945f73314f46b0efb0943919ec63",
+   "SFZDSCXH": 0,
+   "GJSZ": 1,
+   "WID": "f110a1c9b47a44a187430e4564e85851",
+   "SFBD": 1,
+   "XXZWID": "2bbab94b4e6e4d5885eef9f570c787fa"
+  },
+  {
+   "NR": "3、遵守教学和学时安排，不随意变动。 3.The instructor adheres to teaching and class schedules without arbitrary changes.",
+   "PX": 3,
+   "LX": 1,
+   "SSDL": "c9dfe661b04449f19fede9b3aec9d66a",
+   "SFCYHZDF": 1,
+   "WJWID": "963c945f73314f46b0efb0943919ec63",
+   "SFZDSCXH": 0,
+   "GJSZ": 1,
+   "WID": "87565cd7938543219789d4217729fdf1",
+   "SFBD": 1,
+   "XXZWID": "2bbab94b4e6e4d5885eef9f570c787fa"
+  },
+  {
+   "NR": "4、教师备课充分，有完备的教学资料，有利于学生深入学习和开展研究。 4.The instructor is well-prepared with comprehensive teaching materials to help me have in-depth learning.",
+   "PX": 4,
+   "LX": 1,
+   "SSDL": "c9dfe661b04449f19fede9b3aec9d66a",
+   "SFCYHZDF": 1,
+   "WJWID": "963c945f73314f46b0efb0943919ec63",
+   "SFZDSCXH": 0,
+   "GJSZ": 1,
+   "WID": "51af3a7807264b36a100bc8846e93616",
+   "SFBD": 1,
+   "XXZWID": "2bbab94b4e6e4d5885eef9f570c787fa"
+  },
+  {
+   "NR": "5、学生在选课前能够在系统中看到本门课程的课程简介和教学大纲，能够了解课程内容和考核要求，便于选课。 5.The course description and syllabus are uploaded to the system so that I can understand the course content and assessment requirements before selecting the course.",
+   "PX": 5,
+   "LX": 1,
+   "SSDL": "c9dfe661b04449f19fede9b3aec9d66a",
+   "SFCYHZDF": 1,
+   "WJWID": "963c945f73314f46b0efb0943919ec63",
+   "SFZDSCXH": 0,
+   "GJSZ": 1,
+   "WID": "eec17295a1d54cb98d67ad4f2127b3e3",
+   "SFBD": 1,
+   "XXZWID": "2bbab94b4e6e4d5885eef9f570c787fa"
+  },
+  {
+   "NR": "6、授课内容安排合理，系统性强，重点突出。 6.This course has a reasonable and systematic arrangement and a focused course content.",
+   "PX": 6,
+   "LX": 1,
+   "SSDL": "c9dfe661b04449f19fede9b3aec9d66a",
+   "SFCYHZDF": 1,
+   "WJWID": "963c945f73314f46b0efb0943919ec63",
+   "SFZDSCXH": 0,
+   "GJSZ": 1,
+   "WID": "3dee6eeb0a8b485897b836ff851f1464",
+   "SFBD": 1,
+   "XXZWID": "2bbab94b4e6e4d5885eef9f570c787fa"
+  },
+  {
+   "NR": "7、能够反映本课程的基础理论和专业知识，理论联系实际，注重学生能力培养。 7.This course combines basic theories with professional knowledge and focuses on student competence development.",
+   "PX": 7,
+   "LX": 1,
+   "SSDL": "c9dfe661b04449f19fede9b3aec9d66a",
+   "SFCYHZDF": 1,
+   "WJWID": "963c945f73314f46b0efb0943919ec63",
+   "SFZDSCXH": 0,
+   "GJSZ": 1,
+   "WID": "44d2bcbe748e4950803bb7ab231d03c9",
+   "SFBD": 1,
+   "XXZWID": "076526b2bc5647feb4d49ce4da761753"
+  },
+  {
+   "NR": "8、教师对课程内容有深入研究，能够及时把学科最新发展成果引入教学，注重前沿引导。 8.The instructor deeply understands the subject and is prompt to incorporate the latest developments and cutting-edge knowledge in the course.",
+   "PX": 8,
+   "LX": 1,
+   "SSDL": "c9dfe661b04449f19fede9b3aec9d66a",
+   "SFCYHZDF": 1,
+   "WJWID": "963c945f73314f46b0efb0943919ec63",
+   "SFZDSCXH": 0,
+   "GJSZ": 1,
+   "WID": "e7ce008aaa7a409f8d490d91fd54b097",
+   "SFBD": 1,
+   "XXZWID": "076526b2bc5647feb4d49ce4da761753"
+  },
+  {
+   "NR": "9、注重与学生的沟通和交流，结合教学需要积极开展研讨式、启发式等灵活多样的教学方式，课堂气氛活跃。 9.The instructor frequently communicates and interacts with students, and employs flexible and diverse teaching methods such as discussion and heuristic approaches, creating a lively classroom atmosphere.",
+   "PX": 9,
+   "LX": 1,
+   "SSDL": "c9dfe661b04449f19fede9b3aec9d66a",
+   "SFCYHZDF": 1,
+   "WJWID": "963c945f73314f46b0efb0943919ec63",
+   "SFZDSCXH": 0,
+   "GJSZ": 1,
+   "WID": "c175bb037a394b80a0edfc1c38b8b3bd",
+   "SFBD": 1,
+   "XXZWID": "076526b2bc5647feb4d49ce4da761753"
+  },
+  {
+   "NR": "10、注重引导学生主动学习与研究，学思结合，培育学生的主动精神和创造性思维。 10.The instructor encourages me to take the initiative to study and conduct research, and to integrate learning and thinking, cultivating my proactive attitude and creative thinking. ",
+   "PX": 10,
+   "LX": 1,
+   "SSDL": "c9dfe661b04449f19fede9b3aec9d66a",
+   "SFCYHZDF": 1,
+   "WJWID": "963c945f73314f46b0efb0943919ec63",
+   "SFZDSCXH": 0,
+   "GJSZ": 1,
+   "WID": "a45606f9ffde490b8b4c216f390b22af",
+   "SFBD": 1,
+   "XXZWID": "076526b2bc5647feb4d49ce4da761753"
+  },
+  {
+   "NR": "11、注重研究方法传授，能够合理运用教学辅助手段。 11.The instructor prioritizes teaching research methods and utilizes instructional aids properly.",
+   "PX": 11,
+   "LX": 1,
+   "SSDL": "c9dfe661b04449f19fede9b3aec9d66a",
+   "SFCYHZDF": 1,
+   "WJWID": "963c945f73314f46b0efb0943919ec63",
+   "SFZDSCXH": 0,
+   "GJSZ": 1,
+   "WID": "557558d5270148d7891a271331fdd410",
+   "SFBD": 1,
+   "XXZWID": "2bbab94b4e6e4d5885eef9f570c787fa"
+  },
+  {
+   "NR": "12、做到课内讲授与课外学习相结合，提供参考资料，考核方式科学、公平、公正。 12.The instructor integrates in-class teaching with out-of-class learning, provides students with reference materials, and employs scientific, fair, and impartial assessment methods.",
+   "PX": 12,
+   "LX": 1,
+   "SSDL": "c9dfe661b04449f19fede9b3aec9d66a",
+   "SFCYHZDF": 1,
+   "WJWID": "963c945f73314f46b0efb0943919ec63",
+   "SFZDSCXH": 0,
+   "GJSZ": 1,
+   "WID": "335d0b8feb644af093cda0accc3e463e",
+   "SFBD": 1,
+   "XXZWID": "2bbab94b4e6e4d5885eef9f570c787fa"
+  },
+  {
+   "NR": "13、帮助学生系统掌握了这门课程的相关知识。 13.The instructor helps me systematically acquire relevant knowledge of this course.",
+   "PX": 13,
+   "LX": 1,
+   "SSDL": "c9dfe661b04449f19fede9b3aec9d66a",
+   "SFCYHZDF": 1,
+   "WJWID": "963c945f73314f46b0efb0943919ec63",
+   "SFZDSCXH": 0,
+   "GJSZ": 1,
+   "WID": "53edf1d0ac614c119263db9319927078",
+   "SFBD": 1,
+   "XXZWID": "2bbab94b4e6e4d5885eef9f570c787fa"
+  },
+  {
+   "NR": "14、帮助学生掌握了相关研究方法或者提升了运用具体研究方法的能力。 14.The instructor assists students in mastering relevant research methods or enhancing their ability to apply specific research methods.",
+   "PX": 14,
+   "LX": 1,
+   "SSDL": "c9dfe661b04449f19fede9b3aec9d66a",
+   "SFCYHZDF": 1,
+   "WJWID": "963c945f73314f46b0efb0943919ec63",
+   "SFZDSCXH": 0,
+   "GJSZ": 1,
+   "WID": "7c398315b0b04a48ad46a3213289f3c5",
+   "SFBD": 1,
+   "XXZWID": "2bbab94b4e6e4d5885eef9f570c787fa"
+  },
+  {
+   "NR": "15、对本课程教学效果的总体评价。 15.Please make an overall evaluation of this course.",
+   "PX": 15,
+   "LX": 1,
+   "SSDL": "c9dfe661b04449f19fede9b3aec9d66a",
+   "SFCYHZDF": 1,
+   "WJWID": "963c945f73314f46b0efb0943919ec63",
+   "SFZDSCXH": 0,
+   "GJSZ": 1,
+   "WID": "927b704ba8e94bce80890b0a6bd3b13d",
+   "SFBD": 1,
+   "XXZWID": "076526b2bc5647feb4d49ce4da761753"
+  },
+  {
+   "NR": "二、开放题 II.Open-ended Questions",
+   "PX": 16,
+   "LX": 0,
+   "SFCYHZDF": 0,
+   "WJWID": "963c945f73314f46b0efb0943919ec63",
+   "SFZDSCXH": 1,
+   "XHXSXS": 1,
+   "WID": "a1e71f109eec4830ae5956738324bede"
+  },
+  {
+   "NR": "1、你认为学习本课程最大的收获是什么？ 1.What is the greatest benefit you have gained from this course?",
+   "PX": 17,
+   "LX": 3,
+   "SSDL": "a1e71f109eec4830ae5956738324bede",
+   "SFCYHZDF": 0,
+   "WJWID": "963c945f73314f46b0efb0943919ec63",
+   "SFZDSCXH": 0,
+   "WID": "0ddbc0e693ce4322b4a2f176885c0fc4",
+   "SFBD": 0,
+   "TXNRCD": 1000
+  },
+  {
+   "NR": "2、你认为本课程任课教师在教学方面有哪些优点？ 2.What are the strengths of the instructor?",
+   "PX": 18,
+   "LX": 3,
+   "SSDL": "a1e71f109eec4830ae5956738324bede",
+   "SFCYHZDF": 0,
+   "WJWID": "963c945f73314f46b0efb0943919ec63",
+   "SFZDSCXH": 0,
+   "WID": "83463f8aff574e76ac4a8aee1c6e7a88",
+   "SFBD": 0,
+   "TXNRCD": 1000
+  },
+  {
+   "NR": "3、你认为本课程教学中需要进一步改进的问题？ 3.Which aspects of the instructor's teaching need improvement?",
+   "PX": 19,
+   "LX": 3,
+   "SSDL": "a1e71f109eec4830ae5956738324bede",
+   "SFCYHZDF": 0,
+   "WJWID": "963c945f73314f46b0efb0943919ec63",
+   "SFZDSCXH": 0,
+   "WID": "03529db732124aac89dc5f91d1968ced",
+   "SFBD": 0,
+   "TXNRCD": 1000
+  }
+ ],
+ "wjnrxxList": [],
+ "wjxxzxxList": [
+  {
+   "PX": 1,
+   "DYFZ": 2,
+   "WID": "b1",
+   "XXZWID": "076526b2bc5647feb4d49ce4da761753",
+   "XXMC": "2分"
+  },
+  {
+   "PX": 1,
+   "DYFZ": 1,
+   "WID": "a1",
+   "XXZWID": "2bbab94b4e6e4d5885eef9f570c787fa",
+   "XXMC": "1分"
+  },
+  {
+   "PX": 2,
+   "DYFZ": 4,
+   "WID": "b2",
+   "XXZWID": "076526b2bc5647feb4d49ce4da761753",
+   "XXMC": "4分"
+  },
+  {
+   "PX": 2,
+   "DYFZ": 2,
+   "WID": "a2",
+   "XXZWID": "2bbab94b4e6e4d5885eef9f570c787fa",
+   "XXMC": "2分"
+  },
+  {
+   "PX": 3,
+   "DYFZ": 6,
+   "WID": "b3",
+   "XXZWID": "076526b2bc5647feb4d49ce4da761753",
+   "XXMC": "6分"
+  },
+  {
+   "PX": 3,
+   "DYFZ": 3,
+   "WID": "a3",
+   "XXZWID": "2bbab94b4e6e4d5885eef9f570c787fa",
+   "XXMC": "3分"
+  },
+  {
+   "PX": 4,
+   "DYFZ": 8,
+   "WID": "b4",
+   "XXZWID": "076526b2bc5647feb4d49ce4da761753",
+   "XXMC": "8分"
+  },
+  {
+   "PX": 4,
+   "DYFZ": 4,
+   "WID": "a4",
+   "XXZWID": "2bbab94b4e6e4d5885eef9f570c787fa",
+   "XXMC": "4分"
+  },
+  {
+   "PX": 5,
+   "DYFZ": 10,
+   "WID": "b5",
+   "XXZWID": "076526b2bc5647feb4d49ce4da761753",
+   "XXMC": "10分"
+  },
+  {
+   "PX": 5,
+   "DYFZ": 5,
+   "WID": "a5",
+   "XXZWID": "2bbab94b4e6e4d5885eef9f570c787fa",
+   "XXMC": "5分"
+  }
+ ]
+}

@@ -248,7 +248,7 @@ List<Override> tileSampleOverrides(DateTime now) {
     // 还剩五天，三门没提交，其中一门已保存。
     evaluationReminderProvider.overrideWith((ref) async {
       String stamp(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')} 00:00:00';
-      final batch = EvaluationBatch({
+      final batch = jwBatch({
         'id': 'sample',
         'pjpc_name': '期末评教',
         'kssj': stamp(today.subtract(const Duration(days: 14))),
@@ -256,7 +256,7 @@ List<Override> tileSampleOverrides(DateTime now) {
         'pjdffscode': '1',
       });
       EvaluationCourse course(String name, bool saved) =>
-          EvaluationCourse({'ids': name, 'kc_name': name, 'sfsavecode': saved ? '1' : '0', 'sfsubmitcode': '0'});
+          jwCourse({'ids': name, 'kc_name': name, 'sfsavecode': saved ? '1' : '0', 'sfsubmitcode': '0'});
       return EvaluationReminder(
         round: EvaluationRound(batch: batch, forbidden: false, courses: [
           course('并行计算', true),

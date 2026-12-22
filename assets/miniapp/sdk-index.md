@@ -53,6 +53,7 @@ spaces：成长空间（学生社区宿舍楼里的研讨室、活动室）
 - spaces.rooms(): Promise<Room[]>
 - spaces.slots(room: number, { from, days }?: { from?: string | undefined; days?: number | undefined; }): Promise<Slot[]>  // 从 from（YYYY-MM-DD，默认今天）起 days 天（默认 7，最多 14）
 - spaces.book(room: number, date: string, times: number[]): Promise<BookResult>  // 约之前 App 会问用户
+- spaces.cancel(id: number): Promise<void>  // 取消一条预约（id 来自 mine，cancellable 为 true 的才能取消）
 - spaces.mine(): Promise<MyBooking[]>
 me：当前身份
 - me.profile(): Promise<Profile>
@@ -70,23 +71,49 @@ card：校园卡与宿舍电费
 - card.trades(month?: string | undefined): Promise<Trade[]>
 - card.bills(month?: string | undefined): Promise<{ total: number; items: { category: string; amount: number; }[]; }>
 - card.dorm(): Promise<Dorm>
+- card.loss(): Promise<{ lost: boolean; status: string; }>  // 有没有挂失，status 是学校给的原文
+- card.reportLoss(): Promise<void>  // 挂失
+- card.cancelLoss(): Promise<void>  // 解挂
 finance：缴费与发放
 - finance.records(): Promise<{ fees: { year: number; item: string; due: number; paid: number; owed: number; }[]; payouts: { year: number; month: number; name: string; category:…
-bookings：图书馆、教室等预约平台上我的预约（成长空间见 spaces.mine）
+bookings：图书馆、教室等预约平台（成长空间见 spaces）
 - bookings.mine(): Promise<Reservation[]>
+- bookings.venues(): Promise<Venue[]>
+- bookings.types(venue: string): Promise<{ id: string; name: string; }[]>
+- bookings.dates(type: string): Promise<string[]>  // 现在能约哪几天
+- bookings.rooms(type: string, date?: string | undefined): Promise<BookableRoom[]>  // date 默认今天
+- bookings.form(room: string, date?: string | undefined): Promise<BookingForm>
+- bookings.book(b: { room: string; date: string; from: string; to: string; purpose: string; participants?: string[] | undefined; extras?: Record<string, string> | undefined; …  // 预约
+- bookings.cancel(id: string): Promise<void>  // 取消（id 来自 mine，active 为 true 的才能取消）
 crowd：体育馆、食堂此刻的人数
 - crowd.sports(): Promise<{ site: string; venue: string; inside: number | null; today: number | null; }[]>
 - crowd.canteens(campus?: 'zhongguancun' | 'tongzhou'): Promise<{ updatedAt: string; places: { name: string; current: number; peak: number; crowding: Crowding; }[]; }>
 activities：校园活动
 - activities.upcoming(): Promise<Activity[]>
 - activities.joined(limit?: number | undefined): Promise<{ id: number; name: string; begin: string; end: string; location: string; }[]>  // 参加过的，从晚到早，limit 默认 20、最多 50
+- activities.registration(id: number): Promise<{ canRegister: boolean; canCancel: boolean; label: string; note: string; }>  // 现在能不能报名、能不能取消
+- activities.register(id: number): Promise<{ message: string; }>  // 报名，用学务中心登记的手机号
+- activities.cancel(id: number): Promise<{ message: string; }>  // 取消报名
 hall：办事大厅
 - hall.search(keyword: string, limit?: number | undefined): Promise<{ id: number; name: string; departments: string[]; online: boolean; }[]>  // online 为 false 的只能线下或扫码办理
-- hall.applications(): Promise<{ id: number; name: string; ongoing: boolean; status: string; node: string | null; created: string; finished: string | null; }[]>
-repair：我提交过的报修
+- hall.applications(): Promise<{ id: number; name: string; ongoing: boolean; status: string; node: string | null; created: string; finished: string | null; revocable: boolean; }[…
+- hall.revoke(id: number): Promise<void>  // 撤回一条申请（revocable 为 true 的）
+repair：报修：network 网络、card 校园卡、billing 网费
+- repair.form(kind: RepairKind): Promise<RepairForm>  // 这张表要填什么
+- repair.submit(kind: RepairKind, values: Record<string, string | string[]>): Promise<void>  // 提交，提交后不能撤回
 - repair.tickets(): Promise<{ id: string; kind: 'card' | 'network' | 'billing'; formNo: string; state: 'processing' | 'done' | 'returned' | 'canceled'; created: string; }[]>
-visitors：我替访客登记的入校预约（不含访客电话）
+visitors：替访客预约入校
+- visitors.options(campus?: string | undefined): Promise<VisitorOptions>
+- visitors.past(): Promise<{ id: string; name: string; phone: string; idNumber: string; }[]>  // 以前约过的访客，phone、idNumber 只有末四位
+- visitors.book(b: { campus?: string | undefined; dates: string[]; gates: string[]; visitors: Visitor[]; purpose: string; purposeDetail?: string | undefined; approvers?: stri…  // 预约
+- visitors.cancel(id: string): Promise<void>  // 取消，同一次提交的几天、几位一起取消
 - visitors.bookings(): Promise<{ id: string; name: string; purpose: string; start: string; end: string; status: string; campus: string; gates: string; }[]>
+evaluation：期末评教
+- evaluation.batches(): Promise<{ id: string; name: string; start: string; end: string; open: boolean; supported: boolean; distinctRequired: boolean; }[]>  // distinctRequired 为 true 的，一门课各题不能都选同一档
+- evaluation.courses(batch: string): Promise<{ id: string; name: string; teacher: string; className: string; saved: boolean; submitted: boolean; score: string | null; }[]>
+- evaluation.form(batch: string, course: string): Promise<{ intro: string; fullScore: number; questions: EvaluationQuestion[]; answers: EvaluationAnswers | null; }>
+- evaluation.save(batch: string, items: { course: string; answers: EvaluationAnswers; }[]): Promise<{ saved: string[]; }>  // 保存几门课的评价，一起问用户一次
+- evaluation.submit(batch: string, courses: string[]): Promise<{ submitted: string[]; }>  // 提交几门已保存的评价，提交后不能再改
 notices：门户通知公告
 - notices.search(keyword?: string | undefined, limit?: number | undefined): Promise<NoticeItem[]>
 - notices.get(id: number): Promise<{ id: number; title: string; org: string; publishedAt: string; text: string; attachments: { name: string; url: string; }[]; }>  // 全文，text 是去掉排版的正文

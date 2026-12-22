@@ -106,6 +106,7 @@ class Capability {
     required this.run,
     this.summarize,
     this.verb = '确定',
+    this.destructive = false,
   });
 
   /// 如 `store.get`，不带版本。
@@ -126,6 +127,9 @@ class Capability {
 
   /// 确认卡上那个按钮写的动作，如「预约」「提交」。
   final String verb;
+
+  /// 取消、挂失、撤回这类：确认键用红字，见 design/dialogs.dart 的 showRucConfirm。
+  final bool destructive;
 
   String get id => '$name@$version';
 }

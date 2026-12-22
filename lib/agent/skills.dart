@@ -57,9 +57,9 @@ const builtinSkills = [
   ),
   Skill(
     name: 'course-evaluation',
-    description: '本科期末评教：按用户说的档位保存、提交',
+    description: '期末评教：按用户说的档位保存、提交',
     body: '''
-# 本科评教
+# 评教
 
 用 evaluation_fill 和 evaluation_submit。它们不在工具列表里：先用 find_tools 查「评教」拿到参数，再在 run_code 里调用。
 

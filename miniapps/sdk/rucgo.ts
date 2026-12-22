@@ -21,7 +21,7 @@
 //   media.pick()                      让用户选图，<Image src={'media:' + id} />、image(id) 交给模型
 //
 // 底下的能力（store、notify、sms、clipboard、places、spaces 和学校数据）也可以直接调，都返回 Promise。失败时
-// 拒绝，错误带 code：not_signed_in、not_available、school_error、declined、denied、limited、
+// 拒绝，错误带 code：not_signed_in、needs_verification、not_available、school_error、declined、denied、limited、
 // retired、invalid、failed。
 
 /// <reference path="./jsx.d.ts" />
@@ -329,7 +329,7 @@ export type AppPage =
   | 'card' | 'power' | 'netFee' | 'waterCode' | 'repair' | 'canteen'
   | 'booking' | 'communitySpace' | 'sports' | 'reservations'
   | 'notices' | 'news' | 'activities' | 'hall' | 'applications' | 'visitor' | 'fees' | 'income' | 'paycode'
-  | 'spaces.room' | 'spaces.application';
+  | 'spaces.room' | 'spaces.application' | 'hall.apply';
 
 /**
  * 打开 RUCGo 的一个页面（要声明 pages）。只能在用户正看着这个应用时调，比如按钮的 onPress 里；
@@ -337,6 +337,8 @@ export type AppPage =
  *   openPage('timetable', { week: 5 })                   课表第 5 周
  *   openPage('spaces.room', { room })                    成长空间某间房的预约页
  *   openPage('spaces.application', { room, id })         约好后要交的申请表（id 是 spaces.book 返回的）
+ *   openPage('hall.apply', { matter, values })           办事大厅某个事项的申请表（matter 是 hall.search 的 id）；
+ *                                                        values 按栏目名预填，如 { 事由: '…' }，由用户核对后自己提交
  */
 export const openPage = (to: AppPage, params?: Record<string, unknown>): Promise<void> =>
   call('page.open@1', { to, params });
@@ -683,10 +685,17 @@ export const spaces = {
   /** 约之前 App 会问用户；用户不同意时拒绝，code 是 declined。 */
   book: (room: number, date: string, times: number[]): Promise<BookResult> =>
     call('spaces.book@1', { room, date, times }),
+  /** 取消一条预约（id 来自 mine，cancellable 为 true 的才能取消）。先问用户。要声明 spaces:book。 */
+  cancel: (id: number): Promise<void> => call('spaces.cancel@1', { id }),
   mine: (): Promise<MyBooking[]> => call('spaces.mine@1'),
 };
 
-// ---------------------------------------------------------------- 学校数据（只读）
+// ---------------------------------------------------------------- 学校数据与办理
+//
+// 会改学校那边的（预约、报名、报修、挂失、评教、撤回）每次都由 App 弹确认框，写明要办什么，用户点了才办；
+// 不用自己再 confirm 一次。用户不同意时 code 是 declined；学校不让办时是 school_error，message 是学校的原话；
+// 参数不对是 invalid。这些只能在应用开着、用户点了按钮时调，后台（every、on）里一律当作不同意。
+// 付款、改密码、绑银行卡不开放，用 openPage 打开对应的页面让用户自己办。
 //
 // 时间都是北京时间的本地写法：日期 YYYY-MM-DD，时刻 YYYY-MM-DDTHH:mm:ss。金额单位分。
 // 学校给的状态照原文给（status、progress 之类），不要拿来做判断，判断用布尔值或英文枚举。
@@ -849,13 +858,19 @@ export interface Dorm {
   pricePerKwh: number | null;
 }
 
-/** 校园卡与宿舍电费。要声明 card:read。month 写 YYYY-MM，默认本月。 */
+/** 校园卡与宿舍电费。要声明 card:read，挂失、解挂要 card:loss。month 写 YYYY-MM，默认本月。 */
 export const card = {
   account: (): Promise<CardAccount> => call('card.account.get@1'),
   trades: (month?: string): Promise<Trade[]> => call('card.trades.list@1', { month }),
   bills: (month?: string): Promise<{ total: number; items: { category: string; amount: number }[] }> =>
     call('card.bills.monthly@1', { month }),
   dorm: (): Promise<Dorm> => call('card.dorm.get@1'),
+  /** 有没有挂失，status 是学校给的原文。 */
+  loss: (): Promise<{ lost: boolean; status: string }> => call('card.loss.get@1'),
+  /** 挂失。先问用户；已挂失时报 school_error。 */
+  reportLoss: (): Promise<void> => call('card.loss.report@1'),
+  /** 解挂。先问用户；没有挂失时报 school_error。 */
+  cancelLoss: (): Promise<void> => call('card.loss.cancel@1'),
 };
 
 /** 缴费与发放。要声明 finance:read。 */
@@ -881,9 +896,65 @@ export interface Reservation {
   sign: string;
 }
 
-/** 图书馆、教室等预约平台上我的预约（成长空间见 spaces.mine）。要声明 spaces:read。 */
+export interface Venue {
+  id: string;
+  name: string;
+  campus: string;
+  /** HH:mm */
+  opensAt: string;
+  closesAt: string;
+}
+/** 某一天的一间房。起止时间从 opensAt 起按 stepMinutes 对齐；人数含本人。 */
+export interface BookableRoom {
+  id: string;
+  name: string;
+  address: string;
+  capacity: number;
+  minPeople: number;
+  maxPeople: number;
+  minMinutes: number;
+  maxMinutes: number;
+  opensAt: string;
+  closesAt: string;
+  stepMinutes: number;
+  /** 不能约的时段，已过去的也在里面。 */
+  busy: { from: string; to: string }[];
+}
+export interface BookingForm {
+  /** 用途，必选一个，book 的 purpose 给它的 id。 */
+  purposes: { id: string; name: string }[];
+  /** 另填的栏，book 的 extras 按 field 给。 */
+  fields: { field: string; label: string; required: boolean; multiline: boolean }[];
+  /** false 的只能用 openPage('booking') 让用户自己约。 */
+  supported: boolean;
+}
+
+/**
+ * 图书馆、教室等预约平台（成长空间见 spaces）。要声明 spaces:read，预约、取消要 spaces:book。
+ * 找房间：venues → types(场馆) → dates(类型) → rooms(类型, 日期)；约之前用 form(房间) 看要填什么。
+ */
 export const bookings = {
   mine: (): Promise<Reservation[]> => call('space.bookings.list@1'),
+  venues: (): Promise<Venue[]> => call('space.venues.list@1'),
+  types: (venue: string): Promise<{ id: string; name: string }[]> => call('space.types.list@1', { venue }),
+  /** 现在能约哪几天。 */
+  dates: (type: string): Promise<string[]> => call('space.dates.list@1', { type }),
+  /** date 默认今天。 */
+  rooms: (type: string, date?: string): Promise<BookableRoom[]> => call('space.rooms.list@1', { type, date }),
+  form: (room: string, date?: string): Promise<BookingForm> => call('space.form.get@1', { room, date }),
+  /** 预约。先问用户。participants 是同行人的学号或工号，不含本人。 */
+  book: (b: {
+    room: string;
+    date: string;
+    /** HH:mm */
+    from: string;
+    to: string;
+    purpose: string;
+    participants?: string[];
+    extras?: Record<string, string>;
+  }): Promise<void> => call('space.book@1', b),
+  /** 取消（id 来自 mine，active 为 true 的才能取消）。先问用户。 */
+  cancel: (id: string): Promise<void> => call('space.bookings.cancel@1', { id }),
 };
 
 export type Crowding = 'relaxed' | 'moderate' | 'crowded' | 'packed';
@@ -912,26 +983,63 @@ export interface Activity {
   registered: number;
 }
 
-/** 校园活动。要声明 activities:read。 */
+/** 校园活动。要声明 activities:read，报名、取消要 activities:join。 */
 export const activities = {
   upcoming: (): Promise<Activity[]> => call('activities.list@1'),
   /** 参加过的，从晚到早，limit 默认 20、最多 50。 */
   joined: (limit?: number): Promise<{ id: number; name: string; begin: string; end: string; location: string }[]> =>
     call('activities.joined@1', { limit }),
+  /** 现在能不能报名、能不能取消。label 是学校按钮上的字，如「名额已满」。 */
+  registration: (id: number): Promise<{ canRegister: boolean; canCancel: boolean; label: string; note: string }> =>
+    call('activities.registration.get@1', { id }),
+  /** 报名，用学务中心登记的手机号。先问用户。message 是学校的答复。 */
+  register: (id: number): Promise<{ message: string }> => call('activities.register@1', { id }),
+  /** 取消报名。先问用户。 */
+  cancel: (id: number): Promise<{ message: string }> => call('activities.cancel@1', { id }),
 };
 
-/** 办事大厅。要声明 hall:read。 */
+/** 办事大厅。要声明 hall:read，撤回要 hall:revoke。发起申请用 openPage('hall.apply', { matter: id })。 */
 export const hall = {
   /** online 为 false 的只能线下或扫码办理。 */
   search: (keyword: string, limit?: number): Promise<{ id: number; name: string; departments: string[]; online: boolean }[]> =>
     call('hall.matters.search@1', { keyword, limit }),
   applications: (): Promise<{
     id: number; name: string; ongoing: boolean; status: string; node: string | null; created: string; finished: string | null;
+    /** 还能撤回。 */
+    revocable: boolean;
   }[]> => call('hall.applications.list@1'),
+  /** 撤回一条申请（revocable 为 true 的）。先问用户。 */
+  revoke: (id: number): Promise<void> => call('hall.applications.revoke@1', { id }),
 };
 
-/** 我提交过的报修。要声明 repair:read。 */
+export type RepairKind = 'network' | 'card' | 'billing';
+export interface RepairForm {
+  name: string;
+  description: string;
+  /** 受理部门。 */
+  department: string;
+  fields: {
+    name: string;
+    label: string;
+    type: 'choice' | 'text' | 'longText' | 'dateTime' | 'files' | 'contact';
+    required: boolean;
+    help: string;
+    options: { label: string; value: string }[];
+    /** 联系方式学校已有登记，提交时不给就用登记的。 */
+    filled: boolean;
+  }[];
+}
+
+/** 报修：network 网络、card 校园卡、billing 网费。要声明 repair:read，提交要 repair:submit。 */
 export const repair = {
+  /** 这张表要填什么。栏目由学校定，按它画界面，不要写死。 */
+  form: (kind: RepairKind): Promise<RepairForm> => call('repair.form.get@1', { kind }),
+  /**
+   * 提交，提交后不能撤回。先问用户。values 按 form 里的 name 给：choice 给选项的 value，
+   * dateTime 写 YYYY-MM-DD HH:mm，files 给 media.pick 的 id 数组。
+   */
+  submit: (kind: RepairKind, values: Record<string, string | string[]>): Promise<void> =>
+    call('repair.submit@1', { kind, values }),
   tickets: (): Promise<{
     id: string;
     kind: 'network' | 'card' | 'billing';
@@ -941,11 +1049,92 @@ export const repair = {
   }[]> => call('repair.tickets.list@1'),
 };
 
-/** 我替访客登记的入校预约（不含访客电话）。要声明 visitor:read。 */
+export interface VisitorOptions {
+  campuses: { id: string; name: string }[];
+  /** 下面几项是哪个校区的；没给校区又不止一个时为 null。 */
+  campus: string | null;
+  gates: { id: string; name: string }[];
+  /** 从今天起能约几天。 */
+  days: number | null;
+  needsApprover: boolean;
+  approvers: { id: string; name: string }[];
+  purposes: string[];
+  /** 学校的预约须知。 */
+  notice: string;
+}
+/** 一位访客：以前约过的给 past（visitors.past 的 id），新访客给姓名、手机号、证件号。 */
+export type Visitor = (
+  | { past: string }
+  | { name: string; phone: string; idNumber: string; /** 默认 idCard（身份证）。 */ idType?: 'idCard' | 'passport' | 'other' }
+) & {
+  /** 车牌号，开车来时给。 */
+  plate?: string;
+  plateColor?: 'blue' | 'yellow' | 'white' | 'black' | 'green';
+  workUnit?: string;
+};
+
+/** 替访客预约入校。要声明 visitor:read，预约、取消要 visitor:book。预约记录不含访客电话。 */
 export const visitors = {
+  options: (campus?: string): Promise<VisitorOptions> => call('visitor.options.get@1', { campus }),
+  /** 以前约过的访客，phone、idNumber 只有末四位。 */
+  past: (): Promise<{ id: string; name: string; phone: string; idNumber: string }[]> => call('visitor.past.list@1'),
+  /**
+   * 预约。先问用户。campus、gates、approvers 给 options 里的 id；purpose 选「其他」时要写 purposeDetail。
+   * 部分没约上时 message 是学校给的原因，否则为 null。
+   */
+  book: (b: {
+    campus?: string;
+    dates: string[];
+    gates: string[];
+    visitors: Visitor[];
+    purpose: string;
+    purposeDetail?: string;
+    approvers?: string[];
+  }): Promise<{ booked: { id: string; name: string; date: string }[]; message: string | null }> => call('visitor.book@1', b),
+  /** 取消，同一次提交的几天、几位一起取消。先问用户。 */
+  cancel: (id: string): Promise<void> => call('visitor.cancel@1', { id }),
   bookings: (): Promise<{
     id: string; name: string; purpose: string; start: string; end: string; status: string; campus: string; gates: string;
   }[]> => call('visitor.bookings.list@1'),
+};
+
+export interface EvaluationQuestion {
+  id: string;
+  title: string;
+  /** pair 是「满意的方面」「不满意的方面」两栏填空；heading 只是标题。 */
+  kind: 'single' | 'multiple' | 'text' | 'pair' | 'heading';
+  required: boolean;
+  /** text 是选了这一项要不要附文字。 */
+  options: { id: string; label: string; level: string; score: number | null; text: 'none' | 'optional' | 'required' }[];
+  /** 有 trigger 的题，在 parent 那道题选了这个选项时才答。 */
+  parent: string | null;
+  trigger: string | null;
+  maxLength: number | null;
+}
+/** 按题目 id：选择题给 options（单选也是数组），填空给 text，两栏的再给 second。 */
+export type EvaluationAnswers = Record<
+  string,
+  { options?: string[]; optionText?: Record<string, string>; text?: string; second?: string }
+>;
+
+/** 期末评教。要声明 evaluation:read，保存、提交要 evaluation:submit。先保存、再提交，提交后不能改。 */
+export const evaluation = {
+  /** distinctRequired 为 true 的，一门课各题不能都选同一档；supported 为 false 的要在网页上评。 */
+  batches: (): Promise<{
+    id: string; name: string; start: string; end: string; open: boolean; supported: boolean; distinctRequired: boolean;
+  }[]> => call('evaluation.batches.list@1'),
+  courses: (batch: string): Promise<{
+    id: string; name: string; teacher: string; className: string; saved: boolean; submitted: boolean; score: string | null;
+  }[]> => call('evaluation.courses.list@1', { batch }),
+  form: (batch: string, course: string): Promise<{
+    intro: string; fullScore: number; questions: EvaluationQuestion[]; answers: EvaluationAnswers | null;
+  }> => call('evaluation.form.get@1', { batch, course }),
+  /** 保存几门课的评价，一起问用户一次。每门要给全答案，会盖过之前保存的。 */
+  save: (batch: string, items: { course: string; answers: EvaluationAnswers }[]): Promise<{ saved: string[] }> =>
+    call('evaluation.save@1', { batch, items }),
+  /** 提交几门已保存的评价，提交后不能再改。先问用户。 */
+  submit: (batch: string, courses: string[]): Promise<{ submitted: string[] }> =>
+    call('evaluation.submit@1', { batch, courses }),
 };
 
 export interface NoticeItem {

@@ -6,7 +6,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 
 # 只写语义化版本名，不带「+构建号」：安卓版本号由它算出，提交号在打包时注入。
 # 规则见 docs/release.md。
-version: 0.1.0
+version: 0.2.0
 
 environment:
   sdk: ^3.13.2
@@ -133,7 +133,10 @@ dependencies:
   #
   # 停在 22：23 起要求以 compileSdk 37 编译，而工程模板的 AGP 9.1.0 最高只支持 36。
   # 升 AGP 之后再升它。
-  flutter_local_notifications: ^22.3.3
+  # 用仓库里的副本：22.3.3 加一处安卓补丁，过期的定时提醒不再补弹（见其 CHANGELOG 顶部）。
+  # 升级时从 pub.dev 取新版覆盖，再把补丁合入。
+  flutter_local_notifications:
+    path: packages/flutter_local_notifications
 
   # 助手的 API Key 存在系统的安全存储里（安卓的 Keystore 加密），不放进普通的设置：
   # 那是一份明文的 XML，备份与调试时都会被读出来。

@@ -1,4 +1,4 @@
-import '../../systems/undergraduate/evaluation.dart';
+import '../../systems/evaluation.dart';
 import '../actions.dart';
 import '../authorization.dart';
 import '../results.dart';
@@ -14,9 +14,6 @@ class EvaluationRef {
 
   String get label => course.teacher.isEmpty ? course.name : '${course.name}（${course.teacher}）';
 }
-
-/// 选项上的字去掉「A. 」这样的序号：「非常满意」。
-String _level(QuestionOption o) => o.label.replaceFirst(RegExp(r'^[A-Za-z][.．、]\s*'), '').trim();
 
 /// 此刻开着的评教批次；没有就办不了。
 Future<EvaluationBatch> _openBatch(ToolContext context) async {
@@ -38,7 +35,7 @@ String _summary(Questionnaire form, EvaluationAnswers answers) {
     if (q.kind != QuestionKind.single || !q.answerable || !questionActive(form, answers, q)) continue;
     final picked = answers.single[q.key];
     final option = picked == null ? null : q.options.where((o) => o.key == picked).firstOrNull;
-    if (option != null) counts[_level(option)] = (counts[_level(option)] ?? 0) + 1;
+    if (option != null) counts[option.level] = (counts[option.level] ?? 0) + 1;
   }
   final texts = [
     for (final q in form.questions)
@@ -52,7 +49,7 @@ String _summary(Questionnaire form, EvaluationAnswers answers) {
   ].join('，');
 }
 
-/// 本科期末评教：列出待评的课，按用户说的档位保存。保存只是存进评教系统、还能改，
+/// 期末评教：列出待评的课，按用户说的档位保存。保存只是存进评教系统、还能改，
 /// 后果按起草算；提交用 [EvaluationSubmitTool]。
 ///
 /// 档位与评语只能来自用户的话：用户没说怎么评的课不填，评语用户没说就不写。批次要求
@@ -74,7 +71,7 @@ class EvaluationFillTool extends AgentTool {
       '不给 ratings（只看）：{batch, last_day, courses: {id: string /* pj_ */, course, teacher, status, score?}[], levels?: string[], view?, note?}；给了：{saved: string[], not_saved?, missing?, next}';
 
   @override
-  String get description => '本科期末评教。不给 ratings 时列出这一批要评的课（编号 pj_）、各门评到哪了、可选的档位（levels）。'
+  String get description => '期末评教。不给 ratings 时列出这一批要评的课（编号 pj_）、各门评到哪了、可选的档位（levels）。'
       'ratings（用户给）：每项是 {"course": "pj_…" 或 "all", "level": 档位, "comment": 评语}。'
       'level 取 levels 之一，各道单选题都选这一档；只能按用户的原话定（「都给满分」「都非常满意」取最高档），用户没说怎么评的课不要给，用 ask_user 问。'
       'comment 只写用户的原话，用户没说就不给；有必填的填空题而用户没给评语时，结果会写在 missing 里。'
@@ -103,7 +100,7 @@ class EvaluationFillTool extends AgentTool {
       };
 
   @override
-  Set<String> get sites => {Sites.undergraduate};
+  Set<String> get sites => {Sites.undergraduate, Sites.graduate};
 
   @override
   StepTopic topic(ToolArgs args, ToolContext context) => EvaluationFillTopic(listing: args.raw['ratings'] == null);
@@ -171,21 +168,23 @@ class EvaluationFillTool extends AgentTool {
           continue;
         }
         final Questionnaire form;
+        final EvaluationAnswers? draft;
         try {
-          (form, _) = await data.evaluationForm(batch, course);
+          (form, draft) = await data.evaluationForm(batch, course);
         } on EmptyQuestionnaire {
           skipped.add('$label：学校没有给这门课配置问卷题目，暂时无法评价，等学校配好再评');
           continue;
         }
-        final answers = EvaluationAnswers();
+        // 在网页上填了一半的，写好的评语留着。
+        final answers = EvaluationAnswers(text: course.saved ? null : {...?draft?.text});
         String? blocker;
         for (final q in form.questions) {
           if (!q.answerable || q.role != QuestionRole.required || q.trigger != null) continue;
           switch (q.kind!) {
             case QuestionKind.single:
-              final option = q.options.where((o) => _level(o) == level).firstOrNull;
+              final option = q.options.where((o) => o.level == level).firstOrNull;
               if (option == null) {
-                blocker = '${q.number} 没有「$level」这一档，可选 ${[for (final o in q.options) _level(o)].join('、')}';
+                blocker = '${q.number} 没有「$level」这一档，可选 ${[for (final o in q.options) o.level].join('、')}';
               } else if (option.needsText) {
                 blocker = '${q.number} 选「$level」要另写说明';
               } else {
@@ -246,7 +245,7 @@ class EvaluationFillTool extends AgentTool {
   static Future<List<String>> _levels(ToolContext context, EvaluationBatch batch, EvaluationCourse course) async {
     final (form, _) = await context.data.evaluationForm(batch, course);
     final q = form.questions.where((q) => q.role == QuestionRole.required && q.kind == QuestionKind.single).firstOrNull;
-    return q == null ? const [] : [for (final o in q.options) _level(o)];
+    return q == null ? const [] : [for (final o in q.options) o.level];
   }
 }
 
@@ -279,7 +278,7 @@ class EvaluationSubmitTool extends WriteTool {
       };
 
   @override
-  Set<String> get sites => {Sites.undergraduate};
+  Set<String> get sites => {Sites.undergraduate, Sites.graduate};
 
   @override
   StepTopic topic(ToolArgs args, ToolContext context) => const EvaluationSubmitTopic();

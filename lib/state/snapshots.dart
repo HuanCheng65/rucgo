@@ -21,6 +21,7 @@ import '../systems/graduate/timetable.dart';
 import '../systems/hall/hall.dart';
 import '../systems/portal/schedule.dart';
 import '../systems/smartcard/smartcard.dart';
+import '../systems/graduate/evaluation.dart';
 import '../systems/undergraduate/evaluation.dart';
 import '../systems/undergraduate/exams.dart';
 import '../systems/undergraduate/transcript.dart';
@@ -364,10 +365,17 @@ final examsCodec = SnapshotCodec<List<(ExamBatch, List<Exam>)>>(
   ],
 );
 
-/// 评教批次本来就是接口原文包一层，存原文。
+/// 评教的批次与课程本来就是接口原文包一层，存原文。原文出自哪个系统，看有没有研究生
+/// 系统的批次号 `PCWID`。
+EvaluationBatch _evaluationBatch(Map<String, dynamic> raw) =>
+    raw.containsKey('PCWID') ? gsappBatch(raw) : jwBatch(raw);
+
+EvaluationCourse _evaluationCourse(Map<String, dynamic> raw) =>
+    raw.containsKey('PCWID') ? gsappCourse(raw) : jwCourse(raw);
+
 final evaluationBatchesCodec = SnapshotCodec<List<EvaluationBatch>>(
   encode: (batches) => [for (final b in batches) b.raw],
-  decode: (json) => [for (final b in _list(json)) EvaluationBatch(_map(b))],
+  decode: (json) => [for (final b in _list(json)) _evaluationBatch(_map(b))],
 );
 
 /// 一个批次里本人的情况：[EvaluationRound] 在 `state/evaluation.dart`，这里只管它的
@@ -378,7 +386,7 @@ final evaluationRoundCodec = SnapshotCodec<EvaluationRoundParts>(
   encode: (r) => {'forbidden': r.$1, 'courses': [for (final c in r.$2) c.raw]},
   decode: (json) => (
     _map(json)['forbidden'] as bool,
-    [for (final c in _list(_map(json)['courses'])) EvaluationCourse(_map(c))],
+    [for (final c in _list(_map(json)['courses'])) _evaluationCourse(_map(c))],
   ),
 );
 

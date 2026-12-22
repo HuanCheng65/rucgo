@@ -10,7 +10,8 @@ import '../net/http_client.dart';
 import '../systems/finance/finance_repository.dart';
 import '../systems/booking/booking.dart';
 import '../systems/reserve/reserve.dart';
-import '../systems/undergraduate/evaluation.dart';
+import '../systems/graduate/evaluation.dart' show EvaluationSubmitStopped, GsappRejected;
+import '../systems/undergraduate/evaluation.dart' show JwRejected;
 import 'assistant_data.dart';
 import 'authorization.dart';
 import 'hall_history.dart';
@@ -421,6 +422,9 @@ String describeFailure(Object error) => switch (error) {
       SecondFactorRequired() => '需要完成二次身份验证。请用户在 App 里重新登录并完成验证后再问。',
       SessionExpired() => '登录已失效。请用户在 App 里重新登录后再问。',
       BookingRejected(:final message) => '预约系统拒绝了请求：$message',
+      GsappRejected(:final message, :final code) => '研究生系统拒绝了请求：${message.isEmpty ? 'code=$code' : message}',
+      EvaluationSubmitStopped(:final submitted, :final course, :final cause) =>
+        '已提交 ${[for (final c in submitted) c.name].join('、')}；${course.name} 提交失败：${describeFailure(cause)}',
       JwRejected(:final message) => '教务系统拒绝了请求：$message',
       ReserveRejected(:final message) => '办事大厅拒绝了请求：$message',
       CampusNetworkOnly() => '财务系统只在校园网里开放，现在连不上。请用户连上校园网后再问。',

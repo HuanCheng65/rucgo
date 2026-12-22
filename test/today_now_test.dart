@@ -80,7 +80,7 @@ EvaluationReminder _evaluation(int daysLeft) {
   final now = _noon;
   String stamp(DateTime d) =>
       '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')} 00:00:00';
-  final batch = EvaluationBatch({
+  final batch = jwBatch({
     'id': 'b',
     'pjpc_name': '期末评教',
     'kssj': stamp(now.subtract(const Duration(days: 14))),
@@ -88,7 +88,7 @@ EvaluationReminder _evaluation(int daysLeft) {
     'pjdffscode': '1',
   });
   EvaluationCourse course(String name) =>
-      EvaluationCourse({'ids': name, 'kc_name': name, 'sfsavecode': '0', 'sfsubmitcode': '0'});
+      jwCourse({'ids': name, 'kc_name': name, 'sfsavecode': '0', 'sfsubmitcode': '0'});
   return EvaluationReminder(
       round: EvaluationRound(batch: batch, forbidden: false, courses: [course('并行计算'), course('数据库')]));
 }

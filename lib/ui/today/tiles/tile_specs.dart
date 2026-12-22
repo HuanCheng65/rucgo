@@ -152,7 +152,7 @@ class TileLimits {
 
 AppFeature _feature(String id) => features.firstWhere((f) => f.id == id);
 
-/// 这块磁贴当前身份能不能放：对应的功能只给本科身份的（评教），别的身份不列。
+/// 这块磁贴当前身份能不能放：对应的功能只给学生身份的（评教），别的身份不列。
 bool tileAvailable(TileSpec spec, StudyLevel? level) =>
     features.where((f) => f.id == spec.id).firstOrNull?.availableTo(level) ?? true;
 
