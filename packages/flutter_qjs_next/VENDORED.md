@@ -22,3 +22,8 @@
 
 把上游的 quickjs.c 等文件拷进 cxx/quickjs/ 和 ios/ 下的同名副本，再补回 JS_IsPromise、JS_IsMap
 （见 quickjs.h 末尾）。改完跑 `tool/build_test_lib.sh` 和全量测试。
+
+## 本仓库的改动
+
+- 2026-12-12：`ffi.cpp`/`ffi.h`（cxx 与 ios 两份）加 `jsSetTimeout`，Dart 侧 `QuickJsRuntime2.setTimeout`：
+  建好引擎后改中断时限（插件先用宽时限载入，再按每段几毫秒跑）。

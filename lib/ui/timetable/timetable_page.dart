@@ -1,3 +1,5 @@
+import '../../plugins/points.dart';
+import '../../plugins/ui.dart';
 import 'dart:async';
 import 'dart:developer' show log;
 
@@ -1265,11 +1267,15 @@ class TimetableGrid extends StatelessWidget {
               right: 1.5,
               height:
                   (meeting.toPeriod - meeting.fromPeriod + 1) * _rowHeight - 3,
-              child: _Block(
-                room: meeting.room,
-                course: timetable.courseOf(meeting),
-                tint: _tintFor(context, meeting),
-                onTap: () => onTap(meeting),
+              child: PluginWrap(
+                point: timetableBlock,
+                data: lessonProps(meeting, timetable.courseOf(meeting)),
+                child: _Block(
+                  room: meeting.room,
+                  course: timetable.courseOf(meeting),
+                  tint: _tintFor(context, meeting),
+                  onTap: () => onTap(meeting),
+                ),
               ),
             ),
           if (nowAt != null)
@@ -1348,6 +1354,16 @@ class TimetableGrid extends StatelessWidget {
   static List<Period> _periods(Timetable timetable) =>
       timetable.periodsOf(timetable.meetings.first);
 }
+
+/// 交给插件的一节课。
+LessonProps lessonProps(Meeting m, CourseTask course) => LessonProps(
+      name: course.courseName,
+      room: m.room,
+      teachers: course.teachers,
+      weekday: m.weekday,
+      fromPeriod: m.fromPeriod,
+      toPeriod: m.toPeriod,
+    );
 
 /// 表上的一块课。
 class _Block extends StatelessWidget {
@@ -1495,12 +1511,16 @@ class TimetableDayView extends StatelessWidget {
           )
         else
           for (final meeting in meetings) ...[
-            _Lesson(
-              meeting: meeting,
-              course: timetable.courseOf(meeting),
-              periods: timetable.periodsOf(meeting),
-              tint: c.courses[tints.of(meeting.classCode) % c.courses.length],
-              onTap: () => onTap(meeting),
+            PluginWrap(
+              point: timetableLesson,
+              data: lessonProps(meeting, timetable.courseOf(meeting)),
+              child: _Lesson(
+                meeting: meeting,
+                course: timetable.courseOf(meeting),
+                periods: timetable.periodsOf(meeting),
+                tint: c.courses[tints.of(meeting.classCode) % c.courses.length],
+                onTap: () => onTap(meeting),
+              ),
             ),
             const SizedBox(height: Gap.m - 2),
           ],

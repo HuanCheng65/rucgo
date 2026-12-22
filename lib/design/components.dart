@@ -779,12 +779,16 @@ class RucButton extends StatelessWidget {
     this.primary = false,
     this.muted = false,
     this.busy = false,
+    this.hug = false,
   });
 
   final String label;
   final IconData? icon;
   final VoidCallback? onPressed;
   final bool primary;
+
+  /// 按字的宽放（与别的东西排在一行里），左右留白由按钮自己带；不给就照父级的宽撑满。
+  final bool hug;
 
   /// 放在白底面板上的次要按钮用浅灰底：白底按钮在白底上看不出是按钮。
   final bool muted;
@@ -816,28 +820,32 @@ class RucButton extends StatelessWidget {
             child: SizedBox(
               height: actionHeight,
               child: Center(
+                widthFactor: hug ? 1 : null,
                 // 字与转圈在原地交替淡入淡出，按钮的大小不变。
-                child: RucSwitcher(
-                  fast: true,
-                  alignment: Alignment.center,
-                  child: busy
-                    ? RucSpinner(
-                        key: const ValueKey('busy'),
-                        size: 20,
-                        color: fg,
-                      )
-                    : Row(
-                        key: const ValueKey('idle'),
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (icon != null) ...[
-                            Icon(icon, size: 20, color: fg),
-                            const SizedBox(width: Gap.s + 2),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: hug ? Gap.l : 0),
+                  child: RucSwitcher(
+                    fast: true,
+                    alignment: Alignment.center,
+                    child: busy
+                      ? RucSpinner(
+                          key: const ValueKey('busy'),
+                          size: 20,
+                          color: fg,
+                        )
+                      : Row(
+                          key: const ValueKey('idle'),
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (icon != null) ...[
+                              Icon(icon, size: 20, color: fg),
+                              const SizedBox(width: Gap.s + 2),
+                            ],
+                            Text(label,
+                                style: context.type.button.copyWith(color: fg)),
                           ],
-                          Text(label,
-                              style: context.type.button.copyWith(color: fg)),
-                        ],
-                      ),
+                        ),
+                  ),
                 ),
               ),
             ),

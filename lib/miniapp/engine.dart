@@ -95,6 +95,10 @@ class MiniAppHost extends ChangeNotifier {
           final waiting = host._inspecting;
           host._inspecting = null;
           waiting?.complete(jsonDecode(json) as Map<String, Object?>);
+        case ('tryWraps', final String json):
+          final waiting = host._trying;
+          host._trying = null;
+          waiting?.complete(jsonDecode(json) as Map<String, Object?>);
         case ('fatal', final String text):
           host._awaitingSteps--;
           host._fail(text);
@@ -136,6 +140,18 @@ class MiniAppHost extends ChangeNotifier {
   }
 
   Completer<Map<String, Object?>>? _inspecting;
+
+  /// 检查模式：应用的每个 wrap 拿 [samples]（包装点 → 几份数据）各画一遍。交回包装点 →
+  /// [{props, tree | error, wrote}]。应用没有 wrap、出错或已关时给空表。
+  Future<Map<String, Object?>> tryWraps(Map<String, List<Object?>> samples) {
+    final worker = _worker;
+    if (worker == null || _error != null || _disposed) return Future.value(const {});
+    final c = _trying ??= Completer<Map<String, Object?>>();
+    worker.send(('tryWraps', jsonEncode(samples)));
+    return c.future;
+  }
+
+  Completer<Map<String, Object?>>? _trying;
 
   /// 有新短信等：叫应用再看一眼。
   void wake() => _send(('wake',));
@@ -286,11 +302,9 @@ const _inspect = '''(function () {
 /// 不用库里直接联网的那个。
 const miniAppWebApis = JsWebApis(modules: {JsWebModule.http, JsWebModule.encoding, JsWebModule.blob});
 
-/// 后台 isolate。
-void _work((SendPort, String, String) args) {
-  final (reply, runtime, bundle) = args;
-  // 异步任务由这里按步骤显式排空；单次调用超过 5 秒（用户代码死循环之类）就中断，报成 fatal。
-  final js = QuickJsRuntime2(autoExecutePendingJobs: false, timeout: 5000, webApis: miniAppWebApis);
+/// 接上 runtime.js 要的宿主函数（GBK 解码、网页解析）。应用跑在哪份引擎里都要接：这里的后台
+/// isolate，和界面线程只画 wrap 的那份（见 plugins/miniapp_plugin.dart）。
+void installMiniAppHost(QuickJsRuntime2 js) {
   // new TextDecoder('gbk') 解码交给 Dart（runtime.js 里的 TextDecoder 调它）：[字节, 流式, 严格]
   // → [文字, 末尾没解完的字节数]，出错且严格时是 null。
   js.onMessage('rucgo.gb18030', (args) {
@@ -311,6 +325,14 @@ void _work((SendPort, String, String) args) {
     }
     return dom.handle(message);
   });
+}
+
+/// 后台 isolate。
+void _work((SendPort, String, String) args) {
+  final (reply, runtime, bundle) = args;
+  // 异步任务由这里按步骤显式排空；单次调用超过 5 秒（用户代码死循环之类）就中断，报成 fatal。
+  final js = QuickJsRuntime2(autoExecutePendingJobs: false, timeout: 5000, webApis: miniAppWebApis);
+  installMiniAppHost(js);
   String? load(String code, String name) {
     final r = js.evaluate(code, name: name);
     return r.isError ? '$name 加载失败：${r.stringResult}' : null;
@@ -379,6 +401,9 @@ void _work((SendPort, String, String) args) {
       case ('inspect',):
         final r = js.evaluate(_inspect);
         reply.send(('inspect', r.isError ? '{}' : r.stringResult));
+      case ('tryWraps', final String samples):
+        final r = js.evaluate('typeof __tryWraps === "function" ? __tryWraps(${jsonEncode(samples)}) : "{}"');
+        reply.send(('tryWraps', r.isError ? '{}' : r.stringResult));
       case ('resolve', final int id, final bool ok, final String json):
         final r = js.evaluate('__resolve($id, $ok, ${jsonEncode(json)})');
         if (r.isError) {

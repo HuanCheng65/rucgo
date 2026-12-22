@@ -1,0 +1,113 @@
+/// 开放给迷你应用的包装点与服务写成 TypeScript（miniapps/sdk/points.ts），SDK 从那里引。
+///
+/// 唯一的来源是 Dart 这边：points.dart 的 [openWrapPoints]、agent_services.dart 的 [openServices]
+/// 与下面的 [pluginNamedTypes]。改了以后重新生成：
+///   UPDATE_TYPES=1 flutter test test/plugins/plugin_types_test.dart
+/// 测试会对照生成的文件，忘了生成 CI 就不过。
+///
+/// 形状用 capabilities/general/schema.dart 的写法，另认 `{ref: 类型名}`（下面具名的类型）和
+/// `{map: 值的形状}`（键是文字的表）。
+library;
+
+import 'dart:convert' show jsonEncode;
+
+import 'agent_services.dart';
+import 'points.dart';
+
+/// 具名的类型：名字 → (说明, 形状)。
+const pluginNamedTypes = <String, (String, Object?)>{
+  'Lesson': ('课表上的一节课（课表周网格上的一块、按天看的一行）。', lessonShape),
+  'PromptInput': ('Remi 组提示时的输入。features 是开着的功能（名字对说明）。', promptInputShape),
+  'PromptSection': ('Remi 提示里的一段。', promptSectionShape),
+};
+
+/// 把 `{ref: …}` 换成具名类型的形状（拿来按形状查值）。
+Object? resolveShape(Object? shape) => switch (shape) {
+  {'ref': final String name} when (shape as Map).length == 1 => resolveShape(pluginNamedTypes[name]!.$2),
+  final List<Object?> l => [for (final x in l) resolveShape(x)],
+  final Map<String, Object?> m => {for (final e in m.entries) e.key: resolveShape(e.value)},
+  _ => shape,
+};
+
+const _leaves = {'string', 'number', 'boolean', 'date'};
+
+/// (形状, 可选, 说明)。
+(Object?, bool, String?) _field(Object? shape) {
+  var optional = false;
+  if (shape case final String s when s.endsWith('?')) {
+    shape = s.substring(0, s.length - 1);
+    optional = true;
+  }
+  if (shape case {'optional': final inner} when (shape as Map).length == 1) {
+    shape = inner;
+    optional = true;
+  }
+  if (shape case final Map<String, Object?> m
+      when m.length == 1 && _leaves.contains(m.keys.single) && m.values.single is String) {
+    return (m.keys.single, optional, m.values.single! as String);
+  }
+  return (shape, optional, null);
+}
+
+String _ts(Object? shape, String indent) {
+  final (s, _, _) = _field(shape);
+  return switch (s) {
+    null => 'null',
+    final String kind => kind == 'date' ? 'string' : kind,
+    {'ref': final String name} => name,
+    {'list': final item} => switch (_ts(item, indent)) {
+      final t when t.contains('|') => '($t)[]',
+      final t => '$t[]',
+    },
+    {'map': final value} => 'Record<string, ${_ts(value, indent)}>',
+    {'oneOf': final List<Object?> c} => c.map(jsonEncode).join(' | '),
+    final Map<String, Object?> fields => _object(fields, indent),
+    _ => 'unknown',
+  };
+}
+
+String _object(Map<String, Object?> fields, String indent) {
+  final b = StringBuffer('{\n');
+  for (final MapEntry(:key, :value) in fields.entries) {
+    final (_, optional, describe) = _field(value);
+    if (describe != null) b.writeln('$indent  /** $describe */');
+    b.writeln('$indent  ${_key(key)}${optional ? '?' : ''}: ${_ts(value, '$indent  ')};');
+  }
+  b.write('$indent}');
+  return b.toString();
+}
+
+String _key(String k) => RegExp(r'^[A-Za-z_$][\w$]*$').hasMatch(k) ? k : "'$k'";
+
+/// miniapps/sdk/points.ts 的全文。
+String pluginTypings() {
+  final b = StringBuffer()
+    ..writeln('// 由 lib/plugins/plugin_types.dart 生成，不要手改。改了 Dart 那边以后重新生成：')
+    ..writeln('//   UPDATE_TYPES=1 flutter test test/plugins/plugin_types_test.dart')
+    ..writeln();
+  for (final MapEntry(key: name, value: (describe, shape)) in pluginNamedTypes.entries) {
+    b
+      ..writeln('/** $describe */')
+      ..writeln('export interface $name ${_ts(shape, '')}')
+      ..writeln();
+  }
+  b
+    ..writeln('/** App 里能包住的组件：名字对交给你的数据。名字带版本，数据改了会升版本。 */')
+    ..writeln('export interface WrapPoints {');
+  for (final p in openWrapPoints) {
+    if (p.describe.isNotEmpty) b.writeln('  /** ${p.describe} */');
+    b.writeln("  '${p.name}': ${_ts(p.type, '  ')};");
+  }
+  b
+    ..writeln('}')
+    ..writeln()
+    ..writeln('/** 能在前后插一手的 App 服务：名字对 [参数, 结果]。 */')
+    ..writeln('export interface Services {');
+  for (final s in openServices) {
+    b
+      ..writeln('  /** ${s.describe} */')
+      ..writeln("  '${s.name}': [${_ts(s.args, '  ')}, ${_ts(s.result, '  ')}];");
+  }
+  b.writeln('}');
+  return b.toString();
+}

@@ -1,0 +1,198 @@
+/// Remi 开放给插件的服务（技术验证：先开「组一问的提示」这一个）。
+///
+/// 前缀缓存是这个服务的约定，谁包它都得守：[PromptParts.system] 与 [PromptParts.tools]
+/// 在一段对话里要逐字节不变（只能依赖装了哪些插件、插件自己的设置），每一问会变的
+/// 东西放进 [PromptParts.turn]，接在这一问用户消息的 `<context>` 后面。
+library;
+
+import '../agent/campus/directory.dart';
+import '../agent/prompt.dart';
+import '../agent/tool.dart';
+import 'js_plugin.dart';
+import 'kernel.dart';
+
+/// 一段有名字的提示，插件按名字定位、插在前后。
+class PromptSection {
+  const PromptSection(this.id, this.text);
+
+  final String id;
+  final String text;
+}
+
+/// 组提示要用的输入。
+class PromptInput {
+  const PromptInput({required this.directory, required this.now, this.features = const {}});
+
+  final SiteDirectory directory;
+  final DateTime now;
+  final Map<String, String> features;
+}
+
+/// 组好的提示。不可变：插件改要用 [insertAfter] / [withTools] / [withTurn] 生成新的。
+class PromptParts {
+  const PromptParts({required this.system, required this.tools, this.turn = const []});
+
+  final List<PromptSection> system;
+  final List<AgentTool> tools;
+  final List<PromptSection> turn;
+
+  String get systemText => system.map((s) => s.text).join();
+
+  /// 把 [section] 插在名为 [after] 的段后面；没有这一段就接在最后。
+  PromptParts insertAfter(String after, PromptSection section) {
+    final i = system.indexWhere((s) => s.id == after);
+    final next = [...system]..insert(i < 0 ? system.length : i + 1, section);
+    return PromptParts(system: next, tools: tools, turn: turn);
+  }
+
+  PromptParts withTools(List<AgentTool> more) => PromptParts(system: system, tools: [...tools, ...more], turn: turn);
+
+  PromptParts withTurn(PromptSection section) => PromptParts(system: system, tools: tools, turn: [...turn, section]);
+}
+
+/// 一段对话的系统提示与工具。约定：同一段对话里逐字节不变，所以每段对话只算一次
+/// （见 [PromptCache]），插件写在这里的东西不会每一问都跑。
+const agentPromptSession = Method<PromptInput, PromptParts>(
+  'agent.prompt.session@1',
+  policy: ServicePolicy(timeout: Duration(milliseconds: 500)),
+);
+
+/// 这一问要加的段，接在用户消息的 `<context>` 后面。每一问都跑。
+const agentPromptTurn = Method<PromptInput, List<PromptSection>>(
+  'agent.prompt.turn@1',
+  policy: ServicePolicy(timeout: Duration(milliseconds: 300)),
+);
+
+/// 按会话缓存 [agentPromptSession]：装、撤插件（[Kernel.generation] 变了）或换了输入才重算。
+class PromptCache {
+  (int, Map<String, String>, Object)? _key;
+  PromptParts? _parts;
+
+  Future<PromptParts> session(Kernel kernel, PromptInput input) async {
+    final key = (kernel.generation, input.features, input.directory);
+    final cached = _parts;
+    if (cached != null &&
+        _key != null &&
+        _key!.$1 == key.$1 &&
+        identical(_key!.$3, key.$3) &&
+        _sameMap(_key!.$2, key.$2)) {
+      return cached;
+    }
+    final parts = await kernel.call(agentPromptSession, input);
+    _key = key;
+    return _parts = parts;
+  }
+
+  static bool _sameMap(Map<String, String> a, Map<String, String> b) =>
+      a.length == b.length && a.entries.every((e) => b[e.key] == e.value);
+}
+
+/// 内置的提示：现在的系统提示与工具，去掉记忆那几样（记忆改由 [MemoryPlugin] 加）。
+class BasePromptPlugin extends Plugin {
+  @override
+  String get id => 'builtin.prompt';
+
+  @override
+  Trust get trust => Trust.builtin;
+
+  @override
+  void setup(PluginScope scope) {
+    scope.provide(
+      agentPromptSession,
+      (input) => PromptParts(
+        system: [for (final s in systemSections(features: input.features)) PromptSection(s.id, s.text)],
+        tools: assistantTools(memory: false, directory: input.directory),
+      ),
+    );
+    scope.provide(agentPromptTurn, (_) => const <PromptSection>[]);
+  }
+}
+
+/// [agentPromptSession] 在 JS 插件那边的样子：系统提示与这一问的段都能改，工具只能按
+/// 名字删减、换顺序，加不了（JS 插件要加工具走工具服务，还没做）。
+final agentPromptSessionJs = JsCodec<PromptInput, PromptParts>(
+  method: agentPromptSession,
+  encodeArgs: (i) => {'now': i.now.toIso8601String(), 'features': i.features},
+  decodeArgs: (_, original) => original,
+  encodeResult: (p) => {
+    'system': [
+      for (final s in p.system) {'id': s.id, 'text': s.text},
+    ],
+    'tools': [for (final t in p.tools) t.name],
+    'turn': [
+      for (final s in p.turn) {'id': s.id, 'text': s.text},
+    ],
+  },
+  decodeResult: (json, inner) {
+    final m = json! as Map<String, dynamic>;
+    List<PromptSection> sections(String key) => [
+      for (final s in (m[key] as List<dynamic>).cast<Map<String, dynamic>>())
+        PromptSection(s['id'] as String, s['text'] as String),
+    ];
+    final byName = {for (final t in inner.tools) t.name: t};
+    return PromptParts(
+      system: sections('system'),
+      tools: [for (final n in (m['tools'] as List<dynamic>).cast<String>()) ?byName[n]],
+    );
+  },
+);
+
+final agentPromptTurnJs = JsCodec<PromptInput, List<PromptSection>>(
+  method: agentPromptTurn,
+  encodeArgs: (i) => {'now': i.now.toIso8601String(), 'features': i.features},
+  decodeArgs: (_, original) => original,
+  encodeResult: (l) => [
+    for (final s in l) {'id': s.id, 'text': s.text},
+  ],
+  decodeResult: (json, _) => [
+    for (final s in (json! as List<dynamic>).cast<Map<String, dynamic>>())
+      PromptSection(s['id'] as String, s['text'] as String),
+  ],
+);
+
+/// 开放给迷你应用 after / before 的服务：名字、说明、参数与结果的形状（与上面的 JS 编码一致，
+/// 由测试对照）。SDK 里的 Services 由它生成（plugin_types.dart）。
+class ServiceType {
+  const ServiceType(this.name, {required this.describe, required this.args, required this.result});
+
+  final String name;
+  final String describe;
+  final Object? args;
+  final Object? result;
+}
+
+const promptInputShape = {
+  'now': {'string': '此刻，ISO 时间'},
+  'features': {'map': 'string'},
+};
+
+const promptSectionShape = {
+  'id': {'string': '这一段的编号，同一编号只出现一次'},
+  'text': 'string',
+};
+
+const _sections = {
+  'list': {'ref': 'PromptSection'},
+};
+
+const openServices = [
+  ServiceType(
+    'agent.prompt.session@1',
+    describe: 'Remi 每个会话的系统提示与工具（工具只给名字，可以删、排序，不能加）。',
+    args: {'ref': 'PromptInput'},
+    result: {
+      'system': _sections,
+      'tools': {'list': 'string'},
+      'turn': _sections,
+    },
+  ),
+  ServiceType(
+    'agent.prompt.turn@1',
+    describe: 'Remi 每一问附在用户话后面的几段（时间、刚到的消息之类）。',
+    args: {'ref': 'PromptInput'},
+    result: _sections,
+  ),
+];
+
+/// 开放给迷你应用 after / before 的服务的名字。
+final miniAppHookServices = {for (final s in openServices) s.name};

@@ -52,6 +52,10 @@
 - SDK 没有的学校系统数据、外部网站的接口，用标准的 fetch 取（Request、Response、Headers、URL、URLSearchParams、AbortController、AbortSignal.timeout、TextDecoder 都和浏览器一样，见 /sdk/web.d.ts）。用到的主机要在 scopes 里声明：匿名访问写 net:api.example.com（net:*.example.com 是它的各个子域名），以用户身份访问学校系统写 school:jw.ruc.edu.cn（只能是 ruc.edu.cn 下的具体主机，统一身份认证、WebVPN 由 App 代走：请求被 302 跳到统一认证时，App 用用户的登录走完再回来）。有的系统没登录时接口只回 401、登录入口是网页脚本跳去统一认证，App 起不了头：这时应用自己 fetch('https://cas.ruc.edu.cn/cas/login?service=' + encodeURIComponent(回调地址))，回调地址照网页登录时跳的那个写，主机要用 school: 声明过；App 用用户的登录走完，res.url 是带着一次性票据（ticket 参数）的回调地址，再照网页的做法拿票据换令牌（rucgo web net 里看网页怎么换），存进 stored，之后的请求带上它，失效时重来一遍。统一认证的其他地址不能访问。Cookie 由 App 按应用自动保存，读不到也设不了；失败时看 e.code：denied 没声明、not_signed_in 用户没登录、needs_verification 要用户去 App 里做二次验证，连不上是 TypeError。GBK 的老页面用 new TextDecoder('gbk').decode(await res.arrayBuffer())。网页用 new DOMParser().parseFromString(html, 'text/html') 解析，再用 querySelectorAll、textContent 取数据；文档只读，链接是属性原文，要完整地址用 new URL(a.getAttribute('href'), res.url)；表单的隐藏字段用 new FormData(form) 一起带上。SDK 里有的数据（课表、成绩、校园卡……）用 SDK，不要自己抓。试跑（rucgo check）和预览里 fetch 真的联网：GET、HEAD 直接发；别的方法只在你用 rucgo tap、set、call 做的那一步里发，发之前 App 拿这一步（点的什么、在哪一页）核对用户说过的话，通过了才真的发。没通过的、不在这几步里的、rucgo run 里的，用 rucgo web 在网页上发出过的同一个请求（方法、地址、请求体都一样）拿当时录下的回应回答，没录到的报 denied；用回应回答时会列出浏览器当时带了、你的请求没带的头（如 X-Requested-With、Referer），照着补上。
 - 时间一律用 Date 或 ISO 字符串。界面上的钱、数、日期用 format 写（format.money(12.5) 是 ¥12.50，format.time(d) 是「明天 08:30」，还有 number/percent/date/weekday），截止时间用 days.due，不自己拼 padStart、toFixed。
 - 倒计时、计时一类：存下开始或结束的时刻，界面用 now('second') 拿此刻的时间算剩余（每秒重画）。setTimeout、setInterval 也有，但都只在应用开着时走；应用关着也要到点提醒的，用 notifications 返回带 at 的通知。
+- 要改 App 自己已有的地方（「课表上标出早八」「Remi 回答时记得我不吃辣」）的，不另做页面，用 wrap / after：
+  - wrap('timetable.block@1', (lesson, Original) => …) 包住 App 里的一个组件，<Original /> 是原来的样子，交回新的样子。能包的组件和交给你的数据见 /sdk/points.ts 的 WrapPoints。wrap 在 App 的界面线程里算，滚动、重画时会反复算：只读数据（参数和 stored）、算界面，不改数据、不调能力、不取此刻时间。里面按钮的 onPress 照常写，点了交给应用在后台跑，那里改数据、调能力都行，但没有应用自己的界面，open、sheet、confirm、alert、toast 不会显示。地方小的（周网格的一块）只加一两个小元素。
+  - after('agent.prompt.turn@1', (sections) => [...sections, { id, text }]) 在 Remi 每一问附上几句；服务见 /sdk/points.ts 的 Services。每一问都会跑，要快，不要在里面调学校系统或模型。
+  - 这类应用的首页放它自己的设置（比如哪些不用标），不要把要包的内容在首页再做一遍。
 - 界面只能用 rucgo/ui 的组件。最外层是 Page（或装着几个 Page 的 Tabs）；成组的行放进 Section；文字、数字就地用 Field 输入，搜索用 Search，筛列表用 Chips，切同一内容的几种看法用 Segmented，单选一组带说明的项用 Choice；单个数字用 Stat，比例用 Ring，走势和对比用 Chart；长列表分页取用 LoadMore；整页的提交放 Page 的 footer；组件拼不出的图（周课表、座位图）才用 Canvas 自己画；没有数据时用 Section 的 empty 或 Message。样式由组件决定，不要试图自己调颜色字号。
 
 一个完整的例子（电费提醒）：
@@ -200,6 +204,10 @@ export default function Home() {
 - view<T>(get: () => T, options: { describe: string; type: Schema<T>; }): View<T>
 - action<I>(options: { describe: string; input: Schema<I>; consequence?: 'local' | 'write' | undefined; }, run: (input: I) => void | Promise<void>): Action<I>
 - remoteApp(id: string): { view<T extends object>(name: string): T; action<I>(name: string): (input: I) => Promise<void>; }  // 别的应用（`import … from 'app:parcels'` 由打包工具换成这个）
+- Original(props?: { flex?: number | undefined; }): RucElement  // wrap 里的原组件：放在哪里，App 原来的样子就画在哪里
+- wrap<K extends keyof WrapPoints>(point: K, fn: (props: WrapPoints[K], Original: (props: { flex?: number | undefined; }) => RucElement) => RucElement | null): void  // 包住 App 里的一个组件（point），交回新的样子
+- after<K extends keyof Services>(name: K, fn: (result: Services[K][1], args: Services[K][0]) => Services[K][1] | Promise<Services[K][1]>): void  // App 的服务给出结果之后，改它再交出去：fn(结果, 参数) 返回改过的结果
+- before<K extends keyof Services>(name: K, fn: (args: Services[K][0]) => Services[K][0] | Promise<Services[K][0]>): void  // App 的服务开始做之前，改它的参数：fn(参数) 返回改过的参数
 - s.string(describe?: string | undefined): Schema<string>
 - s.number(describe?: string | undefined): Schema<number>
 - s.boolean(describe?: string | undefined): Schema<boolean>

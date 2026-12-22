@@ -40,7 +40,17 @@ import 'tree.dart';
 typedef MiniEventSink = void Function(int handler, [Object? value]);
 
 class MiniRenderer {
-  MiniRenderer({required this.send, this.controller, this.onAskRemi, this.bottomInset = 0, this.media});
+  MiniRenderer({
+    required this.send,
+    this.controller,
+    this.onAskRemi,
+    this.bottomInset = 0,
+    this.media,
+    this.original,
+  });
+
+  /// 插件包住原生组件时（见 lib/plugins/ui.dart），`Original` 节点画成它。
+  final Widget Function(MiniNode n)? original;
 
   /// 把事件交给 JS。
   final MiniEventSink send;
@@ -611,6 +621,7 @@ class _NodeView extends StatelessWidget {
           primary: n.flag('primary'),
           muted: n.flag('muted'),
           busy: n.flag('busy'),
+          hug: _At.of(context) == _Place.inline,
           onPressed: n.flag('disabled') ? null : r.tap(n),
         );
       case 'Toggle':
@@ -687,6 +698,9 @@ class _NodeView extends StatelessWidget {
       // 什么都不画的组件（Notification、Reminder 等）。
       case 'Empty':
         return const SizedBox.shrink();
+
+      case 'Original':
+        return r.original?.call(n) ?? const SizedBox.shrink();
 
       // 多节点组件的外层，平时已在树里摊平；只有当了整棵树的根时才走到这里。
       case 'Group':
@@ -1966,6 +1980,9 @@ class _Stack extends StatelessWidget {
           Expanded(child: r.build(k))
         else if (row && k.type == 'Text')
           Flexible(child: r.build(k))
+        // 不撑满宽度的按钮按字的宽，自己带左右留白。
+        else if (k.type == 'Button' && (row || const {'start', 'center', 'end'}.contains(n.str('align'))))
+          _At(place: _Place.inline, child: r.build(k))
         else
           r.build(k),
     ];
@@ -2144,7 +2161,8 @@ class _MediaImageState extends State<_MediaImage> {
 
 /// 一个组件放在哪：页面上、分组卡片里，还是别的积木（Stack、Grid、Box、Ring）里。
 /// 自己带左右留白的组件（Stat、Chart、Progress、Chips）按这个定留多少，作者不用管页边距。
-enum _Place { page, card, nested }
+/// inline 是积木里按自己的宽放的按钮。
+enum _Place { page, card, nested, inline }
 
 class _At extends InheritedWidget {
   const _At({required this.place, required super.child});
@@ -2161,5 +2179,5 @@ class _At extends InheritedWidget {
 double _side(BuildContext context) => switch (_At.of(context)) {
       _Place.page => pageInset,
       _Place.card => Gap.l,
-      _Place.nested => 0,
+      _Place.nested || _Place.inline => 0,
     };

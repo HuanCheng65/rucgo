@@ -3,6 +3,8 @@ import 'dart:developer' as developer;
 import 'events/arrivals.dart';
 import 'events/event_log.dart';
 import 'events/event_observer.dart';
+import 'plugins/ui.dart';
+import 'state/plugins.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -144,6 +146,8 @@ class RucGoApp extends ConsumerWidget {
       themeAnimationCurve: Motion.enterCurve,
       // 调试页里的帧耗时记录要知道页面什么时候推入、退出。
       navigatorObservers: [FrameRecorder.instance.observer],
+      // 插件包住的界面组件从这里找到内核（见 PluginWrap）。
+      builder: (context, child) => PluginHost(kernel: ref.watch(pluginKernelProvider), child: child!),
       home: const AppEntry(),
     );
   }

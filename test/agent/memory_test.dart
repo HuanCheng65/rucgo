@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/plugins/ui.dart';
+import 'package:rucgo/state/plugins.dart';
 import 'package:rucgo/agent/hall_history.dart';
 import 'package:rucgo/state/hall_history.dart';
 import 'package:rucgo/agent/tasks/task_store.dart';
@@ -199,6 +201,10 @@ void main() {
         supportedLocales: L10n.supportedLocales,
         locale: const Locale('zh'),
         theme: rucTheme(Brightness.light),
+        // 「记忆」一组是记忆插件放进来的，要有内核。
+        builder: (context, child) => Consumer(
+          builder: (context, ref, _) => PluginHost(kernel: ref.watch(pluginKernelProvider), child: child!),
+        ),
         home: const AssistantSettingsPage(),
       ),
     ));

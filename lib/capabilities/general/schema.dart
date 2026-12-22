@@ -39,6 +39,7 @@ Map<String, Object?> schemaToJson(Object? json) {
     final String kind when _leaves.contains(kind) => leaf(kind, null),
     final Map<String, Object?> m when isLeafShape(m) => leaf(m.keys.single, m.values.single),
     {'list': final item} => {'type': 'array', 'items': schemaToJson(item)},
+    {'map': final value} when (shape as Map).length == 1 => {'type': 'object', 'additionalProperties': schemaToJson(value)},
     final Map<String, Object?> fields => {
         'type': 'object',
         'properties': {for (final MapEntry(:key, :value) in fields.entries) key: schemaToJson(value)},
@@ -64,6 +65,7 @@ String schemaToTs(Object? json) {
         final t when t.endsWith('*/') => 'Array<$t>',
         final t => '$t[]',
       },
+    {'map': final value} when (shape as Map).length == 1 => 'Record<string, ${schemaToTs(value)}>',
     final Map<String, Object?> fields => '{${[
         for (final MapEntry(:key, :value) in fields.entries) '$key${_unwrap(value).$2 ? '?' : ''}: ${schemaToTs(value)}',
       ].join(', ')}}',
@@ -89,6 +91,9 @@ String? shapeError(Object? json, Object? value, [String path = '结果']) {
     {'list': final item} => value is List
         ? [for (final (i, v) in value.indexed) shapeError(item, v, '$path[$i]')].nonNulls.firstOrNull
         : '$path 应该是列表',
+    {'map': final item} when (shape as Map).length == 1 => value is Map
+        ? [for (final MapEntry(:key, value: v) in value.entries) shapeError(item, v, '$path.$key')].nonNulls.firstOrNull
+        : '$path 应该是对象',
     final Map<String, Object?> fields => value is Map
         ? [for (final MapEntry(:key, value: f) in fields.entries) shapeError(f, value[key], '$path.$key')].nonNulls.firstOrNull
         : '$path 应该是对象',
@@ -98,6 +103,6 @@ String? shapeError(Object? json, Object? value, [String path = '结果']) {
 
 /// 形状是不是对象（不是基本类型、列表）：ai.generate 的 output 不是对象的，包成 {value: …} 再要。
 bool isObjectShape(Object? json) => switch (_unwrap(json).$1) {
-      final Map<String, Object?> m => !isLeafShape(m) && !m.containsKey('list'),
+      final Map<String, Object?> m => !isLeafShape(m) && !m.containsKey('list') && !(m.length == 1 && m.containsKey('map')),
       _ => false,
     };

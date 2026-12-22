@@ -31,7 +31,6 @@ import '../agent/hall_filling.dart';
 import '../agent/intent_check.dart';
 import '../agent/llm_client.dart';
 import '../agent/mcp/mcp.dart' show McpServer;
-import '../agent/memory.dart';
 import '../agent/places/saved_places.dart' show savedPlacesLine;
 import '../agent/prompt.dart';
 import '../agent/repair_filling.dart';
@@ -47,6 +46,8 @@ import '../agent/tools/format.dart' show two;
 import '../agent/code_mode.dart' show loadCodeRuntime;
 import '../agent/workspace.dart';
 import '../miniapp/user_apps.dart';
+import '../plugins/agent_services.dart';
+import '../plugins/kernel.dart' show Kernel;
 import '../agent/views.dart';
 import '../systems/portal/identity.dart' show StudyLevel;
 import '../ui/assistant/assistant_labels.dart' show stepDone;
@@ -60,6 +61,7 @@ import 'hall_history.dart';
 import 'location.dart';
 import 'mcp.dart';
 import 'places.dart';
+import 'plugins.dart';
 import 'reply_archive.dart';
 import 'saved_places.dart';
 import 'tasks.dart';
@@ -500,6 +502,9 @@ class AssistantChat extends Notifier<ChatState> {
     }
   }
 
+  /// 这段对话的系统提示与工具，装撤插件前不重算（见 [PromptCache]）。
+  final _promptCache = PromptCache();
+
   Stream<AgentEvent> _ask(
     String question,
     String? answering,
@@ -514,7 +519,8 @@ class AssistantChat extends Notifier<ChatState> {
     final memoryOn = settings.memory && task == null;
     final memory = memoryOn ? ref.read(assistantMemoryProvider) : null;
     final log = memoryOn ? ref.read(chatStoreProvider) : null;
-    final index = memory == null ? null : memoryIndex(await memory.all()) ?? '';
+    // 记忆由插件加（见 plugins/builtin/memory_plugin.dart）：关了「使用记忆」就是停用它。
+    final Kernel kernel = await readyKernel(ref, memory: memoryOn);
     final data = ref.read(assistantDataProvider)(mainCampus);
     StudyLevel? level;
     try {
@@ -590,6 +596,11 @@ class AssistantChat extends Notifier<ChatState> {
     // 卡片上的操作不在对话历史里，模型不知道，随这一问一起告诉它。
     final events = [..._unreported];
     _unreported.clear();
+    final directory = await ref.read(siteDirectoryProvider.future);
+    // 系统提示、工具、这一问要加的段，由插件内核组（任务对话照旧用 [taskPrompt]）。
+    final input = PromptInput(directory: directory, now: now, features: features);
+    final PromptParts? parts = task == null ? await _promptCache.session(kernel, input) : null;
+    final List<PromptSection> turnBlocks = task == null ? await kernel.call(agentPromptTurn, input) : const [];
     final ChatMessage message;
     if (answering != null) {
       message = ChatMessage.tool(
@@ -605,7 +616,14 @@ class AssistantChat extends Notifier<ChatState> {
         places = null;
       }
       message = ChatMessage.user(userMessage(
-          now: now, level: level, organization: organization, events: events, text: question, memory: index, term: term, places: places));
+          now: now,
+          level: level,
+          organization: organization,
+          events: events,
+          text: question,
+          term: term,
+          places: places,
+          blocks: [for (final b in turnBlocks) b.text]));
     }
     // 这条消息定下来就不再改：下一问时它是前缀的一部分。问题在结果补上的同时算答了：
     // 在那之前出错（设置不全），问题还留着，下一句话还是回答它。
@@ -626,7 +644,6 @@ class AssistantChat extends Notifier<ChatState> {
       _unsaved = message;
     }
     final model = ref.read(chatModelFactoryProvider)(config);
-    final directory = await ref.read(siteDirectoryProvider.future);
     // 用户接进来的外部服务（MCP）的工具，与长尾工具一起不进工具列表，排在长尾后面
     // （find_tools 找、run_code 调）。自动任务的对话不带。
     final external = task == null ? await _externalTools() : const <AgentTool>[];
@@ -634,8 +651,8 @@ class AssistantChat extends Notifier<ChatState> {
     if (answering == null) _campus.allowFromText(question);
     final (:system, :tools) = task == null
         ? (
-            system: ChatMessage.system(systemPrompt(memory: settings.memory, features: features)),
-            tools: assistantTools(memory: settings.memory, directory: directory),
+            system: ChatMessage.system(parts!.systemText),
+            tools: parts.tools,
           )
         : taskPrompt(directory);
     final images = ref.read(imageInputStoreProvider).support(config);
