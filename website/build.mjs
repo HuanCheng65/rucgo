@@ -41,8 +41,8 @@ s = s.replace(/\/\* -+ QR -+ \*\/\n[\s\S]*?catch\(e\)\{\}\n/, '');
 if (s.includes('QRCode')) throw new Error('二维码脚本没删干净');
 
 // 收尾那屏的按钮直接下载；顶栏和开场的按钮仍滚到下载那屏（电脑上扫码）。
-swap('<a class="btn w" href="#download"><span class="ms">download</span>下载 Android 测试版</a>\n  </div>',
-  '<a class="btn w" href="/download"><span class="ms">download</span>下载 Android 测试版</a>\n  </div>');
+swap('<a class="btn w" href="#download"><span class="ms">download</span>下载 Android 版</a>\n  </div>',
+  '<a class="btn w" href="/download"><span class="ms">download</span>下载 Android 版</a>\n  </div>');
 
 if (/fonts\.googleapis|cdnjs|rucgo\.example/.test(s)) throw new Error('还有外链没换掉');
 
