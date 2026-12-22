@@ -640,6 +640,7 @@ class RucTextField extends StatelessWidget {
   const RucTextField({
     super.key,
     required this.controller,
+    this.focusNode,
     this.hint,
     this.style,
     this.hintStyle,
@@ -666,6 +667,7 @@ class RucTextField extends StatelessWidget {
   const RucTextField.inline({
     super.key,
     required this.controller,
+    this.focusNode,
     this.hint,
     this.style,
     this.hintStyle,
@@ -689,6 +691,9 @@ class RucTextField extends StatelessWidget {
         minHeight = null;
 
   final TextEditingController controller;
+
+  /// 外面要知道它有没有焦点时给（输入时不拿外面的值盖掉）。
+  final FocusNode? focusNode;
   final String? hint;
   final TextStyle? style;
   final TextStyle? hintStyle;
@@ -718,6 +723,7 @@ class RucTextField extends StatelessWidget {
     final textStyle = style ?? t.body.copyWith(color: c.textPrimary);
     final field = TextField(
       controller: controller,
+      focusNode: focusNode,
       autofocus: autofocus,
       enabled: enabled,
       readOnly: readOnly,
@@ -1149,6 +1155,80 @@ class RucGroupedItem extends StatelessWidget {
           child: child,
         ),
       ),
+    );
+  }
+}
+
+/// 分段控件：同一样东西的几种看法之间切换（制作页顶栏的「对话 / 预览」、迷你应用的
+/// Segmented）。胶囊里几段，选中的一段 `textPrimary` 底、背景色字。[dots] 给了就在对应那段
+/// 字的右上角挂一个红点（那一边有没看到的新东西）；[onSurface] 放在白色卡片里时用浅灰底。
+class RucSegmented extends StatelessWidget {
+  const RucSegmented({
+    super.key,
+    required this.labels,
+    required this.selected,
+    required this.onChanged,
+    this.dots,
+    this.onSurface = false,
+  });
+
+  final List<String> labels;
+  final int selected;
+  final ValueChanged<int> onChanged;
+  final List<bool>? dots;
+  final bool onSurface;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    Widget segment(int i) {
+      final on = selected == i;
+      final dot = dots != null && i < dots!.length && dots![i];
+      return Semantics(
+        selected: on,
+        button: true,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            if (!on) HapticFeedback.selectionClick();
+            onChanged(i);
+          },
+          child: AnimatedContainer(
+            duration: Motion.of(context, Motion.press),
+            height: 36,
+            padding: const EdgeInsets.symmetric(horizontal: Gap.l),
+            decoration: ShapeDecoration(color: on ? c.textPrimary : Colors.transparent, shape: const StadiumBorder()),
+            alignment: Alignment.center,
+            // 红点挂在字的右上角、不占位置，字才居中。
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Text(labels[i], style: t.button.copyWith(color: on ? c.surface : c.textPrimary)),
+                Positioned(
+                  top: 0,
+                  right: -(6 + Gap.xs),
+                  child: AnimatedOpacity(
+                    opacity: dot ? 1 : 0,
+                    duration: Motion.of(context, Motion.press),
+                    child: Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(color: c.brand, shape: BoxShape.circle),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: ShapeDecoration(color: onSurface ? c.surfaceMuted : c.surface, shape: const StadiumBorder()),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [for (var i = 0; i < labels.length; i++) segment(i)]),
     );
   }
 }

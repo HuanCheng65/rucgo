@@ -128,7 +128,7 @@ var __app = (() => {
     });
   }
   function open(page, ...props) {
-    rt.open(page, props[0]);
+    return rt.open(page, props[0]);
   }
   var iso = (d) => d instanceof Date ? d.toISOString() : d;
   var store = {
@@ -680,7 +680,7 @@ var __app = (() => {
   }
   rt.onNotificationAction((id) => pendingActions.push({ id, tries: 0 }));
   function runActions() {
-    if (!pendingActions.length || rt.suspended() || notificationsDirty || tileFn && tileDirty) return;
+    if (!pendingActions.length || rt.suspended() || notificationsFn && notificationsDirty || tileFn && tileDirty) return;
     const left = [];
     for (const a of pendingActions) {
       if (a.id.startsWith("export:")) {
@@ -731,12 +731,18 @@ var __app = (() => {
   var native = (name) => name;
   var press = ({ to, ...p }) => to ? { ...p, onPress: () => open(to) } : p;
   var refresh = state({ pending: 0 });
-  function Page({ actions, children, onRefresh, ...props }) {
+  function Page({ actions, children, onRefresh, footer, ...props }) {
     const pull = onRefresh && (() => {
       refresh.pending++;
       Promise.resolve(onRefresh()).finally(() => refresh.pending--);
     });
-    return h("Page", { ...props, actions: actions?.map(press), onRefresh: pull, refreshing: refresh.pending > 0 }, children);
+    return h("Page", {
+      ...props,
+      actions: actions?.map(press),
+      footer: footer && press(footer),
+      onRefresh: pull,
+      refreshing: refresh.pending > 0
+    }, children);
   }
   function Section({ empty, onMove, children, ...props }) {
     const kids = [].concat(children ?? []).flat(Infinity).filter((c) => c != null && c !== false && c !== true);
@@ -757,12 +763,17 @@ var __app = (() => {
     return h("Stack", { gap: "s" }, row, h("Stack", { dir: "row", gap: "s", pad: "m" }, actions));
   }
   function Field(props) {
-    if ("onSubmit" in props && props.onSubmit) {
-      const { onSubmit, ...rest } = props;
-      return h("Field", { value: "", ...rest, onChange: onSubmit });
-    }
     return h("Field", props);
   }
+  var Search = native("Search");
+  function Choice({ options, ...props }) {
+    return h("Choice", { ...props, options: options.map((o) => typeof o === "string" ? { value: o, label: o } : o) });
+  }
+  function Segmented({ options, ...props }) {
+    const list = Array.isArray(options) ? options : Object.entries(options).map(([value, label2]) => ({ value, label: label2 }));
+    return h("Segmented", { ...props, options: list });
+  }
+  var Tabs = native("Tabs");
   function Chips({ options, ...props }) {
     const list = Array.isArray(options) ? options : Object.entries(options).map(([value, label2]) => ({ value, label: label2 }));
     return h("Chips", { ...props, options: list });
@@ -787,6 +798,8 @@ var __app = (() => {
   var Badge = native("Badge");
   var Message = native("Message");
   var Menu = native("Menu");
+  var IconButton = native("IconButton");
+  var LoadMore = native("LoadMore");
   var AskRemi = native("AskRemi");
   var Stack = native("Stack");
   var Grid = native("Grid");
@@ -814,7 +827,7 @@ var __app = (() => {
       more: more ? items.map((_, i) => more(items.length - i)) : void 0
     }, items.map((item, i) => render(item, i)));
   }
-  for (const [name, fn] of Object.entries({ Page, Section, Row, Field, Chips, Button, Loaded, List })) fn.$ui = name;
+  for (const [name, fn] of Object.entries({ Page, Section, Row, Field, Chips, Choice, Segmented, Button, Loaded, List })) fn.$ui = name;
 
   // examples/parcels/parse.ts
   var CARRIERS = ["中通", "圆通", "韵达", "申通", "京东", "顺丰", "邮政", "EMS", "极兔", "德邦", "丹鸟", "百世"];

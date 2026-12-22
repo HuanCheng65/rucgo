@@ -20,9 +20,21 @@ export type TextRole =
   | 'labelLarge' | 'labelMedium' | 'labelSmall';
 export type IconName =
   | 'add' | 'remove' | 'check' | 'close' | 'edit' | 'delete' | 'copy' | 'share' | 'more' | 'search' | 'filter'
-  | 'settings' | 'refresh' | 'paste' | 'chevronRight' | 'calendar' | 'clock' | 'alarm' | 'notifications' | 'place'
-  | 'directions' | 'package' | 'locker' | 'sms' | 'book' | 'school' | 'grade' | 'card' | 'bolt' | 'water'
-  | 'restaurant' | 'room' | 'sports' | 'person' | 'group' | 'link' | 'info' | 'warning' | 'done' | 'star' | 'sparkle';
+  | 'sort' | 'settings' | 'refresh' | 'sync' | 'undo' | 'redo' | 'paste' | 'chevronRight' | 'chevronLeft'
+  | 'chevronDown' | 'chevronUp' | 'arrowUp' | 'arrowDown' | 'arrowForward' | 'openInNew' | 'download' | 'upload'
+  | 'send' | 'login' | 'logout' | 'home' | 'list' | 'grid' | 'dashboard' | 'inbox' | 'history' | 'bookmark'
+  | 'favorite' | 'star' | 'flag' | 'tag' | 'pin' | 'lock' | 'unlock' | 'key' | 'visibility' | 'visibilityOff'
+  | 'info' | 'help' | 'warning' | 'error' | 'block' | 'done' | 'task' | 'checklist' | 'pending' | 'calendar'
+  | 'today' | 'event' | 'clock' | 'alarm' | 'timer' | 'hourglass' | 'repeat' | 'notifications' | 'notificationsOff'
+  | 'campaign' | 'place' | 'map' | 'navigation' | 'directions' | 'run' | 'bike' | 'bus' | 'car' | 'train' | 'flight'
+  | 'parking' | 'building' | 'room' | 'store' | 'restaurant' | 'coffee' | 'shopping' | 'cart' | 'laundry' | 'shower'
+  | 'hospital' | 'medical' | 'health' | 'fitness' | 'sports' | 'sleep' | 'sun' | 'moon' | 'cloud' | 'umbrella'
+  | 'thermometer' | 'bolt' | 'water' | 'eco' | 'pets' | 'package' | 'locker' | 'card' | 'wallet' | 'payments'
+  | 'receipt' | 'gift' | 'trendingUp' | 'trendingDown' | 'chart' | 'pie' | 'timeline' | 'book' | 'library'
+  | 'school' | 'grade' | 'assignment' | 'quiz' | 'science' | 'computer' | 'article' | 'newspaper' | 'description'
+  | 'folder' | 'attach' | 'link' | 'print' | 'qrCode' | 'scan' | 'image' | 'camera' | 'video' | 'music' | 'mic'
+  | 'volume' | 'play' | 'pause' | 'stop' | 'skipNext' | 'sms' | 'chat' | 'mail' | 'phone' | 'wifi' | 'person'
+  | 'group' | 'id' | 'celebration' | 'trophy' | 'lightbulb' | 'palette' | 'translate' | 'language' | 'sparkle';
 
 type Press = () => void;
 /** 点了做什么：onPress 给函数，或者 to 给一个页面组件（点了就打开它）。 */
@@ -36,6 +48,8 @@ interface WithChildren {
 export interface Option<V = string> {
   value: V;
   label: string;
+  /** 第二行的小字（Choice 里用）。 */
+  detail?: string;
 }
 
 /** 名字交给 App 原生画；类型只用来检查参数。 */
@@ -51,18 +65,26 @@ export interface PageProps extends WithChildren {
   actions?: ({ icon: IconName; label: string } & Pressable)[];
   /** 下拉刷新。返回 Promise 时转圈转到它完成；给 resource 的 reload 也行。 */
   onRefresh?: () => unknown;
+  /** 固定在页面底部、不跟着滚的主按钮（提交表单、「提交 3 门」）。 */
+  footer?: { label: string; busy?: boolean; disabled?: boolean } & Pressable;
 }
 
 // 下拉刷新还没做完的件数。转圈由 App 画，这里告诉它什么时候收。
 const refresh = state({ pending: 0 });
 
 /** 一页。应用的首页和 open() 打开的页面最外层都是它。 */
-export function Page({ actions, children, onRefresh, ...props }: PageProps): JSX.Element {
+export function Page({ actions, children, onRefresh, footer, ...props }: PageProps): JSX.Element {
   const pull = onRefresh && (() => {
     refresh.pending++;
     Promise.resolve(onRefresh()).finally(() => refresh.pending--);
   });
-  return h('Page', { ...props, actions: actions?.map(press), onRefresh: pull, refreshing: refresh.pending > 0 }, children);
+  return h('Page', {
+    ...props,
+    actions: actions?.map(press),
+    footer: footer && press(footer),
+    onRefresh: pull,
+    refreshing: refresh.pending > 0,
+  }, children);
 }
 
 export interface SectionProps extends WithChildren {
@@ -95,9 +117,14 @@ export interface RowProps extends Pressable, WithChildren {
   selected?: boolean;
   /** 右边的值用什么颜色（比如今天截止用 warning）。 */
   valueTone?: Tone;
+  /** 行尾的状态标签（「处理中」「已逾期」），比 value 更醒目；颜色给 statusTone。 */
+  status?: string | null;
+  /** 状态的颜色：warning 要注意、positive 已完成、accent 强调；不给是中性灰。 */
+  statusTone?: 'positive' | 'warning' | 'accent';
   /** 左滑露出的按钮，从左到右。划过一大半松手直接做第一个。 */
   swipe?: SwipeAction[];
-  onLongPress?: Press;
+  /** 长按弹出的菜单。 */
+  menu?: MenuItem[];
   /** 展开时在这一行下面显示孩子（通常是几个按钮，默认平分宽度）。 */
   expanded?: boolean;
 }
@@ -126,31 +153,110 @@ export function Row(props: RowProps): JSX.Element {
   return h('Stack', { gap: 's' }, row, h('Stack', { dir: 'row', gap: 's', pad: 'm' }, actions));
 }
 
-export type FieldProps =
-  | { label: string; type: 'text'; value?: string; placeholder?: string; onChange?: (v: string) => void; onSubmit?: (v: string) => void }
-  | { label: string; type: 'number'; value?: number; /** 单位，写在数后面（「元」「人」），不写进 label。 */ unit?: string; placeholder?: string; onChange?: (v: number) => void }
-  | { label: string; type: 'time'; value?: string; onChange?: (hhmm: string) => void }
-  | { label: string; type: 'date'; value?: string; onChange?: (isoDate: string) => void }
-  | { label: string; type: 'select'; value?: string; options: (string | Option)[]; onChange?: (v: string) => void };
+interface FieldBase {
+  label: string;
+  /** 填得不对时那一项下面的一句话（怎么填），没问题时不给。 */
+  error?: string | null;
+}
+export type FieldProps = FieldBase & (
+  | {
+      type: 'text';
+      value?: string;
+      placeholder?: string;
+      /** 多行输入（备注、粘贴一段短信）：至少显示几行，名字放在输入框上面。 */
+      lines?: number;
+      onChange?: (v: string) => void;
+      /** 用户按了键盘上的回车（完成）。不给 value 时，交出去以后输入框清空，好接着填下一条。 */
+      onSubmit?: (v: string) => void;
+    }
+  | {
+      type: 'number';
+      /** 空着是 null。 */
+      value?: number | null;
+      /** 单位，写在数后面（「元」「人」），不写进 label。 */
+      unit?: string;
+      placeholder?: string;
+      onChange?: (v: number | null) => void;
+    }
+  | { type: 'time'; value?: string; onChange?: (hhmm: string) => void }
+  | { type: 'date'; value?: string; onChange?: (isoDate: string) => void }
+  | { type: 'select'; value?: string; options: (string | Option)[]; onChange?: (v: string) => void }
+);
 /**
- * 一项输入，点开编辑。text 类型给 onSubmit 时不显示已填的内容，只把用户填的交回来
- * （比如「粘贴一段短信」）。
+ * 表单里的一项，放在 Section 里，名字在左。文字和数字就在这一行里直接输入（每改一个字
+ * 交一次 onChange）；时间、日期、选项点开选择器。
  */
 export function Field(props: FieldProps): JSX.Element {
-  if ('onSubmit' in props && props.onSubmit) {
-    const { onSubmit, ...rest } = props;
-    return h('Field', { value: '', ...rest, onChange: onSubmit });
-  }
   return h('Field', props);
 }
 
-export interface ChipsProps {
+export interface SearchProps {
+  placeholder: string;
+  value?: string;
+  /** 搜着呢：清除键的位置转圈。 */
+  busy?: boolean;
+  /** 按键盘上的「搜索」才交；点清除键交 ''。去学校系统、网上搜的放这里。 */
+  onSubmit: (query: string) => void;
+  /** 每改一个字交一次，只用来筛选手上已有的数据。 */
+  onChange?: (text: string) => void;
+}
+/** 搜索框。放在页面最上面（Page 的第一个孩子）；结果放在它下面。 */
+export const Search = native<SearchProps>('Search');
+
+export interface ChoiceProps {
   value: string;
   onChange: (v: string) => void;
-  /** [{ value, label }]，或者 { value: label }。 */
+  /** 文字、{ value, label }，或带第二行小字的 { value, label, detail }。 */
+  options: (string | Option)[];
+}
+/** 从几项里选一项：一项一行，选中的一行右边打勾。放在 Section 里。 */
+export function Choice({ options, ...props }: ChoiceProps): JSX.Element {
+  return h('Choice', { ...props, options: options.map((o) => (typeof o === 'string' ? { value: o, label: o } : o)) });
+}
+
+export interface SegmentedProps {
+  value: string;
+  onChange: (v: string) => void;
+  /** 2 到 4 项。[{ value, label }]，或者 { value: label }。 */
   options: Option[] | Record<string, string>;
 }
-/** 一排单选的小标签，常用来切换列表。 */
+/**
+ * 分段控件：同一样东西的几种看法之间切换（「借阅中 / 历史」「日 / 周 / 月」），放在页面
+ * 上方。不同的功能不用它切换，用 Tabs 或者下一页。
+ */
+export function Segmented({ options, ...props }: SegmentedProps): JSX.Element {
+  const list = Array.isArray(options) ? options : Object.entries(options).map(([value, label]) => ({ value, label }));
+  return h('Segmented', { ...props, options: list });
+}
+
+export interface TabItem {
+  value: string;
+  label: string;
+  icon: IconName;
+}
+export interface TabsProps {
+  value: string;
+  onChange: (v: string) => void;
+  /** 2 到 5 个并列的功能。 */
+  items: TabItem[];
+  /** 当前那一格的 Page。 */
+  children: Child;
+}
+/**
+ * 底部标签栏：应用有几个并列的功能（「借阅 / 检索 / 收藏」）时，各占一格，切换时换掉
+ * 上面那一页。只放在 App 根组件的最外层，里面是当前标签的 Page；从标签页 open 的下一页
+ * 不带标签栏。
+ */
+export const Tabs = native<TabsProps>('Tabs');
+
+export type ChipsProps = {
+  /** [{ value, label }]，或者 { value: label }。 */
+  options: Option[] | Record<string, string>;
+} & (
+  | { multiple?: false; value: string; onChange: (v: string) => void }
+  | { multiple: true; value: string[]; onChange: (v: string[]) => void }
+);
+/** 一排筛选标签：按条件筛下面那一个列表，可单选或多选（multiple）。 */
 export function Chips({ options, ...props }: ChipsProps): JSX.Element {
   const list = Array.isArray(options) ? options : Object.entries(options).map(([value, label]) => ({ value, label }));
   return h('Chips', { ...props, options: list });
@@ -225,7 +331,19 @@ export const Badge = native<{ text: string; tone?: 'accent' | 'positive' | 'warn
 export const Message = native<{
   kind?: 'empty' | 'error' | 'info'; text: string; detail?: string; icon?: IconName; actionLabel?: string; onAction?: Press;
 }>('Message');
-export const Menu = native<{ items: { label: string; icon?: IconName; destructive?: boolean; onPress: Press }[] }>('Menu');
+export interface MenuItem {
+  label: string;
+  icon?: IconName;
+  /** 删除、移除这类，放在最后。 */
+  destructive?: boolean;
+  onPress: Press;
+}
+/** 「⋯」按钮，点开一列短操作。 */
+export const Menu = native<{ items: MenuItem[] }>('Menu');
+/** 图标按钮：放在行里、卡片里的小圆钮。label 给读屏念。 */
+export const IconButton = native<{ icon: IconName; label: string; onPress: Press }>('IconButton');
+/** 列表下面的「加载更多」：分页取的结果（搜索结果）还有下一页时显示。 */
+export const LoadMore = native<{ hasMore: boolean; busy?: boolean; label?: string; onPress: Press }>('LoadMore');
 export const AskRemi = native<{ prompt: string; label?: string; context?: unknown }>('AskRemi');
 
 // ---------------------------------------------------------------- 布局积木
@@ -359,4 +477,4 @@ export function List<T>({ items, children, more, flex }: ListProps<T>): JSX.Elem
 }
 
 // 包了一层的组件挂上名字：制作环境试画时按名字查参数（见 runtime.js 的 checkProps）。
-for (const [name, fn] of Object.entries({ Page, Section, Row, Field, Chips, Button, Loaded, List })) (fn as any).$ui = name;
+for (const [name, fn] of Object.entries({ Page, Section, Row, Field, Chips, Choice, Segmented, Button, Loaded, List })) (fn as any).$ui = name;

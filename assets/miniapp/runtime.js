@@ -787,23 +787,86 @@
   }
 
   // ---- 页面栈 ----
-  // 根组件画一个 Pages，第一个孩子是首页，后面是一层层压上去的页。open(组件, 参数) 压一层，
-  // back() 退一层；用户在 App 里返回时宿主调 onBack(第几层)。
+  // 根组件画一个 Pages，第一个孩子是首页，后面是一层层压上去的页（从底部弹出的面板包一层
+  // Sheet），最后是浮层：排在最前的一个对话框（Dialog）、还没显示的底部提示（Toast）。
+  // open(组件, 参数) 压一层，back() / close(值) 退一层，压的时候给的 Promise 收到退出时的值；
+  // 用户在 App 里返回、下滑关面板时宿主调 onBack(第几层)。
   var stack = [];
+  var dialogs = [];
+  var toasts = [];
 
   function Pages() {
-    return h('Pages', { onBack: function (index) { if (index > 0) { stack.length = index; markDirty(root); } } },
-      stack.map(function (e) { return h(e.C, Object.assign({ key: 'page' + e.id }, e.props)); }));
+    var kids = stack.map(function (e) {
+      var page = h(e.C, Object.assign({ key: 'page' + e.id }, e.props));
+      return e.sheet ? h('Sheet', { key: 'sheet' + e.id }, page) : page;
+    });
+    var d = dialogs[0];
+    if (d) {
+      kids.push(h('Dialog', {
+        key: 'dialog' + d.id, title: d.title, message: d.message, confirm: d.confirm, cancel: d.cancel,
+        destructive: d.destructive,
+        onConfirm: function () { answer(d, true); },
+        onCancel: d.cancel == null ? undefined : function () { answer(d, false); }
+      }));
+    }
+    toasts.forEach(function (t) {
+      kids.push(h('Toast', {
+        key: 'toast' + t.id, text: t.text, action: t.action, onAction: t.onAction,
+        onDone: function () { dropToast(t); }
+      }));
+    });
+    return h('Pages', { onBack: function (index) { if (index > 0) pop(index, undefined); } }, kids);
   }
 
-  function open(C, props) {
-    if (typeof C !== 'function') throw new Error('open 要传页面组件');
-    stack.push({ C: C, props: props || {}, id: nextId++ });
+  // 退到只剩 index 层：退掉的各层按从上往下收到 value（只有最上面那层是 close 给的值）。
+  function pop(index, value) {
+    while (stack.length > index) {
+      var e = stack.pop();
+      e.done(stack.length === index ? value : undefined);
+    }
     if (root) markDirty(root);
   }
 
-  function back() {
-    if (stack.length > 1) { stack.pop(); markDirty(root); }
+  function push(C, props, sheet) {
+    if (typeof C !== 'function') throw new Error((sheet ? 'sheet' : 'open') + ' 要传页面组件');
+    return new Promise(function (resolve) {
+      stack.push({ C: C, props: props || {}, id: nextId++, sheet: sheet, done: resolve });
+      if (root) markDirty(root);
+    });
+  }
+
+  function open(C, props) { return push(C, props, false); }
+  function sheet(C, props) { return push(C, props, true); }
+
+  function back() { if (stack.length > 1) pop(stack.length - 1, undefined); }
+  function close(value) { if (stack.length > 1) pop(stack.length - 1, value); }
+
+  function dialog(spec) {
+    return new Promise(function (resolve) {
+      dialogs.push(Object.assign({ id: nextId++, done: resolve }, spec));
+      if (root) markDirty(root);
+    });
+  }
+
+  function answer(d, yes) {
+    dialogs = dialogs.filter(function (x) { return x !== d; });
+    d.done(yes);
+    if (root) markDirty(root);
+  }
+
+  // 提示条收起时（宿主交 onDone）才从树上拿掉，「撤销」这类按钮在那之前一直点得到。宿主
+  // 没画出来（预览没在看）也不会一直留着：过一会儿自己拿掉。
+  function toast(text, action, onAction) {
+    var t = { id: nextId++, text: String(text), action: action, onAction: onAction };
+    toasts.push(t);
+    global.setTimeout(function () { dropToast(t); }, 10000);
+    if (root) markDirty(root);
+  }
+
+  function dropToast(t) {
+    if (toasts.indexOf(t) < 0) return;
+    toasts = toasts.filter(function (x) { return x !== t; });
+    if (root) markDirty(root);
   }
 
   // ---- 能力 ----
@@ -1504,7 +1567,11 @@
     site: siteOf,
     propsOf: propsOf,
     open: open,
+    sheet: sheet,
     back: back,
+    close: close,
+    dialog: dialog,
+    toast: toast,
     // 有组件在等数据（还没画全）。
     suspended: function () { return suspended.size > 0; }
   };

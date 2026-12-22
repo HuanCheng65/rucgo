@@ -38,8 +38,12 @@ interface Runtime {
     replace(v: T): void;
   };
   observe<R>(fn: () => R, onInvalidate: () => void): R;
-  open(page: Function, props?: object): void;
+  open(page: Function, props?: object): Promise<unknown>;
+  sheet(page: Function, props?: object): Promise<unknown>;
   back(): void;
+  close(value?: unknown): void;
+  dialog(spec: { title?: string; message: string; confirm: string; cancel?: string; destructive?: boolean }): Promise<boolean>;
+  toast(text: string, action?: string, onAction?: () => void): void;
   state(initial: unknown, site?: string): any;
   computed(fn: () => unknown, site?: string): () => any;
   resource(fn: () => Promise<unknown>, describeError: (e: unknown) => string, site?: string): any;
@@ -218,13 +222,56 @@ function scheduleClock() {
   });
 }
 
-/** 压一页上去：open(Settings)、open(Detail, { id })。返回由 App 处理。 */
-export function open<P extends object>(page: Component<P>, ...props: {} extends P ? [P?] : [P]): void {
-  rt.open(page, props[0]);
+/**
+ * 压一页上去：open(Settings)、open(Detail, { id })。用户点返回、用返回手势由 App 处理。
+ * 返回的 Promise 在这一页退掉时完成，值是 close(值) 给的（返回退出的是 undefined）。
+ */
+export function open<P extends object, R = unknown>(page: Component<P>, ...props: {} extends P ? [P?] : [P]): Promise<R | undefined> {
+  return rt.open(page, props[0]) as Promise<R | undefined>;
 }
 
-/** 退回上一页。 */
+/**
+ * 从底部弹出一个面板，里面是一个 Page（它的 title 是面板标题）。放一次性的选择、短表单、
+ * 详情；要来回走好几步的用 open。用户下滑或点空白处关上时得到 undefined：
+ *
+ *   const tag = await sheet(PickTag, { current })   // PickTag 里选好后 close(tag)
+ */
+export function sheet<P extends object, R = unknown>(page: Component<P>, ...props: {} extends P ? [P?] : [P]): Promise<R | undefined> {
+  return rt.sheet(page, props[0]) as Promise<R | undefined>;
+}
+
+/** 退回上一页（关上面板）。 */
 export const back = () => rt.back();
+
+/** 关上这一页或面板，把 value 交给 open / sheet 的调用处。 */
+export const close = (value?: unknown) => rt.close(value);
+
+/**
+ * 确认框：做不能撤回的事之前问一句。标题写动作（「删除记录」），message 写后果，
+ * action 是确认按钮的字，与标题同一个动词。用户确认为 true。
+ */
+export function confirm(options: { title?: string; message: string; action: string; cancel?: string; destructive?: boolean }): Promise<boolean> {
+  return rt.dialog({
+    title: options.title,
+    message: options.message,
+    confirm: options.action,
+    cancel: options.cancel ?? '取消',
+    destructive: options.destructive,
+  });
+}
+
+/** 提示框：用户必须读到的结果，一个按钮关上（默认「好」）。 */
+export async function notice(options: { title?: string; message: string; close?: string }): Promise<void> {
+  await rt.dialog({ title: options.title, message: options.message, confirm: options.close ?? '好' });
+}
+
+/**
+ * 底部一句话：做完一件事的回应（「已复制」「已删除」），几秒后自己收起。可以带一个动作，
+ * 常见的是撤销：toast('已删除', { action: '撤销', onAction: restore })。
+ */
+export function toast(text: string, options?: { action: string; onAction: () => void }): void {
+  rt.toast(text, options?.action, options?.onAction);
+}
 
 // ---------------------------------------------------------------- 能力
 

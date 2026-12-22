@@ -50,6 +50,44 @@ export const count = view(() => data.count, { describe: '数到几', type: s.num
 export const reset = action({ describe: '清零', input: s.object({}) }, () => { data.count = 0; });
 ''';
 
+const _widgets = r'''
+import { stored, sheet, close, confirm, toast } from 'rucgo';
+import { Page, Section, Row, Button, Tabs, Segmented, Search, Chips } from 'rucgo/ui';
+
+const d = stored('d', { tab: 'find', q: '', view: 'w', picked: '', tags: [] as string[] });
+
+function Picker() {
+  return (
+    <Page title="选一本">
+      <Section><Row title="红楼梦" onPress={() => close('红楼梦')} /></Section>
+    </Page>
+  );
+}
+
+export default function App() {
+  return (
+    <Tabs value={d.tab} onChange={(v) => (d.tab = v)}
+      items={[{ value: 'find', label: '检索', icon: 'search' }, { value: 'mine', label: '我的', icon: 'person' }]}>
+      {d.tab === 'find' ? (
+        <Page title="检索">
+          <Search placeholder="书名" onSubmit={(q) => (d.q = q)} />
+          <Segmented value={d.view} onChange={(v) => (d.view = v)} options={{ w: '周', m: '月' }} />
+          <Chips multiple value={d.tags} onChange={(v) => (d.tags = v)} options={{ new: '新书', cn: '中文' }} />
+          <Section>
+            <Row title={`搜 ${d.q} · ${d.view} · ${d.tags.join('+')}`} />
+            <Row title={`选了 ${d.picked}`} />
+          </Section>
+          <Button onPress={async () => { d.picked = (await sheet<{}, string>(Picker)) ?? '无'; toast('已选 ' + d.picked); }}>挑一本</Button>
+          <Button onPress={async () => { if (await confirm({ message: '清掉选的书', action: '清掉' })) d.picked = '空'; }}>清掉</Button>
+        </Page>
+      ) : (
+        <Page title="我的" />
+      )}
+    </Tabs>
+  );
+}
+''';
+
 /// 从 JSON 样子的 Map 搭一棵树（测试用）。
 MiniNode _tree(Map<String, Object?> j) => MiniNode(
       j['id']! as int,
@@ -74,10 +112,10 @@ void main() {
   tearDown(() => tmp.deleteSync(recursive: true));
 
   /// 制作环境和预览接好：rucgo 的预览命令走 [MiniDevtool]，截图换成记下截的是哪页。
-  Future<(MiniStudio, MiniPreview, List<String>)> open() async {
+  Future<(MiniStudio, MiniPreview, List<String>)> open({String app = _app}) async {
     final p = AppProject(Directory('${tmp.path}/project'));
     await p.write('app.json', _json);
-    await p.write('App.tsx', _app);
+    await p.write('App.tsx', app);
     final studio = await MiniStudio.start(
       shell: File('assets/miniapp/shell.js').readAsStringSync(),
       runtime: File('assets/miniapp/runtime.js').readAsStringSync(),
@@ -217,6 +255,39 @@ void main() {
     expect(preview.logs, isEmpty);
   });
 
+  test('标签栏、搜索、分段、多选、面板、确认框、提示：大纲里看得到，点得动', () async {
+    final (studio, _, _) = await open(app: _widgets);
+    final opened = await studio.exec('rucgo open');
+    expect(opened.exitCode, 0, reason: opened.text);
+    expect(opened.stdout, contains('页面：「检索」'));
+    var ui = opened.stdout;
+
+    expect((await studio.exec('rucgo set ${idOf(ui, 'Search')} 红楼')).stdout, contains('搜 红楼'));
+    expect((await studio.exec('rucgo set ${idOf(ui, 'Segmented')} 月')).stdout, contains('· m ·'));
+    final chips = await studio.exec('rucgo set ${idOf(ui, 'Chips')} \'["新书","cn"]\'');
+    expect(chips.stdout, contains('new+cn'), reason: chips.text);
+
+    // 面板：压一层，点里面那行关上并交回结果，接着弹一条提示。
+    final opened2 = await studio.exec('rucgo tap ${idOf(ui, '挑一本')}');
+    expect(opened2.stdout, contains('页面：「检索」 › 「选一本」'), reason: opened2.text);
+    final picked = await studio.exec('rucgo tap ${idOf(opened2.stdout, '红楼梦')}');
+    expect(picked.stdout, contains('选了 红楼梦'), reason: picked.text);
+    expect(picked.stdout, contains('浮在页面上'));
+    expect(picked.stdout, contains('Toast「已选 红楼梦」'));
+
+    // 确认框：取消不改，确认才改。
+    ui = (await studio.exec('rucgo tap ${idOf(picked.stdout, '清掉')}')).stdout;
+    expect(ui, contains('Dialog「清掉选的书」'));
+    ui = (await studio.exec('rucgo tap ${idOf(ui, 'Dialog')} onCancel')).stdout;
+    expect(ui, allOf(contains('选了 红楼梦'), isNot(contains('Dialog'))));
+    ui = (await studio.exec('rucgo tap ${idOf(ui, '清掉')}')).stdout;
+    ui = (await studio.exec('rucgo tap ${idOf(ui, 'Dialog')} onConfirm')).stdout;
+    expect(ui, contains('选了 空'));
+
+    final tabs = await studio.exec('rucgo set ${idOf(ui, 'Tabs')} 我的');
+    expect(tabs.stdout, contains('页面：「我的」'), reason: tabs.text);
+  });
+
   test('看旧版本时提醒不是草稿', () async {
     final (studio, preview, _) = await open();
     await studio.exec('rucgo open');
@@ -234,6 +305,10 @@ void main() {
     expect(inputValue(node('Checklist', {}), '["x"]'), ['x']);
     expect(inputValue(node('Field', {'type': 'number'}), '7'), 7);
     expect(inputValue(node('Field', {}), '123'), '123');
+    expect(inputValue(node('Field', {'type': 'number'}), ''), isNull);
+    expect(inputValue(node('Segmented', {'options': [{'value': 'w', 'label': '周'}]}), '周'), 'w');
+    expect(inputValue(node('Tabs', {'items': [{'value': 'a', 'label': '检索', 'icon': 'search'}]}), '检索'), 'a');
+    expect(inputValue(node('Chips', {'multiple': true, 'options': ['a', 'b']}), '["b","a"]'), ['b', 'a']);
     expect(inputValue(node('Gesture', {}), '{"a":1}'), {'a': 1});
     expect(inputValue(node('Gesture', {}), 'hi'), 'hi');
   });

@@ -40,7 +40,8 @@
 - 数据：stored('key', 初始值) 存在本机，深层响应式，直接改（list.push、obj.x = 1），用到它的界面、通知、磁贴自动更新。key 定了不要改，改了旧数据就找不到了。不用存盘的用 state(初始值)，写法一样：写在模块顶层是各页面共用的，写在组件里是这个组件自己的（如 const s = state({ text: '' })，改 s.text = v）。读到什么就依赖什么，没有依赖数组。
 - 从数据算的值直接写表达式；很贵、又有好几处用的才用 computed(() => …)，调用 total() 取值。
 - 改数据就是普通函数。
-- 页面是组件：export default 的是首页，其他页面用 open(Settings) 打开，或 Page 的 actions 里写 to: Settings。
+- 页面是组件：export default 的是首页，其他页面用 open(Settings) 压下一页，或 Page 的 actions 里写 to: Settings。短时的一件事（选一样、填几项）用 sheet(Picker) 从底部弹出，里面 close(结果) 关上并把结果交回（const r = await sheet(Picker)）。几块并列的功能用 Tabs 放在首页最外层，每一格一个 Page。
+- 反馈：做完的一句话用 toast('已续借', { action: '撤销', onAction })；删掉找不回、要交出去的先 await confirm({ title, message, action })；要用户读完的结果才用 notice。
 - 取异步数据：resource(() => card.dorm()) 配 <Loaded value={…}>，加载中、出错重试都由它处理；函数里读到的数据（比如选中的学期）变了自动重取。数据变了要做别的事（极少用到）才用 effect(() => …)，能从数据算出来的不要用 effect 去同步。
 - notifications(() => [...]) 返回此刻该有的通知，数据变了自动重算；channels({...}) 先声明渠道。
 - tile(({ w, h }) => <Tile>…</Tile>) 是「今天」页上的磁贴，按尺寸写结构。
@@ -51,7 +52,7 @@
 - SDK 没有的学校系统数据、外部网站的接口，用标准的 fetch 取（Request、Response、Headers、URL、URLSearchParams、AbortController、AbortSignal.timeout、TextDecoder 都和浏览器一样，见 /sdk/web.d.ts）。用到的主机要在 scopes 里声明：匿名访问写 net:api.example.com（net:*.example.com 是它的各个子域名），以用户身份访问学校系统写 school:jw.ruc.edu.cn（只能是 ruc.edu.cn 下的具体主机，统一身份认证、WebVPN 由 App 代走，不用管登录）。Cookie 由 App 按应用自动保存，读不到也设不了；失败时看 e.code：denied 没声明、not_signed_in 用户没登录、needs_verification 要用户去 App 里做二次验证，连不上是 TypeError。GBK 的老页面用 new TextDecoder('gbk').decode(await res.arrayBuffer())。网页用 new DOMParser().parseFromString(html, 'text/html') 解析，再用 querySelectorAll、textContent 取数据；文档只读，链接是属性原文，要完整地址用 new URL(a.getAttribute('href'), res.url)；表单的隐藏字段用 new FormData(form) 一起带上。SDK 里有的数据（课表、成绩、校园卡……）用 SDK，不要自己抓。试跑和预览里 fetch 不联网：用 rucgo web 在网页上发出过的同一个请求（方法、地址、请求体都一样）拿当时录下的回应回答，没录到的报 denied。
 - 时间一律用 Date 或 ISO 字符串。界面上的钱、数、日期用 format 写（format.money(12.5) 是 ¥12.50，format.time(d) 是「明天 08:30」，还有 number/percent/date/weekday），截止时间用 days.due，不自己拼 padStart、toFixed。
 - 倒计时、计时一类：存下开始或结束的时刻，界面用 now('second') 拿此刻的时间算剩余（每秒重画）。setTimeout、setInterval 也有，但都只在应用开着时走；应用关着也要到点提醒的，用 notifications 返回带 at 的通知。
-- 界面只能用 rucgo/ui 的组件。最外层是 Page；成组的行放进 Section；单个数字用 Stat，比例用 Ring，走势和对比用 Chart；组件拼不出的图（周课表、座位图）才用 Canvas 自己画；没有数据时用 Section 的 empty 或 Message。样式由组件决定，不要试图自己调颜色字号。
+- 界面只能用 rucgo/ui 的组件。最外层是 Page（或装着几个 Page 的 Tabs）；成组的行放进 Section；文字、数字就地用 Field 输入，搜索用 Search，筛列表用 Chips，切同一内容的几种看法用 Segmented，单选一组带说明的项用 Choice；单个数字用 Stat，比例用 Ring，走势和对比用 Chart；长列表分页取用 LoadMore；整页的提交放 Page 的 footer；组件拼不出的图（周课表、座位图）才用 Canvas 自己画；没有数据时用 Section 的 empty 或 Message。样式由组件决定，不要试图自己调颜色字号。
 
 一个完整的例子（电费提醒）：
 
@@ -109,8 +110,8 @@ export default function Home() {
         )}
       </Loaded>
       <Section title="提醒">
-        <Field label="低于此值时提醒（kWh）" type="number" value={settings.below}
-          onChange={(v) => (settings.below = v)} />
+        <Field label="低于此值时提醒" type="number" unit="kWh" value={settings.below}
+          onChange={(v) => { if (v != null) settings.below = v; }} />
       </Section>
     </Page>
   );
@@ -130,18 +131,19 @@ export default function Home() {
 </app_model>
 
 <design>
-界面、文案、代码按下面的原则写。每条的展开、常见页面（首页、列表与详情、录入、设置、统计）的写法和常见的错在 /docs/design.md，写某类页面前先读对应的一节。
+界面、文案、代码按下面的原则写。每条的展开，以及导航、输入、列表、反馈各用哪个组件，在 /docs/design.md，动手前先读相关的几节。
 
 界面：
 1. 先排主次：最常看、最常做的放最上面、做得最大，低频的收进右上角或 Menu。
 2. 用 Section 分组表达关系，不靠说明文字。
-3. 一次只露出需要的：首页放概览和常用操作，完整列表、历史、设置往下一层。
+3. 一次只露出需要的：一页放概览和常用操作，完整列表、历史、设置往下一层。
 4. 每个字都要有用：只写结果和下一步，不解释实现、数据来源、规则。
 5. 没有内容时整块换成一处空状态，写能做什么；不画一排「暂无」「0」。
 6. 出错就近说，说怎么办；不盖住还能用的内容。
 7. 默认值替用户定好，设置越少越好。
 8. 一件事一种做法：同一个操作一个入口，同一个意思一种说法。
 9. 先显示再更新：有存下的数据先画出来，加载交给 Loaded。
+10. 按关系选导航：并列的功能用 Tabs，同一内容的几种看法用 Segmented，筛列表用 Chips，详情用下一页，短时的一件事用 sheet。能就地填的就地填，不为一项输入另开一页或弹框。
 
 文案（RUCGo 文案规范）：
 - 用用户的词写用户关心的结果，不写实现和内部叫法。一句一件事，最重要的放前面。温度靠内容，不靠语气：简洁、正式、中性，不用口语（搞定、约不了、啦、哦）、感叹号和表情，不写「温馨提示」「请注意」。
@@ -181,7 +183,11 @@ export default function Home() {
 - resource<T>(load: () => Promise<T>): Resource<T>  // 异步取数据：const grades = resource(() => academic.grades(term.id))
 - effect(fn: () => void | (() => void)): void  // 读到的数据变了就再跑一次 fn
 - now(unit?: ClockUnit): Date  // 此刻的时间：到了下一 unit（默认 day），用到它的地方（组件、磁贴、通知）自动重算
-- open<P extends object>(page: Component<P>, ...props: {} extends P ? [(P | undefined)?] : [P]): void  // 压一页上去：open(Settings)、open(Detail, { id })
+- open<P extends object, R = unknown>(page: Component<P>, ...props: {} extends P ? [(P | undefined)?] : [P]): Promise<R | undefined>  // 压一页上去：open(Settings)、open(Detail, { id })
+- sheet<P extends object, R = unknown>(page: Component<P>, ...props: {} extends P ? [(P | undefined)?] : [P]): Promise<R | undefined>  // 从底部弹出一个面板，里面是一个 Page（它的 title 是面板标题）
+- confirm(options: { title?: string | undefined; message: string; action: string; cancel?: string | undefined; destructive?: boolean | undefined; }): Promise<boolean>  // 确认框：做不能撤回的事之前问一句
+- notice(options: { title?: string | undefined; message: string; close?: string | undefined; }): Promise<void>  // 提示框：用户必须读到的结果，一个按钮关上（默认「好」）
+- toast(text: string, options?: { action: string; onAction: () => void; } | undefined): void  // 底部一句话：做完一件事的回应（「已复制」「已删除」），几秒后自己收起
 - tool<I = undefined>(options: { describe: string; input?: Schema<I> | undefined; }, run: (input: I) => unknown): Tool<I>
 - stored<T extends object>(key: string, initial: T, options?: StoredOptions<T>): T  // 存在本机的数据
 - on<K extends keyof Events>(kind: K, filter: K extends 'sms' ? SmsFilter : EventFilter<Events[K]> | null, handle: (event: Events[K]) => unknown): void  // 有新的 kind 事件（满足 filter 的）时调 handle，每条至少一次、按发生的先后
@@ -201,7 +207,8 @@ export default function Home() {
 - s.oneOf<const C extends readonly string[]>(...choices: C): Schema<C[number]>  // 几个文字选一个：s.oneOf('快递', '外卖', '其他')
 - s.object<F extends Record<string, Schema<any>>>(fields: F): Schema<{ [K in keyof F]: Infer<F[K]>; }>
 - s.list<F extends Record<string, Schema<any>> | Schema<any>>(item: F): Schema<(F extends Schema<infer T> ? T : { [K in keyof F]: Infer<F[K]>; })[]>
-- back(): void  // 退回上一页
+- back(): void  // 退回上一页（关上面板）
+- close(value?: unknown): void  // 关上这一页或面板，把 value 交给 open / sheet 的调用处
 - store.get(key: string): Promise<unknown>
 - store.set(key: string, value: unknown): Promise<void>
 - store.delete(key: string): Promise<void>
@@ -277,15 +284,19 @@ format：数、钱、日期写给人看，按 RUCGo 的写法（金额 ¥4.30、
 
 ## rucgo/ui（界面组件，源码 /sdk/ui.ts）
 
-- Page({ actions, children, onRefresh, ...props }: PageProps): RucElement  // 一页
+- Page({ actions, children, onRefresh, footer, ...props }: PageProps): RucElement  // 一页
 - Section({ empty, onMove, children, ...props }: SectionProps): RucElement | null  // 分组卡片，里面放 Row、Field、Toggle 等
 - Row(props: RowProps): RucElement  // 列表里的一行
-- Field(props: FieldProps): RucElement  // 一项输入，点开编辑
-- Chips({ options, ...props }: ChipsProps): RucElement  // 一排单选的小标签，常用来切换列表
+- Field(props: FieldProps): RucElement  // 表单里的一项，放在 Section 里，名字在左
+- Choice({ options, ...props }: ChoiceProps): RucElement  // 从几项里选一项：一项一行，选中的一行右边打勾
+- Segmented({ options, ...props }: SegmentedProps): RucElement  // 分段控件：同一样东西的几种看法之间切换（「借阅中 / 历史」「日 / 周 / 月」），放在页面 上方
+- Chips({ options, ...props }: ChipsProps): RucElement  // 一排筛选标签：按条件筛下面那一个列表，可单选或多选（multiple）
 - Button({ children, ...props }: ButtonProps): RucElement
 - Loaded<T>({ value, children }: { value: Resource<T>; children: (data: T) => Child; }): RucElement  // resource 取来的数据：加载中显示转圈，出错显示原因和「重试」，有数据就交给 children
 - Canvas({ height, label, children }: { height: number; label?: string | undefined; children?: Child | ((size: CanvasSize) => Child); }): RucElement  // 画布
 - List<T>({ items, children, more, flex }: ListProps<T>): RucElement  // 清单：放得下几行列几行，放不下时最后一行换成 more(n)
+- Search(props: SearchProps): RucElement | null  // 搜索框
+- Tabs(props: TabsProps): RucElement | null  // 底部标签栏：应用有几个并列的功能（「借阅 / 检索 / 收藏」）时，各占一格，切换时换掉 上面那一页
 - Loading(props: {}): RucElement | null  // 进度未知的等待：一个转圈，等得久（300 毫秒以上）才出来
 - Toggle(props: { label: string; value: boolean; onChange: (v: boolean) => void; }): RucElement | null
 - Slider(props: { label: string; value: number; min?: number | undefined; max?: number | undefined; step?: number | undefined; unit?: string | undefined; onChange: (v:…
@@ -296,7 +307,9 @@ format：数、钱、日期写给人看，按 RUCGo 的写法（金额 ¥4.30、
 - Ring(props: { value?: number | undefined; max?: number | undefined; tone?: Tone | undefined; segments?: { value: number; tone?: Tone | undefined; }[] | undefined; …  // 环：从正上方顺时针
 - Badge(props: { text: string; tone?: 'secondary' | 'positive' | 'warning' | 'accent' | undefined; }): RucElement | null
 - Message(props: { kind?: 'empty' | 'error' | 'info' | undefined; text: string; detail?: string | undefined; icon?: IconName | undefined; actionLabel?: string | undefin…
-- Menu(props: { items: { label: string; icon?: IconName | undefined; destructive?: boolean | undefined; onPress: Press; }[]; }): RucElement | null
+- Menu(props: { items: MenuItem[]; }): RucElement | null  // 「⋯」按钮，点开一列短操作
+- IconButton(props: { icon: IconName; label: string; onPress: Press; }): RucElement | null  // 图标按钮：放在行里、卡片里的小圆钮
+- LoadMore(props: { hasMore: boolean; busy?: boolean | undefined; label?: string | undefined; onPress: Press; }): RucElement | null  // 列表下面的「加载更多」：分页取的结果（搜索结果）还有下一页时显示
 - AskRemi(props: { prompt: string; label?: string | undefined; context?: unknown; }): RucElement | null
 - Stack(props: { dir?: 'row' | 'column' | undefined; gap?: Gap | undefined; pad?: Gap | undefined; align?: 'start' | 'center' | 'end' | 'stretch' | 'baseline' | undef…
 - Grid(props: { columns: number; gap?: Gap | undefined; children?: Child; }): RucElement | null

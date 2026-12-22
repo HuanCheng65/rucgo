@@ -131,6 +131,7 @@ class _MiniAppViewState extends State<MiniAppView> {
       listenable: host,
       root: () => host.root,
       build: _renderer.page,
+      sheet: _renderer.sheet,
       send: host.event,
       base: () => mounted ? ModalRoute.of(context) : null,
     );

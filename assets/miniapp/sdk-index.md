@@ -8,7 +8,11 @@
 - resource<T>(load: () => Promise<T>): Resource<T>  // 异步取数据：const grades = resource(() => academic.grades(term.id))
 - effect(fn: () => void | (() => void)): void  // 读到的数据变了就再跑一次 fn
 - now(unit?: ClockUnit): Date  // 此刻的时间：到了下一 unit（默认 day），用到它的地方（组件、磁贴、通知）自动重算
-- open<P extends object>(page: Component<P>, ...props: {} extends P ? [(P | undefined)?] : [P]): void  // 压一页上去：open(Settings)、open(Detail, { id })
+- open<P extends object, R = unknown>(page: Component<P>, ...props: {} extends P ? [(P | undefined)?] : [P]): Promise<R | undefined>  // 压一页上去：open(Settings)、open(Detail, { id })
+- sheet<P extends object, R = unknown>(page: Component<P>, ...props: {} extends P ? [(P | undefined)?] : [P]): Promise<R | undefined>  // 从底部弹出一个面板，里面是一个 Page（它的 title 是面板标题）
+- confirm(options: { title?: string | undefined; message: string; action: string; cancel?: string | undefined; destructive?: boolean | undefined; }): Promise<boolean>  // 确认框：做不能撤回的事之前问一句
+- notice(options: { title?: string | undefined; message: string; close?: string | undefined; }): Promise<void>  // 提示框：用户必须读到的结果，一个按钮关上（默认「好」）
+- toast(text: string, options?: { action: string; onAction: () => void; } | undefined): void  // 底部一句话：做完一件事的回应（「已复制」「已删除」），几秒后自己收起
 - tool<I = undefined>(options: { describe: string; input?: Schema<I> | undefined; }, run: (input: I) => unknown): Tool<I>
 - stored<T extends object>(key: string, initial: T, options?: StoredOptions<T>): T  // 存在本机的数据
 - on<K extends keyof Events>(kind: K, filter: K extends 'sms' ? SmsFilter : EventFilter<Events[K]> | null, handle: (event: Events[K]) => unknown): void  // 有新的 kind 事件（满足 filter 的）时调 handle，每条至少一次、按发生的先后
@@ -28,7 +32,8 @@
 - s.oneOf<const C extends readonly string[]>(...choices: C): Schema<C[number]>  // 几个文字选一个：s.oneOf('快递', '外卖', '其他')
 - s.object<F extends Record<string, Schema<any>>>(fields: F): Schema<{ [K in keyof F]: Infer<F[K]>; }>
 - s.list<F extends Record<string, Schema<any>> | Schema<any>>(item: F): Schema<(F extends Schema<infer T> ? T : { [K in keyof F]: Infer<F[K]>; })[]>
-- back(): void  // 退回上一页
+- back(): void  // 退回上一页（关上面板）
+- close(value?: unknown): void  // 关上这一页或面板，把 value 交给 open / sheet 的调用处
 - store.get(key: string): Promise<unknown>
 - store.set(key: string, value: unknown): Promise<void>
 - store.delete(key: string): Promise<void>
@@ -104,15 +109,19 @@ format：数、钱、日期写给人看，按 RUCGo 的写法（金额 ¥4.30、
 
 ## rucgo/ui（界面组件，源码 /sdk/ui.ts）
 
-- Page({ actions, children, onRefresh, ...props }: PageProps): RucElement  // 一页
+- Page({ actions, children, onRefresh, footer, ...props }: PageProps): RucElement  // 一页
 - Section({ empty, onMove, children, ...props }: SectionProps): RucElement | null  // 分组卡片，里面放 Row、Field、Toggle 等
 - Row(props: RowProps): RucElement  // 列表里的一行
-- Field(props: FieldProps): RucElement  // 一项输入，点开编辑
-- Chips({ options, ...props }: ChipsProps): RucElement  // 一排单选的小标签，常用来切换列表
+- Field(props: FieldProps): RucElement  // 表单里的一项，放在 Section 里，名字在左
+- Choice({ options, ...props }: ChoiceProps): RucElement  // 从几项里选一项：一项一行，选中的一行右边打勾
+- Segmented({ options, ...props }: SegmentedProps): RucElement  // 分段控件：同一样东西的几种看法之间切换（「借阅中 / 历史」「日 / 周 / 月」），放在页面 上方
+- Chips({ options, ...props }: ChipsProps): RucElement  // 一排筛选标签：按条件筛下面那一个列表，可单选或多选（multiple）
 - Button({ children, ...props }: ButtonProps): RucElement
 - Loaded<T>({ value, children }: { value: Resource<T>; children: (data: T) => Child; }): RucElement  // resource 取来的数据：加载中显示转圈，出错显示原因和「重试」，有数据就交给 children
 - Canvas({ height, label, children }: { height: number; label?: string | undefined; children?: Child | ((size: CanvasSize) => Child); }): RucElement  // 画布
 - List<T>({ items, children, more, flex }: ListProps<T>): RucElement  // 清单：放得下几行列几行，放不下时最后一行换成 more(n)
+- Search(props: SearchProps): RucElement | null  // 搜索框
+- Tabs(props: TabsProps): RucElement | null  // 底部标签栏：应用有几个并列的功能（「借阅 / 检索 / 收藏」）时，各占一格，切换时换掉 上面那一页
 - Loading(props: {}): RucElement | null  // 进度未知的等待：一个转圈，等得久（300 毫秒以上）才出来
 - Toggle(props: { label: string; value: boolean; onChange: (v: boolean) => void; }): RucElement | null
 - Slider(props: { label: string; value: number; min?: number | undefined; max?: number | undefined; step?: number | undefined; unit?: string | undefined; onChange: (v:…
@@ -123,7 +132,9 @@ format：数、钱、日期写给人看，按 RUCGo 的写法（金额 ¥4.30、
 - Ring(props: { value?: number | undefined; max?: number | undefined; tone?: Tone | undefined; segments?: { value: number; tone?: Tone | undefined; }[] | undefined; …  // 环：从正上方顺时针
 - Badge(props: { text: string; tone?: 'secondary' | 'positive' | 'warning' | 'accent' | undefined; }): RucElement | null
 - Message(props: { kind?: 'empty' | 'error' | 'info' | undefined; text: string; detail?: string | undefined; icon?: IconName | undefined; actionLabel?: string | undefin…
-- Menu(props: { items: { label: string; icon?: IconName | undefined; destructive?: boolean | undefined; onPress: Press; }[]; }): RucElement | null
+- Menu(props: { items: MenuItem[]; }): RucElement | null  // 「⋯」按钮，点开一列短操作
+- IconButton(props: { icon: IconName; label: string; onPress: Press; }): RucElement | null  // 图标按钮：放在行里、卡片里的小圆钮
+- LoadMore(props: { hasMore: boolean; busy?: boolean | undefined; label?: string | undefined; onPress: Press; }): RucElement | null  // 列表下面的「加载更多」：分页取的结果（搜索结果）还有下一页时显示
 - AskRemi(props: { prompt: string; label?: string | undefined; context?: unknown; }): RucElement | null
 - Stack(props: { dir?: 'row' | 'column' | undefined; gap?: Gap | undefined; pad?: Gap | undefined; align?: 'start' | 'center' | 'end' | 'stretch' | 'baseline' | undef…
 - Grid(props: { columns: number; gap?: Gap | undefined; children?: Child; }): RucElement | null

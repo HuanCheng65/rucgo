@@ -50,8 +50,8 @@ export default function Home() {
         )}
       </Loaded>
       <Section title="提醒">
-        <Field label="低于此值时提醒（kWh）" type="number" value={settings.below}
-          onChange={(v) => (settings.below = v)} />
+        <Field label="低于此值时提醒" type="number" unit="kWh" value={settings.below}
+          onChange={(v) => { if (v != null) settings.below = v; }} />
       </Section>
     </Page>
   );

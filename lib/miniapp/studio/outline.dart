@@ -5,7 +5,7 @@ library;
 
 import 'dart:convert';
 
-import '../pages.dart' show stackedPages;
+import '../pages.dart' show overlayNodes, stackedPages;
 import '../tree.dart';
 
 /// 渲染器认得的组件（render.dart、pages.dart、tile_view.dart）。别的名字会画成「不认识的组件」。
@@ -14,11 +14,15 @@ const miniComponents = {
   'Checklist', 'Chart', 'Badge', 'Message', 'Menu', 'AskRemi', 'Empty', 'Loading', //
   'Stack', 'Grid', 'Box', 'Text', 'Icon', 'Image', 'Spacer', 'Scroll', 'Gesture', 'VList', 'Group', //
   'Tile', 'Line', 'List', 'Ring', 'Canvas', //
-  'Rect', 'Circle', 'Segment', 'Path', 'Label', 'Picture',
+  'Rect', 'Circle', 'Segment', 'Path', 'Label', 'Picture', //
+  'Sheet', 'Dialog', 'Toast', 'Tabs', 'Search', 'Choice', 'Segmented', 'IconButton', 'LoadMore',
 };
 
+/// 可以直接装着一个 Page 的：页面栈、上一页（压下一页）、标签栏（当前那一格）、面板。
+const _pageParents = {'Pages', 'Page', 'Tabs', 'Sheet'};
+
 /// 大纲里每个节点写哪几个属性（按顺序找第一个有的当标题，其余写成 key=value）。
-const _titleKeys = ['title', 'label', 'text', 'value', 'prompt', 'name'];
+const _titleKeys = ['title', 'label', 'text', 'message', 'value', 'prompt', 'name'];
 const _skip = {'key', 'children'};
 const _maxLines = 300;
 
@@ -33,17 +37,30 @@ String miniOutline(MiniNode root, {bool ids = false}) =>
   final stacked = stackedPages(root);
   return (
     page: stacked.lastOrNull ?? home,
-    path: [for (final p in [home, ...stacked]) p.str('title') ?? p.type],
+    path: [for (final p in [home, ...stacked]) _title(p)],
   );
+}
+
+/// 一页的标题。标签栏取当前那一格的页，面板取里面那个页。
+String _title(MiniNode n) {
+  if (n.str('title') case final t?) return t;
+  final inner = n.children.where((c) => c.type == 'Page').firstOrNull;
+  if (n.type != 'Page' && inner != null) return _title(inner);
+  return n.type;
 }
 
 /// 调试用的大纲：只列正在看的那一页（压在下面的页不列），能操作的节点带编号。
 String miniPageOutline(MiniNode root) {
   final (:page, :path) = currentPage(root);
-  return '页面：${path.map((t) => '「$t」').join(' › ')}\n${_outline([page], ids: true, nested: false)}';
+  final overlays = overlayNodes(root);
+  return [
+    '页面：${path.map((t) => '「$t」').join(' › ')}',
+    _outline([page], ids: true, nested: false),
+    if (overlays.isNotEmpty) '浮在页面上：\n${_outline(overlays, ids: true)}',
+  ].join('\n');
 }
 
-/// [nested] 为假时不往下列套着的 Page（那是压在上面的下一页）。
+/// [nested] 为假时不往下列 Page 里套着的 Page（那是压在上面的下一页）。
 String _outline(List<MiniNode> tops, {required bool ids, bool nested = true}) {
   final lines = <String>[];
   var cut = 0;
@@ -76,7 +93,7 @@ String _outline(List<MiniNode> tops, {required bool ids, bool nested = true}) {
       return;
     }
     for (final c in n.children) {
-      if (!nested && c.type == 'Page') continue;
+      if (!nested && c.type == 'Page' && n.type == 'Page') continue;
       walk(c, depth + 1);
     }
   }
@@ -124,8 +141,8 @@ List<String> miniTreeProblems(MiniNode root) {
     if (!miniComponents.contains(n.type)) {
       out.add('不认识的组件 ${n.type}，可用的组件见 /sdk/ui.ts');
     }
-    if (n.type == 'Page' && parent != null && parent.type != 'Page' && parent.type != 'Pages') {
-      out.add('Page 只能在最外层（或直接套在 Page 里当下一页），现在套在 ${parent.type} 里');
+    if (n.type == 'Page' && parent != null && !_pageParents.contains(parent.type)) {
+      out.add('Page 只能在最外层（或直接套在 Page、Tabs 里），现在套在 ${parent.type} 里');
     }
     for (final c in n.children) {
       walk(c, n);

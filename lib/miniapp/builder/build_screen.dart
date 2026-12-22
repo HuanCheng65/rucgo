@@ -251,12 +251,15 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
                     ),
                     Expanded(
                       child: Center(
-                        child: _Tabs(
-                          preview: _previewTab,
-                          onChanged: _tab,
-                          // 预览上看不到的事：模型在问、预览换了新的。
-                          chatDot: _previewTab && asked != null,
-                          previewDot: !_previewTab && job.previewSerial > _seenPreview && job.previewBundle != null,
+                        // 预览上看不到的事：模型在问、预览换了新的。
+                        child: RucSegmented(
+                          labels: const ['对话', '预览'],
+                          selected: _previewTab ? 1 : 0,
+                          onChanged: (i) => _tab(i == 1),
+                          dots: [
+                            _previewTab && asked != null,
+                            !_previewTab && job.previewSerial > _seenPreview && job.previewBundle != null,
+                          ],
                         ),
                       ),
                     ),
@@ -555,72 +558,6 @@ class _SmallToggle extends StatelessWidget {
             child: Icon(icon, size: 16, color: on ? c.surface : c.textSecondary),
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// 顶栏中间「对话」「预览」两段。[chatDot]、[previewDot]：那一边有没看到的新东西。
-class _Tabs extends StatelessWidget {
-  const _Tabs({required this.preview, required this.onChanged, this.chatDot = false, this.previewDot = false});
-
-  final bool preview;
-  final ValueChanged<bool> onChanged;
-  final bool chatDot;
-  final bool previewDot;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final t = context.type;
-    Widget segment(bool isPreview, String label, bool dot) {
-      final on = preview == isPreview;
-      return Semantics(
-        selected: on,
-        button: true,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () {
-            if (!on) unawaited(HapticFeedback.selectionClick());
-            onChanged(isPreview);
-          },
-          child: AnimatedContainer(
-            duration: Motion.of(context, Motion.press),
-            height: 36,
-            padding: const EdgeInsets.symmetric(horizontal: Gap.l),
-            decoration: ShapeDecoration(color: on ? c.textPrimary : Colors.transparent, shape: const StadiumBorder()),
-            alignment: Alignment.center,
-            // 红点挂在字的右上角、不占位置，字才居中。
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Text(label, style: t.button.copyWith(color: on ? c.surface : c.textPrimary)),
-                Positioned(
-                  top: 0,
-                  right: -(6 + Gap.xs),
-                  child: AnimatedOpacity(
-                    opacity: dot ? 1 : 0,
-                    duration: Motion.of(context, Motion.press),
-                    child: Container(
-                      width: 6,
-                      height: 6,
-                      decoration: BoxDecoration(color: c.brand, shape: BoxShape.circle),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: ShapeDecoration(color: c.surface, shape: const StadiumBorder()),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [segment(false, '对话', chatDot), segment(true, '预览', previewDot)],
       ),
     );
   }

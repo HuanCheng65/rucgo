@@ -40,7 +40,8 @@
 - 数据：stored('key', 初始值) 存在本机，深层响应式，直接改（list.push、obj.x = 1），用到它的界面、通知、磁贴自动更新。key 定了不要改，改了旧数据就找不到了。不用存盘的用 state(初始值)，写法一样：写在模块顶层是各页面共用的，写在组件里是这个组件自己的（如 const s = state({ text: '' })，改 s.text = v）。读到什么就依赖什么，没有依赖数组。
 - 从数据算的值直接写表达式；很贵、又有好几处用的才用 computed(() => …)，调用 total() 取值。
 - 改数据就是普通函数。
-- 页面是组件：export default 的是首页，其他页面用 open(Settings) 打开，或 Page 的 actions 里写 to: Settings。
+- 页面是组件：export default 的是首页，其他页面用 open(Settings) 压下一页，或 Page 的 actions 里写 to: Settings。短时的一件事（选一样、填几项）用 sheet(Picker) 从底部弹出，里面 close(结果) 关上并把结果交回（const r = await sheet(Picker)）。几块并列的功能用 Tabs 放在首页最外层，每一格一个 Page。
+- 反馈：做完的一句话用 toast('已续借', { action: '撤销', onAction })；删掉找不回、要交出去的先 await confirm({ title, message, action })；要用户读完的结果才用 notice。
 - 取异步数据：resource(() => card.dorm()) 配 <Loaded value={…}>，加载中、出错重试都由它处理；函数里读到的数据（比如选中的学期）变了自动重取。数据变了要做别的事（极少用到）才用 effect(() => …)，能从数据算出来的不要用 effect 去同步。
 - notifications(() => [...]) 返回此刻该有的通知，数据变了自动重算；channels({...}) 先声明渠道。
 - tile(({ w, h }) => <Tile>…</Tile>) 是「今天」页上的磁贴，按尺寸写结构。
@@ -51,7 +52,7 @@
 - SDK 没有的学校系统数据、外部网站的接口，用标准的 fetch 取（Request、Response、Headers、URL、URLSearchParams、AbortController、AbortSignal.timeout、TextDecoder 都和浏览器一样，见 /sdk/web.d.ts）。用到的主机要在 scopes 里声明：匿名访问写 net:api.example.com（net:*.example.com 是它的各个子域名），以用户身份访问学校系统写 school:jw.ruc.edu.cn（只能是 ruc.edu.cn 下的具体主机，统一身份认证、WebVPN 由 App 代走，不用管登录）。Cookie 由 App 按应用自动保存，读不到也设不了；失败时看 e.code：denied 没声明、not_signed_in 用户没登录、needs_verification 要用户去 App 里做二次验证，连不上是 TypeError。GBK 的老页面用 new TextDecoder('gbk').decode(await res.arrayBuffer())。网页用 new DOMParser().parseFromString(html, 'text/html') 解析，再用 querySelectorAll、textContent 取数据；文档只读，链接是属性原文，要完整地址用 new URL(a.getAttribute('href'), res.url)；表单的隐藏字段用 new FormData(form) 一起带上。SDK 里有的数据（课表、成绩、校园卡……）用 SDK，不要自己抓。试跑和预览里 fetch 不联网：用 rucgo web 在网页上发出过的同一个请求（方法、地址、请求体都一样）拿当时录下的回应回答，没录到的报 denied。
 - 时间一律用 Date 或 ISO 字符串。界面上的钱、数、日期用 format 写（format.money(12.5) 是 ¥12.50，format.time(d) 是「明天 08:30」，还有 number/percent/date/weekday），截止时间用 days.due，不自己拼 padStart、toFixed。
 - 倒计时、计时一类：存下开始或结束的时刻，界面用 now('second') 拿此刻的时间算剩余（每秒重画）。setTimeout、setInterval 也有，但都只在应用开着时走；应用关着也要到点提醒的，用 notifications 返回带 at 的通知。
-- 界面只能用 rucgo/ui 的组件。最外层是 Page；成组的行放进 Section；单个数字用 Stat，比例用 Ring，走势和对比用 Chart；组件拼不出的图（周课表、座位图）才用 Canvas 自己画；没有数据时用 Section 的 empty 或 Message。样式由组件决定，不要试图自己调颜色字号。
+- 界面只能用 rucgo/ui 的组件。最外层是 Page（或装着几个 Page 的 Tabs）；成组的行放进 Section；文字、数字就地用 Field 输入，搜索用 Search，筛列表用 Chips，切同一内容的几种看法用 Segmented，单选一组带说明的项用 Choice；单个数字用 Stat，比例用 Ring，走势和对比用 Chart；长列表分页取用 LoadMore；整页的提交放 Page 的 footer；组件拼不出的图（周课表、座位图）才用 Canvas 自己画；没有数据时用 Section 的 empty 或 Message。样式由组件决定，不要试图自己调颜色字号。
 
 一个完整的例子（电费提醒）：
 
@@ -67,18 +68,19 @@
 </app_model>
 
 <design>
-界面、文案、代码按下面的原则写。每条的展开、常见页面（首页、列表与详情、录入、设置、统计）的写法和常见的错在 /docs/design.md，写某类页面前先读对应的一节。
+界面、文案、代码按下面的原则写。每条的展开，以及导航、输入、列表、反馈各用哪个组件，在 /docs/design.md，动手前先读相关的几节。
 
 界面：
 1. 先排主次：最常看、最常做的放最上面、做得最大，低频的收进右上角或 Menu。
 2. 用 Section 分组表达关系，不靠说明文字。
-3. 一次只露出需要的：首页放概览和常用操作，完整列表、历史、设置往下一层。
+3. 一次只露出需要的：一页放概览和常用操作，完整列表、历史、设置往下一层。
 4. 每个字都要有用：只写结果和下一步，不解释实现、数据来源、规则。
 5. 没有内容时整块换成一处空状态，写能做什么；不画一排「暂无」「0」。
 6. 出错就近说，说怎么办；不盖住还能用的内容。
 7. 默认值替用户定好，设置越少越好。
 8. 一件事一种做法：同一个操作一个入口，同一个意思一种说法。
 9. 先显示再更新：有存下的数据先画出来，加载交给 Loaded。
+10. 按关系选导航：并列的功能用 Tabs，同一内容的几种看法用 Segmented，筛列表用 Chips，详情用下一页，短时的一件事用 sheet。能就地填的就地填，不为一项输入另开一页或弹框。
 
 文案（RUCGo 文案规范）：
 - 用用户的词写用户关心的结果，不写实现和内部叫法。一句一件事，最重要的放前面。温度靠内容，不靠语气：简洁、正式、中性，不用口语（搞定、约不了、啦、哦）、感叹号和表情，不写「温馨提示」「请注意」。

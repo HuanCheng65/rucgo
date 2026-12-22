@@ -82,7 +82,26 @@ Future<bool> showRucConfirm(
   required String dismiss,
   bool destructive = false,
 }) async =>
-    await _push<bool>(
+    await Navigator.of(context, rootNavigator: true).push(rucConfirmRoute(
+      context,
+      title: title,
+      body: body,
+      confirm: confirm,
+      dismiss: dismiss,
+      destructive: destructive,
+    )) ==
+    true;
+
+/// [showRucConfirm] 压的那条路由。要自己拿着路由（照状态收起）的用它；压在根导航上。
+Route<bool> rucConfirmRoute(
+  BuildContext context, {
+  String? title,
+  required String body,
+  required String confirm,
+  required String dismiss,
+  bool destructive = false,
+}) =>
+    _route<bool>(
       context,
       barrierDismissible: true,
       builder: (dialog) => _RucDialog(
@@ -103,8 +122,7 @@ Future<bool> showRucConfirm(
           ),
         ],
       ),
-    ) ==
-    true;
+    );
 
 /// 只是告知结果的提示框，一个整宽黑键关上。
 Future<void> showRucNotice(
@@ -113,11 +131,27 @@ Future<void> showRucNotice(
   String? body,
   required String close,
 }) =>
-    showRucDialog<void>(
+    Navigator.of(context, rootNavigator: true).push(rucNoticeRoute(context, title: title, body: body, close: close));
+
+/// [showRucNotice] 压的那条路由，用法同 [rucConfirmRoute]。
+Route<void> rucNoticeRoute(
+  BuildContext context, {
+  String? title,
+  String? body,
+  required String close,
+}) =>
+    _route<void>(
       context,
-      title: title,
-      body: body,
-      actions: [RucDialogAction(close, null)],
+      barrierDismissible: true,
+      builder: (dialog) => _RucDialog(
+        title: title,
+        body: body,
+        scrollable: false,
+        vertical: true,
+        actions: [
+          _DialogButton(label: close, kind: _Kind.primary, onPressed: () => Navigator.of(dialog).pop()),
+        ],
+      ),
     );
 
 /// 对话框按钮的三种样子：黑底白字；浅灰底、正文色的字；浅灰底、人大红的字。
@@ -127,16 +161,22 @@ Future<T?> _push<T>(
   BuildContext context, {
   required bool barrierDismissible,
   required WidgetBuilder builder,
-}) {
-  final navigator = Navigator.of(context, rootNavigator: true);
-  return navigator.push(_RucDialogRoute<T>(
-    context: context,
-    themes: InheritedTheme.capture(from: context, to: navigator.context),
-    barrierDismissible: barrierDismissible,
-    barrierColor: context.colors.scrim,
-    builder: builder,
-  ));
-}
+}) =>
+    Navigator.of(context, rootNavigator: true)
+        .push(_route<T>(context, barrierDismissible: barrierDismissible, builder: builder));
+
+_RucDialogRoute<T> _route<T>(
+  BuildContext context, {
+  required bool barrierDismissible,
+  required WidgetBuilder builder,
+}) =>
+    _RucDialogRoute<T>(
+      context: context,
+      themes: InheritedTheme.capture(from: context, to: Navigator.of(context, rootNavigator: true).context),
+      barrierDismissible: barrierDismissible,
+      barrierColor: context.colors.scrim,
+      builder: builder,
+    );
 
 class _RucDialog extends StatelessWidget {
   const _RucDialog({

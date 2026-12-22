@@ -36,29 +36,49 @@ Future<T?> showRucSheet<T>({
   bool enableDrag = true,
   ValueListenable<bool>? locked,
 }) =>
-    showModalBottomSheet<T>(
+    Navigator.of(context).push(rucSheetRoute<T>(
       context: context,
-      // 高度由 [_FloatingSheet] 自己封顶在 90%，不用 Material 的 9/16。
-      isScrollControlled: true,
+      builder: builder,
       isDismissible: isDismissible,
       enableDrag: enableDrag,
-      showDragHandle: false,
-      backgroundColor: Colors.transparent,
-      elevation: 0,
-      barrierColor: context.colors.scrim,
-      sheetAnimationStyle: Motion.reduced(context)
-          ? AnimationStyle.noAnimation
-          : const AnimationStyle(
-              duration: Motion.page,
-              reverseDuration: Motion.exit,
-              curve: Motion.pageCurve,
-            ),
-      builder: (sheet) => _FloatingSheet(
-        handle: enableDrag,
-        locked: locked ?? const _Unlocked(),
-        child: builder(sheet),
-      ),
-    );
+      locked: locked,
+    ));
+
+/// [showRucSheet] 压的那条路由。要自己拿着路由（照状态收起面板）的用它。
+ModalBottomSheetRoute<T> rucSheetRoute<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  bool isDismissible = true,
+  bool enableDrag = true,
+  ValueListenable<bool>? locked,
+}) {
+  final localizations = MaterialLocalizations.of(context);
+  return ModalBottomSheetRoute<T>(
+    capturedThemes: InheritedTheme.capture(from: context, to: Navigator.of(context).context),
+    // 高度由 [_FloatingSheet] 自己封顶在 90%，不用 Material 的 9/16。
+    isScrollControlled: true,
+    isDismissible: isDismissible,
+    enableDrag: enableDrag,
+    showDragHandle: false,
+    backgroundColor: Colors.transparent,
+    elevation: 0,
+    barrierLabel: localizations.scrimLabel,
+    barrierOnTapHint: localizations.scrimOnTapHint(localizations.bottomSheetLabel),
+    modalBarrierColor: context.colors.scrim,
+    sheetAnimationStyle: Motion.reduced(context)
+        ? AnimationStyle.noAnimation
+        : const AnimationStyle(
+            duration: Motion.page,
+            reverseDuration: Motion.exit,
+            curve: Motion.pageCurve,
+          ),
+    builder: (sheet) => _FloatingSheet(
+      handle: enableDrag,
+      locked: locked ?? const _Unlocked(),
+      child: builder(sheet),
+    ),
+  );
+}
 
 /// 面板最高占屏高多少。
 const _maxHeightFactor = 0.9;

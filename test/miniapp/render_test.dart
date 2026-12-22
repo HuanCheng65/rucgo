@@ -45,7 +45,7 @@ void main() {
   for (final brightness in Brightness.values) {
     testWidgets('组件目录（${brightness.name}）', (tester) async {
       await tester.runAsync(_fonts);
-      tester.view.physicalSize = const Size(390 * 2, 3000 * 2);
+      tester.view.physicalSize = const Size(390 * 2, 4200 * 2);
       tester.view.devicePixelRatio = 2;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(MaterialApp(
@@ -63,6 +63,9 @@ void main() {
       await _settle(tester);
       expect(find.text('东门菜鸟驿站'), findsWidgets);
       expect(find.textContaining('不认识'), findsNothing);
+      expect(find.text('可续借'), findsOneWidget);
+      expect(find.text('提交'), findsOneWidget);
+      expect(find.text('没认出取件码'), findsOneWidget);
       await _shot(tester, 'catalog-${brightness.name}');
 
       // 点了会回到 JS 再画回来。
@@ -79,6 +82,64 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
   }
+
+  testWidgets('标签栏、面板、确认框、提示：接在页面栈上，用户的操作交回应用', (tester) async {
+    await tester.runAsync(_fonts);
+    tester.view.physicalSize = const Size(390 * 2, 844 * 2);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    const bundle = r'''
+var s = rucgo.state({ tab: 'a', picked: '', answer: '' });
+function Picker() {
+  return h('Page', { title: '选一本' }, h('Section', null, h('Row', { title: '红楼梦', onPress: function () { rucgo.close('红楼梦'); } })));
+}
+globalThis.App = function () {
+  return h('Tabs', { value: s.tab, onChange: function (v) { s.tab = v; },
+      items: [{ value: 'a', label: '检索', icon: 'search' }, { value: 'b', label: '我的', icon: 'person' }] },
+    s.tab === 'a'
+      ? h('Page', { title: '检索' },
+          h('Section', null, h('Row', { title: '选了 ' + s.picked }), h('Row', { title: '答了 ' + s.answer })),
+          h('Button', { onPress: function () { rucgo.sheet(Picker).then(function (r) { s.picked = r; rucgo.toast('已选 ' + r, '撤销', function () { s.picked = ''; }); }); } }, '挑一本'),
+          h('Button', { onPress: function () { rucgo.dialog({ message: '清掉选的书', confirm: '清掉', cancel: '取消' }).then(function (y) { s.answer = String(y); }); } }, '清掉'))
+      : h('Page', { title: '我的' }, h('Section', null, h('Row', { title: '借阅记录' }))));
+};
+''';
+    await tester.pumpWidget(MaterialApp(
+      theme: rucTheme(Brightness.light),
+      home: MiniAppView(
+        runtime: File('assets/miniapp/runtime.js').readAsStringSync(),
+        bundle: bundle,
+        capabilities: (name, args) async => null,
+      ),
+    ));
+    await _settle(tester);
+    expect(find.text('检索'), findsWidgets);
+
+    await tester.tap(find.text('挑一本'));
+    await _settle(tester);
+    expect(find.text('选一本'), findsOneWidget);
+    await tester.tap(find.text('红楼梦'));
+    await _settle(tester);
+    expect(find.text('选一本'), findsNothing);
+    expect(find.text('选了 红楼梦'), findsOneWidget);
+    expect(find.text('已选 红楼梦'), findsOneWidget);
+    await tester.tap(find.text('撤销'));
+    await _settle(tester);
+    expect(find.text('选了 红楼梦'), findsNothing);
+
+    await tester.tap(find.text('清掉').first);
+    await _settle(tester);
+    expect(find.text('清掉选的书'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await _settle(tester);
+    expect(find.text('清掉选的书'), findsNothing);
+    expect(find.text('答了 false'), findsOneWidget);
+
+    await tester.tap(find.text('我的').first);
+    await _settle(tester);
+    expect(find.text('借阅记录'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('应用出错：显示报错，可以复制，给了 onFix 有「修复」', (tester) async {
     await tester.runAsync(_fonts);

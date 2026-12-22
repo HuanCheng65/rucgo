@@ -19,16 +19,18 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../design/components.dart';
 import '../design/dialogs.dart';
+import '../design/floating.dart';
 import '../design/menu.dart';
 import '../design/motion.dart';
 import '../design/motion_kit.dart';
 import '../design/page.dart';
 import '../design/sheet.dart';
 import '../design/tokens.dart';
-import '../ui/settings/settings_widgets.dart' show RucSwitch;
+import '../ui/settings/settings_widgets.dart' show RucSwitch, SettingsChoiceTile;
 import 'gestures.dart';
 import 'animated_children.dart';
 import 'canvas.dart';
@@ -86,43 +88,105 @@ class MiniRenderer {
   /// 不画在这一页里。
   static const _blocks = {'Stack', 'Grid', 'Box', 'Text', 'Image', 'Button', 'Ring', 'Canvas', 'AskRemi'};
 
-  Widget page(MiniNode root, {List<Widget> extra = const []}) {
+  Widget page(MiniNode root, {List<Widget> extra = const [], double bottom = 0}) {
     // 运行时的根是页面栈：这里只画首页，压上去的页见 [MiniPages]。
     if (root.type == 'Pages') {
       return root.children.isEmpty ? const SizedBox.shrink() : page(root.children.first, extra: extra);
+    }
+    // 最外层的标签栏：当前那一格的页，底部浮着标签栏。
+    if (root.type == 'Tabs') return _MiniTabs(n: root, r: this, extra: extra);
+    // 面板单独截图时（调试工具）：照面板的样子画在空页上。
+    if (root.type == 'Sheet') {
+      return Builder(
+        builder: (context) => SafeArea(
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: Padding(
+              padding: const EdgeInsets.all(floatGap),
+              child: Material(
+                color: context.colors.surface,
+                shape: rucShape(Radii.sheet),
+                clipBehavior: Clip.antiAlias,
+                child: sheet(root),
+              ),
+            ),
+          ),
+        ),
+      );
     }
     if (root.type != 'Page') return Scaffold(body: SafeArea(child: build(root)));
     final actions = (root.props['actions'] as List<Object?>?) ?? const [];
     refreshing.value = root.flag('refreshing');
     final refresh = root.handler('onRefresh');
-    return RucPage(
-      title: root.str('title') ?? '',
-      controller: controller,
-      onRefresh: refresh == null ? null : () => _refresh(refresh),
-      actions: [
-        for (final a in actions.cast<Map<String, Object?>>())
-          RucBarAction(
-            icon: miniIcon(a['icon'] as String?) ?? Icons.more_horiz,
-            tooltip: a['label'] as String? ?? '',
-            onPressed: switch (a['onPress']) {
-              {r'$h': final int id} => () => send(id),
-              _ => null,
-            },
-          ),
-        ...extra,
-      ],
-      slivers: [
-        // 长列表各自是一段 sliver；其余连着的放进一列，增删、显隐都有过渡（见 MiniAnimatedColumn）。
-        for (final (i, run) in _runs(root.children).indexed)
-          if (run.single?.type == 'VList')
-            _virtual(run.single!)
-          else
-            SliverToBoxAdapter(
-              key: ValueKey('run$i'),
-              child: MiniAnimatedColumn(items: run.nodes, build: (c, _, _) => _pageChild(c)),
+    // 行的长按菜单打开时，同一页上其余各项变淡。
+    return RucMenuFocus(
+      child: RucPage(
+        bottomBar: _footer(root),
+        title: root.str('title') ?? '',
+        controller: controller,
+        onRefresh: refresh == null ? null : () => _refresh(refresh),
+        actions: [
+          for (final a in actions.cast<Map<String, Object?>>())
+            RucBarAction(
+              icon: miniIcon(a['icon'] as String?) ?? Icons.more_horiz,
+              tooltip: a['label'] as String? ?? '',
+              onPressed: switch (a['onPress']) {
+                {r'$h': final int id} => () => send(id),
+                _ => null,
+              },
             ),
-        SliverToBoxAdapter(child: SizedBox(height: Gap.xxl + bottomInset)),
-      ],
+          ...extra,
+        ],
+        slivers: [
+          // 长列表各自是一段 sliver；其余连着的放进一列，增删、显隐都有过渡（见 MiniAnimatedColumn）。
+          for (final (i, run) in _runs(root.children).indexed)
+            if (run.single?.type == 'VList')
+              _virtual(run.single!)
+            else
+              SliverToBoxAdapter(
+                key: ValueKey('run$i'),
+                child: MiniAnimatedColumn(items: run.nodes, build: (c, _, _) => _pageChild(c)),
+              ),
+          SliverToBoxAdapter(child: SizedBox(height: Gap.xxl + bottomInset + bottom)),
+        ],
+      ),
+    );
+  }
+
+  /// 页面底部固定的主按钮（Page 的 footer）。
+  Widget? _footer(MiniNode page) {
+    final f = page.props['footer'];
+    if (f is! Map) return null;
+    final id = switch (f['onPress']) {
+      {r'$h': final int id} => id,
+      _ => null,
+    };
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, Gap.l),
+      child: RucButton(
+        label: f['label'] as String? ?? '',
+        primary: true,
+        busy: f['busy'] == true,
+        onPressed: f['disabled'] == true || id == null ? null : () => send(id),
+      ),
+    );
+  }
+
+  /// 从底部弹出的面板（open 时给了 sheet）：里面那个 Page 的标题是面板标题，孩子照分组卡片
+  /// 那样排，footer 是面板底部的主按钮。
+  Widget sheet(MiniNode node) {
+    final page = node.type == 'Page' ? node : node.children.where((c) => c.type == 'Page').firstOrNull;
+    if (page == null) return const SizedBox.shrink();
+    final f = _footer(page);
+    return RucMenuFocus(
+      child: RucSheetFrame(
+        title: page.str('title'),
+        action: f,
+        children: [
+          for (final c in page.children)
+            if (c.type != 'Page' && c.type != 'Empty') _pageChild(c),
+        ],
+      ),
     );
   }
 
@@ -259,7 +323,8 @@ TextStyle miniRole(RucTypography t, String? role) => switch (role) {
       _ => t.body,
     };
 
-/// 应用能用的图标。名字照 Material Symbols，只开放这一组，免得各应用风格散掉。
+/// 应用能用的图标：Material Symbols 里常用的一组（描边样式），名字统一成小驼峰。只开放这一组，
+/// 风格才一致；要加就在这里和 sdk/ui.ts 的 IconName 一起加。
 const _icons = <String, IconData>{
   'add': Icons.add,
   'remove': Icons.remove,
@@ -272,35 +337,151 @@ const _icons = <String, IconData>{
   'more': Icons.more_horiz,
   'search': Icons.search,
   'filter': Icons.tune,
+  'sort': Icons.sort,
   'settings': Icons.settings_outlined,
   'refresh': Icons.refresh,
+  'sync': Icons.sync,
+  'undo': Icons.undo,
+  'redo': Icons.redo,
   'paste': Icons.content_paste,
   'chevronRight': Icons.chevron_right,
+  'chevronLeft': Icons.chevron_left,
+  'chevronDown': Icons.expand_more,
+  'chevronUp': Icons.expand_less,
+  'arrowUp': Icons.arrow_upward,
+  'arrowDown': Icons.arrow_downward,
+  'arrowForward': Icons.arrow_forward,
+  'openInNew': Icons.open_in_new,
+  'download': Icons.download,
+  'upload': Icons.upload,
+  'send': Icons.send_outlined,
+  'login': Icons.login,
+  'logout': Icons.logout,
+  'home': Icons.home_outlined,
+  'list': Icons.list,
+  'grid': Icons.grid_view,
+  'dashboard': Icons.dashboard_outlined,
+  'inbox': Icons.inbox_outlined,
+  'history': Icons.history,
+  'bookmark': Icons.bookmark_border,
+  'favorite': Icons.favorite_border,
+  'star': Icons.star_outline,
+  'flag': Icons.outlined_flag,
+  'tag': Icons.sell_outlined,
+  'pin': Icons.push_pin_outlined,
+  'lock': Icons.lock_outline,
+  'unlock': Icons.lock_open,
+  'key': Icons.key_outlined,
+  'visibility': Icons.visibility_outlined,
+  'visibilityOff': Icons.visibility_off_outlined,
+  'info': Icons.info_outline,
+  'help': Icons.help_outline,
+  'warning': Icons.warning_amber,
+  'error': Icons.error_outline,
+  'block': Icons.block,
+  'done': Icons.check_circle_outline,
+  'task': Icons.task_alt,
+  'checklist': Icons.checklist,
+  'pending': Icons.pending_outlined,
   'calendar': Icons.calendar_today_outlined,
+  'today': Icons.today_outlined,
+  'event': Icons.event,
   'clock': Icons.schedule,
   'alarm': Icons.alarm,
+  'timer': Icons.timer_outlined,
+  'hourglass': Icons.hourglass_empty,
+  'repeat': Icons.repeat,
   'notifications': Icons.notifications_none,
+  'notificationsOff': Icons.notifications_off_outlined,
+  'campaign': Icons.campaign_outlined,
   'place': Icons.place_outlined,
+  'map': Icons.map_outlined,
+  'navigation': Icons.navigation_outlined,
   'directions': Icons.directions_walk,
-  'package': Icons.inventory_2_outlined,
-  'locker': Icons.grid_view,
-  'sms': Icons.sms_outlined,
-  'book': Icons.menu_book_outlined,
-  'school': Icons.school_outlined,
-  'grade': Icons.grade_outlined,
-  'card': Icons.credit_card,
+  'run': Icons.directions_run,
+  'bike': Icons.pedal_bike,
+  'bus': Icons.directions_bus_outlined,
+  'car': Icons.directions_car_outlined,
+  'train': Icons.train_outlined,
+  'flight': Icons.flight,
+  'parking': Icons.local_parking,
+  'building': Icons.apartment,
+  'room': Icons.meeting_room_outlined,
+  'store': Icons.storefront_outlined,
+  'restaurant': Icons.restaurant,
+  'coffee': Icons.local_cafe_outlined,
+  'shopping': Icons.shopping_bag_outlined,
+  'cart': Icons.shopping_cart_outlined,
+  'laundry': Icons.local_laundry_service_outlined,
+  'shower': Icons.shower_outlined,
+  'hospital': Icons.local_hospital_outlined,
+  'medical': Icons.medical_services_outlined,
+  'health': Icons.health_and_safety_outlined,
+  'fitness': Icons.fitness_center,
+  'sports': Icons.sports_basketball_outlined,
+  'sleep': Icons.bedtime_outlined,
+  'sun': Icons.wb_sunny_outlined,
+  'moon': Icons.dark_mode_outlined,
+  'cloud': Icons.cloud_outlined,
+  'umbrella': Icons.umbrella_outlined,
+  'thermometer': Icons.thermostat,
   'bolt': Icons.bolt,
   'water': Icons.water_drop_outlined,
-  'restaurant': Icons.restaurant,
-  'room': Icons.meeting_room_outlined,
-  'sports': Icons.sports_basketball_outlined,
+  'eco': Icons.eco_outlined,
+  'pets': Icons.pets,
+  'package': Icons.inventory_2_outlined,
+  'locker': Icons.grid_view_outlined,
+  'card': Icons.credit_card,
+  'wallet': Icons.account_balance_wallet_outlined,
+  'payments': Icons.payments_outlined,
+  'receipt': Icons.receipt_long_outlined,
+  'gift': Icons.card_giftcard,
+  'trendingUp': Icons.trending_up,
+  'trendingDown': Icons.trending_down,
+  'chart': Icons.bar_chart,
+  'pie': Icons.pie_chart_outline,
+  'timeline': Icons.timeline,
+  'book': Icons.menu_book_outlined,
+  'library': Icons.local_library_outlined,
+  'school': Icons.school_outlined,
+  'grade': Icons.grade_outlined,
+  'assignment': Icons.assignment_outlined,
+  'quiz': Icons.quiz_outlined,
+  'science': Icons.science_outlined,
+  'computer': Icons.computer,
+  'article': Icons.article_outlined,
+  'newspaper': Icons.newspaper,
+  'description': Icons.description_outlined,
+  'folder': Icons.folder_outlined,
+  'attach': Icons.attach_file,
+  'link': Icons.link,
+  'print': Icons.print_outlined,
+  'qrCode': Icons.qr_code,
+  'scan': Icons.qr_code_scanner,
+  'image': Icons.image_outlined,
+  'camera': Icons.photo_camera_outlined,
+  'video': Icons.videocam_outlined,
+  'music': Icons.music_note,
+  'mic': Icons.mic_none,
+  'volume': Icons.volume_up_outlined,
+  'play': Icons.play_arrow,
+  'pause': Icons.pause,
+  'stop': Icons.stop,
+  'skipNext': Icons.skip_next,
+  'sms': Icons.sms_outlined,
+  'chat': Icons.chat_bubble_outline,
+  'mail': Icons.mail_outline,
+  'phone': Icons.phone_outlined,
+  'wifi': Icons.wifi,
   'person': Icons.person_outline,
   'group': Icons.group_outlined,
-  'link': Icons.link,
-  'info': Icons.info_outline,
-  'warning': Icons.warning_amber,
-  'done': Icons.check_circle_outline,
-  'star': Icons.star_outline,
+  'id': Icons.badge_outlined,
+  'celebration': Icons.celebration_outlined,
+  'trophy': Icons.emoji_events_outlined,
+  'lightbulb': Icons.lightbulb_outline,
+  'palette': Icons.palette_outlined,
+  'translate': Icons.translate,
+  'language': Icons.language,
   'sparkle': Icons.auto_awesome_outlined,
 };
 
@@ -337,33 +518,43 @@ class _NodeView extends StatelessWidget {
         // 给了 selected（真或假）就是可选的一行：行尾一个勾选圈，同 Checklist。
         final selectable = n.props.containsKey('selected');
         final selected = n.flag('selected');
+        final status = n.str('status');
+        final statusTag = status == null ? null : RucStatusTag(label: status, tone: miniColor(c, n.str('statusTone')));
         Widget row = RucListRow(
           title: n.str('title') ?? miniText(n),
           meta: n.str('meta'),
           badge: n.str('badge'),
           marked: n.flag('marked'),
-          trailing: !selectable
+          trailing: !selectable && statusTag == null
               ? valueText
               : Row(
                   mainAxisSize: MainAxisSize.min,
                   spacing: Gap.m,
                   children: [
+                    ?statusTag,
                     ?valueText,
-                    RucSwitcher(
-                      fast: true,
-                      child: Icon(
-                        selected ? Icons.check_circle : Icons.radio_button_unchecked,
-                        key: ValueKey(selected),
-                        size: 22,
-                        color: selected ? c.textPrimary : c.textTertiary,
+                    if (selectable)
+                      RucSwitcher(
+                        fast: true,
+                        child: Icon(
+                          selected ? Icons.check_circle : Icons.radio_button_unchecked,
+                          key: ValueKey(selected),
+                          size: 22,
+                          color: selected ? c.textPrimary : c.textTertiary,
+                        ),
                       ),
-                    ),
                   ],
                 ),
           onTap: r.tap(n),
         );
-        if (r.tap(n, 'onLongPress') case final VoidCallback long) {
-          row = GestureDetector(onLongPress: long, child: row);
+        final menu = _menuItems(n.props['menu'], r);
+        if (menu.isNotEmpty) {
+          final inner = row;
+          row = RucLongPressMenu(
+            groups: () => menu,
+            semanticLabel: n.str('title') ?? '更多',
+            builder: (context, open) => GestureDetector(onLongPress: open, child: inner),
+          );
         }
         final swipe = MiniSwipeAction.of(n);
         if (swipe.isNotEmpty) row = MiniSwipeRow(actions: swipe, onAction: (id) => r.send(id), child: row);
@@ -377,7 +568,40 @@ class _NodeView extends StatelessWidget {
               : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: r.children(n)),
         );
       case 'Field':
-        return _Field(n, r);
+        return switch (n.str('type')) {
+          'text' || 'number' => _InputField(n, r),
+          _ => _Field(n, r),
+        };
+      case 'Search':
+        return _Search(n, r);
+      case 'Choice':
+        return _Choice(n, r);
+      case 'Segmented':
+        final options = _options(n.props['options']);
+        final onChange = r.change<Object?>(n);
+        return Padding(
+          padding: EdgeInsets.symmetric(horizontal: _side(context), vertical: Gap.s),
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: RucSegmented(
+              labels: [for (final o in options) o.$2],
+              selected: options.indexWhere((o) => o.$1 == n.props['value']),
+              onChanged: (i) => onChange?.call(options[i].$1),
+              onSurface: _At.of(context) != _Place.page,
+            ),
+          ),
+        );
+      case 'IconButton':
+        return _IconButton(n, r);
+      case 'LoadMore':
+        return RucLoadMore(
+          hasMore: n.flag('hasMore'),
+          busy: n.flag('busy'),
+          label: n.str('label') ?? '加载更多',
+          onLoadMore: r.tap(n) ?? () {},
+          buttonPadding: EdgeInsets.fromLTRB(_side(context), Gap.l, _side(context), 0),
+          children: const [],
+        );
       case 'Stat':
         return _Stat(n);
       case 'Button':
@@ -840,6 +1064,21 @@ class _Chips extends StatelessWidget {
   Widget build(BuildContext context) {
     final onChange = r.change<Object?>(n);
     final value = n.props['value'];
+    final multiple = n.flag('multiple');
+    final picked = multiple ? [...?(value as List<Object?>?)] : const <Object?>[];
+    void toggle(Object? v) {
+      if (onChange == null) return;
+      if (!multiple) return onChange(v);
+      onChange(
+        picked.contains(v)
+            ? [
+                for (final x in picked)
+                  if (x != v) x,
+              ]
+            : [...picked, v],
+      );
+    }
+
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       padding: EdgeInsets.symmetric(horizontal: _side(context), vertical: Gap.xs),
@@ -849,8 +1088,9 @@ class _Chips extends StatelessWidget {
           for (final (v, label) in _options(n.props['options']))
             RucChip(
               label: label,
-              selected: v == value,
-              onPressed: onChange == null ? () {} : () => onChange(v),
+              selected: multiple ? picked.contains(v) : v == value,
+              muted: _At.of(context) != _Place.page,
+              onPressed: () => toggle(v),
             ),
         ],
       ),
@@ -1224,25 +1464,356 @@ class _Menu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final items = ((n.props['items'] as List<Object?>?) ?? const []).cast<Map<String, Object?>>();
-    RucMenuItem item(Map<String, Object?> m) => RucMenuItem(
-          icon: miniIcon(m['icon'] as String?),
-          label: m['label'] as String? ?? '',
-          destructive: m['destructive'] == true,
-          onTap: switch (m['onPress']) {
-            {r'$h': final int id} => () => r.send(id),
-            _ => null,
-          },
-        );
-    final normal = [for (final m in items) if (m['destructive'] != true) item(m)];
-    final destructive = [for (final m in items) if (m['destructive'] == true) item(m)];
     return RucMenu(
-      groups: [if (normal.isNotEmpty) normal, if (destructive.isNotEmpty) destructive],
+      groups: _menuItems(n.props['items'], r),
       semanticLabel: n.str('label') ?? '更多',
       triggerBuilder: (context, toggle) => IconButton(
         icon: Icon(miniIcon(n.str('icon')) ?? Icons.more_horiz, color: context.colors.textSecondary),
         onPressed: toggle,
       ),
+    );
+  }
+}
+
+/// 菜单的几项（Menu 的 items、Row 的 menu）：删除这类单独成最后一组。
+List<List<RucMenuItem>> _menuItems(Object? list, MiniRenderer r) {
+  final items = ((list as List<Object?>?) ?? const []).whereType<Map<Object?, Object?>>().toList();
+  RucMenuItem item(Map<Object?, Object?> m) => RucMenuItem(
+    icon: miniIcon(m['icon'] as String?),
+    label: m['label'] as String? ?? '',
+    destructive: m['destructive'] == true,
+    onTap: switch (m['onPress']) {
+      {r'$h': final int id} => () => r.send(id),
+      _ => null,
+    },
+  );
+  final normal = [
+    for (final m in items)
+      if (m['destructive'] != true) item(m),
+  ];
+  final destructive = [
+    for (final m in items)
+      if (m['destructive'] == true) item(m),
+  ];
+  return [if (normal.isNotEmpty) normal, if (destructive.isNotEmpty) destructive];
+}
+
+/// 输入框里的字与应用交回的值对齐：用户正在输入时不拿应用的值盖掉（光标会跳），失去焦点
+/// 或应用改成别的值（清空、填建议）时跟上。
+mixin _SyncedText<T extends StatefulWidget> on State<T> {
+  late final controller = TextEditingController(text: shownValue);
+  late final focus = FocusNode();
+
+  /// 应用此刻的值，写成输入框里的字。
+  String get shownValue;
+
+  /// 最近一次交给应用的字。
+  String? _sent;
+
+  void sent(String text) => _sent = text;
+
+  @override
+  void didUpdateWidget(covariant T old) {
+    super.didUpdateWidget(old);
+    final v = shownValue;
+    if (v == controller.text) return;
+    // 应用交回的正是用户刚输的：不动。用户在输入、应用只是还没跟上：也不动。
+    if (focus.hasFocus && (_sent == null || v == _sent)) return;
+    controller.value = TextEditingValue(
+      text: v,
+      selection: TextSelection.collapsed(offset: v.length),
+    );
+  }
+
+  @override
+  void dispose() {
+    controller.dispose();
+    focus.dispose();
+    super.dispose();
+  }
+}
+
+/// 表单里文字、数字那一项：名字在左、就在行里输入；多行的名字在上、输入框在下。每改一个字
+/// 交一次 onChange；数字交数，空着交 null。
+class _InputField extends StatefulWidget {
+  const _InputField(this.n, this.r);
+
+  final MiniNode n;
+  final MiniRenderer r;
+
+  @override
+  State<_InputField> createState() => _InputFieldState();
+}
+
+class _InputFieldState extends State<_InputField> with _SyncedText<_InputField> {
+  MiniNode get n => widget.n;
+  bool get _number => n.str('type') == 'number';
+
+  @override
+  String get shownValue => switch (n.props['value']) {
+    null => '',
+    final num v when v == v.roundToDouble() && v.abs() < 1e15 => '${v.toInt()}',
+    final Object v => '$v',
+  };
+
+  void _changed(String text) {
+    sent(text);
+    final onChange = widget.r.change<Object?>(n);
+    if (onChange == null) return;
+    onChange(_number ? num.tryParse(text.trim()) : text);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    final lines = (n.number('lines') ?? 1).toInt().clamp(1, 12);
+    final unit = n.str('unit');
+    final error = n.str('error');
+    final onSubmit = widget.r.change<Object?>(n, 'onSubmit');
+    final input = RucTextField.inline(
+      controller: controller,
+      focusNode: focus,
+      hint: n.str('placeholder'),
+      enabled: n.handler('onChange') != null || onSubmit != null,
+      minLines: lines,
+      maxLines: lines > 1 ? lines * 2 : 1,
+      keyboardType: _number
+          ? const TextInputType.numberWithOptions(decimal: true, signed: true)
+          : lines > 1
+          ? TextInputType.multiline
+          : null,
+      textInputAction: lines > 1 ? TextInputAction.newline : TextInputAction.done,
+      padding: const EdgeInsets.symmetric(vertical: Gap.m),
+      onChanged: _changed,
+      onSubmitted: onSubmit == null
+          ? null
+          : (text) {
+              onSubmit(text);
+              // 应用不管这一项的值（只收提交）：交出去就清空，好填下一条。
+              if (!n.props.containsKey('value')) controller.clear();
+            },
+    );
+    final label = Text(n.str('label') ?? '', style: t.rowTitle);
+    final body = lines > 1
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: Gap.m),
+                child: label,
+              ),
+              input,
+            ],
+          )
+        : ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 52),
+            child: Row(
+              children: [
+                ConstrainedBox(constraints: const BoxConstraints(minWidth: 84, maxWidth: 140), child: label),
+                const SizedBox(width: Gap.m),
+                Expanded(child: input),
+                if (unit != null) ...[
+                  const SizedBox(width: Gap.s),
+                  Text(unit, style: t.body.copyWith(color: c.textSecondary)),
+                ],
+              ],
+            ),
+          );
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: _side(context) == 0 ? 0 : Gap.l),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          body,
+          RucExpand(
+            open: error != null,
+            builder: (_) => Padding(
+              padding: const EdgeInsets.only(bottom: Gap.m),
+              child: Text(error ?? '', style: t.rowMeta.copyWith(color: c.warning)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 搜索框（RucSearchField）。按「搜索」交 onSubmit，清除键交 onSubmit('')；onChange 每个字都交。
+class _Search extends StatefulWidget {
+  const _Search(this.n, this.r);
+
+  final MiniNode n;
+  final MiniRenderer r;
+
+  @override
+  State<_Search> createState() => _SearchState();
+}
+
+class _SearchState extends State<_Search> with _SyncedText<_Search> {
+  @override
+  String get shownValue => widget.n.str('value') ?? '';
+
+  @override
+  Widget build(BuildContext context) {
+    final n = widget.n;
+    final onSubmit = widget.r.change<Object?>(n, 'onSubmit');
+    final onChange = widget.r.change<Object?>(n);
+    final place = _At.of(context);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        _side(context),
+        place == _Place.page ? Gap.s : Gap.xs,
+        _side(context),
+        place == _Place.page ? Gap.s : Gap.xs,
+      ),
+      child: Focus(
+        focusNode: focus,
+        child: RucSearchField(
+          controller: controller,
+          hint: n.str('placeholder') ?? '搜索',
+          busy: n.flag('busy'),
+          onPage: place == _Place.page,
+          onChanged: (text) {
+            sent(text);
+            onChange?.call(text);
+          },
+          onSubmitted: (text) {
+            sent(text);
+            onSubmit?.call(text);
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// 从几项里选一项（SettingsChoiceTile）：选中的一行右边打勾。
+class _Choice extends StatelessWidget {
+  const _Choice(this.n, this.r);
+
+  final MiniNode n;
+  final MiniRenderer r;
+
+  @override
+  Widget build(BuildContext context) {
+    final onChange = r.change<Object?>(n);
+    final value = n.props['value'];
+    final list = ((n.props['options'] as List<Object?>?) ?? const []).whereType<Map<Object?, Object?>>();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final o in list)
+          SettingsChoiceTile(
+            title: o['label'] as String? ?? '${o['value']}',
+            subtitle: o['detail'] as String?,
+            selected: o['value'] == value,
+            onTap: onChange == null ? null : () => onChange(o['value']),
+          ),
+      ],
+    );
+  }
+}
+
+/// 放在行里、卡片里的小圆钮。
+class _IconButton extends StatelessWidget {
+  const _IconButton(this.n, this.r);
+
+  final MiniNode n;
+  final MiniRenderer r;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final onTap = r.tap(n);
+    return Tooltip(
+      message: n.str('label') ?? '',
+      child: RucPressScale(
+        scale: 0.92,
+        child: Material(
+          color: _At.of(context) == _Place.page ? c.surface : c.surfaceMuted,
+          shape: const CircleBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: SizedBox.square(
+              dimension: 40,
+              child: Icon(miniIcon(n.str('icon')) ?? Icons.circle_outlined, size: 20, color: c.textPrimary),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 应用最外层的标签栏（Tabs）：上面是当前那一格的页，底部浮着和 App 底栏同一种玻璃的标签栏。
+class _MiniTabs extends StatelessWidget {
+  const _MiniTabs({required this.n, required this.r, required this.extra});
+
+  final MiniNode n;
+  final MiniRenderer r;
+  final List<Widget> extra;
+
+  static const barHeight = 62.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final media = MediaQuery.of(context);
+    final items = ((n.props['items'] as List<Object?>?) ?? const []).whereType<Map<Object?, Object?>>().toList();
+    final value = n.props['value'];
+    final onChange = r.change<Object?>(n);
+    final current = n.children.where((k) => k.type == 'Page').firstOrNull;
+    final bottom = media.padding.bottom + floatGap;
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: current == null
+              ? const SizedBox.shrink()
+              : r.page(current, extra: extra, bottom: barHeight + floatGap),
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: bottom + barHeight + Gap.xxl,
+          child: const IgnorePointer(child: RucBottomFade()),
+        ),
+        Positioned(
+          left: floatInset,
+          right: floatInset,
+          bottom: bottom,
+          height: barHeight,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: maxSheetWidth),
+              child: GlassTabBar.bottom(
+                quality: floatingGlassQuality,
+                settings: floatingGlassSettings(context),
+                selectedIndex: math.max(0, items.indexWhere((i) => i['value'] == value)),
+                onTabSelected: (i) => onChange?.call(items[i]['value']),
+                horizontalPadding: 0,
+                verticalPadding: 0,
+                barHeight: barHeight,
+                iconSize: 23,
+                labelFontSize: 11.5,
+                selectedIconColor: c.textPrimary,
+                unselectedIconColor: c.textSecondary,
+                selectedLabelColor: c.textPrimary,
+                unselectedLabelColor: c.textSecondary,
+                tabs: [
+                  for (final i in items)
+                    GlassTab(
+                      icon: Icon(miniIcon(i['icon'] as String?) ?? Icons.circle_outlined),
+                      label: i['label'] as String? ?? '',
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

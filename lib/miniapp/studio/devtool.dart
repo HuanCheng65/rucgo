@@ -248,7 +248,10 @@ class MiniDevtool {
   Future<DevReply> _set(MiniAppHost host, List<String> args) async {
     if (args.length < 2) throw const _Usage('用法：rucgo set <编号> <值>，如 rucgo set 7 "明天交" 或 rucgo set 9 true');
     final node = _node(host, args[0]);
-    final handler = node.handler('onChange') ?? (throw _Usage('#${node.id}（${node.type}）没有 onChange，不能设值'));
+    // 搜索框只在提交时才告诉应用：没有 onChange 就当作输入后提交。
+    final handler = node.handler('onChange') ??
+        node.handler('onSubmit') ??
+        (throw _Usage('#${node.id}（${node.type}）没有 onChange，不能设值'));
     final value = inputValue(node, args.sublist(1).join(' '));
     return _act(host, '把 #${node.id} 设成了 ${jsonEncode(value)}。', () => host.event(handler, value));
   }
@@ -260,7 +263,7 @@ class MiniDevtool {
     if (stacked.isEmpty) throw const _Usage('已经在首页，没有可以退的页');
     if (root.type == 'Pages') {
       final handler = root.handler('onBack') ?? (throw const _Usage('页面栈没有 onBack，用户也退不回去'));
-      return _act(host, '退回了上一页。', () => host.event(handler, root.children.length - 1));
+      return _act(host, '退回了上一页。', () => host.event(handler, stacked.length));
     }
     final page = stacked.last;
     final handler = page.handler('onBack') ??
@@ -430,11 +433,12 @@ Object? inputValue(MiniNode node, String raw) {
             null => (null, ''),
           },
       ];
-  Object? pick(List<(Object?, String)> list) {
+  Object? pick(List<(Object?, String)> list, [String? want]) {
+    want ??= raw;
     for (final (v, label) in list) {
-      if ('$v' == raw || label == raw) return v;
+      if ('$v' == want || label == want) return v;
     }
-    throw _Usage('#${node.id} 的选项里没有 $raw，可选：${list.map((o) => o.$2).join('、')}');
+    throw _Usage('#${node.id} 的选项里没有 $want，可选：${list.map((o) => o.$2).join('、')}');
   }
 
   num number() => num.tryParse(raw) ?? (throw _Usage('#${node.id}（${node.type}）要一个数字，不是 $raw'));
@@ -448,8 +452,18 @@ Object? inputValue(MiniNode node, String raw) {
       };
     case 'Slider':
       return number();
-    case 'Chips':
+    case 'Chips' when node.flag('multiple'):
+      final List<Object?> wanted;
+      try {
+        wanted = jsonDecode(raw) as List<Object?>;
+      } on Object {
+        throw _Usage('多选的值是选中那些项的 JSON 数组，如 rucgo set ${node.id} \'["a","b"]\'');
+      }
+      return [for (final v in wanted) pick(options(node.props['options']), '$v')];
+    case 'Chips' || 'Segmented' || 'Choice':
       return pick(options(node.props['options']));
+    case 'Tabs':
+      return pick(options(node.props['items']));
     case 'Checklist':
       try {
         return jsonDecode(raw) as List<Object?>;
@@ -458,7 +472,7 @@ Object? inputValue(MiniNode node, String raw) {
       }
     case 'Field':
       return switch (node.str('type') ?? 'text') {
-        'number' => number(),
+        'number' => raw.trim().isEmpty ? null : number(),
         'select' => pick(options(node.props['options'])),
         _ => raw,
       };

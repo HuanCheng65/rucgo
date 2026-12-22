@@ -1,9 +1,31 @@
 // 组件目录 v1 的演示：每个组件用一次，数据照取快递的例子。手写成 JSX 编译后的样子。
 function App() {
-  var s = rucgo.state({ filter: 'todo', quiet: true, remind: '21:00', mates: 4, score: 88, done: ['c4'], taken: false, count: 0 });
+  var s = rucgo.state({ filter: 'todo', quiet: true, remind: '21:00', mates: 4, score: 88, done: ['c4'], taken: false, count: 0,
+    view: 'now', note: '', fee: 12.5, place: 'east', tags: ['cn'] });
 
-  return h('Page', { title: '组件目录', actions: [{ icon: 'edit', label: '修改', onPress: function () {} }] },
+  return h('Page', { title: '组件目录', actions: [{ icon: 'edit', label: '修改', onPress: function () {} }],
+      footer: { label: '提交', onPress: function () {} } },
+    h('Search', { placeholder: '书名、作者', onSubmit: function () {} }),
+    h('Segmented', { options: [{ value: 'now', label: '借阅中' }, { value: 'past', label: '历史' }],
+      value: s.view, onChange: function (v) { s.view = v; } }),
     h(Stat, null),
+    h('Chips', { multiple: true, options: [{ value: 'cn', label: '中文' }, { value: 'new', label: '新书' }],
+      value: s.tags, onChange: function (v) { s.tags = v; } }),
+    h('Section', { title: '借阅' },
+      h('Row', { title: '红楼梦', meta: '12月30日到期', status: '可续借', statusTone: 'positive',
+        menu: [{ label: '续借', icon: 'refresh', onPress: function () {} }] }),
+      h('Row', { title: '算法导论', meta: '已逾期 2 天', status: '逾期', statusTone: 'warning' }),
+      h('LoadMore', { hasMore: true, onPress: function () {} })),
+    h('Section', { title: '登记' },
+      h('Field', { label: '备注', type: 'text', placeholder: '选填', value: s.note, onChange: function (v) { s.note = v; } }),
+      h('Field', { label: '金额', type: 'number', unit: '元', value: s.fee, onChange: function (v) { s.fee = v; } }),
+      h('Field', { label: '说明', type: 'text', lines: 3, placeholder: '粘贴一段短信', error: '没认出取件码', onSubmit: function () {} })),
+    h('Section', { title: '取件点' },
+      h('Choice', { options: [{ value: 'east', label: '东门菜鸟驿站', detail: '营业至 21:00' }, { value: 'west', label: '西门快递柜' }],
+        value: s.place, onChange: function (v) { s.place = v; } })),
+    h('Stack', { dir: 'row', gap: 's' },
+      h('IconButton', { icon: 'share', label: '分享', onPress: function () {} }),
+      h('IconButton', { icon: 'more', label: '更多', onPress: function () {} })),
     h('Chips', { options: [{ value: 'todo', label: '待取' }, { value: 'done', label: '已取' }, { value: 'all', label: '全部' }],
       value: s.filter, onChange: function (v) { s.filter = v; } }),
     h('Section', { title: '待取', more: function () {} },
