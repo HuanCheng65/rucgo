@@ -58,6 +58,7 @@ Object? _itemKey(ViewItem item) => switch (item) {
       ActionResultItem(:final card) => card.result,
       ConfirmItem(:final card) => card.confirm,
       DeclarationItem(:final card) => card.declaration,
+      MailDraftItem(:final card) => card.draft,
       _ => null,
     };
 
@@ -72,6 +73,7 @@ Object? _cardKey(AssistantCard card) => switch (card) {
       ActionResultCard(:final result) => result,
       TaskConfirmCard(:final confirm) => confirm,
       DeclarationCard(:final declaration) => declaration,
+      MailDraftCard(:final draft) => draft,
       CoursesCard() || GradesCard() || BalanceCard() || LocationOffCard() || AppBuildCard() => null,
     };
 
@@ -188,6 +190,7 @@ ReplyTurn? restoreReply(
         final ActionResultCard c => ActionResultItem(c),
         final HallFillCard c => FillingItem(c),
         final TaskConfirmCard c => ConfirmItem(c),
+        final MailDraftCard c => MailDraftItem(c),
         _ => null,
       };
 

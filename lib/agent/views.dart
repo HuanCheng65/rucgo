@@ -17,6 +17,7 @@
 library;
 
 import 'dart:convert';
+import '../mail/mail_client.dart' show MailSummary;
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -90,6 +91,7 @@ sealed class ViewItem {
       'balance' => BalanceItem(j['cents'] as int),
       'power' => PowerItem(dorm: s('dorm'), kwh: (j['kwh'] as num).toDouble()),
       'notice' => NoticeItem(Notice.fromRecord(j)),
+      'mail' => MailItem(MailSummary.fromJson(j)),
       'page' => PageItem(CampusPage.fromJson(j)),
       'figure' => switch (image(s('file'))) {
           final Uint8List bytes => FigureItem(
@@ -359,6 +361,30 @@ class PageItem extends ViewItem {
 
   @override
   Map<String, Object?> toJson() => {'type': 'page', ...page.toJson()};
+}
+
+/// 邮箱里的一封邮件，点了打开它。
+class MailItem extends ViewItem {
+  const MailItem(this.mail);
+
+  final MailSummary mail;
+
+  @override
+  Map<String, Object?> toJson() => {'type': 'mail', ...mail.toJson()};
+}
+
+/// 一封起草中的邮件：编辑、发送。
+class MailDraftItem extends ViewItem {
+  const MailDraftItem(this.card);
+
+  final MailDraftCard card;
+
+  @override
+  bool get acts => true;
+
+  /// 能按：不在这里记，见 [ViewItem.toJson]。
+  @override
+  Map<String, Object?>? toJson() => null;
 }
 
 /// 助手看过的一张图（`img_`），可以用 `<figure>` 放进回答。[bytes] 是原图，宽高是原图的。
@@ -961,6 +987,7 @@ Object _identity(ViewItem item) => switch (item) {
       TaskItem(:final card) => card.handle,
       ActionResultItem(:final card) => card.result,
       ConfirmItem(:final card) => card.confirm,
+      MailDraftItem(:final card) => card.draft,
       _ => item,
     };
 
@@ -1024,7 +1051,7 @@ AnswerLayout layoutAnswer(
         ];
         for (final id in tag.refs) {
           final item = lookup(id);
-          if (item is NoticeItem || item is PageItem) {
+          if (item is NoticeItem || item is PageItem || item is MailItem) {
             // 网页与通知是来源：列进来源，不排成入口。
             sources.add(id);
           } else if (item != null && pageOf(item) != null) {

@@ -58,6 +58,7 @@ import '../miniapp/builder/build_screen.dart';
 import 'live_updates.dart';
 import '../miniapp/background.dart';
 import '../miniapp/tiles.dart';
+import '../state/assistant_prefill.dart';
 import '../state/capabilities.dart';
 import '../state/shell_tabs.dart';
 import 'news/news_feed_page.dart';
@@ -511,6 +512,9 @@ class _AppShellState extends ConsumerState<AppShell>
     final l10n = L10n.of(context);
     final c = context.colors;
     final media = MediaQuery.of(context);
+    ref.listen(assistantPrefillProvider, (_, text) {
+      if (text != null) _openAssistant();
+    });
     final tabs = ['today', ...ref.watch(shellTabsProvider), 'services'];
     final pages = [...tabs, _remi];
     // 底栏上拿掉了当前这一格（在设置里改的）：回到今天。

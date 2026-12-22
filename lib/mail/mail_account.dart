@@ -1,0 +1,186 @@
+/// 用户接进来的邮箱：地址、授权码、服务器，以及允许 Remi 查看的范围。
+library;
+
+import 'package:flutter/foundation.dart';
+
+/// 哪一家的邮箱。决定默认名称、图标、服务器地址与去哪里取授权码。
+enum MailKind {
+  /// 学校邮箱，网易企业邮箱托管。
+  ruc(domain: 'ruc.edu.cn', imapHost: 'imaphz.qiye.163.com', smtpHost: 'smtphz.qiye.163.com', console: 'https://mail.ruc.edu.cn'),
+  qq(domain: 'qq.com', imapHost: 'imap.qq.com', smtpHost: 'smtp.qq.com', console: 'https://mail.qq.com'),
+  netease163(domain: '163.com', imapHost: 'imap.163.com', smtpHost: 'smtp.163.com', console: 'https://mail.163.com'),
+
+  /// 其他：地址与服务器都由用户填。
+  other;
+
+  const MailKind({this.domain, this.imapHost, this.smtpHost, this.console});
+
+  /// 地址 @ 后面的部分，用户只填前半段；其他邮箱为空。
+  final String? domain;
+  final String? imapHost;
+  final String? smtpHost;
+
+  /// 网页版地址，在里面生成授权码。
+  final String? console;
+}
+
+/// 允许 Remi 往前看多久的邮件。
+enum MailRange {
+  month,
+  quarter,
+  year,
+  all;
+
+  /// 最早看到哪一天；不限为空。
+  DateTime? since(DateTime now) => switch (this) {
+        month => DateTime(now.year, now.month - 1, now.day),
+        quarter => DateTime(now.year, now.month - 3, now.day),
+        year => DateTime(now.year - 1, now.month, now.day),
+        all => null,
+      };
+}
+
+/// 邮箱里的一个文件夹。[path] 是服务器上的完整路径，[name] 是显示名。
+@immutable
+class MailFolder {
+  const MailFolder({required this.path, required this.name});
+
+  factory MailFolder.fromJson(Map<String, dynamic> json) =>
+      MailFolder(path: json['path'] as String, name: json['name'] as String);
+
+  static const inbox = MailFolder(path: 'INBOX', name: 'INBOX');
+
+  final String path;
+  final String name;
+
+  bool get isInbox => path.toUpperCase() == 'INBOX';
+
+  Map<String, Object?> toJson() => {'path': path, 'name': name};
+
+  @override
+  bool operator ==(Object other) => other is MailFolder && other.path == path;
+
+  @override
+  int get hashCode => path.hashCode;
+}
+
+/// 一个邮件地址，[name] 是显示名，没有为空字符串。
+@immutable
+class MailPerson {
+  const MailPerson(this.address, [this.name = '']);
+
+  factory MailPerson.fromJson(Map<String, dynamic> json) =>
+      MailPerson(json['address'] as String, json['name'] as String? ?? '');
+
+  final String address;
+  final String name;
+
+  /// 界面上叫什么：有名字写名字，没有写地址。
+  String get label => name.isEmpty ? address : name;
+
+  /// 是不是同一个人：只比地址，不分大小写。
+  bool same(String other) => address.toLowerCase() == other.trim().toLowerCase();
+
+  Map<String, Object?> toJson() => {'address': address, if (name.isNotEmpty) 'name': name};
+
+  @override
+  bool operator ==(Object other) => other is MailPerson && same(other.address);
+
+  @override
+  int get hashCode => address.toLowerCase().hashCode;
+
+  @override
+  String toString() => name.isEmpty ? address : '$name <$address>';
+}
+
+/// 用户的一个邮箱。授权码是凭据，整份只放进安全存储。
+@immutable
+class MailAccount {
+  const MailAccount({
+    required this.id,
+    required this.kind,
+    required this.address,
+    required this.code,
+    required this.imapHost,
+    required this.smtpHost,
+    this.name = '',
+    this.folders = const [MailFolder.inbox],
+    this.range = MailRange.quarter,
+    this.blocked = const [],
+    this.expired = false,
+  });
+
+  factory MailAccount.fromJson(Map<String, dynamic> json) => MailAccount(
+        id: json['id'] as String,
+        kind: MailKind.values.byName(json['kind'] as String),
+        address: json['address'] as String,
+        code: json['code'] as String,
+        imapHost: json['imap'] as String,
+        smtpHost: json['smtp'] as String,
+        name: json['name'] as String? ?? '',
+        folders: [for (final f in json['folders'] as List) MailFolder.fromJson(f as Map<String, dynamic>)],
+        range: MailRange.values.byName(json['range'] as String),
+        blocked: [for (final p in json['blocked'] as List) MailPerson.fromJson(p as Map<String, dynamic>)],
+        expired: json['expired'] as bool? ?? false,
+      );
+
+  final String id;
+  final MailKind kind;
+  final String address;
+
+  /// 客户端授权码（有的邮箱叫应用专用密码）。
+  final String code;
+  final String imapHost;
+  final String smtpHost;
+
+  /// 用户起的名称，没起为空：界面按 [kind] 给默认名。
+  final String name;
+
+  /// Remi 能查看的文件夹。
+  final List<MailFolder> folders;
+  final MailRange range;
+
+  /// Remi 不查看的发件人。
+  final List<MailPerson> blocked;
+
+  /// 服务器上次拒绝了授权码：要用户更新，更新前不再连接。
+  final bool expired;
+
+  bool blocks(MailPerson sender) => blocked.any((p) => p.same(sender.address));
+
+  MailAccount copyWith({
+    String? code,
+    String? name,
+    List<MailFolder>? folders,
+    MailRange? range,
+    List<MailPerson>? blocked,
+    bool? expired,
+  }) =>
+      MailAccount(
+        id: id,
+        kind: kind,
+        address: address,
+        code: code ?? this.code,
+        imapHost: imapHost,
+        smtpHost: smtpHost,
+        name: name ?? this.name,
+        folders: folders ?? this.folders,
+        range: range ?? this.range,
+        blocked: blocked ?? this.blocked,
+        expired: expired ?? this.expired,
+      );
+
+  Map<String, Object?> toJson() => {
+        'id': id,
+        'kind': kind.name,
+        'address': address,
+        'code': code,
+        'imap': imapHost,
+        'smtp': smtpHost,
+        if (name.isNotEmpty) 'name': name,
+        'folders': [for (final f in folders) f.toJson()],
+        'range': range.name,
+        'blocked': [for (final p in blocked) p.toJson()],
+        if (expired) 'expired': true,
+      };
+}

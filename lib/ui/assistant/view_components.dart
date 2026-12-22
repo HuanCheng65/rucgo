@@ -16,6 +16,8 @@ import '../../design/components.dart';
 import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../mail/mail_draft_card.dart';
+import '../mail/mail_page.dart';
 import '../booking/room_timeline.dart' show clockText;
 import '../card/card_format.dart';
 import '../format.dart';
@@ -76,6 +78,7 @@ class ViewComponent extends StatelessWidget {
         RepairFillItem(:final card) => RepairFillView(card),
         TaskItem(:final card) => TaskCardView(card),
         ConfirmItem(:final card) => TaskConfirmView(card),
+        MailDraftItem(:final card) => MailDraftView(card),
         final FigureItem figure => FigureView(item: figure, title: part.items.length == 1 ? part.title : null),
         final PlaceItem place when part.items.length == 1 => PlaceView(item: place),
         final RouteItem route => RouteView(item: route),
@@ -126,6 +129,7 @@ class ViewComponent extends StatelessWidget {
         GradeItem(:final term) => term,
         NoticeItem() => l10n.assistantCardNotices,
         PageItem() => l10n.assistantCardSearchResults,
+        MailItem() => l10n.mailTitle,
         PlaceItem() => l10n.assistantCardPlaces,
         ReservationItem() || BookedItem() || SpaceItem() => l10n.assistantCardBooking,
         ActivityItem() => l10n.assistantCardActivities,
@@ -219,6 +223,7 @@ class ItemRow extends ConsumerWidget {
           onTap: () => openNotice(context, notice),
         ),
       PageItem(:final page) => _PageRow(page: page),
+      MailItem(:final mail) => MailRow(mail: mail),
       final PlaceItem place => PlaceRow(item: place),
       MatterItem(:final matter) => _Row(title: matter.name, meta: matter.departments.join(l10n.listSeparator)),
       ApplicationItem(:final application) =>
@@ -233,6 +238,7 @@ class ItemRow extends ConsumerWidget {
       RepairFillItem() ||
       TaskItem() ||
       ConfirmItem() ||
+      MailDraftItem() ||
       RouteItem() ||
       WeatherItem() ||
       FigureItem() =>

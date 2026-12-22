@@ -6,6 +6,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
+import '../mail/mail_desk.dart';
 import '../net/http_client.dart';
 import '../systems/finance/finance_repository.dart';
 import '../systems/booking/booking.dart';
@@ -21,6 +22,7 @@ import 'chat.dart';
 import 'code_mode.dart';
 import 'chat_store.dart';
 import 'hall_filling.dart';
+import 'mail_draft.dart';
 import 'memory.dart';
 import 'places/amap.dart';
 import 'places/campus_places.dart';
@@ -126,6 +128,8 @@ class ToolContext {
     this.locator,
     this.builds,
     this.workspace,
+    this.mail,
+    this.drafts,
     AmapClient Function(String key)? amapClient,
   })  : _amapClient = amapClient ?? AmapClient.new,
         fillings = fillings ?? HallFillings(),
@@ -185,6 +189,12 @@ class ToolContext {
   /// 这段对话的工作区（/work、/skills、/apps），文件工具在里面干活，太长的工具结果存在
   /// 这里。为空时文件工具用不了，长结果照旧截断。
   final ChatWorkspace? workspace;
+
+  /// 用户接进来的邮箱，按设置里允许的范围取。没接邮箱、在自动任务里时为空。
+  final MailDesk? mail;
+
+  /// 本次对话里起草的邮件。
+  final MailDrafts? drafts;
 
   /// 开始做应用（build_app）。只有前台的主对话有。
   final AppBuildStarter? builds;

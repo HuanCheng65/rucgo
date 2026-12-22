@@ -10,6 +10,7 @@ import '../l10n/l10n.dart';
 import '../systems/hall/hall.dart' show HallFormMatter;
 import 'actions.dart';
 import 'hall_filling.dart';
+import 'mail_draft.dart';
 import 'repair_filling.dart';
 import 'results.dart';
 import 'tasks/task_application.dart';
@@ -100,6 +101,9 @@ List<CardSnapshot> _snapshot(AssistantCard card, String tool) {
         RepairFillState.filling || RepairFillState.submitting => [confirm('', filling.form.name, const [])],
       },
     TaskCard(:final handle) => [done(handle.task.name, const [], ActionKind.taskCreate, undone: handle.deleted)],
+    MailDraftCard(:final draft, :final version) => [
+        (record: MailRecord(MailDraftData.of(draft, version: version)), outcome: null),
+      ],
     TaskConfirmCard() => throw StateError('主对话里不该有任务待确认卡'),
     CoursesCard() || GradesCard() || BalanceCard() || DeclarationCard() || LocationOffCard() || AppBuildCard() => const [],
   };
@@ -164,6 +168,11 @@ Future<AssistantCard> rebuildChatCard(CardSnapshot snapshot, {required ToolConte
       context.fillings.add(filling);
       context.refs.put('m', 'false:$matterId', hallMatter);
       return HallFillCard(filling, ++filling.version);
+    case MailRecord(draft: final data):
+      final drafts = context.drafts ?? (throw StateError('主对话都带着邮件草稿表'));
+      final draft = drafts.restore(data);
+      context.refs.put('dr', draft.id, draft);
+      return MailDraftCard(draft, data.version);
     case DoneRecord(:final title, :final lines, :final action):
       final result = ActionResult(
         kind: ActionKind.values.byName(action),

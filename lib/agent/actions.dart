@@ -59,6 +59,9 @@ enum CardActionKind {
 
   /// 在任务卡上删除了自动任务。
   deleteTask,
+
+  /// 按「发送」发出了 Remi 起草的邮件。
+  sendMail,
 }
 
 /// 第 2 期各写操作办的是哪一件，界面据此查 l10n 写按钮与状态。

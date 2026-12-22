@@ -30,6 +30,7 @@ import '../agent/followups.dart';
 import '../agent/hall_filling.dart';
 import '../agent/intent_check.dart';
 import '../agent/llm_client.dart';
+import '../agent/mail_draft.dart';
 import '../agent/mcp/mcp.dart' show McpServer;
 import '../agent/memory.dart';
 import '../agent/places/saved_places.dart' show savedPlacesLine;
@@ -42,6 +43,7 @@ import '../agent/tasks/task_chat.dart';
 import '../agent/tasks/task_log.dart';
 import '../agent/terms.dart' show CurrentTerm;
 import '../agent/tool.dart';
+import '../agent/tools/mail.dart';
 import '../agent/tools/ask_user.dart';
 import '../agent/tools/format.dart' show two;
 import '../agent/code_mode.dart' show loadCodeRuntime;
@@ -58,6 +60,7 @@ import 'authorization.dart';
 import 'chat_history.dart';
 import 'hall_history.dart';
 import 'location.dart';
+import 'mail.dart';
 import 'mcp.dart';
 import 'places.dart';
 import 'reply_archive.dart';
@@ -200,6 +203,7 @@ class AssistantChat extends Notifier<ChatState> {
     // 编号与申请表先建在这里，确定还是这一段再换上。
     final refs = RefTable();
     final fillings = HallFillings();
+    final drafts = MailDrafts(ref.read(mailDeskProvider));
     for (final m in history) {
       refs.skipPast(m.content);
       for (final c in m.toolCalls) {
@@ -211,6 +215,8 @@ class AssistantChat extends Notifier<ChatState> {
       refs: refs,
       now: ref.read(assistantClockProvider)(),
       fillings: fillings,
+      mail: ref.read(mailDeskProvider),
+      drafts: drafts,
       auth: ProviderAuthStore(ref),
       history: ref.read(hallHistoryProvider),
       places: ref.read(placeSourceProvider),
@@ -281,6 +287,12 @@ class AssistantChat extends Notifier<ChatState> {
       fillings.dispose();
       return;
     }
+    for (final (id, draft) in refs.all<MailDraft>()) {
+      if (draft.state == MailDraftState.sent) continue;
+      notes.add('邮件草稿「${draft.subject}」（给 ${draft.to.map((p) => p.label).join('、')}）还没有发出，现在的编号是 $id。'
+          '用户要改时用 mail_draft（draft 为 $id）改这一份。');
+    }
+    _drafts = drafts;
     _refs = refs;
     _fillings.dispose();
     _fillings = fillings;
@@ -359,6 +371,10 @@ class AssistantChat extends Notifier<ChatState> {
 
   /// 本段对话里代填的报修单。
   RepairFillings _repairs = RepairFillings();
+
+  /// 这段对话里起草的邮件。
+  MailDrafts? _drafts;
+  MailDrafts get _mailDrafts => _drafts ??= MailDrafts(ref.read(mailDeskProvider));
 
   /// 本段对话里读过的学校网页、允许读的网址。
   CampusSession _campus = CampusSession();
@@ -500,6 +516,15 @@ class AssistantChat extends Notifier<ChatState> {
     }
   }
 
+  /// 接了邮箱没有。安全存储读不出来时当没有接：别的都照常能问。
+  Future<bool> _hasMail() async {
+    try {
+      return (await ref.read(mailAccountsProvider.future)).isNotEmpty;
+    } on Object {
+      return false;
+    }
+  }
+
   Stream<AgentEvent> _ask(
     String question,
     String? answering,
@@ -632,10 +657,12 @@ class AssistantChat extends Notifier<ChatState> {
     final external = task == null ? await _externalTools() : const <AgentTool>[];
     // 用户发来的学校网址可以读（campus_read 只读对话里出现过的网址）。
     if (answering == null) _campus.allowFromText(question);
+    // 接了邮箱才有邮箱的工具，排在最后。自动任务的对话不带：后台不读邮件。
+    final mail = task == null && await _hasMail() ? ref.read(mailDeskProvider) : null;
     final (:system, :tools) = task == null
         ? (
             system: ChatMessage.system(systemPrompt(memory: settings.memory, features: features)),
-            tools: assistantTools(memory: settings.memory, directory: directory),
+            tools: [...assistantTools(memory: settings.memory, directory: directory), if (mail != null) ...mailTools],
           )
         : taskPrompt(directory);
     final images = ref.read(imageInputStoreProvider).support(config);
@@ -651,6 +678,8 @@ class AssistantChat extends Notifier<ChatState> {
         now: now,
         fillings: _fillings,
         repairs: _repairs,
+        mail: mail,
+        drafts: mail == null ? null : _mailDrafts,
         campus: _campus,
         memory: memory,
         conversations: log,
@@ -953,6 +982,8 @@ class AssistantChat extends Notifier<ChatState> {
     for (final card in cards) {
       if (_actionOf(card) case final CardAction action) action.onActed = (acted) => _acted(action, acted);
       if (card case TaskConfirmCard(:final confirm)) confirm.onPress = _press;
+      // 用户在写信页里改过草稿：那一问的卡重记一遍，重开时是改过的样子。
+      if (card case MailDraftCard(:final draft)) draft.onSettled = () => _resave(draft);
       // 待确认卡片上勾了「始终允许」、办成了：记一条规则。
       if (_pendingOf(card) case final PendingConfirm pending) {
         pending.onConfirmed = (p) {
@@ -978,6 +1009,7 @@ class AssistantChat extends Notifier<ChatState> {
         ActionResultCard() ||
         DeclarationCard() ||
         TaskCard() ||
+        MailDraftCard() ||
         TaskConfirmCard() =>
           null,
       };
@@ -1052,46 +1084,14 @@ class AssistantChat extends Notifier<ChatState> {
           _save(TaskDoneEntry(ref.read(assistantClockProvider)(), intent));
         }
     }
-    int? at;
-    for (final (i, turn) in state.turns.indexed) {
-      if (_cardsOf(turn).any((c) => _actionsOf(c).any((a) => identical(a, action)))) at = i;
-    }
     // 卡片都在对话里，找不到就是对话已经换过：那张卡片不该还能按。
-    if (at == null) throw StateError('按下的卡片不在当前对话里');
+    final at = _turnOf(action) ?? (throw StateError('按下的卡片不在当前对话里'));
     final turns = [...state.turns];
     switch (turns[at]) {
       case final ReplyTurn reply:
-        var after = reply.copyWith(trace: [...reply.trace, ActionItem(acted.kind)]);
+        final after = reply.copyWith(trace: [...reply.trace, ActionItem(acted.kind)]);
         // 卡片变了，那一问的卡在对话记录里重记一遍。任务对话与不保存的对话不记。
-        if (_saving) {
-          final toolCards = reply.toolCards;
-          final List<CardSnapshot> snapshots;
-          final List<int> groups;
-          if (reply.restored case final restored?) {
-            // 重开的一问：卡都是重建的，一张对一条；只重记按下的那一张。
-            snapshots = [
-              for (final (i, (card, _)) in toolCards.indexed)
-                if (_actionsOf(card).any((a) => identical(a, action)))
-                  ...chatSnapshots([card], [_toolOf(restored[i])])
-                else
-                  restored[i],
-            ];
-            groups = reply.groups!;
-            after = after.withRestored(snapshots);
-          } else {
-            final grouped = [for (final (c, t) in toolCards) chatSnapshots([c], [t])];
-            snapshots = [for (final g in grouped) ...g];
-            groups = [for (final g in grouped) g.length];
-          }
-          _save(ChatCardsEntry(
-            ref.read(assistantClockProvider)(),
-            of: reply.started!,
-            cards: snapshots,
-            groups: groups,
-            acted: [for (final i in after.trace) if (i is ActionItem) i.kind.name],
-          ));
-        }
-        turns[at] = after;
+        turns[at] = _saving ? _saveCards(after, action, _save) : after;
       // 后台那几条没有过程时间线，按下的事只告诉模型、记进核对记录。
       case TaskHeadTurn() || TaskRunTurn():
         return;
@@ -1100,6 +1100,59 @@ class AssistantChat extends Notifier<ChatState> {
     }
     state = ChatState(turns: turns, history: state.history);
     ref.invalidate(chatListProvider);
+  }
+
+  /// [action] 的卡片在第几条里：同一个对象出现在几问里时，是最后那一问。
+  int? _turnOf(CardAction action) {
+    int? at;
+    for (final (i, turn) in state.turns.indexed) {
+      if (_cardsOf(turn).any((c) => _actionsOf(c).any((a) => identical(a, action)))) at = i;
+    }
+    return at;
+  }
+
+  /// 卡片的内容变了、没有办成什么：只重记，过程里不添一步。
+  void _resave(CardAction action) {
+    final at = _turnOf(action);
+    if (!_saving || at == null) return;
+    // 这一问还没结束：结束时会连同卡片一起记。
+    if (state.turns[at] case final ReplyTurn reply when reply.status != ReplyStatus.running) {
+      final turns = [...state.turns];
+      turns[at] = _saveCards(reply, action, _save);
+      state = ChatState(turns: turns, history: state.history);
+    }
+  }
+
+  /// 把 [reply] 的卡此刻的样子交给 [save]，返回快照对得上的那一问。
+  ReplyTurn _saveCards(ReplyTurn reply, CardAction action, void Function(TaskLogEntry) save) {
+    final toolCards = reply.toolCards;
+    final List<CardSnapshot> snapshots;
+    final List<int> groups;
+    var after = reply;
+    if (reply.restored case final restored?) {
+      // 重开的一问：卡都是重建的，一张对一条；只重记按下的那一张。
+      snapshots = [
+        for (final (i, (card, _)) in toolCards.indexed)
+          if (_actionsOf(card).any((a) => identical(a, action)))
+            ...chatSnapshots([card], [_toolOf(restored[i])])
+          else
+            restored[i],
+      ];
+      groups = reply.groups!;
+      after = reply.withRestored(snapshots);
+    } else {
+      final grouped = [for (final (c, t) in toolCards) chatSnapshots([c], [t])];
+      snapshots = [for (final g in grouped) ...g];
+      groups = [for (final g in grouped) g.length];
+    }
+    save(ChatCardsEntry(
+      ref.read(assistantClockProvider)(),
+      of: reply.started!,
+      cards: snapshots,
+      groups: groups,
+      acted: [for (final i in reply.trace) if (i is ActionItem) i.kind.name],
+    ));
+    return after;
   }
 
   static List<AssistantCard> _cardsOf(ChatTurn turn) => switch (turn) {
@@ -1114,6 +1167,7 @@ class AssistantChat extends Notifier<ChatState> {
   static String _toolOf(CardSnapshot snapshot) => switch (snapshot.record) {
         ConfirmRecord(:final tool) => tool,
         ApplicationRecord() => 'hall_fill',
+        MailRecord() => 'mail_draft',
         BookedRecord() || DoneRecord() => '',
       };
 
@@ -1142,6 +1196,7 @@ class AssistantChat extends Notifier<ChatState> {
         ActionResultCard(:final result) => result,
         DeclarationCard(:final declaration) => declaration,
         TaskConfirmCard(:final confirm) => confirm,
+        MailDraftCard(:final draft) => draft,
         CoursesCard() || GradesCard() || BalanceCard() || LocationOffCard() || AppBuildCard() => null,
       };
 
@@ -1173,6 +1228,21 @@ class AssistantChat extends Notifier<ChatState> {
     _run = null;
   }
 
+  /// 换了对话，用户按过「发送」的邮件照样会发出：发成了补记进原来那段对话，不然重开时它
+  /// 还是没发出的样子，会让人再发一遍。
+  void _detach(ReplyTurn turn, MailDraft draft) {
+    draft.onSettled = null;
+    final id = _conversation;
+    final leaving = draft.state == MailDraftState.waiting || draft.state == MailDraftState.sending;
+    if (!_saving || id == null || !leaving) return;
+    final store = ref.read(chatStoreProvider);
+    draft.onActed = (acted) => _saveCards(
+          turn.copyWith(trace: [...turn.trace, ActionItem(acted.kind)]),
+          draft,
+          (entry) => unawaited(store.append(id, entry)),
+        );
+  }
+
   /// 新对话：丢下进行中的那一问，清空记录与短编号。
   void reset() {
     _opening++;
@@ -1189,6 +1259,7 @@ class AssistantChat extends Notifier<ChatState> {
         for (final card in _cardsOf(turn)) {
           for (final action in _actionsOf(card)) {
             action.onActed = null;
+            if (action is MailDraft) _detach(turn, action);
           }
         }
       }
@@ -1210,6 +1281,7 @@ class AssistantChat extends Notifier<ChatState> {
     _fillings.dispose();
     _fillings = HallFillings();
     _repairs = RepairFillings();
+    _drafts = null;
     _unreported.clear();
     state = const ChatState();
   }

@@ -50,12 +50,14 @@ class FakeInstaller extends Installer {
   Future<void> install(File apk) async => installed.add(apk);
 }
 
-/// 假的发布渠道：`latest.json` 取 [manifest]，安装包取 [apk]。[gate] 给了就等它完成
+/// 假的发布渠道：`latest.json` 取 [manifest]，`beta.json` 取 [beta]（没给就是 404），
+/// 安装包取 [apk]。[gate] 给了就等它完成
 /// 才把包的后半截发出来，测「下载中」用。
 class FakeChannel implements HttpClientAdapter {
-  FakeChannel({required this.manifest, required this.apk, this.gate, this.fail});
+  FakeChannel({required this.manifest, required this.apk, this.beta, this.gate, this.fail});
 
   String Function() manifest;
+  String Function()? beta;
   final Uint8List apk;
   Completer<void>? gate;
 
@@ -71,6 +73,10 @@ class FakeChannel implements HttpClientAdapter {
     if (options.uri.path.endsWith('latest.json')) {
       manifestRequests++;
       return ResponseBody.fromString(manifest(), 200);
+    }
+    if (options.uri.path.endsWith('beta.json')) {
+      final beta = this.beta;
+      return beta == null ? ResponseBody.fromString('', 404) : ResponseBody.fromString(beta(), 200);
     }
     final gate = this.gate;
     final half = apk.length ~/ 2;
