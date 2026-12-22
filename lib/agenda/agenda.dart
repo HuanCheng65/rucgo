@@ -61,6 +61,7 @@ sealed class AgendaItem {
     required this.source,
     this.about = const [],
     this.open,
+    this.openId,
     this.details = const [],
     this.can = const {},
     this.repeats = false,
@@ -77,6 +78,9 @@ sealed class AgendaItem {
 
   /// 点开去哪个功能，写功能登记处的编号（`ui/services/features.dart`）。没有为 null。
   final String? open;
+
+  /// 点开到 [open] 里的哪一项，由那个功能自己认。没有为 null，只打开那个功能。
+  final String? openId;
   final List<AgendaDetail> details;
   final Set<AgendaCan> can;
 
@@ -98,6 +102,7 @@ class AgendaEvent extends AgendaItem {
     required this.end,
     super.about,
     super.open,
+    super.openId,
     super.details,
     super.can,
     super.repeats,
@@ -164,6 +169,7 @@ class AgendaTodo extends AgendaItem {
     required super.source,
     super.about,
     super.open,
+    super.openId,
     super.details,
     super.can,
     super.repeats,
@@ -184,6 +190,22 @@ class AgendaTodo extends AgendaItem {
   final TodoOrigin? origin;
 
   bool get done => doneAt != null;
+
+  AgendaTodo withDue(TodoDue? due) => AgendaTodo(
+        id: id,
+        title: title,
+        source: source,
+        about: about,
+        open: open,
+        openId: openId,
+        details: details,
+        can: can,
+        repeats: repeats,
+        due: due,
+        doneAt: doneAt,
+        note: note,
+        origin: origin,
+      );
 }
 
 /// 截止跟着别的事走：[to] 在 [after] 之后第一次开始，再提前 [lead]。

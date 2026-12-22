@@ -43,7 +43,7 @@ Future<AgendaResult> changeAgendaOrThrow(BuildContext context, WidgetRef ref, Li
         label: l10n.todoUndo,
         onPressed: () async {
           try {
-            await change([result.undo]);
+            await change(result.undo);
           } on Object catch (error) {
             messenger.showRucSnackBar(l10n.todoChangeFailed(errorReason(l10n, error)), replace: true);
           }
@@ -57,5 +57,6 @@ Future<AgendaResult> changeAgendaOrThrow(BuildContext context, WidgetRef ref, Li
 /// 去 [item] 对应的那个功能。
 Future<void> openAgendaItem(BuildContext context, AgendaItem item) async {
   final feature = features.where((f) => f.id == item.open).firstOrNull;
-  await feature?.open(context);
+  final openItem = feature?.openItem, id = item.openId;
+  await (openItem != null && id != null ? openItem(context, id) : feature?.open(context));
 }

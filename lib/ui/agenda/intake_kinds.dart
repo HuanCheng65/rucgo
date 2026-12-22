@@ -75,7 +75,7 @@ class DueOption extends StatelessWidget {
 Future<IntakeUndo> _change(ProviderContainer container, AgendaChange change) async {
   final apply = container.read(agendaChangeProvider);
   final result = await apply([change]);
-  return () => apply([result.undo]);
+  return () => apply(result.undo);
 }
 
 class TodoIntake extends IntakeKind {

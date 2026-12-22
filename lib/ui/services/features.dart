@@ -51,6 +51,7 @@ class AppFeature {
     required this.icon,
     required this.label,
     required this.open,
+    this.openItem,
     this.studentOnly = false,
     this.pinnable = true,
     this.offBarOnly = false,
@@ -67,6 +68,9 @@ class AppFeature {
 
   /// 打开它。多数是推一页，用水码、网费是一张底部面板。
   final Future<void> Function(BuildContext) open;
+
+  /// 直接打开其中一项，日程与待办里点某一项时用（`AgendaItem.openId`）。没有就只能打开功能。
+  final Future<void> Function(BuildContext, String id)? openItem;
 
   /// 只有学生身份有（评教）。别的身份在服务页、搜索、磁贴库与助手里都看不到它。
   final bool studentOnly;

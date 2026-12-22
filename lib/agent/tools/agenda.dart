@@ -228,7 +228,7 @@ class AgendaChangeTool extends AgentTool {
         ActionKind.agendaRemove => '删除',
         _ => '修改',
       }}待办与日程（${shown.map((s) => s.title).join('、')}）',
-      undo: () => context.data.changeAgenda([result.undo]),
+      undo: () => context.data.changeAgenda(result.undo),
     );
     final card = ActionResultCard(action);
     final id = context.refs.name('ag', card);
@@ -330,7 +330,11 @@ class _Reader {
     final item = context.refs.get<AgendaItem>(id, '待办或日程');
     if (item.source != AgendaSource.personal) {
       if (action == 'hide' && item.can.contains(AgendaCan.hide)) return HideItem(item.id);
-      throw const ToolArgumentError('这一件来自学校系统，办完自动消失，不能在这里改或标完成；用户不想看到它时用 hide');
+      if (item.can.contains(AgendaCan.complete)) {
+        if (action == 'complete') return CompleteTodo(item.id);
+        if (action == 'reopen') return ReopenTodo(item.id);
+      }
+      throw const ToolArgumentError('这一件来自别的系统或功能，办完自动消失，不能在这里改或标完成；用户不想看到它时用 hide');
     }
     final scope = switch (c.string('scope')) {
       null => null,

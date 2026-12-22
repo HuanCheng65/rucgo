@@ -45,7 +45,6 @@ import '../systems/visitor/visitor.dart';
 import 'academic.dart';
 import 'activities.dart';
 import 'agenda.dart';
-import 'agenda_book.dart';
 import 'booking.dart';
 import 'canteen.dart';
 import 'dependencies.dart';
@@ -621,16 +620,17 @@ class ProviderAssistantData implements AssistantData {
 
   @override
   Future<AgendaTodoList> agendaTodos() async {
-    // 有跟着课走的截止时，先等课取来再读，读到的才是调课以后的。
-    if (followsEvents(await _get(agendaBookProvider.future))) {
-      await agendaAhead().then<void>((_) {}, onError: (_) {});
-    }
     final ready = Completer<AgendaTodos>();
     final sub = _container.listen(agendaTodosProvider, (_, todos) {
       if (!ready.isCompleted && todos.sources.every((s) => s.status != SourceStatus.loading)) ready.complete(todos);
     }, fireImmediately: true);
     try {
-      final todos = await ready.future;
+      var todos = await ready.future;
+      // 有跟着课走的截止时，等课取来再读一次，读到的才是调课以后的。
+      if (todos.open.any((t) => t.due?.anchor != null)) {
+        await agendaAhead().then<void>((_) {}, onError: (_) {});
+        todos = sub.read();
+      }
       final failed = [for (final s in todos.sources) if (s.status == SourceStatus.failed) s];
       return (open: todos.open, done: todos.done, failed: failed);
     } finally {

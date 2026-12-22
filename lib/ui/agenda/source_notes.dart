@@ -7,9 +7,9 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
 import '../../state/academic.dart';
+import '../../state/agenda.dart';
 import '../../state/agenda_book.dart';
 import '../../state/booking.dart';
-import '../../state/evaluation.dart';
 import '../async_view.dart';
 import '../services/features.dart';
 
@@ -37,9 +37,14 @@ class AgendaSourceNotes extends ConsumerWidget {
         final (String text, VoidCallback retry)? note = switch (s.source) {
           AgendaSource.exams => (l10n.agendaExamsFailed, () => ref.invalidate(examsProvider)),
           AgendaSource.bookings => (l10n.agendaBookingsFailed, () => ref.invalidate(myReservationsProvider)),
-          AgendaSource.evaluation => (l10n.agendaEvaluationFailed, () => ref.invalidate(evaluationBatchesProvider)),
           AgendaSource.personal => (l10n.agendaPersonalFailed, () => ref.invalidate(agendaBookProvider)),
-          _ => null,
+          _ => switch (ref.watch(todoSourcesProvider).where((x) => x.id == s.source).firstOrNull) {
+              TodoSource(:final failed?, :final retry) => (
+                  failed(l10n),
+                  () => retry?.call(ProviderScope.containerOf(context, listen: false)),
+                ),
+              _ => null,
+            },
         };
         if (note != null) {
           switch (s.error) {
