@@ -95,7 +95,7 @@ class _ServiceRevision extends Notifier<int> {
 final warmHooksProvider = Provider<bool>((ref) => true, name: 'warmHooks');
 
 /// 开放给迷你应用 after / before 的服务。
-final miniAppHookCodecs = <String, JsCodec<dynamic, dynamic>>{
+final miniAppHookCodecs = <String, JsHookCodec>{
   // 与 points.dart 的 miniAppHookServices 一致。
   agentPromptSession.name: agentPromptSessionJs,
   agentPromptTurn.name: agentPromptTurnJs,

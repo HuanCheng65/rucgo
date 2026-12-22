@@ -29,8 +29,23 @@ import 'package:flutter_qjs_next/flutter_qjs.dart';
 
 import 'kernel.dart';
 
+/// 叫应用后台那份跑处理函数：编好的参数（after 还有结果），拿回它交的。
+typedef JsRemoteCall = Future<Object?> Function(Object? args, Object? result);
+
+/// 一个服务怎么开放给迷你应用的 after / before / provide。
+abstract interface class JsHookCodec {
+  Service get method;
+
+  /// 结果取一次留着用（学校数据、列表）：应用存的东西变了，要让用它的地方重算。
+  bool get kept;
+
+  /// 替应用 [app]（`app:编号`）登记，处理函数在别处跑（迷你应用后台那份），由 [call] 叫它。
+  /// 交回的函数在应用存的东西变了时调，让存着的结果过期。
+  void Function() registerRemote(PluginScope scope, String kind, String app, JsRemoteCall call);
+}
+
 /// 一个服务方法在 JS 那边长什么样：参数、结果怎么编成 JSON，JS 改过的结果怎么解回来。
-class JsCodec<A, R> {
+class JsCodec<A, R> implements JsHookCodec {
   const JsCodec({
     required this.method,
     required this.encodeArgs,
@@ -40,6 +55,7 @@ class JsCodec<A, R> {
     this.kept = false,
   });
 
+  @override
   final Method<A, R> method;
   final Object? Function(A args) encodeArgs;
   final A Function(Object? json, A original) decodeArgs;
@@ -49,12 +65,12 @@ class JsCodec<A, R> {
   /// 照它拼回去。
   final R Function(Object? json, R inner) decodeResult;
 
-  /// 结果取一次留着用（学校数据）：应用存的东西变了，要让用它的地方重算。
+  @override
   final bool kept;
 
-  /// 处理函数在别处跑（迷你应用后台那份）：[call] 交编好的参数（after 还有结果），拿回改过的。
   /// 只有 after / before。不记结果：处理函数会读参数以外的数据。
-  void registerRemote(PluginScope scope, String kind, Future<Object?> Function(Object? args, Object? result) call) {
+  @override
+  void Function() registerRemote(PluginScope scope, String kind, String app, JsRemoteCall call) {
     switch (kind) {
       case 'after':
         scope.intercept<A, R>(method, (a, next) async {
@@ -66,6 +82,7 @@ class JsCodec<A, R> {
       default:
         throw PolicyError('迷你应用只能用 after / before（$kind ${method.name}）');
     }
+    return () {};
   }
 
   void _register(PluginScope scope, JsPlugin plugin, int handle, String kind) {

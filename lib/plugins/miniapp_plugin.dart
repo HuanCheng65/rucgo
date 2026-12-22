@@ -92,7 +92,7 @@ class MiniAppPlugin extends Plugin {
   final Set<String> points;
 
   /// 开放给 after / before 的服务。
-  final Map<String, JsCodec<dynamic, dynamic>> codecs;
+  final Map<String, JsHookCodec> codecs;
 
   /// 交给应用后台那份一个按钮编号（`wrap:…`、`hook:…`）。
   final Future<void> Function(String action) send;
@@ -112,7 +112,10 @@ class MiniAppPlugin extends Plugin {
 
   /// 编译时从代码里收出来的，内核只放行这些。
   @override
-  Grants get grants => Grants(intercept: {for (final h in hooks) h.name}, wrap: {...wraps});
+  Grants get grants => Grants(
+    provide: {for (final h in hooks) if (h.kind == 'provide') h.name},
+    intercept: {for (final h in hooks) if (h.kind != 'provide') h.name},
+    wrap: {...wraps});
 
   JsPlugin? _surface;
   StreamSubscription<(String, Map<String, Object?>)>? _changes;
@@ -130,9 +133,10 @@ class MiniAppPlugin extends Plugin {
   Future<void> setup(PluginScope scope) async {
     _kernel = scope.kernel;
     final hooks = this.hooks;
+    final kept = <(Service, void Function())>[];
     for (final (i, h) in hooks.indexed) {
       final codec = codecs[h.name] ?? (throw PolicyError('${app.id} 想改的 ${h.name} 不存在或不对应用开放'));
-      codec.registerRemote(scope, h.kind, (args, result) async {
+      final expire = codec.registerRemote(scope, h.kind, app.caller, (args, result) async {
         _calls++;
         try {
           return await MiniAppHookCalls.call(
@@ -149,13 +153,16 @@ class MiniAppPlugin extends Plugin {
           _calls--;
         }
       });
+      if (codec.kept) kept.add((codec.method, expire));
     }
-    final kept = {for (final h in hooks) if (codecs[h.name]!.kept) codecs[h.name]!.method};
     if (kept.isNotEmpty) {
       _keptChanges = CallerStores.changes.stream.listen((e) {
         // 处理函数自己存东西不算：不然它跑一次就要重算一次，停不下来。
         if (e.$1 != app.caller || _calls > 0) return;
-        kept.forEach(scope.changed);
+        for (final (service, expire) in kept) {
+          expire();
+          scope.changed(service);
+        }
       });
     }
     final wraps = this.wraps;
