@@ -136,6 +136,13 @@ class CardPressed extends ChatEvent {
   final CardActed acted;
 }
 
+/// 卡片的内容变了（用户在写信页里改了草稿），没有办成什么：过程里不添一步。
+class CardRevised extends ChatEvent {
+  const CardRevised(super.at, this.action);
+
+  final CardAction action;
+}
+
 /// 办成了一步，核对时要知道。
 class IntentDone extends ChatEvent {
   const IntentDone(super.at, this.intent);
@@ -398,6 +405,10 @@ class _TurnsView implements ChatView<List<ChatTurn>> {
         if (i < 0 || state[i] is! ReplyTurn) return state;
         final reply = state[i] as ReplyTurn;
         return [...state]..[i] = _recard(reply.copyWith(trace: [...reply.trace, ActionItem(acted.kind)]), action);
+      case CardRevised(:final action):
+        final i = turnOfAction(state, action);
+        if (i < 0 || state[i] is! ReplyTurn) return state;
+        return [...state]..[i] = _recard(state[i] as ReplyTurn, action);
       case TurnRestored(:final question, :final reply):
         return [...state, UserTurn(question), reply];
       case TaskTurnsRestored(:final turns):
@@ -467,6 +478,7 @@ class _TurnsView implements ChatView<List<ChatTurn>> {
   static String _toolOf(CardSnapshot snapshot) => switch (snapshot.record) {
         ConfirmRecord(:final tool) => tool,
         ApplicationRecord() => 'hall_fill',
+        MailRecord() => 'mail_draft',
         BookedRecord() || DoneRecord() => '',
       };
 
@@ -558,5 +570,6 @@ CardAction? actionOf(AssistantCard card) => switch (card) {
       ActionResultCard(:final result) => result,
       DeclarationCard(:final declaration) => declaration,
       TaskConfirmCard(:final confirm) => confirm,
+      MailDraftCard(:final draft) => draft,
       CoursesCard() || GradesCard() || BalanceCard() || LocationOffCard() || AppBuildCard() => null,
     };

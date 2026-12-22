@@ -88,6 +88,10 @@ class ChatLogWriter {
         }
       case CardPressed(:final at, :final action):
         if (kind == LoggedChat.assistant) _cards(at, log.of(turnsView)[turnOfAction(log.of(turnsView), action)] as ReplyTurn);
+      case CardRevised(:final at, :final action):
+        final turn = log.of(turnsView)[turnOfAction(log.of(turnsView), action)];
+        // 这一问还没结束：结束时会连同卡片一起记。
+        if (kind == LoggedChat.assistant && turn is ReplyTurn && turn.status != ReplyStatus.running) _cards(at, turn);
       case PluginRecorded(:final at, :final plugin, kind: final event, :final data):
         append(PluginEntry(at, plugin: plugin, event: event, data: data));
       case WokenUp() ||

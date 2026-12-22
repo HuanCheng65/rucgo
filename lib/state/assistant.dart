@@ -29,6 +29,7 @@ import '../agent/context_budget.dart';
 import '../agent/hall_filling.dart';
 import '../agent/intent_check.dart';
 import '../agent/llm_client.dart';
+import '../agent/mail_draft.dart';
 import '../agent/mcp/mcp.dart' show McpServer;
 import '../agent/places/saved_places.dart' show savedPlacesLine;
 import '../agent/prompt.dart';
@@ -59,6 +60,7 @@ import 'chat_recorder.dart';
 import 'agent_log.dart';
 import 'hall_history.dart';
 import 'location.dart';
+import 'mail.dart';
 import 'mcp.dart';
 import 'places.dart';
 import 'plugins.dart';
@@ -211,6 +213,7 @@ class AssistantChat extends Notifier<ChatState> {
     // 编号与申请表先建在这里，确定还是这一段再换上。
     final refs = RefTable();
     final fillings = HallFillings();
+    final drafts = MailDrafts(ref.read(mailDeskProvider));
     for (final m in history) {
       refs.skipPast(m.content);
       for (final c in m.toolCalls) {
@@ -222,6 +225,8 @@ class AssistantChat extends Notifier<ChatState> {
       refs: refs,
       now: ref.read(assistantClockProvider)(),
       fillings: fillings,
+      mail: ref.read(mailDeskProvider),
+      drafts: drafts,
       auth: ProviderAuthStore(ref),
       history: ref.read(hallHistoryProvider),
       places: ref.read(placeSourceProvider),
@@ -289,6 +294,12 @@ class AssistantChat extends Notifier<ChatState> {
       fillings.dispose();
       return;
     }
+    for (final (id, draft) in refs.all<MailDraft>()) {
+      if (draft.state == MailDraftState.sent) continue;
+      notes.add('邮件草稿「${draft.subject}」（给 ${draft.to.map((p) => p.label).join('、')}）还没有发出，现在的编号是 $id。'
+          '用户要改时用 mail_draft（draft 为 $id）改这一份。');
+    }
+    _drafts = drafts;
     _refs = refs;
     _fillings.dispose();
     _fillings = fillings;
@@ -368,6 +379,10 @@ class AssistantChat extends Notifier<ChatState> {
   /// 本段对话里代填的报修单。
   RepairFillings _repairs = RepairFillings();
 
+  /// 这段对话里起草的邮件。
+  MailDrafts? _drafts;
+  MailDrafts get _mailDrafts => _drafts ??= MailDrafts(ref.read(mailDeskProvider));
+
   /// 本段对话里读过的学校网页、允许读的网址。
   CampusSession _campus = CampusSession();
 
@@ -391,9 +406,9 @@ class AssistantChat extends Notifier<ChatState> {
   /// 事件写进文件。
   late ChatLogWriter _writer = _newWriter();
 
-  ChatLogWriter _newWriter() => ChatLogWriter(
+  ChatLogWriter _newWriter([void Function(TaskLogEntry entry)? append]) => ChatLogWriter(
         kind: task == null ? LoggedChat.assistant : LoggedChat.task,
-        append: _save,
+        append: append ?? _save,
         putFile: _putFile,
         l10n: () => _l10n ?? (throw StateError('主对话每一问都带着界面语言')),
       );
@@ -559,6 +574,15 @@ class AssistantChat extends Notifier<ChatState> {
     _agent = null;
   }
 
+  /// 接了邮箱没有。安全存储读不出来时当没有接：别的都照常能问。
+  Future<bool> _hasMail() async {
+    try {
+      return (await ref.read(mailAccountsProvider.future)).isNotEmpty;
+    } on Object {
+      return false;
+    }
+  }
+
   Stream<AgentEvent> _ask(
     String question,
     String? answering,
@@ -653,7 +677,9 @@ class AssistantChat extends Notifier<ChatState> {
     final events = _log.of(pendingNotesView);
     final directory = await ref.read(siteDirectoryProvider.future);
     // 系统提示、工具、这一问要加的段，由插件内核组（任务对话照旧用 [taskPrompt]）。
-    final input = PromptInput(directory: directory, now: now, features: features);
+    // 接了邮箱才有邮箱的工具，排在最后。自动任务的对话不带：后台不读邮件。
+    final mail = task == null && await _hasMail() ? ref.read(mailDeskProvider) : null;
+    final input = PromptInput(directory: directory, now: now, features: features, mail: mail != null);
     final PromptParts? parts = task == null
         ? await _promptCache.session(
             kernel,
@@ -718,6 +744,8 @@ class AssistantChat extends Notifier<ChatState> {
         now: now,
         fillings: _fillings,
         repairs: _repairs,
+        mail: mail,
+        drafts: mail == null ? null : _mailDrafts,
         campus: _campus,
         memory: memory,
         conversations: log,
@@ -811,6 +839,8 @@ class AssistantChat extends Notifier<ChatState> {
     for (final card in cards) {
       if (actionOf(card) case final CardAction action) action.onActed = (acted) => _acted(action, acted);
       if (card case TaskConfirmCard(:final confirm)) confirm.onPress = _press;
+      // 用户在写信页里改过草稿：那一问的卡重记一遍，重开时是改过的样子。
+      if (card case MailDraftCard(:final draft)) draft.onSettled = () => _resave(draft);
       // 待确认卡片上勾了「始终允许」、办成了：记一条规则。
       if (_pendingOf(card) case final PendingConfirm pending) {
         pending.onConfirmed = (p) {
@@ -836,6 +866,7 @@ class AssistantChat extends Notifier<ChatState> {
         ActionResultCard() ||
         DeclarationCard() ||
         TaskCard() ||
+        MailDraftCard() ||
         TaskConfirmCard() =>
           null,
       };
@@ -897,6 +928,11 @@ class AssistantChat extends Notifier<ChatState> {
     ref.invalidate(chatListProvider);
   }
 
+  /// 卡片的内容变了、没有办成什么：只重记，过程里不添一步。
+  void _resave(CardAction action) {
+    if (turnOfAction(_log.of(turnsView), action) >= 0) _add(CardRevised(_now(), action));
+  }
+
   /// 停下这一问。已经显示的留着，循环自己收尾（见 [AgentLoop.run]）。
   void stop() {
     final cancel = _cancel;
@@ -909,6 +945,23 @@ class AssistantChat extends Notifier<ChatState> {
     stop();
     _run?.cancel();
     _run = null;
+  }
+
+  /// 换了对话，用户按过「发送」的邮件照样会发出：发成了补记进原来那段对话，不然重开时它
+  /// 还是没发出的样子，会让人再发一遍。
+  void _detach(MailDraft draft) {
+    draft.onSettled = null;
+    final id = _conversation;
+    final leaving = draft.state == MailDraftState.waiting || draft.state == MailDraftState.sending;
+    if (!_saving || id == null || !leaving) return;
+    final store = ref.read(chatStoreProvider);
+    final log = _log;
+    final writer = _newWriter((entry) => unawaited(store.append(id, entry)));
+    draft.onActed = (acted) {
+      final event = CardPressed(_now(), draft, acted);
+      log.add(event);
+      writer.write(log, event);
+    };
   }
 
   /// 新对话：丢下进行中的那一问，清空记录与短编号。
@@ -924,6 +977,7 @@ class AssistantChat extends Notifier<ChatState> {
         for (final card in cardsOf(turn)) {
           for (final action in actionsOf(card)) {
             action.onActed = null;
+            if (action is MailDraft) _detach(action);
           }
         }
       }
@@ -942,6 +996,7 @@ class AssistantChat extends Notifier<ChatState> {
     _fillings.dispose();
     _fillings = HallFillings();
     _repairs = RepairFillings();
+    _drafts = null;
     _recorder = _newRecorder();
     _writer = _newWriter();
     _publish();

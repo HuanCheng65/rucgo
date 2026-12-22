@@ -451,6 +451,9 @@ class _Entry extends StatelessWidget {
         AskTopic() => Icons.help_outline_rounded,
         MemorySaveTopic() || MemorySearchTopic() || MemoryDeleteTopic() => Icons.bookmark_border_rounded,
         ConversationSearchTopic() => Icons.history_rounded,
+        MailSearchTopic() => Icons.search_rounded,
+        MailReadTopic() => Icons.mail_outline_rounded,
+        MailDraftTopic() => Icons.edit_note_rounded,
         ArchivedTopic() || UnknownTopic() => Icons.more_horiz_rounded,
       };
 }
@@ -478,10 +481,10 @@ class _StepBody extends StatelessWidget {
     final t = context.type;
     final title = stepDone(l10n, step.topic);
     final output = step.run?.output;
-    final hits = step.topic is CampusSearchTopic && output != null
+    final hits = (step.topic is CampusSearchTopic || step.topic is MailSearchTopic) && output != null
         ? [
             for (final MapEntry(:key, :value) in output.items.entries)
-              if (value is NoticeItem || value is PageItem) (key, value),
+              if (value is NoticeItem || value is PageItem || value is MailItem) (key, value),
           ]
         : const <(String, ViewItem)>[];
     final read = step.topic is CampusReadTopic ? _readId(step) : null;
@@ -551,6 +554,7 @@ class _StepBody extends StatelessWidget {
   static String _hitTitle(ViewItem item) => switch (item) {
         NoticeItem(:final notice) => notice.title,
         PageItem(:final page) => page.title,
+        MailItem(:final mail) => mail.subject,
         _ => '',
       };
 }

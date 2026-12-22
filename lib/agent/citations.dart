@@ -14,7 +14,7 @@ final citeMark = RegExp(
   r'(?:\[\^?|【)\s*([a-z]{1,3}_\d+(?:\s*[,，、;；]\s*[a-z]{1,3}_\d+)*)\s*(?:\]|】)(?!\()',
 );
 
-/// 能当来源的编号前缀：门户通知与搜索结果 n_、页面里的链接 l_、附件 f_。
+/// 能当来源的编号前缀：门户通知、搜索结果与邮件 n_、页面里的链接 l_、附件 f_。
 const citablePrefixes = {'n', 'l', 'f'};
 
 bool isCitable(String ref) => citablePrefixes.contains(ref.split('_').first);
@@ -49,7 +49,12 @@ class Citations {
     }
 
     for (final m in citeMark.allMatches(text)) {
-      refsOf(m).forEach(add);
+      final refs = refsOf(m)..forEach(add);
+      final before = stripCites(text.substring(0, m.start));
+      final quote = RegExp(r'[^。！？!?\n]*[。！？!?]?\s*$').firstMatch(before)![0]!.trim();
+      for (final ref in refs) {
+        if (numbers[ref] case final int n when quote.isNotEmpty) sources[n - 1].quotes.add(quote);
+      }
     }
     also.forEach(add);
     return Citations._(sources, numbers);
@@ -67,9 +72,9 @@ class Citations {
   bool get isEmpty => sources.isEmpty;
 }
 
-/// 一个来源：一条门户通知，或学校网站上的一页、一个附件。
+/// 一个来源：一条门户通知，学校网站上的一页、一个附件，或邮箱里的一封邮件。
 class CitedSource {
-  const CitedSource._(this.item, this.key);
+  CitedSource._(this.item, this.key);
 
   static CitedSource? of(ViewItem? item) => switch (item) {
         NoticeItem(:final notice) => CitedSource._(
@@ -77,11 +82,15 @@ class CitedSource {
             notice.external == null ? 'notice:${notice.id}' : CampusSession.key(notice.external!),
           ),
         PageItem(:final page) => CitedSource._(item, CampusSession.key(page.url)),
+        MailItem(:final mail) => CitedSource._(item, 'mail:${mail.key}'),
         _ => null,
       };
 
-  /// [NoticeItem] 或 [PageItem]。
+  /// [NoticeItem]、[PageItem] 或 [MailItem]。
   final ViewItem item;
+
+  /// 标着它的那几句，打开邮件时据此标出对应的段落。
+  final quotes = <String>[];
 
   /// 认同一个来源用的键：网址，或门户通知的标识。
   final String key;

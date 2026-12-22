@@ -567,6 +567,11 @@ class SettingsInputRow extends StatefulWidget {
     this.obscure = false,
     this.keyboard,
     this.trailing,
+    this.hint,
+    this.suffix,
+    this.labelWidth,
+    this.maxLength,
+    this.freeText = false,
   });
 
   final String label;
@@ -578,6 +583,19 @@ class SettingsInputRow extends StatefulWidget {
   final bool obscure;
   final TextInputType? keyboard;
   final Widget? trailing;
+
+  /// 没填时的提示，默认「请输入」。
+  final String? hint;
+
+  /// 接在输入后面、改不了的一段（邮箱地址的 @ 后面）。
+  final String? suffix;
+
+  /// 给了就把名字排成这么宽的一列、输入靠左：一组里连着几行要对齐着填时用。
+  final double? labelWidth;
+  final int? maxLength;
+
+  /// 能不能打空格。地址与密钥这类不能，默认不能。
+  final bool freeText;
 
   @override
   State<SettingsInputRow> createState() => _SettingsInputRowState();
@@ -618,8 +636,11 @@ class _SettingsInputRowState extends State<SettingsInputRow> {
             padding: EdgeInsets.only(left: Gap.l, right: widget.trailing == null ? Gap.l : Gap.xs),
             child: Row(
               children: [
-                Text(widget.label, style: t.rowTitle),
-                const SizedBox(width: Gap.l),
+                if (widget.labelWidth case final double width)
+                  SizedBox(width: width, child: Text(widget.label, style: t.rowTitle))
+                else
+                  Text(widget.label, style: t.rowTitle),
+                SizedBox(width: widget.labelWidth == null ? Gap.l : Gap.s),
                 Expanded(
                   child: TextField(
                     focusNode: _focus,
@@ -628,17 +649,21 @@ class _SettingsInputRowState extends State<SettingsInputRow> {
                     keyboardType: widget.keyboard,
                     autocorrect: false,
                     enableSuggestions: false,
-                    textAlign: TextAlign.right,
-                    inputFormatters: [FilteringTextInputFormatter.deny(RegExp(r'\s'))],
+                    textAlign: widget.labelWidth == null ? TextAlign.right : TextAlign.left,
+                    inputFormatters: [
+                      if (!widget.freeText) FilteringTextInputFormatter.deny(RegExp(r'\s')),
+                      if (widget.maxLength case final int max) LengthLimitingTextInputFormatter(max),
+                    ],
                     onChanged: (_) => widget.onChanged(),
                     style: t.body.copyWith(color: c.textPrimary),
                     decoration: InputDecoration.collapsed(
-                      hintText: L10n.of(context).hallInput,
+                      hintText: widget.hint ?? L10n.of(context).hallInput,
                       hintStyle: t.body.copyWith(color: c.textTertiary),
                     ),
                     onSubmitted: (_) => widget.onDone(),
                   ),
                 ),
+                if (widget.suffix case final String suffix) Text(suffix, style: t.body.copyWith(color: c.textTertiary)),
                 ?widget.trailing,
               ],
             ),

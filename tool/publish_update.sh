@@ -8,15 +8,18 @@
 #
 # notes.txt 一行一条更新说明（中文），空行忽略，是给旧版应用看的逐行简版。同目录下
 # 同名的 .md（docs/release-notes/0.1.0-beta.3.md）是分组的完整版，有就一并写进
-# latest.json 的 sections，写法见 lib/update/release_notes.dart。--min-supported 给出最低仍可用的
-# 版本名，低于它的版本会被强制提示更新。--dry-run 只生成 latest.json、打印上传命令，
+# 说明文件的 sections，写法见 lib/update/release_notes.dart。--min-supported 给出最低仍可用的
+# 版本名，低于它的版本会被强制提示更新。--dry-run 只生成说明文件、打印上传命令，
 # 不上传。
+#
+# 正式版写 latest.json；带预发布段的（alpha、beta、rc）写 beta.json，只有打开了「接收
+# 测试版更新」的应用会读。两份互不覆盖，应用与官网自己比较哪个新。
 #
 # 只收分 ABI 的包：通用包的版本号比同一版本的分包小（分包另加 ABI 偏移），装着
 # arm64 分包的手机会把通用包当成降级拒装。
 #
 # 需要 Android SDK 的 aapt2（核对包里的版本）、jq、wrangler（未装时用 npx 取）。
-# latest.json 的格式见 lib/update/manifest.dart。
+# 说明文件的格式见 lib/update/manifest.dart。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -146,7 +149,11 @@ for abi in arm64-v8a armeabi-v7a x86_64; do
 done
 
 mkdir -p build/update
-manifest=build/update/latest.json
+case "$version" in
+  *-*) manifest_key=beta.json ;;
+  *) manifest_key=latest.json ;;
+esac
+manifest=build/update/$manifest_key
 jq -n \
   --arg versionName "$version" \
   --argjson versionCode "$version_code" \
@@ -180,9 +187,9 @@ put() {
   fi
 }
 
-# 先传安装包，最后传 latest.json：说明文件指向的包必须已经在桶里。
+# 先传安装包，最后传说明文件：它指向的包必须已经在桶里。
 for ((i = 0; i < ${#uploads[@]}; i += 2)); do
   put "${uploads[i]}" "${uploads[i + 1]}" application/vnd.android.package-archive \
     'public, max-age=31536000, immutable'
 done
-put "$manifest" latest.json application/json no-cache
+put "$manifest" "$manifest_key" application/json no-cache

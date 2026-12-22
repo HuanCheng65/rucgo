@@ -29,6 +29,22 @@ final updatePolicyProvider = Provider<UpdatePolicy>(
   name: 'updatePolicy',
 );
 
+/// 「接收测试版更新」的开关。
+final betaUpdatesProvider =
+    NotifierProvider<BetaUpdatesNotifier, bool>(BetaUpdatesNotifier.new, name: 'betaUpdates');
+
+class BetaUpdatesNotifier extends Notifier<bool> {
+  @override
+  bool build() => ref.watch(updatePolicyProvider).beta;
+
+  /// 存下开关，再按新渠道查一次。下载中不能换。
+  Future<void> set(bool value) async {
+    await ref.read(updatePolicyProvider).setBeta(value);
+    state = value;
+    await ref.read(updateProvider.notifier).recheck();
+  }
+}
+
 final updateProvider =
     NotifierProvider<UpdateNotifier, UpdateState>(UpdateNotifier.new, name: 'update');
 
@@ -71,13 +87,17 @@ class UpdateNotifier extends Notifier<UpdateState> {
     if (!_policy.dueToday) return;
 
     state = const UpdateChecking(silent: true);
+    final beta = _policy.beta;
     final UpdateInfo info;
     try {
-      info = await _client.fetchLatest();
+      info = await _client.fetchLatest(includeBeta: beta);
     } on UpdateFailure catch (e) {
+      if (_policy.beta != beta) return;
       state = UpdateFailed(e, silent: true);
       return;
     }
+    // 查的时候换了渠道：结果作废，由 [recheck] 那一次说了算。
+    if (_policy.beta != beta) return;
     await _policy.recordChecked();
 
     final installed = await _installedCode();
@@ -92,17 +112,27 @@ class UpdateNotifier extends Notifier<UpdateState> {
   Future<void> check() async {
     if (_busy || state is UpdateReadyToInstall) return;
     state = const UpdateChecking(silent: false);
+    final beta = _policy.beta;
     final UpdateInfo info;
     try {
-      info = await _client.fetchLatest();
+      info = await _client.fetchLatest(includeBeta: beta);
     } on UpdateFailure catch (e) {
+      if (_policy.beta != beta) return;
       state = UpdateFailed(e, silent: false);
       return;
     }
+    if (_policy.beta != beta) return;
     final installed = await _installedCode();
     state = info.versionCode > installed
         ? UpdateAvailable(info, forced: UpdatePolicy.isForced(info, installedCode: installed))
         : const UpdateUpToDate();
+  }
+
+  /// 换了渠道：原来查到的、下好的都不算数，按新渠道重查。没查成时下一次进前台再试。
+  Future<void> recheck() async {
+    if (state is UpdateDownloading) throw StateError('下载中不能换更新渠道');
+    state = const UpdateIdle();
+    await checkSilently();
   }
 
   /// 用户对这一版点了「稍后」。之后的静默检查不再为它弹面板，更新的版本照样弹；这一版

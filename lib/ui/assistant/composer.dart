@@ -63,7 +63,11 @@ class AssistantComposer extends StatelessWidget {
     required this.voice,
     required this.meter,
     this.hint,
+    this.top,
   });
+
+  /// 输入框上面、同一块玻璃里的一条，如写信页里选中的那一句。
+  final Widget? top;
 
   /// 输入框里的提示，默认「问 Remi」。
   final String? hint;
@@ -108,7 +112,7 @@ class AssistantComposer extends StatelessWidget {
           )..layout(maxWidth: constraints.maxWidth - _start - Gap.s - _button - _end);
           final lines = painter.computeLineMetrics();
           final lineHeight = lines.first.height;
-          final multi = lines.length > 1 && !speaking;
+          final multi = (lines.length > 1 && !speaking) || top != null;
           painter.dispose();
           // 一行时字在条里竖直居中。
           final vertical = (composerMinHeight - lineHeight) / 2;
@@ -131,81 +135,88 @@ class AssistantComposer extends StatelessWidget {
                   ),
                 ),
               ),
-              ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: composerMinHeight),
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ?top,
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: composerMinHeight),
+                    child: Stack(
+                      clipBehavior: Clip.none,
                       children: [
-                        Expanded(
-                          child: IgnorePointer(
-                            ignoring: speaking,
-                            child: _Fade(
-                              shown: !speaking,
-                              child: Padding(
-                                padding: EdgeInsets.fromLTRB(_start, vertical, 0, vertical),
-                                child: TextField(
-                                  controller: controller,
-                                  focusNode: focus,
-                                  style: style,
-                                  keyboardType: TextInputType.multiline,
-                                  textInputAction: TextInputAction.send,
-                                  onSubmitted: busy ? null : onSend,
-                                  minLines: 1,
-                                  maxLines: speaking ? 1 : _maxLines,
-                                  decoration: InputDecoration.collapsed(
-                                    hintText: hint ?? l10n.assistantInputHint,
-                                    hintStyle: style.copyWith(color: c.textTertiary),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Expanded(
+                              child: IgnorePointer(
+                                ignoring: speaking,
+                                child: _Fade(
+                                  shown: !speaking,
+                                  child: Padding(
+                                    padding: EdgeInsets.fromLTRB(_start, vertical, 0, vertical),
+                                    child: TextField(
+                                      controller: controller,
+                                      focusNode: focus,
+                                      style: style,
+                                      keyboardType: TextInputType.multiline,
+                                      textInputAction: TextInputAction.send,
+                                      onSubmitted: busy ? null : onSend,
+                                      minLines: 1,
+                                      maxLines: speaking ? 1 : _maxLines,
+                                      decoration: InputDecoration.collapsed(
+                                        hintText: hint ?? l10n.assistantInputHint,
+                                        hintStyle: style.copyWith(color: c.textTertiary),
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
-                          ),
-                        ),
-                        const SizedBox(width: Gap.s),
-                        Padding(
-                          padding: const EdgeInsets.all(_end),
-                          child: SizedBox.square(
-                            dimension: _button,
-                            child: Stack(
-                              clipBehavior: Clip.none,
-                              children: [
-                                _MicButton(voice: voice, meter: meter, shown: slot == _Slot.mic),
-                                _SendButton(
-                                  slot: slot,
-                                  label: switch (slot) {
-                                    _Slot.stop when recognizing => l10n.voiceStopRecognizing,
-                                    _Slot.stop => l10n.assistantStop,
-                                    _Slot.done => l10n.voiceDone,
-                                    _Slot.send || _Slot.mic => l10n.assistantSend,
-                                  },
-                                  onTap: switch (slot) {
-                                    _Slot.stop when recognizing => voice.cancel,
-                                    _Slot.stop => onStop,
-                                    _Slot.done => voice.finish,
-                                    _Slot.send || _Slot.mic => () => onSend(controller.text),
-                                  },
+                            const SizedBox(width: Gap.s),
+                            Padding(
+                              padding: const EdgeInsets.all(_end),
+                              child: SizedBox.square(
+                                dimension: _button,
+                                child: Stack(
+                                  clipBehavior: Clip.none,
+                                  children: [
+                                    _MicButton(voice: voice, meter: meter, shown: slot == _Slot.mic),
+                                    _SendButton(
+                                      slot: slot,
+                                      label: switch (slot) {
+                                        _Slot.stop when recognizing => l10n.voiceStopRecognizing,
+                                        _Slot.stop => l10n.assistantStop,
+                                        _Slot.done => l10n.voiceDone,
+                                        _Slot.send || _Slot.mic => l10n.assistantSend,
+                                      },
+                                      onTap: switch (slot) {
+                                        _Slot.stop when recognizing => voice.cancel,
+                                        _Slot.stop => onStop,
+                                        _Slot.done => voice.finish,
+                                        _Slot.send || _Slot.mic => () => onSend(controller.text),
+                                      },
+                                    ),
+                                  ],
                                 ),
-                              ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        Positioned.fill(
+                          right: _button + _end + Gap.s,
+                          child: IgnorePointer(
+                            ignoring: !speaking,
+                            child: _Fade(
+                              shown: speaking,
+                              child: _Recording(voice: voice, locked: locked, recognizing: recognizing),
                             ),
                           ),
                         ),
                       ],
                     ),
-                    Positioned.fill(
-                      right: _button + _end + Gap.s,
-                      child: IgnorePointer(
-                        ignoring: !speaking,
-                        child: _Fade(
-                          shown: speaking,
-                          child: _Recording(voice: voice, locked: locked, recognizing: recognizing),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ],
           );

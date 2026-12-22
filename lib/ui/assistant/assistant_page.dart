@@ -22,6 +22,7 @@ import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../state/assistant_prefill.dart';
 import '../../state/assistant.dart';
 import '../../agent/tasks/task.dart' show AgentTask;
 import '../../state/tasks.dart';
@@ -220,6 +221,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
       });
     }
     _scroll.addListener(_measure);
+    _takePrefill();
     if (widget.task != null) {
       SchedulerBinding.instance.addPostFrameCallback((_) async {
         if (!mounted) return;
@@ -266,6 +268,8 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
   /// 识别出了字：填进输入框，按词一组淡入；淡完把光标交给输入框，接着改或直接发。
   void _onVoice() {
     if (!_voice.hasTranscript || !mounted) return;
+    // 上面压着写信页时，那边也有一个输入条，字归它。
+    if (ModalRoute.of(context)?.isCurrent == false) return;
     final text = _voice.takeTranscript()!;
     final animate = !Motion.reduced(context);
     _input.fadeIn(text, animate: animate);
@@ -299,6 +303,19 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
       case _:
         break;
     }
+  }
+
+  /// 从别处带着一句话过来问（如邮件页的「问 Remi」）。
+  void _takePrefill() {
+    if (widget.task != null || ref.read(assistantPrefillProvider) == null) return;
+    // 取走要改提供者，不能在建页面的途中做；也等外壳先切到这一页再要焦点。
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final text = ref.read(assistantPrefillProvider.notifier).take();
+      if (text == null) return;
+      _input.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+      _focus.requestFocus();
+    });
   }
 
   /// 任务卡上按了「修改」：改任务是对助手说一句、由它重建，输入框里先写好开头，
@@ -469,6 +486,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
     final config = ref.watch(assistantConfigProvider);
     final chat = ref.watch(_chat);
     ref.listen(_chat, (_, _) => _wake());
+    ref.listen(assistantPrefillProvider, (_, _) => _takePrefill());
     final taskName = widget.task == null
         ? null
         : ref.watch(tasksProvider).value?.where((t) => t.id == widget.task).firstOrNull?.name ?? '';
@@ -479,6 +497,8 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
     final barBottom = (keyboard > 0 ? keyboard : media.padding.bottom) + floatGap;
     final ready = config.value?.llm.complete ?? false;
     final last = chat.turns.lastOrNull;
+    // 最近这一问放着一份没发出的邮件草稿：接着说的多半是怎么改它。
+    final drafting = last is ReplyTurn && last.cards.any((card) => card is MailDraftCard && card.draft.editable);
     final suggestions = switch (last) {
       ReplyTurn(status: ReplyStatus.done, :final suggestions) when suggestions.isNotEmpty => suggestions,
       _ => const <String>[],
@@ -789,7 +809,9 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
                     child: AssistantComposer(
                       hint: chat.turns.any((t) => t is ReplyTurn && t.restored != null)
                           ? l10n.assistantContinueHint
-                          : null,
+                          : drafting
+                              ? l10n.assistantMailInputHint
+                              : null,
                       controller: _input,
                       focus: _focus,
                       busy: chat.busy,
@@ -1360,6 +1382,7 @@ bool _standalone(AssistantCard card) => switch (card) {
       DeclarationCard() ||
       CancelBookingCard() ||
       RepairFillCard() ||
+      MailDraftCard() ||
       TaskCard() ||
       HallFillCard() =>
         false,

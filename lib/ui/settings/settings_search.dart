@@ -12,6 +12,7 @@ import '../../reminders/reminder_plan.dart';
 import '../../state/assistant.dart';
 import '../../state/authorization.dart';
 import '../../state/calendar_sync.dart';
+import '../../state/mail.dart';
 import '../../state/places.dart';
 import '../../state/reminders.dart';
 import '../../state/settings.dart';
@@ -26,6 +27,8 @@ import '../assistant/assistant_model_page.dart';
 import '../assistant/assistant_settings_page.dart';
 import '../assistant/assistant_voice_page.dart';
 import '../assistant/authorization_page.dart';
+import '../mail/mail_account_page.dart';
+import '../mail/mail_labels.dart' show mailAccountName;
 import 'about_page.dart';
 import 'account_page.dart';
 import 'appearance_page.dart';
@@ -93,6 +96,7 @@ List<SettingsEntry> settingsIndex(
   final voice = watch(voiceConfigProvider).value;
   final authMode = watch(authSettingsProvider).value?.mode;
   final amapKey = watch(amapKeyProvider).value;
+  final mailboxes = watch(mailAccountsProvider).value ?? const [];
   final developer = watch(developerModeProvider);
 
   List<SettingsEntry> page(
@@ -177,8 +181,14 @@ List<SettingsEntry> settingsIndex(
       ...page(
         [...remi, l10n.externalToolsGroup],
         ExternalToolsPage.new,
-        [l10n.amapTitle, l10n.mcpAdd],
+        [l10n.amapTitle, l10n.mailAdd, l10n.mcpAdd],
       ),
+      for (final account in mailboxes)
+        ...page(
+          [...remi, l10n.externalToolsGroup, mailAccountName(l10n, account)],
+          () => MailAccountPage(id: account.id),
+          [l10n.mailNameLabel, l10n.mailFolders, l10n.mailRange, l10n.mailBlocked, l10n.mailUpdateCode, l10n.mailRemove],
+        ),
       ...page(
         [...remi, l10n.externalToolsGroup, l10n.amapTitle],
         () => AmapSettingsPage(initial: amapKey),
@@ -270,6 +280,7 @@ List<SettingsEntry> settingsIndex(
     ),
     ...page(about, AboutPage.new, [
       l10n.updateCheck,
+      l10n.updateBeta,
       l10n.aboutDataNotes,
       l10n.aboutLicenses,
       if (developer) l10n.settingsDebug,

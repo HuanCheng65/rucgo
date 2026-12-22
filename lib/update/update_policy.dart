@@ -10,7 +10,10 @@ abstract final class UpdateKeys {
   /// 用户点过「稍后」的那一版的版本号。比它新的照样提示。
   static const snoozed = 'update.snoozed';
 
-  static const all = {lastCheck, snoozed};
+  /// 接收测试版更新，默认关。
+  static const beta = 'update.beta';
+
+  static const all = {lastCheck, snoozed, beta};
 }
 
 /// 什么时候静默检查、查到了要不要提示。手动检查不经过这里。
@@ -25,6 +28,15 @@ class UpdatePolicy {
 
   /// 记下今天已经查过。只在检查成功后调用：没网时下一次进前台再试。
   Future<void> recordChecked() => _prefs.setString(UpdateKeys.lastCheck, _day(_now()));
+
+  /// 检查时要不要带上测试版。
+  bool get beta => _prefs.getBool(UpdateKeys.beta) ?? false;
+
+  /// 换了渠道，今天查过的不算数，清掉重查。
+  Future<void> setBeta(bool value) async {
+    await _prefs.setBool(UpdateKeys.beta, value);
+    await _prefs.remove(UpdateKeys.lastCheck);
+  }
 
   /// 静默检查查到 [info] 后，要不要告诉用户。
   ///

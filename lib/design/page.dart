@@ -232,7 +232,7 @@ class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
         SliverToBoxAdapter(child: SizedBox(height: barBottom)),
         if (widget.large)
           SliverToBoxAdapter(
-            child: _MeasureHeight(
+            child: MeasureHeight(
               onHeight: _onLargeHeight,
               child: _LargeTitle(
                 title: widget.title,
@@ -778,7 +778,7 @@ class _PinnedRow extends StatelessWidget {
         right: 0,
         child: child!,
       ),
-      child: _MeasureHeight(onHeight: onHeight, child: child),
+      child: MeasureHeight(onHeight: onHeight, child: child),
     );
   }
 }
@@ -907,8 +907,8 @@ class ScrollFollower extends ValueNotifier<double> {
 }
 
 /// 把子组件布局后的高度报上去。
-class _MeasureHeight extends SingleChildRenderObjectWidget {
-  const _MeasureHeight({required this.onHeight, super.child});
+class MeasureHeight extends SingleChildRenderObjectWidget {
+  const MeasureHeight({super.key, required this.onHeight, super.child});
 
   final ValueChanged<double> onHeight;
 
@@ -917,9 +917,8 @@ class _MeasureHeight extends SingleChildRenderObjectWidget {
       _RenderMeasureHeight(onHeight);
 
   @override
-  void updateRenderObject(
-          BuildContext context, _RenderMeasureHeight renderObject) =>
-      renderObject.onHeight = onHeight;
+  void updateRenderObject(BuildContext context, RenderObject renderObject) =>
+      (renderObject as _RenderMeasureHeight).onHeight = onHeight;
 }
 
 class _RenderMeasureHeight extends RenderProxyBox {

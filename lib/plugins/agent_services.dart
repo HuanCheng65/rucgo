@@ -10,6 +10,7 @@ import '../agent/campus/directory.dart';
 import '../agent/loop_plugins.dart';
 import '../agent/prompt.dart';
 import '../agent/tool.dart';
+import '../agent/tools/mail.dart' show mailTools;
 import '../agent/tools/workspace_tools.dart' show workspaceTools;
 import '../state/agent_log.dart' show ViewsPlugin;
 import 'js_plugin.dart';
@@ -25,11 +26,20 @@ class PromptSection {
 
 /// 组提示要用的输入。
 class PromptInput {
-  const PromptInput({required this.directory, required this.now, this.features = const {}, this.tools = const []});
+  const PromptInput({
+    required this.directory,
+    required this.now,
+    this.features = const {},
+    this.mail = false,
+    this.tools = const [],
+  });
 
   final SiteDirectory directory;
   final DateTime now;
   final Map<String, String> features;
+
+  /// 接了邮箱没有。
+  final bool mail;
 
   /// 这段对话的工具名单，由 [agentTools] 合成（见 [sessionPrompt]）。
   final List<AgentTool> tools;
@@ -37,9 +47,12 @@ class PromptInput {
 
 /// 工具名单要用的输入。
 class ToolsInput {
-  const ToolsInput(this.directory);
+  const ToolsInput(this.directory, {this.mail = false});
 
   final SiteDirectory directory;
+
+  /// 接了邮箱没有。
+  final bool mail;
 }
 
 String _toolName(AgentTool tool) => tool.name;
@@ -59,6 +72,7 @@ abstract final class ToolOrder {
   static const conversation = 100;
   static const workspace = 200;
   static const memory = 300;
+  static const mail = 400;
 }
 
 /// 组好的提示。不可变：插件改要用 [insertAfter] / [withTools] / [withTurn] 生成新的。
@@ -103,27 +117,29 @@ Future<PromptParts> sessionPrompt(Kernel kernel, PromptInput input) => kernel.ca
     directory: input.directory,
     now: input.now,
     features: input.features,
-    tools: kernel.get(agentTools, ToolsInput(input.directory)),
+    mail: input.mail,
+    tools: kernel.get(agentTools, ToolsInput(input.directory, mail: input.mail)),
   ),
 );
 
 /// 一段对话的 [sessionPrompt] 只算一次：对话中途装、撤插件不改动它，前缀缓存不断，从下一段
 /// 对话起生效。换了输入，或用户改了 [PromptCache.session] 的 basis 里的设置才重算。
 class PromptCache {
-  (Kernel, Object, Map<String, String>, Object?)? _key;
+  (Kernel, Object, Map<String, String>, bool, Object?)? _key;
   PromptParts? _parts;
 
   /// [basis] 是用户当场要见效的设置（开关「使用记忆」、换身份），按 `==` 比。
   Future<PromptParts> session(Kernel kernel, PromptInput input, {Object? basis}) async {
-    if ((_key, _parts) case ((final k, final directory, final features, final b), final parts?)
+    if ((_key, _parts) case ((final k, final directory, final features, final mail, final b), final parts?)
         when identical(k, kernel) &&
             identical(directory, input.directory) &&
             _sameMap(features, input.features) &&
+            mail == input.mail &&
             b == basis) {
       return parts;
     }
     final parts = await sessionPrompt(kernel, input);
-    _key = (kernel, input.directory, input.features, basis);
+    _key = (kernel, input.directory, input.features, input.mail, basis);
     return _parts = parts;
   }
 
@@ -165,6 +181,19 @@ class ConversationToolsPlugin extends Plugin {
   void setup(PluginScope scope) => scope.contribute(agentTools, (_) => _tools, order: ToolOrder.conversation);
 }
 
+/// 邮箱的工具：接了邮箱才有。只装进主对话，后台不读邮件。
+class MailToolsPlugin extends Plugin {
+  @override
+  String get id => 'builtin.tools.mail';
+
+  @override
+  Trust get trust => Trust.builtin;
+
+  @override
+  void setup(PluginScope scope) =>
+      scope.contribute(agentTools, (input) => input.mail ? mailTools : const [], order: ToolOrder.mail);
+}
+
 /// App 自带的三种 Agent。
 class ProfilesPlugin extends Plugin {
   @override
@@ -181,7 +210,7 @@ class ProfilesPlugin extends Plugin {
   void setup(PluginScope scope) => scope.contribute(
     agentProfiles,
     (_) => [
-      AgentProfile(id: chat, plugins: () => [ConversationToolsPlugin.chat()]),
+      AgentProfile(id: chat, plugins: () => [ConversationToolsPlugin.chat(), MailToolsPlugin()]),
       AgentProfile(id: task, plugins: () => [ConversationToolsPlugin.task()]),
       // 工具、提示与压缩后补回的现状跟着项目走，由制作会话自己带（见 `BuildSession`）。
       AgentProfile(
