@@ -11,7 +11,8 @@ const _blocks = {
 const _skipped = {'head', 'script', 'style', 'title', 'template'};
 
 /// HTML 正文换成纯文字：一个块级元素一段，链接的网址写在文字后面。
-String htmlToText(String source) {
+/// [links] 为假时不写网址。
+String htmlToText(String source, {bool links = true}) {
   final out = StringBuffer();
   void walk(Node node) {
     if (node is Text) {
@@ -31,7 +32,7 @@ String htmlToText(String source) {
     if (name == 'li') out.write('- ');
     node.nodes.forEach(walk);
     if (name == 'td' || name == 'th') out.write('  ');
-    if (name == 'a') {
+    if (links && name == 'a') {
       final href = node.attributes['href']?.trim() ?? '';
       if (href.startsWith('http') && !node.text.contains(href)) out.write('（$href）');
     }
@@ -48,3 +49,32 @@ String tidyText(String text) => [
       for (final line in text.replaceAll(RegExp('[\u200b\u200c\u200d\ufeff]'), '').split(RegExp(r'\r\n|\r|\n')))
         if (line.trim() case final t when t.isNotEmpty) t,
     ].join('\n');
+
+/// 换成纯文字会丢东西的正文：有图、有排版用的表格、有底色。只有字的照纯文字显示，跟随应用的
+/// 字号与深浅色。
+bool isStyledHtml(String source) {
+  final body = html.parse(source).body;
+  if (body == null) return false;
+  if (body.querySelectorAll('img').any((i) => !isTrackingImage(i))) return true;
+  if (body.querySelectorAll('table').any((t) => t.querySelectorAll('td, th').length > 1)) return true;
+  return body.querySelectorAll('[bgcolor], [background], [style*="background"]').any((e) {
+    final style = e.attributes['style']?.toLowerCase() ?? '';
+    final color = e.attributes['bgcolor']?.toLowerCase() ??
+        RegExp(r'background(?:-color)?\s*:\s*([^;]+)').firstMatch(style)?[1]?.trim() ??
+        '';
+    return !const {'', '#fff', '#ffffff', 'white', 'transparent', 'none', 'initial', 'inherit', 'rgb(255, 255, 255)', 'rgb(255,255,255)'}
+        .contains(color);
+  });
+}
+
+/// 一两个像素大的图：只用来告诉发件人信被打开了。
+bool isTrackingImage(Element image) {
+  bool tiny(String side) {
+    final given = image.attributes[side] ??
+        RegExp('(?:^|[;\\s])$side\\s*:\\s*([0-9.]+)px').firstMatch(image.attributes['style'] ?? '')?[1];
+    final size = double.tryParse(given ?? '');
+    return size != null && size <= 2;
+  }
+
+  return tiny('width') || tiny('height');
+}

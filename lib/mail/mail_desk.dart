@@ -120,5 +120,12 @@ class MailDesk {
     return _with(a, () => client.download(a, mail, attachment));
   }
 
+  /// 用户自己在邮箱里做的事：不受给 Remi 设的范围限制。
+  Future<T> own<T>(String accountId, Future<T> Function(MailAccount account, MailClient client) work) async {
+    final a = account(accountId);
+    if (a == null) throw const MailRefused('这个邮箱已经移除');
+    return _with(a, () => work(a, client));
+  }
+
   Future<void> send(MailAccount account, OutgoingMail mail) => _with(account, () => client.send(account, mail));
 }

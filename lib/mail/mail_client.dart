@@ -19,7 +19,13 @@ class MailSummary {
     this.cc = const [],
     this.replyTo,
     this.messageId,
+    this.references = const [],
     this.seen = true,
+    this.flagged = false,
+    this.answered = false,
+    this.hasFiles = false,
+    this.bulk = false,
+    this.preview = '',
   });
 
   factory MailSummary.fromJson(Map<String, dynamic> json) => MailSummary(
@@ -29,12 +35,27 @@ class MailSummary {
         subject: json['subject'] as String,
         from: MailPerson.fromJson(json['from'] as Map<String, dynamic>),
         date: DateTime.parse(json['date'] as String),
+        to: _people(json['to']),
+        cc: _people(json['cc']),
         replyTo: switch (json['replyTo']) {
           final Map<String, dynamic> p => MailPerson.fromJson(p),
           _ => null,
         },
         messageId: json['messageId'] as String?,
+        references: (json['references'] as List?)?.cast<String>() ?? const [],
+        // 早先存下的没有写这一项，读过的才会被存。
+        seen: json['unseen'] != true,
+        flagged: json['flagged'] == true,
+        answered: json['answered'] == true,
+        hasFiles: json['files'] == true,
+        bulk: json['bulk'] == true,
+        preview: json['preview'] as String? ?? '',
       );
+
+  static List<MailPerson> _people(Object? json) => switch (json) {
+        final List<dynamic> all => [for (final p in all) MailPerson.fromJson(p as Map<String, dynamic>)],
+        _ => const [],
+      };
 
   /// [MailAccount.id]。
   final String account;
@@ -55,10 +76,49 @@ class MailSummary {
 
   /// 邮件头里的 Message-ID，回复时用它接上原来的往来。
   final String? messageId;
+
+  /// 往来里更早各封的 Message-ID，靠它把同一段往来合到一起。只有 [MailClient.browse] 给。
+  final List<String> references;
   final bool seen;
+
+  /// 用户加了星标。
+  final bool flagged;
+
+  /// 用户回复过这一封。
+  final bool answered;
+
+  // 下面几项只有 [MailClient.browse] 给。
+
+  final bool hasFiles;
+
+  /// 邮件头里带着退订或列表标记：订阅、推广、系统群发。
+  final bool bulk;
+
+  /// 正文开头的一小段，一行。
+  final String preview;
 
   /// 认出一封邮件的键。
   String get key => '$account/$folder/$uid';
+
+  MailSummary copyWith({bool? seen, bool? flagged, bool? answered, String? preview}) => MailSummary(
+        account: account,
+        folder: folder,
+        uid: uid,
+        subject: subject,
+        from: from,
+        date: date,
+        to: to,
+        cc: cc,
+        replyTo: replyTo,
+        messageId: messageId,
+        references: references,
+        seen: seen ?? this.seen,
+        flagged: flagged ?? this.flagged,
+        answered: answered ?? this.answered,
+        hasFiles: hasFiles,
+        bulk: bulk,
+        preview: preview ?? this.preview,
+      );
 
   Map<String, Object?> toJson() => {
         'account': account,
@@ -67,8 +127,17 @@ class MailSummary {
         'subject': subject,
         'from': from.toJson(),
         'date': date.toIso8601String(),
+        if (to.isNotEmpty) 'to': [for (final p in to) p.toJson()],
+        if (cc.isNotEmpty) 'cc': [for (final p in cc) p.toJson()],
         'replyTo': ?replyTo?.toJson(),
         'messageId': ?messageId,
+        if (references.isNotEmpty) 'references': references,
+        if (!seen) 'unseen': true,
+        if (flagged) 'flagged': true,
+        if (answered) 'answered': true,
+        if (hasFiles) 'files': true,
+        if (bulk) 'bulk': true,
+        if (preview.isNotEmpty) 'preview': preview,
       };
 }
 
@@ -87,12 +156,25 @@ class MailAttachment {
 /// 读出来的一封邮件。
 @immutable
 class MailMessage {
-  const MailMessage({required this.summary, required this.text, this.attachments = const [], this.references = const []});
+  const MailMessage({
+    required this.summary,
+    required this.text,
+    this.html,
+    this.bcc = const [],
+    this.attachments = const [],
+    this.references = const [],
+  });
 
   final MailSummary summary;
 
   /// 正文，纯文字，一行一段。
   final String text;
+
+  /// 有版式的正文（图片、表格、颜色），行内图片已经换成 data 地址。纯文字就说得清的为空。
+  final String? html;
+
+  /// 密送。只有自己存的草稿里有。
+  final List<MailPerson> bcc;
   final List<MailAttachment> attachments;
 
   /// 往来里更早各封的 Message-ID，回复时带上。
@@ -118,22 +200,37 @@ class OutgoingMail {
     required this.subject,
     required this.text,
     this.cc = const [],
+    this.bcc = const [],
     this.files = const [],
     this.inReplyTo,
     this.references = const [],
+    this.messageId,
+    this.html,
   });
 
   final MailPerson from;
   final List<MailPerson> to;
   final List<MailPerson> cc;
+
+  /// 密送：照样送到，但不写在邮件里。
+  final List<MailPerson> bcc;
   final String subject;
   final String text;
+
+  /// 有版式的一份，与 [text] 一起发，收件人那边挑能显示的。只有转发有版式的信时给。
+  final String? html;
   final List<OutgoingFile> files;
 
   /// 回复的那封的 Message-ID，新邮件为空。
   final String? inReplyTo;
   final List<String> references;
+
+  /// 这封自己的 Message-ID，不给就现生成一个。草稿用固定的，存第二次时认得出上一份。
+  final String? messageId;
 }
+
+/// 翻一个文件夹得到的一段，新的在前。
+typedef MailSlice = ({List<MailSummary> mails, bool more});
 
 /// 收发邮件没做成。
 sealed class MailFailure implements Exception {
@@ -187,6 +284,22 @@ abstract interface class MailClient {
   /// 让服务器在正文里找 [text]，给出命中的邮件，新的在前。服务器不支持时为空。
   Future<List<MailSummary>> searchText(MailAccount account, String folder, String text,
       {DateTime? since, DateTime? until, int limit});
+
+  /// 用户自己翻 [folder]：比 [list] 多给开头一段正文、有没有附件、是不是订阅，标记总是最新
+  /// 的。[flagged] 只要加了星标的；[text] 让服务器在标题、发件人、正文里找。
+  Future<MailSlice> browse(MailAccount account, String folder, {int limit, bool flagged, String? text});
+
+  /// 改 [uids] 的标记，没给的不动。
+  Future<void> mark(MailAccount account, String folder, List<int> uids, {bool? seen, bool? flagged, bool? answered});
+
+  /// 移到 [target]。
+  Future<void> move(MailAccount account, String folder, List<int> uids, String target);
+
+  /// 从服务器上彻底删掉，找不回来。
+  Future<void> erase(MailAccount account, String folder, List<int> uids);
+
+  /// 把草稿存进 [folder]，换掉 [OutgoingMail.messageId] 相同的上一份。[mail] 为空时只删上一份。
+  Future<void> keepDraft(MailAccount account, String folder, String messageId, OutgoingMail? mail);
 
   Future<MailMessage> read(MailAccount account, MailSummary mail);
 

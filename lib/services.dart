@@ -29,6 +29,7 @@ import 'reminders/reminder_settings.dart';
 import 'agent/memory.dart';
 import 'state/agenda_book.dart';
 import 'state/handin.dart';
+import 'state/mailbox.dart' show FileMailStore, MailStore, mailStoreProvider;
 import 'state/assistant.dart' show assistantMemoryProvider;
 import 'state/chat_history.dart' show ChatHistorySettings, chatStoreProvider;
 import 'state/authorization.dart';
@@ -86,6 +87,7 @@ class AppServices {
     required this.snapshots,
     required this.agenda,
     required this.handins,
+    required this.mails,
   });
 
   final SharedPreferencesWithCache preferences;
@@ -117,6 +119,9 @@ class AppServices {
   /// 要交的材料与提交记录，见 `state/handin.dart`。
   final HandinStore handins;
 
+  /// 邮箱各文件夹最近的几十封，见 `state/mailbox.dart`。
+  final MailStore mails;
+
   /// [webView] 为 false 时是后台：会话失效不去 WebView 里重采，见
   /// [SessionManager.webView]。
   static Future<AppServices> open({
@@ -137,6 +142,7 @@ class AppServices {
       JsonCache.open('sources', base: supportDir),
       JsonCache.open('agenda', base: supportDir),
       JsonCache.open('handin', base: supportDir),
+      JsonCache.open('mail', base: supportDir),
     ]);
     final notificationsFuture = LocalNotifications.open();
 
@@ -212,6 +218,7 @@ class AppServices {
       snapshots: DiskSnapshots(sourcesCache),
       agenda: FileAgendaStore(agendaFiles),
       handins: FileHandinStore(handinFiles),
+      mails: FileMailStore(caches[9]),
     );
   }
 
@@ -237,6 +244,7 @@ class AppServices {
         snapshotStoreProvider.overrideWithValue(snapshots),
         agendaStoreProvider.overrideWithValue(agenda),
         handinStoreProvider.overrideWithValue(handins),
+        mailStoreProvider.overrideWithValue(mails),
         localDataUsageProvider.overrideWithValue(LocalDataUsage(Directory(support))),
         assistantMemoryProvider.overrideWithValue(FileMemoryStore(Directory('$support/assistant/memory'))),
         chatStoreProvider.overrideWithValue(chats),

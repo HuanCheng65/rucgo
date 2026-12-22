@@ -5,12 +5,15 @@
 library;
 
 import 'dart:async';
+import 'dart:convert' show HtmlEscape;
+import 'dart:io';
 
 import 'package:flutter/foundation.dart' show listEquals;
 
 import '../mail/mail_account.dart';
 import '../mail/mail_client.dart';
 import '../mail/mail_desk.dart';
+import '../mail/mailbox.dart' show forwardSubject;
 import 'actions.dart';
 
 enum MailDraftState {
@@ -35,7 +38,12 @@ class MailDraft extends CardAction {
     required this._body,
     required this._deliver,
     this.cc = const [],
+    this.bcc = const [],
     this.original,
+    this.forward = false,
+    this.signature = '',
+    this.messageId,
+    this.references = const [],
   });
 
   /// 按下发送后等几秒。
@@ -44,13 +52,26 @@ class MailDraft extends CardAction {
   final String id;
 
   /// 从哪个邮箱发（[MailAccount.id]）。
-  final String account;
+  String account;
   List<MailPerson> to;
   List<MailPerson> cc;
+  List<MailPerson> bcc;
   String subject;
 
-  /// 回复的那一封，新邮件为空。
+  /// 回复或转发的那一封，新邮件为空。
   final MailMessage? original;
+
+  /// 是转发：原信的内容接在正文后面一起发出。
+  final bool forward;
+
+  /// 接在正文后面的签名，不算正文：Remi 改写时碰不到，只有签名的也算没写。
+  String signature;
+
+  /// 固定的 Message-ID：存到邮箱草稿箱里的几次靠它认出是同一份。只在用户自己的邮箱里写的才有。
+  final String? messageId;
+
+  /// 从草稿箱里打开的没有 [original]，用它接上原来的往来。
+  final List<String> references;
   final Future<void> Function(MailDraft draft) _deliver;
 
   final files = <OutgoingFile>[];
@@ -90,6 +111,12 @@ class MailDraft extends CardAction {
   void settle() => onSettled?.call();
 
   bool get isEmpty => _body.trim().isEmpty;
+
+  /// 什么都没填过，离开时不用留。
+  bool get untouched => isEmpty && files.isEmpty && (original != null || (to.isEmpty && cc.isEmpty && subject.trim().isEmpty));
+
+  /// 正文加签名。
+  String get fullText => signature.trim().isEmpty ? _body : '${_body.trimRight()}\n\n${signature.trim()}';
   bool get editable => state == MailDraftState.editing;
 
   @override
@@ -105,6 +132,12 @@ class MailDraft extends CardAction {
     version = data.version;
     to = data.to;
     cc = data.cc;
+    bcc = data.bcc;
+    account = data.account;
+    signature = data.signature;
+    files
+      ..clear()
+      ..addAll(data.files);
     subject = data.subject;
     _body = data.body;
     if (data.sent) state = MailDraftState.sent;
@@ -125,10 +158,27 @@ class MailDraft extends CardAction {
     _changed();
   }
 
-  void setPeople({List<MailPerson>? to, List<MailPerson>? cc}) {
-    if (!editable || (listEquals(to ?? this.to, this.to) && listEquals(cc ?? this.cc, this.cc))) return;
+  void setPeople({List<MailPerson>? to, List<MailPerson>? cc, List<MailPerson>? bcc}) {
+    if (!editable ||
+        (listEquals(to ?? this.to, this.to) && listEquals(cc ?? this.cc, this.cc) && listEquals(bcc ?? this.bcc, this.bcc))) {
+      return;
+    }
     this.to = to ?? this.to;
     this.cc = cc ?? this.cc;
+    this.bcc = bcc ?? this.bcc;
+    _changed();
+  }
+
+  /// 换一个邮箱发。
+  void setAccount(String id) {
+    if (!editable || id == account) return;
+    account = id;
+    _changed();
+  }
+
+  void setSignature(String text) {
+    if (!editable || text == signature) return;
+    signature = text;
     _changed();
   }
 
@@ -170,7 +220,8 @@ class MailDraft extends CardAction {
 
   /// 用户按了发送：开始倒数。
   void send() {
-    if (!editable || isEmpty || to.isEmpty) return;
+    // 转发可以不写正文。
+    if (!editable || (isEmpty && !forward) || to.isEmpty) return;
     state = MailDraftState.waiting;
     remaining = sendDelay;
     failure = null;
@@ -272,14 +323,28 @@ class MailDrafts {
     List<MailPerson> cc = const [],
     String? subject,
     String body = '',
+    bool forward = false,
+    String signature = '',
+    String? messageId,
+    List<MailPerson> bcc = const [],
+    List<String> references = const [],
   }) {
     final reply = original?.summary;
     final draft = MailDraft(
       id: '${desk.now().microsecondsSinceEpoch}-${_drafts.length}',
       account: account,
-      to: to ?? [if (reply != null) replyTarget(reply)],
+      to: to ?? [if (reply != null && !forward) replyTarget(reply)],
       cc: cc,
-      subject: subject ?? (reply == null ? '' : replySubject(reply.subject)),
+      bcc: bcc,
+      forward: forward,
+      signature: signature,
+      messageId: messageId,
+      references: references,
+      subject: subject ??
+          switch (reply) {
+            null => '',
+            final r => forward ? forwardSubject(r.subject) : replySubject(r.subject),
+          },
       body: body,
       original: original,
       deliver: _deliver,
@@ -300,6 +365,9 @@ class MailDrafts {
       subject: data.subject,
       body: data.body,
       original: data.original,
+      forward: data.forward,
+      messageId: data.messageId,
+      references: data.references,
       deliver: _deliver,
     ).._load(data);
   }
@@ -307,6 +375,17 @@ class MailDrafts {
   Future<void> _deliver(MailDraft draft) async {
     final account = desk.account(draft.account);
     if (account == null) throw const MailRefused('这个邮箱已经移除');
+    await desk.send(account, await compose(draft));
+    // 在原信上记一笔「已回复」，别的客户端也看得到。记不上不算没发成。
+    if (draft.original?.summary case final mail? when !draft.forward) {
+      unawaited(desk
+          .own(mail.account, (a, client) => client.mark(a, mail.folder, [mail.uid], answered: true))
+          .onError<MailFailure>((_, _) {}));
+    }
+  }
+
+  /// 这份草稿此刻发出去是什么样。
+  Future<OutgoingMail> compose(MailDraft draft) async {
     String? name;
     try {
       name = await desk.userName?.call();
@@ -315,20 +394,39 @@ class MailDrafts {
       name = null;
     }
     final original = draft.original;
-    await desk.send(
-      account,
-      OutgoingMail(
-        from: MailPerson(account.address, name ?? ''),
-        to: draft.to,
-        cc: draft.cc,
-        subject: draft.subject,
-        text: draft.body,
-        files: [...draft.files],
-        inReplyTo: original?.summary.messageId,
-        references: original?.references ?? const [],
-      ),
+    final forwarded = draft.forward ? original : null;
+    return OutgoingMail(
+      from: MailPerson(desk.account(draft.account)?.address ?? '', name ?? ''),
+      to: draft.to,
+      cc: draft.cc,
+      bcc: draft.bcc,
+      subject: draft.subject,
+      text: forwarded == null ? draft.fullText : '${draft.fullText}\n\n${forwardHeader(forwarded.summary)}\n\n${forwarded.text}',
+      html: switch (forwarded?.html) {
+        final html? => forwardHtml(draft.fullText, forwarded!.summary, html),
+        null => null,
+      },
+      files: [...draft.files],
+      inReplyTo: draft.forward ? null : original?.summary.messageId,
+      references: [...original?.references ?? draft.references],
+      messageId: draft.messageId,
     );
   }
+}
+
+/// 转发时写在原信前面的几行。
+String forwardHeader(MailSummary mail) => [
+      '---------- 转发的邮件 ----------',
+      '发件人：${mail.from}',
+      '时间：${mail.date.year}年${mail.date.month}月${mail.date.day}日 ${'${mail.date.hour}'.padLeft(2, '0')}:${'${mail.date.minute}'.padLeft(2, '0')}',
+      '主题：${mail.subject}',
+      if (mail.to.isNotEmpty) '收件人：${mail.to.join('，')}',
+    ].join('\n');
+
+/// 转发有版式的信：用户写的在前，原信照原样接在后面。
+String forwardHtml(String text, MailSummary mail, String html) {
+  String lines(String s) => const HtmlEscape().convert(s).replaceAll('\n', '<br>');
+  return '<div>${lines(text)}</div><br><div>${lines(forwardHeader(mail))}</div><br><div>$html</div>';
 }
 
 /// 回复发给谁：对方指定了回复地址的用它，名字照发件人的写。
@@ -341,7 +439,7 @@ MailPerson replyTarget(MailSummary mail) => switch (mail.replyTo) {
 String replySubject(String subject) =>
     RegExp(r'^\s*(re|回复|答复)\s*[:：]', caseSensitive: false).hasMatch(subject) ? subject : '回复：$subject';
 
-/// 存进对话记录的一份草稿。附件只是手机上的文件，不存：重开后要重新添加。
+/// 存进对话记录或本机的一份草稿。附件只记在手机上的哪里，文件没了就不带。
 class MailDraftData {
   const MailDraftData({
     required this.id,
@@ -353,6 +451,12 @@ class MailDraftData {
     required this.body,
     required this.sent,
     this.original,
+    this.bcc = const [],
+    this.forward = false,
+    this.signature = '',
+    this.messageId,
+    this.references = const [],
+    this.files = const [],
   });
 
   factory MailDraftData.of(MailDraft draft, {int? version}) => MailDraftData(
@@ -365,6 +469,12 @@ class MailDraftData {
         body: draft.body,
         sent: draft.state == MailDraftState.sent,
         original: draft.original,
+        bcc: draft.bcc,
+        forward: draft.forward,
+        signature: draft.signature,
+        messageId: draft.messageId,
+        references: draft.references,
+        files: [...draft.files],
       );
 
   factory MailDraftData.fromJson(Map<String, dynamic> json) {
@@ -378,10 +488,22 @@ class MailDraftData {
       subject: json['subject'] as String,
       body: json['body'] as String,
       sent: json['sent'] as bool? ?? false,
+      bcc: json['bcc'] == null ? const [] : people('bcc'),
+      forward: json['forward'] as bool? ?? false,
+      signature: json['signature'] as String? ?? '',
+      messageId: json['messageId'] as String?,
+      references: (json['references'] as List?)?.cast<String>() ?? const [],
+      files: [
+        for (final f in json['files'] as List? ?? const [])
+          // 选文件时系统给的是临时的一份，可能已经被清掉。
+          if (File((f as Map)['path'] as String).existsSync())
+            OutgoingFile(path: f['path'] as String, name: f['name'] as String, size: f['size'] as int),
+      ],
       original: switch (json['original']) {
         final Map<String, dynamic> o => MailMessage(
             summary: MailSummary.fromJson(o['mail'] as Map<String, dynamic>),
             text: o['text'] as String,
+            html: o['html'] as String?,
             references: (o['references'] as List).cast<String>(),
           ),
         _ => null,
@@ -398,6 +520,12 @@ class MailDraftData {
   final String body;
   final bool sent;
   final MailMessage? original;
+  final List<MailPerson> bcc;
+  final bool forward;
+  final String signature;
+  final String? messageId;
+  final List<String> references;
+  final List<OutgoingFile> files;
 
   Map<String, Object?> toJson() => {
         'id': id,
@@ -408,7 +536,13 @@ class MailDraftData {
         'subject': subject,
         'body': body,
         if (sent) 'sent': true,
+        if (bcc.isNotEmpty) 'bcc': [for (final p in bcc) p.toJson()],
+        if (forward) 'forward': true,
+        if (signature.isNotEmpty) 'signature': signature,
+        'messageId': ?messageId,
+        if (references.isNotEmpty) 'references': references,
+        if (files.isNotEmpty) 'files': [for (final f in files) {'path': f.path, 'name': f.name, 'size': f.size}],
         if (original case final MailMessage o)
-          'original': {'mail': o.summary.toJson(), 'text': o.text, 'references': o.references},
+          'original': {'mail': o.summary.toJson(), 'text': o.text, 'html': ?o.html, 'references': o.references},
       };
 }

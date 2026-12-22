@@ -95,6 +95,64 @@ class FakeMailClient implements MailClient {
     return [for (final m in mails) if (m.summary.folder == folder && m.text.contains(text)) m.summary];
   }
 
+  /// 改过标记、移动过的，按原来的键。
+  final marks = <String, ({bool? seen, bool? flagged, bool? answered})>{};
+  final gone = <String>{};
+  final moved = <(String, String)>[];
+  final drafts = <String, OutgoingMail>{};
+
+  MailSummary _now(MailSummary m) => switch (marks[m.key]) {
+        final k? => m.copyWith(seen: k.seen, flagged: k.flagged, answered: k.answered),
+        null => m,
+      };
+
+  @override
+  Future<MailSlice> browse(MailAccount account, String folder, {int limit = 50, bool flagged = false, String? text}) async {
+    _enter();
+    final all = [
+      for (final m in mails)
+        if (m.summary.account == account.id && m.summary.folder == folder && !gone.contains(m.summary.key))
+          if (text == null || '${m.summary.subject}${m.summary.from}${m.text}'.contains(text))
+            if (_now(m.summary) case final s when !flagged || s.flagged) s,
+    ]..sort((a, b) => b.date.compareTo(a.date));
+    return (mails: all.take(limit).toList(), more: all.length > limit);
+  }
+
+  @override
+  Future<void> mark(MailAccount account, String folder, List<int> uids, {bool? seen, bool? flagged, bool? answered}) async {
+    _enter();
+    for (final u in uids) {
+      final key = '${account.id}/$folder/$u';
+      final old = marks[key];
+      marks[key] = (seen: seen ?? old?.seen, flagged: flagged ?? old?.flagged, answered: answered ?? old?.answered);
+    }
+  }
+
+  @override
+  Future<void> move(MailAccount account, String folder, List<int> uids, String target) async {
+    _enter();
+    for (final u in uids) {
+      gone.add('${account.id}/$folder/$u');
+      moved.add(('${account.id}/$folder/$u', target));
+    }
+  }
+
+  @override
+  Future<void> erase(MailAccount account, String folder, List<int> uids) async {
+    _enter();
+    gone.addAll([for (final u in uids) '${account.id}/$folder/$u']);
+  }
+
+  @override
+  Future<void> keepDraft(MailAccount account, String folder, String messageId, OutgoingMail? mail) async {
+    _enter();
+    if (mail == null) {
+      drafts.remove(messageId);
+    } else {
+      drafts[messageId] = mail;
+    }
+  }
+
   @override
   Future<MailMessage> read(MailAccount account, MailSummary mail) async {
     _enter();
