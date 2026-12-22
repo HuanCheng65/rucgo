@@ -47,6 +47,7 @@ h1{margin:72px 0 40px;font-size:clamp(40px,6vw,72px);line-height:1.1;letter-spac
 .rel ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:12px}
 .rel li{color:var(--t2)}
 .rel li b{display:block;color:var(--t1);font-weight:600}
+.beta{margin-top:20px}.beta[hidden]{display:none}.beta .vn{font-size:clamp(28px,3.4vw,40px)}.beta p{margin:12px 0 0;font-size:15px;color:var(--t2)}
 .list{margin-top:48px}
 footer{padding-block:28px calc(28px + env(safe-area-inset-bottom,0px));font-size:13px;color:var(--t3);display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between;border-top:1px solid var(--bd)}
 @media(max-width:760px){h1{margin:40px 0 28px}.latest{grid-template-columns:minmax(0,1fr);gap:20px}.rel{grid-template-columns:minmax(0,1fr);gap:20px;padding:40px 0}.rel>header{position:static}}
@@ -72,24 +73,49 @@ footer{padding-block:28px calc(28px + env(safe-area-inset-bottom,0px));font-size
       <a class="abi" href="/download?abi=x86_64"><div><b>x86_64 版本</b><span><i>适用于模拟器</i> · <i>x86_64</i><em data-abi="x86_64"></em></span></div><span class="ms">download</span></a>
     </div>
   </div>
+  <div class="latest beta" id="beta" hidden>
+    <div>
+      <span class="lv">测试版</span>
+      <span class="vn" id="bvn"></span>
+      <span class="lv" id="bdate"></span>
+      <p>包含仍在完善的新功能，可能不够稳定。</p>
+    </div>
+    <div class="abis">
+      <a class="abi" href="/download?channel=beta&amp;abi=arm64-v8a"><div><b>下载测试版</b><span><i>适用于大多数手机</i> · <i>arm64-v8a</i><em data-abi="arm64-v8a"></em></span></div><span class="ms">download</span></a>
+      <a class="abi" href="/download?channel=beta&amp;abi=armeabi-v7a"><div><b>32 位版本</b><span><i>适用于较旧的手机</i> · <i>armeabi-v7a</i><em data-abi="armeabi-v7a"></em></span></div><span class="ms">download</span></a>
+      <a class="abi" href="/download?channel=beta&amp;abi=x86_64"><div><b>x86_64 版本</b><span><i>适用于模拟器</i> · <i>x86_64</i><em data-abi="x86_64"></em></span></div><span class="ms">download</span></a>
+    </div>
+  </div>
   <div class="list" id="list">
 %%ENTRIES%%
   </div>
 </div></main>
 <footer class="gut"><span>RUCGo 由学生独立开发，是非官方应用，与中国人民大学没有隶属关系。</span><span class="fig">© 2026 RUCGo</span></footer>
 <script>
-// 最新一版读发布渠道的 latest.json：发了新版不用重新部署官网，这里也能看到。
+// 最新的版本读发布渠道的 latest.json、beta.json：发了新版不用重新部署官网，这里也能看到。
 (async()=>{
-  let m;try{const r=await fetch('/latest.json',{cache:'no-store'});if(!r.ok)return;m=await r.json()}catch(e){return}
+  const $=id=>document.getElementById(id);
+  const get=async p=>{const r=await fetch(p,{cache:'no-store'});return r.ok?r.json():null};
   const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-  const date=m.publishedAt?new Date(m.publishedAt).toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'long',day:'numeric'}):'';
-  if(m.versionName){document.getElementById('lvn').textContent=m.versionName;if(date)document.getElementById('ldate').textContent=date}
-  for(const el of document.querySelectorAll('[data-abi]')){const a=m.apk&&m.apk[el.dataset.abi];
-    if(a&&a.size)el.textContent=' · '+(a.size/1048576).toFixed(1)+' MB';else if(!a)el.closest('.abi').remove()}
-  if(!m.versionName||document.querySelector('[data-v="'+CSS.escape(m.versionName)+'"]'))return;
-  const secs=(m.sections||[]).map(s=>'<section><h3>'+esc(s.title)+'</h3><ul>'+s.items.map(i=>'<li>'+(i.title?'<b>'+esc(i.title)+'</b>':'')+esc(i.body)+'</li>').join('')+'</ul></section>').join('')
-    ||'<section><ul>'+(m.notes||[]).map(n=>'<li>'+esc(n)+'</li>').join('')+'</ul></section>';
-  document.getElementById('list').insertAdjacentHTML('afterbegin','<article class="rel" data-v="'+esc(m.versionName)+'"><header><h2>'+esc(m.versionName)+'</h2>'+(date?'<time>'+date+'</time>':'')+'</header><div>'+secs+'</div></article>');
+  const day=m=>new Date(m.publishedAt).toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'long',day:'numeric'});
+  const fill=(card,vn,date,m)=>{
+    vn.textContent=m.versionName;date.textContent=day(m);
+    for(const el of card.querySelectorAll('[data-abi]')){const a=m.apk[el.dataset.abi];
+      if(a)el.textContent=' · '+(a.size/1048576).toFixed(1)+' MB';else el.closest('.abi').remove()}
+  };
+  const add=m=>{
+    if(document.querySelector('[data-v="'+CSS.escape(m.versionName)+'"]'))return;
+    const secs=(m.sections||[]).map(s=>'<section><h3>'+esc(s.title)+'</h3><ul>'+s.items.map(i=>'<li>'+(i.title?'<b>'+esc(i.title)+'</b>':'')+esc(i.body)+'</li>').join('')+'</ul></section>').join('')
+      ||'<section><ul>'+m.notes.map(n=>'<li>'+esc(n)+'</li>').join('')+'</ul></section>';
+    $('list').insertAdjacentHTML('afterbegin','<article class="rel" data-v="'+esc(m.versionName)+'"><header><h2>'+esc(m.versionName)+'</h2><time>'+day(m)+'</time></header><div>'+secs+'</div></article>');
+  };
+  const latest=await get('/latest.json');
+  if(!latest)return;
+  fill($('apk'),$('lvn'),$('ldate'),latest);add(latest);
+  // 测试版只在比正式版新时列出；没发过测试版时 beta.json 是 404。
+  const beta=await get('/beta.json');
+  if(!beta||beta.versionCode<=latest.versionCode)return;
+  fill($('beta'),$('bvn'),$('bdate'),beta);add(beta);$('beta').hidden=false;
 })();
 </script>
 </body>

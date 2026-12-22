@@ -9,7 +9,7 @@
   - `fonts/notosc-*.woff2`：思源黑体，只含页面用到的汉字（约 480 字，每个字重约 70 KB）。
   - `fonts/symbols.woff2`：Material Symbols，只含页面用到的约 60 个图标。
 - 二维码在构建时画成 SVG，指向 `站点地址/download`。
-- `/download` 由 `worker.js` 处理，其余路径直接返回 `dist/` 里的静态文件。`/download`：通过 R2 绑定读 `rucgo-releases` 桶里的 `latest.json`，302 跳到最新的 arm64 安装包（`?abi=x86_64` 可取其他架构）。发新版只要照常传 R2，官网不用重新部署。
+- `/download` 由 `worker.js` 处理，其余路径直接返回 `dist/` 里的静态文件。`/download`：通过 R2 绑定读 `rucgo-releases` 桶里的 `latest.json`，302 跳到最新的 arm64 安装包（`?abi=x86_64` 可取其他架构，`?channel=beta` 读 `beta.json` 取测试版）。发新版只要照常传 R2，官网不用重新部署。
 
 ## 部署
 
