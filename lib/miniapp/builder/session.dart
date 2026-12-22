@@ -17,6 +17,7 @@ import '../../agent/llm_client.dart';
 import '../../agent/results.dart' show StepTopic, ToolImage, ToolOutput, UnknownTopic;
 import '../../agent/sse.dart';
 import '../../agent/tool.dart' show ImageSupport, StepSink, ToolHost, ToolRun;
+import '../../state/chat_log.dart';
 import 'tools.dart';
 
 sealed class BuildEvent {
@@ -105,7 +106,7 @@ class BuildSession {
     this.window,
     this.withReasoning = true,
     this.images,
-  }) : _history = [ChatMessage.system(system)] {
+  }) : _system = ChatMessage.system(system) {
     _session = AgentSession(
       maxRounds: maxRounds,
       compaction: Compaction(prompt: buildSummaryPrompt, appendix: () async => _state()),
@@ -166,47 +167,49 @@ class BuildSession {
   /// 与 `LlmConfig.echoesReasoning` 一致，估长度用。
   final bool withReasoning;
 
-  final List<ChatMessage> _history;
+  final ChatMessage _system;
 
-  /// 待回答的 ask 调用。
-  String? _pendingAsk;
+  /// 这段对话发生过的事，发给模型的历史由它算（见 `state/chat_log.dart`）。重开项目时换成
+  /// 由存下的记录建的那份；停在提问上的，下一句话当作回答。
+  ChatLog log = ChatLog();
+
+  /// 日志里添了一件事。
+  void Function(ChatEvent event)? onAdded;
+
+  void _add(ChatEvent event) {
+    log.add(event);
+    onAdded?.call(event);
+  }
 
   List<BuildTodo> todos = const [];
 
   /// 到目前为止的对话（含系统提示词）。
-  List<ChatMessage> get history => List.unmodifiable(_history);
-
-  /// 接着存下的对话做（重开 App 后打开项目）：[history] 不含系统提示词。停在提问上的，
-  /// 下一句话当作回答。
-  void restore(List<ChatMessage> history, {List<BuildTodo> todos = const []}) {
-    _history
-      ..removeRange(1, _history.length)
-      ..addAll(history);
-    _pendingAsk = AgentSession.pendingAsk(history, BuildTools.askName);
-    this.todos = todos;
-  }
+  List<ChatMessage> get history => [_system, ...log.of(historyView)];
 
   /// 用户说一句话（或回答 ask），跑到模型停下为止。
   /// [pictures] 是用户附的图（data URL）：跟在这句话里一起发；回答提问时附在回答后面一条。
   Stream<BuildEvent> send(String text, {required Future<void> cancelled, List<String> pictures = const []}) async* {
-    final ask = _pendingAsk;
+    // 停在提问上：这句话就是回答。
+    final ask = AgentSession.pendingAsk(log.of(historyView), BuildTools.askName);
     final parts = [for (final url in pictures) ImagePart(url)];
+    final events = log.of(pendingNotesView);
+    if (events.isNotEmpty) text = '（${events.join('')}）\n\n$text';
+    final at = DateTime.now();
     if (ask != null) {
-      _pendingAsk = null;
-      _history.add(
-        ChatMessage.tool(callId: ask, content: '用户回答：$text${parts.isEmpty ? '' : '（另附了 ${parts.length} 张图）'}'),
-      );
-      if (parts.isNotEmpty) _history.add(ChatMessage.attached(parts));
+      final answer = '用户回答：$text${parts.isEmpty ? '' : '（另附了 ${parts.length} 张图）'}';
+      _add(QuestionPosted(at, ChatMessage.tool(callId: ask, content: answer), answers: ask, reported: events.length));
+      if (parts.isNotEmpty) _add(MessagesCommitted(at, [ChatMessage.attached(parts)]));
     } else {
-      _history.add(parts.isEmpty ? ChatMessage.user(text) : ChatMessage.attached([TextPart(text), ...parts]));
+      final message = parts.isEmpty ? ChatMessage.user(text) : ChatMessage.attached([TextPart(text), ...parts]);
+      _add(QuestionPosted(at, message, reported: events.length));
     }
     final host = _BuildHost(tools, cancelled);
     try {
       await for (final e in _session.run(
         model: model,
-        system: _history.first,
+        system: _system,
         tools: host,
-        history: _history.sublist(1),
+        history: log.of(historyView),
         cancelled: cancelled,
         newQuestion: ask == null,
         window: window,
@@ -234,15 +237,12 @@ class BuildSession {
             yield BuildStepFinished(callId, result);
             if (result.finished case final v?) yield BuildDelivered(v.number, v.note);
           case AgentCommitted(:final messages):
-            _history.addAll(messages);
+            _add(MessagesCommitted(DateTime.now(), messages));
             yield const BuildCommitted();
           case AgentCompacted(:final history):
-            _history
-              ..removeRange(1, _history.length)
-              ..addAll(history);
+            _add(HistoryReplaced(DateTime.now(), history));
             yield const BuildCompacted();
-          case AgentAsked(:final callId, :final question, :final options):
-            _pendingAsk = callId;
+          case AgentAsked(:final question, :final options):
             yield BuildAsked(question, options);
           case AgentFinished(:final stopped):
             yield BuildIdle(stopped: stopped);

@@ -15,11 +15,26 @@ import 'assistant_models.dart';
 import 'chat_log.dart';
 import 'reply_archive.dart';
 
-class ChatLogWriter {
-  ChatLogWriter({required this.isTask, required this.append, required this.putFile, required this.l10n});
+/// 哪一种对话：发给模型的消息都一样记，界面上的样子各记各的。
+enum LoggedChat {
+  /// 主对话：一问结束时连同过程、卡片一起记。
+  assistant,
 
   /// 任务对话：一问只记问答的文字；办成的一步、卡片上按下的由授权关与卡片自己记。
-  final bool isTask;
+  task,
+
+  /// 只记发给模型的消息：自动任务在后台醒的一次（样子由 `TaskRunner` 记）、制作页（各项
+  /// 由 `BuildJob` 记）。
+  messagesOnly,
+}
+
+class ChatLogWriter {
+  ChatLogWriter({required this.kind, required this.append, this.putFile = _noFiles, this.l10n = _noL10n});
+
+  final LoggedChat kind;
+
+  static void _noFiles(String name, Uint8List bytes) => throw StateError('只有主对话附带文件');
+  static L10n _noL10n() => throw StateError('只有主对话要写过程行的字');
 
   final void Function(TaskLogEntry entry) append;
 
@@ -32,7 +47,7 @@ class ChatLogWriter {
   /// 这一问发出的那条消息，随第一批定下来的回复一起记下：在那之前出错或停下，记录停在
   /// 上次的回复上，不留一条没有回复的用户消息（与下一条相连，DeepSeek 的推理模型报
   /// 400）。
-  ChatMessage? _unsaved;
+  List<ChatMessage> _unsaved = const [];
 
   /// 这一问。
   QuestionSent? _question;
@@ -42,35 +57,39 @@ class ChatLogWriter {
     switch (event) {
       case QuestionSent():
         _question = event;
-      case QuestionPosted(:final at, :final message, :final answers):
+      case QuestionPosted(:final at, :final message, :final before, :final answers):
         // 回答一个问题的那条（ask_user 的结果）当场记下：没有它，那次调用悬着，之后每次
         // 请求都被拒。新起的一问才等回复一起记。
         if (answers != null) {
-          append(TaskMessagesEntry(at, [message]));
+          append(TaskMessagesEntry(at, [...before, message]));
         } else {
-          _unsaved = message;
+          _unsaved = [...before, message];
         }
       case MessagesCommitted(:final at, :final messages):
-        for (final m in [?_unsaved, ...messages]) {
+        for (final m in [..._unsaved, ...messages]) {
           append(TaskMessagesEntry(at, [m]));
         }
-        _unsaved = null;
+        _unsaved = const [];
       case HistoryReplaced(:final at, :final messages):
         append(TaskCompactedEntry(at, messages));
-        _unsaved = null;
+        _unsaved = const [];
       case IntentDone(:final at, :final intent):
-        if (!isTask) append(TaskDoneEntry(at, intent));
+        if (kind == LoggedChat.assistant) append(TaskDoneEntry(at, intent));
       case TurnEnded(:final at, :final status):
-        final reply = log.of(turnsView).last as ReplyTurn;
-        if (!isTask) {
-          _turn(reply);
-        } else if (status == ReplyStatus.done) {
-          // 停在问题上的这一问也记：以后翻得到用户当时要办的事。
-          append(TaskAskEntry(at, question: _question!.question, answer: stripCites(reply.text).trim()));
+        ReplyTurn reply() => log.of(turnsView).last as ReplyTurn;
+        switch (kind) {
+          case LoggedChat.assistant:
+            _turn(reply());
+          case LoggedChat.task when status == ReplyStatus.done:
+            // 停在问题上的这一问也记：以后翻得到用户当时要办的事。
+            append(TaskAskEntry(at, question: _question!.question, answer: stripCites(reply().text).trim()));
+          case LoggedChat.task || LoggedChat.messagesOnly:
+            break;
         }
       case CardPressed(:final at, :final action):
-        if (!isTask) _cards(at, log.of(turnsView)[turnOfAction(log.of(turnsView), action)] as ReplyTurn);
-      case ThoughtRecorded() ||
+        if (kind == LoggedChat.assistant) _cards(at, log.of(turnsView)[turnOfAction(log.of(turnsView), action)] as ReplyTurn);
+      case WokenUp() ||
+            ThoughtRecorded() ||
             NoteRecorded() ||
             ToolCalled() ||
             ToolReturned() ||
@@ -82,6 +101,13 @@ class ChatLogWriter {
       case TurnRestored() || TaskTurnsRestored():
         throw StateError('重开时换来的事件本来就在文件里');
     }
+  }
+
+  /// 还没等到回复的那条也记下：制作页的一轮在第一次回复前就断了，重开后「继续」要接得上
+  /// 用户原来的要求。
+  void flush(DateTime at) {
+    if (_unsaved.isNotEmpty) append(TaskMessagesEntry(at, _unsaved));
+    _unsaved = const [];
   }
 
   /// 主对话的一问结束了（答完、停在提问上、停下或出错），连同过程行与卡片记下，列表上就

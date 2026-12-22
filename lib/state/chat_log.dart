@@ -2,7 +2,7 @@
 /// 历史、用户原话、核对记录、还没告诉模型的事都由它算出来（[ChatView]），不另存一份。
 /// 当场问的与重开旧对话是同一条路：重开时把存着的记录换成事件，再照样算。
 ///
-/// 正在输出的半句话不进日志（见 [ReplyDraft]）：断线重发时会作废，定下来才记。
+/// 正在输出的半句话不进日志（见 `chat_recorder.dart`）：断线重发时会作废，定下来才记。
 ///
 /// 事件怎么写进文件见 `chat_log_writer.dart`，存着的怎么换回事件见 [eventsOf]。
 library;
@@ -36,12 +36,20 @@ class QuestionSent extends ChatEvent {
   final String? asked;
 }
 
+/// 自动任务在后台醒了一次：没有用户的话，新的一问照样开始。
+class WokenUp extends ChatEvent {
+  const WokenUp(super.at);
+}
+
 /// 这一问写成的那条消息发给了模型。[answers] 不为空时它是那次 ask_user 的结果。
 /// [reported] 是随它告诉模型的事有几件（见 [ModelNoteAdded]）。
 class QuestionPosted extends ChatEvent {
-  const QuestionPosted(super.at, this.message, {this.answers, this.reported = 0});
+  const QuestionPosted(super.at, this.message, {this.answers, this.reported = 0, this.before = const []});
 
   final ChatMessage message;
+
+  /// 排在它前面、随它一起定下的几条（后台唤醒时，给上次没人回答的提问收尾）。
+  final List<ChatMessage> before;
   final String? answers;
   final int reported;
 }
@@ -225,7 +233,7 @@ class _HistoryView implements ChatView<List<ChatMessage>> {
 
   @override
   List<ChatMessage> fold(List<ChatMessage> state, ChatEvent event) => switch (event) {
-        QuestionPosted(:final message) => [...state, message],
+        QuestionPosted(:final message, :final before) => [...state, ...before, message],
         MessagesCommitted(:final messages) => [...state, ...messages],
         HistoryReplaced(:final messages) => messages,
         _ => state,
@@ -307,18 +315,20 @@ class _TurnsView implements ChatView<List<ChatTurn>> {
     List<ChatTurn> last(ReplyTurn Function(ReplyTurn r) change) =>
         [...state.take(state.length - 1), change(state.last as ReplyTurn)];
     List<ChatTurn> trace(TraceItem item) => last((r) => r.copyWith(trace: [...r.trace, item]));
+    // 同一问里编号重了的（有的服务每次请求都从头编），改最后一个。
     List<ChatTurn> step(int? turn, String id, StepView Function(StepView s) change) {
       final i = turn ?? state.length - 1;
       final reply = state[i] as ReplyTurn;
-      return [...state]..[i] = reply.copyWith(trace: [
-          for (final t in reply.trace)
-            if (t is StepView && t.id == id) change(t) else t,
-        ]);
+      final at = reply.trace.lastIndexWhere((t) => t is StepView && t.id == id);
+      if (at < 0) throw StateError('没有编号为 $id 的步骤');
+      return [...state]..[i] = reply.copyWith(trace: [...reply.trace]..[at] = change(reply.trace[at] as StepView));
     }
 
     switch (event) {
       case QuestionSent(:final at, :final question):
         return [...state, UserTurn(question), ReplyTurn(started: at)];
+      case WokenUp(:final at):
+        return [...state, ReplyTurn(started: at)];
       case QuestionPosted(:final answers?):
         // 问题在结果补上的同时算答了：在那之前出错（设置不全），问题还留着，下一句话还是
         // 回答它。

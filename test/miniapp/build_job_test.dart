@@ -44,6 +44,14 @@ class _Script implements ChatModel {
   }
 }
 
+/// 一上来就拒绝（Key 不对）。
+class _Refusing implements ChatModel {
+  @override
+  Stream<ChatDelta> stream(List<ChatMessage> messages, List<ToolSpec> tools,
+          {required Future<void> cancelled, Object? toolChoice, ResponseFormat? format}) =>
+      Stream.error(const LlmError('bad key', status: 401));
+}
+
 /// 剧本放完以后的那一回合一直不回来，直到 [until]。
 class _Hang implements ChatModel {
   _Hang(this.script, this.until);
@@ -228,6 +236,24 @@ void main() {
     final again = await jobs().open(first.projectName);
     expect(again.items.whereType<BuildSaid>().map((s) => s.text), ['做一个计数器', '记一次']);
     expect(again.asked, isNull);
+  });
+
+  test('第一次回复前就出错：重开后说「继续」，用户原来的要求还在', () async {
+    BuildJobs jobs(ChatModel model) => BuildJobs(registry, (project, appId) async {
+          final b = await AppBuilder.open(assets: rootBundle, project: project, registry: registry, model: model, appId: appId);
+          addTearDown(b.dispose);
+          return b;
+        });
+    final first = await jobs(_Refusing()).create(hint: '计数');
+    await first.send('做一个计数器');
+    expect(first.error, isNotNull);
+
+    final model = _Script([('好的', const [])]);
+    final job = await jobs(model).open(first.projectName);
+    await job.send('继续');
+    final said = [for (final m in model.requests.single) if (m.role == ChatRole.user) m.content];
+    expect(said.first, startsWith('做一个计数器'));
+    expect(said.last, endsWith('继续'));
   });
 
   test('一轮做到一半被打断：做完的回合已经存下；制作中的能删掉', () async {

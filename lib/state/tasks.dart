@@ -18,11 +18,9 @@ import '../agent/campus/directory.dart';
 import '../agent/chat.dart';
 import '../agent/citations.dart';
 import '../agent/context_budget.dart';
-import '../agent/followups.dart';
 import '../agent/intent_check.dart';
 import '../agent/llm_client.dart';
 import '../agent/prompt.dart';
-import '../agent/results.dart';
 import '../agent/tasks/task.dart';
 import '../agent/tasks/task_chat.dart';
 import '../agent/tasks/task_log.dart';
@@ -41,6 +39,9 @@ import '../reminders/reminder_plan.dart' show classEndAt, classSpans, scheduleCl
 // 过程行每一步的字与助手主对话同一处取（后台记下的过程与前台一样）。
 import '../ui/assistant/assistant_labels.dart' show authNote, stepDone;
 import 'assistant.dart';
+import 'chat_log.dart';
+import 'chat_log_writer.dart';
+import 'chat_recorder.dart';
 import 'authorization.dart' show authLogProvider, authStoreProvider;
 import 'hall_history.dart';
 import 'capabilities.dart' show capabilityRegistryProvider, miniAppSource;
@@ -279,7 +280,22 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
   final model = c.read(chatModelFactoryProvider)(llm);
   final directory = await c.read(siteDirectoryProvider.future);
   final (:system, :tools, :deferred) = taskPrompt(directory);
-  var history = taskHistory(log);
+  // 写完一批再往下走：写不进去，这一遍就算失败。
+  final writes = <Future<void>>[];
+  Future<void> written() async {
+    final batch = [...writes];
+    writes.clear();
+    await Future.wait(batch);
+  }
+
+  final writer = ChatLogWriter(
+    kind: LoggedChat.messagesOnly,
+    append: (entry) => writes.add(store.append(task.id, entry)),
+  );
+  late final ChatRecorder recorder;
+  recorder = ChatRecorder(now: clock, onAdded: (event) => writer.write(recorder.log, event));
+  recorder.log.add(HistoryReplaced(now, taskHistory(log)));
+  final history = recorder.log.of(historyView);
   // 用户在任务对话里没回答 Remi 的提问就走了：那次调用在这里收尾，否则带着调用、没有
   // 结果的回复后面接不了这一条。
   final last = history.lastOrNull;
@@ -289,27 +305,23 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
         ChatMessage.tool(callId: call.id, content: encodeToolResult({'answer': null, 'note': '用户没有回答，这次是后台唤醒。'})),
   ];
   final message = ChatMessage.user(block);
-  int estimate() => estimateHistory(
-    history: history,
+  final never = Completer<void>().future;
+  final before = [...history, ...closing];
+  final window = presetWindow(llm.model) ?? defaultContextWindow;
+  final length = estimateHistory(
+    history: before,
     next: [message],
     measured: null,
     system: system,
     tools: [for (final t in tools) t.spec],
     withReasoning: llm.echoesReasoning,
   );
-  final never = Completer<void>().future;
-  history = [...history, ...closing];
-  // 收尾的几条与这一条随第一批定下来的消息一起记：在那之前出错，记录就停在上次的回复
-  // 上，不会留下一条没有回复的用户消息，与下次的那条相连（DeepSeek 的推理模型对此报
-  // 400）。压缩了的，收尾的那几条已在压缩后的历史里。
-  var unsaved = <ChatMessage>[...closing, message];
-  final window = presetWindow(llm.model) ?? defaultContextWindow;
-  if (overBudget(estimate(), window)) {
-    if (await const Compaction().run(
+  final shorter = overBudget(length, window)
+      ? await const Compaction().run(
           model,
           system: system,
           tools: [for (final t in tools) t.spec],
-          history: history,
+          history: before,
           cancelled: never,
           window: window,
           force: false,
@@ -317,12 +329,12 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
           withReasoning: llm.echoesReasoning,
           next: [message],
         )
-        case final shorter?) {
-      history = shorter;
-      unsaved = [message];
-      await store.append(task.id, TaskCompactedEntry(now, shorter));
-    }
-  }
+      : null;
+  recorder.add(WokenUp(now));
+  // 压缩了的，收尾的那几条已在压缩后的历史里。
+  if (shorter != null) recorder.add(HistoryReplaced(now, shorter));
+  recorder.add(QuestionPosted(now, message, before: shorter == null ? closing : const []));
+  await written();
   final authorizer = taskAuthorizer(
     task: task,
     log: log,
@@ -359,73 +371,46 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
     ),
   );
 
-  final text = StringBuffer();
-  final steps = <({String text, String? denied})>[];
-  final calls = <String, (ToolCall, StepTopic)>{};
-  final cards = <(AssistantCard, String)>[];
   // 后台这一遍只有一问：不主动压缩，超长被拒时由循环压。
   try {
     await for (final event in AgentSession().run(
       model: model,
       system: system,
       tools: box,
-      history: [...history, message],
+      history: recorder.log.of(historyView),
       cancelled: never,
       images: images,
     )) {
-      switch (event) {
-        case AgentText(text: final piece):
-          text.write(piece);
-        case StepStarted(:final call, :final topic):
-          // 先说了话再调工具：那段是开场白，不算写给用户的话。
-          text.clear();
-          calls[call.id] = (call, topic);
-        case StepFinished(:final callId, :final run):
-          // 登录态没了：后台这一遍到此为止，交给调用方提示重新登录（见 [TaskRunner.run]），
-          // 不让 Remi 把「请重新登录」写成这次的结论。
-          if (run.error case final SessionExpired expired) throw expired;
-          final (call, topic) = calls[callId]!;
-          steps.add((text: stepDone(l10n, topic), denied: run.auth == null ? null : authNote(l10n, run.auth!)));
-          for (final card in run.output?.cards ?? const <AssistantCard>[]) {
-            // 同一张申请表填了几次：只留最后那张。
-            if (card case HallFillCard(:final filling)) {
-              cards.removeWhere((c) => c.$1 is HallFillCard && (c.$1 as HallFillCard).filling == filling);
-            }
-            cards.add((card, call.name));
-          }
-        case AgentCommitted(:final messages):
-          await store.append(task.id, TaskMessagesEntry(clock(), [...unsaved, ...messages]));
-          unsaved = const [];
-        case AgentCompacted(history: final shorter):
-          // 压缩后的历史已经含这一条。
-          await store.append(task.id, TaskCompactedEntry(clock(), shorter));
-          unsaved = const [];
-        case AgentAsked(:final callId, :final question):
-          // 后台没人回答：这次调用当场收尾，问题写给用户，用户在任务对话里回答。
-          await store.append(
-            task.id,
-            TaskMessagesEntry(clock(), [
-              ChatMessage.tool(
-                callId: callId,
-                content: encodeToolResult({'answer': null, 'note': '后台运行，用户不在。这个问题已作为这次的话通知用户，等用户在任务对话里回答。'}),
-              ),
-            ]),
-          );
-          text
-            ..clear()
-            ..write(question);
-        case AgentReasoning() || AgentThoughtEnded() || AgentRoundSkipped() || AgentRetrying() || AgentFinished():
-          break;
+      // 登录态没了：后台这一遍到此为止，交给调用方提示重新登录（见 [TaskRunner.run]），
+      // 不让 Remi 把「请重新登录」写成这次的结论。
+      if (event case StepFinished(:final run)) {
+        if (run.error case final SessionExpired expired) throw expired;
       }
+      recorder.apply(event, retryable: box.retryable);
+      if (event case AgentAsked(:final callId)) {
+        // 后台没人回答：这次调用当场收尾，问题写给用户，用户在任务对话里回答。
+        recorder.add(MessagesCommitted(clock(), [
+          ChatMessage.tool(
+            callId: callId,
+            content: encodeToolResult({'answer': null, 'note': '后台运行，用户不在。这个问题已作为这次的话通知用户，等用户在任务对话里回答。'}),
+          ),
+        ]));
+      }
+      await written();
     }
   } finally {
     workspace.dispose();
   }
-  final records = [for (final (card, tool) in cards) ?recordOf(card, tool: tool)];
+  final reply = recorder.log.of(turnsView).last as ReplyTurn;
+  final records = [for (final (card, tool) in reply.toolCards) ?recordOf(card, tool: tool)];
   return TaskRunResult(
-    // 后台的回答作为通知发出：建议那一行（界面上的按钮）去掉。
-    text: stripCites(splitSuggestions(text.toString()).text).trim(),
-    steps: steps,
+    // 后台的回答作为通知发出：建议那一行（界面上的按钮）已经不在里面。
+    text: stripCites(reply.text).trim(),
+    steps: [
+      for (final s in reply.steps)
+        if (s.run case final run?)
+          (text: stepDone(l10n, s.topic), denied: run.auth == null ? null : authNote(l10n, run.auth!)),
+    ],
     cards: records,
     acted: records.where((r) => r is BookedRecord || r is DoneRecord).length,
   );

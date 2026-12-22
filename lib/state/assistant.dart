@@ -54,6 +54,7 @@ import 'authorization.dart';
 import 'chat_history.dart';
 import 'chat_log.dart';
 import 'chat_log_writer.dart';
+import 'chat_recorder.dart';
 import 'hall_history.dart';
 import 'location.dart';
 import 'mcp.dart';
@@ -378,24 +379,26 @@ class AssistantChat extends Notifier<ChatState> {
 
   /// 这段对话发生过的事。界面、发给模型的历史、用户原话、核对记录都由它算（见
   /// `chat_log.dart`）。
-  ChatLog _log = ChatLog();
+  ChatLog get _log => _recorder.log;
 
-  /// 这一问正在输出、还没定下来的部分。
-  ReplyDraft _draft = const ReplyDraft();
+  late ChatRecorder _recorder = _newRecorder();
+
+  ChatRecorder _newRecorder() => ChatRecorder(now: _now, onAdded: _added);
 
   /// 事件写进文件。
   late ChatLogWriter _writer = _newWriter();
 
   ChatLogWriter _newWriter() => ChatLogWriter(
-        isTask: task != null,
+        kind: task == null ? LoggedChat.assistant : LoggedChat.task,
         append: _save,
         putFile: _putFile,
         l10n: () => _l10n ?? (throw StateError('主对话每一问都带着界面语言')),
       );
 
-  /// 记一件事：接在日志后面，写进文件，界面照新的日志重算。
-  void _add(ChatEvent event) {
-    _log.add(event);
+  void _add(ChatEvent event) => _recorder.add(event);
+
+  /// 日志后面接了一件事：写进文件，界面照新的日志重算。
+  void _added(ChatEvent event) {
     // 授权关还没建起来时不用管：建的时候由日志算（见 [checkRecordOf]）。
     if (_authorizer case final authorizer?) recordWords(authorizer.checker.record, event);
     if (task != null || _saving) _writer.write(_log, event);
@@ -415,15 +418,16 @@ class AssistantChat extends Notifier<ChatState> {
     };
   }
 
-  void _publish() =>
-      state = ChatState(turns: _draft.over(_log.of(turnsView)), history: _log.of(historyView));
+  void _publish() {
+    _publishTimer?.cancel();
+    _publishTimer = null;
+    state = ChatState(turns: _recorder.turns, history: _log.of(historyView));
+  }
 
   DateTime _now() => ref.read(assistantClockProvider)();
 
-  /// 流式增量文本缓冲：把高频 SSE 分片按约 32ms 合并刷入状态，减少全页重建与字符串拼接。
-  final _pendingText = StringBuffer();
-  final _pendingReasoning = StringBuffer();
-  Timer? _flushTimer;
+  /// 正在输出的字来得很密，约 32 ms 画一次，减少全页重建与字符串拼接。
+  Timer? _publishTimer;
 
   /// 最近一问用的那套工具，重试时拿它再跑一次。
   ToolBox? _box;
@@ -729,105 +733,33 @@ class AssistantChat extends Notifier<ChatState> {
     );
   }
 
-  static const _flushInterval = Duration(milliseconds: 32);
-
-  void _scheduleFlush() {
-    _flushTimer ??= Timer(_flushInterval, _flushDeltas);
-  }
-
-  void _flushDeltas() {
-    _flushTimer?.cancel();
-    _flushTimer = null;
-    if (_pendingText.isEmpty && _pendingReasoning.isEmpty) return;
-    final text = _pendingText.isEmpty ? null : _pendingText.toString();
-    final reasoning = _pendingReasoning.isEmpty ? null : _pendingReasoning.toString();
-    _pendingText.clear();
-    _pendingReasoning.clear();
-    _draft = ReplyDraft(
-      text: _draft.text + (text ?? ''),
-      thought: reasoning == null
-          ? _draft.thought
-          : ThoughtItem(text: (_draft.thought?.text ?? '') + reasoning, started: _draft.thought?.started ?? _now()),
-    );
-    _publish();
-  }
-
-  /// 正在想的那段想完了，记下来。
-  void _closeThought() {
-    final thought = _draft.thought;
-    if (thought == null) return;
-    final now = _now();
-    _draft = ReplyDraft(text: _draft.text);
-    _add(ThoughtRecorded(
-        now, ThoughtItem(text: thought.text, started: thought.started, elapsed: now.difference(thought.started))));
-  }
-
-  /// 这一轮说的话是调工具之前的开场白，收进过程。
-  void _closeNote() {
-    final note = _draft.text.trim();
-    _draft = ReplyDraft(thought: _draft.thought);
-    if (note.isNotEmpty) _add(NoteRecorded(_now(), note));
-  }
+  static const _publishInterval = Duration(milliseconds: 32);
 
   /// 这一问结束。
-  void _end(ReplyStatus status, {Object? error, AgentLimit? limit}) {
-    _flushDeltas();
-    _closeThought();
-    final text = _draft.text;
-    _draft = const ReplyDraft();
-    _add(TurnEnded(_now(), status, text: text, error: error, limit: limit));
+  void _end(ReplyStatus status, {Object? error}) {
+    _recorder.end(status, error: error);
+    _ended();
+  }
+
+  void _ended() {
     if (_saving) ref.invalidate(chatListProvider);
   }
 
   void _apply(AgentEvent event) {
+    if (event case StepFinished(:final callId, :final run)) {
+      _hook(run);
+      if (run.output != null && _changesMemory(callId)) ref.invalidate(memoryEntriesProvider);
+    }
+    _recorder.apply(event, retryable: (call) => _box!.retryable(call));
     switch (event) {
-      case AgentReasoning(:final text):
-        if (_pendingText.isNotEmpty) _flushDeltas();
-        _pendingReasoning.write(text);
-        _scheduleFlush();
-      case AgentThoughtEnded():
-        _flushDeltas();
-        _closeThought();
+      case AgentText() || AgentReasoning():
+        _publishTimer ??= Timer(_publishInterval, _publish);
       case AgentRetrying():
-        // 连接断了，这一轮要重发：这一轮的话作废，还在缓冲里没显示的也一样（之前几轮的话在
-        // 调工具时已收进过程）。
-        _flushDeltas();
-        _closeThought();
-        _draft = const ReplyDraft();
         _publish();
-      case AgentText(:final text):
-        if (_pendingReasoning.isNotEmpty) _flushDeltas();
-        _pendingText.write(text);
-        _scheduleFlush();
-      case AgentRoundSkipped():
-        _flushDeltas();
-        _closeThought();
-        _closeNote();
-      case StepStarted(:final call, :final topic):
-        // 这一轮先说了话再调工具：那段话排在这一步前面。同一轮里后面几步开始时已经没有
-        // 正文，不会重复收。
-        _flushDeltas();
-        _closeThought();
-        _closeNote();
-        _add(ToolCalled(_now(), call, topic, retryable: _box!.retryable(call)));
-      case StepFinished(:final callId, :final run):
-        _flushDeltas();
-        _hook(run);
-        if (run.output != null && _changesMemory(callId)) ref.invalidate(memoryEntriesProvider);
-        _add(ToolReturned(_now(), callId, run));
-      case AgentAsked(:final callId, :final question, :final options):
-        _flushDeltas();
-        _closeThought();
-        _closeNote();
-        _add(UserAsked(_now(), AskView(callId: callId, question: question, options: options)));
-      case AgentCommitted(:final messages):
-        _flushDeltas();
-        _add(MessagesCommitted(_now(), messages));
-      case AgentCompacted(:final history):
-        _flushDeltas();
-        _add(HistoryReplaced(_now(), history));
-      case AgentFinished(:final stopped, :final limit):
-        _end(stopped ? ReplyStatus.stopped : ReplyStatus.done, limit: limit);
+      case AgentFinished():
+        _ended();
+      case _:
+        break;
     }
   }
 
@@ -954,10 +886,8 @@ class AssistantChat extends Notifier<ChatState> {
   }
 
   void _abandon() {
-    _flushTimer?.cancel();
-    _flushTimer = null;
-    _pendingText.clear();
-    _pendingReasoning.clear();
+    _publishTimer?.cancel();
+    _publishTimer = null;
     stop();
     _run?.cancel();
     _run = null;
@@ -994,8 +924,7 @@ class AssistantChat extends Notifier<ChatState> {
     _fillings.dispose();
     _fillings = HallFillings();
     _repairs = RepairFillings();
-    _log = ChatLog();
-    _draft = const ReplyDraft();
+    _recorder = _newRecorder();
     _writer = _newWriter();
     _publish();
   }

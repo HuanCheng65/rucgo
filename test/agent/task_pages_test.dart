@@ -215,6 +215,18 @@ void main() {
     expect((await store.get(_task().id))!.runs, 2);
   });
 
+  test('后台连接断了重发：断之前那半句不进通知', () async {
+    final store = MemoryTaskStore();
+    await store.put(_task());
+    final model = ScriptedModel([
+      [const TextDelta('没有空的研讨室。'), done],
+    ])..cutAt[0] = const LlmError('cut', code: LlmError.streamCut);
+    final c = ProviderContainer(
+        retry: (_, _) => null, overrides: _overrides(store: store, clock: () => DateTime(2026, 12, 3, 8, 1), model: model));
+    addTearDown(c.dispose);
+    expect((await _runInBackground(c)).single.body, '没有空的研讨室。');
+  });
+
   test('后台唤醒失败一次：记录里不留那条没有回复的消息，下次请求没有相连的两条用户消息', () async {
     final store = MemoryTaskStore();
     await store.put(_task());
