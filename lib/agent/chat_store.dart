@@ -66,8 +66,8 @@ ChatSummary? summarize(String id, List<TaskLogEntry> log) {
     id: id,
     title: title,
     started: turns.first.at,
-    // 改名不算对话有了新进展。
-    updated: log.lastWhere((e) => e is! ChatTitleEntry).at,
+    // 改名、插件自己记的事不算对话有了新进展。
+    updated: log.lastWhere((e) => e is! ChatTitleEntry && e is! PluginEntry).at,
     result: last == null ? null : resultOf(last),
     text: [for (final t in turns) '${t.question}\n${hideComponentTags(t.answer)}'].join('\n'),
   );

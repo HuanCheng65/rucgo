@@ -7,11 +7,13 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 
 import '../net/http_client.dart';
+import '../plugins/kernel.dart' show Blocked, Kernel;
 import '../systems/finance/finance_repository.dart';
 import '../systems/booking/booking.dart';
 import '../systems/reserve/reserve.dart';
 import '../systems/graduate/evaluation.dart' show EvaluationSubmitStopped, GsappRejected;
 import '../systems/undergraduate/evaluation.dart' show JwRejected;
+import 'agent_run.dart';
 import 'assistant_data.dart';
 import 'authorization.dart';
 import 'hall_history.dart';
@@ -21,6 +23,7 @@ import 'chat.dart';
 import 'code_mode.dart';
 import 'chat_store.dart';
 import 'hall_filling.dart';
+import 'loop_plugins.dart' show loopKernel;
 import 'memory.dart';
 import 'places/amap.dart';
 import 'places/campus_places.dart';
@@ -510,7 +513,7 @@ class ToolRun {
       ToolRun(content: content, output: output, failure: failure, error: error, auth: auth, halt: halt, ends: ends);
 }
 
-/// 一次结果超过多少字就存进工作区（见 [ToolBox.run]），存下时交回开头多少字。
+/// 一次结果超过多少字就存进工作区（见 `SpillPlugin`），存下时交回开头多少字。
 const spillLimit = 20000;
 const spillHead = 3000;
 
@@ -571,7 +574,19 @@ class _WriteCount {
 
 /// 按名字找工具、读参数、排队执行。
 class ToolBox implements ToolHost {
-  ToolBox(this.tools, {required this.context, this.authorizer, this.deferred = const [], this.codeRuntime, this.apps});
+  ToolBox(
+    this.tools, {
+    required this.context,
+    this.authorizer,
+    this.deferred = const [],
+    this.codeRuntime,
+    this.apps,
+    Kernel? kernel,
+  }) : kernel = kernel ?? _loop;
+
+  /// 授权与代码里调的工具经过它（见 [agentAuthorize]、[agentToolRun]）。不给就只有 App 自带的。
+  final Kernel kernel;
+  static final _loop = loopKernel();
 
   final List<AgentTool> tools;
   final ToolContext context;
@@ -681,32 +696,8 @@ class ToolBox implements ToolHost {
   ///
   /// [cancelled] 完成（用户按了停止）以后，写操作不再办理：核对可能还在路上，结论回来时
   /// 用户已经看不到这一步了。
-  ///
-  /// 交回模型的结果超过 [spillLimit] 字、对话又有工作区时，全文存进 /work/results/，交回
-  /// 开头一段和存下的路径，模型要更多时自己读。run_code 里调的那几步不存：结果交给代码，
-  /// 不进上下文。
   @override
-  Future<ToolRun> run(ToolCall call, {Future<void>? cancelled, StepSink? steps}) async {
-    final run = await _run(call, cancelled, steps);
-    final workspace = context.workspace;
-    if (workspace == null || run.content.length <= spillLimit) return run;
-    final String path;
-    try {
-      path = await workspace.save(call.name, run.content);
-    } on Object {
-      // 存不下（工作区起不来、满了）：照旧截断。
-      return run.replacing(encodeToolResult({
-        'truncated': '结果有 ${run.content.length} 字，只交回前 $spillLimit 字。',
-        'head': run.content.substring(0, spillLimit),
-      }));
-    }
-    return run.replacing(encodeToolResult({
-      'saved': path,
-      'chars': run.content.length,
-      'head': run.content.substring(0, spillHead),
-      'next': '结果太长，全文存在 saved。用 read 分段读，或在 bash 里用 grep、jq 找要的部分。',
-    }));
-  }
+  Future<ToolRun> run(ToolCall call, {Future<void>? cancelled, StepSink? steps}) => _run(call, cancelled, steps);
 
   Future<ToolRun> _run(ToolCall call, Future<void>? cancelled, StepSink? steps) async {
     if (call.name == runCodeName && codeRuntime != null) return _runCode(call, cancelled, steps);
@@ -747,7 +738,20 @@ class ToolBox implements ToolHost {
       case final WriteStep prepared:
         step = prepared;
     }
-    var verdict = await authorizer.decide(tool: tool.name, consequence: step.consequence ?? tool.consequence, step: step);
+    Verdict verdict;
+    try {
+      verdict = await kernel.call(
+        agentAuthorize,
+        AuthorizeRequest(
+          authorizer: authorizer,
+          tool: tool.name,
+          consequence: step.consequence ?? tool.consequence,
+          step: step,
+        ),
+      );
+    } on Blocked catch (blocked) {
+      return _failed('没有办理：${blocked.reason}');
+    }
     if (stopped) return _failed('用户停下了这一问，这一步没有办理。');
     // 一段代码里直接办理的步数有上限：超了的转成待确认卡片，免得一次批量办掉一大串。
     var batched = false;
@@ -843,7 +847,7 @@ class ToolBox implements ToolHost {
           final sub = ToolCall(id: '${call.id}~${++n}', name: name, arguments: jsonEncode(input ?? const {}));
           final topic = this.topic(sub);
           steps?.call(sub, topic, null);
-          final run = await _run(sub, cancelled, null);
+          final run = await runTool(kernel, ToolInvocation(host: this, call: sub, cancelled: cancelled, nested: true));
           steps?.call(sub, topic, run);
           images.addAll(run.output?.images ?? const []);
           halt = halt || run.halt;
@@ -861,7 +865,7 @@ class ToolBox implements ToolHost {
       ),
       zoneValues: {_codeWrites: writes},
     );
-    // 有工作区时不截断：太长的由 [run] 存进 /work。
+    // 有工作区时不截断：太长的由 `SpillPlugin` 存进 /work。
     final content = codeResult(outcome, blocked: blocked, limit: context.workspace == null ? codeResultLimit : null);
     return ToolRun(
       content: content,

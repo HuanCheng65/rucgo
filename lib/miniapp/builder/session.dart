@@ -11,7 +11,12 @@ import 'dart:async';
 import 'dart:convert';
 
 import '../../agent/agent_loop.dart';
+import '../../agent/agent_run.dart';
 import '../../agent/agent_session.dart';
+import '../../agent/loop_plugins.dart' show CompactionPlugin;
+import '../../plugins/agent_services.dart' show ProfilesPlugin, builtinAgentKernel;
+import '../../plugins/kernel.dart' show Kernel;
+import '../../state/agent_log.dart';
 import '../../agent/chat.dart';
 import '../../agent/llm_client.dart';
 import '../../agent/results.dart' show StepTopic, ToolImage, ToolOutput, UnknownTopic;
@@ -102,17 +107,21 @@ class BuildSession {
     required this.model,
     required this.tools,
     required String system,
-    this.maxRounds = 120,
+    Kernel? kernel,
     this.window,
     this.withReasoning = true,
     this.images,
   }) : _system = ChatMessage.system(system) {
-    _session = AgentSession(
-      maxRounds: maxRounds,
-      compaction: Compaction(prompt: buildSummaryPrompt, appendix: () async => _state()),
-      closingNote: (_, reason) =>
-          '（应用提示，不是用户说的）$reason，不能再调用工具。'
-          '请用一两句话告诉用户现在做到哪一步、还差什么；用户说「继续」可以接着做。',
+    _conversation = AgentConversation.open(
+      kernel ?? builtinAgentKernel(),
+      ProfilesPlugin.build,
+      extra: [
+        CompactionPlugin(
+          id: 'builtin.build.compaction',
+          compaction: Compaction(prompt: buildSummaryPrompt, appendix: () async => _state()),
+        ),
+        ConversationLogPlugin(AgentLog(log: () => log, add: _add, now: DateTime.now)),
+      ],
     );
   }
 
@@ -152,9 +161,6 @@ class BuildSession {
   final ChatModel model;
   final BuildTools tools;
 
-  /// 一次 [send] 里最多调几轮工具。到了就让模型说明做到哪了，等用户说继续。
-  final int maxRounds;
-
   /// 模型的上下文窗口。给了就在历史超过预算时先压缩较早的过程（见 [AgentSession.run]）。
   final Future<int> Function()? window;
 
@@ -162,7 +168,14 @@ class BuildSession {
   final ImageSupport? images;
 
   /// 与 Remi 共用的会话层。
-  late final AgentSession _session;
+  final _session = AgentSession();
+
+  /// 这次制作的内核：App 装的都看得见，另有写应用自己的压缩办法。
+  late final AgentConversation _conversation;
+  Kernel get kernel => _conversation.kernel;
+
+  /// 制作页关掉后不再用。
+  void close() => _conversation.close();
 
   /// 与 `LlmConfig.echoesReasoning` 一致，估长度用。
   final bool withReasoning;
@@ -179,6 +192,7 @@ class BuildSession {
   void _add(ChatEvent event) {
     log.add(event);
     onAdded?.call(event);
+    unawaited(kernel.emit(agentLogAdded, event));
   }
 
   List<BuildTodo> todos = const [];
@@ -203,9 +217,11 @@ class BuildSession {
       final message = parts.isEmpty ? ChatMessage.user(text) : ChatMessage.attached([TextPart(text), ...parts]);
       _add(QuestionPosted(at, message, reported: events.length));
     }
+    if (log.of(promptView) == null) _add(PromptSet(at, _system, BuildTools.specs));
     final host = _BuildHost(tools, cancelled);
     try {
       await for (final e in _session.run(
+        conversation: _conversation,
         model: model,
         system: _system,
         tools: host,

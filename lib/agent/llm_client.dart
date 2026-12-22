@@ -283,7 +283,7 @@ class LlmClient implements ChatModel, CheckModel {
           text.write(piece);
         case TurnEnd():
           ended = true;
-        case ReasoningDelta() || ToolCallsBegun():
+        case ReasoningDelta() || ToolCallsBegun() || StreamRestarted():
           break;
       }
     }

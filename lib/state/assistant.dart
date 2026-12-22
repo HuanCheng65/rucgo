@@ -17,6 +17,7 @@ import '../miniapp/builder/build_job.dart' show JobsStarter, buildJobsProvider;
 import '../l10n/l10n.dart';
 import '../agent/actions.dart';
 import '../agent/agent_loop.dart';
+import '../agent/agent_run.dart';
 import '../agent/agent_session.dart';
 import '../agent/authorization.dart';
 import '../agent/campus/directory.dart';
@@ -55,6 +56,7 @@ import 'chat_history.dart';
 import 'chat_log.dart';
 import 'chat_log_writer.dart';
 import 'chat_recorder.dart';
+import 'agent_log.dart';
 import 'hall_history.dart';
 import 'location.dart';
 import 'mcp.dart';
@@ -173,7 +175,7 @@ class AssistantChat extends Notifier<ChatState> {
           }
         case TaskAskEntry(:final question, :final answer):
           turns.addAll([UserTurn(question), ReplyTurn(text: answer, status: ReplyStatus.done)]);
-        case TaskCardEntry() || TaskMessagesEntry() || TaskCompactedEntry() || TaskDoneEntry():
+        case TaskCardEntry() || TaskMessagesEntry() || TaskCompactedEntry() || TaskDoneEntry() || PluginEntry():
           break;
         case ChatTurnEntry() || ChatCardsEntry() || ChatTitleEntry() || BuildRoundEntry():
           throw StateError('任务记录里不该有主对话或制作页的条目');
@@ -184,6 +186,7 @@ class AssistantChat extends Notifier<ChatState> {
     for (final e in [
       TaskTurnsRestored(now, turns),
       HistoryReplaced(now, taskHistory(log)),
+      ...pluginEvents(log),
       for (final n in [...notes, ...unreportedCardNotes(log)]) ModelNoteAdded(now, n),
     ]) {
       _log.add(e);
@@ -402,6 +405,7 @@ class AssistantChat extends Notifier<ChatState> {
     // 授权关还没建起来时不用管：建的时候由日志算（见 [checkRecordOf]）。
     if (_authorizer case final authorizer?) recordWords(authorizer.checker.record, event);
     if (task != null || _saving) _writer.write(_log, event);
+    if (_agent case final agent?) unawaited(agent.kernel.emit(agentLogAdded, event));
     _publish();
   }
 
@@ -535,22 +539,24 @@ class AssistantChat extends Notifier<ChatState> {
   /// 这段对话的系统提示与工具，装撤插件前不重算（见 [PromptCache]）。
   final _promptCache = PromptCache();
 
-  /// 只管这段对话的内核：App 装的都看得见，另有只在用户自己的对话里有的工具。
-  Kernel? _kernel;
+  /// 这段对话的内核：App 装的都看得见，另有只在用户自己的对话里有的工具。任务对话与后台那份
+  /// 一样，只有 App 自带的（见 [openTask]）。
+  AgentConversation? _agent;
   Kernel? _appKernel;
 
-  Kernel _conversationKernel(Kernel app) {
-    if (_kernel case final kernel? when identical(_appKernel, app)) return kernel;
+  AgentConversation _openAgent(Kernel app) {
+    if (_agent case final agent? when identical(_appKernel, app)) return agent;
     _closeKernel();
     _appKernel = app;
-    final kernel = _kernel = app.fork();
-    unawaited(kernel.install(ConversationToolsPlugin.chat()));
-    return kernel;
+    final log = AgentLog(log: () => _log, add: _add, now: _now);
+    return _agent = task == null
+        ? AgentConversation.open(app, ProfilesPlugin.chat, extra: [ConversationLogPlugin(log)])
+        : openTask(log);
   }
 
   void _closeKernel() {
-    if (_kernel case final kernel?) unawaited(kernel.close());
-    _kernel = null;
+    _agent?.close();
+    _agent = null;
   }
 
   Stream<AgentEvent> _ask(
@@ -571,7 +577,7 @@ class AssistantChat extends Notifier<ChatState> {
     final memory = memoryOn ? ref.read(assistantMemoryProvider) : null;
     final log = memoryOn ? ref.read(chatStoreProvider) : null;
     // 记忆由插件加（见 plugins/builtin/memory_plugin.dart）：关了「使用记忆」就是停用它。
-    final Kernel kernel = _conversationKernel(await readyKernel(ref, memory: memoryOn));
+    final app = await readyKernel(ref, memory: memoryOn);
     final data = ref.read(assistantDataProvider)(mainCampus);
     StudyLevel? level;
     try {
@@ -598,6 +604,8 @@ class AssistantChat extends Notifier<ChatState> {
       term = null;
     }
     if (!identical(asking, _log)) return;
+    final agent = _openAgent(app);
+    final kernel = agent.kernel;
     _llm = config;
     final taskLog = _taskLog;
     if (task != null && taskLog == null) throw StateError('任务对话还没有从记录载入');
@@ -646,7 +654,14 @@ class AssistantChat extends Notifier<ChatState> {
     final directory = await ref.read(siteDirectoryProvider.future);
     // 系统提示、工具、这一问要加的段，由插件内核组（任务对话照旧用 [taskPrompt]）。
     final input = PromptInput(directory: directory, now: now, features: features);
-    final PromptParts? parts = task == null ? await _promptCache.session(kernel, input) : null;
+    final PromptParts? parts = task == null
+        ? await _promptCache.session(
+            kernel,
+            input,
+            // 开关「使用记忆」、换身份当场见效，不等下一段对话。
+            basis: (memoryOn, memory),
+          )
+        : null;
     final List<PromptSection> turnBlocks = task == null ? await kernel.call(agentPromptTurn, input) : const [];
     final ChatMessage message;
     if (answering != null) {
@@ -688,7 +703,7 @@ class AssistantChat extends Notifier<ChatState> {
             tools: parts.tools,
             deferred: kernel.get(agentDeferredTools, ToolsInput(directory)),
           )
-        : taskPrompt(directory);
+        : taskPrompt(kernel, directory);
     final images = ref.read(imageInputStoreProvider).support(config);
     final box = _box = ToolBox(
       tools,
@@ -696,6 +711,7 @@ class AssistantChat extends Notifier<ChatState> {
       apps: miniAppSource(() => ref.read(capabilityRegistryProvider)),
       authorizer: authorizer,
       codeRuntime: loadCodeRuntime,
+      kernel: kernel,
       context: ToolContext(
         data: data,
         refs: _refs,
@@ -719,8 +735,10 @@ class AssistantChat extends Notifier<ChatState> {
         workspace: _workspaceNow(),
       ),
     );
+    _recorder.prompt(system, box.specs);
     // 新的一问（不是回答 ask_user）开始前，历史太长就先压缩，见 [AgentSession.run]。
     yield* _session.run(
+      conversation: agent,
       model: model,
       system: system,
       tools: box,

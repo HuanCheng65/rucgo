@@ -302,6 +302,41 @@ void main() {
       expect(await k.stream(_words, 'a b').toList(), ['a!', 'b!']);
     });
 
+    test('里面断了以后能再往里走一次', () async {
+      var runs = 0;
+      await k.install(
+        _P(
+          'flaky',
+          Trust.builtin,
+          (s) => s.provideStream(_words, (a) async* {
+            yield 'a';
+            if (++runs < 3) throw StateError('net');
+            yield 'b';
+          }),
+        ),
+      );
+      await k.install(
+        _P(
+          'retry',
+          Trust.builtin,
+          (s) => s.interceptStream(_words, (a, next) async* {
+            while (true) {
+              try {
+                await for (final w in next(a)) {
+                  yield w;
+                }
+                return;
+              } on StateError {
+                yield '-';
+              }
+            }
+          }),
+        ),
+      );
+      expect(await k.stream(_words, '').toList(), ['a', '-', 'a', '-', 'a', 'b']);
+      expect(runs, 3);
+    });
+
     test('里面出的错原样往外抛', () async {
       await k.install(
         _P(

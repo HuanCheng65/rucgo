@@ -9,6 +9,7 @@ import '../../agent/llm_client.dart';
 import '../../agent/tool.dart' show ImageSupport;
 import '../../capabilities/capability.dart';
 import '../../capabilities/registry.dart';
+import '../../plugins/kernel.dart' show Kernel;
 import '../../workspace/workspace.dart';
 import '../studio/project.dart';
 import '../studio/sandbox.dart';
@@ -27,6 +28,7 @@ class AppBuilder {
   /// [project] 是这个应用的项目（新应用传一个空的）。[assets] 读 assets/miniapp 下的文件。
   /// [sources] 是装上的应用的源码，挂在 `/apps/<id>` 下给模型参考（见 [UserApps.sourceMounts]）。
   static Future<AppBuilder> open({
+    Kernel? kernel,
     required AssetBundle assets,
     required AppProject project,
     required CapabilityRegistry registry,
@@ -77,6 +79,7 @@ class AppBuilder {
     final system = await assets.loadString('assets/miniapp/builder-prompt.md');
     return AppBuilder._(
       BuildSession(
+        kernel: kernel,
         model: model,
         tools: tools,
         system: system,
@@ -95,7 +98,10 @@ class AppBuilder {
     return '$request\n\n（$listing）';
   }
 
-  void dispose() => workspace.studio.dispose();
+  void dispose() {
+    session.close();
+    workspace.studio.dispose();
+  }
 }
 
 /// /docs/capabilities.md：每个能力一行，名字、要声明的权限、后果。由能力表生成，与 App 里实际的一致。

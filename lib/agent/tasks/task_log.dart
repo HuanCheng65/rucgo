@@ -77,6 +77,12 @@ sealed class TaskLogEntry {
           acted: (json['acted'] as List?)?.cast<String>(),
         ),
       'title' => ChatTitleEntry(at, json['title'] as String),
+      'plugin' => PluginEntry(
+          at,
+          plugin: json['plugin'] as String,
+          event: json['event'] as String,
+          data: json['data'] as Map<String, dynamic>,
+        ),
       'build' => BuildRoundEntry(
           at,
           items: (json['items'] as List).cast<Map<String, dynamic>>(),
@@ -302,6 +308,19 @@ class ChatTitleEntry extends TaskLogEntry {
   Map<String, Object?> body() => {'kind': 'title', 'title': title};
 }
 
+/// 插件记的一件自己的事：哪个插件、什么事、内容，原样存。三种对话的记录里都可能有。
+@immutable
+class PluginEntry extends TaskLogEntry {
+  const PluginEntry(super.at, {required this.plugin, required this.event, required this.data});
+
+  final String plugin;
+  final String event;
+  final Map<String, Object?> data;
+
+  @override
+  Map<String, Object?> body() => {'kind': 'plugin', 'plugin': plugin, 'event': event, 'data': data};
+}
+
 /// 主对话里一张卡此刻的样子：重建要的数据与结局（没有结局的待确认卡重开时已过期）。
 typedef CardSnapshot = ({TaskCardRecord record, CardOutcome? outcome});
 
@@ -468,7 +487,7 @@ List<ChatMessage> taskHistory(List<TaskLogEntry> log) {
       case TaskCompactedEntry(:final messages):
         history = [...messages];
       case TaskRunEntry() || TaskAskEntry() || TaskCardEntry() || TaskDoneEntry() || ChatTurnEntry() || ChatCardsEntry() ||
-            ChatTitleEntry() || BuildRoundEntry():
+            ChatTitleEntry() || BuildRoundEntry() || PluginEntry():
         break;
     }
   }
@@ -488,7 +507,7 @@ List<String> unreportedCardNotes(List<TaskLogEntry> log) {
       case TaskCardEntry(:final of, :final index, :final outcome):
         final record = runs[of]?[index] ?? (throw StateError('卡片记录指向不存在的一张：$of 第 $index 张'));
         if (_cardNote(record, outcome) case final String note) notes.add(note);
-      case TaskRunEntry() || TaskAskEntry() || TaskDoneEntry():
+      case TaskRunEntry() || TaskAskEntry() || TaskDoneEntry() || PluginEntry():
         break;
       case ChatTurnEntry() || ChatCardsEntry() || ChatTitleEntry() || BuildRoundEntry():
         throw StateError('任务记录里不该有主对话或制作页的条目');

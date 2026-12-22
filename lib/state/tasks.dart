@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../events/event_log.dart';
 import '../agent/agent_loop.dart';
+import '../agent/agent_run.dart';
 import '../agent/agent_session.dart';
 import '../agent/authorization.dart';
 import '../agent/campus/directory.dart';
@@ -38,6 +39,7 @@ import '../net/http_client.dart' show SessionExpired;
 import '../reminders/reminder_plan.dart' show classEndAt, classSpans, scheduleClassCategory;
 // 过程行每一步的字与助手主对话同一处取（后台记下的过程与前台一样）。
 import '../ui/assistant/assistant_labels.dart' show authNote, stepDone;
+import 'agent_log.dart';
 import 'assistant.dart';
 import 'chat_log.dart';
 import 'chat_log_writer.dart';
@@ -227,14 +229,18 @@ Future<DateTime?> _classEnd(ProviderContainer c, DateTime at) async {
   return outlook == null ? null : classEndAt(classSpans(outlook.days), at);
 }
 
+/// 开一段任务对话。后台进程还没有全 App 的内核，前台与后台都只装 App 自带的插件。
+AgentConversation openTask(AgentLog log) =>
+    AgentConversation.open(builtinAgentKernel(), ProfilesPlugin.task, extra: [ConversationLogPlugin(log)]);
+
 /// 任务对话用的系统提示与工具：后台与前台一字不差，同一段对话的前缀缓存才命中。不带
 /// 记忆（任务对话不读写「关于你」），多两个只在任务对话里的工具（task_note、task_done）。
 ///
-/// 后台进程还没有全 App 的内核，两边都只装 App 自带的这两个。
-({ChatMessage system, List<AgentTool> tools, List<AgentTool> deferred}) taskPrompt(SiteDirectory directory) {
-  final kernel = Kernel();
-  unawaited(kernel.install(CommonToolsPlugin()));
-  unawaited(kernel.install(ConversationToolsPlugin.task()));
+/// [kernel] 是任务对话的（[openTask]）。
+({ChatMessage system, List<AgentTool> tools, List<AgentTool> deferred}) taskPrompt(
+  Kernel kernel,
+  SiteDirectory directory,
+) {
   final input = ToolsInput(directory);
   return (
     system: ChatMessage.system(systemPrompt(memory: false)),
@@ -279,7 +285,6 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
   final log = await store.log(task.id);
   final model = c.read(chatModelFactoryProvider)(llm);
   final directory = await c.read(siteDirectoryProvider.future);
-  final (:system, :tools, :deferred) = taskPrompt(directory);
   // 写完一批再往下走：写不进去，这一遍就算失败。
   final writes = <Future<void>>[];
   Future<void> written() async {
@@ -293,8 +298,20 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
     append: (entry) => writes.add(store.append(task.id, entry)),
   );
   late final ChatRecorder recorder;
-  recorder = ChatRecorder(now: clock, onAdded: (event) => writer.write(recorder.log, event));
-  recorder.log.add(HistoryReplaced(now, taskHistory(log)));
+  late final AgentConversation conversation;
+  recorder = ChatRecorder(
+    now: clock,
+    onAdded: (event) {
+      writer.write(recorder.log, event);
+      unawaited(conversation.kernel.emit(agentLogAdded, event));
+    },
+  );
+  conversation = openTask(AgentLog(log: () => recorder.log, add: recorder.add, now: clock));
+  final kernel = conversation.kernel;
+  final (:system, :tools, :deferred) = taskPrompt(kernel, directory);
+  for (final e in [...pluginEvents(log), HistoryReplaced(now, taskHistory(log))]) {
+    recorder.log.add(e);
+  }
   final history = recorder.log.of(historyView);
   // 用户在任务对话里没回答 Remi 的提问就走了：那次调用在这里收尾，否则带着调用、没有
   // 结果的回复后面接不了这一条。
@@ -306,35 +323,6 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
   ];
   final message = ChatMessage.user(block);
   final never = Completer<void>().future;
-  final before = [...history, ...closing];
-  final window = presetWindow(llm.model) ?? defaultContextWindow;
-  final length = estimateHistory(
-    history: before,
-    next: [message],
-    measured: null,
-    system: system,
-    tools: [for (final t in tools) t.spec],
-    withReasoning: llm.echoesReasoning,
-  );
-  final shorter = overBudget(length, window)
-      ? await const Compaction().run(
-          model,
-          system: system,
-          tools: [for (final t in tools) t.spec],
-          history: before,
-          cancelled: never,
-          window: window,
-          force: false,
-          pending: false,
-          withReasoning: llm.echoesReasoning,
-          next: [message],
-        )
-      : null;
-  recorder.add(WokenUp(now));
-  // 压缩了的，收尾的那几条已在压缩后的历史里。
-  if (shorter != null) recorder.add(HistoryReplaced(now, shorter));
-  recorder.add(QuestionPosted(now, message, before: shorter == null ? closing : const []));
-  await written();
   final authorizer = taskAuthorizer(
     task: task,
     log: log,
@@ -354,6 +342,7 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
     apps: miniAppSource(() => c.read(capabilityRegistryProvider)),
     authorizer: authorizer,
     codeRuntime: loadCodeRuntime,
+    kernel: kernel,
     context: ToolContext(
       data: c.read(assistantDataProvider)(l10n.campusMain),
       refs: RefTable(),
@@ -371,9 +360,38 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
     ),
   );
 
+  // 上几次攒下的太长就先换短，再接上这一次的。
+  final shorter = await kernel.call(
+    agentHistory,
+    HistoryRequest(
+      run: AgentRun(
+        kernel: kernel,
+        model: model,
+        tools: box,
+        system: system,
+        history: history,
+        cancelled: never,
+        window: () async => presetWindow(llm.model) ?? defaultContextWindow,
+        withReasoning: llm.echoesReasoning,
+        images: images,
+      ),
+      moment: HistoryMoment.question,
+      history: [...history, ...closing],
+      next: [message],
+    ),
+  );
+  recorder
+    ..add(WokenUp(now))
+    ..prompt(system, box.specs);
+  // 压缩了的，收尾的那几条已在压缩后的历史里。
+  if (shorter != null) recorder.add(HistoryReplaced(now, shorter));
+  recorder.add(QuestionPosted(now, message, before: shorter == null ? closing : const []));
+  await written();
+
   // 后台这一遍只有一问：不主动压缩，超长被拒时由循环压。
   try {
     await for (final event in AgentSession().run(
+      conversation: conversation,
       model: model,
       system: system,
       tools: box,
@@ -400,6 +418,7 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
     }
   } finally {
     workspace.dispose();
+    conversation.close();
   }
   final reply = recorder.log.of(turnsView).last as ReplyTurn;
   final records = [for (final (card, tool) in reply.toolCards) ?recordOf(card, tool: tool)];

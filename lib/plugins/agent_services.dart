@@ -5,10 +5,13 @@
 /// 东西放进 [PromptParts.turn]，接在这一问用户消息的 `<context>` 后面。
 library;
 
+import '../agent/agent_run.dart';
 import '../agent/campus/directory.dart';
+import '../agent/loop_plugins.dart';
 import '../agent/prompt.dart';
 import '../agent/tool.dart';
 import '../agent/tools/workspace_tools.dart' show workspaceTools;
+import '../state/agent_log.dart' show ViewsPlugin;
 import 'js_plugin.dart';
 import 'kernel.dart';
 
@@ -104,24 +107,23 @@ Future<PromptParts> sessionPrompt(Kernel kernel, PromptInput input) => kernel.ca
   ),
 );
 
-/// 按会话缓存 [sessionPrompt]：装、撤插件（[Kernel.generation] 变了）或换了输入才重算。
+/// 一段对话的 [sessionPrompt] 只算一次：对话中途装、撤插件不改动它，前缀缓存不断，从下一段
+/// 对话起生效。换了输入，或用户改了 [PromptCache.session] 的 basis 里的设置才重算。
 class PromptCache {
-  (int, Map<String, String>, Object, Kernel)? _key;
+  (Kernel, Object, Map<String, String>, Object?)? _key;
   PromptParts? _parts;
 
-  Future<PromptParts> session(Kernel kernel, PromptInput input) async {
-    final key = (kernel.generation, input.features, input.directory, kernel);
-    final cached = _parts;
-    if (cached != null &&
-        _key != null &&
-        _key!.$1 == key.$1 &&
-        identical(_key!.$3, key.$3) &&
-        identical(_key!.$4, kernel) &&
-        _sameMap(_key!.$2, key.$2)) {
-      return cached;
+  /// [basis] 是用户当场要见效的设置（开关「使用记忆」、换身份），按 `==` 比。
+  Future<PromptParts> session(Kernel kernel, PromptInput input, {Object? basis}) async {
+    if ((_key, _parts) case ((final k, final directory, final features, final b), final parts?)
+        when identical(k, kernel) &&
+            identical(directory, input.directory) &&
+            _sameMap(features, input.features) &&
+            b == basis) {
+      return parts;
     }
     final parts = await sessionPrompt(kernel, input);
-    _key = key;
+    _key = (kernel, input.directory, input.features, basis);
     return _parts = parts;
   }
 
@@ -162,6 +164,44 @@ class ConversationToolsPlugin extends Plugin {
   @override
   void setup(PluginScope scope) => scope.contribute(agentTools, (_) => _tools, order: ToolOrder.conversation);
 }
+
+/// App 自带的三种 Agent。
+class ProfilesPlugin extends Plugin {
+  @override
+  String get id => 'builtin.profiles';
+
+  @override
+  Trust get trust => Trust.builtin;
+
+  static const chat = 'chat';
+  static const task = 'task';
+  static const build = 'build';
+
+  @override
+  void setup(PluginScope scope) => scope.contribute(
+    agentProfiles,
+    (_) => [
+      AgentProfile(id: chat, plugins: () => [ConversationToolsPlugin.chat()]),
+      AgentProfile(id: task, plugins: () => [ConversationToolsPlugin.task()]),
+      // 工具、提示与压缩后补回的现状跟着项目走，由制作会话自己带（见 `BuildSession`）。
+      AgentProfile(
+        id: build,
+        plugins: () => const [],
+        maxRounds: 120,
+        closingNote: (_, reason) =>
+            '（应用提示，不是用户说的）$reason，不能再调用工具。'
+            '请用一两句话告诉用户现在做到哪一步、还差什么；用户说「继续」可以接着做。',
+      ),
+    ],
+  );
+}
+
+/// 每个内核都要装的那些：对话循环、几种 Agent、工具名单、视图。
+List<Plugin> agentPlugins() => [...agentLoopPlugins(), ProfilesPlugin(), CommonToolsPlugin(), ViewsPlugin()];
+
+/// 只有 App 自带插件的内核。自动任务用它：后台进程里还没有全 App 的内核，前台打开任务对话
+/// 也用它，两边一字不差。
+Kernel builtinAgentKernel() => loopKernel(agentPlugins());
 
 /// 内置的提示：系统提示各段（记忆那几段由 [MemoryPlugin] 加）与合成好的工具名单。
 class BasePromptPlugin extends Plugin {

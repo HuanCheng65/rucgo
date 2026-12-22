@@ -88,6 +88,8 @@ class ChatLogWriter {
         }
       case CardPressed(:final at, :final action):
         if (kind == LoggedChat.assistant) _cards(at, log.of(turnsView)[turnOfAction(log.of(turnsView), action)] as ReplyTurn);
+      case PluginRecorded(:final at, :final plugin, kind: final event, :final data):
+        append(PluginEntry(at, plugin: plugin, event: event, data: data));
       case WokenUp() ||
             ThoughtRecorded() ||
             NoteRecorded() ||
@@ -95,8 +97,10 @@ class ChatLogWriter {
             ToolReturned() ||
             ToolRetried() ||
             UserAsked() ||
-            ModelNoteAdded():
-        // 过程随一问结束时一起记（见 [archiveReply]）。
+            ModelNoteAdded() ||
+            PromptSet():
+        // 过程随一问结束时一起记（见 [archiveReply]）；系统提示与工具重开时按那时装的重新
+        // 组（App 可能更新过，旧的定义对不上现在的工具）。
         break;
       case TurnRestored() || TaskTurnsRestored():
         throw StateError('重开时换来的事件本来就在文件里');

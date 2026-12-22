@@ -2,8 +2,10 @@
 /// 自动任务都用它，同一问在哪边跑，过程、回答怎么定下来都一样。
 library;
 
+import 'dart:convert';
+
 import '../agent/agent_loop.dart';
-import '../agent/chat.dart' show ToolCall;
+import '../agent/chat.dart' show ChatMessage, ToolCall, ToolSpec;
 import 'assistant_models.dart';
 import 'chat_log.dart';
 
@@ -35,6 +37,16 @@ class ChatRecorder {
     log.add(event);
     onAdded(event);
   }
+
+  /// 这一问发给模型的系统提示与工具定义；与上次一样就不再记。
+  void prompt(ChatMessage system, List<ToolSpec> tools) {
+    if (log.of(promptView) case final last? when _samePrompt(last, system, tools)) return;
+    add(PromptSet(now(), system, tools));
+  }
+
+  static bool _samePrompt(PromptSet last, ChatMessage system, List<ToolSpec> tools) =>
+      last.system.content == system.content &&
+      jsonEncode([for (final t in last.tools) t.toJson()]) == jsonEncode([for (final t in tools) t.toJson()]);
 
   /// 循环走了一步。[retryable] 问一次调用没取到时能不能重试。
   void apply(AgentEvent event, {required bool Function(ToolCall call) retryable}) {

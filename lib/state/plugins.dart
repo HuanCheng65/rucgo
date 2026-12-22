@@ -29,7 +29,9 @@ import 'chat_history.dart';
 /// 第一帧就生效。
 final pluginKernelProvider = Provider<Kernel>((ref) {
   final kernel = Kernel();
-  unawaited(kernel.install(CommonToolsPlugin()));
+  for (final p in agentPlugins()) {
+    unawaited(kernel.install(p));
+  }
   unawaited(kernel.install(ref.read(basePromptPluginProvider)));
   unawaited(kernel.install(BuiltinEntriesPlugin()));
   // 装着的迷你应用：磁贴与服务页入口当场换好，同一帧里就找得到。

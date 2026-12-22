@@ -150,6 +150,23 @@ class ModelNoteAdded extends ChatEvent {
   final String note;
 }
 
+/// 发给模型的系统提示与工具定义定下来了。同一段对话里只在它们真的变了时才再记一次。
+class PromptSet extends ChatEvent {
+  const PromptSet(super.at, this.system, this.tools);
+
+  final ChatMessage system;
+  final List<ToolSpec> tools;
+}
+
+/// 插件记的一件自己的事（见 `AgentLog.record`）。
+class PluginRecorded extends ChatEvent {
+  const PluginRecorded(super.at, {required this.plugin, required this.kind, required this.data});
+
+  final String plugin;
+  final String kind;
+  final Map<String, Object?> data;
+}
+
 /// 重开旧对话：以前答完的一问。
 class TurnRestored extends ChatEvent {
   const TurnRestored(super.at, this.question, this.reply, {this.asked});
@@ -182,6 +199,8 @@ List<ChatEvent> eventsOf(List<TaskLogEntry> log, {required List<ReplyTurn> repli
         events.add(MessagesCommitted(at, messages));
       case TaskCompactedEntry(:final at, :final messages):
         events.add(HistoryReplaced(at, messages));
+      case PluginEntry():
+        events.addAll(pluginEvents([e]));
       case TaskDoneEntry() || ChatCardsEntry() || ChatTitleEntry():
         break;
       case TaskRunEntry() || TaskAskEntry() || TaskCardEntry() || BuildRoundEntry():
@@ -195,6 +214,12 @@ List<ChatEvent> eventsOf(List<TaskLogEntry> log, {required List<ReplyTurn> repli
   }
   return events;
 }
+
+/// 记录里插件记的那些事。
+List<PluginRecorded> pluginEvents(List<TaskLogEntry> log) => [
+      for (final e in log)
+        if (e is PluginEntry) PluginRecorded(e.at, plugin: e.plugin, kind: e.event, data: e.data),
+    ];
 
 /// 从日志算出来的一份状态。[fold] 不改旧的，交回新的。
 abstract interface class ChatView<S> {
@@ -238,6 +263,19 @@ class _HistoryView implements ChatView<List<ChatMessage>> {
         HistoryReplaced(:final messages) => messages,
         _ => state,
       };
+}
+
+/// 现在用的系统提示与工具定义，还没问过为空。
+const promptView = _PromptView();
+
+class _PromptView implements ChatView<PromptSet?> {
+  const _PromptView();
+
+  @override
+  PromptSet? get initial => null;
+
+  @override
+  PromptSet? fold(PromptSet? state, ChatEvent event) => event is PromptSet ? event : state;
 }
 
 /// 用户本人说过的话。
@@ -364,7 +402,13 @@ class _TurnsView implements ChatView<List<ChatTurn>> {
         return [...state, UserTurn(question), reply];
       case TaskTurnsRestored(:final turns):
         return [...state, ...turns];
-      case QuestionPosted() || MessagesCommitted() || HistoryReplaced() || IntentDone() || ModelNoteAdded():
+      case QuestionPosted() ||
+            MessagesCommitted() ||
+            HistoryReplaced() ||
+            IntentDone() ||
+            ModelNoteAdded() ||
+            PromptSet() ||
+            PluginRecorded():
         return state;
     }
   }

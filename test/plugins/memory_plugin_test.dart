@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/agent_run.dart';
 import 'package:rucgo/agent/campus/directory.dart';
 import 'package:rucgo/agent/chat_store.dart';
 import 'package:rucgo/agent/memory.dart';
@@ -59,7 +60,7 @@ void main() {
   });
 
   test('任务对话的工具名单与原来相同', () {
-    final task = taskPrompt(directory);
+    final task = taskPrompt(AgentConversation.open(builtinAgentKernel(), ProfilesPlugin.task).kernel, directory);
     expect(
       task.tools.map((t) => t.name),
       assistantTools(memory: false, directory: directory, task: true).map((t) => t.name),

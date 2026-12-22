@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../agent/agent_run.dart' show AuthorizeRequest, agentAuthorize;
 import '../../agent/agent_session.dart' show AgentSession;
 import '../../agent/authorization.dart' hide Consequence;
 import '../../agent/authorization.dart' as authz show Consequence;
@@ -19,11 +20,14 @@ import '../../agent/tool.dart' show ToolArgumentError, ToolUnavailable;
 import '../../agent/tools/build_app.dart' show AppBuildStarter;
 import '../../capabilities/capability.dart';
 import '../../capabilities/registry.dart';
+import '../../plugins/agent_services.dart' show builtinAgentKernel;
+import '../../plugins/kernel.dart' show Blocked;
 import '../../state/assistant.dart';
 import '../../state/authorization.dart' show ProviderAuthStore, authLogProvider;
 import '../../state/capabilities.dart';
 import '../../state/chat_log.dart';
 import '../../state/chat_log_writer.dart';
+import '../../state/plugins.dart' show pluginKernelProvider;
 import '../../background/worker.dart' show scheduleMiniAppTimer;
 import '../apps.dart';
 import '../engine.dart';
@@ -232,11 +236,20 @@ class BuildJob extends ChangeNotifier implements WebGate {
   Future<String?> allow(WebAction action) async {
     final auth = _auth ??= await _openAuth();
     if (auth == null) return null;
-    final verdict = await auth.decide(
-      tool: 'web',
-      consequence: authz.Consequence.irreversible,
-      step: WriteStep(intent: action.intent, execute: _never, card: _never),
-    );
+    final Verdict verdict;
+    try {
+      verdict = await (_builder?.session.kernel ?? builtinAgentKernel()).call(
+        agentAuthorize,
+        AuthorizeRequest(
+          authorizer: auth,
+          tool: 'web',
+          consequence: authz.Consequence.irreversible,
+          step: WriteStep(intent: action.intent, execute: _never, card: _never),
+        ),
+      );
+    } on Blocked catch (blocked) {
+      return '没做：${blocked.reason}';
+    }
     switch (verdict) {
       case Allowed():
         return null;
@@ -471,6 +484,8 @@ class BuildJob extends ChangeNotifier implements WebGate {
           _log.add(MessagesCommitted(at, messages));
         case TaskCompactedEntry(:final at, :final messages):
           _log.add(HistoryReplaced(at, messages));
+        case PluginEntry():
+          pluginEvents([e]).forEach(_log.add);
         case _:
           break;
       }
@@ -726,6 +741,7 @@ final buildJobsProvider = Provider<BuildJobs>((ref) {
     final config = await ref.read(assistantConfigProvider.future);
     if (config.llm.apiKey.trim().isEmpty) throw StateError('请先在「设置 › Remi」里填写模型服务的 API Key');
     return AppBuilder.open(
+      kernel: ref.read(pluginKernelProvider),
       assets: rootBundle,
       project: project,
       registry: ref.read(capabilityRegistryProvider),

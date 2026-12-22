@@ -116,6 +116,7 @@ class ListMethod<A, T> extends SyncMethod<A, List<T>> {
 }
 
 /// 边算边交的服务。一层中途出错时，它还没交出去的部分按里面原样接上，不重新调用里面。
+/// 里面那次走完或断了以后，一层可以再往里走一次（断线重发）。
 /// 流没有时限，默认不让用户插件包。
 class StreamMethod<A, T> extends Service {
   const StreamMethod(super.name, {super.policy = const ServicePolicy(userIntercept: InterceptMode.none)});
@@ -782,17 +783,25 @@ class Kernel {
 
   Stream<T> _streamLayer<A, T>(_Layer layer, A args, Stream<T> Function(A args) inner) async* {
     StreamIterator<T>? source;
+    // 里面那次还没走完：不能再开一次；这一层停下时要替它关。
+    var open = false;
     // 里面交来、这一层拿了还没交出东西的，出错时从这里接上。
     final held = Queue<T>();
     Object? innerError;
     Stream<T> next(A a) async* {
-      if (source != null) throw StateError('next 只能调一次');
+      if (open) throw StateError('上一次 next 还没走完');
+      open = true;
+      innerError = null;
       final it = source = StreamIterator(inner(a));
       while (true) {
         try {
-          if (!await it.moveNext()) return;
+          if (!await it.moveNext()) {
+            open = false;
+            return;
+          }
         } on Object catch (e) {
           innerError = e;
+          open = false;
           rethrow;
         }
         held.add(it.current);
@@ -813,14 +822,16 @@ class Kernel {
         _failed(layer.plugin, e);
       }
       final it = source ??= StreamIterator(inner(args));
+      open = true;
       while (held.isNotEmpty) {
         yield held.removeFirst();
       }
       while (await it.moveNext()) {
         yield it.current;
       }
+      open = false;
     } finally {
-      await source?.cancel();
+      if (open) await source?.cancel();
     }
   }
 
