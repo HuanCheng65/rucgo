@@ -27,6 +27,8 @@ declare global {
    * 发 HTTP 请求。只能访问 app.json 的 scopes 里声明过的主机：
    * `net:api.example.com` 匿名访问（`net:*.example.com` 是它的各个子域名），
    * `school:jw.ruc.edu.cn` 以用户的身份访问学校系统（统一身份认证、WebVPN 由 App 代走，过期自动重新登录）。
+   *   接口没登录时不跳转的系统，自己请求 `https://cas.ruc.edu.cn/cas/login?service=<回调地址>`（回调在声明过的主机上），
+   *   回来的 `res.url` 带着一次性票据。
    *
    * 与浏览器不同的地方：
    * - 每个应用有自己的 Cookie，会话自动保持；读不到 Set-Cookie，也设不了 Cookie、User-Agent 请求头；没有 CORS。

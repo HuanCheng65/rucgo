@@ -5,7 +5,8 @@
 /// - `net:<主机>`：匿名访问，`*.example.com` 匹配它的所有子域名（不含 example.com 本身）。
 /// - `school:<主机>`：以用户的身份访问学校系统，只能是 `*.ruc.edu.cn` 下的具体主机。链条
 ///   途经统一身份认证（CAS）、微人大时由 App 用已有的登录代走；校外被 WebVPN 网关拦下时
-///   先登录网关再重发，应用看不到网关。
+///   先登录网关再重发，应用看不到网关。登录入口不是 302 跳转的系统，应用可以自己从统一
+///   认证起头（见 [casLoginService]）。
 ///
 /// **每个应用一个 Cookie 罐。**应用在各系统的会话存在自己的罐子里，与 App 和别的应用
 /// 都分开；只有认证方（CAS、微人大、WebVPN 网关）的凭据用 App 那一份：应用拿着它去
@@ -98,6 +99,22 @@ const identityHosts = {'cas.ruc.edu.cn', 'v.ruc.edu.cn', WebVpn.host};
 
 bool isIdentityHost(String host) => identityHosts.contains(host.toLowerCase());
 
+/// 应用自己发起的统一认证登录 `https://cas.ruc.edu.cn/cas/login?service=…`：交回要跳回的地址。
+/// 只认这一个地址、只带 service 一个参数；别的（登出、改密码、带别的参数的）为空。
+///
+/// 有的系统登录入口是一段网页脚本跳去统一认证，接口没登录时只回 401、不跳转，App 代走
+/// 登录的那条 302 链条起不了头。放开这一个地址，应用就能自己起头：App 用用户的登录走完，
+/// 带着一次性票据跳回 service，之后拿票据换令牌是那个系统自己的事，由应用照网页的做法写。
+/// service 必须在应用以身份声明过的主机上，所以票据只会交给它声明过的系统。
+Uri? casLoginService(Uri url) {
+  if (url.scheme != 'https' || url.host.toLowerCase() != 'cas.ruc.edu.cn' || url.path != '/cas/login') return null;
+  final params = url.queryParametersAll;
+  if (params.keys.length != 1 || params['service']?.length != 1) return null;
+  final service = Uri.tryParse(params['service']!.single);
+  if (service == null || !(service.isScheme('https') || service.isScheme('http')) || service.host.isEmpty) return null;
+  return service;
+}
+
 /// App 的登录：Cookie 罐与 User-Agent。用到学校系统时才取。
 typedef SchoolSession = ({CookieJar jar, String userAgent});
 
@@ -172,9 +189,18 @@ class NetFetcher {
     }
 
     if (isIdentityHost(url.host)) {
-      throw CapabilityError(CapabilityError.denied, '${url.host} 是登录用的地址，应用不能直接访问；访问学校系统时 App 会自己代走登录');
+      // 唯一放开的：从统一认证登录到应用声明过的学校系统（系统的登录入口是网页脚本跳过去的）。
+      final service = casLoginService(url);
+      if (method != 'GET' || service == null || !declared.school(service.host)) {
+        throw CapabilityError(
+          CapabilityError.denied,
+          '${url.host} 是登录用的地址，应用不能直接访问；访问学校系统时 App 会自己代走登录。'
+          '系统的接口没登录时不跳转（回 401 之类）的，GET https://cas.ruc.edu.cn/cas/login?service=<回调地址>，'
+          '回调地址要在 school: 声明过的主机上',
+        );
+      }
     }
-    if (!declared.allows(url.host)) {
+    if (!declared.allows(url.host) && !isIdentityHost(url.host)) {
       throw CapabilityError(CapabilityError.denied, '没有在 app.json 里声明 ${url.host}（net:${url.host} 或 school:${url.host}）');
     }
 
@@ -211,7 +237,8 @@ class NetFetcher {
     bool waited = false,
   }) async {
     var request = original;
-    var identity = declared.school(original.url.host);
+    // 从统一认证起头的（见 [casLoginService]）也是以身份走。
+    var identity = declared.school(original.url.host) || isIdentityHost(original.url.host);
     var referer = original.headers['referer'];
     var hops = 0;
     // 非 GET 请求被送去登录时：先沿 GET 把会话领回来，再把原请求重发一次（与 RucHttp.postForm 同理）。

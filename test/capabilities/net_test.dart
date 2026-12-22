@@ -247,6 +247,37 @@ void main() {
           isA<CapabilityError>().having((e) => e.code, 'code', CapabilityError.needsVerification));
     });
 
+    test('应用自己从统一认证起头：只认 cas/login?service=声明过的系统，带着票据跳回', () async {
+      await shared.saveFromResponse(Uri.parse('https://cas.ruc.edu.cn/cas/'), [Cookie('CASTGC', 'TGT-1')..path = '/cas']);
+      final server = _Server((o, cookie, _) {
+        final url = o.uri.toString();
+        if (url.startsWith('https://cas.ruc.edu.cn/cas/login')) return _redirect('https://lib.ruc.edu.cn/back?ticket=ST-9');
+        if (url.startsWith('https://lib.ruc.edu.cn/back')) return _ok('<script>换令牌</script>');
+        throw StateError(url);
+      });
+      final net = fetcher(server);
+      final app = _Caller('app:a', {'school:lib.ruc.edu.cn'});
+      const login = 'https://cas.ruc.edu.cn/cas/login?service=https%3A%2F%2Flib.ruc.edu.cn%2Fback';
+      final r = await net.fetch(app, {'url': login});
+      expect(r['url'], 'https://lib.ruc.edu.cn/back?ticket=ST-9');
+      expect(server.requests.first.cookie, contains('CASTGC=TGT-1'));
+      // 应用的罐子里没有 CAS 的票。
+      expect(await appJars['app:a']!.loadForRequest(Uri.parse('https://cas.ruc.edu.cn/cas/login')), isEmpty);
+
+      for (final bad in [
+        'https://cas.ruc.edu.cn/cas/login?service=https%3A%2F%2Fjw.ruc.edu.cn%2F',
+        'https://cas.ruc.edu.cn/cas/logout',
+        '$login&renew=true',
+      ]) {
+        expect(await error(net.fetch(app, {'url': bad})),
+            isA<CapabilityError>().having((e) => e.code, 'code', CapabilityError.denied), reason: bad);
+      }
+      expect(await error(net.fetch(app, {'url': login, 'method': 'POST'})),
+          isA<CapabilityError>().having((e) => e.code, 'code', CapabilityError.denied));
+      expect(await error(net.fetch(_Caller('app:a', {'net:lib.ruc.edu.cn'}), {'url': login})),
+          isA<CapabilityError>().having((e) => e.code, 'code', CapabilityError.denied));
+    });
+
     test('manual 模式下登录的那几跳也代走', () async {
       await shared.saveFromResponse(Uri.parse('https://cas.ruc.edu.cn/cas/'), [Cookie('CASTGC', 'TGT-1')..path = '/cas']);
       final net = fetcher(_Server((o, cookie, _) => jw(o, cookie)));
