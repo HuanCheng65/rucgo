@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "deploy": "node build.mjs && wrangler pages deploy"
+    "deploy": "node build.mjs && wrangler deploy"
   },
   "devDependencies": {
     "qrcode": "1.5.4",
