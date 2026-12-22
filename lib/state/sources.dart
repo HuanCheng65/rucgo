@@ -80,6 +80,9 @@ abstract final class Sources {
   static const repairTickets = Source('repairTickets', Duration(hours: 1));
   static const visitorBookings = Source('visitorBookings', Duration(hours: 1));
 
+  // 我的课程
+  static const courseMails = Source('courseMails', Duration(minutes: 15));
+
   // 场地
   static const reservations = Source('myReservations', Duration(minutes: 15), staleIsWorse: true);
   static const roomTerm = Source('roomTerm', Duration(days: 1));

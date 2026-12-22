@@ -18,6 +18,7 @@ import '../courses/evaluation_page.dart';
 import '../courses/exams_page.dart';
 import '../courses/free_rooms_page.dart';
 import '../courses/grades_page.dart';
+import '../courses/my_courses_page.dart';
 import '../finance/finance_pages.dart';
 import '../handin/handin_page.dart';
 import '../hall/hall_applications_page.dart';
@@ -174,6 +175,15 @@ final features = <AppFeature>[
     icon: Icons.donut_large_rounded,
     label: (l10n) => l10n.featureCreditProgress,
     open: (context) => _push(context, const CreditProgressPage()),
+    pinnable: false,
+  ),
+  AppFeature(
+    id: 'myCourses',
+    group: FeatureGroup.study,
+    icon: Icons.menu_book_rounded,
+    label: (l10n) => l10n.myCoursesTitle,
+    open: (context) => _push(context, const MyCoursesPage()),
+    studentOnly: true,
     pinnable: false,
   ),
   AppFeature(
