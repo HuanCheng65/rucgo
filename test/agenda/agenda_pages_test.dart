@@ -15,8 +15,8 @@ import 'package:rucgo/ui/assistant/view_components.dart';
 import 'package:rucgo/agent/campus/images.dart' show numberImage;
 import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/state/assistant_config.dart';
-import 'package:rucgo/ui/agenda/agenda_actions.dart';
-import 'package:rucgo/ui/agenda/share_app.dart';
+import 'package:rucgo/ui/intake/intake_actions.dart';
+import 'package:rucgo/ui/intake/share_app.dart';
 import 'package:rucgo/agenda/book.dart';
 import 'package:rucgo/agenda/repeat.dart';
 import 'package:rucgo/agenda/school.dart';
@@ -230,12 +230,28 @@ AgendaBook _book() {
   ], now: DateTime.now(), starts: (_) => const []).book;
 }
 
-Future<MemoryAgendaStore> _show(WidgetTester tester, Widget page,
+/// 接下来 [failSaves] 次存盘失败。
+class _Store extends MemoryAgendaStore {
+  _Store(super.book);
+
+  int failSaves = 0;
+
+  @override
+  Future<void> write(AgendaBook book) async {
+    if (failSaves > 0) {
+      failSaves--;
+      throw const FileSystemException('磁盘已满');
+    }
+    await super.write(book);
+  }
+}
+
+Future<_Store> _show(WidgetTester tester, Widget page,
     {AgendaBook? book, ScriptedModel? model, Widget Function(Widget app)? around, bool share = false, Brightness brightness = Brightness.light, bool examsFail = false, int evaluationDays = 9, bool settle = true}) async {
   tester.view.physicalSize = const Size(390 * 3, 844 * 3);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
-  final store = MemoryAgendaStore(book ?? _book());
+  final store = _Store(book ?? _book());
   await tester.pumpWidget(ProviderScope(
     retry: (_, _) => null,
     overrides: [
@@ -445,10 +461,10 @@ void main() {
   }
 
   const message = '【数据库】实验报告周五晚 10 点前发给课代表，文件名写学号和姓名。\n另外下次上课前把分组名单填到共享表格里。收到请回复';
-  String reply() => '{"todos":['
-      '{"title":"提交数据库实验报告","due":"${_date(addDays(_monday, 11))} 22:00","next_class":false,"course":"数据库系统","quote":"实验报告周五晚 10 点前发给课代表"},'
-      '{"title":"填写分组名单","due":null,"next_class":true,"course":"数据库系统","quote":"下次上课前把分组名单填到共享表格里"},'
-      '{"title":"回复收到","due":null,"next_class":false,"course":null,"quote":"收到请回复"}]}';
+  String reply() => '{"items":['
+      '{"kind":"todo","title":"提交数据库实验报告","due":"${_date(addDays(_monday, 11))} 22:00","next_class":false,"course":"数据库系统","quote":"实验报告周五晚 10 点前发给课代表"},'
+      '{"kind":"todo","title":"填写分组名单","due":null,"next_class":true,"course":"数据库系统","quote":"下次上课前把分组名单填到共享表格里"},'
+      '{"kind":"todo","title":"回复收到","due":null,"next_class":false,"course":null,"quote":"收到请回复"}]}';
 
   testWidgets('粘贴一段群消息：先给看，改、取消勾选以后再添加，能一起撤销', (tester) async {
     clipboard(tester, message);
@@ -465,7 +481,7 @@ void main() {
     await _shot(tester, 'paste-busy');
     model.hold!.complete();
     await run(tester);
-    expect(find.text('3 项待办'), findsOneWidget);
+    expect(find.text('3 项'), findsOneWidget);
     expect(find.text('添加 3 项'), findsOneWidget);
     expect(find.textContaining('下次课前'), findsOneWidget);
     expect(store.book.todos, isEmpty);
@@ -491,18 +507,99 @@ void main() {
     expect(report.origin!.quote, '实验报告周五晚 10 点前发给课代表');
     expect(report.about.single.to, courseId('数据库系统01班'));
     expect(group.due!.anchor!.to, courseId('数据库系统01班'));
-    expect(find.text('已添加 2 项待办'), findsOneWidget);
+    expect(find.text('已添加 2 项'), findsOneWidget);
     await _shot(tester, 'paste-added');
     await tester.tap(find.text('撤销'));
     await run(tester);
     expect(store.book.todos, isEmpty);
   });
 
+  testWidgets('一段话里有待办也有日程：各存各的，换类别按新的重读，存失败的留着重试，一起撤销', (tester) async {
+    clipboard(tester, message);
+    final day = _date(addDays(_monday, 3));
+    final model = ScriptedModel([
+      [
+        TextDelta('{"items":['
+            '{"kind":"event","title":"数据库讲座","course":"数据库系统","quote":"周四下午两点明德楼有讲座","start":"$day 14:00","end":"$day 15:30","place":"明德主楼 0201"},'
+            '{"kind":"todo","title":"班会","quote":"周四晚七点开班会","due":"$day 19:00","next_class":false},'
+            '{"kind":"event","title":"组会","quote":"下周开组会"}]}'),
+        done,
+      ],
+      [
+        TextDelta('{"items":[{"kind":"event","title":"班会","start":"$day 19:00","end":null,"place":"明德法学楼 0302"}]}'),
+        done,
+      ],
+    ]);
+    final store = await _show(tester, const TodosPage(), book: const AgendaBook(), model: model);
+    await tester.tap(find.byTooltip('粘贴'));
+    await run(tester);
+    // 没说时间的日程勾不上。
+    expect(find.text('添加 2 项'), findsOneWidget);
+    expect(find.text('未设置时间'), findsOneWidget);
+    await _shot(tester, 'intake-mixed');
+
+    await tester.tap(find.text('班会'));
+    await run(tester);
+    await tester.tap(find.text('类别'));
+    await run(tester);
+    await _shot(tester, 'intake-kind');
+    await tester.tap(find.text('日程').last);
+    await run(tester);
+    // 只拿这一件的原文按日程再问一次，补上地点。
+    expect(model.requests, hasLength(2));
+    expect(model.requests.last.last.content, allOf(contains('周四晚七点开班会'), isNot(contains('分组名单'))));
+    expect(find.text('明德法学楼 0302'), findsOneWidget);
+    await _shot(tester, 'intake-event');
+    await tester.tap(find.text('完成').last);
+    await run(tester);
+
+    store.failSaves = 1;
+    await tester.tap(find.text('添加 2 项'));
+    await run(tester);
+    expect(store.book.events, hasLength(1));
+    expect(find.textContaining('未能保存'), findsOneWidget);
+    expect(find.text('已添加'), findsOneWidget);
+    await _shot(tester, 'intake-failed');
+    await tester.tap(find.text('添加 1 项'));
+    await run(tester);
+    final events = store.book.events.values.toList();
+    expect({for (final e in events) (e.single!.title, e.single!.place)},
+        {('数据库讲座', '明德主楼 0201'), ('班会', '明德法学楼 0302')});
+    expect(store.book.todos, isEmpty);
+    expect(find.text('已添加 2 项'), findsOneWidget);
+    await tester.tap(find.text('撤销'));
+    await run(tester);
+    expect(store.book.events, isEmpty);
+  });
+
+  testWidgets('核对时换课程：下次课前跟着换到那门课', (tester) async {
+    clipboard(tester, message);
+    final model = ScriptedModel([
+      [const TextDelta('{"items":[{"kind":"todo","title":"交作业","course":"数据库系统","next_class":true}]}'), done],
+    ]);
+    final store = await _show(tester, const TodosPage(), book: const AgendaBook(), model: model);
+    await tester.tap(find.byTooltip('粘贴'));
+    await run(tester);
+    await tester.tap(find.text('交作业'));
+    await run(tester);
+    await tester.tap(find.text('课程'));
+    await run(tester);
+    await _shot(tester, 'intake-course');
+    await tester.tap(find.text('计量经济学').last);
+    await run(tester);
+    await tester.tap(find.text('完成').last);
+    await run(tester);
+    await tester.tap(find.text('添加 1 项'));
+    await run(tester);
+    final todo = store.book.todos.values.single;
+    expect((todo.about.single.to, todo.due!.anchor!.to), (courseId('计量经济学01班'), courseId('计量经济学01班')));
+  });
+
   testWidgets('从一门课的页面粘贴：读不出是哪门课的归到它，读出来的照旧', (tester) async {
     clipboard(tester, message);
     final model = ScriptedModel([
       [
-        const TextDelta('{"todos":[{"title":"交实验报告","course":"数据库系统"},{"title":"准备展示","next_class":true}]}'),
+        const TextDelta('{"items":[{"title":"交实验报告","course":"数据库系统"},{"title":"准备展示","next_class":true}]}'),
         done,
       ],
     ]);
@@ -510,9 +607,9 @@ void main() {
     final store = await _show(
       tester,
       Scaffold(
-        body: Consumer(
-          builder: (context, ref, _) =>
-              TextButton(onPressed: () => pasteTodos(context, ref, course: course), child: const Text('打开')),
+        body: Builder(
+          builder: (context) =>
+              TextButton(onPressed: () => intakeClipboard(context, course: course), child: const Text('打开')),
         ),
       ),
       book: const AgendaBook(),
@@ -538,7 +635,7 @@ void main() {
     clipboard(tester, message);
     await tester.tap(find.byTooltip('粘贴'));
     await run(tester);
-    expect(find.text('设置模型服务后，可将文字和截图整理为待办。'), findsOneWidget);
+    expect(find.text('设置模型服务后，可将文字和图片整理为待办与日程。'), findsOneWidget);
     expect(find.text('前往设置'), findsOneWidget);
     await _shot(tester, 'paste-no-model');
     await tester.tapAt(const Offset(200, 40));
@@ -546,7 +643,7 @@ void main() {
 
     final model = ScriptedModel([
       [const TextDelta('抱歉，我不明白'), done],
-      [const TextDelta('{"todos":[]}'), done],
+      [const TextDelta('{"items":[]}'), done],
     ]);
     await tester.pumpWidget(const SizedBox());
     await _show(tester, const TodosPage(), book: const AgendaBook(), model: model);
@@ -555,7 +652,7 @@ void main() {
     await _shot(tester, 'paste-failed');
     await tester.tap(find.text('重试'));
     await run(tester);
-    expect(find.text('未发现待办'), findsOneWidget);
+    expect(find.text('未找到可添加的内容'), findsOneWidget);
     await _shot(tester, 'paste-none');
   });
 
@@ -583,7 +680,7 @@ void main() {
       ]),
     );
     // 缩图在另一个 isolate 里做，要走真的时间。
-    for (var i = 0; i < 20 && find.text('3 项待办').evaluate().isEmpty; i++) {
+    for (var i = 0; i < 20 && find.text('3 项').evaluate().isEmpty; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
       await run(tester, 100);
     }
@@ -596,7 +693,7 @@ void main() {
     await run(tester);
     expect(store.book.todos, hasLength(3));
     expect(store.book.todos.values.first.origin!.kind, 'image');
-    expect(find.text('已添加 3 项待办'), findsOneWidget);
+    expect(find.text('已添加 3 项'), findsOneWidget);
     await _shot(tester, 'share-added');
     await tester.tap(find.text('查看'));
     await run(tester);
