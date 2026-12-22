@@ -327,6 +327,9 @@ class Timetable {
   /// 第一教学周的星期一。推算不出来时为 null，见 [_deriveFirstMonday]。
   final DateTime? firstMonday;
 
+  /// 最后一个教学周的星期日，第一周从 [monday] 起。整学期的校历取到这一天。
+  DateTime lastSunday(DateTime monday) => DateTime(monday.year, monday.month, monday.day + weekCount * 7 - 1);
+
   /// [meeting] 用的那套节次。
   ///
   /// 取不到就抛：没有节次就说不出这块课几点开始，画出来的格子会落在错误的行上。

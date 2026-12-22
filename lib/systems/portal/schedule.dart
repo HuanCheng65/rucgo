@@ -36,6 +36,9 @@ class ScheduleEvent {
   /// 分类名，如「课表」「校历」「我的日历」。
   final String category;
 
+  /// 课表那一类的 [categoryId]。
+  static const courseCategory = -2;
+
   /// 分类标识：0 我的日历、-2 课表、-5 校历。
   final int categoryId;
 
@@ -156,6 +159,16 @@ class CalendarNotes {
       _byDay[DateTime(day.year, day.month, day.day)] ?? const [];
 
   bool get isEmpty => _byDay.isEmpty;
+
+  /// 用刚取到的 [days] 换掉这几天的备注，别的日子不变。
+  CalendarNotes updatedWith(List<ScheduleDay> days) {
+    final fresh = {for (final d in days) d.day};
+    return CalendarNotes({
+      for (final e in _byDay.entries)
+        if (!fresh.contains(e.key)) e.key: e.value,
+      ...CalendarNotes.from(days)._byDay,
+    });
+  }
 }
 
 List<Map<String, dynamic>> _list(Object? value, String field) {

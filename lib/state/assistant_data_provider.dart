@@ -92,7 +92,7 @@ class ProviderAssistantData implements AssistantData {
 
   @override
   Future<List<ScheduleDay>> schedule(DateTime from, DateTime to) =>
-      _container.read(portalRepositoryProvider).schedule(from: from, to: to);
+      _get(scheduleRangeProvider((from: from, to: to)).future);
 
   @override
   Future<Map<String, ({String course, int tint})>> courseTints() => _get(scheduleCoursesProvider.future);

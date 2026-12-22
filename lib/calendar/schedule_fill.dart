@@ -8,9 +8,13 @@ import '../systems/portal/schedule.dart';
 import 'calendar_plan.dart';
 
 /// 门户日程里课表那一类的分类标识，见 [ScheduleEvent.categoryId]。
-const scheduleCourseCategory = -2;
+const scheduleCourseCategory = ScheduleEvent.courseCategory;
 
 /// 把 [timetable] 在 [days] 这几天里的课，门户日程没有的那些补进去。
+///
+/// [termNotes] 是整学期的校历（可以是存着的旧的，[days] 里有的日子以 [days] 为准）。
+/// 「上星期二的课」指哪个星期二要看附近哪天放假，只看 [days] 这几天，放假那天不在
+/// 里面时会认错。
 ///
 /// 「今天」页的日程卡片以门户日程为准：调课只在那里看得见。可门户的课是教务同步
 /// 过去的，会漏——2026-12-01 内测同学今晚有课，日程里却没有，卡片在下午五点多就
@@ -22,8 +26,9 @@ const scheduleCourseCategory = -2;
 ///   校历里有读不懂的调课说法的那天不补：不知道那天该上哪天的课。
 /// - 课表推不出日期、校历读不懂，就原样返回，不补也不报错：补课只是兜底，不能让
 ///   日程本身因为它显示不出来。
-List<ScheduleDay> fillFromTimetable(List<ScheduleDay> days, Timetable? timetable) {
-  if (timetable == null || days.isEmpty || timetable.firstMonday == null) return days;
+List<ScheduleDay> fillFromTimetable(List<ScheduleDay> days, Timetable? timetable, {CalendarNotes? termNotes}) {
+  final monday = timetable?.firstMonday;
+  if (timetable == null || days.isEmpty || monday == null) return days;
   final sorted = [...days]..sort((a, b) => a.day.compareTo(b.day));
   final from = sorted.first.day;
   final to = sorted.last.day;
@@ -31,7 +36,9 @@ List<ScheduleDay> fillFromTimetable(List<ScheduleDay> days, Timetable? timetable
   final List<DatedMeeting> planned;
   final Set<DateTime> unsure;
   try {
-    final adjustments = readAdjustments(CalendarNotes.from(days), from: from, to: to);
+    final adjustments = termNotes == null
+        ? readAdjustments(CalendarNotes.from(days), from: from, to: to)
+        : readAdjustments(termNotes.updatedWith(days), from: monday, to: timetable.lastSunday(monday));
     unsure = {for (final u in adjustments.unreadable) u.day};
     planned = expandMeetings(timetable, adjustments, from: from, to: to);
   } on Object catch (error) {

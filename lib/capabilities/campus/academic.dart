@@ -7,6 +7,7 @@ import '../../state/academic.dart';
 import '../../state/dependencies.dart';
 import '../../state/graduate.dart';
 import '../../state/identity.dart';
+import '../../state/portal.dart';
 import '../../systems/graduate/timetable.dart' show Term, Timetable;
 import '../../systems/graduate/timetable_source.dart';
 import '../../systems/undergraduate/free_rooms.dart' show BuildingVacancy;
@@ -49,8 +50,8 @@ List<Capability> academicCapabilities(CampusData data) => [
           final from = dateArg(a, 'from', today);
           final days = (a.maybe<num>('days') ?? 7).toInt().clamp(1, _maxDays);
           return school(() async {
-            final repo = await data.read(portalRepositoryProvider);
-            final list = await repo.schedule(from: from, to: from.add(Duration(days: days - 1)));
+            final to = DateTime(from.year, from.month, from.day + days - 1);
+            final list = await data.get(scheduleRangeProvider((from: from, to: to)).future);
             return [
               for (final day in list)
                 for (final e in day.events)

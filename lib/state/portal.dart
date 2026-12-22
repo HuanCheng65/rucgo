@@ -73,7 +73,7 @@ final scheduleOutlookProvider = FutureProvider<ScheduleOutlook>((ref) async {
     final next = await repo.schedule(from: monday, to: monday.add(const Duration(days: 6)));
     return [...week, ...next];
   }, snapshot: scheduleCodec(today));
-  final days = fillFromTimetable(fetched, await _storedTimetable(ref));
+  final days = await _filled(ref, fetched);
   final week = [for (final d in days) if (!d.day.isAfter(sunday)) d];
   final next = [for (final d in days) if (d.day.isAfter(sunday)) d];
 
@@ -122,8 +122,44 @@ final weekScheduleProvider = FutureProvider<List<ScheduleDay>>((ref) {
       throw StateError('问 $monday 起的一周，日程接口回了 ${days.length} 天');
     }
     return days..sort((a, b) => a.day.compareTo(b.day));
-  }, snapshot: scheduleCodec(monday)).then((days) async => fillFromTimetable(days, await _storedTimetable(ref)));
+  }, snapshot: scheduleCodec(monday)).then((days) => _filled(ref, days));
 }, name: Sources.weekSchedule.name);
+
+/// 任意一段（两端都含）的日程，每次现取。Remi 与迷你应用从这里取，和「今天」页一样
+/// 补上门户漏掉的课：两边各取各的，就会一边有课、一边说没课。
+///
+/// 按周分开取：区间长了服务端会把课整类漏掉，见 [scheduleOutlookProvider]。
+final scheduleRangeProvider =
+    FutureProvider.autoDispose.family<List<ScheduleDay>, ({DateTime from, DateTime to})>((ref, range) async {
+  final repo = _repo(ref);
+  final to = DateTime(range.to.year, range.to.month, range.to.day);
+  final days = <ScheduleDay>[];
+  for (var from = DateTime(range.from.year, range.from.month, range.from.day);
+      !from.isAfter(to);
+      from = DateTime(from.year, from.month, from.day + 7)) {
+    final end = DateTime(from.year, from.month, from.day + 6);
+    days.addAll(await repo.schedule(from: from, to: end.isAfter(to) ? to : end));
+  }
+  return _filled(ref, days);
+}, name: 'scheduleRange');
+
+/// 门户日程补上漏掉的课（见 [fillFromTimetable]）。「课」只有这一个出口。
+Future<List<ScheduleDay>> _filled(Ref ref, List<ScheduleDay> days) async {
+  final timetable = await _storedTimetable(ref);
+  final monday = timetable?.firstMonday;
+  if (timetable == null || monday == null) return days;
+  CalendarNotes? notes;
+  try {
+    // 与课表页存的是同一段。
+    notes = (await ref
+            .read(portalRepositoryProvider)
+            .cachedCalendarNotes(from: monday, to: timetable.lastSunday(monday)))
+        ?.value;
+  } on Object catch (error, stack) {
+    log('读不出存着的校历，补课只看这几天的', name: 'schedule', error: error, stackTrace: stack);
+  }
+  return fillFromTimetable(days, timetable, termNotes: notes);
+}
 
 /// 本机存着的本学期课表，给日程补漏用（见 [fillFromTimetable]）。
 ///
