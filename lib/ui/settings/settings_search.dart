@@ -122,6 +122,8 @@ List<SettingsEntry> settingsIndex(
       l10n.reminderExams,
       l10n.reminderReservations,
       l10n.reminderActivities,
+      l10n.reminderEvents,
+      l10n.reminderTodos,
       l10n.reminderBalance,
       l10n.reminderPower,
       if (graduate) l10n.reminderGrades,

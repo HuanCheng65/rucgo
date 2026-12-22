@@ -114,61 +114,67 @@ class RemindersPage extends ConsumerWidget {
         title: l10n.reminderSettingsTitle,
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
-          RucExpand(
-            open: !allowed,
-            builder: (_) => _NotificationsOffBanner(
-                asked: ref.read(reminderSchedulerProvider).settings.permissionAsked),
-          ),
-          SettingsGroup(
-            first: true,
+          // 放在一个 Column 里，一屏以外的也造出来：从设置搜索跳来时才找得到那一行。
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SettingsSwitchTile(
-                title: l10n.reminderQuietInClass,
-                subtitle: l10n.reminderQuietInClassNote,
-                value: choices.quietInClass,
-                onChanged: toggleQuiet,
+              RucExpand(
+                open: !allowed,
+                builder: (_) => _NotificationsOffBanner(
+                    asked: ref.read(reminderSchedulerProvider).settings.permissionAsked),
               ),
-            ],
-          ),
-          SettingsGroup(
-            label: l10n.reminderTimedLabel,
-            children: [
-              timed(ReminderKind.classes, l10n.reminderClasses),
-              timed(ReminderKind.exams, l10n.reminderExams),
-              timed(ReminderKind.reservations, l10n.reminderReservations),
-              timed(ReminderKind.activities, l10n.reminderActivities),
-              timed(ReminderKind.events, l10n.reminderEvents),
-              timed(ReminderKind.todos, l10n.reminderTodos),
-            ],
-          ),
-          SettingsGroup(
-            label: l10n.reminderChangeLabel,
-            footer: l10n.reminderThresholdFooter,
-            children: [
-              threshold(ReminderKind.balance, l10n.reminderBalance,
-                  switch (thresholds.balance) { null => null, final v => yuanSign(v) }),
-              threshold(ReminderKind.power, l10n.reminderPower,
-                  switch (thresholds.power) { null => null, final v => l10n.tileOptKwh(NumberFormat('0.#').format(v)) }),
-            ],
-          ),
-          SettingsGroup(
-            children: [
-              if (graduate)
-                SettingsSwitchTile(
-                  title: l10n.reminderGrades,
-                  subtitle: l10n.reminderGradesNote,
-                  value: choices.on[ReminderKind.grades]!,
-                  onChanged: (v) => toggle(ReminderKind.grades, v),
-                ),
-              SettingsSwitchTile(
-                title: l10n.reminderApplications,
-                value: choices.on[ReminderKind.applications]!,
-                onChanged: (v) => toggle(ReminderKind.applications, v),
+              SettingsGroup(
+                first: true,
+                children: [
+                  SettingsSwitchTile(
+                    title: l10n.reminderQuietInClass,
+                    subtitle: l10n.reminderQuietInClassNote,
+                    value: choices.quietInClass,
+                    onChanged: toggleQuiet,
+                  ),
+                ],
               ),
-              SettingsSwitchTile(
-                title: l10n.reminderTasks,
-                value: choices.tasksOn,
-                onChanged: toggleTasks,
+              SettingsGroup(
+                label: l10n.reminderTimedLabel,
+                children: [
+                  timed(ReminderKind.classes, l10n.reminderClasses),
+                  timed(ReminderKind.exams, l10n.reminderExams),
+                  timed(ReminderKind.reservations, l10n.reminderReservations),
+                  timed(ReminderKind.activities, l10n.reminderActivities),
+                  timed(ReminderKind.events, l10n.reminderEvents),
+                  timed(ReminderKind.todos, l10n.reminderTodos),
+                ],
+              ),
+              SettingsGroup(
+                label: l10n.reminderChangeLabel,
+                footer: l10n.reminderThresholdFooter,
+                children: [
+                  threshold(ReminderKind.balance, l10n.reminderBalance,
+                      switch (thresholds.balance) { null => null, final v => yuanSign(v) }),
+                  threshold(ReminderKind.power, l10n.reminderPower,
+                      switch (thresholds.power) { null => null, final v => l10n.tileOptKwh(NumberFormat('0.#').format(v)) }),
+                ],
+              ),
+              SettingsGroup(
+                children: [
+                  if (graduate)
+                    SettingsSwitchTile(
+                      title: l10n.reminderGrades,
+                      subtitle: l10n.reminderGradesNote,
+                      value: choices.on[ReminderKind.grades]!,
+                      onChanged: (v) => toggle(ReminderKind.grades, v),
+                    ),
+                  SettingsSwitchTile(
+                    title: l10n.reminderApplications,
+                    value: choices.on[ReminderKind.applications]!,
+                    onChanged: (v) => toggle(ReminderKind.applications, v),
+                  ),
+                  SettingsSwitchTile(
+                    title: l10n.reminderTasks,
+                    value: choices.tasksOn,
+                    onChanged: toggleTasks,
+                  ),
+                ],
               ),
             ],
           ),
