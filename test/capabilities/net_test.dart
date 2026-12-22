@@ -100,6 +100,26 @@ void main() {
         isA<CapabilityError>().having((e) => e.code, 'code', CapabilityError.invalid));
   });
 
+  test('付款、改密码、绑银行卡的地址不发出去，跳转过去的也不行；校园卡别的地址照常', () async {
+    final server = _Server((o, _, _) => o.uri.path == '/go' ? _redirect('/netpay/consumeFromYktToNet', status: 307) : _ok('ok'));
+    final net = fetcher(server);
+    for (final scope in ['school:smartcard.ruc.edu.cn', 'net:smartcard.ruc.edu.cn']) {
+      final app = _Caller('app:$scope', {scope});
+      for (final (method, path) in [
+        ('POST', '/elepay/consumeFromYktToEle'),
+        ('GET', '/virtualcard/qrcodePwdModify?x=1'),
+        ('POST', '//bankcard/ADDBANKCARD;a=1/'),
+        ('POST', '/scan/scanning%43onsume'),
+        ('POST', '/go'),
+      ]) {
+        expect(await error(net.fetch(app, {'url': 'https://smartcard.ruc.edu.cn$path', 'method': method})),
+            isA<CapabilityError>().having((e) => e.code, 'code', CapabilityError.denied), reason: path);
+      }
+      await net.fetch(app, {'url': 'https://smartcard.ruc.edu.cn/bill/openMyBill', 'method': 'POST'});
+    }
+    expect({for (final r in server.requests) Uri.parse(r.url).path}, {'/go', '/bill/openMyBill'});
+  });
+
   test('通配只配子域名', () {
     final d = NetDeclarations.of({'net:*.example.com', 'school:jw.ruc.edu.cn'});
     expect(d.allows('a.example.com'), isTrue);

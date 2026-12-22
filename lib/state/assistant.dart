@@ -496,7 +496,7 @@ class AssistantChat extends Notifier<ChatState> {
     }
     _add(QuestionSent(_now(), question, asked: pending == null ? null : _askedIn(pending)));
     final cancel = _cancel = Completer<void>();
-    _run = _ask(question, pending, features, mainCampus, cancel.future).listen(
+    _run = _ask(question, pending, features, mainCampus, cancel.future, _log).listen(
       _apply,
       onError: (Object error) => _end(ReplyStatus.failed, error: error),
       cancelOnError: true,
@@ -555,9 +555,10 @@ class AssistantChat extends Notifier<ChatState> {
     Map<String, String> features,
     String mainCampus,
     Future<void> cancelled,
+    ChatLog asking,
   ) async* {
-    // 下面几处要等，等的时候用户可能已经换了对话：那时这一问不再往下做，免得记进新的那段。
-    final asking = _log;
+    // 下面几处要等，等的时候用户可能已经换了对话（[asking] 是问的时候的日志）：那时这一问
+    // 不再往下做，免得记进新的那段。
     final settings = await ref.read(assistantConfigProvider.future);
     final config = settings.llm;
     if (!config.complete) throw StateError('助手的模型服务没有设置完整');

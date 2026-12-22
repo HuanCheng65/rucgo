@@ -10,10 +10,9 @@ import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
-import '../../state/dependencies.dart';
 import '../../state/evaluation.dart';
 import '../../state/graduate.dart';
-import '../../systems/undergraduate/evaluation.dart';
+import '../../systems/evaluation.dart';
 import '../async_view.dart';
 import '../browser/browser.dart';
 import '../card/card_format.dart';
@@ -21,7 +20,7 @@ import '../failure.dart';
 import '../format.dart';
 import 'evaluation_form_page.dart';
 
-/// 「评教」：本科期末的学生教学评价。从成绩页的提示、「今天」页的评教磁贴、服务页
+/// 「评教」：期末的学生教学评价，本科与研究生同一页。从成绩页的提示、「今天」页的评教磁贴、服务页
 /// 「学习」里进来。
 ///
 /// 主角是还有几门没提交、哪天截止。下面按状态分三组：已保存待提交的（可勾选，底部
@@ -246,7 +245,7 @@ class _EvaluationPageState extends ConsumerState<EvaluationPage> {
   /// 照网页：先问是否在网上操作的时间范围内，再确认，再提交。
   Future<void> _submit(EvaluationBatch batch, List<EvaluationCourse> courses) async {
     final l10n = L10n.of(context);
-    final repo = ref.read(undergraduateRepositoryProvider);
+    final repo = ref.read(evaluationSourceProvider(batch.system));
     setState(() => _submitting = true);
     final open = await AsyncValue.guard(() => repo.evaluationWindowOpen(batch));
     if (!mounted) return;
@@ -277,8 +276,9 @@ class _EvaluationPageState extends ConsumerState<EvaluationPage> {
   }
 
   Future<void> _failed(L10n l10n, Object error) async {
-    if (error is SessionExpired) {
-      await signIn(context, ref, error.system);
+    final cause = error is EvaluationSubmitStopped ? error.cause : error;
+    if (cause is SessionExpired) {
+      await signIn(context, ref, cause.system);
       return;
     }
     await showRucNotice(

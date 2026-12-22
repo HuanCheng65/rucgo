@@ -12,7 +12,7 @@ const pageTargets = {
   'timetable': '课表，params.week 第几周',
   'grades': '成绩',
   'exams': '考试安排',
-  'evaluation': '本科评教',
+  'evaluation': '评教',
   'courseSearch': '全校开课查询',
   'freeRooms': '空教室',
   'creditProgress': '学分进度',
@@ -37,6 +37,9 @@ const pageTargets = {
   'paycode': '付款码',
   'spaces.room': '成长空间某间房的预约页，params.room 是房间编号',
   'spaces.application': '约好后要交的申请表，params.room 房间编号、params.id 是 spaces.book 返回的 id',
+  'hall.apply': '办事大厅一个事项的申请表，params.matter 是 hall.matters.search 的 id；'
+      'params.values 可以按栏目名预先填上几栏（文字、数字写原文，选项写选项的名字，日期写 YYYY-MM-DD 或 YYYY-MM-DD HH:mm），'
+      '认不出的栏跳过，由用户核对后自己提交',
 };
 
 /// App 界面那一侧：怎么开。界面没起来（后台）时没有。

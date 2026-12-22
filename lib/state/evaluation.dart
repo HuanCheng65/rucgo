@@ -1,19 +1,31 @@
-/// 本科期末评教。研究生身份没有评教，见 [evaluationReminderProvider]。
+/// 期末评教。本科在教务，研究生在研究生系统，见 [EvaluationSource]。
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../systems/portal/identity.dart';
-import '../systems/undergraduate/evaluation.dart';
+import '../systems/evaluation.dart';
 import 'dependencies.dart';
 import 'identity.dart';
 import 'snapshots.dart';
 import 'sources.dart';
 
-/// 全部评教批次，学期新的在前。「今天」页的评教磁贴也读它，所以不随页面丢。
-final evaluationBatchesProvider = FutureProvider<List<EvaluationBatch>>((ref) => ref.source(Sources.evaluationBatches, () {
+/// 评教在哪个系统，就问哪个仓库。
+final evaluationSourceProvider = Provider.family<EvaluationSource, EvaluationSystem>((ref, system) => switch (system) {
+      EvaluationSystem.undergraduate => ref.watch(undergraduateRepositoryProvider),
+      EvaluationSystem.graduate => ref.watch(graduateRepositoryProvider),
+    }, name: 'evaluationSource');
+
+/// 全部评教批次，学期新的在前。不是学生的身份没有评教，一个批次也没有。「今天」页的评教磁贴也读它，所以不随页面丢。
+final evaluationBatchesProvider = FutureProvider<List<EvaluationBatch>>((ref) => ref.source(Sources.evaluationBatches, () async {
   ref.watch(signInEpochProvider);
-  return ref.watch(undergraduateRepositoryProvider).evaluationBatches();
+  final system = switch ((await ref.watch(accountProvider.future)).current.level) {
+    StudyLevel.undergraduate => EvaluationSystem.undergraduate,
+    StudyLevel.graduate => EvaluationSystem.graduate,
+    StudyLevel.other || null => null,
+  };
+  if (system == null) return const [];
+  return ref.watch(evaluationSourceProvider(system)).evaluationBatches();
 },
         snapshot: evaluationBatchesCodec,
         // 批次开始、截止时，开没开着跟着变：到点重取。
@@ -52,7 +64,7 @@ class EvaluationRound {
 final evaluationRoundProvider =
     FutureProvider.family<EvaluationRound, EvaluationBatch>((ref, batch) => ref.source(Sources.evaluationRound, () async {
   ref.watch(signInEpochProvider);
-  final repo = ref.watch(undergraduateRepositoryProvider);
+  final repo = ref.watch(evaluationSourceProvider(batch.system));
   if (await repo.evaluationForbidden(batch)) {
     return EvaluationRound(batch: batch, forbidden: true, courses: const []);
   }
@@ -72,7 +84,7 @@ final evaluationRoundProvider =
 final evaluationFormProvider = FutureProvider.autoDispose
     .family<(Questionnaire, EvaluationAnswers?), (EvaluationBatch, EvaluationCourse)>((ref, key) {
   ref.watch(signInEpochProvider);
-  return ref.watch(undergraduateRepositoryProvider).evaluationForm(key.$1, key.$2);
+  return ref.watch(evaluationSourceProvider(key.$1.system)).evaluationForm(key.$1, key.$2);
 }, name: 'evaluationForm');
 
 /// 「今天」页要提醒的评教：此刻开着的批次里还有没提交的课。
@@ -93,12 +105,8 @@ class EvaluationReminder {
   bool urgent(DateTime now) => daysLeft(now) <= 2;
 }
 
-/// 没有要提醒的（不是本科身份、没有开着的批次、被禁评、都提交了）是 null。
-///
-/// 先看身份再碰教务：研究生在本科教务里没有评教，也不该替他去问。
+/// 没有要提醒的（没有开着的批次、被禁评、都提交了）是 null。
 final evaluationReminderProvider = FutureProvider<EvaluationReminder?>((ref) async {
-  final level = (await ref.watch(accountProvider.future)).current.level;
-  if (level != StudyLevel.undergraduate) return null;
   final now = DateTime.now();
   final open = (await ref.watch(evaluationBatchesProvider.future)).where((b) => b.isOpen(now)).firstOrNull;
   if (open == null) return null;
@@ -128,15 +136,16 @@ class BulkSaveResult {
 /// 得到。
 Future<BulkSaveResult> saveAllWithDefaults(
     WidgetRef ref, EvaluationBatch batch, List<EvaluationCourse> courses) async {
-  final repo = ref.read(undergraduateRepositoryProvider);
+  final repo = ref.read(evaluationSourceProvider(batch.system));
   final saved = <EvaluationCourse>[];
   final skipped = <EvaluationCourse>[];
   final empty = <EvaluationCourse>[];
   try {
     for (final course in courses) {
       final Questionnaire form;
+      final EvaluationAnswers? draft;
       try {
-        (form, _) = await repo.evaluationForm(batch, course);
+        (form, draft) = await repo.evaluationForm(batch, course);
       } on EmptyQuestionnaire {
         // 这一门评不了，不耽误其余的。
         empty.add(course);
@@ -146,7 +155,9 @@ Future<BulkSaveResult> saveAllWithDefaults(
         skipped.add(course);
         continue;
       }
-      await repo.saveEvaluation(batch, course, form, defaultAnswers(form));
+      // 在网页上填了一半的留着，只补没答的。
+      final defaults = defaultAnswers(form);
+      await repo.saveEvaluation(batch, course, form, draft?.over(defaults) ?? defaults);
       // 之前点进去改过、没保存的，已经被这次保存盖过了。
       ref.read(evaluationDraftsProvider.notifier).drop(EvaluationDrafts.key(batch, course));
       saved.add(course);

@@ -7,8 +7,8 @@ library;
 /// 可能碰到改数据的地方。
 const blockedHosts = <String, String>{
   'my.ruc.edu.cn': '数智人大门户。通知用 campus_search，日程用 day_overview',
-  'jw.ruc.edu.cn': '本科教务系统。课表、考试用 day_overview，成绩用 grades_search',
-  'yjs2.ruc.edu.cn': '研究生教务系统。课表、考试用 day_overview，成绩用 grades_search',
+  'jw.ruc.edu.cn': '本科教务系统。课表、考试用 day_overview，成绩用 grades_search，评教用 evaluation_fill',
+  'yjs2.ruc.edu.cn': '研究生教务系统。课表、考试用 day_overview，成绩用 grades_search，评教用 evaluation_fill',
   'xwzx.ruc.edu.cn': '学务中心',
   'v.ruc.edu.cn': '微人大',
   'm.ruc.edu.cn': '校园卡的登录入口。余额、电量用 card_overview',

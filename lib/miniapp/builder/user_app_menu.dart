@@ -158,7 +158,7 @@ class _UserAppVersionsPageState extends ConsumerState<UserAppVersionsPage> {
       ScaffoldMessenger.of(context).showRucSnackBar('已恢复到第 ${v.number} 版');
       setState(() => _versions = _load());
     } on Object catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showRucSnackBar('$e');
+      if (mounted) ScaffoldMessenger.of(context).showRucSnackBar(buildErrorText(e));
     } finally {
       if (mounted) setState(() => _restoring = null);
     }

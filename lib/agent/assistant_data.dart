@@ -22,7 +22,7 @@ import '../systems/portal/schedule.dart';
 import '../systems/repair/repair.dart';
 import '../systems/reserve/reserve.dart';
 import '../systems/smartcard/smartcard.dart';
-import '../systems/undergraduate/evaluation.dart';
+import '../systems/evaluation.dart';
 import '../systems/undergraduate/exams.dart';
 import '../systems/undergraduate/free_rooms.dart';
 import '../systems/undergraduate/transcript.dart';
@@ -267,7 +267,7 @@ abstract interface class AssistantData {
 
   Future<void> cancelCardLoss(CardHolder holder);
 
-  // 本科评教（见 UndergraduateRepository 的评教部分）。
+  // 评教（见 EvaluationSource）。
 
   Future<List<EvaluationBatch>> evaluationBatches();
 
@@ -278,7 +278,7 @@ abstract interface class AssistantData {
 
   Future<void> saveEvaluation(EvaluationBatch batch, EvaluationCourse course, Questionnaire form, EvaluationAnswers answers);
 
-  /// 学校此刻允许提交（`findXswsczsjkz`）。
+  /// 学校此刻允许提交。
   Future<bool> evaluationWindowOpen(EvaluationBatch batch);
 
   Future<void> submitEvaluations(EvaluationBatch batch, List<EvaluationCourse> courses);

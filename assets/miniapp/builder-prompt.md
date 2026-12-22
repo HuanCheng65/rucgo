@@ -50,6 +50,7 @@
 - 要理解、整理、生成文字的（认短信里的取件码、给记录归类、写总结、看图）用模型：ai`从 ${text} 里找出取件码`.as(s.object({ code: s.string() }))，插进来的值自动当资料；要分类用 s.oneOf(...)。要边生成边显示的用 for await (const e of ai`…`) 拿过程（e.type === 'text' 时 e.text 是到目前为止的全文）；在用户点按钮或数据变了时问，结果存进数据，不要每次打开页面都问。多轮对话用 ai.chat()，要模型查东西给 tool(...)，复杂的用 ai.generate。scopes 写 ai。规则能写清的（固定格式、关键词）用代码，不要调模型；每个应用每天最多 50 次，后台跑的地方先用代码筛过再问。
 - 要用户给图的，media.pick() 让用户选（只能在点按钮时调），返回的 id 存进数据，<Image src={'media:' + id} /> 显示，image(id) 交给模型；不用了 media.delete(id)。scopes 写 media。
 - SDK 没有的学校系统数据、外部网站的接口，用标准的 fetch 取（Request、Response、Headers、URL、URLSearchParams、AbortController、AbortSignal.timeout、TextDecoder 都和浏览器一样，见 /sdk/web.d.ts）。用到的主机要在 scopes 里声明：匿名访问写 net:api.example.com（net:*.example.com 是它的各个子域名），以用户身份访问学校系统写 school:jw.ruc.edu.cn（只能是 ruc.edu.cn 下的具体主机，统一身份认证、WebVPN 由 App 代走：请求被 302 跳到统一认证时，App 用用户的登录走完再回来）。有的系统没登录时接口只回 401、登录入口是网页脚本跳去统一认证，App 起不了头：这时应用自己 fetch('https://cas.ruc.edu.cn/cas/login?service=' + encodeURIComponent(回调地址))，回调地址照网页登录时跳的那个写，主机要用 school: 声明过；App 用用户的登录走完，res.url 是带着一次性票据（ticket 参数）的回调地址，再照网页的做法拿票据换令牌（rucgo web net 里看网页怎么换），存进 stored，之后的请求带上它，失效时重来一遍。统一认证的其他地址不能访问。Cookie 由 App 按应用自动保存，读不到也设不了；失败时看 e.code：denied 没声明、not_signed_in 用户没登录、needs_verification 要用户去 App 里做二次验证，连不上是 TypeError。GBK 的老页面用 new TextDecoder('gbk').decode(await res.arrayBuffer())。网页用 new DOMParser().parseFromString(html, 'text/html') 解析，再用 querySelectorAll、textContent 取数据；文档只读，链接是属性原文，要完整地址用 new URL(a.getAttribute('href'), res.url)；表单的隐藏字段用 new FormData(form) 一起带上。SDK 里有的数据（课表、成绩、校园卡……）用 SDK，不要自己抓。试跑（rucgo check）和预览里 fetch 真的联网：GET、HEAD 直接发；别的方法只在你用 rucgo tap、set、call 做的那一步里发，发之前 App 拿这一步（点的什么、在哪一页）核对用户说过的话，通过了才真的发。没通过的、不在这几步里的、rucgo run 里的，用 rucgo web 在网页上发出过的同一个请求（方法、地址、请求体都一样）拿当时录下的回应回答，没录到的报 denied；用回应回答时会列出浏览器当时带了、你的请求没带的头（如 X-Requested-With、Referer），照着补上。
+- 能替用户办的事：预约和取消空间（bookings、spaces）、活动报名（activities）、访客预约（visitors）、报修（repair）、挂失解挂（card）、评教（evaluation）、撤回申请（hall.revoke）。每次 App 会弹确认框写明要办什么，用户点了才办，所以只在用户点按钮时调，不要自己再 confirm 一次，也不要放进 every、on 里（后台一律当作不同意）。用户不同意时 e.code 是 declined，不当成出错；办完重新取一次列表。填办事大厅的申请用 openPage('hall.apply', { matter, values })，由用户核对后自己提交。这些事 SDK 里有的用 SDK，不要用 fetch 自己写请求。付款、改密码、绑银行卡不开放，用 openPage('card')、openPage('power')、openPage('netFee') 让用户自己办。
 - 时间一律用 Date 或 ISO 字符串。界面上的钱、数、日期用 format 写（format.money(12.5) 是 ¥12.50，format.time(d) 是「明天 08:30」，还有 number/percent/date/weekday），截止时间用 days.due，不自己拼 padStart、toFixed。
 - 倒计时、计时一类：存下开始或结束的时刻，界面用 now('second') 拿此刻的时间算剩余（每秒重画）。setTimeout、setInterval 也有，但都只在应用开着时走；应用关着也要到点提醒的，用 notifications 返回带 at 的通知。
 - 要改 App 自己已有的地方（「课表上标出早八」「Remi 回答时记得我不吃辣」）的，不另做页面，用 wrap / after：
@@ -236,6 +237,7 @@ spaces：成长空间（学生社区宿舍楼里的研讨室、活动室）
 - spaces.rooms(): Promise<Room[]>
 - spaces.slots(room: number, { from, days }?: { from?: string | undefined; days?: number | undefined; }): Promise<Slot[]>  // 从 from（YYYY-MM-DD，默认今天）起 days 天（默认 7，最多 14）
 - spaces.book(room: number, date: string, times: number[]): Promise<BookResult>  // 约之前 App 会问用户
+- spaces.cancel(id: number): Promise<void>  // 取消一条预约（id 来自 mine，cancellable 为 true 的才能取消）
 - spaces.mine(): Promise<MyBooking[]>
 me：当前身份
 - me.profile(): Promise<Profile>
@@ -253,23 +255,49 @@ card：校园卡与宿舍电费
 - card.trades(month?: string | undefined): Promise<Trade[]>
 - card.bills(month?: string | undefined): Promise<{ total: number; items: { category: string; amount: number; }[]; }>
 - card.dorm(): Promise<Dorm>
+- card.loss(): Promise<{ lost: boolean; status: string; }>  // 有没有挂失，status 是学校给的原文
+- card.reportLoss(): Promise<void>  // 挂失
+- card.cancelLoss(): Promise<void>  // 解挂
 finance：缴费与发放
 - finance.records(): Promise<{ fees: { year: number; item: string; due: number; paid: number; owed: number; }[]; payouts: { year: number; month: number; name: string; category:…
-bookings：图书馆、教室等预约平台上我的预约（成长空间见 spaces.mine）
+bookings：图书馆、教室等预约平台（成长空间见 spaces）
 - bookings.mine(): Promise<Reservation[]>
+- bookings.venues(): Promise<Venue[]>
+- bookings.types(venue: string): Promise<{ id: string; name: string; }[]>
+- bookings.dates(type: string): Promise<string[]>  // 现在能约哪几天
+- bookings.rooms(type: string, date?: string | undefined): Promise<BookableRoom[]>  // date 默认今天
+- bookings.form(room: string, date?: string | undefined): Promise<BookingForm>
+- bookings.book(b: { room: string; date: string; from: string; to: string; purpose: string; participants?: string[] | undefined; extras?: Record<string, string> | undefined; …  // 预约
+- bookings.cancel(id: string): Promise<void>  // 取消（id 来自 mine，active 为 true 的才能取消）
 crowd：体育馆、食堂此刻的人数
 - crowd.sports(): Promise<{ site: string; venue: string; inside: number | null; today: number | null; }[]>
 - crowd.canteens(campus?: 'zhongguancun' | 'tongzhou'): Promise<{ updatedAt: string; places: { name: string; current: number; peak: number; crowding: Crowding; }[]; }>
 activities：校园活动
 - activities.upcoming(): Promise<Activity[]>
 - activities.joined(limit?: number | undefined): Promise<{ id: number; name: string; begin: string; end: string; location: string; }[]>  // 参加过的，从晚到早，limit 默认 20、最多 50
+- activities.registration(id: number): Promise<{ canRegister: boolean; canCancel: boolean; label: string; note: string; }>  // 现在能不能报名、能不能取消
+- activities.register(id: number): Promise<{ message: string; }>  // 报名，用学务中心登记的手机号
+- activities.cancel(id: number): Promise<{ message: string; }>  // 取消报名
 hall：办事大厅
 - hall.search(keyword: string, limit?: number | undefined): Promise<{ id: number; name: string; departments: string[]; online: boolean; }[]>  // online 为 false 的只能线下或扫码办理
-- hall.applications(): Promise<{ id: number; name: string; ongoing: boolean; status: string; node: string | null; created: string; finished: string | null; }[]>
-repair：我提交过的报修
+- hall.applications(): Promise<{ id: number; name: string; ongoing: boolean; status: string; node: string | null; created: string; finished: string | null; revocable: boolean; }[…
+- hall.revoke(id: number): Promise<void>  // 撤回一条申请（revocable 为 true 的）
+repair：报修：network 网络、card 校园卡、billing 网费
+- repair.form(kind: RepairKind): Promise<RepairForm>  // 这张表要填什么
+- repair.submit(kind: RepairKind, values: Record<string, string | string[]>): Promise<void>  // 提交，提交后不能撤回
 - repair.tickets(): Promise<{ id: string; kind: 'card' | 'network' | 'billing'; formNo: string; state: 'processing' | 'done' | 'returned' | 'canceled'; created: string; }[]>
-visitors：我替访客登记的入校预约（不含访客电话）
+visitors：替访客预约入校
+- visitors.options(campus?: string | undefined): Promise<VisitorOptions>
+- visitors.past(): Promise<{ id: string; name: string; phone: string; idNumber: string; }[]>  // 以前约过的访客，phone、idNumber 只有末四位
+- visitors.book(b: { campus?: string | undefined; dates: string[]; gates: string[]; visitors: Visitor[]; purpose: string; purposeDetail?: string | undefined; approvers?: stri…  // 预约
+- visitors.cancel(id: string): Promise<void>  // 取消，同一次提交的几天、几位一起取消
 - visitors.bookings(): Promise<{ id: string; name: string; purpose: string; start: string; end: string; status: string; campus: string; gates: string; }[]>
+evaluation：期末评教
+- evaluation.batches(): Promise<{ id: string; name: string; start: string; end: string; open: boolean; supported: boolean; distinctRequired: boolean; }[]>  // distinctRequired 为 true 的，一门课各题不能都选同一档
+- evaluation.courses(batch: string): Promise<{ id: string; name: string; teacher: string; className: string; saved: boolean; submitted: boolean; score: string | null; }[]>
+- evaluation.form(batch: string, course: string): Promise<{ intro: string; fullScore: number; questions: EvaluationQuestion[]; answers: EvaluationAnswers | null; }>
+- evaluation.save(batch: string, items: { course: string; answers: EvaluationAnswers; }[]): Promise<{ saved: string[]; }>  // 保存几门课的评价，一起问用户一次
+- evaluation.submit(batch: string, courses: string[]): Promise<{ submitted: string[]; }>  // 提交几门已保存的评价，提交后不能再改
 notices：门户通知公告
 - notices.search(keyword?: string | undefined, limit?: number | undefined): Promise<NoticeItem[]>
 - notices.get(id: number): Promise<{ id: number; title: string; org: string; publishedAt: string; text: string; attachments: { name: string; url: string; }[]; }>  // 全文，text 是去掉排版的正文

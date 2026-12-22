@@ -12,9 +12,8 @@ import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
-import '../../state/dependencies.dart';
 import '../../state/evaluation.dart';
-import '../../systems/undergraduate/evaluation.dart';
+import '../../systems/evaluation.dart';
 import '../async_view.dart';
 import '../failure.dart';
 
@@ -91,7 +90,7 @@ class _EvaluationFormPageState extends ConsumerState<EvaluationFormPage> {
     }
     setState(() => _saving = true);
     final result = await AsyncValue.guard(() => ref
-        .read(undergraduateRepositoryProvider)
+        .read(evaluationSourceProvider(widget.batch.system))
         .saveEvaluation(widget.batch, widget.course, form, answers));
     if (!mounted) return;
     setState(() => _saving = false);
@@ -268,13 +267,17 @@ class _EvaluationFormPageState extends ConsumerState<EvaluationFormPage> {
       flush();
       out.add(Padding(
         padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.s, pageInset, Gap.s),
-        child: Text([q.number, q.title].where((s) => s.isNotEmpty).join(' '), style: t.label),
+        child: Text([q.number, _title(context, q)].where((s) => s.isNotEmpty).join(' '), style: t.label),
       ));
     }
     flush();
     return out;
   }
 }
+
+/// 学校给了双语题目时，跟着界面的语言显示一种。
+String _title(BuildContext context, Question q) =>
+    Localizations.localeOf(context).languageCode == 'en' ? q.titleEn ?? q.title : q.title;
 
 /// 分数写成「92.5」「100」，不写「100.0」。
 String _score(num value) {
@@ -347,7 +350,7 @@ class _QuestionView extends StatelessWidget {
         ),
       QuestionKind.text => _TextInput(
           value: answers.text[key] ?? '',
-          maxLength: 500,
+          maxLength: q.maxLength ?? 500,
           enabled: editable,
           onChanged: (v) => onChange((a) => a.text[key] = v),
         ),
@@ -358,7 +361,7 @@ class _QuestionView extends StatelessWidget {
       QuestionKind.multiple => answers.multiple[key] ?? const <String>[],
       _ => const <String>[],
     };
-    final extras = [for (final o in q.options) if (o.needsText && picked.contains(o.key)) o];
+    final extras = [for (final o in q.options) if (o.takesText && picked.contains(o.key)) o];
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(Gap.l + 2, Gap.m, Gap.l, Gap.m),
@@ -368,7 +371,7 @@ class _QuestionView extends StatelessWidget {
           Text.rich(
             TextSpan(children: [
               if (q.number.isNotEmpty) TextSpan(text: '${q.number} ', style: TextStyle(color: c.textSecondary)),
-              TextSpan(text: q.title),
+              TextSpan(text: _title(context, q)),
               if (q.role == QuestionRole.required && editable) TextSpan(text: ' *', style: TextStyle(color: c.brand)),
             ]),
             style: t.rowTitle,
@@ -399,7 +402,8 @@ class _QuestionView extends StatelessWidget {
   }
 }
 
-/// 选项平铺成胶囊，与办事表单的选项同一种：选中黑底白字，其余浅灰底。
+/// 选项平铺成胶囊，与办事表单的选项同一种：选中黑底白字，其余浅灰底。各档只是分数
+/// （「1分」到「5分」）时等宽排成一行，十几道题的同一档上下对齐。
 class _Choices extends StatelessWidget {
   const _Choices({required this.options, required this.picked, required this.enabled, required this.onTap});
 
@@ -408,46 +412,62 @@ class _Choices extends StatelessWidget {
   final bool enabled;
   final ValueChanged<String> onTap;
 
+  static final _scoreLabel = RegExp(r'^\d{1,3}\s*分$');
+
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
-    final t = context.type;
+    if (options.length <= 5 && options.every((o) => _scoreLabel.hasMatch(o.label))) {
+      return Row(
+        children: [
+          for (final (i, o) in options.indexed) ...[
+            if (i > 0) const SizedBox(width: Gap.s),
+            Expanded(child: _chip(context, o, inset: Gap.xs)),
+          ],
+        ],
+      );
+    }
     return Wrap(
       spacing: Gap.s,
       runSpacing: Gap.s,
-      children: [
-        for (final o in options)
-          AnimatedContainer(
-            duration: Motion.of(context, Motion.press),
-            curve: Motion.pressCurve,
-            decoration: ShapeDecoration(
-              color: picked.contains(o.key) ? c.textPrimary : c.surfaceMuted,
-              shape: const StadiumBorder(),
-            ),
-            child: Material(
-              type: MaterialType.transparency,
-              shape: const StadiumBorder(),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: !enabled
-                    ? null
-                    : () {
-                        HapticFeedback.selectionClick();
-                        onTap(o.key);
-                      },
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s),
-                  child: Text(
-                    o.label,
-                    style: picked.contains(o.key)
-                        ? t.button.copyWith(color: c.surface)
-                        : t.rowTitle.copyWith(color: enabled ? null : c.textSecondary),
-                  ),
-                ),
-              ),
+      children: [for (final o in options) _chip(context, o, inset: Gap.l)],
+    );
+  }
+
+  Widget _chip(BuildContext context, QuestionOption o, {required double inset}) {
+    final c = context.colors;
+    final t = context.type;
+    final on = picked.contains(o.key);
+    return AnimatedContainer(
+      duration: Motion.of(context, Motion.press),
+      curve: Motion.pressCurve,
+      decoration: ShapeDecoration(
+        color: on ? c.textPrimary : c.surfaceMuted,
+        shape: const StadiumBorder(),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        shape: const StadiumBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: !enabled
+              ? null
+              : () {
+                  HapticFeedback.selectionClick();
+                  onTap(o.key);
+                },
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: inset, vertical: Gap.s),
+            child: Text(
+              o.label,
+              textAlign: TextAlign.center,
+              // 字号行高两态相同，选中时胶囊不变高。
+              style: on
+                  ? t.rowTitle.copyWith(color: c.surface, fontWeight: t.button.fontWeight)
+                  : t.rowTitle.copyWith(color: enabled ? null : c.textSecondary),
             ),
           ),
-      ],
+        ),
+      ),
     );
   }
 }

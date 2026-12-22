@@ -321,6 +321,8 @@ var __app = (() => {
     slots: (room, { from, days } = {}) => call("spaces.slots@1", { room, from, days }),
     /** 约之前 App 会问用户；用户不同意时拒绝，code 是 declined。 */
     book: (room, date, times) => call("spaces.book@1", { room, date, times }),
+    /** 取消一条预约（id 来自 mine，cancellable 为 true 的才能取消）。先问用户。要声明 spaces:book。 */
+    cancel: (id) => call("spaces.cancel@1", { id }),
     mine: () => call("spaces.mine@1")
   };
   var DAY = 864e5;

@@ -112,7 +112,7 @@ String tileDescription(L10n l10n, String id) => switch (id) {
       _ => '',
     };
 
-/// 当前身份能放的磁贴：只给本科身份的（评教）别的身份不列，见 [AppEntries.available]。
+/// 当前身份能放的磁贴：只给学生身份的（评教）别的身份不列，见 [AppEntries.available]。
 List<TileSpec> _specsFor(BuildContext context) {
   final container = ProviderScope.containerOf(context, listen: false);
   final level = container.read(accountProvider).value?.current.level;
