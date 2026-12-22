@@ -12,26 +12,9 @@ library;
 
 import 'dart:async';
 
-/// 一个能力会造成什么后果。
-enum Consequence {
-  /// 只读。
-  read,
+import '../actions/consequence.dart';
 
-  /// 只改本机：记一条、设提醒。
-  local,
-
-  /// 改学校系统但能撤销，如预约。
-  reversible,
-
-  /// 撤不回或会送到别人那里，如提交申请、报修。
-  irreversible,
-
-  /// 付款、改密码、绑卡：任何使用方都不开放。
-  forbidden;
-
-  /// 每次调用都要用户在确认卡上点头。
-  bool get needsConfirm => this == reversible || this == irreversible;
-}
+export '../actions/consequence.dart';
 
 /// 能力调用失败。错误码只用下面这几个，使用方据此分支；[message] 带上原文。
 class CapabilityError implements Exception {

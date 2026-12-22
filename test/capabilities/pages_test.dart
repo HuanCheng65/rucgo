@@ -29,7 +29,7 @@ class _Opener implements PageOpener {
 
 void main() {
   test('能开的页面：服务页的每个功能都在，另几项界面单独认得', () {
-    final ids = {for (final f in features) f.id};
+    final ids = {for (final f in builtinFeatures) f.id};
     expect(pageTargets.keys.toSet(), {...ids, ...specialPageTargets});
   });
 

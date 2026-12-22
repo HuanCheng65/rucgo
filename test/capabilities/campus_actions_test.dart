@@ -16,6 +16,7 @@ import 'package:rucgo/capabilities/capability.dart';
 import 'package:rucgo/capabilities/registry.dart';
 import 'package:rucgo/miniapp/builder/app_look.dart';
 import 'package:rucgo/state/booking.dart';
+import 'package:rucgo/state/campus_actions.dart';
 import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/evaluation.dart';
 import 'package:rucgo/state/repair.dart';
@@ -404,7 +405,6 @@ void main() {
   late ProviderContainer container;
   late CapabilityRegistry registry;
   late _Caller caller;
-  var reserveChanged = 0;
 
   const typeId = 'bookingLibrary:1:2';
 
@@ -412,6 +412,7 @@ void main() {
     visitors = _Visitors();
     container = ProviderContainer(retry: (_, _) => null, overrides: [
       bookingRepositoryProvider.overrideWithValue(booking),
+      reserveRepositoryProvider.overrideWithValue(reserve),
       spaceCatalogProvider.overrideWith((ref, _) async => SpaceCatalog(
             campuses: [CampusGroup(name: '中关村校区', venues: [_venue])],
             failures: const {},
@@ -447,9 +448,12 @@ void main() {
       evaluationSourceProvider.overrideWith((ref, _) => evaluation),
     ]);
     final data = CampusData(() async => container);
-    reserveChanged = 0;
     registry = CapabilityRegistry([
-      ...spaceCapabilities(() async => reserve, changed: () async => reserveChanged++),
+      ...spaceCapabilities(
+        () async => reserve,
+        book: (room, slots) => container.read(campusActionsProvider).bookCommunity(room.id, slots, name: room.name),
+        cancel: (order) => container.read(campusActionsProvider).cancelCommunity(order),
+      ),
       ...bookingCapabilities(data),
       ...activityRegistrationCapabilities(data),
       ...visitorCapabilities(data),
@@ -508,7 +512,7 @@ void main() {
       'extras': {'title': '期末复习'},
     };
     await registry.call('space.book@1', ask, caller);
-    expect(caller.asked.single, ('预约', '预约 图书馆 503\n12月23日 周三 14:00–16:00\n用途：学习讨论\n同行：李四（2023000002）\n主题：期末复习'));
+    expect(caller.asked.single, ('预约', '预约 图书馆 · 503\n12月23日 周三 14:00–16:00\n共 2 人\n参与人 李四（2023000002）\n用途：学习讨论\n主题：期末复习'));
     expect(booking.booked, ['3 2026-12-23 14:00-16:00 u1 (x9) {title: 期末复习}']);
 
     Future<Object?> book(Map<String, Object?> change) => registry.call('space.book@1', {...ask, ...change}, caller);
@@ -525,20 +529,19 @@ void main() {
 
   test('取消预约：图书馆的与成长空间的', () async {
     await registry.call('space.bookings.cancel@1', {'id': 'r1'}, caller);
-    expect(caller.asked.last, ('取消预约', '取消 503 的预约，12月23日 周三 14:00–16:00。取消后时段释放。'));
+    expect(caller.asked.last, ('取消预约', '取消 503 的预约\n12月23日 周三 14:00–16:00\n取消后该时段释放，不能恢复'));
     expect(booking.cancelled, ['r1']);
     await expectLater(registry.call('space.bookings.cancel@1', {'id': 'r2'}, caller), fails(CapabilityError.schoolError));
     await expectLater(registry.call('space.bookings.cancel@1', {'id': 'zz'}, caller), fails(CapabilityError.invalid));
 
     await registry.call('spaces.cancel@1', {'id': 1}, caller);
     expect(reserve.cancelled, [1]);
-    expect(reserveChanged, 1);
     await expectLater(registry.call('spaces.cancel@1', {'id': 2}, caller), fails(CapabilityError.schoolError, '已完成'));
   });
 
   test('活动：照学校按钮的说法确认；满员、已报名不发请求', () async {
     expect(await registry.call('activities.register@1', {'id': 5}, caller), {'message': '报名成功'});
-    expect(caller.asked.single.$2, '候补报名「通识讲座」\n12月25日 周五 19:00，逸夫会堂\n联系手机：尾号 1111');
+    expect(caller.asked.single.$2, '候补报名「通识讲座」\n12月25日 周五 19:00–21:00\n逸夫会堂\n联系手机：尾号 1111\n报名后可以取消');
     activities.action = RegistrationAction.none;
     await expectLater(registry.call('activities.register@1', {'id': 5}, caller), fails(CapabilityError.schoolError, '名额已满'));
     activities.action = RegistrationAction.cancel;
@@ -581,7 +584,7 @@ void main() {
     await expectLater(registry.call('visitor.book@1', {...ask, 'gates': ['g9']}, caller), fails(CapabilityError.invalid));
 
     await registry.call('visitor.cancel@1', {'id': 'o2'}, caller);
-    expect(caller.asked.last.$2, '取消 王五 的入校预约，12月23日 周三、12月24日 周四。');
+    expect(caller.asked.last.$2, '取消 王五 的入校预约\n12月23日 周三、12月24日 周四\n同一次提交的几天、几位一起取消，不能恢复');
     expect(visitors.cancelled, ['b1']);
   });
 
@@ -617,7 +620,7 @@ void main() {
   test('挂失、解挂：已是那个状态就不再办', () async {
     await expectLater(registry.call('card.loss.cancel@1', null, caller), fails(CapabilityError.schoolError, '没有挂失'));
     await registry.call('card.loss.report@1', null, caller);
-    expect(caller.asked.single, ('挂失', '挂失校园卡（学工号尾号 0001），挂失后不能消费，可以再解挂。'));
+    expect(caller.asked.single, ('挂失', '挂失校园卡（学工号尾号 0001）\n挂失后不能消费，可以再解挂'));
     expect(await registry.call('card.loss.get@1', null, caller), {'lost': true, 'status': '挂失'});
     await expectLater(registry.call('card.loss.report@1', null, caller), fails(CapabilityError.schoolError, '已挂失'));
     await registry.call('card.loss.cancel@1', null, caller);
@@ -639,12 +642,12 @@ void main() {
 
     final answers = {'q1': {'options': ['1']}, 'q2': {'text': '讲得清楚'}};
     expect(await save(answers), {'saved': ['a']});
-    expect(caller.asked.last.$2, '保存「2026 秋季期末评教」1 门课的评价，提交前可以修改\n高等数学（赵老师）：60 分，非常满意 1 项，「讲得清楚」');
+    expect(caller.asked.last.$2, '保存「2026 秋季期末评教」1 门课的评价\n高等数学（赵老师）：总分 60/60，各项都选「非常满意」，评语：讲得清楚\n提交前可以修改');
     final form = await registry.call('evaluation.form.get@1', {'batch': '11', 'course': 'a'}, caller) as Map;
     expect(form['answers'], answers);
 
     expect(await registry.call('evaluation.submit@1', {'batch': '11', 'courses': ['a']}, caller), {'submitted': ['a']});
-    expect(caller.asked.last.$2, contains('提交后不能修改\n高等数学（赵老师）：60 分'));
+    expect(caller.asked.last.$2, allOf(contains('高等数学（赵老师）：总分 60/60'), endsWith('提交后不能修改')));
     await expectLater(save(answers), fails(CapabilityError.schoolError, '已提交'));
   });
 

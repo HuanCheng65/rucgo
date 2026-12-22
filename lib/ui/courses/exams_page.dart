@@ -5,6 +5,8 @@ import '../../design/components.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/blocks.dart';
+import '../../plugins/ui.dart';
 import '../../reminders/reminder_plan.dart';
 import '../../state/academic.dart';
 import '../../state/reminders.dart';
@@ -107,7 +109,7 @@ class _Batch extends StatelessWidget {
             RucGroupedItem(
               first: i == 0,
               last: i == list.length - 1,
-              child: _ExamRow(exam: exam),
+              child: PluginWrap(point: examBlock, data: exam, child: _ExamRow(exam: exam)),
             ),
         ],
       ],

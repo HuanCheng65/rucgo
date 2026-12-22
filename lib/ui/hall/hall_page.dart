@@ -6,6 +6,7 @@ import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/points.dart';
 import '../../state/hall.dart';
 import '../../systems/hall/hall.dart';
 import '../async_view.dart';
@@ -88,7 +89,7 @@ class _HallPageState extends ConsumerState<HallPage> {
                     unit: l10n.hallOngoingUnit,
                     marked: updated,
                     inverse: true,
-                    onTap: () => _push(const HallApplicationsPage()),
+                    onTap: () => _push(AppPages.applications(const HallApplicationsPage())),
                   ),
                 ),
                 Expanded(

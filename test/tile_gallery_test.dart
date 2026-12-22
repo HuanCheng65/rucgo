@@ -14,6 +14,7 @@ import 'package:rucgo/state/today_tiles.dart';
 import 'package:rucgo/ui/today/tiles/tile_board.dart';
 import 'package:rucgo/ui/today/tiles/tile_gallery.dart';
 import 'package:rucgo/ui/today/tiles/tile_preview.dart';
+import 'package:rucgo/ui/entries.dart';
 import 'package:rucgo/ui/today/tiles/tile_specs.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -159,7 +160,7 @@ void main() {
     expect(chosen.single?.spec.id, 'app:dormpower');
 
     // 应用删了，布局里还留着它：画成占位，不出错。
-    expect(tileSpec('app:gone').label(L10n.of(tester.element(find.byType(Scaffold).first))), '已删除的应用');
+    expect(ProviderScope.containerOf(tester.element(find.byType(Scaffold).first), listen: false).read(appEntriesProvider).tile('app:gone').label(L10n.of(tester.element(find.byType(Scaffold).first))), '已删除的应用');
   });
 
   testWidgets('搜索；已在页面上的不能再加', (tester) async {

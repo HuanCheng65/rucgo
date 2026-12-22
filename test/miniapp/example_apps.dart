@@ -47,3 +47,46 @@ const layoutApp = MiniAppManifest(
   bundlePath: 'test/fixtures/miniapps/layout.js',
   manifestPath: 'test/fixtures/miniapps/layout.manifest.json',
 );
+
+/// 调课：after 改课表，全 App 的课跟着变。试改 App 的数据用。
+const rescheduleApp = MiniAppManifest(
+  id: 'reschedule',
+  name: '调课',
+  icon: Icons.event_repeat,
+  scopes: {'store', 'academic:read'},
+  bundlePath: 'test/fixtures/miniapps/reschedule.js',
+  manifestPath: 'test/fixtures/miniapps/reschedule.manifest.json',
+  changesApp: true,
+);
+
+/// 早八：包课表（标出早八、按天看时加一行提醒），after 给 Remi 补一句。试改 App 用。
+const earlyApp = MiniAppManifest(
+  id: 'early',
+  name: '早八',
+  icon: Icons.alarm,
+  scopes: {'store'},
+  bundlePath: 'test/fixtures/miniapps/early.js',
+  manifestPath: 'test/fixtures/miniapps/early.manifest.json',
+);
+
+/// 餐费预算：整页换掉校园卡页。试接管 App 的整页用。
+const cardHomeApp = MiniAppManifest(
+  id: 'cardhome',
+  name: '餐费预算',
+  icon: Icons.restaurant,
+  scopes: {'store', 'card:read', 'pages'},
+  bundlePath: 'test/fixtures/miniapps/cardhome.js',
+  manifestPath: 'test/fixtures/miniapps/cardhome.manifest.json',
+  changesApp: true,
+);
+
+/// 预约冲突提醒：约空间前核对日程。试拦办理类操作用。
+const bookGuardApp = MiniAppManifest(
+  id: 'bookguard',
+  name: '预约冲突提醒',
+  icon: Icons.event_busy,
+  scopes: {'store', 'calendar:read'},
+  bundlePath: 'test/fixtures/miniapps/bookguard.js',
+  manifestPath: 'test/fixtures/miniapps/bookguard.manifest.json',
+  changesApp: true,
+);

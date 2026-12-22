@@ -2,7 +2,9 @@ import 'dart:io';
 
 import 'package:rucgo/agent/hall_history.dart';
 import 'package:rucgo/agent/assistant_data.dart';
+import 'package:rucgo/agent/agent_run.dart';
 import 'package:rucgo/agent/authorization.dart';
+import 'package:rucgo/agent/loop_plugins.dart';
 import 'package:rucgo/agent/campus/directory.dart';
 import 'package:rucgo/agent/campus/session.dart';
 import 'package:rucgo/agent/chat.dart';
@@ -504,13 +506,21 @@ ToolContext contextWith(FakeData data, {RefTable? refs, HallFillings? fillings, 
       history: history,
     );
 
-/// 测试里的授权关：[model] 是核对模型，不给就是一调用就报错的那个（不该走到核对）。
-Authorizer testAuthorizer(AuthStore store, {CheckModel? model, AuthLog? log}) => Authorizer(
+/// 测试里一段对话的授权事实：[model] 是核对模型，不给就是一调用就报错的那个（不该走到核对）。
+AuthSession testAuthSession(AuthStore store, {CheckModel? model, AuthLog? log}) => AuthSession(
       store: store,
-      checker: IntentChecker(connect: (_) => model ?? const NoCheckModel(), defaultModel: () => 'test-model'),
+      connect: (_) => model ?? const NoCheckModel(), defaultModel: () => 'test-model',
       now: () => testNow,
       log: log,
     );
+
+/// 照 App 自带的授权插件判断一步。
+extension AuthDecide on AuthSession {
+  static final _kernel = loopKernel();
+
+  Future<Verdict> decide({required String tool, required Consequence consequence, required WriteStep step}) =>
+      _kernel.call(agentAuthorize, AuthorizeRequest(session: this, tool: tool, consequence: consequence, step: step));
+}
 
 /// 不该被调到的核对模型。
 class NoCheckModel implements CheckModel {

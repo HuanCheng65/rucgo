@@ -6,7 +6,8 @@ import 'package:flutter_riverpod/misc.dart' show ProviderOrFamily;
 
 import '../calendar/schedule_fill.dart';
 import '../systems/graduate/timetable.dart';
-import '../systems/graduate/timetable_source.dart';
+import '../plugins/data_services.dart';
+import '../plugins/kernel.dart' show Service;
 import '../systems/portal/identity.dart';
 import '../systems/portal/notice.dart';
 import '../systems/portal/portal_repository.dart';
@@ -14,6 +15,8 @@ import '../systems/portal/schedule.dart';
 import '../systems/portal/service_app.dart';
 import 'dependencies.dart';
 import 'identity.dart';
+import 'plugged.dart';
+import 'plugins.dart' show serviceRevisionProvider;
 import 'snapshots.dart';
 import 'sources.dart';
 
@@ -72,8 +75,8 @@ final scheduleOutlookProvider = FutureProvider<ScheduleOutlook>((ref) async {
     final week = await repo.schedule(from: today, to: sunday);
     final next = await repo.schedule(from: monday, to: monday.add(const Duration(days: 6)));
     return [...week, ...next];
-  }, snapshot: scheduleCodec(today));
-  final days = fillFromTimetable(fetched, await _storedTimetable(ref));
+  }, snapshot: scheduleCodec(today), plugs: _plugs);
+  final days = await _filled(ref, fetched);
   final week = [for (final d in days) if (!d.day.isAfter(sunday)) d];
   final next = [for (final d in days) if (d.day.isAfter(sunday)) d];
 
@@ -122,21 +125,98 @@ final weekScheduleProvider = FutureProvider<List<ScheduleDay>>((ref) {
       throw StateError('问 $monday 起的一周，日程接口回了 ${days.length} 天');
     }
     return days..sort((a, b) => a.day.compareTo(b.day));
-  }, snapshot: scheduleCodec(monday)).then((days) async => fillFromTimetable(days, await _storedTimetable(ref)));
+  }, snapshot: scheduleCodec(monday), plugs: _plugs).then((days) => _filled(ref, days));
 }, name: Sources.weekSchedule.name);
 
-/// 本机存着的本学期课表，给日程补漏用（见 [fillFromTimetable]）。
+/// [monday] 起那一周（周一到周日）的日程，给日程页翻周用。本周与「本周课表」磁贴是同一份，
+/// 别的周取过就留在内存里。
+final scheduleWeekProvider = FutureProvider.autoDispose.family<List<ScheduleDay>, DateTime>((ref, monday) async {
+  final now = DateTime.now();
+  if (monday == DateTime(now.year, now.month, now.day - (now.weekday - 1))) {
+    return ref.watch(weekScheduleProvider.future);
+  }
+  final days = await ref.source(Sources.scheduleWeek, () async {
+    final sunday = DateTime(monday.year, monday.month, monday.day + 6);
+    return await _repo(ref).schedule(from: monday, to: sunday);
+  }, argument: monday, plugs: _plugs);
+  return _filled(ref, days);
+}, name: Sources.scheduleWeek.name);
+
+/// 本机存着的本学期课表与校历，不为此联网。没开过课表页是 null。课表页取到新的以后作废。
+final storedTermProvider = FutureProvider<({Timetable timetable, CalendarNotes? notes})?>((ref) async {
+  final timetable = (await _storedTimetables(ref))?.now;
+  return timetable == null ? null : (timetable: timetable, notes: await _storedNotes(ref, timetable));
+}, name: 'storedTerm');
+
+/// 任意一段（两端都含）的日程，每次现取。Remi 与迷你应用从这里取，和「今天」页一样
+/// 补上门户漏掉的课：两边各取各的，就会一边有课、一边说没课。
+///
+/// 按周分开取：区间长了服务端会把课整类漏掉，见 [scheduleOutlookProvider]。
+final scheduleRangeProvider =
+    FutureProvider.autoDispose.family<List<ScheduleDay>, ({DateTime from, DateTime to})>((ref, range) async {
+  final repo = _repo(ref);
+  final to = DateTime(range.to.year, range.to.month, range.to.day);
+  final days = <ScheduleDay>[];
+  for (var from = DateTime(range.from.year, range.from.month, range.from.day);
+      !from.isAfter(to);
+      from = DateTime(from.year, from.month, from.day + 7)) {
+    final end = DateTime(from.year, from.month, from.day + 6);
+    days.addAll(await repo.schedule(from: from, to: end.isAfter(to) ? to : end));
+  }
+  return _filled(ref, days);
+}, name: 'scheduleRange');
+
+/// 日程会跟着变的两个服务。
+const _plugs = <Service>[scheduleData, timetableData];
+
+/// 门户日程交出去之前：插件改了课表就跟着改，补上门户漏掉的课（见 [fillFromTimetable]），
+/// 再给改日程的插件过一遍。「课」只有这一个出口。
+Future<List<ScheduleDay>> _filled(Ref ref, List<ScheduleDay> days) async {
+  if (days.isEmpty) return days;
+  final stored = await _storedTimetables(ref);
+  var filled = days;
+  if (stored case (:final school, :final now) when now.firstMonday != null) {
+    final notes = await _storedNotes(ref, now);
+    filled = fillFromTimetable(
+      followTimetable(days, school: school, now: now, termNotes: notes),
+      now,
+      termNotes: notes,
+    );
+  }
+  final sorted = [for (final d in days) d.day]..sort();
+  return ref.plugged(scheduleData, (from: sorted.first, to: sorted.last), Future.value(filled));
+}
+
+/// 本机存着的整学期校历。没存过、读坏了、推不出第一周都是 null。
+Future<CalendarNotes?> _storedNotes(Ref ref, Timetable timetable) async {
+  final monday = timetable.firstMonday;
+  if (monday == null) return null;
+  try {
+    // 与课表页存的是同一段。
+    return (await ref
+            .read(portalRepositoryProvider)
+            .cachedCalendarNotes(from: monday, to: timetable.lastSunday(monday)))
+        ?.value;
+  } on Object catch (error, stack) {
+    log('读不出存着的校历，补课只看这几天的', name: 'schedule', error: error, stackTrace: stack);
+    return null;
+  }
+}
+
+/// 本机存着的本学期课表：学校的原样，和套过插件的。给日程补漏用（见 [fillFromTimetable]）。
 ///
 /// 只读缓存，不为此联网；没开过课表页、缓存读坏了都当作没有——补课只是兜底。
-Future<Timetable?> _storedTimetable(Ref ref) async {
+Future<({Timetable school, Timetable now})?> _storedTimetables(Ref ref) async {
+  ref.watch(serviceRevisionProvider(timetableData));
   try {
     final level = (await ref.watch(accountProvider.future)).current.level;
-    final TimetableSource source = level == StudyLevel.undergraduate
-        ? ref.read(undergraduateRepositoryProvider)
-        : ref.read(graduateRepositoryProvider);
+    final source = ref.read(timetablesProvider(level == StudyLevel.undergraduate));
     final terms = (await source.cachedTerms())?.value;
     if (terms == null || terms.isEmpty) return null;
-    return (await source.cachedTimetable(source.defaultTerm(terms)))?.value.timetable;
+    final term = source.defaultTerm(terms);
+    final school = await source.school.cachedTimetable(term);
+    if (school == null) return null;
+    return (school: school.value.timetable, now: (await source.apply(term, Future.value(school.value))).timetable);
   } on Object catch (error, stack) {
     log('读不出存着的课表，日程这次不补课', name: 'schedule', error: error, stackTrace: stack);
     return null;
@@ -152,9 +232,8 @@ final scheduleCoursesProvider =
     FutureProvider<Map<String, ({String course, int tint})>>((ref) async {
   // 课表按身份来自研究生系统或本科教务，配色跟着同一个来源。
   final level = (await ref.watch(accountProvider.future)).current.level;
-  final TimetableSource source = level == StudyLevel.undergraduate
-      ? ref.watch(undergraduateRepositoryProvider)
-      : ref.watch(graduateRepositoryProvider);
+  final source = ref.watch(timetablesProvider(level == StudyLevel.undergraduate));
+  ref.watch(serviceRevisionProvider(timetableData));
   try {
     final terms = (await source.cachedTerms())?.value;
     if (terms == null || terms.isEmpty) return const {};

@@ -103,7 +103,7 @@ class _Hall implements ReserveRepository {
   @override
   Future<ReserveResourceDetail> resource(int id) async => ReserveResourceDetail(
       id: id, name: '立德公寓 228', campus: '', building: '', address: '', capacity: 6, notice: '', subType: 0,
-      needsReason: false, needsTeamSize: false, needsCaptcha: false, rangeType: '', daysAhead: (0, 7),
+      needsReason: false, needsTeamSize: false, needsCaptcha: false, rangeType: 'd', daysAhead: (0, 7),
       slotLimit: null, relatedMatterId: null, relatedMatterName: '备案');
 
   @override
@@ -188,7 +188,7 @@ void main() {
       ...storeCapabilities(CallerStores(() async => dir!)),
       ...notifyCapabilities(notifier),
       ...tileCapabilities(TileStore(() async => dir!)),
-      ...spaceCapabilities(() async => hall),
+      ...spaceCapabilities(() async => hall, book: (room, slots) => hall.book(room.id, slots), cancel: hall.cancel),
     ]);
     final caller = _Caller();
     final actions = StreamController<String>.broadcast();
@@ -272,7 +272,7 @@ void main() {
     actions.add(button.split(' ').first);
     await _settle(tester);
     expect(hall.booked, ['1 11,12']);
-    expect(caller.confirmed.single, matches(RegExp(r'^预约 立德公寓 228，\d+月\d+日 14:00–16:00$')));
+    expect(caller.confirmed.single, matches(RegExp(r'^预约 立德公寓 228\n\d+月\d+日 周. 14:00–16:00$')));
     expect(find.text('待提交申请表'), findsOneWidget);
     expect(notifier.shown, isEmpty);
     await _shot(tester, 'rooms-booked');

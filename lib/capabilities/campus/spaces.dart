@@ -3,12 +3,11 @@
 /// 直接用学校系统层的 [ReserveRepository]（办事大厅预约模块），不经 Remi 的工具。
 library;
 
-import 'package:dio/dio.dart';
-
-import '../../net/http_client.dart';
+import '../../actions/campus.dart';
 import '../../systems/reserve/reserve.dart';
 import '../../systems/reserve/reserve_repository.dart';
 import '../capability.dart';
+import 'common.dart' as common;
 
 /// 成长空间所在的预约大厅。
 const communityHallId = 3;
@@ -16,27 +15,14 @@ const communityHallId = 3;
 /// 一次最多查几天的时段：服务端一次给一段日期，再长就是浪费。
 const _maxDays = 14;
 
-/// [changed] 在约成、取消之后调（不论成败），让 App 各页面重取预约。
-List<Capability> spaceCapabilities(Future<ReserveRepository> Function() repository, {Future<void> Function()? changed}) {
-  Future<T> school<T>(Future<T> Function(ReserveRepository r) run) async {
-    try {
-      return await run(await repository());
-    } on CapabilityError {
-      rethrow;
-    } on SessionExpired catch (e) {
-      throw CapabilityError(CapabilityError.notSignedIn, '$e');
-    } on AccessDenied catch (e) {
-      throw CapabilityError(CapabilityError.notAvailable, e.reason);
-    } on SystemClosed catch (e) {
-      throw CapabilityError(CapabilityError.schoolError, e.message);
-    } on ReserveRejected catch (e) {
-      throw CapabilityError(CapabilityError.schoolError, e.message);
-    } on DioException catch (e) {
-      throw CapabilityError(CapabilityError.schoolError, e.message ?? '连不上办事大厅');
-    } on FormatException catch (e) {
-      throw CapabilityError(CapabilityError.schoolError, '办事大厅的回话读不懂：${e.message}');
-    }
-  }
+/// [repository] 只用来查；约、取消交给 [book]、[cancel]（见 state/campus_actions.dart）。
+List<Capability> spaceCapabilities(
+  Future<ReserveRepository> Function() repository, {
+  required Future<ReserveBooked> Function(ReserveResourceDetail room, List<ReserveSlot> slots) book,
+  required Future<void> Function(ReserveOrder order) cancel,
+}) {
+  Future<T> school<T>(Future<T> Function(ReserveRepository r) run) =>
+      common.school(() async => run(await repository()));
 
   DateTime day(String key, Map<String, Object?> a) {
     final text = a.need<String>(key);
@@ -45,22 +31,11 @@ List<Capability> spaceCapabilities(Future<ReserveRepository> Function() reposito
     return DateTime(d.year, d.month, d.day);
   }
 
-  // 办一件会改预约的事，办完让各页面重取。
-  Future<T> change<T>(Future<T> Function() run) async {
-    try {
-      return await run();
-    } finally {
-      await changed?.call();
-    }
-  }
-
   Future<ReserveOrder> order(ReserveRepository r, Map<String, Object?> a) async {
     final id = a.need<num>('id').toInt();
     final found = (await r.orders()).where((o) => o.id == id).firstOrNull;
     if (found == null) throw const CapabilityError(CapabilityError.invalid, '最近的预约里没有这一条');
-    if (!found.cancellable) {
-      throw CapabilityError(CapabilityError.schoolError, '这条预约不能取消（${found.statusText}）');
-    }
+    checkCancelCommunity(found);
     return found;
   }
 
@@ -83,9 +58,8 @@ List<Capability> spaceCapabilities(Future<ReserveRepository> Function() reposito
     if (picked.length != wanted.length) {
       throw const CapabilityError(CapabilityError.invalid, '当天没有所选时段');
     }
-    if (picked.any((s) => !s.bookable)) {
-      throw const CapabilityError(CapabilityError.schoolError, '该时段已被预约');
-    }
+    checkCommunityRoom(detail);
+    checkCommunitySlots(detail, picked);
     return (detail, picked);
   }
 
@@ -154,13 +128,11 @@ List<Capability> spaceCapabilities(Future<ReserveRepository> Function() reposito
           'unfinished 有一条约了没交表的，要先处理。时段被约走、时间冲突等报 school_error，message 是学校的原话。',
       summarize: (a) => school((r) async {
         final (detail, picked) = await check(r, a);
-        final d = picked.first.date;
-        final span = '${hm(picked.first.from)}–${hm(picked.last.to)}';
-        return '预约 ${detail.name}，${d.month}月${d.day}日 $span';
+        return bookCommunityStatement(detail.name, picked, application: detail.relatedMatterId == null ? null : detail.relatedMatterName ?? '预约申请表').card;
       }),
       run: (caller, a) => school((r) async {
         final (detail, picked) = await check(r, a);
-        return switch (await change(() => r.book(detail.id, picked))) {
+        return switch (await book(detail, picked)) {
           ReserveDone() => {'next': 'done'},
           ReserveNeedsApplication(:final appointmentId) => {'next': 'application', 'id': appointmentId},
           ReservePendingApplication() => {'next': 'unfinished'},
@@ -177,12 +149,11 @@ List<Capability> spaceCapabilities(Future<ReserveRepository> Function() reposito
       description: '取消一条成长空间的预约 {id}（id 来自 spaces.mine，cancellable 为 true 的才能取消），'
           '用户在确认卡上点头才取消。取消的是这一条的全部时段。',
       summarize: (a) => school((r) async {
-        final o = await order(r, a);
-        return '取消 ${o.resourceName} 的预约，${o.periodText}。取消后时段释放。';
+        return cancelCommunityStatement(await order(r, a)).card;
       }),
       run: (caller, a) => school((r) async {
         final o = await order(r, a);
-        await change(() => r.cancel(o));
+        await cancel(o);
         return null;
       }),
     ),

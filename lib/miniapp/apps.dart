@@ -10,14 +10,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../capabilities/capability.dart';
 import '../design/components.dart';
-import '../design/dialogs.dart';
 import '../design/page.dart';
 import '../state/capabilities.dart';
 import 'app_view.dart';
 import 'builder/build_screen.dart';
 import 'builder/user_app_menu.dart';
+import 'hosts.dart';
+import 'render.dart' show MediaFiles;
 import 'user_apps.dart';
 
 class MiniAppManifest {
@@ -35,6 +35,8 @@ class MiniAppManifest {
     this.manifestPath,
     this.project,
     this.version,
+    this.changesApp = false,
+    this.changesOff = false,
   }) : _activeIcon = activeIcon; // ignore: prefer_initializing_formals
 
   /// 如 `parcels`。能力层里的调用方编号是 `app:parcels`。
@@ -67,6 +69,12 @@ class MiniAppManifest {
   final String? project;
   final int? version;
 
+  /// 这个应用改动 App（清单里有 wraps / hooks，见 lib/plugins/miniapp_plugin.dart）。
+  final bool changesApp;
+
+  /// 用户在应用菜单里停用了它对 App 的改动（应用本身照常用）。
+  final bool changesOff;
+
   bool get userMade => bundlePath != null;
 
   String get caller => 'app:$id';
@@ -94,12 +102,10 @@ Future<void> openMiniApp(BuildContext context, MiniAppManifest app, {String? act
   // 放在底栏上的应用：切到那一格。
   if (openTabbedMiniApp?.call(app, action) ?? false) return;
   final nav = Navigator.of(context);
-  if (_live[app.id] case (final route, final actions)) {
-    if (route.isActive) {
-      nav.popUntil((r) => r == route);
-      if (action != null) actions.add(action);
-      return;
-    }
+  if (_live[app.id] case final route? when route.isActive) {
+    nav.popUntil((r) => r == route);
+    if (action != null) MiniAppHosts.deliver(app.id, action);
+    return;
   }
   await nav.push(
     MaterialPageRoute<void>(
@@ -114,54 +120,16 @@ bool Function(MiniAppManifest app, String? action)? openTabbedMiniApp;
 /// 切到底栏上那一格时应用还没建起来：按钮编号先放这里，建的时候带上。
 final pendingMiniAppActions = <String, String>{};
 
-/// 开着的应用：它的页面和交按钮的口子。
-final _live = <String, (Route<Object?>, StreamController<String?>)>{};
+/// 开着界面的应用：它在哪一页。
+final _live = <String, Route<Object?>>{};
 
 /// 在前台不出界面地跑着的应用（见 background.dart）。这时打开它要等那一遍跑完，免得两份
 /// 同时写存储。
 final runningInBackground = <String, Future<void>>{};
 
-/// 开着的应用 [id] 的页面；没开着为空。
-Route<Object?>? openMiniAppRoute(String id) => _live[id]?.$1;
-
 /// 这个应用开着界面时把按钮编号（null 是叫醒）交给它，返回 true；没开着返回 false。
-bool deliverToOpenMiniApp(MiniAppManifest app, String? action) {
-  final live = _live[app.id];
-  if (live == null || !live.$1.isActive) return false;
-  live.$2.add(action);
-  return true;
-}
-
-class _Caller implements CapabilityCaller {
-  _Caller(this.app, this.context);
-
-  final MiniAppManifest app;
-  final BuildContext Function() context;
-
-  @override
-  String get id => app.caller;
-
-  @override
-  String get name => app.name;
-
-  @override
-  Set<String> get scopes => app.scopes;
-
-  @override
-  Future<bool> confirm(Capability capability, String summary) async {
-    final c = context();
-    if (!c.mounted) return false;
-    return showRucConfirm(
-      c,
-      title: app.name,
-      body: summary,
-      confirm: capability.verb,
-      dismiss: capability.verb.startsWith('取消') ? '暂不取消' : '取消',
-      destructive: capability.destructive,
-      scrollable: true,
-    );
-  }
-}
+bool deliverToOpenMiniApp(MiniAppManifest app, String? action) =>
+    (_live[app.id]?.isActive ?? false) && MiniAppHosts.deliver(app.id, action);
 
 class MiniAppScreen extends ConsumerStatefulWidget {
   const MiniAppScreen({super.key, required this.app, this.action});
@@ -175,69 +143,65 @@ class MiniAppScreen extends ConsumerStatefulWidget {
 
 class _MiniAppScreenState extends ConsumerState<MiniAppScreen> {
   late MiniAppManifest _app = widget.app;
-  late var _code = _load();
-  final _actions = StreamController<String?>.broadcast();
+  late MiniAppLease _lease = _open();
   Route<Object?>? _route;
 
-  Future<(String, String)> _load() async {
-    await runningInBackground[_app.id];
-    return loadMiniAppCode(_app);
-  }
+  MiniAppLease _open() =>
+      MiniAppHosts.open(_app, ref.read(capabilityRegistryProvider), () => mounted ? context : null);
 
   @override
   void initState() {
     super.initState();
     UserApps.changes.addListener(_installedChanged);
+    if (widget.action case final action?) MiniAppHosts.deliver(_app.id, action);
   }
 
   /// 用户做的应用更新了（制作页里点了「更新」、恢复了旧版本）：换上新的那版。
   void _installedChanged() {
     if (!_app.userMade) return;
     final now = UserApps.byId(_app.id);
-    if (now == null || now.version == _app.version) return;
+    if (now == null) return;
+    if (now.version == _app.version) {
+      // 只是开关了对 App 的改动：菜单跟着变，代码不用重载。
+      if (now.changesOff != _app.changesOff) setState(() => _app = now);
+      return;
+    }
+    final old = _lease;
     setState(() {
       _app = now;
-      _code = _load();
+      _lease = _open();
     });
+    old.release();
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final route = ModalRoute.of(context);
-    if (route != null && route != _route) {
-      _route = route;
-      _live[widget.app.id] = (route, _actions);
-    }
+    if (route != null && route != _route) _live[widget.app.id] = _route = route;
   }
 
   @override
   void dispose() {
     UserApps.changes.removeListener(_installedChanged);
-    if (_live[widget.app.id]?.$2 == _actions) _live.remove(widget.app.id);
-    unawaited(_actions.close());
+    if (_live[widget.app.id] == _route) _live.remove(widget.app.id);
+    _lease.release();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final registry = ref.watch(capabilityRegistryProvider);
     final app = _app;
-    final caller = _Caller(app, () => context);
     final menu = [if (app.userMade) UserAppMenu(app: app)];
     return FutureBuilder(
-      future: _code,
+      key: ValueKey(_lease),
+      future: _lease.host,
       builder: (context, snap) => switch (snap.data) {
-        (final runtime, final bundle) => MiniAppView(
-          key: ValueKey(app.version),
+        final host? => MiniAppView.shared(
           title: app.name,
-          runtime: runtime,
-          bundle: bundle,
-          capabilities: (name, args) => registry.call(name, args, caller),
-          action: widget.action,
-          actions: _actions.stream,
+          host: host,
           menu: menu,
-          media: (now: (id) => miniAppMedia.fileNow(app.caller, id), find: (id) => miniAppMedia.file(app.caller, id)),
+          media: miniAppMediaFiles(app),
           onFix: switch (app.project) {
             final project? => (error) => unawaited(
               BuildScreen.open(context, ref, project, request: '应用运行时出错：\n$error\n\n请找出原因并修复。'),
@@ -252,3 +216,7 @@ class _MiniAppScreenState extends ConsumerState<MiniAppScreen> {
     );
   }
 }
+
+/// 应用选过的图在哪（见 [MiniRenderer.media]）。
+MediaFiles miniAppMediaFiles(MiniAppManifest app) =>
+    (now: (id) => miniAppMedia.fileNow(app.caller, id), find: (id) => miniAppMedia.file(app.caller, id));

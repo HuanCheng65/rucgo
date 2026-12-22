@@ -13,6 +13,7 @@ import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
+import '../../state/campus_actions.dart';
 import '../../state/visitor.dart';
 import '../../systems/visitor/visitor.dart';
 import '../async_view.dart';
@@ -188,16 +189,17 @@ class _VisitorFormPageState extends ConsumerState<VisitorFormPage> {
       purposeDetail: _detail.text.trim(),
       approvers: [for (final a in approvers) if (_approvers.contains(a.id)) a],
     );
-    final result = await AsyncValue.guard(() => ref.read(visitorRepositoryProvider).submit(request));
+    final result = await AsyncValue.guard(() => ref.read(campusActionsProvider).bookVisitor(request));
     if (!mounted) return;
     setState(() => _submitting = false);
     switch (result) {
       case AsyncData():
-        ref.invalidate(visitorBookingsProvider);
         unawaited(rememberVisitorUsed(ref));
         final messenger = ScaffoldMessenger.of(context);
         Navigator.of(context).pop();
         messenger.showRucSnackBar(l10n.visitorSubmitted);
+      case AsyncError(error: ActionDeclined()):
+        break;
       case AsyncError(error: SessionExpired(:final system)):
         await signIn(context, ref, system);
       case AsyncError(:final error):

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../entries.dart';
 import '../../design/components.dart';
 import '../../design/dialogs.dart';
 import '../../design/menu.dart';
@@ -22,7 +23,6 @@ import '../settings/reminders_page.dart';
 import '../today/tiles/tile_specs.dart';
 import '../../state/shell_tabs.dart';
 import 'features.dart';
-import '../../miniapp/apps.dart';
 import '../../miniapp/builder/build_job.dart';
 import '../../miniapp/builder/build_screen.dart';
 import '../../miniapp/user_apps.dart';
@@ -32,7 +32,7 @@ import 'service_list_page.dart';
 /// 「服务」页。上下两半，性质不同的东西分开放：
 ///
 /// - **应用**：本应用自己做成原生的功能，每项一枚图标，按领域分组，点了直接进。
-///   清单在 [features]，新做好一个功能在那里加一行，这里自动多一枚。
+///   清单在 [builtinFeatures]，新做好一个功能在那里加一行，这里自动多一枚。
 /// - **学校服务**：门户里的网页服务。这一页只放用户自己收藏的常用，完整清单在
 ///   「全部」里，按课程、预约等分类筛。行尾的 ↗ 说明点了是打开网页。
 ///
@@ -187,20 +187,12 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
 
   /// 「我的」：用户自己做的应用，末尾一枚「新建」。
   List<AppFeature> _mine() => [
-        for (final app in ref.watch(userAppsProvider))
-          AppFeature(
-            id: app.caller,
-            group: FeatureGroup.life,
-            icon: app.icon,
-            label: (_) => app.name,
-            open: (context) => openMiniApp(context, app),
-            pinnable: false,
-          ),
+        ...ref.watch(appEntriesProvider).mine,
         // 制作中、还没添加的：点了回到制作页接着做。
         for (final draft in ref.watch(buildDraftsProvider).value ?? const <BuildDraft>[])
           AppFeature(
             id: 'draft:${draft.project}',
-            group: FeatureGroup.life,
+            group: FeatureGroup.mine,
             icon: draft.icon,
             label: (_) => draft.name,
             open: (context) => BuildScreen.open(context, ref, draft.project),
@@ -222,7 +214,7 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
           ),
         AppFeature(
           id: 'newApp',
-          group: FeatureGroup.life,
+          group: FeatureGroup.mine,
           icon: Icons.add_rounded,
           label: (_) => '新建',
           open: (context) => BuildScreen.create(context, ref),
@@ -248,7 +240,7 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
   /// 服务页列的功能：放在底栏上的课表、校园卡不再列一遍。
   List<AppFeature> _features() {
     final bar = ref.watch(shellTabsProvider);
-    return [for (final f in featuresFor(_level)) if (!f.offBarOnly || !bar.contains(f.id)) f];
+    return [for (final f in ref.watch(appEntriesProvider).featuresFor(_level)) if (!f.offBarOnly || !bar.contains(f.id)) f];
   }
 
   /// 上半「应用」按组列图标；下半「学校服务」是收藏与全部。
@@ -267,9 +259,10 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
       SliverPadding(
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         sliver: SliverList.list(children: [
-          _SectionLabel(text: '我的'),
+          _SectionLabel(text: featureGroupLabel(l10n, FeatureGroup.mine)),
           _FeatureGrid(features: _mine(), badges: const {}),
-          for (final group in FeatureGroup.values) ...[
+          for (final group in FeatureGroup.values)
+            if (group != FeatureGroup.mine) ...[
             _SectionLabel(text: featureGroupLabel(l10n, group)),
             _FeatureGrid(
                 features: [for (final f in _features()) if (f.group == group) f],

@@ -12,6 +12,7 @@ import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
+import '../../state/campus_actions.dart';
 import '../../state/evaluation.dart';
 import '../../systems/evaluation.dart';
 import '../async_view.dart';
@@ -90,15 +91,16 @@ class _EvaluationFormPageState extends ConsumerState<EvaluationFormPage> {
     }
     setState(() => _saving = true);
     final result = await AsyncValue.guard(() => ref
-        .read(evaluationSourceProvider(widget.batch.system))
+        .read(campusActionsProvider)
         .saveEvaluation(widget.batch, widget.course, form, answers));
     if (!mounted) return;
     setState(() => _saving = false);
     switch (result) {
       case AsyncData():
         ref.read(evaluationDraftsProvider.notifier).drop(_draftKey);
-        ref.invalidate(evaluationRoundProvider(widget.batch));
         Navigator.of(context).pop(true);
+      case AsyncError(error: ActionDeclined()):
+        break;
       case AsyncError(error: SessionExpired(:final system)):
         await signIn(context, ref, system);
       case AsyncError(:final error):

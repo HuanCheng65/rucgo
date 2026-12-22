@@ -8,20 +8,25 @@ import 'package:dio/dio.dart';
 
 import '../mail/mail_desk.dart';
 import '../net/http_client.dart';
+import '../plugins/kernel.dart' show Blocked, Kernel;
+import '../state/campus_actions.dart' show ActionStopped, withoutActionPrompt;
 import '../systems/finance/finance_repository.dart';
 import '../systems/booking/booking.dart';
 import '../systems/reserve/reserve.dart';
 import '../systems/graduate/evaluation.dart' show EvaluationSubmitStopped, GsappRejected;
 import '../systems/undergraduate/evaluation.dart' show JwRejected;
+import 'agent_run.dart';
 import 'assistant_data.dart';
 import 'authorization.dart';
 import 'hall_history.dart';
 import 'campus/session.dart';
+import '../actions/campus.dart';
 import '../capabilities/capability.dart' show CapabilityError;
 import 'chat.dart';
 import 'code_mode.dart';
 import 'chat_store.dart';
 import 'hall_filling.dart';
+import 'loop_plugins.dart' show loopKernel;
 import 'mail_draft.dart';
 import 'memory.dart';
 import 'places/amap.dart';
@@ -445,6 +450,7 @@ String describeFailure(Object error) => switch (error) {
       DioException(:final requestOptions) when isOffline(error) =>
         '连不上 ${requestOptions.uri.host}（${connectFailure(error)}）。可能这个系统只在校园网里开放，也可能用户的网络断了。'
             '请用户检查网络后重试；同一次里别的系统取得到时，问题在这个系统。',
+      ActionStopped(:final by, :final reason) => '没有办理：用户装的应用「$by」拦下了，原因是：$reason。把原因告诉用户，不要再试。',
       _ => '出错了：$error',
     };
 
@@ -520,7 +526,7 @@ class ToolRun {
       ToolRun(content: content, output: output, failure: failure, error: error, auth: auth, halt: halt, ends: ends);
 }
 
-/// 一次结果超过多少字就存进工作区（见 [ToolBox.run]），存下时交回开头多少字。
+/// 一次结果超过多少字就存进工作区（见 `SpillPlugin`），存下时交回开头多少字。
 const spillLimit = 20000;
 const spillHead = 3000;
 
@@ -581,7 +587,19 @@ class _WriteCount {
 
 /// 按名字找工具、读参数、排队执行。
 class ToolBox implements ToolHost {
-  ToolBox(this.tools, {required this.context, this.authorizer, this.deferred = const [], this.codeRuntime, this.apps});
+  ToolBox(
+    this.tools, {
+    required this.context,
+    this.authorization,
+    this.deferred = const [],
+    this.codeRuntime,
+    this.apps,
+    Kernel? kernel,
+  }) : kernel = kernel ?? _loop;
+
+  /// 授权与代码里调的工具经过它（见 [agentAuthorize]、[agentToolRun]）。不给就只有 App 自带的。
+  final Kernel kernel;
+  static final _loop = loopKernel();
 
   final List<AgentTool> tools;
   final ToolContext context;
@@ -610,8 +628,8 @@ class ToolBox implements ToolHost {
   /// 给了才有 run_code：读出 assets/miniapp/runtime.js。
   final Future<String> Function()? codeRuntime;
 
-  /// 写操作的授权关。有 [WriteTool] 时必须给。
-  final Authorizer? authorizer;
+  /// 这段对话里与授权有关的事实。有 [WriteTool] 时必须给。
+  final AuthSession? authorization;
   final _queue = SiteQueue();
 
   @override
@@ -686,37 +704,13 @@ class ToolBox implements ToolHost {
   /// 一句发回模型的话，由模型告诉用户；同一句话也交给界面，在过程行上显示出来。
   /// 只有部分子系统失败的，由工具自己写进结果里，不走这里。
   ///
-  /// 写操作（[WriteTool]）先查实参数，再过授权关（[Authorizer]），整个过程占着它的
+  /// 写操作（[WriteTool]）先查实参数，再过授权关（[agentAuthorize]），整个过程占着它的
   /// 站点：同一轮里先填的表填完了，才轮到提交去描述与核对。
   ///
   /// [cancelled] 完成（用户按了停止）以后，写操作不再办理：核对可能还在路上，结论回来时
   /// 用户已经看不到这一步了。
-  ///
-  /// 交回模型的结果超过 [spillLimit] 字、对话又有工作区时，全文存进 /work/results/，交回
-  /// 开头一段和存下的路径，模型要更多时自己读。run_code 里调的那几步不存：结果交给代码，
-  /// 不进上下文。
   @override
-  Future<ToolRun> run(ToolCall call, {Future<void>? cancelled, StepSink? steps}) async {
-    final run = await _run(call, cancelled, steps);
-    final workspace = context.workspace;
-    if (workspace == null || run.content.length <= spillLimit) return run;
-    final String path;
-    try {
-      path = await workspace.save(call.name, run.content);
-    } on Object {
-      // 存不下（工作区起不来、满了）：照旧截断。
-      return run.replacing(encodeToolResult({
-        'truncated': '结果有 ${run.content.length} 字，只交回前 $spillLimit 字。',
-        'head': run.content.substring(0, spillLimit),
-      }));
-    }
-    return run.replacing(encodeToolResult({
-      'saved': path,
-      'chars': run.content.length,
-      'head': run.content.substring(0, spillHead),
-      'next': '结果太长，全文存在 saved。用 read 分段读，或在 bash 里用 grep、jq 找要的部分。',
-    }));
-  }
+  Future<ToolRun> run(ToolCall call, {Future<void>? cancelled, StepSink? steps}) => _run(call, cancelled, steps);
 
   Future<ToolRun> _run(ToolCall call, Future<void>? cancelled, StepSink? steps) async {
     if (call.name == runCodeName && codeRuntime != null) return _runCode(call, cancelled, steps);
@@ -741,13 +735,34 @@ class ToolBox implements ToolHost {
       return _failed('参数有误：${error.message}');
     } on ToolUnavailable catch (error) {
       return _failed(error.message);
+    } on ActionRefused catch (error) {
+      return _failed(switch (error.kind) {
+        RefusalKind.arguments => '参数有误：${error.message}',
+        RefusalKind.state => error.message,
+        RefusalKind.elsewhere => '${error.message}，助手办不了。请用户在 App 的${error.where}里办理。',
+      });
     } catch (error) {
       return _failed(describeFailure(error), error: error);
     }
   }
 
+  /// 做成待确认卡片。[note] 写给模型：为什么没有直接办。
+  static ToolRun _asCard(WriteStep step, String? note, {AuthNote? auth, bool halt = false}) {
+    final card = step.card(PendingConfirm(intent: step.intent, scope: step.scope));
+    final output = note == null
+        ? card
+        : ToolOutput(
+            data: {...(card.data as Map<String, Object?>), 'authorization': note},
+            counts: card.counts,
+            missing: card.missing,
+            cards: card.cards,
+            items: card.items,
+          );
+    return ToolRun(content: encodeToolResult(output.data), output: output, auth: auth, halt: halt);
+  }
+
   Future<ToolRun> _write(WriteTool tool, ToolArgs args, Future<void>? cancelled) async {
-    final authorizer = this.authorizer ?? (throw StateError('${tool.name} 是写操作，ToolBox 没有授权关'));
+    final session = authorization ?? (throw StateError('${tool.name} 是写操作，ToolBox 没有给授权要的事实'));
     var stopped = false;
     unawaited(cancelled?.then((_) => stopped = true));
     final WriteStep step;
@@ -757,7 +772,23 @@ class ToolBox implements ToolHost {
       case final WriteStep prepared:
         step = prepared;
     }
-    var verdict = await authorizer.decide(tool: tool.name, consequence: step.consequence ?? tool.consequence, step: step);
+    Verdict verdict;
+    try {
+      verdict = await kernel.call(
+        agentAuthorize,
+        AuthorizeRequest(
+          session: session,
+          tool: tool.name,
+          consequence: step.consequence ?? tool.consequence,
+          step: step,
+        ),
+      );
+    } on Blocked catch (blocked) {
+      return _failed('没有办理：${blocked.reason}');
+    } on Object catch (error) {
+      // 管授权的插件不在或自己出错：不放行，交给用户确认。
+      verdict = ToCard(CardReason.checkFailed, detail: '$error');
+    }
     if (stopped) return _failed('用户停下了这一问，这一步没有办理。');
     // 一段代码里直接办理的步数有上限：超了的转成待确认卡片，免得一次批量办掉一大串。
     var batched = false;
@@ -771,11 +802,18 @@ class ToolBox implements ToolHost {
     }
     switch (verdict) {
       case Allowed():
-        final output = await step.execute();
-        authorizer.executed(step.intent);
+        final ToolOutput output;
+        try {
+          // 用户不一定正看着：应用拦下来问要不要继续的，做成卡片等用户按，不弹框。
+          output = await withoutActionPrompt(step.execute);
+        } on ActionStopped catch (stopped) {
+          if (!stopped.canContinue) return _failed(describeFailure(stopped));
+          return _asCard(step, '用户装的应用「${stopped.by}」提醒：${stopped.reason}。这一步没有办理，已转为待确认卡片，由用户决定要不要照样办。'
+              '在回答里说明这个原因。');
+        }
+        session.executed(step.intent);
         return ToolRun(content: encodeToolResult(output.data), output: output);
       case ToCard(:final reason, :final detail):
-        final card = step.card(PendingConfirm(intent: step.intent, scope: step.scope));
         final note = batched
             ? '一段代码里直接办理的已有 $codeWriteLimit 步，这一步已转为待确认卡片，由用户决定。'
             : switch (reason) {
@@ -787,18 +825,9 @@ class ToolBox implements ToolHost {
                     '在回答里说明哪里变了。',
                 CardReason.mode || CardReason.needsUser => null,
               };
-        final output = note == null
-            ? card
-            : ToolOutput(
-                data: {...(card.data as Map<String, Object?>), 'authorization': note},
-                counts: card.counts,
-                missing: card.missing,
-                cards: card.cards,
-                items: card.items,
-              );
-        return ToolRun(
-          content: encodeToolResult(output.data),
-          output: output,
+        return _asCard(
+          step,
+          note,
           auth: switch (reason) {
             CardReason.checkFailed => AuthNote(AuthNoteKind.checkFailed, detail: detail),
             CardReason.limit => AuthNote(AuthNoteKind.limit, detail: detail),
@@ -853,7 +882,7 @@ class ToolBox implements ToolHost {
           final sub = ToolCall(id: '${call.id}~${++n}', name: name, arguments: jsonEncode(input ?? const {}));
           final topic = this.topic(sub);
           steps?.call(sub, topic, null);
-          final run = await _run(sub, cancelled, null);
+          final run = await runTool(kernel, ToolInvocation(host: this, call: sub, cancelled: cancelled, nested: true));
           steps?.call(sub, topic, run);
           images.addAll(run.output?.images ?? const []);
           halt = halt || run.halt;
@@ -871,7 +900,7 @@ class ToolBox implements ToolHost {
       ),
       zoneValues: {_codeWrites: writes},
     );
-    // 有工作区时不截断：太长的由 [run] 存进 /work。
+    // 有工作区时不截断：太长的由 `SpillPlugin` 存进 /work。
     final content = codeResult(outcome, blocked: blocked, limit: context.workspace == null ? codeResultLimit : null);
     return ToolRun(
       content: content,

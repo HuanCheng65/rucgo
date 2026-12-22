@@ -53,6 +53,13 @@
 - 能替用户办的事：预约和取消空间（bookings、spaces）、活动报名（activities）、访客预约（visitors）、报修（repair）、挂失解挂（card）、评教（evaluation）、撤回申请（hall.revoke）。每次 App 会弹确认框写明要办什么，用户点了才办，所以只在用户点按钮时调，不要自己再 confirm 一次，也不要放进 every、on 里（后台一律当作不同意）。用户不同意时 e.code 是 declined，不当成出错；办完重新取一次列表。填办事大厅的申请用 openPage('hall.apply', { matter, values })，由用户核对后自己提交。这些事 SDK 里有的用 SDK，不要用 fetch 自己写请求。付款、改密码、绑银行卡不开放，用 openPage('card')、openPage('power')、openPage('netFee') 让用户自己办。
 - 时间一律用 Date 或 ISO 字符串。界面上的钱、数、日期用 format 写（format.money(12.5) 是 ¥12.50，format.time(d) 是「明天 08:30」，还有 number/percent/date/weekday），截止时间用 days.due，不自己拼 padStart、toFixed。
 - 倒计时、计时一类：存下开始或结束的时刻，界面用 now('second') 拿此刻的时间算剩余（每秒重画）。setTimeout、setInterval 也有，但都只在应用开着时走；应用关着也要到点提醒的，用 notifications 返回带 at 的通知。
+- 要改 App 自己已有的地方（「课表上标出早八」「Remi 回答时记得我不吃辣」）的，不另做页面，用 wrap / after：
+  - wrap('timetable.block@1', (lesson, Original) => …) 包住 App 里的一个组件，<Original /> 是原来的样子，交回新的样子。能包的组件和交给你的数据见 /sdk/points.ts 的 WrapPoints。wrap 在 App 的界面线程里算，滚动、重画时会反复算：只读数据（参数和 stored）、算界面，不改数据、不调能力、不取此刻时间。里面按钮的 onPress 照常写，点了交给应用在后台跑，那里改数据、调能力都行，但没有应用自己的界面，open、sheet、confirm、alert、toast 不会显示。地方小的（周网格的一块）只加一两个小元素。
+  - wrap('page.card@1', (_, Original) => …) 接管 App 的一整页（page. 开头的都是）。这时写的是真正的页面：交回 <Page> 就整页换掉，交回 <Original /> 就是原来那页；里面照常用 state、resource、open、confirm，能调能力。只是想在页面里加一小块时，先看有没有包得住那一块的组件，不要整页重做。
+  - after('agent.prompt.turn@1', (sections) => [...sections, { id, text }]) 在 Remi 每一问附上几句；服务见 /sdk/points.ts 的 Services。每一问都会跑，要快，不要在里面调学校系统或模型。
+  - after('data.timetable@1', (table) => 改过的课表) 改 App 用的数据：课表、日程、校园卡、电量、成绩都有一个 data.* 服务。改一处，页面、磁贴、提醒、小组件、系统日历、Remi 一起变（调课只改课表，日程里的课会自己跟上）。存的仍是学校原样，停用应用就恢复。交回新的对象，不改动传进来的；已有的项留着 id，新加的不写 id。只用传进来的数据和 stored 算，不要在里面再取同一份学校数据（会互相等到超时）。只在用户明确要改数据时用，不要替用户编造余额、成绩。
+  - before('action.space.book@1', async (book) => { … stop('原因', { canContinue: true }) }) 在办理前检查：预约、取消预约、报名、访客、挂失、评教、报修、办事大厅都有一个 action.* 服务，见 /sdk/points.ts 的 Actions。从页面、Remi、别的应用发起的都会经过。不拦就什么都不返回；stop 的原因写清是什么问题，只是提醒的给 canContinue，用户可以选择继续办理。内容用户已经确认过，改不了。这里可以调能力查数据，要在几秒内完成，出错或太慢就不拦。办完要记一笔的用 after。
+  - 这类应用的首页放它自己的设置（比如哪些不用标），不要把要包的内容在首页再做一遍。
 - 界面只能用 rucgo/ui 的组件。最外层是 Page（或装着几个 Page 的 Tabs）；成组的行放进 Section；文字、数字就地用 Field 输入，搜索用 Search，筛列表用 Chips，切同一内容的几种看法用 Segmented，单选一组带说明的项用 Choice；单个数字用 Stat，比例用 Ring，走势和对比用 Chart；长列表分页取用 LoadMore；整页的提交放 Page 的 footer；组件拼不出的图（周课表、座位图）才用 Canvas 自己画；没有数据时用 Section 的 empty 或 Message。样式由组件决定，不要试图自己调颜色字号。
 
 一个完整的例子（电费提醒）：
@@ -201,6 +208,11 @@ export default function Home() {
 - view<T>(get: () => T, options: { describe: string; type: Schema<T>; }): View<T>
 - action<I>(options: { describe: string; input: Schema<I>; consequence?: 'local' | 'write' | undefined; }, run: (input: I) => void | Promise<void>): Action<I>
 - remoteApp(id: string): { view<T extends object>(name: string): T; action<I>(name: string): (input: I) => Promise<void>; }  // 别的应用（`import … from 'app:parcels'` 由打包工具换成这个）
+- Original(props?: { flex?: number | undefined; }): RucElement  // wrap 里的原组件：放在哪里，App 原来的样子就画在哪里
+- wrap<K extends keyof WrapPoints>(point: K, fn: (props: WrapPoints[K], Original: (props: { flex?: number | undefined; }) => RucElement) => RucElement | null): void  // 包住 App 里的一个组件（point），交回新的样子
+- after<K extends keyof Services>(name: K, fn: (result: Services[K][1], args: Services[K][0]) => Services[K][1] | Promise<Services[K][1]>): void  // App 的服务给出结果之后，改它再交出去：fn(结果, 参数) 返回改过的结果
+- before<K extends keyof Services>(name: K, fn: (args: Services[K][0]) => Services[K][0] | Promise<Services[K][0]>): void  // App 的服务开始做之前，改它的参数：fn(参数) 返回改过的参数
+- stop(reason: string, options?: { canContinue?: boolean | undefined; }): never  // 在 before 里拦下这件事，reason 给用户看
 - s.string(describe?: string | undefined): Schema<string>
 - s.number(describe?: string | undefined): Schema<number>
 - s.boolean(describe?: string | undefined): Schema<boolean>

@@ -9,9 +9,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../agent/agent_run.dart' show AuthorizeRequest, agentAuthorize;
 import '../../agent/agent_session.dart' show AgentSession;
 import '../../agent/authorization.dart' hide Consequence;
-import '../../agent/chat.dart' show ChatMessage;
 import '../../agent/authorization.dart' as authz show Consequence;
 import '../../agent/intent_check.dart';
 import '../../agent/llm_client.dart' show LlmConfig;
@@ -20,9 +20,14 @@ import '../../agent/tool.dart' show ToolArgumentError, ToolUnavailable;
 import '../../agent/tools/build_app.dart' show AppBuildStarter;
 import '../../capabilities/capability.dart';
 import '../../capabilities/registry.dart';
+import '../../plugins/agent_services.dart' show builtinAgentKernel;
+import '../../plugins/kernel.dart' show Blocked;
 import '../../state/assistant.dart';
 import '../../state/authorization.dart' show ProviderAuthStore, authLogProvider;
 import '../../state/capabilities.dart';
+import '../../state/chat_log.dart';
+import '../../state/chat_log_writer.dart';
+import '../../state/plugins.dart' show pluginKernelProvider;
 import '../../background/worker.dart' show scheduleMiniAppTimer;
 import '../apps.dart';
 import '../engine.dart';
@@ -200,11 +205,12 @@ class BuildJob extends ChangeNotifier implements WebGate {
   AppBuilder? _builder;
   Future<AppBuilder>? _opening;
 
-  /// 存下的对话里给模型的消息（打开项目时读出，开模型会话时接上）。
-  List<ChatMessage> _restored = const [];
+  /// 这次制作发生过的事：给模型的消息、用户说过的话、还没告诉模型的事都由它算。
+  final _log = ChatLog();
 
-  /// 存下的对话里用户说过的话：授权关建起来时补进核对记录。
-  final _said = <({String text, DateTime at})>[];
+  /// 给模型的消息里还没存的几条。
+  final _unsaved = <TaskLogEntry>[];
+  late final _writer = ChatLogWriter(kind: LoggedChat.messagesOnly, append: _unsaved.add);
   Completer<void>? _stop;
   late final sandbox = StudioSandbox(_jobs.registry, appId: installed?.id ?? 'draft');
 
@@ -220,21 +226,33 @@ class BuildJob extends ChangeNotifier implements WebGate {
 
   bool get running => _stop != null;
 
-  /// 这次制作的授权关：核对记录只收用户在制作页说的话。第一次说话时建。
-  Authorizer? _auth;
+  /// 这次制作里与授权有关的事实：核对记录只收用户在制作页说的话。第一次说话时建。
+  AuthSession? _auth;
 
   /// 网页上等用户确认的那一步；没有为空。
   WebConfirm? confirming;
 
   @override
   Future<String?> allow(WebAction action) async {
-    final auth = _auth ??= await _jobs.authorizer?.call();
+    final auth = _auth ??= await _openAuth();
     if (auth == null) return null;
-    final verdict = await auth.decide(
-      tool: 'web',
-      consequence: authz.Consequence.irreversible,
-      step: WriteStep(intent: action.intent, execute: _never, card: _never),
-    );
+    Verdict verdict;
+    try {
+      verdict = await (_builder?.session.kernel ?? builtinAgentKernel()).call(
+        agentAuthorize,
+        AuthorizeRequest(
+          session: auth,
+          tool: 'web',
+          consequence: authz.Consequence.irreversible,
+          step: WriteStep(intent: action.intent, execute: _never, card: _never),
+        ),
+      );
+    } on Blocked catch (blocked) {
+      return '没做：${blocked.reason}';
+    } on Object catch (error) {
+      // 管授权的插件不在或自己出错：不放行，交给用户确认。
+      verdict = ToCard(CardReason.checkFailed, detail: '$error');
+    }
     switch (verdict) {
       case Allowed():
         return null;
@@ -289,13 +307,12 @@ class BuildJob extends ChangeNotifier implements WebGate {
   /// 应用跑起来出错了（预览里或装好以后）：把报错交给模型修。
   Future<void> fix(String error) => send('应用运行时出错：\n$error\n\n请找出原因并修复。');
 
-  /// 第一次说话前项目里有没有文件（新应用还是改已有的）。
-  bool _first = true;
-
   Future<AppBuilder> _ensure() => _opening ??= () async {
     final b = await _jobs.openBuilder(project, installed?.id ?? 'draft');
-    if (_restored.isNotEmpty) b.session.restore(_restored, todos: todos);
-    _restored = const [];
+    b.session
+      ..log = _log
+      ..todos = todos
+      ..onAdded = (event) => _writer.write(_log, event);
     b.workspace.studio.devtool = MiniDevtool(preview, open: _openDraft, gate: this);
     b.workspace.studio.web = web;
     _builder = b;
@@ -310,7 +327,7 @@ class BuildJob extends ChangeNotifier implements WebGate {
     final roundAt = DateTime.now();
     _savedItems = items.length;
     items.add(BuildSaid(text, pictures));
-    final question = asked?.question;
+    _said(QuestionSent(roundAt, text, asked: asked?.question));
     asked = null;
     error = null;
     final stop = _stop = Completer<void>();
@@ -319,21 +336,9 @@ class BuildJob extends ChangeNotifier implements WebGate {
     notifyListeners();
     try {
       final builder = await _ensure();
-      _savedHistory = builder.session.history.length;
-      _compacted = false;
-      final auth = _auth ??= await _openAuth();
-      final now = roundAt;
-      if (question == null) {
-        auth?.checker.record.userSaid(text, at: now);
-      } else {
-        auth?.checker.record.answered(question: question, answer: text, at: now);
-      }
-      var message = _first ? AppBuilder.opening(text, await project.draft()) : text;
-      if (_asides.isNotEmpty) {
-        message = '（${_asides.join('')}）\n\n$message';
-        _asides.clear();
-      }
-      _first = false;
+      _auth ??= await _openAuth();
+      final first = _log.of(historyView).isEmpty;
+      final message = first ? AppBuilder.opening(text, await project.draft()) : text;
       BuildReply? reply;
       await for (final e in builder.session.send(message, cancelled: stop.future, pictures: pictures)) {
         switch (e) {
@@ -341,10 +346,8 @@ class BuildJob extends ChangeNotifier implements WebGate {
             if (items.lastOrNull case BuildNote(:final retry) when retry) items.removeLast();
             if (reply == null) items.add(reply = BuildReply());
             reply.text.write(text);
-          case BuildThinking():
+          case BuildThinking() || BuildCompacted():
             break;
-          case BuildCompacted():
-            _compacted = true;
           case BuildCommitted():
             // 一回合做完就存：App 在一轮中途被关掉，做过的这些也还在。
             await _record(roundAt);
@@ -390,27 +393,22 @@ class BuildJob extends ChangeNotifier implements WebGate {
       // 问用户时网页留着（多半是请用户在上面登录）；其余时候这一轮做完就关。
       if (asked == null) unawaited(web.close());
       notifyListeners();
+      _writer.flush(roundAt);
       await _record(roundAt);
     }
   }
 
-  /// 上次存到哪：给模型的消息、界面上的项，以及之后有没有压缩过。
-  var _savedHistory = 0;
+  /// 界面上的项存到第几个了。
   var _savedItems = 0;
-  var _compacted = false;
 
   /// 把上次存过以后的消息和界面上添的几项记进项目的对话记录，重开 App 后接着用。一轮里
   /// 每做完一回合存一次，一轮结束再存一次。
   Future<void> _record(DateTime at) async {
     try {
-      final history = _builder?.session.history ?? const <ChatMessage>[];
+      final messages = [..._unsaved];
       final ask = asked;
       await project.record([
-        if (history.length > 1)
-          if (_compacted)
-            TaskCompactedEntry(at, history.sublist(1))
-          else if (history.length > _savedHistory && _savedHistory > 0)
-            TaskMessagesEntry(at, history.sublist(_savedHistory)),
+        ...messages,
         BuildRoundEntry(
           at,
           items: [
@@ -421,9 +419,8 @@ class BuildJob extends ChangeNotifier implements WebGate {
           ask: ask == null ? null : {'question': ask.question, 'options': ask.options},
         ),
       ]);
-      _savedHistory = history.length;
+      _unsaved.removeRange(0, messages.length);
       _savedItems = items.length;
-      _compacted = false;
       await project.setName(name);
       UserApps.changes.value++;
     } on Object catch (e) {
@@ -431,13 +428,18 @@ class BuildJob extends ChangeNotifier implements WebGate {
     }
   }
 
-  /// 授权关：第一次说话时建，把存下的对话里用户说过的话补进核对记录。
-  Future<Authorizer?> _openAuth() async {
-    final auth = await _jobs.authorizer?.call();
-    for (final s in _said) {
-      auth?.checker.record.userSaid(s.text, at: s.at);
+  /// 用户说了一句话。授权关还没建的，建的时候由日志补进核对记录。
+  void _said(QuestionSent event) {
+    _log.add(event);
+    if (_auth case final auth?) recordWords(auth.record, event);
+  }
+
+  Future<AuthSession?> _openAuth() async {
+    final auth = await _jobs.authorization?.call();
+    if (auth == null) return null;
+    for (final e in _log.events) {
+      recordWords(auth.record, e);
     }
-    _said.clear();
     return auth;
   }
 
@@ -480,12 +482,23 @@ class BuildJob extends ChangeNotifier implements WebGate {
   Future<void> _load() async {
     final log = await project.chat();
     for (final e in log) {
+      switch (e) {
+        case TaskMessagesEntry(:final at, :final messages):
+          _log.add(MessagesCommitted(at, messages));
+        case TaskCompactedEntry(:final at, :final messages):
+          _log.add(HistoryReplaced(at, messages));
+        case PluginEntry():
+          pluginEvents([e]).forEach(_log.add);
+        case _:
+          break;
+      }
       if (e is! BuildRoundEntry) continue;
       for (final j in e.items) {
         final item = buildItemFromJson(j);
         if (item == null) continue;
         items.add(item);
-        if (item is BuildSaid) _said.add((text: item.text, at: e.at));
+        // 上一轮停在提问上：这句话是回答它的。
+        if (item is BuildSaid) _log.add(QuestionSent(e.at, item.text, asked: asked?.question));
       }
       todos = [for (final t in e.todos) BuildTodo(t['text'] as String, t['status'] as String)];
       asked = switch (e.ask) {
@@ -493,10 +506,8 @@ class BuildJob extends ChangeNotifier implements WebGate {
         null => null,
       };
     }
-    _restored = taskHistory(log);
-    _first = _restored.isEmpty;
     // 存下的停在提问上、给模型的消息却没停在那里（那一轮存了一半）：不再当作在等回答。
-    if (AgentSession.pendingAsk(_restored, BuildTools.askName) == null) asked = null;
+    if (AgentSession.pendingAsk(_log.of(historyView), BuildTools.askName) == null) asked = null;
     files = await project.draft();
     versions = await project.versions();
     delivered = versions.lastOrNull?.number;
@@ -576,14 +587,11 @@ class BuildJob extends ChangeNotifier implements WebGate {
     await builder.session.tools.reload();
     files = await project.draft();
     delivered = n;
-    _asides.add('用户把应用恢复到了第 $n 版，/app 里现在是那一版的文件。');
+    _log.add(ModelNoteAdded(DateTime.now(), '用户把应用恢复到了第 $n 版，/app 里现在是那一版的文件。'));
     final app = await install(await plan(version: n));
     await refreshPreview();
     return app;
   }
-
-  /// 下次说话时附在前面告诉模型的事。
-  final _asides = <String>[];
 
   /// 不挂界面跑一遍，拿声明（every、短信、磁贴）与对外接口。
   Future<Map<String, Object?>> _inspect(String code) async {
@@ -659,10 +667,10 @@ class _ReadCaller implements CapabilityCaller {
 /// 进行中与打开过的制作，按项目目录名。App 开着期间一直留着（Remi 的卡、再次打开制作页
 /// 看到的是同一份）。
 class BuildJobs {
-  BuildJobs(this.registry, this.openBuilder, {this.authorizer});
+  BuildJobs(this.registry, this.openBuilder, {this.authorization});
 
   /// 每个制作一个授权关（网页上可能改东西的操作过它）。为空不拦（测试）。
-  final Future<Authorizer> Function()? authorizer;
+  final Future<AuthSession> Function()? authorization;
 
   final CapabilityRegistry registry;
 
@@ -736,6 +744,7 @@ final buildJobsProvider = Provider<BuildJobs>((ref) {
     final config = await ref.read(assistantConfigProvider.future);
     if (config.llm.apiKey.trim().isEmpty) throw StateError('请先在「设置 › Remi」里填写模型服务的 API Key');
     return AppBuilder.open(
+      kernel: ref.read(pluginKernelProvider),
       assets: rootBundle,
       project: project,
       registry: ref.read(capabilityRegistryProvider),
@@ -747,17 +756,15 @@ final buildJobsProvider = Provider<BuildJobs>((ref) {
       withReasoning: config.llm.echoesReasoning,
       images: ref.read(imageInputStoreProvider).support(config.llm),
     );
-  }, authorizer: () async {
+  }, authorization: () async {
     final llm = (await ref.read(assistantConfigProvider.future)).llm;
-    return Authorizer(
+    return AuthSession(
       store: ProviderAuthStore(ref),
-      checker: IntentChecker(
-        scene: CheckScene.builder,
-        connect: (model) => ref.read(checkModelFactoryProvider)(
-          model == null ? llm : LlmConfig(baseUrl: llm.baseUrl, apiKey: llm.apiKey, model: model),
-        ),
-        defaultModel: () => llm.model.trim(),
+      scene: CheckScene.builder,
+      connect: (model) => ref.read(checkModelFactoryProvider)(
+        model == null ? llm : LlmConfig(baseUrl: llm.baseUrl, apiKey: llm.apiKey, model: model),
       ),
+      defaultModel: () => llm.model.trim(),
       now: ref.read(assistantClockProvider),
       log: ref.read(authLogProvider),
     );

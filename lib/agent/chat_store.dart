@@ -11,8 +11,6 @@ import 'dart:typed_data';
 
 import 'actions.dart' show ActionKind;
 import 'chat.dart';
-import 'intent_check.dart';
-import 'tasks/task.dart' show UserWords;
 import 'tasks/task_log.dart';
 import 'views.dart' show hideComponentTags;
 
@@ -68,8 +66,8 @@ ChatSummary? summarize(String id, List<TaskLogEntry> log) {
     id: id,
     title: title,
     started: turns.first.at,
-    // 改名不算对话有了新进展。
-    updated: log.lastWhere((e) => e is! ChatTitleEntry).at,
+    // 改名、插件自己记的事不算对话有了新进展。
+    updated: log.lastWhere((e) => e is! ChatTitleEntry && e is! PluginEntry).at,
     result: last == null ? null : resultOf(last),
     text: [for (final t in turns) '${t.question}\n${hideComponentTags(t.answer)}'].join('\n'),
   );
@@ -349,30 +347,6 @@ Map<DateTime, ({List<CardSnapshot> cards, List<int>? groups, List<String>? acted
     }
   }
   return out;
-}
-
-/// 重开旧对话时由记录重建的核对记录与用户原话：各问的原话（回答提问的连同那个问题）
-/// 与办成的几步，按发生的先后（一问的记录在答完时才写，比那一问里办成的几步晚）。
-({CheckRecord record, List<UserWords> words}) chatCheckRecord(List<TaskLogEntry> log) {
-  final record = CheckRecord();
-  final words = <UserWords>[];
-  final events = [for (final e in log) if (e is ChatTurnEntry || e is TaskDoneEntry) e]
-    ..sort((a, b) => a.at.compareTo(b.at));
-  for (final e in events) {
-    switch (e) {
-      case ChatTurnEntry(:final question, :final asked?, :final at):
-        record.answered(question: asked, answer: question, at: at);
-        words.add(UserWords(text: question, at: at, question: asked));
-      case ChatTurnEntry(:final question, :final at):
-        record.userSaid(question, at: at);
-        words.add(UserWords(text: question, at: at));
-      case TaskDoneEntry(:final intent):
-        record.done(intent);
-      case _:
-        throw StateError('只挑了一问与办成的一步');
-    }
-  }
-  return (record: record, words: words);
 }
 
 /// 重开旧对话时发给模型的历史。存着消息的照原样接着发；从以前「使用记忆」的存档迁来

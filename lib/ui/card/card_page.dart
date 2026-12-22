@@ -7,6 +7,9 @@ import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/blocks.dart';
+import '../../plugins/points.dart';
+import '../../plugins/ui.dart';
 import '../../state/usage_log.dart';
 import '../../state/settings.dart' show AuthScope;
 import '../../state/smartcard.dart';
@@ -152,10 +155,17 @@ class _CardPageState extends ConsumerState<CardPage> {
       children: [
         CardRail(
           active: widget.active,
-          balance: BalanceCard(account: account),
-          power: _PowerTile(
-            power: ref.watch(dormPowerProvider),
-            onTap: () => _push(const ElectricityPage()),
+          balance: switch (account.value) {
+            final value? => PluginWrap(point: cardBalanceBlock, data: value, child: BalanceCard(account: account)),
+            null => BalanceCard(account: account),
+          },
+          power: PluginWrap(
+            point: cardPowerBlock,
+            data: ref.watch(dormPowerProvider).value ?? const DormPower(null, null),
+            child: _PowerTile(
+              power: ref.watch(dormPowerProvider),
+              onTap: () => _push(AppPages.power(const ElectricityPage())),
+            ),
           ),
           // 照片在这里就开始取：等到翻面时再取，第一次出示就要干等。
           face: switch (account.value) {
@@ -219,7 +229,7 @@ class _CardPageState extends ConsumerState<CardPage> {
                 child: RoundAction(
                   icon: Icons.bar_chart_rounded,
                   label: l10n.cardBill,
-                  onTap: () => _push(const BillPage()),
+                  onTap: () => _push(AppPages.bill(const BillPage())),
                 ),
               ),
               Expanded(
@@ -258,7 +268,7 @@ class _CardPageState extends ConsumerState<CardPage> {
                         TradeRow(trade: trade),
                     const Divider(),
                     InkWell(
-                      onTap: () => _push(const TradesPage()),
+                      onTap: () => _push(AppPages.trades(const TradesPage())),
                       child: SizedBox(
                         height: 50,
                         child: Center(
@@ -286,7 +296,7 @@ class _CardPageState extends ConsumerState<CardPage> {
         ?.where((trade) => trade.amount < 0)
         .fold<int>(0, (sum, trade) => sum + trade.amount);
     return InkWell(
-      onTap: () => _push(const BillPage()),
+      onTap: () => _push(AppPages.bill(const BillPage())),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(
             pageInset + Gap.xs, Gap.xl, pageInset + Gap.xs, Gap.m),

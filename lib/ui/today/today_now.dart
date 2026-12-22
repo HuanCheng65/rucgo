@@ -35,6 +35,7 @@ import '../../design/menu.dart';
 import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/points.dart';
 import '../../state/academic.dart';
 import '../../state/booking.dart';
 import '../../state/evaluation.dart';
@@ -191,8 +192,8 @@ List<NowItem> nowItems(WidgetRef ref, L10n l10n, DateTime now) {
         title: r.roomName,
         urgent: soon,
         at: start,
-        open: tileSpec('reservations').open,
-        refresh: tileSpec('reservations').refresh!(),
+        open: builtinTile('reservations').open,
+        refresh: builtinTile('reservations').refresh!(),
       ));
     }
   }
@@ -209,8 +210,8 @@ List<NowItem> nowItems(WidgetRef ref, L10n l10n, DateTime now) {
         title: l10n.nowPending(reminder.pending.length),
         urgent: reminder.urgent(now),
         at: today.add(Duration(days: days + 1)),
-        open: tileSpec('evaluation').open,
-        refresh: tileSpec('evaluation').refresh!(),
+        open: builtinTile('evaluation').open,
+        refresh: builtinTile('evaluation').refresh!(),
       ));
     }
   }
@@ -240,8 +241,8 @@ List<NowItem> nowItems(WidgetRef ref, L10n l10n, DateTime now) {
           title: [exam.course, ?exam.room].join(' · '),
           urgent: start.difference(now) <= const Duration(hours: 1),
           at: start,
-          open: tileSpec('exams').open,
-          refresh: tileSpec('exams').refresh!(),
+          open: builtinTile('exams').open,
+          refresh: builtinTile('exams').refresh!(),
         ));
       }
     }
@@ -258,7 +259,7 @@ List<NowItem> nowItems(WidgetRef ref, L10n l10n, DateTime now) {
           icon: Icons.assignment_turned_in_rounded,
           line: line(l10n.nowApplication, a.statusText),
           title: a.name,
-          open: tileSpec('applications').open,
+          open: builtinTile('applications').open,
           refresh: TileRefresh([hallApplicationsProvider]),
         ));
       }
@@ -292,7 +293,7 @@ List<NowItem> nowItems(WidgetRef ref, L10n l10n, DateTime now) {
         line: line(l10n.nowPower, l10n.nowLow),
         title: l10n.tileOptKwh(NumberFormat('0.#').format(kwh)),
         urgent: true,
-        open: tileSpec('power').open,
+        open: builtinTile('power').open,
         refresh: TileRefresh([dormPowerProvider]),
       ));
     }
@@ -319,7 +320,7 @@ List<NowItem> nowItems(WidgetRef ref, L10n l10n, DateTime now) {
         urgent: b.start.difference(now) <= const Duration(minutes: 30),
         at: b.start,
         open: (context, _) =>
-            Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const VisitorPage())),
+            Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AppPages.visitor(const VisitorPage()))),
         refresh: TileRefresh([visitorBookingsProvider]),
       ));
     }

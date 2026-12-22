@@ -28,6 +28,7 @@ import '../systems/booking/booking.dart';
 import '../systems/smartcard/smartcard.dart';
 import '../systems/undergraduate/exams.dart';
 import 'reminder_scheduler.dart';
+import '../state/plugged.dart';
 
 final class ReminderObserver extends ProviderObserver {
   const ReminderObserver(this.scheduler, {required this.classesChanged, this.track});
@@ -69,7 +70,7 @@ final class ReminderObserver extends ProviderObserver {
       final outlook = value.value as ScheduleOutlook;
       later(() async {
         // 日程里课的标题是班级名，课程名来自本机缓存的课表，不联网。
-        final courses = await container.read(scheduleCoursesProvider.future);
+        final courses = await container.readSettled(scheduleCoursesProvider.future);
         await scheduler.syncClasses(outlook.days, {
           for (final MapEntry(:key, :value) in courses.entries) key: value.course,
         });

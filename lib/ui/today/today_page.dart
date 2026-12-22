@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../entries.dart';
 import '../../design/components.dart';
 import '../../design/dialogs.dart';
 import '../../design/motion.dart';
@@ -121,9 +122,10 @@ class _TodayPageState extends ConsumerState<TodayPage> {
     final placed = {
       for (final slot in ref.read(todayTilesProvider)) ...slot.members,
     };
+    final entries = ref.read(appEntriesProvider);
     final refreshes = [
       TileRefresh([termCalendarProvider]),
-      for (final id in placed) ?tileSpec(id).refresh?.call(),
+      for (final id in placed) ?entries.tile(id).refresh?.call(),
       for (final item in _now) item.refresh,
       for (final card in ref.read(shownSuggestions).cards) TileRefresh(card.refresh),
     ];

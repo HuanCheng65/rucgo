@@ -1,0 +1,294 @@
+/// 插件内核与 App 自带插件（技术验证）。
+library;
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../miniapp/background.dart' show MiniAppForeground;
+import '../miniapp/exports.dart' show loadMiniAppManifest;
+import '../miniapp/apps.dart';
+import '../miniapp/hosts.dart';
+import '../miniapp/user_apps.dart';
+import '../capabilities/general/store.dart';
+import '../plugins/action_services.dart';
+import '../plugins/agent_services.dart';
+import '../plugins/data_services.dart';
+import '../plugins/miniapp_plugin.dart';
+import '../plugins/builtin/memory_plugin.dart';
+import '../plugins/js_plugin.dart';
+import '../plugins/kernel.dart';
+import '../plugins/points.dart';
+import 'assistant.dart' show assistantMemoryProvider;
+import 'capabilities.dart';
+import '../ui/entries.dart';
+import 'chat_history.dart';
+
+/// 全 App 一个内核。App 自带的插件（提示、记忆）在建内核时就装上：它们的 setup 是同步的，
+/// 第一帧就生效。
+final pluginKernelProvider = Provider<Kernel>((ref) {
+  final kernel = Kernel();
+  for (final p in agentPlugins()) {
+    unawaited(kernel.install(p));
+  }
+  unawaited(kernel.install(ref.read(basePromptPluginProvider)));
+  unawaited(kernel.install(BuiltinEntriesPlugin()));
+  unawaited(kernel.install(SchoolDataPlugin()));
+  unawaited(kernel.install(SchoolActionsPlugin()));
+  // 装着的迷你应用：磁贴与服务页入口当场换好，同一帧里就找得到。
+  final entries = _AppEntries(kernel);
+  UserApps.changes.addListener(entries.sync);
+  ref.onDispose(() => UserApps.changes.removeListener(entries.sync));
+  entries.sync();
+  // 记忆插件跟着身份换：旧实例撤掉，装新的。
+  ref.listen(
+    memoryPluginProvider,
+    (prev, next) async {
+      if (prev != null) await kernel.uninstall(prev.id);
+      await kernel.install(next);
+    },
+    // 没有存储（只测某个页面时）就不装记忆插件。
+    onError: (_, _) {},
+    fireImmediately: true,
+  );
+  // 装着的迷你应用里改了 App 的（清单里有 wraps / hooks）：装、更新、删跟着走。
+  final apps = _MiniAppPlugins(kernel, ref);
+  UserApps.changes.addListener(apps.sync);
+  ref.onDispose(() => UserApps.changes.removeListener(apps.sync));
+  _appsOf[kernel] = apps;
+  // 换身份时能力、存储都换一套：开着的应用不能带过去。
+  ref.onDispose(MiniAppHosts.stopAll);
+  apps.sync();
+  return kernel;
+});
+
+final _appsOf = Expando<_MiniAppPlugins>();
+
+/// 等 [kernel] 里正在装的迷你应用装完。取学校数据前等一下，免得先显示一遍没改过的。
+Future<void> pluginsSettled(Kernel kernel) => _appsOf[kernel]?.settled() ?? Future.value();
+
+/// 一个服务的插件（提供、拦截）每变一次加一。用它的结果的地方 watch 它重算，别的服务变了
+/// 不受牵连。
+final serviceRevisionProvider = NotifierProvider.family<_ServiceRevision, int, Service>(
+  _ServiceRevision.new,
+  name: 'serviceRevision',
+);
+
+class _ServiceRevision extends Notifier<int> {
+  _ServiceRevision(this.service);
+
+  final Service service;
+
+  @override
+  int build() {
+    final kernel = ref.watch(pluginKernelProvider);
+    // 同 [pluginGenerationProvider]：内核可能在 build 里被改，通知放到之后。
+    void changed() => scheduleMicrotask(() {
+      if (ref.mounted) state = kernel.revision(service);
+    });
+    kernel.addChangeListener(changed);
+    ref.onDispose(() => kernel.removeChangeListener(changed));
+    return kernel.revision(service);
+  }
+}
+
+/// after / before 用到的应用要不要先起好放着。后台取一遍数就走，用到才起。
+final warmHooksProvider = Provider<bool>((ref) => true, name: 'warmHooks');
+
+/// 开放给迷你应用 after / before 的服务。
+final miniAppHookCodecs = <String, JsHookCodec>{
+  // 与 points.dart 的 miniAppHookServices 一致。
+  agentPromptSession.name: agentPromptSessionJs,
+  agentPromptTurn.name: agentPromptTurnJs,
+  ...dataServiceCodecs,
+  ...actionServiceCodecs,
+};
+
+/// 每个迷你应用往入口列表里加自己的一份。先后照 [allMiniApps]，有一个变了就全部重装。
+class _AppEntries {
+  _AppEntries(this.kernel);
+
+  final Kernel kernel;
+  var _installed = const <MiniAppManifest>[];
+
+  void sync() {
+    final want = allMiniApps;
+    if (listEquals(want, _installed)) return;
+    for (final app in _installed) {
+      unawaited(kernel.uninstall(AppEntryPlugin(app).id));
+    }
+    for (final app in want) {
+      unawaited(kernel.install(AppEntryPlugin(app)));
+    }
+    _installed = want;
+  }
+}
+
+class _MiniAppPlugins {
+  _MiniAppPlugins(this.kernel, this.ref);
+
+  final Kernel kernel;
+  final Ref ref;
+
+  /// 装进内核的：应用编号 → 装的是哪一版（代码文件 + 版本号）。
+  final _installed = <String, String>{};
+  Future<void>? _running;
+  var _again = false;
+
+  void sync() {
+    if (_running != null) {
+      _again = true;
+      return;
+    }
+    _running = _sync().whenComplete(() {
+      _running = null;
+      if (_again) {
+        _again = false;
+        sync();
+      }
+    });
+  }
+
+  /// 等到没有在装的。装得慢的（引擎起不来）不一直等，装好以后会重算。
+  Future<void> settled() async {
+    final deadline = DateTime.now().add(const Duration(seconds: 2));
+    while (true) {
+      final running = _running;
+      if (running == null) return;
+      final left = deadline.difference(DateTime.now());
+      if (left <= Duration.zero) return;
+      await running.timeout(left, onTimeout: () {});
+    }
+  }
+
+  Future<void> _sync() async {
+    final want = <String, (MiniAppManifest, Map<String, Object?>)>{};
+    for (final app in allMiniApps) {
+      // 用户在应用菜单里停用了改动；装的时候没声明改动的（名册里没记）也不用读清单。
+      if (app.changesOff || (app.userMade && !app.changesApp)) continue;
+      final manifest = await loadMiniAppManifest(app);
+      if (manifest == null) continue;
+      final wraps = manifest['wraps'] as List<Object?>? ?? const [];
+      final hooks = manifest['hooks'] as List<Object?>? ?? const [];
+      if (wraps.isNotEmpty || hooks.isNotEmpty) want[app.id] = (app, manifest);
+    }
+    for (final id in [..._installed.keys]) {
+      final app = want[id]?.$1;
+      if (app == null || _installed[id] != _versionOf(app)) {
+        _installed.remove(id);
+        MiniAppHosts.stop(id);
+        await kernel.uninstall('app:$id');
+      }
+    }
+    for (final (app, manifest) in want.values) {
+      if (_installed.containsKey(app.id)) continue;
+      _installed[app.id] = _versionOf(app);
+      try {
+        await kernel.install(plugin(app, manifest));
+        // 有 after / before 的先起好后台那份：Remi 第一问就要用，冷启动来不及。
+        // 接管了整页的也是：点开就要看见。
+        final hooks = manifest['hooks'] as List<Object?>? ?? const [];
+        final pages = (manifest['wraps'] as List<Object?>? ?? const []).whereType<String>().any(isPagePoint);
+        if ((hooks.isNotEmpty || pages) && ref.read(warmHooksProvider)) {
+          unawaited(MiniAppHosts.start(app, ref.read(capabilityRegistryProvider)).then((_) {}, onError: (_) {}));
+        }
+      } on Object catch (e) {
+        debugPrint('${app.id} 改 App 的部分没装上：$e');
+      }
+    }
+  }
+
+  String _versionOf(MiniAppManifest app) => '${app.bundlePath ?? app.bundleAsset}#${app.version}';
+
+  MiniAppPlugin plugin(MiniAppManifest app, Map<String, Object?> manifest) => MiniAppPlugin(
+    app: app,
+    manifest: manifest,
+    code: () => loadMiniAppCode(app),
+    snapshot: () async {
+      final root = Directory('${(await getApplicationSupportDirectory()).path}/capabilities');
+      return CallerStores(() async => root).read(app.caller);
+    },
+    open: (app, context) => MiniAppHosts.open(app, ref.read(capabilityRegistryProvider), context),
+    host: ref.read(jsHostProvider),
+    points: miniAppWrapPoints,
+    codecs: miniAppHookCodecs,
+    // after / before 交给一直开着的那份；wrap 的按钮照通知按钮那样交（开着交界面那份，否则不出界面跑一遍）。
+    send: (action) => action.startsWith('hook:')
+        ? MiniAppHosts.send(app, action, () => ref.read(capabilityRegistryProvider))
+        : MiniAppForeground.deliver(app, action, () => ref.read(capabilityRegistryProvider)),
+  );
+}
+
+/// 内核每变一次（装、撤插件，插件改了自己的设置）加一。包过的界面看它重建。
+final pluginGenerationProvider = NotifierProvider<_Generation, int>(_Generation.new);
+
+class _Generation extends Notifier<int> {
+  @override
+  int build() {
+    final kernel = ref.watch(pluginKernelProvider);
+    // 内核可能在 build 里被改（插件出错停用），通知放到之后。
+    void changed() => scheduleMicrotask(() {
+      if (ref.mounted) state = kernel.generation;
+    });
+    kernel.addChangeListener(changed);
+    ref.onDispose(() => kernel.removeChangeListener(changed));
+    return kernel.generation;
+  }
+}
+
+final basePromptPluginProvider = Provider<BasePromptPlugin>((ref) => BasePromptPlugin());
+
+/// 记忆插件：存储与对话记录跟着身份走，换身份时整个重建。
+final memoryPluginProvider = Provider<MemoryPlugin>(
+  (ref) => MemoryPlugin(store: ref.watch(assistantMemoryProvider), log: ref.watch(chatStoreProvider)),
+);
+
+/// 拿到装好内置服务的内核，并按设置开关记忆。
+Future<Kernel> readyKernel(Ref ref, {required bool memory}) async {
+  final kernel = ref.read(pluginKernelProvider);
+  ref.read(memoryPluginProvider).setEnabled(memory);
+  return kernel;
+}
+
+/// 慢 JS 插件共用的后台。
+final jsHostProvider = Provider<JsHost>((ref) {
+  final host = JsHost();
+  ref.onDispose(host.dispose);
+  return host;
+});
+
+/// 调试页「插件试验」用的示例 JS 插件：课表上早八的课标出来。
+const demoTimetablePluginSource = r'''
+const early = (p) => p.fromPeriod <= 2;
+
+// 周网格的一块：地方小，只在底下加一个小标签。
+wrap('timetable.block@1', (props, Original) =>
+  early(props)
+    ? h('Stack', { dir: 'column', gap: 'xs' }, h(Original, { flex: 1 }), h('Badge', { text: '早八', tone: 'warning' }))
+    : h(Original));
+
+// 按天看的一节：下面加一行提醒。
+wrap('timetable.lesson@1', (props, Original) =>
+  early(props)
+    ? h('Stack', { dir: 'column', gap: 's' },
+        h(Original),
+        h('Box', { bg: 'surface', radius: 'card', pad: 'l' },
+          h('Stack', { dir: 'row', gap: 's', align: 'center' },
+            h('Icon', { name: 'alarm', tone: 'warning', size: 18 }),
+            h('Text', { text: '早八，' + (props.room ? '去' + props.room + '，' : '') + '记得早点出门', role: 'bodyMedium' }))))
+    : h(Original));
+''';
+
+final demoTimetablePluginProvider = Provider<JsPlugin>(
+  (ref) => JsPlugin(
+    id: 'demo.early-class',
+    source: demoTimetablePluginSource,
+    codecs: const {},
+    wraps: {timetableBlock.name, timetableLesson.name},
+    host: ref.watch(jsHostProvider),
+  ),
+);

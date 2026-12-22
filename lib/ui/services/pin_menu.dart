@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../entries.dart';
 import '../../design/menu.dart';
 import '../../design/motion_kit.dart';
 import '../../l10n/l10n.dart';
 import '../../state/today_tiles.dart';
-import '../today/tiles/tile_specs.dart';
 
 /// 长按服务页上一项弹出的菜单：固定到「今天」，成为那里的一块磁贴。原生功能与
 /// 学校服务共用。已经在「今天」页上的（包括叠在别的磁贴里的）不能再固定。
@@ -47,7 +47,7 @@ class PinMenu extends ConsumerWidget {
   Future<void> _pin(BuildContext context, WidgetRef ref) async {
     final l10n = L10n.of(context);
     final messenger = ScaffoldMessenger.of(context);
-    final (w, h) = tileSpec(id).size;
+    final (w, h) = ref.read(appEntriesProvider).tile(id).size;
     await ref.read(todayTilesProvider.notifier).add(id, w: w, h: h);
     messenger.showRucSnackBar(l10n.tilePinDone(name), replace: true);
   }

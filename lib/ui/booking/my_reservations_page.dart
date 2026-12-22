@@ -9,7 +9,7 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
 import '../../state/booking.dart';
-import '../../state/dependencies.dart';
+import '../../state/campus_actions.dart';
 import '../../systems/booking/booking.dart';
 import '../async_view.dart';
 import '../failure.dart';
@@ -89,21 +89,18 @@ class _MyReservationsPageState extends ConsumerState<MyReservationsPage> {
     if (!ok || !mounted) return;
 
     setState(() => _cancelling = record.id);
-    final booking = ref.read(bookingRepositoryProvider);
-    final result = await AsyncValue.guard(() => booking.cancel(record));
+    final result = await AsyncValue.guard(() => ref.read(campusActionsProvider).cancelReservation(record));
     if (!mounted) return;
     setState(() => _cancelling = null);
 
     switch (result) {
       case AsyncData():
         // 重取而不是就地改状态：取消之后服务端给的状态文字是什么，这里没见过，
-        // 自己编一个「已取消」就是在替它说话。退掉的时段回到了池子里，房间清单
-        // 也跟着作废。
-        ref
-          ..invalidate(myReservationsProvider)
-          ..invalidate(roomsProvider);
+        // 自己编一个「已取消」就是在替它说话。
         ScaffoldMessenger.of(context)
             .showRucSnackBar(l10n.bookingCancelled);
+      case AsyncError(error: ActionDeclined()):
+        break;
       case AsyncError(error: SessionExpired(:final system)):
         await signIn(context, ref, system);
       case AsyncError(:final error):

@@ -11,6 +11,7 @@ set(PLUGIN_NAME "${PROJECT_NAME}_plugin")
 add_library(${PLUGIN_NAME} SHARED
   "flutter_qjs_plugin.cc"
   "${CXX_LIB_DIR}/ffi.cpp"
+  "${CXX_LIB_DIR}/bridge.cpp"
 )
 
 apply_standard_settings(${PLUGIN_NAME})

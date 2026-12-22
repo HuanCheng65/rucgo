@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/agent_loop.dart';
+import 'package:rucgo/agent/agent_run.dart';
 import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/results.dart';
@@ -15,6 +16,7 @@ import 'package:rucgo/agent/tools/ask_user.dart';
 
 import 'fake_data.dart';
 import 'scripted_model.dart';
+import 'test_plugin.dart';
 
 /// 记下每次调用的测试工具；[gate] 给了就等它完成才返回。
 class EchoTool extends AgentTool {
@@ -337,8 +339,14 @@ void main() {
   });
 
   group('超长压缩', () {
-    Future<List<ChatMessage>?> shrink(List<ChatMessage> history, Future<void> cancelled, {required bool overflow}) async =>
-        [const ChatMessage.user('（摘要）'), history.last];
+    // 换掉自带的压缩：另提供一份取历史的办法就行。
+    final shrink = TestPlugin(
+      'shrink',
+      (s) => s.provide(
+        agentHistory,
+        (r) => r.moment == HistoryMoment.overflow ? [const ChatMessage.user('（摘要）'), r.history.last] : null,
+      ),
+    );
 
     test('压缩后往前走了一轮，再超长还能再压', () async {
       final model = ScriptedModel([
@@ -347,7 +355,7 @@ void main() {
         [const TextDelta('好。'), done],
       ])
         ..overflowAt.addAll({1, 3});
-      final events = await AgentLoop(model: model, tools: box([EchoTool('echo')]), compact: shrink)
+      final events = await AgentLoop(model: model, tools: box([EchoTool('echo')]), plugins: [shrink])
           .run(const [ChatMessage.system('s'), ChatMessage.user('q')], cancelled: Completer<void>().future)
           .toList();
       expect(events.whereType<AgentCompacted>(), hasLength(2));
@@ -360,7 +368,7 @@ void main() {
       ])
         ..overflowAt.addAll({1, 2});
       await expectLater(
-        AgentLoop(model: model, tools: box([EchoTool('echo')]), compact: shrink)
+        AgentLoop(model: model, tools: box([EchoTool('echo')]), plugins: [shrink])
             .run(const [ChatMessage.system('s'), ChatMessage.user('q')], cancelled: Completer<void>().future)
             .toList(),
         throwsA(isA<LlmError>().having((e) => e.contextOverflow, 'overflow', true)),

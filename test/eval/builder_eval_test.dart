@@ -133,7 +133,11 @@ void main() {
         ...aiCapabilities(AiService(config: () async => config, store: AiStore(() async => tmp))),
         ...mediaCapabilities(MediaStore(() async => tmp), () => null),
         ...exportCapabilities(ExportStore(() async => tmp), _NoActions()),
-        ...spaceCapabilities(() async => throw StateError('评测环境没有登录学校系统')),
+        ...spaceCapabilities(
+          () async => throw StateError('评测环境没有登录学校系统'),
+          book: (_, _) => throw StateError('评测环境没有登录学校系统'),
+          cancel: (_) => throw StateError('评测环境没有登录学校系统'),
+        ),
         ...academicCapabilities(campus),
         ...cardCapabilities(campus),
         ...lifeCapabilities(campus),

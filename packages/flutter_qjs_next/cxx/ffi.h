@@ -39,6 +39,8 @@ extern "C" {
 
   DLLEXPORT void jsSetMemoryLimit(JSRuntime *rt, size_t limit);
 
+  DLLEXPORT void jsSetTimeout(JSRuntime *rt, int64_t timeout);
+
   /* JS_STRIP_SOURCE / JS_STRIP_DEBUG for code compiled afterwards. */
   DLLEXPORT void jsSetStripInfo(JSRuntime *rt, int32_t flags);
 

@@ -537,7 +537,7 @@ Future<bool> testImageInput(ChatModel model, {Random? random}) async {
           text.write(piece);
         case TurnEnd():
           return text.toString().contains('$number');
-        case ReasoningDelta() || ToolCallsBegun():
+        case ReasoningDelta() || ToolCallsBegun() || StreamRestarted():
           break;
       }
     }

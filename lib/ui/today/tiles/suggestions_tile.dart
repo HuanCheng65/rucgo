@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../entries.dart';
 import '../../../design/menu.dart';
 import '../../../design/tokens.dart';
 import '../../../l10n/l10n.dart';
@@ -155,7 +156,7 @@ class _SuggestionsTileState extends ConsumerState<SuggestionsTile> {
     final nowKeys = {for (final i in nowItems(ref, l10n, now)) i.key};
     final ranked = rank(candidates(ref, l10n, now, nowKeys: nowKeys), log, now, l10n, level: settings.level);
     if (ranked.isNotEmpty) return ranked;
-    return habitShortcuts(log, now, l10n);
+    return habitShortcuts(log, now, l10n, entries: ref.watch(appEntriesProvider));
   }
 }
 

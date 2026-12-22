@@ -2,9 +2,11 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../plugins/data_services.dart';
 import '../systems/smartcard/smartcard.dart';
 import '../systems/smartcard/smartcard_repository.dart';
 import 'dependencies.dart';
+import 'plugged.dart';
 import 'snapshots.dart';
 import 'sources.dart';
 
@@ -21,7 +23,11 @@ SmartcardRepository _repo(Ref ref) {
 }
 
 final cardAccountProvider = FutureProvider<CardAccount>(
-  (ref) => ref.source(Sources.cardAccount, () => _repo(ref).account(), snapshot: cardAccountCodec),
+  (ref) => ref.plugged(
+    cardAccountData,
+    null,
+    ref.source(Sources.cardAccount, () => _repo(ref).account(), snapshot: cardAccountCodec, plugs: const [cardAccountData]),
+  ),
   name: Sources.cardAccount.name,
 );
 
@@ -39,12 +45,12 @@ class DormPower {
   final Electricity? power;
 }
 
-final dormPowerProvider = FutureProvider<DormPower>((ref) => ref.source(Sources.dormPower, () async {
+final dormPowerProvider = FutureProvider<DormPower>((ref) => ref.plugged(dormPowerData, null, ref.source(Sources.dormPower, () async {
   final repo = _repo(ref);
   final dorm = await repo.myDorm();
   if (dorm == null) return const DormPower(null, null);
   return DormPower(dorm, await repo.electricity(dorm.building, dorm.room));
-}, snapshot: _dormPowerSnapshot), name: Sources.dormPower.name);
+}, snapshot: _dormPowerSnapshot, plugs: const [dormPowerData])), name: Sources.dormPower.name);
 
 final _dormPowerSnapshot = SnapshotCodec<DormPower>(
   encode: (p) => dormPowerCodec.encode((p.dorm, p.power)),
@@ -62,9 +68,12 @@ final monthTradesProvider =
   final (month, kind) = key;
   final now = DateTime.now();
   final end = DateTime(month.year, month.month + 1, 0);
-  return ref.source(
-      Sources.monthTrades, () => _repo(ref).trades(from: month, to: end.isAfter(now) ? now : end, kind: kind),
-      argument: key);
+  return ref.plugged(
+      cardTradesData,
+      key,
+      ref.source(
+          Sources.monthTrades, () => _repo(ref).trades(from: month, to: end.isAfter(now) ? now : end, kind: kind),
+          argument: key, plugs: const [cardTradesData]));
 }, name: Sources.monthTrades.name);
 
 /// 本月的头一天。

@@ -3,6 +3,8 @@
 /// 往期访客的手机号、证件号不交给应用：只给姓名和末四位，预约时用编号指代，由这里填上。
 library;
 
+import '../../actions/campus.dart';
+import '../../state/campus_actions.dart';
 import '../../state/visitor.dart';
 import '../../systems/visitor/visitor.dart';
 import '../capability.dart';
@@ -42,8 +44,7 @@ List<Capability> visitorCapabilities(CampusData data) {
       return VisitorEntry(
         name: p.name,
         phone: p.phone,
-        identityType: p.identityType ??
-            (throw CapabilityError(CapabilityError.notAvailable, '${p.name} 没有证件类型的记录，要在 RUCGo 的访客预约里选')),
+        identityType: pastVisitorIdentity(p),
         identityNumber: p.identityNumber,
         plate: plate,
         plateColor: color,
@@ -72,9 +73,7 @@ List<Capability> visitorCapabilities(CampusData data) {
     final rules = await data.get(campusRulesProvider(where).future);
 
     final days = {for (final d in textsArg(a, 'dates')) dateArg({'dates': d}, 'dates', today)}.toList()..sort();
-    if (days.isEmpty) throw invalid('dates 至少给一天');
-    final first = today(), last = DateTime(first.year, first.month, first.day + rules.days - 1);
-    if (days.any((d) => d.isBefore(first) || d.isAfter(last))) throw invalid('只能预约今天起 ${rules.days} 天以内的日子');
+    checkVisitorDays(rules, days, today());
 
     final gateIds = textsArg(a, 'gates');
     final gates = gateIds.isEmpty && rules.gates.length == 1
@@ -85,9 +84,8 @@ List<Capability> visitorCapabilities(CampusData data) {
           ];
     if (gates.isEmpty) throw invalid('gates 至少选一个校门');
 
-    final purposes = [...await data.get(visitorPurposesProvider.future), otherPurpose];
     final purpose = a.need<String>('purpose');
-    if (!purposes.contains(purpose)) throw invalid('purpose 只能是 ${purposes.join('、')}');
+    checkVisitorPurpose(await data.get(visitorPurposesProvider.future), purpose);
     final detail = (a.maybe<String>('purposeDetail') ?? '').trim();
     if (purpose == otherPurpose && detail.isEmpty) throw invalid('事由选「其他」时要给 purposeDetail');
 
@@ -181,44 +179,25 @@ List<Capability> visitorCapabilities(CampusData data) {
           'plateColor（blue、yellow、white、black、green）、workUnit。返回 {booked: [{id, name, date}], message}：'
           '部分没约上时 message 是学校给的原因，否则为 null。',
       summarize: (a) => school(() async {
-        final r = await request(a);
-        return [
-          '预约访客入校',
-          for (final v in r.visitors)
-            '${v.name}，手机${tail(v.phone)}，证件${tail(v.identityNumber)}${v.plate.isEmpty ? '' : '，车牌 ${v.plate}'}',
-          '日期：${r.days.map(dayText).join('、')}',
-          '校门：${r.campus.name} ${[for (final g in r.gates) g.name].join('、')}',
-          '事由：${r.purpose == otherPurpose ? clip(r.purposeDetail) : r.purpose}',
-          if (r.approvers.isNotEmpty) '审批人：${[for (final p in r.approvers) p.name].join('、')}',
-        ].join('\n');
+        return bookVisitorStatement(await request(a)).card;
       }),
       run: (caller, a) async {
         final r = await school(() => request(a));
         final repo = await school(() => data.read(visitorRepositoryProvider));
-        final before = {for (final b in await school(repo.bookings)) b.orderId};
-        final message = await data.change(() async {
-          try {
-            await repo.submit(r);
-            return null;
-          } on VisitorFailure catch (e) {
-            // 有几条没约上、其余约上了：约上的照实报，原因一并带回。
-            if (e.code != 'partial') rethrow;
-            return e.message;
-          }
-        }, stale: [visitorBookingsProvider, pastVisitorsProvider]);
-        final List<VisitorBooking> added;
-        try {
-          added = [for (final b in await school(repo.bookings)) if (!before.contains(b.orderId)) b];
-        } on CapabilityError {
-          // 已经提交了，只是记录没读回来：不能报成失败，免得应用再交一次。
-          return {'booked': const <Object?>[], 'message': message ?? '已提交，暂时读不到预约记录'};
+        final actions = await data.read(campusActionsProvider);
+        final before = await school(repo.bookings);
+        final done = await data.change(
+          () => submitVisitors(before: before, bookings: repo.bookings, submit: () => actions.bookVisitor(r)),
+        );
+        if (done.unread) return {'booked': const <Object?>[], 'message': done.problem ?? '已提交，暂时读不到预约记录'};
+        if (done.added.isEmpty) {
+          if (done.problem case final problem?) throw refused(problem);
         }
-        if (added.isEmpty && message != null) throw refused(message);
         return {
           'booked': [
-            for (final b in added) {'id': b.orderId, 'name': b.name, 'date': ymd(b.start)},
+            for (final b in done.added) {'id': b.orderId, 'name': b.name, 'date': ymd(b.start)},
           ],
-          'message': message,
+          'message': done.problem,
         };
       },
     ),
@@ -232,14 +211,14 @@ List<Capability> visitorCapabilities(CampusData data) {
       description: '取消访客预约 {id}（id 来自 visitor.bookings.list），用户在确认卡上点头才取消。同一次提交的几天、几位一起取消。',
       summarize: (a) => school(() async {
         final all = await batch(a);
-        final names = {for (final b in all) b.name}.join('、');
+        final names = {for (final b in all) b.name}.toList();
         final days = ({for (final b in all) DateTime(b.start.year, b.start.month, b.start.day)}.toList()..sort());
-        return '取消 $names 的入校预约，${days.map(dayText).join('、')}。';
+        return cancelVisitorStatement(names, days).card;
       }),
       run: (caller, a) async {
         final all = await school(() => batch(a));
-        final repo = await school(() => data.read(visitorRepositoryProvider));
-        await data.change(() => repo.cancel(all.first), stale: [visitorBookingsProvider]);
+        final actions = await data.read(campusActionsProvider);
+        await data.change(() => actions.cancelVisitor(all.first));
         return null;
       },
     ),

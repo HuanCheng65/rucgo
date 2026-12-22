@@ -6,6 +6,9 @@ import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/blocks.dart';
+import '../../plugins/points.dart';
+import '../../plugins/ui.dart';
 import '../../state/grade_watch.dart';
 import '../../state/graduate.dart';
 import '../../state/identity.dart';
@@ -130,7 +133,7 @@ class _UndergradGrades extends ConsumerWidget {
 }
 
 Future<void> _evaluate(BuildContext context) => Navigator.of(context)
-    .push(MaterialPageRoute<void>(builder: (_) => const EvaluationPage()));
+    .push(MaterialPageRoute<void>(builder: (_) => AppPages.evaluation(const EvaluationPage())));
 
 /// 还有几门课没评教、学校暂不给成绩：一行提示，点了去评教。
 class _Withheld extends StatelessWidget {
@@ -244,20 +247,24 @@ class _UndergradTerm extends StatelessWidget {
           RucGroupedItem(
             first: i == 0,
             last: i == term.courses.length - 1,
-            child: _CourseRow(
-              title: course.name.trim(),
-              meta: l10n.gradesRowMeta(
-                  course.category, credits(course.credits.toDouble())),
-              score: course.score,
-              details: [
-                (l10n.gradeTeacher, course.teacher),
-                (l10n.gradeDepartment, course.department),
-                (l10n.gradeNature, course.nature),
-                (l10n.gradeExam, course.exam),
-                ...course.components,
-                (l10n.gradePoint, course.gradePoint?.toString() ?? ''),
-                (l10n.gradeFlag, course.flag),
-              ],
+            child: PluginWrap(
+              point: gradeBlock,
+              data: (term: term.name, course: course),
+              child: _CourseRow(
+                title: course.name.trim(),
+                meta: l10n.gradesRowMeta(
+                    course.category, credits(course.credits.toDouble())),
+                score: course.score,
+                details: [
+                  (l10n.gradeTeacher, course.teacher),
+                  (l10n.gradeDepartment, course.department),
+                  (l10n.gradeNature, course.nature),
+                  (l10n.gradeExam, course.exam),
+                  ...course.components,
+                  (l10n.gradePoint, course.gradePoint?.toString() ?? ''),
+                  (l10n.gradeFlag, course.flag),
+                ],
+              ),
             ),
           ),
       ],
@@ -297,7 +304,11 @@ class _TermGrades extends StatelessWidget {
           RucGroupedItem(
             first: i == 0,
             last: i == grades.length - 1,
-            child: _GradeRow(grade: grade),
+            child: PluginWrap(
+              point: gradeBlock,
+              data: (term: term.name, course: grade),
+              child: _GradeRow(grade: grade),
+            ),
           ),
       ],
     );

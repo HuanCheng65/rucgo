@@ -12,6 +12,7 @@ import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
+import '../../state/campus_actions.dart';
 import '../../state/visitor.dart';
 import '../../systems/visitor/visitor.dart';
 import '../async_view.dart';
@@ -201,15 +202,16 @@ class _BookingSheetState extends ConsumerState<_BookingSheet> {
     );
     if (!ok || !mounted) return;
     setState(() => _cancelling = true);
-    final result = await AsyncValue.guard(() => ref.read(visitorRepositoryProvider).cancel(b));
+    final result = await AsyncValue.guard(() => ref.read(campusActionsProvider).cancelVisitor(b));
     if (!mounted) return;
     setState(() => _cancelling = false);
     switch (result) {
       case AsyncData():
-        ref.invalidate(visitorBookingsProvider);
         final messenger = ScaffoldMessenger.of(context);
         Navigator.of(context).pop();
         messenger.showRucSnackBar(l10n.visitorCancelled);
+      case AsyncError(error: ActionDeclined()):
+        break;
       case AsyncError(error: SessionExpired(:final system)):
         await signIn(context, ref, system);
       case AsyncError(:final error):

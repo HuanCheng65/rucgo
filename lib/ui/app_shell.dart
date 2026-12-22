@@ -16,6 +16,8 @@ import '../design/page.dart';
 import '../design/tokens.dart';
 import '../design/motion.dart';
 import '../l10n/l10n.dart';
+import '../plugins/points.dart';
+import '../plugins/ui.dart';
 import '../reminders/reminder_plan.dart';
 import '../state/dependencies.dart';
 import '../state/mcp.dart';
@@ -61,6 +63,7 @@ import '../miniapp/tiles.dart';
 import '../state/assistant_prefill.dart';
 import '../state/capabilities.dart';
 import '../state/shell_tabs.dart';
+import '../state/plugged.dart';
 import 'news/news_feed_page.dart';
 import '../debug/render_switches.dart';
 import '../widgets/widget_snapshot.dart';
@@ -304,8 +307,8 @@ class _AppShellState extends ConsumerState<AppShell>
   }
 
   late final _nav = TodayNav(
-    openTimetable: () => _go('timetable', () => const TimetablePage()),
-    openCard: () => _go('card', () => const CardPage(active: true)),
+    openTimetable: () => _go('timetable', () => AppPages.timetable(const TimetablePage())),
+    openCard: () => _go('card', () => AppPages.card(const CardPage(active: true))),
     openAssistant: _openAssistant,
   );
 
@@ -363,15 +366,15 @@ class _AppShellState extends ConsumerState<AppShell>
       case OpenCard():
         _nav.openCard();
       case OpenReservations():
-        push(const MyReservationsPage());
+        push(AppPages.reservations(const MyReservationsPage()));
       case OpenElectricity():
-        push(const ElectricityPage());
+        push(AppPages.power(const ElectricityPage()));
       case OpenActivity(:final id, :final name):
         push(ActivityPage(id: id, name: name));
       case OpenGrades():
-        push(const GradesPage());
+        push(AppPages.grades(const GradesPage()));
       case OpenExams():
-        push(const ExamsPage());
+        push(AppPages.exams(const ExamsPage()));
       // 付款码、扫一扫照常过验证：从桌面点进来与在 App 里点一样。
       case OpenPayCode():
         unawaited(PayCodePage.open(context));
@@ -380,14 +383,14 @@ class _AppShellState extends ConsumerState<AppShell>
       case OpenWaterCode():
         unawaited(WaterCodeSheet.open(context));
       case OpenApplications():
-        push(const HallApplicationsPage());
+        push(AppPages.applications(const HallApplicationsPage()));
       case OpenRepairs():
-        push(const RepairPage());
+        push(AppPages.repair(const RepairPage()));
       case OpenTopUp():
         _nav.openCard();
         unawaited(TopUpSheet.open(context));
       case OpenPayElectricity():
-        push(const ElectricityPage());
+        push(AppPages.power(const ElectricityPage()));
         unawaited(_payElectricity());
       case OpenTask(:final id):
         unawaited(AssistantPage.openTask(context, _nav, id));
@@ -402,7 +405,7 @@ class _AppShellState extends ConsumerState<AppShell>
   Future<void> _payElectricity() async {
     final DormPower power;
     try {
-      power = await ref.read(dormPowerProvider.future);
+      power = await ref.container.readSettled(dormPowerProvider.future);
     } on Object {
       // 取数失败由电费页自己展示与重试，这里不冒出未捕获异步异常。
       return;
@@ -484,11 +487,11 @@ class _AppShellState extends ConsumerState<AppShell>
 
   /// 外壳里的一页。
   Widget _page(String tab, MediaQueryData media) => switch (tab) {
-        'today' => TodayPage(controller: _controller(tab), nav: _nav),
-        'timetable' => TimetablePage(controller: _controller(tab)),
-        'card' => CardPage(active: _tab == tab, controller: _controller(tab)),
-        'news' => const NewsFeedPage(),
-        'services' => ServicesPage(controller: _controller(tab), nav: _nav),
+        'today' => AppPages.today(TodayPage(controller: _controller(tab), nav: _nav), controller: _controller(tab)),
+        'timetable' => AppPages.timetable(TimetablePage(controller: _controller(tab)), controller: _controller(tab)),
+        'card' => AppPages.card(CardPage(active: _tab == tab, controller: _controller(tab)), controller: _controller(tab)),
+        'news' => AppPages.news(const NewsFeedPage()),
+        'services' => AppPages.services(ServicesPage(controller: _controller(tab), nav: _nav), controller: _controller(tab)),
         // Remi 页的输入条与底栏隔一个浮层间距，和底栏与屏幕底边一样。外壳的
         // Scaffold 在键盘弹起时已经把正文缩到键盘上方：那时只空出浮层的间距，
         // 不能再按键盘高度、底栏高度往上抬一遍。
@@ -499,7 +502,15 @@ class _AppShellState extends ConsumerState<AppShell>
               ),
               viewInsets: EdgeInsets.zero,
             ),
-            child: AssistantPage(nav: _nav, active: _onRemi, listenRequests: _listenRequests),
+            child: AppPages.remi.of(
+              AssistantPage(nav: _nav, active: _onRemi, listenRequests: _listenRequests),
+              data: RemiPageProps(
+                active: _onRemi,
+                openCard: _nav.openCard,
+                openTimetable: _nav.openTimetable,
+                listenRequests: _listenRequests,
+              ),
+            ),
           ),
         _ => switch (shellTabChoice(tab)?.app) {
             final app? => MiniAppScreen(app: app, action: pendingMiniAppActions.remove(app.id)),
@@ -623,6 +634,22 @@ class _AppShellState extends ConsumerState<AppShell>
               // Remi 页上这个位置是输入条：收起的浏览器回别的标签再找。
               child: Offstage(offstage: _onRemi, child: const Center(child: BrowserPill())),
             ),
+            // 插件放在底栏上方的一小条，跟着底栏往下走、让开。
+            if (!_onRemi)
+              ListenableBuilder(
+                listenable: _bar,
+                builder: (context, child) => Positioned(
+                  left: pageInset,
+                  right: pageInset,
+                  bottom: media.padding.bottom + floatGap + _barHeight + Gap.m - _bar.value,
+                  child: child!,
+                ),
+                child: PluginWrap(
+                  point: aboveBar,
+                  data: AboveBarProps(tab: _tab),
+                  child: const SizedBox.shrink(),
+                ),
+              ),
             // 底栏长按时的提示：底栏上方居中一颗玻璃胶囊。松手交给助手页以后由那边显示。
             Positioned(
               left: floatInset,

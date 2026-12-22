@@ -39,6 +39,7 @@ import 'package:rucgo/systems/sports/traffic.dart';
 import 'package:rucgo/systems/undergraduate/free_rooms.dart';
 
 import 'fake_data.dart';
+import 'assistant_tools.dart';
 
 /// 一个用例：用户的话，要调到的工具（其中任一个、且没出错算找到），[resident] 为真时是常
 /// 驻工具就能办的，看它会不会多绕 find_tools / run_code。[answer] 是回答里必须出现的字
@@ -184,7 +185,7 @@ ToolBox _box(ToolContext context) => ToolBox(
       assistantTools(memory: false, directory: testDirectory),
       deferred: deferredTools(),
       context: context,
-      authorizer: testAuthorizer(context.auth),
+      authorization: testAuthSession(context.auth),
       codeRuntime: _runtime,
     );
 

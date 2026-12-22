@@ -6,6 +6,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../entries.dart';
 import '../../../design/motion.dart';
 import '../../../design/motion_kit.dart';
 import '../../../design/tokens.dart';
@@ -371,12 +372,13 @@ class _TileBoardState extends ConsumerState<TileBoard> with TickerProviderStateM
         // 记下此刻整块最高的轻重：之后出现更要紧的事，照常自动翻过去。
         final slots = ref.read(todayTilesProvider);
         final configs = ref.read(tileConfigProvider.notifier);
+        final entries = ref.read(appEntriesProvider);
         final members = [
           for (final key in [onto, drag.key])
             for (final m in slots.firstWhere((s) => s.key == key).members) (key, m),
         ];
         final highest = members
-            .map((e) => tileSpec(e.$2).level?.call(ref.read, configs.of(e.$1, e.$2)) ?? TileLevel.calm)
+            .map((e) => entries.tile(e.$2).level?.call(ref.read, configs.of(e.$1, e.$2)) ?? TileLevel.calm)
             .reduce((a, b) => a.index >= b.index ? a : b);
         final moving = slots.firstWhere((s) => s.key == drag.key).members.first;
         _pinned[onto] = (member: moving, level: highest);
@@ -657,11 +659,12 @@ class _TileBoardState extends ConsumerState<TileBoard> with TickerProviderStateM
     final configs = ref.read(tileConfigProvider.notifier);
     // 叠放里当前身份用不上的层（研究生的评教）不翻出来；整块只剩它时照常画。
     final level = ref.watch(accountProvider).value?.current.level;
-    final own = [for (final m in slot.members) if (tileAvailable(tileSpec(m), level)) m];
+    final entries = ref.watch(appEntriesProvider);
+    final own = [for (final m in slot.members) if (entries.available(entries.tile(m), level)) m];
     final shown = own.isEmpty ? slot.members : own;
     final stacked = shown.length > 1;
     final levels = [
-      for (final m in shown) tileSpec(m).level?.call(ref.watch, configs.of(slot.key, m)) ?? TileLevel.calm,
+      for (final m in shown) entries.tile(m).level?.call(ref.watch, configs.of(slot.key, m)) ?? TileLevel.calm,
     ];
     var top = 0;
     for (var i = 1; i < levels.length; i++) {
@@ -678,7 +681,7 @@ class _TileBoardState extends ConsumerState<TileBoard> with TickerProviderStateM
       final p? => shown.indexOf(p.member),
       null => rotate ? top : 0,
     };
-    final spec = tileSpec(shown[layer]);
+    final spec = entries.tile(shown[layer]);
     // 位置与大小是动画过去的，内容却按最终的大小排：中途按最终大小排好，超出
     // 当前框的部分裁掉，不然变大、变小的那一两百毫秒里内容会挤爆。
     Widget sized(Widget child) => OverflowBox(
@@ -704,7 +707,7 @@ class _TileBoardState extends ConsumerState<TileBoard> with TickerProviderStateM
               },
               pages: [
                 for (final (i, m) in shown.indexed)
-                  _leveled(levels[i], sized(_content(slot.key, tileSpec(m), r, configs.of(slot.key, m)))),
+                  _leveled(levels[i], sized(_content(slot.key, entries.tile(m), r, configs.of(slot.key, m)))),
               ],
             )
           : _leveled(levels[layer], sized(_content(slot.key, spec, r, configs.of(slot.key, spec.id)))),
@@ -835,7 +838,7 @@ class _TileBoardState extends ConsumerState<TileBoard> with TickerProviderStateM
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onPanStart: (d) => _resizeStart(slot.key, d.globalPosition, rects),
-                  onPanUpdate: (d) => _resizeMove(d.globalPosition, TileLimits.of(slot.members)),
+                  onPanUpdate: (d) => _resizeMove(d.globalPosition, TileLimits.of(slot.members.map(entries.tile))),
                   onPanEnd: (_) => _resizeEnd(),
                   child: _ResizeHandle(tile: Size(_span(r.w), _span(r.h))),
                 ),

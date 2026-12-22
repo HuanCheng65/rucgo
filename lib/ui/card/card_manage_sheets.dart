@@ -8,6 +8,7 @@ import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
+import '../../state/campus_actions.dart';
 import '../../state/dependencies.dart';
 import '../../state/smartcard.dart';
 import '../../systems/smartcard/smartcard.dart';
@@ -58,7 +59,7 @@ class _CardLossSheetState extends ConsumerState<CardLossSheet> with _Submit {
               _done = l10n.cardUnlossDone;
               submit(
                 context,
-                () => ref.read(smartcardRepositoryProvider).cancelLoss(holder),
+                () => ref.read(campusActionsProvider).cancelCardLoss(holder),
               );
             } else {
               _report(context, holder);
@@ -112,7 +113,7 @@ class _CardLossSheetState extends ConsumerState<CardLossSheet> with _Submit {
     _done = l10n.cardLossDone;
     await submit(
       context,
-      () => ref.read(smartcardRepositoryProvider).reportLoss(holder),
+      () => ref.read(campusActionsProvider).reportCardLoss(holder),
     );
   }
 
@@ -454,6 +455,9 @@ mixin _Submit<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       afterSuccess(container);
     } on SmartcardRefused catch (e) {
       result = e;
+    } on ActionDeclined {
+      if (mounted) setState(() => busy = false);
+      return;
     } on SessionExpired catch (e) {
       if (!mounted) return;
       setState(() => busy = false);

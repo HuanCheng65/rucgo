@@ -40,6 +40,16 @@ class TurnEnd extends ChatDelta {
   final TokenUsage? usage;
 }
 
+/// 这一次断了，等 [delay] 后重发：之前交出去的作废（见 `ReconnectPlugin`）。模型服务自己不
+/// 交它。
+class StreamRestarted extends ChatDelta {
+  const StreamRestarted({required this.attempt, required this.delay});
+
+  /// 第几次重发，从 1 起。
+  final int attempt;
+  final Duration delay;
+}
+
 /// 一次请求的用量（`usage`）。
 class TokenUsage {
   const TokenUsage({required this.promptTokens, required this.completionTokens});

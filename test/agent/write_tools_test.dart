@@ -26,7 +26,7 @@ import 'fake_data.dart';
 /// 经过执行器跑一次。
 /// 经过执行器跑一次。授权设置取上下文里的那份（默认自动办理可撤销的操作）。
 Future<ToolRun> _run(AgentTool tool, ToolContext context, Map<String, Object?> raw) =>
-    ToolBox([tool], context: context, authorizer: testAuthorizer(context.auth))
+    ToolBox([tool], context: context, authorization: testAuthSession(context.auth))
         .run(ToolCall(id: 'c', name: tool.name, arguments: jsonEncode(raw)));
 
 Map<String, dynamic> _json(ToolRun run) => jsonDecode(run.content) as Map<String, dynamic>;
@@ -340,9 +340,9 @@ void main() {
       final ref = context.refs.put('sp', 'room', RoomLink(_room(), _day));
       Future<String> fail(String from, String to) async =>
           (await _run(const SpaceBookTool(), context, {'space': ref, 'date': '2026-12-01', 'from': from, 'to': to, 'purpose': '学习讨论'})).failure!;
-      expect(await fail('14:00', '15:00'), contains('不是空着的'));
+      expect(await fail('14:00', '15:00'), contains('不可预约'));
       expect(await fail('16:10', '17:00'), contains('对齐'));
-      expect(await fail('09:00', '17:00'), contains('30-240 分钟'));
+      expect(await fail('09:00', '17:00'), contains('30–240 分钟'));
     });
 
     test('成长空间：按整段时段约，约完认出新的那一单', () async {

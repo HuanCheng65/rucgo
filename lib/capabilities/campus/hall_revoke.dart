@@ -1,6 +1,7 @@
 /// 撤回办事大厅的申请。发起申请要用户自己看过表再交：应用用 page.open 打开 `hall.apply`。
 library;
 
+import '../../state/campus_actions.dart';
 import '../../state/dependencies.dart';
 import '../../state/hall.dart';
 import '../../systems/hall/hall.dart';
@@ -32,8 +33,8 @@ List<Capability> hallRevokeCapabilities(CampusData data) {
       }),
       run: (caller, a) async {
         final x = await school(() => application(a));
-        final repo = await school(() => data.read(hallRepositoryProvider));
-        await data.change(() => repo.revoke(x.instId), stale: [hallApplicationsProvider, hallCountsProvider]);
+        final actions = await data.read(campusActionsProvider);
+        await data.change(() => actions.revokeHall(x.instId));
         return null;
       },
     ),

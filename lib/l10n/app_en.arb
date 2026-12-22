@@ -165,6 +165,8 @@
   "bookingLegendFree": "Available",
   "bookingLegendBusy": "Unavailable",
   "actionCancel": "Cancel",
+  "actionStoppedContinue": "Continue",
+  "actionStoppedBy": "“{app}” stopped this action: {reason}",
   "actionClose": "Close",
   "actionDone": "Done",
   "actionGotIt": "Got it",

@@ -15,6 +15,7 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../agent/hall_history.dart';
 import '../../net/http_client.dart';
+import '../../state/campus_actions.dart';
 import '../../state/dependencies.dart';
 import '../../state/hall.dart';
 import '../../state/hall_history.dart';
@@ -564,12 +565,11 @@ class _FillingState extends ConsumerState<_Filling> {
       // 换成了下一步：本页随之换掉，这里不用做事。
       case AsyncData(value: HallSubmitOutcome.nextStep):
         break;
+      case AsyncError(error: ActionDeclined()):
+        break;
       case AsyncData(value: HallSubmitOutcome.done):
         // 已经交上去了，记不下不能说提交失败：不等它，出错交给 Zone 的错误处理报出来。
         unawaited(ref.read(hallHistoryProvider).record(record));
-        ref
-          ..invalidate(hallApplicationsProvider)
-          ..invalidate(hallCountsProvider);
         await showRucNotice(
           context,
           title: l10n.hallSubmitDone,

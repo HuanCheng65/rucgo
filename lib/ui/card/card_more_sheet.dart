@@ -4,6 +4,7 @@ import '../../auth/topology.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/points.dart';
 import '../../state/smartcard.dart';
 import '../browser/browser.dart';
 import 'bill_page.dart';
@@ -104,19 +105,19 @@ class CardMoreSheet extends StatelessWidget {
                   RoundAction(
                     icon: Icons.bar_chart_rounded,
                     label: l10n.cardBill,
-                    onTap: () => push(const BillPage()),
+                    onTap: () => push(AppPages.bill(const BillPage())),
                   ),
                   RoundAction(
                     icon: Icons.receipt_long_rounded,
                     label: l10n.tradesTitle,
-                    onTap: () => push(const TradesPage()),
+                    onTap: () => push(AppPages.trades(const TradesPage())),
                   ),
                 ]),
                 group(l10n.cardGroupDorm, [
                   RoundAction(
                     icon: Icons.bolt_rounded,
                     label: l10n.cardElectricityTitle,
-                    onTap: () => push(const ElectricityPage()),
+                    onTap: () => push(AppPages.power(const ElectricityPage())),
                   ),
                   RoundAction(
                     icon: Icons.home_rounded,

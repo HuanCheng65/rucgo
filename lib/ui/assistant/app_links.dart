@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../plugins/points.dart';
+import '../entries.dart';
 import '../../agent/results.dart';
 import '../../design/components.dart';
 import '../../design/tokens.dart';
@@ -11,7 +13,6 @@ import '../card/pay_code_page.dart';
 import '../hall/hall_matter_page.dart';
 import '../hall/reserve_pages.dart';
 import '../notices/open_notice.dart';
-import '../services/features.dart';
 import '../timetable/timetable_page.dart';
 import '../today/tiles/tile_specs.dart';
 
@@ -29,6 +30,7 @@ class AppLinks extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = L10n.of(context);
     final c = context.colors;
+    final entries = ref.watch(appEntriesProvider);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -37,7 +39,7 @@ class AppLinks extends ConsumerWidget {
             first: i == 0,
             last: i == links.length - 1,
             child: RucListRow(
-              title: _title(l10n, link),
+              title: _title(l10n, entries, link),
               meta: _meta(l10n, link),
               trailing: Padding(
                 padding: const EdgeInsets.only(top: 2),
@@ -54,8 +56,8 @@ class AppLinks extends ConsumerWidget {
     );
   }
 
-  static String _title(L10n l10n, AppLink link) => switch (link) {
-        FeatureLink(:final feature) => features.firstWhere((f) => f.id == feature).label(l10n),
+  static String _title(L10n l10n, AppEntries entries, AppLink link) => switch (link) {
+        FeatureLink(:final feature) => entries.feature(feature)!.label(l10n),
         TimetableLink(week: final int week) => l10n.assistantLinkTimetableWeek(week),
         TimetableLink() => l10n.assistantLinkTimetable,
         CardLink() => l10n.assistantLinkCard,
@@ -86,7 +88,7 @@ class AppLinks extends ConsumerWidget {
 
     switch (link) {
       case FeatureLink(:final feature):
-        features.firstWhere((f) => f.id == feature).open(context);
+        ref.read(appEntriesProvider).feature(feature)!.open(context);
       case TimetableLink(:final week):
         if (week != null) ref.read(timetableWeekRequestProvider.notifier).request(week);
         tab(nav.openTimetable);
@@ -101,7 +103,7 @@ class AppLinks extends ConsumerWidget {
       case RoomLink(:final room, :final date):
         push(RoomBookingPage(room: room, date: date));
       case CommunityLink(:final resourceId, :final name):
-        push(ReserveResourcePage(resourceId: resourceId, title: name));
+        push(AppPages.reserveRoom.of(ReserveResourcePage(resourceId: resourceId, title: name), data: resourceId));
       case WebLink(:final url, :final title):
         openInApp(context, url, title);
     }

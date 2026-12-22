@@ -49,14 +49,14 @@ class MiniTree {
   final _raw = <int, (String, Map<String, Object?>, List<int>)>{};
   final _parent = <int, int>{};
   final _built = <int, MiniNode>{};
-  int _root = 0;
+
+  /// 各处界面的根：`app` 是应用自己，`page.*` 是它接管的 App 页面。
+  var _roots = const <String, int>{};
 
   /// 现存节点数。
   int get size => _raw.length;
 
-  bool get isEmpty => _root == 0 || !_raw.containsKey(_root);
-
-  /// 收一份补丁 `{root, nodes: [{i, t, p, c}], drop: [编号]}`，返回补丁里的节点数。
+  /// 收一份补丁 `{roots: {界面: 编号}, nodes: [{i, t, p, c}], drop: [编号]}`，返回补丁里的节点数。
   int apply(Map<String, Object?> patch) {
     for (final id in (patch['drop']! as List<Object?>).cast<int>()) {
       _raw.remove(id);
@@ -77,11 +77,16 @@ class MiniTree {
         _built.remove(x);
       }
     }
-    _root = patch['root']! as int;
+    _roots = (patch['roots']! as Map<String, Object?>).cast<String, int>();
     return nodes.length;
   }
 
-  MiniNode? get root => isEmpty ? null : _resolve(_root);
+  MiniNode? get root => rootOf('app');
+
+  MiniNode? rootOf(String surface) => switch (_roots[surface]) {
+        final int id when _raw.containsKey(id) => _resolve(id),
+        _ => null,
+      };
 
   MiniNode _resolve(int id) => _built[id] ??= () {
         final (t, p, c) = _raw[id]!;

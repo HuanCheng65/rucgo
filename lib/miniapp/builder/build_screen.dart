@@ -1434,6 +1434,7 @@ class _InstallSheet extends StatelessWidget {
       ...scopeLines(plan.scopes),
       if (plan.runsInBackground) (Icons.schedule, '后台定时运行'),
     ];
+    final changes = changeLines(plan.declared);
     return RucSheetFrame(
       header: Row(
         spacing: Gap.m,
@@ -1470,6 +1471,11 @@ class _InstallSheet extends StatelessWidget {
         if (lines.isNotEmpty)
           RucSheetGroup(
             children: [for (final (icon, label) in lines) RucSheetOption(icon: icon, label: label)],
+          ),
+        if (changes.isNotEmpty)
+          RucSheetGroup(
+            label: '改动 App',
+            children: [for (final (icon, label) in changes) RucSheetOption(icon: icon, label: label)],
           ),
       ],
     );

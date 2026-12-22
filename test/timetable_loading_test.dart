@@ -7,7 +7,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/calendar/calendar_sync.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
+import 'package:rucgo/plugins/data_services.dart';
+import 'package:rucgo/plugins/kernel.dart';
 import 'package:rucgo/state/dependencies.dart';
+import 'package:rucgo/state/plugins.dart';
 import 'package:rucgo/systems/cache.dart';
 import 'package:rucgo/systems/graduate/course_tints.dart';
 import 'package:rucgo/systems/graduate/graduate_repository.dart';
@@ -147,6 +150,26 @@ void main() {
     expect(source.fetches, 1);
   });
 
+  testWidgets('改课表的插件装上、撤掉：照存着的那份重画，不联网', (tester) async {
+    final loaded = _loaded();
+    final source = _Source(
+        network: () async => loaded,
+        cache: () async => Cached(value: loaded, fetchedAt: DateTime(2026, 11, 30)));
+    await _show(tester, source);
+    await tester.pumpAndSettle();
+    expect(find.text('并行计算01班'), findsWidgets);
+
+    final kernel = ProviderScope.containerOf(tester.element(find.byType(TimetablePage))).read(pluginKernelProvider);
+    await kernel.install(_NoCourses());
+    await tester.pumpAndSettle();
+    expect(find.text('并行计算01班'), findsNothing);
+
+    await kernel.uninstall('test.none');
+    await tester.pumpAndSettle();
+    expect(find.text('并行计算01班'), findsWidgets);
+    expect(source.fetches, 1);
+  });
+
   testWidgets('加载中下拉：接着等那一次，正文里不再多一个圈', (tester) async {
     final hang = Completer<TermTimetable>();
     final source = _Source(network: () => hang.future);
@@ -166,6 +189,22 @@ void main() {
     expect(find.text('并行计算01班'), findsWidgets);
     expect(find.byType(CircularProgressIndicator), findsNothing);
   });
+}
+
+/// 一门课都不上了。
+class _NoCourses extends Plugin {
+  @override
+  String get id => 'test.none';
+
+  @override
+  Trust get trust => Trust.builtin;
+
+  @override
+  void setup(PluginScope scope) => scope.intercept(timetableData, (r, next) async {
+        final t = await next(r);
+        return Timetable(
+            term: t.term, courses: const [], meetings: const [], periodPlans: t.periodPlans, firstMonday: t.firstMonday);
+      });
 }
 
 class _Portal implements PortalRepository {

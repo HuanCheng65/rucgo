@@ -58,6 +58,8 @@ Future<({String body, List<({int start, int end})>? changed})> reviseMail(
     switch (event) {
       case TextDelta(:final text):
         out.write(text);
+      case StreamRestarted():
+        out.clear();
       case TurnEnd():
         ended = true;
       case ReasoningDelta() || ToolCallsBegun():

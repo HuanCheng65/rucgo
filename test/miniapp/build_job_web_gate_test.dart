@@ -35,9 +35,9 @@ void main() {
     final jobs = BuildJobs(
       CapabilityRegistry(const []),
       (project, appId) => throw UnimplementedError(),
-      authorizer: () async => Authorizer(
+      authorization: () async => AuthSession(
         store: MemoryAuthStore(),
-        checker: IntentChecker(connect: (_) => model, defaultModel: () => 'm', scene: CheckScene.builder),
+        connect: (_) => model, defaultModel: () => 'm', scene: CheckScene.builder,
         now: DateTime.now,
       ),
     );

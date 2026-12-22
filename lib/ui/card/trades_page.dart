@@ -6,6 +6,8 @@ import '../../design/components.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/blocks.dart';
+import '../../plugins/ui.dart';
 import '../../state/smartcard.dart';
 import '../../systems/smartcard/smartcard.dart';
 import '../async_view.dart';
@@ -219,7 +221,7 @@ class TradeRow extends StatelessWidget {
         ? l10n.tradeWhen(trade.at, trade.at)
         : DateFormat.Hm().format(trade.at);
 
-    return Padding(
+    final row = Padding(
       padding: const EdgeInsets.symmetric(horizontal: Gap.l + 2, vertical: Gap.m),
       child: Row(
         children: [
@@ -251,6 +253,7 @@ class TradeRow extends StatelessWidget {
         ],
       ),
     );
+    return PluginWrap(point: cardTradeBlock, data: trade, child: row);
   }
 
   /// 按商户名认类别。接口没有类别字段，账单里的「餐饮／淋浴／商超／上网」是另算

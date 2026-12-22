@@ -8,6 +8,8 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import '../../plugins/points.dart';
+import '../entries.dart';
 import '../../agent/agent_loop.dart' show AgentLimit;
 import '../../agent/citations.dart';
 import '../../agent/followups.dart';
@@ -31,7 +33,6 @@ import '../../state/voice.dart';
 import '../../voice/voice_session.dart';
 import '../../state/term_calendar.dart';
 import '../../systems/portal/identity.dart';
-import '../services/features.dart';
 import '../today/tiles/tile_specs.dart';
 import 'app_links.dart';
 import 'assistant_labels.dart';
@@ -79,7 +80,12 @@ class AssistantPage extends ConsumerStatefulWidget {
 
   /// 打开一个自动任务的对话（点通知、自动任务页点一行）。
   static Future<void> openTask(BuildContext context, TodayNav nav, String task) => Navigator.of(context)
-      .push(MaterialPageRoute<void>(builder: (_) => AssistantPage(nav: nav, task: task)));
+      .push(MaterialPageRoute<void>(
+        builder: (_) => AppPages.remi.of(
+          AssistantPage(nav: nav, task: task),
+          data: RemiPageProps(active: true, task: task, openCard: nav.openCard, openTimetable: nav.openTimetable),
+        ),
+      ));
 
   /// 一进来就开始轻点录音：读屏在底栏圆钮上选了「语音提问」（读屏没法长按）。
   final bool listen;
@@ -358,7 +364,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
     ref.read(_chat.notifier).send(
           text,
           features: {
-            for (final f in featuresFor(ref.read(accountProvider).value?.current.level)) f.id: f.label(l10n),
+            for (final f in ref.read(appEntriesProvider).featuresFor(ref.read(accountProvider).value?.current.level)) f.id: f.label(l10n),
           },
           mainCampus: l10n.campusMain,
           l10n: l10n,
@@ -521,7 +527,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
     // 每一问之前的回答里给了编号的数据：标签也能引用前几问查到的。
     final earlier = <Map<String, ViewItem>>[];
     // 回答里 `<open to="…"/>` 能开的功能：只认这位用户的服务页上有的。
-    final features = {for (final f in featuresFor(ref.watch(accountProvider).value?.current.level)) f.id};
+    final features = {for (final f in ref.watch(appEntriesProvider).featuresFor(ref.watch(accountProvider).value?.current.level)) f.id};
     var seen = <String, ViewItem>{};
     for (final turn in chat.turns) {
       earlier.add(seen);

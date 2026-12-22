@@ -21,4 +21,13 @@
 ## 升级 QuickJS
 
 把上游的 quickjs.c 等文件拷进 cxx/quickjs/ 和 ios/ 下的同名副本，再补回 JS_IsPromise、JS_IsMap
-（见 quickjs.h 末尾）。改完跑 `tool/build_test_lib.sh` 和全量测试。
+和下面几个字符串函数（见 quickjs.h 末尾）。改完跑 `tool/build_test_lib.sh` 和全量测试。
+
+## 本仓库的改动
+
+- 2026-12-12：`ffi.cpp`/`ffi.h`（cxx 与 ios 两份）加 `jsSetTimeout`，Dart 侧 `QuickJsRuntime2.setTimeout`：
+  建好引擎后改中断时限（插件先用宽时限载入，再按每段几毫秒跑）。
+- 2026-12-22：加 `cxx/bridge.cpp`（ios 下有同样一份）与 `lib/quickjs/bridge.dart`：插件调用时传数据的通道，
+  参数写成一段连续内存拷进来，JS 读到哪个字段才造哪个值，没动过的对象交回编号。为此在 `quickjs.c`/`quickjs.h`
+  加了三个导出函数 `JS_NewStringLatin1`、`JS_NewStringUTF16`、`JS_GetStringUnits`（字符串不经 UTF-8 进出），
+  升级 QuickJS 时一起补回。bridge.cpp 还用到一处内部约定：整数键的 JSAtom 最高位是 1。

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/agent_run.dart';
 import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/chat_store.dart';
 import 'package:rucgo/agent/code_mode.dart';
@@ -53,7 +54,7 @@ void main() {
       );
 
   Future<ToolRun> call(ToolBox b, String name, Map<String, Object?> args) =>
-      b.run(ToolCall(id: 'c${args.hashCode}', name: name, arguments: jsonEncode(args)));
+      runTool(b.kernel, ToolInvocation(host: b, call: ToolCall(id: 'c${args.hashCode}', name: name, arguments: jsonEncode(args))));
 
   String text(ToolRun r) => jsonDecode(r.content) is String ? jsonDecode(r.content) as String : r.content;
 

@@ -11,16 +11,32 @@ import '../../l10n/l10n.dart';
 import '../../state/assistant.dart';
 import '../../state/authorization.dart';
 import '../async_view.dart';
+import '../settings/plugin_settings.dart';
 import '../settings/settings_widgets.dart';
 import 'assistant_labels.dart';
 
+/// 「办理方式」在设置里的入口与搜索项。
+const authorizationSettings = PluginSettingsPage(id: 'mode', title: _title, value: _value, page: AuthorizationPage.new, rows: _rows);
+
+String _title(L10n l10n) => l10n.authModeGroup;
+
+String? _value(L10n l10n, Watch watch) => switch (watch(authSettingsProvider)) {
+  AsyncData(:final value) => authModeName(l10n, value.mode),
+  _ => null,
+};
+
+List<String> _rows(L10n l10n, Watch watch) => switch (watch(authSettingsProvider).value?.mode) {
+  null => const [],
+  final mode => [
+    for (final m in AuthMode.values) authModeName(l10n, m),
+    if (mode == AuthMode.auto) l10n.authCheckModel,
+  ],
+};
+
 /// 「办理方式」：四档，自动模式下的核对模型，始终允许的列表，底部一行不办理的事。
-/// 入口在 Remi 设置的「授权」一组里。改了就存。
+/// 由管授权的插件放进 Remi 设置的「授权」一组（见 [authorizationSettings]）。改了就存。
 class AuthorizationPage extends ConsumerWidget {
   const AuthorizationPage({super.key});
-
-  static Future<void> open(BuildContext context) =>
-      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AuthorizationPage()));
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

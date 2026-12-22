@@ -14,6 +14,7 @@ import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
+import '../../state/campus_actions.dart';
 import '../../state/repair.dart';
 import '../../state/smartcard.dart';
 import '../../systems/repair/repair.dart';
@@ -612,9 +613,9 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
 
     setState(() => _submitting = true);
     final submittedAt = DateTime.now();
-    final repo = ref.read(repairRepositoryProvider);
+    final actions = ref.read(campusActionsProvider);
     final result = await AsyncValue.guard(() async {
-      await repo.submit(
+      await actions.submitRepair(
         widget.kind,
         startBody(form: form, values: _values, identity: setup.identity, route: setup.route),
       );
@@ -641,6 +642,8 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
           navigator.pop();
           messenger.showRucSnackBar(l10n.repairSubmitted);
         }
+      case AsyncError(error: ActionDeclined()):
+        setState(() => _submitting = false);
       case AsyncError(error: SessionExpired(:final system)):
         setState(() => _submitting = false);
         await signIn(context, ref, system);

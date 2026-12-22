@@ -1,0 +1,19 @@
+{
+  "id": "reschedule",
+  "name": "调课",
+  "icon": "event_repeat",
+  "description": "记下临时调课、停课，课表、日程和上课提醒一起改",
+  "scopes": [
+    "store",
+    "academic:read"
+  ],
+  "uses": [],
+  "tile": false,
+  "hooks": [
+    {
+      "kind": "after",
+      "name": "data.timetable@1"
+    }
+  ],
+  "exports": {}
+}

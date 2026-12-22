@@ -1,36 +1,17 @@
-/// 授权关：助手每一步写操作在执行之前，由这里决定直接办理、退回给助手，还是做成待
-/// 确认卡片。
-///
-/// 判断全部在代码里，不交给助手模型：工具声明后果（[Consequence]），用户在设置里选
-/// 办理方式（[AuthMode]），卡片上勾过的「始终允许」记成规则（[AllowRule]）；自动模式
-/// 下规则没覆盖的，交给只看用户原话的核对模型（见 `intent_check.dart`）。
+/// 授权的词汇：办理方式与始终允许的设置、一步写操作、判断的结论，以及一段对话里与授权有关的
+/// 事实（[AuthSession]）。怎么判断在 `authorize_layers.dart`，由
+/// `plugins/builtin/authorize_plugin.dart` 装进来。
 library;
 
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../actions/consequence.dart';
 import 'intent_check.dart';
 import 'results.dart';
 
-/// 一步操作的后果，决定它要不要过授权关。
-enum Consequence {
-  /// 只读，以及只改本机的东西（记忆、问用户）。永远直接做。
-  read,
-
-  /// 只在这段对话里起草，不发到学校系统（填申请表）。直接做。
-  draft,
-
-  /// 会办理，但做完能撤销（预约：卡片上有「撤销」）。
-  reversible,
-
-  /// 撤不回，或会送到别人那里（提交申请、取消预约）。
-  irreversible,
-
-  /// 任何办理方式下都不做：付款与充值、修改密码、绑定银行卡。现有工具里没有这一类，
-  /// 先在判断里留出来。
-  forbidden,
-}
+export '../actions/consequence.dart';
 
 /// 办理方式，照 Claude Code 的 Ask、Accept edits、Auto、bypass 四档。
 enum AuthMode {
@@ -481,24 +462,33 @@ class AuthLogEntry {
       };
 }
 
-/// 一段对话的授权关。判断顺序见 [decide]；计数、核对记录跟着对话走，换新对话时换一个。
-///
-/// 同一轮里几个写操作并行执行时，判断一个一个来：核对记录只追加、连续没通过的计数
-/// 要有先后。
-class Authorizer {
-  Authorizer({
+/// 一段对话里与授权有关的事实：用户说过的话、办过的操作、刚按过的「办理」，连同设置存在哪、
+/// 核对模型怎么连。怎么判断由管授权的插件定（见 `agent_run.dart` 的 `agentAuthorize`）。
+class AuthSession {
+  AuthSession({
     required this.store,
-    required this.checker,
+    required this.connect,
+    required this.defaultModel,
     required this.now,
+    CheckRecord? record,
+    this.scene = CheckScene.assistant,
     this.log,
     this.onExecuted,
-  });
+  }) : record = record ?? CheckRecord();
 
-  /// 授权设置，每次判断时现取：用户在对话中途改了办理方式，下一步就按新的。
   final AuthStore store;
 
-  /// 这段对话的核对模型与核对记录。
-  final IntentChecker checker;
+  /// 用户的原话与办成的几步，按先后。
+  final CheckRecord record;
+
+  /// 按模型名（为空是与助手相同）连上核对模型。
+  final CheckModel Function(String? model) connect;
+
+  /// 与助手相同时用的模型名。
+  final String Function() defaultModel;
+
+  /// 用在哪一处，决定核对的标准。
+  final CheckScene scene;
   final DateTime Function() now;
   final AuthLog? log;
 
@@ -506,143 +496,19 @@ class Authorizer {
   /// 再办一次。
   final void Function(String intent)? onExecuted;
 
-  /// 用户在自动任务的待确认卡上按了「办理」：那一步的工具与写给核对的那句。下一步是
-  /// 同一个工具、同一句的，直接放行（每次确认档也一样）；同一个工具、话不一样的，再
-  /// 做成卡片。只管一次，用户再说话就作废。
+  /// 用户在自动任务的待确认卡上按了「办理」：那一步的工具与写成的那句。只管一次，用户再
+  /// 说话就作废。
+  ({String tool, String intent})? get confirmed => _confirmed;
   ({String tool, String intent})? _confirmed;
 
   void confirmOnce({required String tool, required String intent}) => _confirmed = (tool: tool, intent: intent);
 
   void clearConfirmed() => _confirmed = null;
 
-  /// 连续没通过几次就停下这一轮、做成卡片。
-  static const streakLimit = 3;
-
-  /// 一段对话里累计没通过几次就不再核对，之后的一律做成卡片。
-  static const totalLimit = 20;
-
-  int _streak = 0;
-  int _total = 0;
-
-  /// 核对没通过过的那几步（按 [WriteStep.intent] 认）与当时核对记录追加到了第几条：
-  /// 之后用户没再说话、助手原样再要，就交给用户确认；用户又说了话（回答了 ask_user），
-  /// 重新核对。
-  final _denied = <String, int>{};
-
-  Future<void> _tail = Future.value();
-
-  /// 判断一步。按顺序：
-  /// 1. 后果是 read、draft 放行；forbidden 拒绝。
-  /// 2. 全部直接办理：放行（这一步本身要用户看过的除外，做成卡片）。
-  /// 3. 这一步本身要用户看过：做成卡片。
-  /// 4. 命中始终允许：放行。
-  /// 5. 每次确认：做成卡片；可撤销档：reversible 放行，irreversible 做成卡片。
-  /// 6. 自动模式：没通过过的同一步原样再来，做成卡片；累计到上限的，做成卡片；
-  ///    否则核对，通过放行，没通过退回给助手（连续到上限的做成卡片），出错做成卡片。
-  Future<Verdict> decide({required String tool, required Consequence consequence, required WriteStep step}) {
-    final result = _tail.then((_) => _decide(tool, consequence, step));
-    _tail = result.then((_) {}, onError: (Object _) {});
-    return result;
-  }
-
-  Future<Verdict> _decide(String tool, Consequence consequence, WriteStep step) async {
-    switch (consequence) {
-      case Consequence.read || Consequence.draft:
-        return const Allowed();
-      case Consequence.forbidden:
-        return _logged(tool, step, AuthMode.ask, const Refused());
-      case Consequence.reversible || Consequence.irreversible:
-        break;
-    }
-    final settings = await store.read();
-    final mode = settings.mode;
-    if (step.needsUser) return _logged(tool, step, mode, const ToCard(CardReason.needsUser));
-    // 按「办理」确认过的那一步：一字不差的放行，同一个工具却变了的再交给用户。比的是
-    // 代码写的那句，不交给模型判断。
-    if (_confirmed case final confirmed? when confirmed.tool == tool) {
-      _confirmed = null;
-      if (confirmed.intent == step.intent) return _logged(tool, step, mode, const Allowed(confirmed: true));
-      return _logged(tool, step, mode, ToCard(CardReason.changed, detail: confirmed.intent));
-    }
-    if (mode == AuthMode.all) return _logged(tool, step, mode, const Allowed());
-    if (settings.allows(step.scope)) return _logged(tool, step, mode, const Allowed(byRule: true), ruleHit: true);
-    switch (mode) {
-      case AuthMode.ask:
-        return _logged(tool, step, mode, const ToCard(CardReason.mode));
-      case AuthMode.reversible:
-        return _logged(
-          tool,
-          step,
-          mode,
-          consequence == Consequence.reversible ? const Allowed() : const ToCard(CardReason.mode),
-        );
-      case AuthMode.all:
-      case AuthMode.auto:
-        break;
-    }
-    if (_denied[step.intent] == checker.record.added) {
-      return _logged(tool, step, mode, const ToCard(CardReason.repeated));
-    }
-    if (_total >= totalLimit) return _logged(tool, step, mode, const ToCard(CardReason.limit));
-    final outcome = await checker.check(step.intent, model: settings.checkModel);
-    final model = checker.modelName(settings.checkModel);
-    switch (outcome) {
-      case CheckPassed():
-        _streak = 0;
-        return _logged(tool, step, mode, const Allowed(checked: true), model: model);
-      case CheckError(:final error):
-        return _logged(tool, step, mode, ToCard(CardReason.checkFailed, detail: '$error'), model: model);
-      case CheckFailed(:final reason, :final fix):
-        _streak++;
-        _total++;
-        _denied[step.intent] = checker.record.added;
-        if (_streak >= streakLimit || _total >= totalLimit) {
-          _streak = 0;
-          return _logged(tool, step, mode, ToCard(CardReason.limit, detail: reason), model: model, fix: fix);
-        }
-        return _logged(tool, step, mode, Denied(reason: reason, fix: fix), model: model);
-    }
-  }
-
   /// 这一步办成了（直接办理，或用户在卡片上按了）：记进核对记录，之后的核对知道已经
   /// 办过什么。
   void executed(String intent) {
-    checker.record.done(intent);
+    record.done(intent);
     onExecuted?.call(intent);
-  }
-
-  Verdict _logged(
-    String tool,
-    WriteStep step,
-    AuthMode mode,
-    Verdict verdict, {
-    String? model,
-    String? fix,
-    bool ruleHit = false,
-  }) {
-    log?.record(AuthLogEntry(
-      at: now(),
-      tool: tool,
-      intent: step.intent,
-      mode: mode,
-      verdict: switch (verdict) {
-        Allowed() => 'allowed',
-        Denied() => 'denied',
-        ToCard(:final reason) => 'card:${reason.name}',
-        Refused() => 'refused',
-      },
-      model: model,
-      reason: switch (verdict) {
-        Denied(:final reason) => reason,
-        ToCard(:final detail) => detail,
-        _ => null,
-      },
-      fix: switch (verdict) {
-        Denied(:final fix) => fix,
-        _ => fix,
-      },
-      ruleHit: ruleHit,
-    ));
-    return verdict;
   }
 }

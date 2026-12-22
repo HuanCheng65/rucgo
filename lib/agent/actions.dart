@@ -644,7 +644,7 @@ class BookingCancellation extends CardAction {
 enum TaskConfirmState { pending, pressed, declined, expired }
 
 /// 自动任务后台没办成、等用户按的一步。按「办理」等于用户在任务对话里说「办理：这一步」，
-/// 由 Remi 重查后照办（见 `Authorizer.confirmOnce`）；按了就不再能按。
+/// 由 Remi 重查后照办（见 `AuthSession.confirmOnce`）；按了就不再能按。
 class TaskConfirm extends CardAction {
   TaskConfirm({required this.tool, required this.intent, required this.title, required this.lines, this.inTask = true});
 

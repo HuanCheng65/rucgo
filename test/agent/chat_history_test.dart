@@ -21,6 +21,7 @@ import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/state/assistant.dart';
 import 'package:rucgo/state/authorization.dart';
 import 'package:rucgo/state/chat_history.dart';
+import 'package:rucgo/state/chat_log.dart';
 import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/hall_history.dart';
 import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
@@ -124,15 +125,16 @@ void main() {
     });
 
     test('核对记录由记录重建：原话、回答连同提问、办成的几步按先后', () {
-      final record = chatCheckRecord([
+      final log = ChatLog();
+      eventsOf([
         TaskDoneEntry(DateTime(2026, 12, 1, 9, 1), '预约立德 309'),
         _turn(DateTime(2026, 12, 1, 9), '约立德的研讨间', '约哪个时段？'),
         _turn(DateTime(2026, 12, 1, 9, 2), '14:00', '好', asked: '约哪个时段？'),
-      ]);
-      final text = record.record.text;
+      ], replies: const [ReplyTurn(), ReplyTurn()]).forEach(log.add);
+      final text = checkRecordOf(log).text;
       expect(text.indexOf('约立德的研讨间'), lessThan(text.indexOf('预约立德 309')));
       expect(text.indexOf('预约立德 309'), lessThan(text.indexOf('【用户回答')));
-      expect([for (final w in record.words) w.question], [null, '约哪个时段？']);
+      expect([for (final w in log.of(wordsView)) w.question], [null, '约哪个时段？']);
     });
 
     test('重开时新编号跳过旧历史里出现过的（转义过的也算）', () {
@@ -257,6 +259,16 @@ void main() {
       expect(restored.steps.single.retryable, isFalse);
     });
 
+    test('连接断了重发：断之前那半句不留在回答里，也不进记录', () async {
+      container = make(ScriptedModel([
+        [const TextDelta('余额 ¥86.40。'), done],
+      ])..cutAt[0] = const LlmError('cut', code: LlmError.streamCut));
+      await say('余额');
+      expect((container.read(assistantChatProvider).turns.last as ReplyTurn).text, '余额 ¥86.40。');
+      final id = container.read(assistantChatProvider.notifier).conversation!;
+      expect((await store.log(id)).whereType<ChatTurnEntry>().single.answer, '余额 ¥86.40。');
+    });
+
     test('关掉「保存对话记录」：这段对话什么都不记', () async {
       await prefs.setBool(ChatHistoryKeys.save, false);
       container = make(ScriptedModel([
@@ -344,6 +356,17 @@ void main() {
       expect(last.cards.first.outcome, CardOutcome.undone);
       expect(last.cards.last.record, isA<ConfirmRecord>());
       expect((await store.all()).single.result, ChatResult.pending);
+
+      // 只有文字的旧记录再重开，过程后面也有撤销的这一步。
+      List<CardActionKind> acted() => [
+            for (final i in (container.read(assistantChatProvider).turns.last as ReplyTurn).trace)
+              if (i is ActionItem) i.kind,
+          ];
+      final live = acted();
+      expect(live, hasLength(1));
+      notifier.reset();
+      await notifier.openChat('x', l10n: _zh, mainCampus: '中关村');
+      expect(acted(), live);
     });
 
     test('照原样重开的一问：约下的换成能撤销的卡，摆在回答里原来的位置；撤销后重记，再重开过程后面有这一步', () async {
@@ -497,6 +520,21 @@ void main() {
         }
       }
       expect(sent.last.content, endsWith('<user_message>\n再说一遍\n</user_message>'));
+    });
+
+    test('刚问完、还没发出去就换了对话：那一问不进新的这段', () async {
+      container = make(ScriptedModel([
+        [const TextDelta('好。'), done],
+      ]));
+      final notifier = container.read(assistantChatProvider.notifier);
+      notifier.send('旧的一问', features: const {}, mainCampus: '中关村', l10n: _zh);
+      notifier.reset();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(container.read(assistantChatProvider).turns, isEmpty);
+      expect(container.read(assistantChatProvider).history, isEmpty);
+      expect(model.requests, isEmpty);
+      await say('新的一问');
+      expect(model.requests.single.map((m) => m.content).join(), isNot(contains('旧的一问')));
     });
 
     test('删掉开着的那段：换成新对话', () async {

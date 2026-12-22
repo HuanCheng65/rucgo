@@ -23,6 +23,8 @@ import '../capabilities/campus/spaces.dart';
 import '../capabilities/campus/visitors.dart';
 import '../capabilities/device/clipboard.dart';
 import '../capabilities/device/sms.dart';
+import '../capabilities/general/hooks.dart';
+import '../plugins/miniapp_plugin.dart' show MiniAppHookCalls;
 import '../capabilities/general/notify.dart';
 import '../capabilities/general/events.dart';
 import '../capabilities/general/exports.dart';
@@ -46,9 +48,9 @@ import '../agent/tools/mini_app_tools.dart';
 import '../miniapp/user_apps.dart' show allMiniApps;
 import '../miniapp/exports.dart';
 import '../systems/reserve/reserve_repository.dart';
+import 'campus_actions.dart';
 import 'dependencies.dart';
 import 'places.dart';
-import 'reserve.dart' show reserveOrdersProvider, reserveSlotsProvider;
 
 final capabilityRegistryProvider = Provider<CapabilityRegistry>(
   (ref) => appCapabilities(
@@ -83,6 +85,7 @@ CapabilityRegistry appCapabilities({
     ...exportCapabilities(ExportStore(root), MiniAppActions(() => registry)),
     ...eventCapabilities(appEventLog),
     ...pageCapabilities(() => pageOpener),
+    ...hookCapabilities(MiniAppHookCalls.answer),
     ...clockCapabilities(scheduleMiniAppClock),
     ...mediaCapabilities(miniAppMedia, () => mediaPicker),
     ...aiCapabilities(AiService(
@@ -100,9 +103,11 @@ CapabilityRegistry appCapabilities({
       },
     )),
     if (places != null) ...placeCapabilities(places),
-    if (spaces != null) ...spaceCapabilities(
+    if (spaces != null && campus != null) ...spaceCapabilities(
         spaces,
-        changed: () async => campus?.invalidate([reserveOrdersProvider, reserveSlotsProvider]),
+        book: (room, slots) async =>
+            (await campus.read(campusActionsProvider)).bookCommunity(room.id, slots, name: room.name),
+        cancel: (order) async => (await campus.read(campusActionsProvider)).cancelCommunity(order),
       ),
     if (campus != null) ...[
       ...academicCapabilities(campus),

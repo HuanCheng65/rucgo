@@ -71,4 +71,27 @@ void main() {
     final days = [ScheduleDay(day: _tuesday, events: const [])];
     expect(fillFromTimetable(days, null), same(days));
   });
+
+  test('调课日只取到那一天，放假那天不在里面，也照整学期的校历认对', () {
+    // 9月16日（星期二）放假，9月20日（星期六）补星期二的课。
+    final makeup = _event('上星期二的课', DateTime(2025, 9, 20), DateTime(2025, 9, 20, 23, 59),
+        category: CalendarNotes.category);
+    final notes = CalendarNotes({
+      DateTime(2025, 9, 16): ['放假'],
+    });
+    final day = fillFromTimetable([ScheduleDay(day: DateTime(2025, 9, 20), events: [makeup])], _timetable(),
+            termNotes: notes)
+        .single;
+    expect(day.events.map((e) => e.title), ['上星期二的课', '并行计算01班']);
+
+    // 存着的校历说这天放假，新取到的没有了：以新的为准。
+    final stale = CalendarNotes({_tuesday: const ['放假']});
+    expect(
+        fillFromTimetable([ScheduleDay(day: _tuesday, events: const [])], _timetable(), termNotes: stale)
+            .single
+            .events
+            .single
+            .title,
+        '并行计算01班');
+  });
 }

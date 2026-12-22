@@ -1,3 +1,4 @@
+import '../../actions/campus.dart';
 import '../../systems/activities/activity.dart';
 import '../../systems/reserve/reserve.dart';
 import '../../systems/visitor/visitor.dart';
@@ -84,11 +85,11 @@ class BookingCancelTool extends WriteTool {
     final describe = cancellation().describe;
     return WriteStep(
       intent: switch (record) {
-        ActivityRecord(:final name, :final time) => '取消活动「$name」（$time）的报名（取消后名额释放，撤不回）',
-        VisitorRecord(:final visitors, :final days) =>
-          '取消访客 ${visitors.join('、')} ${_days(days)} 的入校预约（同一次提交的几天、几位一起取消，撤不回）',
-        RoomRecord() || CommunityRecord() => '取消 $describe 的预约（取消后该时段释放，撤不回）',
-      },
+        RoomRecord(:final reservation) => cancelRoomStatement(reservation),
+        CommunityRecord(:final order) => cancelCommunityStatement(order),
+        ActivityRecord(:final name, :final time) => leaveActivityStatement(name, time),
+        VisitorRecord(:final visitors, :final days) => cancelVisitorStatement(visitors, days),
+      }.line,
       execute: () async {
         final done = cancellation();
         await done.cancel();

@@ -10,7 +10,8 @@ import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
-import '../../state/dependencies.dart';
+import '../../plugins/points.dart';
+import '../../state/campus_actions.dart';
 import '../../state/reserve.dart';
 import '../../systems/hall/hall.dart';
 import '../../systems/reserve/reserve.dart';
@@ -71,7 +72,7 @@ class ReserveHallPage extends ConsumerWidget {
                     child: _ResourceRow(
                       resource: r,
                       onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                        builder: (_) => ReserveResourcePage(resourceId: r.id, title: r.name),
+                        builder: (_) => AppPages.reserveRoom.of(ReserveResourcePage(resourceId: r.id, title: r.name), data: r.id),
                       )),
                     ),
                   ),
@@ -182,13 +183,9 @@ class _ReserveResourcePageState extends ConsumerState<ReserveResourcePage> {
     if (!confirmed || !mounted) return;
 
     setState(() => _submitting = true);
-    final result = await AsyncValue.guard(() => ref.read(reserveRepositoryProvider).book(detail.id, slots));
+    final result = await AsyncValue.guard(() => ref.read(campusActionsProvider).bookCommunity(detail.id, slots, name: detail.name));
     if (!mounted) return;
     setState(() => _submitting = false);
-    ref
-      ..invalidate(reserveSlotsProvider)
-      ..invalidate(reserveOrdersProvider);
-
     switch (result) {
       case AsyncData(value: ReserveNeedsApplication(:final appointmentId)):
         setState(_picked.clear);
@@ -204,7 +201,7 @@ class _ReserveResourcePageState extends ConsumerState<ReserveResourcePage> {
           pcOnly: false,
         );
         await Navigator.of(context).pushReplacement(MaterialPageRoute<void>(
-          builder: (_) => HallApplyPage(matter: matter, reserveId: appointmentId),
+          builder: (_) => AppPages.hallApply.of(HallApplyPage(matter: matter, reserveId: appointmentId), data: matter.id),
         ));
       case AsyncData(value: ReserveDone()):
         setState(_picked.clear);
@@ -218,6 +215,8 @@ class _ReserveResourcePageState extends ConsumerState<ReserveResourcePage> {
         if (mounted) {
           await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ReserveOrdersPage()));
         }
+      case AsyncError(error: ActionDeclined()):
+        break;
       case AsyncError(error: SessionExpired(:final system)):
         await signIn(context, ref, system);
       case AsyncError(error: final ReserveRejected rejected):
@@ -487,13 +486,12 @@ class ReserveOrdersPage extends ConsumerWidget {
       destructive: true,
     );
     if (!ok || !context.mounted) return;
-    final result = await AsyncValue.guard(() => ref.read(reserveRepositoryProvider).cancel(order));
+    final result = await AsyncValue.guard(() => ref.read(campusActionsProvider).cancelCommunity(order));
     if (!context.mounted) return;
-    ref
-      ..invalidate(reserveOrdersProvider)
-      ..invalidate(reserveSlotsProvider);
     switch (result) {
       case AsyncData():
+        break;
+      case AsyncError(error: ActionDeclined()):
         break;
       case AsyncError(error: SessionExpired(:final system)):
         await signIn(context, ref, system);

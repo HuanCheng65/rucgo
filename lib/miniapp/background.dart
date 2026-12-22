@@ -25,10 +25,12 @@ import '../capabilities/capability.dart';
 import '../capabilities/registry.dart';
 import '../reminders/reminder_plan.dart';
 import '../services.dart';
+import '../state/plugins.dart' show warmHooksProvider;
 import '../state/settings.dart';
 import '../state/capabilities.dart';
 import 'apps.dart';
 import 'engine.dart';
+import 'hosts.dart';
 import 'user_apps.dart';
 
 /// WorkManager 的任务名，安卓那边收到短信时排（packages/rucgo_device 的 SmsReceiver）。
@@ -80,7 +82,8 @@ Future<void> wakeMiniApps({String? caller, String? scope, String? action}) async
     final registry = appCapabilities(
       spaces: () async => (await services()).reserve,
       campus: CampusData(_school(() async =>
-          container = ProviderContainer(retry: (_, _) => null, overrides: (await services()).overrides))),
+          container = ProviderContainer(
+              retry: (_, _) => null, overrides: [...(await services()).overrides, warmHooksProvider.overrideWithValue(false)]))),
       cookies: () async => (await services()).store.jar,
     );
     try {
@@ -88,6 +91,7 @@ Future<void> wakeMiniApps({String? caller, String? scope, String? action}) async
         await runMiniAppWithoutUi(app, registry, action: action);
       }
     } finally {
+      MiniAppHosts.stopAll();
       container?.dispose();
     }
   });
@@ -205,12 +209,12 @@ class MiniAppForeground {
 
   /// 把通知按钮、磁贴按钮交给应用：开着就交给开着的那份，没开着就不出界面跑一遍。
   static Future<void> deliver(MiniAppManifest app, String? action, CapabilityRegistry Function() registry) async {
-    if (deliverToOpenMiniApp(app, action)) return;
+    if (MiniAppHosts.deliver(app.id, action)) return;
     // 上一遍还在跑：跑完再来一遍（新短信可能是在它读完收件箱之后到的）。
     final previous = runningInBackground[app.id];
     final run = () async {
       await previous;
-      if (deliverToOpenMiniApp(app, action)) return;
+      if (MiniAppHosts.deliver(app.id, action)) return;
       await runMiniAppWithoutUi(app, registry(), action: action);
     }();
     runningInBackground[app.id] = run;

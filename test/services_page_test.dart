@@ -190,8 +190,8 @@ void main() {
   }
 
   test('能固定到「今天」的功能都有同名磁贴，标了不能固定的都没有', () {
-    for (final f in features) {
-      final hasTile = tileSpecs.any((s) => s.id == f.id);
+    for (final f in builtinFeatures) {
+      final hasTile = builtinTiles.any((s) => s.id == f.id);
       expect(hasTile, f.pinnable,
           reason: f.pinnable
               ? '「${f.id}」可以固定，却没有磁贴：补一块磁贴，或标 pinnable: false'

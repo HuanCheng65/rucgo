@@ -1189,6 +1189,13 @@ void JS_PrintValue(JSContext *ctx, JSPrintValueWrite *write_func, void *write_op
 JS_BOOL JS_IsPromise(JSContext* ctx, JSValueConst val);
 int JS_IsMap(JSContext *ctx, JSValueConst val);
 
+/* RUCGo: strings by code unit, without going through UTF-8 (bridge.cpp). */
+JSValue JS_NewStringLatin1(JSContext *ctx, const uint8_t *buf, int len);
+JSValue JS_NewStringUTF16(JSContext *ctx, const uint16_t *buf, int len);
+/* Units of a string value: `*pstr` keeps them alive and must be freed. */
+const void *JS_GetStringUnits(JSContext *ctx, JSValueConst val, JSValue *pstr,
+                              int *plen, int *pis_wide);
+
 #undef js_unlikely
 #undef js_force_inline
 
