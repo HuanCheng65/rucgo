@@ -381,7 +381,7 @@ class BuildJob extends ChangeNotifier implements WebGate {
         notifyListeners();
       }
     } on Object catch (e) {
-      error = '$e';
+      error = buildErrorText(e);
     } finally {
       _stop = null;
       confirming?.answer(false);
@@ -727,6 +727,9 @@ class JobsStarter implements AppBuildStarter {
     return (project: project, name: installed!.name);
   }
 }
+
+/// 给用户看的错误文字：自己抛的 [StateError]（如没填 API Key）只取说明，不带「Bad state:」。
+String buildErrorText(Object error) => error is StateError ? error.message : '$error';
 
 final buildJobsProvider = Provider<BuildJobs>((ref) {
   final jobs = BuildJobs(ref.watch(capabilityRegistryProvider), (project, appId) async {
