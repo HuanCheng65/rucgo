@@ -13,8 +13,10 @@ import 'package:flutter_qjs_next/js_eval_result.dart';
 import 'package:flutter_qjs_next/js_module_bundle.dart';
 import 'package:flutter_qjs_next/web/web_apis.dart' show JsWebApis;
 
+import 'bridge.dart';
 import 'ffi.dart';
 
+export 'bridge.dart';
 export 'ffi.dart'
     show
         JSEvalFlag,
@@ -47,6 +49,13 @@ class QuickJsRuntime2 extends JavascriptRuntime {
   Pointer<JSRuntime>? _rt;
   Pointer<JSContext>? _ctx;
   Pointer<JSValue>? _jsonStringifyFn;
+  JsBridge? _bridge;
+
+  /// RUCGo: 插件调用用的数据通道，一个引擎一条，随引擎释放。
+  JsBridge get bridge {
+    _ensureEngine();
+    return _bridge ??= JsBridge(_ctx!);
+  }
 
   /// Stable unique id for channel maps (not [identityHashCode]).
   late String _engineInstanceId = _newEngineInstanceId();
@@ -211,6 +220,8 @@ class QuickJsRuntime2 extends JavascriptRuntime {
   String? _freeContext(Pointer<JSRuntime> rt) {
     final ctx = _ctx;
     if (ctx == null) return null;
+    _bridge?.dispose();
+    _bridge = null;
     final jsonStringifyFn = _jsonStringifyFn;
     _jsonStringifyFn = null;
     if (jsonStringifyFn != null) {

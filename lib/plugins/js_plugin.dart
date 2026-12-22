@@ -10,7 +10,11 @@
 ///   时限放宽到 2 秒。所以一个慢插件最多让界面多卡一次。
 /// - 内存：每个插件的 QuickJS 有内存上限，超了就是普通的出错，连续出错 3 次由内核停用。
 ///
-/// 记住结果：`after` / `before` 的处理函数当作纯函数。JS 那边用 Proxy 记下这次读了参数的
+/// 传数据：参数和结果写成一段连续内存拷进引擎，处理函数读到哪个字段才造哪个值；没动过的
+/// 对象交回来还是 Dart 这边原来那个（见 flutter_qjs_next 的 bridge.dart）。所以交回来的
+/// 东西只读，不能就地改。
+///
+/// 记住结果：`after` / `before` 的处理函数当作纯函数。引擎顺带记下这次读了参数的
 /// 哪些字段、有没有读里面一层的结果；下次这些值都没变，就直接用上次的结果，不调 JS。
 /// 读了当前时间（Date）或随机数的那次不记。插件自己的全局变量不算依赖：处理函数里不该
 /// 靠它（和 React 组件一样）。
@@ -105,7 +109,7 @@ class JsCodec<A, R> {
 }
 
 /// 一次调用的结果，带上这次读过什么（[deps] 为空表示不能记）。
-typedef _Out = ({Object? value, Map<String, dynamic>? deps});
+typedef _Out = ({Object? value, JsReads? deps});
 
 const _miss = Object();
 
@@ -136,11 +140,8 @@ class _Memo {
 
   void store(Object? args, Object? result, _Out out) {
     final d = out.deps;
-    if (d == null || d['pure'] != true) return;
-    _entries.insert(
-      0,
-      _Entry(args, result, (d['args'] as List<dynamic>?)?.cast<String>(), d['result'] == true, out.value),
-    );
+    if (d == null || !d.pure) return;
+    _entries.insert(0, _Entry(args, result, d.args, d.result, out.value));
     if (_entries.length > capacity) _entries.removeLast();
   }
 }
@@ -339,7 +340,6 @@ class JsPlugin extends Plugin {
         env: env,
         sliceLimit: sliceLimit,
         loadLimit: loadLimit,
-        intern: false,
         name: id,
       );
       regs = rt.registrations;
@@ -516,7 +516,7 @@ class JsHost {
     Object? result,
     Future<Object?> Function(Object?)? next,
   ) => _use(() async {
-    final r = await _send(('call', key, handle, kind, args, result), next) as (Object?, Map<String, dynamic>?);
+    final r = await _send(('call', key, handle, kind, args, result), next) as (Object?, JsReads?);
     return (value: r.$1, deps: r.$2);
   });
 
@@ -540,17 +540,16 @@ class JsHost {
   }
 }
 
-/// JS 里的 SDK：登记、调用、next；after / before 的参数包一层 Proxy 记下读了哪些字段；
-/// 长字符串按编号收发（只在后台用）；要发给 Dart 的消息攒在 outbox。
+/// JS 里的 SDK：登记、调用、next。`__post`、`__markImpure` 是引擎给的（cxx/bridge.cpp）。
 const _prelude = r'''
-var __handles = [], __regs = [], __outbox = [], __pending = {}, __S = {}, __I = new Map(), __interning = false, __impure = 0;
+var __handles = [], __regs = [], __pending = {};
 (function () {
-  var now = Date.now, rnd = Math.random, D = Date;
-  D.now = function () { __impure++; return now(); };
-  Math.random = function () { __impure++; return rnd(); };
+  var impure = __markImpure, now = Date.now, rnd = Math.random, D = Date;
+  D.now = function () { impure(); return now(); };
+  Math.random = function () { impure(); return rnd(); };
   Date = new Proxy(D, {
-    construct: function (t, a, nt) { if (a.length === 0) __impure++; return Reflect.construct(t, a, nt); },
-    apply: function (t, self, a) { __impure++; return Reflect.apply(t, self, a); },
+    construct: function (t, a, nt) { if (a.length === 0) impure(); return Reflect.construct(t, a, nt); },
+    apply: function (t, self, a) { impure(); return Reflect.apply(t, self, a); },
   });
 })();
 function __reg(kind, name, fn) { __handles.push(fn); __regs.push({ kind: kind, name: name }); }
@@ -578,86 +577,32 @@ function h(type, props) {
   return n;
 }
 function __registrations() { return JSON.stringify(__regs); }
-function __rev(k, v) {
-  if (v !== null && typeof v === 'object' && typeof v.$s === 'number') {
-    if (typeof v.v === 'string') { __S[v.$s] = v.v; __I.set(v.v, v.$s); return v.v; }
-    return __S[v.$s];
-  }
-  return v;
-}
-function __rep(k, v) {
-  if (typeof v === 'string' && v.length >= 200) { var id = __I.get(v); if (id !== undefined) return { $s: id }; }
-  return v;
-}
-function __parse(s) { return s == null ? null : __interning ? JSON.parse(s, __rev) : JSON.parse(s); }
-function __forget() { __S = {}; __I = new Map(); }
-function __str(o) { return __interning ? JSON.stringify(o, __rep) : JSON.stringify(o); }
-function __drain() { var o = __outbox; __outbox = []; return __str(o); }
-function __isObj(v) { return v !== null && typeof v === 'object'; }
-function __watch(v, live, mark) {
-  if (!__isObj(v)) return v;
-  return new Proxy(v, {
-    get: function (t, k, r) { if (live.on) mark(k); return Reflect.get(t, k, r); },
-    has: function (t, k) { if (live.on) mark(k); return Reflect.has(t, k); },
-    ownKeys: function (t) { if (live.on) mark('*'); return Reflect.ownKeys(t); },
-    getOwnPropertyDescriptor: function (t, k) { if (live.on) mark(k); return Reflect.getOwnPropertyDescriptor(t, k); },
+// kind 见 JsHookKind。同步的结果交回 [结果]；异步的交回 true，完成后 __post。
+function __run(call, handle, kind, args, result) {
+  var h = __handles[handle], v;
+  if (kind === 1) v = h(result, args);
+  else if (kind === 2) v = h(args);
+  else if (kind === 3) v = h(args, Original);
+  else v = h(args, function (a) {
+    return new Promise(function (resolve, reject) {
+      __pending[call] = { resolve: resolve, reject: reject };
+      __post(3, call, a === undefined ? args : a);
+    });
   });
+  if (v === null || (typeof v !== 'object' && typeof v !== 'function') || typeof v.then !== 'function') return [v];
+  Promise.resolve(v).then(function (x) { __post(1, call, x); }, function (e) { __post(2, call, e); });
+  return true;
 }
-function __call(call, handle, kind, argsJson, resultJson) {
-  var raw = __parse(argsJson), h = __handles[handle], keys = {}, res = { read: false }, live = { on: true }, c0 = __impure;
-  var run;
-  if (kind === 'intercept') {
-    run = function () {
-      return h(raw, function (a) {
-        return new Promise(function (resolve, reject) {
-          __pending[call] = { resolve: resolve, reject: reject };
-          __outbox.push({ t: 'next', call: call, args: a === undefined ? raw : a });
-        });
-      });
-    };
-  } else {
-    var args = __watch(raw, live, function (k) { if (typeof k === 'string') keys[k] = 1; else keys['*'] = 1; });
-    if (kind === 'after') {
-      var r = __parse(resultJson);
-      if (!__isObj(r)) res.read = true;
-      var result = __watch(r, live, function () { res.read = true; });
-      run = function () { return h(result, args); };
-    } else if (kind === 'wrap') run = function () { return h(args, Original); };
-    else run = function () { return h(args); };
-  }
-  function deps() {
-    live.on = false;
-    if (kind === 'intercept') return null;
-    return { args: __isObj(raw) && !keys['*'] ? Object.keys(keys) : null, result: res.read, pure: __impure === c0 };
-  }
-  function fail(e) { live.on = false; return { t: 'done', call: call, ok: false, value: String(e && e.stack || e) }; }
-  var v;
-  try { v = run(); } catch (e) { return __str(fail(e)); }
-  live.on = false;
-  var thenable = v !== null && (typeof v === 'object' || typeof v === 'function') && typeof v.then === 'function';
-  if (!thenable) return __str({ t: 'done', call: call, ok: true, value: v === undefined ? null : v, deps: deps() });
-  // 异步的处理函数：等它完成，结果放进 outbox。
-  live.on = true;
-  Promise.resolve(v).then(
-    function (x) { var d = deps(); __outbox.push({ t: 'done', call: call, ok: true, value: x === undefined ? null : x, deps: d }); },
-    function (e) { __outbox.push(fail(e)); });
-  return '';
-}
-function __next(call, ok, json) {
+function __next(call, ok, value) {
   var p = __pending[call]; delete __pending[call];
-  if (ok) p.resolve(__parse(json)); else p.reject(new Error(json));
+  if (!p) return;
+  if (ok) p.resolve(value); else p.reject(new Error(value));
 }
 ''';
 
 /// 一个插件的引擎。主 isolate（快路径，有 [sliceLimit]）和后台 isolate 共用。
 class _Rt {
-  _Rt._(this.js, {required this.sliceLimit, required this.intern, required this.name}) {
-    JSInvokable fn(String n) => js.evaluate(n).rawResult as JSInvokable;
-    _callFn = fn('__call');
-    _nextFn = fn('__next');
-    _drainFn = fn('__drain');
-    if (intern) js.evaluate('__interning = true');
-  }
+  _Rt._(this.js, {required this.sliceLimit, required this.name}) : _bridge = js.bridge..bind();
 
   static _Rt load(
     Uint8List prelude,
@@ -667,7 +612,6 @@ class _Rt {
     JsEnv env = const JsEnv(),
     Duration? sliceLimit,
     Duration? loadLimit,
-    required bool intern,
     required String name,
   }) {
     // 载入（顶层代码）可以比每段宽：迷你应用的包比插件大得多。载完再收紧到 [timeoutMs]。
@@ -679,6 +623,7 @@ class _Rt {
       webApis: env.webApis,
     );
     env.install?.call(js);
+    js.bridge; // 入口代码要用它装进来的 __post、__markImpure
     final sw = Stopwatch()..start();
     for (final b in [prelude, code]) {
       final r = js.evaluateBytecode(b);
@@ -694,16 +639,13 @@ class _Rt {
       throw JsOverrun(name);
     }
     if (loadMs != timeoutMs) js.setTimeout(timeoutMs);
-    return _Rt._(js, sliceLimit: sliceLimit, intern: intern, name: name);
+    return _Rt._(js, sliceLimit: sliceLimit, name: name);
   }
 
   final QuickJsRuntime2 js;
   final Duration? sliceLimit;
-  final bool intern;
   final String name;
-  late final JSInvokable _callFn;
-  late final JSInvokable _nextFn;
-  late final JSInvokable _drainFn;
+  final JsBridge _bridge;
 
   String get registrations => js.evaluate('__registrations()').stringResult;
 
@@ -713,81 +655,55 @@ class _Rt {
   final _done = <int, Completer<_Out>>{};
   final _nexts = <int, Future<Object?> Function(Object? args)>{};
 
-  // 长字符串表（只在后台用：跨 isolate 时省得每次整段传）。
-  final _known = <String, int>{};
-  final _byId = <int, String>{};
-  var _nextString = 0;
+  static const _kinds = {
+    'intercept': JsHookKind.intercept,
+    'after': JsHookKind.after,
+    'before': JsHookKind.before,
+    'wrap': JsHookKind.wrap,
+  };
 
-  String _encode(Object? value) {
-    if (!intern) return jsonEncode(value);
-    if (_known.length > 2000) {
-      _known.clear();
-      _byId.clear();
-      js.evaluate('__forget()');
-    }
-    Object? walk(Object? v) => switch (v) {
-      final String s when s.length >= 200 =>
-        _known.containsKey(s)
-            ? {r'$s': _known[s]}
-            : () {
-                final id = _nextString++;
-                _known[s] = id;
-                _byId[id] = s;
-                return {r'$s': id, 'v': s};
-              }(),
-      final Map<dynamic, dynamic> m => {for (final e in m.entries) e.key as String: walk(e.value)},
-      final List<dynamic> l => [for (final x in l) walk(x)],
-      _ => v,
-    };
-    return jsonEncode(walk(value));
-  }
-
-  Object? _decode(Object? v) {
-    if (!intern) return v;
-    return switch (v) {
-      final Map<dynamic, dynamic> m when m.length == 1 && m[r'$s'] is int => _byId[m[r'$s']],
-      final Map<dynamic, dynamic> m => {for (final e in m.entries) e.key as String: _decode(e.value)},
-      final List<dynamic> l => [for (final x in l) _decode(x)],
-      _ => v,
-    };
-  }
-
-  /// 处理函数是同步的就直接给结果（不排任务、不走 outbox）；异步的给 Future。
+  /// 处理函数是同步的就直接给结果；异步的给 Future。
   /// 本线程跑超时抛 [JsOverrun]（同步）。
   FutureOr<_Out> call(int handle, String kind, Object? args, Object? result, Future<Object?> Function(Object?)? next) {
     if (_broken) throw JsOverrun(name);
     final id = _nextCall++;
-    final a = _encode(args);
-    final r = kind == 'after' ? _encode(result) : null;
     final c = _done[id] = Completer<_Out>();
     c.future.ignore(); // 同步给出结果或抛错时没人等它
     if (next != null) _nexts[id] = next;
-    final ret = _slice(() => _callFn.invoke([id, handle, kind, a, r]) as String, drainIf: (r) => r.isEmpty);
-    if (ret == null) {
+    String? error;
+    final reply = _slice(() {
+      try {
+        return _bridge.call(id, handle, _kinds[kind]!, args, hasResult: kind == 'after', result: result);
+      } on JsBridgeException catch (e) {
+        if (e.message.contains('interrupted')) rethrow;
+        // 处理函数自己抛的错，只算这一次的，别的还没完成的调用照常。
+        error = e.message;
+        return (done: true, value: null, reads: null);
+      }
+    });
+    if (reply == null) {
       if (_broken) throw JsOverrun(name);
       return c.future;
     }
-    if (ret.isNotEmpty) {
+    if (reply.done) {
       _done.remove(id);
       _nexts.remove(id);
-      final m = jsonDecode(ret) as Map<String, dynamic>;
-      if (m['ok'] != true) throw StateError('${m['value']}');
-      return (value: _decode(m['value']), deps: m['deps'] as Map<String, dynamic>?);
+      if (error case final e?) throw StateError(e);
+      return (value: reply.value, deps: reply.reads);
     }
     return c.future;
   }
 
-  /// 跑一段同步执行：[body]、跑完 Promise 任务、有任务跑过就把 outbox 分发出去。
+  /// 跑一段同步执行：[body]、跑完 Promise 任务、再把异步的消息分发出去。
   /// 超过时限就整个引擎作废（[_broken]），返回 null。
-  T? _slice<T>(T Function() body, {bool Function(T ret)? drainIf}) {
+  T? _slice<T>(T Function() body) {
     if (_broken) return null;
     final sw = Stopwatch()..start();
     Object? error;
     T? ret;
-    var ran = 0;
     try {
       ret = body();
-      ran = js.executePendingJobs();
+      js.executePendingJobs();
     } on Object catch (e) {
       error = e;
     }
@@ -807,31 +723,27 @@ class _Rt {
       _failAll(error);
       return null;
     }
-    if (ran > 0 || drainIf == null || drainIf(ret as T)) _dispatch();
+    _dispatch();
     return ret;
   }
 
   void _dispatch() {
-    final out = _drainFn.invoke(const []) as String;
-    if (out == '[]') return;
-    for (final m in (jsonDecode(out) as List<dynamic>).cast<Map<String, dynamic>>()) {
-      final id = m['call'] as int;
-      switch (m['t']) {
-        case 'next':
+    for (var m = _bridge.poll(); m != null; m = _bridge.poll()) {
+      final id = m.call;
+      switch (m) {
+        case JsBridgeNext(:final args):
           final next = _nexts[id];
           if (next == null) continue;
-          next(_decode(m['args'])).then(
-            (v) => _slice(() => _nextFn.invoke([id, true, _encode(v)])),
-            onError: (Object e) => _slice(() => _nextFn.invoke([id, false, '$e'])),
+          next(args).then(
+            (v) => _slice(() => _bridge.next(id, true, v)),
+            onError: (Object e) => _slice(() => _bridge.next(id, false, '$e')),
           );
-        case 'done':
+        case JsBridgeDone(:final value, :final reads):
           _nexts.remove(id);
-          final c = _done.remove(id);
-          if (m['ok'] == true) {
-            c?.complete((value: _decode(m['value']), deps: m['deps'] as Map<String, dynamic>?));
-          } else {
-            c?.completeError(StateError('${m['value']}'));
-          }
+          _done.remove(id)?.complete((value: value, deps: reads));
+        case JsBridgeFailed(:final error):
+          _nexts.remove(id);
+          _done.remove(id)?.completeError(StateError(error));
       }
     }
   }
@@ -847,9 +759,6 @@ class _Rt {
 
   void dispose() {
     _failAll(StateError('$name 已停用'));
-    for (final f in [_callFn, _nextFn, _drainFn]) {
-      f.destroy();
-    }
     js.dispose();
   }
 }
@@ -868,7 +777,7 @@ void _work((SendPort, Uint8List) init) {
         try {
           rts.remove(key)?.dispose();
           // 后台时限 2 秒（服务的默认时限）；卡住时 QuickJS 自己中断，isolate 不用杀。
-          final rt = rts[key] = _Rt.load(prelude, code, env: env, timeoutMs: 2000, intern: true, name: 'plugin$key');
+          final rt = rts[key] = _Rt.load(prelude, code, env: env, timeoutMs: 2000, name: 'plugin$key');
           reply.send(('reply', id, rt.registrations));
         } on Object catch (e) {
           reply.send(('error', id, '$e'));

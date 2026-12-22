@@ -61444,6 +61444,36 @@ int JS_AddIntrinsicWeakRef(JSContext *ctx)
     return 0;
 }
 
+JSValue JS_NewStringLatin1(JSContext *ctx, const uint8_t *buf, int len)
+{
+    return js_new_string8_len(ctx, (const char *)buf, len);
+}
+
+JSValue JS_NewStringUTF16(JSContext *ctx, const uint16_t *buf, int len)
+{
+    if (len <= 0)
+        return js_new_string8_len(ctx, "", 0);
+    return js_new_string16_len(ctx, buf, len);
+}
+
+const void *JS_GetStringUnits(JSContext *ctx, JSValueConst val, JSValue *pstr,
+                              int *plen, int *pis_wide)
+{
+    JSString *p;
+    JSValue s = JS_DupValue(ctx, val);
+
+    if (JS_VALUE_GET_TAG(s) == JS_TAG_STRING_ROPE) {
+        s = js_linearize_string_rope(ctx, s);
+        if (JS_IsException(s))
+            return NULL;
+    }
+    p = JS_VALUE_GET_STRING(s);
+    *pstr = s;
+    *plen = p->len;
+    *pis_wide = p->is_wide_char;
+    return p->is_wide_char ? (const void *)p->u.str16 : (const void *)p->u.str8;
+}
+
 BOOL JS_IsPromise(JSContext* ctx, JSValueConst val)
 {
     JSObject *p;

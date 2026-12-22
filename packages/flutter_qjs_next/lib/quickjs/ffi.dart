@@ -128,6 +128,9 @@ abstract base class JSPropertyEnum extends Opaque {}
 
 final DynamicLibrary _qjsLib = _openQuickJsLibrary();
 
+/// 给 bridge.dart 用。
+DynamicLibrary get qjsLibrary => _qjsLib;
+
 /// Exports that only exist in native builds matching this Dart code. Flutter
 /// tests load a prebuilt plugin and never rebuild it, so a stale library would
 /// otherwise only surface as a masked `JSError` deep inside value conversion.
@@ -141,6 +144,7 @@ const List<String> _requiredNativeSymbols = [
   'jsReadModuleBytecode',
   'jsTrimNativeHeap',
   'jsNativeHeapUsage',
+  'jsBridgeCall',
 ];
 
 DynamicLibrary _checkNativeAbi(DynamicLibrary library, String origin) {
