@@ -242,6 +242,15 @@ class RucHttp {
         return _postFormOnce(url, fields, headers);
       });
 
+  /// 发一次表单，不跟随跳转、不套用任何系统的判据，把跳去的地址（没跳就是 [url]）与响应
+  /// 交出来。账号自成一套的系统（OBE）用它登录，登没登录由那边自己判断。
+  Future<(Uri, Response<dynamic>)> submitForm(
+    Uri url,
+    Map<String, String> fields, {
+    Map<String, String> headers = const {},
+  }) =>
+      _postFormOnce(url, fields, headers);
+
   /// 多部分表单 POST（上传文件）。会话与跳转的处理与 [postForm] 相同。
   ///
   /// 请求体由 [body] 现造：dio 的 [FormData] 发过一次就不能再发，而跳转之后要
