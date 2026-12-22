@@ -340,9 +340,9 @@ void main() {
       final ref = context.refs.put('sp', 'room', RoomLink(_room(), _day));
       Future<String> fail(String from, String to) async =>
           (await _run(const SpaceBookTool(), context, {'space': ref, 'date': '2026-12-01', 'from': from, 'to': to, 'purpose': '学习讨论'})).failure!;
-      expect(await fail('14:00', '15:00'), contains('不是空着的'));
+      expect(await fail('14:00', '15:00'), contains('不可预约'));
       expect(await fail('16:10', '17:00'), contains('对齐'));
-      expect(await fail('09:00', '17:00'), contains('30-240 分钟'));
+      expect(await fail('09:00', '17:00'), contains('30–240 分钟'));
     });
 
     test('成长空间：按整段时段约，约完认出新的那一单', () async {

@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderException, ProviderListenable, ProviderOrFamily;
 
+import '../../actions/campus.dart';
 import '../../net/http_client.dart';
 import '../../state/campus_actions.dart';
 import '../../systems/activities/activity.dart' show CampusRefusal;
@@ -105,6 +106,12 @@ Future<T> school<T>(Future<T> Function() run) async {
     throw CapabilityError(CapabilityError.schoolError, e.message ?? '无法连接学校系统');
   } on FormatException catch (e) {
     throw CapabilityError(CapabilityError.schoolError, '学校系统返回的内容无法识别：${e.message}');
+  } on ActionRefused catch (e) {
+    throw CapabilityError(switch (e.kind) {
+      RefusalKind.arguments => CapabilityError.invalid,
+      RefusalKind.state => CapabilityError.schoolError,
+      RefusalKind.elsewhere => CapabilityError.notAvailable,
+    }, '$e');
   } on ActionStopped catch (e) {
     throw CapabilityError(CapabilityError.declined, '$e');
   } on ActionDeclined catch (e) {
@@ -197,12 +204,3 @@ Duration timeArg(Map<String, Object?> a, String key) {
 
 /// 确认卡上的日子：12月23日 周三。
 String dayText(DateTime d) => '${d.month}月${d.day}日 ${const ['周一', '周二', '周三', '周四', '周五', '周六', '周日'][d.weekday - 1]}';
-
-/// 手机号、证件号只露末四位。
-String tail(String value) => value.length <= 4 ? value : '尾号 ${value.substring(value.length - 4)}';
-
-/// 确认卡上的一行，长文字截断。
-String clip(String text, [int max = 200]) {
-  final t = text.trim();
-  return t.length <= max ? t : '${t.substring(0, max)}…';
-}

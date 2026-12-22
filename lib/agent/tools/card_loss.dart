@@ -1,3 +1,5 @@
+import '../../actions/campus.dart';
+import '../../actions/statement.dart';
 import '../actions.dart';
 import '../authorization.dart';
 import '../results.dart';
@@ -49,17 +51,20 @@ class CardLossTool extends WriteTool {
     final data = context.data;
     // 每次现取：卡的状态可能刚在别处改过。
     final holder = await data.cardHolder();
-    if (holder.lost != unloss) {
+    try {
+      checkCardLoss(holder, cancel: unloss);
+    } on ActionRefused catch (e) {
       return NoAction(ToolOutput(data: {
         'done': false,
         'status': holder.status,
-        'note': unloss ? '这张卡现在没有挂失，不用解挂。' : '这张卡已经挂失了，不用再挂失。',
+        'note': '${e.message}，不用再办。',
       }));
     }
-    final tail = holder.serial.length > 4 ? holder.serial.substring(holder.serial.length - 4) : holder.serial;
+    final tail = tailOf(holder.serial);
     final kind = unloss ? ActionKind.cardUnloss : ActionKind.cardLoss;
-    final lines = ['学工号尾号 $tail', '现在的状态：${holder.status}'];
-    final describe = unloss ? '解挂校园卡（学工号尾号 $tail）' : '挂失校园卡（学工号尾号 $tail）';
+    final lines = ['学工号$tail', '现在的状态：${holder.status}'];
+    final statement = cardLossStatement(holder, cancel: unloss);
+    final describe = statement.what;
     final id = context.refs.name('cd', action);
 
     Future<ToolOutput> run() async {
@@ -71,7 +76,7 @@ class CardLossTool extends WriteTool {
       final result = ActionResult(
         kind: kind,
         title: holder.name,
-        lines: ['学工号尾号 $tail'],
+        lines: ['学工号$tail'],
         describe: describe,
         undo: () async {
           // 撤回时现取一次：用户可能已在卡片页改过。
@@ -96,9 +101,7 @@ class CardLossTool extends WriteTool {
     }
 
     return WriteStep(
-      intent: unloss
-          ? '解挂校园卡（学工号尾号 $tail，现在是挂失状态）：解挂后这张卡恢复消费，可以再挂失'
-          : '挂失校园卡（学工号尾号 $tail）：挂失后这张卡暂时不能消费，可以再解挂',
+      intent: statement.line,
       execute: run,
       card: (confirm) {
         final pending = PendingAction(kind: kind, title: holder.name, lines: lines, confirm: confirm, describe: describe, run: run);

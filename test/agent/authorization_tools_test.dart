@@ -141,7 +141,7 @@ void main() {
     expect(calls, ['book B301 14-16']);
     expect(
       model.requests.single.last.content,
-      contains('<待核对>\n预约 图书馆 · B301，2026-12-01（周二）14:00-16:00，共 2 人，参与人 2023000001，用途：小组作业\n</待核对>'),
+      contains('<待核对>\n预约 图书馆 · B301，2026-12-01（周二）14:00-16:00，共 2 人，参与人 同学（2023000001），用途：小组作业\n</待核对>'),
     );
     expect(model.requests.single.last.content, isNot(contains('sp_')));
   });

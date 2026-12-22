@@ -1,3 +1,4 @@
+import '../../actions/campus.dart';
 import '../../systems/booking/booking.dart';
 import '../../systems/hall/hall.dart';
 import '../../systems/reserve/reserve.dart';
@@ -125,14 +126,15 @@ class SpaceBookTool extends WriteTool {
         'note': '参数不全，没有下单。问清楚用户后带上这些再调用。',
       }));
 
-  /// 这一段写成给核对模型看的一句话。
-  static String _intent(String place, DateTime date, Duration from, Duration to, {int? people, List<String> participants = const [], String? purpose, Map<String, String> extras = const {}}) => [
-        '预约 $place，${ymd(date)}（${weekdayName(date)}）${clockOf(from)}-${clockOf(to)}',
-        if (people != null) '共 $people 人',
-        participants.isEmpty ? (people == null ? null : '除本人外没有参与人') : '参与人 ${participants.join('、')}',
-        if (purpose != null) '用途：$purpose',
-        for (final MapEntry(:key, :value) in extras.entries) '$key：$value',
-      ].whereType<String>().join('，');
+  /// 要在预约页里约的，告诉模型怎么放那一页。
+  static void _onPage(void Function() check) {
+    try {
+      check();
+    } on ActionRefused catch (e) {
+      if (e.kind != RefusalKind.elsewhere) rethrow;
+      throw ToolUnavailable('${e.message}，助手约不了。请在回答里用 <open refs="sp_…"/> 放它的预约页。');
+    }
+  }
 
   /// 待确认卡片：用户按「预约」才执行 [book]。
   static ToolOutput _pending(
@@ -181,13 +183,10 @@ class SpaceBookTool extends WriteTool {
     if (people < policy.minUsers) {
       missing.add('participants：本空间需 ${policy.minUsers} 人及以上，还要 ${policy.minUsers - people} 位参与人的学号或工号');
     }
-    if (people > policy.maxUsers) throw ToolArgumentError('本空间最多 ${policy.maxUsers} 人，给了 $people 人（含本人）');
+    if (people > policy.maxUsers) checkRoomPeople(room, people);
 
     final form = await data.roomForm(room);
-    final unsupported = [for (final f in form.extraFields) if (f.kind == ExtraFieldKind.unsupported) f.label];
-    if (unsupported.isNotEmpty) {
-      throw ToolUnavailable('本空间需填写附加信息（${unsupported.join('、')}），要在预约页里填。请在回答里用 <open refs="sp_…"/> 放它的预约页。');
-    }
+    _onPage(() => checkRoomForm(form.extraFields));
     final given = <String, String>{
       for (final e in (args.raw['extras'] as Map? ?? const {}).entries) '${e.key}'.trim(): '${e.value}'.trim(),
     };
@@ -211,29 +210,22 @@ class SpaceBookTool extends WriteTool {
     if (useType == null) missing.add('purpose：用途，可选 $options');
     if (missing.isNotEmpty) return _missing(missing);
 
-    final length = to! - from!;
-    final a = room.availability;
-    if ((from - a.opensAt).inMinutes % a.slice.inMinutes != 0 || (to - a.opensAt).inMinutes % a.slice.inMinutes != 0) {
-      throw ToolArgumentError('起止要对齐到 ${a.slice.inMinutes} 分钟一格，从 ${clockOf(a.opensAt)} 起算');
-    }
-    if (length < policy.minDuration || length > policy.maxDuration) {
-      throw ToolArgumentError('本空间一次可约 ${policy.minDuration.inMinutes}-${policy.maxDuration.inMinutes} 分钟');
-    }
-    if (from < a.opensAt || to > a.closesAt || !a.isFree(from, to)) {
-      throw ToolArgumentError('${clockOf(from)}-${clockOf(to)} 不是空着的，请先用 space_search 查空闲时段');
-    }
+    checkRoomTime(room, from!, to!);
 
     final participants = [for (final n in numbers) await data.bookingUser(room.site, n.trim())];
-    final place = '${room.type.venue.name} · ${room.name}';
-    final slot = BookedSlot(place: place, date: date, from: from, to: to, people: people);
+    final slot = BookedSlot(place: placeOf(room), date: date, from: from, to: to, people: people);
     final given0 = [for (final f in form.extraFields) if (extras[f.field] case final String v) (f.label, v)];
     Future<ToolOutput> book() => _bookRoom(context, room, form, date, from, to, people, useType!, participants, extras);
     return WriteStep(
-      intent: _intent(place, date, from, to,
-          people: people,
-          participants: [for (final n in numbers) n.trim()],
-          purpose: useType!.name,
-          extras: {for (final (label, v) in given0) label: v}),
+      intent: bookRoomStatement(
+        room,
+        date: date,
+        from: from,
+        to: to,
+        purpose: useType!.name,
+        participants: participants,
+        extras: given0,
+      ).line,
       scope: AllowScope(
         tool: name,
         key: 'room:${room.type.venue.site.system.id.name}:${room.type.venue.id}:${room.type.id}',
@@ -283,7 +275,7 @@ class SpaceBookTool extends WriteTool {
           for (final r in await data.reservations())
             if (!before.contains(r.id) && r.date == date && r.from == from && r.to == to) r,
         ]);
-    final slot = BookedSlot(place: '${room.type.venue.name} · ${room.name}', date: date, from: from, to: to, people: people);
+    final slot = BookedSlot(place: placeOf(room), date: date, from: from, to: to, people: people);
     final record = added?.length == 1 ? RoomRecord(added!.single) : null;
     final booking = SpaceBooking(
       slot: slot,
@@ -354,12 +346,13 @@ class SpaceBookTool extends WriteTool {
       final room = link.room;
       // 参与人是按原来那处的站点认的，只在同一站点里换。
       if (link.date != date || room.type.site != booked.type.site || room.id == booked.id) continue;
-      final a = room.availability;
+      try {
+        checkRoomTime(room, from, to);
+        checkRoomPeople(room, people);
+      } on ActionRefused {
+        continue;
+      }
       final p = room.policy;
-      final slice = a.slice.inMinutes > 0 ? a.slice.inMinutes : 30;
-      if (from < a.opensAt || to > a.closesAt || !a.isFree(from, to)) continue;
-      if ((from - a.opensAt).inMinutes % slice != 0 || (to - a.opensAt).inMinutes % slice != 0) continue;
-      if (people < p.minUsers || people > p.maxUsers || to - from < p.minDuration || to - from > p.maxDuration) continue;
       final ({List<UseType> useTypes, List<ExtraField> extraFields}) form;
       try {
         form = await data.roomForm(room);
@@ -369,7 +362,7 @@ class SpaceBookTool extends WriteTool {
       if (form.extraFields.any((f) => f.required || f.kind == ExtraFieldKind.unsupported)) continue;
       final use = form.useTypes.where((u) => u.name == useType.name).firstOrNull;
       if (use == null) continue;
-      final place = '${room.type.venue.name} · ${room.name}';
+      final place = placeOf(room);
       out.add((
         sp,
         SpaceItem(
@@ -437,10 +430,7 @@ class SpaceBookTool extends WriteTool {
   ) async {
     final data = context.data;
     final detail = await data.communityDetail(link.resourceId);
-    if (detail.webOnlyReasons.isNotEmpty) {
-      throw ToolUnavailable('${link.name} 预约时要另填${detail.webOnlyReasons.join('、')}，'
-          '助手约不了。请在回答里用 <open refs="sp_…"/> 放它的预约页。');
-    }
+    _onPage(() => checkCommunityRoom(detail));
     if (missing.isNotEmpty) return _missing(missing);
     // 约好后还要填申请表的（研讨室那几张「一站式学生社区空间预约申请表」）：先看表助手
     // 填不填得了，填不了就不去占时段；填得了的，约下以后接着代填，见 [_application]。
@@ -475,20 +465,13 @@ class SpaceBookTool extends WriteTool {
       throw ToolArgumentError('${link.name} 按整段时段约，${clockOf(from!)}-${clockOf(to!)} 对不上这一天的时段：'
           '${[for (final s in slots) s.label].join('、')}');
     }
-    final closed = [for (final s in picked) if (!s.bookable) s.label];
-    if (closed.isNotEmpty) throw ToolArgumentError('${closed.join('、')} 不能约，请先用 space_search 查空闲时段');
-    if (detail.slotLimit case final int limit when picked.length > limit) {
-      throw ToolArgumentError('${link.name} 一次最多约 $limit 个时段');
-    }
+    checkCommunitySlots(detail, picked);
 
     final slot = BookedSlot(place: link.name, date: date, from: from!, to: to!);
     final rule = {'category': ?link.category, 'approval': SpaceSearchTool.approvalText(approvalOf(detail, link.category))};
     Future<ToolOutput> book() => _bookCommunity(context, link, date, from, to, picked, application, rule);
     return WriteStep(
-      intent: [
-        _intent(link.name, date, from, to),
-        if (application != null) '约下后还要填写并提交「${application.name}」才算约成（填写与提交另行核对）',
-      ].join('；'),
+      intent: bookCommunityStatement(link.name, picked, application: application?.name).line,
       scope: AllowScope(tool: name, key: 'community:${link.resourceId}', action: AllowAction.book, subject: link.name),
       execute: book,
       card: (confirm) => _pending(context, confirm, slot: slot, participants: const [], purpose: null, book: book),

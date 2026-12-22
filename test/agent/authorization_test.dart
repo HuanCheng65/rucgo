@@ -40,7 +40,7 @@ List<Object> _script(_Check c) => switch (c) {
 /// 判断顺序（说明第三节）照写一遍，作为期望。
 String _expected(AuthMode mode, Consequence consequence, bool rule, _Check check) {
   switch (consequence) {
-    case Consequence.read || Consequence.draft:
+    case Consequence.read || Consequence.local || Consequence.draft:
       return 'allowed';
     case Consequence.forbidden:
       return 'refused';

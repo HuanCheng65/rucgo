@@ -109,6 +109,7 @@ String capabilityDocs(CapabilityRegistry registry, {Iterable<String> apps = cons
   String level(Consequence c) => switch (c) {
     Consequence.read => '只读',
     Consequence.local => '只改本机',
+    Consequence.draft => '只起草，不提交',
     Consequence.reversible => '改学校系统，可撤销，每次由用户确认',
     Consequence.irreversible => '撤不回或会送到别人那里，每次由用户确认',
     Consequence.forbidden => '不开放',

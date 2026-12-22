@@ -20,6 +20,7 @@ import 'assistant_data.dart';
 import 'authorization.dart';
 import 'hall_history.dart';
 import 'campus/session.dart';
+import '../actions/campus.dart';
 import '../capabilities/capability.dart' show CapabilityError;
 import 'chat.dart';
 import 'code_mode.dart';
@@ -734,6 +735,12 @@ class ToolBox implements ToolHost {
       return _failed('参数有误：${error.message}');
     } on ToolUnavailable catch (error) {
       return _failed(error.message);
+    } on ActionRefused catch (error) {
+      return _failed(switch (error.kind) {
+        RefusalKind.arguments => '参数有误：${error.message}',
+        RefusalKind.state => error.message,
+        RefusalKind.elsewhere => '${error.message}，助手办不了。请用户在 App 的${error.where}里办理。',
+      });
     } catch (error) {
       return _failed(describeFailure(error), error: error);
     }

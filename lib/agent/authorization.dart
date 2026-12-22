@@ -10,27 +10,11 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../actions/consequence.dart';
 import 'intent_check.dart';
 import 'results.dart';
 
-/// 一步操作的后果，决定它要不要过授权关。
-enum Consequence {
-  /// 只读，以及只改本机的东西（记忆、问用户）。永远直接做。
-  read,
-
-  /// 只在这段对话里起草，不发到学校系统（填申请表）。直接做。
-  draft,
-
-  /// 会办理，但做完能撤销（预约：卡片上有「撤销」）。
-  reversible,
-
-  /// 撤不回，或会送到别人那里（提交申请、取消预约）。
-  irreversible,
-
-  /// 任何办理方式下都不做：付款与充值、修改密码、绑定银行卡。现有工具里没有这一类，
-  /// 先在判断里留出来。
-  forbidden,
-}
+export '../actions/consequence.dart';
 
 /// 办理方式，照 Claude Code 的 Ask、Accept edits、Auto、bypass 四档。
 enum AuthMode {
@@ -547,7 +531,7 @@ class Authorizer {
 
   Future<Verdict> _decide(String tool, Consequence consequence, WriteStep step) async {
     switch (consequence) {
-      case Consequence.read || Consequence.draft:
+      case Consequence.read || Consequence.local || Consequence.draft:
         return const Allowed();
       case Consequence.forbidden:
         return _logged(tool, step, AuthMode.ask, const Refused());

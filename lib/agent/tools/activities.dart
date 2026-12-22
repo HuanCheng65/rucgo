@@ -1,3 +1,4 @@
+import '../../actions/campus.dart';
 import '../../systems/activities/activity.dart';
 import '../actions.dart';
 import '../authorization.dart';
@@ -196,26 +197,14 @@ class ActivityJoinTool extends WriteTool {
     final activity = context.refs.get<ActivityRef>(ref, '活动');
     final data = context.data;
     final (detail, state) = await (data.activityDetail(activity.id), data.activityRegistration(activity.id)).wait;
-    final note = state.note.replaceAll(RegExp(r'<[^>]*>'), '').trim();
-    switch (state.action) {
-      case RegistrationAction.cancel:
-        return NoAction(ToolOutput(data: {'joined': true, 'note': '已经报过名了，不用再报。'}));
-      case RegistrationAction.none:
-        throw ToolUnavailable('这个活动现在报不了：学校给的是「${state.label}」${note.isEmpty ? '' : '，$note'}。');
-      case RegistrationAction.upload || RegistrationAction.evaluate || RegistrationAction.team:
-        throw ToolUnavailable('这个活动要在活动页里办「${state.label}」，助手办不了。请用户在 App 的活动页里打开它。');
-      case RegistrationAction.register:
-        break;
+    if (state.action == RegistrationAction.cancel) {
+      return NoAction(ToolOutput(data: {'joined': true, 'note': '已经报过名了，不用再报。'}));
     }
-    if (detail.teamOnly) throw const ToolUnavailable('这个活动只能团队报名，助手报不了。请用户在 App 的活动页里报名。');
-    final phone = await data.activityContactPhone();
-    if (phone == null) {
-      throw const ToolUnavailable('学务中心里还没有登记联系手机号，报名前要先在网页上填写并验证，助手做不了。请用户在 App 的活动页里报名。');
-    }
+    checkJoinActivity(detail, state);
+    final phone = await data.activityContactPhone() ?? (throw noContactPhone);
     final names = await data.activityTypeNames();
     final kind = detail.type.kind;
     final kindName = names[kind];
-    final tail = phone.length > 4 ? phone.substring(phone.length - 4) : phone;
     final lines = [cardSpan(activity.begin, activity.end), if (activity.location.isNotEmpty) activity.location];
     // 按钮上的字照学校给的写：「候补报名」不是「报名」。
     final label = state.label;
@@ -245,8 +234,7 @@ class ActivityJoinTool extends WriteTool {
     }
 
     return WriteStep(
-      intent: '$label活动「${activity.name}」，${activity.time}${activity.location.isEmpty ? '' : '，${activity.location}'}，'
-          '用学务中心登记的手机号（尾号 $tail）报名，报名后可以取消',
+      intent: joinActivityStatement(detail, state, phone).line,
       scope: kindName == null
           ? null
           : AllowScope(tool: name, key: 'kind:${kind.level}:${kind.id}', action: AllowAction.joinActivity, subject: kindName),

@@ -192,7 +192,7 @@ void main() {
       final auto = _context(data, mode: AuthMode.auto);
       await _call(auto, const ActivitySearchTool(), {});
       await _call(auto, const ActivityJoinTool(), {'activity': 'ac_1'}, check: check);
-      expect(check.requests.single.last.content, contains('候补报名活动「形势与政策讲座：数字经济」，2026-12-03（周四）14:00-16:00，明德堂，用学务中心登记的手机号（尾号 1234）报名'));
+      expect(check.requests.single.last.content, contains('候补报名「形势与政策讲座：数字经济」，2026-12-03（周四）14:00-16:00，明德堂，联系手机：尾号 1234'));
     });
 
     test('activity_join：已报过、只能团队报名、没登记手机号的不报', () async {
@@ -279,7 +279,7 @@ void main() {
       expect(_json(run)['booked'], true, reason: run.content);
       expect(calls, ['submit 李华 1天']);
       final intent = check.requests.single.last.content;
-      expect(intent, contains('李华（往期访客，手机尾号 5678，证件尾号 1234）'));
+      expect(intent, contains('李华（往期访客），手机尾号 5678，证件尾号 1234'));
       expect(intent, isNot(contains('13900005678')));
       final result = (run.output!.cards.single as ActionResultCard).result;
       await result.undoIt();
@@ -328,7 +328,7 @@ void main() {
       final context = _context(data);
       final run = await _call(context, const CardLossTool(), {'action': 'report'});
       expect(_json(run)['done'], true);
-      expect(_json(await _call(context, const CardLossTool(), {'action': 'report'}))['note'], contains('已经挂失'));
+      expect(_json(await _call(context, const CardLossTool(), {'action': 'report'}))['note'], contains('已挂失'));
       await (run.output!.cards.single as ActionResultCard).result.undoIt();
       expect(calls, ['loss', 'unloss']);
     });
@@ -438,7 +438,7 @@ void main() {
       final run = await _call(auto, const EvaluationSubmitTool(), {}, check: check);
       expect(_json(run)['submitted'], true);
       expect(submitted, ['1']);
-      expect(check.requests.single.last.content, contains('课程1（老师1）：「非常满意」1 项、「满意」1 项，总分 9/10'));
+      expect(check.requests.single.last.content, contains('课程1（老师1）：总分 9/10，「非常满意」1 项，「满意」1 项'));
     });
   });
 

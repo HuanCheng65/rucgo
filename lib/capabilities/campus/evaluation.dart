@@ -4,6 +4,7 @@
 /// 的问卷与答案算出，不用应用的说法。
 library;
 
+import '../../actions/campus.dart';
 import '../../state/campus_actions.dart';
 import '../../state/evaluation.dart';
 import '../../systems/evaluation.dart';
@@ -32,35 +33,8 @@ List<Capability> evaluationCapabilities(CampusData data) {
       all.where((c) => '${c.id}' == id).firstOrNull ?? (throw invalid('这一批里没有课程 $id'));
 
   void writable(EvaluationBatch b, List<EvaluationCourse> picked) {
-    if (!b.byIndicator) {
-      throw const CapabilityError(CapabilityError.notAvailable, '这一批不按指标打分，要在网页上评');
-    }
-    if (!b.isOpen(DateTime.now())) throw refused('这一批评教不在开放时间内');
+    checkEvaluationBatch(b, DateTime.now());
     if (picked.where((c) => c.submitted).firstOrNull case final done?) throw refused('「${done.name}」已提交，不能再改');
-  }
-
-  String label(EvaluationCourse c) => c.teacher.isEmpty ? c.name : '${c.name}（${c.teacher}）';
-
-  // 一门课的评价写成一句：得分、各档选了几题、写了什么评语。
-  String describe(Questionnaire form, EvaluationAnswers answers) {
-    final levels = <String, int>{};
-    final written = <String>[];
-    for (final q in form.questions) {
-      if (!q.answerable || !questionActive(form, answers, q)) continue;
-      final picked = [?answers.single[q.key], ...?answers.multiple[q.key]];
-      for (final o in q.options.where((o) => picked.contains(o.key))) {
-        levels[o.level] = (levels[o.level] ?? 0) + 1;
-        if (answers.optionText[(q.key, o.key)] case final t? when t.trim().isNotEmpty) written.add(t);
-      }
-      for (final t in [answers.text[q.key], answers.second[q.key]]) {
-        if (t != null && t.trim().isNotEmpty) written.add(t);
-      }
-    }
-    return [
-      '${totalScore(form, answers)} 分',
-      for (final MapEntry(:key, :value) in levels.entries) '$key $value 项',
-      for (final t in written) '「${clip(t, 500)}」',
-    ].join('，');
   }
 
   EvaluationAnswers read(Questionnaire form, Map<String, Object?> given) {
@@ -148,7 +122,7 @@ List<Capability> evaluationCapabilities(CampusData data) {
     final all = await courses(batch);
     final picked = [for (final id in ids) find(all, id)];
     writable(batch, picked);
-    if (picked.where((c) => !c.saved).firstOrNull case final c?) throw refused('「${c.name}」还没有保存评价');
+    checkSubmitEvaluations(picked);
     if (!await (await source(batch)).evaluationWindowOpen(batch)) throw refused('评教系统现在不接收提交');
     return (batch, picked);
   }
@@ -247,10 +221,7 @@ List<Capability> evaluationCapabilities(CampusData data) {
           '每次要给全这门课的答案，会盖过之前保存的。返回 {saved: [课程 id]}。',
       summarize: (a) => school(() async {
         final (batch, items) = await saving(a);
-        return [
-          '保存「${batch.name}」${items.length} 门课的评价，提交前可以修改',
-          for (final (c, form, answers) in items) '${label(c)}：${describe(form, answers)}',
-        ].join('\n');
+        return saveEvaluationStatement(batch, items).card;
       }),
       run: (caller, a) async {
         final (batch, items) = await school(() => saving(a));
@@ -263,7 +234,7 @@ List<Capability> evaluationCapabilities(CampusData data) {
               await school(() => actions.saveEvaluation(batch, c, form, answers, refresh: false));
             } on CapabilityError catch (e) {
               if (saved.isEmpty) rethrow;
-              throw CapabilityError(e.code, '已保存 ${saved.map(label).join('、')}；「${c.name}」没有保存：${e.message}');
+              throw CapabilityError(e.code, '已保存 ${saved.map(evaluationLabel).join('、')}；「${c.name}」没有保存：${e.message}');
             }
             saved.add(c);
           }
@@ -283,13 +254,13 @@ List<Capability> evaluationCapabilities(CampusData data) {
       summarize: (a) => school(() async {
         final (batch, picked) = await submitting(a);
         final repo = await source(batch);
-        final lines = <String>[];
+        final items = <EvaluatedCourse>[];
         for (final c in picked) {
           final (form, answers) = await repo.evaluationForm(batch, c);
           if (answers == null) throw refused('没有读到「${c.name}」保存的评价');
-          lines.add('${label(c)}：${describe(form, answers)}');
+          items.add((c, form, answers));
         }
-        return ['提交「${batch.name}」${picked.length} 门课的评教，提交后不能修改', ...lines].join('\n');
+        return submitEvaluationStatement(batch, items).card;
       }),
       run: (caller, a) async {
         final (batch, picked) = await school(() => submitting(a));
@@ -300,7 +271,7 @@ List<Capability> evaluationCapabilities(CampusData data) {
           } on EvaluationSubmitStopped catch (e) {
             final cause = await school<Object?>(() => Future.error(e.cause)).then((_) => '', onError: (Object x) => x is CapabilityError ? x.message : '$x');
             throw refused([
-              if (e.submitted.isNotEmpty) '已提交 ${e.submitted.map(label).join('、')}',
+              if (e.submitted.isNotEmpty) '已提交 ${e.submitted.map(evaluationLabel).join('、')}',
               '「${e.course.name}」提交失败：$cause',
             ].join('；'));
           }

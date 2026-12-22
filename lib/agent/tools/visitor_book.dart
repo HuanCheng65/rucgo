@@ -1,3 +1,5 @@
+import '../../actions/campus.dart';
+import '../../actions/statement.dart';
 import '../../systems/visitor/visitor.dart';
 import '../actions.dart';
 import '../authorization.dart';
@@ -12,9 +14,6 @@ class PastVisitorRef {
 
   final PastVisitor visitor;
 }
-
-/// 末尾几位，前面打码：给模型与卡片看的写法。
-String _tail(String value, [int n = 4]) => value.length <= n ? value : '尾号 ${value.substring(value.length - n)}';
 
 /// 替用户预约访客入校（人大通的「日常访客预约」）。约下的能取消，授权关按可撤销的
 /// 操作处理；遇上要审批的日子，交出去就到了审批人那里，按撤不回的处理。
@@ -91,7 +90,7 @@ class VisitorBookTool extends WriteTool {
         ? (campuses.length == 1 ? campuses.single : null)
         : campuses.where((c) => c.name.contains(campusName) || campusName.contains(c.name)).firstOrNull ??
             (throw ToolArgumentError('校区只能是：${[for (final c in campuses) c.name].join('、')}'));
-    final purposes = [...await data.visitorPurposes(), otherPurpose];
+    final purposes = await data.visitorPurposes();
     final rules = campus == null ? null : await data.visitorRules(campus);
     final approvers = rules?.needsApprover ?? false ? await data.visitorApprovers() : const <VisitorApprover>[];
     final past = await data.pastVisitors();
@@ -102,8 +101,8 @@ class VisitorBookTool extends WriteTool {
         {
           'id': context.refs.put('pv', '${v.name}|${v.phone}|${v.identityNumber}', PastVisitorRef(v)),
           'name': v.name,
-          if (v.phone.isNotEmpty) 'phone': _tail(v.phone),
-          if (v.identityNumber.isNotEmpty) 'id_number': _tail(v.identityNumber),
+          if (v.phone.isNotEmpty) 'phone': tailOf(v.phone),
+          if (v.identityNumber.isNotEmpty) 'id_number': tailOf(v.identityNumber),
         },
     ];
     final info = <String, Object?>{
@@ -114,7 +113,7 @@ class VisitorBookTool extends WriteTool {
         'needs_approver': rules.needsApprover,
         if (rules.needsApprover) 'approvers': [for (final a in approvers) a.name],
       },
-      'purposes': purposes,
+      'purposes': [...purposes, otherPurpose],
       'past_visitors': pastList,
     };
 
@@ -132,7 +131,8 @@ class VisitorBookTool extends WriteTool {
     final said = context.said.join('\n');
     final compact = said.replaceAll(RegExp(r'\s'), '');
     final visitors = <VisitorEntry>[];
-    final described = <String>[];
+    // 各位的信息从哪来，写给核对模型看。
+    final from = <String>[];
     final problems = <String>[];
     for (final (i, raw) in rawVisitors.indexed) {
       if (raw is! Map) throw ToolArgumentError('visitors 第 ${i + 1} 项应是对象');
@@ -149,7 +149,7 @@ class VisitorBookTool extends WriteTool {
           continue;
         }
         visitors.add(VisitorEntry(name: p.name, phone: p.phone, identityType: type, identityNumber: p.identityNumber, plate: plate));
-        described.add('${p.name}（往期访客，手机${_tail(p.phone)}，证件${_tail(p.identityNumber)}${plate.isEmpty ? '' : '，车牌 $plate'}）');
+        from.add('往期访客');
         continue;
       }
       final name = v.string('name');
@@ -176,7 +176,7 @@ class VisitorBookTool extends WriteTool {
         continue;
       }
       visitors.add(VisitorEntry(name: name, phone: phone, identityType: type, identityNumber: number, plate: plate));
-      described.add('$name（用户给出，手机${_tail(phone)}，证件${_tail(number)}${plate.isEmpty ? '' : '，车牌 $plate'}）');
+      from.add('用户给出');
     }
 
     final days = [for (final d in args.strings('dates') ?? const <String>[]) ToolArgs({'d': d}).date('d')!]..sort();
@@ -188,7 +188,7 @@ class VisitorBookTool extends WriteTool {
       if (campus == null) 'campus：校区，可选 ${[for (final c in campuses) c.name].join('、')}',
       if (visitors.isEmpty && problems.isEmpty) 'visitors：访客',
       if (days.isEmpty) 'dates：来访的日子',
-      if (purpose == null) 'purpose：事由，可选 ${purposes.join('、')}',
+      if (purpose == null) 'purpose：事由，可选 ${[...purposes, otherPurpose].join('、')}',
       if (purpose == otherPurpose && detail.isEmpty) 'purpose_detail：选了「其他」要写明事由',
     ];
     final List<VisitorGate> gates;
@@ -212,12 +212,8 @@ class VisitorBookTool extends WriteTool {
     if ((rules?.needsApprover ?? false) && chosenApprovers.isEmpty) {
       missing.add('approvers：这一天要审批，审批人可选 ${[for (final a in approvers) a.name].join('、')}');
     }
-    if (purpose != null && !purposes.contains(purpose)) throw ToolArgumentError('事由只能是：${purposes.join('、')}');
-    if (rules != null) {
-      final last = context.today.add(Duration(days: rules.days - 1));
-      final out = [for (final d in days) if (d.isBefore(context.today) || d.isAfter(last)) ymd(d)];
-      if (out.isNotEmpty) throw ToolArgumentError('${out.join('、')} 不能约：只能约今天起 ${rules.days} 天以内');
-    }
+    if (purpose != null) checkVisitorPurpose(purposes, purpose);
+    if (rules != null && days.isNotEmpty) checkVisitorDays(rules, days, context.today);
     if (missing.isNotEmpty || problems.isNotEmpty) {
       return NoAction(ToolOutput(data: {
         'booked': false,
@@ -250,16 +246,12 @@ class VisitorBookTool extends WriteTool {
     final id = context.refs.name('vb', '$title|$dayText');
 
     Future<ToolOutput> book() async {
-      final before = {for (final b in await data.visitorBookings()) b.orderId};
-      VisitorFailure? failure;
-      try {
-        await data.submitVisitor(request);
-      } on VisitorFailure catch (error) {
-        // 有几条没约上时学校照样回成功、另附原因：约上的那部分照实报，没约上的原因一并说。
-        if (error.code != 'partial') rethrow;
-        failure = error;
-      }
-      final added = [for (final b in await data.visitorBookings()) if (!before.contains(b.orderId)) b];
+      final done = await submitVisitors(
+        before: await data.visitorBookings(),
+        bookings: data.visitorBookings,
+        submit: () => data.submitVisitor(request),
+      );
+      final added = done.added;
       final batches = <String, VisitorBooking>{for (final b in added) b.visitBatch: b};
       final result = ActionResult(
         kind: ActionKind.visitorBook,
@@ -282,8 +274,10 @@ class VisitorBookTool extends WriteTool {
         data: {
           'booked': added.isNotEmpty,
           'booked_entries': [for (final b in added) '${b.name} ${ymd(b.start)}'],
-          if (failure != null) 'not_booked': failure.message,
-          if (added.isEmpty) 'note': '学校说提交成功，但预约记录里没有找到新的这几条，卡上不给取消。请用户到访客页核对。',
+          'not_booked': ?done.problem,
+          if (done.unread)
+            'note': '已经提交了，但暂时读不到预约记录，不要再提交一次。请用户到访客页核对。'
+          else if (added.isEmpty && done.problem == null) 'note': '学校说提交成功，但预约记录里没有找到新的这几条，卡上不给取消。请用户到访客页核对。',
           if (rules!.needsApprover) 'approval': '这一天要审批，审批通过后才生效。',
           'view': viewLine(ViewLayout.group, [id]),
         },
@@ -291,8 +285,7 @@ class VisitorBookTool extends WriteTool {
     }
 
     return WriteStep(
-      intent: '预约访客入校：${described.join('、')}；$dayText；${lines[1]}；事由：$purposeText'
-          '${chosenApprovers.isEmpty ? '；约下后可以取消' : '；交给审批人 ${[for (final a in chosenApprovers) a.name].join('、')} 审批'}',
+      intent: bookVisitorStatement(request, from: from).line,
       consequence: rules!.needsApprover ? Consequence.irreversible : null,
       execute: book,
       card: (confirm) {

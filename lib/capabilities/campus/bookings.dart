@@ -4,6 +4,7 @@
 /// 当成不透明的编号用。约之前按编号从学校现取一遍：名字、规则、占用都以学校此刻给的为准。
 library;
 
+import '../../actions/campus.dart';
 import '../../state/booking.dart';
 import '../../state/campus_actions.dart';
 import '../../state/dependencies.dart';
@@ -77,30 +78,15 @@ List<Capability> bookingCapabilities(CampusData data) {
     final given = objectArg(a, 'extras');
     final target = await room(a.need<String>('room'), date);
 
-    final free = target.availability;
-    final slice = free.slice.inMinutes;
-    if (to <= from) throw invalid('to 要晚于 from');
-    if (slice > 0 && ((from - free.opensAt).inMinutes % slice != 0 || (to - free.opensAt).inMinutes % slice != 0)) {
-      throw invalid('起止时间要按 $slice 分钟一格，从 ${hm(free.opensAt)} 起算');
-    }
-    final policy = target.policy;
-    if (to - from < policy.minDuration || to - from > policy.maxDuration) {
-      throw invalid('这间房一次可预约 ${policy.minDuration.inMinutes}–${policy.maxDuration.inMinutes} 分钟');
-    }
-    final people = numbers.length + 1;
-    if (people < policy.minUsers || people > policy.maxUsers) {
-      throw invalid('这间房需 ${policy.minUsers}–${policy.maxUsers} 人（含本人），现在是 $people 人');
-    }
-    if (from < free.opensAt || to > free.closesAt || !free.isFree(from, to)) throw refused('该时段不可预约');
+    checkRoomTime(target, from, to);
+    checkRoomPeople(target, numbers.length + 1);
 
     final r = await repo();
     final fields = await r.extraFields(target);
+    checkRoomForm(fields);
     final extras = <String, String>{};
     final filled = <(String, String)>[];
     for (final f in fields) {
-      if (f.kind == ExtraFieldKind.unsupported) {
-        throw CapabilityError(CapabilityError.notAvailable, '这间房要另填「${f.label}」，只能在 RUCGo 的空间预约里办');
-      }
       final value = '${given[f.field] ?? ''}'.trim();
       if (value.isNotEmpty) {
         extras[f.field] = value;
@@ -131,7 +117,7 @@ List<Capability> bookingCapabilities(CampusData data) {
         for (final x in await r.reservations(site)) if (x.id == id) x,
     ];
     if (found.length != 1) throw invalid('最近的预约里没有这一条');
-    if (!found.single.active) throw refused('这条预约不能取消（${found.single.statusText}）');
+    checkCancelRoom(found.single);
     return found.single;
   }
 
@@ -242,13 +228,15 @@ List<Capability> bookingCapabilities(CampusData data) {
           'extras 按 space.form.get 的 field 给。被约走、超出次数等报 school_error，message 是学校的原话。',
       summarize: (a) => school(() async {
         final p = await plan(a);
-        return [
-          '预约 ${p.room.type.venue.name} ${p.room.name}',
-          '${dayText(p.date)} ${hm(p.from)}–${hm(p.to)}',
-          '用途：${p.purpose.name}',
-          if (p.participants.isNotEmpty) '同行：${[for (final u in p.participants) '${u.fullName}（${u.username}）'].join('、')}',
-          for (final (label, value) in p.filled) '$label：${clip(value)}',
-        ].join('\n');
+        return bookRoomStatement(
+          p.room,
+          date: p.date,
+          from: p.from,
+          to: p.to,
+          purpose: p.purpose.name,
+          participants: p.participants,
+          extras: p.filled,
+        ).card;
       }),
       run: (caller, a) async {
         final p = await school(() => plan(a));
@@ -277,8 +265,7 @@ List<Capability> bookingCapabilities(CampusData data) {
       description: '取消一条图书馆、教室等平台的预约 {id}（id 来自 space.bookings.list，active 为 true 的才能取消），'
           '用户在确认卡上点头才取消。',
       summarize: (a) => school(() async {
-        final x = await reservation(a);
-        return '取消 ${x.roomName} 的预约，${dayText(x.date)} ${hm(x.from)}–${hm(x.to)}。取消后时段释放。';
+        return cancelRoomStatement(await reservation(a)).card;
       }),
       run: (caller, a) async {
         final x = await school(() => reservation(a));

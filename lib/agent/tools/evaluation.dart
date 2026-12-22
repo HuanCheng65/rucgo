@@ -1,3 +1,4 @@
+import '../../actions/campus.dart';
 import '../../systems/evaluation.dart';
 import '../actions.dart';
 import '../authorization.dart';
@@ -12,7 +13,7 @@ class EvaluationRef {
   final EvaluationBatch batch;
   final EvaluationCourse course;
 
-  String get label => course.teacher.isEmpty ? course.name : '${course.name}（${course.teacher}）';
+  String get label => evaluationLabel(course);
 }
 
 /// 此刻开着的评教批次；没有就办不了。
@@ -27,27 +28,6 @@ EvaluationProgress _progress(EvaluationCourse c) => c.submitted
     : c.saved
         ? EvaluationProgress.saved
         : EvaluationProgress.unsaved;
-
-/// 一门课的答案写成一句话：各档选了几项、评语。
-String _summary(Questionnaire form, EvaluationAnswers answers) {
-  final counts = <String, int>{};
-  for (final q in form.questions) {
-    if (q.kind != QuestionKind.single || !q.answerable || !questionActive(form, answers, q)) continue;
-    final picked = answers.single[q.key];
-    final option = picked == null ? null : q.options.where((o) => o.key == picked).firstOrNull;
-    if (option != null) counts[option.level] = (counts[option.level] ?? 0) + 1;
-  }
-  final texts = [
-    for (final q in form.questions)
-      if (q.kind == QuestionKind.text || q.kind == QuestionKind.pair)
-        if ((answers.text[q.key] ?? '').trim() case final t when t.isNotEmpty) t,
-  ];
-  return [
-    counts.length == 1 ? '各项都选「${counts.keys.single}」' : [for (final e in counts.entries) '「${e.key}」${e.value} 项'].join('、'),
-    '总分 ${totalScore(form, answers)}/${form.fullScore}',
-    if (texts.isNotEmpty) '评语：${texts.join('；')}',
-  ].join('，');
-}
 
 /// 期末评教：列出待评的课，按用户说的档位保存。保存只是存进评教系统、还能改，
 /// 后果按起草算；提交用 [EvaluationSubmitTool]。
@@ -109,7 +89,7 @@ class EvaluationFillTool extends AgentTool {
   Future<ToolOutput> run(ToolArgs args, ToolContext context) async {
     final data = context.data;
     final batch = await _openBatch(context);
-    if (!batch.byIndicator) throw const ToolUnavailable('这一批评教不是按指标打分，助手填不了。请用户在评教页里填。');
+    checkEvaluationBatch(batch, context.now);
     final round = await data.evaluationRound(batch);
     if (round.forbidden) throw const ToolUnavailable('这一批评教对用户本人关闭了（在禁评名单里），请用户联系教务。');
     final refs = {
@@ -158,7 +138,7 @@ class EvaluationFillTool extends AgentTool {
           ? [for (final c in round.courses) if (!c.saved && !c.submitted) c]
           : [context.refs.get<EvaluationRef>(target, '待评的课').course];
       for (final course in courses) {
-        final label = EvaluationRef(batch, course).label;
+        final label = evaluationLabel(course);
         if (course.submitted) {
           skipped.add('$label：已提交，不能再改');
           continue;
@@ -225,7 +205,7 @@ class EvaluationFillTool extends AgentTool {
           continue;
         }
         await data.saveEvaluation(batch, course, form, answers);
-        saved.add('$label：${_summary(form, answers)}');
+        saved.add('$label：${evaluationText(form, answers)}');
       }
     }
     return ToolOutput(
@@ -323,8 +303,8 @@ class EvaluationSubmitTool extends WriteTool {
 
   Future<Prepared> _step(ToolContext context, EvaluationBatch batch, List<EvaluationCourse> targets) async {
     final data = context.data;
-    final unsaved = [for (final c in targets) if (!c.saved) EvaluationRef(batch, c).label];
-    final done = [for (final c in targets) if (c.submitted) EvaluationRef(batch, c).label];
+    final unsaved = [for (final c in targets) if (!c.saved) evaluationLabel(c)];
+    final done = [for (final c in targets) if (c.submitted) evaluationLabel(c)];
     if (targets.isEmpty || unsaved.isNotEmpty || done.isNotEmpty) {
       return NoAction(ToolOutput(data: {
         'submitted': false,
@@ -333,13 +313,15 @@ class EvaluationSubmitTool extends WriteTool {
         if (done.isNotEmpty) 'already_submitted': done,
       }));
     }
-    final lines = <String>[];
+    final items = <EvaluatedCourse>[];
     for (final c in targets) {
       final (form, answers) = await data.evaluationForm(batch, c);
-      final label = EvaluationRef(batch, c).label;
-      lines.add(answers == null ? '$label：评教系统里没有读到保存的答案' : '$label：${_summary(form, answers)}');
+      if (answers == null) throw ToolUnavailable('没有读到「${c.name}」保存的评价，没有提交。请用户到评教页核对。');
+      items.add((c, form, answers));
     }
-    final describe = '提交「${batch.name}」${targets.length} 门课的评教';
+    final statement = submitEvaluationStatement(batch, items);
+    final lines = [for (final d in statement.details) '$d'];
+    final describe = statement.what;
     final id = context.refs.name('es', '${batch.id}');
 
     Future<ToolOutput> submit() async {
@@ -349,12 +331,12 @@ class EvaluationSubmitTool extends WriteTool {
       return ToolOutput(
         items: {id: ActionResultItem(card)},
         cards: [card],
-        data: {'submitted': true, 'courses': [for (final c in targets) EvaluationRef(batch, c).label], 'view': viewLine(ViewLayout.group, [id])},
+        data: {'submitted': true, 'courses': [for (final c in targets) evaluationLabel(c)], 'view': viewLine(ViewLayout.group, [id])},
       );
     }
 
     return WriteStep(
-      intent: '$describe，提交后不能再改；${lines.join('；')}',
+      intent: statement.line,
       execute: submit,
       card: (confirm) {
         final pending = PendingAction(

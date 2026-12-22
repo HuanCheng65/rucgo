@@ -1,6 +1,8 @@
 /// 活动报名与取消。能不能报、按钮叫什么都以学校此刻给的为准。
 library;
 
+import '../../actions/campus.dart';
+import '../../actions/statement.dart';
 import '../../state/campus_actions.dart';
 import '../../state/dependencies.dart';
 import '../../systems/activities/activity.dart';
@@ -12,36 +14,17 @@ List<Capability> activityRegistrationCapabilities(CampusData data) {
 
   Future<RegistrationState> state(int id) async => (await data.read(activitiesRepositoryProvider)).registration(id);
 
-  String noteOf(RegistrationState s) => s.note.replaceAll(RegExp(r'<[^>]*>'), '').trim();
-
-  String when(ActivityDetail d) =>
-      '${dayText(d.begin)} ${two(d.begin.hour)}:${two(d.begin.minute)}${d.location.isEmpty ? '' : '，${d.location}'}';
-
   Future<(ActivityDetail, RegistrationState, String phone)> joining(int id) async {
     final repo = await data.read(activitiesRepositoryProvider);
     final detail = await repo.detail(id);
     final s = await repo.registration(id);
-    final note = noteOf(s);
-    switch (s.action) {
-      case RegistrationAction.register:
-        break;
-      case RegistrationAction.cancel:
-        throw refused('已报名这个活动');
-      case RegistrationAction.none:
-        throw refused([s.label, note].where((t) => t.isNotEmpty).join('，'));
-      case RegistrationAction.upload || RegistrationAction.evaluate || RegistrationAction.team:
-        throw CapabilityError(CapabilityError.notAvailable, '「${s.label}」要在 RUCGo 的活动页里办');
-    }
-    if (detail.teamOnly) throw const CapabilityError(CapabilityError.notAvailable, '这个活动只能团队报名');
-    final phone = await repo.contactPhone() ??
-        (throw const CapabilityError(CapabilityError.notAvailable, '学务中心没有登记联系手机号，要先在网页上填写'));
+    checkJoinActivity(detail, s);
+    final phone = await repo.contactPhone() ?? (throw noContactPhone);
     return (detail, s, phone);
   }
 
   Future<(ActivityDetail, int registration)> leaving(int id) async {
-    final s = await state(id);
-    final registration = s.registrationId;
-    if (s.action != RegistrationAction.cancel || registration == null) throw refused('这个活动现在不能取消报名');
+    final registration = checkLeaveActivity(await state(id));
     return (await (await data.read(activitiesRepositoryProvider)).detail(id), registration);
   }
 
@@ -61,7 +44,7 @@ List<Capability> activityRegistrationCapabilities(CampusData data) {
             'canRegister': s.action == RegistrationAction.register,
             'canCancel': s.action == RegistrationAction.cancel && s.registrationId != null,
             'label': s.label,
-            'note': noteOf(s),
+            'note': registrationNote(s),
           };
         });
       },
@@ -78,8 +61,7 @@ List<Capability> activityRegistrationCapabilities(CampusData data) {
         final id = idOf(a);
         return school(() async {
           final (d, s, phone) = await joining(id);
-          // 「候补报名」不是「报名」：照学校给的说法写。
-          return '${s.label}「${d.name}」\n${when(d)}\n联系手机：${tail(phone)}';
+          return joinActivityStatement(d, s, phone).card;
         });
       },
       run: (caller, a) async {
@@ -102,7 +84,7 @@ List<Capability> activityRegistrationCapabilities(CampusData data) {
         final id = idOf(a);
         return school(() async {
           final (d, _) = await leaving(id);
-          return '取消「${d.name}」的报名，${when(d)}。取消后名额释放。';
+          return leaveActivityStatement(d.name, When.span(d.begin, d.end)).card;
         });
       },
       run: (caller, a) async {

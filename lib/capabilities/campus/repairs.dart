@@ -3,6 +3,7 @@ library;
 
 import 'dart:io';
 
+import '../../actions/statement.dart';
 import '../../state/campus_actions.dart';
 import '../../state/repair.dart';
 import '../../systems/repair/repair.dart';
@@ -112,7 +113,7 @@ List<Capability> repairCapabilities(CampusData data, Future<File?> Function(Stri
               if (f.type == RepairFieldType.files)
                 if (photos[f.name] case final list? when list.isNotEmpty) '${f.label}：${list.length} 张' else ...[]
               else if (text[f.name] case final v?)
-                '${f.label}：${clip(switch (f.type) {
+                '${f.label}：${clipText(switch (f.type) {
                   RepairFieldType.choice => f.options.firstWhere((o) => o.value == v).label,
                   _ => v,
                 }, 500)}',
