@@ -20,10 +20,12 @@ npx wrangler login              # 第一次需要
 npm run deploy                  # = node build.mjs && wrangler pages deploy
 ```
 
-第一次部署会新建 Pages 项目 `rucgo`。如果最终地址不是 `https://rucgo.pages.dev`（名字被占用，或绑了自己的域名），用实际地址重新构建一次，二维码才会指对：
+第一次部署会新建 Pages 项目 `rucgo`。部署后在 Cloudflare 控制台 › Workers & Pages › rucgo › Custom domains 绑定 `rucgo.rion.moe`（rion.moe 在 Cloudflare 上时会自动加 DNS 记录；不在的话按提示加一条 CNAME 指向 `rucgo.pages.dev`）。
+
+二维码默认指向 `https://rucgo.rion.moe/download`。换域名时用新地址重新构建：
 
 ```sh
-node build.mjs --site https://实际地址 && npx wrangler pages deploy
+node build.mjs --site https://新地址 && npx wrangler pages deploy
 ```
 
 R2 绑定写在 `wrangler.toml`，部署时会一起生效；安装包的公开地址是 `DOWNLOAD_BASE`（https://rucgo.huanchengfly.top）。

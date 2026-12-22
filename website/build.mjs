@@ -8,7 +8,7 @@ const arg = (name, fallback) => {
   const i = process.argv.indexOf(name);
   return i > 0 ? process.argv[i + 1] : fallback;
 };
-const site = (arg('--site', process.env.SITE_URL || 'https://rucgo.pages.dev')).replace(/\/$/, '');
+const site = (arg('--site', process.env.SITE_URL || 'https://rucgo.rion.moe')).replace(/\/$/, '');
 
 let s = readFileSync('src.html', 'utf8');
 const swap = (from, to) => {
