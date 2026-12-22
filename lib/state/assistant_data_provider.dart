@@ -639,18 +639,7 @@ class ProviderAssistantData implements AssistantData {
   }
 
   @override
-  Future<List<AgendaEvent>> agendaAhead() async {
-    // 日程里只有班级名，课程名在课表里：先取到它，才能按课程名找到课。
-    final names = _container.listen(scheduleCoursesProvider, (_, _) {});
-    final booked = _container.listen(agendaAheadProvider, (_, _) {});
-    try {
-      await _container.read(scheduleCoursesProvider.future).then<void>((_) {}, onError: (_) {});
-      return await _container.read(agendaAheadProvider.future);
-    } finally {
-      names.close();
-      booked.close();
-    }
-  }
+  Future<List<AgendaEvent>> agendaAhead() => _get(agendaAheadProvider.future);
 
   @override
   Future<AgendaResult> changeAgenda(List<AgendaChange> changes) => _container.read(agendaChangeProvider)(changes);

@@ -40,4 +40,5 @@
     <string name="widget_scan">Scan</string>
     <string name="widget_water_code">Water code</string>
     <string name="widget_pay_power">Electricity</string>
+    <string name="share_todos">Add to to-dos</string>
 </resources>

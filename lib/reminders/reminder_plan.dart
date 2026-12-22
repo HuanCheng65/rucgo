@@ -82,6 +82,8 @@ sealed class ReminderTarget {
         ['build', final String project] => OpenBuild(project),
         ['build', final String project, final String action] => OpenBuild(project, action: action),
         ['remi'] => const OpenRemi(),
+        ['todos'] => const OpenTodos(),
+        ['modelSettings'] => const OpenModelSettings(),
         ['miniapp', final String caller] => OpenMiniApp(caller),
         ['miniapp', final String caller, final String action] => OpenMiniApp(caller, action: action),
         _ => throw FormatException('认不出的通知去向：$payload'),
@@ -99,6 +101,22 @@ class OpenTask extends ReminderTarget {
 
   @override
   List<Object> get _parts => ['task', id, if (undo) 'undo'];
+}
+
+/// 待办页。从别的应用分享来、添加完以后点「查看」。
+class OpenTodos extends ReminderTarget {
+  const OpenTodos();
+
+  @override
+  List<Object> get _parts => ['todos'];
+}
+
+/// Remi 的模型设置。分享来的要用模型整理，而模型还没设置时。
+class OpenModelSettings extends ReminderTarget {
+  const OpenModelSettings();
+
+  @override
+  List<Object> get _parts => ['modelSettings'];
 }
 
 /// 迷你应用发的通知：打开那个应用。[caller] 是能力层里的调用方编号，如 `app:parcels`。

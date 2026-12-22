@@ -3092,5 +3092,21 @@
   "@assistantStepAgendaRemove": {"placeholders": {"title": {"type": "String"}}},
   "assistantCountTodos": "{n} 项待办",
   "@assistantCountTodos": {"placeholders": {"n": {"type": "int"}}},
-  "assistantKindTodos": "待办"
+  "assistantKindTodos": "待办",
+  "todoPaste": "粘贴",
+  "todoClipboardEmpty": "剪贴板中没有文字",
+  "todoReading": "正在整理",
+  "todoFoundCount": "{n} 项待办",
+  "@todoFoundCount": {"placeholders": {"n": {"type": "int"}}},
+  "todoFoundNone": "未发现待办",
+  "todoAddCount": "添加 {n} 项",
+  "@todoAddCount": {"placeholders": {"n": {"type": "int"}}},
+  "todoNoneSelected": "未选择",
+  "todoAddedCount": "已添加 {n} 项待办",
+  "@todoAddedCount": {"placeholders": {"n": {"type": "int"}}},
+  "todoView": "查看",
+  "todoSelect": "选择",
+  "todoNeedsModel": "设置模型服务后，可将文字和截图整理为待办。",
+  "todoNeedsVision": "当前模型不支持图片，请更换模型。",
+  "todoImageUnreadable": "无法读取图片"
 }

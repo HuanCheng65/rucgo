@@ -40,4 +40,5 @@
     <string name="widget_scan">扫一扫</string>
     <string name="widget_water_code">用水码</string>
     <string name="widget_pay_power">缴电费</string>
+    <string name="share_todos">添加到待办</string>
 </resources>

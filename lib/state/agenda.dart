@@ -116,6 +116,8 @@ final agendaOwnEventsProvider =
 final agendaAheadProvider = FutureProvider<List<AgendaEvent>>((ref) async {
   final today = dateOf(DateTime.now());
   final term = await ref.watch(storedTermProvider.future);
+  // 日程里只有班级名，课程名要等本机的课表读出来；读不出时用班级名。
+  await ref.watch(scheduleCoursesProvider.future).then<void>((_) {}, onError: (_) {});
   final names = _names(ref);
   final booked = ref.watch(_bookedProvider);
   final holidays = _holidays(ref);

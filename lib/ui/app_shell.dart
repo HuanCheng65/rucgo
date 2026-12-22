@@ -17,6 +17,7 @@ import '../design/tokens.dart';
 import '../design/motion.dart';
 import '../l10n/l10n.dart';
 import '../reminders/reminder_plan.dart';
+import 'agenda/todos_page.dart';
 import '../state/agenda_book.dart';
 import '../state/dependencies.dart';
 import '../state/mcp.dart';
@@ -363,6 +364,10 @@ class _AppShellState extends ConsumerState<AppShell>
         unawaited(BuildScreen.open(context, ref, project, action: action ?? target.action));
       case OpenRemi():
         _openAssistant();
+      case OpenTodos():
+        push(const TodosPage());
+      case OpenModelSettings():
+        AssistantSettingsPage.open(context);
       case OpenTimetable():
         _nav.openTimetable();
       case OpenCard():

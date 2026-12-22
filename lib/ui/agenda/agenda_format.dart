@@ -30,6 +30,8 @@ String dayText(L10n l10n, DateTime day, DateTime now) {
     0 => l10n.agendaToday,
     1 => l10n.agendaTomorrow,
     _ when n > 1 && mondayOf(day) == mondayOf(now) => weekdayName(l10n, day.weekday),
+    // 半年以内的不会认错，跨了年也不写年份。
+    _ when n > 0 && n < 180 => formatDate(l10n, day, now: day),
     _ => formatDate(l10n, day, now: now),
   };
 }

@@ -2469,5 +2469,18 @@
   "assistantStepAgendaComplete": "Completed “{title}”",
   "assistantStepAgendaRemove": "Deleted “{title}”",
   "assistantCountTodos": "{n} to-dos",
-  "assistantKindTodos": "to-dos"
+  "assistantKindTodos": "to-dos",
+  "todoPaste": "Paste",
+  "todoClipboardEmpty": "No text on the clipboard",
+  "todoReading": "Reading",
+  "todoFoundCount": "{n, plural, one{1 to-do} other{{n} to-dos}}",
+  "todoFoundNone": "No to-dos found",
+  "todoAddCount": "Add {n}",
+  "todoNoneSelected": "None selected",
+  "todoAddedCount": "{n, plural, one{1 to-do added} other{{n} to-dos added}}",
+  "todoView": "View",
+  "todoSelect": "Select",
+  "todoNeedsModel": "Set up a model service to turn text and screenshots into to-dos.",
+  "todoNeedsVision": "The current model can't read images. Choose another model.",
+  "todoImageUnreadable": "Couldn't read the image"
 }

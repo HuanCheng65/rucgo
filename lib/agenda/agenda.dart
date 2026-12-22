@@ -247,6 +247,16 @@ class TodoDue {
   }
 }
 
+/// [events] 里叫 [name] 的那门课。同一门课分几个班（讲授与上机）时取先上的那个，没有为 null。
+AgendaLink? findCourse(String name, Iterable<AgendaEvent> events) {
+  AgendaEvent? first;
+  for (final e in events) {
+    if (e.kind != EventKind.course || e.series == null || e.title != name) continue;
+    if (first == null || e.start.isBefore(first.start)) first = e;
+  }
+  return first == null ? null : AgendaLink(to: first.series!, title: first.title);
+}
+
 /// [event] 下面的待办：关联到它、它所在的那一串，以及它自己关联的东西（考试关联的那门课
 /// 的待办不算，方向是反的）。
 List<AgendaTodo> todosOf(AgendaEvent event, Iterable<AgendaTodo> todos) => [

@@ -20,30 +20,38 @@ Future<AgendaResult?> changeAgenda(BuildContext context, WidgetRef ref, List<Age
     {String? said}) async {
   final l10n = L10n.of(context);
   final messenger = ScaffoldMessenger.of(context);
-  final change = ref.read(agendaChangeProvider);
   try {
-    final result = await change(changes);
-    if (said != null) {
-      messenger.showRucSnackBar(
-        said,
-        replace: true,
-        action: SnackBarAction(
-          label: l10n.todoUndo,
-          onPressed: () async {
-            try {
-              await change([result.undo]);
-            } on Object catch (error) {
-              messenger.showRucSnackBar(l10n.todoChangeFailed(errorReason(l10n, error)), replace: true);
-            }
-          },
-        ),
-      );
-    }
-    return result;
+    return await changeAgendaOrThrow(context, ref, changes, said: said);
   } on Object catch (error) {
     messenger.showRucSnackBar(l10n.todoChangeFailed(errorReason(l10n, error)), replace: true);
     return null;
   }
+}
+
+/// 同 [changeAgenda]，存不下去时照样抛出：面板开着时提示条会被它挡住，由面板自己说明。
+Future<AgendaResult> changeAgendaOrThrow(BuildContext context, WidgetRef ref, List<AgendaChange> changes,
+    {String? said}) async {
+  final l10n = L10n.of(context);
+  final messenger = ScaffoldMessenger.of(context);
+  final change = ref.read(agendaChangeProvider);
+  final result = await change(changes);
+  if (said != null) {
+    messenger.showRucSnackBar(
+      said,
+      replace: true,
+      action: SnackBarAction(
+        label: l10n.todoUndo,
+        onPressed: () async {
+          try {
+            await change([result.undo]);
+          } on Object catch (error) {
+            messenger.showRucSnackBar(l10n.todoChangeFailed(errorReason(l10n, error)), replace: true);
+          }
+        },
+      ),
+    );
+  }
+  return result;
 }
 
 /// 去 [item] 对应的那个功能。
