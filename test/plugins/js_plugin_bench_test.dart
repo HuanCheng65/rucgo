@@ -102,6 +102,7 @@ void main() {
 
     // Remi 组提示
     final k6 = Kernel();
+    await k6.install(CommonToolsPlugin());
     await k6.install(BasePromptPlugin());
     final store = InMemoryMemoryStore();
     await store.save(text: '约研讨间常和 2023000001 一起', now: DateTime(2026, 12, 1));
@@ -110,7 +111,7 @@ void main() {
     await k6.install(style);
     results.add('载入一个 JS 插件（编译+建引擎+登记）${style.startupMicros} µs');
     final input = PromptInput(directory: SiteDirectory(const []), now: DateTime(2026, 12, 12, 9));
-    final parts = await k6.call(agentPromptSession, input);
+    final parts = await sessionPrompt(k6, input);
     expect(parts.systemText, contains('<style>'));
     expect(parts.tools.map((t) => t.name), contains('memory_save'));
     expect((await k6.call(agentPromptTurn, input)).map((t) => t.id), ['meeting', 'memory']);

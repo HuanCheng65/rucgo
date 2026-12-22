@@ -48,18 +48,18 @@ class MemoryPlugin extends Plugin {
   bool get enabled => _enabled;
   var _enabled = true;
 
-  Kernel? _kernel;
+  PluginScope? _scope;
 
   /// 改开关；变了就让内核重算按会话缓存的提示。
   void setEnabled(bool on) {
     if (on == _enabled) return;
     _enabled = on;
-    _kernel?.touch();
+    _scope?.changed(agentTools);
   }
 
   @override
   void setup(PluginScope scope) {
-    _kernel = scope.kernel;
+    _scope = scope;
     scope.wrapWidget(remiSettings, memorySettings);
     scope.after(
       agentPromptSession,
@@ -67,13 +67,19 @@ class MemoryPlugin extends Plugin {
           ? parts
           : parts
                 .insertAfter('input_head', const PromptSection('memory_input', memoryInputSection))
-                .insertAfter('workspace', const PromptSection('memory_use', memoryUseSection))
-                .withTools([
-                  MemorySaveTool(store: store),
-                  MemorySearchTool(store: store),
-                  MemoryDeleteTool(store: store),
-                  ConversationSearchTool(log: log),
-                ]),
+                .insertAfter('workspace', const PromptSection('memory_use', memoryUseSection)),
+    );
+    scope.contribute(
+      agentTools,
+      (_) => !enabled
+          ? const []
+          : [
+              MemorySaveTool(store: store),
+              MemorySearchTool(store: store),
+              MemoryDeleteTool(store: store),
+              ConversationSearchTool(log: log),
+            ],
+      order: ToolOrder.memory,
     );
     scope.after(
       agentPromptTurn,

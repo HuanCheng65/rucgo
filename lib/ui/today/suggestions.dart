@@ -35,6 +35,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../entries.dart';
 import '../../l10n/l10n.dart';
 import '../../state/academic.dart';
 import '../../state/activities.dart';
@@ -256,23 +257,25 @@ SuggestLevel _normal(SuggestionKind _) => SuggestLevel.normal;
 // ---------------------------------------------------------------------------
 
 /// 能做快捷卡的功能：图标、名字、怎么打开。磁贴登记处有的用它的，其余在功能登记处找。
+/// 不给 [entries] 时只在 App 自带的里找。
 ({IconData icon, String Function(L10n) label, Future<void> Function(BuildContext, TodayNav) open})? quickTarget(
-    String id) {
-  if (tileSpecs.where((s) => s.id == id).firstOrNull case final spec?) {
+    String id, [AppEntries? entries]) {
+  if ((entries?.tiles ?? builtinTiles).where((s) => s.id == id).firstOrNull case final spec?) {
     return (icon: spec.icon, label: spec.label, open: spec.open);
   }
-  if (features.where((f) => f.id == id).firstOrNull case final f?) {
+  if ((entries?.features ?? builtinFeatures).where((f) => f.id == id).firstOrNull case final f?) {
     return (icon: f.icon, label: f.label, open: (context, _) => f.open(context));
   }
   return null;
 }
 
 /// 两张快捷卡：此刻这个时段常打开的功能，按次数与远近排；不够两个时按时段补默认。
-List<Suggestion> habitShortcuts(List<UsageEvent> log, DateTime now, L10n l10n, {Set<String> skip = const {}}) {
+List<Suggestion> habitShortcuts(List<UsageEvent> log, DateTime now, L10n l10n,
+    {Set<String> skip = const {}, AppEntries? entries}) {
   final weights = <String, double>{};
   for (final e in log) {
     if (e.action != UsageAction.open || !sameSlot(e.at, now)) continue;
-    if (skip.contains(e.target) || quickTarget(e.target) == null) continue;
+    if (skip.contains(e.target) || quickTarget(e.target, entries) == null) continue;
     weights.update(e.target, (w) => w + _weight(e.at, now), ifAbsent: () => _weight(e.at, now));
   }
   final habitual = (weights.entries.toList()..sort((a, b) => b.value.compareTo(a.value))).map((e) => e.key);
@@ -293,7 +296,7 @@ List<Suggestion> habitShortcuts(List<UsageEvent> log, DateTime now, L10n l10n, {
   }
   return [
     for (final (id, reason) in picked)
-      if (quickTarget(id) case final target?)
+      if (quickTarget(id, entries) case final target?)
         Suggestion(
           kind: null,
           reason: reason,
@@ -398,7 +401,7 @@ Suggestion? examsRule(List<(ExamBatch, List<Exam>)>? batches, DateTime now, L10n
       for (final (at, exam) in coming.take(3)) (exam.course, DateFormat.E(locale).format(at)),
     ]),
     urgency: 0.95 - 0.05 * days,
-    open: tileSpec('exams').open,
+    open: builtinTile('exams').open,
     refresh: [examsProvider],
   );
 }
@@ -411,7 +414,7 @@ Suggestion? newGradesRule(List<GradeRecord>? fresh, L10n l10n, {bool showScores 
     // 分数写不写，按设置 › 今天里的「显示新成绩分数」，与新成绩磁贴共用。
     body: RowsBody([for (final g in fresh.take(3)) (g.course, showScores ? g.score : l10n.tileGradesOut)]),
     urgency: 0.9,
-    open: tileSpec('newGrades').open,
+    open: builtinTile('newGrades').open,
     refresh: [newGradesProvider],
   );
 }

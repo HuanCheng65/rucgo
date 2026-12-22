@@ -19,6 +19,7 @@ import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/systems/portal/identity.dart';
 
 import 'fake_data.dart' show testDirectory;
+import 'assistant_tools.dart';
 
 /// 一句话，前面可以带几轮已经发生的对话（模型此前查到的编号在里面）。[expect] 是第一
 /// 步可以调的工具，[none] 表示这一步不该调工具、直接用文字问或答；[args] 给了就再看

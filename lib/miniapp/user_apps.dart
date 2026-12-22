@@ -263,10 +263,3 @@ final buildDraftsProvider = FutureProvider<List<BuildDraft>>((ref) {
   ref.onDispose(() => UserApps.changes.removeListener(changed));
   return UserApps.drafts();
 });
-
-final userAppsProvider = Provider<List<MiniAppManifest>>((ref) {
-  void changed() => ref.invalidateSelf();
-  UserApps.changes.addListener(changed);
-  ref.onDispose(() => UserApps.changes.removeListener(changed));
-  return UserApps.installed;
-});

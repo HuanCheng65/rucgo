@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../entries.dart';
 import '../../../design/menu.dart';
 import '../../../design/motion.dart';
 import '../../../design/sheet.dart';
@@ -70,6 +71,7 @@ class StackSheet extends ConsumerWidget {
         );
 
     final members = slot.members;
+    final entries = ref.watch(appEntriesProvider);
     return RucSheetFrame(
       title: l10n.tileStackTitle,
       children: [
@@ -126,15 +128,15 @@ class StackSheet extends ConsumerWidget {
                       first: i == 0,
                       last: i == members.length - 1,
                       child: _LayerRow(
-                        spec: tileSpec(member),
+                        spec: entries.tile(member),
                         rect: slot.rect,
                         config: configs.of(slotKey, member),
                         index: i,
-                        onSettings: tileSpec(member).options.isEmpty
+                        onSettings: entries.tile(member).options.isEmpty
                             ? null
                             : () => TileSettingsSheet.open(context, slotKey, member, slot.rect),
                         onTakeOut: () {
-                          final (w, h) = tileSpec(member).size;
+                          final (w, h) = entries.tile(member).size;
                           tiles.takeOut(slotKey, member, w: w, h: h);
                         },
                         onRemove: () => tiles.remove(slotKey, member),

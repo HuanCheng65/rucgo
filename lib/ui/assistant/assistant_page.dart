@@ -8,6 +8,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import '../entries.dart';
 import '../../agent/agent_loop.dart' show AgentLimit;
 import '../../agent/citations.dart';
 import '../../agent/followups.dart';
@@ -30,7 +31,6 @@ import '../../state/voice.dart';
 import '../../voice/voice_session.dart';
 import '../../state/term_calendar.dart';
 import '../../systems/portal/identity.dart';
-import '../services/features.dart';
 import '../today/tiles/tile_specs.dart';
 import 'app_links.dart';
 import 'assistant_labels.dart';
@@ -341,7 +341,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
     ref.read(_chat.notifier).send(
           text,
           features: {
-            for (final f in featuresFor(ref.read(accountProvider).value?.current.level)) f.id: f.label(l10n),
+            for (final f in ref.read(appEntriesProvider).featuresFor(ref.read(accountProvider).value?.current.level)) f.id: f.label(l10n),
           },
           mainCampus: l10n.campusMain,
           l10n: l10n,
@@ -501,7 +501,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
     // 每一问之前的回答里给了编号的数据：标签也能引用前几问查到的。
     final earlier = <Map<String, ViewItem>>[];
     // 回答里 `<open to="…"/>` 能开的功能：只认这位用户的服务页上有的。
-    final features = {for (final f in featuresFor(ref.watch(accountProvider).value?.current.level)) f.id};
+    final features = {for (final f in ref.watch(appEntriesProvider).featuresFor(ref.watch(accountProvider).value?.current.level)) f.id};
     var seen = <String, ViewItem>{};
     for (final turn in chat.turns) {
       earlier.add(seen);

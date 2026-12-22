@@ -1,4 +1,4 @@
-/// Remi 开放给插件的服务（技术验证：先开「组一问的提示」这一个）。
+/// Remi 开放给插件的服务：工具名单、组一问的提示。
 ///
 /// 前缀缓存是这个服务的约定，谁包它都得守：[PromptParts.system] 与 [PromptParts.tools]
 /// 在一段对话里要逐字节不变（只能依赖装了哪些插件、插件自己的设置），每一问会变的
@@ -8,6 +8,7 @@ library;
 import '../agent/campus/directory.dart';
 import '../agent/prompt.dart';
 import '../agent/tool.dart';
+import '../agent/tools/workspace_tools.dart' show workspaceTools;
 import 'js_plugin.dart';
 import 'kernel.dart';
 
@@ -21,11 +22,40 @@ class PromptSection {
 
 /// 组提示要用的输入。
 class PromptInput {
-  const PromptInput({required this.directory, required this.now, this.features = const {}});
+  const PromptInput({required this.directory, required this.now, this.features = const {}, this.tools = const []});
 
   final SiteDirectory directory;
   final DateTime now;
   final Map<String, String> features;
+
+  /// 这段对话的工具名单，由 [agentTools] 合成（见 [sessionPrompt]）。
+  final List<AgentTool> tools;
+}
+
+/// 工具名单要用的输入。
+class ToolsInput {
+  const ToolsInput(this.directory);
+
+  final SiteDirectory directory;
+}
+
+String _toolName(AgentTool tool) => tool.name;
+
+/// 写进工具列表的工具。约定同 [agentPromptSession]：一段对话里逐字节不变，各插件给的
+/// 只能依赖自己的设置，变了用 [PluginScope.changed] 说一声。
+const agentTools = ListMethod<ToolsInput, AgentTool>('agent.tools@1', id: _toolName);
+
+/// 不进工具列表的长尾工具：模型用 find_tools 查到说明，在 run_code 里调。
+const agentDeferredTools = ListMethod<ToolsInput, AgentTool>('agent.tools.deferred@1', id: _toolName);
+
+/// 几组工具在 [agentTools] 里的先后。
+abstract final class ToolOrder {
+  static const common = 0;
+
+  /// 只在某种对话里有的。
+  static const conversation = 100;
+  static const workspace = 200;
+  static const memory = 300;
 }
 
 /// 组好的提示。不可变：插件改要用 [insertAfter] / [withTools] / [withTurn] 生成新的。
@@ -63,22 +93,34 @@ const agentPromptTurn = Method<PromptInput, List<PromptSection>>(
   policy: ServicePolicy(timeout: Duration(milliseconds: 300)),
 );
 
-/// 按会话缓存 [agentPromptSession]：装、撤插件（[Kernel.generation] 变了）或换了输入才重算。
+/// 合成工具名单，再组系统提示。[kernel] 是这段对话的（[Kernel.fork]）。
+Future<PromptParts> sessionPrompt(Kernel kernel, PromptInput input) => kernel.call(
+  agentPromptSession,
+  PromptInput(
+    directory: input.directory,
+    now: input.now,
+    features: input.features,
+    tools: kernel.get(agentTools, ToolsInput(input.directory)),
+  ),
+);
+
+/// 按会话缓存 [sessionPrompt]：装、撤插件（[Kernel.generation] 变了）或换了输入才重算。
 class PromptCache {
-  (int, Map<String, String>, Object)? _key;
+  (int, Map<String, String>, Object, Kernel)? _key;
   PromptParts? _parts;
 
   Future<PromptParts> session(Kernel kernel, PromptInput input) async {
-    final key = (kernel.generation, input.features, input.directory);
+    final key = (kernel.generation, input.features, input.directory, kernel);
     final cached = _parts;
     if (cached != null &&
         _key != null &&
         _key!.$1 == key.$1 &&
         identical(_key!.$3, key.$3) &&
+        identical(_key!.$4, kernel) &&
         _sameMap(_key!.$2, key.$2)) {
       return cached;
     }
-    final parts = await kernel.call(agentPromptSession, input);
+    final parts = await sessionPrompt(kernel, input);
     _key = key;
     return _parts = parts;
   }
@@ -87,7 +129,41 @@ class PromptCache {
       a.length == b.length && a.entries.every((e) => b[e.key] == e.value);
 }
 
-/// 内置的提示：现在的系统提示与工具，去掉记忆那几样（记忆改由 [MemoryPlugin] 加）。
+/// 内置的工具：哪种对话都有的，加上长尾的。
+class CommonToolsPlugin extends Plugin {
+  @override
+  String get id => 'builtin.tools';
+
+  @override
+  Trust get trust => Trust.builtin;
+
+  @override
+  void setup(PluginScope scope) {
+    scope
+      ..contribute(agentTools, (input) => commonTools(input.directory), order: ToolOrder.common)
+      ..contribute(agentTools, (_) => workspaceTools, order: ToolOrder.workspace)
+      ..contribute(agentDeferredTools, (_) => deferredTools());
+  }
+}
+
+/// 只在某种对话里有的工具，装进那段对话的内核（[Kernel.fork]）。
+class ConversationToolsPlugin extends Plugin {
+  ConversationToolsPlugin.chat() : id = 'builtin.tools.chat', _tools = chatOnlyTools;
+
+  ConversationToolsPlugin.task() : id = 'builtin.tools.task', _tools = taskOnlyTools;
+
+  @override
+  final String id;
+  final List<AgentTool> _tools;
+
+  @override
+  Trust get trust => Trust.builtin;
+
+  @override
+  void setup(PluginScope scope) => scope.contribute(agentTools, (_) => _tools, order: ToolOrder.conversation);
+}
+
+/// 内置的提示：系统提示各段（记忆那几段由 [MemoryPlugin] 加）与合成好的工具名单。
 class BasePromptPlugin extends Plugin {
   @override
   String get id => 'builtin.prompt';
@@ -101,7 +177,7 @@ class BasePromptPlugin extends Plugin {
       agentPromptSession,
       (input) => PromptParts(
         system: [for (final s in systemSections(features: input.features)) PromptSection(s.id, s.text)],
-        tools: assistantTools(memory: false, directory: input.directory),
+        tools: input.tools,
       ),
     );
     scope.provide(agentPromptTurn, (_) => const <PromptSection>[]);

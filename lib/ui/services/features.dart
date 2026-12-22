@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../design/menu.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/kernel.dart';
 import '../../systems/portal/identity.dart';
 import '../activities/activities_page.dart';
 import '../booking/booking_page.dart';
@@ -30,9 +31,9 @@ import '../visitor/visitor_page.dart';
 
 /// 本应用自己做成原生的功能，一项一枚图标。
 ///
-/// **这是功能的唯一登记处。**服务页上半「应用」按它排；以后「今天」页做磁贴，
-/// 可选的磁贴也从这里挑——服务页是全集，今天页是挑出来常看的几个。新做好一个
-/// 原生功能，在这里加一行，不用再找地方塞。
+/// **这是功能的唯一登记处。**服务页上半「应用」按它排；「今天」页的磁贴也从这里
+/// 挑——服务页是全集，今天页是挑出来常看的几个。新做好一个原生功能，在
+/// [builtinFeatures] 里加一行，不用再找地方塞；用户装的应用各自往 [appFeatures] 里加。
 ///
 /// 已在别处有入口的（电费、用水码在校园卡页，通知在「今天」页）这里也列：搜索时
 /// 找得到、点了直接进，与支付宝「全部应用」的做法一样。各标签页本身（课表、校园卡）
@@ -41,7 +42,9 @@ import '../visitor/visitor_page.dart';
 /// **分组回答同一个问题：这是校园里哪一块的事。**六组按用得多少排：学业、生活、
 /// 场地、资讯、事务、财务。新功能先问它属于哪一块，就知道放哪组；不为凑满一行把
 /// 别组的功能挪进来（财务组只有两个，那一行就空着一半）。组内按列表顺序排。
-enum FeatureGroup { study, life, spaces, news, affairs, finance }
+///
+/// [mine] 是用户自己的应用，单独排在最上面，不算校园里的哪一块。
+enum FeatureGroup { mine, study, life, spaces, news, affairs, finance }
 
 class AppFeature {
   const AppFeature({
@@ -57,7 +60,7 @@ class AppFeature {
     this.unfinished = false,
   });
 
-  /// 认它用的名字。也是「今天」页上同一个功能那块磁贴的名字，见 [tileSpecs]。
+  /// 认它用的名字。也是「今天」页上同一个功能那块磁贴的名字，见 [todayTiles]。
   final String id;
 
   final FeatureGroup group;
@@ -70,7 +73,7 @@ class AppFeature {
   /// 只有本科身份有（评教）。别的身份在服务页、搜索、磁贴库与助手里都看不到它。
   final bool undergraduateOnly;
 
-  /// 能不能在服务页长按固定到「今天」。为 true 的，[tileSpecs] 里必须有同名的
+  /// 能不能在服务页长按固定到「今天」。为 true 的，[todayTiles] 里必须有同名的
   /// 磁贴，测试逐个查。没有磁贴的写 false，长按就不出菜单。
   final bool pinnable;
 
@@ -87,13 +90,19 @@ class AppFeature {
   bool availableTo(StudyLevel? level) => !undergraduateOnly || level == StudyLevel.undergraduate;
 }
 
-/// 当前身份用得上的功能。身份还没取到时，只给人人都有的。
-List<AppFeature> featuresFor(StudyLevel? level) => [for (final f in features) if (f.availableTo(level)) f];
+String _featureId(AppFeature feature) => feature.id;
+
+/// 服务页的应用。读用 `AppEntries`（lib/ui/entries.dart）。
+const appFeatures = ListMethod<void, AppFeature>(
+  'app.features@1',
+  id: _featureId,
+  policy: ServicePolicy(provide: Trust.user, userIntercept: InterceptMode.none),
+);
 
 Future<void> _push(BuildContext context, Widget page) => Navigator.of(context)
     .push(MaterialPageRoute<void>(builder: (_) => page));
 
-final features = <AppFeature>[
+final builtinFeatures = <AppFeature>[
   AppFeature(
     id: 'timetable',
     group: FeatureGroup.study,
@@ -290,6 +299,7 @@ final features = <AppFeature>[
 ];
 
 String featureGroupLabel(L10n l10n, FeatureGroup group) => switch (group) {
+      FeatureGroup.mine => '我的',
       FeatureGroup.study => l10n.featureGroupStudy,
       FeatureGroup.life => l10n.featureGroupLife,
       FeatureGroup.spaces => l10n.featureGroupSpaces,

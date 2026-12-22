@@ -437,6 +437,7 @@ class AssistantChat extends Notifier<ChatState> {
       _abandon();
       _fillings.dispose();
       _workspace?.dispose();
+      _closeKernel();
     });
     // 外部服务的清单先读起来，第一问时就有，问的时候不用等。
     ref.read(mcpServersProvider);
@@ -505,6 +506,24 @@ class AssistantChat extends Notifier<ChatState> {
   /// 这段对话的系统提示与工具，装撤插件前不重算（见 [PromptCache]）。
   final _promptCache = PromptCache();
 
+  /// 只管这段对话的内核：App 装的都看得见，另有只在用户自己的对话里有的工具。
+  Kernel? _kernel;
+  Kernel? _appKernel;
+
+  Kernel _conversationKernel(Kernel app) {
+    if (_kernel case final kernel? when identical(_appKernel, app)) return kernel;
+    _closeKernel();
+    _appKernel = app;
+    final kernel = _kernel = app.fork();
+    unawaited(kernel.install(ConversationToolsPlugin.chat()));
+    return kernel;
+  }
+
+  void _closeKernel() {
+    if (_kernel case final kernel?) unawaited(kernel.close());
+    _kernel = null;
+  }
+
   Stream<AgentEvent> _ask(
     String question,
     String? answering,
@@ -520,7 +539,7 @@ class AssistantChat extends Notifier<ChatState> {
     final memory = memoryOn ? ref.read(assistantMemoryProvider) : null;
     final log = memoryOn ? ref.read(chatStoreProvider) : null;
     // 记忆由插件加（见 plugins/builtin/memory_plugin.dart）：关了「使用记忆」就是停用它。
-    final Kernel kernel = await readyKernel(ref, memory: memoryOn);
+    final Kernel kernel = _conversationKernel(await readyKernel(ref, memory: memoryOn));
     final data = ref.read(assistantDataProvider)(mainCampus);
     StudyLevel? level;
     try {
@@ -649,16 +668,17 @@ class AssistantChat extends Notifier<ChatState> {
     final external = task == null ? await _externalTools() : const <AgentTool>[];
     // 用户发来的学校网址可以读（campus_read 只读对话里出现过的网址）。
     if (answering == null) _campus.allowFromText(question);
-    final (:system, :tools) = task == null
+    final (:system, :tools, :deferred) = task == null
         ? (
             system: ChatMessage.system(parts!.systemText),
             tools: parts.tools,
+            deferred: kernel.get(agentDeferredTools, ToolsInput(directory)),
           )
         : taskPrompt(directory);
     final images = ref.read(imageInputStoreProvider).support(config);
     final box = _box = ToolBox(
       tools,
-      deferred: [...deferredTools(), ...external],
+      deferred: [...deferred, ...external],
       apps: miniAppSource(() => ref.read(capabilityRegistryProvider)),
       authorizer: authorizer,
       codeRuntime: loadCodeRuntime,
@@ -1210,6 +1230,7 @@ class AssistantChat extends Notifier<ChatState> {
         }
       }
     }
+    _closeKernel();
     _refs = RefTable();
     _campus = CampusSession();
     _box = null;

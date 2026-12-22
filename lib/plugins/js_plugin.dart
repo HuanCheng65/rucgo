@@ -315,6 +315,10 @@ class JsPlugin extends Plugin {
   /// 这个插件能碰到的服务方法，按名字。
   final Map<String, JsCodec<dynamic, dynamic>> codecs;
 
+  /// 建的时候说好能碰哪些，就是它的清单。
+  @override
+  late final grants = Grants(intercept: {...codecs.keys}, wrap: wraps);
+
   Uint8List? _bytecode;
   _Rt? _local;
   int? _remote;

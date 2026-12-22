@@ -1,14 +1,22 @@
-/// 插件内核（技术验证）：App 里可替换的每一块都是一个带版本的服务方法，插件只有三种
-/// 写法——提供实现（[PluginScope.provide]）、包住调用（[PluginScope.intercept]，洋葱
-/// 模型）、订阅事件（[PluginScope.on]）。照 Cordis（Koishi、DeepSeek Harness 的内核）
-/// 的思路：内核不知道「记忆」「自动模式」是什么，只认服务。
+/// 插件内核：App 里可替换的每一块都是一个带版本的服务，插件只有三种写法——提供实现
+/// （[PluginScope.provide]）、包住调用（[PluginScope.intercept]，洋葱模型）、订阅事件
+/// （[PluginScope.on]）。照 Cordis（Koishi、DeepSeek Harness 的内核）的思路：内核不知道
+/// 「记忆」「自动模式」是什么，只认服务。
+///
+/// 服务按交回结果的方式分四种：[Method] 异步交一次，[SyncMethod] 当场交（界面 build 里
+/// 用），[ListMethod] 当场交、各插件各给几项合成一张列表，[StreamMethod] 边算边交。
 ///
 /// 规矩跟着服务走（[ServicePolicy]）：谁能提供、能怎么拦、拦截时限、超时与出错怎么办。
+/// 用户插件还只能碰清单里写了的（[Plugin.grants]）。
+///
+/// 只在一段对话里生效的插件装进 [Kernel.fork] 出来的内核：看得见全 App 的，互相看不见。
+///
 /// 插件停用时它登记的东西全部撤掉，调用自动回到内置实现。每次调用留一份追踪
 /// （[CallTrace]），开发者模式里看「这一步经过了哪些插件、各花多久」。
 library;
 
 import 'dart:async';
+import 'dart:collection';
 
 /// 插件的来历。`builtin` 是 App 自带的（Dart 写），`user` 是用户或同学写的（TSX）。
 enum Trust { builtin, user }
@@ -28,6 +36,15 @@ enum InterceptMode {
   full,
 }
 
+/// 用户插件提供的实现出错时怎么办。App 自带的实现出错总是原样往外抛。
+enum OnProviderError {
+  /// 退回上一份实现。
+  fallback,
+
+  /// 停下，错误往外抛：再做一次有后果的（提交、扣款）用这个。
+  stop,
+}
+
 /// 一个服务的规矩。
 class ServicePolicy {
   const ServicePolicy({
@@ -35,6 +52,7 @@ class ServicePolicy {
     this.intercept = InterceptMode.full,
     this.userIntercept,
     this.timeout = const Duration(seconds: 2),
+    this.onProviderError = OnProviderError.fallback,
   });
 
   /// 至少什么来历才能提供实现。
@@ -49,22 +67,60 @@ class ServicePolicy {
   /// 一层拦截最多等多久。超时当这一层不存在（若它已经调过 next，就用 next 的结果）。
   final Duration timeout;
 
+  final OnProviderError onProviderError;
+
   InterceptMode modeFor(Trust trust) => trust == Trust.user ? (userIntercept ?? intercept) : intercept;
 }
 
-/// 一个服务方法：名字带版本，参数与结果有类型。
-class Method<A, R> {
-  const Method(this.name, {this.policy = const ServicePolicy()});
+/// 一个服务：名字带版本，规矩写在 [policy]。
+sealed class Service {
+  const Service(this.name, {this.policy = const ServicePolicy()});
 
   final String name;
   final ServicePolicy policy;
 
+  @override
+  String toString() => name;
+}
+
+/// 异步交一次结果的服务。
+class Method<A, R> extends Service {
+  const Method(super.name, {super.policy});
+
   /// 用这个方法自己的类型参数调用：调用处推出来的类型可能更宽（如 `R?`），按它造的
   /// next 会对不上插件登记时的类型。
   Future<R> _invoke(Kernel kernel, A args) => kernel._run<A, R>(this, args);
+}
+
+/// 当场交结果的服务，界面 build 里能直接读。没法给一层计时，所以包它的用户插件要自己
+/// 有时限（JS 引擎每段 4 ms）。
+class SyncMethod<A, R> extends Service {
+  const SyncMethod(super.name, {super.policy});
+
+  R _invoke(Kernel kernel, A args) => kernel._runSync<A, R>(this, args);
+
+  /// 最里面那份结果。
+  R _provided(Kernel kernel, A args) => kernel._provideSync<A, R>(this, args);
+}
+
+/// 几份实现合成一张列表的服务：每个插件各给几项。先按 [PluginScope.contribute] 的 order，
+/// 同 order 按装的先后。一个插件出错只少它那几项。
+class ListMethod<A, T> extends SyncMethod<A, List<T>> {
+  const ListMethod(super.name, {required this.id, super.policy});
+
+  /// 一项的名字。撞名时先给的留下，后来的不要：要换掉别人的一项，用 intercept。
+  final String Function(T item) id;
 
   @override
-  String toString() => name;
+  List<T> _provided(Kernel kernel, A args) => kernel._merge<A, T>(this, args);
+}
+
+/// 边算边交的服务。一层中途出错时，它还没交出去的部分按里面原样接上，不重新调用里面。
+/// 流没有时限，默认不让用户插件包。
+class StreamMethod<A, T> extends Service {
+  const StreamMethod(super.name, {super.policy = const ServicePolicy(userIntercept: InterceptMode.none)});
+
+  Stream<T> _invoke(Kernel kernel, A args) => kernel._runStream<A, T>(this, args);
 }
 
 /// 一类事件。
@@ -76,6 +132,10 @@ class Event<E> {
 
 /// 拦截器：拿到参数和「往里走一层」的 next。
 typedef Interceptor<A, R> = FutureOr<R> Function(A args, Future<R> Function(A args) next);
+
+typedef SyncInterceptor<A, R> = R Function(A args, R Function(A args) next);
+
+typedef StreamInterceptor<A, T> = Stream<T> Function(A args, Stream<T> Function(A args) next);
 
 /// 拦截器拦下了这次调用。[reason] 给用户看。
 class Blocked implements Exception {
@@ -117,10 +177,26 @@ class CallTrace {
   final steps = <TraceStep>[];
 }
 
+/// 清单里写了能碰的东西，都是名字。
+class Grants {
+  const Grants({this.provide = const {}, this.intercept = const {}, this.wrap = const {}, this.on = const {}});
+
+  final Set<String> provide;
+  final Set<String> intercept;
+  final Set<String> wrap;
+  final Set<String> on;
+}
+
 /// 插件：[setup] 里用 scope 登记东西。
 abstract class Plugin {
   String get id;
   Trust get trust;
+
+  /// 清单。用户插件登记清单以外的东西会被拒绝，没有清单就什么都不许；App 自带的不看。
+  Grants get grants => const Grants();
+
+  /// 要等哪些服务有人提供了才启动。提供的人走了，它也跟着停下，回来了再启动。
+  Set<Service> get needs => const {};
 
   /// 登记服务、拦截、事件。可以是异步的（JS 插件要先起引擎）。
   FutureOr<void> setup(PluginScope scope);
@@ -130,10 +206,11 @@ abstract class Plugin {
 }
 
 class _Provider {
-  _Provider(this.plugin, this.fn);
+  _Provider(this.plugin, this.fn, [this.order = 0]);
 
   final Plugin plugin;
   final Function fn;
+  final int order;
 }
 
 class _Layer {
@@ -161,24 +238,67 @@ class PluginScope {
   Kernel get kernel => _kernel;
   final _undo = <void Function()>[];
 
-  void provide<A, R>(Method<A, R> method, FutureOr<R> Function(A args) impl) {
-    if (plugin.trust.index > method.policy.provide.index) {
-      throw PolicyError('${plugin.id} 不能提供 ${method.name}');
+  void _granted(Set<String> Function(Grants grants) allowed, String name, String verb) {
+    if (plugin.trust == Trust.user && !allowed(plugin.grants).contains(name)) {
+      throw PolicyError('${plugin.id} 的清单里没有写要$verb $name');
     }
-    final p = _Provider(plugin, impl);
-    final stack = _kernel._providers.putIfAbsent(method.name, () => []);
-    stack.add(p);
-    _undo.add(() => stack.remove(p));
   }
 
-  void intercept<A, R>(Method<A, R> method, Interceptor<A, R> interceptor) {
-    final mode = method.policy.modeFor(plugin.trust);
-    if (mode == InterceptMode.none) throw PolicyError('${plugin.id} 不能包 ${method.name}');
-    final layer = _Layer(plugin, interceptor, mode);
-    final layers = _kernel._layers.putIfAbsent(method.name, () => []);
-    layers.add(layer);
-    _undo.add(() => layers.remove(layer));
+  void _provide(Service service, Function impl, [int order = 0]) {
+    if (plugin.trust.index > service.policy.provide.index) {
+      throw PolicyError('${plugin.id} 不能提供 ${service.name}');
+    }
+    _granted((g) => g.provide, service.name, '提供');
+    _add(_kernel._providers, service.name, _Provider(plugin, impl, order));
   }
+
+  void _intercept(Service service, Function interceptor) {
+    final mode = service.policy.modeFor(plugin.trust);
+    if (mode == InterceptMode.none) throw PolicyError('${plugin.id} 不能包 ${service.name}');
+    _granted((g) => g.intercept, service.name, '改');
+    if (service is StreamMethod && mode != InterceptMode.full) {
+      throw PolicyError('${service.name} 是边算边交的，只能整层包或不让包');
+    }
+    _add(_kernel._layers, service.name, _Layer(plugin, interceptor, mode));
+  }
+
+  void _add<T>(Map<String, List<T>> to, String name, T item) {
+    final list = to.putIfAbsent(name, () => []);
+    list.add(item);
+    _kernel._bump(name);
+    _undo.add(() {
+      list.remove(item);
+      _kernel._bump(name);
+    });
+  }
+
+  /// 提供实现。几个插件都提供时，后装的生效；它停用后回到前一份。
+  void provide<A, R>(Method<A, R> method, FutureOr<R> Function(A args) impl) => _provide(method, impl);
+
+  void provideSync<A, R>(SyncMethod<A, R> method, R Function(A args) impl) {
+    if (method is ListMethod) throw PolicyError('$method 是列表，用 contribute');
+    _provide(method, impl);
+  }
+
+  void provideStream<A, T>(StreamMethod<A, T> method, Stream<T> Function(A args) impl) => _provide(method, impl);
+
+  /// 往一张列表里加几项。[order] 小的在前，默认 0。
+  void contribute<A, T>(ListMethod<A, T> method, List<T> Function(A args) items, {int order = 0}) =>
+      _provide(method, items, order);
+
+  /// 自己加进 [service] 的东西变了，读它的地方要重读。
+  void changed(Service service) {
+    _kernel._bump(service.name);
+    _kernel.touch();
+  }
+
+  void intercept<A, R>(Method<A, R> method, Interceptor<A, R> interceptor) => _intercept(method, interceptor);
+
+  void interceptSync<A, R>(SyncMethod<A, R> method, SyncInterceptor<A, R> interceptor) =>
+      _intercept(method, interceptor);
+
+  void interceptStream<A, T>(StreamMethod<A, T> method, StreamInterceptor<A, T> interceptor) =>
+      _intercept(method, interceptor);
 
   /// 只改结果：内核先往里走完，再把结果交给插件。
   void after<A, R>(Method<A, R> method, FutureOr<R> Function(R result, A args) fn) =>
@@ -191,21 +311,16 @@ class PluginScope {
   /// 包住一个界面组件（见 lib/plugins/ui.dart）。[wrapper] 的样子由包装点自己定，内核只管
   /// 登记、排序（先装的在外层）和撤销。
   void wrap(String point, Object wrapper) {
-    final w = _Wrap(plugin, wrapper);
-    final list = _kernel._wraps.putIfAbsent(point, () => []);
-    list.add(w);
-    _undo.add(() => list.remove(w));
+    _granted((g) => g.wrap, point, '包');
+    _add(_kernel._wraps, point, _Wrap(plugin, wrapper));
   }
 
   void on<E>(Event<E> event, FutureOr<void> Function(E event) listener) {
-    final l = _Listener(plugin, listener);
-    final list = _kernel._listeners.putIfAbsent(event.name, () => []);
-    list.add(l);
-    _undo.add(() => list.remove(l));
+    _granted((g) => g.on, event.name, '订阅');
+    _add(_kernel._listeners, event.name, _Listener(plugin, listener));
   }
 }
 
-/// 内核：装插件、停插件、调服务、发事件。
 class _Wrap {
   _Wrap(this.plugin, this.wrapper);
 
@@ -213,7 +328,62 @@ class _Wrap {
   final Object wrapper;
 }
 
+/// 一个装着的插件。[scope] 为空是在等它要的服务（[Plugin.needs]）。
+class _Entry {
+  _Entry(this.plugin);
+
+  final Plugin plugin;
+  PluginScope? scope;
+
+  /// 还在 setup 里。
+  var starting = false;
+
+  /// 启动时出错了，不再试。
+  var failed = false;
+}
+
+/// 内核：装插件、停插件、调服务、发事件。
 class Kernel {
+  Kernel() : _parent = null;
+
+  Kernel._fork(Kernel parent) : _parent = parent {
+    parent._changeListeners.add(_parentChanged);
+  }
+
+  /// 上一层。这里没有的服务往上找；一起用的（拦截、列表、包装）上一层的在前、在外。
+  final Kernel? _parent;
+
+  /// 开一个只管一段对话的内核：看得见这里装的一切，装进它的插件外面看不见。用完 [close]。
+  Kernel fork() => Kernel._fork(this);
+
+  /// 停下这一层装的所有插件，不再跟着上一层变。
+  Future<void> close() async {
+    _parent?._changeListeners.remove(_parentChanged);
+    await Future.wait([
+      for (final id in [..._entries.keys]) uninstall(id),
+    ]);
+  }
+
+  void _parentChanged() {
+    _settle();
+    _notify();
+  }
+
+  List<T> _all<T>(Map<String, List<T>> Function(Kernel k) of, String name) => [
+    ...?_parent?._all(of, name),
+    ...?of(this)[name],
+  ];
+
+  final _revisions = <String, int>{};
+
+  /// 这个服务的提供、拦截每变一次加一。只读一个服务的地方以它判断要不要重读，别的插件
+  /// 变了不受牵连。
+  int revision(Service service) => _revisionOf(service.name);
+
+  int _revisionOf(String name) => (_revisions[name] ?? 0) + (_parent?._revisionOf(name) ?? 0);
+
+  void _bump(String name) => _revisions[name] = (_revisions[name] ?? 0) + 1;
+
   /// 一个插件连续出错几次就停用。
   static const maxConsecutiveErrors = 3;
 
@@ -225,7 +395,7 @@ class Kernel {
 
   /// 包住 [point] 的插件，外层在前。
   List<(Plugin, Object)> wrappers(String point) => [
-    for (final w in _wraps[point] ?? const <_Wrap>[]) (w.plugin, w.wrapper),
+    for (final w in _all((k) => k._wraps, point)) (w.plugin, w.wrapper),
   ];
 
   /// 装、撤插件或插件说自己变了（[touch]）时通知，界面据此重建。
@@ -236,6 +406,10 @@ class Kernel {
   /// 插件自己的设置变了，按会话缓存的东西、包过的界面都要重算。
   void touch() {
     _generation++;
+    _notify();
+  }
+
+  void _notify() {
     for (final fn in [..._changeListeners]) {
       fn();
     }
@@ -245,7 +419,7 @@ class Kernel {
   void reportFailure(Plugin plugin, Object error) => _failed(plugin, error);
 
   void reportSuccess(Plugin plugin) => _succeeded(plugin);
-  final _scopes = <String, PluginScope>{};
+  final _entries = <String, _Entry>{};
   final _errors = <String, int>{};
 
   /// 最近的调用追踪，调试页用。
@@ -255,44 +429,154 @@ class Kernel {
   /// 插件被自动停用时告诉外面（设置页给一句话）。
   void Function(String pluginId, Object error)? onAutoDisabled;
 
-  bool isActive(String pluginId) => _scopes.containsKey(pluginId);
+  bool isActive(String pluginId) => switch (_entries[pluginId]) {
+    final e? => e.scope != null && !e.starting,
+    null => _parent?.isActive(pluginId) ?? false,
+  };
+
+  /// 装上了，但它要的服务（[Plugin.needs]）还没人提供。
+  bool isWaiting(String pluginId) => switch (_entries[pluginId]) {
+    final e? => e.scope == null && !e.failed,
+    null => _parent?.isWaiting(pluginId) ?? false,
+  };
 
   /// 每装、撤一个插件加一。按会话缓存的东西（系统提示、工具）以它判断要不要重算。
-  int get generation => _generation;
+  int get generation => _generation + (_parent?.generation ?? 0);
   var _generation = 0;
 
-  Iterable<String> get active => _scopes.keys;
+  Iterable<String> get active => [
+    ...?_parent?.active,
+    for (final e in _entries.entries)
+      if (e.value.scope != null && !e.value.starting) e.key,
+  ];
 
+  /// 装上插件。它要的服务还没人提供时先等着，有了再启动。[Plugin.setup] 是同步的插件，
+  /// 这个调用一返回就生效，不用等 Future。
   Future<void> install(Plugin plugin) async {
-    if (_scopes.containsKey(plugin.id)) return;
-    final scope = PluginScope._(this, plugin);
+    if (_entries.containsKey(plugin.id)) return;
+    final entry = _entries[plugin.id] = _Entry(plugin);
+    if (!_ready(plugin)) return;
     try {
-      await plugin.setup(scope);
+      final started = _start(entry);
+      if (started is Future<void>) await started;
     } on Object {
-      for (final undo in scope._undo.reversed) {
-        undo();
-      }
+      if (identical(_entries[plugin.id], entry)) _entries.remove(plugin.id);
       rethrow;
     }
-    _scopes[plugin.id] = scope;
-    _errors[plugin.id] = 0;
-    touch();
   }
 
-  Future<void> uninstall(String pluginId) async {
-    final scope = _scopes.remove(pluginId);
-    if (scope == null) return;
+  bool _has(String name) => (_providers[name]?.isNotEmpty ?? false) || (_parent?._has(name) ?? false);
+
+  bool _ready(Plugin plugin) => plugin.needs.every((s) => _has(s.name));
+
+  FutureOr<void> _start(_Entry entry) {
+    final scope = entry.scope = PluginScope._(this, entry.plugin);
+    entry.starting = true;
+    void failed() {
+      _undo(scope);
+      entry
+        ..starting = false
+        ..scope = null
+        ..failed = true;
+      touch();
+      _settle();
+    }
+
+    void done() {
+      entry.starting = false;
+      _errors[entry.plugin.id] = 0;
+      touch();
+      _settle();
+    }
+
+    final FutureOr<void> setup;
+    try {
+      setup = entry.plugin.setup(scope);
+    } on Object {
+      failed();
+      rethrow;
+    }
+    if (setup is! Future<void>) {
+      done();
+      return null;
+    }
+    return setup.then(
+      (_) async {
+        // 启动到一半被撤了：把它后来登记的也撤掉。
+        if (identical(_entries[entry.plugin.id], entry) && identical(entry.scope, scope)) return done();
+        _undo(scope);
+        await entry.plugin.dispose();
+        entry.starting = false;
+        _settle();
+      },
+      onError: (Object e, StackTrace s) {
+        if (identical(entry.scope, scope)) {
+          failed();
+        } else {
+          _undo(scope);
+          entry.starting = false;
+        }
+        Error.throwWithStackTrace(e, s);
+      },
+    );
+  }
+
+  static void _undo(PluginScope scope) {
     for (final undo in scope._undo.reversed) {
       undo();
     }
+    scope._undo.clear();
+  }
+
+  /// 有人来、有人走以后，把等到了的启动、把等的人走了的停下，直到不再变。
+  void _settle() {
+    for (final entry in [..._entries.values]) {
+      if (!identical(_entries[entry.plugin.id], entry)) continue;
+      final ready = _ready(entry.plugin);
+      if (entry.scope == null && ready && !entry.failed && !entry.starting) {
+        try {
+          final started = _start(entry);
+          if (started is Future<void>) {
+            unawaited(started.then((_) {}, onError: (Object e) => _startFailed(entry, e)));
+          }
+        } on Object catch (e) {
+          _startFailed(entry, e);
+        }
+      } else if (entry.scope case final scope? when !ready) {
+        _undo(scope);
+        entry.scope = null;
+        touch();
+        // 还在启动的，等它启动完由 _start 释放。
+        if (!entry.starting) unawaited(Future.sync(entry.plugin.dispose));
+        _settle();
+        return;
+      }
+    }
+  }
+
+  /// 等到了服务却没启动起来：不再试，告诉外面。
+  void _startFailed(_Entry entry, Object error) => onAutoDisabled?.call(entry.plugin.id, error);
+
+  Future<void> uninstall(String pluginId) async {
+    final entry = _entries.remove(pluginId);
+    final scope = entry?.scope;
+    if (entry == null || scope == null) return;
+    _undo(scope);
+    entry.scope = null;
     touch();
-    await scope.plugin.dispose();
+    _settle();
+    // 还在启动的，等它启动完由 _start 释放。
+    if (!entry.starting) await entry.plugin.dispose();
   }
 
   /// 开关一个已知的插件：开着就装上，关着就撤掉。
   Future<void> setEnabled(Plugin plugin, bool enabled) => enabled ? install(plugin) : uninstall(plugin.id);
 
   void _failed(Plugin plugin, Object error) {
+    if (!_entries.containsKey(plugin.id)) {
+      _parent?._failed(plugin, error);
+      return;
+    }
     final n = (_errors[plugin.id] ?? 0) + 1;
     _errors[plugin.id] = n;
     if (n >= maxConsecutiveErrors && plugin.trust == Trust.user) {
@@ -301,29 +585,44 @@ class Kernel {
     }
   }
 
-  void _succeeded(Plugin plugin) => _errors[plugin.id] = 0;
+  void _succeeded(Plugin plugin) =>
+      _entries.containsKey(plugin.id) ? _errors[plugin.id] = 0 : _parent?._succeeded(plugin);
 
   /// 调一个服务方法：先按登记顺序一层层往里（先装的在最外层），最里面是最后提供的实现。
   Future<R> call<A, R>(Method<A, R> method, A args) => method._invoke(this, args);
 
   Future<R> _run<A, R>(Method<A, R> method, A args) {
-    final providers = _providers[method.name];
-    if (providers == null || providers.isEmpty) {
-      throw StateError('没有插件提供 ${method.name}');
-    }
-    final provider = providers.last;
-    final layers = [...?_layers[method.name]];
+    final providers = _providersOf(method);
+    final layers = _all((k) => k._layers, method.name);
     final trace = CallTrace(method.name);
     traces.add(trace);
     if (traces.length > _keepTraces) traces.removeAt(0);
 
+    Future<R> provided(A a) async {
+      for (var i = providers.length - 1; ; i--) {
+        final p = providers[i];
+        final sw = Stopwatch()..start();
+        try {
+          // 动态调用：call 的类型参数可能被推成更宽的（如 R?），不能按登记时的类型强转。
+          final dynamic fn = p.fn;
+          final r = p.plugin.trust == Trust.builtin
+              ? await fn(a) as R
+              : await _Budget(method.policy.timeout, timed: true).guard(Future.sync(() async => await fn(a) as R));
+          trace.steps.add(TraceStep(p.plugin.id, sw.elapsedMicroseconds, 'provider'));
+          if (p.plugin.trust == Trust.user) _succeeded(p.plugin);
+          return r;
+        } on Object catch (e) {
+          if (p.plugin.trust == Trust.builtin) rethrow;
+          trace.steps.add(TraceStep(p.plugin.id, sw.elapsedMicroseconds, 'error: $e'));
+          _failed(p.plugin, e);
+          if (i == 0 || method.policy.onProviderError == OnProviderError.stop) rethrow;
+        }
+      }
+    }
+
     Future<R> run(int i, A a) async {
       if (i == layers.length) {
-        final sw = Stopwatch()..start();
-        // 动态调用：call 的类型参数可能被推成更宽的（如 R?），不能按登记时的类型强转。
-        final r = await (provider.fn as dynamic)(a) as R;
-        trace.steps.add(TraceStep(provider.plugin.id, sw.elapsedMicroseconds, 'provider'));
-        return r;
+        return provided(a);
       }
       final layer = layers[i];
       final dynamic fn = layer.fn;
@@ -373,6 +672,158 @@ class Kernel {
     return run(0, args);
   }
 
+  List<_Provider> _providersOf(Service service) {
+    final providers = _all((k) => k._providers, service.name);
+    if (providers.isEmpty) throw StateError('没有插件提供 ${service.name}');
+    return providers;
+  }
+
+  /// 调一个当场交结果的服务。列表没人往里加时是空的。
+  R get<A, R>(SyncMethod<A, R> method, A args) => method._invoke(this, args);
+
+  R _provideSync<A, R>(SyncMethod<A, R> method, A args) {
+    final providers = _providersOf(method);
+    for (var i = providers.length - 1; ; i--) {
+      final p = providers[i];
+      try {
+        final r = (p.fn as dynamic)(args) as R;
+        if (p.plugin.trust == Trust.user) _succeeded(p.plugin);
+        return r;
+      } on Object catch (e) {
+        if (p.plugin.trust == Trust.builtin) rethrow;
+        _failed(p.plugin, e);
+        if (i == 0 || method.policy.onProviderError == OnProviderError.stop) rethrow;
+      }
+    }
+  }
+
+  List<T> _merge<A, T>(ListMethod<A, T> method, A args) {
+    // sort 不保证同 order 的先后，带上装的次序。
+    final providers = _all((k) => k._providers, method.name).indexed.toList()
+      ..sort((a, b) => a.$2.order != b.$2.order ? a.$2.order.compareTo(b.$2.order) : a.$1.compareTo(b.$1));
+    final seen = <String>{};
+    final out = <T>[];
+    for (final (_, p) in providers) {
+      try {
+        // 先读完再收：读到一半出错的，一项都不要。
+        final items = [for (final item in (p.fn as dynamic)(args) as List<T>) (method.id(item), item)];
+        Object? clash;
+        for (final (id, item) in items) {
+          if (seen.add(id)) {
+            out.add(item);
+          } else {
+            clash = StateError('${method.name} 里已经有一项叫 $id');
+          }
+        }
+        if (clash != null) {
+          if (p.plugin.trust == Trust.builtin) throw clash;
+          _failed(p.plugin, clash);
+        } else if (p.plugin.trust == Trust.user) {
+          _succeeded(p.plugin);
+        }
+      } on Object catch (e) {
+        if (p.plugin.trust == Trust.builtin) rethrow;
+        _failed(p.plugin, e);
+      }
+    }
+    return out;
+  }
+
+  R _runSync<A, R>(SyncMethod<A, R> method, A args) {
+    final layers = _all((k) => k._layers, method.name);
+    R run(int i, A a) {
+      if (i == layers.length) return method._provided(this, a);
+      final layer = layers[i];
+      var called = false;
+      Object? innerError;
+      late R inner;
+      R next(A nextArgs) {
+        if (called) return innerError != null ? throw innerError! : inner;
+        called = true;
+        try {
+          return inner = run(i + 1, layer.mode == InterceptMode.full ? nextArgs : a);
+        } on Object catch (e) {
+          innerError = e;
+          rethrow;
+        }
+      }
+
+      final R r;
+      try {
+        r = (layer.fn as dynamic)(a, next) as R;
+      } on Object catch (e) {
+        // 里面一层出的错原样往外抛，不算这个插件的错。
+        if (innerError != null) rethrow;
+        if (e is Blocked) {
+          if (layer.mode == InterceptMode.observe) return next(a);
+          rethrow;
+        }
+        _failed(layer.plugin, e);
+        return next(a);
+      }
+      _succeeded(layer.plugin);
+      return layer.mode == InterceptMode.full ? r : next(a);
+    }
+
+    return run(0, args);
+  }
+
+  /// 调一个边算边交的服务。
+  Stream<T> stream<A, T>(StreamMethod<A, T> method, A args) => method._invoke(this, args);
+
+  Stream<T> _runStream<A, T>(StreamMethod<A, T> method, A args) {
+    final provider = _providersOf(method).last;
+    final layers = _all((k) => k._layers, method.name);
+    Stream<T> run(int i, A a) => i == layers.length
+        ? (provider.fn as dynamic)(a) as Stream<T>
+        : _streamLayer<A, T>(layers[i], a, (a) => run(i + 1, a));
+    return run(0, args);
+  }
+
+  Stream<T> _streamLayer<A, T>(_Layer layer, A args, Stream<T> Function(A args) inner) async* {
+    StreamIterator<T>? source;
+    // 里面交来、这一层拿了还没交出东西的，出错时从这里接上。
+    final held = Queue<T>();
+    Object? innerError;
+    Stream<T> next(A a) async* {
+      if (source != null) throw StateError('next 只能调一次');
+      final it = source = StreamIterator(inner(a));
+      while (true) {
+        try {
+          if (!await it.moveNext()) return;
+        } on Object catch (e) {
+          innerError = e;
+          rethrow;
+        }
+        held.add(it.current);
+        yield it.current;
+      }
+    }
+
+    try {
+      try {
+        await for (final item in (layer.fn as dynamic)(args, next) as Stream<T>) {
+          held.clear();
+          yield item;
+        }
+        _succeeded(layer.plugin);
+        return;
+      } on Object catch (e) {
+        if (innerError != null || e is Blocked) rethrow;
+        _failed(layer.plugin, e);
+      }
+      final it = source ??= StreamIterator(inner(args));
+      while (held.isNotEmpty) {
+        yield held.removeFirst();
+      }
+      while (await it.moveNext()) {
+        yield it.current;
+      }
+    } finally {
+      await source?.cancel();
+    }
+  }
+
   Future<bool> _innerFailed(Future<Object?> inner) async {
     try {
       await inner;
@@ -384,7 +835,7 @@ class Kernel {
 
   /// 发一个事件：各监听者各跑各的，出错只记在那个插件上，不影响发事件的一方。
   Future<void> emit<E>(Event<E> event, E value) async {
-    final list = [...?_listeners[event.name]];
+    final list = _all((k) => k._listeners, event.name);
     await Future.wait([
       for (final l in list)
         Future.sync(() async => await (l.fn as dynamic)(value))

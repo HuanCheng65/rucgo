@@ -110,6 +110,10 @@ class MiniAppPlugin extends Plugin {
       (kind: h['kind']! as String, name: h['name']! as String),
   ];
 
+  /// 编译时从代码里收出来的，内核只放行这些。
+  @override
+  Grants get grants => Grants(intercept: {for (final h in hooks) h.name}, wrap: {...wraps});
+
   JsPlugin? _surface;
   StreamSubscription<(String, Map<String, Object?>)>? _changes;
   Map<String, Object?> _pushed = const {};
@@ -145,7 +149,7 @@ class MiniAppPlugin extends Plugin {
       source: '$runtime\n${_surfaceShim(data)}\n$bundle',
       codecs: const {},
       host: host,
-      wraps: points,
+      wraps: {...wraps},
       // 载入整个应用（运行时 + SDK + 应用）比插件大：第一次可以慢些，之后每段照 4 ms。
       loadLimit: const Duration(milliseconds: 300),
       memoryLimit: 32 << 20,

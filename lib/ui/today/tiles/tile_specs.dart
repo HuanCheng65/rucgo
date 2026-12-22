@@ -13,7 +13,7 @@ import '../../../state/portal.dart';
 import '../../../state/smartcard.dart';
 import '../../../state/sports.dart';
 import '../../../state/term_calendar.dart';
-import '../../../systems/portal/identity.dart';
+import '../../../plugins/kernel.dart';
 import '../../../systems/smartcard/smartcard.dart';
 import '../../card/pay_code_page.dart';
 import '../../card/scan_flow.dart';
@@ -25,7 +25,6 @@ import '../../browser/browser.dart';
 import '../../../miniapp/apps.dart';
 import '../../../miniapp/tile_view.dart' show miniTileLevel;
 import '../../../miniapp/tiles.dart';
-import '../../../miniapp/user_apps.dart';
 import 'tile_contents.dart';
 import 'tile_levels.dart';
 import 'suggestions_tile.dart';
@@ -132,8 +131,7 @@ class TileRefresh {
 class TileLimits {
   const TileLimits(this.minW, this.minH, this.maxW, this.maxH);
 
-  factory TileLimits.of(List<String> members) {
-    final specs = members.map(tileSpec);
+  factory TileLimits.of(Iterable<TileSpec> specs) {
     int most(Iterable<int> v) => v.reduce((a, b) => a > b ? a : b);
     int least(Iterable<int> v) => v.reduce((a, b) => a < b ? a : b);
     return TileLimits(
@@ -150,11 +148,7 @@ class TileLimits {
   final int maxH;
 }
 
-AppFeature _feature(String id) => features.firstWhere((f) => f.id == id);
-
-/// 这块磁贴当前身份能不能放：对应的功能只给本科身份的（评教），别的身份不列。
-bool tileAvailable(TileSpec spec, StudyLevel? level) =>
-    features.where((f) => f.id == spec.id).firstOrNull?.availableTo(level) ?? true;
+AppFeature _feature(String id) => builtinFeatures.firstWhere((f) => f.id == id);
 
 /// 磁贴作为一个功能入口：图标与名字照搬功能登记处，点了打开那个功能。
 TileSpec _featureTile(String id, TileCategory category) {
@@ -204,11 +198,20 @@ TileSpec _infoTile(
   );
 }
 
-/// 所有能放到「今天」页的磁贴：固定的这些，加上每个迷你应用（内置的与用户做的）
-/// 一块。用户应用随时会加、删，所以每次现取。
-List<TileSpec> get tileSpecs => [..._fixedTileSpecs, for (final app in allMiniApps) _miniAppTile(app)];
+String _tileId(TileSpec spec) => spec.id;
 
-final List<TileSpec> _fixedTileSpecs = [
+/// 能放到「今天」页的磁贴：App 自带的（[builtinTiles]），加上每个迷你应用一块。读用
+/// `AppEntries`（lib/ui/entries.dart）。
+const todayTiles = ListMethod<void, TileSpec>(
+  'today.tiles@1',
+  id: _tileId,
+  policy: ServicePolicy(provide: Trust.user, userIntercept: InterceptMode.none),
+);
+
+/// App 自带的一块，写死名字的地方用。
+TileSpec builtinTile(String id) => builtinTiles.firstWhere((s) => s.id == id);
+
+final List<TileSpec> builtinTiles = [
   // 两张卡各自能点，整块没有自己要去的地方；下拉刷新重取的是卡背后的源，由页面
   // 按此刻露面的卡去要，见 [shownSuggestions]。
   TileSpec(
@@ -442,7 +445,7 @@ final _miniAppTiles = <String, (MiniAppManifest, TileSpec)>{};
 
 /// 迷你应用的磁贴：画的是应用交来的那份（见 tile()），名字是 `app:<id>`。同一份
 /// 清单只建一次，应用更新换了清单才重建。
-TileSpec _miniAppTile(MiniAppManifest app) {
+TileSpec miniAppTile(MiniAppManifest app) {
   final cached = _miniAppTiles[app.caller];
   if (cached != null && identical(cached.$1, app)) return cached.$2;
   final spec = _buildMiniAppTile(app);
@@ -470,7 +473,9 @@ const _servicePrefix = 'service:';
 
 String serviceTileId(int serviceId) => '$_servicePrefix$serviceId';
 
-TileSpec _serviceTile(String id) {
+/// [id] 是学校服务的快捷方式就给它的磁贴，别的给 null。
+TileSpec? serviceTile(String id) {
+  if (!id.startsWith(_servicePrefix)) return null;
   final serviceId = int.parse(id.substring(_servicePrefix.length));
   return TileSpec(
     id: id,
@@ -493,22 +498,8 @@ TileSpec _serviceTile(String id) {
   );
 }
 
-/// 按名字找磁贴。存下来的布局里出现了没有的名字，说明存的东西坏了，直接报错。
-TileSpec tileSpec(String id) {
-  if (id.startsWith(_servicePrefix)) return _serviceTile(id);
-  if (id.startsWith('app:')) {
-    final app = miniAppByCaller(id);
-    // 删应用时会把它的磁贴一起拿掉；万一布局里还留着（比如别处恢复的布局），
-    // 画成一块不能点的占位，不让整页出错。
-    return app != null ? _miniAppTile(app) : _goneAppTile(id);
-  }
-  return _fixedTileSpecs.firstWhere(
-    (s) => s.id == id,
-    orElse: () => throw StateError('布局里有一块不认识的磁贴「$id」'),
-  );
-}
-
-TileSpec _goneAppTile(String id) => TileSpec(
+/// 应用已经删了、布局里还留着的那块。
+TileSpec goneAppTile(String id) => TileSpec(
       id: id,
       category: TileCategory.apps,
       icon: Icons.apps_rounded,

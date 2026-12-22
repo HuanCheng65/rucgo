@@ -32,6 +32,8 @@ import '../agent/code_mode.dart' show loadCodeRuntime;
 import '../agent/workspace.dart';
 import '../miniapp/user_apps.dart';
 import '../agent/tool.dart';
+import '../plugins/agent_services.dart';
+import '../plugins/kernel.dart' show Kernel;
 import '../agent/tools/format.dart';
 import '../l10n/l10n.dart';
 import '../net/http_client.dart' show SessionExpired;
@@ -226,10 +228,19 @@ Future<DateTime?> _classEnd(ProviderContainer c, DateTime at) async {
 
 /// 任务对话用的系统提示与工具：后台与前台一字不差，同一段对话的前缀缓存才命中。不带
 /// 记忆（任务对话不读写「关于你」），多两个只在任务对话里的工具（task_note、task_done）。
-({ChatMessage system, List<AgentTool> tools}) taskPrompt(SiteDirectory directory) => (
-  system: ChatMessage.system(systemPrompt(memory: false)),
-  tools: assistantTools(memory: false, directory: directory, task: true),
-);
+///
+/// 后台进程还没有全 App 的内核，两边都只装 App 自带的这两个。
+({ChatMessage system, List<AgentTool> tools, List<AgentTool> deferred}) taskPrompt(SiteDirectory directory) {
+  final kernel = Kernel();
+  unawaited(kernel.install(CommonToolsPlugin()));
+  unawaited(kernel.install(ConversationToolsPlugin.task()));
+  final input = ToolsInput(directory);
+  return (
+    system: ChatMessage.system(systemPrompt(memory: false)),
+    tools: kernel.get(agentTools, input),
+    deferred: kernel.get(agentDeferredTools, input),
+  );
+}
 
 /// 任务对话的授权关：核对记录由任务的原话、用户在任务对话里说的话、最近办成的几步重建
 /// （见 [taskCheckRecord]）；办成一步立刻记进任务记录。
@@ -267,7 +278,7 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
   final log = await store.log(task.id);
   final model = c.read(chatModelFactoryProvider)(llm);
   final directory = await c.read(siteDirectoryProvider.future);
-  final (:system, :tools) = taskPrompt(directory);
+  final (:system, :tools, :deferred) = taskPrompt(directory);
   var history = taskHistory(log);
   // 用户在任务对话里没回答 Remi 的提问就走了：那次调用在这里收尾，否则带着调用、没有
   // 结果的回复后面接不了这一条。
@@ -327,7 +338,7 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
   final workspace = ChatWorkspace(shell: loadShell, workDir: store.workDir(task.id), apps: UserApps.sourceMounts);
   final box = ToolBox(
     tools,
-    deferred: deferredTools(),
+    deferred: deferred,
     apps: miniAppSource(() => c.read(capabilityRegistryProvider)),
     authorizer: authorizer,
     codeRuntime: loadCodeRuntime,

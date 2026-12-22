@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../entries.dart';
 import '../../../design/components.dart';
 import '../../../design/sheet.dart';
 import '../../../design/tokens.dart';
@@ -10,7 +11,6 @@ import '../../settings/settings_widgets.dart';
 import '../../../state/today_tiles.dart';
 import 'tile_options.dart';
 import 'tile_preview.dart';
-import 'tile_specs.dart';
 
 /// 编辑时点一块有设置的磁贴：上面是它此刻的样子，下面是它的选项，改了马上看到。
 ///
@@ -35,7 +35,7 @@ class TileSettingsSheet extends ConsumerWidget {
     final l10n = L10n.of(context);
     final c = context.colors;
     final t = context.type;
-    final spec = tileSpec(member);
+    final spec = ref.watch(appEntriesProvider).tile(member);
     ref.watch(tileConfigProvider);
     final store = ref.read(tileConfigProvider.notifier);
     final config = store.of(slotKey, member);

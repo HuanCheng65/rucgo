@@ -4,6 +4,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../ui/entries.dart';
 import '../capabilities/capability.dart';
 import '../capabilities/general/pages.dart';
 import '../state/dependencies.dart';
@@ -12,7 +13,6 @@ import '../systems/hall/hall.dart';
 import '../ui/card/pay_code_page.dart';
 import '../ui/hall/hall_apply_page.dart';
 import '../ui/hall/reserve_pages.dart';
-import '../ui/services/features.dart';
 import '../ui/timetable/timetable_page.dart';
 import 'apps.dart';
 import 'pages.dart';
@@ -61,7 +61,7 @@ class MiniAppPages implements PageOpener {
         ));
       default:
         final level = container.read(accountProvider).value?.current.level;
-        final feature = featuresFor(level).where((f) => f.id == to).firstOrNull;
+        final feature = container.read(appEntriesProvider).featuresFor(level).where((f) => f.id == to).firstOrNull;
         if (feature == null) throw CapabilityError(CapabilityError.notAvailable, '这位用户用不了 $to');
         if (params['week'] case final num week when to == 'timetable') {
           container.read(timetableWeekRequestProvider.notifier).request(week.toInt());

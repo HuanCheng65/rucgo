@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../entries.dart';
 import '../../../miniapp/apps.dart' show miniAppByCaller;
 import '../../../design/components.dart';
 import '../../../design/motion.dart';
@@ -111,10 +112,12 @@ String tileDescription(L10n l10n, String id) => switch (id) {
       _ => '',
     };
 
-/// 当前身份能放的磁贴：只给本科身份的（评教）别的身份不列，见 [tileAvailable]。
+/// 当前身份能放的磁贴：只给本科身份的（评教）别的身份不列，见 [AppEntries.available]。
 List<TileSpec> _specsFor(BuildContext context) {
-  final level = ProviderScope.containerOf(context, listen: false).read(accountProvider).value?.current.level;
-  return [for (final s in tileSpecs) if (tileAvailable(s, level)) s];
+  final container = ProviderScope.containerOf(context, listen: false);
+  final level = container.read(accountProvider).value?.current.level;
+  final entries = container.read(appEntriesProvider);
+  return [for (final s in entries.tiles) if (entries.available(s, level)) s];
 }
 
 String _categoryName(L10n l10n, TileCategory c) => switch (c) {
@@ -565,10 +568,10 @@ class _Home extends StatelessWidget {
               for (final (i, (id, w, h)) in row.indexed) ...[
                 if (i > 0) const SizedBox(width: tileGap),
                 _Featured(
-                  spec: tileSpec(id),
+                  spec: builtinTile(id),
                   w: w,
                   h: h,
-                  onTap: () => _openTile(l10n, tileSpec(id), (w, h)),
+                  onTap: () => _openTile(l10n, builtinTile(id), (w, h)),
                 ),
               ],
             ],

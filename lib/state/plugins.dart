@@ -22,13 +22,21 @@ import '../plugins/kernel.dart';
 import '../plugins/points.dart';
 import 'assistant.dart' show assistantMemoryProvider;
 import 'capabilities.dart';
+import '../ui/entries.dart';
 import 'chat_history.dart';
 
 /// 全 App 一个内核。App 自带的插件（提示、记忆）在建内核时就装上：它们的 setup 是同步的，
 /// 第一帧就生效。
 final pluginKernelProvider = Provider<Kernel>((ref) {
   final kernel = Kernel();
+  unawaited(kernel.install(CommonToolsPlugin()));
   unawaited(kernel.install(ref.read(basePromptPluginProvider)));
+  unawaited(kernel.install(BuiltinEntriesPlugin()));
+  // 装着的迷你应用：磁贴与服务页入口当场换好，同一帧里就找得到。
+  final entries = _AppEntries(kernel);
+  UserApps.changes.addListener(entries.sync);
+  ref.onDispose(() => UserApps.changes.removeListener(entries.sync));
+  entries.sync();
   // 记忆插件跟着身份换：旧实例撤掉，装新的。
   ref.listen(
     memoryPluginProvider,
@@ -54,6 +62,26 @@ final miniAppHookCodecs = <String, JsCodec<dynamic, dynamic>>{
   agentPromptSession.name: agentPromptSessionJs,
   agentPromptTurn.name: agentPromptTurnJs,
 };
+
+/// 每个迷你应用往入口列表里加自己的一份。先后照 [allMiniApps]，有一个变了就全部重装。
+class _AppEntries {
+  _AppEntries(this.kernel);
+
+  final Kernel kernel;
+  var _installed = const <MiniAppManifest>[];
+
+  void sync() {
+    final want = allMiniApps;
+    if (listEquals(want, _installed)) return;
+    for (final app in _installed) {
+      unawaited(kernel.uninstall(AppEntryPlugin(app).id));
+    }
+    for (final app in want) {
+      unawaited(kernel.install(AppEntryPlugin(app)));
+    }
+    _installed = want;
+  }
+}
 
 class _MiniAppPlugins {
   _MiniAppPlugins(this.kernel, this.ref);

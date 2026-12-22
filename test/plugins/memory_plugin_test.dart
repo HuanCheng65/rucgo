@@ -6,6 +6,9 @@ import 'package:rucgo/agent/prompt.dart';
 import 'package:rucgo/plugins/agent_services.dart';
 import 'package:rucgo/plugins/builtin/memory_plugin.dart';
 import 'package:rucgo/plugins/kernel.dart';
+import 'package:rucgo/state/tasks.dart';
+
+import '../agent/assistant_tools.dart';
 
 void main() {
   final directory = SiteDirectory(const []);
@@ -14,7 +17,10 @@ void main() {
 
   final input = PromptInput(directory: directory, now: now, features: features);
   Future<PromptParts> build(Kernel k) async {
-    final s = await k.call(agentPromptSession, input);
+    final conversation = k.fork();
+    await conversation.install(ConversationToolsPlugin.chat());
+    final s = await sessionPrompt(conversation, input);
+    await conversation.close();
     return PromptParts(system: s.system, tools: s.tools, turn: await k.call(agentPromptTurn, input));
   }
 
@@ -22,6 +28,7 @@ void main() {
     final store = InMemoryMemoryStore();
     await store.save(text: '约研讨间常和 2023000001 一起', now: now);
     final k = Kernel();
+    await k.install(CommonToolsPlugin());
     await k.install(BasePromptPlugin());
     final plugin = MemoryPlugin(store: store, log: MemoryChatStore());
 
@@ -41,7 +48,22 @@ void main() {
         userMessage(now: now, level: null, events: const ['撤销了预约'], text: '你好', memory: memory, blocks: blocks);
     expect(msg(null, [for (final b in on.turn) b.text]), msg(memoryIndex(await store.all()), const []));
 
+    // 关了「使用记忆」与没装一样。
+    plugin.setEnabled(false);
+    expect((await build(k)).tools.map((t) => t.name), off.tools.map((t) => t.name));
+    expect((await build(k)).systemText, off.systemText);
+    plugin.setEnabled(true);
+
     await k.uninstall(plugin.id);
     expect((await build(k)).systemText, systemPrompt(memory: false, features: features));
+  });
+
+  test('任务对话的工具名单与原来相同', () {
+    final task = taskPrompt(directory);
+    expect(
+      task.tools.map((t) => t.name),
+      assistantTools(memory: false, directory: directory, task: true).map((t) => t.name),
+    );
+    expect(task.deferred.map((t) => t.name), deferredTools().map((t) => t.name));
   });
 }

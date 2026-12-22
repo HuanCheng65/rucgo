@@ -32,6 +32,7 @@ import 'package:rucgo/systems/portal/notice.dart';
 import 'package:rucgo/systems/portal/schedule.dart';
 
 import 'fake_data.dart';
+import 'assistant_tools.dart';
 
 final _now = DateTime(2026, 11, 30, 10);
 final _tomorrow = DateTime(2026, 12, 1);

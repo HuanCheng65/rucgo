@@ -23,7 +23,6 @@ import 'tools/grades_search.dart';
 import 'tools/hall_fill.dart';
 import 'tools/hall_search.dart';
 import 'tools/hall_status.dart';
-import 'tools/memory_tools.dart';
 import '../plugins/builtin/memory_plugin.dart' show memoryInputSection, memoryUseSection, memoryBlock;
 import 'tools/place_save.dart';
 import 'tools/build_app.dart';
@@ -32,14 +31,12 @@ import 'tools/space_search.dart';
 import 'tools/tasks.dart';
 import 'tools/visitor_book.dart';
 import 'tools/weather.dart';
-import 'tools/workspace_tools.dart';
 import 'skills.dart';
 
-/// 助手的全部工具，顺序固定（工具定义是请求前缀的一部分）。[memory] 为假（关了「使用
-/// 记忆」）时不给记忆的几个工具；[directory] 是站点目录，简版写进 campus_search 的说明。
-/// [task] 为真是自动任务的对话（后台唤醒与用户在任务对话里接着问用同一套），多给
-/// task_note、task_done。
-List<AgentTool> assistantTools({required bool memory, required SiteDirectory directory, bool task = false}) => [
+/// 哪种对话都有的工具，顺序固定（工具定义是请求前缀的一部分）。[directory] 是站点目录，
+/// 简版写进 campus_search 的说明。这里几组由插件加进工具列表，见
+/// `plugins/agent_services.dart`。
+List<AgentTool> commonTools(SiteDirectory directory) => [
       const DayOverviewTool(),
       const GradesSearchTool(),
       CampusSearchTool(directory: directory),
@@ -60,14 +57,16 @@ List<AgentTool> assistantTools({required bool memory, required SiteDirectory dir
       const TaskCreateTool(),
       const TaskCancelTool(),
       const AskUserTool(),
-      if (!task) const BuildAppTool(),
-      if (task) ...const [TaskNoteTool(), TaskDoneTool()],
-      ...workspaceTools,
-      if (memory) ...const [MemorySaveTool(), MemorySearchTool(), MemoryDeleteTool(), ConversationSearchTool()],
     ];
 
+/// 只在用户自己的对话里有的。
+const chatOnlyTools = <AgentTool>[BuildAppTool()];
+
+/// 只在自动任务的对话里有的（后台唤醒与用户在任务对话里接着问用同一套）。
+const taskOnlyTools = <AgentTool>[TaskNoteTool(), TaskDoneTool()];
+
 /// 不进工具列表的长尾工具：不常用的查询、存地点，以及少用的办理（访客、挂失、评教）。模型用
-/// find_tools 查到说明，在 run_code 里调（见 [ToolBox.deferred]）。顺序固定，与 [assistantTools] 不重复。
+/// find_tools 查到说明，在 run_code 里调（见 [ToolBox.deferred]）。顺序固定，与 [commonTools] 等不重复。
 List<AgentTool> deferredTools() => const [
       DegreeProgressTool(),
       FinanceOverviewTool(),
