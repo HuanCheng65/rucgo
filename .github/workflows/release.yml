@@ -114,7 +114,8 @@ jobs:
         run: npm install --global wrangler@4
 
       - name: 传到 R2 的更新渠道
-        # 先传三个包，最后传 latest.json，传完已装的应用就能检查到新版。包里的版本名、
+        # 先传三个包，最后传说明文件（正式版 latest.json，测试版 beta.json），传完已装的
+        # 应用就能检查到新版；测试版只有打开了「接收测试版更新」的收得到。包里的版本名、
         # 提交号与版本号由脚本逐个核对。
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -123,15 +124,18 @@ jobs:
           version=$(sed -n 's/^version: *//p' pubspec.yaml)
           tool/publish_update.sh --notes "docs/release-notes/$version.txt"
 
-      - name: 核对线上的 latest.json
+      - name: 核对线上的说明文件
         run: |
           version=$(sed -n 's/^version: *//p' pubspec.yaml)
+          manifest=latest.json
+          [[ "$version" == *-* ]] && manifest=beta.json
+          echo "MANIFEST=$manifest" >> "$GITHUB_ENV"
           # 只提醒不阻断：包已经传上去了，这里连不上不该挡住后面的存档。
-          online=$(curl -fsS --retry 3 "https://dl.rucgo.rion.moe/latest.json?t=$(date +%s)" | jq -r .versionName) || online="（读取失败）"
+          online=$(curl -fsS --retry 3 "https://dl.rucgo.rion.moe/$manifest?t=$(date +%s)" | jq -r .versionName) || online="（读取失败）"
           if [[ "$online" != "$version" ]]; then
-            echo "::warning::线上 latest.json 的版本是 $online，不是 $version"
+            echo "::warning::线上 $manifest 的版本是 $online，不是 $version"
           fi
-          path=$(jq -r '.apk["arm64-v8a"].path' build/update/latest.json)
+          path=$(jq -r '.apk["arm64-v8a"].path' "build/update/$manifest")
           curl -fsS --retry 3 -o /dev/null -w "安装包 %{http_code}\n" -I "https://dl.rucgo.rion.moe/$path" \
             || echo "::warning::线上读不到 $path"
 
@@ -140,7 +144,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(sed -n 's/^version: *//p' pubspec.yaml)
-          files=(build/update/latest.json)
+          files=("build/update/$MANIFEST")
           for abi in arm64-v8a armeabi-v7a x86_64; do
             mv "build/app/outputs/flutter-apk/app-$abi-release.apk" "rucgo-$version-$abi.apk"
             files+=("rucgo-$version-$abi.apk")
