@@ -28,7 +28,7 @@ npm run deploy                  # = node build.mjs && wrangler pages deploy
 node build.mjs --site https://新地址 && npx wrangler pages deploy
 ```
 
-R2 绑定写在 `wrangler.toml`，部署时会一起生效；安装包的公开地址是 `DOWNLOAD_BASE`（https://rucgo.huanchengfly.top）。
+R2 绑定写在 `wrangler.toml`，部署时会一起生效；安装包的公开地址是 `DOWNLOAD_BASE`（https://dl.rucgo.rion.moe）。
 
 ## 改了页面文字之后
 

@@ -15,6 +15,6 @@ export async function onRequestGet({ env, request }) {
   const abi = new URL(request.url).searchParams.get('abi') || 'arm64-v8a';
   const apk = manifest.apk?.[abi] ?? manifest.apk?.['arm64-v8a'];
   if (!apk?.path || apk.path.includes('..') || apk.path.startsWith('/')) return text('暂时取不到安装包，请稍后再试。', 503);
-  const base = (env.DOWNLOAD_BASE || 'https://rucgo.huanchengfly.top').replace(/\/$/, '');
+  const base = (env.DOWNLOAD_BASE || 'https://dl.rucgo.rion.moe').replace(/\/$/, '');
   return new Response(null, { status: 302, headers: { location: `${base}/${apk.path}`, 'cache-control': 'no-store' } });
 }

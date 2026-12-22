@@ -3,7 +3,7 @@ pages_build_output_dir = "dist"
 compatibility_date = "2026-12-01"
 
 [vars]
-DOWNLOAD_BASE = "https://rucgo.huanchengfly.top"
+DOWNLOAD_BASE = "https://dl.rucgo.rion.moe"
 
 [[r2_buckets]]
 binding = "RELEASES"
