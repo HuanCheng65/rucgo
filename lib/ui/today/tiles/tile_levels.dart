@@ -8,7 +8,9 @@ library;
 
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
+import '../../../agenda/repeat.dart';
 import '../../../l10n/l10n.dart';
+import '../../../state/agenda.dart';
 import '../../../state/booking.dart';
 import '../../../state/evaluation.dart';
 import '../../../state/grade_watch.dart';
@@ -74,6 +76,17 @@ TileLevel evaluationLevel(Watch watch, TileConfig config) {
   final reminder = watch(evaluationReminderProvider).value;
   if (reminder == null) return TileLevel.calm;
   return reminder.urgent(DateTime.now()) ? TileLevel.urgent : TileLevel.attention;
+}
+
+/// 待办：今天截止的和过了期的就提醒，两小时内到点的算紧急。
+TileLevel todosLevel(Watch watch, TileConfig config) {
+  final due = watch(agendaTodosProvider).open.firstOrNull?.due;
+  if (due == null) return TileLevel.calm;
+  final now = DateTime.now();
+  if (daysBetween(now, due.date) > 0) return TileLevel.calm;
+  final at = due.at;
+  if (at != null && at.isAfter(now) && at.difference(now) <= const Duration(hours: 2)) return TileLevel.urgent;
+  return TileLevel.attention;
 }
 
 /// 新成绩：有新出分就提醒，不会紧急。

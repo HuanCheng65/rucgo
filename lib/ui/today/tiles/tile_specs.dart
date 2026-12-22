@@ -345,6 +345,16 @@ final List<TileSpec> _fixedTileSpecs = [
     refresh: () => TileRefresh([noticePreviewProvider]),
   ),
   _infoTile(
+    'todos',
+    category: TileCategory.classes,
+    min: (2, 1),
+    max: (4, 3),
+    size: (4, 2),
+    build: (extent) => TodosTile(extent: extent),
+    level: todosLevel,
+    refresh: () => TileRefresh([evaluationReminderProvider], roots: [evaluationBatchesProvider, evaluationRoundProvider]),
+  ),
+  _infoTile(
     'exams',
     category: TileCategory.classes,
     min: (2, 1),

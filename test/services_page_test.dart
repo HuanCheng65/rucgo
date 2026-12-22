@@ -184,8 +184,12 @@ void main() {
       expect(find.text('评教'), findsOneWidget);
       expect(find.text('${round.pending.length}'), findsOneWidget);
       // 评教排在考试安排之后、课程查询之前。
-      double x(String name) => tester.getCenter(find.text(name)).dx;
-      expect(x('考试安排') < x('评教') && x('评教') < x('课程查询'), isTrue);
+      double order(String name) {
+        final at = tester.getCenter(find.text(name));
+        return at.dy * 1000 + at.dx;
+      }
+
+      expect(order('考试安排') < order('评教') && order('评教') < order('课程查询'), isTrue);
     });
   }
 

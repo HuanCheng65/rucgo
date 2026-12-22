@@ -163,6 +163,7 @@ void main() {
         portalRepositoryProvider.overrideWithValue(_Portal()),
         undergraduateRepositoryProvider.overrideWithValue(_Undergraduate()),
         graduateRepositoryProvider.overrideWithValue(_NoGraduate()),
+        preferencesProvider.overrideWithValue(MemoryPrefs()),
         calendarEngineProvider.overrideWithValue(CalendarSync(port: FakeCalendar(), prefs: MemoryPrefs())),
       ],
       child: MaterialApp(

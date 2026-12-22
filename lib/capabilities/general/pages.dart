@@ -9,7 +9,8 @@ import '../capability.dart';
 /// 能开的页面：编号对说明（说明里写参数）。前面的与服务页的功能同名（ui/services/features.dart），
 /// 测试逐个查界面那边都认得。
 const pageTargets = {
-  'timetable': '课表，params.week 第几周',
+  'timetable': '日程（课表也在这里），params.week 第几周',
+  'todos': '待办',
   'grades': '成绩',
   'exams': '考试安排',
   'evaluation': '评教',

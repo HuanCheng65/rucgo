@@ -389,10 +389,10 @@ class RucSheetOption extends StatelessWidget {
                     ],
                   ),
                 ),
-                // 取值可能很长（部门全称），最多占去一半，截断在行尾。
+                // 取值占一半、靠右对齐；可能很长（部门全称），截断在行尾。
                 if (value != null) ...[
                   const SizedBox(width: Gap.m),
-                  Flexible(
+                  Expanded(
                     child: Text(value,
                         style: t.body,
                         maxLines: 1,

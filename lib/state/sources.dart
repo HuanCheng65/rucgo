@@ -51,6 +51,8 @@ abstract final class Sources {
   /// 「今天剩下的课」在取的时候按当时的时刻算好，放久了会把上完的课当成下一节。
   static const schedule = Source('scheduleOutlook', Duration(hours: 1));
   static const weekSchedule = Source('weekSchedule', Duration(hours: 6));
+  /// 日程页翻到的别的周。本周用 [weekSchedule]。
+  static const scheduleWeek = Source('scheduleWeek', Duration(hours: 6));
   static const notices = Source('noticePreview', Duration(minutes: 15), staleIsWorse: true);
   static const serviceApps = Source('serviceApps', Duration(days: 1));
   static const termCalendar = Source('termCalendar', Duration(days: 1));

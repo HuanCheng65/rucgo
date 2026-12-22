@@ -27,6 +27,7 @@ import 'reminders/notification_port.dart';
 import 'reminders/reminder_scheduler.dart';
 import 'reminders/reminder_settings.dart';
 import 'agent/memory.dart';
+import 'state/agenda_book.dart';
 import 'state/assistant.dart' show assistantMemoryProvider;
 import 'state/chat_history.dart' show ChatHistorySettings, chatStoreProvider;
 import 'state/authorization.dart';
@@ -82,6 +83,7 @@ class AppServices {
     required this.reminders,
     required this.calendar,
     required this.snapshots,
+    required this.agenda,
   });
 
   final SharedPreferencesWithCache preferences;
@@ -107,6 +109,9 @@ class AppServices {
   /// 数据源落盘的快照，见 `state/snapshots.dart`。
   final DiskSnapshots snapshots;
 
+  /// 存在本机的日程与待办，见 `state/agenda_book.dart`。
+  final AgendaStore agenda;
+
   /// [webView] 为 false 时是后台：会话失效不去 WebView 里重采，见
   /// [SessionManager.webView]。
   static Future<AppServices> open({
@@ -125,6 +130,7 @@ class AppServices {
       JsonCache.open('finance', base: supportDir),
       JsonCache.open('undergraduate', base: supportDir),
       JsonCache.open('sources', base: supportDir),
+      JsonCache.open('agenda', base: supportDir),
     ]);
     final notificationsFuture = LocalNotifications.open();
 
@@ -152,6 +158,8 @@ class AppServices {
     final financeCache = caches[4];
     final undergraduateCache = caches[5];
     final sourcesCache = caches[6];
+    // 用户自己的日程与待办，取不回来的，不在「清理缓存」之列。
+    final agendaFiles = caches[7];
     // 卡面照片单放一个目录，不进 JsonCache：它是图片，而且换身份、退出时要删掉。
     final photos = Directory('$support/card-photo');
 
@@ -195,6 +203,7 @@ class AppServices {
       reminders: reminders,
       calendar: CalendarSync(port: DeviceCalendarPort(), prefs: preferences),
       snapshots: DiskSnapshots(sourcesCache),
+      agenda: FileAgendaStore(agendaFiles),
     );
   }
 
@@ -218,6 +227,7 @@ class AppServices {
   List<Override> get overrides => [
         preferencesProvider.overrideWithValue(preferences),
         snapshotStoreProvider.overrideWithValue(snapshots),
+        agendaStoreProvider.overrideWithValue(agenda),
         localDataUsageProvider.overrideWithValue(LocalDataUsage(Directory(support))),
         assistantMemoryProvider.overrideWithValue(FileMemoryStore(Directory('$support/assistant/memory'))),
         chatStoreProvider.overrideWithValue(chats),

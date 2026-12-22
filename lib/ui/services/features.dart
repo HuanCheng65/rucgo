@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../agenda/todos_page.dart';
 import '../../design/menu.dart';
 import '../../l10n/l10n.dart';
 import '../../systems/portal/identity.dart';
@@ -103,6 +104,13 @@ final features = <AppFeature>[
     open: (context) => _push(context, const TimetablePage()),
     pinnable: false,
     offBarOnly: true,
+  ),
+  AppFeature(
+    id: 'todos',
+    group: FeatureGroup.study,
+    icon: Icons.check_circle_outline_rounded,
+    label: (l10n) => l10n.todosTitle,
+    open: (context) => _push(context, const TodosPage()),
   ),
   AppFeature(
     id: 'grades',

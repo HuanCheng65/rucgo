@@ -86,6 +86,7 @@ Future<void> _show(WidgetTester tester, _Source source) async {
       portalRepositoryProvider.overrideWithValue(_Portal()),
       undergraduateRepositoryProvider.overrideWithValue(source),
       graduateRepositoryProvider.overrideWithValue(_NoGraduate()),
+      preferencesProvider.overrideWithValue(MemoryPrefs()),
       calendarEngineProvider.overrideWithValue(CalendarSync(port: FakeCalendar(), prefs: MemoryPrefs())),
     ],
     child: MaterialApp(

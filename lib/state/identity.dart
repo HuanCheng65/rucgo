@@ -26,6 +26,7 @@ import '../systems/portal/portal_repository.dart';
 import '../systems/smartcard/smartcard_repository.dart';
 import '../systems/undergraduate/undergraduate_repository.dart';
 import '../widgets/widget_snapshot.dart';
+import 'agenda_book.dart' show AgendaStore, agendaStoreProvider;
 import 'assistant.dart' show assistantMemoryProvider;
 import 'chat_history.dart' show chatStoreProvider;
 import 'authorization.dart' show authLogProvider, forgetAuthorization;
@@ -85,6 +86,7 @@ final identitySwitchProvider = Provider<IdentitySwitch>(
     calendar: ref.watch(calendarEngineProvider),
     preferences: ref.watch(preferencesProvider),
     snapshots: ref.watch(snapshotStoreProvider),
+    agenda: ref.watch(agendaStoreProvider),
   ),
   name: 'identitySwitch',
 );
@@ -115,6 +117,7 @@ class IdentitySwitch {
     required this.calendar,
     required this.preferences,
     required this.snapshots,
+    required this.agenda,
   });
 
   final SessionStore store;
@@ -134,6 +137,9 @@ class IdentitySwitch {
   /// 数据源落盘的快照（余额、成绩……）：是这个人的，退出、换身份都清掉。没有注入时是
   /// null（测试里）。
   final SnapshotStore? snapshots;
+
+  /// 自己添加的日程与待办：是这个人的，退出时删掉；换身份（同一个人的另一个学号）不删。
+  final AgendaStore agenda;
 
   /// 助手记下的事与对话记录。是这个人的，退出时删掉；换身份（同一个人的另一个学号）
   /// 不删。
@@ -182,6 +188,7 @@ class IdentitySwitch {
     await WidgetSnapshot.clear();
     await assistantMemory.clear();
     await conversations.clear();
+    await agenda.clear();
     await forgetAuthorization(preferences);
     await authLog.clear();
     await tasks.clear();

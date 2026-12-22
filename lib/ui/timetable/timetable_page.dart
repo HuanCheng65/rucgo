@@ -6,6 +6,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../agenda/agenda.dart';
+import '../../agenda/repeat.dart';
+import '../../agenda/school.dart';
 import '../../auth/topology.dart';
 import '../../design/components.dart';
 import '../../design/motion.dart';
@@ -19,23 +22,36 @@ import '../../systems/graduate/course_tints.dart';
 import '../../systems/graduate/graduate_repository.dart';
 import '../../systems/graduate/timetable_source.dart';
 import '../../systems/graduate/timetable.dart';
+import '../../state/academic.dart';
+import '../../state/agenda.dart';
+import '../../state/booking.dart';
 import '../../state/calendar_sync.dart';
 import '../../state/dependencies.dart';
 import '../../state/identity.dart';
+import '../../state/portal.dart';
 import '../../systems/portal/identity.dart';
 import '../../systems/portal/schedule.dart';
+import '../agenda/agenda_format.dart';
+import '../agenda/day_agenda.dart';
+import '../agenda/event_editor.dart';
+import '../agenda/event_sheet.dart';
+import '../agenda/source_notes.dart';
+import '../agenda/todo_sheet.dart';
+import '../agenda/todos_about.dart';
+import '../agenda/agenda_actions.dart';
 import '../async_view.dart';
 import '../failure.dart';
 import '../format.dart';
 
-/// 「课表」页。
+/// 「日程」页：课、考试、预约、自己添加的日程，与当天截止的待办。
 ///
-/// 一屏两段：上面是选定那一周的「星期 × 节次」表，下面是本学期的课程清单——清单
-/// 里包含**没有排课**的课（免修免考一类），表里没有它们的位置，但它们确实是这学期
-/// 的选课记录。
+/// 一屏两段：上面是选定那一周的「星期 × 节次」表（或某一天的清单），下面是本学期的课程
+/// 清单——清单里包含**没有排课**的课（免修免考一类），表里没有它们的位置，但它们确实是
+/// 这学期的选课记录。
 ///
-/// 整学期的数据一次取回，翻周只在本地筛，不再打服务端。理由见
-/// [GraduateRepository.timetable]。
+/// 骨架是课表：整学期的课一次取回（理由见 [GraduateRepository.timetable]），先画出来；
+/// 当前学期的课以门户按周给的日程为准，调课、换教室在那里看得见，见 [agendaWeekProvider]。
+/// 课表推不出第一周是哪天的（[Timetable.firstMonday]），对不上日期，只画课。
 ///
 /// 课表从哪里来按当前身份的培养层次定：研究生取研究生系统，本科（含校友）取本科
 /// 教务。两边交出的是同一种课表，画法一样，见 [TimetableSource]。
@@ -180,8 +196,41 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
     }
     final held = _heldWeek;
     if (held != null) return held.clamp(1, timetable.weekCount < 1 ? 1 : timetable.weekCount);
-    return timetable.weekOf(DateTime.now()) ?? 1;
+    return _thisWeek(timetable) ?? 1;
   }
+
+  /// 当前学期结束以后还能往后翻几周：假期里也有考试、预约与自己的安排。
+  static const _afterTerm = 12;
+
+  /// 看的是当前学期。门户的日程、「回到本周」、学期后面的几周只对它有意义。
+  bool _isCurrent(Timetable timetable) {
+    final terms = _shown?.terms;
+    return terms == null || widget.source.defaultTerm(terms).code == timetable.term.code;
+  }
+
+  /// 最多翻到第几周。
+  int _weeks(Timetable timetable) =>
+      timetable.weekCount + (timetable.firstMonday != null && _isCurrent(timetable) ? _afterTerm : 0);
+
+  /// 今天在第几周，超出教学周的照样往后数。不在能翻到的范围里是 null。
+  int? _thisWeek(Timetable timetable) {
+    final monday = timetable.firstMonday;
+    if (monday == null) return null;
+    final days = daysBetween(monday, DateTime.now());
+    final week = days < 0 ? 0 : days ~/ 7 + 1;
+    return week >= 1 && week <= _weeks(timetable) ? week : null;
+  }
+
+  /// 没有课的学期没有第一周可言：从本周起按日期看。
+  static Timetable _dated(Timetable timetable) => timetable.meetings.isNotEmpty
+      ? timetable
+      : Timetable(
+          term: timetable.term,
+          courses: timetable.courses,
+          meetings: const [],
+          periodPlans: timetable.periodPlans,
+          firstMonday: mondayOf(DateTime.now()),
+        );
 
   /// 这一次加载里已经按要求翻到的那一周。课表分两步画（先缓存后联网），第二步不该
   /// 又把它翻回今天所在的那一周。这一次加载结束就不再作数。
@@ -321,6 +370,8 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
     if (fresh case AsyncData(value: final shown)
         when shown.timetable.term.code == source.defaultTerm(shown.terms).code) {
       ref.read(calendarSyncProvider.notifier).timetableFetched(shown.timetable);
+      // 别处从存着的课表算（「下次课前」、补课）的，换成新的这一份。
+      ref.invalidate(storedTermProvider);
     }
 
     _heldWeek = null;
@@ -382,12 +433,31 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
   /// 登录完成后的重取由 [initState] 里那个监听做，这里只管唤起登录。
   void _signIn(RemoteSystem system) => signIn(context, ref, system);
 
+  /// 选中的那一天，添加日程时默认落在它上面。按周看时：本周是今天，别的周是星期一。
+  DateTime _dayInView(Timetable timetable) {
+    final weekday = _byDay ? _weekday : (_thisWeek(timetable) == _week ? DateTime.now().weekday : 1);
+    return timetable.dayOf(week: _week, weekday: weekday) ?? dateOf(DateTime.now());
+  }
+
+  Future<void> _refreshAll(Timetable? timetable) async {
+    final monday = timetable?.dayOf(week: _week, weekday: 1);
+    if (monday != null) {
+      ref.invalidate(weekScheduleProvider);
+      ref.invalidate(scheduleWeekProvider(monday));
+      ref.invalidate(examsProvider);
+      ref.invalidate(myReservationsProvider);
+    }
+    await _pull(_shown?.timetable.term);
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     final shown = _shown;
+    final timetable = shown == null ? null : _dated(shown.timetable);
+    final hasClasses = timetable != null && timetable.meetings.isNotEmpty;
+    final hasDates = timetable?.firstMonday != null;
 
-    final hasWeeks = shown != null && shown.timetable.meetings.isNotEmpty;
     return RucPage(
       controller: widget.controller,
       title: l10n.tabTimetable,
@@ -402,7 +472,13 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
             busy: _refreshing,
             onPressed: () => _load(shown?.timetable.term),
           ),
-        if (hasWeeks)
+        if (hasDates)
+          RucBarAction(
+            icon: Icons.add_rounded,
+            tooltip: l10n.agendaAdd,
+            onPressed: () => EventEditor.add(context, _dayInView(timetable!)),
+          ),
+        if (hasClasses)
           RucBarAction(
             icon: _byDay ? Icons.grid_view_rounded : Icons.view_agenda_outlined,
             tooltip: _byDay ? l10n.timetableShowWeek : l10n.timetableShowDay,
@@ -410,20 +486,22 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
           ),
       ],
       // 周次条吸顶：往下翻到课程清单时，也看得到这是第几周、能直接翻周。
-      pinned: hasWeeks
+      pinned: timetable != null && (hasClasses || hasDates)
           ? TimetableHeader(
-              timetable: shown.timetable,
+              timetable: timetable,
               week: _week,
+              weeks: _weeks(timetable),
+              thisWeek: _thisWeek(timetable),
               onWeek: (week) => setState(() => _week = week),
             )
           : null,
-      onRefresh: () => _pull(shown?.timetable.term),
+      onRefresh: () => _refreshAll(timetable),
       padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.xxl),
       children: [
         RucSwitcher(
           child: KeyedSubtree(
             key: ValueKey(shown != null),
-            child: shown != null ? _body(shown) : _blank(l10n),
+            child: shown != null ? _body(shown, timetable!) : _blank(l10n),
           ),
         ),
       ],
@@ -525,45 +603,102 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
     );
   }
 
-  Widget _body(_Shown shown) {
+  /// 表上、清单上每一天有什么。推不出日期的课表没有。
+  PlannedDays? _planned(_Shown shown, Timetable timetable) {
+    if (timetable.firstMonday == null) return null;
+    final current = _isCurrent(shown.timetable);
+    final palette = context.colors.courses;
+    final classes = {for (final c in timetable.courses) c.className: c};
+    final names = {for (final c in timetable.courses) c.className: c.courseName};
+
+    List<AgendaEvent> ofWeek(int week, AgendaWeek planned) {
+      final monday = timetable.dayOf(week: week, weekday: 1)!;
+      final school = current ? planned.school : null;
+      return [
+        ...school ?? schoolEvents(timetableDays(timetable, _shownNotes, monday, addDays(monday, 6)), courseNames: names),
+        ...planned.others,
+      ];
+    }
+
+    // 前后两周一起备着：手指一拖，邻周就露出来了。
+    final events = <AgendaEvent>[];
+    for (final week in [_week - 1, _week, _week + 1]) {
+      if (week < 1 || week > _weeks(timetable)) continue;
+      final monday = timetable.dayOf(week: week, weekday: 1)!;
+      events.addAll(ofWeek(week, ref.watch(agendaWeekProvider(monday))));
+    }
+    final todos = ref.watch(agendaTodosProvider);
+
+    return PlannedDays(
+      events: {
+        for (final e in events)
+          // 校历画在表头的备注里，跨着两周的只留一份。
+          if (e.kind != EventKind.calendar) e.id: e,
+      }.values.toList(),
+      todos: todos.open,
+      tintOf: (e) => switch (classes[e.series?.substring(courseId('').length)]) {
+        final course? when e.kind == EventKind.course => palette[shown.tints.of(course.classCode) % palette.length],
+        // 门户有、课表里没有的课。
+        _ => e.kind == EventKind.course ? palette[e.title.hashCode % palette.length] : null,
+      },
+      onEvent: (e) => showRucSheet<void>(
+        context: context,
+        builder: (_) => EventSheet(
+          event: e,
+          more: switch (classes[e.series?.substring(courseId('').length)]) {
+            final course? when e.kind == EventKind.course => courseFacts(L10n.of(context), timetable, course),
+            _ => const [],
+          },
+        ),
+      ),
+      onTodo: (todo) => todo.can.contains(AgendaCan.edit)
+          ? unawaited(TodoSheet.open(context, todo))
+          : unawaited(openAgendaItem(context, todo)),
+      onDay: (day) => setState(() {
+        _byDay = true;
+        _weekday = day.weekday;
+      }),
+    );
+  }
+
+  Widget _body(_Shown shown, Timetable timetable) {
     final l10n = L10n.of(context);
-    final timetable = shown.timetable;
     final failure = _failureNote(l10n);
+    final planned = _planned(shown, timetable);
+    final monday = timetable.dayOf(week: _week, weekday: 1);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ?failure,
-        if (timetable.meetings.isEmpty)
-          RucMessage(text: l10n.timetableEmpty)
-        else ...[
-          ?_notesFailure(l10n, timetable),
-          // 按周、按天两种看法在原地淡入淡出：同一份课表换个摆法，不是去了别处。
-          RucSwitcher(
-            child: _byDay
-                ? TimetableDayView(
-              key: const ValueKey('day'),
-              timetable: timetable,
-              tints: shown.tints,
-              notes: _shownNotes,
-              week: _week,
-              weekday: _weekday,
-              onWeekday: (weekday) => setState(() => _weekday = weekday),
-              onTap: (meeting) =>
-                  _showCourse(timetable.courseOf(meeting), meeting),
-            )
-                : TimetableGrid(
-              key: const ValueKey('week'),
-              timetable: timetable,
-              tints: shown.tints,
-              notes: _shownNotes,
-              week: _week,
-              now: DateTime.now(),
-              onWeek: (week) => setState(() => _week = week),
-              onTap: (meeting) =>
-                  _showCourse(timetable.courseOf(meeting), meeting),
-            ),
-          ),
-        ],
+        if (timetable.meetings.isNotEmpty) ?_notesFailure(l10n, timetable),
+        if (monday != null) AgendaSourceNotes(sources: ref.watch(agendaWeekProvider(monday)).sources),
+        // 按周、按天两种看法在原地淡入淡出：同一份日程换个摆法，不是去了别处。
+        RucSwitcher(
+          child: _byDay || timetable.meetings.isEmpty
+              ? TimetableDayView(
+                  key: const ValueKey('day'),
+                  timetable: timetable,
+                  tints: shown.tints,
+                  notes: _shownNotes,
+                  week: _week,
+                  weekday: _weekday,
+                  planned: planned,
+                  onWeekday: (weekday) => setState(() => _weekday = weekday),
+                  onTap: (meeting) => _showCourse(timetable.courseOf(meeting), meeting),
+                )
+              : TimetableGrid(
+                  key: const ValueKey('week'),
+                  timetable: timetable,
+                  tints: shown.tints,
+                  notes: _shownNotes,
+                  week: _week,
+                  weeks: _weeks(timetable),
+                  planned: planned,
+                  now: DateTime.now(),
+                  onWeek: (week) => setState(() => _week = week),
+                  onTap: (meeting) => _showCourse(timetable.courseOf(meeting), meeting),
+                ),
+        ),
         const SizedBox(height: Gap.xl),
         // 学期一学期才换一次，不占页面顶上；但要看得见，所以放在课程清单上面，
         // 而不是收进一个没有名字的菜单。
@@ -573,10 +708,13 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
           onPick: _load,
         ),
         const SizedBox(height: Gap.m - 2),
-        _CourseList(
-          timetable: timetable,
-          onTap: (course) => _showCourse(course, null),
-        ),
+        if (timetable.courses.isEmpty)
+          RucMessage(text: l10n.timetableEmpty)
+        else
+          _CourseList(
+            timetable: timetable,
+            onTap: (course) => _showCourse(course, null),
+          ),
       ],
     );
   }
@@ -588,6 +726,34 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
           timetable: _shown!.timetable, course: course, meeting: meeting),
     );
   }
+}
+
+/// 表与清单要画的日程与待办，和点了以后做什么。
+class PlannedDays {
+  PlannedDays({
+    required List<AgendaEvent> events,
+    required this.todos,
+    required this.tintOf,
+    required this.onEvent,
+    required this.onTodo,
+    required this.onDay,
+  })  : _events = events..sort((a, b) => a.start.compareTo(b.start));
+
+  final List<AgendaEvent> _events;
+  final List<AgendaTodo> todos;
+  final CourseTint? Function(AgendaEvent) tintOf;
+  final void Function(AgendaEvent) onEvent;
+  final void Function(AgendaTodo) onTodo;
+  final void Function(DateTime day) onDay;
+
+  /// 这一天的日程，全天的在前。
+  List<AgendaEvent> eventsOn(DateTime day) {
+    final all = [for (final e in _events) if (e.on(day)) e];
+    return [for (final e in all) if (e.allDay) e, for (final e in all) if (!e.allDay) e];
+  }
+
+  /// 这一天截止的待办。
+  List<AgendaTodo> todosOn(DateTime day) => [for (final t in todos) if (t.due?.date == day) t];
 }
 
 /// 学期选择。只有一行，点开是一张清单。
@@ -643,16 +809,24 @@ class _TermBar extends StatelessWidget {
 /// **翻周有看得见的按钮，不只靠手势。**表上能左右滑着翻，但按天看的时候没有那张
 /// 表，只靠手势的话那一页就换不了周；而且一个看不见的手势本来就没人知道。
 class TimetableHeader extends StatelessWidget {
-  const TimetableHeader({
+  TimetableHeader({
     super.key,
     required this.timetable,
     required this.week,
     required this.onWeek,
     this.now,
-  });
+    int? weeks,
+    this.thisWeek,
+  }) : weeks = weeks ?? timetable.weekCount;
 
   final Timetable timetable;
   final int week;
+
+  /// 最多翻到第几周。超出教学周的只写日期。
+  final int weeks;
+
+  /// 本周是第几周，不给就按教学周算。
+  final int? thisWeek;
 
   /// 「现在」，用来判断是不是本周。测试里钉死，平时不传就是此刻。
   final DateTime? now;
@@ -665,7 +839,8 @@ class TimetableHeader extends StatelessWidget {
     final t = context.type;
     final monday = timetable.dayOf(week: week, weekday: 1);
     final sunday = timetable.dayOf(week: week, weekday: 7);
-    final thisWeek = timetable.weekOf(now ?? DateTime.now());
+    final thisWeek = this.thisWeek ?? timetable.weekOf(now ?? DateTime.now());
+    final teaching = week <= timetable.weekCount;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, Gap.l, Gap.m),
@@ -692,7 +867,11 @@ class TimetableHeader extends StatelessWidget {
                           fit: BoxFit.scaleDown,
                           alignment: Alignment.centerLeft,
                           child:
-                              Text(l10n.timetableWeek(week), style: t.heading),
+                              Text(
+                              teaching || monday == null || sunday == null
+                                  ? l10n.timetableWeek(week)
+                                  : l10n.timetableWeekDates(monday, sunday),
+                              style: t.heading),
                         ),
                       ),
                       if (thisWeek != null && thisWeek != week) ...[
@@ -705,7 +884,7 @@ class TimetableHeader extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (monday != null && sunday != null)
+                if (teaching && monday != null && sunday != null)
                   Text(l10n.timetableWeekDates(monday, sunday), style: t.label),
               ],
             ),
@@ -720,7 +899,7 @@ class TimetableHeader extends StatelessWidget {
             icon: Icons.chevron_right_rounded,
             tooltip: l10n.timetableNextWeek,
             onPressed:
-                week < timetable.weekCount ? () => onWeek(week + 1) : null,
+                week < weeks ? () => onWeek(week + 1) : null,
           ),
         ],
       ),
@@ -1025,7 +1204,7 @@ class _WeekPagerState extends State<_WeekPager>
 
 /// 「星期 × 节次」表。
 class TimetableGrid extends StatelessWidget {
-  const TimetableGrid({
+  TimetableGrid({
     super.key,
     required this.timetable,
     required this.tints,
@@ -1034,9 +1213,17 @@ class TimetableGrid extends StatelessWidget {
     required this.onWeek,
     required this.onTap,
     this.now,
-  });
+    this.planned,
+    int? weeks,
+  }) : weeks = weeks ?? timetable.weekCount;
 
   final Timetable timetable;
+
+  /// 每天有什么。不给就只画课表上的课。
+  final PlannedDays? planned;
+
+  /// 最多翻到第几周。
+  final int weeks;
 
   /// 「现在」。画今天那一列与当前时刻线用；测试里钉死，平时不传就是此刻。
   final DateTime? now;
@@ -1071,7 +1258,7 @@ class TimetableGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final periods = _periods(timetable);
-    final rows = _rowRange(timetable, periods);
+    final rows = _rowRange(periods);
 
     return LayoutBuilder(builder: (context, constraints) {
       final columnWidth = (constraints.maxWidth - _gutter) / _visibleColumns;
@@ -1105,7 +1292,7 @@ class TimetableGrid extends StatelessWidget {
           Expanded(
             child: _WeekPager(
               week: week,
-              weekCount: timetable.weekCount,
+              weekCount: weeks,
               viewport: constraints.maxWidth - _gutter,
               stripWidth: (week) => columnWidth * _weekdays(week).length,
               onWeek: onWeek,
@@ -1169,9 +1356,7 @@ class TimetableGrid extends StatelessWidget {
               // 今天那一列的星期与日期压在一块实心胶囊里。只给今天：它是整张表
               // 唯一需要一眼找到的那一列。
               final fg = isToday ? c.surface : c.textSecondary;
-              return Column(
-                children: [
-                  Container(
+              final name = Container(
                     width: double.infinity,
                     margin: const EdgeInsets.symmetric(horizontal: Gap.xs),
                     padding: const EdgeInsets.symmetric(
@@ -1182,7 +1367,7 @@ class TimetableGrid extends StatelessWidget {
                     ),
                     child: Column(
                       children: [
-                        Text(_weekdayName(l10n, weekday),
+                        Text(weekdayName(l10n, weekday),
                             style: t.cellMeta.copyWith(color: fg)),
                         if (day != null)
                           Text(l10n.weekdayDate(day),
@@ -1190,8 +1375,20 @@ class TimetableGrid extends StatelessWidget {
                                   color: isToday ? c.surface : c.textPrimary)),
                       ],
                     ),
-                  ),
+                  );
+              final planned = this.planned;
+              return Column(
+                children: [
+                  if (planned == null || day == null)
+                    name
+                  else
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => planned.onDay(day),
+                      child: name,
+                    ),
                   ?_note(context, week, weekday),
+                  if (planned != null && day != null) ..._due(context, planned, day),
                 ],
               );
             }),
@@ -1200,7 +1397,34 @@ class TimetableGrid extends StatelessWidget {
     );
   }
 
-  /// 表头里那一行校历备注。
+  /// 表头下面当天截止的待办，至多两件，多出来的写「+N」，点了按天看。
+  List<Widget> _due(BuildContext context, PlannedDays planned, DateTime day) {
+    final c = context.colors;
+    final style = context.type.cellMeta.copyWith(color: c.textPrimary, height: 1.25);
+    final todos = planned.todosOn(day);
+    Widget card(String text, VoidCallback onTap, {bool framed = true}) => Padding(
+          padding: const EdgeInsets.fromLTRB(1.5, 3, 1.5, 0),
+          child: Material(
+            color: Colors.transparent,
+            shape: framed ? rucShape(Radii.inner).copyWith(side: BorderSide(color: c.textTertiary)) : rucShape(Radii.inner),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
+                child: Text(text, style: style, maxLines: 2, overflow: TextOverflow.ellipsis),
+              ),
+            ),
+          ),
+        );
+    return [
+      for (final todo in todos.take(2)) card(todo.title, () => planned.onTodo(todo)),
+      if (todos.length > 2) card('+${todos.length - 2}', () => planned.onDay(day), framed: false),
+    ];
+  }
+
+  /// 表头里那一行校历备注，后面接着这一天的全天日程。
   ///
   /// **不替课表下判断。**十月一日那一格照旧排着星期四的课，备注只说这天是国庆节
   /// 放假；哪几节真的停，两处数据都没有写。
@@ -1258,17 +1482,40 @@ class TimetableGrid extends StatelessWidget {
                 ),
               ),
             ),
-          for (final meeting in meetings)
-            Positioned(
+          if (planned case final planned? when day != null)
+            for (final (:event, :top, :height, :lane, :lanes) in _place(planned, day, rows))
+              Positioned.fill(
+                top: top,
+                bottom: null,
+                child: FractionallySizedBox(
+                  alignment: Alignment(lanes == 1 ? 0 : -1 + 2 * lane / (lanes - 1), 0),
+                  widthFactor: 1 / lanes,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 1.5),
+                    child: SizedBox(
+                      height: height,
+                      child: _Block(
+                        place: event.place ?? '',
+                        title: event.title,
+                        look: eventLook(c, event, planned.tintOf(event)),
+                        onTap: () => planned.onEvent(event),
+                      ),
+                    ),
+                  ),
+                ),
+              )
+          else
+            for (final meeting in meetings)
+              Positioned(
               top: (meeting.fromPeriod - first) * _rowHeight + 1.5,
               left: 1.5,
               right: 1.5,
               height:
                   (meeting.toPeriod - meeting.fromPeriod + 1) * _rowHeight - 3,
               child: _Block(
-                room: meeting.room,
-                course: timetable.courseOf(meeting),
-                tint: _tintFor(context, meeting),
+                place: meeting.room,
+                title: timetable.courseOf(meeting).courseName,
+                look: _tintFor(context, meeting),
                 onTap: () => onTap(meeting),
               ),
             ),
@@ -1290,17 +1537,86 @@ class TimetableGrid extends StatelessWidget {
   ///
   /// 只画真的排到课的那一段：方案有十四节，而这学期最早第 1 节、最晚第 13 节，
   /// 把十四行全画出来只是多两行空格。
-  static List<Period> _rowRange(Timetable timetable, List<Period> periods) {
+  ///
+  /// 这一周有落在外面的日程（晚上的预约、自己添加的），就多画几节把它包进来。
+  List<Period> _rowRange(List<Period> periods) {
     var from = timetable.meetings.first.fromPeriod;
     var to = timetable.meetings.first.toPeriod;
     for (final meeting in timetable.meetings) {
       if (meeting.fromPeriod < from) from = meeting.fromPeriod;
       if (meeting.toPeriod > to) to = meeting.toPeriod;
     }
+    if (planned case final planned?) {
+      for (var weekday = 1; weekday <= 7; weekday++) {
+        final day = timetable.dayOf(week: week, weekday: weekday);
+        if (day == null) continue;
+        for (final e in planned.eventsOn(day)) {
+          if (e.allDay) continue;
+          final (start, end) = _clip(e, day);
+          for (final p in periods) {
+            if (p.index < from && p.to > start) from = p.index;
+            if (p.index > to && p.from < end) to = p.index;
+          }
+        }
+      }
+    }
     return [
       for (final period in periods)
         if (period.index >= from && period.index <= to) period,
     ];
+  }
+
+  /// [e] 在 [day] 这一天里从几点到几点。跨零点的截在当天。
+  static (Duration, Duration) _clip(AgendaEvent e, DateTime day) {
+    Duration clock(DateTime t) => t.isBefore(day)
+        ? Duration.zero
+        : dateOf(t) != day
+            ? const Duration(hours: 24)
+            : Duration(hours: t.hour, minutes: t.minute);
+    return (clock(e.start), clock(e.end));
+  }
+
+  /// 一块最矮多高：放得下一行字。
+  static const _minBlock = 28.0;
+
+  /// 每条日程画在哪。时间重叠的并排，各占一份宽。
+  static List<({AgendaEvent event, double top, double height, int lane, int lanes})> _place(
+      PlannedDays planned, DateTime day, List<Period> rows) {
+    final full = rows.length * _rowHeight;
+    double at(Duration clock) =>
+        nowOffset(rows, clock, _rowHeight) ?? (clock < rows.first.from ? 0 : full);
+
+    final placed = <({AgendaEvent event, double top, double bottom, int lane})>[];
+    final out = <({AgendaEvent event, double top, double height, int lane, int lanes})>[];
+    void flush() {
+      if (placed.isEmpty) return;
+      final lanes = placed.map((p) => p.lane).reduce((a, b) => a > b ? a : b) + 1;
+      for (final p in placed) {
+        out.add((event: p.event, top: p.top + 1.5, height: p.bottom - p.top - 3, lane: p.lane, lanes: lanes));
+      }
+      placed.clear();
+    }
+
+    for (final e in planned.eventsOn(day)) {
+      if (e.allDay) continue;
+      final (start, end) = _clip(e, day);
+      var top = at(start);
+      var bottom = at(end);
+      if (bottom - top < _minBlock) {
+        if (top + _minBlock > full) top = full - _minBlock;
+        bottom = top + _minBlock;
+      }
+      // 与前面几条都不沾边，另起一组。
+      if (placed.every((p) => p.bottom <= top)) flush();
+      final taken = {for (final p in placed) if (p.bottom > top) p.lane};
+      var lane = 0;
+      while (taken.contains(lane)) {
+        lane++;
+      }
+      placed.add((event: e, top: top, bottom: bottom, lane: lane));
+    }
+    flush();
+    return out;
   }
 
   /// 表上要画哪几列。
@@ -1318,7 +1634,12 @@ class TimetableGrid extends StatelessWidget {
       if (meeting.weekday > last) last = meeting.weekday;
     }
     for (var weekday = 7; weekday > last; weekday--) {
-      if (_noteOf(week, weekday).isNotEmpty) {
+      final day = timetable.dayOf(week: week, weekday: weekday);
+      final planned = this.planned;
+      if (_noteOf(week, weekday).isNotEmpty ||
+          (planned != null &&
+              day != null &&
+              (planned.eventsOn(day).isNotEmpty || planned.todosOn(day).isNotEmpty))) {
         last = weekday;
         break;
       }
@@ -1330,16 +1651,21 @@ class TimetableGrid extends StatelessWidget {
   String _noteOf(int week, int weekday) {
     final day = timetable.dayOf(week: week, weekday: weekday);
     if (day == null) return '';
-    return notes.on(day).join(' · ');
+    return [
+      ...notes.on(day),
+      for (final e in planned?.eventsOn(day) ?? const <AgendaEvent>[])
+        if (e.allDay) e.title,
+    ].join(' · ');
   }
 
   /// 这一块该用色板里的哪一档。
   ///
   /// 档位由 [CourseTints] 给出并存在磁盘上，同一学期内固定；深浅两套主题各自从
   /// [RucColors] 里取自己那一份，这里不判断当前是哪套。
-  CourseTint _tintFor(BuildContext context, Meeting meeting) {
+  ({Color surface, Color text}) _tintFor(BuildContext context, Meeting meeting) {
     final palette = context.colors.courses;
-    return palette[tints.of(meeting.classCode) % palette.length];
+    final tint = palette[tints.of(meeting.classCode) % palette.length];
+    return (surface: tint.surface, text: tint.text);
   }
 
   /// 整张表共用的那套节次。
@@ -1349,20 +1675,20 @@ class TimetableGrid extends StatelessWidget {
       timetable.periodsOf(timetable.meetings.first);
 }
 
-/// 表上的一块课。
+/// 表上的一块：一节课，或一条别的日程。
 class _Block extends StatelessWidget {
   const _Block({
-    required this.room,
-    required this.course,
-    required this.tint,
+    required this.place,
+    required this.title,
+    required this.look,
     required this.onTap,
   });
 
-  final String room;
-  final CourseTask course;
+  final String place;
+  final String title;
 
-  /// 这门课的颜色。同一门课在整张表上是同一个，见 [Timetable.tintOf]。
-  final CourseTint tint;
+  /// 底色与字色。同一门课在整张表上是同一种。
+  final ({Color surface, Color text}) look;
 
   final VoidCallback onTap;
 
@@ -1370,7 +1696,7 @@ class _Block extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.type;
     return Material(
-      color: tint.surface,
+      color: look.surface,
       shape: rucShape(Radii.inner),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -1384,19 +1710,19 @@ class _Block extends StatelessWidget {
               // 几像素，渐隐的那截常常正好是区分两门课的那几个字。
               Flexible(
                 child: Text(
-                  course.courseName,
-                  style: t.cellTitle.copyWith(color: tint.text),
+                  title,
+                  style: t.cellTitle.copyWith(color: look.text),
                   overflow: TextOverflow.ellipsis,
                   maxLines: 4,
                 ),
               ),
               const SizedBox(height: 2),
               Text(
-                room,
+                place,
                 // 教室也走这门课的字色，只是淡一档：底色有二十种，一律用中性灰会
                 // 在有的块上偏亮、有的块上偏暗。
                 style: t.cellMeta
-                    .copyWith(color: tint.text.withValues(alpha: 0.75)),
+                    .copyWith(color: look.text.withValues(alpha: 0.75)),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -1429,7 +1755,11 @@ class TimetableDayView extends StatelessWidget {
     required this.weekday,
     required this.onWeekday,
     required this.onTap,
+    this.planned,
   });
+
+  /// 每天有什么。不给就只列课表上的课。
+  final PlannedDays? planned;
 
   final Timetable timetable;
   final CourseTints tints;
@@ -1466,11 +1796,15 @@ class TimetableDayView extends StatelessWidget {
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 2),
                   child: _DayChip(
-                    name: _weekdayName(l10n, w),
+                    name: weekdayName(l10n, w),
                     date: timetable.dayOf(week: week, weekday: w),
                     selected: w == weekday,
                     today: isToday(timetable.dayOf(week: week, weekday: w)),
-                    busy: timetable.on(week: week, weekday: w).isNotEmpty,
+                    busy: switch ((planned, timetable.dayOf(week: week, weekday: w))) {
+                      (final planned?, final day?) =>
+                        planned.eventsOn(day).isNotEmpty || planned.todosOn(day).isNotEmpty,
+                      _ => timetable.on(week: week, weekday: w).isNotEmpty,
+                    },
                     onTap: () => onWeekday(w),
                   ),
                 ),
@@ -1484,7 +1818,16 @@ class TimetableDayView extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(Gap.xs, 0, Gap.xs, Gap.m),
             child: Text(note, style: t.label),
           ),
-        if (meetings.isEmpty)
+        if (planned case final planned? when day != null)
+          DayAgenda(
+            day: day,
+            now: today,
+            events: planned.eventsOn(day),
+            todos: planned.todosOn(day),
+            tintOf: planned.tintOf,
+            onEvent: planned.onEvent,
+          )
+        else if (meetings.isEmpty)
           Container(
             padding: const EdgeInsets.all(Gap.xl + 2),
             decoration: ShapeDecoration(
@@ -1697,18 +2040,12 @@ class _CourseSheet extends StatelessWidget {
     final l10n = L10n.of(context);
     final block = meeting;
 
-    // 空的字段整行不出现。摆一行「开课单位」后面什么都没有，比不摆更难读。
-    List<Widget> facts(List<(String, String)> pairs) => [
-          for (final (label, value) in pairs)
-            if (value.isNotEmpty) RucSheetFact(label: label, value: value),
-        ];
-
     // 先说什么时候、在哪儿上，再说这门课本身。
-    final when = facts([
+    final when = _facts([
       if (block != null) ...[
         (
           l10n.timetableFieldTime,
-          '${_weekdayName(l10n, block.weekday)} '
+          '${weekdayName(l10n, block.weekday)} '
               '${l10n.timetablePeriods(block.fromPeriod, block.toPeriod)}'
         ),
         (l10n.timetableFieldRoom, block.room),
@@ -1720,8 +2057,27 @@ class _CourseSheet extends StatelessWidget {
         ),
       if (course.firstDay != null) (l10n.timetableFieldFirstDay, l10n.timetableFieldDay(course.firstDay!)),
     ]);
-    final about = facts([
-      (l10n.timetableFieldTeachers, course.teachers),
+    final about = _aboutCourse(l10n, course);
+
+    return RucSheetFrame(
+      title: course.courseName,
+      children: [
+        if (when.isNotEmpty) RucSheetGroup(children: when),
+        TodosAbout(link: AgendaLink(to: courseId(course.className), title: course.courseName)),
+        if (about.isNotEmpty) RucSheetGroup(children: about),
+      ],
+    );
+  }
+}
+
+/// 空的字段整行不出现。摆一行「开课单位」后面什么都没有，比不摆更难读。
+List<Widget> _facts(List<(String, String)> pairs) => [
+      for (final (label, value) in pairs)
+        if (value.isNotEmpty) RucSheetFact(label: label, value: value),
+    ];
+
+List<Widget> _aboutCourse(L10n l10n, CourseTask course, {bool teachers = true}) => _facts([
+      if (teachers) (l10n.timetableFieldTeachers, course.teachers),
       (l10n.timetableFieldClass, course.className),
       (l10n.timetableFieldCourseCode, course.courseCode),
       (l10n.timetableFieldDepartment, course.department),
@@ -1730,15 +2086,13 @@ class _CourseSheet extends StatelessWidget {
       (l10n.timetableFieldRemark, course.remark),
     ]);
 
-    return RucSheetFrame(
-      title: course.courseName,
-      children: [
-        if (when.isNotEmpty) RucSheetGroup(children: when),
-        if (about.isNotEmpty) RucSheetGroup(children: about),
-      ],
-    );
-  }
-}
+/// 某一节课的详情里，这门课本身的几行。教师已经在上面写过。
+List<Widget> courseFacts(L10n l10n, Timetable timetable, CourseTask course) => [
+      ..._facts([
+        (l10n.timetableFieldTime, _scheduled(timetable, course) ? _placement(l10n, timetable, course) : ''),
+      ]),
+      ..._aboutCourse(l10n, course, teachers: false),
+    ];
 
 /// 此刻落在表上第几像素。不在所画的节次范围之内（早于第一节、晚于最后一节）时为
 /// null，那时不画时刻线。
@@ -1772,23 +2126,12 @@ String _placement(L10n l10n, Timetable timetable, CourseTask course) {
     for (final m in timetable.meetingsOf(course))
       [
         formatWeeks(l10n, m.weeksLabel),
-        _weekdayName(l10n, m.weekday),
+        weekdayName(l10n, m.weekday),
         l10n.timetablePeriods(m.fromPeriod, m.toPeriod),
         m.room,
       ].where((s) => s.isNotEmpty).join(' '),
   ].join('；');
 }
-
-String _weekdayName(L10n l10n, int weekday) => switch (weekday) {
-      1 => l10n.weekdayMon,
-      2 => l10n.weekdayTue,
-      3 => l10n.weekdayWed,
-      4 => l10n.weekdayThu,
-      5 => l10n.weekdayFri,
-      6 => l10n.weekdaySat,
-      7 => l10n.weekdaySun,
-      _ => throw ArgumentError.value(weekday, 'weekday', '星期只有 1 到 7'),
-    };
 
 String _clock(Duration at) => '${at.inHours.toString().padLeft(2, '0')}:'
     '${(at.inMinutes % 60).toString().padLeft(2, '0')}';

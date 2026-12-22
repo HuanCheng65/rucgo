@@ -364,6 +364,42 @@ class AgendaBook {
       _Edit(this, now, starts).run(changes);
 }
 
+/// 有没有截止要跟着日程算的（下次课前、每次课前）。
+bool followsEvents(AgendaBook book) => book.todos.values.any((t) =>
+    t.doneAt == null && (t.due?.anchor != null || t.series?.repeat is BeforeEach));
+
+/// 照 [known] 重算跟着日程走的截止。没有变化就交回同一份。
+AgendaBook refreshDues(AgendaBook book, List<AgendaEvent> known, DateTime now) {
+  final moved = <String, PersonalTodo>{};
+  for (final todo in book.todos.values) {
+    if (todo.doneAt != null) continue;
+    if (todo.series case TodoSeries(repeat: BeforeEach(:final target)) && final series) {
+      final next = series.refreshed(now, startsOf(target, known));
+      if (next.due != series.due) moved[todo.id] = todo.copyWith(series: next);
+    } else if (todo.due case final due? when due.anchor != null) {
+      final next = due.resolved(known, now: now);
+      if (next.at != due.at) moved[todo.id] = todo.copyWith(due: () => next);
+    }
+  }
+  if (moved.isEmpty) return book;
+  return AgendaBook(
+    nextId: book.nextId,
+    events: book.events,
+    todos: Map.unmodifiable({...book.todos, ...moved}),
+    hidden: book.hidden,
+    dismissed: book.dismissed,
+  );
+}
+
+/// [known] 里 [to] 这门课、这一串或这一条的开始时刻。
+Iterable<DateTime> startsOf(String to, Iterable<AgendaEvent> known) {
+  final anchor = DueAnchor(to: to, after: DateTime(0));
+  return [
+    for (final e in known)
+      if (!e.allDay && anchor.matches(e)) e.start,
+  ];
+}
+
 class _Edit {
   _Edit(this.old, this.now, this.starts)
       : nextId = old.nextId,

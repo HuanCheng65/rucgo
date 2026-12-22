@@ -76,8 +76,8 @@ void main() {
     await tester.pump();
     expect(container.read(shellTabsProvider), ['timetable', 'card']);
 
-    // 拿掉课表，再加取快递。
-    await tester.tap(find.text('课表').last);
+    // 拿掉日程，再加取快递。
+    await tester.tap(find.text('日程').last);
     await tester.pump();
     await tester.tap(find.text('取快递').last);
     await tester.pumpAndSettle();

@@ -2,7 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 
+import '../../../agenda/agenda.dart';
+import '../../../agenda/book.dart';
 import '../../../state/academic.dart';
+import '../../../state/agenda.dart';
+import '../../../state/agenda_book.dart';
 import '../../../state/booking.dart';
 import '../../../state/evaluation.dart';
 import '../../../state/grade_watch.dart';
@@ -245,6 +249,20 @@ List<Override> tileSampleOverrides(DateTime now) {
               thirdParty: false),
         ]),
     hallUpdatesProvider.overrideWith((ref) async => const []),
+    agendaBookProvider.overrideWithBuild((ref, notifier) => const AgendaBook()),
+    agendaTodosProvider.overrideWithValue(AgendaTodos(
+      open: [
+        for (final (i, title) in const ['计量经济学作业', '小组展示选题', '班级信息表'].indexed)
+          AgendaTodo(
+            id: 'sample:$i',
+            title: title,
+            source: AgendaSource.personal,
+            due: TodoDue.day(today.add(Duration(days: i))),
+          ),
+      ],
+      done: const [],
+      sources: const [],
+    )),
     // 还剩五天，三门没提交，其中一门已保存。
     evaluationReminderProvider.overrideWith((ref) async {
       String stamp(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')} 00:00:00';
