@@ -11,6 +11,7 @@ library;
 import 'package:flutter/foundation.dart';
 
 import '../chat.dart';
+import '../mail_draft.dart';
 import '../tools/format.dart';
 
 /// 记录的格式版本。改成 agentic 以前的记录不读（那些任务已失效，不打开记录）。
@@ -347,6 +348,7 @@ sealed class TaskCardRecord {
             lines: (json['lines'] as List).cast<String>(),
             action: json['action'] as String,
           ),
+        'mail' => MailRecord(MailDraftData.fromJson(json['draft'] as Map<String, dynamic>)),
         final other => throw FormatException('不认识的任务卡片：$other'),
       };
 }
@@ -424,6 +426,17 @@ class ApplicationRecord extends TaskCardRecord {
         'appointment': ?appointmentId,
         'form': form,
       };
+}
+
+/// 主对话里起草的一封邮件：重开后接着改、接着发。自动任务里没有。
+@immutable
+class MailRecord extends TaskCardRecord {
+  const MailRecord(this.draft);
+
+  final MailDraftData draft;
+
+  @override
+  Map<String, Object?> toJson() => {'kind': 'mail', 'draft': draft.toJson()};
 }
 
 /// 后台办成的别的事（报名、提交）：只显示结果。

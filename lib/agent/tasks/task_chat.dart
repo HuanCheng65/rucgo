@@ -55,6 +55,7 @@ TaskCardRecord? recordOf(AssistantCard card, {required String tool}) => switch (
               form: snapshotForm(filling),
             ),
       TaskCard(:final handle) => DoneRecord(title: handle.task.name, lines: const [], action: ActionKind.taskCreate.name),
+      MailDraftCard() => throw StateError('后台放出了邮件草稿：自动任务里没有邮箱的工具'),
       RepairFillCard() => throw StateError('后台放出了报修单：报修不在自动任务里办'),
       TaskConfirmCard() => throw StateError('后台放出了任务待确认卡：它只由记录重建'),
       CoursesCard() || GradesCard() || BalanceCard() || DeclarationCard() || LocationOffCard() || AppBuildCard() => null,
@@ -161,6 +162,8 @@ Future<AssistantCard> rebuildCard(
       }
       filling.addListener(submitted);
       return HallFillCard(filling, ++filling.version);
+    case MailRecord():
+      throw StateError('任务记录里不该有邮件草稿');
     case DoneRecord(:final title, :final lines, :final action):
       return ActionResultCard(ActionResult(
         kind: ActionKind.values.byName(action),

@@ -8,6 +8,7 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../browser/browser.dart';
 import '../format.dart';
+import '../mail/mail_page.dart';
 import '../notices/open_notice.dart';
 
 /// 回答里的来源角标：一个 16 高的浅灰小块，里面是来源的号，贴在句末。点了打开来源
@@ -137,6 +138,8 @@ void _open(BuildContext context, CitedSource source) {
       openNotice(context, notice);
     case PageItem(:final page):
       openInApp(context, page.url, page.title);
+    case MailItem(:final mail):
+      MailPage.open(context, mail, quotes: source.quotes);
     default:
   }
 }
@@ -157,6 +160,7 @@ class _SourceRow extends StatelessWidget {
     final (title, site, date) = switch (source.item) {
       NoticeItem(:final notice) => (notice.title, notice.org, notice.publishedAt),
       PageItem(:final page) => (page.title, page.site ?? page.url.host, page.date),
+      MailItem(:final mail) => (mail.subject.isEmpty ? l10n.mailNoSubject : mail.subject, mail.from.label, mail.date),
       _ => ('', null, null),
     };
     final meta = [?site, if (date != null) formatMomentShort(l10n, date)].join(' · ');

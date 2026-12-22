@@ -262,6 +262,8 @@ class SettingsTile extends StatelessWidget {
     this.external = false,
     this.popup = false,
     this.searchKey,
+    this.leading,
+    this.valueColor,
   });
 
   final String title;
@@ -273,6 +275,12 @@ class SettingsTile extends StatelessWidget {
 
   /// 右侧的当前取值，后面跟 ›。
   final String? value;
+
+  /// 取值的颜色，默认次级灰。要用户处理的状态（授权码已失效）用警示色。
+  final Color? valueColor;
+
+  /// 行首的图标方块。二级页默认不带，只给用户自己加的、靠图标分得更快的清单（邮箱）。
+  final Widget? leading;
 
   /// 给了就替换掉「取值 ›」。
   final Widget? trailing;
@@ -296,6 +304,7 @@ class SettingsTile extends StatelessWidget {
         title: title,
         titleColor: destructive ? context.colors.brand : null,
         searchKey: searchKey,
+        leading: leading,
         // 只有名称与取值的一行：名称都短，取值长了（模型名）也让它尽量写全。
         compactTitle: value != null && subtitle == null && trailing == null,
         subtitle: subtitle,
@@ -305,6 +314,7 @@ class SettingsTile extends StatelessWidget {
                 ? null
                 : _ValueChevron(
                     value: value,
+                    valueColor: valueColor,
                     fill: value != null && subtitle == null,
                     icon: external
                         ? Icons.north_east_rounded
@@ -427,12 +437,14 @@ class RucSwitch extends StatelessWidget {
 class _ValueChevron extends StatelessWidget {
   const _ValueChevron({
     this.value,
+    this.valueColor,
     this.dot = false,
     this.fill = false,
     this.icon = Icons.chevron_right_rounded,
   });
 
   final String? value;
+  final Color? valueColor;
   final bool dot;
 
   /// 放在占满其余宽度的地方（类别行）：取值能用多少用多少，不另设上限。
@@ -458,7 +470,7 @@ class _ValueChevron extends StatelessWidget {
               child: Text(value,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: context.type.rowMeta.copyWith(color: c.textSecondary)),
+                  style: context.type.rowMeta.copyWith(color: valueColor ?? c.textSecondary)),
             ),
           ),
         const SizedBox(width: Gap.xs),

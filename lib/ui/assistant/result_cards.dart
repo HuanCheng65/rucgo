@@ -6,6 +6,7 @@ import '../../agent/results.dart';
 import '../../design/components.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../mail/mail_draft_card.dart';
 import '../card/card_format.dart';
 import '../../miniapp/builder/app_build_card.dart';
 import 'action_cards.dart';
@@ -31,6 +32,7 @@ class ResultCard extends StatelessWidget {
         final RepairFillCard card => RepairFillView(card),
         final TaskCard card => TaskCardView(card),
         final HallFillCard card => HallFillView(card),
+        final MailDraftCard card => MailDraftView(card),
         LocationOffCard() => const LocationOffView(),
         final AppBuildCard card => AppBuildView(project: card.project, name: card.name),
       };

@@ -332,6 +332,7 @@ class RucSheetOption extends StatelessWidget {
     required this.label,
     this.meta,
     this.icon,
+    this.leading,
     this.value,
     this.selected = false,
     this.chevron = false,
@@ -342,6 +343,9 @@ class RucSheetOption extends StatelessWidget {
   final String label;
   final String? meta;
   final IconData? icon;
+
+  /// 行首自己画的东西（邮箱的彩色图标），与 [icon] 二选一。
+  final Widget? leading;
   final String? value;
   final bool selected;
   final bool chevron;
@@ -370,6 +374,10 @@ class RucSheetOption extends StatelessWidget {
               children: [
                 if (icon != null) ...[
                   Icon(icon, size: 22, color: c.textPrimary),
+                  const SizedBox(width: Gap.m),
+                ],
+                if (leading case final Widget leading) ...[
+                  leading,
                   const SizedBox(width: Gap.m),
                 ],
                 Expanded(

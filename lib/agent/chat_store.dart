@@ -96,6 +96,7 @@ ChatResult? resultOf(CardSnapshot card) => switch (card) {
           ActionKind.appAction =>
             ChatResult.done,
         },
+      (record: MailRecord(:final draft), outcome: _) => draft.sent ? ChatResult.done : null,
     };
 
 abstract interface class ChatStore {

@@ -9,6 +9,7 @@ import '../systems/booking/booking.dart';
 import 'actions.dart';
 import 'places/amap_route.dart' show TravelMode;
 import 'views.dart';
+import 'mail_draft.dart';
 import 'hall_filling.dart';
 import 'repair_filling.dart';
 import '../systems/hall/hall.dart';
@@ -59,6 +60,9 @@ enum DataKind {
 
   /// 找到的地点。
   places,
+
+  /// 邮箱里的邮件。
+  mails,
 }
 
 /// 一步在查什么，界面据此写「正在……」与完成后的那句话。
@@ -121,6 +125,9 @@ sealed class StepTopic {
       'taskNote' => const TaskNoteTopic(),
       'taskDone' => const TaskDoneTopic(),
       'taskCancel' => TaskCancelTopic(listing: b('listing')),
+      'mailSearch' => MailSearchTopic(s('query')),
+      'mailRead' => MailReadTopic((j['subjects'] as List).cast<String>()),
+      'mailDraft' => MailDraftTopic(reply: b('reply'), revise: b('revise')),
       'archived' => ArchivedTopic(s('text')),
       _ => const UnknownTopic(),
     };
@@ -547,6 +554,37 @@ class TaskCancelTopic extends StepTopic {
   Map<String, Object?> toJson() => {'k': 'taskCancel', 'listing': listing};
 }
 
+/// 搜邮件；没给关键词是看最近的。
+class MailSearchTopic extends StepTopic {
+  const MailSearchTopic(this.query);
+
+  final String? query;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'mailSearch', 'query': ?query};
+}
+
+/// 读几封邮件，[subjects] 是它们的标题（编号不对的不在里面）。
+class MailReadTopic extends StepTopic {
+  const MailReadTopic(this.subjects);
+
+  final List<String> subjects;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'mailRead', 'subjects': subjects};
+}
+
+/// 起草邮件：回复一封（[reply]）、写新的，或改已有的草稿（[revise]）。
+class MailDraftTopic extends StepTopic {
+  const MailDraftTopic({this.reply = false, this.revise = false});
+
+  final bool reply;
+  final bool revise;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'mailDraft', if (reply) 'reply': true, if (revise) 'revise': true};
+}
+
 /// 模型要了一个不存在的工具。
 class UnknownTopic extends StepTopic {
   const UnknownTopic();
@@ -858,6 +896,15 @@ class HallFillCard extends AssistantCard {
   const HallFillCard(this.filling, this.version);
 
   final HallFilling filling;
+  final int version;
+}
+
+/// 一封起草中的邮件。同一份草稿可能出现在几次回答里，只有 [version] 是最新的那张画正文与
+/// 「编辑」「发送」。
+class MailDraftCard extends AssistantCard {
+  const MailDraftCard(this.draft, this.version);
+
+  final MailDraft draft;
   final int version;
 }
 

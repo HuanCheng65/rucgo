@@ -114,6 +114,7 @@ class RucColors extends ThemeExtension<RucColors> {
     required this.courses,
     required this.settings,
     required this.placeHues,
+    required this.highlight,
   });
 
   /// 页面底色。
@@ -174,6 +175,9 @@ class RucColors extends ThemeExtension<RucColors> {
   /// 常用地点可选的 8 档方底颜色，深浅两套均满足白字对比度不低于 3:1。
   final List<Color> placeHues;
 
+  /// 文字底下的标记色：Remi 改过的几处、写信页里选中的那一句。正文色压在上面不低于 9:1。
+  final Color highlight;
+
   /// 底色比磁贴深一档，磁贴靠这一档色差浮起来，不用阴影也不用描边。
   static const light = RucColors(
     background: Color(0xFFEEECE8),
@@ -211,6 +215,7 @@ class RucColors extends ThemeExtension<RucColors> {
       Color(0xFF6B4FB8),
       Color(0xFF6F6862),
     ],
+    highlight: Color(0xFFE9E0C4),
   );
 
   static const dark = RucColors(
@@ -246,6 +251,7 @@ class RucColors extends ThemeExtension<RucColors> {
       Color(0xFF7D63C6),
       Color(0xFF7A746E),
     ],
+    highlight: Color(0xFF4A4025),
   );
 
   /// 反色：表面用正文色，字用表面色。深色主题下反出来是浅底。
@@ -274,6 +280,7 @@ class RucColors extends ThemeExtension<RucColors> {
         courses: courses,
         settings: settings,
         placeHues: placeHues,
+        highlight: highlight,
       );
 
   @override

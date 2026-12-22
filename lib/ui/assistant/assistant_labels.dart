@@ -105,6 +105,13 @@ String stepDone(L10n l10n, StepTopic topic) => switch (topic) {
       MemorySearchTopic() => l10n.assistantStepRecall,
       MemoryDeleteTopic() => l10n.assistantStepForget,
       ConversationSearchTopic() => l10n.assistantStepHistory,
+      MailSearchTopic(query: final String q) => l10n.assistantStepMailSearch(q),
+      MailSearchTopic() => l10n.assistantStepMailRecent,
+      MailReadTopic(subjects: [final String s]) => l10n.assistantStepMailRead(s),
+      MailReadTopic(:final subjects) => l10n.assistantStepMailReadMany(subjects.length),
+      MailDraftTopic(revise: true) => l10n.assistantStepMailRevise,
+      MailDraftTopic(reply: true) => l10n.assistantStepMailReply,
+      MailDraftTopic() => l10n.assistantStepMailDraft,
       ArchivedTopic(text: final String t) => t,
       ArchivedTopic() || UnknownTopic() => l10n.assistantStepOtherDone,
     };
@@ -113,6 +120,7 @@ String stepDone(L10n l10n, StepTopic topic) => switch (topic) {
 bool writesTo(StepTopic topic) => switch (topic) {
       SpaceBookTopic() || HallFillTopic() || HallSubmitTopic() || ActivityJoinTopic() || CardLossTopic() ||
       EvaluationSubmitTopic() ||
+      MailDraftTopic() ||
       TaskCreateTopic() ||
       TaskDoneTopic() =>
         true,
@@ -170,6 +178,7 @@ String actionDone(L10n l10n, CardActionKind kind) => switch (kind) {
       CardActionKind.confirmAction => l10n.assistantActionConfirmed,
       CardActionKind.undoAction => l10n.assistantActionUndone,
       CardActionKind.deleteTask => l10n.assistantActionDeleteTask,
+      CardActionKind.sendMail => l10n.assistantActionSendMail,
     };
 
 /// 授权关拦下一步时，时间线里这一步下面那一行（警示色）。
@@ -236,6 +245,7 @@ String? _count(L10n l10n, DataKind kind, int n) => switch (kind) {
       DataKind.visitorBookings => l10n.assistantCountVisitorBookings(n),
       DataKind.evaluationCourses => l10n.assistantCountEvaluationCourses(n),
       DataKind.places => l10n.assistantCountPlaces(n),
+      DataKind.mails => l10n.assistantMailCount(n),
       // 余额与电量只有一个数，数本身在结果卡上，摘要里写名字就够了。
       DataKind.balance || DataKind.power => kindName(l10n, kind),
     };
@@ -268,6 +278,7 @@ String kindName(L10n l10n, DataKind kind) => switch (kind) {
       DataKind.visitorBookings => l10n.assistantKindVisitorBookings,
       DataKind.evaluationCourses => l10n.assistantKindEvaluationCourses,
       DataKind.places => l10n.assistantKindPlaces,
+      DataKind.mails => l10n.mailTitle,
     };
 
 /// 对话里一问没答完时写什么：模型服务的原话照样带上；应用自己出的错不把异常原文
