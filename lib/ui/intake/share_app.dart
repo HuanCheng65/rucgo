@@ -14,12 +14,15 @@ import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/theme.dart';
 import '../../l10n/l10n.dart';
+import '../../reminders/reminder_observer.dart';
 import '../../reminders/reminder_plan.dart';
 import '../../services.dart';
 import '../../state/academic.dart';
+import '../../state/agenda.dart';
 import '../../state/booking.dart';
 import '../../state/portal.dart';
 import '../../state/settings.dart';
+import '../../widgets/widget_snapshot.dart';
 import 'intake_sheet.dart';
 
 /// 与 ShareActivity 说话。
@@ -56,6 +59,11 @@ Future<void> runShareApp() async {
   if (!await services.portal.hasAccount()) return window.open(const OpenTodos());
   runApp(ProviderScope(
     retry: (_, _) => null,
+    // 在这里添加的，截止前的提醒与桌面小组件当场就排好，不必等下次打开 App。
+    observers: [
+      ReminderObserver(services.reminders, classesChanged: (_) async {}),
+      const WidgetSnapshotObserver(),
+    ],
     overrides: [...services.overrides, ...localOnly],
     child: const ShareApp(window: window),
   ));
@@ -116,6 +124,7 @@ class _ShareHomeState extends ConsumerState<_ShareHome> {
   }
 
   Future<void> _run() async {
+    keepStoredAgenda(ProviderScope.containerOf(context, listen: false)).ignore();
     final l10n = L10n.of(context);
     final messenger = ScaffoldMessenger.of(context);
     final IntakeSource? source;

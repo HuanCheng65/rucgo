@@ -15,7 +15,7 @@ import 'support/reminders.dart';
 
 void main() {
   Future<ReminderScheduler> show(WidgetTester tester, FakeNotifications port, MemoryPrefs prefs) async {
-    tester.view.physicalSize = const Size(390 * 3, 844 * 3);
+    tester.view.physicalSize = const Size(390 * 3, 1100 * 3);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
     final scheduler = ReminderScheduler(port: port, settings: ReminderSettings(prefs), locale: () => null);
@@ -38,10 +38,10 @@ void main() {
     return scheduler;
   }
 
-  testWidgets('默认值照方案：四类按时刻的开着，余额关、电量开，阈值随磁贴；申请有结果开着', (tester) async {
+  testWidgets('默认值照方案：六类按时刻的开着，余额关、电量开，阈值随磁贴；申请有结果开着', (tester) async {
     await show(tester, FakeNotifications(), MemoryPrefs());
 
-    for (final text in ['上课前', '考试前', '预约开始前', '参与的活动开始前', '一卡通余额低于', '宿舍电量低于']) {
+    for (final text in ['上课前', '考试前', '预约开始前', '参与的活动开始前', '自己添加的日程开始前', '待办截止前', '一卡通余额低于', '宿舍电量低于']) {
       expect(find.text(text), findsOneWidget);
     }
     expect(find.text('10 分钟'), findsOneWidget);
@@ -55,7 +55,7 @@ void main() {
     expect(tester.getTopLeft(find.text('考试前')).dy, lessThan(tester.getTopLeft(find.text('预约开始前')).dy));
     // 最上面「上课期间不通知」，最下面「自动任务」，都默认开着。
     final switches = tester.widgetList<Switch>(find.byType(Switch)).map((s) => s.value).toList();
-    expect(switches, [true, true, true, true, true, false, true, true, true]);
+    expect(switches, [true, true, true, true, true, true, true, false, true, true, true]);
     expect(find.text('上课期间不通知'), findsOneWidget);
     expect(find.text('自动任务'), findsOneWidget);
     expect(find.text('申请有结果'), findsOneWidget);
@@ -122,10 +122,10 @@ void main() {
 
     await tester.tap(find.text('10 分钟'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('15 分钟').last);
+    await tester.tap(find.text('5 分钟'));
     await tester.pumpAndSettle();
-    expect(prefs.values[ReminderKeys.lead(ReminderKind.classes)], 15);
-    expect(find.text('15 分钟'), findsOneWidget);
+    expect(prefs.values[ReminderKeys.lead(ReminderKind.classes)], 5);
+    expect(find.text('5 分钟'), findsOneWidget);
 
     await tester.tap(find.text('预约开始前'));
     await tester.pumpAndSettle();

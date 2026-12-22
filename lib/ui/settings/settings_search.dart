@@ -136,6 +136,7 @@ List<SettingsEntry> settingsIndex(
         if (calendarOn) ...[
           l10n.calendarScopeCourses,
           l10n.calendarScopeExams,
+          l10n.calendarScopePersonal,
           l10n.calendarLastSync,
         ],
       ],
