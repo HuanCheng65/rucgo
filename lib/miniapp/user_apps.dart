@@ -202,6 +202,14 @@ abstract final class UserApps {
     await load();
   }
 
+  /// 删掉一个制作中、还没添加的项目（草稿、版本、制作对话）。已添加的走 [remove]。
+  static Future<void> removeDraft(String project) async {
+    if (byProject(project) != null) return;
+    final dir = Directory('${(await root()).path}/projects/$project');
+    if (await dir.exists()) await dir.delete(recursive: true);
+    changes.value++;
+  }
+
   static Future<List<Map<String, Object?>>> _entries() async {
     final index = File('${(await root()).path}/index.json');
     if (!await index.exists()) return [];

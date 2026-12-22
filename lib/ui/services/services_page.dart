@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/dialogs.dart';
 import '../../design/menu.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
@@ -22,6 +23,7 @@ import '../today/tiles/tile_specs.dart';
 import '../../state/shell_tabs.dart';
 import 'features.dart';
 import '../../miniapp/apps.dart';
+import '../../miniapp/builder/build_job.dart';
 import '../../miniapp/builder/build_screen.dart';
 import '../../miniapp/user_apps.dart';
 import 'pin_menu.dart';
@@ -203,6 +205,20 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
             label: (_) => draft.name,
             open: (context) => BuildScreen.open(context, ref, draft.project),
             pinnable: false,
+            unfinished: true,
+            menu: (context) => [
+              RucMenuItem(
+                icon: Icons.edit_outlined,
+                label: '继续制作',
+                onTap: () => BuildScreen.open(context, ref, draft.project),
+              ),
+              RucMenuItem(
+                icon: Icons.delete_outline,
+                label: '删除',
+                destructive: true,
+                onTap: () => _deleteDraft(context, draft),
+              ),
+            ],
           ),
         AppFeature(
           id: 'newApp',
@@ -213,6 +229,21 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
           pinnable: false,
         ),
       ];
+
+  /// 删掉一个制作中的应用：先停下它的制作，再删项目（代码、版本、对话）。
+  Future<void> _deleteDraft(BuildContext context, BuildDraft draft) async {
+    final ok = await showRucConfirm(
+      context,
+      title: '删除「${draft.name}」',
+      body: '做了一半的应用和制作时的对话都会删除，不能恢复。',
+      confirm: '删除',
+      dismiss: '取消',
+      destructive: true,
+    );
+    if (!ok) return;
+    ref.read(buildJobsProvider).forget(draft.project);
+    await UserApps.removeDraft(draft.project);
+  }
 
   /// 服务页列的功能：放在底栏上的课表、校园卡不再列一遍。
   List<AppFeature> _features() {
@@ -349,6 +380,18 @@ class _FeatureGrid extends StatelessWidget {
                         onLongPress: open,
                       ),
                     )
+                  : feature.menu != null
+                  ? RucLongPressMenu(
+                      semanticLabel: feature.label(l10n),
+                      groups: () => [feature.menu!(context)],
+                      builder: (context, open) => _FeatureIcon(
+                        icon: feature.icon,
+                        label: feature.label(l10n),
+                        unfinished: feature.unfinished,
+                        onTap: () => feature.open(context),
+                        onLongPress: open,
+                      ),
+                    )
                   : RucMenuBystander(
                       child: _FeatureIcon(
                         icon: feature.icon,
@@ -377,6 +420,7 @@ class _FeatureIcon extends StatelessWidget {
     required this.onTap,
     this.onLongPress,
     this.badge,
+    this.unfinished = false,
   });
 
   final IconData icon;
@@ -385,6 +429,9 @@ class _FeatureIcon extends StatelessWidget {
 
   /// 右上角的数；没有就不标。
   final int? badge;
+
+  /// 还没做完：右下角标一支笔，读屏念「制作中」。
+  final bool unfinished;
 
   /// 弹出固定菜单；不能固定的没有。
   final VoidCallback? onLongPress;
@@ -431,10 +478,27 @@ class _FeatureIcon extends StatelessWidget {
                               fontSize: 11, height: 1, color: c.surface)),
                     ),
                   ),
+                // 骑在圆的右下沿，与右上角的数同一个位置关系。
+                if (unfinished)
+                  Positioned(
+                    left: 32,
+                    top: 30,
+                    child: Container(
+                      width: 20,
+                      height: 20,
+                      decoration: BoxDecoration(
+                        color: c.surface,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: c.border),
+                      ),
+                      child: Icon(Icons.edit_rounded, size: 11, color: c.textSecondary),
+                    ),
+                  ),
               ],
             ),
             const SizedBox(height: Gap.s - 1),
             Text(label,
+                semanticsLabel: unfinished ? '$label，制作中' : null,
                 style: context.type.rowMeta.copyWith(color: c.textPrimary),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis),

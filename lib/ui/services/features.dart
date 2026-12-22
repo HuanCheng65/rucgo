@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../design/menu.dart';
 import '../../l10n/l10n.dart';
 import '../../systems/portal/identity.dart';
 import '../activities/activities_page.dart';
@@ -52,6 +53,8 @@ class AppFeature {
     this.undergraduateOnly = false,
     this.pinnable = true,
     this.offBarOnly = false,
+    this.menu,
+    this.unfinished = false,
   });
 
   /// 认它用的名字。也是「今天」页上同一个功能那块磁贴的名字，见 [tileSpecs]。
@@ -74,6 +77,12 @@ class AppFeature {
   /// 默认在底栏上的功能（课表、校园卡）：放在底栏上时服务页不再列，从底栏拿掉以后
   /// 服务页里才有它（设置 › 底栏）。
   final bool offBarOnly;
+
+  /// 长按弹出的菜单（不能固定到「今天」的才用，如制作中的应用的「删除」）。
+  final List<RucMenuItem> Function(BuildContext context)? menu;
+
+  /// 还没做完（制作中的应用）：图标角上标一支笔。
+  final bool unfinished;
 
   bool availableTo(StudyLevel? level) => !undergraduateOnly || level == StudyLevel.undergraduate;
 }

@@ -214,6 +214,8 @@ void main() {
                 log.writeln('\n[交付 v$version] $summary');
               case BuildCompacted():
                 log.writeln('\n[压缩]');
+              case BuildCommitted():
+                break;
               case BuildRetrying(:final attempt):
                 log.writeln('\n[断线重发 第 $attempt 次]');
               case BuildIdle():

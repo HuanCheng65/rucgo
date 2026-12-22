@@ -77,6 +77,11 @@ class BuildCompacted extends BuildEvent {
   const BuildCompacted();
 }
 
+/// 模型的一回合（话和工具调用、调用的结果）记进了历史：到这里为止的都可以存下。
+class BuildCommitted extends BuildEvent {
+  const BuildCommitted();
+}
+
 /// 连接断了，等一会儿重发这一轮：这一轮已经显示的话作废。
 class BuildRetrying extends BuildEvent {
   const BuildRetrying(this.attempt, this.delay);
@@ -230,6 +235,7 @@ class BuildSession {
             if (result.finished case final v?) yield BuildDelivered(v.number, v.note);
           case AgentCommitted(:final messages):
             _history.addAll(messages);
+            yield const BuildCommitted();
           case AgentCompacted(:final history):
             _history
               ..removeRange(1, _history.length)

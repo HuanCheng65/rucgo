@@ -44,6 +44,26 @@ class _Script implements ChatModel {
   }
 }
 
+/// 剧本放完以后的那一回合一直不回来，直到 [until]。
+class _Hang implements ChatModel {
+  _Hang(this.script, this.until);
+
+  final _Script script;
+  final Future<void> until;
+  var calls = 0;
+
+  @override
+  Stream<ChatDelta> stream(List<ChatMessage> messages, List<ToolSpec> tools,
+      {required Future<void> cancelled, Object? toolChoice, ResponseFormat? format}) async* {
+    calls++;
+    if (calls <= script.turns.length) {
+      yield* script.stream(messages, tools, cancelled: cancelled, toolChoice: toolChoice, format: format);
+      return;
+    }
+    await Future.any([until, cancelled]);
+  }
+}
+
 class _NoNotify implements CallerNotifier {
   @override
   dynamic noSuchMethod(Invocation invocation) => throw StateError('试跑时发了真通知');
@@ -208,6 +228,44 @@ void main() {
     final again = await jobs().open(first.projectName);
     expect(again.items.whereType<BuildSaid>().map((s) => s.text), ['做一个计数器', '记一次']);
     expect(again.asked, isNull);
+  });
+
+  test('一轮做到一半被打断：做完的回合已经存下；制作中的能删掉', () async {
+    final hang = Completer<void>();
+    final model = _Hang(_Script([
+      ('', [
+        ('write', {'path': 'App.tsx', 'content': _app}),
+        ('write', {'path': 'app.json', 'content': _json}),
+      ]),
+    ]), hang.future);
+    BuildJobs jobs() => BuildJobs(registry, (project, appId) async {
+          final b = await AppBuilder.open(assets: rootBundle, project: project, registry: registry, model: model, appId: appId);
+          addTearDown(b.dispose);
+          return b;
+        });
+
+    final first = await jobs().create(hint: '计数');
+    final round = first.send('做一个计数器');
+    // 第二回合一直不回来：等第一回合的两步做完、存下。
+    while (model.calls < 2) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    // 「App 被关掉」：另一份制作表从磁盘读回来。
+    final job = await jobs().open(first.projectName);
+    expect((job.items.first as BuildSaid).text, '做一个计数器');
+    expect(job.items.whereType<BuildStep>().map((s) => s.tool), ['write', 'write']);
+    expect((await UserApps.drafts()).map((d) => d.project), [first.projectName]);
+
+    first.stop();
+    hang.complete();
+    await round;
+    first.dispose();
+
+    await UserApps.removeDraft(first.projectName);
+    expect(await UserApps.drafts(), isEmpty);
+    expect(Directory('${tmp.path}/miniapps/projects/${first.projectName}').existsSync(), isFalse);
   });
 
   test('新应用的编号与内置的、别的应用重了就换一个', () async {

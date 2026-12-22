@@ -308,9 +308,7 @@ class BuildJob extends ChangeNotifier implements WebGate {
     if ((text.isEmpty && pictures.isEmpty) || running) return;
     if (text.isEmpty) text = '看图。';
     final roundAt = DateTime.now();
-    final start = items.length;
-    var before = 0;
-    var compacted = false;
+    _savedItems = items.length;
     items.add(BuildSaid(text, pictures));
     final question = asked?.question;
     asked = null;
@@ -321,7 +319,8 @@ class BuildJob extends ChangeNotifier implements WebGate {
     notifyListeners();
     try {
       final builder = await _ensure();
-      before = builder.session.history.length;
+      _savedHistory = builder.session.history.length;
+      _compacted = false;
       final auth = _auth ??= await _openAuth();
       final now = roundAt;
       if (question == null) {
@@ -345,7 +344,10 @@ class BuildJob extends ChangeNotifier implements WebGate {
           case BuildThinking():
             break;
           case BuildCompacted():
-            compacted = true;
+            _compacted = true;
+          case BuildCommitted():
+            // 一回合做完就存：App 在一轮中途被关掉，做过的这些也还在。
+            await _record(roundAt);
           case BuildRetrying(:final attempt, :final delay):
             // 这一轮的话作废，重发后重新写。
             if (reply != null) items.remove(reply);
@@ -388,29 +390,40 @@ class BuildJob extends ChangeNotifier implements WebGate {
       // 问用户时网页留着（多半是请用户在上面登录）；其余时候这一轮做完就关。
       if (asked == null) unawaited(web.close());
       notifyListeners();
-      await _record(roundAt, start, before, compacted);
+      await _record(roundAt);
     }
   }
 
-  /// 这一轮做完：给模型的消息和界面上添的几项记进项目的对话记录，重开 App 后接着用。
-  Future<void> _record(DateTime at, int start, int before, bool compacted) async {
+  /// 上次存到哪：给模型的消息、界面上的项，以及之后有没有压缩过。
+  var _savedHistory = 0;
+  var _savedItems = 0;
+  var _compacted = false;
+
+  /// 把上次存过以后的消息和界面上添的几项记进项目的对话记录，重开 App 后接着用。一轮里
+  /// 每做完一回合存一次，一轮结束再存一次。
+  Future<void> _record(DateTime at) async {
     try {
       final history = _builder?.session.history ?? const <ChatMessage>[];
       final ask = asked;
       await project.record([
         if (history.length > 1)
-          if (compacted) TaskCompactedEntry(at, history.sublist(1)) else if (history.length > before && before > 0)
-            TaskMessagesEntry(at, history.sublist(before)),
+          if (_compacted)
+            TaskCompactedEntry(at, history.sublist(1))
+          else if (history.length > _savedHistory && _savedHistory > 0)
+            TaskMessagesEntry(at, history.sublist(_savedHistory)),
         BuildRoundEntry(
           at,
           items: [
-            for (final i in items.skip(start))
+            for (final i in items.skip(_savedItems))
               if (buildItemToJson(i) case final j?) j.cast<String, dynamic>(),
           ],
           todos: [for (final t in todos) {'text': t.text, 'status': t.status}],
           ask: ask == null ? null : {'question': ask.question, 'options': ask.options},
         ),
       ]);
+      _savedHistory = history.length;
+      _savedItems = items.length;
+      _compacted = false;
       await project.setName(name);
       UserApps.changes.value++;
     } on Object catch (e) {
