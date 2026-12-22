@@ -13,7 +13,7 @@ import 'version.dart';
 /// 模拟器上走一遍检查、下载、校验失败；正式包不传，就是这个地址。
 const updateBaseUrl = String.fromEnvironment(
   'RUCGO_UPDATE_BASE_URL',
-  defaultValue: 'https://rucgo-dl.rion.moe',
+  defaultValue: 'https://dl.rucgo.rion.moe',
 );
 
 /// 最新版本的说明文件，`tool/publish_update.sh` 生成并上传。
