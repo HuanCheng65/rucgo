@@ -4,6 +4,7 @@
 import { readFileSync, writeFileSync, mkdirSync, rmSync, cpSync, readdirSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import QRCode from 'qrcode';
+import { createHash } from 'node:crypto';
 
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(name);
@@ -23,12 +24,21 @@ s = s.replace('%%MARK%%', readFileSync('mark.txt', 'utf8').trim());
 swap('<meta name="claude:viewport-fit-sides" content="cover">\n', '');
 s = s.replace(/<link rel="preconnect" href="https:\/\/fonts\.googleapis\.com">\n/, '');
 s = s.replace(/<link href="https:\/\/fonts\.googleapis\.com[^>]*>\n/g, '');
+// 字体文件名带内容哈希：字体设了长期缓存，换了子集要换名字，旧访客才会重新下载。
+const fontFiles = {};
+const font = (name) => {
+  if (!fontFiles[name]) {
+    const h = createHash('sha256').update(readFileSync(`fonts/${name}.woff2`)).digest('hex').slice(0, 8);
+    fontFiles[name] = `${name}-${h}.woff2`;
+  }
+  return `/fonts/${fontFiles[name]}`;
+};
 const faces = [
-  `@font-face{font-family:Manrope;font-weight:200 800;font-display:swap;src:url(/fonts/manrope.woff2) format("woff2")}`,
+  `@font-face{font-family:Manrope;font-weight:200 800;font-display:swap;src:url(${font('manrope')}) format("woff2")}`,
   ...[400, 500, 600, 700].map(
-    (w) => `@font-face{font-family:"Noto Sans SC";font-weight:${w};font-display:swap;src:url(/fonts/notosc-${w}.woff2) format("woff2")}`,
+    (w) => `@font-face{font-family:"Noto Sans SC";font-weight:${w};font-display:swap;src:url(${font(`notosc-${w}`)}) format("woff2")}`,
   ),
-  `@font-face{font-family:"Material Symbols Rounded";font-weight:400;font-display:block;src:url(/fonts/symbols.woff2) format("woff2")}`,
+  `@font-face{font-family:"Material Symbols Rounded";font-weight:400;font-display:block;src:url(${font('symbols')}) format("woff2")}`,
 ].join('\n');
 swap('<style>', `<style>\n${faces}`);
 
@@ -61,7 +71,7 @@ const head = `<!doctype html>
 <meta property="og:description" content="${desc}">
 <meta name="theme-color" content="#8C1D24">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="preload" href="/fonts/symbols.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="${font('symbols')}" as="font" type="font/woff2" crossorigin>
 `;
 s = `${head}${s.replace(/^\s+/, '').replace(/<\/style>\n/, '</style>\n</head>\n<body>\n', 1)}\n</body>\n</html>\n`;
 
@@ -108,7 +118,8 @@ rmSync('dist', { recursive: true, force: true });
 mkdirSync('dist');
 writeFileSync('dist/index.html', s);
 writeFileSync('dist/releases.html', r);
-cpSync('fonts', 'dist/fonts', { recursive: true });
+mkdirSync('dist/fonts');
+for (const [name, file] of Object.entries(fontFiles)) cpSync(`fonts/${name}.woff2`, `dist/fonts/${file}`);
 cpSync('favicon.svg', 'dist/favicon.svg');
 writeFileSync('dist/_headers', '/fonts/*\n  Cache-Control: public, max-age=31536000, immutable\n');
 console.log(`dist/ 已生成，二维码指向 ${site}/download`);
