@@ -35,6 +35,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../plugins/points.dart';
 import '../entries.dart';
 import '../../l10n/l10n.dart';
 import '../../state/academic.dart';
@@ -448,7 +449,7 @@ Suggestion? canteenRule(CanteenBoard? floors, {required bool usual, required Dat
       fact: crowdingLabel(l10n, quiet.crowding),
     ),
     urgency: 0.6,
-    open: (context, _) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const CanteenPage())),
+    open: (context, _) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AppPages.canteen(const CanteenPage()))),
   );
 }
 

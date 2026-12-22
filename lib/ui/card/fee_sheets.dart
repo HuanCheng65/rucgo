@@ -10,6 +10,7 @@ import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
+import '../../plugins/points.dart';
 import '../../state/dependencies.dart';
 import '../../state/smartcard.dart';
 import '../../systems/smartcard/smartcard.dart';
@@ -682,7 +683,7 @@ mixin _FeeFlow<T extends ConsumerStatefulWidget> on ConsumerState<T> {
           final navigator = Navigator.of(context);
           navigator.pop();
           navigator.push(
-            MaterialPageRoute<void>(builder: (_) => const TradesPage()),
+            MaterialPageRoute<void>(builder: (_) => AppPages.trades(const TradesPage())),
           );
         },
       ),

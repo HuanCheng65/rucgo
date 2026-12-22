@@ -33,6 +33,60 @@ class WrapPoint<D> {
   final Object? type;
 }
 
+/// App 的一个整页。名字是 `page.<编号>@1`，编号与服务页的功能、`page.open` 的一致。
+///
+/// 页面都经 [of] 打开，插件可以整页替换或包住。迷你应用接管页面时，那一页是活的应用界面（有
+/// 自己的状态、能调能力），与它自己的界面共用一份引擎，见 miniapp_page.dart；页面里的小块仍是
+/// 纯函数，在 build 里当场算。
+class PagePoint<D> extends WrapPoint<D> {
+  const PagePoint(super.name, {required super.toJson, super.describe, super.type});
+
+  /// 打开这一页用的组件：[page] 是原来的页面，被整页替换时不会建出来，也就不取数。
+  /// [controller] 是外壳给的滚动控制器（再点一次底栏回顶部）。
+  Widget of(Widget page, {required D data, ScrollController? controller}) =>
+      PluggedPage<D>(point: this, data: data, controller: controller, child: page);
+}
+
+/// 不带数据的页面。
+class PlainPage extends PagePoint<void> {
+  const PlainPage(super.name, {super.describe}) : super(toJson: _nothing);
+
+  static Object? _nothing(void _) => null;
+
+  Widget call(Widget page, {ScrollController? controller}) => of(page, data: null, controller: controller);
+}
+
+/// 一个整页，外面可能有插件。装、停插件时原来的页面留着自己的状态。
+class PluggedPage<D> extends StatefulWidget {
+  const PluggedPage({super.key, required this.point, required this.data, required this.child, this.controller});
+
+  final PagePoint<D> point;
+  final D data;
+  final Widget child;
+  final ScrollController? controller;
+
+  @override
+  State<PluggedPage<D>> createState() => _PluggedPageState<D>();
+}
+
+class _PluggedPageState<D> extends State<PluggedPage<D>> {
+  final _original = GlobalKey();
+
+  @override
+  Widget build(BuildContext context) => PluginWrap<D>(
+    point: widget.point,
+    data: widget.data,
+    controller: widget.controller,
+    child: KeyedSubtree(key: _original, child: widget.child),
+  );
+}
+
+/// 不在 build 里当场算、自己是一个活界面的包装（迷你应用接管的整页）。
+abstract interface class LiveWrapper {
+  /// [original] 是里面一层；出错时画它，并交给 [failed]。
+  Widget build(Object? data, Widget original, {ScrollController? controller, required void Function(Object) failed});
+}
+
 typedef WidgetWrapper<D> = Widget Function(BuildContext context, D data, Widget original);
 
 extension WrapWidget on PluginScope {
@@ -100,11 +154,12 @@ class _PluginScope extends InheritedNotifier<_KernelNotifier> {
 
 /// 放在可包装组件外面：没有插件包它时原样返回 [child]。
 class PluginWrap<D> extends StatelessWidget {
-  const PluginWrap({super.key, required this.point, required this.data, required this.child});
+  const PluginWrap({super.key, required this.point, required this.data, required this.child, this.controller});
 
   final WrapPoint<D> point;
   final D data;
   final Widget child;
+  final ScrollController? controller;
 
   @override
   Widget build(BuildContext context) {
@@ -121,6 +176,13 @@ class PluginWrap<D> extends StatelessWidget {
         switch (wrapper) {
           case final WidgetWrapper<D> f:
             w = f(context, data, inner);
+          case final LiveWrapper live:
+            w = live.build(
+              json ??= point.toJson(data),
+              inner,
+              controller: controller,
+              failed: (e) => scheduleMicrotask(() => kernel.reportFailure(plugin, e)),
+            );
           case final JsWrapper js:
             final tree = js.render(json ??= point.toJson(data));
             if (tree is Map) {

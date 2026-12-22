@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../plugins/points.dart';
 import '../entries.dart';
 import '../../agent/results.dart';
 import '../../design/components.dart';
@@ -102,7 +103,7 @@ class AppLinks extends ConsumerWidget {
       case RoomLink(:final room, :final date):
         push(RoomBookingPage(room: room, date: date));
       case CommunityLink(:final resourceId, :final name):
-        push(ReserveResourcePage(resourceId: resourceId, title: name));
+        push(AppPages.reserveRoom.of(ReserveResourcePage(resourceId: resourceId, title: name), data: resourceId));
       case WebLink(:final url, :final title):
         openInApp(context, url, title);
     }

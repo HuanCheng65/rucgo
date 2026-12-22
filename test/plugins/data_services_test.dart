@@ -10,7 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/calendar/schedule_fill.dart';
 import 'package:rucgo/capabilities/capability.dart';
 import 'package:rucgo/capabilities/general/store.dart';
-import 'package:rucgo/miniapp/background.dart';
+import 'package:rucgo/miniapp/hosts.dart';
 import 'package:rucgo/miniapp/user_apps.dart';
 import 'package:rucgo/plugins/data_services.dart';
 import 'package:rucgo/plugins/kernel.dart';
@@ -151,7 +151,7 @@ void main() {
 
   tearDown(() async {
     UserApps.installed = const [];
-    MiniAppWarm.stopAll();
+    MiniAppHosts.stopAll();
     await pumpEventQueue();
     await dir.delete(recursive: true);
   });
@@ -200,7 +200,7 @@ void main() {
     // 应用里改成别的教室：不用重开。
     final before = portal.asked;
     // 应用自己存的它当然知道；这里是替它存，先关掉后台那一份，要用时重新起、读到新值。
-    MiniAppWarm.stop(rescheduleApp.id);
+    MiniAppHosts.stop(rescheduleApp.id);
     await c.read(capabilityRegistryProvider).call(
       'store.set@1',
       {'key': 'changes', 'value': moved(room: '明德楼0302')},

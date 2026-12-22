@@ -57,6 +57,9 @@ class MiniAppHost extends ChangeNotifier {
   /// 当前的界面树。挂载完成前是 null。
   MiniNode? get root => _tree.root;
 
+  /// 某处界面此刻的树：`app` 是应用自己，`page.*` 是它接管的 App 页面（见 [show]）。
+  MiniNode? rootOf(String surface) => _tree.rootOf(surface);
+
   /// 应用出了不能继续的错（渲染抛异常、isolate 崩了）。
   String? get error => _error;
   String? _error;
@@ -114,7 +117,7 @@ class MiniAppHost extends ChangeNotifier {
     host._isolate = await Isolate.spawn(_work, (host._inbox.sendPort, runtime, bundle),
         debugName: 'miniapp', onError: host._errors.sendPort);
     await ready.future;
-    host._send(mount ? ('mount',) : ('boot',));
+    host._send(mount ? ('mount', 'app', null) : ('boot',));
     return host;
   }
 
@@ -125,6 +128,15 @@ class MiniAppHost extends ChangeNotifier {
     _awaitingSteps++;
     worker.send(message);
   }
+
+  /// 开始画一处界面。[data] 是 App 页面交给它的数据。
+  void show(String surface, [Object? data]) => _send(('mount', surface, jsonEncode(data)));
+
+  /// 页面交给它的数据变了。
+  void pageData(String surface, Object? data) => _send(('pageData', surface, jsonEncode(data)));
+
+  /// 这处界面不显示了，应用照旧开着。
+  void hide(String surface) => _send(('unmount', surface));
 
   /// 用户点了这个应用通知上的按钮。
   void action(String id) => _send(('action', id));
@@ -156,9 +168,9 @@ class MiniAppHost extends ChangeNotifier {
   /// 有新短信等：叫应用再看一眼。
   void wake() => _send(('wake',));
 
-  /// 用户操作或列表要行。
-  void event(int handler, [Object? value]) =>
-      _send(('event', handler, value == null ? null : jsonEncode(value)));
+  /// 用户操作或列表要行。[surface] 是在哪处界面上。
+  void event(int handler, [Object? value, String surface = 'app']) =>
+      _send(('event', handler, value == null ? null : jsonEncode(value), surface));
 
   /// 等到应用没事可做（没有待跑的步、没有在办的能力调用），最多等 [timeout]。出错也算完。
   Future<void> whenIdle({Duration timeout = const Duration(seconds: 20)}) {
@@ -232,7 +244,7 @@ class MiniAppHost extends ChangeNotifier {
       final [id, name, args] = c! as List<Object?>;
       _run(id! as int, name! as String, args);
     }
-    if (nodes > 0) notifyListeners();
+    if (nodes > 0 || result['patch'] != null) notifyListeners();
   }
 
   Future<void> _run(int id, String name, Object? args) async {
@@ -372,14 +384,18 @@ void _work((SendPort, String, String) args) {
   reply.send(inbox.sendPort);
   inbox.listen((message) {
     switch (message) {
-      case ('mount',):
-        step('__mount()');
+      case ('mount', final String surface, final String? data):
+        step('__mount(${jsonEncode(surface)}, ${jsonEncode(data ?? 'null')})');
+      case ('pageData', final String surface, final String data):
+        step('__pageData(${jsonEncode(surface)}, ${jsonEncode(data)})');
+      case ('unmount', final String surface):
+        step('__unmount(${jsonEncode(surface)})');
       case ('boot',):
         step('__boot()');
       case ('wake',):
         step('__wake()');
-      case ('event', final int id, final String? value):
-        step(value == null ? '__event($id)' : '__event($id, ${jsonEncode(value)})');
+      case ('event', final int id, final String? value, final String surface):
+        step('__event($id, ${value == null ? 'undefined' : jsonEncode(value)}, ${jsonEncode(surface)})');
       case ('timer', final int id):
         final r = js.evaluate('__timer($id)');
         if (r.isError) {

@@ -8,6 +8,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import '../../plugins/points.dart';
 import '../entries.dart';
 import '../../agent/agent_loop.dart' show AgentLimit;
 import '../../agent/citations.dart';
@@ -79,7 +80,12 @@ class AssistantPage extends ConsumerStatefulWidget {
 
   /// 打开一个自动任务的对话（点通知、自动任务页点一行）。
   static Future<void> openTask(BuildContext context, TodayNav nav, String task) => Navigator.of(context)
-      .push(MaterialPageRoute<void>(builder: (_) => AssistantPage(nav: nav, task: task)));
+      .push(MaterialPageRoute<void>(
+        builder: (_) => AppPages.remi.of(
+          AssistantPage(nav: nav, task: task),
+          data: RemiPageProps(active: true, task: task, openCard: nav.openCard, openTimetable: nav.openTimetable),
+        ),
+      ));
 
   /// 一进来就开始轻点录音：读屏在底栏圆钮上选了「语音提问」（读屏没法长按）。
   final bool listen;

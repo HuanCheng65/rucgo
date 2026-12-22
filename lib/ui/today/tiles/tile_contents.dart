@@ -16,6 +16,7 @@ import '../../../design/motion_kit.dart';
 import '../../../design/tokens.dart';
 import '../../../l10n/l10n.dart';
 import '../../../net/http_client.dart';
+import '../../../plugins/points.dart';
 import '../../../state/academic.dart';
 import '../../../state/booking.dart';
 import '../../../state/evaluation.dart';
@@ -697,7 +698,7 @@ class ReservationsTile extends ConsumerWidget {
       // 没有要去的：磁贴留在原处，变成订一间的入口。
       return TileTap(
         onTap: () => Navigator.of(context)
-            .push(MaterialPageRoute<void>(builder: (_) => const BookingPage())),
+            .push(MaterialPageRoute<void>(builder: (_) => AppPages.booking(const BookingPage()))),
         child: TileFrame(
           extent: extent,
           label: label,

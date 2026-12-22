@@ -4,6 +4,7 @@ import '../../design/components.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/points.dart';
 import '../../systems/hall/guide.dart';
 import '../../systems/hall/hall.dart';
 import '../../state/hall.dart';
@@ -85,7 +86,7 @@ class HallMatterPage extends StatelessWidget {
                     primary: true,
                     onPressed: () =>
                         Navigator.of(context)
-                            .push(MaterialPageRoute<void>(builder: (_) => HallApplyPage(matter: matter))),
+                            .push(MaterialPageRoute<void>(builder: (_) => AppPages.hallApply.of(HallApplyPage(matter: matter), data: matter.id))),
                   )
                 else if (matter is HallReserveMatter)
                   RucButton(
@@ -95,8 +96,8 @@ class HallMatterPage extends StatelessWidget {
                       MaterialPageRoute<void>(
                         // 网页的跳转规则：1 是预约大厅，其余直接是一处资源。
                         builder: (_) => matter.sourceType == 1
-                            ? ReserveHallPage(hallId: matter.id, title: matter.name)
-                            : ReserveResourcePage(resourceId: matter.id, title: matter.name),
+                            ? AppPages.reserveHall.of(ReserveHallPage(hallId: matter.id, title: matter.name), data: matter.id)
+                            : AppPages.reserveRoom.of(ReserveResourcePage(resourceId: matter.id, title: matter.name), data: matter.id),
                       ),
                     ),
                   )
@@ -106,7 +107,7 @@ class HallMatterPage extends StatelessWidget {
                     primary: true,
                     onPressed: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
-                        builder: (_) => ReserveHallPage(hallId: hallId, title: matter.name),
+                        builder: (_) => AppPages.reserveHall.of(ReserveHallPage(hallId: hallId, title: matter.name), data: hallId),
                       ),
                     ),
                   )

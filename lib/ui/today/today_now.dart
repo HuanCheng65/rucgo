@@ -35,6 +35,7 @@ import '../../design/menu.dart';
 import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/points.dart';
 import '../../state/academic.dart';
 import '../../state/booking.dart';
 import '../../state/evaluation.dart';
@@ -319,7 +320,7 @@ List<NowItem> nowItems(WidgetRef ref, L10n l10n, DateTime now) {
         urgent: b.start.difference(now) <= const Duration(minutes: 30),
         at: b.start,
         open: (context, _) =>
-            Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const VisitorPage())),
+            Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AppPages.visitor(const VisitorPage()))),
         refresh: TileRefresh([visitorBookingsProvider]),
       ));
     }

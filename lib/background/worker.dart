@@ -20,6 +20,7 @@ import '../capabilities/campus/common.dart';
 import '../events/arrivals.dart';
 import '../events/event_log.dart';
 import '../events/event_observer.dart';
+import '../miniapp/hosts.dart';
 import '../miniapp/user_apps.dart';
 import '../miniapp/background.dart';
 import '../reminders/reminder_observer.dart';
@@ -194,7 +195,7 @@ Future<RefreshOutcome> _refresh(SharedPreferencesWithCache preferences,
     rethrow;
   } finally {
     // 改数据的应用在这个 isolate 里各起了一份。
-    MiniAppWarm.stopAll();
+    MiniAppHosts.stopAll();
     container.dispose();
     services.dispose();
   }

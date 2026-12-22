@@ -11,6 +11,8 @@ import '../../design/floating.dart';
 import '../../design/motion.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/points.dart';
+import '../../plugins/ui.dart';
 import '../../state/assistant.dart' show assistantConfigProvider;
 import '../../voice/voice_session.dart';
 import 'remi.dart';
@@ -250,10 +252,14 @@ class _AssistantDockState extends ConsumerState<AssistantDock> with TickerProvid
                                             child: const SizedBox.expand(),
                                           ),
                                         ),
-                                        Remi(
-                                          size: 38,
-                                          mood: recording ? RemiMood.listening : RemiMood.idle,
-                                          level: _meter,
+                                        PluginWrap(
+                                          point: remiButton,
+                                          data: RemiButtonProps(listening: recording),
+                                          child: Remi(
+                                            size: 38,
+                                            mood: recording ? RemiMood.listening : RemiMood.idle,
+                                            level: _meter,
+                                          ),
                                         ),
                                       ],
                                     ),

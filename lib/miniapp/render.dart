@@ -124,6 +124,8 @@ class MiniRenderer {
         ),
       );
     }
+    // App 原来的整页：它自己管安全区。
+    if (root.type == 'Original') return build(root);
     if (root.type != 'Page') return Scaffold(body: SafeArea(child: build(root)));
     final actions = (root.props['actions'] as List<Object?>?) ?? const [];
     refreshing.value = root.flag('refreshing');

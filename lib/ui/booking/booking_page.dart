@@ -6,6 +6,7 @@ import '../../design/sheet.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/points.dart';
 import '../../state/booking.dart';
 import '../../systems/booking/booking.dart';
 import '../../systems/booking/space_catalog.dart';
@@ -52,7 +53,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
             icon: Icons.event_note_rounded,
             tooltip: l10n.bookingMine,
             onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                builder: (_) => const MyReservationsPage())),
+                builder: (_) => AppPages.reservations(const MyReservationsPage()))),
           ),
         ],
         // 不把 [_body] 放进 RucAsync 的 data 回调：它里面要 watch 类型、日期、

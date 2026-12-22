@@ -595,6 +595,7 @@ var __app = (() => {
   function wrap(point, fn) {
     wraps.set(point, fn);
     declarations.wraps.push(point);
+    if (point.startsWith("page.")) return rt.page(point, ({ data }) => fn(data, Original));
     if (surface) g.__reg("wrap", point, (props) => renderWrap(point, props, []) ?? null);
   }
   function renderWrap(point, props, handlers) {
@@ -632,6 +633,7 @@ var __app = (() => {
     const samples = JSON.parse(json);
     const out = {};
     for (const point of wraps.keys()) {
+      if (point.startsWith("page.")) continue;
       out[point] = (samples[point] ?? [null]).map((props) => {
         const before = unsaved.size;
         try {

@@ -9,9 +9,10 @@ import 'package:path_provider/path_provider.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../miniapp/background.dart' show MiniAppForeground, MiniAppWarm;
+import '../miniapp/background.dart' show MiniAppForeground;
 import '../miniapp/exports.dart' show loadMiniAppManifest;
 import '../miniapp/apps.dart';
+import '../miniapp/hosts.dart';
 import '../miniapp/user_apps.dart';
 import '../capabilities/general/store.dart';
 import '../plugins/agent_services.dart';
@@ -57,6 +58,8 @@ final pluginKernelProvider = Provider<Kernel>((ref) {
   UserApps.changes.addListener(apps.sync);
   ref.onDispose(() => UserApps.changes.removeListener(apps.sync));
   _appsOf[kernel] = apps;
+  // 换身份时能力、存储都换一套：开着的应用不能带过去。
+  ref.onDispose(MiniAppHosts.stopAll);
   apps.sync();
   return kernel;
 });
@@ -174,7 +177,7 @@ class _MiniAppPlugins {
       final app = want[id]?.$1;
       if (app == null || _installed[id] != _versionOf(app)) {
         _installed.remove(id);
-        MiniAppWarm.stop(id);
+        MiniAppHosts.stop(id);
         await kernel.uninstall('app:$id');
       }
     }
@@ -184,8 +187,11 @@ class _MiniAppPlugins {
       try {
         await kernel.install(plugin(app, manifest));
         // 有 after / before 的先起好后台那份：Remi 第一问就要用，冷启动来不及。
-        if (manifest['hooks'] case final List<Object?> hooks when hooks.isNotEmpty && ref.read(warmHooksProvider)) {
-          unawaited(MiniAppWarm.start(app, ref.read(capabilityRegistryProvider)).then((_) {}, onError: (_) {}));
+        // 接管了整页的也是：点开就要看见。
+        final hooks = manifest['hooks'] as List<Object?>? ?? const [];
+        final pages = (manifest['wraps'] as List<Object?>? ?? const []).whereType<String>().any(isPagePoint);
+        if ((hooks.isNotEmpty || pages) && ref.read(warmHooksProvider)) {
+          unawaited(MiniAppHosts.start(app, ref.read(capabilityRegistryProvider)).then((_) {}, onError: (_) {}));
         }
       } on Object catch (e) {
         debugPrint('${app.id} 改 App 的部分没装上：$e');
@@ -203,12 +209,13 @@ class _MiniAppPlugins {
       final root = Directory('${(await getApplicationSupportDirectory()).path}/capabilities');
       return CallerStores(() async => root).read(app.caller);
     },
+    open: (app, context) => MiniAppHosts.open(app, ref.read(capabilityRegistryProvider), context),
     host: ref.read(jsHostProvider),
     points: miniAppWrapPoints,
     codecs: miniAppHookCodecs,
     // after / before 交给一直开着的那份；wrap 的按钮照通知按钮那样交（开着交界面那份，否则不出界面跑一遍）。
     send: (action) => action.startsWith('hook:')
-        ? MiniAppWarm.send(app, action, () => ref.read(capabilityRegistryProvider))
+        ? MiniAppHosts.send(app, action, () => ref.read(capabilityRegistryProvider))
         : MiniAppForeground.deliver(app, action, () => ref.read(capabilityRegistryProvider)),
   );
 }

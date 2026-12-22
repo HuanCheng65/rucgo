@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderOrFamily;
 
 import '../../../l10n/l10n.dart';
+import '../../../plugins/points.dart';
 import '../../../state/academic.dart';
 import '../../../state/booking.dart';
 import '../../../state/evaluation.dart';
@@ -263,7 +264,7 @@ final List<TileSpec> builtinTiles = [
     size: (2, 2),
     build: (extent) => NewGradesTile(extent: extent),
     open: (context, _) => Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => const GradesPage())),
+        .push(MaterialPageRoute<void>(builder: (_) => AppPages.grades(const GradesPage()))),
     level: newGradesLevel,
     // 研究生与本科各取一处，与成绩页的下拉一样两处都丢掉；没在用的那一处没人
     // 读，不会联网。
@@ -293,7 +294,7 @@ final List<TileSpec> builtinTiles = [
     build: (extent) => SpendingTile(extent: extent),
     options: [includeTopUpsOption],
     open: (context, _) => Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => const TradesPage())),
+        .push(MaterialPageRoute<void>(builder: (_) => AppPages.trades(const TradesPage()))),
     refresh: () =>
         TileRefresh([monthTradesProvider((thisMonth(), TradeKind.all))]),
   ),

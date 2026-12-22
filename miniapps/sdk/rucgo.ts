@@ -40,6 +40,7 @@ interface Runtime {
   observe<R>(fn: () => R, onInvalidate: () => void): R;
   open(page: Function, props?: object): Promise<unknown>;
   sheet(page: Function, props?: object): Promise<unknown>;
+  page(point: string, component: Function): void;
   back(): void;
   close(value?: unknown): void;
   dialog(spec: { title?: string; message: string; confirm: string; cancel?: string; destructive?: boolean }): Promise<boolean>;
@@ -1973,6 +1974,11 @@ const wraps = new Map<string, (props: any, original: typeof Original) => JSX.Ele
  * 调能力、取「此刻」。按钮（onPress 等）照常写，点了会交给应用在后台跑，那里改数据、调能力都行。
  *
  *   wrap('timetable.block@1', (lesson, Original) => <Stack><Original />{early(lesson) && <Badge text="早八" />}</Stack>)
+ *
+ * 名字以 page. 开头的是 App 的整页：交回一个 <Page> 就整页换掉，<Original /> 是原来那一整页。整页和
+ * 应用自己的页面一样写，state、resource、open、调能力都行；应用里只开着一份，stored 是同一份。
+ *
+ *   wrap('page.card@1', () => <CardHome />)
  */
 export function wrap<K extends keyof WrapPoints>(
   point: K,
@@ -1980,6 +1986,8 @@ export function wrap<K extends keyof WrapPoints>(
 ): void {
   wraps.set(point, fn);
   declarations.wraps.push(point);
+  // App 的整页由后台那份画，是活的界面：能用 state、resource，能调能力。
+  if (point.startsWith('page.')) return rt.page(point, ({ data }: { data: any }) => fn(data, Original));
   if (surface) g.__reg('wrap', point, (props: unknown) => renderWrap(point, props, []) ?? null);
 }
 
@@ -2024,6 +2032,8 @@ g.__tryWraps = (json: string) => {
   const samples = JSON.parse(json) as Record<string, unknown[]>;
   const out: Record<string, unknown[]> = {};
   for (const point of wraps.keys()) {
+    // 整页由宿主真的画一遍来查。
+    if (point.startsWith('page.')) continue;
     out[point] = (samples[point] ?? [null]).map((props) => {
       const before = unsaved.size;
       try {

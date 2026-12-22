@@ -353,12 +353,7 @@ final cardAccountDataJs = JsCodec<DataRequest<void, CardAccount>, CardAccount>(
   kept: true,
   encodeArgs: (_) => const {},
   decodeArgs: (_, original) => original,
-  encodeResult: (a) => {
-    'balance': a.balance,
-    'status': a.statusLabel,
-    'validUntil': ymd(a.validUntil),
-    if (a.lastTradeAt case final at?) 'lastTradeAt': local(at),
-  },
+  encodeResult: cardAccountJson,
   decodeResult: (json, inner) {
     final m = (json! as Map).cast<String, Object?>();
     return CardAccount(
@@ -376,10 +371,23 @@ final cardAccountDataJs = JsCodec<DataRequest<void, CardAccount>, CardAccount>(
   },
 );
 
+Map<String, Object?> cardAccountJson(CardAccount a) => {
+  'balance': a.balance,
+  'status': a.statusLabel,
+  'validUntil': ymd(a.validUntil),
+  if (a.lastTradeAt case final at?) 'lastTradeAt': local(at),
+};
+
+Map<String, Object?> dormJson(DormPower d) => {
+  if (d.dorm case final dorm?) ...{'building': dorm.building.name, 'room': dorm.room.number},
+  if (d.power case final power?) ...{'kwh': power.kwh, 'pricePerKwh': power.pricePerKwh},
+};
+
 List<_Json> _tradesJson(List<Trade> trades) => [
-  for (final (i, t) in trades.indexed)
-    {'id': '$i', 'at': local(t.at), 'merchant': t.merchant, 'kind': t.kind, 'amount': t.amount},
+  for (final (i, t) in trades.indexed) {'id': '$i', ...tradeJson(t)},
 ];
+
+Map<String, Object?> tradeJson(Trade t) => {'at': local(t.at), 'merchant': t.merchant, 'kind': t.kind, 'amount': t.amount};
 
 final cardTradesDataJs = JsCodec<DataRequest<(DateTime, TradeKind), List<Trade>>, List<Trade>>(
   method: cardTradesData,
@@ -405,10 +413,7 @@ final dormPowerDataJs = JsCodec<DataRequest<void, DormPower>, DormPower>(
   kept: true,
   encodeArgs: (_) => const {},
   decodeArgs: (_, original) => original,
-  encodeResult: (d) => {
-    if (d.dorm case final dorm?) ...{'building': dorm.building.name, 'room': dorm.room.number},
-    if (d.power case final power?) ...{'kwh': power.kwh, 'pricePerKwh': power.pricePerKwh},
-  },
+  encodeResult: dormJson,
   decodeResult: (json, inner) {
     final m = (json! as Map).cast<String, Object?>();
     return DormPower(inner.dorm, switch ((m['kwh'], m['pricePerKwh'])) {
@@ -421,14 +426,13 @@ final dormPowerDataJs = JsCodec<DataRequest<void, DormPower>, DormPower>(
 // 成绩 ----------------------------------------------------------------------
 
 /// 一门课的成绩，两种来源共有的几项。
-_Json _gradeJson(int i, String term, Object course) {
+Map<String, Object?> gradeJson(Object course, String term) {
   final (name, category, credits, score, point, teacher) = switch (course) {
     final Grade g => (g.course, g.category, g.credits as num, g.score, g.gradePoint, g.teacher),
     final UndergradCourse c => (c.name, c.category, c.credits, c.score, c.gradePoint, c.teacher),
     _ => throw ArgumentError('不认识的成绩：$course'),
   };
   return {
-    'id': '$i',
     'term': term,
     'course': name,
     'category': category,
@@ -451,7 +455,7 @@ List<(String, Object)> _courses(GradesData data) => switch (data) {
 };
 
 List<_Json> _gradesJson(GradesData data) => [
-  for (final (i, (term, course)) in _courses(data).indexed) _gradeJson(i, term, course),
+  for (final (i, (term, course)) in _courses(data).indexed) {'id': '$i', ...gradeJson(course, term)},
 ];
 
 GradesData gradesFromData(Object? json, GradesData inner) {

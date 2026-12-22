@@ -10,6 +10,7 @@ import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
+import '../../plugins/points.dart';
 import '../../state/dependencies.dart';
 import '../../state/reserve.dart';
 import '../../systems/hall/hall.dart';
@@ -71,7 +72,7 @@ class ReserveHallPage extends ConsumerWidget {
                     child: _ResourceRow(
                       resource: r,
                       onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                        builder: (_) => ReserveResourcePage(resourceId: r.id, title: r.name),
+                        builder: (_) => AppPages.reserveRoom.of(ReserveResourcePage(resourceId: r.id, title: r.name), data: r.id),
                       )),
                     ),
                   ),
@@ -204,7 +205,7 @@ class _ReserveResourcePageState extends ConsumerState<ReserveResourcePage> {
           pcOnly: false,
         );
         await Navigator.of(context).pushReplacement(MaterialPageRoute<void>(
-          builder: (_) => HallApplyPage(matter: matter, reserveId: appointmentId),
+          builder: (_) => AppPages.hallApply.of(HallApplyPage(matter: matter, reserveId: appointmentId), data: matter.id),
         ));
       case AsyncData(value: ReserveDone()):
         setState(_picked.clear);

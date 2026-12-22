@@ -11,7 +11,7 @@ import '../agent/campus/images.dart' show imageEdge;
 import '../capabilities/capability.dart';
 import '../capabilities/general/media.dart';
 import 'apps.dart';
-import 'pages.dart';
+import 'hosts.dart';
 
 class MiniAppMediaPicker implements MediaPicker {
   const MiniAppMediaPicker();
@@ -19,8 +19,8 @@ class MiniAppMediaPicker implements MediaPicker {
   @override
   Future<List<Uint8List>> pick(String caller, {required bool camera, required int limit}) async {
     final app = miniAppByCaller(caller);
-    final route = app == null ? null : openMiniAppRoute(app.id);
-    if (route == null || !MiniPages.showing(route)) {
+    final route = app == null ? null : MiniAppHosts.shownRoute(app.id);
+    if (route == null) {
       throw const CapabilityError(CapabilityError.denied, '只能在用户正看着这个应用时选图');
     }
     final picker = ImagePicker();

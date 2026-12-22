@@ -55,6 +55,7 @@
 - 倒计时、计时一类：存下开始或结束的时刻，界面用 now('second') 拿此刻的时间算剩余（每秒重画）。setTimeout、setInterval 也有，但都只在应用开着时走；应用关着也要到点提醒的，用 notifications 返回带 at 的通知。
 - 要改 App 自己已有的地方（「课表上标出早八」「Remi 回答时记得我不吃辣」）的，不另做页面，用 wrap / after：
   - wrap('timetable.block@1', (lesson, Original) => …) 包住 App 里的一个组件，<Original /> 是原来的样子，交回新的样子。能包的组件和交给你的数据见 /sdk/points.ts 的 WrapPoints。wrap 在 App 的界面线程里算，滚动、重画时会反复算：只读数据（参数和 stored）、算界面，不改数据、不调能力、不取此刻时间。里面按钮的 onPress 照常写，点了交给应用在后台跑，那里改数据、调能力都行，但没有应用自己的界面，open、sheet、confirm、alert、toast 不会显示。地方小的（周网格的一块）只加一两个小元素。
+  - wrap('page.card@1', (_, Original) => …) 接管 App 的一整页（page. 开头的都是）。这时写的是真正的页面：交回 <Page> 就整页换掉，交回 <Original /> 就是原来那页；里面照常用 state、resource、open、confirm，能调能力。只是想在页面里加一小块时，先看有没有包得住那一块的组件，不要整页重做。
   - after('agent.prompt.turn@1', (sections) => [...sections, { id, text }]) 在 Remi 每一问附上几句；服务见 /sdk/points.ts 的 Services。每一问都会跑，要快，不要在里面调学校系统或模型。
   - after('data.timetable@1', (table) => 改过的课表) 改 App 用的数据：课表、日程、校园卡、电量、成绩都有一个 data.* 服务。改一处，页面、磁贴、提醒、小组件、系统日历、Remi 一起变（调课只改课表，日程里的课会自己跟上）。存的仍是学校原样，停用应用就恢复。交回新的对象，不改动传进来的；已有的项留着 id，新加的不写 id。只用传进来的数据和 stored 算，不要在里面再取同一份学校数据（会互相等到超时）。只在用户明确要改数据时用，不要替用户编造余额、成绩。
   - 这类应用的首页放它自己的设置（比如哪些不用标），不要把要包的内容在首页再做一遍。

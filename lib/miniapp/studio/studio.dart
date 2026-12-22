@@ -7,13 +7,13 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import '../../plugins/points.dart';
+import '../../plugins/ui.dart' show miniNodeFromJson;
 import '../../workspace/workspace.dart';
 import '../browser/web_devtool.dart';
 import '../engine.dart';
 import 'devtool.dart';
 import '../../plugins/agent_services.dart' show miniAppHookServices;
-import '../../plugins/points.dart';
-import '../../plugins/ui.dart' show miniNodeFromJson;
 import 'outline.dart';
 import 'sandbox.dart';
 import 'types.dart';
@@ -211,6 +211,26 @@ class MiniStudio {
         }
         if (i == 0) b.writeln('wrap $point（样例 $props）：\n${miniOutline(node)}');
       }
+    }
+    // 整页是活的界面：真的画出来，等它取完数。
+    for (final p in {...points}.where((p) => isPagePoint(p) && miniAppWrapPoints.contains(p))) {
+      if (host.error != null) break;
+      host.show(p, wrapSamples[p]!.first);
+      await host.whenIdle(timeout: const Duration(seconds: 15));
+      if (host.error case final String e) {
+        problems.add('wrap $p 画时出错：${cleanMiniStack(e)}');
+        break;
+      }
+      final root = host.rootOf(p);
+      if (root == null) {
+        problems.add('wrap $p 没有画出界面');
+        continue;
+      }
+      for (final x in miniTreeProblems(root)) {
+        if (!x.contains('组件 Original，')) problems.add('wrap $p：$x');
+      }
+      b.writeln('wrap $p：\n${miniOutline(root)}');
+      host.hide(p);
     }
     return b.toString();
   }

@@ -1,0 +1,17 @@
+{
+  "id": "cardhome",
+  "name": "餐费预算",
+  "icon": "restaurant",
+  "description": "校园卡页换成本月餐费还剩多少",
+  "scopes": [
+    "store",
+    "card:read",
+    "pages"
+  ],
+  "uses": [],
+  "tile": false,
+  "wraps": [
+    "page.card@1"
+  ],
+  "exports": {}
+}

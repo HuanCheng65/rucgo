@@ -1,6 +1,6 @@
 // RUCGo 迷你应用的 JS 运行时。跑在 QuickJS 里（后台 isolate），宿主只通过下面几个
 // 以 __ 开头的函数与它说话，每个都返回一段 JSON 文本，交代这一步之后要做的事：
-//   {patch: {root, nodes, drop} | null, calls: [[编号, 能力名, 参数]], logs: [...], error}
+//   {patch: {roots: {界面: 根编号}, nodes, drop} | null, calls: [[编号, 能力名, 参数]], logs: [...], error}
 //
 // 界面：应用由函数组件组成（JSX 编译成 __h()）。状态都是响应式对象（SDK 的 state、stored），
 // 读到哪个字段就依赖哪个字段，改了只重跑读过它的组件。父组件重跑时，参数没变的子组件跳过；
@@ -20,7 +20,6 @@
   var marks = {};
   var out = null, drop = null;
   var dirty = [];
-  var root = null;
   var current = null;
   var effects = [];
   var outbox = [], logs = [];
@@ -791,82 +790,103 @@
   // Sheet），最后是浮层：排在最前的一个对话框（Dialog）、还没显示的底部提示（Toast）。
   // open(组件, 参数) 压一层，back() / close(值) 退一层，压的时候给的 Promise 收到退出时的值；
   // 用户在 App 里返回、下滑关面板时宿主调 onBack(第几层)。
-  var stack = [];
-  var dialogs = [];
-  var toasts = [];
+  //
+  // 一个应用可以同时有几处界面：它自己（app），和它接管的 App 页面（wrap 了 page.* 的，见 SDK 的
+  // wrap），各有各的页面栈、对话框、提示，数据是同一份。open、confirm 这些落在用户最近操作的
+  // 那一处（here）。
+  var roots = { app: newRoot('app') };
+  var here = roots.app;
+  var pages = {};
 
-  function Pages() {
-    var kids = stack.map(function (e) {
+  function newRoot(name) { return { name: name, inst: null, stack: [], dialogs: [], toasts: [] }; }
+  function redraw(r) { if (r.inst) markDirty(r.inst); }
+
+  function Pages(props) {
+    var r = props.root;
+    var kids = r.stack.map(function (e) {
       var page = h(e.C, Object.assign({ key: 'page' + e.id }, e.props));
       return e.sheet ? h('Sheet', { key: 'sheet' + e.id }, page) : page;
     });
-    var d = dialogs[0];
+    var d = r.dialogs[0];
     if (d) {
       kids.push(h('Dialog', {
         key: 'dialog' + d.id, title: d.title, message: d.message, confirm: d.confirm, cancel: d.cancel,
         destructive: d.destructive,
-        onConfirm: function () { answer(d, true); },
-        onCancel: d.cancel == null ? undefined : function () { answer(d, false); }
+        onConfirm: function () { answer(r, d, true); },
+        onCancel: d.cancel == null ? undefined : function () { answer(r, d, false); }
       }));
     }
-    toasts.forEach(function (t) {
+    r.toasts.forEach(function (t) {
       kids.push(h('Toast', {
         key: 'toast' + t.id, text: t.text, action: t.action, onAction: t.onAction,
-        onDone: function () { dropToast(t); }
+        onDone: function () { dropToast(r, t); }
       }));
     });
-    return h('Pages', { onBack: function (index) { if (index > 0) pop(index, undefined); } }, kids);
+    return h('Pages', { onBack: function (index) { if (index > 0) pop(r, index, undefined); } }, kids);
   }
 
   // 退到只剩 index 层：退掉的各层按从上往下收到 value（只有最上面那层是 close 给的值）。
-  function pop(index, value) {
-    while (stack.length > index) {
-      var e = stack.pop();
-      e.done(stack.length === index ? value : undefined);
+  function pop(r, index, value) {
+    while (r.stack.length > index) {
+      var e = r.stack.pop();
+      if (e.done) e.done(r.stack.length === index ? value : undefined);
     }
-    if (root) markDirty(root);
+    redraw(r);
   }
 
   function push(C, props, sheet) {
     if (typeof C !== 'function') throw new Error((sheet ? 'sheet' : 'open') + ' 要传页面组件');
+    var r = here;
     return new Promise(function (resolve) {
-      stack.push({ C: C, props: props || {}, id: nextId++, sheet: sheet, done: resolve });
-      if (root) markDirty(root);
+      r.stack.push({ C: C, props: props || {}, id: nextId++, sheet: sheet, done: resolve });
+      redraw(r);
     });
   }
 
   function open(C, props) { return push(C, props, false); }
   function sheet(C, props) { return push(C, props, true); }
 
-  function back() { if (stack.length > 1) pop(stack.length - 1, undefined); }
-  function close(value) { if (stack.length > 1) pop(stack.length - 1, value); }
+  function back() { if (here.stack.length > 1) pop(here, here.stack.length - 1, undefined); }
+  function close(value) { if (here.stack.length > 1) pop(here, here.stack.length - 1, value); }
 
   function dialog(spec) {
+    var r = here;
     return new Promise(function (resolve) {
-      dialogs.push(Object.assign({ id: nextId++, done: resolve }, spec));
-      if (root) markDirty(root);
+      r.dialogs.push(Object.assign({ id: nextId++, done: resolve }, spec));
+      redraw(r);
     });
   }
 
-  function answer(d, yes) {
-    dialogs = dialogs.filter(function (x) { return x !== d; });
+  function answer(r, d, yes) {
+    r.dialogs = r.dialogs.filter(function (x) { return x !== d; });
     d.done(yes);
-    if (root) markDirty(root);
+    redraw(r);
   }
 
   // 提示条收起时（宿主交 onDone）才从树上拿掉，「撤销」这类按钮在那之前一直点得到。宿主
   // 没画出来（预览没在看）也不会一直留着：过一会儿自己拿掉。
   function toast(text, action, onAction) {
+    var r = here;
     var t = { id: nextId++, text: String(text), action: action, onAction: onAction };
-    toasts.push(t);
-    global.setTimeout(function () { dropToast(t); }, 10000);
-    if (root) markDirty(root);
+    r.toasts.push(t);
+    global.setTimeout(function () { dropToast(r, t); }, 10000);
+    redraw(r);
   }
 
-  function dropToast(t) {
-    if (toasts.indexOf(t) < 0) return;
-    toasts = toasts.filter(function (x) { return x !== t; });
-    if (root) markDirty(root);
+  function dropToast(r, t) {
+    if (r.toasts.indexOf(t) < 0) return;
+    r.toasts = r.toasts.filter(function (x) { return x !== t; });
+    redraw(r);
+  }
+
+  // 收掉一处界面：压着的页都退掉，还开着的对话框当作取消。
+  function closeRoot(r) {
+    while (r.stack.length) { var e = r.stack.pop(); if (e.done) e.done(undefined); }
+    r.dialogs.forEach(function (d) { d.done(false); });
+    r.dialogs = [];
+    r.toasts = [];
+    if (r.inst) unmount(r.inst);
+    r.inst = null;
   }
 
   // ---- 能力 ----
@@ -953,7 +973,7 @@
       report(e);
       fatal = String(e && e.message || e);
     }
-    var result = { patch: out.length || drop.length ? { root: root ? root.rootId : 0, nodes: out, drop: drop } : null,
+    var result = { patch: out.length || drop.length ? { roots: rootIds(), nodes: out, drop: drop } : null,
       calls: outbox, logs: logs };
     if (timerOps.length) result.timers = timerOps;
     if (fatal) result.error = fatal;
@@ -961,18 +981,53 @@
     return JSON.stringify(result);
   }
 
-  global.__mount = function () {
+  function rootIds() {
+    var ids = {};
+    for (var name in roots) if (roots[name].inst) ids[name] = roots[name].inst.rootId;
+    return ids;
+  }
+
+  // 画一处界面：不给名字是应用自己；page.* 是它接管的那个 App 页面，data 是页面交给它的数据。
+  global.__mount = function (name, dataJson) {
+    name = name || 'app';
     return step(function () {
-      var app = global.App;
-      if (typeof app !== 'function') throw new Error('应用没有定义 App 组件');
-      stack = [{ C: app, props: {}, id: nextId++ }];
-      root = newInst(Pages, {}, 0);
-      renderInst(root);
+      var C = name === 'app' ? global.App : pages[name];
+      if (typeof C !== 'function') throw new Error(name === 'app' ? '应用没有定义 App 组件' : '应用没有接管 ' + name);
+      var r = roots[name];
+      if (r) closeRoot(r); else r = roots[name] = newRoot(name);
+      here = r;
+      r.stack = [{ C: C, props: name === 'app' ? {} : { data: JSON.parse(dataJson || 'null') }, id: nextId++ }];
+      r.inst = newInst(Pages, { root: r }, null, 0);
+      renderInst(r.inst);
     });
   };
 
-  global.__event = function (id, valueJson) {
+  // 页面交给应用的数据变了。
+  global.__pageData = function (name, dataJson) {
     return step(function () {
+      var r = roots[name];
+      if (!r || !r.inst) return;
+      r.stack[0].props = { data: JSON.parse(dataJson) };
+      redraw(r);
+    });
+  };
+
+  // 这处界面不显示了。应用还开着（别处还在用）。
+  global.__unmount = function (name) {
+    return step(function () {
+      var r = roots[name];
+      if (!r) return;
+      closeRoot(r);
+      if (here !== r) return;
+      for (var other in roots) if (roots[other].inst) here = roots[other];
+    });
+  };
+
+  // name：在哪处界面上操作的。
+  global.__event = function (id, valueJson, name) {
+    return step(function () {
+      var r = roots[name || 'app'];
+      if (r && r.inst) here = r;
       var fn = handlers[id];
       if (fn) fn(valueJson === undefined ? undefined : JSON.parse(valueJson));
     });
@@ -1567,6 +1622,7 @@
     site: siteOf,
     propsOf: propsOf,
     open: open,
+    page: function (name, C) { pages[name] = C; },
     sheet: sheet,
     back: back,
     close: close,

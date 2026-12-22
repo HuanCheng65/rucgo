@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../design/menu.dart';
 import '../../l10n/l10n.dart';
 import '../../plugins/kernel.dart';
+import '../../plugins/points.dart';
 import '../../systems/portal/identity.dart';
 import '../activities/activities_page.dart';
 import '../booking/booking_page.dart';
@@ -109,7 +110,7 @@ final builtinFeatures = <AppFeature>[
     group: FeatureGroup.study,
     icon: Icons.calendar_view_week_rounded,
     label: (l10n) => l10n.tabTimetable,
-    open: (context) => _push(context, const TimetablePage()),
+    open: (context) => _push(context, AppPages.timetable(const TimetablePage())),
     pinnable: false,
     offBarOnly: true,
   ),
@@ -118,21 +119,21 @@ final builtinFeatures = <AppFeature>[
     group: FeatureGroup.study,
     icon: Icons.grading_rounded,
     label: (l10n) => l10n.gradesTitle,
-    open: (context) => _push(context, const GradesPage()),
+    open: (context) => _push(context, AppPages.grades(const GradesPage())),
   ),
   AppFeature(
     id: 'exams',
     group: FeatureGroup.study,
     icon: Icons.edit_calendar_rounded,
     label: (l10n) => l10n.examsTitle,
-    open: (context) => _push(context, const ExamsPage()),
+    open: (context) => _push(context, AppPages.exams(const ExamsPage())),
   ),
   AppFeature(
     id: 'evaluation',
     group: FeatureGroup.study,
     icon: Icons.rate_review_rounded,
     label: (l10n) => l10n.evaluationTitle,
-    open: (context) => _push(context, const EvaluationPage()),
+    open: (context) => _push(context, AppPages.evaluation(const EvaluationPage())),
     studentOnly: true,
   ),
   AppFeature(
@@ -140,7 +141,7 @@ final builtinFeatures = <AppFeature>[
     group: FeatureGroup.study,
     icon: Icons.manage_search_rounded,
     label: (l10n) => l10n.featureCourseSearch,
-    open: (context) => _push(context, const CourseSearchPage()),
+    open: (context) => _push(context, AppPages.courseSearch(const CourseSearchPage())),
     pinnable: false,
   ),
   AppFeature(
@@ -148,14 +149,14 @@ final builtinFeatures = <AppFeature>[
     group: FeatureGroup.study,
     icon: Icons.meeting_room_rounded,
     label: (l10n) => l10n.freeRoomsTitle,
-    open: (context) => _push(context, const FreeRoomsPage()),
+    open: (context) => _push(context, AppPages.freeRooms(const FreeRoomsPage())),
   ),
   AppFeature(
     id: 'creditProgress',
     group: FeatureGroup.study,
     icon: Icons.donut_large_rounded,
     label: (l10n) => l10n.featureCreditProgress,
-    open: (context) => _push(context, const CreditProgressPage()),
+    open: (context) => _push(context, AppPages.creditProgress(const CreditProgressPage())),
     pinnable: false,
   ),
   AppFeature(
@@ -163,7 +164,7 @@ final builtinFeatures = <AppFeature>[
     group: FeatureGroup.life,
     icon: Icons.credit_card_rounded,
     label: (l10n) => l10n.tabCard,
-    open: (context) => _push(context, const CardPage(active: true)),
+    open: (context) => _push(context, AppPages.card(const CardPage(active: true))),
     pinnable: false,
     offBarOnly: true,
   ),
@@ -172,7 +173,7 @@ final builtinFeatures = <AppFeature>[
     group: FeatureGroup.life,
     icon: Icons.bolt_rounded,
     label: (l10n) => l10n.featureElectricity,
-    open: (context) => _push(context, const ElectricityPage()),
+    open: (context) => _push(context, AppPages.power(const ElectricityPage())),
   ),
   AppFeature(
     id: 'netFee',
@@ -194,14 +195,14 @@ final builtinFeatures = <AppFeature>[
     group: FeatureGroup.life,
     icon: Icons.build_rounded,
     label: (l10n) => l10n.repairTitle,
-    open: (context) => _push(context, const RepairPage()),
+    open: (context) => _push(context, AppPages.repair(const RepairPage())),
   ),
   AppFeature(
     id: 'canteen',
     group: FeatureGroup.life,
     icon: Icons.restaurant_rounded,
     label: (l10n) => l10n.canteenTitle,
-    open: (context) => _push(context, const CanteenPage()),
+    open: (context) => _push(context, AppPages.canteen(const CanteenPage())),
     pinnable: false,
   ),
   AppFeature(
@@ -209,7 +210,7 @@ final builtinFeatures = <AppFeature>[
     group: FeatureGroup.spaces,
     icon: Icons.event_seat_rounded,
     label: (l10n) => l10n.featureBooking,
-    open: (context) => _push(context, const BookingPage()),
+    open: (context) => _push(context, AppPages.booking(const BookingPage())),
   ),
   // 成长空间是学生社区里的研讨室、活动室等，在办事大厅的预约模块里，与「预约空间」
   // 背后的几套系统不是一处，单列一个入口。大厅标识 3 取自办事大厅里指向它的那项事项
@@ -219,7 +220,7 @@ final builtinFeatures = <AppFeature>[
     group: FeatureGroup.spaces,
     icon: Icons.groups_rounded,
     label: (l10n) => l10n.featureCommunitySpace,
-    open: (context) => _push(context, ReserveHallPage(hallId: 3, title: L10n.of(context).featureCommunitySpace)),
+    open: (context) => _push(context, AppPages.reserveHall.of(ReserveHallPage(hallId: 3, title: L10n.of(context).featureCommunitySpace), data: 3)),
     pinnable: false,
   ),
   AppFeature(
@@ -227,28 +228,28 @@ final builtinFeatures = <AppFeature>[
     group: FeatureGroup.spaces,
     icon: Icons.fitness_center_rounded,
     label: (l10n) => l10n.sportsTitle,
-    open: (context) => _push(context, const SportsPage()),
+    open: (context) => _push(context, AppPages.sports(const SportsPage())),
   ),
   AppFeature(
     id: 'reservations',
     group: FeatureGroup.spaces,
     icon: Icons.event_note_rounded,
     label: (l10n) => l10n.bookingMine,
-    open: (context) => _push(context, const MyReservationsPage()),
+    open: (context) => _push(context, AppPages.reservations(const MyReservationsPage())),
   ),
   AppFeature(
     id: 'notices',
     group: FeatureGroup.news,
     icon: Icons.campaign_rounded,
     label: (l10n) => l10n.cardNotices,
-    open: (context) => _push(context, const NoticeListPage()),
+    open: (context) => _push(context, AppPages.notices(const NoticeListPage())),
   ),
   AppFeature(
     id: 'news',
     group: FeatureGroup.news,
     icon: Icons.newspaper_rounded,
     label: (l10n) => l10n.newsTitle,
-    open: (context) => _push(context, const NewsFeedPage()),
+    open: (context) => _push(context, AppPages.news(const NewsFeedPage())),
     pinnable: false,
   ),
   AppFeature(
@@ -256,7 +257,7 @@ final builtinFeatures = <AppFeature>[
     group: FeatureGroup.news,
     icon: Icons.local_activity_rounded,
     label: (l10n) => l10n.featureActivities,
-    open: (context) => _push(context, const ActivitiesPage()),
+    open: (context) => _push(context, AppPages.activities(const ActivitiesPage())),
     pinnable: false,
   ),
   AppFeature(
@@ -264,21 +265,21 @@ final builtinFeatures = <AppFeature>[
     group: FeatureGroup.affairs,
     icon: Icons.account_balance_rounded,
     label: (l10n) => l10n.featureHall,
-    open: (context) => _push(context, const HallPage()),
+    open: (context) => _push(context, AppPages.hall(const HallPage())),
   ),
   AppFeature(
     id: 'applications',
     group: FeatureGroup.affairs,
     icon: Icons.assignment_rounded,
     label: (l10n) => l10n.hallApplications,
-    open: (context) => _push(context, const HallApplicationsPage()),
+    open: (context) => _push(context, AppPages.applications(const HallApplicationsPage())),
   ),
   AppFeature(
     id: 'visitor',
     group: FeatureGroup.affairs,
     icon: Icons.badge_rounded,
     label: (l10n) => l10n.visitorTitle,
-    open: (context) => _push(context, const VisitorPage()),
+    open: (context) => _push(context, AppPages.visitor(const VisitorPage())),
     pinnable: false,
   ),
   AppFeature(
@@ -286,7 +287,7 @@ final builtinFeatures = <AppFeature>[
     group: FeatureGroup.finance,
     icon: Icons.receipt_long_rounded,
     label: (l10n) => l10n.feesTitle,
-    open: (context) => _push(context, const FeesPage()),
+    open: (context) => _push(context, AppPages.fees(const FeesPage())),
     pinnable: false,
   ),
   AppFeature(
@@ -294,7 +295,7 @@ final builtinFeatures = <AppFeature>[
     group: FeatureGroup.finance,
     icon: Icons.payments_rounded,
     label: (l10n) => l10n.incomeTitle,
-    open: (context) => _push(context, const IncomePage()),
+    open: (context) => _push(context, AppPages.income(const IncomePage())),
     pinnable: false,
   ),
 ];

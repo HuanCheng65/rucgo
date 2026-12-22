@@ -68,3 +68,14 @@ const earlyApp = MiniAppManifest(
   bundlePath: 'test/fixtures/miniapps/early.js',
   manifestPath: 'test/fixtures/miniapps/early.manifest.json',
 );
+
+/// 餐费预算：整页换掉校园卡页。试接管 App 的整页用。
+const cardHomeApp = MiniAppManifest(
+  id: 'cardhome',
+  name: '餐费预算',
+  icon: Icons.restaurant,
+  scopes: {'store', 'card:read', 'pages'},
+  bundlePath: 'test/fixtures/miniapps/cardhome.js',
+  manifestPath: 'test/fixtures/miniapps/cardhome.manifest.json',
+  changesApp: true,
+);

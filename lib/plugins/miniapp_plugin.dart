@@ -16,6 +16,8 @@ import '../miniapp/apps.dart';
 import '../miniapp/engine.dart' show installMiniAppHost, miniAppWebApis;
 import 'js_plugin.dart';
 import 'kernel.dart';
+import 'miniapp_page.dart';
+import 'points.dart' show isPagePoint;
 
 /// 界面线程这份在应用代码前面先跑的一段：标成只画、存储读快照、别的能力都挂着不回。
 String _surfaceShim(Map<String, Object?> snapshot) =>
@@ -73,6 +75,7 @@ class MiniAppPlugin extends Plugin {
     required this.points,
     required this.codecs,
     required this.send,
+    this.open,
   });
 
   final MiniAppManifest app;
@@ -96,6 +99,9 @@ class MiniAppPlugin extends Plugin {
 
   /// 交给应用后台那份一个按钮编号（`wrap:…`、`hook:…`）。
   final Future<void> Function(String action) send;
+
+  /// 要一份开着的应用，画它接管的整页。为空（只测别的部分）时整页照旧。
+  final OpenMiniApp? open;
 
   @override
   String get id => app.caller;
@@ -165,11 +171,16 @@ class MiniAppPlugin extends Plugin {
         }
       });
     }
-    final wraps = this.wraps;
-    if (wraps.isEmpty) return;
-    for (final w in wraps) {
+    for (final w in this.wraps) {
       if (!points.contains(w)) throw PolicyError('${app.id} 想包的界面 $w 不存在或不对应用开放');
     }
+    // 整页由开着的那份应用画；小块才要界面线程这份。
+    final open = this.open;
+    for (final w in this.wraps) {
+      if (open != null && isPagePoint(w)) scope.wrap(w, MiniAppPage(app: app, point: w, open: open));
+    }
+    final wraps = [for (final w in this.wraps) if (!isPagePoint(w)) w];
+    if (wraps.isEmpty) return;
     final (runtime, bundle) = await code();
     final data = await snapshot();
     _pushed = {...data};
