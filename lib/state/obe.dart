@@ -109,13 +109,24 @@ Future<ObeCourseContent> _content(ObeClient client, ObeCourse course) async {
 }
 
 /// 归到各门课名下以后的平台内容。课表还没取到时先按平台上的名字列，不等它。
+///
+/// 待办页也读它：平台上没有东西时不碰课表，免得为没有 OBE 的人多取一次。
 final obeMatchedProvider = Provider.autoDispose<AsyncValue<List<ObeMatched>>>((ref) {
-  final courses = ref.watch(myCoursesProvider).value ?? const <MyCourse>[];
+  final contents = ref.watch(obeContentProvider);
+  if (contents.value?.isEmpty ?? true) return contents.whenData((_) => const []);
+  // 本机存着课表就用存着的，没存过才去取。
+  final stored = ref.watch(storedTermProvider);
+  final timetable = stored.value?.timetable;
+  final courses = timetable != null
+      ? coursesOf(timetable)
+      : stored.isLoading
+          ? const <MyCourse>[]
+          : ref.watch(myCoursesProvider).value ?? const <MyCourse>[];
   final now = ref.read(sourceClockProvider)();
-  final monday = ref.watch(storedTermProvider).value?.timetable.firstMonday;
+  final monday = timetable?.firstMonday;
   // 开学前两周就可能布置东西。没有校历时往前看五个月。
   final since = monday == null ? DateTime(now.year, now.month - 5, now.day) : monday.subtract(const Duration(days: 14));
-  return ref.watch(obeContentProvider).whenData((contents) => matchObe(contents, courses, since: since));
+  return contents.whenData((contents) => matchObe(contents, courses, since: since));
 }, name: 'obeMatched');
 
 /// 一项作业和它属于哪门课。
