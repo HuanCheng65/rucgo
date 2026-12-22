@@ -136,7 +136,7 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
       await job.showVersion(n);
       if (mounted) setState(() => _seenPreview = job.previewSerial);
     } on Object catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showRucSnackBar('$e');
+      if (mounted) ScaffoldMessenger.of(context).showRucSnackBar(buildErrorText(e));
     }
   }
 
@@ -208,7 +208,7 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
         unawaited(openMiniApp(nav.context, app));
       }
     } on Object catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showRucSnackBar('$e');
+      if (mounted) ScaffoldMessenger.of(context).showRucSnackBar(buildErrorText(e));
     } finally {
       if (mounted) setState(() => _installing = false);
     }

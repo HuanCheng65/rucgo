@@ -6,13 +6,14 @@ import 'release_notes.dart';
 import 'version.dart';
 
 /// 发布渠道（Cloudflare R2 的 rucgo-releases 桶）的公开地址，`latest.json` 与各个
-/// 安装包都在它下面。是桶在 R2 里绑的自定义域名。
+/// 安装包都在它下面。是桶在 R2 里绑的自定义域名。0.1.0 及以前的版本用的是
+/// `rucgo.huanchengfly.top`，那个域名要一直绑着，否则旧版收不到更新。
 ///
 /// 打测试包时可以用 `--dart-define=RUCGO_UPDATE_BASE_URL=…` 换成本地的假渠道，在
 /// 模拟器上走一遍检查、下载、校验失败；正式包不传，就是这个地址。
 const updateBaseUrl = String.fromEnvironment(
   'RUCGO_UPDATE_BASE_URL',
-  defaultValue: 'https://rucgo.huanchengfly.top',
+  defaultValue: 'https://rucgo-dl.rion.moe',
 );
 
 /// 最新版本的说明文件，`tool/publish_update.sh` 生成并上传。
