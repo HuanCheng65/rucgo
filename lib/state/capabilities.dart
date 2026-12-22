@@ -9,11 +9,18 @@ import 'package:path_provider/path_provider.dart';
 
 import '../agent/places/campus_places.dart' show CampusPlaces;
 import '../capabilities/campus/academic.dart';
+import '../capabilities/campus/activity_registration.dart';
+import '../capabilities/campus/bookings.dart';
 import '../capabilities/campus/card.dart';
+import '../capabilities/campus/card_loss.dart';
 import '../capabilities/campus/common.dart';
+import '../capabilities/campus/evaluation.dart';
+import '../capabilities/campus/hall_revoke.dart';
 import '../capabilities/campus/life.dart';
 import '../capabilities/campus/places.dart';
+import '../capabilities/campus/repairs.dart';
 import '../capabilities/campus/spaces.dart';
+import '../capabilities/campus/visitors.dart';
 import '../capabilities/device/clipboard.dart';
 import '../capabilities/device/sms.dart';
 import '../capabilities/general/notify.dart';
@@ -41,6 +48,7 @@ import '../miniapp/exports.dart';
 import '../systems/reserve/reserve_repository.dart';
 import 'dependencies.dart';
 import 'places.dart';
+import 'reserve.dart' show reserveOrdersProvider, reserveSlotsProvider;
 
 final capabilityRegistryProvider = Provider<CapabilityRegistry>(
   (ref) => appCapabilities(
@@ -92,11 +100,21 @@ CapabilityRegistry appCapabilities({
       },
     )),
     if (places != null) ...placeCapabilities(places),
-    if (spaces != null) ...spaceCapabilities(spaces),
+    if (spaces != null) ...spaceCapabilities(
+        spaces,
+        changed: () async => campus?.invalidate([reserveOrdersProvider, reserveSlotsProvider]),
+      ),
     if (campus != null) ...[
       ...academicCapabilities(campus),
       ...cardCapabilities(campus),
       ...lifeCapabilities(campus),
+      ...bookingCapabilities(campus),
+      ...activityRegistrationCapabilities(campus),
+      ...visitorCapabilities(campus),
+      ...repairCapabilities(campus, miniAppMedia.file),
+      ...cardLossCapabilities(campus),
+      ...evaluationCapabilities(campus),
+      ...hallRevokeCapabilities(campus),
     ],
   ]);
 }

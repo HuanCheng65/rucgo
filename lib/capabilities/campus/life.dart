@@ -156,8 +156,8 @@ List<Capability> lifeCapabilities(CampusData data) => [
         version: 1,
         consequence: Consequence.read,
         scope: 'hall:read',
-        description: '我在办事大厅提交过的申请：[{id, name, ongoing, status, node, created, finished}]。'
-            'status 是学校给的状态原文，node 是当前所在环节。',
+        description: '我在办事大厅提交过的申请：[{id, name, ongoing, status, node, created, finished, revocable}]。'
+            'status 是学校给的状态原文，node 是当前所在环节，revocable 是还能不能撤回（hall.applications.revoke）。',
         run: (caller, a) => school(() async => [
               for (final x in await data.get(hallApplicationsProvider.future))
                 {
@@ -168,6 +168,7 @@ List<Capability> lifeCapabilities(CampusData data) => [
                   'node': x.node,
                   'created': local(x.created),
                   'finished': switch (x.finished) { final d? => local(d), null => null },
+                  'revocable': x.revocable,
                 },
             ]),
       ),

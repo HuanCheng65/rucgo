@@ -16,7 +16,8 @@ const communityHallId = 3;
 /// 一次最多查几天的时段：服务端一次给一段日期，再长就是浪费。
 const _maxDays = 14;
 
-List<Capability> spaceCapabilities(Future<ReserveRepository> Function() repository) {
+/// [changed] 在约成、取消之后调（不论成败），让 App 各页面重取预约。
+List<Capability> spaceCapabilities(Future<ReserveRepository> Function() repository, {Future<void> Function()? changed}) {
   Future<T> school<T>(Future<T> Function(ReserveRepository r) run) async {
     try {
       return await run(await repository());
@@ -42,6 +43,25 @@ List<Capability> spaceCapabilities(Future<ReserveRepository> Function() reposito
     final d = DateTime.tryParse(text);
     if (d == null) throw CapabilityError(CapabilityError.invalid, '$key 要是 YYYY-MM-DD');
     return DateTime(d.year, d.month, d.day);
+  }
+
+  // 办一件会改预约的事，办完让各页面重取。
+  Future<T> change<T>(Future<T> Function() run) async {
+    try {
+      return await run();
+    } finally {
+      await changed?.call();
+    }
+  }
+
+  Future<ReserveOrder> order(ReserveRepository r, Map<String, Object?> a) async {
+    final id = a.need<num>('id').toInt();
+    final found = (await r.orders()).where((o) => o.id == id).firstOrNull;
+    if (found == null) throw const CapabilityError(CapabilityError.invalid, '最近的预约里没有这一条');
+    if (!found.cancellable) {
+      throw CapabilityError(CapabilityError.schoolError, '这条预约不能取消（${found.statusText}）');
+    }
+    return found;
   }
 
   List<int> times(Map<String, Object?> a) {
@@ -140,11 +160,30 @@ List<Capability> spaceCapabilities(Future<ReserveRepository> Function() reposito
       }),
       run: (caller, a) => school((r) async {
         final (detail, picked) = await check(r, a);
-        return switch (await r.book(detail.id, picked)) {
+        return switch (await change(() => r.book(detail.id, picked))) {
           ReserveDone() => {'next': 'done'},
           ReserveNeedsApplication(:final appointmentId) => {'next': 'application', 'id': appointmentId},
           ReservePendingApplication() => {'next': 'unfinished'},
         };
+      }),
+    ),
+    Capability(
+      name: 'spaces.cancel',
+      version: 1,
+      consequence: Consequence.irreversible,
+      scope: 'spaces:book',
+      verb: '取消预约',
+      destructive: true,
+      description: '取消一条成长空间的预约 {id}（id 来自 spaces.mine，cancellable 为 true 的才能取消），'
+          '用户在确认卡上点头才取消。取消的是这一条的全部时段。',
+      summarize: (a) => school((r) async {
+        final o = await order(r, a);
+        return '取消 ${o.resourceName} 的预约，${o.periodText}。取消后时段释放。';
+      }),
+      run: (caller, a) => school((r) async {
+        final o = await order(r, a);
+        await change(() => r.cancel(o));
+        return null;
       }),
     ),
     Capability(

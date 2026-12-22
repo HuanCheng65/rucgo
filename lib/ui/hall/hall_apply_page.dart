@@ -36,12 +36,15 @@ import 'hall_place_fields.dart';
 /// 有认不全的表、分步骤的事项、或者要上传图片、搜索人员这类还没做的栏时，整个
 /// 事项交给网页，不出现「一半原生、一半网页」。
 class HallApplyPage extends ConsumerWidget {
-  const HallApplyPage({super.key, required this.matter, this.reserveId});
+  const HallApplyPage({super.key, required this.matter, this.reserveId, this.prefill = const {}});
 
   final HallFormMatter matter;
 
   /// 从预约进来的：预约号。见 [HallLaunch.reserveId]。
   final int? reserveId;
+
+  /// 迷你应用替用户先填上的几栏：栏目名 → 文字、选项名或日期。见 [_FillingState._applyPrefill]。
+  final Map<String, Object?> prefill;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -72,6 +75,7 @@ class HallApplyPage extends ConsumerWidget {
             key: ValueKey('${launch.step}:${[for (final f in launch.forms) (f.form as HallForm).id].join(',')}'),
             matter: matter,
             launch: launch,
+            prefill: prefill,
           );
         },
       ),
@@ -125,13 +129,50 @@ class _Unsupported extends StatelessWidget {
   }
 }
 
+/// 把迷你应用给的 [raw] 换成 [field] 存的样子；认不出、或这种栏不让应用填时为空。
+///
+/// 只有一个选项的栏（「本人承诺以上信息属实」这类）是用户的声明，不替用户勾。
+@visibleForTesting
+Object? prefillValue(HallFormField field, List<FieldOption> options, Object? raw) {
+  final texts = [
+    for (final v in raw is List ? raw : [raw])
+      if (v is String || v is num) '$v'.trim(),
+  ]..removeWhere((t) => t.isEmpty);
+  if (texts.isEmpty) return null;
+  final one = texts.length == 1 ? texts.single : null;
+  switch (field.kind) {
+    case FieldKind.text || FieldKind.multiline:
+      return one;
+    case FieldKind.number:
+      return one != null && num.tryParse(one) != null ? one : null;
+    case FieldKind.radio || FieldKind.select || FieldKind.checkbox:
+      if (options.length < 2) return null;
+      final picked = [
+        for (final o in options)
+          if (texts.contains(o.name)) {'name': o.name, 'value': o.value},
+      ];
+      if (picked.length != texts.length) return null;
+      if (field.maxPicks case final max? when max > 0 && picked.length > max) return null;
+      final many = field.kind == FieldKind.checkbox || field.multiple;
+      if (!many && picked.length != 1) return null;
+      final listed = field.kind == FieldKind.checkbox || (field.kind == FieldKind.select && field.listValued);
+      return listed ? picked : picked.single;
+    case FieldKind.date:
+      final day = one == null ? null : DateTime.tryParse(one.replaceFirst(' ', 'T'));
+      return day?.toUtc().toIso8601String();
+    default:
+      return null;
+  }
+}
+
 /// 等草稿建好：引擎在后台起，要一会儿。草稿在状态层，跟着这次发起；这里订着它，
 /// 页面卸载时订阅关掉，引擎随之释放。
 class _DraftGate extends ConsumerWidget {
-  const _DraftGate({super.key, required this.matter, required this.launch});
+  const _DraftGate({super.key, required this.matter, required this.launch, required this.prefill});
 
   final HallFormMatter matter;
   final HallLaunch launch;
+  final Map<String, Object?> prefill;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => switch (ref.watch(hallDraftProvider(launch))) {
@@ -143,18 +184,20 @@ class _DraftGate extends ConsumerWidget {
             launch: launch,
             forms: [for (final f in launch.forms) f.form as HallForm],
             slot: slot,
+            prefill: prefill,
           ),
         _ => RucPage(title: matter.name, longTitle: true, children: [RucMessage.loading()]),
       };
 }
 
 class _Filling extends ConsumerStatefulWidget {
-  const _Filling({required this.matter, required this.launch, required this.forms, required this.slot});
+  const _Filling({required this.matter, required this.launch, required this.forms, required this.slot, required this.prefill});
 
   final HallFormMatter matter;
   final HallLaunch launch;
   final List<HallForm> forms;
   final ({HallDraft? draft, Object? failure}) slot;
+  final Map<String, Object?> prefill;
 
   @override
   ConsumerState<_Filling> createState() => _FillingState();
@@ -257,6 +300,30 @@ class _FillingState extends ConsumerState<_Filling> {
       }
     }
     setState(() => _fetching = false);
+    await _applyPrefill();
+  }
+
+  /// 还没填上的 [HallApplyPage.prefill]。
+  late final _prefill = {...widget.prefill};
+
+  /// 填上迷你应用给的下一栏。一次一栏：填一栏可能引出别的栏或数据源，等那些取完（取完
+  /// 又会回到这里）再填下一栏。栏目找不到、有重名、不能改、值认不出的跳过，由用户自己填。
+  Future<void> _applyPrefill() async {
+    while (_prefill.isNotEmpty) {
+      final label = _prefill.keys.first;
+      final raw = _prefill.remove(label);
+      final found = [
+        for (final form in widget.forms)
+          for (final f in form.blocks.whereType<HallFormField>())
+            if (f.label?.trim() == label.trim() && _draft.visible(form, f.key)) (form, f),
+      ];
+      if (found.length != 1) continue;
+      final (form, field) = found.single;
+      if (_draft.readonly(form, field.key)) continue;
+      final value = prefillValue(field, _draft.optionsOf(form, field.key) ?? field.options, raw);
+      if (value == null) continue;
+      return _afterChanges([_draft.set(form, field.key, _boundDate(form, field.key, value).value)]);
+    }
   }
 
   /// 规则弹出的提示（如「访问国家/地区最多选择3个」），与网页一样以提示条给出。
