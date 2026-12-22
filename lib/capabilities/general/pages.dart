@@ -17,6 +17,7 @@ const pageTargets = {
   'courseSearch': '全校开课查询',
   'freeRooms': '空教室',
   'creditProgress': '学分进度',
+  'myCourses': '我的课程（每门课的作业、待办和邮件）',
   'card': '校园卡',
   'power': '宿舍电费',
   'netFee': '网费',
