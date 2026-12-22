@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../agenda/agenda.dart';
 import '../../agenda/book.dart';
+import '../../agenda/quick_due.dart';
 import '../../design/components.dart';
 import '../../design/menu.dart';
 import '../../design/sheet.dart';
@@ -55,7 +56,11 @@ class _TodosAboutState extends ConsumerState<TodosAbout> {
   Future<void> _add() async {
     final text = _text.text.trim();
     if (text.isEmpty) return;
-    final done = await changeAgenda(context, ref, [AddTodo(text, due: _defaultDue(), about: [widget.link])]);
+    // 写了截止的照写的，没写的用默认的。
+    final quick = quickDue(text, DateTime.now());
+    final due = quick?.due ?? _defaultDue();
+    final done =
+        await changeAgenda(context, ref, [AddTodo(quick?.title ?? text, due: due, about: [widget.link])]);
     if (done != null && mounted) setState(_text.clear);
   }
 

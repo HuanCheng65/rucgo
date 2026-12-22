@@ -17,6 +17,8 @@ import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/state/assistant_config.dart';
 import 'package:rucgo/ui/intake/intake_actions.dart';
 import 'package:rucgo/ui/intake/share_app.dart';
+import 'package:rucgo/systems/portal/notice.dart';
+import 'package:rucgo/ui/notices/notice_detail_page.dart';
 import 'package:rucgo/agenda/book.dart';
 import 'package:rucgo/agenda/repeat.dart';
 import 'package:rucgo/agenda/school.dart';
@@ -638,6 +640,68 @@ void main() {
     await run(tester);
     final todo = store.book.todos.values.single;
     expect((todo.about.single.to, todo.due!.anchor!.to), (courseId('计量经济学01班'), courseId('计量经济学01班')));
+  });
+
+  testWidgets('输入条认出截止，可以点掉；写了哪门课的下次课前也认', (tester) async {
+    final store = await _show(tester, const TodosPage(), book: const AgendaBook());
+    Future<void> add(String text, {bool drop = false}) async {
+      await tester.enterText(find.byType(TextField), text);
+      await run(tester);
+      if (drop) {
+        await tester.tap(find.byIcon(Icons.close_rounded));
+        await run(tester);
+      }
+      await tester.tap(find.byTooltip('添加待办'));
+      await run(tester);
+    }
+
+    await tester.enterText(find.byType(TextField), '后天晚上8点前交报告');
+    await run(tester);
+    expect(find.textContaining('20:00'), findsOneWidget);
+    await _shot(tester, 'quick-due');
+    await add('后天晚上8点前交报告');
+    await add('明天会更好读后感', drop: true);
+    await add('下次课前预习数据库系统');
+    await add('下次课前看第三章');
+    final [report, plain, preview, unknown] = store.book.todos.values.toList();
+    expect((report.title, report.due!.at), ('交报告', addDays(_today, 2).add(const Duration(hours: 20))));
+    expect((plain.title, plain.due), ('明天会更好读后感', null));
+    expect((preview.title, preview.due!.anchor!.to), ('预习数据库系统', courseId('数据库系统01班')));
+    // 没说哪门课，算不出，照原话留着。
+    expect((unknown.title, unknown.due), ('下次课前看第三章', null));
+  });
+
+  testWidgets('通知页加入待办：正文、发布时间交给模型，以前移除过的也能再加', (tester) async {
+    final model = ScriptedModel([
+      [const TextDelta('{"items":[{"kind":"todo","title":"提交申请表","quote":"请于本周五前提交申请表"}]}'), done],
+    ]);
+    final source = noticeSource(NoticeDetail(
+      id: 7,
+      articleId: 8,
+      title: '关于申报项目的通知',
+      org: '教务处',
+      publishedAt: DateTime(2026, 12, 1, 9),
+      categories: const [],
+      visitCount: 1,
+      contentHtml: '<p>请于本周五前<b>提交申请表</b>。</p>',
+      attachments: const [],
+    ));
+    final store = await _show(
+      tester,
+      Builder(builder: (context) => TextButton(onPressed: () => intake(context, source), child: const Text('打开'))),
+      book: const AgendaBook(dismissed: {'notice:7'}),
+      model: model,
+    );
+    await tester.tap(find.text('打开'));
+    await run(tester);
+    expect(model.requests.single.last.content, allOf(contains('发布于 2026-12-01'), contains('请于本周五前提交申请表')));
+    await tester.tap(find.text('添加 1 项'));
+    await run(tester);
+    expect(store.book.todos.values.single.origin!.id, 'notice:7');
+    await tester.tap(find.text('撤销'));
+    await run(tester);
+    expect(store.book.todos, isEmpty);
+    expect(store.book.dismissed, {'notice:7'});
   });
 
   testWidgets('从一门课的页面粘贴：读不出是哪门课的归到它，读出来的照旧', (tester) async {

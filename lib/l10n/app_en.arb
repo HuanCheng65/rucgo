@@ -2532,5 +2532,7 @@
   "intakeKindEvent": "Event",
   "intakePhoto": "Image",
   "intakeFromGallery": "Choose from gallery",
-  "intakeTakePhoto": "Take a photo"
+  "intakeTakePhoto": "Take a photo",
+  "todoDueDrop": "Remove due time: {due}",
+  "noticeAddTodo": "Add to to-dos"
 }

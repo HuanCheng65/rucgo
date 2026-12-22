@@ -215,7 +215,7 @@ class RescheduleEvent extends AgendaChange {
 
 class AddTodo extends AgendaChange {
   const AddTodo(this.title,
-      {this.due, this.about = const [], this.note, this.origin, this.open, this.repeat, this.by});
+      {this.due, this.about = const [], this.note, this.origin, this.open, this.repeat, this.by, this.again = false});
 
   final String title;
 
@@ -227,6 +227,9 @@ class AddTodo extends AgendaChange {
   final String? open;
   final TodoRepeat? repeat;
   final String? by;
+
+  /// 用户自己要加的：同一来处的以前移除过也照加。
+  final bool again;
 }
 
 /// 改一件待办。没给的不改；[due] 包一层，才分得清「不改」与「去掉截止」。
@@ -605,7 +608,10 @@ class _Edit {
 
   void _addTodo(AddTodo change) {
     final from = change.origin?.id;
-    if (from != null && dismissed.contains(from)) _fail(AgendaProblem.dismissed, from);
+    if (from != null && dismissed.contains(from)) {
+      if (!change.again) _fail(AgendaProblem.dismissed, from);
+      dismissed.remove(from);
+    }
     final id = _newId();
     final repeat = change.repeat;
     final due = change.due;

@@ -8,7 +8,9 @@ import '../../design/components.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
+import '../../intake/intake.dart';
 import '../../l10n/l10n.dart';
+import '../../mail/mail_text.dart';
 import '../../state/dependencies.dart';
 import '../../state/portal.dart';
 import '../../systems/portal/notice.dart';
@@ -16,6 +18,8 @@ import '../../systems/public_downloads.dart';
 import '../async_view.dart';
 import '../format.dart';
 import '../browser/browser.dart';
+import '../intake/intake_actions.dart';
+import '../intake/intake_sheet.dart';
 
 /// 一条通知的正文。
 ///
@@ -41,6 +45,7 @@ class NoticeDetailPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final detail = ref.watch(noticeDetailProvider(id));
     return Scaffold(
       // 标题只在顶栏里，不用二级页那种大标题：公文的正文里往往自带一遍大标题，页
       // 眉再放一次大字就是重复。
@@ -48,9 +53,17 @@ class NoticeDetailPage extends ConsumerWidget {
         title: title,
         large: false,
         padding: const EdgeInsets.only(bottom: Gap.xxl),
+        actions: [
+          if (detail.value case final loaded?)
+            RucBarAction(
+              icon: Icons.add_task_rounded,
+              tooltip: L10n.of(context).noticeAddTodo,
+              onPressed: () => intake(context, noticeSource(loaded)),
+            ),
+        ],
         children: [
           RucAsync(
-            value: ref.watch(noticeDetailProvider(id)),
+            value: detail,
             onRetry: () => ref.invalidate(noticeDetailProvider(id)),
             data: (detail) => _Article(detail: detail),
           ),
@@ -58,6 +71,16 @@ class NoticeDetailPage extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// 交给 Remi 整理的原文。发布时间要写上：正文里的「本周五」从那天算起。
+IntakeSource noticeSource(NoticeDetail detail) {
+  String two(int n) => '$n'.padLeft(2, '0');
+  final at = detail.publishedAt;
+  return IntakeSource.text(
+    '${detail.title}\n${detail.org}，发布于 ${at.year}-${two(at.month)}-${two(at.day)}\n\n${htmlToText(detail.contentHtml)}',
+    origin: IntakeOrigin(kind: 'notice', id: 'notice:${detail.id}'),
+  );
 }
 
 /// 页眉、正文、附件三段排成一条滚动流。
