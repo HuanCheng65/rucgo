@@ -10,6 +10,8 @@ import 'package:rucgo/update/manifest.dart';
 import 'package:rucgo/update/update_client.dart';
 import 'package:rucgo/update/update_failure.dart';
 
+import '../support/update.dart' show fakeManifest;
+
 /// 按路径回话的假网络层。
 class _Adapter implements HttpClientAdapter {
   _Adapter(this.respond);
@@ -54,7 +56,7 @@ void main() {
 
     test('取到 latest.json，请求里没有 Cookie 与自定的 User-Agent', () async {
       final adapter = _Adapter((_) => ResponseBody.fromString(manifest, 200));
-      final info = await client(adapter).fetchLatest();
+      final info = await client(adapter).fetchLatest(includeBeta: false);
 
       expect(info.versionName, (jsonDecode(manifest) as Map)['versionName']);
       final request = adapter.requests.single;
@@ -66,22 +68,67 @@ void main() {
 
     test('格式不对报 UpdateBadManifest', () async {
       final adapter = _Adapter((_) => ResponseBody.fromString('<html>', 200));
-      expect(client(adapter).fetchLatest(), throwsA(isA<UpdateBadManifest>()));
+      expect(client(adapter).fetchLatest(includeBeta: false), throwsA(isA<UpdateBadManifest>()));
     });
 
     test('没网、超时、服务端出错分开报', () async {
       final offline = _Adapter((o) => throw DioException.connectionError(
           requestOptions: o, reason: 'Failed host lookup'));
-      await expectLater(client(offline).fetchLatest(), throwsA(isA<UpdateOffline>()));
+      await expectLater(client(offline).fetchLatest(includeBeta: false), throwsA(isA<UpdateOffline>()));
 
       final timeout = _Adapter((o) =>
           throw DioException(requestOptions: o, type: DioExceptionType.connectionTimeout));
-      await expectLater(client(timeout).fetchLatest(), throwsA(isA<UpdateTimeout>()));
+      await expectLater(client(timeout).fetchLatest(includeBeta: false), throwsA(isA<UpdateTimeout>()));
 
       final missing = _Adapter((_) => ResponseBody.fromString('', 404));
       await expectLater(
-          client(missing).fetchLatest(),
+          client(missing).fetchLatest(includeBeta: false),
           throwsA(isA<UpdateServerError>().having((e) => e.statusCode, 'statusCode', 404)));
+    });
+  });
+
+  group('带上测试版', () {
+    String manifest(String name, int code) => fakeManifest(versionName: name, versionCode: code);
+
+    Future<String> pick({required String latest, ResponseBody Function()? beta}) async {
+      final adapter = _Adapter((o) => o.uri.path.endsWith('beta.json')
+          ? (beta?.call() ?? ResponseBody.fromString('', 404))
+          : ResponseBody.fromString(latest, 200));
+      return (await client(adapter).fetchLatest(includeBeta: true)).versionName;
+    }
+
+    test('没发过测试版（404）时给正式版', () async {
+      expect(await pick(latest: manifest('0.2.0', 20099)), '0.2.0');
+    });
+
+    test('测试版更新时给测试版，正式版先出了修订版也一样', () async {
+      final beta = manifest('0.3.0-beta.1', 30030);
+      expect(
+          await pick(
+              latest: manifest('0.2.1', 20199), beta: () => ResponseBody.fromString(beta, 200)),
+          '0.3.0-beta.1');
+    });
+
+    test('正式版出了以后给正式版', () async {
+      final beta = manifest('0.3.0-beta.2', 30031);
+      expect(
+          await pick(
+              latest: manifest('0.3.0', 30099), beta: () => ResponseBody.fromString(beta, 200)),
+          '0.3.0');
+    });
+
+    test('404 以外的错、格式不对照报', () async {
+      final latest = manifest('0.2.0', 20099);
+      await expectLater(pick(latest: latest, beta: () => ResponseBody.fromString('', 500)),
+          throwsA(isA<UpdateServerError>()));
+      await expectLater(pick(latest: latest, beta: () => ResponseBody.fromString('<html>', 200)),
+          throwsA(isA<UpdateBadManifest>()));
+    });
+
+    test('不接收测试版时不读 beta.json', () async {
+      final adapter = _Adapter((_) => ResponseBody.fromString(manifest('0.2.0', 20099), 200));
+      await client(adapter).fetchLatest(includeBeta: false);
+      expect(adapter.requests.map((r) => r.uri), [latestManifestUrl]);
     });
   });
 

@@ -2415,6 +2415,8 @@
   "updatePermissionBody": "需要在系统设置里允许 RUCGo 安装应用，开启后返回即可继续。",
   "updatePermissionConfirm": "去设置",
   "updateCheck": "检查更新",
+  "updateBeta": "接收测试版更新",
+  "updateBetaFooter": "测试版包含仍在完善的新功能，可能不够稳定。",
   "updateChecking": "正在检查",
   "updateUpToDate": "已是最新版本",
   "updateAvailableRow": "有新版本 {version}",

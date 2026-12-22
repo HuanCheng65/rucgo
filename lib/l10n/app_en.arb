@@ -1895,6 +1895,8 @@
   "updatePermissionBody": "Allow RUCGo to install apps in system settings, then come back to continue.",
   "updatePermissionConfirm": "Open settings",
   "updateCheck": "Check for updates",
+  "updateBeta": "Receive beta updates",
+  "updateBetaFooter": "Beta versions include features still being refined and may be less stable.",
   "updateChecking": "Checking",
   "updateUpToDate": "Up to date",
   "updateAvailableRow": "Version {version} available",
